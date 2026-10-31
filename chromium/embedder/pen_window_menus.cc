@@ -524,7 +524,7 @@ void Window::RebuildPanel(int scroll_offset) {
       info("profiles",base::UTF8ToUTF16(state_.profile.name));
       info("renderer",Text(Renderer().c_str()));
       info("display",base::NumberToString16(root_->width())+u"×"+base::NumberToString16(root_->height())+u"  "+base::UTF8ToUTF16(base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII("pen-browser-mode")));
-      row(Text("project")+u"  github.com/ls-jl/chromium_ydp",base::BindRepeating([](Window* window){window->ClosePanel();window->Load(GURL("https://github.com/ls-jl/chromium_ydp"));},base::Unretained(this)));break;
+      row(Text("project")+u"  github.com/ls-jl/Chromium_YDP",base::BindRepeating([](Window* window){window->ClosePanel();window->Load(GURL("https://github.com/ls-jl/Chromium_YDP"));},base::Unretained(this)));break;
     case Panel::kEdit:
       editor_=list->AddChildView(std::make_unique<views::Textfield>());editor_->SetPreferredSize(gfx::Size(root_->width()-16,48));
       StyleChromeTextfield(editor_,dark_);

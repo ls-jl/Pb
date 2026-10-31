@@ -2,7 +2,7 @@
 
 ## Scope
 
-Created on 2026-10-31 for the private `ls-jl/chromium_ydp` repository, with a
+Created on 2026-10-31 for the private `ls-jl/Chromium_YDP` repository, with a
 new `main` root commit and no imported Git objects, branches, tags or history.
 The source was the current working tree of `web_browser` at base
 `f6d34dd`, including the pending ANGLE legacy-Mali barrier, Poki regression
@@ -18,10 +18,10 @@ documentation, not as new hardware acceptance.
 ## New Repository Entry Points
 
 - Root README and contributor guidance describe Chromium rather than WPE.
-- The package name is `chromium_ydp`; the isolated MiniApp ID is
+- The npm package name remains lowercase `chromium_ydp`; the isolated MiniApp ID is
   `8001779591038450`, and the source app selects the Chromium engine.
 - Build/assembly aliases invoke Pen Browser and the cooperative platform.
-- The About page's project link points to `ls-jl/chromium_ydp`; while private,
+- The About page's project link points to `ls-jl/Chromium_YDP`; while private,
   GitHub requires an authorized account to view it.
 - `npm test` keeps the source regressions; absent legacy WPE runtime checks
   require an explicit `WPE_VALIDATE_LEGACY_RUNTIME=1`.
