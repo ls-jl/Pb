@@ -1,0 +1,59 @@
+{
+  "chromium": {
+    "url": "https://github.com/chromium/chromium.git",
+    "revision": "d3091a1912a6669eb7bf4afac17352c9c314b04d",
+    "version": "150.0.7871.256"
+  },
+  "patched_dependencies": {
+    "third_party/angle": {
+      "url": "https://chromium.googlesource.com/angle/angle.git",
+      "revision": "bad2d7da013177e1ef19675ea123f26e0041db3a",
+      "patch_series": "dependency-patches/angle/series"
+    },
+    "third_party/webrtc": {
+      "url": "https://webrtc.googlesource.com/src.git",
+      "revision": "1f975dfd761af6e5d76d28333191973b258d82a8",
+      "patch_series": "dependency-patches/webrtc/series"
+    }
+  },
+  "local_paths": [
+    "gpu/ipc/service/gpu_init.cc",
+    "gpu/command_buffer/service/BUILD.gn",
+    "gpu/command_buffer/service/shared_image/ozone_image_backing.cc",
+    "gpu/command_buffer/service/shared_image/ozone_image_backing_factory.cc",
+    "content/shell/browser/shell_content_browser_client.cc",
+    "media/gpu/v4l2/legacy/v4l2_video_decode_accelerator.cc",
+    "media/gpu/v4l2/legacy/v4l2_video_decoder_backend_stateful.cc",
+    "media/gpu/v4l2/v4l2_vda_helpers.h"
+  ],
+  "meta_rockchip": {
+    "url": "https://github.com/JeffyCN/meta-rockchip.git",
+    "revision": "ca142a3082e0275546bf8a60924a0fccd74e9f9e",
+    "patch_directory": "dynamic-layers/recipes-browser/chromium/chromium_150.0.7871",
+    "selected_patches": [1, 2, 3, 4, 5, 8, 13, 14, 17, 18],
+    "excluded": {
+      "6,9,12": "Camera-specific changes are outside decode-only scope.",
+      "7": "Independent cld3 alignment patch is not required for the ARM64 media bring-up.",
+      "10,11": "Unbounded EGL_FOREVER waits are not accepted as the synchronization implementation.",
+      "15": "Global modifier disabling is not accepted; require linear buffers in the pen profile only.",
+      "16": "X11-only; this target uses Wayland."
+    }
+  },
+  "libv4l_rkmpp": {
+    "url": "https://github.com/JeffyCN/libv4l-rkmpp.git",
+    "revision": "131d22430dc1a058977c2e24e6f4709576de3e3e",
+    "license_review": "COPYING is LGPL-2.1, but source headers include GPL-2.0-or-later. Preserve both; no public binary release until clarified."
+  },
+  "mpp": {
+    "url": "https://github.com/JeffyCN/mirrors.git",
+    "revision": "b29e4b798d28a5d0709bff87479d17f247645bc8",
+    "branch": "mpp-dev-2024_06_27",
+    "license": "Apache-2.0 AND MIT"
+  },
+  "debian_sources": {
+    "weston": "10.0.1-1",
+    "v4l-utils": "1.22.1-5",
+    "suite": "bookworm",
+    "verification": "APT signed InRelease and package source hashes"
+  }
+}

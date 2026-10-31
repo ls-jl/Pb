@@ -1,0 +1,58 @@
+--- a/drivers/gpu/arm/bifrost/device/backend/mali_kbase_device_hw_jm.c
++++ b/drivers/gpu/arm/bifrost/device/backend/mali_kbase_device_hw_jm.c
+@@ -20,6 +20,9 @@
+  */
+ 
+ #include <mali_kbase.h>
++#ifdef PEN_GPU_STOCK_MMIO_GUARD
++#include "pen_mali_pm.h"
++#endif
+ #include <gpu/mali_kbase_gpu_fault.h>
+ #include <backend/gpu/mali_kbase_instr_internal.h>
+ #include <backend/gpu/mali_kbase_pm_internal.h>
+@@ -109,6 +112,10 @@
+ #if IS_ENABLED(CONFIG_MALI_REAL_HW)
+ void kbase_reg_write(struct kbase_device *kbdev, u32 offset, u32 value)
+ {
++#ifdef PEN_GPU_STOCK_MMIO_GUARD
++	if (pen_mali_pm_io_error(kbdev))
++		return;
++#endif
+ 	WARN_ON(!kbdev->pm.backend.gpu_powered);
+ 
+ 	writel(value, kbdev->reg + offset);
+@@ -126,6 +133,10 @@
+ {
+ 	u32 val;
+ 
++#ifdef PEN_GPU_STOCK_MMIO_GUARD
++	if (pen_mali_pm_io_error(kbdev))
++		return 0;
++#endif
+ 	WARN_ON(!kbdev->pm.backend.gpu_powered);
+ 
+ 	val = readl(kbdev->reg + offset);
+--- a/drivers/gpu/arm/bifrost/device/mali_kbase_device_hw.c
++++ b/drivers/gpu/arm/bifrost/device/mali_kbase_device_hw.c
+@@ -20,6 +20,9 @@
+  */
+ 
+ #include <mali_kbase.h>
++#ifdef PEN_GPU_STOCK_MMIO_GUARD
++#include "pen_mali_pm.h"
++#endif
+ #include <gpu/mali_kbase_gpu_fault.h>
+ #include <backend/gpu/mali_kbase_instr_internal.h>
+ #include <backend/gpu/mali_kbase_pm_internal.h>
+@@ -32,6 +35,11 @@
+ {
+ 	u32 val;
+ 
++#ifdef PEN_GPU_STOCK_MMIO_GUARD
++	/* An unavailable register bus is not proof of physical DMA quiescence. */
++	if (pen_mali_pm_io_error(kbdev))
++		return false;
++#endif
+ 	val = kbase_reg_read(kbdev, GPU_CONTROL_REG(GPU_ID));
+ 
+ 	return val == 0;

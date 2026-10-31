@@ -1,0 +1,4 @@
+{
+  global: pen_mpp_encoder_*;
+  local: *;
+};

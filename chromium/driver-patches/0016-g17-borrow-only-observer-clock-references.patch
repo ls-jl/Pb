@@ -1,0 +1,66 @@
+--- a/drivers/gpu/arm/bifrost/Kbuild
++++ b/drivers/gpu/arm/bifrost/Kbuild
+@@ -184,6 +184,9 @@
+ ifeq ($(PEN_MALI_OWNED_PM),1)
+ bifrost_kbase-y += pen_mali_pm.o
+ endif
++ifeq ($(PEN_MALI_OWNED_RESOURCES),1)
++bifrost_kbase-y += pen_mali_resources.o
++endif
+ 
+ bifrost_kbase-$(CONFIG_DEBUG_FS) += mali_kbase_pbha_debugfs.o
+ 
+--- a/drivers/gpu/arm/bifrost/mali_kbase_core_linux.c
++++ b/drivers/gpu/arm/bifrost/mali_kbase_core_linux.c
+@@ -93,6 +93,9 @@
+ #error Owned PM requires guarded binding
+ #endif
+ #include "pen_mali_pm.h"
++#ifdef PEN_GPU_STOCK_OWNED_RESOURCES
++#include "pen_mali_resources.h"
++#endif
+ #endif
+ #if defined(PEN_GPU_STOCK_GUARDED_BINDING) && !defined(PEN_GPU_STOCK_OWNED_BOOTSTRAP)
+ #error Guarded binding requires owned calibrated power
+@@ -4519,7 +4522,7 @@
+ #endif
+ }
+ 
+-#if MALI_OPP_REFERENCE_TRACKING
++#if MALI_OPP_REFERENCE_TRACKING && !defined(PEN_GPU_STOCK_OWNED_RESOURCES)
+ static LIST_HEAD(kbase_opp_quarantined);
+ static DEFINE_MUTEX(kbase_opp_quarantine_lock);
+ 
+@@ -4563,6 +4566,9 @@
+ 
+ int power_control_init(struct kbase_device *kbdev)
+ {
++#ifdef PEN_GPU_STOCK_OWNED_RESOURCES
++	return pen_mali_resources_init(kbdev);
++#else
+ #ifndef CONFIG_OF
+ 	/* Power control initialization requires at least the capability to get
+ 	 * regulators and clocks from the device tree, as well as parsing
+@@ -4740,10 +4746,14 @@
+ #endif
+ 	return err;
+ #endif /* CONFIG_OF */
++#endif /* PEN_GPU_STOCK_OWNED_RESOURCES */
+ }
+ 
+ void power_control_term(struct kbase_device *kbdev)
+ {
++#ifdef PEN_GPU_STOCK_OWNED_RESOURCES
++	pen_mali_resources_term(kbdev);
++#else
+ 	unsigned int i;
+ #if MALI_OPP_REFERENCE_TRACKING
+ 	struct kbase_opp_ref_state *state = kbdev->opp_ref_state.initialized ?
+@@ -4839,6 +4849,7 @@
+ 	if (release_module)
+ 		module_put(THIS_MODULE);
+ #endif
++#endif /* PEN_GPU_STOCK_OWNED_RESOURCES */
+ }
+ 
+ #if IS_ENABLED(CONFIG_DEBUG_FS)

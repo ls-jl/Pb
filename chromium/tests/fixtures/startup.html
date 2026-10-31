@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chromium development startup</title>
+<style>
+html,body { margin:0; height:100%; overflow:hidden; background:#202124; color:#fff; }
+body { display:grid; grid-template-rows:44px 1fr; font:18px sans-serif; }
+header { padding:10px 16px; box-sizing:border-box; background:#303134; }
+canvas { width:100%; height:100%; min-height:0; display:block; }
+</style>
+<header>Chromium / Development / No sandbox</header>
+<canvas></canvas>
+<script>
+const canvas = document.querySelector('canvas');
+const context = canvas.getContext('2d', {alpha:false});
+let frames = 0;
+const started = performance.now();
+function paint(now) {
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+  }
+  context.fillStyle = '#202124';
+  context.fillRect(0, 0, width, height);
+  const colors = ['#f44336', '#4caf50', '#2196f3'];
+  for (let index = 0; index < colors.length; index++) {
+    context.fillStyle = colors[index];
+    context.fillRect(index * width / 3, 0, width / 3, height / 2);
+  }
+  context.fillStyle = '#ffffff';
+  context.fillRect((now / 5) % Math.max(1, width - 12), height / 2, 12, height / 2);
+  frames++;
+  requestAnimationFrame(paint);
+}
+window.startupResult = () => ({frames, elapsedMs:performance.now() - started,
+  width:innerWidth, height:innerHeight, canvasWidth:canvas.width,
+  canvasHeight:canvas.height, ready:document.readyState});
+requestAnimationFrame(paint);
+</script>
+</html>

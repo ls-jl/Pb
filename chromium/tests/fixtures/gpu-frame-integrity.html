@@ -1,0 +1,202 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bounded GPU frame integrity diagnostic</title>
+<style>
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000}
+canvas{display:block;position:fixed;inset:0;width:100%;height:100%;background:#000}
+</style>
+<canvas></canvas>
+<script>
+'use strict';
+const canvas=document.querySelector('canvas');
+const state={token:'',nonceHi:0,nonceLo:0,builds:0,lost:0,restored:0,frames:0,
+  frameID:0,width:innerWidth,height:innerHeight,dpr:devicePixelRatio,
+  renderer:'',contextVersion:0,error:'',finished:false,witnesses:0,witness:null};
+let gl,scene,present,fbo,serialUniform,sizeUniform,raf=0,deadline=0;
+let stopped=false,witnessRequested=false;
+function fail(error){
+  if(!state.error)state.error=String(error);
+  stopped=true;cancelAnimationFrame(raf);clearTimeout(deadline);
+}
+function origins(){
+  const w=state.width,h=state.height;
+  return [[4,4],[w-28,4],[4,h-20],[w-28,h-20],
+    [Math.floor((w-24)/2),Math.floor((h-16)/2)]];
+}
+function grid(){
+  const result=[];
+  for(let row=0;row<5;++row)for(let col=0;col<5;++col){
+    let x=Math.floor((2*col+1)*state.width/10);
+    const y=Math.floor((2*row+1)*state.height/10);
+    for(const [ox,oy] of origins()){
+      if(x>=ox&&x<ox+24&&y>=oy&&y<oy+16)x=ox+26<state.width?ox+26:ox-2;
+    }
+    result.push([x,y]);
+  }
+  return result;
+}
+function words(frame){
+  return [state.nonceHi,state.nonceLo,frame,
+    (state.nonceHi*3+state.nonceLo*5+frame*7+42588)%65536,42588,65535-frame];
+}
+function sceneRGB(x,y,frame){
+  const hi=state.nonceHi,lo=state.nonceLo;
+  const q=(Math.floor((x+(frame+lo)%32)/16)+Math.floor((y+(frame+hi)%32)/16))%2;
+  return [32+(x*3+y*5+frame*37+hi+q*61)%192,
+    32+(x*7+y*3+frame*53+lo+q*29)%192,
+    32+(x+y*11+frame*71+hi+lo+q*47)%192];
+}
+function witness(frame){
+  // This is the sole synchronous readback, requested explicitly, inside a RAF.
+  const pixels=new Uint8Array(state.width*state.height*4);
+  gl.readPixels(0,0,state.width,state.height,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+  let checkedPixels=0;
+  function check(x,y,rgb,tolerance){
+    const offset=((state.height-1-y)*state.width+x)*4;
+    if(pixels[offset+3]!==255||rgb.some((v,i)=>Math.abs(v-pixels[offset+i])>tolerance))
+      throw Error('GPU witness readback mismatch at '+x+','+y);
+    ++checkedPixels;
+  }
+  const payload=words(frame);
+  for(const [ox,oy] of origins())for(let y=0;y<16;++y)for(let x=0;x<24;++x){
+    const bit=Math.floor(y/2)*12+Math.floor(x/2);
+    const value=((payload[Math.floor(bit/16)]>>>bit%16)&1)*255;
+    check(ox+x,oy+y,[value,value,value],4);
+  }
+  for(const [x,y] of grid())check(x,y,sceneRGB(x,y,frame),8);
+  state.witness={frame,nonce:[state.nonceHi,state.nonceLo],checkedPixels};
+  state.witnesses=1;witnessRequested=false;
+}
+function initialize(){
+  if(devicePixelRatio!==1)throw Error('DPR must be exactly 1');
+  if(!Number.isInteger(state.width)||!Number.isInteger(state.height)||
+      state.width<96||state.height<80||state.width>4096||state.height>4096||
+      state.width*state.height>4194304)throw Error('Unsupported viewport');
+  state.token=crypto.randomUUID();
+  const seed=crypto.getRandomValues(new Uint16Array(2));
+  state.nonceHi=seed[0];state.nonceLo=seed[1];
+  canvas.width=state.width;canvas.height=state.height;
+  const options={alpha:false,antialias:false,depth:false,stencil:false,
+    premultipliedAlpha:false,preserveDrawingBuffer:false};
+  gl=canvas.getContext('webgl2',options);
+  state.contextVersion=gl?2:1;
+  if(!gl)gl=canvas.getContext('webgl',options);
+  if(!gl)throw Error('WebGL unavailable');
+  const info=gl.getExtension('WEBGL_debug_renderer_info');
+  state.renderer=info?String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)):'';
+  if(gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER,gl.HIGH_FLOAT).precision<23)
+    throw Error('Fragment highp needs 24 significant integer bits');
+  const modern=state.contextVersion===2;
+  const vertex=(modern?'#version 300 es\nin':'attribute')+
+    ' vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
+  const header=(modern?'#version 300 es\n':'')+'precision highp float;\n'+
+    (modern?'out vec4 outputColor;\n#define COLOR outputColor\n':'#define COLOR gl_FragColor\n');
+  const fragment=header+`
+uniform vec2 u_size;
+uniform vec3 u_serial;
+float marker(vec2 p,vec2 origin){
+  vec2 d=p-origin;
+  if(d.x<0.||d.y<0.||d.x>=24.||d.y>=16.)return -1.;
+  float bit=floor(d.y/2.)*12.+floor(d.x/2.);
+  float f=u_serial.x,hi=u_serial.y,lo=u_serial.z;
+  // Largest intermediate is below 2^24, including the 16-bit checksum.
+  float word=hi;
+  if(bit>=16.)word=lo;
+  if(bit>=32.)word=f;
+  if(bit>=48.)word=mod(hi*3.+lo*5.+f*7.+42588.,65536.);
+  if(bit>=64.)word=42588.;
+  if(bit>=80.)word=65535.-f;
+  return mod(floor(word/exp2(mod(bit,16.))),2.);
+}
+void main(){
+  vec2 p=vec2(floor(gl_FragCoord.x),u_size.y-1.-floor(gl_FragCoord.y));
+  float bit=marker(p,vec2(4.,4.));
+  if(bit<0.)bit=marker(p,vec2(u_size.x-28.,4.));
+  if(bit<0.)bit=marker(p,vec2(4.,u_size.y-20.));
+  if(bit<0.)bit=marker(p,vec2(u_size.x-28.,u_size.y-20.));
+  if(bit<0.)bit=marker(p,floor((u_size-vec2(24.,16.))/2.));
+  if(bit>=0.){COLOR=vec4(vec3(bit),1.);return;}
+  float f=u_serial.x,hi=u_serial.y,lo=u_serial.z;
+  float q=mod(floor((p.x+mod(f+lo,32.))/16.)+floor((p.y+mod(f+hi,32.))/16.),2.);
+  vec3 rgb=32.+mod(vec3(p.x*3.+p.y*5.+f*37.+hi+q*61.,
+    p.x*7.+p.y*3.+f*53.+lo+q*29.,p.x+p.y*11.+f*71.+hi+lo+q*47.),192.);
+  COLOR=vec4(rgb/255.,1.);
+}`;
+  function program(fragmentSource){
+    function shader(type,source){
+      const shader=gl.createShader(type);gl.shaderSource(shader,source);gl.compileShader(shader);
+      if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader));
+      return shader;
+    }
+    const program=gl.createProgram();
+    gl.attachShader(program,shader(gl.VERTEX_SHADER,vertex));
+    gl.attachShader(program,shader(gl.FRAGMENT_SHADER,fragmentSource));
+    gl.bindAttribLocation(program,0,'p');gl.linkProgram(program);
+    if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+    return program;
+  }
+  scene=program(fragment);
+  present=program(header+'uniform sampler2D image;uniform vec2 u_size;void main(){COLOR='+
+    (modern?'texture':'texture2D')+'(image,gl_FragCoord.xy/u_size);}');
+  serialUniform=gl.getUniformLocation(scene,'u_serial');
+  sizeUniform=gl.getUniformLocation(scene,'u_size');
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+  gl.disable(gl.DITHER);gl.disable(gl.BLEND);gl.disable(gl.DEPTH_TEST);gl.disable(gl.SCISSOR_TEST);
+  gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,state.width,state.height,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  fbo=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,
+    gl.getParameter(gl.TEXTURE_BINDING_2D),0);
+  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Incomplete FBO');
+  gl.viewport(0,0,state.width,state.height);
+  if(gl.getError()!==gl.NO_ERROR)throw Error('WebGL setup failed');
+  ++state.builds;
+}
+function draw(){
+  if(stopped)return;
+  try{
+    if(gl.isContextLost())throw Error('Context lost');
+    if(innerWidth!==state.width||innerHeight!==state.height||devicePixelRatio!==1)
+      throw Error('Viewport/DPR changed');
+    if(state.frames>=65535)throw Error('Frame serial exhausted; no wrap permitted');
+    const frame=state.frames+1;
+    gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.useProgram(scene);
+    gl.uniform2f(sizeUniform,state.width,state.height);
+    gl.uniform3f(serialUniform,frame,state.nonceHi,state.nonceLo);
+    gl.drawArrays(gl.TRIANGLES,0,3);
+    if(witnessRequested)witness(frame);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.useProgram(present);
+    gl.uniform2f(gl.getUniformLocation(present,'u_size'),state.width,state.height);
+    gl.drawArrays(gl.TRIANGLES,0,3);
+    if(gl.getError()!==gl.NO_ERROR)throw Error('WebGL draw/readback failed');
+    state.frames=frame;state.frameID=frame;
+    raf=requestAnimationFrame(draw);
+  }catch(error){fail(error);}
+}
+canvas.addEventListener('webglcontextlost',event=>{
+  event.preventDefault();++state.lost;fail('Context lost; recreation forbidden');
+});
+canvas.addEventListener('webglcontextrestored',()=>{
+  ++state.restored;fail('Context restored; continuity failed');
+});
+window.frameIntegrityResult=()=>({...state,witness:state.witness?
+  {...state.witness,nonce:[...state.witness.nonce]}:null,url:location.href});
+window.frameIntegrityWitness=()=>{
+  if(stopped||witnessRequested||state.witnesses)return false;
+  witnessRequested=true;return true;
+};
+window.frameIntegrityFinish=()=>{
+  if(stopped||witnessRequested||state.witnesses!==1)return false;
+  stopped=true;state.finished=true;cancelAnimationFrame(raf);clearTimeout(deadline);return true;
+};
+addEventListener('pagehide',()=>{if(!state.finished)fail('Page hidden before finish');});
+deadline=setTimeout(()=>fail('Fixture deadline (90 seconds)'),90000);
+try{initialize();raf=requestAnimationFrame(draw);}catch(error){fail(error);}
+</script>

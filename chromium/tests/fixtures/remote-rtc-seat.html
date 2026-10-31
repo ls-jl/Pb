@@ -1,0 +1,319 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Independent host to pen RTC fixture</title>
+<style>
+html,body { margin:0; height:100%; background:#202124; color:white; }
+video { position:fixed; width:100%; height:100%; object-fit:contain; }
+button { position:fixed; left:80px; top:70px; width:240px; height:72px; z-index:1; }
+canvas { display:none; }
+</style>
+<video playsinline></video><button>Start remote media</button><canvas width="320" height="180"></canvas>
+<script>
+const query=new URLSearchParams(location.search),role=query.get('role'),session=query.get('session');
+const producer=query.get('producer')||'host';
+const capture=query.get('source')==='capture';
+const gpuLoss=query.get('gpu_loss')==='1';
+if(query.has('gpu_loss')&&(!gpuLoss||!capture||producer!=='pen'))throw Error('Unknown capture GPU-loss trial');
+const softwareEncoder=query.get('encoder')==='software';
+if(query.has('encoder')&&(!softwareEncoder||!capture||producer!=='pen'||gpuLoss))throw Error('Unknown software encoder trial');
+const soak=query.get('soak')==='900';
+if(query.has('soak')&&(!soak||!gpuLoss))throw Error('Unknown post-fault soak');
+if(query.has('source')&&(!capture||producer!=='pen'))throw Error('Unknown explicit capture source');
+if(!['host','pen'].includes(producer))throw Error('Unknown explicit producer');
+if(!['sender','receiver'].includes(role)||!/^\w{32}$/.test(session))throw Error('Explicit owned RTC session required');
+const video=document.querySelector('video'),button=document.querySelector('button');
+const canvas=document.querySelector('canvas'),context=canvas.getContext('2d');
+context.fillStyle='#2196f3';context.fillRect(0,0,320,180);
+const state={ready:true,mode:'webrtc',role,started:false,trusted:false,finished:false,error:'',
+  producer,captureSource:capture,captureSettings:{},captureTracks:[],stopReason:'',gpuLossTrial:gpuLoss,gpuSoakSeconds:soak?900:0,rtcIdentity:null,
+  softwareEncoderTrial:softwareEncoder,
+  decodedAudioFrames:0,frameChecksums:[],advancingFrames:0,frameMediaTime:-1,frameTimestamps:[],
+  frameOrderPolicy:capture&&role==='receiver'?'rtp-presentation-v1':'none',mediaTimeRegressions:0,
+  generatedFrames:0,lastMarker:-1,markerUnique:0,markerIndices:[],
+  frames:0,connection:'',remoteConnection:'',received:0,echoed:0,sent:0,
+  videoCodec:'',audioCodec:'',decoded:0,encoded:0,sentWidth:0,sentHeight:0,videoEncoder:'',powerEfficientEncoder:null,
+  videoDecoder:'',powerEfficientDecoder:null,audioPackets:0,audioEnergy:0,audioRms:0,
+  localCandidates:0,remoteCandidates:0,iceErrors:0,iceGathering:''};
+let peer,audio,oscillator,stream,frameRequest,statisticsTimer,limitTimer,analyser,paintTimer,processor,dataChannel,busy=false;
+let titleSequence=0,lastTitle=-Infinity;
+const deadline=performance.now()+(soak?1800000:gpuLoss?90000:60000);
+const messageIds=new Set(),maximumMessage=soak?255:gpuLoss?8:7;
+function allowedMessage(value){
+  const match=typeof value==='string'&&/^remote-([0-9]{1,3})$/.exec(value);
+  return Boolean(match&&String(Number(match[1]))===match[1]&&Number(match[1])<=maximumMessage);
+}
+const signalPath='/_rtc/'+session+'/';
+async function signal(name,value){
+  const response=await fetch(signalPath+name,value===undefined?{cache:'no-store'}:
+    {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)});
+  if(!response.ok)throw Error('RTC signaling '+name+' status '+response.status);
+  return response.json();
+}
+async function waitSignal(name){
+  while(!state.finished&&performance.now()<deadline){
+    const value=await signal(name);if(value.ready)return value.value;
+    await new Promise(resolve=>setTimeout(resolve,100));
+  }
+  throw Error('RTC signaling deadline '+name);
+}
+function publishCapture(force=false){
+  if(!capture||role!=='sender'||(!force&&performance.now()-lastTitle<1000))return;
+  lastTitle=performance.now();
+  const r=button.getBoundingClientRect();
+  document.title='PENSEND1:'+JSON.stringify({v:1,s:session,n:++titleSequence,...window.mediaResult(),
+    view:[innerWidth,innerHeight],button:[r.x,r.y,r.width,r.height],secure:isSecureContext});
+}
+function stop(reason='manual'){
+  if(state.finished)return;
+  state.finished=true;state.stopReason=reason;clearTimeout(limitTimer);clearInterval(statisticsTimer);clearInterval(paintTimer);
+  if(frameRequest!==undefined)video.cancelVideoFrameCallback(frameRequest);
+  if(oscillator)oscillator.stop();
+  if(stream)for(const track of stream.getTracks())track.stop();
+  if(capture&&stream)state.captureTracks=stream.getTracks().map(track=>({kind:track.kind,state:track.readyState}));
+  if(processor){processor.onaudioprocess=null;processor.disconnect();}
+  if(peer)peer.close();video.pause();if(audio)audio.close();
+  publishCapture(true);
+}
+function fail(error){state.error=String(error);stop('error');}
+function ordinal(pixels){
+  if(pixels.length!==16)throw Error('Incomplete ordinal');
+  let value=0;
+  for(let bit=0;bit<16;bit++){
+    const sample=pixels[bit],low=Math.min(...sample.slice(0,3)),high=Math.max(...sample.slice(0,3));
+    if(sample.length!==4||sample[3]!==255||high-low>16||!(high<80||low>160))throw Error('Invalid ordinal pixel');
+    if(low>160)value|=1<<bit;
+  }
+  return value;
+}
+window.decodeRemoteOrdinal=ordinal;
+function frame(now,metadata){
+  if(state.finished)return;state.frames++;
+  if(capture&&role==='receiver'){
+    try{
+      const stamp={callbackTime:now};
+      for(const key of ['mediaTime','rtpTimestamp','presentationTime','expectedDisplayTime','presentedFrames'])
+        stamp[key]=Number.isFinite(metadata?.[key])?metadata[key]:null;
+      const previous=state.frameTimestamps.at(-1);
+      state.frameTimestamps.push(stamp);
+      if(state.frameTimestamps.length>16)state.frameTimestamps.shift();
+      if(!Number.isFinite(metadata?.mediaTime))throw Error('Invalid capture presentation time');
+      if(!Number.isInteger(stamp.rtpTimestamp)||stamp.rtpTimestamp<0||stamp.rtpTimestamp>0xffffffff||
+          !Number.isInteger(stamp.presentedFrames)||stamp.presentedFrames<1||stamp.presentedFrames>0xffffffff||
+          stamp.presentationTime===null||stamp.presentationTime<0||!Number.isFinite(now)||now<0)
+        throw Error('Invalid capture frame order metadata');
+      const advance=previous?(stamp.rtpTimestamp-previous.rtpTimestamp)>>>0:1;
+      if(previous&&(advance>=0x80000000||stamp.presentedFrames<=previous.presentedFrames||
+          stamp.presentationTime<previous.presentationTime||now<previous.callbackTime))throw Error('Reordered capture frame');
+      // Live mediaTime is an estimated render target, not an RTP sequence clock.
+      if(previous&&metadata.mediaTime<state.frameMediaTime)state.mediaTimeRegressions++;
+      if(advance)state.advancingFrames++;
+      state.frameMediaTime=metadata.mediaTime;
+      if(state.frameChecksums.length<16){
+        canvas.width=160;canvas.height=120;context.drawImage(video,0,0,160,120);
+        const pixels=context.getImageData(0,0,160,120).data;let hash=2166136261;
+        for(const value of pixels)hash=Math.imul(hash^value,16777619);
+        state.frameChecksums.push(hash>>>0);
+      }
+    }catch(error){fail(error);return;}
+  }else if(producer==='pen'&&role==='receiver'){
+    try{
+      canvas.width=640;canvas.height=480;context.drawImage(video,0,0,640,480);
+      const samples=Array.from({length:16},(_,bit)=>[...context.getImageData(bit*40+20,20,1,1).data]);
+      const value=ordinal(samples);
+      if(value<state.lastMarker)throw Error('Reordered ordinal');
+      if(value!==state.lastMarker){state.markerUnique++;if(state.markerIndices.length<32)state.markerIndices.push(value);state.lastMarker=value;}
+    }catch(error){fail(error);return;}
+  }
+  frameRequest=video.requestVideoFrameCallback(frame);
+}
+frameRequest=video.requestVideoFrameCallback(frame);
+window.mediaResult=()=>({...state,width:video.videoWidth,height:video.videoHeight,
+  quality:video.getVideoPlaybackQuality().totalVideoFrames,dropped:video.getVideoPlaybackQuality().droppedVideoFrames,
+  time:video.currentTime,paused:video.paused,audioContext:audio?.state||''});
+window.stopRemoteMedia=()=>{stop();return true;};
+window.mediaColorSample=()=>{
+  if(capture)throw Error('Raw capture pixel export is disabled');
+  const target=document.createElement('canvas');target.width=video.videoWidth;target.height=video.videoHeight;
+  const output=target.getContext('2d');output.drawImage(video,0,0);
+  return {source:[...context.getImageData(160,90,1,1).data],
+    decoded:[...output.getImageData(Math.floor(target.width/2),Math.floor(target.height/2),1,1).data]};
+};
+async function describe(description){
+  await peer.setLocalDescription(description);
+  return peer.localDescription.toJSON();
+}
+function exchangeIce(){
+  const local=[],remoteName=(role==='sender'?'receiver':'sender')+'_ice';
+  let publishing=Promise.resolve(),applied=0;
+  peer.onicecandidate=event=>{
+    if(state.finished)return;
+    local.push(event.candidate?event.candidate.toJSON():null);
+    state.localCandidates=local.filter(Boolean).length;
+    const snapshot=local.slice();
+    publishing=publishing.then(()=>signal(role+'_ice',snapshot)).catch(error=>{if(!state.finished)fail(error);});
+  };
+  peer.onicecandidateerror=()=>state.iceErrors++;
+  async function poll(){
+    while(!state.finished&&performance.now()<deadline){
+      if(peer.remoteDescription){
+        const result=await signal(remoteName);
+        if(result.ready)for(;applied<result.value.length;applied++){
+          await peer.addIceCandidate(result.value[applied]);
+          if(result.value[applied])state.remoteCandidates++;
+        }
+      }
+      await new Promise(resolve=>setTimeout(resolve,100));
+    }
+  }
+  poll().catch(error=>{if(!state.finished)fail(error);});
+}
+function h264(transceiver){
+  const codecs=RTCRtpSender.getCapabilities('video').codecs.filter(codec=>codec.mimeType.toLowerCase()==='video/h264');
+  if(!codecs.length)throw Error('H264 capability absent');transceiver.setCodecPreferences(codecs);
+}
+async function sample(){
+  if(busy||state.finished)return;busy=true;
+  try{
+    state.connection=peer.connectionState;
+    state.iceGathering=peer.iceGatheringState;
+    const reports=await peer.getStats();
+    for(const report of reports.values()){
+      const codec=reports.get(report.codecId);
+      if(role==='sender'&&report.type==='outbound-rtp'){
+        if(report.kind==='video'){
+          state.videoCodec=codec?.mimeType||'';state.encoded=report.framesEncoded||0;
+          state.sentWidth=report.frameWidth||0;state.sentHeight=report.frameHeight||0;
+          if(gpuLoss||softwareEncoder){state.videoEncoder=report.encoderImplementation||'';state.powerEfficientEncoder=report.powerEfficientEncoder??null;}
+        }
+        if(report.kind==='audio'){state.audioCodec=codec?.mimeType||'';state.audioPackets=report.packetsSent||0;}
+      }
+      if(role==='receiver'&&report.type==='inbound-rtp'){
+        if(report.kind==='video'){
+          state.videoCodec=codec?.mimeType||'';state.decoded=report.framesDecoded||0;
+          state.videoDecoder=report.decoderImplementation||'';
+          state.powerEfficientDecoder=report.powerEfficientDecoder??null;
+        }
+        if(report.kind==='audio'){
+          state.audioCodec=codec?.mimeType||'';state.audioPackets=report.packetsReceived||0;
+          state.audioEnergy=report.totalAudioEnergy||0;
+        }
+      }
+    }
+    if(role==='sender'){await signal('sender',window.mediaResult());publishCapture();}
+    else{
+      const remote=await signal('sender');
+      if(remote.ready){state.remoteConnection=remote.value.connection;state.echoed=remote.value.echoed;}
+      const samples=new Float32Array(analyser.fftSize);analyser.getFloatTimeDomainData(samples);
+      state.audioRms=Math.sqrt(samples.reduce((sum,value)=>sum+value*value,0)/samples.length);
+    }
+  }catch(error){if(!state.finished)fail(error);}finally{busy=false;}
+}
+async function start(trusted){
+  if(state.started)return;state.started=true;state.trusted=trusted;button.remove();
+  limitTimer=setTimeout(()=>{if(capture)fail('CaptureGuardTimeout');else stop('timeout');},capture?(soak?1800000:gpuLoss?90000:30000):55000);
+  if(gpuLoss)state.rtcIdentity={document:crypto.randomUUID(),pairs:1,offers:0,sourceTracks:[],remoteTracks:[]};
+  peer=new RTCPeerConnection({iceServers:[],bundlePolicy:'max-bundle'});
+  exchangeIce();
+  if(!capture||role==='receiver'){audio=new AudioContext();await audio.resume();}
+  if(role==='sender'){
+    video.muted=true;
+    if(capture){
+      if(!isSecureContext)throw Error('Capture requires a trustworthy origin');
+      stream=await navigator.mediaDevices.getUserMedia({audio:{sampleRate:48000,channelCount:2,
+        echoCancellation:false,noiseSuppression:false,autoGainControl:false},
+        video:{width:{ideal:640},height:{ideal:480},frameRate:{ideal:15,max:15}}});
+      if(state.finished){stream.getTracks().forEach(track=>track.stop());return;}
+      const v=stream.getVideoTracks()[0],a=stream.getAudioTracks()[0];
+      if(!v||!a)throw Error('Incomplete real capture source');
+      const vs=v.getSettings(),as=a.getSettings();
+      state.captureSettings={video:{width:vs.width,height:vs.height,frameRate:vs.frameRate},
+        audio:{sampleRate:as.sampleRate,channelCount:as.channelCount}};
+      state.captureTracks=stream.getTracks().map(track=>({kind:track.kind,state:track.readyState}));
+      if(gpuLoss)state.rtcIdentity.sourceTracks=stream.getTracks().map(track=>({id:track.id,kind:track.kind}));
+      for(const track of stream.getTracks())track.onended=()=>stop('native-ended');
+      video.srcObject=stream;await video.play();publishCapture(true);
+    }else if(producer==='pen'){
+      canvas.width=640;canvas.height=480;
+      const draw=()=>{
+        const index=state.generatedFrames++;
+        context.fillStyle='#2196f3';context.fillRect(0,0,640,480);
+        for(let bit=0;bit<16;bit++){
+          context.fillStyle=index&(1<<bit)?'rgb(200,200,200)':'rgb(40,40,40)';context.fillRect(bit*40,0,40,40);
+        }
+      };
+      draw();stream=canvas.captureStream(15);paintTimer=setInterval(draw,1000/15);
+      video.srcObject=stream;await video.play();
+    }else{video.src='/test-720p30.mp4';await video.play();stream=video.captureStream();}
+    const track=stream.getVideoTracks()[0];if(!track)throw Error('No host source video track');
+    if(!capture){
+      const destination=audio.createMediaStreamDestination(),gain=audio.createGain();
+      gain.gain.value=.02;oscillator=audio.createOscillator();oscillator.frequency.value=440;
+      oscillator.connect(gain).connect(destination);oscillator.start();
+      for(const track of destination.stream.getAudioTracks())stream.addTrack(track);
+    }
+    peer.ondatachannel=event=>{event.channel.onmessage=message=>{
+      if(!allowedMessage(message.data)||messageIds.has(message.data))return;
+      messageIds.add(message.data);
+      state.received++;event.channel.send(message.data);state.echoed++;
+    };};
+    await peer.setRemoteDescription(await waitSignal('offer'));
+    if(gpuLoss)state.rtcIdentity.offers++;
+    for(const sourceTrack of stream.getTracks()){
+      const transceiver=peer.getTransceivers().find(item=>item.receiver.track.kind===sourceTrack.kind);
+      if(!transceiver)throw Error('Receiver did not offer '+sourceTrack.kind);
+      transceiver.direction='sendonly';await transceiver.sender.replaceTrack(sourceTrack);
+      transceiver.sender.setStreams(stream);
+      if(sourceTrack.kind==='video')h264(transceiver);
+    }
+    const answer=await describe(await peer.createAnswer());
+    const sender=peer.getSenders().find(item=>item.track?.kind==='video');
+    const parameters=sender.getParameters();
+    parameters.degradationPreference='maintain-resolution';
+    for(const encoding of parameters.encodings){
+      encoding.maxBitrate=producer==='pen'?1000000:4000000;encoding.maxFramerate=producer==='pen'?15:30;
+      encoding.scaleResolutionDownBy=capture?state.captureSettings.video.width/640:1;
+    }
+    await sender.setParameters(parameters);
+    await signal('answer',answer);
+  }else{
+    if(producer==='pen')video.muted=true;
+    const remote=new MediaStream();video.srcObject=remote;
+    analyser=audio.createAnalyser();analyser.fftSize=256;
+    peer.ontrack=event=>{
+      remote.addTrack(event.track);
+      if(gpuLoss)state.rtcIdentity.remoteTracks.push({id:event.track.id,kind:event.track.kind});
+      if(event.track.kind==='audio'){
+        const silent=audio.createGain();silent.gain.value=0;
+        audio.createMediaStreamSource(new MediaStream([event.track])).connect(analyser).connect(silent).connect(audio.destination);
+        if(capture){
+          processor=audio.createScriptProcessor(1024,2,1);
+          processor.onaudioprocess=event=>{if(!state.finished)state.decodedAudioFrames+=event.inputBuffer.length;};
+          audio.createMediaStreamSource(new MediaStream([event.track])).connect(processor);processor.connect(silent);
+        }
+      }
+      video.play().catch(fail);
+    };
+    h264(peer.addTransceiver('video',{direction:'recvonly'}));
+    peer.addTransceiver('audio',{direction:'recvonly'});
+    const channel=peer.createDataChannel('independent-host-acceptance');dataChannel=channel;
+    channel.onopen=()=>{for(let index=0;index<8;index++){channel.send('remote-'+index);state.sent++;}};
+    channel.onmessage=message=>{
+      if(!allowedMessage(message.data)||messageIds.has(message.data))return;
+      messageIds.add(message.data);state.received++;
+    };
+    await signal('offer',await describe(await peer.createOffer()));
+    if(gpuLoss)state.rtcIdentity.offers++;
+    await peer.setRemoteDescription(await waitSignal('answer'));
+  }
+  statisticsTimer=setInterval(sample,500);await sample();
+}
+window.pingRemoteCapture=()=>{
+  if(!gpuLoss||role!=='receiver'||state.finished||state.sent<8||state.sent>maximumMessage||dataChannel?.readyState!=='open')return 0;
+  dataChannel.send('remote-'+state.sent);return ++state.sent;
+};
+if(role==='sender'&&producer==='host')start(false).catch(fail);
+else button.onclick=event=>{if(event.isTrusted)start(true).catch(fail);};
+addEventListener('pagehide',()=>stop('pagehide'),{once:true});
+if(capture&&role==='sender'){publishCapture(true);addEventListener('resize',()=>publishCapture(true));}
+</script>

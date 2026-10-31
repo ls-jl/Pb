@@ -1,0 +1,71 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{margin:0;padding:20px 12px;background:#f3f5f8;color:#202124;font:16px sans-serif}button{width:240px;height:48px}</style>
+<button id="start">Start camera + microphone</button>
+<script>
+// Metadata travels through ordinary title persistence, never a debug endpoint.
+const session=new URLSearchParams(location.search).get('session');
+const state={v:1,s:session,n:0,p:'ready',a:0,f:0,t:false,g:false,e:'',r:false,w:0,h:0};
+let source=null,context=null,processor=null,reader=null,guard=null,generation=0,published=false,requesting=false;
+function publish(){const r=document.querySelector('#start').getBoundingClientRect();
+  document.title='PENCAP1:'+JSON.stringify({...state,n:++state.n,view:[innerWidth,innerHeight],button:[r.x,r.y,r.width,r.height]});}
+function dispose(){
+  clearTimeout(guard);reader?.cancel().catch(()=>{});reader=null;processor?.disconnect();processor=null;
+  if(context&&context.state!=='closed')context.close().catch(()=>{});context=null;
+}
+function fail(name){
+  ++generation;source?.getTracks().forEach(track=>track.stop());source=null;dispose();
+  state.p='error';state.e=name;publish();
+}
+function progress(){if(!published&&state.a>=4800&&state.f>=5){published=true;state.p='live';publish();}}
+async function start(event){
+  if(!event.isTrusted||source||requesting)return;
+  requesting=true;
+  const current=++generation;state.t=true;state.g=navigator.userActivation.isActive;
+  state.a=state.f=state.w=state.h=0;state.e='';state.r=false;published=false;
+  let next;
+  try{
+    next=await navigator.mediaDevices.getUserMedia({audio:{sampleRate:48000,channelCount:2,
+      echoCancellation:false,noiseSuppression:false,autoGainControl:false},video:true});
+  }catch(error){
+    if(current!==generation)return;
+    requesting=false;
+    if(error.name!=='NotAllowedError'){fail(error.name);return;}
+    // Reusing the same web activation after Deny must not reopen native consent.
+    try{
+      const unexpected=await navigator.mediaDevices.getUserMedia({audio:true,video:true});
+      unexpected.getTracks().forEach(track=>track.stop());if(current===generation)fail('UngesturedGrant');
+    }catch(retry){if(current===generation){state.p='denied';state.e=retry.name;state.r=retry.name==='NotAllowedError';publish();}}
+    return;
+  }
+  if(current!==generation){next.getTracks().forEach(track=>track.stop());return;}
+  requesting=false;
+  source=next;
+  try{
+    const video=next.getVideoTracks()[0],audio=next.getAudioTracks()[0];
+    if(!video||!audio)throw Error('IncompleteSource');
+    const settings=video.getSettings();state.w=settings.width;state.h=settings.height;
+    for(const track of next.getTracks())track.onended=()=>{
+      if(current!==generation||next.getTracks().some(track=>track.readyState==='live'))return;
+      ++generation;source=null;dispose();state.p='ended';publish();
+    };
+    context=new AudioContext({sampleRate:48000});await context.resume();
+    if(current!==generation)return;
+    processor=context.createScriptProcessor(1024,2,1);
+    processor.onaudioprocess=event=>{if(current===generation){state.a+=event.inputBuffer.length;progress();}};
+    context.createMediaStreamSource(next).connect(processor);processor.connect(context.destination);
+    reader=new MediaStreamTrackProcessor({track:video}).readable.getReader();const active=reader;
+    let last=-Infinity;
+    (async()=>{try{while(current===generation){const {value,done}=await active.read();if(done)break;
+      try{if(current!==generation)continue;
+        if(value.timestamp<=last||value.displayWidth!==state.w||value.displayHeight!==state.h)throw Error('InvalidVideoFrame');
+        last=value.timestamp;++state.f;progress();
+      }finally{value.close();}
+    }}catch(error){if(current===generation)fail(error.message||error.name);}})();
+    guard=setTimeout(()=>{if(current===generation)fail('GuardTimeout');},20000);
+  }catch(error){if(current===generation)fail(error.message||error.name);}
+}
+if(!/^[0-9a-f]{32}$/.test(session||''))throw Error('InvalidFixtureSession');
+document.querySelector('#start').onclick=start;publish();
+addEventListener('resize',publish);
+</script>

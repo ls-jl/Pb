@@ -1,0 +1,145 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Native Profile Data Fixture</title>
+<style>
+body { margin:0; background:#f3f5f8; color:#202124; font:18px sans-serif; }
+button { position:fixed; left:80px; top:70px; width:240px; height:72px; }
+pre { position:fixed; left:350px; top:60px; }
+</style>
+<button>Write test marker</button><pre></pre>
+<script>
+const marker=new URLSearchParams(location.search).get('marker');
+const extended=new URLSearchParams(location.search).get('extended')==='1';
+const networkCookies=new URLSearchParams(location.search).get('networkCookies')==='1';
+if(!/^[a-z]+$/.test(marker||''))throw Error('Explicit fixture marker required');
+const cookie=()=>document.cookie.split('; ').find(value=>value.startsWith('pen_profile_probe='))?.split('=')[1]||null;
+const state={ready:false,initialCookie:cookie(),initialStorage:localStorage.getItem('pen-profile-probe'),
+  initialDb:null,db:null,clicks:0,completedWrites:0,trusted:true,error:''};
+let thirdPartyFrame=null,thirdPartySequence=0;
+async function firstPartyCookieState(write){
+  if(!networkCookies)return;
+  if(!extended||!isSecureContext||location.origin!=='http://127.0.0.1:49153')throw Error('Explicit loopback Cookie fixture required');
+  const values=[null,'base','named','guest','blocked'];
+  async function request(suffix){
+    const response=await fetch('/privacy-first-party-cookie'+suffix,{cache:'no-store',credentials:'include'});
+    if(!response.ok)throw Error('First-party Cookie HTTP failure');
+    const value=await response.json();
+    if(!value||Object.keys(value).sort().join(',')!=='profile,server,set'||
+        !['profile','server','set'].every(key=>values.includes(value[key])))throw Error('Invalid Cookie observation');
+    return value;
+  }
+  const attempted=write?await request('?set='+marker):null;
+  const observed=await request('');
+  if(observed.set!==null||(attempted&&attempted.set!==marker))throw Error('Cookie setter was not acknowledged');
+  state.firstParty={...observed,attempted:write,attemptValue:write?marker:null,serverAcknowledged:attempted?.set??null,
+    serverVisibleToScript:document.cookie.split('; ').some(value=>value.startsWith('pen_server_probe='))};
+}
+function loadThirdParty(write){
+  if(!thirdPartyFrame)return;
+  state.thirdParty=null;
+  thirdPartyFrame.src='http://localhost:49153/privacy-frame.html?parent='+encodeURIComponent(location.origin)+
+    '&attempt='+(write?'1':'0')+'&value='+(new URLSearchParams(location.search).get('thirdAttempt')==='blocked'?'blocked':'fixture')+
+    '&sequence='+(++thirdPartySequence);
+}
+async function siteState(write){
+  if(!extended)return;
+  if(!isSecureContext || location.origin!=='http://127.0.0.1:49153')throw Error('Real loopback secure context required');
+  if(write){
+    await (await caches.open('pen-profile-cache')).put('/privacy-cache-marker',new Response(marker));
+    const worker=await navigator.serviceWorker.register('/privacy-sw.js');
+    if(!worker.active)await new Promise((resolve,reject)=>{
+      const pending=worker.installing||worker.waiting;
+      const timeout=setTimeout(()=>reject(Error('Worker activation timeout')),5000);
+      pending.addEventListener('statechange',()=>{if(pending.state==='activated'){clearTimeout(timeout);resolve();}});
+      if(pending.state==='activated'){clearTimeout(timeout);resolve();}
+    });
+  }
+  state.cacheKeys=await caches.keys();state.cacheMarker=null;
+  if(state.cacheKeys.includes('pen-profile-cache')){
+    const response=await (await caches.open('pen-profile-cache')).match('/privacy-cache-marker');
+    if(response)state.cacheMarker=await response.text();
+  }
+  state.workers=(await navigator.serviceWorker.getRegistrations()).map(worker=>worker.scope);
+  state.secure=isSecureContext;
+}
+if(extended){
+  const child=document.createElement('iframe');
+  child.hidden=true;
+  addEventListener('message',event=>{
+    if(event.source===child.contentWindow && event.origin==='http://localhost:49153' && event.data?.kind==='privacy-third-party')state.thirdParty=event.data;
+  });
+  thirdPartyFrame=child;document.body.append(child);loadThirdParty(false);
+}
+function database(write){return new Promise((resolve,reject)=>{
+  const request=indexedDB.open('pen-profile-probe',1);
+  request.onupgradeneeded=()=>request.result.createObjectStore('markers');
+  request.onerror=()=>reject(request.error);
+  request.onsuccess=()=>{
+    const db=request.result,transaction=db.transaction('markers',write?'readwrite':'readonly');
+    const operation=write?transaction.objectStore('markers').put(marker,'current'):transaction.objectStore('markers').get('current');
+    transaction.oncomplete=()=>{const value=write?marker:operation.result??null;db.close();resolve(value);};
+    transaction.onerror=()=>{db.close();reject(transaction.error);};
+  };
+});}
+function show(){document.querySelector('pre').textContent=JSON.stringify(window.dataProbe(),null,2);}
+window.dataProbe=()=>({...state,cookie:cookie(),storage:localStorage.getItem('pen-profile-probe'),
+  marker,url:location.href,language:navigator.language,languages:navigator.languages});
+if(new URLSearchParams(location.search).get('gpu')==='1'){
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=24;
+  canvas.style.cssText='position:fixed;right:0;bottom:0;width:24px;height:24px;pointer-events:none';
+  document.body.append(canvas);
+  const gl=canvas.getContext('webgl');const extension=gl?.getExtension('WEBGL_debug_renderer_info');
+  window.gpuResult={verified:false,renderer:extension?gl.getParameter(extension.UNMASKED_RENDERER_WEBGL):'',frames:0};
+  if(gl){
+    const draw=()=>{
+      const state=window.gpuResult;gl.clearColor((state.frames%30)/30,.4,.7,1);gl.clear(gl.COLOR_BUFFER_BIT);
+      ++state.frames;state.verified=gl.getError()===gl.NO_ERROR;requestAnimationFrame(draw);
+    };
+    draw();
+  }
+}
+database(false).then(async value=>{state.initialDb=state.db=value;await siteState(false);await firstPartyCookieState(false);state.ready=true;show();}).catch(error=>{state.error=String(error);show();});
+document.querySelector('button').onclick=async event=>{
+  state.clicks++;state.trusted&&=event.isTrusted;
+  try{
+    document.cookie='pen_profile_probe='+marker+'; Path=/; Max-Age=86400; SameSite=Lax';
+    localStorage.setItem('pen-profile-probe',marker);await database(true);await siteState(true);await firstPartyCookieState(true);loadThirdParty(true);state.db=marker;state.completedWrites++;show();
+  }catch(error){state.error=String(error);show();}
+};
+</script>
+<script>
+// Separate mode: a real trusted click per request, no device data processing.
+if(new URLSearchParams(location.search).get('capture')==='1'){
+  const requests=[];
+  const cases=[['microphone','getUserMedia',()=>navigator.mediaDevices.getUserMedia({audio:true})],
+    ['camera','getUserMedia',()=>navigator.mediaDevices.getUserMedia({video:true})],
+    ['screen','getDisplayMedia',()=>navigator.mediaDevices.getDisplayMedia({video:true})]];
+  const button=document.querySelector('button');
+  button.textContent='Request microphone';
+  window.captureProbe=()=>({ready:true,secure:isSecureContext,requests:requests.map(value=>({...value}))});
+  button.onclick=async event=>{
+    if(requests.length===cases.length)return;
+    const [kind,method,invoke]=cases[requests.length];
+    const result={kind,trusted:event.isTrusted,focused:document.hasFocus(),
+      activated:navigator.userActivation.isActive,apiAvailable:typeof navigator.mediaDevices?.[method]==='function',
+      outcome:'pending',granted:false,error:''};
+    requests.push(result);button.disabled=true;
+    let timer;
+    try{
+      if(!result.apiAvailable){result.outcome='unavailable';return;}
+      const operation=invoke().then(stream=>{
+        // Unexpected grants must not start recording or leave active tracks.
+        stream.getTracks().forEach(track=>track.stop());
+        return 'granted';
+      });
+      const outcome=await Promise.race([operation,new Promise(resolve=>{timer=setTimeout(()=>resolve('timeout'),5000);})]);
+      result.outcome=outcome;result.granted=outcome==='granted';
+    }catch(error){result.outcome='denied';result.error=error.name;}
+    finally{
+      clearTimeout(timer);button.disabled=false;
+      button.textContent=requests.length<cases.length?'Request '+cases[requests.length][0]:'Requests complete';
+    }
+  };
+}
+</script>

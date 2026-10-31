@@ -1,0 +1,54 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Owned native dialog fixture</title>
+<style>body{margin:0;background:#eef1f5;font:18px sans-serif}button{position:fixed;top:70px;width:220px;height:64px}#go{left:100px}#next{left:400px}</style>
+<style>@media(max-width:399px){button{width:110px}#go{left:12px}#next{left:140px}}</style>
+<header></header><button id="go">Open</button><button id="next">Next</button>
+<script>
+'use strict';
+const params=typeof location==='undefined'?null:new URLSearchParams(location.search);
+const cases=['alert','yes','no','prompt','prompt-cancel','reentrant','navigation','home'];
+let index=params?.has('home')?7:params?.has('child')?1:0;const results=[];
+let armed=false;
+let beforeUnloads=0;const loadedAt=Date.now();
+const kind=()=>params?.has('leave')?'leave':params?.has('arrived')?'arrived':cases[index];
+const publish=()=>{if(params?.has('child'))parent.postMessage({kind:'dialog-child',state:window.dialogProbe()},'http://127.0.0.1:49153');};
+if(params?.has('frame')){
+  const frame=document.createElement('iframe');
+  frame.src='http://localhost:49153/dialog-seat.html?child=1';
+  frame.style.cssText='position:fixed;inset:0;width:100%;height:100%;border:0;z-index:10';
+  let child=null;
+  addEventListener('message',event=>{if(event.origin==='http://localhost:49153'&&event.source===frame.contentWindow&&event.data?.kind==='dialog-child')child=event.data.state;});
+  document.body.append(frame);
+  window.dialogProbe=()=>({kind:'frame',child,frameAlive:frame.isConnected,width:innerWidth,height:innerHeight});
+  window.removeDialogFrame=()=>{frame.remove();return true;};
+}else{
+document.querySelector('header').textContent=cases[index];
+document.getElementById('go').onclick=event=>{
+  if(!event.isTrusted)return;
+  if(params?.has('leave')){
+    if(!armed){armed=true;addEventListener('beforeunload',event=>{
+      ++beforeUnloads;
+      if(typeof history!=='undefined')history.replaceState(null,'','#before-unload-'+beforeUnloads);
+      event.preventDefault();event.returnValue='';
+    });}
+    return;
+  }
+  const kind=cases[index];let value;
+  if(kind==='yes'||kind==='no')value=confirm('Owned confirmation');
+  else if(kind==='prompt'||kind==='prompt-cancel')value=prompt('Owned prompt','abc');
+  else if(kind==='reentrant'){value=confirm('Owned first dialog');if(value)alert('Owned next dialog');}
+  else{alert('Owned alert');value='done';}
+  results.push({kind,value});
+  publish();
+};
+document.getElementById('next').onclick=event=>{
+  if(event.isTrusted&&params?.has('leave')&&params?.has('popup')){window.open('/dialog-seat.html?arrived=1','_blank');return;}
+  if(event.isTrusted&&params?.has('leave')){location.assign('/dialog-seat.html?arrived=1');return;}
+  if(event.isTrusted&&index+1<cases.length){++index;document.querySelector('header').textContent=cases[index];}
+};
+window.dialogProbe=()=>({kind:kind(),armed,beforeUnloads,loadedAt,hash:typeof location==='undefined'?'':location.hash,results,width:innerWidth,height:innerHeight,
+  controls:Object.fromEntries(['go','next'].map(id=>[id,document.getElementById(id).getBoundingClientRect().toJSON()]))});
+if(params?.has('child'))requestAnimationFrame(publish);
+}
+</script>

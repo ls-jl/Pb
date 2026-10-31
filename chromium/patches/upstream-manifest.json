@@ -1,0 +1,42 @@
+[
+  {
+    "file": "upstream/0001-Revert-media-gpu-v4l2-Remove-HEVC-code-for-stateful-.patch",
+    "sha256": "8d8b2851032623712565509c8d2570af230504d7393499f3468430495d6607f5"
+  },
+  {
+    "file": "upstream/0002-HACK-media-Support-V4L2-video-decoder.patch",
+    "sha256": "4fd81c3497e86d6c8e0bc96ae988b5a0ced200a3c56d330e8baf5ef9b3c5f1c1"
+  },
+  {
+    "file": "upstream/0003-HACK-media-gpu-v4l2-Enable-V4L2-VEA.patch",
+    "sha256": "50a13d5a5f5bf8a68b2e626b48c5e435bf17af45f9d86512342d3c6689414001"
+  },
+  {
+    "file": "upstream/0004-media-gpu-v4l2-Gen-libv4l2_stubs.patch",
+    "sha256": "0a6d063848662c303c6fc3da39696cfebb421c98bf5b75beb85aba2e090c1404"
+  },
+  {
+    "file": "upstream/0005-media-gpu-v4l2-Support-libv4l2-plugins.patch",
+    "sha256": "596b23f24848c12ad6385abc35dd68a7e1591dee0875863ba60d64a9835bcab6"
+  },
+  {
+    "file": "upstream/0008-media-gpu-v4l2-Use-POLLIN-for-pending-event.patch",
+    "sha256": "de84b72a920f28972c223d9660018818d708293bf06fa172f093c928a05aff2c"
+  },
+  {
+    "file": "upstream/0013-content-gpu-Only-depend-dri-for-X11.patch",
+    "sha256": "9c8d07a65938ad24e6d11b2150d0eb112867965755d611d9714fdae9f2218021"
+  },
+  {
+    "file": "upstream/0014-media-gpu-sandbox-Only-depend-dri-for-X11.patch",
+    "sha256": "e9af5db3331f737c67f3bd77f4c2dd88a6b47a934ea06c876611563fac92fd90"
+  },
+  {
+    "file": "upstream/0017-ui-ozone-wayland-Prefer-rockchip-drm-render-node.patch",
+    "sha256": "e678ce3139bced20bad9cd3b7deff6566bd3dae290e4255f024f7e9f8fd9f3ee"
+  },
+  {
+    "file": "upstream/0018-media-gpu-sandbox-Fix-compile-error.patch",
+    "sha256": "2dccf9669ec67564a1335cd2db1344bba2aaa61a63a45d81550cf6d520e0cd5c"
+  }
+]

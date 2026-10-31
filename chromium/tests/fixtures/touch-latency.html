@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Native touch timing</title>
+<style>
+html,body { margin:0; width:100%; height:100%; overflow:hidden; touch-action:none; background:#edf1f5; }
+#marker { position:absolute; width:32px; height:32px; border-radius:50%; background:#1979e8; pointer-events:none; }
+output { position:absolute; left:16px; top:12px; font:16px sans-serif; pointer-events:none; }
+</style>
+<div id="marker"></div><output id="status">Ready</output>
+<script>
+'use strict';
+(() => {
+  const marker = document.getElementById('marker');
+  const status = document.getElementById('status');
+  const result = window.touchTiming = {version:1, rows:[], overflow:0, active:0};
+  for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) {
+    window.addEventListener(type, event => {
+      if (!event.isTrusted || event.pointerType !== 'touch') return;
+      if (result.rows.length >= 1024) { ++result.overflow; return; }
+      const received = performance.now();
+      const row = {type, id:event.pointerId, timestamp:event.timeStamp, received,
+        x:event.clientX, y:event.clientY, width:innerWidth, height:innerHeight, raf:null,
+        coalesced:typeof event.getCoalescedEvents === 'function'
+          ? event.getCoalescedEvents().map(item => item.timeStamp) : []};
+      result.rows.push(row);
+      if (type === 'pointerdown') ++result.active;
+      if (type === 'pointerup' || type === 'pointercancel') --result.active;
+      marker.style.transform = `translate(${event.clientX - 16}px,${event.clientY - 16}px)`;
+      marker.style.background = result.rows.length % 2 ? '#1979e8' : '#de3157';
+      status.textContent = `${result.rows.length} events`;
+      requestAnimationFrame(() => { row.raf = performance.now(); });
+    }, {passive:true});
+  }
+})();
+</script>
+</html>

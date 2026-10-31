@@ -1,0 +1,52 @@
+diff --git a/third_party/blink/renderer/core/paint/box_fragment_painter.cc b/third_party/blink/renderer/core/paint/box_fragment_painter.cc
+--- a/third_party/blink/renderer/core/paint/box_fragment_painter.cc
++++ b/third_party/blink/renderer/core/paint/box_fragment_painter.cc
+@@ -11,3 +11,4 @@
+ #include "base/containers/adapters.h"
++#include "base/trace_event/trace_event.h"
+ #include "third_party/blink/renderer/core/css/style_engine.h"
+ #include "third_party/blink/renderer/core/editing/drag_caret.h"
+@@ -996,4 +997,6 @@
+ void BoxFragmentPainter::PaintLineBoxes(const PaintInfo& paint_info,
+                                         const PhysicalOffset& paint_offset) {
++  TRACE_EVENT(TRACE_DISABLED_BY_DEFAULT("blink.debug.layout"),
++              "Pen.FragmentLineBoxes", "phase", static_cast<int>(paint_info.phase));
+   const LayoutObject* layout_object = box_fragment_.GetLayoutObject();
+   DCHECK(layout_object);
+@@ -1149,4 +1152,6 @@
+ void BoxFragmentPainter::PaintBlockChildren(const PaintInfo& paint_info,
+                                             PhysicalOffset paint_offset) {
++  TRACE_EVENT(TRACE_DISABLED_BY_DEFAULT("blink.debug.layout"),
++              "Pen.FragmentBlockChildren", "phase", static_cast<int>(paint_info.phase));
+   DCHECK(!box_fragment_.IsInlineFormattingContext());
+   PaintInfo paint_info_for_descendants = paint_info.ForDescendants();
+diff --git a/third_party/blink/renderer/core/paint/text_fragment_painter.cc b/third_party/blink/renderer/core/paint/text_fragment_painter.cc
+--- a/third_party/blink/renderer/core/paint/text_fragment_painter.cc
++++ b/third_party/blink/renderer/core/paint/text_fragment_painter.cc
+@@ -7,3 +7,4 @@
++#include "base/trace_event/trace_event.h"
+ #include "third_party/blink/renderer/core/editing/editor.h"
+ #include "third_party/blink/renderer/core/editing/frame_selection.h"
+ #include "third_party/blink/renderer/core/editing/markers/composition_marker.h"
+@@ -325,4 +326,6 @@
+ void TextFragmentPainter::Paint(const PaintInfo& paint_info,
+                                 const PhysicalOffset& paint_offset) {
++  TRACE_EVENT(TRACE_DISABLED_BY_DEFAULT("blink.debug.layout"),
++              "Pen.FragmentText", "phase", static_cast<int>(paint_info.phase));
+   const auto& text_item = *cursor_.CurrentItem();
+   // We can skip painting if the fragment (including selection) is invisible.
+diff --git a/third_party/blink/renderer/core/paint/replaced_painter.cc b/third_party/blink/renderer/core/paint/replaced_painter.cc
+--- a/third_party/blink/renderer/core/paint/replaced_painter.cc
++++ b/third_party/blink/renderer/core/paint/replaced_painter.cc
+@@ -9,3 +9,4 @@
+ #include "base/metrics/histogram_macros.h"
++#include "base/trace_event/trace_event.h"
+ #include "third_party/blink/renderer/core/frame/local_frame.h"
+ #include "third_party/blink/renderer/core/frame/web_feature.h"
+@@ -120,4 +121,6 @@
+ void ReplacedPainter::Paint(const PaintInfo& paint_info) {
++  TRACE_EVENT(TRACE_DISABLED_BY_DEFAULT("blink.debug.layout"),
++              "Pen.FragmentReplaced", "phase", static_cast<int>(paint_info.phase));
+   ScopedPaintState paint_state(layout_replaced_, paint_info);
+   if (!ShouldPaint(paint_state))
+     return;

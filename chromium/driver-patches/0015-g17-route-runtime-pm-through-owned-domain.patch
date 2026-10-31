@@ -1,0 +1,583 @@
+--- a/drivers/gpu/arm/bifrost/Kbuild
++++ b/drivers/gpu/arm/bifrost/Kbuild
+@@ -181,6 +181,10 @@
+     mali_kbase_trace_gpu_mem.o \
+     mali_kbase_pbha.o
+ 
++ifeq ($(PEN_MALI_OWNED_PM),1)
++bifrost_kbase-y += pen_mali_pm.o
++endif
++
+ bifrost_kbase-$(CONFIG_DEBUG_FS) += mali_kbase_pbha_debugfs.o
+ 
+ bifrost_kbase-$(CONFIG_MALI_CINSTR_GWT) += mali_kbase_gwt.o
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_devfreq.c
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_devfreq.c
+@@ -43,6 +43,9 @@
+ #include <soc/rockchip/rockchip_opp_select.h>
+ #include <soc/rockchip/rockchip_system_monitor.h>
+ #include "platform/rk/mali_kbase_rk.h"
++#ifdef PEN_GPU_STOCK_OWNED_PM
++#include "pen_mali_pm.h"
++#endif
+ 
+ static struct devfreq_simple_ondemand_data ondemand_data;
+ 
+@@ -128,6 +131,7 @@
+ 	}
+ }
+ 
++#ifndef PEN_GPU_STOCK_OWNED_PM
+ #if MALI_OPP_REFERENCE_TRACKING
+ struct kbase_opp_transition {
+ 	struct regulator *regulators[BASE_MAX_NR_CLOCKS_REGULATORS];
+@@ -345,10 +349,20 @@
+ 
+ 	return ret;
+ }
++#else
++int kbase_devfreq_opp_helper(struct dev_pm_set_opp_data *data)
++{
++	/* Owned DVFS must never enter a registered legacy regulator helper. */
++	return -EOPNOTSUPP;
++}
++#endif
+ 
+ static int
+ kbase_devfreq_target(struct device *dev, unsigned long *freq, u32 flags)
+ {
++#ifdef PEN_GPU_STOCK_OWNED_PM
++	return pen_mali_pm_target(dev_get_drvdata(dev), freq, flags);
++#else
+ 	struct kbase_rk_monitor_guard monitor;
+ 	struct kbase_device *kbdev = dev_get_drvdata(dev);
+ 	struct dev_pm_opp *opp;
+@@ -377,6 +391,7 @@
+ 	kbase_platform_rk_monitor_unlock(&monitor);
+ 
+ 	return ret;
++#endif
+ }
+ 
+ void kbase_devfreq_force_freq(struct kbase_device *kbdev, unsigned long freq)
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_gpuprops_backend.c
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_gpuprops_backend.c
+@@ -149,7 +149,9 @@
+ 	int error = 0;
+ 
+ 	/* Ensure we can access the GPU registers */
+-	kbase_pm_register_access_enable(kbdev);
++	error = kbase_pm_register_access_enable(kbdev);
++	if (error)
++		return error;
+ 
+ 	coherency_features = kbase_cache_get_coherency_features(kbdev);
+ 
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_pm_backend.c
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_pm_backend.c
+@@ -105,14 +105,18 @@
+ 		kbdev->pm.callback_power_runtime_term(kbdev);
+ }
+ 
+-void kbase_pm_register_access_enable(struct kbase_device *kbdev)
++int kbase_pm_register_access_enable(struct kbase_device *kbdev)
+ {
+ 	struct kbase_pm_callback_conf *callbacks;
++	int result;
+ 
+ 	callbacks = (struct kbase_pm_callback_conf *)POWER_MANAGEMENT_CALLBACKS;
+ 
+-	if (callbacks)
+-		callbacks->power_on_callback(kbdev);
++	if (callbacks) {
++		result = callbacks->power_on_callback(kbdev);
++		if (result < 0)
++			return result;
++	}
+ 
+ #ifdef CONFIG_MALI_ARBITER_SUPPORT
+ 	if (WARN_ON(kbase_pm_is_gpu_lost(kbdev)))
+@@ -120,6 +124,7 @@
+ #endif
+ 
+ 	kbdev->pm.backend.gpu_powered = true;
++	return 0;
+ }
+ 
+ void kbase_pm_register_access_disable(struct kbase_device *kbdev)
+@@ -259,6 +264,8 @@
+ 	 * kbase_pm_clock_off()
+ 	 */
+ 	kbase_pm_clock_on(kbdev, is_resume);
++	if (!kbdev->pm.backend.gpu_powered)
++		return;
+ 
+ 	if (!is_resume) {
+ 		unsigned long flags;
+@@ -961,6 +968,11 @@
+ 	}
+ #endif
+ 	kbase_pm_do_poweron(kbdev, true);
++	if (!kbdev->pm.backend.gpu_powered) {
++		wake_up_all(&kbdev->pm.resume_wait);
++		kbase_pm_unlock(kbdev);
++		return;
++	}
+ 
+ #if !MALI_USE_CSF
+ 	kbase_backend_timer_resume(kbdev);
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_pm_driver.c
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_pm_driver.c
+@@ -2648,7 +2648,13 @@
+ 		backend->callback_power_resume(kbdev);
+ 		return;
+ 	} else if (backend->callback_power_on) {
+-		reset_required = backend->callback_power_on(kbdev);
++		int result = backend->callback_power_on(kbdev);
++
++		if (result < 0) {
++			dev_err(kbdev->dev, "GPU power-on failed=%d; no register access\n", result);
++			return;
++		}
++		reset_required = result != 0;
+ 	}
+ 
+ 	spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
+@@ -3202,8 +3208,12 @@
+ 
+ 	/* Ensure the clock is on before attempting to access the hardware */
+ 	if (!kbdev->pm.backend.gpu_powered) {
+-		if (kbdev->pm.backend.callback_power_on)
+-			kbdev->pm.backend.callback_power_on(kbdev);
++		if (kbdev->pm.backend.callback_power_on) {
++			int power_result = kbdev->pm.backend.callback_power_on(kbdev);
++
++			if (power_result < 0)
++				return power_result;
++		}
+ 
+ 		kbdev->pm.backend.gpu_powered = true;
+ 	}
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_pm_internal.h
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_pm_internal.h
+@@ -512,7 +512,7 @@
+  * This should only be used before power management is powered up with
+  * kbase_pm_powerup()
+  */
+-void kbase_pm_register_access_enable(struct kbase_device *kbdev);
++int kbase_pm_register_access_enable(struct kbase_device *kbdev);
+ 
+ /**
+  * kbase_pm_register_access_disable - Disable early register access
+--- a/drivers/gpu/arm/bifrost/device/mali_kbase_device.c
++++ b/drivers/gpu/arm/bifrost/device/mali_kbase_device.c
+@@ -537,7 +537,9 @@
+ 	spin_lock_init(&kbdev->hwaccess_lock);
+ 
+ 	/* Ensure we can access the GPU registers */
+-	kbase_pm_register_access_enable(kbdev);
++	err = kbase_pm_register_access_enable(kbdev);
++	if (err)
++		goto fail_interrupts;
+ 
+ 	/*
+ 	 * Find out GPU properties based on the GPU feature registers.
+--- a/drivers/gpu/arm/bifrost/mali_kbase_core_linux.c
++++ b/drivers/gpu/arm/bifrost/mali_kbase_core_linux.c
+@@ -88,6 +88,12 @@
+ #include <linux/of_platform.h>
+ #ifdef PEN_GPU_STOCK_PLATFORM_HANDOFF
+ #include "pen_gpu_platform.h"
++#ifdef PEN_GPU_STOCK_OWNED_PM
++#ifndef PEN_GPU_STOCK_GUARDED_BINDING
++#error Owned PM requires guarded binding
++#endif
++#include "pen_mali_pm.h"
++#endif
+ #if defined(PEN_GPU_STOCK_GUARDED_BINDING) && !defined(PEN_GPU_STOCK_OWNED_BOOTSTRAP)
+ #error Guarded binding requires owned calibrated power
+ #endif
+@@ -4469,7 +4475,11 @@
+ 			/* Check if Arbitration is running on
+ 			 * supported GPU platform
+ 			 */
+-			kbase_pm_register_access_enable(kbdev);
++			err = kbase_pm_register_access_enable(kbdev);
++			if (err) {
++				kbase_arbiter_pm_early_term(kbdev);
++				return err;
++			}
+ 			gpu_id = kbase_reg_read(kbdev, GPU_CONTROL_REG(GPU_ID));
+ 			kbase_pm_register_access_disable(kbdev);
+ 			product_id =
+@@ -5730,6 +5740,9 @@
+ static int kbase_device_suspend(struct device *dev)
+ {
+ 	struct kbase_device *kbdev = to_kbase_device(dev);
++#ifdef PEN_GPU_STOCK_OWNED_PM
++	int pm_error;
++#endif
+ 
+ 	if (!kbdev)
+ 		return -ENODEV;
+@@ -5752,8 +5765,14 @@
+ #endif
+ 
+ #ifdef CONFIG_ARCH_ROCKCHIP
++#ifdef PEN_GPU_STOCK_OWNED_PM
++	pm_error = kbase_platform_rk_enable_regulator(kbdev);
++	if (pm_error)
++		return pm_error;
++#else
+ 	kbase_platform_rk_enable_regulator(kbdev);
+ #endif
++#endif
+ 
+ #ifdef KBASE_PM_RUNTIME
+ 	if (kbdev->is_runtime_resumed) {
+@@ -5777,6 +5796,9 @@
+ static int kbase_device_resume(struct device *dev)
+ {
+ 	struct kbase_device *kbdev = to_kbase_device(dev);
++#ifdef PEN_GPU_STOCK_OWNED_PM
++	int pm_error;
++#endif
+ 
+ 	if (!kbdev)
+ 		return -ENODEV;
+@@ -5788,7 +5810,17 @@
+ 	}
+ #endif /* KBASE_PM_RUNTIME */
+ 
++#ifdef PEN_GPU_STOCK_OWNED_PM
++	pm_error = pen_mali_pm_system_resume(kbdev, true);
++	if (pm_error)
++		return pm_error;
++#endif
+ 	kbase_pm_resume(kbdev);
++#ifdef PEN_GPU_STOCK_OWNED_PM
++	pm_error = pen_mali_pm_system_resume(kbdev, false);
++	if (pm_error)
++		return pm_error;
++#endif
+ 
+ #ifdef CONFIG_MALI_BIFROST_DVFS
+ 	kbase_pm_metrics_start(kbdev);
+@@ -5980,6 +6012,25 @@
+ static struct pen_gpu_opps *pen_power_policy;
+ static struct pen_gpu_domain *pen_power_domain;
+ 
++#ifdef PEN_GPU_STOCK_OWNED_PM
++int kbase_pen_power_context(struct kbase_device *kbdev,
++	struct pen_gpu_domain **domain, struct pen_gpu_opps **policy)
++{
++	struct platform_device *pdev = READ_ONCE(pen_platform_device);
++	struct pen_gpu_domain *selected_domain = READ_ONCE(pen_power_domain);
++	struct pen_gpu_opps *selected_policy = READ_ONCE(pen_power_policy);
++
++	if (!kbdev || !domain || !policy)
++		return -EINVAL;
++	if (!pdev || kbdev->dev != &pdev->dev || !selected_domain ||
++	    !selected_policy || !READ_ONCE(pen_platform_admitted))
++		return -ESHUTDOWN;
++	*domain = selected_domain;
++	*policy = selected_policy;
++	return 0;
++}
++#endif
++
+ static int kbase_pen_power_prepare(void)
+ {
+ 	struct pen_gpu_opp_snapshot snapshot;
+--- a/drivers/gpu/arm/bifrost/mali_kbase_pm.c
++++ b/drivers/gpu/arm/bifrost/mali_kbase_pm.c
+@@ -24,6 +24,9 @@
+  */
+ 
+ #include <mali_kbase.h>
++#ifdef PEN_GPU_STOCK_OWNED_PM
++#include "pen_mali_pm.h"
++#endif
+ #include <gpu/mali_kbase_gpu_regmap.h>
+ #include <mali_kbase_vinstr.h>
+ #include <mali_kbase_kinstr_prfcnt.h>
+@@ -238,6 +241,10 @@
+ 
+ 	/* MUST happen before any pm_context_active calls occur */
+ 	kbase_hwaccess_pm_resume(kbdev);
++#ifdef PEN_GPU_STOCK_OWNED_PM
++	if (pen_mali_pm_error(kbdev))
++		return;
++#endif
+ 
+ 	/* Initial active call, to power on the GPU/cores if needed */
+ #ifdef CONFIG_MALI_ARBITER_SUPPORT
+--- a/drivers/gpu/arm/bifrost/platform/rk/mali_kbase_config_rk.c
++++ b/drivers/gpu/arm/bifrost/platform/rk/mali_kbase_config_rk.c
+@@ -65,6 +65,7 @@
+ }
+ #endif
+ 
++#ifndef PEN_GPU_STOCK_OWNED_PM
+ #ifdef CONFIG_REGULATOR
+ static int rk_pm_enable_regulator(struct kbase_device *kbdev,
+ 				  unsigned long *acquired);
+@@ -94,12 +95,14 @@
+ static int rk_pm_enable_clk(struct kbase_device *kbdev);
+ 
+ static void rk_pm_disable_clk(struct kbase_device *kbdev);
++#endif
+ 
+ static int kbase_platform_rk_create_sysfs_files(struct device *dev);
+ 
+ static void kbase_platform_rk_remove_sysfs_files(struct device *dev);
+ 
+ /* No retry callback may refer to a kbdev after platform teardown. */
++#ifndef PEN_GPU_STOCK_OWNED_PM
+ static LIST_HEAD(rk_pm_quarantined);
+ static DEFINE_MUTEX(rk_pm_quarantine_lock);
+ 
+@@ -138,6 +141,7 @@
+ 	return true;
+ }
+ #endif
++#endif
+ 
+ /*---------------------------------------------------------------------------*/
+ 
+@@ -228,6 +232,15 @@
+ static void rk_pm_power_off_locked(struct kbase_device *kbdev,
+ 				   struct rk_context *platform)
+ {
++#ifdef PEN_GPU_STOCK_OWNED_PM
++	int error;
++
++	lockdep_assert_held(&platform->lock);
++	error = pen_mali_pm_power_off_locked(kbdev);
++
++	if (error)
++		dev_err(kbdev->dev, "owned GPU power-off failed=%d\n", error);
++#else
+ 	struct kbase_rk_monitor_guard monitor;
+ 
+ 	if (!platform->is_powered) {
+@@ -256,6 +269,7 @@
+ 
+ 	platform->is_powered = false;
+ 	wake_unlock(&platform->wake_lock);
++#endif
+ }
+ 
+ static void rk_pm_power_off_delay_work(struct work_struct *work)
+@@ -274,8 +288,10 @@
+ 	struct rk_context *platform;
+ 
+ 	/* Bound retention: no reprobe may accumulate another failed context. */
++#ifndef PEN_GPU_STOCK_OWNED_PM
+ 	if (rk_pm_quarantine_active())
+ 		return -EBUSY;
++#endif
+ 	platform = kzalloc(sizeof(*platform), GFP_KERNEL);
+ 	if (!platform) {
+ 		E("err.");
+@@ -307,6 +323,11 @@
+ 
+ 	platform->utilisation_period = DEFAULT_UTILISATION_PERIOD_IN_MS;
+ 	kbdev->platform_context = platform;
++#ifdef PEN_GPU_STOCK_OWNED_PM
++	ret = pen_mali_pm_bind(kbdev);
++	if (ret)
++		goto err_sysfs_files;
++#endif
+ 
+ 	ret = kbase_platform_rk_create_sysfs_files(kbdev->dev);
+ 	if (ret) {
+@@ -319,6 +340,12 @@
+ 	return 0;
+ 
+ err_sysfs_files:
++#ifdef PEN_GPU_STOCK_OWNED_PM
++	if (platform->pen_bound) {
++		platform->pen_bound = false;
++		mutex_destroy(&platform->pen_target_lock);
++	}
++#endif
+ 	kbdev->platform_context = NULL;
+ 	wake_lock_destroy(&platform->wake_lock);
+ 	destroy_workqueue(platform->power_off_wq);
+@@ -336,17 +363,29 @@
+ 	if (!platform)
+ 		return;
+ 
++#ifdef PEN_GPU_STOCK_OWNED_PM
++	mutex_lock(&platform->lock);
++	WRITE_ONCE(platform->pen_closing, true);
++	mutex_unlock(&platform->lock);
++#endif
+ 	/* Remove attributes while their published context is still valid. */
+ 	kbase_platform_rk_remove_sysfs_files(kbdev->dev);
+ 	cancel_delayed_work_sync(&platform->work);
+ 	/* Cancellation removes the job, not its outstanding power references. */
+ 	rk_pm_power_off_delay_work(&platform->work.work);
+ 	pm_runtime_disable(kbdev->dev);
++#ifdef PEN_GPU_STOCK_OWNED_PM
++	mutex_lock(&platform->lock);
++	pen_mali_pm_after_disable_locked(kbdev);
++	mutex_unlock(&platform->lock);
++	platform->pen_bound = false;
++	mutex_destroy(&platform->pen_target_lock);
++#endif
+ 	wake_lock_destroy(&platform->wake_lock);
+ 	destroy_workqueue(platform->power_off_wq);
+ 	platform->power_off_wq = NULL;
+ 	platform->kbdev = NULL;
+-#ifdef CONFIG_REGULATOR
++#if defined(CONFIG_REGULATOR) && !defined(PEN_GPU_STOCK_OWNED_PM)
+ 	retained = rk_pm_quarantine_regulators(kbdev, platform);
+ #endif
+ 	kbdev->platform_context = NULL;
+@@ -363,6 +402,10 @@
+ 
+ static int rk_pm_callback_runtime_on(struct kbase_device *kbdev)
+ {
++#ifdef PEN_GPU_STOCK_OWNED_PM
++	/* Outer owned callback prepares before get_sync and activates after it. */
++	return 0;
++#else
+ 	struct rockchip_opp_info *opp_info = &kbdev->opp_info;
+ 	int ret = 0;
+ 
+@@ -385,10 +428,12 @@
+ 	clk_bulk_disable_unprepare(opp_info->num_clks, opp_info->clks);
+ 
+ 	return 0;
++#endif
+ }
+ 
+ static void rk_pm_callback_runtime_off(struct kbase_device *kbdev)
+ {
++#ifndef PEN_GPU_STOCK_OWNED_PM
+ 	struct rockchip_opp_info *opp_info = &kbdev->opp_info;
+ 
+ 	if (opp_info->scmi_clk) {
+@@ -396,10 +441,21 @@
+ 			dev_err(kbdev->dev, "failed to set power down rate\n");
+ 	}
+ 	opp_info->current_rm = UINT_MAX;
++#endif
+ }
+ 
+ static int rk_pm_callback_power_on(struct kbase_device *kbdev)
+ {
++#ifdef PEN_GPU_STOCK_OWNED_PM
++	struct rk_context *platform = get_rk_context(kbdev);
++	int result;
++
++	cancel_delayed_work_sync(&platform->work);
++	mutex_lock(&platform->lock);
++	result = pen_mali_pm_power_on_locked(kbdev);
++	mutex_unlock(&platform->lock);
++	return result;
++#else
+ 	struct kbase_rk_monitor_guard monitor;
+ 	int ret = 1; /* Assume GPU has been powered off */
+ 	int err = 0;
+@@ -468,6 +524,7 @@
+ err_regulator:
+ 	rk_pm_disable_regulator_mask(kbdev, acquired_regulators);
+ 	goto out;
++#endif
+ }
+ 
+ static void rk_pm_callback_power_off(struct kbase_device *kbdev)
+@@ -476,8 +533,15 @@
+ 
+ 	D("enter");
+ 
++#ifdef PEN_GPU_STOCK_OWNED_PM
++	mutex_lock(&platform->lock);
++	if (!platform->pen_closing)
++#endif
+ 	queue_delayed_work(platform->power_off_wq, &platform->work,
+ 			   msecs_to_jiffies(platform->delay_ms));
++#ifdef PEN_GPU_STOCK_OWNED_PM
++	mutex_unlock(&platform->lock);
++#endif
+ }
+ 
+ static int rk_kbase_device_runtime_init(struct kbase_device *kbdev)
+@@ -507,6 +571,7 @@
+ 
+ /*---------------------------------------------------------------------------*/
+ 
++#ifndef PEN_GPU_STOCK_OWNED_PM
+ #ifdef CONFIG_REGULATOR
+ static int rk_pm_disable_regulator_mask(struct kbase_device *kbdev,
+ 				       unsigned long mask)
+@@ -633,6 +698,7 @@
+ 		}
+ 	}
+ }
++#endif
+ 
+ /*---------------------------------------------------------------------------*/
+ 
+@@ -851,6 +917,18 @@
+ 
+ int kbase_platform_rk_enable_regulator(struct kbase_device *kbdev)
+ {
++#ifdef PEN_GPU_STOCK_OWNED_PM
++	struct rk_context *platform = get_rk_context(kbdev);
++	int error;
++
++	if (!platform)
++		return -ENODEV;
++	cancel_delayed_work_sync(&platform->work);
++	mutex_lock(&platform->lock);
++	error = pen_mali_pm_prepare_system_suspend_locked(kbdev);
++	mutex_unlock(&platform->lock);
++	return error;
++#else
+ 	struct rk_context *platform = get_rk_context(kbdev);
+ 	unsigned long acquired = 0;
+ 	int err = 0;
+@@ -866,6 +944,7 @@
+ 	err = rk_pm_enable_regulator(kbdev, &acquired);
+ 	mutex_unlock(&platform->lock);
+ 	return err;
++#endif
+ }
+ 
+ /*---------------------------------------------------------------------------*/
+--- a/drivers/gpu/arm/bifrost/platform/rk/mali_kbase_rk.h
++++ b/drivers/gpu/arm/bifrost/platform/rk/mali_kbase_rk.h
+@@ -20,6 +20,9 @@
+ #include <linux/mutex.h>
+ #include <linux/wait.h>
+ #include <linux/list.h>
++#ifdef PEN_GPU_STOCK_OWNED_PM
++#include "pen_mali_pm.h"
++#endif
+ 
+ /*---------------------------------------------------------------------------*/
+ 
+@@ -63,6 +66,14 @@
+ 
+ 	/* Owned usage reference, independent of runtime PM's enable state. */
+ 	bool pm_ref_held;
++#ifdef PEN_GPU_STOCK_OWNED_PM
++	/* Root owner survives unregister; these are borrowed, never put here. */
++	struct pen_gpu_domain *pen_domain;
++	struct pen_gpu_opps *pen_policy;
++	struct mutex pen_target_lock;
++	int pen_error;
++	bool pen_bound, pen_closing, pen_wake_held, pen_system_resume;
++#endif
+ 
+ 	/* Readers never take the publication lock held during unregister. */
+ 	struct mutex monitor_publish_lock;
+@@ -104,4 +115,3 @@
+ }
+ 
+ #endif				/* _MALI_KBASE_RK_H_ */
+-

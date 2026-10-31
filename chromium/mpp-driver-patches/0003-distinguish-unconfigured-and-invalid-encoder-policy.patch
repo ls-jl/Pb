@@ -1,0 +1,56 @@
+From: Pen Browser contributors
+Subject: [PATCH] mpp: distinguish system-assigned clocks from configured DVFS
+
+An absent OPP/supply policy is the measured stock Y07 fixed-clock case. Do not
+request dummy regulator or OPP registrations for it. Declared fixed supplies
+still need an owned power implementation and remain explicitly unsupported.
+Configured DVFS requires a declared core rail and a valid enabled descriptor;
+reject invalid metadata before registration and preserve backend errors.
+
+This does not implement configured-policy reference cleanup, active clock/reset
+transactions, probe/DMA teardown, or admit a driver on hardware. Original
+Rockchip notices remain unchanged.
+
+diff --git a/drivers/video/rockchip/mpp/mpp_rkvenc2.c b/drivers/video/rockchip/mpp/mpp_rkvenc2.c
+index 2e2bdbe..82b7bae 100644
+--- a/drivers/video/rockchip/mpp/mpp_rkvenc2.c
++++ b/drivers/video/rockchip/mpp/mpp_rkvenc2.c
+@@ -1724,14 +1724,36 @@ static int rkvenc_devfreq_init(struct mpp_dev *mpp)
+ 	struct device *dev = mpp->dev;
+ 	struct opp_table *reg_table = NULL;
+ 	struct opp_table *clk_table = NULL;
++	struct device_node *opp_np;
+ 	const char *const reg_names[] = { "venc", "mem" };
++	bool has_opp, has_venc, has_mem;
+ 	int ret = 0;
+ 
+ 	if (!clk_core)
+ 		return 0;
+ 
+-	if (of_find_property(dev->of_node, "venc-supply", NULL) &&
+-	    of_find_property(dev->of_node, "mem-supply", NULL)) {
++	has_opp = !!of_find_property(dev->of_node, "operating-points-v2", NULL);
++	has_venc = !!of_find_property(dev->of_node, "venc-supply", NULL);
++	has_mem = !!of_find_property(dev->of_node, "mem-supply", NULL);
++	if (!has_opp) {
++		/* The stock fixed-clock profile does not own a voltage policy. */
++		if (has_venc || has_mem)
++			return -EOPNOTSUPP;
++		return 0;
++	}
++	if (!has_venc)
++		return -EINVAL;
++
++	opp_np = of_parse_phandle(dev->of_node, "operating-points-v2", 0);
++	if (!opp_np)
++		return -EINVAL;
++	if (!of_device_is_available(opp_np)) {
++		of_node_put(opp_np);
++		return -ENODEV;
++	}
++	of_node_put(opp_np);
++
++	if (has_venc && has_mem) {
+ 		reg_table = dev_pm_opp_set_regulators(dev, reg_names, 2);
+ 		if (IS_ERR(reg_table))
+ 			return PTR_ERR(reg_table);

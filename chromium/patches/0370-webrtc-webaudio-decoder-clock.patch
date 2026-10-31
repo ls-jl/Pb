@@ -1,0 +1,126 @@
+diff --git a/third_party/blink/renderer/modules/mediastream/webaudio_media_stream_audio_sink.cc b/third_party/blink/renderer/modules/mediastream/webaudio_media_stream_audio_sink.cc
+index c966257ce8..a25351554f 100644
+--- a/third_party/blink/renderer/modules/mediastream/webaudio_media_stream_audio_sink.cc
++++ b/third_party/blink/renderer/modules/mediastream/webaudio_media_stream_audio_sink.cc
+@@ -6,7 +6,9 @@
+ 
+ #include <memory>
+ #include <string>
++#include <utility>
+ 
++#include "base/functional/bind.h"
+ #include "base/logging.h"
+ #include "base/numerics/safe_conversions.h"
+ #include "base/trace_event/trace_event.h"
+@@ -14,8 +16,13 @@
+ #include "media/base/audio_fifo.h"
+ #include "media/base/audio_parameters.h"
+ #include "media/base/audio_timestamp_helper.h"
++#include "third_party/blink/public/platform/modules/mediastream/web_media_stream.h"
+ #include "third_party/blink/public/web/web_local_frame.h"
++#include "third_party/blink/renderer/modules/mediastream/media_stream_renderer_factory.h"
+ #include "third_party/blink/renderer/platform/media/web_audio_source_provider_client.h"
++#include "third_party/blink/renderer/platform/mediastream/media_stream_audio_track.h"
++#include "third_party/blink/renderer/platform/mediastream/media_stream_descriptor.h"
++#include "third_party/blink/renderer/platform/webrtc/peer_connection_remote_audio_source.h"
+ 
+ namespace blink {
+ 
+@@ -42,9 +49,11 @@ WebAudioMediaStreamAudioSink::WebAudioMediaStreamAudioSink(
+   // Connect the source provider to the track as a sink.
+   WebMediaStreamAudioSink::AddToAudioTrack(
+       this, WebMediaStreamTrack(component_.Get()));
++  StartRemoteAudioClock();
+ }
+ 
+ WebAudioMediaStreamAudioSink::~WebAudioMediaStreamAudioSink() {
++  StopRemoteAudioClock();
+   // Use the lock to protect access to audio_converter_.
+   {
+     base::AutoLock auto_lock(lock_);
+@@ -61,6 +70,39 @@ WebAudioMediaStreamAudioSink::~WebAudioMediaStreamAudioSink() {
+   }
+ }
+ 
++void WebAudioMediaStreamAudioSink::StartRemoteAudioClock() {
++  if (track_stopped_ || remote_audio_clock_ ||
++      !PeerConnectionRemoteAudioTrack::From(
++          MediaStreamAudioTrack::From(component_.Get()))) {
++    return;
++  }
++  WebLocalFrame* frame = component_->CreationFrame();
++  if (!frame) {
++    return;
++  }
++
++  MediaStreamComponentVector audio_components;
++  audio_components.push_back(component_.Get());
++  auto* descriptor = MakeGarbageCollected<MediaStreamDescriptor>(
++      audio_components, MediaStreamComponentVector());
++  MediaStreamRendererFactory factory;
++  remote_audio_clock_ = factory.GetAudioRenderer(
++      WebMediaStream(descriptor), frame, WebString(),
++      base::BindRepeating([] {
++        LOG(ERROR) << "WebRTC WebAudio decoder clock output failed";
++      }));
++  if (remote_audio_clock_) {
++    remote_audio_clock_->Start();
++  }
++}
++
++void WebAudioMediaStreamAudioSink::StopRemoteAudioClock() {
++  if (remote_audio_clock_) {
++    auto clock = std::move(remote_audio_clock_);
++    clock->Stop();
++  }
++}
++
+ void WebAudioMediaStreamAudioSink::OnSetFormat(
+     const media::AudioParameters& params) {
+   CHECK(params.IsValid());
+@@ -111,8 +153,10 @@ void WebAudioMediaStreamAudioSink::OnSetFormat(
+ void WebAudioMediaStreamAudioSink::OnReadyStateChanged(
+     WebMediaStreamSource::ReadyState state) {
+   NON_REENTRANT_SCOPE(ready_state_reentrancy_checker_);
+-  if (state == WebMediaStreamSource::kReadyStateEnded)
++  if (state == WebMediaStreamSource::kReadyStateEnded) {
+     track_stopped_ = true;
++    StopRemoteAudioClock();
++  }
+ }
+ 
+ void WebAudioMediaStreamAudioSink::OnData(
+diff --git a/third_party/blink/renderer/modules/mediastream/webaudio_media_stream_audio_sink.h b/third_party/blink/renderer/modules/mediastream/webaudio_media_stream_audio_sink.h
+index b993aff953..a0976ae012 100644
+--- a/third_party/blink/renderer/modules/mediastream/webaudio_media_stream_audio_sink.h
++++ b/third_party/blink/renderer/modules/mediastream/webaudio_media_stream_audio_sink.h
+@@ -11,6 +11,7 @@
+ 
+ #include "base/containers/span.h"
+ #include "base/gtest_prod_util.h"
++#include "base/memory/scoped_refptr.h"
+ #include "base/synchronization/lock.h"
+ #include "base/time/time.h"
+ #include "media/base/audio_converter.h"
+@@ -30,6 +31,7 @@ class AudioParameters;
+ namespace blink {
+ 
+ class WebAudioSourceProviderClient;
++class MediaStreamAudioRenderer;
+ 
+ // WebAudioMediaStreamAudioSink provides a bridge between classes:
+ //     MediaStreamAudioTrack ---> WebAudioSourceProvider
+@@ -80,6 +82,13 @@ class MODULES_EXPORT WebAudioMediaStreamAudioSink
+   void ResetFifoStatsForTesting();
+   const FifoStats& GetFifoStatsForTesting();
+ 
++  void StartRemoteAudioClock();
++  void StopRemoteAudioClock();
++
++  // A started but never playing proxy keeps WebRTC's pull-driven decoder
++  // clock alive without adding a second audible output to the WebAudio graph.
++  scoped_refptr<MediaStreamAudioRenderer> remote_audio_clock_;
++
+   // media::AudioConverter::InputCallback implementation.
+   // This function is triggered by the above ProvideInput() on the WebAudio
+   // audio thread, so it has be called under the protection of |lock_|.

@@ -1,0 +1,141 @@
+// Copyright 2026 The Chromium Authors
+// Use of this source code is governed by a BSD-style license in LICENSE.
+#include "pen_browser_store.h"
+#include <cassert>
+#include <functional>
+#include <filesystem>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <tuple>
+#include <utility>
+#include <vector>
+#include <sys/stat.h>
+
+// Execute Window::Exit verbatim, with real BrowserStore/SQLite. Content,
+// Views, timers and the sequenced runner are explicit synchronous boundaries.
+namespace base {
+template<class T> using WeakPtr = T*;
+struct RepeatingClosure {
+  std::function<void()> callback;
+  void Run() const { callback(); }
+};
+template<class F, class... Args> auto BindOnce(F function, Args... args) {
+  return [function, bound = std::make_tuple(std::move(args)...)](auto&&... rest) mutable {
+    return std::apply([&](auto&... values) {
+      return std::invoke(function, values..., std::forward<decltype(rest)>(rest)...);
+    }, bound);
+  };
+}
+inline int Seconds(int value) { return value; }
+template<class F> RepeatingClosure BarrierClosure(size_t count, F finish) {
+  if (!count) finish();
+  auto pending = std::make_shared<size_t>(count);
+  return {[pending, finish]() mutable { if (--*pending == 0) finish(); }};
+}
+}
+#define FROM_HERE 0
+namespace content {
+struct StorageUsageInfo {};
+struct DomStorage {
+  template<class F> void GetLocalStorageUsage(F callback) { callback(std::vector<StorageUsageInfo>()); }
+};
+struct CookieManager {
+  void FlushCookieStore(base::RepeatingClosure callback) { callback.Run(); }
+};
+struct StoragePartition {
+  DomStorage dom;
+  CookieManager cookies;
+  void Flush() {}
+  DomStorage* GetDOMStorageContext() { return &dom; }
+  CookieManager* GetCookieManagerForBrowserProcess() { return &cookies; }
+};
+}
+namespace pen {
+struct Permissions { void RevokeAll() {} };
+struct BrowserContext {
+  Permissions permissions;
+  std::vector<content::StoragePartition> partitions;
+  Permissions& capture_permissions() { return permissions; }
+  template<class F> void ForEachLoadedStoragePartition(F callback) {
+    for (auto& partition : partitions) callback(&partition);
+  }
+};
+struct Surface { void Cancel() {} void ClearEditor() {} template<class T> void CancelDialogs(T*, bool) {} };
+struct Contents { void Stop() {} void SetPageFrozen(bool frozen) { assert(frozen); } };
+struct Timer { unsigned stops=0;void Stop() {++stops;} template<class F> void Start(int, int, F) {} };
+struct Runner {
+  template<class F, class R> void PostTaskAndReplyWithResult(int, F task, R reply) { reply(task()); }
+};
+struct Window {
+  BrowserSnapshot state_;
+  std::shared_ptr<BrowserStore> store_;
+  bool exiting_ = false, closing_ = false, shutdown_finished_ = false, restoration_valid_ = true;
+  uint64_t close_epoch_ = 0;
+  std::unique_ptr<BrowserContext> context_ = std::make_unique<BrowserContext>();
+  Surface surface, tab_departure_;
+  Surface* capture_prompt_ = &surface;
+  Surface* dialogs_ = &surface;
+  Surface* keyboard_ = &surface;
+  Timer save_timer_, shutdown_timer_, toolbar_timer_;
+  std::unique_ptr<Contents> contents_ = std::make_unique<Contents>();
+  Runner runner;
+  Runner* io_ = &runner;
+  struct WeakFactory { Window* pointer; Window* GetWeakPtr() { return pointer; } } weak_factory_{this};
+  int capture_count = 0, finish_count = 0, result = -1;
+  bool flushed = false;
+  void CaptureTab() {
+    ++capture_count;
+    // Models a successful explicit launch URL after RestoreTab rejected the
+    // stored navigation; the real save path must not publish this replacement.
+    state_.tabs.front().url = "https://example.test/replacement";
+    state_.tabs.front().back.clear();
+    state_.tabs.front().forward.clear();
+  }
+  void FinishShutdown(int code, bool completed) {
+    if (shutdown_finished_) return;
+    shutdown_finished_ = true; ++finish_count; result = code; flushed = completed;
+  }
+  void Exit(int);
+};
+#include "session_exit.inc"
+}
+
+int main(int argc, char** argv) {
+  assert(argc == 2);
+  umask(0077);
+  int cases = 0;
+  for (bool valid : {false, true}) for (int code : {0, 72, 73, 74, 75}) for (size_t partitions : {0, 2}) {
+    pen::Window window;
+    const auto directory = std::string(argv[1]) + "/case-" + std::to_string(cases++);
+    assert(std::filesystem::create_directories(directory));
+    window.store_ = std::make_shared<pen::BrowserStore>();
+    assert(window.store_->Open(directory, "") && window.store_->Load(false, &window.state_));
+    pen::StoredTab first, second;
+    first.id = 1; first.active = true;
+    first.url = valid ? "https://example.test/original" : "javascript:invalid_saved_navigation";
+    first.back = {"https://example.test/back"}; first.forward = {"https://example.test/forward"};
+    second.id = 2; second.url = "https://example.test/inactive";
+    assert(window.store_->SaveSession(1, {first, second}, 3, 0));
+    assert(window.store_->Load(false, &window.state_));
+    window.restoration_valid_ = valid;
+    window.context_->partitions.resize(partitions);
+    window.Exit(code);
+    assert(window.toolbar_timer_.stops==1);
+    pen::BrowserSnapshot saved;
+    assert(window.store_->Load(false, &saved));
+    if (!valid && (saved.tabs.front().url != first.url || saved.tabs.front().back != first.back ||
+                  saved.tabs.front().forward != first.forward || window.capture_count)) {
+      std::cout << "INVALID_RESTORATION_OVERWRITTEN exit=" << code << '\n';
+      return 5;
+    }
+    assert(saved.tabs.size() == 2 && saved.tabs[1].url == second.url);
+    assert(window.result == (valid ? code : 76) && window.flushed == valid && window.finish_count == 1);
+    assert(window.capture_count == int(valid));
+    if (valid) assert(saved.tabs.front().url == "https://example.test/replacement");
+    window.Exit(74);
+    assert(window.finish_count == 1 && window.capture_count == int(valid));
+    assert(window.toolbar_timer_.stops==1);
+  }
+  std::cout << "Actual Window::Exit + BrowserStore: " << cases << " restore/save/exit/partition cases passed\n";
+}

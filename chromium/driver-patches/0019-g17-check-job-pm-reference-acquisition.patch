@@ -1,0 +1,165 @@
+--- a/drivers/gpu/arm/bifrost/mali_kbase_jm.c
++++ b/drivers/gpu/arm/bifrost/mali_kbase_jm.c
+@@ -26,6 +26,7 @@
+ #include <mali_kbase.h>
+ #include "mali_kbase_hwaccess_jm.h"
+ #include "mali_kbase_jm.h"
++#include "pen_mali_pm.h"
+ 
+ #if !MALI_USE_CSF
+ /**
+@@ -50,7 +51,12 @@
+ 		return true;
+ 
+ 	for (i = 0; i < nr_jobs_to_submit; i++) {
+-		struct kbase_jd_atom *katom = kbase_js_pull(kctx, js);
++		struct kbase_jd_atom *katom;
++
++		/* Also covers IRQ kicks on an already-active context. */
++		if (pen_mali_pm_io_error(kbdev))
++			return false;
++		katom = kbase_js_pull(kctx, js);
+ 
+ 		if (!katom)
+ 			return true; /* Context has no jobs on this slot */
+--- a/drivers/gpu/arm/bifrost/mali_kbase_js.c
++++ b/drivers/gpu/arm/bifrost/mali_kbase_js.c
+@@ -3608,6 +3608,7 @@
+ 			struct kbase_context *kctx;
+ 			unsigned long flags;
+ 			bool context_idle = false;
++			int active_error;
+ 
+ 			kctx = kbase_js_ctx_list_pop_head(kbdev, js);
+ 
+@@ -3623,12 +3624,12 @@
+ 				dev_dbg(kbdev->dev, "kctx %pK is not active (s:%u)\n", (void *)kctx,
+ 					js);
+ 
+-				if (kbase_pm_context_active_handle_suspend(
+-									kbdev,
+-				      KBASE_PM_SUSPEND_HANDLER_DONT_INCREASE)) {
+-					dev_dbg(kbdev->dev, "Suspend pending (s:%u)\n", js);
+-					/* Suspend pending - return context to
+-					 * queue and stop scheduling
++				active_error = kbase_pm_context_active_handle_suspend_checked(
++					kbdev, KBASE_PM_SUSPEND_HANDLER_DONT_INCREASE);
++				if (active_error) {
++					dev_dbg(kbdev->dev, "PM admission refused (s:%u error:%d)\n", js, active_error);
++					/* No lease: retain queued atoms and stop. Fatal handling
++					 * must quiesce physical DMA before completing HW jobs.
+ 					 */
+ 					mutex_lock(
+ 					&kctx->jctx.sched_info.ctx.jsctx_mutex);
+--- a/drivers/gpu/arm/bifrost/mali_kbase_pm.c
++++ b/drivers/gpu/arm/bifrost/mali_kbase_pm.c
+@@ -57,15 +57,22 @@
+ 		KBASE_PM_SUSPEND_HANDLER_NOT_POSSIBLE);
+ }
+ 
+-int kbase_pm_context_active_handle_suspend(struct kbase_device *kbdev,
+-	enum kbase_pm_suspend_handler suspend_handler)
+-{
+-	int c;
++static int kbase_pm_context_active_acquire(struct kbase_device *kbdev,
++	enum kbase_pm_suspend_handler suspend_handler, bool checked)
++{
++	int c, error;
+ 
+ 	KBASE_DEBUG_ASSERT(kbdev != NULL);
+ 	dev_dbg(kbdev->dev, "%s - reason = %d, pid = %d\n", __func__,
+ 		suspend_handler, current->pid);
+ 	kbase_pm_lock(kbdev);
++	if (checked) {
++		error = pen_mali_pm_error(kbdev);
++		if (error) {
++			kbase_pm_unlock(kbdev);
++			return error;
++		}
++	}
+ 
+ #ifdef CONFIG_MALI_ARBITER_SUPPORT
+ 	if (kbase_arbiter_pm_ctx_active_handle_suspend(kbdev,
+@@ -100,6 +107,20 @@
+ 		 * any cores requested by the policy
+ 		 */
+ 		kbase_hwaccess_pm_gpu_active(kbdev);
++	}
++	if (checked) {
++		error = pen_mali_pm_error(kbdev);
++		if (error) {
++			/* Return only this failed lease; do not power off unknown DMA. */
++			c = --kbdev->pm.active_count;
++			KBASE_KTRACE_ADD(kbdev, PM_CONTEXT_IDLE, NULL, c);
++			if (!c)
++				wake_up(&kbdev->pm.zero_active_count_wait);
++			kbase_pm_unlock(kbdev);
++			return error;
++		}
++	}
++	if (c == 1) {
+ #ifdef CONFIG_MALI_ARBITER_SUPPORT
+ 		kbase_arbiter_pm_vm_event(kbdev, KBASE_VM_REF_EVENT);
+ #endif /* CONFIG_MALI_ARBITER_SUPPORT */
+@@ -110,6 +131,19 @@
+ 	dev_dbg(kbdev->dev, "%s %d\n", __func__, kbdev->pm.active_count);
+ 
+ 	return 0;
++}
++
++int kbase_pm_context_active_handle_suspend(struct kbase_device *kbdev,
++	enum kbase_pm_suspend_handler suspend_handler)
++{
++	/* Legacy void callers still unconditionally return their acquired lease. */
++	return kbase_pm_context_active_acquire(kbdev, suspend_handler, false);
++}
++
++int kbase_pm_context_active_handle_suspend_checked(struct kbase_device *kbdev,
++	enum kbase_pm_suspend_handler suspend_handler)
++{
++	return kbase_pm_context_active_acquire(kbdev, suspend_handler, true);
+ }
+ 
+ KBASE_EXPORT_TEST_API(kbase_pm_context_active);
+--- a/drivers/gpu/arm/bifrost/mali_kbase_pm.h
++++ b/drivers/gpu/arm/bifrost/mali_kbase_pm.h
+@@ -147,6 +147,18 @@
+ int kbase_pm_context_active_handle_suspend(struct kbase_device *kbdev, enum kbase_pm_suspend_handler suspend_handler);
+ 
+ /**
++ * kbase_pm_context_active_handle_suspend_checked - Checked job PM acquisition.
++ * @kbdev: Device whose owned power status is checked under the PM lock.
++ * @suspend_handler: Policy for an acquisition racing system suspend.
++ *
++ * Return: zero owns one reference, positive means suspend refusal, negative
++ * means permanent power failure. Only zero may be paired with context_idle.
++ * Failure does not prove existing GPU work or DMA has stopped.
++ */
++int kbase_pm_context_active_handle_suspend_checked(struct kbase_device *kbdev,
++	enum kbase_pm_suspend_handler suspend_handler);
++
++/**
+  * kbase_pm_context_idle - Decrement the reference count of active contexts.
+  *
+  * @kbdev:     The kbase device structure for the device (must be a valid pointer)
+--- a/drivers/gpu/arm/bifrost/mali_kbase_softjobs.c
++++ b/drivers/gpu/arm/bifrost/mali_kbase_softjobs.c
+@@ -150,8 +150,16 @@
+ #ifdef CONFIG_MALI_ARBITER_SUPPORT
+ 	atomic_inc(&kctx->kbdev->pm.gpu_users_waiting);
+ #endif /* CONFIG_MALI_ARBITER_SUPPORT */
+-	pm_active_err = kbase_pm_context_active_handle_suspend(kctx->kbdev, KBASE_PM_SUSPEND_HANDLER_DONT_REACTIVATE);
+-	if (pm_active_err) {
++	pm_active_err = kbase_pm_context_active_handle_suspend_checked(kctx->kbdev, KBASE_PM_SUSPEND_HANDLER_DONT_REACTIVATE);
++	if (pm_active_err < 0) {
++#ifdef CONFIG_MALI_ARBITER_SUPPORT
++		atomic_dec(&kctx->kbdev->pm.gpu_users_waiting);
++#endif
++		/* This unsubmitted soft job must not wait forever for resume. */
++		katom->event_code = BASE_JD_EVENT_JOB_CANCELLED;
++		return 0;
++	}
++	if (pm_active_err > 0) {
+ 		struct kbasep_js_device_data *js_devdata = &kctx->kbdev->js_data;
+ 
+ 		/* We're suspended - queue this on the list of suspended jobs

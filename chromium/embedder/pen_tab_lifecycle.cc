@@ -1,0 +1,157 @@
+// Copyright 2026 The Chromium Authors
+// Use of this source code is governed by a BSD-style license in LICENSE.
+#include "pen_browser/pen_window.h"
+#include "base/functional/bind.h"
+#include "base/logging.h"
+#include "base/task/single_thread_task_runner.h"
+#include "content/public/browser/web_contents.h"
+#include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/page_navigator.h"
+#include "services/network/public/cpp/shared_url_loader_factory.h"
+#include <algorithm>
+
+namespace pen {
+struct TabOpenRequest {
+  TabOpenRequest(const content::OpenURLParams& requested,
+      base::OnceCallback<void(content::NavigationHandle&)> done)
+      :params(requested),callback(std::move(done)) {}
+  content::OpenURLParams params;
+  base::OnceCallback<void(content::NavigationHandle&)> callback;
+};
+content::WebContents* Window::OpenURLFromTab(content::WebContents* source,const content::OpenURLParams& params,
+    base::OnceCallback<void(content::NavigationHandle&)> callback) {
+  if(closing_||exiting_||pending_restart_||tab_departure_.busy()||source!=contents_.get()||!source)return nullptr;
+  if(!params.url.is_valid() || !(params.url.SchemeIsHTTPOrHTTPS() || params.url.SchemeIsFile() || params.url.SchemeIs("about")))return nullptr;
+  if(params.disposition==WindowOpenDisposition::CURRENT_TAB) {
+    auto self=weak_factory_.GetWeakPtr();auto target=contents_->GetWeakPtr();
+    content::NavigationController::LoadURLParams load(params);load.override_user_agent=content::NavigationController::UA_OVERRIDE_TRUE;
+    auto handle=contents_->GetController().LoadURLWithParams(load);
+    if(handle&&callback)std::move(callback).Run(*handle);
+    return self&&target&&self->contents_.get()==target.get()?target.get():nullptr;
+  }
+  if(params.disposition!=WindowOpenDisposition::NEW_BACKGROUND_TAB &&
+      params.disposition!=WindowOpenDisposition::NEW_FOREGROUND_TAB &&
+      params.disposition!=WindowOpenDisposition::NEW_WINDOW && params.disposition!=WindowOpenDisposition::NEW_POPUP)return nullptr;
+  if(state_.tabs.size()+pending_popups_>=8)return nullptr;
+  if(params.disposition==WindowOpenDisposition::NEW_BACKGROUND_TAB) {
+    CaptureTab();StoredTab tab;tab.id=state_.next_tab_id++;tab.url=params.url.spec();
+    state_.tabs.push_back(std::move(tab));Persist("background_tab_created");UpdateToolbar();return nullptr;
+  }
+  auto request=std::make_shared<TabOpenRequest>(params,std::move(callback));
+  PostTabChange({TabAction::kOpen,0,std::move(request)});
+  return nullptr;
+}
+void Window::PostTabChange(TabChange change) {
+  if(closing_||exiting_||pending_restart_||!tab_departure_.Queue(std::move(change),tab_document_epoch_))return;
+  auto self=weak_factory_.GetWeakPtr();auto source=contents_->GetWeakPtr();
+  const auto serial=tab_departure_.serial();
+  UpdateToolbar();
+  if(!self)return;
+  // Never replace the opener while Content is still dispatching its OpenURL.
+  // The state machine owns the request and drops it on navigation/Home/crash.
+  base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE,base::BindOnce(
+      [](base::WeakPtr<Window> window,base::WeakPtr<content::WebContents> source,uint64_t serial) {
+        if(!window||window->closing_||window->exiting_)return;
+        auto change=window->tab_departure_.TakeQueued(serial,window->tab_document_epoch_);
+        if(!change)return;
+        if(window->pending_restart_||!source||source.get()!=window->contents_.get()) {window->UpdateToolbar();return;}
+        window->RequestTabChange(std::move(*change));
+      },self,source,serial));
+}
+void Window::SelectTab(int64_t id) {
+  if(closing_||exiting_||pending_restart_||tab_departure_.busy())return;
+  auto found=std::find_if(state_.tabs.begin(),state_.tabs.end(),[id](const auto& tab){return tab.id==id;});
+  if(found==state_.tabs.end())return;
+  if(found->active){if(tabs_open_)ToggleTabs();return;}
+  RequestTabChange({TabAction::kSelect,id});
+}
+void Window::NewTab() {
+  if(state_.tabs.size()>=8)return;
+  RequestTabChange({TabAction::kNew,0});
+}
+void Window::CloseTab(int64_t id) {
+  if(closing_||exiting_||pending_restart_||tab_departure_.busy())return;
+  auto found=std::find_if(state_.tabs.begin(),state_.tabs.end(),[id](const auto& tab){return tab.id==id;});
+  if(found==state_.tabs.end())return;
+  if(found->active)RequestTabChange({TabAction::kClose,id});
+  else ApplyTabChange({TabAction::kClose,id});
+}
+void Window::RequestTabChange(TabChange change) {
+  if(closing_||exiting_||pending_restart_||tab_departure_.busy())return;
+  if(contents_->IsCrashed()||!contents_->NeedToFireBeforeUnloadOrUnloadEvents()){ApplyTabChange(change);return;}
+  if(!tab_departure_.Begin(change,tab_document_epoch_))return;
+  LOG(INFO)<<"Pen tab departure requested serial="<<tab_departure_.serial()<<" action="<<static_cast<int>(change.action);
+  UpdateToolbar();
+  contents_->DispatchBeforeUnload(false);
+}
+void Window::BeforeUnloadFired(content::WebContents* source,bool proceed,bool* fire_unload) {
+  *fire_unload=false;
+  if(source!=contents_.get()||closing_||exiting_)return;
+  *fire_unload=tab_departure_.ResolveBefore(tab_document_epoch_,proceed);
+  LOG(INFO)<<"Pen tab departure decision proceed="<<proceed<<" unload="<<*fire_unload;
+  UpdateToolbar();
+}
+void Window::CloseContents(content::WebContents* source) {
+  if(source!=contents_.get()||closing_||exiting_)return;
+  auto serial=tab_departure_.Closed(tab_document_epoch_);
+  if(!serial)return;
+  // CloseContents is called from RFH unload completion. Do not destroy that
+  // WebContents while its renderer-manager callback is still on the stack.
+  base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE,base::BindOnce(
+      [](base::WeakPtr<Window> window,uint64_t serial,uint64_t epoch){
+        if(!window||window->closing_||window->exiting_||window->pending_restart_)return;
+        auto change=window->tab_departure_.Take(serial,window->tab_document_epoch_);
+        if(!change||window->tab_document_epoch_!=epoch)return;
+        LOG(INFO)<<"Pen tab departure applied serial="<<serial;
+        window->ApplyTabChange(*change);
+      },weak_factory_.GetWeakPtr(),*serial,tab_document_epoch_));
+}
+void Window::ApplyTabChange(TabChange change) {
+  if(closing_||exiting_||pending_restart_||tab_departure_.busy())return;
+  auto found=std::find_if(state_.tabs.begin(),state_.tabs.end(),[change](const auto& tab){return tab.id==change.target;});
+  auto open=change.open;
+  bool creating=change.action==TabAction::kNew||change.action==TabAction::kOpen;
+  if(!creating&&found==state_.tabs.end())return;
+  if(creating&&state_.tabs.size()>=8)return;
+  if(change.action==TabAction::kOpen&&!open)return;
+  CaptureTab();
+  bool replace=true;const char* reason=nullptr;
+  switch(change.action){
+    case TabAction::kSelect:
+      active_tab_=static_cast<size_t>(found-state_.tabs.begin());reason="tab_switched";break;
+    case TabAction::kNew:
+    case TabAction::kOpen:{
+      StoredTab tab;tab.id=state_.next_tab_id++;tab.url=open?open->params.url.spec():Home();tab.active=true;
+      state_.tabs.push_back(std::move(tab));active_tab_=state_.tabs.size()-1;reason=open?"popup_created":"tab_created";break;
+    }
+    case TabAction::kClose:{
+      replace=found->active;
+      auto current=state_.tabs[active_tab_].id;
+      auto closed=static_cast<size_t>(found-state_.tabs.begin());
+      state_.tabs.erase(found);++close_epoch_;
+      if(state_.tabs.empty()){
+        StoredTab tab;tab.id=state_.next_tab_id++;tab.url=Home();tab.active=true;
+        state_.tabs.push_back(std::move(tab));
+      }
+      active_tab_=replace?std::min(closed,state_.tabs.size()-1):static_cast<size_t>(
+          std::find_if(state_.tabs.begin(),state_.tabs.end(),[current](const auto& tab){return tab.id==current;})-state_.tabs.begin());
+      reason="tab_closed";break;
+    }
+  }
+  for(size_t i=0;i<state_.tabs.size();++i)state_.tabs[i].active=i==active_tab_;
+  if(open)ClosePanel();
+  else if(change.action!=TabAction::kClose&&tabs_open_)ToggleTabs();
+  if(replace){CreateContents();if(!open)RestoreTab();}
+  base::WeakPtr<content::NavigationHandle> handle;
+  if(open) {
+    content::NavigationController::LoadURLParams load(open->params);
+    load.frame_tree_node_id=content::FrameTreeNodeId();
+    load.override_user_agent=content::NavigationController::UA_OVERRIDE_TRUE;
+    handle=contents_->GetController().LoadURLWithParams(load);
+  }
+  Persist(reason);
+  if(change.action==TabAction::kClose)RebuildTabs();
+  UpdateToolbar();
+  if(open&&handle&&open->callback)std::move(open->callback).Run(*handle);
+}
+}  // namespace pen

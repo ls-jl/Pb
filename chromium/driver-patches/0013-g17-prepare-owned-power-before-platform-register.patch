@@ -1,0 +1,119 @@
+--- a/drivers/gpu/arm/bifrost/mali_kbase_core_linux.c
++++ b/drivers/gpu/arm/bifrost/mali_kbase_core_linux.c
+@@ -88,6 +88,9 @@
+ #include <linux/of_platform.h>
+ #ifdef PEN_GPU_STOCK_PLATFORM_HANDOFF
+ #include "pen_gpu_platform.h"
++#ifdef PEN_GPU_STOCK_OWNED_BOOTSTRAP
++#include "pen_gpu_opps.h"
++#endif
+ static struct platform_device *pen_platform_device;
+ 
+ static bool kbase_pen_platform_target(struct platform_device *pdev)
+@@ -5843,6 +5846,67 @@
+ static typeof(pen_gpu_platform_restore_guard) *pen_platform_restore;
+ static bool pen_platform_admitted;
+ 
++#ifdef PEN_GPU_STOCK_OWNED_BOOTSTRAP
++/* 2026-10-26: own calibrated preparation before the bus attaches a PM domain. */
++static struct pen_gpu_opps *pen_power_policy;
++static struct pen_gpu_domain *pen_power_domain;
++
++static int kbase_pen_power_prepare(void)
++{
++	struct pen_gpu_opp_snapshot snapshot;
++	struct pen_gpu_domain_status status;
++	int error;
++
++	pen_power_policy = pen_gpu_opps_get(&pen_platform_device->dev);
++	if (IS_ERR(pen_power_policy)) {
++		error = PTR_ERR(pen_power_policy);
++		pen_power_policy = NULL;
++		return error;
++	}
++	error = pen_gpu_opps_snapshot(pen_power_policy, &snapshot);
++	if (error)
++		return error;
++	pen_power_domain = pen_gpu_domain_get(&pen_platform_device->dev,
++		snapshot.opps, snapshot.count, snapshot.opps[0].hz,
++		snapshot.voltage_floor);
++	if (IS_ERR(pen_power_domain)) {
++		error = PTR_ERR(pen_power_domain);
++		pen_power_domain = NULL;
++		return error;
++	}
++	error = pen_gpu_domain_prepare(pen_power_domain);
++	if (!error)
++		error = pen_gpu_domain_get_status(pen_power_domain, &status);
++	if (!error && (status.state != PEN_GPU_DOMAIN_PREPARED ||
++		       status.active_clocks != PEN_GPU_DOMAIN_CLOCKS))
++		error = -EINVAL;
++	if (!error)
++		pr_info("mali: owned bootstrap prepared selector=%d opps=%u clocks=%u rate_hz=%lu\n",
++			snapshot.voltage_selector, snapshot.count,
++			status.active_clocks, status.applied_hz);
++	return error;
++}
++
++static int kbase_pen_power_release(void)
++{
++	int error = 0, returned;
++
++	/* Unregister and finish GPU/IRQ/work/PM draining before returning here. */
++	if (pen_power_domain) {
++		error = pen_gpu_domain_power_off(pen_power_domain);
++		if (error == -EBUSY)
++			pen_gpu_domain_abort(pen_power_domain, error);
++		returned = pen_gpu_domain_put(&pen_power_domain);
++		if (!error)
++			error = returned;
++	}
++	returned = pen_gpu_opps_put(&pen_power_policy);
++	if (!error)
++		error = returned;
++	return error;
++}
++#endif
++
+ static void kbase_pen_platform_symbols_put(void)
+ {
+ 	if (pen_platform_restore)
+@@ -5859,12 +5923,24 @@
+ static int kbase_pen_platform_release(void)
+ {
+ 	int error = 0;
++#ifdef PEN_GPU_STOCK_OWNED_BOOTSTRAP
++	int restored;
++
++	error = kbase_pen_power_release();
++#endif
+ 
+ 	/* The real driver must be unregistered and drained before this call. */
+-	if (pen_platform_admitted)
++	if (pen_platform_admitted) {
++#ifdef PEN_GPU_STOCK_OWNED_BOOTSTRAP
++		restored = pen_platform_restore(pen_platform_device, pen_platform_trial);
++		if (!error)
++			error = restored;
++#else
+ 		error = pen_platform_restore(pen_platform_device, pen_platform_trial);
++#endif
++	}
+ 	if (error)
+-		pr_err("mali: stock platform guard restore failed=%d; owner retained\n", error);
++		pr_err("mali: stock platform/power cleanup failed=%d; owner retained\n", error);
+ 	pen_platform_admitted = false;
+ 	if (pen_platform_device)
+ 		put_device(&pen_platform_device->dev);
+@@ -5921,6 +5997,11 @@
+ 				pen_platform_admitted = true;
+ 		}
+ 	}
++	if (!error) {
++#ifdef PEN_GPU_STOCK_OWNED_BOOTSTRAP
++		error = kbase_pen_power_prepare();
++#endif
++	}
+ 	if (error)
+ 		kbase_pen_platform_release();
+ 	return error;

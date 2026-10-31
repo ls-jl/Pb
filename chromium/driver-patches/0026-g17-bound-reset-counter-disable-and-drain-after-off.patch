@@ -1,0 +1,180 @@
+--- a/drivers/gpu/arm/bifrost/Kbuild
++++ b/drivers/gpu/arm/bifrost/Kbuild
+@@ -190,6 +190,9 @@
+ ifeq ($(PEN_MALI_OWNED_CONTEXT),1)
+ bifrost_kbase-y += pen_mali_context.o
+ endif
++ifeq ($(PEN_MALI_OWNED_COUNTER),1)
++bifrost_kbase-y += pen_mali_counter.o
++endif
+ 
+ bifrost_kbase-$(CONFIG_DEBUG_FS) += mali_kbase_pbha_debugfs.o
+ 
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_defs.h
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_defs.h
+@@ -25,6 +25,10 @@
+ 
+ #ifndef _KBASE_HWACCESS_GPU_DEFS_H_
+ #define _KBASE_HWACCESS_GPU_DEFS_H_
++
++#ifdef PEN_GPU_STOCK_COUNTER_DRAIN
++#include <linux/completion.h>
++#endif
+ 
+ /* SLOT_RB_SIZE must be < 256 */
+ #define SLOT_RB_SIZE 2
+@@ -110,6 +114,11 @@
+ 	bool pen_reset_has_pm_ref;
+ 	bool pen_reset_quiesced;
+ 	bool pen_reset_ring_retired;
++#ifdef PEN_GPU_STOCK_COUNTER_DRAIN
++	struct work_struct pen_counter_work;
++	struct completion pen_counter_done;
++	bool pen_counter_pending, pen_counter_disabled;
++#endif
+ 
+ /* The GPU reset isn't pending */
+ #define KBASE_RESET_GPU_NOT_PENDING     0
+--- a/drivers/gpu/arm/bifrost/mali_kbase_hwaccess_instr.h
++++ b/drivers/gpu/arm/bifrost/mali_kbase_hwaccess_instr.h
+@@ -158,6 +158,13 @@
+  */
+ void kbase_instr_hwcnt_on_unrecoverable_error(struct kbase_device *kbdev);
+ 
++#ifdef PEN_GPU_STOCK_COUNTER_DRAIN
++/* Caller holds hwaccess_lock and has proved physical stop plus IRQ/MMU drain.
++ * Software-only terminal wake: never read registers or claim a valid dump.
++ */
++int kbase_instr_hwcnt_on_quiesced_error(struct kbase_device *kbdev);
++#endif
++
+ /**
+  * kbase_instr_hwcnt_on_before_reset() - JM HWC instr backend function to be
+  *                                       called immediately before a reset.
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_instr_backend.c
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_instr_backend.c
+@@ -421,6 +421,30 @@
+ }
+ KBASE_EXPORT_SYMBOL(kbase_instr_hwcnt_on_unrecoverable_error);
+ 
++#ifdef PEN_GPU_STOCK_COUNTER_DRAIN
++int kbase_instr_hwcnt_on_quiesced_error(struct kbase_device *kbdev)
++{
++	unsigned long flags;
++
++	lockdep_assert_held(&kbdev->hwaccess_lock);
++	if (atomic_read(&kbdev->hwaccess.backend.reset_gpu) != KBASE_RESET_GPU_FAILED ||
++		!kbdev->hwaccess.backend.pen_reset_quiesced || kbdev->pm.backend.gpu_powered)
++		return -EINVAL;
++	spin_lock_irqsave(&kbdev->hwcnt.lock, flags);
++	/* No device can still write this dump. Report failure, not sample success,
++	 * before existing owners release their mappings or disable references.
++	 */
++	kbdev->hwcnt.backend.state = KBASE_INSTR_STATE_UNRECOVERABLE_ERROR;
++	kbdev->hwcnt.kctx = NULL;
++	kbdev->hwcnt.addr = 0ULL;
++	kbdev->hwcnt.addr_bytes = 0ULL;
++	kbdev->hwcnt.backend.triggered = 1;
++	wake_up_all(&kbdev->hwcnt.backend.wait);
++	spin_unlock_irqrestore(&kbdev->hwcnt.lock, flags);
++	return 0;
++}
++#endif
++
+ void kbase_instr_hwcnt_on_before_reset(struct kbase_device *kbdev)
+ {
+ 	unsigned long flags;
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_hw.c
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_hw.c
+@@ -35,6 +35,9 @@
+ #include "pen_mali_pm.h"
+ #ifdef PEN_GPU_STOCK_CONTEXT_CANCEL
+ #include "pen_mali_context.h"
++#endif
++#ifdef PEN_GPU_STOCK_COUNTER_DRAIN
++#include "pen_mali_counter.h"
+ #endif
+ #include <mali_kbase_ctx_sched.h>
+ #include <mali_kbase_kinstr_jm.h>
+@@ -1078,7 +1081,18 @@
+ 	kbase_flush_mmu_wqs(kbdev);
+ 	spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
+ 	kbdev->hwaccess.backend.pen_reset_quiesced = true;
++#ifdef PEN_GPU_STOCK_COUNTER_DRAIN
++	error = kbase_instr_hwcnt_on_quiesced_error(kbdev);
++#endif
+ 	spin_unlock_irqrestore(&kbdev->hwaccess_lock, flags);
++#ifdef PEN_GPU_STOCK_COUNTER_DRAIN
++	if (!error)
++		error = pen_mali_counter_wait(kbdev);
++	if (error) {
++		dev_err(kbdev->dev, "GPU counter drain failed=%d; reset resources retained\n", error);
++		return;
++	}
++#endif
+ #ifdef PEN_GPU_STOCK_CONTEXT_CLOSE
+ 	/* Closing contexts own their cancellation path and cannot await resume
+ 	 * from a permanently failed GPU. Publish only after physical/IRQ drain.
+@@ -1152,7 +1166,18 @@
+ 	/* Disable GPU hardware counters.
+ 	 * This call will block until counters are disabled.
+ 	 */
++#ifdef PEN_GPU_STOCK_COUNTER_DRAIN
++	error = pen_mali_counter_start(kbdev);
++	if (!error)
++		error = pen_mali_counter_wait(kbdev);
++	if (error) {
++		kbasep_reset_failed(kbdev, error);
++		kbasep_reset_quiesce(kbdev);
++		return;
++	}
++#else
+ 	kbase_hwcnt_context_disable(kbdev->hwcnt_gpu_ctx);
++#endif
+ 
+ 	/* Make sure the timer has completed - this cannot be done from
+ 	 * interrupt context, so this cannot be done within
+@@ -1176,7 +1201,11 @@
+ 		kbase_disjoint_state_down(kbdev);
+ 		wake_up(&kbdev->hwaccess.backend.reset_wait);
+ 		spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
++#ifdef PEN_GPU_STOCK_COUNTER_DRAIN
++		pen_mali_counter_enable(kbdev);
++#else
+ 		kbase_hwcnt_context_enable(kbdev->hwcnt_gpu_ctx);
++#endif
+ 		spin_unlock_irqrestore(&kbdev->hwaccess_lock, flags);
+ 		module_put(THIS_MODULE);
+ 		return;
+@@ -1318,7 +1347,11 @@
+ 
+ 	/* Re-enable GPU hardware counters */
+ 	spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
++#ifdef PEN_GPU_STOCK_COUNTER_DRAIN
++	pen_mali_counter_enable(kbdev);
++#else
+ 	kbase_hwcnt_context_enable(kbdev->hwcnt_gpu_ctx);
++#endif
+ 	spin_unlock_irqrestore(&kbdev->hwaccess_lock, flags);
+ 
+ 	KBASE_KTRACE_ADD_JM(kbdev, JM_END_RESET_WORKER, NULL, NULL, 0u, 0);
+@@ -1577,6 +1610,9 @@
+ 
+ 	INIT_WORK(&kbdev->hwaccess.backend.reset_work,
+ 						kbasep_reset_timeout_worker);
++#ifdef PEN_GPU_STOCK_COUNTER_DRAIN
++	pen_mali_counter_init(kbdev);
++#endif
+ 
+ 	hrtimer_init(&kbdev->hwaccess.backend.reset_timer, CLOCK_MONOTONIC,
+ 							HRTIMER_MODE_REL);
+@@ -1589,6 +1625,9 @@
+ void kbase_reset_gpu_term(struct kbase_device *kbdev)
+ {
+ 	destroy_workqueue(kbdev->hwaccess.backend.reset_workq);
++#ifdef PEN_GPU_STOCK_COUNTER_DRAIN
++	pen_mali_counter_term(kbdev);
++#endif
+ }
+ 
+ static u64 kbasep_apply_limited_core_mask(const struct kbase_device *kbdev,

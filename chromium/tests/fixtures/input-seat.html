@@ -1,0 +1,96 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Configured seat test</title>
+<style>
+body { margin:0; font:16px sans-serif; background:#f3f5f8; color:#202124; }
+header { height:32px; background:#1679e8; color:white; }
+button { position:fixed; left:80px; top:70px; width:240px; height:72px; }
+#textInput { position:fixed; left:350px; top:70px; width:220px; height:64px; }
+#fullscreen { left:640px; width:180px; }
+main { height:3000px; padding:150px 20px 0; background:repeating-linear-gradient(white 0 99px,#e0e8f0 100px 199px); }
+#status { position:fixed; right:20px; top:50px; white-space:pre; pointer-events:none; }
+</style>
+<header>Native Wayland touch test</header>
+<button id="target">Tap target</button><input id="textInput" placeholder="Native IME target"><button id="fullscreen">Fullscreen</button><pre id="status"></pre><main>Scroll region</main>
+<script>
+window.inputResult = {clicks:0,down:0,move:0,up:0,cancel:0,maxTouches:0,trusted:true,last:null,focusedField:false};
+function render() { document.querySelector('#status').textContent = JSON.stringify(inputResult,null,2); }
+for (const [type,key] of [['touchstart','down'],['touchmove','move'],['touchend','up'],['touchcancel','cancel']]) {
+  addEventListener(type,event => {
+    inputResult[key]++;
+    inputResult.maxTouches = Math.max(inputResult.maxTouches,event.touches.length);
+    inputResult.trusted &&= event.isTrusted;
+    const point = event.changedTouches[0];
+    if (point) inputResult.last = {x:point.clientX,y:point.clientY,id:point.identifier};
+    render();
+  },{passive:true});
+}
+document.querySelector('button').onclick = event => { inputResult.clicks++; inputResult.trusted &&= event.isTrusted; render(); };
+document.querySelector('#textInput').onfocus = () => { inputResult.focusedField = true; render(); };
+window.gestureResult={keys:0,fullscreen:0};
+addEventListener('keydown',()=>gestureResult.keys++);
+addEventListener('fullscreenchange',()=>gestureResult.fullscreen++);
+document.querySelector('#fullscreen').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
+if (new URLSearchParams(location.search).get('iframe') === '1') {
+  if (!/^\d+\.\d+\.\d+\.\d+$/.test(location.hostname)) throw Error('Explicit LAN IPv4 fixture required');
+  const frame=document.createElement('iframe');
+  const child=new URL(location.href);
+  child.hostname=location.hostname==='127.0.0.1'?'localhost':location.hostname+'.nip.io';
+  child.pathname='/native-ime-seat-frame.html';
+  child.search='';
+  child.searchParams.set('parent',location.origin);
+  frame.style.cssText='position:fixed;left:350px;top:70px;width:240px;height:80px;border:0';
+  frame.src=child.href;
+  document.querySelector('#textInput').replaceWith(frame);
+  addEventListener('message',event=>{
+    if(event.source!==frame.contentWindow||event.origin!==child.origin||event.data?.kind!=='ime-fixture')return;
+    window.iframeIme=event.data;
+    inputResult.focusedField=!!event.data.focused;
+    render();
+  });
+}
+render();
+if (new URLSearchParams(location.search).get('gpu') === '1') {
+  const canvas=document.createElement('canvas');
+  canvas.width=160;canvas.height=48;
+  canvas.style.cssText='position:fixed;left:20px;top:160px;pointer-events:none';
+  document.body.append(canvas);
+  const gl=canvas.getContext('webgl');
+  window.gpuResult={verified:false,frames:0,renderer:'',error:''};
+  if (!gl) gpuResult.error='No WebGL context';
+  else {
+    const debug=gl.getExtension('WEBGL_debug_renderer_info');
+    gpuResult.renderer=String(gl.getParameter(debug?debug.UNMASKED_RENDERER_WEBGL:gl.RENDERER));
+    const shader=(type,source)=>{
+      const shader=gl.createShader(type);gl.shaderSource(shader,source);gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+      return shader;
+    };
+    try {
+      const program=gl.createProgram();
+      gl.attachShader(program,shader(gl.VERTEX_SHADER,'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'));
+      gl.attachShader(program,shader(gl.FRAGMENT_SHADER,'precision mediump float;uniform float green;void main(){gl_FragColor=vec4(1.,green,0.,1.);}'));
+      gl.linkProgram(program);
+      if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+      gl.useProgram(program);
+      const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+      gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+      const position=gl.getAttribLocation(program,'p');
+      gl.enableVertexAttribArray(position);gl.vertexAttribPointer(position,2,gl.FLOAT,false,0,0);
+      const green=gl.getUniformLocation(program,'green');
+      const until=performance.now()+15000;
+      function draw() {
+        gl.uniform1f(green,(gpuResult.frames%2)*0.5);gl.drawArrays(gl.TRIANGLES,0,3);
+        if (!gpuResult.frames) {
+          const pixel=new Uint8Array(4);gl.readPixels(80,24,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+          gpuResult.verified=pixel[0]===255&&pixel[1]===0&&pixel[2]===0&&pixel[3]===255&&gl.getError()===gl.NO_ERROR;
+        }
+        gpuResult.frames++;
+        if(performance.now()<until)requestAnimationFrame(draw);
+      }
+      requestAnimationFrame(draw);
+    } catch(error) {gpuResult.error=String(error);}
+  }
+}
+</script>

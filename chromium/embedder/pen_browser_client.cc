@@ -1,0 +1,223 @@
+// Copyright 2026 The Chromium Authors
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+#include "pen_browser/pen_browser_client.h"
+#include "base/command_line.h"
+#include "base/time/time.h"
+#include <vector>
+#include "components/embedder_support/user_agent_utils.h"
+#include "content/public/browser/browser_context.h"
+#include "content/public/browser/devtools_manager_delegate.h"
+#include "content/public/browser/histogram_fetcher.h"
+#include "third_party/inspector_protocol/crdtp/dispatch.h"
+#include "content/public/browser/web_contents.h"
+#include "content/public/browser/browser_task_traits.h"
+#include "content/public/browser/browser_thread.h"
+#include "base/functional/bind.h"
+#include "pen_browser/pen_capture_device_state.h"
+#include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/navigation_throttle.h"
+#include "content/public/browser/navigation_throttle_registry.h"
+#include "content/public/browser/navigation_handle.h"
+#include "pen_browser/pen_browser_main_parts.h"
+#include "pen_browser/pen_browser_context.h"
+#include "services/network/public/mojom/network_context.mojom.h"
+#include "services/network/public/mojom/cookie_manager.mojom.h"
+#include "third_party/blink/public/common/web_preferences/web_preferences.h"
+#include "components/content_settings/core/common/content_settings.h"
+#include "components/content_settings/core/common/content_settings_pattern.h"
+#include "components/content_settings/core/common/content_settings_types.h"
+#include "components/content_settings/core/common/content_settings.mojom.h"
+#include "base/logging.h"
+#include "ui/native_theme/native_theme.h"
+#include "third_party/blink/public/common/user_agent/user_agent_metadata.h"
+#include "url/gurl.h"
+#include "url/origin.h"
+
+namespace pen {
+namespace {
+bool ShouldFetchGpuHistograms(bool diagnostics, crdtp::span<uint8_t> message) {
+  if (!diagnostics) return false;
+  crdtp::Dispatchable command(message, {}, {});
+  return command.ok() && command.HasCallId() &&
+      crdtp::SpanEquals(command.Method(), crdtp::SpanFrom("Browser.getHistograms"));
+}
+bool NavigationUrl(const GURL& url) {
+  return url.is_valid() && (url.SchemeIsHTTPOrHTTPS() || url.SchemeIs("file") || url.SchemeIs("about"));
+}
+class NavigationPolicy final : public content::NavigationThrottle {
+ public:
+  explicit NavigationPolicy(content::NavigationThrottleRegistry& registry) : NavigationThrottle(registry) {}
+  ThrottleCheckResult WillStartRequest() override { return Check(); }
+  ThrottleCheckResult WillRedirectRequest() override { return Check(); }
+  const char* GetNameForLogging() override { return "PenNavigationPolicy"; }
+ private:
+  ThrottleCheckResult Check() {
+    if (!navigation_handle()->IsInPrimaryMainFrame() || NavigationUrl(navigation_handle()->GetURL())) return PROCEED;
+    LOG(WARNING) << "Blocked navigation scheme=" << navigation_handle()->GetURL().scheme();
+    return CANCEL_AND_IGNORE;
+  }
+};
+class DebuggingDelegate final : public content::DevToolsManagerDelegate {
+ public:
+  explicit DebuggingDelegate(base::WeakPtr<BrowserMainParts> parts) : parts_(std::move(parts)) {}
+  content::BrowserContext* GetDefaultBrowserContext() override {
+    return parts_ ? parts_->GetContext() : nullptr;
+  }
+  void HandleCommand(content::DevToolsAgentHostClientChannel*, base::span<const uint8_t> message,
+      NotHandledCallback forward) override {
+    if (ShouldFetchGpuHistograms(base::CommandLine::ForCurrentProcess()->HasSwitch("pen-diagnostics"),
+                                crdtp::SpanFrom(message))) {
+        // Content's handler reads local StatisticsRecorder only. Import child
+        // deltas first; forward is session-weak and the copied message is owned.
+        content::FetchHistogramsAsynchronously(content::GetUIThreadTaskRunner({}),
+            base::BindOnce([](NotHandledCallback callback, std::vector<uint8_t> request) {
+              callback.Run(request);
+            }, std::move(forward), std::vector<uint8_t>(message.begin(), message.end())), base::Seconds(1));
+        return;
+    }
+    forward.Run(message);
+  }
+ private:
+  base::WeakPtr<BrowserMainParts> parts_;
+};
+}
+BrowserClient::BrowserClient() = default;
+BrowserClient::~BrowserClient() = default;
+content::MediaObserver* BrowserClient::GetMediaObserver() { return this; }
+void BrowserClient::OnMediaRequestStateChanged(int process, int frame, int request,
+    const GURL& origin, blink::mojom::MediaStreamType type, content::MediaRequestState state) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::IO);
+  if (state != content::MEDIA_REQUEST_STATE_CLOSING && state != content::MEDIA_REQUEST_STATE_ERROR) return;
+  const unsigned mask = type == blink::mojom::MediaStreamType::DEVICE_AUDIO_CAPTURE ? 1 :
+      type == blink::mojom::MediaStreamType::DEVICE_VIDEO_CAPTURE ? 2 : 0;
+  if (!mask) return;
+  // ContentBrowserClient outlives BrowserMainParts and the IO thread. Only the
+  // UI task touches main_parts_; late events see its invalidated weak pointer.
+  content::GetUIThreadTaskRunner({})->PostTask(FROM_HERE, base::BindOnce(
+      &BrowserClient::CaptureDeviceClosedOnUI, base::Unretained(this),
+      CaptureRequestKey{process, frame, request}, mask, url::Origin::Create(origin)));
+}
+void BrowserClient::CaptureDeviceClosedOnUI(CaptureRequestKey request, unsigned mask, url::Origin origin) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  if (main_parts_) main_parts_->CaptureDeviceClosed(request, mask, origin);
+}
+std::unique_ptr<content::BrowserMainParts> BrowserClient::CreateBrowserMainParts(bool) {
+  auto parts = std::make_unique<BrowserMainParts>(std::move(control_fd_),
+      base::BindOnce(&BrowserClient::SetShaderCacheRoot, base::Unretained(this)));
+  main_parts_ = parts->GetWeakPtr();
+  return parts;
+}
+std::unique_ptr<content::DevToolsManagerDelegate> BrowserClient::CreateDevToolsManagerDelegate() {
+  return std::make_unique<DebuggingDelegate>(main_parts_);
+}
+bool BrowserClient::IsHandledURL(const GURL& url) {
+  return url.is_valid() && (url.SchemeIsHTTPOrHTTPS() || url.SchemeIs("about") ||
+      url.SchemeIs("file") || url.SchemeIs("data") || url.SchemeIs("blob") ||
+      url.SchemeIs("filesystem") || url.SchemeIs("ws") || url.SchemeIs("wss"));
+}
+std::string BrowserClient::GetUserAgent() {
+  auto custom = embedder_support::GetUserAgentFromCommandLine();
+  return custom.value_or(embedder_support::GetUserAgent());
+}
+blink::UserAgentMetadata BrowserClient::GetUserAgentMetadata() {
+  return embedder_support::GetUserAgentMetadata();
+}
+std::string BrowserClient::GetAcceptLangs(content::BrowserContext* context) {
+  return AcceptLanguages(static_cast<BrowserContext*>(context)->preferences());
+}
+void BrowserClient::SetShaderCacheRoot(base::FilePath root) {
+  base::AutoLock lock(shader_cache_lock_);
+  CHECK(!shader_cache_ready_);
+  shader_cache_root_ = std::move(root);
+  shader_cache_ready_ = true;
+}
+base::FilePath BrowserClient::ShaderCacheDirectory(ShaderCacheKind kind) {
+  base::AutoLock lock(shader_cache_lock_);
+  CHECK(shader_cache_ready_);
+  const char* name = ShaderCacheName(kind);
+  CHECK(name);
+  return shader_cache_root_.empty() ? base::FilePath() : shader_cache_root_.AppendASCII(name);
+}
+base::FilePath BrowserClient::GetShaderDiskCacheDirectory() {
+  return ShaderCacheDirectory(ShaderCacheKind::kShader);
+}
+base::FilePath BrowserClient::GetGrShaderDiskCacheDirectory() {
+  return ShaderCacheDirectory(ShaderCacheKind::kGanesh);
+}
+base::FilePath BrowserClient::GetGraphiteDawnDiskCacheDirectory() {
+  return ShaderCacheDirectory(ShaderCacheKind::kGraphiteDawn);
+}
+base::FilePath BrowserClient::GetGPUPersistentCacheDirectory() {
+  return ShaderCacheDirectory(ShaderCacheKind::kPersistent);
+}
+void BrowserClient::AppendExtraCommandLineSwitches(base::CommandLine* command, int) {
+  const char* const switches[] = {"pen-runtime", "pen-memory-policy",
+      "pen-compiler-profile", "pen-deny-local-capture", "pen-capture-consent", "pen-mpp-output", "pen-mpp-encode", "pen-audio-mixer", "lang"};
+  command->CopySwitchesFrom(*base::CommandLine::ForCurrentProcess(), switches);
+  if (command->GetSwitchValueASCII("type") == "utility" &&
+      command->GetSwitchValueASCII("utility-sub-type") == "video_capture.mojom.VideoCaptureService") {
+    const char* const camera_switches[] = {"pen-camera-current-format"};
+    command->CopySwitchesFrom(*base::CommandLine::ForCurrentProcess(), camera_switches);
+  }
+  if (command->GetSwitchValueASCII("type") == "gpu-process") {
+    const char* const gpu_switches[] = {"pen-direct-mpp", "pen-direct-mpp-encoder", "pen-mpp-cpu-cacheable", "pen-mpp-hevc"};
+    command->CopySwitchesFrom(*base::CommandLine::ForCurrentProcess(), gpu_switches);
+  }
+}
+void BrowserClient::ConfigureNetworkContextParams(content::BrowserContext* context,
+    bool in_memory, const base::FilePath& partition, network::mojom::NetworkContextParams* params,
+    cert_verifier::mojom::CertVerifierCreationParams*) {
+  params->user_agent = GetUserAgent();
+  params->accept_language = GetAcceptLangs(context);
+  params->enable_zstd = true;
+  const auto& preferences = static_cast<BrowserContext*>(context)->preferences();
+  params->cookie_manager_params = network::mojom::CookieManagerParams::New();
+  auto policy = Preference(preferences, "cookie_policy");
+  params->cookie_manager_params->block_third_party_cookies = policy == "1";
+  params->cookie_manager_params->content_settings[ContentSettingsType::COOKIES].emplace_back(
+      ContentSettingsPattern::Wildcard(), ContentSettingsPattern::Wildcard(),
+      base::Value(policy == "2" ? CONTENT_SETTING_BLOCK : CONTENT_SETTING_ALLOW),
+      content_settings::mojom::ProviderType::kPrefProvider, context->IsOffTheRecord());
+  if (!in_memory && !context->IsOffTheRecord()) {
+    const auto directory = context->GetPath().Append(partition);
+    params->file_paths = network::mojom::NetworkContextFilePaths::New();
+    params->file_paths->data_directory = directory.AppendASCII("Network");
+    params->file_paths->cookie_database_name = base::FilePath("Cookies");
+    params->file_paths->http_cache_directory = directory.AppendASCII("Cache");
+    params->http_cache_enabled = true;
+    params->cookie_encryption_provider = static_cast<BrowserContext*>(context)->BindCookieCrypto();
+  }
+}
+void BrowserClient::OverrideWebPreferences(content::WebContents* contents, content::SiteInstance&,
+                                          blink::web_pref::WebPreferences* prefs) {
+  const auto& settings = static_cast<BrowserContext*>(contents->GetBrowserContext())->preferences();
+  prefs->javascript_enabled = PreferenceEnabled(settings, "javascript_enabled");
+  prefs->force_dark_mode_enabled = false;
+  prefs->preferred_color_scheme = ui::NativeTheme::GetInstanceForWeb()->preferred_color_scheme() == ui::NativeTheme::PreferredColorScheme::kDark ?
+      blink::mojom::PreferredColorScheme::kDark : blink::mojom::PreferredColorScheme::kLight;
+  auto font = Preference(settings, "default_font_size");
+  prefs->default_font_size = font == "14" ? 14 : font == "20" ? 20 : 16;
+  prefs->enable_scroll_animator = PreferenceEnabled(settings, "smooth_scrolling");
+  prefs->autoplay_policy = PreferenceEnabled(settings, "autoplay_requires_gesture") ?
+      blink::mojom::AutoplayPolicy::kUserGestureRequired : blink::mojom::AutoplayPolicy::kNoUserGestureRequired;
+  bool mobile = Preference(settings, "site_profile") == "mobile";
+  prefs->viewport_enabled = mobile;
+  prefs->viewport_meta_enabled = mobile;
+  prefs->viewport_style = mobile ? blink::mojom::ViewportStyle::kMobile : blink::mojom::ViewportStyle::kDefault;
+  prefs->shrinks_viewport_contents_to_fit = mobile;
+  prefs->default_minimum_page_scale_factor = mobile ? 0.25f : 1.f;
+}
+void BrowserClient::CreateThrottlesForNavigation(content::NavigationThrottleRegistry& registry) {
+  registry.AddThrottle(std::make_unique<NavigationPolicy>(registry));
+}
+bool BrowserClient::CanCreateWindow(content::RenderFrameHost* opener, const GURL&, const GURL&,
+    const url::Origin&, content::mojom::WindowContainerType, const GURL& target,
+    const content::Referrer&, const std::string&, WindowOpenDisposition,
+    const blink::mojom::WindowFeatures&, bool gesture, bool, bool* no_javascript_access) {
+  const auto& preferences = static_cast<BrowserContext*>(opener->GetBrowserContext())->preferences();
+  *no_javascript_access = true;  // Inactive tabs are logical URLs, not hidden windows.
+  return (target.is_empty() || NavigationUrl(target)) &&
+      (!PreferenceEnabled(preferences, "block_popups") || gesture);
+}
+}  // namespace pen

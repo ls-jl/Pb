@@ -1,0 +1,50 @@
+"""Actual ARM64 context/admission/lifetime call corruption controls."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+from test_g17_result_object import VERIFIER,OBJECT,rewrite_call
+from test_g17_ring_object import remove_instruction
+
+
+def reject(path,reason):
+    try:VERIFIER.verify(path,context_cancel=True)
+    except ValueError as error:
+        if reason not in str(error):raise
+        return str(error)
+    raise AssertionError('Invalid context/admission object passed')
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--candidate',type=Path,required=True)
+    parser.add_argument('--control',type=Path,required=True)
+    args=parser.parse_args();original=args.candidate.read_bytes();receipt=json.loads(original)
+    source=Path(receipt['output'])/OBJECT;raw=source.read_bytes()
+    passed=VERIFIER.verify(args.candidate,context_cancel=True)
+    failures={'old_file_release_order':reject(args.control,'lacks required call')}
+    with tempfile.TemporaryDirectory(prefix='pen-cancel-object-')as temporary:
+        root=Path(temporary);target=root/OBJECT;target.parent.mkdir(parents=True)
+        local=root/'receipt.json';receipt['output']=str(root)
+        for name,caller,old,new in (
+            ('missing_worker_cancel','kbasep_reset_quiesce','pen_mali_context_cancel_all','kbase_backend_fail_quiesced_jobs'),
+            ('missing_constructor_init','kbase_create_context','pen_mali_context_init','pen_mali_context_publish'),
+            ('missing_file_release_barrier','kbase_release','pen_mali_context_begin_destroy','pen_mali_context_publish')):
+            target.write_bytes(raw);rewrite_call(target,caller,old,new)
+            receipt['object_sha256']=hashlib.sha256(target.read_bytes()).hexdigest()
+            local.write_text(json.dumps(receipt));failures[name]=reject(local,'lacks required call')
+        for name,key,index,reason in (
+            ('missing_final_signaller_join','pen_mali_context_begin_destroy->mutex_lock',1,'final-signaller synchronization'),
+            ('missing_admission_check','kbase_jd_submit->pen_mali_pm_job_error',0,'entry/locked/reuse-wait')):
+            target.write_bytes(raw);edge=dict(passed['functions'][key]);edge['calls']=[edge['calls'][index]]
+            remove_instruction(target,edge,remove_relocation=True)
+            receipt['object_sha256']=hashlib.sha256(target.read_bytes()).hexdigest();local.write_text(json.dumps(receipt))
+            failures[name]=reject(local,reason)
+        target.write_bytes(raw);failures['digest_mismatch']=reject(local,'does not match')
+    if args.candidate.read_bytes()!=original or source.read_bytes()!=raw:raise RuntimeError('Original input changed')
+    print(json.dumps(dict(candidate=passed,failed_controls=failures,
+        actual_arm64_calls_and_instructions_mutated=True,hardware_accepted=False),indent=2))
+
+
+if __name__=='__main__':main()

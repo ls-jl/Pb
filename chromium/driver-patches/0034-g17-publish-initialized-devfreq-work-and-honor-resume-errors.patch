@@ -1,0 +1,53 @@
+diff --git a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_devfreq.c b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_devfreq.c
+index 8722d33..568e0de 100644
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_devfreq.c
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_devfreq.c
+@@ -769,15 +769,21 @@ void kbase_devfreq_enqueue_work(struct kbase_device *kbdev,
+ 
+ static int kbase_devfreq_work_init(struct kbase_device *kbdev)
+ {
+-	kbdev->devfreq_queue.req_type = DEVFREQ_WORK_NONE;
+-	kbdev->devfreq_queue.acted_type = DEVFREQ_WORK_RESUME;
++	struct workqueue_struct *workq;
++	unsigned long flags;
+ 
+-	kbdev->devfreq_queue.workq = alloc_ordered_workqueue("devfreq_workq", 0);
+-	if (!kbdev->devfreq_queue.workq)
++	workq = alloc_ordered_workqueue("devfreq_workq", 0);
++	if (!workq)
+ 		return -ENOMEM;
+ 
+ 	INIT_WORK(&kbdev->devfreq_queue.work,
+ 			kbase_devfreq_suspend_resume_worker);
++	/* Enqueue and term use the same lock to observe a complete work item. */
++	spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
++	kbdev->devfreq_queue.req_type = DEVFREQ_WORK_NONE;
++	kbdev->devfreq_queue.acted_type = DEVFREQ_WORK_RESUME;
++	kbdev->devfreq_queue.workq = workq;
++	spin_unlock_irqrestore(&kbdev->hwaccess_lock, flags);
+ 	return 0;
+ }
+ 
+@@ -791,7 +797,8 @@ static void kbase_devfreq_work_term(struct kbase_device *kbdev)
+ 	kbdev->devfreq_queue.workq = NULL;
+ 	spin_unlock_irqrestore(&kbdev->hwaccess_lock, flags);
+ 
+-	destroy_workqueue(workq);
++	if (workq)
++		destroy_workqueue(workq);
+ }
+ 
+ static unsigned long kbase_devfreq_get_static_power(struct devfreq *devfreq,
+diff --git a/drivers/gpu/arm/bifrost/mali_kbase_core_linux.c b/drivers/gpu/arm/bifrost/mali_kbase_core_linux.c
+index 4eba93a..02b7261 100644
+--- a/drivers/gpu/arm/bifrost/mali_kbase_core_linux.c
++++ b/drivers/gpu/arm/bifrost/mali_kbase_core_linux.c
+@@ -5950,6 +5950,8 @@ static int kbase_device_runtime_resume(struct device *dev)
+ 	// KBASE_KTRACE_ADD(kbdev, PM_RUNTIME_RESUME_CALLBACK, NULL, 0);
+ 	if (kbdev->pm.backend.callback_power_runtime_on) {
+ 		ret = kbdev->pm.backend.callback_power_runtime_on(kbdev);
++		if (ret)
++			return ret;
+ 		kbdev->is_runtime_resumed = true;
+ 		dev_dbg(dev, "runtime resume\n");
+ 	}

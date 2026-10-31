@@ -1,0 +1,42 @@
+diff --git a/third_party/blink/renderer/modules/mediarecorder/media_recorder_handler.cc b/third_party/blink/renderer/modules/mediarecorder/media_recorder_handler.cc
+index 85568b62c1..b97bd41cd0 100644
+--- a/third_party/blink/renderer/modules/mediarecorder/media_recorder_handler.cc
++++ b/third_party/blink/renderer/modules/mediarecorder/media_recorder_handler.cc
+@@ -1101,7 +1101,25 @@ void MediaRecorderHandler::UpdateTrackLiveAndEnabled(
+   }
+ }
+ 
++void MediaRecorderHandler::MediaStreamObserver::ActiveStateChanged(
++    bool is_active) {
++  if (is_active || !media_recorder_handler_) {
++    return;
++  }
++  // Device revocation can end the audio source after the video's sink has
++  // already notified us. Observe the stream's final state too, after all DOM
++  // tracks have settled. Stop() invalidates this recording's weak cell.
++  auto* handler = media_recorder_handler_.Get();
++  handler->main_thread_task_runner_->PostTask(
++      FROM_HERE,
++      BindOnce(&MediaRecorderHandler::OnSourceReadyStateChanged,
++               WrapPersistent(handler->weak_factory_.GetWeakCell())));
++}
++
+ void MediaRecorderHandler::OnSourceReadyStateChanged() {
++  if (!is_media_stream_observer_ || !muxer_adapter_) {
++    return;
++  }
+   for (const auto& track : video_tracks_) {
+     if (track->GetReadyState() == MediaStreamSource::kReadyStateEnded) {
+       muxer_adapter_->SetLiveAndEnabled(false, /*is_video=*/true);
+diff --git a/third_party/blink/renderer/modules/mediarecorder/media_recorder_handler.h b/third_party/blink/renderer/modules/mediarecorder/media_recorder_handler.h
+index e961dd904c..5a87db4435 100644
+--- a/third_party/blink/renderer/modules/mediarecorder/media_recorder_handler.h
++++ b/third_party/blink/renderer/modules/mediarecorder/media_recorder_handler.h
+@@ -143,6 +143,7 @@ class MODULES_EXPORT MediaRecorderHandler final
+       CHECK(media_recorder_handler_);
+       media_recorder_handler_->TrackRemoved(track_id);
+     }
++    void ActiveStateChanged(bool is_active) override;
+ 
+     base::WeakPtr<WebMediaStreamObserver> AsWeakPtr() {
+       return weak_factory_.GetWeakPtr();

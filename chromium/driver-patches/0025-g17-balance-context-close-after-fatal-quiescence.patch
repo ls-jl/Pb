@@ -1,0 +1,149 @@
+--- a/drivers/gpu/arm/bifrost/mali_kbase_pm.c
++++ b/drivers/gpu/arm/bifrost/mali_kbase_pm.c
+@@ -181,6 +181,72 @@
+ 
+ KBASE_EXPORT_TEST_API(kbase_pm_context_idle);
+ 
++#ifdef PEN_GPU_STOCK_CONTEXT_CLOSE
++static bool kbase_pm_teardown_quiesced(struct kbase_device *kbdev)
++{
++	unsigned long flags;
++	bool stopped;
++
++	spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
++	stopped = atomic_read(&kbdev->hwaccess.backend.reset_gpu) == KBASE_RESET_GPU_FAILED &&
++		kbdev->hwaccess.backend.pen_reset_quiesced && !kbdev->pm.backend.gpu_powered;
++	spin_unlock_irqrestore(&kbdev->hwaccess_lock, flags);
++	return stopped;
++}
++
++bool kbase_pm_context_active_for_teardown(struct kbase_device *kbdev)
++{
++	int error, c;
++
++	for (;;) {
++		kbase_pm_lock(kbdev);
++		if (kbase_pm_teardown_quiesced(kbdev)) {
++			/* Software teardown still owns one logical lease. Hardware is
++			 * permanently stopped, so do not reactivate it or trace clocks.
++			 */
++			c = ++kbdev->pm.active_count;
++			KBASE_DEBUG_ASSERT(c > 0);
++			KBASE_KTRACE_ADD(kbdev, PM_CONTEXT_ACTIVE, NULL, c);
++			kbase_pm_unlock(kbdev);
++			return true;
++		}
++		kbase_pm_unlock(kbdev);
++		error = kbase_pm_context_active_handle_suspend_checked(kbdev,
++			KBASE_PM_SUSPEND_HANDLER_DONT_INCREASE);
++		if (!error)
++			return false;
++		/* Healthy suspend waits for resume. Fatal devices require physical
++		 * stop and IRQ/MMU drain, not merely an error or software PM state.
++		 */
++		wait_event(kbdev->pm.resume_wait,
++			kbase_pm_teardown_quiesced(kbdev) ||
++			(!pen_mali_pm_job_error(kbdev) && !kbase_pm_is_suspending(kbdev)));
++	}
++}
++
++void kbase_pm_context_idle_for_teardown(struct kbase_device *kbdev, bool logical)
++{
++	int c;
++
++	if (!logical) {
++		kbase_pm_context_idle(kbdev);
++		return;
++	}
++	kbase_pm_lock(kbdev);
++	c = --kbdev->pm.active_count;
++	KBASE_DEBUG_ASSERT(c >= 0);
++	KBASE_KTRACE_ADD(kbdev, PM_CONTEXT_IDLE, NULL, c);
++	if (!c) {
++		/* Another normal owner may have returned while this logical lease
++		 * was held. Finish software clock notification, never GPU power IO.
++		 */
++		kbase_clk_rate_trace_manager_gpu_idle(kbdev);
++		wake_up(&kbdev->pm.zero_active_count_wait);
++	}
++	kbase_pm_unlock(kbdev);
++}
++#endif
++
+ int kbase_pm_driver_suspend(struct kbase_device *kbdev)
+ {
+ 	KBASE_DEBUG_ASSERT(kbdev);
+--- a/drivers/gpu/arm/bifrost/mali_kbase_pm.h
++++ b/drivers/gpu/arm/bifrost/mali_kbase_pm.h
+@@ -158,6 +158,15 @@
+ int kbase_pm_context_active_handle_suspend_checked(struct kbase_device *kbdev,
+ 	enum kbase_pm_suspend_handler suspend_handler);
+ 
++#ifdef PEN_GPU_STOCK_CONTEXT_CLOSE
++/* Blocking close-only pair. True denotes a logical, physically stopped lease;
++ * false denotes a normal active lease. Always return using the same token.
++ * Caller must hold no GPU/PM/context locks while acquiring it.
++ */
++bool kbase_pm_context_active_for_teardown(struct kbase_device *kbdev);
++void kbase_pm_context_idle_for_teardown(struct kbase_device *kbdev, bool logical);
++#endif
++
+ /**
+  * kbase_pm_context_idle - Decrement the reference count of active contexts.
+  *
+--- a/drivers/gpu/arm/bifrost/context/backend/mali_kbase_context_jm.c
++++ b/drivers/gpu/arm/bifrost/context/backend/mali_kbase_context_jm.c
+@@ -247,6 +247,9 @@
+ void kbase_destroy_context(struct kbase_context *kctx)
+ {
+ 	struct kbase_device *kbdev;
++#ifdef PEN_GPU_STOCK_CONTEXT_CLOSE
++	bool logical_pm;
++#endif
+ 
+ 	if (WARN_ON(!kctx))
+ 		return;
+@@ -266,6 +269,9 @@
+ #ifdef CONFIG_MALI_ARBITER_SUPPORT
+ 	atomic_inc(&kbdev->pm.gpu_users_waiting);
+ #endif /* CONFIG_MALI_ARBITER_SUPPORT */
++#ifdef PEN_GPU_STOCK_CONTEXT_CLOSE
++	logical_pm = kbase_pm_context_active_for_teardown(kbdev);
++#else
+ 	while (kbase_pm_context_active_handle_suspend(
+ 		kbdev, KBASE_PM_SUSPEND_HANDLER_DONT_INCREASE)) {
+ 		dev_dbg(kbdev->dev,
+@@ -273,6 +279,7 @@
+ 		wait_event(kbdev->pm.resume_wait,
+ 			   !kbase_pm_is_suspending(kbdev));
+ 	}
++#endif
+ #ifdef CONFIG_MALI_ARBITER_SUPPORT
+ 	atomic_dec(&kbdev->pm.gpu_users_waiting);
+ #endif /* CONFIG_MALI_ARBITER_SUPPORT */
+@@ -281,6 +288,10 @@
+ 
+ 	kbase_context_term_partial(kctx, ARRAY_SIZE(context_init));
+ 
++#ifdef PEN_GPU_STOCK_CONTEXT_CLOSE
++	kbase_pm_context_idle_for_teardown(kbdev, logical_pm);
++#else
+ 	kbase_pm_context_idle(kbdev);
++#endif
+ }
+ KBASE_EXPORT_SYMBOL(kbase_destroy_context);
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_hw.c
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_hw.c
+@@ -1079,6 +1079,12 @@
+ 	spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
+ 	kbdev->hwaccess.backend.pen_reset_quiesced = true;
+ 	spin_unlock_irqrestore(&kbdev->hwaccess_lock, flags);
++#ifdef PEN_GPU_STOCK_CONTEXT_CLOSE
++	/* Closing contexts own their cancellation path and cannot await resume
++	 * from a permanently failed GPU. Publish only after physical/IRQ drain.
++	 */
++	wake_up_all(&kbdev->pm.resume_wait);
++#endif
+ 	error = pen_mali_context_cancel_all(kbdev);
+ 	if (error) {
+ 		dev_err(kbdev->dev, "GPU context cancellation failed=%d; rings retained\n", error);

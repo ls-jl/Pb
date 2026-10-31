@@ -1,0 +1,46 @@
+diff --git a/ui/ozone/platform/wayland/host/begin_frame_source_wayland.cc b/ui/ozone/platform/wayland/host/begin_frame_source_wayland.cc
+index 71152cf957..94f63e8246 100644
+--- a/ui/ozone/platform/wayland/host/begin_frame_source_wayland.cc
++++ b/ui/ozone/platform/wayland/host/begin_frame_source_wayland.cc
+@@ -112,6 +112,18 @@ void BeginFrameSourceWayland::MaybeIssueBeginFrame() {
+   // deadline of now + vsync, but both will be out of sync with the display.
+   base::TimeTicks frame_time = deadline - vsync_interval_;
+ 
++  if (!last_issued_frame_time_.is_null() &&
++      frame_time <= last_issued_frame_time_) {
++    // An ACK and callback can arrive in one display slot. Viz rejects a
++    // repeated frame time, which would leave our external ACK pending.
++    // Wait for real time to advance instead of inventing a future timestamp.
++    frame_callback_timeout_timer_.Start(
++        FROM_HERE, deadline - now + base::Microseconds(1),
++        base::BindOnce(&BeginFrameSourceWayland::MaybeIssueBeginFrame,
++                       weak_factory_.GetWeakPtr()));
++    return;
++  }
++
+   DVLOG(2) << "MaybeIssueBeginFrame:"
+            << " vsync_interval=" << vsync_interval_.InMillisecondsF() << "ms"
+            << " frame_time began=" << (frame_time - now).InMillisecondsF()
+@@ -120,6 +132,8 @@ void BeginFrameSourceWayland::MaybeIssueBeginFrame() {
+ 
+   ready_to_issue_begin_frame_ = false;
+   frame_in_flight_ = true;
++  frame_callback_timeout_timer_.Stop();
++  last_issued_frame_time_ = frame_time;
+ 
+   delegate_->OnBeginFrame(
+       frame_time, deadline, vsync_interval_,
+diff --git a/ui/ozone/platform/wayland/host/begin_frame_source_wayland.h b/ui/ozone/platform/wayland/host/begin_frame_source_wayland.h
+index b745c77e72..9b3f9798e1 100644
+--- a/ui/ozone/platform/wayland/host/begin_frame_source_wayland.h
++++ b/ui/ozone/platform/wayland/host/begin_frame_source_wayland.h
+@@ -68,6 +68,9 @@ class BeginFrameSourceWayland : public BeginFrameSourceExtension,
+   // used to align frame_time and deadline to the display's timing.
+   base::TimeTicks last_presentation_time_;
+ 
++  // Preserve Viz's continuity across early callbacks and idle restarts.
++  base::TimeTicks last_issued_frame_time_;
++
+   // Whether the delegate wants us to produce begin frames.
+   bool needs_begin_frame_ = false;
+ 

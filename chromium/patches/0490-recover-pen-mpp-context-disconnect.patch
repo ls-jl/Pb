@@ -1,0 +1,94 @@
+diff --git a/media/renderers/video_renderer_impl.cc b/media/renderers/video_renderer_impl.cc
+--- a/media/renderers/video_renderer_impl.cc
++++ b/media/renderers/video_renderer_impl.cc
+@@ -184,6 +184,8 @@
+       &VideoRendererImpl::OnConfigChange, weak_factory_.GetWeakPtr()));
+   video_decoder_stream_->set_fallback_observer(base::BindRepeating(
+       &VideoRendererImpl::OnFallback, weak_factory_.GetWeakPtr()));
++  video_decoder_stream_->set_decoder_change_observer(base::BindRepeating(
++      &VideoRendererImpl::OnDecoderChanged, weak_factory_.GetWeakPtr()));
+   if (mappable_shared_image_pool_) {
+     video_decoder_stream_->SetPrepareCB(base::BindRepeating(
+         &MappableSharedImageVideoFramePool::MaybeCreateHardwareFrame,
+@@ -576,6 +578,11 @@
+   }
+ }
+ 
++void VideoRendererImpl::OnDecoderChanged(VideoDecoder* decoder) {
++  DCHECK(task_runner_->RunsTasksInCurrentSequence());
++  pen_mpp_decoder_ = decoder && decoder->GetDecoderType() == VideoDecoderType::kPenMpp;
++}
++
+ void VideoRendererImpl::FrameReady(VideoDecoderStream::ReadResult result) {
+   DCHECK(task_runner_->RunsTasksInCurrentSequence());
+   base::AutoLock auto_lock(lock_);
+@@ -599,7 +606,11 @@
+       std::optional<PipelineStatus> status;
+       switch (result.code()) {
+         case DecoderStatus::Codes::kDisconnected:
+-          status = {PIPELINE_ERROR_DISCONNECTED, std::move(result).error()};
++          // A lost GPU-owned MPP decoder can be recreated by suspend/resume.
++          // Do not reclassify unrelated decoders or bitstream/allocator errors.
++          status = {pen_mpp_decoder_ ? PIPELINE_ERROR_HARDWARE_CONTEXT_RESET
++                                     : PIPELINE_ERROR_DISCONNECTED,
++                    std::move(result).error()};
+           break;
+         case DecoderStatus::Codes::kOutOfMemory:
+           status = {PIPELINE_ERROR_OUT_OF_MEMORY, std::move(result).error()};
+diff --git a/media/renderers/video_renderer_impl.h b/media/renderers/video_renderer_impl.h
+--- a/media/renderers/video_renderer_impl.h
++++ b/media/renderers/video_renderer_impl.h
+@@ -116,6 +116,7 @@
+   // Called by the VideoDecoderStream when a config change occurs. Will notify
+   // RenderClient of the new config.
+   void OnConfigChange(const VideoDecoderConfig& config);
++  void OnDecoderChanged(VideoDecoder* decoder);
+ 
+   // Called when the decoder stream and selector have a fallback after failed
+   // decode.
+@@ -261,6 +262,7 @@
+ 
+   // Flag indicating low-delay mode.
+   bool low_delay_;
++  bool pen_mpp_decoder_ = false;
+ 
+   // Keeps track of whether we received the end of stream buffer and finished
+   // rendering.
+diff --git a/third_party/blink/renderer/platform/media/web_media_player_impl.cc b/third_party/blink/renderer/platform/media/web_media_player_impl.cc
+--- a/third_party/blink/renderer/platform/media/web_media_player_impl.cc
++++ b/third_party/blink/renderer/platform/media/web_media_player_impl.cc
+@@ -2037,6 +2037,21 @@
+   if (suppress_destruction_errors_)
+     return;
+ 
++#if BUILDFLAG(IS_LINUX)
++  if (status == media::PIPELINE_ERROR_HARDWARE_CONTEXT_RESET && !IsStreaming() &&
++      pipeline_controller_->IsPipelineRunning() &&
++      !pipeline_controller_->IsPipelineSuspended()) {
++    const auto now = base::TimeTicks::Now();
++    if (last_pen_mpp_context_reset_.is_null() ||
++        now - last_pen_mpp_context_reset_ >= base::Seconds(30)) {
++      last_pen_mpp_context_reset_ = now;
++      LOG(WARNING) << "Pen MPP context recovery: suspend/resume scheduled";
++      ScheduleRestart();
++      return;
++    }
++  }
++#endif
++
+ #if BUILDFLAG(IS_WIN)
+   // An error or another hardware context reset (HCR) occurred within a very
+   // short media time window from the previous HCR and the video is not paused
+diff --git a/third_party/blink/renderer/platform/media/web_media_player_impl.h b/third_party/blink/renderer/platform/media/web_media_player_impl.h
+--- a/third_party/blink/renderer/platform/media/web_media_player_impl.h
++++ b/third_party/blink/renderer/platform/media/web_media_player_impl.h
+@@ -821,6 +821,9 @@
+   // certain cases, whereas for a restart they must happen.
+   // TODO(sandersd,watk): Create a simpler interface for a pipeline restart.
+   bool pending_suspend_resume_cycle_ = false;
++#if BUILDFLAG(IS_LINUX)
++  base::TimeTicks last_pen_mpp_context_reset_;
++#endif
+ 
+   // TODO(scherkus): Replace with an explicit ended signal to HTMLMediaElement,
+   // see http://crbug.com/40382058.

@@ -1,0 +1,212 @@
+/* SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
+ * Links the production KMS implementation to a fake libdrm transport.
+ */
+#include "pen-kms.h"
+#include <assert.h>
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <drm_fourcc.h>
+#include <xf86drm.h>
+
+struct _drmModeAtomicReq { int count; uint32_t property[16]; uint64_t value[16]; };
+static uint32_t occupied_fb, occupied_crtc;
+static bool commit_failure, test_failure, changed_mode, missing_zpos, missing_property;
+static bool occupied_overlay, caps_failure;
+static int commit_count, test_count;
+static int metadata_queries, plane_queries;
+static bool property_read_failure, missing_fb, missing_crtc, duplicate_fb, wide_fb, wide_crtc, excessive_properties;
+static uint64_t primary_zpos;
+static const char *names[] = { "FB_ID", "CRTC_ID", "SRC_X", "SRC_Y", "SRC_W", "SRC_H",
+    "CRTC_X", "CRTC_Y", "CRTC_W", "CRTC_H", "zpos", "IN_FENCE_FD", "type" };
+
+int drmSetClientCap(int fd, uint64_t cap, uint64_t value)
+{
+    assert(fd == 7 && value == 1);
+    assert(cap == DRM_CLIENT_CAP_ATOMIC || cap == DRM_CLIENT_CAP_UNIVERSAL_PLANES);
+    return caps_failure ? -1 : 0;
+}
+drmModeRes *drmModeGetResources(int fd)
+{
+    assert(fd == 7);
+    drmModeRes *res = calloc(1, sizeof(*res));
+    res->count_crtcs = 1;
+    res->crtcs = malloc(sizeof(uint32_t)); res->crtcs[0] = 50;
+    return res;
+}
+void drmModeFreeResources(drmModeRes *res) { free(res->crtcs); free(res); }
+drmModeCrtc *drmModeGetCrtc(int fd, uint32_t crtc)
+{
+    assert(fd == 7 && crtc == 50);
+    drmModeCrtc *res = calloc(1, sizeof(*res));
+    res->crtc_id = crtc; res->mode_valid = true;
+    res->mode.hdisplay = changed_mode ? 481 : 480;
+    res->mode.vdisplay = 960; res->mode.vrefresh = 60;
+    return res;
+}
+void drmModeFreeCrtc(drmModeCrtc *crtc) { free(crtc); }
+drmModePlaneRes *drmModeGetPlaneResources(int fd)
+{
+    assert(fd == 7);
+    drmModePlaneRes *res = calloc(1, sizeof(*res));
+    res->count_planes = 2;
+    res->planes = malloc(2 * sizeof(uint32_t)); res->planes[0] = 1; res->planes[1] = 2;
+    return res;
+}
+void drmModeFreePlaneResources(drmModePlaneRes *res) { free(res->planes); free(res); }
+drmModePlane *drmModeGetPlane(int fd, uint32_t plane)
+{
+    ++plane_queries;
+    assert(fd == 7 && (plane == 1 || plane == 2));
+    drmModePlane *res = calloc(1, sizeof(*res));
+    res->plane_id = plane; res->possible_crtcs = 1;
+    res->count_formats = 1; res->formats = malloc(sizeof(uint32_t));
+    res->formats[0] = DRM_FORMAT_XRGB8888;
+    return res;
+}
+void drmModeFreePlane(drmModePlane *plane) { if (plane) { free(plane->formats); free(plane); } }
+drmModeObjectProperties *drmModeObjectGetProperties(int fd, uint32_t plane, uint32_t type)
+{
+    assert(fd == 7 && type == DRM_MODE_OBJECT_PLANE && (plane == 1 || plane == 2));
+    if (plane == 2 && property_read_failure) { errno = EIO; return NULL; }
+    drmModeObjectProperties *res = calloc(1, sizeof(*res));
+    res->props = calloc(14, sizeof(uint32_t)); res->prop_values = calloc(14, sizeof(uint64_t));
+    for (int i = 0; i < 13; ++i) {
+        if ((missing_zpos && i == PEN_ZPOS) || (missing_property && i == PEN_DST_W)) continue;
+        if (plane == 2 && ((missing_fb && i == PEN_FB) || (missing_crtc && i == PEN_CRTC))) continue;
+        res->props[res->count_props] = 10 + i;
+        uint64_t value = 0;
+        if (i == PEN_FB) value = plane == 1 ? 100 : occupied_overlay ? 99 : occupied_fb;
+        if (i == PEN_CRTC) value = plane == 1 || occupied_overlay ? 50 : occupied_crtc;
+        if (plane == 2 && ((wide_fb && i == PEN_FB) || (wide_crtc && i == PEN_CRTC))) value |= UINT64_C(1) << 32;
+        if (i == PEN_ZPOS) value = plane == 1 ? primary_zpos : 0;
+        if (i == 12) value = plane == 1 ? DRM_PLANE_TYPE_PRIMARY : DRM_PLANE_TYPE_OVERLAY;
+        res->prop_values[res->count_props++] = value;
+    }
+    if (plane == 2 && duplicate_fb) {
+        res->props[res->count_props] = 10 + PEN_FB;
+        res->prop_values[res->count_props++] = occupied_fb;
+    }
+    if (plane == 2 && excessive_properties) res->count_props = 129;
+    return res;
+}
+void drmModeFreeObjectProperties(drmModeObjectProperties *res)
+{
+    if (res) { free(res->props); free(res->prop_values); free(res); }
+}
+drmModePropertyRes *drmModeGetProperty(int fd, uint32_t id)
+{
+    ++metadata_queries;
+    assert(fd == 7 && id >= 10 && id <= 22);
+    drmModePropertyRes *res = calloc(1, sizeof(*res));
+    res->prop_id = id; strcpy(res->name, names[id - 10]);
+    if (id == PEN_ZPOS + 10) {
+        res->flags = DRM_MODE_PROP_RANGE;
+        res->count_values = 2; res->values = calloc(2, sizeof(uint64_t)); res->values[1] = 3;
+    }
+    return res;
+}
+void drmModeFreeProperty(drmModePropertyRes *prop) { free(prop->values); free(prop); }
+drmModeAtomicReq *drmModeAtomicAlloc(void) { return calloc(1, sizeof(drmModeAtomicReq)); }
+void drmModeAtomicFree(drmModeAtomicReq *req) { free(req); }
+int drmModeAtomicAddProperty(drmModeAtomicReq *req, uint32_t object, uint32_t prop, uint64_t value)
+{
+    /* Reject anything involving primary, cursor, connector or CRTC objects. */
+    assert(object == 2 && prop >= 10 && prop < 10 + PEN_PROPERTY_COUNT);
+    assert(req->count < 16);
+    req->property[req->count] = prop; req->value[req->count] = value;
+    return req->count++;
+}
+int drmModeAtomicCommit(int fd, drmModeAtomicReq *req, uint32_t flags, void *data)
+{
+    assert(fd == 7 && !data);
+    assert(flags == 0 || flags == DRM_MODE_ATOMIC_TEST_ONLY);
+    if (flags) { ++test_count; if (test_failure) { errno = EBUSY; return -1; } return 0; }
+    ++commit_count;
+    if (commit_failure) { errno = EBUSY; return -1; }
+    for (int i = 0; i < req->count; ++i) {
+        if (req->property[i] == PEN_FB + 10) occupied_fb = req->value[i];
+        if (req->property[i] == PEN_CRTC + 10) occupied_crtc = req->value[i];
+    }
+    return 0;
+}
+
+static void reset(void)
+{
+    occupied_fb = occupied_crtc = 0;
+    commit_failure = test_failure = changed_mode = missing_zpos = missing_property = false;
+    occupied_overlay = caps_failure = false; primary_zpos = 1;
+    property_read_failure = missing_fb = missing_crtc = duplicate_fb = wide_fb = wide_crtc = excessive_properties = false;
+    commit_count = test_count = 0;
+}
+
+int main(void)
+{
+    struct pen_kms kms;
+    reset();
+    assert(!pen_kms_open(&kms, 7, 0, 266, 960, 107, 0));
+    assert(kms.plane == 2 && kms.crtc == 50 && kms.zpos == 0);
+    const int initial_metadata = metadata_queries, initial_planes = plane_queries;
+    assert(!pen_kms_present(&kms, 200, 8));
+    assert(metadata_queries == initial_metadata && plane_queries == initial_planes);
+    assert(kms.current_fb == 200 && test_count == 1 && commit_count == 1);
+    assert(!kms.failure_stage && kms.observed_plane && !kms.observed_fb && !kms.observed_crtc);
+    assert(!pen_kms_present(&kms, 201, 8));
+    assert(test_count == 1 && kms.current_fb == 201);
+    bool *faults[] = {&property_read_failure, &missing_fb, &missing_crtc, &duplicate_fb,
+                     &wide_fb, &wide_crtc, &excessive_properties};
+    const int errors[] = {EIO, ENOTSUP, ENOTSUP, EPROTO, EBUSY, EBUSY, EPROTO};
+    for (size_t i = 0; i < sizeof(faults)/sizeof(faults[0]); ++i) {
+        int commits = commit_count;
+        *faults[i] = true;
+        assert(pen_kms_present(&kms, 202, 8) < 0 && errno == errors[i]);
+        const char *stage = i == 0 ? "plane-read" : i == 4 || i == 5 ? "plane-ownership" : "plane-properties";
+        assert(!strcmp(kms.failure_stage, stage));
+        assert(kms.observed_plane == (i == 4 || i == 5));
+        assert(pen_kms_disable(&kms) < 0 && errno == errors[i]);
+        assert(!strcmp(kms.failure_stage, stage));
+        assert(kms.current_fb == 201 && occupied_fb == 201 && commit_count == commits);
+        *faults[i] = false;
+    }
+    commit_failure = true;
+    assert(pen_kms_present(&kms, 202, 8) < 0 && kms.current_fb == 201);
+    assert(errno == EBUSY && !strcmp(kms.failure_stage, "atomic-present"));
+    assert(kms.observed_plane && kms.observed_fb == 201 && kms.observed_crtc == 50);
+    assert(pen_kms_disable(&kms) < 0 && kms.current_fb == 201);
+    assert(errno == EBUSY && !strcmp(kms.failure_stage, "atomic-disable"));
+    commit_failure = false;
+    assert(!pen_kms_disable(&kms) && !kms.current_fb && !occupied_fb);
+    assert(metadata_queries == initial_metadata && plane_queries == initial_planes);
+    int old_count = commit_count;
+    assert(!pen_kms_disable(&kms) && commit_count == old_count);
+    occupied_overlay = true;
+    assert(pen_kms_present(&kms, 203, 8) < 0 && errno == EBUSY && commit_count == old_count);
+    assert(!strcmp(kms.failure_stage, "plane-ownership") && kms.observed_fb == 99 && kms.observed_crtc == 50);
+    reset();
+    assert(!pen_kms_open(&kms, 7, 0, 266, 960, 107, 0));
+    changed_mode = true;
+    assert(pen_kms_present(&kms, 200, 8) < 0 && errno == ESTALE && !commit_count);
+    assert(!strcmp(kms.failure_stage, "crtc-mode"));
+    reset(); test_failure = true;
+    assert(!pen_kms_open(&kms, 7, 0, 266, 960, 107, 0));
+    assert(pen_kms_present(&kms, 200, 8) < 0 && !kms.current_fb && !commit_count);
+    assert(errno == EBUSY && !strcmp(kms.failure_stage, "atomic-test"));
+    reset(); occupied_overlay = true;
+    assert(pen_kms_open(&kms, 7, 0, 266, 960, 107, 0) < 0);
+    reset(); missing_zpos = true;
+    assert(pen_kms_open(&kms, 7, 0, 266, 960, 107, 0) < 0);
+    reset(); missing_property = true;
+    assert(pen_kms_open(&kms, 7, 0, 266, 960, 107, 0) < 0);
+    reset(); primary_zpos = 0;
+    assert(pen_kms_open(&kms, 7, 0, 266, 960, 107, 0) < 0);
+    reset(); caps_failure = true;
+    assert(pen_kms_open(&kms, 7, 0, 266, 960, 107, 0) < 0);
+    reset();
+    assert(pen_kms_open(&kms, 7, 0, 960, 266, 0, 0) < 0);
+    assert(pen_kms_open(&kms, 7, 0, 266, 960, 215, 0) < 0);
+    assert(pen_kms_open(&kms, 7, 0, 266, 960, -1, 0) < 0);
+    assert(pen_kms_open(&kms, 7, 99, 266, 960, 107, 0) < 0);
+    puts("pen-kms: production selection, atomic ownership and retained-failure tests passed");
+    return 0;
+}

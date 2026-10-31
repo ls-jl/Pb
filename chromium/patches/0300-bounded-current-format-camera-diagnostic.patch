@@ -1,0 +1,201 @@
+diff --git a/media/capture/video/linux/v4l2_camera_discovery_unittest.cc b/media/capture/video/linux/v4l2_camera_discovery_unittest.cc
+index d28c424deb..6b7b232b51 100644
+--- a/media/capture/video/linux/v4l2_camera_discovery_unittest.cc
++++ b/media/capture/video/linux/v4l2_camera_discovery_unittest.cc
+@@ -12,6 +12,7 @@
+ #include "base/functional/bind.h"
+ #include "base/json/json_writer.h"
+ #include "base/test/task_environment.h"
++#include "base/test/scoped_command_line.h"
+ #include "base/test/test_suite.h"
+ #include "base/values.h"
+ #include "media/capture/video/linux/v4l2_capture_device.h"
+@@ -168,6 +169,15 @@ TEST_F(CameraDiscovery, SinglePlaneLegacyCapabilitiesStillEnumerate) {
+   EXPECT_EQ(result[0].supported_formats[0].frame_size.width(), 640);
+   EXPECT_EQ(result[0].supported_formats[0].frame_size.height(), 480);
+ }
++TEST_F(CameraDiscovery, FixedFormatDiagnosticEnumeratesOnlyItsExplicitSource) {
++  base::test::ScopedCommandLine command;
++  command.GetProcessCommandLine()->AppendSwitchASCII("pen-camera-current-format", "/dev/fake-camera");
++  EXPECT_EQ(Query().size(), 1u);
++  const auto opened = device->opens;
++  command.GetProcessCommandLine()->AppendSwitchASCII("pen-camera-current-format", "/dev/another-camera");
++  EXPECT_TRUE(Query().empty());
++  EXPECT_EQ(device->opens, opened);
++}
+ TEST_F(CameraDiscovery, DualQueueFallsBackOnlyWhenSinglePlaneFormatsAreUnusable) {
+   device->node |= V4L2_CAP_VIDEO_CAPTURE;
+   auto result = Query(); ASSERT_EQ(result.size(), 1u);
+diff --git a/media/capture/video/linux/v4l2_camera_stream_unittest.cc b/media/capture/video/linux/v4l2_camera_stream_unittest.cc
+index 524e53ec20..2f762a6ad9 100644
+--- a/media/capture/video/linux/v4l2_camera_stream_unittest.cc
++++ b/media/capture/video/linux/v4l2_camera_stream_unittest.cc
+@@ -11,6 +11,7 @@
+ #include "base/functional/bind.h"
+ #include "base/run_loop.h"
+ #include "base/test/task_environment.h"
++#include "base/test/scoped_command_line.h"
+ #include "base/test/test_suite.h"
+ #include "base/test/scoped_run_loop_timeout.h"
+ #include <sys/mman.h>
+@@ -144,7 +145,8 @@ class StreamDevice final : public V4L2CaptureDevice {
+ StreamDevice::StreamDevice() = default;
+ StreamDevice::~StreamDevice() = default;
+ 
+-void TestStream(scoped_refptr<StreamDevice> device, bool expects_error, bool expects_drop = false) {
++void TestStream(scoped_refptr<StreamDevice> device, bool expects_error, bool expects_drop = false,
++                int width = 4, bool expected_open = true) {
+   base::test::TaskEnvironment environment;
+   base::test::ScopedRunLoopTimeout timeout(FROM_HERE, base::Seconds(5));
+   auto client = std::make_unique<testing::NiceMock<MockVideoCaptureDeviceClient>>();
+@@ -164,10 +166,10 @@ void TestStream(scoped_refptr<StreamDevice> device, bool expects_error, bool exp
+       device->multi ? VideoCaptureApi::LINUX_V4L2_MULTI_PLANE : VideoCaptureApi::LINUX_V4L2_SINGLE_PLANE);
+   V4L2CaptureDelegate delegate(device.get(), descriptor,
+       base::SingleThreadTaskRunner::GetCurrentDefault(), 0, 0);
+-  delegate.AllocateAndStart(4, 4, 30, std::move(client));
++  delegate.AllocateAndStart(width, 4, 30, std::move(client));
+   loop.Run();
+   delegate.StopAndDeAllocate();
+-  EXPECT_EQ(device->maps, device->unmaps); EXPECT_EQ(device->closes, 1u);
++  EXPECT_EQ(device->maps, device->unmaps); EXPECT_EQ(device->closes, expected_open ? 1u : 0u);
+   if (device->multi) EXPECT_EQ(device->control_writes, 0u);
+   EXPECT_EQ(errors != 0, expects_error);
+   EXPECT_EQ(dropped != 0, expects_drop);
+@@ -181,6 +183,16 @@ TEST(CameraStream, SeparateNV12PlanesWithPadding) {
+ TEST(CameraStream, SinglePlanarStillWorks) {
+   auto device = base::MakeRefCounted<StreamDevice>(); device->multi = false; TestStream(device, false);
+ }
++TEST(CameraStream, FixedFormatDiagnosticNeverReconfiguresOrOpensAnotherDevice) {
++  base::test::ScopedCommandLine command;
++  command.GetProcessCommandLine()->AppendSwitchASCII("pen-camera-current-format", "/fake-camera");
++  TestStream(base::MakeRefCounted<StreamDevice>(), false);
++  TestStream(base::MakeRefCounted<StreamDevice>(), true, false, 8);
++  auto single = base::MakeRefCounted<StreamDevice>(); single->multi = false;
++  TestStream(single, true);
++  command.GetProcessCommandLine()->AppendSwitchASCII("pen-camera-current-format", "/other-camera");
++  TestStream(base::MakeRefCounted<StreamDevice>(), true, false, 4, false);
++}
+ TEST(CameraStream, RejectDequeueMetadataBeforeDereferencing) {
+   for (bool pointer : {false, true}) {
+     auto device = base::MakeRefCounted<StreamDevice>(); device->bad_index = !pointer; device->bad_pointer = pointer;
+diff --git a/media/capture/video/linux/v4l2_capture_delegate.cc b/media/capture/video/linux/v4l2_capture_delegate.cc
+index cd5cb4d01e..15f26efd2f 100644
+--- a/media/capture/video/linux/v4l2_capture_delegate.cc
++++ b/media/capture/video/linux/v4l2_capture_delegate.cc
+@@ -16,6 +16,7 @@
+ #include <utility>
+ 
+ #include "base/compiler_specific.h"
++#include "base/command_line.h"
+ #include "base/containers/span.h"
+ #include "base/functional/bind.h"
+ #include "base/logging.h"
+@@ -374,6 +375,14 @@ void V4L2CaptureDelegate::AllocateAndStart(
+   client_ = std::move(client);
+   saved_format_.reset();
+   format_changed_ = false;
++  const auto fixed_device = base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
++      "pen-camera-current-format");
++  fixed_format_capture_ = !fixed_device.empty();
++  if (fixed_format_capture_ && fixed_device != device_descriptor_.device_id) {
++    SetErrorState(VideoCaptureError::kV4L2FailedToOpenV4L2DeviceDriverFile,
++                  FROM_HERE, "Camera not admitted by the fixed-format diagnostic");
++    return;
++  }
+   first_ref_time_ = {};
+   timeout_count_ = 0;
+   if (width <= 0 || height <= 0 ||
+@@ -406,6 +415,11 @@ void V4L2CaptureDelegate::AllocateAndStart(
+     return;
+   }
+   capture_type_ = *queue;
++  if (fixed_format_capture_ && capture_type_ != V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE) {
++    SetErrorState(VideoCaptureError::kV4L2UnsupportedPixelFormat, FROM_HERE,
++                  "Fixed-format diagnostic requires a verified MPLANE source");
++    return;
++  }
+   if (capture_type_ == V4L2_BUF_TYPE_VIDEO_CAPTURE)
+     ResetUserAndCameraControlsToDefault();
+   // ISP controls and sensor timing may be owned by the firmware's 3A service.
+@@ -424,6 +438,15 @@ void V4L2CaptureDelegate::AllocateAndStart(
+   // favour mjpeg over raw formats.
+   const std::vector<uint32_t>& desired_v4l2_formats =
+       GetListOfUsableFourCcs(width > kMjpegWidth || height > kMjpegHeight);
++  if (fixed_format_capture_) {
++    const auto current = V4L2CaptureImage(*saved_format_);
++    if (current.width != static_cast<unsigned>(width) || current.height != static_cast<unsigned>(height) ||
++        !V4L2CaptureFormatValid(*saved_format_)) {
++      SetErrorState(VideoCaptureError::kV4L2FailedToSetVideoCaptureFormat, FROM_HERE,
++                    "Fixed-format diagnostic cannot reconfigure the ISP output");
++      return;
++    }
++  }
+   auto best = desired_v4l2_formats.end();
+ 
+   v4l2_fmtdesc fmtdesc = {};
+@@ -434,6 +457,9 @@ void V4L2CaptureDelegate::AllocateAndStart(
+       break;
+     best = std::find(desired_v4l2_formats.begin(), best, fmtdesc.pixelformat);
+   }
++  if (fixed_format_capture_)
++    best = std::find(desired_v4l2_formats.begin(), desired_v4l2_formats.end(),
++                     V4L2CaptureImage(*saved_format_).pixelformat);
+ 
+   if (best == desired_v4l2_formats.end()) {
+     SetErrorState(VideoCaptureError::kV4L2FailedToFindASupportedCameraFormat,
+@@ -514,7 +540,8 @@ void V4L2CaptureDelegate::AllocateAndStart(
+     return;
+   }
+   LOG(INFO) << "V4L2 native capture queue=" << capture_type_ << " planes=" << memory_planes_
+-            << " size=" << image_fmt_.width << "x" << image_fmt_.height;
++            << " size=" << image_fmt_.width << "x" << image_fmt_.height
++            << " fixed_format=" << fixed_format_capture_;
+ 
+   client_->OnStarted();
+ 
+@@ -654,6 +681,10 @@ void V4L2CaptureDelegate::SetPhotoOptions(
+     mojom::PhotoSettingsPtr settings,
+     VideoCaptureDevice::SetPhotoOptionsCallback callback) {
+   DCHECK(v4l2_task_runner_->BelongsToCurrentThread());
++  if (fixed_format_capture_) {
++    std::move(callback).Run(false);
++    return;
++  }
+   if (!device_fd_.is_valid() || !is_capturing_)
+     return;
+ 
+diff --git a/media/capture/video/linux/v4l2_capture_delegate.h b/media/capture/video/linux/v4l2_capture_delegate.h
+index 87377a518c..4d72ebba6c 100644
+--- a/media/capture/video/linux/v4l2_capture_delegate.h
++++ b/media/capture/video/linux/v4l2_capture_delegate.h
+@@ -153,6 +153,7 @@ class CAPTURE_EXPORT V4L2CaptureDelegate final {
+   v4l2_buf_type capture_type_ = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+   unsigned memory_planes_ = 1;
+   bool buffers_allocated_ = false, format_changed_ = false;
++  bool fixed_format_capture_ = false;
+   size_t mapped_bytes_ = 0;
+   std::unique_ptr<VideoCaptureDevice::Client> client_;
+   ScopedV4L2DeviceFD device_fd_;
+diff --git a/media/capture/video/linux/video_capture_device_factory_v4l2.cc b/media/capture/video/linux/video_capture_device_factory_v4l2.cc
+index 8634db965a..f895f2ab41 100644
+--- a/media/capture/video/linux/video_capture_device_factory_v4l2.cc
++++ b/media/capture/video/linux/video_capture_device_factory_v4l2.cc
+@@ -15,6 +15,7 @@
+ #include <utility>
+ 
+ #include "base/compiler_specific.h"
++#include "base/command_line.h"
+ #include "base/files/file_enumerator.h"
+ #include "base/files/file_util.h"
+ #include "base/logging.h"
+@@ -165,6 +166,10 @@ void VideoCaptureDeviceFactoryV4L2::GetDevicesInfo(
+   std::vector<VideoCaptureDeviceInfo> devices_info;
+   std::vector<std::string> filepaths;
+   device_provider_->GetDeviceIds(&filepaths);
++  const auto fixed_device = base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
++      "pen-camera-current-format");
++  if (!fixed_device.empty())
++    std::erase_if(filepaths, [&](const auto& path) { return path != fixed_device; });
+   probe_budget_ = 4096;
+   unsigned visited = 0;
+   for (auto& unique_id : filepaths) {

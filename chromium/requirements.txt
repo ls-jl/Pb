@@ -1,0 +1,4 @@
+pyelftools==0.32
+websocket-client==1.8.0
+# Host-only image checks; never copied into the ARM64 runtime.
+Pillow==11.3.0

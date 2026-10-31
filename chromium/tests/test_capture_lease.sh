@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
+set -euo pipefail
+PROJECT=$(cd -- "$(dirname "$0")/../.." && pwd)
+ROOT=${CHROMIUM_PEN_ROOT:-/srv/wpe-build/chromium-pen}
+SDK=${WPE_SDK_ROOT:-/srv/wpe-build/sdk}/debian12-arm64
+HEADERS=/srv/wpe-build/chromium-build/weston-root/usr/include/libweston-10
+SOURCE=${WESTON_SOURCE:-$ROOT/sources/weston-10.0.1}
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+python3 "$PROJECT/chromium/platform/protocol_inputs.py" --output "$WORK/protocol" \
+    --scanner "${WAYLAND_SCANNER:-${WPE_SDK_ROOT:-/srv/wpe-build/sdk}/host/packages/usr/bin/wayland-scanner}" \
+    --xml "$SDK/usr/share/wayland-protocols/unstable/linux-dmabuf/linux-dmabuf-unstable-v1.xml" >/dev/null
+cc -std=c11 -g -O1 -Wall -Wextra -Werror -ffunction-sections -fdata-sections \
+    -fsanitize=address,undefined -fno-pie -no-pie \
+    -idirafter "$SDK/usr/include" -I"$SDK/usr/include/libdrm" \
+    -I"$SDK/usr/include/pixman-1" -I"$HEADERS" -I"$SOURCE/libweston" \
+    -I"$PROJECT/chromium/platform/weston-config" -I"$WORK/protocol" \
+    "$PROJECT/chromium/tests/pen-capture-test.c" -Wl,--gc-sections -l:libpixman-1.so.0 -o "$WORK/test"
+ASAN_OPTIONS=detect_leaks=1 "$WORK/test"

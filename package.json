@@ -1,0 +1,53 @@
+{
+  "name": "chromium_ydp",
+  "appid": "8001779591038450",
+  "version": "1.0.0",
+  "description": "Chromium Pen Browser and HaasUI MiniApp integration for ARM64 dictionary pens",
+  "icon": "icon.png",
+  "quickjs": {
+    "version": "20200705",
+    "bigNum": false
+  },
+  "simulator": {
+    "path": "",
+    "page": ""
+  },
+  "single-js-bundle": false,
+  "scripts": {
+    "start": "aiot-cli preview",
+    "clean:falcon": "sh scripts/prepare_falcon_stage.sh",
+    "build": "python3 chromium/build_miniapp.py",
+    "build:engine": "CHROMIUM_ENGINE=pen_browser bash scripts/build_chromium_pen.sh",
+    "build:platform": "bash scripts/build_chromium_platform.sh",
+    "build:jsapi": "bash scripts/build_jsapi_remote.sh",
+    "setup:host": "bash scripts/prepare_host_tools.sh",
+    "setup:sdk": "bash scripts/prepare_sdk.sh",
+    "setup:media": "bash scripts/prepare_media_sdk.sh",
+    "setup:abi": "bash scripts/prepare_abi_overlay.sh",
+    "build:gpu-helpers": "bash scripts/build_gpu_helpers.sh",
+    "stage:gpu": "bash scripts/stage_gpu_runtime.sh",
+    "assemble:runtime": "python3 chromium/assemble_runtime.py --private --engine pen_browser --platform cooperative",
+    "verify:runtime": "python3 chromium/verify_runtime.py --read-only",
+    "test:sanitizers": "bash scripts/test_sanitizers.sh",
+    "check:build": "bash scripts/check_build_env.sh --all",
+    "build:web": "aiot-cli build-web",
+    "build:simulator": "aiot-cli simulator ./",
+    "verify:public": "node scripts/verify_public_archive.mjs",
+    "test": "sh scripts/check_repo.sh",
+    "test:keyboard": "node scripts/test_keyboard_event.mjs && node scripts/test_keyboard_state.mjs && node scripts/test_keyboard_cleanup.mjs && node scripts/test_keyboard_trigger.mjs",
+    "test:display": "node scripts/test_display_resolver.mjs",
+    "check": "aiot-cli check",
+    "check:beta": "aiot-cli check -b"
+  },
+  "keywords": [
+    "iot",
+    "miniapp"
+  ],
+  "devDependencies": {
+    "aiot-vue-cli": "1.0.32"
+  },
+  "dependencies": {
+    "falcon-ui": "2.0.2"
+  },
+  "license": "SEE LICENSE IN LICENSE"
+}

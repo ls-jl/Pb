@@ -1,0 +1,56 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Native Settings Fixture</title>
+<style>
+body { margin:24px; color:#202124; background:#f4f6f9; font-family:sans-serif; }
+#ruler { width:400px; height:48px; background:#1a73e8; }
+#popupButton { position:fixed; left:80px; top:60px; width:240px; height:64px; }
+</style>
+<p>Native settings measurement</p><div id="ruler"></div>
+<button id="popupButton" hidden>Open owned test tab</button>
+<script>
+const state={ready:false,headers:null,error:''};
+const reloads=Number(localStorage.getItem('pen-settings-reloads')||0)+1;
+localStorage.setItem('pen-settings-reloads',String(reloads));
+window.settingsProbe=()=>({...state,reloads,language:navigator.language,languages:navigator.languages,
+  ua:navigator.userAgent,width:innerWidth,dpr:devicePixelRatio,font:getComputedStyle(document.body).fontSize,
+  ruler:document.querySelector('#ruler').getBoundingClientRect().width,url:location.href});
+fetch('/settings-seat.html?probe=headers',{cache:'no-store'}).then(response=>response.json()).then(headers=>{
+  state.headers=headers;state.ready=true;
+}).catch(error=>{state.error=String(error);});
+document.documentElement.dataset.scriptExecuted='yes';
+const webCase=new URL(location.href).searchParams.get('web');
+window.webSettingsState={kind:webCase,autoplay:'pending',popupAttempted:false,
+  sourceTrusted:new URL(location.href).searchParams.get('trusted')==='yes'};
+if(webCase==='autoplay') {
+  // Silent but unmuted PCM: exercise autoplay policy without making test noise.
+  const buffer=new ArrayBuffer(44+8000),view=new DataView(buffer);
+  const text=(offset,value)=>{for(let i=0;i<value.length;i++)view.setUint8(offset+i,value.charCodeAt(i));};
+  text(0,'RIFF');view.setUint32(4,buffer.byteLength-8,true);text(8,'WAVE');text(12,'fmt ');
+  view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);
+  view.setUint32(24,8000,true);view.setUint32(28,16000,true);view.setUint16(32,2,true);
+  view.setUint16(34,16,true);text(36,'data');view.setUint32(40,8000,true);
+  const audio=new Audio(URL.createObjectURL(new Blob([buffer],{type:'audio/wav'})));
+  window.webSettingsAudio=audio;
+  audio.play().then(()=>{window.webSettingsState.autoplay='allowed';})
+    .catch(error=>{window.webSettingsState.autoplay=error.name;});
+}
+if(webCase==='popup-source') setTimeout(()=>{
+  const target=new URL(location.href);target.searchParams.set('web','popup-target');
+  window.webSettingsState.popupAttempted=true;
+  window.open(target.href,'_blank');
+},200);
+if(webCase==='trusted-popup' || webCase==='fullscreen-popup') {
+  const button=document.querySelector('#popupButton');button.hidden=false;
+  button.addEventListener('click',event=>{
+    if(webCase==='fullscreen-popup' && !document.fullscreenElement) {
+      document.documentElement.requestFullscreen().catch(error=>{state.error=String(error);});
+      return;
+    }
+    const target=new URL(location.href);target.searchParams.set('web','popup-target');
+    target.searchParams.set('trusted',event.isTrusted?'yes':'no');
+    window.open(target.href,'_blank');
+  });
+}
+</script>

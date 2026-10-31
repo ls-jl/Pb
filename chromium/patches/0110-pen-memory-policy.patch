@@ -1,0 +1,106 @@
+diff --git a/base/memory/pen_memory_policy.h b/base/memory/pen_memory_policy.h
+new file mode 100644
+index 0000000000..4ca340f76e
+--- /dev/null
++++ b/base/memory/pen_memory_policy.h
+@@ -0,0 +1,32 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license in LICENSE.
++#ifndef BASE_MEMORY_PEN_MEMORY_POLICY_H_
++#define BASE_MEMORY_PEN_MEMORY_POLICY_H_
++
++#include <cstdint>
++#include <optional>
++#include <string_view>
++
++namespace base::pen {
++
++enum class MemoryPolicy { kBaseline, kBalanced };
++
++inline std::optional<MemoryPolicy> ResolveMemoryPolicy(
++    std::string_view requested, uint64_t physical_bytes, bool accepted) {
++  if (requested == "baseline") return MemoryPolicy::kBaseline;
++  if (requested == "balanced") return MemoryPolicy::kBalanced;
++  if (requested != "auto") return std::nullopt;
++  return accepted && physical_bytes > 0 && physical_bytes <= 1536ULL * 1024 * 1024
++             ? MemoryPolicy::kBalanced : MemoryPolicy::kBaseline;
++}
++
++struct CompilerBudget { int turbofan; int maglev; };
++inline std::optional<CompilerBudget> ParseCompilerBudget(std::string_view value) {
++  if (value == "4-2") return CompilerBudget{4, 2};
++  if (value == "2-1") return CompilerBudget{2, 1};
++  if (value == "1-1") return CompilerBudget{1, 1};
++  return std::nullopt;
++}
++
++}  // namespace base::pen
++#endif
+diff --git a/content/shell/app/shell_main_delegate.cc b/content/shell/app/shell_main_delegate.cc
+index 9ab00913ac..6a3bea1c4c 100644
+--- a/content/shell/app/shell_main_delegate.cc
++++ b/content/shell/app/shell_main_delegate.cc
+@@ -16,11 +16,15 @@
+ #include "base/cpu.h"
+ #include "base/files/file.h"
+ #include "base/files/file_path.h"
++#include "base/files/file_util.h"
++#include "base/json/json_reader.h"
++#include "base/memory/pen_memory_policy.h"
+ #include "base/logging.h"
+ #include "base/logging/logging_settings.h"
+ #include "base/no_destructor.h"
+ #include "base/path_service.h"
+ #include "base/process/current_process.h"
++#include "base/process/process_metrics.h"
+ #include "base/strings/string_number_conversions.h"
+ #include "build/build_config.h"
+ #include "components/crash/core/common/crash_key.h"
+@@ -237,6 +241,35 @@ std::optional<int> ShellMainDelegate::BasicStartupComplete() {
+ 
+   InitLogging(command_line);
+ 
++  if (command_line.HasSwitch("pen-runtime") &&
++      command_line.GetSwitchValueASCII(switches::kProcessType).empty()) {
++    const std::string requested = command_line.HasSwitch("pen-memory-policy")
++        ? command_line.GetSwitchValueASCII("pen-memory-policy") : "auto";
++    base::FilePath directory;
++    std::string manifest;
++    bool accepted = false;
++    if (base::PathService::Get(base::DIR_EXE, &directory) &&
++        base::ReadFileToStringWithMaxSize(directory.AppendASCII("runtime-manifest.json"),
++                                        &manifest, 1024 * 1024)) {
++      auto parsed = base::JSONReader::ReadDict(manifest, base::JSON_PARSE_RFC);
++      const auto* policy = parsed ? parsed->FindDict("memory_policy") : nullptr;
++      accepted = policy && policy->FindBool("accepted").value_or(false);
++    }
++    base::SystemMemoryInfo memory;
++    const uint64_t physical_bytes = base::GetSystemMemoryInfo(&memory)
++        ? memory.total.InBytes() : 0;
++    auto resolved = base::pen::ResolveMemoryPolicy(requested, physical_bytes, accepted);
++    if (!resolved) {
++      LOG(ERROR) << "Invalid pen-memory-policy";
++      return 2;
++    }
++    const bool balanced = *resolved == base::pen::MemoryPolicy::kBalanced;
++    command_line.AppendSwitchASCII("pen-memory-policy", balanced ? "balanced" : "baseline");
++    LOG(WARNING) << "Pen memory policy requested=" << requested
++                 << " resolved=" << (balanced ? "balanced" : "baseline")
++                 << " accepted=" << accepted << " physical_bytes=" << physical_bytes;
++  }
++
+ #if !BUILDFLAG(IS_ANDROID)
+   if (switches::IsRunWebTestsSwitchPresent()) {
+     // Instantiating `ui::OsSettingsProvider` will both provide sane default
+diff --git a/content/shell/browser/shell_content_browser_client.cc b/content/shell/browser/shell_content_browser_client.cc
+index 2e3815c0cc..ecbb707eff 100644
+--- a/content/shell/browser/shell_content_browser_client.cc
++++ b/content/shell/browser/shell_content_browser_client.cc
+@@ -433,6 +433,7 @@ void ShellContentBrowserClient::AppendExtraCommandLineSwitches(
+       switches::kRunWebTests,
+       switches::kTestRegisterStandardScheme,
+       "pen-runtime",
++      "pen-memory-policy",
+       "lang",
+   };
+ 

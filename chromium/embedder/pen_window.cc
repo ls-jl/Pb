@@ -1,0 +1,617 @@
+// Copyright 2026 The Chromium Authors
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+#include "pen_browser/pen_window.h"
+#include "pen_browser/pen_native_keyboard.h"
+#include "pen_browser/pen_web_dialog.h"
+#include "pen_browser/pen_capture_permissions.h"
+#include "pen_browser/pen_capture_prompt.h"
+#include "pen_browser/pen_capture_sessions.h"
+#include "content/public/browser/gpu_data_manager.h"
+#include "pen_browser/pen_ui_geometry.h"
+#include "pen_browser/pen_chrome_controls.h"
+#include "pen_browser/pen_preferences.h"
+#include "pen_browser/pen_session_restore.h"
+#include "pen_browser/pen_strings.h"
+#include "pen_browser/pen_browser_context.h"
+#include "pen_browser/pen_exit.h"
+#include <array>
+#include <algorithm>
+#include "base/functional/bind.h"
+#include "base/command_line.h"
+#include "base/logging.h"
+#include "base/strings/string_number_conversions.h"
+#include "components/pen_memory/activity_observer.h"
+#include "base/strings/utf_string_conversions.h"
+#include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/navigation_handle.h"
+#include "content/public/browser/navigation_entry.h"
+#include "content/public/browser/render_widget_host_view.h"
+#include "content/public/browser/media_stream_request.h"
+#include "third_party/blink/public/mojom/mediastream/media_stream.mojom.h"
+#include "content/public/browser/web_contents.h"
+#include "components/vector_icons/vector_icons.h"
+#include "ui/events/event.h"
+#include "ui/aura/window.h"
+#include "ui/base/metadata/metadata_impl_macros.h"
+#include "services/network/public/cpp/shared_url_loader_factory.h"
+#include "ui/views/background.h"
+#include "ui/views/border.h"
+#include "ui/views/controls/button/image_button.h"
+#include "ui/views/controls/button/md_text_button.h"
+#include "ui/views/controls/progress_bar.h"
+#include "ui/views/controls/label.h"
+#include "ui/compositor/layer.h"
+#include "ui/compositor/compositor.h"
+#include "ui/views/controls/scroll_view.h"
+#include "ui/views/controls/scrollbar/scroll_bar.h"
+#include "ui/views/controls/textfield/textfield.h"
+#include "ui/views/controls/webview/webview.h"
+#include "ui/views/layout/box_layout.h"
+#include "ui/views/layout/fill_layout.h"
+#include "ui/views/layout/layout_manager.h"
+#include "ui/views/widget/widget.h"
+#include "ui/views/widget/widget_delegate.h"
+#include "url/gurl.h"
+
+namespace pen {
+namespace {
+gfx::Rect Rect(UiRect rectangle) { return {rectangle.x, rectangle.y, rectangle.width, rectangle.height}; }
+class DismissButton final : public views::Button {
+  METADATA_HEADER(DismissButton, views::Button)
+ public:
+  explicit DismissButton(PressedCallback callback) : views::Button(std::move(callback)) {
+    // Aura consults layered Views before descending into embedded native windows.
+    SetPaintToLayer();
+    layer()->SetFillsBoundsOpaquely(false);
+  }
+  ~DismissButton() override = default;
+};
+BEGIN_METADATA(DismissButton)
+END_METADATA
+class ChromeLayout final : public views::LayoutManager {
+ public:
+  ChromeLayout(views::View* toolbar, views::Textfield* address,
+      const std::array<raw_ptr<views::View>, 5>& buttons, views::WebView* web,
+      views::ProgressBar* progress, views::Button* dismiss, views::ScrollView* tabs,
+      views::View* header, views::View* dialog, views::View* capture, views::View* indicator, views::View* recovery, const Panel* panel);
+  ~ChromeLayout() override;
+  void Layout(views::View* host) override {
+    auto geometry = Geometry(host->width(), host->height(), toolbar_->GetVisible());
+    toolbar_->SetBounds(0, 0, geometry.width, geometry.toolbar_height);
+    address_->SetBoundsRect(Rect(geometry.Address()));
+    address_->SetVisible(toolbar_->GetVisible());
+    for (int index = 0; index < 5; ++index) {
+      buttons_[index]->SetBoundsRect(Rect(geometry.Button(index)));
+      buttons_[index]->SetVisible(toolbar_->GetVisible());
+    }
+    web_->SetBoundsRect(Rect(geometry.Content()));
+    recovery_->SetBoundsRect(Rect(geometry.Content()));
+    progress_->SetBounds(0, geometry.toolbar_height, geometry.width, 3);
+    dismiss_->SetBoundsRect(Rect(geometry.Content()));
+    auto bounds = *panel_ == Panel::kTabs ? geometry.Panel(true) :
+        *panel_ == Panel::kMenu ? geometry.Panel(false) : geometry.Content();
+    int header_height = PanelHeader(*panel_) ? 32 : 0;
+    header_->SetBounds(bounds.x, bounds.y, bounds.width, header_height);
+    tabs_->SetBounds(bounds.x, bounds.y + header_height, bounds.width, bounds.height - header_height);
+    dialog_->SetBounds(0,0,host->width(),host->height());
+    capture_->SetBounds(0,0,host->width(),host->height());
+    int badge_width = std::max(0, std::min(280, host->width() - 16));
+    indicator_->SetBounds(host->width() - badge_width - 8,
+        std::max(geometry.toolbar_height + 8, host->height() - 68), badge_width, 36);
+  }
+  gfx::Size GetPreferredSize(const views::View* host) const override { return host->size(); }
+  gfx::Size GetPreferredSize(const views::View* host, const views::SizeBounds&) const override { return host->size(); }
+ private:
+  raw_ptr<views::View> toolbar_;
+  raw_ptr<views::Textfield> address_;
+  std::array<raw_ptr<views::View>, 5> buttons_;
+  raw_ptr<views::WebView> web_;
+  raw_ptr<views::ProgressBar> progress_;
+  raw_ptr<views::Button> dismiss_;
+  raw_ptr<views::ScrollView> tabs_;
+  raw_ptr<views::View> header_;
+  raw_ptr<views::View> dialog_;
+  raw_ptr<views::View> capture_;
+  raw_ptr<views::View> indicator_;
+  raw_ptr<views::View> recovery_;
+  raw_ptr<const Panel> panel_;
+};
+ChromeLayout::ChromeLayout(views::View* toolbar, views::Textfield* address,
+    const std::array<raw_ptr<views::View>, 5>& buttons, views::WebView* web,
+    views::ProgressBar* progress, views::Button* dismiss, views::ScrollView* tabs,
+    views::View* header, views::View* dialog, views::View* capture, views::View* indicator, views::View* recovery, const Panel* panel)
+    : toolbar_(toolbar), address_(address), buttons_(buttons), web_(web),
+      progress_(progress), dismiss_(dismiss), tabs_(tabs), header_(header), dialog_(dialog), capture_(capture), indicator_(indicator), recovery_(recovery), panel_(panel) {}
+ChromeLayout::~ChromeLayout() = default;
+void Icon(views::ImageButton* button, const gfx::VectorIcon& icon, SkColor color) {
+  button->SetImageModel(views::Button::STATE_NORMAL, ui::ImageModel::FromVectorIcon(icon, color, 20));
+  button->SetImageModel(views::Button::STATE_DISABLED, ui::ImageModel::FromVectorIcon(icon, SkColorSetRGB(128,128,128), 20));
+}
+}  // namespace
+Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserSnapshot state,
+    std::shared_ptr<BrowserStore> store, scoped_refptr<base::SequencedTaskRunner> io)
+    : state_(std::move(state)), store_(std::move(store)), io_(std::move(io)), context_(context) {
+  dark_ = Preference(state_.global, "ui_theme") == "dark";
+  if (!RestoreTabsRequested(state_.profile.settings,
+      base::CommandLine::ForCurrentProcess()->HasSwitch("pen-resume-session"))) {
+    if (!state_.tabs.empty()) ++close_epoch_;
+    state_.tabs.clear();
+  }
+  if (state_.tabs.empty()) {
+    StoredTab tab;
+    tab.id = state_.next_tab_id++;
+    tab.url = Home();
+    tab.active = true;
+    state_.tabs.push_back(std::move(tab));
+  }
+  for (size_t i = 0; i < state_.tabs.size(); ++i) if (state_.tabs[i].active) active_tab_ = i;
+  auto root = std::make_unique<views::View>();
+  root_ = root.get();
+  auto* toolbar = root->AddChildView(std::make_unique<views::View>());
+  toolbar_ = toolbar;
+  SkColor background = dark_ ? SkColorSetRGB(41,42,45) : SkColorSetRGB(241,243,244);
+  SkColor foreground = dark_ ? SkColorSetRGB(232,234,237) : SkColorSetRGB(32,33,36);
+  root->SetBackground(views::CreateSolidBackground(background));
+  toolbar->SetBackground(views::CreateSolidBackground(background));
+  toolbar->SetVisible(!base::CommandLine::ForCurrentProcess()->HasSwitch("pen-hide-toolbar"));
+  address_ = root->AddChildView(std::make_unique<views::Textfield>());
+  address_->SetController(this);
+  address_->SetAccessibleName(Text("address"));
+  address_->SetTextInputType(ui::TEXT_INPUT_TYPE_URL);
+  StyleChromeTextfield(address_, dark_);
+  address_->SetPaintToLayer();
+  address_->layer()->SetRoundedCornerRadius(gfx::RoundedCornersF(8));
+  address_->layer()->SetMasksToBounds(true);
+  back_ = root->AddChildView(std::make_unique<views::ImageButton>(base::BindRepeating(
+      [](Window* window) { window->contents_->GetController().GoBack(); }, base::Unretained(this))));
+  forward_ = root->AddChildView(std::make_unique<views::ImageButton>(base::BindRepeating(
+      [](Window* window) { window->contents_->GetController().GoForward(); }, base::Unretained(this))));
+  tabs_button_ = root->AddChildView(std::make_unique<ToolButton>(
+      base::BindRepeating(&Window::ToggleTabs, base::Unretained(this))));
+  action_ = root->AddChildView(std::make_unique<ToolButton>(base::BindRepeating(
+      [](Window* window) {
+        if (window->tabs_open_) window->NewTab();
+        else if (OverflowStack(window->panel_)) window->Exit(74);
+        else if (window->contents_->IsLoading()) window->contents_->Stop();
+        else window->contents_->GetController().Reload(content::ReloadType::NORMAL, false);
+      }, base::Unretained(this))));
+  more_ = root->AddChildView(std::make_unique<ToolButton>(base::BindRepeating(
+      [](Window* window) { if (OverflowStack(window->panel_)) window->ClosePanel(); else window->ShowPanel(Panel::kMenu); }, base::Unretained(this))));
+  for (views::ImageButton* button : {back_.get(), forward_.get(), static_cast<views::ImageButton*>(action_.get()),
+        static_cast<views::ImageButton*>(tabs_button_.get()), static_cast<views::ImageButton*>(more_.get())}) {
+    button->SetBackground(views::CreateRoundedRectBackground(background, 6));
+    button->SetImageHorizontalAlignment(views::ImageButton::ALIGN_CENTER);
+    button->SetImageVerticalAlignment(views::ImageButton::ALIGN_MIDDLE);
+  }
+  back_->SetTooltipText(Text("back"));
+  forward_->SetTooltipText(Text("forward"));
+  tabs_button_->SetTooltipText(Text("tabs"));
+  Icon(back_, vector_icons::kArrowBackIcon, foreground);
+  Icon(forward_, vector_icons::kArrowForwardIcon, foreground);
+  web_view_ = root->AddChildView(std::make_unique<views::WebView>(context));
+  recovery_host_ = root->AddChildView(std::make_unique<views::View>());
+  recovery_host_->SetLayoutManager(std::make_unique<views::FillLayout>());
+  recovery_host_->SetPaintToLayer();
+  recovery_host_->layer()->SetFillsBoundsOpaquely(true);
+  recovery_host_->SetVisible(false);
+  progress_ = root->AddChildView(std::make_unique<views::ProgressBar>());
+  progress_->SetForegroundColor(SkColorSetRGB(26,115,232));
+  progress_->SetPreferredHeight(3);
+  progress_->SetVisible(false);
+  dismiss_ = root->AddChildView(std::make_unique<DismissButton>(base::BindRepeating(&Window::ClosePanel, base::Unretained(this))));
+  dismiss_->SetAccessibleName(Text("dismiss_tabs"));
+  dismiss_->SetVisible(false);
+  tabs_scroll_ = root->AddChildView(std::make_unique<views::ScrollView>(views::ScrollView::ScrollWithLayers::kEnabled));
+  // The viewport is layered already; its inset border/background must also
+  // paint above the embedded WebView instead of leaving a one-pixel seam.
+  tabs_scroll_->SetPaintToLayer();
+  tabs_scroll_->layer()->SetFillsBoundsOpaquely(false);
+  tabs_scroll_->layer()->SetRoundedCornerRadius(gfx::RoundedCornersF(10));
+  // Clip the layered viewport without an extra full-panel render surface.
+  tabs_scroll_->layer()->SetIsFastRoundedCorner(true);
+  tabs_scroll_->layer()->SetMasksToBounds(true);
+  tabs_scroll_->SetBackgroundColor(background);
+  tabs_scroll_->SetViewportRoundedCornerRadius(gfx::RoundedCornersF(10));
+  tabs_scroll_->SetHorizontalScrollBarMode(views::ScrollView::ScrollBarMode::kDisabled);
+  tabs_scroll_->SetVerticalScrollBarMode(views::ScrollView::ScrollBarMode::kHiddenButEnabled);
+  tabs_scroll_->SetUseContentsPreferredSize(true);
+  tabs_scroll_->SetBorder(views::CreateRoundedRectBorder(1, 10, ChromeOutlineColor(dark_)));
+  tabs_scroll_->SetVisible(false);
+  panel_header_ = root->AddChildView(std::make_unique<views::View>());
+  panel_header_->SetPaintToLayer();
+  panel_header_->layer()->SetFillsBoundsOpaquely(true);
+  panel_header_->SetVisible(false);
+  capture_indicator_=root->AddChildView(std::make_unique<views::MdTextButton>(base::BindRepeating(
+      [](Window* window) {
+        static_cast<BrowserContext*>(window->context_.get())->capture_permissions().RevokeAll();
+        window->capture_prompt_->Cancel();
+      }, base::Unretained(this)), Text("capture_active_stop")));
+  capture_indicator_->SetPaintToLayer();
+  capture_indicator_->layer()->SetFillsBoundsOpaquely(false);
+  capture_indicator_->SetBackground(views::CreateRoundedRectBackground(SkColorSetRGB(252,232,230), 8));
+  capture_indicator_->SetVisible(false);
+  dialogs_=root->AddChildView(std::make_unique<WebDialogView>(this));
+  capture_prompt_=root->AddChildView(std::make_unique<CapturePrompt>(this));
+  root->SetLayoutManager(std::make_unique<ChromeLayout>(toolbar, address_,
+      std::array<raw_ptr<views::View>,5>{back_, forward_, tabs_button_, action_, more_}, web_view_, progress_, dismiss_, tabs_scroll_, panel_header_, dialogs_, capture_prompt_, capture_indicator_, recovery_host_, &panel_));
+  delegate_ = std::make_unique<views::WidgetDelegate>();
+  delegate_->SetContentsView(std::move(root));
+  widget_ = std::make_unique<views::Widget>();
+  views::Widget::InitParams params(views::Widget::InitParams::CLIENT_OWNS_WIDGET);
+  params.type = views::Widget::InitParams::TYPE_WINDOW_FRAMELESS;
+  params.bounds = gfx::Rect(size);
+  params.delegate = delegate_.get();
+  params.wm_class_name = "pen_browser";
+  params.wm_class_class = "pen_browser";
+  widget_->Init(std::move(params));
+  widget_->SetColorModeOverride(dark_ ? ui::ColorProviderKey::ColorMode::kDark : ui::ColorProviderKey::ColorMode::kLight);
+  widget_->AddObserver(this);
+  widget_->Show();
+  widget_->GetNativeWindow()->AddPreTargetHandler(this);
+  auto& permissions = static_cast<BrowserContext*>(context_.get())->capture_permissions();
+  capture_sessions_ = std::make_unique<CaptureSessions>(&permissions,
+      base::BindRepeating(&Window::UpdateCaptureIndicator, weak_factory_.GetWeakPtr()),
+      base::BindRepeating([](base::WeakPtr<Window> window) {
+        if (!window) return;
+        LOG(INFO) << "Pen capture host authority lost";
+        static_cast<BrowserContext*>(window->context_.get())->capture_permissions().RevokeAll();
+        window->capture_prompt_->Cancel();
+      }, weak_factory_.GetWeakPtr()));
+  static_cast<BrowserContext*>(context_.get())->capture_permissions().SetPrompt(base::BindRepeating(
+      [](base::WeakPtr<Window> window, content::RenderFrameHost* frame,
+          bool audio, bool video, base::OnceCallback<void(bool)> callback) {
+        if (!window) { std::move(callback).Run(false); return; }
+        window->capture_prompt_->Show(frame, audio, video, std::move(callback));
+      }, weak_factory_.GetWeakPtr()));
+  permissions.SetPolicy(base::BindRepeating([](base::WeakPtr<Window> window, bool consume) {
+    return window && window->capture_sessions_->Admit(consume);
+  }, weak_factory_.GetWeakPtr()), base::BindRepeating([](base::WeakPtr<Window> window, content::RenderFrameHost* frame) {
+    if (window) window->capture_sessions_->Revoke(frame);
+  }, weak_factory_.GetWeakPtr()), capture_sessions_->Mask());
+  CreateContents();
+  ApplyPreferences(false);
+  // Restore navigation entries without fetching the old active URL when the
+  // caller supplied an explicit destination. MainParts loads that URL next.
+  RestoreTab(base::CommandLine::ForCurrentProcess()->GetArgs().empty());
+  UpdateToolbar();
+  content::GpuDataManager::GetInstance()->AddObserver(this);
+  RequestRendererPresentation();
+}
+void Window::CreateContents() {
+  recovery_needed_=false;
+  tab_departure_.Cancel();
+  ++tab_document_epoch_;
+  dialogs_->SetContents(nullptr);
+  static_cast<BrowserContext*>(context_.get())->capture_permissions().RevokeAll();
+  capture_prompt_->SetContents(nullptr);
+  capture_sessions_->SetContents(nullptr);
+  keyboard_.reset();
+  memory_activity_.reset();
+  Observe(nullptr);
+  web_view_->SetWebContents(nullptr);
+  if (contents_) contents_->SetDelegate(nullptr);
+  contents_.reset();
+  contents_ = content::WebContents::Create(content::WebContents::CreateParams(context_));
+  contents_->SetDelegate(this);
+  Observe(contents_.get());
+  web_view_->SetWebContents(contents_.get());
+  if (fullscreen_) ExitFullscreenModeForTab(contents_.get());
+  visit_id_ = 0;
+  ++navigation_epoch_;
+  if (base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII("pen-memory-policy") == "balanced")
+    memory_activity_ = std::make_unique<content::PenMemoryActivityObserver>(contents_.get());
+  auto workdir = base::CommandLine::ForCurrentProcess()->GetSwitchValuePath("pen-workdir");
+  if (!workdir.empty()) {
+    keyboard_ = std::make_unique<NativeKeyboard>(widget_.get(), address_, contents_.get(), workdir,
+        base::BindRepeating([](Window* window, std::u16string text) {
+          window->ClosePanel();
+          window->Load(GURL(UserUrl(base::UTF16ToUTF8(text), window->state_.profile.settings)));
+        }, base::Unretained(this)));
+    keyboard_->SetWebInputBlocked(panel_ != Panel::kNone);
+  }
+  dialogs_->SetContents(contents_.get());
+  capture_prompt_->SetContents(contents_.get());
+  capture_sessions_->SetContents(contents_.get());
+  ApplyPreferences(false);
+}
+Window::~Window() {
+  content::GpuDataManager::GetInstance()->RemoveObserver(this);
+  widget_->GetNativeWindow()->RemovePreTargetHandler(this);
+  if (removing_data_) context_->GetBrowsingDataRemover()->RemoveObserver(this);
+  if (!closing_) Persist("window_destroyed");
+  closing_=exiting_=true;
+  tab_departure_.Cancel();
+  dialogs_->SetContents(nullptr);
+  auto& permissions = static_cast<BrowserContext*>(context_.get())->capture_permissions();
+  permissions.SetPolicy({}, {}, 0);
+  permissions.SetPrompt({});
+  capture_prompt_->SetContents(nullptr);
+  capture_sessions_.reset();
+  keyboard_.reset();
+  memory_activity_.reset();
+  if (widget_) {
+    widget_->RemoveObserver(this);
+    web_view_->SetWebContents(nullptr);
+    widget_->CloseNow();
+    widget_.reset();
+  }
+  Observe(nullptr);
+  contents_->SetDelegate(nullptr);
+}
+void Window::Load(const GURL& url) {
+  if (!url.is_valid() || !(url.SchemeIsHTTPOrHTTPS() || url.SchemeIs("about") || url.SchemeIsFile())) return;
+  content::NavigationController::LoadURLParams params(url);
+  params.override_user_agent = content::NavigationController::UA_OVERRIDE_TRUE;
+  contents_->GetController().LoadURLWithParams(params);
+}
+void Window::SetQuitClosure(base::RepeatingClosure closure) { quit_ = std::move(closure); }
+content::JavaScriptDialogManager* Window::GetJavaScriptDialogManager(content::WebContents*) {return dialogs_;}
+void Window::RequestMediaAccessPermission(content::WebContents* source, const content::MediaStreamRequest& request,
+    content::MediaResponseCallback callback) {
+  if (source != contents_.get() || closing_ || exiting_ || pending_restart_) {
+    std::move(callback).Run(blink::mojom::StreamDevicesSet(), blink::mojom::MediaStreamRequestResult::PERMISSION_DENIED, nullptr);
+    return;
+  }
+  capture_sessions_->Request(request, std::move(callback));
+}
+bool Window::CheckMediaAccessPermission(content::RenderFrameHost* frame, const url::Origin& origin,
+    blink::mojom::MediaStreamType type) { return capture_sessions_ && capture_sessions_->Check(frame, origin, type); }
+void Window::CaptureDeviceClosed(const CaptureRequestKey& request, unsigned mask, const url::Origin& origin) {
+  if (capture_sessions_) capture_sessions_->DeviceClosed(request, mask, origin);
+}
+void Window::UpdateCaptureIndicator(unsigned mask, bool started) {
+  if (closing_ || exiting_) return;
+  capture_indicator_->SetText(Text(started ? "capture_active_stop" : "capture_pending_stop"));
+  capture_indicator_->SetVisible(mask != 0);
+  root_->InvalidateLayout();
+  if (widget_) widget_->LayoutRootViewIfNecessary();
+  if (mask && base::CommandLine::ForCurrentProcess()->HasSwitch("pen-diagnostics")) {
+    const auto bounds = capture_indicator_->bounds();
+    LOG(INFO) << "Pen capture indicator started=" << started << " bounds=" << bounds.x() << "," << bounds.y()
+        << "," << bounds.width() << "," << bounds.height() << " mask=" << mask;
+  }
+}
+bool Window::CaptureWebPoint(gfx::Point point) const {
+  return !closing_ && !exiting_ && !pending_restart_ && panel_ == Panel::kNone &&
+      !recovery_needed_ && web_view_->GetVisible() && !dialogs_->GetVisible() && !capture_prompt_->GetVisible() && web_view_->bounds().Contains(point) &&
+      !(capture_indicator_->GetVisible() && capture_indicator_->bounds().Contains(point));
+}
+bool Window::HandleKeyEvent(views::Textfield*, const ui::KeyEvent& event) {
+  if (event.type() != ui::EventType::kKeyPressed || event.key_code() != ui::VKEY_RETURN) return false;
+  std::string value = base::UTF16ToUTF8(address_->GetText());
+  Load(GURL(UserUrl(value, state_.profile.settings)));
+  return true;
+}
+void Window::DidFinishNavigation(content::NavigationHandle* navigation) {
+  if (closing_ || !navigation->IsInPrimaryMainFrame() || !navigation->HasCommitted()) return;
+  if(!navigation->IsSameDocument())recovery_needed_=false;
+  InstallRecoveryView();
+  // Even non-history/error commits invalidate the preceding visit and its
+  // asynchronous callback before UI/title notifications can run.
+  const auto epoch = ++navigation_epoch_;
+  if(!navigation->IsSameDocument()){
+    tab_departure_.Cancel();++tab_document_epoch_;
+  }
+  visit_id_ = 0;
+  // HostZoomMap resolves the committed site, not the startup about:blank.
+  ApplyPageZoom();
+  PublishGesturePolicy();
+  address_->SetText(base::UTF8ToUTF16(navigation->GetURL().spec()));
+  CaptureTab();
+  Persist("navigation_committed");
+  UpdateToolbar();
+  if (navigation->GetURL().SchemeIsHTTPOrHTTPS() && !navigation->IsErrorPage() && state_.profile.id != 0) {
+    io_->PostTaskAndReplyWithResult(FROM_HERE, base::BindOnce(&BrowserStore::RecordVisit,
+        store_, state_.profile.id, navigation->GetURL().spec(), base::UTF16ToUTF8(contents_->GetTitle())),
+        base::BindOnce([](base::WeakPtr<Window> window, uint64_t epoch, int64_t id) {
+          if (window && !window->closing_ && !window->exiting_ && window->navigation_epoch_ == epoch) {
+            window->visit_id_ = id > 0 ? id : 0;
+            if (window->visit_id_) window->TitleWasSet(nullptr);
+          }
+        }, weak_factory_.GetWeakPtr(), epoch));
+  }
+}
+void Window::OnWidgetClosing(views::Widget*) {
+  if(!closing_ && !exiting_) Exit(0);
+}
+std::string Window::Home() const {
+  const auto* command = base::CommandLine::ForCurrentProcess();
+  if (command->HasSwitch("pen-diagnostics") && command->HasSwitch("pen-test-home-url")) {
+    GURL test(command->GetSwitchValueASCII("pen-test-home-url"));
+    if (test.is_valid() && test.SchemeIsFile()) return test.spec();
+  }
+  return Preference(state_.profile.settings, "home_url");
+}
+std::u16string Window::Text(const char* id) const {
+  return Localized(id, Preference(state_.profile.settings, "language") == "en-US");
+}
+void Window::RestoreTab(bool load) {
+  const auto& tab = state_.tabs[active_tab_];
+  std::vector<std::unique_ptr<content::NavigationEntry>> entries;
+  auto append = [&](const std::string& address) {
+    GURL url(address);
+    if (!RestorableNavigation(url)) return false;
+    entries.push_back(content::NavigationController::CreateNavigationEntry(url, content::Referrer(),
+        std::nullopt, std::nullopt, ui::PAGE_TRANSITION_RELOAD, false, "", context_, nullptr));
+    entries.back()->SetIsOverridingUserAgent(true);
+    return true;
+  };
+  bool valid = true;
+  for (const auto& entry : tab.back) valid = append(entry) && valid;
+  int selected = static_cast<int>(entries.size());
+  valid = append(tab.url) && valid;
+  for (auto entry = tab.forward.rbegin(); entry != tab.forward.rend(); ++entry) valid = append(*entry) && valid;
+  if (!valid) {
+    restoration_valid_ = false;
+    LOG(ERROR) << "Pen session restoration blocked: invalid navigation profile=" << state_.profile.id;
+    address_->SetReadOnly(true);
+    return;
+  }
+  entries[selected]->SetTitle(base::UTF8ToUTF16(tab.title));
+  contents_->GetController().Restore(selected, content::RestoreType::kRestored, &entries);
+  address_->SetText(base::UTF8ToUTF16(tab.url));
+  if (load) contents_->GetController().LoadIfNecessary();
+}
+void Window::CaptureTab() {
+  if (!contents_ || state_.tabs.empty()) return;
+  auto& controller = contents_->GetController();
+  int current = controller.GetLastCommittedEntryIndex();
+  if (current < 0) return;
+  auto& tab = state_.tabs[active_tab_];
+  tab.url = controller.GetEntryAtIndex(current)->GetURL().spec();
+  if (!contents_->GetTitle().empty()) tab.title = base::UTF16ToUTF8(contents_->GetTitle());
+  tab.back.clear();
+  tab.forward.clear();
+  for (int i = std::max(0, current - 256); i < current; ++i) tab.back.push_back(controller.GetEntryAtIndex(i)->GetURL().spec());
+  for (int i = std::min(controller.GetEntryCount() - 1, current + 256); i > current; --i)
+    tab.forward.push_back(controller.GetEntryAtIndex(i)->GetURL().spec());
+}
+void Window::Persist(const char* reason) {
+  if (!restoration_valid_) return;
+  save_timer_.Stop();
+  CaptureTab();
+  io_->PostTask(FROM_HERE, base::BindOnce([](std::shared_ptr<BrowserStore> store, int64_t profile,
+      std::vector<StoredTab> tabs, int64_t next_id, uint64_t epoch, std::string reason) {
+    if (!store->SaveSession(profile, tabs, next_id, epoch))
+      LOG(ERROR) << "Pen session save failed reason=" << reason << " " << store->error();
+    else LOG(INFO) << "Pen session saved profile=" << profile << " tabs=" << tabs.size() << " reason=" << reason;
+  }, store_, state_.profile.id, state_.tabs, state_.next_tab_id, close_epoch_, std::string(reason)));
+}
+void Window::SchedulePersist() {
+  save_timer_.Start(FROM_HERE, base::Milliseconds(300), base::BindOnce([](base::WeakPtr<Window> window) {
+    if (!window || window->closing_) return;
+    window->Persist("title_changed");
+    if (window->visit_id_ > 0) window->io_->PostTask(FROM_HERE, base::BindOnce(
+        [](std::shared_ptr<BrowserStore> store, int64_t visit, std::string title) {
+          store->UpdateVisitTitle(visit, title);
+        }, window->store_, window->visit_id_, window->state_.tabs[window->active_tab_].title));
+    if (window->tabs_open_) window->RebuildTabs();
+  }, weak_factory_.GetWeakPtr()));
+}
+void Window::TitleWasSet(content::NavigationEntry*) {
+  if (closing_) return;
+  CaptureTab();
+  SchedulePersist();
+}
+void Window::LoadProgressChanged(double progress) {
+  if(closing_) return;
+  progress_->SetValue(progress);
+  progress_->SetVisible(progress > 0 && progress < 1);
+}
+void Window::DidStartLoading() { UpdateToolbar(); }
+void Window::DidStopLoading() {
+  progress_->SetVisible(false);
+  if(recovery_needed_)InstallRecoveryView();
+  UpdateToolbar();
+}
+void Window::InstallRecoveryView() {
+  // Chromium clears IsCrashed before a retry commits. Keep native recovery
+  // independent of WebView's crash overlay, including an aborted retry.
+  recovery_host_->RemoveAllChildViews();
+  recovery_host_->SetVisible(recovery_needed_);
+  web_view_->SetVisible(!recovery_needed_);
+  if(!recovery_needed_)return;
+  recovery_host_->AddChildView(std::make_unique<RecoveryView>(dark_,Text("page_stopped"),Text("page_stopped_message"),
+      Text("retry"),Text("open_home"),base::BindRepeating([](base::WeakPtr<Window> window){
+        if(!window||window->closing_||window->exiting_||window->pending_restart_||window->contents_->IsLoading())return;
+        if(window->contents_->GetController().GetLastCommittedEntry())
+          window->contents_->GetController().Reload(content::ReloadType::NORMAL,false);
+        else window->Load(GURL(window->state_.tabs[window->active_tab_].url));
+      },weak_factory_.GetWeakPtr()),base::BindRepeating([](base::WeakPtr<Window> window){
+        if(window&&!window->closing_&&!window->exiting_&&!window->pending_restart_)window->Load(GURL(window->Home()));
+      },weak_factory_.GetWeakPtr())));
+}
+void Window::PrimaryMainFrameRenderProcessGone(base::TerminationStatus status) {
+  if(closing_||exiting_)return;
+  // A pending async restart can fail and leave this WebContents in use.
+  recovery_needed_=true;
+  static_cast<BrowserContext*>(context_.get())->capture_permissions().RevokeAll();
+  capture_prompt_->Cancel();
+  tab_departure_.Cancel();++tab_document_epoch_;++navigation_epoch_;visit_id_=0;
+  dialogs_->CancelDialogs(contents_.get(),true);
+  toolbar_timer_.Stop();contacts_.clear();scroll_distance_=0;
+  if(fullscreen_)ExitFullscreenModeForTab(contents_.get());
+  SetToolbarVisible(true);progress_->SetVisible(false);
+  InstallRecoveryView();UpdateToolbar();
+  root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
+  Persist("renderer_gone");
+  LOG(WARNING)<<"Pen renderer stopped status="<<static_cast<int>(status)<<" tab="<<state_.tabs[active_tab_].id;
+}
+void Window::UpdateToolbar() {
+  if(closing_) return;
+  bool blocked = panel_ != Panel::kNone || pending_restart_ || tab_departure_.busy() ||
+      (dialogs_&&dialogs_->GetVisible()) || (capture_prompt_&&capture_prompt_->GetVisible());
+  if(keyboard_)keyboard_->SetWebInputBlocked(blocked||recovery_needed_||contents_->IsCrashed());
+  web_view_->SetCanProcessEventsWithinSubtree(!blocked);
+  if (auto* view = contents_->GetRenderWidgetHostView())
+    view->GetNativeView()->SetEventTargetingPolicy(blocked||recovery_needed_||contents_->IsCrashed() ?
+        aura::EventTargetingPolicy::kNone : aura::EventTargetingPolicy::kTargetAndDescendants);
+  bool interactive=!pending_restart_ && !exiting_ && !tab_departure_.busy() &&
+      !(capture_prompt_&&capture_prompt_->GetVisible());
+  back_->SetEnabled(interactive && contents_->GetController().CanGoBack());
+  forward_->SetEnabled(interactive && contents_->GetController().CanGoForward());
+  tabs_button_->SetEnabled(interactive);more_->SetEnabled(interactive);address_->SetEnabled(interactive);
+  SkColor foreground = dark_ ? SkColorSetRGB(232,234,237) : SkColorSetRGB(32,33,36);
+  tabs_button_->SetShape(ToolButton::kCount, foreground, static_cast<int>(state_.tabs.size()));
+  action_->SetEnabled(interactive && (!tabs_open_ || state_.tabs.size() < 8));
+  action_->SetTooltipText(Text(tabs_open_ ? "new_tab" : OverflowStack(panel_) ? "shutdown" : contents_->IsLoading() ? "stop" : "reload"));
+  action_->SetShape(OverflowStack(panel_) ? ToolButton::kPower : ToolButton::kImage, foreground);
+  more_->SetShape(OverflowStack(panel_) ? ToolButton::kImage : ToolButton::kMore, foreground);
+  more_->SetTooltipText(Text(OverflowStack(panel_) ? "close_menu" : "menu"));
+  Icon(more_, vector_icons::kCloseIcon, foreground);
+  Icon(action_, tabs_open_ ? vector_icons::kAdd2Icon : contents_->IsLoading() ? vector_icons::kCloseIcon : vector_icons::kRefreshIcon,
+      dark_ ? SkColorSetRGB(232,234,237) : SkColorSetRGB(32,33,36));
+}
+void Window::ToggleTabs() {
+  if (panel_ == Panel::kTabs) ClosePanel();
+  else ShowPanel(Panel::kTabs);
+}
+void Window::RebuildTabs(bool position_current) {
+  int previous_offset = tabs_scroll_->GetVisibleRect().y();
+  auto list = std::make_unique<views::View>();
+  auto* layout = list->SetLayoutManager(std::make_unique<views::BoxLayout>(
+      views::BoxLayout::Orientation::kVertical, gfx::Insets(8), 8));
+  layout->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kStretch);
+  for (const auto& tab : state_.tabs) {
+    auto* row = list->AddChildView(std::make_unique<views::View>());
+    row->SetPreferredSize(gfx::Size(root_->width() / 2 - 16, 56));
+    auto* row_layout = row->SetLayoutManager(std::make_unique<views::BoxLayout>(
+        views::BoxLayout::Orientation::kHorizontal));
+    SkColor color = tab.active ? (dark_ ? SkColorSetRGB(43,72,107) : SkColorSetRGB(232,240,254)) :
+        (dark_ ? SkColorSetRGB(60,64,67) : SK_ColorWHITE);
+    row->SetBackground(views::CreateRoundedRectBackground(color, 8));
+    auto* select = row->AddChildView(std::make_unique<views::MdTextButton>(
+        base::BindRepeating(&Window::SelectTab, base::Unretained(this), tab.id),
+        base::UTF8ToUTF16(tab.title.empty() ? tab.url : tab.title)));
+    select->SetBgColorOverrideDeprecated(color);
+    select->SetCornerRadius(8);
+    select->SetStrokeColorOverrideDeprecated(SK_ColorTRANSPARENT);
+    select->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+    select->SetEnabledTextColors(dark_ ? SkColorSetRGB(232,234,237) : SkColorSetRGB(32,33,36));
+    row_layout->SetFlexForView(select, 1);
+    auto* close = row->AddChildView(std::make_unique<views::ImageButton>(
+        base::BindRepeating(&Window::CloseTab, base::Unretained(this), tab.id)));
+    close->SetPreferredSize(gfx::Size(48, 56));
+    close->SetTooltipText(Text("close_tab"));
+    close->SetImageHorizontalAlignment(views::ImageButton::ALIGN_CENTER);
+    close->SetImageVerticalAlignment(views::ImageButton::ALIGN_MIDDLE);
+    Icon(close, vector_icons::kCloseIcon, dark_ ? SkColorSetRGB(232,234,237) : SkColorSetRGB(32,33,36));
+  }
+  list->SetPreferredSize(gfx::Size(root_->width() / 2 - 16, static_cast<int>(state_.tabs.size()) * 64 + 8));
+  tabs_scroll_->SetContents(std::move(list));
+  root_->InvalidateLayout();
+  // Scroll ranges exist only after real Views layout, not merely after the
+  // next posted task. Otherwise opening the last tab incorrectly stays at 0.
+  widget_->LayoutRootViewIfNecessary();
+  int content_height = static_cast<int>(state_.tabs.size()) * 64 + 8;
+  int viewport = tabs_scroll_->GetVisibleRect().height();
+  int offset = !position_current ? previous_offset : active_tab_ == 0 ? 0 : active_tab_ + 1 == state_.tabs.size() ? content_height - viewport :
+      8 + static_cast<int>(active_tab_) * 64 + 28 - viewport / 2;
+  int maximum = std::max(0, content_height - viewport);
+  tabs_scroll_->ScrollToPosition(tabs_scroll_->vertical_scroll_bar(), std::clamp(offset, 0, maximum));
+  LOG(INFO) << "Pen tabs positioned count=" << state_.tabs.size() << " active=" << state_.tabs[active_tab_].id
+            << " requested=" << std::clamp(offset, 0, maximum)
+            << " actual=" << tabs_scroll_->GetVisibleRect().y() << " max=" << maximum;
+}
+}  // namespace pen

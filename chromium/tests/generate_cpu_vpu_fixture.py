@@ -1,0 +1,22 @@
+"""Synthetic H264 with a moving header and known center; never runtime assets."""
+import argparse
+import json
+from pathlib import Path
+import shutil
+import subprocess
+from native_cpu_vpu_checks import describe_cpu_vpu_fixture
+
+parser=argparse.ArgumentParser()
+parser.add_argument('--output',type=Path,required=True)
+args=parser.parse_args();args.output.mkdir(parents=True,exist_ok=False)
+command=['ffmpeg','-nostdin','-v','warning','-n','-f','lavfi','-i',
+    'testsrc2=size=1280x720:rate=30,drawbox=x=0:y=24:w=iw:h=ih-24:color=0x2196f3:t=fill',
+    '-t','30','-an','-c:v','libx264','-threads','2','-preset','fast','-profile:v','high',
+    '-level:v','3.1','-crf','22','-bf','2','-refs','3','-g','60','-pix_fmt','yuv420p',
+    '-color_primaries','bt709','-color_trc','bt709','-colorspace','smpte170m','-color_range','tv',
+    '-movflags','+faststart',str(args.output/'test-720p30.mp4')]
+subprocess.run(command,check=True,stdin=subprocess.DEVNULL,timeout=180)
+shutil.copy2(Path(__file__).with_name('fixtures')/'media-seat.html',args.output/'media-seat.html')
+manifest={'command':command,'source':describe_cpu_vpu_fixture(args.output)}
+(args.output/'cpu-vpu-fixture.json').write_text(json.dumps(manifest,indent=2)+'\n')
+print(json.dumps(manifest,indent=2))

@@ -1,0 +1,78 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Owned normal GPU reset continuity</title>
+<style>
+body{margin:0;background:#f3f5f8}
+button{position:fixed;left:170px;top:70px;width:240px;height:72px}
+canvas{position:fixed;left:20px;top:20px;width:96px;height:96px}
+</style>
+<button>Trusted input</button><canvas width="96" height="96"></canvas>
+<script>
+'use strict';
+const colors=[[51,153,230],[230,153,51],[51,204,102],[179,77,204]];
+const state={token:crypto.randomUUID(),frames:0,builds:0,lost:0,restored:0,
+  phase:0,painted:-1,pixel:[],witnesses:0,witnessFrame:0,clicks:0,trusted:true,error:'',renderer:''};
+const canvas=document.querySelector('canvas'),button=document.querySelector('button');
+let gl,program,color,raf=0,stopped=false,witnessRequested=false;
+function fail(error){state.error=String(error);stopped=true;cancelAnimationFrame(raf);}
+function initialize(){
+  gl=canvas.getContext('webgl',{alpha:false,antialias:false});
+  if(!gl)throw Error('WebGL unavailable');
+  const extension=gl.getExtension('WEBGL_debug_renderer_info');
+  state.renderer=extension?gl.getParameter(extension.UNMASKED_RENDERER_WEBGL):'';
+  function shader(type,source){
+    const value=gl.createShader(type);gl.shaderSource(value,source);gl.compileShader(value);
+    if(!gl.getShaderParameter(value,gl.COMPILE_STATUS))throw Error('Shader compile failed');
+    return value;
+  }
+  program=gl.createProgram();
+  gl.attachShader(program,shader(gl.VERTEX_SHADER,'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'));
+  gl.attachShader(program,shader(gl.FRAGMENT_SHADER,'precision mediump float;uniform vec4 color;void main(){gl_FragColor=color;}'));
+  gl.linkProgram(program);
+  if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error('Shader link failed');
+  gl.useProgram(program);gl.viewport(0,0,96,96);
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,-1,1,1,-1,1,1]),gl.STATIC_DRAW);
+  const position=gl.getAttribLocation(program,'p');
+  gl.enableVertexAttribArray(position);gl.vertexAttribPointer(position,2,gl.FLOAT,false,0,0);
+  color=gl.getUniformLocation(program,'color');++state.builds;
+}
+function draw(){
+  if(stopped)return;
+  try{
+    if(gl.isContextLost())throw Error('Context lost during normal reset');
+    const rgb=colors[state.phase];
+    gl.uniform4f(color,rgb[0]/255,rgb[1]/255,rgb[2]/255,1);
+    gl.drawArrays(gl.TRIANGLES,0,6);
+    // Phase/witness readbacks only; ordinary RAFs remain asynchronous.
+    if(state.painted!==state.phase||witnessRequested){
+      const pixel=new Uint8Array(4);gl.readPixels(48,48,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+      if(pixel[3]!==255||rgb.some((v,i)=>Math.abs(v-pixel[i])>2))throw Error('Shader phase mismatch');
+      state.pixel=Array.from(pixel);state.painted=state.phase;
+      if(witnessRequested){++state.witnesses;state.witnessFrame=state.frames+1;witnessRequested=false;}
+    }
+    if(gl.getError()!==gl.NO_ERROR)throw Error('WebGL draw failed');
+    ++state.frames;raf=requestAnimationFrame(draw);
+  }catch(error){fail(error);}
+}
+canvas.addEventListener('webglcontextlost',event=>{
+  event.preventDefault();++state.lost;fail('Normal reset lost the retained context');
+});
+canvas.addEventListener('webglcontextrestored',()=>{
+  ++state.restored;fail('Context replacement is not retained-context continuity');
+});
+button.onclick=event=>{++state.clicks;state.trusted&&=event.isTrusted;};
+window.kernelResetPaint=phase=>{
+  if(stopped||!Number.isInteger(phase)||phase!==state.phase+1||phase>=colors.length||state.painted!==state.phase)return false;
+  state.phase=phase;return true;
+};
+window.kernelResetWitness=()=>{
+  if(stopped||witnessRequested||state.painted!==state.phase)return false;
+  witnessRequested=true;return true;
+};
+window.kernelResetResult=()=>({...state,pixel:[...state.pixel],width:innerWidth,height:innerHeight,url:location.href});
+addEventListener('pagehide',()=>{stopped=true;cancelAnimationFrame(raf);});
+setTimeout(()=>fail('Fixture deadline'),90000);
+try{initialize();draw();}catch(error){fail(error);}
+</script>

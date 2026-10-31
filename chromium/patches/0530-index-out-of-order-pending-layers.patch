@@ -1,0 +1,76 @@
+diff --git a/third_party/blink/renderer/platform/graphics/compositing/paint_artifact_compositor.cc b/third_party/blink/renderer/platform/graphics/compositing/paint_artifact_compositor.cc
+--- a/third_party/blink/renderer/platform/graphics/compositing/paint_artifact_compositor.cc
++++ b/third_party/blink/renderer/platform/graphics/compositing/paint_artifact_compositor.cc
+@@ -8,6 +8,7 @@
+ #include <memory>
+ #include <utility>
+ 
++#include "base/containers/span.h"
+ #include "base/compiler_specific.h"
+ #include "base/debug/crash_logging.h"
+ #include "base/debug/dump_without_crashing.h"
+@@ -60,8 +60,8 @@
+   explicit OldPendingLayerMatcher(PendingLayers pending_layers)
+       : pending_layers_(std::move(pending_layers)) {}
+ 
+-  // Finds the next PendingLayer that can be matched by |new_layer|.
+-  // It's efficient if most of the pending layers can be matched sequentially.
++  // Preserve the sequential fast path. Build an index only after mismatches
++  // have already inspected a full old-layer list across this update.
+   PendingLayer* Find(const PendingLayer& new_layer) {
+     if (pending_layers_.empty())
+       return nullptr;
+@@ -74,14 +74,53 @@
+         next_index_ = next;
+         return &pending_layers_[i];
+       }
++      if (!indexed_ && ++unmatched_comparisons_ == pending_layers_.size())
++        BuildIndex();
++      if (indexed_)
++        return FindIndexed(new_layer);
+       i = next;
+     } while (i != next_index_);
+     return nullptr;
+   }
+ 
+  private:
++  void BuildIndex() {
++    for (wtf_size_t i = 0; i < pending_layers_.size(); ++i) {
++      const auto& chunk = pending_layers_[i].FirstPaintChunk();
++      if (chunk.is_cacheable) {
++        index_.insert(chunk.id.AsHashKey(), Vector<wtf_size_t>())
++            .stored_value->value.push_back(i);
++      }
++    }
++    indexed_ = true;
++  }
++
++  PendingLayer* FindIndexed(const PendingLayer& new_layer) {
++    auto found = index_.find(new_layer.FirstPaintChunk().id.AsHashKey());
++    if (found == index_.end())
++      return nullptr;
++    base::span<const wtf_size_t> indices(found->value);
++    auto start = std::lower_bound(indices.begin(), indices.end(), next_index_);
++    if (start == indices.end())
++      start = indices.begin();
++    auto current = start;
++    do {
++      wtf_size_t i = *current;
++      if (new_layer.Matches(pending_layers_[i])) {
++        next_index_ = (i + 1) % pending_layers_.size();
++        return &pending_layers_[i];
++      }
++      if (++current == indices.end())
++        current = indices.begin();
++    } while (current != start);
++    return nullptr;
++  }
++
+   wtf_size_t next_index_ = 0;
++  wtf_size_t unmatched_comparisons_ = 0;
++  bool indexed_ = false;
+   PendingLayers pending_layers_;
++  HashMap<DisplayItem::Id::HashKey, Vector<wtf_size_t>> index_;
+ };
+ 
+ PaintArtifactCompositor::PaintArtifactCompositor(

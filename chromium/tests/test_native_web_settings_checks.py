@@ -1,0 +1,40 @@
+import copy
+import unittest
+from native_web_settings_checks import validate_observations
+
+
+class WebSettingsEvidenceTest(unittest.TestCase):
+    def fixture(self):
+        return {'javascript_off':{'ready':'complete','executed':None,'probe':False},
+                'javascript_on':{'ready':'complete','executed':'yes','probe':True},
+                'autoplay_gesture':'NotAllowedError','autoplay_allowed':'allowed',
+                'initial_tabs':1,'blocked_tabs':1,'allowed_tabs':2,'popup_target':'popup-target',
+                'trusted_popup':True,'trusted_tabs':3,
+                'fullscreen_before':{'fullscreen':True,'height':265.5},
+                'fullscreen_after':{'fullscreen':False,'height':221.4,'trusted':True},'fullscreen_tabs':4,
+                'browser_before':{'pid':42,'birth':'100'},'browser_after':{'pid':42,'birth':'100'},'live_webcontents':1}
+
+    def test_observed_behavior(self):
+        validate_observations(self.fixture())
+
+    def test_y07_requires_real_portrait_fullscreen_and_restored_content_height(self):
+        evidence=self.fixture()
+        with self.assertRaises(AssertionError):validate_observations(evidence,1210,80)
+        evidence['fullscreen_before']['height']=1210
+        evidence['fullscreen_after']['height']=1130
+        validate_observations(evidence,1210,80)
+        with self.assertRaises(AssertionError):validate_observations(evidence)
+
+    def test_saved_choice_alone_cannot_pass(self):
+        for key,value in (('javascript_off',{'ready':'complete','executed':'yes','probe':True}),
+                          ('autoplay_gesture','allowed'),('autoplay_allowed','NotSupportedError'),
+                          ('blocked_tabs',2),('allowed_tabs',1),('popup_target','popup-source'),('initial_tabs',0),
+                          ('trusted_popup',False),('trusted_tabs',2),
+                          ('fullscreen_after',{'fullscreen':False,'height':265.5,'trusted':True}),
+                          ('browser_after',{'pid':42,'birth':'101'}),('live_webcontents',2)):
+            with self.subTest(key=key):
+                evidence=copy.deepcopy(self.fixture());evidence[key]=value
+                with self.assertRaises(AssertionError):validate_observations(evidence)
+
+
+if __name__=='__main__':unittest.main()

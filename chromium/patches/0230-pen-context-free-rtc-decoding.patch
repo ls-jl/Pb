@@ -1,0 +1,245 @@
+--- a/content/renderer/BUILD.gn
++++ b/content/renderer/BUILD.gn
+@@ -3,9 +3,11 @@
+ # found in the LICENSE file.
+ 
+ import("//build/config/cast.gni")
++import("//build/config/pen_embedder.gni")
+ import("//build/config/ui.gni")
+ import("//content/common/features.gni")
+ import("//media/media_options.gni")
++import("//media/gpu/args.gni")
+ import("//printing/buildflags/buildflags.gni")
+ import("//sandbox/features.gni")
+ import("//services/screen_ai/buildflags/features.gni")
+@@ -218,6 +220,11 @@
+ 
+   configs += [ "//content:content_implementation" ]
+   defines = []
++  if (pen_production_embedder && is_linux && use_v4l2_codec) {
++    defines += [ "PEN_MPP_SHM=1" ]
++  } else {
++    defines += [ "PEN_MPP_SHM=0" ]
++  }
+ 
+   public_deps = [
+     "//content/common:mojo_bindings",
+@@ -324,6 +331,10 @@
+   ]
+   allow_circular_includes_from = []
+ 
++  if (pen_production_embedder && is_linux && use_v4l2_codec) {
++    deps += [ "//pen_browser:mpp_policy" ]
++  }
++
+   if (is_android) {
+     deps += [
+       # Used by Android WebView only.
+--- a/content/renderer/render_thread_impl.cc
++++ b/content/renderer/render_thread_impl.cc
+@@ -213,6 +213,9 @@
+ #if BUILDFLAG(ENABLE_MOJO_VIDEO_DECODER)
+ #include "media/mojo/clients/mojo_codec_factory_mojo_decoder.h"
+ #include "media/mojo/mojom/interface_factory.mojom.h"
++#if PEN_MPP_SHM
++#include "pen_browser/pen_mpp_output.h"
++#endif
+ #endif
+ 
+ #if BUILDFLAG(IS_FUCHSIA)
+@@ -967,24 +970,31 @@
+   // Currently, VideoResourceUpdater can't convert hardware resources to
+   // software resources in software compositing mode.  So, fall back to software
+   // video decoding if gpu compositing is off.
+-  if (is_gpu_compositing_disabled_)
++  bool cpu_vpu = false;
++#if PEN_MPP_SHM
++  cpu_vpu = pen::MppSharedMemoryOutput();
++#endif
++  if (is_gpu_compositing_disabled_ && !cpu_vpu)
+     return nullptr;
+ 
+-  auto media_context_provider = viz::ContextProviderCommandBuffer::CreateForGL(
+-      gpu_channel_host, kGpuStreamIdMedia, kGpuStreamPriorityMedia,
+-      GURL("chrome://gpu/RenderThreadImpl::CreateOffscreenContext/Media"),
+-      viz::command_buffer_metrics::ContextType::MEDIA);
+-
+-  const bool enable_video_decode_accelerator =
++  scoped_refptr<viz::ContextProviderCommandBuffer> media_context_provider;
++  if (!cpu_vpu) {
++    media_context_provider = viz::ContextProviderCommandBuffer::CreateForGL(
++        gpu_channel_host, kGpuStreamIdMedia, kGpuStreamPriorityMedia,
++        GURL("chrome://gpu/RenderThreadImpl::CreateOffscreenContext/Media"),
++        viz::command_buffer_metrics::ContextType::MEDIA);
++  }
++
++  const bool enable_video_decode_accelerator = cpu_vpu || (
+ #if BUILDFLAG(IS_LINUX)
+       base::FeatureList::IsEnabled(media::kAcceleratedVideoDecodeLinux) &&
+ #endif  // BUILDFLAG(IS_LINUX)
+       !cmd_line->HasSwitch(switches::kDisableAcceleratedVideoDecode) &&
+       (gpu_channel_host->gpu_feature_info()
+            .status_values[gpu::GPU_FEATURE_TYPE_ACCELERATED_VIDEO_DECODE] ==
+-       gpu::kGpuFeatureStatusEnabled);
+-
+-  const bool enable_video_encode_accelerator =
++       gpu::kGpuFeatureStatusEnabled));
++
++  const bool enable_video_encode_accelerator = !cpu_vpu &&
+ #if BUILDFLAG(IS_LINUX)
+       base::FeatureList::IsEnabled(media::kAcceleratedVideoEncodeLinux) &&
+ #else
+@@ -995,7 +1005,7 @@
+        gpu::kGpuFeatureStatusEnabled);
+ 
+   const bool enable_gpu_memory_buffers =
+-      !is_gpu_compositing_disabled_ &&
++      !cpu_vpu && !is_gpu_compositing_disabled_ &&
+ #if !BUILDFLAG(IS_ANDROID)
+       !cmd_line->HasSwitch(switches::kDisableGpuMemoryBufferVideoFrames);
+ #else
+--- a/media/mojo/clients/BUILD.gn
++++ b/media/mojo/clients/BUILD.gn
+@@ -3,6 +3,8 @@
+ # found in the LICENSE file.
+ 
+ import("//media/media_options.gni")
++import("//build/config/pen_embedder.gni")
++import("//media/gpu/args.gni")
+ 
+ # Implementations of media C++ interfaces using corresponding mojo services.
+ source_set("clients") {
+@@ -92,6 +94,12 @@
+     "//media/mojo/common",
+     "//services/service_manager/public/cpp",
+   ]
++  if (pen_production_embedder && is_linux && use_v4l2_codec) {
++    defines = [ "PEN_MPP_SHM=1" ]
++    deps += [ "//pen_browser:mpp_policy" ]
++  } else {
++    defines = [ "PEN_MPP_SHM=0" ]
++  }
+ 
+   if (is_android) {
+     deps += [
+--- a/media/mojo/clients/mojo_codec_factory.cc
++++ b/media/mojo/clients/mojo_codec_factory.cc
+@@ -17,6 +17,9 @@
+ #include "media/base/supported_video_decoder_config.h"
+ #include "media/mojo/clients/mojo_video_encode_accelerator.h"
+ #include "media/video/gpu_video_accelerator_factories.h"
++#if PEN_MPP_SHM
++#include "pen_browser/pen_mpp_output.h"
++#endif
+ 
+ namespace media {
+ 
+@@ -195,6 +198,14 @@
+     mojo::PendingRemote<mojom::VideoEncodeAcceleratorProvider>
+         pending_vea_provider_remote) {
+   DCHECK(media_task_runner_->RunsTasksInCurrentSequence());
++#if PEN_MPP_SHM
++  if (!context_provider_) {
++    CHECK(pen::MppContextFreeDecoderAllowed(false,
++        video_decode_accelerator_enabled_, video_encode_accelerator_enabled_));
++    OnEncoderSupportFailed();
++    return;
++  }
++#endif
+   DCHECK(context_provider_);
+ 
+   vea_provider_.Bind(std::move(pending_vea_provider_remote));
+--- a/media/mojo/clients/mojo_codec_factory_mojo_decoder.cc
++++ b/media/mojo/clients/mojo_codec_factory_mojo_decoder.cc
+@@ -14,6 +14,9 @@
+ #include "media/mojo/mojom/video_decoder.mojom.h"
+ #include "media/video/gpu_video_accelerator_factories.h"
+ #include "mojo/public/cpp/bindings/pending_remote.h"
++#if PEN_MPP_SHM
++#include "pen_browser/pen_mpp_output.h"
++#endif
+ 
+ namespace media {
+ 
+@@ -59,7 +62,12 @@
+     mojo::PendingRemote<media::mojom::InterfaceFactory>
+         interface_factory_remote) {
+   DCHECK(media_task_runner_->RunsTasksInCurrentSequence());
++#if PEN_MPP_SHM
++  CHECK(context_provider_ || pen::MppContextFreeDecoderAllowed(false,
++      video_decode_accelerator_enabled_, video_encode_accelerator_enabled_));
++#else
+   DCHECK(context_provider_);
++#endif
+ 
+   interface_factory_.Bind(std::move(interface_factory_remote));
+ 
+--- a/media/mojo/clients/mojo_gpu_video_accelerator_factories.cc
++++ b/media/mojo/clients/mojo_gpu_video_accelerator_factories.cc
+@@ -28,6 +28,9 @@
+ #include "media/video/video_encode_accelerator.h"
+ #include "services/viz/public/cpp/gpu/context_provider_command_buffer.h"
+ #include "third_party/skia/include/core/SkTypes.h"
++#if PEN_MPP_SHM
++#include "pen_browser/pen_mpp_output.h"
++#endif
+ 
+ namespace media {
+ 
+@@ -84,6 +87,13 @@
+       video_encode_accelerator_enabled_(enable_video_encode_accelerator) {
+   DCHECK(main_thread_task_runner_);
+   DCHECK(gpu_channel_host_);
++#if PEN_MPP_SHM
++  cpu_decode_only_ = pen::MppContextFreeDecoderAllowed(
++      !!context_provider_, enable_video_decode_accelerator,
++      enable_video_encode_accelerator, enable_video_gpu_memory_buffers,
++      enable_media_stream_gpu_memory_buffers);
++  CHECK(context_provider_ || cpu_decode_only_);
++#endif
+ 
+   task_runner_->PostTask(
+       FROM_HERE,
+@@ -109,6 +119,7 @@
+ 
+ void MojoGpuVideoAcceleratorFactories::BindOnTaskRunner() {
+   DCHECK(task_runner_->RunsTasksInCurrentSequence());
++  if (cpu_decode_only_) return;
+   DCHECK(context_provider_);
+ 
+   if (context_provider_->BindToCurrentSequence() !=
+@@ -145,7 +156,7 @@
+ 
+ bool MojoGpuVideoAcceleratorFactories::CheckContextLost() {
+   DCHECK(task_runner_->RunsTasksInCurrentSequence());
+-  if (context_provider_lost_on_media_thread_) {
++  if (context_provider_lost_on_media_thread_ || !context_provider_) {
+     return true;
+   }
+   if (context_provider_->ContextGL()->GetGraphicsResetStatusKHR() !=
+@@ -235,12 +246,13 @@
+     media::RequestOverlayInfoCB request_overlay_info_cb) {
+   DCHECK(video_decode_accelerator_enabled_);
+   DCHECK(task_runner_->RunsTasksInCurrentSequence());
+-  if (CheckContextLost()) {
++  if (!cpu_decode_only_ && CheckContextLost()) {
+     return nullptr;
+   }
+ 
+   return codec_factory_->CreateVideoDecoder(
+-      this, media_log, request_overlay_info_cb, rendering_color_space_);
++      cpu_decode_only_ ? nullptr : this, media_log, request_overlay_info_cb,
++      rendering_color_space_);
+ }
+ 
+ std::unique_ptr<media::VideoEncodeAccelerator>
+--- a/media/mojo/clients/mojo_gpu_video_accelerator_factories.h
++++ b/media/mojo/clients/mojo_gpu_video_accelerator_factories.h
+@@ -154,6 +154,7 @@
+   // thread, but all subsequent access and destruction should happen only on the
+   // media thread.
+   scoped_refptr<viz::ContextProviderCommandBuffer> context_provider_;
++  bool cpu_decode_only_ = false;
+ 
+   // Signals if |context_provider_| is alive on the media thread. For use on the
+   // main thread, and is deleted separately on the main thread to ensure there

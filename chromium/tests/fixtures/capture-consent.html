@@ -1,0 +1,50 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Native capture consent fixture</title>
+<style>
+body {margin:0;background:#f3f5f8;color:#202124;font:16px sans-serif}
+button {position:absolute;top:16px;width:210px;height:40px}
+#audio {left:20px} #video {left:250px}
+iframe {position:absolute;left:20px;top:72px;width:500px;height:130px;border:0}
+</style>
+<button id="audio">Microphone</button><button id="video">Camera</button>
+<script>
+const child=new URLSearchParams(location.search).get('child')==='1';
+const state={ready:false,secure:isSecureContext,origin:location.origin,requests:[],child:null};
+const parentOrigin='http://127.0.0.1:49153';
+let frame=null;
+const rect=node=>node.getBoundingClientRect().toJSON();
+function probe(){return {...state,requests:state.requests.map(row=>({...row})),
+  controls:{audio:rect(document.getElementById('audio')),video:rect(document.getElementById('video'))},
+  frameAlive:!!frame?.isConnected,frame:frame?rect(frame):null};}
+window.captureConsentProbe=probe;
+function publish(){if(child)parent.postMessage({kind:'capture-consent-child',value:probe()},parentOrigin);}
+async function request(kind,event){
+  const row={kind,trusted:event?.isTrusted===true,activated:navigator.userActivation.isActive,
+    outcome:'pending',error:'',granted:false};
+  state.requests.push(row);publish();
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia(kind==='audio'?{audio:true}:{video:true});
+    // The probe must never grant device access. Stop all unexpected tracks
+    // immediately; no recording, preview or sample crosses the fixture boundary.
+    stream.getTracks().forEach(track=>track.stop());
+    row.granted=true;row.outcome='granted';
+  }catch(error){row.error=error.name;row.outcome='denied';}
+  publish();return {...row};
+}
+for(const kind of ['audio','video'])document.getElementById(kind).onclick=event=>{
+  if(event.isTrusted)request(kind,event);
+};
+if(!child){
+  frame=document.createElement('iframe');
+  frame.allow='camera *; microphone *';
+  addEventListener('message',event=>{
+    if(event.source===frame?.contentWindow&&event.origin==='http://localhost:49153'&&
+        event.data?.kind==='capture-consent-child')state.child=event.data.value;
+  });
+  frame.src='http://localhost:49153/capture-consent.html?child=1';document.body.append(frame);
+  window.removeCaptureConsentFrame=()=>{if(!frame?.isConnected)return false;frame.remove();return true;};
+  request('audio',null).then(()=>{state.ready=true;});
+}else{state.ready=true;publish();}
+</script>

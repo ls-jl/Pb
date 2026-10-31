@@ -1,0 +1,412 @@
+diff --git a/third_party/blink/renderer/platform/peerconnection/rtc_video_decoder_adapter.cc b/third_party/blink/renderer/platform/peerconnection/rtc_video_decoder_adapter.cc
+index 0fe5b9adbb..8cc2042460 100644
+--- a/third_party/blink/renderer/platform/peerconnection/rtc_video_decoder_adapter.cc
++++ b/third_party/blink/renderer/platform/peerconnection/rtc_video_decoder_adapter.cc
+@@ -11,6 +11,7 @@
+ #include <variant>
+ 
+ #include "base/feature_list.h"
++#include "base/functional/bind.h"
+ #include "base/functional/callback_helpers.h"
+ #include "base/location.h"
+ #include "base/logging.h"
+@@ -36,6 +37,7 @@
+ #include "media/webrtc/webrtc_features.h"
+ #include "third_party/blink/public/platform/platform.h"
+ #include "third_party/blink/renderer/platform/peerconnection/rtc_video_decoder_fallback_recorder.h"
++#include "third_party/blink/renderer/platform/scheduler/public/main_thread.h"
+ #include "third_party/blink/renderer/platform/scheduler/public/post_cross_thread_task.h"
+ #include "third_party/blink/renderer/platform/webrtc/webrtc_video_frame_adapter.h"
+ #include "third_party/blink/renderer/platform/webrtc/webrtc_video_utils.h"
+@@ -43,6 +45,7 @@
+ #include "third_party/blink/renderer/platform/wtf/cross_thread_copier_std.h"
+ #include "third_party/blink/renderer/platform/wtf/cross_thread_functional.h"
+ #include "third_party/blink/renderer/platform/wtf/deque.h"
++#include "third_party/blink/renderer/platform/wtf/wtf.h"
+ #include "third_party/webrtc/api/video/video_frame.h"
+ #include "third_party/webrtc/api/video_codecs/vp9_profile.h"
+ #include "third_party/webrtc/modules/video_coding/codecs/h264/include/h264.h"
+@@ -236,12 +239,24 @@ class RTCVideoDecoderAdapter::Impl {
+   void DecodePendingBuffers();
+   void OnDecodeDone(media::DecoderStatus status);
+   void OnOutput(scoped_refptr<media::VideoFrame> frame);
+-  void OnInitializeDone(CrossThreadOnceFunction<void(bool)> init_cb,
++  void OnInitializeDone(uint64_t decoder_generation,
++                        CrossThreadOnceFunction<void(bool)> init_cb,
+                         media::VideoDecoderType* decoder_type,
+                         media::DecoderStatus status);
++#if BUILDFLAG(IS_LINUX)
++  bool BeginPenRecovery(media::DecoderStatus status);
++  void RequestPenFactories(uint64_t epoch);
++  void OnPenFactories(uint64_t epoch,
++                      media::GpuVideoAcceleratorFactories* factories);
++  void OnPenSupport(uint64_t epoch,
++                    media::GpuVideoAcceleratorFactories* factories);
++  void OnPenInitialized(uint64_t epoch, bool initialized);
++  void FailPenRecovery(uint64_t epoch);
++#endif
+ 
++  // Immutable capability cache: IsDecoderConfigSupported also runs off-sequence.
+   const raw_ptr<media::GpuVideoAcceleratorFactories> gpu_factories_;
+-  const scoped_refptr<WebRtcVideoFrameAdapter::SharedResources>
++  scoped_refptr<WebRtcVideoFrameAdapter::SharedResources>
+       frame_adapter_shared_resources_;
+ 
+   // Set on Initialize().
+@@ -259,13 +274,26 @@ class RTCVideoDecoderAdapter::Impl {
+   // timestamp will cause the frame to be dropped when it is output.
+   Deque<base::TimeDelta> decode_timestamps_;
+   bool require_key_frame_ = true;
++  uint64_t decoder_generation_ = 0;
+   CrossThreadRepeatingFunction<void(Status)> change_status_callback_;
++#if BUILDFLAG(IS_LINUX)
++  media::VideoDecoderConfig pen_config_;
++  raw_ptr<media::GpuVideoAcceleratorFactories> pen_factories_ = nullptr;
++  raw_ptr<media::GpuVideoAcceleratorFactories> pen_failed_factories_ = nullptr;
++  media::VideoDecoderType pen_recovery_type_ = media::VideoDecoderType::kUnknown;
++  base::TimeTicks last_pen_recovery_;
++  uint64_t pen_epoch_ = 0;
++  bool pen_recovering_ = false;
++  bool pen_gpu_output_seen_ = false;
++#endif
+ 
+   SEQUENCE_CHECKER(media_sequence_checker_);
+ 
+   // They are bound to |media_task_runner_|.
+   base::WeakPtr<Impl> weak_decoder_this_;
+   base::WeakPtrFactory<Impl> weak_decoder_this_factory_{this};
++  // Decoder callbacks can be invalidated without invalidating queued Impl tasks.
++  base::WeakPtrFactory<Impl> decoder_callback_factory_{this};
+ };
+ 
+ void RTCVideoDecoderAdapter::Impl::Initialize(
+@@ -276,13 +304,25 @@ void RTCVideoDecoderAdapter::Impl::Initialize(
+   DVLOG(3) << __func__;
+   DCHECK_CALLED_ON_VALID_SEQUENCE(media_sequence_checker_);
+ 
++#if BUILDFLAG(IS_LINUX)
++  if (pen_recovering_ && decoder_type != &pen_recovery_type_) {
++    std::move(init_cb).Run(false);
++    return;
++  }
++  pen_config_ = config;
++#endif
+   // On ReinitializeSync() calls, |video_decoder_| may already be set.
+   if (!video_decoder_) {
+     // TODO(sandersd): Plumb a real log sink here so that we can contribute to
+     // the media-internals UI. The current log just discards all messages.
+     media_log_ = std::make_unique<media::NullMediaLog>();
+     start_time_ = start_time;
+-    video_decoder_ = gpu_factories_->CreateVideoDecoder(
++    auto* factories = gpu_factories_.get();
++#if BUILDFLAG(IS_LINUX)
++    if (pen_factories_)
++      factories = pen_factories_.get();
++#endif
++    video_decoder_ = factories->CreateVideoDecoder(
+         media_log_.get(), blink::BindRepeating(&OnRequestOverlayInfo));
+ 
+     if (!video_decoder_) {
+@@ -295,7 +335,8 @@ void RTCVideoDecoderAdapter::Impl::Initialize(
+ 
+   media::VideoDecoder::OutputCB output_cb =
+       ConvertToBaseRepeatingCallback(CrossThreadBindRepeating(
+-          &RTCVideoDecoderAdapter::Impl::OnOutput, weak_decoder_this_));
++          &RTCVideoDecoderAdapter::Impl::OnOutput,
++          decoder_callback_factory_.GetWeakPtr()));
+   // Safe to use CrossThreadUnretained(decoder_type) because `decoder_type`
+   // points to the `RTCVideoDecoderAdapter::decoder_type_` member variable,
+   // which is guaranteed to outlive `Impl` since the adapter's destructor
+@@ -305,15 +346,23 @@ void RTCVideoDecoderAdapter::Impl::Initialize(
+       config, /*low_delay=*/true, /*cdm_context=*/nullptr,
+       ConvertToBaseOnceCallback(CrossThreadBindOnce(
+           &RTCVideoDecoderAdapter::Impl::OnInitializeDone, weak_decoder_this_,
++          decoder_generation_,
+           std::move(init_cb), CrossThreadUnretained(decoder_type))),
+       output_cb, base::DoNothing());
+ }
+ 
+ void RTCVideoDecoderAdapter::Impl::OnInitializeDone(
++    uint64_t decoder_generation,
+     CrossThreadOnceFunction<void(bool)> init_cb,
+     media::VideoDecoderType* decoder_type,
+     media::DecoderStatus status) {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(media_sequence_checker_);
++  // Always settle synchronous init callers, including an old init cancelled by
++  // GPU loss. A weak decoder callback here could strand their WaitableEvent.
++  if (decoder_generation != decoder_generation_ || !video_decoder_) {
++    std::move(init_cb).Run(false);
++    return;
++  }
+   *decoder_type = video_decoder_->GetDecoderType();
+   std::move(init_cb).Run(status.is_ok());
+ }
+@@ -325,6 +374,15 @@ void RTCVideoDecoderAdapter::Impl::Decode(
+   DCHECK_CALLED_ON_VALID_SEQUENCE(media_sequence_checker_);
+   TRACE_EVENT1("webrtc", "RTCVideoDecoderAdapter::Impl::Decode", "buffer",
+                buffer->AsHumanReadableString());
++#if BUILDFLAG(IS_LINUX)
++  if (pen_recovering_ || !video_decoder_) {
++    if (waiter) {
++      *result = DecodeResult::kErrorRequestKeyFrame;
++      waiter->Signal();
++    }
++    return;
++  }
++#endif
+ 
+   auto enque_result = EnqueueBuffer(std::move(buffer));
+   if (const auto* fallback_reason =
+@@ -401,6 +459,10 @@ RTCVideoDecoderAdapter::Impl::EnqueueBuffer(
+ void RTCVideoDecoderAdapter::Impl::DecodePendingBuffers() {
+   DVLOG(4) << __func__;
+   DCHECK_CALLED_ON_VALID_SEQUENCE(media_sequence_checker_);
++#if BUILDFLAG(IS_LINUX)
++  if (pen_recovering_ || !video_decoder_)
++    return;
++#endif
+ 
+   int max_decode_requests = video_decoder_->GetMaxDecodeRequests();
+   while (outstanding_decode_requests_ < max_decode_requests &&
+@@ -418,7 +480,7 @@ void RTCVideoDecoderAdapter::Impl::DecodePendingBuffers() {
+     video_decoder_->Decode(
+         std::move(buffer),
+         blink::BindRepeating(&RTCVideoDecoderAdapter::Impl::OnDecodeDone,
+-                             weak_decoder_this_));
++                             decoder_callback_factory_.GetWeakPtr()));
+   }
+ }
+ 
+@@ -430,6 +492,12 @@ void RTCVideoDecoderAdapter::Impl::Flush(
+   // Remove any pending tasks.
+   pending_buffers_.clear();
+ 
++#if BUILDFLAG(IS_LINUX)
++  if (pen_recovering_ || !video_decoder_) {
++    std::move(flush_fail_cb).Run();
++    return;
++  }
++#endif
+   // Send EOS frame for flush.
+   video_decoder_->Decode(
+       media::DecoderBuffer::CreateEOSBuffer(),
+@@ -468,6 +536,10 @@ void RTCVideoDecoderAdapter::Impl::OnDecodeDone(media::DecoderStatus status) {
+ 
+   outstanding_decode_requests_--;
+ 
++#if BUILDFLAG(IS_LINUX)
++  if (BeginPenRecovery(status))
++    return;
++#endif
+   if (!status.is_ok() &&
+       status.code() != media::DecoderStatus::Codes::kAborted) {
+     DVLOG(2) << "Entering permanent error state";
+@@ -483,10 +555,156 @@ void RTCVideoDecoderAdapter::Impl::OnDecodeDone(media::DecoderStatus status) {
+   DecodePendingBuffers();
+ }
+ 
++#if BUILDFLAG(IS_LINUX)
++scoped_refptr<base::SingleThreadTaskRunner>
++RTCVideoDecoderAdapter::PenMainTaskRunner() {
++  auto* thread = Thread::MainThread();
++  return thread ? thread->GetTaskRunner(MainThreadTaskRunnerRestricted()) : nullptr;
++}
++
++bool RTCVideoDecoderAdapter::Impl::BeginPenRecovery(media::DecoderStatus status) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(media_sequence_checker_);
++  if (status.code() != media::DecoderStatus::Codes::kDisconnected ||
++      !video_decoder_ ||
++      video_decoder_->GetDecoderType() != media::VideoDecoderType::kPenMpp ||
++      !pen_gpu_output_seen_ || pen_recovering_) {
++    return false;
++  }
++  const auto now = base::TimeTicks::Now();
++  if (!last_pen_recovery_.is_null() &&
++      now - last_pen_recovery_ < base::Seconds(30)) {
++    return false;
++  }
++  last_pen_recovery_ = now;
++  pen_recovering_ = true;
++  const uint64_t epoch = ++pen_epoch_;
++  pen_failed_factories_ = pen_factories_ ? pen_factories_ : gpu_factories_;
++  ++decoder_generation_;
++  decoder_callback_factory_.InvalidateWeakPtrs();
++  pending_buffers_.clear();
++  decode_timestamps_.clear();
++  outstanding_decode_requests_ = 0;
++  require_key_frame_ = true;
++  change_status_callback_.Run(Status::kRecovering);
++  video_decoder_.reset();
++  LOG(WARNING) << "Pen RTC MPP recovery: begin epoch=" << epoch;
++  if (!gpu_factories_->GetTaskRunner()->PostDelayedTask(
++          FROM_HERE,
++          base::BindOnce(&Impl::FailPenRecovery, weak_decoder_this_, epoch),
++          base::Seconds(5))) {
++    FailPenRecovery(epoch);
++    return true;
++  }
++  RequestPenFactories(epoch);
++  return true;
++}
++
++void RTCVideoDecoderAdapter::Impl::RequestPenFactories(uint64_t epoch) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(media_sequence_checker_);
++  if (!pen_recovering_ || epoch != pen_epoch_)
++    return;
++  auto task = CrossThreadBindOnce([]() {
++    DCHECK(IsMainThread());
++    auto* platform = Platform::Current();
++    return platform ? platform->GetGpuFactories() : nullptr;
++  });
++  auto reply = CrossThreadBindOnce(&Impl::OnPenFactories, weak_decoder_this_, epoch);
++  auto main = RTCVideoDecoderAdapter::PenMainTaskRunner();
++  if (!main || !main->PostTaskAndReplyWithResult(
++          FROM_HERE, ConvertToBaseOnceCallback(std::move(task)),
++          ConvertToBaseOnceCallback(std::move(reply)))) {
++    FailPenRecovery(epoch);
++  }
++}
++
++void RTCVideoDecoderAdapter::Impl::OnPenFactories(
++    uint64_t epoch, media::GpuVideoAcceleratorFactories* factories) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(media_sequence_checker_);
++  if (!pen_recovering_ || epoch != pen_epoch_)
++    return;
++  if (!factories || factories == pen_failed_factories_) {
++    // Main-thread context loss may be observed after the decoder disconnect.
++    if (!gpu_factories_->GetTaskRunner()->PostDelayedTask(
++            FROM_HERE,
++            base::BindOnce(&Impl::RequestPenFactories, weak_decoder_this_, epoch),
++            base::Milliseconds(100))) {
++      FailPenRecovery(epoch);
++    }
++    return;
++  }
++  if (factories->GetTaskRunner() != gpu_factories_->GetTaskRunner() ||
++      !factories->IsGpuVideoDecodeAcceleratorEnabled()) {
++    FailPenRecovery(epoch);
++    return;
++  }
++  if (!factories->IsDecoderSupportKnown()) {
++    factories->NotifyDecoderSupportKnown(
++        base::BindOnce(&Impl::OnPenSupport, weak_decoder_this_, epoch, factories));
++    return;
++  }
++  OnPenSupport(epoch, factories);
++}
++
++void RTCVideoDecoderAdapter::Impl::OnPenSupport(
++    uint64_t epoch, media::GpuVideoAcceleratorFactories* factories) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(media_sequence_checker_);
++  if (!pen_recovering_ || epoch != pen_epoch_)
++    return;
++  if (!factories->IsDecoderSupportKnown() ||
++      factories->IsDecoderConfigSupported(pen_config_) ==
++          media::GpuVideoAcceleratorFactories::Supported::kFalse) {
++    FailPenRecovery(epoch);
++    return;
++  }
++  pen_factories_ = factories;
++  frame_adapter_shared_resources_ =
++      WebRtcVideoFrameAdapter::SharedResources::Create(factories);
++  Initialize(pen_config_,
++             CrossThreadBindOnce(&Impl::OnPenInitialized, weak_decoder_this_, epoch),
++             base::TimeTicks::Now(), &pen_recovery_type_);
++}
++
++void RTCVideoDecoderAdapter::Impl::OnPenInitialized(uint64_t epoch,
++                                                 bool initialized) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(media_sequence_checker_);
++  if (!pen_recovering_ || epoch != pen_epoch_)
++    return;
++  if (!initialized || pen_recovery_type_ != media::VideoDecoderType::kPenMpp) {
++    FailPenRecovery(epoch);
++    return;
++  }
++  pen_recovering_ = false;
++  consecutive_error_count_ = 0;
++  require_key_frame_ = true;
++  change_status_callback_.Run(Status::kNeedKeyFrame);
++  LOG(WARNING) << "Pen RTC MPP recovery: ready epoch=" << epoch;
++}
++
++void RTCVideoDecoderAdapter::Impl::FailPenRecovery(uint64_t epoch) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(media_sequence_checker_);
++  if (!pen_recovering_ || epoch != pen_epoch_)
++    return;
++  pen_recovering_ = false;
++  ++decoder_generation_;
++  decoder_callback_factory_.InvalidateWeakPtrs();
++  pending_buffers_.clear();
++  decode_timestamps_.clear();
++  outstanding_decode_requests_ = 0;
++  video_decoder_.reset();
++  change_status_callback_.Run(Status::kError);
++  LOG(WARNING) << "Pen RTC MPP recovery: failed epoch=" << epoch;
++}
++#endif
++
+ void RTCVideoDecoderAdapter::Impl::OnOutput(
+     scoped_refptr<media::VideoFrame> frame) {
+   DVLOG(3) << __func__;
+   DCHECK_CALLED_ON_VALID_SEQUENCE(media_sequence_checker_);
++#if BUILDFLAG(IS_LINUX)
++  if (video_decoder_ && video_decoder_->GetDecoderType() == media::VideoDecoderType::kPenMpp &&
++      frame->HasSharedImage())
++    pen_gpu_output_seen_ = true;
++#endif
+ 
+   const base::TimeDelta timestamp = frame->timestamp();
+   webrtc::VideoFrame rtc_frame =
+@@ -708,6 +926,9 @@ RTCVideoDecoderAdapter::DecodeInternal(const webrtc::EncodedImage& input_image,
+   if (status_ == Status::kError)
+     return std::nullopt;
+ 
++  if (status_ == Status::kRecovering)
++    return DecodeResult::kOk;
++
+   if (missing_frames) {
+     DVLOG(2) << "Missing frames";
+     // We probably can't handle broken frames. Request a key frame.
+diff --git a/third_party/blink/renderer/platform/peerconnection/rtc_video_decoder_adapter.h b/third_party/blink/renderer/platform/peerconnection/rtc_video_decoder_adapter.h
+index d4c522ee76..07a512fbda 100644
+--- a/third_party/blink/renderer/platform/peerconnection/rtc_video_decoder_adapter.h
++++ b/third_party/blink/renderer/platform/peerconnection/rtc_video_decoder_adapter.h
+@@ -25,6 +25,7 @@
+ 
+ namespace base {
+ class SequencedTaskRunner;
++class SingleThreadTaskRunner;
+ }  // namespace base
+ 
+ namespace media {
+@@ -107,6 +108,7 @@ class PLATFORM_EXPORT RTCVideoDecoderAdapter : public webrtc::VideoDecoder {
+     kOk = 0,            // Status other than kNeedKeyFrame and kError.
+     kNeedKeyFrame = 1,  // A decoder needs a key frame.
+     kError = 2,         // A decoder will never be able to decode frames.
++    kRecovering = 3,    // A Pen MPP decoder is awaiting fresh GPU resources.
+   };
+ 
+   // Called on the worker thread.
+@@ -125,6 +127,9 @@ class PLATFORM_EXPORT RTCVideoDecoderAdapter : public webrtc::VideoDecoder {
+   bool ReinitializeSync(const media::VideoDecoderConfig& config);
+   void ChangeStatus(Status new_status);
+   bool CheckResolutionAndNumInstances(const media::DecoderBuffer& buffer);
++#if BUILDFLAG(IS_LINUX)
++  static scoped_refptr<base::SingleThreadTaskRunner> PenMainTaskRunner();
++#endif
+   // Construction parameters.
+   const scoped_refptr<base::SequencedTaskRunner> media_task_runner_;
+   std::unique_ptr<Impl> impl_ GUARDED_BY_CONTEXT(decoding_sequence_checker_);
+diff --git a/third_party/blink/renderer/platform/scheduler/public/main_thread.h b/third_party/blink/renderer/platform/scheduler/public/main_thread.h
+index d04dae74e7..bb26773341 100644
+--- a/third_party/blink/renderer/platform/scheduler/public/main_thread.h
++++ b/third_party/blink/renderer/platform/scheduler/public/main_thread.h
+@@ -28,6 +28,7 @@ class MainThreadTaskRunnerRestricted {
+   friend class ParkableImageManager;
+   friend class ParkableStringManager;
+   friend class RendererResourceCoordinatorImpl;
++  friend class RTCVideoDecoderAdapter;
+   friend class SharedGpuContext;
+   friend class SharedWorkerReportingProxy;
+   friend class ThreadedIconLoader;

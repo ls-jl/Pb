@@ -1,0 +1,190 @@
+# Copyright 2026 The Chromium Authors
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+import("//tools/grit/repack.gni")
+import("//build/config/clang/clang.gni")
+
+declare_args() {
+  pen_browser_version = "150.0.7871.256"
+}
+
+executable("pen_browser") {
+  sources = [
+    "pen_main.cc",
+    "pen_main_delegate.cc",
+    "pen_main_delegate.h",
+    "pen_browser_client.cc",
+    "pen_browser_client.h",
+    "pen_browser_context.cc",
+    "pen_browser_context.h",
+    "pen_capture_permissions.cc",
+    "pen_capture_permissions.h",
+    "pen_capture_grant.h",
+    "pen_capture_sessions.h",
+    "pen_capture_sessions.cc",
+    "pen_capture_host_cache.h",
+    "pen_capture_device_state.h",
+    "pen_capture_device_state.cc",
+    "pen_capture_leases.h",
+    "pen_capture_audio_config.h",
+    "pen-capture-host.h",
+    "pen-host-scene-wire.h",
+    "pen_capture_prompt.cc",
+    "pen_capture_prompt.h",
+    "pen_browser_main_parts.cc",
+    "pen_browser_main_parts.h",
+    "pen_window.cc",
+    "pen_window.h",
+    "pen_renderer_status.h",
+    "pen-renderer-state.h",
+    "pen-process-stamp.h",
+    "pen_window_renderer.cc",
+    "pen_renderer_evidence.h",
+    "pen_renderer_evidence.cc",
+    "pen_tab_lifecycle.cc",
+    "pen_tab_departure.h",
+    "pen_tab_departure.cc",
+    "pen_web_dialog.cc",
+    "pen_web_dialog.h",
+    "pen_web_dialog_state.h",
+    "pen_cookie_key.h",
+    "pen_shader_cache.h",
+    "pen_keyboard_queue.h",
+    "pen_keyboard_session.h",
+    "pen_keyboard_edit.h",
+    "pen_keyboard_queue.cc",
+    "pen_keyboard_mailbox.cc",
+    "pen_keyboard_mailbox.h",
+    "pen_native_keyboard.cc",
+    "pen_native_keyboard.h",
+    "pen_browser_store.cc",
+    "pen_browser_store.h",
+    "pen_session_restore.h",
+    "pen_ui_geometry.h",
+    "pen_overflow_paging.h",
+    "pen_preferences.cc",
+    "pen_preferences.h",
+    "pen_exit.cc",
+    "pen_exit.h",
+    "pen_control.h",
+    "pen_control.cc",
+    "pen_strings.cc",
+    "pen_strings.h",
+    "pen_chrome_controls.cc",
+    "pen_chrome_controls.h",
+    "pen_ui_model.h",
+    "pen_window_menus.cc",
+  ]
+  defines = [ "PEN_BROWSER_VERSION=\"$pen_browser_version\"", "PEN_CHROMIUM_SQLITE" ]
+  configs += [ "//build/config/linux:glib" ]
+  deps = [
+    ":pak",
+    "//base",
+    "//components/embedder_support:user_agent",
+    "//components/memory_pressure",
+    "//components/memory_system",
+    "//components/os_crypt/async/browser",
+    "//components/os_crypt/async/browser:key_provider_interface",
+    "//components/pen_memory:policy",
+    "//components/pen_memory:browser_support",
+    "//components/web_cache/renderer",
+    "//components/vector_icons",
+    "//components/content_settings/core/common",
+    "//content/public/app",
+    "//content/public/browser",
+    "//content/public/common",
+    "//content/public/renderer",
+    "//content/public/utility",
+    "//net",
+    "//services/network/public/cpp",
+    "//third_party/blink/public:blink",
+    "//third_party/sqlite",
+    "//third_party/inspector_protocol:crdtp",
+    "//ui/aura",
+    "//ui/base",
+    "//ui/base/ime/init",
+    "//ui/display",
+    "//ui/events",
+    "//ui/gfx",
+    "//ui/views",
+    "//ui/views/controls/webview",
+    "//ui/wm",
+    "//url",
+  ]
+}
+
+repack("pak") {
+  sources = [
+    "$root_gen_dir/content/content_resources.pak",
+    "$root_gen_dir/net/net_resources.pak",
+    "$root_gen_dir/third_party/blink/public/resources/blink_resources.pak",
+    "$root_gen_dir/third_party/blink/public/resources/blink_scaled_resources_100_percent.pak",
+    "$root_gen_dir/third_party/blink/public/strings/blink_strings_en-US.pak",
+    "$root_gen_dir/third_party/blink/public/strings/permission_element_generated_strings.pak",
+    "$root_gen_dir/third_party/blink/public/strings/permission_element_strings_en-US.pak",
+    "$root_gen_dir/ui/resources/ui_resources_100_percent.pak",
+    "$root_gen_dir/ui/resources/ui_lottie_resources.pak",
+    "$root_gen_dir/ui/strings/app_locale_settings_en-US.pak",
+    "$root_gen_dir/ui/strings/ax_strings_en-US.pak",
+    "$root_gen_dir/ui/strings/ui_strings_en-US.pak",
+    "$root_gen_dir/ui/views/resources/views_resources_100_percent.pak",
+  ]
+  deps = [
+    "//content:content_resources",
+    "//net:net_resources",
+    "//third_party/blink/public:resources",
+    "//third_party/blink/public:scaled_resources_100_percent",
+    "//third_party/blink/public/strings",
+    "//third_party/blink/public/strings:permission_element_generated_strings",
+    "//third_party/blink/public/strings:permission_element_strings",
+    "//ui/resources",
+    "//ui/strings",
+    "//ui/views/resources",
+  ]
+  output = "$root_out_dir/pen_browser.pak"
+}
+
+executable("pen_state") {
+  sources = [ "pen_state_main.cc", "pen_exit.cc", "pen_exit.h" ]
+}
+
+executable("pen_session_restore_test") {
+  testonly = true
+  sources = [ "tests/pen_session_restore_test.cc", "pen_browser_store.cc", "pen_preferences.cc" ]
+  defines = [ "PEN_CHROMIUM_SQLITE" ]
+  configs += [ "//build/config/linux:glib" ]
+  deps = [ "//base", "//url", "//third_party/sqlite" ]
+}
+
+source_set("mpp_decoder") {
+  sources = [ "pen_mpp_video_decoder.cc", "pen_mpp_video_decoder.h", "pen_mpp.h", "pen_mpp_work.h",
+              "pen_mpp_cpu_copy.h", "DMABufCPUAccess.h" ]
+  deps = [ "//base", "//media", "//media/gpu/chromeos:common", "//media/parsers",
+           "//media/gpu/chromeos:video_frame_resource", ":mpp_policy", "//ui/gfx", "//ui/gfx/linux:drm" ]
+  if (clang_use_raw_ptr_plugin) {
+    # Engine-neutral Linux helper: its opaque test callback context is null in
+    # production. Keep raw_ptr checks on the rest of this decoder enabled.
+    cflags_cc = [ "-Xclang", "-plugin-arg-raw-ptr-plugin", "-Xclang",
+                  "raw-ptr-exclude-path=" + rebase_path("//pen_browser/DMABufCPUAccess.h", root_build_dir) ]
+  }
+}
+
+source_set("mpp_policy") {
+  sources = [ "pen_mpp_output.h", "pen_vpu_factory_policy.h" ]
+  deps = [ "//base" ]
+}
+
+source_set("mpp_encoder") {
+  sources = [ "pen_mpp_video_encoder.cc", "pen_mpp_video_encoder.h",
+              "pen_mpp_encoder.h", "pen_mpp_encoder_limits.h" ]
+  deps = [ "//base", "//media", "//media/parsers", "//third_party/libyuv" ]
+  if (clang_use_raw_ptr_plugin) {
+    # Public C ABI fields cannot use Chromium-only C++ pointer wrappers.
+    cflags_cc = [ "-Xclang", "-plugin-arg-raw-ptr-plugin", "-Xclang",
+                  "raw-ptr-exclude-path=" + rebase_path("//pen_browser/pen_mpp_encoder.h", root_build_dir) ]
+  }
+}
+
+source_set("audio_policy") {
+  sources = [ "pen_audio_policy.h" ]
+}

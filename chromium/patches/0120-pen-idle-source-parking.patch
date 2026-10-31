@@ -1,0 +1,1029 @@
+diff --git a/base/BUILD.gn b/base/BUILD.gn
+index 4dae6c29c5..ea8e5568e8 100644
+--- a/base/BUILD.gn
++++ b/base/BUILD.gn
+@@ -418,6 +418,7 @@ component("base") {
+     "memory/free_deleter.h",
+     "memory/index_pointer.h",
+     "memory/memory_pressure_level.h",
++    "memory/pen_memory_policy.h",
+     "memory/memory_pressure_listener.cc",
+     "memory/memory_pressure_listener.h",
+     "memory/memory_pressure_listener_registry.cc",
+diff --git a/base/memory/pen_memory_policy.h b/base/memory/pen_memory_policy.h
+index 4ca340f76e..69018f2d31 100644
+--- a/base/memory/pen_memory_policy.h
++++ b/base/memory/pen_memory_policy.h
+@@ -28,5 +28,18 @@ inline std::optional<CompilerBudget> ParseCompilerBudget(std::string_view value)
+   return std::nullopt;
+ }
+ 
++class CompressionBudget {
++ public:
++  bool TryAcquire() {
++    if (occupied_) return false;
++    occupied_ = true;
++    return true;
++  }
++  void Release() { occupied_ = false; }
++  bool occupied() const { return occupied_; }
++ private:
++  bool occupied_ = false;
++};
++
+ }  // namespace base::pen
+ #endif
+diff --git a/components/web_cache/public/mojom/web_cache.mojom b/components/web_cache/public/mojom/web_cache.mojom
+index 35e4ef8703..f59130c6be 100644
+--- a/components/web_cache/public/mojom/web_cache.mojom
++++ b/components/web_cache/public/mojom/web_cache.mojom
+@@ -4,7 +4,14 @@
+ 
+ module web_cache.mojom;
+ 
++interface PenRenderingActivityObserver {
++  RenderingActivityChanged(bool busy);
++};
++
+ interface WebCache {
+   // Clear cache.
+   ClearCache(bool on_navigation);
++  // Native activity gate; no-op unless the pen balanced policy is enabled.
++  SetSourceParkingAllowed(bool allowed);
++  ObserveRenderingActivity(pending_remote<PenRenderingActivityObserver> observer);
+ };
+diff --git a/components/web_cache/renderer/web_cache_impl.cc b/components/web_cache/renderer/web_cache_impl.cc
+index db67331e2a..1d6896dc28 100644
+--- a/components/web_cache/renderer/web_cache_impl.cc
++++ b/components/web_cache/renderer/web_cache_impl.cc
+@@ -3,14 +3,32 @@
+ // found in the LICENSE file.
+ 
+ #include "components/web_cache/renderer/web_cache_impl.h"
++#include "base/functional/bind.h"
+ 
+ #include "third_party/blink/public/platform/web_cache.h"
++#include "third_party/blink/public/platform/pen_memory_policy.h"
+ 
+ namespace web_cache {
+ 
+ WebCacheImpl::WebCacheImpl() = default;
+ WebCacheImpl::~WebCacheImpl() = default;
+ 
++void WebCacheImpl::SetSourceParkingAllowed(bool allowed) {
++  blink::SetPenSourceParkingAllowed(allowed);
++}
++
++void WebCacheImpl::ObserveRenderingActivity(mojo::PendingRemote<mojom::PenRenderingActivityObserver> observer) {
++  rendering_observer_.reset();
++  rendering_observer_.Bind(std::move(observer));
++  blink::ObservePenRenderingActivity(base::BindRepeating(
++      &WebCacheImpl::ReportRenderingActivity, weak_factory_.GetWeakPtr()));
++}
++
++void WebCacheImpl::ReportRenderingActivity(bool busy) {
++  if (rendering_observer_)
++    rendering_observer_->RenderingActivityChanged(busy);
++}
++
+ void WebCacheImpl::BindReceiver(
+     mojo::PendingReceiver<mojom::WebCache> web_cache_receiver) {
+   receivers_.Add(this, std::move(web_cache_receiver));
+diff --git a/components/web_cache/renderer/web_cache_impl.h b/components/web_cache/renderer/web_cache_impl.h
+index 87a5f90524..6fb34e2005 100644
+--- a/components/web_cache/renderer/web_cache_impl.h
++++ b/components/web_cache/renderer/web_cache_impl.h
+@@ -10,9 +10,11 @@
+ 
+ #include "base/compiler_specific.h"
+ #include "base/memory/memory_pressure_listener.h"
++#include "base/memory/weak_ptr.h"
+ #include "components/web_cache/public/mojom/web_cache.mojom.h"
+ #include "mojo/public/cpp/bindings/pending_receiver.h"
+ #include "mojo/public/cpp/bindings/receiver_set.h"
++#include "mojo/public/cpp/bindings/remote.h"
+ 
+ namespace web_cache {
+ 
+@@ -43,6 +45,9 @@ class WebCacheImpl : public mojom::WebCache {
+   // If |on_navigation| is true, the clearing is delayed until the next
+   // navigation event.
+   void ClearCache(bool on_navigation) override;
++  void SetSourceParkingAllowed(bool allowed) override;
++  void ObserveRenderingActivity(mojo::PendingRemote<mojom::PenRenderingActivityObserver> observer) override;
++  void ReportRenderingActivity(bool busy);
+ 
+   // Records status regarding the sequence of navigation event and
+   // ClearCache(true) call, to ensure delayed 'clear cache' command always
+@@ -50,6 +55,8 @@ class WebCacheImpl : public mojom::WebCache {
+   State clear_cache_state_ = kInit;
+ 
+   mojo::ReceiverSet<mojom::WebCache> receivers_;
++  mojo::Remote<mojom::PenRenderingActivityObserver> rendering_observer_;
++  base::WeakPtrFactory<WebCacheImpl> weak_factory_{this};
+ };
+ 
+ }  // namespace web_cache
+diff --git a/content/shell/BUILD.gn b/content/shell/BUILD.gn
+index 1ab8f3cac2..a6b9eae4db 100644
+--- a/content/shell/BUILD.gn
++++ b/content/shell/BUILD.gn
+@@ -174,6 +174,11 @@ inspector_protocol_generate("protocol_sources") {
+   ]
+ }
+ 
++group("pen_memory_checks") {
++  testonly = true
++  deps = [ ":content_shell", "//third_party/blink/renderer/platform:pen_memory_unittests" ]
++}
++
+ static_library("content_shell_lib") {
+   testonly = true
+   sources = [
+@@ -183,6 +188,8 @@ static_library("content_shell_lib") {
+     "browser/protocol/shell_devtools_session.cc",
+     "browser/protocol/shell_devtools_session.h",
+     "browser/shell.cc",
++    "browser/pen_memory_activity_observer.cc",
++    "browser/pen_memory_activity_observer.h",
+     "browser/shell.h",
+     "browser/shell_browser_context.cc",
+     "browser/shell_browser_context.h",
+diff --git a/content/shell/browser/pen_memory_activity_observer.cc b/content/shell/browser/pen_memory_activity_observer.cc
+new file mode 100644
+index 0000000000..a58b92b0c5
+--- /dev/null
++++ b/content/shell/browser/pen_memory_activity_observer.cc
+@@ -0,0 +1,228 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license in LICENSE.
++#include "content/shell/browser/pen_memory_activity_observer.h"
++#include <vector>
++#include <map>
++#include <optional>
++#include "base/functional/bind.h"
++
++#include "base/no_destructor.h"
++#include "content/public/browser/render_frame_host.h"
++#include "content/public/browser/render_process_host.h"
++#include "content/public/browser/render_process_host_observer.h"
++#include "mojo/public/cpp/bindings/receiver_set.h"
++#include "mojo/public/cpp/bindings/remote.h"
++#include "components/web_cache/public/mojom/web_cache.mojom.h"
++#include "content/public/browser/render_widget_host_view.h"
++#include "content/public/browser/web_contents.h"
++
++namespace content {
++namespace {
++auto& Observers() {
++  static base::NoDestructor<std::set<PenMemoryActivityObserver*>> observers;
++  return *observers;
++}
++
++// One receiver per process, independent of how many WebContents share it.
++// Dropped receivers cannot deliver late activity into a recreated service.
++class RendererActivityCoordinator final
++    : public web_cache::mojom::PenRenderingActivityObserver,
++      public RenderProcessHostObserver {
++ public:
++  RendererActivityCoordinator() {
++    receivers_.set_disconnect_handler(base::BindRepeating(
++        &RendererActivityCoordinator::ReportDisconnected, base::Unretained(this)));
++  }
++  ~RendererActivityCoordinator() override = default;
++  static RendererActivityCoordinator& Get() {
++    static base::NoDestructor<RendererActivityCoordinator> coordinator;
++    return *coordinator;
++  }
++  void Refresh(const std::set<RenderProcessHost*>& processes, bool browser_busy) {
++    browser_busy_ = browser_busy;
++    std::set<ChildProcessId> live;
++    for (auto* process : processes) {
++      auto id = process->GetID();
++      live.insert(id);
++      auto existing = services_.find(id);
++      if (existing != services_.end()) {
++        if (!existing->second.reporter_failed && existing->second.remote.is_connected())
++          continue;
++        Drop(id);
++      }
++      auto& service = services_[id];
++      process->BindReceiver(service.remote.BindNewPipeAndPassReceiver());
++      mojo::PendingRemote<web_cache::mojom::PenRenderingActivityObserver> observer;
++      service.receiver_id = receivers_.Add(this, observer.InitWithNewPipeAndPassReceiver(), id);
++      process_observations_.AddObservation(process);
++      service.remote->ObserveRenderingActivity(std::move(observer));
++    }
++    std::vector<ChildProcessId> removed;
++    for (const auto& [id, service] : services_)
++      if (!live.contains(id)) removed.push_back(id);
++    for (auto id : removed) Drop(id);
++    Publish();
++  }
++  void RenderingActivityChanged(bool busy) override {
++    auto found = services_.find(receivers_.current_context());
++    if (found == services_.end()) return;
++    found->second.rendering_busy = busy;
++    Publish();
++  }
++  void RenderProcessHostDestroyed(RenderProcessHost* host) override {
++    Drop(host->GetID(), host);
++    Publish();
++  }
++  void RenderProcessExited(RenderProcessHost* host, const ChildProcessTerminationInfo&) override {
++    Drop(host->GetID(), host);
++    Publish();
++  }
++ private:
++  struct Service {
++    mojo::Remote<web_cache::mojom::WebCache> remote;
++    mojo::ReceiverId receiver_id = 0;
++    bool rendering_busy = true;
++    bool reporter_failed = false;
++    std::optional<bool> last_allowed;
++  };
++  void ReportDisconnected() {
++    auto found = services_.find(receivers_.current_context());
++    if (found == services_.end()) return;
++    found->second.reporter_failed = true;
++    found->second.rendering_busy = true;
++    Publish();
++  }
++  void Drop(ChildProcessId id, RenderProcessHost* host = nullptr) {
++    auto found = services_.find(id);
++    if (found == services_.end()) return;
++    receivers_.Remove(found->second.receiver_id);
++    if (!host) host = RenderProcessHost::FromID(id);
++    if (host && process_observations_.IsObservingSource(host))
++      process_observations_.RemoveObservation(host);
++    services_.erase(found);
++  }
++  void Publish() {
++    bool allowed = !browser_busy_;
++    for (const auto& [id, service] : services_)
++      allowed &= !service.rendering_busy;
++    for (auto& [id, service] : services_) {
++      if (service.last_allowed != allowed) {
++        service.remote->SetSourceParkingAllowed(allowed);
++        service.last_allowed = allowed;
++      }
++    }
++  }
++  bool browser_busy_ = true;
++  std::map<ChildProcessId, Service> services_;
++  mojo::ReceiverSet<web_cache::mojom::PenRenderingActivityObserver, ChildProcessId> receivers_;
++  base::ScopedMultiSourceObservation<RenderProcessHost, RenderProcessHostObserver> process_observations_{this};
++};
++}  // namespace
++
++PenMemoryActivityObserver::PenMemoryActivityObserver(WebContents* contents)
++    : WebContentsObserver(contents) {
++  Observers().insert(this);
++  StateChanged();
++}
++
++PenMemoryActivityObserver::~PenMemoryActivityObserver() {
++  quiet_timer_.Stop();
++  input_.RemoveAllObservations();
++  lifetime_.RemoveAllObservations();
++  Observers().erase(this);
++  PublishAll();
++}
++
++bool PenMemoryActivityObserver::PointerLocked() const {
++  auto* view = web_contents() ? web_contents()->GetRenderWidgetHostView() : nullptr;
++  return view && view->IsPointerLocked();
++}
++
++bool PenMemoryActivityObserver::IsBusy() const {
++  return !web_contents() || web_contents()->IsLoading() || fullscreen_ ||
++      !videos_.empty() || PointerLocked() || base::TimeTicks::Now() < quiet_until_;
++}
++
++void PenMemoryActivityObserver::RefreshWidgets() {
++  if (!web_contents()) return;
++  web_contents()->ForEachRenderFrameHost([&](RenderFrameHost* frame) {
++    if (!frame->IsRenderFrameLive()) return;
++    auto* widget = frame->GetRenderWidgetHost();
++    if (widget && !input_.IsObservingSource(widget)) {
++      lifetime_.AddObservation(widget);
++      input_.AddObservation(widget);
++    }
++  });
++}
++
++void PenMemoryActivityObserver::PublishAll() {
++  bool allowed = true;
++  std::set<RenderProcessHost*> processes;
++  for (auto* observer : Observers()) allowed &= !observer->IsBusy();
++  for (auto* observer : Observers()) {
++    observer->RefreshWidgets();
++    observer->web_contents()->ForEachRenderFrameHost([&](RenderFrameHost* frame) {
++      if (frame->IsRenderFrameLive()) processes.insert(frame->GetProcess());
++    });
++  }
++  RendererActivityCoordinator::Get().Refresh(processes, !allowed);
++}
++
++void PenMemoryActivityObserver::StateChanged() {
++  quiet_until_ = base::TimeTicks::Now() + base::Seconds(2);
++  if (!quiet_timer_.IsRunning())
++    quiet_timer_.Start(FROM_HERE, base::Seconds(2), this,
++                        &PenMemoryActivityObserver::OnQuietTimer);
++  PublishAll();
++}
++
++void PenMemoryActivityObserver::OnQuietTimer() {
++  PublishAll();
++  const auto remaining = quiet_until_ - base::TimeTicks::Now();
++  if (remaining.is_positive() || PointerLocked()) {
++    quiet_timer_.Start(FROM_HERE, remaining.is_positive() ? remaining : base::Seconds(2),
++                      this, &PenMemoryActivityObserver::OnQuietTimer);
++  }
++}
++
++void PenMemoryActivityObserver::RenderFrameCreated(RenderFrameHost*) { StateChanged(); }
++void PenMemoryActivityObserver::RenderFrameDeleted(RenderFrameHost*) { StateChanged(); }
++void PenMemoryActivityObserver::DidStartLoading() { StateChanged(); }
++void PenMemoryActivityObserver::DidStopLoading() { StateChanged(); }
++void PenMemoryActivityObserver::PointerLockRequested() { StateChanged(); }
++void PenMemoryActivityObserver::DidToggleFullscreenModeForTab(bool entered, bool) {
++  fullscreen_ = entered;
++  StateChanged();
++}
++void PenMemoryActivityObserver::MediaStartedPlaying(const MediaPlayerInfo& info,
++                                                    const MediaPlayerId& id) {
++  if (info.has_video) videos_.insert(id);
++  StateChanged();
++}
++void PenMemoryActivityObserver::MediaStoppedPlaying(const MediaPlayerInfo&,
++    const MediaPlayerId& id, MediaStoppedReason) {
++  videos_.erase(id);
++  StateChanged();
++}
++void PenMemoryActivityObserver::OnInputEvent(const RenderWidgetHost&,
++    const blink::WebInputEvent&, InputEventSource) {
++  const bool was_quiet = base::TimeTicks::Now() >= quiet_until_;
++  quiet_until_ = base::TimeTicks::Now() + base::Seconds(2);
++  if (was_quiet) PublishAll();
++  if (!quiet_timer_.IsRunning())
++    quiet_timer_.Start(FROM_HERE, base::Seconds(2), this,
++                      &PenMemoryActivityObserver::OnQuietTimer);
++}
++void PenMemoryActivityObserver::RenderWidgetHostDestroyed(RenderWidgetHost* widget) {
++  input_.RemoveObservation(widget);
++  lifetime_.RemoveObservation(widget);
++}
++void PenMemoryActivityObserver::WebContentsDestroyed() {
++  input_.RemoveAllObservations();
++  lifetime_.RemoveAllObservations();
++  quiet_timer_.Stop();
++  Observers().erase(this);
++  Observe(nullptr);
++  PublishAll();
++}
++}  // namespace content
+diff --git a/content/shell/browser/pen_memory_activity_observer.h b/content/shell/browser/pen_memory_activity_observer.h
+new file mode 100644
+index 0000000000..59b490cb64
+--- /dev/null
++++ b/content/shell/browser/pen_memory_activity_observer.h
+@@ -0,0 +1,50 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license in LICENSE.
++#ifndef CONTENT_SHELL_BROWSER_PEN_MEMORY_ACTIVITY_OBSERVER_H_
++#define CONTENT_SHELL_BROWSER_PEN_MEMORY_ACTIVITY_OBSERVER_H_
++
++#include <set>
++#include "base/scoped_multi_source_observation.h"
++#include "base/timer/timer.h"
++#include "content/public/browser/render_widget_host.h"
++#include "content/public/browser/media_player_id.h"
++#include "content/public/browser/render_widget_host_observer.h"
++#include "content/public/browser/web_contents_observer.h"
++
++namespace content {
++// Aggregates all shells conservatively so shared/OOPIF renderers never receive
++// conflicting idle permissions from two independently active WebContents.
++class PenMemoryActivityObserver final : public WebContentsObserver,
++    public RenderWidgetHost::InputEventObserver, public RenderWidgetHostObserver {
++ public:
++  explicit PenMemoryActivityObserver(WebContents* contents);
++  ~PenMemoryActivityObserver() override;
++  void RenderFrameCreated(RenderFrameHost*) override;
++  void RenderFrameDeleted(RenderFrameHost*) override;
++  void DidStartLoading() override;
++  void DidStopLoading() override;
++  void DidToggleFullscreenModeForTab(bool entered, bool resize) override;
++  void PointerLockRequested() override;
++  void MediaStartedPlaying(const MediaPlayerInfo&, const MediaPlayerId&) override;
++  void MediaStoppedPlaying(const MediaPlayerInfo&, const MediaPlayerId&, MediaStoppedReason) override;
++  void OnInputEvent(const RenderWidgetHost&, const blink::WebInputEvent&,
++                    InputEventSource) override;
++  void RenderWidgetHostDestroyed(RenderWidgetHost*) override;
++  void WebContentsDestroyed() override;
++
++ private:
++  bool IsBusy() const;
++  bool PointerLocked() const;
++  void StateChanged();
++  void OnQuietTimer();
++  void RefreshWidgets();
++  static void PublishAll();
++  bool fullscreen_ = false;
++  std::set<MediaPlayerId> videos_;
++  base::TimeTicks quiet_until_;
++  base::OneShotTimer quiet_timer_;
++  base::ScopedMultiSourceObservation<RenderWidgetHost, RenderWidgetHostObserver> lifetime_{this};
++  base::ScopedMultiSourceObservation<RenderWidgetHost, RenderWidgetHost::InputEventObserver> input_{this};
++};
++}  // namespace content
++#endif
+diff --git a/content/shell/browser/shell.cc b/content/shell/browser/shell.cc
+index cee8b0094c..fbadaa391e 100644
+--- a/content/shell/browser/shell.cc
++++ b/content/shell/browser/shell.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "content/shell/browser/shell.h"
++#include "content/shell/browser/pen_memory_activity_observer.h"
+ 
+ #include <stddef.h>
+ 
+@@ -86,12 +87,15 @@ Shell::Shell(std::unique_ptr<WebContents> web_contents,
+   }
+ 
+   windows_.push_back(this);
++  if (base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII("pen-memory-policy") == "balanced")
++    pen_memory_activity_ = std::make_unique<PenMemoryActivityObserver>(web_contents_.get());
+ 
+   if (shell_created_callback_)
+     std::move(shell_created_callback_).Run(this);
+ }
+ 
+ Shell::~Shell() {
++  pen_memory_activity_.reset();
+   g_platform->CleanUp(this);
+ 
+   for (size_t i = 0; i < windows_.size(); ++i) {
+diff --git a/content/shell/browser/shell.h b/content/shell/browser/shell.h
+index e58e5d56c0..a30dfe1102 100644
+--- a/content/shell/browser/shell.h
++++ b/content/shell/browser/shell.h
+@@ -30,6 +30,7 @@ class ShellDevToolsFrontend;
+ class SiteInstance;
+ class WebContents;
+ class RenderFrameHost;
++class PenMemoryActivityObserver;
+ 
+ // This represents one window of the Content Shell, i.e. all the UI including
+ // buttons and url bar, as well as the web content area.
+@@ -242,6 +243,7 @@ class Shell : public WebContentsDelegate, public WebContentsObserver {
+   std::unique_ptr<JavaScriptDialogManager> dialog_manager_;
+ 
+   std::unique_ptr<WebContents> web_contents_;
++  std::unique_ptr<PenMemoryActivityObserver> pen_memory_activity_;
+ 
+   base::WeakPtr<ShellDevToolsFrontend> devtools_frontend_;
+ 
+diff --git a/third_party/blink/public/BUILD.gn b/third_party/blink/public/BUILD.gn
+index 8d0f0c5370..5d59af2471 100644
+--- a/third_party/blink/public/BUILD.gn
++++ b/third_party/blink/public/BUILD.gn
+@@ -175,6 +175,7 @@ source_set("blink_headers") {
+     "platform/web_background_resource_fetch_assets.h",
+     "platform/web_blob_info.h",
+     "platform/web_cache.h",
++    "platform/pen_memory_policy.h",
+     "platform/web_callbacks.h",
+     "platform/web_common.h",
+     "platform/web_connection_type.h",
+diff --git a/third_party/blink/public/platform/pen_memory_policy.h b/third_party/blink/public/platform/pen_memory_policy.h
+new file mode 100644
+index 0000000000..70ecc9b8d9
+--- /dev/null
++++ b/third_party/blink/public/platform/pen_memory_policy.h
+@@ -0,0 +1,11 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license in LICENSE.
++#ifndef THIRD_PARTY_BLINK_PUBLIC_PLATFORM_PEN_MEMORY_POLICY_H_
++#define THIRD_PARTY_BLINK_PUBLIC_PLATFORM_PEN_MEMORY_POLICY_H_
++#include "third_party/blink/public/platform/web_common.h"
++#include "base/functional/callback_forward.h"
++namespace blink {
++BLINK_PLATFORM_EXPORT void SetPenSourceParkingAllowed(bool allowed);
++BLINK_PLATFORM_EXPORT void ObservePenRenderingActivity(base::RepeatingCallback<void(bool)> callback);
++}
++#endif
+diff --git a/third_party/blink/renderer/platform/BUILD.gn b/third_party/blink/renderer/platform/BUILD.gn
+index ac8478a059..42972cb767 100644
+--- a/third_party/blink/renderer/platform/BUILD.gn
++++ b/third_party/blink/renderer/platform/BUILD.gn
+@@ -590,6 +590,7 @@ component("platform") {
+     "exported/web_audio_bus.cc",
+     "exported/web_blob_info.cc",
+     "exported/web_cache.cc",
++    "exported/pen_memory_policy.cc",
+     "exported/web_content_decryption_module.cc",
+     "exported/web_content_decryption_module_access.cc",
+     "exported/web_content_decryption_module_result.cc",
+@@ -2135,6 +2136,23 @@ static_library("test_support") {
+   }
+ }
+ 
++test("pen_memory_unittests") {
++  visibility = []
++  visibility = [ ":*", "//content/shell:pen_memory_checks" ]
++  sources = [ "bindings/parkable_string_test.cc", "testing/run_all_tests.cc" ]
++  configs += [
++    ":blink_platform_pch",
++    "//third_party/blink/renderer/platform/wtf:wtf_config",
++    "//third_party/blink/renderer:config",
++    "//build/config/compiler:no_exit_time_destructors",
++  ]
++  defines = [ "INSIDE_BLINK" ]
++  deps = [
++    ":platform", ":test_support", "//base", "//base/test:test_support",
++    "//gin", "//mojo/core/embedder", "//testing/gmock", "//testing/gtest",
++  ]
++}
++
+ test("blink_platform_unittests") {
+   deps = [ ":blink_platform_unittests_sources" ]
+ 
+diff --git a/third_party/blink/renderer/platform/bindings/parkable_string.cc b/third_party/blink/renderer/platform/bindings/parkable_string.cc
+index dff2052575..4c838aa588 100644
+--- a/third_party/blink/renderer/platform/bindings/parkable_string.cc
++++ b/third_party/blink/renderer/platform/bindings/parkable_string.cc
+@@ -12,6 +12,7 @@
+ #include "base/containers/checked_iterators.h"
+ #include "base/feature_list.h"
+ #include "base/functional/bind.h"
++#include "base/functional/callback_helpers.h"
+ #include "base/memory/asan_interface.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/memory/raw_span.h"
+@@ -492,7 +493,8 @@ ParkableStringImpl::AgeOrParkResult ParkableStringImpl::MaybeAgeOrParkString() {
+       return AgeOrParkResult::kNonTransientFailure;
+     }
+     bool ok = ParkInternal(ParkingMode::kCompress);
+-    DCHECK(ok);
++    if (!ok)
++      return AgeOrParkResult::kSuccessOrTransientFailure;
+     return AgeOrParkResult::kSuccessOrTransientFailure;
+   }
+ 
+@@ -541,8 +543,11 @@ bool ParkableStringImpl::ParkInternal(ParkingMode mode) {
+     case ParkingMode::kCompress:
+       if (has_compressed_data())
+         DiscardUncompressedData();
+-      else
++      else {
++        if (!ParkableStringManager::Instance().TryStartCompression())
++          return false;
+         PostBackgroundCompressionTask(mode);
++      }
+       break;
+     case ParkingMode::kToDisk:
+       if (has_on_disk_data()) {
+@@ -573,6 +578,8 @@ bool ParkableStringImpl::ParkInternal(ParkingMode mode) {
+         DiscardUncompressedData();
+         return ParkInternal(ParkingMode::kToDisk);
+       } else {
++        if (!ParkableStringManager::Instance().TryStartCompression())
++          return false;
+         PostBackgroundCompressionTask(mode);
+       }
+       break;
+@@ -775,10 +782,10 @@ void ParkableStringImpl::ReleaseAndRemoveIfNeeded() const {
+ 
+ void ParkableStringImpl::PostBackgroundCompressionTask(ParkingMode mode) {
+   DCHECK(!metadata_->background_task_in_progress_);
++  auto& manager = ParkableStringManager::Instance();
+   // |string_|'s data should not be touched except in the compression task.
+   AsanPoisonString(string_);
+   metadata_->background_task_in_progress_ = true;
+-  auto& manager = ParkableStringManager::Instance();
+   DCHECK(manager.task_runner()->BelongsToCurrentThread());
+   // |params| keeps |this| alive until |OnParkingCompleteOnMainThread()|.
+   auto params = std::make_unique<BackgroundTaskParams>(
+@@ -921,6 +928,9 @@ void ParkableStringImpl::OnParkingCompleteOnMainThread(
+     std::unique_ptr<BackgroundTaskParams> params,
+     std::unique_ptr<Vector<uint8_t>> compressed,
+     base::TimeDelta parking_thread_time) {
++  base::ScopedClosureRunner finish_budget(base::BindOnce(
++      &ParkableStringManager::FinishCompression,
++      base::Unretained(&ParkableStringManager::Instance())));
+   DCHECK(metadata_->background_task_in_progress_);
+   base::AutoLock locker(metadata_->lock_);
+   DCHECK_EQ(State::kUnparked, metadata_->state_);
+diff --git a/third_party/blink/renderer/platform/bindings/parkable_string_manager.cc b/third_party/blink/renderer/platform/bindings/parkable_string_manager.cc
+index 2b6e63a7e7..f70f1e0ab2 100644
+--- a/third_party/blink/renderer/platform/bindings/parkable_string_manager.cc
++++ b/third_party/blink/renderer/platform/bindings/parkable_string_manager.cc
+@@ -3,6 +3,9 @@
+ // found in the LICENSE file.
+ 
+ #include "third_party/blink/renderer/platform/bindings/parkable_string_manager.h"
++#include "base/command_line.h"
++#include "base/logging.h"
++#include <algorithm>
+ 
+ #include <algorithm>
+ #include <utility>
+@@ -172,6 +175,8 @@ scoped_refptr<ParkableStringImpl> ParkableStringManager::Add(
+     std::unique_ptr<SecureStringDigest> digest) {
+   DCHECK(IsMainThread());
+ 
++  if (pen_balanced_ && pen_first_candidate_.is_null())
++    pen_first_candidate_ = base::TimeTicks::Now();
+   ScheduleAgingTaskIfNeeded();
+ 
+   auto string_impl = string;
+@@ -381,7 +386,8 @@ void ParkableStringManager::AgeStringsAndPark(
+ 
+   TRACE_EVENT0("blink", "ParkableStringManager::AgeStringsAndPark");
+ 
+-  if (context == base::MemoryReductionTaskContext::kProactive) {
++  if (context == base::MemoryReductionTaskContext::kProactive &&
++      !(pen_balanced_ && !backgrounded_)) {
+     ParkAll(ParkableStringImpl::ParkingMode::kCompressThenToDisk);
+     // Don't reschedule, because we don't want to cause any further task
+     // execution.
+@@ -400,6 +406,8 @@ void ParkableStringManager::AgeStringsAndPark(
+   }
+ 
+   for (ParkableStringImpl* str : parked) {
++    if (pen_balanced_ && !backgrounded_)
++      break;  // Foreground policy compresses in RAM; it does not spill to disk.
+     if (str->MaybeAgeOrParkString() ==
+         ParkableStringImpl::AgeOrParkResult::kSuccessOrTransientFailure) {
+       can_make_progress = true;
+@@ -420,27 +428,39 @@ void ParkableStringManager::AgeStringsAndPark(
+     ScheduleAgingTaskIfNeeded();
+ }
+ 
+-void ParkableStringManager::ScheduleAgingTaskIfNeeded() {
++void ParkableStringManager::ScheduleAgingTaskIfNeeded(bool continue_compression) {
+   if (IsPaused()) {
+     return;
+   }
+ 
++  if (pen_balanced_ && continue_compression) {
++    pen_aging_timer_.Stop();
++    has_pending_aging_task_ = false;
++  }
++
+   if (has_pending_aging_task_)
+     return;
+ 
+-  base::TimeDelta delay = AgingInterval();
++  base::TimeDelta delay = pen_balanced_ && !backgrounded_
++      ? base::Seconds(2) : AgingInterval();
++  if (pen_balanced_ && continue_compression)
++    delay = base::TimeDelta();
+   // Delay the first aging tick, since this renderer may be short-lived, we do
+   // not want to waste CPU time compressing memory that is going away soon.
+   if (!first_string_aging_was_delayed_) {
+-    delay = kFirstParkingDelay;
++    delay = pen_balanced_ && !backgrounded_
++        ? std::max(base::TimeDelta(), base::Seconds(10) -
++              (base::TimeTicks::Now() - pen_first_candidate_))
++        : kFirstParkingDelay;
+     first_string_aging_was_delayed_ = true;
+   }
+ 
+-  PostDelayedMemoryReductionTask(
+-      task_runner_, FROM_HERE,
+-      blink::BindOnce(&ParkableStringManager::AgeStringsAndPark,
+-                      blink::Unretained(this)),
+-      delay);
++  auto task = blink::BindOnce(&ParkableStringManager::AgeStringsAndPark,
++                              blink::Unretained(this));
++  if (pen_balanced_)
++    pen_aging_timer_.Start(FROM_HERE, delay, std::move(task));
++  else
++    PostDelayedMemoryReductionTask(task_runner_, FROM_HERE, std::move(task), delay);
+   has_pending_aging_task_ = true;
+ }
+ 
+@@ -453,9 +473,91 @@ void ParkableStringManager::OnMemoryPressure(
+   if (!CompressionEnabled()) {
+     return;
+   }
++  if (pen_balanced_) {
++    ScheduleAgingTaskIfNeeded();
++    return;
++  }
+   ParkAll(ParkableStringImpl::ParkingMode::kCompress);
+ }
+ 
++void ParkableStringManager::SetForegroundSourceParkingAllowed(bool allowed) {
++  DCHECK(IsMainThread());
++  if (!pen_balanced_ || pen_foreground_allowed_ == allowed)
++    return;
++  pen_foreground_allowed_ = allowed;
++  LOG(WARNING) << "Pen source parking foreground_allowed=" << allowed;
++  if (allowed && HasPendingWork())
++    ScheduleAgingTaskIfNeeded();
++}
++
++void ParkableStringManager::NotifyRenderingActivity() {
++  if (!pen_balanced_)
++    return;
++  pen_last_render_ = base::TimeTicks::Now();
++  if (!pen_render_busy_) {
++    pen_render_busy_ = true;
++    if (pen_render_callback_)
++      pen_render_callback_.Run(true);
++  }
++  if (!pen_render_quiet_timer_.IsRunning())
++    pen_render_quiet_timer_.Start(FROM_HERE, base::Seconds(2), this,
++                                  &ParkableStringManager::WakeAfterRendering);
++}
++
++void ParkableStringManager::SetRenderingActivityCallback(base::RepeatingCallback<void(bool)> callback) {
++  if (!pen_balanced_)
++    return;
++  pen_render_callback_ = std::move(callback);
++  pen_render_callback_.Run(pen_render_busy_);
++}
++
++void ParkableStringManager::WakeAfterRendering() {
++  const auto remaining = base::Seconds(2) -
++      (base::TimeTicks::Now() - pen_last_render_);
++  if (remaining.is_positive()) {
++    pen_render_quiet_timer_.Start(FROM_HERE, remaining, this,
++                                  &ParkableStringManager::WakeAfterRendering);
++  } else if (HasPendingWork()) {
++    pen_render_busy_ = false;
++    if (pen_render_callback_)
++      pen_render_callback_.Run(false);
++    ScheduleAgingTaskIfNeeded();
++  } else {
++    pen_render_busy_ = false;
++    if (pen_render_callback_)
++      pen_render_callback_.Run(false);
++  }
++}
++
++bool ParkableStringManager::TryStartCompression() {
++  DCHECK(IsMainThread());
++  if (!pen_balanced_)
++    return true;
++  if (IsPaused() || !pen_compression_budget_.TryAcquire())
++    return false;
++  ++pen_compressions_;
++  return true;
++}
++
++void ParkableStringManager::FinishCompression() {
++  DCHECK(IsMainThread());
++  if (!pen_balanced_)
++    return;
++  CHECK(pen_compression_budget_.occupied());
++  pen_compression_budget_.Release();
++  const auto now = base::TimeTicks::Now();
++  if (pen_last_summary_.is_null() || now - pen_last_summary_ >= base::Seconds(30) ||
++      unparked_strings_.empty()) {
++    const auto stats = ComputeStatistics();
++    LOG(WARNING) << "Pen source parking completed=" << pen_compressions_
++                 << " savings_bytes=" << stats.savings_size
++                 << " uncompressed_bytes=" << stats.uncompressed_size;
++    pen_last_summary_ = now;
++  }
++  if (HasPendingWork())
++    ScheduleAgingTaskIfNeeded(true);
++}
++
+ ParkableStringManager::Statistics ParkableStringManager::ComputeStatistics()
+     const {
+   ParkableStringManager::Statistics stats = {};
+@@ -536,6 +638,18 @@ void ParkableStringManager::AssertRemoved(ParkableStringImpl* string) {
+ }
+ 
+ void ParkableStringManager::ResetForTesting() {
++  pen_render_quiet_timer_.Stop();
++  pen_aging_timer_.Stop();
++  pen_first_candidate_ = {};
++  pen_last_render_ = {};
++  pen_last_summary_ = {};
++  pen_compression_budget_ = {};
++  pen_compressions_ = 0;
++  pen_foreground_allowed_ = false;
++  pen_render_busy_ = false;
++  pen_render_callback_.Reset();
++  pen_balanced_ = base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
++      "pen-memory-policy") == "balanced";
+   has_pending_aging_task_ = false;
+   has_posted_unparking_time_accounting_task_ = false;
+   memory_pressure_listener_registration_.emplace(
+@@ -557,6 +671,12 @@ bool ParkableStringManager::IsPaused() const {
+     return true;
+   }
+ 
++  if (pen_balanced_ && !backgrounded_) {
++    return !pen_foreground_allowed_ || rail_mode_ == RAILMode::kLoad ||
++           (!pen_last_render_.is_null() &&
++            base::TimeTicks::Now() - pen_last_render_ < base::Seconds(2));
++  }
++
+   if (!base::FeatureList::IsEnabled(features::kLessAggressiveParkableString)) {
+     return false;
+   }
+@@ -587,6 +707,8 @@ ParkableStringManager::ParkableStringManager()
+           FROM_HERE,
+           base::MemoryPressureListenerTag::kParkableStringManager,
+           this) {
++  pen_balanced_ = base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
++      "pen-memory-policy") == "balanced";
+   // Should unregister in the destructor, but `this` is a NoDestructor static
+   // local.
+   ThreadScheduler::Current()->ToMainThreadScheduler()->AddRAILModeObserver(
+diff --git a/third_party/blink/renderer/platform/bindings/parkable_string_manager.h b/third_party/blink/renderer/platform/bindings/parkable_string_manager.h
+index 2cf6eec7dd..5f3961fc3e 100644
+--- a/third_party/blink/renderer/platform/bindings/parkable_string_manager.h
++++ b/third_party/blink/renderer/platform/bindings/parkable_string_manager.h
+@@ -7,14 +7,17 @@
+ 
+ #include <memory>
+ #include <utility>
++#include "base/functional/callback.h"
+ 
+ #include "base/gtest_prod_util.h"
+ #include "base/memory/memory_pressure_listener.h"
++#include "base/memory/pen_memory_policy.h"
+ #include "base/memory/post_delayed_memory_reduction_task.h"
+ #include "base/memory/scoped_refptr.h"
+ #include "base/task/single_thread_task_runner.h"
+ #include "base/time/time.h"
+ #include "base/trace_event/memory_dump_provider.h"
++#include "base/timer/timer.h"
+ #include "third_party/blink/renderer/platform/bindings/parkable_string.h"
+ #include "third_party/blink/renderer/platform/disk_data_allocator.h"
+ #include "third_party/blink/renderer/platform/platform_export.h"
+@@ -74,6 +77,11 @@ class PLATFORM_EXPORT ParkableStringManager
+ 
+   // base::MemoryPressureListener:
+   void OnMemoryPressure(base::MemoryPressureLevel) override;
++  void SetForegroundSourceParkingAllowed(bool allowed);
++  void NotifyRenderingActivity();
++  void SetRenderingActivityCallback(base::RepeatingCallback<void(bool)> callback);
++  bool TryStartCompression();
++  void FinishCompression();
+ 
+   // Number of parked and unparked strings. Public for testing.
+   size_t Size() const;
+@@ -153,7 +161,7 @@ class PLATFORM_EXPORT ParkableStringManager
+   void ParkAll(ParkableStringImpl::ParkingMode mode);
+   void RecordStatisticsAfter5Minutes() const;
+   void AgeStringsAndPark(base::MemoryReductionTaskContext context);
+-  void ScheduleAgingTaskIfNeeded();
++  void ScheduleAgingTaskIfNeeded(bool continue_compression = false);
+ 
+   void RecordUnparkingTime(base::TimeDelta unparking_time) {
+     total_unparking_time_ += unparking_time;
+@@ -194,6 +202,7 @@ class PLATFORM_EXPORT ParkableStringManager
+   void AssertRemoved(ParkableStringImpl* string);
+   void ResetForTesting();
+   bool IsPaused() const;
++  void WakeAfterRendering();
+   bool HasPendingWork() const;
+   ParkableStringManager();
+ 
+@@ -208,6 +217,17 @@ class PLATFORM_EXPORT ParkableStringManager
+       base::Seconds(10);
+ 
+   bool backgrounded_ = false;
++  bool pen_balanced_ = false;
++  bool pen_foreground_allowed_ = false;
++  bool pen_render_busy_ = false;
++  base::RepeatingCallback<void(bool)> pen_render_callback_;
++  base::pen::CompressionBudget pen_compression_budget_;
++  base::TimeTicks pen_first_candidate_;
++  base::TimeTicks pen_last_render_;
++  base::TimeTicks pen_last_summary_;
++  base::OneShotTimer pen_render_quiet_timer_;
++  base::OneShotDelayedBackgroundTimer pen_aging_timer_;
++  unsigned pen_compressions_ = 0;
+   RAILMode rail_mode_ = RAILMode::kDefault;
+   bool has_pending_aging_task_ = false;
+   bool has_posted_unparking_time_accounting_task_ = false;
+diff --git a/third_party/blink/renderer/platform/bindings/parkable_string_test.cc b/third_party/blink/renderer/platform/bindings/parkable_string_test.cc
+index c9727407fa..88d38a9595 100644
+--- a/third_party/blink/renderer/platform/bindings/parkable_string_test.cc
++++ b/third_party/blink/renderer/platform/bindings/parkable_string_test.cc
+@@ -207,6 +207,16 @@ class ParkableStringTest
+   }
+ 
+   bool first_aging_done_ = false;
++  void EnablePenPolicy() {
++    auto& manager = ParkableStringManager::Instance();
++    manager.pen_balanced_ = true;
++    manager.SetRendererBackgrounded(false);
++    manager.OnRAILModeChanged(RAILMode::kDefault);
++    manager.SetForegroundSourceParkingAllowed(true);
++  }
++  bool PenCompressionInFlight() {
++    return ParkableStringManager::Instance().pen_compression_budget_.occupied();
++  }
+   base::test::ScopedFeatureList scoped_feature_list_;
+   base::test::TaskEnvironment task_environment_;
+ };
+@@ -236,6 +246,53 @@ TEST_P(ParkableStringTest, CheckCompressedSize) {
+   EXPECT_EQ(kCompressedSize, parkable.Impl()->compressed_size());
+ }
+ 
++TEST_P(ParkableStringTest, PenIdleCompressionAndRestoration) {
++  EnablePenPolicy();
++  auto& manager = ParkableStringManager::Instance();
++  ParkableString parkable(MakeLargeString('a').ReleaseImpl());
++  task_environment_.FastForwardBy(base::Seconds(9));
++  EXPECT_FALSE(parkable.Impl()->is_parked());
++  task_environment_.FastForwardBy(base::Seconds(5));
++  EXPECT_TRUE(parkable.Impl()->is_parked());
++  EXPECT_FALSE(PenCompressionInFlight());
++  EXPECT_EQ(MakeLargeString('a'), parkable.ToString());
++  manager.SetForegroundSourceParkingAllowed(false);
++  task_environment_.FastForwardBy(base::Seconds(30));
++  EXPECT_FALSE(parkable.Impl()->is_parked());
++}
++
++TEST_P(ParkableStringTest, PenCriticalCannotBypassBudgetOrLock) {
++  EnablePenPolicy();
++  auto& manager = ParkableStringManager::Instance();
++  ParkableString parkable(MakeLargeString('a').ReleaseImpl());
++  parkable.Lock();
++  ASSERT_TRUE(manager.TryStartCompression());
++  ASSERT_FALSE(manager.TryStartCompression());
++  manager.OnMemoryPressure(base::MEMORY_PRESSURE_LEVEL_CRITICAL);
++  task_environment_.FastForwardBy(base::Seconds(14));
++  EXPECT_FALSE(parkable.Impl()->is_parked());
++  EXPECT_FALSE(parkable.Impl()->background_task_in_progress_for_testing());
++  manager.FinishCompression();
++  parkable.Unlock();
++  task_environment_.FastForwardBy(base::Seconds(6));
++  EXPECT_TRUE(parkable.Impl()->is_parked());
++  EXPECT_FALSE(PenCompressionInFlight());
++  EXPECT_EQ(MakeLargeString('a'), parkable.ToString());
++}
++
++TEST_P(ParkableStringTest, PenRenderingPausesNewCompression) {
++  EnablePenPolicy();
++  auto& manager = ParkableStringManager::Instance();
++  ParkableString parkable(MakeLargeString('a').ReleaseImpl());
++  for (int second = 0; second < 20; ++second) {
++    manager.NotifyRenderingActivity();
++    task_environment_.FastForwardBy(base::Seconds(1));
++  }
++  EXPECT_FALSE(parkable.Impl()->is_parked());
++  task_environment_.FastForwardBy(base::Seconds(6));
++  EXPECT_TRUE(parkable.Impl()->is_parked());
++}
++
+ TEST_P(ParkableStringTest, CompressThenToDiskYoungNoCompressedData) {
+   ParkableString parkable(MakeLargeString().ReleaseImpl());
+   EXPECT_TRUE(parkable.Impl()->Park(
+diff --git a/third_party/blink/renderer/platform/exported/pen_memory_policy.cc b/third_party/blink/renderer/platform/exported/pen_memory_policy.cc
+new file mode 100644
+index 0000000000..88b245ed27
+--- /dev/null
++++ b/third_party/blink/renderer/platform/exported/pen_memory_policy.cc
+@@ -0,0 +1,12 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license in LICENSE.
++#include "third_party/blink/public/platform/pen_memory_policy.h"
++#include "third_party/blink/renderer/platform/bindings/parkable_string_manager.h"
++namespace blink {
++void SetPenSourceParkingAllowed(bool allowed) {
++  ParkableStringManager::Instance().SetForegroundSourceParkingAllowed(allowed);
++}
++void ObservePenRenderingActivity(base::RepeatingCallback<void(bool)> callback) {
++  ParkableStringManager::Instance().SetRenderingActivityCallback(std::move(callback));
++}
++}
+diff --git a/third_party/blink/renderer/platform/scheduler/main_thread/main_thread_scheduler_impl.cc b/third_party/blink/renderer/platform/scheduler/main_thread/main_thread_scheduler_impl.cc
+index 6ff8280cbb..e9febb0bbe 100644
+--- a/third_party/blink/renderer/platform/scheduler/main_thread/main_thread_scheduler_impl.cc
++++ b/third_party/blink/renderer/platform/scheduler/main_thread/main_thread_scheduler_impl.cc
+@@ -3,6 +3,8 @@
+ // found in the LICENSE file.
+ 
+ #include "third_party/blink/renderer/platform/scheduler/main_thread/main_thread_scheduler_impl.h"
++#include "third_party/blink/renderer/platform/bindings/parkable_string_manager.h"
++#include "base/command_line.h"
+ 
+ #include <algorithm>
+ #include <memory>
+@@ -972,6 +974,10 @@ void MainThreadSchedulerImpl::RemoveTaskObserver(
+ }
+ 
+ void MainThreadSchedulerImpl::WillBeginFrame(const viz::BeginFrameArgs& args) {
++  static const bool pen_balanced = base::CommandLine::ForCurrentProcess()
++      ->GetSwitchValueASCII("pen-memory-policy") == "balanced";
++  if (pen_balanced)
++    ParkableStringManager::Instance().NotifyRenderingActivity();
+   TRACE_EVENT1(TRACE_DISABLED_BY_DEFAULT("renderer.scheduler"),
+                "MainThreadSchedulerImpl::WillBeginFrame", "args",
+                args.AsValue());

@@ -1,0 +1,117 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Capture frame ownership</title>
+<style>
+body{margin:0;background:#f3f5f8;color:#202124;font:16px sans-serif}
+button{box-sizing:border-box;margin:10px 8px;width:calc((100% - 32px)/2);max-width:160px;height:40px}
+iframe{position:absolute;left:12px;top:64px;width:calc(100% - 24px);height:140px;border:0;background:white}
+</style>
+<button id="audio">Microphone</button><button id="video">Camera</button><button id="frame">Remove frame</button>
+<script>
+const query=new URLSearchParams(location.search),child=query.get('child')==='1';
+const ordinary=query.get('ordinary')==='1',session=query.get('session');
+if(ordinary&&!/^[0-9a-f]{32}$/.test(session||''))throw Error('InvalidOrdinarySession');
+const parentOrigin='http://127.0.0.1:49153',childOrigin='http://localhost:49153';
+const state={ready:false,origin:location.origin,secure:isSecureContext,requests:[],
+  audioFrames:0,videoFrames:0,tracks:{},autoStopped:0,child:null,token:query.get('token')||'',error:'',
+  permissions:{microphone:'pending',camera:'pending'},permissionEvents:[],permissionError:''};
+let frame=null,source=null,context=null,processor=null,reader=null,guard=null,ticker=null,generation=0,pending=false;
+let sequence=0,lastTitle=-Infinity,lastStructure='';
+function rect(node){return node.getBoundingClientRect().toJSON();}
+function probe(){return {...state,requests:state.requests.map(row=>({...row})),tracks:{...state.tracks},
+  viewport:{width:innerWidth,height:innerHeight},
+  controls:{audio:rect(document.getElementById('audio')),video:rect(document.getElementById('video')),
+    frame:rect(document.getElementById('frame'))},frame:frame?rect(frame):null,frameAlive:!!frame?.isConnected};}
+window.captureFrameProbe=probe;
+function brief(value){if(!value)return null;const button=node=>[node.x,node.y,node.width,node.height];
+  return {origin:value.origin,secure:value.secure,a:value.audioFrames,f:value.videoFrames,
+    requests:value.requests,tracks:value.tracks,error:value.error,autoStopped:value.autoStopped,
+    view:[value.viewport.width,value.viewport.height],video:[value.dimensions?.width||0,value.dimensions?.height||0],
+    controls:Object.fromEntries(Object.entries(value.controls).map(([name,r])=>[name,button(r)]))};}
+function publish(){
+  if(child){parent.postMessage({kind:'capture-frame',token:state.token,value:probe()},parentOrigin);return;}
+  if(!ordinary)return;
+  const page=probe(),r=page.frame;
+  const value={v:1,s:session,token:state.token,alive:page.frameAlive,parent:brief(page),child:brief(state.child),
+    frame:r?[r.x,r.y,r.width,r.height]:null};
+  const structure=JSON.stringify(value,(key,item)=>key==='a'||key==='f'?undefined:item),now=Date.now();
+  if(structure===lastStructure&&now-lastTitle<1000)return;
+  lastStructure=structure;lastTitle=now;
+  document.title='PENFRAME1:'+JSON.stringify({...value,n:++sequence});
+}
+for(const name of ['microphone','camera'])navigator.permissions.query({name}).then(status=>{
+  state.permissions[name]=status.state;
+  status.onchange=()=>{
+    state.permissions[name]=status.state;
+    if(state.permissionEvents.length<16)state.permissionEvents.push({name,state:status.state});
+    publish();
+  };
+  publish();
+}).catch(error=>{state.permissionError=error.name;publish();});
+function dispose(){clearTimeout(guard);clearInterval(ticker);reader?.cancel().catch(()=>{});reader=null;
+  processor?.disconnect();processor=null;if(context&&context.state!=='closed')context.close().catch(()=>{});context=null;}
+function fail(name){state.error=name;pending=false;++generation;source?.getTracks().forEach(track=>track.stop());source=null;dispose();publish();}
+async function request(kind,event){
+  if(!event?.isTrusted||source||pending)return;
+  pending=true;const current=++generation;
+  const row={kind,trusted:true,activated:navigator.userActivation.isActive,outcome:'pending',error:''};
+  state.requests.push(row);state.audioFrames=state.videoFrames=0;state.tracks={};publish();
+  try{
+    const next=await navigator.mediaDevices.getUserMedia(kind==='audio'?{audio:{sampleRate:48000,channelCount:2,
+      echoCancellation:false,noiseSuppression:false,autoGainControl:false}}:{video:true});
+    if(current!==generation){next.getTracks().forEach(track=>track.stop());return;}
+    source=next;pending=false;row.outcome='live';
+    for(const track of next.getTracks()){
+      state.tracks[track.kind]=track.readyState;
+      track.onended=()=>{if(current!==generation)return;state.tracks[track.kind]=track.readyState;
+        if(next.getTracks().every(item=>item.readyState==='ended')){++generation;source=null;dispose();}publish();};
+    }
+    if(kind==='audio'){
+      context=new AudioContext({sampleRate:48000});await context.resume();if(current!==generation)return;
+      processor=context.createScriptProcessor(1024,2,1);
+      processor.onaudioprocess=event=>{if(current===generation)state.audioFrames+=event.inputBuffer.length;};
+      context.createMediaStreamSource(next).connect(processor);processor.connect(context.destination);
+    }else{
+      const video=next.getVideoTracks()[0];state.settings=video.getSettings();
+      reader=new MediaStreamTrackProcessor({track:video}).readable.getReader();const active=reader;let last=-Infinity;
+      (async()=>{try{while(current===generation){const {done,value}=await active.read();if(done)break;
+        try{if(current!==generation)continue;if(value.timestamp<=last)throw Error('InvalidVideoFrame');
+          last=value.timestamp;++state.videoFrames;
+          state.dimensions={width:value.displayWidth,height:value.displayHeight};
+        }finally{value.close();}
+      }}catch(error){if(current===generation)fail(error.message||error.name);}})();
+    }
+    guard=setTimeout(()=>{if(current===generation){++state.autoStopped;fail('GuardTimeout');}},30000);
+    ticker=setInterval(publish,250);publish();
+  }catch(error){if(current===generation){pending=false;row.error=error.name;
+    if(source){row.outcome='error';fail(error.message||error.name);}else{row.outcome='denied';publish();}}}
+}
+for(const kind of ['audio','video'])document.getElementById(kind).onclick=event=>request(kind,event);
+function mount(){
+  if(child||frame)return;
+  state.token=crypto.randomUUID().replaceAll('-','');state.child=null;
+  frame=document.createElement('iframe');frame.allow='camera '+childOrigin+'; microphone '+childOrigin;
+  frame.src=childOrigin+'/capture-frame.html?child=1&token='+state.token+
+    (ordinary?'&ordinary=1&session='+session:'');document.body.append(frame);
+  document.getElementById('frame').textContent='Remove frame';
+}
+document.getElementById('frame').onclick=event=>{
+  if(child||!event.isTrusted)return;
+  if(frame){frame.remove();frame=null;state.child=null;state.token='';document.getElementById('frame').textContent='Create frame';}
+  else mount();
+  publish();
+};
+if(child){
+  if(!/^[0-9a-f]{32}$/.test(state.token))throw Error('InvalidFrameToken');
+  document.getElementById('frame').hidden=true;
+  addEventListener('resize',publish);
+}else{
+  document.getElementById('video').hidden=true;
+  addEventListener('message',event=>{
+    if(event.source===frame?.contentWindow&&event.origin===childOrigin&&event.data?.kind==='capture-frame'&&
+       event.data.token===state.token&&event.data.value?.token===state.token){state.child=event.data.value;publish();}
+  });mount();
+}
+if(ordinary&&!child)addEventListener('resize',publish);
+state.ready=true;publish();
+</script>

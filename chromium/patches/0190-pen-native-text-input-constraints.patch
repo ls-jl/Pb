@@ -1,0 +1,233 @@
+diff --git a/content/browser/renderer_host/text_input_manager.cc b/content/browser/renderer_host/text_input_manager.cc
+index a6fd59db6f..94cb37efa2 100644
+--- a/content/browser/renderer_host/text_input_manager.cc
++++ b/content/browser/renderer_host/text_input_manager.cc
+@@ -14,11 +14,27 @@
+ #include "build/build_config.h"
+ #include "content/browser/renderer_host/render_widget_host_impl.h"
+ #include "content/browser/renderer_host/render_widget_host_view_base.h"
++#include "content/public/browser/pen_text_input_constraint.h"
++#include "content/public/browser/render_frame_host.h"
++#include "content/public/browser/web_contents.h"
+ #include "ui/gfx/geometry/rect.h"
+ #include "ui/gfx/range/range.h"
+ 
+ namespace content {
+ 
++std::optional<PenTextInputConstraint> GetPenTextInputConstraint(WebContents* contents) {
++  auto* frame = contents ? contents->GetFocusedFrame() : nullptr;
++  auto* view = contents ? contents->GetRenderWidgetHostView() : nullptr;
++  if (!frame || !view) return std::nullopt;
++  auto* manager = static_cast<RenderWidgetHostViewBase*>(view)->GetTextInputManager();
++  if (!manager || manager->GetActiveWidget() != frame->GetRenderWidgetHost()) return std::nullopt;
++  const auto* state = manager->GetTextInputState();
++  if (!state || state->node_id <= 0 || state->max_length < -1 ||
++      !state->focused_frame_token ||
++      *state->focused_frame_token != frame->GetFrameToken().value()) return std::nullopt;
++  return PenTextInputConstraint{frame->GetGlobalId(), state->node_id, state->max_length};
++}
++
+ namespace {
+ 
+ bool ShouldUpdateTextInputState(const ui::mojom::TextInputState& old_state,
+@@ -27,6 +43,8 @@ bool ShouldUpdateTextInputState(const ui::mojom::TextInputState& old_state,
+   return old_state.node_id != new_state.node_id ||
+          old_state.type != new_state.type || old_state.mode != new_state.mode ||
+          old_state.flags != new_state.flags ||
++         old_state.max_length != new_state.max_length ||
++         old_state.focused_frame_token != new_state.focused_frame_token ||
+          old_state.can_compose_inline != new_state.can_compose_inline;
+ #elif BUILDFLAG(IS_APPLE)
+   return old_state.type != new_state.type ||
+diff --git a/content/public/browser/BUILD.gn b/content/public/browser/BUILD.gn
+index bea40fd122..d1823e5f9a 100644
+--- a/content/public/browser/BUILD.gn
++++ b/content/public/browser/BUILD.gn
+@@ -304,6 +304,7 @@ source_set("browser_sources") {
+     "permission_controller.h",
+     "permission_controller_delegate.cc",
+     "permission_controller_delegate.h",
++    "pen_text_input_constraint.h",
+     "permission_descriptor_util.h",
+     "permission_request_description.cc",
+     "permission_request_description.h",
+diff --git a/content/public/browser/pen_text_input_constraint.h b/content/public/browser/pen_text_input_constraint.h
+new file mode 100644
+index 0000000000..224e7b35c8
+--- /dev/null
++++ b/content/public/browser/pen_text_input_constraint.h
+@@ -0,0 +1,20 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license in LICENSE.
++#ifndef CONTENT_PUBLIC_BROWSER_PEN_TEXT_INPUT_CONSTRAINT_H_
++#define CONTENT_PUBLIC_BROWSER_PEN_TEXT_INPUT_CONSTRAINT_H_
++
++#include <optional>
++#include "content/common/content_export.h"
++#include "content/public/browser/global_routing_id.h"
++
++namespace content {
++class WebContents;
++struct PenTextInputConstraint {
++  GlobalRenderFrameHostId frame;
++  int node_id;
++  int max_length;
++};
++// Owned snapshot from the focused widget; never retain TextInputManager data.
++CONTENT_EXPORT std::optional<PenTextInputConstraint> GetPenTextInputConstraint(WebContents*);
++}  // namespace content
++#endif
+diff --git a/third_party/blink/public/platform/web_text_input_info.h b/third_party/blink/public/platform/web_text_input_info.h
+index 51483b9f6e..e7715f22bd 100644
+--- a/third_party/blink/public/platform/web_text_input_info.h
++++ b/third_party/blink/public/platform/web_text_input_info.h
+@@ -28,6 +28,7 @@
+ 
+ #include <vector>
+ 
++#include "base/unguessable_token.h"
+ #include "third_party/blink/public/platform/web_common.h"
+ #include "third_party/blink/public/platform/web_string.h"
+ #include "third_party/blink/public/platform/web_text_input_mode.h"
+@@ -48,6 +49,12 @@ struct BLINK_PLATFORM_EXPORT WebTextInputInfo {
+   // Bitfield of WebTextInputFlags values.
+   int flags = kWebTextInputFlagNone;
+ 
++  // HTML maxlength in UTF-16 units; -1 for controls without this constraint.
++  int max_length = -1;
++
++  // The local frame owning this snapshot, including same-process iframes.
++  base::UnguessableToken focused_frame_token;
++
+   // The value of the currently focused input field.
+   WebString value;
+ 
+diff --git a/third_party/blink/renderer/core/editing/ime/input_method_controller.cc b/third_party/blink/renderer/core/editing/ime/input_method_controller.cc
+index 4fed237b66..40b9fc7e7c 100644
+--- a/third_party/blink/renderer/core/editing/ime/input_method_controller.cc
++++ b/third_party/blink/renderer/core/editing/ime/input_method_controller.cc
+@@ -1767,6 +1767,21 @@ WebTextInputInfo InputMethodController::TextInputInfo() const {
+   info.virtual_keyboard_policy = VirtualKeyboardPolicyOfFocusedElement();
+   info.type = TextInputType();
+   info.flags = TextInputFlags();
++  if (auto* control = DynamicTo<TextControlElement>(GetDocument().FocusedElement())) {
++    switch (info.type) {
++      case kWebTextInputTypeText:
++      case kWebTextInputTypePassword:
++      case kWebTextInputTypeSearch:
++      case kWebTextInputTypeEmail:
++      case kWebTextInputTypeTelephone:
++      case kWebTextInputTypeURL:
++      case kWebTextInputTypeTextArea:
++        info.max_length = control->maxLength();
++        break;
++      default:
++        break;
++    }
++  }
+   if (info.type == kWebTextInputTypeNone)
+     return info;
+ 
+diff --git a/third_party/blink/renderer/core/exported/web_input_method_controller_impl.cc b/third_party/blink/renderer/core/exported/web_input_method_controller_impl.cc
+index 03e45538b2..bbb544e53f 100644
+--- a/third_party/blink/renderer/core/exported/web_input_method_controller_impl.cc
++++ b/third_party/blink/renderer/core/exported/web_input_method_controller_impl.cc
+@@ -186,10 +186,11 @@ bool WebInputMethodControllerImpl::CommitText(
+ }
+ 
+ WebTextInputInfo WebInputMethodControllerImpl::TextInputInfo() {
+-  if (IsEditContextActive())
+-    return GetInputMethodController().GetActiveEditContext()->TextInputInfo();
+-
+-  return GetFrame()->GetInputMethodController().TextInputInfo();
++  WebTextInputInfo info = IsEditContextActive()
++      ? GetInputMethodController().GetActiveEditContext()->TextInputInfo()
++      : GetFrame()->GetInputMethodController().TextInputInfo();
++  info.focused_frame_token = GetFrame()->GetLocalFrameToken().value();
++  return info;
+ }
+ 
+ int WebInputMethodControllerImpl::ComputeWebTextInputNextPreviousFlags() {
+diff --git a/third_party/blink/renderer/core/html/forms/html_input_element.cc b/third_party/blink/renderer/core/html/forms/html_input_element.cc
+index 8ecc9999f0..084501245b 100644
+--- a/third_party/blink/renderer/core/html/forms/html_input_element.cc
++++ b/third_party/blink/renderer/core/html/forms/html_input_element.cc
+@@ -947,6 +947,8 @@ void HTMLInputElement::ParseAttribute(
+     PseudoStateChanged(CSSSelector::kPseudoDefault);
+   } else if (name == html_names::kMaxlengthAttr) {
+     SetNeedsValidityCheck();
++    if (GetDocument().FocusedElement() == this && GetDocument().View())
++      GetDocument().View()->ScheduleAnimation();
+   } else if (name == html_names::kMinlengthAttr) {
+     SetNeedsValidityCheck();
+   } else if (name == html_names::kSizeAttr) {
+diff --git a/third_party/blink/renderer/core/html/forms/html_text_area_element.cc b/third_party/blink/renderer/core/html/forms/html_text_area_element.cc
+index 23dc9c976e..35d5d559a5 100644
+--- a/third_party/blink/renderer/core/html/forms/html_text_area_element.cc
++++ b/third_party/blink/renderer/core/html/forms/html_text_area_element.cc
+@@ -45,6 +45,7 @@
+ #include "third_party/blink/renderer/core/events/drag_event.h"
+ #include "third_party/blink/renderer/core/events/mouse_event.h"
+ #include "third_party/blink/renderer/core/frame/local_frame.h"
++#include "third_party/blink/renderer/core/frame/local_frame_view.h"
+ #include "third_party/blink/renderer/core/frame/settings.h"
+ #include "third_party/blink/renderer/core/html/forms/form_controller.h"
+ #include "third_party/blink/renderer/core/html/forms/form_data.h"
+@@ -332,6 +333,8 @@ void HTMLTextAreaElement::ParseAttribute(
+   } else if (name == html_names::kMaxlengthAttr) {
+     UseCounter::Count(GetDocument(), WebFeature::kTextAreaMaxLength);
+     SetNeedsValidityCheck();
++    if (GetDocument().FocusedElement() == this && GetDocument().View())
++      GetDocument().View()->ScheduleAnimation();
+   } else if (name == html_names::kMinlengthAttr) {
+     UseCounter::Count(GetDocument(), WebFeature::kTextAreaMinLength);
+     SetNeedsValidityCheck();
+diff --git a/third_party/blink/renderer/platform/exported/web_text_input_info.cc b/third_party/blink/renderer/platform/exported/web_text_input_info.cc
+index a4b10d46ec..acd3309a1b 100644
+--- a/third_party/blink/renderer/platform/exported/web_text_input_info.cc
++++ b/third_party/blink/renderer/platform/exported/web_text_input_info.cc
+@@ -35,6 +35,8 @@ namespace blink {
+ bool WebTextInputInfo::Equals(const WebTextInputInfo& other) const {
+   return node_id == other.node_id && type == other.type &&
+          value == other.value && flags == other.flags &&
++         max_length == other.max_length &&
++         focused_frame_token == other.focused_frame_token &&
+          selection_start == other.selection_start &&
+          selection_end == other.selection_end &&
+          composition_start == other.composition_start &&
+diff --git a/third_party/blink/renderer/platform/widget/widget_base.cc b/third_party/blink/renderer/platform/widget/widget_base.cc
+index d560915ee8..ebe4b154ce 100644
+--- a/third_party/blink/renderer/platform/widget/widget_base.cc
++++ b/third_party/blink/renderer/platform/widget/widget_base.cc
+@@ -1256,6 +1256,9 @@ void WidgetBase::UpdateTextInputStateInternal(bool show_virtual_keyboard,
+     params->mode = new_mode;
+     params->action = new_info.action;
+     params->flags = new_info.flags;
++    params->max_length = new_info.max_length;
++    if (!new_info.focused_frame_token.is_empty())
++      params->focused_frame_token = new_info.focused_frame_token;
+     params->vk_policy = new_vk_policy;
+     params->last_vk_visibility_request = last_vk_visibility_request;
+     params->edit_context_control_bounds = control_bounds;
+diff --git a/ui/base/ime/mojom/text_input_state.mojom b/ui/base/ime/mojom/text_input_state.mojom
+index 1c5e06505f..0d0e593f91 100644
+--- a/ui/base/ime/mojom/text_input_state.mojom
++++ b/ui/base/ime/mojom/text_input_state.mojom
+@@ -6,6 +6,7 @@ module ui.mojom;
+ 
+ import "mojo/public/mojom/base/string16.mojom";
+ import "mojo/public/mojom/base/text_direction.mojom";
++import "mojo/public/mojom/base/unguessable_token.mojom";
+ import "ui/base/ime/mojom/ime_types.mojom";
+ import "ui/base/ime/mojom/virtual_keyboard_types.mojom";
+ import "ui/gfx/geometry/mojom/geometry.mojom";
+@@ -77,5 +78,8 @@ struct TextInputState {
+ 
+   // Information of ime text spans at the cursor position.
+   array<ImeTextSpanInfo> ime_text_spans_info;
+-};
+ 
++  // HTML maxlength in UTF-16 units. Number/contenteditable have no limit.
++  [MinVersion=1] int32 max_length = -1;
++  [MinVersion=1] mojo_base.mojom.UnguessableToken? focused_frame_token;
++};

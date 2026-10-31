@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""Exercise real route/resource checks with explicitly non-GRIT fixtures."""
+import copy
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from engine_license_profile import COUNTERPARTS, prepare_profile, relative_path, unique_object, validate_routes, verify_counterparts, verify_resource_scope
+
+
+class ProfileTests(unittest.TestCase):
+    def test_tab_navigation_profile_only_rebinds_the_reviewed_local_gn_source(self):
+        root=Path(__file__).resolve().parents[1]
+        old=json.loads((root/'licenses/engine-metadata-d309-memory-system.json').read_text())
+        new=json.loads((root/'licenses/engine-metadata-d309-tab-navigation.json').read_text())
+        self.assertEqual(set(old),set(new))
+        for key in old.keys()-{'source_files'}:self.assertEqual(old[key],new[key],key)
+        a,b=old['source_files'],new['source_files']
+        self.assertEqual(set(a),set(b))
+        self.assertEqual([key for key in a if a[key]!=b[key]],['pen_browser/BUILD.gn'])
+        self.assertEqual(b['pen_browser/BUILD.gn'],'5ef6ebdf0b394b5630ae4fd9e7721b3721f524387d88dbf7a79e34d677a2d369')
+
+    def test_session_restore_profile_only_binds_the_new_local_gn_source(self):
+        root=Path(__file__).resolve().parents[1]
+        old=json.loads((root/'licenses/engine-metadata-d309-tab-navigation.json').read_text())
+        new=json.loads((root/'licenses/engine-metadata-d309-session-restore.json').read_text())
+        self.assertEqual(set(old),set(new))
+        for key in old.keys()-{'source_files'}:self.assertEqual(old[key],new[key],key)
+        a,b=old['source_files'],new['source_files']
+        self.assertEqual(set(a),set(b))
+        self.assertEqual([key for key in a if a[key]!=b[key]],['pen_browser/BUILD.gn'])
+        self.assertEqual(b['pen_browser/BUILD.gn'],hashlib.sha256((root/'embedder/BUILD.gn').read_bytes()).hexdigest())
+
+    def setUp(self):
+        self.routes = {
+            'lss': dict(type='source_set', defines=['CRASHPAD_LSS_SOURCE_EXTERNAL'],
+                        sources=['//third_party/crashpad/crashpad/third_party/lss/lss.h']),
+            'zlib': dict(type='group', deps=['//third_party/zlib:zlib']),
+            'rust': dict(type='group', deps=['//third_party/rust/temporal_capi/v0_2:lib']),
+            'trace': dict(type='action', script='//third_party/catapult/tracing/bin/generate_about_tracing_contents'),
+        }
+
+    def test_routes_are_not_inferred_from_names(self):
+        validate_routes(self.routes)
+        for key, field, value in (('lss', 'defines', ['CRASHPAD_LSS_SOURCE_EMBEDDED']),
+                ('lss', 'sources', ['embedded-header']), ('zlib', 'type', 'static_library'),
+                ('rust', 'deps', ['//unreviewed:crate']), ('trace', 'script', '//foreign-generator')):
+            rows = copy.deepcopy(self.routes); rows[key][field] = value
+            with self.subTest(key=key, field=field), self.assertRaises(ValueError): validate_routes(rows)
+
+    def test_counterpart_coverage_uses_actual_notice_files_and_crate(self):
+        correction = dict(required_counterparts=copy.deepcopy(COUNTERPARTS))
+        components = [dict(directory='third_party/rust/temporal_capi/v0_2')]
+        files = dict.fromkeys(COUNTERPARTS['license_files'])
+        verify_counterparts(correction, components, files)
+        for missing in files:
+            with self.subTest(missing=missing), self.assertRaises(ValueError):
+                verify_counterparts(correction, components, {name: None for name in files if name != missing})
+        with self.assertRaises(ValueError): verify_counterparts(correction, [], files)
+
+    def test_paths_and_duplicate_profile_fields_fail_closed(self):
+        for path in ('../outside', '/absolute', 'a//b', 'a\\b', 'a\nb'):
+            with self.subTest(path=path), self.assertRaises(ValueError): relative_path(path)
+        with self.assertRaises(ValueError): unique_object([('revision', 'a'), ('revision', 'b')])
+
+    def resource_fixture(self):
+        temporary = tempfile.TemporaryDirectory(); self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        excluded = root / 'out/dictpen-arm64/gen/content/browser/tracing/tracing_resources.pak'
+        excluded.parent.mkdir(parents=True); excluded.write_bytes(b'not-a-real-grit-pack')
+        shipped = root / 'out/dictpen-arm64/pen_browser.pak'; shipped.write_bytes(b'fixture-shipping-pack')
+        scope = dict(excluded_pack=excluded.relative_to(root).as_posix(),
+            excluded_sha256=hashlib.sha256(excluded.read_bytes()).hexdigest(), excluded_ids=[10, 11],
+            shipping_paks={'pen_browser.pak': hashlib.sha256(shipped.read_bytes()).hexdigest()})
+        values = {str(excluded): SimpleNamespace(resources={10: b'trace-html', 11: b'trace-js'}),
+                  str(shipped): SimpleNamespace(resources={20: b'user-facing-content'})}
+        return root, {'resource_scope': scope}, values
+
+    def test_exclusion_requires_real_checked_pack_inventory(self):
+        root, profile, values = self.resource_fixture()
+        result = verify_resource_scope(root, profile, values.__getitem__)
+        self.assertTrue(result['complete'])
+        self.assertEqual(result['shipping_resource_counts'], {'pen_browser.pak': 1})
+
+    def test_shipped_id_or_content_under_another_id_is_not_excluded(self):
+        for resources in ({10: b'other-content'}, {21: b'trace-js'}):
+            root, profile, values = self.resource_fixture()
+            values[str(root / 'out/dictpen-arm64/pen_browser.pak')].resources = resources
+            with self.subTest(resources=resources), self.assertRaises(ValueError):
+                verify_resource_scope(root, profile, values.__getitem__)
+
+    def test_changed_packs_ids_or_unreviewed_extra_pack_are_refused(self):
+        for change in ('shipping', 'excluded', 'ids', 'extra'):
+            root, profile, values = self.resource_fixture()
+            if change in ('shipping', 'excluded'):
+                target = root / ('out/dictpen-arm64/pen_browser.pak' if change == 'shipping' else profile['resource_scope']['excluded_pack'])
+                target.write_bytes(b'changed bytes')
+            elif change == 'ids': profile['resource_scope']['excluded_ids'] = [10, 12]
+            else: profile['resource_scope']['shipping_paks']['another.pak'] = '0' * 64
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                verify_resource_scope(root, profile, values.__getitem__)
+
+    def full_fixture(self):
+        root, resources, values = self.resource_fixture()
+        data = json.loads((Path(__file__).resolve().parents[1] / 'licenses/engine-metadata-d309.json').read_text())
+        for name in data['source_files']:
+            path = root / name; path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('fixture source only: ' + name)
+            data['source_files'][name] = hashlib.sha256(path.read_bytes()).hexdigest()
+        data['resource_scope'] = resources['resource_scope']
+        path = root / 'profile.json'; path.write_text(json.dumps(data))
+        parser = SimpleNamespace(__file__=str(root / 'tools/grit/grit/format/data_pack.py'),
+                                 ReadDataPack=values.__getitem__)
+        def git(args, **kwargs):
+            checkout = Path(args[2])
+            return str(checkout) + '\n' if args[-1] == '--show-toplevel' else data['subrepositories'][checkout.relative_to(root).as_posix()] + '\n'
+        return root, path, data, parser, git
+
+    def test_real_prepare_binds_all_inputs_without_changing_source(self):
+        root, path, data, parser, git = self.full_fixture()
+        before = {name: (root / name).read_bytes() for name in data['source_files']}
+        with patch('engine_license_profile.subprocess.check_output', side_effect=git), \
+             patch('engine_license_profile.subprocess.run'), \
+             patch('engine_license_profile.describe_routes', return_value=self.routes), \
+             patch('engine_license_profile.importlib.import_module', return_value=parser):
+            overrides, record, scope = prepare_profile(root, path, '/fixture/gn', data['source_revision'])
+        self.assertEqual(set(overrides), set(data['resolutions']))
+        self.assertEqual(record['profile_sha256'], hashlib.sha256(path.read_bytes()).hexdigest())
+        self.assertTrue(scope['complete'])
+        self.assertTrue(all((root / name).read_bytes() == value for name, value in before.items()))
+
+    def test_changed_source_wrong_revision_or_new_proto_refused(self):
+        for change in ('source', 'revision', 'proto'):
+            root, path, data, _, git = self.full_fixture()
+            revision = data['source_revision']
+            if change == 'source': (root / 'LICENSE').write_text('unreviewed source')
+            elif change == 'revision': revision = 'b' * 40
+            else: (root / 'third_party/perfetto/protos/third_party/android/new.proto').write_text('unreviewed proto')
+            with patch('engine_license_profile.subprocess.check_output', side_effect=git), \
+                 patch('engine_license_profile.subprocess.run'), \
+                 patch('engine_license_profile.describe_routes', side_effect=AssertionError('No route query before source admission')):
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    prepare_profile(root, path, '/fixture/gn', revision)
+
+    def test_foreign_revision_dirty_checkout_and_unreviewed_exclusion_refused(self):
+        for change in ('git_revision', 'dirty', 'excluded'):
+            root, path, data, _, git = self.full_fixture()
+            if change == 'excluded':
+                data['resolutions']['third_party/crashpad/crashpad/third_party/lss']['metadata']['Shipped'] = 'no'
+                path.write_text(json.dumps(data))
+            def checked_git(args, **kwargs):
+                return '0' * 40 if change == 'git_revision' and args[-1] == 'HEAD' else git(args, **kwargs)
+            with patch('engine_license_profile.subprocess.check_output', side_effect=checked_git), \
+                 patch('engine_license_profile.subprocess.run', side_effect=
+                       subprocess.CalledProcessError(1, ['git', 'diff', '--quiet']) if change == 'dirty' else None), \
+                 patch('engine_license_profile.describe_routes', side_effect=AssertionError('Unadmitted source must not reach GN')):
+                with self.subTest(change=change), self.assertRaises(subprocess.CalledProcessError if change == 'dirty' else ValueError):
+                    prepare_profile(root, path, '/fixture/gn', data['source_revision'])
+
+
+if __name__ == '__main__': unittest.main()

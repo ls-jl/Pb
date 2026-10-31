@@ -1,0 +1,793 @@
+diff --git a/media/capture/mojom/video_capture_types.mojom b/media/capture/mojom/video_capture_types.mojom
+index 1b3b26278a..6bc3060705 100644
+--- a/media/capture/mojom/video_capture_types.mojom
++++ b/media/capture/mojom/video_capture_types.mojom
+@@ -88,6 +88,7 @@ enum VideoCaptureApi {
+   VIRTUAL_DEVICE,
+   UNKNOWN,
+   WEBRTC_LINUX_PIPEWIRE_SINGLE_PLANE,
++  LINUX_V4L2_MULTI_PLANE,
+ };
+ 
+ enum VideoCaptureTransportType {
+diff --git a/media/capture/mojom/video_capture_types_mojom_traits.cc b/media/capture/mojom/video_capture_types_mojom_traits.cc
+index 1aae0595e2..e57e43fb35 100644
+--- a/media/capture/mojom/video_capture_types_mojom_traits.cc
++++ b/media/capture/mojom/video_capture_types_mojom_traits.cc
+@@ -1592,6 +1592,8 @@ EnumTraits<media::mojom::VideoCaptureApi, media::VideoCaptureApi>::ToMojom(
+   switch (input) {
+     case media::VideoCaptureApi::LINUX_V4L2_SINGLE_PLANE:
+       return media::mojom::VideoCaptureApi::LINUX_V4L2_SINGLE_PLANE;
++    case media::VideoCaptureApi::LINUX_V4L2_MULTI_PLANE:
++      return media::mojom::VideoCaptureApi::LINUX_V4L2_MULTI_PLANE;
+     case media::VideoCaptureApi::WIN_MEDIA_FOUNDATION:
+       return media::mojom::VideoCaptureApi::WIN_MEDIA_FOUNDATION;
+     case media::VideoCaptureApi::WIN_MEDIA_FOUNDATION_SENSOR:
+@@ -1644,6 +1646,8 @@ EnumTraits<media::mojom::VideoCaptureApi, media::VideoCaptureApi>::FromMojom(
+   switch (input) {
+     case media::mojom::VideoCaptureApi::LINUX_V4L2_SINGLE_PLANE:
+       return media::VideoCaptureApi::LINUX_V4L2_SINGLE_PLANE;
++    case media::mojom::VideoCaptureApi::LINUX_V4L2_MULTI_PLANE:
++      return media::VideoCaptureApi::LINUX_V4L2_MULTI_PLANE;
+     case media::mojom::VideoCaptureApi::WIN_MEDIA_FOUNDATION:
+       return media::VideoCaptureApi::WIN_MEDIA_FOUNDATION;
+     case media::mojom::VideoCaptureApi::WIN_MEDIA_FOUNDATION_SENSOR:
+diff --git a/media/capture/video/linux/BUILD.gn b/media/capture/video/linux/BUILD.gn
+index 8f812f7236..8e7836fd60 100644
+--- a/media/capture/video/linux/BUILD.gn
++++ b/media/capture/video/linux/BUILD.gn
+@@ -10,6 +10,7 @@ source_set("linux") {
+   visibility = [
+     ":test_support",
+     ":unit_tests",
++    ":pen_camera_discovery_tests",
+     "//media/capture:capture_lib",
+   ]
+   defines = [ "CAPTURE_IMPLEMENTATION" ]
+@@ -18,6 +19,7 @@ source_set("linux") {
+     "scoped_v4l2_device_fd.h",
+     "v4l2_capture_delegate.cc",
+     "v4l2_capture_delegate.h",
++    "v4l2_capture_capabilities.h",
+     "v4l2_capture_device.h",
+     "v4l2_capture_device_impl.cc",
+     "v4l2_capture_device_impl.h",
+@@ -72,6 +74,17 @@ source_set("linux") {
+   ]
+ }
+ 
++executable("pen_camera_discovery_tests") {
++  testonly = true
++  sources = [ "v4l2_camera_discovery_unittest.cc" ]
++  deps = [
++    ":linux",
++    "//base",
++    "//base/test:test_support",
++    "//testing/gtest",
++  ]
++}
++
+ source_set("test_support") {
+   visibility = [
+     ":unit_tests",
+diff --git a/media/capture/video/linux/fake_v4l2_impl.cc b/media/capture/video/linux/fake_v4l2_impl.cc
+index 3103c23e12..f028cbc1ee 100644
+--- a/media/capture/video/linux/fake_v4l2_impl.cc
++++ b/media/capture/video/linux/fake_v4l2_impl.cc
+@@ -213,7 +213,7 @@ class FakeV4L2Impl::OpenedDevice {
+     cap->bus_info[0] = 0;
+     // Provide arbitrary version info
+     cap->version = KERNEL_VERSION(1, 0, 0);
+-    cap->capabilities = V4L2_CAP_VIDEO_CAPTURE;
++    cap->capabilities = V4L2_CAP_VIDEO_CAPTURE | V4L2_CAP_STREAMING;
+     UNSAFE_TODO(memset(cap->reserved, 0, sizeof(cap->reserved)));
+     return kSuccessReturnValue;
+   }
+diff --git a/media/capture/video/linux/v4l2_camera_discovery_unittest.cc b/media/capture/video/linux/v4l2_camera_discovery_unittest.cc
+new file mode 100644
+index 0000000000..d28c424deb
+--- /dev/null
++++ b/media/capture/video/linux/v4l2_camera_discovery_unittest.cc
+@@ -0,0 +1,229 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++#include "media/capture/video/linux/video_capture_device_factory_v4l2.h"
++#include "media/capture/video/linux/v4l2_capture_capabilities.h"
++#include <sys/mman.h>
++#include <algorithm>
++#include <cerrno>
++#include <cstdio>
++#include <set>
++#include "base/command_line.h"
++#include "base/functional/bind.h"
++#include "base/json/json_writer.h"
++#include "base/test/task_environment.h"
++#include "base/test/test_suite.h"
++#include "base/values.h"
++#include "media/capture/video/linux/v4l2_capture_device.h"
++#include "media/capture/video/linux/v4l2_capture_device_impl.h"
++#include "testing/gtest/include/gtest/gtest.h"
++
++namespace media {
++namespace {
++class Provider final : public VideoCaptureDeviceFactoryV4L2::DeviceProvider {
++ public:
++  explicit Provider(std::string path) : path_(std::move(path)) {}
++  void GetDeviceIds(std::vector<std::string>* ids) override { ids->push_back(path_); }
++  std::string GetDeviceModelId(const std::string&) override { return {}; }
++  std::string GetDeviceDisplayName(const std::string&) override { return {}; }
++ private:
++  std::string path_;
++};
++
++class MetadataDevice final : public V4L2CaptureDevice {
++ public:
++  MetadataDevice();
++  uint32_t global = V4L2_CAP_DEVICE_CAPS | V4L2_CAP_VIDEO_CAPTURE |
++                    V4L2_CAP_VIDEO_OUTPUT | V4L2_CAP_META_CAPTURE;
++  uint32_t node = V4L2_CAP_STREAMING | V4L2_CAP_VIDEO_CAPTURE_MPLANE;
++  uint32_t fourcc = V4L2_PIX_FMT_NV12;
++  uint32_t step = 2;
++  bool discrete = false, repeat = false, single_format_missing = false;
++  unsigned interrupts = 0, calls = 0, opens = 0, closes = 0;
++  bool writes = false;
++  std::set<int> requests;
++  int open(const char*, int flags) override {
++    EXPECT_EQ(flags & O_ACCMODE, O_RDONLY);
++    EXPECT_TRUE(flags & O_NONBLOCK); EXPECT_TRUE(flags & O_CLOEXEC);
++    ++opens; return 71;
++  }
++  int close(int fd) override { EXPECT_EQ(fd, 71); ++closes; return 0; }
++  bool QueueMatches(uint32_t queue) const {
++    const auto flags = global & V4L2_CAP_DEVICE_CAPS ? node : global;
++    return queue == V4L2_BUF_TYPE_VIDEO_CAPTURE
++               ? flags & V4L2_CAP_VIDEO_CAPTURE
++               : queue == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE &&
++                     (flags & V4L2_CAP_VIDEO_CAPTURE_MPLANE);
++  }
++  int ioctl(int fd, int request, void* argument) override {
++    EXPECT_EQ(fd, 71); ++calls; requests.insert(request);
++    if (interrupts) { --interrupts; errno = EINTR; return -1; }
++    switch (static_cast<uint32_t>(request)) {
++      case VIDIOC_QUERYCAP: {
++        auto& caps = *static_cast<v4l2_capability*>(argument);
++        caps.capabilities = global; caps.device_caps = node;
++        constexpr char name[] = "Metadata camera";
++        std::copy(std::begin(name), std::end(name), std::begin(caps.card));
++        return 0;
++      }
++      case VIDIOC_ENUM_FMT: {
++        auto& format = *static_cast<v4l2_fmtdesc*>(argument);
++        EXPECT_TRUE(QueueMatches(format.type));
++        if (single_format_missing && format.type == V4L2_BUF_TYPE_VIDEO_CAPTURE) break;
++        if (format.index && !repeat) break;
++        format.pixelformat = fourcc; return 0;
++      }
++      case VIDIOC_G_FMT: {
++        auto& format = *static_cast<v4l2_format*>(argument);
++        EXPECT_TRUE(QueueMatches(format.type));
++        if (format.type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE) {
++          format.fmt.pix_mp.width = 936; format.fmt.pix_mp.height = 702;
++          format.fmt.pix_mp.pixelformat = fourcc;
++        } else {
++          format.fmt.pix.width = 936; format.fmt.pix.height = 702;
++          format.fmt.pix.pixelformat = fourcc;
++        }
++        return 0;
++      }
++      case VIDIOC_ENUM_FRAMESIZES: {
++        auto& size = *static_cast<v4l2_frmsizeenum*>(argument);
++        EXPECT_EQ(size.pixel_format, fourcc);
++        if (size.index && !repeat) break;
++        if (discrete || repeat) {
++          size.type = V4L2_FRMSIZE_TYPE_DISCRETE;
++          size.discrete = {640, 480};
++        } else {
++          size.type = V4L2_FRMSIZE_TYPE_STEPWISE;
++          size.stepwise = {32, 960, step, 16, 720, step};
++        }
++        return 0;
++      }
++      case VIDIOC_ENUM_FRAMEINTERVALS: {
++        auto& interval = *static_cast<v4l2_frmivalenum*>(argument);
++        EXPECT_EQ(interval.pixel_format, fourcc);
++        EXPECT_GE(interval.width, 32u); EXPECT_LE(interval.width, 960u);
++        EXPECT_GE(interval.height, 16u); EXPECT_LE(interval.height, 720u);
++        if (interval.index && !repeat) break;
++        if (repeat) { interval.type = V4L2_FRMIVAL_TYPE_DISCRETE; interval.discrete = {1001, 30000}; }
++        else {
++          interval.type = V4L2_FRMIVAL_TYPE_CONTINUOUS;
++          interval.stepwise.min = {1001, 30000}; interval.stepwise.max = {1, 15};
++        }
++        return 0;
++      }
++      case VIDIOC_QUERYCTRL: break;
++      default: writes = true; ADD_FAILURE() << "Forbidden metadata ioctl: " << request;
++    }
++    errno = EINVAL; return -1;
++  }
++  void* mmap(void*, size_t, int, int, int, off_t) override {
++    writes = true; ADD_FAILURE() << "Discovery must not map pixels"; return MAP_FAILED;
++  }
++  int munmap(void*, size_t) override { writes = true; ADD_FAILURE(); return -1; }
++  int poll(pollfd*, unsigned, int) override { writes = true; ADD_FAILURE(); return -1; }
++ private:
++  ~MetadataDevice() override;
++};
++MetadataDevice::MetadataDevice() = default;
++MetadataDevice::~MetadataDevice() = default;
++
++class CameraDiscovery : public testing::Test {
++ public:
++  std::vector<VideoCaptureDeviceInfo> Query() {
++    VideoCaptureDeviceFactoryV4L2 factory(base::SingleThreadTaskRunner::GetCurrentDefault());
++    factory.SetV4L2EnvironmentForTesting(device, std::make_unique<Provider>("/dev/fake-camera"));
++    std::vector<VideoCaptureDeviceInfo> result;
++    factory.GetDevicesInfo(base::BindOnce([](std::vector<VideoCaptureDeviceInfo>* target,
++        std::vector<VideoCaptureDeviceInfo> value) { *target = std::move(value); }, &result));
++    EXPECT_EQ(device->opens, device->closes); EXPECT_FALSE(device->writes);
++    return result;
++  }
++  base::test::TaskEnvironment environment;
++  scoped_refptr<MetadataDevice> device = base::MakeRefCounted<MetadataDevice>();
++};
++
++TEST_F(CameraDiscovery, MPlaneNodeCapsOverrideAggregateOutputAndHonorStepGrid) {
++  const auto result = Query(); ASSERT_EQ(result.size(), 1u);
++  EXPECT_EQ(result[0].descriptor.capture_api, VideoCaptureApi::LINUX_V4L2_MULTI_PLANE);
++  EXPECT_STREQ(result[0].descriptor.GetCaptureApiTypeString(), "V4L2 MPLANE");
++  EXPECT_EQ(result[0].descriptor.display_name(), "Metadata camera");
++  ASSERT_FALSE(result[0].supported_formats.empty());
++  bool current = false;
++  std::set<std::pair<int,int>> sizes;
++  for (const auto& format : result[0].supported_formats) {
++    EXPECT_EQ(format.pixel_format, PIXEL_FORMAT_NV12);
++    EXPECT_NEAR(format.frame_rate, 30000.f / 1001, .001f);
++    auto w = format.frame_size.width(), h = format.frame_size.height();
++    EXPECT_EQ((w - 32) % 2, 0); EXPECT_EQ((h - 16) % 2, 0);
++    EXPECT_GE(w, 32); EXPECT_LE(w, 960); EXPECT_GE(h, 16); EXPECT_LE(h, 720);
++    EXPECT_TRUE(sizes.emplace(w, h).second); current |= w == 936 && h == 702;
++  }
++  EXPECT_TRUE(current);
++}
++TEST_F(CameraDiscovery, SinglePlaneLegacyCapabilitiesStillEnumerate) {
++  device->global = V4L2_CAP_VIDEO_CAPTURE | V4L2_CAP_STREAMING; device->discrete = true;
++  const auto result = Query(); ASSERT_EQ(result.size(), 1u);
++  EXPECT_EQ(result[0].descriptor.capture_api, VideoCaptureApi::LINUX_V4L2_SINGLE_PLANE);
++  ASSERT_EQ(result[0].supported_formats.size(), 1u);
++  EXPECT_EQ(result[0].supported_formats[0].frame_size.width(), 640);
++  EXPECT_EQ(result[0].supported_formats[0].frame_size.height(), 480);
++}
++TEST_F(CameraDiscovery, DualQueueFallsBackOnlyWhenSinglePlaneFormatsAreUnusable) {
++  device->node |= V4L2_CAP_VIDEO_CAPTURE;
++  auto result = Query(); ASSERT_EQ(result.size(), 1u);
++  EXPECT_EQ(result[0].descriptor.capture_api, VideoCaptureApi::LINUX_V4L2_SINGLE_PLANE);
++  device->single_format_missing = true;
++  result = Query(); ASSERT_EQ(result.size(), 1u);
++  EXPECT_EQ(result[0].descriptor.capture_api, VideoCaptureApi::LINUX_V4L2_MULTI_PLANE);
++}
++TEST_F(CameraDiscovery, RejectMetadataOutputMissingStreamingAndUnknownFormats) {
++  const std::array<uint32_t, 3> unsupported = {V4L2_CAP_META_CAPTURE | V4L2_CAP_STREAMING,
++      V4L2_CAP_VIDEO_CAPTURE_MPLANE | V4L2_CAP_VIDEO_OUTPUT_MPLANE | V4L2_CAP_STREAMING,
++      V4L2_CAP_VIDEO_CAPTURE_MPLANE};
++  for (uint32_t caps : unsupported) {
++    device->node = caps; EXPECT_TRUE(Query().empty());
++  }
++  device->node = V4L2_CAP_VIDEO_CAPTURE_MPLANE | V4L2_CAP_STREAMING;
++  device->fourcc = V4L2_PIX_FMT_GREY; EXPECT_TRUE(Query().empty());
++}
++TEST_F(CameraDiscovery, InvalidStepDoesNotInventFormats) { device->step = 0; EXPECT_TRUE(Query().empty()); }
++TEST_F(CameraDiscovery, InterruptAndRepeatingMetadataAreBounded) {
++  device->interrupts = 10; EXPECT_TRUE(Query().empty()); EXPECT_EQ(device->calls, 4u);
++  device->interrupts = 0; device->calls = 0; device->repeat = true;
++  Query(); EXPECT_LE(device->calls, 4096u);
++}
++
++TEST(CameraMetadataHardware, ReadOnly) {
++  const auto path = base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII("query-device");
++  if (path.empty()) GTEST_SKIP() << "Explicit isolated metadata query only";
++  ASSERT_TRUE(path.starts_with("/dev/video"));
++  ASSERT_LE(path.size(), 16u);
++  ASSERT_FALSE(path.substr(10).empty());
++  for (char byte : path.substr(10)) ASSERT_TRUE(byte >= '0' && byte <= '9');
++  base::test::TaskEnvironment environment;
++  VideoCaptureDeviceFactoryV4L2 factory(base::SingleThreadTaskRunner::GetCurrentDefault());
++  factory.SetV4L2EnvironmentForTesting(base::MakeRefCounted<V4L2CaptureDeviceImpl>(),
++      std::make_unique<Provider>(path));
++  base::ListValue devices;
++  factory.GetDevicesInfo(base::BindOnce([](base::ListValue* devices,
++      std::vector<VideoCaptureDeviceInfo> infos) {
++    for (const auto& info : infos) {
++      base::DictValue row; row.Set("device", info.descriptor.device_id);
++      row.Set("api", info.descriptor.GetCaptureApiTypeString());
++      base::ListValue formats;
++      for (const auto& format : info.supported_formats) {
++        base::DictValue entry; entry.Set("width", format.frame_size.width());
++        entry.Set("height", format.frame_size.height()); entry.Set("fps", format.frame_rate);
++        entry.Set("pixel_format", static_cast<int>(format.pixel_format)); formats.Append(std::move(entry));
++      }
++      row.Set("formats", std::move(formats)); devices->Append(std::move(row));
++    }
++  }, &devices));
++  auto json = base::WriteJson(devices); ASSERT_TRUE(json);
++  std::printf("PEN_CAMERA_METADATA %s\n", json->c_str());
++  EXPECT_FALSE(devices.empty());
++}
++}  // namespace
++}  // namespace media
++
++int main(int argc, char** argv) { base::TestSuite suite(argc, argv); return suite.Run(); }
+diff --git a/media/capture/video/linux/v4l2_capture_capabilities.h b/media/capture/video/linux/v4l2_capture_capabilities.h
+new file mode 100644
+index 0000000000..3861840fcc
+--- /dev/null
++++ b/media/capture/video/linux/v4l2_capture_capabilities.h
+@@ -0,0 +1,125 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#ifndef MEDIA_CAPTURE_VIDEO_LINUX_V4L2_CAPTURE_CAPABILITIES_H_
++#define MEDIA_CAPTURE_VIDEO_LINUX_V4L2_CAPTURE_CAPABILITIES_H_
++
++#include <linux/videodev2.h>
++#include <algorithm>
++#include <array>
++#include <cstdint>
++#include <optional>
++#include <vector>
++
++namespace media {
++
++inline uint32_t V4L2CaptureFlags(const v4l2_capability& capability) {
++  return capability.capabilities & V4L2_CAP_DEVICE_CAPS
++                             ? capability.device_caps
++                             : capability.capabilities;
++}
++inline std::optional<v4l2_buf_type> V4L2CaptureQueue(
++    const v4l2_capability& capability) {
++  const uint32_t flags = V4L2CaptureFlags(capability);
++  if (flags & (V4L2_CAP_VIDEO_OUTPUT | V4L2_CAP_VIDEO_OUTPUT_MPLANE |
++               V4L2_CAP_VIDEO_M2M | V4L2_CAP_VIDEO_M2M_MPLANE))
++    return std::nullopt;
++  if (!(flags & V4L2_CAP_STREAMING))
++    return std::nullopt;
++  if (flags & V4L2_CAP_VIDEO_CAPTURE)
++    return V4L2_BUF_TYPE_VIDEO_CAPTURE;
++  if (flags & V4L2_CAP_VIDEO_CAPTURE_MPLANE)
++    return V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
++  return std::nullopt;
++}
++
++struct V4L2CaptureSize {
++  uint32_t width = 0;
++  uint32_t height = 0;
++  bool operator==(const V4L2CaptureSize& other) const {
++    return width == other.width && height == other.height;
++  }
++};
++
++inline bool V4L2CaptureSizeValid(V4L2CaptureSize size) {
++  // Bound potential raw-frame allocations on the low-memory target. This is
++  // an admitted backend limit, not a claim about the sensor's maximum size.
++  return size.width && size.height && size.width <= 8192 &&
++         size.height <= 8192 &&
++         uint64_t{size.width} * size.height <= 16 * 1024 * 1024;
++}
++
++inline std::vector<V4L2CaptureSize> V4L2CaptureSizes(
++    const v4l2_frmsizeenum& frame,
++    std::optional<V4L2CaptureSize> current = std::nullopt) {
++  std::vector<V4L2CaptureSize> result;
++  auto add = [&](V4L2CaptureSize size) {
++    if (V4L2CaptureSizeValid(size) &&
++        std::find(result.begin(), result.end(), size) == result.end())
++      result.push_back(size);
++  };
++  if (frame.type == V4L2_FRMSIZE_TYPE_DISCRETE) {
++    add({frame.discrete.width, frame.discrete.height});
++    return result;
++  }
++  if (frame.type != V4L2_FRMSIZE_TYPE_STEPWISE &&
++      frame.type != V4L2_FRMSIZE_TYPE_CONTINUOUS)
++    return result;
++  const auto& range = frame.stepwise;
++  const bool continuous = frame.type == V4L2_FRMSIZE_TYPE_CONTINUOUS;
++  const uint32_t xstep = continuous ? 1 : range.step_width;
++  const uint32_t ystep = continuous ? 1 : range.step_height;
++  if (!range.min_width || !range.min_height || !xstep || !ystep ||
++      range.min_width > range.max_width || range.min_height > range.max_height)
++    return result;
++  auto align = [](uint32_t value, uint32_t minimum, uint32_t maximum,
++                  uint32_t step) {
++    value = std::clamp(value, minimum, maximum);
++    return minimum + (value - minimum) / step * step;
++  };
++  auto candidate = [&](V4L2CaptureSize size) {
++    add({align(size.width, range.min_width, range.max_width, xstep),
++         align(size.height, range.min_height, range.max_height, ystep)});
++  };
++  candidate({range.min_width, range.min_height});
++  if (current)
++    candidate(*current);
++  constexpr std::array<V4L2CaptureSize, 8> common = {{{320, 240},
++      {640, 480}, {960, 720}, {1280, 720}, {1920, 1080}, {2560, 1440},
++      {3840, 2160}, {4096, 2160}}};
++  for (auto size : common)
++    candidate(size);
++  candidate({range.max_width, range.max_height});
++  return result;
++}
++
++inline std::optional<float> V4L2CaptureFrameRate(
++    const v4l2_frmivalenum& frame) {
++  v4l2_fract interval{};
++  if (frame.type == V4L2_FRMIVAL_TYPE_DISCRETE) {
++    interval = frame.discrete;
++  } else if (frame.type == V4L2_FRMIVAL_TYPE_STEPWISE ||
++             frame.type == V4L2_FRMIVAL_TYPE_CONTINUOUS) {
++    const auto& range = frame.stepwise;
++    if (!range.min.numerator || !range.min.denominator ||
++        !range.max.numerator || !range.max.denominator ||
++        uint64_t{range.min.numerator} * range.max.denominator >
++            uint64_t{range.max.numerator} * range.min.denominator ||
++        (frame.type == V4L2_FRMIVAL_TYPE_STEPWISE &&
++         (!range.step.numerator || !range.step.denominator)))
++      return std::nullopt;
++    // The minimum advertised interval is a guaranteed endpoint. Do not invent
++    // intermediate rates that might miss a rational stepwise lattice.
++    interval = range.min;
++  } else {
++    return std::nullopt;
++  }
++  if (!interval.numerator || !interval.denominator)
++    return std::nullopt;
++  const float rate = static_cast<float>(interval.denominator) / interval.numerator;
++  return rate > 0 && rate <= 240 ? std::optional<float>(rate) : std::nullopt;
++}
++
++}  // namespace media
++#endif
+diff --git a/media/capture/video/linux/v4l2_capture_delegate.cc b/media/capture/video/linux/v4l2_capture_delegate.cc
+index b62e371823..10946fc4ed 100644
+--- a/media/capture/video/linux/v4l2_capture_delegate.cc
++++ b/media/capture/video/linux/v4l2_capture_delegate.cc
+@@ -82,6 +82,8 @@ struct {
+ } constexpr kSupportedFormatsAndPlanarity[] = {
+     {V4L2_PIX_FMT_YUV420, PIXEL_FORMAT_I420, 1},
+     {V4L2_PIX_FMT_NV12, PIXEL_FORMAT_NV12, 1},
++    {V4L2_PIX_FMT_NV12M, PIXEL_FORMAT_NV12, 2},
++    {V4L2_PIX_FMT_YUV420M, PIXEL_FORMAT_I420, 3},
+     {V4L2_PIX_FMT_Y16, PIXEL_FORMAT_Y16, 1},
+     {V4L2_PIX_FMT_Z16, PIXEL_FORMAT_Y16, 1},
+     {V4L2_PIX_FMT_INVZ, PIXEL_FORMAT_Y16, 1},
+diff --git a/media/capture/video/linux/video_capture_device_factory_linux.cc b/media/capture/video/linux/video_capture_device_factory_linux.cc
+index 145c675e4a..ac82fe9cee 100644
+--- a/media/capture/video/linux/video_capture_device_factory_linux.cc
++++ b/media/capture/video/linux/video_capture_device_factory_linux.cc
+@@ -35,8 +35,8 @@ VideoCaptureErrorOrDevice VideoCaptureDeviceFactoryLinux::CreateDevice(
+     return webrtc_factory_->CreateDevice(device_descriptor);
+   }
+ #endif  // defined(WEBRTC_USE_PIPEWIRE)
+-  if (device_descriptor.capture_api ==
+-      VideoCaptureApi::LINUX_V4L2_SINGLE_PLANE) {
++  if (device_descriptor.capture_api == VideoCaptureApi::LINUX_V4L2_SINGLE_PLANE ||
++      device_descriptor.capture_api == VideoCaptureApi::LINUX_V4L2_MULTI_PLANE) {
+     return factory_->CreateDevice(device_descriptor);
+   }
+   return VideoCaptureErrorOrDevice(
+diff --git a/media/capture/video/linux/video_capture_device_factory_v4l2.cc b/media/capture/video/linux/video_capture_device_factory_v4l2.cc
+index cce76fbfa0..8634db965a 100644
+--- a/media/capture/video/linux/video_capture_device_factory_v4l2.cc
++++ b/media/capture/video/linux/video_capture_device_factory_v4l2.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "media/capture/video/linux/video_capture_device_factory_v4l2.h"
++#include "media/capture/video/linux/v4l2_capture_capabilities.h"
+ 
+ #include <errno.h>
+ #include <fcntl.h>
+@@ -148,7 +149,7 @@ VideoCaptureErrorOrDevice VideoCaptureDeviceFactoryV4L2::CreateDevice(
+   // allocates the camera.
+   ScopedV4L2DeviceFD fd(
+       v4l2_.get(),
+-      HANDLE_EINTR(v4l2_->open(device_descriptor.device_id.c_str(), O_RDONLY)));
++      HANDLE_EINTR(v4l2_->open(device_descriptor.device_id.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC)));
+   if (!fd.is_valid()) {
+     DLOG(ERROR) << "Cannot open device";
+     return VideoCaptureErrorOrDevice(
+@@ -164,42 +165,45 @@ void VideoCaptureDeviceFactoryV4L2::GetDevicesInfo(
+   std::vector<VideoCaptureDeviceInfo> devices_info;
+   std::vector<std::string> filepaths;
+   device_provider_->GetDeviceIds(&filepaths);
++  probe_budget_ = 4096;
++  unsigned visited = 0;
+   for (auto& unique_id : filepaths) {
++    if (visited++ == 64 || !probe_budget_)
++      break;
+     const ScopedV4L2DeviceFD fd(
+-        v4l2_.get(), HANDLE_EINTR(v4l2_->open(unique_id.c_str(), O_RDONLY)));
++        v4l2_.get(), HANDLE_EINTR(v4l2_->open(unique_id.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC)));
+     if (!fd.is_valid()) {
+       DLOG(ERROR) << "Couldn't open " << unique_id;
+       continue;
+     }
+-    // Test if this is a V4L2CaptureDevice capture device and if it has at least
+-    // one supported capture format. Devices that have capture and output
+-    // capabilities at the same time are memory-to-memory and are skipped, see
+-    // http://crbug.com/139356.
+-    // In theory, checking for CAPTURE/OUTPUT in caps.capabilities should only
+-    // be done if V4L2_CAP_DEVICE_CAPS is not set. However, this was not done
+-    // in the past and it is unclear if it breaks with existing devices. And if
+-    // a device is accepted incorrectly then it will not have any usable
+-    // formats and is skipped anyways.
+-    v4l2_capability cap;
+-    if ((DoIoctl(fd.get(), VIDIOC_QUERYCAP, &cap) == 0) &&
+-        ((cap.capabilities & V4L2_CAP_VIDEO_CAPTURE &&
+-          !(cap.capabilities & V4L2_CAP_VIDEO_OUTPUT)) ||
+-         (cap.capabilities & V4L2_CAP_DEVICE_CAPS &&
+-          cap.device_caps & V4L2_CAP_VIDEO_CAPTURE &&
+-          !(cap.device_caps & V4L2_CAP_VIDEO_OUTPUT))) &&
+-        HasUsableFormats(fd.get(), cap.capabilities)) {
++    // Prefer node-specific capabilities: ISP aggregate flags can also describe
++    // output/metadata endpoints on other nodes belonging to the same device.
++    v4l2_capability cap = {};
++    if (DoIoctl(fd.get(), VIDIOC_QUERYCAP, &cap) != 0)
++      continue;
++    auto queue = V4L2CaptureQueue(cap);
++    if (queue && !HasUsableFormats(fd.get(), *queue)) {
++      if (*queue == V4L2_BUF_TYPE_VIDEO_CAPTURE &&
++          (V4L2CaptureFlags(cap) & V4L2_CAP_VIDEO_CAPTURE_MPLANE) &&
++          HasUsableFormats(fd.get(), V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE))
++        queue = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
++      else
++        queue.reset();
++    }
++    if (queue) {
+       const std::string model_id =
+           device_provider_->GetDeviceModelId(unique_id);
+       std::string display_name =
+           device_provider_->GetDeviceDisplayName(unique_id);
+       if (display_name.empty()) {
+-        display_name = reinterpret_cast<char*>(cap.card);
++        display_name.assign(std::begin(cap.card),
++                            std::find(std::begin(cap.card), std::end(cap.card), 0));
+       }
+ 
+       VideoFacingMode facing_mode = VideoFacingMode::MEDIA_VIDEO_FACING_NONE;
+ 
+       VideoCaptureFormats supported_formats;
+-      GetSupportedFormatsForV4L2BufferType(fd.get(), &supported_formats);
++      GetSupportedFormatsForV4L2BufferType(fd.get(), *queue, &supported_formats);
+       if (supported_formats.empty()) {
+         DVLOG(1) << "No supported formats: " << unique_id;
+         continue;
+@@ -207,7 +211,10 @@ void VideoCaptureDeviceFactoryV4L2::GetDevicesInfo(
+ 
+       devices_info.emplace_back(VideoCaptureDeviceDescriptor(
+           display_name, unique_id, model_id,
+-          VideoCaptureApi::LINUX_V4L2_SINGLE_PLANE, GetControlSupport(fd.get()),
++          *queue == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE
++              ? VideoCaptureApi::LINUX_V4L2_MULTI_PLANE
++              : VideoCaptureApi::LINUX_V4L2_SINGLE_PLANE,
++          GetControlSupport(fd.get()),
+           VideoCaptureTransportType::OTHER_TRANSPORT, facing_mode));
+ 
+       devices_info.back().supported_formats = std::move(supported_formats);
+@@ -217,12 +224,24 @@ void VideoCaptureDeviceFactoryV4L2::GetDevicesInfo(
+   // This is required for some applications that rely on the stable ordering of
+   // devices.
+   std::sort(devices_info.begin(), devices_info.end(), CompareCaptureDevices);
++  if (!probe_budget_)
++    LOG(WARNING) << "V4L2 discovery reached its metadata ioctl budget";
+ 
+   std::move(callback).Run(std::move(devices_info));
+ }
+ 
+ int VideoCaptureDeviceFactoryV4L2::DoIoctl(int fd, int request, void* argp) {
+-  return HANDLE_EINTR(v4l2_->ioctl(fd, request, argp));
++  for (unsigned attempt = 0; attempt < 4; ++attempt) {
++    if (!probe_budget_) {
++      errno = E2BIG;
++      return -1;
++    }
++    --probe_budget_;
++    int result = v4l2_->ioctl(fd, request, argp);
++    if (result >= 0 || errno != EINTR)
++      return result;
++  }
++  return -1;
+ }
+ 
+ // Check if the video capture device supports pan, tilt and zoom controls.
+@@ -244,16 +263,15 @@ bool VideoCaptureDeviceFactoryV4L2::GetControlSupport(int fd, int control_id) {
+ }
+ 
+ bool VideoCaptureDeviceFactoryV4L2::HasUsableFormats(int fd,
+-                                                     uint32_t capabilities) {
+-  if (!(capabilities & V4L2_CAP_VIDEO_CAPTURE)) {
+-    return false;
+-  }
+-
++                                                     uint32_t buffer_type) {
+   const std::vector<uint32_t>& usable_fourccs =
+       VideoCaptureDeviceLinux::GetListOfUsableFourCCs(false);
+   v4l2_fmtdesc fmtdesc = {};
+-  fmtdesc.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+-  for (; DoIoctl(fd, VIDIOC_ENUM_FMT, &fmtdesc) == 0; ++fmtdesc.index) {
++  fmtdesc.type = buffer_type;
++  for (unsigned index = 0; index < 64; ++index) {
++    fmtdesc.index = index;
++    if (DoIoctl(fd, VIDIOC_ENUM_FMT, &fmtdesc) != 0 || fmtdesc.index != index)
++      break;
+     if (std::ranges::contains(usable_fourccs, fmtdesc.pixelformat)) {
+       return true;
+     }
+@@ -274,20 +292,16 @@ std::vector<float> VideoCaptureDeviceFactoryV4L2::GetFrameRateList(
+   frame_interval.pixel_format = fourcc;
+   frame_interval.width = width;
+   frame_interval.height = height;
+-  for (; DoIoctl(fd, VIDIOC_ENUM_FRAMEINTERVALS, &frame_interval) == 0;
+-       ++frame_interval.index) {
+-    if (frame_interval.type == V4L2_FRMIVAL_TYPE_DISCRETE) {
+-      if (frame_interval.discrete.numerator != 0) {
+-        frame_rates.push_back(
+-            frame_interval.discrete.denominator /
+-            static_cast<float>(frame_interval.discrete.numerator));
+-      }
+-    } else if (frame_interval.type == V4L2_FRMIVAL_TYPE_CONTINUOUS ||
+-               frame_interval.type == V4L2_FRMIVAL_TYPE_STEPWISE) {
+-      // TODO(mcasas): see http://crbug.com/249953, support these devices.
+-      NOTIMPLEMENTED_LOG_ONCE();
++  for (unsigned index = 0; index < 128; ++index) {
++    frame_interval.index = index;
++    if (DoIoctl(fd, VIDIOC_ENUM_FRAMEINTERVALS, &frame_interval) != 0 ||
++        frame_interval.index != index)
++      break;
++    if (auto rate = V4L2CaptureFrameRate(frame_interval);
++        rate && std::find(frame_rates.begin(), frame_rates.end(), *rate) == frame_rates.end())
++      frame_rates.push_back(*rate);
++    if (frame_interval.type != V4L2_FRMIVAL_TYPE_DISCRETE)
+       break;
+-    }
+   }
+   // Some devices, e.g. Kinect, do not enumerate any frame rates, see
+   // http://crbug.com/412284. Set their frame_rate to zero.
+@@ -299,10 +313,27 @@ std::vector<float> VideoCaptureDeviceFactoryV4L2::GetFrameRateList(
+ 
+ void VideoCaptureDeviceFactoryV4L2::GetSupportedFormatsForV4L2BufferType(
+     int fd,
++    uint32_t buffer_type,
+     VideoCaptureFormats* supported_formats) {
+   v4l2_fmtdesc v4l2_format = {};
+-  v4l2_format.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+-  for (; DoIoctl(fd, VIDIOC_ENUM_FMT, &v4l2_format) == 0; ++v4l2_format.index) {
++  v4l2_format.type = buffer_type;
++  struct v4l2_format current_format = {};
++  current_format.type = buffer_type;
++  std::optional<V4L2CaptureSize> current;
++  uint32_t current_fourcc = 0;
++  if (DoIoctl(fd, VIDIOC_G_FMT, &current_format) == 0) {
++    if (buffer_type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE) {
++      current = V4L2CaptureSize{current_format.fmt.pix_mp.width, current_format.fmt.pix_mp.height};
++      current_fourcc = current_format.fmt.pix_mp.pixelformat;
++    } else {
++      current = V4L2CaptureSize{current_format.fmt.pix.width, current_format.fmt.pix.height};
++      current_fourcc = current_format.fmt.pix.pixelformat;
++    }
++  }
++  for (unsigned format_index = 0; format_index < 64; ++format_index) {
++    v4l2_format.index = format_index;
++    if (DoIoctl(fd, VIDIOC_ENUM_FMT, &v4l2_format) != 0 || v4l2_format.index != format_index)
++      break;
+     VideoCaptureFormat supported_format;
+     supported_format.pixel_format =
+         VideoCaptureDeviceLinux::V4l2FourCcToChromiumPixelFormat(
+@@ -314,26 +345,21 @@ void VideoCaptureDeviceFactoryV4L2::GetSupportedFormatsForV4L2BufferType(
+ 
+     v4l2_frmsizeenum frame_size = {};
+     frame_size.pixel_format = v4l2_format.pixelformat;
+-    for (; DoIoctl(fd, VIDIOC_ENUM_FRAMESIZES, &frame_size) == 0;
+-         ++frame_size.index) {
+-      if (frame_size.type == V4L2_FRMSIZE_TYPE_DISCRETE) {
+-        supported_format.frame_size.SetSize(frame_size.discrete.width,
+-                                            frame_size.discrete.height);
+-      } else if (frame_size.type == V4L2_FRMSIZE_TYPE_STEPWISE ||
+-                 frame_size.type == V4L2_FRMSIZE_TYPE_CONTINUOUS) {
+-        // TODO(mcasas): see http://crbug.com/249953, support these devices.
+-        NOTIMPLEMENTED_LOG_ONCE();
+-        continue;
+-      }
+-
+-      const std::vector<float> frame_rates = GetFrameRateList(
+-          fd, v4l2_format.pixelformat, frame_size.discrete.width,
+-          frame_size.discrete.height);
+-      for (const auto& frame_rate : frame_rates) {
+-        supported_format.frame_rate = frame_rate;
+-        supported_formats->push_back(supported_format);
+-        DVLOG(1) << VideoCaptureFormat::ToString(supported_format);
++    for (unsigned size_index = 0; size_index < 128; ++size_index) {
++      frame_size.index = size_index;
++      if (DoIoctl(fd, VIDIOC_ENUM_FRAMESIZES, &frame_size) != 0 || frame_size.index != size_index)
++        break;
++      for (auto size : V4L2CaptureSizes(frame_size, current_fourcc == v4l2_format.pixelformat
++                                                      ? current : std::nullopt)) {
++        supported_format.frame_size.SetSize(size.width, size.height);
++        for (float rate : GetFrameRateList(fd, v4l2_format.pixelformat, size.width, size.height)) {
++          supported_format.frame_rate = rate;
++          if (std::find(supported_formats->begin(), supported_formats->end(), supported_format) == supported_formats->end())
++            supported_formats->push_back(supported_format);
++        }
+       }
++      if (frame_size.type != V4L2_FRMSIZE_TYPE_DISCRETE)
++        break;
+     }
+   }
+ }
+diff --git a/media/capture/video/linux/video_capture_device_factory_v4l2.h b/media/capture/video/linux/video_capture_device_factory_v4l2.h
+index 50eb938e9b..69fde9fc50 100644
+--- a/media/capture/video/linux/video_capture_device_factory_v4l2.h
++++ b/media/capture/video/linux/video_capture_device_factory_v4l2.h
+@@ -56,18 +56,20 @@ class CAPTURE_EXPORT VideoCaptureDeviceFactoryV4L2
+ 
+   VideoCaptureControlSupport GetControlSupport(int fd);
+   bool GetControlSupport(int fd, int control_id);
+-  bool HasUsableFormats(int fd, uint32_t capabilities);
++  bool HasUsableFormats(int fd, uint32_t buffer_type);
+   std::vector<float> GetFrameRateList(int fd,
+                                       uint32_t fourcc,
+                                       uint32_t width,
+                                       uint32_t height);
+   void GetSupportedFormatsForV4L2BufferType(
+       int fd,
++      uint32_t buffer_type,
+       VideoCaptureFormats* supported_formats);
+ 
+   scoped_refptr<V4L2CaptureDevice> v4l2_;
+   std::unique_ptr<DeviceProvider> device_provider_;
+   scoped_refptr<base::SingleThreadTaskRunner> ui_task_runner_;
++  unsigned probe_budget_ = 0;
+ };
+ 
+ }  // namespace media
+diff --git a/media/capture/video/video_capture_device_descriptor.cc b/media/capture/video/video_capture_device_descriptor.cc
+index c619e994b0..3ede03bfa1 100644
+--- a/media/capture/video/video_capture_device_descriptor.cc
++++ b/media/capture/video/video_capture_device_descriptor.cc
+@@ -80,6 +80,8 @@ const char* VideoCaptureDeviceDescriptor::GetCaptureApiTypeString() const {
+   switch (capture_api) {
+     case VideoCaptureApi::LINUX_V4L2_SINGLE_PLANE:
+       return "V4L2 SPLANE";
++    case VideoCaptureApi::LINUX_V4L2_MULTI_PLANE:
++      return "V4L2 MPLANE";
+     case VideoCaptureApi::WIN_MEDIA_FOUNDATION:
+       return "Media Foundation";
+     case VideoCaptureApi::WIN_MEDIA_FOUNDATION_SENSOR:
+diff --git a/media/capture/video/video_capture_device_descriptor.h b/media/capture/video/video_capture_device_descriptor.h
+index a88b93b795..929071f1b1 100644
+--- a/media/capture/video/video_capture_device_descriptor.h
++++ b/media/capture/video/video_capture_device_descriptor.h
+@@ -33,7 +33,8 @@ enum class VideoCaptureApi {
+   FUCHSIA_CAMERA3 = 11,
+   VIRTUAL_DEVICE = 12,
+   WEBRTC_LINUX_PIPEWIRE_SINGLE_PLANE = 13,
+-  kMaxValue = WEBRTC_LINUX_PIPEWIRE_SINGLE_PLANE,
++  LINUX_V4L2_MULTI_PLANE = 14,
++  kMaxValue = LINUX_V4L2_MULTI_PLANE,
+ };
+ 
+ // Represents capture device's support for different controls.
+diff --git a/tools/metrics/histograms/metadata/media/enums.xml b/tools/metrics/histograms/metadata/media/enums.xml
+index 0e33314e83..453cb6efad 100644
+--- a/tools/metrics/histograms/metadata/media/enums.xml
++++ b/tools/metrics/histograms/metadata/media/enums.xml
+@@ -2473,6 +2473,7 @@ chromium-metrics-reviews@google.com.
+   <int value="13" label="LINUX_WEBRTC_SINGLE_PLANE">
+     LINUX_WEBRTC_SINGLE_PLANE
+   </int>
++  <int value="14" label="LINUX_V4L2_MULTI_PLANE">LINUX_V4L2_MULTI_PLANE</int>
+ </enum>
+ 
+ <enum name="VideoCaptureError">

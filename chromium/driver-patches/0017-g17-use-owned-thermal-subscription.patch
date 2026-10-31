@@ -1,0 +1,236 @@
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_devfreq.c
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_devfreq.c
+@@ -49,12 +49,14 @@
+ 
+ static struct devfreq_simple_ondemand_data ondemand_data;
+ 
++#ifndef PEN_GPU_STOCK_OWNED_THERMAL
+ static const struct monitor_dev_profile mali_mdevp = {
+ 	.type = MONITOR_TPYE_DEV,
+ 	.low_temp_adjust = rockchip_monitor_dev_low_temp_adjust,
+ 	.high_temp_adjust = rockchip_monitor_dev_high_temp_adjust,
+ 	.update_volt = rockchip_monitor_check_rate_volt,
+ };
++#endif
+ 
+ /**
+  * get_voltage() - Get the voltage value corresponding to the nominal frequency
+@@ -889,7 +891,9 @@
+ 		goto opp_notifier_failed;
+ 	}
+ 
++#ifndef PEN_GPU_STOCK_OWNED_THERMAL
+ 	kbase_platform_rk_monitor_register(kbdev, &mali_mdevp);
++#endif
+ #if IS_ENABLED(CONFIG_DEVFREQ_THERMAL)
+ 	of_property_read_u32(kbdev->dev->of_node, "dynamic-power-coefficient",
+ 			     (u32 *)&kbase_dcp->dyn_power_coeff);
+@@ -954,7 +958,9 @@
+ cooling_reg_failed:
+ 	kbase_ipa_term(kbdev);
+ ipa_init_failed:
++#ifndef PEN_GPU_STOCK_OWNED_THERMAL
+ 	kbase_platform_rk_monitor_unregister(kbdev);
++#endif
+ 	devfreq_unregister_opp_notifier(kbdev->dev, kbdev->devfreq);
+ #endif /* CONFIG_DEVFREQ_THERMAL */
+ 
+@@ -982,7 +988,9 @@
+ 	int err;
+ 
+ 	dev_dbg(kbdev->dev, "Term Mali devfreq\n");
++#ifndef PEN_GPU_STOCK_OWNED_THERMAL
+ 	kbase_platform_rk_monitor_unregister(kbdev);
++#endif
+ 
+ #if IS_ENABLED(CONFIG_DEVFREQ_THERMAL)
+ 	if (kbdev->devfreq_cooling)
+--- a/drivers/gpu/arm/bifrost/mali_kbase_core_linux.c
++++ b/drivers/gpu/arm/bifrost/mali_kbase_core_linux.c
+@@ -95,6 +95,9 @@
+ #include "pen_mali_pm.h"
+ #ifdef PEN_GPU_STOCK_OWNED_RESOURCES
+ #include "pen_mali_resources.h"
++#ifdef PEN_GPU_STOCK_OWNED_THERMAL
++#include "pen_gpu_thermal.h"
++#endif
+ #endif
+ #endif
+ #if defined(PEN_GPU_STOCK_GUARDED_BINDING) && !defined(PEN_GPU_STOCK_OWNED_BOOTSTRAP)
+@@ -5673,8 +5676,14 @@
+ 	/* Devfreq uses hardware counters, so must be initialized after it. */
+ 	int err = kbase_devfreq_init(kbdev);
+ 
++#ifdef PEN_GPU_STOCK_OWNED_THERMAL
++	if (err)
++		dev_err(kbdev->dev, "Required devfreq initialization failed=%d\n", err);
++	return err;
++#else
+ 	if (err)
+ 		dev_err(kbdev->dev, "Continuing without devfreq\n");
++#endif
+ #endif /* CONFIG_MALI_BIFROST_DEVFREQ */
+ 	return 0;
+ }
+@@ -5814,6 +5823,13 @@
+ 	if (!kbdev)
+ 		return -ENODEV;
+ 
++#ifdef PEN_GPU_STOCK_OWNED_THERMAL
++	/* Freezable temperature work has not thawed yet; validate before GPU jobs. */
++	pm_error = kbase_pen_thermal_refresh(kbdev);
++	if (pm_error)
++		return pm_error;
++#endif
++
+ #ifdef KBASE_PM_RUNTIME
+ 	if (kbdev->is_runtime_resumed) {
+ 		if (kbdev->pm.backend.callback_power_runtime_on)
+@@ -6021,6 +6037,9 @@
+ #ifdef PEN_GPU_STOCK_OWNED_BOOTSTRAP
+ /* 2026-10-26: own calibrated preparation before the bus attaches a PM domain. */
+ static struct pen_gpu_opps *pen_power_policy;
++#ifdef PEN_GPU_STOCK_OWNED_THERMAL
++static struct pen_gpu_thermal *pen_power_thermal;
++#endif
+ static struct pen_gpu_domain *pen_power_domain;
+ 
+ #ifdef PEN_GPU_STOCK_OWNED_PM
+@@ -6030,16 +6049,34 @@
+ 	struct platform_device *pdev = READ_ONCE(pen_platform_device);
+ 	struct pen_gpu_domain *selected_domain = READ_ONCE(pen_power_domain);
+ 	struct pen_gpu_opps *selected_policy = READ_ONCE(pen_power_policy);
++#ifdef PEN_GPU_STOCK_OWNED_THERMAL
++	int thermal_error;
++#endif
+ 
+ 	if (!kbdev || !domain || !policy)
+ 		return -EINVAL;
+ 	if (!pdev || kbdev->dev != &pdev->dev || !selected_domain ||
+ 	    !selected_policy || !READ_ONCE(pen_platform_admitted))
+ 		return -ESHUTDOWN;
++#ifdef PEN_GPU_STOCK_OWNED_THERMAL
++	thermal_error = pen_gpu_thermal_error(READ_ONCE(pen_power_thermal));
++	if (thermal_error)
++		return thermal_error;
++#endif
+ 	*domain = selected_domain;
+ 	*policy = selected_policy;
+ 	return 0;
+ }
++#ifdef PEN_GPU_STOCK_OWNED_THERMAL
++int kbase_pen_thermal_refresh(struct kbase_device *kbdev)
++{
++	struct pen_gpu_domain *domain;
++	struct pen_gpu_opps *policy;
++	int error = kbase_pen_power_context(kbdev, &domain, &policy);
++
++	return error ? error : pen_gpu_thermal_refresh(pen_power_thermal);
++}
++#endif
+ #endif
+ 
+ static int kbase_pen_power_prepare(void)
+@@ -6065,6 +6102,17 @@
+ 		pen_power_domain = NULL;
+ 		return error;
+ 	}
++#ifdef PEN_GPU_STOCK_OWNED_THERMAL
++	pen_power_thermal = pen_gpu_thermal_get(&pen_platform_device->dev, pen_power_domain, pen_power_policy);
++	if (IS_ERR(pen_power_thermal)) {
++		error = PTR_ERR(pen_power_thermal);
++		pen_power_thermal = NULL;
++		return error;
++	}
++	error = pen_gpu_opps_snapshot(pen_power_policy, &snapshot);
++	if (error)
++		return error;
++#endif
+ 	error = pen_gpu_domain_prepare(pen_power_domain);
+ 	if (!error)
+ 		error = pen_gpu_domain_get_status(pen_power_domain, &status);
+@@ -6084,10 +6132,18 @@
+ #ifdef PEN_GPU_STOCK_GUARDED_BINDING
+ 	int ended;
+ 
++#ifdef PEN_GPU_STOCK_OWNED_THERMAL
++	/* Do not hold the device release lease while joining notifier/work. */
++	pen_gpu_thermal_stop(pen_power_thermal);
++#endif
++
+ 	if (pen_platform_admitted) {
+ 		error = pen_platform_begin(pen_platform_device, pen_platform_trial);
+ 		if (error) {
+ 			/* No physical or OPP teardown when the device may be foreign. */
++#ifdef PEN_GPU_STOCK_OWNED_THERMAL
++			pen_gpu_thermal_abort(&pen_power_thermal, error);
++#endif
+ 			if (pen_power_domain) {
+ 				pen_gpu_domain_abort(pen_power_domain, error);
+ 				pen_gpu_domain_put(&pen_power_domain);
+@@ -6107,6 +6163,11 @@
+ 		if (!error)
+ 			error = returned;
+ 	}
++#ifdef PEN_GPU_STOCK_OWNED_THERMAL
++	returned = pen_gpu_thermal_put(&pen_power_thermal);
++	if (!error)
++		error = returned;
++#endif
+ 	returned = pen_gpu_opps_put(&pen_power_policy);
+ 	if (!error)
+ 		error = returned;
+@@ -6295,6 +6356,9 @@
+ #ifdef PEN_GPU_STOCK_PLATFORM_HANDOFF
+ 	if (!ret && !kbase_pen_platform_bound()) {
+ 		/* register success does not imply that the real Mali probe succeeded. */
++#ifdef PEN_GPU_STOCK_OWNED_THERMAL
++		pen_gpu_thermal_stop(pen_power_thermal);
++#endif
+ 		platform_driver_unregister(&kbase_platform_driver);
+ 		ret = -ENODEV;
+ 	}
+@@ -6313,6 +6377,9 @@
+ 
+ static void __exit kbase_driver_exit(void)
+ {
++#ifdef PEN_GPU_STOCK_OWNED_THERMAL
++	pen_gpu_thermal_stop(pen_power_thermal);
++#endif
+ 	platform_driver_unregister(&kbase_platform_driver);
+ #ifdef PEN_GPU_STOCK_PLATFORM_HANDOFF
+ 	kbase_pen_platform_release();
+--- a/drivers/gpu/arm/bifrost/platform/rk/mali_kbase_config_rk.c
++++ b/drivers/gpu/arm/bifrost/platform/rk/mali_kbase_config_rk.c
+@@ -145,6 +145,7 @@
+ 
+ /*---------------------------------------------------------------------------*/
+ 
++#ifndef PEN_GPU_STOCK_OWNED_THERMAL
+ void kbase_platform_rk_monitor_lock(struct kbase_device *kbdev,
+ 				  struct kbase_rk_monitor_guard *guard)
+ {
+@@ -228,6 +229,7 @@
+ 	platform->monitor_profile = NULL;
+ 	mutex_unlock(&platform->monitor_publish_lock);
+ }
++#endif
+ 
+ static void rk_pm_power_off_locked(struct kbase_device *kbdev,
+ 				   struct rk_context *platform)
+@@ -798,6 +800,7 @@
+ 	device_remove_file(dev, &dev_attr_utilisation);
+ }
+ 
++#ifndef PEN_GPU_STOCK_OWNED_THERMAL
+ static int rk3588_gpu_get_soc_info(struct device *dev, struct device_node *np,
+ 			       int *bin, int *process)
+ {
+@@ -914,6 +917,7 @@
+ 	return rockchip_init_opp_table(kbdev->dev, &kbdev->opp_info,
+ 				       "gpu_leakage", "mali");
+ }
++#endif
+ 
+ int kbase_platform_rk_enable_regulator(struct kbase_device *kbdev)
+ {

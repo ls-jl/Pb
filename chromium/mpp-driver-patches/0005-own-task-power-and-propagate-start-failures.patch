@@ -1,0 +1,434 @@
+From: Pen Browser contributors
+Subject: [PATCH] mpp: own task power references and return terminal failures
+
+Serialize task-owned PM/clock leases. Propagate start failures through the
+worker and normal/slice GET paths without reading uninitialized results.
+Keep START-owned work until its completion path and retain unknown retirement
+owners rather than freeing their task. Clear a successfully reset timeout's
+stale current-task pointer before returning queue references.
+
+This is the isolated encoder target, not a stock decoder patch. Internal power
+helpers change signatures only in this aggregate. Actual reset/clock-rate
+backends, IRQ/DMA quiescence, quarantine recovery, full ABI and hardware load
+remain separate gates. Original Rockchip notices are retained.
+
+diff --git a/drivers/video/rockchip/mpp/mpp_common.c b/drivers/video/rockchip/mpp/mpp_common.c
+index 0dd585b..2c5845d 100644
+--- a/drivers/video/rockchip/mpp/mpp_common.c
++++ b/drivers/video/rockchip/mpp/mpp_common.c
+@@ -194,32 +194,75 @@ mpp_taskqueue_trigger_work(struct mpp_dev *mpp)
+ 	kthread_queue_work(&mpp->queue->worker, &mpp->work);
+ }
+ 
+-int mpp_power_on(struct mpp_dev *mpp)
++int mpp_power_on(struct mpp_dev *mpp, struct mpp_task *task)
+ {
+-	pm_runtime_get_sync(mpp->dev);
+-	pm_stay_awake(mpp->dev);
++	int ret, state, cleanup_ret;
++
++	if (!task || !mpp->hw_ops->clk_on || !mpp->hw_ops->clk_off)
++		return -EINVAL;
++	state = atomic_cmpxchg(&mpp->power_state, MPP_POWER_OFF,
++			       MPP_POWER_TRANSITION);
++	if (state != MPP_POWER_OFF)
++		return state == MPP_POWER_FAILED ? -EIO : -EBUSY;
+ 
+-	if (mpp->hw_ops->clk_on)
+-		mpp->hw_ops->clk_on(mpp);
++	ret = pm_runtime_get_sync(mpp->dev);
++	if (ret < 0) {
++		pm_runtime_put_noidle(mpp->dev);
++		atomic_xchg(&mpp->power_state, MPP_POWER_OFF);
++		return ret;
++	}
++	ret = mpp->hw_ops->clk_on(mpp);
++	if (ret) {
++		cleanup_ret = pm_runtime_put_sync_suspend(mpp->dev);
++		atomic_xchg(&mpp->power_state, cleanup_ret < 0 ?
++			    MPP_POWER_FAILED : MPP_POWER_OFF);
++		if (cleanup_ret < 0)
++			dev_err(mpp->dev, "activation unwind failed: %d\n", cleanup_ret);
++		return ret < 0 ? ret : -EIO;
++	}
+ 
++	pm_stay_awake(mpp->dev);
++	WRITE_ONCE(mpp->power_owner, task);
++	atomic_xchg(&mpp->power_state, MPP_POWER_ON);
+ 	return 0;
+ }
+ 
+-int mpp_power_off(struct mpp_dev *mpp)
++int mpp_power_off(struct mpp_dev *mpp, struct mpp_task *task)
+ {
+-	if (mpp->hw_ops->clk_off)
+-		mpp->hw_ops->clk_off(mpp);
++	int ret, state;
++
++	state = atomic_cmpxchg(&mpp->power_state, MPP_POWER_ON,
++			       MPP_POWER_TRANSITION);
++	if (state != MPP_POWER_ON)
++		return state == MPP_POWER_OFF ? -EALREADY :
++		       state == MPP_POWER_FAILED ? -EIO : -EBUSY;
++	/* Check after acquiring the state: a late old task cannot win an ABA. */
++	if (!task || READ_ONCE(mpp->power_owner) != task) {
++		atomic_xchg(&mpp->power_state, MPP_POWER_ON);
++		return -ESTALE;
++	}
++	ret = mpp->hw_ops->clk_off(mpp);
++	if (ret) {
++		/* Unknown clock retirement keeps the PM owner and its queue ref. */
++		dev_err(mpp->dev, "clock retirement failed: %d\n", ret);
++		atomic_xchg(&mpp->power_state, MPP_POWER_FAILED);
++		return ret < 0 ? ret : -EIO;
++	}
+ 
+ 	pm_relax(mpp->dev);
+ 	if (mpp_taskqueue_get_pending_task(mpp->queue) ||
+ 	    mpp_taskqueue_get_running_task(mpp->queue)) {
+ 		pm_runtime_mark_last_busy(mpp->dev);
+-		pm_runtime_put_autosuspend(mpp->dev);
++		ret = pm_runtime_put_autosuspend(mpp->dev);
+ 	} else {
+-		pm_runtime_put_sync_suspend(mpp->dev);
++		ret = pm_runtime_put_sync_suspend(mpp->dev);
+ 	}
+ 
+-	return 0;
++	WRITE_ONCE(mpp->power_owner, NULL);
++	if (ret < 0)
++		dev_err(mpp->dev, "runtime retirement failed: %d\n", ret);
++	atomic_xchg(&mpp->power_state, ret < 0 ? MPP_POWER_FAILED : MPP_POWER_OFF);
++	return ret < 0 ? ret : 0;
+ }
+ 
+ static void task_msgs_reset(struct mpp_task_msgs *msgs)
+@@ -547,6 +590,7 @@ void mpp_free_task(struct kref *ref)
+ 
+ static void mpp_task_timeout_work(struct work_struct *work_s)
+ {
++	int ret;
+ 	struct mpp_dev *mpp;
+ 	struct mpp_session *session;
+ 	struct mpp_task *task = container_of(to_delayed_work(work_s),
+@@ -585,16 +629,28 @@ static void mpp_task_timeout_work(struct work_struct *work_s)
+ 
+ 	/* hardware maybe dead, reset it */
+ 	mpp_reset_up_read(mpp->reset_group);
+-	mpp_dev_reset(mpp);
+-	mpp_power_off(mpp);
++	ret = mpp_dev_reset(mpp);
++	if (ret) {
++		WRITE_ONCE(task->error, ret < 0 ? ret : -EIO);
++		atomic_xchg(&mpp->power_state, MPP_POWER_FAILED);
++	} else {
++		if (READ_ONCE(mpp->cur_task) == task)
++			WRITE_ONCE(mpp->cur_task, NULL);
++		mpp_iommu_dev_deactivate(mpp->iommu_info, mpp);
++		mpp_power_off(mpp, task);
++	}
+ 
+ 	set_bit(TASK_STATE_TIMEOUT, &task->state);
++	if (!READ_ONCE(task->error))
++		WRITE_ONCE(task->error, -ETIMEDOUT);
++	smp_mb__before_atomic();
+ 	set_bit(TASK_STATE_DONE, &task->state);
+ 	/* Wake up the GET thread */
+ 	wake_up(&task->wait);
+ 
+ 	/* remove task from taskqueue running list */
+-	mpp_taskqueue_pop_running(mpp->queue, task);
++	if (READ_ONCE(mpp->power_owner) != task)
++		mpp_taskqueue_pop_running(mpp->queue, task);
+ 
+ 	/* enable core irq */
+ 	enable_irq(mpp->irq);
+@@ -797,9 +853,12 @@ static int mpp_task_run(struct mpp_dev *mpp,
+ 			struct mpp_task *task)
+ {
+ 	int ret;
++	bool reset_locked = false, iommu_active = false;
+ 	u32 timing_en;
+ 
+ 	mpp_debug_enter();
++	if (!mpp->dev_ops->run)
++		return -EOPNOTSUPP;
+ 
+ 	timing_en = mpp->srv->timing_en;
+ 	if (timing_en) {
+@@ -827,28 +886,54 @@ static int mpp_task_run(struct mpp_dev *mpp,
+ 	ret = mpp_iommu_attach(mpp->iommu_info);
+ 	if (ret) {
+ 		dev_err(mpp->dev, "mpp_iommu_attach failed\n");
+-		return -ENODATA;
++		return ret;
+ 	}
+ 
+-	mpp_power_on(mpp);
++	ret = mpp_power_on(mpp, task);
++	if (ret)
++		return ret;
+ 	mpp_debug_func(DEBUG_TASK_INFO, "pid %d run %s\n",
+ 		       task->session->pid, dev_name(mpp->dev));
+ 
+-	if (mpp->auto_freq_en && mpp->hw_ops->set_freq)
+-		mpp->hw_ops->set_freq(mpp, task);
++	if (mpp->auto_freq_en && mpp->hw_ops->set_freq) {
++		ret = mpp->hw_ops->set_freq(mpp, task);
++		if (ret)
++			goto failed;
++	}
+ 	/*
+ 	 * TODO: Lock the reader locker of the device resource lock here,
+ 	 * release at the finish operation
+ 	 */
+ 	mpp_reset_down_read(mpp->reset_group);
++	reset_locked = true;
+ 
+-	mpp_iommu_dev_activate(mpp->iommu_info, mpp);
+-	if (mpp->dev_ops->run)
+-		mpp->dev_ops->run(mpp, task);
++	ret = mpp_iommu_dev_activate(mpp->iommu_info, mpp);
++	if (ret)
++		goto failed;
++	iommu_active = true;
++	ret = mpp->dev_ops->run(mpp, task);
++	if (ret) {
++		/* START owns timeout/DMA retirement; never unwind it as pre-start. */
++		if (test_bit(TASK_STATE_START, &task->state)) {
++			WRITE_ONCE(task->error, ret < 0 ? ret : -EIO);
++			atomic_inc(&mpp->reset_request);
++			return 0;
++		}
++		goto failed;
++	}
+ 
+ 	mpp_debug_leave();
+ 
+ 	return 0;
++
++failed:
++	if (iommu_active)
++		mpp_iommu_dev_deactivate(mpp->iommu_info, mpp);
++	if (reset_locked)
++		mpp_reset_up_read(mpp->reset_group);
++	/* A failed cleanup remains latched; retain its queue owner if needed. */
++	mpp_power_off(mpp, task);
++	return ret < 0 ? ret : -EIO;
+ }
+ 
+ static void mpp_task_worker_default(struct kthread_work *work_s)
+@@ -897,10 +982,21 @@ again:
+ 		atomic_inc(&task_mpp->task_count);
+ 		mpp_taskqueue_pending_to_run(queue, task);
+ 		set_bit(TASK_STATE_RUNNING, &task->state);
+-		if (mpp_task_run(task_mpp, task))
+-			mpp_taskqueue_pop_running(queue, task);
+-		else
+-			goto again;
++		{
++			int ret = mpp_task_run(task_mpp, task);
++
++			if (ret) {
++				WRITE_ONCE(task->error, ret < 0 ? ret : -EIO);
++				set_bit(TASK_STATE_HANDLE, &task->state);
++				smp_mb__before_atomic();
++				set_bit(TASK_STATE_DONE, &task->state);
++				wake_up(&task->wait);
++				if (READ_ONCE(task_mpp->power_owner) == task)
++					goto done;
++				mpp_taskqueue_pop_running(queue, task);
++			}
++		}
++		goto again;
+ 	}
+ 
+ done:
+@@ -926,7 +1022,8 @@ static int mpp_wait_result_default(struct mpp_session *session,
+ 				 test_bit(TASK_STATE_DONE, &task->state),
+ 				 msecs_to_jiffies(MPP_WAIT_TIMEOUT_DELAY));
+ 	if (ret > 0) {
+-		if (mpp->dev_ops->result)
++		ret = mpp_task_get_error(task);
++		if (!ret && mpp->dev_ops->result)
+ 			ret = mpp->dev_ops->result(mpp, task, msgs);
+ 	} else {
+ 		atomic_inc(&task->abort_request);
+@@ -1955,6 +2052,7 @@ int mpp_task_init(struct mpp_session *session, struct mpp_task *task)
+ 	INIT_LIST_HEAD(&task->queue_link);
+ 	INIT_LIST_HEAD(&task->mem_region_list);
+ 	task->state = 0;
++	task->error = 0;
+ 	task->mem_count = 0;
+ 	task->session = session;
+ 
+@@ -1966,15 +2064,33 @@ int mpp_task_finish(struct mpp_session *session,
+ {
+ 	struct mpp_dev *mpp = mpp_get_task_used_device(task, session);
+ 
+-	if (mpp->dev_ops->finish)
+-		mpp->dev_ops->finish(mpp, task);
++	if (mpp->dev_ops->finish) {
++		int ret = mpp->dev_ops->finish(mpp, task);
++
++		if (ret && !READ_ONCE(task->error))
++			WRITE_ONCE(task->error, ret < 0 ? ret : -EIO);
++	}
+ 
+ 	mpp_reset_up_read(mpp->reset_group);
+-	if (atomic_read(&mpp->reset_request) > 0)
+-		mpp_dev_reset(mpp);
+-	mpp_power_off(mpp);
++	if (atomic_read(&mpp->reset_request) > 0) {
++		int ret = mpp_dev_reset(mpp);
++
++		if (ret) {
++			WRITE_ONCE(task->error, ret < 0 ? ret : -EIO);
++			atomic_xchg(&mpp->power_state, MPP_POWER_FAILED);
++			goto publish;
++		}
++	}
++	{
++		int ret = mpp_power_off(mpp, task);
++
++		if (ret && !READ_ONCE(task->error))
++			WRITE_ONCE(task->error, ret);
++	}
+ 
++publish:
+ 	set_bit(TASK_STATE_FINISH, &task->state);
++	smp_mb__before_atomic();
+ 	set_bit(TASK_STATE_DONE, &task->state);
+ 
+ 	if (session->srv->timing_en) {
+@@ -1991,7 +2107,8 @@ int mpp_task_finish(struct mpp_session *session,
+ 
+ 	/* Wake up the GET thread */
+ 	wake_up(&task->wait);
+-	mpp_taskqueue_pop_running(mpp->queue, task);
++	if (READ_ONCE(mpp->power_owner) != task)
++		mpp_taskqueue_pop_running(mpp->queue, task);
+ 
+ 	return 0;
+ }
+@@ -2191,6 +2308,8 @@ int mpp_dev_probe(struct mpp_dev *mpp,
+ 	atomic_set(&mpp->session_index, 0);
+ 	atomic_set(&mpp->task_count, 0);
+ 	atomic_set(&mpp->task_index, 0);
++	atomic_set(&mpp->power_state, MPP_POWER_OFF);
++	WRITE_ONCE(mpp->power_owner, NULL);
+ 
+ 	device_init_wakeup(dev, true);
+ 	pm_runtime_enable(dev);
+diff --git a/drivers/video/rockchip/mpp/mpp_common.h b/drivers/video/rockchip/mpp/mpp_common.h
+index b1a69ee..3d273bb 100644
+--- a/drivers/video/rockchip/mpp/mpp_common.h
++++ b/drivers/video/rockchip/mpp/mpp_common.h
+@@ -316,11 +316,20 @@ struct mpp_mem_region {
+ };
+ 
+ 
++enum mpp_power_state {
++	MPP_POWER_OFF,
++	MPP_POWER_TRANSITION,
++	MPP_POWER_ON,
++	MPP_POWER_FAILED,
++};
++
+ struct mpp_dev {
+ 	struct device *dev;
+ 	const struct mpp_dev_var *var;
+ 	struct mpp_hw_ops *hw_ops;
+ 	struct mpp_dev_ops *dev_ops;
++	atomic_t power_state;
++	struct mpp_task *power_owner;
+ 
+ 	/* per-device work for attached taskqueue */
+ 	struct kthread_work work;
+@@ -468,6 +477,8 @@ struct mpp_task {
+ 
+ 	/* state in the taskqueue */
+ 	unsigned long state;
++	/* Internal terminal error; never return uninitialized result registers. */
++	int error;
+ 	atomic_t abort_request;
+ 	/* delayed work for hardware timeout */
+ 	struct delayed_work timeout_work;
+@@ -504,6 +515,15 @@ struct mpp_task {
+ 	u32 hw_cycles;
+ };
+ 
++static inline int mpp_task_get_error(struct mpp_task *task)
++{
++	if (!test_bit(TASK_STATE_DONE, &task->state))
++		return 0;
++	/* Pair with the publisher's barrier before TASK_STATE_DONE. */
++	smp_rmb();
++	return READ_ONCE(task->error);
++}
++
+ struct mpp_taskqueue {
+ 	/* kworker for attached taskqueue */
+ 	struct kthread_worker worker;
+@@ -704,8 +724,8 @@ int mpp_dev_remove(struct mpp_dev *mpp);
+ void mpp_dev_shutdown(struct platform_device *pdev);
+ int mpp_dev_register_srv(struct mpp_dev *mpp, struct mpp_service *srv);
+ 
+-int mpp_power_on(struct mpp_dev *mpp);
+-int mpp_power_off(struct mpp_dev *mpp);
++int mpp_power_on(struct mpp_dev *mpp, struct mpp_task *task);
++int mpp_power_off(struct mpp_dev *mpp, struct mpp_task *task);
+ int mpp_dev_reset(struct mpp_dev *mpp);
+ 
+ irqreturn_t mpp_dev_irq(int irq, void *param);
+diff --git a/drivers/video/rockchip/mpp/mpp_rkvenc2.c b/drivers/video/rockchip/mpp/mpp_rkvenc2.c
+index 4319d2a..b810e3d 100644
+--- a/drivers/video/rockchip/mpp/mpp_rkvenc2.c
++++ b/drivers/video/rockchip/mpp/mpp_rkvenc2.c
+@@ -1992,9 +1992,9 @@ static void rkvenc2_task_pop_pending(struct mpp_task *task)
+ static int rkvenc2_task_default_process(struct mpp_dev *mpp,
+ 					struct mpp_task *task)
+ {
+-	int ret = 0;
++	int ret = mpp_task_get_error(task);
+ 
+-	if (mpp->dev_ops && mpp->dev_ops->result)
++	if (!ret && mpp->dev_ops && mpp->dev_ops->result)
+ 		ret = mpp->dev_ops->result(mpp, task, NULL);
+ 
+ 	mpp_debug_func(DEBUG_TASK_INFO, "kref_read %d, ret %d\n",
+@@ -2058,6 +2058,8 @@ static int rkvenc2_wait_result(struct mpp_session *session,
+ 	mpp = mpp_get_task_used_device(task, session);
+ 	enc_task = to_rkvenc_task(task);
+ 	task_id = task->task_id;
++	if (mpp_task_get_error(task))
++		return rkvenc2_task_default_process(mpp, task);
+ 
+ 	req = cmpxchg(&msgs->poll_req, msgs->poll_req, NULL);
+ 
+@@ -2078,9 +2080,12 @@ task_done_ret:
+ 	if (!req) {
+ 		do {
+ 			ret = wait_event_timeout(task->wait,
++						 mpp_task_get_error(task) ||
+ 						 kfifo_out(&enc_task->slice_info, &slice_info, 1),
+ 						 msecs_to_jiffies(RKVENC2_WORK_TIMEOUT_DELAY));
+ 			if (ret > 0) {
++				if (mpp_task_get_error(task))
++					return rkvenc2_task_default_process(mpp, task);
+ 				mpp_dbg_slice("task %d rd %3d len %d %s\n",
+ 					      task_id, enc_task->slice_rd_cnt, slice_info.slice_len,
+ 					      slice_info.last ? "last" : "");
+@@ -2110,9 +2115,12 @@ task_done_ret:
+ 	/* handle slice mode poll return */
+ 	do {
+ 		ret = wait_event_timeout(task->wait,
++					 mpp_task_get_error(task) ||
+ 					 kfifo_out(&enc_task->slice_info, &slice_info, 1),
+ 					 msecs_to_jiffies(RKVENC2_WORK_TIMEOUT_DELAY));
+ 		if (ret > 0) {
++			if (mpp_task_get_error(task))
++				return rkvenc2_task_default_process(mpp, task);
+ 			mpp_dbg_slice("core %d task %d rd %3d len %d %s\n", task_id,
+ 				      mpp->core_id, enc_task->slice_rd_cnt, slice_info.slice_len,
+ 				      slice_info.last ? "last" : "");

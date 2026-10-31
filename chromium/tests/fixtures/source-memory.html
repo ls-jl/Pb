@@ -1,0 +1,49 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Parkable source memory acceptance</title>
+<style>body { margin:16px; background:#202124; color:white; font:18px sans-serif; }</style>
+<p>Source memory / idle phase</p>
+<script>
+const query = new URLSearchParams(location.search);
+const count = 20;
+const started = performance.now();
+function report(phase, data) {
+  return fetch('/result?case=' + encodeURIComponent(query.get('case')) + '&phase=' + phase,
+    {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+}
+Promise.all(Array.from({length:count}, (_, index) => new Promise((resolve,reject) => {
+  const script = document.createElement('script');
+  script.src = '/payload.js?index=' + index;
+  script.onload = resolve;
+  script.onerror = reject;
+  document.head.appendChild(script);
+}))).then(() => {
+  document.querySelector('p').textContent = '40 MiB source loaded; no animation or GC';
+  if (query.get('child') === '1') {
+    parent.postMessage({type:'pen-source-ready'}, '*');
+    return;
+  }
+  setTimeout(() => {
+    const idleStarted = performance.now();
+    report('start', {width:innerWidth,height:innerHeight,dpr:devicePixelRatio,
+      sourceBytes:count * 2 * 1024 * 1024, readyMs:idleStarted-started});
+    setTimeout(() => {
+      window.benchmarkResult = {width:innerWidth,height:innerHeight,dpr:devicePixelRatio,
+        elapsedMs:performance.now()-idleStarted,sourceBytes:count * 2 * 1024 * 1024};
+      report('finish', window.benchmarkResult);
+    }, 60000);
+  }, 3000);
+}).catch(error => report('finish', {error:String(error)}));
+// Called only AFTER memory sampling ends; source restoration must not pollute
+// the steady-state measurements or retain the returned strings in the harness.
+window.verifyParkedSource = () => Array.from({length:count}, (_, index) => {
+  const fn = window['penPayload_' + index];
+  const source = fn.toString();
+  return fn() === index && source.includes('pen-marker-' + index) && source.length > 2000000;
+}).every(Boolean);
+addEventListener('message', event => {
+  if (query.get('child') === '1' && event.source === parent && event.data === 'pen-verify')
+    parent.postMessage({type:'pen-source-verified',ok:window.verifyParkedSource()}, event.origin);
+});
+</script>

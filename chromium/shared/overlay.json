@@ -1,0 +1,8 @@
+{
+  "wpe-drm/DMABufCPUAccess.h": "pen_browser/DMABufCPUAccess.h",
+  "chromium/shared/pen-host-scene-wire.h": "pen_browser/pen-host-scene-wire.h",
+  "chromium/shared/pen-capture-host.h": "pen_browser/pen-capture-host.h",
+  "chromium/shared/pen-capture-route.h": "pen_browser/pen-capture-route.h",
+  "chromium/shared/pen-renderer-state.h": "pen_browser/pen-renderer-state.h",
+  "chromium/shared/pen-process-stamp.h": "pen_browser/pen-process-stamp.h"
+}

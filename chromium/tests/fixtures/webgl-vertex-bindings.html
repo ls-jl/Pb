@@ -1,0 +1,180 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pen vertex binding regression</title>
+<style>body{margin:8px;background:#fff;color:#111;font:12px monospace}canvas{width:128px;height:128px;margin-right:8px;image-rendering:pixelated}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>
+<canvas id="webgl1" width="32" height="32"></canvas><canvas id="webgl2" width="32" height="32"></canvas>
+<pre id="result"></pre>
+<script>
+'use strict';
+(() => {
+  const probe = window.__penVertexProbe = {done:false,passed:false,checks:[],error:''};
+  const palette = [[255,0,0,255],[0,255,0,255],[0,0,255,255],
+    [255,255,0,255],[255,0,255,255],[0,255,255,255]];
+  const started = performance.now();
+  let draws = 0;
+  function publish() { document.getElementById('result').textContent = JSON.stringify(probe); }
+  function bounded() {
+    // Cooperative only: JavaScript cannot interrupt a blocked driver call.
+    if (performance.now() - started >= 1500) throw Error('time_budget');
+    if (draws >= 48) throw Error('draw_budget');
+  }
+  function run(api) {
+    const row = {api,status:'running',draws:0,samples:0,passed:false};
+    probe.checks.push(row);
+    const canvas = document.getElementById(api);
+    const buffers = [], vaos = [], shaders = [];
+    let gl, vao, program;
+    function require(value, message) { if (!value) throw Error(message); }
+    function noError(stage) {
+      require(!gl.isContextLost(), stage + ':context_lost');
+      const error = gl.getError();
+      require(error === gl.NO_ERROR, stage + ':gl_error_' + error);
+    }
+    function sample(expected, stage) {
+      const pixel = new Uint8Array(4);
+      gl.readPixels(16,16,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+      noError(stage + ':read');
+      require(pixel.every((value,index) => value === expected[index]),
+        stage + ':pixel_' + Array.from(pixel).join(','));
+      ++row.samples;
+    }
+    function shader(type, source) {
+      const value = gl.createShader(type); require(value, 'create_shader');
+      shaders.push(value); gl.shaderSource(value,source); gl.compileShader(value);
+      require(gl.getShaderParameter(value,gl.COMPILE_STATUS), 'compile:' + gl.getShaderInfoLog(value));
+      return value;
+    }
+    function buffer() {
+      const value = gl.createBuffer(); require(value, 'create_buffer');
+      buffers.push(value); return value;
+    }
+    function vertexArray() {
+      const value = vao.create(); require(value, 'create_vao');
+      vaos.push(value); return value;
+    }
+    function payload(item, color) {
+      const bytes = new Uint8Array(item.prefix + 3 * item.stride);
+      const view = new DataView(bytes.buffer);
+      const positions = [-1,-1,3,-1,-1,3];
+      for (let vertex = 0; vertex < 3; ++vertex) {
+        const offset = item.prefix + vertex * item.stride;
+        view.setFloat32(offset,positions[vertex * 2],true);
+        view.setFloat32(offset + 4,positions[vertex * 2 + 1],true);
+        bytes.set(color,offset + item.colorOffset);
+      }
+      return bytes;
+    }
+    function upload(item, color, orphan) {
+      const bytes = payload(item,color);
+      gl.bindBuffer(gl.ARRAY_BUFFER,item.buffer);
+      if (orphan) {
+        gl.bufferData(gl.ARRAY_BUFFER,bytes.byteLength,gl.DYNAMIC_DRAW);
+        gl.bufferSubData(gl.ARRAY_BUFFER,0,bytes);
+      } else gl.bufferData(gl.ARRAY_BUFFER,bytes,gl.DYNAMIC_DRAW);
+      item.color = color;
+      noError('upload');
+    }
+    function configure(item, empty) {
+      vao.bind(item.vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER,item.buffer);
+      gl.vertexAttribPointer(0,2,gl.FLOAT,false,item.stride,item.prefix);
+      gl.vertexAttribPointer(1,4,gl.UNSIGNED_BYTE,true,item.stride,item.prefix + item.colorOffset);
+      gl.enableVertexAttribArray(0); gl.enableVertexAttribArray(1);
+      gl.bindBuffer(gl.ARRAY_BUFFER,empty);
+      gl.vertexAttribPointer(2,2,gl.FLOAT,false,8,256);
+      gl.enableVertexAttribArray(2);
+      gl.bindBuffer(gl.ARRAY_BUFFER,null);
+      noError('configure');
+    }
+    function draw(item, stage) {
+      bounded(); vao.bind(item.vao); noError(stage + ':before');
+      gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.drawArrays(gl.TRIANGLES,0,3); ++draws; ++row.draws;
+      noError(stage + ':draw'); sample(item.color,stage);
+    }
+    try {
+      bounded();
+      gl = canvas.getContext(api === 'webgl1' ? 'webgl' : 'webgl2',
+        {alpha:false,antialias:false,depth:false,stencil:false,preserveDrawingBuffer:true});
+      if (!gl) { row.status = 'unsupported'; row.error = 'context_unavailable'; return; }
+      canvas.addEventListener('webglcontextlost', () => {
+        row.passed = false; row.status = 'failed'; row.error = 'context_lost';
+        probe.passed = false; probe.error = api + ':context_lost';
+        publish();
+      });
+      if (api === 'webgl1') {
+        const extension = gl.getExtension('OES_vertex_array_object');
+        if (!extension) { row.status = 'unsupported'; row.error = 'OES_vertex_array_object_unavailable'; return; }
+        vao = {create:() => extension.createVertexArrayOES(),bind:value => extension.bindVertexArrayOES(value),
+          delete:value => extension.deleteVertexArrayOES(value)};
+      } else vao = {create:() => gl.createVertexArray(),bind:value => gl.bindVertexArray(value),
+        delete:value => gl.deleteVertexArray(value)};
+      const modern = api === 'webgl2';
+      const vertex = modern ? '#version 300 es\nin vec2 p;in vec4 c;out vec4 color;' :
+        'attribute vec2 p;attribute vec4 c;varying vec4 color;';
+      const fragment = modern ? '#version 300 es\nprecision mediump float;in vec4 color;out vec4 outputColor;' :
+        'precision mediump float;varying vec4 color;';
+      program = gl.createProgram(); require(program, 'create_program');
+      gl.attachShader(program,shader(gl.VERTEX_SHADER,vertex +
+        'void main(){gl_Position=vec4(p,0.,1.);color=c;}'));
+      gl.attachShader(program,shader(gl.FRAGMENT_SHADER,fragment +
+        'void main(){' + (modern ? 'outputColor' : 'gl_FragColor') + '=color;}'));
+      gl.bindAttribLocation(program,0,'p'); gl.bindAttribLocation(program,1,'c'); gl.linkProgram(program);
+      require(gl.getProgramParameter(program,gl.LINK_STATUS), 'link:' + gl.getProgramInfoLog(program));
+      gl.useProgram(program); gl.viewport(0,0,32,32); gl.disable(gl.DITHER);
+      const empty = buffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER,empty); gl.bufferData(gl.ARRAY_BUFFER,0,gl.STATIC_DRAW);
+      const a = {vao:vertexArray(),buffer:buffer(),prefix:16,stride:12,colorOffset:8};
+      const b = {vao:vertexArray(),buffer:buffer(),prefix:32,stride:16,colorOffset:12};
+      upload(a,palette[0],false); upload(b,palette[1],false);
+      configure(a,empty); configure(b,empty);
+      draw(a,'initial_a'); draw(b,'initial_b');
+      for (let round = 0; round < 4; ++round) {
+        // Reallocate while the other VAO is current; retain captured pointers.
+        vao.bind(b.vao);
+        upload(a,palette[(round * 2 + 2) % palette.length],true);
+        draw(a,'orphan_a_' + round); draw(b,'retained_b_' + round);
+        vao.bind(a.vao);
+        upload(b,palette[(round * 2 + 3) % palette.length],true);
+        draw(b,'orphan_b_' + round); draw(a,'retained_a_' + round);
+      }
+      row.validDrawsPassed = true;
+      const invalid = {...a,vao:vertexArray()}; configure(invalid,empty);
+      gl.bindBuffer(gl.ARRAY_BUFFER,empty);
+      gl.vertexAttribPointer(0,2,gl.FLOAT,false,8,0);
+      gl.bindBuffer(gl.ARRAY_BUFFER,null); noError('active_empty:before'); bounded();
+      gl.drawArrays(gl.TRIANGLES,0,3); ++draws; ++row.draws;
+      const error = gl.getError();
+      row.activeEmptyError = error;
+      // WebGL range checking permits an error or robust, bounded vertex fetches.
+      // https://registry.khronos.org/webgl/specs/latest/1.0/#ATTRIBS_AND_RANGE_CHECKING
+      require(error === gl.INVALID_OPERATION || error === gl.NO_ERROR,
+        'active_empty:unexpected_error_' + error);
+      noError('active_empty:after');
+      sample(a.color,'active_empty_unchanged');
+      draw(b,'recovery_b'); bounded();
+      row.status = 'passed'; row.passed = true;
+    } catch (error) {
+      row.status = 'failed'; row.error = String(error.message || error);
+    } finally {
+      if (gl && !gl.isContextLost()) {
+        if (vao) { vao.bind(null); for (const value of vaos) vao.delete(value); }
+        gl.bindBuffer(gl.ARRAY_BUFFER,null); gl.useProgram(null);
+        for (const value of buffers) gl.deleteBuffer(value);
+        if (program) gl.deleteProgram(program);
+        for (const value of shaders) gl.deleteShader(value);
+        const error = gl.getError();
+        if (error !== gl.NO_ERROR) { row.passed = false; row.status = 'failed'; row.error = 'cleanup:gl_error_' + error; }
+      }
+    }
+  }
+  try { run('webgl1'); run('webgl2'); }
+  finally {
+    probe.passed = probe.checks.length === 2 && probe.checks.every(row => row.passed);
+    probe.error = probe.checks.filter(row => !row.passed).map(row => row.api + ':' + row.error).join(';');
+    probe.done = true;
+    publish();
+  }
+})();
+</script>

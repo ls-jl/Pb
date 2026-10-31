@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "project_parent_revision": "e0efd6638eef0fa9a270161b36d61e8935096356",
+  "chromium_revision": "d3091a1912a6669eb7bf4afac17352c9c314b04d",
+  "chromium_args_sha256": "ca5f4ed525ec1a95af941c7649c92c019522ecf2a3cb6621b49f6f828cbaff97",
+  "artifacts": {
+    "wpe_cpu_amr": "b3ce392beac43480dba0ada9ac01289a692a2dfb57c71905f9c588bd889b2cf1",
+    "wpe_gpu_amr": "b3b04f2612b8a564de434c4ca4c343089fb31cc1e73c28a3c1bd6efc24880095",
+    "wpe_webkit": "c21f52147ec9ae082da3fa719e8f1cd5e5646eec855c01d04db1f4698de98811",
+    "wpe_launcher": "f87ba999fd8f23847a163c908c454135671c00928c77cc31f9b43b6157f8c89d",
+    "jsapi": "ae690d6f2527d2625b52e430e8a4b5169ae08ca49faed021b45a64806e53ed69",
+    "chromium_unstripped": "a4eb94769368344456dcfac5fd96bbc705b2ad6fe2d99f3b6be2a2c2006ad601",
+    "chromium_stripped": "920f0c1a86a492e7da01df19cbc2d870a660a5049b3c5ee4cc5a275184aa46b6"
+  },
+  "limits": [
+    "Chromium is a private root/no-sandbox diagnostic prototype.",
+    "Disputed libv4l-rkmpp is not approved for production/public delivery.",
+    "Mali/KO are local-only; no private binaries are committed.",
+    "Initial GPU/H264 tests are not production or security acceptance."
+  ]
+}

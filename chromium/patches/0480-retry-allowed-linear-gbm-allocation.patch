@@ -1,0 +1,51 @@
+diff --git a/ui/gfx/linux/gbm_wrapper.cc b/ui/gfx/linux/gbm_wrapper.cc
+index 6784382aa1..1706b01df3 100644
+--- a/ui/gfx/linux/gbm_wrapper.cc
++++ b/ui/gfx/linux/gbm_wrapper.cc
+@@ -4,9 +4,11 @@
+ 
+ #include "ui/gfx/linux/gbm_wrapper.h"
+ 
++#include <drm_fourcc.h>
+ #include <gbm.h>
+ #include <sys/mman.h>
+ 
++#include <algorithm>
+ #include <memory>
+ #include <utility>
+ #include <vector>
+@@ -355,11 +357,23 @@ class Device final : public ui::GbmDevice {
+           device_.get(), size_for_verification.width(),
+           size_for_verification.height(), format, filtered_modifiers.data(),
+           filtered_modifiers.size());
++      if (!created_bo && filtered_modifiers.size() > 1 &&
++          std::find(filtered_modifiers.begin(), filtered_modifiers.end(),
++                    DRM_FORMAT_MOD_LINEAR) != filtered_modifiers.end()) {
++        // Some drivers reject a mixed list but accept its LINEAR alternative.
++        // Keep import verification and final allocation on that same request.
++        filtered_modifiers = {DRM_FORMAT_MOD_LINEAR};
++        continue;
++      }
+       if (!created_bo) {
+         return nullptr;
+       }
+ 
+       const int planes_count = gbm_bo_get_plane_count(created_bo);
++      if (planes_count <= 0 || planes_count > GBM_MAX_PLANES) {
++        gbm_bo_destroy(created_bo);
++        return nullptr;
++      }
+       struct gbm_import_fd_modifier_data fd_data = {
+           .width = base::checked_cast<uint32_t>(size_for_verification.width()),
+           .height =
+@@ -371,6 +385,10 @@ class Device final : public ui::GbmDevice {
+       std::vector<base::ScopedFD> fds;
+       for (size_t i = 0; i < static_cast<size_t>(fd_data.num_fds); ++i) {
+         fds.emplace_back(GetPlaneFdForBo(created_bo, i));
++        if (!fds.back().is_valid()) {
++          gbm_bo_destroy(created_bo);
++          return nullptr;
++        }
+         UNSAFE_TODO(fd_data.fds[i]) = fds.back().get();
+         UNSAFE_TODO(fd_data.strides[i]) =
+             gbm_bo_get_stride_for_plane(created_bo, i);

@@ -1,0 +1,397 @@
+diff --git a/base/memory/pen_memory_policy.h b/base/memory/pen_memory_policy.h
+index 8114f6d935..71cbbefb30 100644
+--- a/base/memory/pen_memory_policy.h
++++ b/base/memory/pen_memory_policy.h
+@@ -47,5 +47,43 @@ class CompressionBudget {
+   bool occupied_ = false;
+ };
+ 
++enum class PressureLevel { kNone, kWarning, kCritical };
++class PressureTracker {
++ public:
++  bool Update(std::optional<uint64_t> available_kb, int64_t now_ms) {
++    const auto previous = level_;
++    if (!available_kb || (last_sample_ && now_ms < *last_sample_)) {
++      warning_hits_ = critical_hits_ = 0;
++      recovery_started_.reset();
++      return false;
++    }
++    if (last_sample_ && now_ms - *last_sample_ > 4000) {
++      warning_hits_ = critical_hits_ = 0;
++      recovery_started_.reset();
++    }
++    last_sample_ = now_ms;
++    warning_hits_ = *available_kb < 192 * 1024 ? (warning_hits_ < 2 ? warning_hits_ + 1 : 2) : 0;
++    critical_hits_ = *available_kb < 96 * 1024 ? (critical_hits_ < 2 ? critical_hits_ + 1 : 2) : 0;
++    if (*available_kb < 64 * 1024 || critical_hits_ >= 2)
++      level_ = PressureLevel::kCritical;
++    else if (level_ == PressureLevel::kNone && warning_hits_ >= 2)
++      level_ = PressureLevel::kWarning;
++    if (*available_kb > 256 * 1024) {
++      if (!recovery_started_) recovery_started_ = now_ms;
++      if (now_ms - *recovery_started_ >= 10000) level_ = PressureLevel::kNone;
++    } else {
++      recovery_started_.reset();
++    }
++    return level_ != previous;
++  }
++  PressureLevel level() const { return level_; }
++ private:
++  PressureLevel level_ = PressureLevel::kNone;
++  int warning_hits_ = 0;
++  int critical_hits_ = 0;
++  std::optional<int64_t> recovery_started_;
++  std::optional<int64_t> last_sample_;
++};
++
+ }  // namespace base::pen
+ #endif
+diff --git a/components/memory_pressure/BUILD.gn b/components/memory_pressure/BUILD.gn
+index 0764777b5e..dc40e01cac 100644
+--- a/components/memory_pressure/BUILD.gn
++++ b/components/memory_pressure/BUILD.gn
+@@ -1,6 +1,7 @@
+ # Copyright 2019 The Chromium Authors
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
++import("//testing/test.gni")
+ 
+ source_set("memory_pressure") {
+   sources = [
+@@ -8,6 +9,8 @@ source_set("memory_pressure") {
+     "memory_pressure_level_reporter.h",
+     "memory_pressure_voter.cc",
+     "memory_pressure_voter.h",
++    "pen_memory_pressure_evaluator.cc",
++    "pen_memory_pressure_evaluator.h",
+     "multi_source_memory_pressure_monitor.cc",
+     "multi_source_memory_pressure_monitor.h",
+     "reclaim_target.h",
+@@ -45,6 +48,12 @@ source_set("memory_pressure") {
+   }
+ }
+ 
++test("pen_memory_pressure_unittests") {
++  sources = [ "pen_memory_pressure_evaluator_unittest.cc" ]
++  deps = [ ":memory_pressure", "//base", "//base/test:test_support",
++           "//base/test:run_all_unittests", "//testing/gtest" ]
++}
++
+ source_set("unit_tests") {
+   testonly = true
+ 
+diff --git a/components/memory_pressure/pen_memory_pressure_evaluator.cc b/components/memory_pressure/pen_memory_pressure_evaluator.cc
+new file mode 100644
+index 0000000000..7e7a81f4b5
+--- /dev/null
++++ b/components/memory_pressure/pen_memory_pressure_evaluator.cc
+@@ -0,0 +1,73 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license in LICENSE.
++#include "components/memory_pressure/pen_memory_pressure_evaluator.h"
++#include "components/memory_pressure/memory_pressure_voter.h"
++
++#include "base/functional/bind.h"
++#include "base/logging.h"
++#include "base/process/process_metrics.h"
++#include "base/strings/string_number_conversions.h"
++#include "base/task/thread_pool.h"
++#include "build/build_config.h"
++
++namespace memory_pressure {
++PenMemoryPressureEvaluator::PenMemoryPressureEvaluator(
++    std::unique_ptr<MemoryPressureVoter> voter, Reader reader, bool start_polling)
++    : SystemMemoryPressureEvaluator(std::move(voter)),
++      reader_(reader ? std::move(reader) : base::BindRepeating(&ReadAvailableMemory)) {
++  if (start_polling) {
++    LOG(WARNING) << "Pen pressure sampler interval_ms=2000";
++    timer_.Start(FROM_HERE, base::Seconds(2), this, &PenMemoryPressureEvaluator::Poll);
++    Poll();
++  }
++}
++PenMemoryPressureEvaluator::~PenMemoryPressureEvaluator() = default;
++
++std::optional<uint64_t> PenMemoryPressureEvaluator::ReadAvailableMemory() {
++#if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_ANDROID)
++  base::SystemMemoryInfo info;
++  if (!base::GetSystemMemoryInfo(&info)) return std::nullopt;
++  return info.available.InKiB();
++#else
++  return std::nullopt;
++#endif
++}
++
++void PenMemoryPressureEvaluator::Poll() {
++  if (sample_in_flight_) return;
++  sample_in_flight_ = true;
++  base::ThreadPool::PostTaskAndReplyWithResult(FROM_HERE,
++      {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
++      base::BindOnce([](Reader reader) {
++        auto value = reader.Run();
++        return Sample{value, base::TimeTicks::Now()};
++      }, reader_),
++      base::BindOnce(&PenMemoryPressureEvaluator::OnSample, weak_factory_.GetWeakPtr()));
++}
++
++void PenMemoryPressureEvaluator::OnSample(Sample sample) {
++  auto [available_kb, sampled_at] = sample;
++  sample_in_flight_ = false;
++  const auto now = base::TimeTicks::Now();
++  if (now - sampled_at > base::Seconds(4)) available_kb.reset();
++  if (!available_kb) ++read_failures_;
++  const bool changed = state_.Update(available_kb, sampled_at.since_origin().InMilliseconds());
++  if (changed) {
++    auto level = base::MEMORY_PRESSURE_LEVEL_NONE;
++    if (state_.level() == base::pen::PressureLevel::kWarning)
++      level = base::MEMORY_PRESSURE_LEVEL_MODERATE;
++    else if (state_.level() == base::pen::PressureLevel::kCritical)
++      level = base::MEMORY_PRESSURE_LEVEL_CRITICAL;
++    SetCurrentVote(level);
++    const bool notify = level != base::MEMORY_PRESSURE_LEVEL_NONE;
++    SendCurrentVote(notify);
++    if (notify) ++notifications_;
++  }
++  if (changed || last_summary_.is_null() || now-last_summary_ >= base::Seconds(30)) {
++    LOG(WARNING) << "Pen pressure level=" << static_cast<int>(state_.level())
++                 << " available_kb=" << (available_kb ? base::NumberToString(*available_kb) : "unavailable")
++                 << " notifications=" << notifications_ << " read_failures=" << read_failures_;
++    last_summary_ = now;
++  }
++}
++}
+diff --git a/components/memory_pressure/pen_memory_pressure_evaluator.h b/components/memory_pressure/pen_memory_pressure_evaluator.h
+new file mode 100644
+index 0000000000..b3543b0b9f
+--- /dev/null
++++ b/components/memory_pressure/pen_memory_pressure_evaluator.h
+@@ -0,0 +1,38 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license in LICENSE.
++#ifndef COMPONENTS_MEMORY_PRESSURE_PEN_MEMORY_PRESSURE_EVALUATOR_H_
++#define COMPONENTS_MEMORY_PRESSURE_PEN_MEMORY_PRESSURE_EVALUATOR_H_
++
++#include <optional>
++#include "base/functional/callback.h"
++#include "base/memory/pen_memory_policy.h"
++#include "base/memory/weak_ptr.h"
++#include "base/timer/timer.h"
++#include "components/memory_pressure/system_memory_pressure_evaluator.h"
++
++namespace memory_pressure {
++// The existing monitor owns this evaluator and destroys it before its voter
++// aggregator. Worker tasks own only the reader, never the UI evaluator.
++class PenMemoryPressureEvaluator final : public SystemMemoryPressureEvaluator {
++ public:
++  using Reader = base::RepeatingCallback<std::optional<uint64_t>()>;
++  explicit PenMemoryPressureEvaluator(std::unique_ptr<MemoryPressureVoter> voter,
++                                     Reader reader = {}, bool start_polling = true);
++  ~PenMemoryPressureEvaluator() override;
++ private:
++  friend class PenMemoryPressureEvaluatorTest;
++  static std::optional<uint64_t> ReadAvailableMemory();
++  using Sample = std::pair<std::optional<uint64_t>, base::TimeTicks>;
++  void Poll();
++  void OnSample(Sample sample);
++  Reader reader_;
++  base::pen::PressureTracker state_;
++  base::RepeatingTimer timer_;
++  bool sample_in_flight_ = false;
++  unsigned read_failures_ = 0;
++  unsigned notifications_ = 0;
++  base::TimeTicks last_summary_;
++  base::WeakPtrFactory<PenMemoryPressureEvaluator> weak_factory_{this};
++};
++}
++#endif
+diff --git a/components/memory_pressure/pen_memory_pressure_evaluator_unittest.cc b/components/memory_pressure/pen_memory_pressure_evaluator_unittest.cc
+new file mode 100644
+index 0000000000..8b066e626f
+--- /dev/null
++++ b/components/memory_pressure/pen_memory_pressure_evaluator_unittest.cc
+@@ -0,0 +1,97 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license in LICENSE.
++#include "components/memory_pressure/pen_memory_pressure_evaluator.h"
++#include <atomic>
++#include <memory>
++#include <vector>
++#include "base/functional/bind.h"
++#include "base/test/task_environment.h"
++#include "components/memory_pressure/multi_source_memory_pressure_monitor.h"
++#include "testing/gtest/include/gtest/gtest.h"
++
++namespace memory_pressure {
++class PenMemoryPressureEvaluatorTest : public testing::Test {
++ protected:
++  PenMemoryPressureEvaluatorTest()
++      : environment_(base::test::TaskEnvironment::TimeSource::MOCK_TIME,
++                     base::test::TaskEnvironment::ThreadPoolExecutionMode::QUEUED) {
++    monitor_.SetDispatchCallbackForTesting(base::BindRepeating(
++        [](std::vector<base::MemoryPressureLevel>* levels, base::MemoryPressureLevel level) {
++          levels->push_back(level);
++        }, &notifications_));
++  }
++  std::unique_ptr<PenMemoryPressureEvaluator> Make(PenMemoryPressureEvaluator::Reader reader = {}) {
++    return std::make_unique<PenMemoryPressureEvaluator>(monitor_.CreateVoter(), std::move(reader), false);
++  }
++  void Deliver(PenMemoryPressureEvaluator& evaluator, std::optional<uint64_t> value,
++               base::TimeDelta age = {}) {
++    evaluator.OnSample({value, base::TimeTicks::Now()-age});
++  }
++  void Poll(PenMemoryPressureEvaluator& evaluator) { evaluator.Poll(); }
++  bool InFlight(PenMemoryPressureEvaluator& evaluator) { return evaluator.sample_in_flight_; }
++  void Advance() { environment_.FastForwardBy(base::Seconds(2)); }
++  base::test::TaskEnvironment environment_;
++  MultiSourceMemoryPressureMonitor monitor_;
++  std::vector<base::MemoryPressureLevel> notifications_;
++};
++
++TEST_F(PenMemoryPressureEvaluatorTest, HysteresisAndNoCriticalStorm) {
++  auto evaluator = Make();
++  Deliver(*evaluator, 191*1024); Advance();
++  EXPECT_TRUE(notifications_.empty());
++  Deliver(*evaluator, 191*1024);
++  ASSERT_EQ(notifications_.size(),1u);
++  EXPECT_EQ(notifications_[0],base::MEMORY_PRESSURE_LEVEL_MODERATE);
++  Advance(); Deliver(*evaluator, 95*1024);
++  Advance(); Deliver(*evaluator, 95*1024);
++  ASSERT_EQ(notifications_.size(),2u);
++  EXPECT_EQ(notifications_[1],base::MEMORY_PRESSURE_LEVEL_CRITICAL);
++  for(int i=0;i<20;++i) { Advance(); Deliver(*evaluator,63*1024); }
++  EXPECT_EQ(notifications_.size(),2u);
++  for(int i=0;i<6;++i) { Advance(); Deliver(*evaluator,300*1024); }
++  EXPECT_EQ(evaluator->current_vote(),base::MEMORY_PRESSURE_LEVEL_NONE);
++  EXPECT_EQ(notifications_.size(),2u);
++}
++
++TEST_F(PenMemoryPressureEvaluatorTest, MissingStaleAndInterruptedRecovery) {
++  auto evaluator = Make();
++  Deliver(*evaluator,63*1024);
++  ASSERT_EQ(notifications_.size(),1u);
++  for(int i=0;i<4;++i) { Advance(); Deliver(*evaluator,300*1024); }
++  Advance(); Deliver(*evaluator,std::nullopt);
++  for(int i=0;i<5;++i) { Advance(); Deliver(*evaluator,300*1024); }
++  EXPECT_EQ(evaluator->current_vote(),base::MEMORY_PRESSURE_LEVEL_CRITICAL);
++  Advance(); Deliver(*evaluator,300*1024);
++  EXPECT_EQ(evaluator->current_vote(),base::MEMORY_PRESSURE_LEVEL_NONE);
++  Advance(); Deliver(*evaluator,0,base::Seconds(10));
++  EXPECT_EQ(notifications_.size(),1u);
++  EXPECT_EQ(evaluator->current_vote(),base::MEMORY_PRESSURE_LEVEL_NONE);
++}
++
++TEST_F(PenMemoryPressureEvaluatorTest, OneWorkerAndDestroyedReply) {
++  auto count=std::make_shared<std::atomic<int>>(0);
++  auto evaluator=Make(base::BindRepeating([](std::shared_ptr<std::atomic<int>> count) -> std::optional<uint64_t> {
++    ++*count; return 300*1024;
++  },count));
++  Poll(*evaluator); Poll(*evaluator); Poll(*evaluator);
++  EXPECT_TRUE(InFlight(*evaluator));
++  environment_.RunUntilIdle();
++  EXPECT_EQ(count->load(),1);
++  EXPECT_FALSE(InFlight(*evaluator));
++  Poll(*evaluator);
++  evaluator.reset();
++  environment_.RunUntilIdle();
++  EXPECT_EQ(count->load(),2);
++  EXPECT_TRUE(notifications_.empty());
++}
++
++TEST_F(PenMemoryPressureEvaluatorTest, OnlyOwnVoteIsRemoved) {
++  auto other=monitor_.CreateVoter();
++  other->SetVote(base::MEMORY_PRESSURE_LEVEL_MODERATE,false);
++  auto evaluator=Make();
++  Deliver(*evaluator,63*1024);
++  evaluator.reset();
++  EXPECT_EQ(monitor_.aggregator_for_testing()->EvaluateVotesForTesting(),
++            base::MEMORY_PRESSURE_LEVEL_MODERATE);
++}
++}
+diff --git a/content/shell/BUILD.gn b/content/shell/BUILD.gn
+index a6b9eae4db..52f3ae5387 100644
+--- a/content/shell/BUILD.gn
++++ b/content/shell/BUILD.gn
+@@ -176,7 +176,8 @@ inspector_protocol_generate("protocol_sources") {
+ 
+ group("pen_memory_checks") {
+   testonly = true
+-  deps = [ ":content_shell", "//third_party/blink/renderer/platform:pen_memory_unittests" ]
++  deps = [ ":content_shell", "//third_party/blink/renderer/platform:pen_memory_unittests",
++           "//components/memory_pressure:pen_memory_pressure_unittests" ]
+ }
+ 
+ static_library("content_shell_lib") {
+@@ -346,6 +347,7 @@ static_library("content_shell_lib") {
+     "//components/input",
+     "//components/keyed_service/content",
+     "//components/metrics:net",
++    "//components/memory_pressure",
+     "//components/network_hints/browser",
+     "//components/network_hints/renderer",
+     "//components/network_session_configurator/common",
+diff --git a/content/shell/app/shell_main_delegate.cc b/content/shell/app/shell_main_delegate.cc
+index 9ebdc476b3..5254c4d53f 100644
+--- a/content/shell/app/shell_main_delegate.cc
++++ b/content/shell/app/shell_main_delegate.cc
+@@ -273,6 +273,14 @@ std::optional<int> ShellMainDelegate::BasicStartupComplete() {
+     }
+     const bool balanced = *resolved == base::pen::MemoryPolicy::kBalanced;
+     command_line.AppendSwitchASCII("pen-memory-policy", balanced ? "balanced" : "baseline");
++    std::string pressure = command_line.HasSwitch("pen-pressure-policy")
++        ? command_line.GetSwitchValueASCII("pen-pressure-policy") : "on";
++    if (pressure != "on" && pressure != "off") {
++      LOG(ERROR) << "Invalid pen-pressure-policy";
++      return 2;
++    }
++    if (!balanced) pressure = "off";
++    command_line.AppendSwitchASCII("pen-pressure-policy", pressure);
+     const std::string compiler_requested = command_line.HasSwitch("pen-compiler-profile")
+         ? command_line.GetSwitchValueASCII("pen-compiler-profile") : "auto";
+     auto budget = base::pen::ResolveCompilerBudget(compiler_requested, *resolved,
+diff --git a/content/shell/browser/shell_browser_main_parts.cc b/content/shell/browser/shell_browser_main_parts.cc
+index 76ba15e7f8..2a261c614b 100644
+--- a/content/shell/browser/shell_browser_main_parts.cc
++++ b/content/shell/browser/shell_browser_main_parts.cc
+@@ -3,6 +3,8 @@
+ // found in the LICENSE file.
+ 
+ #include "content/shell/browser/shell_browser_main_parts.h"
++#include "components/memory_pressure/multi_source_memory_pressure_monitor.h"
++#include "components/memory_pressure/pen_memory_pressure_evaluator.h"
+ 
+ #include <utility>
+ 
+@@ -181,6 +183,19 @@ void ShellBrowserMainParts::PostCreateThreads() {
+ }
+ 
+ int ShellBrowserMainParts::PreMainMessageLoopRun() {
++#if BUILDFLAG(IS_LINUX)
++  const auto* command = base::CommandLine::ForCurrentProcess();
++  if (command->GetSwitchValueASCII("pen-memory-policy") == "balanced" &&
++      command->GetSwitchValueASCII("pen-pressure-policy") == "on") {
++    auto* monitor = memory_pressure::MultiSourceMemoryPressureMonitor::Get();
++    if (!monitor) {
++      LOG(ERROR) << "Pen pressure policy needs the existing memory monitor";
++      return 2;
++    }
++    monitor->SetSystemEvaluator(std::make_unique<memory_pressure::PenMemoryPressureEvaluator>(
++        monitor->CreateVoter()));
++  }
++#endif
+ #if BUILDFLAG(IS_FUCHSIA)
+   fuchsia_view_presenter_ = std::make_unique<FuchsiaViewPresenter>();
+ #endif
+@@ -199,6 +214,14 @@ void ShellBrowserMainParts::WillRunMainMessageLoop(
+ }
+ 
+ void ShellBrowserMainParts::PostMainMessageLoopRun() {
++#if BUILDFLAG(IS_LINUX)
++  const auto* command = base::CommandLine::ForCurrentProcess();
++  if (command->GetSwitchValueASCII("pen-memory-policy") == "balanced" &&
++      command->GetSwitchValueASCII("pen-pressure-policy") == "on") {
++    if (auto* monitor = memory_pressure::MultiSourceMemoryPressureMonitor::Get())
++      monitor->SetSystemEvaluator(nullptr);
++  }
++#endif
+   DCHECK_EQ(Shell::windows().size(), 0u);
+   ShellDevToolsManagerDelegate::StopHttpHandler();
+   browser_context_.reset();

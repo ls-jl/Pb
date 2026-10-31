@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dictionary pen H.264 acceptance</title>
+<style>
+html,body { margin:0; width:100%; height:100%; background:#202124; }
+video { width:100%; height:100%; object-fit:contain; display:block; }
+</style>
+<video id="video" muted playsinline loop preload="auto" src="test-720p30.mp4"></video>
+<script>
+const video = document.querySelector('video');
+const events = [];
+for (const type of ['loadedmetadata', 'playing', 'waiting', 'stalled', 'error']) {
+  video.addEventListener(type, () => events.push({type, at:performance.now()}));
+}
+let frames = 0;
+function frame() {
+  frames++;
+  video.requestVideoFrameCallback(frame);
+}
+if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(frame);
+window.mediaResult = () => ({
+  currentTime:video.currentTime,
+  width:video.videoWidth,
+  height:video.videoHeight,
+  paused:video.paused,
+  readyState:video.readyState,
+  error:video.error ? {code:video.error.code, message:video.error.message} : null,
+  frames,
+  quality:{
+    total:video.getVideoPlaybackQuality().totalVideoFrames,
+    dropped:video.getVideoPlaybackQuality().droppedVideoFrames
+  },
+  events
+});
+video.play().catch(error => events.push({type:'play-rejected', message:error.message}));
+</script>
+</html>

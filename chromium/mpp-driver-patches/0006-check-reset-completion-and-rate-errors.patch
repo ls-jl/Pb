@@ -1,0 +1,316 @@
+From: Pen Browser contributors
+Subject: [PATCH] mpp: check reset/GRF/rate errors before publishing success
+
+Bind reset to the powered task, preserve failed reset requests and publish
+availability only after IOMMU restoration. Check hard-reset stages and retain
+an unreturned idle request on failure. Preserve fixed firmware-assigned rates
+and avoid publishing rate metadata when a provider fails.
+
+This private aggregate is not an admitted KO. Providers/MMIO, initial powered
+reset activation, policy/voltage transactions, IRQ/DMA drain and quarantine
+recovery still need hardware and lifetime proof. The supplied PMU provider and
+retained Y02 Image can panic on timeout; returned-error tests do not qualify
+that fatal behavior. Original Rockchip notices remain unchanged.
+
+diff --git a/drivers/video/rockchip/mpp/mpp_common.c b/drivers/video/rockchip/mpp/mpp_common.c
+index 2c5845d..9ad5dfc 100644
+--- a/drivers/video/rockchip/mpp/mpp_common.c
++++ b/drivers/video/rockchip/mpp/mpp_common.c
+@@ -629,7 +629,7 @@ static void mpp_task_timeout_work(struct work_struct *work_s)
+ 
+ 	/* hardware maybe dead, reset it */
+ 	mpp_reset_up_read(mpp->reset_group);
+-	ret = mpp_dev_reset(mpp);
++	ret = mpp_dev_reset(mpp, task);
+ 	if (ret) {
+ 		WRITE_ONCE(task->error, ret < 0 ? ret : -EIO);
+ 		atomic_xchg(&mpp->power_state, MPP_POWER_FAILED);
+@@ -783,8 +783,18 @@ mpp_reset_control_get(struct mpp_dev *mpp, enum MPP_RESET_TYPE type, const char
+ 	return rst;
+ }
+ 
+-int mpp_dev_reset(struct mpp_dev *mpp)
++int mpp_dev_reset(struct mpp_dev *mpp, struct mpp_task *task)
+ {
++	int ret;
++
++	if (!task || !mpp->iommu_info)
++		return -EINVAL;
++	if (atomic_read_acquire(&mpp->power_state) != MPP_POWER_ON)
++		return -EHOSTDOWN;
++	if (READ_ONCE(mpp->power_owner) != task)
++		return -ESTALE;
++	if (!mpp->hw_ops->reset || !mpp->hw_ops->reset_done)
++		return -EOPNOTSUPP;
+ 	dev_info(mpp->dev, "resetting...\n");
+ 
+ 	/*
+@@ -792,32 +802,42 @@ int mpp_dev_reset(struct mpp_dev *mpp)
+ 	 * working in current hardware
+ 	 */
+ 	if (mpp->hw_ops->set_grf)
+-		mpp->hw_ops->set_grf(mpp);
++		ret = mpp->hw_ops->set_grf(mpp);
+ 	else
+-		mpp_set_grf(mpp->grf_info);
++		ret = mpp_set_grf(mpp->grf_info);
++	if (ret)
++		return ret < 0 ? ret : -EIO;
+ 
+-	if (mpp->auto_freq_en && mpp->hw_ops->reduce_freq)
+-		mpp->hw_ops->reduce_freq(mpp);
++	if (mpp->auto_freq_en && mpp->hw_ops->reduce_freq) {
++		ret = mpp->hw_ops->reduce_freq(mpp);
++		if (ret)
++			return ret < 0 ? ret : -EIO;
++	}
+ 	/* FIXME lock resource lock of the other devices in combo */
+ 	mpp_iommu_down_write(mpp->iommu_info);
+ 	mpp_reset_down_write(mpp->reset_group);
+-	atomic_set(&mpp->reset_request, 0);
+-
+-	if (mpp->hw_ops->reset)
+-		mpp->hw_ops->reset(mpp);
++	ret = mpp->hw_ops->reset(mpp);
++	if (ret)
++		goto unlock;
+ 
+ 	/* Note: if the domain does not change, iommu attach will be return
+ 	 * as an empty operation. Therefore, force to close and then open,
+ 	 * will be update the domain. In this way, domain can really attach.
+ 	 */
+-	mpp_iommu_refresh(mpp->iommu_info, mpp->dev);
++	ret = mpp_iommu_refresh(mpp->iommu_info, mpp->dev);
++	if (!ret) {
++		mpp->hw_ops->reset_done(mpp);
++		atomic_set(&mpp->reset_request, 0);
++	}
+ 
++unlock:
+ 	mpp_reset_up_write(mpp->reset_group);
+ 	mpp_iommu_up_write(mpp->iommu_info);
+ 
+-	dev_info(mpp->dev, "reset done\n");
++	if (!ret)
++		dev_info(mpp->dev, "reset done\n");
+ 
+-	return 0;
++	return ret < 0 ? ret : ret ? -EIO : 0;
+ }
+ 
+ void mpp_task_run_begin(struct mpp_task *task, u32 timing_en, u32 timeout)
+@@ -877,7 +897,9 @@ static int mpp_task_run(struct mpp_dev *mpp,
+ 			return ret;
+ 		}
+ 	} else {
+-		mpp_set_grf(mpp->grf_info);
++		ret = mpp_set_grf(mpp->grf_info);
++		if (ret)
++			return ret < 0 ? ret : -EIO;
+ 	}
+ 	/*
+ 	 * for iommu share hardware, should attach to ensure
+@@ -2073,7 +2095,7 @@ int mpp_task_finish(struct mpp_session *session,
+ 
+ 	mpp_reset_up_read(mpp->reset_group);
+ 	if (atomic_read(&mpp->reset_request) > 0) {
+-		int ret = mpp_dev_reset(mpp);
++		int ret = mpp_dev_reset(mpp, task);
+ 
+ 		if (ret) {
+ 			WRITE_ONCE(task->error, ret < 0 ? ret : -EIO);
+@@ -2512,7 +2534,7 @@ bool mpp_grf_is_changed(struct mpp_grf_info *grf_info)
+ int mpp_set_grf(struct mpp_grf_info *grf_info)
+ {
+ 	if (grf_info && grf_info->grf && grf_info->val)
+-		regmap_write(grf_info->grf, grf_info->offset, grf_info->val);
++		return regmap_write(grf_info->grf, grf_info->offset, grf_info->val);
+ 
+ 	return 0;
+ }
+@@ -2743,15 +2765,22 @@ int mpp_clk_set_rate(struct mpp_clk_info *clk_info,
+ 		     enum MPP_CLOCK_MODE mode)
+ {
+ 	unsigned long clk_rate_hz;
++	unsigned long real_rate_hz;
++	int ret;
+ 
+-	if (!clk_info->clk)
++	if (!clk_info || IS_ERR_OR_NULL(clk_info->clk))
+ 		return -EINVAL;
+ 
+ 	clk_rate_hz = mpp_get_clk_info_rate_hz(clk_info, mode);
+ 	if (clk_rate_hz) {
++		ret = clk_set_rate(clk_info->clk, clk_rate_hz);
++		if (ret)
++			return ret < 0 ? ret : -EIO;
++		real_rate_hz = clk_get_rate(clk_info->clk);
++		if (!real_rate_hz)
++			return -EIO;
+ 		clk_info->used_rate_hz = clk_rate_hz;
+-		clk_set_rate(clk_info->clk, clk_rate_hz);
+-		clk_info->real_rate_hz = clk_get_rate(clk_info->clk);
++		clk_info->real_rate_hz = real_rate_hz;
+ 	}
+ 
+ 	return 0;
+diff --git a/drivers/video/rockchip/mpp/mpp_common.h b/drivers/video/rockchip/mpp/mpp_common.h
+index 3d273bb..3ff9f5b 100644
+--- a/drivers/video/rockchip/mpp/mpp_common.h
++++ b/drivers/video/rockchip/mpp/mpp_common.h
+@@ -631,6 +631,8 @@ struct mpp_hw_ops {
+ 			struct mpp_task *mpp_task);
+ 	int (*reduce_freq)(struct mpp_dev *mpp);
+ 	int (*reset)(struct mpp_dev *mpp);
++	/* Publish availability only after reset and IOMMU restoration succeed. */
++	void (*reset_done)(struct mpp_dev *mpp);
+ 	int (*set_grf)(struct mpp_dev *mpp);
+ };
+ 
+@@ -726,7 +728,7 @@ int mpp_dev_register_srv(struct mpp_dev *mpp, struct mpp_service *srv);
+ 
+ int mpp_power_on(struct mpp_dev *mpp, struct mpp_task *task);
+ int mpp_power_off(struct mpp_dev *mpp, struct mpp_task *task);
+-int mpp_dev_reset(struct mpp_dev *mpp);
++int mpp_dev_reset(struct mpp_dev *mpp, struct mpp_task *task);
+ 
+ irqreturn_t mpp_dev_irq(int irq, void *param);
+ irqreturn_t mpp_dev_isr_sched(int irq, void *param);
+diff --git a/drivers/video/rockchip/mpp/mpp_rkvenc2.c b/drivers/video/rockchip/mpp/mpp_rkvenc2.c
+index b810e3d..dc850cb 100644
+--- a/drivers/video/rockchip/mpp/mpp_rkvenc2.c
++++ b/drivers/video/rockchip/mpp/mpp_rkvenc2.c
+@@ -272,6 +272,8 @@ struct rkvenc_dev {
+ 	struct reset_control *rst_a;
+ 	struct reset_control *rst_h;
+ 	struct reset_control *rst_core;
++	/* Attempted bus-idle transaction retained until confirmed release. */
++	bool reset_idle_owned;
+ 	/* for ccu */
+ 	struct rkvenc_ccu *ccu;
+ 	struct list_head core_link;
+@@ -1377,7 +1379,11 @@ static int rkvenc_isr(struct mpp_dev *mpp)
+ 	mpp_task_finish(mpp_task->session, mpp_task);
+ 
+ 	core_idle = queue->core_idle;
+-	set_bit(mpp->core_id, &queue->core_idle);
++	if (atomic_read_acquire(&mpp->power_state) == MPP_POWER_OFF &&
++	    READ_ONCE(mpp->power_owner) != mpp_task)
++		set_bit(mpp->core_id, &queue->core_idle);
++	else
++		clear_bit(mpp->core_id, &queue->core_idle);
+ 
+ 	mpp_dbg_core("core %d isr idle %lx -> %lx\n", mpp->core_id, core_idle,
+ 		     queue->core_idle);
+@@ -1891,27 +1897,56 @@ static int rkvenc_soft_reset(struct mpp_dev *mpp)
+ static int rkvenc_reset(struct mpp_dev *mpp)
+ {
+ 	struct rkvenc_dev *enc = to_rkvenc_dev(mpp);
+-	int ret = 0;
+-	struct mpp_taskqueue *queue = mpp->queue;
++	struct reset_control *resets[] = { enc->rst_a, enc->rst_h, enc->rst_core };
++	int ret, first_error = 0;
++	unsigned int i;
+ 
+ 	mpp_debug_enter();
++	if (!enc->hw_info || !mpp->queue || mpp->core_id < 0 ||
++	    mpp->core_id >= RKVENC_MAX_CORE_NUM)
++		return -EINVAL;
++	if (enc->reset_idle_owned)
++		return -EIO;
+ 
+ 	/* safe reset first*/
+ 	ret = rkvenc_soft_reset(mpp);
++	if (!ret)
++		return 0;
++	for (i = 0; i < ARRAY_SIZE(resets); ++i)
++		if (IS_ERR_OR_NULL(resets[i]))
++			return ret;
++	if (mpp->skip_idle)
++		return -EOPNOTSUPP;
+ 
+-	/* cru reset */
+-	if (ret && enc->rst_a && enc->rst_h && enc->rst_core) {
+-		mpp_err("soft reset timeout, use cru reset\n");
+-		mpp_pmu_idle_request(mpp, true);
+-		mpp_safe_reset(enc->rst_a);
+-		mpp_safe_reset(enc->rst_h);
+-		mpp_safe_reset(enc->rst_core);
+-		udelay(5);
+-		mpp_safe_unreset(enc->rst_a);
+-		mpp_safe_unreset(enc->rst_h);
+-		mpp_safe_unreset(enc->rst_core);
+-		mpp_pmu_idle_request(mpp, false);
++	/* Do not discard an attempted idle request when a provider fails. */
++	enc->reset_idle_owned = true;
++	ret = mpp_pmu_idle_request(mpp, true);
++	if (ret)
++		return ret < 0 ? ret : -EIO;
++	for (i = 0; i < ARRAY_SIZE(resets); ++i) {
++		ret = reset_control_assert(resets[i]);
++		if (ret && !first_error)
++			first_error = ret < 0 ? ret : -EIO;
++	}
++	if (first_error)
++		return first_error;
++	udelay(5);
++	for (i = 0; i < ARRAY_SIZE(resets); ++i) {
++		ret = reset_control_deassert(resets[i]);
++		if (ret)
++			return ret < 0 ? ret : -EIO;
+ 	}
++	ret = mpp_pmu_idle_request(mpp, false);
++	if (ret)
++		return ret < 0 ? ret : -EIO;
++	enc->reset_idle_owned = false;
++	return 0;
++}
++
++static void rkvenc_reset_done(struct mpp_dev *mpp)
++{
++	struct rkvenc_dev *enc = to_rkvenc_dev(mpp);
++	struct mpp_taskqueue *queue = mpp->queue;
+ 
+ 	set_bit(mpp->core_id, &queue->core_idle);
+ 	if (enc->ccu)
+@@ -1919,9 +1954,6 @@ static int rkvenc_reset(struct mpp_dev *mpp)
+ 
+ 	mpp_dbg_core("core %d reset idle %lx\n", mpp->core_id, queue->core_idle);
+ 
+-	mpp_debug_leave();
+-
+-	return 0;
+ }
+ 
+ static int rkvenc_clk_on(struct mpp_dev *mpp)
+@@ -1968,11 +2000,19 @@ static int rkvenc_set_freq(struct mpp_dev *mpp, struct mpp_task *mpp_task)
+ {
+ 	struct rkvenc_dev *enc = to_rkvenc_dev(mpp);
+ 	struct rkvenc_task *task = to_rkvenc_task(mpp_task);
++	struct device_node *np = mpp->dev->of_node;
++	int ret;
+ 
+-	mpp_clk_set_rate(&enc->aclk_info, task->clk_mode);
+-	mpp_clk_set_rate(&enc->core_clk_info, task->clk_mode);
++	/* Fixed-clock firmware owns its assigned rates; do not apply defaults. */
++	if (!of_find_property(np, "operating-points-v2", NULL) &&
++	    !of_find_property(np, "venc-supply", NULL) &&
++	    !of_find_property(np, "mem-supply", NULL))
++		return 0;
+ 
+-	return 0;
++	ret = mpp_clk_set_rate(&enc->aclk_info, task->clk_mode);
++	if (ret)
++		return ret;
++	return mpp_clk_set_rate(&enc->core_clk_info, task->clk_mode);
+ }
+ 
+ #define RKVENC2_WORK_TIMEOUT_DELAY		(200)
+@@ -2164,6 +2204,7 @@ static struct mpp_hw_ops rkvenc_hw_ops = {
+ 	.clk_off = rkvenc_clk_off,
+ 	.set_freq = rkvenc_set_freq,
+ 	.reset = rkvenc_reset,
++	.reset_done = rkvenc_reset_done,
+ };
+ 
+ static struct mpp_dev_ops rkvenc_dev_ops_v2 = {

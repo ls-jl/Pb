@@ -1,0 +1,350 @@
+diff --git a/media/audio/alsa/alsa_input.cc b/media/audio/alsa/alsa_input.cc
+index 6386c367b2..742e381c5e 100644
+--- a/media/audio/alsa/alsa_input.cc
++++ b/media/audio/alsa/alsa_input.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "media/audio/alsa/alsa_input.h"
+ 
++#include <errno.h>
+ #include <stddef.h>
+ 
+ #include <array>
+@@ -25,7 +26,9 @@ namespace media {
+ 
+ static const snd_pcm_format_t kAlsaSampleFormat = SND_PCM_FORMAT_S16;
+ 
+-static constexpr int kNumPacketsInRingBuffer = 3;
++// Retain samples across short scheduler stalls without increasing the packet
++// size, initial read delay or regular callback cadence.
++static constexpr int kNumPacketsInRingBuffer = 8;
+ 
+ static constexpr auto kDefaultDeviceNames =
+     std::to_array<const char*>({"default", "plug:default"});
+@@ -59,6 +62,8 @@ AudioInputStream::OpenOutcome AlsaPcmInputStream::Open() {
+ 
+   // Use the same minimum required latency as output.
+   buffer_us = std::max(buffer_us, AlsaPcmOutputStream::kMinLatencyMicros);
++  LOG(INFO) << "ALSA capture buffering: requested_ring_us=" << buffer_us
++            << " packet_us=" << packet_us;
+ 
+   if (device_name_ == kAutoSelectDevice) {
+     for (const auto* device_name : kDefaultDeviceNames) {
+@@ -115,39 +120,54 @@ void AlsaPcmInputStream::Start(AudioInputCallback* callback) {
+     // buffer might have got filled, to accommodate some delays in the audio
+     // driver. This could also give us a smooth read sequence going forward.
+     base::TimeDelta delay = buffer_duration_ + buffer_duration_ / 2;
+-    next_read_time_ = base::TimeTicks::Now() + delay;
+     running_ = true;
+-    capture_thread_.task_runner()->PostDelayedTaskAt(
+-        base::subtle::PostDelayedTaskPassKey(), FROM_HERE,
+-        base::BindOnce(&AlsaPcmInputStream::ReadAudio, base::Unretained(this)),
+-        next_read_time_, base::subtle::DelayPolicy::kPrecise);
++    ScheduleRead(base::TimeTicks::Now() + delay);
+   }
+ }
+ 
+-bool AlsaPcmInputStream::Recover(int original_error) {
++AlsaPcmInputStream::Recovery AlsaPcmInputStream::Recover(
++    const char* method, int original_error) {
+   DCHECK(capture_thread_.task_runner()->BelongsToCurrentThread());
+-  int error = wrapper_->PcmRecover(device_handle_, original_error, 1);
+-  if (error < 0) {
+-    // Docs say snd_pcm_recover returns the original error if it is not one
+-    // of the recoverable ones, so this log message will probably contain the
+-    // same error twice.
+-    LOG(WARNING) << "Unable to recover from \""
+-                 << wrapper_->StrError(original_error) << "\": "
+-                 << wrapper_->StrError(error);
+-    return false;
+-  }
+-
+-  if (original_error == -EPIPE) {  // Buffer underrun/overrun.
+-    // For capture streams we have to repeat the explicit start() to get
+-    // data flowing again.
+-    error = wrapper_->PcmStart(device_handle_);
+-    if (error < 0) {
+-      HandleError("PcmStart", error);
+-      return false;
++  if (original_error == -EAGAIN || original_error == -EINTR)
++    return Recovery::kRetry;
++
++  const auto failed = [this](const char* operation, int error) {
++    running_ = false;
++    HandleError(operation, error);
++    return Recovery::kFailed;
++  };
++  int error;
++  if (original_error == -ESTRPIPE) {
++    // snd_pcm_recover may sleep while retrying resume. Keep the capture thread
++    // available for Stop and retry one nonblocking resume on the next task.
++    error = wrapper_->PcmResume(device_handle_);
++    if (error == -EAGAIN || error == -EINTR)
++      return Recovery::kRetry;
++    if (error >= 0) {
++      LOG(WARNING) << method << " failed with error "
++                   << wrapper_->StrError(original_error)
++                   << ". Successfully recovered.";
++      return Recovery::kRecovered;
+     }
++    error = wrapper_->PcmPrepare(device_handle_);
++    if (error < 0)
++      return failed("PcmPrepare", error);
++  } else if (original_error == -EPIPE) {
++    error = wrapper_->PcmRecover(device_handle_, original_error, 1);
++    if (error < 0)
++      return failed("PcmRecover", error);
++  } else {
++    return failed(method, original_error);
+   }
+ 
+-  return true;
++  // Recovery/prepare resets capture to PREPARED; explicit start is required.
++  error = wrapper_->PcmStart(device_handle_);
++  if (error < 0)
++    return failed("PcmStart", error);
++  LOG(WARNING) << method << " failed with error "
++               << wrapper_->StrError(original_error)
++               << ". Successfully recovered.";
++  return Recovery::kRecovered;
+ }
+ 
+ void AlsaPcmInputStream::StopRunningOnCaptureThread() {
+@@ -162,34 +182,33 @@ void AlsaPcmInputStream::StopRunningOnCaptureThread() {
+   running_ = false;
+ }
+ 
++void AlsaPcmInputStream::ScheduleRead(base::TimeTicks deadline) {
++  next_read_time_ = deadline;
++  capture_thread_.task_runner()->PostDelayedTaskAt(
++      base::subtle::PostDelayedTaskPassKey(), FROM_HERE,
++      base::BindOnce(&AlsaPcmInputStream::ReadAudio, base::Unretained(this)),
++      next_read_time_, base::subtle::DelayPolicy::kPrecise);
++}
++
+ void AlsaPcmInputStream::ReadAudio() {
+   DCHECK(capture_thread_.task_runner()->BelongsToCurrentThread());
+   DCHECK(callback_);
+   if (!running_)
+     return;
+ 
++  const auto retry_later = [this] {
++    read_callback_behind_schedule_ = false;
++    ScheduleRead(base::TimeTicks::Now() + buffer_duration_ / 2);
++  };
+   snd_pcm_sframes_t frames = wrapper_->PcmAvailUpdate(device_handle_);
+-  if (frames < 0) {  // Potentially recoverable error?
+-    LOG(WARNING) << "PcmAvailUpdate(): " << wrapper_->StrError(frames);
+-    Recover(frames);
++  if (frames < 0) {
++    if (Recover("PcmAvailUpdate", frames) != Recovery::kFailed)
++      retry_later();
++    return;
+   }
+ 
+   if (frames < params_.frames_per_buffer()) {
+-    base::TimeTicks now = base::TimeTicks::Now();
+-    // Not enough data yet or error happened. In both cases wait for a very
+-    // small duration before checking again.
+-    // Even Though read callback was behind schedule, there is no data, so
+-    // reset the next_read_time_.
+-    if (read_callback_behind_schedule_) {
+-      next_read_time_ = now;
+-      read_callback_behind_schedule_ = false;
+-    }
+-
+-    base::TimeTicks next_check_time = now + buffer_duration_ / 2;
+-    capture_thread_.task_runner()->PostDelayedTaskAt(
+-        base::subtle::PostDelayedTaskPassKey(), FROM_HERE,
+-        base::BindOnce(&AlsaPcmInputStream::ReadAudio, base::Unretained(this)),
+-        next_check_time, base::subtle::DelayPolicy::kPrecise);
++    retry_later();
+     return;
+   }
+ 
+@@ -210,27 +229,32 @@ void AlsaPcmInputStream::ReadAudio() {
+       // we can have |capture_time| directly instead of computing it as
+       // Now() - available frames.
+       snd_pcm_sframes_t avail_frames = wrapper_->PcmAvailUpdate(device_handle_);
+-      if (avail_frames < 0) {
+-        LOG(WARNING) << "PcmAvailUpdate(): "
+-                     << wrapper_->StrError(avail_frames);
+-        avail_frames = 0;  // Error getting number of avail frames, set it to 0
+-      }
++      const snd_pcm_sframes_t avail_error = avail_frames < 0 ? avail_frames : 0;
++      if (avail_error)
++        avail_frames = 0;
+       base::TimeDelta hardware_delay = AudioTimestampHelper::FramesToTime(
+           avail_frames, params_.sample_rate());
+ 
+       callback_->OnData(audio_bus_.get(),
+                         base::TimeTicks::Now() - hardware_delay,
+                         normalized_volume, {});
++      if (avail_error) {
++        if (Recover("PcmAvailUpdate", avail_error) != Recovery::kFailed)
++          retry_later();
++        return;
++      }
+     } else if (frames_read < 0) {
+-      bool success = Recover(frames_read);
+-      LOG(WARNING) << "PcmReadi failed with error "
+-                   << wrapper_->StrError(frames_read) << ". "
+-                   << (success ? "Successfully" : "Unsuccessfully")
+-                   << " recovered.";
++      if (Recover("PcmReadi", frames_read) != Recovery::kFailed)
++        retry_later();
++      // The old availability count is invalid after recovery or a short read.
++      // Never continue that batch or burst through its overdue deadlines.
++      return;
+     } else {
+       LOG(WARNING) << "PcmReadi returning less than expected frames: "
+                    << frames_read << " vs. " << params_.frames_per_buffer()
+                    << ". Dropping this buffer.";
++      retry_later();
++      return;
+     }
+   }
+ 
+@@ -246,10 +270,7 @@ void AlsaPcmInputStream::ReadAudio() {
+   }
+ 
+   // If |next_read_time_| is in the past, it will be scheduled immediately.
+-  capture_thread_.task_runner()->PostDelayedTaskAt(
+-      base::subtle::PostDelayedTaskPassKey(), FROM_HERE,
+-      base::BindOnce(&AlsaPcmInputStream::ReadAudio, base::Unretained(this)),
+-      next_read_time_, base::subtle::DelayPolicy::kPrecise);
++  ScheduleRead(next_read_time_);
+ }
+ 
+ void AlsaPcmInputStream::Stop() {
+diff --git a/media/audio/alsa/alsa_input.h b/media/audio/alsa/alsa_input.h
+index c2441d5cfc..8e42697014 100644
+--- a/media/audio/alsa/alsa_input.h
++++ b/media/audio/alsa/alsa_input.h
+@@ -68,8 +68,13 @@ class MEDIA_EXPORT AlsaPcmInputStream
+   // registered callback and schedules the next read.
+   void ReadAudio();
+ 
+-  // Recovers from any device errors if possible.
+-  bool Recover(int error);
++  enum class Recovery { kRetry, kRecovered, kFailed };
++
++  // Never waits for suspended hardware. Permanent errors stop the read loop
++  // before notifying the client; transient errors retry on a fresh deadline.
++  Recovery Recover(const char* method, int error);
++
++  void ScheduleRead(base::TimeTicks deadline);
+ 
+   // Set |running_| to false on |capture_thread_|.
+   void StopRunningOnCaptureThread();
+diff --git a/media/audio/alsa/alsa_util.cc b/media/audio/alsa/alsa_util.cc
+index 93384e2a7c..5b7f247ce7 100644
+--- a/media/audio/alsa/alsa_util.cc
++++ b/media/audio/alsa/alsa_util.cc
+@@ -29,8 +29,8 @@ int ConfigureHwParams(media::AlsaWrapper* wrapper,
+                       unsigned int channels,
+                       unsigned int sample_rate,
+                       int soft_resample,
+-                      snd_pcm_uframes_t frames_per_buffer,
+-                      snd_pcm_uframes_t frames_per_period) {
++                      snd_pcm_uframes_t& frames_per_buffer,
++                      snd_pcm_uframes_t& frames_per_period) {
+   int error = 0;
+ 
+   snd_pcm_hw_params_t* hw_params = nullptr;
+@@ -90,18 +90,20 @@ int ConfigureHwParams(media::AlsaWrapper* wrapper,
+     return -EINVAL;
+   }
+ 
+-  error = wrapper->PcmHwParamsSetBufferSizeNear(handle, hw_params,
+-                                                &frames_per_buffer);
++  int direction = 0;
++  error = wrapper->PcmHwParamsSetPeriodSizeNear(handle, hw_params,
++                                              &frames_per_period, &direction);
+   if (error < 0) {
+-    LOG(ERROR) << "PcmHwParamsSetBufferSizeNear: " << wrapper->StrError(error);
++    LOG(ERROR) << "PcmHwParamsSetPeriodSizeNear: " << wrapper->StrError(error);
+     return error;
+   }
+ 
+-  int direction = 0;
+-  error = wrapper->PcmHwParamsSetPeriodSizeNear(handle, hw_params,
+-                                                &frames_per_period, &direction);
++  // Some capture drivers cannot refine an arbitrary buffer size until a
++  // period has constrained its granularity.
++  error = wrapper->PcmHwParamsSetBufferSizeNear(handle, hw_params,
++                                              &frames_per_buffer);
+   if (error < 0) {
+-    LOG(ERROR) << "PcmHwParamsSetPeriodSizeNear: " << wrapper->StrError(error);
++    LOG(ERROR) << "PcmHwParamsSetBufferSizeNear: " << wrapper->StrError(error);
+     return error;
+   }
+ 
+@@ -176,8 +178,8 @@ int SetParams(media::AlsaWrapper* wrapper,
+               snd_pcm_format_t format,
+               unsigned int channels,
+               unsigned int rate,
+-              unsigned int frames_per_buffer,
+-              unsigned int frames_per_period) {
++              snd_pcm_uframes_t frames_per_buffer,
++              snd_pcm_uframes_t frames_per_period) {
+   int error = ConfigureHwParams(
+       wrapper, handle, format, SND_PCM_ACCESS_RW_INTERLEAVED, channels, rate,
+       1 /* Enable resampling */, frames_per_buffer, frames_per_period);
+@@ -205,31 +207,34 @@ static snd_pcm_t* OpenDevice(media::AlsaWrapper* wrapper,
+     return nullptr;
+   }
+ 
+-  error =
+-      wrapper->PcmSetParams(handle, pcm_format, SND_PCM_ACCESS_RW_INTERLEAVED,
+-                            channels, sample_rate, 1, buffer_us);
+-  if (error < 0) {
+-    LOG(WARNING) << "PcmSetParams: " << device_name << ", "
+-                 << wrapper->StrError(error);
+-    // Default parameter setting function failed, try again with the customized
+-    // one if |period_us| is set, which is the case for capture but not for
+-    // playback.
+-    if (period_us > 0) {
+-      const unsigned int frames_per_buffer = static_cast<unsigned int>(
+-          static_cast<int64_t>(buffer_us) * sample_rate /
++  if (period_us > 0) {
++    // Capture supplies an explicit packet period. The default ALSA helper
++    // derives a period from total buffer latency, coupling jitter headroom to
++    // capture cadence. Keep these independent whenever the device supports it.
++    const auto frames_from_us = [sample_rate](int duration_us) {
++      // Open's integer microseconds may truncate a frame duration. Round back
++      // to its nearest frame instead of requesting a one-frame-short period.
++      return static_cast<snd_pcm_uframes_t>(
++          (static_cast<int64_t>(duration_us) * sample_rate +
++           base::Time::kMicrosecondsPerSecond / 2) /
+           base::Time::kMicrosecondsPerSecond);
+-      const unsigned int frames_per_period = static_cast<unsigned int>(
+-          static_cast<int64_t>(period_us) * sample_rate /
+-          base::Time::kMicrosecondsPerSecond);
+-      LOG(WARNING) << "SetParams: " << device_name
+-                   << " - Format: " << pcm_format << " Channels: " << channels
+-                   << " Sample rate: " << sample_rate
+-                   << " Buffer size: " << frames_per_buffer
+-                   << " Period size: " << frames_per_period;
+-      error = SetParams(wrapper, handle, pcm_format, channels, sample_rate,
+-                        frames_per_buffer, frames_per_period);
++    };
++    const auto frames_per_buffer = frames_from_us(buffer_us);
++    const auto frames_per_period = frames_from_us(period_us);
++    error = SetParams(wrapper, handle, pcm_format, channels, sample_rate,
++                      frames_per_buffer, frames_per_period);
++    if (error < 0) {
++      LOG(WARNING) << "Capture SetParams: " << device_name << ", "
++                   << wrapper->StrError(error) << "; falling back to default";
+     }
+   }
++  if (period_us <= 0 || error < 0) {
++    error = wrapper->PcmSetParams(handle, pcm_format, SND_PCM_ACCESS_RW_INTERLEAVED,
++                                   channels, sample_rate, 1, buffer_us);
++    if (error < 0)
++      LOG(WARNING) << "PcmSetParams: " << device_name << ", "
++                   << wrapper->StrError(error);
++  }
+   if (error < 0) {
+     if (alsa_util::CloseDevice(wrapper, handle) < 0) {
+       // TODO(ajwong): Retry on certain errors?

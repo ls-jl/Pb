@@ -1,0 +1,35 @@
+#!/usr/bin/env python3
+"""Host-only smoke; no browser/device or decoded RTP acceptance is inferred."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import time
+import uuid
+from native_hevc_rtc import HostHevcSender
+from native_hevc_checks import verify_fixture
+
+
+def main():
+    parser=argparse.ArgumentParser();parser.add_argument('--tools',type=Path,required=True)
+    parser.add_argument('--fixture',type=Path,required=True);parser.add_argument('--output',type=Path,required=True)
+    args=parser.parse_args();verify_fixture(args.fixture)
+    args.output.mkdir(parents=True,exist_ok=False,mode=0o700)
+    sender=HostHevcSender(args.tools,args.fixture/'hevc-packets.json',args.output,uuid.uuid4().hex)
+    result={'kind':'host-only-hevc-webrtc-smoke','browser_accepted':False,'passed':False}
+    try:
+        sender.start();offer=sender.wait('offer')
+        assert 'h265/90000' in offer['sdp'].lower() and 'opus/48000' in offer['sdp'].lower()
+        time.sleep(2);sender.send('stats');stats=sender.wait('stats')
+        assert stats['audio_buffers']>0 and stats['audio_energy']>1e-8,stats
+        result.update(passed=True,offer_sha256=hashlib.sha256(offer['sdp'].encode()).hexdigest(),
+            ready=sender.latest.get('ready'),stats=sender.latest.get('stats'),identity=sender.identity)
+    finally:
+        sender.close();result['closed']=sender.process is None or sender.process.poll() is not None
+        result['passed']=result['passed'] and result['closed'] and sender.identity.get('exit_code')==0
+        (args.output/'receipt.json').write_text(json.dumps(result,indent=2)+'\n')
+    assert result['passed'],result
+    print(json.dumps(result,indent=2))
+
+
+if __name__=='__main__':main()

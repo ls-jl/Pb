@@ -1,0 +1,376 @@
+--- a/services/audio/BUILD.gn
++++ b/services/audio/BUILD.gn
+@@ -4,8 +4,18 @@
+ 
+ import("//build/buildflag_header.gni")
+ import("//build/config/cast.gni")
++import("//build/config/pen_embedder.gni")
+ import("//media/media_options.gni")
+ import("//testing/test.gni")
++
++if (pen_production_embedder && is_linux) {
++  executable("pen_audio_mixer_tests") {
++    testonly = true
++    sources = [ "pen_audio_test_main.cc", "output_device_mixer_impl_unittest.cc",
++                "mixing_graph_impl_unittest.cc" ]
++    deps = [ ":audio", "//base/test:test_support", "//testing/gmock", "//testing/gtest" ]
++  }
++}
+ 
+ source_set("audio") {
+   sources = [
+@@ -75,6 +85,12 @@
+     ":testing_api_support",
+     "//build:chromecast_buildflags",
+   ]
++  if (pen_production_embedder && is_linux) {
++    defines = [ "PEN_AUDIO_MIXER=1" ]
++    deps += [ "//pen_browser:audio_policy" ]
++  } else {
++    defines = [ "PEN_AUDIO_MIXER=0" ]
++  }
+ 
+   public_deps = [
+     "//base",
+--- a/services/audio/mixing_graph_impl_unittest.cc
++++ b/services/audio/mixing_graph_impl_unittest.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "services/audio/mixing_graph_impl.h"
++#include <algorithm>
+ #include "media/base/channel_layout.h"
+ #include "media/base/loopback_audio_converter.h"
+ #include "testing/gmock/include/gmock/gmock.h"
+@@ -605,4 +606,34 @@
+                                /*sample_rate=*/48000));
+ }
+ 
++TEST(PenMixingGraph, RealSourcesAreSummedWithIndependentVolumes) {
++  class ConstantSource final : public media::AudioOutputStream::AudioSourceCallback {
++   public:
++    explicit ConstantSource(float value) : value_(value) {}
++    int OnMoreData(base::TimeDelta, base::TimeTicks,
++                   const media::AudioGlitchInfo&, media::AudioBus* dest) final {
++      for (int ch=0; ch<dest->channels(); ++ch) std::ranges::fill(dest->channel(ch),value_);
++      return dest->frames();
++    }
++    void OnError(ErrorType) final { ADD_FAILURE()<<"Unexpected graph error"; }
++   private:
++    float value_;
++  };
++  const media::AudioParameters params(media::AudioParameters::AUDIO_PCM_LOW_LATENCY,
++      media::ChannelLayoutConfig::Stereo(),48000,480);
++  auto graph=MixingGraph::Create(params,
++      base::BindRepeating([](const media::AudioBus&,base::TimeDelta){}),
++      base::BindRepeating([](media::AudioOutputStream::AudioSourceCallback::ErrorType){ADD_FAILURE();}));
++  ConstantSource first(.1f),second(.2f);
++  auto a=graph->CreateInput(params),b=graph->CreateInput(params);
++  a->SetVolume(1);b->SetVolume(.5);a->Start(&first);b->Start(&second);
++  auto output=media::AudioBus::Create(params);
++  graph->OnMoreData({},base::TimeTicks::Now(),{},output.get());
++  for (int ch=0;ch<2;++ch) for (float value:output->channel(ch)) EXPECT_NEAR(value,.2f,1e-5f);
++  b->Stop();
++  graph->OnMoreData({},base::TimeTicks::Now(),{},output.get());
++  for (int ch=0;ch<2;++ch) for (float value:output->channel(ch)) EXPECT_NEAR(value,.1f,1e-5f);
++  a->Stop();
++}
++
+ }  // namespace audio
+--- a/services/audio/output_device_mixer.cc
++++ b/services/audio/output_device_mixer.cc
+@@ -12,13 +12,14 @@
+ 
+ // static
+ std::unique_ptr<OutputDeviceMixer> OutputDeviceMixer::Create(
++    bool single_output,
+     const std::string& device_id,
+     const media::AudioParameters& output_params,
+     CreateStreamCallback create_stream_callback,
+     scoped_refptr<base::SingleThreadTaskRunner> task_runner) {
+   return std::make_unique<OutputDeviceMixerImpl>(
+       device_id, output_params, base::BindOnce(&MixingGraph::Create),
+-      std::move(create_stream_callback));
++      std::move(create_stream_callback), single_output);
+ }
+ 
+ OutputDeviceMixer::OutputDeviceMixer(const std::string& device_id)
+--- a/services/audio/output_device_mixer.h
++++ b/services/audio/output_device_mixer.h
+@@ -48,6 +48,7 @@
+   // streams playing audio; |task_runner| is the main task runner of
+   // OutputDeviceMixer.
+   static std::unique_ptr<OutputDeviceMixer> Create(
++      bool single_output,
+       const std::string& device_id,
+       const media::AudioParameters& output_params,
+       CreateStreamCallback create_stream_callback,
+--- a/services/audio/output_device_mixer_impl.cc
++++ b/services/audio/output_device_mixer_impl.cc
+@@ -322,8 +322,10 @@
+     const std::string& device_id,
+     const media::AudioParameters& output_params,
+     MixingGraph::CreateCallback create_mixing_graph_callback,
+-    CreateStreamCallback create_stream_callback)
++    CreateStreamCallback create_stream_callback,
++    bool single_output)
+     : OutputDeviceMixer(device_id),
++      single_output_(single_output),
+       create_stream_callback_(std::move(create_stream_callback)),
+       mixing_graph_output_params_(output_params),
+       mixing_graph_(std::move(create_mixing_graph_callback)
+@@ -337,6 +339,8 @@
+   DCHECK(mixing_graph_output_params_.IsValid());
+   DCHECK_EQ(mixing_graph_output_params_.format(),
+             media::AudioParameters::AUDIO_PCM_LOW_LATENCY);
++  if (single_output_) LOG(WARNING)<<"Pen audio mixer: rate="<<output_params.sample_rate()
++      <<" frames="<<output_params.frames_per_buffer()<<" channels="<<output_params.channels();
+   TRACE_EVENT_BEGIN(
+       TRACE_DISABLED_BY_DEFAULT("audio"), "OutputDeviceMixerImpl",
+       perfetto::NamedTrack::FromPointer("audio::OutputDeviceMixerImpl", this),
+@@ -502,7 +506,7 @@
+     // There is no actual playback: we were just sending silence to the
+     // listener as a reference.
+     StopMixingGraphPlayback(MixingError::kNone);
+-  } else {
++  } else if (!single_output_) {
+     // No listeners left, and we are playing via the mixing graph. Schedule
+     // switching to independent playback.
+     switch_to_unmixed_playback_delay_timer_.Start(
+@@ -520,7 +524,7 @@
+ 
+   // Defer opening the physical output stream, as the audio mix is requested.
+   // The physical stream will be open on start if needed.
+-  if (HasListeners())
++  if (single_output_ || HasListeners())
+     return true;
+ 
+   return mix_track->OpenIndependentRenderingStream();
+@@ -548,7 +552,7 @@
+   if (MixingInProgress()) {
+     // We are playing all audio as a |mixing_graph_| output.
+     mix_track->StartProvidingAudioToMixingGraph();
+-  } else if (HasListeners()) {
++  } else if (single_output_ || HasListeners()) {
+     // Either we are starting the first active stream, or the previous switch to
+     // playing via the mixing graph failed because the its output stream failed
+     // to open. In any case, none of the active streams are playing individually
+@@ -559,6 +563,12 @@
+     // No reference signal is requested.
+     mix_track->StartIndependentRenderingStream();
+   }
++  if (single_output_ && MixingInProgress() && active_tracks_.size() >= 2 &&
++      !single_join_reported_) {
++    LOG(WARNING) << "Pen audio mixer: joined_streams=" << active_tracks_.size()
++                 << " shared_pcm=1";
++    single_join_reported_ = true;
++  }
+ }
+ 
+ void OutputDeviceMixerImpl::StopStream(MixTrack* mix_track) {
+@@ -588,7 +598,7 @@
+       // All listeners are gone, which means a switch to an independent playback
+       // is scheduled. But since we have no active tracks, we can stop mixing
+       // immediately.
+-      DCHECK(switch_to_unmixed_playback_delay_timer_.IsRunning());
++      DCHECK(single_output_ || switch_to_unmixed_playback_delay_timer_.IsRunning());
+       StopMixingGraphPlayback(MixingError::kNone);
+     }
+ 
+@@ -673,7 +683,7 @@
+ 
+ void OutputDeviceMixerImpl::EnsureMixingGraphOutputStreamOpen() {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(owning_sequence_);
+-  DCHECK(HasListeners());
++  DCHECK(single_output_ || HasListeners());
+   if (mixing_graph_output_stream_)
+     return;
+   TRACE_EVENT1(TRACE_DISABLED_BY_DEFAULT("audio"),
+--- a/services/audio/output_device_mixer_impl.h
++++ b/services/audio/output_device_mixer_impl.h
+@@ -59,7 +59,8 @@
+       const std::string& device_id,
+       const media::AudioParameters& output_params,
+       MixingGraph::CreateCallback create_mixing_graph_callback,
+-      CreateStreamCallback create_stream_callback);
++      CreateStreamCallback create_stream_callback,
++      bool single_output = false);
+   OutputDeviceMixerImpl(const OutputDeviceMixerImpl&) = delete;
+   OutputDeviceMixerImpl& operator=(const OutputDeviceMixerImpl&) = delete;
+   ~OutputDeviceMixerImpl() final;
+@@ -135,6 +136,8 @@
+   SEQUENCE_CHECKER(owning_sequence_);
+ 
+   // Callback to create physical audio streams.
++  const bool single_output_;
++  bool single_join_reported_ = false;
+   const CreateStreamCallback create_stream_callback_;
+ 
+   // Streams managed by the mixer.
+--- a/services/audio/output_device_mixer_impl_unittest.cc
++++ b/services/audio/output_device_mixer_impl_unittest.cc
+@@ -220,13 +220,13 @@
+   // Creates the mixer for testing, passing callbacks to produce mock
+   // MixingGraph and mock physical output stream_under_test.
+   std::unique_ptr<OutputDeviceMixer> CreateMixerUnderTest(
+-      const std::string& device_id = kDeviceId) {
++      const std::string& device_id = kDeviceId, bool single_output = false) {
+     auto mixer = std::make_unique<OutputDeviceMixerImpl>(
+         device_id, mixer_output_params_,
+         base::BindOnce(&OutputDeviceMixerImplTestBase::CreateMockMixingGraph,
+                        base::Unretained(this)),
+         base::BindRepeating(&OutputDeviceMixerImplTestBase::CreateOutputStream,
+-                            base::Unretained(this), device_id));
++                            base::Unretained(this), device_id), single_output);
+     return mixer;
+   }
+ 
+@@ -1355,6 +1355,44 @@
+   CloseAndVerifyStreamUnderTest(stream_under_test);
+ }
+ 
++class PenSingleOutputTest : public OutputDeviceMixerImplTestBase,
++                            public testing::Test {};
++
++TEST_F(PenSingleOutputTest, TwoStreamsWithoutCaptureUseOnePhysicalOutput) {
++  auto mixer=CreateMixerUnderTest(kDeviceId,true);
++  auto first=CreateNextStreamUnderTest(mixer.get());
++  auto second=CreateNextStreamUnderTest(mixer.get());
++  OpenAndVerifyStreamUnderTest(first,PlaybackMode::kMixing);
++  OpenAndVerifyStreamUnderTest(second,PlaybackMode::kMixing);
++  ExpectMixingGraphOutputStreamOpen();
++  ExpectMixingGraphOutputStreamStarted();
++  StartAndVerifyStreamUnderTest(first,PlaybackMode::kMixing);
++  StartAndVerifyStreamUnderTest(second,PlaybackMode::kMixing);
++  MockListener listener;
++  mixer->StartListening(&listener);
++  mixer->StopListening(&listener);
++  FastForwardToUnmixedPlayback();
++  VerifyAndClearAllExpectations();
++  StopAndVerifyStreamUnderTest(first,PlaybackMode::kMixing);
++  ExpectMixingGraphOutputStreamStopped();
++  ExpectMixingGraphOutputStreamClosed();
++  StopAndVerifyStreamUnderTest(second,PlaybackMode::kMixing);
++  CloseAndVerifyStreamUnderTest(first);
++  CloseAndVerifyStreamUnderTest(second);
++}
++
++TEST_F(PenSingleOutputTest, FailedPhysicalOpenReportsErrorWithoutIndependentRetry) {
++  auto mixer=CreateMixerUnderTest(kDeviceId,true);
++  auto stream=CreateNextStreamUnderTest(mixer.get());
++  OpenAndVerifyStreamUnderTest(stream,PlaybackMode::kMixing);
++  EXPECT_CALL(*this,MockCreateOutputStream(_)).WillOnce(Return(false));
++  EXPECT_CALL(stream.mix_track_mock->source_callback,OnError(_));
++  stream.mixable_stream->Start(&stream.mix_track_mock->source_callback);
++  VerifyAndClearAllExpectations();
++  stream.mixable_stream->Stop();
++  CloseAndVerifyStreamUnderTest(stream);
++}
++
+ INSTANTIATE_TEST_SUITE_P(,
+                          OutputDeviceMixerImplTest,
+                          testing::Values(0, 1, 2, 3));
+--- a/services/audio/output_device_mixer_manager.cc
++++ b/services/audio/output_device_mixer_manager.cc
+@@ -83,13 +83,15 @@
+ 
+ OutputDeviceMixerManager::OutputDeviceMixerManager(
+     media::AudioManager* audio_manager,
+-    OutputDeviceMixer::CreateCallback create_mixer_callback)
++    OutputDeviceMixer::CreateCallback create_mixer_callback,
++    bool single_output)
+     : audio_manager_(audio_manager),
+       current_default_device_id_(
+           AudioManagerPowerUser(audio_manager_).GetDefaultOutputDeviceID()),
+       current_communication_device_id_(AudioManagerPowerUser(audio_manager_)
+                                            .GetCommunicationsOutputDeviceID()),
+       create_mixer_callback_(std::move(create_mixer_callback)),
++      single_output_(single_output),
+       device_change_weak_ptr_factory_(this) {
+   // This should be a static_assert, but there is no compile time way to run
+   // AudioDeviceDescription::IsDefaultDevice().
+@@ -285,8 +287,10 @@
+     return nullptr;
+   }
+ 
+-  output_params.set_frames_per_buffer(media::AudioLatency::GetRtcBufferSize(
+-      output_params.sample_rate(), output_params.frames_per_buffer()));
++  if (!single_output_) {
++    output_params.set_frames_per_buffer(media::AudioLatency::GetRtcBufferSize(
++        output_params.sample_rate(), output_params.frames_per_buffer()));
++  }
+ 
+   // TODO(crbug.com/40214421): Temporary work around. Mix all audio as stereo
+   // and rely on the system channel mapping.
+--- a/services/audio/output_device_mixer_manager.h
++++ b/services/audio/output_device_mixer_manager.h
+@@ -37,7 +37,8 @@
+  public:
+   OutputDeviceMixerManager(
+       media::AudioManager* audio_manager,
+-      OutputDeviceMixer::CreateCallback create_mixer_callback);
++      OutputDeviceMixer::CreateCallback create_mixer_callback,
++      bool single_output = false);
+   OutputDeviceMixerManager(const OutputDeviceMixerManager&) = delete;
+   OutputDeviceMixerManager& operator=(const OutputDeviceMixerManager&) = delete;
+   ~OutputDeviceMixerManager() override;
+@@ -115,6 +116,7 @@
+   std::string current_communication_device_id_;
+ 
+   OutputDeviceMixer::CreateCallback create_mixer_callback_;
++  const bool single_output_;
+   OutputDeviceMixers output_device_mixers_;
+   ListenerToDeviceMap listener_registration_;
+   base::WeakPtrFactory<OutputDeviceMixerManager> device_change_weak_ptr_factory_
+--- /dev/null
++++ b/services/audio/pen_audio_test_main.cc
+@@ -0,0 +1,10 @@
++// Copyright (c) 2026 ls-jl. SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
++#include "base/at_exit.h"
++#include "base/command_line.h"
++#include "testing/gmock/include/gmock/gmock.h"
++int main(int argc, char** argv) {
++  base::AtExitManager at_exit;
++  base::CommandLine::Init(argc, argv);
++  testing::InitGoogleMock(&argc, argv);
++  return RUN_ALL_TESTS();
++}
+--- a/services/audio/stream_factory.cc
++++ b/services/audio/stream_factory.cc
+@@ -23,6 +23,10 @@
+ #include "services/audio/loopback_stream.h"
+ #include "services/audio/output_stream.h"
+ #include "services/audio/reference_signal_provider.h"
++#if PEN_AUDIO_MIXER
++#include "base/command_line.h"
++#include "pen_browser/pen_audio_policy.h"
++#endif
+ #include "third_party/perfetto/include/perfetto/tracing/track.h"
+ 
+ #if BUILDFLAG(CHROME_WIDE_ECHO_CANCELLATION)
+@@ -36,12 +40,23 @@
+ #if BUILDFLAG(CHROME_WIDE_ECHO_CANCELLATION)
+ std::unique_ptr<OutputDeviceMixerManager> MaybeCreateOutputDeviceMixerManager(
+     media::AudioManager* audio_manager) {
+-  if (!media::IsChromeWideEchoCancellationEnabled()) {
++  bool single_output=false;
++#if PEN_AUDIO_MIXER
++  const auto* command=base::CommandLine::ForCurrentProcess();
++  single_output=pen::AudioSingleOutputAllowed(command->HasSwitch("pen-runtime"),
++      command->GetSwitchValueASCII("utility-sub-type")=="audio.mojom.AudioService",
++      audio_manager->GetName()=="ALSA",
++      command->GetSwitchValueASCII("alsa-output-device")=="default",
++      command->GetSwitchValueASCII("pen-audio-mixer")=="single");
++  LOG(WARNING)<<"Pen audio mixer: backend="<<audio_manager->GetName()
++      <<" single_output="<<single_output;
++#endif
++  if (!media::IsChromeWideEchoCancellationEnabled() && !single_output) {
+     return nullptr;
+   }
+ 
+   return std::make_unique<OutputDeviceMixerManager>(
+-      audio_manager, base::BindRepeating(&OutputDeviceMixer::Create));
++      audio_manager, base::BindRepeating(&OutputDeviceMixer::Create, single_output), single_output);
+ }
+ 
+ std::unique_ptr<LoopbackReferenceManager> MaybeCreateLoopbackReferenceManager(

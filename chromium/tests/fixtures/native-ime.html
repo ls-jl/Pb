@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Native IME writeback fixture</title>
+<style>
+body { margin:0; background:#f3f5f8; font:16px sans-serif; }
+input { position:fixed; left:350px; top:70px; width:220px; height:64px; }
+pre { position:fixed; top:145px; left:20px; }
+</style>
+<input id="textInput" value="123456" autocomplete="off"><pre id="status"></pre>
+<script>
+window.imeResult = {input:0, trusted:true};
+textInput.addEventListener('input', event => {
+  imeResult.input++;
+  imeResult.trusted &&= event.isTrusted;
+  document.querySelector('#status').textContent = JSON.stringify(imeResult);
+});
+</script>

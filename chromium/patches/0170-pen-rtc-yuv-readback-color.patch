@@ -1,0 +1,101 @@
+diff --git a/gpu/command_buffer/service/raster_decoder.cc b/gpu/command_buffer/service/raster_decoder.cc
+index fe8e42fca2..e9d3353e5e 100644
+--- a/gpu/command_buffer/service/raster_decoder.cc
++++ b/gpu/command_buffer/service/raster_decoder.cc
+@@ -2456,6 +2456,14 @@ void RasterDecoderImpl::DoReadbackARGBImagePixelsINTERNAL(
+ }
+ 
+ namespace {
++SkYUVColorSpace PenYuvReadbackColorSpace() {
++  // Blink's I420 readback callers attach BT.601 limited matrix/range metadata.
++  // Keep ordinary Chromium's behavior unchanged outside the Pen runtime.
++  return base::CommandLine::ForCurrentProcess()->HasSwitch("pen-runtime")
++             ? kRec601_Limited_SkYUVColorSpace
++             : kJPEG_Full_SkYUVColorSpace;
++}
++
+ struct YUVReadbackResult {
+   std::unique_ptr<const SkImage::AsyncReadResult> async_result;
+   bool finished = false;
+@@ -2657,18 +2665,19 @@ void RasterDecoderImpl::DoReadbackYUVImagePixelsINTERNAL(
+   // While this function indicates it's asynchronous, the DoFinish() call below
+   // ensures it completes synchronously.
+   YUVReadbackResult yuv_result;
++  const SkYUVColorSpace yuv_color_space = PenYuvReadbackColorSpace();
+   if (graphite_shared_context()) {
+     // SkImage/SkSurface asyncRescaleAndReadPixels methods won't be implemented
+     // for Graphite. Instead the equivalent methods will be on Graphite Context.
+     graphite_shared_context()->asyncRescaleAndReadPixelsYUV420AndSubmit(
+-        sk_image.get(), kJPEG_Full_SkYUVColorSpace, SkColorSpace::MakeSRGB(),
++        sk_image.get(), yuv_color_space, SkColorSpace::MakeSRGB(),
+         src_rect, dst_size, SkImage::RescaleGamma::kSrc,
+         SkImage::RescaleMode::kRepeatedLinear,
+         base::BindOnce(&OnReadYUVImagePixelsDone), &yuv_result);
+   } else {
+     CHECK(gr_context());
+     sk_image->asyncRescaleAndReadPixelsYUV420(
+-        kJPEG_Full_SkYUVColorSpace, SkColorSpace::MakeSRGB(), src_rect,
++        yuv_color_space, SkColorSpace::MakeSRGB(), src_rect,
+         dst_size, SkImage::RescaleGamma::kSrc,
+         SkImage::RescaleMode::kRepeatedLinear, &OnReadYUVImagePixelsDone,
+         &yuv_result);
+diff --git a/third_party/blink/renderer/platform/graphics/static_bitmap_image_to_video_frame_copier.cc b/third_party/blink/renderer/platform/graphics/static_bitmap_image_to_video_frame_copier.cc
+index 2f578c44e3..7e338d67c1 100644
+--- a/third_party/blink/renderer/platform/graphics/static_bitmap_image_to_video_frame_copier.cc
++++ b/third_party/blink/renderer/platform/graphics/static_bitmap_image_to_video_frame_copier.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "third_party/blink/renderer/platform/graphics/static_bitmap_image_to_video_frame_copier.h"
+ 
++#include "base/command_line.h"
+ #include "base/functional/callback_helpers.h"
+ #include "base/numerics/safe_conversions.h"
+ #include "base/trace_event/trace_event.h"
+@@ -283,7 +284,15 @@ void StaticBitmapImageToVideoFrameCopier::OnYUVPixelsReadAsync(
+     DLOG(ERROR) << "Couldn't read SkImage using async callback";
+     return;
+   }
+-  yuv_frame->set_color_space(gfx::ColorSpace::CreateREC601());
++  // Raster readback converts to sRGB before applying the BT.601 YUV matrix.
++  // The matrix/range change does not make those pixels legacy SDTV RGB.
++  const gfx::ColorSpace color_space =
++      base::CommandLine::ForCurrentProcess()->HasSwitch("pen-runtime")
++          ? gfx::ColorSpace::CreateSRGB().GetWithMatrixAndRange(
++                gfx::ColorSpace::MatrixID::SMPTE170M,
++                gfx::ColorSpace::RangeID::LIMITED)
++          : gfx::ColorSpace::CreateREC601();
++  yuv_frame->set_color_space(color_space);
+   std::move(callback).Run(yuv_frame);
+ }
+ 
+diff --git a/third_party/blink/renderer/platform/peerconnection/webrtc_video_track_source.cc b/third_party/blink/renderer/platform/peerconnection/webrtc_video_track_source.cc
+index 90f9805b0b..23ed49b6fe 100644
+--- a/third_party/blink/renderer/platform/peerconnection/webrtc_video_track_source.cc
++++ b/third_party/blink/renderer/platform/peerconnection/webrtc_video_track_source.cc
+@@ -6,6 +6,7 @@
+ 
+ #include <optional>
+ 
++#include "base/command_line.h"
+ #include "base/functional/bind.h"
+ #include "base/functional/callback_helpers.h"
+ #include "base/logging.h"
+@@ -504,8 +505,16 @@ void WebRtcVideoTrackSource::DeliverFrame(
+         frame->format() == media::PIXEL_FORMAT_XBGR) {
+       // RGB frames can't be encoded directly, there will be conversion in the
+       // encoder, which will produce Rec601.
+-      frame_builder.set_color_space(
+-          GfxToWebRtcColorSpace(gfx::ColorSpace::CreateREC601()));
++      // libyuv changes the matrix/range, not sRGB primaries or transfer.
++      // Keep other source formats and ordinary Chromium's metadata unchanged.
++      const gfx::ColorSpace color_space =
++          base::CommandLine::ForCurrentProcess()->HasSwitch("pen-runtime") &&
++                  frame->ColorSpace() == gfx::ColorSpace::CreateSRGB()
++              ? frame->ColorSpace().GetWithMatrixAndRange(
++                    gfx::ColorSpace::MatrixID::SMPTE170M,
++                    gfx::ColorSpace::RangeID::LIMITED)
++              : gfx::ColorSpace::CreateREC601();
++      frame_builder.set_color_space(GfxToWebRtcColorSpace(color_space));
+     } else {
+       frame_builder.set_color_space(GfxToWebRtcColorSpace(frame->ColorSpace()));
+     }

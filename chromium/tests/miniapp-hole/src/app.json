@@ -1,0 +1,4 @@
+{
+  "pages": { "index": "pages/index.vue" },
+  "props": { "keyboard_backend": "auto" }
+}

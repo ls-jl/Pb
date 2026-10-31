@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Compile-only composite; the controller never invokes modules/modpost.
+obj-m := pen_mpp_encoder.o
+pen_mpp_encoder-y := mpp_service.o mpp_common.o mpp_iommu.o mpp_rkvenc2.o
+CFLAGS_mpp_service.o += -DMPP_VERSION=\"pen-encoder-compile-only\"

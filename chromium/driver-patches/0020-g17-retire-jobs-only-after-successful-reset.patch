@@ -1,0 +1,194 @@
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_hw.c
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_hw.c
+@@ -31,6 +31,8 @@
+ #include <mali_kbase_hw.h>
+ #include <mali_kbase_hwaccess_jm.h>
+ #include <mali_kbase_reset_gpu.h>
++#include <linux/module.h>
++#include "pen_mali_pm.h"
+ #include <mali_kbase_ctx_sched.h>
+ #include <mali_kbase_kinstr_jm.h>
+ #include <mali_kbase_hwaccess_instr.h>
+@@ -1049,19 +1051,31 @@
+ 		kbase_reg_read(kbdev, GPU_CONTROL_REG(JM_CONFIG)));
+ }
+ 
++static void kbasep_reset_failed(struct kbase_device *kbdev, int error)
++{
++	pen_mali_pm_abort(kbdev, error);
++	atomic_set(&kbdev->hwaccess.backend.reset_gpu, KBASE_RESET_GPU_FAILED);
++	kbase_disjoint_state_down(kbdev);
++	wake_up(&kbdev->hwaccess.backend.reset_wait);
++	/* Keep this reset's module/optional PM lease and all unknown-DMA atoms. */
++	dev_err(kbdev->dev, "GPU reset failed=%d; submitted work retained\n", error);
++}
++
+ static void kbasep_reset_timeout_worker(struct work_struct *data)
+ {
+ 	unsigned long flags;
+ 	struct kbase_device *kbdev;
+ 	ktime_t end_timestamp = ktime_get_raw();
+ 	struct kbasep_js_device_data *js_devdata;
+-	bool silent = false;
++	bool silent = false, retire_jobs;
++	int error;
+ 	u32 max_loops = KBASE_CLEAN_CACHE_MAX_LOOPS;
+ 
+ 	kbdev = container_of(data, struct kbase_device,
+ 						hwaccess.backend.reset_work);
+ 
+ 	js_devdata = &kbdev->js_data;
++	kbdev->hwaccess.backend.pen_reset_has_pm_ref = false;
+ 
+ 	if (atomic_read(&kbdev->hwaccess.backend.reset_gpu) ==
+ 			KBASE_RESET_GPU_SILENT)
+@@ -1083,8 +1097,13 @@
+ 	 */
+ 	hrtimer_cancel(&kbdev->hwaccess.backend.reset_timer);
+ 
+-	if (kbase_pm_context_active_handle_suspend(kbdev,
+-				KBASE_PM_SUSPEND_HANDLER_DONT_REACTIVATE)) {
++	error = kbase_pm_context_active_handle_suspend_checked(kbdev,
++			KBASE_PM_SUSPEND_HANDLER_DONT_REACTIVATE);
++	if (error < 0) {
++		kbasep_reset_failed(kbdev, error);
++		return;
++	}
++	if (error > 0) {
+ 		/* This would re-activate the GPU. Since it's already idle,
+ 		 * there's no need to reset it
+ 		 */
+@@ -1095,8 +1114,10 @@
+ 		spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
+ 		kbase_hwcnt_context_enable(kbdev->hwcnt_gpu_ctx);
+ 		spin_unlock_irqrestore(&kbdev->hwaccess_lock, flags);
++		module_put(THIS_MODULE);
+ 		return;
+ 	}
++	kbdev->hwaccess.backend.pen_reset_has_pm_ref = true;
+ 
+ 	WARN(kbdev->irq_reset_flush, "%s: GPU reset already in flight\n", __func__);
+ 
+@@ -1158,13 +1179,7 @@
+ 	if (!silent)
+ 		kbase_debug_dump_registers(kbdev);
+ 
+-	/* Complete any jobs that were still on the GPU */
+-	spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
+-	kbdev->protected_mode = false;
+-	if (!kbdev->pm.backend.protected_entry_transition_override)
+-		kbase_backend_reset(kbdev, &end_timestamp);
+-	kbase_pm_metrics_update(kbdev, NULL);
+-	spin_unlock_irqrestore(&kbdev->hwaccess_lock, flags);
++	retire_jobs = !kbdev->pm.backend.protected_entry_transition_override;
+ 
+ 	/* Tell hardware counters a reset is about to occur.
+ 	 * If the instr backend is in an unrecoverable error state (e.g. due to
+@@ -1173,8 +1188,19 @@
+ 	 */
+ 	kbase_instr_hwcnt_on_before_reset(kbdev);
+ 
+-	/* Reset the GPU */
+-	kbase_pm_init_hw(kbdev, 0);
++	/* Reset completion, not a reset request, permits submitted-buffer release. */
++	error = kbase_pm_init_hw(kbdev, 0);
++	if (error) {
++		kbasep_reset_failed(kbdev, error);
++		mutex_unlock(&kbdev->pm.lock);
++		return;
++	}
++	spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
++	kbdev->protected_mode = false;
++	if (retire_jobs)
++		kbase_backend_reset(kbdev, &end_timestamp);
++	kbase_pm_metrics_update(kbdev, NULL);
++	spin_unlock_irqrestore(&kbdev->hwaccess_lock, flags);
+ 
+ 	mutex_unlock(&kbdev->pm.lock);
+ 
+@@ -1223,6 +1249,7 @@
+ 	spin_unlock_irqrestore(&kbdev->hwaccess_lock, flags);
+ 
+ 	kbase_pm_context_idle(kbdev);
++	kbdev->hwaccess.backend.pen_reset_has_pm_ref = false;
+ 
+ 	/* Re-enable GPU hardware counters */
+ 	spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
+@@ -1230,6 +1257,7 @@
+ 	spin_unlock_irqrestore(&kbdev->hwaccess_lock, flags);
+ 
+ 	KBASE_KTRACE_ADD_JM(kbdev, JM_END_RESET_WORKER, NULL, NULL, 0u, 0);
++	module_put(THIS_MODULE);
+ }
+ 
+ static enum hrtimer_restart kbasep_reset_timer_callback(struct hrtimer *timer)
+@@ -1323,6 +1351,8 @@
+ 	}
+ #endif
+ 
++	if (!try_module_get(THIS_MODULE))
++		return false;
+ 	if (flags & RESET_FLAGS_HWC_UNRECOVERABLE_ERROR)
+ 		kbase_instr_hwcnt_on_unrecoverable_error(kbdev);
+ 
+@@ -1331,6 +1361,7 @@
+ 						KBASE_RESET_GPU_PREPARED) !=
+ 						KBASE_RESET_GPU_NOT_PENDING) {
+ 		/* Some other thread is already resetting the GPU */
++		module_put(THIS_MODULE);
+ 		return false;
+ 	}
+ 
+@@ -1411,11 +1442,14 @@
+ 
+ int kbase_reset_gpu_silent(struct kbase_device *kbdev)
+ {
++	if (!try_module_get(THIS_MODULE))
++		return -ENODEV;
+ 	if (atomic_cmpxchg(&kbdev->hwaccess.backend.reset_gpu,
+ 						KBASE_RESET_GPU_NOT_PENDING,
+ 						KBASE_RESET_GPU_SILENT) !=
+ 						KBASE_RESET_GPU_NOT_PENDING) {
+ 		/* Some other thread is already resetting the GPU */
++		module_put(THIS_MODULE);
+ 		return -EAGAIN;
+ 	}
+ 
+@@ -1453,6 +1487,7 @@
+ 
+ int kbase_reset_gpu_init(struct kbase_device *kbdev)
+ {
++	kbdev->hwaccess.backend.pen_reset_has_pm_ref = false;
+ 	kbdev->hwaccess.backend.reset_workq = alloc_workqueue(
+ 						"Mali reset workqueue", 0, 1);
+ 	if (kbdev->hwaccess.backend.reset_workq == NULL)
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_pm_driver.c
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_pm_driver.c
+@@ -3297,7 +3297,7 @@
+ 
+ exit:
+ #if !MALI_USE_CSF
+-	if (!kbdev->pm.backend.protected_entry_transition_override) {
++	if (!err && !kbdev->pm.backend.protected_entry_transition_override) {
+ 		/* Re-enable GPU hardware counters if we're resetting from
+ 		 * protected mode.
+ 		 */
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_defs.h
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_defs.h
+@@ -107,6 +107,7 @@
+ 	bool suspend_timer;
+ 
+ 	atomic_t reset_gpu;
++	bool pen_reset_has_pm_ref;
+ 
+ /* The GPU reset isn't pending */
+ #define KBASE_RESET_GPU_NOT_PENDING     0
+@@ -124,6 +125,8 @@
+  * behavior (e.g. when exiting protected mode).
+  */
+ #define KBASE_RESET_GPU_SILENT          4
++/* Hardware completion failed; keep submissions blocked and resources owned. */
++#define KBASE_RESET_GPU_FAILED          5
+ 	struct workqueue_struct *reset_workq;
+ 	struct work_struct reset_work;
+ 	wait_queue_head_t reset_wait;

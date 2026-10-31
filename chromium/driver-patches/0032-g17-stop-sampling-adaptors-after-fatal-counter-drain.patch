@@ -1,0 +1,200 @@
+--- a/drivers/gpu/arm/bifrost/Kbuild
++++ b/drivers/gpu/arm/bifrost/Kbuild
+@@ -203,6 +203,10 @@
+ bifrost_kbase-y += pen_mali_privileged.o
+ endif
+ 
++ifeq ($(PEN_MALI_OWNED_INSTRUMENTATION),1)
++bifrost_kbase-y += pen_mali_instrumentation.o
++endif
++
+ bifrost_kbase-$(CONFIG_DEBUG_FS) += mali_kbase_pbha_debugfs.o
+ 
+ bifrost_kbase-$(CONFIG_MALI_CINSTR_GWT) += mali_kbase_gwt.o
+--- a/drivers/gpu/arm/bifrost/mali_kbase_vinstr.c
++++ b/drivers/gpu/arm/bifrost/mali_kbase_vinstr.c
+@@ -78,6 +78,7 @@
+ 	const struct kbase_hwcnt_metadata_narrow *metadata_user;
+ 	struct mutex lock;
+ 	size_t suspend_count;
++	bool pen_failed;
+ 	size_t client_count;
+ 	struct list_head clients;
+ 	struct hrtimer dump_timer;
+@@ -315,7 +316,7 @@
+ 	 * suspended.
+ 	 */
+ 	if ((earliest_next_ns != U64_MAX) &&
+-	    (vctx->suspend_count == 0) &&
++	    (vctx->suspend_count == 0) && !vctx->pen_failed &&
+ 	    !WARN_ON(earliest_next_ns < cur_ts_ns))
+ 		hrtimer_start(
+ 			&vctx->dump_timer,
+@@ -569,6 +570,21 @@
+ 	cancel_work_sync(&vctx->dump_work);
+ }
+ 
++int kbase_vinstr_fail(struct kbase_vinstr_context *vctx)
++{
++	if (!vctx)
++		return -EINVAL;
++	mutex_lock(&vctx->lock);
++	vctx->pen_failed = true;
++	mutex_unlock(&vctx->lock);
++	/* The timer can enqueue work while cancellation joins its last callback.
++	 * Seal all rearm paths first, then join timer before work.
++	 */
++	hrtimer_cancel(&vctx->dump_timer);
++	cancel_work_sync(&vctx->dump_work);
++	return 0;
++}
++
+ void kbase_vinstr_resume(struct kbase_vinstr_context *vctx)
+ {
+ 	if (WARN_ON(!vctx))
+@@ -582,7 +598,7 @@
+ 		/* Last resume, so re-enqueue the worker if we have any periodic
+ 		 * clients.
+ 		 */
+-		if (vctx->suspend_count == 0) {
++		if (vctx->suspend_count == 0 && !vctx->pen_failed) {
+ 			struct kbase_vinstr_client *pos;
+ 			bool has_periodic_clients = false;
+ 
+@@ -857,7 +873,7 @@
+ 	 * timer reschedule. Return value is ignored, as we don't care if the
+ 	 * worker is already queued.
+ 	 */
+-	if ((interval != 0) && (cli->vctx->suspend_count == 0))
++	if ((interval != 0) && (cli->vctx->suspend_count == 0) && !cli->vctx->pen_failed)
+ 		kbase_hwcnt_virtualizer_queue_work(cli->vctx->hvirt,
+ 						   &cli->vctx->dump_work);
+ 
+--- a/drivers/gpu/arm/bifrost/mali_kbase_vinstr.h
++++ b/drivers/gpu/arm/bifrost/mali_kbase_vinstr.h
+@@ -62,6 +62,11 @@
+  */
+ void kbase_vinstr_suspend(struct kbase_vinstr_context *vctx);
+ 
++/* Permanent failure, separate from ordinary suspend nesting. Joins producers.
++ * Caller has stopped physical DMA and the counter backend; never resumes it.
++ */
++int kbase_vinstr_fail(struct kbase_vinstr_context *vctx);
++
+ /**
+  * kbase_vinstr_resume() - Decrement the suspend count of the context.
+  * @vctx: Non-NULL pointer to the vinstr context to be resumed.
+--- a/drivers/gpu/arm/bifrost/mali_kbase_kinstr_prfcnt.c
++++ b/drivers/gpu/arm/bifrost/mali_kbase_kinstr_prfcnt.c
+@@ -73,6 +73,7 @@
+ 	const struct kbase_hwcnt_metadata *metadata;
+ 	struct mutex lock;
+ 	size_t suspend_count;
++	bool pen_failed;
+ 	size_t client_count;
+ 	struct list_head clients;
+ 	struct hrtimer dump_timer;
+@@ -356,7 +357,7 @@
+ 	 * suspended.
+ 	 */
+ 	if ((shortest_period_ns != U64_MAX) &&
+-	    (kinstr_ctx->suspend_count == 0)) {
++	    (kinstr_ctx->suspend_count == 0) && !kinstr_ctx->pen_failed) {
+ 		u64 next_schedule_time_ns =
+ 			kbasep_kinstr_prfcnt_next_dump_time_ns(
+ 				cur_ts_ns, shortest_period_ns);
+@@ -1286,6 +1287,19 @@
+ 	cancel_work_sync(&kinstr_ctx->dump_work);
+ }
+ 
++int kbase_kinstr_prfcnt_fail(struct kbase_kinstr_prfcnt_context *kinstr_ctx)
++{
++	if (!kinstr_ctx)
++		return -EINVAL;
++	mutex_lock(&kinstr_ctx->lock);
++	kinstr_ctx->pen_failed = true;
++	mutex_unlock(&kinstr_ctx->lock);
++	/* Do not consume normal suspend references or re-enable the backend. */
++	hrtimer_cancel(&kinstr_ctx->dump_timer);
++	cancel_work_sync(&kinstr_ctx->dump_work);
++	return 0;
++}
++
+ void kbase_kinstr_prfcnt_resume(struct kbase_kinstr_prfcnt_context *kinstr_ctx)
+ {
+ 	if (WARN_ON(!kinstr_ctx))
+@@ -1299,7 +1313,7 @@
+ 		/* Last resume, so re-enqueue the worker if we have any periodic
+ 		 * clients.
+ 		 */
+-		if (kinstr_ctx->suspend_count == 0) {
++		if (kinstr_ctx->suspend_count == 0 && !kinstr_ctx->pen_failed) {
+ 			struct kbase_kinstr_prfcnt_client *pos;
+ 			bool has_periodic_clients = false;
+ 
+--- a/drivers/gpu/arm/bifrost/mali_kbase_kinstr_prfcnt.h
++++ b/drivers/gpu/arm/bifrost/mali_kbase_kinstr_prfcnt.h
+@@ -67,6 +67,11 @@
+  */
+ void kbase_kinstr_prfcnt_suspend(struct kbase_kinstr_prfcnt_context *kinstr_ctx);
+ 
++/* Permanent failure, independent of ordinary suspend nesting. Joins producers.
++ * Caller has stopped physical DMA and the counter backend; never resumes it.
++ */
++int kbase_kinstr_prfcnt_fail(struct kbase_kinstr_prfcnt_context *kinstr_ctx);
++
+ /**
+  * kbase_kinstr_prfcnt_resume() - Decrement the suspend count of the context.
+  * @kinstr_ctx: Non-NULL pointer to the kinstr_prfcnt context to be resumed.
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_hw.c
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_hw.c
+@@ -33,6 +33,9 @@
+ #include <mali_kbase_reset_gpu.h>
+ #include <linux/module.h>
+ #include "pen_mali_pm.h"
++#ifdef PEN_GPU_STOCK_INSTRUMENTATION_STOP
++#include "pen_mali_instrumentation.h"
++#endif
+ #ifdef PEN_GPU_STOCK_CONTEXT_CANCEL
+ #include "pen_mali_context.h"
+ #endif
+@@ -1110,6 +1113,13 @@
+ 		return;
+ 	}
+ #endif
++#ifdef PEN_GPU_STOCK_INSTRUMENTATION_STOP
++	error = pen_mali_instrumentation_stop(kbdev);
++	if (error) {
++		dev_err(kbdev->dev, "GPU sampling drain failed=%d; reset resources retained\n", error);
++		return;
++	}
++#endif
+ 	error = pen_mali_context_cancel_all(kbdev);
+ 	if (error) {
+ 		dev_err(kbdev->dev, "GPU context cancellation failed=%d; rings retained\n", error);
+@@ -1170,6 +1180,7 @@
+ 						hwaccess.backend.reset_work);
+ 
+ 	js_devdata = &kbdev->js_data;
++	kbdev->hwaccess.backend.pen_instrumentation_stopped = false;
+ 	kbdev->hwaccess.backend.pen_reset_has_pm_ref = false;
+ 	kbdev->hwaccess.backend.pen_reset_quiesced = false;
+ 	kbdev->hwaccess.backend.pen_reset_ring_retired = false;
+@@ -1620,6 +1631,7 @@
+ 
+ int kbase_reset_gpu_init(struct kbase_device *kbdev)
+ {
++	kbdev->hwaccess.backend.pen_instrumentation_stopped = false;
+ 	kbdev->hwaccess.backend.pen_reset_has_pm_ref = false;
+ 	kbdev->hwaccess.backend.pen_reset_quiesced = false;
+ 	kbdev->hwaccess.backend.pen_reset_ring_retired = false;
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_defs.h
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_defs.h
+@@ -114,6 +114,7 @@
+ 	bool pen_reset_has_pm_ref;
+ 	bool pen_reset_quiesced;
+ 	bool pen_reset_ring_retired;
++	bool pen_instrumentation_stopped;
+ #ifdef PEN_GPU_STOCK_COUNTER_DRAIN
+ 	struct work_struct pen_counter_work;
+ 	struct completion pen_counter_done;

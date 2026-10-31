@@ -1,0 +1,347 @@
+diff --git a/drivers/gpu/arm/bifrost/Kbuild b/drivers/gpu/arm/bifrost/Kbuild
+index d30082e..2a9f42f 100644
+--- a/drivers/gpu/arm/bifrost/Kbuild
++++ b/drivers/gpu/arm/bifrost/Kbuild
+@@ -199,6 +199,9 @@ endif
+ ifeq ($(PEN_MALI_OWNED_CONTEXT_DRAIN),1)
+ bifrost_kbase-y += pen_mali_context_drain.o
+ endif
++ifeq ($(PEN_MALI_OWNED_PRIVILEGED),1)
++bifrost_kbase-y += pen_mali_privileged.o
++endif
+ 
+ bifrost_kbase-$(CONFIG_DEBUG_FS) += mali_kbase_pbha_debugfs.o
+ 
+diff --git a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_as.c b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_as.c
+index 258dc6d..37d5a17 100644
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_as.c
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_as.c
+@@ -26,6 +26,7 @@
+ #include <mali_kbase.h>
+ #include <mali_kbase_hwaccess_jm.h>
+ #include <mali_kbase_ctx_sched.h>
++#include "pen_mali_pm.h"
+ 
+ /**
+  * assign_and_activate_kctx_addr_space - Assign an AS to a context
+@@ -229,12 +230,16 @@ bool kbase_backend_use_ctx(struct kbase_device *kbdev,
+ 	lockdep_assert_held(&kbdev->mmu_hw_mutex);
+ 	lockdep_assert_held(&kbdev->hwaccess_lock);
+ 
++	if (pen_mali_pm_job_error(kbdev) || kctx->pen_privileged_revoked ||
++	    (kbase_ctx_flag(kctx, KCTX_PRIVILEGED) && kctx->pen_privileged_ref_held))
++		return false;
+ 	assign_and_activate_kctx_addr_space(kbdev, kctx, new_address_space);
+ 
+ 	if (kbase_ctx_flag(kctx, KCTX_PRIVILEGED)) {
+ 		/* We need to retain it to keep the corresponding address space
+ 		 */
+ 		kbase_ctx_sched_retain_ctx_refcount(kctx);
++		kctx->pen_privileged_ref_held = true;
+ 	}
+ 
+ 	return true;
+diff --git a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_hw.c b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_hw.c
+index 310fd8f..d20ca1e 100644
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_hw.c
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_hw.c
+@@ -39,6 +39,9 @@
+ #ifdef PEN_GPU_STOCK_CONTEXT_DRAIN
+ #include "pen_mali_context_drain.h"
+ #endif
++#ifdef PEN_GPU_STOCK_PRIVILEGED_RETIRE
++#include "pen_mali_privileged.h"
++#endif
+ #ifdef PEN_GPU_STOCK_COUNTER_DRAIN
+ #include "pen_mali_counter.h"
+ #endif
+@@ -1088,6 +1091,13 @@ static void kbasep_reset_quiesce(struct kbase_device *kbdev)
+ 	error = kbase_instr_hwcnt_on_quiesced_error(kbdev);
+ #endif
+ 	spin_unlock_irqrestore(&kbdev->hwaccess_lock, flags);
++#ifdef PEN_GPU_STOCK_CONTEXT_CLOSE
++	/* Physical and IRQ/MMU stop is already proven. Wake late constructors
++	 * before joining the counter worker; their cleanup must not wait for a
++	 * later notification while the counter worker waits for them.
++	 */
++	wake_up_all(&kbdev->pm.resume_wait);
++#endif
+ #ifdef PEN_GPU_STOCK_COUNTER_DRAIN
+ 	if (!error)
+ 		error = pen_mali_counter_wait(kbdev);
+@@ -1099,12 +1109,6 @@ static void kbasep_reset_quiesce(struct kbase_device *kbdev)
+ 		dev_err(kbdev->dev, "GPU counter drain failed=%d; reset resources retained\n", error);
+ 		return;
+ 	}
+-#endif
+-#ifdef PEN_GPU_STOCK_CONTEXT_CLOSE
+-	/* Closing contexts own their cancellation path and cannot await resume
+-	 * from a permanently failed GPU. Publish only after physical/IRQ drain.
+-	 */
+-	wake_up_all(&kbdev->pm.resume_wait);
+ #endif
+ 	error = pen_mali_context_cancel_all(kbdev);
+ 	if (error) {
+@@ -1143,6 +1147,9 @@ static void kbasep_reset_failed(struct kbase_device *kbdev, int error)
+ 	kbdev->protected_mode_hwcnt_desired = false;
+ 	spin_unlock_irqrestore(&kbdev->hwaccess_lock, flags);
+ 	atomic_set(&kbdev->hwaccess.backend.reset_gpu, KBASE_RESET_GPU_FAILED);
++#ifdef PEN_GPU_STOCK_PRIVILEGED_RETIRE
++	pen_mali_privileged_wake_failed(kbdev);
++#endif
+ 	kbase_disjoint_state_down(kbdev);
+ 	wake_up(&kbdev->hwaccess.backend.reset_wait);
+ 	/* Keep this reset's module/optional PM lease and all unknown-DMA atoms. */
+diff --git a/drivers/gpu/arm/bifrost/hwcnt/backend/mali_kbase_hwcnt_backend_jm.c b/drivers/gpu/arm/bifrost/hwcnt/backend/mali_kbase_hwcnt_backend_jm.c
+index 669701c..aba3a40 100644
+--- a/drivers/gpu/arm/bifrost/hwcnt/backend/mali_kbase_hwcnt_backend_jm.c
++++ b/drivers/gpu/arm/bifrost/hwcnt/backend/mali_kbase_hwcnt_backend_jm.c
+@@ -688,7 +688,9 @@ static int kbasep_hwcnt_backend_jm_create(const struct kbase_hwcnt_backend_jm_in
+ 	if (!backend->kctx)
+ 		goto alloc_error;
+ 
+-	kbasep_js_schedule_privileged_ctx(kbdev, backend->kctx);
++	errcode = kbasep_js_schedule_privileged_ctx(kbdev, backend->kctx);
++	if (errcode)
++		goto error;
+ 
+ 	errcode = kbasep_hwcnt_backend_jm_dump_alloc(info, backend->kctx, &backend->gpu_dump_va);
+ 	if (errcode)
+diff --git a/drivers/gpu/arm/bifrost/jm/mali_kbase_jm_js.h b/drivers/gpu/arm/bifrost/jm/mali_kbase_jm_js.h
+index 53819ca..8fa9f06 100644
+--- a/drivers/gpu/arm/bifrost/jm/mali_kbase_jm_js.h
++++ b/drivers/gpu/arm/bifrost/jm/mali_kbase_jm_js.h
+@@ -425,7 +425,8 @@ void kbasep_js_runpool_release_ctx_nolock(struct kbase_device *kbdev,
+  * be used internally.
+  *
+  */
+-void kbasep_js_schedule_privileged_ctx(struct kbase_device *kbdev,
++/* Zero means a retained, scheduled context; callers must unwind an error. */
++int kbasep_js_schedule_privileged_ctx(struct kbase_device *kbdev,
+ 		struct kbase_context *kctx);
+ 
+ /**
+diff --git a/drivers/gpu/arm/bifrost/mali_kbase_defs.h b/drivers/gpu/arm/bifrost/mali_kbase_defs.h
+index c268fc7..dd55ccd 100755
+--- a/drivers/gpu/arm/bifrost/mali_kbase_defs.h
++++ b/drivers/gpu/arm/bifrost/mali_kbase_defs.h
+@@ -1851,6 +1851,10 @@ struct kbase_context {
+ #ifdef PEN_GPU_STOCK_CONTEXT_DRAIN
+ 	struct list_head pen_context_link;
+ 	bool pen_context_tracked, pen_context_drained, pen_context_close_counted;
++#endif
++#ifdef PEN_GPU_STOCK_PRIVILEGED_RETIRE
++	/* Protected by sched_info.ctx.jsctx_mutex at both actual retain sites. */
++	bool pen_privileged_ref_held, pen_privileged_revoked;
+ #endif
+ 	struct kbase_mmu_table mmu;
+ 
+diff --git a/drivers/gpu/arm/bifrost/mali_kbase_dummy_job_wa.c b/drivers/gpu/arm/bifrost/mali_kbase_dummy_job_wa.c
+index 0e0dab9..c0738ec 100644
+--- a/drivers/gpu/arm/bifrost/mali_kbase_dummy_job_wa.c
++++ b/drivers/gpu/arm/bifrost/mali_kbase_dummy_job_wa.c
+@@ -411,7 +411,12 @@ int kbase_dummy_job_wa_load(struct kbase_device *kbdev)
+ 
+ 	release_firmware(firmware);
+ 
+-	kbasep_js_schedule_privileged_ctx(kbdev, kctx);
++	err = kbasep_js_schedule_privileged_ctx(kbdev, kctx);
++	if (err) {
++		kbasep_js_release_privileged_ctx(kbdev, kctx);
++		kbase_destroy_context(kctx);
++		return err;
++	}
+ 
+ 	kbdev->dummy_job_wa.ctx = kctx;
+ 
+diff --git a/drivers/gpu/arm/bifrost/mali_kbase_js.c b/drivers/gpu/arm/bifrost/mali_kbase_js.c
+index a342343..5ac41a7 100644
+--- a/drivers/gpu/arm/bifrost/mali_kbase_js.c
++++ b/drivers/gpu/arm/bifrost/mali_kbase_js.c
+@@ -35,6 +35,7 @@
+ #include "mali_kbase_jm.h"
+ #include "mali_kbase_hwaccess_jm.h"
+ #include <linux/priority_control_manager.h>
++#include "pen_mali_pm.h"
+ 
+ /*
+  * Private types
+@@ -1816,6 +1817,7 @@ static kbasep_js_release_result kbasep_js_runpool_release_ctx_internal(
+ 				kbdev, kctx, katom_retained_state);
+ 
+ 	if (new_ref_count == 2 && kbase_ctx_flag(kctx, KCTX_PRIVILEGED) &&
++			!pen_mali_pm_job_error(kbdev) &&
+ #ifdef CONFIG_MALI_ARBITER_SUPPORT
+ 			!kbase_pm_is_gpu_lost(kbdev) &&
+ #endif
+@@ -2104,7 +2106,7 @@ static bool kbasep_js_schedule_ctx(struct kbase_device *kbdev, struct kbase_cont
+ 	spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
+ 
+ 	/* Check to see if context is dying due to kbase_job_zap_context() */
+-	if (kbase_ctx_flag(kctx, KCTX_DYING)) {
++	if (kbase_ctx_flag(kctx, KCTX_DYING) || pen_mali_pm_job_error(kbdev)) {
+ 		/* Roll back the transaction so far and return */
+ 		kbase_ctx_sched_release_ctx(kctx);
+ 
+@@ -2225,12 +2227,13 @@ static bool kbase_js_use_ctx(struct kbase_device *kbdev, struct kbase_context *k
+ 	return kbasep_js_schedule_ctx(kbdev, kctx, js);
+ }
+ 
+-void kbasep_js_schedule_privileged_ctx(struct kbase_device *kbdev,
++int kbasep_js_schedule_privileged_ctx(struct kbase_device *kbdev,
+ 		struct kbase_context *kctx)
+ {
+ 	struct kbasep_js_kctx_info *js_kctx_info;
+ 	struct kbasep_js_device_data *js_devdata;
+-	bool is_scheduled;
++	bool is_scheduled = false;
++	int error;
+ 
+ 	KBASE_DEBUG_ASSERT(kbdev != NULL);
+ 	KBASE_DEBUG_ASSERT(kctx != NULL);
+@@ -2238,6 +2241,9 @@ void kbasep_js_schedule_privileged_ctx(struct kbase_device *kbdev,
+ 	js_devdata = &kbdev->js_data;
+ 	js_kctx_info = &kctx->jctx.sched_info;
+ 
++	error = pen_mali_pm_job_error(kbdev);
++	if (error)
++		return error;
+ #ifdef CONFIG_MALI_ARBITER_SUPPORT
+ 	/* This should only happen in response to a system call
+ 	 * from a user-space thread.
+@@ -2252,7 +2258,7 @@ void kbasep_js_schedule_privileged_ctx(struct kbase_device *kbdev,
+ 	 */
+ 	if (kbdev->arb.arb_if == NULL)
+ 		if (WARN_ON(kbase_pm_is_suspending(kbdev)))
+-			return;
++			return -EBUSY;
+ #else
+ 	/* This should only happen in response to a system call
+ 	 * from a user-space thread.
+@@ -2260,12 +2266,22 @@ void kbasep_js_schedule_privileged_ctx(struct kbase_device *kbdev,
+ 	 * whilst suspending.
+ 	 */
+ 	if (WARN_ON(kbase_pm_is_suspending(kbdev)))
+-		return;
++		return -EBUSY;
+ #endif
+ 
+ 	mutex_lock(&js_devdata->queue_mutex);
+ 	mutex_lock(&js_kctx_info->ctx.jsctx_mutex);
+ 
++	error = pen_mali_pm_job_error(kbdev);
++	if (!error && (kctx->pen_privileged_revoked || kbase_ctx_flag(kctx, KCTX_DYING)))
++		error = -EIO;
++	if (!error && (kbase_ctx_flag(kctx, KCTX_PRIVILEGED) || kctx->pen_privileged_ref_held))
++		error = -EALREADY;
++	if (error) {
++		mutex_unlock(&js_kctx_info->ctx.jsctx_mutex);
++		mutex_unlock(&js_devdata->queue_mutex);
++		return error;
++	}
+ 	/* Mark the context as privileged */
+ 	kbase_ctx_flag_set(kctx, KCTX_PRIVILEGED);
+ 
+@@ -2286,15 +2302,34 @@ void kbasep_js_schedule_privileged_ctx(struct kbase_device *kbdev,
+ 
+ 		/* Wait for the context to be scheduled in */
+ 		wait_event(kctx->jctx.sched_info.ctx.is_scheduled_wait,
+-			   kbase_ctx_flag(kctx, KCTX_SCHEDULED));
++			   kbase_ctx_flag(kctx, KCTX_SCHEDULED) ||
++			   pen_mali_pm_job_error(kbdev) || READ_ONCE(kctx->pen_privileged_revoked) ||
++			   !kbase_ctx_flag(kctx, KCTX_PRIVILEGED) || kbase_ctx_flag(kctx, KCTX_DYING));
+ 	} else {
+ 		/* Already scheduled in - We need to retain it to keep the
+ 		 * corresponding address space
+ 		 */
+-		WARN_ON(!kbase_ctx_sched_inc_refcount(kctx));
++		if (kbase_ctx_sched_inc_refcount(kctx))
++			kctx->pen_privileged_ref_held = true;
++		else {
++			kbase_ctx_flag_clear(kctx, KCTX_PRIVILEGED);
++			error = -EIO;
++		}
+ 		mutex_unlock(&js_kctx_info->ctx.jsctx_mutex);
+ 		mutex_unlock(&js_devdata->queue_mutex);
+ 	}
++	if (error)
++		return error;
++	/* Scheduled can be observed before an immediately following failure.
++	 * Recheck under the same lock that publishes the actual retain owner.
++	 */
++	mutex_lock(&js_kctx_info->ctx.jsctx_mutex);
++	error = pen_mali_pm_job_error(kbdev);
++	if (!error && (kctx->pen_privileged_revoked || !kctx->pen_privileged_ref_held ||
++		!kbase_ctx_flag(kctx, KCTX_PRIVILEGED) || !kbase_ctx_flag(kctx, KCTX_SCHEDULED)))
++		error = -EIO;
++	mutex_unlock(&js_kctx_info->ctx.jsctx_mutex);
++	return error;
+ }
+ KBASE_EXPORT_TEST_API(kbasep_js_schedule_privileged_ctx);
+ 
+@@ -2302,19 +2337,38 @@ void kbasep_js_release_privileged_ctx(struct kbase_device *kbdev,
+ 		struct kbase_context *kctx)
+ {
+ 	struct kbasep_js_kctx_info *js_kctx_info;
++	bool owned, logical;
+ 
+ 	KBASE_DEBUG_ASSERT(kctx != NULL);
+ 	js_kctx_info = &kctx->jctx.sched_info;
+ 
++	mutex_lock(&js_kctx_info->ctx.jsctx_mutex);
++	owned = kctx->pen_privileged_ref_held || kbase_ctx_flag(kctx, KCTX_PRIVILEGED);
++	mutex_unlock(&js_kctx_info->ctx.jsctx_mutex);
++	if (!owned)
++		return;
++	/* No scheduler/context lock across a healthy resume or fatal-stop wait.
++	 * This temporary PM lease also prevents release from becoming a normal
++	 * hardware-idle transition after the device has been proven quiescent.
++	 */
++	logical = kbase_pm_context_active_for_teardown(kbdev);
+ 	/* We don't need to use the address space anymore */
++	mutex_lock(&kbdev->js_data.queue_mutex);
+ 	mutex_lock(&js_kctx_info->ctx.jsctx_mutex);
++	owned = kctx->pen_privileged_ref_held;
++	kctx->pen_privileged_ref_held = false;
+ 	kbase_ctx_flag_clear(kctx, KCTX_PRIVILEGED);
+ 	mutex_unlock(&js_kctx_info->ctx.jsctx_mutex);
++	mutex_unlock(&kbdev->js_data.queue_mutex);
+ 
+ 	/* Release the context - it will be scheduled out */
+-	kbasep_js_runpool_release_ctx(kbdev, kctx);
++	if (owned)
++		kbasep_js_runpool_release_ctx(kbdev, kctx);
+ 
+-	kbase_js_sched_all(kbdev);
++	if (!pen_mali_pm_job_error(kbdev))
++		kbase_js_sched_all(kbdev);
++	kbase_pm_context_idle_for_teardown(kbdev, logical);
++	wake_up_all(&js_kctx_info->ctx.is_scheduled_wait);
+ }
+ KBASE_EXPORT_TEST_API(kbasep_js_release_privileged_ctx);
+ 
+diff --git a/drivers/gpu/arm/bifrost/mali_kbase_pm.c b/drivers/gpu/arm/bifrost/mali_kbase_pm.c
+index 3390236..e6e00db 100644
+--- a/drivers/gpu/arm/bifrost/mali_kbase_pm.c
++++ b/drivers/gpu/arm/bifrost/mali_kbase_pm.c
+@@ -148,6 +148,10 @@ int kbase_pm_context_active_handle_suspend_checked(struct kbase_device *kbdev,
+ 
+ KBASE_EXPORT_TEST_API(kbase_pm_context_active);
+ 
++#ifdef PEN_GPU_STOCK_PRIVILEGED_RETIRE
++static bool kbase_pm_teardown_quiesced(struct kbase_device *kbdev);
++#endif
++
+ void kbase_pm_context_idle(struct kbase_device *kbdev)
+ {
+ 	int c;
+@@ -164,6 +168,9 @@ void kbase_pm_context_idle(struct kbase_device *kbdev)
+ 
+ 	if (c == 0) {
+ 		/* Last context has gone idle */
++#ifdef PEN_GPU_STOCK_PRIVILEGED_RETIRE
++		if (!kbase_pm_teardown_quiesced(kbdev))
++#endif
+ 		kbase_hwaccess_pm_gpu_idle(kbdev);
+ 		kbase_clk_rate_trace_manager_gpu_idle(kbdev);
+ 

@@ -1,0 +1,226 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HEVC native decoder fixture</title>
+<style>body{margin:0;padding:16px;background:#202124;color:white;font:16px sans-serif}button{height:48px}video{display:block;width:100%;max-width:640px;max-height:65vh;margin-top:12px}</style>
+<button id="start">Play HEVC</button><video id="video" muted playsinline></video>
+<script>
+const video=document.querySelector('#video'),button=document.querySelector('#start');
+const state={phase:'idle',mode:'local',error:'',frames:0,trusted:false,
+  presentation:{samples:0,backwards:0,invalid:0,examples:[]}};let url='',presented=null;
+let rtcPeer=null,rtcReader=null,rtcAudio=null,rtcProcessor=null,rtcTimer=null,rtcGeneration=0;
+let rtcRemoteAudioTrack=null,rtcRetainedSource=null,rtcSource=null;
+function fail(error){state.error=error.message||error.name;state.phase='failed';}
+function recordPresentation(timestamp){
+  const order=state.presentation;
+  if(!Number.isSafeInteger(timestamp)||timestamp<0){order.invalid++;return;}
+  order.samples++;
+  if(presented!==null&&timestamp<presented){
+    order.backwards++;
+    if(order.examples.length<8)order.examples.push({before:presented,after:timestamp});
+  }
+  presented=timestamp;
+}
+async function pixels(frame,expected,index,colors){
+  try{
+    const format=frame.format,packed=['RGBX','BGRX','RGBA','BGRA'].includes(format);
+    if(!packed&&!['NV12','I420'].includes(format))throw Error('UnknownFrameFormat');
+    const bytes=new Uint8Array(frame.allocationSize()),layout=await frame.copyTo(bytes);
+    const sums=Array(packed?3:1).fill(0);
+    for(let y=8;y<24;++y)for(let x=8;x<24;++x)for(let c=0;c<sums.length;++c)
+      sums[c]+=bytes[layout[0].offset+y*layout[0].stride+x*(packed?4:1)+c];
+    const observed=sums.map(value=>value/256),reference=packed?(expected-16)*255/219:expected;
+    if(observed.some(value=>Math.abs(value-reference)>18))throw Error('WrongDecodedPixels');
+    if(!Array.isArray(colors)||colors.length!==3)throw Error('MissingColorOracle');
+    const chroma=[];
+    for(const sample of colors){
+      const sum=[0,0,0],expected=packed?sample.rgb:sample.yuv;
+      if(!Number.isInteger(sample.x)||!Number.isInteger(sample.y)||sample.x<0||sample.y<0||
+         sample.x+16>frame.displayWidth||sample.y+16>frame.displayHeight||
+         !Array.isArray(expected)||expected.length!==3||expected.some(v=>!Number.isFinite(v)))throw Error('InvalidColorOracle');
+      for(let y=sample.y;y<sample.y+16;++y)for(let x=sample.x;x<sample.x+16;++x){
+        if(packed){
+          const p=layout[0].offset+y*layout[0].stride+x*4,bgr=format.startsWith('BG');
+          sum[0]+=bytes[p+(bgr?2:0)];sum[1]+=bytes[p+1];sum[2]+=bytes[p+(bgr?0:2)];
+        }else{
+          sum[0]+=bytes[layout[0].offset+y*layout[0].stride+x];
+          if(format==='NV12'){
+            const p=layout[1].offset+(y>>1)*layout[1].stride+(x>>1)*2;
+            sum[1]+=bytes[p];sum[2]+=bytes[p+1];
+          }else for(let c=1;c<3;++c)sum[c]+=bytes[layout[c].offset+(y>>1)*layout[c].stride+(x>>1)];
+        }
+      }
+      const observed=sum.map(v=>v/256),error=Math.max(...observed.map((v,c)=>Math.abs(v-expected[c])));
+      chroma.push({x:sample.x,y:sample.y,observed,expected,error});
+    }
+    if(chroma.some(sample=>!Number.isFinite(sample.error)||sample.error>8)){
+      state.pixelFailure={format,timestamp:frame.timestamp,colorSpace:frame.colorSpace?.toJSON?.()??null,chroma};
+      throw Error('WrongDecodedChroma');
+    }
+    return {index,format,observed,expected:reference,chroma,timestamp:frame.timestamp,width:frame.displayWidth,height:frame.displayHeight};
+  }finally{frame.close();}
+}
+window.configureHEVC=(mode,session='',audioGraph='element')=>{
+  if(state.phase!=='idle'||!['local','mse','rtc'].includes(mode)||mode==='rtc'&&(!/^[0-9a-f]{32}$/.test(session)||!['element','web-audio'].includes(audioGraph)))return false;
+  state.mode=mode;state.rtcSession=session;state.audioGraph=audioGraph;return true;
+};
+function stopRTC(){
+  ++rtcGeneration;clearInterval(rtcTimer);rtcReader?.cancel().catch(()=>{});rtcReader=null;
+  rtcPeer?.close();rtcPeer=null;rtcProcessor?.disconnect();rtcProcessor=null;
+  if(rtcAudio&&rtcAudio.state!=='closed')rtcAudio.close().catch(()=>{});rtcAudio=null;
+  rtcSource?.disconnect();rtcSource=null;rtcRetainedSource=null;rtcRemoteAudioTrack=null;
+}
+async function rtcPixels(frame){
+  try{
+    const format=frame.format,packed=['BGRX','RGBX','BGRA','RGBA'].includes(format);
+    if(!packed&&!['NV12','I420'].includes(format))throw Error('UnknownRtcFrameFormat');
+    if(frame.displayWidth!==320||frame.displayHeight!==240)throw Error('UnexpectedRtcDimensions');
+    const options={rect:{x:0,y:0,width:32,height:32}},bytes=new Uint8Array(frame.allocationSize(options));
+    const layout=await frame.copyTo(bytes,options);let sum=0;
+    for(let y=8;y<24;++y)for(let x=8;x<24;++x)sum+=bytes[layout[0].offset+y*layout[0].stride+x*(packed?4:1)];
+    const observed=sum/256,luma=packed?16+observed*219/255:observed,marker=Math.round((luma-32)/12);
+    if(marker<0||marker>11||Math.abs(luma-(32+marker*12))>3)throw Error('UnexpectedRtcPixelMarker');
+    return {format,marker,luma,timestamp:frame.timestamp};
+  }finally{frame.close();}
+}
+function startRTC(){
+  const generation=++rtcGeneration;state.ice=[];state.rtcFrames=0;state.rtcPixels=[];
+  state.decodedAudioFrames=0;state.audioEnergy=0;state.received=0;state.phase='waiting-offer';
+  const peer=new RTCPeerConnection({iceServers:[],bundlePolicy:'max-bundle'});rtcPeer=peer;
+  const remote=new MediaStream();video.srcObject=remote;
+  video.muted=state.audioGraph!=='element';video.volume=0.001;
+  const fresh=()=>generation===rtcGeneration;
+  peer.onicecandidate=event=>{if(fresh()&&event.candidate){
+    if(state.ice.length>=64){fail(Error('IceCandidateBound'));return;}state.ice.push(event.candidate.toJSON());
+  }};
+  peer.onconnectionstatechange=()=>{if(fresh()){state.connection=peer.connectionState;if(peer.connectionState==='failed')fail(Error('RtcConnectionFailed'));}};
+  peer.ondatachannel=event=>{
+    if(!fresh())return;
+    if(event.channel.label!=='pen-hevc-'+state.rtcSession){fail(Error('WrongRtcChannel'));return;}
+    event.channel.onmessage=message=>{
+      if(!fresh())return;
+      if(message.data!==state.rtcSession+':'+state.received||state.received>=8){fail(Error('WrongRtcMessage'));return;}
+      ++state.received;event.channel.send(message.data);
+    };
+  };
+  peer.ontrack=event=>{
+    if(!fresh())return;
+    if(event.track.kind==='video'){
+      remote.addTrack(event.track);video.play().catch(error=>{if(fresh())fail(error);});
+      const reader=new MediaStreamTrackProcessor({track:event.track}).readable.getReader();rtcReader=reader;
+      (async()=>{try{while(fresh()){
+        const {value,done}=await reader.read();if(done)break;
+        recordPresentation(value.timestamp);
+        const index=state.rtcFrames++;
+        if(index%11===0&&state.rtcPixels.length<8){const sample=await rtcPixels(value);if(fresh())state.rtcPixels.push(sample);}
+        else value.close();
+        if(fresh())state.phase='playing';
+      }}catch(error){if(fresh())fail(error);}})();
+    }else{
+      rtcRemoteAudioTrack=event.track;
+      state.remoteAudio={enabled:event.track.enabled,muted:event.track.muted,readyState:event.track.readyState};
+      if(state.audioGraph==='element'){remote.addTrack(event.track);video.play().catch(error=>{if(fresh())fail(error);});}
+      rtcAudio=new AudioContext({sampleRate:48000});rtcAudio.resume().catch(error=>{if(fresh())fail(error);});
+      rtcProcessor=rtcAudio.createScriptProcessor(1024,2,1);
+      rtcProcessor.onaudioprocess=event=>{if(fresh()){
+        state.decodedAudioFrames+=event.inputBuffer.length;
+        const samples=event.inputBuffer.getChannelData(0);for(let i=0;i<samples.length;i+=16)state.audioEnergy+=samples[i]*samples[i];
+      }};
+      rtcSource=rtcAudio.createMediaStreamSource(new MediaStream([event.track]));
+      rtcSource.connect(rtcProcessor);rtcProcessor.connect(rtcAudio.destination);
+    }
+  };
+  let sampling=false;
+  rtcTimer=setInterval(async()=>{
+    if(!fresh()||sampling)return;sampling=true;
+    try{
+      const stats=await peer.getStats();if(!fresh())return;
+      for(const row of stats.values())if(row.type==='inbound-rtp'){
+        if(row.kind==='video')state.rtcVideo={codec:stats.get(row.codecId)?.mimeType,decoded:row.framesDecoded||0,
+          width:row.frameWidth||0,height:row.frameHeight||0,decoder:row.decoderImplementation||'',powerEfficient:row.powerEfficientDecoder??null};
+        else if(row.kind==='audio')state.rtcAudio={codec:stats.get(row.codecId)?.mimeType,packets:row.packetsReceived||0,
+          energy:row.totalAudioEnergy??null,samples:row.totalSamplesReceived??null,concealed:row.concealedSamples??null};
+      }
+    }catch(error){if(fresh())fail(error);}finally{sampling=false;}
+  },500);
+}
+window.applyHEVCOffer=async(session,sdp)=>{
+  if(session!==state.rtcSession||state.phase!=='waiting-offer'||!rtcPeer)throw Error('StaleRtcOffer');
+  await rtcPeer.setRemoteDescription({type:'offer',sdp});
+  const answer=await rtcPeer.createAnswer();await rtcPeer.setLocalDescription(answer);
+  return {type:rtcPeer.localDescription.type,sdp:rtcPeer.localDescription.sdp};
+};
+window.addHEVCHostIce=async(session,index,candidate)=>{
+  if(session!==state.rtcSession||!rtcPeer?.remoteDescription)return false;
+  await rtcPeer.addIceCandidate({sdpMLineIndex:index,candidate});return true;
+};
+window.controlHEVCAudio=async(session,action)=>{
+  if(session!==state.rtcSession||state.audioGraph!=='web-audio'||!rtcAudio||!rtcRemoteAudioTrack||!rtcSource||
+      !['retain','suspend','resume','close'].includes(action))throw Error('InvalidAudioControl');
+  if(action==='retain'){
+    rtcRetainedSource=rtcSource;
+  }else if(action==='suspend')await rtcAudio.suspend();
+  else if(action==='resume')await rtcAudio.resume();
+  else await rtcAudio.close();
+  return {context:rtcAudio.state,held:!!rtcRetainedSource,track:rtcRemoteAudioTrack.readyState};
+};
+window.runHEVCWebCodecs=async()=>{
+  const fixture=await fetch('/hevc-packets.json').then(response=>response.json());
+  const result={decoded:0,frames:[],error:'',completed:false};let decoder;
+  try{
+    const config={codec:fixture.codec,codedWidth:320,codedHeight:240,hardwareAcceleration:'prefer-hardware'};
+    result.supported=(await VideoDecoder.isConfigSupported(config)).supported;
+    result.main10=(await VideoDecoder.isConfigSupported({...config,codec:'hev1.2.4.L63.B0'})).supported;
+    result.hevcEncoderSupported=(await VideoEncoder.isConfigSupported({codec:fixture.codec,width:320,height:240,
+      bitrate:300000,framerate:10,hardwareAcceleration:'prefer-hardware'})).supported;
+    result.rtcHEVC=RTCRtpReceiver.getCapabilities('video').codecs.filter(codec=>/h265|hevc/i.test(codec.mimeType)).map(codec=>codec.mimeType);
+    const pending=[];
+    decoder=new VideoDecoder({error:error=>{result.error=error.name;},output:frame=>{
+      const index=result.decoded++,expected=fixture.frames[index];
+      pending.push((async()=>{
+        if(!expected||frame.timestamp!==expected.timestamp||frame.displayWidth!==320||frame.displayHeight!==240){
+          frame.close();throw Error('WrongFrameIdentity');
+        }
+        result.frames.push(await pixels(frame,expected.luma,index,expected.colors));
+      })().catch(error=>{result.error=error.message||error.name;}));
+    }});
+    decoder.configure(config);
+    for(const packet of fixture.frames)decoder.decode(new EncodedVideoChunk({type:packet.key?'key':'delta',
+      timestamp:packet.timestamp,data:Uint8Array.from(atob(packet.data),value=>value.charCodeAt(0))}));
+    await decoder.flush();await Promise.all(pending);
+    result.completed=result.supported&&!result.main10&&!result.hevcEncoderSupported&&!result.error&&result.decoded===12&&result.frames.length===12;
+  }catch(error){result.error=error.message||error.name;}
+  finally{if(decoder&&decoder.state!=='closed')decoder.close();}
+  return result;
+};
+button.onclick=async event=>{
+  if(!event.isTrusted||state.phase!=='idle')return;state.trusted=true;state.phase='starting';
+  try{
+    if(state.mode==='rtc'){startRTC();return;}
+    if(state.mode==='mse'){
+      const mime='video/mp4; codecs="hev1.1.6.L63.B0"';
+      state.mseSupported=MediaSource.isTypeSupported(mime);if(!state.mseSupported)throw Error('MseUnsupported');
+      const source=new MediaSource();url=URL.createObjectURL(source);video.src=url;
+      await new Promise(resolve=>source.addEventListener('sourceopen',resolve,{once:true}));
+      const buffer=source.addSourceBuffer(mime),bytes=await fetch('/hevc-fragmented.mp4').then(response=>response.arrayBuffer());
+      await new Promise((resolve,reject)=>{buffer.onupdateend=resolve;buffer.onerror=()=>reject(Error('MseAppendFailed'));buffer.appendBuffer(bytes);});
+      source.endOfStream();state.mseEos=true;
+    }else video.src='/hevc-main8.mp4';
+    function onPresented(_now,metadata){
+      ++state.frames;recordPresentation(Math.round(metadata?.mediaTime*1000000));
+      if(state.phase!=='completed'&&state.phase!=='failed')video.requestVideoFrameCallback(onPresented);
+    }
+    video.requestVideoFrameCallback(onPresented);await video.play();state.phase='playing';
+  }catch(error){fail(error);}
+};
+video.onerror=()=>fail(Error('VideoError'+video.error?.code));
+video.onended=async()=>{if(state.mode==='rtc')return;try{
+  const fixture=await fetch('/hevc-packets.json').then(response=>response.json());
+  state.last=await pixels(new VideoFrame(video),164,59,fixture.frames[11].colors);
+  const quality=video.getVideoPlaybackQuality();state.total=quality.totalVideoFrames;state.dropped=quality.droppedVideoFrames;
+  state.duration=video.duration;state.width=video.videoWidth;state.height=video.videoHeight;state.phase='completed';
+}catch(error){fail(error);}};
+window.hevcProbe=()=>({...state,button:button.getBoundingClientRect().toJSON(),time:video.currentTime,
+  audioContext:rtcAudio?.state??null,heldSource:!!rtcRetainedSource,
+  width:video.videoWidth,height:video.videoHeight});
+addEventListener('pagehide',()=>{stopRTC();video.pause();video.srcObject=null;video.removeAttribute('src');video.load();if(url)URL.revokeObjectURL(url);},{once:true});
+</script>

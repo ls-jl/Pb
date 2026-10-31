@@ -1,0 +1,540 @@
+diff --git a/third_party/blink/renderer/platform/peerconnection/rtc_video_encoder.cc b/third_party/blink/renderer/platform/peerconnection/rtc_video_encoder.cc
+index 4ee951f5e4..b6f3dfd7ad 100644
+--- a/third_party/blink/renderer/platform/peerconnection/rtc_video_encoder.cc
++++ b/third_party/blink/renderer/platform/peerconnection/rtc_video_encoder.cc
+@@ -6,6 +6,7 @@
+ 
+ #include <algorithm>
+ #include <array>
++#include <limits>
+ #include <memory>
+ #include <numeric>
+ #include <vector>
+@@ -17,6 +18,7 @@
+ #include "base/location.h"
+ #include "base/logging.h"
+ #include "base/memory/raw_ptr.h"
++#include "base/memory/ref_counted.h"
+ #include "base/memory/unsafe_shared_memory_region.h"
+ #include "base/metrics/histogram_functions.h"
+ #include "base/metrics/histogram_macros.h"
+@@ -55,10 +57,12 @@
+ #include "media/webrtc/webrtc_features.h"
+ #include "third_party/blink/public/common/buildflags.h"
+ #include "third_party/blink/public/common/features.h"
++#include "third_party/blink/public/platform/platform.h"
+ #include "third_party/blink/renderer/platform/allow_discouraged_type.h"
+ #include "third_party/blink/renderer/platform/graphics/gpu/shared_gpu_context.h"
+ #include "third_party/blink/renderer/platform/graphics/web_graphics_context_3d_video_frame_pool.h"
+ #include "third_party/blink/renderer/platform/peerconnection/rtc_video_encoder_media_log.h"
++#include "third_party/blink/renderer/platform/scheduler/public/main_thread.h"
+ #include "third_party/blink/renderer/platform/scheduler/public/post_cross_thread_task.h"
+ #include "third_party/blink/renderer/platform/webrtc/convert_to_webrtc_video_frame_buffer.h"
+ #include "third_party/blink/renderer/platform/webrtc/webrtc_video_frame_adapter.h"
+@@ -174,6 +178,8 @@ class ScopedSignaledValue {
+   // operator.
+   void reset() { *this = ScopedSignaledValue(); }
+ 
++  bool IsValid() { return sv.IsValid(); }
++
+  private:
+   SignaledValue sv;
+ };
+@@ -808,7 +814,7 @@ class RTCVideoEncoder::Impl : public media::VideoEncodeAccelerator::Client {
+   // The resource that may be required for some frame conversion when inputting
+   // a frame to VEA.
+   struct InputBufferResource {
+-    std::unique_ptr<base::MappedReadOnlyRegion> i420_shmem = nullptr;
++    scoped_refptr<base::RefCountedData<base::MappedReadOnlyRegion>> i420_shmem;
+     scoped_refptr<gpu::ClientSharedImage> nv12_shared_image = nullptr;
+   };
+ 
+@@ -895,7 +901,7 @@ class RTCVideoEncoder::Impl : public media::VideoEncodeAccelerator::Client {
+   SEQUENCE_CHECKER(sequence_checker_);
+ 
+   // Factory for creating VEAs, shared memory buffers, etc.
+-  const raw_ptr<media::GpuVideoAcceleratorFactories> gpu_factories_;
++  raw_ptr<media::GpuVideoAcceleratorFactories> gpu_factories_;
+ 
+   scoped_refptr<media::MojoVideoEncoderMetricsProviderFactory>
+       encoder_metrics_provider_factory_;
+@@ -1029,9 +1035,29 @@ class RTCVideoEncoder::Impl : public media::VideoEncodeAccelerator::Client {
+ 
+   std::unique_ptr<media::MediaLog> media_log_;
+ 
++#if BUILDFLAG(IS_LINUX)
++  bool BeginPenRecovery(const media::EncoderStatus& status);
++  void RequestPenFactories(uint64_t epoch);
++  void OnPenFactories(uint64_t epoch,
++                      media::GpuVideoAcceleratorFactories* factories);
++  void OnPenSupport(uint64_t epoch,
++                    media::GpuVideoAcceleratorFactories* factories);
++  void FailPenRecovery(uint64_t epoch);
++  std::optional<media::VideoEncodeAccelerator::Config> pen_config_;
++  std::optional<webrtc::VideoEncoder::RateControlParameters> pen_rates_;
++  raw_ptr<media::GpuVideoAcceleratorFactories> pen_failed_factories_ = nullptr;
++  base::TimeTicks last_pen_recovery_;
++  uint64_t pen_epoch_ = 0;
++  bool pen_recovering_ = false;
++  bool pen_output_seen_ = false;
++  bool pen_recovery_info_seen_ = false;
++  bool pen_require_keyframe_ = false;
++#endif
++
+   // They are bound to |gpu_task_runner_|, which is sequence checked by
+   // |sequence_checker|.
+   base::WeakPtr<Impl> weak_this_;
++  base::WeakPtrFactory<Impl> buffer_callback_factory_{this};
+   base::WeakPtrFactory<Impl> weak_this_factory_{this};
+ };
+ 
+@@ -1083,6 +1109,13 @@ void RTCVideoEncoder::Impl::CreateAndInitializeVEA(
+   DVLOG(3) << __func__;
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+ 
++#if BUILDFLAG(IS_LINUX)
++  pen_config_ = vea_config;
++  if (!pen_recovering_) {
++    pen_output_seen_ = false;
++    pen_rates_.reset();
++  }
++#endif
+   simulcast_to_svc_converter_ = std::move(simulcast_to_svc_converter);
+   status_ = WEBRTC_VIDEO_CODEC_UNINITIALIZED;
+   async_init_event_ = ScopedSignaledValue(std::move(init_event));
+@@ -1148,6 +1181,17 @@ void RTCVideoEncoder::Impl::CreateAndInitializeVEA(
+ 
+ void RTCVideoEncoder::Impl::NotifyEncoderInfoChange(
+     const media::VideoEncoderInfo& info) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++#if BUILDFLAG(IS_LINUX)
++  if (pen_recovering_) {
++    if (info.implementation_name != "PenMppVideoEncoder" ||
++        !info.is_hardware_accelerated) {
++      FailPenRecovery(pen_epoch_);
++      return;
++    }
++    pen_recovery_info_seen_ = true;
++  }
++#endif
+   encoder_info_ = info;
+   update_encoder_info_callback_.Run(
+       info,
+@@ -1161,6 +1205,15 @@ void RTCVideoEncoder::Impl::Enqueue(FrameChunk frame_chunk) {
+   DVLOG(3) << __func__;
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+ 
++#if BUILDFLAG(IS_LINUX)
++  if (pen_recovering_) {
++    base::AutoLock lock(lock_);
++    if (encoded_image_callback_) {
++      encoded_image_callback_->OnFrameDropped(frame_chunk.timestamp, 0, true);
++    }
++    return;
++  }
++#endif
+   if (status_ != WEBRTC_VIDEO_CODEC_OK) {
+     // When |status_| is already not OK, the error has been notified.
+     return;
+@@ -1253,6 +1306,10 @@ void RTCVideoEncoder::Impl::BitstreamBufferAvailable(
+ 
+ void RTCVideoEncoder::Impl::Suspend(SignaledValue event) {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++#if BUILDFLAG(IS_LINUX)
++  if (pen_recovering_)
++    FailPenRecovery(pen_epoch_);
++#endif
+   if (status_ == WEBRTC_VIDEO_CODEC_OK) {
+     status_ = WEBRTC_VIDEO_CODEC_UNINITIALIZED;
+   }
+@@ -1262,6 +1319,10 @@ void RTCVideoEncoder::Impl::Suspend(SignaledValue event) {
+ 
+ void RTCVideoEncoder::Impl::Drain(SignaledValue event) {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++#if BUILDFLAG(IS_LINUX)
++  if (pen_recovering_)
++    FailPenRecovery(pen_epoch_);
++#endif
+   if (status_ == WEBRTC_VIDEO_CODEC_OK ||
+       status_ == WEBRTC_VIDEO_CODEC_UNINITIALIZED) {
+     async_init_event_ = ScopedSignaledValue(std::move(event));
+@@ -1305,6 +1366,10 @@ void RTCVideoEncoder::Impl::RequestEncodingParametersChange(
+            << ", framerate=" << parameters.framerate_fps;
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+ 
++#if BUILDFLAG(IS_LINUX)
++  if (pen_config_)
++    pen_rates_ = parameters;
++#endif
+   if (status_ != WEBRTC_VIDEO_CODEC_OK)
+     return;
+ 
+@@ -1370,6 +1435,21 @@ void RTCVideoEncoder::Impl::RequestEncodingParametersChangeWithSizeChange(
+            << ", resolution=" << input_visible_size.ToString();
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+ 
++#if BUILDFLAG(IS_LINUX)
++  if (pen_recovering_) {
++    FailPenRecovery(pen_epoch_);
++    event.Set(WEBRTC_VIDEO_CODEC_FALLBACK_SOFTWARE);
++    event.Signal();
++    return;
++  }
++  if (pen_config_) {
++    pen_config_->input_visible_size = input_visible_size;
++    pen_config_->output_profile = profile;
++    pen_config_->inter_layer_pred = inter_layer_pred;
++    pen_config_->spatial_layers = spatial_layers;
++    pen_rates_ = parameters;
++  }
++#endif
+   DCHECK_EQ(status_, WEBRTC_VIDEO_CODEC_UNINITIALIZED);
+ 
+   async_init_event_ = ScopedSignaledValue(std::move(event));
+@@ -1427,6 +1507,12 @@ void RTCVideoEncoder::Impl::RequireBitstreamBuffers(
+   if (!video_encoder_)
+     return;
+ 
++#if BUILDFLAG(IS_LINUX)
++  if (pen_recovering_ && !pen_recovery_info_seen_) {
++    FailPenRecovery(pen_epoch_);
++    return;
++  }
++#endif
+   input_frame_coded_size_ = input_coded_size;
+   size_t input_buffers_requested_count = input_count + kInputBufferExtraCount;
+ 
+@@ -1466,6 +1552,16 @@ void RTCVideoEncoder::Impl::RequireBitstreamBuffers(
+   DCHECK_EQ(status_, WEBRTC_VIDEO_CODEC_UNINITIALIZED);
+   status_ = WEBRTC_VIDEO_CODEC_OK;
+ 
++#if BUILDFLAG(IS_LINUX)
++  if (pen_recovering_) {
++    pen_recovering_ = false;
++    pen_require_keyframe_ = true;
++    if (pen_rates_)
++      RequestEncodingParametersChangeInternal(*pen_rates_, std::nullopt);
++    if (status_ == WEBRTC_VIDEO_CODEC_OK)
++      LOG(WARNING) << "Pen RTC MPP encoder recovery: ready epoch=" << pen_epoch_;
++  }
++#endif
+   scoped_event.SetAndReset(WEBRTC_VIDEO_CODEC_OK);
+ }
+ 
+@@ -1663,6 +1759,12 @@ void RTCVideoEncoder::Impl::BitstreamBufferReady(
+     return;
+   }
+ 
++#if BUILDFLAG(IS_LINUX)
++  if (metadata.payload_size_bytes &&
++      encoder_info_.implementation_name == "PenMppVideoEncoder" &&
++      encoder_info_.is_hardware_accelerated)
++    pen_output_seen_ = true;
++#endif
+   if (metadata.end_of_picture()) {
+     CHECK(encoder_metrics_provider_);
+     encoder_metrics_provider_->IncrementEncodedFrameCount();
+@@ -1931,6 +2033,152 @@ void RTCVideoEncoder::Impl::BitstreamBufferReady(
+   }
+ }
+ 
++#if BUILDFLAG(IS_LINUX)
++scoped_refptr<base::SingleThreadTaskRunner>
++RTCVideoEncoder::PenMainTaskRunner() {
++  auto* thread = Thread::MainThread();
++  return thread ? thread->GetTaskRunner(MainThreadTaskRunnerRestricted()) : nullptr;
++}
++
++bool RTCVideoEncoder::Impl::BeginPenRecovery(
++    const media::EncoderStatus& status) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  using Config = media::VideoEncodeAccelerator::Config;
++  if (status.code() !=
++          media::EncoderStatus::Codes::kEncoderMojoConnectionError ||
++      !video_encoder_ || status_ != WEBRTC_VIDEO_CODEC_OK ||
++      encoder_info_.implementation_name != "PenMppVideoEncoder" ||
++      !encoder_info_.is_hardware_accelerated || !pen_output_seen_ ||
++      !pen_config_ || pen_config_->input_format != media::PIXEL_FORMAT_I420 ||
++      pen_config_->storage_type != Config::StorageType::kShmem ||
++      pen_config_->spatial_layers.size() > 1 || simulcast_to_svc_converter_ ||
++      async_init_event_.IsValid() || pen_recovering_ ||
++      pen_epoch_ == std::numeric_limits<uint64_t>::max()) {
++    return false;
++  }
++  const auto now = base::TimeTicks::Now();
++  if (!last_pen_recovery_.is_null() &&
++      now - last_pen_recovery_ < base::Seconds(30)) {
++    return false;
++  }
++  last_pen_recovery_ = now;
++  pen_recovering_ = true;
++  pen_output_seen_ = false;
++  pen_recovery_info_seen_ = false;
++  pen_failed_factories_ = gpu_factories_;
++  const uint64_t epoch = ++pen_epoch_;
++  status_ = WEBRTC_VIDEO_CODEC_UNINITIALIZED;
++  buffer_callback_factory_.InvalidateWeakPtrs();
++  encoded_buffer_reference_holder_.reset();
++  video_encoder_.reset();
++  pending_frames_.clear();
++  submitted_frames_.clear();
++  input_buffers_free_.clear();
++  input_buffers_.clear();
++  pending_output_buffers_.clear();
++  output_buffers_.clear();
++  frames_in_encoder_count_ = 0;
++  output_buffers_in_encoder_count_ = 0;
++  failed_timestamp_match_ = false;
++  black_frame_.reset();
++  accelerated_frame_pool_.reset();
++  LOG(WARNING) << "Pen RTC MPP encoder recovery: begin epoch=" << epoch;
++  if (!gpu_factories_->GetTaskRunner()->PostDelayedTask(
++          FROM_HERE,
++          base::BindOnce(&Impl::FailPenRecovery, weak_this_, epoch),
++          base::Seconds(5))) {
++    FailPenRecovery(epoch);
++    return true;
++  }
++  RequestPenFactories(epoch);
++  return true;
++}
++
++void RTCVideoEncoder::Impl::RequestPenFactories(uint64_t epoch) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  if (!pen_recovering_ || epoch != pen_epoch_)
++    return;
++  auto task = CrossThreadBindOnce([]() {
++    DCHECK(IsMainThread());
++    auto* platform = Platform::Current();
++    return platform ? platform->GetGpuFactories() : nullptr;
++  });
++  auto reply = CrossThreadBindOnce(&Impl::OnPenFactories, weak_this_, epoch);
++  auto main = RTCVideoEncoder::PenMainTaskRunner();
++  if (!main || !main->PostTaskAndReplyWithResult(
++          FROM_HERE, ConvertToBaseOnceCallback(std::move(task)),
++          ConvertToBaseOnceCallback(std::move(reply)))) {
++    FailPenRecovery(epoch);
++  }
++}
++
++void RTCVideoEncoder::Impl::OnPenFactories(
++    uint64_t epoch, media::GpuVideoAcceleratorFactories* factories) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  if (!pen_recovering_ || epoch != pen_epoch_)
++    return;
++  if (!factories || factories == pen_failed_factories_) {
++    if (!gpu_factories_->GetTaskRunner()->PostDelayedTask(
++            FROM_HERE,
++            base::BindOnce(&Impl::RequestPenFactories, weak_this_, epoch),
++            base::Milliseconds(100))) {
++      FailPenRecovery(epoch);
++    }
++    return;
++  }
++  if (factories->GetTaskRunner() != gpu_factories_->GetTaskRunner() ||
++      !factories->IsGpuVideoEncodeAcceleratorEnabled()) {
++    FailPenRecovery(epoch);
++    return;
++  }
++  if (!factories->IsEncoderSupportKnown()) {
++    factories->NotifyEncoderSupportKnown(
++        base::BindOnce(&Impl::OnPenSupport, weak_this_, epoch, factories));
++    return;
++  }
++  OnPenSupport(epoch, factories);
++}
++
++void RTCVideoEncoder::Impl::OnPenSupport(
++    uint64_t epoch, media::GpuVideoAcceleratorFactories* factories) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  if (!pen_recovering_ || epoch != pen_epoch_)
++    return;
++  const auto profiles = factories->GetVideoEncodeAcceleratorSupportedProfiles();
++  if (!factories->IsEncoderSupportKnown() || !pen_config_ || !profiles ||
++      !std::ranges::any_of(*profiles, [this](const auto& profile) {
++        const auto size = pen_config_->input_visible_size;
++        return !profile.is_software_codec &&
++               profile.profile == pen_config_->output_profile &&
++               size.width() >= profile.min_resolution.width() &&
++               size.height() >= profile.min_resolution.height() &&
++               size.width() <= profile.max_resolution.width() &&
++               size.height() <= profile.max_resolution.height();
++      })) {
++    FailPenRecovery(epoch);
++    return;
++  }
++  gpu_factories_ = factories;
++  const auto config = *pen_config_;
++  CreateAndInitializeVEA(config, std::nullopt, SignaledValue());
++}
++
++void RTCVideoEncoder::Impl::FailPenRecovery(uint64_t epoch) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  if (!pen_recovering_ || epoch != pen_epoch_)
++    return;
++  pen_recovering_ = false;
++  buffer_callback_factory_.InvalidateWeakPtrs();
++  pending_frames_.clear();
++  submitted_frames_.clear();
++  video_encoder_.reset();
++  async_init_event_.SetAndReset(WEBRTC_VIDEO_CODEC_FALLBACK_SOFTWARE);
++  LOG(WARNING) << "Pen RTC MPP encoder recovery: failed epoch=" << epoch;
++  NotifyErrorStatus({media::EncoderStatus::Codes::kEncoderInitializationError,
++                     "Pen MPP encoder recovery unavailable"});
++}
++#endif
++
+ void RTCVideoEncoder::Impl::NotifyErrorStatus(
+     const media::EncoderStatus& status) {
+   TRACE_EVENT0("webrtc", "RTCVideoEncoder::Impl::NotifyErrorStatus");
+@@ -1939,6 +2187,14 @@ void RTCVideoEncoder::Impl::NotifyErrorStatus(
+   LOG(ERROR) << "NotifyErrorStatus is called with code="
+              << static_cast<int>(status.code())
+              << ", message=" << status.message();
++#if BUILDFLAG(IS_LINUX)
++  if (pen_recovering_) {
++    FailPenRecovery(pen_epoch_);
++    return;
++  }
++  if (BeginPenRecovery(status))
++    return;
++#endif
+   if (encoder_metrics_provider_) {
+     // |encoder_metrics_provider_| is nullptr if NotifyErrorStatus() is called
+     // before it is created in CreateAndInitializeVEA().
+@@ -1961,6 +2217,7 @@ void RTCVideoEncoder::Impl::NotifyErrorStatus(
+ 
+ RTCVideoEncoder::Impl::~Impl() {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  buffer_callback_factory_.InvalidateWeakPtrs();
+ 
+   if (video_encoder_) {
+     video_encoder_.reset();
+@@ -2069,18 +2326,19 @@ RTCVideoEncoder::Impl::CreateI420SharedMemoryFrameByLibyuv(
+   if (!i420_shmem) {
+     const size_t input_frame_buffer_size = media::VideoFrame::AllocationSize(
+         media::PIXEL_FORMAT_I420, input_frame_coded_size_);
+-    i420_shmem = std::make_unique<base::MappedReadOnlyRegion>(
++    i420_shmem = base::MakeRefCounted<
++        base::RefCountedData<base::MappedReadOnlyRegion>>(
+         base::ReadOnlySharedMemoryRegion::Create(input_frame_buffer_size));
+-    if (!i420_shmem->IsValid()) {
++    if (!i420_shmem->data.IsValid()) {
+       NotifyErrorStatus({media::EncoderStatus::Codes::kSystemAPICallError,
+                          "Failed to create shared memory"});
+       return nullptr;
+     }
+   }
+ 
+-  CHECK(i420_shmem->IsValid());
+-  auto& region = i420_shmem->region;
+-  auto& mapping = i420_shmem->mapping;
++  CHECK(i420_shmem->data.IsValid());
++  auto& region = i420_shmem->data.region;
++  auto& mapping = i420_shmem->data.mapping;
+ 
+   // The timestamp is set later in EncodeOneFrame().
+   auto frame = media::VideoFrame::WrapExternalData(
+@@ -2121,9 +2379,15 @@ RTCVideoEncoder::Impl::CreateI420SharedMemoryFrameByLibyuv(
+   // after here.
+   frame->BackWithSharedMemory(&region);
+   input_buffers_free_.pop_back();
++  // Keep the mapping until the old frame retires, even across pool replacement.
+   frame->AddDestructionObserver(
+-      base::BindPostTaskToCurrentDefault(blink::BindOnce(
+-          &RTCVideoEncoder::Impl::InputBufferReleased, weak_this_, index)));
++      base::BindPostTaskToCurrentDefault(base::BindOnce(
++          [](scoped_refptr<base::RefCountedData<base::MappedReadOnlyRegion>>,
++             base::WeakPtr<Impl> owner, int buffer_index) {
++            if (owner)
++              owner->InputBufferReleased(buffer_index);
++          },
++          i420_shmem, buffer_callback_factory_.GetWeakPtr(), index)));
+   return frame;
+ }
+ 
+@@ -2232,7 +2496,8 @@ RTCVideoEncoder::Impl::CreateNV12SharedImageFrame(
+   input_buffers_free_.pop_back();
+   frame->AddDestructionObserver(
+       base::BindPostTaskToCurrentDefault(blink::BindOnce(
+-          &RTCVideoEncoder::Impl::InputBufferReleased, weak_this_, index)));
++          &RTCVideoEncoder::Impl::InputBufferReleased,
++          buffer_callback_factory_.GetWeakPtr(), index)));
+ 
+   return frame;
+ }
+@@ -2284,13 +2549,20 @@ void RTCVideoEncoder::Impl::EncodeOneFrame(FrameChunk frame_chunk) {
+   }
+   pending_output_buffers_.clear();
+ 
++  bool force_keyframe = frame_chunk.force_keyframe;
++#if BUILDFLAG(IS_LINUX)
++  if (pen_require_keyframe_) {
++    force_keyframe = true;
++    pen_require_keyframe_ = false;
++  }
++#endif
+   if (simulcast_to_svc_converter_) {
+-    simulcast_to_svc_converter_->EncodeStarted(frame_chunk.force_keyframe);
++    simulcast_to_svc_converter_->EncodeStarted(force_keyframe);
+   }
+ 
+   frames_in_encoder_count_++;
+   DVLOG(3) << "frames_in_encoder_count=" << frames_in_encoder_count_;
+-  video_encoder_->Encode(frame, frame_chunk.force_keyframe);
++  video_encoder_->Encode(frame, force_keyframe);
+ }
+ 
+ bool RTCVideoEncoder::Impl::MaybeConvertRGBAToNV12AndEncode(
+@@ -2320,7 +2592,8 @@ bool RTCVideoEncoder::Impl::MaybeConvertRGBAToNV12AndEncode(
+           frame->coded_size(), frame->shared_image(),
+           frame->acquire_sync_token(), gfx::ColorSpace::CreateREC709(),
+           base::BindOnce(&RTCVideoEncoder::Impl::DoNativeEncodeWithNativeInput,
+-                         weak_this_, std::move(frame_chunk)))) {
++                         buffer_callback_factory_.GetWeakPtr(),
++                         std::move(frame_chunk)))) {
+     use_accelerated_pool_ = false;
+     return false;
+   }
+diff --git a/third_party/blink/renderer/platform/peerconnection/rtc_video_encoder.h b/third_party/blink/renderer/platform/peerconnection/rtc_video_encoder.h
+index c089928229..c20381af82 100644
+--- a/third_party/blink/renderer/platform/peerconnection/rtc_video_encoder.h
++++ b/third_party/blink/renderer/platform/peerconnection/rtc_video_encoder.h
+@@ -17,6 +17,7 @@
+ #include "base/memory/weak_ptr.h"
+ #include "base/sequence_checker.h"
+ #include "base/synchronization/lock.h"
++#include "build/build_config.h"
+ #include "media/base/video_decoder_config.h"
+ #include "media/media_buildflags.h"
+ #include "media/video/video_encode_accelerator.h"
+@@ -34,6 +35,7 @@
+ 
+ namespace base {
+ class SequencedTaskRunner;
++class SingleThreadTaskRunner;
+ }
+ 
+ namespace media {
+@@ -94,6 +96,9 @@ class PLATFORM_EXPORT RTCVideoEncoder : public webrtc::VideoEncoder {
+ 
+  private:
+   class Impl;
++#if BUILDFLAG(IS_LINUX)
++  static scoped_refptr<base::SingleThreadTaskRunner> PenMainTaskRunner();
++#endif
+ 
+   int32_t InitializeEncoder(
+       const media::VideoEncodeAccelerator::Config& vea_config,
+diff --git a/third_party/blink/renderer/platform/scheduler/public/main_thread.h b/third_party/blink/renderer/platform/scheduler/public/main_thread.h
+index bb26773341..b41d244bc9 100644
+--- a/third_party/blink/renderer/platform/scheduler/public/main_thread.h
++++ b/third_party/blink/renderer/platform/scheduler/public/main_thread.h
+@@ -29,6 +29,7 @@ class MainThreadTaskRunnerRestricted {
+   friend class ParkableStringManager;
+   friend class RendererResourceCoordinatorImpl;
+   friend class RTCVideoDecoderAdapter;
++  friend class RTCVideoEncoder;
+   friend class SharedGpuContext;
+   friend class SharedWorkerReportingProxy;
+   friend class ThreadedIconLoader;

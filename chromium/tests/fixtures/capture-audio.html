@@ -1,0 +1,51 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Native microphone lifecycle fixture</title>
+<style>body{margin:0;background:#f3f5f8;color:#202124;font:16px sans-serif}button{position:absolute;left:24px;top:20px;width:240px;height:48px}</style>
+<button>Start microphone</button>
+<script>
+const state={requests:[],frames:0,callbacks:0,rms:0,peak:0,ended:0,autoStopped:0,
+  permission:'pending',permissionEvents:[],permissionError:''};
+navigator.permissions.query({name:'microphone'}).then(status=>{
+  state.permission=status.state;
+  status.onchange=()=>{
+    state.permission=status.state;
+    if(state.permissionEvents.length<16)state.permissionEvents.push(status.state);
+  };
+}).catch(error=>{state.permissionError=error.name;});
+let stream=null,context=null,processor=null,guard=null;
+function closeGraph(){clearTimeout(guard);processor?.disconnect();if(context&&context.state!=='closed')context.close();}
+async function request(event){
+  const row={trusted:event?.isTrusted===true,activated:navigator.userActivation.isActive,outcome:'pending',error:''};
+  state.requests.push(row);
+  if(stream?.getAudioTracks().some(track=>track.readyState==='live')){row.outcome='already-live';return;}
+  try{
+    const next=await navigator.mediaDevices.getUserMedia({audio:{sampleRate:48000,channelCount:2,
+      echoCancellation:false,noiseSuppression:false,autoGainControl:false},video:false});
+    stream=next;state.frames=state.callbacks=0;state.rms=state.peak=0;
+    const track=next.getAudioTracks()[0],settings=track.getSettings();
+    state.settings={sampleRate:settings.sampleRate,channelCount:settings.channelCount};
+    track.onended=()=>{++state.ended;closeGraph();};
+    context=new AudioContext({sampleRate:48000});await context.resume();
+    const source=context.createMediaStreamSource(next);
+    processor=context.createScriptProcessor(1024,2,1);
+    processor.onaudioprocess=event=>{
+      ++state.callbacks;
+      if(track.readyState!=='live')return;
+      const channel=event.inputBuffer.getChannelData(0);
+      let sum=0,peak=0;
+      for(const value of channel){sum+=value*value;peak=Math.max(peak,Math.abs(value));}
+      state.frames+=channel.length;state.rms=Math.sqrt(sum/channel.length);state.peak=peak;
+      // Output stays zero: no mic monitoring, recording, transmission or sample retention.
+    };
+    source.connect(processor);processor.connect(context.destination);
+    guard=setTimeout(()=>{if(track.readyState==='live'){++state.autoStopped;next.getTracks().forEach(track=>track.stop());closeGraph();}},8000);
+    row.outcome='live';
+  }catch(error){row.outcome='denied';row.error=error.name;closeGraph();}
+}
+document.querySelector('button').onclick=event=>{if(event.isTrusted)request(event);};
+window.retryCaptureNoGesture=()=>request(null);
+window.captureAudioProbe=()=>({...state,requests:state.requests.map(row=>({...row})),
+  tracks:stream?.getTracks().map(track=>({kind:track.kind,state:track.readyState}))||[],
+  context:context?.state||'',control:document.querySelector('button').getBoundingClientRect().toJSON()});
+</script>

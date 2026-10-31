@@ -1,0 +1,131 @@
+diff --git a/media/base/decoder.cc b/media/base/decoder.cc
+index eb825405e8..7e2787b9f0 100644
+--- a/media/base/decoder.cc
++++ b/media/base/decoder.cc
+@@ -56,6 +56,8 @@ const char* GetDecoderName(VideoDecoderType type) {
+       return "OOPVideoDecoder";
+     case VideoDecoderType::kVideoToolbox:
+       return "VideoToolboxVideoDecoder";
++    case VideoDecoderType::kPenMpp:
++      return "PenMppVideoDecoder";
+   }
+ }
+ 
+diff --git a/media/base/decoder.h b/media/base/decoder.h
+index 01054880c9..e2601ccabd 100644
+--- a/media/base/decoder.h
++++ b/media/base/decoder.h
+@@ -57,9 +57,10 @@ enum class VideoDecoderType : int {
+   kTesting = 17,       // Never send this to UKM, for tests only.
+   kOutOfProcess = 18,  // OOPVideoDecoder (Linux and ChromeOS)
+   kVideoToolbox = 19,  // VideoToolboxVideoDecoder (Mac)
++  kPenMpp = 20,       // PenMppVideoDecoder (independent Rockchip MPP backend)
+ 
+   // Keep this at the end and equal to the last entry.
+-  kMaxValue = kVideoToolbox
++  kMaxValue = kPenMpp
+ };
+ 
+ MEDIA_EXPORT const char* GetDecoderName(AudioDecoderType type);
+diff --git a/media/gpu/chromeos/BUILD.gn b/media/gpu/chromeos/BUILD.gn
+index 773b98cf47..7dce9c095a 100644
+--- a/media/gpu/chromeos/BUILD.gn
++++ b/media/gpu/chromeos/BUILD.gn
+@@ -3,6 +3,7 @@
+ # found in the LICENSE file.
+ 
+ import("//gpu/vulkan/features.gni")
++import("//build/config/pen_embedder.gni")
+ import("//media/gpu/args.gni")
+ import("//testing/test.gni")
+ import("//third_party/protobuf/proto_library.gni")
+@@ -19,6 +20,11 @@ assert(is_linux || is_chromeos)
+ source_set("chromeos") {
+   # TODO(crbug.com/1006266): consider using |use_chromeos_video_acceleration|.
+   defines = [ "MEDIA_GPU_IMPLEMENTATION" ]
++  if (pen_production_embedder && use_v4l2_codec) {
++    defines += [ "PEN_DIRECT_MPP=1" ]
++  } else {
++    defines += [ "PEN_DIRECT_MPP=0" ]
++  }
+   sources = [
+     "image_processor_factory.cc",
+     "oop_video_decoder.cc",
+@@ -47,6 +53,9 @@ source_set("chromeos") {
+ 
+   if (use_v4l2_codec) {
+     deps += [ "//media/gpu/v4l2" ]
++    if (pen_production_embedder) {
++      deps += [ "//pen_browser:mpp_decoder" ]
++    }
+   }
+ 
+   if (is_chromeos) {
+diff --git a/media/gpu/chromeos/video_decoder_pipeline.cc b/media/gpu/chromeos/video_decoder_pipeline.cc
+index 742c94d7a0..60f8c60caa 100644
+--- a/media/gpu/chromeos/video_decoder_pipeline.cc
++++ b/media/gpu/chromeos/video_decoder_pipeline.cc
+@@ -36,6 +36,9 @@
+ #include "media/gpu/chromeos/video_frame_resource.h"
+ #include "media/gpu/macros.h"
+ #include "media/media_buildflags.h"
++#if PEN_DIRECT_MPP
++#include "pen_browser/pen_mpp_video_decoder.h"
++#endif
+ 
+ #if BUILDFLAG(USE_VAAPI)
+ #include <drm_fourcc.h>
+@@ -235,6 +238,11 @@ std::unique_ptr<VideoDecoder> VideoDecoderPipeline::Create(
+ #if BUILDFLAG(USE_VAAPI)
+     create_decoder_function_cb = base::BindOnce(&VaapiVideoDecoder::Create);
+ #elif BUILDFLAG(USE_V4L2_CODEC)
++#if PEN_DIRECT_MPP
++    if (PenMppVideoDecoder::Enabled()) {
++      create_decoder_function_cb = base::BindOnce(&PenMppVideoDecoder::Create);
++    } else
++#endif
+     if (IsV4L2DecoderStateful()) {
+       create_decoder_function_cb =
+           base::BindOnce(&V4L2StatefulVideoDecoder::Create);
+@@ -379,8 +387,19 @@ VideoDecoderPipeline::GetSupportedConfigs(
+       break;
+ #elif BUILDFLAG(USE_V4L2_CODEC)
+     case VideoDecoderType::kV4L2:
++#if PEN_DIRECT_MPP
++      if (PenMppVideoDecoder::Enabled()) {
++        configs = PenMppVideoDecoder::GetSupportedConfigs();
++        break;
++      }
++#endif
+       configs = GetSupportedV4L2DecoderConfigs();
+       break;
++#if PEN_DIRECT_MPP
++    case VideoDecoderType::kPenMpp:
++      configs = PenMppVideoDecoder::GetSupportedConfigs();
++      break;
++#endif
+ #endif
+     default:
+       configs = std::nullopt;
+@@ -523,6 +542,9 @@ VideoDecoderType VideoDecoderPipeline::GetDecoderType() const {
+   if (uses_oop_video_decoder_) {
+     return VideoDecoderType::kOutOfProcess;
+   }
++#if PEN_DIRECT_MPP
++  if (PenMppVideoDecoder::Enabled()) return VideoDecoderType::kPenMpp;
++#endif
+ 
+ #if BUILDFLAG(USE_VAAPI)
+   return VideoDecoderType::kVaapi;
+diff --git a/tools/metrics/histograms/enums.xml b/tools/metrics/histograms/enums.xml
+index ff373c378f..5c45ebe707 100644
+--- a/tools/metrics/histograms/enums.xml
++++ b/tools/metrics/histograms/enums.xml
+@@ -27106,6 +27106,7 @@ Called by update_net_error_codes.py.-->
+   <int value="16" label="V4l2 Video Decoder"/>
+   <int value="18" label="OOP Video Decoder"/>
+   <int value="19" label="VideoToolbox Video Decoder"/>
++  <int value="20" label="Pen MPP Video Decoder"/>
+ </enum>
+ 
+ <enum name="VideoEncoderUseCase">

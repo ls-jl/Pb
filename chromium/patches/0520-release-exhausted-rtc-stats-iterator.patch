@@ -1,0 +1,22 @@
+diff --git a/third_party/blink/renderer/modules/peerconnection/rtc_stats_report.cc b/third_party/blink/renderer/modules/peerconnection/rtc_stats_report.cc
+--- a/third_party/blink/renderer/modules/peerconnection/rtc_stats_report.cc
++++ b/third_party/blink/renderer/modules/peerconnection/rtc_stats_report.cc
+@@ -695,6 +695,9 @@ class RTCStatsReportIterationSource final
+   bool FetchNextItemIdl(ScriptState* script_state,
+                         String& key,
+                         ScriptObject& object) {
++    if (!report_) {
++      return false;
++    }
+     const bool expose_hardware_caps =
+         ExposeHardwareCapabilityStats(script_state);
+     const webrtc::RTCStats* rtc_stats = report_->NextStats();
+@@ -706,6 +709,8 @@ class RTCStatsReportIterationSource final
+       rtc_stats = report_->NextStats();
+     }
+     if (!rtc_stats) {
++      // A completed iterator no longer needs to retain the native report.
++      report_.reset();
+       return false;
+     }
+     key = String::FromUtf8(rtc_stats->id());

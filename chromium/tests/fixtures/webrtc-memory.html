@@ -1,0 +1,39 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Synthetic WebRTC memory regression</title>
+<style>html,body{margin:0;height:100%;background:#202124;color:white}video{width:100%;height:100%;object-fit:contain}canvas{display:none}</style>
+<video autoplay muted playsinline></video><canvas width="320" height="180"></canvas>
+<script>
+const query=new URLSearchParams(location.search),canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d');
+const left=new RTCPeerConnection(),right=new RTCPeerConnection(),video=document.querySelector('video');
+let received=0,echoed=0,reported=false,phase=0;
+const candidateQueues=[[],[]];
+left.onicecandidate=event=>{if(event.candidate){if(right.remoteDescription)right.addIceCandidate(event.candidate);else candidateQueues[1].push(event.candidate);}};
+right.onicecandidate=event=>{if(event.candidate){if(left.remoteDescription)left.addIceCandidate(event.candidate);else candidateQueues[0].push(event.candidate);}};
+function report(kind,data){return fetch('/result?case='+encodeURIComponent(query.get('case'))+'&phase='+kind,
+ {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});}
+right.ontrack=event=>{video.srcObject=event.streams[0];video.play();};
+right.ondatachannel=event=>{event.channel.onmessage=message=>{received++;event.channel.send(message.data);};};
+const channel=left.createDataChannel('pen-regression');
+channel.onopen=()=>{for(let i=0;i<8;i++)channel.send('pen-'+i);};
+channel.onmessage=()=>echoed++;
+const paint=setInterval(()=>{phase++;ctx.fillStyle=phase%2?'#2196f3':'#4caf50';ctx.fillRect(0,0,320,180);},66);
+const stream=canvas.captureStream(15); // Own synthetic pixels only; no device/display capture API.
+for(const track of stream.getTracks())left.addTrack(track,stream);
+async function connect(){
+ const offer=await left.createOffer();await left.setLocalDescription(offer);await right.setRemoteDescription(offer);
+ for(const c of candidateQueues[1])await right.addIceCandidate(c);
+ const answer=await right.createAnswer();await right.setLocalDescription(answer);await left.setRemoteDescription(answer);
+ for(const c of candidateQueues[0])await left.addIceCandidate(c);
+}
+video.onplaying=()=>{
+ if(reported)return;reported=true;report('start',{width:innerWidth,height:innerHeight,dpr:devicePixelRatio});
+ setTimeout(()=>{
+  const quality=video.getVideoPlaybackQuality();
+  window.benchmarkResult={received,echoed,frames:quality.totalVideoFrames,dropped:quality.droppedVideoFrames,
+   connection:left.connectionState,remoteConnection:right.connectionState,videoWidth:video.videoWidth,videoHeight:video.videoHeight};
+  report('finish',window.benchmarkResult);
+  clearInterval(paint);for(const track of stream.getTracks())track.stop();left.close();right.close();
+ },15000);
+};
+connect().catch(error=>report('finish',{error:String(error)}));
+</script>

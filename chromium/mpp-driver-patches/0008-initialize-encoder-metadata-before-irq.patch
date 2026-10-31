@@ -1,0 +1,47 @@
+Subject: [PATCH] Initialize encoder metadata before publishing the IRQ handler
+
+An IRQ handler may run before devm_request_threaded_irq() returns. Both
+encoder probe paths publish mpp_dev_irq(), which calls rkvenc_irq() and
+dereferences enc->hw_info, before assigning that pointer. Initialize the
+metadata before registration in both paths; keep failure handling unchanged.
+
+This only closes the metadata publication window. It does not establish
+powered-off MMIO safety, IRQ/task/DMA draining, removal safety, stock ABI
+compatibility or permission to load a module. Upstream license notices remain
+unchanged.
+
+diff --git a/drivers/video/rockchip/mpp/mpp_rkvenc2.c b/drivers/video/rockchip/mpp/mpp_rkvenc2.c
+--- a/drivers/video/rockchip/mpp/mpp_rkvenc2.c
++++ b/drivers/video/rockchip/mpp/mpp_rkvenc2.c
+@@ -2532,6 +2532,7 @@ static int rkvenc_core_probe(struct platform_device *pdev)
+ 	}
+ 	rkvenc2_alloc_rcbbuf(pdev, enc);
+ 
++	enc->hw_info = to_rkvenc_info(mpp->var->hw_info);
+ 	ret = devm_request_threaded_irq(dev, mpp->irq,
+ 					mpp_dev_irq,
+ 					mpp_dev_isr_sched,
+@@ -2542,7 +2543,6 @@ static int rkvenc_core_probe(struct platform_device *pdev)
+ 		return -EINVAL;
+ 	}
+ 	mpp->session_max_buffers = RKVENC_SESSION_MAX_BUFFERS;
+-	enc->hw_info = to_rkvenc_info(mpp->var->hw_info);
+ 	mpp->iommu_info->hdl = rkvenc2_iommu_fault_handle;
+ 	rkvenc_procfs_init(mpp);
+ 	rkvenc_procfs_ccu_init(mpp);
+@@ -2581,6 +2581,7 @@ static int rkvenc_probe_default(struct platform_device *pdev)
+ 
+ 	rkvenc2_alloc_rcbbuf(pdev, enc);
+ 
++	enc->hw_info = to_rkvenc_info(mpp->var->hw_info);
+ 	ret = devm_request_threaded_irq(dev, mpp->irq,
+ 					mpp_dev_irq,
+ 					mpp_dev_isr_sched,
+@@ -2591,7 +2592,6 @@ static int rkvenc_probe_default(struct platform_device *pdev)
+ 		goto failed_get_irq;
+ 	}
+ 	mpp->session_max_buffers = RKVENC_SESSION_MAX_BUFFERS;
+-	enc->hw_info = to_rkvenc_info(mpp->var->hw_info);
+ 	rkvenc_procfs_init(mpp);
+ 	mpp_dev_register_srv(mpp, mpp->srv);
+ 

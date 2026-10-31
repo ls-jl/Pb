@@ -1,0 +1,167 @@
+diff --git a/third_party/blink/renderer/modules/mediastream/user_media_client.cc b/third_party/blink/renderer/modules/mediastream/user_media_client.cc
+index 86738b0047..1fffe84442 100644
+--- a/third_party/blink/renderer/modules/mediastream/user_media_client.cc
++++ b/third_party/blink/renderer/modules/mediastream/user_media_client.cc
+@@ -16,6 +16,7 @@
+ #include "base/task/single_thread_task_runner.h"
+ #include "build/build_config.h"
+ #include "third_party/blink/public/common/features.h"
++#include "third_party/blink/public/mojom/permissions/permission_status.mojom-blink.h"
+ #include "third_party/blink/public/platform/browser_interface_broker_proxy.h"
+ #include "third_party/blink/public/platform/modules/webrtc/webrtc_logging.h"
+ #include "third_party/blink/public/web/modules/mediastream/web_media_stream_device_observer.h"
+@@ -25,6 +26,7 @@
+ #include "third_party/blink/renderer/modules/mediastream/apply_constraints_processor.h"
+ #include "third_party/blink/renderer/modules/mediastream/media_constraints.h"
+ #include "third_party/blink/renderer/modules/peerconnection/peer_connection_tracker.h"
++#include "third_party/blink/renderer/modules/permissions/permission_utils.h"
+ #include "third_party/blink/renderer/platform/mediastream/webrtc_uma_histograms.h"
+ #include "third_party/blink/renderer/platform/wtf/functional.h"
+ 
+@@ -273,6 +275,7 @@ UserMediaClient::UserMediaClient(
+       ExecutionContextLifecycleObserver(frame->DomWindow()),
+       frame_(frame),
+       media_devices_dispatcher_(frame->DomWindow()),
++      pen_permission_service_(frame->DomWindow()),
+       pending_device_requests_(
+           MakeGarbageCollected<RequestQueue>(frame,
+                                              user_media_processor,
+@@ -382,6 +385,73 @@ void UserMediaClient::RequestUserMedia(UserMediaRequest* user_media_request) {
+                             "Local capture is disabled by the browser.");
+     return;
+   }
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch("pen-capture-consent")) {
++    // A native prompt must precede UserMediaProcessor's capability discovery,
++    // not just the browser's later RequestMediaAccessPermission callback.
++    const bool physical =
++        user_media_request->MediaRequestType() == UserMediaRequestType::kUserMedia &&
++        (!user_media_request->Audio() || user_media_request->AudioMediaStreamType() ==
++            mojom::blink::MediaStreamType::DEVICE_AUDIO_CAPTURE) &&
++        (!user_media_request->Video() || user_media_request->VideoMediaStreamType() ==
++            mojom::blink::MediaStreamType::DEVICE_VIDEO_CAPTURE);
++    if (!physical || !pen_permission_requests_.empty()) {
++      user_media_request->Fail(mojom::blink::MediaStreamRequestResult::PERMISSION_DENIED,
++                              "Local capture request is not eligible.");
++      return;
++    }
++    Vector<mojom::blink::PermissionDescriptorPtr> permissions;
++    if (user_media_request->Audio()) permissions.push_back(
++        CreatePermissionDescriptor(mojom::blink::PermissionName::AUDIO_CAPTURE));
++    if (user_media_request->Video()) permissions.push_back(
++        CreateVideoCapturePermissionDescriptor(false));
++    if (!pen_permission_service_.is_bound()) {
++      ConnectToPermissionService(GetExecutionContext(),
++          pen_permission_service_.BindNewPipeAndPassReceiver(
++              GetExecutionContext()->GetTaskRunner(TaskType::kPermission)));
++      pen_permission_service_.set_disconnect_handler(BindOnce(
++          &UserMediaClient::PenConsentDisconnected, WrapWeakPersistent(this)));
++    }
++    pen_permission_requests_.insert(user_media_request);
++    pen_permission_service_->RequestPermissions(std::move(permissions), BindOnce(
++        &UserMediaClient::PenConsentComplete, WrapWeakPersistent(this),
++        WrapWeakPersistent(user_media_request)));
++    return;
++  }
++  EnqueueUserMediaRequest(user_media_request);
++}
++
++void UserMediaClient::PenConsentComplete(
++    UserMediaRequest* request,
++    Vector<mojom::blink::PermissionStatusWithDetailsPtr> statuses) {
++  DCHECK_CALLED_ON_VALID_THREAD(thread_checker_);
++  if (!request || !pen_permission_requests_.Contains(request)) return;
++  pen_permission_requests_.erase(request);
++  if (!frame_ || !GetExecutionContext() || GetExecutionContext()->IsContextDestroyed()) return;
++  const size_t expected = static_cast<size_t>(request->Audio()) + request->Video();
++  bool allowed = statuses.size() == expected;
++  for (const auto& status : statuses)
++    allowed &= status && status->status == mojom::blink::PermissionStatus::GRANTED;
++  LOG(INFO) << "Pen capture preflight result allowed=" << allowed;
++  if (!allowed) {
++    request->Fail(mojom::blink::MediaStreamRequestResult::PERMISSION_DENIED,
++                  "Local capture permission was not granted.");
++    return;
++  }
++  EnqueueUserMediaRequest(request);
++}
++
++void UserMediaClient::PenConsentDisconnected() {
++  pen_permission_service_.reset();
++  HeapHashSet<Member<UserMediaRequest>> requests;
++  requests.swap(pen_permission_requests_);
++  for (const auto& request : requests) {
++    if (GetExecutionContext() && !GetExecutionContext()->IsContextDestroyed())
++      request->Fail(mojom::blink::MediaStreamRequestResult::PERMISSION_DENIED,
++                    "Local capture permission service disconnected.");
++  }
++}
++
++void UserMediaClient::EnqueueUserMediaRequest(UserMediaRequest* user_media_request) {
+   mojom::blink::MediaStreamType type =
+       user_media_request->Video() ? user_media_request->VideoMediaStreamType()
+                                   : user_media_request->AudioMediaStreamType();
+@@ -428,12 +498,15 @@ void UserMediaClient::FocusCapturedSurface(const String& label, bool focus) {
+ 
+ void UserMediaClient::CancelUserMediaRequest(
+     UserMediaRequest* user_media_request) {
++  pen_permission_requests_.erase(user_media_request);
+   pending_device_requests_->CancelUserMediaRequest(user_media_request);
+   pending_display_requests_->CancelUserMediaRequest(user_media_request);
+ }
+ 
+ void UserMediaClient::DeleteAllUserMediaRequests() {
+   DCHECK_CALLED_ON_VALID_THREAD(thread_checker_);
++  pen_permission_service_.reset();
++  pen_permission_requests_.clear();
+   if (frame_)
+     frame_->SetIsCapturingMediaCallback(LocalFrame::IsCapturingMediaCallback());
+   pending_device_requests_->DeleteAllUserMediaRequests();
+@@ -451,6 +524,8 @@ void UserMediaClient::Trace(Visitor* visitor) const {
+   ExecutionContextLifecycleObserver::Trace(visitor);
+   visitor->Trace(frame_);
+   visitor->Trace(media_devices_dispatcher_);
++  visitor->Trace(pen_permission_service_);
++  visitor->Trace(pen_permission_requests_);
+   visitor->Trace(pending_device_requests_);
+   visitor->Trace(pending_display_requests_);
+ }
+diff --git a/third_party/blink/renderer/modules/mediastream/user_media_client.h b/third_party/blink/renderer/modules/mediastream/user_media_client.h
+index 40efaf8131..c337f384f5 100644
+--- a/third_party/blink/renderer/modules/mediastream/user_media_client.h
++++ b/third_party/blink/renderer/modules/mediastream/user_media_client.h
+@@ -13,12 +13,14 @@
+ #include "mojo/public/cpp/bindings/pending_remote.h"
+ #include "third_party/blink/public/common/mediastream/media_devices.h"
+ #include "third_party/blink/public/mojom/mediastream/media_devices.mojom-blink-forward.h"
++#include "third_party/blink/public/mojom/permissions/permission.mojom-blink.h"
+ #include "third_party/blink/renderer/core/execution_context/execution_context_lifecycle_observer.h"
+ #include "third_party/blink/renderer/modules/mediastream/apply_constraints_request.h"
+ #include "third_party/blink/renderer/modules/mediastream/user_media_processor.h"
+ #include "third_party/blink/renderer/modules/mediastream/user_media_request.h"
+ #include "third_party/blink/renderer/modules/modules_export.h"
+ #include "third_party/blink/renderer/platform/heap/collection_support/heap_deque.h"
++#include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_set.h"
+ #include "third_party/blink/renderer/platform/mediastream/media_stream_component.h"
+ #include "third_party/blink/renderer/platform/mojo/heap_mojo_remote.h"
+ #include "third_party/blink/renderer/platform/mojo/heap_mojo_wrapper_mode.h"
+@@ -131,6 +133,11 @@ class MODULES_EXPORT UserMediaClient
+   class RequestQueue;
+ 
+   void DeleteAllUserMediaRequests();
++  void EnqueueUserMediaRequest(UserMediaRequest*);
++  void PenConsentComplete(
++      UserMediaRequest*,
++      Vector<mojom::blink::PermissionStatusWithDetailsPtr>);
++  void PenConsentDisconnected();
+ 
+   blink::mojom::blink::MediaDevicesDispatcherHost* GetMediaDevicesDispatcher();
+   RequestQueue* GetRequestQueue(
+@@ -141,6 +148,8 @@ class MODULES_EXPORT UserMediaClient
+ 
+   HeapMojoRemote<blink::mojom::blink::MediaDevicesDispatcherHost>
+       media_devices_dispatcher_;
++  HeapMojoRemote<mojom::blink::PermissionService> pen_permission_service_;
++  HeapHashSet<Member<UserMediaRequest>> pen_permission_requests_;
+ 
+   Member<RequestQueue> pending_device_requests_;
+   Member<RequestQueue> pending_display_requests_;

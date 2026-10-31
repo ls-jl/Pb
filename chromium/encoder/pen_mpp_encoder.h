@@ -1,0 +1,55 @@
+// Copyright (c) 2026 ls-jl. SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
+#ifndef PEN_MPP_ENCODER_H_
+#define PEN_MPP_ENCODER_H_
+#include <stddef.h>
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct PenMppEncoder PenMppEncoder;
+typedef enum { PEN_ENCODE_OK=0, PEN_ENCODE_FAILED=-1, PEN_ENCODE_INVALID=-2 } PenEncodeStatus;
+typedef struct {
+  uint32_t size, width, height, bitrate, framerate, gop, level;
+  // Zero selects CBR; nonzero selects VBR and must be >= bitrate.
+  uint32_t peak_bitrate;
+} PenEncodeConfig;
+typedef struct {
+  uint32_t size;
+  const uint8_t* y;
+  size_t y_bytes;
+  uint32_t y_stride;
+  const uint8_t* uv;
+  size_t uv_bytes;
+  uint32_t uv_stride;
+  int64_t pts_us;
+  uint32_t force_keyframe;
+  // ISO color IDs; range is 0 unspecified, 1 limited, 2 full. No color
+  // conversion is implied: these describe the supplied NV12 sample values.
+  uint32_t color_range, color_primaries, color_transfer, color_matrix;
+} PenEncodeInput;
+typedef struct {
+  uint32_t size;
+  size_t bytes;
+  int64_t pts_us;
+  uint32_t keyframe;
+} PenEncodeOutput;
+
+// Versioned, independent of the decoder ABI. H264 baseline Annex-B only.
+// All calls, including destruction, run on one caller-owned encoding sequence,
+// never the browser UI thread. The normal MPP task API may wait for hardware.
+// Failed/ambiguous submissions poison this context and are never retried.
+uint32_t pen_mpp_encoder_abi_version(void);
+PenMppEncoder* pen_mpp_encoder_create(const PenEncodeConfig*);
+size_t pen_mpp_encoder_capacity(const PenMppEncoder*);
+PenEncodeStatus pen_mpp_encoder_encode(PenMppEncoder*, const PenEncodeInput*,
+    void* output, size_t capacity, PenEncodeOutput*);
+// Rate-control mode stays fixed for this context; recreate to change modes.
+PenEncodeStatus pen_mpp_encoder_rates(PenMppEncoder*, uint32_t bitrate, uint32_t peak, uint32_t fps);
+const char* pen_mpp_encoder_error(const PenMppEncoder*);
+void pen_mpp_encoder_destroy(PenMppEncoder*);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

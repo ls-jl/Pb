@@ -1,0 +1,176 @@
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_instr_defs.h
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_instr_defs.h
+@@ -44,6 +44,8 @@
+ 	 * from unrecoverable error state.
+ 	 */
+ 	KBASE_INSTR_STATE_UNRECOVERABLE_ERROR,
++	/* Disable did not acknowledge; retain DMA identity until physical stop. */
++	KBASE_INSTR_STATE_QUIESCE_PENDING,
+ };
+ 
+ /* Structure used for instrumentation and HW counters dumping */
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_instr_backend.c
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_instr_backend.c
+@@ -28,14 +28,25 @@
+ #include <mali_kbase_hwaccess_instr.h>
+ #include <device/mali_kbase_device.h>
+ #include <backend/gpu/mali_kbase_instr_internal.h>
++#include "pen_mali_pm.h"
++#include <mali_kbase_reset_gpu.h>
+ 
+ static int wait_prfcnt_ready(struct kbase_device *kbdev)
+ {
+ 	u32 loops;
+ 
+ 	for (loops = 0; loops < KBASE_PRFCNT_ACTIVE_MAX_LOOPS; loops++) {
+-		const u32 prfcnt_active = kbase_reg_read(kbdev, GPU_CONTROL_REG(GPU_STATUS)) &
+-								  GPU_STATUS_PRFCNT_ACTIVE;
++		u32 prfcnt_active;
++		int error = pen_mali_pm_io_error(kbdev);
++
++		if (error)
++			return error;
++		prfcnt_active = kbase_reg_read(kbdev, GPU_CONTROL_REG(GPU_STATUS)) &
++			GPU_STATUS_PRFCNT_ACTIVE;
++		/* A guarded failed read returns zero, not proof of an idle engine. */
++		error = pen_mali_pm_io_error(kbdev);
++		if (error)
++			return error;
+ 		if (!prfcnt_active)
+ 			return 0;
+ 	}
+@@ -139,39 +150,64 @@
+ 	return 0;
+ }
+ 
+-static void kbasep_instr_hwc_disable_hw_prfcnt(struct kbase_device *kbdev)
++static int kbasep_instr_hwc_disable_hw_prfcnt(struct kbase_device *kbdev)
+ {
+ 	u32 irq_mask;
++	u32 config;
++	int error;
+ 
+ 	lockdep_assert_held(&kbdev->hwaccess_lock);
+ 	lockdep_assert_held(&kbdev->hwcnt.lock);
+ 
++	error = pen_mali_pm_io_error(kbdev);
++	if (error)
++		return error;
+ 	if (kbase_is_gpu_removed(kbdev))
+-		/* GPU has been removed by Arbiter */
+-		return;
++		return -ENODEV;
++	error = wait_prfcnt_ready(kbdev);
++	if (error)
++		return error;
+ 
+ 	/* Disable interrupt */
+ 	irq_mask = kbase_reg_read(kbdev, GPU_CONTROL_REG(GPU_IRQ_MASK));
++	error = pen_mali_pm_io_error(kbdev);
++	if (error)
++		return error;
+ 
+ 	kbase_reg_write(kbdev, GPU_CONTROL_REG(GPU_IRQ_MASK), irq_mask & ~PRFCNT_SAMPLE_COMPLETED);
+ 
+-	/* Wait until prfcnt config register can be written, then disable the counters.
+-	 * Return value is ignored as we are disabling anyway.
+-	 */
+-	wait_prfcnt_ready(kbdev);
+ 	kbase_reg_write(kbdev, GPU_CONTROL_REG(PRFCNT_CONFIG), 0);
++	error = wait_prfcnt_ready(kbdev);
++	if (error)
++		return error;
++	config = kbase_reg_read(kbdev, GPU_CONTROL_REG(PRFCNT_CONFIG));
++	error = pen_mali_pm_io_error(kbdev);
++	if (error)
++		return error;
++	/* Readback orders the disable write and confirms the low mode field. */
++	if (config & ((1u << PRFCNT_CONFIG_AS_SHIFT) - 1u))
++		return -EIO;
++	if (kbase_is_gpu_removed(kbdev))
++		return -ENODEV;
++	error = pen_mali_pm_io_error(kbdev);
++	if (error)
++		return error;
+ 
+ 	kbdev->hwcnt.kctx = NULL;
+ 	kbdev->hwcnt.addr = 0ULL;
+ 	kbdev->hwcnt.addr_bytes = 0ULL;
++	return 0;
+ }
+ 
+ int kbase_instr_hwcnt_disable_internal(struct kbase_context *kctx)
+ {
+ 	unsigned long flags, pm_flags;
+ 	struct kbase_device *kbdev = kctx->kbdev;
++	int error;
+ 
+ 	while (1) {
++		bool recover = false;
++
+ 		spin_lock_irqsave(&kbdev->hwaccess_lock, pm_flags);
+ 		spin_lock_irqsave(&kbdev->hwcnt.lock, flags);
+ 
+@@ -199,10 +235,23 @@
+ 			return -EINVAL;
+ 		}
+ 
+-		if (kbdev->hwcnt.backend.state == KBASE_INSTR_STATE_IDLE)
+-			break;
++		if (kbdev->hwcnt.backend.state == KBASE_INSTR_STATE_IDLE) {
++			error = kbasep_instr_hwc_disable_hw_prfcnt(kbdev);
++			if (!error)
++				break;
++			kbdev->hwcnt.backend.state = KBASE_INSTR_STATE_QUIESCE_PENDING;
++			kbdev->hwcnt.backend.triggered = 0;
++			recover = true;
++			dev_err(kbdev->dev, "Counter disable unacknowledged=%d; DMA owner retained\n", error);
++		}
+ 
+ 		spin_unlock_irqrestore(&kbdev->hwcnt.lock, flags);
++		/* This can also run outside reset work (e.g. counter client close).
++		 * Queue recovery only after releasing the instrumentation lock;
++		 * another active reset owns the failure if prepare returns false.
++		 */
++		if (recover && kbase_prepare_to_reset_gpu_locked(kbdev, 0))
++			kbase_reset_gpu_locked(kbdev);
+ 		spin_unlock_irqrestore(&kbdev->hwaccess_lock, pm_flags);
+ 
+ 		/* Ongoing dump/setup - wait for its completion */
+@@ -212,8 +261,6 @@
+ 
+ 	kbdev->hwcnt.backend.state = KBASE_INSTR_STATE_DISABLED;
+ 	kbdev->hwcnt.backend.triggered = 0;
+-
+-	kbasep_instr_hwc_disable_hw_prfcnt(kbdev);
+ 
+ 	spin_unlock_irqrestore(&kbdev->hwcnt.lock, flags);
+ 	spin_unlock_irqrestore(&kbdev->hwaccess_lock, pm_flags);
+@@ -402,16 +449,22 @@
+ 	spin_lock_irqsave(&kbdev->hwcnt.lock, flags);
+ 
+ 	/* If we already in unrecoverable error state, early return. */
+-	if (kbdev->hwcnt.backend.state == KBASE_INSTR_STATE_UNRECOVERABLE_ERROR) {
++	if (kbdev->hwcnt.backend.state == KBASE_INSTR_STATE_UNRECOVERABLE_ERROR ||
++		kbdev->hwcnt.backend.state == KBASE_INSTR_STATE_QUIESCE_PENDING) {
+ 		spin_unlock_irqrestore(&kbdev->hwcnt.lock, flags);
+ 		return;
+ 	}
+ 
++	/* Disabled with a partial owner is not an acknowledged empty engine. */
++	if ((kbdev->hwcnt.backend.state != KBASE_INSTR_STATE_DISABLED ||
++		kbdev->hwcnt.kctx || kbdev->hwcnt.addr || kbdev->hwcnt.addr_bytes) &&
++		kbasep_instr_hwc_disable_hw_prfcnt(kbdev)) {
++		kbdev->hwcnt.backend.state = KBASE_INSTR_STATE_QUIESCE_PENDING;
++		kbdev->hwcnt.backend.triggered = 0;
++		spin_unlock_irqrestore(&kbdev->hwcnt.lock, flags);
++		return;
++	}
+ 	kbdev->hwcnt.backend.state = KBASE_INSTR_STATE_UNRECOVERABLE_ERROR;
+-
+-	/* Need to disable HW if it's not disabled yet. */
+-	if (kbdev->hwcnt.backend.state != KBASE_INSTR_STATE_DISABLED)
+-		kbasep_instr_hwc_disable_hw_prfcnt(kbdev);
+ 
+ 	/* Wake up any waiters. */
+ 	kbdev->hwcnt.backend.triggered = 1;

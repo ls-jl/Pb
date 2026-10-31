@@ -1,0 +1,20 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Owned persistent storage regression</title>
+<script>
+const query=new URLSearchParams(location.search);
+const before=localStorage.getItem('pen-fixture')==='fixture-v1' &&
+ document.cookie.split(';').some(value=>value.trim()==='pen_fixture=fixture-v1');
+localStorage.setItem('pen-fixture','fixture-v1');
+document.cookie='pen_fixture=fixture-v1; Max-Age=3600; Path=/; SameSite=Lax';
+function report(phase,data){return fetch('/result?case='+encodeURIComponent(query.get('case'))+'&phase='+phase,
+ {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});}
+report('start',{width:innerWidth,height:innerHeight,dpr:devicePixelRatio});
+// Allow the upstream persistent cookie store's background commit, without GC
+// or private cookie values. The warm trial uses only this exited test Profile.
+setTimeout(()=>{
+ window.benchmarkResult={persistedBefore:before,warm:query.get('warm')==='1',
+  current:localStorage.getItem('pen-fixture')==='fixture-v1' &&
+   document.cookie.split(';').some(value=>value.trim()==='pen_fixture=fixture-v1')};
+ report('finish',window.benchmarkResult);
+},35000);
+</script>

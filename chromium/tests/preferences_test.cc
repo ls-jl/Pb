@@ -1,0 +1,82 @@
+#include "pen_preferences.h"
+#include "pen_strings.h"
+#include "pen_ui_model.h"
+#include "pen_exit.h"
+#include "pen_renderer_status.h"
+#include <cassert>
+#include <filesystem>
+#include <fstream>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <glib.h>
+int main() {
+  auto renderer=[](bool disabled,const char* reason,bool essential,bool hardware,const char* composition,const char* driver){
+    return std::string(pen::RendererStatus(disabled,reason,essential,hardware,composition,driver));};
+  assert(renderer(true,"",true,true,"enabled","Mali-G52")=="cpu-off");
+  for(const char* reason:{"cpu-fallback","cpu-unavailable"})assert(renderer(true,reason,true,true,"enabled","Mali-G52")==reason);
+  assert(renderer(false,"",false,true,"enabled","Mali-G52")=="busy");
+  assert(renderer(false,"",true,true,"enabled","")=="busy");
+  for(const char* state:{"disabled_software","unavailable_software","disabled_off","pending"})
+    assert(renderer(false,"",true,true,state,"Mali-G52")=="cpu-fallback");
+  assert(renderer(false,"",true,false,"enabled","Mali-G52")=="cpu-fallback");
+  assert(renderer(false,"",true,false,"disabled_software","")=="cpu-fallback");
+  assert(renderer(false,"",true,true,"enabled","ANGLE (ARM, Mali-G52, GLES)")=="gpu");
+  assert(renderer(false,"",true,true,"enabled","Mali-G31")=="gpu-mali");
+  assert(renderer(false,"",true,true,"enabled","Other GPU")=="renderer-unknown");
+  for(const char* label:{"gpu","gpu-mali","renderer-unknown","cpu-fallback","cpu-off","cpu-unavailable"})
+    for(bool english:{false,true})assert(pen::Localized(label,english)!=u"?");
+  pen::Preferences preferences;
+  for(const char* key:{"home_url","search_engine","custom_search_template","restore_tabs"}) {
+    pen::PreferenceEffects effects;effects.Add(key,false);
+    assert(effects.page&&!effects.reload&&!effects.global_ui&&!effects.toolbar);
+  }
+  for(const char* key:{"language","site_profile","page_zoom","default_font_size","javascript_enabled",
+                      "autoplay_requires_gesture","smooth_scrolling","block_popups","cookie_policy"}) {
+    pen::PreferenceEffects effects;effects.Add(key,false);assert(effects.page&&effects.reload);
+    effects.Add("ui_theme",true);effects.Add("toolbar_auto_hide",true);
+    auto applied=effects.Take();assert(applied.page&&applied.reload&&applied.global_ui&&applied.toolbar);
+    assert(!effects.page&&!effects.reload&&!effects.global_ui&&!effects.toolbar);
+  }
+  assert(pen::Preference(preferences,"site_profile")=="mobile");
+  assert(pen::PreferenceEnabled(preferences,"javascript_enabled"));
+  assert(!pen::PreferenceEnabled(preferences,"smooth_scrolling"));
+  assert(pen::AcceptLanguages(preferences)=="zh-CN,zh,en-US,en");
+  preferences["language"]="en-US";assert(pen::AcceptLanguages(preferences)=="en-US,en");
+  assert(!pen::ValidPreference("page_zoom","0.1") && pen::ValidPreference("page_zoom","1.25"));
+  for (const auto& value : {std::pair<double,const char*>{.75,"0.75"}, {.9,"0.9"},
+                            {1,"1"}, {1.1,"1.1"}, {1.25,"1.25"}}) {
+    char serialized[G_ASCII_DTOSTR_BUF_SIZE];
+    preferences["page_zoom"] = g_ascii_dtostr(serialized,sizeof(serialized),value.first);
+    assert(pen::Preference(preferences,"page_zoom")==value.second);
+  }
+  for (const char* value : {"nan","inf","1oops","0.1","1.5","","1e999"}) {
+    preferences["page_zoom"]=value;assert(pen::Preference(preferences,"page_zoom")=="1");
+  }
+  preferences["page_zoom"]=std::string("0.9\0invalid",11);
+  assert(pen::Preference(preferences,"page_zoom")=="1");
+  assert(!pen::ValidPreference("unknown","1"));
+  assert(!pen::ValidSearchTemplate("http://x.test/?q=%s"));
+  assert(!pen::ValidSearchTemplate("https://x.test/?q=%s&t=%s"));
+  assert(!pen::ValidSearchTemplate("https://x.test/"));
+  assert(pen::ValidSearchTemplate("https://x.test/?q=%s"));
+  assert(pen::UserUrl("　example.com　",preferences)=="https://example.com");
+  for(const char* url:{"baiduboxapp://x","intent://x","market://x","mailto:me@example.com","tel:123","javascript:alert(1)"})
+    assert(pen::UserUrl(url,preferences).empty());
+  assert(pen::UserUrl("中文 & words",preferences).find("%26")!=std::string::npos);
+  preferences["search_engine"]="custom";preferences["custom_search_template"]="https://x.test/search/%s";
+  assert(pen::UserUrl("a b",preferences)=="https://x.test/search/a%20b");
+  for(const auto& item:pen::kMenuItems) {
+    assert(pen::Localized(item.label,false)!=u"?");assert(pen::Localized(item.label,true)!=u"?");
+  }
+  assert(pen::PanelHeader(pen::Panel::kSettings) && !pen::PanelHeader(pen::Panel::kMenu));
+  assert(pen::OverflowStack(pen::Panel::kPrivacy) && !pen::OverflowStack(pen::Panel::kTabs));
+  char pattern[]="/tmp/pen-preferences-test-XXXXXX";
+  auto* directory=mkdtemp(pattern);assert(directory);
+  assert(pen::WriteSessionFile(directory,"gpu-mode","off"));
+  assert(!pen::WriteSessionFile(directory,"../escape","bad"));
+  assert(pen::WriteSessionFile(directory,"browser-exit.json","{\"reason\":\"user_shutdown\",\"code\":74}"));
+  struct stat st;assert(stat((std::string(directory)+"/gpu-mode").c_str(),&st)==0 && (st.st_mode&0777)==0600);
+  pen::RequestExitCode(74);assert(pen::RequestedExitCode()==74);pen::RequestExitCode(143);assert(pen::RequestedExitCode()==74);
+  pen::RequestExitCode(76);assert(pen::RequestedExitCode()==76);
+  std::filesystem::remove_all(directory);
+}

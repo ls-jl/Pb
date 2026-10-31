@@ -1,0 +1,150 @@
+--- a/drivers/gpu/arm/bifrost/mali_kbase_core_linux.c
++++ b/drivers/gpu/arm/bifrost/mali_kbase_core_linux.c
+@@ -88,6 +88,9 @@
+ #include <linux/of_platform.h>
+ #ifdef PEN_GPU_STOCK_PLATFORM_HANDOFF
+ #include "pen_gpu_platform.h"
++#if defined(PEN_GPU_STOCK_GUARDED_BINDING) && !defined(PEN_GPU_STOCK_OWNED_BOOTSTRAP)
++#error Guarded binding requires owned calibrated power
++#endif
+ #ifdef PEN_GPU_STOCK_OWNED_BOOTSTRAP
+ #include "pen_gpu_opps.h"
+ #endif
+@@ -5845,6 +5848,11 @@
+ static typeof(pen_gpu_platform_allow_driver) *pen_platform_allow;
+ static typeof(pen_gpu_platform_restore_guard) *pen_platform_restore;
+ static bool pen_platform_admitted;
++#ifdef PEN_GPU_STOCK_GUARDED_BINDING
++static char pen_platform_driver_name[32];
++static typeof(pen_gpu_platform_begin_release) *pen_platform_begin;
++static typeof(pen_gpu_platform_end_release) *pen_platform_end;
++#endif
+ 
+ #ifdef PEN_GPU_STOCK_OWNED_BOOTSTRAP
+ /* 2026-10-26: own calibrated preparation before the bus attaches a PM domain. */
+@@ -5890,6 +5898,22 @@
+ static int kbase_pen_power_release(void)
+ {
+ 	int error = 0, returned;
++#ifdef PEN_GPU_STOCK_GUARDED_BINDING
++	int ended;
++
++	if (pen_platform_admitted) {
++		error = pen_platform_begin(pen_platform_device, pen_platform_trial);
++		if (error) {
++			/* No physical or OPP teardown when the device may be foreign. */
++			if (pen_power_domain) {
++				pen_gpu_domain_abort(pen_power_domain, error);
++				pen_gpu_domain_put(&pen_power_domain);
++			}
++			pen_gpu_opps_abort(&pen_power_policy, error);
++			return error;
++		}
++	}
++#endif
+ 
+ 	/* Unregister and finish GPU/IRQ/work/PM draining before returning here. */
+ 	if (pen_power_domain) {
+@@ -5903,12 +5927,28 @@
+ 	returned = pen_gpu_opps_put(&pen_power_policy);
+ 	if (!error)
+ 		error = returned;
++#ifdef PEN_GPU_STOCK_GUARDED_BINDING
++	if (pen_platform_admitted) {
++		/* Always release the same-task lock; errors keep independent admission. */
++		ended = pen_platform_end(pen_platform_device, pen_platform_trial, !error);
++		if (!error)
++			error = ended;
++	}
++#endif
+ 	return error;
+ }
+ #endif
+ 
+ static void kbase_pen_platform_symbols_put(void)
+ {
++#ifdef PEN_GPU_STOCK_GUARDED_BINDING
++	if (pen_platform_end)
++		__symbol_put("pen_gpu_platform_end_release");
++	if (pen_platform_begin)
++		__symbol_put("pen_gpu_platform_begin_release");
++	pen_platform_begin = NULL;
++	pen_platform_end = NULL;
++#endif
+ 	if (pen_platform_restore)
+ 		__symbol_put("pen_gpu_platform_restore_guard");
+ 	if (pen_platform_allow)
+@@ -5924,12 +5964,15 @@
+ {
+ 	int error = 0;
+ #ifdef PEN_GPU_STOCK_OWNED_BOOTSTRAP
++#ifndef PEN_GPU_STOCK_GUARDED_BINDING
+ 	int restored;
++#endif
+ 
+ 	error = kbase_pen_power_release();
+ #endif
+ 
+ 	/* The real driver must be unregistered and drained before this call. */
++#ifndef PEN_GPU_STOCK_GUARDED_BINDING
+ 	if (pen_platform_admitted) {
+ #ifdef PEN_GPU_STOCK_OWNED_BOOTSTRAP
+ 		restored = pen_platform_restore(pen_platform_device, pen_platform_trial);
+@@ -5939,6 +5982,7 @@
+ 		error = pen_platform_restore(pen_platform_device, pen_platform_trial);
+ #endif
+ 	}
++#endif
+ 	if (error)
+ 		pr_err("mali: stock platform/power cleanup failed=%d; owner retained\n", error);
+ 	pen_platform_admitted = false;
+@@ -5957,6 +6001,11 @@
+ 	if (strlen(pen_platform_trial) != 16 ||
+ 	    strspn(pen_platform_trial, "0123456789abcdef") != 16)
+ 		return -EPERM;
++#ifdef PEN_GPU_STOCK_GUARDED_BINDING
++	snprintf(pen_platform_driver_name, sizeof(pen_platform_driver_name),
++		 "%s%s", PEN_GPU_PLATFORM_DRIVER_PREFIX, pen_platform_trial);
++	kbase_platform_driver.driver.name = pen_platform_driver_name;
++#endif
+ 	if (!of_machine_is_compatible("rockchip,rk3562"))
+ 		return -ENODEV;
+ 	node = of_find_node_by_path("/gpu@ff320000");
+@@ -5966,6 +6015,7 @@
+ 		of_node_put(node);
+ 		return -ENODEV;
+ 	}
++#ifndef PEN_GPU_STOCK_GUARDED_BINDING
+ 	if (of_device_is_available(node)) {
+ 		pen_platform_device = of_find_device_by_node(node);
+ 		of_node_put(node);
+@@ -5974,7 +6024,9 @@
+ 		device_lock(&pen_platform_device->dev);
+ 		error = pen_platform_device->dev.driver ? -EBUSY : 0;
+ 		device_unlock(&pen_platform_device->dev);
+-	} else {
++	} else
++#endif
++	{
+ 		of_node_put(node);
+ 		pen_platform_get = (typeof(pen_platform_get))
+ 			__symbol_get("pen_gpu_platform_get_device");
+@@ -5982,7 +6034,17 @@
+ 			__symbol_get("pen_gpu_platform_allow_driver");
+ 		pen_platform_restore = (typeof(pen_platform_restore))
+ 			__symbol_get("pen_gpu_platform_restore_guard");
+-		if (!pen_platform_get || !pen_platform_allow || !pen_platform_restore) {
++#ifdef PEN_GPU_STOCK_GUARDED_BINDING
++		pen_platform_begin = (typeof(pen_platform_begin))
++			__symbol_get("pen_gpu_platform_begin_release");
++		pen_platform_end = (typeof(pen_platform_end))
++			__symbol_get("pen_gpu_platform_end_release");
++#endif
++		if (!pen_platform_get || !pen_platform_allow || !pen_platform_restore
++#ifdef PEN_GPU_STOCK_GUARDED_BINDING
++		    || !pen_platform_begin || !pen_platform_end
++#endif
++		   ) {
+ 			kbase_pen_platform_symbols_put();
+ 			return -ENODEV;
+ 		}

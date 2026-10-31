@@ -1,0 +1,34 @@
+diff --git a/media/gpu/chromeos/video_decoder_pipeline.cc b/media/gpu/chromeos/video_decoder_pipeline.cc
+index 60f8c60caa..9efc5a4bcf 100644
+--- a/media/gpu/chromeos/video_decoder_pipeline.cc
++++ b/media/gpu/chromeos/video_decoder_pipeline.cc
+@@ -703,6 +703,13 @@ void VideoDecoderPipeline::InitializeTask(const VideoDecoderConfig& config,
+       get_original_frame_cb = base::BindRepeating(
+           &OOPVideoDecoder::GetOriginalFrame,
+           base::Unretained(static_cast<OOPVideoDecoder*>(decoder_.get())));
++#if PEN_DIRECT_MPP
++    } else if (decoder_->GetDecoderType() == VideoDecoderType::kPenMpp) {
++      // MPP leases are already original frames, including after reinitialize.
++      // PickDecoderOutputFormat() releases the unused common frame pool; a
++      // null callback keeps conversion tied to the decoder-owned resource.
++      get_original_frame_cb = base::NullCallback();
++#endif
+     } else {
+       CHECK(main_frame_pool_);
+       PlatformVideoFramePool* platform_video_frame_pool =
+@@ -741,8 +748,14 @@ void VideoDecoderPipeline::InitializeTask(const VideoDecoderConfig& config,
+   }
+ #endif
+ 
++  bool decoder_low_delay = false;
++#if PEN_DIRECT_MPP
++  if (decoder_->GetDecoderType() == VideoDecoderType::kPenMpp) {
++    decoder_low_delay = low_delay;
++  }
++#endif
+   decoder_->Initialize(
+-      config, /* low_delay=*/false, cdm_context,
++      config, decoder_low_delay, cdm_context,
+       base::BindOnce(&VideoDecoderPipeline::OnInitializeDone,
+                      decoder_weak_this_, std::move(init_cb), cdm_context),
+       base::BindRepeating(&VideoDecoderPipeline::OnFrameDecoded,

@@ -1,0 +1,265 @@
+diff --git a/third_party/blink/public/platform/web_audio_source_provider.h b/third_party/blink/public/platform/web_audio_source_provider.h
+index 8a99e8a2c8..5a459dbfd6 100644
+--- a/third_party/blink/public/platform/web_audio_source_provider.h
++++ b/third_party/blink/public/platform/web_audio_source_provider.h
+@@ -45,6 +45,9 @@ class WebAudioSourceProvider {
+   // Must always be called from the same thread. I.e., once called on a thread,
+   // all future calls to SetClient must be issued from that same thread.
+   virtual void SetClient(WebAudioSourceProviderClient*) {}
++
++  // Called on the main thread when the consuming AudioContext changes state.
++  virtual void SetIsActive(bool) {}
+ };
+ 
+ }  // namespace blink
+diff --git a/third_party/blink/renderer/modules/mediastream/webaudio_media_stream_audio_sink.cc b/third_party/blink/renderer/modules/mediastream/webaudio_media_stream_audio_sink.cc
+index a25351554f..50b67399bd 100644
+--- a/third_party/blink/renderer/modules/mediastream/webaudio_media_stream_audio_sink.cc
++++ b/third_party/blink/renderer/modules/mediastream/webaudio_media_stream_audio_sink.cc
+@@ -49,7 +49,6 @@ WebAudioMediaStreamAudioSink::WebAudioMediaStreamAudioSink(
+   // Connect the source provider to the track as a sink.
+   WebMediaStreamAudioSink::AddToAudioTrack(
+       this, WebMediaStreamTrack(component_.Get()));
+-  StartRemoteAudioClock();
+ }
+ 
+ WebAudioMediaStreamAudioSink::~WebAudioMediaStreamAudioSink() {
+@@ -103,6 +102,27 @@ void WebAudioMediaStreamAudioSink::StopRemoteAudioClock() {
+   }
+ }
+ 
++void WebAudioMediaStreamAudioSink::SetIsActive(bool active) {
++  {
++    base::AutoLock auto_lock(lock_);
++    if (context_running_ == active) {
++      return;
++    }
++    context_running_ = active;
++    is_enabled_ = false;
++    if (fifo_) {
++      fifo_->Clear();
++    }
++  }
++  // Renderer initialization/stop can wait for other audio threads. Never hold
++  // the FIFO lock while changing its native clock ownership.
++  if (active) {
++    StartRemoteAudioClock();
++  } else {
++    StopRemoteAudioClock();
++  }
++}
++
+ void WebAudioMediaStreamAudioSink::OnSetFormat(
+     const media::AudioParameters& params) {
+   CHECK(params.IsValid());
+@@ -155,7 +175,7 @@ void WebAudioMediaStreamAudioSink::OnReadyStateChanged(
+   NON_REENTRANT_SCOPE(ready_state_reentrancy_checker_);
+   if (state == WebMediaStreamSource::kReadyStateEnded) {
+     track_stopped_ = true;
+-    StopRemoteAudioClock();
++    SetIsActive(false);
+   }
+ }
+ 
+@@ -226,8 +246,10 @@ void WebAudioMediaStreamAudioSink::ProvideInput(
+   }
+ 
+   base::AutoLock auto_lock(lock_);
+-  if (!audio_converter_)
++  if (!context_running_ || !audio_converter_) {
++    output_wrapper_->Zero();
+     return;
++  }
+ 
+   TRACE_EVENT(TRACE_DISABLED_BY_DEFAULT("mediastream"),
+               "WebAudioMediaStreamAudioSink::ProvideInput under lock",
+diff --git a/third_party/blink/renderer/modules/mediastream/webaudio_media_stream_audio_sink.h b/third_party/blink/renderer/modules/mediastream/webaudio_media_stream_audio_sink.h
+index a0976ae012..bc4ed189a1 100644
+--- a/third_party/blink/renderer/modules/mediastream/webaudio_media_stream_audio_sink.h
++++ b/third_party/blink/renderer/modules/mediastream/webaudio_media_stream_audio_sink.h
+@@ -68,6 +68,7 @@ class MODULES_EXPORT WebAudioMediaStreamAudioSink
+ 
+   // WebAudioSourceProvider implementation.
+   void SetClient(WebAudioSourceProviderClient* client) override;
++  void SetIsActive(bool) override;
+   void ProvideInput(base::span<const base::span<float>> audio_data,
+                     int number_of_frames) override;
+ 
+@@ -99,6 +100,7 @@ class MODULES_EXPORT WebAudioMediaStreamAudioSink
+   std::unique_ptr<media::AudioConverter> audio_converter_ GUARDED_BY(lock_);
+   std::unique_ptr<media::AudioFifo> fifo_ GUARDED_BY(lock_);
+   bool is_enabled_ GUARDED_BY(lock_);
++  bool context_running_ GUARDED_BY(lock_) = false;
+   media::AudioParameters source_params_ GUARDED_BY(lock_);
+ 
+   // Protects the above variables.
+diff --git a/third_party/blink/renderer/modules/webaudio/base_audio_context.cc b/third_party/blink/renderer/modules/webaudio/base_audio_context.cc
+index b846e6d903..8efbb0ae91 100644
+--- a/third_party/blink/renderer/modules/webaudio/base_audio_context.cc
++++ b/third_party/blink/renderer/modules/webaudio/base_audio_context.cc
+@@ -62,6 +62,7 @@
+ #include "third_party/blink/renderer/modules/webaudio/gain_node.h"
+ #include "third_party/blink/renderer/modules/webaudio/iir_filter_node.h"
+ #include "third_party/blink/renderer/modules/webaudio/inspector_web_audio_agent.h"
++#include "third_party/blink/renderer/modules/webaudio/media_stream_audio_source_handler.h"
+ #include "third_party/blink/renderer/modules/webaudio/offline_audio_completion_event.h"
+ #include "third_party/blink/renderer/modules/webaudio/offline_audio_context.h"
+ #include "third_party/blink/renderer/modules/webaudio/offline_audio_destination_node.h"
+@@ -242,8 +243,10 @@ void BaseAudioContext::ContextLifecycleStateChanged(
+ 
+   if (state == mojom::blink::FrameLifecycleState::kRunning) {
+     destination()->GetAudioDestinationHandler().Resume();
++    UpdateMediaStreamSourceState(MediaStreamSourcesAreRunning());
+   } else if (state == mojom::blink::FrameLifecycleState::kFrozen) {
+     destination()->GetAudioDestinationHandler().Pause();
++    UpdateMediaStreamSourceState(false);
+   }
+ }
+ 
+@@ -744,6 +747,7 @@ void BaseAudioContext::SetContextState(V8AudioContextState::Enum new_state) {
+   }
+ 
+   control_thread_state_ = new_state;
++  UpdateMediaStreamSourceState(MediaStreamSourcesAreRunning());
+ 
+   if (new_state == V8AudioContextState::Enum::kClosed) {
+     GetDeferredTaskHandler().StopAcceptingTailProcessing();
+@@ -777,14 +781,48 @@ LocalDOMWindow* BaseAudioContext::GetWindow() const {
+ 
+ void BaseAudioContext::NotifySourceNodeStartedProcessing(AudioNode* node) {
+   DCHECK(IsMainThread());
+-  DeferredTaskHandler::GraphAutoLocker locker(GetDeferredTaskHandler());
++  {
++    DeferredTaskHandler::GraphAutoLocker locker(GetDeferredTaskHandler());
++    GetDeferredTaskHandler().GetActiveSourceHandlers()->insert(&node->Handler());
++    node->Handler().MakeConnection();
++  }
++  if (node->Handler().GetNodeType() ==
++      AudioHandler::NodeType::kNodeTypeMediaStreamAudioSource) {
++    static_cast<MediaStreamAudioSourceHandler&>(node->Handler())
++        .SetContextRunning(MediaStreamSourcesAreRunning());
++  }
++}
++
++bool BaseAudioContext::MediaStreamSourcesAreRunning() const {
++  return ContextState() == V8AudioContextState::Enum::kRunning &&
++         GetExecutionContext() && !GetExecutionContext()->IsContextDestroyed() &&
++         !GetExecutionContext()->IsContextFrozenOrPaused();
++}
+ 
+-  GetDeferredTaskHandler().GetActiveSourceHandlers()->insert(&node->Handler());
+-  node->Handler().MakeConnection();
++void BaseAudioContext::UpdateMediaStreamSourceState(bool running) {
++  DCHECK(IsMainThread());
++  Vector<scoped_refptr<MediaStreamAudioSourceHandler>> sources;
++  {
++    DeferredTaskHandler::GraphAutoLocker locker(GetDeferredTaskHandler());
++    for (const auto& handler :
++         *GetDeferredTaskHandler().GetActiveSourceHandlers()) {
++      if (handler->GetNodeType() ==
++          AudioHandler::NodeType::kNodeTypeMediaStreamAudioSource) {
++        sources.push_back(scoped_refptr<MediaStreamAudioSourceHandler>(
++            static_cast<MediaStreamAudioSourceHandler*>(handler.get())));
++      }
++    }
++  }
++  // Keep handlers alive across publication, but do not hold the graph lock
++  // while a provider starts/stops an audio renderer.
++  for (const auto& source : sources) {
++    source->SetContextRunning(running);
++  }
+ }
+ 
+ void BaseAudioContext::ReleaseActiveSourceNodes() {
+   DCHECK(IsMainThread());
++  UpdateMediaStreamSourceState(false);
+ 
+   DeferredTaskHandler::GraphAutoLocker locker(GetDeferredTaskHandler());
+ 
+diff --git a/third_party/blink/renderer/modules/webaudio/base_audio_context.h b/third_party/blink/renderer/modules/webaudio/base_audio_context.h
+index b224e88d6f..b370db42f9 100644
+--- a/third_party/blink/renderer/modules/webaudio/base_audio_context.h
++++ b/third_party/blink/renderer/modules/webaudio/base_audio_context.h
+@@ -380,6 +380,8 @@ class MODULES_EXPORT BaseAudioContext
+   // When the context goes away, there might still be some sources which
+   // haven't finished playing.  Make sure to release them here.
+   void ReleaseActiveSourceNodes();
++  bool MediaStreamSourcesAreRunning() const;
++  void UpdateMediaStreamSourceState(bool running);
+ 
+   // The state of an audio context.  On creation, the state is Suspended. The
+   // state is Running if audio is being processed (audio graph is being pulled
+diff --git a/third_party/blink/renderer/modules/webaudio/media_stream_audio_source_handler.cc b/third_party/blink/renderer/modules/webaudio/media_stream_audio_source_handler.cc
+index d84331862c..c93b0d46fd 100644
+--- a/third_party/blink/renderer/modules/webaudio/media_stream_audio_source_handler.cc
++++ b/third_party/blink/renderer/modules/webaudio/media_stream_audio_source_handler.cc
+@@ -47,6 +47,13 @@ MediaStreamAudioSourceHandler::~MediaStreamAudioSourceHandler() {
+   Uninitialize();
+ }
+ 
++void MediaStreamAudioSourceHandler::SetContextRunning(bool running) {
++  DCHECK(IsMainThread());
++  if (audio_source_provider_) {
++    audio_source_provider_->SetIsActive(running);
++  }
++}
++
+ void MediaStreamAudioSourceHandler::SetFormat(uint32_t number_of_channels,
+                                               float source_sample_rate) {
+   DCHECK(IsMainThread());
+diff --git a/third_party/blink/renderer/modules/webaudio/media_stream_audio_source_handler.h b/third_party/blink/renderer/modules/webaudio/media_stream_audio_source_handler.h
+index 2c9017444e..a535b9f4f5 100644
+--- a/third_party/blink/renderer/modules/webaudio/media_stream_audio_source_handler.h
++++ b/third_party/blink/renderer/modules/webaudio/media_stream_audio_source_handler.h
+@@ -27,6 +27,7 @@ class MediaStreamAudioSourceHandler final : public AudioHandler {
+   void Process(uint32_t frames_to_process) override;
+ 
+   void SetFormat(uint32_t number_of_channels, float sample_rate);
++  void SetContextRunning(bool);
+ 
+   double TailTime() const override { return 0; }
+   double LatencyTime() const override { return 0; }
+diff --git a/third_party/blink/renderer/platform/audio/audio_source_provider.h b/third_party/blink/renderer/platform/audio/audio_source_provider.h
+index 8130188740..da7d77a8fb 100644
+--- a/third_party/blink/renderer/platform/audio/audio_source_provider.h
++++ b/third_party/blink/renderer/platform/audio/audio_source_provider.h
+@@ -54,6 +54,10 @@ class AudioSourceProvider {
+   // If a client is set, we call it back when the audio format is available or
+   // changes.
+   virtual void SetClient(AudioSourceProviderClient*) = 0;
++
++  // Main-thread context activity; consumers must not retain decoder clocks
++  // after the owning context is suspended or closed.
++  virtual void SetIsActive(bool) {}
+ };
+ 
+ }  // namespace blink
+diff --git a/third_party/blink/renderer/platform/mediastream/media_stream_web_audio_source.cc b/third_party/blink/renderer/platform/mediastream/media_stream_web_audio_source.cc
+index 6dfb4f055c..228c66bf9a 100644
+--- a/third_party/blink/renderer/platform/mediastream/media_stream_web_audio_source.cc
++++ b/third_party/blink/renderer/platform/mediastream/media_stream_web_audio_source.cc
+@@ -45,6 +45,12 @@ MediaStreamWebAudioSource::MediaStreamWebAudioSource(
+ 
+ MediaStreamWebAudioSource::~MediaStreamWebAudioSource() = default;
+ 
++void MediaStreamWebAudioSource::SetIsActive(bool active) {
++  if (web_audio_source_provider_) {
++    web_audio_source_provider_->SetIsActive(active);
++  }
++}
++
+ void MediaStreamWebAudioSource::ProvideInput(AudioBus* bus,
+                                              int frames_to_process) {
+   DCHECK(bus);
+diff --git a/third_party/blink/renderer/platform/mediastream/media_stream_web_audio_source.h b/third_party/blink/renderer/platform/mediastream/media_stream_web_audio_source.h
+index 559dd2be00..f7da69bfae 100644
+--- a/third_party/blink/renderer/platform/mediastream/media_stream_web_audio_source.h
++++ b/third_party/blink/renderer/platform/mediastream/media_stream_web_audio_source.h
+@@ -59,6 +59,7 @@ class PLATFORM_EXPORT MediaStreamWebAudioSource final
+   // blink::AudioSourceProvider implementation.
+   void ProvideInput(AudioBus*, int frames_to_process) override;
+   void SetClient(AudioSourceProviderClient*) override {}
++  void SetIsActive(bool) override;
+ 
+   std::unique_ptr<WebAudioSourceProvider> web_audio_source_provider_;
+ 

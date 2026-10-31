@@ -1,0 +1,306 @@
+--- a/drivers/gpu/arm/bifrost/Kbuild
++++ b/drivers/gpu/arm/bifrost/Kbuild
+@@ -207,6 +207,10 @@
+ bifrost_kbase-y += pen_mali_instrumentation.o
+ endif
+ 
++ifeq ($(PEN_MALI_OWNED_PM_DRAIN),1)
++bifrost_kbase-y += pen_mali_pm_drain.o
++endif
++
+ bifrost_kbase-$(CONFIG_DEBUG_FS) += mali_kbase_pbha_debugfs.o
+ 
+ bifrost_kbase-$(CONFIG_MALI_CINSTR_GWT) += mali_kbase_gwt.o
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_pm_driver.c
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_pm_driver.c
+@@ -38,6 +38,7 @@
+ #endif /* !MALI_USE_CSF */
+ 
+ #include <mali_kbase_reset_gpu.h>
++#include "pen_mali_pm.h"
+ #include <mali_kbase_ctx_sched.h>
+ #include <hwcnt/mali_kbase_hwcnt_context.h>
+ #include <mali_kbase_pbha.h>
+@@ -2128,6 +2129,8 @@
+ 
+ 	if (!kbdev->pm.backend.gpu_ready)
+ 		return; /* Do nothing if the GPU is not ready */
++	if (pen_mali_pm_job_error(kbdev))
++		return;
+ 
+ 	if (kbase_pm_l2_update_state(kbdev))
+ 		return;
+@@ -2180,6 +2183,10 @@
+ 	enum hrtimer_restart restart = HRTIMER_NORESTART;
+ 
+ 	spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
++	if (pen_mali_pm_job_error(kbdev)) {
++		spin_unlock_irqrestore(&kbdev->hwaccess_lock, flags);
++		return HRTIMER_NORESTART;
++	}
+ 
+ 	if (stt->remaining_ticks &&
+ 			backend->shaders_state == KBASE_SHADERS_WAIT_OFF_CORESTACK_ON) {
+@@ -2382,6 +2389,9 @@
+ 	unsigned long timeout;
+ 	long remaining;
+ 	int err = 0;
++	err = pen_mali_pm_job_error(kbdev);
++	if (err)
++		return err;
+ 
+ 	spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
+ 	kbase_pm_update_state(kbdev);
+@@ -2396,14 +2406,17 @@
+ 	/* Wait for cores */
+ #if KERNEL_VERSION(4, 13, 1) <= LINUX_VERSION_CODE
+ 	remaining = wait_event_killable_timeout(kbdev->pm.backend.gpu_in_desired_state_wait,
+-						kbase_pm_is_in_desired_state_with_l2_powered(kbdev),
++						(kbase_pm_is_in_desired_state_with_l2_powered(kbdev) || pen_mali_pm_job_error(kbdev)),
+ 						timeout);
+ #else
+ 	remaining = wait_event_timeout(
+ 		kbdev->pm.backend.gpu_in_desired_state_wait,
+-		kbase_pm_is_in_desired_state_with_l2_powered(kbdev), timeout);
++		(kbase_pm_is_in_desired_state_with_l2_powered(kbdev) || pen_mali_pm_job_error(kbdev)), timeout);
+ #endif
+ 
++	err = pen_mali_pm_job_error(kbdev);
++	if (err)
++		return err;
+ 	if (!remaining) {
+ 		kbase_pm_timed_out(kbdev);
+ 		err = -ETIMEDOUT;
+@@ -2427,6 +2440,9 @@
+ 	long timeout = msecs_to_jiffies(PM_TIMEOUT_MS);
+ #endif
+ 	int err = 0;
++	err = pen_mali_pm_job_error(kbdev);
++	if (err)
++		return err;
+ 
+ 	/* Let the state machine latch the most recent desired state. */
+ 	spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
+@@ -2437,13 +2453,16 @@
+ #if KERNEL_VERSION(4, 13, 1) <= LINUX_VERSION_CODE
+ 	remaining = wait_event_killable_timeout(
+ 		kbdev->pm.backend.gpu_in_desired_state_wait,
+-		kbase_pm_is_in_desired_state(kbdev), timeout);
++		(kbase_pm_is_in_desired_state(kbdev) || pen_mali_pm_job_error(kbdev)), timeout);
+ #else
+ 	remaining = wait_event_timeout(
+ 		kbdev->pm.backend.gpu_in_desired_state_wait,
+-		kbase_pm_is_in_desired_state(kbdev), timeout);
++		(kbase_pm_is_in_desired_state(kbdev) || pen_mali_pm_job_error(kbdev)), timeout);
+ #endif
+ 
++	err = pen_mali_pm_job_error(kbdev);
++	if (err)
++		return err;
+ 	if (!remaining) {
+ 		kbase_pm_timed_out(kbdev);
+ 		err = -ETIMEDOUT;
+@@ -2845,7 +2864,7 @@
+ 	lockdep_assert_held(&kbdev->pm.lock);
+ 
+ 	wait_event(kbdev->pm.backend.reset_done_wait,
+-						(kbdev->pm.backend.reset_done));
++			(kbdev->pm.backend.reset_done || pen_mali_pm_job_error(kbdev)));
+ 	kbdev->pm.backend.reset_done = false;
+ }
+ 
+@@ -3085,6 +3104,9 @@
+ {
+ 	struct kbasep_reset_timeout_data rtdata;
+ 	int ret;
++	ret = pen_mali_pm_job_error(kbdev);
++	if (ret)
++		return ret;
+ 
+ 	KBASE_KTRACE_ADD(kbdev, CORE_GPU_SOFT_RESET, NULL, 0);
+ 
+@@ -3095,7 +3117,7 @@
+ 		if (ret < 0)
+ 			return ret;
+ 		else if (ret > 0)
+-			return 0;
++			return pen_mali_pm_job_error(kbdev);
+ 	} else {
+ 		kbase_reg_write(kbdev, GPU_CONTROL_REG(GPU_COMMAND),
+ 				GPU_COMMAND_SOFT_RESET);
+@@ -3117,6 +3139,12 @@
+ 
+ 	/* Wait for the RESET_COMPLETED interrupt to be raised */
+ 	kbase_pm_wait_for_reset(kbdev);
++	ret = pen_mali_pm_job_error(kbdev);
++	if (ret) {
++		hrtimer_cancel(&rtdata.timer);
++		destroy_hrtimer_on_stack(&rtdata.timer);
++		return ret;
++	}
+ 
+ 	if (!rtdata.timed_out) {
+ 		/* GPU has been reset */
+@@ -3165,6 +3193,12 @@
+ 
+ 		/* Wait for the RESET_COMPLETED interrupt to be raised */
+ 		kbase_pm_wait_for_reset(kbdev);
++		ret = pen_mali_pm_job_error(kbdev);
++		if (ret) {
++			hrtimer_cancel(&rtdata.timer);
++			destroy_hrtimer_on_stack(&rtdata.timer);
++			return ret;
++		}
+ 
+ 		if (!rtdata.timed_out) {
+ 			/* GPU has been reset */
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_pm_backend.c
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_pm_backend.c
+@@ -40,6 +40,8 @@
+ #include <backend/gpu/mali_kbase_pm_internal.h>
+ #include <backend/gpu/mali_kbase_devfreq.h>
+ #include <mali_kbase_dummy_job_wa.h>
++#include "pen_mali_pm.h"
++#include "pen_mali_pm_drain.h"
+ #include <backend/gpu/mali_kbase_irq_internal.h>
+ 
+ static void kbase_pm_gpu_poweroff_wait_wq(struct work_struct *data);
+@@ -295,6 +297,11 @@
+ 	unsigned long flags;
+ 
+ 	lockdep_assert_held(&kbdev->pm.lock);
++	/* The fatal worker owns physical stop. Do not resume normal policy or
++	 * attempt a second power transition based on stale L2/shader state.
++	 */
++	if (pen_mali_pm_job_error(kbdev))
++		return;
+ 
+ 	if (backend->poweron_required)
+ 		return;
+@@ -379,6 +386,8 @@
+ 
+ 	spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
+ 	backend->poweroff_wait_in_progress = false;
++	if (pen_mali_pm_job_error(kbdev))
++		backend->poweron_required = false;
+ 	if (backend->poweron_required) {
+ 		backend->poweron_required = false;
+ 		kbdev->pm.backend.l2_desired = true;
+@@ -483,6 +492,8 @@
+ 	struct kbase_pm_backend_data *backend = &pm->backend;
+ 	unsigned long flags;
+ 	bool slow_down = false, normalize = false;
++	if (pen_mali_pm_job_error(kbdev))
++		return;
+ 
+ 	/* Determine if GPU clock control is required */
+ 	spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
+@@ -809,6 +820,8 @@
+ void kbase_hwaccess_pm_halt(struct kbase_device *kbdev)
+ {
+ 	KBASE_DEBUG_ASSERT(kbdev != NULL);
++	if (pen_mali_pm_is_drained(kbdev))
++		return;
+ 
+ #if MALI_USE_CSF && defined(KBASE_PM_RUNTIME)
+ 	WARN_ON(kbase_pm_do_poweroff_sync(kbdev));
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_hw.c
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_hw.c
+@@ -33,6 +33,9 @@
+ #include <mali_kbase_reset_gpu.h>
+ #include <linux/module.h>
+ #include "pen_mali_pm.h"
++#ifdef PEN_GPU_STOCK_PM_DRAIN
++#include "pen_mali_pm_drain.h"
++#endif
+ #ifdef PEN_GPU_STOCK_INSTRUMENTATION_STOP
+ #include "pen_mali_instrumentation.h"
+ #endif
+@@ -1139,7 +1142,11 @@
+ #ifdef PEN_GPU_STOCK_CONTEXT_DRAIN
+ 	if (!error)
+ 		error = pen_mali_context_drain_all(kbdev);
+-	dev_err(kbdev->dev, "GPU physically off; software context drain=%d; PM/reset leases retained\n", error);
++#ifdef PEN_GPU_STOCK_PM_DRAIN
++	if (!error)
++		error = pen_mali_pm_drain(kbdev);
++#endif
++	dev_err(kbdev->dev, "GPU physically off; software retirement=%d; PM/reset leases retained\n", error);
+ #else
+ 	/* Completion workers, global counter/PM teardown and resource owners are
+ 	 * separate from ring removal; keep this reset's pin and active lease.
+@@ -1157,6 +1164,9 @@
+ 	kbdev->protected_mode_hwcnt_desired = false;
+ 	spin_unlock_irqrestore(&kbdev->hwaccess_lock, flags);
+ 	atomic_set(&kbdev->hwaccess.backend.reset_gpu, KBASE_RESET_GPU_FAILED);
++#ifdef PEN_GPU_STOCK_PM_DRAIN
++	pen_mali_pm_wake_failed(kbdev);
++#endif
+ #ifdef PEN_GPU_STOCK_PRIVILEGED_RETIRE
+ 	pen_mali_privileged_wake_failed(kbdev);
+ #endif
+@@ -1180,6 +1190,7 @@
+ 						hwaccess.backend.reset_work);
+ 
+ 	js_devdata = &kbdev->js_data;
++	kbdev->hwaccess.backend.pen_pm_workers_drained = false;
+ 	kbdev->hwaccess.backend.pen_instrumentation_stopped = false;
+ 	kbdev->hwaccess.backend.pen_reset_has_pm_ref = false;
+ 	kbdev->hwaccess.backend.pen_reset_quiesced = false;
+@@ -1339,8 +1350,6 @@
+ 
+ 	kbase_pm_enable_interrupts(kbdev);
+ 
+-	kbase_disjoint_state_down(kbdev);
+-
+ 	mutex_unlock(&js_devdata->runpool_mutex);
+ 
+ 	mutex_lock(&kbdev->pm.lock);
+@@ -1353,9 +1362,15 @@
+ 	/* Synchronously request and wait for those cores, because if
+ 	 * instrumentation is enabled it would need them immediately.
+ 	 */
+-	kbase_pm_wait_for_desired_state(kbdev);
++	error = kbase_pm_wait_for_desired_state(kbdev);
+ 
+ 	mutex_unlock(&kbdev->pm.lock);
++	if (error) {
++		kbasep_reset_failed(kbdev, error);
++		kbasep_reset_quiesce(kbdev);
++		return;
++	}
++	kbase_disjoint_state_down(kbdev);
+ 
+ 	atomic_set(&kbdev->hwaccess.backend.reset_gpu,
+ 						KBASE_RESET_GPU_NOT_PENDING);
+@@ -1631,6 +1646,9 @@
+ 
+ int kbase_reset_gpu_init(struct kbase_device *kbdev)
+ {
++	/* Publish once, before reset work or powerup/IRQs can expose failure. */
++	init_waitqueue_head(&kbdev->hwaccess.backend.reset_wait);
++	kbdev->hwaccess.backend.pen_pm_workers_drained = false;
+ 	kbdev->hwaccess.backend.pen_instrumentation_stopped = false;
+ 	kbdev->hwaccess.backend.pen_reset_has_pm_ref = false;
+ 	kbdev->hwaccess.backend.pen_reset_quiesced = false;
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_defs.h
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_defs.h
+@@ -115,6 +115,7 @@
+ 	bool pen_reset_quiesced;
+ 	bool pen_reset_ring_retired;
+ 	bool pen_instrumentation_stopped;
++	bool pen_pm_workers_drained;
+ #ifdef PEN_GPU_STOCK_COUNTER_DRAIN
+ 	struct work_struct pen_counter_work;
+ 	struct completion pen_counter_done;
+--- a/drivers/gpu/arm/bifrost/device/backend/mali_kbase_device_jm.c
++++ b/drivers/gpu/arm/bifrost/device/backend/mali_kbase_device_jm.c
+@@ -100,8 +100,6 @@
+ 	if (err)
+ 		goto fail_update_l2_features;
+ 
+-	init_waitqueue_head(&kbdev->hwaccess.backend.reset_wait);
+-
+ 	/* Idle the GPU and/or cores, if the policy wants it to */
+ 	kbase_pm_context_idle(kbdev);
+ 

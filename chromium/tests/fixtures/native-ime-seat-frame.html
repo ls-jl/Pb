@@ -1,0 +1,25 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cross-site native keyboard target</title>
+<style>
+body { margin:0; background:#f3f5f8; }
+input { box-sizing:border-box; width:220px; height:64px; font:20px sans-serif; }
+</style>
+<input id="textInput" value="测试" autocomplete="off">
+<script>
+const parentOrigin=new URLSearchParams(location.search).get('parent');
+const parentUrl=new URL(parentOrigin);
+if(parentUrl.protocol!=='http:'||!/^\d+\.\d+\.\d+\.\d+$/.test(parentUrl.hostname))throw Error('Explicit fixture parent required');
+const result={kind:'ime-fixture',input:0,trusted:true,focused:false,value:textInput.value};
+function report(){parent.postMessage({...result},parentOrigin);}
+textInput.addEventListener('input',event=>{
+  result.input++;
+  result.trusted&&=event.isTrusted;
+  result.value=textInput.value;
+  report();
+});
+textInput.addEventListener('focus',()=>{result.focused=true;report();});
+textInput.addEventListener('blur',()=>{result.focused=false;report();});
+report();
+</script>

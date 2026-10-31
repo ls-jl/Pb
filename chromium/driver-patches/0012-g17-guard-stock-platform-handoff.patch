@@ -1,0 +1,183 @@
+diff --git a/drivers/gpu/arm/bifrost/mali_kbase_core_linux.c b/drivers/gpu/arm/bifrost/mali_kbase_core_linux.c
+index 7eb6b5a..ec1fbf9 100644
+--- a/drivers/gpu/arm/bifrost/mali_kbase_core_linux.c
++++ b/drivers/gpu/arm/bifrost/mali_kbase_core_linux.c
+@@ -86,6 +86,15 @@
+ #include <linux/of_address.h>
+ #include <linux/platform_device.h>
+ #include <linux/of_platform.h>
++#ifdef PEN_GPU_STOCK_PLATFORM_HANDOFF
++#include "pen_gpu_platform.h"
++static struct platform_device *pen_platform_device;
++
++static bool kbase_pen_platform_target(struct platform_device *pdev)
++{
++	return pdev && pdev == READ_ONCE(pen_platform_device);
++}
++#endif
+ #include <linux/miscdevice.h>
+ #include <linux/list.h>
+ #include <linux/semaphore.h>
+@@ -5527,6 +5536,10 @@ static int kbase_platform_device_probe(struct platform_device *pdev)
+ 	struct kbase_device *kbdev;
+ 	int err = 0;
+ 
++#ifdef PEN_GPU_STOCK_PLATFORM_HANDOFF
++	if (!kbase_pen_platform_target(pdev))
++		return -ENODEV;
++#endif
+ 	mali_kbase_print_cs_experimental();
+ 
+ 	kbdev = kbase_device_alloc();
+@@ -5818,6 +5831,112 @@ static struct platform_driver kbase_platform_driver = {
+ 	},
+ };
+ 
++#ifdef PEN_GPU_STOCK_PLATFORM_HANDOFF
++static char pen_platform_trial[17];
++module_param_string(pen_platform_trial, pen_platform_trial,
++		    sizeof(pen_platform_trial), 0400);
++static const struct platform_device_id pen_platform_ids[] = {
++	{ "ff320000.gpu", 0 }, { }
++};
++static typeof(pen_gpu_platform_get_device) *pen_platform_get;
++static typeof(pen_gpu_platform_allow_driver) *pen_platform_allow;
++static typeof(pen_gpu_platform_restore_guard) *pen_platform_restore;
++static bool pen_platform_admitted;
++
++static void kbase_pen_platform_symbols_put(void)
++{
++	if (pen_platform_restore)
++		__symbol_put("pen_gpu_platform_restore_guard");
++	if (pen_platform_allow)
++		__symbol_put("pen_gpu_platform_allow_driver");
++	if (pen_platform_get)
++		__symbol_put("pen_gpu_platform_get_device");
++	pen_platform_get = NULL;
++	pen_platform_allow = NULL;
++	pen_platform_restore = NULL;
++}
++
++static int kbase_pen_platform_release(void)
++{
++	int error = 0;
++
++	/* The real driver must be unregistered and drained before this call. */
++	if (pen_platform_admitted)
++		error = pen_platform_restore(pen_platform_device, pen_platform_trial);
++	if (error)
++		pr_err("mali: stock platform guard restore failed=%d; owner retained\n", error);
++	pen_platform_admitted = false;
++	if (pen_platform_device)
++		put_device(&pen_platform_device->dev);
++	pen_platform_device = NULL;
++	kbase_pen_platform_symbols_put();
++	return error;
++}
++
++static int kbase_pen_platform_prepare(void)
++{
++	struct device_node *node;
++	int error;
++
++	if (strlen(pen_platform_trial) != 16 ||
++	    strspn(pen_platform_trial, "0123456789abcdef") != 16)
++		return -EPERM;
++	if (!of_machine_is_compatible("rockchip,rk3562"))
++		return -ENODEV;
++	node = of_find_node_by_path("/gpu@ff320000");
++	if (!node)
++		return -ENODEV;
++	if (!of_device_is_compatible(node, "arm,mali-bifrost")) {
++		of_node_put(node);
++		return -ENODEV;
++	}
++	if (of_device_is_available(node)) {
++		pen_platform_device = of_find_device_by_node(node);
++		of_node_put(node);
++		if (!pen_platform_device)
++			return -ENODEV;
++		device_lock(&pen_platform_device->dev);
++		error = pen_platform_device->dev.driver ? -EBUSY : 0;
++		device_unlock(&pen_platform_device->dev);
++	} else {
++		of_node_put(node);
++		pen_platform_get = (typeof(pen_platform_get))
++			__symbol_get("pen_gpu_platform_get_device");
++		pen_platform_allow = (typeof(pen_platform_allow))
++			__symbol_get("pen_gpu_platform_allow_driver");
++		pen_platform_restore = (typeof(pen_platform_restore))
++			__symbol_get("pen_gpu_platform_restore_guard");
++		if (!pen_platform_get || !pen_platform_allow || !pen_platform_restore) {
++			kbase_pen_platform_symbols_put();
++			return -ENODEV;
++		}
++		pen_platform_device = pen_platform_get(pen_platform_trial);
++		if (IS_ERR(pen_platform_device)) {
++			error = PTR_ERR(pen_platform_device);
++			pen_platform_device = NULL;
++		} else {
++			error = pen_platform_allow(pen_platform_device, pen_platform_trial,
++						   kbase_platform_driver.driver.name);
++			if (!error)
++				pen_platform_admitted = true;
++		}
++	}
++	if (error)
++		kbase_pen_platform_release();
++	return error;
++}
++
++static bool kbase_pen_platform_bound(void)
++{
++	bool bound;
++
++	device_lock(&pen_platform_device->dev);
++	bound = pen_platform_device->dev.driver == &kbase_platform_driver.driver;
++	device_unlock(&pen_platform_device->dev);
++	return bound;
++}
++#endif
++
+ #if (KERNEL_VERSION(5, 3, 0) > LINUX_VERSION_CODE) && IS_ENABLED(CONFIG_OF)
+ module_platform_driver(kbase_platform_driver);
+ #else
+@@ -5834,7 +5953,28 @@ static int __init kbase_driver_init(void)
+ 	if (ret)
+ 		return ret;
+ #endif
++
++#ifdef PEN_GPU_STOCK_PLATFORM_HANDOFF
++	ret = kbase_pen_platform_prepare();
++	if (ret)
++		return ret;
++	kbase_platform_driver.driver.probe_type = PROBE_FORCE_SYNCHRONOUS;
++	/* Limit matching before the bus wrapper can attach a PM domain. */
++	kbase_platform_driver.driver.of_match_table = NULL;
++	kbase_platform_driver.id_table = pen_platform_ids;
++	kbase_platform_driver.prevent_deferred_probe = true;
++	kbase_platform_driver.driver.suppress_bind_attrs = true;
++#endif
+ 	ret = platform_driver_register(&kbase_platform_driver);
++#ifdef PEN_GPU_STOCK_PLATFORM_HANDOFF
++	if (!ret && !kbase_pen_platform_bound()) {
++		/* register success does not imply that the real Mali probe succeeded. */
++		platform_driver_unregister(&kbase_platform_driver);
++		ret = -ENODEV;
++	}
++	if (ret)
++		kbase_pen_platform_release();
++#endif
+ #ifndef CONFIG_OF
+ 	if (ret) {
+ 		kbase_platform_unregister();
+@@ -5848,6 +5988,9 @@ static int __init kbase_driver_init(void)
+ static void __exit kbase_driver_exit(void)
+ {
+ 	platform_driver_unregister(&kbase_platform_driver);
++#ifdef PEN_GPU_STOCK_PLATFORM_HANDOFF
++	kbase_pen_platform_release();
++#endif
+ #ifndef CONFIG_OF
+ 	kbase_platform_unregister();
+ #endif

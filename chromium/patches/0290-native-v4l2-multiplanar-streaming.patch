@@ -1,0 +1,1218 @@
+diff --git a/media/capture/video/linux/BUILD.gn b/media/capture/video/linux/BUILD.gn
+index 8e7836fd60..7158f49396 100644
+--- a/media/capture/video/linux/BUILD.gn
++++ b/media/capture/video/linux/BUILD.gn
+@@ -11,6 +11,7 @@ source_set("linux") {
+     ":test_support",
+     ":unit_tests",
+     ":pen_camera_discovery_tests",
++    ":pen_camera_stream_tests",
+     "//media/capture:capture_lib",
+   ]
+   defines = [ "CAPTURE_IMPLEMENTATION" ]
+@@ -20,6 +21,7 @@ source_set("linux") {
+     "v4l2_capture_delegate.cc",
+     "v4l2_capture_delegate.h",
+     "v4l2_capture_capabilities.h",
++    "v4l2_capture_payload.h",
+     "v4l2_capture_device.h",
+     "v4l2_capture_device_impl.cc",
+     "v4l2_capture_device_impl.h",
+@@ -85,6 +87,19 @@ executable("pen_camera_discovery_tests") {
+   ]
+ }
+ 
++executable("pen_camera_stream_tests") {
++  testonly = true
++  sources = [ "v4l2_camera_stream_unittest.cc" ]
++  deps = [
++    ":linux",
++    "//base",
++    "//base/test:test_support",
++    "//media/capture:test_support",
++    "//testing/gtest",
++    "//testing/gmock",
++  ]
++}
++
+ source_set("test_support") {
+   visibility = [
+     ":unit_tests",
+diff --git a/media/capture/video/linux/v4l2_camera_stream_unittest.cc b/media/capture/video/linux/v4l2_camera_stream_unittest.cc
+new file mode 100644
+index 0000000000..524e53ec20
+--- /dev/null
++++ b/media/capture/video/linux/v4l2_camera_stream_unittest.cc
+@@ -0,0 +1,266 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++#include "media/capture/video/linux/v4l2_capture_delegate.h"
++#include "media/capture/video/linux/v4l2_capture_payload.h"
++#include "media/capture/video/linux/v4l2_capture_device_impl.h"
++#include "media/capture/video/mock_video_capture_device_client.h"
++#include "base/command_line.h"
++#include "base/compiler_specific.h"
++#include "base/containers/span.h"
++#include "base/functional/bind.h"
++#include "base/run_loop.h"
++#include "base/test/task_environment.h"
++#include "base/test/test_suite.h"
++#include "base/test/scoped_run_loop_timeout.h"
++#include <sys/mman.h>
++#include <map>
++#include <numeric>
++
++namespace media {
++namespace {
++class StreamDevice final : public V4L2CaptureDevice {
++ public:
++  StreamDevice();
++  bool multi = true, separate = false, partial_map_failure = false;
++  bool bad_index = false, bad_payload = false, bad_pointer = false, stop_failure = false;
++  bool queue_failure = false, start_failure = false, hangup = false;
++  bool open_ = false, streaming = false;
++  unsigned closes = 0, maps = 0, unmaps = 0, dequeued = 0, errors = 0, control_writes = 0;
++  std::vector<std::string> order;
++  std::map<off_t, std::vector<uint8_t>> data;
++  int open(const char*, int flags) override { EXPECT_EQ(flags & O_ACCMODE, O_RDWR); open_ = true; return 73; }
++  int close(int fd) override {
++    EXPECT_EQ(fd, 73); ++closes; open_ = false; streaming = false; order.push_back("close"); return 0;
++  }
++  uint32_t Type() const { return multi ? V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE : V4L2_BUF_TYPE_VIDEO_CAPTURE; }
++  unsigned Planes() const { return separate ? 2 : 1; }
++  off_t Offset(unsigned index, unsigned plane) const { return index * 0x10000 + plane * 0x1000; }
++  unsigned Length(unsigned plane) const { return separate && plane ? 24 : separate ? 40 : 56; }
++  int ioctl(int fd, int request, void* argument) override {
++    EXPECT_EQ(fd, 73); EXPECT_TRUE(open_);
++    switch (static_cast<uint32_t>(request)) {
++      case VIDIOC_QUERYCAP: {
++        auto& cap = *static_cast<v4l2_capability*>(argument);
++        cap.capabilities = V4L2_CAP_DEVICE_CAPS | V4L2_CAP_VIDEO_CAPTURE | V4L2_CAP_VIDEO_OUTPUT;
++        cap.device_caps = V4L2_CAP_STREAMING | (multi ? V4L2_CAP_VIDEO_CAPTURE_MPLANE : V4L2_CAP_VIDEO_CAPTURE);
++        return 0;
++      }
++      case VIDIOC_ENUM_FMT: {
++        auto& format = *static_cast<v4l2_fmtdesc*>(argument); EXPECT_EQ(format.type, Type());
++        if (format.index) break;
++        format.pixelformat = separate ? V4L2_PIX_FMT_NV12M : V4L2_PIX_FMT_NV12; return 0;
++      }
++      case VIDIOC_G_FMT: {
++        auto& format = *static_cast<v4l2_format*>(argument); EXPECT_EQ(format.type, Type());
++        if (multi) {
++          auto& image = format.fmt.pix_mp; image.width = image.height = 4;
++          image.pixelformat = separate ? V4L2_PIX_FMT_NV12M : V4L2_PIX_FMT_NV12;
++          image.num_planes = Planes(); image.field = V4L2_FIELD_NONE;
++          image.plane_fmt[0].bytesperline = 8; image.plane_fmt[0].sizeimage = separate ? 32 : 48;
++          if (separate) { image.plane_fmt[1].bytesperline = 8; image.plane_fmt[1].sizeimage = 16; }
++        } else {
++          auto& image = format.fmt.pix; image.width = image.height = 4;
++          image.pixelformat = V4L2_PIX_FMT_NV12; image.field = V4L2_FIELD_NONE;
++          image.bytesperline = 8; image.sizeimage = 48;
++        }
++        return 0;
++      }
++      case VIDIOC_S_FMT: ADD_FAILURE() << "Unchanged capture must not reset format"; break;
++      case VIDIOC_S_CTRL:
++      case VIDIOC_S_EXT_CTRLS: ++control_writes; return 0;
++      case VIDIOC_G_CTRL:
++      case VIDIOC_QUERYCTRL:
++      case VIDIOC_G_PARM: break;
++      case VIDIOC_REQBUFS: {
++        auto& buffers = *static_cast<v4l2_requestbuffers*>(argument); EXPECT_EQ(buffers.type, Type());
++        if (!buffers.count) {
++          EXPECT_FALSE(streaming); EXPECT_EQ(maps, unmaps); order.push_back("release"); data.clear();
++        } else {
++          buffers.count = 2;
++          for (unsigned index = 0; index < 2; ++index)
++            for (unsigned plane = 0; plane < Planes(); ++plane) data[Offset(index, plane)].assign(Length(plane), 0xee);
++        }
++        return 0;
++      }
++      case VIDIOC_QUERYBUF: {
++        auto& buffer = *static_cast<v4l2_buffer*>(argument); EXPECT_EQ(buffer.type, Type());
++        if (multi) {
++          EXPECT_EQ(buffer.length, Planes());
++          // The production caller supplies exactly the validated plane count.
++          auto planes = UNSAFE_BUFFERS(base::span(buffer.m.planes, buffer.length));
++          for (unsigned plane = 0; plane < Planes(); ++plane) {
++            planes[plane].length = Length(plane); planes[plane].m.mem_offset = Offset(buffer.index, plane);
++          }
++        } else { buffer.length = Length(0); buffer.m.offset = Offset(buffer.index, 0); }
++        return 0;
++      }
++      case VIDIOC_QBUF:
++        if (queue_failure) break;
++        return 0;
++      case VIDIOC_STREAMON:
++        EXPECT_EQ(*static_cast<uint32_t*>(argument), Type());
++        if (start_failure) break;
++        streaming = true; order.push_back("on"); return 0;
++      case VIDIOC_STREAMOFF:
++        EXPECT_EQ(*static_cast<uint32_t*>(argument), Type()); order.push_back("off");
++        if (stop_failure) break;
++        streaming = false; return 0;
++      case VIDIOC_DQBUF: {
++        auto& buffer = *static_cast<v4l2_buffer*>(argument); EXPECT_TRUE(streaming); ++dequeued;
++        buffer.index = bad_index ? 999 : 0;
++        if (bad_index) return 0;
++        for (unsigned plane = 0; plane < Planes(); ++plane) {
++          auto& bytes = data.at(Offset(0, plane));
++          const unsigned offset = multi ? plane + 1 : 0;
++          const unsigned rows = separate && plane ? 2 : 4;
++          for (unsigned y = 0; y < rows; ++y)
++            for (unsigned x = 0; x < 4; ++x) bytes.at(offset + y * 8 + x) = plane ? 30 + y * 4 + x : 1 + y * 4 + x;
++          if (!separate) for (unsigned y = 0; y < 2; ++y)
++            for (unsigned x = 0; x < 4; ++x) bytes.at(offset + 32 + y * 8 + x) = 30 + y * 4 + x;
++          if (multi) {
++            auto planes = UNSAFE_BUFFERS(base::span(buffer.m.planes, buffer.length));
++            planes[plane].data_offset = offset;
++            planes[plane].bytesused = bad_payload ? 1000 : offset + (separate ? plane ? 16 : 32 : 48);
++          } else buffer.bytesused = bad_payload ? 1000 : 48;
++        }
++        if (bad_pointer && multi) buffer.m.planes = nullptr;
++        return 0;
++      }
++      default: break;
++    }
++    errno = EINVAL; return -1;
++  }
++  void* mmap(void*, size_t length, int, int, int fd, off_t offset) override {
++    EXPECT_EQ(fd, 73); auto& bytes = data.at(offset); EXPECT_EQ(length, bytes.size());
++    if (partial_map_failure && maps == 1) return MAP_FAILED;
++    ++maps; order.push_back("map"); return bytes.data();
++  }
++  int munmap(void*, size_t) override { ++unmaps; order.push_back("unmap"); return 0; }
++  int poll(pollfd* fds, unsigned, int) override { EXPECT_TRUE(streaming); fds->revents = hangup ? POLLHUP : POLLIN; return 1; }
++ private:
++  ~StreamDevice() override;
++};
++StreamDevice::StreamDevice() = default;
++StreamDevice::~StreamDevice() = default;
++
++void TestStream(scoped_refptr<StreamDevice> device, bool expects_error, bool expects_drop = false) {
++  base::test::TaskEnvironment environment;
++  base::test::ScopedRunLoopTimeout timeout(FROM_HERE, base::Seconds(5));
++  auto client = std::make_unique<testing::NiceMock<MockVideoCaptureDeviceClient>>();
++  base::RunLoop loop;
++  unsigned frames = 0, dropped = 0, errors = 0;
++  EXPECT_CALL(*client, OnError).WillRepeatedly([&](auto, const auto&, const auto&) { ++errors; loop.Quit(); });
++  EXPECT_CALL(*client, OnFrameDropped).WillRepeatedly([&](auto) { if (++dropped == 3) loop.Quit(); });
++  EXPECT_CALL(*client, OnIncomingCapturedData).WillRepeatedly([&](const uint8_t* data, int length,
++      const auto& format, const auto&, int, bool, auto, auto, auto, const auto&, int) {
++    ASSERT_EQ(length, 24); EXPECT_EQ(format.frame_size.width(), 4); EXPECT_EQ(format.frame_size.height(), 4);
++    auto bytes = UNSAFE_BUFFERS(base::span(data, static_cast<size_t>(length)));
++    for (unsigned i = 0; i < 16; ++i) EXPECT_EQ(bytes[i], i + 1);
++    for (unsigned i = 0; i < 8; ++i) EXPECT_EQ(bytes[16 + i], 30 + i);
++    if (++frames == 3) loop.Quit();
++  });
++  VideoCaptureDeviceDescriptor descriptor("stream test", "/fake-camera",
++      device->multi ? VideoCaptureApi::LINUX_V4L2_MULTI_PLANE : VideoCaptureApi::LINUX_V4L2_SINGLE_PLANE);
++  V4L2CaptureDelegate delegate(device.get(), descriptor,
++      base::SingleThreadTaskRunner::GetCurrentDefault(), 0, 0);
++  delegate.AllocateAndStart(4, 4, 30, std::move(client));
++  loop.Run();
++  delegate.StopAndDeAllocate();
++  EXPECT_EQ(device->maps, device->unmaps); EXPECT_EQ(device->closes, 1u);
++  if (device->multi) EXPECT_EQ(device->control_writes, 0u);
++  EXPECT_EQ(errors != 0, expects_error);
++  EXPECT_EQ(dropped != 0, expects_drop);
++  if (!expects_error && !expects_drop) EXPECT_EQ(frames, 3u);
++  if (expects_error || expects_drop) EXPECT_EQ(frames, 0u);
++}
++TEST(CameraStream, MultiPlanarOneAllocationOffsetAndPadding) { TestStream(base::MakeRefCounted<StreamDevice>(), false); }
++TEST(CameraStream, SeparateNV12PlanesWithPadding) {
++  auto device = base::MakeRefCounted<StreamDevice>(); device->separate = true; TestStream(device, false);
++}
++TEST(CameraStream, SinglePlanarStillWorks) {
++  auto device = base::MakeRefCounted<StreamDevice>(); device->multi = false; TestStream(device, false);
++}
++TEST(CameraStream, RejectDequeueMetadataBeforeDereferencing) {
++  for (bool pointer : {false, true}) {
++    auto device = base::MakeRefCounted<StreamDevice>(); device->bad_index = !pointer; device->bad_pointer = pointer;
++    TestStream(device, true);
++  }
++}
++TEST(CameraStream, RejectOversizedPayloadWithoutPublishingPixels) {
++  auto device = base::MakeRefCounted<StreamDevice>(); device->bad_payload = true; TestStream(device, false, true);
++}
++TEST(CameraStream, SetupAndDisconnectErrorsRetireMappings) {
++  for (unsigned kind = 0; kind < 4; ++kind) {
++    auto device = base::MakeRefCounted<StreamDevice>();
++    device->separate = true; device->partial_map_failure = kind == 0;
++    device->queue_failure = kind == 1; device->start_failure = kind == 2; device->hangup = kind == 3;
++    TestStream(device, true);
++  }
++}
++TEST(CameraStream, StreamoffFailureClosesOwnerBeforeUnmap) {
++  auto device = base::MakeRefCounted<StreamDevice>(); device->stop_failure = true;
++  TestStream(device, false);
++  auto close = std::find(device->order.begin(), device->order.end(), "close");
++  auto unmap = std::find(device->order.begin(), device->order.end(), "unmap");
++  EXPECT_LT(close - device->order.begin(), unmap - device->order.begin());
++}
++
++TEST(CameraStreamingHardware, BoundedFrames) {
++  const auto* command = base::CommandLine::ForCurrentProcess();
++  const auto path = command->GetSwitchValueASCII("stream-device");
++  if (path.empty()) GTEST_SKIP() << "Explicit bounded camera test only";
++  ASSERT_TRUE(path.starts_with("/dev/video")); ASSERT_LE(path.size(), 16u);
++  ASSERT_FALSE(path.substr(10).empty());
++  for (char byte : path.substr(10)) ASSERT_TRUE(byte >= '0' && byte <= '9');
++  base::test::TaskEnvironment environment;
++  base::test::ScopedRunLoopTimeout timeout(FROM_HERE, base::Seconds(8));
++  auto device = base::MakeRefCounted<V4L2CaptureDeviceImpl>();
++  auto query = [&]() {
++    int fd = device->open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
++    EXPECT_GE(fd, 0);
++    v4l2_format format{}; format.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
++    EXPECT_EQ(device->ioctl(fd, VIDIOC_G_FMT, &format), 0); device->close(fd);
++    return format;
++  };
++  const auto before = query();
++  const auto original = V4L2CaptureImage(before);
++  const bool resize = command->HasSwitch("resize-test");
++  unsigned width = resize ? 640 : original.width, height = resize ? 480 : original.height;
++  auto client = std::make_unique<testing::NiceMock<MockVideoCaptureDeviceClient>>();
++  base::RunLoop loop;
++  unsigned frames = 0, errors = 0;
++  size_t bytes = 0;
++  uint64_t checksum = 0;
++  base::TimeTicks first, last;
++  EXPECT_CALL(*client, OnError).WillRepeatedly([&](auto, const auto&, const auto&) { ++errors; loop.Quit(); });
++  EXPECT_CALL(*client, OnIncomingCapturedData).WillRepeatedly([&](const uint8_t* data, int length,
++      const auto& format, const auto&, int, bool, base::TimeTicks time, auto, auto, const auto&, int) {
++    EXPECT_EQ(format.frame_size.width(), static_cast<int>(width));
++    EXPECT_EQ(format.frame_size.height(), static_cast<int>(height));
++    EXPECT_EQ(format.pixel_format, PIXEL_FORMAT_NV12);
++    ASSERT_EQ(length, static_cast<int>(width * height * 3 / 2));
++    auto input = UNSAFE_BUFFERS(base::span(data, static_cast<size_t>(length)));
++    for (uint8_t byte : input) checksum += byte;
++    bytes += input.size();
++    if (!frames) first = time;
++    if (frames) EXPECT_GT(time, last);
++    last = time;
++    if (++frames == 4) loop.Quit();
++  });
++  VideoCaptureDeviceDescriptor descriptor("explicit camera stream", path, VideoCaptureApi::LINUX_V4L2_MULTI_PLANE);
++  V4L2CaptureDelegate delegate(device.get(), descriptor,
++      base::SingleThreadTaskRunner::GetCurrentDefault(), 0, 0);
++  delegate.AllocateAndStart(width, height, 30, std::move(client));
++  loop.Run();
++  delegate.StopAndDeAllocate();
++  EXPECT_EQ(errors, 0u); EXPECT_EQ(frames, 4u);
++  const bool restored = V4L2CaptureSameFormat(before, query());
++  EXPECT_TRUE(restored);
++  std::printf("PEN_CAMERA_STREAM frames=%u bytes=%zu span_us=%lld checksum=%llu restored=%d\n",
++      frames, bytes, static_cast<long long>((last - first).InMicroseconds()),
++      static_cast<unsigned long long>(checksum), restored);
++}
++}  // namespace
++}  // namespace media
++int main(int argc, char** argv) { base::TestSuite suite(argc, argv); return suite.Run(); }
+diff --git a/media/capture/video/linux/v4l2_capture_delegate.cc b/media/capture/video/linux/v4l2_capture_delegate.cc
+index 10946fc4ed..cd5cb4d01e 100644
+--- a/media/capture/video/linux/v4l2_capture_delegate.cc
++++ b/media/capture/video/linux/v4l2_capture_delegate.cc
+@@ -12,9 +12,11 @@
+ #include <sys/mman.h>
+ 
+ #include <algorithm>
++#include <cmath>
+ #include <utility>
+ 
+ #include "base/compiler_specific.h"
++#include "base/containers/span.h"
+ #include "base/functional/bind.h"
+ #include "base/logging.h"
+ #include "base/memory/raw_ptr.h"
+@@ -31,6 +33,7 @@
+ #include "media/capture/mojom/image_capture_types.h"
+ #include "media/capture/video/blob_utils.h"
+ #include "media/capture/video/linux/video_capture_device_linux.h"
++#include "media/capture/video/linux/v4l2_capture_payload.h"
+ 
+ #if BUILDFLAG(IS_LINUX)
+ #include "media/capture/capture_switches.h"
+@@ -112,27 +115,41 @@ struct {
+ 
+ // Fill in |format| with the given parameters.
+ void FillV4L2Format(v4l2_format* format,
++                    v4l2_buf_type type,
+                     uint32_t width,
+                     uint32_t height,
+                     uint32_t pixelformat_fourcc) {
+-  UNSAFE_TODO(memset(format, 0, sizeof(*format)));
+-  format->type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+-  format->fmt.pix.width = width;
+-  format->fmt.pix.height = height;
+-  format->fmt.pix.pixelformat = pixelformat_fourcc;
++  *format = {};
++  format->type = type;
++  if (type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE) {
++    format->fmt.pix_mp.width = width;
++    format->fmt.pix_mp.height = height;
++    format->fmt.pix_mp.pixelformat = pixelformat_fourcc;
++  } else {
++    format->fmt.pix.width = width;
++    format->fmt.pix.height = height;
++    format->fmt.pix.pixelformat = pixelformat_fourcc;
++  }
+ }
+ 
+ // Fills all parts of |buffer|.
+-void FillV4L2Buffer(v4l2_buffer* buffer, int index) {
+-  UNSAFE_TODO(memset(buffer, 0, sizeof(*buffer)));
++void FillV4L2Buffer(v4l2_buffer* buffer, int index, v4l2_buf_type type,
++                    std::array<v4l2_plane, VIDEO_MAX_PLANES>& planes,
++                    unsigned count) {
++  *buffer = {};
+   buffer->memory = V4L2_MEMORY_MMAP;
+   buffer->index = index;
+-  buffer->type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
++  buffer->type = type;
++  if (type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE) {
++    buffer->m.planes = planes.data();
++    buffer->length = count;
++  }
+ }
+ 
+-void FillV4L2RequestBuffer(v4l2_requestbuffers* request_buffer, int count) {
+-  UNSAFE_TODO(memset(request_buffer, 0, sizeof(*request_buffer)));
+-  request_buffer->type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
++void FillV4L2RequestBuffer(v4l2_requestbuffers* request_buffer, int count,
++                           v4l2_buf_type type) {
++  *request_buffer = {};
++  request_buffer->type = type;
+   request_buffer->memory = V4L2_MEMORY_MMAP;
+   request_buffer->count = count;
+ }
+@@ -171,7 +188,7 @@ bool IsNonEmptyRange(const mojom::RangePtr& range) {
+ 
+ }  // namespace
+ 
+-// Class keeping track of a SPLANE V4L2 buffer, mmap()ed on construction and
++// Class keeping track of all memory planes, mmap()ed on construction and
+ // munmap()ed on destruction.
+ class V4L2CaptureDelegate::BufferTracker
+     : public base::RefCounted<BufferTracker> {
+@@ -181,14 +198,16 @@ class V4L2CaptureDelegate::BufferTracker
+   explicit BufferTracker(V4L2CaptureDevice* v4l2);
+ 
+   // Abstract method to mmap() given |fd| according to |buffer|.
+-  bool Init(int fd, const v4l2_buffer& buffer);
+-
+-  const uint8_t* start() const { return start_; }
++  bool Init(int fd, const v4l2_buffer& buffer,
++            const std::array<v4l2_plane, VIDEO_MAX_PLANES>& planes,
++            const v4l2_format& format);
++  bool Prepare(const v4l2_buffer& buffer,
++               const std::array<v4l2_plane, VIDEO_MAX_PLANES>& planes,
++               const v4l2_format& format);
++
++  const uint8_t* start() const { return frame_start_; }
+   size_t payload_size() const { return payload_size_; }
+-  void set_payload_size(size_t payload_size) {
+-    DCHECK_LE(payload_size, length_);
+-    payload_size_ = payload_size;
+-  }
++  size_t mapped_bytes() const;
+ 
+  private:
+   friend class base::RefCounted<BufferTracker>;
+@@ -198,9 +217,17 @@ class V4L2CaptureDelegate::BufferTracker
+ 
+   // RAW_PTR_EXCLUSION: Never allocated by PartitionAlloc (always mmap'ed), so
+   // there is no benefit to using a raw_ptr, only cost.
+-  RAW_PTR_EXCLUSION uint8_t* start_ = nullptr;
+-  size_t length_;
+-  size_t payload_size_;
++  struct Mapping {
++    RAW_PTR_EXCLUSION uint8_t* start = nullptr;
++    size_t length = 0;
++  };
++  std::array<Mapping, VIDEO_MAX_PLANES> maps_{};
++  unsigned count_ = 0;
++  size_t payload_size_ = 0;
++  std::vector<uint8_t> packed_;
++  // The mapping/vector is owned by this tracker; the client copies it before
++  // QBUF. No external producer retains this synchronous payload pointer.
++  RAW_PTR_EXCLUSION const uint8_t* frame_start_ = nullptr;
+ };
+ 
+ // static
+@@ -343,36 +370,55 @@ void V4L2CaptureDelegate::AllocateAndStart(
+                "V4L2CaptureDelegate::AllocateAndStart");
+   DCHECK(v4l2_task_runner_->BelongsToCurrentThread());
+   DCHECK(client);
++  CHECK(!client_);
+   client_ = std::move(client);
++  saved_format_.reset();
++  format_changed_ = false;
++  first_ref_time_ = {};
++  timeout_count_ = 0;
++  if (width <= 0 || height <= 0 ||
++      !V4L2CaptureSizeValid({static_cast<uint32_t>(width), static_cast<uint32_t>(height)}) ||
++      !std::isfinite(frame_rate) || frame_rate < 0 || frame_rate > 240) {
++    SetErrorState(VideoCaptureError::kV4L2UnsupportedPixelFormat, FROM_HERE,
++                  "Invalid capture size or frame rate");
++    return;
++  }
+ 
+   // Need to open camera with O_RDWR after Linux kernel 3.3.
+   device_fd_.reset(
+-      HANDLE_EINTR(v4l2_->open(device_descriptor_.device_id.c_str(), O_RDWR)));
++      HANDLE_EINTR(v4l2_->open(device_descriptor_.device_id.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC)));
+   if (!device_fd_.is_valid()) {
+     SetErrorState(VideoCaptureError::kV4L2FailedToOpenV4L2DeviceDriverFile,
+                   FROM_HERE, "Failed to open V4L2 device driver file.");
+     return;
+   }
+ 
+-  ResetUserAndCameraControlsToDefault();
+-
+-  // In theory, checking for CAPTURE/OUTPUT in caps.capabilities should only
+-  // be done if V4L2_CAP_DEVICE_CAPS is not set. However, this was not done
+-  // in the past and it is unclear if it breaks with existing devices. And if
+-  // a device is accepted incorrectly then it will not have any usable
+-  // formats and is skipped anyways.
+   v4l2_capability cap = {};
+-  if (!(DoIoctl(VIDIOC_QUERYCAP, &cap) == 0 &&
+-        (((cap.capabilities & V4L2_CAP_VIDEO_CAPTURE) &&
+-          !(cap.capabilities & V4L2_CAP_VIDEO_OUTPUT)) ||
+-         ((cap.capabilities & V4L2_CAP_DEVICE_CAPS) &&
+-          (cap.device_caps & V4L2_CAP_VIDEO_CAPTURE) &&
+-          !(cap.device_caps & V4L2_CAP_VIDEO_OUTPUT))))) {
++  auto queue = DoIoctl(VIDIOC_QUERYCAP, &cap) == 0 ? V4L2CaptureQueue(cap) : std::nullopt;
++  if (queue && device_descriptor_.capture_api == VideoCaptureApi::LINUX_V4L2_MULTI_PLANE) {
++    queue = V4L2CaptureFlags(cap) & V4L2_CAP_VIDEO_CAPTURE_MPLANE
++                ? std::optional<v4l2_buf_type>(V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE) : std::nullopt;
++  }
++  if (!queue) {
+     device_fd_.reset();
+     SetErrorState(VideoCaptureError::kV4L2ThisIsNotAV4L2VideoCaptureDevice,
+                   FROM_HERE, "This is not a V4L2 video capture device");
+     return;
+   }
++  capture_type_ = *queue;
++  if (capture_type_ == V4L2_BUF_TYPE_VIDEO_CAPTURE)
++    ResetUserAndCameraControlsToDefault();
++  // ISP controls and sensor timing may be owned by the firmware's 3A service.
++  // Snapshot the output format, but do not reset shared MPLANE controls.
++  v4l2_format previous = {};
++  previous.type = capture_type_;
++  if (DoIoctl(VIDIOC_G_FMT, &previous) == 0 && previous.type == capture_type_)
++    saved_format_ = previous;
++  else if (capture_type_ == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE) {
++    SetErrorState(VideoCaptureError::kV4L2FailedToSetVideoCaptureFormat, FROM_HERE,
++                  "Cannot preserve the original ISP output format");
++    return;
++  }
+ 
+   // Get supported video formats in preferred order. For large resolutions,
+   // favour mjpeg over raw formats.
+@@ -381,9 +427,13 @@ void V4L2CaptureDelegate::AllocateAndStart(
+   auto best = desired_v4l2_formats.end();
+ 
+   v4l2_fmtdesc fmtdesc = {};
+-  fmtdesc.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+-  for (; DoIoctl(VIDIOC_ENUM_FMT, &fmtdesc) == 0; ++fmtdesc.index)
++  fmtdesc.type = capture_type_;
++  for (unsigned index = 0; index < 64; ++index) {
++    fmtdesc.index = index;
++    if (DoIoctl(VIDIOC_ENUM_FMT, &fmtdesc) != 0 || fmtdesc.index != index || fmtdesc.type != capture_type_)
++      break;
+     best = std::find(desired_v4l2_formats.begin(), best, fmtdesc.pixelformat);
++  }
+ 
+   if (best == desired_v4l2_formats.end()) {
+     SetErrorState(VideoCaptureError::kV4L2FailedToFindASupportedCameraFormat,
+@@ -392,16 +442,24 @@ void V4L2CaptureDelegate::AllocateAndStart(
+   }
+ 
+   DVLOG(1) << "Chosen pixel format is " << FourccToString(*best);
+-  FillV4L2Format(&video_fmt_, width, height, *best);
+-
+-  if (DoIoctl(VIDIOC_S_FMT, &video_fmt_) < 0) {
++  FillV4L2Format(&video_fmt_, capture_type_, width, height, *best);
++  const auto old_image = saved_format_ ? V4L2CaptureImage(*saved_format_) : v4l2_pix_format{};
++  if (saved_format_ && old_image.width == static_cast<unsigned>(width) &&
++      old_image.height == static_cast<unsigned>(height) && old_image.pixelformat == *best) {
++    video_fmt_ = *saved_format_;
++  } else if (DoIoctl(VIDIOC_S_FMT, &video_fmt_) < 0) {
+     SetErrorState(VideoCaptureError::kV4L2FailedToSetVideoCaptureFormat,
+                   FROM_HERE, "Failed to set video capture format");
+     return;
+   }
++  format_changed_ = saved_format_ && !V4L2CaptureSameFormat(*saved_format_, video_fmt_);
++  image_fmt_ = V4L2CaptureImage(video_fmt_);
++  memory_planes_ = V4L2CaptureMemoryPlanes(video_fmt_);
+   const VideoPixelFormat pixel_format =
+-      V4l2FourCcToChromiumPixelFormat(video_fmt_.fmt.pix.pixelformat);
+-  if (pixel_format == PIXEL_FORMAT_UNKNOWN) {
++      V4l2FourCcToChromiumPixelFormat(image_fmt_.pixelformat);
++  if (video_fmt_.type != capture_type_ || pixel_format == PIXEL_FORMAT_UNKNOWN ||
++      !V4L2CaptureFormatValid(video_fmt_)) {
++    RestoreFormat();
+     SetErrorState(VideoCaptureError::kV4L2UnsupportedPixelFormat, FROM_HERE,
+                   "Unsupported pixel format");
+     return;
+@@ -409,9 +467,9 @@ void V4L2CaptureDelegate::AllocateAndStart(
+ 
+   // Set capture framerate in the form of capture interval.
+   v4l2_streamparm streamparm = {};
+-  streamparm.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
++  streamparm.type = capture_type_;
+   // The following line checks that the driver knows about framerate get/set.
+-  if (DoIoctl(VIDIOC_G_PARM, &streamparm) >= 0) {
++  if (capture_type_ == V4L2_BUF_TYPE_VIDEO_CAPTURE && DoIoctl(VIDIOC_G_PARM, &streamparm) >= 0) {
+     // Now check if the device is able to accept a capture framerate set.
+     if (streamparm.parm.capture.capability & V4L2_CAP_TIMEPERFRAME) {
+       // |frame_rate| is float, approximate by a fraction.
+@@ -435,9 +493,10 @@ void V4L2CaptureDelegate::AllocateAndStart(
+ 
+   // Set anti-banding/anti-flicker to 50/60Hz. May fail due to not supported
+   // operation (|errno| == EINVAL in this case) or plain failure.
+-  if ((power_line_frequency_ == V4L2_CID_POWER_LINE_FREQUENCY_50HZ) ||
++  if (capture_type_ == V4L2_BUF_TYPE_VIDEO_CAPTURE &&
++      ((power_line_frequency_ == V4L2_CID_POWER_LINE_FREQUENCY_50HZ) ||
+       (power_line_frequency_ == V4L2_CID_POWER_LINE_FREQUENCY_60HZ) ||
+-      (power_line_frequency_ == V4L2_CID_POWER_LINE_FREQUENCY_AUTO)) {
++      (power_line_frequency_ == V4L2_CID_POWER_LINE_FREQUENCY_AUTO))) {
+     struct v4l2_control control = {};
+     control.id = V4L2_CID_POWER_LINE_FREQUENCY;
+     control.value = power_line_frequency_;
+@@ -446,13 +505,16 @@ void V4L2CaptureDelegate::AllocateAndStart(
+       DVLOG(1) << "Error setting power line frequency removal";
+   }
+ 
+-  capture_format_.frame_size.SetSize(video_fmt_.fmt.pix.width,
+-                                     video_fmt_.fmt.pix.height);
++  capture_format_.frame_size.SetSize(image_fmt_.width, image_fmt_.height);
+   capture_format_.frame_rate = frame_rate;
+   capture_format_.pixel_format = pixel_format;
+ 
+-  if (!StartStream())
++  if (!StartStream()) {
++    RestoreFormat();
+     return;
++  }
++  LOG(INFO) << "V4L2 native capture queue=" << capture_type_ << " planes=" << memory_planes_
++            << " size=" << image_fmt_.width << "x" << image_fmt_.height;
+ 
+   client_->OnStarted();
+ 
+@@ -471,7 +533,9 @@ void V4L2CaptureDelegate::StopAndDeAllocate() {
+   DCHECK(v4l2_task_runner_->BelongsToCurrentThread());
+   TRACE_EVENT0(TRACE_DISABLED_BY_DEFAULT("video_and_image_capture"),
+                "V4L2CaptureDelegate::StopAndDeAllocate");
++  weak_factory_.InvalidateWeakPtrs();
+   StopStream();
++  RestoreFormat();
+   // At this point we can close the device.
+   // This is also needed for correctly changing settings later via VIDIOC_S_FMT.
+   device_fd_.reset();
+@@ -798,7 +862,10 @@ base::WeakPtr<V4L2CaptureDelegate> V4L2CaptureDelegate::GetWeakPtr() {
+   return weak_factory_.GetWeakPtr();
+ }
+ 
+-V4L2CaptureDelegate::~V4L2CaptureDelegate() = default;
++V4L2CaptureDelegate::~V4L2CaptureDelegate() {
++  StopStream();
++  RestoreFormat();
++}
+ 
+ bool V4L2CaptureDelegate::RunIoctl(int request, void* argp) {
+   int num_retries = 0;
+@@ -811,7 +878,12 @@ bool V4L2CaptureDelegate::RunIoctl(int request, void* argp) {
+ }
+ 
+ int V4L2CaptureDelegate::DoIoctl(int request, void* argp) {
+-  return HANDLE_EINTR(v4l2_->ioctl(device_fd_.get(), request, argp));
++  if (!device_fd_.is_valid()) { errno = EBADF; return -1; }
++  for (unsigned attempt = 0; attempt < 4; ++attempt) {
++    int result = v4l2_->ioctl(device_fd_.get(), request, argp);
++    if (result >= 0 || errno != EINTR) return result;
++  }
++  return -1;
+ }
+ 
+ bool V4L2CaptureDelegate::IsControllableControl(int control_id) {
+@@ -970,19 +1042,28 @@ void V4L2CaptureDelegate::ResetUserAndCameraControlsToDefault() {
+ 
+ bool V4L2CaptureDelegate::MapAndQueueBuffer(int index) {
+   v4l2_buffer buffer;
+-  FillV4L2Buffer(&buffer, index);
++  std::array<v4l2_plane, VIDEO_MAX_PLANES> planes{};
++  FillV4L2Buffer(&buffer, index, capture_type_, planes, memory_planes_);
+ 
+-  if (DoIoctl(VIDIOC_QUERYBUF, &buffer) < 0) {
++  if (DoIoctl(VIDIOC_QUERYBUF, &buffer) < 0 || buffer.index != static_cast<unsigned>(index) ||
++      buffer.type != capture_type_ || buffer.memory != V4L2_MEMORY_MMAP ||
++      (capture_type_ == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE &&
++       (buffer.length != memory_planes_ || buffer.m.planes != planes.data()))) {
+     DLOG(ERROR) << "Error querying status of a MMAP V4L2 buffer";
+     return false;
+   }
+ 
+   const auto buffer_tracker = base::MakeRefCounted<BufferTracker>(v4l2_);
+-  if (!buffer_tracker->Init(device_fd_.get(), buffer)) {
++  size_t bytes = capture_type_ == V4L2_BUF_TYPE_VIDEO_CAPTURE ? buffer.length : 0;
++  if (capture_type_ == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE)
++    for (unsigned plane = 0; plane < memory_planes_; ++plane) bytes += planes[plane].length;
++  if (bytes > 128 * 1024 * 1024 - mapped_bytes_ ||
++      !buffer_tracker->Init(device_fd_.get(), buffer, planes, video_fmt_)) {
+     DLOG(ERROR) << "Error creating BufferTracker";
+     return false;
+   }
+   buffer_tracker_pool_.push_back(buffer_tracker);
++  mapped_bytes_ += buffer_tracker->mapped_bytes();
+ 
+   // Enqueue the buffer in the drivers incoming queue.
+   if (DoIoctl(VIDIOC_QBUF, &buffer) < 0) {
+@@ -997,21 +1078,33 @@ bool V4L2CaptureDelegate::StartStream() {
+   DCHECK(!is_capturing_);
+ 
+   v4l2_requestbuffers r_buffer;
+-  FillV4L2RequestBuffer(&r_buffer, kNumVideoBuffers);
++  FillV4L2RequestBuffer(&r_buffer, kNumVideoBuffers, capture_type_);
+   if (DoIoctl(VIDIOC_REQBUFS, &r_buffer) < 0) {
+     SetErrorState(VideoCaptureError::kV4L2ErrorRequestingMmapBuffers, FROM_HERE,
+                   "Error requesting MMAP buffers from V4L2");
+     return false;
+   }
++  buffers_allocated_ = true;
++  if (!r_buffer.count || r_buffer.count > 8 || r_buffer.type != capture_type_ ||
++      r_buffer.memory != V4L2_MEMORY_MMAP) {
++    StopStream();
++    SetErrorState(VideoCaptureError::kV4L2AllocateBufferFailed, FROM_HERE, "Invalid capture buffer count");
++    return false;
++  }
+   for (unsigned int i = 0; i < r_buffer.count; ++i) {
+     if (!MapAndQueueBuffer(i)) {
++      StopStream();
+       SetErrorState(VideoCaptureError::kV4L2AllocateBufferFailed, FROM_HERE,
+                     "Allocate buffer failed");
+       return false;
+     }
+   }
+-  v4l2_buf_type capture_type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
++  v4l2_buf_type capture_type = capture_type_;
+   if (DoIoctl(VIDIOC_STREAMON, &capture_type) < 0) {
++    LOG(ERROR) << "V4L2 STREAMON failed; closing the queue owner";
++    device_fd_.reset();
++    format_changed_ = false;
++    StopStream();
+     SetErrorState(VideoCaptureError::kV4L2VidiocStreamonFailed, FROM_HERE,
+                   "VIDIOC_STREAMON failed");
+     return false;
+@@ -1033,9 +1126,15 @@ void V4L2CaptureDelegate::DoCapture() {
+   const int result =
+       HANDLE_EINTR(v4l2_->poll(&device_pfd, 1, kCaptureTimeoutMs));
+   if (result < 0) {
++    StopStream();
+     SetErrorState(VideoCaptureError::kV4L2PollFailed, FROM_HERE, "Poll failed");
+     return;
+   }
++  if (device_pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) {
++    StopStream();
++    SetErrorState(VideoCaptureError::kV4L2PollFailed, FROM_HERE, "Capture device disconnected or failed");
++    return;
++  }
+ 
+   // Check if poll() timed out; track the amount of times it did in a row and
+   // throw an error if it times out too many times.
+@@ -1049,13 +1148,19 @@ void V4L2CaptureDelegate::DoCapture() {
+       // out of this bad state. Upgrading the kernel is difficult so this is our
+       // way out for now.
+       DLOG(WARNING) << "Restarting camera stream";
+-      if (!StopStream() || !StartStream())
++      if (!StopStream()) {
++        SetErrorState(VideoCaptureError::kV4L2VidiocStreamoffFailed, FROM_HERE,
++                      "Cannot stop the stalled capture queue");
++        return;
++      }
++      if (!StartStream())
+         return;
+       v4l2_task_runner_->PostTask(
+           FROM_HERE,
+           base::BindOnce(&V4L2CaptureDelegate::DoCapture, GetWeakPtr()));
+       return;
+     } else if (timeout_count_ >= kContinuousTimeoutLimit) {
++      StopStream();
+       SetErrorState(
+           VideoCaptureError::kV4L2MultipleContinuousTimeoutsWhileReadPolling,
+           FROM_HERE, "Multiple continuous timeouts while read-polling.");
+@@ -1103,15 +1208,29 @@ void V4L2CaptureDelegate::DoCapture() {
+   // Deenqueue, send and reenqueue a buffer if the driver has filled one in.
+   if (device_pfd.revents & POLLIN) {
+     v4l2_buffer buffer;
+-    FillV4L2Buffer(&buffer, 0);
++    std::array<v4l2_plane, VIDEO_MAX_PLANES> planes{};
++    FillV4L2Buffer(&buffer, 0, capture_type_, planes, memory_planes_);
+ 
+     if (DoIoctl(VIDIOC_DQBUF, &buffer) < 0) {
++      if (errno == EAGAIN) {
++        v4l2_task_runner_->PostTask(FROM_HERE,
++            base::BindOnce(&V4L2CaptureDelegate::DoCapture, GetWeakPtr()));
++        return;
++      }
++      StopStream();
+       SetErrorState(VideoCaptureError::kV4L2FailedToDequeueCaptureBuffer,
+                     FROM_HERE, "Failed to dequeue capture buffer");
+       return;
+     }
+-
+-    buffer_tracker_pool_[buffer.index]->set_payload_size(buffer.bytesused);
++    if (buffer.index >= buffer_tracker_pool_.size() || buffer.type != capture_type_ ||
++        buffer.memory != V4L2_MEMORY_MMAP ||
++        (capture_type_ == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE &&
++         (buffer.length != memory_planes_ || buffer.m.planes != planes.data()))) {
++      StopStream();
++      SetErrorState(VideoCaptureError::kV4L2FailedToDequeueCaptureBuffer, FROM_HERE,
++                    "Invalid capture buffer index or plane metadata");
++      return;
++    }
+     const scoped_refptr<BufferTracker>& buffer_tracker =
+         buffer_tracker_pool_[buffer.index];
+ 
+@@ -1130,6 +1249,7 @@ void V4L2CaptureDelegate::DoCapture() {
+ #else
+     bool buf_error_flag_set = false;
+ #endif
++    bool valid_payload = false;
+     if (buf_error_flag_set) {
+ #ifdef V4L2_BUF_FLAG_ERROR
+       LOG(ERROR) << "Dequeued v4l2 buffer contains corrupted data ("
+@@ -1138,7 +1258,8 @@ void V4L2CaptureDelegate::DoCapture() {
+       client_->OnFrameDropped(
+           VideoCaptureFrameDropReason::kV4L2BufferErrorFlagWasSet);
+ #endif
+-    } else if (buffer.bytesused <
++    } else if (!buffer_tracker->Prepare(buffer, planes, video_fmt_) ||
++               buffer_tracker->payload_size() <
+                media::VideoFrame::AllocationSize(capture_format_.pixel_format,
+                                                  capture_format_.frame_size)) {
+       LOG(ERROR) << "Dequeued v4l2 buffer contains invalid length ("
+@@ -1147,6 +1268,7 @@ void V4L2CaptureDelegate::DoCapture() {
+       client_->OnFrameDropped(
+           VideoCaptureFrameDropReason::kV4L2InvalidNumberOfBytesInBuffer);
+     } else {
++      valid_payload = true;
+       // TODO(crbug:1449570): create color space by BuildColorSpaceFromv4l2(),
+       // and pass it to decoder side while hardware encoding/decoding is
+       // workable on Linux.
+@@ -1167,19 +1289,21 @@ void V4L2CaptureDelegate::DoCapture() {
+             /*metadata=*/std::nullopt);
+     }
+ 
+-    while (!take_photo_callbacks_.empty()) {
++    if (!is_capturing_ || !client_) return;
++    while (valid_payload && !take_photo_callbacks_.empty()) {
+       VideoCaptureDevice::TakePhotoCallback cb =
+           std::move(take_photo_callbacks_.front());
+       take_photo_callbacks_.pop();
+ 
+       mojom::BlobPtr blob =
+-          RotateAndBlobify(buffer_tracker->start(), buffer.bytesused,
++          RotateAndBlobify(buffer_tracker->start(), buffer_tracker->payload_size(),
+                            capture_format_, rotation_);
+       if (blob)
+         std::move(cb).Run(std::move(blob));
+     }
+ 
+     if (DoIoctl(VIDIOC_QBUF, &buffer) < 0) {
++      StopStream();
+       SetErrorState(VideoCaptureError::kV4L2FailedToEnqueueCaptureBuffer,
+                     FROM_HERE, "Failed to enqueue capture buffer");
+       return;
+@@ -1191,32 +1315,50 @@ void V4L2CaptureDelegate::DoCapture() {
+ }
+ 
+ bool V4L2CaptureDelegate::StopStream() {
++  if (!is_capturing_ && !buffers_allocated_) return true;
+   DCHECK(v4l2_task_runner_->BelongsToCurrentThread());
+-  if (!is_capturing_)
+-    return false;
+-
+-  is_capturing_ = false;
+-
+-  // The order is important: stop streaming, clear |buffer_pool_|,
+-  // thus munmap()ing the v4l2_buffers, and then return them to the OS.
+-  v4l2_buf_type capture_type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+-  if (DoIoctl(VIDIOC_STREAMOFF, &capture_type) < 0) {
+-    SetErrorState(VideoCaptureError::kV4L2VidiocStreamoffFailed, FROM_HERE,
+-                  "VIDIOC_STREAMOFF failed");
+-    return false;
++  bool clean = true;
++  if (is_capturing_) {
++    v4l2_buf_type type = capture_type_;
++    if (DoIoctl(VIDIOC_STREAMOFF, &type) < 0) {
++      LOG(ERROR) << "V4L2 STREAMOFF failed; closing the owner before retiring mappings";
++      // Closing our FD abandons this queue to the kernel release path. Do not
++      // issue further format/buffer writes against an unconfirmed live queue.
++      device_fd_.reset();
++      format_changed_ = false;
++      clean = false;
++    }
+   }
+-
++  is_capturing_ = false;
+   buffer_tracker_pool_.clear();
+-
+-  v4l2_requestbuffers r_buffer;
+-  FillV4L2RequestBuffer(&r_buffer, 0);
+-  if (DoIoctl(VIDIOC_REQBUFS, &r_buffer) < 0) {
+-    SetErrorState(VideoCaptureError::kV4L2FailedToVidiocReqbufsWithCount0,
+-                  FROM_HERE, "Failed to VIDIOC_REQBUFS with count = 0");
+-    return false;
++  mapped_bytes_ = 0;
++  if (buffers_allocated_ && device_fd_.is_valid()) {
++    v4l2_requestbuffers request;
++    FillV4L2RequestBuffer(&request, 0, capture_type_);
++    if (DoIoctl(VIDIOC_REQBUFS, &request) < 0) {
++      LOG(ERROR) << "V4L2 REQBUFS release failed; closing the device owner";
++      device_fd_.reset();
++      format_changed_ = false;
++      clean = false;
++    }
+   }
++  buffers_allocated_ = false;
++  return clean;
++}
+ 
+-  return true;
++void V4L2CaptureDelegate::RestoreFormat() {
++  if (!format_changed_ || !saved_format_ || !device_fd_.is_valid()) return;
++  format_changed_ = false;
++  v4l2_format current{};
++  current.type = capture_type_;
++  if (buffers_allocated_ || is_capturing_ || DoIoctl(VIDIOC_G_FMT, &current) < 0 ||
++      !V4L2CaptureSameFormat(current, video_fmt_)) {
++    LOG(ERROR) << "V4L2 output format ownership changed; refusing blind restoration";
++    return;
++  }
++  auto previous = *saved_format_;
++  if (DoIoctl(VIDIOC_S_FMT, &previous) < 0 || !V4L2CaptureSameFormat(previous, *saved_format_))
++    LOG(ERROR) << "V4L2 original output format restoration failed";
+ }
+ 
+ void V4L2CaptureDelegate::SetErrorState(VideoCaptureError error,
+@@ -1228,12 +1370,12 @@ void V4L2CaptureDelegate::SetErrorState(VideoCaptureError error,
+ 
+ #if BUILDFLAG(IS_LINUX)
+ gfx::ColorSpace V4L2CaptureDelegate::BuildColorSpaceFromv4l2() {
+-  v4l2_colorspace v4l2_primary = (v4l2_colorspace)video_fmt_.fmt.pix.colorspace;
++  v4l2_colorspace v4l2_primary = (v4l2_colorspace)image_fmt_.colorspace;
+   v4l2_quantization v4l2_range =
+-      (v4l2_quantization)video_fmt_.fmt.pix.quantization;
++      (v4l2_quantization)image_fmt_.quantization;
+   v4l2_ycbcr_encoding v4l2_matrix =
+-      (v4l2_ycbcr_encoding)video_fmt_.fmt.pix.ycbcr_enc;
+-  v4l2_xfer_func v4l2_transfer = (v4l2_xfer_func)video_fmt_.fmt.pix.xfer_func;
++      (v4l2_ycbcr_encoding)image_fmt_.ycbcr_enc;
++  v4l2_xfer_func v4l2_transfer = (v4l2_xfer_func)image_fmt_.xfer_func;
+ 
+   DVLOG(2) << __func__ << "v4l2_primary:" << v4l2_primary
+            << ", v4l2_range:" << v4l2_range << ", v4l2_matrix:" << v4l2_matrix
+@@ -1420,26 +1562,77 @@ V4L2CaptureDelegate::BufferTracker::BufferTracker(V4L2CaptureDevice* v4l2)
+     : v4l2_(v4l2) {}
+ 
+ V4L2CaptureDelegate::BufferTracker::~BufferTracker() {
+-  if (!start_)
+-    return;
+-  const int result = v4l2_->munmap(start_, length_);
+-  PLOG_IF(ERROR, result < 0) << "Error munmap()ing V4L2 buffer";
++  for (const auto& map : maps_) {
++    if (!map.start) continue;
++    const int result = v4l2_->munmap(map.start, map.length);
++    PLOG_IF(ERROR, result < 0) << "Error munmap()ing V4L2 capture plane";
++  }
+ }
+ 
+ bool V4L2CaptureDelegate::BufferTracker::Init(int fd,
+-                                              const v4l2_buffer& buffer) {
++    const v4l2_buffer& buffer,
++    const std::array<v4l2_plane, VIDEO_MAX_PLANES>& planes,
++    const v4l2_format& format) {
+   // Some devices require mmap() to be called with both READ and WRITE.
+   // See http://crbug.com/178582.
+   constexpr int kFlags = PROT_READ | PROT_WRITE;
+-  void* const start = v4l2_->mmap(nullptr, buffer.length, kFlags, MAP_SHARED,
+-                                  fd, buffer.m.offset);
+-  if (start == MAP_FAILED) {
+-    DLOG(ERROR) << "Error mmap()ing a V4L2 buffer into userspace";
+-    return false;
++  count_ = V4L2CaptureMemoryPlanes(format);
++  for (unsigned plane = 0; plane < count_; ++plane) {
++    const size_t length = format.type == V4L2_BUF_TYPE_VIDEO_CAPTURE
++                              ? buffer.length : planes[plane].length;
++    const off_t offset = format.type == V4L2_BUF_TYPE_VIDEO_CAPTURE
++                             ? buffer.m.offset : planes[plane].m.mem_offset;
++    if (!length || length > kV4L2CaptureMaxBytes || length < V4L2CapturePlaneBytes(format, plane))
++      return false;
++    void* start = v4l2_->mmap(nullptr, length, kFlags, MAP_SHARED, fd, offset);
++    if (start == MAP_FAILED) return false;
++    if (!start) { v4l2_->munmap(start, length); return false; }
++    maps_[plane] = {static_cast<uint8_t*>(start), length};
+   }
+-  start_ = static_cast<uint8_t*>(start);
+-  length_ = buffer.length;
++  return count_ != 0;
++}
++
++size_t V4L2CaptureDelegate::BufferTracker::mapped_bytes() const {
++  size_t size = 0;
++  for (const auto& map : maps_) size += map.length;
++  return size;
++}
++
++bool V4L2CaptureDelegate::BufferTracker::Prepare(const v4l2_buffer& buffer,
++    const std::array<v4l2_plane, VIDEO_MAX_PLANES>& planes,
++    const v4l2_format& format) {
++  frame_start_ = nullptr;
+   payload_size_ = 0;
++  std::array<V4L2CapturePayload, VIDEO_MAX_PLANES> payload{};
++  for (unsigned plane = 0; plane < count_; ++plane) {
++    payload[plane] = {maps_[plane].length,
++        format.type == V4L2_BUF_TYPE_VIDEO_CAPTURE ? buffer.bytesused : planes[plane].bytesused,
++        format.type == V4L2_BUF_TYPE_VIDEO_CAPTURE ? 0 : planes[plane].data_offset};
++  }
++  const auto plan = V4L2CapturePlan(format, payload, count_);
++  if (!plan) return false;
++  auto input = [&](unsigned plane) {
++    // QUERYBUF length bounds the successfully mapped region. Copy-plan checks
++    // validate every subspan against both that length and DQBUF bytesused.
++    return UNSAFE_BUFFERS(base::span<const uint8_t>(maps_[plane].start, maps_[plane].length));
++  };
++  if (plan->contiguous) {
++    frame_start_ = input(0).subspan(payload[0].offset, plan->size).data();
++  } else {
++    packed_.resize(plan->size);
++    size_t destination = 0;
++    auto output = base::span<uint8_t>(packed_);
++    for (unsigned component = 0; component < plan->count; ++component) {
++      const auto& row = plan->components[component];
++      for (size_t line = 0; line < row.rows; ++line) {
++        output.subspan(destination, row.bytes).copy_from(
++            input(row.plane).subspan(row.offset + line * row.stride, row.bytes));
++        destination += row.bytes;
++      }
++    }
++    frame_start_ = packed_.data();
++  }
++  payload_size_ = plan->size;
+   return true;
+ }
+ 
+diff --git a/media/capture/video/linux/v4l2_capture_delegate.h b/media/capture/video/linux/v4l2_capture_delegate.h
+index 828cfc1c4e..87377a518c 100644
+--- a/media/capture/video/linux/v4l2_capture_delegate.h
++++ b/media/capture/video/linux/v4l2_capture_delegate.h
+@@ -9,6 +9,7 @@
+ #include <stdint.h>
+ 
+ #include <memory>
++#include <optional>
+ #include <string>
+ #include <vector>
+ 
+@@ -38,8 +39,7 @@ namespace media {
+ class V4L2CaptureDelegateGpuHelper;
+ #endif  // BUILDFLAG(IS_LINUX)
+ 
+-// Class doing the actual Linux capture using V4L2 API. V4L2 SPLANE/MPLANE
+-// capture specifics are implemented in derived classes. Created on the owner's
++// Class doing native SPLANE/MPLANE Linux capture. Created on the owner's
+ // thread, otherwise living, operating and destroyed on |v4l2_task_runner_|.
+ class CAPTURE_EXPORT V4L2CaptureDelegate final {
+  public:
+@@ -124,6 +124,7 @@ class CAPTURE_EXPORT V4L2CaptureDelegate final {
+   bool StartStream();
+   void DoCapture();
+   bool StopStream();
++  void RestoreFormat();
+ 
+   void SetErrorState(VideoCaptureError error,
+                      const base::Location& from_here,
+@@ -146,7 +147,13 @@ class CAPTURE_EXPORT V4L2CaptureDelegate final {
+ 
+   // The following members are only known on AllocateAndStart().
+   VideoCaptureFormat capture_format_;
+-  v4l2_format video_fmt_;
++  v4l2_format video_fmt_{};
++  v4l2_pix_format image_fmt_{};
++  std::optional<v4l2_format> saved_format_;
++  v4l2_buf_type capture_type_ = V4L2_BUF_TYPE_VIDEO_CAPTURE;
++  unsigned memory_planes_ = 1;
++  bool buffers_allocated_ = false, format_changed_ = false;
++  size_t mapped_bytes_ = 0;
+   std::unique_ptr<VideoCaptureDevice::Client> client_;
+   ScopedV4L2DeviceFD device_fd_;
+ 
+diff --git a/media/capture/video/linux/v4l2_capture_payload.h b/media/capture/video/linux/v4l2_capture_payload.h
+new file mode 100644
+index 0000000000..23dc5f906a
+--- /dev/null
++++ b/media/capture/video/linux/v4l2_capture_payload.h
+@@ -0,0 +1,160 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++#ifndef MEDIA_CAPTURE_VIDEO_LINUX_V4L2_CAPTURE_PAYLOAD_H_
++#define MEDIA_CAPTURE_VIDEO_LINUX_V4L2_CAPTURE_PAYLOAD_H_
++#include "media/capture/video/linux/v4l2_capture_capabilities.h"
++
++namespace media {
++inline constexpr size_t kV4L2CaptureMaxBytes = 64 * 1024 * 1024;
++struct V4L2CapturePayload {
++  size_t capacity = 0, used = 0, offset = 0;
++};
++struct V4L2CaptureRow {
++  unsigned plane = 0;
++  size_t offset = 0, stride = 0, bytes = 0, rows = 0;
++};
++struct V4L2CaptureCopyPlan {
++  std::array<V4L2CaptureRow, 3> components{};
++  unsigned count = 0;
++  size_t size = 0;
++  bool contiguous = true;
++};
++inline unsigned V4L2CaptureMemoryPlanes(const v4l2_format& format) {
++  if (format.type == V4L2_BUF_TYPE_VIDEO_CAPTURE) return 1;
++  if (format.type != V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE ||
++      !format.fmt.pix_mp.num_planes || format.fmt.pix_mp.num_planes > VIDEO_MAX_PLANES) return 0;
++  return format.fmt.pix_mp.num_planes;
++}
++inline v4l2_plane_pix_format V4L2CapturePlaneMetadata(const v4l2_format& format,
++                                                   unsigned plane) {
++  unsigned index = 0;
++  for (const auto& entry : format.fmt.pix_mp.plane_fmt)
++    if (index++ == plane) return entry;
++  return {};
++}
++// Canonical image/color metadata; per-memory-plane sizes remain in |format|.
++inline v4l2_pix_format V4L2CaptureImage(const v4l2_format& format) {
++  if (format.type == V4L2_BUF_TYPE_VIDEO_CAPTURE) return format.fmt.pix;
++  v4l2_pix_format image{};
++  if (!V4L2CaptureMemoryPlanes(format)) return image;
++  const auto& source = format.fmt.pix_mp;
++  image.width = source.width; image.height = source.height; image.pixelformat = source.pixelformat;
++  image.field = source.field; image.bytesperline = source.plane_fmt[0].bytesperline;
++  image.sizeimage = source.plane_fmt[0].sizeimage; image.colorspace = source.colorspace;
++  image.quantization = source.quantization; image.ycbcr_enc = source.ycbcr_enc;
++  image.xfer_func = source.xfer_func; image.flags = source.flags;
++  return image;
++}
++inline size_t V4L2CapturePlaneBytes(const v4l2_format& format, unsigned plane) {
++  if (plane >= V4L2CaptureMemoryPlanes(format)) return 0;
++  return format.type == V4L2_BUF_TYPE_VIDEO_CAPTURE ? format.fmt.pix.sizeimage
++                                                   : V4L2CapturePlaneMetadata(format, plane).sizeimage;
++}
++inline bool V4L2CaptureSameFormat(const v4l2_format& a, const v4l2_format& b) {
++  auto x = V4L2CaptureImage(a), y = V4L2CaptureImage(b);
++  if (a.type != b.type || V4L2CaptureMemoryPlanes(a) != V4L2CaptureMemoryPlanes(b) ||
++      x.width != y.width || x.height != y.height || x.pixelformat != y.pixelformat ||
++      x.field != y.field || x.bytesperline != y.bytesperline || x.colorspace != y.colorspace ||
++      x.quantization != y.quantization || x.ycbcr_enc != y.ycbcr_enc ||
++      x.xfer_func != y.xfer_func || x.flags != y.flags) return false;
++  for (unsigned plane = 0; plane < V4L2CaptureMemoryPlanes(a); ++plane) {
++    if (V4L2CapturePlaneBytes(a, plane) != V4L2CapturePlaneBytes(b, plane)) return false;
++    if (a.type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE &&
++        V4L2CapturePlaneMetadata(a, plane).bytesperline != V4L2CapturePlaneMetadata(b, plane).bytesperline) return false;
++  }
++  return true;
++}
++inline std::optional<V4L2CaptureCopyPlan> V4L2CapturePlan(
++    const v4l2_format& format,
++    const std::array<V4L2CapturePayload, VIDEO_MAX_PLANES>& payload,
++    unsigned count) {
++  const auto image = V4L2CaptureImage(format);
++  if (!V4L2CaptureSizeValid({image.width, image.height}) || !count ||
++      count != V4L2CaptureMemoryPlanes(format)) return std::nullopt;
++  for (unsigned plane = 0; plane < count; ++plane)
++    if (!payload[plane].capacity || payload[plane].capacity > kV4L2CaptureMaxBytes ||
++        payload[plane].offset > payload[plane].used || payload[plane].used > payload[plane].capacity)
++      return std::nullopt;
++  V4L2CaptureCopyPlan plan;
++  auto pitch = [&](unsigned plane, size_t fallback) -> size_t {
++    if (format.type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE)
++      return V4L2CapturePlaneMetadata(format, plane).bytesperline;
++    // Some legacy single-plane devices omit the tight-packed stride.
++    return image.bytesperline ? image.bytesperline : fallback;
++  };
++  auto add = [&](unsigned plane, size_t offset, size_t stride, size_t bytes, size_t rows) {
++    if (plane >= count || plan.count == plan.components.size() || !rows || !bytes || stride < bytes ||
++        offset > kV4L2CaptureMaxBytes || stride > kV4L2CaptureMaxBytes || rows > 8192) return false;
++    uint64_t begin = uint64_t{payload[plane].offset} + offset;
++    uint64_t end = begin + uint64_t{rows - 1} * stride + bytes;
++    uint64_t size = uint64_t{bytes} * rows;
++    if (end > payload[plane].used || size + plan.size > kV4L2CaptureMaxBytes) return false;
++    plan.contiguous &= plane == 0 && begin == payload[0].offset + plan.size && stride == bytes;
++    plan.components[plan.count++] = {plane, static_cast<size_t>(begin), stride, bytes, rows};
++    plan.size += static_cast<size_t>(size);
++    return true;
++  };
++  const size_t width = image.width, height = image.height;
++  bool valid = false;
++  switch (image.pixelformat) {
++    case V4L2_PIX_FMT_NV12:
++    case V4L2_PIX_FMT_YUV420: {
++      if (count != 1 || width % 2 || height % 2) break;
++      const auto stride = pitch(0, width);
++      if (stride > kV4L2CaptureMaxBytes / height) break;
++      valid = add(0, 0, stride, width, height);
++      if (image.pixelformat == V4L2_PIX_FMT_NV12)
++        valid &= add(0, stride * height, stride, width, height / 2);
++      else {
++        const auto chroma = (stride + 1) / 2;
++        valid &= add(0, stride * height, chroma, width / 2, height / 2);
++        valid &= add(0, stride * height + chroma * (height / 2), chroma, width / 2, height / 2);
++      }
++      break;
++    }
++    case V4L2_PIX_FMT_NV12M:
++      valid = count == 2 && !(width % 2) && !(height % 2) &&
++          add(0, 0, pitch(0, width), width, height) &&
++          add(1, 0, pitch(1, width), width, height / 2);
++      break;
++    case V4L2_PIX_FMT_YUV420M:
++      valid = count == 3 && !(width % 2) && !(height % 2) &&
++          add(0, 0, pitch(0, width), width, height) &&
++          add(1, 0, pitch(1, width / 2), width / 2, height / 2) &&
++          add(2, 0, pitch(2, width / 2), width / 2, height / 2);
++      break;
++    case V4L2_PIX_FMT_RGB24:
++      valid = count == 1 && add(0, 0, pitch(0, width * 3), width * 3, height);
++      break;
++    case V4L2_PIX_FMT_YUYV:
++      valid = count == 1 && !(width % 2) && add(0, 0, pitch(0, width * 2), width * 2, height);
++      break;
++    case V4L2_PIX_FMT_Y16:
++    case v4l2_fourcc('Z', '1', '6', ' '):
++    case v4l2_fourcc('I', 'N', 'V', 'Z'):
++      valid = count == 1 && add(0, 0, pitch(0, width * 2), width * 2, height);
++      break;
++    case V4L2_PIX_FMT_JPEG:
++    case V4L2_PIX_FMT_MJPEG: {
++      const auto size = payload[0].used - payload[0].offset;
++      valid = count == 1 && add(0, 0, size, size, 1);
++      break;
++    }
++    default: break;
++  }
++  return valid ? std::optional<V4L2CaptureCopyPlan>(plan) : std::nullopt;
++}
++inline bool V4L2CaptureFormatValid(const v4l2_format& format) {
++  std::array<V4L2CapturePayload, VIDEO_MAX_PLANES> payload{};
++  const unsigned count = V4L2CaptureMemoryPlanes(format);
++  size_t total = 0;
++  for (unsigned plane = 0; plane < count; ++plane) {
++    auto size = V4L2CapturePlaneBytes(format, plane);
++    if (size > kV4L2CaptureMaxBytes - total) return false;
++    total += size; payload[plane] = {size, size, 0};
++  }
++  return V4L2CapturePlan(format, payload, count).has_value();
++}
++}  // namespace media
++#endif

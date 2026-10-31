@@ -1,0 +1,24 @@
+diff --git a/components/viz/common/frame_sinks/begin_frame_args.cc b/components/viz/common/frame_sinks/begin_frame_args.cc
+index 8299d38c86..20c425fcf5 100644
+--- a/components/viz/common/frame_sinks/begin_frame_args.cc
++++ b/components/viz/common/frame_sinks/begin_frame_args.cc
+@@ -7,6 +7,7 @@
+ #include <utility>
+ 
+ #include "base/notreached.h"
++#include "base/strings/string_number_conversions.h"
+ #include "base/trace_event/interned_args_helper.h"
+ #include "base/trace_event/traced_value.h"
+ #include "base/tracing/protos/chrome_track_event.pbzero.h"
+@@ -176,6 +177,11 @@ void BeginFrameArgs::AsValueInto(base::trace_event::TracedValue* state) const {
+   state->SetString("subtype", TypeToString(type));
+   state->SetInteger("source_id", frame_id.source_id);
+   state->SetInteger("sequence_number", frame_id.sequence_number);
++  // Keep the legacy fields, but do not truncate identities used for tracing
++  // across the renderer, Viz and platform source. TracedValue integers are int.
++  state->SetString("source_id64", base::NumberToString(frame_id.source_id));
++  state->SetString("sequence_number64",
++                   base::NumberToString(frame_id.sequence_number));
+   state->SetInteger("frames_throttled_since_last", frames_throttled_since_last);
+   state->SetDouble("frame_time_us",
+                    frame_time.since_origin().InMicrosecondsF());

@@ -1,0 +1,83 @@
+diff --git a/ui/ozone/platform/wayland/gpu/gbm_surfaceless_wayland.cc b/ui/ozone/platform/wayland/gpu/gbm_surfaceless_wayland.cc
+index b234334f90..a53db8c0af 100644
+--- a/ui/ozone/platform/wayland/gpu/gbm_surfaceless_wayland.cc
++++ b/ui/ozone/platform/wayland/gpu/gbm_surfaceless_wayland.cc
+@@ -33,7 +33,12 @@ namespace {
+ // and remove the rest.
+ static constexpr size_t kMaxSolidColorBuffers = 12;
+ 
+-void WaitForGpuFences(std::vector<std::unique_ptr<gfx::GpuFence>> fences) {
++void WaitForGpuFences(std::vector<std::unique_ptr<gfx::GpuFence>> fences,
++                     int64_t trace_id,
++                     uint32_t frame_id) {
++  TRACE_EVENT("wayland", "Pen.WaylandFenceWait",
++              perfetto::Flow::Global(trace_id), "swap_trace_id", trace_id,
++              "frame_id", frame_id, "fences", fences.size());
+   for (auto& fence : fences)
+     fence->Wait();
+ }
+@@ -202,6 +207,11 @@ void GbmSurfacelessWayland::Present(SwapCompletionCallback completion_callback,
+   // buffers. Otherwise, we will wait for fences.
+   if (buffer_manager_->supports_acquire_fence() || !use_egl_fence_sync_ ||
+       !frame->schedule_planes_succeeded) {
++    TRACE_EVENT_INSTANT("wayland", "Pen.WaylandFenceDirect",
++                        perfetto::Flow::Global(data.swap_trace_id),
++                        "swap_trace_id", data.swap_trace_id,
++                        "frame_id", frame->frame_id,
++                        "acquire_supported", buffer_manager_->supports_acquire_fence());
+     frame->ready = true;
+     MaybeSubmitFrames();
+     return;
+@@ -217,7 +227,12 @@ void GbmSurfacelessWayland::Present(SwapCompletionCallback completion_callback,
+     }
+   }
+ 
+-  fence_wait_task = base::BindOnce(&WaitForGpuFences, std::move(fences));
++  TRACE_EVENT_INSTANT("wayland", "Pen.WaylandFenceQueued",
++                      perfetto::Flow::Global(data.swap_trace_id),
++                      "swap_trace_id", data.swap_trace_id,
++                      "frame_id", frame->frame_id);
++  fence_wait_task = base::BindOnce(&WaitForGpuFences, std::move(fences),
++                                  data.swap_trace_id, frame->frame_id);
+ 
+   base::OnceClosure fence_retired_callback =
+       base::BindOnce(&GbmSurfacelessWayland::FenceRetired,
+@@ -310,6 +325,10 @@ void GbmSurfacelessWayland::FenceRetired(uint32_t frame_id) {
+     if (!frame->completion_callback) {
+       return;
+     }
++    TRACE_EVENT_INSTANT("wayland", "Pen.WaylandFenceReply",
++                        perfetto::Flow::Global(frame->data.swap_trace_id),
++                        "swap_trace_id", frame->data.swap_trace_id,
++                        "frame_id", frame_id);
+     frame->ready = true;
+     MaybeSubmitFrames();
+   }
+diff --git a/ui/ozone/platform/wayland/gpu/wayland_buffer_manager_gpu.cc b/ui/ozone/platform/wayland/gpu/wayland_buffer_manager_gpu.cc
+index c553d6503a..336649894c 100644
+--- a/ui/ozone/platform/wayland/gpu/wayland_buffer_manager_gpu.cc
++++ b/ui/ozone/platform/wayland/gpu/wayland_buffer_manager_gpu.cc
+@@ -562,6 +562,9 @@ void WaylandBufferManagerGpu::CommitOverlaysTask(
+   DCHECK_CALLED_ON_VALID_SEQUENCE(gpu_sequence_checker_);
+   DCHECK(remote_host_);
+ 
++  TRACE_EVENT_INSTANT("wayland", "Pen.WaylandCommitSend",
++                      perfetto::Flow::Global(data.swap_trace_id),
++                      "swap_trace_id", data.swap_trace_id, "frame_id", frame_id);
+   remote_host_->CommitOverlays(widget, frame_id, data, std::move(overlays));
+ }
+ 
+diff --git a/ui/ozone/platform/wayland/host/wayland_buffer_manager_host.cc b/ui/ozone/platform/wayland/host/wayland_buffer_manager_host.cc
+index a7506130a0..0ab7f4e5e5 100644
+--- a/ui/ozone/platform/wayland/host/wayland_buffer_manager_host.cc
++++ b/ui/ozone/platform/wayland/host/wayland_buffer_manager_host.cc
+@@ -296,6 +296,9 @@ void WaylandBufferManagerHost::CommitOverlays(
+   DCHECK(base::CurrentUIThread::IsSet());
+ 
+   TRACE_EVENT0("wayland", "WaylandBufferManagerHost::CommitOverlays");
++  TRACE_EVENT_INSTANT("wayland", "Pen.WaylandCommitReceive",
++                      perfetto::Flow::Global(data.swap_trace_id),
++                      "swap_trace_id", data.swap_trace_id, "frame_id", frame_id);
+ 
+   DCHECK(error_message_.empty());
+ 

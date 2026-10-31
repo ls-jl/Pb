@@ -1,0 +1,117 @@
+// Copyright 2026 The Chromium Authors
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+#include "pen_preferences.h"
+#include "pen_ui_model.h"
+#include <cassert>
+#include <cstdint>
+#include <iostream>
+#include <string>
+namespace base { template<class T> using WeakPtr = T*; }
+struct NullLog { template<class T> NullLog& operator<<(const T&) { return *this; } };
+#define LOG(unused) NullLog()
+namespace pen {
+struct Window {
+  struct Profile { int64_t id=1;Preferences settings; };
+  struct State { Preferences global;Profile profile; } state_;
+  bool closing_=false,exiting_=false,editor_active=true;
+  int pending_restart_=0,exit_code=0;
+  uint64_t panel_epoch_=7;
+  Panel panel_=Panel::kChoice;
+  std::string edit_kind_,status_="current editor";
+  unsigned themes=0,policies=0,pages=0,reloads=0,reveals=0,rebuilds=0,backs=0,toolbars=0;
+  PreferenceEffects deferred_preference_effects_;
+  std::string Text(const char* value) { return value; }
+  void ApplyTheme() { ++themes; }
+  void PublishGesturePolicy() { ++policies; }
+  void ApplyPreferences(bool reload) { ++pages;reloads+=reload; }
+  void SetToolbarVisible(bool show) { assert(show);++reveals; }
+  void RebuildPanel() { ++rebuilds;editor_active=false; }
+  void BackPanel() { ++backs;++panel_epoch_;editor_active=false; }
+  void UpdateToolbar() { ++toolbars; }
+  void Exit(int code) { exit_code=code;closing_=exiting_=true; }
+  bool AcceptPanelReply(uint64_t) const;
+  void ApplyPreferenceEffects(const PreferenceEffects&);
+  void CancelRestart();
+};
+#include "preference_methods.inc"
+}
+int main() {
+  using pen::Window;
+  using pen::PreferenceEffects;
+  using pen::Panel;
+  auto reply=
+#include "preference_reply.inc"
+  ;
+  {
+    Window window;window.pending_restart_=72;
+    reply(&window,"javascript_enabled","0",false,false,false,7,true);
+    if(window.pages||window.reloads||window.rebuilds||window.status_!="current editor") {
+      std::cout<<"PREFERENCE_APPLIED_DURING_RESTART reloads="<<window.reloads<<" rebuilds="<<window.rebuilds<<"\n";return 5;
+    }
+    assert(window.state_.profile.settings["javascript_enabled"]=="0");
+    window.CancelRestart();assert(window.pages==1&&window.reloads==1&&window.pending_restart_==0);
+    const auto count=window.rebuilds;window.CancelRestart();assert(window.pages==1&&window.rebuilds==count);
+  }
+  unsigned cases=0;
+  for(const char* key:{"home_url","page_zoom","ui_theme","toolbar_auto_hide","custom_search_template","gpu_acceleration"})
+      for(int pending:{0,72,73,75}) for(bool closing:{false,true}) for(bool exiting:{false,true})
+      for(bool changed:{false,true}) for(bool ok:{false,true}) {
+    Window window;window.closing_=closing;window.exiting_=exiting;window.pending_restart_=pending;
+    if(changed)++window.panel_epoch_;
+    const std::string setting(key),value=setting=="home_url"?"https://example.test/":setting=="page_zoom"?"0.9":
+        setting=="ui_theme"?"dark":setting=="custom_search_template"?"https://example.test/?q=%s":"0";
+    const bool global=setting=="ui_theme"||setting=="toolbar_auto_hide"||setting=="gpu_acceleration";
+    reply(&window,setting,value,global,false,setting=="custom_search_template",7,ok);
+    const bool live=!closing&&!exiting,owner=setting!="gpu_acceleration"||pending==73;
+    if(!live||!owner) {
+      assert(window.state_.global.empty()&&window.state_.profile.settings.empty());
+      assert(!window.pages&&!window.themes&&!window.rebuilds&&!window.exit_code&&window.editor_active);
+    } else if(setting=="gpu_acceleration") {
+      if(ok)assert(window.exit_code==73&&window.state_.global[setting]==value&&!window.rebuilds);
+      else assert(window.pending_restart_==0&&window.rebuilds==1&&window.state_.global.empty()&&!window.pages&&!window.reloads);
+    } else {
+      const auto& values=global?window.state_.global:window.state_.profile.settings;
+      assert(bool(values.count(setting))==ok);
+      if(ok)assert(values.at(setting)==value);
+      if(ok&&setting=="custom_search_template")assert(window.state_.profile.settings.at("search_engine")=="custom");
+      if(pending) {
+        assert(!window.pages&&!window.themes&&!window.rebuilds&&window.editor_active);
+        window.CancelRestart();
+        assert(window.rebuilds==1&&window.pending_restart_==0);
+      } else {
+        assert(window.rebuilds==unsigned(!changed));
+        assert(window.status_==(changed?"current editor":ok?"saved":"failed"));
+        assert(window.editor_active==changed);
+      }
+      assert(window.pages==unsigned(ok&&!global));
+      assert(window.reloads==unsigned(ok&&setting=="page_zoom"));
+      assert(window.themes==unsigned(ok&&global)&&window.policies==window.themes);
+      assert(window.reveals==unsigned(ok&&setting=="toolbar_auto_hide"));
+    }
+    reply(nullptr,setting,value,global,false,false,7,ok);++cases;
+  }
+  for(bool changed:{false,true}) {
+    Window window;window.panel_=pen::Panel::kEdit;window.edit_kind_="home_url";
+    if(changed){++window.panel_epoch_;window.edit_kind_="new_profile";}
+    reply(&window,"home_url","https://example.test/",false,true,false,7,true);
+    assert(window.backs==unsigned(!changed)&&!window.rebuilds&&window.editor_active==changed);++cases;
+  }
+  for(int pending:{72,73,75}) {
+    Window window;window.pending_restart_=pending;
+    reply(&window,"home_url","https://example.test/",false,false,false,7,true);
+    reply(&window,"javascript_enabled","0",false,false,false,7,true);
+    reply(&window,"ui_theme","dark",true,false,false,7,true);
+    reply(&window,"toolbar_auto_hide","0",true,false,false,7,true);
+    assert(!window.pages&&!window.rebuilds&&!window.themes);
+    window.CancelRestart();assert(window.pages==1&&window.reloads==1&&window.themes==1&&window.reveals==1);
+    window.CancelRestart();assert(window.pages==1&&window.rebuilds==1);++cases;
+  }
+  {
+    Window window;window.pending_restart_=72;
+    reply(&window,"page_zoom","0.9",false,false,false,7,true);
+    window.Exit(72);window.CancelRestart();
+    assert(!window.pages&&!window.reloads&&!window.rebuilds&&window.exit_code==72);++cases;
+  }
+  std::cout<<"Actual preference callback/methods: "<<cases<<" lifecycle/panel/defer/cancel/owner cases passed; Content/Views/WeakPtr boundaries mocked\n";
+}

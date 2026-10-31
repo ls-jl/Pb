@@ -1,0 +1,153 @@
+--- a/third_party/blink/renderer/modules/mediarecorder/BUILD.gn
++++ b/third_party/blink/renderer/modules/mediarecorder/BUILD.gn
+@@ -24,6 +24,8 @@
+     "key_frame_request_processor.h",
+     "media_recorder.cc",
+     "media_recorder.h",
++    "media_recorder_frame_adapter.cc",
++    "media_recorder_frame_adapter.h",
+     "media_recorder_encoder_wrapper.cc",
+     "media_recorder_encoder_wrapper.h",
+     "media_recorder_handler.cc",
+@@ -45,3 +47,16 @@
+     "//third_party/opus",
+   ]
+ }
++
++executable("pen_recorder_frame_tests") {
++  testonly = true
++  sources = [
++    "media_recorder_frame_adapter.cc",
++    "media_recorder_frame_adapter_unittest.cc",
++  ]
++  deps = [
++    "//base/test:test_support",
++    "//media",
++    "//testing/gtest",
++  ]
++}
+--- a/third_party/blink/renderer/modules/mediarecorder/video_track_recorder.cc
++++ b/third_party/blink/renderer/modules/mediarecorder/video_track_recorder.cc
+@@ -41,6 +41,7 @@
+ #include "third_party/blink/public/platform/web_graphics_context_3d_provider.h"
+ #include "third_party/blink/renderer/modules/mediarecorder/media_recorder_encoder_wrapper.h"
+ #include "third_party/blink/renderer/modules/mediarecorder/media_recorder_handler.h"
++#include "third_party/blink/renderer/modules/mediarecorder/media_recorder_frame_adapter.h"
+ #include "third_party/blink/renderer/modules/mediarecorder/track_recorder.h"
+ #include "third_party/blink/renderer/modules/mediastream/media_stream_video_track.h"
+ #include "third_party/blink/renderer/platform/graphics/web_graphics_context_3d_provider_util.h"
+@@ -478,6 +479,7 @@
+     return;
+   }
+ 
++  const gfx::Size output_size = video_frame->natural_size();
+   const bool is_format_supported =
+       (video_frame->HasMappableSharedImage() &&
+        video_frame->format() == media::PIXEL_FORMAT_NV12) ||
+@@ -490,6 +492,7 @@
+   if (!is_format_supported) {
+     frame = MaybeProvideEncodableFrame(std::move(frame));
+   }
++  frame = AdaptMediaRecorderFrame(std::move(frame), output_size, frame_pool_, frame_converter_);
+   if (frame && frame->format() == media::PIXEL_FORMAT_I420A &&
+       !CanEncodeAlphaChannel()) {
+     CHECK(!frame->HasMappableSharedImage());
+@@ -893,7 +896,7 @@
+   if (!encoder_) {
+     InitializeEncoder(bits_per_second_, allow_vea_encoder,
+                       video_frame->storage_type(),
+-                      video_frame->visible_rect().size());
++                      video_frame->natural_size());
+   }
+   if (encoder_) {
+     encoder_.AsyncCall(&Encoder::StartFrameEncode)
+--- /dev/null
++++ b/third_party/blink/renderer/modules/mediarecorder/media_recorder_frame_adapter.h
+@@ -0,0 +1,17 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++#ifndef THIRD_PARTY_BLINK_RENDERER_MODULES_MEDIARECORDER_MEDIA_RECORDER_FRAME_ADAPTER_H_
++#define THIRD_PARTY_BLINK_RENDERER_MODULES_MEDIARECORDER_MEDIA_RECORDER_FRAME_ADAPTER_H_
++#include "media/base/video_frame.h"
++#include "media/base/video_frame_converter.h"
++#include "media/base/video_frame_pool.h"
++
++namespace blink {
++// Run on the encoder sequence. Track adapters can express scaling only as
++// natural_size; the encoder must receive actual pixels at that output size.
++scoped_refptr<media::VideoFrame> AdaptMediaRecorderFrame(
++    scoped_refptr<media::VideoFrame>, const gfx::Size&,
++    media::VideoFramePool&, media::VideoFrameConverter&);
++}
++#endif
+--- /dev/null
++++ b/third_party/blink/renderer/modules/mediarecorder/media_recorder_frame_adapter.cc
+@@ -0,0 +1,26 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++#include "third_party/blink/renderer/modules/mediarecorder/media_recorder_frame_adapter.h"
++#include "media/base/video_util.h"
++
++namespace blink {
++scoped_refptr<media::VideoFrame> AdaptMediaRecorderFrame(
++    scoped_refptr<media::VideoFrame> frame, const gfx::Size& size,
++    media::VideoFramePool& pool, media::VideoFrameConverter& converter) {
++  if (!frame || size.IsEmpty()) return nullptr;
++  if (frame->visible_rect().size() == size) {
++    if (frame->natural_size() == size) return frame;
++    return media::VideoFrame::WrapVideoFrame(frame, frame->format(), frame->visible_rect(), size);
++  }
++  if (frame->HasMappableSharedImage()) frame = media::ConvertToMemoryMappedFrame(frame);
++  if (!frame || !frame->HasDirectCpuAccess()) return nullptr;
++  auto scaled = pool.CreateFrame(media::IsOpaque(frame->format()) ? media::PIXEL_FORMAT_I420 : media::PIXEL_FORMAT_I420A,
++      size, gfx::Rect(size), size, frame->timestamp());
++  if (!scaled || !converter.ConvertAndScale(*frame, *scaled).is_ok()) return nullptr;
++  scaled->set_color_space(frame->ColorSpace());
++  scaled->metadata().MergeMetadataFrom(frame->metadata());
++  scaled->metadata().ClearTextureFrameMetadata();
++  return scaled;
++}
++}
+--- /dev/null
++++ b/third_party/blink/renderer/modules/mediarecorder/media_recorder_frame_adapter_unittest.cc
+@@ -0,0 +1,38 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++#include "third_party/blink/renderer/modules/mediarecorder/media_recorder_frame_adapter.h"
++#include "base/test/test_suite.h"
++#include "testing/gtest/include/gtest/gtest.h"
++
++namespace blink {
++TEST(RecorderFrameAdapter, SameSizeDoesNotCopyOrAllocate) {
++  auto frame = media::VideoFrame::CreateColorFrame(gfx::Size(8, 8), 96, 128, 128, base::Microseconds(123));
++  ASSERT_TRUE(frame); media::VideoFramePool pool; media::VideoFrameConverter converter;
++  auto output = AdaptMediaRecorderFrame(frame, frame->natural_size(), pool, converter);
++  EXPECT_EQ(output.get(), frame.get());
++}
++TEST(RecorderFrameAdapter, MaterializesCropAndScaleInsteadOfOnlyReportingNaturalSize) {
++  auto frame = media::VideoFrame::CreateColorFrame(gfx::Size(8, 8), 0, 128, 128, base::Microseconds(123));
++  ASSERT_TRUE(frame);
++  for (int y = 2; y < 6; ++y)
++    for (int x = 2; x < 6; ++x) frame->writable_span(0)[y * frame->stride(0) + x] = 96;
++  auto wrapped = media::VideoFrame::WrapVideoFrame(frame, frame->format(), gfx::Rect(2, 2, 4, 4), gfx::Size(2, 2));
++  ASSERT_TRUE(wrapped); wrapped->metadata().frame_rate = 10;
++  media::VideoFramePool pool; media::VideoFrameConverter converter;
++  auto output = AdaptMediaRecorderFrame(wrapped, wrapped->natural_size(), pool, converter);
++  ASSERT_TRUE(output); EXPECT_NE(output.get(), wrapped.get());
++  EXPECT_EQ(output->visible_rect().width(), 2); EXPECT_EQ(output->visible_rect().height(), 2);
++  EXPECT_EQ(output->natural_size().width(), 2); EXPECT_EQ(output->natural_size().height(), 2);
++  EXPECT_EQ(output->timestamp(), base::Microseconds(123)); EXPECT_EQ(output->metadata().frame_rate, 10);
++  for (int y = 0; y < 2; ++y)
++    for (int x = 0; x < 2; ++x) EXPECT_EQ(output->GetVisiblePlaneData(0)[y * output->stride(0) + x], 96);
++}
++TEST(RecorderFrameAdapter, InvalidTargetDoesNotReturnAnUnscaledFrame) {
++  auto frame = media::VideoFrame::CreateColorFrame(gfx::Size(8, 8), 96, 128, 128, base::TimeDelta());
++  media::VideoFramePool pool; media::VideoFrameConverter converter;
++  EXPECT_FALSE(AdaptMediaRecorderFrame(frame, gfx::Size(), pool, converter));
++  EXPECT_FALSE(AdaptMediaRecorderFrame(nullptr, gfx::Size(4, 4), pool, converter));
++}
++}
++int main(int argc, char** argv) { base::TestSuite suite(argc, argv); return suite.Run(); }

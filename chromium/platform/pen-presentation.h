@@ -1,0 +1,59 @@
+/* SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative */
+#ifndef PEN_PRESENTATION_H
+#define PEN_PRESENTATION_H
+#include <stdbool.h>
+#include <stdint.h>
+#include <xf86drmMode.h>
+
+enum pen_presentation_source { PEN_PRESENTATION_ERROR = -1, PEN_PRESENTATION_SOFTWARE, PEN_PRESENTATION_DRM };
+
+struct pen_presentation_clock {
+    uint64_t reported_ns, kernel_ns, sequence;
+    uint64_t hardware_frames, software_frames, invalid_samples, old_samples, query_errors;
+    bool kernel_seen;
+};
+
+/* Metadata only: never changes a mode, CRTC or the physical refresh rate. */
+static inline int32_t pen_mode_refresh_millihz(const drmModeModeInfo *mode)
+{
+    if (mode->clock && mode->htotal && mode->vtotal) {
+        uint64_t numerator = (uint64_t)mode->clock * 1000000u;
+        uint64_t denominator = (uint64_t)mode->htotal * mode->vtotal;
+        if (mode->flags & DRM_MODE_FLAG_INTERLACE) numerator *= 2;
+        if (mode->flags & DRM_MODE_FLAG_DBLSCAN) denominator *= 2;
+        if (mode->vscan > 1) denominator *= mode->vscan;
+        uint64_t rate = (numerator + denominator / 2) / denominator;
+        if (rate >= 1000 && rate <= 1000000) return (int32_t)rate;
+    }
+    return mode->vrefresh >= 1 && mode->vrefresh <= 1000 ? (int32_t)mode->vrefresh * 1000 : 60000;
+}
+
+/* Caller guarantees kernel timestamps and now use CLOCK_MONOTONIC. Without
+ * that capability, queried is false and now stays in the compositor's clock.
+ * A failed query never changes the framebuffer's commit/release ownership. */
+static inline enum pen_presentation_source pen_presentation_select(
+    struct pen_presentation_clock *clock, bool queried, uint64_t sequence,
+    uint64_t timestamp, uint64_t now, uint64_t max_age, uint64_t not_before, uint64_t *selected)
+{
+    *selected = 0;
+    if (!now || now < clock->reported_ns) return PEN_PRESENTATION_ERROR;
+    bool valid = queried && timestamp && timestamp <= now && now - timestamp <= max_age;
+    if (valid && clock->kernel_seen) {
+        valid = sequence >= clock->sequence && timestamp >= clock->kernel_ns &&
+            ((sequence == clock->sequence) == (timestamp == clock->kernel_ns));
+    }
+    if (queried && !valid) ++clock->invalid_samples;
+    if (valid) {
+        clock->kernel_seen = true; clock->sequence = sequence; clock->kernel_ns = timestamp;
+        if (timestamp >= clock->reported_ns && timestamp >= not_before) {
+            clock->reported_ns = *selected = timestamp;
+            ++clock->hardware_frames;
+            return PEN_PRESENTATION_DRM;
+        }
+        ++clock->old_samples;
+    }
+    clock->reported_ns = *selected = now;
+    ++clock->software_frames;
+    return PEN_PRESENTATION_SOFTWARE;
+}
+#endif

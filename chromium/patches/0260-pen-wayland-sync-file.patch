@@ -1,0 +1,499 @@
+diff --git a/ui/ozone/platform/wayland/BUILD.gn b/ui/ozone/platform/wayland/BUILD.gn
+index 8e2d305163..cbdf5c6092 100644
+--- a/ui/ozone/platform/wayland/BUILD.gn
++++ b/ui/ozone/platform/wayland/BUILD.gn
+@@ -21,6 +21,20 @@ source_set("common") {
+   deps = [ "//ui/gfx" ]
+ }
+ 
++source_set("sync_file") {
++  sources = [
++    "host/wayland_sync_file.c",
++    "host/wayland_sync_file.h",
++  ]
++  # The raw_ptr plugin requires C++ types and cannot annotate this C queue.
++  # Keep the exception on this C-only target, never on the Wayland C++ code.
++  configs -= [ "//build/config/clang:find_bad_constructs" ]
++  deps = [
++    "//third_party/wayland:wayland_client",
++    "//third_party/wayland-protocols:linux_explicit_synchronization_protocol",
++  ]
++}
++
+ source_set("wayland") {
+   sources = [
+     "client_native_pixmap_factory_wayland.cc",
+@@ -265,6 +279,8 @@ source_set("wayland") {
+     "//third_party/wayland-protocols:keyboard_shortcuts_inhibit_protocol",
+     "//third_party/wayland-protocols:linux_dmabuf_protocol",
+     "//third_party/wayland-protocols:linux_drm_syncobj_protocol",
++    "//third_party/wayland-protocols:linux_explicit_synchronization_protocol",
++    ":sync_file",
+     "//third_party/wayland-protocols:org_kde_kwin_appmenu",
+     "//third_party/wayland-protocols:org_kde_kwin_idle",
+     "//third_party/wayland-protocols:pointer_constraints_protocol",
+diff --git a/ui/ozone/platform/wayland/common/wayland_object.cc b/ui/ozone/platform/wayland/common/wayland_object.cc
+index e29910a05b..5520f3f0e8 100644
+--- a/ui/ozone/platform/wayland/common/wayland_object.cc
++++ b/ui/ozone/platform/wayland/common/wayland_object.cc
+@@ -18,6 +18,7 @@
+ #include <keyboard-shortcuts-inhibit-unstable-v1-client-protocol.h>
+ #include <linux-dmabuf-unstable-v1-client-protocol.h>
+ #include <linux-drm-syncobj-v1-client-protocol.h>
++#include <linux-explicit-synchronization-unstable-v1-client-protocol.h>
+ #include <overlay-prioritizer-client-protocol.h>
+ #include <pointer-constraints-unstable-v1-client-protocol.h>
+ #include <pointer-gestures-unstable-v1-client-protocol.h>
+@@ -188,6 +189,7 @@ IMPLEMENT_WAYLAND_OBJECT_TRAITS(wp_image_description_creator_params_v1)
+ IMPLEMENT_WAYLAND_OBJECT_TRAITS(wp_image_description_info_v1)
+ IMPLEMENT_WAYLAND_OBJECT_TRAITS(wp_image_description_v1)
+ IMPLEMENT_WAYLAND_OBJECT_TRAITS(wp_linux_drm_syncobj_manager_v1)
++IMPLEMENT_WAYLAND_OBJECT_TRAITS(zwp_linux_explicit_synchronization_v1)
+ IMPLEMENT_WAYLAND_OBJECT_TRAITS(wp_linux_drm_syncobj_surface_v1)
+ IMPLEMENT_WAYLAND_OBJECT_TRAITS(wp_linux_drm_syncobj_timeline_v1)
+ IMPLEMENT_WAYLAND_OBJECT_TRAITS(wp_presentation)
+diff --git a/ui/ozone/platform/wayland/host/wayland_buffer_backing.cc b/ui/ozone/platform/wayland/host/wayland_buffer_backing.cc
+index edb10389f1..603d561c99 100644
+--- a/ui/ozone/platform/wayland/host/wayland_buffer_backing.cc
++++ b/ui/ozone/platform/wayland/host/wayland_buffer_backing.cc
+@@ -22,7 +22,7 @@ WaylandBufferBacking::WaylandBufferBacking(const WaylandConnection* connection,
+ WaylandBufferBacking::~WaylandBufferBacking() = default;
+ 
+ bool WaylandBufferBacking::UseExplicitSyncRelease() const {
+-  return connection_->SupportsExplicitSync() &&
++  return (connection_->SupportsExplicitSync() || connection_->SupportsSyncFile()) &&
+          type() == BufferBackingType::kDmabuf;
+ }
+ 
+diff --git a/ui/ozone/platform/wayland/host/wayland_buffer_handle.cc b/ui/ozone/platform/wayland/host/wayland_buffer_handle.cc
+index b64fb84071..d349b5b897 100644
+--- a/ui/ozone/platform/wayland/host/wayland_buffer_handle.cc
++++ b/ui/ozone/platform/wayland/host/wayland_buffer_handle.cc
+@@ -22,6 +22,8 @@ WaylandBufferHandle::SyncMethod determine_sync_method(
+     case WaylandBufferBacking::BufferBackingType::kDmabuf:
+       if (backing->connection()->SupportsExplicitSync()) {
+         return WaylandBufferHandle::SyncMethod::kSyncobj;
++      } else if (backing->connection()->SupportsSyncFile()) {
++        return WaylandBufferHandle::SyncMethod::kSyncFile;
+       } else if (backing->connection()->UseImplicitSyncInterop()) {
+         return WaylandBufferHandle::SyncMethod::kDMAFence;
+       } else {
+@@ -72,6 +74,10 @@ void WaylandBufferHandle::OnExplicitRelease(WaylandSurface* requestor) {
+ 
+ void WaylandBufferHandle::OnWlBufferReleased(wl_buffer* wl_buff) {
+   DCHECK_EQ(wl_buff, wl_buffer_.get());
++  // The v1 protocol still sends this event; only its explicit release is
++  // authoritative for reuse and may carry an unfinished GPU fence.
++  if (sync_method_ == SyncMethod::kSyncFile)
++    return;
+   DCHECK(sync_method_ == SyncMethod::kDMAFence ||
+          sync_method_ == SyncMethod::kImplicit);
+   DCHECK_LE(released_callbacks_.size(), 1u);
+diff --git a/ui/ozone/platform/wayland/host/wayland_buffer_handle.h b/ui/ozone/platform/wayland/host/wayland_buffer_handle.h
+index 0b238fdca9..556c289034 100644
+--- a/ui/ozone/platform/wayland/host/wayland_buffer_handle.h
++++ b/ui/ozone/platform/wayland/host/wayland_buffer_handle.h
+@@ -33,6 +33,8 @@ class WaylandBufferHandle {
+     kSyncobj = 2,
+     // Using fence packaged in dmabuf, should not co-exist with kSyncObj
+     kDMAFence = 3,
++    // Per-commit sync_file acquire/release protocol (not a syncobj timeline).
++    kSyncFile = 4,
+   };
+ 
+   WaylandBufferHandle() = delete;
+diff --git a/ui/ozone/platform/wayland/host/wayland_buffer_manager_host.cc b/ui/ozone/platform/wayland/host/wayland_buffer_manager_host.cc
+index 0ab7f4e5e5..69925b62ab 100644
+--- a/ui/ozone/platform/wayland/host/wayland_buffer_manager_host.cc
++++ b/ui/ozone/platform/wayland/host/wayland_buffer_manager_host.cc
+@@ -110,7 +110,7 @@ bool WaylandBufferManagerHost::SupportsDmabuf() const {
+ }
+ 
+ bool WaylandBufferManagerHost::SupportsAcquireFence() const {
+-  return connection_->SupportsExplicitSync() ||
++  return connection_->SupportsExplicitSync() || connection_->SupportsSyncFile() ||
+          connection_->UseImplicitSyncInterop();
+ }
+ 
+diff --git a/ui/ozone/platform/wayland/host/wayland_connection.cc b/ui/ozone/platform/wayland/host/wayland_connection.cc
+index 4c44eaeebe..11bfce24a2 100644
+--- a/ui/ozone/platform/wayland/host/wayland_connection.cc
++++ b/ui/ozone/platform/wayland/host/wayland_connection.cc
+@@ -6,6 +6,7 @@
+ 
+ #include <content-type-v1-client-protocol.h>
+ #include <extended-drag-unstable-v1-client-protocol.h>
++#include <linux-explicit-synchronization-unstable-v1-client-protocol.h>
+ #include <presentation-time-client-protocol.h>
+ #include <xdg-shell-client-protocol.h>
+ 
+@@ -523,7 +524,7 @@ void WaylandConnection::DumpState(std::ostream& out) const {
+ }
+ 
+ bool WaylandConnection::UseImplicitSyncInterop() const {
+-  return !SupportsExplicitSync() &&
++  return !SupportsExplicitSync() && !SupportsSyncFile() &&
+          WaylandBufferManagerHost::SupportsImplicitSyncInterop();
+ }
+ 
+@@ -648,6 +649,12 @@ void WaylandConnection::HandleGlobal(wl_registry* registry,
+       LOG(ERROR) << "Failed to bind zcr_alpha_compositing_v1";
+       return;
+     }
++  } else if (!linux_explicit_synchronization_ &&
++             base::CommandLine::ForCurrentProcess()->HasSwitch("pen-wayland-sync-file") &&
++             UNSAFE_TODO(strcmp(interface, "zwp_linux_explicit_synchronization_v1")) == 0) {
++    linux_explicit_synchronization_ = wl::Bind<zwp_linux_explicit_synchronization_v1>(
++        registry, name, std::min(version, 2u));
++    LOG(INFO) << "Pen Wayland sync-file bound=" << !!linux_explicit_synchronization_;
+   } else if (!linux_drm_syncobj_manager_ &&
+              (UNSAFE_TODO(
+                   strcmp(interface, "wp_linux_drm_syncobj_manager_v1")) == 0)) {
+diff --git a/ui/ozone/platform/wayland/host/wayland_connection.h b/ui/ozone/platform/wayland/host/wayland_connection.h
+index 241a1e5ae9..b8e440913f 100644
+--- a/ui/ozone/platform/wayland/host/wayland_connection.h
++++ b/ui/ozone/platform/wayland/host/wayland_connection.h
+@@ -119,6 +119,10 @@ class WaylandConnection {
+     return linux_drm_syncobj_manager_.get();
+   }
+   bool SupportsExplicitSync() const { return !!linux_drm_syncobj_manager_v1(); }
++  zwp_linux_explicit_synchronization_v1* linux_explicit_synchronization_v1() const {
++    return linux_explicit_synchronization_.get();
++  }
++  bool SupportsSyncFile() const { return !!linux_explicit_synchronization_v1(); }
+   zxdg_decoration_manager_v1* xdg_decoration_manager_v1() const {
+     return xdg_decoration_manager_.get();
+   }
+@@ -422,6 +426,7 @@ class WaylandConnection {
+   wl::Object<zwp_text_input_manager_v3> text_input_manager_v3_;
+   bool enable_linux_drm_syncobj_for_testing_ = false;
+   wl::Object<wp_linux_drm_syncobj_manager_v1> linux_drm_syncobj_manager_;
++  wl::Object<zwp_linux_explicit_synchronization_v1> linux_explicit_synchronization_;
+   wl::Object<zxdg_decoration_manager_v1> xdg_decoration_manager_;
+   wl::Object<zcr_extended_drag_v1> extended_drag_v1_;
+   wl::Object<::xdg_toplevel_drag_manager_v1> xdg_toplevel_drag_manager_v1_;
+diff --git a/ui/ozone/platform/wayland/host/wayland_frame_manager.cc b/ui/ozone/platform/wayland/host/wayland_frame_manager.cc
+index e84a0c06b8..147f5d616b 100644
+--- a/ui/ozone/platform/wayland/host/wayland_frame_manager.cc
++++ b/ui/ozone/platform/wayland/host/wayland_frame_manager.cc
+@@ -501,6 +501,7 @@ std::optional<bool> WaylandFrameManager::ApplySurfaceConfigure(
+       case WaylandBufferHandle::SyncMethod::kNone:
+         break;
+       case WaylandBufferHandle::SyncMethod::kSyncobj:
++      case WaylandBufferHandle::SyncMethod::kSyncFile:
+         surface->RequestExplicitRelease(
+             base::BindOnce(&WaylandFrameManager::OnExplicitBufferRelease,
+                            weak_factory_.GetWeakPtr(), surface));
+diff --git a/ui/ozone/platform/wayland/host/wayland_surface.cc b/ui/ozone/platform/wayland/host/wayland_surface.cc
+index a8cac5a712..1b4ec5189a 100644
+--- a/ui/ozone/platform/wayland/host/wayland_surface.cc
++++ b/ui/ozone/platform/wayland/host/wayland_surface.cc
+@@ -49,6 +49,26 @@ namespace ui {
+ 
+ namespace {
+ 
++struct SyncFileRequest {
++  base::WeakPtr<WaylandSurface> surface;
++  base::WeakPtr<WaylandBufferHandle> buffer;
++  WaylandSurface::ExplicitReleaseCallback callback;
++};
++
++void ReleaseSyncFileRequest(void* opaque, int fence) {
++  std::unique_ptr<SyncFileRequest> request(static_cast<SyncFileRequest*>(opaque));
++  base::ScopedFD owned(fence);
++  if (!request->surface || !request->buffer)
++    return;
++  TRACE_EVENT_INSTANT("wayland", "Pen.SyncFileRelease", "buffer_id",
++                      request->buffer->id(), "fenced", owned.is_valid());
++  std::move(request->callback).Run(request->buffer->buffer(), std::move(owned));
++}
++
++void CancelSyncFileRequest(void* opaque) {
++  delete static_cast<SyncFileRequest*>(opaque);
++}
++
+ // Floating points may have a precision error as they may not correctly be
+ // represented in binary, but approximately. In order to mitigate that, round
+ // the value to a specified precision to ensure consistency when working with
+@@ -232,6 +252,7 @@ void WaylandSurface::set_acquire_fence(gfx::GpuFenceHandle acquire_fence) {
+   // must disallow clients to use explicit synchronization.
+   DCHECK(!apply_state_immediately_);
+   DCHECK(connection_->SupportsExplicitSync() ||
++         connection_->SupportsSyncFile() ||
+          connection_->UseImplicitSyncInterop());
+   if (!acquire_fence.is_null() &&
+       // linux-drm-syncobj explicit sync expects that a fence is always set,
+@@ -277,6 +298,7 @@ void WaylandSurface::UpdateBufferDamageRegion(const gfx::Rect& damage_px) {
+ 
+ void WaylandSurface::Commit(bool flush) {
+   wl_surface_commit(surface_.get());
++  wayland_sync_file_committed(sync_file_.get());
+   if (flush)
+     connection_->Flush();
+ 
+@@ -411,6 +433,31 @@ void WaylandSurface::EnsureAcquireTimeline() {
+   }
+ }
+ 
++bool WaylandSurface::SetSyncFileSync() {
++  if (!sync_file_) {
++    sync_file_.reset(wayland_sync_file_create(
++        connection_->linux_explicit_synchronization_v1(), surface_.get()));
++  }
++  if (!sync_file_ || !pending_state_.buffer || !next_explicit_release_request_)
++    return false;
++  auto request = std::make_unique<SyncFileRequest>();
++  request->surface = weak_factory_.GetWeakPtr();
++  request->buffer = pending_state_.buffer;
++  request->callback = std::move(next_explicit_release_request_);
++  static const wayland_sync_file_callbacks callbacks = {
++      &ReleaseSyncFileRequest, &CancelSyncFileRequest};
++  const int acquire = pending_state_.acquire_fence.is_null()
++                          ? -1 : pending_state_.acquire_fence.Peek();
++  if (!wayland_sync_file_prepare(sync_file_.get(), acquire, &callbacks, request.get())) {
++    PLOG(ERROR) << "Unable to prepare sync-file release";
++    return false;
++  }
++  request.release();
++  TRACE_EVENT_INSTANT("wayland", "Pen.SyncFilePrepare", "buffer_id",
++                      pending_state_.buffer_id, "pending", wayland_sync_file_pending(sync_file_.get()));
++  return true;
++}
++
+ std::optional<bool> WaylandSurface::SetExplicitSync() {
+   if (!connection_->linux_drm_syncobj_manager_v1()) {
+     NOTIMPLEMENTED_LOG_ONCE();
+@@ -506,6 +553,13 @@ std::optional<bool> WaylandSurface::ApplyPendingState() {
+   if (pending_state_.buffer_id != state_.buffer_id) {
+     if (pending_state_.buffer) {
+       switch (pending_state_.sync_method) {
++        case WaylandBufferHandle::SyncMethod::kSyncFile:
++          if (!SetSyncFileSync()) {
++            AttachBuffer(nullptr);
++            pending_state_.damage_px.clear();
++            return std::nullopt;
++          }
++          break;
+         case WaylandBufferHandle::SyncMethod::kSyncobj:
+           // We need to try setting explicit sync first so that we don't attach
+           // the buffer if there is a failure when setting explicit sync.
+diff --git a/ui/ozone/platform/wayland/host/wayland_surface.h b/ui/ozone/platform/wayland/host/wayland_surface.h
+index 05a27d1ab7..03f4508a6a 100644
+--- a/ui/ozone/platform/wayland/host/wayland_surface.h
++++ b/ui/ozone/platform/wayland/host/wayland_surface.h
+@@ -27,6 +27,7 @@
+ #include "ui/gfx/overlay_transform.h"
+ #include "ui/ozone/platform/wayland/common/wayland_object.h"
+ #include "ui/ozone/platform/wayland/host/wayland_buffer_handle.h"
++#include "ui/ozone/platform/wayland/host/wayland_sync_file.h"
+ 
+ struct wp_content_type_v1;
+ struct wp_fractional_scale_v1;
+@@ -324,6 +325,7 @@ class WaylandSurface {
+   // Returns whether explicit sync was set, or std::nullopt if there was some
+   // failure in setting explicit sync.
+   std::optional<bool> SetExplicitSync();
++  bool SetSyncFileSync();
+   void OnFenceAvailable(uint32_t buffer_id,
+                         ExplicitReleaseCallback callback,
+                         base::ScopedFD fd);
+@@ -357,6 +359,8 @@ class WaylandSurface {
+   wl::Object<wp_viewport> viewport_;
+   wl::Object<zcr_blending_v1> blending_;
+   wl::Object<wp_linux_drm_syncobj_surface_v1> surface_sync_;
++  std::unique_ptr<wayland_sync_file_surface, decltype(&wayland_sync_file_destroy)>
++      sync_file_{nullptr, &wayland_sync_file_destroy};
+   std::unique_ptr<WaylandSyncobjAcquireTimeline> acquire_timeline_;
+   wl::Object<overlay_prioritized_surface> overlay_priority_surface_;
+   wl::Object<wp_content_type_v1> content_type_;
+diff --git a/ui/ozone/platform/wayland/host/wayland_sync_file.c b/ui/ozone/platform/wayland/host/wayland_sync_file.c
+new file mode 100644
+index 0000000000..e90e9e4035
+--- /dev/null
++++ b/ui/ozone/platform/wayland/host/wayland_sync_file.c
+@@ -0,0 +1,138 @@
++/* Copyright 2026 The Chromium Authors
++ * Use of this source code is governed by a BSD-style license that can be
++ * found in the LICENSE file.
++ */
++#include "ui/ozone/platform/wayland/host/wayland_sync_file.h"
++
++#include <errno.h>
++#include <stdlib.h>
++#include <unistd.h>
++#include <linux-explicit-synchronization-unstable-v1-client-protocol.h>
++
++struct release {
++  struct release* next;
++  struct wayland_sync_file_surface* owner;
++  struct zwp_linux_buffer_release_v1* proxy;
++  struct wayland_sync_file_callbacks callbacks;
++  void* data;
++};
++struct wayland_sync_file_surface {
++  struct zwp_linux_surface_synchronization_v1* proxy;
++  struct release* releases;
++  size_t count;
++  bool prepared;
++  bool destroying;
++};
++
++static void complete(struct release* release,
++                     struct zwp_linux_buffer_release_v1* proxy,
++                     int fence_fd) {
++  struct wayland_sync_file_surface* owner = release->owner;
++  struct release** link = &owner->releases;
++  while (*link && *link != release)
++    link = &(*link)->next;
++  if (!*link || release->proxy != proxy) {
++    if (fence_fd >= 0)
++      close(fence_fd);
++    return;
++  }
++  *link = release->next;
++  --owner->count;
++  struct wayland_sync_file_callbacks callbacks = release->callbacks;
++  void* data = release->data;
++  zwp_linux_buffer_release_v1_destroy(proxy);
++  free(release);
++  /* The callback may destroy owner: do not access it afterwards. */
++  callbacks.released(data, fence_fd);
++}
++static void fenced(void* data,
++                   struct zwp_linux_buffer_release_v1* proxy,
++                   int32_t fd) {
++  complete(data, proxy, fd);
++}
++static void immediate(void* data, struct zwp_linux_buffer_release_v1* proxy) {
++  complete(data, proxy, -1);
++}
++
++struct wayland_sync_file_surface* wayland_sync_file_create(
++    struct zwp_linux_explicit_synchronization_v1* manager,
++    struct wl_surface* surface) {
++  if (!manager || !surface) {
++    errno = EINVAL;
++    return NULL;
++  }
++  struct wayland_sync_file_surface* result = calloc(1, sizeof(*result));
++  if (!result)
++    return NULL;
++  result->proxy = zwp_linux_explicit_synchronization_v1_get_synchronization(manager, surface);
++  if (!result->proxy) {
++    free(result);
++    return NULL;
++  }
++  return result;
++}
++
++bool wayland_sync_file_prepare(struct wayland_sync_file_surface* surface,
++                               int acquire_fd,
++                               const struct wayland_sync_file_callbacks* callbacks,
++                               void* data) {
++  if (!surface || surface->destroying || surface->prepared || acquire_fd < -1 ||
++      !callbacks || !callbacks->released || !callbacks->cancelled) {
++    errno = EINVAL;
++    return false;
++  }
++  if (surface->count >= 32) {
++    errno = EBUSY;
++    return false;
++  }
++  struct release* release = calloc(1, sizeof(*release));
++  if (!release)
++    return false;
++  release->proxy = zwp_linux_surface_synchronization_v1_get_release(surface->proxy);
++  if (!release->proxy) {
++    free(release);
++    return false;
++  }
++  static const struct zwp_linux_buffer_release_v1_listener listener = {
++      .fenced_release = fenced, .immediate_release = immediate};
++  if (zwp_linux_buffer_release_v1_add_listener(release->proxy, &listener, release)) {
++    zwp_linux_buffer_release_v1_destroy(release->proxy);
++    free(release);
++    return false;
++  }
++  release->owner = surface;
++  release->callbacks = *callbacks;
++  release->data = data;
++  release->next = surface->releases;
++  surface->releases = release;
++  ++surface->count;
++  surface->prepared = true;
++  if (acquire_fd >= 0)
++    zwp_linux_surface_synchronization_v1_set_acquire_fence(surface->proxy, acquire_fd);
++  return true;
++}
++
++void wayland_sync_file_committed(struct wayland_sync_file_surface* surface) {
++  if (surface)
++    surface->prepared = false;
++}
++size_t wayland_sync_file_pending(const struct wayland_sync_file_surface* surface) {
++  return surface ? surface->count : 0;
++}
++void wayland_sync_file_destroy(struct wayland_sync_file_surface* surface) {
++  if (!surface || surface->destroying)
++    return;
++  surface->destroying = true;
++  while (surface->releases) {
++    struct release* release = surface->releases;
++    surface->releases = release->next;
++    --surface->count;
++    struct wayland_sync_file_callbacks callbacks = release->callbacks;
++    void* data = release->data;
++    zwp_linux_buffer_release_v1_destroy(release->proxy);
++    free(release);
++    callbacks.cancelled(data);
++  }
++  zwp_linux_surface_synchronization_v1_destroy(surface->proxy);
++  free(surface);
++}
+diff --git a/ui/ozone/platform/wayland/host/wayland_sync_file.h b/ui/ozone/platform/wayland/host/wayland_sync_file.h
+new file mode 100644
+index 0000000000..40a9a0a7b9
+--- /dev/null
++++ b/ui/ozone/platform/wayland/host/wayland_sync_file.h
+@@ -0,0 +1,41 @@
++/* Copyright 2026 The Chromium Authors
++ * Use of this source code is governed by a BSD-style license that can be
++ * found in the LICENSE file.
++ */
++#ifndef UI_OZONE_PLATFORM_WAYLAND_HOST_WAYLAND_SYNC_FILE_H_
++#define UI_OZONE_PLATFORM_WAYLAND_HOST_WAYLAND_SYNC_FILE_H_
++
++#include <stdbool.h>
++#include <stddef.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++struct wl_surface;
++struct zwp_linux_explicit_synchronization_v1;
++struct wayland_sync_file_surface;
++struct wayland_sync_file_callbacks {
++  /* Takes ownership of fence_fd; -1 means an actual immediate_release event. */
++  void (*released)(void* data, int fence_fd);
++  /* Frees data without claiming that the compositor released a buffer. */
++  void (*cancelled)(void* data);
++};
++
++struct wayland_sync_file_surface* wayland_sync_file_create(
++    struct zwp_linux_explicit_synchronization_v1* manager,
++    struct wl_surface* surface);
++/* Success owns data; failure leaves data and borrowed acquire_fd with caller.
++ * Call only for a new DMA-BUF attachment and before wl_surface.commit. */
++bool wayland_sync_file_prepare(struct wayland_sync_file_surface* surface,
++                               int acquire_fd,
++                               const struct wayland_sync_file_callbacks* callbacks,
++                               void* data);
++void wayland_sync_file_committed(struct wayland_sync_file_surface* surface);
++size_t wayland_sync_file_pending(const struct wayland_sync_file_surface* surface);
++void wayland_sync_file_destroy(struct wayland_sync_file_surface* surface);
++
++#ifdef __cplusplus
++}
++#endif
++#endif

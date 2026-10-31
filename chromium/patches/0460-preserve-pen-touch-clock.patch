@@ -1,0 +1,317 @@
+diff --git a/ui/ozone/platform/wayland/BUILD.gn b/ui/ozone/platform/wayland/BUILD.gn
+index cbdf5c6..96a532e 100644
+--- a/ui/ozone/platform/wayland/BUILD.gn
++++ b/ui/ozone/platform/wayland/BUILD.gn
+@@ -183,6 +183,7 @@ source_set("wayland") {
+     "host/wayland_toplevel_window.h",
+     "host/wayland_touch.cc",
+     "host/wayland_touch.h",
++    "host/pen_touch_clock.h",
+     "host/wayland_window.cc",
+     "host/wayland_window.h",
+     "host/wayland_window_drag_controller.cc",
+diff --git a/ui/ozone/platform/wayland/host/pen_touch_clock.h b/ui/ozone/platform/wayland/host/pen_touch_clock.h
+new file mode 100644
+index 0000000..79965de
+--- /dev/null
++++ b/ui/ozone/platform/wayland/host/pen_touch_clock.h
+@@ -0,0 +1,100 @@
++// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
++#ifndef UI_OZONE_PLATFORM_WAYLAND_HOST_PEN_TOUCH_CLOCK_H_
++#define UI_OZONE_PLATFORM_WAYLAND_HOST_PEN_TOUCH_CLOCK_H_
++
++#include <algorithm>
++#include <array>
++#include <cstdint>
++
++namespace ui {
++
++// Only for the owned Pen compositor's CLOCK_MONOTONIC, positive-contact protocol.
++class PenTouchClock {
++ public:
++  enum class Phase { kDown, kMove, kUp };
++  struct Result {
++    bool accepted = false;
++    bool cancel = false;
++    int64_t time_us = 0;
++  };
++
++  Result Event(Phase phase, int32_t id, uint32_t milliseconds,
++               int64_t now_us, bool valid_target_and_clock) {
++    auto contact = std::find(contacts_.begin(), contacts_.end(), id);
++    if (phase == Phase::kDown) {
++      auto free = std::find(contacts_.begin(), contacts_.end(), 0);
++      if (id <= 0 || contact != contacts_.end() || free == contacts_.end())
++        return Reject(true);
++      *free = id;
++      contact = free;
++    } else if (id <= 0 || contact == contacts_.end()) {
++      return Reject(true);
++    }
++
++    if (blocked_) {
++      if (phase == Phase::kUp)
++        *contact = 0;
++      RecoverReleased();
++      return {};
++    }
++
++    int64_t resolved = 0;
++    if (!valid_target_and_clock || !Decode(milliseconds, now_us, &resolved)) {
++      if (phase == Phase::kUp)
++        *contact = 0;
++      Result result = Reject(false);
++      RecoverReleased();
++      return result;
++    }
++    if (phase == Phase::kUp)
++      *contact = 0;
++    last_event_us_ = resolved;
++    return {true, false, resolved};
++  }
++
++  void Cancel() {
++    contacts_.fill(0);
++    blocked_ = hard_blocked_ = false;
++    // A protocol cancel does not change the monotonic clock epoch.
++  }
++
++ private:
++  bool Decode(uint32_t milliseconds, int64_t now_us, int64_t* result) {
++    if (now_us <= 0 || now_us < last_now_us_)
++      return false;
++    last_now_us_ = now_us;
++    int64_t now_ms = now_us / 1000;
++    uint32_t age_ms = static_cast<uint32_t>(now_ms) - milliseconds;
++    // Reconstruct only the most recent wrap; never guess a future/domain time.
++    if (age_ms > 10000 || age_ms > static_cast<uint64_t>(now_ms))
++      return false;
++    int64_t event_us = (now_ms - age_ms) * 1000;
++    if (event_us <= 0 || event_us < last_event_us_)
++      return false;
++    *result = event_us;
++    return true;
++  }
++
++  Result Reject(bool hard) {
++    bool cancel = !blocked_;
++    blocked_ = true;
++    hard_blocked_ |= hard;
++    return {false, cancel, 0};
++  }
++
++  void RecoverReleased() {
++    if (!hard_blocked_ &&
++        std::all_of(contacts_.begin(), contacts_.end(),
++                    [](int32_t id) { return id == 0; }))
++      blocked_ = false;
++  }
++
++  std::array<int32_t, 10> contacts_{};
++  int64_t last_now_us_ = 0;
++  int64_t last_event_us_ = 0;
++  bool blocked_ = false;
++  bool hard_blocked_ = false;
++};
++
++}  // namespace ui
++#endif
+diff --git a/ui/ozone/platform/wayland/host/wayland_event_source.cc b/ui/ozone/platform/wayland/host/wayland_event_source.cc
+index 6f4238a..b0a5c6d 100644
+--- a/ui/ozone/platform/wayland/host/wayland_event_source.cc
++++ b/ui/ozone/platform/wayland/host/wayland_event_source.cc
+@@ -12,6 +12,7 @@
+ #include <tuple>
+ 
+ #include "base/check.h"
++#include "base/command_line.h"
+ #include "base/functional/bind.h"
+ #include "base/functional/callback_helpers.h"
+ #include "base/logging.h"
+@@ -809,11 +810,15 @@ void WaylandEventSource::OnTouchMotionEvent(
+ }
+ 
+ void WaylandEventSource::OnTouchCancelEvent() {
++  const bool pen_runtime =
++      base::CommandLine::ForCurrentProcess()->HasSwitch("pen-runtime");
++  if (pen_runtime)
++    touch_frames_.clear();
+   // Some compositors emit a TouchCancel event when a drag'n drop
+   // session is started on the server, eg Exo.
+   // On Chrome, this event would actually abort the whole drag'n drop
+   // session on the client side.
+-  if (connection_->IsDragInProgress()) {
++  if (connection_->IsDragInProgress() && !pen_runtime) {
+     return;
+   }
+ 
+diff --git a/ui/ozone/platform/wayland/host/wayland_touch.cc b/ui/ozone/platform/wayland/host/wayland_touch.cc
+index 5f6357e..ffd6cb8 100644
+--- a/ui/ozone/platform/wayland/host/wayland_touch.cc
++++ b/ui/ozone/platform/wayland/host/wayland_touch.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "ui/ozone/platform/wayland/host/wayland_touch.h"
+ 
++#include "base/command_line.h"
+ #include "base/logging.h"
+ #include "base/notimplemented.h"
+ #include "base/time/time.h"
+@@ -31,7 +32,8 @@ wl::EventDispatchPolicy GetEventDispatchPolicy() {
+ WaylandTouch::WaylandTouch(wl_touch* touch,
+                            WaylandConnection* connection,
+                            Delegate* delegate)
+-    : obj_(touch), connection_(connection), delegate_(delegate) {
++    : obj_(touch), connection_(connection), delegate_(delegate),
++      pen_runtime_(base::CommandLine::ForCurrentProcess()->HasSwitch("pen-runtime")) {
+   static constexpr wl_touch_listener kTouchListener = {
+       .down = &OnTouchDown,
+       .up = &OnTouchUp,
+@@ -49,6 +51,27 @@ WaylandTouch::~WaylandTouch() {
+   delegate_->OnTouchCancelEvent();
+ }
+ 
++std::optional<base::TimeTicks> WaylandTouch::TouchTime(
++    PenTouchClock::Phase phase, PointerId id, uint32_t milliseconds,
++    bool target_valid) {
++  if (!pen_runtime_)
++    return wl::EventMillisecondsToTimeTicks(milliseconds);
++  auto result = pen_clock_.Event(
++      phase, id, milliseconds, base::TimeTicks::Now().since_origin().InMicroseconds(),
++      target_valid && base::TimeTicks::GetClock() ==
++                          base::TimeTicks::Clock::LINUX_CLOCK_MONOTONIC);
++  if (result.cancel) {
++    delegate_->OnTouchCancelEvent();
++    if (!pen_clock_error_logged_) {
++      LOG(WARNING) << "Pen touch event rejected; contacts cancelled";
++      pen_clock_error_logged_ = true;
++    }
++  }
++  if (!result.accepted)
++    return std::nullopt;
++  return base::TimeTicks() + base::Microseconds(result.time_us);
++}
++
+ // static
+ void WaylandTouch::OnTouchDown(void* data,
+                                wl_touch* touch,
+@@ -58,23 +81,32 @@ void WaylandTouch::OnTouchDown(void* data,
+                                int32_t id,
+                                wl_fixed_t x,
+                                wl_fixed_t y) {
+-  if (!surface)
+-    return;
+-
+   auto* self = static_cast<WaylandTouch*>(data);
+   DCHECK(self);
+ 
++  if (!surface) {
++    if (self->pen_runtime_)
++      self->TouchTime(PenTouchClock::Phase::kDown, id, time, false);
++    return;
++  }
++
+   self->connection_->serial_tracker().UpdateSerial(wl::SerialType::kTouchPress,
+                                                    serial);
+ 
+   WaylandWindow* window = wl::RootWindowFromWlSurface(surface);
+   if (!window) {
++    if (self->pen_runtime_)
++      self->TouchTime(PenTouchClock::Phase::kDown, id, time, false);
+     return;
+   }
+ 
++  auto timestamp = self->TouchTime(PenTouchClock::Phase::kDown, id, time, true);
++  if (!timestamp)
++    return;
++
+   self->delegate_->OnTouchPressEvent(
+       window, gfx::PointF(wl_fixed_to_double(x), wl_fixed_to_double(y)),
+-      wl::EventMillisecondsToTimeTicks(time), id, GetEventDispatchPolicy());
++      *timestamp, id, GetEventDispatchPolicy());
+ }
+ 
+ // static
+@@ -86,7 +118,11 @@ void WaylandTouch::OnTouchUp(void* data,
+   auto* self = static_cast<WaylandTouch*>(data);
+   DCHECK(self);
+ 
+-  self->delegate_->OnTouchReleaseEvent(wl::EventMillisecondsToTimeTicks(time),
++  auto timestamp = self->TouchTime(PenTouchClock::Phase::kUp, id, time,
++                                 self->delegate_->GetTouchTarget(id) != nullptr);
++  if (!timestamp)
++    return;
++  self->delegate_->OnTouchReleaseEvent(*timestamp,
+                                        id, GetEventDispatchPolicy(),
+                                        /*is_synthesized=*/false);
+ }
+@@ -103,12 +139,19 @@ void WaylandTouch::OnTouchMotion(void* data,
+ 
+   const WaylandWindow* target = self->delegate_->GetTouchTarget(id);
+   if (!target) {
+-    LOG(WARNING) << "Touch event fired with wrong id";
++    if (self->pen_runtime_)
++      self->TouchTime(PenTouchClock::Phase::kMove, id, time, false);
++    else
++      LOG(WARNING) << "Touch event fired with wrong id";
+     return;
+   }
++
++  auto timestamp = self->TouchTime(PenTouchClock::Phase::kMove, id, time, true);
++  if (!timestamp)
++    return;
+   self->delegate_->OnTouchMotionEvent(
+       gfx::PointF(wl_fixed_to_double(x), wl_fixed_to_double(y)),
+-      wl::EventMillisecondsToTimeTicks(time), id, GetEventDispatchPolicy(),
++      *timestamp, id, GetEventDispatchPolicy(),
+       /*is_synthesized=*/false);
+ }
+ 
+@@ -134,6 +177,7 @@ void WaylandTouch::OnTouchCancel(void* data, wl_touch* touch) {
+   auto* self = static_cast<WaylandTouch*>(data);
+   DCHECK(self);
+ 
++  self->pen_clock_.Cancel();
+   self->delegate_->OnTouchCancelEvent();
+ }
+ 
+diff --git a/ui/ozone/platform/wayland/host/wayland_touch.h b/ui/ozone/platform/wayland/host/wayland_touch.h
+index 487a2db..75840c9 100644
+--- a/ui/ozone/platform/wayland/host/wayland_touch.h
++++ b/ui/ozone/platform/wayland/host/wayland_touch.h
+@@ -5,12 +5,14 @@
+ #ifndef UI_OZONE_PLATFORM_WAYLAND_HOST_WAYLAND_TOUCH_H_
+ #define UI_OZONE_PLATFORM_WAYLAND_HOST_WAYLAND_TOUCH_H_
+ 
++#include <optional>
+ #include <vector>
+ 
+ #include "base/memory/raw_ptr.h"
+ #include "base/time/time.h"
+ #include "ui/events/pointer_details.h"
+ #include "ui/ozone/platform/wayland/common/wayland_object.h"
++#include "ui/ozone/platform/wayland/host/pen_touch_clock.h"
+ 
+ namespace gfx {
+ class PointF;
+@@ -41,6 +43,10 @@ class WaylandTouch {
+   uint32_t id() const { return obj_.id(); }
+ 
+  private:
++  std::optional<base::TimeTicks> TouchTime(PenTouchClock::Phase phase,
++                                         PointerId id,
++                                         uint32_t milliseconds,
++                                         bool target_valid);
+   // wl_touch_listener callbacks:
+   static void OnTouchDown(void* data,
+                           wl_touch* touch,
+@@ -77,6 +83,9 @@ class WaylandTouch {
+   wl::Object<wl_touch> obj_;
+   const raw_ptr<WaylandConnection> connection_;
+   const raw_ptr<Delegate> delegate_;
++  const bool pen_runtime_;
++  PenTouchClock pen_clock_;
++  bool pen_clock_error_logged_ = false;
+ };
+ 
+ class WaylandTouch::Delegate {

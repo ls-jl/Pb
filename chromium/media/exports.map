@@ -1,0 +1,4 @@
+PEN_MPP_1.0 {
+  global: pen_mpp_*;
+  local: *;
+};

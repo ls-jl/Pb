@@ -1,0 +1,183 @@
+diff --git a/drivers/gpu/arm/bifrost/Kbuild b/drivers/gpu/arm/bifrost/Kbuild
+index 40765d5..d30082e 100644
+--- a/drivers/gpu/arm/bifrost/Kbuild
++++ b/drivers/gpu/arm/bifrost/Kbuild
+@@ -196,6 +196,9 @@ endif
+ ifeq ($(PEN_MALI_OWNED_FENCE),1)
+ bifrost_kbase-y += pen_mali_fence.o pen_mali_fence_release.o
+ endif
++ifeq ($(PEN_MALI_OWNED_CONTEXT_DRAIN),1)
++bifrost_kbase-y += pen_mali_context_drain.o
++endif
+ 
+ bifrost_kbase-$(CONFIG_DEBUG_FS) += mali_kbase_pbha_debugfs.o
+ 
+diff --git a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_hw.c b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_hw.c
+index 99e6d9c..310fd8f 100644
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_hw.c
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_hw.c
+@@ -36,6 +36,9 @@
+ #ifdef PEN_GPU_STOCK_CONTEXT_CANCEL
+ #include "pen_mali_context.h"
+ #endif
++#ifdef PEN_GPU_STOCK_CONTEXT_DRAIN
++#include "pen_mali_context_drain.h"
++#endif
+ #ifdef PEN_GPU_STOCK_COUNTER_DRAIN
+ #include "pen_mali_counter.h"
+ #endif
+@@ -1119,10 +1122,16 @@ static void kbasep_reset_quiesce(struct kbase_device *kbdev)
+ 	}
+ 	spin_unlock_irqrestore(&kbdev->hwaccess_lock, flags);
+ 	mutex_unlock(&kbdev->pm.lock);
++#ifdef PEN_GPU_STOCK_CONTEXT_DRAIN
++	if (!error)
++		error = pen_mali_context_drain_all(kbdev);
++	dev_err(kbdev->dev, "GPU physically off; software context drain=%d; PM/reset leases retained\n", error);
++#else
+ 	/* Completion workers, global counter/PM teardown and resource owners are
+ 	 * separate from ring removal; keep this reset's pin and active lease.
+ 	 */
+ 	dev_err(kbdev->dev, "GPU physically off; ring retirement=%d, context completion pending\n", error);
++#endif
+ }
+ 
+ static void kbasep_reset_failed(struct kbase_device *kbdev, int error)
+diff --git a/drivers/gpu/arm/bifrost/context/backend/mali_kbase_context_jm.c b/drivers/gpu/arm/bifrost/context/backend/mali_kbase_context_jm.c
+index 6d01195..0844e05 100644
+--- a/drivers/gpu/arm/bifrost/context/backend/mali_kbase_context_jm.c
++++ b/drivers/gpu/arm/bifrost/context/backend/mali_kbase_context_jm.c
+@@ -35,6 +35,9 @@
+ #ifdef PEN_GPU_STOCK_CONTEXT_CANCEL
+ #include "pen_mali_context.h"
+ #endif
++#ifdef PEN_GPU_STOCK_CONTEXT_DRAIN
++#include "pen_mali_context_drain.h"
++#endif
+ 
+ #if IS_ENABLED(CONFIG_DEBUG_FS)
+ #include <mali_kbase_debug_mem_view.h>
+@@ -205,6 +208,13 @@ struct kbase_context *kbase_create_context(struct kbase_device *kbdev,
+ 	kctx->kbdev = kbdev;
+ #ifdef PEN_GPU_STOCK_CONTEXT_CANCEL
+ 	pen_mali_context_init(kctx);
++#endif
++#ifdef PEN_GPU_STOCK_CONTEXT_DRAIN
++	if (pen_mali_context_track_begin(kctx)) {
++		pen_mali_context_term(kctx);
++		vfree(kctx);
++		return NULL;
++	}
+ #endif
+ 	kctx->api_version = api_version;
+ 	kctx->filp = filp;
+@@ -237,7 +247,13 @@ struct kbase_context *kbase_create_context(struct kbase_device *kbdev,
+ 		}
+ 	}
+ 
+-#ifdef PEN_GPU_STOCK_CONTEXT_CANCEL
++#ifdef PEN_GPU_STOCK_CONTEXT_DRAIN
++	if (pen_mali_context_publish_checked(kctx)) {
++		/* Full init completed, so use the full PM-aware close path. */
++		kbase_destroy_context(kctx);
++		return NULL;
++	}
++#elif defined(PEN_GPU_STOCK_CONTEXT_CANCEL)
+ 	pen_mali_context_publish(kctx);
+ #endif
+ 	return kctx;
+@@ -250,6 +266,9 @@ void kbase_destroy_context(struct kbase_context *kctx)
+ #ifdef PEN_GPU_STOCK_CONTEXT_CLOSE
+ 	bool logical_pm;
+ #endif
++#ifdef PEN_GPU_STOCK_CONTEXT_DRAIN
++	bool drain_close;
++#endif
+ 
+ 	if (WARN_ON(!kctx))
+ 		return;
+@@ -260,6 +279,9 @@ void kbase_destroy_context(struct kbase_context *kctx)
+ #ifdef PEN_GPU_STOCK_CONTEXT_CANCEL
+ 	pen_mali_context_begin_destroy(kctx);
+ #endif
++#ifdef PEN_GPU_STOCK_CONTEXT_DRAIN
++	drain_close = kctx->pen_context_close_counted;
++#endif
+ 
+ 	/* Context termination could happen whilst the system suspend of
+ 	 * the GPU device is ongoing or has completed. It has been seen on
+@@ -293,5 +315,10 @@ void kbase_destroy_context(struct kbase_context *kctx)
+ #else
+ 	kbase_pm_context_idle(kbdev);
+ #endif
++#ifdef PEN_GPU_STOCK_CONTEXT_DRAIN
++	/* kctx was freed by term_partial; only the saved device/lease remain. */
++	if (drain_close)
++		pen_mali_context_close_end(kbdev);
++#endif
+ }
+ KBASE_EXPORT_SYMBOL(kbase_destroy_context);
+diff --git a/drivers/gpu/arm/bifrost/device/mali_kbase_device.c b/drivers/gpu/arm/bifrost/device/mali_kbase_device.c
+index 30da525..c39518b 100644
+--- a/drivers/gpu/arm/bifrost/device/mali_kbase_device.c
++++ b/drivers/gpu/arm/bifrost/device/mali_kbase_device.c
+@@ -33,6 +33,9 @@
+ #include <linux/oom.h>
+ 
+ #include <mali_kbase.h>
++#ifdef PEN_GPU_STOCK_CONTEXT_DRAIN
++#include "pen_mali_context_drain.h"
++#endif
+ #include <mali_kbase_defs.h>
+ #include <mali_kbase_hwaccess_instr.h>
+ #include <mali_kbase_hw.h>
+@@ -311,6 +314,9 @@ int kbase_device_misc_init(struct kbase_device * const kbdev)
+ 
+ 	mutex_init(&kbdev->kctx_list_lock);
+ 	INIT_LIST_HEAD(&kbdev->kctx_list);
++#ifdef PEN_GPU_STOCK_CONTEXT_DRAIN
++	pen_mali_context_device_init(kbdev);
++#endif
+ 
+ 	dev_dbg(kbdev->dev, "Registering mali_oom_notifier_handlern");
+ 	kbdev->oom_notifier_block.notifier_call = mali_oom_notifier_handler;
+@@ -345,6 +351,11 @@ void kbase_device_misc_term(struct kbase_device *kbdev)
+ 	KBASE_DEBUG_ASSERT(kbdev);
+ 
+ 	WARN_ON(!list_empty(&kbdev->kctx_list));
++#ifdef PEN_GPU_STOCK_CONTEXT_DRAIN
++	WARN_ON(!list_empty(&kbdev->pen_contexts));
++	WARN_ON(atomic_read(&kbdev->pen_context_pending));
++	WARN_ON(atomic_read(&kbdev->pen_context_closing));
++#endif
+ 
+ #if KBASE_KTRACE_ENABLE
+ 	kbase_debug_assert_register_hook(NULL, NULL);
+diff --git a/drivers/gpu/arm/bifrost/mali_kbase_defs.h b/drivers/gpu/arm/bifrost/mali_kbase_defs.h
+index dafa774..c268fc7 100755
+--- a/drivers/gpu/arm/bifrost/mali_kbase_defs.h
++++ b/drivers/gpu/arm/bifrost/mali_kbase_defs.h
+@@ -1152,6 +1152,12 @@ struct kbase_device {
+ 
+ 	struct list_head        kctx_list;
+ 	struct mutex            kctx_list_lock;
++#ifdef PEN_GPU_STOCK_CONTEXT_DRAIN
++	struct list_head pen_contexts;
++	wait_queue_head_t pen_context_wait;
++	atomic_t pen_context_pending, pen_context_closing;
++	bool pen_context_gate_closed;
++#endif
+ 
+ 	struct rockchip_opp_info opp_info;
+ 	bool is_runtime_resumed;
+@@ -1841,6 +1847,10 @@ struct kbase_context {
+ 	wait_queue_head_t pen_fatal_wait;
+ 	struct mutex pen_cancel_lock;
+ 	bool pen_fatal_ready, pen_fatal_closing, pen_fatal_seen, pen_cancel_issued;
++#endif
++#ifdef PEN_GPU_STOCK_CONTEXT_DRAIN
++	struct list_head pen_context_link;
++	bool pen_context_tracked, pen_context_drained, pen_context_close_counted;
+ #endif
+ 	struct kbase_mmu_table mmu;
+ 

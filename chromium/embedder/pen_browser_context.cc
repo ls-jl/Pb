@@ -1,0 +1,104 @@
+// Copyright 2026 The Chromium Authors
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+#include "pen_browser/pen_browser_context.h"
+#include "pen_browser/pen_capture_permissions.h"
+#include "base/files/file_util.h"
+#include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
+#include "base/rand_util.h"
+#include "components/os_crypt/async/browser/os_crypt_async.h"
+#include "components/os_crypt/async/browser/key_provider.h"
+#include "components/os_crypt/async/common/algorithm.mojom.h"
+#include "pen_browser/pen_cookie_key.h"
+#include "content/public/browser/zoom_level_delegate.h"
+#include "content/public/browser/storage_partition.h"
+#include "services/network/public/mojom/network_context.mojom.h"
+#include "services/network/public/mojom/cookie_manager.mojom.h"
+#include "components/content_settings/core/common/content_settings.h"
+#include "components/content_settings/core/common/content_settings_pattern.h"
+#include "components/content_settings/core/common/content_settings_types.h"
+#include "components/content_settings/core/common/content_settings.mojom.h"
+
+namespace pen {
+namespace {
+class ProfileKeyProvider final : public os_crypt_async::KeyProvider {
+ public:
+  explicit ProfileKeyProvider(const CookieKey& key) : key_(key) {}
+  void GetKey(KeyCallback callback) override {
+    std::move(callback).Run("pen", os_crypt_async::Encryptor::Key(
+        key_, os_crypt_async::mojom::Algorithm::kAES256GCM));
+  }
+  bool UseForEncryption() override { return true; }
+  bool IsCompatibleWithOsCryptSync() override { return false; }
+ private:
+  CookieKey key_;
+};
+}
+std::unique_ptr<BrowserContext> BrowserContext::Create(base::FilePath path, bool guest, Preferences preferences) {
+  if (path.empty()) return nullptr;
+  CookieKey generated, key;
+  base::RandBytes(generated);
+  if (guest) key = generated;
+  else if (!PrepareCookieStoreDirectory(path.value()) ||
+      !LoadOrCreateCookieKey(path.AppendASCII("CookieKey").value(), generated, &key)) return nullptr;
+  return std::unique_ptr<BrowserContext>(new BrowserContext(std::move(path), guest, std::move(preferences), key));
+}
+BrowserContext::BrowserContext(base::FilePath path, bool guest, Preferences preferences, const CookieKey& key)
+    : path_(std::move(path)), guest_(guest), preferences_(std::move(preferences)) {
+  std::vector<std::pair<os_crypt_async::OSCryptAsync::Precedence,
+                        std::unique_ptr<os_crypt_async::KeyProvider>>> providers;
+  providers.emplace_back(1, std::make_unique<ProfileKeyProvider>(key));
+  crypto_ = std::make_unique<os_crypt_async::OSCryptAsync>(std::move(providers));
+  capture_permissions_ = std::make_unique<CapturePermissions>();
+}
+BrowserContext::~BrowserContext() {
+  NotifyWillBeDestroyed();
+  ShutdownStoragePartitions();
+}
+base::FilePath BrowserContext::GetPath() const { return path_; }
+bool BrowserContext::IsOffTheRecord() { return guest_; }
+std::unique_ptr<content::ZoomLevelDelegate> BrowserContext::CreateZoomLevelDelegate(const base::FilePath&) { return nullptr; }
+content::DownloadManagerDelegate* BrowserContext::GetDownloadManagerDelegate() { return nullptr; }
+content::BrowserPluginGuestManager* BrowserContext::GetGuestManager() { return nullptr; }
+storage::SpecialStoragePolicy* BrowserContext::GetSpecialStoragePolicy() { return nullptr; }
+content::PlatformNotificationService* BrowserContext::GetPlatformNotificationService() { return nullptr; }
+content::PushMessagingService* BrowserContext::GetPushMessagingService() { return nullptr; }
+content::StorageNotificationService* BrowserContext::GetStorageNotificationService() { return nullptr; }
+content::SSLHostStateDelegate* BrowserContext::GetSSLHostStateDelegate() { return nullptr; }
+content::PermissionControllerDelegate* BrowserContext::GetPermissionControllerDelegate() { return capture_permissions_.get(); }
+content::ReduceAcceptLanguageControllerDelegate* BrowserContext::GetReduceAcceptLanguageControllerDelegate() { return nullptr; }
+content::ClientHintsControllerDelegate* BrowserContext::GetClientHintsControllerDelegate() { return nullptr; }
+content::BackgroundFetchDelegate* BrowserContext::GetBackgroundFetchDelegate() { return nullptr; }
+content::BackgroundSyncController* BrowserContext::GetBackgroundSyncController() { return nullptr; }
+content::BrowsingDataRemoverDelegate* BrowserContext::GetBrowsingDataRemoverDelegate() { return nullptr; }
+mojo::PendingRemote<network::mojom::CookieEncryptionProvider> BrowserContext::BindCookieCrypto() {
+  mojo::PendingRemote<network::mojom::CookieEncryptionProvider> remote;
+  crypto_receivers_.Add(this, remote.InitWithNewPipeAndPassReceiver());
+  return remote;
+}
+void BrowserContext::GetEncryptor(GetEncryptorCallback callback) {
+  crypto_->GetInstance(base::BindOnce(
+      [](GetEncryptorCallback done, scoped_refptr<os_crypt_async::Encryptor> encryptor) {
+        CHECK(encryptor->IsEncryptionAvailable());
+        std::move(done).Run(std::move(encryptor));
+      }, std::move(callback)));
+}
+void BrowserContext::SetPreferences(Preferences preferences) {
+  preferences_ = std::move(preferences);
+  ApplyNetworkPreferences();
+}
+void BrowserContext::ApplyNetworkPreferences() {
+  ForEachLoadedStoragePartition([&](content::StoragePartition* partition) {
+    partition->GetNetworkContext()->SetAcceptLanguage(AcceptLanguages(preferences_));
+    auto policy = Preference(preferences_, "cookie_policy");
+    auto* manager = partition->GetCookieManagerForBrowserProcess();
+    manager->BlockThirdPartyCookies(policy == "1");
+    std::vector<ContentSettingPatternSource> rules;
+    rules.emplace_back(ContentSettingsPattern::Wildcard(), ContentSettingsPattern::Wildcard(),
+        base::Value(policy == "2" ? CONTENT_SETTING_BLOCK : CONTENT_SETTING_ALLOW),
+        content_settings::mojom::ProviderType::kPrefProvider, guest_);
+    manager->SetContentSettings(ContentSettingsType::COOKIES, std::move(rules), base::DoNothing());
+  });
+}
+}  // namespace pen

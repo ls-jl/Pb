@@ -1,0 +1,84 @@
+diff --git a/base/memory/pen_memory_policy.h b/base/memory/pen_memory_policy.h
+index 69018f2d31..8114f6d935 100644
+--- a/base/memory/pen_memory_policy.h
++++ b/base/memory/pen_memory_policy.h
+@@ -27,6 +27,12 @@ inline std::optional<CompilerBudget> ParseCompilerBudget(std::string_view value)
+   if (value == "1-1") return CompilerBudget{1, 1};
+   return std::nullopt;
+ }
++inline std::optional<CompilerBudget> ResolveCompilerBudget(
++    std::string_view requested, MemoryPolicy policy, std::string_view accepted_profile) {
++  if (requested != "auto" && !ParseCompilerBudget(requested)) return std::nullopt;
++  if (policy == MemoryPolicy::kBaseline) return CompilerBudget{4, 2};
++  return ParseCompilerBudget(requested == "auto" ? accepted_profile : requested);
++}
+ 
+ class CompressionBudget {
+  public:
+diff --git a/content/shell/app/shell_main_delegate.cc b/content/shell/app/shell_main_delegate.cc
+index 6a3bea1c4c..9ebdc476b3 100644
+--- a/content/shell/app/shell_main_delegate.cc
++++ b/content/shell/app/shell_main_delegate.cc
+@@ -248,12 +248,20 @@ std::optional<int> ShellMainDelegate::BasicStartupComplete() {
+     base::FilePath directory;
+     std::string manifest;
+     bool accepted = false;
++    std::string manifest_compiler_profile = "4-2";
+     if (base::PathService::Get(base::DIR_EXE, &directory) &&
+         base::ReadFileToStringWithMaxSize(directory.AppendASCII("runtime-manifest.json"),
+                                         &manifest, 1024 * 1024)) {
+       auto parsed = base::JSONReader::ReadDict(manifest, base::JSON_PARSE_RFC);
+       const auto* policy = parsed ? parsed->FindDict("memory_policy") : nullptr;
+       accepted = policy && policy->FindBool("accepted").value_or(false);
++      if (accepted) {
++        const auto* value = policy->FindString("compiler_profile");
++        if (value && base::pen::ParseCompilerBudget(*value))
++          manifest_compiler_profile = *value;
++        else
++          accepted = false;
++      }
+     }
+     base::SystemMemoryInfo memory;
+     const uint64_t physical_bytes = base::GetSystemMemoryInfo(&memory)
+@@ -265,6 +273,29 @@ std::optional<int> ShellMainDelegate::BasicStartupComplete() {
+     }
+     const bool balanced = *resolved == base::pen::MemoryPolicy::kBalanced;
+     command_line.AppendSwitchASCII("pen-memory-policy", balanced ? "balanced" : "baseline");
++    const std::string compiler_requested = command_line.HasSwitch("pen-compiler-profile")
++        ? command_line.GetSwitchValueASCII("pen-compiler-profile") : "auto";
++    auto budget = base::pen::ResolveCompilerBudget(compiler_requested, *resolved,
++                                                  manifest_compiler_profile);
++    if (!budget) {
++      LOG(ERROR) << "Invalid pen-compiler-profile";
++      return 2;
++    }
++    std::string flags = command_line.GetSwitchValueASCII("js-flags");
++    if (flags.find("concurrent-turbofan-max-threads") != std::string::npos ||
++        flags.find("concurrent_turbofan_max_threads") != std::string::npos ||
++        flags.find("concurrent-maglev-max-threads") != std::string::npos ||
++        flags.find("concurrent_maglev_max_threads") != std::string::npos) {
++      LOG(ERROR) << "Use pen-compiler-profile, not conflicting V8 thread flags";
++      return 2;
++    }
++    flags += " --concurrent-turbofan-max-threads=" + base::NumberToString(budget->turbofan) +
++             " --concurrent-maglev-max-threads=" + base::NumberToString(budget->maglev);
++    command_line.AppendSwitchASCII("js-flags", flags);
++    command_line.AppendSwitchASCII("pen-compiler-profile", base::NumberToString(budget->turbofan) +
++                                    "-" + base::NumberToString(budget->maglev));
++    LOG(WARNING) << "Pen compiler budget turbofan=" << budget->turbofan
++                 << " maglev=" << budget->maglev;
+     LOG(WARNING) << "Pen memory policy requested=" << requested
+                  << " resolved=" << (balanced ? "balanced" : "baseline")
+                  << " accepted=" << accepted << " physical_bytes=" << physical_bytes;
+diff --git a/content/shell/browser/shell_content_browser_client.cc b/content/shell/browser/shell_content_browser_client.cc
+index ecbb707eff..fabfc04ec2 100644
+--- a/content/shell/browser/shell_content_browser_client.cc
++++ b/content/shell/browser/shell_content_browser_client.cc
+@@ -434,6 +434,7 @@ void ShellContentBrowserClient::AppendExtraCommandLineSwitches(
+       switches::kTestRegisterStandardScheme,
+       "pen-runtime",
+       "pen-memory-policy",
++      "pen-compiler-profile",
+       "lang",
+   };
+ 

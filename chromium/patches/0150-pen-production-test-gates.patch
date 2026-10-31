@@ -1,0 +1,170 @@
+diff --git a/build/config/pen_embedder.gni b/build/config/pen_embedder.gni
+new file mode 100644
+index 0000000000..80e85e3c3b
+--- /dev/null
++++ b/build/config/pen_embedder.gni
+@@ -0,0 +1,7 @@
++# Copyright 2026 The Chromium Authors
++# Use of this source code is governed by a BSD-style license that can be
++# found in the LICENSE file.
++declare_args() {
++  # Diagnostic Content Shell retains the upstream test hooks.
++  pen_production_embedder = false
++}
+diff --git a/content/services/isolated_xr_device/BUILD.gn b/content/services/isolated_xr_device/BUILD.gn
+index d528fc09e5..3d44bf1f5a 100644
+--- a/content/services/isolated_xr_device/BUILD.gn
++++ b/content/services/isolated_xr_device/BUILD.gn
+@@ -3,6 +3,15 @@
+ # found in the LICENSE file.
+ 
+ import("//device/vr/buildflags/buildflags.gni")
++import("//build/config/pen_embedder.gni")
++
++config("test_hook_config") {
++  if (pen_production_embedder) {
++    defines = [ "PEN_XR_TEST_HOOKS=0" ]
++  } else {
++    defines = [ "PEN_XR_TEST_HOOKS=1" ]
++  }
++}
+ 
+ source_set("lib") {
+   sources = [
+@@ -10,8 +19,6 @@ source_set("lib") {
+     "xr_device_service.h",
+     "xr_runtime_provider.cc",
+     "xr_runtime_provider.h",
+-    "xr_service_test_hook.cc",
+-    "xr_service_test_hook.h",
+   ]
+ 
+   configs += [ "//content:content_implementation" ]
+@@ -22,14 +29,20 @@ source_set("lib") {
+ 
+   deps = [
+     "//base",
+-    "//components/webxr:test_support",
+     "//content/public/common:common_sources",
+     "//device/base",
+     "//device/vr",
+     "//device/vr:vr_base",
+-    "//device/vr:vr_test_hook",
+     "//device/vr/public/mojom:isolated_xr_service",
+-    "//device/vr/public/mojom/test:test_mojom",
+     "//services/viz/public/cpp/gpu",
+   ]
++  public_configs = [ ":test_hook_config" ]
++  if (!pen_production_embedder) {
++    sources += [ "xr_service_test_hook.cc", "xr_service_test_hook.h" ]
++    deps += [
++      "//components/webxr:test_support",
++      "//device/vr:vr_test_hook",
++      "//device/vr/public/mojom/test:test_mojom",
++    ]
++  }
+ }
+diff --git a/content/services/isolated_xr_device/xr_device_service.cc b/content/services/isolated_xr_device/xr_device_service.cc
+index a92107975c..dc761b1b90 100644
+--- a/content/services/isolated_xr_device/xr_device_service.cc
++++ b/content/services/isolated_xr_device/xr_device_service.cc
+@@ -7,7 +7,9 @@
+ #include "base/task/single_thread_task_runner.h"
+ #include "build/build_config.h"
+ #include "content/services/isolated_xr_device/xr_runtime_provider.h"
++#if PEN_XR_TEST_HOOKS
+ #include "content/services/isolated_xr_device/xr_service_test_hook.h"
++#endif
+ #include "mojo/public/cpp/bindings/self_owned_receiver.h"
+ 
+ #if BUILDFLAG(IS_WIN)
+@@ -37,10 +39,12 @@ void XrDeviceService::BindRuntimeProvider(
+       std::move(receiver));
+ }
+ 
++#if PEN_XR_TEST_HOOKS
+ void XrDeviceService::BindTestHook(
+     mojo::PendingReceiver<device_test::mojom::XRServiceTestHook> receiver) {
+   mojo::MakeSelfOwnedReceiver(std::make_unique<XRServiceTestHook>(),
+                               std::move(receiver));
+ }
++#endif
+ 
+ }  // namespace device
+diff --git a/content/services/isolated_xr_device/xr_device_service.h b/content/services/isolated_xr_device/xr_device_service.h
+index 1e32d85c3b..4692e0d5f4 100644
+--- a/content/services/isolated_xr_device/xr_device_service.h
++++ b/content/services/isolated_xr_device/xr_device_service.h
+@@ -7,7 +7,9 @@
+ 
+ #include "base/task/single_thread_task_runner.h"
+ #include "device/vr/public/mojom/isolated_xr_service.mojom.h"
++#if PEN_XR_TEST_HOOKS
+ #include "device/vr/public/mojom/test/browser_test_interfaces.mojom.h"
++#endif
+ #include "mojo/public/cpp/bindings/pending_receiver.h"
+ #include "mojo/public/cpp/bindings/receiver.h"
+ 
+@@ -30,8 +32,10 @@ class XrDeviceService : public mojom::XRDeviceService {
+       mojo::PendingReceiver<mojom::IsolatedXRRuntimeProvider> receiver,
+       mojo::PendingRemote<mojom::XRDeviceServiceHost> device_service_host)
+       override;
++#if PEN_XR_TEST_HOOKS
+   void BindTestHook(mojo::PendingReceiver<device_test::mojom::XRServiceTestHook>
+                         receiver) override;
++#endif
+ 
+   mojo::Receiver<mojom::XRDeviceService> receiver_;
+   scoped_refptr<base::SingleThreadTaskRunner> io_task_runner_;
+diff --git a/device/vr/public/mojom/BUILD.gn b/device/vr/public/mojom/BUILD.gn
+index c0fbc72ebf..f158023792 100644
+--- a/device/vr/public/mojom/BUILD.gn
++++ b/device/vr/public/mojom/BUILD.gn
+@@ -3,6 +3,7 @@
+ # found in the LICENSE file.
+ 
+ import("//device/vr/buildflags/buildflags.gni")
++import("//build/config/pen_embedder.gni")
+ import("//mojo/public/tools/bindings/mojom.gni")
+ 
+ mojom_component("vr_service") {
+@@ -83,7 +84,6 @@ mojom_component("isolated_xr_service") {
+   public_deps = [
+     ":vr_service",
+     ":xr_common",
+-    "//device/vr/public/mojom/test:test_mojom",
+     "//gpu/ipc/common:interfaces",
+     "//mojo/public/mojom/base",
+     "//sandbox/policy/mojom",
+@@ -92,6 +92,11 @@ mojom_component("isolated_xr_service") {
+     "//skia/public/mojom",
+     "//ui/gfx/geometry/mojom",
+   ]
++  enabled_features = []
++  if (!pen_production_embedder) {
++    enabled_features += [ "xr_test_hooks" ]
++    public_deps += [ "//device/vr/public/mojom/test:test_mojom" ]
++  }
+ }
+ 
+ component("vr_public_typemaps") {
+diff --git a/device/vr/public/mojom/isolated_xr_service.mojom b/device/vr/public/mojom/isolated_xr_service.mojom
+index 3d51f264ac..dded965e58 100644
+--- a/device/vr/public/mojom/isolated_xr_service.mojom
++++ b/device/vr/public/mojom/isolated_xr_service.mojom
+@@ -4,6 +4,7 @@
+ 
+ module device.mojom;
+ 
++[EnableIf=xr_test_hooks]
+ import "device/vr/public/mojom/test/browser_test_interfaces.mojom";
+ import "device/vr/public/mojom/vr_service.mojom";
+ import "device/vr/public/mojom/xr_device.mojom";
+@@ -202,6 +203,7 @@ interface XRDeviceService {
+ 
+   // Binds the main testing interface pipe in the service. Only used by
+   // browser tests.
++  [EnableIf=xr_test_hooks]
+   BindTestHook(pending_receiver<device_test.mojom.XRServiceTestHook> receiver);
+ };
+ 

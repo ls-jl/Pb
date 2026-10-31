@@ -1,0 +1,21 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Local H264 memory regression</title>
+<style>html,body{margin:0;height:100%;background:#202124}video{width:100%;height:100%;object-fit:contain}</style>
+<video autoplay muted playsinline loop src="/test-720p30.mp4"></video>
+<script>
+const query=new URLSearchParams(location.search),video=document.querySelector('video');
+let frames=0,started=false;
+function frame(){frames++;video.requestVideoFrameCallback(frame);}
+video.requestVideoFrameCallback(frame);
+function report(phase,data){return fetch('/result?case='+encodeURIComponent(query.get('case'))+'&phase='+phase,
+ {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});}
+video.onplaying=()=>{
+ if(started)return;started=true;report('start',{width:innerWidth,height:innerHeight,dpr:devicePixelRatio});
+ setTimeout(()=>{
+  const quality=video.getVideoPlaybackQuality();
+  window.benchmarkResult={frames,width:video.videoWidth,height:video.videoHeight,
+   total:quality.totalVideoFrames,dropped:quality.droppedVideoFrames,error:video.error?video.error.code:null};
+  report('finish',window.benchmarkResult);
+ },15000);
+};
+</script>

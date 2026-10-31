@@ -1,0 +1,38 @@
+diff --git a/ui/ozone/common/BUILD.gn b/ui/ozone/common/BUILD.gn
+--- a/ui/ozone/common/BUILD.gn
++++ b/ui/ozone/common/BUILD.gn
+@@ -3,10 +3,17 @@
+ # found in the LICENSE file.
+ 
+ import("//build/config/ozone.gni")
++import("//build/config/pen_embedder.gni")
+ import("//build/config/ui.gni")
+ import("//ui/gl/features.gni")
+ 
+ assert(use_ozone)
+ 
+ source_set("common") {
++  if (pen_production_embedder && is_linux && ozone_platform_wayland) {
++    defines = [ "PEN_NATIVE_PIXMAP_COLOR_SPACE=1" ]
++  } else {
++    defines = [ "PEN_NATIVE_PIXMAP_COLOR_SPACE=0" ]
++  }
++
+   sources = [
+diff --git a/ui/ozone/common/native_pixmap_egl_binding.cc b/ui/ozone/common/native_pixmap_egl_binding.cc
+--- a/ui/ozone/common/native_pixmap_egl_binding.cc
++++ b/ui/ozone/common/native_pixmap_egl_binding.cc
+@@ -131,6 +131,13 @@
+     attrs.push_back(EGL_YUV_COLOR_SPACE_HINT_EXT);
+     switch (color_space.GetMatrixID()) {
++#if PEN_NATIVE_PIXMAP_COLOR_SPACE
++      // Pen Wayland composites video to RGB instead of a BT.601-only KMS
++      // video overlay. Import the declared matrix before texture sampling.
++      case gfx::ColorSpace::MatrixID::BT709:
++        attrs.push_back(EGL_ITU_REC709_EXT);
++        break;
++#endif
+       case gfx::ColorSpace::MatrixID::BT2020_NCL:
+         attrs.push_back(EGL_ITU_REC2020_EXT);
+         break;
+       default:

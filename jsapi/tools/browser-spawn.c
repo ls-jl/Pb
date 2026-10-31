@@ -1,0 +1,41 @@
+/* SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative */
+#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdlib.h>
+#include <sys/prctl.h>
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+int main(int argc, char **argv)
+{
+    if (argc != 4 || argv[2][0] != '/') return 125;
+    char *end = NULL;
+    long parent = strtol(argv[1], &end, 10);
+    if (!end || *end || parent <= 1 || getppid() != parent) return 125;
+    /* This is a fresh, single-threaded executable, not a forked MiniApp. */
+    if (prctl(PR_SET_PDEATHSIG, SIGTERM) || getppid() != parent || setsid() < 0
+        || chdir(argv[2])) return 126;
+    sigset_t empty;
+    sigemptyset(&empty);
+    if (sigprocmask(SIG_SETMASK, &empty, NULL)) return 126;
+    struct sigaction action = { .sa_handler = SIG_DFL };
+    sigemptyset(&action.sa_mask);
+    for (int signal = 1; signal < NSIG; ++signal) {
+        if (signal != SIGKILL && signal != SIGSTOP) sigaction(signal, &action, NULL);
+    }
+    if (getppid() != parent) return 126;
+    int closed = 0;
+#ifdef SYS_close_range
+    closed = syscall(SYS_close_range, 3u, ~0u, 0u) == 0;
+#endif
+    if (!closed) {
+        struct rlimit limit;
+        if (getrlimit(RLIMIT_NOFILE, &limit) || limit.rlim_max == RLIM_INFINITY) return 126;
+        for (rlim_t fd = 3; fd < limit.rlim_max; ++fd) close((int)fd);
+    }
+    execl("./browser-supervisor", "browser-supervisor", argv[3], (char *)NULL);
+    return 127;
+}

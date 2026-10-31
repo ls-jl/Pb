@@ -1,0 +1,16 @@
+<!doctype html><meta charset="utf-8"><title>Isolated third-party cookie fixture</title>
+<script>
+'use strict';
+(async()=>{
+  const parentOrigin=new URLSearchParams(location.search).get('parent');
+  if(parentOrigin!=='http://127.0.0.1:49153' || location.origin!=='http://localhost:49153')throw Error('Unexpected fixture origin');
+  const attempted=new URLSearchParams(location.search).get('attempt')==='1';
+  const attemptValue=new URLSearchParams(location.search).get('value');
+  if(!['fixture','blocked'].includes(attemptValue))throw Error('Unknown synthetic Cookie marker');
+  if(attempted)document.cookie='pen_third_party_probe='+attemptValue+'; Path=/; Max-Age=3600; SameSite=None; Secure';
+  const result=await fetch('/privacy-cookie',{cache:'no-store',credentials:'include'}).then(response=>response.json());
+  parent.postMessage({kind:'privacy-third-party',read:document.cookie.split('; ').includes('pen_third_party_probe=fixture'),
+    blockedRead:document.cookie.split('; ').includes('pen_third_party_probe=blocked'),
+    sent:result.sent,blockedSent:result.blockedSent,secure:isSecureContext,attempted,attemptValue},parentOrigin);
+})().catch(()=>parent.postMessage({kind:'privacy-third-party',error:true},'http://127.0.0.1:49153'));
+</script>

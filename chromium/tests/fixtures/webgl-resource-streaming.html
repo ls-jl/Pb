@@ -1,0 +1,235 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Pen WebGL2 resource streaming regression</title>
+<style>body{font:12px monospace}canvas{width:256px;height:256px;image-rendering:pixelated}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>
+<canvas id="canvas" width="32" height="32"></canvas>
+<pre id="result"></pre>
+<script>
+'use strict';
+(() => {
+  const probe = window.__penResourceProbe = {
+    done:false,status:'running',passed:false,failed:false,unsupported:false,
+    draws:0,pixelsVerified:0,deleted:0,error:'',elapsedMs:0,
+  };
+  const started = performance.now();
+  const limitMs = 5000, drawLimit = 128, size = 32;
+  const palette = [[1,0,0,1],[0,1,0,1],[0,0,1,1],[1,1,0,1],
+    [1,0,1,1],[0,1,1,1],[1,1,1,1]];
+  const owned = [];
+  let gl, contextLost = false;
+  function publish() { document.getElementById('result').textContent = JSON.stringify(probe); }
+  function status(value, error = '') {
+    probe.status = value; probe.passed = value === 'passed';
+    probe.failed = value === 'failed'; probe.unsupported = value === 'unsupported';
+    probe.error = error;
+  }
+  function require(value, message) { if (!value) throw Error(message); }
+  function bounded() {
+    // Cooperative bound only: JavaScript cannot interrupt a blocked driver call.
+    require(performance.now() - started < limitMs,'time_budget');
+    require(probe.draws <= drawLimit,'draw_budget');
+  }
+  function active(stage) {
+    bounded();
+    require(!contextLost && !gl.isContextLost(),stage + ':context_lost');
+  }
+  function healthy(stage) {
+    active(stage);
+    const error = gl.getError();
+    require(error === gl.NO_ERROR,stage + ':gl_error_' + error);
+  }
+  function own(kind, value) {
+    require(value,'create_' + kind); owned.push([kind,value]); return value;
+  }
+  function shader(type, source) {
+    const value = own('Shader',gl.createShader(type));
+    gl.shaderSource(value,source); gl.compileShader(value);
+    require(gl.getShaderParameter(value,gl.COMPILE_STATUS),'compile:' + gl.getShaderInfoLog(value));
+    return value;
+  }
+  const vertexSource = `#version 300 es
+precision highp float;
+precision highp int;
+layout(location=0) in vec2 position;
+layout(location=1) in uint boneIndex;
+layout(std140) uniform View {
+  vec4 viewPrefix[16];
+  mat4 viewMatrix;
+  vec4 viewTail[14];
+  vec2 viewExtent;
+};
+uniform highp sampler2D bones;
+uniform highp sampler2D morphs;
+uniform vec2 shift;
+void main() {
+  int row = int(boneIndex);
+  mat4 bone = mat4(texelFetch(bones,ivec2(0,row),0),
+    texelFetch(bones,ivec2(1,row),0),texelFetch(bones,ivec2(2,row),0),
+    texelFetch(bones,ivec2(3,row),0));
+  vec4 padding = vec4(0.0);
+  for (int i=0;i<16;++i) padding += viewPrefix[i];
+  for (int i=0;i<14;++i) padding += viewTail[i];
+  vec4 p = vec4(position * viewExtent + shift,0.0,1.0);
+  p.xy += vec2(float(gl_InstanceID) * 0.03125);
+  gl_Position = viewMatrix * bone * p + padding
+    + texelFetch(morphs,ivec2(gl_VertexID,0),0);
+}`;
+  function program(alternate) {
+    const value = own('Program',gl.createProgram());
+    gl.attachShader(value,shader(gl.VERTEX_SHADER,vertexSource));
+    gl.attachShader(value,shader(gl.FRAGMENT_SHADER,`#version 300 es
+precision highp float;
+layout(std140) uniform Material {
+  vec4 materialPrefix[16];
+  vec4 materialColor;
+};
+uniform float gain;
+uniform vec4 bias;
+out vec4 outputColor;
+void main() {
+  vec4 color = materialColor;
+  for (int i=0;i<16;++i) color += materialPrefix[i];
+  outputColor = ${alternate ? 'color.bgra' : 'color'} * gain + bias;
+}`));
+    gl.linkProgram(value);
+    require(gl.getProgramParameter(value,gl.LINK_STATUS),'link:' + gl.getProgramInfoLog(value));
+    for (const [name,binding,bytes] of [['View',0,560],['Material',1,272]]) {
+      const block = gl.getUniformBlockIndex(value,name);
+      require(Number.isInteger(block) && block >= 0 && block !== gl.INVALID_INDEX,'block:' + name);
+      const actual = gl.getActiveUniformBlockParameter(value,block,gl.UNIFORM_BLOCK_DATA_SIZE);
+      // Some implementations report the unrounded last vec2 end (552).
+      require(actual === bytes || name === 'View' && actual === 552,'block_size:' + name);
+      gl.uniformBlockBinding(value,block,binding);
+    }
+    const names = ['viewMatrix','viewExtent','materialColor'];
+    const indices = gl.getUniformIndices(value,names);
+    require(indices && indices.length === 3 && Array.from(indices).every(index =>
+      Number.isInteger(index) && index >= 0 && index !== gl.INVALID_INDEX),'uniform_indices');
+    const offsets = gl.getActiveUniforms(value,indices,gl.UNIFORM_OFFSET);
+    require(offsets && offsets.length === 3 && [256,544,256].every((n,i) => offsets[i] === n),'uniform_offsets');
+    const [matrixStride] = gl.getActiveUniforms(value,[indices[0]],gl.UNIFORM_MATRIX_STRIDE);
+    const [rowMajor] = gl.getActiveUniforms(value,[indices[0]],gl.UNIFORM_IS_ROW_MAJOR);
+    require(matrixStride === 16 && rowMajor === false,'matrix_layout');
+    const uniforms = {};
+    for (const name of ['bones','morphs','shift','gain','bias']) {
+      uniforms[name] = gl.getUniformLocation(value,name);
+      require(uniforms[name] !== null && uniforms[name] !== undefined,'uniform:' + name);
+    }
+    return {value,uniforms};
+  }
+  function buffer(target, bytes) {
+    const value = own('Buffer',gl.createBuffer());
+    gl.bindBuffer(target,value); gl.bufferData(target,bytes,gl.DYNAMIC_DRAW);
+    return value;
+  }
+  function upload(target, value, data, orphan) {
+    gl.bindBuffer(target,value);
+    if (orphan) gl.bufferData(target,data.byteLength,gl.DYNAMIC_DRAW);
+    gl.bufferSubData(target,0,data);
+  }
+  function texture(unit, width, height, data) {
+    const value = own('Texture',gl.createTexture());
+    gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D,value);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,width,height,0,gl.RGBA,gl.FLOAT,data);
+  }
+  try {
+    bounded();
+    const canvas = document.getElementById('canvas');
+    canvas.addEventListener('webglcontextlost',() => {
+      contextLost = true;
+      status('failed','context_lost'); publish();
+    });
+    gl = canvas.getContext('webgl2',{
+      alpha:false,antialias:false,depth:false,stencil:false,preserveDrawingBuffer:true,
+    });
+    if (!gl) status('unsupported','webgl2_unavailable');
+    else {
+      active('context');
+      require(canvas.width === size && canvas.height === size,'canvas_size');
+      const programs = [program(false),program(true)];
+      const vao = own('VertexArray',gl.createVertexArray()); gl.bindVertexArray(vao);
+      const vertices = buffer(gl.ARRAY_BUFFER,36);
+      gl.vertexAttribPointer(0,2,gl.FLOAT,false,12,0); gl.enableVertexAttribArray(0);
+      gl.vertexAttribIPointer(1,1,gl.UNSIGNED_INT,12,8); gl.enableVertexAttribArray(1);
+      const indices = buffer(gl.ELEMENT_ARRAY_BUFFER,6);
+      const view = buffer(gl.UNIFORM_BUFFER,560), material = buffer(gl.UNIFORM_BUFFER,272);
+      gl.bindBufferBase(gl.UNIFORM_BUFFER,0,view); gl.bindBufferBase(gl.UNIFORM_BUFFER,1,material);
+      const identity = [1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
+      texture(0,4,2,new Float32Array([...identity,...identity]));
+      texture(1,3,1,new Float32Array(12));
+      gl.disable(gl.DITHER); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
+      gl.disable(gl.SCISSOR_TEST); gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.enable(gl.SCISSOR_TEST); healthy('setup');
+      const expected = new Uint8Array(size * size * 4);
+      for (let i = 3; i < expected.length; i += 4) expected[i] = 255;
+      for (let draw = 0; draw < drawLimit; ++draw) {
+        bounded(); require(probe.draws < drawLimit,'draw_budget');
+        const entry = programs[draw % 2], color = palette[draw % palette.length];
+        const vertexBytes = new ArrayBuffer(36), vertexData = new DataView(vertexBytes);
+        const positions = [-1,-1,3,-1,-1,3];
+        for (let i = 0; i < 3; ++i) {
+          vertexData.setFloat32(i * 12,positions[i * 2],true);
+          vertexData.setFloat32(i * 12 + 4,positions[i * 2 + 1],true);
+          vertexData.setUint32(i * 12 + 8,(draw + i) % 2,true);
+        }
+        const viewData = new Float32Array(140), materialData = new Float32Array(68);
+        viewData.set(identity,64); viewData[76] = draw % 2 ? 0.0625 : -0.0625;
+        viewData.set([1,1],136); materialData.set(color,64);
+        const orphan = draw % 2 === 0;
+        upload(gl.ARRAY_BUFFER,vertices,new Uint8Array(vertexBytes),orphan);
+        upload(gl.ELEMENT_ARRAY_BUFFER,indices,new Uint16Array([draw % 3,(draw + 1) % 3,(draw + 2) % 3]),orphan);
+        upload(gl.UNIFORM_BUFFER,view,viewData,orphan);
+        upload(gl.UNIFORM_BUFFER,material,materialData,orphan);
+        gl.useProgram(entry.value);
+        gl.uniform1i(entry.uniforms.bones,0); gl.uniform1i(entry.uniforms.morphs,1);
+        gl.uniform2f(entry.uniforms.shift,draw % 2 ? -0.125 : 0.125,0);
+        gl.uniform1f(entry.uniforms.gain,1); gl.uniform4f(entry.uniforms.bias,0,0,0,0);
+        const x = (draw % 16) * 2, y = Math.floor(draw / 16) * 2;
+        // Leave sticky GL errors untouched until the whole batch is submitted.
+        gl.viewport(x,y,2,2); gl.scissor(x,y,2,2); active('upload_' + draw);
+        if (draw % 2) gl.drawElementsInstanced(gl.TRIANGLES,3,gl.UNSIGNED_SHORT,0,2);
+        else gl.drawElements(gl.TRIANGLES,3,gl.UNSIGNED_SHORT,0);
+        ++probe.draws; active('draw_' + draw);
+        const rgba = (draw % 2 ? [color[2],color[1],color[0],color[3]] : color).map(n => n * 255);
+        for (let dy = 0; dy < 2; ++dy) for (let dx = 0; dx < 2; ++dx)
+          expected.set(rgba,((y + dy) * size + x + dx) * 4);
+      }
+      healthy('batch');
+      const pixels = new Uint8Array(expected.length);
+      gl.readPixels(0,0,size,size,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+      healthy('readback');
+      for (let i = 0; i < pixels.length; ++i)
+        require(pixels[i] === expected[i],'pixel_byte_' + i + ':expected_' + expected[i] + '_got_' + pixels[i]);
+      probe.pixelsVerified = size * size;
+      status('passed');
+    }
+  } catch (error) {
+    status('failed',String(error.message || error));
+  } finally {
+    if (gl) {
+      // Attempt every release even if an individual cleanup operation throws.
+      function release(action) {
+        try { action(); } catch (error) {
+          if (!probe.failed) status('failed','cleanup:' + String(error.message || error));
+        }
+      }
+      release(() => gl.bindVertexArray(null)); release(() => gl.useProgram(null));
+      for (const target of [gl.ARRAY_BUFFER,gl.ELEMENT_ARRAY_BUFFER,gl.UNIFORM_BUFFER])
+        release(() => gl.bindBuffer(target,null));
+      for (let unit = 0; unit < 2; ++unit) {
+        release(() => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D,null); });
+        release(() => gl.bindBufferBase(gl.UNIFORM_BUFFER,unit,null));
+      }
+      for (const [kind,value] of owned.reverse()) release(() => { gl['delete' + kind](value); ++probe.deleted; });
+      release(() => healthy('cleanup'));
+    }
+    probe.elapsedMs = performance.now() - started;
+    if (probe.elapsedMs >= limitMs) status('failed','time_budget');
+    probe.done = true; publish();
+  }
+})();
+</script>

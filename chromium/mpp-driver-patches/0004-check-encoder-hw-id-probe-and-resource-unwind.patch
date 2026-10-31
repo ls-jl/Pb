@@ -1,0 +1,353 @@
+From: Pen Browser contributors
+Subject: [PATCH] mpp: check isolated encoder probe prerequisites and unwind
+
+Require the private RK3562 profile, exclusive MMIO and a working IOMMU before
+reading HW ID. Propagate PM/clock failures, return acquired references, and
+publish identity only after successful activation and cleanup. Delay queue
+publication until service metadata is valid and balance descriptor references.
+
+This is an initial-probe boundary, not reset activation, active task/DMA/IRQ
+teardown, configured-policy lifetime, stock ABI or hardware-load admission.
+Original Rockchip notices remain unchanged; no stock decoder is registered by
+this isolated target.
+
+diff --git a/drivers/video/rockchip/mpp/mpp_common.c b/drivers/video/rockchip/mpp/mpp_common.c
+index 35c690e..0dd585b 100644
+--- a/drivers/video/rockchip/mpp/mpp_common.c
++++ b/drivers/video/rockchip/mpp/mpp_common.c
+@@ -967,6 +967,8 @@ static int mpp_attach_service(struct mpp_dev *mpp, struct device *dev)
+ 	np = of_parse_phandle(dev->of_node, "rockchip,srv", 0);
+ 	if (!np || !of_device_is_available(np)) {
+ 		dev_err(dev, "failed to get the mpp service node\n");
++		if (np)
++			of_node_put(np);
+ 		return -ENODEV;
+ 	}
+ 
+@@ -974,14 +976,14 @@ static int mpp_attach_service(struct mpp_dev *mpp, struct device *dev)
+ 	of_node_put(np);
+ 	if (!pdev) {
+ 		dev_err(dev, "failed to get mpp service from node\n");
+-		return -ENODEV;
++		return -EPROBE_DEFER;
+ 	}
+ 
+ 	mpp->srv = platform_get_drvdata(pdev);
+ 	platform_device_put(pdev);
+ 	if (!mpp->srv) {
+ 		dev_err(dev, "failed attach service\n");
+-		return -EINVAL;
++		return -EPROBE_DEFER;
+ 	}
+ 
+ 	ret = of_property_read_u32(dev->of_node,
+@@ -1001,8 +1003,6 @@ static int mpp_attach_service(struct mpp_dev *mpp, struct device *dev)
+ 			taskqueue_node);
+ 		return -ENODEV;
+ 	}
+-	mpp_attach_workqueue(mpp, queue);
+-
+ 	ret = of_property_read_u32(dev->of_node,
+ 				   "rockchip,resetgroup-node", &reset_group_node);
+ 	if (!ret) {
+@@ -1013,9 +1013,13 @@ static int mpp_attach_service(struct mpp_dev *mpp, struct device *dev)
+ 			return -ENODEV;
+ 		} else {
+ 			mpp->reset_group = mpp->srv->reset_groups[reset_group_node];
++			if (!mpp->reset_group)
++				return -ENODEV;
+ 		}
+ 	}
+ 
++	/* Publish only after all declared queue/group metadata is valid. */
++	mpp_attach_workqueue(mpp, queue);
+ 	return 0;
+ }
+ 
+@@ -2098,15 +2102,62 @@ void mpp_reg_show_range(struct mpp_dev *mpp, u32 start, u32 end)
+ 		mpp_reg_show(mpp, offset);
+ }
+ 
+-/* The device will do more probing work after this */
++static int mpp_probe_hw_id(struct mpp_dev *mpp, struct mpp_hw_info *info)
++{
++	int ret, cleanup_ret;
++	u32 id;
++
++	ret = pm_runtime_get_sync(mpp->dev);
++	if (ret < 0) {
++		pm_runtime_put_noidle(mpp->dev);
++		return ret;
++	}
++	ret = mpp->hw_ops->clk_on(mpp);
++	if (ret) {
++		ret = ret < 0 ? ret : -EIO;
++		goto put_runtime;
++	}
++
++	id = mpp_read(mpp, info->reg_id * sizeof(u32));
++	ret = id == info->expected_hw_id ? 0 : -ENODEV;
++	cleanup_ret = mpp->hw_ops->clk_off(mpp);
++	if (cleanup_ret && !ret)
++		ret = cleanup_ret < 0 ? cleanup_ret : -EIO;
++
++put_runtime:
++	cleanup_ret = pm_runtime_put_sync_suspend(mpp->dev);
++	if (cleanup_ret < 0) {
++		dev_err(mpp->dev, "probe runtime suspend failed: %d\n", cleanup_ret);
++		if (!ret)
++			ret = cleanup_ret;
++	}
++	if (!ret)
++		info->hw_id = id;
++	return ret;
++}
++
++/* This private encoder requires exclusive MMIO and an IOMMU. */
+ int mpp_dev_probe(struct mpp_dev *mpp,
+ 		  struct platform_device *pdev)
+ {
+ 	int ret;
+ 	struct resource *res = NULL;
+-	struct device *dev = &pdev->dev;
+-	struct device_node *np = dev->of_node;
+-	struct mpp_hw_info *hw_info = mpp->var->hw_info;
++	struct device *dev;
++	struct device_node *np;
++	struct mpp_hw_info *hw_info;
++	bool hw_initialized = false;
++
++	if (!mpp || !pdev || !pdev->dev.of_node || !mpp->var ||
++	    !mpp->var->hw_info || !mpp->var->hw_ops || !mpp->var->dev_ops)
++		return -EINVAL;
++	dev = &pdev->dev;
++	np = dev->of_node;
++	hw_info = mpp->var->hw_info;
++	if (!hw_info->expected_hw_id || hw_info->reg_id < 0 ||
++	    hw_info->reg_space_size < sizeof(u32) ||
++	    !mpp->var->hw_ops->init || !mpp->var->hw_ops->exit ||
++	    !mpp->var->hw_ops->clk_on || !mpp->var->hw_ops->clk_off)
++		return -EINVAL;
+ 
+ 	/* Get disable auto frequent flag from dtsi */
+ 	mpp->auto_freq_en = !device_property_read_bool(dev, "rockchip,disable-auto-freq");
+@@ -2127,7 +2178,7 @@ int mpp_dev_probe(struct mpp_dev *mpp,
+ 	ret = mpp_attach_service(mpp, dev);
+ 	if (ret) {
+ 		dev_err(dev, "failed to attach service\n");
+-		return -ENODEV;
++		return ret;
+ 	}
+ 
+ 	/* power domain autosuspend delay 2s */
+@@ -2146,7 +2197,7 @@ int mpp_dev_probe(struct mpp_dev *mpp,
+ 	mpp->irq = platform_get_irq(pdev, 0);
+ 	if (mpp->irq < 0) {
+ 		dev_err(dev, "No interrupt resource found\n");
+-		ret = -ENODEV;
++		ret = mpp->irq;
+ 		goto failed;
+ 	}
+ 
+@@ -2156,53 +2207,48 @@ int mpp_dev_probe(struct mpp_dev *mpp,
+ 		ret = -ENODEV;
+ 		goto failed;
+ 	}
+-	/*
+-	 * Tips: here can not use function devm_ioremap_resource. The resion is
+-	 * that hevc and vdpu map the same register address region in rk3368.
+-	 * However, devm_ioremap_resource will call function
+-	 * devm_request_mem_region to check region. Thus, use function
+-	 * devm_ioremap can avoid it.
+-	 */
+-	mpp->reg_base = devm_ioremap(dev, res->start, resource_size(res));
+-	if (!mpp->reg_base) {
+-		dev_err(dev, "ioremap failed for resource %pR\n", res);
+-		ret = -ENOMEM;
++	if (resource_size(res) < hw_info->reg_space_size ||
++	    (u32)hw_info->reg_id >= resource_size(res) / sizeof(u32)) {
++		ret = -EINVAL;
++		goto failed;
++	}
++	mpp->reg_base = devm_ioremap_resource(dev, res);
++	if (IS_ERR_OR_NULL(mpp->reg_base)) {
++		ret = mpp->reg_base ? PTR_ERR(mpp->reg_base) : -ENOMEM;
++		mpp->reg_base = NULL;
+ 		goto failed;
+ 	}
+ 	mpp->io_base = res->start;
+ 
+-	/*
+-	 * TODO: here or at the device itself, some device does not
+-	 * have the iommu, maybe in the device is better.
+-	 */
+ 	mpp->iommu_info = mpp_iommu_probe(dev);
+-	if (IS_ERR(mpp->iommu_info)) {
++	if (IS_ERR_OR_NULL(mpp->iommu_info)) {
+ 		dev_err(dev, "failed to attach iommu\n");
++		ret = mpp->iommu_info ? PTR_ERR(mpp->iommu_info) : -ENODEV;
+ 		mpp->iommu_info = NULL;
++		goto failed;
+ 	}
+-	if (mpp->hw_ops->init) {
+-		ret = mpp->hw_ops->init(mpp);
+-		if (ret)
+-			goto failed;
+-	}
+-
+-	/* read hardware id */
+-	if (hw_info->reg_id >= 0) {
+-		pm_runtime_get_sync(dev);
+-		if (mpp->hw_ops->clk_on)
+-			mpp->hw_ops->clk_on(mpp);
+-
+-		hw_info->hw_id = mpp_read(mpp, hw_info->reg_id * sizeof(u32));
+-		if (mpp->hw_ops->clk_off)
+-			mpp->hw_ops->clk_off(mpp);
+-		pm_runtime_put_sync(dev);
++	ret = mpp->hw_ops->init(mpp);
++	if (ret) {
++		ret = ret < 0 ? ret : -EIO;
++		goto failed;
+ 	}
++	hw_initialized = true;
+ 
+-	return ret;
++	ret = mpp_probe_hw_id(mpp, hw_info);
++	if (!ret)
++		return 0;
+ failed:
++	if (hw_initialized)
++		mpp->hw_ops->exit(mpp);
++	if (mpp->iommu_info) {
++		mpp_iommu_remove(mpp->iommu_info);
++		mpp->iommu_info = NULL;
++	}
+ 	mpp_detach_workqueue(mpp);
+ 	device_init_wakeup(dev, false);
+ 	pm_runtime_disable(dev);
++	mpp->reg_base = NULL;
++	mpp->io_base = 0;
+ 
+ 	return ret;
+ }
+@@ -2213,6 +2259,7 @@ int mpp_dev_remove(struct mpp_dev *mpp)
+ 		mpp->hw_ops->exit(mpp);
+ 
+ 	mpp_iommu_remove(mpp->iommu_info);
++	mpp->iommu_info = NULL;
+ 	mpp_detach_workqueue(mpp);
+ 	device_init_wakeup(mpp->dev, false);
+ 	pm_runtime_disable(mpp->dev);
+diff --git a/drivers/video/rockchip/mpp/mpp_common.h b/drivers/video/rockchip/mpp/mpp_common.h
+index a088d62..b1a69ee 100644
+--- a/drivers/video/rockchip/mpp/mpp_common.h
++++ b/drivers/video/rockchip/mpp/mpp_common.h
+@@ -243,6 +243,9 @@ struct mpp_hw_info {
+ 	/* hardware id */
+ 	int reg_id;
+ 	u32 hw_id;
++	/* Private encoder profile; not a userspace ABI. */
++	u32 expected_hw_id;
++	u32 reg_space_size;
+ 	/* start index of register */
+ 	u32 reg_start;
+ 	/* end index of register */
+diff --git a/drivers/video/rockchip/mpp/mpp_iommu.c b/drivers/video/rockchip/mpp/mpp_iommu.c
+index 29685df..0c78c91 100644
+--- a/drivers/video/rockchip/mpp/mpp_iommu.c
++++ b/drivers/video/rockchip/mpp/mpp_iommu.c
+@@ -478,6 +478,8 @@ mpp_iommu_probe(struct device *dev)
+ 	np = of_parse_phandle(dev->of_node, "iommus", 0);
+ 	if (!np || !of_device_is_available(np)) {
+ 		mpp_err("failed to get device node\n");
++		if (np)
++			of_node_put(np);
+ 		return ERR_PTR(-ENODEV);
+ 	}
+ 
+@@ -485,7 +487,7 @@ mpp_iommu_probe(struct device *dev)
+ 	of_node_put(np);
+ 	if (!pdev) {
+ 		mpp_err("failed to get platform device\n");
+-		return ERR_PTR(-ENODEV);
++		return ERR_PTR(-EPROBE_DEFER);
+ 	}
+ 
+ 	group = iommu_group_get(dev);
+@@ -547,8 +549,15 @@ int mpp_iommu_remove(struct mpp_iommu_info *info)
+ 	if (!info)
+ 		return 0;
+ 
+-	iommu_group_put(info->group);
+-	platform_device_put(info->pdev);
++	if (info->group) {
++		iommu_group_put(info->group);
++		info->group = NULL;
++	}
++	if (info->pdev) {
++		platform_device_put(info->pdev);
++		info->pdev = NULL;
++	}
++	info->domain = NULL;
+ 
+ 	return 0;
+ }
+diff --git a/drivers/video/rockchip/mpp/mpp_rkvenc2.c b/drivers/video/rockchip/mpp/mpp_rkvenc2.c
+index 82b7bae..4319d2a 100644
+--- a/drivers/video/rockchip/mpp/mpp_rkvenc2.c
++++ b/drivers/video/rockchip/mpp/mpp_rkvenc2.c
+@@ -374,6 +374,8 @@ static struct rkvenc_hw_info rkvenc_540c_hw_info = {
+ 	.hw = {
+ 		.reg_num = 254,
+ 		.reg_id = 0,
++		.expected_hw_id = 0x50603313,
++		.reg_space_size = 0x6000,
+ 		.reg_en = 4,
+ 		.reg_start = 160,
+ 		.reg_end = 253,
+@@ -1925,21 +1927,39 @@ static int rkvenc_reset(struct mpp_dev *mpp)
+ static int rkvenc_clk_on(struct mpp_dev *mpp)
+ {
+ 	struct rkvenc_dev *enc = to_rkvenc_dev(mpp);
++	int ret;
++
++	if (IS_ERR_OR_NULL(enc->aclk_info.clk) ||
++	    IS_ERR_OR_NULL(enc->hclk_info.clk) ||
++	    IS_ERR_OR_NULL(enc->core_clk_info.clk))
++		return -EINVAL;
+ 
+-	mpp_clk_safe_enable(enc->aclk_info.clk);
+-	mpp_clk_safe_enable(enc->hclk_info.clk);
+-	mpp_clk_safe_enable(enc->core_clk_info.clk);
++	ret = clk_prepare_enable(enc->aclk_info.clk);
++	if (ret)
++		return ret;
++	ret = clk_prepare_enable(enc->hclk_info.clk);
++	if (ret)
++		goto disable_aclk;
++	ret = clk_prepare_enable(enc->core_clk_info.clk);
++	if (ret)
++		goto disable_hclk;
+ 
+ 	return 0;
++
++disable_hclk:
++	clk_disable_unprepare(enc->hclk_info.clk);
++disable_aclk:
++	clk_disable_unprepare(enc->aclk_info.clk);
++	return ret;
+ }
+ 
+ static int rkvenc_clk_off(struct mpp_dev *mpp)
+ {
+ 	struct rkvenc_dev *enc = to_rkvenc_dev(mpp);
+ 
+-	clk_disable_unprepare(enc->aclk_info.clk);
+-	clk_disable_unprepare(enc->hclk_info.clk);
+ 	clk_disable_unprepare(enc->core_clk_info.clk);
++	clk_disable_unprepare(enc->hclk_info.clk);
++	clk_disable_unprepare(enc->aclk_info.clk);
+ 
+ 	return 0;
+ }

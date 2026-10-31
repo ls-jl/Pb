@@ -1,0 +1,19 @@
+diff --git a/third_party/blink/renderer/platform/graphics/paint/paint_controller.cc b/third_party/blink/renderer/platform/graphics/paint/paint_controller.cc
+index f62115a460..c3ec72d658 100644
+--- a/third_party/blink/renderer/platform/graphics/paint/paint_controller.cc
++++ b/third_party/blink/renderer/platform/graphics/paint/paint_controller.cc
+@@ -698,8 +698,13 @@ wtf_size_t PaintController::FindOutOfOrderCachedItemForward(
+     const DisplayItem::Id& id) {
+   for (auto i = next_item_to_index_; i < CurrentDisplayItemList().size(); ++i) {
+     const DisplayItem& item = UNSAFE_TODO(CurrentDisplayItemList()[i]);
+-    if (item.IsTombstone())
++    if (item.IsTombstone()) {
++      // Moved items cannot match future lookups. Advance an unindexed
++      // tombstone prefix so subsequent misses do not scan it again.
++      if (i == next_item_to_index_)
++        ++next_item_to_index_;
+       continue;
++    }
+     if (id == item.GetId()) {
+ #if DCHECK_IS_ON()
+       ++num_sequential_matches_;

@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
+set -euo pipefail
+PROJECT=$(cd -- "$(dirname "$0")/../.." && pwd)
+SDK=${WPE_SDK_ROOT:-/srv/wpe-build/sdk}/debian12-arm64
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+cc -std=c11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-pie -no-pie \
+    -ffunction-sections -fdata-sections -idirafter "$SDK/usr/include" -I"$SDK/usr/include/libdrm" \
+    "$PROJECT/chromium/tests/pen-visibility-copy-test.c" -Wl,--gc-sections -ldl -o "$WORK/test"
+ASAN_OPTIONS=detect_leaks=1 "$WORK/test"

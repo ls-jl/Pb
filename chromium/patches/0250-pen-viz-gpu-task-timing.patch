@@ -1,0 +1,28 @@
+diff --git a/components/viz/service/display_embedder/skia_output_device.cc b/components/viz/service/display_embedder/skia_output_device.cc
+index 2b1581624d..eb18a1a3c6 100644
+--- a/components/viz/service/display_embedder/skia_output_device.cc
++++ b/components/viz/service/display_embedder/skia_output_device.cc
+@@ -10,6 +10,7 @@
+ #include "base/check_op.h"
+ #include "base/notimplemented.h"
+ #include "base/task/common/task_annotator.h"
++#include "base/trace_event/trace_event.h"
+ #include "gpu/command_buffer/service/graphite_shared_context.h"
+ #include "gpu/command_buffer/service/memory_tracking.h"
+ #include "gpu/command_buffer/service/shared_context_state.h"
+@@ -210,6 +211,15 @@ void SkiaOutputDevice::FinishSwapBuffers(
+       frame.data.swap_trace_id);
+   const auto timings = params.swap_response.timings;
+ 
++  TRACE_EVENT_INSTANT(
++      "viz", "Pen.VizGpuTaskTimings",
++      perfetto::Flow::Global(frame.data.swap_trace_id),
++      "swap_trace_id", frame.data.swap_trace_id,
++      "posted_ns", timings.viz_scheduled_draw.since_origin().InNanoseconds(),
++      "ready_ns", timings.gpu_task_ready.since_origin().InNanoseconds(),
++      "started_ns", timings.gpu_started_draw.since_origin().InNanoseconds(),
++      "swap_start_ns", timings.swap_start.since_origin().InNanoseconds());
++
+   did_swap_buffer_complete_callback_.Run(std::move(params), size,
+                                          std::move(release_fence));
+ 

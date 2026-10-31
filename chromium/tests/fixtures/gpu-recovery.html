@@ -1,0 +1,109 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Owned GPU recovery fixture</title>
+<style>body{margin:0;background:#f3f5f8}button{position:fixed;left:80px;top:70px;width:240px;height:72px}canvas{position:fixed;left:20px;top:min(200px,calc(100% - 96px));width:96px;height:96px}</style>
+<button>Trusted input</button><canvas width="96" height="96"></canvas>
+<script>
+'use strict';
+const state={token:crypto.randomUUID(),frames:0,builds:0,lost:0,restored:0,clicks:0,trusted:true,error:'',renderer:''};
+const canvas=document.querySelector('canvas'),button=document.querySelector('button');
+let gl,program,color,raf=0,stopped=false;
+const fail=error=>{state.error=String(error);stopped=true;cancelAnimationFrame(raf);};
+function initialize(){
+  gl=canvas.getContext('webgl',{alpha:false,antialias:false});
+  if(!gl)throw Error('WebGL unavailable');
+  const extension=gl.getExtension('WEBGL_debug_renderer_info');
+  state.renderer=extension?gl.getParameter(extension.UNMASKED_RENDERER_WEBGL):'';
+  function shader(type,source){
+    const value=gl.createShader(type);gl.shaderSource(value,source);gl.compileShader(value);
+    if(!gl.getShaderParameter(value,gl.COMPILE_STATUS))throw Error('Shader compile failed');
+    return value;
+  }
+  program=gl.createProgram();
+  gl.attachShader(program,shader(gl.VERTEX_SHADER,'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'));
+  gl.attachShader(program,shader(gl.FRAGMENT_SHADER,'precision mediump float;uniform vec4 color;void main(){gl_FragColor=color;}'));
+  gl.linkProgram(program);
+  if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error('Shader link failed');
+  gl.useProgram(program);gl.viewport(0,0,96,96);
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,-1,1,1,-1,1,1]),gl.STATIC_DRAW);
+  const position=gl.getAttribLocation(program,'p');gl.enableVertexAttribArray(position);gl.vertexAttribPointer(position,2,gl.FLOAT,false,0,0);
+  color=gl.getUniformLocation(program,'color');++state.builds;
+}
+function draw(){
+  if(stopped||gl.isContextLost())return;
+  gl.uniform4f(color,state.restored ? .9 : .2,.6,state.restored ? .2 : .9,1);
+  gl.drawArrays(gl.TRIANGLES,0,6);
+  if(gl.getError()!==gl.NO_ERROR){fail('WebGL draw failed');return;}
+  ++state.frames;raf=requestAnimationFrame(draw);
+}
+canvas.addEventListener('webglcontextlost',event=>{
+  if(!event.isTrusted){fail('Untrusted context loss');return;}
+  event.preventDefault();++state.lost;cancelAnimationFrame(raf);
+});
+canvas.addEventListener('webglcontextrestored',event=>{
+  if(!event.isTrusted){fail('Untrusted context restore');return;}
+  ++state.restored;
+  try{initialize();draw();}catch(error){fail(error);}
+});
+let mediaVideo=null,mediaFrame=0;
+const mediaMode=new URLSearchParams(location.search).get('media');
+const rtcSession=new URLSearchParams(location.search).get('rtc');
+if(rtcSession){
+  if(mediaMode||!/^[0-9a-f]{32}$/.test(rtcSession))throw Error('Explicit isolated RTC fixture required');
+  const script=document.createElement('script');script.src='/gpu-recovery-rtc.js';
+  script.onerror=()=>fail('RTC fixture script unavailable');document.body.append(script);
+}
+if(mediaMode){
+  if(mediaMode!=='h264')throw Error('Explicit H264 fixture required');
+  const status={started:false,loads:0,frames:0,time:0,backwards:0,invalid:0,error:'',stopped:false};state.media=status;
+  mediaVideo=document.createElement('video');mediaVideo.muted=true;mediaVideo.playsInline=true;
+  mediaVideo.style.cssText='position:fixed;left:20px;top:330px;width:320px;height:240px;object-fit:contain';
+  document.body.append(mediaVideo);
+  mediaVideo.addEventListener('error',()=>{if(!status.stopped)status.error=mediaVideo.error?.message||'Media error';});
+  let previous=null;
+  const frame=(_now,info)=>{
+    if(status.stopped)return;
+    if(!Number.isFinite(info.mediaTime)||info.mediaTime<0)++status.invalid;
+    else{if(previous!==null&&info.mediaTime<previous)++status.backwards;previous=info.mediaTime;status.time=info.mediaTime;}
+    ++status.frames;mediaFrame=mediaVideo.requestVideoFrameCallback(frame);
+  };
+  mediaFrame=mediaVideo.requestVideoFrameCallback(frame);
+  window.gpuMediaSnapshot=async()=>{
+    mediaVideo.pause();await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);
+    const frame=new VideoFrame(mediaVideo);
+    try{
+      if(!['RGBX','BGRX','RGBA','BGRA'].includes(frame.format))throw Error('Unexpected GPU video representation');
+      const options={rect:{x:320,y:180,width:2,height:2}},bytes=new Uint8Array(frame.allocationSize(options));
+      const layout=await frame.copyTo(bytes,options),rgb=[0,0,0],bgr=frame.format.startsWith('BG');
+      for(let y=0;y<2;y++)for(let x=0;x<2;x++){
+        const p=layout[0].offset+y*layout[0].stride+x*4;
+        rgb[0]+=bytes[p+(bgr?2:0)]/4;rgb[1]+=bytes[p+1]/4;rgb[2]+=bytes[p+(bgr?0:2)]/4;
+      }
+      return {timestamp:frame.timestamp,width:frame.displayWidth,height:frame.displayHeight,format:frame.format,rgb};
+    }finally{frame.close();}
+  };
+  window.gpuMediaResume=()=>mediaVideo.play();
+  window.gpuMediaResult=()=>({...status,paused:mediaVideo.paused,ended:mediaVideo.ended,currentTime:mediaVideo.currentTime,
+    width:mediaVideo.videoWidth,height:mediaVideo.videoHeight,source:mediaVideo.currentSrc,
+    quality:mediaVideo.getVideoPlaybackQuality().totalVideoFrames});
+  window.stopGpuMedia=()=>{if(status.stopped)return true;status.stopped=true;mediaVideo.cancelVideoFrameCallback(mediaFrame);mediaVideo.pause();mediaVideo.removeAttribute('src');mediaVideo.load();return true;};
+}
+button.onclick=event=>{
+  ++state.clicks;state.trusted&&=event.isTrusted;
+  if(rtcSession)window.startGpuRtc?.(event);
+  if(mediaVideo&&!state.media.started&&event.isTrusted){
+    state.media.started=true;state.media.loads++;mediaVideo.src='/gpu-recovery-h264.mp4';
+    mediaVideo.play().catch(error=>{state.media.error=String(error);});
+  }
+};
+window.gpuRecovery=()=>{
+  const bounds=canvas.getBoundingClientRect();
+  return {...state,width:innerWidth,height:innerHeight,url:location.href,
+    canvas:{x:bounds.x,y:bounds.y,width:bounds.width,height:bounds.height}};
+};
+addEventListener('pagehide',()=>{stopped=true;cancelAnimationFrame(raf);window.stopGpuMedia?.();window.stopGpuRtc?.();});
+setTimeout(()=>fail('Fixture deadline'),90000);
+try{initialize();draw();}catch(error){fail(error);}
+</script>

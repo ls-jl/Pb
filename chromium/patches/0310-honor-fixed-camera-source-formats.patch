@@ -1,0 +1,68 @@
+--- a/media/capture/video/linux/video_capture_device_factory_v4l2.cc
++++ b/media/capture/video/linux/video_capture_device_factory_v4l2.cc
+@@ -335,6 +335,20 @@
+       current_fourcc = current_format.fmt.pix.pixelformat;
+     }
+   }
++  // A fixed-format session cannot honor ISP mode changes. Advertising the
++  // other stepwise sizes makes applyConstraints choose one and restart the
++  // source in a mode that AllocateAndStart must reject. Chromium's track
++  // adapter can crop/scale from this real source without reconfiguring it.
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch("pen-camera-current-format")) {
++    if (!current || current_format.type != buffer_type || !V4L2CaptureSizeValid(*current))
++      return;
++    const auto pixel_format = VideoCaptureDeviceLinux::V4l2FourCcToChromiumPixelFormat(current_fourcc);
++    if (pixel_format == PIXEL_FORMAT_UNKNOWN)
++      return;
++    for (float rate : GetFrameRateList(fd, current_fourcc, current->width, current->height))
++      supported_formats->emplace_back(gfx::Size(current->width, current->height), rate, pixel_format);
++    return;
++  }
+   for (unsigned format_index = 0; format_index < 64; ++format_index) {
+     v4l2_format.index = format_index;
+     if (DoIoctl(fd, VIDIOC_ENUM_FMT, &v4l2_format) != 0 || v4l2_format.index != format_index)
+--- a/media/capture/video/linux/v4l2_camera_discovery_unittest.cc
++++ b/media/capture/video/linux/v4l2_camera_discovery_unittest.cc
+@@ -39,7 +39,7 @@
+   uint32_t node = V4L2_CAP_STREAMING | V4L2_CAP_VIDEO_CAPTURE_MPLANE;
+   uint32_t fourcc = V4L2_PIX_FMT_NV12;
+   uint32_t step = 2;
+-  bool discrete = false, repeat = false, single_format_missing = false;
++  bool discrete = false, repeat = false, single_format_missing = false, current_valid = true;
+   unsigned interrupts = 0, calls = 0, opens = 0, closes = 0;
+   bool writes = false;
+   std::set<int> requests;
+@@ -77,6 +77,7 @@
+       case VIDIOC_G_FMT: {
+         auto& format = *static_cast<v4l2_format*>(argument);
+         EXPECT_TRUE(QueueMatches(format.type));
++        if (!current_valid) { errno = EINVAL; return -1; }
+         if (format.type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE) {
+           format.fmt.pix_mp.width = 936; format.fmt.pix_mp.height = 702;
+           format.fmt.pix_mp.pixelformat = fourcc;
+@@ -172,12 +173,24 @@
+ TEST_F(CameraDiscovery, FixedFormatDiagnosticEnumeratesOnlyItsExplicitSource) {
+   base::test::ScopedCommandLine command;
+   command.GetProcessCommandLine()->AppendSwitchASCII("pen-camera-current-format", "/dev/fake-camera");
+-  EXPECT_EQ(Query().size(), 1u);
++  const auto result = Query(); ASSERT_EQ(result.size(), 1u);
++  ASSERT_EQ(result[0].supported_formats.size(), 1u);
++  EXPECT_EQ(result[0].supported_formats[0].frame_size.width(), 936);
++  EXPECT_EQ(result[0].supported_formats[0].frame_size.height(), 702);
++  EXPECT_NEAR(result[0].supported_formats[0].frame_rate, 30000.f / 1001, .001f);
++  EXPECT_FALSE(device->requests.contains(VIDIOC_ENUM_FRAMESIZES));
+   const auto opened = device->opens;
+   command.GetProcessCommandLine()->AppendSwitchASCII("pen-camera-current-format", "/dev/another-camera");
+   EXPECT_TRUE(Query().empty());
+   EXPECT_EQ(device->opens, opened);
+ }
++TEST_F(CameraDiscovery, FixedFormatDoesNotInventAReplacementWhenCurrentFormatIsUnavailable) {
++  base::test::ScopedCommandLine command;
++  command.GetProcessCommandLine()->AppendSwitchASCII("pen-camera-current-format", "/dev/fake-camera");
++  device->current_valid = false;
++  EXPECT_TRUE(Query().empty());
++  EXPECT_FALSE(device->requests.contains(VIDIOC_ENUM_FRAMESIZES));
++}
+ TEST_F(CameraDiscovery, DualQueueFallsBackOnlyWhenSinglePlaneFormatsAreUnusable) {
+   device->node |= V4L2_CAP_VIDEO_CAPTURE;
+   auto result = Query(); ASSERT_EQ(result.size(), 1u);

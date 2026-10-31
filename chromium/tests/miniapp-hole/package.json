@@ -1,0 +1,10 @@
+{
+  "name": "pen-cooperative-hole-probe",
+  "appid": "8001779591038451",
+  "version": "1.0.0",
+  "description": "Temporary cooperative overlay diagnostic; no browser engine",
+  "single-js-bundle": false,
+  "quickjs": { "version": "20200705", "bigNum": false },
+  "dependencies": { "falcon-ui": "2.0.2" },
+  "devDependencies": { "aiot-vue-cli": "1.0.32" }
+}

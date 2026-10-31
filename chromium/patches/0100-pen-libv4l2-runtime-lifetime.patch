@@ -1,0 +1,408 @@
+diff --git a/content/shell/browser/shell_content_browser_client.cc b/content/shell/browser/shell_content_browser_client.cc
+index 948a8755c0..2e3815c0cc 100644
+--- a/content/shell/browser/shell_content_browser_client.cc
++++ b/content/shell/browser/shell_content_browser_client.cc
+@@ -306,10 +306,18 @@ bool AreIsolatedWebAppsEnabled() {
+ }  // namespace
+ 
+ std::string GetShellLanguage() {
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch("pen-runtime")) {
++    const std::string language = base::CommandLine::ForCurrentProcess()
++                                     ->GetSwitchValueASCII("lang");
++    return language == "en-US" ? "en-US,en" : "zh-CN,zh,en-US,en";
++  }
+   return "en-us,en";
+ }
+ 
+ blink::UserAgentMetadata GetShellUserAgentMetadata() {
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch("pen-runtime")) {
++    return embedder_support::GetUserAgentMetadata();
++  }
+   blink::UserAgentMetadata metadata;
+ 
+   metadata.brand_version_list.emplace_back("content_shell",
+@@ -424,6 +432,8 @@ void ShellContentBrowserClient::AppendExtraCommandLineSwitches(
+       switches::kExposeInternalsForTesting,
+       switches::kRunWebTests,
+       switches::kTestRegisterStandardScheme,
++      "pen-runtime",
++      "lang",
+   };
+ 
+   command_line->CopySwitchesFrom(*base::CommandLine::ForCurrentProcess(),
+diff --git a/gpu/command_buffer/service/BUILD.gn b/gpu/command_buffer/service/BUILD.gn
+index b35ca606a2..bd06c014d8 100644
+--- a/gpu/command_buffer/service/BUILD.gn
++++ b/gpu/command_buffer/service/BUILD.gn
+@@ -509,7 +509,7 @@ target(link_target_type, "gles2_sources") {
+         "shared_image/dawn_gl_texture_representation.h",
+       ]
+     }
+-    if (use_ozone) {
++    if (use_ozone && enable_vulkan) {
+       sources += [
+         "shared_image/dawn_ozone_image_representation.cc",
+         "shared_image/dawn_ozone_image_representation.h",
+diff --git a/gpu/command_buffer/service/shared_image/ozone_image_backing.cc b/gpu/command_buffer/service/shared_image/ozone_image_backing.cc
+index 906a8f8078..760caea8d7 100644
+--- a/gpu/command_buffer/service/shared_image/ozone_image_backing.cc
++++ b/gpu/command_buffer/service/shared_image/ozone_image_backing.cc
+@@ -53,7 +53,9 @@
+ 
+ #if BUILDFLAG(USE_DAWN)
+ #include "gpu/command_buffer/service/dawn_context_provider.h"
++#if BUILDFLAG(ENABLE_VULKAN)
+ #include "gpu/command_buffer/service/shared_image/dawn_ozone_image_representation.h"
++#endif
+ #include "gpu/command_buffer/service/shared_image/skia_graphite_dawn_image_representation.h"
+ #include "third_party/skia/include/gpu/graphite/Context.h"
+ #include "third_party/skia/include/gpu/graphite/Recorder.h"
+@@ -157,7 +159,7 @@ std::unique_ptr<DawnImageRepresentation> OzoneImageBacking::ProduceDawn(
+   // Creating a representation in GPU is not allowed when usage is CPU only.
+   CHECK(!(usage().Has(SHARED_IMAGE_USAGE_CPU_ONLY_READ_WRITE)));
+ 
+-#if BUILDFLAG(USE_DAWN)
++#if BUILDFLAG(USE_DAWN) && BUILDFLAG(ENABLE_VULKAN)
+   wgpu::TextureFormat webgpu_format = ToDawnFormat(format());
+   if (webgpu_format == wgpu::TextureFormat::Undefined) {
+     return nullptr;
+@@ -166,7 +168,7 @@ std::unique_ptr<DawnImageRepresentation> OzoneImageBacking::ProduceDawn(
+   return std::make_unique<DawnOzoneImageRepresentation>(
+       manager, this, tracker, device, webgpu_format, std::move(view_formats),
+       pixmap_);
+-#else  // !BUILDFLAG(USE_DAWN)
++#else
+   return nullptr;
+ #endif
+ }
+diff --git a/gpu/command_buffer/service/shared_image/ozone_image_backing_factory.cc b/gpu/command_buffer/service/shared_image/ozone_image_backing_factory.cc
+index dfa3858f21..7cd2f61a32 100644
+--- a/gpu/command_buffer/service/shared_image/ozone_image_backing_factory.cc
++++ b/gpu/command_buffer/service/shared_image/ozone_image_backing_factory.cc
+@@ -91,13 +91,16 @@ OzoneImageBackingFactory::CreateGpuMemoryBufferHandle(
+     const gfx::Size& size,
+     viz::SharedImageFormat format,
+     gfx::BufferUsage usage) {
++  VulkanDeviceQueue* device_queue = nullptr;
++#if BUILDFLAG(ENABLE_VULKAN)
++  if (vulkan_context_provider) {
++    device_queue = vulkan_context_provider->GetDeviceQueue();
++  }
++#endif
+   scoped_refptr<gfx::NativePixmap> pixmap =
+       ui::OzonePlatform::GetInstance()
+           ->GetSurfaceFactoryOzone()
+-          ->CreateNativePixmap(gpu::kNullSurfaceHandle,
+-                               vulkan_context_provider
+-                                   ? vulkan_context_provider->GetDeviceQueue()
+-                                   : nullptr,
++          ->CreateNativePixmap(gpu::kNullSurfaceHandle, device_queue,
+                                size, format, usage, size);
+ 
+   if (!pixmap.get()) {
+diff --git a/gpu/ipc/service/gpu_init.cc b/gpu/ipc/service/gpu_init.cc
+index 801118b399..b408d4c8c4 100644
+--- a/gpu/ipc/service/gpu_init.cc
++++ b/gpu/ipc/service/gpu_init.cc
+@@ -989,7 +989,7 @@ bool GpuInit::InitializeAndStartSandbox(base::CommandLine* command_line,
+   ui::OzonePlatform::GetInstance()->AfterSandboxEntry();
+   [[maybe_unused]] auto* factory =
+       ui::OzonePlatform::GetInstance()->GetSurfaceFactoryOzone();
+-  bool filter_set = false;
++  [[maybe_unused]] bool filter_set = false;
+ #if BUILDFLAG(ENABLE_VULKAN)
+   if (gpu_feature_info_.status_values[GPU_FEATURE_TYPE_VULKAN] ==
+           kGpuFeatureStatusEnabled &&
+diff --git a/media/gpu/v4l2/BUILD.gn b/media/gpu/v4l2/BUILD.gn
+index 948d051994..52ae3c35bf 100644
+--- a/media/gpu/v4l2/BUILD.gn
++++ b/media/gpu/v4l2/BUILD.gn
+@@ -116,6 +116,7 @@ source_set("v4l2") {
+   public_deps = [ "//ui/gl" ]
+ 
+   deps = [
++    ":libv4l2_stubs",
+     ":v4l2_status",
+     "//base",
+     "//build/config/linux/libdrm",
+diff --git a/media/gpu/v4l2/legacy/v4l2_video_decode_accelerator.cc b/media/gpu/v4l2/legacy/v4l2_video_decode_accelerator.cc
+index 7256f57938..bb178a62c6 100644
+--- a/media/gpu/v4l2/legacy/v4l2_video_decode_accelerator.cc
++++ b/media/gpu/v4l2/legacy/v4l2_video_decode_accelerator.cc
+@@ -818,7 +818,7 @@ void V4L2VideoDecodeAccelerator::DecodeBufferTask() {
+     const uint8_t* const data = buffer_span.data();
+     const size_t data_size = buffer_span.size();
+ 
+-    if (!frame_splitter_->AdvanceFrameFragment(data, data_size,
++    if (!frame_splitter_->AdvanceFrameFragment(buffer_span,
+                                                &decoded_size)) {
+       LOG(ERROR) << "Invalid Stream";
+       NOTIFY_ERROR(UNREADABLE_INPUT);
+diff --git a/media/gpu/v4l2/legacy/v4l2_video_decoder_backend_stateful.cc b/media/gpu/v4l2/legacy/v4l2_video_decoder_backend_stateful.cc
+index 568021b922..eb66fea5c4 100644
+--- a/media/gpu/v4l2/legacy/v4l2_video_decoder_backend_stateful.cc
++++ b/media/gpu/v4l2/legacy/v4l2_video_decoder_backend_stateful.cc
+@@ -230,10 +230,9 @@ void V4L2StatefulVideoDecoderBackend::DoDecodeWork() {
+   auto current_buffer_span = base::span(*current_decode_request_->buffer.get())
+                                  .subspan(current_decode_request_->bytes_used);
+   const uint8_t* const data = current_buffer_span.data();
+-  const size_t data_size = current_buffer_span.size();
+   size_t bytes_to_copy = 0;
+ 
+-  if (!frame_splitter_->AdvanceFrameFragment(data, data_size, &bytes_to_copy)) {
++  if (!frame_splitter_->AdvanceFrameFragment(current_buffer_span, &bytes_to_copy)) {
+     LOG(ERROR) << "Invalid bitstream detected.";
+     std::move(current_decode_request_->decode_cb)
+         .Run(DecoderStatus::Codes::kFailed);
+@@ -243,6 +242,7 @@ void V4L2StatefulVideoDecoderBackend::DoDecodeWork() {
+     return;
+   }
+ 
++  CHECK_LE(bytes_to_copy, current_buffer_span.size());
+   const size_t bytes_used = current_input_buffer_->GetPlaneBytesUsed(0);
+   if (bytes_used + bytes_to_copy > current_input_buffer_->GetPlaneSize(0)) {
+     LOG(ERROR) << "V4L2 buffer size is too small to contain a whole frame.";
+diff --git a/media/gpu/v4l2/v4l2_device.cc b/media/gpu/v4l2/v4l2_device.cc
+index 746a92417b..d88593855a 100644
+--- a/media/gpu/v4l2/v4l2_device.cc
++++ b/media/gpu/v4l2/v4l2_device.cc
+@@ -44,12 +44,7 @@ using media_gpu_v4l2::InitializeStubs;
+ using media_gpu_v4l2::kModuleV4l2;
+ using media_gpu_v4l2::StubPathMap;
+ 
+-inline static constexpr char kLibV4l2Path[] =
+-#if defined(__aarch64__)
+-      "/usr/lib64/libv4l2.so";
+-#else
+-      "/usr/lib/libv4l2.so";
+-#endif
++inline static constexpr char kLibV4l2Path[] = "libv4l2.so.0";
+ 
+ namespace media {
+ 
+@@ -422,8 +417,7 @@ bool V4L2Device::SetDevicePollInterrupt() {
+   if (HANDLE_EINTR(write(device_poll_interrupt_fd_.get(), &buf, sizeof(buf))) ==
+       -1) {
+     VPLOGF(1) << "write() failed";
+-    // HACK: Fake success for eventfd
+-    // return false;
++    return false;
+   }
+   return true;
+ }
+@@ -439,8 +433,7 @@ bool V4L2Device::ClearDevicePollInterrupt() {
+       return true;
+     } else {
+       VPLOGF(1) << "read() failed";
+-      // HACK: Fake success for eventfd
+-      // return false;
++      return false;
+     }
+   }
+   return true;
+@@ -908,6 +901,7 @@ void V4L2Device::CloseDevice() {
+   if (use_libv4l2_ && device_fd_.is_valid())
+     v4l2_close(device_fd_.release());
+   device_fd_.reset();
++  use_libv4l2_ = false;
+ }
+ 
+ void V4L2Device::EnumerateDevicesForType(Type type) {
+diff --git a/media/gpu/v4l2/v4l2_queue.cc b/media/gpu/v4l2/v4l2_queue.cc
+index 901a056496..8f1cd7d68d 100644
+--- a/media/gpu/v4l2/v4l2_queue.cc
++++ b/media/gpu/v4l2/v4l2_queue.cc
+@@ -33,7 +33,9 @@ namespace {
+ #define V4L2_MEMORY_FLAG_RESTRICTED 0x2
+ 
+ // Maximum number of requests that can be created.
++#if BUILDFLAG(IS_CHROMEOS)
+ constexpr size_t kMaxNumRequests = 32;
++#endif
+ 
+ gfx::Rect V4L2RectToGfxRect(const v4l2_rect& rect) {
+   return gfx::Rect(rect.left, rect.top, rect.width, rect.height);
+diff --git a/media/gpu/v4l2/v4l2_utils.cc b/media/gpu/v4l2/v4l2_utils.cc
+index c08908299d..8261a2c474 100644
+--- a/media/gpu/v4l2/v4l2_utils.cc
++++ b/media/gpu/v4l2/v4l2_utils.cc
+@@ -71,14 +71,9 @@ using media_gpu_v4l2::InitializeStubs;
+ using media_gpu_v4l2::kModuleV4l2;
+ using media_gpu_v4l2::StubPathMap;
+ 
+-inline static constexpr char kLibV4l2Path[] =
+-#if defined(__aarch64__)
+-      "/usr/lib64/libv4l2.so";
+-#else
+-      "/usr/lib/libv4l2.so";
+-#endif
++inline static constexpr char kLibV4l2Path[] = "libv4l2.so.0";
+ 
+-static bool use_libv4l2_ = false;
++static thread_local bool use_libv4l2_ = false;
+ 
+ namespace {
+ int HandledIoctl(int fd, int request, void* arg) {
+@@ -242,8 +237,8 @@ VideoCodecProfile V4L2ProfileToVideoCodecProfile(uint32_t v4l2_codec,
+           return AV1PROFILE_PROFILE_PRO;
+       }
+       break;
+-  }
+ #endif
++  }
+   return VIDEO_CODEC_PROFILE_UNKNOWN;
+ }
+ 
+@@ -688,6 +683,7 @@ std::optional<SupportedVideoDecoderConfigs> GetSupportedV4L2DecoderConfigs() {
+     if (use_libv4l2_ && device_fd.is_valid())
+       v4l2_close(device_fd.release());
+     device_fd.reset();
++    use_libv4l2_ = false;
+   }
+ 
+ #if DCHECK_IS_ON()
+diff --git a/media/gpu/v4l2/v4l2_vda_helpers.cc b/media/gpu/v4l2/v4l2_vda_helpers.cc
+index 4d8f6803a8..4d26041f71 100644
+--- a/media/gpu/v4l2/v4l2_vda_helpers.cc
++++ b/media/gpu/v4l2/v4l2_vda_helpers.cc
+@@ -172,10 +172,9 @@ InputBufferFragmentSplitter::CreateFromProfile(
+   }
+ }
+ 
+-bool InputBufferFragmentSplitter::AdvanceFrameFragment(const uint8_t* data,
+-                                                       size_t size,
++bool InputBufferFragmentSplitter::AdvanceFrameFragment(base::span<const uint8_t> data,
+                                                        size_t* endpos) {
+-  *endpos = size;
++  *endpos = data.size();
+   return true;
+ }
+ 
+@@ -190,14 +189,13 @@ H264InputBufferFragmentSplitter::H264InputBufferFragmentSplitter()
+ 
+ H264InputBufferFragmentSplitter::~H264InputBufferFragmentSplitter() = default;
+ 
+-bool H264InputBufferFragmentSplitter::AdvanceFrameFragment(const uint8_t* data,
+-                                                           size_t size,
++bool H264InputBufferFragmentSplitter::AdvanceFrameFragment(base::span<const uint8_t> data,
+                                                            size_t* endpos) {
+   DCHECK(h264_parser_);
+ 
+   // For H264, we need to feed HW one frame at a time.  This is going to take
+   // some parsing of our input stream.
+-  h264_parser_->SetStream(data, size);
++  h264_parser_->SetStream(data.data(), data.size());
+   H264NALU nalu;
+   H264Parser::Result result;
+   bool has_frame_data = false;
+@@ -216,13 +214,13 @@ bool H264InputBufferFragmentSplitter::AdvanceFrameFragment(const uint8_t* data,
+       // We've reached the end of the buffer before finding a frame boundary.
+       if (has_frame_data)
+         partial_frame_pending_ = true;
+-      *endpos = size;
++      *endpos = data.size();
+       return true;
+     }
+     switch (nalu.nal_unit_type) {
+       case H264NALU::kNonIDRSlice:
+       case H264NALU::kIDRSlice:
+-        if (nalu.data.size() < 1) {
++        if (nalu.data.size() < 2) {
+           return false;
+         }
+ 
+@@ -233,7 +231,7 @@ bool H264InputBufferFragmentSplitter::AdvanceFrameFragment(const uint8_t* data,
+         // the eighth data bit of the NAL; a zero value is encoded with a
+         // leading '1' bit in the byte, which we can detect as the byte being
+         // (unsigned) greater than or equal to 0x80.
+-        if (UNSAFE_TODO(nalu.data[1]) >= 0x80) {
++        if (nalu.data[1] >= 0x80) {
+           end_of_frame = true;
+           break;
+         }
+@@ -271,7 +269,7 @@ bool H264InputBufferFragmentSplitter::AdvanceFrameFragment(const uint8_t* data,
+         return true;
+       }
+     }
+-    *endpos = base::to_address(nalu.data.end()) - data;
++    *endpos = base::to_address(nalu.data.end()) - data.data();
+   }
+   NOTREACHED();
+ }
+@@ -291,14 +289,13 @@ HEVCInputBufferFragmentSplitter::HEVCInputBufferFragmentSplitter()
+ 
+ HEVCInputBufferFragmentSplitter::~HEVCInputBufferFragmentSplitter() = default;
+ 
+-bool HEVCInputBufferFragmentSplitter::AdvanceFrameFragment(const uint8_t* data,
+-                                                           size_t size,
++bool HEVCInputBufferFragmentSplitter::AdvanceFrameFragment(base::span<const uint8_t> data,
+                                                            size_t* endpos) {
+   DCHECK(h265_parser_);
+ 
+   // For HEVC, we need to feed HW one frame at a time. This parses the bitstream
+   // to determine frame boundaries.
+-  h265_parser_->SetStream(base::span(data, size));
++  h265_parser_->SetStream(data);
+   H265NALU nalu;
+   H265Parser::Result result;
+   *endpos = 0;
+@@ -316,7 +313,7 @@ bool HEVCInputBufferFragmentSplitter::AdvanceFrameFragment(const uint8_t* data,
+       // We've reached the end of the buffer before finding a frame boundary.
+       if (*endpos != 0)
+         partial_frame_pending_ = true;
+-      *endpos = size;
++      *endpos = data.size();
+       return true;
+     }
+     switch (nalu.nal_unit_type) {
+@@ -405,7 +402,7 @@ bool HEVCInputBufferFragmentSplitter::AdvanceFrameFragment(const uint8_t* data,
+         return true;
+       }
+     }
+-    *endpos = base::to_address(nalu.data.end()) - data;
++    *endpos = base::to_address(nalu.data.end()) - data.data();
+   }
+   NOTREACHED();
+ }
+diff --git a/media/gpu/v4l2/v4l2_vda_helpers.h b/media/gpu/v4l2/v4l2_vda_helpers.h
+index eada297d6f..df44174453 100644
+--- a/media/gpu/v4l2/v4l2_vda_helpers.h
++++ b/media/gpu/v4l2/v4l2_vda_helpers.h
+@@ -8,6 +8,7 @@
+ #include <memory>
+ #include <optional>
+ 
++#include "base/containers/span.h"
+ #include "base/memory/scoped_refptr.h"
+ #include "base/task/sequenced_task_runner.h"
+ #include "media/base/video_codecs.h"
+@@ -88,8 +89,7 @@ class InputBufferFragmentSplitter {
+   virtual ~InputBufferFragmentSplitter() = default;
+ 
+   // Advance to the next fragment that begins a frame.
+-  virtual bool AdvanceFrameFragment(const uint8_t* data,
+-                                    size_t size,
++  virtual bool AdvanceFrameFragment(base::span<const uint8_t> data,
+                                     size_t* endpos);
+ 
+   virtual void Reset();
+@@ -106,8 +106,7 @@ class H264InputBufferFragmentSplitter : public InputBufferFragmentSplitter {
+   explicit H264InputBufferFragmentSplitter();
+   ~H264InputBufferFragmentSplitter() override;
+ 
+-  bool AdvanceFrameFragment(const uint8_t* data,
+-                            size_t size,
++  bool AdvanceFrameFragment(base::span<const uint8_t> data,
+                             size_t* endpos) override;
+   void Reset() override;
+   bool IsPartialFramePending() const override;
+@@ -128,8 +127,7 @@ class HEVCInputBufferFragmentSplitter : public InputBufferFragmentSplitter {
+   explicit HEVCInputBufferFragmentSplitter();
+   ~HEVCInputBufferFragmentSplitter() override;
+ 
+-  bool AdvanceFrameFragment(const uint8_t* data,
+-                            size_t size,
++  bool AdvanceFrameFragment(base::span<const uint8_t> data,
+                             size_t* endpos) override;
+   void Reset() override;
+   bool IsPartialFramePending() const override;

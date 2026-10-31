@@ -1,0 +1,212 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Native IME control matrix</title>
+<style>
+body { margin:0; background:#f3f5f8; color:#202124; font:16px sans-serif; }
+header { height:32px; background:#1979e8; color:white; }
+button { position:fixed; left:80px; top:70px; width:240px; height:72px; }
+#holder { position:fixed; left:350px; top:70px; width:240px; height:80px; }
+input,textarea,[contenteditable] { box-sizing:border-box; width:220px; height:64px; font:20px sans-serif; }
+@media (max-width:600px) {
+  body.ordinary-long #holder { left:32px; top:160px; }
+}
+</style>
+<header id="title"></header><button id="next">Next</button><div id="holder"></div>
+<script>
+'use strict';
+(() => {
+  const params=typeof location==='undefined'?null:new URLSearchParams(location.search);
+  const limits=params?.get('limits')==='1';
+  const focus=params?.get('focus')==='1';
+  const preview=params?.get('preview')==='1';
+  const literal=params?.get('literal')==='1';
+  const long=params?.get('long')==='1',ordinary=params?.get('ordinary')==='1';
+  const session=params?.get('session');
+  if(ordinary&&(!long||!/^[0-9a-f]{32}$/.test(session||'')))throw Error('InvalidOrdinaryImeSession');
+  if(ordinary)document.body.className='ordinary-long';
+  const longSeed='BEGIN|'+'a'.repeat(4988)+'|END!!';
+  if(params?.get('gpu')==='1'){
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=24;
+    canvas.style.cssText='position:fixed;right:0;bottom:0;width:24px;height:24px;z-index:12;pointer-events:none';
+    document.body.append(canvas);
+    const gl=canvas.getContext('webgl');
+    const extension=gl?.getExtension('WEBGL_debug_renderer_info');
+    window.gpuResult={verified:false,renderer:extension?gl.getParameter(extension.UNMASKED_RENDERER_WEBGL):'',frames:0};
+    if(gl){
+      const draw=()=>{
+        const state=window.gpuResult;
+        gl.clearColor((state.frames%30)/30,.4,.7,1);gl.clear(gl.COLOR_BUFFER_BIT);
+        ++state.frames;state.verified=gl.getError()===gl.NO_ERROR;
+        requestAnimationFrame(draw);
+      };
+      draw();
+    }
+  }
+  const cases = long ? [{kind:'long-text',value:longSeed,maxlength:8192,type:'url'}] : literal ? [
+    {kind:'json-value',value:'{"value":"keep literal"}'},
+    {kind:'json-array',value:'[{"text":"keep array"}]'},
+    {kind:'json-terminal',value:'{"editConfirmed":false,"contents":"keep inner"}'},
+    {kind:'json-unicode',value:'{"value":"\u4e2d\ud83d\ude00"}'}
+  ] : preview ? [{kind:'preview-cancel',value:'abc',selection:[1,2]}] : focus ? [{kind:'focus-replaced',value:'abc'}, {kind:'focus-removed',value:'abc',remove:true}] : limits ? [{kind:'text-limit', value:'abc', maxlength:4},
+    {kind:'dynamic-limit', value:'abc', maxlength:8, tighten:4},
+    {kind:'over-limit', value:'abcde', maxlength:2},
+    {kind:'zero-limit', value:'abc', maxlength:0},
+    {kind:'phone-limit',value:'1234567890',maxlength:11,type:'tel'},
+    {kind:'otp-limit',value:'00000',maxlength:6,inputmode:'numeric'},
+    {kind:'number-unlimited',value:'1234',maxlength:2,type:'number'},
+    {kind:'unicode-replay',value:'\uD83D\uDE00',maxlength:6}] : [
+    {kind:'password', value:'alpha'},
+    {kind:'textarea', value:'line one\nline two'},
+    {kind:'contenteditable', value:'first second'},
+    {kind:'closed-shadow', value:'shadow'}
+  ];
+  let index = 0;
+  let field;
+  let inputs = 0;
+  let trusted = true;
+  let selected = false;
+  let other=null,otherInputs=0,otherTrusted=true;
+  let sequence=0;
+  const publish=()=>{
+    if(params?.get('child')==='1' && window.nativeImeProbe)
+      parent.postMessage({kind:'ime-limit-fixture',state:window.nativeImeProbe(),epoch:params.get('epoch')},'http://127.0.0.1:49153');
+    if(ordinary&&window.nativeImeProbe){
+      const value=window.nativeImeProbe(),r=field.getBoundingClientRect();
+      document.title='PENLONG1:'+JSON.stringify({v:1,s:session,n:++sequence,
+        units:value.value.length,initial:value.value===longSeed,appended:value.value===longSeed+'q',
+        inputs:value.inputs,trusted:value.trusted,selection:value.selection,maxlength:value.maxlength,
+        view:[innerWidth,innerHeight],rect:[r.x,r.y,r.width,r.height]});
+    }
+  };
+  if(params?.get('child')==='1'){
+    addEventListener('resize',publish);
+    requestAnimationFrame(publish);
+  }
+  const value = () => field.isContentEditable ? field.textContent : field.value;
+  const render = () => {
+    const current = cases[index];
+    const holder = document.getElementById('holder');
+    holder.replaceChildren();
+    inputs = 0; trusted = true; selected = false;
+    other=null;otherInputs=0;otherTrusted=true;
+    field = document.createElement(current.kind === 'textarea' ? 'textarea' :
+      current.kind === 'contenteditable' ? 'div' : 'input');
+    if (current.kind === 'contenteditable') {
+      field.contentEditable = 'true';
+      const marker = document.createElement('strong');
+      marker.textContent = 'first';
+      field.append(marker, ' second');
+    } else {
+      field.value = current.value;
+      if(current.maxlength!==undefined)field.maxLength=current.maxlength;
+      if(current.type)field.type=current.type;
+      if(current.inputmode)field.inputMode=current.inputmode;
+      if (current.kind === 'password') field.type = 'password';
+    }
+    field.addEventListener('input', event => { ++inputs; trusted &&= event.isTrusted; publish(); });
+    if(long)field.addEventListener('click',event=>{
+      if(event.isTrusted){field.setSelectionRange(field.value.length,field.value.length);publish();}
+    });
+    field.addEventListener('focus', () => {
+      if(focus){
+        const focused=field;
+        setTimeout(()=>{
+          if(field!==focused || document.activeElement!==focused)return;
+          if(current.remove)focused.remove();
+          other.focus();
+        },1500);
+      }
+      if(current.tighten!==undefined){
+        const focused=field;
+        setTimeout(()=>{if(field===focused){focused.maxLength=current.tighten;publish();}},500);
+      }
+      if (current.kind === 'password') {
+        field.setSelectionRange(1, 3);
+        selected = field.selectionStart === 1 && field.selectionEnd === 3;
+      }
+      if(current.selection){field.setSelectionRange(...current.selection);selected=true;}
+      if(long){field.setSelectionRange(field.value.length,field.value.length);publish();}
+    });
+    if (current.kind === 'closed-shadow') {
+      const host = document.createElement('div'); holder.append(host);
+      const shadow = host.attachShadow({mode:'closed'});
+      const style = document.createElement('style');
+      style.textContent = 'input{box-sizing:border-box;width:220px;height:64px;font:20px sans-serif}';
+      shadow.append(style, field);
+    } else holder.append(field);
+    if(focus){
+      other=document.createElement('input');other.value='next';
+      other.style.cssText='position:fixed;left:600px;top:70px;width:220px;height:64px';
+      other.addEventListener('input',event=>{++otherInputs;otherTrusted&&=event.isTrusted;});
+      holder.append(other);
+    }
+    document.getElementById('title').textContent = current.kind;
+    publish();
+  };
+  document.getElementById('next').addEventListener('click', event => {
+    if (!event.isTrusted || index + 1 === cases.length) return;
+    ++index; render();
+  });
+  window.nativeImeProbe = () => ({kind:cases[index].kind, value:value(), inputs,
+    maxlength:field.maxLength??-1,
+    type:field.type||'',inputmode:field.inputMode||'',
+    trusted, selected, selection:Number.isInteger(field.selectionStart)?[field.selectionStart,field.selectionEnd]:null,
+    richPreserved:cases[index].kind !== 'contenteditable' ||
+      field.querySelector('strong')?.textContent === 'first',
+    width:innerWidth, height:innerHeight});
+  if(focus)window.nativeFocusProbe=()=>({kind:cases[index].kind,value:value(),inputs,
+    other:other.value,otherInputs,otherTrusted,focusedOther:document.activeElement===other,
+    detached:field.isConnected===false,rect:field.getBoundingClientRect().toJSON(),
+    otherRect:other.getBoundingClientRect().toJSON(),width:innerWidth,height:innerHeight});
+  render();
+  if(params?.get('crash')==='1'){
+    let armed=false;
+    const arm=document.createElement('button');arm.textContent='Protect tab';
+    arm.style.cssText='position:fixed;left:80px;top:150px;width:240px;height:56px';
+    arm.addEventListener('click',event=>{
+      if(!event.isTrusted||armed)return;
+      armed=true;
+      addEventListener('beforeunload',event=>{event.preventDefault();event.returnValue='';});
+    });
+    document.body.append(arm);
+    window.seedRendererFailureData=()=>{
+      localStorage.setItem('pen-renderer-failure','owned');
+      document.cookie='pen_renderer_failure=owned; path=/; SameSite=Lax';
+      return true;
+    };
+    window.rendererFailureProbe=()=>({armed,storage:localStorage.getItem('pen-renderer-failure'),
+      cookie:document.cookie.split(';').some(value=>value.trim()==='pen_renderer_failure=owned')});
+  }
+  if(params?.get('frame')==='1' || (params?.get('childcrash')==='1' && params?.get('child')!=='1')){
+    const childCrash=params.get('childcrash')==='1';
+    const frame=document.createElement('iframe');
+    frame.style.cssText='position:fixed;inset:0;width:100vw;height:100vh;border:0;background:white;z-index:10';
+    let received=null,epoch=0;
+    const parentProbe=window.nativeImeProbe;
+    window.nativeImeProbe=()=>received;
+    addEventListener('message',event=>{
+      if(event.source===frame.contentWindow && event.origin==='http://localhost:49153' && event.data?.kind==='ime-limit-fixture' &&
+          (!childCrash || event.data.epoch===String(epoch)))
+        received={...event.data.state,isolatedChild:true};
+    });
+    const childUrl=()=> 'http://localhost:49153/ime-controls.html?'+
+      (childCrash?'childcrash=1&child=1&epoch='+epoch:'limits=1&child=1');
+    frame.src=childUrl();
+    document.body.append(frame);
+    if(childCrash){
+      document.getElementById('holder').style.cssText='position:fixed;left:650px;top:70px;width:240px;height:80px;z-index:11';
+      const reset=document.createElement('button');reset.textContent='Reload child';
+      reset.style.cssText='position:fixed;left:80px;top:150px;width:240px;height:56px;z-index:11';
+      reset.addEventListener('click',event=>{
+        if(!event.isTrusted)return;
+        ++epoch;received=null;frame.src=childUrl();
+      });
+      document.body.append(reset);
+      const parentTime=typeof performance==='undefined'?null:performance.timeOrigin;
+      window.nativeChildCrashProbe=()=>({parent:parentProbe(),child:received,epoch,parentTime});
+    }
+  }
+})();
+</script>

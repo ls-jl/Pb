@@ -1,0 +1,153 @@
+diff --git a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_devfreq.c b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_devfreq.c
+index 34d5834..82e561e 100644
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_devfreq.c
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_devfreq.c
+@@ -41,6 +41,9 @@
+ #ifdef PEN_GPU_STOCK_DEVFREQ_OWNER
+ #include "pen_gpu_devfreq.h"
+ #endif
++#ifdef PEN_GPU_STOCK_DEVFREQ_REFS
++#include "pen_mali_pm.h"
++#endif
+ 
+ #include <soc/rockchip/rockchip_ipa.h>
+ #include <soc/rockchip/rockchip_opp_select.h>
+@@ -529,10 +532,20 @@ static int kbase_devfreq_remove(struct kbase_device *kbdev)
+ {
+ #ifdef PEN_GPU_STOCK_DEVFREQ_OWNER
+ 	int error;
++#ifdef PEN_GPU_STOCK_DEVFREQ_REFS
++	bool returned;
++#endif
+ 
+ 	/* Cooling/notifier/work users are joined before detaching this client. */
+ 	dev_set_drvdata(&kbdev->devfreq->dev, NULL);
+-	error = pen_gpu_devfreq_remove(kbdev->dev, kbdev->devfreq);
++#ifdef PEN_GPU_STOCK_DEVFREQ_REFS
++	if (kbdev->devfreq_queue.suspend_ref_held) {
++		error = pen_gpu_devfreq_remove_suspended(kbdev->dev, kbdev->devfreq, &returned);
++		if (returned)
++			kbdev->devfreq_queue.suspend_ref_held = false;
++	} else
++#endif
++		error = pen_gpu_devfreq_remove(kbdev->dev, kbdev->devfreq);
+ 	/* The independent helper retains any unresolved core registration. */
+ 	kbdev->devfreq = NULL;
+ 	return error;
+@@ -741,7 +754,46 @@ static void kbase_devfreq_suspend_resume_worker(struct work_struct *work)
+ 	struct kbase_device *kbdev = container_of(info, struct kbase_device,
+ 			devfreq_queue);
+ 	unsigned long flags;
+-	enum kbase_devfreq_work_type type, acted_type;
++	enum kbase_devfreq_work_type type;
++#ifndef PEN_GPU_STOCK_DEVFREQ_REFS
++	enum kbase_devfreq_work_type acted_type;
++#endif
++#ifdef PEN_GPU_STOCK_DEVFREQ_REFS
++	bool held, attempted = false;
++	int error = 0;
++
++	spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
++	if (info->closed || info->transition_error || pen_mali_pm_job_error(kbdev)) {
++		spin_unlock_irqrestore(&kbdev->hwaccess_lock, flags);
++		return;
++	}
++	type = info->req_type;
++	held = info->suspend_ref_held;
++	spin_unlock_irqrestore(&kbdev->hwaccess_lock, flags);
++	if (type == DEVFREQ_WORK_SUSPEND && !held) {
++		error = devfreq_suspend_device(kbdev->devfreq);
++		held = true;
++		attempted = true;
++	} else if (type == DEVFREQ_WORK_RESUME && held) {
++		error = devfreq_resume_device(kbdev->devfreq);
++		held = false;
++		attempted = true;
++	}
++	if (!attempted)
++		return;
++	spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
++	/* A close may have arrived during the core call. Its real count change
++	 * must still be published before destroy_workqueue() can finish joining.
++	 */
++	info->suspend_ref_held = held;
++	if (error)
++		info->transition_error = error;
++	else
++		info->acted_type = type;
++	spin_unlock_irqrestore(&kbdev->hwaccess_lock, flags);
++	if (error)
++		dev_err(kbdev->dev, "devfreq transition failed type=%d error=%d; queue sealed until teardown\n", type, error);
++#else
+ 
+ 	spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
+ 	type = kbdev->devfreq_queue.req_type;
+@@ -768,6 +820,7 @@ static void kbase_devfreq_suspend_resume_worker(struct work_struct *work)
+ 	default:
+ 		WARN_ON(1);
+ 	}
++#endif
+ }
+ 
+ void kbase_devfreq_enqueue_work(struct kbase_device *kbdev,
+@@ -775,10 +828,20 @@ void kbase_devfreq_enqueue_work(struct kbase_device *kbdev,
+ {
+ 	unsigned long flags;
+ 
++#ifdef PEN_GPU_STOCK_DEVFREQ_REFS
++	if (WARN_ON(work_type != DEVFREQ_WORK_SUSPEND && work_type != DEVFREQ_WORK_RESUME))
++		return;
++#else
+ 	WARN_ON(work_type == DEVFREQ_WORK_NONE);
++#endif
+ 	spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
+ 	/* Skip enqueuing a work if workqueue has already been terminated. */
+-	if (likely(kbdev->devfreq_queue.workq)) {
++	if (likely(kbdev->devfreq_queue.workq)
++#ifdef PEN_GPU_STOCK_DEVFREQ_REFS
++	    && !kbdev->devfreq_queue.closed && !kbdev->devfreq_queue.transition_error &&
++	    !pen_mali_pm_job_error(kbdev)
++#endif
++	) {
+ 		kbdev->devfreq_queue.req_type = work_type;
+ 		queue_work(kbdev->devfreq_queue.workq,
+ 			   &kbdev->devfreq_queue.work);
+@@ -803,6 +866,11 @@ static int kbase_devfreq_work_init(struct kbase_device *kbdev)
+ 	spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
+ 	kbdev->devfreq_queue.req_type = DEVFREQ_WORK_NONE;
+ 	kbdev->devfreq_queue.acted_type = DEVFREQ_WORK_RESUME;
++#ifdef PEN_GPU_STOCK_DEVFREQ_REFS
++	kbdev->devfreq_queue.transition_error = 0;
++	kbdev->devfreq_queue.suspend_ref_held = false;
++	kbdev->devfreq_queue.closed = false;
++#endif
+ 	kbdev->devfreq_queue.workq = workq;
+ 	spin_unlock_irqrestore(&kbdev->hwaccess_lock, flags);
+ 	return 0;
+@@ -815,6 +883,10 @@ static void kbase_devfreq_work_term(struct kbase_device *kbdev)
+ 
+ 	spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
+ 	workq = kbdev->devfreq_queue.workq;
++
++#ifdef PEN_GPU_STOCK_DEVFREQ_REFS
++	kbdev->devfreq_queue.closed = true;
++#endif
+ 	kbdev->devfreq_queue.workq = NULL;
+ 	spin_unlock_irqrestore(&kbdev->hwaccess_lock, flags);
+ 
+diff --git a/drivers/gpu/arm/bifrost/mali_kbase_defs.h b/drivers/gpu/arm/bifrost/mali_kbase_defs.h
+index dd55ccd..e9fb585 100755
+--- a/drivers/gpu/arm/bifrost/mali_kbase_defs.h
++++ b/drivers/gpu/arm/bifrost/mali_kbase_defs.h
+@@ -619,6 +619,11 @@ struct kbase_devfreq_queue_info {
+ 	struct work_struct work;
+ 	enum kbase_devfreq_work_type req_type;
+ 	enum kbase_devfreq_work_type acted_type;
++#ifdef PEN_GPU_STOCK_DEVFREQ_REFS
++	int transition_error;
++	bool suspend_ref_held;
++	bool closed;
++#endif
+ };
+ 
+ /**

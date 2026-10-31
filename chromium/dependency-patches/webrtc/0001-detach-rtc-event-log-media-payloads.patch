@@ -1,0 +1,246 @@
+diff --git a/logging/BUILD.gn b/logging/BUILD.gn
+index 3a5c1d4..c8272c3 100644
+--- a/logging/BUILD.gn
++++ b/logging/BUILD.gn
+@@ -240,6 +240,17 @@ rtc_library("rtc_event_rtp_rtcp") {
+   ]
+ }
+ 
++# Isolated diagnostic executable; never a dependency of the browser runtime.
++rtc_executable("pen_rtp_event_header_tests") {
++  testonly = true
++  sources = [ "rtc_event_log/events/pen_rtp_event_header_tests.cc" ]
++  deps = [
++    ":rtc_event_rtp_rtcp",
++    "../modules/rtp_rtcp:rtp_rtcp_format",
++    "../rtc_base:checks",
++  ]
++}
++
+ rtc_library("rtc_event_video") {
+   visibility = [ "*" ]
+   sources = [
+diff --git a/logging/rtc_event_log/events/pen_rtp_event_header_tests.cc b/logging/rtc_event_log/events/pen_rtp_event_header_tests.cc
+new file mode 100644
+index 0000000..10408ba
+--- /dev/null
++++ b/logging/rtc_event_log/events/pen_rtp_event_header_tests.cc
+@@ -0,0 +1,85 @@
++/*
++ * Copyright 2026 The WebRTC project authors. All Rights Reserved.
++ * Use of this source code is governed by a BSD-style license in LICENSE.
++ * Additional intellectual property rights are described in PATENTS.
++ */
++#include <algorithm>
++#include <cstdio>
++#include <cstring>
++#include <vector>
++
++#include "logging/rtc_event_log/events/rtc_event_rtp_packet_incoming.h"
++#include "logging/rtc_event_log/events/rtc_event_rtp_packet_outgoing.h"
++#include "modules/rtp_rtcp/source/rtp_header_extensions.h"
++#include "modules/rtp_rtcp/source/rtp_packet_received.h"
++#include "modules/rtp_rtcp/source/rtp_packet_to_send.h"
++
++namespace {
++template <class Event>
++bool Matches(const Event& event, const webrtc::RtpPacket& packet) {
++  uint16_t sequence = 0;
++  return event.packet_length() == packet.size() &&
++         event.payload_length() == packet.payload_size() &&
++         event.padding_length() == packet.padding_size() &&
++         event.header_length() == packet.headers_size() &&
++         event.Ssrc() == packet.Ssrc() && event.Timestamp() == packet.Timestamp() &&
++         event.SequenceNumber() == packet.SequenceNumber() &&
++         event.PayloadType() == packet.PayloadType() && event.Marker() == packet.Marker() &&
++         event.template GetExtension<webrtc::TransportSequenceNumber>(&sequence) && sequence == 271 &&
++         event.template HasExtension<webrtc::TransportSequenceNumber>() &&
++         std::ranges::equal(event.template GetRawExtension<webrtc::TransportSequenceNumber>(),
++                           packet.GetRawExtension<webrtc::TransportSequenceNumber>()) &&
++         std::ranges::equal(event.RawHeader(), std::span(packet.data(), packet.headers_size()));
++}
++}  // namespace
++
++int main() {
++  webrtc::RtpPacket::ExtensionManager extensions;
++  extensions.Register<webrtc::TransportSequenceNumber>(3);
++  for (size_t payload : {size_t(0), size_t(1), size_t(1000)}) {
++    for (size_t padding : {size_t(0), size_t(1), size_t(31)}) {
++      webrtc::RtpPacketToSend packet(&extensions, 16384);
++      packet.SetSsrc(12345);
++      packet.SetTimestamp(987654);
++      packet.SetSequenceNumber(4321);
++      packet.SetPayloadType(97);
++      packet.SetMarker(true);
++      const uint32_t csrcs[] = {32, 64};
++      packet.SetCsrcs(csrcs);
++      if (!packet.SetExtension<webrtc::TransportSequenceNumber>(271)) return 1;
++      if (payload) std::memset(packet.AllocatePayload(payload), 0xa5, payload);
++      if (!packet.SetPadding(padding)) return 2;
++      const auto header = packet.CloneHeader();
++      if (header.size() != packet.headers_size() ||
++          header.Buffer().size() != packet.headers_size() ||
++          header.capacity() != packet.headers_size() ||
++          header.payload_size() != 0 || header.padding_size() != 0 ||
++          header.data() == packet.data() ||
++          !std::ranges::equal(header.buffer(), std::span(packet.data(), packet.headers_size()))) return 8;
++      webrtc::RtpPacketReceived received(&extensions);
++      if (!received.Parse(packet.Buffer())) return 3;
++      webrtc::RtcEventRtpPacketOutgoing outgoing(packet, 17, 99);
++      webrtc::RtcEventRtpPacketIncoming incoming(received, 98);
++      if (!Matches(outgoing, packet) || !Matches(incoming, received)) return 4;
++      // The old shallow packet snapshot pins the entire16384-byte capacity.
++      if (outgoing.RawHeader().data() == packet.data() ||
++          incoming.RawHeader().data() == received.data()) {
++        std::puts("FAIL: event retains the media packet allocation");
++        return 5;
++      }
++      auto outgoing_copy = outgoing.Copy();
++      auto incoming_copy = incoming.Copy();
++      if (!Matches(*outgoing_copy, packet) || !Matches(*incoming_copy, received) ||
++          outgoing_copy->probe_cluster_id() != 17 ||
++          outgoing_copy->rtx_original_sequence_number() != 99 ||
++          incoming_copy->rtx_original_sequence_number() != 98) return 6;
++      auto bytes = std::vector<uint8_t>(outgoing.RawHeader().begin(), outgoing.RawHeader().end());
++      packet.Clear();
++      received.Clear();
++      if (!std::ranges::equal(outgoing_copy->RawHeader(), bytes) ||
++          !std::ranges::equal(incoming_copy->RawHeader(), bytes)) return 7;
++    }
++  }
++  std::puts("RTP event header independence, metadata and copy lifetime: PASS");
++  return 0;
++}
+diff --git a/logging/rtc_event_log/events/rtc_event_rtp_packet_incoming.cc b/logging/rtc_event_log/events/rtc_event_rtp_packet_incoming.cc
+index 667e086..6e8b437 100644
+--- a/logging/rtc_event_log/events/rtc_event_rtp_packet_incoming.cc
++++ b/logging/rtc_event_log/events/rtc_event_rtp_packet_incoming.cc
+@@ -22,7 +22,9 @@ namespace webrtc {
+ RtcEventRtpPacketIncoming::RtcEventRtpPacketIncoming(
+     const RtpPacketReceived& packet,
+     std::optional<uint16_t> rtx_original_sequence_number)
+-    : packet_(packet),
++    : packet_(packet.CloneHeader()),
++      payload_length_(packet.payload_size()),
++      padding_length_(packet.padding_size()),
+       rtx_original_sequence_number_(rtx_original_sequence_number) {}
+ 
+ RtcEventRtpPacketIncoming::~RtcEventRtpPacketIncoming() = default;
+diff --git a/logging/rtc_event_log/events/rtc_event_rtp_packet_incoming.h b/logging/rtc_event_log/events/rtc_event_rtp_packet_incoming.h
+index 23cd3ae..41a17aa 100644
+--- a/logging/rtc_event_log/events/rtc_event_rtp_packet_incoming.h
++++ b/logging/rtc_event_log/events/rtc_event_rtp_packet_incoming.h
+@@ -45,7 +45,7 @@ class RtcEventRtpPacketIncoming final : public RtcEvent {
+ 
+   std::unique_ptr<RtcEventRtpPacketIncoming> Copy() const;
+ 
+-  size_t packet_length() const { return packet_.size(); }
++  size_t packet_length() const { return header_length() + payload_length_ + padding_length_; }
+ 
+   std::span<const uint8_t> RawHeader() const {
+     return std::span(packet_.data(), header_length());
+@@ -68,9 +68,9 @@ class RtcEventRtpPacketIncoming final : public RtcEvent {
+     return packet_.HasExtension<ExtensionTrait>();
+   }
+ 
+-  size_t payload_length() const { return packet_.payload_size(); }
++  size_t payload_length() const { return payload_length_; }
+   size_t header_length() const { return packet_.headers_size(); }
+-  size_t padding_length() const { return packet_.padding_size(); }
++  size_t padding_length() const { return padding_length_; }
+   std::optional<uint16_t> rtx_original_sequence_number() const {
+     return rtx_original_sequence_number_;
+   }
+@@ -92,6 +92,8 @@ class RtcEventRtpPacketIncoming final : public RtcEvent {
+   RtcEventRtpPacketIncoming(const RtcEventRtpPacketIncoming&) = default;
+ 
+   const RtpPacket packet_;
++  const size_t payload_length_;
++  const size_t padding_length_;
+   const std::optional<uint16_t> rtx_original_sequence_number_;
+ };
+ 
+diff --git a/logging/rtc_event_log/events/rtc_event_rtp_packet_outgoing.cc b/logging/rtc_event_log/events/rtc_event_rtp_packet_outgoing.cc
+index 2945fb1..0eab398 100644
+--- a/logging/rtc_event_log/events/rtc_event_rtp_packet_outgoing.cc
++++ b/logging/rtc_event_log/events/rtc_event_rtp_packet_outgoing.cc
+@@ -23,7 +23,9 @@ RtcEventRtpPacketOutgoing::RtcEventRtpPacketOutgoing(
+     const RtpPacketToSend& packet,
+     int probe_cluster_id,
+     std::optional<uint16_t> rtx_original_sequence_number)
+-    : packet_(packet),
++    : packet_(packet.CloneHeader()),
++      payload_length_(packet.payload_size()),
++      padding_length_(packet.padding_size()),
+       probe_cluster_id_(probe_cluster_id),
+       rtx_original_sequence_number_(rtx_original_sequence_number) {}
+ 
+diff --git a/logging/rtc_event_log/events/rtc_event_rtp_packet_outgoing.h b/logging/rtc_event_log/events/rtc_event_rtp_packet_outgoing.h
+index ce3931e..7b0d24b 100644
+--- a/logging/rtc_event_log/events/rtc_event_rtp_packet_outgoing.h
++++ b/logging/rtc_event_log/events/rtc_event_rtp_packet_outgoing.h
+@@ -46,7 +46,7 @@ class RtcEventRtpPacketOutgoing final : public RtcEvent {
+ 
+   std::unique_ptr<RtcEventRtpPacketOutgoing> Copy() const;
+ 
+-  size_t packet_length() const { return packet_.size(); }
++  size_t packet_length() const { return header_length() + payload_length_ + padding_length_; }
+ 
+   std::span<const uint8_t> RawHeader() const {
+     return std::span(packet_.data(), header_length());
+@@ -69,9 +69,9 @@ class RtcEventRtpPacketOutgoing final : public RtcEvent {
+     return packet_.HasExtension<ExtensionTrait>();
+   }
+ 
+-  size_t payload_length() const { return packet_.payload_size(); }
++  size_t payload_length() const { return payload_length_; }
+   size_t header_length() const { return packet_.headers_size(); }
+-  size_t padding_length() const { return packet_.padding_size(); }
++  size_t padding_length() const { return padding_length_; }
+   int probe_cluster_id() const { return probe_cluster_id_; }
+   std::optional<uint16_t> rtx_original_sequence_number() const {
+     return rtx_original_sequence_number_;
+@@ -94,6 +94,8 @@ class RtcEventRtpPacketOutgoing final : public RtcEvent {
+   RtcEventRtpPacketOutgoing(const RtcEventRtpPacketOutgoing& other) = default;
+ 
+   const RtpPacket packet_;
++  const size_t payload_length_;
++  const size_t padding_length_;
+   // TODO(eladalon): Delete `probe_cluster_id_` along with legacy encoding.
+   const int probe_cluster_id_;
+   const std::optional<uint16_t> rtx_original_sequence_number_;
+diff --git a/modules/rtp_rtcp/source/rtp_packet.cc b/modules/rtp_rtcp/source/rtp_packet.cc
+index 0c5d25a..84a3320 100644
+--- a/modules/rtp_rtcp/source/rtp_packet.cc
++++ b/modules/rtp_rtcp/source/rtp_packet.cc
+@@ -136,6 +136,15 @@ void RtpPacket::CopyHeaderFrom(const RtpPacket& packet) {
+   padding_size_ = 0;
+ }
+ 
++RtpPacket RtpPacket::CloneHeader() const {
++  RtpPacket header(*this);
++  // Slice() would still pin the full media allocation in the event-log ring.
++  header.buffer_ = CopyOnWriteBuffer(data(), headers_size());
++  header.payload_size_ = 0;
++  header.padding_size_ = 0;
++  return header;
++}
++
+ void RtpPacket::SetMarker(bool marker_bit) {
+   marker_ = marker_bit;
+   if (marker_) {
+diff --git a/modules/rtp_rtcp/source/rtp_packet.h b/modules/rtp_rtcp/source/rtp_packet.h
+index 4852592..4dd49ba 100644
+--- a/modules/rtp_rtcp/source/rtp_packet.h
++++ b/modules/rtp_rtcp/source/rtp_packet.h
+@@ -107,6 +107,10 @@ class RtpPacket {
+ 
+   // Header setters.
+   void CopyHeaderFrom(const RtpPacket& packet);
++  // Detached header snapshot: preserves header bytes/extensions, but owns no
++  // payload allocation. Payload/padding lengths are zero; this is not a wire
++  // packet when the original padding bit is set.
++  RtpPacket CloneHeader() const;
+   void SetMarker(bool marker_bit);
+   void SetPayloadType(uint8_t payload_type);
+   void SetSequenceNumber(uint16_t seq_no);

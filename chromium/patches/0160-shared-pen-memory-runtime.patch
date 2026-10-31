@@ -1,0 +1,298 @@
+diff --git a/components/pen_memory/BUILD.gn b/components/pen_memory/BUILD.gn
+new file mode 100644
+index 0000000000..01b8c6005f
+--- /dev/null
++++ b/components/pen_memory/BUILD.gn
+@@ -0,0 +1,15 @@
++# Copyright 2026 The Chromium Authors
++# Use of this source code is governed by a BSD-style license in LICENSE.
++source_set("policy") {
++  sources = [ "runtime_policy.cc", "runtime_policy.h" ]
++  deps = [ "//base", "//content/public/common" ]
++}
++source_set("browser_support") {
++  sources = [ "activity_observer.cc", "activity_observer.h" ]
++  deps = [
++    "//base",
++    "//components/web_cache/public/mojom",
++    "//content/public/browser",
++    "//mojo/public/cpp/bindings",
++  ]
++}
+diff --git a/content/shell/browser/pen_memory_activity_observer.cc b/components/pen_memory/activity_observer.cc
+similarity index 99%
+rename from content/shell/browser/pen_memory_activity_observer.cc
+rename to components/pen_memory/activity_observer.cc
+index a58b92b0c5..9a5a34d9bb 100644
+--- a/content/shell/browser/pen_memory_activity_observer.cc
++++ b/components/pen_memory/activity_observer.cc
+@@ -1,6 +1,6 @@
+ // Copyright 2026 The Chromium Authors
+ // Use of this source code is governed by a BSD-style license in LICENSE.
+-#include "content/shell/browser/pen_memory_activity_observer.h"
++#include "components/pen_memory/activity_observer.h"
+ #include <vector>
+ #include <map>
+ #include <optional>
+diff --git a/content/shell/browser/pen_memory_activity_observer.h b/components/pen_memory/activity_observer.h
+similarity index 90%
+rename from content/shell/browser/pen_memory_activity_observer.h
+rename to components/pen_memory/activity_observer.h
+index 59b490cb64..4935ba02f2 100644
+--- a/content/shell/browser/pen_memory_activity_observer.h
++++ b/components/pen_memory/activity_observer.h
+@@ -1,7 +1,7 @@
+ // Copyright 2026 The Chromium Authors
+ // Use of this source code is governed by a BSD-style license in LICENSE.
+-#ifndef CONTENT_SHELL_BROWSER_PEN_MEMORY_ACTIVITY_OBSERVER_H_
+-#define CONTENT_SHELL_BROWSER_PEN_MEMORY_ACTIVITY_OBSERVER_H_
++#ifndef COMPONENTS_PEN_MEMORY_ACTIVITY_OBSERVER_H_
++#define COMPONENTS_PEN_MEMORY_ACTIVITY_OBSERVER_H_
+ 
+ #include <set>
+ #include "base/scoped_multi_source_observation.h"
+@@ -12,7 +12,7 @@
+ #include "content/public/browser/web_contents_observer.h"
+ 
+ namespace content {
+-// Aggregates all shells conservatively so shared/OOPIF renderers never receive
++// Aggregates all WebContents conservatively so shared/OOPIF renderers never receive
+ // conflicting idle permissions from two independently active WebContents.
+ class PenMemoryActivityObserver final : public WebContentsObserver,
+     public RenderWidgetHost::InputEventObserver, public RenderWidgetHostObserver {
+diff --git a/components/pen_memory/runtime_policy.cc b/components/pen_memory/runtime_policy.cc
+new file mode 100644
+index 0000000000..13cc27146c
+--- /dev/null
++++ b/components/pen_memory/runtime_policy.cc
+@@ -0,0 +1,85 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license in LICENSE.
++#include "components/pen_memory/runtime_policy.h"
++#include "base/base_paths.h"
++#include "base/command_line.h"
++#include "base/files/file_util.h"
++#include "base/json/json_reader.h"
++#include "base/logging.h"
++#include "base/memory/pen_memory_policy.h"
++#include "base/path_service.h"
++#include "base/process/process_metrics.h"
++#include "base/strings/string_number_conversions.h"
++#include "content/public/common/content_switches.h"
++namespace content {
++std::optional<int> ConfigurePenRuntimePolicy(base::CommandLine& command_line) {
++  if (command_line.HasSwitch("pen-runtime") &&
++      command_line.GetSwitchValueASCII(switches::kProcessType).empty()) {
++    const std::string requested = command_line.HasSwitch("pen-memory-policy")
++        ? command_line.GetSwitchValueASCII("pen-memory-policy") : "auto";
++    base::FilePath directory;
++    std::string manifest;
++    bool accepted = false;
++    std::string manifest_compiler_profile = "4-2";
++    if (base::PathService::Get(base::DIR_EXE, &directory) &&
++        base::ReadFileToStringWithMaxSize(directory.AppendASCII("runtime-manifest.json"),
++                                        &manifest, 1024 * 1024)) {
++      auto parsed = base::JSONReader::ReadDict(manifest, base::JSON_PARSE_RFC);
++      const auto* policy = parsed ? parsed->FindDict("memory_policy") : nullptr;
++      accepted = policy && policy->FindBool("accepted").value_or(false);
++      if (accepted) {
++        const auto* value = policy->FindString("compiler_profile");
++        if (value && base::pen::ParseCompilerBudget(*value))
++          manifest_compiler_profile = *value;
++        else
++          accepted = false;
++      }
++    }
++    base::SystemMemoryInfo memory;
++    const uint64_t physical_bytes = base::GetSystemMemoryInfo(&memory)
++        ? memory.total.InBytes() : 0;
++    auto resolved = base::pen::ResolveMemoryPolicy(requested, physical_bytes, accepted);
++    if (!resolved) {
++      LOG(ERROR) << "Invalid pen-memory-policy";
++      return 2;
++    }
++    const bool balanced = *resolved == base::pen::MemoryPolicy::kBalanced;
++    command_line.AppendSwitchASCII("pen-memory-policy", balanced ? "balanced" : "baseline");
++    std::string pressure = command_line.HasSwitch("pen-pressure-policy")
++        ? command_line.GetSwitchValueASCII("pen-pressure-policy") : "on";
++    if (pressure != "on" && pressure != "off") {
++      LOG(ERROR) << "Invalid pen-pressure-policy";
++      return 2;
++    }
++    if (!balanced) pressure = "off";
++    command_line.AppendSwitchASCII("pen-pressure-policy", pressure);
++    const std::string compiler_requested = command_line.HasSwitch("pen-compiler-profile")
++        ? command_line.GetSwitchValueASCII("pen-compiler-profile") : "auto";
++    auto budget = base::pen::ResolveCompilerBudget(compiler_requested, *resolved,
++                                                  manifest_compiler_profile);
++    if (!budget) {
++      LOG(ERROR) << "Invalid pen-compiler-profile";
++      return 2;
++    }
++    std::string flags = command_line.GetSwitchValueASCII("js-flags");
++    if (flags.find("concurrent-turbofan-max-threads") != std::string::npos ||
++        flags.find("concurrent_turbofan_max_threads") != std::string::npos ||
++        flags.find("concurrent-maglev-max-threads") != std::string::npos ||
++        flags.find("concurrent_maglev_max_threads") != std::string::npos) {
++      LOG(ERROR) << "Use pen-compiler-profile, not conflicting V8 thread flags";
++      return 2;
++    }
++    flags += " --concurrent-turbofan-max-threads=" + base::NumberToString(budget->turbofan) +
++             " --concurrent-maglev-max-threads=" + base::NumberToString(budget->maglev);
++    command_line.AppendSwitchASCII("js-flags", flags);
++    command_line.AppendSwitchASCII("pen-compiler-profile", base::NumberToString(budget->turbofan) +
++                                    "-" + base::NumberToString(budget->maglev));
++    LOG(WARNING) << "Pen compiler budget turbofan=" << budget->turbofan
++                 << " maglev=" << budget->maglev;
++    LOG(WARNING) << "Pen memory policy requested=" << requested
++                 << " resolved=" << (balanced ? "balanced" : "baseline")
++                 << " accepted=" << accepted << " physical_bytes=" << physical_bytes;
++  }
++  return std::nullopt;
++}
++}  // namespace content
+diff --git a/components/pen_memory/runtime_policy.h b/components/pen_memory/runtime_policy.h
+new file mode 100644
+index 0000000000..cb464e1f26
+--- /dev/null
++++ b/components/pen_memory/runtime_policy.h
+@@ -0,0 +1,10 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license in LICENSE.
++#ifndef COMPONENTS_PEN_MEMORY_RUNTIME_POLICY_H_
++#define COMPONENTS_PEN_MEMORY_RUNTIME_POLICY_H_
++#include <optional>
++namespace base { class CommandLine; }
++namespace content {
++std::optional<int> ConfigurePenRuntimePolicy(base::CommandLine& command);
++}
++#endif
+diff --git a/content/shell/BUILD.gn b/content/shell/BUILD.gn
+index 52f3ae5387..1df9c8579f 100644
+--- a/content/shell/BUILD.gn
++++ b/content/shell/BUILD.gn
+@@ -91,6 +91,7 @@ static_library("content_shell_app") {
+     "app/shell_main_delegate.h",
+   ]
+   deps = [
++    "//components/pen_memory:policy",
+     ":content_shell_lib",
+     "//components/crash/core/common:crash_key",
+     "//components/memory_system",
+@@ -189,8 +190,6 @@ static_library("content_shell_lib") {
+     "browser/protocol/shell_devtools_session.cc",
+     "browser/protocol/shell_devtools_session.h",
+     "browser/shell.cc",
+-    "browser/pen_memory_activity_observer.cc",
+-    "browser/pen_memory_activity_observer.h",
+     "browser/shell.h",
+     "browser/shell_browser_context.cc",
+     "browser/shell_browser_context.h",
+@@ -348,6 +347,7 @@ static_library("content_shell_lib") {
+     "//components/keyed_service/content",
+     "//components/metrics:net",
+     "//components/memory_pressure",
++    "//components/pen_memory:browser_support",
+     "//components/network_hints/browser",
+     "//components/network_hints/renderer",
+     "//components/network_session_configurator/common",
+diff --git a/content/shell/app/shell_main_delegate.cc b/content/shell/app/shell_main_delegate.cc
+index 5254c4d53f..a922564b95 100644
+--- a/content/shell/app/shell_main_delegate.cc
++++ b/content/shell/app/shell_main_delegate.cc
+@@ -19,6 +19,7 @@
+ #include "base/files/file_util.h"
+ #include "base/json/json_reader.h"
+ #include "base/memory/pen_memory_policy.h"
++#include "components/pen_memory/runtime_policy.h"
+ #include "base/logging.h"
+ #include "base/logging/logging_settings.h"
+ #include "base/no_destructor.h"
+@@ -241,73 +242,7 @@ std::optional<int> ShellMainDelegate::BasicStartupComplete() {
+ 
+   InitLogging(command_line);
+ 
+-  if (command_line.HasSwitch("pen-runtime") &&
+-      command_line.GetSwitchValueASCII(switches::kProcessType).empty()) {
+-    const std::string requested = command_line.HasSwitch("pen-memory-policy")
+-        ? command_line.GetSwitchValueASCII("pen-memory-policy") : "auto";
+-    base::FilePath directory;
+-    std::string manifest;
+-    bool accepted = false;
+-    std::string manifest_compiler_profile = "4-2";
+-    if (base::PathService::Get(base::DIR_EXE, &directory) &&
+-        base::ReadFileToStringWithMaxSize(directory.AppendASCII("runtime-manifest.json"),
+-                                        &manifest, 1024 * 1024)) {
+-      auto parsed = base::JSONReader::ReadDict(manifest, base::JSON_PARSE_RFC);
+-      const auto* policy = parsed ? parsed->FindDict("memory_policy") : nullptr;
+-      accepted = policy && policy->FindBool("accepted").value_or(false);
+-      if (accepted) {
+-        const auto* value = policy->FindString("compiler_profile");
+-        if (value && base::pen::ParseCompilerBudget(*value))
+-          manifest_compiler_profile = *value;
+-        else
+-          accepted = false;
+-      }
+-    }
+-    base::SystemMemoryInfo memory;
+-    const uint64_t physical_bytes = base::GetSystemMemoryInfo(&memory)
+-        ? memory.total.InBytes() : 0;
+-    auto resolved = base::pen::ResolveMemoryPolicy(requested, physical_bytes, accepted);
+-    if (!resolved) {
+-      LOG(ERROR) << "Invalid pen-memory-policy";
+-      return 2;
+-    }
+-    const bool balanced = *resolved == base::pen::MemoryPolicy::kBalanced;
+-    command_line.AppendSwitchASCII("pen-memory-policy", balanced ? "balanced" : "baseline");
+-    std::string pressure = command_line.HasSwitch("pen-pressure-policy")
+-        ? command_line.GetSwitchValueASCII("pen-pressure-policy") : "on";
+-    if (pressure != "on" && pressure != "off") {
+-      LOG(ERROR) << "Invalid pen-pressure-policy";
+-      return 2;
+-    }
+-    if (!balanced) pressure = "off";
+-    command_line.AppendSwitchASCII("pen-pressure-policy", pressure);
+-    const std::string compiler_requested = command_line.HasSwitch("pen-compiler-profile")
+-        ? command_line.GetSwitchValueASCII("pen-compiler-profile") : "auto";
+-    auto budget = base::pen::ResolveCompilerBudget(compiler_requested, *resolved,
+-                                                  manifest_compiler_profile);
+-    if (!budget) {
+-      LOG(ERROR) << "Invalid pen-compiler-profile";
+-      return 2;
+-    }
+-    std::string flags = command_line.GetSwitchValueASCII("js-flags");
+-    if (flags.find("concurrent-turbofan-max-threads") != std::string::npos ||
+-        flags.find("concurrent_turbofan_max_threads") != std::string::npos ||
+-        flags.find("concurrent-maglev-max-threads") != std::string::npos ||
+-        flags.find("concurrent_maglev_max_threads") != std::string::npos) {
+-      LOG(ERROR) << "Use pen-compiler-profile, not conflicting V8 thread flags";
+-      return 2;
+-    }
+-    flags += " --concurrent-turbofan-max-threads=" + base::NumberToString(budget->turbofan) +
+-             " --concurrent-maglev-max-threads=" + base::NumberToString(budget->maglev);
+-    command_line.AppendSwitchASCII("js-flags", flags);
+-    command_line.AppendSwitchASCII("pen-compiler-profile", base::NumberToString(budget->turbofan) +
+-                                    "-" + base::NumberToString(budget->maglev));
+-    LOG(WARNING) << "Pen compiler budget turbofan=" << budget->turbofan
+-                 << " maglev=" << budget->maglev;
+-    LOG(WARNING) << "Pen memory policy requested=" << requested
+-                 << " resolved=" << (balanced ? "balanced" : "baseline")
+-                 << " accepted=" << accepted << " physical_bytes=" << physical_bytes;
+-  }
++  if (auto result = ConfigurePenRuntimePolicy(command_line)) return result;
+ 
+ #if !BUILDFLAG(IS_ANDROID)
+   if (switches::IsRunWebTestsSwitchPresent()) {
+diff --git a/content/shell/browser/shell.cc b/content/shell/browser/shell.cc
+index fbadaa391e..ddc0261b85 100644
+--- a/content/shell/browser/shell.cc
++++ b/content/shell/browser/shell.cc
+@@ -3,7 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "content/shell/browser/shell.h"
+-#include "content/shell/browser/pen_memory_activity_observer.h"
++#include "components/pen_memory/activity_observer.h"
+ 
+ #include <stddef.h>
+ 

@@ -1,0 +1,27 @@
+--- a/lib/libv4l2/v4l2-plugin.c
++++ b/lib/libv4l2/v4l2-plugin.c
+@@ -19,6 +19,7 @@
+ #include <config.h>
+ #include <stdarg.h>
+ #include <dlfcn.h>
++#include <stdlib.h>
+ #include <fcntl.h>
+ #include <glob.h>
+ #include <sys/stat.h>
+@@ -61,7 +62,15 @@
+ 	*plugin_lib_ret = NULL;
+ 	*plugin_priv_ret = NULL;
+ 
+-	glob_ret = glob(PLUGINS_PATTERN, 0, NULL, &globbuf);
++	/* The browser bundle owns its plugins; never scan a host/system directory. */
++	const char *plugin_dir = getenv("LIBV4L2_PLUGIN_DIR");
++	char *pattern;
++	if (!plugin_dir || plugin_dir[0] != '/')
++		return;
++	if (asprintf(&pattern, "%s/*.so", plugin_dir) < 0)
++		return;
++	glob_ret = glob(pattern, 0, NULL, &globbuf);
++	free(pattern);
+ 
+ 	if (glob_ret == GLOB_NOSPACE)
+ 		return;

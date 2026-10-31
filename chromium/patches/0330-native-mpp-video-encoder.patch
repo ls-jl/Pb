@@ -1,0 +1,231 @@
+diff --git a/content/renderer/render_thread_impl.cc b/content/renderer/render_thread_impl.cc
+index e5f59b4bc3..c53e438816 100644
+--- a/content/renderer/render_thread_impl.cc
++++ b/content/renderer/render_thread_impl.cc
+@@ -994,7 +994,11 @@ media::GpuVideoAcceleratorFactories* RenderThreadImpl::GetGpuFactories() {
+            .status_values[gpu::GPU_FEATURE_TYPE_ACCELERATED_VIDEO_DECODE] ==
+        gpu::kGpuFeatureStatusEnabled));
+ 
+-  const bool enable_video_encode_accelerator = !cpu_vpu &&
++  bool native_encoder = false;
++#if PEN_MPP_SHM
++  native_encoder = pen::MppEncoderRequested();
++#endif
++  const bool enable_video_encode_accelerator = native_encoder || (!cpu_vpu &&
+ #if BUILDFLAG(IS_LINUX)
+       base::FeatureList::IsEnabled(media::kAcceleratedVideoEncodeLinux) &&
+ #else
+@@ -1002,7 +1006,7 @@ media::GpuVideoAcceleratorFactories* RenderThreadImpl::GetGpuFactories() {
+ #endif  // BUILDFLAG(IS_LINUX)
+       (gpu_channel_host->gpu_feature_info()
+            .status_values[gpu::GPU_FEATURE_TYPE_ACCELERATED_VIDEO_ENCODE] ==
+-       gpu::kGpuFeatureStatusEnabled);
++       gpu::kGpuFeatureStatusEnabled));
+ 
+   const bool enable_gpu_memory_buffers =
+       !cpu_vpu && !is_gpu_compositing_disabled_ &&
+diff --git a/media/gpu/BUILD.gn b/media/gpu/BUILD.gn
+index b27b85d2b1..7858dc5d5c 100644
+--- a/media/gpu/BUILD.gn
++++ b/media/gpu/BUILD.gn
+@@ -6,6 +6,7 @@ import("//build/buildflag_header.gni")
+ import("//build/config/features.gni")
+ import("//build/config/logging.gni")
+ import("//build/config/ui.gni")
++import("//build/config/pen_embedder.gni")
+ import("//gpu/vulkan/features.gni")
+ import("//media/gpu/args.gni")
+ import("//media/media_options.gni")
+@@ -105,6 +106,12 @@ component("gpu") {
+   ]
+   libs = []
+   ldflags = []
++  if (pen_production_embedder && use_v4l2_codec) {
++    defines += [ "PEN_MPP_ENCODER=1" ]
++    deps += [ "//pen_browser:mpp_encoder" ]
++  } else {
++    defines += [ "PEN_MPP_ENCODER=0" ]
++  }
+ 
+   # V4L2 and VAAPI for video acceleration should not be enabled simultaneously.
+   assert(!(use_v4l2_codec && use_vaapi))
+diff --git a/media/gpu/gpu_video_encode_accelerator_factory.cc b/media/gpu/gpu_video_encode_accelerator_factory.cc
+index ce5d5658e3..4eaab742e5 100644
+--- a/media/gpu/gpu_video_encode_accelerator_factory.cc
++++ b/media/gpu/gpu_video_encode_accelerator_factory.cc
+@@ -30,6 +30,9 @@
+ #include "media/gpu/gpu_video_accelerator_util.h"
+ #include "media/gpu/macros.h"
+ #include "media/video/video_encode_accelerator.h"
++#if PEN_MPP_ENCODER
++#include "pen_browser/pen_mpp_video_encoder.h"
++#endif
+ 
+ #if BUILDFLAG(IS_ANDROID)
+ #include "media/gpu/android/ndk_video_encode_accelerator.h"
+@@ -196,6 +199,15 @@ const std::vector<VEAFactoryFunction>& GetVEAFactoryFunctions(
+     const gpu::GpuPreferences& gpu_preferences,
+     const gpu::GpuDriverBugWorkarounds& gpu_workarounds,
+     const gpu::GPUInfo::GPUDevice& gpu_device) {
++#if PEN_MPP_ENCODER
++  if (PenMppVideoEncoder::Enabled()) {
++    static const base::NoDestructor<std::vector<VEAFactoryFunction>> native(
++        std::vector<VEAFactoryFunction>{base::BindRepeating([]() {
++          return base::WrapUnique<VideoEncodeAccelerator>(new PenMppVideoEncoder());
++        })});
++    return *native;
++  }
++#endif
+   if (gpu_preferences.disable_accelerated_video_encode) {
+     static const base::NoDestructor<std::vector<VEAFactoryFunction>>
+         empty_vector;
+@@ -216,6 +228,14 @@ VideoEncodeAccelerator::SupportedProfiles GetSupportedProfilesInternal(
+     const gpu::GpuPreferences& gpu_preferences,
+     const gpu::GpuDriverBugWorkarounds& gpu_workarounds,
+     const gpu::GPUInfo::GPUDevice& gpu_device) {
++#if PEN_MPP_ENCODER
++  // The explicit native VPU backend does not depend on GL feature status.
++  // Enabled() still honors an explicit disable-accelerated-video-encode.
++  if (PenMppVideoEncoder::Enabled()) {
++    return base::WrapUnique<VideoEncodeAccelerator>(new PenMppVideoEncoder())
++        ->GetSupportedProfiles();
++  }
++#endif
+   if (gpu_preferences.disable_accelerated_video_encode)
+     return VideoEncodeAccelerator::SupportedProfiles();
+ 
+diff --git a/media/mojo/clients/mojo_codec_factory.cc b/media/mojo/clients/mojo_codec_factory.cc
+index b209a5ae13..89800ab165 100644
+--- a/media/mojo/clients/mojo_codec_factory.cc
++++ b/media/mojo/clients/mojo_codec_factory.cc
+@@ -46,7 +46,7 @@ MojoCodecFactory::CreateVideoEncodeAccelerator() {
+   DCHECK(video_encode_accelerator_enabled_);
+   DCHECK(media_task_runner_->RunsTasksInCurrentSequence());
+   DCHECK(vea_provider_.is_bound());
+-  DCHECK(!channel_token_.is_empty());
++  DCHECK(!context_provider_ || !channel_token_.is_empty());
+ 
+   base::AutoLock lock(supported_profiles_lock_);
+   // When |supported_vea_profiles_| is empty, no hw encoder is available or
+@@ -58,10 +58,12 @@ MojoCodecFactory::CreateVideoEncodeAccelerator() {
+     return nullptr;
+   }
+ 
+-  mojom::EncodeCommandBufferIdPtr command_buffer_id =
+-      mojom::EncodeCommandBufferId::New();
+-  command_buffer_id->channel_token = channel_token_;
+-  command_buffer_id->route_id = route_id_;
++  mojom::EncodeCommandBufferIdPtr command_buffer_id;
++  if (context_provider_) {
++    command_buffer_id = mojom::EncodeCommandBufferId::New();
++    command_buffer_id->channel_token = channel_token_;
++    command_buffer_id->route_id = route_id_;
++  }
+   mojo::PendingRemote<mojom::VideoEncodeAccelerator> vea;
+   vea_provider_->CreateVideoEncodeAccelerator(
+       std::move(command_buffer_id), vea.InitWithNewPipeAndPassReceiver());
+@@ -191,7 +193,7 @@ void MojoCodecFactory::OnGetVideoEncodeAcceleratorSupportedProfiles(
+ }
+ 
+ bool MojoCodecFactory::IsEncoderReady() {
+-  return supported_vea_profiles_ && !channel_token_.is_empty();
++  return supported_vea_profiles_ && (!context_provider_ || !channel_token_.is_empty());
+ }
+ 
+ void MojoCodecFactory::BindOnTaskRunner(
+@@ -202,15 +204,16 @@ void MojoCodecFactory::BindOnTaskRunner(
+   if (!context_provider_) {
+     CHECK(pen::MppContextFreeDecoderAllowed(false,
+         video_decode_accelerator_enabled_, video_encode_accelerator_enabled_));
+-    OnEncoderSupportFailed();
+-    return;
++    if (!video_encode_accelerator_enabled_) {
++      OnEncoderSupportFailed();
++      return;
++    }
+   }
+ #endif
+-  DCHECK(context_provider_);
+ 
+   vea_provider_.Bind(std::move(pending_vea_provider_remote));
+ 
+-  if (context_provider_->BindToCurrentSequence() !=
++  if (context_provider_ && context_provider_->BindToCurrentSequence() !=
+       gpu::ContextResult::kSuccess) {
+     OnDecoderSupportFailed();
+     OnEncoderSupportFailed();
+diff --git a/media/mojo/clients/mojo_gpu_video_accelerator_factories.cc b/media/mojo/clients/mojo_gpu_video_accelerator_factories.cc
+index 9b643adfd8..f470dd8fcb 100644
+--- a/media/mojo/clients/mojo_gpu_video_accelerator_factories.cc
++++ b/media/mojo/clients/mojo_gpu_video_accelerator_factories.cc
+@@ -259,7 +259,7 @@ std::unique_ptr<media::VideoEncodeAccelerator>
+ MojoGpuVideoAcceleratorFactories::CreateVideoEncodeAccelerator() {
+   DCHECK(video_encode_accelerator_enabled_);
+   DCHECK(task_runner_->RunsTasksInCurrentSequence());
+-  if (CheckContextLost()) {
++  if (!cpu_decode_only_ && CheckContextLost()) {
+     return nullptr;
+   }
+ 
+diff --git a/media/video/BUILD.gn b/media/video/BUILD.gn
+index 2b2771c701..b50140ffe3 100644
+--- a/media/video/BUILD.gn
++++ b/media/video/BUILD.gn
+@@ -3,6 +3,8 @@
+ # found in the LICENSE file.
+ 
+ import("//media/media_options.gni")
++import("//build/config/pen_embedder.gni")
++import("//media/gpu/args.gni")
+ import("//third_party/libgav1/options.gni")
+ 
+ source_set("video") {
+@@ -56,6 +58,12 @@ source_set("video") {
+   ]
+ 
+   configs += [ "//media:subcomponent_config" ]
++  if (pen_production_embedder && is_linux && use_v4l2_codec) {
++    defines = [ "PEN_MPP_SHARED_INPUT=1" ]
++    deps += [ "//pen_browser:mpp_policy" ]
++  } else {
++    defines = [ "PEN_MPP_SHARED_INPUT=0" ]
++  }
+ 
+   if (enable_libaom) {
+     sources += [
+diff --git a/media/video/video_encode_accelerator_adapter.cc b/media/video/video_encode_accelerator_adapter.cc
+index 3f67a0d16b..b454e6f3cd 100644
+--- a/media/video/video_encode_accelerator_adapter.cc
++++ b/media/video/video_encode_accelerator_adapter.cc
+@@ -38,6 +38,9 @@
+ #endif  // BUILDFLAG(USE_PROPRIETARY_CODECS)
+ #include "media/video/gpu_video_accelerator_factories.h"
+ #include "media/video/video_encoder_info.h"
++#if PEN_MPP_SHARED_INPUT
++#include "pen_browser/pen_mpp_output.h"
++#endif
+ 
+ namespace media {
+ 
+@@ -519,10 +522,18 @@ void VideoEncodeAcceleratorAdapter::InitializeOnAcceleratorThread(
+   // We need to keep sending frames with the same storage type.
+   // Other platforms will happily mix GpuMemoryBuffer storage with shared-mem
+   // storage, so we don't care about mismatches on other platforms.
+-  if (input_buffer_preference_ == InputBufferKind::Any) {
+-    input_buffer_preference_ = InputBufferKind::GpuMemBuf;
++  bool native_cpu_input = false;
++#if PEN_MPP_SHARED_INPUT
++  native_cpu_input = pen::MppEncoderRequested();
++#endif
++  if (native_cpu_input) {
++    input_buffer_preference_ = InputBufferKind::CpuMemBuf;
++  } else {
++    if (input_buffer_preference_ == InputBufferKind::Any) {
++      input_buffer_preference_ = InputBufferKind::GpuMemBuf;
++    }
++    storage_type = VideoEncodeAccelerator::Config::StorageType::kGpuMemoryBuffer;
+   }
+-  storage_type = VideoEncodeAccelerator::Config::StorageType::kGpuMemoryBuffer;
+ #endif
+ 
+   auto vea_config =

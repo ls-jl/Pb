@@ -1,0 +1,15 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>body{margin:0;background:#f3f5f8}input{box-sizing:border-box;width:220px;height:64px;font:20px sans-serif}</style>
+<input id="textInput" value="123456" autocomplete="off">
+<script>
+const result = {input:0,trusted:true,value:textInput.value};
+function report() { parent.postMessage({...result}, 'http://pen-a.test:PORT'); }
+textInput.addEventListener('input', event => {
+  result.input++;
+  result.trusted &&= event.isTrusted;
+  result.value = textInput.value;
+  report();
+});
+report();
+</script>

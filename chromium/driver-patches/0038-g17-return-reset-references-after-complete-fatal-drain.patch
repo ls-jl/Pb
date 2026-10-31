@@ -1,0 +1,238 @@
+diff --git a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_hw.c b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_hw.c
+index e2b5a04..9583060 100644
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_hw.c
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_hw.c
+@@ -1078,14 +1078,15 @@ static void kbase_debug_dump_registers(struct kbase_device *kbdev)
+ 		kbase_reg_read(kbdev, GPU_CONTROL_REG(JM_CONFIG)));
+ }
+ 
+-static void kbasep_reset_quiesce(struct kbase_device *kbdev)
++/* Keep the slow fatal coordinator distinct from the normal recovery worker. */
++static noinline int kbasep_reset_quiesce(struct kbase_device *kbdev)
+ {
+ 	unsigned long flags;
+ 	int error = pen_mali_pm_quiesce(kbdev);
+ 
+ 	if (error) {
+ 		dev_err(kbdev->dev, "GPU fatal quiesce failed=%d; resources retained\n", error);
+-		return;
++		return error;
+ 	}
+ 	spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
+ 	kbdev->irq_reset_flush = true;
+@@ -1116,20 +1117,20 @@ static void kbasep_reset_quiesce(struct kbase_device *kbdev)
+ #endif
+ 	if (error) {
+ 		dev_err(kbdev->dev, "GPU counter drain failed=%d; reset resources retained\n", error);
+-		return;
++		return error;
+ 	}
+ #endif
+ #ifdef PEN_GPU_STOCK_INSTRUMENTATION_STOP
+ 	error = pen_mali_instrumentation_stop(kbdev);
+ 	if (error) {
+ 		dev_err(kbdev->dev, "GPU sampling drain failed=%d; reset resources retained\n", error);
+-		return;
++		return error;
+ 	}
+ #endif
+ 	error = pen_mali_context_cancel_all(kbdev);
+ 	if (error) {
+ 		dev_err(kbdev->dev, "GPU context cancellation failed=%d; rings retained\n", error);
+-		return;
++		return error;
+ 	}
+ 	mutex_lock(&kbdev->pm.lock);
+ 	spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
+@@ -1153,13 +1154,14 @@ static void kbasep_reset_quiesce(struct kbase_device *kbdev)
+ 		error = kbase_devfreq_drain(kbdev);
+ #endif
+ #endif
+-	dev_err(kbdev->dev, "GPU physically off; software retirement=%d; PM/reset leases retained\n", error);
++	dev_err(kbdev->dev, "GPU physically off; software drain=%d\n", error);
+ #else
+ 	/* Completion workers, global counter/PM teardown and resource owners are
+ 	 * separate from ring removal; keep this reset's pin and active lease.
+ 	 */
+ 	dev_err(kbdev->dev, "GPU physically off; ring retirement=%d, context completion pending\n", error);
+ #endif
++	return error;
+ }
+ 
+ static void kbasep_reset_failed(struct kbase_device *kbdev, int error)
+@@ -1197,6 +1199,7 @@ static void kbasep_reset_timeout_worker(struct work_struct *data)
+ 						hwaccess.backend.reset_work);
+ 
+ 	js_devdata = &kbdev->js_data;
++	smp_store_release(&kbdev->pen_reset_retired, false);
+ 	kbdev->hwaccess.backend.pen_pm_workers_drained = false;
+ 	kbdev->hwaccess.backend.pen_instrumentation_stopped = false;
+ 	kbdev->hwaccess.backend.pen_reset_has_pm_ref = false;
+@@ -1221,8 +1224,7 @@ static void kbasep_reset_timeout_worker(struct work_struct *data)
+ 		error = pen_mali_counter_wait(kbdev);
+ 	if (error) {
+ 		kbasep_reset_failed(kbdev, error);
+-		kbasep_reset_quiesce(kbdev);
+-		return;
++		goto fatal;
+ 	}
+ #else
+ 	kbase_hwcnt_context_disable(kbdev->hwcnt_gpu_ctx);
+@@ -1238,8 +1240,7 @@ static void kbasep_reset_timeout_worker(struct work_struct *data)
+ 			KBASE_PM_SUSPEND_HANDLER_DONT_REACTIVATE);
+ 	if (error < 0) {
+ 		kbasep_reset_failed(kbdev, error);
+-		kbasep_reset_quiesce(kbdev);
+-		return;
++		goto fatal;
+ 	}
+ 	if (error > 0) {
+ 		/* This would re-activate the GPU. Since it's already idle,
+@@ -1335,8 +1336,7 @@ static void kbasep_reset_timeout_worker(struct work_struct *data)
+ 	if (error) {
+ 		kbasep_reset_failed(kbdev, error);
+ 		mutex_unlock(&kbdev->pm.lock);
+-		kbasep_reset_quiesce(kbdev);
+-		return;
++		goto fatal;
+ 	}
+ 	spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
+ 	kbdev->protected_mode = false;
+@@ -1374,8 +1374,7 @@ static void kbasep_reset_timeout_worker(struct work_struct *data)
+ 	mutex_unlock(&kbdev->pm.lock);
+ 	if (error) {
+ 		kbasep_reset_failed(kbdev, error);
+-		kbasep_reset_quiesce(kbdev);
+-		return;
++		goto fatal;
+ 	}
+ 	kbase_disjoint_state_down(kbdev);
+ 
+@@ -1409,6 +1408,21 @@ static void kbasep_reset_timeout_worker(struct work_struct *data)
+ 
+ 	KBASE_KTRACE_ADD_JM(kbdev, JM_END_RESET_WORKER, NULL, NULL, 0u, 0);
+ 	module_put(THIS_MODULE);
++	return;
++
++fatal:
++	error = kbasep_reset_quiesce(kbdev);
++	if (!error)
++		error = kbase_pm_retire_failed_reset(kbdev);
++	if (error) {
++		dev_err(kbdev->dev, "GPU reset retirement failed=%d; owned references retained\n", error);
++		return;
++	}
++	wake_up(&kbdev->hwaccess.backend.reset_wait);
++	/* Last module-text operation. Module exit joins this workqueue before
++	 * releasing the device or module text; never put from the coordinator.
++	 */
++	module_put(THIS_MODULE);
+ }
+ 
+ static enum hrtimer_restart kbasep_reset_timer_callback(struct hrtimer *timer)
+@@ -1630,7 +1644,8 @@ int kbase_reset_gpu_wait(struct kbase_device *kbdev)
+ {
+ 	wait_event(kbdev->hwaccess.backend.reset_wait,
+ 			atomic_read(&kbdev->hwaccess.backend.reset_gpu)
+-			== KBASE_RESET_GPU_NOT_PENDING);
++			== KBASE_RESET_GPU_NOT_PENDING ||
++			smp_load_acquire(&kbdev->pen_reset_retired));
+ 
+ 	return 0;
+ }
+@@ -1655,6 +1670,7 @@ int kbase_reset_gpu_init(struct kbase_device *kbdev)
+ {
+ 	/* Publish once, before reset work or powerup/IRQs can expose failure. */
+ 	init_waitqueue_head(&kbdev->hwaccess.backend.reset_wait);
++	kbdev->pen_reset_retired = false;
+ 	kbdev->hwaccess.backend.pen_pm_workers_drained = false;
+ 	kbdev->hwaccess.backend.pen_instrumentation_stopped = false;
+ 	kbdev->hwaccess.backend.pen_reset_has_pm_ref = false;
+diff --git a/drivers/gpu/arm/bifrost/mali_kbase_defs.h b/drivers/gpu/arm/bifrost/mali_kbase_defs.h
+index c34e21e..9fcaf20 100755
+--- a/drivers/gpu/arm/bifrost/mali_kbase_defs.h
++++ b/drivers/gpu/arm/bifrost/mali_kbase_defs.h
+@@ -1365,6 +1365,10 @@ struct kbase_device {
+ 		bool closed, drained;
+ 	} pen_devfreq_lifecycle;
+ #endif
++#ifdef PEN_GPU_STOCK_RESET_REFS
++	/* Tail state: existing device-private offsets must not move. */
++	bool pen_reset_retired;
++#endif
+ };
+ 
+ /**
+diff --git a/drivers/gpu/arm/bifrost/mali_kbase_pm.c b/drivers/gpu/arm/bifrost/mali_kbase_pm.c
+index e6e00db..1ed5943 100644
+--- a/drivers/gpu/arm/bifrost/mali_kbase_pm.c
++++ b/drivers/gpu/arm/bifrost/mali_kbase_pm.c
+@@ -27,6 +27,11 @@
+ #ifdef PEN_GPU_STOCK_OWNED_PM
+ #include "pen_mali_pm.h"
+ #endif
++#if !defined(PEN_GPU_STOCK_RESET_REFS) || !defined(PEN_GPU_STOCK_DEVFREQ_LIFECYCLE)
++#error "Patch0038 requires the explicit reset reference retirement target"
++#endif
++#include "pen_mali_pm_drain.h"
++#include <backend/gpu/mali_kbase_devfreq.h>
+ #include <gpu/mali_kbase_gpu_regmap.h>
+ #include <mali_kbase_vinstr.h>
+ #include <mali_kbase_kinstr_prfcnt.h>
+@@ -252,6 +257,39 @@ void kbase_pm_context_idle_for_teardown(struct kbase_device *kbdev, bool logical
+ 	}
+ 	kbase_pm_unlock(kbdev);
+ }
++
++int kbase_pm_retire_failed_reset(struct kbase_device *kbdev)
++{
++	int c, error = 0;
++
++	kbase_pm_lock(kbdev);
++	if (smp_load_acquire(&kbdev->pen_reset_retired)) {
++		error = -EALREADY;
++	} else if (!pen_mali_pm_is_drained(kbdev) || !kbase_devfreq_is_drained(kbdev)) {
++		error = -EBUSY;
++	} else {
++		if (kbdev->hwaccess.backend.pen_reset_has_pm_ref) {
++			if (kbdev->pm.active_count <= 0) {
++				error = -EUCLEAN;
++			} else {
++				/* Consume this reset's lease, never another owner's count.
++				 * Physical failure is permanent: no power-policy callback.
++				 */
++				kbdev->hwaccess.backend.pen_reset_has_pm_ref = false;
++				c = --kbdev->pm.active_count;
++				KBASE_KTRACE_ADD(kbdev, PM_CONTEXT_IDLE, NULL, c);
++				if (!c) {
++					kbase_clk_rate_trace_manager_gpu_idle(kbdev);
++					wake_up(&kbdev->pm.zero_active_count_wait);
++				}
++			}
++		}
++		if (!error)
++			smp_store_release(&kbdev->pen_reset_retired, true);
++	}
++	kbase_pm_unlock(kbdev);
++	return error;
++}
+ #endif
+ 
+ int kbase_pm_driver_suspend(struct kbase_device *kbdev)
+diff --git a/drivers/gpu/arm/bifrost/mali_kbase_pm.h b/drivers/gpu/arm/bifrost/mali_kbase_pm.h
+index 2d5010a..74a0a84 100644
+--- a/drivers/gpu/arm/bifrost/mali_kbase_pm.h
++++ b/drivers/gpu/arm/bifrost/mali_kbase_pm.h
+@@ -165,6 +165,12 @@ int kbase_pm_context_active_handle_suspend_checked(struct kbase_device *kbdev,
+  */
+ bool kbase_pm_context_active_for_teardown(struct kbase_device *kbdev);
+ void kbase_pm_context_idle_for_teardown(struct kbase_device *kbdev, bool logical);
++#ifdef PEN_GPU_STOCK_RESET_REFS
++/* Reset worker only, after successful physical/context/PM/devfreq drain.
++ * Returns this reset's logical PM lease once; does not return its module pin.
++ */
++int kbase_pm_retire_failed_reset(struct kbase_device *kbdev);
++#endif
+ #endif
+ 
+ /**

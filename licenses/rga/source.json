@@ -1,0 +1,24 @@
+{
+  "kind": "rockchip_rga_linux_source_v1",
+  "provider": "Rockchip SDK component; Linux userspace build, not an Android kernel",
+  "sdk_revision": "2f8600284e4f869435f1b3689fb79ab9f55a8aee",
+  "sdk_subdirectory": "hardware/rockchip/librga",
+  "component_tree": "dafe11f66d73de49ba4d6a0779be7c89f53e72a7",
+  "api_version": "1.9.3_[2]",
+  "meson_library_version": "2.1.0",
+  "declared_license": "Apache-2.0, with original permissive DRM header notices retained",
+  "source_directories": ["core", "im2d_api", "include"],
+  "source_root_files": ["meson.build", "meson_options.txt", "COPYING", "README.md", "CHANGELOG.md"],
+  "notices": {
+    "COPYING": "58f1fdcee3211f839f749c1ed97ca87fd56d9d01d729bb74241eca9e2ac710bc",
+    "core/3rdparty/libdrm/include/drm/drm.h": "49641ec9d3148c525a7cb7d1e6dfbdc12c5f25a13eb90a1af56afe85c6fde61e",
+    "core/3rdparty/libdrm/include/drm/drm_fourcc.h": "806100ceb24d38342787badc4bf4135d2a37c486960e5b93efe252f3e6ba7f57",
+    "core/3rdparty/libdrm/include/drm/drm_mode.h": "0c2977e25a567978c3281ee30e146fb62aaa2c2c2069a5a0708bc9febb3f8742"
+  },
+  "limits": [
+    "SDK revision and component tree identify the local source baseline, not an asserted upstream librga commit.",
+    "Only Linux build inputs are imported; Android build files, Debian packaging, samples and documentation images are excluded.",
+    "Header declarations do not authorize an unrelated existing binary. The candidate must be built from the locked source.",
+    "Does not replace kernel GPL delivery, browser integration, security or whole-package release gates."
+  ]
+}

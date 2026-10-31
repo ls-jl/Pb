@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Verify real runtime ELFs and declared firmware dependencies, not SDK stubs."""
+import argparse
+import hashlib
+import json
+import subprocess
+from pathlib import Path
+
+from elftools.elf.elffile import ELFFile
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('runtime', type=Path)
+parser.add_argument('--read-only', action='store_true', help='Validate without changing the runtime report')
+parser.add_argument('--diagnostic-gpu', action='store_true', help='Explicit separate fault-cohort verification; never inferred from the manifest')
+args = parser.parse_args()
+runtime = args.runtime.resolve()
+manifest = json.loads((runtime / 'runtime-manifest.json').read_text())
+from runtime_policy import verify_distribution
+variant = verify_distribution(runtime,manifest,diagnostic_gpu=args.diagnostic_gpu)
+limits = {'GLIBC_': (2, 36), 'GLIBCXX_': (3, 4, 29), 'CXXABI_': (1, 3, 13)}
+firmware = {'libc.so.6', 'libm.so.6', 'libpthread.so.0', 'libdl.so.2', 'librt.so.1',
+            'libresolv.so.2', 'ld-linux-aarch64.so.1', 'libstdc++.so.6'}
+entries = {}
+for entry in manifest['files']:
+    relative = Path(entry['path'])
+    assert not relative.is_absolute() and '..' not in relative.parts
+    path = runtime / relative
+    with path.open('rb') as stream:
+        digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+    assert digest == entry['sha256'] and path.stat().st_size == entry['bytes'], path
+    assert path.suffix not in ('.a', '.la', '.pc', '.h'), f'Development file in runtime: {path}'
+    with path.open('rb') as stream:
+        magic = stream.read(4)
+    if magic != b'\x7fELF':
+        continue
+    with path.open('rb') as stream:
+        elf = ELFFile(stream)
+        assert elf['e_machine'] == 'EM_AARCH64', path
+        code_sections = {'.text'}
+        if relative.parts[:2] == ('gpu', 'modules') and path.suffix == '.ko':
+            assert elf['e_type'] == 'ET_REL', path
+            code_sections.update({'.text.unlikely', '.init.text', '.exit.text'})
+        else:
+            assert elf['e_type'] in ('ET_DYN','ET_EXEC'), f'Non-runtime ELF type: {path}'
+        assert any(section.name in code_sections and section['sh_size']
+                   for section in elf.iter_sections()), f'No code section / possible SDK stub: {path}'
+        requirements = []
+        version_section = elf.get_section_by_name('.gnu.version_r')
+        if version_section:
+            for _, auxiliaries in version_section.iter_versions():
+                for auxiliary in auxiliaries:
+                    name = auxiliary.name
+                    requirements.append(name)
+                    for prefix, ceiling in limits.items():
+                        tail = name.removeprefix(prefix)
+                        if name.startswith(prefix) and all(p.isdecimal() for p in tail.split('.')):
+                            assert tuple(map(int, tail.split('.'))) <= ceiling, (path, name)
+        dynamic = elf.get_section_by_name('.dynamic')
+        needed = [tag.needed for tag in dynamic.iter_tags('DT_NEEDED')] if dynamic else []
+        sonames = [tag.soname for tag in dynamic.iter_tags('DT_SONAME')] if dynamic else []
+        if variant=='cpu-clean':
+            assert not any('mali' in name.lower() for name in needed+sonames), 'CPU runtime links Mali: '+str(relative)
+            mpp_names=[name for name in needed+sonames if 'rockchip_mpp' in name.lower() or 'pen_mpp' in name.lower()]
+            if mpp_names:
+                allowed_mpp={'lib/libpen_mpp.so.1','lib/librockchip_mpp.so.1'}
+                if manifest.get('mpp_encoder_inputs'):allowed_mpp.add('lib/libpen_mpp_encoder.so.1')
+                assert manifest.get('mpp_backend')=='direct' and relative.as_posix() in allowed_mpp, 'CPU runtime links undeclared MPP: '+str(relative)
+        entries[relative.as_posix()] = {'needed': needed,
+                                       'versions': sorted(set(requirements))}
+
+profiles = ('cpu',) if variant=='cpu-clean' else ('cpu','gpu')
+for profile in profiles:
+    search = [runtime, runtime / 'lib']
+    if profile == 'gpu':
+        search.insert(1, runtime / 'gpu/mali/lib')
+    for relative, info in entries.items():
+        if profile == 'cpu' and (relative.startswith('gpu/') or relative == 'libexec/wpe-gpu-probe'):
+            continue
+        for name in info['needed']:
+            assert name in firmware or any((p / name).is_file() for p in search), (profile, relative, name)
+engine = manifest.get('engine', 'content_shell')
+assert engine in ('content_shell', 'pen_browser')
+assert sum(Path(name).name in ('content_shell', 'pen_browser') for name in entries) == 1
+assert engine in entries
+if 'browser_pm_diagnostic' in manifest:
+    assert 'libexec/pm-device-test' in entries, 'Browser PM requires a verified helper ELF'
+if engine == 'pen_browser':
+    assert manifest['embedder_inputs'] and manifest['production_dependencies']
+    from verify_embedder_deps import check
+    check(manifest['production_dependencies']['dependencies'])
+    assert not (runtime / 'content_shell.pak').exists()
+assert not list(runtime.rglob('*WPEWebKit*.so*'))
+if engine == 'pen_browser':
+    assert manifest.get('launcher') == 'native_supervisor', 'Pen Browser requires the native supervisor'
+    if 'session_policy' in manifest:
+        assert manifest['session_policy'] == 'lifetime-v1' and (runtime/'session-policy').read_text() == 'lifetime-v1\n', 'Invalid native session policy'
+    assert 'browser-supervisor' in entries and 'libexec/browser-spawn' in entries, \
+        'Native supervisor and spawn helper ELFs are required'
+    assert not (runtime / 'run.sh').exists(), 'Native MiniApp runtime must not use run.sh'
+    assert not any((runtime / 'runtime' / name).exists() for name in
+                   ('watch-session.sh', 'keep-screen.sh', 'cooperative-output.sh')), \
+        'Diagnostic shell lifecycle helpers must not enter the native runtime'
+else:
+    subprocess.run(['sh', '-n', str(runtime / 'run.sh')], check=True)
+    assert not any(p in (runtime / 'run.sh').read_text()
+                   for p in ('/userdisk/mesa', '/userdisk/wpe', '/opt/wpe', 'chroot'))
+result = {'runtime': str(runtime), 'verified_elfs': len(entries), 'profiles': list(profiles), 'distribution_variant':variant,
+          'declared_firmware_libraries': sorted(firmware), 'elfs': entries,
+          'limits': ['Static dependency closure only; plugins and actual drivers require device tests.',
+                     'Firmware ALSA hardware plugin is intentionally not redistributed.',
+                     'Not a sandbox/security or public redistribution acceptance.']}
+if 'content_identity' in manifest:
+    from runtime_cache import verify_identity
+    verify_identity(runtime, manifest)
+elif not args.read_only:
+    (runtime / 'elf-verification.json').write_text(json.dumps(result, indent=2))
+print(json.dumps({k: v for k, v in result.items() if k != 'elfs'}, indent=2))

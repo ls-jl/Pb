@@ -1,0 +1,33 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Compiler and WebGL performance gate</title>
+<style>html,body{margin:0;height:100%;background:#202124;color:white;font:18px sans-serif}body{display:grid;grid-template-rows:32px 1fr}canvas{width:100%;height:100%;min-height:0;display:block}</style>
+<header>Native policy performance gate</header><canvas></canvas>
+<script src="/webgl-scene.js"></script><script src="/compile-payload.js"></script>
+<script>
+const query=new URLSearchParams(location.search), mode=query.get('workload');
+const draw=createPenScene(document.querySelector('canvas'));
+const loaded=performance.now();
+let start,previous,next=0,frames=0,raf=0,checksum=1;
+const intervals=[];
+function report(phase,data){return fetch('/result?case='+encodeURIComponent(query.get('case'))+'&phase='+phase,
+ {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});}
+function tick(now){
+  if(start===undefined && now-loaded>=3000){start=now;previous=now;next=now;
+    report('start',{width:innerWidth,height:innerHeight,dpr:devicePixelRatio,readyMs:now-loaded});}
+  raf++;
+  if(now>=next-1){
+    if(start!==undefined){if(frames)intervals.push(now-previous);previous=now;frames++;}
+    if(mode==='compile') for(let i=0;i<1024;i++) checksum=penHotFunctions[i%penHotFunctions.length](checksum);
+    draw(now);next+=1000/30;if(next<now-1)next=now+1000/30;
+  }
+  if(start===undefined || now-start<20000)return requestAnimationFrame(tick);
+  const sorted=intervals.slice().sort((a,b)=>a-b),elapsed=now-start;
+  window.benchmarkResult={width:innerWidth,height:innerHeight,dpr:devicePixelRatio,mode,
+    elapsedMs:elapsed,updateFps:frames*1000/elapsed,intervalP95:sorted[Math.floor(sorted.length*.95)],checksum};
+  report('finish',window.benchmarkResult);
+}
+window.penGraphicsCheck=draw.check;
+requestAnimationFrame(tick);
+</script>

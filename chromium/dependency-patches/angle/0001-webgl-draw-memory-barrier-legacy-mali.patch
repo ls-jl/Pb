@@ -1,0 +1,306 @@
+From: Pen Browser maintainers
+Subject: [PATCH] GL: barrier WebGL draws on proprietary Mali-G52 g13p0
+
+Pinned-base: bad2d7da013177e1ef19675ea123f26e0041db3a
+Candidate only; hardware acceptance remains pending.
+Use the existing per-renderer feature override for rollback. Preserve native
+submission/error semantics and keep GPU barriers before attribute restoration.
+Generated files produced by include/platform/gen_features.py in isolation.
+
+diff --git a/include/platform/autogen/FeaturesGL_autogen.h b/include/platform/autogen/FeaturesGL_autogen.h
+index cd6ad7d..6ffd26a 100644
+--- a/include/platform/autogen/FeaturesGL_autogen.h
++++ b/include/platform/autogen/FeaturesGL_autogen.h
+@@ -20,6 +20,12 @@ struct FeaturesGL : FeatureSetBase
+     FeaturesGL();
+     ~FeaturesGL();
+ 
++    FeatureInfo webglDrawMemoryBarrier = {
++        "webglDrawMemoryBarrier",
++        FeatureCategory::OpenGLWorkarounds,
++        &members,
++    };
++
+     FeatureInfo avoid1BitAlphaTextureFormats = {
+         "avoid1BitAlphaTextureFormats",
+         FeatureCategory::OpenGLWorkarounds,
+diff --git a/include/platform/gl_features.json b/include/platform/gl_features.json
+index 76a09ee..6e0c08c 100644
+--- a/include/platform/gl_features.json
++++ b/include/platform/gl_features.json
+@@ -7,6 +7,13 @@
+         "gl_features.json: angle::Features and workarounds for GL driver bugs and other issues."
+     ],
+     "features": [
++        {
++            "name": "webgl_draw_memory_barrier",
++            "category": "Workarounds",
++            "description": [
++                "Issue a GPU memory barrier after each WebGL draw on legacy Mali-G52 g13p0 drivers"
++            ]
++        },
+         {
+             "name": "avoid_1_bit_alpha_texture_formats",
+             "category": "Workarounds",
+diff --git a/src/libANGLE/renderer/gl/ContextGL.cpp b/src/libANGLE/renderer/gl/ContextGL.cpp
+index a6082e3..7b487e5 100644
+--- a/src/libANGLE/renderer/gl/ContextGL.cpp
++++ b/src/libANGLE/renderer/gl/ContextGL.cpp
+@@ -448,6 +448,19 @@ ANGLE_INLINE angle::Result ContextGL::setDrawElementsState(const gl::Context *co
+     return angle::Result::Continue;
+ }
+ 
++void ContextGL::applyWebGLDrawMemoryBarrier(const gl::Context *context)
++{
++    if (context->isWebGL() && getFeaturesGL().webglDrawMemoryBarrier.enabled)
++    {
++        const FunctionsGL *functions = getFunctions();
++        // An explicit feature override must not call an unavailable entry point.
++        if (functions->memoryBarrier)
++        {
++            functions->memoryBarrier(GL_ALL_BARRIER_BITS);
++        }
++    }
++}
++
+ angle::Result ContextGL::drawArrays(const gl::Context *context,
+                                     gl::PrimitiveMode mode,
+                                     GLint first,
+@@ -464,11 +477,13 @@ angle::Result ContextGL::drawArrays(const gl::Context *context,
+     if (!executable->usesMultiview())
+     {
+         ANGLE_GL_TRY(context, getFunctions()->drawArrays(ToGLenum(mode), first, count));
++        applyWebGLDrawMemoryBarrier(context);
+     }
+     else
+     {
+         ANGLE_GL_TRY(context, getFunctions()->drawArraysInstanced(ToGLenum(mode), first, count,
+                                                                   instanceCount));
++        applyWebGLDrawMemoryBarrier(context);
+     }
+     mRenderer->markWorkSubmitted();
+ 
+@@ -488,6 +503,7 @@ angle::Result ContextGL::drawArraysInstanced(const gl::Context *context,
+     ANGLE_TRY(setDrawArraysState(context, first, count, adjustedInstanceCount));
+     ANGLE_GL_TRY(context, getFunctions()->drawArraysInstanced(ToGLenum(mode), first, count,
+                                                               adjustedInstanceCount));
++    applyWebGLDrawMemoryBarrier(context);
+     mRenderer->markWorkSubmitted();
+ 
+     return angle::Result::Continue;
+@@ -589,6 +605,7 @@ angle::Result ContextGL::drawArraysInstancedBaseInstance(const gl::Context *cont
+         ANGLE_GL_TRY(context,
+                      functions->drawArraysInstancedBaseInstance(
+                          ToGLenum(mode), first, count, adjustedInstanceCount, baseInstance));
++        applyWebGLDrawMemoryBarrier(context);
+     }
+     else
+     {
+@@ -601,6 +618,7 @@ angle::Result ContextGL::drawArraysInstancedBaseInstance(const gl::Context *cont
+ 
+         ANGLE_GL_TRY(context, functions->drawArraysInstanced(ToGLenum(mode), first, count,
+                                                              adjustedInstanceCount));
++        applyWebGLDrawMemoryBarrier(context);
+ 
+         resetUpdatedAttributes(attribToResetMask);
+     }
+@@ -630,12 +648,14 @@ angle::Result ContextGL::drawElements(const gl::Context *context,
+     {
+         ANGLE_GL_TRY(context, getFunctions()->drawElements(ToGLenum(mode), count, ToGLenum(type),
+                                                            drawIndexPtr));
++        applyWebGLDrawMemoryBarrier(context);
+     }
+     else
+     {
+         ANGLE_GL_TRY(context,
+                      getFunctions()->drawElementsInstanced(ToGLenum(mode), count, ToGLenum(type),
+                                                            drawIndexPtr, instanceCount));
++        applyWebGLDrawMemoryBarrier(context);
+     }
+     mRenderer->markWorkSubmitted();
+ 
+@@ -663,12 +683,14 @@ angle::Result ContextGL::drawElementsBaseVertex(const gl::Context *context,
+     {
+         ANGLE_GL_TRY(context, getFunctions()->drawElementsBaseVertex(
+                                   ToGLenum(mode), count, ToGLenum(type), drawIndexPtr, baseVertex));
++        applyWebGLDrawMemoryBarrier(context);
+     }
+     else
+     {
+         ANGLE_GL_TRY(context, getFunctions()->drawElementsInstancedBaseVertex(
+                                   ToGLenum(mode), count, ToGLenum(type), drawIndexPtr,
+                                   instanceCount, baseVertex));
++        applyWebGLDrawMemoryBarrier(context);
+     }
+     mRenderer->markWorkSubmitted();
+ 
+@@ -692,6 +714,7 @@ angle::Result ContextGL::drawElementsInstanced(const gl::Context *context,
+     ANGLE_GL_TRY(context,
+                  getFunctions()->drawElementsInstanced(ToGLenum(mode), count, ToGLenum(type),
+                                                        drawIndexPointer, adjustedInstanceCount));
++    applyWebGLDrawMemoryBarrier(context);
+     return angle::Result::Continue;
+ }
+ 
+@@ -713,6 +736,7 @@ angle::Result ContextGL::drawElementsInstancedBaseVertex(const gl::Context *cont
+     ANGLE_GL_TRY(context, getFunctions()->drawElementsInstancedBaseVertex(
+                               ToGLenum(mode), count, ToGLenum(type), drawIndexPointer,
+                               adjustedInstanceCount, baseVertex));
++    applyWebGLDrawMemoryBarrier(context);
+     mRenderer->markWorkSubmitted();
+ 
+     return angle::Result::Continue;
+@@ -743,6 +767,7 @@ angle::Result ContextGL::drawElementsInstancedBaseVertexBaseInstance(const gl::C
+         ANGLE_GL_TRY(context, functions->drawElementsInstancedBaseVertexBaseInstance(
+                                   ToGLenum(mode), count, ToGLenum(type), drawIndexPointer,
+                                   adjustedInstanceCount, baseVertex, baseInstance));
++        applyWebGLDrawMemoryBarrier(context);
+     }
+     else
+     {
+@@ -753,6 +778,7 @@ angle::Result ContextGL::drawElementsInstancedBaseVertexBaseInstance(const gl::C
+         ANGLE_GL_TRY(context, functions->drawElementsInstancedBaseVertex(
+                                   ToGLenum(mode), count, ToGLenum(type), drawIndexPointer,
+                                   adjustedInstanceCount, baseVertex));
++        applyWebGLDrawMemoryBarrier(context);
+ 
+         resetUpdatedAttributes(attribToResetMask);
+     }
+@@ -780,12 +806,14 @@ angle::Result ContextGL::drawRangeElements(const gl::Context *context,
+     {
+         ANGLE_GL_TRY(context, getFunctions()->drawRangeElements(ToGLenum(mode), start, end, count,
+                                                                 ToGLenum(type), drawIndexPointer));
++        applyWebGLDrawMemoryBarrier(context);
+     }
+     else
+     {
+         ANGLE_GL_TRY(context,
+                      getFunctions()->drawElementsInstanced(ToGLenum(mode), count, ToGLenum(type),
+                                                            drawIndexPointer, instanceCount));
++        applyWebGLDrawMemoryBarrier(context);
+     }
+     mRenderer->markWorkSubmitted();
+ 
+@@ -812,12 +840,14 @@ angle::Result ContextGL::drawRangeElementsBaseVertex(const gl::Context *context,
+         ANGLE_GL_TRY(context, getFunctions()->drawRangeElementsBaseVertex(
+                                   ToGLenum(mode), start, end, count, ToGLenum(type),
+                                   drawIndexPointer, baseVertex));
++        applyWebGLDrawMemoryBarrier(context);
+     }
+     else
+     {
+         ANGLE_GL_TRY(context, getFunctions()->drawElementsInstancedBaseVertex(
+                                   ToGLenum(mode), count, ToGLenum(type), drawIndexPointer,
+                                   instanceCount, baseVertex));
++        applyWebGLDrawMemoryBarrier(context);
+     }
+     mRenderer->markWorkSubmitted();
+ 
+@@ -829,6 +859,7 @@ angle::Result ContextGL::drawArraysIndirect(const gl::Context *context,
+                                             const void *indirect)
+ {
+     ANGLE_GL_TRY(context, getFunctions()->drawArraysIndirect(ToGLenum(mode), indirect));
++    applyWebGLDrawMemoryBarrier(context);
+     mRenderer->markWorkSubmitted();
+ 
+     return angle::Result::Continue;
+@@ -841,6 +872,7 @@ angle::Result ContextGL::drawElementsIndirect(const gl::Context *context,
+ {
+     ANGLE_GL_TRY(context,
+                  getFunctions()->drawElementsIndirect(ToGLenum(mode), ToGLenum(type), indirect));
++    applyWebGLDrawMemoryBarrier(context);
+     return angle::Result::Continue;
+ }
+ 
+diff --git a/src/libANGLE/renderer/gl/ContextGL.h b/src/libANGLE/renderer/gl/ContextGL.h
+index cdfc3ab..9481f76 100644
+--- a/src/libANGLE/renderer/gl/ContextGL.h
++++ b/src/libANGLE/renderer/gl/ContextGL.h
+@@ -309,6 +309,8 @@ class ContextGL : public ContextImpl
+     void tickGC();
+ 
+   private:
++    void applyWebGLDrawMemoryBarrier(const gl::Context *context);
++
+     angle::Result setDrawArraysState(const gl::Context *context,
+                                      GLint first,
+                                      GLsizei count,
+diff --git a/src/libANGLE/renderer/gl/renderergl_utils.cpp b/src/libANGLE/renderer/gl/renderergl_utils.cpp
+index 8fac83d..e52a90c 100644
+--- a/src/libANGLE/renderer/gl/renderergl_utils.cpp
++++ b/src/libANGLE/renderer/gl/renderergl_utils.cpp
+@@ -76,6 +76,39 @@ bool IsMesa(const FunctionsGL *functions, std::array<int, 3> *version)
+     return true;
+ }
+ 
++bool ShouldEnableWebGLDrawMemoryBarrier(const FunctionsGL *functions)
++{
++    if (!IsLinux() || functions->standard != STANDARD_GL_ES ||
++        functions->version < gl::Version(3, 1) || !functions->memoryBarrier)
++    {
++        return false;
++    }
++
++    // Inspect this renderer's native strings, not the process-wide Mali number cache.
++    if (std::string(GetString(functions, GL_VENDOR)) != "ARM" ||
++        std::string(GetString(functions, GL_RENDERER)) != "Mali-G52")
++    {
++        return false;
++    }
++
++    const std::string version(GetString(functions, GL_VERSION));
++    if (version.find("OpenGL ES ") != 0 || version.find("Mesa") != std::string::npos)
++    {
++        return false;
++    }
++
++    // Match the proprietary release token, excluding g13p01 and later releases.
++    constexpr char release[] = "g13p0";
++    const size_t pos         = version.find(release);
++    if (pos == std::string::npos || pos == 0 ||
++        (version[pos - 1] != '.' && version[pos - 1] != ' '))
++    {
++        return false;
++    }
++    const size_t end = pos + sizeof(release) - 1;
++    return end == version.size() || version[end] == '-' || version[end] == ' ';
++}
++
+ int getAdrenoNumber(const FunctionsGL *functions)
+ {
+     static int number = -1;
+@@ -2284,6 +2317,9 @@ bool Has9thGenIntelGPU(const angle::SystemInfo &systemInfo)
+ 
+ void InitializeFeatures(const FunctionsGL *functions, angle::FeaturesGL *features)
+ {
++    ANGLE_FEATURE_CONDITION(features, webglDrawMemoryBarrier,
++                            ShouldEnableWebGLDrawMemoryBarrier(functions));
++
+     angle::VendorID vendor;
+     angle::DeviceID device;
+     angle::SystemInfo systemInfo;
+diff --git a/util/autogen/angle_features_autogen.cpp b/util/autogen/angle_features_autogen.cpp
+index e2cfb27..94181eb 100644
+--- a/util/autogen/angle_features_autogen.cpp
++++ b/util/autogen/angle_features_autogen.cpp
+@@ -525,6 +525,7 @@ constexpr PackedEnumMap<Feature, const char *> kFeatureNames = {{
+     {Feature::VerifyPipelineCacheInBlobCache, "verifyPipelineCacheInBlobCache"},
+     {Feature::VertexIDDoesNotIncludeBaseVertex, "vertexIDDoesNotIncludeBaseVertex"},
+     {Feature::WarmUpPipelineCacheAtLink, "warmUpPipelineCacheAtLink"},
++    {Feature::WebglDrawMemoryBarrier, "webglDrawMemoryBarrier"},
+     {Feature::WrapSwitchInIfTrue, "wrapSwitchInIfTrue"},
+     {Feature::WriteHelperSampleMask, "writeHelperSampleMask"},
+     {Feature::ZeroMaxLodWorkaround, "zeroMaxLodWorkaround"},
+diff --git a/util/autogen/angle_features_autogen.h b/util/autogen/angle_features_autogen.h
+index c258cc6..830c5cf 100644
+--- a/util/autogen/angle_features_autogen.h
++++ b/util/autogen/angle_features_autogen.h
+@@ -525,6 +525,7 @@ enum class Feature
+     VerifyPipelineCacheInBlobCache,
+     VertexIDDoesNotIncludeBaseVertex,
+     WarmUpPipelineCacheAtLink,
++    WebglDrawMemoryBarrier,
+     WrapSwitchInIfTrue,
+     WriteHelperSampleMask,
+     ZeroMaxLodWorkaround,
+

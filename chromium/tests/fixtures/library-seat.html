@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Owned library fixture</title>
+<style>body {margin:0;background:#edf1f5;color:#202124;font:22px sans-serif}h1 {font:24px sans-serif;margin:24px}</style>
+<h1></h1>
+<script>
+const page = new URLSearchParams(location.search).get('page') || 'base';
+if (!/^[a-z]{1,12}$/.test(page)) throw Error('Explicit local fixture page required');
+document.title = 'Library ' + page.toUpperCase();
+document.querySelector('h1').textContent = document.title;
+window.libraryProbe = () => ({page, url:location.href, title:document.title, loadedAt:performance.timeOrigin, ready:document.readyState==='complete'});
+</script>

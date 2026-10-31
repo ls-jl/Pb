@@ -1,0 +1,174 @@
+diff --git a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_hw.c b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_hw.c
+index d3dd69f..99e6d9c 100644
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_hw.c
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_hw.c
+@@ -1088,6 +1088,10 @@ static void kbasep_reset_quiesce(struct kbase_device *kbdev)
+ #ifdef PEN_GPU_STOCK_COUNTER_DRAIN
+ 	if (!error)
+ 		error = pen_mali_counter_wait(kbdev);
++#ifdef PEN_GPU_STOCK_COUNTER_TERMINAL
++	if (!error)
++		error = pen_mali_counter_release_failed(kbdev);
++#endif
+ 	if (error) {
+ 		dev_err(kbdev->dev, "GPU counter drain failed=%d; reset resources retained\n", error);
+ 		return;
+diff --git a/drivers/gpu/arm/bifrost/hwcnt/mali_kbase_hwcnt.c b/drivers/gpu/arm/bifrost/hwcnt/mali_kbase_hwcnt.c
+index e724572..b892e12 100644
+--- a/drivers/gpu/arm/bifrost/hwcnt/mali_kbase_hwcnt.c
++++ b/drivers/gpu/arm/bifrost/hwcnt/mali_kbase_hwcnt.c
+@@ -103,6 +103,8 @@ struct kbase_hwcnt_accumulator {
+  *                 kbase_hwcnt_context_disable[_atomic], and decremented on
+  *                 calls to kbase_hwcnt_context_enable.
+  *                  - Must only be read or modified while holding state_lock.
++ * @failed:        Permanent software-only terminal state after physical stop.
++ *                 Written with both locks; may be read with either lock.
+  * @accum_lock:    Mutex protecting accumulator.
+  * @accum_inited:  Flag to prevent concurrent accumulator initialisation and/or
+  *                 termination. Set to true before accumulator initialisation,
+@@ -120,6 +122,7 @@ struct kbase_hwcnt_context {
+ 	const struct kbase_hwcnt_backend_interface *iface;
+ 	spinlock_t state_lock;
+ 	size_t disable_count;
++	bool failed;
+ 	struct mutex accum_lock;
+ 	bool accum_inited;
+ 	struct kbase_hwcnt_accumulator accum;
+@@ -372,6 +375,8 @@ static int kbasep_hwcnt_accumulator_dump(struct kbase_hwcnt_context *hctx, u64 *
+ 	WARN_ON(new_map && (new_map->metadata != hctx->accum.metadata));
+ 	WARN_ON(!hctx->accum_inited);
+ 	lockdep_assert_held(&hctx->accum_lock);
++	if (hctx->failed)
++		return -EIO;
+ 
+ 	accum = &hctx->accum;
+ 	cur_map = &accum->scratch_map;
+@@ -548,7 +553,9 @@ int kbase_hwcnt_accumulator_acquire(struct kbase_hwcnt_context *hctx,
+ 	mutex_lock(&hctx->accum_lock);
+ 	spin_lock_irqsave(&hctx->state_lock, flags);
+ 
+-	if (!hctx->accum_inited)
++	if (hctx->failed)
++		errcode = -EIO;
++	else if (!hctx->accum_inited)
+ 		/* Set accum initing now to prevent concurrent init */
+ 		hctx->accum_inited = true;
+ 	else
+@@ -563,20 +570,20 @@ int kbase_hwcnt_accumulator_acquire(struct kbase_hwcnt_context *hctx,
+ 
+ 	errcode = kbasep_hwcnt_accumulator_init(hctx);
+ 
+-	if (errcode) {
+-		mutex_lock(&hctx->accum_lock);
+-		spin_lock_irqsave(&hctx->state_lock, flags);
+-
+-		hctx->accum_inited = false;
++	if (errcode)
++		goto init_failed;
+ 
++	spin_lock_irqsave(&hctx->state_lock, flags);
++	/* Backend allocation runs outside the locks. A fatal stop may have
++	 * happened meanwhile; never publish that late accumulator to a client.
++	 */
++	if (hctx->failed) {
+ 		spin_unlock_irqrestore(&hctx->state_lock, flags);
+-		mutex_unlock(&hctx->accum_lock);
+-
+-		return errcode;
++		kbasep_hwcnt_accumulator_term(hctx);
++		errcode = -EIO;
++		goto init_failed;
+ 	}
+ 
+-	spin_lock_irqsave(&hctx->state_lock, flags);
+-
+ 	WARN_ON(hctx->disable_count == 0);
+ 	WARN_ON(hctx->accum.enable_map_any_enabled);
+ 
+@@ -597,6 +604,13 @@ int kbase_hwcnt_accumulator_acquire(struct kbase_hwcnt_context *hctx,
+ 	*accum = &hctx->accum;
+ 
+ 	return 0;
++init_failed:
++	mutex_lock(&hctx->accum_lock);
++	spin_lock_irqsave(&hctx->state_lock, flags);
++	hctx->accum_inited = false;
++	spin_unlock_irqrestore(&hctx->state_lock, flags);
++	mutex_unlock(&hctx->accum_lock);
++	return errcode;
+ }
+ 
+ void kbase_hwcnt_accumulator_release(struct kbase_hwcnt_accumulator *accum)
+@@ -668,7 +682,7 @@ bool kbase_hwcnt_context_disable_atomic(struct kbase_hwcnt_context *hctx)
+ 		 *
+ 		 * Otherwise, we can't disable in an atomic context.
+ 		 */
+-		if (hctx->disable_count != 0) {
++		if (hctx->disable_count != 0 || hctx->failed) {
+ 			hctx->disable_count++;
+ 			atomic_disabled = true;
+ 		}
+@@ -689,7 +703,7 @@ void kbase_hwcnt_context_enable(struct kbase_hwcnt_context *hctx)
+ 	spin_lock_irqsave(&hctx->state_lock, flags);
+ 
+ 	if (!WARN_ON(hctx->disable_count == 0)) {
+-		if (hctx->disable_count == 1)
++		if (hctx->disable_count == 1 && !hctx->failed)
+ 			kbasep_hwcnt_accumulator_enable(hctx);
+ 
+ 		hctx->disable_count--;
+@@ -698,6 +712,31 @@ void kbase_hwcnt_context_enable(struct kbase_hwcnt_context *hctx)
+ 	spin_unlock_irqrestore(&hctx->state_lock, flags);
+ }
+ 
++int kbase_hwcnt_context_release_failed_disable(struct kbase_hwcnt_context *hctx)
++{
++	unsigned long flags;
++	int error = 0;
++
++	if (!hctx)
++		return -EINVAL;
++	mutex_lock(&hctx->accum_lock);
++	spin_lock_irqsave(&hctx->state_lock, flags);
++	if (hctx->failed)
++		error = -EALREADY;
++	else if (!hctx->disable_count)
++		error = -EINVAL;
++	else {
++		/* The caller owns exactly one completed disable and has stopped
++		 * physical DMA. Return only that reference, without any backend IO.
++		 */
++		hctx->failed = true;
++		hctx->disable_count--;
++	}
++	spin_unlock_irqrestore(&hctx->state_lock, flags);
++	mutex_unlock(&hctx->accum_lock);
++	return error;
++}
++
+ const struct kbase_hwcnt_metadata *kbase_hwcnt_context_metadata(struct kbase_hwcnt_context *hctx)
+ {
+ 	if (!hctx)
+diff --git a/drivers/gpu/arm/bifrost/hwcnt/mali_kbase_hwcnt_context.h b/drivers/gpu/arm/bifrost/hwcnt/mali_kbase_hwcnt_context.h
+index 89732a9..a71ba34 100644
+--- a/drivers/gpu/arm/bifrost/hwcnt/mali_kbase_hwcnt_context.h
++++ b/drivers/gpu/arm/bifrost/hwcnt/mali_kbase_hwcnt_context.h
+@@ -114,6 +114,18 @@ bool kbase_hwcnt_context_disable_atomic(struct kbase_hwcnt_context *hctx);
+  */
+ void kbase_hwcnt_context_enable(struct kbase_hwcnt_context *hctx);
+ 
++/**
++ * kbase_hwcnt_context_release_failed_disable() - Return a fatal reset's disable.
++ * @hctx: Counter context with exactly one caller-owned, completed disable.
++ *
++ * Caller must have proved physical stop and joined counter/IRQ work. This
++ * permanently rejects acquisition/dumps and consumes only the caller's disable,
++ * without enabling the backend. Other owners return their references normally.
++ * Sleepable reset-owner context only; hold no backend/GPU/PM spinlock.
++ * Return: zero, or an error leaving the caller's ownership unchanged.
++ */
++int kbase_hwcnt_context_release_failed_disable(struct kbase_hwcnt_context *hctx);
++
+ /**
+  * kbase_hwcnt_context_queue_work() - Queue hardware counter related async
+  *                                    work on a workqueue specialized for

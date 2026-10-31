@@ -1,0 +1,58 @@
+diff --git a/content/browser/renderer_host/media/media_stream_manager.cc b/content/browser/renderer_host/media/media_stream_manager.cc
+index 2babe01b74..8eeeed9789 100644
+--- a/content/browser/renderer_host/media/media_stream_manager.cc
++++ b/content/browser/renderer_host/media/media_stream_manager.cc
+@@ -2631,6 +2631,21 @@ void MediaStreamManager::SetUpRequest(const std::string& label) {
+   request->SetAudioType(request->stream_controls().audio.stream_type);
+   request->SetVideoType(request->stream_controls().video.stream_type);
+ 
++  // The Pen embedder is receive-only. Refuse before device enumeration so a
++  // missing camera is not the mechanism preventing access. This does not
++  // participate in remote RTC reception or synthetic canvas/audio streams.
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch("pen-deny-local-capture") &&
++      (request->audio_type() != MediaStreamType::NO_SERVICE ||
++       request->video_type() != MediaStreamType::NO_SERVICE)) {
++    static unsigned denial_logs = 0;  // SetUpRequest runs only on BrowserThread::IO.
++    if (denial_logs < 8) {
++      ++denial_logs;
++      LOG(WARNING) << "Pen local capture denied";
++    }
++    FinalizeRequestFailed(request_it, MediaStreamRequestResult::PERMISSION_DENIED);
++    return;
++  }
++
+   const bool is_display_capture =
+       request->video_type() == MediaStreamType::DISPLAY_VIDEO_CAPTURE ||
+       request->video_type() ==
+diff --git a/third_party/blink/renderer/modules/mediastream/user_media_client.cc b/third_party/blink/renderer/modules/mediastream/user_media_client.cc
+index d773390e57..86738b0047 100644
+--- a/third_party/blink/renderer/modules/mediastream/user_media_client.cc
++++ b/third_party/blink/renderer/modules/mediastream/user_media_client.cc
+@@ -9,6 +9,8 @@
+ #include <algorithm>
+ #include <utility>
+ 
++#include "base/command_line.h"
++#include "base/logging.h"
+ #include "base/location.h"
+ #include "base/strings/stringprintf.h"
+ #include "base/task/single_thread_task_runner.h"
+@@ -368,6 +370,18 @@ void UserMediaClient::RequestUserMedia(UserMediaRequest* user_media_request) {
+ 
+   user_media_request->set_has_transient_user_activation(
+       has_transient_user_activation);
++  // Reject before capabilities enumeration, including systems without cameras.
++  // Synthetic canvas/audio tracks and received RTC streams do not enter here.
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch("pen-deny-local-capture")) {
++    static unsigned denial_logs = 0;  // LocalFrame clients run on the main thread.
++    if (denial_logs < 8) {
++      ++denial_logs;
++      LOG(WARNING) << "Pen local capture denied";
++    }
++    user_media_request->Fail(mojom::blink::MediaStreamRequestResult::PERMISSION_DENIED,
++                            "Local capture is disabled by the browser.");
++    return;
++  }
+   mojom::blink::MediaStreamType type =
+       user_media_request->Video() ? user_media_request->VideoMediaStreamType()
+                                   : user_media_request->AudioMediaStreamType();

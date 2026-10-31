@@ -1,0 +1,127 @@
+diff --git a/third_party/blink/renderer/platform/widget/input/input_handler_proxy.cc b/third_party/blink/renderer/platform/widget/input/input_handler_proxy.cc
+index 502dec2025..628754d07a 100644
+--- a/third_party/blink/renderer/platform/widget/input/input_handler_proxy.cc
++++ b/third_party/blink/renderer/platform/widget/input/input_handler_proxy.cc
+@@ -442,6 +442,7 @@ void InputHandlerProxy::HandleInputEventWithLatencyInfo(
+       if (ShouldNotDispatchLateInputEvent(
+               scroll_event_dispatch_mode_, scroll_deadline_ratio_,
+               current_begin_frame_args_, tick_clock_)) {
++        TraceQueuedInputDecision("arrival_after_deadline", false);
+         input_handler_->SetNeedsAnimateInput();
+         return;
+       }
+@@ -547,6 +548,7 @@ void InputHandlerProxy::ContinueScrollBeginAfterMainThreadHitTest(
+   if (ShouldNotDispatchLateInputEvent(scroll_event_dispatch_mode_,
+                                       scroll_deadline_ratio_,
+                                       current_begin_frame_args_, tick_clock_)) {
++    TraceQueuedInputDecision("hit_test_reply_after_deadline", false);
+     return;
+   }
+ 
+@@ -638,6 +640,39 @@ void InputHandlerProxy::DispatchSingleInputEvent(
+                                     attribution);
+ }
+ 
++void InputHandlerProxy::TraceQueuedInputDecision(const char* reason,
++                                               bool frame_aligned) const {
++  bool enabled = false;
++  TRACE_EVENT_CATEGORY_GROUP_ENABLED("input.scrolling", &enabled);
++  if (!enabled || compositor_event_queue_->empty()) {
++    return;
++  }
++  const auto* metrics = compositor_event_queue_->FirstMetrics();
++  const auto arrived =
++      metrics ? metrics->GetDispatchStageTimestamp(
++                    cc::EventMetrics::DispatchStage::kArrivedInRendererCompositor)
++              : base::TimeTicks();
++  // Observe the queue head, not every coalesced original or a causal dependency.
++  TRACE_EVENT_INSTANT(
++      "input.scrolling", "Pen.InputQueueDecision", "reason", reason,
++      "has_trace_id", metrics && metrics->trace_id().has_value(),
++      "trace_id", metrics && metrics->trace_id() ? metrics->trace_id()->value() : 0,
++      "generated_us",
++      compositor_event_queue_->PeekTimestamp().since_origin().InMicroseconds(),
++      "arrived_us", arrived.since_origin().InMicroseconds(),
++      "observed_us", tick_clock_->NowTicks().since_origin().InMicroseconds(),
++      "queue_size", compositor_event_queue_->size(),
++      "frame_aligned", frame_aligned,
++      "hit_test_reasons", scroll_begin_main_thread_hit_test_reasons_,
++      "dispatch_mode", static_cast<int>(scroll_event_dispatch_mode_),
++      "frame_type", static_cast<int>(current_begin_frame_args_.type),
++      "frame_source", current_begin_frame_args_.frame_id.source_id,
++      "frame_sequence", current_begin_frame_args_.frame_id.sequence_number,
++      "frame_us",
++      current_begin_frame_args_.frame_time.since_origin().InMicroseconds(),
++      "interval_us", current_begin_frame_args_.interval.InMicroseconds());
++}
++
+ bool InputHandlerProxy::HasQueuedEventsReadyForDispatch(
+     bool frame_aligned,
+     base::TimeTicks sample_time) const {
+@@ -645,6 +680,7 @@ bool InputHandlerProxy::HasQueuedEventsReadyForDispatch(
+   // scroll begin hit test outstanding. We'll flush the queue when the hit test
+   // responds.
+   if (scroll_begin_main_thread_hit_test_reasons_) {
++    TraceQueuedInputDecision("waiting_main_hit_test", frame_aligned);
+     return false;
+   }
+ 
+@@ -656,12 +692,14 @@ bool InputHandlerProxy::HasQueuedEventsReadyForDispatch(
+   if (compositor_event_queue_->PeekType() ==
+           WebGestureEvent::Type::kGestureScrollUpdate &&
+       input_handler_->CurrentScrollNeedsFrameAlignment() && !frame_aligned) {
++    TraceQueuedInputDecision("waiting_frame_alignment", frame_aligned);
+     return false;
+   }
+ 
+   // We delegate the check to the queue, which knows if the next event is
+   // forced (backlog) or valid based on time.
+   if (!compositor_event_queue_->IsNextEventReady(sample_time)) {
++    TraceQueuedInputDecision("waiting_sample_time", frame_aligned);
+     return false;
+   }
+ 
+@@ -674,6 +712,7 @@ void InputHandlerProxy::DispatchQueuedInputEvents(bool frame_aligned) {
+ 
+   compositor_event_queue_->CoalesceEvents(sample_time);
+   while (HasQueuedEventsReadyForDispatch(frame_aligned, sample_time)) {
++    TraceQueuedInputDecision("dispatch", frame_aligned);
+     DispatchSingleInputEvent(compositor_event_queue_->Pop());
+   }
+ }
+@@ -1732,6 +1771,7 @@ void InputHandlerProxy::DeliverInputForBeginFrame(
+   }
+   current_begin_frame_args_ = args;
+   enqueue_scroll_events_ = !compositor_event_queue_->empty();
++  TraceQueuedInputDecision("begin_frame", true);
+   // TODO(jonross): This occurs for more than just `BeginFrameArgs::MISSED`.
+   // We likely need to cap the number of consecutive times duing which this
+   // occurs. As we could have a slow device that just consistently starts
+@@ -1741,6 +1781,7 @@ void InputHandlerProxy::DeliverInputForBeginFrame(
+       ShouldNotDispatchLateInputEvent(scroll_event_dispatch_mode_,
+                                       scroll_deadline_ratio_,
+                                       current_begin_frame_args_, tick_clock_)) {
++    TraceQueuedInputDecision("missed_after_deadline", true);
+     input_handler_->SetNeedsAnimateInput();
+     return;
+   }
+@@ -1846,6 +1887,7 @@ void InputHandlerProxy::ProcessQueuedEventsUpToSampleTime(
+   compositor_event_queue_->CoalesceEvents(sample_time);
+ 
+   while (HasQueuedEventsReadyForDispatch(/*frame_aligned=*/true, sample_time)) {
++    TraceQueuedInputDecision("resample_dispatch", true);
+     auto event_with_callback = compositor_event_queue_->Pop();
+     const WebInputEvent* next_event = nullptr;
+     const cc::EventMetrics* next_event_metrics = nullptr;
+diff --git a/third_party/blink/renderer/platform/widget/input/input_handler_proxy.h b/third_party/blink/renderer/platform/widget/input/input_handler_proxy.h
+index 3b7e549a97..4fa0a6963a 100644
+--- a/third_party/blink/renderer/platform/widget/input/input_handler_proxy.h
++++ b/third_party/blink/renderer/platform/widget/input/input_handler_proxy.h
+@@ -292,6 +292,7 @@ class PLATFORM_EXPORT InputHandlerProxy : public cc::InputHandlerClient,
+ 
+   void DispatchSingleInputEvent(std::unique_ptr<EventWithCallback>);
+   void DispatchQueuedInputEvents(bool frame_aligned);
++  void TraceQueuedInputDecision(const char* reason, bool frame_aligned) const;
+   void UpdateElasticOverscroll();
+ 
+   // Helper functions for handling more complicated input events.

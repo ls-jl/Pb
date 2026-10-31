@@ -1,0 +1,60 @@
+diff --git a/base/trace_event/builtin_categories.h b/base/trace_event/builtin_categories.h
+index 9e0540a787..711abc0a7c 100644
+--- a/base/trace_event/builtin_categories.h
++++ b/base/trace_event/builtin_categories.h
+@@ -407,6 +407,9 @@ PERFETTO_DEFINE_CATEGORIES_IN_NAMESPACE_WITH_ATTRS(
+     perfetto::Category(TRACE_DISABLED_BY_DEFAULT("network")).SetTags("slow"),
+     perfetto::Category(TRACE_DISABLED_BY_DEFAULT("paint-worklet"))
+         .SetTags("slow"),
++    perfetto::Category(TRACE_DISABLED_BY_DEFAULT("pen.paint_cache"))
++        .SetTags("debug").SetDescription(
++            "Explicit Pen paint cache search ranges and outcomes; no page text."),
+     perfetto::Category(TRACE_DISABLED_BY_DEFAULT("power"))
+         .SetTags("slow"),
+     perfetto::Category(TRACE_DISABLED_BY_DEFAULT("system_metrics"))
+diff --git a/third_party/blink/renderer/platform/graphics/paint/paint_controller.cc b/third_party/blink/renderer/platform/graphics/paint/paint_controller.cc
+index c3ec72d658..00d09548fc 100644
+--- a/third_party/blink/renderer/platform/graphics/paint/paint_controller.cc
++++ b/third_party/blink/renderer/platform/graphics/paint/paint_controller.cc
+@@ -122,6 +122,10 @@ PaintController::PaintController(bool record_debug_info,
+   }
+   new_paint_artifact_->GetDisplayItemList().ReserveCapacity(
+       display_item_list_capacity);
++  TRACE_EVENT_INSTANT(TRACE_DISABLED_BY_DEFAULT("pen.paint_cache"),
++                      "Pen.PaintCacheController", "persistent",
++                      !!persistent_data_, "old_items",
++                      persistent_data_ ? CurrentDisplayItemList().size() : 0);
+ }
+ 
+ PaintController::~PaintController() {
+@@ -696,6 +700,9 @@ wtf_size_t PaintController::FindCachedItem(const DisplayItemClient& client,
+ wtf_size_t PaintController::FindOutOfOrderCachedItemForward(
+     const DisplayItemClient& client,
+     const DisplayItem::Id& id) {
++  TRACE_EVENT(TRACE_DISABLED_BY_DEFAULT("pen.paint_cache"),
++              "Pen.PaintCacheSearch", "start_index", next_item_to_index_,
++              "list_size", CurrentDisplayItemList().size());
+   for (auto i = next_item_to_index_; i < CurrentDisplayItemList().size(); ++i) {
+     const DisplayItem& item = UNSAFE_TODO(CurrentDisplayItemList()[i]);
+     if (item.IsTombstone()) {
+@@ -706,6 +713,9 @@ wtf_size_t PaintController::FindOutOfOrderCachedItemForward(
+       continue;
+     }
+     if (id == item.GetId()) {
++      TRACE_EVENT_INSTANT(TRACE_DISABLED_BY_DEFAULT("pen.paint_cache"),
++                          "Pen.PaintCacheSearchResult", "scan_end", i + 1,
++                          "found", true, "next_index", next_item_to_index_);
+ #if DCHECK_IS_ON()
+       ++num_sequential_matches_;
+ #endif
+@@ -720,6 +730,10 @@ wtf_size_t PaintController::FindOutOfOrderCachedItemForward(
+     }
+   }
+ 
++  TRACE_EVENT_INSTANT(TRACE_DISABLED_BY_DEFAULT("pen.paint_cache"),
++                      "Pen.PaintCacheSearchResult", "scan_end",
++                      CurrentDisplayItemList().size(), "found", false,
++                      "next_index", next_item_to_index_);
+ #if DCHECK_IS_ON()
+   // The display item newly appears while the client is not invalidated. The
+   // situation alone (without other kinds of under-invalidations) won't corrupt

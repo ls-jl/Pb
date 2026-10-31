@@ -1,0 +1,38 @@
+"""Compile the actual toolbar entry/callback methods under ASan/UBSan."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+from test_mpp_video_encoder_rates import method
+
+ROOT=Path(__file__).resolve().parents[2]
+
+
+def run(source=None,output=None):
+    source=source or ROOT/'chromium/embedder/pen_window_menus.cc'
+    raw=source.read_bytes();text=raw.decode()
+    signatures=('void Window::SetToolbarVisible(','void Window::OnGestureEvent(','bool Window::BeginRestart(')
+    methods='\n'.join(method(text,signature) for signature in signatures)
+    template=Path(__file__).with_name('toolbar_lifecycle_fixture.cc').read_text()
+    with tempfile.TemporaryDirectory(prefix='pen-toolbar-lifecycle-') as directory:
+        cc=Path(directory)/'test.cc';binary=cc.with_suffix('')
+        cc.write_text(template.replace('PRODUCTION_METHODS',methods))
+        subprocess.run(['c++','-std=c++20','-O1','-g','-Wall','-Wextra','-Werror',
+            '-fsanitize=address,undefined','-fno-pie','-no-pie',str(cc),'-o',str(binary)],check=True,timeout=60)
+        result=subprocess.run([str(binary)],text=True,capture_output=True,timeout=10,
+            env=dict(os.environ,ASAN_OPTIONS='halt_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1'))
+    report=dict(kind='actual_toolbar_lifecycle',source_sha256=hashlib.sha256(raw).hexdigest(),
+        methods_sha256=hashlib.sha256(methods.encode()).hexdigest(),exit=result.returncode,
+        stdout=result.stdout,stderr=result.stderr,
+        limits='Actual production methods, mocked Views/Content/timers/clock; not whole-engine or GPU hardware/performance acceptance.')
+    if output:
+        with output.open('x') as handle:json.dump(report,handle,indent=2);handle.write('\n')
+    print(json.dumps(report,indent=2));return result.returncode
+
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser();parser.add_argument('--source',type=Path);parser.add_argument('--output',type=Path)
+    args=parser.parse_args();raise SystemExit(run(args.source,args.output))

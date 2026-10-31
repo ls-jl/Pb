@@ -1,0 +1,226 @@
+// Copyright 2026 The Chromium Authors
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+#ifndef PEN_BROWSER_WINDOW_H_
+#define PEN_BROWSER_WINDOW_H_
+#include "pen_browser/pen_tab_departure.h"
+#include <memory>
+#include <set>
+#include "base/functional/callback.h"
+#include "base/memory/raw_ptr.h"
+#include "base/memory/weak_ptr.h"
+#include "base/task/sequenced_task_runner.h"
+#include "base/timer/timer.h"
+#include "pen_browser/pen_browser_store.h"
+#include "pen_browser/pen_preferences.h"
+#include "pen_browser/pen_renderer_status.h"
+#include "pen_browser/pen_ui_model.h"
+#include "content/public/browser/browsing_data_remover.h"
+#include "content/public/browser/web_contents_delegate.h"
+#include "content/public/browser/web_contents.h"
+#include "content/public/browser/web_contents_observer.h"
+#include "content/public/browser/gpu_data_manager_observer.h"
+#include "ui/views/controls/textfield/textfield_controller.h"
+#include "ui/views/widget/widget_observer.h"
+#include "ui/events/event_handler.h"
+#include "ui/gfx/geometry/point.h"
+
+namespace content { class BrowserContext; class WebContents; class PenMemoryActivityObserver; }
+namespace views { class View; class WebView; class Textfield; class Widget; class WidgetDelegate;
+class ImageButton; class MdTextButton; class ProgressBar; class ScrollView; class Button; }
+namespace gfx { class Size; }
+namespace pen {
+struct CaptureRequestKey;
+class NativeKeyboard;
+class WebDialogView;
+class CapturePrompt;
+class CaptureSessions;
+class ToolButton;
+class Window final : public content::WebContentsDelegate,
+                     public content::WebContentsObserver,
+                     public content::GpuDataManagerObserver,
+                     public views::TextfieldController,
+                     public views::WidgetObserver,
+                     public content::BrowsingDataRemover::Observer,
+                     public ui::EventHandler {
+ public:
+  Window(content::BrowserContext*, const gfx::Size&, BrowserSnapshot,
+         std::shared_ptr<BrowserStore>, scoped_refptr<base::SequencedTaskRunner>);
+  ~Window() override;
+  void Load(const GURL&);
+  void SetQuitClosure(base::RepeatingClosure closure);
+  void ShutdownFromHost();
+  content::JavaScriptDialogManager* GetJavaScriptDialogManager(content::WebContents*) override;
+  void RequestMediaAccessPermission(content::WebContents*, const content::MediaStreamRequest&,
+      content::MediaResponseCallback) override;
+  bool CheckMediaAccessPermission(content::RenderFrameHost*, const url::Origin&,
+      blink::mojom::MediaStreamType) override;
+  void CaptureDeviceClosed(const CaptureRequestKey&, unsigned, const url::Origin&);
+  using content::WebContentsObserver::BeforeUnloadFired;
+  void BeforeUnloadFired(content::WebContents*,bool,bool*) override;
+  void CloseContents(content::WebContents*) override;
+  void OnGpuInfoUpdate() override;
+  void OnGpuExtraInfoUpdate() override;
+  void OnGpuProcessCrashed() override;
+  bool HandleKeyEvent(views::Textfield*, const ui::KeyEvent&) override;
+  void DidFinishNavigation(content::NavigationHandle*) override;
+  void TitleWasSet(content::NavigationEntry*) override;
+  void LoadProgressChanged(double) override;
+  void DidStartLoading() override;
+  void DidStopLoading() override;
+  void PrimaryMainFrameRenderProcessGone(base::TerminationStatus) override;
+  void OnWidgetClosing(views::Widget*) override;
+  void OnBrowsingDataRemoverDone(uint64_t) override;
+  bool CanEnterFullscreenModeForTab(content::RenderFrameHost*) override;
+  void EnterFullscreenModeForTab(content::RenderFrameHost*, const blink::mojom::FullscreenOptions&) override;
+  void ExitFullscreenModeForTab(content::WebContents*) override;
+  bool IsFullscreenForTabOrPending(const content::WebContents*) override;
+  content::WebContents* OpenURLFromTab(content::WebContents*,const content::OpenURLParams&,
+      base::OnceCallback<void(content::NavigationHandle&)>) override;
+  bool IsWebContentsCreationOverridden(content::RenderFrameHost*,content::SiteInstance*,
+      content::mojom::WindowContainerType,const GURL&,const std::string&,const GURL&) override;
+  content::WebContents* CreateCustomWebContents(content::RenderFrameHost*,content::SiteInstance*,bool,
+      const GURL&,const std::string&,const GURL&,WindowOpenDisposition,const blink::mojom::WindowFeatures&,
+      const content::StoragePartitionConfig&,content::SessionStorageNamespace*) override;
+  void OnTouchEvent(ui::TouchEvent*) override;
+  void OnMouseEvent(ui::MouseEvent*) override;
+  void OnGestureEvent(ui::GestureEvent*) override;
+  void OnKeyEvent(ui::KeyEvent*) override;
+ private:
+  friend class WebDialogView;
+  friend class CapturePrompt;
+  void CreateContents();
+  void UpdateCaptureIndicator(unsigned, bool);
+  bool CaptureWebPoint(gfx::Point) const;
+  void RestoreTab(bool load = true);
+  void CaptureTab();
+  void Persist(const char* reason);
+  void SchedulePersist();
+  void UpdateToolbar();
+  void InstallRecoveryView();
+  void ToggleTabs();
+  void RebuildTabs(bool position_current = false);
+  void SelectTab(int64_t id);
+  void CloseTab(int64_t id);
+  void NewTab();
+  void RequestTabChange(TabChange);
+  void PostTabChange(TabChange);
+  void ApplyTabChange(TabChange);
+  void ShowPanel(Panel, bool returning = false);
+  void ClosePanel();
+  void BackPanel();
+  void RebuildPanel(int scroll_offset = -1);
+  void SelectMenu(MenuAction);
+  void ShowChoice(std::string key, bool global);
+  void ChangePreference(std::string key, std::string value, bool global);
+  void ApplyPreferences(bool reload);
+  void ApplyPreferenceEffects(const PreferenceEffects&);
+  bool AcceptPanelReply(uint64_t epoch) const;
+  void ApplyPageZoom();
+  void FinishShutdown(int code,bool completed);
+  void PublishGesturePolicy();
+  void ApplyTheme();
+  void RefreshPages(bool reset_scroll = false);
+  void RefreshProfiles();
+  void BeginEdit(std::string kind, std::string value, bool activate_custom_search = false);
+  void ConfirmEdit(std::string kind, std::u16string value);
+  void ConfirmAction(std::string action, int64_t target = 0);
+  void PerformConfirmedAction();
+  void SwitchProfile(int64_t id, bool guest);
+  void Rotate(std::string mode);
+  bool BeginRestart(int code);
+  void CancelRestart();
+  void Exit(int code);
+  void RemoveBrowsingData(uint64_t mask);
+  void SetToolbarVisible(bool visible);
+  std::string Workdir() const;
+  std::string Renderer() const;
+  uint32_t RendererEvidenceFlags() const;
+  void RequestRendererPresentation();
+  void PublishRendererEvidence();
+  void RendererEvidenceWritten(uint64_t sequence, bool ready, bool evidence_ok, bool ready_ok);
+  std::u16string ValueText(const std::string& key, bool global) const;
+  std::u16string Text(const char* id) const;
+  std::string Home() const;
+  BrowserSnapshot state_;
+  std::shared_ptr<BrowserStore> store_;
+  scoped_refptr<base::SequencedTaskRunner> io_;
+  raw_ptr<content::BrowserContext> context_;
+  size_t active_tab_ = 0;
+  uint64_t close_epoch_ = 0;
+  uint64_t navigation_epoch_ = 0;
+  size_t pending_popups_ = 0;
+  int64_t visit_id_ = 0;
+  bool tabs_open_ = false;
+  Panel panel_ = Panel::kNone;
+  std::vector<Panel> panel_stack_;
+  std::map<Panel,int> panel_offsets_;
+  std::string choice_key_;
+  bool choice_global_ = false;
+  std::string edit_kind_;
+  std::string edit_value_;
+  bool activate_custom_search_ = false;
+  std::string confirmation_;
+  int64_t confirmation_target_ = 0;
+  int page_offset_ = 0;
+  bool pages_has_next_ = false;
+  uint64_t page_load_sequence_ = 0;
+  uint64_t panel_epoch_ = 0;
+  std::vector<StoredPage> pages_;
+  std::u16string status_;
+  bool removing_data_ = false;
+  uint64_t removal_panel_epoch_ = 0;
+  uint64_t removal_navigation_epoch_ = 0;
+  bool fullscreen_ = false;
+  bool recovery_needed_ = false;
+  bool exiting_ = false;
+  int pending_restart_ = 0;
+  PreferenceEffects deferred_preference_effects_;
+  TabDeparture tab_departure_;
+  uint64_t tab_document_epoch_ = 0;
+  bool shutdown_finished_ = false;
+  std::set<int> contacts_;
+  float scroll_distance_ = 0;
+  base::TimeTicks scroll_started_;
+  base::OneShotTimer toolbar_timer_;
+  bool dark_ = false;
+  bool restoration_valid_ = true;
+  base::OneShotTimer save_timer_;
+  base::OneShotTimer shutdown_timer_;
+  std::unique_ptr<content::WebContents> contents_;
+  std::unique_ptr<content::PenMemoryActivityObserver> memory_activity_;
+  std::unique_ptr<NativeKeyboard> keyboard_;
+  std::unique_ptr<CaptureSessions> capture_sessions_;
+  std::unique_ptr<views::WidgetDelegate> delegate_;
+  std::unique_ptr<views::Widget> widget_;
+  raw_ptr<views::WebView> web_view_ = nullptr;
+  raw_ptr<views::View> recovery_host_ = nullptr;
+  raw_ptr<views::Textfield> address_ = nullptr;
+  raw_ptr<views::View> root_ = nullptr;
+  raw_ptr<WebDialogView> dialogs_ = nullptr;
+  raw_ptr<CapturePrompt> capture_prompt_ = nullptr;
+  raw_ptr<views::MdTextButton> capture_indicator_ = nullptr;
+  raw_ptr<views::ImageButton> back_ = nullptr;
+  raw_ptr<views::ImageButton> forward_ = nullptr;
+  raw_ptr<ToolButton> tabs_button_ = nullptr;
+  raw_ptr<ToolButton> action_ = nullptr;
+  raw_ptr<ToolButton> more_ = nullptr;
+  raw_ptr<views::View> toolbar_ = nullptr;
+  raw_ptr<views::View> panel_header_ = nullptr;
+  raw_ptr<views::Textfield> editor_ = nullptr;
+  raw_ptr<views::ProgressBar> progress_ = nullptr;
+  raw_ptr<views::Button> dismiss_ = nullptr;
+  raw_ptr<views::ScrollView> tabs_scroll_ = nullptr;
+  base::RepeatingClosure quit_;
+  bool closing_ = false;
+  RendererPresentation renderer_presentation_;
+  uint64_t renderer_sequence_ = 0;
+  uint32_t renderer_last_flags_ = UINT32_MAX;
+  uint32_t renderer_last_epoch_ = 0;
+  bool renderer_ready_published_ = false;
+  unsigned renderer_publish_retries_ = 0;
+  base::OneShotTimer renderer_publish_retry_;
+  base::WeakPtrFactory<Window> weak_factory_{this};
+};
+}  // namespace pen
+#endif

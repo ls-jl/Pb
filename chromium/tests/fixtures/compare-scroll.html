@@ -1,0 +1,172 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Identical engine scroll workload</title>
+<style>
+* { box-sizing:border-box; }
+html,body { margin:0; background:#f2f4f7; color:#202124; font:16px sans-serif; }
+header { position:fixed; top:0; left:0; right:0; height:32px; z-index:2; background:#1679e8; color:white; }
+main { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; padding:40px 8px 8px; }
+article { height:96px; border:1px solid #dadce0; border-radius:8px; background:white; overflow:hidden; }
+b { display:block; height:30px; background:#e8f0fe; }
+i { display:block; margin:8px; width:60%; height:8px; background:#4caf80; }
+#moving { position:fixed; z-index:3; top:8px; width:18px; height:18px; border-radius:50%; background:#ffce45; }
+main.dense { grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+main.dense article { height:190px; box-shadow:0 2px 6px #0003; contain:layout paint; }
+main.dense img { display:block; width:100%; height:86px; object-fit:cover; }
+main.dense b { height:28px; padding:4px; }
+main.dense p { margin:4px 8px; font-size:13px; }
+main.dense em { display:inline-block; padding:2px 8px; color:#17643e; background:#e3f3e9; border-radius:4px; }
+@media(max-width:500px) { main.dense { grid-template-columns:1fr; } }
+</style>
+<header>Chromium / WPE: identical 30Hz workload</header><div id="moving"></div><main></main>
+<script>
+const query = new URLSearchParams(location.search);
+const manual = query.get('manual') === '1';
+if (manual && query.get('native') !== '1') throw Error('Manual benchmark requires native diagnostic mode');
+const dense = query.get('heavy') === '1';
+const physical = query.get('physical') === '1';
+const durationMs = query.has('duration') ? Number(query.get('duration')) : 20000;
+if (physical && (!dense || !manual || query.get('native') !== '1' || durationMs !== 10000))
+  throw Error('Physical scroll requires an explicit ten-second native dense trace');
+if (!(physical?[10000]:[20000,60000]).includes(durationMs)) throw Error('Invalid bounded benchmark duration');
+if (dense && (!manual || query.get('native') !== '1')) throw Error('Dense workload requires explicit native manual mode');
+const grid = document.querySelector('main');
+const photos = [];
+if (dense) {
+  grid.className = 'dense';
+  for (let index=0; index<96; index++) {
+    const canvas=document.createElement('canvas');canvas.width=144;canvas.height=96;
+    const ctx=canvas.getContext('2d');
+    for (let cell=0;cell<24;cell++) {
+      ctx.fillStyle=`rgb(${(index*37+cell*71)%256},${(index*83+cell*19)%256},${(index*11+cell*43)%256})`;
+      ctx.fillRect(cell%6*24,Math.floor(cell/6)*24,24,24);
+    }
+    photos.push(canvas.toDataURL('image/png'));
+  }
+}
+for (let index = 0; index < (dense?480:240); index++) {
+  const card = document.createElement('article');
+  card.innerHTML = dense ? `<img src="${photos[index%photos.length]}" width="144" height="96" alt=""><b>Dense item ${index}</b><p>中文 / Latin: independent images, fixed layers and text</p><em>row ${index}</em>` :
+    '<b>Frame test ' + index + '</b><i></i><span>中文 / Latin text</span>';
+  grid.appendChild(card);
+}
+window.benchmarkConfig={kind:physical?'dense-touch':dense?'dense':'light',durationMs,cards:dense?480:240,uniqueImages:photos.length,decodedImages:0};
+const intervals = [];
+let started, previous, updates = 0, raf = 0, nextUpdate = 0;
+window.benchmarkProgress={phase:dense?'loading':manual?'ready':'warmup'};
+function samplePhotos() {
+  return [...grid.querySelectorAll('img')].flatMap((image,index)=>{
+    const rect=image.getBoundingClientRect(),scale=Math.max(rect.width/144,rect.height/96);
+    for(let cell=0;cell<24;cell++) {
+      const x=rect.x+rect.width/2+((cell%6+.5)*24-72)*scale;
+      const y=rect.y+rect.height/2+((Math.floor(cell/6)+.5)*24-48)*scale;
+      if(x<2||x>=innerWidth-2||y<34||y>=innerHeight-2 ||
+          x<rect.x+4||x>=rect.x+rect.width-4||y<rect.y+4||y>=rect.y+rect.height-4)continue;
+      const photo=index%96;
+      return [{x,y,photo,rgb:[(photo*37+cell*71)%256,(photo*83+cell*19)%256,(photo*11+cell*43)%256]}];
+    }
+    return [];
+  });
+}
+let automaticScrollCalls=0;
+if(physical) {
+  const contacts=new Set();
+  const state={version:1,rows:[],overflow:0,invalid:0,starts:0,ends:0,cancels:0,lateStarts:0,maxTouches:0,minY:0,maxY:0};
+  function record(event,type,touch) {
+    if(state.rows.length>=2048){state.overflow++;return;}
+    state.rows.push({type,timestamp:event.timeStamp,received:performance.now(),
+      id:touch?.identifier,x:touch?.clientX,y:touch?.clientY,scrollY,
+      width:innerWidth,height:innerHeight});
+    state.minY=Math.min(state.minY,scrollY);state.maxY=Math.max(state.maxY,scrollY);
+  }
+  for(const type of ['touchstart','touchmove','touchend','touchcancel'])addEventListener(type,event=>{
+    if(!event.isTrusted)return;
+    const changed=[...event.changedTouches];
+    if(window.benchmarkProgress.phase!=='active' && !changed.some(t=>contacts.has(t.identifier))) {
+      if(type==='touchstart' && window.benchmarkProgress.phase==='finished')state.lateStarts+=changed.length;
+      return;
+    }
+    state.maxTouches=Math.max(state.maxTouches,event.touches.length);
+    for(const touch of changed) {
+      if(type==='touchstart') {
+        if(contacts.has(touch.identifier))state.invalid++;
+        contacts.add(touch.identifier);state.starts++;
+      } else {
+        if(!contacts.has(touch.identifier))state.invalid++;
+        if(type==='touchend'||type==='touchcancel') {
+          contacts.delete(touch.identifier);
+          if(type==='touchend')state.ends++;else state.cancels++;
+        }
+      }
+      record(event,type,touch);
+    }
+  },{passive:true});
+  addEventListener('scroll',event=>{
+    if(event.isTrusted && window.benchmarkProgress.phase==='active')record(event,'scroll');
+  },{passive:true});
+  window.trustedScrollProbe=()=>({...state,active:contacts.size,scrollY,
+    automaticScrollCalls,width:innerWidth,height:innerHeight,photoSamples:samplePhotos()});
+}
+function report(phase, data) {
+  window.benchmarkProgress={phase:phase==='start'?'active':'finished',data};
+  if(query.get('native')==='1')return Promise.resolve();
+  return fetch('/result?case=' + encodeURIComponent(query.get('case')) + '&phase=' + phase,
+    {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+}
+function tick(now) {
+  if (started === undefined) {
+    started = previous = now;
+    report('start', {width:innerWidth,height:innerHeight,dpr:devicePixelRatio});
+  }
+  raf++;
+  const elapsed = now - started;
+  if(physical)window.benchmarkProgress.elapsedMs=elapsed;
+  // WPE RAF timestamps have integer-ms precision. Avoid aliasing at 30Hz.
+  if (elapsed >= nextUpdate - 1) {
+    if (updates) intervals.push(now - previous);
+    previous = now;
+    updates++;
+    nextUpdate += 1000 / 30;
+    if (nextUpdate < elapsed - 1) nextUpdate = elapsed + 1000 / 30;
+    document.querySelector('#moving').style.transform = 'translateX(' +
+      ((Math.sin(elapsed / 330) + 1) * (innerWidth - 20) / 2) + 'px)';
+    if(!physical) {
+      automaticScrollCalls++;
+      scrollTo(0, (Math.sin(elapsed / 1400) + 1) *
+        (document.documentElement.scrollHeight - innerHeight) / 2);
+    }
+    if (dense) {
+      const badges=grid.querySelectorAll('em');
+      for (let index=0;index<12;index++) badges[index*37].style.transform=
+        `translateX(${Math.sin(elapsed/210+index)*5}px)`;
+    }
+  }
+  if (elapsed < durationMs) return requestAnimationFrame(tick);
+  const sorted = intervals.slice().sort((a,b) => a-b);
+  const percentile = value => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * value))];
+  window.benchmarkResult = {width:innerWidth,height:innerHeight,dpr:devicePixelRatio,
+    userAgent:navigator.userAgent,elapsedMs:elapsed,updates,raf,
+    updateFps:updates * 1000 / elapsed,rafFps:raf * 1000 / elapsed,
+    intervalP50:percentile(0.5),intervalP95:percentile(0.95),intervalP99:percentile(0.99),workload:window.benchmarkConfig};
+  if (dense) window.benchmarkResult.photoSamples=samplePhotos();
+  report('finish', window.benchmarkResult);
+  document.querySelector('header').textContent = 'Done: ' + window.benchmarkResult.updateFps.toFixed(1);
+}
+let scheduled = false;
+let ready = !dense;
+const scheduleBenchmark = () => {
+  if (!ready || scheduled) return false;
+  scheduled = true;
+  window.benchmarkProgress={phase:'warmup'};
+  setTimeout(() => requestAnimationFrame(tick), 3000);
+  return true;
+};
+if (manual) window.startBenchmark = scheduleBenchmark;
+else scheduleBenchmark();
+if (dense) Promise.all([...grid.querySelectorAll('img')].map(image=>image.decode())).then(()=>{
+  ready=true;window.benchmarkConfig.decodedImages=grid.querySelectorAll('img').length;
+  window.benchmarkConfig.nodes=grid.querySelectorAll('*').length;
+  window.benchmarkProgress={phase:'ready'};
+}).catch(()=>{window.benchmarkProgress={phase:'failed',error:'image_decode_failed'};});
+</script>

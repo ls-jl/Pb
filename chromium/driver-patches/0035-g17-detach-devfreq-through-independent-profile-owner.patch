@@ -1,0 +1,138 @@
+diff --git a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_devfreq.c b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_devfreq.c
+index 568e0de..34d5834 100644
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_devfreq.c
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_devfreq.c
+@@ -38,6 +38,9 @@
+ #include <linux/pm_opp.h>
+ #include <linux/pm_runtime.h>
+ #include "mali_kbase_devfreq.h"
++#ifdef PEN_GPU_STOCK_DEVFREQ_OWNER
++#include "pen_gpu_devfreq.h"
++#endif
+ 
+ #include <soc/rockchip/rockchip_ipa.h>
+ #include <soc/rockchip/rockchip_opp_select.h>
+@@ -512,6 +515,7 @@ static void kbase_devfreq_term_core_mask_table(struct kbase_device *kbdev)
+ 	kbdev->devfreq_table = NULL;
+ }
+ 
++#ifndef PEN_GPU_STOCK_DEVFREQ_OWNER
+ static void kbase_devfreq_exit(struct device *dev)
+ {
+ 	struct kbase_device *kbdev = dev_get_drvdata(dev);
+@@ -519,6 +523,23 @@ static void kbase_devfreq_exit(struct device *dev)
+ 	if (kbdev)
+ 		kbase_devfreq_term_freq_table(kbdev);
+ }
++#endif
++
++static int kbase_devfreq_remove(struct kbase_device *kbdev)
++{
++#ifdef PEN_GPU_STOCK_DEVFREQ_OWNER
++	int error;
++
++	/* Cooling/notifier/work users are joined before detaching this client. */
++	dev_set_drvdata(&kbdev->devfreq->dev, NULL);
++	error = pen_gpu_devfreq_remove(kbdev->dev, kbdev->devfreq);
++	/* The independent helper retains any unresolved core registration. */
++	kbdev->devfreq = NULL;
++	return error;
++#else
++	return devfreq_remove_device(kbdev->devfreq);
++#endif
++}
+ 
+ static void kbasep_devfreq_read_suspend_clock(struct kbase_device *kbdev,
+ 		struct device_node *node)
+@@ -816,7 +837,7 @@ int kbase_devfreq_init(struct kbase_device *kbdev)
+ 	struct device_node *np = kbdev->dev->of_node;
+ 	struct device_node *model_node;
+ 	struct devfreq_dev_profile *dp;
+-	int err;
++	int err, remove_error;
+ 	struct dev_pm_opp *opp;
+ 	unsigned int i;
+ 	bool free_devfreq_freq_table = true;
+@@ -849,7 +870,11 @@ int kbase_devfreq_init(struct kbase_device *kbdev)
+ 	dp->target = kbase_devfreq_target;
+ 	dp->get_dev_status = kbase_devfreq_status;
+ 	dp->get_cur_freq = kbase_devfreq_cur_freq;
++#ifdef PEN_GPU_STOCK_DEVFREQ_OWNER
++	dp->exit = NULL;
++#else
+ 	dp->exit = kbase_devfreq_exit;
++#endif
+ 
+ 	if (kbase_devfreq_init_freq_table(kbdev, dp))
+ 		return -EFAULT;
+@@ -867,8 +892,12 @@ int kbase_devfreq_init(struct kbase_device *kbdev)
+ 			     &ondemand_data.upthreshold);
+ 	of_property_read_u32(np, "downdifferential",
+ 			     &ondemand_data.downdifferential);
++#ifdef PEN_GPU_STOCK_DEVFREQ_OWNER
++	kbdev->devfreq = pen_gpu_devfreq_add(kbdev->dev, dp, &ondemand_data);
++#else
+ 	kbdev->devfreq = devfreq_add_device(kbdev->dev, dp,
+ 				"simple_ondemand", &ondemand_data);
++#endif
+ 	if (IS_ERR(kbdev->devfreq)) {
+ 		err = PTR_ERR(kbdev->devfreq);
+ 		kbdev->devfreq = NULL;
+@@ -876,8 +905,10 @@ int kbase_devfreq_init(struct kbase_device *kbdev)
+ 		goto devfreq_add_dev_failed;
+ 	}
+ 
+-	/* Explicit free of freq table isn't needed after devfreq_add_device() */
++	/* Legacy core release owns this table; the independent helper owns a copy. */
++#ifndef PEN_GPU_STOCK_DEVFREQ_OWNER
+ 	free_devfreq_freq_table = false;
++#endif
+ 
+ 	/* Initialize devfreq suspend/resume workqueue */
+ 	err = kbase_devfreq_work_init(kbdev);
+@@ -965,6 +996,9 @@ int kbase_devfreq_init(struct kbase_device *kbdev)
+ cooling_reg_failed:
+ 	kbase_ipa_term(kbdev);
+ ipa_init_failed:
++	/* rockchip_ipa_power_model_init transfers allocation ownership here. */
++	kfree(kbdev->model_data);
++	kbdev->model_data = NULL;
+ #ifndef PEN_GPU_STOCK_OWNED_THERMAL
+ 	kbase_platform_rk_monitor_unregister(kbdev);
+ #endif
+@@ -975,8 +1009,9 @@ opp_notifier_failed:
+ 	kbase_devfreq_work_term(kbdev);
+ 
+ devfreq_work_init_failed:
+-	if (devfreq_remove_device(kbdev->devfreq))
+-		dev_err(kbdev->dev, "Failed to terminate devfreq (%d)", err);
++	remove_error = kbase_devfreq_remove(kbdev);
++	if (remove_error)
++		dev_err(kbdev->dev, "Failed to terminate devfreq (%d)", remove_error);
+ 
+ 	kbdev->devfreq = NULL;
+ 
+@@ -1008,7 +1043,7 @@ void kbase_devfreq_term(struct kbase_device *kbdev)
+ 
+ 	kbase_devfreq_work_term(kbdev);
+ 
+-	err = devfreq_remove_device(kbdev->devfreq);
++	err = kbase_devfreq_remove(kbdev);
+ 	if (err)
+ 		dev_err(kbdev->dev, "Failed to terminate devfreq (%d)\n", err);
+ 	else
+@@ -1016,9 +1051,14 @@ void kbase_devfreq_term(struct kbase_device *kbdev)
+ 
+ 	kbase_devfreq_term_core_mask_table(kbdev);
+ 
++#ifdef PEN_GPU_STOCK_DEVFREQ_OWNER
++	kbase_devfreq_term_freq_table(kbdev);
++#endif
++
+ #if IS_ENABLED(CONFIG_DEVFREQ_THERMAL)
+ 	if (!kbdev->model_data)
+ 		kbase_ipa_term(kbdev);
+ 	kfree(kbdev->model_data);
++	kbdev->model_data = NULL;
+ #endif
+ }

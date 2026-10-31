@@ -1,0 +1,31 @@
+diff --git a/content/renderer/media/render_media_client.cc b/content/renderer/media/render_media_client.cc
+index f53f8ef940..79bedeeaeb 100644
+--- a/content/renderer/media/render_media_client.cc
++++ b/content/renderer/media/render_media_client.cc
+@@ -18,6 +18,9 @@
+ #include "media/base/video_color_space.h"
+ #include "media/mojo/buildflags.h"
+ #include "media/video/video_encode_accelerator.h"
++#if PEN_MPP_SHM
++#include "pen_browser/pen_mpp_output.h"
++#endif
+ #include "ui/display/display_switches.h"
+ 
+ namespace {
+@@ -346,9 +349,15 @@ void RenderMediaClient::SetGpuFeatureInfoInternal(
+     const gpu::GpuFeatureInfo& gpu_feature_info) {
+   DCHECK(main_task_runner_->BelongsToCurrentThread());
+   if (gpu_feature_info.IsInitialized()) {
++    // CPU graphics can still use the independently opted-in VPU service. Keep
++    // its queried profiles; this never invents a profile or admits Main10.
++    bool cpu_vpu = false;
++#if PEN_MPP_SHM
++    cpu_vpu = pen::MppSharedMemoryOutput();
++#endif
+     if (gpu_feature_info
+             .status_values[gpu::GPU_FEATURE_TYPE_ACCELERATED_VIDEO_DECODE] !=
+-        gpu::kGpuFeatureStatusEnabled) {
++        gpu::kGpuFeatureStatusEnabled && !cpu_vpu) {
+       media::UpdateDefaultDecoderSupportedVideoProfiles({});
+     }
+     if (gpu_feature_info

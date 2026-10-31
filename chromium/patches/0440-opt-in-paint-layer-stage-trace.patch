@@ -1,0 +1,48 @@
+diff --git a/third_party/blink/renderer/core/paint/paint_layer_painter.cc b/third_party/blink/renderer/core/paint/paint_layer_painter.cc
+index bc986cd147..d2f01d8394 100644
+--- a/third_party/blink/renderer/core/paint/paint_layer_painter.cc
++++ b/third_party/blink/renderer/core/paint/paint_layer_painter.cc
+@@ -286,6 +286,7 @@ static bool ShouldCreateSubsequence(const PaintLayer& paint_layer,
+ 
+ PaintResult PaintLayerPainter::Paint(GraphicsContext& context,
+                                      PaintFlags paint_flags) {
++  TRACE_EVENT(TRACE_DISABLED_BY_DEFAULT("blink.debug"), "Pen.PaintLayer");
+   const auto& object = paint_layer_.GetLayoutObject();
+   if (object.NeedsLayout() && !object.ChildLayoutBlockedByDisplayLock())
+       [[unlikely]] {
+@@ -377,6 +378,8 @@ PaintResult PaintLayerPainter::Paint(GraphicsContext& context,
+       force_chunk_for_canvas_draw_element || is_unbounded_active) {
+     result = kMayBeClippedByCullRect;
+   } else {
++    TRACE_EVENT(TRACE_DISABLED_BY_DEFAULT("blink.debug"),
++                "Pen.PaintLayerCull");
+     gfx::Rect visual_rect = FirstFragmentVisualRect(object);
+     gfx::Rect cull_rect = object.FirstFragment().GetCullRect().Rect();
+     bool cull_rect_intersects_self = cull_rect.Intersects(visual_rect);
+@@ -414,6 +417,8 @@ PaintResult PaintLayerPainter::Paint(GraphicsContext& context,
+       ShouldCreateSubsequence(paint_layer_, context, paint_flags);
+   std::optional<SubsequenceRecorder> subsequence_recorder;
+   if (should_create_subsequence) {
++    TRACE_EVENT(TRACE_DISABLED_BY_DEFAULT("blink.debug"),
++                "Pen.PaintLayerSubsequence");
+     if (!paint_layer_.SelfOrDescendantNeedsRepaint() &&
+         SubsequenceRecorder::UseCachedSubsequenceIfPossible(context,
+                                                             paint_layer_)) {
+@@ -613,6 +618,8 @@ PaintResult PaintLayerPainter::PaintChildren(
+     PaintLayerIteration children_to_visit,
+     GraphicsContext& context,
+     PaintFlags paint_flags) {
++  TRACE_EVENT(TRACE_DISABLED_BY_DEFAULT("blink.debug"),
++              "Pen.PaintLayerChildren");
+   PaintResult result = kFullyPainted;
+   if (!paint_layer_.HasSelfPaintingLayerDescendant())
+     return result;
+@@ -753,6 +760,8 @@ void PaintLayerPainter::PaintFragmentWithPhase(
+ void PaintLayerPainter::PaintWithPhase(PaintPhase phase,
+                                        GraphicsContext& context,
+                                        PaintFlags paint_flags) {
++  TRACE_EVENT(TRACE_DISABLED_BY_DEFAULT("blink.debug"),
++              "Pen.PaintLayerPhase", "phase", static_cast<int>(phase));
+   const auto* layout_box_with_fragments =
+       paint_layer_.GetLayoutBoxWithBlockFragments();
+   wtf_size_t fragment_idx = 0u;

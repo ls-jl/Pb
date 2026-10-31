@@ -1,0 +1,223 @@
+diff --git a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_devfreq.c b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_devfreq.c
+index 82e561e..1ad513b 100644
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_devfreq.c
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_devfreq.c
+@@ -44,6 +44,10 @@
+ #ifdef PEN_GPU_STOCK_DEVFREQ_REFS
+ #include "pen_mali_pm.h"
+ #endif
++#if !defined(PEN_GPU_STOCK_DEVFREQ_LIFECYCLE) || !defined(PEN_GPU_STOCK_DEVFREQ_REFS)
++#error "Patch0037 requires the explicit devfreq lifecycle target"
++#endif
++#include "pen_mali_pm_drain.h"
+ 
+ #include <soc/rockchip/rockchip_ipa.h>
+ #include <soc/rockchip/rockchip_opp_select.h>
+@@ -903,7 +907,7 @@ static unsigned long kbase_devfreq_get_static_power(struct devfreq *devfreq,
+ 	return rockchip_ipa_get_static_power(kbdev->model_data, voltage);
+ }
+ 
+-int kbase_devfreq_init(struct kbase_device *kbdev)
++static int kbase_devfreq_init_locked(struct kbase_device *kbdev)
+ {
+ 	struct devfreq_cooling_power *kbase_dcp = &kbdev->dfc_power;
+ 	struct device_node *np = kbdev->dev->of_node;
+@@ -1082,6 +1086,7 @@ opp_notifier_failed:
+ 
+ devfreq_work_init_failed:
+ 	remove_error = kbase_devfreq_remove(kbdev);
++	kbdev->pen_devfreq_lifecycle.detach_error = remove_error;
+ 	if (remove_error)
+ 		dev_err(kbdev->dev, "Failed to terminate devfreq (%d)", remove_error);
+ 
+@@ -1097,10 +1102,17 @@ init_core_mask_table_failed:
+ 	return err;
+ }
+ 
+-void kbase_devfreq_term(struct kbase_device *kbdev)
++static int kbase_devfreq_term_locked(struct kbase_device *kbdev)
+ {
+ 	int err;
+ 
++	/* Close admission before joining any users; in-flight work still records
++	 * its actual reference result before the queue join completes.
++	 */
++	unsigned long flags;
++	spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
++	kbdev->devfreq_queue.closed = true;
++	spin_unlock_irqrestore(&kbdev->hwaccess_lock, flags);
+ 	dev_dbg(kbdev->dev, "Term Mali devfreq\n");
+ #ifndef PEN_GPU_STOCK_OWNED_THERMAL
+ 	kbase_platform_rk_monitor_unregister(kbdev);
+@@ -1116,6 +1128,7 @@ void kbase_devfreq_term(struct kbase_device *kbdev)
+ 	kbase_devfreq_work_term(kbdev);
+ 
+ 	err = kbase_devfreq_remove(kbdev);
++	kbdev->pen_devfreq_lifecycle.detach_error = err;
+ 	if (err)
+ 		dev_err(kbdev->dev, "Failed to terminate devfreq (%d)\n", err);
+ 	else
+@@ -1133,4 +1146,76 @@ void kbase_devfreq_term(struct kbase_device *kbdev)
+ 	kfree(kbdev->model_data);
+ 	kbdev->model_data = NULL;
+ #endif
++	return err;
++}
++
++void kbase_devfreq_lifecycle_init(struct kbase_device *kbdev)
++{
++	mutex_init(&kbdev->pen_devfreq_lifecycle.lock);
++	kbdev->pen_devfreq_lifecycle.detach_error = 0;
++	kbdev->pen_devfreq_lifecycle.closed = false;
++	kbdev->pen_devfreq_lifecycle.drained = false;
++}
++
++int kbase_devfreq_init(struct kbase_device *kbdev)
++{
++	int error;
++
++	mutex_lock(&kbdev->pen_devfreq_lifecycle.lock);
++	if (kbdev->pen_devfreq_lifecycle.closed) {
++		error = -ESHUTDOWN;
++	} else if (kbdev->devfreq) {
++		error = -EBUSY;
++	} else {
++		error = pen_mali_pm_job_error(kbdev);
++		if (!error)
++			error = kbase_devfreq_init_locked(kbdev);
++		if (!error) {
++			error = pen_mali_pm_job_error(kbdev);
++			if (error)
++				kbase_devfreq_term_locked(kbdev);
++		}
++		if (error)
++			kbdev->pen_devfreq_lifecycle.closed = true;
++	}
++	mutex_unlock(&kbdev->pen_devfreq_lifecycle.lock);
++	return error;
++}
++
++void kbase_devfreq_term(struct kbase_device *kbdev)
++{
++	mutex_lock(&kbdev->pen_devfreq_lifecycle.lock);
++	kbdev->pen_devfreq_lifecycle.closed = true;
++	if (kbdev->devfreq)
++		kbase_devfreq_term_locked(kbdev);
++	mutex_unlock(&kbdev->pen_devfreq_lifecycle.lock);
++}
++
++int kbase_devfreq_drain(struct kbase_device *kbdev)
++{
++	int error;
++
++	if (!pen_mali_pm_is_drained(kbdev))
++		return -EINVAL;
++	mutex_lock(&kbdev->pen_devfreq_lifecycle.lock);
++	kbdev->pen_devfreq_lifecycle.closed = true;
++	if (kbdev->devfreq)
++		kbase_devfreq_term_locked(kbdev);
++	else
++		kbase_devfreq_work_term(kbdev);
++	error = kbdev->pen_devfreq_lifecycle.detach_error;
++	if (!error && (kbdev->devfreq || kbdev->devfreq_queue.workq ||
++		      kbdev->devfreq_queue.suspend_ref_held))
++		error = -EBUSY;
++	if (!error && !pen_mali_pm_is_drained(kbdev))
++		error = -EIO;
++	if (!error)
++		smp_store_release(&kbdev->pen_devfreq_lifecycle.drained, true);
++	mutex_unlock(&kbdev->pen_devfreq_lifecycle.lock);
++	return error;
++}
++
++bool kbase_devfreq_is_drained(struct kbase_device *kbdev)
++{
++	return smp_load_acquire(&kbdev->pen_devfreq_lifecycle.drained);
+ }
+diff --git a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_devfreq.h b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_devfreq.h
+index d3e8d8d..2bff042 100644
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_devfreq.h
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_devfreq.h
+@@ -25,6 +25,13 @@
+ int kbase_devfreq_init(struct kbase_device *kbdev);
+ 
+ void kbase_devfreq_term(struct kbase_device *kbdev);
++#ifdef PEN_GPU_STOCK_DEVFREQ_LIFECYCLE
++void kbase_devfreq_lifecycle_init(struct kbase_device *kbdev);
++/* No GPU/PM locks held. Requires completed physical/context/PM stop. */
++int kbase_devfreq_drain(struct kbase_device *kbdev);
++/* Client producer retirement only; combine with the physical-stop proof. */
++bool kbase_devfreq_is_drained(struct kbase_device *kbdev);
++#endif
+ int kbase_devfreq_opp_helper(struct dev_pm_set_opp_data *data);
+ 
+ #if MALI_OPP_REFERENCE_TRACKING
+diff --git a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_hw.c b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_hw.c
+index 805e3f5..e2b5a04 100644
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_hw.c
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_hw.c
+@@ -35,6 +35,9 @@
+ #include "pen_mali_pm.h"
+ #ifdef PEN_GPU_STOCK_PM_DRAIN
+ #include "pen_mali_pm_drain.h"
++#ifdef PEN_GPU_STOCK_DEVFREQ_LIFECYCLE
++#include <backend/gpu/mali_kbase_devfreq.h>
++#endif
+ #endif
+ #ifdef PEN_GPU_STOCK_INSTRUMENTATION_STOP
+ #include "pen_mali_instrumentation.h"
+@@ -1145,6 +1148,10 @@ static void kbasep_reset_quiesce(struct kbase_device *kbdev)
+ #ifdef PEN_GPU_STOCK_PM_DRAIN
+ 	if (!error)
+ 		error = pen_mali_pm_drain(kbdev);
++#ifdef PEN_GPU_STOCK_DEVFREQ_LIFECYCLE
++	if (!error)
++		error = kbase_devfreq_drain(kbdev);
++#endif
+ #endif
+ 	dev_err(kbdev->dev, "GPU physically off; software retirement=%d; PM/reset leases retained\n", error);
+ #else
+diff --git a/drivers/gpu/arm/bifrost/device/mali_kbase_device.c b/drivers/gpu/arm/bifrost/device/mali_kbase_device.c
+index c39518b..ea8721e 100644
+--- a/drivers/gpu/arm/bifrost/device/mali_kbase_device.c
++++ b/drivers/gpu/arm/bifrost/device/mali_kbase_device.c
+@@ -33,6 +33,9 @@
+ #include <linux/oom.h>
+ 
+ #include <mali_kbase.h>
++#ifdef PEN_GPU_STOCK_DEVFREQ_LIFECYCLE
++#include <backend/gpu/mali_kbase_devfreq.h>
++#endif
+ #ifdef PEN_GPU_STOCK_CONTEXT_DRAIN
+ #include "pen_mali_context_drain.h"
+ #endif
+@@ -223,6 +226,10 @@ int kbase_device_misc_init(struct kbase_device * const kbdev)
+ 	struct device_node *np = NULL;
+ #endif /* CONFIG_ARM64 */
+ 
++#ifdef PEN_GPU_STOCK_DEVFREQ_LIFECYCLE
++	/* Initialize before hardware probing or reset/runtime-PM work can appear. */
++	kbase_devfreq_lifecycle_init(kbdev);
++#endif
+ 	spin_lock_init(&kbdev->mmu_mask_change);
+ 	mutex_init(&kbdev->mmu_hw_mutex);
+ #if IS_ENABLED(CONFIG_ARM64)
+diff --git a/drivers/gpu/arm/bifrost/mali_kbase_defs.h b/drivers/gpu/arm/bifrost/mali_kbase_defs.h
+index e9fb585..c34e21e 100755
+--- a/drivers/gpu/arm/bifrost/mali_kbase_defs.h
++++ b/drivers/gpu/arm/bifrost/mali_kbase_defs.h
+@@ -1357,6 +1357,14 @@ struct kbase_device {
+ 	/* Appended so existing private-field offsets do not move. */
+ 	struct kbase_opp_ref_state opp_ref_state;
+ #endif
++#ifdef PEN_GPU_STOCK_DEVFREQ_LIFECYCLE
++	/* Keep new private state at the tail: prior field offsets stay unchanged. */
++	struct {
++		struct mutex lock;
++		int detach_error;
++		bool closed, drained;
++	} pen_devfreq_lifecycle;
++#endif
+ };
+ 
+ /**

@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict'
+import { KeyboardSession, managers, withWriteTimers } from './keyboard_test_support.mjs'
+
+function forwarded(maximum, text = '') {
+  let config
+  withWriteTimers(() => {
+    const session = new KeyboardSession()
+    session.mount()
+    managers.at(-1).startTextEdit = value => { config = JSON.parse(value); return 'owned-limit-probe' }
+    session.open({ text, maxlength: maximum })
+    session.unmount()
+  })
+  return config
+}
+
+const long = forwarded(8192, 'a'.repeat(5000))
+assert.equal(long.text.length, 5000)
+assert.equal(long.maxlength, 8192, 'A legitimate native HTML hint must not become an implicit 4096-character ceiling')
+for (const [input, expected] of [[undefined,100],[null,100],[0,100],[NaN,100],[Infinity,100],
+  [-1,-1],[6,6],[11,11],[512,512],[4096,4096],[4097,4097],['8192',8192],
+  [8192.75,8192],[32768,32768],[1000000,32768],[-2,1]]) {
+  assert.equal(forwarded(input).maxlength, expected)
+}
+console.log('Global keyboard maximum: preserve legitimate long hints, bounded native capacity and legacy small/default/unlimited cases passed')

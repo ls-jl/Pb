@@ -1,0 +1,144 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Native MSE adaptation acceptance</title>
+<style>
+html,body{margin:0;height:100%;background:#202124;color:white;}
+video{position:fixed;width:100%;height:100%;object-fit:contain;}
+button{position:fixed;left:80px;top:70px;width:240px;height:72px;z-index:1;}
+</style>
+<video muted playsinline></video><button>Start local MSE</button>
+<script>
+const parameters=new URLSearchParams(location.search);
+if(parameters.get('mse')!=='1')throw Error('Explicit MSE fixture required');
+const cycles=parameters.get('cycles')||'1';
+if(!/^(?:[1-9]|10)$/.test(cycles))throw Error('Invalid bounded MSE cycle count');
+const codec=parameters.get('codec')||'h264';
+if(!['h264','hevc'].includes(codec))throw Error('Invalid MSE codec');
+const mime=codec==='hevc'?'video/mp4; codecs="hev1.1.6.L93.B0"':'video/mp4; codecs="avc1.64001f"';
+const video=document.querySelector('video'),button=document.querySelector('button');
+const state={ready:true,mode:'mse',codec,supported:MediaSource.isTypeSupported(mime),started:false,trusted:false,
+  finished:false,error:'',epoch:0,frames:0,chunks:0,bytes:0,appended:[],dimensions:[],seekedEvents:0,endedEvents:0,
+  seekSerial:0,presentation:{samples:0,backwards:0,invalid:0,examples:[]}};
+let active=null,objectUrl='',controller=null,frameRequest,timer;
+let presented=null;
+function ranges(value){return Array.from({length:value.length},(_,index)=>[value.start(index),value.end(index)]);}
+function requestFrame(epoch){
+  const seek=state.seekSerial;
+  frameRequest=video.requestVideoFrameCallback((_now,metadata)=>{
+    if(epoch!==state.epoch||state.finished)return;
+    frameRequest=undefined;state.frames++;
+    if(seek===state.seekSerial&&!video.seeking){
+      const time=metadata?.mediaTime;
+      if(!Number.isFinite(time))state.presentation.invalid++;
+      else{
+        state.presentation.samples++;
+        if(presented?.epoch===epoch&&presented.seek===seek&&time+0.000002<presented.time){
+          state.presentation.backwards++;
+          if(state.presentation.examples.length<8)state.presentation.examples.push({epoch,seek,before:presented.time,after:time});
+        }
+        presented={epoch,seek,time};
+      }
+    }else presented=null;
+    const size=[video.videoWidth,video.videoHeight];
+    if(state.dimensions.length<16&&String(state.dimensions.at(-1))!==String(size))state.dimensions.push(size);
+    requestFrame(epoch);
+  });
+}
+function detach(){
+  if(controller)controller.abort();
+  if(frameRequest!==undefined)video.cancelVideoFrameCallback(frameRequest);
+  frameRequest=undefined;video.pause();video.removeAttribute('src');video.load();
+  if(objectUrl)URL.revokeObjectURL(objectUrl);
+  objectUrl='';active=null;
+}
+function stop(){state.finished=true;state.epoch++;clearTimeout(timer);detach();}
+function fail(error,epoch){if(epoch===state.epoch&&!state.finished){state.error=String(error);stop();}}
+function event(target,name,signal,operation){
+  return new Promise((resolve,reject)=>{
+    const cleanup=()=>{target.removeEventListener(name,done);target.removeEventListener('error',bad);
+      target.removeEventListener('abort',bad);signal.removeEventListener('abort',bad);};
+    const done=()=>{cleanup();resolve();},bad=()=>{cleanup();reject(Error('MSE operation cancelled or failed'));};
+    target.addEventListener(name,done,{once:true});target.addEventListener('error',bad,{once:true});
+    target.addEventListener('abort',bad,{once:true});signal.addEventListener('abort',bad,{once:true});
+    if(signal.aborted){bad();return;}
+    try{if(operation)operation();}catch(error){cleanup();reject(error);}
+  });
+}
+async function startSource(){
+  const epoch=++state.epoch;
+  detach();state.appended=[];state.chunks=0;state.bytes=0;state.dimensions=[];
+  controller=new AbortController();const signal=controller.signal;
+  const source=new MediaSource();active=source;
+  const opened=event(source,'sourceopen',signal);
+  objectUrl=URL.createObjectURL(source);video.src=objectUrl;requestFrame(epoch);
+  video.play().catch(error=>fail(error,epoch));
+  try{
+    await opened;if(epoch!==state.epoch)return;
+    const buffer=source.addSourceBuffer(mime);buffer.mode='segments';source.duration=36;
+    for(const [url,offset] of [['/mse-720.mp4',0],['/mse-360.mp4',12],['/mse-720.mp4',24]]){
+      if(epoch!==state.epoch)return;
+      buffer.timestampOffset=offset;
+      const response=await fetch(url,{signal,cache:'no-store',credentials:'omit'});
+      if(!response.ok||!response.body)throw Error('MSE representation fetch failed');
+      const reader=response.body.getReader();let bytes=0,chunks=0;
+      try{
+        for(;;){
+          const part=await reader.read();if(part.done)break;
+          if(epoch!==state.epoch)return;
+          for(let offset=0;offset<part.value.byteLength;offset+=65536){
+            const chunk=part.value.subarray(offset,Math.min(offset+65536,part.value.byteLength));
+            await event(buffer,'updateend',signal,()=>buffer.appendBuffer(chunk));
+            if(epoch!==state.epoch)return;
+            bytes+=chunk.byteLength;chunks++;state.bytes+=chunk.byteLength;state.chunks++;
+          }
+        }
+      }finally{reader.releaseLock();}
+      if(epoch!==state.epoch)return;
+      state.appended.push({url,offset,bytes,chunks,buffered:ranges(buffer.buffered)});
+    }
+    if(epoch===state.epoch)source.endOfStream();
+  }catch(error){fail(error,epoch);}
+}
+video.addEventListener('seeked',()=>state.seekedEvents++);
+video.addEventListener('ended',()=>state.endedEvents++);
+video.addEventListener('error',()=>{if(!state.finished&&active&&video.error)fail(video.error.message||'MSE media error',state.epoch);});
+window.mseResult=()=>({...state,appended:state.appended.map(row=>({...row})),dimensions:state.dimensions.map(row=>[...row]),
+  button:button.getBoundingClientRect?.().toJSON()||null,
+  paused:video.paused,time:video.currentTime,width:video.videoWidth,height:video.videoHeight,ended:video.ended,
+  seeking:video.seeking,seekable:ranges(video.seekable),buffered:ranges(video.buffered),readyState:active?.readyState||'none',
+  quality:video.getVideoPlaybackQuality().totalVideoFrames,dropped:video.getVideoPlaybackQuality().droppedVideoFrames});
+window.mseAction=action=>{
+  if(!state.started||state.finished)throw Error('Inactive MSE fixture');
+  const seeks={low:13,high:25,back:2,end:35};
+  if(Object.hasOwn(seeks,action)){state.seekSerial++;video.currentTime=seeks[action];}
+  else if(action==='pause')video.pause();
+  else if(action==='resume')video.play().catch(error=>fail(error,state.epoch));
+  else if(action==='restart')startSource();
+  else if(action==='release'){state.epoch++;detach();}
+  else throw Error('Unknown MSE action');
+  return true;
+};
+window.mseFrameSample=async()=>{
+  if(!state.started||state.finished||!active||video.readyState<2)throw Error('No active decoded MSE picture');
+  const epoch=state.epoch,media_time=video.currentTime,frame=new VideoFrame(video);
+  try{
+    const packed=['RGBX','BGRX','RGBA','BGRA'].includes(frame.format);
+    if((frame.format!=='NV12'&&!(codec==='hevc'&&packed))||![640,1280].includes(frame.visibleRect.width))throw Error('CPU NV12 representation required');
+    const width=frame.visibleRect.width,height=frame.visibleRect.height;
+    const rect={x:0,y:0,width:packed?320:width,height:24};
+    const bytes=new Uint8Array(frame.allocationSize({rect}));
+    const planes=await frame.copyTo(bytes,{rect});
+    if(epoch!==state.epoch||state.finished)throw Error('Stale MSE picture sample');
+    return {format:frame.format,width,height,timestamp:frame.timestamp,media_time,epoch,
+      header:{rect,planes,bytes:[...bytes]}};
+  }finally{frame.close();}
+};
+button.onclick=event=>{
+  if(state.started)return;state.started=true;state.trusted=event.isTrusted;button.remove();
+  timer=setTimeout(stop,90000+(Number(cycles)-1)*20000);
+  if(!state.supported){fail(Error('MSE '+codec+' type unsupported'),state.epoch);return;}
+  startSource();
+};
+addEventListener('pagehide',stop,{once:true});
+</script>

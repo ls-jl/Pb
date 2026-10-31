@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# The shipped object is produced from the pinned source/patch/overlay receipt.
+obj-m += bifrost_kbase.o
+bifrost_kbase-y := pen_mali_native.o
+
+# Vendor modpost reads each component's command record for srcversion.
+targets += pen_mali_native.o
+$(obj)/pen_mali_native.o: $(src)/pen_mali_native.o_shipped FORCE
+	$(call if_changed,copy)

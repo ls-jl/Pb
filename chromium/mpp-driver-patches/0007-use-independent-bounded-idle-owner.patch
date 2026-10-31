@@ -1,0 +1,148 @@
+Subject: [PATCH] Use an independent bounded idle owner in the private encoder
+
+Replace the explicit vendor PMU reset fallback with the separately built
+GPL-2.0-only helper. Keep a failed/unknown write lease, distinguish rejection
+before any write, reject existing leases before reset MMIO, pin file operations
+and propagate busy exit before common resource teardown. The helper header is
+a bound build input, not duplicated inside this patch; its implementation must
+remain a separate module.
+
+This does not qualify runtime-PM domain callbacks, DMA/task/IRQ/RCB or binding
+lifetime, initial reset activation, stock ABI, driver removal or hardware use.
+Returning a remove error does not cancel Linux unbind/devres teardown.
+
+diff --git a/drivers/video/rockchip/mpp/mpp_common.c b/drivers/video/rockchip/mpp/mpp_common.c
+index 9ad5dfc..603c1ed 100644
+--- a/drivers/video/rockchip/mpp/mpp_common.c
++++ b/drivers/video/rockchip/mpp/mpp_common.c
+@@ -1858,6 +1858,7 @@ static int mpp_dev_release(struct inode *inode, struct file *filp)
+ }
+ 
+ const struct file_operations rockchip_mpp_fops = {
++	.owner		= THIS_MODULE,
+ 	.open		= mpp_dev_open,
+ 	.release	= mpp_dev_release,
+ 	.unlocked_ioctl = mpp_dev_ioctl,
+@@ -2396,8 +2397,13 @@ failed:
+ 
+ int mpp_dev_remove(struct mpp_dev *mpp)
+ {
+-	if (mpp->hw_ops->exit)
+-		mpp->hw_ops->exit(mpp);
++	int ret;
++
++	if (mpp->hw_ops->exit) {
++		ret = mpp->hw_ops->exit(mpp);
++		if (ret)
++			return ret;
++	}
+ 
+ 	mpp_iommu_remove(mpp->iommu_info);
+ 	mpp->iommu_info = NULL;
+diff --git a/drivers/video/rockchip/mpp/mpp_rkvenc2.c b/drivers/video/rockchip/mpp/mpp_rkvenc2.c
+index dc850cb..bdeeb5f 100644
+--- a/drivers/video/rockchip/mpp/mpp_rkvenc2.c
++++ b/drivers/video/rockchip/mpp/mpp_rkvenc2.c
+@@ -36,6 +36,7 @@
+ #include "mpp_debug.h"
+ #include "mpp_iommu.h"
+ #include "mpp_common.h"
++#include "pen_mpp_idle.h"
+ 
+ #define RKVENC_DRIVER_NAME			"pen_mpp_rkvenc2"
+ 
+@@ -273,6 +274,7 @@ struct rkvenc_dev {
+ 	struct reset_control *rst_h;
+ 	struct reset_control *rst_core;
+ 	/* Attempted bus-idle transaction retained until confirmed release. */
++	struct pen_mpp_idle *idle_owner;
+ 	bool reset_idle_owned;
+ 	/* for ccu */
+ 	struct rkvenc_ccu *ccu;
+@@ -1853,9 +1855,21 @@ static int rkvenc_init(struct mpp_dev *mpp)
+ 		return ret;
+ 	}
+ 
++	/* Metadata only: acquire the independently pinned bounded-idle helper. */
++	enc->idle_owner = pen_mpp_idle_get(mpp->dev);
++	if (IS_ERR_OR_NULL(enc->idle_owner)) {
++		ret = enc->idle_owner ? PTR_ERR(enc->idle_owner) : -ENODEV;
++		enc->idle_owner = NULL;
++		return ret;
++	}
++
+ #ifdef CONFIG_PM_DEVFREQ
+ 	ret = rkvenc_devfreq_init(mpp);
+ 	if (ret) {
++		int cleanup_ret = pen_mpp_idle_put(&enc->idle_owner);
++
++		if (cleanup_ret)
++			dev_err(mpp->dev, "idle helper cleanup failed: %d\n", cleanup_ret);
+ 		mpp_err("failed to add venc devfreq\n");
+ 		return ret;
+ 	}
+@@ -1866,6 +1880,14 @@ static int rkvenc_init(struct mpp_dev *mpp)
+ 
+ static int rkvenc_exit(struct mpp_dev *mpp)
+ {
++	struct rkvenc_dev *enc = to_rkvenc_dev(mpp);
++	int ret;
++
++	/* Unknown or active idle ownership must outlive the caller's resources. */
++	ret = pen_mpp_idle_put(&enc->idle_owner);
++	if (ret)
++		return ret;
++	enc->reset_idle_owned = false;
+ #ifdef CONFIG_PM_DEVFREQ
+ 	rkvenc_devfreq_remove(mpp);
+ #endif
+@@ -1898,7 +1920,7 @@ static int rkvenc_reset(struct mpp_dev *mpp)
+ {
+ 	struct rkvenc_dev *enc = to_rkvenc_dev(mpp);
+ 	struct reset_control *resets[] = { enc->rst_a, enc->rst_h, enc->rst_core };
+-	int ret, first_error = 0;
++	int ret, owned, first_error = 0;
+ 	unsigned int i;
+ 
+ 	mpp_debug_enter();
+@@ -1907,6 +1929,13 @@ static int rkvenc_reset(struct mpp_dev *mpp)
+ 		return -EINVAL;
+ 	if (enc->reset_idle_owned)
+ 		return -EIO;
++	if (!enc->idle_owner)
++		return -ENODEV;
++	ret = pen_mpp_idle_owned(enc->idle_owner, mpp->power_owner);
++	if (ret) {
++		enc->reset_idle_owned = true;
++		return ret < 0 ? ret : -EIO;
++	}
+ 
+ 	/* safe reset first*/
+ 	ret = rkvenc_soft_reset(mpp);
+@@ -1918,11 +1947,14 @@ static int rkvenc_reset(struct mpp_dev *mpp)
+ 	if (mpp->skip_idle)
+ 		return -EOPNOTSUPP;
+ 
+-	/* Do not discard an attempted idle request when a provider fails. */
+-	enc->reset_idle_owned = true;
+-	ret = mpp_pmu_idle_request(mpp, true);
++	ret = pen_mpp_idle_begin(enc->idle_owner, mpp->power_owner);
++	owned = pen_mpp_idle_owned(enc->idle_owner, mpp->power_owner);
++	/* Preflight rejection owns nothing; attempted writes retain their lease. */
++	enc->reset_idle_owned = owned != 0;
+ 	if (ret)
+ 		return ret < 0 ? ret : -EIO;
++	if (owned != 1)
++		return owned < 0 ? owned : -EIO;
+ 	for (i = 0; i < ARRAY_SIZE(resets); ++i) {
+ 		ret = reset_control_assert(resets[i]);
+ 		if (ret && !first_error)
+@@ -1936,7 +1968,7 @@ static int rkvenc_reset(struct mpp_dev *mpp)
+ 		if (ret)
+ 			return ret < 0 ? ret : -EIO;
+ 	}
+-	ret = mpp_pmu_idle_request(mpp, false);
++	ret = pen_mpp_idle_end(enc->idle_owner, mpp->power_owner);
+ 	if (ret)
+ 		return ret < 0 ? ret : -EIO;
+ 	enc->reset_idle_owned = false;

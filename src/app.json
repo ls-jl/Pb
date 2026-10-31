@@ -1,0 +1,17 @@
+{
+  "pages": {
+    "index": "pages/index/index.js",
+    "frame": "pages/frame/frame.js"
+  },
+  "props": {
+    "browser_engine": "chromium",
+    "browser_display_sku": {
+      "default": {
+        "panelSize": "960x266",
+        "drmMode": "480x960",
+        "rotation": 270
+      }
+    },
+    "keyboard_backend": "auto"
+  }
+}

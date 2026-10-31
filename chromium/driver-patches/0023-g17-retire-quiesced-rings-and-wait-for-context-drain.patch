@@ -1,0 +1,194 @@
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_defs.h
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_defs.h
+@@ -109,6 +109,7 @@
+ 	atomic_t reset_gpu;
+ 	bool pen_reset_has_pm_ref;
+ 	bool pen_reset_quiesced;
++	bool pen_reset_ring_retired;
+ 
+ /* The GPU reset isn't pending */
+ #define KBASE_RESET_GPU_NOT_PENDING     0
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_hw.c
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_hw.c
+@@ -864,8 +864,14 @@
+ 		kbase_reset_gpu(kbdev);
+ 	}
+ 
+-	/* Wait for the reset to complete */
+-	kbase_reset_gpu_wait(kbdev);
++	/* Reset completion only queues job-done work. A failed device can also
++	 * drain this context after physical quiescence without a successful reset.
++	 * Keep its storage until both real context conditions have completed.
++	 */
++	wait_event(kctx->jctx.zero_jobs_wait,
++		READ_ONCE(kctx->jctx.job_nr) == 0);
++	wait_event(kctx->jctx.sched_info.ctx.is_scheduled_wait,
++		!kbase_ctx_flag(kctx, KCTX_SCHEDULED));
+ exit:
+ 	dev_dbg(kbdev->dev, "Zap: Finished Context %pK", kctx);
+ 
+@@ -1070,13 +1076,31 @@
+ 	spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
+ 	kbdev->hwaccess.backend.pen_reset_quiesced = true;
+ 	spin_unlock_irqrestore(&kbdev->hwaccess_lock, flags);
+-	/* Job/context retirement still has its separate barrier. */
+-	dev_err(kbdev->dev, "GPU physically off; IRQ/MMU work drained, retirement pending\n");
++	mutex_lock(&kbdev->pm.lock);
++	spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
++	{
++		ktime_t end_timestamp = ktime_get_raw();
++
++		error = kbase_backend_fail_quiesced_jobs(kbdev, &end_timestamp);
++		if (!error)
++			kbdev->hwaccess.backend.pen_reset_ring_retired = true;
++	}
++	spin_unlock_irqrestore(&kbdev->hwaccess_lock, flags);
++	mutex_unlock(&kbdev->pm.lock);
++	/* Completion workers, global counter/PM teardown and resource owners are
++	 * separate from ring removal; keep this reset's pin and active lease.
++	 */
++	dev_err(kbdev->dev, "GPU physically off; ring retirement=%d, context completion pending\n", error);
+ }
+ 
+ static void kbasep_reset_failed(struct kbase_device *kbdev, int error)
+ {
++	unsigned long flags;
++
+ 	pen_mali_pm_abort(kbdev, error);
++	spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
++	kbdev->protected_mode_hwcnt_desired = false;
++	spin_unlock_irqrestore(&kbdev->hwaccess_lock, flags);
+ 	atomic_set(&kbdev->hwaccess.backend.reset_gpu, KBASE_RESET_GPU_FAILED);
+ 	kbase_disjoint_state_down(kbdev);
+ 	wake_up(&kbdev->hwaccess.backend.reset_wait);
+@@ -1100,6 +1124,7 @@
+ 	js_devdata = &kbdev->js_data;
+ 	kbdev->hwaccess.backend.pen_reset_has_pm_ref = false;
+ 	kbdev->hwaccess.backend.pen_reset_quiesced = false;
++	kbdev->hwaccess.backend.pen_reset_ring_retired = false;
+ 
+ 	if (atomic_read(&kbdev->hwaccess.backend.reset_gpu) ==
+ 			KBASE_RESET_GPU_SILENT)
+@@ -1530,6 +1555,7 @@
+ {
+ 	kbdev->hwaccess.backend.pen_reset_has_pm_ref = false;
+ 	kbdev->hwaccess.backend.pen_reset_quiesced = false;
++	kbdev->hwaccess.backend.pen_reset_ring_retired = false;
+ 	kbdev->hwaccess.backend.reset_workq = alloc_workqueue(
+ 						"Mali reset workqueue", 0, 1);
+ 	if (kbdev->hwaccess.backend.reset_workq == NULL)
+--- a/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_rb.c
++++ b/drivers/gpu/arm/bifrost/backend/gpu/mali_kbase_jm_rb.c
+@@ -280,6 +280,10 @@
+ 					ktime_t *end_timestamp)
+ {
+ 	struct kbase_context *kctx = katom->kctx;
++#ifdef PEN_GPU_STOCK_RING_RETIRE
++	bool fatal = atomic_read(&kbdev->hwaccess.backend.reset_gpu) == KBASE_RESET_GPU_FAILED &&
++		kbdev->hwaccess.backend.pen_reset_quiesced;
++#endif
+ 
+ 	lockdep_assert_held(&kbdev->hwaccess_lock);
+ 
+@@ -360,8 +364,13 @@
+ 		 */
+ 		if (kbase_jd_katom_is_protected(katom) &&
+ 		    (katom->protected_state.enter == KBASE_ATOM_ENTER_PROTECTED_HWCNT)) {
++#ifdef PEN_GPU_STOCK_RING_RETIRE
++			kbdev->protected_mode_hwcnt_desired = !fatal;
++			if (kbdev->protected_mode_hwcnt_disabled && !fatal) {
++#else
+ 			kbdev->protected_mode_hwcnt_desired = true;
+ 			if (kbdev->protected_mode_hwcnt_disabled) {
++#endif
+ 				kbase_hwcnt_context_enable(kbdev->hwcnt_gpu_ctx);
+ 				kbdev->protected_mode_hwcnt_disabled = false;
+ 			}
+@@ -377,8 +386,13 @@
+ 		     (katom->protected_state.enter == KBASE_ATOM_ENTER_PROTECTED_SET_COHERENCY) ||
+ 		     (katom->protected_state.enter == KBASE_ATOM_ENTER_PROTECTED_FINISHED))) {
+ 			WARN_ON(!kbdev->protected_mode_hwcnt_disabled);
++#ifdef PEN_GPU_STOCK_RING_RETIRE
++			kbdev->protected_mode_hwcnt_desired = !fatal;
++			if (kbdev->protected_mode_hwcnt_disabled && !fatal) {
++#else
+ 			kbdev->protected_mode_hwcnt_desired = true;
+ 			if (kbdev->protected_mode_hwcnt_disabled) {
++#endif
+ 				kbase_hwcnt_context_enable(
+ 					kbdev->hwcnt_gpu_ctx);
+ 				kbdev->protected_mode_hwcnt_disabled = false;
+@@ -1474,6 +1488,56 @@
+ 	kbdev->protected_mode_transition = false;
+ 	kbase_pm_protected_override_disable(kbdev);
+ }
++
++#ifdef PEN_GPU_STOCK_RING_RETIRE
++#if MALI_INCREMENTAL_RENDERING_JM
++#error "Fatal ring retirement needs coordinated incremental-renderpass recovery"
++#endif
++int kbase_backend_fail_quiesced_jobs(struct kbase_device *kbdev,
++				  ktime_t *end_timestamp)
++{
++	unsigned int js;
++
++	lockdep_assert_held(&kbdev->pm.lock);
++	lockdep_assert_held(&kbdev->hwaccess_lock);
++	if (atomic_read(&kbdev->hwaccess.backend.reset_gpu) != KBASE_RESET_GPU_FAILED ||
++	    !kbdev->hwaccess.backend.pen_reset_quiesced || kbdev->pm.backend.gpu_powered ||
++	    kbdev->hwaccess.backend.pen_reset_ring_retired || kbdev->protected_mode_hwcnt_desired)
++		return -EINVAL;
++	/* Validate every ring before the first externally observable completion. */
++	for (js = 0; js < kbdev->gpu_props.num_job_slots; js++) {
++		struct slot_rb *rb = &kbdev->hwaccess.backend.slot_rb[js];
++		int i, count = SLOT_RB_ENTRIES(rb);
++
++		if (count < 0 || count > SLOT_RB_SIZE)
++			return -EUCLEAN;
++		for (i = 0; i < count; i++) {
++			struct kbase_jd_atom *katom = kbase_gpu_inspect(kbdev, js, i);
++
++			if (!katom || (katom->core_req &
++			    (BASE_JD_REQ_START_RENDERPASS | BASE_JD_REQ_END_RENDERPASS)))
++				return -EOPNOTSUPP;
++			if (katom->gpu_rb_state < KBASE_ATOM_GPU_RB_RETURN_TO_JS ||
++			    katom->gpu_rb_state > KBASE_ATOM_GPU_RB_SUBMITTED ||
++			    katom->gpu_rb_state == KBASE_ATOM_GPU_RB_NOT_IN_SLOT_RB)
++				return -EUCLEAN;
++		}
++	}
++	for (js = 0; js < kbdev->gpu_props.num_job_slots; js++) {
++		struct slot_rb *rb = &kbdev->hwaccess.backend.slot_rb[js];
++
++		while (!SLOT_RB_EMPTY(rb)) {
++			struct kbase_jd_atom *katom = kbase_gpu_dequeue_atom(kbdev, js, end_timestamp);
++
++			katom->event_code = BASE_JD_EVENT_JOB_CANCELLED;
++			katom->will_fail_event_code = BASE_JD_EVENT_JOB_CANCELLED;
++			kbase_jm_complete(kbdev, katom, end_timestamp);
++		}
++		rb->last_kctx_tagged = SLOT_RB_NULL_TAG_VAL;
++	}
++	return 0;
++}
++#endif
+ 
+ /**
+  * should_stop_next_atom - given a soft/hard stop action, determine if the next
+--- a/drivers/gpu/arm/bifrost/mali_kbase_hwaccess_jm.h
++++ b/drivers/gpu/arm/bifrost/mali_kbase_hwaccess_jm.h
+@@ -174,6 +174,14 @@
+  * @end_timestamp:	Timestamp of reset
+  */
+ void kbase_backend_reset(struct kbase_device *kbdev, ktime_t *end_timestamp);
++#ifdef PEN_GPU_STOCK_RING_RETIRE
++/* Only after fatal physical-off confirmation and IRQ/MMU drain. Queue cancelled
++ * completions for every ring atom, without restarting counters or hardware.
++ * This is not completion of the per-context job-done workers.
++ */
++int kbase_backend_fail_quiesced_jobs(struct kbase_device *kbdev,
++				  ktime_t *end_timestamp);
++#endif
+ 
+ /**
+  * kbase_backend_inspect_tail - Return the atom currently at the tail of slot
