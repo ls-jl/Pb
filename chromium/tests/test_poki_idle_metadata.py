@@ -47,5 +47,18 @@ assert.deepEqual(result.colliders[0].values,{radius:.25,height:1});
         with self.assertRaises(RuntimeError):capture_idle_metadata(client,'original-context')
         with self.assertRaises(ValueError):capture_idle_metadata(client,'')
 
+    def test_output_caps_are_unknown_not_proof_of_absent_configuration(self):
+        self.run_script(r'''
+const values={__scriptType:{__name:'runnerInput'}};
+for(let i=0;i<50;i++)values['touchLimit'+i]=i;
+const methods={};for(let i=0;i<50;i++)methods['method'+i]=()=>{};
+const input=Object.defineProperties(Object.create(methods),Object.getOwnPropertyDescriptors(values));
+const runner={script:{runnerCharacter:{_moveState:1},_scripts:[input]}};
+const root={findByName(){return runner},children:[runner]};
+globalThis.pc={Application:{getApplication(){return {root}}}};globalThis.document={hidden:false};
+const value=eval(SOURCE);assert.equal(value.truncated,true);
+assert.equal(Object.keys(value.scripts[0].values).length,32);assert.equal(value.scripts[0].methods.length,40);
+''')
+
 
 if __name__=='__main__':unittest.main()
