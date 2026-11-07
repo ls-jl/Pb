@@ -45,13 +45,19 @@ class ObserverCostTests(unittest.TestCase):
     def test_malformed_elapsed_times_or_counters_are_not_used(self):
         changes=[dict(phase_ms=float('nan')),dict(phase_ms=-1),dict(scan_ms=4),
                  dict(version=True),dict(ray_queries=26),dict(position_queries=3),
-                 dict(rect_ms=1),dict(mesh_cache_hits=True),dict(tutorial_lookup_ms=3)]
+                 dict(rect_ms=1),dict(mesh_cache_hits=True),dict(tutorial_lookup_ms=3),
+                 dict(iterative_lookup_ms='private'),dict(lookup_visited=1),dict(unexpected='private')]
         for change in changes:
             with self.subTest(change=change):
                 client=self.client();client.stages.update(change)
                 sampler=PokiGameSampler(client,'original');sampler.set_diagnostics(True)
                 with self.assertRaises(RuntimeError):sampler.sample()
                 sampler.close()
+
+    def test_unrequested_instrumentation_cannot_masquerade_as_a_normal_sample(self):
+        client=self.client();sampler=PokiGameSampler(client,'original')
+        with self.assertRaisesRegex(RuntimeError,'Unexpected observer instrumentation'):sampler.sample()
+        sampler.close()
 
     def test_lookup_experiments_require_diagnostics_and_a_verified_bounded_reply(self):
         client=self.client();sampler=PokiGameSampler(client,'original')

@@ -21,6 +21,7 @@ const controllerEntity=root.findByName('GameController'),controller=controllerEn
 let phaseEnum=null,phaseConstants=null,phaseBinding=null,phaseRevoked=false,diagnoseObserver=false;
 let tutorialLookupMode='native',lookupPairSequence=0;
 const lookupWork=[];
+// Oracle comparison only: the measured iterative variant was slower on Y02.
 const iterativeTutorial=()=>{
  let visited=0,peak=1;lookupWork.push(root);
  try{
@@ -255,7 +256,10 @@ class PokiGameSampler:
             stages=value.get('observerBreakdown')
             timing=('setup_ms','scan_ms','phase_ms','result_ms')
             counters=('visited','position_queries','mesh_cache_hits','ray_queries')
-            if type(stages) is not dict or type(stages.get('version')) is not int or stages['version']!=2 or any(
+            fields={'version',*timing,*counters,'rect_refreshed','tutorial_lookup_ms','rect_ms',
+                'lookup_strategy','lookup_complete','lookup_match','lookup_order','native_lookup_ms',
+                'iterative_lookup_ms','lookup_visited','lookup_stack_peak'}
+            if type(stages) is not dict or set(stages)!=fields or type(stages.get('version')) is not int or stages['version']!=2 or any(
                     type(stages.get(key)) not in (int,float) or not math.isfinite(stages[key]) or stages[key]<0
                     for key in timing) or any(type(stages.get(key)) is not int or stages[key]<0 for key in counters) or \
                     type(stages.get('rect_refreshed')) is not bool or any(
@@ -272,6 +276,10 @@ class PokiGameSampler:
                     type(stages.get(key)) not in (int,float) or not math.isfinite(stages[key]) or stages[key]<0
                     for key in expected_times) or sum(stages[key] for key in expected_times)>stages['tutorial_lookup_ms']+1e-6:
                 raise RuntimeError('Invalid tutorial lookup evidence')
+            if any(stages.get(key) is not None for key in
+                    ('native_lookup_ms','iterative_lookup_ms') if key not in expected_times) or \
+                    mode=='native' and any(stages.get(key) is not None for key in ('lookup_visited','lookup_stack_peak')):
+                raise RuntimeError('Unexpected tutorial lookup data')
             if mode=='verify':
                 if stages.get('lookup_match') is not True or stages.get('lookup_order') not in ('native-first','iterative-first'):
                     raise RuntimeError('Tutorial lookup mismatch')
@@ -280,6 +288,8 @@ class PokiGameSampler:
             if mode!='native' and any(type(stages.get(key)) is not int or not 1<=stages[key]<=65536
                     for key in ('lookup_visited','lookup_stack_peak')):
                 raise RuntimeError('Invalid tutorial lookup work bounds')
+        elif value.get('observerBreakdown') is not None:
+            raise RuntimeError('Unexpected observer instrumentation state')
         value['observerRpcMs']=(time.monotonic()-began)*1000
         return value
 
