@@ -279,8 +279,9 @@ class GuidanceTests(unittest.TestCase):
         self.assertIsNone(mesh_route(ramp(),1.7,6.5))
 
     def test_jump_duck_and_camera_direction(self):
-        self.assertEqual(decision(scene(box(height=.8)))[0],'up')
-        self.assertEqual(decision(scene(box(name='city_under_roadworks')))[0],'down')
+        sides=(box(x=1.25),box(x=-1.25))
+        self.assertEqual(decision(scene(box(height=.8),*sides))[0],'up')
+        self.assertEqual(decision(scene(box(name='city_under_roadworks'),*sides))[0],'down')
         self.assertEqual(decision(scene(box()))[0],'left')
         for field in ('duck','changing'):
             value=scene(box());value['runner'][field]=True
@@ -291,12 +292,29 @@ class GuidanceTests(unittest.TestCase):
 
     def test_approaching_car_uses_closing_speed_not_only_runner_speed(self):
         vehicle = box(height=.94, near=12)
-        self.assertIsNone(decision(scene(vehicle)))
+        sides=(box(x=1.25),box(x=-1.25))
+        self.assertIsNone(decision(scene(vehicle,*sides)))
         vehicle['velocityZ'] = -10
-        self.assertEqual(decision(scene(vehicle))[0], 'up')
+        self.assertEqual(decision(scene(vehicle,*sides))[0], 'up')
         for speed in (None, True, float('nan'), float('inf'), -101):
             vehicle['velocityZ'] = speed
-            self.assertIsNone(decision(scene(vehicle)))
+            self.assertIsNone(decision(scene(vehicle,*sides)))
+
+    def test_clear_lane_precedes_an_avoidable_low_car_jump_or_duck(self):
+        for obstacle in (box(height=.81,near=7.44),
+                         box(name='city_under_roadworks',near=6)):
+            self.assertEqual(decision(scene(obstacle))[0],'left')
+            self.assertEqual(decision(scene(obstacle,box(x=1.25)))[0],'right')
+        # A known near oncoming vehicle cannot become the preferred escape.
+        approach=box(x=1.25,near=20);approach['velocityZ']=-10
+        self.assertEqual(decision(scene(box(height=.81),box(x=-1.25),approach))[0],'up')
+
+    def test_clear_lane_requires_the_existing_horizon_and_landing_checks(self):
+        for distance in (2,10,14):
+            value=scene(box(height=.81),box(x=1.25,near=distance),box(x=-1.25))
+            self.assertEqual(decision(value)[0],'up')
+        value=scene(box(height=.81),box(x=1.25,near=20),box(x=-1.25))
+        self.assertEqual(decision(value)[0],'left')
 
     def test_adjacent_oncoming_car_is_not_a_clear_static_lane(self):
         vehicle = box(height=.94, near=20, x=1.25)

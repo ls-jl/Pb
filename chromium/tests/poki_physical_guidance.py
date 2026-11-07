@@ -236,12 +236,6 @@ def decision(scene):
     if not current or current[0]['near'] > max(12, current[0]['closing']*1.2):
         return None
     nearest = current[0]
-    # Never jump blindly at a high flat front or an unclassified mesh.
-    if nearest['kind'] == 'box' and not airborne:
-        if '_under_' in nearest['name']:
-            return ('down', nearest['name'], nearest['near']) if nearest['near'] <= max(5, nearest['closing']*.65) else None
-        if nearest['height'] < 1.3 and can_jump:
-            return ('up', nearest['name'], nearest['near']) if nearest['near'] <= max(5, nearest['closing']*.65) else None
     candidates = []
     for lane in (-1.25, 0, 1.25):
         if not .8 < abs(lane-x) < 1.7:
@@ -256,6 +250,14 @@ def decision(scene):
     if candidates:
         _, lane = max(candidates)
         return ('left' if lane > x else 'right', nearest['name'], nearest['near'])
+    # The observed low-car failures began with an avoidable jump while a
+    # clear lane existed. Use timed vertical gestures only when neither
+    # adjacent route is proven clear; tutorial cues remain authoritative.
+    if nearest['kind'] == 'box' and not airborne:
+        if '_under_' in nearest['name']:
+            return ('down', nearest['name'], nearest['near']) if nearest['near'] <= max(5, nearest['closing']*.65) else None
+        if nearest['height'] < 1.3 and can_jump:
+            return ('up', nearest['name'], nearest['near']) if nearest['near'] <= max(5, nearest['closing']*.65) else None
     return None
 
 
