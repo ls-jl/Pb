@@ -12,7 +12,9 @@ from memory_trace import read_trace_stream
 
 CATEGORIES = ('v8', 'disabled-by-default-v8.compile')
 GC = frozenset(('V8.GCScavenger', 'V8.GCMinorMS', 'V8.GCFinalizeMCReduceMemory',
-    'V8.GCFinalizeMCMeasureMemory', 'V8.GCFinalizeMC', 'V8.GCCompactor'))
+    'V8.GCFinalizeMCMeasureMemory', 'V8.GCFinalizeMC', 'V8.GCCompactor',
+    'MinorGC', 'MajorGC', 'V8.GCIncrementalMarking', 'V8.GCIncrementalMarkingStart'))
+PRESSURE = frozenset(('V8.CheckMemoryPressure', 'V8.MemoryPressureNotification'))
 COMPILE = frozenset(('V8.Compile', 'V8.CompileEval', 'V8.CompileCode', 'V8.CompileCodeBackground',
     'V8.CompileDeserialize', 'V8.OptimizeNonConcurrent', 'V8.OptimizeConcurrentPrepare',
     'V8.OptimizeCode', 'V8.OptimizeConcurrentDispose', 'V8.OptimizeConcurrentFinalize',
@@ -62,7 +64,7 @@ def sanitize(raw, session, renderer_pid):
         name = event.get('name')
         categories = event.get('cat', '')
         assert type(categories) is str
-        allowed = type(name) is str and name in GC | COMPILE and bool(set(categories.split(',')) & set(CATEGORIES))
+        allowed = type(name) is str and name in GC | COMPILE | PRESSURE and bool(set(categories.split(',')) & set(CATEGORIES))
         if phase == 'B':
             stack = stacks.setdefault(key, []); assert len(stack) < 512
             stack.append((name if allowed else None, stamp))
@@ -86,7 +88,8 @@ def sanitize(raw, session, renderer_pid):
     # boundary scopes stay counted as unknown, never as a zero-duration GC.
     contained = [row for row in scopes if markers['begin'] <= row['begin_us'] <= row['end_us'] <= markers['end']]
     assert len(contained) <= 50000
-    return dict(version=1, session=session, renderer_pid=renderer_pid, markers_us=markers,
+    return dict(version=2, session=session, renderer_pid=renderer_pid, markers_us=markers,
+        retained_scope_names=sorted(GC | COMPILE | PRESSURE),
         scopes=sorted(contained, key=lambda r: (r['begin_us'], r['tid'], r['end_us'])),
         unmatched_boundary_events=unmatched, boundary_scopes_excluded=len(scopes)-len(contained),
         discarded_events=discarded, raw_bytes=len(raw), raw_sha256=hashlib.sha256(raw).hexdigest(),
@@ -95,7 +98,7 @@ def sanitize(raw, session, renderer_pid):
 
 def summarize(value):
     groups = {}
-    for label, names in (('gc', GC), ('compile', COMPILE)):
+    for label, names in (('gc', GC), ('compile', COMPILE), ('pressure', PRESSURE)):
         selected = [row for row in value['scopes'] if row['name'] in names]
         by_thread = {}
         for tid in sorted({row['tid'] for row in selected}):
@@ -109,6 +112,26 @@ def summarize(value):
         'Whitelisted complete V8 scopes only; absent events are not proof that no related work occurred.',
         'Nested scopes are unioned per thread. GC/compile groups and parallel thread wall times are not additive CPU time.',
         'Timing diagnostics can perturb compilation/GC and are excluded from performance acceptance.'])
+
+
+def overlap_bounds(scopes, gap_ns, offset_ns):
+    """Exact min/max union overlap under one bounded constant clock offset."""
+    assert len(gap_ns) == len(offset_ns) == 2
+    begin, end = gap_ns; low, high = offset_ns
+    assert number(begin) < number(end) and number(low, -float('inf')) <= number(high, -float('inf'))
+    spans = sorted((number(r['begin_us'])*1000, number(r['end_us'])*1000) for r in scopes)
+    merged = []
+    for a, b in spans:
+        assert a <= b
+        if merged and a <= merged[-1][1]: merged[-1][1] = max(merged[-1][1], b)
+        else: merged.append([a,b])
+    # The overlap of a translated interval union changes slope only when one
+    # of its edges crosses a gap edge. Do not add independent per-scope bounds.
+    points = {low,high}
+    for a,b in merged:
+        points.update(v for v in (begin-a,begin-b,end-a,end-b) if low <= v <= high)
+    values = [sum(max(0,min(end,b+v)-max(begin,a+v)) for a,b in merged) for v in points]
+    return dict(min_ns=min(values),max_ns=max(values),clock_offset_ns=[low,high])
 
 
 class PokiV8Trace:

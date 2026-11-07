@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from poki_v8_trace import CATEGORIES, PokiV8Trace, sanitize, summarize
+from poki_v8_trace import CATEGORIES, PokiV8Trace, overlap_bounds, sanitize, summarize
 
 SESSION='a'*32
 
@@ -61,6 +61,27 @@ class V8TraceTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError,'Mismatched'):
             sanitize(self.raw([dict(self.event(),ph='B'),
                 dict(self.event(),ph='E',name='V8.CompileCode',ts=500)]),SESSION,42)
+
+    def test_outer_gc_incremental_and_pressure_scopes_are_retained_without_enabling_more_categories(self):
+        names=('MajorGC','MinorGC','V8.GCIncrementalMarking','V8.GCIncrementalMarkingStart',
+            'V8.CheckMemoryPressure','V8.MemoryPressureNotification')
+        value=sanitize(self.raw([dict(self.event(),name=name,cat='devtools.timeline,v8') for name in names]),SESSION,42)
+        self.assertEqual({r['name'] for r in value['scopes']},set(names))
+        self.assertEqual(value['version'],2)
+        self.assertTrue(set(names)<=set(value['retained_scope_names']))
+        self.assertEqual(summarize(value)['groups']['pressure']['scopes'],2)
+
+    def test_clock_uncertainty_and_nested_intervals_use_union_not_sum_or_nearest_offset(self):
+        spans=[dict(begin_us=10,end_us=30),dict(begin_us=20,end_us=40)]
+        result=overlap_bounds(spans,[20_000,50_000],[-10_000,20_000])
+        self.assertEqual((result['min_ns'],result['max_ns']),(10000,30000))
+        self.assertEqual(overlap_bounds([], [1,2],[-3,3])['max_ns'],0)
+        # A peak can occur inside, not at either clock-offset endpoint.
+        result=overlap_bounds([dict(begin_us=0,end_us=10)],[20_000,30_000],[0,40_000])
+        self.assertEqual((result['min_ns'],result['max_ns']),(0,10000))
+        for span,gap,offset in (([dict(begin_us=20,end_us=10)],[1,2],[0,1]),
+                                 ([],[2,1],[0,1]),([],[1,2],[float('nan'),1])):
+            with self.assertRaises(AssertionError):overlap_bounds(span,gap,offset)
 
     def make(self,path,*,clock=None):
         browser=Mock(); browser.call.return_value=dict(categories=list(CATEGORIES))
