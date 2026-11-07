@@ -133,3 +133,66 @@ Detailed private build/trial/recovery evidence is under
 `/srv/chromium-build/chromium-pen/acceptance/poki-native-owner-20261108/`.
 The corrected source still needs its fresh native-owner trial and matched
 real-game performance/memory windows. g13 remains the default.
+
+## Corrected Integrated Y02 Result
+
+The corrected, source-bound v3 cohort passed its short native-owner trial on
+Y02. No external heap-loading actor was used. Native supervision created and
+owned the allocator, then the three GPU modules, and presented the real browser.
+The recorded renderer was ARM Mali-G52 g29p1 through ANGLE; Mali mappings were
+limited to GPU and Weston processes, with the conservative sync preset verified.
+
+The deterministic mixed WebGL/Canvas workload is capped at 30 updates/s. It ran
+for 20.003 seconds, with these **local fixture**, not game, observations:
+
+| Observation | Result |
+| --- | --- |
+| JavaScript updates | 30.046/s |
+| JavaScript interval P95 | 33.700 ms |
+| Completed KMS commits | 576 over 19.194 s |
+| KMS commit rate | 30.009/s |
+| KMS interval P95 / P99 | 33.694 / 50.359 ms |
+| Post-window WebGL known-pixel error | 0 |
+
+This does not provide matched real-game or total-memory acceptance. In
+particular, the observed allocator charge (4,284,416 bytes at initial readiness)
+is not Chromium total PSS, peak memory, or all GPU allocation.
+
+On Home exit, both ownership journals reached `complete`, no owned module or
+heap node/parent remained, the owned plane was disabled, and consumer processes
+and the CDP forward were gone. The combined GPU/heap observer proved resource
+identity restoration, continuous kernel-log coverage with no new faults, and
+unchanged boot/taint. Original user-data hashes matched. A current-source ordinary
+g13 package was restored and Y02 was verified asleep; other devices were untouched.
+
+The source-only checkpoint and the integrated working-tree artifact remain
+distinct: the full frozen source inventory, compiler/dependency bindings and
+package qualification are in the private `build-inputs-v3.json` evidence. The
+scoped commits do not claim to capture every earlier uncommitted build/migration
+change in this repository.
+
+Evidence under the private acceptance root:
+
+- `native-trial-result-v3.json`, SHA256
+  `58b588352603868cb731461dbb82f0e1716d4cad78b51236e121d9b869e80e22`.
+- `build-inputs-v3.json`, SHA256
+  `3b58936a174d533e10c5d65302ef885525ed59f4e4a72806284e11b9a662bd7e`.
+- `packages-v3/ordinary/miniapp-x4bqwe54/8001779591038450.1_0_7.amr`, SHA256
+  `682fce41a0325a5aeab13b8fed8e90bd1120849f0248b7d207743585c51f4195`.
+- `packages-v3/g13/miniapp-dq9lsool/8001779591038450.1_0_7.amr`, SHA256
+  `5041b4b843575d188f510380e6acfcf859d6f003df9db8183e91414b723c1bc8`.
+- `packages-v3/g29/miniapp-92g0dylw/8001779591038450.1_0_7.amr`, SHA256
+  `3bf065960a6ae4bdcc57b8fa5eb5aa8e7a5cc5affe5f1386e99e571dfc09507b`.
+
+The allocator's preferred sources are now delivered as a deterministic
+`SOURCE.tar.gz`, preserving all five original filenames and bytes, alongside
+unaltered kernel license texts and the compile receipt. Nine input/admission
+tests pass, including archive reproduction, and the global runtime ban on loose
+SDK/development files was not relaxed.
+
+Next use these qualified v3 g13/g29 envelopes for actual game sampling, not the
+retired external-lease envelopes. Test/controller-only changes do not require
+another engine rebuild; production edits still require fresh qualification.
+Remaining work is valid matched gameplay windows, memory comparison, physical
+input correlation and the original promotion thresholds. No driver default,
+main merge, push or release was performed.
