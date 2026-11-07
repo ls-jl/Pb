@@ -2500,3 +2500,87 @@ census found no owned browser/Weston/supervisor/installer, browser GPU/heap
 modules or forwarding; backlight state4. Y07 and Orange were not operated.
 Matched complete actual-game windows, equivalent-state game memory and final
 promotion remain pending. The optimization goal stays active.
+
+## Bounded Task/Pressure Capture On Y02
+
+`7b7bb9a` adds a standalone, read-only native sampler and strict host decoder.
+It checks the browser session and each selected executable/PID/birth before and
+after observations, with fixed storage, a finite deadline, no catch-up IO burst
+and no per-sample output. It never uses ptrace, signals a peer or reads webpage
+text. Main threads and initially discovered Compositor/VizCompositorTh threads
+are explicit; other and later-created threads remain unknown. Signals cancel
+the collector, not the target. Missing kernel counters remain null.
+
+A further real C fixture deliberately burns CPU on a worker while its main
+thread sleeps. It reproduced an accounting error in the initial diagnostic:
+process stat totals were being reused as main-thread counters. `a27ce09` fixes
+this by reading task/TID/stat even when TID equals PID. Protocol2 rejects old
+protocol1 rather than silently reinterpreting those fields. Six focused tests
+exercise the actual CLI/parsers under ASan/UBSan, session replacement, owner
+exit, cancellation, invalid identities and distinct process/thread CPU.
+
+The first hardware pilot, g29-task01, used protocol1 at100ms and consumed
+21.69ms collector CPU over1.002s, exceeding the predeclared2% single-core budget.
+It stopped before the longer capture, restored ordinary g13 and retained its
+failure evidence. Its main-thread count column is invalid for thread
+attribution; it is not a performance or successful diagnosis window.
+
+g29-task02 uses corrected protocol2 at200ms. The2s pilot passed the same CPU
+ratio budget. The45s capture retained225 samples, zero missed deadlines,
+421.68ms collector CPU (0.937% of one core), a4.34ms maximum individual read
+interval and1,353,600 bytes of fixed sample storage. CPU excludes final JSON
+serialization and transport; the total controller remains instrumented.
+Source/binary hashes and frozen inputs are retained in the private receipts.
+
+### Phase Matters To The Diagnosis
+
+The largest completed KMS intervals during the capture were1377.15,1293.26 and
+990.82ms. All preceded the first observed tutorial-complete active segment;
+they must not be presented as steady-gameplay FPS. In a1.600s proc bracket
+around the largest interval, Renderer process CPU was160.0% of one core and
+its main thread88.8%, with151/80 process/main major faults. The main thread was
+observed runnable in all nine bracket samples. GPU process CPU was8.13%, GPU
+main3.75%, and Weston was mostly in epoll. This is consistent with an upstream
+Renderer bottleneck in this instrumented cold phase, not proof of a particular
+GC, compile, IO or driver cause; low GPU-process CPU is not hardware utilization.
+
+After tutorial completion, all130 recorded scene observations remained in
+bound mode2 with foreground/focus and the known menus inactive. Using all
+physical-input and capture clock bounds gives98.98ms host/native alignment
+uncertainty. Intervals wholly inside that observed active segment have maxima
+167.93,151.20 and151.18ms. The longest's approximately400ms proc bracket has
+Renderer main85.0% single-core CPU and no main-thread major fault, GPU process
+32.5%, and Weston2.5%. Brackets extend beyond the exact gap and sparse runnable
+states do not identify executed code. These shorter warm stalls remain real
+diagnostic work, not an accepted improvement or evidence that warm play is fixed.
+
+Y02 does not expose memory PSI or task schedstat. Its vmstat interface omits
+the requested swap/major-fault counters; these data stayed null, never zero.
+MemAvailable reached77344kB during the whole capture, which does not by itself
+establish memory pressure as the cause. There is no same-state cross-driver
+memory acceptance. The diagnostic stopped at45s with27.758s admitted active
+duration; it deliberately cannot satisfy the60s performance gate. It delivered
+five up, three down, four left and four right gestures, not just lane changes.
+
+The private phase-qualified report is
+`poki-bound-phase-20261108/g29-task02/phase-qualified-task-report.json`, SHA256
+`70f36eb5b3234d339063274d76661e9a399011172d6dafcd5ff8d0c7f57c770b`.
+It verifies frozen sources and cleanup, separates cold/active evidence and
+keeps performance/promotion acceptance false. The earlier unqualified
+correlation report is preserved, not rewritten into a new historical result.
+
+Next use a bounded Renderer GC/compilation or CPU attribution diagnostic to
+identify the runnable work, separately from no-trace performance windows.
+Keep cold/tutorial, loaded gameplay and observation overhead separate. Do not
+infer that barriers can be removed from these proc samples, or repeat the
+same failed collector configuration without changing its inputs.
+
+The92 Poki,23 performance-check, three existing fault-counter and six new
+native diagnostic tests pass. Only diagnostic helpers were compiled/ABI
+checked; no engine, platform or AMR was rebuilt. Qualified artifacts and normal
+rollback were reused after their current-source gates. Both trials restored
+ordinary g13, preserved user-data hashes, released owned modules/planes and
+retained kernel-log continuity without new faults. Final independent Y02
+census shows no owned browser/Weston/supervisor/GPU owner or forwarding,
+no browser GPU/heap modules and backlight4. Y07 and Orange were not operated.
+No full release matrix, main merge, push or release. Goal remains active.
