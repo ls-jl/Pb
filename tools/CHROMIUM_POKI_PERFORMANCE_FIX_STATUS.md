@@ -2588,3 +2588,95 @@ retained kernel-log continuity without new faults. Final independent Y02
 census shows no owned browser/Weston/supervisor/GPU owner or forwarding,
 no browser GPU/heap modules and backlight4. Y07 and Orange were not operated.
 No full release matrix, main merge, push or release. Goal remains active.
+
+## Short Source-Bound V8 Attribution
+
+`fa1dbee` adds explicit short GC/compilation tracing using the fixed engine's
+existing categories, not a new engine patch or runtime flag. `7028187` rejects
+mismatched begin/end scopes. `31fd629` adds outer/incremental GC and pressure
+scopes and exact union-overlap bounds under one uncertain constant clock offset.
+Only `v8` and `disabled-by-default-v8.compile` are enabled, with a2048KiB buffer,
+argument filtering, no stack sampling, no systrace and no MemoryInfra dump.
+Only bounded whitelisted Renderer scopes and explicit clock markers are saved;
+raw trace bytes, event args, URLs and script bodies are discarded before storage.
+Version2 records its exact whitelist so absent historical fields cannot be
+mistaken for measured zero work.
+
+Seven focused tests cover privacy filtering, nested/parallel scopes, malformed
+and incomplete records, identity/deadline/stream failures, clock alignment and
+overlap extrema inside (not just at the ends of) the clock-uncertainty range.
+Timing scopes are unioned per thread; group or parallel wall times must not be
+added and described as exclusive CPU.
+
+### Two Y02 Captures, Not A Performance A/B
+
+Both captures reuse the same qualified native-policy g29 envelope and bound
+phase observer. Each has one physical-control attempt, a20s requested V8 trace
+and a45s finite proc observer. No new engine, platform, driver or package was
+generated. They are explicitly excluded from game-performance admission.
+
+| Diagnostic | First whitelist | Expanded whitelist |
+| --- | ---: | ---: |
+| Actual marker interval |20.465s |20.475s |
+| Retained main GC scope union |864.183ms |1717.524ms |
+| Retained main compile scope union |373.611ms |355.796ms |
+| Largest individual retained main GC scope |74.354ms |100.692ms |
+| Native/trace clock uncertainty |237.23ms |63.34ms |
+| Longest fully trace-covered KMS interval |1780.13ms |1309.98ms |
+
+The first capture does not retain outer/incremental GC and cannot be compared
+numerically to the second as a GC improvement/regression. Its raw bytes were
+not kept, so missing events cannot be recovered. The second keeps MinorGC,
+MajorGC, incremental marking, and the selected pressure-notification/check
+scopes without enabling an additional category. It observes97 scavenges and
+four memory-reducing major finalizations. No selected pressure scope is retained;
+that is not proof of no pressure outside the captured scopes/window.
+
+For the second capture's1309.98ms completed KMS gap, clock-bounded overlap of
+all retained main GC/compile/pressure scopes is197.69--208.64ms. Around that gap,
+the approximately1.600s proc bracket shows Renderer main89.55% single-core CPU
+and60 major faults. Thus most of this gap is outside the retained scope union;
+it is NOT justified to label the whole pause GC, compilation, swap or Mali.
+Other V8/native/game/observer work and diagnostic effects remain unaccounted.
+These large gaps remain cold/tutorial evidence, not accepted steady-game P95.
+
+The proc collector uses about0.96%/1.01% of one core over the two captures;
+maximum individual read intervals are32.90/50.49ms, with zero skipped deadlines.
+Do not silently carry over the earlier4.34ms read maximum or claim all observers
+are latency-free. Tracing/exports and the existing controller have additional
+unmeasured cost. Trace-thread IDs beyond the bound Renderer main are not
+independently kernel-birth-validated.
+
+The physical attempts end in actual collision with only24.174s and7.521s
+admitted active duration. Neither supplies the matched60s FPS/P95/memory gate.
+The private report `poki-bound-phase-20261108/v8-correlated-report.json`, SHA256
+`778ea518a74711d7bb69a7bc66e4bb368c9b72c5137eb82c337745f6a06731ee`,
+verifies the frozen source copies, versioned retained scopes, package/session
+identity and cleanup. Performance and promotion acceptance remain false.
+
+### Rejected Controller Candidate And Next Evidence
+
+One source-only multi-step route candidate passed simplified fixtures but
+failed all retained actual g29-v8scope01 failure-geometry rows: another nearer
+center-lane box was missing from the simplified fixture. The candidate and its
+test are archived privately in `rejected-multistep01`, not adopted or installed;
+repository physical guidance is unchanged. This is a test-controller route
+failure, not proof of missing final touch or a browser fix. Do not extrapolate
+an earlier player position and call it an observed safe entry.
+
+Future private controllers retain60 rather than20 of the already-returned
+geometry observations in a bounded host-only deque, to capture the missing
+lead-in. This adds no Renderer query or per-sample file IO and has no new
+hardware validation. Before more autonomous FPS attempts, use that evidence
+to qualify an earlier route. Further identical GC traces alone will not select
+an optimization: bound the remaining Renderer CPU work to actual game/Wasm,
+native work and the observer, then test only a supported candidate.
+
+Final99 Poki tests and23 performance-check tests pass; these include the seven
+new attribution tests, not the rejected route fixtures. No full matrix ran.
+Both Y02 captures preserved user-data hashes, restored ordinary g13, released
+owned processes/planes/modules and kept kernel-log continuity without new
+faults. Independent census confirms no owned browser/Weston/supervisor/GPU
+owner, no forwarding, no browser GPU/heap modules and backlight4. Y07/Orange
+were not operated. All new source changes are committed on dev; no merge,
+push, release or default-policy promotion. Goal remains active.
