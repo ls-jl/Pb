@@ -2172,3 +2172,50 @@ g13 envelope and matched original user-data hashes. Final Y02 census found no
 browser, supervisor, Weston, owner or installer process, no browser GPU/heap
 modules or forwards, and backlight asleep. Y07/Orange were not operated. Full
 game performance, pixel correctness and promotion remain unachieved; goal active.
+
+## Measured Gesture Reach And Phase Admission Audit
+
+The next source batches are committed on `dev`: `72fdc30` calibrates lateral
+reach from positively observed physical gesture responses, and `78b0d65` uses
+explicit collider duckability and separately acknowledged duck responses.
+Unknown response distance is not a zero-cost lane change. Late side-ramp
+entries remain hazards; source fixtures do not certify the new route planner
+as a completed device performance fix.
+
+The private `poki-lateral-entry-20261108` pair used the frozen `72fdc30`
+controller, before the duck-route change. All51 directional commands had
+complete trusted contacts. The longest strict admitted fragments were32.192s
+for g13 and35.071s for native-policy g29; neither provides a valid60s window.
+The replay report SHA256 is
+`a19411d2af1a452fd13bc8b326e7f25cac85f3f36e33d6fc83bd54e62b6f5bd5`.
+Its counterfactual duck-route replay is host evidence only, not new gameplay,
+survival, FPS, P95 or memory acceptance. No driver has been promoted.
+
+The numeric phase admission itself needs independent verification: historical
+observations contain flight state3 followed by normal running, while existing
+strict performance windows accept only2. Do not retrospectively join rejected
+fragments or treat every transition to10 as proved death. Admission remains
+unchanged until actual phase, visibility, pause and ownership conditions are
+verified together.
+
+`a3c1363` and `7a9128a` add a bounded, read-only phase-query diagnostic. It parses
+the two named query bodies in a host AST whitelist without executing them.
+Only hashes, numeric/boolean observations and proof metadata persist, not the
+function bodies. Explicit enable guards produce conditional truth tables,
+never an assumed-true unconditional admission mask. Unsupported expressions
+fail closed, including in otherwise unreachable branches.
+
+Both Y02 `poki-phase-model-20261108` probes completed and restored the ordinary
+g13 package. Query02 still reports `unsupported_expression`, specifically a
+`MemberExpression` in `getIsAliveAndActive`; the public enable guards do not
+explain the actual remaining dependency. This is a failed semantic proof,
+not evidence of a GPU fault or permission to relax the60s gate. Preserve that
+result and identify the missing dependency before another changed-input probe.
+
+All69 focused `test_poki_*.py` tests pass. This batch required no engine build,
+release, full device matrix, push or main merge. The final read-only Y02 census
+found no browser/supervisor/Weston/owner/installer process, no browser GPU or
+heap modules, no ADB forwards, and backlight sleep state4. Trial records confirm
+unchanged original user data and restoration of the qualified ordinary package.
+Y07 and Orange were not operated. Actual matched game performance and driver
+promotion remain pending; the optimization goal is still active.
