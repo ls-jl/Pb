@@ -5,12 +5,43 @@ import subprocess
 import tempfile
 from pathlib import Path
 from unittest.mock import Mock,patch
-from native_performance_checks import summarize_commits,sampling_plan,memory_results,run_performance_checks
+from native_performance_checks import summarize_commits,sampling_plan,memory_results,run_performance_checks,SyncExperimentWindow
 from native_process_sample import parse_sample, stat_identity
 from miniapp_rotation_trial import performance_observation_directory,performance_fixture_inputs
 
 
 class PerformanceTests(unittest.TestCase):
+    def sync_owner(self):
+        return dict(session='1'*32,browser_pid=20,browser_birth='30',renderer='Mali-G52',
+            geometry=(936,236,270),engine_sha256='a'*64,driver_sha256='b'*64,context_generation=1)
+
+    def test_sync_window_requires_one_complete_active_identity_bound_interval(self):
+        owner=self.sync_owner();window=SyncExperimentWindow(owner)
+        for at in range(60):
+            self.assertFalse(window.observe(dict(owner=owner,visible=True,phase='active',at=at)))
+        self.assertTrue(window.observe(dict(owner=owner,visible=True,phase='active',at=60)))
+        self.assertEqual(window.result(),dict(accepted=True,reason='',samples=61,active_seconds=60))
+
+    def test_sync_window_never_resumes_after_hidden_loading_or_owner_change(self):
+        owner=self.sync_owner()
+        cases=[dict(visible=False),dict(phase='loading'),dict(phase='finished'),dict(phase='reconnecting'),
+            dict(owner=dict(owner,browser_birth='31')),dict(owner=dict(owner,context_generation=2)),
+            dict(at=float('nan')),dict(at=10),dict(at=True)]
+        for change in cases:
+            window=SyncExperimentWindow(owner)
+            window.observe(dict(owner=owner,visible=True,phase='active',at=0))
+            self.assertFalse(window.observe(dict(dict(owner=owner,visible=True,phase='active',at=1),**change)))
+            for at in range(2,100):
+                self.assertFalse(window.observe(dict(owner=owner,visible=True,phase='active',at=at)))
+            self.assertFalse(window.result()['accepted']);self.assertNotEqual(window.result()['reason'],'')
+
+    def test_sync_window_freezes_nested_owner_geometry(self):
+        owner=self.sync_owner();owner['geometry']=list(owner['geometry'])
+        window=SyncExperimentWindow(owner)
+        owner['geometry'][0]=280
+        self.assertFalse(window.observe(dict(owner=owner,visible=True,phase='active',at=0)))
+        self.assertEqual(window.result()['reason'],'owner_changed')
+
     def test_physical_runner_uses_real_gesture_helper_and_only_edge_memory(self):
         for size in ((960,222),(568,1130)):
             with self.subTest(size=size):self.physical_runner(size)

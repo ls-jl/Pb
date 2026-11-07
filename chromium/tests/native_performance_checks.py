@@ -1,5 +1,6 @@
 """Views/MiniApp active benchmark; RAF and KMS metrics remain distinct."""
 import math
+import copy
 import json
 from pathlib import Path
 import subprocess
@@ -7,6 +8,52 @@ import sys
 import statistics
 import time
 from native_process_sample import sample_processes
+
+
+class SyncExperimentWindow:
+    """One uninterrupted foreground workload, never a sum of short attempts."""
+    def __init__(self, owner, seconds=60):
+        required = {'session','browser_pid','browser_birth','renderer','geometry',
+                    'engine_sha256','driver_sha256','context_generation'}
+        if set(owner) != required or seconds not in (20,60):
+            raise ValueError('Incomplete sync-window owner or duration')
+        self.owner = copy.deepcopy(owner)
+        self.seconds = seconds
+        self.first = self.last = None
+        self.samples = 0
+        self.reason = ''
+        self.complete = False
+
+    def observe(self, sample):
+        if self.reason or self.complete:
+            return self.complete
+        reason = ''
+        at = sample.get('at')
+        if sample.get('owner') != self.owner:
+            reason = 'owner_changed'
+        elif sample.get('visible') is not True:
+            reason = 'not_foreground'
+        elif sample.get('phase') != 'active':
+            reason = 'phase_changed'
+        elif type(at) not in (int,float) or not math.isfinite(at):
+            reason = 'invalid_clock'
+        elif self.last is not None and (at <= self.last or at - self.last > 3):
+            reason = 'observation_gap'
+        if reason:
+            self.reason = reason
+            return False
+        if self.first is None:
+            self.first = at
+        self.last = at
+        self.samples += 1
+        self.complete = self.last - self.first >= self.seconds
+        return self.complete
+
+    def result(self):
+        return dict(accepted=self.complete and not self.reason,
+                    reason=self.reason or ('' if self.complete else 'insufficient_active_duration'),
+                    samples=self.samples,
+                    active_seconds=0 if self.first is None else self.last-self.first)
 
 
 def sampling_plan(policy,rounds,accelerated):

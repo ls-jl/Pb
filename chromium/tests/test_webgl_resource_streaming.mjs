@@ -10,13 +10,16 @@ const source = scripts[0][1];
 
 // This model executes the real fixture orchestration. It does not compile GLSL,
 // exercise a browser/driver, or establish hardware acceptance.
-function fixture(fault = '') {
+function fixture(fault = '', mode = 'verify') {
+  const streaming = mode !== 'verify';
   const state = {created:[],deleted:[],draws:[],reads:0,uploads:[],orphans:[],
-    programs:[],pointers:0,integerPointers:0,events:[],errorChecks:[],lost:false};
+    programs:[],pointers:0,integerPointers:0,events:[],errorChecks:[],lost:false,textureUpdates:[],invalidated:[]};
   const bindings = new Map(), bases = new Map(), textures = new Map();
   let currentProgram, vao, activeUnit = 0, pendingError = 0, now = 0;
   let viewport, scissor, scissorEnabled = false;
-  const framebuffer = new Uint8Array(32 * 32 * 4), listeners = {};
+  let framebuffer = new Uint8Array(32 * 32 * 4);
+  const listeners = {}, documentListeners = new Map(), frames = new Map();
+  let frameId = 0;
   const make = kind => {
     if (fault === 'create_' + kind) return null;
     const value = {kind,id:state.created.length}; state.created.push(value); return value;
@@ -26,6 +29,7 @@ function fixture(fault = '') {
     return [0,1,2,3].map(row => vector.reduce((sum,n,col) => sum + matrix[col * 4 + row] * n,0));
   }
   function draw(instances) {
+    if (streaming) return streamDraw(instances);
     assert.equal(state.reads,0,'No readback between application draws');
     assert.equal(state.errorChecks.length,1,'Only the setup getError may precede batch draws');
     assert.equal(state.draws.length < 128,true);
@@ -94,6 +98,33 @@ function fixture(fault = '') {
     if (fault === 'lost' && state.draws.length === 17) state.lost = true;
     if (fault === 'loss_event' && state.draws.length === 17) listeners.webglcontextlost();
     if (fault === 'timeout' && state.draws.length === 17) now = 5000;
+  }
+  function streamDraw(instances) {
+    const index = state.draws.length % 64;
+    assert.equal(instances,index % 2 ? 2 : 1);
+    assert.deepEqual(viewport,[(index % 8)*8,Math.floor(index/8)*8,8,8]);
+    assert.deepEqual(scissor,viewport);
+    const [position,boneIndex] = vao.attributes;
+    assert.equal(position.buffer,boneIndex.buffer);
+    assert.equal(boneIndex.integer,true);
+    const vertices = new DataView(position.buffer.data.buffer);
+    assert.deepEqual([0,1,2].map(i => vertices.getFloat32(i*12,true)),[-2,6,-2]);
+    assert.deepEqual([0,1,2].map(i => vertices.getFloat32(i*12+4,true)),[-2,-2,6]);
+    const bone = vertices.getUint32(8,true);
+    assert.ok([0,1,2].every(i => vertices.getUint32(i*12+8,true)===bone));
+    const view = new Float32Array(bases.get(0).data.buffer);
+    const material = new Float32Array(bases.get(1).data.buffer);
+    const uniforms = currentProgram.uniforms;
+    const bones = textures.get(uniforms.bones), morphs = textures.get(uniforms.morphs);
+    assert.ok([0,1,2].every(i => morphs.data[i*4]===morphs.data[0]));
+    let color = Array.from(material.slice(64,68));
+    if (currentProgram.alternate) [color[0],color[2]]=[color[2],color[0]];
+    color = color.map((n,i) => Math.round((n*uniforms.gain+uniforms.bias[i]+
+      [view[76],bones.data[bone*16+12],morphs.data[0],0][i])*255));
+    const [x,y,w,h] = viewport;
+    for(let j=y;j<y+h;++j) for(let i=x;i<x+w;++i) framebuffer.set(color,(j*64+i)*4);
+    state.draws.push({program:currentProgram.id,instances,viewport:[...viewport]});
+    state.events.push('draw');
   }
   const gl = {};
   const constants = ['VERTEX_SHADER','FRAGMENT_SHADER','COMPILE_STATUS','LINK_STATUS','ARRAY_BUFFER',
@@ -178,12 +209,35 @@ function fixture(fault = '') {
       assert.equal(data.length,width * height * 4);
       Object.assign(textures.get(activeUnit),{width,height,data:new Float32Array(data)});
     },
+    texSubImage2D(target,level,x,y,width,height,format,type,data) {
+      assert.deepEqual([target,level,x,y,format,type],[gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.FLOAT]);
+      const texture=textures.get(activeUnit);
+      assert.deepEqual([texture.width,texture.height],[width,height]);
+      if (fault !== 'stale_texture' || state.draws.length < 64) texture.data.set(data);
+      state.textureUpdates.push({unit:activeUnit,afterDraw:state.draws.length});
+    },
+    getExtension(name) {
+      assert.equal(name,'WEBGL_lose_context');
+      if(fault === 'no_restore') return null;
+      return {
+        loseContext() {
+          state.lost=true;
+          state.invalidated.push(...state.created.filter(value=>!state.deleted.includes(value)&&!state.invalidated.includes(value)));
+          listeners.webglcontextlost({preventDefault(){state.preventedLoss=true;}});
+        },
+        restoreContext() {
+          if(fault==='restore_timeout')return;
+          state.lost=false;listeners.webglcontextrestored();
+        },
+      };
+    },
     disable(capability) { if (capability === gl.SCISSOR_TEST) scissorEnabled = false; },
     enable(capability) { assert.equal(capability,gl.SCISSOR_TEST); scissorEnabled = true; },
     viewport(...value) { viewport = value; },scissor(...value) { scissor = value; },
     clearColor(...value) { assert.deepEqual(value,[0,0,0,1]); },
     clear(mask) {
       assert.equal(mask,gl.COLOR_BUFFER_BIT); assert.equal(scissorEnabled,false);
+      if(streaming)framebuffer=new Uint8Array(64*64*4);
       framebuffer.fill(0); for (let i = 3; i < framebuffer.length; i += 4) framebuffer[i] = 255;
       if (fault === 'setup_error') pendingError = gl.INVALID_OPERATION;
     },
@@ -194,6 +248,12 @@ function fixture(fault = '') {
       assert.deepEqual([mode,count,type,offset,instances],[gl.TRIANGLES,3,gl.UNSIGNED_SHORT,0,2]); draw(instances);
     },
     readPixels(x,y,width,height,format,type,pixels) {
+      if(streaming) {
+        assert.deepEqual([x,y,width,height,format,type],[0,0,64,64,gl.RGBA,gl.UNSIGNED_BYTE]);
+        ++state.reads;pixels.set(framebuffer);
+        if(fault==='wrong_pixel')pixels[0]^=255;
+        return;
+      }
       assert.deepEqual([x,y,width,height,format,type],[0,0,32,32,gl.RGBA,gl.UNSIGNED_BYTE]);
       assert.equal(state.draws.length,128); assert.equal(state.reads,0);
       ++state.reads; state.events.push('read'); pixels.set(framebuffer);
@@ -210,11 +270,13 @@ function fixture(fault = '') {
   });
   for (const kind of ['Shader','Program','VertexArray','Buffer','Texture']) gl['delete' + kind] = value => {
     assert.equal(value.kind,kind); assert.ok(!state.deleted.includes(value));
+    assert.ok(!state.invalidated.includes(value),'Old-context objects must not be deleted against the restored context');
     state.deleted.push(value);
     if (fault === 'cleanup_throw' && state.deleted.length === 1) throw Error('injected_delete');
     if (fault === 'cleanup_error') pendingError = gl.INVALID_OPERATION;
   };
   const result = {}, canvas = {
+    style:{},
     width:fault === 'canvas_size' ? 31 : 32,height:32,
     addEventListener(name,callback) { listeners[name] = callback; },
     getContext(name,options) {
@@ -226,11 +288,24 @@ function fixture(fault = '') {
       return fault === 'unsupported' ? null : gl;
     },
   };
-  const sandbox = {document:{getElementById:id => id === 'result' ? result : canvas},
-    performance:{now:() => now}};
+  const document = {hidden:false,body:{style:{}},getElementById:id => id === 'result' ? result : canvas,
+    addEventListener:(name,callback)=>documentListeners.set(name,callback),
+    removeEventListener:(name,callback)=>{if(documentListeners.get(name)===callback)documentListeners.delete(name);}};
+  const sandbox = {document,performance:{now:() => now},URLSearchParams,
+    location:{search:'?mode='+mode},innerWidth:64,innerHeight:64,
+    setTimeout,clearTimeout,
+    requestAnimationFrame:callback=>{frames.set(++frameId,callback);return frameId;},
+    cancelAnimationFrame:id=>frames.delete(id)};
   sandbox.window = sandbox;
-  vm.runInNewContext(source,sandbox,{timeout:1000});
-  return {probe:sandbox.__penResourceProbe,state,result,listeners,bindings,bases,textures};
+  const completion=vm.runInNewContext(source,sandbox,{timeout:1000});
+  return {probe:sandbox.__penResourceProbe,state,result,listeners,bindings,bases,textures,sandbox,completion,
+    async step(delta=16) {
+      await Promise.resolve(); now+=delta;
+      const first=frames.entries().next();
+      if(!first.done){const[id,callback]=first.value;frames.delete(id);callback(now);}
+      await Promise.resolve();await Promise.resolve();
+    },
+    hide(){document.hidden=true;documentListeners.get('visibilitychange')?.();}};
 }
 
 function published(run, expected) {
@@ -327,4 +402,44 @@ test('standalone original shaders retain WebGL2 semantics and have no premature 
   assert.match(source,/vertexAttribIPointer\(1,1,gl.UNSIGNED_INT,12,8\)/);
   assert.match(source,/texelFetch\(bones/); assert.match(source,/texelFetch\(morphs/);
   assert.match(source,/layout\(std140\) uniform View/); assert.match(source,/layout\(std140\) uniform Material/);
+});
+
+test('continuous actual fixture: texture/UBO generations, known pixels, rebuild and context restore',async()=>{
+  const run=fixture('','stream-verify');
+  assert.equal(run.probe.phase,'ready');assert.equal(run.sandbox.startResourceProbe(),true);
+  assert.equal(run.sandbox.startResourceProbe(),false);
+  for(let i=0;i<20&&!run.probe.done;++i){await run.step();if(run.probe.phase==='restoring')await new Promise(resolve=>setTimeout(resolve,40));}
+  await run.completion;
+  assert.equal(run.probe.status,'passed',run.probe.error);
+  assert.equal(run.probe.frame,8);assert.equal(run.probe.restores,1);
+  assert.equal(run.probe.contextGeneration,2);assert.ok(run.probe.resourceGeneration>=4);
+  assert.equal(run.probe.pixelsVerified,8*64*64);assert.equal(run.state.reads,8);
+  assert.equal(run.probe.draws,8*64);assert.equal(run.state.textureUpdates.length,8*65);
+  assert.equal(run.state.deleted.length+run.state.invalidated.length,run.state.created.length);
+  assert.equal(run.probe.contextInvalidated,run.state.invalidated.length);
+});
+
+test('continuous performance mode submits without readback or forced context loss',async()=>{
+  const run=fixture('','stream-perf');
+  assert.equal(run.sandbox.startResourceProbe(),true);
+  for(let i=0;i<60&&!run.probe.done;++i)await run.step(400);
+  await run.completion;
+  assert.equal(run.probe.status,'passed',run.probe.error);assert.equal(run.state.reads,0);
+  assert.equal(run.probe.pixelsVerified,0);assert.equal(run.probe.restores,0);
+  assert.equal(run.probe.performance.readbackEnabled,false);
+  assert.ok(run.probe.performance.elapsedMs>=20000);assert.ok(run.probe.resourceGeneration>=2);
+  assert.equal(run.state.deleted.length,run.state.created.length);
+});
+
+test('continuous fixture rejects stale texture output, hidden pages and unavailable restore',async()=>{
+  for(const fault of ['stale_texture','wrong_pixel','no_restore','hidden']){
+    const run=fixture(fault,'stream-verify');assert.equal(run.sandbox.startResourceProbe(),true);
+    for(let i=0;i<12&&!run.probe.done;++i){
+      if(fault==='hidden'&&i===1)run.hide();
+      await run.step();
+    }
+    await run.completion;
+    assert.equal(run.probe.status,'failed',fault);assert.notEqual(run.probe.error,'',fault);
+    assert.equal(run.state.deleted.length+run.state.invalidated.length,run.state.created.length);
+  }
 });

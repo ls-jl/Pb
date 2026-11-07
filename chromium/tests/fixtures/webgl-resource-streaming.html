@@ -1,22 +1,31 @@
 <!doctype html>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Pen WebGL2 resource streaming regression</title>
 <style>body{font:12px monospace}canvas{width:256px;height:256px;image-rendering:pixelated}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>
 <canvas id="canvas" width="32" height="32"></canvas>
 <pre id="result"></pre>
 <script>
 'use strict';
-(() => {
+(async () => {
+  const query = typeof location === 'object' && typeof URLSearchParams === 'function'
+    ? new URLSearchParams(location.search) : null;
+  const mode = query && query.get('mode') || 'verify';
+  const duration = Number(query && query.get('duration') || 20000);
+  const streaming = mode === 'stream-verify' || mode === 'stream-perf';
   const probe = window.__penResourceProbe = {
     done:false,status:'running',passed:false,failed:false,unsupported:false,
-    draws:0,pixelsVerified:0,deleted:0,error:'',elapsedMs:0,
+    draws:0,pixelsVerified:0,deleted:0,error:'',elapsedMs:0,mode,
+    phase:'loading',frame:0,lastSubmittedFrame:null,contextGeneration:1,resourceGeneration:0,restores:0,contextInvalidated:0,
+    expectedCells:[],intervals:[],
   };
-  const started = performance.now();
-  const limitMs = 5000, drawLimit = 128, size = 32;
+  let started = performance.now();
+  const limitMs = streaming ? duration + 5000 : 5000;
+  const drawLimit = streaming ? 64 * 4096 : 128, size = 32;
   const palette = [[1,0,0,1],[0,1,0,1],[0,0,1,1],[1,1,0,1],
     [1,0,1,1],[0,1,1,1],[1,1,1,1]];
   const owned = [];
-  let gl, contextLost = false;
+  let gl, contextLost = false, expectedLoss = null;
   function publish() { document.getElementById('result').textContent = JSON.stringify(probe); }
   function status(value, error = '') {
     probe.status = value; probe.passed = value === 'passed';
@@ -52,6 +61,7 @@ precision highp float;
 precision highp int;
 layout(location=0) in vec2 position;
 layout(location=1) in uint boneIndex;
+${streaming ? 'flat out vec3 resourceMarker;' : ''}
 layout(std140) uniform View {
   vec4 viewPrefix[16];
   mat4 viewMatrix;
@@ -73,12 +83,14 @@ void main() {
   p.xy += vec2(float(gl_InstanceID) * 0.03125);
   gl_Position = viewMatrix * bone * p + padding
     + texelFetch(morphs,ivec2(gl_VertexID,0),0);
+  ${streaming ? 'resourceMarker = vec3(viewMatrix[3].x,bone[3].x,texelFetch(morphs,ivec2(gl_VertexID,0),0).x);' : ''}
 }`;
   function program(alternate) {
     const value = own('Program',gl.createProgram());
     gl.attachShader(value,shader(gl.VERTEX_SHADER,vertexSource));
     gl.attachShader(value,shader(gl.FRAGMENT_SHADER,`#version 300 es
 precision highp float;
+${streaming ? 'flat in vec3 resourceMarker;' : ''}
 layout(std140) uniform Material {
   vec4 materialPrefix[16];
   vec4 materialColor;
@@ -89,7 +101,7 @@ out vec4 outputColor;
 void main() {
   vec4 color = materialColor;
   for (int i=0;i<16;++i) color += materialPrefix[i];
-  outputColor = ${alternate ? 'color.bgra' : 'color'} * gain + bias;
+  outputColor = ${alternate ? 'color.bgra' : 'color'} * gain + bias${streaming ? ' + vec4(resourceMarker,0.0)' : ''};
 }`));
     gl.linkProgram(value);
     require(gl.getProgramParameter(value,gl.LINK_STATUS),'link:' + gl.getProgramInfoLog(value));
@@ -135,13 +147,181 @@ void main() {
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,width,height,0,gl.RGBA,gl.FLOAT,data);
+    return value;
+  }
+  function retire(value) {
+    const index = owned.findIndex(entry => entry[1] === value);
+    require(index >= 0,'retire_unowned');
+    const [kind] = owned.splice(index,1)[0];
+    gl['delete' + kind](value); ++probe.deleted;
+  }
+  async function stream(canvas) {
+    require(['stream-verify','stream-perf'].includes(mode),'mode');
+    require([20000,60000].includes(duration),'duration');
+    const width = innerWidth, height = innerHeight;
+    require(Number.isInteger(width) && Number.isInteger(height) &&
+      width >= 64 && height >= 64 && width <= 4096 && height <= 4096,'viewport');
+    canvas.width = width; canvas.height = height;
+    canvas.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;image-rendering:pixelated';
+    document.body.style.margin = '0'; document.getElementById('result').hidden = true;
+    probe.width = width; probe.height = height;
+    const identity = [1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
+    let programs, resources = [], vao, vertices, indices, view, material, bones, morphs;
+    const pixels = mode === 'stream-verify' ? new Uint8Array(width * height * 4) : null;
+    function allocate() {
+      gl.bindVertexArray(null);
+      for (const value of resources) retire(value);
+      resources = [];
+      vao = own('VertexArray',gl.createVertexArray()); gl.bindVertexArray(vao);
+      vertices = buffer(gl.ARRAY_BUFFER,36);
+      gl.vertexAttribPointer(0,2,gl.FLOAT,false,12,0); gl.enableVertexAttribArray(0);
+      gl.vertexAttribIPointer(1,1,gl.UNSIGNED_INT,12,8); gl.enableVertexAttribArray(1);
+      indices = buffer(gl.ELEMENT_ARRAY_BUFFER,6);
+      view = buffer(gl.UNIFORM_BUFFER,560); material = buffer(gl.UNIFORM_BUFFER,272);
+      gl.bindBufferBase(gl.UNIFORM_BUFFER,0,view); gl.bindBufferBase(gl.UNIFORM_BUFFER,1,material);
+      bones = texture(0,4,2,new Float32Array([...identity,...identity]));
+      morphs = texture(1,3,1,new Float32Array(12));
+      resources = [vao,vertices,indices,view,material,bones,morphs];
+      ++probe.resourceGeneration;
+    }
+    function initialize() {
+      programs = [program(false),program(true)];
+      resources = []; allocate();
+      gl.disable(gl.DITHER); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
+      gl.disable(gl.SCISSOR_TEST); gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.enable(gl.SCISSOR_TEST); healthy('stream_setup');
+    }
+    initialize();
+    probe.phase = 'ready'; publish();
+    await new Promise(resolve => {
+      let used = false;
+      window.startResourceProbe = () => {
+        if (used || document.hidden || probe.failed) return false;
+        used = true; started = performance.now(); probe.phase = 'active'; resolve(); return true;
+      };
+    });
+    const intervalLimit = 4096;
+    let previous = null, first = null;
+    while (true) {
+      const now = await new Promise((resolve,reject) => {
+        let frameId;
+        const completeFrame = (error,time) => {
+          clearTimeout(timer); cancelAnimationFrame(frameId);
+          document.removeEventListener('visibilitychange',hidden);
+          if (error) reject(Error(error)); else resolve(time);
+        };
+        const hidden = () => { if (document.hidden) completeFrame('page_hidden'); };
+        const timer = setTimeout(() => completeFrame('frame_timeout'),2500);
+        document.addEventListener('visibilitychange',hidden);
+        frameId = requestAnimationFrame(time => completeFrame('',time));
+      });
+      active('stream_frame'); require(!document.hidden,'page_hidden');
+      require(canvas.width === width && canvas.height === height &&
+        innerWidth === width && innerHeight === height,'geometry_changed');
+      if (first === null) first = now;
+      if (previous !== null && probe.intervals.length < intervalLimit) probe.intervals.push(now - previous);
+      previous = now;
+      const frame = probe.frame;
+      if (frame && frame % (mode === 'stream-verify' ? 2 : 30) === 0) allocate();
+      const boneData = new Float32Array([...identity,...identity]);
+      boneData[12] = (frame % 3) / 32; boneData[28] = ((frame + 1) % 3) / 32;
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,bones);
+      gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,4,2,gl.RGBA,gl.FLOAT,boneData);
+      const expected = [];
+      for (let draw = 0; draw < 64; ++draw) {
+        const entry = programs[draw % 2], bone = (frame + draw) % 2;
+        const base = draw < 16 ? [(frame >>> draw & 1) * .5,0,0,1]
+          : draw < 32 ? [0,(1 - (frame >>> (draw - 16) & 1)) * .5,0,1]
+          : palette[(frame + draw) % palette.length].map((n,i) => i === 3 ? n : n * .5);
+        const vertexBytes = new ArrayBuffer(36), data = new DataView(vertexBytes);
+        const positions = [-2,-2,6,-2,-2,6];
+        for (let i = 0; i < 3; ++i) {
+          data.setFloat32(i*12,positions[i*2],true); data.setFloat32(i*12+4,positions[i*2+1],true);
+          data.setUint32(i*12+8,bone,true);
+        }
+        const marker = (frame + draw) % 3 / 32;
+        const viewData = new Float32Array(140), materialData = new Float32Array(68);
+        viewData.set(identity,64); viewData[76] = marker; viewData.set([1,1],136);
+        materialData.set(base,64);
+        const morphData = new Float32Array(12);
+        for (let i = 0; i < 3; ++i) morphData[i*4] = marker;
+        gl.activeTexture(gl.TEXTURE0+1); gl.bindTexture(gl.TEXTURE_2D,morphs);
+        gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,3,1,gl.RGBA,gl.FLOAT,morphData);
+        const orphan = (frame + draw) % 2 === 0;
+        upload(gl.ARRAY_BUFFER,vertices,new Uint8Array(vertexBytes),orphan);
+        upload(gl.ELEMENT_ARRAY_BUFFER,indices,new Uint16Array([0,1,2]),orphan);
+        upload(gl.UNIFORM_BUFFER,view,viewData,orphan);
+        upload(gl.UNIFORM_BUFFER,material,materialData,orphan);
+        gl.useProgram(entry.value); gl.uniform1i(entry.uniforms.bones,0); gl.uniform1i(entry.uniforms.morphs,1);
+        gl.uniform2f(entry.uniforms.shift,0,0); gl.uniform1f(entry.uniforms.gain,1); gl.uniform4f(entry.uniforms.bias,0,0,0,0);
+        const x = Math.floor(draw % 8 * width / 8), y = Math.floor(Math.floor(draw / 8) * height / 8);
+        const w = Math.floor((draw % 8 + 1) * width / 8) - x;
+        const h = Math.floor((Math.floor(draw / 8) + 1) * height / 8) - y;
+        gl.viewport(x,y,w,h); gl.scissor(x,y,w,h);
+        if (draw % 2) gl.drawElementsInstanced(gl.TRIANGLES,3,gl.UNSIGNED_SHORT,0,2);
+        else gl.drawElements(gl.TRIANGLES,3,gl.UNSIGNED_SHORT,0);
+        ++probe.draws;
+        const color = draw % 2 ? [base[2],base[1],base[0],base[3]] : base;
+        const additions = [marker,boneData[bone*16+12],marker,0];
+        expected.push({x,y,width:w,height:h,rgba:color.map((n,i) => Math.round((n + additions[i])*255))});
+      }
+      probe.expectedCells = expected;
+      probe.lastSubmittedFrame = frame;
+      if (pixels) {
+        healthy('stream_batch');
+        gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,pixels); healthy('stream_readback');
+        for (const cell of expected)
+          for (let y = cell.y; y < cell.y + cell.height; ++y)
+            for (let x = cell.x; x < cell.x + cell.width; ++x)
+              for (let c = 0; c < 4; ++c)
+                require(Math.abs(pixels[(y*width+x)*4+c] - cell.rgba[c]) <= 2,
+                  'stream_pixel:frame_'+frame+'_cell_'+cell.x+'_'+cell.y+'_channel_'+c);
+        probe.pixelsVerified += width * height;
+      }
+      ++probe.frame;
+      if (mode === 'stream-verify' && probe.frame === 4) {
+        const extension = gl.getExtension('WEBGL_lose_context');
+        require(extension,'restore_extension_unavailable');
+        probe.phase = 'restoring'; publish();
+        await new Promise((resolve,reject) => {
+          const timer = setTimeout(() => { expectedLoss = null; reject(Error('restore_timeout')); },1500);
+          expectedLoss = {extension,resolve:() => { clearTimeout(timer); resolve(); }};
+          extension.loseContext();
+        });
+        // WebGL invalidates the old context's objects. Deleting those handles
+        // against the restored context can itself introduce INVALID_OPERATION.
+        probe.contextInvalidated += owned.length; owned.length = 0;
+        initialize(); ++probe.restores; ++probe.contextGeneration;
+        probe.phase = 'active';
+      }
+      if ((mode === 'stream-verify' && probe.frame === 8) || (mode === 'stream-perf' && now - first >= duration)) break;
+    }
+    healthy('stream_end');
+    const elapsed = previous - first;
+    const ordered = [...probe.intervals].sort((a,b) => a-b);
+    probe.performance = {elapsedMs:elapsed,submittedFrames:probe.frame,
+      submissionFps:elapsed > 0 ? (probe.frame-1)*1000/elapsed : null,
+      intervalP95:ordered.length ? ordered[Math.min(ordered.length-1,Math.floor(ordered.length*.95))] : null,
+      readbackEnabled:!!pixels,limits:'JS submission intervals are not physical presentation FPS'};
+    probe.phase = 'finished'; status('passed');
   }
   try {
+    require(mode === 'verify' || streaming,'mode');
+    require(!streaming || [20000,60000].includes(duration),'duration');
     bounded();
     const canvas = document.getElementById('canvas');
-    canvas.addEventListener('webglcontextlost',() => {
+    canvas.addEventListener('webglcontextlost',event => {
       contextLost = true;
+      if (expectedLoss) {
+        event.preventDefault();
+        setTimeout(() => { if (expectedLoss) expectedLoss.extension.restoreContext(); },30);
+        return;
+      }
       status('failed','context_lost'); publish();
+    });
+    canvas.addEventListener('webglcontextrestored',() => {
+      if (!expectedLoss) { status('failed','unexpected_restore'); publish(); return; }
+      const pending = expectedLoss; expectedLoss = null; contextLost = false; pending.resolve();
     });
     gl = canvas.getContext('webgl2',{
       alpha:false,antialias:false,depth:false,stencil:false,preserveDrawingBuffer:true,
@@ -149,6 +329,7 @@ void main() {
     if (!gl) status('unsupported','webgl2_unavailable');
     else {
       active('context');
+      if (streaming) { await stream(canvas); return; }
       require(canvas.width === size && canvas.height === size,'canvas_size');
       const programs = [program(false),program(true)];
       const vao = own('VertexArray',gl.createVertexArray()); gl.bindVertexArray(vao);
