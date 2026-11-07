@@ -23,7 +23,17 @@ for(const [name,d]of Object.entries(Object.getOwnPropertyDescriptors(controller|
  if(Object.keys(flags).length>=24)break;
  const v=d.value;if(typeof v==='boolean'||typeof v==='number'&&Number.isFinite(v))flags[name]=v;
 }
-return {sources,mode,controller:flags,frame:app.frame};
+const own=(o,key)=>{const v=Object.getOwnPropertyDescriptor(o||{},key)?.value;return typeof v==='boolean'?v:null;};
+// These three public PlayCanvas enable flags are already part of normal
+// entity/Script liveness inspection, not arbitrary property enumeration.
+const scriptEnabled=r.enabled,entityEnabled=r.entity?.enabled,hierarchyEnabled=r.entity?.enabledInHierarchy,
+ componentEnabled=r.entity?.script?.enabled;
+const guardValues={'this.enabled':typeof scriptEnabled==='boolean'?scriptEnabled:null,
+ 'this.entity.enabled':typeof entityEnabled==='boolean'?entityEnabled:null,
+ 'this.entity.enabledInHierarchy':typeof hierarchyEnabled==='boolean'?hierarchyEnabled:null,
+ 'this.entity.script.enabled':typeof componentEnabled==='boolean'?componentEnabled:null,
+ 'this._enabled':own(r,'_enabled'),'this._active':own(r,'_active')};
+return {sources,mode,guardValues,controller:flags,frame:app.frame};
 })()'''
 
 
@@ -34,7 +44,7 @@ def prove_predicates(sources):
     if len(process.stdout)>32768 or process.returncode not in (0,2):
         raise RuntimeError('Phase query parser failed')
     result=json.loads(process.stdout)
-    if result.get('status') not in ('proved_pure','unsupported'):
+    if result.get('status') not in ('proved_pure','proved_conditional','unsupported'):
         raise RuntimeError('Invalid phase query proof')
     result['parser_sha256']=hashlib.sha256(parser.read_bytes()).hexdigest()
     return result

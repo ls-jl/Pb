@@ -4,7 +4,7 @@
 const fs=require('node:fs'),crypto=require('node:crypto'),acorn=require('acorn');
 function fail(reason){const error=new Error();error.reason=reason;throw error;}
 function hash(source){return crypto.createHash('sha256').update(source).digest('hex');}
-let fingerprints={};
+let fingerprints={},currentQuery=null,unsupportedType=null;
 try {
   const buffer=Buffer.alloc(65537);let used=0;
   while(used<buffer.length){const n=fs.readSync(0,buffer,used,buffer.length-used,null);if(!n)break;used+=n;}
@@ -12,11 +12,23 @@ try {
   const input=JSON.parse(buffer.subarray(0,used).toString('utf8'));
   const names=['getIsAliveAndActive','getIsDeathOrDying'];
   if(!input||Object.keys(input).sort().join(',')!==names.slice().sort().join(','))fail('query_inventory');
-  const functions=new Map(),dependencies=new Map();
+  const functions=new Map(),dependencies=new Map(),guards=new Set();
+  const allowedGuards=new Set(['this.enabled','this._enabled','this._active',
+    'this.entity.enabled','this.entity.enabledInHierarchy','this.entity.script.enabled']);
+  function field(e){
+    if(e.type==='ThisExpression')return 'this';
+    if(e.type==='MemberExpression'&&!e.computed&&e.property.type==='Identifier'){
+      const prefix=field(e.object);return prefix?prefix+'.'+e.property.name:null;
+    }return null;
+  }
   for(const name of names){
     const source=input[name];
     if(typeof source!=='string'||!source||Buffer.byteLength(source)>8192)fail('source_limit');
     fingerprints[name]=hash(source);
+  }
+  for(const name of names){
+    currentQuery=name;
+    const source=input[name];
     let node;
     try{node=acorn.parse('('+source+')',{ecmaVersion:9}).body[0].expression;}
     catch{
@@ -31,6 +43,7 @@ try {
       if(e.type==='Literal'&&(typeof e.value==='boolean'||typeof e.value==='number'&&Number.isFinite(e.value)))return;
       if(e.type==='Identifier'&&locals.has(e.name))return;
       if(e.type==='MemberExpression'&&!e.computed&&e.object.type==='ThisExpression'&&e.property.name==='_moveState')return;
+      if(e.type==='MemberExpression'&&allowedGuards.has(field(e))){guards.add(field(e));return;}
       if(e.type==='UnaryExpression'&&['!','+','-'].includes(e.operator)){check(e.argument);return;}
       if(e.type==='BinaryExpression'&&['===','!==','==','!=','<','>','<=','>='].includes(e.operator)||
          e.type==='LogicalExpression'&&['&&','||'].includes(e.operator)){check(e.left);check(e.right);return;}
@@ -39,7 +52,7 @@ try {
           e.callee.object.type==='ThisExpression'&&names.includes(e.callee.property.name)){
         calls.add(e.callee.property.name);return;
       }
-      fail('unsupported_expression');
+      unsupportedType=e.type;fail('unsupported_expression');
     }
     const body=node.body.body;if(!body.length||body.length>8||body[body.length-1].type!=='ReturnStatement')fail('statement_shape');
     for(let i=0;i<body.length;++i){
@@ -57,13 +70,14 @@ try {
   function acyclic(name,seen){if(seen.has(name))fail('recursive_query');
     for(const next of dependencies.get(name))acyclic(next,new Set([...seen,name]));}
   for(const name of names)acyclic(name,new Set());
-  function run(name,state){
+  if(guards.size>3)fail('guard_limit');
+  function run(name,state,guardValues){
     const locals=new Map();
     function value(e){
       if(e.type==='Literal')return e.value;
       if(e.type==='Identifier')return locals.get(e.name);
-      if(e.type==='MemberExpression')return state;
-      if(e.type==='CallExpression')return run(e.callee.property.name,state);
+      if(e.type==='MemberExpression')return field(e)==='this._moveState'?state:guardValues[field(e)];
+      if(e.type==='CallExpression')return run(e.callee.property.name,state,guardValues);
       if(e.type==='UnaryExpression'){const v=value(e.argument);return e.operator==='!'?!v:e.operator==='+'?+v:-v;}
       if(e.type==='ConditionalExpression')return value(e.test)?value(e.consequent):value(e.alternate);
       const a=value(e.left);
@@ -77,15 +91,23 @@ try {
       else return value(s.argument);
     }
   }
-  const active=[],death=[],overlap=[];
-  for(let state=0;state<=64;++state){
-    const a=run(names[0],state),d=run(names[1],state);
-    if(typeof a!=='boolean'||typeof d!=='boolean')fail('non_boolean_query');
-    if(a&&!d)active.push(state);if(d)death.push(state);if(a&&d)overlap.push(state);
+  const fields=[...guards].sort(),models=[];
+  for(let bits=0;bits<2**fields.length;++bits){
+    const values=Object.fromEntries(fields.map((key,i)=>[key,!!(bits&(1<<i))]));
+    const active=[],death=[],overlap=[];
+    for(let state=0;state<=64;++state){
+      const a=run(names[0],state,values),d=run(names[1],state,values);
+      if(typeof a!=='boolean'||typeof d!=='boolean')fail('non_boolean_query');
+      if(a&&!d)active.push(state);if(d)death.push(state);if(a&&d)overlap.push(state);
+    }
+    models.push({guards:values,active_modes:active,death_modes:death,overlap_modes:overlap});
   }
-  process.stdout.write(JSON.stringify({status:'proved_pure',kind:'pc-named-phase-predicates-v1',
-    domain:[0,64],fingerprints,parser_version:acorn.version,active_modes:active,death_modes:death,overlap_modes:overlap})+'\n');
+  const result={status:fields.length?'proved_conditional':'proved_pure',kind:'pc-named-phase-predicates-v1',
+    domain:[0,64],fingerprints,parser_version:acorn.version};
+  if(fields.length){result.guard_paths=fields;result.models=models;}
+  else Object.assign(result,models[0]);
+  process.stdout.write(JSON.stringify(result)+'\n');
 } catch(error){
   process.stdout.write(JSON.stringify({status:'unsupported',reason:error.reason||'parse_or_input',
-    fingerprints,parser_version:acorn.version})+'\n');process.exitCode=2;
+    fingerprints,query:currentQuery,unsupported_ast_type:unsupportedType,parser_version:acorn.version})+'\n');process.exitCode=2;
 }

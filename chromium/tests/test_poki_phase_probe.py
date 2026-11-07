@@ -18,6 +18,15 @@ class PhaseProbeTests(unittest.TestCase):
             getIsDeathOrDying='getIsDeathOrDying(){return this._moveState>=10}'))
         self.assertEqual(value['active_modes'],list(range(2,10)))
 
+    def test_enable_guards_are_explicit_conditional_models_not_assumed_true(self):
+        value=prove_predicates(dict(
+            getIsAliveAndActive='function(){return this.entity.enabled&&(this._moveState===2||this._moveState===3)}',
+            getIsDeathOrDying='function(){return this._moveState>=10}'))
+        self.assertEqual(value['status'],'proved_conditional');self.assertNotIn('active_modes',value)
+        self.assertEqual(value['guard_paths'],['this.entity.enabled'])
+        self.assertEqual(value['models'][0]['active_modes'],[])
+        self.assertEqual(value['models'][1]['active_modes'],[2,3])
+
     def test_writes_calls_hidden_dead_branches_recursion_and_unresolved_names_are_rejected(self):
         bad=['function(){this._moveState=2;return true}',
              'function(){return this._moveState===99?fetch("SECRET"):true}',
@@ -30,6 +39,7 @@ class PhaseProbeTests(unittest.TestCase):
                 result=prove_predicates(dict(getIsAliveAndActive=source,
                     getIsDeathOrDying='function(){return false}'))
                 self.assertEqual(result['status'],'unsupported');self.assertNotIn('SECRET',str(result))
+                self.assertEqual(len(result['fingerprints']),2)
 
 
 if __name__=='__main__':unittest.main()
