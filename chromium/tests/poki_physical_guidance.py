@@ -1,0 +1,359 @@
+"""Geometry-based physical test driver; never changes game state or input APIs."""
+import math
+
+
+def surface_height(points, z):
+    for a, b in zip(points, points[1:]):
+        if a['z'] <= z <= b['z']:
+            return a['y']+(b['y']-a['y'])*(z-a['z'])/(b['z']-a['z'])
+    return None
+
+
+def mesh_surface(collider):
+    """Keep every internal gap: even a single detached hit invalidates a route."""
+    samples = collider.get('surface')
+    if not isinstance(samples, list):
+        return None
+    groups = []
+    for sample in samples:
+        if sample is None:
+            if groups and groups[-1]:
+                groups.append([])
+            continue
+        if not isinstance(sample, dict) or not all(
+                type(sample.get(k)) in (int, float) and math.isfinite(sample[k])
+                for k in ('z', 'y', 'ny', 'nz')):
+            return None
+        if not groups:
+            groups.append([])
+        groups[-1].append(sample)
+    groups = [group for group in groups if group]
+    if len(groups) != 1:
+        return None
+    points = groups[0]
+    if len(points) < 3 or any(b['z'] <= a['z'] for a, b in zip(points, points[1:])):
+        return None
+    if any(not .5 < p['ny'] <= 1.001 or abs(p['nz']) > 1.001 for p in points):
+        return None
+    return points
+
+
+def mesh_route(collider, feet, runner_z=None):
+    """Unknown or truncated entry geometry is never advertised as a ramp."""
+    points = mesh_surface(collider)
+    bounds = collider.get('surfaceBounds')
+    if points is None or not isinstance(bounds, dict) or bounds.get('entry') is not True:
+        return None
+    exit_error = bounds.get('exitError', 0)
+    if type(exit_error) not in (int, float) or not math.isfinite(exit_error) or not 0 <= exit_error <= .1:
+        return None
+    start, end = points[0], points[-1]
+    # A high flat roof is not a ramp. Require a low entry, rising surface and
+    # slope normals facing the approaching runner, not just a prefab name.
+    if start['y'] - feet > .4:
+        return None
+    if start['y'] - feet < -.25:
+        # Once climbing, compare the feet with the local slope, not its ground
+        # entry; otherwise the same ramp becomes "unknown" halfway up.
+        support = surface_height(points, runner_z) if runner_z is not None else None
+        if support is None or abs(support-feet) > .4:
+            return None
+    if end['y'] - start['y'] < .5 or end['y'] - feet > 2.5:
+        return None
+    if not any(p['nz'] < -.05 and p['ny'] >= .55 for p in points):
+        return None
+    for a, b in zip(points, points[1:]):
+        slope = (b['y'] - a['y']) / (b['z'] - a['z'])
+        if not -.08 <= slope <= .8:
+            return None
+        if slope > .08 and not any(p['nz'] < -.05 for p in (a, b)):
+            return None
+    return dict(near=start['z'], far=end['z'], top=end['y'], points=points,
+                exit_error=exit_error, exit_known=bounds.get('exit') is True)
+
+
+def mesh_flat_roof(collider):
+    points = mesh_surface(collider)
+    if points is None:
+        return None
+    heights = [p['y'] for p in points]
+    if max(heights)-min(heights) > .12 or any(
+            p['ny'] < .9 or abs(p['nz']) > .15 for p in points):
+        return None
+    return dict(near=points[0]['z'], far=points[-1]['z'],
+                top=max(heights), points=points)
+
+
+def same_motion(first, second):
+    """An overlap at one instant cannot prove a persistent drivable join."""
+    velocities = (first.get('velocityZ'), second.get('velocityZ'))
+    return all(type(v) in (int, float) and math.isfinite(v) and abs(v) <= 100
+               for v in velocities) and abs(velocities[0]-velocities[1]) <= .05
+
+
+def decision(scene):
+    r = scene['runner']
+    x, feet, z = (r['p'][axis] for axis in ('x', 'y', 'z'))
+    speed = r['speed']
+    def closing_speed(collider):
+        velocity = collider.get('velocityZ')
+        if type(velocity) in (int, float) and math.isfinite(velocity) and abs(velocity) <= 100:
+            return max(speed, speed-velocity)
+        return speed
+    if scene.get('tutorial', {}).get('hint'):
+        direction = {1: 'up', 2: 'right', 4: 'down', 8: 'left'}.get(
+            scene['tutorial']['direction'])
+        if direction:
+            return direction, 'visible_tutorial_cue', 0
+    if type(speed) not in (int,float) or not math.isfinite(speed) or speed<=0:
+        return None
+    airborne = r['jump']
+    if r['changing'] or r.get('duck', False) or min(
+            abs(x-lane) for lane in (-1.25, 0, 1.25)) > .12:
+        return None
+    hazards, ramps, boxes = [], [], []
+    for c in scene['collisions']:
+        if 'obstacleCollider' not in c['scripts']:
+            continue
+        if c['type'] == 'mesh':
+            route = mesh_route(c, feet, z)
+            if route:
+                ramps.append(dict(x=c['p']['x'], velocityZ=c.get('velocityZ'), **route))
+            else:
+                roof = mesh_flat_roof(c)
+                if roof:
+                    near, far = roof['near']-z, roof['far']-z
+                    # The ray only measures the roof, not the vehicle's full
+                    # volume. Do not invent its bottom or a jumpable front.
+                    if abs(roof['top']-feet) < .18:
+                        boxes.append(dict(x=c['p']['x'], half=.65, near=near,
+                            far=(math.inf if (c.get('surfaceBounds') or {}).get('exit') is False else far),
+                            top=roof['top'], bottom=roof['top'], name=c['name'],
+                            closing=closing_speed(c), velocityZ=c.get('velocityZ')))
+                    if roof['top'] > feet+.15 and far >= -.2:
+                        hazards.append(dict(x=c['p']['x'], half=.65, near=near,
+                            far=far, name=c['name'], height=roof['top']-feet,
+                            kind='flat_vehicle', closing=closing_speed(c), velocityZ=c.get('velocityZ')))
+                    continue
+                points = [p for p in c.get('surface') or [] if p]
+                hazards.append(dict(x=c['p']['x'], half=.65,
+                    near=(min(p['z'] for p in points) if points else c['p']['z']-12)-z,
+                    far=(max(p['z'] for p in points) if points else c['p']['z']+12)-z,
+                    name=c['name'], height=math.inf, kind='unknown_mesh', closing=closing_speed(c),
+                    velocityZ=c.get('velocityZ')))
+            continue
+        if c['type'] != 'box':
+            continue
+        half, offset = c['half'], c.get('offset') or dict(x=0, y=0, z=0)
+        near = c['p']['z'] + offset['z'] - half['z'] - z
+        far = near + 2 * half['z']
+        top = c['p']['y'] + offset['y'] + half['y']
+        boxes.append(dict(x=c['p']['x']+offset['x'],half=half['x'],near=near,far=far,
+                          top=top,bottom=top-2*half['y'],name=c['name'],
+                          closing=closing_speed(c),velocityZ=c.get('velocityZ')))
+        if far < -.2 or top <= feet + .15:
+            continue
+        hazards.append(dict(x=c['p']['x']+offset['x'], half=half['x'],
+            near=near, far=far, name=c['name'], height=top-feet, kind='box', closing=closing_speed(c),
+            velocityZ=c.get('velocityZ')))
+
+    # A ramp may join several same-height vehicle roofs. Treating every next
+    # roof as a new ground-level wall rejects an otherwise continuous route.
+    roof_extensions = []
+    for ramp in ramps:
+        if abs(ramp['x']-x) >= .55 and ramp['near'] < z:
+            height = surface_height(ramp['points'], z)
+            if height is None or abs(height-feet) > .25:
+                continue
+        edge = ramp['far']-z
+        edge_error = ramp['exit_error']
+        spans = []
+        for b in sorted(boxes, key=lambda b:b['near']):
+            if not ramp['exit_known'] or not same_motion(ramp,b):
+                continue
+            if abs(b['x']-ramp['x']) >= .55 or b['far'] <= edge or not math.isfinite(b['far']):
+                continue
+            if b['near'] > edge+edge_error+1e-4 or abs(b['top']-ramp['top']) > .2:
+                continue
+            height = (surface_height(ramp['points'], z+b['near'])
+                      if z+b['near'] <= ramp['far'] else ramp['top'])
+            if height is None or height < b['top']-.2:
+                continue
+            spans.append(dict(near=edge, far=b['far'], top=b['top']))
+            edge = b['far']
+            edge_error = 0
+        roof_extensions.append((ramp, spans))
+
+    def protected_by_ramp(hazard, lane):
+        front = z + max(0, hazard['near'])
+        for ramp, spans in roof_extensions:
+            if abs(ramp['x']-lane) >= .55 or not same_motion(ramp,hazard):
+                continue
+            height = surface_height(ramp['points'], front)
+            if height is not None and height >= feet+hazard['height']-.2:
+                return True
+            if any(span['near'] <= front-z <= span['far'] and
+                   span['top'] >= feet+hazard['height']-.2 for span in spans):
+                return True
+        return False
+
+    def lane_hazards(lane):
+        return sorted((h for h in hazards if h['far'] >= -.2 and
+                       abs(h['x']-lane) < h['half']+.2 and
+                       not protected_by_ramp(h, lane)), key=lambda h: h['near'])
+
+    def landing_hazards(lane):
+        # A destination clear at the current airborne height may contain a
+        # vehicle at the eventual landing height. Never erase that obstacle.
+        values=[dict(b, height=b['top'], kind='box') for b in boxes if b['top']>.15]
+        values.extend(dict(h, height=feet+h['height']) for h in hazards if h['kind']!='box')
+        return sorted((h for h in values if h['far']>=-.2 and
+                       abs(h['x']-lane)<h['half']+.2), key=lambda h:h['near'])
+
+    platforms = sorted((b for b in boxes if abs(b['x']-x)<b['half'] and
+                        abs(b['top']-feet)<.18),key=lambda b:b['near'])
+    supported = [b for b in platforms if b['near']<=0<=b['far']]
+    on_ramp = any(abs(ramp['x']-x)<.5 and
+                  (height:=surface_height(ramp['points'],z)) is not None and
+                  abs(height-feet)<.18 for ramp in ramps)
+    can_jump = feet<=.2 or bool(supported) or on_ramp
+    if supported and feet>.5 and not airborne:
+        edge = max(b['far'] for b in supported)
+        for b in platforms:
+            if b['near']<=edge+.12:edge=max(edge,b['far'])
+        landing = next((b for b in platforms if b['near']>edge+.12 and b['far']-b['near']>=1),None)
+        half_flight = r.get('jump_time',.4)
+        if landing and type(half_flight) in (int,float) and math.isfinite(half_flight) and .2<=half_flight<=.6:
+            flight = 2*half_flight
+            gap = landing['near']-edge
+            ceiling = any(b['near']<landing['near']+1 and b['far']>0 and
+                          abs(b['x']-x)<b['half']+.2 and feet+.2<b['bottom']<feet+2.5 for b in boxes)
+            if not ceiling and .35<gap<speed*(flight-.25) and edge<=speed*.4+.3 and landing['near']<speed*(flight+.1):
+                return 'up','supported_roof_gap:'+landing['name'],edge
+
+    current = ([h for h in landing_hazards(x) if
+                .1<h['near']<=max(6,h['closing']*.6)] if airborne else lane_hazards(x))
+    if not current or current[0]['near'] > max(12, current[0]['closing']*1.2):
+        return None
+    nearest = current[0]
+    # Never jump blindly at a high flat front or an unclassified mesh.
+    if nearest['kind'] == 'box' and not airborne:
+        if '_under_' in nearest['name']:
+            return ('down', nearest['name'], nearest['near']) if nearest['near'] <= max(5, nearest['closing']*.65) else None
+        if nearest['height'] < 1.3 and can_jump:
+            return ('up', nearest['name'], nearest['near']) if nearest['near'] <= max(5, nearest['closing']*.65) else None
+    candidates = []
+    for lane in (-1.25, 0, 1.25):
+        if not .8 < abs(lane-x) < 1.7:
+            continue
+        supported_destination = any(abs(b['x']-lane)<b['half'] and
+            abs(b['top']-feet)<.18 and b['near']<=0 and b['far']>=speed*.5 and
+            type(b.get('velocityZ')) in (int,float) and abs(b['velocityZ'])<.05 for b in boxes)
+        hs = landing_hazards(lane) if airborne or (feet>.5 and not supported_destination) else lane_hazards(lane)
+        clearance = min((h['near']*speed/h['closing'] for h in hs), default=60)
+        if clearance > max(14, speed*1.2, nearest['near']+3):
+            candidates.append((clearance, lane))
+    if candidates:
+        _, lane = max(candidates)
+        return ('left' if lane > x else 'right', nearest['name'], nearest['near'])
+    return None
+
+
+def physical_action_ready(direction, previous_direction, elapsed, runner,
+                          previous_runner_x=None):
+    """Do not delay a confirmed lane change's subsequent jump by a full repeat guard."""
+    if type(elapsed) not in (int, float) or not math.isfinite(elapsed) or elapsed < 0:
+        return False
+    valid = ('left', 'right', 'up', 'down')
+    if direction not in valid or previous_direction not in (*valid, None):
+        return False
+    if elapsed >= .55:
+        return True
+    if previous_direction is None or elapsed < .12:
+        return False
+    if previous_direction=='up' and direction in ('left','right'):
+        x=runner.get('p',{}).get('x')
+        return runner.get('jump') is True and runner.get('duck') is False and runner.get('changing') is False and all(
+            type(v) in (int,float) and math.isfinite(v) for v in (x,previous_runner_x)) and abs(x-previous_runner_x)<=.12 and min(
+            abs(x-lane) for lane in (-1.25,0,1.25))<=.12
+    if previous_direction not in ('left', 'right') or direction not in ('up', 'down'):
+        return False
+    if type(previous_runner_x) not in (int, float) or not math.isfinite(previous_runner_x):
+        return False
+    old_lane = min((-1.25, 0, 1.25), key=lambda lane:abs(lane-previous_runner_x))
+    destination = old_lane+(1.25 if previous_direction == 'left' else -1.25)
+    if abs(previous_runner_x-old_lane) > .12 or destination not in (-1.25, 0, 1.25):
+        return False
+    x = runner.get('p', {}).get('x')
+    return type(x) in (int, float) and math.isfinite(x) and abs(x-destination) <= .12 and all(
+        runner.get(key) is False for key in ('jump', 'duck', 'changing'))
+
+
+def results_return_point(scene):
+    """Only the observed Y02 results-page Return, never reward/shop/unknown UI."""
+    return _menu_point(scene, {'HomeUI': False, 'SaveMe': False,
+        'pnl_content (Game Over)': True}, 'Button', ['Return', 'Background'])
+
+
+def home_play_point(scene):
+    """The observed Home Go is distinct from the gated results-page Go."""
+    return _menu_point(scene, {'HomeUI': True, 'SaveMe': False,
+        'pnl_content (Game Over)': False}, 'Go_Button', ['SafeBottom', 'Bottom_Panel'])
+
+
+def home_builder_point(scene):
+    """Open the observed construction page, not an upgrade or purchase action."""
+    return _menu_point(scene, {'HomeUI': True, 'SaveMe': False,
+        'pnl_content (Game Over)': False}, 'Builder_Button', ['SafeBottom', 'Bottom_Panel'])
+
+
+def construction_return_point(scene):
+    return _menu_point(scene, {'HomeUI': True, 'SaveMe': False,
+        'pnl_content (Game Over)': False}, 'ReturnButton', ['Builder_BottomBanner', 'UpgradePanel'])
+
+
+def first_construction_point(scene):
+    """Exactly the observed first 350-gold onboarding item in the test profile."""
+    if construction_return_point(scene) is None:
+        return None
+    buttons = [b for b in scene.get('buttons', []) if
+        b.get('numericLabels') == ['350'] and
+        'YardElementUI_2.2' in b.get('lineage', [])]
+    return _menu_point(dict(scene, buttons=buttons), {'HomeUI': True, 'SaveMe': False,
+        'pnl_content (Game Over)': False}, 'btn_currency', ['pnl_currency', 'YardUpgradeUIs(horizontal group)'])
+
+
+def _menu_point(scene, required, name, parents):
+    if scene.get('hidden') is not False or scene.get('focused') is not True:
+        return None
+    if scene.get('viewport') != [936, 280] or scene.get('size') != [936, 280]:
+        return None
+    canvas = scene.get('canvas', {})
+    if any(canvas.get(key) != value for key, value in
+           (('x', 0), ('y', 0), ('width', 936), ('height', 280))):
+        return None
+    ui = scene.get('ui', [])
+    if len(ui) != len(required) or any(
+            sum(row.get('name') == name and row.get('active') is state for row in ui) != 1
+            for name, state in required.items()):
+        return None
+    if scene.get('runner', {}).get('move') != 1:
+        return None
+    buttons = [b for b in scene.get('buttons', []) if b.get('name') == name
+               and b.get('parents') == parents and all(
+                   b.get(key) is True for key in ('enabled', 'active', 'useInput'))]
+    if len(buttons) != 1:
+        return None
+    corners = buttons[0].get('corners')
+    if type(corners) is not list or len(corners) != 4 or any(
+            not isinstance(p, (list, tuple)) or len(p) != 2 or any(
+                type(v) not in (int, float) or not math.isfinite(v) for v in p)
+            for p in corners):
+        return None
+    xs, ys = zip(*corners)
+    if not (0 <= min(xs) < max(xs) <= 936 and 0 <= min(ys) < max(ys) <= 280):
+        return None
+    if max(xs)-min(xs) < 8 or max(ys)-min(ys) < 8 or set(map(tuple, corners)) != {
+            (x, y) for x in (min(xs), max(xs)) for y in (min(ys), max(ys))}:
+        return None
+    return round(sum(xs)/4), round(280-sum(ys)/4)

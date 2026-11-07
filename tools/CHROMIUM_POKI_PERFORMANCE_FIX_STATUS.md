@@ -1,0 +1,1736 @@
+# Poki performance repair: 2026-11-07
+
+## Current goal snapshot
+
+- `dev`, Y02 only. Ordinary cache-off g13 and its rollback envelope remain the
+  default; g29 is still an explicit diagnostic candidate requiring its removable
+  allocator lease. No release, main merge or push is authorized by this goal.
+- **Zero accepted uninterrupted60s game windows.** Warm-menu restarts now work
+  through real physical input and the game's first350 virtual-gold onboarding;
+  old Go failures were not proof of lost browser clicks.
+- Same-parameter warm partials: g13 third round15.27 game frames/s over37.39s,
+  g29 third round29.41/s over45.79s. They are not matched complete cohorts or
+  promotion evidence. Full memory/other-workload/pixel gates remain open.
+- The same live sampler now preserves observed tutorial completion only in
+  its original App/root/runner/context. Fresh/invalid contexts stay unknown.
+- Frozen airborne/landing-aware guidance was exercised in `g13-current-air`
+  and `g29-current-air`, with ordinary restoration and owned cleanup afterward.
+  All six attempts remain invalid as uninterrupted60s normal-running windows;
+  a77.27s mixed g29 attempt includes a separate movement phase and is not a pass.
+- Ramp/flat-front guidance and passive contact observation pass39 focused tests.
+  The frozen `g13-current-shape`/`g29-current-shape` controllers then matched54
+  actual game gestures to trusted canvas contacts, including final displacement.
+  Normal-running windows are still incomplete (longest48.36s g13 /41.38s g29);
+  no new performance or default-driver acceptance is established.
+- Current-engine local regression now covers three20s dense-scroll and three20s
+  mixed-WebGL windows per driver. Both workloads meet the scoped5% regression
+  bounds; mixed-WebGL KMS P95 improves50.43ms ->33.70ms and GPU-process CPU
+  decreases about130% ->50% of one core. These are local results, not Poki FPS
+  or equivalent-state game-memory acceptance. g29 remains diagnostic-only.
+- Last ordinary restoration SHA256:
+  `89fe041f93ae0931ff7ed1b3a3dde76e222244d8681f44fc82d2db54c589e1ea`.
+  Historical sections below retain the scope and limitations of their own runs.
+
+## Current-engine webpage and mixed-WebGL regression
+
+Previous goal turn made progress through54 matched physical game contacts and
+explicit exclusion of intrusive CPU-profile data. This follow-up operated only
+Y02 and reused the qualified g13/g29 conservative envelopes, with identical
+MiniApp properties and engine SHA256
+`ff691f204812e24636d5719676f6f78be34b2afd123409c6e8cf67e7e12c4dfe`.
+No engine compilation, package generation, driver-default change, barrier
+removal, memory-policy change, release, push or main merge occurred.
+
+The local LAN server served only the two existing source fixtures; their bytes
+were checked from Y02 before installation. Each driver completed three20s
+windows of480-card/96-image decoded dense scrolling and three20s windows of
+64-draw WebGL plus Canvas2D. Both fixtures inherently target30Hz; production
+resolution, refresh and rendering settings were not changed. No real Poki play,
+cloud gaming, CPU profiler, per-frame readback or active PSS sampling occurred
+in these windows. Guarded process/mapping checks and memory edges were outside
+the active workload; CDP and native KMS queries still have observation overhead.
+
+| Median of three complete local windows | g13 | g29 |
+| --- | ---: | ---: |
+| Dense JS updates/s |29.749 |29.798 |
+| Dense JS interval P95 |34.10ms |34.10ms |
+| Dense KMS completions/s |30.071 |30.020 |
+| Dense KMS interval P95 |67.127ms |67.124ms |
+| Mixed-WebGL JS updates/s |30.046 |30.046 |
+| Mixed-WebGL KMS completions/s |30.001 |29.989 |
+| Mixed-WebGL KMS interval P95 |50.432ms |33.703ms |
+| Mixed-WebGL GPU-process CPU, one-core percentage |130.48% |50.00% |
+
+JS update rate/interval and KMS completion rate/interval each meet the scoped5%
+non-regression check for both workloads. Mixed-WebGL KMS P95 is33.17% lower;
+the30Hz workload cap means no FPS gain can be inferred. CPU counters cover the
+three-second warmup plus measurement edges, not exclusive active instruction
+accounting or GPU hardware utilization. The GPU process can exceed100% because
+it has multiple threads. Dense GPU-process CPU stayed near38% on both sides.
+
+Both groups retained stable Browser/GPU/Weston/supervisor PID-birth identities
+across all six windows. Per-window renderer identities were also checked. Mali
+remained scoped to GPU/Weston. All three post-window WebGL readbacks per driver
+matched expected RGBA; one additional known pixel in each retained completed
+KMS frame matched. This is not full-frame dense-image or optical correctness.
+g29 still uses its separately owned cached-heap prerequisite; do not attribute
+these observations solely to vendor-library bytes or promote the experimental
+allocator/driver package from this local result.
+
+Memory edges varied with page allocation and reclamation. They are neither
+equivalent-state real-game PSS+SwapPss nor peaks, and process PSS does not fully
+represent kernel cached-heap backing. The game-memory gate remains unaccepted.
+The actual-game25% FPS /20% P95 goal and complete60s cohorts are still missing.
+
+Private evidence: `poki-code-cache-20261107/g13-current-regress/`,
+`g29-current-regress/`, `local-regression-result.json` and
+`current-local-regression-comparison.json` (SHA256
+`0ac2726d07c233a67b6ca62c73141da40966055fb5b891a2715d5ebe71d02a56`).
+Both cohorts bind identical controller/fixture input hashes and retain full
+individual window results. Targeted native-performance tests passed23 cases;
+Poki sampler/guidance/input tests passed39. No full release suite ran.
+
+Both sessions passed owned cleanup, with no new kernel faults or taint change,
+then restored ordinary `89fe041f...e1ea` with original data hashes unchanged.
+The allowlisted HTTP server stopped. Final Y02 census found no browser,
+Weston, supervisor, GPU-owner, owned GPU/heap module or ADB forward; taint4096
+and asleep backlight state4 matched the expected terminal state. Other devices
+were not operated. The full goal remains active; this local gate supports
+further validation of the g29 combination, not a default switch or release.
+
+## Ramp versus flat-front physical guidance
+
+This change affects only the automatic physical test driver, not the browser,
+ANGLE synchronization, game source, quality, save data or rendering behavior.
+
+- A drivable mesh needs a proven sampled entry, a low accessible start,
+  continuous rising heights and matching slope-facing normals. Missing,
+  truncated or malformed entry evidence is unknown, never an inferred ramp.
+- A high flat roof or box front remains an obstacle from ground level even
+  when its prefab name contains `ramp`. A flat roof can support a runner already
+  at its height; that does not make its vertical front walkable.
+- A ramp cannot hide an independently moving flat-front vehicle just because
+  they overlap at one sample. Ramp/front and joined roof spans require finite,
+  consistent measured velocities (within0.05 world units/s); unknown velocities
+  do not establish a join. Extending beyond the measured ramp also requires a
+  proven exit and the existing bounded edge uncertainty.
+- Added failures before the fix for missing entry evidence and for a moving
+  front/roof being incorrectly treated as protected by a static ramp. Added the
+  actual Y02 six-point fire-truck slope and corresponding1.9-high flat-front
+  cases, plus unknown-motion and unmeasured-exit regressions.
+- `python3 -m unittest discover -s chromium/tests -p 'test_poki*.py'`:36 pass.
+  Offline replay covered93 recorded failure frames from both frozen air cohorts;
+  renaming mesh/ramp vehicles preserved all93 action-direction decisions.
+  There were36 accessible-ramp and43 unknown/unreachable mesh observations;
+  these repeated observations are not79 distinct vehicles or live passes.
+- The separate g29 tutorial ground-ray query returned no hits at nine normal
+  running locations. Absence of those ray hits is not a supported pit detector;
+  no such speculative rule was added.
+
+The subsequent bounded physical runs below exercised this guidance on Y02.
+They do not imply a release, driver promotion, default synchronization change
+or60s performance acceptance.
+
+## Prospective contact observations and profiler confound
+
+Only Y02 was operated. Existing source-qualified cache-off envelopes were reused;
+no engine rebuild, new package, release, source rendering-policy change or other
+device operation occurred. Ordinary remains g13 plus its conservative barrier.
+Private evidence is under `poki-code-cache-20261107/` in the new
+`g13-current-profile`, `g13-current-shape`, `g29-current-shape` cohorts and
+`shape-input-summary.json`. Earlier evidence is not relabelled or overwritten.
+
+`PokiInputSampler` adds passive capture listeners in the original game frame.
+It records only bounded touch metadata (trust, coordinates, timestamps, frame,
+movement state and canvas target), not text, responses or game assets. It never
+prevents default, dispatches page input or sets game state. Close removes its
+listeners before releasing the remote group; original App/runner/canvas identity
+and visibility are required. Actual JavaScript tests cover final-position
+capture, cancellation, invalid contacts, bounded overflow, target replacement
+and listener cleanup, including group release when explicit close fails.
+
+The controller now records guarded native packet windows and action-call costs.
+The normal-window memory-edge observation runs as one bounded worker task;
+guidance continues until the result is ready, then checks freshness and starts
+the window. The worker is joined before session cleanup. This removes a known
+synchronous control pause, not a browser optimization or a claim that smaps
+observation is free. Pre/post memory snapshots remain non-atomic observations.
+
+| Cohort/round | Normal-running duration | Game gestures matched to canvas | Normal start/end dispatch P95 |
+| --- | ---: | ---: | ---: |
+| g29 shape1 |41.38s |20/20 |78.0ms (24 events) |
+| g13 shape1 |12.57s |9/9 |58.8ms (only4 events) |
+| g13 shape2, warm |48.36s |22/22 |90.2ms (44 events) |
+| g13 shape3, warm |6.61s |3/3 |79.9ms (6 events) |
+
+All54 action directions and final coordinates matched complete trusted touch
+contacts, with no CANCEL, invalid contact or observer-ring overflow. Both
+cohorts exercised left/right/jump/duck. This is a finite set, not proof that all
+user swipes work. DOM dispatch age is not hardware input-to-presentation latency.
+The last g29 contact's DOWN was dispatched after the game had entered collision
+state10; it arrived, but too late. Seven contacts in the aggregate began/ended
+on the same App frame (including tutorial/transition input). Do not infer that
+all same-frame contacts are lost or fix this by indiscriminately lengthening
+gestures. g29's post-onboarding warm restart was not verified; it stopped rather
+than repeatedly tapping unknown UI. g13 completed two verified warm restarts.
+
+The independent CPU-profile cohort is excluded from all speed comparisons. It
+requested20s but ended at a collision after9.66s of host observation; its profile
+spans13.56s and the first sample delta alone is3.833s. A concurrent sampler RPC
+took3.885s while its JavaScript body reported13.4ms; V8 labels most of this trace
+`(program)`. Profiler initialization/collection is a confound, not evidence that
+ordinary gameplay has a four-second driver stall. The separate synchronous
+memory edge took0.663s and does not explain the whole gap. No native/JSC/GPU
+cause or memory-policy change is justified by this profile. Any further CPU
+profile must explicitly time setup and isolate it before active gameplay.
+
+The unequal routes/durations and memory-edge states do not pass FPS, P95 or
+PSS+SwapPss gates. No60s window was accepted and no barrier was removed. Focused
+tests passed:39 Poki,6 sync-switch,6 actual legacy-barrier,5 sync-policy,
+5 input-trace,6 native-resource (including ASan/UBSan),1 owned-overrun watchdog;
+actual patched Wayland clock/cancel source fixtures also passed. A unittest
+discovery invocation of the standalone clock script ran zero tests; only its
+subsequent direct runner result is counted. No full release matrix was run.
+
+A single read-only state-metadata query in g13's second round found explicit
+flying/jump constants but no numeric movement-state enum. This is not proof
+that state3 may be admitted; the phase gate is unchanged. The g29 equivalent
+query was refused by the session check after shutdown, before any evaluation.
+All three new cohorts passed owned cleanup and original-data preservation,
+then restored the exact ordinary `89fe041f...e1ea` envelope. Final live census:
+no browser/Weston/supervisor/GPU-owner process, owned GPU/heap module or ADB
+forward; kernel taint remains4096 and backlight power is4 (asleep). The full
+performance objective remains active and unachieved.
+
+## Scope and status
+
+This batch adds bounded, opt-in ANGLE measurements, fixes one confirmed host
+subscription retention path, and tests an independently pinned Mali candidate.
+It does **not** establish a safe draw-barrier optimization or a game FPS gain.
+The ordinary g13 profile and its conservative WebGL barriers remain unchanged.
+No kernel, boot image, device tree, system library, resolution, refresh rate,
+JIT, site-isolation or runtime memory-policy change was made.
+
+## Implemented
+
+- ANGLE `0002-opt-in-webgl-sync-timing.patch` measures state preparation,
+  native draw calls and existing memory barriers per Context. It retains the
+  previous draw arguments, error paths, barrier ordering and attribute restore.
+  Disabled timing performs no clock reads or diagnostic reporting. Enabled
+  timing emits a bounded summary every two seconds, not per-draw file IO.
+- Package, JSAPI, supervisor and browser admission require an explicit bounded
+  diagnostic session for `penWebglSyncTiming`. Ordinary packages reject the
+  marker and ANGLE feature overrides that could enable it, including wildcards.
+- `BrowserHostInputState::Observer` now detaches cancelled/replaced callbacks
+  from queued entries. Captured page/looper owners are released outside both
+  locks. Queued reads/replies remain cancelled no-ops. Weak-owner regression
+  tests reproduced retention before the fix and pass after it.
+- An isolated g29p1 native-stage builder binds vendor bytes, upstream notices,
+  project helper sources, toolchain, compile/link inputs and output hashes.
+  Its manifest explicitly forbids ordinary packaging. Normal GPU staging copies
+  only the canonical normal-profile license files, not candidate subdirectories.
+
+## Y02 evidence
+
+Only Y02 was operated in this batch; Y07 and Orange acceptance is pending.
+Raw device evidence is outside Git under:
+
+`/srv/chromium-build/chromium-pen/acceptance/poki-fix-20261107/`
+
+- The diagnostic game run produced 14 timing summaries and 11,278 draw calls,
+  with zero timing clock errors. Across this **mixed loading/game/hidden**
+  sample, barrier calls took 5.463 seconds, native draws 2.370 seconds and state
+  preparation 0.0255 seconds. Barrier time is about 69.5% of these three
+  instrumented call-time totals, **not** 69.5% of total CPU/GPU execution.
+- The final summary spans a long hidden interval. It is excluded from active
+  FPS/latency claims; this capture is attribution evidence, not a three-run
+  performance gate or a valid continuous-game benchmark.
+- The g29p1 GLES candidate, from JeffyCN/mirrors revision
+  `bf621d15f009509557d6b28f81427651695cac20`, failed its first native gate:
+  exit 11, `gbm_create_device failed`. No browser acceptance, EGL/shader/scanout
+  success, or kernel ABI root cause is implied. Do not repeat the same failed
+  input or promote it without a justified compatibility change.
+- The candidate was used only in an isolated probe process, against the current
+  KO. No system library or browser driver was replaced. The page's lifecycle
+  resume command completed; later inspection found it hidden, so no resumed
+  foreground-performance claim is made.
+- The diagnostic session was stopped through normal Home navigation. All owned
+  browser processes exited, the owned plane had null CRTC/FB 0, owned modules
+  were absent, the CDP forward was removed, and temporary helpers were removed.
+- The new ordinary AMR was installed with data-file hashes unchanged. Diagnostic
+  capture/timing are off, touch remains enabled and the session deadline is 0.
+  AMR SHA256:
+  `4a66242c8dac65634725d4e9a8666ffa4b74fda54620dd9ed5bce0346af76f37`.
+- Ten ordinary, physically launched start/Home cycles passed. Every cycle
+  reached actual GPU presentation and released owned processes/modules/plane
+  after Home. First-presentation observation took 3.48-3.95 seconds. The same
+  host's PSS plus SwapPss after each exit stayed within 329,579-330,271 KiB;
+  FD counts stayed at 75-76. Two bridge backing objects already existed at the
+  start and did not multiply. This does not certify update-time `dlclose` or
+  attribute all MiniApp memory to Chromium.
+- Thirty native local address-keyboard open/cancel cycles passed using the
+  configured physical touch path. Each had exactly one observed open and one
+  cancel, without navigation or entered text. Sampled host FD counts stayed 75;
+  the final post-Home sample was 76. PSS plus SwapPss did not grow monotonically.
+  This is not official-IME/composition acceptance or evidence of a quantified
+  heap reduction caused by this patch. All owned resources were released and
+  the display was returned to sleep after testing.
+- These cycles used the first ordinary envelope. The final envelope only adds
+  the new candidate-test registration to its source contract; engine and JSAPI
+  bytes are unchanged. Final installation checks revalidate source admission,
+  installed executable/bridge identity and preservation of user data.
+- The final installed envelope also passed the ordinary preserving launcher
+  smoke: actual MiniApp launch-button touch, first native presentation, physical
+  address-keyboard opening/cancellation, orderly Home, plane/module release,
+  and launcher return. Diagnostic capture remained disabled. The actor retained
+  a small private user-data backup, not a copy of the engine/runtime.
+
+## Build and tests
+
+- Official incremental production-engine build completed with six compile jobs,
+  one linker, pinned Chromium revision
+  `d3091a1912a6669eb7bf4afac17352c9c314b04d` and ANGLE revision
+  `bad2d7da013177e1ef19675ea123f26e0041db3a`.
+- Patch replay, generated ANGLE feature consistency, 12 actual draw methods,
+  their 19 native call sites and MultiDraw/error branches passed focused tests.
+  Timing and draw tests also passed ASan/UBSan instrumentation.
+- Package-admission fixtures (27), host-input fixtures (4), candidate staging
+  fixtures (2), license profiles (17), GPU staging (11), and helper binding (15)
+  passed focused checks. Candidate staging tests are registered in `npm test`.
+- Engine, JSAPI, normal g13 helpers, runtime and both AMRs were rebuilt. ARM64
+  ABI, dependency closure, license audit, source-bound launch admission and
+  installed JSAPI relocation checks passed. The new runtime contains 88 ELF
+  inputs; production dependency inspection found no Content Shell/test target.
+- Full `npm test` completed successfully, including shell syntax, shared native
+  ASan/UBSan and standalone-source checks. After completion, the only runner
+  change registered `test_mali_candidate.py`; those two tests were rerun and
+  shell syntax rechecked. The entire long suite was not rerun a second time for
+  that registration-only change. Source tests do not certify hardware FPS.
+
+## Remaining work and promotion gates
+
+1. Isolate the expensive game sequence into a deterministic WebGL2 reproducer
+   preserving UBO/bone-texture updates, instancing and resource lifetimes.
+   Measure overhead separately from ordinary performance. Do not delete or
+   periodically skip barriers based only on the timing ratio.
+2. Investigate the rejected candidate's GBM/platform compatibility using public
+   API and source evidence. Do not infer that replacing the KO is the solution;
+   do not disassemble/decompile the proprietary binary contrary to its terms.
+3. The ten start/Home and thirty local-keyboard cancellation cycles now pass.
+   Extend coverage to official textarea/global IME, actual text/composition,
+   and before/after allocator attribution. The weak-owner fix does not explain
+   or prove removal of all host heap growth.
+4. Run the four separate engine/driver combinations only after their individual
+   correctness gates. Each valid game phase needs three 60-second runs; result,
+   hidden, loading or failed samples are not continuous-game measurements.
+5. Promote only after actual-game FPS improves at least 25%, P95 improves 20%,
+   and other workloads stay within the approved 5% regression limits, with no
+   new GPU fault, pixel error, premature reuse or resource leak. These goals
+   have **not** been achieved or claimed by this batch.
+
+No automatic Git push or server publication was performed. The worktree contains
+extensive inherited changes; do not stage them wholesale as this batch's work.
+
+## Follow-up: resource streaming and g29 GBM diagnosis (2026-11-07)
+
+This follow-up keeps the ordinary g13 driver and conservative per-draw barrier.
+No narrower synchronization candidate has been proven safe or promoted. The
+reserved `candidate` diagnostic preset therefore rejects rather than enabling
+an unqualified implementation. Baseline diagnostics force the same workaround
+independently of the selected driver; ordinary packages reject experiment and
+timing flags.
+
+Two scoped commits contain files that were clean at batch start:
+
+- `a2dc0d9`: continuous resource-streaming/presentation regression fixtures and
+  uninterrupted, session-bound performance-window validation.
+- `90a4f87`: complete RGBA probe validation, symbol-origin/errno diagnostics and
+  probe failure-path ownership tests.
+
+Diagnostic admission and isolated-data integration touch files with inherited
+changes and remain uncommitted; they must not be swept into an unrelated commit.
+Private raw evidence is under
+`/srv/chromium-build/chromium-pen/acceptance/poki-next-20261107/`.
+
+### Deterministic Y02 results
+
+The existing WebGL2 fixture now has separate correctness and no-readback
+performance modes. It covers texture and UBO updates, normal/instanced draws,
+buffer orphaning, deletion/recreation, a forced Context loss/restore in the
+correctness mode, resource stamps, and frame-number color bands. The missing
+viewport meta tag in the first trial was fixed; that first mismatched-geometry
+result is retained as invalid evidence, not counted as a browser pixel failure.
+
+Three corrected correctness runs each verified 1,767,168 pixels over eight
+frames and one Context restore. Each also checked 192 sample points in retained,
+completed DRM buffers with zero mismatches. This is buffer evidence, not optical
+proof of physical scanout correctness.
+
+Three 20-second local baseline windows, without readback or ANGLE timing, had
+completed KMS commit rates of 19.28, 19.28 and 19.10 fps, with P95 intervals near
+67.2 ms. These diagnostic local-workload numbers are not real-game improvement
+or uninstrumented ordinary-package performance. Automatic game attempts did not
+produce a valid uninterrupted 60-second running window: loading, tutorial,
+hidden and result phases are excluded rather than concatenated. A user-assisted
+read-only capture was then performed, without game touch injection. Its strict
+`moveState == 2` classifier rejected intervals of 44.30, 12.00 and 16.79 seconds.
+Subsequent observation showed the same run continuing after transient state 10;
+these rejections cannot be called three game endings. The classifier needs a
+verified game-phase model before another 60-second performance gate. Do not
+retroactively stitch these pieces together or claim a valid 60-second result.
+
+During manual play the user reported intermittent unresponsive swipes. The
+bounded Weston DOWN/UP log contains 96 delivered events: source-to-delivery
+median 8.077 ms, P95 21.221 ms, maximum 24.5 ms, with no logged CANCEL in that
+bounded set. This does not cover every MOVE, prove delivery to Blink, or measure
+input-to-photon latency. The visible game reported roughly 12-14 fps in point
+observations; those are not a valid full-window average. A separate comprehensive
+20-second input trace overflowed its buffer and was rejected, not analyzed as
+complete evidence. Touch reliability remains unresolved; inspect the Chromium
+input/renderer/game path with a lower-volume bounded trace next. No website
+input semantics, game state, touch thresholds or GPU synchronization was changed
+to hide the symptom.
+
+### g29 rejection has a concrete allocator dependency
+
+The strengthened probe passes with the pinned g13 driver. The unchanged g29
+vendor blob was tested once with the updated diagnostics and syscall tracing,
+against the same KO. Opening `/dev/dri/card0` and `DRM_IOCTL_GET_CAP` succeeded.
+The next opens of `/dev/dma_heap/system-uncached`, `/dev/dma_heap/system` and
+`/dev/dma_heap/protected` failed with `ENOENT`; GBM returned null with errno 2.
+There was no `/dev/mali0` open at this failure stage. The linked GBM wrapper and
+EGL vendor origins were identified; this does not demonstrate a kbase ABI fault.
+
+The matching reviewed kernel kit has `CONFIG_DMABUF_HEAPS` disabled. Its heap
+core is a bool, and existing providers require the core and supporting helpers;
+a provider-only module cannot supply it. A removable core/exporter port needs
+explicit open-FD/VMA/DMA-BUF ownership, worker and shrinker shutdown, allocation
+limits, cache/SG handling and reliable export evidence. It is not implemented or
+safe to represent as a simple Kconfig change. No fake heap node, mixed EGL/GBM
+stack, system-library modification or kernel/boot/DT write was used. g29 remains
+rejected; g13 remains the ordinary pin.
+
+### Build and source checks
+
+The engine, JSAPI, GPU helpers, runtime and ordinary/diagnostic envelopes were
+rebuilt from the fixed revisions with six compile jobs and one linker. Engine
+SHA256 is `0392afa1c768968d5ed8724eae1a5e1de9be586a990fe91cba9c6bbe7b51d691`;
+JSAPI SHA256 is `0372f8704f503430fbf461bb5b4cbf852c1c30481f7cb236955ce150bfa0f7ac`.
+The new runtime has 88 ELF inputs. Source replay, production dependency graph,
+ABI, license, runtime closure, source-bound AMR admission and installed-JSAPI
+relocation checks pass. Full `npm test` passes; subsequent focused package,
+display, diagnostic-policy and streaming tests were rerun after their additions.
+The probe tests also pass GCC/Clang and ASan/UBSan.
+
+Only Y02 has device evidence in this follow-up. Y07 and Orange are pending.
+Neither the 25% actual-game FPS gain nor the 20% P95 improvement has been
+demonstrated. No server publication or automatic push was performed.
+
+The user-assisted diagnostic session was stopped normally. Owned browser,
+Weston and GPU-owner processes, plane, modules, forwarding and temporary helpers
+were released. Only its isolated lab directory was retired; original user-data
+file hashes matched the pre-install snapshot. The current-source ordinary AMR
+was then admitted and installed preserving data, with capture/timing/experiment
+off and touch on (no deadline). Its SHA256 is
+`6c728aa7da4c09030e0527174f6ce86726736257ba2c0e24d479ea9ac7249dab`.
+Installed JSAPI code/data/symbol preservation also passed. Ordinary installation
+is not touch-reliability or game-performance acceptance.
+
+## Dev follow-up: final touch motion and measurement isolation (2026-11-07)
+
+Routine work now stays on `dev`. This follow-up did not build an engine, package,
+install, push or run the full release suite. Y02, Y07 and Orange were online;
+device checks were read-only and no browser was started by this follow-up.
+The installed ordinary package does not contain these new source changes.
+
+### Confirmed final-motion loss
+
+The evdev decoder used the last delivered position when ending a contact. If
+new X/Y values precede TRACKING_ID=-1 in the same SYN_REPORT, the final movement
+was lost. Independently, the gesture bridge discarded the position of a
+`just_up` contact and emitted UP at its old position; Wayland UP itself has no
+coordinates. A short swipe could therefore lose a material part of its travel.
+This is a reproducible source defect, not proof that every reported missed game
+gesture had that cause.
+
+The decoder now retains one bounded retirement snapshot per slot, taken before
+retirement/replacement and cleared on report, cancel and resync. Only positions
+of an actually delivered contact qualify; post-retirement coordinate noise is
+not incorporated. Final positions pass the existing authority filter. The
+gesture bridge emits a changed final position as MOVE before UP, preserving
+contact identity and order without extra delay or fabricated interpolation.
+
+The real evdev -> gesture regression fails with the pre-fix gesture bridge and
+passes after correction. Coverage includes same-packet motion/lift, noise after
+lift, slot replacement, direct adapter release, four rotations and final-motion
+authority rejection. The focused `test_evdev_seat.sh` ASan/UBSan checks also
+pass, including existing system-edge, replay, cancellation, resync, readiness
+and visibility tests. Device behavior remains unverified until a later targeted
+trial; no touch sensitivity, toolbar gesture threshold or website logic changed.
+
+### Low frame rate remains a separate issue
+
+Offline analysis of the three earlier manual fragments gives completed KMS
+rates 14.08, 16.20 and 15.79 fps. The longest 44.3-second fragment has a 117.5 ms
+presentation-interval P95. Its sampled game update time has median 24.3 ms and
+P95 57.7 ms; render-call time median 16.6 ms. Those are overlapping, differently
+sampled observations, not additive CPU/GPU accounting or accepted 60-second
+performance gates. They show that the investigation must include game/renderer
+work as well as the expensive g13 barrier. The pinned Linux input-router config
+does not enable Android's touch ACK timeout, so the desktop timeout constant
+alone cannot explain the missed swipes. No barrier was removed or narrowed.
+
+The resource fixture previously requested `preserveDrawingBuffer=true` even in
+its no-readback performance mode. Performance now requests false, matching the
+observed game, and records/verifies actual context attributes. Readback modes
+still retain the buffer. The old local 19 fps samples remain valid evidence for
+their original configuration, not results of this changed configuration.
+
+Input investigation now has an isolated 2-second `PipelineTrace(touch_input=True)`
+window with only input/latency categories, an 8 MiB cap, explicit tick/deadline
+validation, no GPU draw/task/paint categories and strict loss rejection. Early
+trace close also releases the returned stream instead of only issuing end.
+Ten fixture-orchestration cases and five focused trace tests passed; those
+source checks do not prove that a new device trace will fit or establish actual
+input-to-presentation latency. Main-thread/GPU attribution and a safe narrower
+sync boundary remain next work, not completed fixes.
+
+## Active-goal follow-up: GPU attribution and native GBM compatibility
+
+Date: 2026-11-07. All changes remain on `dev`. No release, main merge, push,
+AMR packaging/installation, engine Ninja build or full release suite occurred.
+Private evidence is in
+`/srv/chromium-build/chromium-pen/acceptance/poki-dev-20261107/`.
+
+### Live Y02 observations without a browser restart
+
+Y02 already had a user-started GPU browser session. A separate read-only
+60-second resource census took twelve five-second samples. Per-process median
+CPU was approximately 107% of one core for GPU, 62% for Renderer, 5% for Browser
+and 6% for Weston. This is CPU consumed by those processes, not hardware GPU
+utilization. Median Renderer PSS+SwapPss was about 419 MiB, GPU about 92 MiB;
+minimum system MemAvailable was 91.8 MiB. Each census took up to 695 ms, so these
+are attribution observations, not a low-overhead FPS benchmark or proof of a
+particular foreground game phase.
+
+A separate eleven-second read-only thread census showed approximately 66% of
+one core on the GPU main thread, 31% on `mali-cmar-backe`, 45% on Renderer main
+and 6% on Viz compositor. No sampled thread's major-fault counter increased in
+that short window. This does not rule out swapping or memory-related pauses
+outside the window, nor establish the proprietary worker's internal function.
+
+Two separate intrusive eight-second stack observations used the same live GPU
+PID/birth, native browser session/parent, installed-file hashes and code mapping
+checks. They were not mixed with FPS measurements. The first main-image sample
+had 160 observations, including 109 stacks in normal/instanced draw paths. Its
+total observed thread-stop time was 47.0 ms. The second sampled ANGLE text,
+verified byte-identical between the symbol-bearing and installed stripped
+images, and stopped the thread for 48.1 ms total. It recovered ANGLE entry-point
+callers but often missed the backend caller through frameless vendor code.
+These stack counts are not exclusive CPU percentages or draw/barrier timing.
+No proprietary binary was modified or disassembled.
+
+The existing sampler now explicitly supports GPU role and both application
+slots, with distinct wire versions; GPU samples cannot silently masquerade as
+Renderer samples. An optional, separately labeled AArch64 link-register field
+retains only addresses in the selected, verified code image. It is not inserted
+into the unwound stack or called a guaranteed ancestor. Its source validation
+is covered, but the live session exited orderly (`host_stop`) before this new
+link-register mode could run; no browser restart was attempted. Both completed
+trials removed their helpers and verified TracerPid=0 and a runnable/non-stopped
+target afterward. The unexecuted link trial had not deployed a helper.
+
+### Confirmed shim defect blocking the newer driver
+
+Y07 has genuine system/system-uncached DMA heaps and an already present system
+Mali driver. One offscreen native g13/g29 control on that device showed:
+
+- g13 passed the known-RGBA, DMA-BUF/map and framebuffer-registration gate.
+- g29 reached EGL 1.5/GLES 3.2 and passed drawing, then failed export because our
+  shim searched only legacy `gbm_bo_get_fd_per_plane`. The pinned g29 public ELF
+  symbols include the standard `gbm_bo_get_fd_for_plane` and modifiers2 APIs.
+
+The shim now prefers those native standard APIs and falls back to old names
+only when the loaded Mali library lacks them. Native flags, plane arguments,
+failure return values and errno are preserved; a native allocation/export
+failure does not trigger an ABI-changing fallback. Resolution uses pthread_once
+and an RTLD_NOLOAD handle for the already loaded `libmali.so.1`, never an
+unrelated same-named Mesa function or a newly loaded external fallback.
+
+Actual dynamic-loader tests compile the production shim with fake legacy,
+modern, modern-failing and missing APIs, plus a foreign GBM interposer that
+aborts if called. Sixteen concurrent first users exercise each case. All eight
+normal/sanitized matrix executions pass. Fresh g13 helpers and a fresh pinned
+g29 experimental native stage were built; ARM64 ABI and source/build input
+verification pass. The fresh g29 stage remains `normal_package_allowed=false`.
+
+A second Y07 offscreen control with the corrected shim passed for **both g13
+and g29**, including the known pixel pattern, linear export, CPU mapping and
+AddFB2/RmFB registration. No plane was committed. Continuous kernel-log checks
+showed no new GPU fault; boot, module listing and taint were unchanged. No KO
+was loaded/unloaded; the borrowed system driver remained present, and the
+temporary stages/caches were removed. The nonfatal missing `large_page_conf`
+parameter warning remains recorded; this small probe does not dismiss possible
+ABI or lifetime issues under a full browser workload.
+
+Y02 still lacks DMA heaps; this shim fix does not solve that independent
+allocator prerequisite. Orange was read-only queried, not probed with g29.
+No ordinary driver pin, browser installation or synchronization policy changed.
+
+### Focused checks and remaining acceptance
+
+Nine thread-sampler tests, seven libc-attribution compatibility tests, the GBM
+loader/sanitizer matrix and all five Mali-license input tests passed (the latter
+with an explicitly supplied verified stage). No full npm/release matrix ran.
+
+The next attribution step is the pending ANGLE link-register capture in a live
+session, not repeating the already rejected Y02 g29 heap input. g29 also still
+needs independent Chromium/WebGL/presentation/lifetime acceptance on Y07 before
+any performance comparison or per-SKU promotion. The original Y02 game goal,
+25% FPS/20% P95 targets, unchanged-quality constraints and regression limits all
+remain active and **unproven**. A native driver gate is not their replacement.
+
+## Focused final-motion device trial (2026-11-07)
+
+One cumulative diagnostic envelope was built for the agreed active goal; this
+is not a release or the full device matrix. Only Y02 was operated. The engine,
+g13 driver, KO, media and rendering policies were unchanged. The platform was
+rebuilt with the final-motion correction, and the normal g13 helper stage was
+rebuilt with the native-first GBM API correction. Assembly verified the pinned
+patches/overlay, 88 ELF inputs, ABI and dependency closure. Both diagnostic and
+ordinary restoration envelopes passed current-source launch admission before
+installation. Private evidence is under:
+
+`/srv/chromium-build/chromium-pen/acceptance/poki-sync-dev-20261107/`
+
+### End-to-end input result
+
+The guarded diagnostic injector now has a `swipe-final-guarded` mode. It sends
+DOWN with one SYN_REPORT and the final position plus TRACKING_ID=-1 with a
+second SYN_REPORT, without an intermediate movement report. It retains axis,
+no-held-contact, current-session and host-input-authority checks, and attempts
+UP on failure/signals. This mode is diagnostic only, not browser gesture policy.
+
+On the opt-in local `rotation-seat.html?touch_final=1` fixture, Chromium received:
+
+- trusted touchstart at (350,100), contact 1;
+- trusted touchmove at (470,100), contact 1;
+- trusted touchend at (470,100), contact 1.
+
+MOVE and UP had the same event timestamp, as expected for the final packet.
+There was no CANCEL, duplicate DOWN or lost final displacement. A separate
+ordinary guarded swipe delivered its intermediate/final MOVE and UP with a new
+contact ID. The fixture does not scroll and records at most 64 events. These
+are actual evdev -> Weston -> Chromium/Blink results, not only a model test or
+evidence that every game gesture is now reliable. The injector sanitizer test
+and the two fixture orchestration tests passed.
+
+The first launcher attempt used the wrong snapshot-helper CLI and stopped
+before browser launch; the current-source primary snapshot helper was then
+compiled and used. A later readiness check found the normal homepage instead
+of assuming the package's test URL had already navigated; the actor explicitly
+navigated only its isolated lab tab to the owned local fixture. Both failures
+remain recorded privately and are not successful input samples.
+
+### Rendering attribution and remaining limits
+
+The corrected no-readback resource fixture used actual
+`preserveDrawingBuffer=false`, 936x236 and 64 draws per submitted frame. One
+20-second diagnostic window completed 383 KMS commits over 19.607 seconds:
+19.534 commits/s, interval P95 67.198 ms. This confirms the low-rate local
+baseline persists; it is not a game FPS gain or a comparison against the old
+preserved-buffer fixture. No pixel-readback correctness claim is made for this
+performance mode.
+
+The isolated lab tab then loaded the real Talking Tom 3D tutorial at 936x280
+after website fullscreen. No game state, shader, quality or website input code
+was changed. A fresh, source-bound GPU sampler captured 160 observations over
+7.955 seconds, with 49.173 ms total observed thread-stop time. Native session,
+PID/birth/parent, executable and ANGLE text hashes/mappings were verified.
+TracerPid returned to zero and the runnable process was retained after sampling.
+
+105 observations included GL_DrawElements and 18 included GL_DrawArrays;
+these inclusive counts overlap and are not exclusive CPU percentages. The
+architectural LR observations did not recover the missing draw/barrier backend
+callsite through vendor frames. Thus this experiment does not identify a safe
+barrier grouping boundary. Do not repeat the same sampler input as if it could
+resolve that limitation, remove the conservative barrier, or call this tutorial
+observation an accepted 60-second running-game performance window.
+
+The trial exited normally through Home. Owned processes, plane, modules,
+forwarding and temporary device helpers were released, the isolated lab data
+was removed, and original user-data file hashes matched the pre-install
+snapshot. The local fixture server stopped and the display returned to sleep.
+The qualified ordinary envelope was restored preserving data, with diagnostics,
+capture and experiments off, touch enabled and no session deadline. Its SHA256
+is `39e87b8f8e35a691527469f1a3f9c0041ad44e24e7c6aaa24441dd0217bd1106`.
+Installed engine/manifest and JSAPI code/data/symbol identity checks passed;
+restoration itself is not an additional ordinary performance acceptance run.
+No release, version bump, main merge, Git push or full npm/device matrix ran.
+
+The next rendering work needs a causally discriminating resource/synchronization
+reproducer, or a separately qualified driver candidate; more unstructured stack
+sampling is not a substitute. The final-motion fix now has device evidence,
+but the 25% real-game FPS and 20% P95 improvement goals remain **unproven**.
+
+## Removable allocator prerequisite and Y02 g29 native gate (2026-11-07)
+
+Previous goal turn: **progress**, through the final-motion device evidence and
+the now-completed LR sampling limitation. This continuation changes the next
+available driver action rather than repeating that sampling.
+
+The fixed upstream inventory has only one g13 ARM64 G52 variant. The newer
+fixed g29 revision has GLES, OpenCL and combined variants; changing from GLES
+to combined does not itself remove the measured missing-heap prerequisite.
+No unreviewed driver was downloaded/promoted and no proprietary code was
+modified or disassembled. Pinned tree/platform metadata is retained privately.
+
+### New source-only experiment
+
+`chromium/kernel-experiments/dma-heap/` implements a removable **real cached**
+system DMA heap, not a fake node, ioctl interposer or permanent kernel change.
+It supplies only `/dev/dma_heap/system`, not uncached/protected/contiguous heaps.
+It is absent from normal staging, the GPU owner and AMRs; g13 remains pinned.
+The design retains GPL source attribution, uses zeroed pages, per-attachment
+SG/DMA mapping, full/partial CPU sync, mmap/vmap and module/file ownership.
+There are no persistent pools/workers. Per-buffer/total allocation limits are
+64/128 MiB; these are bounded allocator admission, not browser memory tuning.
+
+Y02's matching stock Image and live function anchors prove all 35 compiled
+imports are actual exports. Recorded callback offsets agree with the matching
+kernel header; compile-time checks cover CPU access, partial access, mmap,
+vmap/vunmap, private data and reservation offsets. A fresh original-config
+Arm GNU 10.3.1 build reproduces normal module scaffold/relocation geometry and
+unmodified `5.10.160 SMP mod_unload aarch64` vermagic. No CRC/metadata rewrite,
+new kernel export, boot/DT write or system-library replacement is used.
+
+Host normal and ASan/UBSan tests execute actual allocator/ioctl/mmap/vmap bodies
+with controlled kernel effects: all metadata/page/export allocation failures,
+interruption, output EFAULT and FD reservation release, invalid size/flags,
+budget exhaustion/concurrent charging, mapping bounds/failure and retained
+mapping quarantine. These are resource-transaction tests, not kernel or DMA
+hardware sanitizer acceptance. The two focused tests are registered in npm;
+the full suite was not run. The initial kernel `current` macro collision was
+corrected and regression-covered. Host Clang's sanitizer runtime was unavailable;
+the final normal/ASan/UBSan checks use configured `cc` (GCC), not a claimed Clang
+sanitizer pass.
+
+### Actual Y02 allocator qualification
+
+The latest tested v4 module SHA256 is
+`0c77a264547142c4f6a9f34df7b7976c02a605be7abefd1967b2309549e0cf98`.
+Source/build/export/actor receipts are private under
+`/srv/chromium-build/chromium-pen/acceptance/poki-sync-boundary-20261107/`.
+Subsequent source documentation/notices are not retroactively added to those
+immutable build inventories; future use must rebuild/rebind current inputs.
+
+- Kernel-published node identity matched the registered misc device, not a
+  manually created node. Eight zeroing/pattern and offset-mapping rounds and
+  sixteen read-only output-EFAULT ioctl rounds passed with no FD/charge leak.
+- DRM PRIME import, re-export and known CPU pattern checks passed, along with
+  AddFB2/RmFB registration. No plane was committed and no display mode changed.
+- Unload was refused in four real states: heap+buffer FDs, buffer FD+mapping,
+  mapping-only, and child-process mapping-only. After the last mapping exited,
+  charged bytes and module references became zero and normal unload succeeded.
+- The first hold transport was rejected by the device's PTY-only adbd before
+  its helper ran. The corrected PTY actor passed; the failure receipt remains.
+- No new heap/kernel warning was observed; boot, module listing, display sleep
+  and existing taint were restored/unchanged. Only Y02 was operated.
+
+### g29 blocker removed at the native boundary
+
+A separate component trial first passed the ordinary source-bound g13 owner
+and its native probe, then temporarily added the qualified allocator and ran
+the unchanged pinned g29 GLES binary with the corrected native-first shim.
+g29 now passes EGL 1.5/GLES 3.2, known RGBA/shader output, linear DMA-BUF export,
+CPU mapping and framebuffer registration on **Y02**. Previously GBM failed
+before opening Mali because no real heap existed. The nonfatal missing
+`large_page_conf` parameter warning remains; it is not dismissed as broad ABI
+acceptance. This is not Chromium/game compatibility or a measured FPS gain.
+
+The initial component-control attempt encountered a non-executable installed
+probe: package assets remain 0644 until MiniApp preparation. It stopped and
+released its modules before g29 ran. The corrected test used a separate,
+hash-verified private component root with an executable probe; it did **not**
+chmod/repair the installed package or bypass an AMR launch gate.
+
+The native owner returned normally, every owned GPU/heap module and temporary
+file was removed, the independent guard saw no new GPU fault, and boot/display
+state were unchanged. No browser/AMR was launched, packaged or installed this
+continuation; user tabs/Cookies were not used. No engine build, full release
+matrix, push or publication ran.
+
+The next useful action is an explicitly admitted g29+allocator diagnostic
+browser cohort with ownership and cleanup integrated, keeping the same engine
+and conservative barrier for the driver-only A/B. Do not overwrite the g13
+stage, mix vendor implementations, silently add this KO to the normal runtime,
+or treat this native pass as the original game-performance goal. Actual-game
+25% FPS / 20% P95 and regression gates remain **unproven**.
+
+The source-only module, notices and focused host/native probe sources are
+committed locally on `dev` as `2ab03c4`. Mixed inherited documentation/test-runner
+changes were not swept into that commit. No push or release was performed.
+
+## Source-bound browser g29/g13 local A/B (2026-11-07)
+
+The active goal remains actual-game stutter improvement, not merely a working
+driver probe. Routine changes stay on `dev`; this continuation does not release,
+push, merge main or run the full release/device matrix.
+
+An explicit `g29p1-gles-browser-experiment-v1` runtime/package admission path now
+binds the fixed candidate, original license bytes, helper sources, toolchain and
+payload. It requires capture, input, isolated diagnostic data, a bounded session
+and the conservative `baseline` sync preset. Ordinary packages still reject the
+candidate. It does not add allocator auto-loading or promote the driver.
+
+The native marker reader previously used a 16-byte buffer, rejecting the longer
+experiment marker before Mali initialization. Its buffer now supports bounded
+64-byte exact markers, preserving regular-file, permission, no-follow and exact
+content checks. Actual native IO tests cover old/long markers, mismatches,
+writable files, symlinks and excessive lengths under ASan/UBSan. The runtime and
+source-bound envelopes were rebuilt after this correction; stale envelopes were
+not reused or relabeled.
+
+Private evidence is under:
+`/srv/chromium-build/chromium-pen/acceptance/poki-g29-browser-20261107/`.
+`local-ab-result.json` is the aggregate; raw receipts remain outside Git.
+
+### Controlled local results
+
+Both cohorts use the same engine SHA256
+`0392afa1c768968d5ed8724eae1a5e1de9be586a990fe91cba9c6bbe7b51d691`,
+the same platform/supervisor and the same temporary cached-heap prerequisite.
+Both explicitly force the existing per-draw barrier; timing instrumentation is
+off. No draw barrier, resolution, refresh, memory policy or website was changed.
+The fixed fixture runs at 936x236 with the existing 44px native toolbar.
+
+| Y02 local workload | g13 | g29 |
+| --- | --- | --- |
+| Completed KMS commits/s, three 20s windows | 19.38 / 19.37 / 18.87 | 29.90 / 29.92 / 30.12 |
+| Interval P95, corresponding windows (ms) | 67.23 / 67.25 / 67.26 | 50.42 / 50.44 / 50.42 |
+| Median rate change | baseline | +54.48% |
+| Median P95 improvement | baseline | 25.02% |
+
+Both cohorts passed the deterministic resource-streaming correctness run,
+including Context restoration and 192 known RGBA points in a retained completed
+DRM buffer. Performance mode has no per-frame readback or `glFinish`. KMS commit
+timing is not an optical measurement, and this fixture is not actual gameplay.
+The driver-only difference is material here; it does not yet prove why every
+game draw is slow or establish a safe narrower ANGLE synchronization boundary.
+
+Outside-window PSS+SwapPss snapshots were 294.46 -> 312.24 MiB for g13 and
+271.00 -> 274.39 MiB for g29. These are two snapshots, not equivalent steady-game
+states or peak-memory measurements; they do not satisfy the game memory gate.
+Three independent game runs and ordinary-page regression remain pending.
+
+### Actual driver, scope and observer evidence
+
+Both browsers reached native GPU first presentation and reported the matching
+g13p0/g29p1 Mali-G52 renderer. PID/birth-bound native mapping snapshots verified
+that only GPU and Weston mapped the pinned Mali binary; Browser, Renderer,
+Zygote, utility and supervisor did not. GPU crash counts remained zero. The
+independent owner guards found no new kernel fault or taint change and verified
+module/owner return after both runs. The g29 `large_page_conf` warning is still
+not broad ABI acceptance.
+
+Two earlier observer failures are retained, not classified as driver failures:
+the kernel emitted non-UTF-8 bytes in anonymous VMA labels, and Chromium exposed
+identical GL switches copied by two launch hooks. The map observer now uses the
+existing bounded native file-mapping reader. The switch observer accepts only
+identical copies of the required value, rejects conflicts/missing values and
+returns only allowlisted flags. Focused fixtures cover both argv/process-title
+forms; no URL or complete process command is retained in that result.
+
+Focused admission, runtime, archive, helper, native marker, allocator lease and
+GPU-switch tests passed. The candidate and ordinary runtimes passed AArch64 ABI,
+dependency/license/manifest and current-source launch checks. No engine Ninja
+build was needed because the engine bytes did not change. Full npm, release and
+multi-SKU tests were deliberately not repeated.
+
+Both sessions ended through normal Home. Their planes, processes, CDP forwards,
+temporary helpers and isolated browser data were released. The temporary heap
+had zero remaining charge/references and was normally unloaded; original user
+data hashes and sleep state were preserved. Ordinary g13 restoration is recorded
+separately below once installed and verified.
+
+The fixed ordinary g13 envelope is now restored on Y02, retaining version 1.0.7
+and all user-data hashes. Its AMR SHA256 is
+`2a85674b3e76f52bd9a3865eb56789198ca12b80e59df6f562e2b667d13a4888`.
+Source admission, installed manifest/engine and relocated JSAPI code/data/symbol
+identity passed. It has no diagnostic deadline/capture/experiment, and touch
+remains enabled. Final checks found no owned browser/heap helper process, no
+owned GPU/heap module and no ADB forward; backlight sleep value was 4. Y07 and
+Orange were not operated. Restoration is not another game-performance run.
+
+Next: collect three valid 60-second actual-game windows for each admitted
+cohort, distinguishing running from loading/result/hidden phases. Preserve the
+current ordinary g13 default unless correctness and real-game/regression gates
+pass. Neither the overall goal nor cross-device g29 compatibility is complete.
+
+## Actual-game attribution with manual play (2026-11-07)
+
+Previous goal turn: **progress**, through the source-bound browser/local driver
+A/B. This continuation used the same g29 diagnostic envelope and independent
+temporary heap lease on Y02, without another engine build or source-policy
+change. Private records are under:
+`/srv/chromium-build/chromium-pen/acceptance/poki-game-ab-20261107/`.
+`game-attribution-summary.json` preserves all fragments and rejection reasons.
+
+The actual Poki game rendered correctly in observed play. The read-only adapter
+records the existing PlayCanvas frame counters, running distance, move state,
+UI state and dimensions; it does not change the game or insert a RAF counter.
+Each sample is tied to the browser session/PID birth and one execution context.
+Detected active touch stopped an attempted automated swipe **before dispatch**;
+the user confirmed manual play. Subsequent gameplay collection was read-only.
+
+| Fragment | Completed KMS rate | Interval P95 | Acceptance |
+| --- | ---: | ---: | --- |
+| 24.3s, then collision/result | 28.13/s | 67.19ms | Incomplete |
+| 58.6s, then SaveMe UI | 18.62/s | 100.76ms | Incomplete; also one observer screenshot |
+| 37.3s, then Game Over UI | 28.52/s | 67.20ms | Incomplete |
+
+No fragment is rounded to 60 seconds or joined across deaths, loading or result
+screens. Later attempts with no running phase are recorded separately. There
+are **zero** accepted complete windows and no matched g13 actual-game cohort
+in this continuation. The single early screenshot in the 58.6s fragment is
+explicitly marked as additional observer interference; its numbers are not a
+low-overhead performance gate. A later corrected observer retains stationary
+distance during a stall and rejects reset/known UI changes instead, avoiding
+silently discarding real stalls merely because distance did not advance.
+
+In these differently warmed fragments, overall Renderer CPU averaged roughly
+117-136% of one core, versus GPU process 64-80%. Those process-wide counters
+include worker threads; they do not locate the hot main-thread stack. Same-time
+PSS+SwapPss edge totals were approximately 535-650 MiB, with MemAvailable about
+108-128 MiB. These are phase-specific edges, not peaks or a controlled memory
+comparison. Neither reduced resident PSS nor rising SwapPss is counted as an
+optimization. CPU/pressure correlation alone does not prove GC or swap caused
+the stalls, and the two faster fragments do not establish driver promotion.
+
+### Independent allocator attribution, after FPS collection
+
+One capped detailed MemoryInfra dump succeeded outside performance collection
+(about 5.0 MiB of private trace). No heap snapshot, forced GC, network body
+capture, website mutation or memory-policy change was used. Native counters
+remain separate from allocator provider totals; unmatched trace PIDs are not
+attributed to our process census.
+
+The observed renderer `partition_alloc/partitions/array_buffer` reports
+109.25 MiB allocated objects, 111.39 MiB size and only 1.58 MiB decommittable.
+The V8 main heap provider reports 112.16 MiB size, of which old-space provider
+size is 94.11 MiB; parkable source is about 11.7 MiB uncompressed. Provider and
+parent/child values overlap and must not be added. Allocated does **not** prove
+reachability, a leak or permission to free memory still used by the game. This
+evidence rules out assuming that most of the footprint is immediately free
+ArrayBuffer allocator capacity; it does not yet identify a safe reclamation fix.
+
+The private controller had two non-driver faults: verification initially
+received symlink helper paths, and a loading iframe destroyed an observed CDP
+context. Helper validation now resolves and ABI-checks the immutable inputs
+before creating device resources. Discovery retries only the known destroyed-
+context errors before binding the game; destruction during a running window
+invalidates it rather than switching owners. Failure receipts are retained.
+
+Both bounded sessions released normally with unchanged boot/module baseline and
+no new guard-observed kernel/GPU fault. The second session was explicitly stopped
+after the finite attempts and separate dump. Owned planes, processes, forwards,
+temporary files, heap charges/references and modules were released, isolated
+data removed, original user-data hashes preserved and sleep restored. The same
+qualified ordinary g13 AMR `2a85674b3e76f52bd9a3865eb56789198ca12b80e59df6f562e2b667d13a4888`
+was reinstalled with its source/installed identity checks passing. Other SKUs
+were not operated. No release, push, main merge or full regression ran.
+
+Next attribution must separate cold compilation, live game allocations and
+steady-frame work, then obtain matched game windows without requiring repeated
+manual survival solely to satisfy measurement. Do not trim active buffers,
+weaken the original performance gates, or declare g29/default-memory changes
+accepted from these partial observations. The full objective remains active.
+
+## Fixed g29 native-policy diagnostic prepared (2026-11-07)
+
+Previous turn: **progress**, through actual-game fragments and a separate
+allocator dump. Those results do not justify a blind GC/trim or heap-limit
+change. This batch instead makes the next driver comparison explicit: the
+existing patched ANGLE policy naturally applies the draw barrier only to the
+legacy g13 release. Earlier driver-only A/B deliberately forced it on both.
+
+New `driver-default` is a bounded diagnostic preset, not a user setting and
+not the reserved resource-aware `candidate`. It adds **no** enable/disable
+ANGLE override, leaving upstream driver detection intact. In particular it
+does not disable the g13 workaround or edit any draw/barrier implementation.
+The fixed g29 manifest, explicit Mali experiment, GPU mode, capture/input,
+15-900s lifetime and isolated lab tag are still required. Unmarked/ordinary
+packages reject it. Both supervisor and engine reject inherited ANGLE feature
+override environment variables for this mode; engine startup also rejects a
+disable-feature command. The untimed GPU observer rejects enable/disable or
+timing switches rather than silently accepting an uncontrolled comparison.
+
+Failure fixtures were added before the implementation. Focused checks passed:
+5 shared sync-policy tests (including actual C++ ASan/UBSan and admission
+parity), 5 Mali experiment tests with a freshly built bound payload, 29 archive
+launch tests, 6 actual patched ANGLE/draw tests, and 3 switch-observer tests.
+The archive tests require the configured Python environment with Pillow; an
+initial system-Python invocation failed on that missing host dependency, then
+all 29 passed in the existing SDK venv. No project gate was relaxed.
+
+The owned six-job/one-link incremental build compiled MainDelegate and relinked
+Pen Browser successfully; no second Ninja ran. Source/overlay and 67 engine,
+2 ANGLE and 2 WebRTC patch replays passed. New unstripped engine SHA256:
+`6184a8f1f80f12092a15ccd706c23f6f7cc330f8b0a24ecd923dc45c5d81335f`.
+The same fixed Chromium/ANGLE revisions and optimization configuration remain.
+JSAPI was rebuilt against the same shared policy, SHA256
+`bb521d53f0cc2e6d5e1ba4224a61302e9e9c90c284d873a95d0163c824e353d0`.
+The g29 stage and fresh source/build-bound notices (280 components/288 notice
+files) were generated, not relabeled from the old build.
+
+The assembled immutable runtime is:
+`/srv/chromium-build/chromium-pen/runtimes/pen-m150-6184a8f1f80f-7ab8d88e9802cc37`.
+Its stripped engine SHA256 is
+`750c8987a7159daf5310557c18e0760b93d04a669ef35d3a18ff98eeee462518`.
+All 88 ELF inputs passed AArch64 ABI, dependency closure and current source,
+helper, license and manifest checks. Build receipts are private under
+`/srv/chromium-build/chromium-pen/acceptance/poki-driver-default-20261107/`.
+
+This is **build qualification, not hardware acceptance**. No AMR was generated
+or installed, no device was operated, and no release/version/push/main merge or
+full regression ran this continuation. The prior ordinary g13 installation and
+immutable rollback artifacts remain untouched. Next use the same newly built
+engine/vendor for forced-baseline versus driver-default correctness and timing
+tests, before any real-game or ordinary-default promotion. Pixel correctness,
+the actual GPU command/environment and resource release must pass first; the
+full game-performance, memory and regression goals are still unproven.
+
+## Native-policy hardware comparison and cold/warm observation (2026-11-07)
+
+The newly qualified source-bound packages were subsequently tested on Y02 only.
+Both cohorts used the same new engine, JSAPI, fixed g29 payload, temporary real
+cached DMA heap, geometry and fixture. Archive comparison normalized only the
+explicit sync-preset configuration and generated chunk names; remaining payload
+hashes matched. No normal g13 workaround or memory policy changed.
+
+The local resource-streaming workload completed three windows per policy:
+
+| Policy | KMS commits/s | Interval P95 (ms) |
+| --- | --- | --- |
+| Forced existing barrier | 29.61 / 29.72 / 30.08 | 50.41 / 50.42 / 50.42 |
+| g29 driver-default | 38.57 / 39.11 / 38.83 | 50.40 / 50.39 / 50.40 |
+
+Median throughput improved 30.67%, but P95 improved only 0.035%, effectively
+unchanged. Both passed the full known RGBA/retained-pattern and context-restore
+checks. Process mappings confirmed scoped Mali loading and the actual GPU
+switch/environment policy. This is **not actual-game or ordinary-default
+promotion**. Edge resource observations are not game peak/steady-state gates.
+
+The user then offered 30 seconds of manual actual-game play. The read-only
+collector stopped after 13.31 seconds when SaveMe appeared, without injecting
+touch. The covered segment delivered 14.92 KMS commits/s, P95 100.86ms and P99
+1008.29ms; reported game FPS ranged from 5 to 22. Group simultaneous PSS plus
+SwapPss rose from 541.74 to 555.83MiB. No complete 30/60-second game comparison
+was obtained. Death/SaveMe is a gameplay phase change, not a browser crash.
+
+The user explicitly reported that the beginning was very slow, but restarting
+after death became smooth, and suggested resources may not yet have been ready.
+Keep this as a useful **subjective cold/warm distinction**, not a proven cause.
+A subsequent 30-second observation was entirely on the game-over screen:
+39.34 KMS commits/s and P95 50.43ms, with zero running-phase samples. It cannot
+validate warm gameplay, and must not be used to inflate game performance.
+Screenshots were taken outside the performance windows.
+
+Source inspection confirms existing per-Profile persistent shader-cache hooks
+and no deliberate shader-cache disabling switch in the production launch path.
+That does not prove a cache hit, nor eliminate first-use shader compilation,
+texture decode/upload, JIT or allocation/major-fault stalls. Next attribution
+must separate first-run preparation from matched warm gameplay, and correlate
+the long frame with the responsible process/task before changing synchronization
+or memory policy. Do not add a fixed startup delay, blind prewarming, forced GC
+or a fabricated "resources ready" condition to conceal cold stalls.
+
+All three bounded trial sessions completed ordinary resource cleanup. The actual
+game session guard found no new kernel/GPU fault; the temporary heap released
+and the original module set was restored. Owned processes, plane, forwarding,
+helpers and isolated test data were released; original user data remained
+unchanged and display sleep was restored. Receipts and raw phase-labelled
+observations are outside Git in
+`/srv/chromium-build/chromium-pen/acceptance/poki-driver-default-20261107/`.
+The new ordinary g13 package was reinstalled with source/launch, installed
+engine/bridge identity and unchanged user-data checks passing, archive SHA256
+`32dd3fa6cc0712687e14676d2245ebadd0199d1e628ca648b72e2ce6b2fb7eb2`.
+Experimental policy remains diagnostic-only. No release, push, main merge or
+full matrix ran.
+
+## Phase-labelled CPU attribution and current device restriction (2026-11-07)
+
+**Active device scope: automatic testing on Y02 `MEA2300009007113` only.**
+The user explicitly requested no Y07 or Orange operations until further notice.
+Do not request repeated manual timed play to satisfy a benchmark. Retain the
+original performance gates; incomplete automatic windows remain incomplete.
+
+The preceding continuation made progress through local sync A/B and cold/warm
+separation. This continuation reused the already-qualified driver-default AMR
+without rebuilding or changing any engine, driver, memory or game policy.
+Only Y02 was installed/operated. Three short CPU attribution captures used
+public numeric game/asset statistics, bounded V8 sampling and owned-thread
+CPU/fault counters. They saved no script/texture/response bodies. Trace/frame
+names were filtered and URLs/arguments discarded before storage.
+
+| Segment | Native thread window | Renderer main, one core | Main major faults | Sampled GC |
+| --- | --- | --- | --- | --- |
+| First start/intro | 18.33s | 90.89% | 750 | 6.61% |
+| Later running | 13.65s | 92.24% | 214 | 1.85% |
+| Late segment ending in collision/SaveMe | 6.83s | 95.60% | 93 | 0.53% |
+
+The first segment's loaded assets increased from 1687 to 2187 while 16-40
+remained loading. Later they stayed at 2226 with 16 reported loading. Thus
+first-use background preparation is directly observed, rather than inferred
+from frame rate. The short later capture exposes ordinary frame update/render
+and Ammo/Wasm physics stacks; it does not show a fully GPU-saturated workload.
+Major faults can include file-backed reads and swap and must not be described
+as swap-ins without attribution. The current 1.416GHz clock is only a point
+observation, not a historical throttling measurement.
+
+These are exploratory CPU attribution, **not matched cold/warm FPS results**.
+The first-start capture overlapped a screenshot and first-run introduction;
+sampling/export itself has overhead. The last label `restarted-run` is not
+proof of a fresh same-stage run: cumulative world distance continued, then the
+runner entered collision state before SaveMe. Preserve that limitation. Two
+finite 60s observers failed to acquire a running phase and produced no accepted
+performance window. Do not substitute menus, introduction or death animation
+for the actual timed running workload.
+
+Native task tracing produced no usable result. The initial private exporter
+waited too briefly for completion and did not set the protocol's buffer size
+(the documented default is 200MB). It is excluded from all performance and
+memory comparisons. The tool now explicitly limits tracing to 4096KiB and
+uses the existing bounded stream reader. Before a valid replacement capture,
+physical UI navigation moved to a different Unity game; disappearance of the
+PlayCanvas context therefore is not evidence of a browser crash or g29 fault.
+No unchanged failing trace or driver test was looped. The physical controller
+now checks the exact public Tom game path both before and after each gesture;
+crossing navigation invalidates the attempt and prevents subsequent input.
+
+Next automatic attribution needs an explicitly verified physical game-entry
+state, bound target/context/PID identity and separate cold and warm windows.
+Capture native task/compile/upload timing within the new small trace budget
+before selecting an engine change. Main-thread work and memory faults must be
+distinguished from GPU command waiting; `(program)` in a V8 profile alone cannot
+attribute native time. Do not change JIT/heap/concurrency or remove barriers
+based on the incomplete percentages above.
+
+The session guard reported no new kernel/GPU fault. Normal shutdown released
+owned planes/processes, forwarding, temporary tools, heap bytes/references and
+modules, removed only the lab profile, verified original data hashes and
+restored sleep. The same qualified ordinary g13 package was restored again
+(`restore-profile/install-normal-fixed/result.json`, data unchanged). Focused
+switch-observer tests passed (3); private actors passed Python compilation.
+No source engine optimization was promoted, release generated or pushed, and
+the actual-game FPS/P95/memory and regression objectives remain unachieved.
+
+## Bounded native task trace and automatic tutorial qualification (2026-11-07)
+
+Previous continuation: **progress**, through phase-labelled CPU/fault evidence
+and preserved ordinary restoration. This continuation operated only Y02 and
+reused the same qualified driver-default envelope; no engine compilation,
+vendor/KO change, memory-policy change, new release or other-device operation.
+The live test ran under its existing finite holder/allocator leases and ended
+at the holder's bounded deadline with orderly cleanup.
+
+The corrected 4096KiB task trace exported successfully. A requested five-second
+capture during first running/intro included:
+
+- Renderer main RunTask: 4717.70ms total, 81.70ms maximum.
+- Renderer FireAnimationFrame: 114 events, 3612.26ms total, 75.86ms maximum.
+- GPU deferred WebGL tasks: 1591.97ms total, 17.50ms maximum.
+- Explicit TurboFan and Maglev background compilation, including a TurboFan
+  worker task lasting 476.50ms and work on several worker threads.
+
+These are overlapping/nested trace wall durations, not additive CPU totals;
+the export latency is outside the requested capture. No raw trace args, source
+bodies or response bodies were saved. This confirms concurrent first-use
+compilation alongside long game callbacks, but does not prove compilation is
+the sole source of long frames or that the GPU is never a bottleneck. The fixed
+V8 source actually defaults to TurboFan 4 / Maglev 2; the baseline budget is not
+an accidentally enlarged thread count. Do not change those defaults without an
+isolated same-stage comparison or enable the entire balanced memory policy to
+test only compiler scheduling.
+
+Automatic physical guidance exposed a measurement trap: the first-run tutorial
+freezes runner progress while the canvas continues animating. Two actual native
+swipes advanced the jump and slide steps, but a 75-second guide stayed at a later
+instruction. Its 29.70 KMS commits/s is **not a valid steady-game result**.
+Read-only metadata then confirmed RunnerTutorial `_active` and the displayed
+TutorialSwipeIndicator. No tutorial/game method, property or synthetic page
+event was changed to skip it.
+
+The initial guide misinterpreted direction 8 and repeated ineffective right
+swipes before the host controller was explicitly stopped; this is an automation
+failure, not a browser input failure. An actual left swipe advanced that cue,
+then direction 2 accepted right. The corrected compass mapping progressed
+through subsequent cues. Also, positive world X is physical screen-left for
+this game's camera: it is not a reason to reverse browser touch coordinates.
+The controller now caps an unresolved cue at two actions, resets that count when
+the cue disappears, ignores already-passed obstacle entries and respects the
+holder deadline before issuing more input. Host-only tests exercise its actual
+decision function (3 passed); these are not a claim of fully qualified autoplay.
+
+Tutorial activity briefly becomes false between instructions and then returns.
+The first provisional timer was therefore correctly rejected. The final guide
+started after a collision and had no useful samples; its earlier unconditional
+metrics assertion is now replaced by an explicit insufficient/not-accepted
+result, never a zero FPS or passing result. No complete 60-second steady-game
+window, same-state memory comparison or g13 real-game A/B was obtained.
+
+`GameExperimentWindow` now extends the existing benchmark admission code and is
+used by the private physical controller. It requires explicit non-tutorial,
+running, live-context evidence plus bound renderer PID/birth set, target ID and
+unique context ID. The controller evaluates by unique context, verifies the
+installed archive engine/driver identity, and checks renderer identities again
+before accepting completion. Reentered tutorials invalidate the partial timer;
+short fragments cannot be summed. Frozen distance with explicit non-tutorial
+running evidence is retained, so genuine stalls are not silently discarded.
+Five new game-window tests and all 23 existing performance-check tests passed.
+The guarded-injector sanitizer regression (1) and shared sync-policy tests (5)
+also passed. No full regression matrix was run.
+
+Poki's observed English-to-Chinese redirect is admitted only for the same fixed
+Tom game path; other game navigation still halts physical input. Future timed
+trials need the corrected controller plus a reliable non-tutorial running phase,
+not another comparison of a frozen tutorial with real running. The new window
+integration is source/host-tested and still needs a live qualified window.
+
+The session guard found no new kernel/GPU faults. Processes, owned plane,
+forward, helper files, heap references/bytes and owned modules were released;
+only lab data was removed and original data hashes were preserved. Ordinary
+g13 `32dd3fa6cc0712687e14676d2245ebadd0199d1e628ca648b72e2ce6b2fb7eb2`
+was restored (`restore-auto/install-normal-fixed/result.json` passed), and Y02
+returned to sleep. The full optimization objective remains active and unproven.
+
+### Geometry-aware physical guidance (Y02 only)
+
+User requested real jumps/ducks and distinction between ramp vehicles and flat
+fronts. The previous box-only observer omitted mesh ramps entirely. The actual
+read-only sampler now retains nearby mesh colliders and queries their own upward
+physics surfaces, excluding overlapping foreign collider hits. It performs at
+most one 17-ray geometry query per observation, caches by entity transform,
+collision component, model and asset, and invalidates detached/replaced targets.
+No game method advances gameplay, no game property is changed, and actual
+evdev swipes remain the only gameplay input.
+
+The host guidance is authoritative in `chromium/tests/poki_physical_guidance.py`;
+the private actor imports it instead of maintaining a second decision function.
+A low entry, continuous increasing surface and forward-facing slope normals are
+required to call a mesh a ramp. Names alone cannot grant passage. Unknown meshes
+and high flat fronts remain obstacles; an adjacent lane must be clear before
+switching. A following vehicle is only protected by a ramp when measured height
+at its actual front reaches the necessary height, not merely because the ramp's
+eventual roof is high. Jump/duck and tutorial directions are retained.
+
+Private evidence root:
+`/srv/chromium-build/chromium-pen/acceptance/poki-driver-default-20261107`.
+The prior `driver-default-game-mixed` run actually observed 14 jump-active and
+3 duck-active samples. It lasted 37.94s including tutorial, with only 24.15s of
+eligible running: **not an accepted 60s game comparison**. Sampler execution
+averaged 2.375ms, P95 4.10ms; RPC delay is separate (mean 60.77ms, P95 104.70ms)
+and includes scheduling/transport, not pure observer execution time.
+
+`driver-default-game-geometry` used the same qualified diagnostic engine/driver,
+not a new release. It measured the actual fire-truck ramp at heights
+0.0528/0.8528/1.5818/1.8999m, spaced 1.5m along forward Z; initial upward normals
+had Z approximately -0.48/-0.44, transitioning to a horizontal top. Thus live
+geometry does distinguish this ramp from the high box-shaped vehicle fronts.
+This run lasted 34.39s including tutorial and only 21.65s of eligible running;
+it ended in collision and is **not** a performance acceptance or qualified
+autoplay result. Its aggregate 18.73 KMS commits/s includes tutorial and must
+not be used as a steady-state engine comparison.
+
+The run also exposed a controller bug: already-cached surface data was omitted
+when the runner approached from another lane. Cached geometry is now retained
+across lane approaches; climbing compares the feet against the local slope
+rather than incorrectly requiring ground-entry height throughout the climb.
+These two post-run corrections have host regressions, not a second device
+acceptance. Twelve sampler/guidance tests and five window tests passed, and
+the checks were added to `check_repo.sh`; no full release matrix was run.
+
+Owned session cleanup passed: processes, plane, forwards, temporary helpers,
+isolated lab data and owned modules were released, original user data preserved.
+The first ordinary restoration was correctly rejected because adding test
+entries changed a contract-bound production source (`scripts/check_repo.sh`).
+The gate was not bypassed and no archived contract was edited. A fresh ordinary
+envelope was assembled with the same existing g13 engine/runtime and JSAPI,
+without a version bump, and restoration passed:
+`restore-geometry/install-normal-fixed/result.json`, SHA256
+`84a948b8b3aa4641643100d475a450fa4511c81caa23e4af13249c235b46a457`.
+The earlier failed restoration evidence is retained separately. The old
+diagnostic envelopes are now stale against the changed check entry and must be
+repackaged/requalified before any further device install. Final Y02 census found
+no browser/Weston/supervisor/owner processes, owned GPU/heap modules or forwards.
+Y07 and Orange were not operated. No release, push or main merge occurred.
+
+### Active-phase legacy synchronization attribution and next route trial
+
+Previous goal turn: **progress** (live mesh evidence and controller corrections).
+This continuation did not modify the engine, barrier implementation, driver
+bytes, memory policy, display/quality/refresh settings, JIT or site isolation.
+It operated only Y02. New envelopes reuse the bound existing engine/runtime;
+they are targeted diagnostic cohorts, not releases or a new ordinary version.
+
+The prior mixed-stage timer result was insufficient to quantify active game
+work. A fresh g13 timed conservative cohort now has an explicit native switch
+observer; untimed baseline observation rejects both disable-feature overrides
+and timing, rather than admitting a conflicting command as a baseline. Timer
+records accept only the exact bounded scalar schema, validate clocks/counters,
+ignore incomplete publication and do not retain other logs or URLs. A source
+test also ensures long intervals wholly inside a running phase remain eligible;
+the device/host absolute clock epochs are never mixed. Six observer/parser tests
+passed. Actual patched ANGLE draw/error/timer ASan/UBSan tests (6) and shared
+sync-policy tests (5) also passed; no full release suite ran.
+
+Private evidence: `poki-driver-default-20261107/g13-game-timing/` and
+`g13-active-sync-summary.json`. Session/PID-birth and scoped mappings confirmed
+g13, the conservative barrier and opt-in timing. **No temporary heap was loaded
+for this g13 cohort.** Three complete timing publications in explicit normal,
+non-tutorial running cover 6.010s on one WebGL context:
+
+| Phase | Calls | Call duration total | Mean | Maximum |
+| --- | ---: | ---: | ---: | ---: |
+| State preparation | 7080 | 0.01170s | 1.65us | 1.09ms |
+| Native draw | 7080 | 1.19741s | 169.13us | 17.50ms |
+| Existing barrier | 7080 | 2.70599s | 382.20us | 26.92ms |
+
+This establishes substantial legacy barrier call time during actual running,
+not just loading/hidden time. It is not an exclusive CPU/GPU utilization split,
+a safe narrower barrier proof or a prediction of achievable FPS. The timed
+actor had only 10.85s of eligible running before actual Game Over and cannot
+enter the uninstrumented FPS comparison. Ordinary g13 restoration passed.
+
+The next untimed g29 cohort (`g29-game-path/`) retains the already validated
+driver-default policy and its separately leased real heap. Controller geometry
+now queries adjacent lanes as well, with at most one mesh query per observation.
+The 17 coarse vertical rays refine both outer edges using four bisections each
+(at most 25 rays total, <10cm edge interval). This avoids treating the coarse
+last sample as a fabricated gap before an adjoining roof. A roof must still
+meet measured ramp height at its actual front; true gaps remain blocked. Twelve
+actual sampler/guidance host tests passed, including cache reuse, adjacent-lane
+query, measured slope, high fronts, gaps, feet support, jumps and ducks.
+
+The g29 attempt lasted 61.04s including tutorial, with **48.97s** of eligible
+running and 22 physical actions. Its mixed-phase aggregate was 22.56 KMS
+commits/s, P95 83.95ms; these are not a 60s accepted window, not a comparable
+untimed g13 result, and not evidence that the full 25%/20% goal passed. Recent
+collision geometry is now retained in a bounded 20-observation ring for failed
+attempts instead of repeatedly failing without a route explanation.
+
+The controller positively identified the actual Game Over panel and Go button,
+took a screenshot outside the performance window and injected one physical
+tap. Running did not resume within 25s. This is an unresolved restart/possible
+interstitial transition, not proven browser unresponsiveness. The current
+receipt does not retain the post-Go scene, so do not invent that explanation.
+Future failures now save the post-Go scene/screenshot and bounded native input
+evidence. Future button contacts also use the existing stationary guarded
+120ms sequence, including session/authority checks per packet and held-contact
+refusal; this is a diagnostic input change, not short-tap acceptance or a
+production sensitivity fix. Its actual injector ASan/UBSan regression passed;
+the new restart behavior is not yet device-verified.
+
+Both sessions released all owned processes, plane, forwards, helpers and
+modules; the g29 heap lease returned normally. User-data hashes were unchanged.
+The current-source ordinary g13 package `84a948b8...b46a457` was restored after
+each cohort (`restore-timing` and `restore-path` receipts passed). Final Y02
+census found no owned browser/Weston/supervisor/owner processes, GPU/heap modules
+or ADB forwards. No Y07/Orange operation, release, push or main merge occurred.
+
+Next: resolve the verified Go transition without blind clicks, obtain matched
+untimed g13/g29 actual-game windows, and run the targeted memory/other-workload
+gates before any ordinary driver promotion. The phase-labelled native evidence
+prioritizes the existing newer-driver candidate over speculative state-setup
+micro-optimization or an unproven reduction of legacy barriers. The full goal
+remains active; no performance or default-policy acceptance is claimed.
+
+### Confirmed system-edge dwell distortion and focused repair
+
+The next failed-game geometry showed a separate controller error: it ran off a
+roof before a roughly 5m gap, then attempted to jump while already falling.
+Guidance now merges contiguous support spans, starts a bounded reachable roof
+gap jump while supported and rejects an unsupported midair jump at a high
+front. Fifteen sampler/guidance tests passed. This changes only physical test
+guidance, never game state or browser rendering.
+
+`g29-game-roof` still failed before a full 60s window. Its verified Game Over
+Go tap reached the native sensitive system-edge region. A read-only scene
+adapter now also requires a button's separate `active` and `useInput` flags,
+rejects detached entities and records input capability/focus metadata; no
+disabled button or missing capability is silently treated as usable.
+
+An independent LAN fixture, `edge-touch-button.html`, reproduced an actual
+platform compatibility defect on Y02 (`g29-edge-tap/edge-result.json`): central
+physical presses retained 126-127ms wire duration and crossed RAF; equivalent
+edge presses became 0ms DOWN/UP with no intervening RAF. Standard DOM clicks
+still worked. Thus the evidence proves distorted press semantics for
+frame-polled consumers, **not** that all game Go failures have this cause.
+
+`pen-system-edge` now starts a stationary replay only after the existing fresh
+host-clear validation and schedules release using the original bounded dwell.
+New physical contacts, uncertain authority, stale timers, clock errors and
+reentrant cancellation revoke the old replay, preventing a late phantom click.
+No early page DOWN is sent while the system gesture is undecided; ordinary
+non-edge input is unchanged. Preserving a deferred press adds its dwell after
+validation in protected bands; this is a reliability tradeoff, not a claim of
+lower edge-click latency. No blocking sleep or idle polling was added.
+
+The production edge/admission/gesture/seat ASan/UBSan suite passed, including
+wire duration, contact/inhibit balancing, new-contact cancellation, authority
+loss, 71 completion-authority cases, readiness and final-motion regressions.
+The original integration test correctly failed its old atomic-tap expectation;
+it now checks a held contact followed by a 60ms-later release through the real
+chain, rather than removing the assertion or weakening authority tests.
+
+Native ARM64 platform rebuild and current-source assembly passed. Private root:
+`/srv/chromium-build/chromium-pen/acceptance/poki-edge-dwell-20261107/`.
+Payload comparison (`input-delta.json`) proves **only**
+`modules/pen-backend.so` changed; engine, g13/Mali/KO, media and other files
+are byte-identical. Backend SHA256:
+`a4657bb07a1e05818dcba88ee3f7f1b2c665a53fd5cae626327c6ce91e74df44`.
+New runtime: `pen-m150-6184a8f1f80f-c4afc76a5c796005`. ABI, dependency closure,
+source/overlay/patch replay, manifest and license gates passed; no engine Ninja
+or full release matrix ran.
+
+`g13-edge-dwell/edge-result.json` passed actual Y02 delivery: all five expected
+trusted DOM clicks occurred; edge durations were 135/133ms with RAF-observed
+presses, central durations 126-127ms. A second physical contact arrived while
+an edge replay was held: the page received CANCEL for the old contact, then the
+new central contact/click only. No stale edge click occurred. This hardware
+result validates the narrow input fix, not game FPS or the system-UI matrix.
+
+The subsequent untimed `g13-game-baseline` used this same engine/g13 stack with
+the rebuilt input backend and no heap/timing experiment. It survived a support
+gap jump and ran 61.02s including tutorial, but only 45.47s was eligible normal
+running before Game Over. Its mixed aggregate 11.88 KMS/s/P95 151.14ms is not a
+matched 60s comparison. Go remained enabled/active/input-capable yet did not
+restart after the corrected edge replay. The dwell fix therefore does **not**
+resolve that independent event-routing/SDK transition question. Do not claim
+warm-game acceptance or force game methods to bypass it.
+
+Both new sessions released normally with unchanged original user-data hashes;
+all owned processes, planes, modules, helper files, forwards and lab data were
+released. The current-source ordinary g13 envelope was restored after both:
+SHA256 `4d26d88c1ff666a327759b4982b22b95d5d2bc0316fd786bd4534236647dc47a`.
+Original g13 rollback artifacts remain unchanged. No Y07/Orange operation,
+version bump, release, push or main merge occurred. The full performance,
+matched memory and other-workload regression gates remain outstanding.
+
+One post-test idle MiniApp census (PID 219, birth 92) measured PSS 272424KiB
+plus SwapPss 82780KiB, about 346.88MiB. There were 23 mapped bridge file paths,
+but total host file-backed PSS was only 10544KiB: counting each full ELF size as
+resident leakage would be wrong. This single point is not a leak diagnosis or
+a same-state before/after memory gate. No host was killed or periodically
+restarted to improve measurements.
+
+### Geometry-only ramp and flat-vehicle guidance (2026-11-07)
+
+The physical test driver now separates a continuous low-entry rising surface
+from a high flat mesh roof, without using prefab names as evidence. An elevated
+flat front remains an obstacle; the same roof is support only when the runner
+has reached its measured height. Supported roof gaps reuse the existing guarded
+jump rule, while an unobserved roof exit cannot invent a jump point.
+
+Mesh observations retain whether the ray sweep actually found the entry and
+exit. A truncated entry cannot establish a traversable ramp. Internal gaps,
+including isolated single-hit fragments, duplicate/reversed samples, invalid
+normals and rising heights unsupported by slope normals are rejected rather
+than smoothed into a route. No extra rays, game method calls, game-state writes
+or browser/runtime strategy changes were added.
+
+The focused `test_poki*.py` suite passes 18 tests, including execution of the
+actual observation JavaScript against a physics fixture, cached boundary
+metadata, misleading names, ramp/flat separation and roof support. This is
+test-driver correctness evidence only: current Y02 game classification and
+uninterrupted 60-second performance windows remain unverified. No package,
+release, installation, push or other-device operation was performed for this
+change.
+
+### Generated-code cache hypothesis: bounded Y02 control (2026-11-07)
+
+Pinned Content defaults `GetGeneratedCodeCacheSettings()` to disabled. The new
+Pen Browser override is an **off-by-default experiment**, not a promoted game
+fix. It uses Content's per-context store and standard eviction, with no JIT,
+heap, compiler-concurrency, driver or synchronization changes. Guest contexts
+remain disk-cache disabled. Native and packaging admission require an explicit
+source-bound marker, isolated lab data, capture/input diagnostics and a bounded
+deadline; ordinary and update/public archives reject the trial marker/field.
+
+The actual ARM64 engine rebuild completed with unstripped SHA256
+`741085d156f1cb72d1b339ca6e6c556aa6af770da3cbe864942cbd5e60dda023`.
+The new GN license audit binds that build and the current overlay. Normal and
+trial runtime payload comparison proves that only the cache-policy marker
+differs: every ELF, GPU driver, KO, platform and media payload is identical.
+The existing JSAPI binary initially failed its source-input gate because the
+shared header inventory changed. The supported JSAPI build was rerun; it
+produced the same binary bytes and a genuine current receipt, rather than
+editing the stale receipt. Runtime ABI, dependencies, source replay and content
+binding checks passed for both assemblies.
+
+Focused tests: five cache-policy tests (including the real C++ override body
+under ASan/UBSan and optimized-Python admission), three actual HTTP/script/trace
+fixture tests, and all 30 launch-contract tests passed. The first system-Python
+launch-test run lacked Pillow in four actor cases; rerunning under the prepared
+build venv passed without skipping or weakening those cases. No full release
+matrix was run.
+
+Private evidence:
+`/srv/chromium-build/chromium-pen/acceptance/poki-code-cache-20261107/`.
+Y02's adbd does not support reverse forwarding; the failed preflight made no
+installation. The subsequent pair used a LAN fixture verified by exact content
+hash before installation. Six external-script loads per isolated case retained
+the same 3200-function checksum. Actual g13/scoped Mali maps, conservative ANGLE
+policy, session and PID births were verified. No game state or game response
+body was read or modified by this fixture.
+
+| Single local fixture pair | Baseline | Cache candidate |
+| --- | ---: | ---: |
+| First external load, network included | 510.4ms | 475.9ms |
+| Median of five subsequent loads | 29.8ms | 30.0ms |
+| Separate traced warm V8 compile | 1.425ms | 1.411ms |
+| Accepted compiled cache bytes in that trace | 764960 | 764960 |
+| Browser-family plus Weston PSS + SwapPss snapshot | 294995KiB | 295284KiB |
+
+These are not three repeated performance cohorts or game windows. In
+particular, **baseline already consumed warm compiled metadata within the same
+session**, so the disabled disk store does not imply every reload recompiles
+from scratch. The candidate initialized and wrote its store, but its aggregate
+backend histogram showed misses/creates/updates, not proven persistent hits;
+those aggregate counters are not specific to the fixture. A fresh-process
+cache-hit/isolation/clear-cache test remains necessary before accepting any
+persistent-reuse claim. Warm latency shows no material benefit, so the
+candidate stays disabled. The one PSS snapshot (~0.10% difference) does not
+certify the game's memory budget or overall regression gates.
+
+Both sessions exited normally, returned plane75 and owned modules, removed
+their helpers/forwards/lab data, and preserved original data hashes. The new
+current-source ordinary **cache-off g13** envelope was restored:
+`89fe041f93ae0931ff7ed1b3a3dde76e222244d8681f44fc82d2db54c589e1ea`.
+The original pre-experiment rollback bundle remains unchanged. Final census
+had no owned browser/Weston/GPU-owner process, module or ADB forward; taint
+remained4096. Y07/Orange were untouched. No version bump, release, push or main
+merge occurred. Actual-game synchronization/latency and valid uninterrupted
+windows remain the priority; this cache result is not a 25%/20% improvement.
+
+### Same-engine g13 route follow-up (2026-11-07)
+
+`poki-code-cache-20261107/g13-geometry-v2` reused the already qualified cache-off
+diagnostic envelope, not another engine/package build. The actual scoped g13
+renderer and fixed conservative barrier policy were verified. Physical input
+performed jump, duck and both lane directions; tutorial completion started the
+eligibility clock. The attempt collided after37.38s total with only22.67s of
+eligible non-tutorial running. Its mixed8.72 KMS/s/P95184.76ms includes tutorial
+and is **not** a matched game-performance result or proof of regression.
+
+The saved final geometry identifies a driver-guidance defect: valid low-entry
+ramps existed in both adjacent lanes, followed by contiguous1.9m vehicle roofs.
+The old guidance treated later roofs as independent ground-level walls and
+declined both escapes before hitting the central flat-front truck. The guidance
+now chains only proven same-height supporting boxes after a ramp. It uses the
+ray sweep's measured exit bracket (1.5m/four bisections, at most0.09375m) rather
+than adding a blanket gap tolerance. Subsequent exact box edges do not inherit
+that uncertainty. True gaps, height jumps, a blocked low entry, invalid bracket
+data and already-passed elevated adjacent ramps remain blocked.
+
+The actual observation JS now exports/caches the edge bracket without adding
+rays. All20 focused Poki tests pass; an offline replay with explicitly derived
+old sweep precision now chooses a valid escape before the entrance and refuses
+late side-entry onto an elevated ramp. This is **offline evidence**, not another
+physical run or a successful60s sample. Existing raw observations were not
+edited, and the derived replay is separately labelled.
+
+The Game Over Go tap still did not start a new running phase. Its retained
+screenshot shows a dimmed Go and a bright Return button with a pointing-hand
+cue. That may be an onboarding/UI gate, not necessarily a lost browser click;
+the enabled/useInput flags alone do not prove the Go action is permitted. A
+future probe should follow the verified visible Return/navigation flow and
+observe native events without invoking game methods or clicking reward/shop
+controls. The earlier event-routing hypothesis remains unproven.
+
+The bounded controller ended, the ordinary cache-off envelope was restored
+with unchanged user data, and the holder returned its plane, modules, helpers,
+forward and isolated lab data. No owned processes or modules remained in the
+final census; taint stayed4096. No Y07/Orange operation, new release or push
+occurred. There are still no accepted uninterrupted60s cohorts; game FPS/P95,
+same-state memory and other-workload performance goals remain unachieved.
+
+### Same-engine g13/g29 exploratory game cohorts (2026-11-07)
+
+The next goal turn made progress through actual source-bound game observations,
+not a release or completion claim. Only Y02 was operated. Three bounded roots
+under `poki-code-cache-20261107` are terminal:
+`g13-geometry-v3`, `g29-current-baseline`, `g29-current-native`.
+The g13 case reused the existing qualified cache-off diagnostic envelope. The
+g29 runtime was assembled from the **same** rebuilt engine, platform, media and
+stock GPU KOs with the fixed, previously licensed g29 stage. Its manifest and
+runtime delta bind the vendor/facades/helper/notices separately; no engine
+Ninja ran. The native and conservative g29 envelopes use identical runtime
+bytes, differing only in the admitted fixed sync preset. Normal g13 pins and
+the ordinary cache-off package remain unchanged.
+
+g29 still requires the separately sealed removable cached DMA-heap prerequisite.
+It was leased only during each diagnostic session, never installed into the
+system or ordinary runtime. Thus these cases cannot isolate the vendor ELF
+alone from its allocator compatibility requirement. The ownership guard now
+starts before heap insertion and checks again after lease release, covering
+that prerequisite's load/unload too. The parent separately checks the holder's
+actual resource/kernel outcome rather than assuming exit0 proves acceptance.
+
+| Partial non-tutorial sample | g13 conservative | g29 conservative | g29 native default |
+| --- | ---: | ---: | ---: |
+| Eligible observed running time | 37.87s | 46.67s | 13.41s |
+| Game `app.frame` rate | 10.80/s | 21.84/s | 19.02/s |
+| KMS rate over available active snapshots | 10.74/s | 22.05/s | 17.37/s |
+| KMS interval P95 | 167.95ms | 77.09ms | 84.03ms |
+| Accepted uninterrupted60s window | No | No | No |
+
+These are different procedural routes, durations and stages; the later
+controller also gained the moving-obstacle correction below. **Do not compute
+a promotion percentage from this table**, substitute it for three matched
+cohorts, or claim the PSS/Swap/other-workload gates passed. The game frame
+counter is listed separately because extra KMS commits alone would not prove
+faster gameplay. Mixed tutorial+running summaries remain in the original JSON,
+not silently relabelled as steady gameplay. g29 native default is not promoted;
+this sample is too short to establish safety or a sync-policy improvement.
+
+Read-only process-tick deltas over their mixed sampling intervals measured
+g13 GPU-process CPU about97.5% of one core versus67.5% for conservative g29;
+Renderer totals were120.6% and132.6% respectively, including all threads. Y02's
+kernel AT_CLKTCK was read as100 (its shell has no `getconf`). This reinforces
+the earlier actual-g13 barrier-cost evidence, but is not per-thread attribution
+or exclusive active-window accounting. A g29 live read showed ondemand DVFS at
+700MHz and utilisation58; separate CCF clocks reported other rates. That single
+read does not establish actual cycle frequency or justify forcing clock rates.
+No frequency, governor, swap, memory policy, resolution, quality, refresh, JIT,
+isolation or website/game state was changed.
+
+After-game browser-family plus Weston PSS+SwapPss was622870KiB for g13,
+603676KiB for conservative g29 and581081KiB for native g29. These are unmatched
+stage endpoints, not a memory acceptance; they exclude the separately leased
+helper, and DMA-heap allocation must not be blindly added to PSS because mapped
+pages can overlap. System MemAvailable at the longer two endpoints was about
+135-138MiB. Major faults, allocator ownership and a same-state memory gate are
+not proven by these points. Private reduced evidence:
+`partial-g13-g29-game-comparison.json` and `g29-current-runtime-delta.json`.
+
+The second g13 run did physically traverse ramps and a supported roof gap,
+improving the eligible duration over the preceding failed route. Its final
+observations then showed an approaching car moving around10m/s toward a12m/s
+runner. The old guidance treated it as stationary. The read-only sampler now
+derives bounded Z velocity between distinct observed frames, retains the time
+base on repeated same-frame polls, and invalidates long gaps/impossible speed.
+Jump/duck and adjacent-lane clearance use closing speed instead of only player
+speed. No extra physics rays or game calls were added.
+
+The physical controller's global repeat guard also delayed a jump following a
+lane change. The focused helper permits that cross-axis follow-up only after
+the measured X reaches the **requested destination**, not merely any lane
+centre; intermediate positions and a false early lane-change flag cannot
+acknowledge completion. Same-axis repeats retain their guard. The last tightening
+was made after all device sessions ended and is source-tested, not yet a new
+hardware result. All26 Poki observer/guidance tests pass, as do the existing
+six native sync-switch tests, five game-window tests, guarded-swipe sanitizer
+test and two final-motion fixture tests. The earlier trusted final-motion
+device evidence remains separate and is not replaced by bot-survival claims.
+
+Go again remained on the results page. A narrowly validated results-Return
+navigation helper is now connected to the private controller: exact known
+ancestry, unique enabled/input-capable button, foreground/full Y02 geometry and
+reset/results phase only. It cannot choose reward/shop/unknown buttons and does
+not coerce absent tutorial metadata to false. That follow-up has unit coverage
+but was added after these trials, so warm-menu restart remains **unverified**.
+
+Each holder passed ownership/kernel cleanup, with no new GPU/kernel fault.
+All planes, modules (including the temporary heap), buffers, lease processes,
+helpers, forwards and lab data were released; user-data hashes matched. Each
+case restored the same qualified ordinary g13 cache-off envelope, SHA256
+`89fe041f93ae0931ff7ed1b3a3dde76e222244d8681f44fc82d2db54c589e1ea`.
+Final census had no owned browser/Weston/GPU-owner or heap/module residual;
+taint remained4096. No Y07/Orange mutation, version bump, release, push or main
+merge occurred. Full60s same-configuration cohorts, active pixel/texture
+correctness, other-workload regressions and same-state memory remain required
+before any driver/default-policy promotion or goal completion.
+
+### Warm-flow and comparable-envelope follow-up (2026-11-07)
+
+This goal turn progressed through real menu-state evidence and improved
+measurement ownership. The private roots `g29-current-warm`, `warm2`, `onboard`,
+`onboard2`, `onboard3` (each with the `g29-current-` prefix) and
+`g13-current-warm` are terminal. No engine Ninja or new application version was
+built. Existing source-qualified g29 conservative and ordinary envelopes were
+reused. One g13 diagnostic envelope was repackaged from the same runtime to
+remove its old unreachable test URL: `warm-envelope-config-delta.json` verifies
+its manifest props are now **identical** to g29's conservative envelope.
+
+The result-page Return worked and exposed the separate Home Go. That Go was
+still gated by the actual first-building tutorial: the construction page
+pointed to a350-gold item, with350 gifted virtual gold available in the isolated
+test profile. One normal physical click completed it, changed its next price
+to385 and unlocked the rest of Home. Returning moved Go from approximately492
+to541 on X as more icons appeared. The helper now derives the current rectangle
+instead of reusing the earlier coordinate. No advertisement, real payment,
+authentication or ordinary user save was used; this was ordinary interaction
+in the disposable lab, not a game method invocation or state-variable edit.
+
+The manual `onboard2` inspection timed out before the final unlocked-Go input.
+The stale command was rejected by session binding before injection; do not
+report it as another Go failure. The next `onboard3` flow completed the same
+known virtual action automatically with exact numeric price, construction-row
+ancestry, current geometry and navigation checks. Both actual warm restarts
+succeeded. The retained observer group was identical across its three rounds,
+and tutorial metadata explicitly reported `completed_same_context` after live
+active-to-finished evidence. Fresh samplers, detached/invalid live tutorials,
+replaced App/runner/canvas and renewed tutorials cannot inherit that conclusion.
+Collision stores are reread rather than retaining a replaced store. The single
+extra tutorial lookup per sample is intentional lifecycle validation, not a
+full scene rebuild. Both sampler clients/groups are explicitly released.
+
+Another case observed mode3 with Y8.25 and continuing distance, no result UI.
+The strict **normal-running** window remains invalid in that state. The driver
+now preserves the invalid window and withholds control until normal mode2
+naturally returns, then starts a fresh timer; it never adds short fragments or
+rearms on a slow frame, clock/owner error or observation gap. Retries are bounded.
+Core Browser/Renderer/GPU/Weston/supervisor PID-birth identities and actual
+start-of-window PSS data are retained without another sampling query.
+
+| Same-envelope warm sequence, partial only | g13 | Conservative g29 |
+| --- | ---: | ---: |
+| Third round eligible duration | 37.39s | 45.79s |
+| Third round game frame rate | 15.27/s | 29.41/s |
+| Available KMS interval P95 | 90.40ms | 67.17ms |
+| Third round browser-family + Weston PSS+SwapPss start | 646306KiB | 653897KiB |
+| Third round corresponding end | 639112KiB | 655965KiB |
+| Accepted60s rounds | 0 | 0 |
+
+`warm-partial-comparison.json` retains all six rounds, including their short
+failures; procedural routes/stages differ, and the allocator/helper and host
+MiniApp are not fully attributed by this group sum. **Do not derive achieved
+gain percentages or memory acceptance from this table.** It confirms the
+direction remains promising even after avoiding cold-versus-warm comparison,
+not that the original FPS/P95, memory or regression objective is satisfied.
+
+The saved airborne failures exposed a further test-driver restriction: it
+disabled every input while jumping, including lateral escape from approaching
+traffic. The new guidance allows lateral moves only into conservatively clear
+landing lanes; it cannot double-jump and no longer erases low destination
+vehicles merely because the current feet are high. Cross-axis follow-up needs
+an observed jump/lane acknowledgement, not just elapsed time. Invalid speed is
+unknown rather than a division by zero. All32 focused observer/geometry/menu/
+input-decision tests pass. This last change was made **after** the trials, with
+no additional package, install or claimed hardware success. The existing five
+strict game-window tests also passed; performance thresholds were not relaxed.
+
+A single read-only g13 pose observation found identity transforms and zero
+angular offsets on its sampled nearby boxes (PlayCanvas2.23.3). That sample
+does not support changing box-transform handling as a presumed root cause; it
+does not prove every collider is unrotated.
+
+Every holder passed native ownership/kernel cleanup and ordinary data-preserving
+restoration. The temporary allocator leases, GPU modules, planes, buffers,
+processes, forwards and lab data were released, no new GPU/kernel fault was
+reported, and taint stayed4096. Y07/Orange remained untouched. Default g13,
+conservative barriers, quality, resolution, refresh, JIT, isolation and memory
+policy remain unchanged. Active texture/pixel correctness, complete repeated
+60s comparisons, same-state whole-owned memory and other-web/WebGL regression
+gates remain open. The goal is still active, not complete or blocked.

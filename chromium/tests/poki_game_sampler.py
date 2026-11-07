@@ -1,0 +1,146 @@
+"""Read-only PlayCanvas game observations, retained only in the CDP session."""
+import math
+import time
+import uuid
+
+
+CREATE_SAMPLER = r'''(()=>{
+const app=globalThis.pc?.Application?.getApplication?.(),root=app?.root;
+const r=root?.findByName('RunnerCharacter')?.script?.runnerCharacter;
+if(!r)return null;
+const canvas=app.graphicsDevice.canvas;
+const hintEntity=root.findByName('TutorialSwipeIndicator'),hint=hintEntity?.script?.tutorialSwipeIndicator;
+const ui=['HomeUI','SaveMe','pnl_content (Game Over)'].map(name=>({name,entity:root.findByName(name)}));
+const active=e=>{if(!e)return null;for(let p=e,n=0;p;p=p.parent){if(!p.enabled||++n>100)return false;if(p===root)return true;}return false};
+const vec=p=>p?({x:p.x,y:p.y,z:p.z}):null;let sequence=0,rect=null;
+const surfaces=new WeakMap();
+const tracks=new WeakMap();
+let tutorialOwner=null,tutorialScript=null,tutorialSeenActive=false,tutorialCompleted=false,lastMove=r._moveState;
+return function(){
+ const began=performance.now();
+ if(globalThis.pc?.Application?.getApplication?.()!==app||app.root!==root||!active(r.entity)||
+    r.entity.script?.runnerCharacter!==r||app.graphicsDevice.canvas!==canvas)return null;
+ const store=app.systems.collision.store;
+ const tutorialEntity=root.findByName('RunnerTutorial');
+ const tutorial=tutorialEntity?.script?.runnerTutorial;
+ const tutorialAttached=active(tutorialEntity)===true;
+ const hintActive=!!(active(hintEntity)&&hint?._active);
+ let tutorialActive=null,tutorialSource='unknown';
+ if(tutorialAttached&&typeof tutorial?._active==='boolean'){
+  if(tutorialOwner!==tutorialEntity||tutorialScript!==tutorial){
+   tutorialOwner=tutorialEntity;tutorialScript=tutorial;
+   tutorialSeenActive=false;tutorialCompleted=false;
+  }
+  tutorialActive=tutorial._active;tutorialSource='live_script';
+  if(tutorialActive){tutorialSeenActive=true;tutorialCompleted=false;}
+  else if(hintActive){tutorialActive=null;tutorialSource='hint_transition';}
+  else if(tutorialSeenActive)tutorialCompleted=true;
+ }else if(!tutorialEntity&&tutorialCompleted&&!hintActive){
+  tutorialActive=false;tutorialSource='completed_same_context';
+ }else if(tutorialEntity){
+  tutorialSeenActive=false;tutorialCompleted=false;
+ }
+ if(lastMove!==r._moveState){
+  for(const item of ui)item.entity=root.findByName(item.name);
+  lastMove=r._moveState;
+ }
+ if(!rect||sequence++%5===0)rect=canvas.getBoundingClientRect().toJSON();
+ const p=vec(r._worldPosition);const collisions=[];let surfaceBudget=1;
+ for(const item of Object.values(store)){
+  const e=item.entity,c=e?.collision;
+  if(!e?.script?.obstacleCollider||!c||!['box','mesh'].includes(c.type)||!active(e))continue;
+  const q=e.getPosition();if(Math.abs(q.x-p.x)>8||Math.abs(q.z-p.z)>65)continue;
+  const prior=tracks.get(e);let velocityZ=null;
+  if(prior&&prior.frame===app.frame){
+   if(began-prior.at<1000)velocityZ=prior.velocityZ;
+  }else{
+   if(prior&&began>prior.at&&began-prior.at<=1500){
+    const speed=(q.z-prior.z)*1000/(began-prior.at);
+    if(Number.isFinite(speed)&&Math.abs(speed)<=100)velocityZ=speed;
+   }
+   tracks.set(e,{frame:app.frame,at:began,z:q.z,velocityZ});
+  }
+  let surface=null,surfaceBounds=null;
+  if(c.type==='mesh'){
+   // Query physics geometry only, never step the simulation or read GPU pixels.
+   const key=[q.x,q.y,q.z,...(e.getWorldTransform?.().data||[])].join(',');
+   const cached=surfaces.get(e);
+   if(cached?.key===key&&cached.component===c&&cached.model===c.model&&cached.asset===c.asset){surface=cached.points;surfaceBounds=cached.bounds;}
+   else if(Math.abs(q.x-p.x)<2.7&&Math.abs(q.z-p.z)<28&&surfaceBudget&&app.systems.rigidbody?.raycastAll&&globalThis.pc.Vec3){
+    surfaceBudget--;const probes=[];
+    const trace=z=>{
+     const hits=app.systems.rigidbody.raycastAll(new pc.Vec3(q.x,q.y+8,z),new pc.Vec3(q.x,q.y-2,z));
+     const hit=hits.filter(h=>h.entity===e&&h.normal?.y>.5).sort((a,b)=>b.point.y-a.point.y)[0];
+     const value={z,hit:hit?{z:hit.point.z,y:hit.point.y,ny:hit.normal.y,nz:hit.normal.z}:null};
+     probes.push(value);return value;
+    };
+    for(let dz=-12;dz<=12;dz+=1.5)trace(q.z+dz);
+    const first=probes.findIndex(v=>v.hit),last=probes.findLastIndex(v=>v.hit);
+    surfaceBounds={entry:first>0,exit:last>=0&&last<probes.length-1};
+    // Refine each outer edge to <10cm; coarse samples alone can invent a
+    // false gap between a ramp and its adjoining roof. At most 25 rays total.
+    if(first>=0){
+     const refine=(inside,outside)=>{for(let i=0;i<4;i++){
+      const mid=trace((inside.z+outside.z)/2);
+      if(mid.hit)inside=mid;else outside=mid;
+     }return Math.abs(inside.z-outside.z);};
+     const entry=probes[first],exit=probes[last],before=probes[first-1],after=probes[last+1];
+     if(before)surfaceBounds.entryError=refine(entry,before);
+     if(after)surfaceBounds.exitError=refine(exit,after);
+    }
+    surface=probes.sort((a,b)=>a.z-b.z).map(v=>v.hit);
+    surfaces.set(e,{key,component:c,model:c.model,asset:c.asset,points:surface,bounds:surfaceBounds});
+   }
+  }
+  collisions.push({name:e.name.slice(0,80),p:vec(q),half:vec(c.halfExtents),offset:vec(c.linearOffset),
+                   type:c.type,surface,surfaceBounds,velocityZ,scripts:['obstacleCollider']});
+ }
+ collisions.sort((a,b)=>Math.abs(a.p.z-p.z)-Math.abs(b.p.z-p.z));
+ return {frame:app.frame,hidden:document.hidden,viewport:[innerWidth,innerHeight],
+ size:[app.graphicsDevice.width,app.graphicsDevice.height],canvas:rect,
+ runner:{p,lane:r._currentLane,move:r._moveState,distance:r._runnerDistance,jump_time:r.JUMP_TIME,
+         jump:r._jumpActive,duck:r._duckActiveTimer>0,changing:r._laneChangeActive,speed:r._currentRunSpeed},
+ tutorial:{active:tutorialActive,source:tutorialSource,present:!!tutorialEntity,
+           attached:tutorialAttached,liveFlag:typeof tutorial?._active==='boolean',
+           hint:hintActive,direction:hint?.swipeDirection},
+ ui:ui.map(x=>({name:x.name,active:active(x.entity)})),collisions:collisions.slice(0,40),
+ observerMs:performance.now()-began};
+};})()'''
+
+
+class PokiGameSampler:
+    def __init__(self, client, unique_context):
+        if type(unique_context) is not str or not 1 <= len(unique_context) <= 256:
+            raise ValueError('Missing unique game context')
+        self.client=client
+        self.group='pen-game-observer-'+uuid.uuid4().hex
+        self.closed=False
+        try:
+            result=client.call('Runtime.evaluate',dict(expression=CREATE_SAMPLER,
+                uniqueContextId=unique_context,objectGroup=self.group,silent=True))
+            remote=result.get('result',{})
+            if 'exceptionDetails' in result or remote.get('type')!='function' or not remote.get('objectId'):
+                raise RuntimeError('Game observer target is not ready')
+            self.object_id=remote['objectId']
+        except BaseException:
+            self.close()
+            raise
+
+    def sample(self):
+        if self.closed:raise RuntimeError('Game observer is closed')
+        began=time.monotonic()
+        response=self.client.call('Runtime.callFunctionOn',dict(objectId=self.object_id,
+            functionDeclaration='function() { return this(); }',returnByValue=True,silent=True))
+        value=response.get('result',{}).get('value')
+        if 'exceptionDetails' in response or type(value) is not dict:
+            raise RuntimeError('Game observer context was destroyed or replaced')
+        cost=value.get('observerMs')
+        if type(cost) not in (int,float) or not math.isfinite(cost) or cost<0:
+            raise RuntimeError('Missing observer cost')
+        value['observerRpcMs']=(time.monotonic()-began)*1000
+        return value
+
+    def close(self):
+        if not self.closed:
+            self.closed=True
+            self.client.call('Runtime.releaseObjectGroup',dict(objectGroup=self.group))
