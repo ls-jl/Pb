@@ -37,6 +37,8 @@ def features(variant, mpp_backend='legacy',encoder=False,hevc=False,capture=Fals
 
 def verify_distribution(root, manifest, *, diagnostic_gpu=False):
     assert type(diagnostic_gpu) is bool, 'Diagnostic GPU admission must be explicit'
+    from system_heap_inputs import verify_runtime as verify_heap
+    verify_heap(root,manifest)
     from browser_pm_inputs import verify_runtime as verify_browser_pm
     verify_browser_pm(root, manifest, diagnostic_gpu=diagnostic_gpu)
     if diagnostic_gpu:

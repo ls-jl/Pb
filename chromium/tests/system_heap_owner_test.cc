@@ -103,6 +103,31 @@ int main(int argc,char** argv) {
   assert(argc==3);fixture=argv[1];const std::string mode=argv[2];
   const std::string boot="12345678-1234-1234-1234-123456789abc",session(32,'a'),token(16,'b');
   put(fixture+"/boot",boot+"\n");put(fixture+"/taint","4096\n");
+  if(mode.rfind("entry-",0)==0) {
+    const auto work=fixture+"/work";fs::create_directory(work);assert(!chmod(work.c_str(),0700));
+    put(work+"/browser-session",session);assert(!chmod((work+"/browser-session").c_str(),0600));
+    for(const auto& row:std::vector<std::pair<std::string,std::string>>{
+        {"gpu-system-heap-owner",kSystemHeapMarker},{"mali-driver-experiment","g29p1-gles-browser-experiment-v1\n"},
+        {"gpu-owner-protocol","native-v1\n"},{"gpu-kernel-policy","stock-owned-development-v1\n"}}) {
+      put(fixture+"/"+row.first,row.second);assert(!chmod((fixture+"/"+row.first).c_str(),0600));
+    }
+    assert(!setenv("CHROMIUM_GPU_MODE","auto",1));
+    assert(!setenv("CHROMIUM_PEN_DIAGNOSTICS","1",1));
+    assert(!setenv("CHROMIUM_TEST_TIMEOUT","300",1));
+    if(mode=="entry-policy")put(fixture+"/gpu-kernel-policy","stock-owned-diagnostic-fault-v1\n");
+    else if(mode=="entry-protocol")put(fixture+"/gpu-owner-protocol","other\n");
+    else if(mode=="entry-marker")put(fixture+"/gpu-system-heap-owner","other\n");
+    else if(mode=="entry-diagnostics")assert(!setenv("CHROMIUM_PEN_DIAGNOSTICS","0",1));
+    else if(mode=="entry-timeout")assert(!setenv("CHROMIUM_TEST_TIMEOUT","901",1));
+    else if(mode=="entry-mode")assert(!setenv("CHROMIUM_GPU_MODE","required",1));
+    else assert(false);
+    char program[]="owner",generation[]="1";
+    char* arguments[]={program,const_cast<char*>(fixture.c_str()),const_cast<char*>(work.c_str()),
+        const_cast<char*>(session.c_str()),generation,nullptr};
+    assert(pen_gpu_owner_entry(5,arguments)==2 && !loads && !removes && pins.empty());
+    assert(!fs::exists(work+"/gpu-owner-state") && !fs::exists(work+"/gpu-heap-state"));
+    std::printf("Actual system-heap owner: %s passed\n",mode.c_str());return 0;
+  }
   const auto payload=fixture+"/gpu/modules/5.10.160/pen_system_heap.ko";
   put(payload,"sealed-test-module");assert(!chmod(payload.c_str(),0600));
   const auto sha=digest("sealed-test-module"),note=digest("heap-note");

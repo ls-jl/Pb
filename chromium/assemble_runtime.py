@@ -278,6 +278,7 @@ if engine == 'pen_browser':
     helper_sources += ['jsapi/tools/browser-spawn.c','jsapi/src/jsapi_browser/BrowserSessionPolicy.h',
         'chromium/runtime/pen-supervisor.cc','chromium/runtime/pen-capture-discovery.h',
         'chromium/embedder/pen_exit.cc','chromium/embedder/pen_control.h','chromium/embedder/pen_control.cc']
+helper_sources += ['chromium/system_heap_inputs.py','chromium/runtime/pen-system-heap-profile.h']
 helper_inputs = {name: digest(project / name) for name in helper_sources}
 if browser_pm_inputs:helper_inputs.update(pm_binding_inputs())
 launcher_hash = hashlib.sha256(json.dumps(launcher_inputs,sort_keys=True).encode()).hexdigest()

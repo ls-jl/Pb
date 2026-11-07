@@ -145,6 +145,8 @@ def diagnostic_owner_candidate(directory, stock_inputs):
 def verify_diagnostic_runtime(root, manifest):
     """Explicit diagnostic admission only; never called by normal admission."""
     root = Path(root)
+    from system_heap_inputs import verify_runtime as verify_heap
+    verify_heap(root,manifest)
     assert manifest.get('engine') == 'pen_browser' and manifest.get('distribution_variant') == 'gpu-private' and manifest.get('gpu_owner_protocol') == PROTOCOL, 'Invalid diagnostic native GPU owner protocol'
     assert manifest.get('gpu_kernel_policy') == DIAGNOSTIC_POLICY, 'Invalid diagnostic GPU kernel policy'
     for name, expected in (('gpu-owner-protocol',PROTOCOL),('gpu-kernel-policy',DIAGNOSTIC_POLICY)):
@@ -219,6 +221,8 @@ def candidate(link, helper, source=None, *, diagnostic=False):
 
 def verify_runtime(root, manifest):
     root = Path(root)
+    from system_heap_inputs import verify_runtime as verify_heap
+    extra_modules=verify_heap(root,manifest)
     assert 'diagnostic_gpu_owner' not in manifest and manifest.get('gpu_kernel_policy') != DIAGNOSTIC_POLICY and not (root/OWNER_BUILD).exists() and not (root/OWNER_BUILD).is_symlink(), 'Diagnostic GPU owner cannot enter normal admission'
     protocol = manifest.get('gpu_owner_protocol')
     marker, worker = root/'gpu-owner-protocol', root/'libexec/pen-gpu-owner'
@@ -250,5 +254,5 @@ def verify_runtime(root, manifest):
         info = path.lstat()
         assert stat.S_ISREG(info.st_mode) and not info.st_mode & 0o022 and sha(path) == pin['sha256'], 'Stock GPU runtime module mismatch'
     actual = {path.relative_to(root).as_posix() for path in root.rglob('*.ko')}
-    assert actual == {'gpu/modules/5.10.160/'+name for name in expected}, 'Unexpected stock GPU module'
+    assert actual == {'gpu/modules/5.10.160/'+name for name in expected} | extra_modules, 'Unexpected stock GPU module'
     verify_source_binding(root,stock.get('source_delivery'))

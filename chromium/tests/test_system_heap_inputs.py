@@ -1,0 +1,195 @@
+"""Exercise native allocator assembly/admission; never load a kernel module."""
+import copy
+import hashlib
+import itertools
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+PROJECT=Path(__file__).resolve().parents[2]
+sys.path.insert(0,str(PROJECT/'chromium'))
+import system_heap_inputs as policy
+import gpu_owner_inputs as gpu
+
+
+def digest(data):return hashlib.sha256(data).hexdigest()
+
+
+class AdmissionTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory(prefix='pen-heap-policy-')
+        self.addCleanup(self.temp.cleanup)
+        self.root=Path(self.temp.name)
+        # Synthetic payload pins are local to this host test. Production pins,
+        # source/receipt files and previously sealed artifacts are never edited.
+        pin=policy.pins()
+        self.payload={policy.MODULE:b'host fixture; not a loadable kernel module',
+            policy.MARKER:b'native-experiment-v1\n',
+            policy.LICENSE_ROOT+'/BUILD-RECEIPT.json':b'host fixture receipt\n',
+            **{policy.LICENSE_ROOT+'/source/'+name:(PROJECT/(policy.SOURCE_ROOT+name)).read_bytes()
+               for name in policy.SOURCE_NAMES},
+            policy.LICENSE_ROOT+'/COPYING':b'host fixture copying\n',
+            policy.LICENSE_ROOT+'/GPL-2.0':b'host fixture license\n'}
+        pin.update(sha256=digest(self.payload[policy.MODULE]),
+            receipt_sha256=digest(self.payload[policy.LICENSE_ROOT+'/BUILD-RECEIPT.json']))
+        self.enterContext(patch.object(policy,'pins',return_value=pin))
+        self.enterContext(patch.object(policy,'LICENSES',{'COPYING':digest(self.payload[policy.LICENSE_ROOT+'/COPYING']),
+            'LICENSES/preferred/GPL-2.0':digest(self.payload[policy.LICENSE_ROOT+'/GPL-2.0'])}))
+        meta=policy.descriptor()
+        self.manifest=dict(gpu_system_heap_owner=meta,mali_driver_experiment='g29p1-gles-browser-experiment-v1',
+            distribution_variant='gpu-private',engine='pen_browser',platform=dict(available='cooperative'),
+            launcher='native_supervisor',gpu_kernel_policy=gpu.STOCK_POLICY,gpu_owner_protocol=gpu.PROTOCOL,
+            release_accepted=False,helper_inputs=copy.deepcopy(meta['sources']),
+            launcher_inputs=dict(meta['sources'],gpu_system_heap_owner=copy.deepcopy(meta)),
+            files=[dict(path=name,sha256=digest(data),bytes=len(data)) for name,data in self.payload.items()])
+        for name,data in self.payload.items():
+            path=self.root/name;path.parent.mkdir(parents=True,exist_ok=True)
+            path.write_bytes(data);path.chmod(0o644)
+
+    def test_runtime_and_manifest_bind_all_payload_and_current_sources(self):
+        self.assertTrue(policy.verify_manifest(self.manifest))
+        self.assertEqual(policy.verify_runtime(self.root,self.manifest),{policy.MODULE})
+        for mutate in (
+            lambda m:m.update(distribution_variant='cpu-clean'),lambda m:m.update(engine='content_shell'),
+            lambda m:m.update(platform=dict(available='exclusive')),lambda m:m.update(launcher='diagnostic_shell'),
+            lambda m:m.update(gpu_kernel_policy='existing-device-only'),lambda m:m.update(gpu_owner_protocol=None),
+            lambda m:m.update(mali_driver_experiment=None),lambda m:m.update(release_accepted=True),
+            lambda m:m.update(diagnostic_gpu_owner={'enabled':True}),lambda m:m.update(browser_pm_diagnostic='enabled'),
+            lambda m:m.update(generated_code_cache_trial='profile-v1'),
+            lambda m:m['gpu_system_heap_owner'].update(normal_package_allowed=True),
+            lambda m:m['gpu_system_heap_owner']['target'].update(board='unknown'),
+            lambda m:m['gpu_system_heap_owner']['sources'].pop('chromium/runtime/pen-gpu-owner.cc'),
+            lambda m:m['launcher_inputs'].pop('gpu_system_heap_owner'),
+            lambda m:m['helper_inputs'].clear(),lambda m:m['launcher_inputs'].clear(),
+            lambda m:m['files'].pop(),lambda m:m['files'].append(copy.deepcopy(m['files'][0])),
+            lambda m:m['files'][0].update(bytes=True),lambda m:m['files'][0].update(sha256='0'*64)):
+            changed=copy.deepcopy(self.manifest);mutate(changed)
+            with self.subTest(mutation=mutate),self.assertRaises(ValueError):policy.verify_manifest(changed)
+
+    def test_changed_linked_writable_missing_or_unlisted_payload_is_rejected(self):
+        for name,data in self.payload.items():
+            path=self.root/name
+            for mode in ('changed','linked','writable','missing'):
+                with self.subTest(name=name,mode=mode):
+                    saved=self.root/'saved';path.rename(saved)
+                    try:
+                        if mode=='changed':path.write_bytes(data+b'changed')
+                        elif mode=='linked':path.symlink_to(saved)
+                        elif mode=='writable':path.write_bytes(data);path.chmod(0o666)
+                        with self.assertRaises((ValueError,FileNotFoundError)):
+                            policy.verify_runtime(self.root,self.manifest)
+                    finally:
+                        if path.exists() or path.is_symlink():path.unlink()
+                        saved.rename(path)
+        extra=self.root/policy.LICENSE_ROOT/'unlisted';extra.write_text('unlisted')
+        with self.assertRaisesRegex(ValueError,'unexpected'):policy.verify_runtime(self.root,self.manifest)
+        changed=copy.deepcopy(self.manifest);changed['files'].append(dict(path=policy.LICENSE_ROOT+'/unlisted',sha256='0'*64,bytes=1))
+        with self.assertRaisesRegex(ValueError,'unexpected'):policy.verify_manifest(changed)
+
+    def test_unmarked_or_ordinary_payload_cannot_bypass_owner_or_helper_gate(self):
+        self.assertFalse(policy.verify_manifest({}))
+        with tempfile.TemporaryDirectory() as empty:self.assertEqual(policy.verify_runtime(empty,{}),set())
+        with self.assertRaisesRegex(ValueError,'unmarked'):policy.verify_runtime(self.root,{})
+        for name in self.payload:
+            with self.subTest(name=name),self.assertRaisesRegex(ValueError,'unmarked'):
+                policy.verify_manifest(dict(files=[dict(path=name)]))
+        changed=copy.deepcopy(self.manifest);changed.pop('gpu_system_heap_owner')
+        with self.assertRaises(ValueError):policy.verify_manifest(changed)
+        for verifier in (gpu.verify_runtime,gpu.verify_diagnostic_runtime):
+            with self.subTest(verifier=verifier),self.assertRaises(ValueError):
+                verifier(self.root,dict(self.manifest,diagnostic_gpu_owner={'enabled':True}))
+
+    def test_single_extra_module_is_allowed_only_after_full_allocator_validation(self):
+        # Exercise the real stock module inventory branch with fixture GPU pins.
+        module=self.root/'gpu/modules/5.10.160/bifrost_kbase.ko';module.write_bytes(b'fixture gpu');module.chmod(0o644)
+        worker=self.root/'libexec/pen-gpu-owner';worker.parent.mkdir();worker.write_bytes(b'fixture worker');worker.chmod(0o755)
+        (self.root/'gpu-owner-protocol').write_text('native-v1\n')
+        (self.root/'gpu-kernel-policy').write_text(gpu.STOCK_POLICY+'\n')
+        for name in ('gpu-owner-protocol','gpu-kernel-policy'):(self.root/name).chmod(0o644)
+        spec={'bifrost_kbase.ko':dict(sha256=digest(b'fixture gpu'),note_sha256='0'*64)}
+        manifest=copy.deepcopy(self.manifest)
+        manifest['stock_gpu_inputs']=dict(kind=gpu.STOCK_POLICY,modules=spec,
+            hardware_fault_paths_accepted=False,public_release_accepted=False,source_delivery={'host':'fixture'})
+        with patch.object(gpu,'pins',return_value=spec),patch.object(gpu,'verify_source_binding') as source:
+            gpu.verify_runtime(self.root,manifest);source.assert_called_once()
+            stray=module.with_name('unreviewed.ko');stray.write_bytes(b'unknown')
+            with self.assertRaisesRegex(AssertionError,'Unexpected stock GPU module'):gpu.verify_runtime(self.root,manifest)
+            stray.unlink()
+            changed=copy.deepcopy(manifest);changed['gpu_system_heap_owner']['files'][policy.MODULE]='0'*64
+            with self.assertRaises(ValueError):gpu.verify_runtime(self.root,changed)
+
+    def test_assembly_is_explicit_and_never_an_ordinary_or_mixed_experiment(self):
+        values=dict(native_system_heap=self.root,mali_experiment=True,variant='gpu-private',engine='pen_browser',
+            platform='cooperative',stock_gpu_link=self.root,stock_gpu_helper=self.root,stock_gpu_source=self.root,
+            diagnostic_gpu_owner=None,browser_pm_diagnostic=None)
+        policy.verify_assembly(SimpleNamespace(**values))
+        policy.verify_assembly(SimpleNamespace(native_system_heap=None))
+        for key,value in (('mali_experiment',False),('variant','cpu-clean'),('engine','content_shell'),
+            ('platform','exclusive'),('stock_gpu_link',None),('stock_gpu_helper',None),('stock_gpu_source',None),
+            ('diagnostic_gpu_owner',self.root),('browser_pm_diagnostic',self.root)):
+            with self.subTest(key=key),self.assertRaises(ValueError):
+                policy.verify_assembly(SimpleNamespace(**dict(values,**{key:value})))
+
+    def test_production_native_session_predicate_rejects_conflicts_under_sanitizers(self):
+        header=PROJECT/'chromium/runtime/pen-system-heap-profile.h'
+        source='#include "'+str(header)+'"\n#include <iostream>\nint main() {\n'+'''
+  bool marked,native,mali,stock,diagnostic,conflict;unsigned long long timeout;
+  while(std::cin>>marked>>native>>mali>>stock>>diagnostic>>timeout>>conflict)
+    std::cout<<pen::gpu::SystemHeapSessionAllowed(marked,native,mali,stock,diagnostic,timeout,conflict)<<'\\n';
+}
+'''
+        cc=self.root/'gate.cc';cc.write_text(source);binary=self.root/'gate'
+        subprocess.run(['c++','-std=c++17','-Wall','-Wextra','-Werror','-fsanitize=address,undefined',
+            '-fno-pie','-no-pie',str(cc),'-o',str(binary)],check=True,timeout=30)
+        rows=[];expected=[]
+        for flags,timeout,conflict in itertools.product(itertools.product((False,True),repeat=5),
+                (0,14,15,300,900,901), (False,True)):
+            marked,native,mali,stock,diagnostic=flags
+            rows.append(' '.join(str(int(v)) for v in (*flags,timeout,conflict)))
+            expected.append(str(int(not marked or (all((native,mali,stock,diagnostic)) and
+                15<=timeout<=900 and not conflict))))
+        result=subprocess.run([str(binary)],input='\n'.join(rows)+'\n',capture_output=True,text=True,
+            check=True,timeout=10,env=dict(os.environ,ASAN_OPTIONS='abort_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1'))
+        self.assertEqual(result.stdout.splitlines(),expected)
+
+
+@unittest.skipUnless(os.environ.get('PEN_SYSTEM_HEAP_BUILD'),'Provide the reviewed compile-only heap build explicitly')
+class ReviewedInputs(unittest.TestCase):
+    def test_real_receipt_elf_source_delivery_and_staged_runtime(self):
+        build=Path(os.environ['PEN_SYSTEM_HEAP_BUILD'])
+        receipt=(build/'receipt.json').read_bytes();module=(build/'module/pen_system_heap.ko').read_bytes()
+        inputs=policy.candidate(build)
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);policy.stage(root,inputs);meta=inputs['descriptor']
+            manifest=dict(gpu_system_heap_owner=meta,mali_driver_experiment='g29p1-gles-browser-experiment-v1',
+                distribution_variant='gpu-private',engine='pen_browser',platform=dict(available='cooperative'),
+                launcher='native_supervisor',gpu_kernel_policy=gpu.STOCK_POLICY,gpu_owner_protocol=gpu.PROTOCOL,
+                release_accepted=False,helper_inputs=meta['sources'],launcher_inputs=dict(meta['sources'],gpu_system_heap_owner=meta),
+                files=[dict(path=n,sha256=d,bytes=(root/n).stat().st_size) for n,d in meta['files'].items()])
+            self.assertEqual(policy.verify_runtime(root,manifest),{policy.MODULE})
+            self.assertEqual(len(meta['files']),10)
+            with self.assertRaisesRegex(ValueError,'existing'):policy.stage(root,inputs)
+        self.assertEqual((build/'receipt.json').read_bytes(),receipt)
+        self.assertEqual((build/'module/pen_system_heap.ko').read_bytes(),module)
+
+    def test_modified_or_linked_reviewed_inputs_are_not_resealed(self):
+        build=Path(os.environ['PEN_SYSTEM_HEAP_BUILD'])
+        original={name:(build/name).read_bytes() for name in ('receipt.json','module/pen_system_heap.ko')}
+        for changed in original:
+            for linked in (False,True):
+                with self.subTest(path=changed,linked=linked),tempfile.TemporaryDirectory() as directory:
+                    root=Path(directory)
+                    for name,data in original.items():
+                        path=root/name;path.parent.mkdir(parents=True,exist_ok=True)
+                        if name==changed and linked:path.symlink_to(build/name)
+                        else:path.write_bytes(data+(b'changed' if name==changed else b''))
+                    with self.assertRaises(ValueError):policy.candidate(root)
+        for name,data in original.items():self.assertEqual((build/name).read_bytes(),data)
+
+
+if __name__=='__main__':unittest.main()

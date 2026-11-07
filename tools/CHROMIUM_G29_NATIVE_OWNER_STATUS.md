@@ -44,3 +44,47 @@ device tree or system library is written.
 
 Keep unrelated migration changes and unfinished assembly work outside this
 checkpoint. No release, push or installation is implied by the source commit.
+
+## Focused Admission Checkpoint
+
+The next source checkpoint binds the reviewed compile receipt, module ELF hash
+and build note, exact allocator sources and the original kernel license texts.
+It adds an independent staging/verification module, keeping ordinary runtime
+admission closed to unmarked allocator files. The stock GPU inventory can admit
+exactly this additional module only after its complete experimental descriptor
+has passed; other extra modules still fail. Fault-owner and ordinary sessions
+cannot use the allocator marker.
+
+Verification for the development working tree:
+
+- Eight allocator input/admission tests pass, including the real reviewed
+  compile receipt and ELF, ten staged payloads, source and permission checks,
+  malformed manifests, modified/linked inputs and rejection without resealing.
+- The allocator adapter now has nineteen scenarios under ASan/UBSan, adding
+  real entry-point rejection for incorrect policy/protocol/marker, missing
+  diagnostics, excessive timeout and the wrong GPU launch mode.
+- The existing ten native GPU owner tests pass. The shared native session
+  predicate is also exercised under ASan/UBSan.
+- Three complete supervisor/owner startup tests pass under ASan/UBSan. A
+  test-only syscall wrapper makes heap absence deterministic; no kernel module
+  is loaded and no display plane is touched. The positive case reaches the
+  real owner's host architecture rejection, receives `cpu-unavailable`, and
+  proves clean shutdown instead of treating CPU fallback as a g29 measurement.
+- The current development owner cross-build is AArch64 and passes the
+  `GLIBC <= 2.36 / GLIBCXX <= 3.4.29` check. Dependency closure is not certified
+  by that component-only check. Its ELF SHA256 is
+  `0ebb5f9b60dc3e1ab8afa934bd017aff5c21930840535ab432be9ee486a11efb`.
+
+Working-tree assembly now has an explicit `--native-system-heap BUILD_DIR`
+input, and supervisor routing distinguishes native ownership from the older
+externally supplied heap path. These integration changes overlap earlier,
+uncommitted build/migration work; the independently committed admission core
+does not by itself deliver that complete integration. Commit boundaries must
+not be mistaken for a qualified package. The source-only core checkpoint is
+tested separately from its index export before committing.
+
+No new runtime or AMR has been assembled or installed for this checkpoint.
+Fresh GPU helper receipts, complete runtime/source-bound package validation,
+Y02 native loading/unloading, ordinary-package restoration, and valid matched
+real-game performance/memory windows remain pending. g13 stays the ordinary
+default; the performance goal is not achieved.

@@ -736,13 +736,20 @@ int main(int argc,char** argv) {
     if(raw.empty() || !priorClear(raw,boot,!std::strcmp(name,"gpu-heap-state")?1:3))return 93;
   }
   if(!absent(root+"/gpu-system-heap-owner")) {
+#ifdef PEN_GPU_DIAGNOSTIC_OWNER
+    return 2;
+#endif
     struct stat info;unsigned long long timeout=0;
     const char* diagnostic=getenv("CHROMIUM_PEN_DIAGNOSTICS");
     const char* seconds=getenv("CHROMIUM_TEST_TIMEOUT");
     if(lstat((root+"/gpu-system-heap-owner").c_str(),&info) || !S_ISREG(info.st_mode) || (info.st_mode&0022) ||
+        (info.st_uid!=0 && info.st_uid!=geteuid()) ||
         readFile(root+"/gpu-system-heap-owner")!=kSystemHeapMarker ||
-        readFile(root+"/mali-driver-experiment")!="g29p1-gles-browser-experiment-v1\n" ||
-        !diagnostic || std::strcmp(diagnostic,"1") || !seconds || !decimal(seconds,timeout) || timeout<15 || timeout>900)return 2;
+        !seconds || !decimal(seconds,timeout) || std::strcmp(mode,"auto") ||
+        !SystemHeapSessionAllowed(true,readFile(root+"/gpu-owner-protocol")=="native-v1\n",
+            readFile(root+"/mali-driver-experiment")=="g29p1-gles-browser-experiment-v1\n",
+            readFile(root+"/gpu-kernel-policy")=="stock-owned-development-v1\n",
+            diagnostic && !std::strcmp(diagnostic,"1"),timeout,false))return 2;
   }
   struct sigaction action={};action.sa_handler=stopSignal;sigemptyset(&action.sa_mask);
   for(int signal:{SIGTERM,SIGINT,SIGHUP})if(sigaction(signal,&action,nullptr))return 2;

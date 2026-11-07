@@ -29,7 +29,8 @@ class SystemHeapOwnerTests(unittest.TestCase):
     def tearDownClass(cls):cls.build.cleanup()
 
     def test_actual_resource_ownership_and_fault_paths(self):
-        for mode in ('normal','busy','wait','node','boot','denied','foreign','hash','reject','unknown','journal','probe','cancel'):
+        for mode in ('normal','busy','wait','node','boot','denied','foreign','hash','reject','unknown','journal','probe','cancel',
+                'entry-policy','entry-protocol','entry-marker','entry-diagnostics','entry-timeout','entry-mode'):
             with self.subTest(mode=mode),tempfile.TemporaryDirectory(prefix='pen-heap-fake-') as root:
                 done=subprocess.run([str(self.binary),root,mode],capture_output=True,text=True,timeout=5,
                     env=dict(os.environ,ASAN_OPTIONS='abort_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1'))

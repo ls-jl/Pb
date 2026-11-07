@@ -10,5 +10,10 @@ inline constexpr char kSystemHeapName[]="pen_system_heap";
 inline constexpr char kSystemHeapSha[]="0c77a264547142c4f6a9f34df7b7976c02a605be7abefd1967b2309549e0cf98";
 inline constexpr char kSystemHeapNote[]="757d8e4730a126a0e02a7bb1df071f30774cc9db76f64377241a89b39213ddca";
 inline constexpr char kSystemHeapReceiptSha[]="1ae93870ca8c916bae4d244f605184f6aa767dfbce357b56a2f15ce403d87067";
+inline constexpr bool SystemHeapSessionAllowed(bool marked,bool nativeOwner,bool maliExperiment,
+    bool stockOwner,bool diagnostics,unsigned long long timeout,bool conflictingOwner) {
+  return !marked || (nativeOwner && maliExperiment && stockOwner && diagnostics &&
+      timeout>=15 && timeout<=900 && !conflictingOwner);
+}
 }  // namespace pen::gpu
 #endif
