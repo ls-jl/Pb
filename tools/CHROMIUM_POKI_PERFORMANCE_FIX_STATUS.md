@@ -2402,3 +2402,101 @@ ran. Every Y02 trial restored ordinary g13 and original data, returned owned
 resources and retained kernel-log continuity without a new fault. Final census
 shows no owned browser/Weston/supervisor/installer, browser GPU/heap modules or
 forwards; backlight state4. Y07 and Orange were not operated. Goal active.
+
+## Observer Cost, Native-Policy Regression And Cold Stall
+
+The following scoped changes are committed on dev, not held only in the dirty
+worktree: `d90228c` adds opt-in observer stage timing; `eae37c6` adds a bounded,
+read-only same-task lookup comparison; `e140a51` rejects unknown diagnostic
+fields and documents the rejected candidate. Normal sampling retains native
+lookup and its original two clock reads. Timed samples cannot qualify as formal
+game performance windows. No game methods or resources were modified.
+
+On Y02, g29-cost01 retained30 active samples: mean observer body9.79ms,
+tutorial-name lookup6.52ms, geometry scan2.63ms and phase checks0.193ms.
+g29-lookup01 then compared native and iterative queries in the same task,
+alternating their order. All70 recorded comparisons matched, including30 active
+samples. Native mean7.40ms beat iterative9.83ms; iterative was slower in both
+orders. The candidate is NOT promoted. These are diagnostic elapsed times,
+not exclusive CPU measurements or accepted60s game results.
+
+The current native-policy g29 artifact also completed a new local regression
+against g13, with identical frozen fixtures/controller: three20s dense-page
+windows and three20s mixed-WebGL windows per configuration,12 complete windows
+in total. Median results:
+
+| Fixture / metric | g13 | g29 native policy |
+| --- | ---: | ---: |
+| Dense JS updates/s |29.745 |29.845 |
+| Dense JS interval P95 |34.1ms |34.1ms |
+| Dense completed KMS/s |29.988 |30.088 |
+| Dense KMS interval P95 |67.141ms |67.148ms |
+| Mixed WebGL JS updates/s |30.046 |30.046 |
+| Mixed WebGL JS interval P95 |33.9ms |33.8ms |
+| Mixed WebGL completed KMS/s |29.699 |30.032 |
+| Mixed WebGL KMS interval P95 |50.430ms |50.470ms |
+
+Both scoped fixtures pass the5% median non-regression checks. They deliberately
+cap their own workload at30Hz; production refresh was not reduced. This is not
+the actual-game25% gain, broad WebGL compatibility or physical pixel acceptance.
+Owner-inclusive end-edge PSS+SwapPss medians were306.45/314.58MiB for dense and
+295.59/258.60MiB for mixed, g13/g29 respectively. These are edge states, not peak
+or equivalent-game memory acceptance. Mixed GPU-process CPU derived from process
+edges fell from124.58% to36.45% of one core; edges include surrounding work and
+do not isolate driver bytes, barriers or GPU hardware utilization.
+
+The input audit now covers92/92 recorded completed direction contacts. Trusted
+canvas-targeted DOWN, final MOVE and UP have the same contact ID, increasing
+sequence and matching final displacement. This validates the captured delivery
+path, not every future swipe or the game's interpretation of it.
+
+### A Real Stall Remains Unresolved
+
+Reanalysis of the archived g29-game01 first attempt found a1410.850ms gap
+between successful KMS completion records. Across the nearby game observations,
+only seven app frames advanced over1.813 device seconds. The slow RPC took
+1206.83ms while the observer body took8.40ms. Bounds from all175 recorded
+request/body/response observations, assuming approximately equal clock rates,
+place1190--1196ms before that body; native input clock bounds place the long
+KMS gap in the same host-time region, with97.47ms alignment uncertainty.
+
+Thus this instrumented run contains more than a delayed remote response.
+The maximum recorded successful atomic call was23.16ms, not1.41s, but this
+does not exclude upstream preparation, fence, scheduling or failed paths.
+The preceding resource edge reported MemAvailable93616kB; it was not sampled
+during the gap. GC, shader compilation, swap and GPU synchronization remain
+unproved, and instrumentation-induced effects remain possible. There is no
+ordinary uninstrumented reproduction yet.
+
+`6e3bd80` adds opt-in process minor/major fault counters from the already-read
+stat record, with no additional proc reads. Default sampling is unchanged;
+unsupported native-probe combinations fail before IO. Three focused tests pass
+for field positions, validation and single-read behavior. A read-only live Y02
+format check passed; its cumulative counters are not historical stall evidence.
+Future private resource edges opt in, but old missing counters remain unknown.
+Next capture bounded PID-birth-bound task/CPU/fault/pressure evidence around
+the stall before choosing a rendering or memory fix. Do not repeat unchanged
+autoplay, force GC, alter swap or claim the slow iterative lookup fixes it.
+
+### Evidence And Delivery Scope
+
+Private reports, not committed device logs:
+
+| Report | SHA256 |
+| --- | --- |
+| `poki-bound-phase-20261108/observer-cost-report.json` | `cac04829d342b9715c5270c9700e10a43682f8a50418f08689cb6c446a4fb083` |
+| `poki-native-regression-20261108/native-local-comparison.json` | `58d018ec72076931558fc2905ff1a52525052519267032a7554b9bde7990ed0c` |
+| `poki-bound-phase-20261108/cold-stall-report.json` | `b4a23b6fa2ed7fbb3af918a942e3df3aca697b3327fdbd22a86b00461c2da500` |
+
+Final focused checks pass:92 Poki tests,23 performance checks, five strict-window
+tests, three fault-counter tests and six actual private-controller tests. No
+full release matrix, engine/platform rebuild, new AMR generation, main merge,
+push or release occurred. Qualified diagnostic artifacts were reused; the small
+read-only map helper was rebuilt and verified separately.
+
+Every new Y02 trial restored ordinary g13, preserved original user-data hashes,
+returned owned resources and recorded no new kernel/GPU fault. Final independent
+census found no owned browser/Weston/supervisor/installer, browser GPU/heap
+modules or forwarding; backlight state4. Y07 and Orange were not operated.
+Matched complete actual-game windows, equivalent-state game memory and final
+promotion remain pending. The optimization goal stays active.
