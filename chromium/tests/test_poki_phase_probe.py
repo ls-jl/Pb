@@ -1,8 +1,9 @@
 import json
+import hashlib
 import subprocess
 import unittest
 
-from poki_phase_probe import READ_PHASE_QUERY,capture_phase_probe,prove_predicates
+from poki_phase_probe import READ_PHASE_QUERY,capture_phase_probe,prove_predicates,scoped_move_constants
 
 
 class PhaseProbeTests(unittest.TestCase):
@@ -104,6 +105,47 @@ assert.deepEqual(eval(SOURCE).constants,{});
         self.assertEqual(value['proof']['status'],'proved_pure')
         self.assertEqual(value['observation'],dict(mode=2,frame=10))
         self.assertNotIn('return',json.dumps(value));self.assertNotIn('sources',value)
+
+    def test_scoped_enum_is_bound_to_query_hash_and_releases_handles(self):
+        body='function(){return this._moveState>MoveState.IDLE}'
+        digest=hashlib.sha256(body.encode()).hexdigest()
+        class Client:
+            def __init__(self,body=body,shadow=False):self.calls=[];self.body=body;self.shadow=shadow
+            def call(self,name,params):
+                self.calls.append((name,params))
+                if name=='Runtime.evaluate':return dict(result=dict(type='function',objectId='fn'))
+                if name=='Runtime.callFunctionOn':return dict(result=dict(value=self.body))
+                if name=='Runtime.releaseObjectGroup':return {}
+                objects={
+                    'fn':dict(internalProperties=[dict(name='[[Scopes]]',value=dict(objectId='list'))]),
+                    'list':dict(result=[dict(name='0',value=dict(objectId='closure',description='Closure (runner)')),
+                                       dict(name='1',value=dict(objectId='global',description='Global'))]),
+                    'closure':dict(result=[dict(name='MoveState',**(
+                        dict(get=dict(objectId='accessor')) if self.shadow else
+                        dict(value=dict(type='object',objectId='enum')))),
+                        dict(name='irrelevant',value=dict(type='string',value='PRIVATE'))]),
+                    'enum':dict(result=[dict(name='IDLE',value=dict(type='number',value=1)),
+                        dict(name='DYING',value=dict(type='number',value=10)),
+                        dict(name='BAD',get=dict(objectId='accessor'))])}
+                return objects[params['objectId']]
+        for client,expected in [(Client(),{'MoveState.IDLE':1,'MoveState.DYING':10}),
+                                (Client(body='function(){return false}'),{}),(Client(shadow=True),{})]:
+            with self.subTest(body=client.body,shadow=client.shadow):
+                value=scoped_move_constants(client,'original',digest)
+                self.assertEqual(value,expected);self.assertNotIn('PRIVATE',str(value))
+                self.assertEqual(client.calls[-1][0],'Runtime.releaseObjectGroup')
+                self.assertEqual(client.calls[0][1]['uniqueContextId'],'original')
+                self.assertNotIn('global',[p.get('objectId') for _,p in client.calls])
+
+    def test_scoped_enum_failure_still_releases_remote_group(self):
+        calls=[]
+        class Client:
+            def call(self,name,params):
+                calls.append(name)
+                if name=='Runtime.evaluate':raise RuntimeError('context vanished')
+                return {}
+        with self.assertRaises(RuntimeError):scoped_move_constants(Client(),'original','0'*64)
+        self.assertEqual(calls,['Runtime.evaluate','Runtime.releaseObjectGroup'])
 
 
 if __name__=='__main__':unittest.main()

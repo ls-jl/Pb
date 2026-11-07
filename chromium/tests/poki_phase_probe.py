@@ -3,6 +3,9 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+import re
+import uuid
+import math
 
 READ_PHASE_QUERY=r'''(()=>{
 const app=globalThis.pc?.Application?.getApplication?.(),root=app?.root;
@@ -60,6 +63,72 @@ def prove_predicates(sources,constants=None):
     return result
 
 
+def scoped_move_constants(client,unique_context,expected_hash):
+    """Inspect only the known enum binding; never invoke the query or accessors.
+
+    CDP scope/property replies are ephemeral. Do not return or log their other
+    bindings, descriptions, bodies or errors. The retained function is compared
+    to the original query hash before using its own lexical scope.
+    """
+    if type(unique_context) is not str or not 1<=len(unique_context)<=256 or \
+            type(expected_hash) is not str or not re.fullmatch(r'[0-9a-f]{64}',expected_hash):
+        raise ValueError('Invalid original phase-query identity')
+    group='pen-phase-enum-'+uuid.uuid4().hex
+    expression=r'''(()=>{
+const root=globalThis.pc?.Application?.getApplication?.()?.root;
+const runner=root?.findByName('RunnerCharacter')?.script?.runnerCharacter;
+return runner?Object.getOwnPropertyDescriptor(Object.getPrototypeOf(runner),'getIsAliveAndActive')?.value:null;
+})()'''
+
+    def properties(object_id):
+        return client.call('Runtime.getProperties',dict(objectId=object_id,ownProperties=True,
+            accessorPropertiesOnly=False,generatePreview=False))
+
+    def constants(object_id):
+        reply=properties(object_id)
+        if reply.get('exceptionDetails'):return {}
+        result={}
+        for item in reply.get('result',[]):
+            name=item.get('name','');remote=item.get('value',{});value=remote.get('value')
+            if type(name) is str and re.fullmatch(r'[A-Z][A-Z0-9_]{0,63}',name) and remote.get('type')=='number' and \
+                    type(value) in (int,float) and math.isfinite(value) and value==int(value) and 0<=value<=64:
+                result['MoveState.'+name]=int(value)
+                if len(result)>32:return {}
+        return result
+
+    try:
+        reply=client.call('Runtime.evaluate',dict(expression=expression,uniqueContextId=unique_context,
+            objectGroup=group,silent=True))
+        remote=reply.get('result',{});function=remote.get('objectId')
+        if reply.get('exceptionDetails') or remote.get('type')!='function' or not function:return {}
+        body=client.call('Runtime.callFunctionOn',dict(objectId=function,
+            functionDeclaration='function(){return Function.prototype.toString.call(this)}',
+            returnByValue=True,silent=True)).get('result',{}).get('value')
+        if type(body) is not str or len(body)>8192 or hashlib.sha256(body.encode()).hexdigest()!=expected_hash:
+            return {}
+        del body
+        scope_list=next((item.get('value',{}).get('objectId') for item in
+            properties(function).get('internalProperties',[]) if item.get('name')=='[[Scopes]]'),None)
+        if not scope_list:return {}
+        scopes=properties(scope_list).get('result',[])
+        if len(scopes)>16:return {}
+        for item in scopes:
+            if not re.fullmatch(r'[0-9]{1,2}',item.get('name','')):continue
+            scope=item.get('value',{});scope_id=scope.get('objectId')
+            if not scope_id or not re.match(r'^(Closure|Script|Block|Module|Local)(\b| )',scope.get('description','')):
+                continue
+            reply=properties(scope_id)
+            if reply.get('exceptionDetails'):return {}
+            binding=next((row for row in reply.get('result',[]) if row.get('name')=='MoveState'),None)
+            if binding is not None:
+                enum=binding.get('value',{})
+                if enum.get('type') not in ('object','function') or not enum.get('objectId'):return {}
+                return constants(enum['objectId'])
+        return {}
+    finally:
+        client.call('Runtime.releaseObjectGroup',dict(objectGroup=group))
+
+
 def capture_phase_probe(client,unique_context):
     if type(unique_context) is not str or not 1<=len(unique_context)<=256:
         raise ValueError('Missing original game context')
@@ -71,4 +140,10 @@ def capture_phase_probe(client,unique_context):
     sources=raw.pop('sources',None);constants=raw.pop('constants',{})
     # Raw bodies exist only for parser stdin, never in evidence or errors.
     proof=prove_predicates(sources,constants)
+    if not constants and (proof.get('unsupported_member') or {}).get('root')=='MoveState':
+        constants=scoped_move_constants(client,unique_context,
+            proof['fingerprints']['getIsAliveAndActive'])
+        if constants:
+            proof=prove_predicates(sources,constants)
+            raw['enum_source']='retained_query_scope_data_descriptors'
     return dict(proof=proof,observation=raw,limits='Pure getter semantics only; no automatic window admission.')
