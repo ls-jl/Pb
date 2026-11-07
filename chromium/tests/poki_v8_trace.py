@@ -72,6 +72,8 @@ def sanitize(raw, session, renderer_pid):
             if not stack:
                 unmatched += 1; continue
             opened, start = stack.pop(); assert start <= stamp
+            if opened is not None and name:
+                assert name == opened, 'Mismatched V8 begin/end scope'
             if opened is not None:
                 scopes.append(dict(name=opened, pid=pid, tid=tid, begin_us=start, end_us=stamp))
         elif allowed:

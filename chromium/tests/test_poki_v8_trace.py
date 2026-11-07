@@ -58,6 +58,9 @@ class V8TraceTests(unittest.TestCase):
         with self.assertRaises(AssertionError):sanitize(b'{"traceEvents":[]}',SESSION,42)
         with self.assertRaises(AssertionError):sanitize(self.raw([marker('begin',200)]),SESSION,42)
         with self.assertRaises(AssertionError):sanitize(self.raw(),SESSION,True)
+        with self.assertRaisesRegex(AssertionError,'Mismatched'):
+            sanitize(self.raw([dict(self.event(),ph='B'),
+                dict(self.event(),ph='E',name='V8.CompileCode',ts=500)]),SESSION,42)
 
     def make(self,path,*,clock=None):
         browser=Mock(); browser.call.return_value=dict(categories=list(CATEGORIES))
