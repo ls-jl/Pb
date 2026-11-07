@@ -1,6 +1,8 @@
+import json
+import subprocess
 import unittest
 
-from poki_phase_probe import prove_predicates
+from poki_phase_probe import READ_PHASE_QUERY,capture_phase_probe,prove_predicates
 
 
 class PhaseProbeTests(unittest.TestCase):
@@ -54,6 +56,54 @@ class PhaseProbeTests(unittest.TestCase):
                 value=probe(expression)
                 self.assertIsNone(value['unsupported_member'])
                 self.assertNotIn('SECRET',str(value))
+
+    def test_enum_values_are_explicit_inputs_not_guessed_numeric_states(self):
+        sources=dict(getIsAliveAndActive='function(){return this._moveState>MoveState.IDLE&&!this.getIsDeathOrDying()}',
+            getIsDeathOrDying='function(){return this._moveState>=MoveState.DYING}')
+        self.assertEqual(prove_predicates(sources)['status'],'unsupported')
+        for idle,dying in [(1,10),(2,8)]:
+            constants={'MoveState.IDLE':idle,'MoveState.DYING':dying}
+            value=prove_predicates(sources,constants)
+            self.assertEqual(value['active_modes'],list(range(idle+1,dying)))
+            self.assertEqual(value['constants'],constants)
+        for constants in [{'MoveState.IDLE':True},{'MoveState.IDLE':65},
+                          {'config.IDLE':1},{'MoveState.IDLE':'1'},
+                          {'MoveState.__proto__':1}]:
+            with self.subTest(constants=constants):
+                self.assertEqual(prove_predicates(sources,constants)['status'],'unsupported')
+
+    def test_live_enum_snapshot_uses_data_descriptors_not_enum_getters(self):
+        program=r'''
+const assert=require('node:assert/strict');
+class Runner {
+ getIsAliveAndActive(){throw Error('query must not run')}
+ getIsDeathOrDying(){throw Error('query must not run')}
+}
+const r=new Runner();r._moveState=2;r.enabled=true;r.entity={enabled:true,script:{enabled:true}};
+const root={findByName(name){return name==='RunnerCharacter'?{script:{runnerCharacter:r}}:null}};
+globalThis.pc={Application:{getApplication(){return {root,frame:12}}}};
+globalThis.MoveState={IDLE:1,DYING:10};
+Object.defineProperty(MoveState,'RUNNING',{get(){throw Error('enum getter invoked')}});
+assert.deepEqual(eval(SOURCE).constants,{'MoveState.IDLE':1,'MoveState.DYING':10});
+Object.defineProperty(globalThis,'MoveState',{get(){throw Error('global getter invoked')},configurable:true});
+assert.deepEqual(eval(SOURCE).constants,{});
+'''.replace('SOURCE',json.dumps(READ_PHASE_QUERY))
+        subprocess.run(['node','-e',program],check=True,capture_output=True,text=True,timeout=10)
+
+    def test_capture_discards_raw_bodies_and_binds_original_context(self):
+        calls=[]
+        class Client:
+            def call(self,name,params):
+                calls.append((name,params))
+                return dict(result=dict(value=dict(sources=dict(
+                    getIsAliveAndActive='function(){return this._moveState>MoveState.IDLE}',
+                    getIsDeathOrDying='function(){return false}'),
+                    constants={'MoveState.IDLE':1},mode=2,frame=10)))
+        value=capture_phase_probe(Client(),'original-context')
+        self.assertEqual(calls[0][1]['uniqueContextId'],'original-context')
+        self.assertEqual(value['proof']['status'],'proved_pure')
+        self.assertEqual(value['observation'],dict(mode=2,frame=10))
+        self.assertNotIn('return',json.dumps(value));self.assertNotIn('sources',value)
 
 
 if __name__=='__main__':unittest.main()

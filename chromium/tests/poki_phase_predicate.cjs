@@ -20,10 +20,18 @@ try {
   const buffer=Buffer.alloc(65537);let used=0;
   while(used<buffer.length){const n=fs.readSync(0,buffer,used,buffer.length-used,null);if(!n)break;used+=n;}
   if(used>65536)fail('input_limit');
-  const input=JSON.parse(buffer.subarray(0,used).toString('utf8'));
+  const envelope=JSON.parse(buffer.subarray(0,used).toString('utf8'));
+  const wrapped=envelope&&Object.keys(envelope).sort().join(',')==='constants,queries';
+  const input=wrapped?envelope.queries:envelope,constants=wrapped?envelope.constants:{};
+  if(!constants||Array.isArray(constants)||typeof constants!=='object'||Object.keys(constants).length>32)
+    fail('constant_inventory');
+  for(const [key,value]of Object.entries(constants)){
+    if(!/^MoveState\.[A-Z][A-Z0-9_]{0,63}$/.test(key)||!Number.isInteger(value)||value<0||value>64)
+      fail('constant_binding');
+  }
   const names=['getIsAliveAndActive','getIsDeathOrDying'];
   if(!input||Object.keys(input).sort().join(',')!==names.slice().sort().join(','))fail('query_inventory');
-  const functions=new Map(),dependencies=new Map(),guards=new Set();
+  const functions=new Map(),dependencies=new Map(),guards=new Set(),usedConstants={};
   const allowedGuards=new Set(['this.enabled','this._enabled','this._active',
     'this.entity.enabled','this.entity.enabledInHierarchy','this.entity.script.enabled']);
   function field(e){
@@ -55,6 +63,11 @@ try {
       if(e.type==='Identifier'&&locals.has(e.name))return;
       if(e.type==='MemberExpression'&&!e.computed&&e.object.type==='ThisExpression'&&e.property.name==='_moveState')return;
       if(e.type==='MemberExpression'&&allowedGuards.has(field(e))){guards.add(field(e));return;}
+      if(e.type==='MemberExpression'){
+        const shape=memberShape(e),key=shape?.root==='MoveState'&&shape.path.length===1?
+          shape.root+'.'+shape.path[0]:null;
+        if(key&&Object.hasOwn(constants,key)){usedConstants[key]=constants[key];return;}
+      }
       if(e.type==='UnaryExpression'&&['!','+','-'].includes(e.operator)){check(e.argument);return;}
       if(e.type==='BinaryExpression'&&['===','!==','==','!=','<','>','<=','>='].includes(e.operator)||
          e.type==='LogicalExpression'&&['&&','||'].includes(e.operator)){check(e.left);check(e.right);return;}
@@ -89,7 +102,11 @@ try {
     function value(e){
       if(e.type==='Literal')return e.value;
       if(e.type==='Identifier')return locals.get(e.name);
-      if(e.type==='MemberExpression')return field(e)==='this._moveState'?state:guardValues[field(e)];
+      if(e.type==='MemberExpression'){
+        if(field(e)==='this._moveState')return state;
+        if(allowedGuards.has(field(e)))return guardValues[field(e)];
+        const shape=memberShape(e);return usedConstants[shape.root+'.'+shape.path[0]];
+      }
       if(e.type==='CallExpression')return run(e.callee.property.name,state,guardValues);
       if(e.type==='UnaryExpression'){const v=value(e.argument);return e.operator==='!'?!v:e.operator==='+'?+v:-v;}
       if(e.type==='ConditionalExpression')return value(e.test)?value(e.consequent):value(e.alternate);
@@ -117,6 +134,7 @@ try {
   }
   const result={status:fields.length?'proved_conditional':'proved_pure',kind:'pc-named-phase-predicates-v1',
     domain:[0,64],fingerprints,parser_version:acorn.version};
+  if(Object.keys(usedConstants).length)result.constants=usedConstants;
   if(fields.length){result.guard_paths=fields;result.models=models;}
   else Object.assign(result,models[0]);
   process.stdout.write(JSON.stringify(result)+'\n');

@@ -33,13 +33,23 @@ const guardValues={'this.enabled':typeof scriptEnabled==='boolean'?scriptEnabled
  'this.entity.enabledInHierarchy':typeof hierarchyEnabled==='boolean'?hierarchyEnabled:null,
  'this.entity.script.enabled':typeof componentEnabled==='boolean'?componentEnabled:null,
  'this._enabled':own(r,'_enabled'),'this._active':own(r,'_active')};
-return {sources,mode,guardValues,controller:flags,frame:app.frame};
+const stateEnum=Object.getOwnPropertyDescriptor(globalThis,'MoveState')?.value,constants={};
+if(stateEnum&&(typeof stateEnum==='object'||typeof stateEnum==='function')){
+ for(const [key,descriptor]of Object.entries(Object.getOwnPropertyDescriptors(stateEnum))){
+  if(!/^[A-Z][A-Z0-9_]{0,63}$/.test(key))continue;
+  const value=descriptor.value;
+  if(Number.isInteger(value)&&value>=0&&value<=64)constants['MoveState.'+key]=value;
+  if(Object.keys(constants).length>32)return null;
+ }
+}
+return {sources,constants,mode,guardValues,controller:flags,frame:app.frame};
 })()'''
 
 
-def prove_predicates(sources):
+def prove_predicates(sources,constants=None):
     parser=Path(__file__).with_name('poki_phase_predicate.cjs')
-    process=subprocess.run(['node',str(parser)],input=json.dumps(sources),capture_output=True,
+    payload=sources if constants is None else dict(queries=sources,constants=constants)
+    process=subprocess.run(['node',str(parser)],input=json.dumps(payload),capture_output=True,
         text=True,timeout=10)
     if len(process.stdout)>32768 or process.returncode not in (0,2):
         raise RuntimeError('Phase query parser failed')
@@ -58,7 +68,7 @@ def capture_phase_probe(client,unique_context):
     if 'exceptionDetails' in reply:raise RuntimeError('Phase query context failed')
     raw=reply.get('result',{}).get('value')
     if type(raw) is not dict:return dict(status='unavailable',reason='named_query_missing')
-    sources=raw.pop('sources',None)
+    sources=raw.pop('sources',None);constants=raw.pop('constants',{})
     # Raw bodies exist only for parser stdin, never in evidence or errors.
-    proof=prove_predicates(sources)
+    proof=prove_predicates(sources,constants)
     return dict(proof=proof,observation=raw,limits='Pure getter semantics only; no automatic window admission.')
