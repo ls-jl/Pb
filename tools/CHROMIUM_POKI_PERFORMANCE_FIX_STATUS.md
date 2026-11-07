@@ -28,10 +28,15 @@
 - The phase audit now resolves the current game's actual query-scope enum:
   its two pure predicates admit numeric states2 through9 and classify10 and
   above as death/dying. The old strict2 collector therefore excludes observed
-  flight3. This is predicate semantics, not a new performance pass. Existing
-  windows remain unchanged; future admission still needs original-object,
-  foreground/menu/pause and continuous60s validation. Undefined numeric states
-  must not be admitted merely because a predicate returns true for them.
+  flight3. An explicit bound observer now supports observed running2/flight3,
+  checking original methods, enum values, foreground/menu and clock conditions.
+  The ordinary default strict2 collector and historical windows are unchanged.
+  The new hardware check exercised running2, not flight or a physical pause.
+  Undefined numeric states are still rejected. No complete matched pair exists.
+- The bound-phase game01 cohorts delivered64/64 complete direction contacts,
+  but all six attempts ended in collision before60s. The short mechanism check
+  adds7/7 contacts and successful active memory edges, not another performance
+  window. Next investigate observer cost/route traps before repeating autoplay.
 - The same live sampler now preserves observed tutorial completion only in
   its original App/root/runner/context. Fresh/invalid contexts stay unknown.
 - Frozen airborne/landing-aware guidance was exercised in `g13-current-air`
@@ -2270,7 +2275,9 @@ Private query result SHA256 values under `poki-phase-model-20261108`:
 | g29-query05 | Pure query semantics proved | `f9f22618795b8c0dafad9c3bf5d77a79989f8946c15d43819e605457f226f780` |
 
 All three reused current-source-qualified diagnostic and ordinary envelopes;
-no build, new package generation or release occurred. All returned owner
+no browser/platform rebuild, new package generation or release occurred. The
+small read-only process-map helper was independently rebuilt and ABI/hash
+checked. All returned owner
 resources, retained kernel-log continuity without a new fault, matched original
 user-data hashes, restored the ordinary package and returned Y02 to sleep.
 The final independent census has no owned browser/Weston/supervisor/installer,
@@ -2290,3 +2297,108 @@ phase mix rather than comparing a flight-heavy window to ground-only play.
 Keep undefined modes rejected. Then exercise the already-source-tested duck
 guidance in new, complete matched cohorts. Retain all earlier rejected windows
 and the ordinary g13 rollback; the goal remains active, not achieved or blocked.
+
+## Retained Phase Observer And New Bounded Cohorts
+
+`1c7dc58` fixes a source-delivery omission: the committed strict game-window
+subclass depended on base `owner_fields` that had remained only in the dirty
+worktree. Executing the HEAD module reproduced an AttributeError. Its direct
+prerequisite is now committed; importing the committed module succeeds. This
+does not sweep unrelated migration changes into dev.
+
+`c8c8f1e` adds explicit bound running/flight admission. Before sampling, both
+original query hashes must pass the actual AST proof and both function scopes
+must resolve to the same enum object. A retained observer checks original
+method/prototype identity and the enum's data values without calling the game
+queries. Observed identity/value changes permanently revoke that binding.
+Foreground focus, original app/root/runner/canvas, enabled script/component and
+controller, timeScale1, completed tutorial and three known inactive menus are
+required. Only actually observed modes2 and3 are admitted, not all2 through9.
+The default unbound collector retains its old strict2 behavior.
+
+The new summary keeps phase-bracketed running/flight samples and transitions
+separate. It does not claim atomic transition timestamps, pause completeness or
+equivalent workload from a matching mode alone. Lexical scopes are inspected at
+initial binding; per-sample checks cover original query references and retained
+enum data, not an atomic repeat of the scope inspection. Physical pause and
+actual-flight validation of this new observer remain pending.
+
+### Actual Y02 Results
+
+The private `poki-bound-phase-20261108/g29-edge01` short check passed both
+original-function/enum bindings and live enabled/timeScale/foreground checks.
+Before/after resource edges completed; the after query took1.142s while six
+further scene observations were retained. Its gate correctly rejects the1.388s
+interval as insufficient duration. This verifies the mechanism, not60s FPS,
+input-to-photon improvement or cross-driver memory acceptance.
+
+Then the same frozen controller and phase proof ran g13-game01 and g29-game01,
+at most three attempts each. No rendering, driver bytes, native input policy,
+resolution, quality, refresh, JIT, isolation or memory setting changed. The
+normal g13 rollback and explicit native-policy g29 envelopes remain qualified
+existing artifacts; no new AMR or engine build was produced.
+
+| Cohort / attempt | Archived eligible duration | Complete direction contacts | Completed60s |
+| --- | ---: | ---: | --- |
+| g13 /1 |41.642s |17/17 |No |
+| g13 /2 |31.692s |14/14 |No |
+| g13 /3 |8.475s |3/3 |No |
+| g29 /1 |31.077s |16/16 |No |
+| g29 /2 |0.485s |0/0 |No |
+| g29 /3 |46.735s |14/14 |No |
+
+All observed eligible samples were mode2; new flight admission was not exercised
+on hardware in these cohorts. Each run ended in actual collision, not a
+phase3 rejection or new GPU fault. The g13 first failure retained the delivered
+right gesture and resulting x=-1.25 position, followed by an outer-lane truck
+and a low car in the adjacent lane. That is an observed test-driver route trap,
+not evidence of a missing final MOVE/UP. The later subsecond g29 attempt issued
+no direction command; it cannot be used to blame or validate gesture response.
+
+The fragments range14.15--19.01 completed KMS/s for g13 and24.01--33.13 for
+the two substantial g29 fragments. They have different routes/durations and
+are NOT matched FPS/P95 gains. All same-state end-memory comparisons remain
+unaccepted. Across the mechanism plus formal attempts,71/71 issued directions
+match trusted original-canvas contacts with final MOVE equal to UP, no input
+overflow/invalid record and no remaining contact. This covers the captured
+final-displacement path, not every future swipe or game-action interpretation.
+
+The audited private `bound-phase-report.json` SHA256 is
+`822b2acfe9d404ba66ee6c80ab1061f304770bf99821a84b2a48b12d39d79093`.
+It verifies frozen source copies, identical formal controller inputs and phase
+proofs, and all cleanup/data/ordinary-restore results. Its accepted60s counts are
+zero, comparative gains null and memory/promotion acceptance false.
+
+### Clock Correction And Remaining Measurement Work
+
+The archived cohorts still use host request-start time for their game-window
+durations. Comparing their actual device observation clocks shows endpoint
+differences of about-18.3 to+21.7ms; no rejected interval becomes a valid minute.
+`d218066` makes future bound windows use the original device performance.now
+clock for both admission and game-update rates. Host request span remains a
+separate diagnostic. Regression covers host60s/device59.9s rejection, distinct
+clock origins, absent/inconsistent clocks and immutable FPS endpoints while
+waiting for native counter coverage. The private actual controller now uses
+that clock too, but this new path has NOT had another hardware trial. Old raw
+files and their validation outcomes are not rewritten.
+
+Actual observer body means were about9.3--10.6ms in the substantial fragments,
+with maxima up to24.6ms. One g29 RPC took1206.8ms while its body took8.4ms;
+transport/queueing delay is therefore distinct from observation execution.
+Neither measurement proves exclusive CPU cost, a GPU stall cause, or input-to-
+photon latency. Local V8 scope-iterator source inspection did not establish a
+global deoptimization cause; do not claim it did. Before another unchanged
+autoplay batch, split observer phase/geometry cost and reduce only demonstrated
+overhead, then address the recorded route traps or acquire qualified manual
+windows. Do not hide these costs, exclude stalls to inflate FPS, relax60s or
+compare flight-heavy play to ground-only samples.
+
+All85 focused Poki tests,23 performance checks, five strict-window tests and six
+actual private-controller tests pass. Host tests cover flight, pause rejection,
+enum/method replacement, shared-object binding, cleanup on failed second bind,
+clock choice and the first-complete FPS latch. The latch's full hardware60s
+branch remains unexercised. No full release matrix, main merge, push or release
+ran. Every Y02 trial restored ordinary g13 and original data, returned owned
+resources and retained kernel-log continuity without a new fault. Final census
+shows no owned browser/Weston/supervisor/installer, browser GPU/heap modules or
+forwards; backlight state4. Y07 and Orange were not operated. Goal active.
