@@ -8,7 +8,9 @@ from poki_game_sampler import CREATE_SAMPLER,PokiGameSampler
 
 class ObserverCostTests(unittest.TestCase):
     def stages(self):
-        return dict(version=1,setup_ms=2,scan_ms=3,phase_ms=4,result_ms=1,tutorial_lookup_ms=1,rect_ms=0,
+        return dict(version=2,setup_ms=2,scan_ms=3,phase_ms=4,result_ms=1,tutorial_lookup_ms=1,rect_ms=0,
+            lookup_strategy='native',lookup_complete=True,lookup_match=None,lookup_order=None,native_lookup_ms=1,
+            iterative_lookup_ms=None,lookup_visited=None,lookup_stack_peak=None,
             visited=2,position_queries=2,mesh_cache_hits=0,ray_queries=0,rect_refreshed=False)
 
     def client(self):
@@ -21,6 +23,8 @@ class ObserverCostTests(unittest.TestCase):
                 if 'setObserverDiagnostics' in params.get('functionDeclaration',''):
                     value=params['arguments'][0]['value'] if self.ack is None else self.ack
                     return dict(result=dict(value=value))
+                if 'setTutorialLookup' in params.get('functionDeclaration',''):
+                    return dict(result=dict(value=params['arguments'][0]['value']))
                 return dict(result=dict(value=dict(observerMs=10,observerBreakdown=copy.deepcopy(self.stages))))
         return Client(self.stages())
 
@@ -48,6 +52,20 @@ class ObserverCostTests(unittest.TestCase):
                 sampler=PokiGameSampler(client,'original');sampler.set_diagnostics(True)
                 with self.assertRaises(RuntimeError):sampler.sample()
                 sampler.close()
+
+    def test_lookup_experiments_require_diagnostics_and_a_verified_bounded_reply(self):
+        client=self.client();sampler=PokiGameSampler(client,'original')
+        with self.assertRaises(ValueError):sampler.set_tutorial_lookup('iterative')
+        sampler.set_diagnostics(True);sampler.set_tutorial_lookup('verify')
+        client.stages.update(lookup_strategy='verify',lookup_match=True,lookup_order='native-first',
+            native_lookup_ms=.4,iterative_lookup_ms=.4,lookup_visited=10,lookup_stack_peak=3)
+        sampler.sample()
+        for change in (dict(lookup_match=False),dict(lookup_complete=False),dict(lookup_visited=65537),
+                       dict(lookup_order=None),dict(iterative_lookup_ms=None)):
+            previous=copy.deepcopy(client.stages);client.stages.update(change)
+            with self.assertRaises(RuntimeError):sampler.sample()
+            client.stages=previous
+        sampler.set_diagnostics(False);self.assertEqual(sampler.lookup_strategy,'native');sampler.close()
 
     def test_actual_js_keeps_geometry_and_phase_identical_and_times_only_opt_in_reads(self):
         program=r'''
@@ -77,10 +95,10 @@ globalThis.pc={Application:{getApplication(){return app}},Vec3:class {constructo
 const constants={'MoveState.IDLE':1,'MoveState.DYING':10},enumeration={IDLE:1,DYING:10},token='b'.repeat(32);
 const make=()=>{const observe=eval(SOURCE);assert.equal(observe.bindPhaseEnum(enumeration,constants,token),true);return observe};
 const a=make();reads=0;const plain=a();assert.equal(reads,2);assert(!('observerBreakdown' in plain));
-const b=make();assert.equal(b.setObserverDiagnostics(true),true);reads=0;const measured=b();assert.equal(reads,9);
+const b=make();assert.equal(b.setObserverDiagnostics(true),true);reads=0;const measured=b();assert.equal(reads,11);
 const normalize=x=>{x={...x};delete x.observedTime;delete x.observerMs;delete x.observerBreakdown;return x};
 assert.deepEqual(normalize(plain),normalize(measured));
-const s=measured.observerBreakdown;assert.equal(s.version,1);assert(Math.abs(s.tutorial_lookup_ms-3)<1e-6);
+const s=measured.observerBreakdown;assert.equal(s.version,2);assert(Math.abs(s.tutorial_lookup_ms-3)<1e-6);
 assert(Math.abs(s.rect_ms-2)<1e-6);assert(Math.abs(s.phase_ms-6)<1e-6);assert.equal(s.visited,3);assert.equal(s.position_queries,2);
 assert.equal(s.ray_queries,17);assert.equal(s.mesh_cache_hits,0);
 assert(Math.abs(s.setup_ms+s.scan_ms+s.phase_ms+s.result_ms-measured.observerMs)<1e-6);

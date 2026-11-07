@@ -19,6 +19,24 @@ const prototype=Object.getPrototypeOf(r),phaseNames=['getIsAliveAndActive','getI
 const phaseFns=phaseNames.map(name=>Object.getOwnPropertyDescriptor(prototype,name)?.value);
 const controllerEntity=root.findByName('GameController'),controller=controllerEntity?.script?.gameController;
 let phaseEnum=null,phaseConstants=null,phaseBinding=null,phaseRevoked=false,diagnoseObserver=false;
+let tutorialLookupMode='native',lookupPairSequence=0;
+const lookupWork=[];
+const iterativeTutorial=()=>{
+ let visited=0,peak=1;lookupWork.push(root);
+ try{
+  while(lookupWork.length){
+   if(visited>=65536)return {node:null,complete:false,visited,peak};
+   const node=lookupWork.pop();++visited;
+   if(!node)return {node:null,complete:false,visited,peak};
+   if(node.name==='RunnerTutorial')return {node,complete:true,visited,peak};
+   const children=node.children;
+   if(!Array.isArray(children)||lookupWork.length+children.length>65536)
+    return {node:null,complete:false,visited,peak};
+   for(let i=children.length-1;i>=0;--i)lookupWork.push(children[i]);
+   peak=Math.max(peak,lookupWork.length);
+  }return {node:null,complete:true,visited,peak};
+ }finally{lookupWork.length=0;}
+};
 const live=()=>globalThis.pc?.Application?.getApplication?.()===app&&app.root===root&&active(r.entity)===true&&
  r.entity.script?.runnerCharacter===r&&app.graphicsDevice.canvas===canvas;
 const phaseIntact=()=>{
@@ -36,7 +54,22 @@ const observe=function(){
  if(!live())return null;
  const store=app.systems.collision.store;
  const tutorialBegan=diagnose?performance.now():0;
- const tutorialEntity=root.findByName('RunnerTutorial');
+ let tutorialEntity,lookupComplete=true,nativeLookupMs=null,iterativeLookupMs=null,lookupResult=null,lookupMatch=null,lookupOrder=null;
+ if(!diagnose)tutorialEntity=root.findByName('RunnerTutorial');
+ else{
+  let nativeEntity;
+  const native=()=>{const at=performance.now();nativeEntity=root.findByName('RunnerTutorial');nativeLookupMs=performance.now()-at;};
+  const iterative=()=>{const at=performance.now();lookupResult=iterativeTutorial();iterativeLookupMs=performance.now()-at;};
+  if(tutorialLookupMode==='native'){native();tutorialEntity=nativeEntity;}
+  else if(tutorialLookupMode==='iterative'){iterative();tutorialEntity=lookupResult.node;lookupComplete=lookupResult.complete;}
+  else{
+   lookupOrder=lookupPairSequence++%2===0?'native-first':'iterative-first';
+   if(lookupOrder==='native-first'){native();iterative();}else{iterative();native();}
+   lookupComplete=lookupResult.complete;
+   lookupMatch=lookupComplete&&(lookupResult.node===nativeEntity||lookupResult.node===null&&nativeEntity==null);
+   tutorialEntity=lookupResult.node;
+  }
+ }
  const tutorialLookupMs=diagnose?performance.now()-tutorialBegan:0;
  const tutorial=tutorialEntity?.script?.runnerTutorial;
  const tutorialAttached=active(tutorialEntity)===true;
@@ -56,6 +89,7 @@ const observe=function(){
  }else if(tutorialEntity){
   tutorialSeenActive=false;tutorialCompleted=false;
  }
+ if(!lookupComplete||lookupMatch===false){tutorialActive=null;tutorialSource='lookup_unverified';}
  if(lastMove!==r._moveState){
   for(const item of ui)item.entity=root.findByName(item.name);
   lastMove=r._moveState;
@@ -148,16 +182,24 @@ const observe=function(){
            hint:hintActive,direction:hint?.swipeDirection},
  ui:ui.map(x=>({name:x.name,active:active(x.entity)})),collisions:collisions.slice(0,40)};
  const ended=performance.now();value.observerMs=ended-began;
- if(diagnose)value.observerBreakdown={version:1,setup_ms:setupEnded-began,scan_ms:scanEnded-setupEnded,
+ if(diagnose)value.observerBreakdown={version:2,setup_ms:setupEnded-began,scan_ms:scanEnded-setupEnded,
   phase_ms:phaseEnded-scanEnded,result_ms:ended-phaseEnded,
   tutorial_lookup_ms:tutorialLookupMs,rect_ms:rectMs,
+  lookup_strategy:tutorialLookupMode,lookup_complete:lookupComplete,lookup_match:lookupMatch,lookup_order:lookupOrder,
+  native_lookup_ms:nativeLookupMs,iterative_lookup_ms:iterativeLookupMs,
+  lookup_visited:lookupResult?.visited??null,lookup_stack_peak:lookupResult?.peak??null,
   visited,position_queries:positionQueries,mesh_cache_hits:meshCacheHits,ray_queries:rayQueries,rect_refreshed:refreshRect};
  return value;
 };
 Object.defineProperties(observe,{
  setObserverDiagnostics:{value:function(enabled){
   if(typeof enabled!=='boolean')throw Error('Invalid observer diagnostics mode');
+  if(!enabled)tutorialLookupMode='native';
   diagnoseObserver=enabled;return enabled;
+ }},
+ setTutorialLookup:{value:function(strategy){
+  if(!diagnoseObserver||!['native','iterative','verify'].includes(strategy))throw Error('Invalid tutorial lookup experiment');
+  tutorialLookupMode=strategy;lookupPairSequence=0;return strategy;
  }},
  phaseMetadata:{value:function(){
   if(!phaseIntact())return null;
@@ -184,6 +226,7 @@ class PokiGameSampler:
         self.unique_context=unique_context
         self.phase_model=None
         self.diagnostics=False
+        self.lookup_strategy='native'
         self.group='pen-game-observer-'+uuid.uuid4().hex
         self.closed=False
         try:
@@ -212,16 +255,31 @@ class PokiGameSampler:
             stages=value.get('observerBreakdown')
             timing=('setup_ms','scan_ms','phase_ms','result_ms')
             counters=('visited','position_queries','mesh_cache_hits','ray_queries')
-            if type(stages) is not dict or type(stages.get('version')) is not int or stages['version']!=1 or any(
+            if type(stages) is not dict or type(stages.get('version')) is not int or stages['version']!=2 or any(
                     type(stages.get(key)) not in (int,float) or not math.isfinite(stages[key]) or stages[key]<0
                     for key in timing) or any(type(stages.get(key)) is not int or stages[key]<0 for key in counters) or \
                     type(stages.get('rect_refreshed')) is not bool or any(
                         type(stages.get(key)) not in (int,float) or not math.isfinite(stages[key]) or
                         not 0<=stages[key]<=stages['setup_ms'] for key in ('tutorial_lookup_ms','rect_ms')) or \
                     stages['position_queries']>stages['visited'] or stages['mesh_cache_hits']>stages['position_queries'] or \
-                    stages['ray_queries']>25 or not stages['rect_refreshed'] and stages['rect_ms']!=0 or not math.isclose(
+                    stages['ray_queries']>25 or (not stages['rect_refreshed'] and stages['rect_ms']!=0) or not math.isclose(
                         sum(stages[key] for key in timing),cost,abs_tol=1e-6,rel_tol=0):
                 raise RuntimeError('Invalid observer timing breakdown')
+            mode=stages.get('lookup_strategy')
+            expected_times=('native_lookup_ms','iterative_lookup_ms') if mode=='verify' else (
+                ('native_lookup_ms',) if mode=='native' else ('iterative_lookup_ms',))
+            if mode!=self.lookup_strategy or stages.get('lookup_complete') is not True or any(
+                    type(stages.get(key)) not in (int,float) or not math.isfinite(stages[key]) or stages[key]<0
+                    for key in expected_times) or sum(stages[key] for key in expected_times)>stages['tutorial_lookup_ms']+1e-6:
+                raise RuntimeError('Invalid tutorial lookup evidence')
+            if mode=='verify':
+                if stages.get('lookup_match') is not True or stages.get('lookup_order') not in ('native-first','iterative-first'):
+                    raise RuntimeError('Tutorial lookup mismatch')
+            elif stages.get('lookup_match') is not None or stages.get('lookup_order') is not None:
+                raise RuntimeError('Unexpected tutorial lookup comparison')
+            if mode!='native' and any(type(stages.get(key)) is not int or not 1<=stages[key]<=65536
+                    for key in ('lookup_visited','lookup_stack_peak')):
+                raise RuntimeError('Invalid tutorial lookup work bounds')
         value['observerRpcMs']=(time.monotonic()-began)*1000
         return value
 
@@ -234,6 +292,18 @@ class PokiGameSampler:
         if reply.get('exceptionDetails') or reply.get('result',{}).get('value') is not enabled:
             raise RuntimeError('Observer diagnostics acknowledgement failed')
         self.diagnostics=enabled
+        if not enabled:self.lookup_strategy='native'
+
+    def set_tutorial_lookup(self,strategy):
+        if self.closed:raise RuntimeError('Game observer is closed')
+        if not self.diagnostics or strategy not in ('native','iterative','verify'):
+            raise ValueError('Tutorial lookup experiments require observer diagnostics')
+        reply=self.client.call('Runtime.callFunctionOn',dict(objectId=self.object_id,
+            functionDeclaration='function(strategy){return this.setTutorialLookup(strategy)}',
+            arguments=[dict(value=strategy)],returnByValue=True,silent=True))
+        if reply.get('exceptionDetails') or reply.get('result',{}).get('value')!=strategy:
+            raise RuntimeError('Tutorial lookup experiment acknowledgement failed')
+        self.lookup_strategy=strategy
 
     def bind_phase(self,session):
         if self.closed:raise RuntimeError('Game observer is closed')
