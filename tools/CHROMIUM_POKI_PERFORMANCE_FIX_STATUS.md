@@ -2,15 +2,22 @@
 
 ## Current goal snapshot
 
-- `dev`, Y02 only. Ordinary cache-off g13 and its rollback envelope remain the
-  default; g29 is still an explicit diagnostic candidate requiring its removable
-  allocator lease. No release, main merge or push is authorized by this goal.
-- **Zero accepted uninterrupted60s game windows.** Warm-menu restarts now work
-  through real physical input and the game's first350 virtual-gold onboarding;
-  old Go failures were not proof of lost browser clicks.
-- Same-parameter warm partials: g13 third round15.27 game frames/s over37.39s,
-  g29 third round29.41/s over45.79s. They are not matched complete cohorts or
-  promotion evidence. Full memory/other-workload/pixel gates remain open.
+- `dev`, Y02 only. Ordinary g13 and its rollback envelope remain the default;
+  g29 is an explicit diagnostic candidate with its removable allocator managed
+  by the native owner. No release, main merge or push is authorized.
+- One g29 chain02 minute passed the strict running-window gate; **no matched
+  g13/g29 pair has passed**. The latest source-identical chain05 pair has only
+  partial windows. Do not join fragments or claim the25%/20% promotion target.
+- Chain05 records a previously unobserved admission interruption:36/36 g13
+  directional contacts arrived, versus19/20 g29. The missing contact coincides
+  with invalid host-scene evidence and input revocation; this is distinct from
+  missing final motion. The exact transport/freshness/geometry cause remains
+  unknown. Diagnostic-only rejection metadata and sanitizer tests are now in
+  source, not yet rebuilt or hardware-validated; authority rules are unchanged.
+- Warm-menu restart is not uniformly reliable. The latest g29 Return contact
+  left the game on its results screen. Bounded scene snapshots now retain that
+  failure instead of explaining it as an unproven loading delay. Full memory,
+  actual-game pixel and repeated performance gates remain open.
 - The same live sampler now preserves observed tutorial completion only in
   its original App/root/runner/context. Fresh/invalid contexts stay unknown.
 - Frozen airborne/landing-aware guidance was exercised in `g13-current-air`
@@ -28,7 +35,7 @@
   decreases about130% ->50% of one core. These are local results, not Poki FPS
   or equivalent-state game-memory acceptance. g29 remains diagnostic-only.
 - Last ordinary restoration SHA256:
-  `89fe041f93ae0931ff7ed1b3a3dde76e222244d8681f44fc82d2db54c589e1ea`.
+  `682fce41a0325a5aeab13b8fed8e90bd1120849f0248b7d207743585c51f4195`.
   Historical sections below retain the scope and limitations of their own runs.
 
 ## Current-engine webpage and mixed-WebGL regression
@@ -1846,3 +1853,91 @@ Y02 was verified asleep after the final restore. The bounded Chromium log
 scan did not find the covered context-loss/GPU-crash/OOM patterns; this is not
 an exhaustive rendering proof. Y07/Orange remained untouched. No main merge,
 push, release, ordinary-driver promotion or goal completion occurred.
+
+## Paired Chain05 And Admission Interruption, 2026-11-08
+
+Previous goal work made progress through scoped dev commits and actual gameplay
+evidence; it was not a completed optimization. This continuation operated only
+Y02, reusing the qualified v3 artifacts before any production source changed.
+No engine build, new version, barrier change or driver-default promotion ran.
+
+The physical controller now prefers a proven clear adjacent lane over an
+avoidable low-car jump or duck. Blocked lanes, landing checks, measured ramps
+and tutorial vertical cues remain enforced. This is test guidance, not a browser
+or game modification. Commit `c15a2e4` includes the actual guidance and fixtures;
+43 focused Poki tests and five strict game-window tests passed.
+
+Chain04 never started the browser: its installation exceeded the private RPC's
+generic40s deadline. The ordinary package was successfully restored with data
+unchanged. The collector's installation command alone now uses the existing
+launcher-test180s bound, with one attempt, the same explicit Y02 serial, checked
+remote exit status and unchanged post-install hash/contract checks. Three tests
+of the actual private controller functions pass. Chain05 then installed and
+started normally; no installation retry is included as game evidence.
+
+### Bounded Actual Results
+
+| Source-identical chain05 | Normal-running duration | Game updates/s | Complete60s | Directional contacts |
+| --- | ---: | ---: | --- | --- |
+| g13 /1 |27.304s |13.222 |No |18/18 |
+| g13 /2 |2.508s |13.155 |No |2/2 |
+| g13 /3 |38.545s |16.007 |No |16/16 |
+| Conservative g29 /1 |36.909s |20.429 |No |19/20 |
+
+All four attempts ended in actual collision/menu state, not a complete running
+minute. The g29 subsequent Return did not leave the results panel within the
+bounded30s observation; both the clicked known button and unchanged active
+results UI are retained. No extra blind click, ad or payment was attempted.
+There is no accepted FPS/P95 comparison or same-state post-window memory pair.
+The first g13 round also has a roughly673ms scene-observation-to-command delay;
+it does not establish which native/JS component caused that stall.
+
+The summary now preserves contact mismatches as failed evidence instead of
+aborting before writing the entire report. Ordered incomplete contacts cannot
+be accepted, even if a raw duration gate were to pass. Source inventories are
+identical between the two chain05 cohorts, and their frozen source copies still
+match their recorded hashes. The private report is
+`poki-native-owner-20261108/actual-game-ack-chain05-summary.json`, SHA256
+`9568e140a54850007c26d43eeb63a533b5ddd7156f8c338676e53d6e41516481`.
+It records55 complete contacts from56 directional commands and zero accepted
+windows; gain percentages remain null and memory acceptance remains false.
+
+### New Attribution, Not A Gate Bypass
+
+At the missing g29 contact, Weston first reports unloaded host-scene evidence,
+cancels pending input and reports `io-error` with no pixel-read duration. Shortly
+afterward it receives a valid clear host scene and re-enables input. The contact
+does not appear at the subsequent system-edge/decode/delivery stages or in the
+trusted canvas observer. The next contact is present. Thus this loss occurs
+before final-motion delivery, unlike a truncated final MOVE. The earlier94/94
+result remains valid for its own trials, not a universal no-loss guarantee.
+
+The old log cannot distinguish a transport failure from stale/future evidence,
+wrong ownership or shape. The500ms native scene expiry and100ms JS heartbeat
+make a stalled publisher a plausible hypothesis, not a proved cause. No expiry
+was extended and no stale authorization was reused. Source now records only a
+valid-to-invalid transition in diagnostic mode: transport success, observed and
+current monotonic times, expected/actual dimensions and bounded scalar shape.
+It adds no input text, URL, per-frame IO, polling or permission renewal.
+
+`test_evdev_seat.sh` passed with ASan/UBSan, including72 actual authority cases
+and the new expired/missing/wrong-size/future-scene observations, no repeated
+invalid-state log and ordinary-mode silence. Shared decoder, final-motion,
+gesture, admission, clock, asynchronous readiness, visibility and descriptor
+cleanup checks also passed. This is source-level diagnostic coverage, not a
+hardware fix or a new performance measurement.
+
+The only new production input fingerprint is `chromium/platform/pen-input.c`.
+Existing v3 envelopes remain historical tested artifacts and **must not be
+used for a new current-source installation after this change**. Next refresh
+the affected platform/runtime/package bindings before a bounded diagnostic
+trial, capture the exact authority rejection and investigate publisher latency
+without weakening system-panel/foreground gating. Do not repeat the unchanged
+failed autoplay or silently promote partial g29 observations.
+
+Both actual chain05 holders passed native owner/kernel continuity with no new
+kernel faults, returned processes, owned planes/modules and forwards, matched
+original user-data hashes and restored the qualified ordinary g13 package.
+Final census found no browser, supervisor, Weston, owner or installer process,
+no browser-loaded GPU/heap module and backlight asleep. Y07/Orange were not
+operated. No release, main merge or push occurred; the full goal remains active.
