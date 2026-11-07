@@ -12,10 +12,11 @@ from native_process_sample import sample_processes
 
 class SyncExperimentWindow:
     """One uninterrupted foreground workload, never a sum of short attempts."""
+    owner_fields = frozenset({'session','browser_pid','browser_birth','renderer','geometry',
+                             'engine_sha256','driver_sha256','context_generation'})
+
     def __init__(self, owner, seconds=60):
-        required = {'session','browser_pid','browser_birth','renderer','geometry',
-                    'engine_sha256','driver_sha256','context_generation'}
-        if set(owner) != required or seconds not in (20,60):
+        if set(owner) != self.owner_fields or seconds not in (20,60):
             raise ValueError('Incomplete sync-window owner or duration')
         self.owner = copy.deepcopy(owner)
         self.seconds = seconds
