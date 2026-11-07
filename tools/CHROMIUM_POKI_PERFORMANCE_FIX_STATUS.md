@@ -2561,6 +2561,10 @@ establish memory pressure as the cause. There is no same-state cross-driver
 memory acceptance. The diagnostic stopped at45s with27.758s admitted active
 duration; it deliberately cannot satisfy the60s performance gate. It delivered
 five up, three down, four left and four right gestures, not just lane changes.
+All16 commands match ordered trusted canvas contacts, with increasing
+DOWN/final-MOVE/UP sequence, equal final MOVE/UP coordinates within1px and no
+invalid/overflow record or remaining contact. This is delivery evidence, not
+proof that every requested gameplay action was executed.
 
 The private phase-qualified report is
 `poki-bound-phase-20261108/g29-task02/phase-qualified-task-report.json`, SHA256
