@@ -55,7 +55,7 @@ def validate(value, session, owners, duration_ms, period_ms):
     assert set(value) == {'version', 'complete', 'reason', 'clock', 'period_ms', 'duration_ms',
         'started_ns', 'finished_ns', 'observer_cpu_ns', 'storage_bytes', 'skipped_deadlines',
         'clock_ticks', 'session', 'owners', 'tasks', 'samples'}
-    assert type(value['version']) is int and value['version'] == 1
+    assert type(value['version']) is int and value['version'] == 2
     assert type(value['complete']) is bool
     assert value['reason'] in ('duration_complete', 'cancelled', 'clock_failed', 'session_changed', 'owner_changed_or_stopped')
     assert value['complete'] == (value['reason'] == 'duration_complete')
@@ -103,7 +103,6 @@ def validate(value, session, owners, duration_ms, period_ms):
                 continue
             assert set(data) == {'counts', 'sched', 'wchan'}
             counts(data['counts'], ('task', i))
-            if tasks[i]['kind'] == 'main': assert data['counts'] == row['owners'][tasks[i]['owner']]
             if data['sched'] is not None:
                 assert type(data['sched']) is list and len(data['sched']) == 3
                 for index, number in enumerate(data['sched']):

@@ -33,9 +33,9 @@ class TaskPressureTests(unittest.TestCase):
     def tearDownClass(cls): cls.temporary.cleanup()
 
     @contextlib.contextmanager
-    def owner(self):
+    def owner(self, *, busy=False):
         session = self.root/'session'; session.write_text('a'*32+'\n')
-        target = subprocess.Popen([str(self.target)], stdout=subprocess.PIPE, text=True)
+        target = subprocess.Popen([str(self.target), *(['busy'] if busy else [])], stdout=subprocess.PIPE, text=True)
         try:
             self.assertEqual(target.stdout.readline().strip(), 'ready')
             identity = stat_identity(Path(f'/proc/{target.pid}/stat').read_text())
@@ -93,6 +93,21 @@ class TaskPressureTests(unittest.TestCase):
             session.write_text('b'*32)
             result = subprocess.run(args, text=True, capture_output=True, env=self.env, timeout=3)
             self.assertNotEqual(result.returncode, 0); self.assertEqual(result.stdout, '')
+
+    def test_process_totals_are_not_reported_as_sleeping_main_thread_cpu(self):
+        with self.owner(busy=True) as (_, _, owners, args):
+            result = subprocess.run(args, text=True, capture_output=True, env=self.env, timeout=5, check=True)
+            value = decode(result.stdout)
+            validate(value, 'a'*32, owners, 1000, 100)
+            main = next(i for i, t in enumerate(value['tasks']) if t['kind'] == 'main')
+            compositor = next(i for i, t in enumerate(value['tasks']) if t['kind'] == 'Compositor')
+            first, last = value['samples'][0], value['samples'][-1]
+            process_ticks = last['owners'][0]['ticks']-first['owners'][0]['ticks']
+            main_ticks = last['tasks'][main]['counts']['ticks']-first['tasks'][main]['counts']['ticks']
+            worker_ticks = last['tasks'][compositor]['counts']['ticks']-first['tasks'][compositor]['counts']['ticks']
+            self.assertGreater(process_ticks, 5)
+            self.assertGreater(worker_ticks, 5)
+            self.assertLess(main_ticks, process_ticks/4)
 
     def test_session_change_cancels_without_replacement_or_peer_mutation(self):
         with self.owner() as (target, session, owners, args):

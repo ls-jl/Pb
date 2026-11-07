@@ -193,16 +193,14 @@ static void system_row(struct row *r) {
   r->psi_present = read_text("/proc/pressure/memory", text, sizeof(text)) &&
       psi_totals(text, &r->psi_some_us, &r->psi_full_us);
 }
-static bool task_row(int index, struct task_row *r, const struct row *row) {
+static bool task_row(int index, struct task_row *r) {
   const struct task *t = &tasks[index];
   const struct owner *o = &owners[t->owner];
   char path[128], text[512];
-  if (t->tid == o->pid) { r->counts = row->owners[t->owner]; r->present = true; }
-  else {
-    snprintf(path, sizeof(path), "/proc/%d/task/%d/stat", o->pid, t->tid);
-    r->present = stat_at(path, t->tid, &r->counts) && r->counts.birth == t->birth;
-  }
-  if (!r->present) return true;
+  /* /proc/PID/stat aggregates the thread group, even for PID == TID. */
+  snprintf(path, sizeof(path), "/proc/%d/task/%d/stat", o->pid, t->tid);
+  r->present = stat_at(path, t->tid, &r->counts) && r->counts.birth == t->birth;
+  if (!r->present) return t->tid != o->pid;
   if (!live(&r->counts)) return false;
   snprintf(path, sizeof(path), "/proc/%d/task/%d/schedstat", o->pid, t->tid);
   if (read_text(path, text, sizeof(text))) {
@@ -237,7 +235,7 @@ static void emit_counts(const struct counts *c) {
 static void emit(int count, bool complete, const char *reason, int period, int duration,
                  uint64_t started, uint64_t finished, uint64_t cpu_ns, unsigned skipped, long hz,
                  const char *session) {
-  printf("{\"version\":1,\"complete\":%s,\"reason\":\"%s\",\"clock\":\"CLOCK_MONOTONIC\","
+  printf("{\"version\":2,\"complete\":%s,\"reason\":\"%s\",\"clock\":\"CLOCK_MONOTONIC\","
       "\"period_ms\":%d,\"duration_ms\":%d,\"started_ns\":%" PRIu64 ",\"finished_ns\":%" PRIu64
       ",\"observer_cpu_ns\":%" PRIu64 ",\"storage_bytes\":%zu,\"skipped_deadlines\":%u,\"clock_ticks\":%ld,"
       "\"session\":\"%s\",\"owners\":[", complete ? "true" : "false", reason, period, duration, started, finished,
@@ -325,7 +323,7 @@ int main(int argc, char **argv) {
     r->begin_ns = now_ns();
     bool ok = r->begin_ns > 0;
     for (int i = 0; i < owner_count && ok; ++i) ok = owner_stat(i, &r->owners[i]);
-    for (int i = 0; i < task_count && ok; ++i) ok = task_row(i, &r->tasks[i], r);
+    for (int i = 0; i < task_count && ok; ++i) ok = task_row(i, &r->tasks[i]);
     system_row(r);
     for (int i = 0; i < owner_count && ok; ++i) {
       struct counts c;
