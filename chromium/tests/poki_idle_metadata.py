@@ -1,0 +1,52 @@
+"""Bounded game configuration evidence, never an active performance sample."""
+
+IDLE_METADATA = r'''(()=>{
+const app=globalThis.pc?.Application?.getApplication?.(),root=app?.root;
+const runner=root?.findByName('RunnerCharacter'),r=runner?.script?.runnerCharacter;
+if(!r||document.hidden!==false||!Number.isInteger(r._moveState)||r._moveState<0||r._moveState>64||r._moveState===2)return null;
+const scalar=o=>{const out={};for(const [k,d]of Object.entries(Object.getOwnPropertyDescriptors(o||{}))){
+ if(Object.keys(out).length>=32)break;
+ if(!/type|height|radius|width|jump|duck|swipe|touch|move|speed|time|distance|collid|obstacle|threshold|lane/i.test(k))continue;
+ if(/text|token|password|secret|url|key/i.test(k))continue;
+ const v=d.value;if(typeof v==='boolean'||(typeof v==='number'&&Number.isFinite(v)))out[k]=v;
+}return out;};
+const vec=p=>p&&[p.x,p.y,p.z].every(Number.isFinite)?{x:p.x,y:p.y,z:p.z}:null;
+const scripts=[],colliders=[],seen=new Set(),visited=new Set(),stack=[root];
+let discarded=0;
+while(stack.length&&visited.size<2000){
+ const e=stack.pop();if(!e||visited.has(e))continue;visited.add(e);
+ const children=e.children||[];discarded+=Math.max(0,children.length-256);
+ for(const c of children.slice(0,256)){if(stack.length<2000)stack.push(c);else discarded++;}
+ const attached=e.script?._scripts||[];discarded+=Math.max(0,attached.length-64);
+ for(const s of attached.slice(0,64)){
+  const type=s.__scriptType?.__name||'';
+  if(!/touch|swipe|input|runnerCharacter|obstacleCollider/i.test(type)||seen.has(type)||scripts.length>=16)continue;
+  seen.add(type);const proto=Object.getPrototypeOf(s);
+  scripts.push({type:type.slice(0,64),values:scalar(s),methods:proto?Object.getOwnPropertyNames(proto)
+   .filter(k=>typeof Object.getOwnPropertyDescriptor(proto,k)?.value==='function').slice(0,40):[]});
+ }
+ const c=e.collision;
+ if((e===runner||e.script?.obstacleCollider)&&c&&colliders.length<12){
+  const matrix=Array.from(e.getWorldTransform?.().data||[]);
+  colliders.push({runner:e===runner,type:['box','mesh','capsule','sphere','cylinder'].includes(c.type)?c.type:'unknown',
+   values:scalar(c),position:vec(e.getPosition?.()),half:vec(c.halfExtents),offset:vec(c.linearOffset),
+   world:matrix.length===16&&matrix.every(Number.isFinite)?matrix:null});
+ }
+}
+return {version:1,phase:r._moveState,visited:visited.size,truncated:stack.length>0||discarded>0,scripts,colliders};
+})()'''
+
+
+def capture_idle_metadata(client, unique_context):
+    if type(unique_context) is not str or not 1 <= len(unique_context) <= 256:
+        raise ValueError('Missing unique game context')
+    reply = client.call('Runtime.evaluate', dict(expression=IDLE_METADATA,
+        uniqueContextId=unique_context, returnByValue=True, silent=True))
+    if 'exceptionDetails' in reply:
+        raise RuntimeError('Idle game metadata context failed')
+    value = reply.get('result', {}).get('value')
+    if value is not None and (type(value) is not dict or type(value.get('version')) is not int or
+            value['version'] != 1 or type(value.get('phase')) is not int or
+            not 0 <= value['phase'] <= 64 or value['phase'] == 2):
+        raise RuntimeError('Invalid idle game metadata')
+    return value
