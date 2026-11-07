@@ -6,14 +6,16 @@
   g29 is an explicit diagnostic candidate with its removable allocator managed
   by the native owner. No release, main merge or push is authorized.
 - One g29 chain02 minute passed the strict running-window gate; **no matched
-  g13/g29 pair has passed**. The latest source-identical chain05 pair has only
-  partial windows. Do not join fragments or claim the25%/20% promotion target.
+  g13/g29 pair has passed**. Chain05 and the newer host-scene/policy cohorts
+  have only partial windows. Do not join fragments or claim the25%/20% target.
 - Chain05 records a previously unobserved admission interruption:36/36 g13
   directional contacts arrived, versus19/20 g29. The missing contact coincides
   with invalid host-scene evidence and input revocation; this is distinct from
   missing final motion. The exact transport/freshness/geometry cause remains
   unknown. Diagnostic-only rejection metadata and sanitizer tests are now in
-  source, not yet rebuilt or hardware-validated; authority rules are unchanged.
+  source and the affected platform has now been rebuilt/tested. Two subsequent
+  g29 cohorts delivered95/95 directional contacts without a scene rejection;
+  the earlier interruption is not thereby fixed. Authority rules are unchanged.
 - Warm-menu restart is not uniformly reliable. The latest g29 Return contact
   left the game on its results screen. Bounded scene snapshots now retain that
   failure instead of explaining it as an unproven loading delay. Full memory,
@@ -35,7 +37,7 @@
   decreases about130% ->50% of one core. These are local results, not Poki FPS
   or equivalent-state game-memory acceptance. g29 remains diagnostic-only.
 - Last ordinary restoration SHA256:
-  `682fce41a0325a5aeab13b8fed8e90bd1120849f0248b7d207743585c51f4195`.
+  `578597273bdafeed2ef21d6bcd99e1fd2b082a8bb90fc2431dd297fc2c79b027`.
   Historical sections below retain the scope and limitations of their own runs.
 
 ## Current-engine webpage and mixed-WebGL regression
@@ -1941,3 +1943,124 @@ original user-data hashes and restored the qualified ordinary g13 package.
 Final census found no browser, supervisor, Weston, owner or installer process,
 no browser-loaded GPU/heap module and backlight asleep. Y07/Orange were not
 operated. No release, main merge or push occurred; the full goal remains active.
+
+## Rebuilt Scene Diagnostic And Native Policy, 2026-11-08
+
+Previous goal turn made progress through the observed host-authority loss,
+scoped diagnostic code and tests. This continuation rebuilt only the affected
+platform and refreshed actual runtime/package bindings; the engine, media,
+driver bytes, stock GPU KOs and allocator sources were unchanged. Y02 only
+was operated. No Ninja, full release matrix, application-version change or
+ordinary-driver promotion was needed.
+
+### Real Build And Installation Binding
+
+The cooperative backend build in private `poki-host-scene-20261108/platform`
+produced `pen-backend.so` SHA256
+`71d173edc8e9270f96451d17921ff073c937258e442756427cf7c30bf6927489`.
+Both new g13/g29 runtime manifests differ from their v3 payloads only at
+`modules/pen-backend.so`. Engine SHA remains
+`ff691f204812e24636d5719676f6f78be34b2afd123409c6e8cf67e7e12c4dfe`.
+Assembly checked the existing ABI, dependencies, source/license and module
+bindings. Fresh package launch contracts passed before installation. Final
+read-only hashing of the restored device backend matches the new build above.
+
+New ordinary g13 package SHA256 is
+`578597273bdafeed2ef21d6bcd99e1fd2b082a8bb90fc2431dd297fc2c79b027`;
+conservative g29 diagnostic is
+`5fb1bfb574b5b32dc23613d06235da8d00a641745af7f1147abcd40b750a18f7`;
+g29 native-policy diagnostic is
+`2df6fed9c2ce01a5c6c372f47d538e2ef6a89ef5e6480dbd3c47e4f652a7b8ae`.
+All are local1.0.7 envelopes, not new releases. The two g29 runtime manifests
+are byte-identical. Their application properties differ only at
+`browser_webgl_sync_experiment=baseline|driver-default`; framework-generated
+certificates also differ. No arbitrary ANGLE feature override was admitted.
+
+Actual GPU argv inspection confirms the conservative cohort forces the old
+barrier feature, while native policy has the pinned g29 experiment and no
+enable/disable ANGLE feature overrides or timing flag. The existing g13-only
+workaround remains in engine source. Native g29 uses that version-aware default,
+not a new draw-counter heuristic or deletion of the legacy workaround. Both
+cohorts retain the same resolution, quality, refresh, JIT, isolation and baseline
+memory policy. Collector policy admission was extended between runs; frozen
+versions are retained rather than called identical controlled collectors.
+
+### Bounded Gameplay Evidence, Not Promotion
+
+| Cohort /attempt | Eligible ground duration | Game updates/s | KMS interval P95 | Complete60s |
+| --- | ---: | ---: | ---: | --- |
+| Conservative g29 /1 |46.013s |21.841 |83.917ms |No |
+| Conservative g29 /2 |15.143s |26.414 |67.204ms |No |
+| Conservative g29 /3 |43.286s |27.515 |67.194ms |No |
+| Native g29 /1 |22.972s |26.075 |67.226ms |No |
+| Native g29 /2 |33.652s |32.241 |50.505ms |No |
+| Native g29 /3 |11.704s |31.100 |50.515ms |No |
+
+KMS coverage is the independently recorded presentation interval and can be
+shorter than the game observation span; do not substitute the two denominators.
+All attempts ended at real collisions. Native attempt1 also has an earlier
+27.749s ground window rejected at state3, followed by a new ground window. The
+observed transition rises to8.25m, advances roughly30m/s and later lands, matching
+the separately observed flight constants; it is not a renderer stop. State3
+still remains excluded by the unchanged strict ground gate. Do not join those
+segments or count the80.45s mixed round as a complete ground-performance sample.
+
+No same-state post-window memory endpoint or peak was accepted. No game FPS,
+P95 or memory improvement percentage is promoted from these short windows.
+The native-policy fragments justify continued driver-policy investigation,
+not switching the ordinary g13 package or claiming the full goal passed.
+
+### Touch And Metadata Boundaries
+
+All95 directional commands across these cohorts have ordered, trusted original-
+canvas contacts with complete final MOVE/UP coordinates. Invalid/overflow
+observer counters are zero. Neither cohort records a new host-scene rejection
+or blocked gate. This did not reproduce chain05's authority interruption and
+does not explain or fix it; the diagnostic remains available for recurrence.
+
+Menu input is now retained before/after each physical tap. Several Return
+contacts have DOWN/UP in the same App frame, while their native wire duration
+is125--128ms; those transitions nevertheless succeeded in this run. This is
+another reason not to equate same-App-frame delivery with a universally lost
+click. It does not prove the earlier failed Return was delivered or consumed.
+
+Commit `b2e7f29` adds bounded idle-only configuration observations in the exact
+original frame context. The actual JavaScript tests reject active/hidden
+sampling, avoid property getter invocation and source-body capture, limit
+tree/object output and refuse a malformed context/result. Output limits are
+now explicitly incomplete (`243f7ef`); the frozen first hardware version only
+marked traversal limits, so a missing later field/method is never evidence of
+absence. All47 focused Poki tests pass; six effective native-policy switch
+tests and five tests of the actual private controller functions also pass.
+
+The first idle snapshot identifies runner input handlers including
+`onUpdateDetectSwipe` and `MAX_TIMEOUT=0.1`, capsule radius0.25/height1 and the
+runner's0.32 lane-change configuration. This is read-only configuration, not a
+proof of method semantics or a reason to widen native touch thresholds. The
+bounded output shows collider-specific duckability exists, but it does not
+map every collider's rule; current name-based test guidance and late ramp joins
+still require actual path/landing evidence before correction. The game itself
+was not modified and no method name was executed as an editing/debug action.
+
+### Continuation And Cleanup
+
+The private `policy-and-authority-report.json` SHA256 is
+`a79cc9d238fa24ea44fa52647ef79b93e9daeca48182ac994d86a7a781949300`.
+It verifies frozen observer sources, runtime identity, actual policy flags,
+all95 final contacts and native owner/kernel return. It retains zero accepted
+minutes, null gain percentages and false memory acceptance. Original failed
+and slower samples remain in their own evidence directories.
+
+Both trials passed native ownership/kernel continuity with no new kernel
+faults, returned all owned resources, preserved original data hashes and
+restored the new qualified ordinary g13 package. The covered Chromium-log
+patterns did not report GPU-process exit, context loss, fatal or OOM; this is
+not an optical/pixel correctness certificate. Final device census found no
+browser/supervisor/Weston/owner/installer, GPU/heap modules or ADB forwards, and
+the backlight is asleep. Y07/Orange were not operated.
+
+Next correct only the supported test-route/landing assumptions and the
+blocking post-window memory observation, then obtain complete matched ground
+windows. Keep the host-scene diagnostic for an actual recurrence; do not loop
+unchanged tests just because the earlier loss did not recur. No release,
+push, main merge, goal completion or default-policy promotion occurred.
