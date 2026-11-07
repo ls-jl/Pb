@@ -91,12 +91,13 @@ def same_motion(first, second):
                for v in velocities) and abs(velocities[0]-velocities[1]) <= .05
 
 
-class LateralAdvanceCalibration:
+class PhysicalAdvanceCalibration:
     """Observed decision-to-ack travel, not an assumed game timer unit."""
-    def __init__(self, owner):
-        if type(owner) is not str or not 1<=len(owner)<=512:
+    def __init__(self, owner, response='lateral'):
+        if type(owner) is not str or not 1<=len(owner)<=512 or response not in ('lateral','down'):
             raise ValueError('Missing calibration owner')
         self.owner=owner
+        self.response=response
         self.pending=None
         self.maximum_advance=self.maximum_ratio=None
         self.last_frame=None
@@ -126,9 +127,9 @@ class LateralAdvanceCalibration:
                 (self.last_frame is not None and frame<self.last_frame):
             self.reset();return
         self.last_frame=frame
-        if direction not in ('left','right') or not self.ground(runner):return
+        if direction not in (('left','right') if self.response=='lateral' else ('down',)) or not self.ground(runner):return
         x=runner['p']['x'];old=min((-1.25,0,1.25),key=lambda lane:abs(lane-x))
-        target=old+(1.25 if direction=='left' else -1.25)
+        target=old+(1.25 if direction=='left' else -1.25 if direction=='right' else 0)
         if abs(x-old)>.12 or target not in (-1.25,0,1.25):return
         self.pending=dict(frame=frame,distance=runner['distance'],from_x=old,to_x=target,speed_floor=runner['speed'])
         self.last_distance=runner['distance']
@@ -146,20 +147,26 @@ class LateralAdvanceCalibration:
             self.last_distance=runner['distance']
         pending=self.pending
         if not pending:return None
-        if runner.get('move')!=2 or any(runner.get(k) is not False for k in ('jump','duck')) or \
+        if runner.get('move')!=2 or runner.get('jump') is not False or \
                 not self.number(runner.get('distance')) or not self.number(runner.get('speed')) or runner['speed']<=0:
+            self.pending=None;return None
+        if self.response=='lateral' and runner.get('duck') is not False:
+            self.pending=None;return None
+        if self.response=='down' and (type(runner.get('duck')) is not bool or runner.get('changing') is not False):
             self.pending=None;return None
         if runner['distance']<pending['distance']:
             self.reset();return None
         pending['speed_floor']=min(pending['speed_floor'],runner['speed'])
-        if frame<=pending['frame'] or not self.ground(runner) or abs(runner['p']['x']-pending['to_x'])>.12:
+        acknowledged=(self.ground(runner) if self.response=='lateral' else runner.get('duck') is True and
+            type(runner.get('p')) is dict and self.number(runner['p'].get('x')))
+        if frame<=pending['frame'] or not acknowledged or abs(runner['p']['x']-pending['to_x'])>.12:
             return None
         advance=runner['distance']-pending['distance']
         if advance<=0:return None
         self.pending=None;self.count+=1
         self.maximum_advance=max(self.maximum_advance or 0,advance)
         self.maximum_ratio=max(self.maximum_ratio or 0,advance/pending['speed_floor'])
-        return dict(pending,ack_frame=frame,advance=advance)
+        return dict(pending,response=self.response,ack_frame=frame,advance=advance)
 
     def required_advance(self, speed, radius):
         if self.maximum_advance is None or not all(self.number(v) and v>0 for v in (speed,radius)):
@@ -168,7 +175,7 @@ class LateralAdvanceCalibration:
         return value if math.isfinite(value) else None
 
 
-def decision(scene, *, required_lateral_advance=None):
+def decision(scene, *, required_lateral_advance=None, required_down_advance=None):
     r = scene['runner']
     x, feet, z = (r['p'][axis] for axis in ('x', 'y', 'z'))
     speed = r['speed']
@@ -233,6 +240,7 @@ def decision(scene, *, required_lateral_advance=None):
             continue
         hazards.append(dict(x=c['p']['x']+offset['x'], half=half['x'],
             near=near, far=far, name=c['name'], height=top-feet, kind='box', closing=closing_speed(c),
+            duckable=(c.get('rules') or {}).get('collisionDuckable'),
             velocityZ=c.get('velocityZ')))
 
     # A ramp may join several same-height vehicle roofs. Treating every next
@@ -327,10 +335,13 @@ def decision(scene, *, required_lateral_advance=None):
                 .1<h['near']<=max(6,h['closing']*.6)] if airborne else lane_hazards(x))
     merge_lead=(required_lateral_advance if type(required_lateral_advance) in (int,float) and
         math.isfinite(required_lateral_advance) and required_lateral_advance>0 else 0)
-    if not current or current[0]['near'] > max(12, current[0]['closing']*1.2,merge_lead+3):
-        return None
+    down_lead=(required_down_advance if type(required_down_advance) in (int,float) and
+        math.isfinite(required_down_advance) and required_down_advance>0 else 0)
+    if not current:return None
     nearest = current[0]
-    candidates = []
+    urgent=nearest['near']<=max(12,nearest['closing']*1.2,merge_lead+3,
+        down_lead+3 if nearest.get('duckable') is True else 0)
+    candidates,duck_lanes = [],[]
     for lane in (-1.25, 0, 1.25):
         if not .8 < abs(lane-x) < 1.7:
             continue
@@ -341,15 +352,28 @@ def decision(scene, *, required_lateral_advance=None):
         clearance = min((h['near']*speed/h['closing'] for h in hs), default=60)
         if clearance > max(14, speed*1.2, nearest['near']+3,merge_lead+3):
             candidates.append((clearance, lane))
+        elif -.1<=feet<=.2 and not airborne and merge_lead and down_lead:
+            duckable=[h for h in hs if h.get('duckable') is True]
+            runway=merge_lead+down_lead+3
+            if duckable and all(h['near']*speed/h['closing']>runway and
+                    type(h.get('velocityZ')) in (int,float) and math.isfinite(h['velocityZ']) and
+                    abs(h['velocityZ'])<=100 for h in duckable):
+                remaining=min((h['near']*speed/h['closing'] for h in hs if h.get('duckable') is not True),default=60)
+                if remaining>max(14,speed*1.2,nearest['near']+3,runway):duck_lanes.append((remaining,lane))
     if candidates:
+        if not urgent:return None
         _, lane = max(candidates)
         return ('left' if lane > x else 'right', nearest['name'], nearest['near'])
+    if duck_lanes:
+        _,lane=max(duck_lanes)
+        return ('left' if lane>x else 'right','prepare_duck_lane:'+nearest['name'],nearest['near'])
+    if not urgent:return None
     # The observed low-car failures began with an avoidable jump while a
     # clear lane existed. Use timed vertical gestures only when neither
     # adjacent route is proven clear; tutorial cues remain authoritative.
     if nearest['kind'] == 'box' and not airborne:
-        if '_under_' in nearest['name']:
-            return ('down', nearest['name'], nearest['near']) if nearest['near'] <= max(5, nearest['closing']*.65) else None
+        if nearest.get('duckable') is True or (nearest.get('duckable') is None and '_under_' in nearest['name']):
+            return ('down', nearest['name'], nearest['near']) if nearest['near'] <= max(5, nearest['closing']*.65,down_lead+3) else None
         if nearest['height'] < 1.3 and can_jump:
             return ('up', nearest['name'], nearest['near']) if nearest['near'] <= max(5, nearest['closing']*.65) else None
     return None

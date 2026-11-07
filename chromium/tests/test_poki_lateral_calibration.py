@@ -1,7 +1,7 @@
 import copy
 import unittest
 
-from poki_physical_guidance import LateralAdvanceCalibration, decision
+from poki_physical_guidance import PhysicalAdvanceCalibration, decision
 from test_poki_physical_guidance import scene, box, ramp
 
 
@@ -13,7 +13,7 @@ def runner(x=0,distance=100,speed=12,**values):
 
 class CalibrationTests(unittest.TestCase):
     def test_only_new_frame_completed_ground_move_can_calibrate(self):
-        c=LateralAdvanceCalibration('owner');c.begin('owner','left',runner(),10)
+        c=PhysicalAdvanceCalibration('owner');c.begin('owner','left',runner(),10)
         self.assertIsNone(c.required_advance(12,.25))
         self.assertIsNone(c.observe('owner',runner(1.25,100),10))
         self.assertIsNone(c.observe('owner',runner(.6,103,changing=True),11))
@@ -26,7 +26,7 @@ class CalibrationTests(unittest.TestCase):
 
     def test_failure_reverse_new_owner_and_missing_radius_never_make_a_shortcut(self):
         for fault in ('vertical','jump','duck','phase','owner','frame','distance'):
-            c=LateralAdvanceCalibration('owner');c.begin('owner','left',runner(),10)
+            c=PhysicalAdvanceCalibration('owner');c.begin('owner','left',runner(),10)
             end=runner(1.25,106);owner='owner';frame=12
             if fault=='vertical':c.begin('owner','up',runner(),11)
             if fault in ('jump','duck'):end[fault]=True
@@ -37,7 +37,7 @@ class CalibrationTests(unittest.TestCase):
             with self.subTest(fault=fault):
                 self.assertIsNone(c.observe(owner,end,frame))
                 self.assertIsNone(c.required_advance(12,.25))
-        c=LateralAdvanceCalibration('owner');c.begin('owner','left',runner(),10)
+        c=PhysicalAdvanceCalibration('owner');c.begin('owner','left',runner(),10)
         c.observe('owner',runner(1.25,106),12)
         for radius in (None,0,-1,True,float('nan')):
             self.assertIsNone(c.required_advance(12,radius))
@@ -45,7 +45,7 @@ class CalibrationTests(unittest.TestCase):
         self.assertIsNone(c.required_advance(12,.25))
 
     def test_unacknowledged_contact_does_not_become_a_zero_cost_merge(self):
-        c=LateralAdvanceCalibration('owner');c.begin('owner','left',runner(),10)
+        c=PhysicalAdvanceCalibration('owner');c.begin('owner','left',runner(),10)
         c.observe('owner',runner(0,108),14)
         self.assertIsNone(c.required_advance(12,.25))
         c.begin('owner','right',runner(0,108),14)
