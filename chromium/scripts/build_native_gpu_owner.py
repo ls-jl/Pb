@@ -42,6 +42,7 @@ def main():
     source = PROJECT/'chromium/runtime/pen-gpu-owner.cc'
     inputs = {str(p.relative_to(PROJECT)): sha(p) for p in (source,
         source.with_name('pen-gpu-owner-state.h'), source.with_name('pen-gpu-diagnostic-profile.h' if args.diagnostic_fault else 'pen-gpu-stock-profile.h'),
+        source.with_name('pen-system-heap-profile.h'),
         PROJECT/'chromium/gpu_owner_inputs.py',
         PROJECT/'chromium/embedder/pen_exit.h', PROJECT/'chromium/embedder/pen_exit.cc', Path(__file__))}
     output = Path(tempfile.mkdtemp(prefix='owner-', dir=root))

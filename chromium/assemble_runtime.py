@@ -231,7 +231,7 @@ if engine == 'pen_browser':
     launcher_inputs['capture-discovery'] = digest(project / 'chromium/runtime/pen-capture-discovery.h')
     if not cpu_clean:
         from gpu_owner_inputs import SOURCES,profile_source
-        owner_sources=(*SOURCES[:2],str(profile_source(bool(args.diagnostic_gpu_owner)).relative_to(project)))
+        owner_sources=(*SOURCES[:2],str(profile_source(bool(args.diagnostic_gpu_owner)).relative_to(project)),*SOURCES[3:])
         for name in (*owner_sources, 'chromium/gpu_owner_inputs.py'):
             launcher_inputs[name] = digest(project/name)
 platform = None

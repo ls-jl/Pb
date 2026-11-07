@@ -6,6 +6,7 @@
 #else
 #include "pen-gpu-stock-profile.h"
 #endif
+#include "pen-system-heap-profile.h"
 #include "pen_exit.h"
 #include <glib.h>
 #include <cerrno>
@@ -16,7 +17,9 @@
 #include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
+#include <functional>
 #include <limits.h>
+#include <memory>
 #include <poll.h>
 #include <signal.h>
 #include <spawn.h>
@@ -26,6 +29,7 @@
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <sys/sysmacros.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
 #include <thread>
@@ -77,16 +81,17 @@ bool uuid(const std::string& value) {
   }
   return hex(plain,32);
 }
-bool priorClear(const std::string& raw,const std::string& boot) {
+bool priorClear(const std::string& raw,const std::string& boot,unsigned count=3) {
   if(raw.empty())return true;
-  if(raw.rfind("[owner]\nversion=1\n",0)!=0 || raw.find('\0')!=std::string::npos ||
-      std::count(raw.begin(),raw.end(),'\n')!=16)return false;
+  if(count<1 || count>3 || raw.rfind("[owner]\nversion=1\n",0)!=0 || raw.find('\0')!=std::string::npos ||
+      std::count(raw.begin(),raw.end(),'\n')!=13+count)return false;
   GKeyFile* file=g_key_file_new();GError* error=nullptr;
   bool ok=g_key_file_load_from_data(file,raw.data(),raw.size(),G_KEY_FILE_NONE,&error);
   if(error)g_error_free(error);
   gsize length=0;gchar** keys=ok?g_key_file_get_keys(file,"owner",&length,nullptr):nullptr;
-  const std::set<std::string> expected={"version","boot","session","generation","pid","birth","trial",
-      "phase","operation","borrowed","uncertain","reason","module0","module1","module2"};
+  std::set<std::string> expected={"version","boot","session","generation","pid","birth","trial",
+      "phase","operation","borrowed","uncertain","reason"};
+  for(unsigned index=0;index<count;++index)expected.insert("module"+std::to_string(index));
   std::set<std::string> actual;for(gsize index=0;keys && index<length;++index)actual.insert(keys[index]);
   ok=ok && length==expected.size() && actual==expected;g_strfreev(keys);
   auto value=[&](const char* key) {
@@ -102,7 +107,7 @@ bool priorClear(const std::string& raw,const std::string& boot) {
       phases.count(phase) && (value("borrowed")=="0" || value("borrowed")=="1") &&
       (value("uncertain")=="0" || value("uncertain")=="1");
   bool noOwned=true;
-  for(unsigned index=0;index<3;++index) {
+  for(unsigned index=0;index<count;++index) {
     auto record=value(("module"+std::to_string(index)).c_str());
     auto end=record.find(':');
     if(end==std::string::npos)ok=ok && hex(record,64);
@@ -249,6 +254,169 @@ const char* phaseName(Phase phase) {
   return "invalid";
 }
 
+bool storeOwnerFile(int directory,const std::string& token,unsigned& sequence,
+    const char* name,const std::string& data) {
+  if(!name || (std::strcmp(name,"gpu-owner-state") && std::strcmp(name,"gpu-owner-ready") &&
+      std::strcmp(name,"gpu-owner-exit") && std::strcmp(name,"gpu-heap-state")) || data.size()>4096)return false;
+  const std::string stage=std::string(name)+"."+token+"."+std::to_string(++sequence);
+  int fd=openat(directory,stage.c_str(),O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600);
+  if(fd<0)return false;
+  bool ok=true;size_t at=0;
+  while(at<data.size()) {
+    ssize_t count=write(fd,data.data()+at,data.size()-at);
+    if(count<0 && errno==EINTR)continue;
+    if(count<=0) {ok=false;break;}
+    at+=static_cast<size_t>(count);
+  }
+  ok=ok && !fsync(fd);close(fd);
+  if(ok)ok=!renameat(directory,stage.c_str(),directory,name);
+  if(ok)ok=!fsync(directory);
+  unlinkat(directory,stage.c_str(),0);return ok;
+}
+template<unsigned Count> std::string ownerJournal(const ResourceSnapshot<Count>& state,
+    const std::string& boot,const std::string& session,unsigned generation,const std::string& token,
+    const std::string& reason,const ModulePin* pins) {
+  std::string value="[owner]\nversion=1\nboot="+boot+"\nsession="+session+"\ngeneration="+std::to_string(generation)+
+      "\npid="+std::to_string(getpid())+"\nbirth="+birth(getpid())+"\ntrial="+token+"\nphase="+phaseName(state.phase)+
+      "\noperation="+std::to_string(state.operation)+"\nborrowed="+(state.borrowed?"1":"0")+
+      "\nuncertain="+(state.uncertain?"1":"0")+"\nreason="+reason+"\n";
+  for(unsigned index=0;index<Count;++index) {
+    value+="module"+std::to_string(index)+"="+pins[index].sha;
+    if(state.owned[index])value+=":"+std::to_string(state.owned[index]->device)+":"+
+        std::to_string(state.owned[index]->inode)+":"+state.owned[index]->note;
+    value+='\n';
+  }
+  return value;
+}
+
+constexpr ModulePin kHeapModule={kSystemHeapName,kSystemHeapSha,kSystemHeapNote};
+class SystemHeapOperations final : public ResourceOperations<1> {
+ public:
+  SystemHeapOperations(std::string root,std::string boot,std::string session,unsigned generation,
+      std::string token,int directory,std::function<bool()> cancelled,std::function<bool()> allowWait)
+      :root_(std::move(root)),boot_(std::move(boot)),session_(std::move(session)),token_(std::move(token)),
+       generation_(generation),directory_(directory),cancelled_(std::move(cancelled)),allowWait_(std::move(allowWait)) {}
+  ~SystemHeapOperations() override {if(pinFd_>=0)close(pinFd_);if(moduleFd_>=0)close(moduleFd_);}
+  void Allow(bool allowed) {allowed_=allowed;}
+  bool Existing() override {return false;}
+  bool Cancelled() override {return cancelled_();}
+  bool Journal(const ResourceSnapshot<1>& state) override {
+    return storeOwnerFile(directory_,token_,sequence_,"gpu-heap-state",
+        ownerJournal(state,boot_,session_,generation_,token_,reason_,module_));
+  }
+  bool Admit() override {
+    if(!allowed_ || !absent(Module()) || !absent("/dev/dma_heap") || !absent(kMisc))return Denied("admission-or-foreign-heap");
+    if(!decimal(text("/proc/sys/kernel/tainted"),beforeTaint_))return Denied("taint-unreadable");
+    const auto path=root_+"/gpu/modules/5.10.160/pen_system_heap.ko";
+    if(canonical(path)!=path)return Denied("linked-module");
+    moduleFd_=open(path.c_str(),O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);
+    if(moduleFd_<0 || fstat(moduleFd_,&file_) || !S_ISREG(file_.st_mode) ||
+        (file_.st_mode&0022) || (file_.st_uid!=0 && file_.st_uid!=geteuid()) ||
+        digestFd(moduleFd_,16*1024*1024)!=module_->sha)return Denied("module-payload");
+    return true;
+  }
+  LoadResult Load(unsigned index,Identity& identity) override {
+    struct stat now;
+    if(index || moduleFd_<0 || fstat(moduleFd_,&now) || !sameFile(now,file_) ||
+        lseek(moduleFd_,0,SEEK_SET)<0 || text("/proc/sys/kernel/random/boot_id")!=boot_ ||
+        !absent(Module()) || !absent("/dev/dma_heap") || !absent(kMisc))return LoadResult::Rejected;
+    int result=static_cast<int>(syscall(SYS_finit_module,moduleFd_,"",0));
+    auto observed=Inspect();unsigned long long taint=0;
+    if(!decimal(text("/proc/sys/kernel/tainted"),taint) || ((taint&~beforeTaint_)&~((1ULL<<12)|(1ULL<<13))))
+      return LoadResult::Unknown;
+    if(result)return !observed && absent(Module()) && absent(kMisc) && absent("/dev/dma_heap")?
+        LoadResult::Rejected:LoadResult::Unknown;
+    loaded_=true;
+    if(!observed || observed->note!=module_->note || text(Module()+"/initstate")!="live")return LoadResult::Unknown;
+    identity=*observed;
+    nodeSeen_=!lstat(kNode,&node_);
+    parentSeen_=!lstat("/dev/dma_heap",&parent_);
+    if((!nodeSeen_ && !absent(kNode)) || (!parentSeen_ && !absent("/dev/dma_heap")) ||
+        (parentSeen_ && !S_ISDIR(parent_.st_mode)) || (nodeSeen_ && !ValidNode(node_)))return LoadResult::Unknown;
+    std::fprintf(stderr,"Pen system heap: loaded owned allocator\n");
+    return LoadResult::Loaded;
+  }
+  ProbeResult Probe() override {
+    if(!nodeSeen_ || !NodeMatches())return ProbeResult::Failed;
+    pinFd_=open(kNode,O_RDWR|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);
+    struct stat pinned;
+    if(pinFd_<0 || fstat(pinFd_,&pinned) || !SameNode(pinned,node_))return ProbeResult::Failed;
+    return text(Module()+"/parameters/allocated_bytes")=="0" && text(Module()+"/refcnt")=="1"?
+        ProbeResult::Ready:ProbeResult::Failed;
+  }
+  bool Verify(unsigned index,const Identity& identity) override {
+    if(index)return false;
+    return AwaitModuleRemoval(allowWait_(),[&] {return Check(identity);},
+        [] {return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count());},
+        [](uint64_t ms) {std::this_thread::sleep_for(std::chrono::milliseconds(ms));},
+        [&](const char* event,const RemovalCheck& check,uint64_t) {reason_=std::string(check.reason)+"-"+event;});
+  }
+  bool Remove(unsigned index,const Identity& identity) override {
+    if(!Verify(index,identity))return false;
+    if(pinFd_>=0) {int fd=pinFd_;pinFd_=-1;if(close(fd))return false;}
+    if(Check(identity).status!=RemovalStatus::Ready)return false;
+    if(syscall(SYS_delete_module,module_->name,O_NONBLOCK) || !absent(Module()) || !absent(kMisc) || !absent(kNode))return false;
+    if(parentSeen_) {
+      struct stat now;
+      if(lstat("/dev/dma_heap",&now) || now.st_dev!=parent_.st_dev || now.st_ino!=parent_.st_ino ||
+          !S_ISDIR(now.st_mode) || rmdir("/dev/dma_heap"))return false;
+    }
+    std::fprintf(stderr,"Pen system heap: released owned allocator\n");return true;
+  }
+  bool Returned() override {
+    return !loaded_ || (text("/proc/sys/kernel/random/boot_id")==boot_ && absent(Module()) &&
+        absent(kMisc) && absent("/dev/dma_heap"));
+  }
+ private:
+#ifdef PEN_GPU_OWNER_HOST_TEST
+  friend struct SystemHeapTestPeer;
+#endif
+  static constexpr const char* kNode="/dev/dma_heap/system";
+  static constexpr const char* kMisc="/sys/class/misc/pen-system-heap";
+  std::string Module() const {return std::string("/sys/module/")+module_->name;}
+  std::optional<Identity> Inspect() const {
+    struct stat now;if(lstat(Module().c_str(),&now) || !S_ISDIR(now.st_mode))return {};
+    const auto note=readFile(Module()+"/notes/.note.gnu.build-id",256);
+    if(note.empty())return {};
+    return Identity{static_cast<uint64_t>(now.st_dev),static_cast<uint64_t>(now.st_ino),digest(note)};
+  }
+  bool ValidNode(const struct stat& node) const {
+    const auto dev=text(std::string(kMisc)+"/dev");const auto colon=dev.find(':');
+    unsigned long long majorValue=0,minorValue=0;
+    return S_ISCHR(node.st_mode) && !(node.st_mode&0077) && (node.st_uid==0 || node.st_uid==geteuid()) &&
+        colon!=std::string::npos && decimal(dev.substr(0,colon),majorValue) && decimal(dev.substr(colon+1),minorValue) &&
+        majorValue<=4095 && minorValue<=1048575 && node.st_rdev==makedev(majorValue,minorValue);
+  }
+  static bool SameNode(const struct stat& a,const struct stat& b) {
+    return S_ISCHR(a.st_mode) && a.st_dev==b.st_dev && a.st_ino==b.st_ino && a.st_rdev==b.st_rdev;
+  }
+  bool NodeMatches() const {
+    struct stat now;
+    return nodeSeen_?!lstat(kNode,&now) && SameNode(now,node_) && ValidNode(now):absent(kNode);
+  }
+  RemovalCheck Check(const Identity& identity) const {
+    auto now=Inspect();
+    if(!now || now->device!=identity.device || now->inode!=identity.inode || now->note!=identity.note ||
+        text("/proc/sys/kernel/random/boot_id")!=boot_ || text(Module()+"/initstate")!="live" || !NodeMatches())
+      return {RemovalStatus::Rejected,"heap-identity"};
+    unsigned long long references=0,bytes=0;struct stat pinned;
+    if((pinFd_>=0 && (fstat(pinFd_,&pinned) || !SameNode(pinned,node_))) ||
+        !decimal(text(Module()+"/refcnt"),references) || !decimal(text(Module()+"/parameters/allocated_bytes"),bytes) ||
+        references<static_cast<unsigned>(pinFd_>=0))return {RemovalStatus::Rejected,"heap-counters-or-pin"};
+    if(references>static_cast<unsigned>(pinFd_>=0) || bytes)return {RemovalStatus::Referenced,"heap-consumers",references};
+    return {RemovalStatus::Ready,"heap-ready",references};
+  }
+  bool Denied(const char* reason) {reason_=reason;return false;}
+  std::string root_,boot_,session_,token_,reason_="initializing";
+  unsigned generation_=0,sequence_=0;
+  int directory_=-1,moduleFd_=-1,pinFd_=-1;
+  bool allowed_=false,loaded_=false,nodeSeen_=false,parentSeen_=false;
+  unsigned long long beforeTaint_=0;
+  struct stat file_{},node_{},parent_{};
+  const ModulePin* module_=&kHeapModule;
+  std::function<bool()> cancelled_,allowWait_;
+};
+
 class LinuxOperations final : public Operations {
  public:
   LinuxOperations(std::string root,std::string work,std::string session,unsigned generation,int directory)
@@ -260,41 +428,22 @@ class LinuxOperations final : public Operations {
       token_=token;
     }
     if(random>=0)close(random);
+    nativeHeap_=readFile(root_+"/gpu-system-heap-owner")==kSystemHeapMarker;
+    if(nativeHeap_) {
+      heapOps_=std::make_unique<SystemHeapOperations>(root_,boot_,session_,generation_,token_,directory_,
+          [this] {return Cancelled();},[this] {return releaseRequested_ && !retain_ && !controlError_;});
+      heapOwner_=std::make_unique<ResourceOwner<1>>(*heapOps_);
+    }
   }
   ~LinuxOperations() override {for(int fd:fds_)if(fd>=0)close(fd);}
   bool Store(const char* name,const std::string& data) {
-    if(!name || (std::strcmp(name,"gpu-owner-state") && std::strcmp(name,"gpu-owner-ready") &&
-        std::strcmp(name,"gpu-owner-exit")) || data.size()>4096)return false;
-    const std::string stage=std::string(name)+"."+token_+"."+std::to_string(++sequence_);
-    int fd=openat(directory_,stage.c_str(),O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600);
-    if(fd<0)return false;
-    bool ok=true;size_t at=0;
-    while(at<data.size()) {
-      ssize_t count=write(fd,data.data()+at,data.size()-at);
-      if(count<0 && errno==EINTR)continue;
-      if(count<=0) {ok=false;break;}
-      at+=static_cast<size_t>(count);
-    }
-    ok=ok && !fsync(fd);close(fd);
-    if(ok)ok=!renameat(directory_,stage.c_str(),directory_,name);
-    if(ok)ok=!fsync(directory_);
-    unlinkat(directory_,stage.c_str(),0);return ok;
+    return storeOwnerFile(directory_,token_,sequence_,name,data);
   }
   std::string Ack(const std::string& result) const {
     return session_+"\n"+std::to_string(generation_)+"\n"+std::to_string(getpid())+"\n"+result;
   }
   bool Journal(const Snapshot& state) override {
-    std::string value="[owner]\nversion=1\nboot="+boot_+"\nsession="+session_+"\ngeneration="+std::to_string(generation_)+
-      "\npid="+std::to_string(getpid())+"\nbirth="+birth(getpid())+"\ntrial="+token_+"\nphase="+phaseName(state.phase)+
-      "\noperation="+std::to_string(state.operation)+"\nborrowed="+(state.borrowed?"1":"0")+
-      "\nuncertain="+(state.uncertain?"1":"0")+"\nreason="+reason_+"\n";
-    for(unsigned index=0;index<3;++index) {
-      value+="module"+std::to_string(index)+"="+kModules[index].sha;
-      if(state.owned[index])value+=":"+std::to_string(state.owned[index]->device)+":"+
-          std::to_string(state.owned[index]->inode)+":"+state.owned[index]->note;
-      value+='\n';
-    }
-    return Store("gpu-owner-state",value);
+    return Store("gpu-owner-state",ownerJournal(state,boot_,session_,generation_,token_,reason_,kModules));
   }
   bool Existing() override {
 #ifdef PEN_GPU_DIAGNOSTIC_OWNER
@@ -348,6 +497,12 @@ class LinuxOperations final : public Operations {
       if(fds_[index]<0 || fstat(fds_[index],&fileStats_[index]) || !S_ISREG(fileStats_[index].st_mode) ||
           (fileStats_[index].st_mode&0022) || (fileStats_[index].st_uid!=0 && fileStats_[index].st_uid!=geteuid()) ||
           digestFd(fds_[index],16*1024*1024)!=kModules[index].sha)return Denied("module-payload-mismatch");
+    }
+    if(nativeHeap_) {
+      if(std::strcmp(target_->compatible,kSystemHeapBoard) || std::strcmp(target_->boot,kSystemHeapBoot))
+        return Denied("heap-unmeasured-board");
+      heapOps_->Allow(true);heapStarted_=true;
+      if(heapOwner_->Start()!=Profile::Gpu)return Denied("native-heap-unavailable-or-retained");
     }
     reason_="stock-admitted";return true;
   }
@@ -421,6 +576,7 @@ class LinuxOperations final : public Operations {
     std::fprintf(stderr,"Pen GPU owner: removed owned module=%s\n",kModules[index].name);return true;
   }
   ProbeResult Probe() override {
+    if(nativeHeap_ && (!heapStarted_ || heapOwner_->state().phase!=Phase::Ready))return ProbeResult::Failed;
     const std::string executable=root_+"/libexec/wpe-gpu-probe";
     std::vector<std::string> entries={"PATH=/usr/bin:/bin","LANG=C","HOME="+work_,"TMPDIR="+work_,
       "LD_LIBRARY_PATH="+root_+"/gpu/mali/lib:"+root_+"/lib",
@@ -472,7 +628,13 @@ class LinuxOperations final : public Operations {
   }
   bool Returned() override {
     if(probe_>1)return false;
-    if(borrowed_ || !mutated_)return true;
+    if(!borrowed_ && mutated_ && !DriverReturned())return false;
+    if(heapStarted_ && !heapOwner_->Stop(retain_ || controlError_)) {
+      reason_="native-heap-retained";return false;
+    }
+    return true;
+  }
+  bool DriverReturned() const {
     unsigned long long taint=0;
     if(!decimal(text("/proc/sys/kernel/tainted"),taint) || ((taint&~beforeTaint_)&~((1ULL<<12)|(1ULL<<13))))return false;
     for(unsigned index=0;index<3;++index)if(!absent(Module(index)))return false;
@@ -539,6 +701,9 @@ class LinuxOperations final : public Operations {
   std::array<struct stat,3> fileStats_{};
   const StockTarget* target_=nullptr;
   bool borrowed_=false,mutated_=false,retain_=false,beforePlatform_=false,controlError_=false,releaseRequested_=false;
+  bool nativeHeap_=false,heapStarted_=false;
+  std::unique_ptr<SystemHeapOperations> heapOps_;
+  std::unique_ptr<ResourceOwner<1>> heapOwner_;
   ino_t beforeInode_=0,platformInode_=0;
   unsigned long long beforeTaint_=0;
   std::string beforeOverride_,beforeDt_;
@@ -560,14 +725,25 @@ int main(int argc,char** argv) {
   struct stat st;
   if(lock<0 || fstat(lock,&st) || !S_ISREG(st.st_mode) || st.st_uid!=geteuid() ||
       (st.st_mode&0777)!=0600 || flock(lock,LOCK_EX|LOCK_NB))return 93;
-  const std::string statePath=work+"/gpu-owner-state";
-  struct stat stateStat;
-  const bool noState=absent(statePath);
-  if(!noState && (lstat(statePath.c_str(),&stateStat) || !S_ISREG(stateStat.st_mode) ||
-      stateStat.st_uid!=geteuid() || (stateStat.st_mode&0777)!=0600 || stateStat.st_size<=0 || stateStat.st_size>4096))return 93;
-  const auto old=noState?std::string():readFile(statePath);
   const auto boot=text("/proc/sys/kernel/random/boot_id");
-  if((!noState && old.empty()) || !uuid(boot) || !priorClear(old,boot))return 93;
+  if(!uuid(boot))return 93;
+  for(const char* name:{"gpu-owner-state","gpu-heap-state"}) {
+    const std::string path=work+"/"+name;struct stat info;
+    if(absent(path))continue;
+    if(lstat(path.c_str(),&info) || !S_ISREG(info.st_mode) || info.st_uid!=geteuid() ||
+        (info.st_mode&0777)!=0600 || info.st_size<=0 || info.st_size>4096)return 93;
+    const auto raw=readFile(path);
+    if(raw.empty() || !priorClear(raw,boot,!std::strcmp(name,"gpu-heap-state")?1:3))return 93;
+  }
+  if(!absent(root+"/gpu-system-heap-owner")) {
+    struct stat info;unsigned long long timeout=0;
+    const char* diagnostic=getenv("CHROMIUM_PEN_DIAGNOSTICS");
+    const char* seconds=getenv("CHROMIUM_TEST_TIMEOUT");
+    if(lstat((root+"/gpu-system-heap-owner").c_str(),&info) || !S_ISREG(info.st_mode) || (info.st_mode&0022) ||
+        readFile(root+"/gpu-system-heap-owner")!=kSystemHeapMarker ||
+        readFile(root+"/mali-driver-experiment")!="g29p1-gles-browser-experiment-v1\n" ||
+        !diagnostic || std::strcmp(diagnostic,"1") || !seconds || !decimal(seconds,timeout) || timeout<15 || timeout>900)return 2;
+  }
   struct sigaction action={};action.sa_handler=stopSignal;sigemptyset(&action.sa_mask);
   for(int signal:{SIGTERM,SIGINT,SIGHUP})if(sigaction(signal,&action,nullptr))return 2;
   struct sigaction childAction={};childAction.sa_handler=SIG_DFL;sigemptyset(&childAction.sa_mask);

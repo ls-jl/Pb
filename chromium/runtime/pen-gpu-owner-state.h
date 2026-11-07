@@ -38,24 +38,25 @@ bool AwaitModuleRemoval(bool allowWait,Inspect inspect,Now now,Pause pause,Repor
     pause(budget-elapsed<25?budget-elapsed:25);
   }
 }
-struct Snapshot {
+template<unsigned Count> struct ResourceSnapshot {
+  static_assert(Count>0 && Count<=3,"Explicit bounded resource count required");
   Phase phase=Phase::Idle;
   int operation=-1;
   bool borrowed=false, uncertain=false;
-  std::array<std::optional<Identity>,3> owned;
+  std::array<std::optional<Identity>,Count> owned;
   unsigned count() const {
     unsigned result=0;
     for(const auto& value:owned)if(value)++result;
     return result;
   }
 };
-class Operations {
+template<unsigned Count> class ResourceOperations {
  public:
-  virtual ~Operations()=default;
+  virtual ~ResourceOperations()=default;
   virtual bool Existing()=0;
   virtual bool Admit()=0;
   virtual bool Cancelled()=0;
-  virtual bool Journal(const Snapshot&)=0;
+  virtual bool Journal(const ResourceSnapshot<Count>&)=0;
   // Rejected proves no new live/unknown owner. Ambiguous results are Unknown.
   virtual LoadResult Load(unsigned,Identity&)=0;
   virtual bool Verify(unsigned,const Identity&)=0;
@@ -64,10 +65,10 @@ class Operations {
   virtual bool Returned()=0;
 };
 
-class Owner {
+template<unsigned Count> class ResourceOwner {
  public:
-  explicit Owner(Operations& operations):ops_(operations) {}
-  const Snapshot& state() const {return state_;}
+  explicit ResourceOwner(ResourceOperations<Count>& operations):ops_(operations) {}
+  const ResourceSnapshot<Count>& state() const {return state_;}
   Profile Start() {
     if(started_)return Profile::Error;
     started_=true;
@@ -123,9 +124,12 @@ class Owner {
     ops_.Journal(state_);
     return Profile::Error;
   }
-  Operations& ops_;
-  Snapshot state_;
+  ResourceOperations<Count>& ops_;
+  ResourceSnapshot<Count> state_;
   bool started_=false;
 };
+using Snapshot=ResourceSnapshot<3>;
+using Operations=ResourceOperations<3>;
+using Owner=ResourceOwner<3>;
 }  // namespace pen::gpu
 #endif

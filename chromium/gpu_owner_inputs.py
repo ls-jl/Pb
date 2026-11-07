@@ -11,7 +11,7 @@ PROTOCOL = 'native-v1'
 STOCK_POLICY = 'stock-owned-development-v1'
 DIAGNOSTIC_POLICY = 'stock-owned-diagnostic-fault-v1'
 SOURCES = ('chromium/runtime/pen-gpu-owner.cc', 'chromium/runtime/pen-gpu-owner-state.h',
-           'chromium/runtime/pen-gpu-stock-profile.h')
+           'chromium/runtime/pen-gpu-stock-profile.h', 'chromium/runtime/pen-system-heap-profile.h')
 SOURCE_MANIFEST = 'share/licenses/pen-gpu-kernel/SOURCE-MANIFEST.json'
 OWNER_BUILD = 'share/licenses/pen-gpu-kernel/OWNER-BUILD.json'
 # One sealed qualification artifact, not a generic diagnostic-owner allowlist.

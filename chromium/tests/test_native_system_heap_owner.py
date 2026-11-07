@@ -1,0 +1,40 @@
+"""Exercise actual native allocator owner with no real module/DRM operations."""
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import tempfile
+import unittest
+
+
+class SystemHeapOwnerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.build=tempfile.TemporaryDirectory(prefix='pen-system-heap-owner-')
+        cls.binary=Path(cls.build.name)/'owner'
+        project=Path(__file__).resolve().parents[2]
+        command=['c++','-std=c++17','-O1','-g','-Wall','-Wextra','-Werror',
+            '-fsanitize=address,undefined','-fno-omit-frame-pointer','-fno-pie','-no-pie',
+            '-I'+str(project/'chromium/embedder')]
+        command+=shlex.split(subprocess.check_output(['pkg-config','--cflags','glib-2.0'],text=True))
+        command+=[str(Path(__file__).with_name('system_heap_owner_test.cc')),
+            str(project/'chromium/embedder/pen_exit.cc'),
+            '-Wl,--wrap=open,--wrap=openat,--wrap=lstat,--wrap=fstat,--wrap=close,--wrap=rmdir,--wrap=syscall',
+            *shlex.split(subprocess.check_output(['pkg-config','--libs','glib-2.0'],text=True)),
+            '-o',str(cls.binary)]
+        done=subprocess.run(command,capture_output=True,text=True,timeout=90)
+        if done.returncode:raise AssertionError(done.stderr)
+
+    @classmethod
+    def tearDownClass(cls):cls.build.cleanup()
+
+    def test_actual_resource_ownership_and_fault_paths(self):
+        for mode in ('normal','busy','wait','node','boot','denied','foreign','hash','reject','unknown','journal','probe','cancel'):
+            with self.subTest(mode=mode),tempfile.TemporaryDirectory(prefix='pen-heap-fake-') as root:
+                done=subprocess.run([str(self.binary),root,mode],capture_output=True,text=True,timeout=5,
+                    env=dict(os.environ,ASAN_OPTIONS='abort_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1'))
+                self.assertEqual(done.returncode,0,done.stderr)
+                self.assertIn(mode+' passed',done.stdout)
+
+
+if __name__=='__main__':unittest.main()
