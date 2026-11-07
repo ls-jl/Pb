@@ -195,6 +195,35 @@ static void admission_schedule(void)
     contact(&f,-1);
     finish(&f);
 }
+static void scene_rejection_evidence(void)
+{
+    for(int kind=0;kind<4;++kind){
+        struct fixture f;setup(&f);admit(&f);contact(&f,10);
+        assert(!setenv("CHROMIUM_PEN_DIAGNOSTICS","1",1));
+        trace_log_size=0;trace_log[0]=0;
+        if(kind==0)fixture_now_us+=500001;
+        if(kind==1)assert(!unlink(f.scene_path));
+        if(kind==2){f.scene.width=960;publish_scene(&f);}
+        if(kind==3){f.scene.observed_us=fixture_now_us+1;publish_scene(&f);}
+        assert(!read_gate(&f.input,PEN_GATE_EVDEV) && denied(&f));
+        assert(strstr(trace_log,"Pen host scene rejected: transport="));
+        assert(strstr(trace_log,"expected=266x960"));
+        if(kind==0)assert(strstr(trace_log,"now_us=10550001 observed_us=10000000"));
+        if(kind==1)assert(strstr(trace_log,"transport=0"));
+        if(kind==2)assert(strstr(trace_log,"actual=960x960"));
+        if(kind==3)assert(strstr(trace_log,"now_us=10050000 observed_us=10050001"));
+        size_t once=trace_log_size;
+        assert(!read_gate(&f.input,PEN_GATE_TIMER) && denied(&f));
+        assert(trace_log_size==once); /* No stale-heartbeat log storm. */
+        assert(!unsetenv("CHROMIUM_PEN_DIAGNOSTICS"));
+        finish(&f);
+    }
+    struct fixture f;setup(&f);admit(&f);contact(&f,10);
+    trace_log_size=0;trace_log[0]=0;fixture_now_us+=500001;
+    assert(!read_gate(&f.input,PEN_GATE_EVDEV) && denied(&f));
+    assert(!strstr(trace_log,"Pen host scene rejected:"));
+    finish(&f);
+}
 int main(int argc,char **argv)
 {
     const char *cases[]={"gate_off","gate_missing","gate_mode","gate_size","gate_symlink","gate_fifo",
@@ -202,6 +231,7 @@ int main(int argc,char **argv)
         "scene_session","scene_old","scene_future","scene_corrupt","mask_shift","input_mask_shift",
         "optional_missing","optional_appears","heartbeat","gate_renew","late_heartbeat"};
     unsigned failures=0,executed=0;
+    if(argc==1 || !strcmp(argv[1],"scene_rejection_evidence")){scene_rejection_evidence();++executed;}
     if(argc==1 || !strcmp(argv[1],"admission_schedule")){admission_schedule();++executed;}
     for(unsigned n=0;n<sizeof(cases)/sizeof(cases[0]);++n)for(int mode=0;mode<3;++mode){
         if(argc==2 && strcmp(argv[1],cases[n]))continue;

@@ -86,7 +86,7 @@ void weston_compositor_exit_with_code(struct weston_compositor *compositor,int c
 int weston_log(const char *format, ...)
 {
     if(strncmp(format,"Pen gate trace",14) && strncmp(format,"Pen visibility cost",19) &&
-        strncmp(format,"Pen visibility failure:",23))return 0;
+        strncmp(format,"Pen visibility failure:",23) && strncmp(format,"Pen host scene rejected:",24))return 0;
     va_list args;va_start(args,format);
     int count=vsnprintf(trace_log+trace_log_size,sizeof(trace_log)-trace_log_size,format,args);
     va_end(args);assert(count>=0 && (size_t)count<sizeof(trace_log)-trace_log_size);

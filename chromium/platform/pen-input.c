@@ -429,6 +429,13 @@ static bool read_gate(struct pen_input *input, enum pen_gate_source source)
     now_us=input->last_clock_ns/1000;
     bool loaded=scene_read && pen_host_scene_valid(&scene,input->session,now_us,
         input->kms->mode.hdisplay,input->kms->mode.vdisplay);
+    /* An unreadable/stale host heartbeat is not a failed pixel read. Report
+     * only a transition out of a valid scene; never renew its authority. */
+    if(diagnostics() && !loaded && input->scene_loaded)
+        weston_log("Pen host scene rejected: transport=%u now_us=%llu observed_us=%llu expected=%ux%u actual=%ux%u state=%u masks=%u opacity=%u\n",
+            (unsigned)scene_read,(unsigned long long)now_us,(unsigned long long)scene.observed_us,
+            (unsigned)input->kms->mode.hdisplay,(unsigned)input->kms->mode.vdisplay,
+            scene.width,scene.height,scene.state,scene.count,scene.opacity_count);
     bool geometry_changed=loaded && input->scene_loaded && !same_scene_geometry(&scene,&input->scene);
     if (geometry_changed) {
         cancel_input(input, &now);
