@@ -56,6 +56,51 @@ class SyncExperimentWindow:
                     active_seconds=0 if self.first is None else self.last-self.first)
 
 
+class GameExperimentWindow(SyncExperimentWindow):
+    """Game-only admission: explicit phase evidence, not just an animated canvas."""
+    owner_fields = SyncExperimentWindow.owner_fields | frozenset({
+        'renderer_processes','target_id','context_unique_id'})
+
+    def __init__(self, owner, seconds=60):
+        super().__init__(owner, seconds)
+        processes = owner['renderer_processes']
+        if seconds != 60 or type(processes) is not dict or not processes or any(
+                type(pid) is not str or not pid.isdecimal() or int(pid) <= 0 or
+                type(birth) is not str or not birth.isdecimal() or int(birth) <= 0
+                for pid,birth in processes.items()) or any(
+                type(owner[key]) is not str or not owner[key] or len(owner[key]) > 256
+                for key in ('target_id','context_unique_id')):
+            raise ValueError('Missing game renderer/context identity or duration')
+
+    def observe(self, sample):
+        checked = dict(sample)
+        if sample.get('game_context_alive') is not True:
+            checked['phase'] = 'game_context_missing'
+        elif sample.get('tutorial_active') is not False:
+            checked['phase'] = 'tutorial_or_unknown'
+        elif sample.get('running') is not True:
+            checked['phase'] = 'not_running'
+        return super().observe(checked)
+
+
+def summarize_game_updates(samples, first_index, last_index, window):
+    """Latch only the accepted game window, excluding later resource queries."""
+    assert isinstance(window,GameExperimentWindow) and window.result()['accepted'], 'No complete game window'
+    assert type(first_index) is int and type(last_index) is int and 0<=first_index<last_index<len(samples)
+    rows=samples[first_index:last_index+1]
+    for index,row in enumerate(rows):
+        assert type(row.get('at')) in (int,float) and math.isfinite(row['at'])
+        assert type(row.get('frame')) is int and row['frame']>=0
+        assert row.get('runner',{}).get('move')==2 and row.get('tutorial',{}).get('active') is False
+        if index:
+            assert row['at']>rows[index-1]['at'] and row['frame']>=rows[index-1]['frame']
+    duration=rows[-1]['at']-rows[0]['at']
+    assert duration>=60 and math.isclose(duration,window.result()['active_seconds'],rel_tol=0,abs_tol=1e-6)
+    frames=rows[-1]['frame']-rows[0]['frame']
+    return dict(first_sample_index=first_index,last_sample_index=last_index,seconds=duration,
+        first_frame=rows[0]['frame'],last_frame=rows[-1]['frame'],updates=frames,updates_per_second=frames/duration)
+
+
 def sampling_plan(policy,rounds,accelerated):
     assert policy in ('full','edges','paired')
     if policy=='paired':
