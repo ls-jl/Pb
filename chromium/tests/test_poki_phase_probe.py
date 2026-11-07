@@ -166,5 +166,27 @@ assert.deepEqual(eval(SOURCE).constants,{});
                 if bindings:self.assertIn(2,value['proof']['active_modes'])
                 else:self.assertEqual(value['proof']['status'],'unsupported')
 
+    def test_enum_consumer_failure_releases_its_scope_handles(self):
+        body='function(){return false}'
+        calls=[]
+        class Client:
+            def call(self,name,params):
+                calls.append((name,params))
+                if name=='Runtime.evaluate':return dict(result=dict(type='function',objectId='fn'))
+                if name=='Runtime.callFunctionOn':return dict(result=dict(value=body))
+                if name=='Runtime.releaseObjectGroup':return {}
+                return {
+                    'fn':dict(internalProperties=[dict(name='[[Scopes]]',value=dict(objectId='list'))]),
+                    'list':dict(result=[dict(name='0',value=dict(objectId='scope',description='Closure'))]),
+                    'scope':dict(result=[dict(name='MoveState',value=dict(type='object',objectId='enum'))]),
+                    'enum':dict(result=[dict(name='IDLE',value=dict(type='number',value=1))])
+                }[params['objectId']]
+        def reject(enum_id,constants):raise RuntimeError('observer replaced')
+        with self.assertRaises(RuntimeError):
+            scoped_move_constants(Client(),'original',hashlib.sha256(body.encode()).hexdigest(),
+                query_name='getIsDeathOrDying',on_enum=reject)
+        self.assertIn('getIsDeathOrDying',calls[0][1]['expression'])
+        self.assertEqual(calls[-1][0],'Runtime.releaseObjectGroup')
+
 
 if __name__=='__main__':unittest.main()

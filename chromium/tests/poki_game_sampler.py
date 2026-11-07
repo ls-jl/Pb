@@ -15,11 +15,23 @@ const active=e=>{if(!e)return null;for(let p=e,n=0;p;p=p.parent){if(!p.enabled||
 const vec=p=>p?({x:p.x,y:p.y,z:p.z}):null;let sequence=0,rect=null;
 const surfaces=new WeakMap();
 const tracks=new WeakMap();
+const prototype=Object.getPrototypeOf(r),phaseNames=['getIsAliveAndActive','getIsDeathOrDying'];
+const phaseFns=phaseNames.map(name=>Object.getOwnPropertyDescriptor(prototype,name)?.value);
+const controllerEntity=root.findByName('GameController'),controller=controllerEntity?.script?.gameController;
+let phaseEnum=null,phaseConstants=null,phaseBinding=null,phaseRevoked=false;
+const live=()=>globalThis.pc?.Application?.getApplication?.()===app&&app.root===root&&active(r.entity)===true&&
+ r.entity.script?.runnerCharacter===r&&app.graphicsDevice.canvas===canvas;
+const phaseIntact=()=>{
+ const intact=live()&&Object.getPrototypeOf(r)===prototype&&phaseFns.every((fn,i)=>
+  typeof fn==='function'&&Object.getOwnPropertyDescriptor(prototype,phaseNames[i])?.value===fn);
+ if(phaseBinding&&!intact)phaseRevoked=true;return intact&&!phaseRevoked;
+};
+const enumIntact=(enumeration,constants)=>!!enumeration&&Object.entries(constants).every(([key,value])=>
+ Object.getOwnPropertyDescriptor(enumeration,key.slice('MoveState.'.length))?.value===value);
 let tutorialOwner=null,tutorialScript=null,tutorialSeenActive=false,tutorialCompleted=false,lastMove=r._moveState;
-return function(){
+const observe=function(){
  const began=performance.now();
- if(globalThis.pc?.Application?.getApplication?.()!==app||app.root!==root||!active(r.entity)||
-    r.entity.script?.runnerCharacter!==r||app.graphicsDevice.canvas!==canvas)return null;
+ if(!live())return null;
  const store=app.systems.collision.store;
  const tutorialEntity=root.findByName('RunnerTutorial');
  const tutorial=tutorialEntity?.script?.runnerTutorial;
@@ -101,7 +113,17 @@ return function(){
                    type:c.type,surface,surfaceBounds,velocityZ,scripts:['obstacleCollider']});
  }
  collisions.sort((a,b)=>Math.abs(a.p.z-p.z)-Math.abs(b.p.z-p.z));
- return {frame:app.frame,observedTime:began,hidden:document.hidden,viewport:[innerWidth,innerHeight],
+ const queriesSame=phaseBinding?phaseIntact():false;
+ const enumSame=phaseBinding?enumIntact(phaseEnum,phaseConstants):false;
+ if(phaseBinding&&!enumSame)phaseRevoked=true;
+ return {frame:app.frame,observedTime:began,hidden:document.hidden,
+ focused:typeof document.hasFocus==='function'?document.hasFocus():null,viewport:[innerWidth,innerHeight],
+ phaseEvidence:phaseBinding?{binding:phaseBinding,queries_same:queriesSame&&!phaseRevoked,
+  enum_same:enumSame&&!phaseRevoked,mode:Object.getOwnPropertyDescriptor(r,'_moveState')?.value,
+  time_scale:typeof app.timeScale==='number'&&Number.isFinite(app.timeScale)?app.timeScale:null,
+  script_enabled:r.enabled===true,component_enabled:r.entity.script.enabled===true,
+  controller_active:active(controllerEntity)===true&&controllerEntity.script?.gameController===controller&&
+   controller?.enabled===true&&controllerEntity.script.enabled===true}:null,
  size:[app.graphicsDevice.width,app.graphicsDevice.height],canvas:rect,
  runner:{p,lane:r._currentLane,move:r._moveState,distance:r._runnerDistance,jump_time:r.JUMP_TIME,
          capsule_radius:typeof radius==='number'&&Number.isFinite(radius)&&radius>0?radius:null,
@@ -111,7 +133,23 @@ return function(){
            hint:hintActive,direction:hint?.swipeDirection},
  ui:ui.map(x=>({name:x.name,active:active(x.entity)})),collisions:collisions.slice(0,40),
  observerMs:performance.now()-began};
-};})()'''
+};
+Object.defineProperties(observe,{
+ phaseMetadata:{value:function(){
+  if(!phaseIntact())return null;
+  const sources={};for(let i=0;i<phaseNames.length;++i){
+   const source=Function.prototype.toString.call(phaseFns[i]);if(!source||source.length>8192)return null;
+   sources[phaseNames[i]]=source;
+  }return {sources};
+ }},
+ bindPhaseEnum:{value:function(enumeration,constants,binding){
+  if(!phaseIntact()||typeof binding!=='string'||!/^[0-9a-f]{32}$/.test(binding)||
+     !constants||Object.keys(constants).sort().join(',')!=='MoveState.DYING,MoveState.IDLE'||
+     constants['MoveState.IDLE']!==1||constants['MoveState.DYING']!==10||!enumIntact(enumeration,constants)||
+     phaseBinding&&(phaseBinding!==binding||phaseEnum!==enumeration))return false;
+  phaseEnum=enumeration;phaseConstants={...constants};phaseBinding=binding;return true;
+ }}
+});return observe;})()'''
 
 
 class PokiGameSampler:
@@ -119,6 +157,8 @@ class PokiGameSampler:
         if type(unique_context) is not str or not 1 <= len(unique_context) <= 256:
             raise ValueError('Missing unique game context')
         self.client=client
+        self.unique_context=unique_context
+        self.phase_model=None
         self.group='pen-game-observer-'+uuid.uuid4().hex
         self.closed=False
         try:
@@ -145,6 +185,15 @@ class PokiGameSampler:
             raise RuntimeError('Missing observer cost')
         value['observerRpcMs']=(time.monotonic()-began)*1000
         return value
+
+    def bind_phase(self,session):
+        if self.closed:raise RuntimeError('Game observer is closed')
+        if self.phase_model is not None:
+            if self.phase_model.session!=session:raise RuntimeError('Game observer session changed')
+            return self.phase_model
+        from poki_phase_model import bind_sampler_phase
+        self.phase_model=bind_sampler_phase(self,session)
+        return self.phase_model
 
     def close(self):
         if not self.closed:

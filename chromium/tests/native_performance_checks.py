@@ -84,22 +84,43 @@ class GameExperimentWindow(SyncExperimentWindow):
         return super().observe(checked)
 
 
-def summarize_game_updates(samples, first_index, last_index, window):
+def summarize_game_updates(samples, first_index, last_index, window, *, phase_model=None):
     """Latch only the accepted game window, excluding later resource queries."""
     assert isinstance(window,GameExperimentWindow) and window.result()['accepted'], 'No complete game window'
     assert type(first_index) is int and type(last_index) is int and 0<=first_index<last_index<len(samples)
     rows=samples[first_index:last_index+1]
+    phases=[]
+    if phase_model is not None:
+        from poki_phase_model import BoundPokiPhase
+        assert isinstance(phase_model,BoundPokiPhase)
+        assert window.owner['session']==phase_model.session and window.owner['context_unique_id']==phase_model.unique_context
     for index,row in enumerate(rows):
         assert type(row.get('at')) in (int,float) and math.isfinite(row['at'])
         assert type(row.get('frame')) is int and row['frame']>=0
-        assert row.get('runner',{}).get('move')==2 and row.get('tutorial',{}).get('active') is False
+        if phase_model is None:
+            assert row.get('runner',{}).get('move')==2 and row.get('tutorial',{}).get('active') is False
+        else:
+            phase=phase_model.classify(row);assert phase['active']
+            phases.append(phase['phase'])
         if index:
             assert row['at']>rows[index-1]['at'] and row['frame']>=rows[index-1]['frame']
     duration=rows[-1]['at']-rows[0]['at']
     assert duration>=60 and math.isclose(duration,window.result()['active_seconds'],rel_tol=0,abs_tol=1e-6)
     frames=rows[-1]['frame']-rows[0]['frame']
-    return dict(first_sample_index=first_index,last_sample_index=last_index,seconds=duration,
+    result=dict(first_sample_index=first_index,last_sample_index=last_index,seconds=duration,
         first_frame=rows[0]['frame'],last_frame=rows[-1]['frame'],updates=frames,updates_per_second=frames/duration)
+    if phases:
+        seconds={name:0 for name in ('running','flight')};updates=dict(seconds);transition_seconds=0
+        for index in range(1,len(rows)):
+            delta=rows[index]['at']-rows[index-1]['at']
+            if phases[index]!=phases[index-1]:transition_seconds+=delta
+            else:
+                seconds[phases[index]]+=delta
+                updates[phases[index]]+=rows[index]['frame']-rows[index-1]['frame']
+        result['phase_mix']=dict(samples={name:phases.count(name) for name in seconds},
+            bracketed_seconds=seconds,bracketed_updates=updates,transition_seconds=transition_seconds,
+            limits='Sample-bracketed phases, not atomic phase transition timestamps or matched-cohort acceptance.')
+    return result
 
 
 def sampling_plan(policy,rounds,accelerated):

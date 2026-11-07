@@ -63,7 +63,7 @@ def prove_predicates(sources,constants=None):
     return result
 
 
-def scoped_move_constants(client,unique_context,expected_hash):
+def scoped_move_constants(client,unique_context,expected_hash,*,query_name='getIsAliveAndActive',on_enum=None):
     """Inspect only the known enum binding; never invoke the query or accessors.
 
     CDP scope/property replies are ephemeral. Do not return or log their other
@@ -71,7 +71,9 @@ def scoped_move_constants(client,unique_context,expected_hash):
     to the original query hash before using its own lexical scope.
     """
     if type(unique_context) is not str or not 1<=len(unique_context)<=256 or \
-            type(expected_hash) is not str or not re.fullmatch(r'[0-9a-f]{64}',expected_hash):
+            type(expected_hash) is not str or not re.fullmatch(r'[0-9a-f]{64}',expected_hash) or \
+            query_name not in ('getIsAliveAndActive','getIsDeathOrDying') or \
+            on_enum is not None and not callable(on_enum):
         raise ValueError('Invalid original phase-query identity')
     group='pen-phase-enum-'+uuid.uuid4().hex
     expression=r'''(()=>{
@@ -79,6 +81,7 @@ const root=globalThis.pc?.Application?.getApplication?.()?.root;
 const runner=root?.findByName('RunnerCharacter')?.script?.runnerCharacter;
 return runner?Object.getOwnPropertyDescriptor(Object.getPrototypeOf(runner),'getIsAliveAndActive')?.value:null;
 })()'''
+    expression=expression.replace("'getIsAliveAndActive'",json.dumps(query_name))
 
     def properties(object_id):
         return client.call('Runtime.getProperties',dict(objectId=object_id,ownProperties=True,
@@ -94,6 +97,7 @@ return runner?Object.getOwnPropertyDescriptor(Object.getPrototypeOf(runner),'get
                     type(value) in (int,float) and math.isfinite(value) and value==int(value) and 0<=value<=64:
                 result['MoveState.'+name]=int(value)
                 if len(result)>32:return {}
+        if result and on_enum is not None:on_enum(object_id,result)
         return result
 
     try:
