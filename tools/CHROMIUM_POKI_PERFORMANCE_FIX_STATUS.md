@@ -20,6 +20,11 @@
   left the game on its results screen. Bounded scene snapshots now retain that
   failure instead of explaining it as an unproven loading delay. Full memory,
   actual-game pixel and repeated performance gates remain open.
+- Active resource-edge mechanism checks now pass on both g13 and native g29:
+  background queries remain inside observed normal gameplay and the control
+  loop continues. They are explicitly short diagnostics, not60s performance
+  or matched steady-state memory acceptance. Official game-frame rates now
+  latch their sample indices before post-window collection.
 - The same live sampler now preserves observed tutorial completion only in
   its original App/root/runner/context. Fresh/invalid contexts stay unknown.
 - Frozen airborne/landing-aware guidance was exercised in `g13-current-air`
@@ -2064,3 +2069,106 @@ blocking post-window memory observation, then obtain complete matched ground
 windows. Keep the host-scene diagnostic for an actual recurrence; do not loop
 unchanged tests just because the earlier loss did not recur. No release,
 push, main merge, goal completion or default-policy promotion occurred.
+
+## Nonblocking Active Resource Edges, 2026-11-08
+
+Previous goal work made progress through actual native-policy observations,
+rebuilt scene diagnostics and95 complete contacts. It did not satisfy the
+matched performance goal. This continuation addresses the confirmed collector
+confound: it previously stopped physical guidance while synchronously querying
+end memory, frequently observing a collision/menu instead of an active endpoint.
+
+### Source And Actual Controller Changes
+
+`0fd65bf` adds `ActiveMemoryEdge`, used by the new private physical controller
+for both start and end resource edges. Only one read-only job is in flight.
+The sampler uses one3s absolute ADB deadline across all reads, rather than40s
+per command. Caller polling never waits for an unfinished job. A completed
+job needs an original-owner normal-game observation before submission and a
+new observation whose request started after the job finished. Intermediate
+phase/owner/clock changes, reused pre-control data, stale samples, exceptions
+and cancellation reject the edge. Late completion cannot revive a cancelled
+edge; controller teardown joins its bounded worker before owned-resource cleanup.
+
+This is observational bracketing, not an atomic system-memory snapshot or a
+claim that every instant between observations was inspected. Core and extra
+owner PID births are still compared independently. No process is suspended,
+no current framebuffer/sample is freed, and no cache, swap or GC policy changes.
+
+The60s FPS interval now freezes its first/last sample indices, frames and game
+update rate before starting the after-query. Physical guidance and scene reads
+continue while that query runs; later frames cannot extend or inflate the
+accepted window. `5dc9aa0` includes the actual strict game-window dependency and
+the bounded summary. `f02e5e5` commits its existing strict admission regression
+cases as a directly related prerequisite, not an unrelated tree cleanup.
+Source fixtures use the real `GameExperimentWindow`, including partial,
+phase-change and wrong-endpoint rejection, rather than a second window model.
+
+`3b72577` adds only scalar, getter-free collider flags and a game performance
+clock to the passive observer. False, absent and inaccessible values remain
+distinct. Current game config now confirms, for example, bus/car obstacle
+flags and ramp non-obstacle flags without deriving them from prefab names.
+This does not yet change route decisions or invoke game editing/debug methods.
+
+### Qualified Artifacts And Short Hardware Checks
+
+No production input changed from the preceding rebuilt platform. The engine,
+runtime, GPU stage, stock KOs, native allocator and ordinary g13 envelope were
+reused only after current-source launch verification. A current-source g13
+diagnostic envelope was necessary for the paired mechanism check; its SHA256 is
+`c90a709d98cacd9d5d4875d3702c801dd53f23ad6538b6d10a3f4286c5230c2e`.
+It retains the same diagnostic limits/data tag and conservative g13 policy.
+g29 retains the prior explicit native-policy envelope. No engine build,
+application-version change, full release matrix, push or main merge occurred.
+
+The checks deliberately stop shortly after two active memory edges. Their
+measurement is `active_memory_edges_only_not_FPS_acceptance`; the unchanged
+60s gate reports insufficient duration and no game FPS pass.
+
+| Check | Start query | After query | Fresh normal post-observation | Result |
+| --- | ---: | ---: | --- | --- |
+| Initial g29 edgecheck01 |1.335s |Not submitted |No |Rejected owner mismatch |
+| g13 edgecheck02 |1.304s |1.221s |Yes |Mechanism passed |
+| Native g29 edgecheck02 |1.301s |1.258s |Yes |Mechanism passed |
+
+The initial after-query used the pre-window owner subset instead of the full
+window owner with renderer identities. The real edge correctly rejected it
+before submitting any query. Its failure is retained, not called a GPU fault
+or a successful test. Both after-query sites now use one actual handshake
+function, with a caller-level host regression covering full owner propagation.
+
+The corrected g13/g29 checks retained7/6 post-window scene observations, with
+multiple complete observations inside the still-running worker. No new hazard
+necessarily needed a physical command during those particular jobs, so do not
+claim a measured input-to-photon improvement. Both after-memory phases and all
+core/extra owner identities remained valid. Their early-game PSS+SwapPss values
+are not matched long-running/peak samples and do not establish the5% memory gate.
+
+### Evidence, Limits And Continuation
+
+The private `poki-async-memory-20261108/active-edge-report.json` has SHA256
+`98cf6a049232ec076f3ec183258544fb3ec9d84af6219f45c590adc15caabc1f`.
+It checks frozen source copies and actual timestamp ordering, preserves the
+failed first handshake, and keeps accepted60s count zero, memory difference
+null and memory acceptance false. The earlier gameplay windows are unchanged.
+
+All56 focused Poki tests, five strict game-window tests and four tests of the
+actual private bounded sampler/phase/owner adapter pass. These host checks do
+not certify the still-unexercised full60s post-query controller branch; the
+real shorter checks exercise its same edge object/handshake without claiming
+performance acceptance. No new engine/native code requires a full release run.
+
+Next use the collected physical lane acknowledgements to bound a conservative
+lateral merge distance, rather than assuming the0.32 game configuration's units.
+The known failed side entry had only about2.43m before a ramp. Keep unknown or
+late ramp entries conservative, retain actual roof/landing rules, and obtain
+complete matched game windows after any supported guidance correction. Do not
+repeat unchanged failed autoplay, join flight/ground fragments, or lower the
+60s/FPS/P95/memory thresholds to manufacture acceptance.
+
+Each check returned native-owned processes, planes, modules and forwards,
+passed kernel continuity without a new fault, restored the ordinary qualified
+g13 envelope and matched original user-data hashes. Final Y02 census found no
+browser, supervisor, Weston, owner or installer process, no browser GPU/heap
+modules or forwards, and backlight asleep. Y07/Orange were not operated. Full
+game performance, pixel correctness and promotion remain unachieved; goal active.
