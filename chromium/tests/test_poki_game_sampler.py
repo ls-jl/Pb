@@ -79,6 +79,11 @@ app.systems.rigidbody={raycastAll(from,to){rays++;return [
  {entity:foreign,point:{x:0,y:9,z:from.z},normal:{y:1,z:0}},
  {entity:mesh,point:{x:0,y:(from.z+4)*.1,z:from.z},normal:{y:.98,z:-.2}}]}};
 const sampled=probe();assert.equal(rays,17);assert.equal(sampled.collisions.length,1);
+assert.equal(sampled.runner.capsule_radius,null);
+runner.collision={type:'capsule',_radius:.25};
+assert.equal(probe().runner.capsule_radius,.25);
+Object.defineProperty(runner.collision,'_radius',{get(){throw Error('radius getter called')}});
+assert.equal(probe().runner.capsule_radius,null);delete runner.collision;
 assert.equal(sampled.observedTime,clock);
 assert.deepEqual(sampled.collisions[0].rules,{collisionObstacle:null,collisionDuckable:null});
 mesh.script.obstacleCollider.collisionObstacle=false;

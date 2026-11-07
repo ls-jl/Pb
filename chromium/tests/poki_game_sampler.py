@@ -46,6 +46,8 @@ return function(){
  }
  if(!rect||sequence++%5===0)rect=canvas.getBoundingClientRect().toJSON();
  const p=vec(r._worldPosition);const collisions=[];let surfaceBudget=1;
+ const capsule=r.entity.collision;
+ const radius=capsule?.type==='capsule'?Object.getOwnPropertyDescriptor(capsule,'_radius')?.value:null;
  for(const item of Object.values(store)){
   const e=item.entity,c=e?.collision;
   if(!e?.script?.obstacleCollider||!c||!['box','mesh'].includes(c.type)||!active(e))continue;
@@ -102,6 +104,7 @@ return function(){
  return {frame:app.frame,observedTime:began,hidden:document.hidden,viewport:[innerWidth,innerHeight],
  size:[app.graphicsDevice.width,app.graphicsDevice.height],canvas:rect,
  runner:{p,lane:r._currentLane,move:r._moveState,distance:r._runnerDistance,jump_time:r.JUMP_TIME,
+         capsule_radius:typeof radius==='number'&&Number.isFinite(radius)&&radius>0?radius:null,
          jump:r._jumpActive,duck:r._duckActiveTimer>0,changing:r._laneChangeActive,speed:r._currentRunSpeed},
  tutorial:{active:tutorialActive,source:tutorialSource,present:!!tutorialEntity,
            attached:tutorialAttached,liveFlag:typeof tutorial?._active==='boolean',

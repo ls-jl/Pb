@@ -154,7 +154,9 @@ class GuidanceTests(unittest.TestCase):
         slope=ramp();slope['p']['x']=1.25
         slope['surfaceBounds']['exitError']=.09375
         roofs=[box(height=1.8,x=1.25,near=near) for near in (11.07,15.04,19.02)]
-        def escape():return decision(scene(box(),box(x=-1.25),slope,*roofs))
+        # This geometric join fixture supplies an explicit merge capability;
+        # hardware trials must obtain theirs from actual completed commands.
+        def escape():return decision(scene(box(),box(x=-1.25),slope,*roofs),required_lateral_advance=1)
         self.assertEqual(escape()[0],'left')
         for velocity in (-7,None,True,float('inf')):
             roofs[0]['velocityZ']=velocity
@@ -232,7 +234,7 @@ class GuidanceTests(unittest.TestCase):
         slope['surfaceBounds'] = dict(entry=True, exit=True, exitError=.09375)
         roofs = [box(height=1.8, x=1.25, near=near) for near in (11.07, 15.04, 19.02)]
         value = scene(box(near=5), box(x=-1.25, near=4), slope, *roofs)
-        self.assertEqual(decision(value)[0], 'left')
+        self.assertEqual(decision(value,required_lateral_advance=1)[0], 'left')
         for mutation in ('gap', 'high', 'low_entry_blocked'):
             with self.subTest(mutation=mutation):
                 changed = [box(height=1.8, x=1.25, near=near) for near in (11.07, 15.04, 19.02)]
@@ -240,7 +242,7 @@ class GuidanceTests(unittest.TestCase):
                 if mutation == 'high':changed[0] = box(height=2.4, x=1.25, near=11.07)
                 if mutation == 'low_entry_blocked':changed.insert(0, box(height=1.8, x=1.25, near=5))
                 blocked = scene(box(near=5), box(x=-1.25, near=4), slope, *changed)
-                self.assertIsNone(decision(blocked))
+                self.assertIsNone(decision(blocked,required_lateral_advance=1))
 
     def test_unmeasured_or_invalid_edge_error_cannot_bridge_a_roof_gap(self):
         slope = ramp();slope['p']['x'] = 1.25

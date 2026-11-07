@@ -91,7 +91,84 @@ def same_motion(first, second):
                for v in velocities) and abs(velocities[0]-velocities[1]) <= .05
 
 
-def decision(scene):
+class LateralAdvanceCalibration:
+    """Observed decision-to-ack travel, not an assumed game timer unit."""
+    def __init__(self, owner):
+        if type(owner) is not str or not 1<=len(owner)<=512:
+            raise ValueError('Missing calibration owner')
+        self.owner=owner
+        self.pending=None
+        self.maximum_advance=self.maximum_ratio=None
+        self.last_frame=None
+        self.last_distance=None
+        self.count=0
+
+    @staticmethod
+    def number(value):
+        return type(value) in (int,float) and math.isfinite(value)
+
+    def reset(self):
+        self.pending=None
+        self.maximum_advance=self.maximum_ratio=None
+        self.last_frame=None
+        self.last_distance=None
+        self.count=0
+
+    def ground(self, runner):
+        return type(runner) is dict and type(runner.get('p')) is dict and runner.get('move')==2 and all(
+            runner.get(k) is False for k in ('jump','duck','changing')) and all(
+            self.number(v) for v in (runner.get('p',{}).get('x'),runner.get('distance'),runner.get('speed'))) and \
+            runner['distance']>=0 and runner['speed']>0
+
+    def begin(self, owner, direction, runner, frame):
+        self.pending=None
+        if owner!=self.owner or type(frame) is not int or frame<0 or \
+                (self.last_frame is not None and frame<self.last_frame):
+            self.reset();return
+        self.last_frame=frame
+        if direction not in ('left','right') or not self.ground(runner):return
+        x=runner['p']['x'];old=min((-1.25,0,1.25),key=lambda lane:abs(lane-x))
+        target=old+(1.25 if direction=='left' else -1.25)
+        if abs(x-old)>.12 or target not in (-1.25,0,1.25):return
+        self.pending=dict(frame=frame,distance=runner['distance'],from_x=old,to_x=target,speed_floor=runner['speed'])
+        self.last_distance=runner['distance']
+
+    def observe(self, owner, runner, frame):
+        if owner!=self.owner or type(frame) is not int or frame<0 or \
+                (self.last_frame is not None and frame<self.last_frame):
+            self.reset();return None
+        self.last_frame=frame
+        if type(runner) is not dict:
+            self.reset();return None
+        if self.number(runner.get('distance')):
+            if self.last_distance is not None and runner['distance']<self.last_distance:
+                self.reset();return None
+            self.last_distance=runner['distance']
+        pending=self.pending
+        if not pending:return None
+        if runner.get('move')!=2 or any(runner.get(k) is not False for k in ('jump','duck')) or \
+                not self.number(runner.get('distance')) or not self.number(runner.get('speed')) or runner['speed']<=0:
+            self.pending=None;return None
+        if runner['distance']<pending['distance']:
+            self.reset();return None
+        pending['speed_floor']=min(pending['speed_floor'],runner['speed'])
+        if frame<=pending['frame'] or not self.ground(runner) or abs(runner['p']['x']-pending['to_x'])>.12:
+            return None
+        advance=runner['distance']-pending['distance']
+        if advance<=0:return None
+        self.pending=None;self.count+=1
+        self.maximum_advance=max(self.maximum_advance or 0,advance)
+        self.maximum_ratio=max(self.maximum_ratio or 0,advance/pending['speed_floor'])
+        return dict(pending,ack_frame=frame,advance=advance)
+
+    def required_advance(self, speed, radius):
+        if self.maximum_advance is None or not all(self.number(v) and v>0 for v in (speed,radius)):
+            return None
+        value=max(self.maximum_advance,self.maximum_ratio*speed)+radius
+        return value if math.isfinite(value) else None
+
+
+def decision(scene, *, required_lateral_advance=None):
     r = scene['runner']
     x, feet, z = (r['p'][axis] for axis in ('x', 'y', 'z'))
     speed = r['speed']
@@ -118,7 +195,8 @@ def decision(scene):
         if c['type'] == 'mesh':
             route = mesh_route(c, feet, z)
             if route:
-                ramps.append(dict(x=c['p']['x'], velocityZ=c.get('velocityZ'), **route))
+                ramps.append(dict(x=c['p']['x'], name=c['name'], closing=closing_speed(c),
+                                  velocityZ=c.get('velocityZ'), **route))
             else:
                 roof = mesh_flat_roof(c)
                 if roof:
@@ -184,10 +262,17 @@ def decision(scene):
             edge_error = 0
         roof_extensions.append((ramp, spans))
 
+    def lateral_entry_ready(ramp):
+        if abs(ramp['x']-x)<.55:return True
+        velocity=ramp.get('velocityZ')
+        return type(required_lateral_advance) in (int,float) and math.isfinite(required_lateral_advance) and \
+            required_lateral_advance>0 and type(velocity) in (int,float) and math.isfinite(velocity) and \
+            abs(velocity)<=100 and (ramp['near']-z)*speed/ramp['closing']>required_lateral_advance
+
     def protected_by_ramp(hazard, lane):
         front = z + max(0, hazard['near'])
         for ramp, spans in roof_extensions:
-            if abs(ramp['x']-lane) >= .55 or not same_motion(ramp,hazard):
+            if abs(ramp['x']-lane) >= .55 or not same_motion(ramp,hazard) or not lateral_entry_ready(ramp):
                 continue
             height = surface_height(ramp['points'], front)
             if height is not None and height >= feet+hazard['height']-.2:
@@ -198,9 +283,16 @@ def decision(scene):
         return False
 
     def lane_hazards(lane):
-        return sorted((h for h in hazards if h['far'] >= -.2 and
+        values=[h for h in hazards if h['far'] >= -.2 and
                        abs(h['x']-lane) < h['half']+.2 and
-                       not protected_by_ramp(h, lane)), key=lambda h: h['near'])
+                       not protected_by_ramp(h, lane)]
+        # A connected roof is not proof that a lateral command can reach the
+        # low ramp entry before passing it. Keep late/uncalibrated entries.
+        values.extend(dict(near=ramp['near']-z,far=ramp['far']-z,name=ramp['name'],
+            height=math.inf,kind='unproven_lateral_entry',closing=ramp['closing'])
+            for ramp in ramps if abs(ramp['x']-lane)<.55 and ramp['far']-z>=-.2 and
+                not lateral_entry_ready(ramp))
+        return sorted(values,key=lambda h:h['near'])
 
     def landing_hazards(lane):
         # A destination clear at the current airborne height may contain a
@@ -233,7 +325,9 @@ def decision(scene):
 
     current = ([h for h in landing_hazards(x) if
                 .1<h['near']<=max(6,h['closing']*.6)] if airborne else lane_hazards(x))
-    if not current or current[0]['near'] > max(12, current[0]['closing']*1.2):
+    merge_lead=(required_lateral_advance if type(required_lateral_advance) in (int,float) and
+        math.isfinite(required_lateral_advance) and required_lateral_advance>0 else 0)
+    if not current or current[0]['near'] > max(12, current[0]['closing']*1.2,merge_lead+3):
         return None
     nearest = current[0]
     candidates = []
@@ -245,7 +339,7 @@ def decision(scene):
             type(b.get('velocityZ')) in (int,float) and abs(b['velocityZ'])<.05 for b in boxes)
         hs = landing_hazards(lane) if airborne or (feet>.5 and not supported_destination) else lane_hazards(lane)
         clearance = min((h['near']*speed/h['closing'] for h in hs), default=60)
-        if clearance > max(14, speed*1.2, nearest['near']+3):
+        if clearance > max(14, speed*1.2, nearest['near']+3,merge_lead+3):
             candidates.append((clearance, lane))
     if candidates:
         _, lane = max(candidates)
