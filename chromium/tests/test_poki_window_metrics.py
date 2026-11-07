@@ -42,5 +42,11 @@ class WindowMetricsTests(unittest.TestCase):
             with self.subTest(first=first,last=last),self.assertRaises(AssertionError):
                 summarize_game_updates(samples,first,last,window)
 
+    def test_opt_in_observer_timing_is_never_an_official_performance_window(self):
+        samples,window=self.fixture()
+        for key in ('observerBreakdown','observer_breakdown'):
+            altered=copy.deepcopy(samples);altered[30][key]={'version':1}
+            with self.assertRaises(AssertionError):summarize_game_updates(altered,0,60,window)
+
 
 if __name__=='__main__':unittest.main()

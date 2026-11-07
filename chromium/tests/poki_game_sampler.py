@@ -18,7 +18,7 @@ const tracks=new WeakMap();
 const prototype=Object.getPrototypeOf(r),phaseNames=['getIsAliveAndActive','getIsDeathOrDying'];
 const phaseFns=phaseNames.map(name=>Object.getOwnPropertyDescriptor(prototype,name)?.value);
 const controllerEntity=root.findByName('GameController'),controller=controllerEntity?.script?.gameController;
-let phaseEnum=null,phaseConstants=null,phaseBinding=null,phaseRevoked=false;
+let phaseEnum=null,phaseConstants=null,phaseBinding=null,phaseRevoked=false,diagnoseObserver=false;
 const live=()=>globalThis.pc?.Application?.getApplication?.()===app&&app.root===root&&active(r.entity)===true&&
  r.entity.script?.runnerCharacter===r&&app.graphicsDevice.canvas===canvas;
 const phaseIntact=()=>{
@@ -31,9 +31,13 @@ const enumIntact=(enumeration,constants)=>!!enumeration&&Object.entries(constant
 let tutorialOwner=null,tutorialScript=null,tutorialSeenActive=false,tutorialCompleted=false,lastMove=r._moveState;
 const observe=function(){
  const began=performance.now();
+ const diagnose=diagnoseObserver;
+ let visited=0,positionQueries=0,meshCacheHits=0,rayQueries=0;
  if(!live())return null;
  const store=app.systems.collision.store;
+ const tutorialBegan=diagnose?performance.now():0;
  const tutorialEntity=root.findByName('RunnerTutorial');
+ const tutorialLookupMs=diagnose?performance.now()-tutorialBegan:0;
  const tutorial=tutorialEntity?.script?.runnerTutorial;
  const tutorialAttached=active(tutorialEntity)===true;
  const hintActive=!!(active(hintEntity)&&hint?._active);
@@ -56,13 +60,19 @@ const observe=function(){
   for(const item of ui)item.entity=root.findByName(item.name);
   lastMove=r._moveState;
  }
- if(!rect||sequence++%5===0)rect=canvas.getBoundingClientRect().toJSON();
+ const refreshRect=!rect||sequence++%5===0;
+ const rectBegan=diagnose&&refreshRect?performance.now():0;
+ if(refreshRect)rect=canvas.getBoundingClientRect().toJSON();
+ const rectMs=diagnose&&refreshRect?performance.now()-rectBegan:0;
  const p=vec(r._worldPosition);const collisions=[];let surfaceBudget=1;
  const capsule=r.entity.collision;
  const radius=capsule?.type==='capsule'?Object.getOwnPropertyDescriptor(capsule,'_radius')?.value:null;
+ const setupEnded=diagnose?performance.now():0;
  for(const item of Object.values(store)){
+  if(diagnose)++visited;
   const e=item.entity,c=e?.collision;
   if(!e?.script?.obstacleCollider||!c||!['box','mesh'].includes(c.type)||!active(e))continue;
+  if(diagnose)++positionQueries;
   const q=e.getPosition();if(Math.abs(q.x-p.x)>8||Math.abs(q.z-p.z)>65)continue;
   const prior=tracks.get(e);let velocityZ=null;
   if(prior&&prior.frame===app.frame){
@@ -79,10 +89,13 @@ const observe=function(){
    // Query physics geometry only, never step the simulation or read GPU pixels.
    const key=[q.x,q.y,q.z,...(e.getWorldTransform?.().data||[])].join(',');
    const cached=surfaces.get(e);
-   if(cached?.key===key&&cached.component===c&&cached.model===c.model&&cached.asset===c.asset){surface=cached.points;surfaceBounds=cached.bounds;}
+   if(cached?.key===key&&cached.component===c&&cached.model===c.model&&cached.asset===c.asset){
+    surface=cached.points;surfaceBounds=cached.bounds;if(diagnose)++meshCacheHits;
+   }
    else if(Math.abs(q.x-p.x)<2.7&&Math.abs(q.z-p.z)<28&&surfaceBudget&&app.systems.rigidbody?.raycastAll&&globalThis.pc.Vec3){
     surfaceBudget--;const probes=[];
     const trace=z=>{
+     if(diagnose)++rayQueries;
      const hits=app.systems.rigidbody.raycastAll(new pc.Vec3(q.x,q.y+8,z),new pc.Vec3(q.x,q.y-2,z));
      const hit=hits.filter(h=>h.entity===e&&h.normal?.y>.5).sort((a,b)=>b.point.y-a.point.y)[0];
      const value={z,hit:hit?{z:hit.point.z,y:hit.point.y,ny:hit.normal.y,nz:hit.normal.z}:null};
@@ -113,17 +126,19 @@ const observe=function(){
                    type:c.type,surface,surfaceBounds,velocityZ,scripts:['obstacleCollider']});
  }
  collisions.sort((a,b)=>Math.abs(a.p.z-p.z)-Math.abs(b.p.z-p.z));
+ const scanEnded=diagnose?performance.now():0;
  const queriesSame=phaseBinding?phaseIntact():false;
  const enumSame=phaseBinding?enumIntact(phaseEnum,phaseConstants):false;
  if(phaseBinding&&!enumSame)phaseRevoked=true;
- return {frame:app.frame,observedTime:began,hidden:document.hidden,
- focused:typeof document.hasFocus==='function'?document.hasFocus():null,viewport:[innerWidth,innerHeight],
- phaseEvidence:phaseBinding?{binding:phaseBinding,queries_same:queriesSame&&!phaseRevoked,
+ const focused=typeof document.hasFocus==='function'?document.hasFocus():null;
+ const phaseEvidence=phaseBinding?{binding:phaseBinding,queries_same:queriesSame&&!phaseRevoked,
   enum_same:enumSame&&!phaseRevoked,mode:Object.getOwnPropertyDescriptor(r,'_moveState')?.value,
   time_scale:typeof app.timeScale==='number'&&Number.isFinite(app.timeScale)?app.timeScale:null,
   script_enabled:r.enabled===true,component_enabled:r.entity.script.enabled===true,
   controller_active:active(controllerEntity)===true&&controllerEntity.script?.gameController===controller&&
-   controller?.enabled===true&&controllerEntity.script.enabled===true}:null,
+   controller?.enabled===true&&controllerEntity.script.enabled===true}:null;
+ const phaseEnded=diagnose?performance.now():0;
+ const value={frame:app.frame,observedTime:began,hidden:document.hidden,focused,viewport:[innerWidth,innerHeight],phaseEvidence,
  size:[app.graphicsDevice.width,app.graphicsDevice.height],canvas:rect,
  runner:{p,lane:r._currentLane,move:r._moveState,distance:r._runnerDistance,jump_time:r.JUMP_TIME,
          capsule_radius:typeof radius==='number'&&Number.isFinite(radius)&&radius>0?radius:null,
@@ -131,10 +146,19 @@ const observe=function(){
  tutorial:{active:tutorialActive,source:tutorialSource,present:!!tutorialEntity,
            attached:tutorialAttached,liveFlag:typeof tutorial?._active==='boolean',
            hint:hintActive,direction:hint?.swipeDirection},
- ui:ui.map(x=>({name:x.name,active:active(x.entity)})),collisions:collisions.slice(0,40),
- observerMs:performance.now()-began};
+ ui:ui.map(x=>({name:x.name,active:active(x.entity)})),collisions:collisions.slice(0,40)};
+ const ended=performance.now();value.observerMs=ended-began;
+ if(diagnose)value.observerBreakdown={version:1,setup_ms:setupEnded-began,scan_ms:scanEnded-setupEnded,
+  phase_ms:phaseEnded-scanEnded,result_ms:ended-phaseEnded,
+  tutorial_lookup_ms:tutorialLookupMs,rect_ms:rectMs,
+  visited,position_queries:positionQueries,mesh_cache_hits:meshCacheHits,ray_queries:rayQueries,rect_refreshed:refreshRect};
+ return value;
 };
 Object.defineProperties(observe,{
+ setObserverDiagnostics:{value:function(enabled){
+  if(typeof enabled!=='boolean')throw Error('Invalid observer diagnostics mode');
+  diagnoseObserver=enabled;return enabled;
+ }},
  phaseMetadata:{value:function(){
   if(!phaseIntact())return null;
   const sources={};for(let i=0;i<phaseNames.length;++i){
@@ -159,6 +183,7 @@ class PokiGameSampler:
         self.client=client
         self.unique_context=unique_context
         self.phase_model=None
+        self.diagnostics=False
         self.group='pen-game-observer-'+uuid.uuid4().hex
         self.closed=False
         try:
@@ -183,8 +208,32 @@ class PokiGameSampler:
         cost=value.get('observerMs')
         if type(cost) not in (int,float) or not math.isfinite(cost) or cost<0:
             raise RuntimeError('Missing observer cost')
+        if self.diagnostics:
+            stages=value.get('observerBreakdown')
+            timing=('setup_ms','scan_ms','phase_ms','result_ms')
+            counters=('visited','position_queries','mesh_cache_hits','ray_queries')
+            if type(stages) is not dict or type(stages.get('version')) is not int or stages['version']!=1 or any(
+                    type(stages.get(key)) not in (int,float) or not math.isfinite(stages[key]) or stages[key]<0
+                    for key in timing) or any(type(stages.get(key)) is not int or stages[key]<0 for key in counters) or \
+                    type(stages.get('rect_refreshed')) is not bool or any(
+                        type(stages.get(key)) not in (int,float) or not math.isfinite(stages[key]) or
+                        not 0<=stages[key]<=stages['setup_ms'] for key in ('tutorial_lookup_ms','rect_ms')) or \
+                    stages['position_queries']>stages['visited'] or stages['mesh_cache_hits']>stages['position_queries'] or \
+                    stages['ray_queries']>25 or not stages['rect_refreshed'] and stages['rect_ms']!=0 or not math.isclose(
+                        sum(stages[key] for key in timing),cost,abs_tol=1e-6,rel_tol=0):
+                raise RuntimeError('Invalid observer timing breakdown')
         value['observerRpcMs']=(time.monotonic()-began)*1000
         return value
+
+    def set_diagnostics(self,enabled):
+        if self.closed:raise RuntimeError('Game observer is closed')
+        if type(enabled) is not bool:raise ValueError('Invalid observer diagnostics mode')
+        reply=self.client.call('Runtime.callFunctionOn',dict(objectId=self.object_id,
+            functionDeclaration='function(enabled){return this.setObserverDiagnostics(enabled)}',
+            arguments=[dict(value=enabled)],returnByValue=True,silent=True))
+        if reply.get('exceptionDetails') or reply.get('result',{}).get('value') is not enabled:
+            raise RuntimeError('Observer diagnostics acknowledgement failed')
+        self.diagnostics=enabled
 
     def bind_phase(self,session):
         if self.closed:raise RuntimeError('Game observer is closed')

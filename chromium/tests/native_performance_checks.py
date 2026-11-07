@@ -95,6 +95,8 @@ def summarize_game_updates(samples, first_index, last_index, window, *, phase_mo
         assert isinstance(phase_model,BoundPokiPhase)
         assert window.owner['session']==phase_model.session and window.owner['context_unique_id']==phase_model.unique_context
     for index,row in enumerate(rows):
+        assert row.get('observerBreakdown') is None and row.get('observer_breakdown') is None, \
+            'Timed observer diagnostics are not performance samples'
         assert type(row.get('at')) in (int,float) and math.isfinite(row['at'])
         assert type(row.get('frame')) is int and row['frame']>=0
         if phase_model is None:
