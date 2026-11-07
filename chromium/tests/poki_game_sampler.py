@@ -92,11 +92,14 @@ return function(){
     surfaces.set(e,{key,component:c,model:c.model,asset:c.asset,points:surface,bounds:surfaceBounds});
    }
   }
+  const rule=name=>{const d=Object.getOwnPropertyDescriptor(e.script.obstacleCollider,name);
+   return typeof d?.value==='boolean'?d.value:null;};
   collisions.push({name:e.name.slice(0,80),p:vec(q),half:vec(c.halfExtents),offset:vec(c.linearOffset),
+                   rules:{collisionObstacle:rule('collisionObstacle'),collisionDuckable:rule('collisionDuckable')},
                    type:c.type,surface,surfaceBounds,velocityZ,scripts:['obstacleCollider']});
  }
  collisions.sort((a,b)=>Math.abs(a.p.z-p.z)-Math.abs(b.p.z-p.z));
- return {frame:app.frame,hidden:document.hidden,viewport:[innerWidth,innerHeight],
+ return {frame:app.frame,observedTime:began,hidden:document.hidden,viewport:[innerWidth,innerHeight],
  size:[app.graphicsDevice.width,app.graphicsDevice.height],canvas:rect,
  runner:{p,lane:r._currentLane,move:r._moveState,distance:r._runnerDistance,jump_time:r.JUMP_TIME,
          jump:r._jumpActive,duck:r._duckActiveTimer>0,changing:r._laneChangeActive,speed:r._currentRunSpeed},

@@ -79,6 +79,14 @@ app.systems.rigidbody={raycastAll(from,to){rays++;return [
  {entity:foreign,point:{x:0,y:9,z:from.z},normal:{y:1,z:0}},
  {entity:mesh,point:{x:0,y:(from.z+4)*.1,z:from.z},normal:{y:.98,z:-.2}}]}};
 const sampled=probe();assert.equal(rays,17);assert.equal(sampled.collisions.length,1);
+assert.equal(sampled.observedTime,clock);
+assert.deepEqual(sampled.collisions[0].rules,{collisionObstacle:null,collisionDuckable:null});
+mesh.script.obstacleCollider.collisionObstacle=false;
+mesh.script.obstacleCollider.collisionDuckable=true;
+assert.deepEqual(probe().collisions[0].rules,{collisionObstacle:false,collisionDuckable:true});
+mesh.script.obstacleCollider.collisionObstacle='true';
+Object.defineProperty(mesh.script.obstacleCollider,'collisionDuckable',{get(){throw Error('getter called')}});
+assert.deepEqual(probe().collisions[0].rules,{collisionObstacle:null,collisionDuckable:null});
 assert.equal(sampled.collisions[0].surface.length,17);
 assert(sampled.collisions[0].surface.every(p=>p.y<9));
 assert.deepEqual(sampled.collisions[0].surfaceBounds,{entry:false,exit:false});
