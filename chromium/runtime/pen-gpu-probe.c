@@ -45,9 +45,41 @@ static bool contains_case_insensitive(const char *value, const char *needle)
     return false;
 }
 
+static void report_symbol_origin(const char *name, const void *address)
+{
+    Dl_info info = { 0 };
+    bool found = address && dladdr(address, &info) != 0;
+    fprintf(stderr, "gpu_probe: symbol=%.64s object=%.256s resolved=%.96s\n",
+            name, found && info.dli_fname ? info.dli_fname : "unknown",
+            found && info.dli_sname ? info.dli_sname : "unknown");
+}
+
+static void report_gbm_device_failure(const char *path, const char *stage,
+                                      int call_errno)
+{
+    fprintf(stderr,
+            "gpu_probe: gbm_create_device failed node=%.256s stage=%.48s ",
+            path, stage);
+    if (call_errno)
+        fprintf(stderr, "errno=%d (%.128s)\n", call_errno, strerror(call_errno));
+    else
+        fprintf(stderr, "errno=unset\n");
+
+    /* Inspect the linked entry points, not an independently looked-up symbol.
+     * The helper is built with -fPIC so these are not executable PLT stubs. */
+    report_symbol_origin("gbm_create_device", (const void *)gbm_create_device);
+    report_symbol_origin("eglGetProcAddress", (const void *)eglGetProcAddress);
+    report_symbol_origin("eglGetDisplay", (const void *)eglGetDisplay);
+    report_symbol_origin("eglInitialize", (const void *)eglInitialize);
+}
+
 static GLuint compile_shader(GLenum type, const char *source)
 {
     GLuint shader = glCreateShader(type);
+    if (!shader) {
+        fprintf(stderr, "gpu_probe: shader creation failed\n");
+        return 0;
+    }
     GLint compiled = GL_FALSE;
     glShaderSource(shader, 1, &source, NULL);
     glCompileShader(shader);
@@ -73,10 +105,19 @@ static bool test_gles(void)
     static const GLfloat vertices[] = { -1.f, -1.f, 3.f, -1.f, -1.f, 3.f };
     GLuint vertex = compile_shader(GL_VERTEX_SHADER, vertex_source);
     GLuint fragment = compile_shader(GL_FRAGMENT_SHADER, fragment_source);
-    if (!vertex || !fragment)
+    if (!vertex || !fragment) {
+        if (vertex) glDeleteShader(vertex);
+        if (fragment) glDeleteShader(fragment);
         return false;
+    }
 
     GLuint program = glCreateProgram();
+    if (!program) {
+        fprintf(stderr, "gpu_probe: program creation failed\n");
+        glDeleteShader(vertex);
+        glDeleteShader(fragment);
+        return false;
+    }
     glAttachShader(program, vertex);
     glAttachShader(program, fragment);
     glBindAttribLocation(program, 0, "position");
@@ -102,9 +143,18 @@ static bool test_gles(void)
     glDeleteProgram(program);
     glDeleteShader(vertex);
     glDeleteShader(fragment);
-    if (error != GL_NO_ERROR || pixel[3] < 240) {
+    /* The requested EGL config has at least eight bits per channel. Allow
+     * rounding/dithering, but reject a plausible alpha with incorrect RGB. */
+    static const int expected[4] = { 32, 128, 223, 255 };
+    bool pixel_ok = true;
+    for (unsigned int channel = 0; channel < 4; ++channel) {
+        if (abs((int)pixel[channel] - expected[channel]) > 2)
+            pixel_ok = false;
+    }
+    if (error != GL_NO_ERROR || !pixel_ok) {
         fprintf(stderr,
-                "gpu_probe: GLES readback failed error=0x%x rgba=%u,%u,%u,%u\n",
+                "gpu_probe: GLES readback failed error=0x%x rgba=%u,%u,%u,%u "
+                "expected=32,128,223,255 tolerance=2\n",
                 error, pixel[0], pixel[1], pixel[2], pixel[3]);
         return false;
     }
@@ -264,9 +314,11 @@ int main(int argc, char **argv)
         fprintf(stderr, "gpu_probe: open %s failed errno=%d\n", drm_path, errno);
         return 10;
     }
+    errno = 0;
     struct gbm_device *gbm = gbm_create_device(drm_fd);
+    int gbm_errno = errno;
     if (!gbm) {
-        fprintf(stderr, "gpu_probe: gbm_create_device failed\n");
+        report_gbm_device_failure(drm_path, "startup-gbm", gbm_errno);
         close(drm_fd);
         return 11;
     }
