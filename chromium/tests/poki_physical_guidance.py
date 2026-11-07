@@ -261,7 +261,7 @@ def decision(scene):
 
 def physical_action_ready(direction, previous_direction, elapsed, runner,
                           previous_runner_x=None):
-    """Do not delay a confirmed lane change's subsequent jump by a full repeat guard."""
+    """Only acknowledged lane/jump state can shorten the physical repeat guard."""
     if type(elapsed) not in (int, float) or not math.isfinite(elapsed) or elapsed < 0:
         return False
     valid = ('left', 'right', 'up', 'down')
@@ -276,7 +276,7 @@ def physical_action_ready(direction, previous_direction, elapsed, runner,
         return runner.get('jump') is True and runner.get('duck') is False and runner.get('changing') is False and all(
             type(v) in (int,float) and math.isfinite(v) for v in (x,previous_runner_x)) and abs(x-previous_runner_x)<=.12 and min(
             abs(x-lane) for lane in (-1.25,0,1.25))<=.12
-    if previous_direction not in ('left', 'right') or direction not in ('up', 'down'):
+    if previous_direction not in ('left', 'right'):
         return False
     if type(previous_runner_x) not in (int, float) or not math.isfinite(previous_runner_x):
         return False
@@ -285,8 +285,13 @@ def physical_action_ready(direction, previous_direction, elapsed, runner,
     if abs(previous_runner_x-old_lane) > .12 or destination not in (-1.25, 0, 1.25):
         return False
     x = runner.get('p', {}).get('x')
-    return type(x) in (int, float) and math.isfinite(x) and abs(x-destination) <= .12 and all(
+    completed = type(x) in (int, float) and math.isfinite(x) and abs(x-destination) <= .12 and all(
         runner.get(key) is False for key in ('jump', 'duck', 'changing'))
+    if not completed:
+        return False
+    if direction in ('left', 'right'):
+        return destination+(1.25 if direction=='left' else -1.25) in (-1.25,0,1.25)
+    return True
 
 
 def results_return_point(scene):

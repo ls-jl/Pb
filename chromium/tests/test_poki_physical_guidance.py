@@ -344,7 +344,7 @@ class GuidanceTests(unittest.TestCase):
         self.assertTrue(physical_action_ready('up', 'left', .2, runner, 0))
         self.assertFalse(physical_action_ready('up', 'left', .2, runner))
         self.assertFalse(physical_action_ready('up', 'left', .2, runner, 1.25))
-        self.assertFalse(physical_action_ready('right', 'left', .2, runner, 0))
+        self.assertTrue(physical_action_ready('right', 'left', .2, runner, 0))
         self.assertFalse(physical_action_ready('up', 'left', .1, runner, 0))
         for key in ('jump', 'duck', 'changing'):
             runner[key] = True
@@ -354,6 +354,30 @@ class GuidanceTests(unittest.TestCase):
         self.assertFalse(physical_action_ready('up', 'left', .2, runner, 0))
         self.assertTrue(physical_action_ready('up', 'left', .6, runner))
         self.assertFalse(physical_action_ready('up', 'left', float('nan'), runner))
+
+    def test_acknowledged_second_lane_move_does_not_wait_for_the_fixed_repeat_delay(self):
+        # The measured ground escape reached the centre lane before the next
+        # vehicle. A completed move is an acknowledgement, not an input timer.
+        runner=scene()['runner'];runner['p']['x']=0
+        self.assertTrue(physical_action_ready('left','left',.2,runner,-1.25))
+        self.assertTrue(physical_action_ready('right','left',.2,runner,-1.25))
+        self.assertFalse(physical_action_ready('left','left',.1,runner,-1.25))
+        self.assertFalse(physical_action_ready('left','left',.2,runner))
+        self.assertFalse(physical_action_ready('left','left',.2,runner,0))
+        for key in ('jump','duck','changing'):
+            runner[key]=True
+            self.assertFalse(physical_action_ready('left','left',.2,runner,-1.25))
+            runner[key]=False
+        runner['p']['x']=-.5
+        self.assertFalse(physical_action_ready('left','left',.2,runner,-1.25))
+
+    def test_acknowledged_lane_chains_never_request_an_outside_lane(self):
+        runner=scene()['runner'];runner['p']['x']=1.25
+        self.assertFalse(physical_action_ready('left','left',.2,runner,0))
+        self.assertTrue(physical_action_ready('right','left',.2,runner,0))
+        runner['p']['x']=-1.25
+        self.assertFalse(physical_action_ready('right','right',.2,runner,0))
+        self.assertTrue(physical_action_ready('left','right',.2,runner,0))
 
     def test_intermediate_lane_position_is_not_a_completed_change(self):
         value = scene(box(height=.8))
