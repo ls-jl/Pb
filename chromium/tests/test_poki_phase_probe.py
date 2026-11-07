@@ -41,5 +41,19 @@ class PhaseProbeTests(unittest.TestCase):
                 self.assertEqual(result['status'],'unsupported');self.assertNotIn('SECRET',str(result))
                 self.assertEqual(len(result['fingerprints']),2)
 
+    def test_unknown_member_reports_structure_not_code_or_values(self):
+        def probe(expression):
+            return prove_predicates(dict(getIsAliveAndActive='function(){return '+expression+'}',
+                getIsDeathOrDying='function(){return false}'))
+        value=probe('this._moveState===RunnerCharacter.MOVE_RUNNING')
+        self.assertEqual(value['status'],'unsupported')
+        self.assertEqual(value['unsupported_member'],dict(root='RunnerCharacter',path=['MOVE_RUNNING']))
+        for expression in ['this["SECRET"]', 'config.secretValue===2',
+                           'config.authentication.token===2']:
+            with self.subTest(expression=expression):
+                value=probe(expression)
+                self.assertIsNone(value['unsupported_member'])
+                self.assertNotIn('SECRET',str(value))
+
 
 if __name__=='__main__':unittest.main()

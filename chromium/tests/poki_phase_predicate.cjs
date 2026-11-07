@@ -4,7 +4,18 @@
 const fs=require('node:fs'),crypto=require('node:crypto'),acorn=require('acorn');
 function fail(reason){const error=new Error();error.reason=reason;throw error;}
 function hash(source){return crypto.createHash('sha256').update(source).digest('hex');}
-let fingerprints={},currentQuery=null,unsupportedType=null;
+let fingerprints={},currentQuery=null,unsupportedType=null,unsupportedMember=null;
+function memberShape(node){
+  const parts=[];let current=node;
+  while(current?.type==='MemberExpression'){
+    if(current.computed||current.property.type!=='Identifier'||parts.length>=5)return null;
+    parts.unshift(current.property.name);current=current.object;
+  }
+  const root=current?.type==='ThisExpression'?'this':current?.type==='Identifier'?current.name:null;
+  if(!root||![root,...parts].every(v=>/^[A-Za-z_$][A-Za-z0-9_$]{0,63}$/.test(v)&&
+      !/password|token|secret|url|text|cookie/i.test(v)))return null;
+  return {root,path:parts};
+}
 try {
   const buffer=Buffer.alloc(65537);let used=0;
   while(used<buffer.length){const n=fs.readSync(0,buffer,used,buffer.length-used,null);if(!n)break;used+=n;}
@@ -52,7 +63,9 @@ try {
           e.callee.object.type==='ThisExpression'&&names.includes(e.callee.property.name)){
         calls.add(e.callee.property.name);return;
       }
-      unsupportedType=e.type;fail('unsupported_expression');
+      unsupportedType=e.type;
+      if(e.type==='MemberExpression')unsupportedMember=memberShape(e);
+      fail('unsupported_expression');
     }
     const body=node.body.body;if(!body.length||body.length>8||body[body.length-1].type!=='ReturnStatement')fail('statement_shape');
     for(let i=0;i<body.length;++i){
@@ -109,5 +122,6 @@ try {
   process.stdout.write(JSON.stringify(result)+'\n');
 } catch(error){
   process.stdout.write(JSON.stringify({status:'unsupported',reason:error.reason||'parse_or_input',
-    fingerprints,query:currentQuery,unsupported_ast_type:unsupportedType,parser_version:acorn.version})+'\n');process.exitCode=2;
+    fingerprints,query:currentQuery,unsupported_ast_type:unsupportedType,
+    unsupported_member:unsupportedMember,parser_version:acorn.version})+'\n');process.exitCode=2;
 }
