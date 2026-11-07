@@ -54,7 +54,7 @@ def sanitize(profile,session,renderer_pid,observer_id):
         assert re.fullmatch('[0-9]{1,16}',script)
         line=integer(frame.get('lineNumber'),-1);column=integer(frame.get('columnNumber'),-1)
         hint='physics_name_hint' if name in PHYSICS_NAMES else 'webgl_api_name_hint' if name in WEBGL_NAMES else \
-            'wasm_url_hint' if url.startswith('wasm://') else 'page_js'
+            'wasm_url_hint' if url.startswith('wasm://') else 'unresolved_frame' if script=='0' else 'script_unclassified'
         kind='observer' if script==observer_id else SPECIAL.get(name,hint)
         # No URL, source text, arbitrary frame name or line table is persisted.
         # Hashes distinguish nodes in this capture, not stable user identities.
@@ -78,7 +78,7 @@ def sanitize(profile,session,renderer_pid,observer_id):
     for node,delta in zip(samples,deltas):
         assert integer(node,1) in seen
         stamp+=integer(delta);assert stamp<=end,'CPU sample timestamp outside the profile'
-    return dict(version=1,session=session,renderer_pid=renderer_pid,start_us=start,end_us=end,
+    return dict(version=2,session=session,renderer_pid=renderer_pid,start_us=start,end_us=end,
         sampling_interval_us=10000,nodes=output,samples=samples,time_deltas_us=deltas,
         tail_unobserved_us=end-stamp,raw_retained=False,performance_accepted=False)
 
@@ -109,7 +109,7 @@ def summarize(value,begin_us=None,end_us=None):
             'Observer attribution follows an exact function ScriptID in the retained observer session, including called helpers.',
             'wasm_url_hint is only a URL-scheme hint; unresolved_program is not proof of native or GPU work.',
             'Physics/WebGL function-name hints are not verified API bindings or proof of exclusive physics/GPU work.',
-            'Other JavaScript can include any frame in the owned Renderer, not only game logic.',
+            'Unclassified scripts may be JS or Wasm and can belong to any frame in the Renderer, not only game logic.',
             'CPU profiling is diagnostic overhead, never a performance acceptance window.'])
 
 

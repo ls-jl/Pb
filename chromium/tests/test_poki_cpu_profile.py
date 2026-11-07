@@ -41,11 +41,13 @@ class CPUProfileTests(unittest.TestCase):
             self.assertNotIn(private,text)
         rows=sample_rows(value)
         self.assertEqual([r['at_us'] for r in rows],[110,130,160,200,250])
-        self.assertEqual([r['kind'] for r in rows],['observer_chain','gc','unresolved_program','wasm_url_hint_chain','page_js'])
+        self.assertEqual([r['kind'] for r in rows],['observer_chain','gc','unresolved_program','wasm_url_hint_chain','script_unclassified'])
         self.assertEqual(value['tail_unobserved_us'],50)
         self.assertEqual(summarize(value,125,200)['by_kind'],dict(gc=1,unresolved_program=1,wasm_url_hint_chain=1))
         self.assertTrue(summarize(value)['observer_nodes_present'])
         self.assertFalse(value['performance_accepted'])
+        data=profile();data['nodes'][-1]['callFrame'].update(scriptId='0',functionName='')
+        self.assertEqual(sample_rows(sanitize(data,SESSION,100,'42'))[-1]['kind'],'unresolved_frame')
 
     def test_malformed_trees_clocks_samples_or_ids_are_not_repaired(self):
         for mutate in (
