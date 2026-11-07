@@ -25,6 +25,13 @@
   loop continues. They are explicitly short diagnostics, not60s performance
   or matched steady-state memory acceptance. Official game-frame rates now
   latch their sample indices before post-window collection.
+- The phase audit now resolves the current game's actual query-scope enum:
+  its two pure predicates admit numeric states2 through9 and classify10 and
+  above as death/dying. The old strict2 collector therefore excludes observed
+  flight3. This is predicate semantics, not a new performance pass. Existing
+  windows remain unchanged; future admission still needs original-object,
+  foreground/menu/pause and continuous60s validation. Undefined numeric states
+  must not be admitted merely because a predicate returns true for them.
 - The same live sampler now preserves observed tutorial completion only in
   its original App/root/runner/context. Fresh/invalid contexts stay unknown.
 - Frozen airborne/landing-aware guidance was exercised in `g13-current-air`
@@ -2219,3 +2226,67 @@ heap modules, no ADB forwards, and backlight sleep state4. Trial records confirm
 unchanged original user data and restoration of the qualified ordinary package.
 Y07 and Orange were not operated. Actual matched game performance and driver
 promotion remain pending; the optimization goal is still active.
+
+## Actual Query-Scope Phase Semantics
+
+This continuation made concrete progress on the known collector confound,
+without changing the engine, barriers, input thresholds, rendering quality,
+memory policy or default driver. Changes are scoped dev commits:
+`cd0e463` reports bounded member dependencies, `bbbd92b` binds explicit enum
+inputs, `ff84e29` inspects the retained query's lexical data binding, and
+`0078bb8` checks shadowing before accepting any similarly named global enum.
+
+Y02 query03 identified the missing member as `MoveState.IDLE`. Query04's
+global-object-only snapshot remained unsupported: the actual binding was not
+on window. These are preserved failed proofs, not successful gameplay windows.
+Query05 resolved the enum from the actual function's scope using CDP data
+descriptors. It first matched the retained method body hash to the original
+probe, never invoked either game query, and released the temporary remote
+object group in finally. Other scope bindings and function bodies remain
+ephemeral; the evidence contains only the admitted scalar metadata and hashes.
+
+The two method fingerprints remain:
+
+- `getIsAliveAndActive`:
+  `ed6d9873f46837adee9c9d05429c73f3dbe32dc1621487af14df7c8f833b8d23`.
+- `getIsDeathOrDying`:
+  `4238ec1fd6c21b6925f1bd4d4c6175a346e146e038e48e05757f7b6d3606d2d7`.
+
+With actual `MoveState.IDLE=1` and `MoveState.DYING=10`, the bounded AST proof
+returns active modes2 through9, death modes10 through64 and no overlap in its
+explicit integer test domain0 through64. This proves the predicates' semantics
+over that domain; it does not prove that every integer in the domain is a real
+defined state. Observed flight3 must no longer be called death/non-running
+solely for not equalling2. The old observation of a later return from10 also
+does not prove that a death-free window continued across it. No historical
+fragments are joined or retrospectively accepted.
+
+Private query result SHA256 values under `poki-phase-model-20261108`:
+
+| Probe | Result | Result SHA256 |
+| --- | --- | --- |
+| g29-query03 | Unsupported member identified | `1aa2c2d9913a0cb2ee3544eac58ff64b774c9f6236e563144871a754a37de174` |
+| g29-query04 | Global-only binding unavailable | `ff7dcbbe220ddb47a4428d66557d6f9b17e73e705d3a265fa77f8a07e094ea63` |
+| g29-query05 | Pure query semantics proved | `f9f22618795b8c0dafad9c3bf5d77a79989f8946c15d43819e605457f226f780` |
+
+All three reused current-source-qualified diagnostic and ordinary envelopes;
+no build, new package generation or release occurred. All returned owner
+resources, retained kernel-log continuity without a new fault, matched original
+user-data hashes, restored the ordinary package and returned Y02 to sleep.
+The final independent census has no owned browser/Weston/supervisor/installer,
+no browser GPU/heap modules, no forwards and backlight state4. Other devices
+were not operated.
+
+The final76 focused Poki tests pass, as do23 performance-check and five strict
+game-window tests. They cover descriptor-only enum reads, wrong method hashes,
+accessor shadowing, near-scope ordering, scope cleanup on exceptions, explicit
+constant types and source-body non-retention. `0078bb8`'s additional global
+shadowing branch is host-tested, not an additional device trial. Admission has
+not yet changed: this is not the25% FPS/20% P95 or same-state memory acceptance.
+
+Next bind the proved method/enum identity to the retained game observer, verify
+its continued liveness and foreground/menu/pause conditions, and report real
+phase mix rather than comparing a flight-heavy window to ground-only play.
+Keep undefined modes rejected. Then exercise the already-source-tested duck
+guidance in new, complete matched cohorts. Retain all earlier rejected windows
+and the ordinary g13 rollback; the goal remains active, not achieved or blocked.
