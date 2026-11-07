@@ -1,12 +1,14 @@
 """Exercise native allocator assembly/admission; never load a kernel module."""
 import copy
 import hashlib
+import io
 import itertools
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import tarfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -31,8 +33,7 @@ class AdmissionTests(unittest.TestCase):
         self.payload={policy.MODULE:b'host fixture; not a loadable kernel module',
             policy.MARKER:b'native-experiment-v1\n',
             policy.LICENSE_ROOT+'/BUILD-RECEIPT.json':b'host fixture receipt\n',
-            **{policy.LICENSE_ROOT+'/source/'+name:(PROJECT/(policy.SOURCE_ROOT+name)).read_bytes()
-               for name in policy.SOURCE_NAMES},
+            policy.SOURCE_ARCHIVE:policy.source_archive(),
             policy.LICENSE_ROOT+'/COPYING':b'host fixture copying\n',
             policy.LICENSE_ROOT+'/GPL-2.0':b'host fixture license\n'}
         pin.update(sha256=digest(self.payload[policy.MODULE]),
@@ -135,6 +136,17 @@ class AdmissionTests(unittest.TestCase):
             with self.subTest(key=key),self.assertRaises(ValueError):
                 policy.verify_assembly(SimpleNamespace(**dict(values,**{key:value})))
 
+    def test_source_archive_is_reproducible_and_preserves_original_names_and_bytes(self):
+        data=policy.source_archive();self.assertEqual(data,policy.source_archive())
+        with tarfile.open(fileobj=io.BytesIO(data),mode='r:gz') as archive:
+            self.assertEqual(archive.getnames(),list(policy.SOURCE_NAMES))
+            for entry in archive:
+                self.assertTrue(entry.isfile());self.assertEqual(entry.mode,0o644)
+                self.assertEqual((entry.uid,entry.gid,entry.mtime),(0,0,0))
+                original=(PROJECT/(policy.SOURCE_ROOT+entry.name)).read_bytes()
+                self.assertEqual(archive.extractfile(entry).read(),original)
+                self.assertEqual(self.manifest['gpu_system_heap_owner']['source_files'][entry.name],digest(original))
+
     def test_production_native_session_predicate_rejects_conflicts_under_sanitizers(self):
         header=PROJECT/'chromium/runtime/pen-system-heap-profile.h'
         source='#include "'+str(header)+'"\n#include <iostream>\nint main() {\n'+'''
@@ -172,7 +184,7 @@ class ReviewedInputs(unittest.TestCase):
                 release_accepted=False,helper_inputs=meta['sources'],launcher_inputs=dict(meta['sources'],gpu_system_heap_owner=meta),
                 files=[dict(path=n,sha256=d,bytes=(root/n).stat().st_size) for n,d in meta['files'].items()])
             self.assertEqual(policy.verify_runtime(root,manifest),{policy.MODULE})
-            self.assertEqual(len(meta['files']),10)
+            self.assertEqual(len(meta['files']),6)
             with self.assertRaisesRegex(ValueError,'existing'):policy.stage(root,inputs)
         self.assertEqual((build/'receipt.json').read_bytes(),receipt)
         self.assertEqual((build/'module/pen_system_heap.ko').read_bytes(),module)

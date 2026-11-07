@@ -1,11 +1,14 @@
 """Source-bound Y02 allocator experiment; never ordinary/public admission."""
 import hashlib
+import gzip
+import io
 import json
 from pathlib import Path
 import re
 import shutil
 import stat
 import subprocess
+import tarfile
 
 PROJECT=Path(__file__).resolve().parents[1]
 PROFILE='native-system-heap-experiment-v1'
@@ -16,6 +19,7 @@ KERNEL_REVISION='acdf68dc443a7c9a68be769abc6cf4d85617f283'
 CONFIG_SHA='be1316e388224bbdb7c44005e7fcacbee34949d98909f337a9149b7cde777076'
 SOURCE_ROOT='chromium/kernel-experiments/dma-heap/'
 SOURCE_NAMES=('Makefile','pen_heap_limits.h','pen_system_heap.c','README.md','UPSTREAM_NOTICE.txt')
+SOURCE_ARCHIVE=LICENSE_ROOT+'/SOURCE.tar.gz'
 LICENSES={'COPYING':'fb5a425bd3b3cd6071a3a9aff9909a859e7c1158d54d32e07658398cd67eb6a0',
     'LICENSES/preferred/GPL-2.0':'f6b78c087c3ebdf0f3c13415070dd480a3f35d8fc76f3d02180a407c1c812f79'}
 
@@ -45,16 +49,28 @@ def source_inputs(project=None):
     return {name:sha(project/name) for name in sorted(names)}
 
 
+def source_archive(project=None):
+    """Deliver preferred sources verbatim, outside the runtime include tree."""
+    project=Path(project or PROJECT);output=io.BytesIO()
+    with tarfile.open(fileobj=output,mode='w',format=tarfile.USTAR_FORMAT) as archive:
+        for name in SOURCE_NAMES:
+            data=(project/(SOURCE_ROOT+name)).read_bytes()
+            entry=tarfile.TarInfo(name);entry.size=len(data);entry.mode=0o644
+            archive.addfile(entry,io.BytesIO(data))
+    return gzip.compress(output.getvalue(),mtime=0)
+
+
 def descriptor(project=None):
     project=Path(project or PROJECT)
     pin=pins(project)
     files={MODULE:pin['sha256'],MARKER:hashlib.sha256(b'native-experiment-v1\n').hexdigest(),
         LICENSE_ROOT+'/BUILD-RECEIPT.json':pin['receipt_sha256'],
-        **{LICENSE_ROOT+'/source/'+name:sha(project/(SOURCE_ROOT+name)) for name in SOURCE_NAMES},
+        SOURCE_ARCHIVE:hashlib.sha256(source_archive(project)).hexdigest(),
         **{LICENSE_ROOT+'/'+Path(name).name:digest for name,digest in LICENSES.items()}}
     return dict(kind=PROFILE,normal_package_allowed=False,public_release_accepted=False,
         target=dict(board=pin['board'],boot_sha256=pin['boot'],kernel='5.10.160',machine='aarch64'),
-        kernel_revision=KERNEL_REVISION,module_note_sha256=pin['note_sha256'],sources=source_inputs(project),files=files)
+        kernel_revision=KERNEL_REVISION,module_note_sha256=pin['note_sha256'],sources=source_inputs(project),
+        source_files={name:sha(project/(SOURCE_ROOT+name)) for name in SOURCE_NAMES},files=files)
 
 
 def verify_assembly(args):
@@ -99,12 +115,13 @@ def stage(root,inputs):
     require(candidate(inputs['build'])==inputs,'build inputs changed before staging')
     root=Path(root);meta=inputs['descriptor'];build=Path(inputs['build']);kernel=Path(inputs['kernel'])
     payload={MODULE:build/'module/pen_system_heap.ko',LICENSE_ROOT+'/BUILD-RECEIPT.json':build/'receipt.json',
-        **{LICENSE_ROOT+'/source/'+name:PROJECT/(SOURCE_ROOT+name) for name in SOURCE_NAMES},
         **{LICENSE_ROOT+'/'+Path(name).name:kernel/name for name in LICENSES}}
     require(not (root/MARKER).exists() and not (root/MARKER).is_symlink(),'existing owner marker')
+    require(not (root/SOURCE_ARCHIVE).exists() and not (root/SOURCE_ARCHIVE).is_symlink(),'existing source archive')
     for name,source in payload.items():
         output=root/name;require(not output.exists() and not output.is_symlink(),'existing staging payload '+name)
         output.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(source,output);output.chmod(0o644)
+    (root/SOURCE_ARCHIVE).write_bytes(source_archive());(root/SOURCE_ARCHIVE).chmod(0o644)
     (root/MARKER).write_text('native-experiment-v1\n');(root/MARKER).chmod(0o644)
     for name,digest in meta['files'].items():require(sha(root/name)==digest,'staged file changed '+name)
 
