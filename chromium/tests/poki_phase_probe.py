@@ -112,9 +112,20 @@ return runner?Object.getOwnPropertyDescriptor(Object.getPrototypeOf(runner),'get
         if not scope_list:return {}
         scopes=properties(scope_list).get('result',[])
         if len(scopes)>16:return {}
-        for item in scopes:
-            if not re.fullmatch(r'[0-9]{1,2}',item.get('name','')):continue
+        indexed=[item for item in scopes if re.fullmatch(r'[0-9]{1,2}',item.get('name',''))]
+        if len({int(item['name']) for item in indexed})!=len(indexed):return {}
+        for item in sorted(indexed,key=lambda row:int(row['name'])):
             scope=item.get('value',{});scope_id=scope.get('objectId')
+            if scope.get('description')=='Global':
+                # Only after checking nearer lexical scopes, read the single
+                # global data binding without enumerating global properties.
+                reply=client.call('Runtime.callFunctionOn',dict(objectId=function,
+                    functionDeclaration="function(){return Object.getOwnPropertyDescriptor(globalThis,'MoveState')?.value}",
+                    objectGroup=group,silent=True))
+                enum=reply.get('result',{})
+                if reply.get('exceptionDetails') or enum.get('type') not in ('object','function') or not enum.get('objectId'):
+                    return {}
+                return constants(enum['objectId'])
             if not scope_id or not re.match(r'^(Closure|Script|Block|Module|Local)(\b| )',scope.get('description','')):
                 continue
             reply=properties(scope_id)
@@ -140,10 +151,11 @@ def capture_phase_probe(client,unique_context):
     sources=raw.pop('sources',None);constants=raw.pop('constants',{})
     # Raw bodies exist only for parser stdin, never in evidence or errors.
     proof=prove_predicates(sources,constants)
-    if not constants and (proof.get('unsupported_member') or {}).get('root')=='MoveState':
+    if proof.get('constants') or (proof.get('unsupported_member') or {}).get('root')=='MoveState':
+        # A similarly named window enum may be shadowed in the actual query.
+        # Never use it as proof without resolving the retained function's scope.
         constants=scoped_move_constants(client,unique_context,
             proof['fingerprints']['getIsAliveAndActive'])
-        if constants:
-            proof=prove_predicates(sources,constants)
-            raw['enum_source']='retained_query_scope_data_descriptors'
+        proof=prove_predicates(sources,constants)
+        raw['enum_source']='retained_query_scope_data_descriptors' if constants else 'unresolved'
     return dict(proof=proof,observation=raw,limits='Pure getter semantics only; no automatic window admission.')

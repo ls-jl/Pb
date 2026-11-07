@@ -2,6 +2,7 @@ import json
 import hashlib
 import subprocess
 import unittest
+from unittest.mock import patch
 
 from poki_phase_probe import READ_PHASE_QUERY,capture_phase_probe,prove_predicates,scoped_move_constants
 
@@ -97,7 +98,7 @@ assert.deepEqual(eval(SOURCE).constants,{});
             def call(self,name,params):
                 calls.append((name,params))
                 return dict(result=dict(value=dict(sources=dict(
-                    getIsAliveAndActive='function(){return this._moveState>MoveState.IDLE}',
+                    getIsAliveAndActive='function(){return this._moveState>1}',
                     getIsDeathOrDying='function(){return false}'),
                     constants={'MoveState.IDLE':1},mode=2,frame=10)))
         value=capture_phase_probe(Client(),'original-context')
@@ -110,16 +111,19 @@ assert.deepEqual(eval(SOURCE).constants,{});
         body='function(){return this._moveState>MoveState.IDLE}'
         digest=hashlib.sha256(body.encode()).hexdigest()
         class Client:
-            def __init__(self,body=body,shadow=False):self.calls=[];self.body=body;self.shadow=shadow
+            def __init__(self,body=body,shadow=False,global_enum=False):
+                self.calls=[];self.body=body;self.shadow=shadow;self.global_enum=global_enum
             def call(self,name,params):
                 self.calls.append((name,params))
                 if name=='Runtime.evaluate':return dict(result=dict(type='function',objectId='fn'))
-                if name=='Runtime.callFunctionOn':return dict(result=dict(value=self.body))
+                if name=='Runtime.callFunctionOn':
+                    return dict(result=dict(value=self.body)) if 'Function.prototype' in params['functionDeclaration'] else \
+                        dict(result=dict(type='object',objectId='enum'))
                 if name=='Runtime.releaseObjectGroup':return {}
                 objects={
                     'fn':dict(internalProperties=[dict(name='[[Scopes]]',value=dict(objectId='list'))]),
-                    'list':dict(result=[dict(name='0',value=dict(objectId='closure',description='Closure (runner)')),
-                                       dict(name='1',value=dict(objectId='global',description='Global'))]),
+                    'list':dict(result=[dict(name='1',value=dict(objectId='global',description='Global')),
+                                       dict(name='0',value=dict(objectId='closure',description='Closure (runner)'))]),
                     'closure':dict(result=[dict(name='MoveState',**(
                         dict(get=dict(objectId='accessor')) if self.shadow else
                         dict(value=dict(type='object',objectId='enum')))),
@@ -127,9 +131,11 @@ assert.deepEqual(eval(SOURCE).constants,{});
                     'enum':dict(result=[dict(name='IDLE',value=dict(type='number',value=1)),
                         dict(name='DYING',value=dict(type='number',value=10)),
                         dict(name='BAD',get=dict(objectId='accessor'))])}
+                if self.global_enum and params['objectId']=='closure':return dict(result=[])
                 return objects[params['objectId']]
         for client,expected in [(Client(),{'MoveState.IDLE':1,'MoveState.DYING':10}),
-                                (Client(body='function(){return false}'),{}),(Client(shadow=True),{})]:
+                                (Client(body='function(){return false}'),{}),(Client(shadow=True),{}),
+                                (Client(global_enum=True),{'MoveState.IDLE':1,'MoveState.DYING':10})]:
             with self.subTest(body=client.body,shadow=client.shadow):
                 value=scoped_move_constants(client,'original',digest)
                 self.assertEqual(value,expected);self.assertNotIn('PRIVATE',str(value))
@@ -146,6 +152,19 @@ assert.deepEqual(eval(SOURCE).constants,{});
                 return {}
         with self.assertRaises(RuntimeError):scoped_move_constants(Client(),'original','0'*64)
         self.assertEqual(calls,['Runtime.evaluate','Runtime.releaseObjectGroup'])
+
+    def test_capture_does_not_trust_a_shadowed_global_enum(self):
+        class Client:
+            def call(self,name,params):
+                return dict(result=dict(value=dict(sources=dict(
+                    getIsAliveAndActive='function(){return this._moveState>MoveState.IDLE}',
+                    getIsDeathOrDying='function(){return this._moveState>=MoveState.DYING}'),
+                    constants={'MoveState.IDLE':5,'MoveState.DYING':12},mode=2,frame=10)))
+        for bindings in [{'MoveState.IDLE':1,'MoveState.DYING':10},{}]:
+            with self.subTest(bindings=bindings),patch('poki_phase_probe.scoped_move_constants',return_value=bindings):
+                value=capture_phase_probe(Client(),'original')
+                if bindings:self.assertIn(2,value['proof']['active_modes'])
+                else:self.assertEqual(value['proof']['status'],'unsupported')
 
 
 if __name__=='__main__':unittest.main()
