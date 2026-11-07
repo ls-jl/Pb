@@ -82,7 +82,7 @@ class BoundPhaseTests(unittest.TestCase):
             renderer_processes={'42':'900'},target_id='target',context_unique_id='original')
         window=GameExperimentWindow(owner);rows=[]
         for at in range(61):
-            row=dict(self.scene(3 if 15<=at<25 else 2),at=at,frame=at*30)
+            row=dict(self.scene(3 if 15<=at<25 else 2),at=at,frame=at*30,device_observed_ms=at*1000)
             rows.append(row);window.observe(dict(owner=owner,at=at,visible=True,phase='active',
                 game_context_alive=True,tutorial_active=False,running=model.classify(row)['active']))
         rows.append(dict(self.scene(10),at=80,frame=99999))
@@ -95,6 +95,29 @@ class BoundPhaseTests(unittest.TestCase):
             summarize_game_updates(rows,0,60,window,phase_model=BoundPokiPhase('c'*32,'original','b'*32,self.proof))
         rows[20]['ui'][0]['active']=True
         with self.assertRaises(AssertionError):summarize_game_updates(rows,0,60,window,phase_model=model)
+
+    def test_game_clock_never_falls_back_to_host_clock_or_certifies_a_short_device_span(self):
+        model=self.model()
+        for scene in ({},{'observedTime':None},{'device_observed_ms':-1},{'observedTime':True},
+                      {'observedTime':1000,'device_observed_ms':2000}):
+            with self.assertRaises(ValueError):model.observation_seconds(scene)
+        self.assertEqual(model.observation_seconds({'observedTime':1500}),1.5)
+        owner=dict(session='a'*32,browser_pid=20,browser_birth='30',renderer='Mali-G52',geometry=(936,280,270),
+            engine_sha256='a'*64,driver_sha256='b'*64,context_generation=1,renderer_processes={'42':'900'},
+            target_id='target',context_unique_id='original')
+        for span,host_clock in ((59.9,True),(60.2,False)):
+            window=GameExperimentWindow(owner);rows=[]
+            for at in range(61):
+                row=dict(self.scene(),at=at,frame=at*30,device_observed_ms=500000+at*span/60*1000)
+                rows.append(row);clock=at if host_clock else model.observation_seconds(row)
+                window.observe(dict(owner=owner,at=clock,visible=True,phase='active',
+                    game_context_alive=True,tutorial_active=False,running=True))
+            if host_clock:
+                with self.assertRaises(AssertionError):summarize_game_updates(rows,0,60,window,phase_model=model)
+            else:
+                result=summarize_game_updates(rows,0,60,window,phase_model=model)
+                self.assertAlmostEqual(result['seconds'],60.2);self.assertEqual(result['host_request_seconds'],60)
+                self.assertEqual(result['clock'],'game_performance_now')
 
     def test_binding_checks_both_queries_and_failed_second_enum_never_sets_model(self):
         class Client:

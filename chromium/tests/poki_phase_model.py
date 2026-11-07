@@ -59,7 +59,14 @@ class BoundPokiPhase:
     def metadata(self):
         return dict(session=self.session,context_unique_id=self.unique_context,binding=self.binding,
             observed_modes=dict(self.labels),proof=copy.deepcopy(self.proof),
-            limits='Predicate/enum identities are bracketed; no claim of atomic scope inspection between samples.')
+            limits='Original query references and retained enum values are checked per sample; lexical scopes are inspected at initial bind only.')
+
+    def observation_seconds(self,scene):
+        clocks=[scene[key] for key in ('observedTime','device_observed_ms') if key in scene]
+        if not clocks or any(type(value) not in (int,float) or not math.isfinite(value) or value<0 for value in clocks) or \
+                any(value!=clocks[0] for value in clocks):
+            raise ValueError('Missing or inconsistent original game clock')
+        return clocks[0]/1000
 
 
 def bind_sampler_phase(sampler,session):

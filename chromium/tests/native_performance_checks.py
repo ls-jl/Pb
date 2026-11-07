@@ -89,7 +89,7 @@ def summarize_game_updates(samples, first_index, last_index, window, *, phase_mo
     assert isinstance(window,GameExperimentWindow) and window.result()['accepted'], 'No complete game window'
     assert type(first_index) is int and type(last_index) is int and 0<=first_index<last_index<len(samples)
     rows=samples[first_index:last_index+1]
-    phases=[]
+    phases=[];clocks=[]
     if phase_model is not None:
         from poki_phase_model import BoundPokiPhase
         assert isinstance(phase_model,BoundPokiPhase)
@@ -102,17 +102,20 @@ def summarize_game_updates(samples, first_index, last_index, window, *, phase_mo
         else:
             phase=phase_model.classify(row);assert phase['active']
             phases.append(phase['phase'])
+        clocks.append(row['at'] if phase_model is None else phase_model.observation_seconds(row))
         if index:
             assert row['at']>rows[index-1]['at'] and row['frame']>=rows[index-1]['frame']
-    duration=rows[-1]['at']-rows[0]['at']
+            assert clocks[index]>clocks[index-1]
+    duration=clocks[-1]-clocks[0]
     assert duration>=60 and math.isclose(duration,window.result()['active_seconds'],rel_tol=0,abs_tol=1e-6)
     frames=rows[-1]['frame']-rows[0]['frame']
     result=dict(first_sample_index=first_index,last_sample_index=last_index,seconds=duration,
         first_frame=rows[0]['frame'],last_frame=rows[-1]['frame'],updates=frames,updates_per_second=frames/duration)
     if phases:
+        result.update(clock='game_performance_now',host_request_seconds=rows[-1]['at']-rows[0]['at'])
         seconds={name:0 for name in ('running','flight')};updates=dict(seconds);transition_seconds=0
         for index in range(1,len(rows)):
-            delta=rows[index]['at']-rows[index-1]['at']
+            delta=clocks[index]-clocks[index-1]
             if phases[index]!=phases[index-1]:transition_seconds+=delta
             else:
                 seconds[phases[index]]+=delta
