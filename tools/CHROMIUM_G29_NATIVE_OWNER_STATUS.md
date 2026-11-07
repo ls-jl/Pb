@@ -88,3 +88,48 @@ Fresh GPU helper receipts, complete runtime/source-bound package validation,
 Y02 native loading/unloading, ordinary-package restoration, and valid matched
 real-game performance/memory windows remain pending. g13 stays the ordinary
 default; the performance goal is not achieved.
+
+## First Integrated Y02 Trial
+
+Fresh g13 and native-allocator g29 runtimes passed patch/overlay, ARM64 ABI,
+dependency-closure and source-bound package checks, using the unchanged
+`741085d156f1...` engine. Ordinary restoration was prepared before device
+mutation. No other device was operated.
+
+The g29 attempt failed **before browser creation**, so it produced no valid
+performance window. It did expose real lifecycle differences absent from the
+earlier host fixture:
+
+- Firmware changes the owned heap node to `root:root 0660`. The owner required
+  0600, failed its probe and then refused removal for the same reason. The
+  retained journal identified the exact loaded allocator; GPU modules never
+  entered the active set.
+- After a proven zero-reference, zero-charge ordinary unload, devtmpfs also
+  removed the empty `/dev/dma_heap` parent. Treating that absence as a removal
+  failure would likewise prevent a successful completion receipt.
+
+The trial's module was recovered with ordinary `rmmod`, after checking its
+retained owner session, boot, module inode, build note, zero references/charge,
+and absence of consumers. No forced unload, permission change or journal rewrite
+was used. The failed isolated evidence was exported, only that trial's data and
+helpers were retired, and the original user-data hashes matched. Boot identity
+and taint stayed unchanged. This recovery is not full kernel fault-continuity
+or driver/performance acceptance.
+
+The source fix accepts only 0600 or the measured root-group 0660 mode; it now
+also compares node UID/GID as part of identity. World-accessible modes and group
+changes still reject removal. A parent already retired by devtmpfs is accepted
+only as absent; a remaining parent must still match the recorded inode before
+an ordinary empty-directory removal.
+
+Four additional actual-adapter scenarios cover hotplug mode transition,
+devtmpfs parent removal, world-writable mode and group change. Three regressions
+were reproduced against the preceding implementation; all 23 scenarios pass
+under ASan/UBSan after the fix. The private trial actor now refuses to replace
+an installed recovery package while any owned module remains, and preserves
+startup evidence even when no first-frame session was established.
+
+Detailed private build/trial/recovery evidence is under
+`/srv/chromium-build/chromium-pen/acceptance/poki-native-owner-20261108/`.
+The corrected source still needs its fresh native-owner trial and matched
+real-game performance/memory windows. g13 remains the default.

@@ -358,8 +358,10 @@ class SystemHeapOperations final : public ResourceOperations<1> {
     if(syscall(SYS_delete_module,module_->name,O_NONBLOCK) || !absent(Module()) || !absent(kMisc) || !absent(kNode))return false;
     if(parentSeen_) {
       struct stat now;
-      if(lstat("/dev/dma_heap",&now) || now.st_dev!=parent_.st_dev || now.st_ino!=parent_.st_ino ||
-          !S_ISDIR(now.st_mode) || rmdir("/dev/dma_heap"))return false;
+      if(!lstat("/dev/dma_heap",&now)) {
+        if(now.st_dev!=parent_.st_dev || now.st_ino!=parent_.st_ino ||
+            !S_ISDIR(now.st_mode) || rmdir("/dev/dma_heap"))return false;
+      } else if(errno!=ENOENT)return false;  // devtmpfs can retire the empty parent itself.
     }
     std::fprintf(stderr,"Pen system heap: released owned allocator\n");return true;
   }
@@ -383,12 +385,16 @@ class SystemHeapOperations final : public ResourceOperations<1> {
   bool ValidNode(const struct stat& node) const {
     const auto dev=text(std::string(kMisc)+"/dev");const auto colon=dev.find(':');
     unsigned long long majorValue=0,minorValue=0;
-    return S_ISCHR(node.st_mode) && !(node.st_mode&0077) && (node.st_uid==0 || node.st_uid==geteuid()) &&
+    const auto mode=node.st_mode&07777;
+    // Measured Y02 hotplug changes the owned node from 0600 to root:root 0660.
+    return S_ISCHR(node.st_mode) && (mode==0600 || (mode==0660 && node.st_gid==0)) &&
+        (node.st_uid==0 || node.st_uid==geteuid()) &&
         colon!=std::string::npos && decimal(dev.substr(0,colon),majorValue) && decimal(dev.substr(colon+1),minorValue) &&
         majorValue<=4095 && minorValue<=1048575 && node.st_rdev==makedev(majorValue,minorValue);
   }
   static bool SameNode(const struct stat& a,const struct stat& b) {
-    return S_ISCHR(a.st_mode) && a.st_dev==b.st_dev && a.st_ino==b.st_ino && a.st_rdev==b.st_rdev;
+    return S_ISCHR(a.st_mode) && a.st_dev==b.st_dev && a.st_ino==b.st_ino && a.st_rdev==b.st_rdev &&
+        a.st_uid==b.st_uid && a.st_gid==b.st_gid;
   }
   bool NodeMatches() const {
     struct stat now;

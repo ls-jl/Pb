@@ -15,6 +15,8 @@ static std::set<int> pins;
 static unsigned extraRefs=0,releaseAfterReads=0,loads=0,removes=0;
 static unsigned long long allocated=0;
 static bool rejectLoad=false,unknownLoad=false,failJournal=false,denyPin=false;
+static bool mdevMode=false,devtmpfsParent=false;
+static gid_t nodeGroup=0;
 static std::string mapped(const char* path) {
   if(fixture.empty())return path;
   const std::string value=path;
@@ -49,6 +51,7 @@ extern "C" int __wrap_open(const char* path,int flags,...) {
     extraRefs=0;counters();
   }
   if(!fixture.empty() && value==fixture+"/dev/dma_heap/system" && denyPin) {errno=EACCES;return -1;}
+  if(!fixture.empty() && value==fixture+"/dev/dma_heap/system" && mdevMode)assert(!chmod(value.c_str(),0660));
   int fd=__real_open(value.c_str(),flags,mode);
   if(fd>=0 && !fixture.empty() && value==fixture+"/dev/dma_heap/system") {pins.insert(fd);counters();}
   return fd;
@@ -60,6 +63,7 @@ extern "C" int __wrap_openat(int directory,const char* path,int flags,...) {
 }
 static void character(struct stat* value) {
   value->st_mode=(value->st_mode&0777)|S_IFCHR;value->st_rdev=makedev(10,241);
+  value->st_gid=nodeGroup;
 }
 extern "C" int __wrap_lstat(const char* path,struct stat* value) {
   auto name=mapped(path);int result=__real_lstat(name.c_str(),value);
@@ -91,7 +95,9 @@ extern "C" long __wrap_syscall(long number,...) {
   assert(pins.empty() && !extraRefs && !allocated);++removes;
   fs::remove_all(fixture+"/sys/module/pen_system_heap");
   fs::remove_all(fixture+"/sys/class/misc/pen-system-heap");
-  fs::remove(fixture+"/dev/dma_heap/system");return 0;
+  fs::remove(fixture+"/dev/dma_heap/system");
+  if(devtmpfsParent)assert(fs::remove(fixture+"/dev/dma_heap"));
+  return 0;
 }
 namespace {
 struct SystemHeapTestPeer {
@@ -141,8 +147,10 @@ int main(int argc,char** argv) {
     if(mode=="foreign")fs::create_directories(fixture+"/dev/dma_heap");
     if(mode=="hash")put(payload,"changed-module");
     rejectLoad=mode=="reject";unknownLoad=mode=="unknown";failJournal=mode=="journal";denyPin=mode=="probe";
+    mdevMode=mode=="mdev";devtmpfsParent=mode=="devtmpfs";
     const auto start=owner.Start();
-    if(mode=="normal" || mode=="busy" || mode=="wait" || mode=="node" || mode=="boot") {
+    if(mode=="normal" || mode=="busy" || mode=="wait" || mode=="node" || mode=="boot" ||
+        mode=="mdev" || mode=="devtmpfs" || mode=="unsafe-mode" || mode=="node-group") {
       assert(start==Profile::Gpu && loads==1 && pins.size()==1 && owner.state().count()==1);
       if(mode=="busy") {
         extraRefs=1;allocated=4096;counters();assert(!owner.Stop(false) && !removes && pins.size()==1);
@@ -157,6 +165,14 @@ int main(int argc,char** argv) {
       if(mode=="boot") {
         put(fixture+"/boot","aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\n");assert(!owner.Stop(false) && !removes);
         put(fixture+"/boot",boot+"\n");
+      }
+      if(mode=="unsafe-mode") {
+        assert(!chmod((fixture+"/dev/dma_heap/system").c_str(),0666));
+        assert(!owner.Stop(false) && !removes);
+        assert(!chmod((fixture+"/dev/dma_heap/system").c_str(),0600));
+      }
+      if(mode=="node-group") {
+        nodeGroup=999;assert(!owner.Stop(false) && !removes);nodeGroup=0;
       }
       if(mode=="wait") {extraRefs=1;counters();releaseAfterReads=2;}
       assert(owner.Stop(false) && removes==1 && pins.empty());
