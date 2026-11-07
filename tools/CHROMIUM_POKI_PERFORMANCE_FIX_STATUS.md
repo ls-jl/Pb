@@ -1734,3 +1734,115 @@ conservative barriers, quality, resolution, refresh, JIT, isolation and memory
 policy remain unchanged. Active texture/pixel correctness, complete repeated
 60s comparisons, same-state whole-owned memory and other-web/WebGL regression
 gates remain open. The goal is still active, not complete or blocked.
+
+## Native-Owner Actual Game Sampling, 2026-11-08
+
+The source-qualified v3 envelopes documented in
+`CHROMIUM_G29_NATIVE_OWNER_STATUS.md` were reused without an engine build, new
+application version or driver-default change. Only Y02 was operated. g29 used
+the production nested allocator owner, not an external heap lease. Both
+cohorts retained the same engine, conservative barrier, resolution, refresh,
+JIT, isolation and baseline memory policy.
+
+### Controller And Measurement Boundaries
+
+The earlier failure evidence showed a completed lane change followed by an
+unnecessary fixed 550ms controller delay. Commit `1e8bee2` permits the next
+physical lane command only after the measured destination and completed
+lane-change state agree; intermediate, airborne/ducking and out-of-bounds
+cases still reject. All41 focused Poki sampler/guidance tests and the five
+strict game-window tests pass. This is a test-driver correction, not a claim
+that browser input or game rendering was sped up.
+
+`ack-chain01` reached only the initial game Home screen; no running window was
+accepted. The private controller then gained actual Home/start handling and
+retained the original App/runner/canvas observer through menu navigation.
+`ack-chain02` and `ack-chain03` differ in pre-control resource handling: chain03
+records the initial non-window memory snapshot while still in Home, rather
+than stopping control after Go. That reused record is explicitly labelled and
+is never a timed-window edge; the existing worker still takes fresh running
+start samples. Chain03 g13/g29 frozen controller/source inventories match.
+
+The native owner and MiniApp host are now sampled separately from the browser
+family. Their PID births must also remain stable. Host memory is not assumed
+to belong exclusively to Chromium, and allocator charge is never added to PSS
+as though it were a disjoint allocation category.
+
+### Actual Observations, Not A Promotion Comparison
+
+| Cohort / attempt | Observed eligible running time | Game update rate | KMS rate | KMS P95 | Complete60s |
+| --- | ---: | ---: | ---: | ---: | --- |
+| g29 chain02 / 1 | 60.084s | 22.585/s | 22.625/s | 83.959ms | Yes |
+| g29 chain02 / 2 | 39.512s | 28.371/s | 28.378/s | 67.185ms | No |
+| g13 chain03 / 1 | 37.485s | 11.978/s | 12.219/s | 134.442ms | No |
+| g13 chain03 / 2 | 29.669s | 16.313/s | 16.356/s | 84.011ms | No |
+| g13 chain03 / 3 | 5.500s | 14.363/s | 14.198/s | 100.811ms | No |
+| g29 chain03 / 1 | 21.713s | 15.014/s | 15.698/s | 117.592ms | No |
+
+The complete chain02 window has stable core/extra-owner identities and live
+normal-running evidence, with over720m of distance progress. Its first valid
+minute is real progress over the earlier partial-only trials, but the matched
+chain03 driver pair has **zero** accepted minutes. The short chain02 third
+attempt has no eligible window; it is also retained in the report. No short
+fragments are stitched, no failed/slow samples are silently removed, and no
+FPS/P95 gain percentage is claimed from this table. The much slower repeat
+g29 cold sample is deliberately retained; g29 is not uniformly fast here.
+
+Every post-window memory observation was outside the verified normal-running
+state. None is an accepted same-state endpoint or peak. Early running
+owner-inclusive PSS+SwapPss was about542.84MiB for chain03 g13 and523.19MiB for
+chain03 g29, with separately observed MiniApp host values around340MiB.
+Available memory was about100--105MiB. These are bounded observations at
+different procedural positions, not a memory pass, leak attribution or proof
+that pressure caused a particular slow frame.
+
+The recorded native GL extension lists have no g13-only entries: g29 adds
+`GL_EXT_clear_texture`, `GL_EXT_polygon_offset_clamp` and one EGL extension.
+This does not support blaming a lost underlying compressed-texture capability,
+but does not prove identical WebGL asset selection or texture correctness.
+The existing per-Profile shader-cache integration remains in place; it was
+not newly disabled or replaced for this experiment.
+
+### Physical Input And Remaining Attribution
+
+All94 issued directional swipes match complete trusted original-canvas
+contacts, with the final MOVE and UP coordinates agreeing. Up/down/left/right
+are all covered, with no sampler overflow, invalid contact or CANCEL. DOM
+dispatch ages are not input-to-photon. Normal-frame P95 varies by round; for
+example chain03 g13 has about159ms in its first eligible section and74ms in
+its second. The mixed tutorial/loading first g13 round also contains a
+1.344s dispatch-age tail, which must not be advertised as steady-state latency.
+Same-App-frame contacts remain recorded and are not by themselves evidence of
+a lost input or its cause. Game acknowledgement and route planning are separate
+from native final-motion delivery.
+
+The later g29 run stopped after one failed attempt because its ordinary
+Home/start route was not verified. The collector had not retained the final
+menu snapshot, so the exact cause is unknown, not a demonstrated game or GPU
+failure. Before any next attempt, the private chain04 controller now retains
+bounded matched/timeout menu snapshots, accommodates slow menu transitions,
+and closes every observer even if an earlier close fails. Two host tests of
+those actual controller functions pass. These chain04 changes are not yet
+hardware-validated and do not alter the60s gate.
+
+Next inspect the remaining route/landing failure evidence and collect any
+missing live collider/menu metadata outside performance windows before another
+bounded pair; do not blindly repeat the unchanged failing chain03 procedure.
+Clean repeated same-state gameplay, late active memory edges, real-game pixel
+correctness and the original promotion/regression thresholds remain pending.
+
+### Evidence And Cleanup
+
+The private `poki-native-owner-20261108/actual-game-ack-summary.json` has SHA256
+`59e5e9e88ce7009e5349857497a8c9312823fbc6004a585fd1b450bb66b64c79`.
+It verifies frozen controller copies, matching chain03 sources, all final
+contacts, and distinct complete/partial windows. Its gain percentages remain
+null and memory acceptance remains false.
+
+Every trial returned owned processes, modules, planes and forwards, matched
+original user-data hashes, passed native ownership/kernel continuity checks
+with no new kernel faults, and restored the qualified ordinary g13 package.
+Y02 was verified asleep after the final restore. The bounded Chromium log
+scan did not find the covered context-loss/GPU-crash/OOM patterns; this is not
+an exhaustive rendering proof. Y07/Orange remained untouched. No main merge,
+push, release, ordinary-driver promotion or goal completion occurred.
