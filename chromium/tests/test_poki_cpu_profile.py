@@ -49,6 +49,20 @@ class CPUProfileTests(unittest.TestCase):
         data=profile();data['nodes'][-1]['callFrame'].update(scriptId='0',functionName='')
         self.assertEqual(sample_rows(sanitize(data,SESSION,100,'42'))[-1]['kind'],'unresolved_frame')
 
+    def test_signed_inspector_script_ids_remain_unresolved_and_protocol_double_clocks_stay_exact(self):
+        for script in ('-1','-2',str(-2**31),'0'):
+            data=profile();data['nodes'][-1]['callFrame'].update(scriptId=script,functionName='')
+            data.update(startTime=100.0,endTime=300.0)
+            value=sanitize(data,SESSION,100,'42')
+            self.assertIs(type(value['start_us']),int)
+            self.assertEqual(sample_rows(value)[-1]['kind'],'unresolved_frame')
+        for script in ('-0','+1','1.0',str(-2**31-1),str(2**31)):
+            data=profile();data['nodes'][-1]['callFrame']['scriptId']=script
+            with self.assertRaises(AssertionError):sanitize(data,SESSION,100,'42')
+        for stamp in (True,float('nan'),100.5):
+            data=profile();data['startTime']=stamp
+            with self.assertRaises(AssertionError):sanitize(data,SESSION,100,'42')
+
     def test_malformed_trees_clocks_samples_or_ids_are_not_repaired(self):
         for mutate in (
             lambda p:p.update(timeDeltas=[1]),lambda p:p.update(timeDeltas=[10,20,-1,40,50]),

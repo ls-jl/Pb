@@ -2,6 +2,7 @@
 from collections import Counter
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -18,6 +19,13 @@ PHYSICS_NAMES=frozenset(('stepSimulation','_emscripten_bind_btDiscreteDynamicsWo
 def integer(value,low=0):
     assert type(value) is int and low<=value<=2**63-1
     return value
+
+
+def protocol_us(value):
+    # V8's inspector serializes its integral microsecond clock as a protocol
+    # double. Preserve the integer value, not a guessed/clamped timestamp.
+    assert type(value) in (int,float) and math.isfinite(value) and value==int(value)
+    return integer(int(value))
 
 
 def observer_script(client,object_id):
@@ -39,7 +47,8 @@ def sanitize(profile,session,renderer_pid,observer_id):
     integer(renderer_pid,2)
     assert type(observer_id) is str and re.fullmatch('[1-9][0-9]{0,15}',observer_id)
     assert type(profile) is dict
-    start=integer(profile.get('startTime'));end=integer(profile.get('endTime'),start+1)
+    start=protocol_us(profile.get('startTime'));end=protocol_us(profile.get('endTime'))
+    assert start<end
     assert end-start<=35_000_000,'CPU profile exceeded the short diagnostic budget'
     nodes=profile.get('nodes');samples=profile.get('samples');deltas=profile.get('timeDeltas')
     assert type(nodes) is list and 0<len(nodes)<=50000
@@ -51,10 +60,12 @@ def sanitize(profile,session,renderer_pid,observer_id):
         frame=node.get('callFrame');assert type(frame) is dict
         name,url,script=(frame.get(k) for k in ('functionName','url','scriptId'))
         assert type(name) is type(url) is type(script) is str and len(name)<=4096 and len(url)<=8192
-        assert re.fullmatch('[0-9]{1,16}',script)
+        # CpuProfileNode::GetScriptId is an int and the inspector uses
+        # String16::fromInteger, including nonpositive unresolved/native IDs.
+        assert re.fullmatch(r'(?:0|[1-9][0-9]{0,9}|-[1-9][0-9]{0,9})',script) and -2**31<=int(script)<2**31
         line=integer(frame.get('lineNumber'),-1);column=integer(frame.get('columnNumber'),-1)
         hint='physics_name_hint' if name in PHYSICS_NAMES else 'webgl_api_name_hint' if name in WEBGL_NAMES else \
-            'wasm_url_hint' if url.startswith('wasm://') else 'unresolved_frame' if script=='0' else 'script_unclassified'
+            'wasm_url_hint' if url.startswith('wasm://') else 'unresolved_frame' if int(script)<=0 else 'script_unclassified'
         kind='observer' if script==observer_id else SPECIAL.get(name,hint)
         # No URL, source text, arbitrary frame name or line table is persisted.
         # Hashes distinguish nodes in this capture, not stable user identities.
