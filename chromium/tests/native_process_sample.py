@@ -8,11 +8,17 @@ from collect_gpu_scope import classify
 MEMORY_FIELDS=('Pss','Rss','Swap','SwapPss','Pss_Anon','Pss_File','Pss_Shmem',
     'Private_Clean','Private_Dirty','Anonymous')
 
-def stat_identity(raw):
+def stat_identity(raw,*,fault_counters=False):
+    assert type(fault_counters) is bool,'Invalid process fault-counter mode'
     assert ')' in raw,'Missing process identity'
     fields=raw[raw.rfind(')')+2:].split()
     assert len(fields)>=20 and fields[19].isdecimal(),'Malformed process identity'
-    return {'state':fields[0],'birth':fields[19],'ticks':int(fields[11])+int(fields[12])}
+    result={'state':fields[0],'birth':fields[19],'ticks':int(fields[11])+int(fields[12])}
+    if fault_counters:
+        # The list starts at stat field 3; use process fields 10/12, not child faults.
+        assert fields[7].isdecimal() and fields[9].isdecimal(),'Missing process fault counters'
+        result.update(minor_faults=int(fields[7]),major_faults=int(fields[9]))
+    return result
 
 
 def device_fd_present(shell, pid, birth, node):
@@ -43,7 +49,8 @@ printf 'PEN_DEVICE_FD=%s\\n' "$found"''').strip()
     return observed == 'PEN_DEVICE_FD=1'
 
 
-def parse_sample(raw,runtime):
+def parse_sample(raw,runtime,*,fault_counters=False):
+    assert type(fault_counters) is bool,'Invalid process fault-counter mode'
     result={'processes':{},'system':{}}
     current=None;pid=None
     for line in raw.splitlines():
@@ -54,6 +61,9 @@ def parse_sample(raw,runtime):
                 identity=current['after']
                 if identity['state']!='Z' and current.get('exe','').startswith(runtime+'/'):
                     assert identity['state'] not in ('T','t'),'Owned process was suspended'
+                    if fault_counters:
+                        assert all(identity[key]>=current['before'][key] for key in ('minor_faults','major_faults')), \
+                            'Process fault counters went backwards'
                     role='supervisor' if current['exe']==runtime+'/browser-supervisor' else classify(current.get('command',''),current['exe'])
                     result['processes'][pid]={**identity,'role':role,
                         **{key:current[key] for key in MEMORY_FIELDS if key in current}}
@@ -63,8 +73,8 @@ def parse_sample(raw,runtime):
         if current is None:continue
         if line.startswith('EXE='):current['exe']=line[4:]
         elif line.startswith('CMD='):current['command']=line[4:]
-        elif line.startswith('BEFORE='):current['before']=stat_identity(line[7:])
-        elif line.startswith('AFTER='):current['after']=stat_identity(line[6:])
+        elif line.startswith('BEFORE='):current['before']=stat_identity(line[7:],fault_counters=fault_counters)
+        elif line.startswith('AFTER='):current['after']=stat_identity(line[6:],fault_counters=fault_counters)
         elif ':' in line:
             key,value=line.split(':',1)
             if key in MEMORY_FIELDS:
@@ -78,8 +88,10 @@ def parse_sample(raw,runtime):
     return result
 
 
-def sample_processes(shell,runtime,native_probe=None):
+def sample_processes(shell,runtime,native_probe=None,*,fault_counters=False):
+    assert type(fault_counters) is bool,'Invalid process fault-counter mode'
     if native_probe is not None:
+        assert not fault_counters,'Native snapshot does not expose this fault-counter schema'
         from native_resource_snapshot import read_snapshot
         before=time.monotonic();result=read_snapshot(shell,native_probe,runtime);after=time.monotonic()
         assert after>=before,'Host resource observation clock went backwards'
@@ -99,6 +111,6 @@ echo END
 done
 grep -E '^(MemAvailable|SwapFree):' /proc/meminfo'''
     before=time.monotonic();raw=shell(command);after=time.monotonic()
-    result=parse_sample(raw,runtime)
+    result=parse_sample(raw,runtime,fault_counters=fault_counters)
     result.update(at=(before+after)/2,sampling_seconds=after-before)
     return result
