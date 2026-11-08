@@ -51,17 +51,33 @@ const probe=eval(SOURCE),initial=finds;
 for(let i=0;i<20;i++)assert.equal(probe().tutorial.direction,8);
 assert.equal(finds,initial+20);assert(rects<=5);assert.equal(r._runnerDistance,0);
 assert.deepEqual(probe().runner.abilityState,{groundContactAge:null,duckElapsed:null,inputBlock:null,
- coyoteDefault:null,coyoteLaneSwap:null,duckTimeout:null});
+ coyoteDefault:null,coyoteLaneSwap:null,duckTimeout:null,laneProgress:null});
 Object.assign(r,{_lastGroundContactTimer:.09,_timeSinceDuck:.5,_inputBlock:4,
  COYOTE_TIME_DEFAULT:.06,COYOTE_TIME_LANESWAP:.2,DUCK_TIMEOUT:.4});
 assert.deepEqual(probe().runner.abilityState,{groundContactAge:.09,duckElapsed:.5,inputBlock:4,
- coyoteDefault:.06,coyoteLaneSwap:.2,duckTimeout:.4});
+ coyoteDefault:.06,coyoteLaneSwap:.2,duckTimeout:.4,laneProgress:null});
 r.getCanDuck=()=>{throw Error('ability query invoked')};
 r._timeSinceDuck=NaN;r._inputBlock=true;
 Object.defineProperty(r,'_lastGroundContactTimer',{configurable:true,get(){throw Error('ability getter invoked')}});
 assert.deepEqual(probe().runner.abilityState,{groundContactAge:null,duckElapsed:null,inputBlock:null,
- coyoteDefault:.06,coyoteLaneSwap:.2,duckTimeout:.4});
+ coyoteDefault:.06,coyoteLaneSwap:.2,duckTimeout:.4,laneProgress:null});
 delete r._lastGroundContactTimer;
+assert.equal(probe().runner.changing,null); // No query schema is not an idle lane.
+const laneProto={getLaneChangeActive(){return this._currentLaneChangeProgress<1}};
+const query=laneProto.getLaneChangeActive;
+Object.setPrototypeOf(r,laneProto);r._currentLaneChangeProgress=.5;r._laneChangeActive=false;
+const laneProbe=eval(SOURCE);
+assert.equal(laneProbe().runner.changing,true);assert.equal(laneProbe().runner.abilityState.laneProgress,.5);
+r._currentLaneChangeProgress=1;r._laneChangeActive=true;
+assert.equal(laneProbe().runner.changing,false); // Ignore the misleading legacy flag.
+Object.defineProperty(r,'_currentLaneChangeProgress',{configurable:true,get(){throw Error('query/data getter invoked')}});
+assert.equal(laneProbe().runner.changing,null);
+delete r._currentLaneChangeProgress;r._currentLaneChangeProgress=.5;
+laneProto.getLaneChangeActive=function(){return false};assert.equal(laneProbe().runner.changing,null);
+const unsupported=eval(SOURCE);assert.equal(unsupported().runner.changing,null);
+laneProto.getLaneChangeActive=query;assert.equal(laneProbe().runner.changing,true);
+Object.setPrototypeOf(r,Object.prototype);assert.equal(laneProbe().runner.changing,null);
+delete r._currentLaneChangeProgress;r._laneChangeActive=false;
 entities.RunnerTutorial.script.runnerTutorial._active=false;
 assert.equal(probe().tutorial.source,'hint_transition');
 entities.TutorialSwipeIndicator.script.tutorialSwipeIndicator._active=false;

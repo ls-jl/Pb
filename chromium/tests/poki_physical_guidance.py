@@ -181,6 +181,8 @@ def decision(scene, *, required_lateral_advance=None, required_down_advance=None
     if type(prefer_jump_runway)is not bool:
         raise ValueError('Invalid jump runway experiment')
     r = scene['runner']
+    if any(type(r.get(key))is not bool for key in ('jump','duck','changing')):
+        return None
     x, feet, z = (r['p'][axis] for axis in ('x', 'y', 'z'))
     speed = r['speed']
     def closing_speed(collider):

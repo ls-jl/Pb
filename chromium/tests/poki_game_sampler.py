@@ -19,6 +19,10 @@ const surfaces=new WeakMap();
 const tracks=new WeakMap();
 const prototype=Object.getPrototypeOf(r),phaseNames=['getIsAliveAndActive','getIsDeathOrDying'];
 const phaseFns=phaseNames.map(name=>Object.getOwnPropertyDescriptor(prototype,name)?.value);
+const laneQuery=Object.getOwnPropertyDescriptor(prototype,'getLaneChangeActive')?.value;
+// A source-identity pin for the inspected scalar query, never executed/eval'd.
+const knownLaneQuery=typeof laneQuery==='function'&&Function.prototype.toString.call(laneQuery)===
+ 'getLaneChangeActive(){return this._currentLaneChangeProgress<1}';
 const controllerEntity=root.findByName('GameController'),controller=controllerEntity?.script?.gameController;
 let phaseEnum=null,phaseConstants=null,phaseBinding=null,phaseRevoked=false,diagnoseObserver=false;
 let tutorialLookupMode='native',lookupPairSequence=0;
@@ -175,6 +179,10 @@ const observe=function(){
   controller_active:active(controllerEntity)===true&&controllerEntity.script?.gameController===controller&&
    controller?.enabled===true&&controllerEntity.script.enabled===true}:null;
  const phaseEnded=diagnose?performance.now():0;
+ const laneProgress=ownNumber(r,'_currentLaneChangeProgress');
+ const changing=knownLaneQuery&&Object.getPrototypeOf(r)===prototype&&
+  Object.getOwnPropertyDescriptor(prototype,'getLaneChangeActive')?.value===laneQuery&&laneProgress!==null?
+  laneProgress<1:null;
  const value={frame:app.frame,observedTime:began,hidden:document.hidden,focused,viewport:[innerWidth,innerHeight],phaseEvidence,
  size:[app.graphicsDevice.width,app.graphicsDevice.height],canvas:rect,
  runner:{p,lane:r._currentLane,move:r._moveState,distance:r._runnerDistance,jump_time:r.JUMP_TIME,
@@ -182,8 +190,8 @@ const observe=function(){
          abilityState:{groundContactAge:ownNumber(r,'_lastGroundContactTimer'),
           duckElapsed:ownNumber(r,'_timeSinceDuck'),inputBlock:ownNumber(r,'_inputBlock'),
           coyoteDefault:ownNumber(r,'COYOTE_TIME_DEFAULT'),coyoteLaneSwap:ownNumber(r,'COYOTE_TIME_LANESWAP'),
-          duckTimeout:ownNumber(r,'DUCK_TIMEOUT')},
-         jump:r._jumpActive,duck:r._duckActiveTimer>0,changing:r._laneChangeActive,speed:r._currentRunSpeed},
+          duckTimeout:ownNumber(r,'DUCK_TIMEOUT'),laneProgress},
+         jump:r._jumpActive,duck:r._duckActiveTimer>0,changing,speed:r._currentRunSpeed},
  tutorial:{active:tutorialActive,source:tutorialSource,present:!!tutorialEntity,
            attached:tutorialAttached,liveFlag:typeof tutorial?._active==='boolean',
            hint:hintActive,direction:hint?.swipeDirection},

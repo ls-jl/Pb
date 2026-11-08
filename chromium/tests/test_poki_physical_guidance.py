@@ -42,6 +42,14 @@ def results_scene():
 
 
 class GuidanceTests(unittest.TestCase):
+    def test_unknown_motion_state_cannot_authorize_a_physical_action(self):
+        for key in ('changing','jump','duck'):
+            for value in (None,0,'false'):
+                current=scene(box());current['runner'][key]=value
+                self.assertIsNone(decision(current))
+                current['tutorial']=dict(hint=True,direction=1)
+                self.assertIsNone(decision(current))
+
     def test_first_virtual_construction_requires_exact_known_row_price_and_navigation(self):
         value = results_scene();value['ui'][0]['active'] = True;value['ui'][2]['active'] = False
         value['buttons'][0].update(name='ReturnButton', parents=['Builder_BottomBanner', 'UpgradePanel'])
