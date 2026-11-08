@@ -240,6 +240,7 @@ def decision(scene, *, required_lateral_advance=None, required_down_advance=None
             continue
         hazards.append(dict(x=c['p']['x']+offset['x'], half=half['x'],
             near=near, far=far, name=c['name'], height=top-feet, kind='box', closing=closing_speed(c),
+            obstacle=(c.get('rules') or {}).get('collisionObstacle'),
             duckable=(c.get('rules') or {}).get('collisionDuckable'),
             velocityZ=c.get('velocityZ')))
 
@@ -360,6 +361,27 @@ def decision(scene, *, required_lateral_advance=None, required_down_advance=None
                     abs(h['velocityZ'])<=100 for h in duckable):
                 remaining=min((h['near']*speed/h['closing'] for h in hs if h.get('duckable') is not True),default=60)
                 if remaining>max(14,speed*1.2,nearest['near']+3,runway):duck_lanes.append((remaining,lane))
+    # A short ground obstacle before a measured ramp is not a reason to leave
+    # a longer supported route for a lane that soon ends in a flat wall. Keep
+    # the existing jump trigger; do not infer ramps from names or unknown hits.
+    if not airborne and -.1<=feet<=.2 and can_jump and nearest['kind']=='box' and \
+            nearest.get('obstacle') is True and nearest.get('duckable') is False and \
+            .15<nearest['height']<1.3 and 0<nearest['near'] and 0<nearest['far']-nearest['near']<=2.5:
+        alternate=max((clearance for clearance,_ in candidates+duck_lanes),default=0)
+        for ramp,spans in roof_extensions:
+            if abs(ramp['x']-x)>=.5 or not ramp['exit_known'] or not spans:
+                continue
+            if not all(type(h.get('velocityZ')) in (int,float) and math.isfinite(h['velocityZ']) and
+                       abs(h['velocityZ'])<=.05 for h in (ramp,nearest)):
+                continue
+            if ramp['near']-z<=nearest['far']+.25:
+                continue
+            supported_far=min(60,spans[-1]['far'])
+            if supported_far<=max(14,speed*1.2,alternate+3) or any(
+                    h is not nearest and h['near']<supported_far for h in current):
+                continue
+            return ('up','ramp_approach_jump:'+nearest['name'],nearest['near']) if \
+                nearest['near']<=max(5,nearest['closing']*.65) else None
     if candidates:
         if not urgent:return None
         _, lane = max(candidates)
