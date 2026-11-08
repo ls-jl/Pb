@@ -74,9 +74,12 @@ class RampSeamProbeTests(unittest.TestCase):
         first=observed(value,12,1400,0,1.9,21)
         self.assertEqual(probe.observe('owner',first)['roof_samples'],1)
         self.assertEqual(probe.observe('owner',first)['roof_samples'],1)
-        result=probe.observe('owner',observed(value,13,1600,0,1.9,23))
+        terminal=observed(value,13,1600,0,1.9,23);result=probe.observe('owner',terminal)
         self.assertEqual(result['status'],'sampled_supported_passage')
         self.assertFalse(result['physics_generalization_accepted']);self.assertFalse(result['performance_accepted'])
+        self.assertEqual(result['terminal_observation'],terminal)
+        terminal['runner']['p']['z']=900;result['terminal_observation']['runner']['p']['z']=800
+        self.assertEqual(probe.result()['terminal_observation']['runner']['p']['z'],23)
 
     def test_flat_roof_alone_or_unknown_grounding_is_not_a_supported_crossing(self):
         value=scene();plan=plan_seam_experiment(value,11)

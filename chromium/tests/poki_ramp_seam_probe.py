@@ -115,6 +115,7 @@ class SeamPassageObservation:
         self.owner=owner;self.plan=copy.deepcopy(plan);self.native=copy.deepcopy(native)
         self.status='pending';self.reason='';self.count=0;self.roof_samples=0;self.climbing=False
         self.last_frame=plan['frame'];self.last_time=plan['observed_ms'];self.last_roof_frame=None
+        self.terminal_observation=None
 
     def reject(self,reason):
         self.status='rejected';self.reason=reason
@@ -152,9 +153,16 @@ class SeamPassageObservation:
             elif self.climbing and point['z']>p['roof_far']-p['radius']:
                 self.reject('missed_roof_evidence')
         self.last_frame=frame;self.last_time=now
+        if self.status=='sampled_supported_passage':
+            # The caller can break before adding this sample to its history.
+            # Keep the actual second roof witness, not just a success counter.
+            self.terminal_observation=copy.deepcopy(scene)
         return self.result()
 
     def result(self):
-        return dict(status=self.status,reason=self.reason,observations=self.count,
+        result=dict(status=self.status,reason=self.reason,observations=self.count,
             climbing_observed=self.climbing,roof_samples=self.roof_samples,
             physics_generalization_accepted=False,performance_accepted=False)
+        if self.terminal_observation is not None:
+            result['terminal_observation']=copy.deepcopy(self.terminal_observation)
+        return result
