@@ -107,7 +107,7 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual([key for key in a if a[key]!=b[key]],['pen_browser/BUILD.gn'])
         self.assertEqual(b['pen_browser/BUILD.gn'],'fad0d8a790279df7b672e985cbfe618918d0171a10d99a763c344107feaef105')
 
-    def test_webgl_timing_profile_binds_current_gn_without_changing_notices(self):
+    def test_webgl_timing_profile_preserves_historical_gn_without_changing_notices(self):
         root=Path(__file__).resolve().parents[1]
         old=json.loads((root/'licenses/engine-metadata-d309-update-resume.json').read_text())
         new=json.loads((root/'licenses/engine-metadata-d309-webgl-sync-timing.json').read_text())
@@ -117,7 +117,7 @@ class ProfileTests(unittest.TestCase):
         a,b=old['source_files'],new['source_files']
         self.assertEqual(set(a),set(b))
         self.assertEqual([key for key in a if a[key]!=b[key]],['pen_browser/BUILD.gn'])
-        self.assertEqual(b['pen_browser/BUILD.gn'],hashlib.sha256((root/'embedder/BUILD.gn').read_bytes()).hexdigest())
+        self.assertEqual(b['pen_browser/BUILD.gn'],'c94c8a49f2978a48bf7ac1f3b29462b4b02e1352f85b300d13056e79bf9301a4')
 
     def setUp(self):
         self.routes = {
@@ -218,10 +218,11 @@ class ProfileTests(unittest.TestCase):
         self.assertTrue(all((root / name).read_bytes() == value for name, value in before.items()))
 
     def test_changed_source_wrong_revision_or_new_proto_refused(self):
-        for change in ('source', 'revision', 'proto'):
+        for change in ('source', 'gn', 'revision', 'proto'):
             root, path, data, _, git = self.full_fixture()
             revision = data['source_revision']
             if change == 'source': (root / 'LICENSE').write_text('unreviewed source')
+            elif change == 'gn': (root / 'pen_browser/BUILD.gn').write_text('unreviewed GN source')
             elif change == 'revision': revision = 'b' * 40
             else: (root / 'third_party/perfetto/protos/third_party/android/new.proto').write_text('unreviewed proto')
             with patch('engine_license_profile.subprocess.check_output', side_effect=git), \

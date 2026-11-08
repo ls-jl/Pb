@@ -76,12 +76,21 @@ console.log('Rotation fixture: explicit IME opt-in, no autofocus, native observa
 }
 console.log('Cross-site IME fixture: exact source/origin, child state and unchanged parent passed');
 const bridge=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)[1];
+function runBridge(context){
+  context.document.querySelectorAll=()=>[];
+  context.document.documentElement={style:{}};
+  context.document.body.style={};
+  context.addEventListener=()=>{};
+  const realm=vm.createContext(context);
+  vm.runInContext(script,realm);
+  vm.runInContext(bridge,realm);
+}
 for(const enabled of [false,true]) {
   let paused=0,removed=0;const frames=[];
   const context={URL,URLSearchParams,location:{search:enabled?'?performance=1&duration=60000&heavy=1':'',href:'http://127.0.0.1:49153/rotation-seat.html'},
     stopRotationBenchmarkGpu:()=>paused++,document:{body:{appendChild:frame=>frames.push(frame)},createElement:()=>({style:{},remove:()=>removed++,
       contentWindow:{benchmarkProgress:{phase:'ready'},benchmarkResult:{fixture:true},benchmarkConfig:{kind:'dense'},startBenchmark:()=>true}})}};
-  context.window=context;vm.runInNewContext(bridge,context);
+  context.window=context;runBridge(context);
   if(!enabled){assert.equal(context.prepareRotatedBenchmark,undefined);continue;}
   assert.equal(context.prepareRotatedBenchmark(),true);assert.equal(context.prepareRotatedBenchmark(),false);
   const url=new URL(frames[0].src);
@@ -98,9 +107,21 @@ console.log('Rotation benchmark bridge: explicit iframe opt-in, same workload, c
   const context={URL,URLSearchParams,location:{search:'?performance=1&duration=20000&webgl=1',href:'http://127.0.0.1:49153/rotation-seat.html'},
     document:{body:{appendChild:frame=>frames.push(frame)},createElement:()=>({style:{},
       contentWindow:{verifyWebGLBenchmark:()=>({error:0})}})}};
-  context.window=context;vm.runInNewContext(bridge,context);
+  context.window=context;runBridge(context);
   assert.equal(context.prepareRotatedBenchmark(),true);
   assert.equal(new URL(frames[0].src).pathname,'/native-webgl-performance.html');
   assert.equal(new URL(frames[0].src).searchParams.get('duration'),'20000');
   assert.equal(context.verifyWebGLBenchmark().error,0);
 }
+{
+  let stopped=0;
+  const context={URLSearchParams,location:{search:'?touch_final=1'},
+    document:{body:{}},stopRotationBenchmarkGpu:()=>stopped++};
+  context.window=context;runBridge(context);
+  assert.equal(stopped,1);
+  assert.equal(context.document.body.style.touchAction,'none');
+  assert.equal(context.document.documentElement.style.overflow,'hidden');
+  assert.equal(context.rotationResult.motionEvents.length,0);
+  assert.equal(context.prepareRotatedBenchmark,undefined);
+}
+console.log('Rotation bridge shares the actual page lexical state, including final-motion GPU shutdown');
