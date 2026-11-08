@@ -1,4 +1,5 @@
 #include "BrowserSpawn.h"
+#include "../../../chromium/shared/pen-run-evidence.h"
 
 #include <cerrno>
 #include <cstring>
@@ -31,14 +32,23 @@ bool privateName(const std::string& name)
 
 int openDirectory(const std::string& path)
 {
-    if (!safePath(path)) return -1;
-    int fd = open(path.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-    struct stat st;
-    if (fd >= 0 && (fstat(fd, &st) || st.st_uid != geteuid() || (st.st_mode & 0777) != 0700)) {
-        close(fd);
-        return -1;
+    return pen::run_evidence::OpenDirectory(path);
+}
+
+void recordStartFailure(const std::string& workdir)
+{
+    const auto session = readSessionValue(workdir, "browser-session");
+    if (session.size() != 32 || session.find_first_not_of("0123456789abcdef") != std::string::npos) return;
+    const std::string receipt = "{\"reason\":\"start_failed\",\"code\":2,\"session\":\"" + session +
+        "\",\"shutdown\":\"incomplete\",\"everReady\":false}";
+    int directory = openDirectory(workdir);
+    if (directory >= 0) {
+        // The supervisor may already have published a more specific startup
+        // failure, including while this fallback's stage is being written.
+        pen::run_evidence::Publish(directory, "browser-exit.json", receipt,
+            pen::run_evidence::PublishMode::kIfAbsent);
+        close(directory);
     }
-    return fd;
 }
 
 bool scrubEnvironment(const std::string& key)
@@ -126,12 +136,18 @@ bool keyboardResponseSessionMatches(const std::string& workdir, const std::strin
         && session == readSessionValue(workdir, "browser-session");
 }
 
+bool preservePreviousRun(const std::string& workdir, bool consumeReceipt,
+    std::string& receipt, std::string& error)
+{
+    return pen::run_evidence::Preserve(workdir, consumeReceipt, receipt, error);
+}
+
 bool spawnSupervisor(const std::string& runtime, const std::string& workdir,
     const std::string& log, const std::string& url,
     const std::map<std::string, std::string>& overrides,
     Identity& identity, std::string& error)
 {
-    if (!safePath(runtime) || !safePath(workdir) || !safePath(log)
+    if (!safePath(runtime) || !safePath(workdir) || log != workdir + "/chromium.log"
         || url.find('\0') != std::string::npos || url.size() > 16384) {
         error = "invalid supervisor paths or URL"; return false;
     }
@@ -162,7 +178,12 @@ bool spawnSupervisor(const std::string& runtime, const std::string& workdir,
     std::vector<char*> argv;
     for (std::string& value : arguments) argv.push_back(&value[0]);
     argv.push_back(nullptr);
-    int logFd = open(log.c_str(), O_CREAT | O_WRONLY | O_TRUNC | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0600);
+    std::string receipt;
+    if (!preservePreviousRun(workdir, true, receipt, error)) return false;
+    directory = openDirectory(workdir);
+    int logFd = directory < 0 ? -1 : openat(directory, "chromium.log",
+        O_CREAT | O_WRONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0600);
+    if (directory >= 0) close(directory);
     if (logFd >= 0 && logFd <= STDERR_FILENO) {
         int duplicate = fcntl(logFd, F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
         close(logFd);
@@ -170,7 +191,7 @@ bool spawnSupervisor(const std::string& runtime, const std::string& workdir,
     }
     struct stat st;
     if (logFd < 0 || fstat(logFd, &st) || !S_ISREG(st.st_mode) || st.st_uid != geteuid()
-        || fchmod(logFd, 0600) != 0) {
+        || st.st_nlink != 1 || (st.st_mode & 07777) != 0600 || ftruncate(logFd, 0) != 0) {
         if (logFd >= 0) close(logFd);
         error = "cannot open private browser log"; return false;
     }
@@ -184,17 +205,18 @@ bool spawnSupervisor(const std::string& runtime, const std::string& workdir,
     if (!result) result = posix_spawn(&pid, helper.c_str(), &actions, nullptr, argv.data(), env.data());
     if (initialized) posix_spawn_file_actions_destroy(&actions);
     close(logFd);
-    if (result) { error = std::string("posix_spawn failed: ") + std::strerror(result); return false; }
+    if (result) { recordStartFailure(workdir); error = std::string("posix_spawn failed: ") + std::strerror(result); return false; }
     for (int attempt = 0; attempt < 20; ++attempt) {
         if (captureIdentity(pid, runtime, workdir, identity) && identity.processGroup == pid)
             return true;
         int status = 0;
         if (waitpid(pid, &status, WNOHANG) == pid) {
-            error = "browser spawn helper exited before supervisor startup"; return false;
+            recordStartFailure(workdir); error = "browser spawn helper exited before supervisor startup"; return false;
         }
         usleep(10000);
     }
     kill(pid, SIGTERM);
+    recordStartFailure(workdir);
     error = "browser supervisor process group was not established";
     return false;
 }

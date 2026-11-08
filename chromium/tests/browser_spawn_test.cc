@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
 #include "BrowserSpawn.h"
+#include "../shared/pen-run-evidence.h"
 #include <cassert>
 #include <chrono>
 #include <csignal>
@@ -11,6 +12,14 @@
 #include <unistd.h>
 
 using namespace browser::process;
+static void WritePrivate(const std::string& path, const std::string& text) {
+    std::ofstream out(path); out << text; out.close(); assert(out.good());
+    assert(chmod(path.c_str(), 0600) == 0);
+}
+static std::string Read(const std::string& path) {
+    std::ifstream in(path);
+    return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
 int main(int argc, char** argv)
 {
     assert(argc == 2);
@@ -49,6 +58,61 @@ int main(int argc, char** argv)
     assert(chmod((workdir + "/browser-ready").c_str(), 0644) == 0);
     assert(readSessionValue(workdir, "browser-ready").empty());
     assert(chmod((workdir + "/browser-ready").c_str(), 0600) == 0);
+    const auto liveReceipt = workdir + "/browser-exit.json";
+    const auto bundle = workdir + "/browser.previous-run.json";
+    const auto receipt = "{\"reason\":\"crash\",\"code\":139,\"session\":\"" + session + "\",\"everReady\":true}";
+    WritePrivate(workdir + "/chromium.log", std::string(128 * 1024, 'x') + "\nPen EGL output creation failed\n");
+    WritePrivate(workdir + "/weston.log", "synthetic private compositor log\n");
+    WritePrivate(liveReceipt, receipt);
+    std::string archived;
+    std::string evidenceError;
+    assert(pen::run_evidence::PreserveRestart(workdir, session, 0, 73, false, false, false, evidenceError));
+    assert(Read(liveReceipt) == receipt && access(bundle.c_str(), F_OK) != 0); // First loop: no restart, no archive.
+    assert(!pen::run_evidence::PreserveRestart(workdir, session, 1, 73, false, false, true, evidenceError));
+    assert(Read(liveReceipt) == receipt && access(bundle.c_str(), F_OK) != 0); // Cleanup incomplete.
+    int evidenceDirectory = pen::run_evidence::OpenDirectory(workdir);
+    assert(evidenceDirectory >= 0);
+    assert(pen::run_evidence::Publish(evidenceDirectory, "browser-exit.json", "generic fallback",
+        pen::run_evidence::PublishMode::kIfAbsent));
+    assert(Read(liveReceipt) == receipt); // Specific receipt always wins, including EEXIST publication.
+    close(evidenceDirectory);
+    assert(preservePreviousRun(workdir, true, archived, error) && archived == receipt);
+    assert(access(liveReceipt.c_str(), F_OK) != 0);
+    const auto prior = Read(bundle);
+    assert(!prior.empty() && prior.size() < 272 * 1024);
+    assert(Read(workdir + "/chromium.log").size() > 128 * 1024); // Not truncated by archival.
+    evidenceDirectory = pen::run_evidence::OpenDirectory(workdir);
+    assert(evidenceDirectory >= 0);
+    assert(pen::run_evidence::Publish(evidenceDirectory, "browser-exit.json", receipt,
+        pen::run_evidence::PublishMode::kIfAbsent));
+    struct stat published{};
+    assert(lstat(liveReceipt.c_str(), &published) == 0 && published.st_nlink == 1);
+    assert(access((workdir + "/.browser.previous-run.tmp").c_str(), F_OK) != 0);
+    assert(!pen::run_evidence::Publish(evidenceDirectory, "browser-exit.json", std::string(4097, 'x')));
+    assert(Read(liveReceipt) == receipt);
+    close(evidenceDirectory);
+    WritePrivate(liveReceipt, receipt);
+    const auto stage = workdir + "/.browser.previous-run.tmp";
+    assert(symlink("browser-session", stage.c_str()) == 0);
+    assert(!preservePreviousRun(workdir, true, archived, error));
+    assert(Read(bundle) == prior && Read(liveReceipt) == receipt);
+    assert(readSessionValue(workdir, "browser-session") == session);
+    assert(unlink(stage.c_str()) == 0);
+    assert(preservePreviousRun(workdir, true, archived, error));
+    const auto latest = Read(bundle);
+    evidenceDirectory = pen::run_evidence::OpenDirectory(workdir);
+    assert(evidenceDirectory >= 0);
+    assert(symlink("browser-session", stage.c_str()) == 0);
+    assert(!pen::run_evidence::Publish(evidenceDirectory, "browser-exit.json", "generic fallback",
+        pen::run_evidence::PublishMode::kIfAbsent));
+    assert(access(liveReceipt.c_str(), F_OK) != 0 && Read(bundle) == latest);
+    assert(unlink(stage.c_str()) == 0);
+    close(evidenceDirectory);
+    assert(unlink((workdir + "/weston.log").c_str()) == 0);
+    assert(symlink("browser-session", (workdir + "/weston.log").c_str()) == 0);
+    assert(!preservePreviousRun(workdir, false, archived, error));
+    assert(Read(bundle) == latest && readSessionValue(workdir, "browser-session") == session);
+    assert(unlink((workdir + "/weston.log").c_str()) == 0);
     int inherited = open("/dev/null", O_RDONLY);
     assert(inherited >= 0 && dup2(inherited, 500) == 500);
     close(inherited);
@@ -61,7 +125,7 @@ int main(int argc, char** argv)
     const std::map<std::string, std::string> env = {{"CHROMIUM_VAR_DIR", workdir},
         {"PEN_TEST_ARG", "literal"}, {"CHROMIUM_DIAGNOSTIC_NO_SANDBOX", "1"}};
     const std::string url = "https://example.invalid/?x=$(touch unsafe);&y='literal'";
-    assert(spawnSupervisor(runtime, workdir, workdir + "/browser.log", url, env, identity, error));
+    assert(spawnSupervisor(runtime, workdir, workdir + "/chromium.log", url, env, identity, error));
     assert(identity.processGroup == identity.pid && identityMatchesRunningProcess(identity));
     assert(std::string(getenv("GBM_BACKEND")) == "must-not-inherit");
     assert(std::string(getenv("CHROMIUM_DIAGNOSTIC_NO_SANDBOX")) == "inherited-invalid");
@@ -100,7 +164,7 @@ int main(int argc, char** argv)
     assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
     assert(!identityMatchesRunningProcess(identity) && !requestSupervisorStop(identity));
     assert(!requestSessionStop(identity, session));
-    assert(!spawnSupervisor("relative", workdir, workdir + "/browser.log", url, env, identity, error));
+    assert(!spawnSupervisor("relative", workdir, workdir + "/chromium.log", url, env, identity, error));
     assert(symlink("browser-session", (workdir + "/log-link").c_str()) == 0);
     assert(!spawnSupervisor(runtime, workdir, workdir + "/log-link", url, env, identity, error));
     assert(readSessionValue(workdir, "browser-session") == session);

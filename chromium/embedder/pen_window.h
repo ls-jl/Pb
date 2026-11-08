@@ -137,6 +137,11 @@ class Window final : public content::WebContentsDelegate,
   void ResetUpdatePanelViews();
   std::u16string CurrentApplicationVersion() const;
   std::unique_ptr<views::View> BuildUpdatePanel();
+  void ConfigureDiagnostics();
+  void OpenDiagnosticsPanel();
+  void ToggleDiagnosticsConsent();
+  void RetryDiagnostics();
+  std::unique_ptr<views::View> BuildDiagnosticsPanel(bool confirmation);
   bool OpenExtensionURL(const GURL&);
   void RefreshExtensions();
   void OpenExtensionDetails(std::string);

@@ -24,16 +24,16 @@ struct DiagnosticsGeometry {
   // or fallback to panel dimensions is performed by diagnostics.
   int width = 0;
   int height = 0;
-  int rotation = 0;
+  int rotation = -1;
   int panel_width = 0;
   int panel_height = 0;
   int viewport_width = 0;
   int viewport_height = 0;
-  int output_x = 0;
-  int output_y = 0;
+  int output_x = -16385;
+  int output_y = -16385;
   int output_width = 0;
   int output_height = 0;
-  int touch_rotation = 0;
+  int touch_rotation = -1;
   std::string drm_mode;
   std::string browser_mode;
 };
@@ -66,11 +66,18 @@ enum class DiagnosticsLogSource { kApp, kWeston, kKernel };
 base::ListValue SanitizeDiagnosticsLog(std::string_view input,
                                      DiagnosticsLogSource source);
 base::DictValue CollectDeviceDiagnostics(const DiagnosticsInputs& inputs);
+// Private receipt identity for local deduplication only, never report content.
+bool ReadPreviousFailure(const base::FilePath& log_directory, std::string* receipt_key);
 
 enum class DeviceReportTrigger { kManual, kAutomatic };
 struct DeviceReportOptions {
   DeviceReportTrigger trigger = DeviceReportTrigger::kManual;
   bool guest = false;
+  // Native confirmation only; never supplied by a renderer or persisted in the
+  // report. Allows one manual submission without enabling automatic consent.
+  bool confirmed = false;
+  // Private SHA-256 of the archived receipt. Never serialized into the report.
+  std::string previous_receipt = {};
 };
 
 struct ServerIssue {
@@ -143,6 +150,7 @@ class DiagnosticsQueue {
   // User clear action: all pending categories, same consent epoch and throttle
   // histories. Does not silently authorize any collection or reset rate limits.
   bool ClearPending(base::Time now);
+  bool RetryPending(base::Time now);
   // expected_epoch MUST be captured by GetConsent BEFORE starting collection.
   // A revoke/re-enable cycle rejects the old snapshot even when enabled again.
   DiagnosticsEnqueueResult EnqueueDevice(const base::DictValue& snapshot,

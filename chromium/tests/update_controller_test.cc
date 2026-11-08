@@ -676,6 +676,90 @@ void DeviceQueueNeverAutoUploaded() {
   h.controller->BrowserReady(); h.Pump(); CHECK(h.Pending("/api/logs").empty());
   CHECK(h.Queue().size() == 1); CHECK(h.Queue().front().kind == "device");
 }
+void ConfigureDeviceDiagnostics(Harness& h, bool guest = false) {
+  pen::DiagnosticsInputs inputs;
+  inputs.system_root = h.work.AppendASCII("no-device-fixture");
+  inputs.cfg_path = h.work.AppendASCII("no-cfg-fixture");
+  inputs.log_directory = h.work;
+  inputs.engine_build = "150.0.7871.256";
+  h.controller->ConfigureDiagnostics(std::move(inputs), guest);
+  h.Pump();
+}
+void ConfirmedManualDeviceUploadAndRevoke() {
+  Harness h; h.Ready(); h.Token(); ConfigureDeviceDiagnostics(h);
+  h.controller->SendDiagnostics(); h.Pump();
+  CHECK(h.Queue().empty()); // No collection/send before successful presentation.
+  h.controller->BrowserReady(); h.Pump();
+  CHECK(!h.controller->diagnostics().enabled && h.Queue().empty());
+  h.controller->SendDiagnostics(); h.Pump();
+  CHECK(h.Queue().size() == 1 && !h.controller->diagnostics().enabled);
+  const auto request = h.Only("/api/logs");
+  const auto body = h.Network().requests.at(request).gzip;
+  auto late = h.Network().Take(request);
+  h.controller->SetDiagnosticsConsent(false); h.Pump();
+  CHECK(h.Network().requests.at(request).cancelled && h.Queue().empty());
+  std::move(late).Run(Response(201, R"({"ok":true})")); h.Pump();
+  CHECK(h.Queue().empty() && h.Pending("/api/logs").empty());
+  h.controller->SendDiagnostics(); h.Pump();
+  CHECK(h.Queue().size() == 1 && h.Network().requests.at(h.Only("/api/logs")).gzip != body);
+  const auto retry_body = h.Network().requests.at(h.Only("/api/logs")).gzip;
+  h.Reply("/api/logs", Response(503));
+  h.controller->RetryDiagnostics(); h.Pump();
+  CHECK(h.Network().requests.at(h.Only("/api/logs")).gzip == retry_body);
+  h.Reply("/api/logs", Response(201, R"({"ok":true})"));
+  CHECK(h.Queue().empty());
+}
+void RevokeBeforeDeviceCollectionWorker() {
+  Harness h; h.Ready(); ConfigureDeviceDiagnostics(h);
+  h.controller->BrowserReady(); h.Pump();
+  h.controller->SendDiagnostics();
+  h.controller->SetDiagnosticsConsent(false);
+  h.Pump();
+  CHECK(h.Queue().empty() && !h.controller->diagnostics().enabled);
+}
+void GuestManualOnlyAndShutdownClears() {
+  Harness h; h.Ready(); h.Token(); ConfigureDeviceDiagnostics(h, true);
+  h.controller->SetDiagnosticsConsent(true); h.Pump();
+  CHECK(!h.controller->diagnostics().enabled);
+  h.controller->BrowserReady(); h.Pump();
+  CHECK(h.Pending("/api/logs").empty());
+  h.controller->SendDiagnostics(); h.Pump();
+  const auto request = h.Only("/api/logs");
+  std::string raw;
+  CHECK(compression::GzipUncompress(h.Network().requests.at(request).gzip, &raw));
+  auto report = base::JSONReader::ReadDict(raw, base::JSON_PARSE_RFC);
+  CHECK(report && report->FindBool("guest_ephemeral").value_or(false));
+  CHECK(*report->FindString("trigger") == "manual");
+  h.controller->Shutdown(); h.Pump();
+  CHECK(h.Network().requests.at(request).cancelled && h.Queue().empty());
+}
+void DiagnosticsWithoutTokenDoesNotDisableUpdates() {
+  Harness h; h.Ready(); ConfigureDeviceDiagnostics(h);
+  h.controller->BrowserReady(); h.Pump(); h.controller->SendDiagnostics(); h.Pump();
+  CHECK(h.Queue().size() == 1 && h.Pending("/api/logs").empty());
+  CHECK(h.controller->diagnostics().loaded && !h.controller->diagnostics().upload_configured);
+  h.Check(); h.Reply("/chromium/", Response(200, "empty"));
+  CHECK(h.controller->snapshot().stage == UpdateStage::kCurrent);
+}
+void DiagnosticsNotificationTeardown(bool automatic, bool destroy) {
+  Harness h; h.Ready(); h.Token(); ConfigureDeviceDiagnostics(h);
+  if (!automatic) { h.controller->BrowserReady(); h.Pump(); }
+  unsigned callbacks = 0;
+  h.on_changed = base::BindRepeating([&] {
+    if (!h.controller || !h.controller->diagnostics().busy) return;
+    ++callbacks;
+    if (destroy) h.controller.reset();
+    else h.controller->Shutdown();
+  });
+  if (automatic) h.controller->BrowserReady();
+  else h.controller->SendDiagnostics();
+  h.Pump();
+  CHECK(callbacks == 1);
+  if (destroy) CHECK(!pen::ServiceNetwork::instance);
+  else CHECK(h.Pending().empty());
+  CHECK(h.Queue().empty());
+  h.on_changed.Reset();
+}
 void LiveGuestReportNotPurged() {
   Harness h; h.Ready(); h.Token(); h.controller->BrowserReady(); h.Pump();
   pen::DiagnosticsQueue queue; CHECK(queue.Open(h.work.AppendASCII("diagnostics")));
@@ -852,6 +936,14 @@ const Case cases[] = {
   {"shutdown_from_installing_notification", [] { ReentrantChanged(UpdateStage::kInstalling, false); }},
   {"destroy_from_installing_notification", [] { ReentrantChanged(UpdateStage::kInstalling, true); }},
   {"device_queue_never_auto_uploaded", DeviceQueueNeverAutoUploaded},
+  {"confirmed_manual_device_upload_and_revoke", ConfirmedManualDeviceUploadAndRevoke},
+  {"revoke_before_device_collection_worker", RevokeBeforeDeviceCollectionWorker},
+  {"guest_manual_only_and_shutdown_clears", GuestManualOnlyAndShutdownClears},
+  {"diagnostics_without_token_preserves_updates", DiagnosticsWithoutTokenDoesNotDisableUpdates},
+  {"shutdown_from_ready_diagnostics_notification", [] { DiagnosticsNotificationTeardown(true, false); }},
+  {"destroy_from_ready_diagnostics_notification", [] { DiagnosticsNotificationTeardown(true, true); }},
+  {"shutdown_from_manual_diagnostics_notification", [] { DiagnosticsNotificationTeardown(false, false); }},
+  {"destroy_from_manual_diagnostics_notification", [] { DiagnosticsNotificationTeardown(false, true); }},
   {"live_guest_report_not_purged", LiveGuestReportNotPurged},
   {"storage_deletion_posted_to_io", StorageDeletionPostedToIO},
   {"issue_dedup_24_hours", IssueDedup24Hours},

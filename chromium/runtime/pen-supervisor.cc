@@ -7,6 +7,7 @@
 #include "../shared/pen-capture-route.h"
 #include "../shared/pen-webgl-sync-policy.h"
 #include "../shared/pen-code-cache-policy.h"
+#include "../shared/pen-run-evidence.h"
 #include "pen-shared-memory.h"
 #include "pen-system-heap-profile.h"
 #include "../../jsapi/src/jsapi_browser/BrowserSessionPolicy.h"
@@ -914,6 +915,7 @@ int main(int argc, char** argv) {
   bool retryStartup = false;
   bool presented = false;
   bool everReady = false;
+  bool evidenceFailed = false;
   unsigned epoch = 0;
   std::string shutdown="not_requested";
   do {
@@ -949,7 +951,6 @@ int main(int argc, char** argv) {
     unlink((var + "/browser-ready").c_str());
     unlink((var + "/browser-renderer").c_str());
     unlink((var + "/toolbar-gesture.enabled").c_str());
-    unlink((var + "/browser-exit.json").c_str());
     std::string gpuMode = readPrivate(var, "gpu-mode");
     if (gpuMode.empty()) gpuMode = env("CHROMIUM_GPU_MODE", "auto");
     std::string storedGpuMode;
@@ -1202,11 +1203,26 @@ int main(int argc, char** argv) {
     retryStartup = !stopping && (accelerated || gpuProbeTimedOut) && !presented && !forceCpu && !cpuTileRaster && !maliExperiment
         && gpuMode == "auto" && result != 72 && result != 73 && result != 74 && result != 75 && result != 76
         && pmReturned && browserGone && routeGone && compositorGone && gpuGone && ipcCleared;
+    if (!retryStartup) {
+      resume = !stopping && pmReturned && browserGone && compositorGone && gpuGone && ipcCleared && (result == 73 || result == 75);
+    }
+    // Children, capture routes, GPU ownership and IPC are all released here.
+    // Archive only a completed generation that will actually be replaced, not
+    // the first loop's as-yet-unstarted generation or a terminal Home/exit.
+    if (resume || retryStartup) {
+      std::string error;
+      const bool cleaned = pmReturned && browserGone && routeGone && compositorGone && gpuGone && ipcCleared;
+      if (!pen::run_evidence::PreserveRestart(var, session, epoch, result, presented, cleaned, true, error)) {
+        fail("generation evidence preservation failed; refusing restart");
+        evidenceFailed = true;
+        result = 76;
+        resume = retryStartup = false;
+      }
+    }
     if (retryStartup) {
       std::fprintf(stderr, "Pen native supervisor: GPU startup failed code=%d; retrying CPU once\n", result);
       forceCpu = true;
-    } else {
-      resume = !stopping && pmReturned && browserGone && compositorGone && gpuGone && ipcCleared && (result == 73 || result == 75);
+    } else if (resume) {
       restoreTabs = result == 73;
       if (result == 73) forceCpu = false;
     }
@@ -1221,7 +1237,10 @@ int main(int argc, char** argv) {
   const std::string receipt="{\"reason\":\"" + reason + "\",\"code\":" + std::to_string(result)
       + ",\"browserMode\":\"" + mode + "\",\"session\":\"" + session + "\",\"shutdown\":\"" + shutdown +
       "\",\"everReady\":" + (everReady ? "true" : "false") + "}";
-  if (!pen::WriteSessionFile(var, "browser-exit.json", receipt)) fail("exit receipt publication failed");
+  // Failure to archive never authorizes replacing the unarchived receipt with
+  // this terminal error receipt. The caller gets exit 76; original files stay.
+  if (evidenceFailed) fail("unarchived generation receipt retained after exit 76");
+  else if (!pen::WriteSessionFile(var, "browser-exit.json", receipt)) fail("exit receipt publication failed");
   else std::fprintf(stderr,"Pen exit receipt: %s\n",receipt.c_str());
   startup.completed = true;
   return result;

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <iterator>
 #include <string_view>
 #include <utility>
@@ -16,10 +17,14 @@
 #include "base/strings/stringprintf.h"
 #include "base/strings/utf_string_conversions.h"
 #include "pen_browser/pen_chrome_controls.h"
+#include "content/public/browser/gpu_data_manager.h"
+#include "gpu/config/gpu_info.h"
 #include "ui/gfx/text_constants.h"
 #include "ui/views/controls/button/md_text_button.h"
+#include "ui/views/controls/button/toggle_button.h"
 #include "ui/views/controls/label.h"
 #include "ui/views/controls/progress_bar.h"
+#include "ui/views/controls/webview/webview.h"
 #include "ui/views/background.h"
 #include "ui/views/layout/box_layout.h"
 #include "ui/views/view.h"
@@ -225,8 +230,104 @@ void Window::OnUpdateChanged() {
     if (update_panel_stage_ == UpdateStage::kDownloading &&
         update_controller_->snapshot().stage == UpdateStage::kDownloading) RefreshUpdateProgress();
     else RebuildPanel();
-  } else if (panel_ == Panel::kAbout) RebuildPanel();
+  } else if (panel_ == Panel::kAbout || panel_ == Panel::kDiagnostics ||
+      (panel_ == Panel::kConfirm && confirmation_.starts_with("diagnostics_"))) RebuildPanel();
   LogUpdateUi();
+}
+
+void Window::ConfigureDiagnostics() {
+  if (!update_controller_) return;
+  DiagnosticsInputs inputs;
+  const auto* command = base::CommandLine::ForCurrentProcess();
+  inputs.log_directory = command->GetSwitchValuePath("pen-workdir");
+  inputs.engine_build = PEN_BROWSER_VERSION;
+  auto native_number = [](const char* key, int unknown) {
+    int value = unknown;
+    const char* text = std::getenv(key);
+    if (!text || !base::StringToInt(text, &value)) return unknown;
+    return value;
+  };
+  auto& geometry = inputs.geometry;
+  geometry.width = root_->width(); geometry.height = root_->height();
+  base::StringToInt(command->GetSwitchValueASCII("pen-panel-width"), &geometry.panel_width);
+  base::StringToInt(command->GetSwitchValueASCII("pen-panel-height"), &geometry.panel_height);
+  geometry.viewport_width = web_view_->width(); geometry.viewport_height = web_view_->height();
+  geometry.rotation = native_number("CHROMIUM_PANEL_ROTATION", -1);
+  geometry.touch_rotation = native_number("CHROMIUM_TOUCH_ROTATION", -1);
+  geometry.output_x = native_number("CHROMIUM_SCANOUT_X", -16385);
+  geometry.output_y = native_number("CHROMIUM_SCANOUT_Y", -16385);
+  // The launcher does not publish the resolved DRM envelope to this process.
+  // Leave output extent/mode unknown rather than inventing it from the panel.
+  geometry.browser_mode = command->GetSwitchValueASCII("pen-browser-mode");
+  const auto gpu = content::GpuDataManager::GetInstance()->GetGPUInfo();
+  inputs.gpu_renderer = gpu.gl_renderer; inputs.gpu_vendor = gpu.gl_vendor;
+  // No WebContents/Profile data or media activation is passed to collection.
+  update_controller_->ConfigureDiagnostics(std::move(inputs), state_.profile.id == 0);
+}
+void Window::OpenDiagnosticsPanel() {
+  if (closing_ || exiting_ || pending_restart_) return;
+  ShowPanel(Panel::kDiagnostics);
+  if (update_controller_ && !updates_stopped_) update_controller_->RefreshDiagnostics();
+}
+void Window::ToggleDiagnosticsConsent() {
+  if (closing_ || exiting_ || pending_restart_ || updates_stopped_ || !update_controller_ || state_.profile.id == 0) return;
+  update_controller_->SetDiagnosticsConsent(!update_controller_->diagnostics().enabled);
+}
+void Window::RetryDiagnostics() {
+  if (closing_ || exiting_ || pending_restart_ || updates_stopped_ || !update_controller_) return;
+  update_controller_->RetryDiagnostics();
+}
+std::unique_ptr<views::View> Window::BuildDiagnosticsPanel(bool confirmation) {
+  auto list = std::make_unique<views::View>();
+  auto* layout = list->SetLayoutManager(std::make_unique<views::BoxLayout>(
+      views::BoxLayout::Orientation::kVertical, gfx::Insets(12), 12));
+  layout->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kStretch);
+  const int width = std::max(1, root_->width() - 40);
+  auto paragraph = [&](std::u16string text) { UpdateParagraph(list.get(), std::move(text), width, dark_); };
+  auto command = [&](const char* label, base::RepeatingClosure callback, bool enabled) {
+    auto* button = list->AddChildView(std::make_unique<views::MdTextButton>(std::move(callback), Text(label)));
+    StyleChromeAction(button); button->SetCornerRadius(8);
+    button->SetPreferredSize(gfx::Size(width, 48)); button->SetEnabled(enabled && !pending_restart_);
+    button->SetEnabledTextColors(dark_ ? SkColorSetRGB(232,234,237) : SkColorSetRGB(32,33,36));
+    button->SetBgColorOverrideDeprecated(dark_ ? SkColorSetRGB(60,64,67) : SK_ColorWHITE);
+  };
+  paragraph(Text("diagnostics_explanation"));
+  paragraph(Text("diagnostics_no_server_delete"));
+  if (!update_controller_ || updates_stopped_) { paragraph(Text("diagnostics_storage_failed")); return list; }
+  const auto& status = update_controller_->diagnostics();
+  if (confirmation) {
+    paragraph(Text(confirmation_ == "diagnostics_send" ? "diagnostics_send_confirm" : "diagnostics_clear_confirm"));
+    command("confirm", base::BindRepeating(&Window::PerformConfirmedAction, weak_factory_.GetWeakPtr()),
+        status.loaded && !status.busy && update_ready_notified_);
+    command("cancel", base::BindRepeating(&Window::BackPanel, weak_factory_.GetWeakPtr()), true);
+    return list;
+  }
+  auto* row = list->AddChildView(std::make_unique<views::View>());
+  auto* horizontal = row->SetLayoutManager(std::make_unique<views::BoxLayout>(views::BoxLayout::Orientation::kHorizontal));
+  auto* label = row->AddChildView(std::make_unique<views::Label>(Text("diagnostics_auto")));
+  label->SetMultiLine(true); label->SetMaxLines(0); label->SetAllowCharacterBreak(true);
+  label->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+  label->SetEnabledColor(dark_ ? SkColorSetRGB(232,234,237) : SkColorSetRGB(32,33,36));
+  horizontal->SetFlexForView(label, 1);
+  auto* toggle = row->AddChildView(std::make_unique<views::ToggleButton>(
+      base::BindRepeating(&Window::ToggleDiagnosticsConsent, weak_factory_.GetWeakPtr())));
+  toggle->SetIsOn(status.enabled); toggle->SetAccessibleName(Text("diagnostics_auto"));
+  toggle->SetEnabled(status.loaded && state_.profile.id != 0 && !pending_restart_);
+  if (state_.profile.id == 0) paragraph(Text("diagnostics_guest"));
+  if (!status.loaded) paragraph(Text("diagnostics_storage_failed"));
+  if (status.busy) paragraph(Text("busy"));
+  if (!status.upload_configured) paragraph(Text("diagnostics_no_token"));
+  paragraph(Text("diagnostics_pending") + u": " + base::NumberToString16(status.pending));
+  if (status.attempts) paragraph(Text("diagnostics_attempts") + u": " + base::NumberToString16(status.attempts) +
+      u"  HTTP " + base::NumberToString16(status.last_http_status));
+  if (!status.message.empty()) paragraph(Text(status.message.c_str()));
+  command("diagnostics_send", base::BindRepeating(&Window::ConfirmAction, weak_factory_.GetWeakPtr(),
+      std::string("diagnostics_send"), int64_t(0)), status.loaded && !status.busy && update_ready_notified_);
+  command("diagnostics_retry", base::BindRepeating(&Window::RetryDiagnostics, weak_factory_.GetWeakPtr()),
+      status.loaded && !status.busy && status.pending != 0);
+  command("diagnostics_clear", base::BindRepeating(&Window::ConfirmAction, weak_factory_.GetWeakPtr(),
+      std::string("diagnostics_clear"), int64_t(0)), status.loaded && !status.busy && status.pending != 0);
+  return list;
 }
 
 std::unique_ptr<views::View> Window::BuildUpdatePanel() {

@@ -127,9 +127,7 @@ struct UpdateController::Storage {
     result.ok = true;
     return result;
   }
-  struct Upload { std::string id; std::string gzip; std::string bearer; base::Time retry; };
-  Upload NextReport() {
-    Upload result;
+  std::string Bearer() {
     const auto raw = ReadRegular(assets.AppendASCII("browser-log-upload.json"), 8192, true);
     auto config = raw ? base::JSONReader::ReadDict(*raw, base::JSON_PARSE_RFC) : std::nullopt;
     const auto* endpoint = config ? config->FindString("endpoint") : nullptr;
@@ -137,23 +135,69 @@ struct UpdateController::Storage {
     if (!endpoint || *endpoint != "https://cdn.ls-jl.cn/api/logs" || !token ||
         token->size() < 32 || token->size() > 4096 ||
         token->find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._~+/-=") != std::string::npos)
-      return result;
+      return {};
+    return *token;
+  }
+  DiagnosticsStatus Status() {
+    DiagnosticsStatus status;
+    auto* queue = Queue();
+    DiagnosticsConsent consent;
+    std::vector<PendingDiagnostics> pending;
+    status.loaded = queue && queue->GetConsent(&consent) && queue->List(base::Time::Now(), &pending);
+    status.enabled = status.loaded && consent.enabled;
+    status.upload_configured = !Bearer().empty();
+    status.pending = pending.size();
+    for (const auto& item : pending) {
+      status.last_http_status = std::max(status.last_http_status, item.last_http_status);
+      status.attempts = std::max(status.attempts, item.attempts);
+    }
+    return status;
+  }
+  struct Upload { std::string id; std::string gzip; std::string bearer; base::Time retry; bool device = false; };
+  Upload NextReport(bool allow_device, bool guest) {
+    Upload result;
+    const auto token = Bearer();
+    if (token.empty()) return result;
     auto* queue = Queue();
     if (!queue) return result;
     std::vector<PendingDiagnostics> pending;
     const auto now = base::Time::Now();
     if (!queue->List(now, &pending)) return result;
     for (const auto& item : pending) {
-      if (item.kind != "server_issue" || !item.automatic_retry) continue;
+      if (!item.automatic_retry) continue;
+      if (item.kind == "device" && (!allow_device || (guest && !item.guest_ephemeral))) continue;
       if (item.retry_after > now) {
         if (result.retry.is_null() || item.retry_after < result.retry) result.retry = item.retry_after;
         continue;
       }
       if (!queue->ReadGzip(item.event_id, now, &result.gzip)) continue;
-      result.id = item.event_id; result.bearer = *token;
+      result.id = item.event_id; result.bearer = token; result.device = item.kind == "device";
       break;
     }
     return result;
+  }
+  DiagnosticsEnqueueResult Collect(DiagnosticsInputs inputs, DeviceReportOptions options,
+      std::shared_ptr<std::atomic<uint64_t>> generation, uint64_t expected) {
+    auto* queue = Queue();
+    DiagnosticsConsent consent;
+    if (!queue || !queue->GetConsent(&consent)) return DiagnosticsEnqueueResult::kStorageError;
+    if (generation->load() != expected) return DiagnosticsEnqueueResult::kConsentChanged;
+    if (options.trigger == DeviceReportTrigger::kAutomatic) {
+      if (options.guest) return DiagnosticsEnqueueResult::kGuestAutomaticDenied;
+      if (!consent.enabled) return DiagnosticsEnqueueResult::kConsentRequired;
+      if (!ReadPreviousFailure(inputs.log_directory, &options.previous_receipt))
+        return DiagnosticsEnqueueResult::kInvalid;
+      inputs.previous_run_only = true;
+    }
+    if (auto metadata = ReadRegular(assets.AppendASCII("browser-app.json"), 4096)) {
+      auto app = base::JSONReader::ReadDict(*metadata, base::JSON_PARSE_RFC);
+      if (const auto* version = app ? app->FindString("version") : nullptr;
+          version && update::Version::Parse(*version)) inputs.app_build = *version;
+    }
+    const auto snapshot = CollectDeviceDiagnostics(inputs);
+    if (generation->load() != expected) return DiagnosticsEnqueueResult::kConsentChanged;
+    std::string id;
+    return queue->EnqueueDevice(snapshot, options, consent.epoch, base::Time::Now(), &id);
   }
 };
 
@@ -185,12 +229,18 @@ void UpdateController::Initialize() {
 void UpdateController::BrowserReady() {
   if (stopped_) return;
   ready_ = true;
+  if (diagnostics_configured_ && !diagnostics_guest_ && !diagnostics_automatic_started_) {
+    diagnostics_automatic_started_ = true;
+    const auto alive = weak_factory_.GetWeakPtr();
+    CollectDiagnostics(true);
+    if (!alive || stopped_) return;
+  }
+  UploadPending();
   if (!initialized_) return;
   if (transport_trial_ && state_.stage==UpdateStage::kIdle) {
     const GURL url=*transport_trial_; transport_trial_.reset();
     StartDownload(url,Install()); return;
   }
-  UploadPending();
   if (state_.stage != UpdateStage::kIdle || auto_timer_.IsRunning()) return;
   auto_timer_.Start(FROM_HERE, base::Seconds(5), base::BindOnce(
       &UpdateController::StartCheck, weak_factory_.GetWeakPtr(), true));
@@ -339,9 +389,13 @@ void UpdateController::CatalogComplete(uint64_t generation) {
 void UpdateController::UploadPending() {
   if (stopped_ || upload_active_) return;
   upload_active_ = true;
+  upload_is_device_ = false;
+  upload_request_ = 0;
   const auto generation = ++upload_generation_;
   io_->PostTaskAndReplyWithResult(FROM_HERE, base::BindOnce(
-      [](std::shared_ptr<Storage> storage) { return storage->NextReport(); }, storage_),
+      [](std::shared_ptr<Storage> storage, bool device, bool guest) {
+        return storage->NextReport(device, guest);
+      }, storage_, ready_ && diagnostics_configured_, diagnostics_guest_),
       base::BindOnce([](base::WeakPtr<UpdateController> self, uint64_t generation, Storage::Upload report) {
         if (!self || self->stopped_ || generation != self->upload_generation_) return;
         if (report.id.empty()) {
@@ -352,14 +406,17 @@ void UpdateController::UploadPending() {
           return;
         }
         auto key = std::make_shared<uint64_t>(0);
+        self->upload_is_device_ = report.device;
         const auto id = self->network_->Upload(std::move(report.gzip), report.bearer,
             base::BindOnce([](base::WeakPtr<UpdateController> self, uint64_t generation,
                 std::shared_ptr<uint64_t> key, std::string event, ServiceResponse response) {
               if (!self || self->stopped_ || generation != self->upload_generation_) return;
               self->requests_.erase(*key);
+              self->upload_request_ = 0;
               self->UploadComplete(generation, std::move(event), std::move(response));
             }, self, generation, key, report.id));
         *key = id;
+        self->upload_request_ = id;
         if (id) self->requests_.insert(id);
         else self->upload_active_ = false;
       }, weak_factory_.GetWeakPtr(), generation));
@@ -383,14 +440,112 @@ void UpdateController::UploadComplete(uint64_t generation, std::string id, Servi
         return queue && (ok ? queue->Success(id, base::Time::Now()) :
             queue->Failure(id, status, base::Time::Now(), retry));
       }, storage_, std::move(id), accepted, response.status, retry), base::BindOnce(
-      [](base::WeakPtr<UpdateController> self, uint64_t generation, bool saved) {
+      [](base::WeakPtr<UpdateController> self, uint64_t generation, bool accepted, bool saved) {
         if (!self || self->stopped_ || generation != self->upload_generation_) return;
         self->upload_active_ = false;
+        self->diagnostics_.message = !saved ? "diagnostics_storage_failed" :
+            accepted ? "diagnostics_sent" : "diagnostics_upload_failed";
+        self->RefreshDiagnostics();
         if (saved) self->UploadPending();
         else self->retry_timer_.Start(FROM_HERE, base::Seconds(30),
             self.get(), &UpdateController::UploadPending);
-      }, weak_factory_.GetWeakPtr(), generation));
+      }, weak_factory_.GetWeakPtr(), generation, accepted));
 }
+void UpdateController::ConfigureDiagnostics(DiagnosticsInputs inputs, bool guest) {
+  if (stopped_) return;
+  CancelDeviceDiagnostics();
+  diagnostics_inputs_ = std::move(inputs);
+  diagnostics_guest_ = guest;
+  diagnostics_configured_ = true;
+  RefreshDiagnostics();
+}
+void UpdateController::CancelDeviceDiagnostics() {
+  ++*diagnostics_generation_;
+  // A prepared disk reply has no request ID yet. Retire that reply as well as
+  // live device uploads, without cancelling an independent server upload/GET.
+  if (upload_active_ && (upload_is_device_ || !upload_request_)) {
+    ++upload_generation_;
+    if (upload_request_) {
+      network_->Cancel(upload_request_);
+      requests_.erase(upload_request_);
+    }
+    upload_request_ = 0;
+    upload_active_ = false;
+  }
+  retry_timer_.Stop();
+}
+void UpdateController::RefreshDiagnostics() { DiagnosticsAction(0); }
+void UpdateController::SetDiagnosticsConsent(bool enabled) {
+  if (diagnostics_guest_ && enabled) return;
+  DiagnosticsAction(enabled ? 1 : 2);
+}
+void UpdateController::RetryDiagnostics() { DiagnosticsAction(3); }
+void UpdateController::ClearDiagnostics() { DiagnosticsAction(4); }
+void UpdateController::DiagnosticsAction(int action) {
+  if (stopped_) return;
+  if (action) CancelDeviceDiagnostics();
+  if (action == 4 && upload_request_) {
+    network_->Cancel(upload_request_); requests_.erase(upload_request_);
+    upload_request_ = 0; upload_active_ = false; ++upload_generation_;
+  }
+  const auto generation = diagnostics_generation_->load();
+  if (action) diagnostics_.busy = true;
+  io_->PostTaskAndReplyWithResult(FROM_HERE, base::BindOnce(
+      [](std::shared_ptr<Storage> storage, int action,
+          std::shared_ptr<std::atomic<uint64_t>> gate, uint64_t generation) {
+        DiagnosticsStatus status;
+        if (gate->load() != generation) return status;
+        auto* queue = storage->Queue();
+        const auto now = base::Time::Now();
+        bool ok = queue && (action == 0 ||
+            (action == 1 ? queue->SetDeviceConsent(true, now) :
+             action == 2 ? queue->Revoke(now) :
+             action == 3 ? queue->RetryPending(now) : queue->ClearPending(now)));
+        status = storage->Status();
+        if (!ok) status.message = "diagnostics_storage_failed";
+        return status;
+      }, storage_, action, diagnostics_generation_, generation), base::BindOnce(
+      [](base::WeakPtr<UpdateController> self, uint64_t generation, int action, DiagnosticsStatus status) {
+        if (!self || self->stopped_ || generation != self->diagnostics_generation_->load()) return;
+        if (!action && self->diagnostics_.busy) return;
+        if (!action && status.message.empty()) status.message = self->diagnostics_.message;
+        self->diagnostics_ = std::move(status);
+        const bool collect = action == 1 && self->diagnostics_.enabled && self->ready_ && !self->diagnostics_guest_;
+        auto alive = self;
+        self->Notify();
+        if (!alive || self->stopped_) return;
+        if (collect) self->CollectDiagnostics(true);
+        if (!alive || self->stopped_) return;
+        self->UploadPending();
+      }, weak_factory_.GetWeakPtr(), generation, action));
+  if (action) Notify();
+}
+void UpdateController::SendDiagnostics() { CollectDiagnostics(false); }
+void UpdateController::CollectDiagnostics(bool automatic) {
+  if (stopped_ || !ready_ || !diagnostics_configured_ || diagnostics_.busy ||
+      (automatic && diagnostics_guest_)) return;
+  diagnostics_.busy = true;
+  const auto generation = diagnostics_generation_->load();
+  DeviceReportOptions options;
+  options.trigger = automatic ? DeviceReportTrigger::kAutomatic : DeviceReportTrigger::kManual;
+  options.guest = diagnostics_guest_;
+  options.confirmed = !automatic;
+  io_->PostTaskAndReplyWithResult(FROM_HERE, base::BindOnce(
+      [](std::shared_ptr<Storage> storage, DiagnosticsInputs inputs, DeviceReportOptions options,
+          std::shared_ptr<std::atomic<uint64_t>> gate, uint64_t generation) {
+        return storage->Collect(std::move(inputs), std::move(options), gate, generation);
+      }, storage_, diagnostics_inputs_, options, diagnostics_generation_, generation), base::BindOnce(
+      [](base::WeakPtr<UpdateController> self, uint64_t generation, bool automatic, DiagnosticsEnqueueResult result) {
+        if (!self || self->stopped_ || generation != self->diagnostics_generation_->load()) return;
+        self->diagnostics_.busy = false;
+        if (result == DiagnosticsEnqueueResult::kQueued) self->diagnostics_.message = "diagnostics_queued";
+        else if (!automatic) self->diagnostics_.message = "diagnostics_collect_failed";
+        self->RefreshDiagnostics();
+        self->UploadPending();
+      }, weak_factory_.GetWeakPtr(), generation, automatic));
+  Notify();
+}
+
 void UpdateController::Download(Install install) {
   if (stopped_ || state_.stage != UpdateStage::kAvailable || !catalog_) return;
   const auto selected = catalog_->Select();
@@ -484,13 +639,15 @@ void UpdateController::Notify() { if (!stopped_ && changed_) changed_.Run(); }
 void UpdateController::Later() { dismissed_ = true; state_.notice = false; Notify(); }
 void UpdateController::Cancel() {
   if (stopped_ || state_.stage == UpdateStage::kInstalling) return;
+  CancelDeviceDiagnostics();
+  diagnostics_.busy = false;
   auto_timer_.Stop(); retry_timer_.Stop(); check_timer_.Stop();
   ++generation_;
   ++upload_generation_; manual_pending_ = false;
   if (cancelled_) *cancelled_ = true;
   if (download_) download_->Cancel();
   for (const auto id : requests_) network_->Cancel(id);
-  requests_.clear(); upload_active_ = false; install_.Reset();
+  requests_.clear(); upload_active_ = false; upload_request_ = 0; install_.Reset();
   // Cancel/Home pause transport and drain IO; retain validated chunks for an
   // explicit future Download. No automatic background install or resume.
   state_.stage = UpdateStage::kCancelled; state_.message = "update_cancelled";
@@ -500,6 +657,12 @@ void UpdateController::Shutdown() {
   if (stopped_) return;
   // Cancellation is silent during teardown; observers may themselves own us.
   changed_.Reset();
+  // Even installation's Cancel guard must not retain diagnostic collection or
+  // transport after this browser session ends.
+  CancelDeviceDiagnostics();
+  io_->PostTask(FROM_HERE, base::BindOnce([](std::shared_ptr<Storage> storage) {
+    if (auto* queue = storage->Queue()) queue->ClearGuestReports(base::Time::Now());
+  }, storage_));
   Cancel(); stopped_ = true; ++generation_;
   if (cancelled_) *cancelled_ = true;
   auto_timer_.Stop(); retry_timer_.Stop(); check_timer_.Stop();

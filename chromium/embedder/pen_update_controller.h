@@ -15,6 +15,7 @@
 #include "pen_browser/pen_update_archive.h"
 #include "pen_browser/pen_update_download.h"
 #include "pen_browser/pen_update_model.h"
+#include "pen_browser/pen_diagnostics.h"
 
 namespace pen {
 class ServiceNetwork;
@@ -32,6 +33,16 @@ struct UpdateSnapshot {
   // No firmware installer is source-qualified in this build. Do not promise
   // automatic installation until the native handoff and its cohort are admitted.
   bool install_available = false;
+};
+struct DiagnosticsStatus {
+  bool loaded = false;
+  bool enabled = false;
+  bool busy = false;
+  bool upload_configured = false;
+  size_t pending = 0;
+  int last_http_status = 0;
+  int attempts = 0;
+  std::string message;
 };
 // One browser session, UI sequence. Blocking filesystem work belongs to io.
 // Only native callbacks receive a verified archive; no renderer/JS installer API.
@@ -53,6 +64,14 @@ class UpdateController final {
   void Later();
   void Shutdown();
   void InstallFailed(std::string message);
+  const DiagnosticsStatus& diagnostics() const { return diagnostics_; }
+  void ConfigureDiagnostics(DiagnosticsInputs, bool guest);
+  void RefreshDiagnostics();
+  void SetDiagnosticsConsent(bool enabled);
+  // Only called from a separately confirmed native action.
+  void SendDiagnostics();
+  void RetryDiagnostics();
+  void ClearDiagnostics();
  private:
   struct Storage;
   void Initialize();
@@ -69,6 +88,9 @@ class UpdateController final {
   void Notify();
   void UploadPending();
   void UploadComplete(uint64_t, std::string, ServiceResponse);
+  void CollectDiagnostics(bool automatic);
+  void DiagnosticsAction(int action);
+  void CancelDeviceDiagnostics();
   void DownloadFinished(uint64_t, bool, std::string);
   void Verified(uint64_t, update::ArchiveResult);
   scoped_refptr<base::SequencedTaskRunner> io_;
@@ -94,6 +116,15 @@ class UpdateController final {
   bool stopped_ = false;
   bool dismissed_ = false;
   bool upload_active_ = false;
+  uint64_t upload_request_ = 0;
+  bool upload_is_device_ = false;
+  bool diagnostics_configured_ = false;
+  bool diagnostics_guest_ = false;
+  bool diagnostics_automatic_started_ = false;
+  DiagnosticsInputs diagnostics_inputs_;
+  DiagnosticsStatus diagnostics_;
+  std::shared_ptr<std::atomic<uint64_t>> diagnostics_generation_ =
+      std::make_shared<std::atomic<uint64_t>>(0);
   base::Time last_check_;
   base::OneShotTimer auto_timer_;
   base::OneShotTimer check_timer_;

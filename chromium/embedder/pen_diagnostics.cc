@@ -357,12 +357,17 @@ std::string ReadMetadata(const base::FilePath& path, size_t limit) {
   return out;
 }
 
+base::ScopedFD PrivateDirectory(const base::FilePath& path, bool create = true);
 std::string ReadLogTail(const base::FilePath& path) {
   constexpr size_t kLimit = 64 * 1024;
-  base::ScopedFD fd(open(path.value().c_str(), O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC));
+  auto parent = PrivateDirectory(path.DirName(), false);
+  if (!parent.is_valid()) return {};
+  base::ScopedFD fd(openat(parent.get(), path.BaseName().value().c_str(),
+      O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC));
   struct stat st{};
   if (!fd.is_valid() || fstat(fd.get(), &st) || !S_ISREG(st.st_mode) || st.st_size < 0)
     return {};
+  if (st.st_uid != geteuid() || st.st_nlink != 1 || (st.st_mode & 0777) != 0600) return {};
   off_t offset = st.st_size > static_cast<off_t>(kLimit) ? st.st_size - static_cast<off_t>(kLimit) : 0;
   if (lseek(fd.get(), offset, SEEK_SET) < 0) return {};
   std::string data(kLimit, '\0');
@@ -445,13 +450,13 @@ base::DictValue Envelope(const char* kind, base::Time now) {
 }
 
 // Root traversal and every private leaf use descriptor-relative no-follow IO.
-base::ScopedFD PrivateDirectory(const base::FilePath& path) {
+base::ScopedFD PrivateDirectory(const base::FilePath& path, bool create) {
   if (!path.IsAbsolute() || path.ReferencesParent()) return {};
   std::vector<base::FilePath::StringType> parts = path.GetComponents();
   if (parts.size() < 2) return {};
   base::ScopedFD dir(open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC));
   for (size_t i = 1; i < parts.size(); ++i) {
-    if (i + 1 == parts.size() && mkdirat(dir.get(), parts[i].c_str(), 0700) && errno != EEXIST)
+    if (create && i + 1 == parts.size() && mkdirat(dir.get(), parts[i].c_str(), 0700) && errno != EEXIST)
       return {};
     base::ScopedFD next(openat(dir.get(), parts[i].c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
     if (!next.is_valid()) return {};
@@ -492,6 +497,31 @@ bool ReadPrivate(int dir, const std::string& name, size_t limit, std::string* ou
   char extra;
   if (read(fd.get(), &extra, 1) != 0) { out->clear(); return false; }
   return true;
+}
+
+struct PreviousRun {
+  std::string receipt, app, weston;
+  double time = 0;
+};
+PreviousRun ReadPreviousRun(const base::FilePath& path, const char* name = "browser.previous-run.json") {
+  PreviousRun result;
+  auto directory = PrivateDirectory(path, false);
+  std::string raw;
+  if (!directory.is_valid() || !ReadPrivate(directory.get(), name, 272 * 1024, &raw)) return result;
+  auto bundle = Parse(raw);
+  if (!bundle || bundle->size() != 5 || bundle->FindInt("schema") != 1) return result;
+  const auto* receipt = bundle->FindString("receipt");
+  const auto* app = bundle->FindString("app");
+  const auto* weston = bundle->FindString("weston");
+  const auto time = bundle->FindDouble("receipt_time");
+  auto decode = [](const std::string& value, std::string* out) {
+    return value.empty() || base::HexStringToString(value, out);
+  };
+  if (!receipt || receipt->size() > 8192 || !app || app->size() > 128 * 1024 ||
+      !weston || weston->size() > 128 * 1024 || !time || *time < 0 || !std::isfinite(*time) ||
+      !decode(*receipt, &result.receipt) || !decode(*app, &result.app) || !decode(*weston, &result.weston)) return {};
+  result.time = *time;
+  return result;
 }
 
 bool AtomicWrite(int dir, const std::string& name, std::string_view data) {
@@ -628,7 +658,8 @@ bool ValidRecord(const base::DictValue& r) {
       (!OneOf(base::NumberToString(*status), {"401", "404", "413"}) || !*automatic_retry);
 }
 
-bool ReadReport(int dir, const base::DictValue& record, std::string* gzip) {
+bool ReadReport(int dir, const base::DictValue& record, std::string* gzip,
+                bool* manual = nullptr) {
   if (!ValidRecord(record)) return false;
   const auto& id = *record.FindString("event_id");
   std::string raw;
@@ -638,6 +669,7 @@ bool ReadReport(int dir, const base::DictValue& record, std::string* gzip) {
       *report->FindString("event_id") != id ||
       report->FindDouble("time") != record.FindDouble("created") ||
       *report->FindString("kind") != *record.FindString("kind")) return false;
+  if (manual) *manual = report->FindString("trigger") && *report->FindString("trigger") == "manual";
   return *record.FindString("kind") == "server_issue" ||
       report->FindBool("guest_ephemeral") == record.FindBool("guest_ephemeral");
 }
@@ -648,6 +680,7 @@ base::DictValue EmptyState() {
   state.Set("records", base::ListValue());
   state.Set("device_history", base::ListValue());
   state.Set("server_history", base::ListValue());
+  state.Set("previous_receipts", base::ListValue());
   return state;
 }
 
@@ -864,17 +897,21 @@ base::DictValue CollectDeviceDiagnostics(const DiagnosticsInputs& inputs) {
   }
   snapshot.Set("audio_nodes", std::move(audio));
   if (!inputs.log_directory.empty()) {
+    const auto previous = ReadPreviousRun(inputs.log_directory);
     base::ListValue app;
-    for (auto name : {"chromium.log", "chromium.previous.log", "chromium.log.previous"}) {
-      if (inputs.previous_run_only && std::string_view(name) == "chromium.log") continue;
-      auto events = SanitizeDiagnosticsLog(ReadLogTail(inputs.log_directory.Append(name)), DiagnosticsLogSource::kApp);
+    auto append = [&](const std::string& text) {
+      auto events = SanitizeDiagnosticsLog(text, DiagnosticsLogSource::kApp);
       for (auto& event : events) { if (app.size() < 128) app.Append(std::move(event)); }
+    };
+    append(previous.app);
+    if (!inputs.previous_run_only) {
+      append(ReadLogTail(inputs.log_directory.Append("chromium.log")));
+      append(ReadPreviousRun(inputs.log_directory, "browser.unreceipted-run.json").app);
     }
     snapshot.Set("app_events", std::move(app));
-    snapshot.Set("weston_events", SanitizeDiagnosticsLog(ReadLogTail(inputs.log_directory.Append(
-        inputs.previous_run_only ? "weston.previous.log" : "weston.log")), DiagnosticsLogSource::kWeston));
-    if (auto exit = Parse(ReadMetadata(inputs.log_directory.Append("browser.previous-exit.json"), 4096)))
-      snapshot.Set("previous_exit", PreviousExit(*exit));
+    snapshot.Set("weston_events", SanitizeDiagnosticsLog(inputs.previous_run_only ? previous.weston :
+        ReadLogTail(inputs.log_directory.Append("weston.log")), DiagnosticsLogSource::kWeston));
+    if (auto exit = Parse(previous.receipt)) snapshot.Set("previous_exit", PreviousExit(*exit));
   }
   if (inputs.read_kernel_log && inputs.system_root == base::FilePath("/")) {
     std::string kernel(64 * 1024, '\0');
@@ -885,6 +922,24 @@ base::DictValue CollectDeviceDiagnostics(const DiagnosticsInputs& inputs) {
     }
   }
   return Snapshot(snapshot);
+}
+
+bool ReadPreviousFailure(const base::FilePath& log_directory, std::string* receipt_key) {
+  AssertIO();
+  receipt_key->clear();
+  const auto previous = ReadPreviousRun(log_directory);
+  auto receipt = Parse(previous.receipt);
+  if (!receipt) return false;
+  const auto* reason = receipt->FindString("reason");
+  const auto code = receipt->FindInt("code");
+  const auto* session = receipt->FindString("session");
+  if (!reason || !OneOf(*reason, {"crash", "start_failed"}) || !code || *code < 0 || *code > 255 ||
+      (*code == 0 && (*reason != "start_failed" || receipt->FindBool("everReady") != false)) ||
+      (*code >= 71 && *code <= 75) || *code == 124 || *code == 143 || !session ||
+      session->size() != 32 || session->find_first_not_of("0123456789abcdef") != std::string::npos) return false;
+  if (!Recent(previous.time, Seconds(base::Time::Now()), kLifetime)) return false;
+  *receipt_key = Hash(previous.receipt);
+  return true;
 }
 
 base::DictValue BuildDeviceReport(const base::DictValue& snapshot,
@@ -984,10 +1039,14 @@ bool DiagnosticsQueue::Load(base::Time now, base::DictValue* state, DiagnosticsC
   std::string bytes;
   if (!ReadPrivate(directory_.get(), kState, kStateLimit, &bytes)) return false;
   auto parsed = Parse(bytes);
-  if (!parsed || parsed->size() != 4 || parsed->FindInt("schema") != 1 || Json(*parsed) != bytes) return false;
+  if (!parsed || (parsed->size() != 4 && parsed->size() != 5) ||
+      parsed->FindInt("schema") != 1 || Json(*parsed) != bytes) return false;
+  if (parsed->size() == 5 && !parsed->contains("previous_receipts")) return false;
+  // Backward-compatible private index extension, not an upload-envelope change.
+  if (!parsed->contains("previous_receipts")) parsed->Set("previous_receipts", base::ListValue());
   auto* records = parsed->FindList("records");
   if (!records || records->size() > 3) return false;
-  for (auto key : {"device_history", "server_history"}) {
+  for (auto key : {"device_history", "server_history", "previous_receipts"}) {
     auto* list = parsed->FindList(key);
     if (!list || list->size() > kMaxHistory) return false;
     for (const auto& item : *list) {
@@ -999,7 +1058,8 @@ bool DiagnosticsQueue::Load(base::Time now, base::DictValue* state, DiagnosticsC
     }
     // On clock rollback, retain future entries (fail closed for throttling).
     list->EraseIf([&](const base::Value& v) {
-      return Seconds(now) - *v.GetDict().FindDouble("time") >= kDay;
+      return Seconds(now) - *v.GetDict().FindDouble("time") >=
+          (std::string_view(key) == "previous_receipts" ? kLifetime : kDay);
     });
   }
   size_t total = 0;
@@ -1011,11 +1071,13 @@ bool DiagnosticsQueue::Load(base::Time now, base::DictValue* state, DiagnosticsC
     const auto& id = *r.FindString("event_id");
     if (std::find(ids.begin(), ids.end(), id) != ids.end()) return false;
     ids.push_back(id);
-    bool permitted = *r.FindString("kind") != "device" ||
-        (consent->enabled && *r.FindString("epoch") == consent->epoch);
     std::string gzip;
+    bool manual = false;
+    const bool readable = ReadReport(directory_.get(), r, &gzip, &manual);
+    bool permitted = *r.FindString("kind") != "device" ||
+        ((consent->enabled || manual) && *r.FindString("epoch") == consent->epoch);
     if (!permitted || !Recent(*r.FindDouble("created"), Seconds(now), kLifetime) ||
-        !ReadReport(directory_.get(), r, &gzip)) {
+        !readable) {
       if (!Remove(directory_.get(), id)) return false;
       records->erase(records->begin() + static_cast<ptrdiff_t>(i));
       continue;
@@ -1063,10 +1125,19 @@ DiagnosticsEnqueueResult DiagnosticsQueue::EnqueueDevice(
   base::DictValue state;
   DiagnosticsConsent consent;
   if (!guard || !Load(now, &state, &consent)) return DiagnosticsEnqueueResult::kStorageError;
-  if (!consent.enabled) return DiagnosticsEnqueueResult::kConsentRequired;
+  if (!consent.enabled && !(options.trigger == DeviceReportTrigger::kManual && options.confirmed))
+    return DiagnosticsEnqueueResult::kConsentRequired;
   if (expected_epoch != consent.epoch) return DiagnosticsEnqueueResult::kConsentChanged;
   auto report = BuildDeviceReport(snapshot, options, now);
   if (options.trigger == DeviceReportTrigger::kAutomatic) {
+    if (!options.previous_receipt.empty()) {
+      if (!ValidHash(options.previous_receipt)) return DiagnosticsEnqueueResult::kInvalid;
+      auto* receipts = state.FindList("previous_receipts");
+      if (Seen(*receipts, options.previous_receipt, Seconds(now), kLifetime))
+        return DiagnosticsEnqueueResult::kThrottled;
+      if (receipts->size() >= kMaxHistory) return DiagnosticsEnqueueResult::kThrottled;
+      Remember(receipts, options.previous_receipt, Seconds(now));
+    }
     auto* history = state.FindList("device_history");
     std::string hash = DeviceFingerprint(*report.FindDict("device"));
     int daily = 0;
@@ -1250,6 +1321,23 @@ bool DiagnosticsQueue::ClearPending(base::Time now) {
     if (!Remove(directory_.get(), *item.GetDict().FindString("event_id"))) return false;
   }
   state.Set("records", base::ListValue());
+  return Save(state);
+}
+
+bool DiagnosticsQueue::RetryPending(base::Time now) {
+  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+  AssertIO();
+  Lock guard(lock_.get());
+  base::DictValue state;
+  DiagnosticsConsent consent;
+  if (!guard || !Load(now, &state, &consent)) return false;
+  for (auto& value : *state.FindList("records")) {
+    auto& record = value.GetDict();
+    // Parked authorization/route/payload failures need configuration correction
+    // and a new submission, not an immediate replay of a known-invalid body.
+    if (record.FindBool("automatic_retry").value_or(false))
+      record.Set("retry_after", std::max(Seconds(now), *record.FindDouble("created")));
+  }
   return Save(state);
 }
 

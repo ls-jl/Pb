@@ -77,6 +77,7 @@ const char* PanelName(Panel panel) {
     case Panel::kHistory:return "history";case Panel::kBookmarks:return "bookmarks";case Panel::kRotation:return "rotation";
     case Panel::kExtensions:case Panel::kManageExtension:return "extensions";
     case Panel::kUpdate:return "update";
+    case Panel::kDiagnostics:return "diagnostics";
     case Panel::kPermissions:return "site_permissions";
     case Panel::kConfirm:return "confirm";default:return "menu";
   }
@@ -419,8 +420,10 @@ void Window::RebuildPanel(int scroll_offset) {
   auto caption=Text(panel_==Panel::kChoice?choice_key_.c_str():panel_==Panel::kEdit?edit_kind_.c_str():PanelName(panel_));
   if(!status_.empty()) caption+=u"  "+status_;
   auto* title=panel_header_->AddChildView(std::make_unique<views::Label>(caption));title->SetEnabledColor(Foreground(dark_));
-  if (panel_ == Panel::kUpdate) {
-    tabs_scroll_->SetContents(BuildUpdatePanel());
+  if (panel_ == Panel::kUpdate || panel_ == Panel::kDiagnostics ||
+      (panel_ == Panel::kConfirm && confirmation_.starts_with("diagnostics_"))) {
+    tabs_scroll_->SetContents(panel_ == Panel::kUpdate ? BuildUpdatePanel() :
+        BuildDiagnosticsPanel(panel_ == Panel::kConfirm));
     root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
     tabs_scroll_->ScrollToPosition(tabs_scroll_->vertical_scroll_bar(), restore);
     LogUpdateUi();
@@ -522,6 +525,8 @@ void Window::RebuildPanel(int scroll_offset) {
       choice("cookie_policy");
       for(const char* action:{"clear_site","clear_cache","clear_history"}) row(Text(action),base::BindRepeating(&Window::ConfirmAction,base::Unretained(this),std::string(action),int64_t(0)),true);
       if(panel_==Panel::kPrivacy) navigate("site_permissions",Panel::kPermissions);
+      if(panel_==Panel::kPrivacy) row(Text("diagnostics"),base::BindRepeating(
+          &Window::OpenDiagnosticsPanel,base::Unretained(this)));
       if(panel_==Panel::kManageProfile) row(Text("delete_profile"),base::BindRepeating(&Window::ConfirmAction,base::Unretained(this),std::string("delete_profile"),state_.profile.id),true,!state_.profile.is_default && state_.profile.id!=0);
       break;
     case Panel::kPermissions: {
@@ -726,6 +731,14 @@ void Window::ConfirmAction(std::string action,int64_t target) {
 }
 void Window::PerformConfirmedAction() {
   if(exiting_ || pending_restart_ || panel_!=Panel::kConfirm || removing_data_) return;
+  if (confirmation_ == "diagnostics_send" || confirmation_ == "diagnostics_clear") {
+    if (!update_controller_ || updates_stopped_ || update_controller_->diagnostics().busy) return;
+    const bool send = confirmation_ == "diagnostics_send";
+    BackPanel();
+    if (send) update_controller_->SendDiagnostics();
+    else update_controller_->ClearDiagnostics();
+    return;
+  }
   if (confirmation_=="extension_remove") { RunExtensionOperation(extensions::Operation::kUnload); return; }
   if(confirmation_=="clear_site") {
     RemoveBrowsingData(content::BrowsingDataRemover::DATA_TYPE_DOM_STORAGE|content::BrowsingDataRemover::DATA_TYPE_COOKIES|

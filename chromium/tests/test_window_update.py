@@ -24,9 +24,13 @@ class WindowUpdate(unittest.TestCase):
             ('PRODUCTION_STAGES', header, 'enum class UpdateStage'),
             ('PRODUCTION_PROGRESS', download, 'struct DownloadProgress'),
             ('PRODUCTION_SNAPSHOT', header, 'struct UpdateSnapshot'),
+            ('PRODUCTION_DIAGNOSTICS_STATUS', header, 'struct DiagnosticsStatus'),
         ]:
             code = code.replace(placeholder, method(source, signature) + ';')
         source = (EMBEDDER / 'pen_window_update.cc').read_text()
+        # Native geometry/GPU acquisition is a separate read-only platform
+        # boundary; keep all diagnostics panel/action bodies unchanged.
+        source = source.replace(method(source, 'void Window::ConfigureDiagnostics('), '')
         code = code.replace('PRODUCTION_UPDATE_SOURCE', source[source.index('namespace pen {'):])
         menus = (EMBEDDER / 'pen_window_menus.cc').read_text()
         code = code.replace('PRODUCTION_CANCEL_TOOLBAR', method(menus, 'void Window::CancelToolbarVisibility('))

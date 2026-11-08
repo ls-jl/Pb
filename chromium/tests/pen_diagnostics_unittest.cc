@@ -48,6 +48,19 @@ base::DictValue Device() {
 ServerIssue Problem(std::string reason = "multiple_amr") {
   return {"2.3.4", std::move(reason), 2, 200};
 }
+std::string Hex(const std::string& value) {
+  const char digits[] = "0123456789abcdef";
+  std::string out;
+  for (unsigned char c : value) { out += digits[c >> 4]; out += digits[c & 15]; }
+  return out;
+}
+std::string Bundle(const std::string& receipt, const std::string& app,
+                   base::Time time) {
+  base::DictValue value;
+  value.Set("schema", 1); value.Set("receipt_time", time.InSecondsFSinceUnixEpoch());
+  value.Set("receipt", Hex(receipt)); value.Set("app", Hex(app)); value.Set("weston", "");
+  return Json(value);
+}
 
 class DiagnosticsTest : public testing::Test {
  protected:
@@ -111,6 +124,36 @@ TEST_F(DiagnosticsTest, ConsentDefaultsOffAndInvalidEpochIsRejected) {
   EXPECT_TRUE(Pending().empty());
   EXPECT_EQ(DiagnosticsEnqueueResult::kInvalid,
       queue_->EnqueueDevice(Device(), {}, "", now_, &id_));
+}
+
+TEST_F(DiagnosticsTest, ConfirmedManualDoesNotEnableGlobalConsentAndRevocationInvalidatesIt) {
+  DeviceReportOptions options;
+  options.confirmed = true;
+  EXPECT_EQ(DiagnosticsEnqueueResult::kQueued, Enqueue(Device(), options));
+  DiagnosticsConsent current;
+  ASSERT_TRUE(queue_->GetConsent(&current));
+  EXPECT_FALSE(current.enabled);
+  EXPECT_EQ(consent_.epoch, current.epoch);
+  EXPECT_EQ(1u, Pending().size());
+  EXPECT_EQ("manual", *Report(id_).FindString("trigger"));
+  ASSERT_TRUE(queue_->Revoke(now_));
+  EXPECT_TRUE(Pending().empty());
+  EXPECT_EQ(DiagnosticsEnqueueResult::kConsentChanged, Enqueue(Device(), options));
+}
+
+TEST_F(DiagnosticsTest, PreviousReceiptDedupSurvivesSuccessClearAndConsentEpochChange) {
+  Enable();
+  DeviceReportOptions options;
+  options.trigger = DeviceReportTrigger::kAutomatic;
+  options.previous_receipt = std::string(64, 'a');
+  ASSERT_EQ(DiagnosticsEnqueueResult::kQueued, Enqueue(Device(), options));
+  ASSERT_TRUE(queue_->Success(id_, now_));
+  ASSERT_TRUE(queue_->ClearPending(now_));
+  ASSERT_TRUE(queue_->Revoke(now_));
+  Enable();
+  now_ += base::Hours(2);
+  EXPECT_EQ(DiagnosticsEnqueueResult::kThrottled, Enqueue(Device(), options));
+  EXPECT_TRUE(Pending().empty());
 }
 
 TEST_F(DiagnosticsTest, ServerReportHasExactlyIndependentSchema) {
@@ -236,6 +279,7 @@ TEST_F(DiagnosticsTest, CollectionProjectsCfgAndExplicitGeometryAndPreviousCrash
   const auto root = temp_.GetPath().Append("fixture");
   ASSERT_TRUE(base::CreateDirectory(root.Append("proc/device-tree")));
   ASSERT_TRUE(base::CreateDirectory(root.Append("logs")));
+  ASSERT_EQ(0, chmod(root.Append("logs").value().c_str(), 0700));
   const auto cfg = root.Append("cfg.json");
   ASSERT_TRUE(base::WriteFile(cfg,
       R"({"screen":{"width":720,"height":1280,"direction":90,"NEVER_EMIT":"private"},"device":{"tp":"/dev/input/event4","serial":"NEVER_EMIT"},"wifi":{"password":"NEVER_EMIT"}})"));
@@ -243,11 +287,11 @@ TEST_F(DiagnosticsTest, CollectionProjectsCfgAndExplicitGeometryAndPreviousCrash
       "MemTotal: 2048000 kB\nMemAvailable: 1024000 kB\nPrivateField: 123 kB\n"));
   ASSERT_TRUE(base::WriteFile(root.Append("proc/device-tree/model"), "Rockchip RK3562 board"));
   ASSERT_TRUE(base::WriteFile(root.Append("proc/device-tree/compatible"), "rockchip,rk3562"));
-  ASSERT_TRUE(base::WriteFile(root.Append("logs/chromium.previous.log"),
-      "Pen MPP native decoder initialization failed\nCONSOLE NEVER_EMIT\n"));
+  ASSERT_TRUE(base::WriteFile(root.Append("logs/browser.previous-run.json"), Bundle(
+      R"({"reason":"crash","code":139,"everReady":true,"session":"NEVER_EMIT","url":"https://private.test/"})",
+      "Pen MPP native decoder initialization failed\nCONSOLE NEVER_EMIT\n", now_)));
+  ASSERT_EQ(0, chmod(root.Append("logs/browser.previous-run.json").value().c_str(), 0600));
   ASSERT_TRUE(base::WriteFile(root.Append("logs/chromium.log"), "Pen EGL output creation failed\n"));
-  ASSERT_TRUE(base::WriteFile(root.Append("logs/browser.previous-exit.json"),
-      R"({"reason":"crash","code":139,"everReady":true,"session":"NEVER_EMIT","url":"https://private.test/"})"));
   DiagnosticsInputs inputs;
   inputs.system_root = root;
   inputs.cfg_path = cfg;
@@ -288,6 +332,32 @@ TEST_F(DiagnosticsTest, CollectionProjectsCfgAndExplicitGeometryAndPreviousCrash
   auto raw = Json(snapshot);
   for (auto private_text : {"NEVER_EMIT", "PrivateField", "password", "session", "https"})
     EXPECT_EQ(std::string::npos, raw.find(private_text));
+}
+
+TEST_F(DiagnosticsTest, AutomaticReceiptSelectionRejectsControlledAndUnreceiptedRuns) {
+  const auto logs = temp_.GetPath().Append("logs");
+  ASSERT_TRUE(base::CreateDirectory(logs)); ASSERT_EQ(0, chmod(logs.value().c_str(), 0700));
+  const auto file = logs.Append("browser.previous-run.json");
+  for (int code : {0, 2, 71, 72, 73, 74, 75, 124, 139, 143}) {
+    const auto raw = "{\"reason\":\"crash\",\"code\":" + std::to_string(code) +
+        ",\"session\":\"0123456789abcdef0123456789abcdef\"}";
+    ASSERT_TRUE(base::WriteFile(file, Bundle(raw, "", now_)));
+    ASSERT_EQ(0, chmod(file.value().c_str(), 0600));
+    std::string key;
+    EXPECT_EQ(code == 2 || code == 139, ReadPreviousFailure(logs, &key));
+  }
+  for (bool presented : {false, true}) {
+    const auto raw = std::string("{\"reason\":\"start_failed\",\"code\":0,\"everReady\":") +
+        (presented ? "true" : "false") + ",\"session\":\"0123456789abcdef0123456789abcdef\"}";
+    ASSERT_TRUE(base::WriteFile(file, Bundle(raw, "", now_)));
+    std::string key;
+    EXPECT_EQ(!presented, ReadPreviousFailure(logs, &key));
+  }
+  ASSERT_TRUE(base::WriteFile(file, Bundle("", "Pen EGL output creation failed\n", now_)));
+  std::string key;
+  EXPECT_FALSE(ReadPreviousFailure(logs, &key));
+  ASSERT_EQ(0, chmod(file.value().c_str(), 0644));
+  EXPECT_FALSE(ReadPreviousFailure(logs, &key));
 }
 
 TEST_F(DiagnosticsTest, CollectionRejectsOversizedCfgAndMalformedMetadata) {

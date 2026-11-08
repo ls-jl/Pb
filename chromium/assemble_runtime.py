@@ -337,6 +337,7 @@ if args.gbm_allocation_trace:
 if engine == 'pen_browser':
     helper_sources += ['jsapi/tools/browser-spawn.c','jsapi/src/jsapi_browser/BrowserSessionPolicy.h',
         'chromium/runtime/pen-supervisor.cc','chromium/runtime/pen-capture-discovery.h',
+        'chromium/shared/pen-run-evidence.h',
         'chromium/embedder/pen_exit.cc','chromium/embedder/pen_control.h','chromium/embedder/pen_control.cc']
 if encoder_inputs:helper_sources += ['chromium/encoder_inputs.py']
 helper_inputs = {name: digest(project / name) for name in helper_sources}

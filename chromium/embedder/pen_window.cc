@@ -326,6 +326,7 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
         base::CommandLine::ForCurrentProcess()->GetSwitchValuePath("pen-workdir"),
         executable.DirName().DirName(), io_,
         base::BindRepeating(&Window::OnUpdateChanged, weak_factory_.GetWeakPtr()));
+    ConfigureDiagnostics();
   }
   RequestRendererPresentation();
 }

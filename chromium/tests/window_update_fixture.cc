@@ -22,6 +22,7 @@
 #define PEN_UPDATE_TEST_FILE_PATH_H_
 struct GURL { explicit GURL(const std::string&) {} };
 namespace base {
+using RepeatingClosure = std::function<void()>;
 struct CommandLine {
   static CommandLine* ForCurrentProcess() {static CommandLine value; return &value;}
   std::string GetSwitchValueASCII(const char*) const {return {};}
@@ -53,9 +54,9 @@ template<class T> struct WeakFactory {
   T* owner;std::shared_ptr<int> token=std::make_shared<int>(0);
   WeakPtr<T> GetWeakPtr() {return {owner,token};}
 };
-template<class M,class T> auto BindRepeating(M method,WeakPtr<T> weak) {
-  return [method,weak](auto&&... args) {
-    if(weak)std::invoke(method,weak.get(),std::forward<decltype(args)>(args)...);
+template<class M,class T,class... Bound> auto BindRepeating(M method,WeakPtr<T> weak,Bound... bound) {
+  return [method,weak,...bound=std::move(bound)](auto&&... args) {
+    if(weak)std::invoke(method,weak.get(),bound...,std::forward<decltype(args)>(args)...);
   };
 }
 template<class M,class T> auto BindOnce(M method,WeakPtr<T> weak) {return BindRepeating(method,weak);}
@@ -78,8 +79,9 @@ struct Size {int w,h;Size(int w,int h):w(w),h(h){}};
 }
 namespace views {
 struct BoxLayout {
-  enum class Orientation{kVertical};enum class CrossAxisAlignment{kStretch};
-  BoxLayout(Orientation,gfx::Insets,int) {}
+  enum class Orientation{kVertical,kHorizontal};enum class CrossAxisAlignment{kStretch};
+  BoxLayout(Orientation,gfx::Insets=gfx::Insets(0),int=0) {}
+  template<class T> void SetFlexForView(T*,int) {}
   void set_cross_axis_alignment(CrossAxisAlignment) {}
 };
 struct View {
@@ -94,6 +96,7 @@ struct View {
   void SetPreferredSize(gfx::Size size){width_=size.w;height_=size.h;}
   void SetID(int value){id=value;}
   void SetVisible(bool value){visible=value;}
+  void SetEnabled(bool value){enabled=value;}
   void SetBackground(std::unique_ptr<int>) {}
   void SetBounds(int a,int b,int w,int h){x=a;y=b;width_=w;height_=h;}
   bool IsDrawn()const{return visible;}
@@ -120,12 +123,19 @@ struct MdTextButton:View {
   std::function<void()> callback;std::u16string label;
   void SetCornerRadius(int){}void SetEnabledTextColors(SkColor){}void SetBgColorOverrideDeprecated(SkColor){}
 };
+struct ToggleButton:View {
+  explicit ToggleButton(std::function<void()> callback):callback(std::move(callback)){}
+  std::function<void()> callback;bool on=false;
+  void SetIsOn(bool value){on=value;}
+  void SetAccessibleName(const std::u16string&){}
+};
 struct ProgressBar:View {double value=0;void SetValue(double next){value=next;}void SetForegroundColor(SkColor){}void SetPreferredHeight(int h){height_=h;}};
 }
 namespace pen {
 PRODUCTION_STAGES
 PRODUCTION_PROGRESS
 PRODUCTION_SNAPSHOT
+PRODUCTION_DIAGNOSTICS_STATUS
 void StyleChromeAction(views::MdTextButton*) {}
 struct ToolButton:views::View {
   std::u16string tooltip,accessible;
@@ -135,6 +145,14 @@ struct ToolButton:views::View {
 class UpdateController {
  public:
   UpdateSnapshot state;
+  DiagnosticsStatus diagnostic;
+  unsigned sends=0,retries=0,clears=0,refreshes=0;
+  const DiagnosticsStatus& diagnostics()const{return diagnostic;}
+  void RefreshDiagnostics(){++refreshes;}
+  void SetDiagnosticsConsent(bool enabled){diagnostic.enabled=enabled;}
+  void RetryDiagnostics(){++retries;}
+  void SendDiagnostics(){++sends;}
+  void ClearDiagnostics(){++clears;}
   unsigned checks=0,downloads=0,cancels=0,laters=0,shutdowns=0,ready=0;
   std::function<void()> changed;
   std::function<void(base::FilePath,update::ArchiveResult)> install;
@@ -176,6 +194,8 @@ class Window {
   views::View* panel_view=nullptr;
   unsigned rebuilds=0,shows=0;
   std::u16string status_;
+  struct {struct {int id=1;}profile;}state_;
+  std::string confirmation_;
   UpdateLifecycleTimer toolbar_timer_;
   std::optional<bool> pending_toolbar_visibility_;
   uint64_t toolbar_visibility_epoch_=0;
@@ -191,7 +211,10 @@ class Window {
   std::u16string Text(const char* id)const{return Localized(id,english);}
   void ShowPanel(Panel panel){++shows;panel_=panel;RebuildPanel();}
   void ClosePanel(){panel_=Panel::kNone;RefreshUpdateNotice();}
-  void RebuildPanel(){++rebuilds;ResetUpdatePanelViews();if(panel_!=Panel::kUpdate)return;if(root_->children.size()>1)root_->children.pop_back();panel_view=root_->AddChildView(BuildUpdatePanel());}
+  void RebuildPanel(){++rebuilds;ResetUpdatePanelViews();if(panel_!=Panel::kUpdate&&panel_!=Panel::kDiagnostics&&panel_!=Panel::kConfirm)return;if(root_->children.size()>1)root_->children.pop_back();panel_view=root_->AddChildView(panel_==Panel::kUpdate?BuildUpdatePanel():BuildDiagnosticsPanel(panel_==Panel::kConfirm));}
+  void ConfirmAction(std::string action,int64_t){confirmation_=std::move(action);ShowPanel(Panel::kConfirm);}
+  void BackPanel(){ShowPanel(Panel::kDiagnostics);}
+  void PerformConfirmedAction(){if(confirmation_=="diagnostics_send")update_controller_->SendDiagnostics();else update_controller_->ClearDiagnostics();BackPanel();}
   void UpdateToolbar(){RefreshUpdateNotice();}
   void ApplyPreferenceEffects(int){}
   bool BeginRestart(int);
@@ -202,6 +225,8 @@ class Window {
   void OnUpdateChanged();void RefreshUpdateNotice();void LogUpdateUi();void RefreshUpdateProgress();void ResetUpdatePanelViews();
   std::u16string CurrentApplicationVersion()const;
   std::unique_ptr<views::View> BuildUpdatePanel();
+  void OpenDiagnosticsPanel();void ToggleDiagnosticsConsent();void RetryDiagnostics();
+  std::unique_ptr<views::View> BuildDiagnosticsPanel(bool);
 };
 PRODUCTION_CANCEL_TOOLBAR
 PRODUCTION_BEGIN_RESTART
@@ -265,6 +290,25 @@ int main() {
     state.progress.total=1;window.OnUpdateChanged();assert(window.update_progress_bar_->value==1);
   }
   Window window;auto* controller=window.update_controller_.get();
+  for(int width:{280,936})for(bool english:{false,true}) {
+    Window diagnostic;diagnostic.root_->width_=width;diagnostic.english=english;
+    diagnostic.update_ready_notified_=true;
+    auto* service=diagnostic.update_controller_.get();service->diagnostic.loaded=true;
+    diagnostic.OpenDiagnosticsPanel();
+    assert(contains(diagnostic.panel_view,diagnostic.Text("diagnostics_explanation")));
+    assert(contains(diagnostic.panel_view,diagnostic.Text("diagnostics_no_server_delete")));
+    assert(contains(diagnostic.panel_view,diagnostic.Text("diagnostics_no_token")));
+    auto send=button(diagnostic.panel_view,diagnostic.Text("diagnostics_send"))->callback;
+    send();assert(diagnostic.panel_==Panel::kConfirm && service->sends==0);
+    assert(contains(diagnostic.panel_view,diagnostic.Text("diagnostics_send_confirm")));
+    auto confirm=button(diagnostic.panel_view,diagnostic.Text("confirm"))->callback;
+    confirm();assert(service->sends==1 && !service->diagnostic.enabled);
+    diagnostic.state_.profile.id=0;diagnostic.OpenDiagnosticsPanel();
+    assert(contains(diagnostic.panel_view,diagnostic.Text("diagnostics_guest")));
+    diagnostic.ToggleDiagnosticsConsent();assert(!service->diagnostic.enabled);
+    service->diagnostic.busy=true;diagnostic.OnUpdateChanged();
+    assert(!button(diagnostic.panel_view,diagnostic.Text("diagnostics_send"))->enabled);
+  }
   controller->state.current="PRIVATE_VERSION";controller->state.stage=UpdateStage::kAvailable;controller->state.target="2.0.3";controller->state.notice=true;
   window.OnUpdateChanged();assert(window.shows==0 && window.update_notice_dot_->visible);
   window.LaterUpdate();assert(controller->laters==1 && !window.update_notice_dot_->visible);

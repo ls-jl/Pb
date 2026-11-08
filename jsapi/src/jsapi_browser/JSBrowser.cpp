@@ -609,10 +609,13 @@ public:
             || !writeDisplayMode(workdir, mode, &error) || !prepareKeyboardDirs(workdir)) {
             close(lockFd); throwError(info, error.empty() ? "Chromium session preparation failed" : error); return;
         }
-        unlink(browserExitStatusPath(workdir).c_str());
+        // spawnSupervisor archives the old receipt/logs atomically before it
+        // retires the receipt or opens the next live log for truncation.
         unlink(joinPath(workdir, "host-scene").c_str());
         const std::string log = getStringProperty(ctx, options, "logPath", joinPath(workdir, "chromium.log"));
-        ensureDirRecursive(parentDir(log));
+        if (log != joinPath(workdir, "chromium.log")) {
+            close(lockFd); throwError(info, "Chromium log must be the private session log"); return;
+        }
         std::map<std::string, std::string> env = {
             {"CHROMIUM_VAR_DIR", workdir}, {"CHROMIUM_SESSION_ID", session},
             {"CHROMIUM_OUTPUT_MODE", "cooperative"}, {"CHROMIUM_PLATFORM_BRINGUP", "1"},
@@ -854,22 +857,25 @@ public:
             return;
         }
 
-        const std::string path = browserExitStatusPath(workdir);
-        struct stat st;
-        if (lstat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 || st.st_size > 4096) {
-            info.GetReturnValue().Set("");
-            return;
+        int lockFd = open(joinPath(workdir, "browser-host.lock").c_str(),
+            O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0600);
+        struct stat st{};
+        if (lockFd < 0 || fstat(lockFd, &st) || !S_ISREG(st.st_mode) || st.st_uid != geteuid()
+            || st.st_nlink != 1 || (st.st_mode & 07777) != 0600 || flock(lockFd, LOCK_EX | LOCK_NB)) {
+            if (lockFd >= 0) close(lockFd);
+            throwError(info, "browser exit status is busy"); return;
         }
-
-        const std::string value = readFile(path);
-        if (value.empty()) {
-            info.GetReturnValue().Set("");
-            return;
+        std::string value, error;
+        process::Identity running;
+        if (readPidFile(joinPath(workdir, "browser.pid"), "", workdir, running)) {
+            close(lockFd); info.GetReturnValue().Set(""); return;
         }
-        if (unlink(path.c_str()) != 0 && errno != ENOENT) {
-            throwError(info, std::string("browser exit status consume failed: ") + path + ": " + std::strerror(errno));
-            return;
+        if (lstat(browserExitStatusPath(workdir).c_str(), &st) && errno == ENOENT) {
+            close(lockFd); info.GetReturnValue().Set(""); return;
         }
+        const bool archived = process::preservePreviousRun(workdir, true, value, error);
+        close(lockFd);
+        if (!archived) { throwError(info, error); return; }
         publishState("browser_exit_status", value);
         info.GetReturnValue().Set(value);
     }

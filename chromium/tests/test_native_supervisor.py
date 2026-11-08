@@ -25,6 +25,14 @@ parser.add_argument('--output', type=Path)
 options = parser.parse_args()
 assert sum((options.startup_url_only, options.gpu_probe_only, options.native_gpu_owner_only)) <= 1, 'Select one isolated supervisor trial'
 supervisor_source_sha = hashlib.sha256(options.source.read_bytes()).hexdigest()
+evidence_header = PROJECT/'chromium/shared/pen-run-evidence.h'
+supervisor_inputs = {'supervisor': supervisor_source_sha,
+    'chromium/shared/pen-run-evidence.h': hashlib.sha256(evidence_header.read_bytes()).hexdigest()}
+def unchanged_sources():
+    actual = {'supervisor': hashlib.sha256(options.source.read_bytes()).hexdigest(),
+        'chromium/shared/pen-run-evidence.h': hashlib.sha256(evidence_header.read_bytes()).hexdigest()}
+    assert actual == supervisor_inputs, 'Supervisor/evidence helper changed during trial'
+    return actual
 with tempfile.TemporaryDirectory() as temporary:
     root = Path(temporary)
     var = root / 'var'
@@ -77,6 +85,13 @@ assert sys.argv.count('--touch-slop-distance=8')==1
 path=var/'trials'
 n=int(path.read_text())+1 if path.exists() else 1
 path.write_text(str(n))
+if os.environ.get('NATIVE_EVIDENCE_FAILURE') == '1':
+    receipt=' {"reason":"controlled_restart", "code":73, "original":"keep-bytes"}\\n'
+    (var/'browser-exit.json').write_text(receipt)
+    (var/'browser-exit.json').chmod(0o600)
+    (var/'evidence-foreign').write_text('do not replace')
+    (var/'evidence-foreign').chmod(0o600)
+    (var/'.browser.previous-run.tmp').symlink_to(var/'evidence-foreign')
 with (var/'observed').open('a') as log:
     log.write(json.dumps({'parent':os.getppid(),'args':sys.argv[1:],
         'mali':os.environ.get('LD_PRELOAD'),'scanout':os.environ.get('CHROMIUM_SCANOUT_WIDTH'),
@@ -85,6 +100,7 @@ with (var/'observed').open('a') as log:
         'gpu_reader':os.environ.get('CHROMIUM_VISIBILITY_GPU_ROOT'),
         'rga_output':os.environ.get('CHROMIUM_RGA_OUTPUT_ROOT'),
         'video_plugins':os.environ.get('LIBV4L2_PLUGIN_DIR')})+'\\n')
+if os.environ.get('NATIVE_EVIDENCE_FAILURE') == '1':sys.exit(73)
 with (var/'browser-driver-search').open('a') as log:
     log.write(json.dumps({key:os.environ.get(key) for key in (
         'GBM_DRIVERS_PATH','LIBGL_DRIVERS_PATH','GBM_BACKENDS_PATH',
@@ -143,9 +159,16 @@ if gpu_test:
         while True: time.sleep(.02)
     sys.exit(91)
 if n == 1:
+    assert json.loads((var/'browser.previous-run.json').read_text())['receipt']=='', 'First generation archived before starting'
+    (var/'browser-exit.json').write_text(' {"reason":"controlled_restart", "code":73, "original":"first"}\\n')
+    (var/'browser-exit.json').chmod(0o600)
     (var/'gpu-mode').write_text('off'); (var/'gpu-mode').chmod(0o600)
     sys.exit(73)
 if n == 2:
+    previous=json.loads((var/'browser.previous-run.json').read_text())
+    assert bytes.fromhex(previous['receipt']).decode()==' {"reason":"controlled_restart", "code":73, "original":"first"}\\n'
+    (var/'browser-exit.json').write_text(' {"reason":"controlled_restart", "code":75, "original":"second"}\\n')
+    (var/'browser-exit.json').chmod(0o600)
     (var/'profile-mode').write_text('persistent'); (var/'profile-mode').chmod(0o600)
     sys.exit(75)
 sys.exit(74)
@@ -171,6 +194,7 @@ sys.exit(74)
         __EGL_VENDOR_LIBRARY_FILENAMES='/unsealed-inherited-driver.json',
         ASAN_OPTIONS='abort_on_error=1:handle_segv=0:detect_leaks=1', UBSAN_OPTIONS='halt_on_error=1')
     navigation = 'https://example.test/native-fixture'
+    private('browser.previous-run.json', json.dumps(dict(schema=1, receipt_time=0, receipt='', app='', weston='')))
     env.pop('CHROMIUM_AUDIO_BUFFER_FRAMES',None)
     env.pop('CHROMIUM_AUDIO_MIXER',None)
     env.pop('CHROMIUM_GPU_STARTUP_OVERRIDE',None)
@@ -178,6 +202,8 @@ sys.exit(74)
     assert result.returncode == 74, (result.returncode, result.stderr)
     observed = [json.loads(line) for line in (var / 'observed').read_text().splitlines()]
     assert len(observed) == 3 and len({item['parent'] for item in observed}) == 1
+    prior = json.loads((var/'browser.previous-run.json').read_text())
+    assert bytes.fromhex(prior['receipt']).decode() == ' {"reason":"controlled_restart", "code":75, "original":"second"}\n'
     generations=re.findall(r'^Pen generation completed: session=([0-9a-f]{32}) generation=(\d+) browser_code=(-?\d+) result=(-?\d+) presented=([01]) released=([01])$',result.stderr,re.M)
     assert generations==[(session,'1','73','73','0','1'),(session,'2','75','75','0','1'),
                          (session,'3','74','74','0','1')],generations
@@ -192,6 +218,19 @@ sys.exit(74)
     # interpreted/executed by the fixture as a launcher, path or native setting.
     assert navigation in observed[0]['args'] and all(navigation not in row['args'] for row in observed[1:]), \
         'Controlled GPU/Profile restart must not replay the original explicit URL'
+    # An archival failure happens only after completed cleanup. It must neither
+    # start generation two nor replace/delete the original controlled receipt.
+    before_bundle = (var/'browser.previous-run.json').read_bytes()
+    before_rows = len((var/'observed').read_text().splitlines())
+    failed = subprocess.run([str(binary), 'about:blank'], env=dict(env, NATIVE_EVIDENCE_FAILURE='1'),
+        text=True, capture_output=True, timeout=20)
+    assert failed.returncode == 76 and 'refusing restart' in failed.stderr, failed.stderr
+    assert len((var/'observed').read_text().splitlines()) == before_rows + 1
+    assert (var/'browser.previous-run.json').read_bytes() == before_bundle
+    assert (var/'browser-exit.json').read_text() == ' {"reason":"controlled_restart", "code":73, "original":"keep-bytes"}\n'
+    assert (var/'evidence-foreign').read_text() == 'do not replace'
+    assert not list(root.glob('ipc-*'))
+    (var/'.browser.previous-run.tmp').unlink()  # Fixture-owned injected failure only.
     startup_rows=[]
     rejected_urls=('--pen-panel-width=63','--pen-workdir=/not-used-by-fixture',
         '--gpu-launcher=/not-executed-by-fixture','--single-process','--no-sandbox',
@@ -219,7 +258,7 @@ sys.exit(74)
         assert protected and ((payload=='about:blank' and payload not in actual) or
             (payload!='about:blank' and actual[-1]==payload and actual.count(payload)==1)),actual
         startup_rows.append(dict(payload=payload,args=actual,single_argument=True,protected_prefix=protected))
-    report=dict(kind='actual_supervisor_startup_urls',source_sha256=supervisor_source_sha,
+    report=dict(kind='actual_supervisor_startup_urls',source_sha256=supervisor_source_sha,source_inputs=unchanged_sources(),
         passed=True,rejected=len(rejected_urls),accepted=len(accepted_urls),cases=startup_rows,
         limits='Real supervisor under ASan/UBSan; argv-recorder children, not Chromium parsing or hardware. Existing scheme guard rejects option-shaped inputs; no production repair is established.')
     if options.output and not options.gpu_probe_only and not options.native_gpu_owner_only:
@@ -268,6 +307,9 @@ sys.exit(0)
                      'startup-retry','startup-no-release','restarts'):
             mode='auto' if case in ('startup-retry','startup-no-release') else 'required'
             private('gpu-mode',mode)
+            # This fixture invokes the supervisor directly, bypassing the host
+            # consume-before-start contract. Retire its preceding fixture receipt.
+            (var/'browser-exit.json').unlink(missing_ok=True)
             private('trials','0')
             for name in ('owner-started','owner-command','owner-forbidden-signal','gpu-owner-ready','gpu-owner-exit'):
                 (var/name).unlink(missing_ok=True)
@@ -323,7 +365,7 @@ sys.exit(0)
         assert result.returncode==2 and not list(root.glob('ipc-*')),(result.returncode,result.stderr)
         if options.output:
             with options.output.open('x') as f:json.dump(dict(kind='actual_supervisor_native_gpu_owner',passed=True,cases=cases,
-                source_sha256=supervisor_source_sha,limits='Actual supervisor under ASan/UBSan; fixture owner, no kernel syscalls or hardware.'),f,indent=2)
+                source_sha256=supervisor_source_sha,source_inputs=unchanged_sources(),limits='Actual supervisor under ASan/UBSan; fixture owner, no kernel syscalls or hardware.'),f,indent=2)
         print('Native GPU owner: generation/PID/profile ACKs, delayed release, missing release, host stop and mandatory executable passed')
         raise SystemExit(0)
     # Real deadlines/process groups, not a second implementation of the
@@ -344,7 +386,7 @@ sleep 60 &
 printf '%s\\n' "$!" > "$2/probe-child"
 wait "$!"
 ''')
-    probe_report=dict(kind='actual_supervisor_unready_gpu',source_sha256=supervisor_source_sha,
+    probe_report=dict(kind='actual_supervisor_unready_gpu',source_sha256=supervisor_source_sha,source_inputs=unchanged_sources(),
         completed=False,cases=[],limits='Actual supervisor/deadlines/process groups under ASan/UBSan; fixture children, not real GPU hardware or browser acceptance.')
     previous_exit=(var/'browser-exit.json').read_text()
     def live(pid):
@@ -785,6 +827,7 @@ IFS= read -r command
             ('auto','storage-error','0',76,1),
             ('auto','early-crash','1',93,1)):
         private('gpu-mode',mode)
+        (var/'browser-exit.json').unlink(missing_ok=True)
         start=len((var/'observed').read_text().splitlines())
         began=time.monotonic()
         result=subprocess.run([str(binary),navigation],env=dict(env,
@@ -802,6 +845,11 @@ IFS= read -r command
         assert '--enable-features=AcceleratedVideoDecoder,WebRTCColorAccuracy' in rows[0]['args'],rows
         assert sum(arg.startswith('--enable-features=') for arg in rows[0]['args'])==1,rows
         if attempts==2:
+            previous = json.loads((var/'browser.previous-run.json').read_text())
+            failure_receipt = json.loads(bytes.fromhex(previous['receipt']))
+            assert failure_receipt['reason'] == 'start_failed' and failure_receipt['code'] == 91
+            assert failure_receipt['session'] == session and failure_receipt['generation'] == 1
+            assert failure_receipt['everReady'] is False
             assert '--pen-renderer-status=cpu-fallback' in rows[1]['args'],rows
             assert '--num-raster-threads=2' in rows[1]['args'],rows
             assert '--enable-gpu-rasterization' not in rows[1]['args'],rows
@@ -1155,5 +1203,6 @@ IFS= read -r command
         preference('0')
         print('Existing-device GPU policy: real supervisor/probe script/state writer, auto CPU fallback and required refusal passed')
 print('Native supervisor ASan/UBSan: no run.sh, 73/75 identity, 74 cleanup, host stop and neutral browser environment passed')
+unchanged_sources()
 print('GPU startup ASan/UBSan: one CPU retry before presentation only; required, presented failure and owner cleanup failure never fall back')
 print('CPU distribution ASan/UBSan: package capability overrides GPU preference, no GPU owner, isolated empty decoder plugins and required/invalid fail closed')
