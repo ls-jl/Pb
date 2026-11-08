@@ -59,6 +59,7 @@ struct pen_input {
     unsigned visibility_samples, visibility_fault_samples, visibility_states[5],visibility_copy_results;
     uint64_t last_clock_ns;
     bool clock_failed, revoking, receiving;
+    bool resync_pending,resync_seeded;
     bool visibility_waiting,visibility_stale,request_loaded,visibility_previously_allowed;
     unsigned visibility_rechecks;
     uint64_t visibility_started_ns;
@@ -615,6 +616,7 @@ static void arm_admission_timer(struct pen_input *input)
 static int gate_tick(void *data)
 {
     struct pen_input *input = data;
+    if(input->resync_pending)receive_events(input,0,PEN_GATE_TIMER);
     /* No event can be delivered here while idle. Fresh evdev and every
      * gesture expiry still read full authority before dispatch or replay. */
     if (!gate_idle(input)) {
@@ -628,6 +630,9 @@ static int gate_tick(void *data)
 
 static int seed(struct pen_input *input)
 {
+    /* Without a shared clock an unfinished packet cannot be fenced against
+     * the ioctl snapshot. Fail closed instead of guessing its time boundary. */
+    if(input->resync_pending && !input->decoder.monotonic)return -1;
     struct input_absinfo slot;
     if (ioctl(input->fd, EVIOCGABS(ABS_MT_SLOT), &slot) || slot.value < 0 ||
         slot.value >= input->decoder.config.slots) return -1;
@@ -637,8 +642,15 @@ static int seed(struct pen_input *input)
     int bytes = (input->decoder.config.slots + 1) * sizeof(int);
     for (int i = 0; i < 3; ++i)
         if (ioctl(input->fd, EVIOCGMTSLOTS(bytes), values[i])) return -1;
+    /* Read the selected slot last. An unfinished kernel packet can become
+     * readable only after this snapshot; its old events must not rewind it. */
+    if (ioctl(input->fd, EVIOCGABS(ABS_MT_SLOT), &slot) || slot.value < 0 ||
+        slot.value >= input->decoder.config.slots) return -1;
+    struct timespec now;uint64_t boundary;
+    if(!pen_time_now(&now,&boundary) || boundary<input->decoder.last_clock_ns)return -1;
     pen_evdev_seed(&input->decoder, values[0] + 1, values[1] + 1, values[2] + 1);
     input->decoder.slot = slot.value;
+    input->decoder.seed_ns = input->decoder.monotonic ? boundary : 0;
     return 0;
 }
 
@@ -657,8 +669,23 @@ static int drain_events(struct pen_input *input,uint32_t mask,bool allowed)
     for (int batch = 0; batch < 8; ++batch) {
         ssize_t bytes = read(input->fd, events, sizeof(events));
         if (bytes < 0 && errno == EINTR) continue;
-        if (bytes < 0 && errno == EAGAIN) break;
+        if (bytes < 0 && errno == EAGAIN) {
+            if(!input->resync_pending)break;
+            if(input->resync_seeded) {
+                input->resync_pending=input->resync_seeded=false;
+                if(diagnostics() && input->debug_gaps>0 && input->debug_gaps<=4)
+                    weston_log("Pen configured touch stream resynchronized\n");
+                break;
+            }
+            /* No historical read buffer may be replayed onto current ioctl
+             * state. Verify the snapshot with another nonblocking read; any
+             * racing packet invalidates it and is discarded before retry. */
+            if(seed(input))goto disconnected;
+            input->resync_seeded=true;
+            continue;
+        }
         if (bytes <= 0 || bytes % sizeof(events[0])) goto disconnected;
+        if(input->resync_pending) {input->resync_seeded=false;continue;}
         for (unsigned i = 0; i < (unsigned)bytes / sizeof(events[0]); ++i) {
             if(events[i].type==EV_SYN && events[i].code==SYN_DROPPED && diagnostics() && input->debug_gaps<=4) {
                 ++input->debug_gaps;
@@ -667,9 +694,10 @@ static int drain_events(struct pen_input *input,uint32_t mask,bool allowed)
             }
             bool resync=pen_evdev_feed(&input->decoder,&events[i],allowed && (input->allowed || input->pending));
             if(input->decoder.clock_failed)clock_failure(input);
-            if(resync && seed(input))goto disconnected;
-            if(resync && diagnostics() && input->debug_gaps>0 && input->debug_gaps<=4)
-                weston_log("Pen configured touch stream resynchronized\n");
+            if(resync) {
+                input->resync_pending=true;input->resync_seeded=false;
+                break;
+            }
         }
     }
     input->receiving=false;
@@ -678,6 +706,7 @@ static int drain_events(struct pen_input *input,uint32_t mask,bool allowed)
     return 0;
 disconnected:
     input->receiving=false;
+    input->resync_pending=input->resync_seeded=false;
     revoke_input(input);
     weston_log("Pen configured touch disconnected; no fallback device opened\n");
     wl_event_source_remove(input->reader); input->reader = NULL;

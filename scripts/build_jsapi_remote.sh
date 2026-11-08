@@ -7,7 +7,7 @@ TOOLCHAIN_ROOT="$JSAPI_TOOLCHAIN_ROOT"
 CC="$TOOLCHAIN_ROOT/bin/aarch64-buildroot-linux-gnu-gcc"
 CXX="$TOOLCHAIN_ROOT/bin/aarch64-buildroot-linux-gnu-g++"
 OUTPUT="$BUILD_ROOT/build/libjsapi_browser.so"
-DESTINATION="${JSAPI_STAGE:-$WPE_BUILD_ROOT/stage/jsapi/libjsapi_browser.so}"
+DESTINATION="${JSAPI_STAGE:-$CHROMIUM_PEN_ROOT/stage/jsapi/libjsapi_browser.so}"
 
 for tool in "$CC" "$CXX"; do
     if [ ! -x "$tool" ]; then

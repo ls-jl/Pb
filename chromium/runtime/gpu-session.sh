@@ -11,8 +11,8 @@ profile=cpu-unavailable
 if [ -c /dev/mali0 ]; then
     echo "Pen GPU: existing /dev/mali0; kernel modules remain system-owned"
     if LD_LIBRARY_PATH="$DIR/gpu/mali/lib:$DIR/lib" \
-      LD_PRELOAD="$DIR/gpu/mali/lib/libwpe-mali-gbm-compat.so" \
-      "$DIR/libexec/wpe-gpu-probe" /dev/dri/card0; then
+      LD_PRELOAD="$DIR/gpu/mali/lib/libpen-mali-gbm-compat.so" \
+      "$DIR/libexec/pen-gpu-probe" /dev/dri/card0; then
         profile=gpu
     else
         profile=cpu-fallback

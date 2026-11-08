@@ -28,16 +28,6 @@ libs/
 
 # Source repository only: assemble runtimes and packages locally.
 assets/browser-runtime/
-assets/wpe-runtime/*
-!assets/wpe-runtime/etc/
-assets/wpe-runtime/etc/*
-!assets/wpe-runtime/etc/ssl/
-!assets/wpe-runtime/gpu/
-assets/wpe-runtime/gpu/*
-!assets/wpe-runtime/gpu/README.md
-!assets/wpe-runtime/share/
-assets/wpe-runtime/share/*
-!assets/wpe-runtime/share/licenses/
 *.amr
 *.tar
 *.tar.gz

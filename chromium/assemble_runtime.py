@@ -31,6 +31,7 @@ parser.add_argument('--visibility-copy',type=Path,help='Explicit sealed RGA visi
 parser.add_argument('--visibility-reader',type=Path,help='Explicit sealed CPU alpha-reader candidate; default remains direct')
 parser.add_argument('--visibility-gpu',action='store_true',help='Explicit source-bound GPU alpha module; default remains direct')
 parser.add_argument('--cpu-tile-raster-trial',action='store_true',help='Bounded experiment: CPU tiles, unchanged Mali composition/WebGL; never ordinary default')
+parser.add_argument('--generated-code-cache-trial',action='store_true',help='Isolated bounded trial of per-Profile JS/Wasm disk code cache; ordinary baseline stays disabled')
 parser.add_argument('--gbm-allocation-trace',action='store_true',help='Explicit bounded GPU allocation observer; diagnostic packages only')
 parser.add_argument('--repaint-window-trial',type=int,choices=(7,11,13),help='Explicit bounded cooperative GPU repaint-window A/B; ordinary runtime stays upstream')
 parser.add_argument('--capture-policy', choices=('deny', 'system-ask'), help='Pen Browser defaults to discovered sources with native per-document consent; deny retains old diagnostics')
@@ -58,6 +59,10 @@ heap_inputs = None
 if args.native_system_heap is not None:
     from system_heap_inputs import candidate as heap_candidate
     heap_inputs = heap_candidate(args.native_system_heap)
+assert not args.generated_code_cache_trial or (args.engine=='pen_browser' and args.platform=='cooperative' and not any((
+    args.mali_experiment,args.diagnostic_gpu_owner,args.browser_pm_diagnostic,args.wayland_sync_file,
+    args.wayland_frame_clock,args.rga_output,args.visibility_copy,args.visibility_reader,args.visibility_gpu,
+    args.cpu_tile_raster_trial,args.gbm_allocation_trace,args.repaint_window_trial))), 'Code-cache trial must remain isolated'
 if args.mali_experiment:
     assert not cpu_clean and args.engine=='pen_browser' and args.platform=='cooperative' and not any((
         args.diagnostic_gpu_owner,args.browser_pm_diagnostic,args.wayland_sync_file,args.wayland_frame_clock,
@@ -177,6 +182,7 @@ from engine_build import validate_engine_build
 engine_build = validate_engine_build(root, source, engine)
 expected_args = (project / 'chromium/args.gn').read_text()
 embedder_inputs = None
+local_keyboard = None
 dependencies = None
 if engine == 'pen_browser':
     expected_args = ''.join(line for line in expected_args.splitlines(keepends=True)
@@ -187,6 +193,9 @@ if engine == 'pen_browser':
     subprocess.run(['python3', str(project / 'chromium/stage_embedder.py'), str(source), '--verify'], check=True)
     embedder_inputs = json.loads((source / 'pen_browser/.overlay-inputs.json').read_text())
     assert embedder_inputs == json.loads((root / 'embedder-inputs.json').read_text())
+    from pinyin_inputs import verify_build as verify_pinyin_build
+    local_keyboard = verify_pinyin_build(embedder_inputs, engine_build,
+        (root / 'embedder-inputs.json').read_bytes(), project=project)
     dependencies = json.loads((root / 'logs/pen-browser-deps.json').read_text())
 assert (output / 'args.gn').read_text() == expected_args
 
@@ -230,6 +239,9 @@ if not cpu_clean and not args.mali_experiment:
 if args.mali_experiment:
     from mali_experiment import PROFILE
     launcher_inputs['mali_driver_experiment']=PROFILE
+if local_keyboard:
+    launcher_inputs.update(local_keyboard['inputs'])
+    launcher_inputs['local_keyboard'] = local_keyboard
 if diagnostic_owner_inputs:launcher_inputs['diagnostic_gpu_owner'] = diagnostic_owner_inputs
 if browser_pm_inputs:
     from browser_pm_inputs import binding_inputs as pm_binding_inputs
@@ -257,6 +269,8 @@ launcher_inputs['visibility_reader_policy']=digest(project/'chromium/visibility_
 launcher_inputs['visibility_gpu_policy']=digest(project/'chromium/visibility_gpu_policy.py')
 launcher_inputs['visibility_gpu']=args.visibility_gpu
 launcher_inputs['tile_raster_trial']='cpu-tiles-v1' if args.cpu_tile_raster_trial else None
+launcher_inputs['generated_code_cache_trial']='profile-v1' if args.generated_code_cache_trial else None
+launcher_inputs['generated_code_cache_policy']=digest(project/'chromium/generated_code_cache_policy.py')
 launcher_inputs['gbm_allocation_trace']='bounded-v1' if args.gbm_allocation_trace else None
 if direct_mpp:
     launcher_inputs['direct_mpp'] = digest(args.direct_mpp / 'adapter-manifest.json')
@@ -308,7 +322,8 @@ helper_sources = ['chromium/runtime/pen-shell.c','chromium/runtime_policy.py','c
     'chromium/gbm_allocation_trace.py',
     'chromium/visibility_copy_policy.py','chromium/visibility_reader_policy.py','chromium/visibility_gpu_policy.py','chromium/tile_raster_policy.py','chromium/runtime_cache.py','chromium/verify_runtime.py',
     'chromium/engine_notice_bundle.py','scripts/verify_public_archive.py','chromium/assemble_runtime.py',
-    'chromium/engine_build.py','chromium/verify_source.py','chromium/source_patches.py','chromium/sdk_config.py']
+    'chromium/engine_build.py','chromium/verify_source.py','chromium/source_patches.py','chromium/sdk_config.py',
+    'assets/certs/ca-certificates.crt']
 helper_sources += ['chromium/mali_experiment.py']
 helper_sources += ['chromium/system_heap_inputs.py','chromium/runtime/pen-system-heap-profile.h','chromium/runtime/pen-mali-profile.h']
 if heap_inputs:helper_sources += list(heap_inputs['descriptor']['sources'])
@@ -323,7 +338,9 @@ if engine == 'pen_browser':
     helper_sources += ['jsapi/tools/browser-spawn.c','jsapi/src/jsapi_browser/BrowserSessionPolicy.h',
         'chromium/runtime/pen-supervisor.cc','chromium/runtime/pen-capture-discovery.h',
         'chromium/embedder/pen_exit.cc','chromium/embedder/pen_control.h','chromium/embedder/pen_control.cc']
+if encoder_inputs:helper_sources += ['chromium/encoder_inputs.py']
 helper_inputs = {name: digest(project / name) for name in helper_sources}
+if local_keyboard:helper_inputs.update(local_keyboard['inputs'])
 if browser_pm_inputs:helper_inputs.update(pm_binding_inputs())
 launcher_hash = hashlib.sha256(json.dumps(launcher_inputs,sort_keys=True).encode()).hexdigest()
 target = root / 'runtimes' / (('pen-cpu-m150-' if cpu_clean else 'pen-m150-' if engine == 'pen_browser' else 'm150-') + binary_hash[:12] + '-' + launcher_hash[:8])
@@ -342,6 +359,10 @@ assert not temporary.exists(), f'Inspect incomplete stage first: {temporary}'
 temporary.mkdir(mode=0o700)
 for name in ('lib', 'fonts', 'etc', 'share', 'licenses'):
     shutil.copytree(baseline / name, temporary / name)
+if local_keyboard:
+    from pinyin_inputs import install as install_pinyin
+    install_pinyin(temporary, local_keyboard, project=project)
+shutil.copy2(project / 'assets/certs/ca-certificates.crt', temporary / 'etc/ssl/certs/ca-certificates.crt')
 for name in ('weston',):
     shutil.copy2(baseline / name, temporary / name)
 (temporary / 'modules').mkdir()
@@ -374,8 +395,8 @@ if direct_mpp:
         (temporary/'mpp-hevc').write_text('main8\n')
         (temporary/'mpp-hevc').chmod(0o644)
     if encoder_inputs:
-        subprocess.run([str(strip),'--strip-all','-o',str(temporary/'lib/libpen_mpp_encoder.so.1'),
-            str(args.mpp_encoder/'lib/libpen_mpp_encoder.so.1')],check=True)
+        subprocess.run([str(strip),'--strip-all','-o',str(temporary/'lib/libpen_mpp_encoder.so.2'),
+            str(args.mpp_encoder/'lib/libpen_mpp_encoder.so.2')],check=True)
         (temporary/'mpp-encoder').write_text('h264\n')
         (temporary/'mpp-encoder').chmod(0o644)
     if args.mpp_cpu_output:
@@ -436,6 +457,9 @@ if args.visibility_gpu:
 if args.cpu_tile_raster_trial:
     (temporary/'tile-raster-policy').write_text('cpu-tiles-v1\n')
     (temporary/'tile-raster-policy').chmod(0o644)
+if args.generated_code_cache_trial:
+    (temporary/'generated-code-cache-policy').write_text('profile-v1\n')
+    (temporary/'generated-code-cache-policy').chmod(0o644)
 if not cpu_clean:
     shutil.copy2(project / 'chromium/runtime/gpu-launcher.sh', temporary / 'runtime/gpu-launcher.sh')
 if engine == 'content_shell':
@@ -590,6 +614,7 @@ manifest['visibility_reader']='alpha-v2' if reader_inputs else None
 manifest['visibility_reader_inputs']=reader_inputs
 manifest['visibility_gpu']='gpu-v1' if args.visibility_gpu else None
 manifest['tile_raster_trial']='cpu-tiles-v1' if args.cpu_tile_raster_trial else None
+manifest['generated_code_cache_trial']='profile-v1' if args.generated_code_cache_trial else None
 if engine == 'pen_browser': manifest['session_policy'] = 'lifetime-v1'
 manifest['helper_inputs'] = helper_inputs
 if args.mali_experiment:
@@ -598,6 +623,7 @@ elif not cpu_clean:
     from mali_inputs import PROFILE
     manifest['mali_driver_profile']=PROFILE
 if heap_inputs:manifest['gpu_system_heap_owner']=heap_inputs['descriptor']
+if local_keyboard:manifest['local_keyboard'] = local_keyboard
 if diagnostic_owner_inputs:manifest['diagnostic_gpu_owner'] = diagnostic_owner_inputs
 if browser_pm_inputs:manifest['browser_pm_diagnostic'] = browser_pm_inputs
 manifest['helper_toolchain'] = {'commands':helper_commands,'target_sysroot':str(sdk),
@@ -622,6 +648,9 @@ manifest['content_identity'] = content_identity(temporary, manifest)
 subprocess.run([sys.executable, str(project / 'chromium/verify_source.py'), str(source)], check=True)
 assert before == (root / 'logs/source-inputs.json').read_bytes(), 'Source/config changed during assembly'
 assert validate_engine_build(root, source, engine) == engine_build, 'Engine changed during assembly'
+if local_keyboard:
+    assert verify_pinyin_build(embedder_inputs, engine_build,
+        (root / 'embedder-inputs.json').read_bytes(), project=project) == local_keyboard, 'Pinyin inputs changed during assembly'
 assert all(digest(project / name) == value for name, value in manifest['helper_inputs'].items()), 'Helper input changed during assembly'
 assert sdk_config.record() == helper_toolchain and sdk_config.record(cxx=True) == helper_cxx_toolchain, 'Helper toolchain changed during assembly'
 assert all(digest(Path(name)) == value for name, value in weston_header_inputs.items()), 'Weston headers changed during assembly'

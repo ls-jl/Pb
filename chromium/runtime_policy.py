@@ -7,6 +7,8 @@ REJECTED_WIDE_SCAN_BACKEND='dcce6549ca8d439883f3d68b7dad129769d23ee328986233199c
 
 def verify_platform_package(manifest):
     """Keep rejected artifacts inspectable, but refuse to issue a new AMR."""
+    from encoder_inputs import runtime_encoder_library
+    runtime_encoder_library(manifest,current=True)
     build=manifest.get('platform',{}).get('build',{})
     assert type(build) is dict,'Invalid platform build metadata'
     command=build.get('compile_command',[])
@@ -42,6 +44,8 @@ def verify_distribution(root, manifest, *, diagnostic_gpu=False, mali_experiment
     from mali_experiment import verify_runtime as verify_mali_experiment
     experimental_mali=verify_mali_experiment(root,manifest,enabled=mali_experiment)
     assert not (experimental_mali and diagnostic_gpu), 'Keep driver and kernel-fault experiments separate'
+    from pinyin_inputs import verify_runtime as verify_pinyin
+    verify_pinyin(root, manifest)
     from browser_pm_inputs import verify_runtime as verify_browser_pm
     verify_browser_pm(root, manifest, diagnostic_gpu=diagnostic_gpu)
     if diagnostic_gpu:
@@ -63,6 +67,8 @@ def verify_distribution(root, manifest, *, diagnostic_gpu=False, mali_experiment
     root = Path(root)
     from tile_raster_policy import verify_runtime as verify_tile_raster
     verify_tile_raster(root,manifest)
+    from generated_code_cache_policy import verify_runtime as verify_code_cache
+    verify_code_cache(root,manifest)
     from visibility_copy_policy import verify_runtime
     verify_runtime(root,manifest)
     from visibility_reader_policy import verify_runtime as verify_reader
@@ -81,7 +87,10 @@ def verify_distribution(root, manifest, *, diagnostic_gpu=False, mali_experiment
     encoder=manifest.get('mpp_encoder_inputs')
     assert encoder is None or (isinstance(encoder,dict) and encoder and direct),'Invalid native encoder capability'
     assert (root/'mpp-encoder').exists()==bool(encoder),'Encoder marker mismatch'
-    assert (root/'lib/libpen_mpp_encoder.so.1').exists()==bool(encoder),'Encoder library mismatch'
+    from encoder_inputs import runtime_encoder_library
+    encoder_library=runtime_encoder_library(manifest)
+    actual_encoder={p.name for p in (root/'lib').glob('libpen_mpp_encoder.so*')}
+    assert actual_encoder==({encoder_library} if encoder_library else set()),'Encoder library mismatch'
     if encoder:
         assert (root/'mpp-encoder').read_text()=='h264\n','Invalid encoder marker'
     hevc=manifest.get('mpp_hevc',False)

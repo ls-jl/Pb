@@ -219,8 +219,10 @@ def validate_inputs(source, root, engine, gn, files, inputs):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--source', type=Path, default=Path('/srv/wpe-build/research/chromium/chromium-150'))
-    parser.add_argument('--root', type=Path, default=Path('/srv/wpe-build/chromium-pen'))
+    from sdk_config import SDKConfig
+    config = SDKConfig()
+    parser.add_argument('--source', type=Path, default=config.source)
+    parser.add_argument('--root', type=Path, default=config.root)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--report', type=Path, required=True)
     parser.add_argument('--metadata-profile', type=Path, help='Explicit reviewed source/GN/resource-bound metadata corrections')

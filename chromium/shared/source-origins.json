@@ -1,0 +1,34 @@
+{
+  "source_repository": "ls-jl/Chromium_YDP",
+  "source_commit": "619ee079271eb5ce29e3b6e5b4613c0ff2cd34d2",
+  "files": {
+    "chromium/shared/DMABufCPUAccess.h": {
+      "original_path": "wpe-drm/DMABufCPUAccess.h",
+      "original_sha256": "a6697d6007827be2b7d518dfdae6d2d39e922bab5486841a0382a0248aea95ed",
+      "adaptation": "Namespace changed from WPE to Pen; synchronization behavior unchanged."
+    },
+    "chromium/platform/browser-touch-gesture.c": {
+      "original_path": "wpe-drm/browser-touch-gesture.c",
+      "original_sha256": "2538d42c9cec4773c52acedf94f22b3cf58d6271ac7edd78e2a903c8d2a8fa3b"
+    },
+    "chromium/platform/browser-touch-gesture.h": {
+      "original_path": "wpe-drm/browser-touch-gesture.h",
+      "original_sha256": "dc6e37ffa76650cffdd81cb7b72926213500bd681467d3d58c240132eb738b6a"
+    },
+    "chromium/gpu/mali-api-wrapper.c": {
+      "original_path": "wpe-drm/mali-api-wrapper.c",
+      "original_sha256": "df98f73f4da59c1e48e5ac4070110574e5b72a3aacc4f07df70b18791764c96e"
+    },
+    "chromium/gpu/mali-gbm-compat.c": {
+      "original_path": "wpe-drm/mali-gbm-compat.c",
+      "original_sha256": "98dcbb38285389570fe5f63a6d19979840f63164c8288b6dc3f284b6db078d79",
+      "adaptation": "Probe executable identity changed to pen-gpu-probe; ABI behavior unchanged."
+    },
+    "chromium/tests/browser-touch-gesture-test.c": {
+      "original_path": "wpe-drm/tests/browser-touch-gesture-test.c",
+      "original_sha256": "430a3f8b2225a7454a0c3299d9d3489ddb21fdb18e1dbc84ff5bd5bc2ed0c252",
+      "adaptation": "Header now resolves through the migrated platform include directory."
+    }
+  },
+  "original_license": "MIT"
+}

@@ -69,7 +69,7 @@ if __name__ == '__main__':
     inputs['chromium/shared/pen-host-scene.h'] = digest(project / 'chromium/shared/pen-host-scene.h')
     inputs['chromium/shared/pen-host-scene-wire.h'] = digest(project / 'chromium/shared/pen-host-scene-wire.h')
     inputs['chromium/runtime/pen-shell.c'] = digest(project / 'chromium/runtime/pen-shell.c')
-    for name in ('wpe-drm/browser-touch-gesture.c', 'wpe-drm/browser-touch-gesture.h'):
+    for name in ('chromium/platform/browser-touch-gesture.c', 'chromium/platform/browser-touch-gesture.h'):
         inputs[name]=digest(project/name)
     inputs['tools/diagnostics/pen_drm_capture.c'] = digest(project / 'tools/diagnostics/pen_drm_capture.c')
     inputs['tools/diagnostics/drm_fb_dump.c'] = digest(project / 'tools/diagnostics/drm_fb_dump.c')

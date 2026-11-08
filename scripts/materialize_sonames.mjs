@@ -5,11 +5,11 @@ import { execFileSync } from 'node:child_process'
 
 const directory = fs.realpathSync(process.argv[2])
 const project = process.env.PROJECT_ROOT || process.cwd()
-const installedSources = path.join(project, 'assets/wpe-runtime/lib')
+const installedSources = path.join(project, 'assets/browser-runtime/lib')
 if (fs.existsSync(installedSources) && directory === fs.realpathSync(installedSources))
   throw new Error('SONAME normalization is staging-only; never mutate project runtime sources')
-const marker = path.join(path.dirname(directory), '.wpe-bundle-staging')
-if (!fs.existsSync(marker) || fs.readFileSync(marker, 'utf8').trim() !== 'wpe-bundle-staging-v1') {
+const marker = path.join(path.dirname(directory), '.chromium-bundle-staging')
+if (!fs.existsSync(marker) || fs.readFileSync(marker, 'utf8').trim() !== 'chromium-bundle-staging-v1') {
   throw new Error('SONAME normalization is staging-only')
 }
 const bundle = path.dirname(directory)
@@ -50,7 +50,7 @@ function inspectNames(root) {
     }
   }
 }
-for (const folder of ['src', 'jsapi/src', 'wpe-drm', 'scripts']) inspectNames(path.join(project, folder))
+for (const folder of ['src', 'jsapi/src', 'chromium', 'scripts']) inspectNames(path.join(project, folder))
 for (const entry of fs.readdirSync(directory).sort()) {
   if (!/\.so(?:\.|$)/.test(entry)) continue
   const file = path.join(directory, entry)

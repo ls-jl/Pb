@@ -2,7 +2,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 
-const root = path.resolve(process.argv[2] || 'assets/wpe-runtime')
+if (!process.argv[2]) throw new Error('Usage: verify_elf_abi.mjs ELF_OR_RUNTIME_PATH')
+const root = path.resolve(process.argv[2])
 const closure = process.argv.includes('--closure')
 const system = new Set(['libc.so.6', 'libm.so.6', 'libdl.so.2', 'libpthread.so.0',
   'librt.so.1', 'libresolv.so.2', 'libstdc++.so.6', 'libgcc_s.so.1', 'libatomic.so.1',

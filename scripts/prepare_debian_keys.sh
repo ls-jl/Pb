@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$(dirname "$0")/build-env.sh"
-directory="$WPE_SDK_ROOT/keyrings"
+directory="$CHROMIUM_SDK_ROOT/keyrings"
 mkdir -p "$directory"
 export GNUPGHOME
 GNUPGHOME=$(mktemp -d "$directory/verify.XXXXXX")

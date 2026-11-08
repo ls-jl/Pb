@@ -239,7 +239,7 @@ def main():
     for name in ('mali-receipt', 'helper-receipt', 'kernel-exports', 'kernel-image', 'kernel-kallsyms',
                  'reference-symvers', 'stock-module', 'gcc-archive'):
         parser.add_argument('--'+name, type=Path, required=True)
-    parser.add_argument('--build-root', type=Path, default=Path('/srv/wpe-build/research/mali-g17'))
+    parser.add_argument('--build-root', type=Path, default=policy.work_root()/'research/mali-g17')
     parser.add_argument('--jobs', type=int, default=6)
     parser.add_argument('--diagnostic-fault', action='store_true', help='Explicit diagnostic profile; never loading approval')
     args = parser.parse_args()

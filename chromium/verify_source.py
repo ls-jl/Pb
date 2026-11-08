@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 import hashlib
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
 from source_patches import dependency_scope, verify_repository
+from sdk_config import SDKConfig
 
 root = Path(__file__).resolve().parent
 spec = json.loads((root / 'sources.json').read_text())
@@ -22,7 +22,7 @@ receipt = {'revision': base, 'patches': entries,
            'args_sha256': hashlib.sha256((root / 'args.gn').read_bytes()).hexdigest()}
 if dependencies:
     receipt['patched_dependencies'] = dependencies
-receipt_path = Path(os.environ.get('CHROMIUM_PEN_ROOT', '/srv/wpe-build/chromium-pen')) / 'logs/source-inputs.json'
+receipt_path = SDKConfig().root / 'logs/source-inputs.json'
 receipt_path.parent.mkdir(parents=True, exist_ok=True)
 receipt_path.write_text(json.dumps(receipt, indent=2))
 print(f'Patch replay matches tracked working tree: {len(entries)} patches')

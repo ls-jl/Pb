@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import tempfile
 
-from compile_g17_candidate import (CONFIG_SHA, REVISION, check_arm64_relocatable,
+from compile_g17_candidate import (CONFIG_SHA, REVISION, work_root, check_arm64_relocatable,
                                    sha, verify_gcc_tree)
 
 PROJECT=Path(__file__).resolve().parents[2]
@@ -79,7 +79,7 @@ def main():
     parser.add_argument('--config',type=Path,required=True)
     parser.add_argument('--gcc-root',type=Path,required=True)
     parser.add_argument('--gcc-archive',type=Path,required=True)
-    parser.add_argument('--build-root',type=Path,default=Path('/srv/wpe-build/research/mpp-stock-encoder'))
+    parser.add_argument('--build-root',type=Path,default=work_root()/'research/mpp-stock-encoder')
     parser.add_argument('--jobs',type=int,choices=range(1,65),default=6)
     parser.add_argument('--unpatched',action='store_true',help='Negative control; still subject to the same inspector')
     parser.add_argument('--idle-helper-only',action='store_true',help='Compile independent idle helper; never link/load it')

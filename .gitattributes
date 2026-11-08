@@ -4,7 +4,6 @@
 # Preserve upstream license bytes used by pinned SHA256 checks.
 licenses/mali/END_USER_LICENCE_AGREEMENT.txt -text whitespace=cr-at-eol
 licenses/rga/COPYING -text whitespace=-blank-at-eof
-assets/wpe-runtime/share/licenses/mali/END_USER_LICENCE_AGREEMENT.txt -text whitespace=cr-at-eol
 # Unified-diff context prefixes precede the upstream kernel's tab indentation.
 # The source test still applies added lines with git apply --whitespace=error-all.
 chromium/driver-patches/*.patch whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab

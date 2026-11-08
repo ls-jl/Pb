@@ -1,5 +1,18 @@
 #!/usr/bin/env python3
-"""Export matching stock-GPU sources; never build, load, install or approve KOs."""
+"""Export matching stock-GPU sources; never build, load, install or approve KOs.
+
+Build/link controllers bind this checkout via policy.PROJECT. Export requires
+fresh receipts from that same checkout, not relocated historical receipts.
+An existing sealed kit can still be verified without re-exporting it. A new
+export changes source pins and grants no existing cohort's hardware acceptance.
+
+For a new normal cohort, use this checkout's compile_g17_candidate.py for
+g17-reset-refs and supply-bridge (platform/thermal/devfreq helpers), then its
+link_g17_stock_module.py and this export command, all with new output directories.
+Keep --jobs 6 and the separately prepared pinned kernel/toolchain/stock evidence;
+see chromium/source-delivery/G17_STOCK_SOURCE.md for the required flags.
+--unpackaged-modules records source correspondence, not runtime admission.
+"""
 import argparse
 import hashlib
 import json
@@ -187,10 +200,28 @@ def verify(root):
         rebuild_accepted=False, public_delivery_accepted=False)
 
 
+def check_project_link_sources(linked, target):
+    # Unlike sealed-kit admission, export must not remap historical receipt keys.
+    link_sources = ('chromium/driver-module/Kbuild', 'chromium/scripts/link_g17_stock_module.py',
+        'chromium/scripts/compile_g17_candidate.py')
+    if target in RESET_TARGETS:
+        link_sources += tuple('chromium/scripts/'+n for n in ('verify_g17_retirement.py',
+            'verify_g17_mmio_object.py','inspect_gpu_module.py','compare_g17_objects.py'))
+    if target=='g17-reset-fault':
+        link_sources += ('chromium/scripts/verify_g17_fault.py',)
+    bindings = {name:linked['inputs_sha256'].get(str((policy.PROJECT/name).resolve()))
+        for name in link_sources}
+    require(all(digest is not None for digest in bindings.values()),
+        'Stock link lacks current-project source bindings; rebuild native/helper/link from this checkout '
+        'and export a new cohort for requalification; never rewrite historical receipts')
+    check_bound_files(policy.PROJECT, bindings)
+
+
 def validate_builds(source, native_root, helper_root, link_root, runtime):
     native, helper, linked = [json.loads((root/'receipt.json').read_text())
         for root in (native_root, helper_root, link_root)]
     target = validate_headers(native, helper, linked)
+    check_project_link_sources(linked, target)
     for root, row in ((native_root, native), (helper_root, helper)):
         require(Path(row['output']).resolve() == root and Path(row['source_root']).resolve() == source,
             'Build receipt points to another source/output')
@@ -212,17 +243,6 @@ def validate_builds(source, native_root, helper_root, link_root, runtime):
         'Native aggregate changed')
     require(Path(linked['output']).resolve() == link_root, 'Link output changed')
     check_bound_files(link_root, linked['artifacts'])
-    # The wrapper and linker are preferred build source too, not merely tools
-    # that may silently advance after the accepted module was linked.
-    link_sources = ('chromium/driver-module/Kbuild', 'chromium/scripts/link_g17_stock_module.py',
-        'chromium/scripts/compile_g17_candidate.py')
-    if target in RESET_TARGETS:
-        link_sources += tuple('chromium/scripts/'+n for n in ('verify_g17_retirement.py',
-            'verify_g17_mmio_object.py','inspect_gpu_module.py','compare_g17_objects.py'))
-    if target=='g17-reset-fault':
-        link_sources += ('chromium/scripts/verify_g17_fault.py',)
-    check_bound_files(policy.PROJECT, {name:linked['inputs_sha256'].get(str((policy.PROJECT/name).resolve()))
-        for name in link_sources})
     for root in (native_root, helper_root):
         require(linked['inputs_sha256'].get(str((root/'receipt.json').resolve())) == policy.sha(root/'receipt.json'),
             'Link is paired with another build receipt')

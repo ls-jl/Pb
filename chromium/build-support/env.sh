@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Source in the owned build process; do not modify the user's login environment.
-export CHROMIUM_BUILD_ROOT=${CHROMIUM_BUILD_ROOT:-/srv/wpe-build/chromium-build}
+source "$(dirname -- "${BASH_SOURCE[0]}")/../../scripts/build-env.sh"
+export CHROMIUM_WORK_ROOT=${CHROMIUM_WORK_ROOT:-/srv/chromium-build}
+export CHROMIUM_BUILD_ROOT=${CHROMIUM_BUILD_ROOT:-$CHROMIUM_WORK_ROOT/chromium-build}
 export GIT_CONFIG_GLOBAL=${GIT_CONFIG_GLOBAL:-$HOME/.gitconfig}
 export HOME="$CHROMIUM_BUILD_ROOT/home"
 export TMPDIR="$CHROMIUM_BUILD_ROOT/tmp"
@@ -13,7 +15,7 @@ mkdir -p "$HOME" "$TMPDIR" "$XDG_CACHE_HOME"
 export GIT_TERMINAL_PROMPT=0
 export DEPOT_TOOLS_UPDATE=0
 export PATH="$CHROMIUM_BUILD_ROOT/tools/depot_tools:/usr/local/bin:/usr/bin:/bin"
-CHROMIUM_PINNED_TOOLS=${CHROMIUM_SOURCE:-/srv/wpe-build/research/chromium/chromium-150}/third_party/depot_tools
+CHROMIUM_PINNED_TOOLS=${CHROMIUM_SOURCE:-$CHROMIUM_WORK_ROOT/research/chromium/chromium-150}/third_party/depot_tools
 if [[ -x "$CHROMIUM_PINNED_TOOLS/gclient" ]]; then
   export PATH="$CHROMIUM_PINNED_TOOLS:$PATH"
 fi

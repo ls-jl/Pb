@@ -2,8 +2,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 const root = fs.realpathSync(process.argv[2])
-if (root === '/' || !fs.existsSync(path.join(root, '.wpe-sdk-owned')) ||
-    fs.readFileSync(path.join(root, '.wpe-sdk-owned'), 'utf8').trim() !== 'wpe-sdk-sysroot-v1') {
+if (root === '/' || !fs.existsSync(path.join(root, '.chromium-sdk-owned')) ||
+    fs.readFileSync(path.join(root, '.chromium-sdk-owned'), 'utf8').trim() !== 'chromium-sdk-sysroot-v1') {
   throw new Error(`Refusing non-SDK root: ${root}`)
 }
 let count = 0

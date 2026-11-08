@@ -4,7 +4,6 @@ import argparse
 import fcntl
 import hashlib
 import json
-import os
 from pathlib import Path
 import shlex
 import shutil
@@ -13,8 +12,10 @@ import sys
 import tempfile
 
 PROJECT = Path(__file__).resolve().parents[1]
-ROOT = Path(os.environ.get('CHROMIUM_PEN_ROOT', '/srv/wpe-build/chromium-pen'))
-SDK = Path(os.environ.get('WPE_SDK_ROOT', '/srv/wpe-build/sdk')) / 'debian12-arm64'
+sys.path.insert(0, str(PROJECT/'chromium'))
+from sdk_config import SDKConfig
+ROOT = SDKConfig().root
+SDK = SDKConfig().sysroot
 
 
 def digest(path):
@@ -45,7 +46,7 @@ def main():
             path = Path(name).resolve(strict=True)
             inputs[str(path)] = digest(path)
     runtime_files = {r['path']:r['sha256'] for r in manifest['files']}
-    libraries = ['libEGL.so.1', 'libGLESv2.so.2', 'libgbm.so.1', 'libmali.so.1', 'libwpe-mali-gbm-compat.so']
+    libraries = ['libEGL.so.1', 'libGLESv2.so.2', 'libgbm.so.1', 'libmali.so.1', 'libpen-mali-gbm-compat.so']
     copies = {runtime/'gpu/mali/lib'/name: 'lib/'+name for name in libraries}
     copies[runtime/'lib/libdrm.so.2'] = 'lib/libdrm.so.2'
     for path in (runtime/'share/licenses/mali').rglob('*'):

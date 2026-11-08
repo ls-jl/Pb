@@ -58,7 +58,7 @@ PenMppResult Fail(PenMppDecoder* decoder, const char* reason) {
   if (decoder) { decoder->error = reason; decoder->failed = true; }
   return PEN_MPP_ERROR;
 }
-bool Layout(MppFrame frame, PenMppFrameInfo& info, uint64_t size) {
+bool Layout(uint32_t codec, MppFrame frame, PenMppFrameInfo& info, uint64_t size) {
   info = {};
   info.size = sizeof(info);
   info.width = mpp_frame_get_width(frame);
@@ -68,7 +68,8 @@ bool Layout(MppFrame frame, PenMppFrameInfo& info, uint64_t size) {
   info.offset_x = mpp_frame_get_offset_x(frame);
   info.offset_y = mpp_frame_get_offset_y(frame);
   if (mpp_frame_get_fmt(frame) != MPP_FMT_YUV420SP || mpp_frame_get_mode(frame) ||
-      !info.width || !info.height || info.width > 1920 || info.height > 1088 ||
+      !info.width || !info.height ||
+      info.width > (codec == PEN_MPP_CODEC_H264 ? 3840u : 1920u) || info.height > 1088 ||
       info.stride > 4096 || info.vertical_stride > 2176 ||
       (info.stride | info.vertical_stride | info.offset_x | info.offset_y) & 1 ||
       uint64_t(info.width) + info.offset_x > info.stride ||
@@ -80,7 +81,7 @@ bool Layout(MppFrame frame, PenMppFrameInfo& info, uint64_t size) {
 PenMppResult Configure(PenMppDecoder* decoder, MppFrame frame) {
   PenMppFrameInfo info{};
   const size_t size = mpp_frame_get_buf_size(frame);
-  if (!Layout(frame, info, size)) return Fail(decoder, "unsupported info-change layout");
+  if (!Layout(decoder->codec, frame, info, size)) return Fail(decoder, "unsupported info-change layout");
   auto* group = new (std::nothrow) Group;
   if (!group) return Fail(decoder, "buffer group allocation failed");
   const uint32_t type = MPP_BUFFER_TYPE_DRM |
@@ -202,7 +203,7 @@ extern "C" PenMppResult pen_mpp_receive(PenMppDecoder* decoder, PenMppFrame** ou
     return PEN_MPP_END;
   }
   PenMppFrameInfo info{};
-  if (!decoder->group || !Layout(frame, info, mpp_buffer_get_size(buffer))) {
+  if (!decoder->group || !Layout(decoder->codec, frame, info, mpp_buffer_get_size(buffer))) {
     mpp_frame_deinit(&frame);
     return Fail(decoder, "unsupported decoded layout");
   }

@@ -67,7 +67,7 @@ def main():
     parser.add_argument('--config', type=Path, required=True)
     parser.add_argument('--gcc-root', type=Path, required=True)
     parser.add_argument('--gcc-archive', type=Path, required=True)
-    parser.add_argument('--build-root', type=Path, default=Path('/srv/wpe-build/research/mali-g17'))
+    parser.add_argument('--build-root', type=Path, default=policy.work_root()/'research/mali-g17')
     parser.add_argument('--jobs', type=int, default=6)
     args = parser.parse_args()
     if not 1 <= args.jobs <= 64:

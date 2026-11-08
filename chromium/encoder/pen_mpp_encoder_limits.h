@@ -10,13 +10,26 @@ inline bool EncoderRates(uint32_t bitrate, uint32_t fps,uint32_t peak=0) {
   return bitrate>=16000 && bitrate<=20000000 && fps>=1 && fps<=60 &&
       (!peak || (peak>=bitrate && peak<=20000000));
 }
-inline bool EncoderConfig(const PenEncodeConfig* c) {
-  if (!c || c->size!=sizeof(*c) || !EncoderRates(c->bitrate,c->framerate,c->peak_bitrate) ||
-      c->width<16 || c->height<16 || c->width>1920 || c->height>1080 ||
-      ((c->width|c->height)&1) || !c->gop || c->gop>65535) return false;
-  for (auto level : {10u,11u,12u,13u,20u,21u,22u,30u,31u,32u,40u,41u,42u})
-    if (c->level==level) return true;
+inline bool EncoderLevelFits(uint32_t level,uint32_t bitrate,uint32_t fps,uint32_t mbs) {
+  // H.264 Table A-1, Baseline MaxFS / MaxMBPS / MaxBR (kbit/s).
+  // Validate at the native boundary too: MPP only raises level for frame size.
+  struct Limit { uint32_t level,fs,mbps,kbps; };
+  constexpr Limit limits[]={{10,99,1485,64},{11,396,3000,192},
+      {12,396,6000,384},{13,396,11800,768},{20,396,11880,2000},
+      {21,792,19800,4000},{22,1620,20250,4000},{30,1620,40500,10000},
+      {31,3600,108000,14000},{32,5120,216000,20000},
+      {40,8192,245760,20000},{41,8192,245760,50000},{42,8704,522240,50000}};
+  for (auto limit : limits)
+    if (level==limit.level)
+      return mbs<=limit.fs && uint64_t{mbs}*fps<=limit.mbps && bitrate<=limit.kbps*1000;
   return false;
+}
+inline bool EncoderConfig(const PenEncodeConfig* c) {
+  return c && c->size==sizeof(*c) && EncoderRates(c->bitrate,c->framerate,c->peak_bitrate) &&
+      c->width>=16 && c->height>=16 && c->width<=1920 && c->height<=1080 &&
+      !((c->width|c->height)&1) && c->gop && c->gop<=65535 &&
+      EncoderLevelFits(c->level,c->peak_bitrate ? c->peak_bitrate : c->bitrate,c->framerate,
+          ((c->width+15)/16)*((c->height+15)/16));
 }
 inline size_t EncoderCapacity(const PenEncodeConfig& c) {
   return std::max(size_t{256*1024},size_t{c.width}*c.height*3/2+65536);

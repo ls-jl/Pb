@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 PROJECT=$(cd -- "$(dirname "$0")/.." && pwd)
-ROOT=${CHROMIUM_PEN_ROOT:-/srv/wpe-build/chromium-pen}
-SOURCE=${CHROMIUM_SOURCE:-/srv/wpe-build/research/chromium/chromium-150}
+source "$PROJECT/scripts/build-env.sh"
+ROOT=$CHROMIUM_PEN_ROOT
+SOURCE=${CHROMIUM_SOURCE:-$CHROMIUM_WORK_ROOT/research/chromium/chromium-150}
 mkdir -p "$ROOT/logs"
 exec 9>"$ROOT/build.lock"
 flock -n 9 || { echo 'Another Chromium build owns the shared output' >&2; exit 75; }
@@ -45,6 +46,7 @@ python3 "$PROJECT/chromium/verify_source.py" "$SOURCE"
 SOURCE_INPUT_SHA=$(sha256sum "$ROOT/logs/source-inputs.json" | cut -d' ' -f1)
 python3 "$PROJECT/chromium/build-support/audit_deps.py" --source "$SOURCE" \
   --manifest "${CHROMIUM_DEPS_MANIFEST:-$CHROMIUM_BUILD_ROOT/logs/deps-revisions.json}"
+mkdir -p "$SOURCE/out/dictpen-arm64"
 cp "$PROJECT/chromium/args.gn" "$SOURCE/out/dictpen-arm64/args.gn"
 if [[ "$ENGINE" = pen_browser ]]; then
   sed -i '/^content_shell_\(product_name\|version\|major_version\) = /d' "$SOURCE/out/dictpen-arm64/args.gn"

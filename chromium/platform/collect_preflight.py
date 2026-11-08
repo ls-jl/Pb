@@ -15,7 +15,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument('--serial', required=True)
 parser.add_argument('--runtime', required=True)
 parser.add_argument('--binaries', type=Path,
-                    default=Path('/srv/wpe-build/chromium-pen/platform-preflight'))
+                    default=Path('/srv/chromium-build/chromium-pen/platform-preflight'))
 parser.add_argument('--output', type=Path, required=True)
 parser.add_argument('--development-no-sandbox', action='store_true',
                     help='Defer kernel sandbox gate for development only; never certify release')

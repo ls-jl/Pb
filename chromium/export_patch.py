@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 from source_patches import dependency_scope, verify_repository
+from sdk_config import SDKConfig
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--name', required=True)
@@ -16,7 +17,8 @@ parser.add_argument('--refresh-last', action='store_true')
 parser.add_argument('--subrepository', help='Explicit pinned dependency from sources.json')
 args = parser.parse_args()
 root = Path(__file__).resolve().parent
-source = Path(os.environ.get('CHROMIUM_SOURCE', '/srv/wpe-build/research/chromium/chromium-150'))
+config = SDKConfig()
+source = config.source
 spec = json.loads((root/'sources.json').read_text())
 target = root / 'patches' / args.name
 series_path = root / 'patches/series'
@@ -34,7 +36,7 @@ if args.refresh_last:
 elif target.exists():
     raise SystemExit('Existing patches are preserved; use --refresh-last for the last entry')
 subprocess.run(['git', '-C', str(source), 'diff', '--cached', '--quiet'], check=True)
-with tempfile.TemporaryDirectory(dir='/srv/wpe-build/chromium-pen') as directory:
+with tempfile.TemporaryDirectory(dir=config.root) as directory:
     index = subprocess.check_output(['git', '-C', str(source), 'rev-parse',
         '--path-format=absolute', '--git-path', 'index'], text=True).strip()
     env = dict(os.environ, GIT_INDEX_FILE=str(Path(directory) / 'index'))

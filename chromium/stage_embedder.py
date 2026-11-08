@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent
 def inputs():
     result = {}
     mapping = []
-    for directory in ('embedder', 'media', 'encoder', 'shared'):
+    for directory in ('embedder', 'media', 'encoder', 'shared', 'input-method'):
         entries = json.loads((ROOT / directory / 'overlay.json').read_text())
         base = ROOT.parent if directory == 'shared' else ROOT / directory
         mapping.extend((base, name, destination) for name, destination in entries.items())

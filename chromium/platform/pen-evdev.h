@@ -19,6 +19,8 @@ typedef bool (*pen_touch_filter)(void *, double, double);
 struct pen_evdev {
     struct pen_touch_config config;
     struct pen_touch_point current[PEN_TOUCH_SLOTS], delivered[PEN_TOUCH_SLOTS];
+    /* Last valid position before retirement, bounded to one evdev report. */
+    struct pen_touch_point released[PEN_TOUCH_SLOTS];
     int slot, next_contact;
     bool blocked, dropped, monotonic;
     pen_touch_emit emit;
@@ -26,12 +28,14 @@ struct pen_evdev {
     pen_touch_filter filter;
     void *filter_data;
     uint64_t last_clock_ns;
+    uint64_t seed_ns;
     bool clock_failed;
 };
 bool pen_evdev_init(struct pen_evdev *, const struct pen_touch_config *, pen_touch_emit, void *);
 void pen_evdev_cancel(struct pen_evdev *, const struct timespec *);
 /* Seed from EVIOCGMTSLOTS. Held contacts are suppressed until all lift. */
 void pen_evdev_seed(struct pen_evdev *, const int *, const int *, const int *);
-/* True asks the reader to resynchronize after SYN_DROPPED. */
+/* True asks the reader to discard queued history and resynchronize after a
+ * gap or a packet that straddled an ioctl snapshot. */
 bool pen_evdev_feed(struct pen_evdev *, const struct input_event *, bool allowed);
 #endif

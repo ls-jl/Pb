@@ -12,11 +12,14 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('runtime', type=Path)
 parser.add_argument('--read-only', action='store_true', help='Validate without changing the runtime report')
 parser.add_argument('--diagnostic-gpu', action='store_true', help='Explicit separate fault-cohort verification; never inferred from the manifest')
+parser.add_argument('--mali-experiment', action='store_true', help='Explicit fixed g29 experiment; never normal admission')
 args = parser.parse_args()
 runtime = args.runtime.resolve()
 manifest = json.loads((runtime / 'runtime-manifest.json').read_text())
 from runtime_policy import verify_distribution
-variant = verify_distribution(runtime,manifest,diagnostic_gpu=args.diagnostic_gpu)
+from encoder_inputs import runtime_encoder_library
+variant = verify_distribution(runtime,manifest,diagnostic_gpu=args.diagnostic_gpu,mali_experiment=args.mali_experiment)
+encoder_library=runtime_encoder_library(manifest,current=not args.read_only)
 limits = {'GLIBC_': (2, 36), 'GLIBCXX_': (3, 4, 29), 'CXXABI_': (1, 3, 13)}
 firmware = {'libc.so.6', 'libm.so.6', 'libpthread.so.0', 'libdl.so.2', 'librt.so.1',
             'libresolv.so.2', 'ld-linux-aarch64.so.1', 'libstdc++.so.6'}
@@ -58,12 +61,14 @@ for entry in manifest['files']:
         dynamic = elf.get_section_by_name('.dynamic')
         needed = [tag.needed for tag in dynamic.iter_tags('DT_NEEDED')] if dynamic else []
         sonames = [tag.soname for tag in dynamic.iter_tags('DT_SONAME')] if dynamic else []
+        if relative.name.startswith('libpen_mpp_encoder.so'):
+            assert encoder_library and relative.as_posix()=='lib/'+encoder_library and sonames==[encoder_library], 'Encoder SONAME mismatch'
         if variant=='cpu-clean':
             assert not any('mali' in name.lower() for name in needed+sonames), 'CPU runtime links Mali: '+str(relative)
             mpp_names=[name for name in needed+sonames if 'rockchip_mpp' in name.lower() or 'pen_mpp' in name.lower()]
             if mpp_names:
                 allowed_mpp={'lib/libpen_mpp.so.1','lib/librockchip_mpp.so.1'}
-                if manifest.get('mpp_encoder_inputs'):allowed_mpp.add('lib/libpen_mpp_encoder.so.1')
+                if encoder_library:allowed_mpp.add('lib/'+encoder_library)
                 assert manifest.get('mpp_backend')=='direct' and relative.as_posix() in allowed_mpp, 'CPU runtime links undeclared MPP: '+str(relative)
         entries[relative.as_posix()] = {'needed': needed,
                                        'versions': sorted(set(requirements))}
@@ -74,7 +79,7 @@ for profile in profiles:
     if profile == 'gpu':
         search.insert(1, runtime / 'gpu/mali/lib')
     for relative, info in entries.items():
-        if profile == 'cpu' and (relative.startswith('gpu/') or relative == 'libexec/wpe-gpu-probe'):
+        if profile == 'cpu' and (relative.startswith('gpu/') or relative == 'libexec/pen-gpu-probe'):
             continue
         for name in info['needed']:
             assert name in firmware or any((p / name).is_file() for p in search), (profile, relative, name)

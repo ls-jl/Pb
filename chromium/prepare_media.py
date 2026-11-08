@@ -7,17 +7,19 @@ import subprocess
 import tarfile
 from pathlib import Path
 from media_source import verify_checkout
+from sdk_config import SDKConfig
 
 project = Path(__file__).resolve().parent
-root = Path(os.environ.get('CHROMIUM_PEN_ROOT', '/srv/wpe-build/chromium-pen'))
-sdk = Path(os.environ['CHROMIUM_MEDIA_SYSROOT']).resolve()
-gcc = Path(os.environ['CHROMIUM_MEDIA_GCC']).resolve()
+config = SDKConfig(media=True)
+root = config.root
+sdk = config.sysroot
+gcc = config.gcc
 assert (sdk / 'usr/include/stdlib.h').is_file(), sdk
 assert (gcc / 'bin/aarch64-buildroot-linux-gnu-gcc').is_file(), gcc
 sources = json.loads((project / 'sources.json').read_text())
 repositories = {'mpp': root / 'sources/mpp',
                 'libv4l_rkmpp': Path(os.environ.get('LIBV4L_RKMPP_SOURCE',
-                    '/srv/wpe-build/research/chromium/libv4l-rkmpp'))}
+                    str(config.work/'research/chromium/libv4l-rkmpp')))}
 for name, repository in repositories.items():
     verify_checkout(name, repository)
 
@@ -34,7 +36,10 @@ patches = sorted((project / 'dependency-patches').glob('*.patch'))
 fingerprint = {'v4l_utils_orig_sha256': expected,
                'patches': {p.name: digest(p) for p in patches},
                'repositories': {name: sources[name]['revision'] for name in repositories},
-               'sysroot': str(sdk), 'gcc_toolchain': str(gcc)}
+               'sysroot': str(sdk), 'gcc_toolchain': str(gcc),
+               'toolchain': config.record(), 'cxx_toolchain': config.record(cxx=True),
+               'cross_sources': {name: digest(project/name) for name in
+                   ('sdk_config.py', 'media-cross.ini', 'media-toolchain.cmake', 'toolchain.cmake')}}
 target = root / 'sources/v4l-utils-pen'
 marker = target / '.pen-inputs.json'
 if target.exists():
@@ -55,24 +60,7 @@ else:
     temporary.rmdir()
 
 cross = root / 'media-cross.ini'
-cross.write_text(f'''[binaries]
-c = ['clang-18', '--target=aarch64-buildroot-linux-gnu', '--gcc-toolchain={gcc}', '--sysroot={sdk}']
-cpp = ['clang++-18', '--target=aarch64-buildroot-linux-gnu', '--gcc-toolchain={gcc}', '--sysroot={sdk}']
-ar = '{gcc}/bin/aarch64-buildroot-linux-gnu-ar'
-strip = '{gcc}/bin/aarch64-buildroot-linux-gnu-strip'
-pkg-config = 'pkg-config'
-[host_machine]
-system = 'linux'
-cpu_family = 'aarch64'
-cpu = 'cortex-a53'
-endian = 'little'
-[properties]
-needs_exe_wrapper = true
-[built-in options]
-c_args = ['-mcpu=cortex-a53', '-D_FILE_OFFSET_BITS=64', '-D_LARGEFILE64_SOURCE']
-c_link_args = ['-fuse-ld=lld-18']
-cpp_link_args = ['-fuse-ld=lld-18']
-''')
+cross.write_text(config.meson_cross())
 (root / 'logs').mkdir(exist_ok=True)
 (root / 'logs/media-inputs.json').write_text(json.dumps(fingerprint, indent=2))
 print(f'Pinned media inputs verified: {target}')

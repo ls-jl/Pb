@@ -12,6 +12,7 @@ import sys
 import tempfile
 import zipfile
 from urllib.parse import urlparse
+from sdk_config import SDKConfig
 
 
 def export_runtime_manifest(source, copied):
@@ -36,29 +37,63 @@ sys.path.insert(0,str(PROJECT/'chromium'))
 VALIDATION_SOURCES = ('chromium/build_miniapp.py','chromium/diagnostic_gpu_policy.py',
     'chromium/runtime_policy.py','chromium/gpu_owner_inputs.py','chromium/verify_runtime.py',
     'chromium/frame_clock_policy.py','chromium/repaint_policy.py','chromium/tile_raster_policy.py',
-    'chromium/gbm_allocation_trace.py','chromium/rga_output_policy.py','chromium/browser_pm_inputs.py')
+    'chromium/gbm_allocation_trace.py','chromium/rga_output_policy.py','chromium/browser_pm_inputs.py',
+    'chromium/package_launch.py','chromium/package_inputs.py','chromium/pinyin_inputs.py',
+    'chromium/webgl_sync_policy.py','chromium/mali_experiment.py','chromium/system_heap_inputs.py')
 validation_inputs = {name:hashlib.sha256((PROJECT/name).read_bytes()).hexdigest() for name in VALIDATION_SOURCES}
+from package_launch import (CONTRACT_PATH, JSAPI_RECEIPT_PATH, current_source_inputs,
+    make_launch_contract, unique_object, verify_launch_archive, package_metadata,
+    package_assets, read_upload_token, archive_filename, reject_credentials)
+from package_inputs import verify_builds
+launch_source_inputs = current_source_inputs()
 APP_ID = '8001779591038450'
 parser = argparse.ArgumentParser()
 parser.add_argument('--runtime', required=True, type=Path)
-parser.add_argument('--jsapi', default='/srv/wpe-build/build/stage/jsapi/libjsapi_browser.so', type=Path)
-parser.add_argument('--package-root', type=Path, default=Path('/srv/wpe-build/chromium-pen/packages'),
+parser.add_argument('--jsapi', default=SDKConfig().root / 'stage/jsapi/libjsapi_browser.so', type=Path)
+parser.add_argument('--package-root', type=Path, default=SDKConfig().root / 'packages',
                     help='Explicit staging/output directory; tmpfs avoids duplicate build-disk copies')
 parser.add_argument('--gpu-mode', choices=('off', 'auto', 'required'),
                     help='Launch default: auto for GPU runtime, off for CPU-only; saved settings retain priority')
 parser.add_argument('--gpu-startup-override', choices=('off','auto','required'), default='', help='Explicit diagnostic first-generation override; normal starts use saved GPU preference')
 parser.add_argument('--capture', action='store_true', help='Enable owned-plane capture lease; no remote debugging port')
-parser.add_argument('--touch', action='store_true', help='Explicit configured-seat integration trial')
+input_group = parser.add_mutually_exclusive_group()
+input_group.add_argument('--touch', dest='touch', action='store_true', default=None,
+                         help='Enable the configured touch seat (ordinary package default)')
+input_group.add_argument('--no-touch', dest='touch', action='store_false',
+                         help='Output-only diagnostic package; requires --capture or --diagnostics')
 parser.add_argument('--diagnostics', action='store_true', help='Explicit private CDP test endpoint')
+parser.add_argument('--webgl-sync-timing', action='store_true', help='Bounded GPU diagnostics only: per-context ANGLE draw/state/barrier timing')
+parser.add_argument('--webgl-sync-experiment', choices=('baseline','driver-default','candidate'), default='',
+                    help='Bounded GPU diagnostics; driver-default requires the fixed g29 cohort, candidate remains reserved')
+parser.add_argument('--diagnostic-data-tag', default='', help='Bounded diagnostics only: lab-* tag selects isolated app-owned test data')
 parser.add_argument('--diagnostic-gpu', action='store_true', help='Explicit separately bound GPU fault-cohort AMR; fresh8450 tests only')
 parser.add_argument('--diagnostic-timeout-seconds', type=int, help='0 disables the deadline; otherwise 15..3600, diagnostics/capture only')
+parser.add_argument('--mali-experiment',action='store_true',help='Explicit fixed g29 diagnostic package; never ordinary')
 parser.add_argument('--test-url', default='', help='Temporary LAN fixture; no diagnostic HTML is packaged')
-parser.add_argument('--keyboard-backend', choices=('auto','textarea','global'), default='auto', help='Diagnostic capability-path A/B only')
-parser.add_argument('--import-wpe-data', action='store_true', help='Fork existing WPE browser metadata on first startup; never import cookies or site storage')
+parser.add_argument('--update-download-trial', default='', help='Diagnostics only: same-origin AMR transport/verifier trial; never installs')
+parser.add_argument('--update-connections', type=int, choices=(8,12), default=12)
+parser.add_argument('--keyboard-backend', choices=('auto','textarea','global'), default='auto', help='Legacy data compatibility only; renderer is always Chromium Views')
+parser.add_argument('--log-upload-token-file', type=Path,
+                    help='Optional external absolute owner-only 0600 bearer-token file; omission disables log upload')
 args = parser.parse_args()
 if not args.package_root.is_absolute():
     parser.error('package root must be an absolute path')
+package = package_metadata()
+upload_token = read_upload_token(args.log_upload_token_file, excluded=(args.runtime, args.package_root))
+generated_assets = package_assets(upload_token)
 instrumented = args.capture or args.diagnostics
+if args.update_download_trial:
+    from urllib.parse import urlsplit
+    trial = urlsplit(args.update_download_trial)
+    if not args.diagnostics or trial.scheme != 'https' or trial.netloc != 'cdn.ls-jl.cn' or \
+            not trial.path.startswith('/chromium/') or not trial.path.endswith('.amr') or trial.query or trial.fragment:
+        parser.error('update transport trial requires diagnostics and the exact HTTPS update-origin AMR URL')
+if args.touch is None:
+    # Diagnostics keep their explicit seat opt-in; ordinary delivery is usable
+    # without remembering a bring-up flag. Host/scene arbitration is unchanged.
+    args.touch = not (instrumented or args.diagnostic_gpu)
+if not args.touch and not (instrumented or args.diagnostic_gpu):
+    parser.error('ordinary packages require touch; --no-touch is diagnostic only')
 timeout = args.diagnostic_timeout_seconds
 if timeout is None: timeout = 600 if instrumented else 0
 if timeout != 0 and (not instrumented or not 15 <= timeout <= 3600):
@@ -70,13 +105,14 @@ if args.test_url:
     assert ipaddress.ip_address(fixture.hostname).is_private, 'Fixture must use an explicit private LAN IP'
 runtime = args.runtime.resolve(strict=True)
 manifest = json.loads((runtime/'runtime-manifest.json').read_text())
+reject_credentials(manifest, token=upload_token)
 assert manifest.get('session_policy') == 'lifetime-v1' and (runtime/'session-policy').read_text() == 'lifetime-v1\n', 'Rebuild runtime for the native session lifetime policy'
 variant = manifest.get('distribution_variant')
 assert variant in ('gpu-private', 'cpu-clean'), 'Runtime must declare an explicit distribution variant'
 from browser_pm_inputs import verify_launch as verify_pm_launch
 browser_pm_enabled = verify_pm_launch(manifest,
     gpu_mode=args.gpu_mode if args.gpu_mode is not None else ('auto' if variant == 'gpu-private' else 'off'),
-    diagnostics=args.diagnostics, timeout=timeout, import_wpe=args.import_wpe_data,
+    diagnostics=args.diagnostics, timeout=timeout,
     startup_override=args.gpu_startup_override)
 assert args.gpu_mode != 'required' or browser_pm_enabled, 'GPU required default is reserved for explicit Browser PM diagnostics'
 if variant == 'gpu-private':
@@ -84,15 +120,29 @@ if variant == 'gpu-private':
     assert manifest.get('gpu_kernel_policy') in allowed, \
         'Reassemble GPU runtime with the validated existing-device-only or explicit native stock development policy' \
         if not args.diagnostic_gpu else 'Diagnostic GPU needs its separately validated fault cohort'
-    if manifest.get('gpu_kernel_policy')=='stock-owned-development-v1':
-        assert args.diagnostics and timeout > 0, 'Stock GPU ownership requires bounded development diagnostics'
+    # Normal stock ownership is private development, not a diagnostic experiment.
+    # Fault cohorts and rendering/PM experiments retain their own bounded gates.
 args.gpu_mode_source = 'explicit' if args.gpu_mode is not None else 'runtime-default'
 if args.gpu_mode is None:
     args.gpu_mode = 'auto' if variant == 'gpu-private' else 'off'
+from webgl_sync_policy import verify_launch as verify_webgl_sync_launch
+from webgl_sync_policy import verify_data_tag
+verify_data_tag(args.diagnostic_data_tag, diagnostics=args.diagnostics, capture=args.capture,
+    touch=args.touch, timeout=timeout)
+from generated_code_cache_policy import verify_launch as verify_code_cache_launch
+verify_code_cache_launch(manifest,diagnostics=args.diagnostics,capture=args.capture,touch=args.touch,
+    timeout=timeout,data_tag=args.diagnostic_data_tag,timing=args.webgl_sync_timing,experiment=args.webgl_sync_experiment)
+verify_webgl_sync_launch(enabled=args.webgl_sync_timing, diagnostics=args.diagnostics,
+    capture=args.capture, touch=args.touch, timeout=timeout, gpu_mode=args.gpu_mode,
+    startup_override=args.gpu_startup_override, experiment=args.webgl_sync_experiment)
+from mali_experiment import verify_launch as verify_mali_launch
+verify_mali_launch(manifest,enabled=args.mali_experiment,diagnostics=args.diagnostics,capture=args.capture,
+    touch=args.touch,timeout=timeout,gpu_mode=args.gpu_mode,startup_override=args.gpu_startup_override,
+    experiment=args.webgl_sync_experiment,data_tag=args.diagnostic_data_tag)
 from diagnostic_gpu_policy import verify_launch as verify_diagnostic_launch
 verify_diagnostic_launch(manifest,enabled=args.diagnostic_gpu,gpu_mode=args.gpu_mode,
     diagnostics=args.diagnostics,capture=args.capture,touch=args.touch,timeout=timeout,
-    import_wpe=args.import_wpe_data,startup_override=args.gpu_startup_override,test_url=args.test_url)
+    startup_override=args.gpu_startup_override,test_url=args.test_url)
 from frame_clock_policy import verify_clock_launch
 verify_clock_launch(manifest,args.gpu_mode,args.diagnostics,timeout,args.gpu_startup_override)
 from repaint_policy import verify_repaint_launch
@@ -105,12 +155,21 @@ from rga_output_policy import verify_launch as verify_rga_output_launch
 verify_rga_output_launch(manifest,args.gpu_mode,args.diagnostics,timeout)
 from runtime_policy import verify_platform_package
 verify_platform_package(manifest)
+from pinyin_inputs import verify_package as verify_pinyin_package
+verify_pinyin_package(runtime, manifest)
 jsapi = args.jsapi.resolve(strict=True)
 assert (runtime / 'libexec/browser-spawn').is_file()
 assert (runtime / 'browser-supervisor').is_file() and not (runtime / 'run.sh').exists()
 assert not (runtime / 'wpe-drm-minimal').exists()
 subprocess.run([os.sys.executable, str(PROJECT / 'chromium/verify_runtime.py'), str(runtime), '--read-only',
-                *(['--diagnostic-gpu'] if args.diagnostic_gpu else [])], check=True)
+                *(['--diagnostic-gpu'] if args.diagnostic_gpu else []),
+                *(['--mali-experiment'] if args.mali_experiment else [])], check=True)
+if current_source_inputs() != launch_source_inputs:
+    raise ValueError('Critical launch source changed during runtime/JSAPI validation')
+jsapi_build_text = (jsapi.parent / 'build-manifest.json').read_bytes()
+reject_credentials(json.loads(jsapi_build_text, object_pairs_hook=unique_object), token=upload_token)
+jsapi_sha256 = hashlib.sha256(jsapi.read_bytes()).hexdigest()
+verify_builds(manifest, json.loads(jsapi_build_text, object_pairs_hook=unique_object), jsapi_sha256, project=PROJECT)
 subprocess.run(['node', str(PROJECT / 'scripts/jsapi_manifest.mjs'), 'check', str(jsapi),
                 str(jsapi.parent / 'build-manifest.json')], cwd=PROJECT, check=True)
 subprocess.run(['node', str(PROJECT / 'scripts/verify_elf_abi.mjs'), str(jsapi)], cwd=PROJECT, check=True)
@@ -124,42 +183,68 @@ packaged_manifest = stage / 'assets/browser-runtime/runtime-manifest.json'
 runtime_binding = export_runtime_manifest(runtime / 'runtime-manifest.json', packaged_manifest)
 (stage / 'libs').mkdir()
 shutil.copy2(jsapi, stage / 'libs/libjsapi_browser_12345.so')
+(stage / JSAPI_RECEIPT_PATH).write_bytes(jsapi_build_text)
+for name, raw in generated_assets.items():
+    # Exclusive mode-0600 creation avoids even a temporary world-readable token.
+    with os.fdopen(os.open(stage / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as stream:
+        os.fchmod(stream.fileno(), 0o600)
+        stream.write(raw)
 (stage / 'libs/libjsapi_browser_12345.so').chmod(0o755)
 shutil.copy2(PROJECT / 'icon.png', stage / 'icon.png')
 icon_notices = Path('assets/licenses/chromium-icon')
 shutil.copytree(PROJECT / icon_notices, stage / icon_notices)
 shutil.copy2(PROJECT / 'LICENSE', stage / 'LICENSE')
 (stage / 'node_modules').symlink_to(PROJECT / 'node_modules', target_is_directory=True)
-package = json.loads((PROJECT / 'package.json').read_text())
-package.update(name='pen-browser-integration-test', appid=APP_ID,
-               description='Private Chromium MiniApp integration test; WPE retained')
+package.update(appid=APP_ID)
 package.pop('scripts', None)
 (stage / 'package.json').write_text(json.dumps(package, indent=2) + '\n')
 config_path = stage / 'src/app.json'
 config = json.loads(config_path.read_text())
 config['props'].update(browser_engine='chromium', development_no_sandbox=True,
+                       browser_keyboard_renderer='chromium',
                        browser_gpu_mode=args.gpu_mode, browser_diagnostic_capture=args.capture,
                        browser_input_enabled=args.touch, browser_diagnostics=args.diagnostics,
                        browser_test_url=args.test_url, keyboard_backend=args.keyboard_backend)
-config['props']['browser_import_wpe_data'] = args.import_wpe_data
 config['props']['browser_gpu_startup_override'] = args.gpu_startup_override
 config['props']['browser_diagnostic_timeout_seconds'] = timeout
+config['props']['browser_webgl_sync_timing'] = args.webgl_sync_timing
+config['props']['browser_webgl_sync_experiment'] = args.webgl_sync_experiment
+config['props']['browser_diagnostic_data_tag'] = args.diagnostic_data_tag
+if args.update_download_trial:
+    config['props']['browser_update_download_trial'] = args.update_download_trial
+    config['props']['browser_update_connections'] = args.update_connections
 config_path.write_text(json.dumps(config, indent=2) + '\n')
+launch_contract = make_launch_contract(jsapi_sha256,
+    runtime_binding['packaged_manifest_sha256'], runtime=manifest, jsapi_build_text=jsapi_build_text,
+    assets=generated_assets)
+if launch_contract['source_inputs'] != launch_source_inputs:
+    raise ValueError('Critical launch source changed during runtime/JSAPI validation')
+launch_contract_path = stage / CONTRACT_PATH
+launch_contract_path.write_text(json.dumps(launch_contract, indent=2) + '\n')
+launch_contract_sha256 = hashlib.sha256(launch_contract_path.read_bytes()).hexdigest()
 inputs = {}
 for directory in ('src',):
     for path in sorted((PROJECT / directory).rglob('*')):
         if path.is_file(): inputs[str(path.relative_to(PROJECT))] = hashlib.sha256(path.read_bytes()).hexdigest()
 inputs.update(validation_inputs)
+inputs.update(launch_contract['source_inputs'])
 for name in ('icon.png', str(icon_notices / 'LICENSE'), str(icon_notices / 'README.md')):
     inputs[name] = hashlib.sha256((PROJECT / name).read_bytes()).hexdigest()
-subprocess.run([str(PROJECT / 'node_modules/.bin/aiot-cli'), '-p'], cwd=stage, check=True)
-archive = stage / f'{APP_ID}.1_0_0.amr'
+try:
+    subprocess.run([str(PROJECT / 'node_modules/.bin/aiot-cli'), '-p'], cwd=stage,
+        check=True, capture_output=True)
+except subprocess.CalledProcessError:
+    raise ValueError('MiniApp packager failed; output withheld to protect package credentials') from None
+archive = stage / archive_filename(package['version'])
+archive.chmod(0o600)
 with zipfile.ZipFile(archive) as package_zip:
     names = package_zip.namelist()
     assert len(names) == len(set(names)), 'Duplicate archive paths'
+    assert json.loads(package_zip.read('manifest.json'))['appName'] == package['appName'], 'MiniApp display name differs from project metadata'
     assert 'assets/browser-runtime/pen_browser' in names
     assert 'assets/browser-runtime/browser-supervisor' in names
     assert 'assets/browser-runtime/run.sh' not in names
+    assert hashlib.sha256(package_zip.read(CONTRACT_PATH)).hexdigest() == launch_contract_sha256
     for name in ('icon.png', str(icon_notices / 'LICENSE'), str(icon_notices / 'README.md')):
         assert hashlib.sha256(package_zip.read(name)).hexdigest() == inputs[name], name
     assert not any('wpe-runtime' in name or 'content_shell' in name or 'WPEWebKit' in name for name in names)
@@ -175,15 +260,19 @@ with zipfile.ZipFile(archive) as package_zip:
         assert hashlib.file_digest(stream, 'sha256').hexdigest() == hashlib.sha256(jsapi.read_bytes()).hexdigest()
 assert all(hashlib.sha256((PROJECT/name).read_bytes()).hexdigest()==value for name,value in inputs.items()), 'MiniApp source/validation policy changed during packaging'
 receipt = {'kind': 'private_miniapp_integration_test', 'appid': APP_ID,
+    'log_upload_configured': upload_token is not None,
     'archive_sha256': hashlib.sha256(archive.read_bytes()).hexdigest(),
     'runtime_manifest_sha256': runtime_binding['packaged_manifest_sha256'],
+    'launch_contract_sha256': launch_contract_sha256,
     'jsapi_sha256': hashlib.sha256(jsapi.read_bytes()).hexdigest(), 'source_inputs': inputs,
+    'jsapi_build_sha256': launch_contract['jsapi_build_sha256'],
     'gpu_mode': args.gpu_mode, 'gpu_mode_source': args.gpu_mode_source,
     'diagnostic_capture': args.capture, 'touch_trial':args.touch,
     'diagnostics':args.diagnostics, 'test_url':args.test_url, 'input_accepted': False, 'sandbox_accepted': False,
     'session_policy':'lifetime-v1', 'diagnostic_timeout_seconds':timeout,
     'keyboard_backend':args.keyboard_backend,
-    'import_wpe_data':args.import_wpe_data,
+    'browser_keyboard_renderer':'chromium',
+    'local_keyboard':manifest['local_keyboard'],
     'gpu_startup_override':args.gpu_startup_override,
     'distribution_variant':variant, 'mpp_backend':manifest.get('mpp_backend','legacy'),
     'mpp_encoder':bool(manifest.get('mpp_encoder_inputs')),
@@ -207,8 +296,11 @@ receipt = {'kind': 'private_miniapp_integration_test', 'appid': APP_ID,
 if args.diagnostic_gpu:
     receipt.update(diagnostic_gpu=True,gpu_kernel_policy=manifest['gpu_kernel_policy'],
                    diagnostic_gpu_owner=manifest['diagnostic_gpu_owner'])
+receipt['mali_experiment']=args.mali_experiment
 if browser_pm_enabled:
     receipt['browser_pm_diagnostic'] = manifest['browser_pm_diagnostic']
+assert current_source_inputs() == launch_contract['source_inputs'], 'Critical launch source changed during packaging'
+verify_launch_archive(archive, receipt)
 (stage / 'package-receipt.json').write_text(json.dumps(receipt, indent=2) + '\n')
 (stage / 'runtime-package-source.json').write_text(json.dumps(runtime_binding, indent=2) + '\n')
 print('CHROMIUM_MINIAPP=' + str(archive))

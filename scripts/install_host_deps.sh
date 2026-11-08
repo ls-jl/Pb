@@ -5,7 +5,7 @@ if [ "$(id -u)" -ne 0 ]; then
   exit 1
 fi
 owner="${SUDO_USER:?Run through sudo as the repository owner}"
-install -d -o "$owner" -g "$(id -gn "$owner")" -m 0755 /srv/wpe-build
+install -d -o "$owner" -g "$(id -gn "$owner")" -m 0755 /srv/chromium-build
 apt-get update
 apt-get install --no-install-recommends \
   build-essential git-lfs ripgrep cmake ninja-build clang-18 lld-18 llvm-18 \

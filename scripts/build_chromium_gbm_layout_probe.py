@@ -11,29 +11,22 @@ import subprocess
 import sys
 import tempfile
 
-from build_chromium_visibility_copy_probe import PROJECT, ROOT, SDK, HEADERS, REVISION, LIBRARY_SHA, digest
+from build_chromium_visibility_copy_probe import PROJECT, ROOT, SDK, digest
 
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--rga-source',type=Path,help='Explicit source-built Linux RGA candidate; never relabel the older binary/header profile')
+    parser.add_argument('--rga-source',type=Path,required=True,help='Explicit source-built Linux RGA candidate')
     args=parser.parse_args()
     assert shutil.disk_usage(ROOT).free>=20*1024**3,'Preserve build-disk reserve'
-    source_binding=None
-    if args.rga_source:
-        sys.path.insert(0,str(PROJECT/'chromium'))
-        from rga_source import verify_candidate
-        candidate=args.rga_source.resolve(strict=True)
-        report=verify_candidate(candidate)
-        headers=candidate/'include/rga';rga=candidate/'lib/librga.so.2'
-        copying=candidate/'licenses/rga/COPYING'
-        source_binding=dict(candidate=str(candidate),manifest_sha256=digest(candidate/'rga-manifest.json'),
-            input_fingerprint=report['input_fingerprint'],library_sha256=digest(rga))
-    else:
-        assert subprocess.check_output(['git','-C',str(HEADERS),'rev-parse','HEAD'],text=True).strip()==REVISION
-        assert not subprocess.check_output(['git','-C',str(HEADERS),'status','--porcelain','--untracked-files=no'],text=True).strip()
-        headers=HEADERS/'include';rga=PROJECT/'assets/wpe-runtime/lib/librga.so.2';copying=HEADERS/'COPYING'
-        assert digest(rga)==LIBRARY_SHA
+    sys.path.insert(0,str(PROJECT/'chromium'))
+    from rga_source import verify_candidate
+    candidate=args.rga_source.resolve(strict=True)
+    report=verify_candidate(candidate)
+    headers=candidate/'include/rga';rga=candidate/'lib/librga.so.2'
+    copying=candidate/'licenses/rga/COPYING'
+    source_binding=dict(candidate=str(candidate),manifest_sha256=digest(candidate/'rga-manifest.json'),
+        input_fingerprint=report['input_fingerprint'],library_sha256=digest(rga))
     compiler=Path(shutil.which('clang-18')).resolve(strict=True)
     linker=Path(shutil.which('ld.lld-18')).resolve(strict=True)
     source=PROJECT/'chromium/tests/pen-gbm-layout-probe.c'
@@ -46,9 +39,8 @@ def main():
     names={Path(s).resolve(strict=True) for s in shlex.split(dependencies[6:].replace('\\\n',' '))}
     names.update((compiler,linker,checker,Path(__file__).resolve(),
         PROJECT/'scripts/build_chromium_visibility_copy_probe.py',rga,copying))
-    if source_binding:
-        names.update((candidate/'rga-manifest.json',PROJECT/'chromium/rga_source.py',
-                      PROJECT/'licenses/rga/source.json',PROJECT/'licenses/rga/source-files.json'))
+    names.update((candidate/'rga-manifest.json',PROJECT/'chromium/rga_source.py',
+                  PROJECT/'licenses/rga/source.json',PROJECT/'licenses/rga/source-files.json'))
     for library in ('libEGL.so','libGLESv2.so','libgbm.so','libdrm.so'):
         names.add((SDK/'usr/lib/aarch64-linux-gnu'/library).resolve(strict=True))
     inputs={str(p):digest(p) for p in sorted(names)}
@@ -71,10 +63,10 @@ def main():
         shutil.copy2(rga,stage/'librga.so.2');shutil.copy2(copying,stage/'RGA-headers-COPYING')
         assert all(digest(Path(k))==v for k,v in inputs.items()),'Inputs changed during compilation'
         manifest=dict(kind='gbm_layout_probe_v1',inputs=inputs,input_fingerprint=fingerprint,
-            flags=flags,compile_command=command,header_revision=None if source_binding else REVISION,
+            flags=flags,compile_command=command,header_revision=None,
             rga_source=source_binding,
-            rga_destinations=2 if source_binding else 1,
-            rga_segments=2 if source_binding else 1,
+            rga_destinations=2,
+            rga_segments=2,
             outputs={n:digest(stage/n) for n in ('probe','librga.so.2','RGA-headers-COPYING')},
             no_drm_commit_imports=True,production_runtime_modified=False,hardware_browser_accepted=False,
             public_delivery_accepted=False,limits=['Owned offscreen EGL/RGA buffers only; no KMS or input.',

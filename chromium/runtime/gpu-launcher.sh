@@ -14,7 +14,7 @@ done
 [ "$gpu" = 1 ] || exit 2
 [ -f "$ROOT/gpu/mali/lib/libmali.so.1" ] || exit 2
 export LD_LIBRARY_PATH="$ROOT:$ROOT/gpu/mali/lib:$ROOT/lib"
-export LD_PRELOAD="$ROOT/gpu/mali/lib/libwpe-mali-gbm-compat.so"
+export LD_PRELOAD="$ROOT/gpu/mali/lib/libpen-mali-gbm-compat.so"
 # Keep direct diagnostic invocation as strict as the native supervisor.
 # Mali is loaded explicitly; never fall through to firmware Mesa/GLVND plugins.
 export GBM_DRIVERS_PATH=/dev/null LIBGL_DRIVERS_PATH=/dev/null GBM_BACKENDS_PATH=/dev/null

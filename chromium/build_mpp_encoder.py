@@ -10,7 +10,8 @@ import shutil
 import subprocess
 from direct_mpp_inputs import verify_candidate
 from media_source import verify_checkout
-from encoder_inputs import verify_encoder
+from encoder_inputs import ENCODER_ABI_VERSION,verify_encoder
+from sdk_config import SDKConfig
 
 PROJECT=Path(__file__).resolve().parent
 
@@ -23,7 +24,8 @@ def main():
     parser=argparse.ArgumentParser();parser.add_argument('--decoder-candidate',type=Path,required=True)
     args=parser.parse_args();decoder=args.decoder_candidate.resolve(strict=True)
     sealed=verify_candidate(decoder,PROJECT)
-    root=Path(os.environ.get('CHROMIUM_PEN_ROOT','/srv/wpe-build/chromium-pen'))
+    config=SDKConfig(media=True)
+    root=config.root
     revision=verify_checkout('mpp',root/'sources/mpp')
     assert revision==sealed['inputs']['mpp_revision']
     prefix=decoder.parent/'sdk'
@@ -31,15 +33,18 @@ def main():
         assert digest(prefix/'lib'/name)==sealed['files']['lib/librockchip_mpp.so.1'],'SDK link library differs from sealed runtime MPP'
     for header in (prefix/'include/rockchip').glob('*.h'):
         assert digest(header)==digest(root/'sources/mpp/inc'/header.name),'Unverified installed MPP header'
-    sdk=Path('/srv/wpe-build/sdk/debian12-arm64');gcc=Path('/srv/wpe-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1')
+    sdk=config.sysroot;gcc=config.gcc;compiler=config.compiler(cxx=True)
     paths=[PROJECT/'encoder'/name for name in
         ('CMakeLists.txt','exports.map','pen_mpp_encoder.cc','pen_mpp_encoder.h','pen_mpp_encoder_limits.h','pen_mpp_encoder_annexb.h')]
-    paths.extend(PROJECT/name for name in ('media-toolchain.cmake','build_mpp_encoder.py','encoder_inputs.py','tests/mpp_encoder_probe.cc','media/pen_mpp.h'))
+    paths.extend(PROJECT/name for name in ('media-toolchain.cmake','toolchain.cmake','sdk_config.py','build_mpp_encoder.py','encoder_inputs.py','tests/mpp_encoder_probe.cc','media/pen_mpp.h'))
+    toolchain=config.record(cxx=True)
     inputs={'kind':'native-production-mpp-encoder','mpp_revision':revision,
+        'encoder_abi_version':ENCODER_ABI_VERSION,
+        'project_license_sha256':digest(PROJECT.parent/'LICENSE'),
         'decoder_manifest_sha256':digest(decoder/'adapter-manifest.json'),
         'source':{str(p.relative_to(PROJECT)):digest(p) for p in paths},
-        'clang':subprocess.check_output(['clang++-18','--version'],text=True),
-        'clang_sha256':digest(Path(shutil.which('clang++-18')).resolve()),
+        'clang':toolchain['compiler']['version'],
+        'clang_sha256':toolchain['compiler']['sha256'],'toolchain':toolchain,
         'sdk':str(sdk),'gcc':str(gcc),'configuration':'MinSizeRel;H264-baseline;normal-task;bounded-single-job'}
     key=hashlib.sha256(json.dumps(inputs,sort_keys=True).encode()).hexdigest()[:16]
     build=root/'build'/('mpp-encoder-'+key);candidate=build/'candidate'
@@ -50,7 +55,8 @@ def main():
             print('MPP_ENCODER_CANDIDATE='+str(candidate));return
         build.mkdir(parents=True,exist_ok=True)
         assert not any(build.iterdir()),'Inspect incomplete encoder build before reuse'
-        env=dict(os.environ,CHROMIUM_MEDIA_SYSROOT=str(sdk),CHROMIUM_MEDIA_GCC=str(gcc))
+        env=dict(os.environ,CHROMIUM_MEDIA_SYSROOT=str(sdk),CHROMIUM_MEDIA_GCC=str(gcc),
+            CHROMIUM_CLANG=config.compiler(),CHROMIUM_CLANGXX=compiler)
         for name in ('LD_PRELOAD','LD_LIBRARY_PATH','PKG_CONFIG_PATH'):env.pop(name,None)
         common=['-G','Ninja','-DCMAKE_TOOLCHAIN_FILE='+str(PROJECT/'media-toolchain.cmake'),
             '-DCMAKE_BUILD_TYPE=MinSizeRel','-DCMAKE_EXPORT_COMPILE_COMMANDS=ON',
@@ -60,7 +66,7 @@ def main():
         subprocess.run(['cmake','--install',str(build/'objects')],check=True,env=env)
         for name in ('libpen_mpp.so.1','librockchip_mpp.so.1'):
             shutil.copy2(decoder/'lib'/name,candidate/'lib'/name)
-        command=['clang++-18','--target=aarch64-buildroot-linux-gnu','--sysroot='+str(sdk),
+        command=[compiler,'--target=aarch64-buildroot-linux-gnu','--sysroot='+str(sdk),
             '--gcc-toolchain='+str(gcc),'-mcpu=cortex-a53','-fuse-ld=lld-18','-O2','-std=c++17',
             '-Wall','-Wextra','-Werror',str(PROJECT/'tests/mpp_encoder_probe.cc'),
             '-L'+str(candidate/'lib'),'-lpen_mpp_encoder','-l:libpen_mpp.so.1',
@@ -74,6 +80,8 @@ def main():
         assert verify_checkout('mpp',root/'sources/mpp')==revision
         for name in ('librockchip_mpp.so','librockchip_mpp.so.1'):
             assert digest(prefix/'lib'/name)==sealed['files']['lib/librockchip_mpp.so.1'],'SDK link library changed during build'
+        assert digest(PROJECT.parent/'LICENSE')==inputs['project_license_sha256'],'Project license changed during compilation'
+        assert config.record(cxx=True)==toolchain,'Encoder toolchain changed during compilation'
         shutil.copytree(decoder/'licenses',candidate/'licenses')
         record={'inputs':inputs,'probe_command':command,'compile_commands_sha256':digest(build/'objects/compile_commands.json'),
             'files':{str(p.relative_to(candidate)):digest(p) for p in sorted(candidate.rglob('*')) if p.is_file()},

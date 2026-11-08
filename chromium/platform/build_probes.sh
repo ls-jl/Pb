@@ -2,10 +2,10 @@
 set -euo pipefail
 HERE=$(cd -- "$(dirname "$0")" && pwd)
 source "$HERE/../../scripts/build-env.sh"
-ROOT=${CHROMIUM_PEN_ROOT:-/srv/wpe-build/chromium-pen}
+ROOT=${CHROMIUM_PEN_ROOT:-/srv/chromium-build/chromium-pen}
 OUTPUT="$ROOT/platform-preflight"
 mkdir -p "$OUTPUT"
-CC=("$WPE_CLANG" --target=aarch64-buildroot-linux-gnu
+CC=("$CHROMIUM_CLANG" --target=aarch64-buildroot-linux-gnu
     "--gcc-toolchain=$BR_TOOLCHAIN" "--sysroot=$DEB_SYSROOT"
     -mcpu=cortex-a53 -fuse-ld=lld-18 -Os -std=c11 -Wall -Wextra -Werror)
 "${CC[@]}" "$HERE/sandbox_probe.c" -o "$OUTPUT/sandbox-probe"

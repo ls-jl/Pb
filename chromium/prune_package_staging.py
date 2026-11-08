@@ -106,8 +106,9 @@ def prune_package(package, root, apply=False, native_libs=False):
 
 
 def main():
+    from sdk_config import SDKConfig
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--root', type=Path, default=Path('/srv/wpe-build/chromium-pen/packages'))
+    parser.add_argument('--root', type=Path, default=SDKConfig().root/'packages')
     parser.add_argument('--package', type=Path, action='append', required=True)
     parser.add_argument('--receipt', type=Path, required=True)
     parser.add_argument('--apply', action='store_true')

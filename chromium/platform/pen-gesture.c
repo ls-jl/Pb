@@ -27,7 +27,20 @@ static void dispatch(struct pen_gesture *g, const BrowserTouchFrame *frame, int6
     int wire[BROWSER_TOUCH_MAX_CONTACTS]={0};
     for (int i=0;i<BROWSER_TOUCH_MAX_CONTACTS;++i) {
         const BrowserTouchContact *old=&g->delivered.contacts[i];
-        if (old->active && !active(frame,old->tracking_id)) {g->emit(g->data,PEN_TOUCH_UP,g->wire[i],old->x,old->y,&time);changed=true;}
+        if (old->active && !active(frame,old->tracking_id)) {
+            const BrowserTouchContact *end=old;
+            for(int j=0;j<BROWSER_TOUCH_MAX_CONTACTS;++j)
+                if(frame->contacts[j].just_up && frame->contacts[j].tracking_id==old->tracking_id)
+                    end=&frame->contacts[j];
+            // wl_touch.up carries no coordinates. Preserve a final movement
+            // bundled with lift before the contact disappears from the frame.
+            if(end->x!=old->x || end->y!=old->y) {
+                int id=old->tracking_id;
+                g->emit(g->data,PEN_TOUCH_MOVE,g->wire[i],end->x,end->y,&time);
+                if(!old->active || old->tracking_id!=id)return;
+            }
+            g->emit(g->data,PEN_TOUCH_UP,g->wire[i],end->x,end->y,&time);changed=true;
+        }
     }
     for (int i=0;i<BROWSER_TOUCH_MAX_CONTACTS;++i) {
         const BrowserTouchContact *point=&frame->contacts[i];

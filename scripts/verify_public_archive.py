@@ -284,6 +284,8 @@ def inspect_archive(path):
             if result['engine_notices'] is None:
                 result['blockers'].append('GN engine third-party notices incomplete')
             platform = manifest.get('platform', {})
+            if manifest.get('generated_code_cache_trial') is not None or PREFIX+'generated-code-cache-policy' in files:
+                result['blockers'].append('Generated code-cache trial is not public-release accepted')
             if manifest.get('tile_raster_trial') is not None or PREFIX+'tile-raster-policy' in files:
                 result['blockers'].append('Experimental tile raster policy is not public-release accepted')
             if (manifest.get('gbm_allocation_trace') is not None or PREFIX+'gbm-allocation-trace' in files or

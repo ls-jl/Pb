@@ -13,6 +13,17 @@ import tarfile
 import tempfile
 
 PROJECT = Path(__file__).resolve().parents[2]
+
+
+def work_root():
+    # Keep exported source kits self-contained: these controllers only need an
+    # output root, not the browser's SDK-selection module.
+    root = Path(os.environ.get('CHROMIUM_WORK_ROOT') or '/srv/chromium-build').resolve()
+    forbidden = (Path('/srv')/'wpe-build', PROJECT.parent/'web_browser')
+    if any(root == path or path in root.parents for path in forbidden):
+        raise ValueError('Legacy WPE paths are not Chromium work roots')
+    return root
+
 REVISION = 'acdf68dc443a7c9a68be769abc6cf4d85617f283'
 CONFIG_SHA = 'be1316e388224bbdb7c44005e7fcacbee34949d98909f337a9149b7cde777076'
 BIFROST = Path('drivers/gpu/arm/bifrost')
@@ -678,7 +689,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source-root', type=Path, required=True)
     parser.add_argument('--config', type=Path, required=True)
-    parser.add_argument('--build-root', type=Path, default=Path('/srv/wpe-build/research/mali-g17'))
+    parser.add_argument('--build-root', type=Path, default=work_root()/'research/mali-g17')
     parser.add_argument('--jobs', type=int, default=6)
     parser.add_argument('--gcc-root', type=Path)
     parser.add_argument('--gcc-archive', type=Path)

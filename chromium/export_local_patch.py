@@ -6,14 +6,16 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+from sdk_config import SDKConfig
 
 root = Path(__file__).resolve().parent
 spec = json.loads((root / 'sources.json').read_text())
-source = Path(os.environ.get('CHROMIUM_SOURCE', '/srv/wpe-build/research/chromium/chromium-150'))
+config = SDKConfig()
+source = config.source
 patches = json.loads((root / 'patches/upstream-manifest.json').read_text())
 if (root / 'patches/series').read_text().splitlines()[-1] != '0100-pen-libv4l2-runtime-lifetime.patch':
     raise SystemExit('Incremental patches exist; use export_patch.py instead of rewriting the base adaptation')
-with tempfile.TemporaryDirectory(dir='/srv/wpe-build/chromium-pen') as temp:
+with tempfile.TemporaryDirectory(dir=config.root) as temp:
     env = dict(os.environ, GIT_INDEX_FILE=str(Path(temp) / 'index'))
     # Preserve sparse-checkout flags; a raw read-tree makes excluded web tests
     # look deleted and can trigger gigabytes of lazy blob downloads during diff.

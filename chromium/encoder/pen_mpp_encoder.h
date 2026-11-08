@@ -44,8 +44,10 @@ PenMppEncoder* pen_mpp_encoder_create(const PenEncodeConfig*);
 size_t pen_mpp_encoder_capacity(const PenMppEncoder*);
 PenEncodeStatus pen_mpp_encoder_encode(PenMppEncoder*, const PenEncodeInput*,
     void* output, size_t capacity, PenEncodeOutput*);
-// Rate-control mode stays fixed for this context; recreate to change modes.
-PenEncodeStatus pen_mpp_encoder_rates(PenMppEncoder*, uint32_t bitrate, uint32_t peak, uint32_t fps);
+// ABI 2: apply rates, GOP and effective H264 level together. Dimensions and
+// rate-control mode stay fixed; recreate to change them. Failure poisons any
+// partially applied native context, and does not accept the requested config.
+PenEncodeStatus pen_mpp_encoder_rates(PenMppEncoder*, const PenEncodeConfig*);
 const char* pen_mpp_encoder_error(const PenMppEncoder*);
 void pen_mpp_encoder_destroy(PenMppEncoder*);
 

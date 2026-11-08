@@ -6,6 +6,7 @@
 #include "pen-capture-discovery.h"
 #include "../shared/pen-capture-route.h"
 #include "../shared/pen-webgl-sync-policy.h"
+#include "../shared/pen-code-cache-policy.h"
 #include "pen-shared-memory.h"
 #include "pen-system-heap-profile.h"
 #include "../../jsapi/src/jsapi_browser/BrowserSessionPolicy.h"
@@ -84,6 +85,33 @@ bool directory(const std::string& path) {
   return !lstat(path.c_str(), &st) && S_ISDIR(st.st_mode) && st.st_uid == geteuid()
       && (st.st_mode & 0777) == 0700;
 }
+struct StartupReceipt {
+  std::string var;
+  std::string session;
+  int lock;
+  const char* phase = "preflight";
+  bool completed = false;
+  ~StartupReceipt() {
+    if (!completed) {
+      const std::string receipt = "{\"reason\":\"start_failed\",\"code\":2,\"session\":\"" + session +
+          "\",\"everReady\":false,\"phase\":\"" + phase + "\"}";
+      fail(phase);
+      if (readPrivate(var, "browser-session") != session ||
+          !pen::WriteSessionFile(var, "browser-exit.json", receipt))
+        fail("startup failure receipt publication failed");
+    }
+    close(lock);
+  }
+};
+bool launchScheme(const std::string& url) {
+  const auto colon = url.find(':');
+  if (colon == std::string::npos) return false;
+  std::string scheme = url.substr(0, colon);
+  for (char& c : scheme) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+  if (scheme == "about") return url.substr(colon + 1) == "blank";
+  return (scheme == "http" || scheme == "https" || scheme == "file") &&
+      url.compare(colon + 1, 2, "//") == 0;
+}
 bool runtimeCpuOnly(const std::string& root, bool& cpu) {
   cpu=false;
   int fd=open((root+"/runtime-capabilities").c_str(),O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC);
@@ -109,28 +137,6 @@ bool runtimeMarker(const std::string& root, const char* name, const std::string&
   close(fd);
   enabled=ok && size==static_cast<ssize_t>(expected.size()) && std::string(bytes,static_cast<size_t>(size))==expected;
   return enabled;
-}
-bool migrationSource(const std::string& workdir, std::string& source) {
-  const std::string mode = env("CHROMIUM_WPE_IMPORT_MODE", "off");
-  if (mode == "off") return true;
-  if (mode != "auto") return false;
-  // Only the integration app's canonical data directory can discover the
-  // sibling WPE database. Diagnostics in arbitrary directories never import.
-  char canonical[4096];
-  if (!realpath(workdir.c_str(), canonical)) return false;
-  const std::string path(canonical);
-  const std::string suffix = "/8001779591038450/data/browser/chromium";
-  if (path.size() <= suffix.size() || path.compare(path.size() - suffix.size(), suffix.size(), suffix)) return false;
-  const std::string target = path + "/chromium/browser.sqlite3";
-  struct stat st;
-  if (!lstat(target.c_str(), &st)) return S_ISREG(st.st_mode);
-  if (errno != ENOENT) return false;
-  const std::string candidate = path.substr(0, path.size() - suffix.size()) +
-      "/8001779591038449/data/browser/browser.sqlite3";
-  if (lstat(candidate.c_str(), &st)) return errno == ENOENT;
-  if (!S_ISREG(st.st_mode) || !realpath(candidate.c_str(), canonical) || candidate != canonical) return false;
-  source = candidate;
-  return true;
 }
 bool runtimePreferences(const std::string& path, std::string& mode, bool& guest) {
   guest=false;
@@ -581,8 +587,23 @@ bool clearIpcDirectory(const std::string& path, int fd) {
 } // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 2) return 2;
   umask(0077);
+  const std::string var = env("CHROMIUM_VAR_DIR");
+  const std::string session = env("CHROMIUM_SESSION_ID");
+  if (var.empty() || var[0] != '/' || !directory(var) || session.size() != 32
+      || session.find_first_not_of("0123456789abcdef") != std::string::npos
+      || readPrivate(var, "browser-session") != session) {
+    fail("invalid session identity; no safe exit receipt destination"); return 2;
+  }
+  int lock = open((var + "/session.lock").c_str(), O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
+  struct stat lockStat;
+  if (lock < 0 || fstat(lock, &lockStat) || !S_ISREG(lockStat.st_mode) || lockStat.st_uid != geteuid()
+      || (lockStat.st_mode & 0777) != 0600 || flock(lock, LOCK_EX | LOCK_NB)) {
+    if (lock >= 0) close(lock);
+    fail("session lock unavailable; refusing to overwrite owner receipt"); return 2;
+  }
+  StartupReceipt startup{var, session, lock};
+  if (argc != 2) return 2;
   struct utsname system;
   if (uname(&system)) return 2;
 #ifndef PEN_SUPERVISOR_HOST_TEST
@@ -597,6 +618,7 @@ int main(int argc, char** argv) {
   executable[length] = 0;
   const std::string path(executable);
   const std::string root = path.substr(0, path.rfind('/'));
+  startup.phase = "runtime_capabilities";
   bool cpuOnly=false;
   if(!runtimeCpuOnly(root,cpuOnly)) {fail("invalid runtime capability file");return 2;}
   bool nativeGpuOwner=false;
@@ -669,6 +691,10 @@ int main(int argc, char** argv) {
   }
   bool directMpp=false;
   bool cpuTileRaster=false;
+  bool generatedCodeCacheTrial=false;
+  if(!runtimeMarker(root,"generated-code-cache-policy","profile-v1\n",generatedCodeCacheTrial)) {
+    fail("invalid generated code-cache capability");return 2;
+  }
   if(!runtimeMarker(root,"tile-raster-policy","cpu-tiles-v1\n",cpuTileRaster) || (cpuTileRaster && cpuOnly)) {
     fail("invalid tile raster capability");return 2;
   }
@@ -690,17 +716,18 @@ int main(int argc, char** argv) {
   if(!runtimeMarker(root,"mpp-cpu-cacheable","cached\n",mppCpuCacheable) || (mppCpuCacheable && !mppCpuOutput)) {fail("invalid MPP CPU cache capability");return 2;}
   bool mppEncoder=false;
   if(!runtimeMarker(root,"mpp-encoder","h264\n",mppEncoder) || (mppEncoder && !directMpp)) {fail("invalid MPP encoder capability");return 2;}
+  if(mppEncoder) {
+    struct stat info;
+    if(lstat((root+"/lib/libpen_mpp_encoder.so.2").c_str(),&info) || !S_ISREG(info.st_mode) ||
+        (info.st_mode&0022) || (info.st_uid && info.st_uid!=geteuid())) {fail("invalid MPP encoder ABI 2 library");return 2;}
+    if(!lstat((root+"/lib/libpen_mpp_encoder.so.1").c_str(),&info) || errno!=ENOENT) {fail("mixed MPP encoder ABIs");return 2;}
+  }
   bool mppHevc=false;
   if(!runtimeMarker(root,"mpp-hevc","main8\n",mppHevc) || (mppHevc && !directMpp)) {fail("invalid HEVC decoder capability");return 2;}
   bool systemCapture=false;
   if(!runtimeMarker(root,"capture-policy","system-ask-v1\n",systemCapture)) {fail("invalid native capture policy");return 2;}
   const std::string mppMode=env("CHROMIUM_MPP_MODE","auto");
   if(mppMode!="auto" && mppMode!="off") return 2;
-  const std::string var = env("CHROMIUM_VAR_DIR");
-  const std::string session = env("CHROMIUM_SESSION_ID");
-  if (var.empty() || var[0] != '/' || !directory(var) || session.size() != 32
-      || session.find_first_not_of("0123456789abcdef") != std::string::npos
-      || readPrivate(var, "browser-session") != session) return 2;
   // HaasUI may publish dataDir with repeated separators. Keep its original
   // process/IPC identity, but give the strict native owner a canonical path.
   std::string gpuWorkdir = var;
@@ -709,14 +736,7 @@ int main(int argc, char** argv) {
     if (!realpath(var.c_str(), canonical)) return 2;
     gpuWorkdir = canonical;
   }
-  std::string importDatabase;
-  if (!migrationSource(var, importDatabase)) {
-    fail("WPE migration discovery failed; refusing an empty replacement session"); return 2;
-  }
-  int lock = open((var + "/session.lock").c_str(), O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
-  struct stat lockStat;
-  if (lock < 0 || fstat(lock, &lockStat) || !S_ISREG(lockStat.st_mode) || lockStat.st_uid != geteuid()
-      || (lockStat.st_mode & 0777) != 0600 || flock(lock, LOCK_EX | LOCK_NB)) return 2;
+  startup.phase = "display_or_timeout_configuration";
   int width, height, rotation, x, y, timeout;
   if (!number("CHROMIUM_PANEL_WIDTH", 64, 4096, width) || !number("CHROMIUM_PANEL_HEIGHT", 64, 4096, height)
       || !number("CHROMIUM_PANEL_ROTATION", 0, 270, rotation) || rotation % 90
@@ -726,8 +746,8 @@ int main(int argc, char** argv) {
     fail("tile raster trial requires bounded Mali diagnostics");return 2;
   }
   if(browserPmDiagnostic && (env("CHROMIUM_PEN_DIAGNOSTICS")!="1" || timeout<15 || timeout>600 ||
-      !env("CHROMIUM_GPU_STARTUP_OVERRIDE").empty() || env("CHROMIUM_WPE_IMPORT_MODE","off")!="off")) {
-    fail("browser PM needs explicit bounded diagnostics without overrides/import");return 2;
+      !env("CHROMIUM_GPU_STARTUP_OVERRIDE").empty())) {
+    fail("browser PM needs explicit bounded diagnostics without overrides");return 2;
   }
   int parentDeathSignal = 0;
   const auto webglTimingOption = env("CHROMIUM_PEN_WEBGL_SYNC_TIMING", "0");
@@ -782,10 +802,21 @@ int main(int argc, char** argv) {
           !env("CHROMIUM_GPU_STARTUP_OVERRIDE").empty())) {
     fail("WebGL sync timing requires bounded GPU diagnostics, capture and input"); return 2;
   }
+  startup.phase = "parent_death_guard";
+  const auto memoryPolicy=env("CHROMIUM_PEN_MEMORY_POLICY","auto");
+  if(!pen::GeneratedCodeCacheLaunchAllowed(generatedCodeCacheTrial,env("CHROMIUM_PEN_DIAGNOSTICS")=="1",
+      !env("CHROMIUM_CAPTURE_SOCKET").empty(),env("CHROMIUM_INPUT_BRINGUP")=="1",timeout,gpuWorkdir,
+      maliExperiment || cpuTileRaster || webglSyncTiming || browserPmDiagnostic ||
+      rgaOutput || visibilityCopy || visibilityReader || visibilityGpu ||
+      (!webglSyncExperiment.empty() && webglSyncExperiment!="baseline") ||
+      (memoryPolicy!="auto" && memoryPolicy!="baseline"))) {
+    fail("generated code-cache trial requires isolated bounded baseline diagnostics");return 2;
+  }
   if (!timeout && (prctl(PR_GET_PDEATHSIG, &parentDeathSignal) || parentDeathSignal != SIGTERM)) {
     fail("untimed sessions require the native helper parent-death guard"); return 2;
   }
   bool captureProbe = false;
+  startup.phase = "capture_configuration";
   std::string captureAudio;
   std::string captureCamera;
   if (!systemCapture && env("CHROMIUM_PEN_DIAGNOSTICS") == "1" && timeout > 0) {
@@ -807,6 +838,7 @@ int main(int argc, char** argv) {
   // upstream's 2048-frame request creates an unsupported 85.333ms latency;
   // 960 frames produce an exact 40ms buffer. Zero restores upstream sizing.
   int audioBufferFrames = 960;
+  startup.phase = "audio_or_gpu_configuration";
   if (getenv("CHROMIUM_AUDIO_BUFFER_FRAMES") &&
       !number("CHROMIUM_AUDIO_BUFFER_FRAMES", 0, 8192, audioBufferFrames)) return 2;
   const std::string audioMixer=env("CHROMIUM_AUDIO_MIXER","single");
@@ -815,7 +847,10 @@ int main(int argc, char** argv) {
   if (!gpuStartupOverride.empty() && (env("CHROMIUM_PEN_DIAGNOSTICS") != "1" ||
       (gpuStartupOverride != "off" && gpuStartupOverride != "auto" && gpuStartupOverride != "required"))) return 2;
   const std::string url(argv[1]);
-  if (url != "about:blank" && url.compare(0, 8, "https://") && url.compare(0, 7, "http://") && url.compare(0, 7, "file://")) return 2;
+  startup.phase = "launch_url_scheme";
+  // Only gate the launch scheme here; the engine's GURL validates the URL.
+  if (!launchScheme(url)) return 2;
+  startup.phase = "runtime_directories_or_shared_memory";
   for (const char* name : {"home", "cache", "tmp", "xdg"}) if (!directory(var + "/" + name)) return 2;
   struct statfs sharedFs;
   if (statfs("/dev/shm", &sharedFs) ||
@@ -862,6 +897,7 @@ int main(int argc, char** argv) {
   prctl(PR_SET_CHILD_SUBREAPER, 1);
   Child compositor, browser, gpu;
   const std::string restoration = env("CHROMIUM_RESUME_SESSION", "0");
+  startup.phase = "restore_configuration";
   if (restoration != "0" && restoration != "1") return 2;
   const bool restoreLaunch = restoration == "1";
   int gpuControl = -1, decoder = -1;
@@ -877,6 +913,7 @@ int main(int argc, char** argv) {
   bool forceCpu = false;
   bool retryStartup = false;
   bool presented = false;
+  bool everReady = false;
   unsigned epoch = 0;
   std::string shutdown="not_requested";
   do {
@@ -918,10 +955,7 @@ int main(int argc, char** argv) {
     std::string storedGpuMode;
     bool storedGuest=false;
     const std::string databasePath = var + "/chromium/browser.sqlite3";
-    struct stat databaseStat;
-    const bool existingDatabase = !lstat(databasePath.c_str(), &databaseStat);
-    if (!existingDatabase && errno != ENOENT) result = 2;
-    if (!result && !runtimePreferences(existingDatabase ? databasePath : importDatabase, storedGpuMode, storedGuest)) {
+    if (!result && !runtimePreferences(databasePath, storedGpuMode, storedGuest)) {
       fail("Runtime preference read failed; refusing stale sidecar fallback"); result = 2;
     }
     if (!storedGpuMode.empty()) {
@@ -930,7 +964,7 @@ int main(int argc, char** argv) {
     }
     if (epoch == 1 && !gpuStartupOverride.empty()) gpuMode = gpuStartupOverride;
     std::fprintf(stderr, "Pen GPU preference: source=%s requested=%s startup_override=%s\n",
-        storedGpuMode.empty() ? "launch-default" : existingDatabase ? "chromium-db" : "wpe-import",
+        storedGpuMode.empty() ? "launch-default" : "chromium-db",
         gpuMode.c_str(), epoch == 1 && !gpuStartupOverride.empty() ? gpuStartupOverride.c_str() : "none");
     if (gpuMode != "off" && gpuMode != "auto" && gpuMode != "required") result = 2;
     if(cpuOnly && gpuMode=="required") {fail("GPU required but not packaged in CPU runtime");result=91;}
@@ -1027,6 +1061,10 @@ int main(int argc, char** argv) {
           "--pen-compiler-profile=auto", "--pen-pressure-policy=on", "--num-raster-threads=2",
           "--enable-logging=stderr", "--log-level=1", "--alsa-output-device=default"};
       if (audioBufferFrames) args.push_back("--audio-buffer-size=" + std::to_string(audioBufferFrames));
+      if(generatedCodeCacheTrial) {
+        args.push_back("--pen-generated-code-cache=profile-v1");
+        std::fprintf(stderr,"Pen generated code cache: policy=profile-v1 baseline_memory=1\n");
+      }
       if (accelerated && (webglSyncTiming || !webglSyncExperiment.empty())) {
         if (webglSyncTiming) args.push_back("--pen-webgl-sync-timing");
         if (!webglSyncExperiment.empty()) args.push_back("--pen-webgl-sync-experiment=" + webglSyncExperiment);
@@ -1039,11 +1077,10 @@ int main(int argc, char** argv) {
       if (mppHevc && mppMode!="off" && (accelerated || cpuMpp)) args.push_back("--pen-mpp-hevc");
       if (mppEncoder && mppMode!="off" && (accelerated || cpuMpp)) {
         args.push_back("--pen-mpp-encode");
-        args.push_back("--pen-direct-mpp-encoder="+root+"/lib/libpen_mpp_encoder.so.1");
+        args.push_back("--pen-direct-mpp-encoder="+root+"/lib/libpen_mpp_encoder.so.2");
       }
       if (cpuMpp) args.push_back("--pen-mpp-output=shm");
       if (cpuMpp && mppCpuCacheable) args.push_back("--pen-mpp-cpu-cacheable");
-      if (!importDatabase.empty()) args.push_back("--pen-import-wpe-db=" + importDatabase);
 #if defined(PEN_MONOTONIC_WAYLAND_CLOCK_TRIAL)
       if (accelerated && env("CHROMIUM_PEN_DIAGNOSTICS") == "1" && timeout > 0)
         args.push_back("--enable-features=AcceleratedVideoDecoder,WebRTCColorAccuracy,WaylandExternalBeginFrameSource");
@@ -1055,6 +1092,13 @@ int main(int argc, char** argv) {
       if (restoreTabs) args.push_back("--pen-resume-session");
       if (env("CHROMIUM_PEN_DIAGNOSTICS") == "1") {
         args.push_back("--pen-diagnostics"); args.push_back("--remote-debugging-port=9222");
+        const auto updateTrial=env("CHROMIUM_PEN_UPDATE_DOWNLOAD_TRIAL");
+        if (!updateTrial.empty() && updateTrial.size()<=2048) {
+          args.push_back("--pen-update-download-trial="+updateTrial);
+          const auto connections=env("CHROMIUM_PEN_UPDATE_CONNECTIONS");
+          if (connections=="8" || connections=="12")
+            args.push_back("--pen-update-connections-per-server="+connections);
+        }
       }
       if (captureProbe) args.push_back("--pen-capture-consent-probe");
       if (systemCapture && (!captureAudio.empty() || !captureCamera.empty())) args.push_back("--pen-capture-source=system");
@@ -1098,6 +1142,7 @@ int main(int argc, char** argv) {
         std::this_thread::sleep_for(std::chrono::milliseconds(25));
       }
       if (!presented) presented = readPrivate(var, "browser-ready") == session;
+      everReady |= presented;
       if (!result && browser.code >= 0) result = browser.code;
     }
     // Diagnostic PM can be in an uninterruptible kernel store or post-resume
@@ -1166,17 +1211,18 @@ int main(int argc, char** argv) {
       if (result == 73) forceCpu = false;
     }
   } while (resume || retryStartup);
-  const std::string reason = result == 74 || result == 0 ? "user_shutdown" : result == 72 ? "rotation_change" :
+  const std::string reason = result == 74 || (result == 0 && everReady) ? "user_shutdown" : result == 72 ? "rotation_change" :
       result == 143 ? "host_stop" : result == 124 ? "diagnostic_timeout" :
-      !presented && (result == 2 || result == 91 || result == 92 || result == 93) ? "start_failed" : "crash";
+      !everReady ? "start_failed" : "crash";
   std::string mode = readPrivate(var, "display-mode");
   // JSAPI publishes one terminal LF; native menu writes publish the bare token.
   if (!mode.empty() && mode.back() == '\n') mode.pop_back();
   if (mode != "native" && mode != "rotate90" && mode != "rotate180" && mode != "rotate270") mode = "native";
   const std::string receipt="{\"reason\":\"" + reason + "\",\"code\":" + std::to_string(result)
-      + ",\"browserMode\":\"" + mode + "\",\"session\":\"" + session + "\",\"shutdown\":\"" + shutdown + "\"}";
+      + ",\"browserMode\":\"" + mode + "\",\"session\":\"" + session + "\",\"shutdown\":\"" + shutdown +
+      "\",\"everReady\":" + (everReady ? "true" : "false") + "}";
   if (!pen::WriteSessionFile(var, "browser-exit.json", receipt)) fail("exit receipt publication failed");
   else std::fprintf(stderr,"Pen exit receipt: %s\n",receipt.c_str());
-  close(lock);
+  startup.completed = true;
   return result;
 }

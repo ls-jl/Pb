@@ -15,7 +15,7 @@ def forbidden(label):
         return False
     path, _, target = label.partition(':')
     return (path.startswith(('//content/shell', '//content/web_test', '//content/test',
-                             '//services/test')) or '/test/' in path or
+                             '//services/test')) or path.endswith(('/test', '/tests')) or '/test/' in path or
             '/tests/' in path or target.startswith('test_support') or
             target.endswith('_test_support') or 'test_mojo' in target or
             'browsertests_mojom' in target)

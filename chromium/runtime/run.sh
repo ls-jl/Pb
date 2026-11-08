@@ -18,6 +18,16 @@ if [ "${CHROMIUM_DIAGNOSTIC_NO_SANDBOX:-0}" != 1 ]; then
     exit 2
 fi
 echo 'SECURITY: sandbox=disabled mode=development-only; not approved for public release' >&2
+# Match the native supervisor's firmware PCM latency and diagnostic range.
+AUDIO_BUFFER_FRAMES=${CHROMIUM_AUDIO_BUFFER_FRAMES-960}
+case "$AUDIO_BUFFER_FRAMES" in ''|*[!0-9]*) echo 'Invalid audio buffer size' >&2; exit 2 ;; esac
+[ "$AUDIO_BUFFER_FRAMES" -ge 0 ] 2>/dev/null && [ "$AUDIO_BUFFER_FRAMES" -le 8192 ] 2>/dev/null || {
+    echo 'Invalid audio buffer size' >&2; exit 2;
+}
+if [ "$ENGINE" = pen_browser ]; then
+    AUDIO_MIXER=${CHROMIUM_AUDIO_MIXER-single}
+    case "$AUDIO_MIXER" in single|upstream) ;; *) echo 'Invalid audio mixer' >&2; exit 2 ;; esac
+fi
 GPU_MODE=${CHROMIUM_GPU_MODE:-auto}
 case "$GPU_MODE" in auto|off|required) ;; *) exit 2 ;; esac
 MPP_MODE=${CHROMIUM_MPP_MODE:-auto}
@@ -60,14 +70,6 @@ if [ "$ENGINE" = pen_browser ]; then
         case "$(cat "$VAR_DIR/gpu-mode")" in auto) GPU_MODE=auto ;; off) GPU_MODE=off ;; *) exit 2 ;; esac
     fi
 fi
-DIR="$ROOT"
-MESA="$ROOT"
-WPE_GPU_MODE="$GPU_MODE"
-requested_gpu_mode="$GPU_MODE"
-. "$ROOT/runtime/gpu-runtime.sh"
-gpu_runtime_init
-GPU_MODE="$requested_gpu_mode"
-export WPE_GPU_MODE="$GPU_MODE"
 browser=
 compositor=
 watchdog=
@@ -121,11 +123,7 @@ cleanup() {
         [ "$(sha256sum /dev/video-dec0 | awk '{print $1}')" = "$descriptor_hash" ]; then
         rm /dev/video-dec0
     fi
-    if [ "$busy" = 0 ]; then
-        cleanup_gpu_modules
-    else
-        echo 'Owned child group did not exit; keeping GPU modules rather than unloading live resources' >&2
-    fi
+    [ "$busy" = 0 ] || echo 'Owned child group did not exit' >&2
     if [ -n "$paused_miniapp" ]; then
         for token in $paused_miniapp; do
             pid=${token%%:*}
@@ -181,10 +179,10 @@ export ALSA_PLUGIN_DIR=/usr/lib/alsa-lib
 profile=cpu
 renderer_status=cpu-unavailable
 if [ "$GPU_MODE" = off ]; then renderer_status=cpu-off; fi
-if [ "$GPU_MODE" != off ] && load_gpu_modules; then
+if [ "$GPU_MODE" != off ] && [ -c /dev/mali0 ]; then
     if LD_LIBRARY_PATH="$ROOT/gpu/mali/lib:$ROOT/lib" \
-       LD_PRELOAD="$ROOT/gpu/mali/lib/libwpe-mali-gbm-compat.so" \
-       "$ROOT/libexec/wpe-gpu-probe" /dev/dri/card0; then
+       LD_PRELOAD="$ROOT/gpu/mali/lib/libpen-mali-gbm-compat.so" \
+       "$ROOT/libexec/pen-gpu-probe" /dev/dri/card0; then
         profile=gpu
         renderer_status=gpu
     else
@@ -192,7 +190,6 @@ if [ "$GPU_MODE" != off ] && load_gpu_modules; then
     fi
 fi
 if [ "$profile" = cpu ]; then
-    cleanup_gpu_modules
     [ "$GPU_MODE" != required ] || exit 91
 fi
 if [ "$MPP_MODE" != off ] && [ "$profile" = gpu ]; then
@@ -216,7 +213,7 @@ if [ "$OUTPUT_MODE" = cooperative ]; then
       --no-config --log="$VAR_DIR/weston.log"
     if [ "$profile" = gpu ]; then
         LD_LIBRARY_PATH="$ROOT/gpu/mali/lib:$ROOT/lib" \
-          LD_PRELOAD="$ROOT/gpu/mali/lib/libwpe-mali-gbm-compat.so:$ROOT/gpu/mali/lib/libmali.so.1" \
+          LD_PRELOAD="$ROOT/gpu/mali/lib/libpen-mali-gbm-compat.so:$ROOT/gpu/mali/lib/libmali.so.1" \
           setsid "$ROOT/weston" "$@" 9>&- &
     else
         LD_LIBRARY_PATH="$ROOT/lib" setsid "$ROOT/weston" "$@" 9>&- &
@@ -224,7 +221,7 @@ if [ "$OUTPUT_MODE" = cooperative ]; then
 elif [ "$profile" = gpu ]; then
     # GBM is loaded locally by Weston: vendor symbols must precede RTLD_NEXT.
     LD_LIBRARY_PATH="$ROOT/gpu/mali/lib:$ROOT/lib" \
-      LD_PRELOAD="$ROOT/gpu/mali/lib/libwpe-mali-gbm-compat.so:$ROOT/gpu/mali/lib/libmali.so.1" \
+      LD_PRELOAD="$ROOT/gpu/mali/lib/libpen-mali-gbm-compat.so:$ROOT/gpu/mali/lib/libmali.so.1" \
       setsid "$ROOT/weston" --backend=drm-backend.so --shell="$ROOT/modules/pen-shell.so" \
       --drm-device=card0 --current-mode --continue-without-input --tty=1 \
       --idle-time=0 --socket=pen-chromium --config="$ROOT/weston.ini" \
@@ -250,14 +247,15 @@ set -- --pen-runtime --lang=zh-CN --no-sandbox --ozone-platform=wayland \
   --pen-pressure-policy="$PRESSURE_POLICY" \
   --force-device-scale-factor=1 \
   --user-data-dir="$VAR_DIR/profile" --disable-dev-shm-usage \
-  --num-raster-threads=2 --enable-logging=stderr --log-level=1
+  --num-raster-threads=2 --enable-logging=stderr --log-level=1 --alsa-output-device=default
+if [ "$AUDIO_BUFFER_FRAMES" -gt 0 ]; then set -- "$@" --audio-buffer-size="$AUDIO_BUFFER_FRAMES"; fi
 if [ "$ENGINE" = content_shell ]; then
     set -- "$@" --content-shell-host-window-size="${CHROMIUM_PANEL_WIDTH}x${CHROMIUM_PANEL_HEIGHT}" \
       --content-shell-hide-toolbar --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222
 else
     set -- "$@" --pen-panel-width="$CHROMIUM_PANEL_WIDTH" --pen-panel-height="$CHROMIUM_PANEL_HEIGHT" \
       --pen-workdir="$VAR_DIR" --pen-renderer-status="$renderer_status" \
-      --pen-browser-mode="${CHROMIUM_BROWSER_MODE:-native}"
+      --pen-browser-mode="${CHROMIUM_BROWSER_MODE:-native}" --pen-audio-mixer="$AUDIO_MIXER"
     if [ "${CHROMIUM_RESTART_KIND:-}" = gpu ]; then set -- "$@" --pen-resume-session; fi
     if [ -f "$VAR_DIR/profile-mode" ]; then
         [ ! -L "$VAR_DIR/profile-mode" ] && [ "$(stat -c %a "$VAR_DIR/profile-mode")" = 600 ] || exit 2
@@ -281,7 +279,7 @@ if [ "$profile" = gpu ]; then
     case "$scope" in
         global)
             export LD_LIBRARY_PATH="$ROOT:$ROOT/gpu/mali/lib:$ROOT/lib"
-            export LD_PRELOAD="$ROOT/gpu/mali/lib/libwpe-mali-gbm-compat.so"
+            export LD_PRELOAD="$ROOT/gpu/mali/lib/libpen-mali-gbm-compat.so"
             ;;
         scoped)
             [ -f "$ROOT/runtime/gpu-launcher.sh" ] || exit 2

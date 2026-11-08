@@ -47,15 +47,17 @@ struct PenMppEncoder {
   bool Set(const char* key,RK_S32 value) {
     return Check(mpp_enc_cfg_set_s32(cfg,key,value),key);
   }
-  bool Rates(uint32_t bitrate,uint32_t fps,uint32_t peak) {
-    return Set("rc:fps_in_num",fps) && Set("rc:fps_out_num",fps) &&
+  bool Rates(const PenEncodeConfig& next) {
+    const auto bitrate=next.bitrate,fps=next.framerate,peak=next.peak_bitrate;
+    return Set("h264:level",next.level) && Set("rc:gop",next.gop) &&
+        Set("rc:fps_in_num",fps) && Set("rc:fps_out_num",fps) &&
         Set("rc:bps_target",bitrate) && Set("rc:bps_min",peak ? bitrate/16 : bitrate*3/4) &&
         Set("rc:bps_max",peak ? peak : bitrate*5/4) &&
         Check(api->control(context,MPP_ENC_SET_CFG,cfg),"apply-rates");
   }
 };
 
-extern "C" uint32_t pen_mpp_encoder_abi_version(void) { return 1; }
+extern "C" uint32_t pen_mpp_encoder_abi_version(void) { return 2; }
 extern "C" PenMppEncoder* pen_mpp_encoder_create(const PenEncodeConfig* config) {
   if (!pen::EncoderConfig(config)) return nullptr;
   auto* e=new(std::nothrow) PenMppEncoder;
@@ -84,7 +86,7 @@ extern "C" PenMppEncoder* pen_mpp_encoder_create(const PenEncodeConfig* config) 
         !e->Set("rc:fps_in_flex",0) || !e->Set("rc:fps_out_flex",0) ||
         !e->Set("rc:qp_init",26) || !e->Set("rc:qp_min",10) || !e->Set("rc:qp_max",48) ||
         !e->Set("rc:qp_min_i",10) || !e->Set("rc:qp_max_i",48) ||
-        !e->Set("split:mode",0) || !e->Rates(config->bitrate,config->framerate,config->peak_bitrate)) return false;
+        !e->Set("split:mode",0) || !e->Rates(*config)) return false;
     MppEncHeaderMode header=MPP_ENC_HEADER_MODE_EACH_IDR;
     if (!e->Check(e->api->control(e->context,MPP_ENC_SET_HEADER_MODE,&header),"header-mode") ||
         !e->Check(mpp_buffer_group_get_internal(&e->group,MPP_BUFFER_TYPE_DRM),"buffer-group") ||
@@ -103,11 +105,14 @@ extern "C" PenMppEncoder* pen_mpp_encoder_create(const PenEncodeConfig* config) 
 extern "C" size_t pen_mpp_encoder_capacity(const PenMppEncoder* e) {
   return e ? e->capacity : 0;
 }
-extern "C" PenEncodeStatus pen_mpp_encoder_rates(PenMppEncoder* e,uint32_t bitrate,uint32_t peak,uint32_t fps) {
+extern "C" PenEncodeStatus pen_mpp_encoder_rates(PenMppEncoder* e,const PenEncodeConfig* next) {
   if (!e || e->failed) return PEN_ENCODE_FAILED;
-  if (!pen::EncoderRates(bitrate,fps,peak) || bool(peak)!=bool(e->config.peak_bitrate)) return PEN_ENCODE_INVALID;
-  if (!e->Rates(bitrate,fps,peak)) return PEN_ENCODE_FAILED;
-  e->config.bitrate=bitrate; e->config.framerate=fps; e->config.peak_bitrate=peak;
+  if (!pen::EncoderConfig(next) || next->width!=e->config.width || next->height!=e->config.height ||
+      bool(next->peak_bitrate)!=bool(e->config.peak_bitrate)) return PEN_ENCODE_INVALID;
+  const bool level_changed=next->level!=e->config.level;
+  if (!e->Rates(*next) || (level_changed &&
+      !e->Check(e->api->control(e->context,MPP_ENC_SET_IDR_FRAME,nullptr),"level-idr"))) return PEN_ENCODE_FAILED;
+  e->config=*next;
   return PEN_ENCODE_OK;
 }
 extern "C" PenEncodeStatus pen_mpp_encoder_encode(PenMppEncoder* e,

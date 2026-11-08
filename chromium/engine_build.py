@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from sdk_config import SDKConfig
 
 
 def digest(path):
@@ -83,7 +84,7 @@ def record(root,source,engine,expected_source_sha,started_ns):
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--root',type=Path,default=Path('/srv/wpe-build/chromium-pen'))
+    parser.add_argument('--root',type=Path,default=SDKConfig().root)
     parser.add_argument('--source',type=Path,required=True)
     parser.add_argument('--engine',choices=('pen_browser','content_shell'),required=True)
     parser.add_argument('--expected-source-sha',required=True)

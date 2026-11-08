@@ -10,6 +10,7 @@ import stat
 import subprocess
 
 from gpu_owner_inputs import STOCK_POLICY, SOURCE_MANIFEST, pins, source_pins
+from sdk_config import SDKConfig
 
 PROJECT = Path(__file__).resolve().parents[1]
 PROTOCOL = 'pm-child-v1'
@@ -25,7 +26,7 @@ SOURCES = tuple('chromium/tests/'+name for name in (
     'chromium/tests/native_gpu_owner_trial.py', 'scripts/verify_elf_abi.mjs')
 ADMISSION_SOURCES = ('chromium/browser_pm_inputs.py', 'chromium/assemble_runtime.py',
     'chromium/runtime_policy.py', 'chromium/verify_runtime.py', 'chromium/build_miniapp.py',
-    'chromium/gpu_owner_inputs.py')
+    'chromium/gpu_owner_inputs.py', 'chromium/sdk_config.py')
 EXPERIMENTS = ('wayland_sync_file', 'wayland_frame_clock', 'rga_output', 'rga_output_inputs',
     'visibility_transfer', 'visibility_transfer_inputs', 'visibility_reader',
     'visibility_reader_inputs', 'visibility_gpu', 'tile_raster_trial',
@@ -87,9 +88,10 @@ def binding_inputs(project=None):
 
 
 def actor_command(project, output):
-    return ['clang++-18', '--target=aarch64-buildroot-linux-gnu',
-        '--gcc-toolchain=/srv/wpe-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1',
-        '--sysroot=/srv/wpe-build/sdk/debian12-arm64', '-fuse-ld=lld-18',
+    config = SDKConfig()
+    return [config.clangxx, '--target=aarch64-buildroot-linux-gnu',
+        '--gcc-toolchain='+str(config.gcc),
+        '--sysroot='+str(config.sysroot), '-fuse-ld=lld-18',
         '-O2', '-std=c++17', '-Wall', '-Wextra', '-Werror',
         str(Path(project)/SOURCES[0]), '-o', str(output)]
 
@@ -174,7 +176,7 @@ def _artifact(binary, receipt, stock, project, *, private=False):
     assert command == actor_command(project, output), 'Browser PM actor compiler flags mismatch'
     compiler = record['compiler']
     assert type(compiler) is dict and set(compiler) == {'path', 'sha256', 'version'}, 'Browser PM malformed compiler provenance'
-    current = shutil.which('clang++-18')
+    current = shutil.which(SDKConfig().clangxx)
     assert current and str(Path(current).resolve(strict=True)) == compiler['path'], 'Browser PM current compiler path mismatch'
     compiler_path = Path(compiler['path'])
     _regular(compiler_path)
@@ -254,12 +256,12 @@ def verify_runtime(root, manifest, *, diagnostic_gpu=False, project=None):
     return True
 
 
-def verify_launch(manifest, *, gpu_mode, diagnostics, timeout, import_wpe, startup_override):
+def verify_launch(manifest, *, gpu_mode, diagnostics, timeout, startup_override):
     if 'browser_pm_diagnostic' not in manifest:
         return False
     verify_scope(manifest)
     assert type(manifest['browser_pm_diagnostic']) is dict and manifest['browser_pm_diagnostic'].get('protocol') == PROTOCOL, 'Browser PM missing diagnostic descriptor'
     assert diagnostics is True and gpu_mode in ('auto', 'required'), 'Browser PM requires explicit diagnostics and GPU auto/required'
     assert type(timeout) in (int, float) and math.isfinite(timeout) and 15 <= timeout <= 600, 'Browser PM requires a positive finite 15..600 second deadline'
-    assert startup_override == '' and import_wpe is False, 'Browser PM forbids startup override and WPE import'
+    assert startup_override == '', 'Browser PM forbids startup override'
     return True

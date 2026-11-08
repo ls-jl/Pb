@@ -14,6 +14,7 @@ import tempfile
 PROJECT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT / 'chromium'))
 from rga_source import SPEC, LOCK, archive_source, candidate_fingerprint, digest, require, verify_candidate, verify_source
+from sdk_config import SDKConfig
 
 
 def dependency_inputs(commands, compiler, env=None):
@@ -72,9 +73,8 @@ def main():
     source = args.source.resolve(strict=True)
     files = verify_source(source)
     spec = json.loads(SPEC.read_text())
-    root = Path(os.environ.get('CHROMIUM_PEN_ROOT', '/srv/wpe-build/chromium-pen')).resolve()
-    sdk = Path(os.environ.get('WPE_SDK_ROOT', '/srv/wpe-build/sdk')).resolve() / 'debian12-arm64'
-    gcc = Path(os.environ.get('CHROMIUM_MEDIA_GCC', '/srv/wpe-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1')).resolve()
+    config = SDKConfig(media=True)
+    root, sdk, gcc = config.root, config.sysroot, config.gcc
     jobs = int(os.environ.get('JOBS', '6'))
     require(1 <= jobs <= 6, 'RGA jobs must be between 1 and 6')
     require(shutil.disk_usage(root).free >= 20 * 1024**3, 'Preserve build-disk reserve')

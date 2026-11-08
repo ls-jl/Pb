@@ -2,11 +2,12 @@
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
 set -euo pipefail
 PROJECT=$(cd -- "$(dirname "$0")/.." && pwd)
-ROOT=${CHROMIUM_PEN_ROOT:-/srv/wpe-build/chromium-pen}
+source "$PROJECT/scripts/build-env.sh"
+ROOT=$CHROMIUM_PEN_ROOT
 SOURCE=${WESTON_SOURCE:-$ROOT/sources/weston-10.0.1}
-SDK=${WPE_SDK_ROOT:-/srv/wpe-build/sdk}/debian12-arm64
-BASELINE=${CHROMIUM_WESTON_RUNTIME:-/srv/wpe-build/chromium-build/device-stage}
-HEADERS=${CHROMIUM_WESTON_HEADERS:-/srv/wpe-build/chromium-build/weston-root/usr/include/libweston-10}
+SDK=$DEB_SYSROOT
+BASELINE=${CHROMIUM_WESTON_RUNTIME:-${CHROMIUM_BUILD_ROOT:-$CHROMIUM_WORK_ROOT/chromium-build}/device-stage}
+HEADERS=${CHROMIUM_WESTON_HEADERS:-${CHROMIUM_BUILD_ROOT:-$CHROMIUM_WORK_ROOT/chromium-build}/weston-root/usr/include/libweston-10}
 OUTPUT=${CHROMIUM_PLATFORM_OUTPUT:-$ROOT/platform-stage}
 trial_flags=()
 rga_sources=()
@@ -34,14 +35,14 @@ done
     echo 'Unverified libweston ABI; do not link an arbitrary backend' >&2; exit 2;
 }
 python3 "$PROJECT/chromium/platform/protocol_inputs.py" --output "$OUTPUT/protocol" \
-    --scanner "${WAYLAND_SCANNER:-${WPE_SDK_ROOT:-/srv/wpe-build/sdk}/host/packages/usr/bin/wayland-scanner}" \
+    --scanner "${WAYLAND_SCANNER:-$CHROMIUM_SDK_ROOT/host/packages/usr/bin/wayland-scanner}" \
     --xml "$SDK/usr/share/wayland-protocols/unstable/linux-dmabuf/linux-dmabuf-unstable-v1.xml"
 command=(clang-18 --target=aarch64-linux-gnu --sysroot="$SDK" -fuse-ld=lld-18 \
     "${trial_flags[@]}" \
     -std=c11 -O2 -fPIC -shared -Wall -Wextra -Werror \
     -I"$PROJECT/chromium/platform/weston-config" -I"$HEADERS" -I"$OUTPUT/protocol" \
     -I"$SOURCE/libweston" -I"$SDK/usr/include/pixman-1" -I"$SDK/usr/include/libdrm" \
-    -I"$PROJECT/wpe-drm" -I"$SDK/usr/include/glib-2.0" -I"$SDK/usr/lib/aarch64-linux-gnu/glib-2.0/include" \
+    -I"$PROJECT/chromium/platform" -I"$SDK/usr/include/glib-2.0" -I"$SDK/usr/lib/aarch64-linux-gnu/glib-2.0/include" \
     "$PROJECT/chromium/platform/pen-kms.c" "$PROJECT/chromium/platform/pen-backend.c" \
     "$PROJECT/chromium/platform/pen-evdev.c" "$PROJECT/chromium/platform/pen-input.c" \
     "$PROJECT/chromium/platform/pen-visibility.c" \
@@ -49,7 +50,7 @@ command=(clang-18 --target=aarch64-linux-gnu --sysroot="$SDK" -fuse-ld=lld-18 \
     "$PROJECT/chromium/platform/pen-cached-gem.c" \
     "$PROJECT/chromium/platform/pen-gesture.c" "$PROJECT/chromium/platform/pen-admission.c" \
     "$PROJECT/chromium/platform/pen-system-edge.c" \
-    "$PROJECT/wpe-drm/browser-touch-gesture.c" \
+    "$PROJECT/chromium/platform/browser-touch-gesture.c" \
     "${rga_sources[@]}" \
     -L"$BASELINE/lib" -Wl,--no-undefined \
     -l:libweston-10.so.0 -l:libwayland-server.so.0 -l:libpixman-1.so.0 \

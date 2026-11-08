@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative */
 #include "pen-system-edge.h"
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum mode { PASS, HOLD, DROP, VERIFY_TAP };
+enum mode { PASS, HOLD, DROP, VERIFY_TAP, REPLAY_TAP };
 struct pen_system_edge {
     pen_touch_emit emit;
     pen_edge_classify classify;
@@ -13,7 +14,7 @@ struct pen_system_edge {
     int contacts[PEN_TOUCH_SLOTS], count, id;
     double x, y, last_x, last_y;
     double slop_squared;
-    int64_t source_down, started, barrier;
+    int64_t source_down, started, barrier, duration, release_at;
     uint64_t generation;
 };
 static int64_t micros(const struct timespec *time)
@@ -48,7 +49,9 @@ void pen_system_edge_feed(struct pen_system_edge *edge, enum pen_touch_event eve
     const int64_t now=edge->clock(edge->data);
     if (now<=0) { pen_system_edge_cancel(edge,time); edge->mode=DROP; return; }
     if (event==PEN_TOUCH_DOWN) {
-        if (edge->mode==VERIFY_TAP) { edge->mode=PASS; cancel_delivery(edge,time); }
+        if (edge->mode==VERIFY_TAP || edge->mode==REPLAY_TAP) {
+            edge->mode=PASS; ++edge->generation; cancel_delivery(edge,time);
+        }
         for (int i=0;i<edge->count;++i) if (edge->contacts[i]==id) {
             pen_system_edge_cancel(edge,time); edge->mode=DROP; return;
         }
@@ -89,7 +92,7 @@ void pen_system_edge_feed(struct pen_system_edge *edge, enum pen_touch_event eve
             if (!edge->count && id==edge->id && duration>=0 && duration<=350000 &&
                 now>=edge->started && now-edge->started<=350000 && dx*dx+dy*dy<=edge->slop_squared) {
                 edge->last_x=x; edge->last_y=y;
-                edge->mode=VERIFY_TAP; edge->barrier=now;
+                edge->mode=VERIFY_TAP; edge->barrier=now;edge->duration=duration;
             } else { edge->mode=edge->count ? DROP : PASS; cancel_delivery(edge,time); }
             return;
         }
@@ -108,24 +111,38 @@ int64_t pen_system_edge_tick(struct pen_system_edge *edge, int64_t now, bool all
         }
         return edge->started+350000;
     }
+    if(edge->mode==REPLAY_TAP) {
+        if(now<edge->barrier || !observed_us || observed_us>(uint64_t)now) {
+            pen_system_edge_cancel(edge,&time);return 0;
+        }
+        if(now<edge->release_at)return edge->release_at;
+        /* A late callback must not resurrect an old click after a stalled
+         * compositor. Cancelling also releases the admitted contact. */
+        if(now-edge->release_at>=500000) {pen_system_edge_cancel(edge,&time);return 0;}
+        edge->mode=PASS;
+        const uint64_t generation=edge->generation;
+        edge->emit(edge->data,PEN_TOUCH_UP,edge->id,edge->last_x,edge->last_y,&time);
+        if(generation!=edge->generation)return 0;
+        edge->emit(edge->data,PEN_TOUCH_FRAME,0,0,0,&time);
+        return 0;
+    }
     if (edge->mode!=VERIFY_TAP) return 0;
     if (now<edge->barrier || now-edge->barrier>=500000) {
         pen_system_edge_cancel(edge,&time); return 0;
     }
     if (observed_us>(uint64_t)edge->barrier && observed_us<=(uint64_t)now) {
-        edge->mode=PASS;
+        /* Preserve the physical dwell after authority validation. Compressing
+         * DOWN/UP into one tick hides the contact from frame-polled clients.
+         * New physical contacts and every authority loss cancel this replay. */
+        int64_t dwell=edge->duration>0?edge->duration:1000;
+        if(now>INT64_MAX-dwell) {pen_system_edge_cancel(edge,&time);return 0;}
+        edge->mode=REPLAY_TAP;edge->barrier=now;edge->release_at=now+dwell;
         const uint64_t generation=edge->generation;
-        // This is a validated stationary tap, not a compressed drag replay.
-        // Emit it atomically at presentation time to avoid creating phantom
-        // overlap with the next physical contact while replaying an old hold.
         edge->emit(edge->data,PEN_TOUCH_DOWN,edge->id,edge->x,edge->y,&time);
         if (generation!=edge->generation) return 0;
         edge->emit(edge->data,PEN_TOUCH_FRAME,0,0,0,&time);
         if (generation!=edge->generation) return 0;
-        edge->emit(edge->data,PEN_TOUCH_UP,edge->id,edge->last_x,edge->last_y,&time);
-        if (generation!=edge->generation) return 0;
-        edge->emit(edge->data,PEN_TOUCH_FRAME,0,0,0,&time);
-        return 0;
+        return edge->release_at;
     }
     return now+50000 < edge->barrier+500000 ? now+50000 : edge->barrier+500000;
 }

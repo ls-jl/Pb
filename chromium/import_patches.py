@@ -7,12 +7,14 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+from sdk_config import SDKConfig
 
 project = Path(__file__).resolve().parent
 spec = json.loads((project / 'sources.json').read_text())
-source = Path(os.environ.get('CHROMIUM_SOURCE', '/srv/wpe-build/research/chromium/chromium-150'))
-vendor = Path(os.environ.get('ROCKCHIP_META_SOURCE', '/srv/wpe-build/research/chromium/meta-rockchip'))
-root = Path(os.environ.get('CHROMIUM_PEN_ROOT', '/srv/wpe-build/chromium-pen'))
+config = SDKConfig()
+source = config.source
+vendor = Path(os.environ.get('ROCKCHIP_META_SOURCE', config.work/'research/chromium/meta-rockchip'))
+root = config.root
 root.mkdir(parents=True, exist_ok=True)
 
 def git(path, *args, **kwargs):

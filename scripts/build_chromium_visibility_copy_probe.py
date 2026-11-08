@@ -11,8 +11,8 @@ import subprocess
 import tempfile
 
 PROJECT=Path(__file__).resolve().parents[1]
-ROOT=Path(os.environ.get('CHROMIUM_PEN_ROOT','/srv/wpe-build/chromium-pen'))
-SDK=Path(os.environ.get('WPE_SDK_ROOT','/srv/wpe-build/sdk'))/'debian12-arm64'
+ROOT=Path(os.environ.get('CHROMIUM_PEN_ROOT','/srv/chromium-build/chromium-pen'))
+SDK=Path(os.environ.get('CHROMIUM_SDK_ROOT','/srv/chromium-build/sdk'))/'debian12-arm64'
 HEADERS=Path(os.environ.get('RGA_HEADERS_ROOT',str(ROOT/'sources/librga-headers')))
 REVISION='97bff5e9c49d6ec2edfb245993cc77425db85bea'
 LIBRARY_SHA='8935a536e27ec6a88b258a7886ab656076317d5aedfa9edd9aa0019a752ebc3c'
@@ -21,17 +21,19 @@ def digest(path):
     with path.open('rb') as stream:return hashlib.file_digest(stream,'sha256').hexdigest()
 
 def main():
+    library=Path(os.environ['CHROMIUM_RGA_PROBE_LIBRARY']).resolve(strict=True)
     assert subprocess.check_output(['git','-C',str(HEADERS),'rev-parse','HEAD'],text=True).strip()==REVISION,'Pinned RGA headers required'
     assert not subprocess.check_output(['git','-C',str(HEADERS),'status','--porcelain','--untracked-files=no'],text=True).strip(),'Modified RGA headers refused'
     names=('chromium/tests/pen-visibility-copy-probe.c','chromium/platform/pen-visibility.c',
         'chromium/platform/pen-visibility.h','chromium/platform/pen-kms.h','chromium/platform/pen-time.h',
         'chromium/shared/pen-host-scene.h','chromium/shared/pen-host-scene-wire.h',
-        'scripts/build_chromium_visibility_copy_probe.py','assets/wpe-runtime/lib/librga.so.2')
+        'scripts/build_chromium_visibility_copy_probe.py')
     transfer_sources=[PROJECT/'chromium/platform'/name for name in ('pen-visibility-copy.c','pen-copy-client.c','pen-cached-gem.c')]
     compiler=Path(shutil.which('clang-18')).resolve(strict=True)
     linker=Path(shutil.which('ld.lld-18')).resolve(strict=True)
     abi_checker=PROJECT/'scripts/verify_elf_abi.mjs'
     inputs={str(PROJECT/n):digest(PROJECT/n) for n in names}
+    inputs[str(library)]=digest(library)
     inputs[str(abi_checker)]=digest(abi_checker)
     for path in sorted((HEADERS/'include').rglob('*')):
         if path.is_file():inputs[str(path.resolve())]=digest(path)
@@ -46,7 +48,7 @@ def main():
             path=Path(name).resolve(strict=True);inputs[str(path)]=digest(path)
     assert str((HEADERS/'include/im2d.h').resolve()) in inputs
     assert not any(name.endswith('/fixtures/rga-copy-abi.h') for name in inputs),'Host ABI mock refused in ARM64 probe'
-    assert inputs[str(PROJECT/names[-1])]==LIBRARY_SHA,'Unpinned experiment library refused'
+    assert inputs[str(library)]==LIBRARY_SHA,'Unpinned experiment library refused'
     fingerprint=hashlib.sha256(json.dumps(inputs,sort_keys=True).encode()).hexdigest()
     parent=ROOT/'build';parent.mkdir(parents=True,exist_ok=True)
     output=parent/('visibility-copy-probe-'+fingerprint[:16])
@@ -59,7 +61,7 @@ def main():
             subprocess.run(command,check=True,stdout=log,stderr=subprocess.STDOUT)
             subprocess.run(['node',str(abi_checker),str(stage/'probe')],check=True,stdout=log,stderr=subprocess.STDOUT)
         assert all(digest(Path(name))==value for name,value in inputs.items()),'Input changed during compilation'
-        shutil.copy2(PROJECT/names[-1],stage/'librga.so.2')
+        shutil.copy2(library,stage/'librga.so.2')
         shutil.copy2((SDK/'usr/lib/aarch64-linux-gnu/libdrm.so').resolve(strict=True),stage/'libdrm.so.2')
         shutil.copy2(HEADERS/'COPYING',stage/'RGA-headers-COPYING')
         subprocess.run(['node',str(abi_checker),str(stage/'librga.so.2')],check=True)
