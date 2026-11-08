@@ -377,10 +377,11 @@ diff --git a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc b/th
 +#include "third_party/blink/public/common/input/web_pointer_event.h"
  #include "build/build_config.h"
  #include "cc/animation/animation_host.h"
-@@ -3197,6 +3198,32 @@ WebInputEventResult WebFrameWidgetImpl::HandleInputEvent(
+@@ -3197,6 +3198,33 @@ WebInputEventResult WebFrameWidgetImpl::HandleInputEvent(
  
-+  if (input_event.GetType() == WebInputEvent::Type::kPointerDown ||
-+      input_event.GetType() == WebInputEvent::Type::kMouseDown) {
++  if ((input_event.GetType() == WebInputEvent::Type::kPointerDown ||
++       input_event.GetType() == WebInputEvent::Type::kMouseDown) &&
++      LocalRootImpl()->GetFrameView()) {
 +    const gfx::PointF point = input_event.GetType() == WebInputEvent::Type::kPointerDown
 +        ? static_cast<const WebPointerEvent&>(input_event)
 +              .WebPointerEventInRootFrame().PositionInWidget()
@@ -410,7 +411,7 @@ diff --git a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc b/th
    return WidgetEventHandler::HandleInputEvent(coalesced_event,
                                                LocalRootImpl()->GetFrame());
  }
-@@ -3820,6 +3847,10 @@
+@@ -3820,6 +3848,10 @@
  WebTextInputInfo WebFrameWidgetImpl::TextInputInfo() {
    WebInputMethodController* controller = GetActiveWebInputMethodController();
    if (!controller)
