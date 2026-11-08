@@ -175,7 +175,7 @@ diff --git a/third_party/blink/renderer/core/frame/web_frame_widget_test.cc b/th
 +#include "third_party/blink/public/platform/web_text_input_info.h"
  #include "third_party/blink/public/mojom/page/widget.mojom-shared.h"
  #include "third_party/blink/public/web/web_plugin_params.h"
-@@ -107,2 +109,49 @@
+@@ -96,5 +98,52 @@
  class WebFrameWidgetSimTest : public SimTest {};
  
 +TEST_F(WebFrameWidgetSimTest, PenKeyboardNativeHitAndRetainedFocus) {
@@ -225,6 +225,9 @@ diff --git a/third_party/blink/renderer/core/frame/web_frame_widget_test.cc b/th
 +  EXPECT_EQ(requested.node_id, focused.node_id);
 +}
 +
+ // Tests that if a WebView is auto-resized, the associated
+ // WebFrameWidgetImpl requests a new viz::LocalSurfaceId to be allocated on the
+ // impl thread.
 diff --git a/third_party/blink/renderer/core/html/forms/html_input_element.cc b/third_party/blink/renderer/core/html/forms/html_input_element.cc
 index 8ecc9999f0..084501245b 100644
 --- a/third_party/blink/renderer/core/html/forms/html_input_element.cc
@@ -320,12 +323,15 @@ index 1c5e06505f..0d0e593f91 100644
 diff --git a/third_party/blink/renderer/core/dom/document.h b/third_party/blink/renderer/core/dom/document.h
 --- a/third_party/blink/renderer/core/dom/document.h
 +++ b/third_party/blink/renderer/core/dom/document.h
-@@ -1137,3 +1137,5 @@
+@@ -1137,6 +1137,8 @@
    bool SetFocusedElement(Element*, const FocusParams&);
    void ClearFocusedElement(bool omit_blur_events = false);
    Element* FocusedElement() const { return focused_element_.Get(); }
 +  void RecordPenKeyboardFocus();
 +  base::TimeTicks PenKeyboardFocusTime() const { return pen_keyboard_focus_time_; }
+   const FocusOptions* GetFocusOptions() const { return focus_options_.Get(); }
+   void ClearFocusedElementIfNeeded();
+   void UpdateFocusgroupLastFocused(Element& focused_element);
 @@ -2804,2 +2806,3 @@
    Member<Element> focused_element_;
 +  base::TimeTicks pen_keyboard_focus_time_;
@@ -360,7 +366,7 @@ diff --git a/third_party/blink/renderer/core/dom/element.cc b/third_party/blink/
 diff --git a/third_party/blink/renderer/core/frame/web_frame_widget_impl.h b/third_party/blink/renderer/core/frame/web_frame_widget_impl.h
 --- a/third_party/blink/renderer/core/frame/web_frame_widget_impl.h
 +++ b/third_party/blink/renderer/core/frame/web_frame_widget_impl.h
-@@ -1163,3 +1163,8 @@
+@@ -1163,6 +1163,11 @@
    // If set, the (plugin) element which has mouse capture.
    Member<HTMLPlugInElement> mouse_capture_element_;
  
@@ -369,6 +375,9 @@ diff --git a/third_party/blink/renderer/core/frame/web_frame_widget_impl.h b/thi
 +  int pen_pointer_hit_node_id_ = 0;
 +  base::UnguessableToken pen_pointer_hit_frame_token_;
 +
+   // The size of the widget in viewport coordinates. This is slightly different
+   // than the WebViewImpl::size_ since isn't set in auto resize mode.
+   std::optional<gfx::Size> size_;
 diff --git a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc b/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
 --- a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
 +++ b/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
@@ -400,8 +409,8 @@ diff --git a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc b/th
 +    if (!hit.GetScrollbar() && focused &&
 +        focused->IsShadowIncludingInclusiveAncestorOf(*node)) {
 +      pen_pointer_hit_node_id_ = focused->GetDomNodeId();
-+      if (auto* frame = focused->GetDocument().GetFrame())
-+        pen_pointer_hit_frame_token_ = frame->GetLocalFrameToken().value();
++      if (auto* hit_frame = focused->GetDocument().GetFrame())
++        pen_pointer_hit_frame_token_ = hit_frame->GetLocalFrameToken().value();
 +    }
 +    LocalRootImpl()->GetFrameView()->ScheduleAnimation();
 +  }

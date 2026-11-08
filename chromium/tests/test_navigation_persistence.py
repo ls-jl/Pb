@@ -24,7 +24,11 @@ for token, signature in {
 }.items():
     code = code.replace(token, method(window, signature))
 code = code.replace('ACTUAL_VISIT_CLASS', method(header, 'class NavigationVisit {') + ';')
-code = code.replace('ACTUAL_VISIT_QUEUE', method(store, 'bool NavigationVisit::Queue('))
+destructor = store.index('NavigationVisit::~NavigationVisit()')
+code = code.replace('ACTUAL_VISIT_QUEUE',
+    method(store, 'NavigationVisit::NavigationVisit(') + '\n' +
+    store[destructor:store.index(';', destructor) + 1] + '\n' +
+    method(store, 'bool NavigationVisit::Queue('))
 code = code.replace('ACTUAL_VISIT_WRITE', method(store, 'bool NavigationVisit::Write('))
 
 with tempfile.TemporaryDirectory(prefix='navigation-persistence-') as temporary:

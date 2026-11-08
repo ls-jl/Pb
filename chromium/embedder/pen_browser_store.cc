@@ -590,6 +590,9 @@ bool BrowserStore::UpdateVisit(int64_t profile, int64_t id, const std::string& u
   // A cleared/pruned visit stays deleted; replacement must never recreate it.
   return code == SQLITE_DONE || Fail("visit_update", code);
 }
+NavigationVisit::NavigationVisit(int64_t profile) : profile_(profile) {}
+NavigationVisit::~NavigationVisit() = default;
+
 bool NavigationVisit::Queue(const std::string& url, const std::string& title) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (url_ == url && title_ == title) return false;

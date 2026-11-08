@@ -134,7 +134,8 @@ class BrowserStore {
 // updates merge while its IO task is queued; only the IO sequence touches id_.
 class NavigationVisit {
  public:
-  explicit NavigationVisit(int64_t profile) : profile_(profile) {}
+  explicit NavigationVisit(int64_t profile);
+  ~NavigationVisit();
   // True means the caller must enqueue one Write on the store's IO sequence.
   bool Queue(const std::string& url, const std::string& title);
   bool Write(BrowserStore* store);

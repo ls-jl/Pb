@@ -1,4 +1,5 @@
 #include <cassert>
+#include <cstdint>
 #include <functional>
 #include <set>
 #include <string>
@@ -10,6 +11,8 @@ struct TimeTicks {
     long value = 0;
     static TimeTicks Now() { return {now}; }
     bool is_null() const { return !value; }
+    struct Delta { int64_t value; int64_t InMicroseconds() const { return value * 1000; } };
+    Delta since_origin() const { return {value}; }
 };
 inline long operator-(TimeTicks a, TimeTicks b) { return a.value - b.value; }
 }
@@ -46,6 +49,7 @@ struct TouchEvent {
     int flags() { return bits; }
     EventType type() { return event; }
     gfx::Point root_location() { return point; }
+    base::TimeTicks time_stamp() { return base::TimeTicks::Now(); }
     struct Pointer { int id; };
     Pointer pointer_details() { return {contact}; }
     void StopPropagation() {}
@@ -79,6 +83,8 @@ public:
     ui::InputMethod* input_method_ = &input;
     std::string session_ = std::string(32, 'a'), id_;
     base::TimeTicks activated_;
+    base::TimeTicks activation_started_;
+    int64_t activation_event_time_us_ = 0;
     gfx::Point activation_point_;
     unsigned activation_ = 0, consumed_activation_ = 0;
     bool activation_pending_ = false;
@@ -87,7 +93,7 @@ public:
     std::set<int> activation_contacts_;
     Timer activation_timer_;
     int admitted = 0;
-    void Activate(gfx::Point);
+    void Activate(gfx::Point, base::TimeTicks);
     void CompleteTap();
     void CancelTap();
     void OnTouchEvent(ui::TouchEvent*);
