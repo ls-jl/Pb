@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
 // Real parser/checksum/journal methods; never calls module or GPU operations.
+#define PEN_GPU_OWNER_HOST_TEST 1
 #define main pen_gpu_owner_entry
 #include "../runtime/pen-gpu-owner.cc"
 #undef main
@@ -7,12 +8,23 @@
 extern "C" int __real_waitid(idtype_t,id_t,siginfo_t*,int);
 static bool interrupt_wait=true;
 static bool pretend_mali=false;
+static mode_t pretend_heap=0;
+static bool inspect_heap=false;
 extern "C" int __real_lstat(const char*,struct stat*);
 extern "C" int __wrap_lstat(const char* path,struct stat* info) {
+  if(inspect_heap && !std::strcmp(path,"/dev/dma_heap/system")) {
+    if(!pretend_heap) {errno=ENOENT;return -1;}
+    std::memset(info,0,sizeof(*info));info->st_mode=pretend_heap|0600;return 0;
+  }
   if(pretend_mali && !std::strcmp(path,"/dev/mali0")) {
     std::memset(info,0,sizeof(*info));info->st_mode=S_IFCHR|0600;return 0;
   }
   return __real_lstat(path,info);
+}
+namespace {
+struct LinuxOperationsTestPeer {
+  static bool needsHeap(const LinuxOperations& ops) {return ops.nativeHeap_;}
+};
 }
 extern "C" int __wrap_waitid(idtype_t type,id_t id,siginfo_t* info,int options) {
   if(interrupt_wait) {interrupt_wait=false;errno=EINTR;return -1;}
@@ -23,6 +35,22 @@ int main(int argc,char** argv) {
   assert(argc==2 || argc==3);
   const std::string path=argv[1],session(32,'a');
   int directory=open(path.c_str(),O_RDONLY|O_DIRECTORY|O_CLOEXEC);assert(directory>=0);
+  if(argc==3 && std::string(argv[2]).rfind("heap-",0)==0) {
+    const auto store=[&](const char* name,const char* value) {
+      int fd=open((path+"/"+name).c_str(),O_WRONLY|O_CREAT|O_EXCL,0600);assert(fd>=0);
+      assert(write(fd,value,std::strlen(value))==static_cast<ssize_t>(std::strlen(value)));close(fd);
+    };
+    store("gpu-system-heap-owner",kSystemHeapMarker);store("mali-driver-profile",kMaliDevelopmentProfile);
+    const std::string mode=argv[2];
+    inspect_heap=true;
+    if(mode=="heap-native")pretend_heap=S_IFCHR;
+    else if(mode=="heap-file")pretend_heap=S_IFREG;
+    else if(mode=="heap-link")pretend_heap=S_IFLNK;
+    else assert(mode=="heap-missing");
+    LinuxOperations ops(path,path,session,1,directory);
+    assert(LinuxOperationsTestPeer::needsHeap(ops)==(mode!="heap-native"));
+    close(directory);return 0;
+  }
   LinuxOperations operations(path,path,session,1,directory);
   assert(operations.identityReady());
   if(argc==3 && !std::strcmp(argv[2],"wrong-policy")) {

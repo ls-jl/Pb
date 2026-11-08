@@ -435,7 +435,7 @@ class LinuxOperations final : public Operations {
     }
     if(random>=0)close(random);
     nativeHeap_=readFile(root_+"/gpu-system-heap-owner")==kSystemHeapMarker;
-    // A development runtime can carry Y02's allocator without replacing a
+    // A development runtime can carry an allocator without replacing a
     // system-owned heap on another model. The real GPU probe still validates it.
     if(readFile(root_+"/mali-driver-profile")==kMaliDevelopmentProfile) {
       struct stat heap;
@@ -511,7 +511,7 @@ class LinuxOperations final : public Operations {
           digestFd(fds_[index],16*1024*1024)!=kModules[index].sha)return Denied("module-payload-mismatch");
     }
     if(nativeHeap_) {
-      if(std::strcmp(target_->compatible,kSystemHeapBoard) || std::strcmp(target_->boot,kSystemHeapBoot))
+      if(!SystemHeapTargetAllowed(target_->compatible,target_->boot))
         return Denied("heap-unmeasured-board");
       heapOps_->Allow(true);heapStarted_=true;
       if(heapOwner_->Start()!=Profile::Gpu)return Denied("native-heap-unavailable-or-retained");

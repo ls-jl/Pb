@@ -1,5 +1,65 @@
 # g29 native allocator ownership: development checkpoint
 
+## 2026-11-09 Orange Admission Correction
+
+This section supersedes the historical Y02-only allocator admission and g13
+default statements below for the current development branch; it is not a public
+release or an all-device performance qualification.
+
+The stock GPU owner already admitted Orange's exact stock boot, but the separate
+heap gate still hard-coded Y02. Orange therefore returned
+`heap-unmeasured-board` before loading the allocator or GPU. The runtime now uses
+an explicit board/boot allocator table for both measured stock-owner devices.
+The table is source-bound into assembly and the runtime manifest. Its board/boot
+set must exactly match the stock GPU table: adding a GPU target without an
+explicit allocator policy fails construction instead of silently shipping an
+unusable GPU configuration. A system-only (`owned=false`) policy never allows
+loading the custom allocator. Unknown boots and cross-board boot pairs remain
+rejected. A real pre-existing firmware heap remains preferred and unowned;
+regular files and symlinks do not count as native heaps.
+
+Only Orange was operated in this batch. Read-only export/layout checks and the
+pinned allocator's real CPU/FD/VMA plus DRM import/export self-tests passed on
+its stock boot. Unload was refused while each held reference remained, then
+succeeded normally at zero references and charge. No plane was committed by
+that component test. Neither kernel sources nor KO bytes were changed.
+
+The fresh ordinary development package reused engine `90e8a18214cc...`, rebuilt
+native ownership/metadata, and passed current-source launch, ARM64 ABI, runtime
+dependency and license validation. It was installed preserving the existing
+test app's data. Physical launcher presentation reported `gpu`, not CPU
+fallback; configured-seat address editing and normal Home cleanup passed.
+
+In a separate ordinary-browser local WebGL2 test, the actual renderer was
+`ANGLE (ARM, Mali-G52, OpenGL ES 3.2)`. The expected pixel was exactly
+`[51,153,230,255]`, with no GL error. Mali mappings were confined to GPU and
+Weston. The nested observer verified both allocator and GPU ownership while
+active and terminal `complete` state on exit; original module/platform/heap
+state returned, kernel-log continuity held and no new fault was detected.
+This short correctness test is not a game-FPS, tearing or long-run acceptance.
+An initial screenshot attempt used a dumb-buffer-only helper on GBM and failed;
+that UI capture failure did not invalidate the separately recorded GPU/WebGL
+and ownership results. A CPU-synchronized PRIME read was then used solely to
+identify and close the added test tab, not as leased scanout/timing evidence.
+After cleanup, all 11 original logical tabs, URLs, titles, order and active
+selection matched the pre-install database. The install actor separately proved
+byte-identical data preservation. Temporary device helpers/backups were retired,
+the MiniApp identity remained unchanged and no test browser was left running.
+
+Targeted regression results: 12 allocator input tests including the real pinned
+candidate, 5 nested-observer tests, 11 native GPU-owner tests, 22 allocator-owner
+scenarios and 6 supervisor tests. Native owner scenarios use ASan/UBSan. Tests
+include omitted/duplicate/mismatched policies, unknown firmware, native heap
+preference, fake nodes and source/manifest tampering. No full release matrix was
+run. Y02 behavior has source coverage but was not re-tested on hardware; Y07 and
+other connected devices were not operated.
+
+Private evidence: `/srv/chromium-build/chromium-pen/acceptance/orange-g29-20261109/`.
+The package SHA256 is
+`b6243e8ea57eea43ddb7505c73d5d8c3519ddc875fa3ebbed35380f064718d2b`.
+There was no version bump, engine rebuild, kernel/boot/DT/system-library write,
+release, main merge or push. Public-release gates remain unchanged.
+
 ## Scope
 
 This checkpoint adds native ownership of the removable `pen_system_heap`

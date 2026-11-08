@@ -45,6 +45,15 @@ class HeapGuardTests(unittest.TestCase):
         self.core.capture_terminal.assert_called_once();self.core.verify_after.assert_called_once()
         self.assertEqual(guard.heap['terminal']['module0'],self.pin['sha256'])
 
+    def test_orange_uses_the_same_nested_owner_and_does_not_admit_y07(self):
+        guard=observer.NativeSystemHeapGuard(self.shell,'MEB0400008900794',
+            'stock-owned-development-v1','/work',{'fixture':True})
+        guard.verify_active('a'*32,'native')
+        self.core.verify_active.assert_called_once_with('a'*32,'native')
+        with self.assertRaises(AssertionError):
+            observer.NativeSystemHeapGuard(self.shell,'7G12000010905426',
+                'stock-owned-development-v1','/work',{'fixture':True})
+
     def test_wrong_device_unadmitted_manifest_and_foreign_resources_are_rejected(self):
         with self.assertRaises(AssertionError):observer.NativeSystemHeapGuard(self.shell,'other','stock-owned-development-v1','/work',{})
         self.admission.return_value=False

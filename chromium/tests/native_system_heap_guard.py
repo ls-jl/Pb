@@ -1,4 +1,4 @@
-"""Read-only Y02 proof for the nested production GPU/allocator owner."""
+"""Read-only Orange/Y02 proof for nested production GPU/allocator ownership."""
 import base64
 import configparser
 import hashlib
@@ -15,7 +15,7 @@ IDENTITY=('boot','session','generation','pid','birth','trial')
 
 class NativeSystemHeapGuard:
     def __init__(self,shell,serial,policy,work,manifest):
-        assert serial=='MEA2300009007113','Allocator observation is qualified Y02 only'
+        assert serial in ('MEB0400008900794','MEA2300009007113'),'Allocator observation requires a measured stock-owner device'
         assert verify_manifest(manifest),'Missing current-source allocator descriptor'
         self.pin=pins();self.shell=shell;self.work=work
         self.core=NativeStockGpuGuard(shell,serial,policy,work)

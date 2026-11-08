@@ -52,6 +52,13 @@ class NativeGpuOwnerTests(unittest.TestCase):
                         timeout=5,env=self.environment())
                     self.assertEqual(done.returncode,0,done.stderr)
 
+    def test_real_constructor_prefers_native_heap_but_not_files_or_links(self):
+        for mode in ('heap-native','heap-missing','heap-file','heap-link'):
+            with self.subTest(mode=mode),tempfile.TemporaryDirectory() as root:
+                done=subprocess.run([str(self.root/'io'),root,mode],capture_output=True,text=True,
+                    timeout=5,env=self.environment())
+                self.assertEqual(done.returncode,0,done.stderr)
+
     def test_actual_coordinator_owns_order_and_refuses_unknown_resource_return(self):
         with tempfile.TemporaryDirectory(prefix='pen-native-gpu-owner-') as temporary:
             binary = Path(temporary)/'state'
