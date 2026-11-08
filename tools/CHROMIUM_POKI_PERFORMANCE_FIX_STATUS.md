@@ -14,9 +14,29 @@
   frozen controller and shared observer inputs match the first g13 baseline.
   No partial rates or post-collision memory are promoted as a comparison.
 - New route helpers are explicit, off-by-default test experiments, not browser
-  fixes. Seam-route hardware issued no experimental route; the optional longer
-  jump-runway choice has offline replay only. Default guidance matches634
-  retained real scenes. Renderer, driver pins and barriers remain unchanged.
+  fixes. Seam-route hardware issued no experimental route. The longer-jump
+  option issued one real UP in g29 runway02, but none of its three attempts
+  completed60s. Default guidance matched634 earlier retained scenes. Renderer,
+  driver pins and barriers remain unchanged.
+- `181d141` fixes the observer's lane state: the inspected query reads
+  `_currentLaneChangeProgress<1`, not the unused `_laneChangeActive` flag.
+  Unknown/replaced queries stay unknown. g29 runway02 contains18 actual
+  intermediate samples in round1; old snapshots are not retroactively repaired.
+- User reports intermittent stalls even in the revive countdown. A new bounded
+  UI observer reads only frame/mode, numeric timer and element geometry. It does
+  not scan collisions after tutorial completion, drive the runner, click revive
+  or ads, or mutate game state. Targeted Poki tests pass127 cases.
+- g13 countdown01 reproduces uneven presentation without further injected touch:
+  the SaveMe UI spans3.514s/53 game updates (15.083/s);49 clock-qualified KMS
+  intervals have P95=100.820ms and maximum134.421ms. A surrounding400ms proc
+  bracket contains20 Renderer major faults and approximately101MiB available
+  RAM. This is diagnostic correlation, not proof that all faults are swap or
+  that paging is the only cause. Observer effects remain explicitly unqualified.
+- g29 countdown01 has25.911 game updates/s,87 qualified KMS intervals,
+  P95=67.128ms and maximum83.979ms. The latter's surrounding400ms bracket has
+  Renderer main95.0% of one core and zero Renderer major-fault increments.
+  This narrows the remaining question toward main-thread work, but neither
+  identifies its stack nor clears g29 for ordinary-package promotion.
 - Latest host-only ramp-route candidate is committed as `e866e09`, with bounded
   decision evidence in `d031d70`. Targeted Poki tests pass112 cases. Replay of
   retained game02 failed scenes changes exactly one previously identified
@@ -62,6 +82,71 @@
 - Last ordinary restoration SHA256:
   `578597273bdafeed2ef21d6bcd99e1fd2b082a8bb90fc2431dd297fc2c79b027`.
   Historical sections below retain the scope and limitations of their own runs.
+
+## Passive revive countdown attribution
+
+The new user observation supplies a low-interaction scene independent of route
+selection. `poki_countdown_probe.py` retains one bounded SaveMe tree, reads own
+numeric fields and releases its CDP object group. It neither registers input
+handlers nor invokes gameplay methods. Replacement/navigation fails closed.
+Tests execute the actual JS, including timer accessors, missing targets, bounded
+trees and single release. No browser/ANGLE/driver production input changes.
+
+Each Y02 countdown trial received six tutorial flicks, then no more injection.
+The observed progress rises0..0.98708 while the bar width shrinks372..4.80624.
+The UI observation includes its reveal animation, not just the decreasing bar.
+The native collector completed300 samples at200ms over60s with1.045% single-core
+collection CPU. The UI observer itself reaches23.9ms in the worst sample; its
+cost is not zero and these figures are not ordinary-performance acceptance.
+
+The largest qualified134.421ms flip interval is surrounded by a400ms counter
+bracket: Renderer main70.0%, GPU-process main75.0% of one CPU core,20 Renderer
+major faults. GPU-process CPU is not hardware GPU utilization. Sparse states
+show runnable main threads and sleeping Weston in that bracket; they do not
+identify exact causal stacks or exclude shorter waits. No forced GC, cache
+drop, page rewrite, driver-default change or frame-rate reduction is justified
+solely by this observation.
+
+The60s collector outlives the prompt. Its final stats snapshot has an unobserved
+history gap strictly after the countdown; it is recorded and excluded, not
+bridged into the49 qualified intervals. Clock uncertainty is107.249ms, so no
+individual JS sample is assigned to a shorter KMS stall without full containment.
+Private evidence is `poki-bound-phase-20261108/g13-countdown01/countdown-report.json`,
+SHA256 `6d86c773b2b84f9f5ac7a4c2809786232695f12bd72c64040d902757d8ece64b`.
+The trial restored ordinary g13 and user data, passed owned-resource/kernel
+cleanup and returned Y02 to sleep.
+
+The g29 follow-up uses the same numeric observer and tutorial-only control,
+current qualified engine and driver-default sync policy, with the sealed heap
+prerequisite. It observes90 game updates across3.473s of SaveMe visibility;
+progress reaches0.98084 and bar width7.12752. Its87 qualified KMS intervals
+have P95=67.128ms and maximum83.979ms. The largest interval's enclosing400ms
+proc bracket shows Renderer main95.0% and GPU-process main45.0% of one CPU
+core, zero Renderer major-fault increments and approximately103MiB available
+RAM. Thus this sample's remaining stalls cannot all be assigned to observed
+major faults. It still does not prove which script, GC or native call is costly.
+
+g29's collector completes300 samples with0.950% collection CPU. Numeric UI
+observation reaches12.4ms worst-case. Its stats RPC brackets bound the host/
+native clock offset to43.388ms; no exact sub-bracket causal ordering is claimed.
+Private `g29-countdown01/countdown-report.json` SHA256:
+`ae8e4def7599345fb5bd272e34c8c453a333c956d538301c5755704f05955a19`.
+Both trials have six received tutorial touch ends, zero invalid/overflow events,
+zero active contacts and no new touch sequence in their final observations.
+Both preserve user data and restore ordinary g13, owned modules/plane and sleep;
+neither records a new kernel fault. No other device was operated.
+
+These are single short instrumented UI scenes including reveal animations, not
+matched60s running windows. They do not validate a25% gameplay gain, memory
+regression limits, absence of physical pixel errors or a new default driver.
+The next attribution target is Renderer main work during these stalls, while
+the separately observed cold faults and legacy synchronization remain tracked.
+
+The preceding g13 runway01 attempts ended37.846/6.917/13.379s; g29 runway02
+ended54.397/46.084/5.505s. They remain rejected windows. Strict contact replay
+for g29 runway02 currently fails its one-end-per-issued-action check; this is
+not waived or silently labelled passed. Those runs do not supply a matched
+performance comparison or authorize g29 promotion.
 
 ## Stationary seam audit and rejected retries
 
