@@ -2,7 +2,7 @@ diff --git a/content/browser/renderer_host/text_input_manager.cc b/content/brows
 index a6fd59db6f..94cb37efa2 100644
 --- a/content/browser/renderer_host/text_input_manager.cc
 +++ b/content/browser/renderer_host/text_input_manager.cc
-@@ -14,11 +14,27 @@
+@@ -14,11 +14,29 @@
  #include "build/build_config.h"
  #include "content/browser/renderer_host/render_widget_host_impl.h"
  #include "content/browser/renderer_host/render_widget_host_view_base.h"
@@ -24,18 +24,23 @@ index a6fd59db6f..94cb37efa2 100644
 +  if (!state || state->node_id <= 0 || state->max_length < -1 ||
 +      !state->focused_frame_token ||
 +      *state->focused_frame_token != frame->GetFrameToken().value()) return std::nullopt;
-+  return PenTextInputConstraint{frame->GetGlobalId(), state->node_id, state->max_length};
++  return PenTextInputConstraint{frame->GetGlobalId(), state->node_id, state->max_length,
++                                state->pen_pointer_time_us, state->pen_focus_time_us,
++                                state->pen_pointer_hit};
 +}
 +
  namespace {
  
  bool ShouldUpdateTextInputState(const ui::mojom::TextInputState& old_state,
-@@ -27,6 +43,8 @@ bool ShouldUpdateTextInputState(const ui::mojom::TextInputState& old_state,
+@@ -27,6 +45,11 @@ bool ShouldUpdateTextInputState(const ui::mojom::TextInputState& old_state,
    return old_state.node_id != new_state.node_id ||
           old_state.type != new_state.type || old_state.mode != new_state.mode ||
           old_state.flags != new_state.flags ||
 +         old_state.max_length != new_state.max_length ||
 +         old_state.focused_frame_token != new_state.focused_frame_token ||
++         old_state.pen_pointer_time_us != new_state.pen_pointer_time_us ||
++         old_state.pen_focus_time_us != new_state.pen_focus_time_us ||
++         old_state.pen_pointer_hit != new_state.pen_pointer_hit ||
           old_state.can_compose_inline != new_state.can_compose_inline;
  #elif BUILDFLAG(IS_APPLE)
    return old_state.type != new_state.type ||
@@ -56,12 +61,13 @@ new file mode 100644
 index 0000000000..224e7b35c8
 --- /dev/null
 +++ b/content/public/browser/pen_text_input_constraint.h
-@@ -0,0 +1,20 @@
+@@ -0,0 +1,24 @@
 +// Copyright 2026 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license in LICENSE.
 +#ifndef CONTENT_PUBLIC_BROWSER_PEN_TEXT_INPUT_CONSTRAINT_H_
 +#define CONTENT_PUBLIC_BROWSER_PEN_TEXT_INPUT_CONSTRAINT_H_
 +
++#include <cstdint>
 +#include <optional>
 +#include "content/common/content_export.h"
 +#include "content/public/browser/global_routing_id.h"
@@ -72,6 +78,9 @@ index 0000000000..224e7b35c8
 +  GlobalRenderFrameHostId frame;
 +  int node_id;
 +  int max_length;
++  int64_t pointer_time_us;
++  int64_t focus_time_us;
++  bool pointer_hit;
 +};
 +// Owned snapshot from the focused widget; never retain TextInputManager data.
 +CONTENT_EXPORT std::optional<PenTextInputConstraint> GetPenTextInputConstraint(WebContents*);
@@ -81,15 +90,16 @@ diff --git a/third_party/blink/public/platform/web_text_input_info.h b/third_par
 index 51483b9f6e..e7715f22bd 100644
 --- a/third_party/blink/public/platform/web_text_input_info.h
 +++ b/third_party/blink/public/platform/web_text_input_info.h
-@@ -28,6 +28,7 @@
+@@ -28,6 +28,8 @@
  
  #include <vector>
  
++#include <cstdint>
 +#include "base/unguessable_token.h"
  #include "third_party/blink/public/platform/web_common.h"
  #include "third_party/blink/public/platform/web_string.h"
  #include "third_party/blink/public/platform/web_text_input_mode.h"
-@@ -48,6 +49,12 @@ struct BLINK_PLATFORM_EXPORT WebTextInputInfo {
+@@ -48,6 +50,18 @@ struct BLINK_PLATFORM_EXPORT WebTextInputInfo {
    // Bitfield of WebTextInputFlags values.
    int flags = kWebTextInputFlagNone;
  
@@ -98,6 +108,12 @@ index 51483b9f6e..e7715f22bd 100644
 +
 +  // The local frame owning this snapshot, including same-process iframes.
 +  base::UnguessableToken focused_frame_token;
++
++  // Native press in this routed widget, and focus request/transition in the
++  // focused document. Monotonic microseconds, never DOM-provided timestamps.
++  int64_t pen_pointer_time_us = 0;
++  int64_t pen_focus_time_us = 0;
++  bool pen_pointer_hit = false;
 +
    // The value of the currently focused input field.
    WebString value;
@@ -132,7 +148,7 @@ diff --git a/third_party/blink/renderer/core/exported/web_input_method_controlle
 index 03e45538b2..bbb544e53f 100644
 --- a/third_party/blink/renderer/core/exported/web_input_method_controller_impl.cc
 +++ b/third_party/blink/renderer/core/exported/web_input_method_controller_impl.cc
-@@ -186,10 +186,11 @@ bool WebInputMethodControllerImpl::CommitText(
+@@ -186,10 +186,13 @@ bool WebInputMethodControllerImpl::CommitText(
  }
  
  WebTextInputInfo WebInputMethodControllerImpl::TextInputInfo() {
@@ -144,10 +160,71 @@ index 03e45538b2..bbb544e53f 100644
 +      ? GetInputMethodController().GetActiveEditContext()->TextInputInfo()
 +      : GetFrame()->GetInputMethodController().TextInputInfo();
 +  info.focused_frame_token = GetFrame()->GetLocalFrameToken().value();
++  info.pen_focus_time_us = GetFrame()->GetDocument()->PenKeyboardFocusTime()
++                               .since_origin().InMicroseconds();
 +  return info;
  }
  
  int WebInputMethodControllerImpl::ComputeWebTextInputNextPreviousFlags() {
+diff --git a/third_party/blink/renderer/core/frame/web_frame_widget_test.cc b/third_party/blink/renderer/core/frame/web_frame_widget_test.cc
+--- a/third_party/blink/renderer/core/frame/web_frame_widget_test.cc
++++ b/third_party/blink/renderer/core/frame/web_frame_widget_test.cc
+@@ -22,3 +22,5 @@
+ #include "third_party/blink/public/common/input/synthetic_web_input_event_builders.h"
++#include "third_party/blink/public/common/input/web_coalesced_input_event.h"
++#include "third_party/blink/public/platform/web_text_input_info.h"
+ #include "third_party/blink/public/mojom/page/widget.mojom-shared.h"
+ #include "third_party/blink/public/web/web_plugin_params.h"
+@@ -107,2 +109,49 @@
+ class WebFrameWidgetSimTest : public SimTest {};
+ 
++TEST_F(WebFrameWidgetSimTest, PenKeyboardNativeHitAndRetainedFocus) {
++  SimRequest request("https://example.com/pen-keyboard.html", "text/html");
++  LoadURL("https://example.com/pen-keyboard.html");
++  request.Complete(R"HTML(
++    <body onmousedown="event.preventDefault()">
++      <input id="editor" style="position:absolute;left:20px;top:20px;width:100px;height:30px">
++    </body>
++  )HTML");
++  Compositor().BeginFrame();
++  auto* widget = WebView().MainFrameViewWidget();
++  auto* editor = GetDocument().getElementById(AtomicString("editor"));
++  ASSERT_TRUE(editor);
++  editor->Focus();
++  const auto focused = widget->TextInputInfo();
++  ASSERT_GT(focused.node_id, 0);
++  ASSERT_GT(focused.pen_focus_time_us, 0);
++  auto send = [&](WebInputEvent::Type type, float x, float y) {
++    auto event = SyntheticWebMouseEventBuilder::Build(type, x, y, 0);
++    event.button = WebMouseEvent::Button::kLeft;
++    event.SetTimeStamp(base::TimeTicks::Now());
++    widget->HandleInputEvent(WebCoalescedInputEvent(event, ui::LatencyInfo()));
++    return event.TimeStamp().since_origin().InMicroseconds();
++  };
++  const auto inside = send(WebInputEvent::Type::kMouseDown, 30, 30);
++  auto state = widget->TextInputInfo();
++  EXPECT_EQ(state.pen_pointer_time_us, inside);
++  EXPECT_TRUE(state.pen_pointer_hit);
++  EXPECT_EQ(state.node_id, focused.node_id);
++  send(WebInputEvent::Type::kMouseUp, 30, 30);
++  const auto outside = send(WebInputEvent::Type::kMouseDown, 250, 100);
++  state = widget->TextInputInfo();
++  EXPECT_EQ(GetDocument().FocusedElement(), editor);
++  EXPECT_EQ(state.node_id, focused.node_id);
++  EXPECT_EQ(state.pen_pointer_time_us, outside);
++  EXPECT_FALSE(state.pen_pointer_hit);
++  EXPECT_EQ(state.pen_focus_time_us, focused.pen_focus_time_us);
++  send(WebInputEvent::Type::kMouseUp, 250, 100);
++  // A custom wrapper may explicitly focus the same offscreen/transparent input.
++  // That native request is distinct from merely retaining its previous focus.
++  editor->Focus();
++  const auto requested = widget->TextInputInfo();
++  EXPECT_EQ(requested.pen_pointer_time_us, outside);
++  EXPECT_FALSE(requested.pen_pointer_hit);
++  EXPECT_GE(requested.pen_focus_time_us, outside);
++  EXPECT_EQ(requested.node_id, focused.node_id);
++}
++
 diff --git a/third_party/blink/renderer/core/html/forms/html_input_element.cc b/third_party/blink/renderer/core/html/forms/html_input_element.cc
 index 8ecc9999f0..084501245b 100644
 --- a/third_party/blink/renderer/core/html/forms/html_input_element.cc
@@ -186,12 +263,15 @@ diff --git a/third_party/blink/renderer/platform/exported/web_text_input_info.cc
 index a4b10d46ec..acd3309a1b 100644
 --- a/third_party/blink/renderer/platform/exported/web_text_input_info.cc
 +++ b/third_party/blink/renderer/platform/exported/web_text_input_info.cc
-@@ -35,6 +35,8 @@ namespace blink {
+@@ -35,6 +35,11 @@ namespace blink {
  bool WebTextInputInfo::Equals(const WebTextInputInfo& other) const {
    return node_id == other.node_id && type == other.type &&
           value == other.value && flags == other.flags &&
 +         max_length == other.max_length &&
 +         focused_frame_token == other.focused_frame_token &&
++         pen_pointer_time_us == other.pen_pointer_time_us &&
++         pen_focus_time_us == other.pen_focus_time_us &&
++         pen_pointer_hit == other.pen_pointer_hit &&
           selection_start == other.selection_start &&
           selection_end == other.selection_end &&
           composition_start == other.composition_start &&
@@ -199,13 +279,16 @@ diff --git a/third_party/blink/renderer/platform/widget/widget_base.cc b/third_p
 index d560915ee8..ebe4b154ce 100644
 --- a/third_party/blink/renderer/platform/widget/widget_base.cc
 +++ b/third_party/blink/renderer/platform/widget/widget_base.cc
-@@ -1256,6 +1256,9 @@ void WidgetBase::UpdateTextInputStateInternal(bool show_virtual_keyboard,
+@@ -1256,6 +1256,12 @@ void WidgetBase::UpdateTextInputStateInternal(bool show_virtual_keyboard,
      params->mode = new_mode;
      params->action = new_info.action;
      params->flags = new_info.flags;
 +    params->max_length = new_info.max_length;
 +    if (!new_info.focused_frame_token.is_empty())
 +      params->focused_frame_token = new_info.focused_frame_token;
++    params->pen_pointer_time_us = new_info.pen_pointer_time_us;
++    params->pen_focus_time_us = new_info.pen_focus_time_us;
++    params->pen_pointer_hit = new_info.pen_pointer_hit;
      params->vk_policy = new_vk_policy;
      params->last_vk_visibility_request = last_vk_visibility_request;
      params->edit_context_control_bounds = control_bounds;
@@ -221,7 +304,7 @@ index 1c5e06505f..0d0e593f91 100644
  import "ui/base/ime/mojom/ime_types.mojom";
  import "ui/base/ime/mojom/virtual_keyboard_types.mojom";
  import "ui/gfx/geometry/mojom/geometry.mojom";
-@@ -77,5 +78,8 @@ struct TextInputState {
+@@ -77,5 +78,11 @@ struct TextInputState {
  
    // Information of ime text spans at the cursor position.
    array<ImeTextSpanInfo> ime_text_spans_info;
@@ -230,4 +313,112 @@ index 1c5e06505f..0d0e593f91 100644
 +  // HTML maxlength in UTF-16 units. Number/contenteditable have no limit.
 +  [MinVersion=1] int32 max_length = -1;
 +  [MinVersion=1] mojo_base.mojom.UnguessableToken? focused_frame_token;
++  [MinVersion=2] int64 pen_pointer_time_us = 0;
++  [MinVersion=2] int64 pen_focus_time_us = 0;
++  [MinVersion=2] bool pen_pointer_hit = false;
 +};
+diff --git a/third_party/blink/renderer/core/dom/document.h b/third_party/blink/renderer/core/dom/document.h
+--- a/third_party/blink/renderer/core/dom/document.h
++++ b/third_party/blink/renderer/core/dom/document.h
+@@ -1137,3 +1137,5 @@
+   bool SetFocusedElement(Element*, const FocusParams&);
+   void ClearFocusedElement(bool omit_blur_events = false);
+   Element* FocusedElement() const { return focused_element_.Get(); }
++  void RecordPenKeyboardFocus();
++  base::TimeTicks PenKeyboardFocusTime() const { return pen_keyboard_focus_time_; }
+@@ -2804,2 +2806,3 @@
+   Member<Element> focused_element_;
++  base::TimeTicks pen_keyboard_focus_time_;
+   Member<const FocusOptions> focus_options_;
+diff --git a/third_party/blink/renderer/core/dom/document.cc b/third_party/blink/renderer/core/dom/document.cc
+--- a/third_party/blink/renderer/core/dom/document.cc
++++ b/third_party/blink/renderer/core/dom/document.cc
+@@ -5812,3 +5812,9 @@
++void Document::RecordPenKeyboardFocus() {
++  pen_keyboard_focus_time_ = base::TimeTicks::Now();
++  if (View())
++    View()->ScheduleAnimation();
++}
++
+ bool Document::SetFocusedElement(Element* new_focused_element,
+                                  const FocusParams& params) {
+   DCHECK(!lifecycle_.InDetach());
+@@ -5933,3 +5939,4 @@ bool Document::SetFocusedElement(Element* new_focused_element,
+     focused_element_ = new_focused_element;
++    RecordPenKeyboardFocus();
+     focus_options_ = params.options;
+     SetSequentialFocusNavigationStartingPoint(focused_element_.Get());
+diff --git a/third_party/blink/renderer/core/dom/element.cc b/third_party/blink/renderer/core/dom/element.cc
+--- a/third_party/blink/renderer/core/dom/element.cc
++++ b/third_party/blink/renderer/core/dom/element.cc
+@@ -8277,3 +8277,5 @@ void Element::Focus(const FocusParams& params) {
+   if (GetDocument().FocusedElement() == this) {
++    // A wrapper can explicitly re-focus its already-focused invisible editor.
++    GetDocument().RecordPenKeyboardFocus();
+     return;
+   }
+diff --git a/third_party/blink/renderer/core/frame/web_frame_widget_impl.h b/third_party/blink/renderer/core/frame/web_frame_widget_impl.h
+--- a/third_party/blink/renderer/core/frame/web_frame_widget_impl.h
++++ b/third_party/blink/renderer/core/frame/web_frame_widget_impl.h
+@@ -1163,3 +1163,8 @@
+   // If set, the (plugin) element which has mouse capture.
+   Member<HTMLPlugInElement> mouse_capture_element_;
+ 
++  // Native press evidence; IDs avoid retaining nodes across document teardown.
++  int64_t pen_pointer_time_us_ = 0;
++  int pen_pointer_hit_node_id_ = 0;
++  base::UnguessableToken pen_pointer_hit_frame_token_;
++
+diff --git a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc b/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
+--- a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
++++ b/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
+@@ -47,3 +47,4 @@
+ #include "base/types/optional_ref.h"
++#include "third_party/blink/public/common/input/web_pointer_event.h"
+ #include "build/build_config.h"
+ #include "cc/animation/animation_host.h"
+@@ -3197,6 +3198,32 @@ WebInputEventResult WebFrameWidgetImpl::HandleInputEvent(
+ 
++  if (input_event.GetType() == WebInputEvent::Type::kPointerDown ||
++      input_event.GetType() == WebInputEvent::Type::kMouseDown) {
++    const gfx::PointF point = input_event.GetType() == WebInputEvent::Type::kPointerDown
++        ? static_cast<const WebPointerEvent&>(input_event)
++              .WebPointerEventInRootFrame().PositionInWidget()
++        : static_cast<const WebMouseEvent&>(input_event).PositionInRootFrame();
++    pen_pointer_time_us_ = input_event.TimeStamp().since_origin().InMicroseconds();
++    pen_pointer_hit_node_id_ = 0;
++    pen_pointer_hit_frame_token_ = {};
++    // The browser has already routed OOPIF events to this local root. Blink's
++    // native hit test handles local iframe transforms and UA/author shadow DOM.
++    HitTestLocation location(
++        LocalRootImpl()->GetFrameView()->ConvertFromRootFrame(point));
++    auto hit = LocalRootImpl()->GetFrame()->GetEventHandler()
++                   .HitTestResultAtLocation(location);
++    auto* node = hit.InnerNode();
++    auto* focused = node ? node->GetDocument().FocusedElement() : nullptr;
++    if (!hit.GetScrollbar() && focused &&
++        focused->IsShadowIncludingInclusiveAncestorOf(*node)) {
++      pen_pointer_hit_node_id_ = focused->GetDomNodeId();
++      if (auto* frame = focused->GetDocument().GetFrame())
++        pen_pointer_hit_frame_token_ = frame->GetLocalFrameToken().value();
++    }
++    LocalRootImpl()->GetFrameView()->ScheduleAnimation();
++  }
++
+   // FIXME: This should take in the intended frame, not the local frame
+   // root.
+   return WidgetEventHandler::HandleInputEvent(coalesced_event,
+                                               LocalRootImpl()->GetFrame());
+ }
+@@ -3820,6 +3847,10 @@
+ WebTextInputInfo WebFrameWidgetImpl::TextInputInfo() {
+   WebInputMethodController* controller = GetActiveWebInputMethodController();
+   if (!controller)
+     return WebTextInputInfo();
+-  return controller->TextInputInfo();
++  WebTextInputInfo info = controller->TextInputInfo();
++  info.pen_pointer_time_us = pen_pointer_time_us_;
++  info.pen_pointer_hit = info.node_id > 0 && info.node_id == pen_pointer_hit_node_id_ &&
++      info.focused_frame_token == pen_pointer_hit_frame_token_;
++  return info;
+ }

@@ -74,7 +74,7 @@ NativeKeyboard::~NativeKeyboard() {
 void NativeKeyboard::OnFocus() {}
 void NativeKeyboard::OnBlur() {
   // The external MiniApp IME may hide the host; that is not a cancellation.
-  activation_timer_.Stop();
+  CancelTap();
   if (local_open_ && local_view_) {
     activation_contacts_.clear();
     local_view_->CancelHeldKeys();
@@ -95,6 +95,7 @@ void NativeKeyboard::OnTextInputStateChanged(const ui::TextInputClient*) {
 }
 void NativeKeyboard::SetWebInputBlocked(bool blocked) {
   web_input_blocked_ = blocked;
+  if (blocked) CancelTap();
   if (blocked && !id_.empty() && !address_target_ && !editor_target_) Finish("cancelled", "native_panel_opened");
 }
 void NativeKeyboard::RegisterEditor(views::Textfield* field, std::string kind,
@@ -110,9 +111,11 @@ void NativeKeyboard::ClearEditor() {
   editor_confirm_.Reset();
   editor_kind_.clear();
 }
-void NativeKeyboard::Activate(gfx::Point point) {
+void NativeKeyboard::Activate(gfx::Point point, base::TimeTicks event_time) {
   if (!id_.empty()) return;
   activated_ = base::TimeTicks::Now();
+  activation_started_ = activated_;
+  activation_event_time_us_ = event_time.since_origin().InMicroseconds();
   activation_point_ = point + widget_->GetWindowBoundsInScreen().OffsetFromOrigin();
   ++activation_;
   activation_pending_ = true;
@@ -154,7 +157,7 @@ void NativeKeyboard::OnTouchEvent(ui::TouchEvent* event) {
   }
   if (event->type() == ui::EventType::kTouchPressed) {
     activation_contacts_.insert(id);
-    if (activation_contacts_.size() == 1) Activate(event->root_location()); else CancelTap();
+    if (activation_contacts_.size() == 1) Activate(event->root_location(), event->time_stamp()); else CancelTap();
   } else if (event->type() == ui::EventType::kTouchMoved) {
     const gfx::Point point = event->root_location() + widget_->GetWindowBoundsInScreen().OffsetFromOrigin();
     if ((point - activation_point_).LengthSquared() > 64) CancelTap();
@@ -168,7 +171,7 @@ void NativeKeyboard::OnTouchEvent(ui::TouchEvent* event) {
 void NativeKeyboard::OnMouseEvent(ui::MouseEvent* event) {
   if (local_open_) return;
   if (event->flags() & ui::EF_IS_SYNTHESIZED) return;
-  if (event->type() == ui::EventType::kMousePressed) Activate(event->root_location());
+  if (event->type() == ui::EventType::kMousePressed) Activate(event->root_location(), event->time_stamp());
   else if (event->type() == ui::EventType::kMouseReleased) CompleteTap();
   else if (event->type() == ui::EventType::kMouseDragged) {
     const gfx::Point point = event->root_location() + widget_->GetWindowBoundsInScreen().OffsetFromOrigin();
@@ -180,6 +183,7 @@ void NativeKeyboard::OnFocusChangedInPage(const content::FocusedNodeDetails&) {
   TryOpen();
 }
 void NativeKeyboard::DidStartNavigation(content::NavigationHandle* navigation) {
+  if (!navigation->IsSameDocument()) CancelTap();
   auto* frame = content::RenderFrameHost::FromID(frame_);
   if (!id_.empty() && !address_target_ && !editor_target_ &&
       (!navigation->IsSameDocument() || local_handoff_) &&
@@ -188,6 +192,7 @@ void NativeKeyboard::DidStartNavigation(content::NavigationHandle* navigation) {
     Finish("superseded", "navigation");
 }
 void NativeKeyboard::RenderFrameDeleted(content::RenderFrameHost* frame) {
+  CancelTap();
   if (!id_.empty() && !address_target_ && !editor_target_ && frame->GetGlobalId() == frame_)
     Finish("superseded", "frame_deleted");
 }
@@ -214,6 +219,15 @@ void NativeKeyboard::TryOpen() {
   if (!address_target_ && !editor_target_) {
     auto constraint = content::GetPenTextInputConstraint(web_contents());
     if (!constraint || constraint->frame != frame->GetGlobalId()) return;
+    // The focused node alone is not tap evidence: a page can retain its old
+    // input focus after an unrelated, prevented touch. Require the same native
+    // press in its routed widget, then a native hit or a fresh focus request.
+    if (activation_event_time_us_ <= 0 ||
+        constraint->pointer_time_us != activation_event_time_us_) return;
+    const bool focused_after_press = constraint->focus_time_us >=
+        activation_started_.since_origin().InMicroseconds() &&
+        constraint->focus_time_us <= base::TimeTicks::Now().since_origin().InMicroseconds();
+    if (!constraint->pointer_hit && !focused_after_press) return;
     web_node_id_ = constraint->node_id;
   }
   target_ = client->AsWeakPtr();

@@ -65,7 +65,7 @@ class NativeKeyboard final : public ui::InputMethodObserver,
   void RenderFrameDeleted(content::RenderFrameHost*) override;
   void PrimaryMainFrameRenderProcessGone(base::TerminationStatus) override;
  private:
-  void Activate(gfx::Point point);
+  void Activate(gfx::Point point, base::TimeTicks event_time);
   void CompleteTap();
   void CancelTap();
   void TryOpen();
@@ -123,6 +123,8 @@ class NativeKeyboard final : public ui::InputMethodObserver,
   std::optional<KeyboardQueue::Edit> applying_;
   std::u16string expected_;
   base::TimeTicks activated_;
+  base::TimeTicks activation_started_;
+  int64_t activation_event_time_us_ = 0;
   base::TimeTicks expires_;
   base::TimeTicks verify_deadline_;
   base::TimeTicks verified_since_;

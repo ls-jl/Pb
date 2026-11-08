@@ -1,7 +1,9 @@
-"""Exercise full production contact/blur methods with explicit boundary fakes.
+"""Exercise production contact, retirement and TryOpen with boundary fakes.
 
-This host-only ASan/UBSan fixture does not simulate Views event routing, actual
-key repeats, the Chromium ABI, engine binaries, or device input delivery.
+Native IME/Views effects and the received input-state snapshot are fakes. This
+does not simulate renderer hit testing, OOPIF routing, Chromium ABI, engine
+binaries, actual key repeats, or device delivery. The patch also contains a
+Blink SimTest for the real native producer; neither test certifies devices.
 """
 
 import os
@@ -12,7 +14,9 @@ import subprocess
 import tempfile
 
 
-METHODS = ("OnTouchEvent", "OnBlur", "Activate", "CompleteTap", "CancelTap")
+METHODS = ("OnTouchEvent", "OnMouseEvent", "OnBlur", "Activate", "CompleteTap", "CancelTap",
+           "TryOpen", "DidStartNavigation", "RenderFrameDeleted",
+           "PrimaryMainFrameRenderProcessGone")
 
 
 def block_end(source, opening):
@@ -32,6 +36,10 @@ def block_end(source, opening):
 
 def extract_methods(source):
     methods = []
+    for name in ("Editable", "Numeric"):
+        start = source.index("bool " + name + "(")
+        opening = source.index("{", start)
+        methods.append(source[start:block_end(source, opening)])
     for name in METHODS:
         matches = list(re.finditer(r"^void NativeKeyboard::" + name + r"\(",
                                    source, re.MULTILINE))
@@ -39,7 +47,11 @@ def extract_methods(source):
             raise ValueError(f"Expected one production {name}, got {len(matches)}")
         start = matches[0].start()
         opening = source.index("{", start)
-        methods.append(source[start:block_end(source, opening)])
+        body = source[start:block_end(source, opening)]
+        if name == "TryOpen":
+            # Keep the old contact tests' attempt counter around the actual body.
+            body = body.replace("void NativeKeyboard::TryOpen()", "void NativeKeyboard::TryOpenActual()", 1)
+        methods.append(body)
     return "\n\n".join(methods) + "\n"
 
 
@@ -63,8 +75,8 @@ def main():
                                 ASAN_OPTIONS="detect_leaks=1:halt_on_error=1",
                                 UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1"))
     print("Full production methods: " + ", ".join(METHODS))
-    print("Fake boundaries: Views blocking/held-key sink, touch events, widget "
-          "geometry, clock and activation timer; no engine/device certification")
+    print("Fake boundaries: IME/Views/backend effects, received input-state snapshot, "
+          "events, geometry, clock and timers; no engine/device certification")
 
 
 if __name__ == "__main__":
