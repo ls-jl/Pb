@@ -159,7 +159,8 @@ if gpu_test:
         while True: time.sleep(.02)
     sys.exit(91)
 if n == 1:
-    assert json.loads((var/'browser.previous-run.json').read_text())['receipt']=='', 'First generation archived before starting'
+    if os.environ.get('NATIVE_EVIDENCE_FIRST_GENERATION') == '1':
+        assert json.loads((var/'browser.previous-run.json').read_text())['receipt']=='', 'First generation archived before starting'
     (var/'browser-exit.json').write_text(' {"reason":"controlled_restart", "code":73, "original":"first"}\\n')
     (var/'browser-exit.json').chmod(0o600)
     (var/'gpu-mode').write_text('off'); (var/'gpu-mode').chmod(0o600)
@@ -198,7 +199,7 @@ sys.exit(74)
     env.pop('CHROMIUM_AUDIO_BUFFER_FRAMES',None)
     env.pop('CHROMIUM_AUDIO_MIXER',None)
     env.pop('CHROMIUM_GPU_STARTUP_OVERRIDE',None)
-    result = subprocess.run([str(binary), navigation], env=env, text=True, capture_output=True, timeout=20)
+    result = subprocess.run([str(binary), navigation], env=dict(env, NATIVE_EVIDENCE_FIRST_GENERATION='1'), text=True, capture_output=True, timeout=20)
     assert result.returncode == 74, (result.returncode, result.stderr)
     observed = [json.loads(line) for line in (var / 'observed').read_text().splitlines()]
     assert len(observed) == 3 and len({item['parent'] for item in observed}) == 1

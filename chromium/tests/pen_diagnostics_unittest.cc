@@ -51,7 +51,10 @@ ServerIssue Problem(std::string reason = "multiple_amr") {
 std::string Hex(const std::string& value) {
   const char digits[] = "0123456789abcdef";
   std::string out;
-  for (unsigned char c : value) { out += digits[c >> 4]; out += digits[c & 15]; }
+  for (char character : value) {
+    const auto c = static_cast<unsigned char>(character);
+    out += digits[c >> 4]; out += digits[c & 15];
+  }
   return out;
 }
 std::string Bundle(const std::string& receipt, const std::string& app,
@@ -145,7 +148,7 @@ TEST_F(DiagnosticsTest, PreviousReceiptDedupSurvivesSuccessClearAndConsentEpochC
   Enable();
   DeviceReportOptions options;
   options.trigger = DeviceReportTrigger::kAutomatic;
-  options.previous_receipt = std::string(64, 'a');
+  options.previous_receipt = std::string(64, 'A');
   ASSERT_EQ(DiagnosticsEnqueueResult::kQueued, Enqueue(Device(), options));
   ASSERT_TRUE(queue_->Success(id_, now_));
   ASSERT_TRUE(queue_->ClearPending(now_));
@@ -345,6 +348,7 @@ TEST_F(DiagnosticsTest, AutomaticReceiptSelectionRejectsControlledAndUnreceipted
     ASSERT_EQ(0, chmod(file.value().c_str(), 0600));
     std::string key;
     EXPECT_EQ(code == 2 || code == 139, ReadPreviousFailure(logs, &key));
+    if (code == 2 || code == 139) EXPECT_EQ(64u, key.size());
   }
   for (bool presented : {false, true}) {
     const auto raw = std::string("{\"reason\":\"start_failed\",\"code\":0,\"everReady\":") +

@@ -31,6 +31,7 @@
 #include "base/strings/string_util.h"
 #include "base/threading/thread_restrictions.h"
 #include "base/uuid.h"
+#include "crypto/hash.h"
 #include "third_party/zlib/google/compression_utils.h"
 #include "third_party/zlib/zlib.h"
 
@@ -76,6 +77,11 @@ std::string Hash(std::string_view data) {
 }
 bool ValidHash(std::string_view s) {
   return s.size() == 40 && std::all_of(s.begin(), s.end(), [](char c) {
+    return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F');
+  });
+}
+bool ValidReceiptHash(std::string_view s) {
+  return s.size() == 64 && std::all_of(s.begin(), s.end(), [](char c) {
     return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F');
   });
 }
@@ -938,7 +944,7 @@ bool ReadPreviousFailure(const base::FilePath& log_directory, std::string* recei
       (*code >= 71 && *code <= 75) || *code == 124 || *code == 143 || !session ||
       session->size() != 32 || session->find_first_not_of("0123456789abcdef") != std::string::npos) return false;
   if (!Recent(previous.time, Seconds(base::Time::Now()), kLifetime)) return false;
-  *receipt_key = Hash(previous.receipt);
+  *receipt_key = base::HexEncode(crypto::hash::Sha256(previous.receipt));
   return true;
 }
 
@@ -1054,7 +1060,8 @@ bool DiagnosticsQueue::Load(base::Time now, base::DictValue* state, DiagnosticsC
       const auto& d = item.GetDict();
       auto t = d.FindDouble("time");
       const auto* hash = d.FindString("fingerprint");
-      if (!t || !ValidTime(*t) || !hash || !ValidHash(*hash)) return false;
+      if (!t || !ValidTime(*t) || !hash ||
+          !(std::string_view(key) == "previous_receipts" ? ValidReceiptHash(*hash) : ValidHash(*hash))) return false;
     }
     // On clock rollback, retain future entries (fail closed for throttling).
     list->EraseIf([&](const base::Value& v) {
@@ -1131,7 +1138,7 @@ DiagnosticsEnqueueResult DiagnosticsQueue::EnqueueDevice(
   auto report = BuildDeviceReport(snapshot, options, now);
   if (options.trigger == DeviceReportTrigger::kAutomatic) {
     if (!options.previous_receipt.empty()) {
-      if (!ValidHash(options.previous_receipt)) return DiagnosticsEnqueueResult::kInvalid;
+      if (!ValidReceiptHash(options.previous_receipt)) return DiagnosticsEnqueueResult::kInvalid;
       auto* receipts = state.FindList("previous_receipts");
       if (Seen(*receipts, options.previous_receipt, Seconds(now), kLifetime))
         return DiagnosticsEnqueueResult::kThrottled;

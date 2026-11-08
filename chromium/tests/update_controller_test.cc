@@ -745,12 +745,13 @@ void DiagnosticsNotificationTeardown(bool automatic, bool destroy) {
   Harness h; h.Ready(); h.Token(); ConfigureDeviceDiagnostics(h);
   if (!automatic) { h.controller->BrowserReady(); h.Pump(); }
   unsigned callbacks = 0;
-  h.on_changed = base::BindRepeating([&] {
-    if (!h.controller || !h.controller->diagnostics().busy) return;
-    ++callbacks;
-    if (destroy) h.controller.reset();
-    else h.controller->Shutdown();
-  });
+  h.on_changed = base::BindRepeating([](Harness* target, bool destroy,
+      unsigned* callbacks) {
+    if (!target->controller || !target->controller->diagnostics().busy) return;
+    ++*callbacks;
+    if (destroy) target->controller.reset();
+    else target->controller->Shutdown();
+  }, base::Unretained(&h), destroy, base::Unretained(&callbacks));
   if (automatic) h.controller->BrowserReady();
   else h.controller->SendDiagnostics();
   h.Pump();
