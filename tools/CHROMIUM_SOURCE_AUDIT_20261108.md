@@ -1,5 +1,10 @@
 # Core production audit: 2026-11-08
 
+Source-repair follow-up: see [implementation ledger](CHROMIUM_AUDIT_REPAIR_STATUS_20261108.md)
+and [source reconciliation](CHROMIUM_SOURCE_RECONCILIATION_20261108.md). The
+findings below describe the pre-repair audit; later edits have not yet been
+tested, built or hardware-accepted.
+
 ## Scope and boundaries
 
 Reviewed the current working tree on `dev` after `b50c70d`, not a clean checkout
