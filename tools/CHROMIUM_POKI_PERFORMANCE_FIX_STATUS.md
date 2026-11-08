@@ -4,6 +4,20 @@
 
 - Updated2026-11-08: `dev`, Y02 only. Ordinary g13 remains default/rollback;
   native-policy g29 is diagnostic-only. No release, merge or push is authorized.
+- Latest host-only ramp-route candidate is committed as `e866e09`, with bounded
+  decision evidence in `d031d70`. Targeted Poki tests pass112 cases. Replay of
+  retained game02 failed scenes changes exactly one previously identified
+  premature lane departure; this is test-controller work, not an engine fix.
+- New g13 `game03` attempts lasted27.381s,36.495s and28.543s of admitted active
+  play; none completed60s. All three route-evidence files contain zero candidate
+  branch observations, so these runs do not validate its ramp jump or landing.
+  Do not compare their durations as a performance gain or mix game02's valid
+  g29 minute into the new-policy cohort. No g29 game03 run has occurred.
+- g13 game03 restored ordinary g13 and preserved user data. Owned cleanup
+  completed, kernel-log continuity held, no new kernel faults or taint changes
+  were recorded, and Y02 returned to sleep. Private evidence:
+  `poki-bound-phase-20261108/g13-game03/trial-result.json`, SHA256
+  `cb58b53cbd8588f95975ccfff4698a49e84d0eb394cc70d5eb09584514b9d675`.
 - Latest continuous `game02` has **one valid g29 window and zero valid g13
   windows**. Independently replayed g29 result:60.011s,26.478 game updates/s,
   26.481 KMS completions/s, KMS P95=67.208ms. No matched pair, three-round
