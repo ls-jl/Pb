@@ -1,5 +1,10 @@
 # Audit repair implementation: 2026-11-08
 
+Follow-up: the user subsequently authorized tests and required parent-only
+failure repair. See [test execution and fixes](CHROMIUM_AUDIT_REPAIR_TESTS_20261108.md)
+for the current result. The no-test statements and pending markers below record
+the original implementation batch, not the later authorized testing batch.
+
 ## User boundary
 
 Three explicitly requested workers implement issues1/2/3 first. Only after all
@@ -13,7 +18,7 @@ ADB/device trials. Regression code may be authored/read but is unexecuted.
 Static source/diff/API inspection and Git source-inventory reconciliation are
 not test acceptance. Never attach an older binary's results to these repairs.
 
-## Implementation ledger
+## Initial Implementation Ledger
 
 | Issue | Owner | Source state | Commit / boundary |
 | --- | --- | --- | --- |
