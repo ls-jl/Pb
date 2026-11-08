@@ -2680,3 +2680,84 @@ faults. Independent census confirms no owned browser/Weston/supervisor/GPU
 owner, no forwarding, no browser GPU/heap modules and backlight4. Y07/Orange
 were not operated. All new source changes are committed on dev; no merge,
 push, release or default-policy promotion. Goal remains active.
+
+## Low-Rate CPU Attribution And A Controller Handoff Defect
+
+`0ba8e97` adds explicit10ms CPU sampling with anonymized frames; `2fecb7b`
+keeps unresolved/program frames and unclassified script language separate from
+Wasm/WebGL/physics hints. The original retained observer function is bound by
+Runtime.getProperties FunctionLocation ScriptID, without enabling Debugger or
+fetching source. Observer ancestry includes calls into helpers, rather than
+charging them to the game solely because the leaf belongs to another script.
+
+The first Y02 CPU capture was rejected at script-ID parsing and restored the
+ordinary package; it has no accepted profile. The fixed V8 inspector exports
+CpuProfileNode::GetScriptId with signed String16::fromInteger.
+`75a50f0` accepts that canonical int32 representation, keeps nonpositive IDs
+unresolved and accepts exact integral protocol-double clock values. It does
+not coerce arbitrary strings or guess missing metadata. `0afcdd2` explicitly
+reports unobserved initialization/tail intervals without weighting the first
+sample as their execution time. Eight focused tests cover these paths, graph
+ownership, privacy, cancellation, clock bounds and stop failures.
+
+### Actual g29-cpu02 Evidence
+
+The requested20s capture spans24.413s in the returned profile. Its native
+Profiler.start bracket is3844.24ms and first-sample offset3671.78ms; these are
+diagnostic initialization/missing-stack evidence, not normal-browser timing
+or exclusive Profiler CPU. The largest later sample interval is62.593ms and
+the unobserved tail10.674ms. Native/profile clock uncertainty is711.98ms, too
+wide for precise short-frame attribution.
+
+The1645 retained sample points comprise1043 unclassified script,213 unresolved
+program,97 unresolved frame,111 GC,25 observer-chain,96 Wasm URL-hint chain,
+39 WebGL API-name-hint chain and21 idle points. Counts are not exclusive CPU
+percentages, names/URLs are not retained, and hints do not prove an API binding.
+In the largest trace-covered KMS interval after Profiler.start returns
+(1830.59ms),113 points are certain under the clock bounds:96 unclassified
+script,14 GC,2 unresolved program and1 WebGL hint. The observer is not a
+dominant captured stack there; absence between sample points is not proved.
+Do not interpret unclassified script as necessarily game JavaScript or call
+unresolved_program GPU/native time.
+
+The45s actual-game attempt has26.2524s admitted activity and cannot meet the60s
+gate. All17 issued physical gestures match ordered trusted-canvas contacts,
+with final MOVE equal to UP within1px and no invalid/overflow/remaining contact.
+Private `g29-cpu02/correlated-cpu-report.json` SHA256 is
+`e5394ea2f9767db805ccd0e49f38ab231c808b4c66463a810fd2748c159f6175`.
+Its frozen inputs, session, Renderer owner, cleanup and raw-retention exclusions
+are checked; performance/promotion remain false.
+
+### Rejected Stop/Reenter Warm-Up Protocol
+
+`g29-warm01` uses the same qualified g29 native-policy package, no profiler,
+V8 trace or continuous proc observer. The45s real-play pre-run stops while the
+game remains active. Its post-run PSS sample takes1.178s; the first formal
+controller prologue then synchronously samples another1.155s before steering.
+Its first observed hazard is only1.525 world units away. The attempt collides
+after0.708s without starting a formal window; two later attempts admit only
+0.8135s and2.399s. No result is accepted. Missing first-window memory is not
+evidence that an owner PID changed. The protocol is retired, not repeated or
+used to compare drivers. Its trial-result SHA256 is
+`8e8e2d9b9e68c04011f1421e6d8d91f7cfb1ca0b80aeaf62d46256673e1ca6e3`.
+
+For future private actors, the redundant synchronous pre-control PSS walk is
+removed: it was not used by the formal gate, which already obtains fresh
+before/after samples through ActiveMemoryEdge while guidance continues.
+The top-level non-edge field is now explicitly null. Old PREFIX_MEMORY/idle
+snapshot substitution and its dead pre-start sampling are removed, so every
+resource request is live. Two tests execute the actual actor sampler/check
+its prologue; the six real edge/clock/latch tests still pass. A source-tested
+immutable-session native stats reader replaces repeated endpoint discovery
+with one bounded read; counters/session mismatch fail without retry/fallback.
+Its two tests pass. Input guards and formal freshness/phase gates are unchanged.
+This is a measurement/controller correction, not a shipped browser speedup.
+
+The next continuous game02 cohort uses those changes, no split warm-up or
+profiling, and must not be compared with old observer timings as if the
+protocol were identical. Reacquire both sides of any claimed game gain.
+Final source results here are107 Poki tests and23 performance checks; no full
+release matrix. CPU01, CPU02 and warm01 each preserved original data, restored
+ordinary g13 and returned owned resources without a new kernel/GPU fault.
+Only Y02 was operated. The game02 hardware outcome is recorded separately.
+No engine/platform rebuild, new AMR, main merge, push or release. Goal active.
