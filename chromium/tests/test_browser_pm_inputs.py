@@ -76,6 +76,15 @@ class BrowserPMTests(unittest.TestCase):
     def candidate(self):
         return pm.candidate(self.build, self.stock, project=self.project)
 
+    def test_actor_closure_is_exact_and_supervisor_heap_headers_stay_bound(self):
+        self.assertEqual(pm._closure(self.project, (pm.SOURCES[0],)), set(pm.SOURCES[:-2]))
+        heap = 'chromium/runtime/pen-system-heap-profile.h'
+        self.assertNotIn(heap, pm.SOURCES)
+        binding = pm.binding_inputs(self.project)
+        self.assertEqual(binding[heap], pm.sha(self.project / heap))
+        self.assertEqual(binding['chromium/runtime/pen-mali-profile.h'],
+            pm.sha(self.project / 'chromium/runtime/pen-mali-profile.h'))
+
     def manifest(self):
         return dict(kind='private_experimental_runtime', release_accepted=False,
             engine='pen_browser', distribution_variant='gpu-private',

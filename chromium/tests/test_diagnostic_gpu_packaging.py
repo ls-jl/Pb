@@ -7,6 +7,7 @@ import runpy
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -120,11 +121,12 @@ class DiagnosticPackagingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary);manifest=self.manifest()
             (root/'runtime-manifest.json').write_text(json.dumps(manifest))
-            for flags,selected in (([],False),(['--diagnostic-gpu'],True)):
+            for flags,selected,experiment in (([],False,False),(['--diagnostic-gpu'],True,False),
+                    (['--mali-experiment'],False,True),(['--diagnostic-gpu','--mali-experiment'],True,True)):
                 with self.subTest(flags=flags),patch.object(sys,'argv',[str(source),str(root),'--read-only',*flags]), \
                      patch('runtime_policy.verify_distribution',side_effect=ValidationBoundary) as verify:
                     with self.assertRaises(ValidationBoundary):runpy.run_path(str(source),run_name='__main__')
-                    verify.assert_called_once_with(root,manifest,diagnostic_gpu=selected)
+                    verify.assert_called_once_with(root,manifest,diagnostic_gpu=selected,mali_experiment=experiment)
 
     def test_assembly_opt_in_requires_exact_owned_cohort_before_build_or_lock(self):
         source = PROJECT/'chromium/assemble_runtime.py'
@@ -155,16 +157,19 @@ class DiagnosticPackagingTests(unittest.TestCase):
         tree=ast.parse(source.read_text())
         callbacks=[node for node in tree.body if isinstance(node,ast.FunctionDef) and node.name=='verify_read_only']
         self.assertEqual(len(callbacks),1)
-        for owner in (None,self.manifest()['diagnostic_gpu_owner']):
-            namespace=dict(sys=sys,subprocess=subprocess,project=PROJECT,diagnostic_owner_inputs=owner)
+        for owner,experiment in ((None,False),(None,True),
+                (self.manifest()['diagnostic_gpu_owner'],False),(self.manifest()['diagnostic_gpu_owner'],True)):
+            namespace=dict(sys=sys,subprocess=subprocess,project=PROJECT,diagnostic_owner_inputs=owner,
+                args=SimpleNamespace(mali_experiment=experiment))
             exec(compile(ast.Module(body=callbacks,type_ignores=[]),str(source),'exec'),namespace)
-            with self.subTest(diagnostic=bool(owner)),patch.object(subprocess,'run') as verify:
+            with self.subTest(diagnostic=bool(owner),experiment=experiment),patch.object(subprocess,'run') as verify:
                 for path in ('/stage/owned.staging','/cache/pen-test'):
                     namespace['verify_read_only'](Path(path))
                 self.assertEqual(verify.call_count,2)
                 for call,path in zip(verify.call_args_list,('/stage/owned.staging','/cache/pen-test')):
                     self.assertEqual(call.args[0],[sys.executable,str(PROJECT/'chromium/verify_runtime.py'),
-                        path,'--read-only',*(['--diagnostic-gpu'] if owner else [])])
+                        path,'--read-only',*(['--diagnostic-gpu'] if owner else []),
+                        *(['--mali-experiment'] if experiment else [])])
                     self.assertTrue(call.kwargs['check'])
 
 

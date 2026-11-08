@@ -37,15 +37,12 @@ def build_pm_actor(output,project=None):
     output=Path(output).resolve(strict=True)
     sys.path.insert(0,str(project/'chromium'))
     from sdk_config import SDKConfig
-    from browser_pm_inputs import actor_command
+    from browser_pm_inputs import SOURCES, actor_command
     config=SDKConfig()
     assert output.is_relative_to(config.work) and output.is_dir()
     assert shutil.disk_usage(output).free>=20*1024**3+16*1024**2, 'Preserve20GiB build reserve'
     compiler=config.clangxx
-    sources=[(Path(__file__).parent/name).resolve() for name in ('pm_device_test.cc','pm_device_transaction.h',
-        'rtc_alarm_transaction.h','rtc_alarm_linux.h','pm_deep_transaction.h','gpu_bound_identity.h',
-        'pm_browser_binding.h','../runtime/pen-gpu-stock-profile.h','../shared/pen-process-stamp.h')]
-    sources += [Path(__file__).resolve(),project/'scripts/verify_elf_abi.mjs']
+    sources=[project/name for name in SOURCES]
     inputs={str(path):sha(path) for path in sources}
     binary=output/'pm-device-test'
     assert not binary.exists() and not binary.is_symlink()

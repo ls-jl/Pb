@@ -117,6 +117,7 @@ def synthetic_gpu_helpers(runtime, entries, project):
         entries['assets/browser-runtime/' + target] = data
         record['outputs'][target] = inputs.sha(data)
     payload = {'gpu/mali/lib/libmali.so.1': driver,
+        mali.PROFILE_MARKER: (mali.PROFILE + '\n').encode(),
         mali.HELPER_RECEIPT: mali._receipt_bytes(record),
         'share/licenses/mali/source.json': source_path.read_bytes(),
         'share/licenses/mali/WRAPPERS-LICENSE.txt': inputs.read(project, 'LICENSE')}
@@ -127,8 +128,10 @@ def synthetic_gpu_helpers(runtime, entries, project):
         source=pinned, helper_build=record, files={name:inputs.sha(data) for name, data in payload.items()},
         kernel_modules_covered=False, whole_runtime_release_accepted=False)
     report['files'].update(record['outputs'])
-    runtime.update(gpu_stage_inputs=copy.deepcopy(report), mali_redistribution=copy.deepcopy(report))
-    runtime.setdefault('launcher_inputs', {})['gpu_stage_inputs'] = copy.deepcopy(report)
+    runtime.update(gpu_stage_inputs=copy.deepcopy(report), mali_redistribution=copy.deepcopy(report),
+        mali_driver_profile=mali.PROFILE)
+    runtime.setdefault('launcher_inputs', {}).update(gpu_stage_inputs=copy.deepcopy(report),
+        mali_driver_profile=mali.PROFILE)
 
 
 def synthetic_build(runtime, entries, project):

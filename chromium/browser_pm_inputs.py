@@ -22,7 +22,7 @@ SOURCES = tuple('chromium/tests/'+name for name in (
     'pm_device_test.cc', 'pm_device_transaction.h', 'rtc_alarm_transaction.h',
     'rtc_alarm_linux.h', 'pm_deep_transaction.h', 'gpu_bound_identity.h',
     'pm_browser_binding.h')) + (
-    'chromium/runtime/pen-gpu-stock-profile.h', 'chromium/runtime/pen-system-heap-profile.h', 'chromium/shared/pen-process-stamp.h',
+    'chromium/runtime/pen-gpu-stock-profile.h', 'chromium/shared/pen-process-stamp.h',
     'chromium/tests/native_gpu_owner_trial.py', 'scripts/verify_elf_abi.mjs')
 ADMISSION_SOURCES = ('chromium/browser_pm_inputs.py', 'chromium/assemble_runtime.py',
     'chromium/runtime_policy.py', 'chromium/verify_runtime.py', 'chromium/build_miniapp.py',
