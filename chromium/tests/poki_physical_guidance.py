@@ -175,7 +175,9 @@ class PhysicalAdvanceCalibration:
         return value if math.isfinite(value) else None
 
 
-def decision(scene, *, required_lateral_advance=None, required_down_advance=None):
+def decision(scene, *, required_lateral_advance=None, required_down_advance=None,on_route=None):
+    if on_route is not None and not callable(on_route):
+        raise ValueError('Invalid route evidence callback')
     r = scene['runner']
     x, feet, z = (r['p'][axis] for axis in ('x', 'y', 'z'))
     speed = r['speed']
@@ -380,8 +382,12 @@ def decision(scene, *, required_lateral_advance=None, required_down_advance=None
             if supported_far<=max(14,speed*1.2,alternate+3) or any(
                     h is not nearest and h['near']<supported_far for h in current):
                 continue
-            return ('up','ramp_approach_jump:'+nearest['name'],nearest['near']) if \
+            action=('up','ramp_approach_jump:'+nearest['name'],nearest['near']) if \
                 nearest['near']<=max(5,nearest['closing']*.65) else None
+            if on_route is not None:
+                on_route(dict(kind='ramp_approach',frame=scene.get('frame'),car_near=nearest['near'],
+                    supported_far=supported_far,alternate_far=alternate,action='up' if action else 'hold'))
+            return action
     if candidates:
         if not urgent:return None
         _, lane = max(candidates)

@@ -61,5 +61,16 @@ class RampApproachTests(unittest.TestCase):
         value=approach();value['collisions'].pop()
         self.assertEqual(decision(value)[0],'left')
 
+    def test_optional_host_evidence_does_not_change_the_scene_or_the_selected_action(self):
+        value=approach();value['frame']=100;original=copy.deepcopy(value);notes=[]
+        self.assertIsNone(decision(value,on_route=notes.append))
+        self.assertEqual(len(notes),1);self.assertEqual(notes[0]['action'],'hold')
+        self.assertEqual(notes[0]['frame'],100);self.assertGreater(notes[0]['supported_far'],notes[0]['alternate_far']+3)
+        self.assertEqual(value,original)
+        value['runner']['p']['z']=4.2
+        action=decision(value,on_route=lambda note:note.update(car_near=999))
+        self.assertAlmostEqual(action[2],11.934-4.2)
+        with self.assertRaises(ValueError):decision(value,on_route=1)
+
 
 if __name__=='__main__':unittest.main()
