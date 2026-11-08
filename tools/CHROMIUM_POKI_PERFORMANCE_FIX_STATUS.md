@@ -10,6 +10,12 @@
 - A game collision or test-controller failure before60s is not a driver failure.
   Missing complete matched windows limit quantitative performance claims, not
   adoption as the dev default. Payload/source/ABI/license/ownership checks remain.
+- Latest normal-profile g29 manual play on Y02 supplies125.781s of continuous
+  phase-qualified running/flight after human contact:22.778 game updates/s,
+  22.790 KMS completions/s, P95=83.936ms and maximum active interval1209.147ms.
+  All124 trusted canvas contacts have matching UP and no observer overflow.
+  This is passive instrumented evidence, not a clean matched driver comparison;
+  see the manual-play section below. Ordinary g29 is restored; Y07/Orange untouched.
 - New `finalcontact01` has one independently replayed complete g13 window:
   60.146s,14.664 game updates/s,14.639 KMS completions/s, KMS P95=100.849ms.
   The corresponding g29 attempt ended after33.177s of admitted play; it is not
@@ -125,8 +131,73 @@ ELF checks retain GLIBC<=2.36 and GLIBCXX<=3.4.29. Private output is
 The GPU changes were separately staged and exported without the unrelated
 keyboard/media/startup edits. That index-only tree passes21 additional focused
 default-profile, stage and native-supervisor cases; it is not a release matrix.
-This does not assert a rebuilt engine, new installed AMR, public-release approval,
+That source-only step does not assert a rebuilt engine, installed AMR, public-release approval,
 or new Y07/Orange hardware acceptance. Full release regression is not run.
+
+## Normal g29 manual play on Y02 (2026-11-08)
+
+Fresh current-source envelopes share normal profile `g29p1-gles-dev-v1` and the
+unchanged qualified engine. They contain no legacy Mali experiment or forced
+WebGL sync preset. The passive envelope enables bounded capture and an isolated
+lab directory; the ordinary restoration has neither diagnostics nor a deadline.
+Runtime/helper assembly and archive source binding passed before installation.
+Actual GPU/Weston maps contain the pinned g29 Mali; other browser roles do not.
+
+The user played; no gameplay input, auto-steering, ads or purchases were injected.
+Only the verified Poki cover/launcher controls preceded the observer.323 samples
+cover165.257s including tutorial, game and death/menu phases. The observer skips
+its collision/raycast loop, but still costs8.692ms mean/21ms maximum at roughly
+500ms intervals. It is not zero-overhead performance acceptance.
+
+| Continuous active running/flight after human input | Measured |
+| --- | ---: |
+| Game clock covered |125.781s |
+| Game updates |2865 /22.778 per second |
+| KMS completed commits |2866 /22.790 per second |
+| Commit interval P50 /P95 /P99 |33.798 /83.936 /117.562ms |
+| Largest wholly active commit interval |1209.147ms |
+| Mean atomic call time, not whole preparation/scanout |7.031ms |
+
+The first20s are17.66 game updates/s; subsequent20s bins are25.11,25.88,19.36
+and24.24/s, with24.37/s in the final partial bin. Thus warming helps but does
+not remove later unevenness. Game updates and KMS counts track closely; this
+does not establish which upstream task blocks production or prove physical
+scanout correctness.
+
+All124 trusted canvas DOWNs have124 matching UPs, zero outstanding contacts,
+zero observer invalid/overflow counters. Event timestamp-to-handler delay is
+36.2ms median,79.6ms P95 and1015.8ms maximum. This measures dispatch, not
+touch-to-game action or physical sensor latency; it cannot prove every game
+gesture was accepted. Slow dispatch without a missing UP remains a distinct
+input symptom to correlate with main-thread work.
+
+Across33 asynchronous resource samples, browser-family PSS falls383.21 to
+331.05MiB while SwapPss rises149.21 to276.34MiB. Family plus GPU owner
+PSS+SwapPss rises532.80 to607.76MiB, peaking610.64MiB; MemAvailable reaches
+86.34MiB. Renderer major faults increase2307; GPU process1177; MiniApp host4711.
+Major faults may also load file-backed pages: these counters do not prove
+swap is the sole cause or identify an allocation leak. Whole-period Renderer
+process CPU averages128.5% of one core, GPU-process CPU51.1%, MiniApp46.6%.
+These are process CPU measurements, not Renderer-main or GPU-hardware usage.
+
+Next attribution remains main-thread stalls and memory/page-in activity, with
+resource ownership established before cache/GC changes. No new memory policy,
+barrier, quality or refresh change was made. This single run cannot quantify
+g29's gain against g13 or waive remaining site/driver correctness checks.
+
+Orderly Home cleanup passes: no owned consumers/modules/plane remain, kernel
+fault delta is empty, taint is unchanged, forwards/tools are removed, user data
+hashes match and initial sleep is restored. Current ordinary g29 AMR SHA256:
+`1022c2faa8580f308eba49fdeb59f445f96b3a649b88a010cb431e3d8effaead`.
+It is installed, not separately re-launched for another full test matrix.
+No release, push, main merge or other-device mutation occurred.
+
+Private evidence root: `/srv/chromium-build/chromium-pen/acceptance/` followed
+by `dev-g29-default-20261108/manual-play01/`. Report SHA256:
+`17c6c87f410a1b2569afd415c7bb777d9944c79419cc16c11c62d2b998fc671d`;
+cleanup/restore receipt SHA256:
+`6113100969f44a93c2d8066018cee41085ecef456c270fdd0b1e9cd2a64292a7`.
+Raw device logs, private reports and binaries are not committed.
 
 ## Passive revive countdown attribution
 
