@@ -31,6 +31,7 @@ class CacheTests(unittest.TestCase):
         path = (parent or self.root) / ('pen-m150-' + binary_sha[:12] + '-' + str(number) + '.staging')
         path.mkdir(mode=0o700)
         shutil.copy2(self.elf, path / 'pen_browser')
+        (path / 'pen_browser').chmod(0o755)
         record = dict(kind='completed_engine_build_v1', engine='pen_browser', source='/pinned/source',
             started_ns=number, completed_ns=number + 1, primary_relinked=number == 1,
             previous_receipt_sha256=str(number), inputs={'source': 'fixture-pinned-inputs'},
