@@ -100,7 +100,8 @@ def verify_runtime_inventory(archive, files, manifest):
 
 def verify_archive_mali(archive, files, manifest):
     selected = {name.removeprefix(PREFIX): entry for name, entry in files.items()
-                if name.startswith(PREFIX + MALI_LIB) or name.startswith(PREFIX + MALI_NOTICES)}
+                if name.startswith(PREFIX + MALI_LIB) or name.startswith(PREFIX + MALI_NOTICES)
+                or name == PREFIX + 'mali-driver-profile'}
     require(sum(p.file_size for p in selected.values()) <= 128 * 1024**2,
             'Oversized Mali verification input')
     with tempfile.TemporaryDirectory(prefix='pen-public-mali-') as directory:

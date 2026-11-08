@@ -351,6 +351,7 @@ python3 chromium/tests/test_native_host_resources.py
 python3 chromium/tests/test_runtime_distribution.py
 python3 chromium/tests/test_package_gpu_default.py
 python3 chromium/tests/test_mali_inputs.py
+python3 chromium/tests/test_mali_development.py
 python3 chromium/tests/test_privacy_http.py
 python3 chromium/tests/test_device_privacy_fixture.py
 python3 chromium/tests/test_media_fixture_route.py

@@ -5,7 +5,9 @@
 #include "pen_capture_audio_config.h"
 #include "pen-capture-discovery.h"
 #include "../shared/pen-capture-route.h"
+#include "../shared/pen-webgl-sync-policy.h"
 #include "pen-shared-memory.h"
+#include "pen-system-heap-profile.h"
 #include "../../jsapi/src/jsapi_browser/BrowserSessionPolicy.h"
 #ifdef PEN_BROWSER_PM_DIAGNOSTIC
 #include "../tests/pm_browser_binding.h"
@@ -42,6 +44,19 @@ volatile sig_atomic_t stopping = 0;
 void stopSignal(int) { stopping = 1; }
 std::string env(const char* key, const char* fallback = "") { const char* value = getenv(key); return value ? value : fallback; }
 void fail(const char* message) { std::fprintf(stderr, "Pen supervisor: %s\n", message); }
+bool maliExperimentSessionAllowed(bool marked, bool diagnostics, bool capture, bool input,
+    int timeout, bool gpuDisabled, bool override, const std::string& preset, const std::string& work) {
+  if (!marked) return preset != "driver-default";
+  const auto slash = work.find_last_of('/');
+  const auto name = work.substr(slash == std::string::npos ? 0 : slash + 1);
+  const std::string prefix = "chromium-lab-";
+  return diagnostics && capture && input && timeout >= 15 && timeout <= 900 && !gpuDisabled && !override
+      && (preset == "baseline" || preset == "driver-default")
+      && name.size() > prefix.size() && name.size() <= prefix.size() + 48
+      && name.compare(0, prefix.size(), prefix) == 0
+      && name.find_first_of("abcdefghijklmnopqrstuvwxyz0123456789", prefix.size()) == prefix.size()
+      && name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-", prefix.size()) == std::string::npos;
+}
 bool number(const char* key, int minimum, int maximum, int& value) {
   const std::string raw = env(key);
   char* end = nullptr;
@@ -84,9 +99,11 @@ bool runtimeCpuOnly(const std::string& root, bool& cpu) {
 }
 bool runtimeMarker(const std::string& root, const char* name, const std::string& expected, bool& enabled) {
   enabled=false;
+  char bytes[64];
+  if (expected.empty() || expected.size() > sizeof(bytes)) return false;
   int fd=open((root+"/"+name).c_str(),O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC);
   if(fd<0) return errno==ENOENT;
-  struct stat st;char bytes[16];
+  struct stat st;
   bool ok=!fstat(fd,&st) && S_ISREG(st.st_mode) && !(st.st_mode&0022) && st.st_size==static_cast<off_t>(expected.size());
   ssize_t size=ok?read(fd,bytes,sizeof(bytes)):-1;
   close(fd);
@@ -713,6 +730,58 @@ int main(int argc, char** argv) {
     fail("browser PM needs explicit bounded diagnostics without overrides/import");return 2;
   }
   int parentDeathSignal = 0;
+  const auto webglTimingOption = env("CHROMIUM_PEN_WEBGL_SYNC_TIMING", "0");
+  const bool webglSyncTiming = webglTimingOption == "1";
+  const auto webglSyncExperiment = env("CHROMIUM_PEN_WEBGL_SYNC_EXPERIMENT");
+  if (!pen::WebGLSyncEnvironmentAllowed(webglSyncExperiment,
+          getenv("ANGLE_FEATURE_OVERRIDES_ENABLED"), getenv("ANGLE_FEATURE_OVERRIDES_DISABLED"))) {
+    fail("Driver-default diagnostics cannot inherit ANGLE overrides"); return 2;
+  }
+  bool maliExperiment = false;
+  bool developmentG29 = false;
+  if (!runtimeMarker(root, "mali-driver-profile", pen::gpu::kMaliDevelopmentProfile, developmentG29) ||
+      (developmentG29 && (cpuOnly || !nativeGpuOwner))) {
+    fail("invalid development Mali profile"); return 2;
+  }
+  if (!runtimeMarker(root, "mali-driver-experiment", "g29p1-gles-browser-experiment-v1\n", maliExperiment)
+      || (developmentG29 && maliExperiment)
+      || !maliExperimentSessionAllowed(maliExperiment, env("CHROMIUM_PEN_DIAGNOSTICS") == "1",
+          !env("CHROMIUM_CAPTURE_SOCKET").empty(), env("CHROMIUM_INPUT_BRINGUP") == "1", timeout,
+          cpuOnly || env("CHROMIUM_GPU_MODE", "auto") != "auto", !env("CHROMIUM_GPU_STARTUP_OVERRIDE").empty(),
+          webglSyncExperiment, gpuWorkdir)) {
+    fail("Mali experiment requires isolated bounded diagnostics with conservative sync"); return 2;
+  }
+  bool nativeSystemHeap=false;
+  if(!runtimeMarker(root,"gpu-system-heap-owner",pen::gpu::kSystemHeapMarker,nativeSystemHeap)) {
+    fail("invalid native system heap capability");return 2;
+  }
+  if(nativeSystemHeap) {
+    bool stockOwner=false;
+    if(!runtimeMarker(root,"gpu-kernel-policy","stock-owned-development-v1\n",stockOwner) ||
+        !pen::gpu::SystemHeapSessionAllowed(true,nativeGpuOwner,maliExperiment,stockOwner,
+            env("CHROMIUM_PEN_DIAGNOSTICS")=="1",timeout,browserPmDiagnostic,developmentG29)) {
+      fail("native system heap requires the source-bound g29 stock owner");return 2;
+    }
+  }
+  if (maliExperiment && !nativeSystemHeap) {
+    struct stat heap;
+    if (lstat("/dev/dma_heap/system", &heap) || !S_ISCHR(heap.st_mode)) {
+      fail("Mali experiment requires a separately qualified real system heap"); return 2;
+    }
+  }
+  if (!pen::WebGLSyncExperimentAllowed(webglSyncExperiment, env("CHROMIUM_PEN_DIAGNOSTICS") == "1",
+          !env("CHROMIUM_CAPTURE_SOCKET").empty(), env("CHROMIUM_INPUT_BRINGUP") == "1", timeout,
+          cpuOnly || env("CHROMIUM_GPU_MODE", "auto") == "off",
+          !env("CHROMIUM_GPU_STARTUP_OVERRIDE").empty())) {
+    fail("WebGL sync experiment requires bounded diagnostics and an available preset"); return 2;
+  }
+  if ((webglTimingOption != "0" && webglTimingOption != "1") ||
+      !pen::WebGLSyncTimingAllowed(webglSyncTiming, env("CHROMIUM_PEN_DIAGNOSTICS") == "1",
+          !env("CHROMIUM_CAPTURE_SOCKET").empty(), env("CHROMIUM_INPUT_BRINGUP") == "1", timeout,
+          cpuOnly || env("CHROMIUM_GPU_MODE", "auto") == "off",
+          !env("CHROMIUM_GPU_STARTUP_OVERRIDE").empty())) {
+    fail("WebGL sync timing requires bounded GPU diagnostics, capture and input"); return 2;
+  }
   if (!timeout && (prctl(PR_GET_PDEATHSIG, &parentDeathSignal) || parentDeathSignal != SIGTERM)) {
     fail("untimed sessions require the native helper parent-death guard"); return 2;
   }
@@ -917,6 +986,9 @@ int main(int argc, char** argv) {
       if (decoder < 0 || size < 1 || size == static_cast<ssize_t>(sizeof(contents)) || write(decoder, contents, size) != size) result = 92;
     }
     const bool accelerated = profile == "gpu";
+    if (maliExperiment && !accelerated) {
+      fail("Mali experiment failed GPU startup; CPU fallback is not a driver A/B result"); result=91;
+    }
     if (cpuTileRaster && !accelerated) {
       fail("tile raster trial requires live GPU composition");result=91;
     }
@@ -928,7 +1000,7 @@ int main(int argc, char** argv) {
       if(visibilityGpu && accelerated)westonEnv["CHROMIUM_VISIBILITY_GPU_ROOT"]=root;
       if (accelerated) {
         westonEnv["LD_LIBRARY_PATH"] = root + "/gpu/mali/lib:" + root + "/lib";
-        westonEnv["LD_PRELOAD"] = root + "/gpu/mali/lib/libwpe-mali-gbm-compat.so:" + root + "/gpu/mali/lib/libmali.so.1";
+        westonEnv["LD_PRELOAD"] = root + "/gpu/mali/lib/libpen-mali-gbm-compat.so:" + root + "/gpu/mali/lib/libmali.so.1";
       }
       const char* transforms[] = {"normal", "rotate-270", "rotate-180", "rotate-90"};
       if (!spawn(compositor, root + "/weston", {"--backend=headless-backend.so", "--shell=" + root + "/modules/pen-shell.so",
@@ -955,6 +1027,12 @@ int main(int argc, char** argv) {
           "--pen-compiler-profile=auto", "--pen-pressure-policy=on", "--num-raster-threads=2",
           "--enable-logging=stderr", "--log-level=1", "--alsa-output-device=default"};
       if (audioBufferFrames) args.push_back("--audio-buffer-size=" + std::to_string(audioBufferFrames));
+      if (accelerated && (webglSyncTiming || !webglSyncExperiment.empty())) {
+        if (webglSyncTiming) args.push_back("--pen-webgl-sync-timing");
+        if (!webglSyncExperiment.empty()) args.push_back("--pen-webgl-sync-experiment=" + webglSyncExperiment);
+        const auto features = pen::WebGLSyncFeatures(webglSyncTiming, webglSyncExperiment);
+        if (!features.empty()) args.push_back("--enable-angle-features=" + features);
+      }
       args.push_back("--pen-audio-mixer="+audioMixer);
       const bool cpuMpp=!accelerated && directMpp && mppCpuOutput && mppMode!="off";
       if (directMpp && mppMode!="off" && (accelerated || cpuMpp)) args.push_back("--pen-direct-mpp="+root+"/lib/libpen_mpp.so.1");
@@ -1076,7 +1154,7 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "Pen generation completed: session=%s generation=%u browser_code=%d result=%d presented=%d released=%d\n",
         session.c_str(), epoch, browser.code, result, presented,
         pmReturned && browserGone && routeGone && compositorGone && gpuGone && ipcCleared);
-    retryStartup = !stopping && (accelerated || gpuProbeTimedOut) && !presented && !forceCpu && !cpuTileRaster
+    retryStartup = !stopping && (accelerated || gpuProbeTimedOut) && !presented && !forceCpu && !cpuTileRaster && !maliExperiment
         && gpuMode == "auto" && result != 72 && result != 73 && result != 74 && result != 75 && result != 76
         && pmReturned && browserGone && routeGone && compositorGone && gpuGone && ipcCleared;
     if (retryStartup) {

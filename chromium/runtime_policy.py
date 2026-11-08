@@ -35,10 +35,13 @@ def features(variant, mpp_backend='legacy',encoder=False,hevc=False,capture=Fals
     return result
 
 
-def verify_distribution(root, manifest, *, diagnostic_gpu=False):
+def verify_distribution(root, manifest, *, diagnostic_gpu=False, mali_experiment=False):
     assert type(diagnostic_gpu) is bool, 'Diagnostic GPU admission must be explicit'
     from system_heap_inputs import verify_runtime as verify_heap
     verify_heap(root,manifest)
+    from mali_experiment import verify_runtime as verify_mali_experiment
+    experimental_mali=verify_mali_experiment(root,manifest,enabled=mali_experiment)
+    assert not (experimental_mali and diagnostic_gpu), 'Keep driver and kernel-fault experiments separate'
     from browser_pm_inputs import verify_runtime as verify_browser_pm
     verify_browser_pm(root, manifest, diagnostic_gpu=diagnostic_gpu)
     if diagnostic_gpu:
@@ -109,7 +112,9 @@ def verify_distribution(root, manifest, *, diagnostic_gpu=False):
                 assert not any(path.is_file() and path.suffix=='.ko' for path in root.rglob('*')), 'Kernel module in existing-device-only runtime'
             assert not (root/'runtime/gpu-runtime.sh').exists(), 'Module loader in existing-device-only runtime'
         else:
-            assert manifest.get('engine')=='content_shell' and policy=='legacy-diagnostic-autoload', 'Unknown GPU kernel policy'
+            assert manifest.get('engine')=='content_shell' and policy=='existing-device-only', 'Unknown GPU kernel policy'
+            assert not list(root.rglob('*.ko')), 'Content Shell diagnostics do not own kernel modules'
+            assert not (root/'runtime/gpu-runtime.sh').exists(), 'Removed legacy module loader'
     if 'distribution_variant' in manifest:
         assert manifest.get('runtime_features') == expected, 'Runtime capability metadata mismatch'
         assert (root/'runtime-capabilities').read_text() == variant+'\n', 'Runtime capability file mismatch'
@@ -130,9 +135,9 @@ def verify_distribution(root, manifest, *, diagnostic_gpu=False):
         forbidden = [name for name in actual if name.startswith('gpu/') or name.endswith('.ko') or
             Path(name).name.startswith('libmali') or Path(name).name.startswith('libv4l-rkmpp.so') or
             (Path(name).name.startswith(('librockchip_mpp.so','libpen_mpp.so')) and
-             (not direct or name not in ('lib/libpen_mpp.so.1','lib/librockchip_mpp.so.1'))) or name in ('decoder.conf','libexec/wpe-gpu-probe',
+             (not direct or name not in ('lib/libpen_mpp.so.1','lib/librockchip_mpp.so.1'))) or name in ('decoder.conf','libexec/pen-gpu-probe',
                 'runtime/gpu-session.sh','runtime/gpu-runtime.sh','runtime/gpu-launcher.sh',
-                'libexec/pen-gpu-owner','gpu-owner-protocol','gpu-kernel-policy')]
+                'libexec/pen-gpu-owner','gpu-owner-protocol','gpu-kernel-policy','mali-driver-profile')]
         assert not forbidden, 'CPU runtime contains private GPU or undeclared MPP payload: '+str(forbidden)
         declared = {item['path'] for item in manifest['files']}
         assert actual - {'runtime-manifest.json','elf-verification.json'} == declared, 'Unlisted or missing CPU runtime files'
@@ -140,7 +145,7 @@ def verify_distribution(root, manifest, *, diagnostic_gpu=False):
     # the actual licensed driver and notices, not a private/public variant label.
     if 'chromium/mali_inputs.py' in manifest.get('helper_inputs', {}):
         assert 'mali_redistribution' in manifest, 'Missing bound Mali redistribution inputs'
-    if 'mali_redistribution' in manifest:
+    if 'mali_redistribution' in manifest and not experimental_mali:
         from mali_inputs import verify_mali_inputs
         verify_mali_inputs(root, manifest['mali_redistribution'], expected['packaged_mali'])
     return variant

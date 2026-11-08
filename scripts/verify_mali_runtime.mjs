@@ -13,6 +13,9 @@ export function verifyMaliRuntime(runtime) {
   const notices = resolve(runtime, 'share/licenses/mali')
   if (hash(resolve(lib, 'libmali.so.1')) !== pinned.sha256)
     throw new Error('Mali binary does not match licensed upstream hash')
+  if (pinned.profile !== 'g29p1-gles-dev-v1' ||
+      readFileSync(resolve(runtime, 'mali-driver-profile'), 'utf8') !== `${pinned.profile}\n`)
+    throw new Error('Mali development profile mismatch')
   for (const [name, expected] of Object.entries(pinned.notices)) {
     if (hash(resolve(notices, name)) !== expected)
       throw new Error(`Mali notice missing or changed: ${name}`)
@@ -22,7 +25,7 @@ export function verifyMaliRuntime(runtime) {
   if (hash(resolve(notices, 'WRAPPERS-LICENSE.txt')) !== hash(resolve(root, 'LICENSE')))
     throw new Error('Mali facade license mismatch')
   const allowed = ['libmali.so.1', 'libEGL.so.1', 'libGLESv2.so.2',
-    'libgbm.so.1', 'libwpe-mali-gbm-compat.so']
+    'libgbm.so.1', 'libpen-mali-gbm-compat.so']
   for (const name of readdirSync(lib)) {
     if (!allowed.includes(name)) throw new Error(`Unreviewed Mali file: ${name}`)
   }
@@ -36,7 +39,7 @@ export function verifyMaliRuntime(runtime) {
   }
   const files = [...allowed.map(name => `gpu/mali/lib/${name}`),
     ...Object.keys(pinned.notices).map(name => `share/licenses/mali/${name}`),
-    'share/licenses/mali/source.json', 'share/licenses/mali/WRAPPERS-LICENSE.txt']
+    'share/licenses/mali/source.json', 'share/licenses/mali/WRAPPERS-LICENSE.txt', 'mali-driver-profile']
   return {
     kind: 'mali-userspace-redistribution-inputs-v1',
     grant: 'conditional-redistribution',

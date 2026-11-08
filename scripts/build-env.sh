@@ -1,33 +1,47 @@
 #!/usr/bin/env bash
-# Source this file; it only resolves paths and environment, never installs files.
-export PROJECT_ROOT="${PROJECT_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)}"
-export DICTPEN_ROOT="${DICTPEN_ROOT:-$(cd "$PROJECT_ROOT/../.." && pwd -P)}"
-export WPE_WORK_ROOT="${WPE_WORK_ROOT:-/srv/wpe-build}"
-export WPE_SDK_ROOT="${WPE_SDK_ROOT:-$WPE_WORK_ROOT/sdk}"
-export WPE_BUILD_ROOT="${WPE_BUILD_ROOT:-$WPE_WORK_ROOT/build}"
-export WPE_DOWNLOADS_ROOT="${WPE_DOWNLOADS_ROOT:-$WPE_WORK_ROOT/downloads}"
-export WEBKIT_BASE="${WEBKIT_BASE:-$DICTPEN_ROOT/wpe-lite2/stripped/WebKit}"
-export WEBKIT_WORKTREE="${WEBKIT_WORKTREE:-$WPE_BUILD_ROOT/worktrees/webkit-production}"
-export WEBKIT_BUILD="${WEBKIT_BUILD:-$WPE_BUILD_ROOT/webkit}"
-export JSAPI_BUILD_ROOT="${JSAPI_BUILD_ROOT:-$WPE_BUILD_ROOT/jsapi}"
-export JSAPI_TOOLCHAIN_ROOT="${JSAPI_TOOLCHAIN_ROOT:-$WPE_SDK_ROOT/toolchains/aarch64--glibc--stable-2018.11-1}"
+# Resolve the standalone SDK and owned output without modifying shared inputs.
+_chromium_project_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+if [[ -n "${PROJECT_ROOT:-}" ]] &&
+    [[ "$(cd -- "$PROJECT_ROOT" 2>/dev/null && pwd -P)" != "$_chromium_project_root" ]]; then
+  echo 'PROJECT_ROOT belongs to another checkout; unset it and use the current build scripts' >&2
+  return 2 2>/dev/null || exit 2
+fi
+export PROJECT_ROOT="$_chromium_project_root"
+unset _chromium_project_root
+export CHROMIUM_WORK_ROOT="${CHROMIUM_WORK_ROOT:-/srv/chromium-build}"
+export CHROMIUM_PEN_ROOT="${CHROMIUM_PEN_ROOT:-$CHROMIUM_WORK_ROOT/chromium-pen}"
+export CHROMIUM_SDK_ROOT="${CHROMIUM_SDK_ROOT:-$CHROMIUM_WORK_ROOT/sdk}"
+export CHROMIUM_NATIVE_BUILD_ROOT="${CHROMIUM_NATIVE_BUILD_ROOT:-$CHROMIUM_PEN_ROOT/build}"
+export CHROMIUM_DOWNLOADS_ROOT="${CHROMIUM_DOWNLOADS_ROOT:-$CHROMIUM_WORK_ROOT/downloads}"
+export CHROMIUM_SOURCE="${CHROMIUM_SOURCE:-$CHROMIUM_WORK_ROOT/research/chromium/chromium-150}"
+export JSAPI_BUILD_ROOT="${JSAPI_BUILD_ROOT:-$CHROMIUM_NATIVE_BUILD_ROOT/jsapi}"
+export JSAPI_TOOLCHAIN_ROOT="${JSAPI_TOOLCHAIN_ROOT:-${BR_TOOLCHAIN:-$CHROMIUM_SDK_ROOT/toolchains/aarch64--glibc--stable-2018.11-1}}"
 export BR_TOOLCHAIN="$JSAPI_TOOLCHAIN_ROOT"
 export BR_SYSROOT="$BR_TOOLCHAIN/aarch64-buildroot-linux-gnu/sysroot"
-export DEB_SYSROOT="${DEB_SYSROOT:-$WPE_SDK_ROOT/debian12-arm64}"
-export DEVICE_CXX="${DEVICE_CXX:-$WPE_SDK_ROOT/device-libstdcxx29/lib}"
+export DEB_SYSROOT="${DEB_SYSROOT:-$CHROMIUM_SDK_ROOT/debian12-arm64}"
+export DEVICE_CXX="${DEVICE_CXX:-$CHROMIUM_SDK_ROOT/device-libstdcxx29/lib}"
 export FULL_PREFIX="${FULL_PREFIX:-$DEB_SYSROOT/usr}"
-export WEBRTC_PREFIX="${WEBRTC_PREFIX:-$WPE_SDK_ROOT/deps-webrtc}"
-export PREFIX="$WEBRTC_PREFIX"
-export WEBRTC_WORK="${WEBRTC_WORK:-$WPE_BUILD_ROOT/media}"
-export WEBRTC_STAGE="${WEBRTC_STAGE:-$WPE_BUILD_ROOT/stage/runtime}"
-export WPE_SOURCE_ROOT="${WPE_SOURCE_ROOT:-$WPE_WORK_ROOT/sources}"
-export CROSS_FILE="${CROSS_FILE:-$WPE_SDK_ROOT/meson-arm64.ini}"
-export PGO_PROFILE_PATH="${PGO_PROFILE_PATH:-$DICTPEN_ROOT/wpe-lite2/pgo-profiles/merged.profdata}"
-export REFERENCE_CACHE="${REFERENCE_CACHE:-$DICTPEN_ROOT/wpe-lite2/stripped/build-drm-aarch64-production/CMakeCache.txt}"
+export CROSS_FILE="${CROSS_FILE:-$CHROMIUM_SDK_ROOT/meson-arm64.ini}"
 export JOBS="${JOBS:-6}"
 export LINK_JOBS="${LINK_JOBS:-1}"
 export THINLTO_JOBS="${THINLTO_JOBS:-2}"
-export WPE_CLANG="${WPE_CLANG:-clang-18}"
-export WPE_CLANGXX="${WPE_CLANGXX:-clang++-18}"
-export WPE_NODE_ROOT="${WPE_NODE_ROOT:-$WPE_SDK_ROOT/host/node-v20.15.1-linux-x64}"
-export PATH="$WPE_NODE_ROOT/bin:$WPE_SDK_ROOT/host/bin:$PATH"
+export CHROMIUM_CLANG="${CHROMIUM_CLANG:-clang-18}"
+export CHROMIUM_CLANGXX="${CHROMIUM_CLANGXX:-clang++-18}"
+export CHROMIUM_NODE_ROOT="${CHROMIUM_NODE_ROOT:-$CHROMIUM_SDK_ROOT/host/node-v20.15.1-linux-x64}"
+export PATH="$CHROMIUM_NODE_ROOT/bin:$CHROMIUM_SDK_ROOT/host/bin:$PATH"
+_chromium_legacy_source="$(dirname -- "$PROJECT_ROOT")/web_browser"
+for _chromium_name in CHROMIUM_WORK_ROOT CHROMIUM_PEN_ROOT CHROMIUM_SDK_ROOT \
+    CHROMIUM_BUILD_ROOT CHROMIUM_NATIVE_BUILD_ROOT CHROMIUM_DOWNLOADS_ROOT \
+    JSAPI_BUILD_ROOT JSAPI_TOOLCHAIN_ROOT BR_TOOLCHAIN BR_SYSROOT DEB_SYSROOT \
+    DEVICE_CXX FULL_PREFIX CROSS_FILE CHROMIUM_NODE_ROOT CHROMIUM_SOURCE \
+    CHROMIUM_WESTON_RUNTIME CHROMIUM_WESTON_HEADERS; do
+  _chromium_value="${!_chromium_name-}"
+  [[ -n "$_chromium_value" ]] || continue
+  _chromium_selected=$(realpath -m -- "$_chromium_value")
+  case "$_chromium_selected/" in
+    /srv/wpe-build/*|"$_chromium_legacy_source/"*)
+      echo "Legacy WPE build/source paths are not Chromium inputs: $_chromium_name" >&2
+      return 2 2>/dev/null || exit 2 ;;
+  esac
+done
+unset _chromium_legacy_source _chromium_name _chromium_value _chromium_selected

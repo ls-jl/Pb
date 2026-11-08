@@ -45,7 +45,7 @@ def source_inputs(project=None):
     project=Path(project or PROJECT)
     names={SOURCE_ROOT+n for n in SOURCE_NAMES}|{'chromium/system_heap_inputs.py',
         'chromium/runtime/pen-gpu-owner.cc','chromium/runtime/pen-gpu-owner-state.h',
-        'chromium/runtime/pen-system-heap-profile.h'}
+        'chromium/runtime/pen-system-heap-profile.h','chromium/runtime/pen-mali-profile.h'}
     return {name:sha(project/name) for name in sorted(names)}
 
 
@@ -67,7 +67,7 @@ def descriptor(project=None):
         LICENSE_ROOT+'/BUILD-RECEIPT.json':pin['receipt_sha256'],
         SOURCE_ARCHIVE:hashlib.sha256(source_archive(project)).hexdigest(),
         **{LICENSE_ROOT+'/'+Path(name).name:digest for name,digest in LICENSES.items()}}
-    return dict(kind=PROFILE,normal_package_allowed=False,public_release_accepted=False,
+    return dict(kind=PROFILE,normal_package_allowed=True,public_release_accepted=False,
         target=dict(board=pin['board'],boot_sha256=pin['boot'],kernel='5.10.160',machine='aarch64'),
         kernel_revision=KERNEL_REVISION,module_note_sha256=pin['note_sha256'],sources=source_inputs(project),
         source_files={name:sha(project/(SOURCE_ROOT+name)) for name in SOURCE_NAMES},files=files)
@@ -75,10 +75,10 @@ def descriptor(project=None):
 
 def verify_assembly(args):
     if args.native_system_heap is None:return
-    require(args.mali_experiment and args.variant=='gpu-private' and args.engine=='pen_browser' and
+    require(args.variant=='gpu-private' and args.engine=='pen_browser' and
         args.platform=='cooperative' and all((args.stock_gpu_link,args.stock_gpu_helper,args.stock_gpu_source)) and
         not args.diagnostic_gpu_owner and not args.browser_pm_diagnostic,
-        'requires the isolated cooperative g29 experiment with native stock ownership')
+        'requires cooperative g29 development with native stock ownership')
 
 
 def regular(path):
@@ -136,7 +136,17 @@ def verify_manifest(manifest,project=None):
             'unmarked allocator metadata')
         return False
     require(marked==descriptor(project),'stale/unreviewed allocator descriptor')
-    require(manifest.get('mali_driver_experiment')=='g29p1-gles-browser-experiment-v1' and
+    from mali_inputs import PROFILE as MALI_PROFILE, PROJECT as MALI_PROJECT
+    pin=json.loads((Path(project or MALI_PROJECT)/'licenses/mali/source.json').read_bytes())
+    report=manifest.get('mali_redistribution')
+    driver_source=report.get('source') if isinstance(report,dict) else None
+    development=(manifest.get('mali_driver_profile')==MALI_PROFILE and
+        launcher.get('mali_driver_profile')==MALI_PROFILE and
+        driver_source==pin and pin.get('profile')==MALI_PROFILE and
+        manifest.get('mali_driver_experiment') is None)
+    legacy=(manifest.get('mali_driver_experiment')=='g29p1-gles-browser-experiment-v1' and
+        manifest.get('mali_driver_profile') is None and launcher.get('mali_driver_profile') is None)
+    require((development or legacy) and
         manifest.get('distribution_variant')=='gpu-private' and manifest.get('engine')=='pen_browser' and
         manifest.get('gpu_kernel_policy')=='stock-owned-development-v1' and manifest.get('gpu_owner_protocol')=='native-v1' and
         manifest.get('platform',{}).get('available')=='cooperative' and

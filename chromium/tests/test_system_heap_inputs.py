@@ -3,6 +3,7 @@ import copy
 import hashlib
 import io
 import itertools
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -62,7 +63,7 @@ class AdmissionTests(unittest.TestCase):
             lambda m:m.update(mali_driver_experiment=None),lambda m:m.update(release_accepted=True),
             lambda m:m.update(diagnostic_gpu_owner={'enabled':True}),lambda m:m.update(browser_pm_diagnostic='enabled'),
             lambda m:m.update(generated_code_cache_trial='profile-v1'),
-            lambda m:m['gpu_system_heap_owner'].update(normal_package_allowed=True),
+            lambda m:m['gpu_system_heap_owner'].update(normal_package_allowed=False),
             lambda m:m['gpu_system_heap_owner']['target'].update(board='unknown'),
             lambda m:m['gpu_system_heap_owner']['sources'].pop('chromium/runtime/pen-gpu-owner.cc'),
             lambda m:m['launcher_inputs'].pop('gpu_system_heap_owner'),
@@ -129,12 +130,32 @@ class AdmissionTests(unittest.TestCase):
             platform='cooperative',stock_gpu_link=self.root,stock_gpu_helper=self.root,stock_gpu_source=self.root,
             diagnostic_gpu_owner=None,browser_pm_diagnostic=None)
         policy.verify_assembly(SimpleNamespace(**values))
+        policy.verify_assembly(SimpleNamespace(**dict(values,mali_experiment=False)))
         policy.verify_assembly(SimpleNamespace(native_system_heap=None))
-        for key,value in (('mali_experiment',False),('variant','cpu-clean'),('engine','content_shell'),
+        for key,value in (('variant','cpu-clean'),('engine','content_shell'),
             ('platform','exclusive'),('stock_gpu_link',None),('stock_gpu_helper',None),('stock_gpu_source',None),
             ('diagnostic_gpu_owner',self.root),('browser_pm_diagnostic',self.root)):
             with self.subTest(key=key),self.assertRaises(ValueError):
                 policy.verify_assembly(SimpleNamespace(**dict(values,**{key:value})))
+
+    def test_default_g29_allows_normal_development_but_not_legacy_or_forged_profile(self):
+        import mali_inputs
+        pin=json.loads((PROJECT/'licenses/mali/source.json').read_bytes())
+        changed=copy.deepcopy(self.manifest)
+        changed.pop('mali_driver_experiment')
+        changed.update(mali_driver_profile=mali_inputs.PROFILE,mali_redistribution=dict(source=pin))
+        changed['launcher_inputs']['mali_driver_profile']=mali_inputs.PROFILE
+        self.assertTrue(policy.verify_manifest(changed))
+        self.assertTrue(changed['gpu_system_heap_owner']['normal_package_allowed'])
+        self.assertFalse(changed['gpu_system_heap_owner']['public_release_accepted'])
+        for mutate in (
+            lambda m:m.update(mali_driver_experiment='g29p1-gles-browser-experiment-v1'),
+            lambda m:m.update(mali_driver_profile='g13p0'),
+            lambda m:m.update(mali_redistribution=None),
+            lambda m:m['launcher_inputs'].pop('mali_driver_profile'),
+            lambda m:m['mali_redistribution']['source'].update(sha256='0'*64)):
+            bad=copy.deepcopy(changed);mutate(bad)
+            with self.subTest(mutate=mutate),self.assertRaises(ValueError):policy.verify_manifest(bad)
 
     def test_source_archive_is_reproducible_and_preserves_original_names_and_bytes(self):
         data=policy.source_archive();self.assertEqual(data,policy.source_archive())
@@ -150,21 +171,22 @@ class AdmissionTests(unittest.TestCase):
     def test_production_native_session_predicate_rejects_conflicts_under_sanitizers(self):
         header=PROJECT/'chromium/runtime/pen-system-heap-profile.h'
         source='#include "'+str(header)+'"\n#include <iostream>\nint main() {\n'+'''
-  bool marked,native,mali,stock,diagnostic,conflict;unsigned long long timeout;
-  while(std::cin>>marked>>native>>mali>>stock>>diagnostic>>timeout>>conflict)
-    std::cout<<pen::gpu::SystemHeapSessionAllowed(marked,native,mali,stock,diagnostic,timeout,conflict)<<'\\n';
+  bool marked,native,mali,stock,diagnostic,conflict,development;unsigned long long timeout;
+  while(std::cin>>marked>>native>>mali>>stock>>diagnostic>>timeout>>conflict>>development)
+    std::cout<<pen::gpu::SystemHeapSessionAllowed(marked,native,mali,stock,diagnostic,timeout,conflict,development)<<'\\n';
 }
 '''
         cc=self.root/'gate.cc';cc.write_text(source);binary=self.root/'gate'
         subprocess.run(['c++','-std=c++17','-Wall','-Wextra','-Werror','-fsanitize=address,undefined',
             '-fno-pie','-no-pie',str(cc),'-o',str(binary)],check=True,timeout=30)
         rows=[];expected=[]
-        for flags,timeout,conflict in itertools.product(itertools.product((False,True),repeat=5),
-                (0,14,15,300,900,901), (False,True)):
+        for flags,timeout,conflict,development in itertools.product(itertools.product((False,True),repeat=5),
+                (0,14,15,300,900,901), (False,True), (False,True)):
             marked,native,mali,stock,diagnostic=flags
-            rows.append(' '.join(str(int(v)) for v in (*flags,timeout,conflict)))
-            expected.append(str(int(not marked or (all((native,mali,stock,diagnostic)) and
-                15<=timeout<=900 and not conflict))))
+            rows.append(' '.join(str(int(v)) for v in (*flags,timeout,conflict,development)))
+            expected.append(str(int(not marked or (native and stock and not conflict and
+                ((development and not mali) or
+                 (not development and mali and diagnostic and 15<=timeout<=900))))))
         result=subprocess.run([str(binary)],input='\n'.join(rows)+'\n',capture_output=True,text=True,
             check=True,timeout=10,env=dict(os.environ,ASAN_OPTIONS='abort_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1'))
         self.assertEqual(result.stdout.splitlines(),expected)

@@ -14,7 +14,9 @@ for (const [name, expected] of Object.entries(source.notices)) {
 const directory = process.argv[2]
 if (!directory) throw new Error('Usage: node scripts/fetch_mali_driver.mjs CACHE_DIRECTORY')
 mkdirSync(directory, { recursive: true })
-const output = resolve(directory, 'libmali.so.1')
+// A changed default must not reuse or overwrite an older driver's cache entry.
+const output = resolve(directory, source.sha256, 'libmali.so.1')
+mkdirSync(dirname(output), { recursive: true })
 if (existsSync(output)) {
   if (hash(output) !== source.sha256) throw new Error(`Mali cache checksum mismatch: ${output}`)
 } else {

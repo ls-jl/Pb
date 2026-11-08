@@ -2,8 +2,14 @@
 
 ## Current goal snapshot
 
-- Updated2026-11-08: `dev`, Y02 only. Ordinary g13 remains default/rollback;
-  native-policy g29 is diagnostic-only. No release, merge or push is authorized.
+- Updated2026-11-08: by explicit user decision, `dev` now defaults to g29p1
+  through the canonical pin and ordinary, untimed native launch path. g13 is
+  retained for explicit historical rollback only, never automatic restoration.
+  `main` remains at90a4f87a684742f53373161e44ef6c592cb6013e. No release,
+  merge, push or device installation is implied by this source change.
+- A game collision or test-controller failure before60s is not a driver failure.
+  Missing complete matched windows limit quantitative performance claims, not
+  adoption as the dev default. Payload/source/ABI/license/ownership checks remain.
 - New `finalcontact01` has one independently replayed complete g13 window:
   60.146s,14.664 game updates/s,14.639 KMS completions/s, KMS P95=100.849ms.
   The corresponding g29 attempt ended after33.177s of admitted play; it is not
@@ -17,7 +23,7 @@
   fixes. Seam-route hardware issued no experimental route. The longer-jump
   option issued one real UP in g29 runway02, but none of its three attempts
   completed60s. Default guidance matched634 earlier retained scenes. Renderer,
-  driver pins and barriers remain unchanged.
+  that earlier batch did not change driver pins or barriers.
 - `181d141` fixes the observer's lane state: the inspected query reads
   `_currentLaneChangeProgress<1`, not the unused `_laneChangeActive` flag.
   Unknown/replaced queries stay unknown. g29 runway02 contains18 actual
@@ -36,7 +42,7 @@
   P95=67.128ms and maximum83.979ms. The latter's surrounding400ms bracket has
   Renderer main95.0% of one core and zero Renderer major-fault increments.
   This narrows the remaining question toward main-thread work, but neither
-  identifies its stack nor clears g29 for ordinary-package promotion.
+  identifies its stack nor certifies a public release or every device model.
 - Latest host-only ramp-route candidate is committed as `e866e09`, with bounded
   decision evidence in `d031d70`. Targeted Poki tests pass112 cases. Replay of
   retained game02 failed scenes changes exactly one previously identified
@@ -81,7 +87,46 @@
   them or authorize weaker input guards.
 - Last ordinary restoration SHA256:
   `578597273bdafeed2ef21d6bcd99e1fd2b082a8bb90fc2431dd297fc2c79b027`.
-  Historical sections below retain the scope and limitations of their own runs.
+  This is historical, not the new dev restoration target. Historical sections
+  below retain the scope and limitations of their own runs.
+
+## g29 development default
+
+The user explicitly selected g29 for dev, independent of the old fixed-duration
+gameplay benchmark. `licenses/mali/source.json` now pins the unchanged g29p1
+GLES binary and matching upstream attribution. The previous g13 pin/notice are
+preserved under `licenses/mali/retired/g13p0/`; no source or license is rewritten
+to claim a different grant. The experimental candidate directory is historical
+and is no longer the ordinary driver's entry point.
+
+Normal helper staging, compiler/header/link-input receipts, manifests, archive
+extraction and the supervisor bind `mali-driver-profile=g29p1-gles-dev-v1`.
+Content-addressed downloads cannot reuse an old g13 cache. The GPU owner's Y02
+heap path now supports normal untimed sessions without diagnostic capture or
+a lab data directory. Exact board, boot, module, source and release ownership
+checks are retained; another model's existing real system heap is not replaced.
+GPU auto startup may still take its existing CPU fallback when initialization
+fails; there is no hidden g13 fallback. The g13-only ANGLE workaround remains
+version-scoped, not forced onto g29 or blindly removed from older driver use.
+
+The old private A/B actor refuses g13 ordinary restoration before any new device
+mutation. Its sealed historical records and already-installed user data are not
+rewritten. A fresh source-bound g29 AMR is required for a later installation;
+an old diagnostic package is not relabelled as ordinary or current.
+
+Focused checks:67 cases across helper/stage/normal-profile, heap admission,
+actual native supervisor/owner, existing experiment and license-input tests;
+61 pass and6 explicitly require optional hardware/build inputs. Native host
+paths include ASan/UBSan. A real g29 normal GPU stage was independently built
+and verified, plus a new AArch64 GPU owner with SHA256
+`cddf05d1fec878e55129384a90db5831c7acb479cdf29815e3974508214b6b57`.
+ELF checks retain GLIBC<=2.36 and GLIBCXX<=3.4.29. Private output is
+`/srv/chromium-build/chromium-pen/acceptance/dev-g29-default-20261108/`.
+The GPU changes were separately staged and exported without the unrelated
+keyboard/media/startup edits. That index-only tree passes21 additional focused
+default-profile, stage and native-supervisor cases; it is not a release matrix.
+This does not assert a rebuilt engine, new installed AMR, public-release approval,
+or new Y07/Orange hardware acceptance. Full release regression is not run.
 
 ## Passive revive countdown attribution
 

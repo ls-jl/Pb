@@ -3,29 +3,56 @@
 ## Project Structure
 
 This source-only repository adapts Chromium to ARM64 HaasUI dictionary pens.
-`chromium/embedder/` is the authoritative Content/Views shell; `patches/` and
-`dependency-patches/` hold pinned upstream changes. `chromium/platform/` and
+`chromium/embedder/` is the authoritative Content/Views shell; `chromium/patches/`
+and `chromium/dependency-patches/` hold pinned upstream changes. `chromium/platform/` and
 `runtime/` implement cooperative output, input and native supervision.
 `src/` hosts the MiniApp fullscreen `<hole>` and keyboard lifecycle; `jsapi/`
 contains the native bridge. `tools/` records architecture and acceptance.
 
-`wpe-drm/` retains shared modules and legacy source needed by Chromium assembly
-and regressions. Do not remove it based on its name alone. Do not restore WPE
-binaries or import the old repository history.
+Shared DMA-BUF helpers live in `chromium/shared/`, touch gestures in
+`chromium/platform/`, and Mali wrappers in `chromium/gpu/`. Do not reintroduce
+old engine/runtime build dependencies or WPE data import. Production uses only
+native `browser-supervisor`; Content Shell is diagnostic only. Preserve moved
+code's attribution and canonical `licenses/mali/` texts; optional certificates
+belong in `assets/certs/`. Do not restore WPE binaries or old repository history.
 
 ## Development Commands
 
 - `npm ci`: install the pinned Falcon dependencies.
 - `npm test`: source fixtures, native logic/sanitizer tests and patch checks.
 - `npm run build:engine`: build the independent `pen_browser` target.
+- `npm run build:test-host`: build pinned host archives used by controller tests;
+  requires an existing production GN configuration and shares the build lock.
 - `npm run build:platform`: build the cooperative platform components.
 - `npm run assemble:runtime -- --variant cpu-clean`: assemble a qualified runtime.
 - `npm run verify:runtime -- /absolute/runtime`: validate assembled binaries.
 - `npm run build -- --runtime /absolute/runtime --jsapi /absolute/libjsapi_browser.so --package-root /absolute/output`: package the independent test app.
 
-Prepare the SDK and fixed upstream worktree separately. Default build root is
-`/srv/wpe-build`; use six compile jobs and one linker unless explicitly changed.
+Prepare the SDK and fixed upstream worktree separately. Work root is
+`/srv/chromium-build`; `CHROMIUM_SDK_ROOT` defaults to `/srv/chromium-build/sdk` and
+`CHROMIUM_PEN_ROOT` to `/srv/chromium-build/chromium-pen`. GPU assembly requires
+explicit `--gpu-stage`, with `libpen-mali-gbm-compat.so` and `pen-gpu-probe`.
+Use six compile jobs and one linker unless explicitly changed.
 Never start a second Ninja against an active build directory.
+
+## Development And Release Workflow
+
+Keep routine fixes and temporary work on `dev`; reserve `main` for release
+integration. During development, run focused checks for the changed behavior,
+not the full release suite after every request. Do not automatically bump the
+version, package, install, push or publish each change. Build or install only
+when explicitly requested or needed for an agreed focused validation.
+
+The dev GPU default is g29p1 from `licenses/mali/source.json`. Do not restore
+g13 automatically after trials or make an uninterrupted gameplay-duration
+target a driver admission prerequisite. Keep g13 artifacts only for an explicit
+rollback. Dev selection does not imply public-release or cross-model acceptance;
+preserve payload, source, ABI, licensing and owned-module checks.
+
+Only an explicit request for a new release starts the full regression and
+release-validation workflow. After its required gates pass, merge the approved
+`dev` changes into `main` and push the release. Do not bypass source-bound launch,
+ABI, licensing or installation checks when a focused device trial is requested.
 
 ## Style And Tests
 
@@ -37,8 +64,14 @@ JavaScript fixtures live in `scripts/test_*.mjs`; Chromium tests and web fixture
 live in `chromium/tests/`. Test actual state machines and resource ownership.
 Source tests do not certify rebuilt binaries or hardware behavior. Do not weaken
 runtime, licensing or manifest validation to make source-only tests pass.
+Normal GPU reset source tests require `PEN_GPU_NORMAL_SOURCE_KIT` pointing to the
+reviewed kit matching current profile pins; no retired-cache fallback is allowed.
 
 ## Devices And Delivery
+
+Browser AMR trials must verify the content-bound standalone launch contract
+before device mutation. Never bypass that gate or add a marker to an old AMR;
+historical inspection is separate from current-source launch acceptance.
 
 Use `tools/ADB_DEVICE_MATRIX.md` and explicit `adb -s`; verify AArch64 before
 installing. Test appId `8001779591038450` must not overwrite WPE `8001779591038449`.

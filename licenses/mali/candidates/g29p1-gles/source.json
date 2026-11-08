@@ -1,0 +1,16 @@
+{
+  "profile": "g29p1-gles-experimental",
+  "repository": "https://github.com/JeffyCN/mirrors",
+  "revision": "bf621d15f009509557d6b28f81427651695cac20",
+  "path": "lib/aarch64-linux-gnu/libmali-bifrost-g52-g29p1-gles.so",
+  "sha256": "02d42b4a49007d8b99865653105783034df9adbd502ccef035038a0c3756c027",
+  "git_blob_sha1": "a99bbaf73aae1afc650a5147a49cb1203b46c6f1",
+  "bytes": 23511808,
+  "license": "ARM Mali Driver EULA LES-PRE-20769, 2015-11-25",
+  "notices": {
+    "END_USER_LICENCE_AGREEMENT.txt": "a78acc73de9909efb879800d4daa4640c4aaa55cd751238a133954aba15e4285",
+    "candidates/g29p1-gles/upstream-copyright": "8f737731f00d00b4200a2423d0463463b7b3d55177e53bfd3bcc6201c1400e10"
+  },
+  "hardware_accepted": false,
+  "normal_package_allowed": false
+}

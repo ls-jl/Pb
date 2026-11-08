@@ -9,12 +9,16 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from sdk_config import SDKConfig
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--private', action='store_true')
 parser.add_argument('--variant', choices=('gpu-private','cpu-clean'), default='gpu-private')
 parser.add_argument('--engine', choices=('content_shell', 'pen_browser'), default='content_shell')
 parser.add_argument('--platform', choices=('exclusive', 'cooperative'), default='exclusive')
+parser.add_argument('--gpu-stage', type=Path, help='Explicit verified standalone Mali staging root; required for GPU, forbidden for CPU')
+parser.add_argument('--mali-experiment',action='store_true',help='Explicit fixed g29 browser experiment; bounded diagnostic packaging only')
+parser.add_argument('--native-system-heap',type=Path,help='Explicit reviewed Y02 allocator build for source-bound g29 native ownership')
 parser.add_argument('--direct-mpp', type=Path, help='Explicit isolated official-API adapter candidate; private native tests only')
 parser.add_argument('--mpp-encoder', type=Path, help='Explicit sealed official-API H264 encoder; requires direct MPP')
 parser.add_argument('--mpp-hevc', action='store_true', help='Explicit direct MPP HEVC Main8 decoder experiment; no HEVC encoding')
@@ -48,6 +52,17 @@ verify_pm_assembly(args)
 capture_policy = args.capture_policy or ('system-ask' if args.engine == 'pen_browser' and not args.diagnostic_gpu_owner else 'deny')
 assert capture_policy == 'deny' or (args.engine == 'pen_browser' and args.platform == 'cooperative'), 'Native capture needs the cooperative production embedder'
 cpu_clean = args.variant == 'cpu-clean'
+from system_heap_inputs import verify_assembly as verify_heap_assembly
+verify_heap_assembly(args)
+heap_inputs = None
+if args.native_system_heap is not None:
+    from system_heap_inputs import candidate as heap_candidate
+    heap_inputs = heap_candidate(args.native_system_heap)
+if args.mali_experiment:
+    assert not cpu_clean and args.engine=='pen_browser' and args.platform=='cooperative' and not any((
+        args.diagnostic_gpu_owner,args.browser_pm_diagnostic,args.wayland_sync_file,args.wayland_frame_clock,
+        args.rga_output,args.visibility_copy,args.visibility_reader,args.visibility_gpu,args.cpu_tile_raster_trial,
+        args.gbm_allocation_trace,args.repaint_window_trial)), 'Mali driver experiment must remain isolated'
 assert len({bool(args.stock_gpu_link),bool(args.stock_gpu_helper),bool(args.stock_gpu_source)})==1, 'Stock GPU needs paired link/helper receipts and matching sources'
 stock_gpu_inputs = None
 diagnostic_owner_inputs = None
@@ -121,15 +136,32 @@ if args.mpp_cpu_cacheable:
         symbols=ELFFile(library).get_section_by_name('.dynsym')
         assert symbols and symbols.get_symbol_by_name('pen_mpp_set_output_cacheable'), 'Candidate lacks the optional output-cache API'
 assert not cpu_clean or (args.engine=='pen_browser' and args.platform=='cooperative'), 'Clean CPU uses the native cooperative Pen Browser only'
+if cpu_clean and args.gpu_stage is not None:
+    parser.error('CPU assembly must not read GPU staging')
+if not cpu_clean and args.gpu_stage is None:
+    parser.error('GPU assembly requires --gpu-stage; no implicit installed-runtime fallback')
+gpu_stage = None
+gpu_stage_inputs = None
+if args.gpu_stage is not None:
+    if not args.gpu_stage.is_absolute() or args.gpu_stage.is_symlink():
+        parser.error('GPU staging must be an absolute unlinked directory')
+    gpu_stage = args.gpu_stage.resolve(strict=True)
+    if args.mali_experiment:
+        from mali_experiment import collect
+        gpu_stage_inputs=collect(gpu_stage)
+    else:
+        from mali_inputs import collect_mali_inputs
+        gpu_stage_inputs = collect_mali_inputs(gpu_stage)
 project = Path(__file__).resolve().parents[1]
-root = Path(os.environ.get('CHROMIUM_PEN_ROOT', '/srv/wpe-build/chromium-pen'))
+sdk_config = SDKConfig()
+root = sdk_config.root
 build_lock = (root / 'build.lock').open('a')
 try:
     fcntl.flock(build_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
 except BlockingIOError:
     raise SystemExit('A Chromium build/assembly owns the shared output')
-source = Path(os.environ.get('CHROMIUM_SOURCE', '/srv/wpe-build/research/chromium/chromium-150'))
-baseline = Path('/srv/wpe-build/chromium-build/device-stage')
+source = sdk_config.source
+baseline = sdk_config.weston_runtime
 output = source / 'out/dictpen-arm64'
 status = json.loads((root / 'logs/ninja.json').read_text())
 assert status['state'] == 'completed' and status['exit_code'] == 0, status
@@ -188,6 +220,16 @@ launcher_inputs['runtime_policy'] = digest(project/'chromium/runtime_policy.py')
 launcher_inputs['mali_inputs'] = digest(project/'chromium/mali_inputs.py')
 launcher_inputs['engine_notices'] = engine_notices
 launcher_inputs['stock_gpu_inputs'] = stock_gpu_inputs
+if heap_inputs:
+    launcher_inputs['gpu_system_heap_owner']=heap_inputs['descriptor']
+    launcher_inputs.update(heap_inputs['descriptor']['sources'])
+launcher_inputs['gpu_stage_inputs'] = gpu_stage_inputs
+if not cpu_clean and not args.mali_experiment:
+    from mali_inputs import PROFILE
+    launcher_inputs['mali_driver_profile']=PROFILE
+if args.mali_experiment:
+    from mali_experiment import PROFILE
+    launcher_inputs['mali_driver_experiment']=PROFILE
 if diagnostic_owner_inputs:launcher_inputs['diagnostic_gpu_owner'] = diagnostic_owner_inputs
 if browser_pm_inputs:
     from browser_pm_inputs import binding_inputs as pm_binding_inputs
@@ -196,8 +238,8 @@ if browser_pm_inputs:
 launcher_inputs['engine_notice_policy'] = digest(project/'chromium/engine_notice_bundle.py')
 launcher_inputs['public_archive_policy'] = digest(project/'scripts/verify_public_archive.py')
 if not cpu_clean:
-    launcher_inputs['mali_verifier'] = digest(project/'scripts/verify_mali_runtime.mjs')
-    launcher_inputs['mali_provenance'] = digest(project/'licenses/mali/source.json')
+    launcher_inputs['mali_verifier'] = digest(project/('chromium/mali_experiment.py' if args.mali_experiment else 'scripts/verify_mali_runtime.mjs'))
+    launcher_inputs['mali_provenance'] = digest(project/('licenses/mali/candidates/g29p1-gles/source.json' if args.mali_experiment else 'licenses/mali/source.json'))
 launcher_inputs['mpp_cpu_output'] = args.mpp_cpu_output
 launcher_inputs['mpp_cpu_cacheable'] = args.mpp_cpu_cacheable
 launcher_inputs['mpp_hevc'] = args.mpp_hevc
@@ -266,9 +308,12 @@ helper_sources = ['chromium/runtime/pen-shell.c','chromium/runtime_policy.py','c
     'chromium/gbm_allocation_trace.py',
     'chromium/visibility_copy_policy.py','chromium/visibility_reader_policy.py','chromium/visibility_gpu_policy.py','chromium/tile_raster_policy.py','chromium/runtime_cache.py','chromium/verify_runtime.py',
     'chromium/engine_notice_bundle.py','scripts/verify_public_archive.py','chromium/assemble_runtime.py',
-    'chromium/engine_build.py','chromium/verify_source.py','chromium/source_patches.py']
+    'chromium/engine_build.py','chromium/verify_source.py','chromium/source_patches.py','chromium/sdk_config.py']
+helper_sources += ['chromium/mali_experiment.py']
+helper_sources += ['chromium/system_heap_inputs.py','chromium/runtime/pen-system-heap-profile.h','chromium/runtime/pen-mali-profile.h']
+if heap_inputs:helper_sources += list(heap_inputs['descriptor']['sources'])
 if not cpu_clean:
-    helper_sources += ['wpe-drm/mali-gbm-compat.c','chromium/runtime/pen-gpu-probe.c',
+    helper_sources += ['chromium/gpu/mali-gbm-compat.c','chromium/runtime/pen-gpu-probe.c',
         'scripts/verify_mali_runtime.mjs','licenses/mali/source.json']
     if engine == 'pen_browser':
         helper_sources += [*owner_sources, 'chromium/gpu_owner_inputs.py', 'chromium/embedder/pen_exit.h']
@@ -278,7 +323,6 @@ if engine == 'pen_browser':
     helper_sources += ['jsapi/tools/browser-spawn.c','jsapi/src/jsapi_browser/BrowserSessionPolicy.h',
         'chromium/runtime/pen-supervisor.cc','chromium/runtime/pen-capture-discovery.h',
         'chromium/embedder/pen_exit.cc','chromium/embedder/pen_control.h','chromium/embedder/pen_control.cc']
-helper_sources += ['chromium/system_heap_inputs.py','chromium/runtime/pen-system-heap-profile.h']
 helper_inputs = {name: digest(project / name) for name in helper_sources}
 if browser_pm_inputs:helper_inputs.update(pm_binding_inputs())
 launcher_hash = hashlib.sha256(json.dumps(launcher_inputs,sort_keys=True).encode()).hexdigest()
@@ -346,9 +390,7 @@ if not cpu_clean:
     if not direct_mpp:
         subprocess.run([str(strip), '--strip-all', '-o', str(plugin / 'libv4l-rkmpp.so'),
                         str(media / 'lib/libv4l/plugins/libv4l-rkmpp.so')], check=True)
-    gpu = project / 'assets/wpe-runtime/gpu'
-    for name in (('mali',) if engine == 'pen_browser' else ('mali', 'modules')):
-        shutil.copytree(gpu / name, temporary / 'gpu' / name)
+    shutil.copytree(gpu_stage / 'gpu/mali', temporary / 'gpu/mali')
     if stock_gpu_inputs:
         modules = temporary/'gpu/modules/5.10.160'
         modules.mkdir(parents=True)
@@ -362,14 +404,14 @@ if not cpu_clean:
         source_manifest.chmod(0o644)
         (temporary/'gpu-kernel-policy').write_text(stock_gpu_inputs['kind']+'\n')
         (temporary/'gpu-kernel-policy').chmod(0o644)
-    module_hashes = {
-        'bifrost_kbase.ko': 'a06aeccd04f13038b4473c30dfb3073e4126354a03945a99509954cbe7e5607f',
-        'x7_gpu_dt_enable.ko': '07c6e10025fa7e6e14b61a1d259c04d4b18236db485def4d6280da946934a938'
-    }
-    if engine != 'pen_browser':
-        for name, expected in module_hashes.items():
-            assert digest(temporary / 'gpu/modules/5.10.160' / name) == expected, name
-    shutil.copytree(project / 'assets/wpe-runtime/share/licenses/mali', temporary / 'share/licenses/mali')
+    shutil.copytree(gpu_stage / 'share/licenses/mali', temporary / 'share/licenses/mali')
+    if args.mali_experiment:
+        shutil.copy2(gpu_stage/'mali-driver-experiment',temporary/'mali-driver-experiment')
+    else:
+        shutil.copy2(gpu_stage/'mali-driver-profile',temporary/'mali-driver-profile')
+    if heap_inputs:
+        from system_heap_inputs import stage as stage_heap
+        stage_heap(temporary,heap_inputs)
 (temporary / 'libexec').mkdir()
 if reader_inputs:
     shutil.copy2(args.visibility_reader/'reader',temporary/'libexec/pen-alpha-reader')
@@ -395,8 +437,6 @@ if args.cpu_tile_raster_trial:
     (temporary/'tile-raster-policy').write_text('cpu-tiles-v1\n')
     (temporary/'tile-raster-policy').chmod(0o644)
 if not cpu_clean:
-    if engine != 'pen_browser':
-        shutil.copy2(project / 'wpe-drm/runtime/gpu-runtime.sh', temporary / 'runtime/gpu-runtime.sh')
     shutil.copy2(project / 'chromium/runtime/gpu-launcher.sh', temporary / 'runtime/gpu-launcher.sh')
 if engine == 'content_shell':
     for name in ('watch-session.sh', 'keep-screen.sh', 'cooperative-output.sh'):
@@ -412,21 +452,25 @@ shutil.copy2(project / 'chromium/embedder/LICENSE', temporary / 'share/licenses/
 shutil.copy2(project / 'chromium/sources.json', temporary / 'share/licenses/chromium-pen/sources.json')
 if args.engine_notices:
     shutil.copytree(args.engine_notices, temporary / 'share/licenses/chromium-engine')
-sdk = Path('/srv/wpe-build/sdk/debian12-arm64')
-br = Path('/srv/wpe-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1')
-cc = ['clang-18', '--target=aarch64-buildroot-linux-gnu', '--gcc-toolchain=' + str(br),
+sdk = sdk_config.sysroot
+br = sdk_config.gcc
+clang = sdk_config.compiler()
+clangxx = sdk_config.compiler(cxx=True)
+helper_toolchain = sdk_config.record()
+helper_cxx_toolchain = sdk_config.record(cxx=True)
+weston_headers = sdk_config.weston_headers
+weston_header_inputs = {str(path): digest(path) for path in sorted(weston_headers.rglob('*.h'))}
+assert weston_header_inputs, 'Missing configured Weston headers'
+cc = [clang, '--target=aarch64-buildroot-linux-gnu', '--gcc-toolchain=' + str(br),
       '--sysroot=' + str(sdk), '-mcpu=cortex-a53', '-fuse-ld=lld-18', '-Os']
 helper_commands = []
 def run_helper(command):
     helper_commands.append(command)
     subprocess.run(command,check=True)
 if not cpu_clean:
-    run_helper([*cc, '-fPIC', '-shared', str(project / 'wpe-drm/mali-gbm-compat.c'),
-        '-ldl', '-lpthread', '-o', str(temporary / 'gpu/mali/lib/libwpe-mali-gbm-compat.so')])
-    run_helper([*cc, '-I' + str(sdk / 'usr/include/libdrm'),
-        str(project / 'chromium/runtime/pen-gpu-probe.c'), '-L' + str(temporary / 'gpu/mali/lib'),
-        '-L' + str(temporary / 'lib'), '-l:libmali.so.1', '-l:libdrm.so.2', '-ldl',
-        '-o', str(temporary / 'libexec/wpe-gpu-probe')])
+    # The shim and receipt arrived with gpu/mali above. Preserve the exact
+    # stage outputs: recompiling here would invalidate their build provenance.
+    shutil.copy2(gpu_stage / 'libexec/pen-gpu-probe', temporary / 'libexec/pen-gpu-probe')
 if args.gbm_allocation_trace:
     run_helper([*cc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-fPIC', '-shared',
         str(project / 'chromium/runtime/pen-gbm-allocation-trace.c'), '-ldl', '-pthread',
@@ -443,7 +487,7 @@ if engine == 'pen_browser':
     run_helper([*cc, '-std=c11', '-Wall', '-Wextra', '-Werror',
         str(project / 'jsapi/tools/browser-spawn.c'),
         '-o', str(temporary / 'libexec/browser-spawn')])
-    run_helper(['clang++-18', '--target=aarch64-buildroot-linux-gnu', '--gcc-toolchain=' + str(br),
+    run_helper([clangxx, '--target=aarch64-buildroot-linux-gnu', '--gcc-toolchain=' + str(br),
         '--sysroot=' + str(sdk), '-mcpu=cortex-a53', '-fuse-ld=lld-18', '-Os', '-std=c++17', '-Wall', '-Wextra', '-Werror',
         *(['-DPEN_WAYLAND_SYNC_FILE_EXPERIMENT'] if args.wayland_sync_file else []),
         *(['-DPEN_MONOTONIC_WAYLAND_CLOCK_TRIAL'] if args.wayland_frame_clock else []),
@@ -458,7 +502,7 @@ if engine == 'pen_browser':
         shutil.copyfile(args.diagnostic_gpu_owner/'build-manifest.json',owner_manifest)
         owner_manifest.chmod(0o644)
     elif not cpu_clean:
-        run_helper(['clang++-18', '--target=aarch64-buildroot-linux-gnu', '--gcc-toolchain=' + str(br),
+        run_helper([clangxx, '--target=aarch64-buildroot-linux-gnu', '--gcc-toolchain=' + str(br),
             '--sysroot=' + str(sdk), '-mcpu=cortex-a53', '-fuse-ld=lld-18', '-Os', '-std=c++17',
             '-fPIE', '-pie', '-D_FORTIFY_SOURCE=2', '-fstack-protector-strong', '-Wl,-z,relro,-z,now',
             '-Wall', '-Wextra', '-Werror', '-I'+str(project/'chromium/embedder'),
@@ -472,23 +516,26 @@ if engine == 'pen_browser':
     if browser_pm_inputs:
         from browser_pm_inputs import install as install_pm_actor
         install_pm_actor(args.browser_pm_diagnostic, temporary, browser_pm_inputs)
-run_helper(['clang-18', '--target=aarch64-linux-gnu', '--sysroot=' + str(sdk),
+run_helper([clang, '--target=aarch64-buildroot-linux-gnu', '--sysroot=' + str(sdk), '--gcc-toolchain=' + str(br),
     '-fuse-ld=lld-18', '-O2', '-fPIC', '-shared', '-Wall', '-Wextra', '-Wno-unused-parameter',
     '-I' + str(project / 'chromium/platform'),
-    '-I/srv/wpe-build/chromium-build/weston-root/usr/include/libweston-10',
+    '-I' + str(weston_headers),
     '-I' + str(sdk / 'usr/include/pixman-1'), str(project / 'chromium/runtime/pen-shell.c'),
     '-L' + str(temporary / 'lib'), '-Wl,--no-undefined',
     '-l:libweston-10.so.0', '-l:libweston-desktop-10.so.0', '-lwayland-server',
     '-o', str(temporary / 'modules/pen-shell.so')])
-for name in ((engine,'weston') if cpu_clean else (engine,'weston','libexec/wpe-gpu-probe')):
+for name in ((engine,'weston') if cpu_clean else (engine,'weston','libexec/pen-gpu-probe')):
     (temporary / name).chmod(0o755)
 if engine == 'content_shell': (temporary / 'run.sh').chmod(0o755)
 if engine == 'pen_browser': (temporary / 'pen_state').chmod(0o755)
 if engine == 'pen_browser': (temporary / 'libexec/browser-spawn').chmod(0o755)
 if engine == 'pen_browser':
     (temporary / 'browser-supervisor').chmod(0o755)
-from mali_inputs import collect_mali_inputs
-mali_redistribution = None if cpu_clean else collect_mali_inputs(temporary)
+if args.mali_experiment:
+    from mali_experiment import collect as collect_runtime_mali
+else:
+    from mali_inputs import collect_mali_inputs as collect_runtime_mali
+mali_redistribution = None if cpu_clean else collect_runtime_mali(temporary)
 (temporary/'runtime-capabilities').write_text(args.variant+'\n')
 if engine == 'pen_browser':
     (temporary/'session-policy').write_text('lifetime-v1\n')
@@ -504,7 +551,8 @@ manifest = {'kind': 'private_experimental_runtime', 'build': status,
     'assembly_stage': str(temporary.resolve()),
     'engine_notices': engine_notices,
     'mali_redistribution': mali_redistribution,
-    'gpu_kernel_policy': 'not-packaged' if cpu_clean else stock_gpu_inputs['kind'] if stock_gpu_inputs else 'existing-device-only' if engine == 'pen_browser' else 'legacy-diagnostic-autoload',
+    'gpu_stage_inputs': gpu_stage_inputs,
+    'gpu_kernel_policy': 'not-packaged' if cpu_clean else stock_gpu_inputs['kind'] if stock_gpu_inputs else 'existing-device-only',
     'gpu_owner_protocol': 'native-v1' if engine == 'pen_browser' and not cpu_clean else None,
     'stock_gpu_inputs': stock_gpu_inputs,
     'audio_mixer_policy': 'single' if engine == 'pen_browser' else 'upstream',
@@ -544,12 +592,21 @@ manifest['visibility_gpu']='gpu-v1' if args.visibility_gpu else None
 manifest['tile_raster_trial']='cpu-tiles-v1' if args.cpu_tile_raster_trial else None
 if engine == 'pen_browser': manifest['session_policy'] = 'lifetime-v1'
 manifest['helper_inputs'] = helper_inputs
+if args.mali_experiment:
+    manifest['mali_driver_experiment']=PROFILE
+elif not cpu_clean:
+    from mali_inputs import PROFILE
+    manifest['mali_driver_profile']=PROFILE
+if heap_inputs:manifest['gpu_system_heap_owner']=heap_inputs['descriptor']
 if diagnostic_owner_inputs:manifest['diagnostic_gpu_owner'] = diagnostic_owner_inputs
 if browser_pm_inputs:manifest['browser_pm_diagnostic'] = browser_pm_inputs
 manifest['helper_toolchain'] = {'commands':helper_commands,'target_sysroot':str(sdk),
-    'clang_sha256':digest(Path(shutil.which('clang-18')).resolve()),
+    'sdk_inputs':helper_toolchain, 'cxx_inputs':helper_cxx_toolchain,
+    'gcc_toolchain':str(br), 'weston_runtime':str(baseline),
+    'weston_headers':str(weston_headers), 'weston_header_inputs':weston_header_inputs,
+    'clang_sha256':helper_toolchain['compiler']['sha256'],
     'lld_sha256':digest(Path(shutil.which('ld.lld-18')).resolve()),
-    'version':subprocess.check_output(['clang-18','--version'],text=True)}
+    'version':helper_toolchain['compiler']['version']}
 manifest['engine_toolchain'] = {
     'clang_sha256': digest(source / 'third_party/llvm-build/Release+Asserts/bin/clang'),
     'lld_sha256': digest(source / 'third_party/llvm-build/Release+Asserts/bin/ld.lld'),
@@ -558,7 +615,7 @@ manifest['engine_toolchain'] = {
         str(source / 'third_party/llvm-build/Release+Asserts/bin/clang'), '--version'], text=True),
 }
 (temporary / 'runtime-manifest.json').write_text(json.dumps(manifest, indent=2))
-verify_distribution(temporary,manifest,diagnostic_gpu=bool(diagnostic_owner_inputs))
+verify_distribution(temporary,manifest,diagnostic_gpu=bool(diagnostic_owner_inputs),mali_experiment=args.mali_experiment)
 from runtime_cache import content_identity, publish
 manifest['content_identity'] = content_identity(temporary, manifest)
 (temporary / 'runtime-manifest.json').write_text(json.dumps(manifest, indent=2))
@@ -566,6 +623,12 @@ subprocess.run([sys.executable, str(project / 'chromium/verify_source.py'), str(
 assert before == (root / 'logs/source-inputs.json').read_bytes(), 'Source/config changed during assembly'
 assert validate_engine_build(root, source, engine) == engine_build, 'Engine changed during assembly'
 assert all(digest(project / name) == value for name, value in manifest['helper_inputs'].items()), 'Helper input changed during assembly'
+assert sdk_config.record() == helper_toolchain and sdk_config.record(cxx=True) == helper_cxx_toolchain, 'Helper toolchain changed during assembly'
+assert all(digest(Path(name)) == value for name, value in weston_header_inputs.items()), 'Weston headers changed during assembly'
+if gpu_stage is not None:
+    assert collect_runtime_mali(gpu_stage) == gpu_stage_inputs, 'GPU staging changed during assembly'
+if heap_inputs:
+    assert heap_candidate(args.native_system_heap)==heap_inputs, 'Native allocator inputs changed during assembly'
 if stock_gpu_inputs:
     assert candidate(args.stock_gpu_link, args.stock_gpu_helper, args.stock_gpu_source,
         diagnostic=bool(diagnostic_owner_inputs)) == stock_gpu_inputs, 'Stock GPU inputs changed during assembly'
@@ -575,7 +638,8 @@ if browser_pm_inputs:
     assert pm_candidate(args.browser_pm_diagnostic, stock_gpu_inputs) == browser_pm_inputs, 'Browser PM actor changed during assembly'
 def verify_read_only(path):
     subprocess.run([sys.executable, str(project / 'chromium/verify_runtime.py'), str(path), '--read-only',
-        *(['--diagnostic-gpu'] if diagnostic_owner_inputs else [])], check=True)
+        *(['--diagnostic-gpu'] if diagnostic_owner_inputs else []),
+        *(['--mali-experiment'] if args.mali_experiment else [])], check=True)
 target, event, reused = publish(root, temporary, verify_read_only)
 print(f'Runtime content cache: reused={int(reused)} event={event}')
 print(target)

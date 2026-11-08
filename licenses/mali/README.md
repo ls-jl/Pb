@@ -1,11 +1,11 @@
 # Mali G52 Userspace Driver
 
-The selected AArch64 binary is `libmali-bifrost-g52-g13p0-dummy-gbm.so`
+The dev default AArch64 binary is `libmali-bifrost-g52-g29p1-gles.so`
 from Rockchip's libmali mirror maintained by Jeffy Chen. `source.json` pins
 the revision, path and SHA-256; no firmware-extracted userspace binary is
 used by the GPU staging script.
 
-- Upstream: https://github.com/JeffyCN/mirrors/tree/34f626298b0e8f884545365b66bb47678266e8d7
+- Upstream: https://github.com/JeffyCN/mirrors/tree/bf621d15f009509557d6b28f81427651695cac20
 - License: `END_USER_LICENCE_AGREEMENT.txt`, ARM LES-PRE-20769.
 - Attribution and upstream file scope: `upstream-copyright`.
 - Buildroot also uses this mirror and classifies the driver as proprietary:
@@ -21,7 +21,7 @@ read the complete EULA before use or distribution.
 The binary is copied unchanged as `gpu/mali/lib/libmali.so.1`. Small
 project-authored ABI facades under the project license provide `libEGL.so.1`, `libGLESv2.so.2`
 and `libgbm.so.1` through a DT_NEEDED dependency, without modifying the
-vendor ELF or duplicating its 43MB payload. The project GBM compatibility
+vendor ELF or duplicating its payload. The project GBM compatibility
 shim follows the project license. No firmware `libmali_hook` or vendor wrapper is retained.
 Staging includes this directory and the wrappers' project license under
 `share/licenses/mali/` in the runtime.
@@ -48,13 +48,30 @@ unreviewed KO inputs are not cleared merely by the userspace grant.
 
 ## Reproduce
 
+`dev` selects g29 through the canonical pin, not a timed diagnostic override.
+`mali-driver-profile` binds staging, manifests and native launch to that pin.
+There is no automatic g13 fallback; its old pin and attribution remain under
+`retired/g13p0/` for explicit historical rollback only. This does not change
+`main`, approve a public release, or certify every firmware.
+
+The Y02 build additionally supplies `--native-system-heap` and the existing
+matched stock link/helper/source inputs when assembling the runtime. The heap
+remains restricted to its exact reviewed board/boot/module/source pins, with
+owned-resource teardown. Ordinary development sessions need neither diagnostic
+capture nor a test timeout. Other models' existing real system heaps are not
+replaced. Missing hardware support can take the existing auto CPU startup
+fallback; it cannot select g13 implicitly.
+
+Use fresh helper/staging directories when updating the pin. Downloads are
+content-addressed, so an old g13 cache is neither reused nor overwritten.
+
 ```sh
 bash scripts/build_gpu_helpers.sh
 bash scripts/stage_gpu_runtime.sh
 ```
 
 Download and license checksums must match before staging. Driver suitability
-is separately tested with `wpe-gpu-probe`; a license is not a guarantee of
+is separately tested with `pen-gpu-probe`; a license is not a guarantee of
 compatibility with a particular kbase kernel or display pipeline.
 
 ## Validation Scope (2026-10-06)

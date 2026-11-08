@@ -13,9 +13,11 @@ inline constexpr ModulePin kModules[] = {
   {"bifrost_kbase","f7c960b7c201be3b7c84389dc63e3e16d40f8db50a765521d164c2400d169670",
     "62073683d2a7a17ddc8b4a13889ecd5ee1a0dcba715b6b26c9de9de438443045"},
 };
-// Independently rebuilt preferred sources; this binding is not hardware approval.
-inline constexpr char kSourceManifestSha[] = "ed7490d1ec047da89258fbefe42e0bcfdc84774e2b91056a967fd077cf129b7c";
-inline constexpr char kSourceArchiveSha[] = "1b089e57ffa96d6b5064dbdc0aecdeb6e847540ec448f356c85fb5bc4d8df2ae";
+// Fresh independent-root rebuild: all three module bytes match the pins above.
+// Source/receipt qualification does not grant hardware or public-release approval.
+inline constexpr char kSourceManifestSha[] = "4bbc3233a40d8aa6ed23976e1231d2c12fd59d8cd758f6c21f1cfd00de17930c";
+inline constexpr char kSourceArchiveSha[] = "16eb8163e68bdf285e4140992843a59f57f9374acd0a71b24d99288bd9a0cac2";
+inline constexpr char kSourceProjectSha[] = "7b1922db39ad3062378aaaffde6bae0a1598af0bca5a1ae78d961dd364b5f36f";
 struct StockTarget { const char* compatible; const char* boot; bool enabled; };
 inline constexpr StockTarget kTargets[] = {
   {"rockchip,rk3562-orange-v10","7a18773f0b319a9d67a5768ec04607b5d52976c27f6ad3b102a6fde8989c63c9",false},

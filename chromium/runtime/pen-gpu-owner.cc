@@ -435,6 +435,12 @@ class LinuxOperations final : public Operations {
     }
     if(random>=0)close(random);
     nativeHeap_=readFile(root_+"/gpu-system-heap-owner")==kSystemHeapMarker;
+    // A development runtime can carry Y02's allocator without replacing a
+    // system-owned heap on another model. The real GPU probe still validates it.
+    if(readFile(root_+"/mali-driver-profile")==kMaliDevelopmentProfile) {
+      struct stat heap;
+      if(!lstat("/dev/dma_heap/system",&heap) && S_ISCHR(heap.st_mode))nativeHeap_=false;
+    }
     if(nativeHeap_) {
       heapOps_=std::make_unique<SystemHeapOperations>(root_,boot_,session_,generation_,token_,directory_,
           [this] {return Cancelled();},[this] {return releaseRequested_ && !retain_ && !controlError_;});
@@ -583,10 +589,10 @@ class LinuxOperations final : public Operations {
   }
   ProbeResult Probe() override {
     if(nativeHeap_ && (!heapStarted_ || heapOwner_->state().phase!=Phase::Ready))return ProbeResult::Failed;
-    const std::string executable=root_+"/libexec/wpe-gpu-probe";
+    const std::string executable=root_+"/libexec/pen-gpu-probe";
     std::vector<std::string> entries={"PATH=/usr/bin:/bin","LANG=C","HOME="+work_,"TMPDIR="+work_,
       "LD_LIBRARY_PATH="+root_+"/gpu/mali/lib:"+root_+"/lib",
-      "LD_PRELOAD="+root_+"/gpu/mali/lib/libwpe-mali-gbm-compat.so"};
+      "LD_PRELOAD="+root_+"/gpu/mali/lib/libpen-mali-gbm-compat.so"};
     std::vector<char*> environment;for(auto& value:entries)environment.push_back(value.data());environment.push_back(nullptr);
     char card[]="/dev/dri/card0";char* argv[]={const_cast<char*>(executable.c_str()),card,nullptr};
     posix_spawnattr_t attr;posix_spawn_file_actions_t actions;
@@ -725,6 +731,15 @@ int main(int argc,char** argv) {
       !decimal(argv[4],generation) || !generation || generation>UINT_MAX || readFile(work+"/browser-session")!=session)return 2;
   const char* mode=getenv("CHROMIUM_GPU_MODE");
   if(!mode || (std::strcmp(mode,"auto") && std::strcmp(mode,"required")))return 2;
+  bool developmentG29=false;
+  if(!absent(root+"/mali-driver-profile")) {
+    struct stat profile;
+    if(lstat((root+"/mali-driver-profile").c_str(),&profile) || !S_ISREG(profile.st_mode) ||
+        (profile.st_mode&0022) || (profile.st_uid!=0 && profile.st_uid!=geteuid()) ||
+        readFile(root+"/mali-driver-profile")!=kMaliDevelopmentProfile ||
+        !absent(root+"/mali-driver-experiment"))return 2;
+    developmentG29=true;
+  }
   int directory=open(work.c_str(),O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
   if(directory<0)return 2;
   int lock=openat(directory,"gpu-owner.lock",O_RDWR|O_CREAT|O_NOFOLLOW|O_CLOEXEC,0600);
@@ -751,11 +766,11 @@ int main(int argc,char** argv) {
     if(lstat((root+"/gpu-system-heap-owner").c_str(),&info) || !S_ISREG(info.st_mode) || (info.st_mode&0022) ||
         (info.st_uid!=0 && info.st_uid!=geteuid()) ||
         readFile(root+"/gpu-system-heap-owner")!=kSystemHeapMarker ||
-        !seconds || !decimal(seconds,timeout) || std::strcmp(mode,"auto") ||
+        !seconds || !decimal(seconds,timeout) || (!developmentG29 && std::strcmp(mode,"auto")) ||
         !SystemHeapSessionAllowed(true,readFile(root+"/gpu-owner-protocol")=="native-v1\n",
             readFile(root+"/mali-driver-experiment")=="g29p1-gles-browser-experiment-v1\n",
             readFile(root+"/gpu-kernel-policy")=="stock-owned-development-v1\n",
-            diagnostic && !std::strcmp(diagnostic,"1"),timeout,false))return 2;
+            diagnostic && !std::strcmp(diagnostic,"1"),timeout,false,developmentG29))return 2;
   }
   struct sigaction action={};action.sa_handler=stopSignal;sigemptyset(&action.sa_mask);
   for(int signal:{SIGTERM,SIGINT,SIGHUP})if(sigaction(signal,&action,nullptr))return 2;
