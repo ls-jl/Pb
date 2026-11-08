@@ -1,19 +1,21 @@
 """Combine actual shared-output logs, PCM ownership and firmware volume routing."""
 from native_media_checks import validate_audio_route
 
-def validate_audio_mixer(log,media,volume,runtime):
+def validate_audio_mixer(log,media,volume,runtime,library_profile='bundled'):
+    if library_profile=='firmware':
+        assert 'Pen audio backend: firmware ALSA with firmware PCM plugins' in log
     assert 'Pen audio mixer: backend=ALSA single_output=1' in log
     assert 'Pen audio mixer: rate=48000 frames=960 channels=2' in log
     assert 'Pen audio mixer: joined_streams=2 shared_pcm=1' in log
     assert not any(error in log for error in ('PcmOpen:', 'Failed to open stream',
-        'MixableOutputStream:', 'Audio service crashed')),'Audio output failed despite an active analyser'
+        'MixableOutputStream:', 'Audio service crashed', 'firmware ALSA binding unavailable')),'Audio output failed despite an active analyser'
     identities=[]
     for sample in media['samples']:
         assert sample['page']['audioMixerTrial'] and sample['page']['limitMs']==90000 and not sample['page'].get('finished')
         rows=sample['native']['audio_output']
         owners=[row for row in rows if row['playback_nodes']]
         assert len(owners)==1 and owners[0]['playback_fd_count']==1,'Expected one owned physical playback FD'
-        assert validate_audio_route(owners,runtime)==[owners[0]['pid']]
+        assert validate_audio_route(owners,runtime,library_profile)==[owners[0]['pid']]
         identities.append((owners[0]['pid'],owners[0]['birth']))
         assert 'state: RUNNING' in sample['native']['alsa']
         assert sample['page']['audioRms']>.001

@@ -13,8 +13,8 @@ class OutputTest(unittest.TestCase):
             'cat /proc/asound/card0/pcm0p/sub0/status':'state: RUNNING\nowner_pid   : 259',
             'cat /proc/259/status':'Tgid:\t257',
             'readlink /proc/257/exe':runtime+'/pen_browser',
-            "tr '\\000' ' ' < /proc/257/cmdline":'pen_browser --type=utility --utility-sub-type=audio.mojom.AudioService',
-            'cat /proc/257/maps':'0-1 r-xp 0 00:00 0 '+runtime+'/lib/libasound.so.2',
+            "tr '\\000' ' ' < /proc/257/cmdline":'pen_browser --type=utility --utility-sub-type=audio.mojom.AudioService --pen-runtime --pen-audio-library=firmware',
+            'cat /proc/257/maps':'0-1 r-xp 0 00:00 0 /usr/lib/libasound.so.2.0.0',
             'ls -l /proc/257/fd':'lrwx 1 root root 0 date 65 -> /dev/snd/pcmC0D0p',
         }
         def shell(command):
@@ -30,7 +30,9 @@ class OutputTest(unittest.TestCase):
             if change=='foreign' and command.startswith('readlink '):return '/foreign/pen_browser'
             if change=='role' and '/cmdline' in command:return value.replace('audio.mojom.AudioService','network.mojom.NetworkService')
             if change=='closed' and '/sub0/status' in command:return 'closed'
-            if change=='no-library' and command.endswith('/maps'):return '0-1 r-xp 0 00:00 0 /usr/lib/libasound.so.2'
+            if change=='no-library' and command.endswith('/maps'):return '0-1 r-xp 0 00:00 0 '+runtime+'/lib/libasound.so.2'
+            if change=='mixed' and command.endswith('/maps'):return value+'\n0-1 r-xp 0 00:00 0 '+runtime+'/lib/libasound.so.2'
+            if change=='profile' and '/cmdline' in command:return value.replace('--pen-audio-library=firmware','')
             if change=='two-fds' and command.endswith('/fd'):return value+'\n'+value.replace('65 ->','66 ->')
             return value
         result=checks.sample_y07_output(shell,runtime)
@@ -43,7 +45,7 @@ class OutputTest(unittest.TestCase):
         self.assertEqual(row['physical_pcm_fds'],1)
 
     def test_actual_sampler_rejects_foreign_missing_changed_or_split_ownership(self):
-        for change in ('birth','owner','foreign','role','closed','no-library','two-fds'):
+        for change in ('birth','owner','foreign','role','closed','no-library','mixed','profile','two-fds'):
             with self.subTest(change=change),self.assertRaises(AssertionError):self.sample(change)
 
 

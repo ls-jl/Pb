@@ -1060,7 +1060,8 @@ int main(int argc, char** argv) {
           "--pen-browser-mode=" + env("CHROMIUM_BROWSER_MODE", "native"),
           "--pen-memory-policy=" + env("CHROMIUM_PEN_MEMORY_POLICY", "auto"),
           "--pen-compiler-profile=auto", "--pen-pressure-policy=on", "--num-raster-threads=2",
-          "--enable-logging=stderr", "--log-level=1", "--alsa-output-device=default"};
+          "--enable-logging=stderr", "--log-level=1", "--alsa-output-device=default",
+          "--pen-audio-library=firmware"};
       if (audioBufferFrames) args.push_back("--audio-buffer-size=" + std::to_string(audioBufferFrames));
       if(generatedCodeCacheTrial) {
         args.push_back("--pen-generated-code-cache=profile-v1");

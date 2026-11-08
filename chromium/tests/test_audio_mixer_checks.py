@@ -13,7 +13,7 @@ class AudioMixerChecks(unittest.TestCase):
         volume={'before':[0,0],'after':[0,0],'restored':True,
             'steps':[{'control_values':[33,33]},{'control_values':[0,0]}]}
         self.assertTrue(validate_audio_mixer(log,media,volume,runtime)['shared_output_verified'])
-        for bad in ('PcmOpen: default busy','Failed to open stream','MixableOutputStream: error','Audio service crashed'):
+        for bad in ('PcmOpen: default busy','Failed to open stream','MixableOutputStream: error','Audio service crashed','firmware ALSA binding unavailable'):
             with self.assertRaises(AssertionError):validate_audio_mixer(log+bad,media,volume,runtime)
         for key,value in (('playback_fd_count',2),('playback_nodes',[]),('libraries',[])):
             changed=copy.deepcopy(media);changed['samples'][0]['native']['audio_output'][0][key]=value

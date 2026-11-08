@@ -6,14 +6,34 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <cstdlib>
+
+#ifdef PEN_FIRMWARE_ALSA_TEST
+struct Dl_info { const char* dli_fname; };
+std::string provider_name;
+int binding_checks = 0;
+int snd_pcm_open() { return 0; }
+int dladdr(void*, Dl_info* provider) {
+  ++binding_checks;
+  if (provider_name == "missing") return 0;
+  provider->dli_fname = provider_name == "null" ? nullptr :
+      provider_name == "firmware" ? "/usr/lib/libasound.so.2" : "/runtime/lib/libasound.so.2";
+  return 1;
+}
+#endif
 
 #define BUILDFLAG(flag) flag
 
 struct TestLog {
+  explicit TestLog(const char* severity) : fatal(std::string(severity) == "FATAL") {}
+  ~TestLog() {
+    if (fatal) { std::cerr << "firmware-binding-fatal\n"; std::abort(); }
+  }
+  bool fatal;
   template <typename T>
   TestLog& operator<<(const T&) { return *this; }
 };
-#define LOG(...) TestLog()
+#define LOG(severity) TestLog(#severity)
 
 struct pa_threaded_mainloop {};
 struct pa_context {};
@@ -117,6 +137,17 @@ class AudioManagerPulse final : public AudioManager {
 #include "audio_manager_linux_under_test.cc"
 
 int main(int argc, char** argv) {
+#ifdef PEN_FIRMWARE_ALSA_TEST
+  if (argc == 3 && std::string(argv[1]) == "firmware") {
+    provider_name = argv[2];
+    base::CommandLine::ForCurrentProcess()->switches = {
+        {"pen-runtime", ""}, {"utility-sub-type", "audio.mojom.AudioService"},
+        {"alsa-output-device", "default"}, {"pen-audio-library", "firmware"}};
+    auto manager = media::CreateAudioManager(std::make_unique<media::AudioThread>(), nullptr);
+    assert(binding_checks == 1 && manager && manager->GetName() == "ALSA");
+    return 0;
+  }
+#endif
   assert(argc == 2);
   const bool fixed = std::string(argv[1]) == "fixed";
   assert(fixed || std::string(argv[1]) == "control");

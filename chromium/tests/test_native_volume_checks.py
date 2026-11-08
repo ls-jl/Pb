@@ -4,6 +4,24 @@ from native_volume_checks import system_volume_trial,volume_values
 from native_media_checks import validate_audio_route
 
 class VolumeTest(unittest.TestCase):
+    def test_firmware_audio_provider_is_explicit_and_not_mixed(self):
+        runtime='/owned/runtime'
+        flags=['--pen-runtime','--type=utility','--utility-sub-type=audio.mojom.AudioService',
+            '--alsa-output-device=default','--pen-audio-library=firmware']
+        row={'pid':7,'libraries':['/usr/lib/libasound.so.2.0.0',
+            '/usr/lib/alsa-lib/libasound_module_pcm_rockaa.so'],
+            'playback_nodes':['/dev/snd/pcmC0D0p'],'command':flags}
+        self.assertEqual(validate_audio_route([row],runtime,'firmware'),[7])
+        for command in ([],flags[:-1],flags[1:]):
+            with self.assertRaises(AssertionError):
+                validate_audio_route([dict(row,command=command)],runtime,'firmware')
+        for libraries in (row['libraries']+[runtime+'/lib/libasound.so.2'],
+                          [runtime+'/lib/libasound.so.2',row['libraries'][1]],
+                          ['/tmp/libasound.so.2',row['libraries'][1]]):
+            with self.assertRaises(AssertionError):
+                validate_audio_route([dict(row,libraries=libraries)],runtime,'firmware')
+        with self.assertRaises(AssertionError):validate_audio_route([row],runtime)
+
     def test_audio_route_must_belong_to_one_actual_service(self):
         runtime='/owned/runtime'
         row={'pid':7,'libraries':[runtime+'/lib/libasound.so.2','/usr/lib/alsa-lib/libasound_module_pcm_rockaa.so'],

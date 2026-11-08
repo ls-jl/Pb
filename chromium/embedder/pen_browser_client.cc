@@ -197,7 +197,7 @@ base::FilePath BrowserClient::GetGPUPersistentCacheDirectory() {
 void BrowserClient::AppendExtraCommandLineSwitches(base::CommandLine* command, int child) {
   extensions_content::AppendExtraCommandLineSwitches(command, child);
   const char* const switches[] = {"pen-runtime", "pen-memory-policy",
-      "pen-compiler-profile", "pen-deny-local-capture", "pen-capture-consent", "pen-mpp-output", "pen-mpp-encode", "pen-audio-mixer", "lang"};
+      "pen-compiler-profile", "pen-deny-local-capture", "pen-capture-consent", "pen-mpp-output", "pen-mpp-encode", "pen-audio-mixer", "pen-audio-library", "lang"};
   command->CopySwitchesFrom(*base::CommandLine::ForCurrentProcess(), switches);
   const auto* browser = base::CommandLine::ForCurrentProcess();
   if (command->GetSwitchValueASCII("type") == "renderer" &&

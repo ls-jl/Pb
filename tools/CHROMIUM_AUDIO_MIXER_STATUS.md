@@ -1,5 +1,88 @@
 # Native ALSA Single Output
 
+## 2026-11-09 Orange RockAA Compatibility Correction
+
+The explicitly authorized installed-old-version reproduction confirms silent
+WebAudio and HTML WAV output, despite nonzero webpage source RMS, the real
+AudioService owning the physical PCM, advancing hardware pointers, and successful
+ALSA writes. The user confirms the webpage test tone is inaudible. Negotiation,
+an active analyser, and successful silence-only probes do **not** certify sound.
+
+A bounded synthetic native comparison keeps the same default PCM, stereo S16LE,
+48kHz, 1920/480 buffer/period, route hooks and firmware Master control. It reads
+only its own synthetic hardware mapping, retaining peak/RMS/nonzero statistics,
+not audio. Firmware ALSA 1.2.4 produces nonzero samples on both channels; bundled
+ALSA 1.2.8 produces all-zero hardware samples in repeated windows. One comparison
+segment is physically audible according to the user. A diagnostic removing only
+the rate converter stays silent; removing only RockAA restores nonzero samples.
+The effective chains are checked with `snd_pcm_dump`, not inferred from config
+filenames. This isolates the incompatible bundled-ALSA/firmware-RockAA combination;
+it does not identify the exact vendor ABI or claim every upstream 1.2.8 build is
+defective. Cross-process DMA memory reads are rejected by the kernel and are not
+reported as zero samples.
+
+Patch0660 and the native supervisor select `--pen-audio-library=firmware` only for
+the native default-ALSA AudioService. Its fresh exec preloads the fixed platform
+path `/usr/lib/libasound.so.2`, matching the firmware PCM plugin implementation.
+Browser, Renderer, GPU, network, storage and Weston library environments remain
+unchanged. The AudioService verifies the actual `snd_pcm_open` provider; missing,
+mixed/bundled or unidentified binding fails explicitly instead of silently
+continuing. The child sandbox type is not relaxed; a preloaded zygote cannot
+supply this process. No system library/configuration is copied into the package,
+modified or redistributed. This is an explicit platform-audio dependency, not
+an external renderer/runtime fallback.
+
+Actual patched utility launcher methods pass 64 environment/zygote cases under
+ASan/UBSan. The real patched factory accepts the matching provider and rejects
+bundled/missing/null providers. Existing factory coverage retains 8,640 cases;
+the focused real supervisor startup test checks the propagated library choice.
+Audio route collectors require the selected provider and reject mixed mappings;
+legacy bundled-mode fixtures remain explicitly separate. No full release test
+matrix is claimed by these source tests.
+
+The first integrated attempt is rejected: the launcher delegate snapshots its
+command line **before** BrowserChildProcessHost appends embedder switches. Its
+loader gate did not see the policy, and the child correctly failed the actual
+provider check. The corrected gate reads immutable platform policy from the
+Browser, while retaining the child type/subtype checks. The regression exercises
+this real ordering with no policy switches present in the child snapshot. The
+failed first AMR is retired, never relabeled as a working audio artifact.
+
+The corrected ARM64 rebuild succeeds with engine SHA256
+`90e8a18214cc9b4ace957512c795380cf25c8da2e103d529e61dcd705117eb0d`.
+Patch replay, production dependencies, runtime ABI/closure, licensing and
+content-bound ordinary development-package checks pass. Orange browser/acoustic
+verification is recorded separately after installation; Y02/Y07 are not tested
+as part of this correction.
+
+The corrected ordinary AMR SHA256 is
+`84426e15d2b2b2fd1dd7b7bd83b5cd602ad36a8d8fffb7b9529b5aef56ed0e40`.
+It installs on Orange without changing prelaunch app-data hashes. Physical
+launcher/toolbar touch, presentation and Home cleanup pass. WebAudio and HTML WAV
+retain the same real AudioService and advancing playback PCM. Its maps contain
+firmware ALSA/RockAA/Speex; non-audio Chromium processes retain bundled ALSA.
+No provider-binding/open error remains in either bounded audio window.
+
+A read-only `pidfd_getfd` duplicate of the owned playback file allows inspecting
+the actual browser's synthetic DMA mapping without changing ALSA state. Both
+channels are nonzero: two snapshots report peak2797..2821 and RMS1974..1997 over
+1920 samples/channel. The descriptor and mapping are immediately released;
+only statistics are retained. This is actual browser output data, not the native
+component probe or a microphone/acoustic measurement. Final user audibility
+confirmation remains pending.
+
+Only the synthetic test tab is closed; all11 original logical tabs, ordering,
+titles and active selection match the initial snapshot. Home leaves no owned
+browser/Weston/supervisor, the PCM closes, its hook restores OFF, and the owned
+overlay plane has no CRTC/framebuffer. No test writes system volume. Temporary
+tools/server are removed/stopped. The old-version GPU reproduction sets the
+out-of-tree-module taint bit4096; it is not misreported as unchanged from0.
+The corrected package's trials retain their starting taint and module set.
+
+Separate unresolved device gate: this dev g29 package rejects Orange with
+`heap-unmeasured-board`, so these corrected-package audio windows use CPU.
+Do not count this as Orange GPU acceptance or bypass the board/source gate.
+
 ## 2026-11-02 Orange Silent Web Audio
 
 The user reports normal sound outside Chromium. A targeted Orange inspection

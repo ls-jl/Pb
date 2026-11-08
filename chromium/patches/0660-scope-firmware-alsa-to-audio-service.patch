@@ -1,0 +1,87 @@
+diff --git a/content/browser/service_host/utility_sandbox_delegate.cc b/content/browser/service_host/utility_sandbox_delegate.cc
+--- a/content/browser/service_host/utility_sandbox_delegate.cc
++++ b/content/browser/service_host/utility_sandbox_delegate.cc
+@@ -35,6 +35,24 @@
+ 
+ namespace content {
+ 
++#if BUILDFLAG(IS_LINUX)
++namespace {
++bool UsesPenFirmwareAlsa(const base::CommandLine& command) {
++  // Firmware PCM effects must share their matching ALSA implementation.
++  // Keep this platform dependency out of every other process and embedder.
++  // The launcher delegate is constructed before the embedder appends child
++  // switches, so read the platform policy from the Browser, not the child copy.
++  const auto& browser = *base::CommandLine::ForCurrentProcess();
++  return browser.HasSwitch("pen-runtime") &&
++         command.GetSwitchValueASCII("type") == "utility" &&
++         command.GetSwitchValueASCII("utility-sub-type") ==
++             "audio.mojom.AudioService" &&
++         browser.GetSwitchValueASCII("alsa-output-device") == "default" &&
++         browser.GetSwitchValueASCII("pen-audio-library") == "firmware";
++}
++}  // namespace
++#endif
++
+ UtilitySandboxedProcessLauncherDelegate::
+     UtilitySandboxedProcessLauncherDelegate(
+         sandbox::mojom::Sandbox sandbox_type,
+@@ -114,6 +132,14 @@
+ 
+ #if BUILDFLAG(IS_POSIX)
+ base::EnvironmentMap UtilitySandboxedProcessLauncherDelegate::GetEnvironment() {
++#if BUILDFLAG(IS_LINUX)
++  if (UsesPenFirmwareAlsa(cmd_line_)) {
++    auto environment = env_;
++    // A single absolute SONAME override, not a system-wide library search path.
++    environment["LD_PRELOAD"] = "/usr/lib/libasound.so.2";
++    return environment;
++  }
++#endif
+   return env_;
+ }
+ #endif  // BUILDFLAG(IS_POSIX)
+@@ -121,5 +147,12 @@
+ #if BUILDFLAG(USE_ZYGOTE)
+ ZygoteCommunication* UtilitySandboxedProcessLauncherDelegate::GetZygote() {
++#if BUILDFLAG(IS_LINUX)
++  // A zygote already has bundled ALSA mapped. This service needs a fresh exec
++  // for its loader environment; the requested child sandbox is unchanged.
++  if (UsesPenFirmwareAlsa(cmd_line_)) {
++    return nullptr;
++  }
++#endif
+   if (zygote_.has_value()) {
+     return zygote_.value();
+   }
+diff --git a/media/audio/linux/audio_manager_linux.cc b/media/audio/linux/audio_manager_linux.cc
+--- a/media/audio/linux/audio_manager_linux.cc
++++ b/media/audio/linux/audio_manager_linux.cc
+@@ -12,6 +12,9 @@
+ #include "media/media_buildflags.h"
+ 
+ #if PEN_AUDIO_BACKEND_POLICY && defined(USE_ALSA)
++#include <alsa/asoundlib.h>
++#include <dlfcn.h>
++#include <string_view>
+ #include "pen_browser/pen_audio_backend_policy.h"
+ #endif
+ 
+@@ -54,6 +57,17 @@
+           command->GetSwitchValueASCII("utility-sub-type") ==
+               "audio.mojom.AudioService",
+           command->GetSwitchValueASCII("alsa-output-device") == "default")) {
++    if (command->GetSwitchValueASCII("pen-audio-library") == "firmware") {
++      Dl_info provider = {};
++      if (!dladdr(reinterpret_cast<void*>(&snd_pcm_open), &provider) ||
++          !provider.dli_fname ||
++          std::string_view(provider.dli_fname) != "/usr/lib/libasound.so.2") {
++        // The loader may ignore a missing preload. Never turn this profile
++        // into a successful but silent bundled/firmware plugin mixture.
++        LOG(FATAL) << "Pen audio backend: firmware ALSA binding unavailable";
++      }
++      LOG(WARNING) << "Pen audio backend: firmware ALSA with firmware PCM plugins";
++    }
+     LOG(WARNING) << "Pen audio backend: explicit ALSA profile";
+     return std::make_unique<AudioManagerAlsa>(std::move(audio_thread),
+                                              audio_log_factory);

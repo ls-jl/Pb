@@ -27,7 +27,8 @@ def sample_y07_output(shell, runtime):
     assert '--type=utility' in command and '--utility-sub-type=audio.mojom.AudioService' in command, 'Not the owned AudioService'
     libraries = sorted({line.split()[-1] for line in shell('cat /proc/' + pid + '/maps').splitlines()
                         if '/libasound.so' in line})
-    assert any(name.startswith(runtime + '/lib/libasound.so') for name in libraries), 'Bundled ALSA missing'
+    assert libraries and all(re.fullmatch(r'/usr/lib/libasound\.so\.2(?:\.\d+)*',name) for name in libraries), 'Matching firmware ALSA missing/mixed'
+    assert '--pen-runtime' in command and '--pen-audio-library=firmware' in command, 'Not the firmware ALSA launch profile'
     fds = re.findall(r'\s(\d+) -> /dev/snd/pcmC0D0p$', shell('ls -l /proc/' + pid + '/fd'), re.M)
     assert len(fds) == 1, 'Expected one owned physical playback FD'
     after = stat_identity(shell('cat /proc/' + pid + '/stat'))

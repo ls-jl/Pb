@@ -9,11 +9,20 @@ import time
 import urllib.request
 from urllib.parse import urlparse
 
-def validate_audio_route(rows,runtime):
+def validate_audio_route(rows,runtime,library_profile='bundled'):
+    assert library_profile in ('bundled','firmware')
+    def provider_matches(row):
+        libraries=[name for name in row['libraries'] if '/libasound.so' in name]
+        if library_profile=='bundled':
+            return bool(libraries) and all(name.startswith(runtime+'/lib/libasound.so') for name in libraries)
+        return bool(libraries) and all(re.fullmatch(r'/usr/lib/libasound\.so\.2(?:\.\d+)*',name) for name in libraries) and \
+            all(flag in row.get('command',[]) for flag in (
+                '--pen-runtime','--type=utility','--utility-sub-type=audio.mojom.AudioService',
+                '--alsa-output-device=default','--pen-audio-library=firmware'))
     matched=[row['pid'] for row in rows if row['playback_nodes'] and
-        any(library.startswith(runtime+'/lib/libasound.so') for library in row['libraries']) and
+        provider_matches(row) and
         any(library.endswith('/libasound_module_pcm_rockaa.so') for library in row['libraries'])]
-    assert matched,'No single owned AudioService retains bundled ALSA, firmware effects and playback PCM'
+    assert matched,'No single owned AudioService retains the requested ALSA provider, firmware effects and playback PCM'
     return matched
 
 

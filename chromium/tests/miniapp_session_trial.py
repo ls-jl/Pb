@@ -903,7 +903,8 @@ def media_native_sample():
             final=shell('cat /proc/'+candidate+'/stat')
             identity=stat_identity(final)
             assert identity['birth']==birth and identity['state'] not in ('Z','T','t'),'Audio process exited or changed identity during observation'
-            audio.append({'pid':int(candidate),'birth':birth,'libraries':libraries,'playback_nodes':nodes,'playback_fd_count':len(playback_fds)})
+            audio.append({'pid':int(candidate),'birth':birth,'libraries':libraries,'playback_nodes':nodes,'playback_fd_count':len(playback_fds),
+                'command':command.replace('\0',' ').split()})
         sample['audio_output']=audio
     return sample
 def profile_capture(name):
@@ -1316,11 +1317,11 @@ try:
             if args.volume_actions:
                 rows=evidence['media_checks']['samples'][-1]['native']['audio_output']
                 from native_media_checks import validate_audio_route
-                evidence['system_volume']['audio_route_pids']=validate_audio_route(rows,PKG+'/a/assets/browser-runtime')
+                evidence['system_volume']['audio_route_pids']=validate_audio_route(rows,PKG+'/a/assets/browser-runtime','firmware')
                 if args.audio_mixer_actions:
                     from native_audio_mixer_checks import validate_audio_mixer
                     evidence['audio_mixer_checks']=validate_audio_mixer(shell('cat '+q(WORK+'/chromium.log')),
-                        evidence['media_checks'],evidence['system_volume'],PKG+'/a/assets/browser-runtime')
+                        evidence['media_checks'],evidence['system_volume'],PKG+'/a/assets/browser-runtime','firmware')
             if args.gpu_actions or args.cpu_vpu_actions or args.cpu_vpu_rtc_actions or args.cpu_vpu_mse_actions:
                 scope_mode='cpu-vpu' if args.cpu_vpu_actions or args.cpu_vpu_rtc_actions or args.cpu_vpu_mse_actions else 'scoped'
                 if args.cpu_vpu_mse_actions and args.mse_cycles==10:

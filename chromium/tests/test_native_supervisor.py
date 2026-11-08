@@ -82,6 +82,7 @@ import json, os, signal, sys, time, sqlite3, subprocess
 from pathlib import Path
 var=Path(os.environ['CHROMIUM_VAR_DIR'])
 assert sys.argv.count('--touch-slop-distance=8')==1
+assert sys.argv.count('--pen-audio-library=firmware')==1
 path=var/'trials'
 n=int(path.read_text())+1 if path.exists() else 1
 path.write_text(str(n))
@@ -803,6 +804,7 @@ IFS= read -r command
         expected=[] if buffer=='0' else ['--audio-buffer-size='+buffer]
         assert [arg for arg in row['args'] if arg.startswith('--audio-buffer-size=')]==expected,row
         assert '--alsa-output-device=default' in row['args'],row
+        assert '--pen-audio-library=firmware' in row['args'],row
     for mixer in ('single','upstream','invalid',''):
         start=len((var/'observed').read_text().splitlines())
         result=subprocess.run([str(binary),'about:blank'],env=dict(env,NATIVE_GPU_TEST='placeholder',CHROMIUM_AUDIO_MIXER=mixer),
