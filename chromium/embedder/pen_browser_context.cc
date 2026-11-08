@@ -7,10 +7,15 @@
 #include "base/functional/bind.h"
 #include "base/functional/callback_helpers.h"
 #include "base/rand_util.h"
+#include "base/run_loop.h"
+#include "pen_browser/pen_extensions_system.h"
+#include "base/strings/string_number_conversions.h"
+#include "pen_browser/pen_control.h"
 #include "components/os_crypt/async/browser/os_crypt_async.h"
 #include "components/os_crypt/async/browser/key_provider.h"
 #include "components/os_crypt/async/common/algorithm.mojom.h"
 #include "pen_browser/pen_cookie_key.h"
+#include "pen_browser/pen_guest_directory.h"
 #include "content/public/browser/zoom_level_delegate.h"
 #include "content/public/browser/storage_partition.h"
 #include "services/network/public/mojom/network_context.mojom.h"
@@ -39,10 +44,18 @@ std::unique_ptr<BrowserContext> BrowserContext::Create(base::FilePath path, bool
   if (path.empty()) return nullptr;
   CookieKey generated, key;
   base::RandBytes(generated);
-  if (guest) key = generated;
+  std::unique_ptr<GuestDirectory> temporary;
+  if (guest) {
+    key = generated;
+    temporary = GuestDirectory::Create();
+    if (!temporary) return nullptr;
+    path = base::FilePath(temporary->path());
+  }
   else if (!PrepareCookieStoreDirectory(path.value()) ||
       !LoadOrCreateCookieKey(path.AppendASCII("CookieKey").value(), generated, &key)) return nullptr;
-  return std::unique_ptr<BrowserContext>(new BrowserContext(std::move(path), guest, std::move(preferences), key));
+  auto context = std::unique_ptr<BrowserContext>(new BrowserContext(std::move(path), guest, std::move(preferences), key));
+  context->guest_directory_ = std::move(temporary);
+  return context;
 }
 BrowserContext::BrowserContext(base::FilePath path, bool guest, Preferences preferences, const CookieKey& key)
     : path_(std::move(path)), guest_(guest), preferences_(std::move(preferences)) {
@@ -53,8 +66,37 @@ BrowserContext::BrowserContext(base::FilePath path, bool guest, Preferences pref
   capture_permissions_ = std::make_unique<CapturePermissions>();
 }
 BrowserContext::~BrowserContext() {
+  if (extensions_) extensions_->Shutdown();
+  extensions_.reset();
   NotifyWillBeDestroyed();
+  if (extension_context_services_) extension_context_services_->Shutdown();
   ShutdownStoragePartitions();
+  extension_context_services_.reset();
+  RetireGuestDirectory(std::move(guest_directory_));
+}
+bool BrowserContext::InitializeExtensions(std::string session, uint32_t generation,
+    std::unique_ptr<extensions::ExtensionsRuntime> runtime) {
+  if (extensions_ || !ControlSession(session) || !generation) return false;
+  if (!runtime) {
+    extension_context_services_ = std::make_unique<ExtensionContextServices>(this);
+    base::RunLoop startup;
+    bool initialized = false;
+    extension_context_services_->Initialize(base::BindOnce(
+        [](bool* result, base::OnceClosure quit, bool success) {
+          *result = success; std::move(quit).Run();
+        }, &initialized, startup.QuitClosure()));
+    startup.Run();
+    if (!initialized) { extension_context_services_.reset(); return false; }
+    runtime = extension_context_services_->CreateRuntime();
+    if (!runtime) return false;
+  }
+  extensions::Context scope;
+  scope.session = std::move(session);
+  scope.generation = generation;
+  scope.context_nonce = base::HexEncodeLower(base::RandBytesAsVector(16));
+  scope.guest = guest_;
+  extensions_ = std::make_unique<extensions::ExtensionService>(std::move(scope), std::move(runtime));
+  return true;
 }
 base::FilePath BrowserContext::GetPath() const { return path_; }
 bool BrowserContext::IsOffTheRecord() { return guest_; }

@@ -52,20 +52,25 @@ public:
             id.empty() || id.size() > 128 || id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != std::string::npos)
             return {};
         std::shared_ptr<Entry> entry;
+        std::shared_ptr<Entry> replaced;
         {
             std::lock_guard<std::mutex> lock(mutex_);
             if (!entry_ || entry_->session != session || entry_->id != id || entry_->app != app) {
-                if (entry_) entry_->cancelled = true;
-                entry_.reset(new Entry(session, id, app));
+                auto next = std::make_shared<Entry>(session, id, app);
+                replaced = std::move(entry_);
+                if (replaced) replaced->cancelled = true;
+                entry_ = std::move(next);
             }
             entry = entry_;
         }
+        releaseSubscribers(replaced);
         bool post = false;
         Facts facts;
         bool completed;
         uint64_t observed, now = clock_();
         {
             std::lock_guard<std::mutex> lock(entry->mutex);
+            if (entry->cancelled.load()) return {};
             if (complete && reply) {
                 entry->notify = std::move(complete);
                 entry->reply = std::move(reply);
@@ -163,18 +168,26 @@ public:
 
     void cancel()
     {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (entry_) entry_->cancelled = true;
-        entry_.reset();
+        std::shared_ptr<Entry> cancelled;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            cancelled = std::move(entry_);
+            if (cancelled) cancelled->cancelled = true;
+        }
+        releaseSubscribers(cancelled);
     }
 
     void cancelSession(const std::string& session)
     {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (entry_ && entry_->session == session) {
-            entry_->cancelled = true;
-            entry_.reset();
+        std::shared_ptr<Entry> cancelled;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (entry_ && entry_->session == session) {
+                cancelled = std::move(entry_);
+                cancelled->cancelled = true;
+            }
         }
+        releaseSubscribers(cancelled);
     }
 
 private:
@@ -189,6 +202,19 @@ private:
         Complete notify;
         Post reply;
     };
+    static void releaseSubscribers(const std::shared_ptr<Entry>& entry)
+    {
+        if (!entry) return;
+        Complete notify;
+        Post reply;
+        {
+            std::lock_guard<std::mutex> lock(entry->mutex);
+            notify.swap(entry->notify);
+            reply.swap(entry->reply);
+        }
+        // Destruction may release a looper/page or reenter the observer. Keep
+        // it outside both locks, even when the UI still owns a cancelled job.
+    }
     Post post_;
     Read read_;
     Clock clock_;

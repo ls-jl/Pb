@@ -55,6 +55,12 @@ bool parseSizeLine(const std::string& line, int& width, int& height)
     return true;
 }
 
+bool connected(const std::string& base)
+{
+    const std::string status = readFile(joinPath(base, "status"));
+    return status == "connected\n" || status == "connected";
+}
+
 } // namespace
 
 bool parseJsonIntField(const std::string& text, const std::string& key, int& value)
@@ -149,11 +155,11 @@ int currentDisplayPower(const std::string& backlightRoot)
     return first == static_cast<size_t>(size) ? value : -1;
 }
 
-std::string currentDrmModeSpec()
+std::string currentDrmModeSpec(const std::string& drmRoot, const std::string& statePath)
 {
     int width = 0;
     int height = 0;
-    std::ifstream state("/sys/kernel/debug/dri/0/state");
+    std::ifstream state(statePath.c_str());
     if (state.good()) {
         std::string line;
         while (std::getline(state, line)) {
@@ -162,21 +168,20 @@ std::string currentDrmModeSpec()
         }
     }
 
-    const std::vector<std::string> knownModeFiles = {
-        "/sys/class/drm/card0-DSI-1/modes",
-        "/sys/class/drm/card0-eDP-1/modes",
-        "/sys/class/drm/card0-LVDS-1/modes",
-        "/sys/class/drm/card0-HDMI-A-1/modes",
+    const std::vector<std::string> knownConnectors = {
+        "card0-DSI-1", "card0-eDP-1", "card0-LVDS-1", "card0-HDMI-A-1",
     };
-    for (const std::string& path : knownModeFiles) {
-        std::ifstream modeFile(path.c_str());
+    for (const std::string& name : knownConnectors) {
+        const std::string base = joinPath(drmRoot, name);
+        if (!connected(base)) continue;
+        std::ifstream modeFile(joinPath(base, "modes").c_str());
         std::string mode;
         if (modeFile.good() && std::getline(modeFile, mode)
                 && parseSizeLine(mode, width, height))
             return std::to_string(width) + "x" + std::to_string(height);
     }
 
-    DIR* directory = opendir("/sys/class/drm");
+    DIR* directory = opendir(drmRoot.c_str());
     if (!directory) return "";
     std::string result;
     while (dirent* entry = readdir(directory)) {
@@ -184,10 +189,8 @@ std::string currentDrmModeSpec()
         const std::string name(entry->d_name);
         if (name.find("card") != 0 || name.find('-') == std::string::npos)
             continue;
-        const std::string base = joinPath("/sys/class/drm", name);
-        const std::string status = readFile(joinPath(base, "status"));
-        if (!status.empty() && status.find("connected") == std::string::npos)
-            continue;
+        const std::string base = joinPath(drmRoot, name);
+        if (!connected(base)) continue;
         std::ifstream modeFile(joinPath(base, "modes").c_str());
         std::string mode;
         if (modeFile.good() && std::getline(modeFile, mode)

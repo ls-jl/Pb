@@ -9,6 +9,7 @@
 #include "BrowserHostInputState.h"
 #include "BrowserHostScene.h"
 #include "BrowserVisibilityCopy.h"
+#include "../../../chromium/shared/pen-webgl-sync-policy.h"
 #include "JQuickContext.h"
 #include "looper/FunctionalTask.h"
 
@@ -25,7 +26,6 @@
 #include <map>
 #include <mutex>
 #include <sstream>
-#include <strings.h>
 #include <string>
 #include <sys/stat.h>
 #include <sys/file.h>
@@ -33,10 +33,6 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include <vector>
-
-#ifdef __linux__
-#include <sys/prctl.h>
-#endif
 
 using namespace JQUTIL_NS;
 
@@ -52,9 +48,6 @@ using filesystem::readDisplayMode;
 using filesystem::writeDisplayMode;
 
 const char* kTag = "miniapp-browser-launcher";
-const char* kRuntimeRelative = "assets/wpe-runtime";
-const char* kDefaultUrl = "https://m.baidu.com/";
-const char* kDefaultViewport = "960x266";
 const int kDefaultRotation = 270;
 
 static std::string joinPath(const std::string& base, const std::string& name)
@@ -62,33 +55,6 @@ static std::string joinPath(const std::string& base, const std::string& name)
     if (base.empty()) return name;
     if (base[base.size() - 1] == '/') return base + name;
     return base + "/" + name;
-}
-
-static void closeInheritedFileDescriptors()
-{
-    DIR* directory = opendir("/proc/self/fd");
-    if (directory) {
-        const int directoryFd = dirfd(directory);
-        std::vector<int> descriptors;
-        while (dirent* entry = readdir(directory)) {
-            char* end = nullptr;
-            long value = std::strtol(entry->d_name, &end, 10);
-            if (!end || *end || value <= STDERR_FILENO || value == directoryFd)
-                continue;
-            descriptors.push_back(static_cast<int>(value));
-        }
-        closedir(directory);
-        for (int descriptor : descriptors)
-            close(descriptor);
-        return;
-    }
-
-    long maximum = sysconf(_SC_OPEN_MAX);
-    if (maximum < 0)
-        maximum = 1024;
-    maximum = std::min(maximum, 65536L);
-    for (int descriptor = STDERR_FILENO + 1; descriptor < maximum; ++descriptor)
-        close(descriptor);
 }
 
 static bool pathExists(const std::string& path)
@@ -120,27 +86,6 @@ static std::string parentDir(const std::string& path)
     if (slash == std::string::npos) return ".";
     if (slash == 0) return "/";
     return path.substr(0, slash);
-}
-
-static bool removeRecursive(const std::string& path)
-{
-    struct stat st;
-    if (lstat(path.c_str(), &st) != 0) return errno == ENOENT;
-    if (!S_ISDIR(st.st_mode) || S_ISLNK(st.st_mode)) {
-        return unlink(path.c_str()) == 0 || errno == ENOENT;
-    }
-
-    DIR* dir = opendir(path.c_str());
-    if (!dir) return false;
-    bool ok = true;
-    struct dirent* entry = nullptr;
-    while ((entry = readdir(dir)) != nullptr) {
-        if (std::strcmp(entry->d_name, ".") == 0 || std::strcmp(entry->d_name, "..") == 0) continue;
-        if (!removeRecursive(joinPath(path, entry->d_name))) ok = false;
-    }
-    closedir(dir);
-    if (rmdir(path.c_str()) != 0 && errno != ENOENT) ok = false;
-    return ok;
 }
 
 static std::string readFile(const std::string& path)
@@ -259,6 +204,17 @@ static std::string getStringProperty(JSContext* ctx, JSValueConst obj, const cha
     return result.empty() ? fallback : result;
 }
 
+static bool chromiumEngineRequested(JSContext* ctx, JSValueConst options)
+{
+    JSValue engine = getObjectProperty(ctx, options, "engine");
+    size_t length = 0;
+    const char* value = JS_IsString(engine) ? JS_ToCStringLen(ctx, &length, engine) : nullptr;
+    const bool accepted = JS_IsUndefined(engine) || (value && std::string(value, length) == "chromium");
+    if (value) JS_FreeCString(ctx, value);
+    JS_FreeValue(ctx, engine);
+    return accepted;
+}
+
 static int getIntProperty(JSContext* ctx, JSValueConst obj, const char* name, int fallback)
 {
     JSValue value = getObjectProperty(ctx, obj, name);
@@ -317,11 +273,6 @@ static std::string getStringObjectProperty(JSContext* ctx, JSValueConst object, 
         JS_FreeCString(ctx, text);
     JS_FreeValue(ctx, value);
     return result;
-}
-
-static bool processExists(pid_t pid)
-{
-    return pid > 1 && (kill(pid, 0) == 0 || errno == EPERM);
 }
 
 static bool readPidFile(const std::string& path, const std::string& expectedRuntime,
@@ -391,79 +342,6 @@ static std::string browserExitStatusPath(const std::string& workdir)
     return joinPath(workdir, "browser-exit.json");
 }
 
-static int waitForProcessExit(pid_t pid, int timeoutMs)
-{
-    if (pid <= 1) return 0;
-    int status = 0;
-    const int slices = timeoutMs / 100;
-    for (int i = 0; i < slices; ++i) {
-        pid_t result = waitpid(pid, &status, WNOHANG);
-        if (result == pid) return 0;
-        if (result < 0 && errno == ECHILD) return processExists(pid) ? -1 : 0;
-        if (!processExists(pid)) return 0;
-        usleep(100000);
-    }
-    return -1;
-}
-
-static bool waitForIdentityExit(const process::Identity& identity, int timeoutMs)
-{
-    const int slices = std::max(1, timeoutMs / 100);
-    for (int i = 0; i < slices; ++i) {
-        int status = 0;
-        pid_t result = waitpid(identity.pid, &status, WNOHANG);
-        if (result == identity.pid)
-            return true;
-        if (!process::identityMatchesRunningProcess(identity))
-            return true;
-        usleep(100000);
-    }
-    int status = 0;
-    if (waitpid(identity.pid, &status, WNOHANG) == identity.pid)
-        return true;
-    return !process::identityMatchesRunningProcess(identity);
-}
-
-static bool signalIdentity(const process::Identity& identity, int signal)
-{
-    if (!process::identityMatchesRunningProcess(identity))
-        return false;
-    if (identity.processGroup > 1)
-        kill(-identity.processGroup, signal);
-    kill(identity.pid, signal);
-    return true;
-}
-
-static pid_t parseProcPid(const char* name)
-{
-    if (!name || !name[0]) return -1;
-    char* end = nullptr;
-    errno = 0;
-    long value = std::strtol(name, &end, 10);
-    if (errno != 0 || !end || *end != '\0' || value <= 1) return -1;
-    return static_cast<pid_t>(value);
-}
-
-static bool environmentValueEquals(const std::string& environment,
-    const std::string& key, const std::string& expected)
-{
-    if (key.empty() || expected.empty())
-        return false;
-    const std::string prefix = key + "=";
-    size_t position = 0;
-    while (position < environment.size()) {
-        size_t end = environment.find('\0', position);
-        if (end == std::string::npos)
-            end = environment.size();
-        if (end - position >= prefix.size()
-            && environment.compare(position, prefix.size(), prefix) == 0
-            && environment.compare(position + prefix.size(), end - position - prefix.size(), expected) == 0)
-            return true;
-        position = end + 1;
-    }
-    return false;
-}
-
 static std::string toLowerAscii(std::string value)
 {
     std::transform(value.begin(), value.end(), value.begin(), [](unsigned char ch) {
@@ -489,182 +367,6 @@ static std::string normalizeKeyboardBackend(const std::string& value, bool allow
     return "";
 }
 
-static bool isBrowserProcessName(const std::string& cmdline)
-{
-    return cmdline.find("wpe-drm-minimal") != std::string::npos ||
-        cmdline.find("WPEWebProcess") != std::string::npos ||
-        cmdline.find("WPENetworkProcess") != std::string::npos;
-}
-
-static std::vector<process::Identity> collectScopedBrowserProcesses(
-    const std::string& runtimePath, const std::string& workdir)
-{
-    std::vector<process::Identity> processes;
-    if (runtimePath.empty() && workdir.empty()) return processes;
-
-    DIR* proc = opendir("/proc");
-    if (!proc) return processes;
-
-    struct dirent* entry = nullptr;
-    while ((entry = readdir(proc)) != nullptr) {
-        pid_t pid = parseProcPid(entry->d_name);
-        if (pid <= 1 || pid == getpid()) continue;
-
-        const std::string procDir = joinPath("/proc", entry->d_name);
-        std::string cmdline = readFile(joinPath(procDir, "cmdline"));
-        if (cmdline.empty() || !isBrowserProcessName(cmdline)) continue;
-
-        std::string environ = readFile(joinPath(procDir, "environ"));
-        const bool scoped = !workdir.empty()
-            ? environmentValueEquals(environ, "WPE_VAR_DIR", workdir)
-            : (!runtimePath.empty()
-                && environmentValueEquals(environ, "WPE_MESA_DIR", runtimePath));
-        process::Identity identity;
-        if (scoped && process::captureIdentity(pid, runtimePath, workdir, identity))
-            processes.push_back(identity);
-    }
-    closedir(proc);
-    return processes;
-}
-
-static void cleanupBrowserProcesses(const std::vector<process::Identity>& processes)
-{
-    if (processes.empty()) return;
-    for (const auto& identity : processes)
-        signalIdentity(identity, SIGTERM);
-    for (int i = 0; i < 20; ++i) {
-        bool anyRunning = false;
-        for (const auto& identity : processes) {
-            if (process::identityMatchesRunningProcess(identity)) {
-                anyRunning = true;
-                break;
-            }
-        }
-        if (!anyRunning) return;
-        usleep(100000);
-    }
-    for (const auto& identity : processes)
-        signalIdentity(identity, SIGKILL);
-}
-
-static void cleanupScopedBrowserProcesses(const std::string& runtimePath, const std::string& workdir)
-{
-    cleanupBrowserProcesses(collectScopedBrowserProcesses(runtimePath, workdir));
-}
-
-static bool regularFileNoFollow(const std::string& path, struct stat* result = nullptr)
-{
-    struct stat st;
-    if (lstat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return false;
-    if (result) *result = st;
-    return true;
-}
-
-static bool validatePackagedWebKitLibrary(const std::string& runtimeDir, std::string& error)
-{
-    const std::string libDir = joinPath(runtimeDir, "lib");
-    const std::string canonical = joinPath(libDir, "libWPEWebKit-2.0.so.1");
-    const std::string legacyLinkerName = joinPath(libDir, "libWPEWebKit-2.0.so");
-    const std::string legacyVersioned = joinPath(libDir, "libWPEWebKit-2.0.so.1.10.2");
-
-    struct stat canonicalStat;
-    if (!regularFileNoFollow(canonical, &canonicalStat)) {
-        error = "runtime WebKit canonical file missing or not regular: " + canonical;
-        return false;
-    }
-
-    const off_t minimumSize = static_cast<off_t>(90) * 1024 * 1024;
-    if (canonicalStat.st_size < minimumSize) {
-        error = "runtime WebKit library unexpectedly small: " + std::to_string(static_cast<long long>(canonicalStat.st_size));
-        return false;
-    }
-
-    const std::vector<std::string> obsoleteAliases = { legacyLinkerName, legacyVersioned };
-    for (const std::string& alias : obsoleteAliases) {
-        struct stat st;
-        if (lstat(alias.c_str(), &st) != 0) continue;
-        error = "runtime contains duplicate WebKit alias; reinstall a validated package: " + alias;
-        return false;
-    }
-    return true;
-}
-
-static bool directoryHasFontFile(const std::string& path)
-{
-    DIR* dir = opendir(path.c_str());
-    if (!dir) return false;
-    bool found = false;
-    struct dirent* entry = nullptr;
-    while ((entry = readdir(dir)) != nullptr) {
-        const char* name = entry->d_name;
-        size_t len = std::strlen(name);
-        if (len > 4) {
-            const char* ext = name + len - 4;
-            if (!strcasecmp(ext, ".ttf") || !strcasecmp(ext, ".otf") || !strcasecmp(ext, ".ttc")) {
-                found = true;
-                break;
-            }
-        }
-    }
-    closedir(dir);
-    return found;
-}
-
-static bool chmodIfExists(const std::string& path, mode_t mode)
-{
-    if (!pathExists(path)) return true;
-    return chmod(path.c_str(), mode) == 0;
-}
-
-static bool ensurePackagedRuntimeReady(const std::string& runtimeDir, std::string& error)
-{
-    if (!dirExists(runtimeDir)) {
-        error = "runtime dir missing: " + runtimeDir;
-        return false;
-    }
-
-    const std::vector<std::string> requiredFiles = {
-        "run.sh",
-        "wpe-drm-minimal",
-        "etc/ssl/certs/ca-certificates.crt",
-        "libexec/wpe-webkit-2.0/WPEWebProcess",
-        "libexec/wpe-webkit-2.0/WPENetworkProcess",
-    };
-    for (const std::string& file : requiredFiles) {
-        const std::string path = joinPath(runtimeDir, file);
-        if (!fileExists(path)) {
-            error = "runtime file missing: " + path;
-            return false;
-        }
-    }
-
-    if (!validatePackagedWebKitLibrary(runtimeDir, error)) return false;
-    if (!directoryHasFontFile(joinPath(runtimeDir, "assets/fonts/dejavu"))) {
-        error = "runtime fonts missing: " + joinPath(runtimeDir, "assets/fonts/dejavu");
-        return false;
-    }
-
-    const std::vector<std::string> executableFiles = {
-        "run.sh",
-        "wpe-drm-minimal",
-        "libexec/wpe-webkit-2.0/WPEWebProcess",
-        "libexec/wpe-webkit-2.0/WPENetworkProcess",
-        "libexec/wpe-webkit-2.0/WPEGPUProcess",
-        "libexec/gstreamer-1.0/gst-plugin-scanner",
-        "libexec/gstreamer-1.0/gst-ptp-helper",
-        "libexec/wpe-gpu-probe",
-    };
-    for (const std::string& file : executableFiles) {
-        const std::string path = joinPath(runtimeDir, file);
-        if (!chmodIfExists(path, 0755)) {
-            error = "runtime chmod failed: " + path + ": " + std::strerror(errno);
-            return false;
-        }
-    }
-
-    return true;
-}
-
 static bool ensureChromiumRuntimeReady(const std::string& runtimeDir, std::string& error)
 {
     if (!dirExists(runtimeDir) || pathExists(joinPath(runtimeDir, "wpe-drm-minimal"))
@@ -685,7 +387,7 @@ static bool ensureChromiumRuntimeReady(const std::string& runtimeDir, std::strin
     }
     if(!pen::PrepareVisibilityCopyRuntime(runtimeDir,cpuClean,error))return false;
     std::vector<std::string> executables = {"browser-supervisor", "pen_browser", "pen_state", "weston", "libexec/browser-spawn"};
-    if (!cpuClean) executables.push_back("libexec/wpe-gpu-probe");
+    if (!cpuClean) executables.push_back("libexec/pen-gpu-probe");
     for (const std::string& name : executables) {
         const std::string path = joinPath(runtimeDir, name);
         // HaasUI's resource extractor does not preserve ZIP execute bits.
@@ -762,21 +464,18 @@ public:
         JSContext* ctx = info.GetContext();
         JSValueConst options = info.Length() > 0 ? info[0] : JS_UNDEFINED;
         const std::string workspace = getStringProperty(ctx, options, "workspace", "");
-        const std::string engine = getStringProperty(ctx, options, "engine", "wpe");
         if (workspace.empty()) {
             throwError(info, "workspace is empty");
             return;
         }
 
-        if (engine != "wpe" && engine != "chromium") {
+        if (!chromiumEngineRequested(ctx, options)) {
             throwError(info, "invalid browser engine");
             return;
         }
-        const std::string runtimeDir = joinPath(workspace,
-            engine == "chromium" ? "assets/browser-runtime" : kRuntimeRelative);
+        const std::string runtimeDir = joinPath(workspace, "assets/browser-runtime");
         std::string error;
-        if (!(engine == "chromium" ? ensureChromiumRuntimeReady(runtimeDir, error)
-                                    : ensurePackagedRuntimeReady(runtimeDir, error))) {
+        if (!ensureChromiumRuntimeReady(runtimeDir, error)) {
             throwError(info, error);
             return;
         }
@@ -789,199 +488,11 @@ public:
     {
         JSContext* ctx = info.GetContext();
         JSValueConst options = info.Length() > 0 ? info[0] : JS_UNDEFINED;
-        const std::string engine = getStringProperty(ctx, options, "engine", "wpe");
-        if (engine == "chromium") {
-            startChromium(info, ctx, options);
+        if (!chromiumEngineRequested(ctx, options)) {
+            throwError(info, "invalid browser engine");
             return;
         }
-        if (engine != "wpe") { throwError(info, "invalid browser engine"); return; }
-        const std::string runtimePath = getStringProperty(ctx, options, "runtimePath", "");
-        const std::string workdir = normalizeWorkdir(getStringProperty(ctx, options, "workdir", ""));
-        const std::string logPath = getStringProperty(ctx, options, "logPath", joinPath(workdir, "wpe-drm.log"));
-        const std::string url = getStringProperty(ctx, options, "url", kDefaultUrl);
-        const std::string viewport = getStringProperty(ctx, options, "viewport", kDefaultViewport);
-        const std::string panelSize = getStringProperty(ctx, options, "panelSize", viewport);
-        const std::string drmMode = getStringProperty(ctx, options, "drmMode", "");
-        const std::string displaySource = getStringProperty(ctx, options, "displaySource", "unknown");
-        const std::string layoutTemplate = getStringProperty(ctx, options, "layoutTemplate", "unknown");
-        const std::string requestedBrowserMode = getStringProperty(ctx, options, "browserMode", "last");
-        const std::string touchDevice = getStringProperty(ctx, options, "touchDevice", "");
-        const std::string gpuMode = getStringProperty(ctx, options, "gpuMode", "auto");
-        const std::string drm = getStringProperty(ctx, options, "drm", "/dev/dri/card0");
-        const int rotation = getIntProperty(ctx, options, "rotation", kDefaultRotation);
-        const int layoutRotation = getIntProperty(ctx, options, "layoutRotation", rotation);
-        const int touchRotation = getIntProperty(ctx, options, "touchRotation", rotation);
-        const int touchOffsetX = getIntProperty(ctx, options, "touchOffsetX", 0);
-        const int touchOffsetY = getIntProperty(ctx, options, "touchOffsetY", 0);
-        const int fpsMax = getIntProperty(ctx, options, "fpsMax", 0);
-        const bool useOverlay = getBoolProperty(ctx, options, "useOverlay", true);
-        const int overlayZpos = getIntProperty(ctx, options, "overlayZpos", 3);
-
-        if (runtimePath.empty()) {
-            throwError(info, "runtimePath is empty");
-            return;
-        }
-        std::string runtimeError;
-        if (!ensurePackagedRuntimeReady(runtimePath, runtimeError)) {
-            throwError(info, runtimeError);
-            return;
-        }
-        const std::string launcher = joinPath(runtimePath, "run.sh");
-        if (!pathExists(launcher)) {
-            throwError(info, std::string("runtime run.sh missing: ") + launcher);
-            return;
-        }
-        if (!pathExists(joinPath(runtimePath, "wpe-drm-minimal"))) {
-            throwError(info, std::string("runtime binary missing: ") + joinPath(runtimePath, "wpe-drm-minimal"));
-            return;
-        }
-        if (!ensureDirRecursive(workdir)) {
-            throwError(info, std::string("mkdir failed: ") + workdir);
-            return;
-        }
-        std::string browserMode = requestedBrowserMode == "last" || requestedBrowserMode.empty()
-            ? readDisplayMode(workdir) : normalizeDisplayMode(requestedBrowserMode);
-        if (browserMode.empty()) {
-            throwError(info, std::string("invalid browserMode: ") + requestedBrowserMode);
-            return;
-        }
-        std::string displayModeError;
-        if (!writeDisplayMode(workdir, browserMode, &displayModeError)) {
-            throwError(info, displayModeError);
-            return;
-        }
-        removeRecursive(joinPath(keyboardDirForWorkdir(workdir), "requests"));
-        removeRecursive(joinPath(keyboardDirForWorkdir(workdir), "responses"));
-        removeRecursive(joinPath(keyboardDirForWorkdir(workdir), "status"));
-        if (!prepareKeyboardDirs(workdir)) {
-            throwError(info, std::string("keyboard dir mkdir failed: ") + keyboardDirForWorkdir(workdir));
-            return;
-        }
-        ensureDirRecursive(parentDir(logPath));
-
-        const std::string pidFile = joinPath(workdir, "browser.pid");
-        stopBrowserByPath(pidFile, runtimePath, workdir);
-        cleanupScopedBrowserProcesses(runtimePath, workdir);
-        unlink(browserExitStatusPath(workdir).c_str());
-
-        pid_t pid = fork();
-        if (pid < 0) {
-            throwError(info, std::string("fork failed: ") + std::strerror(errno));
-            return;
-        }
-
-        if (pid == 0) {
-#ifdef __linux__
-            prctl(PR_SET_PDEATHSIG, SIGTERM);
-            if (getppid() == 1) _exit(126);
-#endif
-            setpgid(0, 0);
-            chdir(runtimePath.c_str());
-
-            int logFd = open(logPath.c_str(), O_CREAT | O_WRONLY | O_TRUNC | O_CLOEXEC, 0600);
-            if (logFd >= 0) {
-                dup2(logFd, STDOUT_FILENO);
-                dup2(logFd, STDERR_FILENO);
-                if (logFd > STDERR_FILENO) close(logFd);
-            }
-
-            setenv("WPE_MESA_DIR", runtimePath.c_str(), 1);
-            setenv("WPE_VAR_DIR", workdir.c_str(), 1);
-            setenv("WPE_CHROME_STATE", joinPath(workdir, "browser-state.ini").c_str(), 1);
-            setenv("WPE_CHROME_RENDER_STATE", joinPath(workdir, "chrome-render-state.ini").c_str(), 1);
-            setenv("WPE_BROWSER_DB", joinPath(workdir, "browser.sqlite3").c_str(), 1);
-            setenv("WPE_PROFILES_DIR", joinPath(workdir, "profiles").c_str(), 1);
-            setenv("WPE_PROFILE_SWITCH_FILE", joinPath(workdir, "profile-switch.request").c_str(), 1);
-            setenv("WPE_DISPLAY_MODE_FILE", joinPath(workdir, "display-mode").c_str(), 1);
-            setenv("WPE_CHROME_FONT", joinPath(runtimePath, "assets/fonts/miniapp/HarmonyOS_Sans_SC_Regular.ttf").c_str(), 1);
-            setenv("WPE_CHROME_FONT_MEDIUM", joinPath(runtimePath, "assets/fonts/miniapp/HarmonyOS_Sans_SC_Medium.ttf").c_str(), 1);
-            setenv("WPE_CHROME_FONT_BOLD", joinPath(runtimePath, "assets/fonts/miniapp/HarmonyOS_Sans_SC_Bold.ttf").c_str(), 1);
-            setenv("WPE_KEYBOARD_DIR", keyboardDirForWorkdir(workdir).c_str(), 1);
-            setenv("WPE_DRM_RUNTIME_DIR", joinPath(workdir, "runtime-tmp").c_str(), 1);
-            setenv("WPE_DRM_SKIP_MASTER", "1", 0);
-            setenv("WPE_DRM_USE_OVERLAY", useOverlay ? "1" : "0", 1);
-            const std::string overlayZposValue = std::to_string(overlayZpos);
-            setenv("WPE_DRM_ZPOS", overlayZposValue.c_str(), 1);
-            const std::string rotationValue = std::to_string(rotation);
-            const std::string layoutRotationValue = std::to_string(layoutRotation);
-            const std::string touchRotationValue = std::to_string(touchRotation);
-            if (!panelSize.empty()) setenv("WPE_PANEL_SIZE", panelSize.c_str(), 1);
-            if (!viewport.empty()) {
-                setenv("WPE_VIEWPORT", viewport.c_str(), 1);
-                setenv("WPE_DRM_VIEWPORT", viewport.c_str(), 1);
-            }
-            if (!drmMode.empty()) setenv("WPE_DRM_MODE", drmMode.c_str(), 1);
-            if (!displaySource.empty()) setenv("WPE_DISPLAY_SOURCE", displaySource.c_str(), 1);
-            if (!layoutTemplate.empty()) setenv("WPE_LAYOUT_TEMPLATE", layoutTemplate.c_str(), 1);
-            setenv("WPE_LAYOUT_ROTATION", layoutRotationValue.c_str(), 1);
-            setenv("WPE_BROWSER_MODE", browserMode.c_str(), 1);
-            setenv("WPE_PANEL_ROTATION", rotationValue.c_str(), 1);
-            setenv("WPE_TOUCH_ROTATION", touchRotationValue.c_str(), 1);
-            if (!touchDevice.empty()) setenv("WPE_TOUCH_DEVICE", touchDevice.c_str(), 1);
-            setenv("WPE_GPU_MODE", gpuMode.c_str(), 1);
-            const std::string touchOffsetXValue = std::to_string(touchOffsetX);
-            const std::string touchOffsetYValue = std::to_string(touchOffsetY);
-            setenv("WPE_TOUCH_OFFSET_X", touchOffsetXValue.c_str(), 1);
-            setenv("WPE_TOUCH_OFFSET_Y", touchOffsetYValue.c_str(), 1);
-            if (fpsMax > 0) {
-                const std::string fpsMaxValue = std::to_string(fpsMax);
-                setenv("WPE_DRM_MAX_FPS", fpsMaxValue.c_str(), 1);
-            }
-            // The native toolbar owns a reserved WebKit content inset. Keeping
-            // this explicit prevents stale package environments from restoring
-            // the legacy overlay layout.
-            setenv("WPE_CHROME_LAYOUT", "resize", 1);
-            setenv("GST_REGISTRY", joinPath(workdir, "gst-registry.bin").c_str(), 1);
-            setenv("WPE_DEFAULT_URL", url.c_str(), 1);
-            setenv("HOME", workdir.c_str(), 1);
-
-            std::vector<std::string> args;
-            args.push_back(launcher);
-            args.push_back(url);
-            args.push_back(drm);
-            args.push_back(viewport);
-            args.push_back(std::to_string(rotation));
-            std::vector<char*> argv;
-            for (std::string& arg : args) argv.push_back(const_cast<char*>(arg.c_str()));
-            argv.push_back(nullptr);
-            closeInheritedFileDescriptors();
-            execv(launcher.c_str(), argv.data());
-            _exit(127);
-        }
-
-        // Establish the process group from the parent as well, closing the
-        // short race before the child reaches setpgid().
-        if (setpgid(pid, pid) != 0 && errno != EACCES && errno != EEXIST)
-            LOGI("%s warning: setpgid(%ld) failed: %s", kTag, static_cast<long>(pid), std::strerror(errno));
-
-        process::Identity identity;
-        bool identityReady = false;
-        for (int attempt = 0; attempt < 20; ++attempt) {
-            if (process::captureIdentity(pid, runtimePath, workdir, identity)) {
-                identityReady = true;
-                break;
-            }
-            usleep(10000);
-        }
-        if (!identityReady || !writePidFile(pidFile, identity)) {
-            if (identityReady)
-                signalIdentity(identity, SIGTERM);
-            else
-                kill(pid, SIGTERM);
-            waitForProcessExit(pid, 1000);
-            throwError(info, std::string("browser process identity write failed: ") + pidFile);
-            return;
-        }
-
-        {
-            std::lock_guard<std::mutex> lock(processMutex_);
-            browserPid_ = pid;
-            pidFile_ = pidFile;
-            workdir_ = workdir;
-            runtimePath_ = runtimePath;
-        }
-        publishState("running", "pid=" + std::to_string(static_cast<long>(pid)));
-        info.GetReturnValue().Set(static_cast<int32_t>(pid));
+        startChromium(info, ctx, options);
     }
 
     void startChromium(JQFunctionInfo& info, JSContext* ctx, JSValueConst options)
@@ -1029,6 +540,19 @@ public:
             throwError(info, "diagnostic timeout requires diagnostics/capture and integer 0 or 15..3600 seconds"); return;
         }
         const std::string touchDevice = getStringProperty(ctx, options, "touchDevice", "");
+        const bool webglSyncTiming = getBoolProperty(ctx, options, "webglSyncTiming", false);
+        JSValue experimentValue = getObjectProperty(ctx, options, "webglSyncExperiment");
+        const bool experimentValid = JS_IsUndefined(experimentValue) || JS_IsString(experimentValue);
+        JS_FreeValue(ctx, experimentValue);
+        const std::string webglSyncExperiment = getStringProperty(ctx, options, "webglSyncExperiment", "");
+        if (!experimentValid || !pen::WebGLSyncExperimentAllowed(webglSyncExperiment, diagnostics,
+                capture, inputEnabled, timeout, gpu == "off", !gpuStartupOverride.empty())) {
+            throwError(info, "WebGL sync experiment requires bounded diagnostics and an available source-bound preset"); return;
+        }
+        if (!pen::WebGLSyncTimingAllowed(webglSyncTiming, diagnostics, capture, inputEnabled,
+                timeout, gpu == "off", !gpuStartupOverride.empty())) {
+            throwError(info, "WebGL sync timing requires bounded GPU diagnostics, capture and input"); return;
+        }
         const int touchRotation = getIntProperty(ctx, options, "touchRotation", rotation);
         const int touchX = getIntProperty(ctx, options, "touchOffsetX", 0);
         const int touchY = getIntProperty(ctx, options, "touchOffsetY", 0);
@@ -1102,7 +626,6 @@ public:
             {"CHROMIUM_BROWSER_MODE", mode}, {"CHROMIUM_INPUT_BRINGUP", inputEnabled ? "1" : "0"},
             {"CHROMIUM_HOST_SCENE_REQUIRED", inputEnabled ? "1" : "0"},
             {"CHROMIUM_RESUME_SESSION", getBoolProperty(ctx, options, "resumeSession", false) ? "1" : "0"},
-            {"CHROMIUM_WPE_IMPORT_MODE", getBoolProperty(ctx, options, "importWpeData", true) ? "auto" : "off"},
         };
         if (inputEnabled) {
             env["CHROMIUM_TOUCH_DEVICE"] = touchDevice;
@@ -1112,7 +635,17 @@ public:
         }
         if (capture)
             env["CHROMIUM_CAPTURE_SOCKET"] = joinPath(workdir, "capture.sock");
-        if (diagnostics) env["CHROMIUM_PEN_DIAGNOSTICS"] = "1";
+        env["CHROMIUM_PEN_WEBGL_SYNC_TIMING"] = webglSyncTiming ? "1" : "0";
+        env["CHROMIUM_PEN_WEBGL_SYNC_EXPERIMENT"] = webglSyncExperiment;
+        if (diagnostics) {
+            env["CHROMIUM_PEN_DIAGNOSTICS"] = "1";
+            const auto trial = getStringProperty(ctx, options, "updateDownloadTrial", "");
+            if (!trial.empty() && trial.size() <= 2048) {
+                env["CHROMIUM_PEN_UPDATE_DOWNLOAD_TRIAL"] = trial;
+                env["CHROMIUM_PEN_UPDATE_CONNECTIONS"] =
+                    getIntProperty(ctx, options, "updateConnections", 12) == 8 ? "8" : "12";
+            }
+        }
         if (!gpuStartupOverride.empty()) env["CHROMIUM_GPU_STARTUP_OVERRIDE"] = gpuStartupOverride;
         process::Identity identity;
         const bool spawned = process::spawnSupervisor(runtime, workdir, log,
@@ -1170,41 +703,8 @@ public:
             info.GetReturnValue().Set(true);
             return;
         }
-        if (!expectedSession.empty()) {
-            // A fenced Chromium stop must never fall through to legacy scoped
-            // process cleanup when the expected supervisor is already gone.
-            info.GetReturnValue().Set(false);
-            return;
-        }
-        const auto scopedProcesses = collectScopedBrowserProcesses(runtimePath, scopedWorkdir);
-
-        // Complete cleanup before returning. The JSAPI object is a process-wide
-        // singleton and the framework may disable or unload its native module
-        // after page teardown; a detached native thread would then execute
-        // unmapped code. Normal exits complete quickly, while the waits below
-        // remain bounded for damaged processes.
-        if (identityValid)
-            signalIdentity(identity, SIGTERM);
-        else if (!pidFile.empty())
-            unlink(pidFile.c_str());
-        {
-            std::lock_guard<std::mutex> lock(processMutex_);
-            if (pidFile.empty() || pidFile == pidFile_) browserPid_ = -1;
-        }
-        if (identityValid && !waitForIdentityExit(identity, 2000)) {
-            signalIdentity(identity, SIGKILL);
-            waitForIdentityExit(identity, 1000);
-        }
-        if (identityValid && !pidFile.empty()) {
-            process::Identity recorded;
-            if (process::parseIdentity(readFile(pidFile), recorded)
-                && recorded.pid == identity.pid
-                && recorded.startTime == identity.startTime)
-                unlink(pidFile.c_str());
-        }
-        cleanupBrowserProcesses(scopedProcesses);
-        publishState("stopped", "ok");
-        info.GetReturnValue().Set(true);
+        // Missing or foreign identity never authorizes process-name cleanup.
+        info.GetReturnValue().Set(false);
     }
 
     void isBrowserRunning(JQFunctionInfo& info)
@@ -1237,7 +737,7 @@ public:
         std::string state = "exited";
         std::string reason;
         if (running) {
-            if (!fileExists(joinPath(identity.runtimePath, "pen_browser"))) state = "running";
+            if (!fileExists(joinPath(identity.runtimePath, "pen_browser"))) { state = "error"; reason = "invalid_runtime"; }
             else if (!validSessionId(session)) { state = "error"; reason = "invalid_session"; }
             else if (process::readSessionValue(workdir, "browser-stop.request") == session) state = "stopping";
             else if (process::readSessionValue(workdir, "browser-ready") == session) state = "ready";
@@ -1605,25 +1105,30 @@ public:
 
     void getHostApplicationConfig(JQFunctionInfo& info)
     {
-        const char* path = "/etc/miniapp/resources/local_packages.json";
-        std::string registry;
-        int fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
-        struct stat status;
-        if (fd >= 0 && fstat(fd, &status) == 0 && S_ISREG(status.st_mode)
-            && status.st_size > 0 && status.st_size <= 1024 * 1024) {
-            registry.resize(static_cast<size_t>(status.st_size));
-            size_t offset = 0;
-            while (offset < registry.size()) {
-                const ssize_t count = read(fd, &registry[offset], registry.size() - offset);
-                if (count < 0 && errno == EINTR) continue;
-                if (count <= 0) break;
-                offset += static_cast<size_t>(count);
+        const auto systemRegistry = [](const char* path) {
+            std::string registry;
+            int fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+            struct stat status;
+            if (fd >= 0 && fstat(fd, &status) == 0 && S_ISREG(status.st_mode)
+                && status.st_size > 0 && status.st_size <= 1024 * 1024) {
+                registry.resize(static_cast<size_t>(status.st_size));
+                size_t offset = 0;
+                while (offset < registry.size()) {
+                    const ssize_t count = read(fd, &registry[offset], registry.size() - offset);
+                    if (count < 0 && errno == EINTR) continue;
+                    if (count <= 0) break;
+                    offset += static_cast<size_t>(count);
+                }
+                if (offset != registry.size()) registry.clear();
             }
-            if (offset != registry.size()) registry.clear();
-        }
-        if (fd >= 0) close(fd);
+            if (fd >= 0) close(fd);
+            return registry;
+        };
+        const std::string registry = systemRegistry("/etc/miniapp/resources/local_packages.json");
+        const std::string inputRegistry = systemRegistry("/etc/miniapp/resources/local_packages_thirdparty.json");
         const std::string value = "{\"appId\":\"" + jsonEscape(JQuick::getAppid(info.GetContext()))
-            + "\",\"registry\":\"" + jsonEscape(registry) + "\"}";
+            + "\",\"registry\":\"" + jsonEscape(registry)
+            + "\",\"inputRegistry\":\"" + jsonEscape(inputRegistry) + "\"}";
         info.GetReturnValue().Set(value);
     }
 
@@ -1752,28 +1257,6 @@ private:
     {
         publishError(message);
         info.GetReturnValue().ThrowInternalError("%s", message.c_str());
-    }
-
-    void stopBrowserByPath(const std::string& pidFile, const std::string& runtimePath,
-        const std::string& workdir)
-    {
-        process::Identity identity;
-        if (!readPidFile(pidFile, runtimePath, workdir, identity)) {
-            if (!pidFile.empty()) unlink(pidFile.c_str());
-            std::lock_guard<std::mutex> lock(processMutex_);
-            if (pidFile.empty() || pidFile == pidFile_) browserPid_ = -1;
-            return;
-        }
-
-        signalIdentity(identity, SIGTERM);
-        if (!waitForIdentityExit(identity, 2000)) {
-            signalIdentity(identity, SIGKILL);
-            waitForIdentityExit(identity, 1000);
-        }
-
-        if (!pidFile.empty()) unlink(pidFile.c_str());
-        std::lock_guard<std::mutex> lock(processMutex_);
-        if (pidFile.empty() || pidFile == pidFile_) browserPid_ = -1;
     }
 
     std::mutex processMutex_;

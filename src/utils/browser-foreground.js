@@ -1,5 +1,6 @@
 const APP_ID = /^[0-9]{1,64}$/
 const SESSION_ID = /^[0-9a-f]{32}$/
+const INPUT_CATEGORIES = ['IM_PANEL_DICT', 'Youdao_IM']
 
 export function parseHomeConfiguration(raw) {
   try {
@@ -10,7 +11,27 @@ export function parseHomeConfiguration(raw) {
     const homes = registry.PackageList.filter(item => item && item.Category === 'HOME')
     if (homes.length !== 1 || homes[0].SystemApp !== true || typeof homes[0].id !== 'string' ||
         !APP_ID.test(homes[0].id) || homes[0].id === envelope.appId) return null
-    return { appId: envelope.appId, homeId: homes[0].id }
+    const configuration = { appId: envelope.appId, homeId: homes[0].id }
+    let packages = registry.PackageList
+    // Optional trusted read-only third-party registry supplied by JSAPI. Never
+    // derive HOME from it or let its absence/malformation disable known HOME.
+    if (envelope.inputRegistry !== undefined && envelope.inputRegistry !== '') {
+      try {
+        if (typeof envelope.inputRegistry !== 'string') return configuration
+        const inputRegistry = JSON.parse(envelope.inputRegistry)
+        if (!inputRegistry || !Array.isArray(inputRegistry.PackageList) ||
+            inputRegistry.PackageList.length > 256) return configuration
+        packages = packages.concat(inputRegistry.PackageList)
+      } catch (error) { return configuration }
+    }
+    const inputs = packages.filter(item => item && INPUT_CATEGORIES.includes(item.Category))
+    if (inputs.length && inputs.every(item => item.SystemApp === true && typeof item.id === 'string' &&
+        APP_ID.test(item.id) && item.id === inputs[0].id && item.id !== configuration.appId &&
+        item.id !== configuration.homeId) &&
+        !packages.some(item => item && item.id === inputs[0].id && !INPUT_CATEGORIES.includes(item.Category))) {
+      configuration.inputMethodId = inputs[0].id
+    }
+    return configuration
   } catch (error) { return null }
 }
 
@@ -58,7 +79,7 @@ export class SystemHomeObserver {
       this.manager === owner.manager && this.configuration === owner.configuration
   }
 
-  observe(session, visible, keyboardActive, inputState = null) {
+  observe(session, visible, keyboardActive, inputState = null, officialKeyboard = null) {
     if (this.session !== session || this.confirmed) return false
     const nativeReady = inputState && inputState.status === 'ready' && inputState.session === session &&
       typeof inputState.id === 'string' && inputState.id.length > 0 &&
@@ -69,20 +90,49 @@ export class SystemHomeObserver {
     const departed = nativeReady && inputState.foreground === false &&
       inputState.keyboard === false && inputState.controlCenter === false
     if (!visible && this.ownerSeen && departed) {
-      const owner = this.captureOwner()
-      let knownHome = false
+      let owner = this.captureOwner()
+      let knownHome = false, knownInput = false
       try {
         const top = owner.manager && owner.configuration ? owner.manager.getTopApp() : null
         if (!this.ownsOwner(owner)) return false
         knownHome = !!(owner.configuration && top === owner.configuration.homeId)
+        knownInput = !!(owner.configuration && owner.configuration.inputMethodId &&
+          top === owner.configuration.inputMethodId)
       } catch (error) {
         if (!this.ownsOwner(owner)) return false
         this.manager = null
+        owner = this.captureOwner()
       }
+      // A global official editor is a separate system MiniApp. Its windows
+      // need not appear in this process's scene sample. A bounded, still-owned
+      // native request/IME may retain it; a boolean active flag alone cannot.
+      // Configured HOME always takes precedence over the request exception.
+      let retainedInput = false
+      if (!knownHome && keyboardActive && officialKeyboard &&
+          officialKeyboard.session === session && officialKeyboard.backend === 'global' &&
+          typeof officialKeyboard.id === 'string' &&
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(officialKeyboard.id) &&
+          typeof officialKeyboard.uuid === 'string' && officialKeyboard.uuid &&
+          typeof officialKeyboard.current === 'function') {
+        try { retainedInput = officialKeyboard.current() === true } catch (error) {}
+        if (!this.ownsOwner(owner)) return false
+      }
+      if (retainedInput) {
+        this.since = null
+        this.departureKind = ''
+        const evidence = `${officialKeyboard.id}:${knownInput ? 'registered_top_app' : 'owned_request'}`
+        if (this.retainedInputEvidence !== evidence) {
+          this.retainedInputEvidence = evidence
+          console.warn(`browser official input retained evidence=${evidence}`)
+        }
+        return false
+      }
+      this.retainedInputEvidence = ''
       // A generic foreground transition can be a slow IME return. Keep the
       // existing 15s grace; only the configured system HOME gets fast exit.
       return this.confirmDeparture(knownHome ? 'home' : 'native', knownHome ? 1000 : 15000)
     }
+    this.retainedInputEvidence = ''
     if (!this.manager || !this.configuration || (visible && this.ownerSeen) || (!visible && !keyboardActive)) {
       this.since = null; return false
     }
@@ -127,5 +177,6 @@ export class SystemHomeObserver {
     this.since = null
     this.departureKind = ''
     this.confirmed = false
+    this.retainedInputEvidence = ''
   }
 }

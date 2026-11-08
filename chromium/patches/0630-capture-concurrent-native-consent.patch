@@ -1,0 +1,11 @@
+diff --git a/third_party/blink/renderer/modules/mediastream/user_media_client.cc b/third_party/blink/renderer/modules/mediastream/user_media_client.cc
+--- a/third_party/blink/renderer/modules/mediastream/user_media_client.cc
++++ b/third_party/blink/renderer/modules/mediastream/user_media_client.cc
+@@ -394,6 +394,6 @@ void UserMediaClient::RequestUserMedia(UserMediaRequest* user_media_request) {
+         (!user_media_request->Video() || user_media_request->VideoMediaStreamType() ==
+             mojom::blink::MediaStreamType::DEVICE_VIDEO_CAPTURE);
+-    if (!physical || !pen_permission_requests_.empty()) {
++    if (!physical || pen_permission_requests_.size() >= 32) {
+       user_media_request->Fail(mojom::blink::MediaStreamRequestResult::PERMISSION_DENIED,
+                               "Local capture request is not eligible.");
+       return;

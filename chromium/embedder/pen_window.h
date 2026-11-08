@@ -4,22 +4,31 @@
 #ifndef PEN_BROWSER_WINDOW_H_
 #define PEN_BROWSER_WINDOW_H_
 #include "pen_browser/pen_tab_departure.h"
+#include "pen_browser/pen_extensions_tab_api.h"
 #include <memory>
+#include <optional>
 #include <set>
+#include "base/scoped_multi_source_observation.h"
 #include "base/functional/callback.h"
+#include "base/callback_list.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/timer/timer.h"
 #include "pen_browser/pen_browser_store.h"
+#include "pen_browser/pen_extensions.h"
+#include "pen_browser/pen_extensions_api.h"
 #include "pen_browser/pen_preferences.h"
 #include "pen_browser/pen_renderer_status.h"
 #include "pen_browser/pen_ui_model.h"
+#include "pen_browser/pen_update_controller.h"
 #include "content/public/browser/browsing_data_remover.h"
 #include "content/public/browser/web_contents_delegate.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "content/public/browser/gpu_data_manager_observer.h"
+#include "content/public/browser/render_widget_host.h"
+#include "content/public/browser/render_widget_host_observer.h"
 #include "ui/views/controls/textfield/textfield_controller.h"
 #include "ui/views/widget/widget_observer.h"
 #include "ui/events/event_handler.h"
@@ -27,22 +36,28 @@
 
 namespace content { class BrowserContext; class WebContents; class PenMemoryActivityObserver; }
 namespace views { class View; class WebView; class Textfield; class Widget; class WidgetDelegate;
-class ImageButton; class MdTextButton; class ProgressBar; class ScrollView; class Button; }
+class ImageButton; class MdTextButton; class ProgressBar; class ScrollView; class Button; class Label; }
 namespace gfx { class Size; }
 namespace pen {
 struct CaptureRequestKey;
 class NativeKeyboard;
+class ExtensionSurface;
+class ExtensionPermissionPrompt;
 class WebDialogView;
 class CapturePrompt;
 class CaptureSessions;
 class ToolButton;
+class PermissionStatusButton;
 class Window final : public content::WebContentsDelegate,
                      public content::WebContentsObserver,
                      public content::GpuDataManagerObserver,
+                     public content::RenderWidgetHost::InputEventObserver,
+                     public content::RenderWidgetHostObserver,
                      public views::TextfieldController,
                      public views::WidgetObserver,
                      public content::BrowsingDataRemover::Observer,
-                     public ui::EventHandler {
+                     public ui::EventHandler,
+                     public PenExtensionActionDelegate {
  public:
   Window(content::BrowserContext*, const gfx::Size&, BrowserSnapshot,
          std::shared_ptr<BrowserStore>, scoped_refptr<base::SequencedTaskRunner>);
@@ -50,6 +65,9 @@ class Window final : public content::WebContentsDelegate,
   void Load(const GURL&);
   void SetQuitClosure(base::RepeatingClosure closure);
   void ShutdownFromHost();
+  // Parent registers this with SetExtensionTabApiDelegate using our WeakPtr.
+  void RunExtensionTabCommand(ExtensionTabCommand, ExtensionTabCallback);
+  void NotifyExtensionTabsChanged();
   content::JavaScriptDialogManager* GetJavaScriptDialogManager(content::WebContents*) override;
   void RequestMediaAccessPermission(content::WebContents*, const content::MediaStreamRequest&,
       content::MediaResponseCallback) override;
@@ -64,6 +82,13 @@ class Window final : public content::WebContentsDelegate,
   void OnGpuProcessCrashed() override;
   bool HandleKeyEvent(views::Textfield*, const ui::KeyEvent&) override;
   void DidFinishNavigation(content::NavigationHandle*) override;
+  void RenderFrameCreated(content::RenderFrameHost*) override;
+  void RenderWidgetHostDestroyed(content::RenderWidgetHost*) override;
+  void OnInputEvent(const content::RenderWidgetHost&, const blink::WebInputEvent&,
+      InputEventSource) override;
+  void OnInputEventAck(const content::RenderWidgetHost&,
+      blink::mojom::InputEventResultSource, blink::mojom::InputEventResultState,
+      const blink::WebInputEvent&) override;
   void TitleWasSet(content::NavigationEntry*) override;
   void LoadProgressChanged(double) override;
   void DidStartLoading() override;
@@ -89,8 +114,43 @@ class Window final : public content::WebContentsDelegate,
  private:
   friend class WebDialogView;
   friend class CapturePrompt;
+  friend class ExtensionTabChangeCompletion;
+  ExtensionTabResult ExtensionTabsSnapshot(const ExtensionTabCaller&,
+      std::optional<int> result_tab_id = std::nullopt);
+  bool CanApplyExtensionTabCommand(const ExtensionTabCommand&) const;
+  void FinishExtensionTabChange(ExtensionTabCommand, ExtensionTabCallback, int64_t);
+  void RemoveExtensionTabs(ExtensionTabCommand, ExtensionTabCallback);
   void CreateContents();
+  void OpenUpdatePanel();
+  void CheckForUpdate();
+  void DownloadUpdate();
+  void CancelUpdate();
+  void LaterUpdate();
+  void BeginUpdateInstall(base::FilePath, update::ArchiveResult);
+  void StopUpdates();
+  void NotifyUpdateBrowserReady();
+  void OnUpdateChanged();
+  void RefreshUpdateNotice();
+  void LogUpdateUi();
+  void RefreshUpdateProgress();
+  void ResetUpdatePanelViews();
+  std::u16string CurrentApplicationVersion() const;
+  std::unique_ptr<views::View> BuildUpdatePanel();
+  bool OpenExtensionURL(const GURL&);
+  void RefreshExtensions();
+  void OpenExtensionDetails(std::string);
+  void RunExtensionOperation(extensions::Operation);
+  bool CanInvokeExtensionAction(const ::extensions::ExtensionId&) const;
+  bool IsValidTabId(int) const override;
+  std::optional<int> GetActiveTabId(std::optional<int>) const override;
+  bool IsActionOnToolbar(const ::extensions::ExtensionId&) const override;
+  void OnActionChanged(const ::extensions::ExtensionId&, int) override;
+  void OpenPopup(const ::extensions::ExtensionId&, int, const GURL&,
+      PenExtensionActionDelegate::PopupCallback) override;
   void UpdateCaptureIndicator(unsigned, bool);
+  void OpenPermissions();
+  void UpdatePermissionStatus();
+  const char* PermissionState(content::RenderFrameHost*, unsigned, const char*) const;
   bool CaptureWebPoint(gfx::Point) const;
   void RestoreTab(bool load = true);
   void CaptureTab();
@@ -113,10 +173,15 @@ class Window final : public content::WebContentsDelegate,
   void SelectMenu(MenuAction);
   void ShowChoice(std::string key, bool global);
   void ChangePreference(std::string key, std::string value, bool global);
+  void RememberKeyboardChinese(int layout);
   void ApplyPreferences(bool reload);
   void ApplyPreferenceEffects(const PreferenceEffects&);
   bool AcceptPanelReply(uint64_t epoch) const;
   void ApplyPageZoom();
+  void RefreshToolbarInputWidgets();
+  void QueueToolbarVisibility(bool);
+  void CancelToolbarVisibility();
+  void DeferToolbarVisibility(const blink::WebInputEvent&);
   void FinishShutdown(int code,bool completed);
   void PublishGesturePolicy();
   void ApplyTheme();
@@ -167,6 +232,10 @@ class Window final : public content::WebContentsDelegate,
   uint64_t page_load_sequence_ = 0;
   uint64_t panel_epoch_ = 0;
   std::vector<StoredPage> pages_;
+  std::vector<extensions::ExtensionInfo> extension_entries_;
+  std::string selected_extension_;
+  uint64_t extension_request_id_ = 0;
+  bool extension_operation_pending_ = false;
   std::u16string status_;
   bool removing_data_ = false;
   uint64_t removal_panel_epoch_ = 0;
@@ -177,12 +246,21 @@ class Window final : public content::WebContentsDelegate,
   int pending_restart_ = 0;
   PreferenceEffects deferred_preference_effects_;
   TabDeparture tab_departure_;
+  std::map<int64_t, base::Time> extension_tab_last_accessed_;
+  std::optional<ExtensionTabSnapshot> extension_tab_event_snapshot_;
+  bool extension_tab_events_ready_ = false;
   uint64_t tab_document_epoch_ = 0;
   bool shutdown_finished_ = false;
   std::set<int> contacts_;
   float scroll_distance_ = 0;
   base::TimeTicks scroll_started_;
   base::OneShotTimer toolbar_timer_;
+  std::optional<bool> pending_toolbar_visibility_;
+  uint64_t toolbar_visibility_epoch_ = 0;
+  base::ScopedMultiSourceObservation<content::RenderWidgetHost,
+      content::RenderWidgetHostObserver> toolbar_widget_lifetime_{this};
+  base::ScopedMultiSourceObservation<content::RenderWidgetHost,
+      content::RenderWidgetHost::InputEventObserver> toolbar_input_{this};
   bool dark_ = false;
   bool restoration_valid_ = true;
   base::OneShotTimer save_timer_;
@@ -190,6 +268,19 @@ class Window final : public content::WebContentsDelegate,
   std::unique_ptr<content::WebContents> contents_;
   std::unique_ptr<content::PenMemoryActivityObserver> memory_activity_;
   std::unique_ptr<NativeKeyboard> keyboard_;
+  std::unique_ptr<ExtensionSurface> extension_surface_;
+  std::unique_ptr<ExtensionPermissionPrompt> extension_permission_prompt_;
+  std::unique_ptr<UpdateController> update_controller_;
+  bool updates_stopped_ = false;
+  bool update_ready_notified_ = false;
+  bool update_notice_dismissed_ = false;
+  std::optional<UpdateStage> update_panel_stage_;
+  raw_ptr<views::Label> update_progress_text_ = nullptr;
+  raw_ptr<views::ProgressBar> update_progress_bar_ = nullptr;
+  raw_ptr<views::View> update_notice_dot_ = nullptr;
+  std::string update_ui_geometry_;
+  base::CallbackListSubscription update_scroll_subscription_;
+  uint64_t keyboard_preference_write_ = 0;
   std::unique_ptr<CaptureSessions> capture_sessions_;
   std::unique_ptr<views::WidgetDelegate> delegate_;
   std::unique_ptr<views::Widget> widget_;
@@ -200,6 +291,7 @@ class Window final : public content::WebContentsDelegate,
   raw_ptr<WebDialogView> dialogs_ = nullptr;
   raw_ptr<CapturePrompt> capture_prompt_ = nullptr;
   raw_ptr<views::MdTextButton> capture_indicator_ = nullptr;
+  raw_ptr<PermissionStatusButton> permission_button_ = nullptr;
   raw_ptr<views::ImageButton> back_ = nullptr;
   raw_ptr<views::ImageButton> forward_ = nullptr;
   raw_ptr<ToolButton> tabs_button_ = nullptr;

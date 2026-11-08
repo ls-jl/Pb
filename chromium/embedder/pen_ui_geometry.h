@@ -4,8 +4,12 @@
 #ifndef PEN_BROWSER_UI_GEOMETRY_H_
 #define PEN_BROWSER_UI_GEOMETRY_H_
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
 
 namespace pen {
+inline constexpr int kPageProgressHeight = 3;
 struct UiRect { int x; int y; int width; int height; };
 struct UiGeometry {
   int width;
@@ -18,21 +22,55 @@ struct UiGeometry {
     return portrait ? UiRect{4, 4, width - 8, 32} :
         UiRect{4, 4, width - button_count * button_width - 8, 36};
   }
+  UiRect Permission(bool expanded) const {
+    auto slot = Address();
+    int available = std::max(28, slot.width - 100);
+    return {slot.x, slot.y, expanded ? std::min(220, available) : 28, slot.height};
+  }
+  UiRect AddressWithPermission(bool expanded) const {
+    auto slot = Address();
+    int reserved = Permission(expanded).width + 4;
+    return {slot.x + reserved, slot.y, std::max(1, slot.width - reserved), slot.height};
+  }
   UiRect Button(int index) const {
     int start = portrait ? width * index / button_count : width - (button_count - index) * button_width;
     int end = portrait ? width * (index + 1) / button_count : start + button_width;
     return {start + 2, portrait ? 42 : 4, end - start - 4, portrait ? 34 : 36};
   }
   UiRect Content() const { return {0, toolbar_height, width, height - toolbar_height}; }
+  UiRect Progress() const { return {0, toolbar_height, width, kPageProgressHeight}; }
   UiRect Panel(bool tabs) const {
+    if (portrait) {
+      int available = std::max(0, height - toolbar_height);
+      return {0, toolbar_height, width, available - std::min(available, height / 5)};
+    }
     int panel_width = tabs ? width / 2 : width * 2 / 3;
     return {width - panel_width, toolbar_height, panel_width, height - toolbar_height};
+  }
+  UiRect PanelContent(bool tabs) const {
+    // The native ScrollView has a one-pixel border on each edge.
+    const auto panel = Panel(tabs);
+    return {panel.x + 1, panel.y + 1, std::max(0, panel.width - 2),
+            std::max(0, panel.height - 2)};
   }
 };
 inline UiGeometry Geometry(int width, int height, bool toolbar, int buttons = 5) {
   bool portrait = width < height;
   return {width, height, toolbar ? (portrait ? 80 : 44) : 0,
           std::clamp(width / 12, 1, 80), buttons, portrait};
+}
+inline int TabsContentHeight(size_t count) {
+  constexpr int maximum = std::numeric_limits<int>::max();
+  return count > static_cast<size_t>((maximum - 8) / 64) ? maximum :
+      static_cast<int>(count) * 64 + 8;
+}
+inline int TabsSelectionOffset(size_t count, size_t active, int viewport) {
+  const int maximum = std::max(0, TabsContentHeight(count) - std::max(0, viewport));
+  if (!count || !active) return 0;
+  if (active >= count - 1) return maximum;
+  const auto row = std::min(active, static_cast<size_t>(std::numeric_limits<int>::max() / 64));
+  return static_cast<int>(std::clamp<int64_t>(8 + static_cast<int64_t>(row) * 64 + 28 -
+      std::max(0, viewport) / 2, 0, maximum));
 }
 struct RecoveryGeometry { UiRect title, message, retry, home; };
 inline RecoveryGeometry RecoveryBounds(int width,int height) {

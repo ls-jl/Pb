@@ -1,0 +1,260 @@
+--- a/services/audio/output_device_mixer_impl.cc
++++ b/services/audio/output_device_mixer_impl.cc
+@@ -4,6 +4,10 @@
+ 
+ #include "services/audio/output_device_mixer_impl.h"
+ 
++#include <array>
++#include <cstdint>
++#include <vector>
++
+ #include "base/check.h"
+ #include "base/dcheck_is_on.h"
+ #include "base/logging.h"
+@@ -23,6 +27,10 @@
+ 
+ namespace {
+ 
++constexpr std::array kSingleOutputOpenRetryDelays = {
++    base::Milliseconds(50), base::Milliseconds(150),
++    base::Milliseconds(450), base::Milliseconds(900)};
++
+ // Do not change: used for UMA reporting, matches
+ // AudioOutputDeviceMixerStreamStatus from enums.xml.
+ enum class TrackError {
+@@ -85,9 +93,13 @@
+   void SetSource(
+       media::AudioOutputStream::AudioSourceCallback* audio_source_callback) {
+     DCHECK(!audio_source_callback_ || !audio_source_callback);
++    ++source_generation_;
+     audio_source_callback_ = audio_source_callback;
+   }
+ 
++  base::WeakPtr<MixTrack> GetWeakPtr() { return weak_factory_.GetWeakPtr(); }
++  uint64_t source_generation() const { return source_generation_; }
++
+   void SetVolume(double volume) {
+     volume_ = volume;
+     graph_input_->SetVolume(volume);
+@@ -226,6 +238,8 @@
+       nullptr;
+ 
+   TrackError error_ = TrackError::kNone;
++  uint64_t source_generation_ = 0;
++  base::WeakPtrFactory<MixTrack> weak_factory_{this};
+ };
+ 
+ // A proxy which represents MixTrack as media::AudioOutputStream.
+@@ -349,6 +363,7 @@
+ 
+ OutputDeviceMixerImpl::~OutputDeviceMixerImpl() {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(owning_sequence_);
++  CancelSingleOutputOpenRetry();
+   DCHECK(active_tracks_.empty());
+   DCHECK(!HasListeners());
+   DCHECK(!MixingInProgress());
+@@ -384,6 +399,7 @@
+ void OutputDeviceMixerImpl::ProcessDeviceChange() {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(owning_sequence_);
+   NON_REENTRANT_SCOPE(reentrancy_checker_);
++  CancelSingleOutputOpenRetry();
+ 
+ #if DCHECK_IS_ON()
+   DCHECK(!device_changed_);
+@@ -549,6 +565,11 @@
+   mix_track->SetSource(callback);
+   active_tracks_.emplace(mix_track);
+ 
++  if (single_output_ && single_output_open_failed_) {
++    mix_track->ReportError(TrackError::kMixedOpenFailed);
++    return;
++  }
++
+   if (MixingInProgress()) {
+     // We are playing all audio as a |mixing_graph_| output.
+     mix_track->StartProvidingAudioToMixingGraph();
+@@ -563,12 +584,7 @@
+     // No reference signal is requested.
+     mix_track->StartIndependentRenderingStream();
+   }
+-  if (single_output_ && MixingInProgress() && active_tracks_.size() >= 2 &&
+-      !single_join_reported_) {
+-    LOG(WARNING) << "Pen audio mixer: joined_streams=" << active_tracks_.size()
+-                 << " shared_pcm=1";
+-    single_join_reported_ = true;
+-  }
++  ReportSingleOutputJoin();
+ }
+ 
+ void OutputDeviceMixerImpl::StopStream(MixTrack* mix_track) {
+@@ -590,6 +606,9 @@
+ 
+   active_tracks_.erase(mix_track);
+ 
++  if (single_output_ && active_tracks_.empty())
++    CancelSingleOutputOpenRetry();
++
+   if (MixingInProgress()) {
+     // We are playing all audio as a |mixing_graph_| output.
+     mix_track->StopProvidingAudioToMixingGraph();
+@@ -624,6 +643,9 @@
+   DCHECK(mix_track);
+   DCHECK(!active_tracks_.contains(mix_track));
+ 
++  if (single_output_ && active_tracks_.empty())
++    CancelSingleOutputOpenRetry();
++
+   auto iter = mix_tracks_.find(mix_track);
+   CHECK(iter != mix_tracks_.end());
+ 
+@@ -686,17 +708,35 @@
+   DCHECK(single_output_ || HasListeners());
+   if (mixing_graph_output_stream_)
+     return;
++  if (single_output_ && (single_output_open_retry_timer_.IsRunning() ||
++                         single_output_open_failed_)) {
++    return;
++  }
+   TRACE_EVENT1(TRACE_DISABLED_BY_DEFAULT("audio"),
+                "OutputDeviceMixerImpl::EnsureMixingGraphOutputStreamOpen",
+                "device_id", device_id());
+   mixing_graph_output_stream_.reset(
+       CreateAndOpenDeviceStream(mixing_graph_output_params_));
++  if (single_output_ && mixing_graph_output_stream_)
++    single_output_open_retry_count_ = 0;
+ }
+ 
+-// Expects |mixing_graph_output_stream_| to be already open; if not - this is
+-// interpreted as a failure.
++// Single output retries a failed physical open before reporting the failure.
+ void OutputDeviceMixerImpl::StartMixingGraphPlayback() {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(owning_sequence_);
++  if (single_output_ && !mixing_graph_output_stream_) {
++    if (single_output_open_retry_timer_.IsRunning() || single_output_open_failed_)
++      return;
++    if (!active_tracks_.empty() &&
++        single_output_open_retry_count_ < kSingleOutputOpenRetryDelays.size()) {
++      single_output_open_retry_timer_.Start(
++          FROM_HERE,
++          kSingleOutputOpenRetryDelays[single_output_open_retry_count_++],
++          this, &OutputDeviceMixerImpl::RetrySingleOutputOpen);
++      return;
++    }
++    single_output_open_failed_ = true;
++  }
+   TRACE_EVENT_BEGIN(
+       TRACE_DISABLED_BY_DEFAULT("audio"), "OutputDeviceMixerImpl mixing",
+       perfetto::NamedTrack::FromPointer("audio::OutputDeviceMixerImpl", this),
+@@ -757,14 +797,63 @@
+     TrackError track_error = (error == MixingError::kOpenFailed)
+                                  ? TrackError::kMixedOpenFailed
+                                  : TrackError::kMixedPlaybackFailed;
+-    for (MixTrack* mix_track : active_tracks_)
+-      mix_track->ReportError(track_error);
++    if (single_output_) {
++      // DCHECK builds reject reentrant Stop/Close. Keep release builds safe
++      // too: callbacks may remove tracks, start a new epoch, or delete us.
++      std::vector<std::pair<base::WeakPtr<MixTrack>, uint64_t>> pending;
++      for (MixTrack* mix_track : active_tracks_)
++        pending.emplace_back(mix_track->GetWeakPtr(),
++                             mix_track->source_generation());
++      const auto weak_this = weak_factory_.GetWeakPtr();
++      for (const auto& [track, generation] : pending) {
++        if (!weak_this)
++          return;
++        if (track && active_tracks_.contains(track.get()) &&
++            track->source_generation() == generation) {
++          track->ReportError(track_error);
++        }
++      }
++    } else {
++      for (MixTrack* mix_track : active_tracks_)
++        mix_track->ReportError(track_error);
++    }
+   }
+ 
+   base::UmaHistogramEnumeration(
+       "Media.Audio.OutputDeviceMixer.MixedPlaybackStatus", error);
+ }
+ 
++void OutputDeviceMixerImpl::RetrySingleOutputOpen() {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(owning_sequence_);
++  NON_REENTRANT_SCOPE(reentrancy_checker_);
++  DCHECK(single_output_);
++  if (active_tracks_.empty())
++    return;
++  EnsureMixingGraphOutputStreamOpen();
++  const auto weak_this = weak_factory_.GetWeakPtr();
++  StartMixingGraphPlayback();
++  if (weak_this)
++    ReportSingleOutputJoin();
++}
++
++void OutputDeviceMixerImpl::CancelSingleOutputOpenRetry() {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(owning_sequence_);
++  // Stop revokes the queued task, including when a new playback epoch starts.
++  single_output_open_retry_timer_.Stop();
++  single_output_open_retry_count_ = 0;
++  single_output_open_failed_ = false;
++}
++
++void OutputDeviceMixerImpl::ReportSingleOutputJoin() {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(owning_sequence_);
++  if (single_output_ && MixingInProgress() && active_tracks_.size() >= 2 &&
++      !single_join_reported_) {
++    LOG(WARNING) << "Pen audio mixer: joined_streams=" << active_tracks_.size()
++                 << " shared_pcm=1";
++    single_join_reported_ = true;
++  }
++}
++
+ void OutputDeviceMixerImpl::SwitchToUnmixedPlaybackTimerHelper() {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(owning_sequence_);
+   NON_REENTRANT_SCOPE(reentrancy_checker_);
+--- a/services/audio/output_device_mixer_impl.h
++++ b/services/audio/output_device_mixer_impl.h
+@@ -129,6 +129,9 @@
+   void EnsureMixingGraphOutputStreamOpen();
+   void StartMixingGraphPlayback();
+   void StopMixingGraphPlayback(MixingError mixing_error);
++  void RetrySingleOutputOpen();
++  void CancelSingleOutputOpenRetry();
++  void ReportSingleOutputJoin();
+   void SwitchToUnmixedPlaybackTimerHelper();
+ 
+   static const char* ErrorToString(MixingError error);
+@@ -169,6 +172,12 @@
+   base::OneShotTimer switch_to_unmixed_playback_delay_timer_
+       GUARDED_BY_CONTEXT(owning_sequence_);
+ 
++  // A single cancellable task owns recovery; joining tracks never add attempts.
++  base::OneShotTimer single_output_open_retry_timer_
++      GUARDED_BY_CONTEXT(owning_sequence_);
++  unsigned single_output_open_retry_count_ = 0;
++  bool single_output_open_failed_ = false;
++
+ #if DCHECK_IS_ON()
+   bool device_changed_ = false;
+ #endif
+--- a/services/audio/output_device_mixer_impl_unittest.cc
++++ b/services/audio/output_device_mixer_impl_unittest.cc
+@@ -1381,13 +1381,16 @@
+   CloseAndVerifyStreamUnderTest(second);
+ }
+ 
+-TEST_F(PenSingleOutputTest, FailedPhysicalOpenReportsErrorWithoutIndependentRetry) {
++TEST_F(PenSingleOutputTest, FailedPhysicalOpenReportsErrorAfterBoundedRetry) {
+   auto mixer=CreateMixerUnderTest(kDeviceId,true);
+   auto stream=CreateNextStreamUnderTest(mixer.get());
+   OpenAndVerifyStreamUnderTest(stream,PlaybackMode::kMixing);
+-  EXPECT_CALL(*this,MockCreateOutputStream(_)).WillOnce(Return(false));
+-  EXPECT_CALL(stream.mix_track_mock->source_callback,OnError(_));
++  EXPECT_CALL(*this,MockCreateOutputStream(_)).Times(5).WillRepeatedly(Return(false));
++  EXPECT_CALL(stream.mix_track_mock->source_callback,OnError(_)).Times(0);
+   stream.mixable_stream->Start(&stream.mix_track_mock->source_callback);
++  testing::Mock::VerifyAndClearExpectations(&stream.mix_track_mock->source_callback);
++  EXPECT_CALL(stream.mix_track_mock->source_callback,OnError(_)).Times(1);
++  task_environment_.FastForwardBy(base::Seconds(2));
+   VerifyAndClearAllExpectations();
+   stream.mixable_stream->Stop();
+   CloseAndVerifyStreamUnderTest(stream);

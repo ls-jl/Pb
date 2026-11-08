@@ -122,15 +122,6 @@ std::string readSessionValue(const std::string& workdir, const std::string& name
 
 bool keyboardResponseSessionMatches(const std::string& workdir, const std::string& session)
 {
-    int directory = openDirectory(workdir);
-    if (directory < 0) return false;
-    struct stat st;
-    const int result = fstatat(directory, "browser-session", &st, AT_SYMLINK_NOFOLLOW);
-    const int saved = errno;
-    close(directory);
-    // Only an absent session is legacy WPE. Unreadable/invalid state must not
-    // become permission to write a sessionless Chromium response.
-    if (result < 0) return saved == ENOENT && session.empty();
     return session.size() == 32 && session.find_first_not_of("0123456789abcdef") == std::string::npos
         && session == readSessionValue(workdir, "browser-session");
 }

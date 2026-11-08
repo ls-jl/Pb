@@ -6,6 +6,7 @@
 #include "base/files/file_path.h"
 #include "pen_browser/pen_preferences.h"
 #include "pen_browser/pen_cookie_key.h"
+#include "pen_browser/pen_extensions.h"
 #include "content/public/browser/browser_context.h"
 #include "services/network/public/mojom/cookie_encryption_provider.mojom.h"
 #include "mojo/public/cpp/bindings/receiver_set.h"
@@ -14,6 +15,8 @@ namespace os_crypt_async { class OSCryptAsync; }
 
 namespace pen {
 class CapturePermissions;
+class ExtensionContextServices;
+class GuestDirectory;
 class BrowserContext final : public content::BrowserContext,
                              public network::mojom::CookieEncryptionProvider {
  public:
@@ -40,14 +43,25 @@ class BrowserContext final : public content::BrowserContext,
   const Preferences& preferences() const { return preferences_; }
   void SetPreferences(Preferences preferences);
   void ApplyNetworkPreferences();
+  // Trusted browser-process API. No renderer/DOM/JSAPI management binding.
+  bool InitializeExtensions(std::string session, uint32_t generation,
+      std::unique_ptr<extensions::ExtensionsRuntime> runtime = nullptr);
+  extensions::ExtensionService* extensions() { return extensions_.get(); }
   CapturePermissions& capture_permissions() { return *capture_permissions_; }
+  // Memory-only clipboard survives logical tab/WebContents replacement, not
+  // Profile/Guest context destruction. Secret fields never populate it.
+  std::u16string& keyboard_clipboard() { return keyboard_clipboard_; }
  private:
   BrowserContext(base::FilePath path, bool guest, Preferences preferences, const CookieKey& key);
+  std::unique_ptr<GuestDirectory> guest_directory_;
   base::FilePath path_;
   bool guest_;
   Preferences preferences_;
+  std::u16string keyboard_clipboard_;
   std::unique_ptr<os_crypt_async::OSCryptAsync> crypto_;
   std::unique_ptr<CapturePermissions> capture_permissions_;
+  std::unique_ptr<extensions::ExtensionService> extensions_;
+  std::unique_ptr<ExtensionContextServices> extension_context_services_;
   mojo::ReceiverSet<network::mojom::CookieEncryptionProvider> crypto_receivers_;
 };
 }  // namespace pen

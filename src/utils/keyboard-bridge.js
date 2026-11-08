@@ -92,6 +92,7 @@ export class KeyboardBridge {
   }
 
   setup() {
+    if (this.component.systemKeyboardEnabled === false) return
     if (!this.workdir()) {
       console.warn('keyboard bridge disabled: browser workdir is unavailable')
       return
@@ -166,7 +167,9 @@ export class KeyboardBridge {
   }
 
   markBackendSuccess(backend, evidence) {
-    if (!backend || this.state.activeBackend !== backend) return false
+    if (!backend || this.state.activeBackend !== backend || this.component.browser.leaving ||
+        !this.ownsRequestSession(this.state.activeRequest) ||
+        (this.runningGetter && !this.runningGetter())) return false
     const owner = this.captureOwner()
     this.clearProbeTimer()
     if (this.state.profileOverride === 'auto') {
@@ -182,6 +185,7 @@ export class KeyboardBridge {
   }
 
   startPolling() {
+    if (this.component.systemKeyboardEnabled === false) return
     if (this.state.pollTimer) return
     this.state.pollTimer = setInterval(() => this.onPollTick(), 200)
     this.pollRequest()
@@ -197,6 +201,11 @@ export class KeyboardBridge {
     this.state.pollTick += 1
     this.pruneCompletedRequests()
     if (this.state.activeRequest) {
+      if (this.component.browser.leaving || !this.ownsRequestSession(this.state.activeRequest) ||
+          (this.runningGetter && !this.runningGetter())) {
+        this.cancelActiveRequest('browser session invalidated')
+        return
+      }
       const owner = this.captureOwner()
       this.pollCompletion()
       if (!this.ownsOwner(owner)) return
@@ -243,10 +252,7 @@ export class KeyboardBridge {
     }
     if (!completion || `${completion.id || ''}` !== `${request.id}` ||
         !['confirmed', 'cancelled', 'expired', 'superseded', 'failed'].includes(completion.status)) return
-    const options = this.component.pageOptions ? this.component.pageOptions() : null
-    if (options && options.engine === 'chromium' &&
-        (!this.component.browser.session || completion.session !== this.component.browser.session ||
-         completion.session !== request.session)) {
+    if (!this.ownsRequestSession(request) || completion.session !== request.session) {
       const ignored = `${request.id}:${completion.session || ''}`
       if (this.ignoredSessionCompletion !== ignored) {
         this.ignoredSessionCompletion = ignored
@@ -300,7 +306,8 @@ export class KeyboardBridge {
   }
 
   openBackend(request, backend) {
-    if (this.state.activeRequest !== request || !this.ownsRequestSession(request)) return false
+    if (this.component.browser.leaving || this.state.activeRequest !== request ||
+        !this.ownsRequestSession(request) || (this.runningGetter && !this.runningGetter())) return false
     this.state.activeBackend = backend
     this.state.attemptedBackends[backend] = true
     return backend === 'textarea' ? this.openTextarea(request) : this.openGlobal(request)
@@ -326,6 +333,8 @@ export class KeyboardBridge {
       if (generation !== this.state.generation || this.state.activeRequest !== request ||
           this.state.focusTimer !== focusTimer) return
       this.state.focusTimer = null
+      if (this.component.browser.leaving || !this.ownsRequestSession(request) ||
+          (this.runningGetter && !this.runningGetter())) return
       if (!this.isCurrentRequest(request.id) || this.state.activeBackend !== 'textarea' ||
           this.state.phase !== 'opening') return
       this.state.textareaFocused = true
@@ -334,8 +343,7 @@ export class KeyboardBridge {
         // Transfer native UTF-16 caret metadata. Old requests default to the
         // end, since a fresh Y07 textarea otherwise starts at zero. This does
         // not claim noncollapsed range-selection support.
-        const pageOptions = this.component.pageOptions ? this.component.pageOptions() : null
-        if (pageOptions && pageOptions.engine === 'chromium' && field && typeof field.setCursorPosition === 'function') {
+        if (field && typeof field.setCursorPosition === 'function') {
           try { field.setCursorPosition(this.textareaInitialCursor(request, options.text)) }
           catch (error) { console.warn(`keyboard textarea initial cursor unavailable id=${request.id}`) }
         }
@@ -423,8 +431,7 @@ export class KeyboardBridge {
   }
 
   readNativeInputState(request) {
-    const options = this.component.pageOptions ? this.component.pageOptions() : null
-    if (!options || options.engine !== 'chromium' || !this.browserPlayer.getHostInputState) return null
+    if (!this.ownsRequestSession(request) || !this.browserPlayer.getHostInputState) return null
     try {
       const raw = this.browserPlayer.getHostInputState({ workdir: this.workdir(),
         session: request.session || '', id: request.id })
@@ -729,9 +736,9 @@ export class KeyboardBridge {
   }
 
   ownsRequestSession(request) {
-    const options = this.component.pageOptions ? this.component.pageOptions() : null
-    return !!request && (!options || options.engine !== 'chromium' ||
-      (!!this.component.browser.session && request.session === this.component.browser.session))
+    const session = this.component.browser.session
+    return !!request && typeof session === 'string' && /^[0-9a-f]{32}$/.test(session) &&
+      request.session === session
   }
 
   updateRequest(text, sequence) {
@@ -743,7 +750,8 @@ export class KeyboardBridge {
   }
 
   pollRequest() {
-    if (this.component.browser.leaving || this.state.phase !== 'idle') return
+    if (this.component.systemKeyboardEnabled === false || this.component.browser.leaving ||
+        this.state.phase !== 'idle') return
     if (!this.browserPlayer.pollKeyboardRequest || !this.state.session) return
     if (this.runningGetter && !this.runningGetter()) return
     const owner = this.captureOwner()
@@ -765,9 +773,7 @@ export class KeyboardBridge {
       return
     }
     if (!request || !request.id || this.state.completedRequestIds[request.id]) return
-    const options = this.component.pageOptions ? this.component.pageOptions() : null
-    if (options && options.engine === 'chromium' &&
-        (!this.component.browser.session || request.session !== this.component.browser.session)) {
+    if (!this.ownsRequestSession(request)) {
       const ignored = `${request.id}:${request.session || ''}`
       if (this.ignoredSessionRequest !== ignored) {
         this.ignoredSessionRequest = ignored
@@ -875,7 +881,9 @@ export class KeyboardBridge {
   }
 
   finishRequest(confirmed, value) {
-    if (!this.state.activeRequest || this.state.phase === 'responding') return
+    if (!this.state.activeRequest || this.state.phase === 'responding' ||
+        this.component.browser.leaving || !this.ownsRequestSession(this.state.activeRequest) ||
+        (this.runningGetter && !this.runningGetter())) return
     // A missing terminal field is not an explicit deletion to empty.
     // Callers have already decoded native events; never parse user text twice.
     let text = typeof value === 'string' ? value : this.state.lastUpdateText

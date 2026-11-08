@@ -3,6 +3,7 @@ import IndexComponent from './index.vue'
 
 class PageIndex extends BasePage {
   onLoad(options) {
+    this.lifecycleName = 'index'
     super.onLoad(options)
     this.setRootComponent(IndexComponent)
   }

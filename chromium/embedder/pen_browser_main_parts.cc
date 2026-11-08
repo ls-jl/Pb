@@ -5,6 +5,7 @@
 #include "base/command_line.h"
 #include "base/files/file_util.h"
 #include "base/run_loop.h"
+#include "base/rand_util.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/task/thread_pool.h"
 #include "base/logging.h"
@@ -20,6 +21,7 @@
 #include "net/log/net_log_source.h"
 #include "net/socket/tcp_server_socket.h"
 #include "pen_browser/pen_browser_context.h"
+#include "pen_browser/pen_extensions_browser_client.h"
 #include "pen_browser/pen_window.h"
 #include "pen_browser/pen_browser_store.h"
 #include "pen_browser/pen_session_restore.h"
@@ -81,6 +83,10 @@ void BrowserMainParts::PostCreateThreads() {
 }
 void BrowserMainParts::PrepareStartupState() {
   const auto* command = base::CommandLine::ForCurrentProcess();
+  if (command->HasSwitch("pen-import-wpe-db")) {
+    startup_error_ = "--pen-import-wpe-db is no longer supported; WPE database import was removed";
+    return;
+  }
   const auto path = command->GetSwitchValuePath("user-data-dir");
   if (path.empty()) { startup_error_ = "Missing user data directory"; return; }
   if (command->HasSwitch("pen-panel-width") &&
@@ -105,9 +111,9 @@ void BrowserMainParts::PrepareStartupState() {
   bool guest = command->HasSwitch("guest");
   store_io_->PostTaskAndReplyWithResult(FROM_HERE, base::BindOnce(
       [](std::shared_ptr<BrowserStore> store, std::string directory,
-         std::string import_path, bool guest, bool resume) {
+         bool guest, bool resume) {
         auto snapshot = std::make_unique<BrowserSnapshot>();
-        if (!store->Open(directory, import_path) || !store->Load(guest, snapshot.get()))
+        if (!store->Open(directory) || !store->Load(guest, snapshot.get()))
           return StartupResult{nullptr, store->error(), {}};
         if (!CanRestoreSession(*snapshot, resume))
           return StartupResult{nullptr, "Invalid saved tab navigation; original session retained", {}};
@@ -148,7 +154,7 @@ void BrowserMainParts::PrepareStartupState() {
         if (!PrepareShaderCacheRoot(directory, snapshot->profile.id, guest, &cache))
           return StartupResult{nullptr, "Private shader cache directory unavailable", {}};
         return StartupResult{std::move(snapshot), {}, std::move(cache)};
-      }, store_, directory.value(), command->GetSwitchValuePath("pen-import-wpe-db").value(), guest,
+      }, store_, directory.value(), guest,
           command->HasSwitch("pen-resume-session")),
       base::BindOnce([](base::RunLoop* loop, std::unique_ptr<BrowserSnapshot>* state,
                         std::string* error, base::FilePath* cache, StartupResult result) {
@@ -184,6 +190,17 @@ int BrowserMainParts::PreMainMessageLoopRun() {
       guest ? "guest" : "p" + base::NumberToString(state->profile.id)).AppendASCII("site-data");
   context_ = BrowserContext::Create(site_data, guest, state->profile.settings);
   if (!context_) { LOG(ERROR) << "Pen profile storage unavailable; original data retained"; return 76; }
+  auto extension_session = command->GetSwitchValueASCII("pen-session");
+  unsigned extension_generation = 1;
+  if (extension_session.empty() && !control_fd_.is_valid())
+    extension_session = base::HexEncodeLower(base::RandBytesAsVector(16));
+  if ((command->HasSwitch("pen-control-generation") &&
+       !base::StringToUint(command->GetSwitchValueASCII("pen-control-generation"), &extension_generation)) ||
+      (control_fd_.is_valid() && !command->HasSwitch("pen-control-generation")) ||
+      !context_->InitializeExtensions(std::move(extension_session), extension_generation)) {
+    LOG(ERROR) << "Pen extension context identity invalid";
+    return 2;
+  }
   window_ = std::make_unique<Window>(context_.get(), gfx::Size(panel_width_, panel_height_), std::move(*state), store_, store_io_);
   if (command->HasSwitch("remote-debugging-port")) {
     int port = 0;
@@ -232,6 +249,7 @@ void BrowserMainParts::OnControlReadable() {
   }
 }
 void BrowserMainParts::PostMainMessageLoopRun() {
+  StartExtensionsBrowserClientTearDown();
   control_watcher_.reset();control_fd_.reset();fd_watcher_.reset();
   if (pressure_active_) {
     memory_pressure::MultiSourceMemoryPressureMonitor::Get()->SetSystemEvaluator(nullptr);
@@ -242,6 +260,7 @@ void BrowserMainParts::PostMainMessageLoopRun() {
   window_.reset();
   if (store_io_) store_io_->PostTask(FROM_HERE, base::BindOnce([](std::shared_ptr<BrowserStore>) {}, std::move(store_)));
   context_.reset();
+  ShutdownExtensionsBrowserClient();
   views_delegate_.reset();
   layout_provider_.reset();
   screen_.reset();

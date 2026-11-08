@@ -31,6 +31,7 @@ class CaptureSessions final : public content::WebContentsObserver {
     return enabled_ ? physical ? physical : 3 : 0;
   }
   bool Admit(bool consume);
+  bool HasLease(content::RenderFrameHost*, unsigned mask, bool started_only) const;
   void Revoke(content::RenderFrameHost*);
   void Request(const content::MediaStreamRequest&, content::MediaResponseCallback);
   bool Check(content::RenderFrameHost*, const url::Origin&, blink::mojom::MediaStreamType);

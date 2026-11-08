@@ -5,12 +5,26 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 
 namespace pen {
 struct TabOpenRequest;
+class TabChangeCompletion {
+ public:
+  virtual ~TabChangeCompletion() = default;
+  virtual bool CanApply() const = 0;
+  virtual void Succeeded(int64_t tab_id) = 0;
+};
 enum class TabAction { kSelect, kNew, kClose, kOpen };
-struct TabChange { TabAction action; int64_t target; std::shared_ptr<TabOpenRequest> open = nullptr; };
+struct TabChange {
+  TabAction action;
+  int64_t target;
+  std::shared_ptr<TabOpenRequest> open = nullptr;
+  std::shared_ptr<TabChangeCompletion> completion = nullptr;
+  std::optional<std::string> destination = std::nullopt;
+  bool defer_load = false;
+};
 
 // One departing document owns both before-unload and unload. A posted UI
 // mutation must still match the document epoch and the operation serial.

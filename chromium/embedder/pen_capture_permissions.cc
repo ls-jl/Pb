@@ -12,8 +12,11 @@
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "services/network/public/cpp/is_potentially_trustworthy.h"
+#include "services/network/public/mojom/permissions_policy/permissions_policy_feature.mojom.h"
 #include "third_party/blink/public/common/permissions/permission_utils.h"
 #include "third_party/blink/public/mojom/permissions/permission.mojom.h"
+#include <algorithm>
+#include <string_view>
 
 namespace pen {
 namespace {
@@ -37,6 +40,19 @@ bool Eligible(content::RenderFrameHost* frame) {
       network::IsOriginPotentiallyTrustworthy(
           contents->GetPrimaryMainFrame()->GetLastCommittedOrigin());
 }
+const char* DocumentRestriction(content::RenderFrameHost* frame, unsigned mask) {
+  if (!frame || !frame->IsActive() || !frame->IsRenderFrameLive())
+    return "capture_document_gone";
+  auto* contents = content::WebContents::FromRenderFrameHost(frame);
+  if (!contents || contents->GetVisibility() != content::Visibility::VISIBLE)
+    return "capture_background";
+  if (!Eligible(frame)) return "capture_insecure";
+  using Feature = network::mojom::PermissionsPolicyFeature;
+  if (((mask & 1) && !frame->IsFeatureEnabled(Feature::kMicrophone)) ||
+      ((mask & 2) && !frame->IsFeatureEnabled(Feature::kCamera)))
+    return "capture_frame_policy";
+  return nullptr;
+}
 class DocumentGrant final : public content::DocumentUserData<DocumentGrant> {
  public:
   ~DocumentGrant() override = default;
@@ -58,8 +74,23 @@ void CapturePermissions::SetPrompt(Prompt prompt) {
   RevokeAll();
   prompt_ = std::move(prompt);
 }
+std::vector<CapturePermissions::Event> CapturePermissions::Events() const {
+  std::vector<Event> events;
+  for (const auto& event : events_) {
+    auto* frame = event.document.AsRenderFrameHostIfValid();
+    if (frame && frame->IsActive() && frame->IsRenderFrameLive()) events.push_back(event);
+  }
+  return events;
+}
+void CapturePermissions::SetUiChanged(base::RepeatingClosure changed) {
+  ui_changed_ = std::move(changed);
+}
 void CapturePermissions::RevokeAll() {
   ++epoch_;
+  last_document_ = {};
+  last_reason_ = "capture_not_requested";
+  events_.clear();
+  ScheduleRequests();
   ScheduleNotifications();
   if (revoked_) revoked_.Run(nullptr);
 }
@@ -72,16 +103,75 @@ void CapturePermissions::SetPolicy(base::RepeatingCallback<bool(bool)> admission
 }
 void CapturePermissions::RevokeDocument(content::RenderFrameHost* frame) {
   if (!frame) return;
-  frame->ForEachRenderFrameHost([](content::RenderFrameHost* child) {
+  frame->ForEachRenderFrameHost([this](content::RenderFrameHost* child) {
     if (auto* grant = DocumentGrant::GetForCurrentDocument(child)) grant->lease = {};
+    events_.erase(std::remove_if(events_.begin(), events_.end(), [child](const Event& event) {
+      auto* owner = event.document.AsRenderFrameHostIfValid();
+      return !owner || owner == child;
+    }), events_.end());
+    if (LastRequestFrame() == child) {
+      last_document_ = {};
+      last_reason_ = "capture_not_requested";
+    }
   });
   ScheduleNotifications();
   if (revoked_) revoked_.Run(frame);
 }
 bool CapturePermissions::Allows(content::RenderFrameHost* frame, unsigned mask) {
-  if (!mask || (mask & ~allowed_mask_) || !Eligible(frame) || (admission_ && !admission_.Run(false))) return false;
+  if (!mask || (mask & ~allowed_mask_) || DocumentRestriction(frame, mask) ||
+      (admission_ && !admission_.Run(false))) return false;
   auto* grant = DocumentGrant::GetForCurrentDocument(frame);
   return grant && grant->lease.Allows(mask, epoch_);
+}
+const char* CapturePermissions::Reason(content::RenderFrameHost* frame, unsigned mask) {
+  if (!mask || (mask & ~3u)) return "capture_unsupported";
+  if (const char* reason = DocumentRestriction(frame, mask)) return reason;
+  if (mask & ~allowed_mask_) return "capture_unavailable";
+  if (admission_ && !admission_.Run(false)) return "capture_host_blocked";
+  auto* grant = DocumentGrant::GetForCurrentDocument(frame);
+  if (grant && grant->lease.Blocked(mask, epoch_)) return "capture_blocked_page";
+  if (grant && grant->lease.Allows(mask, epoch_)) return "capture_allowed_page";
+  return "capture_ask";
+}
+const char* CapturePermissions::PeekReason(content::RenderFrameHost* frame, unsigned mask) const {
+  if (!mask || (mask & ~3u)) return "capture_unsupported";
+  if (const char* reason = DocumentRestriction(frame, mask)) return reason;
+  if (mask & ~allowed_mask_) return "capture_unavailable";
+  auto* grant = DocumentGrant::GetForCurrentDocument(frame);
+  if (grant && grant->lease.Blocked(mask, epoch_)) return "capture_blocked_page";
+  if (grant && grant->lease.Allows(mask, epoch_)) return "capture_allowed_page";
+  return "capture_ask";
+}
+content::RenderFrameHost* CapturePermissions::LastRequestFrame() const {
+  return last_document_.AsRenderFrameHostIfValid();
+}
+void CapturePermissions::Record(content::RenderFrameHost* frame, unsigned mask, const char* reason) {
+  last_document_ = frame ? frame->GetWeakDocumentPtr() : content::WeakDocumentPtr();
+  last_reason_ = reason;
+  // Keep the latest decision per document/device, never renderer input or URLs.
+  // Reinsert updates at the end so the bounded history evicts the oldest state.
+  for (unsigned bit : {0u, 1u, 2u}) {
+    if (mask ? !(mask & bit) : bit != 0) continue;
+    events_.erase(std::remove_if(events_.begin(), events_.end(), [frame, bit](const Event& event) {
+      auto* owner = event.document.AsRenderFrameHostIfValid();
+      return !owner || (owner == frame && event.mask == bit);
+    }), events_.end());
+    if (frame) events_.push_back({last_document_, bit, reason});
+    if (events_.size() > 32) events_.erase(events_.begin());
+  }
+  ScheduleNotifications();
+  LOG(INFO) << "Pen capture decision mask=" << mask << " reason=" << reason;
+}
+void CapturePermissions::SetDocumentBlocked(content::RenderFrameHost* frame, unsigned mask, bool blocked) {
+  if (!frame || !mask || (mask & ~3u)) return;
+  auto* grant = DocumentGrant::GetOrCreateForCurrentDocument(frame);
+  const bool revoking = ((mask & 1) && grant->lease.Allows(1, epoch_)) ||
+      ((mask & 2) && grant->lease.Allows(2, epoch_));
+  if (blocked) grant->lease.Block(mask, epoch_);
+  else grant->lease.Reset(mask, epoch_);
+  Record(frame, mask, blocked ? "capture_blocked_page" : "capture_ask");
+  ScheduleNotifications();
+  if (revoking && revoked_) revoked_.Run(frame);
 }
 void CapturePermissions::RequestPermissionsFromCurrentDocument(
     content::RenderFrameHost* frame, const content::PermissionRequestDescription& request,
@@ -90,6 +180,7 @@ void CapturePermissions::RequestPermissionsFromCurrentDocument(
   unsigned mask = 0;
   for (const auto& permission : request.permissions) {
     if (!Mask(permission)) {
+      Record(frame, mask, "capture_unsupported");
       std::move(callback).Run(Results(count, Status::DENIED));
       return;
     }
@@ -97,37 +188,78 @@ void CapturePermissions::RequestPermissionsFromCurrentDocument(
   }
   // Do not interpret a renderer-supplied request origin as authority to grant
   // access on behalf of a different document or worker.
-  if (!mask || (mask & ~allowed_mask_) || !Eligible(frame) || !prompt_ || (admission_ && !admission_.Run(false)) ||
-      (!request.requesting_origin.is_empty() &&
+  if (!frame || (!request.requesting_origin.is_empty() &&
        url::Origin::Create(request.requesting_origin) != frame->GetLastCommittedOrigin())) {
+    Record(frame, mask, "capture_origin_mismatch");
     std::move(callback).Run(Results(count, Status::DENIED));
     return;
   }
-  auto* grant = DocumentGrant::GetForCurrentDocument(frame);
-  if (grant && grant->lease.Allows(mask, epoch_)) {
-    std::move(callback).Run(Results(count, Status::GRANTED));
-    return;
-  }
-  if (!request.user_gesture || (admission_ && !admission_.Run(true))) {
+  if (requests_.size() >= 32) {
+    Record(frame, mask, "capture_queue_full");
     std::move(callback).Run(Results(count, Status::DENIED));
     return;
   }
-  prompt_.Run(frame, mask & 1, mask & 2, base::BindOnce(&CapturePermissions::Complete,
-      weak_factory_.GetWeakPtr(), frame->GetWeakDocumentPtr(), epoch_, mask,
-      count, std::move(callback)));
+  // getUserMedia does not require transient activation. The visible native
+  // consent action, not a second expiring click token, authorizes capture.
+  requests_.push_back({frame->GetWeakDocumentPtr(), epoch_, mask, count, std::move(callback)});
+  ScheduleRequests();
+}
+void CapturePermissions::ScheduleRequests() {
+  if (request_task_pending_ || prompt_active_ || requests_.empty()) return;
+  request_task_pending_ = true;
+  base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE,
+      base::BindOnce(&CapturePermissions::ProcessRequests, weak_factory_.GetWeakPtr()));
+}
+void CapturePermissions::ProcessRequests() {
+  request_task_pending_ = false;
+  if (prompt_active_ || requests_.empty()) return;
+  auto request = std::move(requests_.front());
+  requests_.pop_front();
+  auto* frame = request.document.AsRenderFrameHostIfValid();
+  const char* reason = request.epoch != epoch_ ? "capture_document_gone" : Reason(frame, request.mask);
+  const bool granted = std::string_view(reason) == "capture_allowed_page";
+  const bool ask = std::string_view(reason) == "capture_ask";
+  if (!ask || !prompt_) {
+    Record(frame, request.mask, ask ? "capture_prompt_unavailable" : reason);
+    ScheduleRequests();
+    std::move(request.callback).Run(Results(request.count, granted ? Status::GRANTED : Status::DENIED));
+    return;
+  }
+  Record(frame, request.mask, "capture_waiting");
+  prompt_active_ = true;
+  const auto serial = ++prompt_serial_;
+  prompt_.Run(frame, request.mask & 1, request.mask & 2,
+      base::BindOnce(&CapturePermissions::PromptComplete, weak_factory_.GetWeakPtr(), serial,
+          std::move(request.document), request.epoch, request.mask, request.count, std::move(request.callback)));
+}
+void CapturePermissions::PromptComplete(uint64_t serial, content::WeakDocumentPtr document,
+    uint64_t epoch, unsigned mask, size_t count, ResultCallback callback, bool accepted) {
+  if (serial != prompt_serial_) {
+    std::move(callback).Run(Results(count, Status::DENIED));
+    return;
+  }
+  prompt_active_ = false;
+  ScheduleRequests();
+  Complete(std::move(document), epoch, mask, count, std::move(callback), accepted);
 }
 void CapturePermissions::Complete(content::WeakDocumentPtr document, uint64_t epoch,
     unsigned mask, size_t count,
     base::OnceCallback<void(const std::vector<content::PermissionResult>&)> callback,
     bool accepted) {
   auto* frame = document.AsRenderFrameHostIfValid();
-  bool allowed = accepted && epoch == epoch_ && Eligible(frame) && !(mask & ~allowed_mask_) &&
-      (!admission_ || admission_.Run(false));
+  const char* reason = epoch != epoch_ ? "capture_document_gone" : Reason(frame, mask);
+  const bool eligible = std::string_view(reason) == "capture_ask" ||
+      std::string_view(reason) == "capture_allowed_page";
+  bool allowed = accepted && eligible;
   if (allowed) {
     auto* grant = DocumentGrant::GetOrCreateForCurrentDocument(frame);
     grant->lease.Grant(mask, epoch_);
     ScheduleNotifications();
   }
+  const bool unavailable = !accepted && eligible && LastRequestFrame() == frame &&
+      std::string_view(last_reason_) == "capture_prompt_unavailable";
+  Record(frame, mask, allowed ? "capture_allowed_page" : unavailable ? "capture_prompt_unavailable" :
+      eligible ? "capture_dismissed" : reason);
   LOG(INFO) << "Pen capture permission result granted=" << allowed << " mask=" << mask;
   std::move(callback).Run(Results(count, allowed ? Status::GRANTED : Status::DENIED));
 }
@@ -144,10 +276,9 @@ content::PermissionResult CapturePermissions::GetPermissionResultForOriginWithou
 }
 content::PermissionResult CapturePermissions::GetPermissionResultForCurrentDocument(
     const blink::mojom::PermissionDescriptorPtr& permission, content::RenderFrameHost* frame, bool) {
-  if (!Mask(permission) || (Mask(permission) & ~allowed_mask_) || !Eligible(frame) ||
-      (admission_ && !admission_.Run(false))) return content::PermissionResult(Status::DENIED);
-  auto* grant = DocumentGrant::GetForCurrentDocument(frame);
-  return content::PermissionResult(grant && grant->lease.Allows(Mask(permission), epoch_) ? Status::GRANTED : Status::ASK);
+  const std::string_view reason = Reason(frame, Mask(permission));
+  return content::PermissionResult(reason == "capture_allowed_page" ? Status::GRANTED :
+      reason == "capture_ask" ? Status::ASK : Status::DENIED);
 }
 content::PermissionResult CapturePermissions::GetPermissionResultForWorker(
     const blink::mojom::PermissionDescriptorPtr&, content::RenderProcessHost*, const GURL&) {
@@ -182,7 +313,8 @@ void CapturePermissions::OnPermissionStatusChangeSubscriptionAdded(
   if (self && (subscription = subscriptions()->Lookup(id))) subscription->permission_result = std::move(result);
 }
 void CapturePermissions::ScheduleNotifications() {
-  if (notifications_pending_ || !subscriptions() || subscriptions()->IsEmpty()) return;
+  if (notifications_pending_ ||
+      (!ui_changed_ && (!subscriptions() || subscriptions()->IsEmpty()))) return;
   notifications_pending_ = true;
   base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE,
       base::BindOnce(&CapturePermissions::NotifySubscriptions, weak_factory_.GetWeakPtr()));
@@ -190,10 +322,11 @@ void CapturePermissions::ScheduleNotifications() {
 void CapturePermissions::RefreshStatus() { ScheduleNotifications(); }
 void CapturePermissions::NotifySubscriptions() {
   notifications_pending_ = false;
-  if (!subscriptions()) return;
   std::vector<content::PermissionController::SubscriptionId> ids;
-  for (content::PermissionController::SubscriptionsMap::iterator it(subscriptions()); !it.IsAtEnd(); it.Advance())
-    ids.push_back(it.GetCurrentKey());
+  if (subscriptions()) {
+    for (content::PermissionController::SubscriptionsMap::iterator it(subscriptions()); !it.IsAtEnd(); it.Advance())
+      ids.push_back(it.GetCurrentKey());
+  }
   auto self = weak_factory_.GetWeakPtr();
   for (auto id : ids) {
     auto* subscription = subscriptions()->Lookup(id);
@@ -209,5 +342,8 @@ void CapturePermissions::NotifySubscriptions() {
     callback.Run(result, /*ignore_status_override=*/false);
     if (!self) return;
   }
+  // Copy the closure: it may replace itself, reenter, or destroy this context.
+  auto callback = ui_changed_;
+  if (callback) callback.Run();
 }
 }  // namespace pen

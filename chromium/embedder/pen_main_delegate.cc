@@ -7,8 +7,11 @@
 #include "base/logging.h"
 #include "pen_browser/pen_control.h"
 #include "pen_browser/pen_capture_audio_config.h"
+#include "pen_browser/pen-webgl-sync-policy.h"
+#include "pen_browser/pen-code-cache-policy.h"
 #include "base/strings/string_number_conversions.h"
 #include <fcntl.h>
+#include <cstdlib>
 #include <sys/stat.h>
 #include <unistd.h>
 #include "base/logging/logging_settings.h"
@@ -22,8 +25,11 @@
 #include "content/public/renderer/content_renderer_client.h"
 #include "content/public/utility/content_utility_client.h"
 #include "pen_browser/pen_browser_client.h"
+#include "pen_browser/pen_extensions_clients.h"
+#include "pen_browser/pen_extensions_browser_client.h"
 #include "mojo/public/cpp/bindings/binder_map.h"
 #include "base/task/single_thread_task_runner.h"
+#include "third_party/blink/public/platform/web_runtime_features.h"
 #include "ui/base/l10n/l10n_util.h"
 #include "ui/base/resource/resource_bundle.h"
 
@@ -31,6 +37,7 @@ namespace pen {
 namespace {
 class ResourceClient final : public content::ContentClient {
  public:
+  void AddAdditionalSchemes(Schemes* schemes) override { AddPenExtensionSchemes(schemes); }
   std::u16string GetLocalizedString(int id) override {
     return l10n_util::GetStringUTF16(id);
   }
@@ -47,9 +54,19 @@ class ResourceClient final : public content::ContentClient {
     return ui::ResourceBundle::GetSharedInstance().GetNativeImageNamed(id);
   }
 };
-class RendererClient final : public content::ContentRendererClient {
+class RendererClient final : public PenExtensionsRendererHooks {
  public:
+  RendererClient() : PenExtensionsRendererHooks(
+      base::CommandLine::ForCurrentProcess()->HasSwitch("pen-extension-guest-process")) {}
+  void SetRuntimeFeaturesDefaultsBeforeBlinkInitialization() override {
+    PenExtensionsRendererHooks::SetRuntimeFeaturesDefaultsBeforeBlinkInitialization();
+    // Mobile sites use this legacy API alongside screen.orientation. Blink
+    // derives its value from ScreenInfo; never substitute the DRM transport
+    // size or rotate pointer coordinates a second time for CSS transforms.
+    blink::WebRuntimeFeatures::EnableFeatureFromString("OrientationEvent", true);
+  }
   void RenderThreadStarted() override {
+    PenExtensionsRendererHooks::RenderThreadStarted();
     cache_ = std::make_unique<web_cache::WebCacheImpl>();
   }
   void ExposeInterfacesToBrowser(mojo::BinderMap* binders) override {
@@ -65,11 +82,39 @@ class RendererClient final : public content::ContentRendererClient {
 MainDelegate::MainDelegate() = default;
 MainDelegate::~MainDelegate() = default;
 std::optional<int> MainDelegate::BasicStartupComplete() {
+  InitializePenExtensionsClient();
   logging::LoggingSettings settings;
   settings.logging_dest = logging::LOG_TO_STDERR;
   logging::InitLogging(settings);
   logging::SetLogItems(true, true, true, false);
   auto* command = base::CommandLine::ForCurrentProcess();
+  if (!GeneratedCodeCacheCommandAllowed(command->HasSwitch("pen-generated-code-cache"),
+          command->GetSwitchValueASCII("pen-generated-code-cache"),command->HasSwitch("pen-diagnostics"),
+          command->HasSwitch("pen-runtime"),command->GetSwitchValueASCII("type"))) {
+    LOG(ERROR) << "Generated code cache trial is browser-only bounded diagnostics";
+    return 2;
+  }
+  const auto sync_experiment = command->GetSwitchValueASCII("pen-webgl-sync-experiment");
+  if (!WebGLSyncEnvironmentAllowed(sync_experiment,
+          std::getenv("ANGLE_FEATURE_OVERRIDES_ENABLED"), std::getenv("ANGLE_FEATURE_OVERRIDES_DISABLED")) ||
+      (sync_experiment == "driver-default" && command->HasSwitch("disable-angle-features"))) {
+    LOG(ERROR) << "Driver-default diagnostics cannot inherit ANGLE overrides";
+    return 2;
+  }
+  if ((command->HasSwitch("pen-webgl-sync-experiment") && command->GetSwitchValueASCII("pen-webgl-sync-experiment").empty()) ||
+      !WebGLSyncTimingCommandAllowed(command->GetSwitchValueASCII("enable-angle-features"),
+      command->HasSwitch("pen-webgl-sync-timing"), command->HasSwitch("pen-diagnostics"),
+      command->HasSwitch("pen-runtime"), command->GetSwitchValueASCII("type"),
+      command->GetSwitchValueASCII("pen-webgl-sync-experiment"))) {
+    LOG(ERROR) << "WebGL sync timing is explicit GPU diagnostics only";
+    return 2;
+  }
+  if (!command->HasSwitch(switches::kTouchEventFeatureDetection)) {
+    // Linux defaults this web-facing API to disabled even with a Wayland
+    // touch seat. Use actual device availability, independently of site UA.
+    command->AppendSwitchASCII(switches::kTouchEventFeatureDetection,
+                               switches::kTouchEventFeatureDetectionAuto);
+  }
   if(command->HasSwitch("pen-control-fd")) {
     int descriptor=-1;
     struct stat st;
@@ -140,6 +185,7 @@ content::ContentClient* MainDelegate::CreateContentClient() {
   return content_client_.get();
 }
 content::ContentBrowserClient* MainDelegate::CreateContentBrowserClient() {
+  InitializeExtensionsBrowserClient();
   browser_client_ = std::make_unique<BrowserClient>();
   browser_client_->SetControlFd(std::move(control_fd_));
   return browser_client_.get();

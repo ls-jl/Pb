@@ -8,10 +8,14 @@ import { SystemHomeObserver } from './browser-foreground'
 
 // Includes the native GPU probe, first-presentation attempt and one CPU retry.
 const CHROMIUM_PRESENTATION_TIMEOUT_MS = 60000
+const OFFICIAL_KEYBOARD_RETENTION_MS = 120000
 const RENDERER_STATUSES = ['busy', 'gpu', 'gpu-mali', 'cpu-off', 'cpu-fallback', 'cpu-unavailable', 'renderer-unknown']
 
-export function parseBrowserExitStatus(raw) {
-  if (!raw) return { reason: 'exited', code: null, browserMode: '', message: '浏览器已退出' }
+export function parseBrowserExitStatus(raw, everReady = true) {
+  const missing = () => everReady
+    ? { reason: 'exited', code: null, browserMode: '', message: '浏览器已退出' }
+    : { reason: 'start_failed', code: null, browserMode: '', message: '浏览器启动失败（未收到首帧或退出记录）' }
+  if (!raw) return missing()
   try {
     const status = typeof raw === 'string' ? JSON.parse(raw) : raw
     const code = Number(status.code)
@@ -36,10 +40,11 @@ export function parseBrowserExitStatus(raw) {
     if (status.reason === 'crash') {
       return { reason: 'crash', code: normalizedCode, browserMode: '', message: `浏览器异常退出（错误码 ${normalizedCode === null ? 'unknown' : normalizedCode}）` }
     }
-    return { reason: status.reason || 'exited', code: normalizedCode, browserMode: '', message: '浏览器已退出' }
+    if (!status.reason || status.reason === 'exited') return missing()
+    return { reason: status.reason, code: normalizedCode, browserMode: '', message: '浏览器已退出' }
   } catch (err) {
     console.warn(`parse browser exit status failed ${err}`)
-    return { reason: 'invalid', code: null, browserMode: '', message: '浏览器已退出' }
+    return everReady ? { reason: 'invalid', code: null, browserMode: '', message: '浏览器已退出' } : missing()
   }
 }
 
@@ -48,6 +53,7 @@ export function createBrowserLifecycleState() {
     running: false,
     starting: false,
     awaitingReady: false,
+    everReady: false,
     session: '',
     visibleSession: '',
     inputVisible: null,
@@ -74,6 +80,7 @@ export class BrowserLifecycle {
     this.component = component
     this.browserPlayer = browserPlayer
     this.keyboardBridge = keyboardBridge
+    this.launchIntent = this.component.pageOptions().launchIntent || ''
     // Telemetry is controller state, not reactive data for the fullscreen hole.
     this.rendererEvidence = null
     this.rendererEvidenceKey = ''
@@ -91,15 +98,33 @@ export class BrowserLifecycle {
     const resolved = Object.assign({}, options, {
       browserMode: this.state.browserModeOverride,
     })
-    if (options.engine === 'chromium') {
-      resolved.url = 'about:blank'
-      resolved.resumeSession = true
-    }
+    resolved.url = 'about:blank'
+    resolved.resumeSession = true
     return resolved
   }
 
+  acceptLaunchIntent() {
+    const intent = this.component.pageOptions().launchIntent
+    if (this.component.pageVisible !== true || typeof intent !== 'string' ||
+        !/^launch-[0-9]{1,16}-[1-9][0-9]{0,9}$/.test(intent) || intent === this.launchIntent) return false
+    // A cached Page retains its completed session. Only a new launcher action
+    // delivered with a real onShow may replace it; IME returns are not launches.
+    this.launchIntent = intent
+    this.stop()
+    this.state.session = ''
+    this.state.visibleSession = ''
+    this.state.inputVisible = null
+    this.state.everReady = false
+    this.state.leaving = false
+    this.state.exitMessage = ''
+    this.state.rotationRestartCount = 0
+    console.warn('browser accepted new launcher intent')
+    return true
+  }
+
   isChromium() {
-    return this.pageOptions().engine === 'chromium'
+    const engine = this.pageOptions().engine
+    return engine === undefined || engine === 'chromium'
   }
 
   updateNativeStatus() {
@@ -119,6 +144,7 @@ export class BrowserLifecycle {
       this.state.readyDeadline = Date.now() + CHROMIUM_PRESENTATION_TIMEOUT_MS
     } else if (status.state === 'ready') {
       this.state.readyDeadline = 0
+      this.state.everReady = true
     }
     this.state.running = status.state === 'ready'
     this.state.awaitingReady = status.state === 'starting'
@@ -209,7 +235,25 @@ export class BrowserLifecycle {
 
   workdir() {
     const options = this.pageOptions()
-    return options.workdir || browserDataPath('')
+    return options.workdir || browserDataPath('chromium')
+  }
+
+  isKeyboardHostReturnPending() {
+    if (!this.state.session || this.state.leaving || !this.browserPlayer.getBrowserStatus) return false
+    const session = this.state.session
+    try {
+      const raw = this.browserPlayer.getBrowserStatus({ workdir: this.workdir() })
+      const status = typeof raw === 'string' ? JSON.parse(raw) : raw
+      const host = status && status.host
+      // Retain only on fresh, session-bound native facts. This does not grant
+      // input permission or synthesize the framework's missing onShow event.
+      return this.state.session === session && status.state === 'ready' && status.session === session &&
+        host && host.session === session && host.id === 'host-scene' && host.status === 'ready' &&
+        Number.isFinite(host.ageMs) && host.ageMs >= 0 && host.ageMs <= 500 &&
+        (host.foreground === true || host.keyboard === true || host.controlCenter === true)
+    } catch (error) {
+      return false
+    }
   }
 
   requireWorkdir() {
@@ -224,6 +268,7 @@ export class BrowserLifecycle {
 
   start() {
     if (this.state.starting || this.state.awaitingReady || this.state.leaving || this.component.pageVisible === false) return
+    if (!this.isChromium()) { this.leaveFrame('不支持的浏览器引擎'); return }
     const entryToken = this.state.startToken
     for (const timer of ['displayTimer', 'stopTimer']) {
       if (this.state[timer] != null) clearTimeout(this.state[timer])
@@ -241,15 +286,13 @@ export class BrowserLifecycle {
       const running = this.browserPlayer.isBrowserRunning && this.browserPlayer.isBrowserRunning({ workdir: this.workdir() })
       if (!this.isCurrentStart(entryToken)) return
       if (running) {
-        if (this.isChromium()) {
-          const displayOff = this.isDisplayOff()
-          if (!this.isCurrentStart(entryToken)) return
-          if (displayOff) { this.deferStart('display_off', entryToken); return }
-          if (!this.state.readyDeadline) this.state.readyDeadline = Date.now() + CHROMIUM_PRESENTATION_TIMEOUT_MS
-          const status = this.updateNativeStatus()
-          if (!this.isCurrentStart(entryToken)) return
-          if (status.state === 'stopping') { this.deferStart('owner_stopping', entryToken); return }
-        } else this.state.running = true
+        const displayOff = this.isDisplayOff()
+        if (!this.isCurrentStart(entryToken)) return
+        if (displayOff) { this.deferStart('display_off', entryToken); return }
+        if (!this.state.readyDeadline) this.state.readyDeadline = Date.now() + CHROMIUM_PRESENTATION_TIMEOUT_MS
+        const status = this.updateNativeStatus()
+        if (!this.isCurrentStart(entryToken)) return
+        if (status.state === 'stopping') { this.deferStart('owner_stopping', entryToken); return }
         this.state.waitingDisplay = false
         this.state.waitingStop = false
         this.startWatchdog()
@@ -258,8 +301,8 @@ export class BrowserLifecycle {
       }
     } catch (err) {
       if (!this.isCurrentStart(entryToken)) return
-      if (this.isChromium()) { this.leaveFrame(err.message); return }
-      console.warn(`check browser running failed ${err}`)
+      this.leaveFrame(err.message)
+      return
     }
 
     this.state.waitingStop = false
@@ -280,12 +323,13 @@ export class BrowserLifecycle {
         if (!this.isCurrentStart(token)) return
         const pid = this.browserPlayer.startBrowser(launchOptions)
         const launched = Number(pid) > 0
-        if (this.isChromium() && launched) {
+        if (launched) {
           this.state.session = ''
+          this.state.everReady = false
           this.state.readyDeadline = Date.now() + CHROMIUM_PRESENTATION_TIMEOUT_MS
           this.updateNativeStatus()
-        } else this.state.running = launched
-        console.warn(`wpe browser pid ${pid}`)
+        }
+        console.warn(`chromium browser pid ${pid}`)
         if (launched) {
           this.startWatchdog()
           if (this.keyboardBridge) this.keyboardBridge.startPolling()
@@ -375,10 +419,6 @@ export class BrowserLifecycle {
 
   startWatchdog() {
     if (this.state.watchdogTimer) return
-    if (!this.isChromium()) {
-      this.state.watchdogTimer = setInterval(() => this.watch(), 1000)
-      return
-    }
     if (this.foregroundObserver) this.foregroundObserver.start(this.state.session)
     const token = ++this.state.watchdogToken
     const poll = () => {
@@ -387,50 +427,77 @@ export class BrowserLifecycle {
       if (token === this.state.watchdogToken && !this.state.leaving) schedule()
     }
     const schedule = () => {
-      const delay = this.isChromium() && this.state.awaitingReady ? 100 : 1000
+      const delay = this.state.awaitingReady ? 100 : 1000
       this.state.watchdogTimer = setTimeout(poll, delay)
     }
     schedule()
   }
 
   stopWatchdog() {
+    this.officialKeyboardRetention = null
     this.stopHostSceneObserver()
     if (this.foregroundObserver) this.foregroundObserver.stop()
     this.state.watchdogToken += 1
     if (this.state.watchdogTimer) {
-      if (this.isChromium()) clearTimeout(this.state.watchdogTimer)
-      else clearInterval(this.state.watchdogTimer)
+      clearTimeout(this.state.watchdogTimer)
       this.state.watchdogTimer = null
     }
   }
 
+  officialKeyboardOwner(session) {
+    const bridge = this.keyboardBridge
+    const keyboard = bridge && bridge.state
+    const request = keyboard && keyboard.activeRequest
+    const ime = keyboard && keyboard.session
+    const id = request && request.id
+    const uuid = ime && ime.activeUuid
+    const generation = keyboard && keyboard.generation
+    if (typeof session !== 'string' || !/^[0-9a-f]{32}$/.test(session) ||
+        typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id) ||
+        typeof uuid !== 'string' || !uuid || typeof ime.isActive !== 'function') {
+      this.officialKeyboardRetention = null
+      return null
+    }
+    const now = Date.now()
+    let retention = this.officialKeyboardRetention
+    if (!retention || retention.session !== session || retention.request !== request ||
+        retention.generation !== generation || retention.ime !== ime || retention.uuid !== uuid) {
+      retention = { session, request, generation, ime, uuid, since: now }
+      this.officialKeyboardRetention = retention
+    }
+    const current = () => {
+      const observed = Date.now()
+      return Number.isFinite(retention.since) && Number.isFinite(observed) && observed >= retention.since &&
+        observed - retention.since < OFFICIAL_KEYBOARD_RETENTION_MS &&
+        !this.state.leaving && this.state.session === session && this.officialKeyboardRetention === retention &&
+        this.keyboardBridge === bridge && bridge.state === keyboard && keyboard.generation === generation &&
+        keyboard.activeRequest === request && request.id === id && request.session === session &&
+        keyboard.activeBackend === 'global' && ['opening', 'active'].includes(keyboard.phase) &&
+        keyboard.session === ime && ime.activeUuid === uuid && ime.isActive()
+    }
+    return current() ? { session, id, backend: 'global', uuid, current } : null
+  }
+
   watch() {
     if (this.state.starting || this.state.leaving) return
-    let running = false
     try {
-      if (this.isChromium()) {
-        const status = this.updateNativeStatus()
-        if (status.state === 'ready' && this.foregroundObserver) {
-          this.foregroundObserver.start(this.state.session)
-          const keyboardActive = !!(this.keyboardBridge && this.keyboardBridge.isActive())
-          const inputState = status.host && status.host.session === status.session &&
-            status.host.id === 'host-scene' ? status.host : null
-          if (this.foregroundObserver.observe(this.state.session, this.component.pageVisible !== false,
-            keyboardActive, inputState)) {
-            console.warn('browser host departure confirmed; stopping owned session')
-            this.leaveFrame('浏览器已关闭')
-            return
-          }
+      const status = this.updateNativeStatus()
+      if (status.state === 'ready' && this.foregroundObserver) {
+        this.foregroundObserver.start(this.state.session)
+        const keyboardActive = !!(this.keyboardBridge && this.keyboardBridge.isActive())
+        const inputState = status.host && status.host.session === status.session &&
+          status.host.id === 'host-scene' ? status.host : null
+        if (this.foregroundObserver.observe(this.state.session, this.component.pageVisible !== false,
+          keyboardActive, inputState, this.officialKeyboardOwner(this.state.session))) {
+          console.warn('browser host departure confirmed; stopping owned session')
+          this.leaveFrame('浏览器已关闭')
+          return
         }
-        if (status.state === 'starting' || status.state === 'ready' || status.state === 'stopping') return
-        if (status.state === 'error') throw new Error(status.reason || '浏览器状态错误')
-      } else running = this.browserPlayer.isBrowserRunning({ workdir: this.workdir() })
+      }
+      if (status.state === 'starting' || status.state === 'ready' || status.state === 'stopping') return
+      if (status.state === 'error') throw new Error(status.reason || '浏览器状态错误')
     } catch (err) {
-      if (this.isChromium()) { this.leaveFrame(err.message); return }
-      console.warn(`watch browser failed ${err}`)
-    }
-    if (running) {
-      this.state.running = true
+      this.leaveFrame(err.message)
       return
     }
     this.state.running = false
@@ -443,17 +510,19 @@ export class BrowserLifecycle {
   }
 
   consumeExitStatus() {
-    if (!this.browserPlayer.consumeBrowserExitStatus) return parseBrowserExitStatus('')
+    const parse = raw => parseBrowserExitStatus(raw, this.state.everReady)
+    if (!this.browserPlayer.consumeBrowserExitStatus) return parse('')
     try {
       const raw = this.browserPlayer.consumeBrowserExitStatus({ workdir: this.workdir() })
-      if (this.isChromium() && raw && this.state.session) {
+      if (raw && this.state.session) {
         const value = typeof raw === 'string' ? JSON.parse(raw) : raw
-        if (value.session !== this.state.session) return parseBrowserExitStatus('')
+        if (value.session !== this.state.session) return parse('')
+        if (value.everReady === true) this.state.everReady = true
       }
-      return parseBrowserExitStatus(raw)
+      return parse(raw)
     } catch (err) {
       console.warn(`consume browser exit status failed ${err}`)
-      return parseBrowserExitStatus('')
+      return parse('')
     }
   }
 
@@ -464,13 +533,14 @@ export class BrowserLifecycle {
     const token = this.state.startToken
     this.state.running = false
     this.state.session = ''
+    this.state.everReady = false
     this.state.browserModeOverride = mode
     this.state.rotationRestartCount += 1
     if (this.keyboardBridge) {
       this.keyboardBridge.stopPolling()
       this.keyboardBridge.cancelActiveRequest('rotation change')
     }
-    console.warn(`wpe rotation restart mode=${mode} count=${this.state.rotationRestartCount}`)
+    console.warn(`chromium rotation restart mode=${mode} count=${this.state.rotationRestartCount}`)
     this.state.rotationTimer = setTimeout(() => {
       this.state.rotationTimer = null
       if (this.isCurrentStart(token) && this.state.browserModeOverride === mode) this.start()
@@ -488,10 +558,10 @@ export class BrowserLifecycle {
       this.keyboardBridge.cancelActiveRequest('stop browser')
     }
     const workdir = this.workdir()
-    if (!workdir) return
+    if (!workdir || !this.isChromium()) return
     try {
       const options = { workdir }
-      if (this.isChromium() && this.state.session) options.session = this.state.session
+      if (this.state.session) options.session = this.state.session
       this.browserPlayer.stopBrowser(options)
     } catch (err) {
       console.warn(`stop browser failed ${err}`)
@@ -502,7 +572,7 @@ export class BrowserLifecycle {
     if (this.state.leaving) return
     this.state.leaving = true
     this.state.exitMessage = reason || 'stopped'
-    console.warn(`wpe leave frame: ${reason}`)
+    console.warn(`chromium leave frame: ${reason}`)
     this.stop()
     this.scheduleReturn()
   }

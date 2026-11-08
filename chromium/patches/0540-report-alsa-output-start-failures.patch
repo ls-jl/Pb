@@ -1,0 +1,66 @@
+diff --git a/media/audio/alsa/alsa_output.cc b/media/audio/alsa/alsa_output.cc
+--- a/media/audio/alsa/alsa_output.cc
++++ b/media/audio/alsa/alsa_output.cc
+@@ -273,12 +273,20 @@ void AlsaPcmOutputStream::Start(AudioSourceCallback* callback) {
+ 
+   CHECK(callback);
+ 
+-  if (stop_stream_)
++  if (stop_stream_ || state() == kInError) {
++    callback->OnError(AudioSourceCallback::ErrorType::kUnknown);
+     return;
++  }
+ 
+   // Only post the task if we can enter the playing state.
+-  if (TransitionTo(kIsPlaying) != kIsPlaying)
++  if (TransitionTo(kIsPlaying) != kIsPlaying) {
++    callback->OnError(AudioSourceCallback::ErrorType::kUnknown);
+     return;
++  }
++
++  // Startup and silent pre-roll can fail before the first data callback.
++  // Register now so those failures cannot leave the client silently waiting.
++  set_source_callback(callback);
+ 
+   // Before starting, the buffer might have audio from previous user of this
+   // device.
+@@ -293,6 +301,7 @@ void AlsaPcmOutputStream::Start(AudioSourceCallback* callback) {
+                << wrapper_->PcmName(playback_handle_) << "): "
+                << wrapper_->StrError(error);
+     stop_stream_ = true;
++    RunErrorCallback(error);
+     return;
+   }
+ 
+@@ -302,6 +311,7 @@ void AlsaPcmOutputStream::Start(AudioSourceCallback* callback) {
+                << wrapper_->PcmName(playback_handle_) << "): "
+                << wrapper_->StrError(error);
+     stop_stream_ = true;
++    RunErrorCallback(error);
+     return;
+   }
+ 
+@@ -313,8 +323,11 @@ void AlsaPcmOutputStream::Start(AudioSourceCallback* callback) {
+   buffer_->Append(silent_packet);
+   WritePacket();
+ 
++  if (stop_stream_) {
++    return;
++  }
++
+   // Start the callback chain.
+-  set_source_callback(callback);
+   WriteTask();
+ }
+ 
+@@ -328,7 +341,9 @@ void AlsaPcmOutputStream::Stop() {
+   set_source_callback(nullptr);
+   weak_factory_.InvalidateWeakPtrs();
+ 
+-  TransitionTo(kIsStopped);
++  if (state() != kInError) {
++    TransitionTo(kIsStopped);
++  }
+ }
+ 
+ // This stream is always used with sub second buffer sizes, where it's

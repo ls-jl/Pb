@@ -13,6 +13,7 @@
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/task/sequenced_task_runner.h"
+#include "base/threading/sequence_bound.h"
 #include "base/time/time.h"
 #include "base/timer/timer.h"
 #include "content/public/browser/global_routing_id.h"
@@ -20,15 +21,22 @@
 #include "pen_browser/pen_keyboard_mailbox.h"
 #include "pen_browser/pen_keyboard_queue.h"
 #include "pen_browser/pen_keyboard_edit.h"
+#include "pen_browser/pen_local_keyboard_modes.h"
 #include "ui/base/ime/input_method_observer.h"
 #include "ui/events/event_handler.h"
 #include "ui/gfx/geometry/point.h"
+#include "ui/gfx/range/range.h"
+#include "ui/views/widget/widget_observer.h"
+#include "pen_browser/input_method/pen_pinyin_engine.h"
 
 namespace ui { class InputMethod; class TextInputClient; }
 namespace views { class Textfield; class Widget; }
 namespace pen {
+class LocalKeyboardView;
+struct LocalKeyboardState;
 class NativeKeyboard final : public ui::InputMethodObserver,
                              public ui::EventHandler,
+                             public views::WidgetObserver,
                              public content::WebContentsObserver {
  public:
   NativeKeyboard(views::Widget*, views::Textfield*, content::WebContents*,
@@ -38,6 +46,13 @@ class NativeKeyboard final : public ui::InputMethodObserver,
   void RegisterEditor(views::Textfield*, std::string kind,
                       base::RepeatingCallback<void(std::u16string)> confirm);
   void ClearEditor();
+  bool IsLocalOpen() const;
+  bool IsAddressEditing() const { return !id_.empty() && address_target_; }
+  void SetLocalUi(bool dark, base::RepeatingClosure changed);
+  void SetLocalChinesePreference(int layout, base::RepeatingCallback<void(int)> remember);
+  void SetLocalLandscape(bool enabled);
+  void OnKeyEvent(ui::KeyEvent*) override;
+  void OnWidgetBoundsChanged(views::Widget*, const gfx::Rect&) override;
   void OnFocus() override;
   void OnBlur() override;
   void OnCaretBoundsChanged(const ui::TextInputClient*) override;
@@ -56,12 +71,38 @@ class NativeKeyboard final : public ui::InputMethodObserver,
   void TryOpen();
   bool CurrentTarget() const;
   bool ReadText(std::u16string*) const;
+  void OpenSystem();
+  void EndSystem(const char* status, const char* detail, bool resume_local);
+  void SuspendLocal();
+  void ResumeLocal();
+  bool LocalSnapshotCurrent() const;
   void OnOpened(std::string id, bool successful);
   void Poll();
   void OnReply(std::string id, KeyboardMailbox::Reply);
   void ApplyNext();
   void Verify();
   void Finish(const char* status, const char* detail);
+  void OpenLocal(bool latin, bool numeric);
+  void CloseLocal(const char* status, const char* detail);
+  void RefreshLocal();
+  void ScheduleLocalRefresh();
+  void PollLocal();
+  void RefreshLocalState(bool read_text);
+  bool RefreshLocalPrivacy();
+  void LocalAction(std::string action);
+  void LocalSelect(gfx::Range selection);
+  void UpdateLocalComposition();
+  void QueryLocal();
+  void RunLocalQuery();
+  void LocalQueryReady(uint64_t job, std::string request, uint64_t revision,
+                       PinyinEngine::Result result);
+  void InsertLocal(std::u16string text);
+  void CommitLocalCandidate(size_t index);
+  void LocalKey(int key, int flags = 0);
+  void DoneLocal();
+  void SwitchLocalLayout(int layout, bool globe);
+  void RememberLocalChinese();
+  void LayoutLocal();
   raw_ptr<views::Widget> widget_;
   raw_ptr<views::Textfield> address_;
   raw_ptr<ui::InputMethod> input_method_ = nullptr;
@@ -75,6 +116,9 @@ class NativeKeyboard final : public ui::InputMethodObserver,
   base::RepeatingCallback<void(std::u16string)> editor_confirm_;
   std::string session_;
   std::string id_;
+  // The local session survives a one-shot official keyboard request. Mailbox
+  // callbacks must use this separate UUID, never the retained local id_.
+  std::string system_id_;
   KeyboardQueue queue_;
   std::optional<KeyboardQueue::Edit> applying_;
   std::u16string expected_;
@@ -100,6 +144,48 @@ class NativeKeyboard final : public ui::InputMethodObserver,
   base::OneShotTimer activation_timer_;
   base::RepeatingTimer poll_timer_;
   base::RepeatingTimer verify_timer_;
+  raw_ptr<LocalKeyboardView> local_view_ = nullptr;
+  bool local_open_ = false;
+  struct LocalHandoff {
+    std::u16string text;
+    gfx::Range selection;
+    gfx::Range composition = gfx::Range::InvalidRange();
+    int input_type = 0;
+    int input_flags = 0;
+  };
+  std::optional<LocalHandoff> local_handoff_;
+  std::u16string system_text_;
+  bool system_clearing_composition_ = false;
+  bool local_composing_ = false;
+  bool local_dark_ = false;
+  bool local_landscape_in_portrait_ = false;
+  bool local_password_ = false;
+  bool local_learning_ = false;
+  LocalKeyboardModes local_modes_;
+  base::RepeatingCallback<void(int)> local_remember_chinese_;
+  bool local_query_busy_ = false;
+  bool local_query_pending_ = false;
+  bool local_refreshing_ = false;
+  bool local_text_dirty_ = true;
+  bool local_candidates_dirty_ = true;
+  std::shared_ptr<LocalKeyboardState> local_state_;
+  base::TimeTicks local_text_read_at_;
+  int local_layout_ = 0;
+  int local_page_ = 0;
+  uint64_t local_revision_ = 0;
+  uint64_t local_query_job_ = 0;
+  std::string local_preedit_;
+  std::string local_fixed_;
+  std::u16string local_text_;
+  std::u16string local_status_;
+  PinyinEngine::Result local_candidates_;
+  std::vector<PinyinEngine::Candidate> local_learned_;
+  base::RepeatingClosure local_changed_;
+  scoped_refptr<base::SequencedTaskRunner> pinyin_runner_;
+  base::SequenceBound<PinyinEngine> pinyin_;
+  base::RepeatingTimer local_timer_;
+  base::OneShotTimer local_refresh_timer_;
+  base::OneShotTimer local_query_timer_;
   base::WeakPtrFactory<NativeKeyboard> weak_factory_{this};
 };
 }  // namespace pen

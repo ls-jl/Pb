@@ -1,0 +1,720 @@
+// Copyright 2026 The Chromium Authors
+// Use of this source code is governed by a BSD-style license in LICENSE.
+// Input behavior is adapted from PenChat (Apache-2.0); see
+// input_method/licenses/PenChat-NOTICE.
+#include "pen_browser/pen_native_keyboard.h"
+#include "pen_browser/pen_local_keyboard_view.h"
+#include "pen_browser/pen_local_keyboard_surface.h"
+#include "pen_browser/pen_browser_context.h"
+
+#include <algorithm>
+#include <array>
+#include <cstdlib>
+#include <string_view>
+#include "base/base_paths.h"
+#include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
+#include "base/logging.h"
+#include "base/path_service.h"
+#include "base/strings/string_number_conversions.h"
+#include "base/strings/string_util.h"
+#include "base/strings/utf_string_conversions.h"
+#include "base/task/thread_pool.h"
+#include "content/public/browser/browser_context.h"
+#include "content/public/browser/web_contents.h"
+#include "ui/base/ime/composition_text.h"
+#include "ui/base/ime/constants.h"
+#include "ui/base/ime/input_method.h"
+#include "ui/base/ime/text_input_client.h"
+#include "ui/base/ime/text_input_flags.h"
+#include "ui/base/ime/text_edit_commands.h"
+#include "ui/events/event.h"
+#include "ui/events/keycodes/keyboard_codes.h"
+#include "ui/gfx/geometry/transform.h"
+#include "ui/views/controls/textfield/textfield.h"
+#include "ui/views/view.h"
+#include "ui/views/widget/widget.h"
+
+namespace pen {
+namespace {
+bool Sensitive(ui::TextInputClient* client) {
+  return client->GetTextInputType() == ui::TEXT_INPUT_TYPE_PASSWORD ||
+      (client->GetTextInputFlags() & (ui::TEXT_INPUT_FLAG_HAS_BEEN_PASSWORD |
+                                    ui::TEXT_INPUT_FLAG_HAS_BEEN_CUSTOM_PASSWORD));
+}
+}  // namespace
+bool NativeKeyboard::IsLocalOpen() const { return local_open_; }
+
+void NativeKeyboard::SetLocalUi(bool dark, base::RepeatingClosure changed) {
+  local_dark_ = dark;
+  if (changed) local_changed_ = std::move(changed);
+  if (local_open_) RefreshLocalState(false);
+}
+
+void NativeKeyboard::SetLocalChinesePreference(int layout,
+    base::RepeatingCallback<void(int)> remember) {
+  local_modes_.preferred_chinese = layout == 2 ? 2 : 0;
+  local_remember_chinese_ = std::move(remember);
+}
+
+void NativeKeyboard::SetLocalLandscape(bool enabled) {
+  if (local_landscape_in_portrait_ == enabled) return;
+  local_landscape_in_portrait_ = enabled;
+  LayoutLocal();
+}
+
+void NativeKeyboard::LayoutLocal() {
+  if (!local_view_) return;
+  const auto size = widget_->GetContentsView()->GetLocalBounds().size();
+  const auto surface = LocalKeyboardPresentation(size.width(), size.height(),
+                                                 local_landscape_in_portrait_);
+  local_view_->SetBoundsRect(gfx::Rect(0, 0, surface.width, surface.height));
+  const auto& m = surface.affine;
+  // SetTransform drives both Views painting and event-target inverse mapping.
+  // Do not rotate WebContents, the widget, DRM or raw touch a second time.
+  local_view_->SetTransform(gfx::Transform::Affine(m[0], m[1], m[2], m[3], m[4], m[5]));
+}
+
+void NativeKeyboard::RememberLocalChinese() {
+  if (!local_password_ && local_modes_.RememberChinese(local_layout_) && local_remember_chinese_)
+    local_remember_chinese_.Run(local_layout_);
+}
+
+void NativeKeyboard::SwitchLocalLayout(int layout, bool globe) {
+  if (local_password_ || layout < 0 || layout > 2 || !CurrentTarget()) return;
+  auto owner = weak_factory_.GetWeakPtr(); const auto request = id_;
+  const bool clear = local_composing_;
+  local_composing_ = false;
+  local_state_.reset(); local_text_dirty_ = local_candidates_dirty_ = true;
+  local_query_pending_ = false;
+  local_modes_.Switch(local_layout_, local_page_, local_preedit_, local_fixed_, layout);
+  if (!globe) local_modes_.ContentChanged();
+  local_candidates_ = {}; local_status_.clear(); ++local_revision_;
+  // Remove only the native composition. Previously committed webpage text is
+  // never replaced with an editor snapshot when a Chinese buffer is parked.
+  if (clear) target_->ClearCompositionText();
+  if (owner && owner->id_ == request && owner->CurrentTarget()) UpdateLocalComposition();
+}
+
+void NativeKeyboard::OpenLocal(bool latin, bool numeric) {
+  if (!CurrentTarget()) { Finish("superseded", "local_target_unavailable"); return; }
+  activation_contacts_.clear();
+  local_open_ = true;
+  local_password_ = Sensitive(target_.get());
+  local_learning_ = !local_password_ && !web_contents()->GetBrowserContext()->IsOffTheRecord() &&
+      target_->ShouldDoLearning();
+  local_modes_.ResetSession();
+  local_layout_ = (latin || numeric || local_password_) ? 1 : local_modes_.preferred_chinese;
+  local_page_ = numeric ? 1 : 0;
+  local_composing_ = false;
+  local_state_.reset(); local_text_dirty_ = local_candidates_dirty_ = true;
+  local_query_pending_ = false;
+  local_preedit_.clear(); local_fixed_.clear(); local_learned_.clear(); local_candidates_ = {};
+  local_status_.clear(); local_text_.clear(); ++local_revision_;
+  if (!pinyin_runner_) {
+    pinyin_runner_ = base::ThreadPool::CreateSequencedTaskRunner(
+        {base::MayBlock(), base::TaskPriority::USER_VISIBLE,
+         base::TaskShutdownBehavior::BLOCK_SHUTDOWN});
+    base::FilePath executable;
+    base::PathService::Get(base::DIR_EXE, &executable);
+    auto* context = web_contents()->GetBrowserContext();
+    const auto data = context->IsOffTheRecord() ? std::string() :
+        context->GetPath().AppendASCII("input-method").value();
+    pinyin_ = base::SequenceBound<PinyinEngine>(pinyin_runner_,
+        executable.AppendASCII("share").AppendASCII("pinyin").value(), data);
+  }
+  if (!local_view_) {
+    auto view = std::make_unique<LocalKeyboardView>(
+        base::BindRepeating(&NativeKeyboard::LocalAction, weak_factory_.GetWeakPtr()),
+        base::BindRepeating(&NativeKeyboard::LocalSelect, weak_factory_.GetWeakPtr()));
+    local_view_ = widget_->GetContentsView()->AddChildView(std::move(view));
+  }
+  auto* parent = widget_->GetContentsView();
+  parent->ReorderChildView(local_view_, parent->children().size() - 1);
+  local_view_->ResetTransientUi();
+  LayoutLocal();
+  local_view_->SetVisible(true);
+  local_timer_.Start(FROM_HERE, base::Milliseconds(100), this, &NativeKeyboard::PollLocal);
+  LOG(INFO) << "Pen keyboard open backend=local id=" << id_
+            << " kind=" << (address_target_ ? "address" : editor_target_ ? editor_kind_ : "web_input");
+  RefreshLocal();
+  if (local_changed_) local_changed_.Run();
+}
+
+void NativeKeyboard::CloseLocal(const char* status, const char* detail) {
+  auto owner = weak_factory_.GetWeakPtr();
+  const auto client = CurrentTarget() ? target_ : base::WeakPtr<ui::TextInputClient>();
+  const bool clear = local_composing_;
+  LOG(INFO) << "Pen keyboard completion backend=local id=" << id_
+            << " status=" << status << " reason=" << detail;
+  // Invalidate the session before native editing can re-enter focus observers.
+  id_.clear(); local_open_ = local_composing_ = false;
+  local_handoff_.reset();
+  activation_contacts_.clear();
+  local_timer_.Stop(); local_query_timer_.Stop(); activation_timer_.Stop();
+  local_refresh_timer_.Stop();
+  target_.reset(); local_preedit_.clear(); local_fixed_.clear(); local_learned_.clear();
+  local_state_.reset(); local_text_dirty_ = local_candidates_dirty_ = true;
+  local_query_pending_ = false;
+  local_candidates_ = {}; local_text_.clear(); local_status_.clear(); ++local_revision_;
+  local_modes_.ResetSession();
+  if (local_view_) local_view_->SetVisible(false);
+  if (clear && client && client->HasCompositionText()) client->ClearCompositionText();
+  if (owner && owner->local_changed_) owner->local_changed_.Run();
+}
+
+void NativeKeyboard::SuspendLocal() {
+  if (!local_open_ || local_handoff_ || !system_id_.empty() || !CurrentTarget()) return;
+  const auto unavailable = [&] {
+    local_status_ = Preference(
+        static_cast<BrowserContext*>(web_contents()->GetBrowserContext())->preferences(),
+        "language") == "en-US" ? u"Official keyboard unavailable for this field" :
+                                u"此输入框暂不支持官方键盘";
+    RefreshLocal();
+  };
+  LocalHandoff snapshot;
+  snapshot.input_type = target_->GetTextInputType();
+  snapshot.input_flags = target_->GetTextInputFlags();
+  if (!ReadText(&snapshot.text) ||
+      !target_->GetEditableSelectionRange(&snapshot.selection) ||
+      !snapshot.selection.IsValid() ||
+      !KeyboardUtf16Boundary(snapshot.text, snapshot.selection.start()) ||
+      !KeyboardUtf16Boundary(snapshot.text, snapshot.selection.end())) { unavailable(); return; }
+  if (local_composing_ != target_->HasCompositionText()) { unavailable(); return; }
+  if (local_composing_ &&
+      (!target_->GetCompositionTextRange(&snapshot.composition) ||
+       !snapshot.composition.IsValid() || snapshot.composition.is_empty() ||
+       !KeyboardUtf16Boundary(snapshot.text, snapshot.composition.GetMin()) ||
+       !KeyboardUtf16Boundary(snapshot.text, snapshot.composition.GetMax()) ||
+       snapshot.text.substr(snapshot.composition.GetMin(), snapshot.composition.length()) !=
+           base::UTF8ToUTF16(local_preedit_))) { unavailable(); return; }
+  // Do not clear/confirm the native preedit here: clearing can lose the text it
+  // replaced. The untouched client is the rollback snapshot; parked raw/fixed,
+  // layout, candidates, learning and selection stay frozen in this controller.
+  local_handoff_ = std::move(snapshot);
+  local_open_ = false;
+  CancelTap(); activation_contacts_.clear();
+  local_timer_.Stop(); local_query_timer_.Stop();
+  local_refresh_timer_.Stop();
+  // Keep the one physical query accounted for until its reply. A handoff must
+  // not allow another job to accumulate behind it on the engine sequence.
+  local_query_pending_ = false;
+  local_view_->CancelHeldKeys();
+  local_view_->SetVisible(false);
+  OpenSystem();
+}
+
+bool NativeKeyboard::LocalSnapshotCurrent() const {
+  if (!local_handoff_ || !CurrentTarget()) return false;
+  std::u16string text;
+  gfx::Range selection, composition;
+  return ReadText(&text) && text == local_handoff_->text &&
+      target_->GetTextInputType() == local_handoff_->input_type &&
+      target_->GetTextInputFlags() == local_handoff_->input_flags &&
+      target_->GetEditableSelectionRange(&selection) && selection == local_handoff_->selection &&
+      (local_composing_ ? target_->HasCompositionText() &&
+       target_->GetCompositionTextRange(&composition) && composition == local_handoff_->composition :
+       !target_->HasCompositionText());
+}
+
+void NativeKeyboard::ResumeLocal() {
+  if (!local_handoff_) return;
+  if (!LocalSnapshotCurrent()) {
+    Finish("superseded", "local_snapshot_changed");
+    return;
+  }
+  // Nothing has edited the native client, so neither a raw commit nor a second
+  // SetCompositionText is needed to restore its original preedit/selection.
+  local_handoff_.reset();
+  local_open_ = true;
+  local_view_->ResetTransientUi();
+  LayoutLocal();
+  local_view_->SetVisible(true);
+  local_timer_.Start(FROM_HERE, base::Milliseconds(100), this, &NativeKeyboard::PollLocal);
+  QueryLocal();
+  auto owner = weak_factory_.GetWeakPtr(); const auto request = id_;
+  RefreshLocal();
+  if (owner && owner->id_ == request && owner->local_open_ && owner->local_changed_)
+    owner->local_changed_.Run();
+}
+
+void NativeKeyboard::RefreshLocal() {
+  local_text_dirty_ = true;
+  RefreshLocalState(true);
+}
+
+void NativeKeyboard::ScheduleLocalRefresh() {
+  // InsertText may synchronously emit selection, caret and text notifications.
+  // Never shape/read the whole mirror in the middle of that native edit.
+  const bool was_password = local_password_;
+  if (!RefreshLocalPrivacy()) return;
+  // A field becoming sensitive must clear the old preview immediately, not
+  // wait behind the coalesced text task.
+  if (was_password != local_password_) { RefreshLocal(); return; }
+  local_text_dirty_ = true;
+  if (local_open_ && !local_refresh_timer_.IsRunning())
+    local_refresh_timer_.Start(FROM_HERE, base::Milliseconds(0), this,
+                                &NativeKeyboard::RefreshLocal);
+}
+
+void NativeKeyboard::PollLocal() { RefreshLocalState(false); }
+
+void NativeKeyboard::RefreshLocalState(bool read_text) {
+  if (!local_open_) return;
+  if (local_refreshing_) { if (read_text) local_text_dirty_ = true; return; }
+  local_refresh_timer_.Stop();
+  if (!CurrentTarget()) { Finish("superseded", "local_focus_changed"); return; }
+  if (!RefreshLocalPrivacy()) return;
+  local_refreshing_ = true;
+  auto owner = weak_factory_.GetWeakPtr(); const auto request = id_;
+  base::ScopedClosureRunner refreshing(base::BindOnce([](base::WeakPtr<NativeKeyboard> keyboard) {
+    if (keyboard) keyboard->local_refreshing_ = false;
+  }, owner));
+  if (!local_state_) local_state_ = std::make_shared<LocalKeyboardState>();
+  const auto cached = local_state_;
+  auto& state = *cached;
+  const auto client = target_;
+  const bool password = local_password_;
+  const auto current = [&] {
+    return owner && owner->id_ == request && owner->local_open_ &&
+        owner->target_.get() == client.get() && owner->local_state_ == cached &&
+        owner->local_password_ == password && owner->CurrentTarget();
+  };
+  const bool revised = state.revision != local_revision_;
+  state.dark = local_dark_; state.layout = local_layout_; state.page = local_page_;
+  state.english_ui = Preference(static_cast<BrowserContext*>(web_contents()->GetBrowserContext())->preferences(),
+                                "language") == "en-US";
+  state.shift = local_modes_.shift != 0;
+  state.shift_locked = local_modes_.shift == 2;
+  state.parked_composition = local_layout_ == 1 && local_modes_.HasParked();
+  state.password = local_password_;
+  state.revision = local_revision_;
+  state.busy = (local_query_busy_ || local_query_pending_ || local_query_timer_.IsRunning()) && !local_preedit_.empty();
+  const bool edit_commands = !local_password_ && !local_query_busy_ &&
+      !local_query_timer_.IsRunning() && local_preedit_.empty();
+  state.can_paste = edit_commands &&
+      !static_cast<BrowserContext*>(web_contents()->GetBrowserContext())->keyboard_clipboard().empty();
+  state.can_undo = edit_commands && target_->IsTextEditCommandEnabled(ui::TextEditCommand::UNDO);
+  if (!current()) return;
+  const auto previous_selection = state.selection;
+  state.selection = gfx::Range::InvalidRange();
+  if (!local_password_) {
+    gfx::Range range, selection;
+    const bool have_range = client->GetTextRange(&range);
+    if (!current()) return;
+    const bool have_selection = client->GetEditableSelectionRange(&selection);
+    if (!current()) return;
+    const auto now = base::TimeTicks::Now();
+    const bool changed = !have_range || !range.IsValid() || range.GetMin() != 0 ||
+        range.length() != state.text.size() || (have_selection && selection != previous_selection);
+    if (read_text || local_text_dirty_ || changed || local_text_read_at_.is_null() ||
+        now - local_text_read_at_ >= base::Milliseconds(500)) {
+      local_text_dirty_ = false;
+      std::u16string text;
+      if (!ReadText(&text)) text.clear();
+      if (!current()) return;
+      state.text = std::move(text);
+      local_text_ = state.text;
+      local_text_read_at_ = now;
+    }
+    if (have_selection && selection.IsValid() && selection.GetMax() <= state.text.size() &&
+        KeyboardUtf16Boundary(state.text, selection.start()) && KeyboardUtf16Boundary(state.text, selection.end()))
+      state.selection = selection;
+  } else {
+    state.text.clear(); local_text_.clear();
+  }
+  if (revised || local_candidates_dirty_) {
+    state.preedit = base::UTF8ToUTF16(local_preedit_);
+    state.fixed = base::UTF8ToUTF16(local_fixed_);
+    state.candidates.clear(); state.corrected.clear(); state.exact.clear();
+    for (const auto& candidate : local_candidates_.candidates) {
+      state.candidates.push_back(base::UTF8ToUTF16(candidate.text));
+      state.corrected.push_back(candidate.corrected);
+    }
+    for (const auto& exact : local_candidates_.exact) state.exact.push_back(base::UTF8ToUTF16(exact));
+    local_candidates_dirty_ = false;
+  }
+  state.status = local_status_;
+  local_view_->Update(state);
+}
+
+bool NativeKeyboard::RefreshLocalPrivacy() {
+  if (!local_open_ || !CurrentTarget()) return false;
+  // Sensitivity is sticky for this session, including a revealed password.
+  if (local_password_ || !Sensitive(target_.get())) return true;
+  auto owner = weak_factory_.GetWeakPtr(); const auto request = id_;
+  local_password_ = true; local_learning_ = false;
+  local_modes_.ResetSession(); local_layout_ = 1; local_page_ = 0;
+  local_query_timer_.Stop();
+  local_query_pending_ = false;
+  local_state_.reset(); local_text_dirty_ = local_candidates_dirty_ = true;
+  local_preedit_.clear(); local_fixed_.clear(); local_learned_.clear();
+  local_candidates_ = {}; local_text_.clear(); ++local_revision_;
+  const bool clear = local_composing_;
+  local_composing_ = false;
+  if (clear) target_->ClearCompositionText();
+  return owner && owner->id_ == request && owner->CurrentTarget();
+}
+
+void NativeKeyboard::OnWidgetBoundsChanged(views::Widget*, const gfx::Rect&) {
+  LayoutLocal();
+}
+
+void NativeKeyboard::OnKeyEvent(ui::KeyEvent* event) {
+  // The system editor owns input during a handoff; physical keys must not also
+  // edit the retained native composition underneath it.
+  if (local_handoff_ && !system_id_.empty()) { event->StopPropagation(); return; }
+  if (!local_open_ || event->key_code() != ui::VKEY_ESCAPE) return;
+  event->StopPropagation();
+  if (event->type() == ui::EventType::kKeyPressed) Finish("cancelled", "escape");
+}
+
+void NativeKeyboard::UpdateLocalComposition() {
+  if (!local_open_ || !CurrentTarget()) return;
+  auto owner = weak_factory_.GetWeakPtr();
+  const auto request = id_;
+  local_text_dirty_ = true;
+  if (local_preedit_.empty()) {
+    const bool clear = local_composing_;
+    local_composing_ = false;
+    if (clear) target_->ClearCompositionText();
+  } else if (target_->CanComposeInline()) {
+    ui::CompositionText composition;
+    composition.text = base::UTF8ToUTF16(local_preedit_);
+    composition.selection = gfx::Range(composition.text.size());
+    local_composing_ = true;
+    target_->SetCompositionText(composition);
+  }
+  if (!owner || owner->id_ != request) return;
+  QueryLocal();
+  RefreshLocalState(false);
+}
+
+void NativeKeyboard::QueryLocal() {
+  if (!local_open_ || local_preedit_.empty()) {
+    local_query_timer_.Stop(); local_query_pending_ = false; return;
+  }
+  local_query_pending_ = true;
+  if (local_query_busy_) return;
+  // Coalesce into the first deadline, rather than trailing-edge starvation.
+  if (local_query_timer_.IsRunning()) return;
+  local_query_timer_.Start(FROM_HERE, base::Milliseconds(35), this, &NativeKeyboard::RunLocalQuery);
+}
+
+void NativeKeyboard::RunLocalQuery() {
+  if (!local_open_ || local_preedit_.empty() || local_query_busy_) return;
+  if (!RefreshLocalPrivacy() || local_preedit_.empty()) return;
+  local_query_pending_ = false;
+  local_query_busy_ = true;
+  const auto job = ++local_query_job_;
+  pinyin_.AsyncCall(&PinyinEngine::Query)
+      .WithArgs(local_preedit_, local_layout_ == 2, true, local_fixed_)
+      .Then(base::BindOnce(&NativeKeyboard::LocalQueryReady, weak_factory_.GetWeakPtr(),
+                           job, id_, local_revision_));
+}
+
+void NativeKeyboard::LocalQueryReady(uint64_t job, std::string request,
+    uint64_t revision, PinyinEngine::Result result) {
+  if (job != local_query_job_) return;
+  local_query_busy_ = false;
+  if (!local_open_) { local_query_pending_ = false; return; }
+  if (!RefreshLocalPrivacy()) { RefreshLocalState(false); return; }
+  if (request != id_ || revision != local_revision_) {
+    if (local_query_pending_ && !local_preedit_.empty()) RunLocalQuery();
+    RefreshLocalState(false);
+    return;
+  }
+  local_query_pending_ = false;
+  local_candidates_ = std::move(result);
+  local_candidates_dirty_ = true;
+  local_status_ = local_candidates_.ok ? std::u16string() :
+      u"拼音词典未就绪，可切换英文输入";
+  RefreshLocalState(false);
+}
+
+void NativeKeyboard::InsertLocal(std::u16string text) {
+  if (!local_open_ || !CurrentTarget()) return;
+  auto owner = weak_factory_.GetWeakPtr(); const auto request = id_;
+  local_composing_ = false;
+  local_preedit_.clear(); local_fixed_.clear(); local_candidates_ = {}; ++local_revision_;
+  local_query_timer_.Stop(); local_status_.clear();
+  local_query_pending_ = false; local_text_dirty_ = true;
+  local_modes_.ContentChanged();
+  target_->InsertText(text, ui::TextInputClient::InsertTextCursorBehavior::kMoveCursorAfterText);
+  if (owner && owner->id_ == request) RefreshLocalState(false);
+}
+
+void NativeKeyboard::CommitLocalCandidate(size_t index) {
+  if (!local_open_ || !CurrentTarget() || local_query_busy_ || local_query_timer_.IsRunning() ||
+      index >= local_candidates_.candidates.size()) return;
+  const auto candidate = local_candidates_.candidates[index];
+  if (!candidate.consumed || candidate.consumed > local_preedit_.size()) return;
+  const auto remaining = local_preedit_.substr(candidate.consumed);
+  std::string fixed = local_fixed_;
+  size_t used = 0, offset = 0;
+  while (offset < fixed.size() && used < candidate.consumed) {
+    if (fixed[offset++] != '\'') ++used;
+  }
+  while (offset < fixed.size() && fixed[offset] == '\'') ++offset;
+  fixed = used == candidate.consumed ? fixed.substr(offset) : std::string();
+  auto owner = weak_factory_.GetWeakPtr(); const auto request = id_;
+  InsertLocal(base::UTF8ToUTF16(candidate.text));
+  if (!owner || owner->id_ != request || !CurrentTarget()) return;
+  if (local_learning_ && local_learned_.size() < 256) local_learned_.push_back(candidate);
+  RememberLocalChinese();
+  local_preedit_ = remaining;
+  local_fixed_ = std::move(fixed);
+  if (!remaining.empty()) UpdateLocalComposition();
+}
+
+void NativeKeyboard::LocalKey(int key, int flags) {
+  if (!local_open_ || !CurrentTarget() || !input_method_) return;
+  auto owner = weak_factory_.GetWeakPtr(); const auto request = id_;
+  const auto client = target_;
+  const bool native = address_target_ || editor_target_;
+  if (std::getenv("CHROMIUM_CAPTURE_SOCKET"))
+    LOG(INFO) << "Pen local key native=" << native << " active=" << widget_->IsActive()
+              << " focus=" << (native && static_cast<views::Textfield*>(client.get())->HasFocus());
+  const auto current = [owner, request, client, native] {
+    return owner && owner->id_ == request && owner->local_open_ &&
+        owner->target_.get() == client.get() && owner->CurrentTarget() &&
+        (!native || owner->widget_->IsActive());
+  };
+  if (!current()) return;
+  if (native) {
+    auto* field = static_cast<views::Textfield*>(client.get());
+    if (!field->HasFocus()) {
+      // InputMethod can retain this client while Views key routing has lost
+      // the real editor. RequestFocus is safe only on an already active
+      // widget: FocusManager otherwise tries to activate it (including Home).
+      const gfx::Range selection = field->GetSelectedRange();
+      if (!selection.IsValid()) return;
+      field->RequestFocus();
+      if (!current() || !field->HasFocus()) return;
+      if (field->GetSelectedRange() != selection) field->SetSelectedRange(selection);
+      if (!current() || !field->HasFocus()) return;
+    }
+  }
+  const auto key_target = [&] {
+    return current() && (!native || static_cast<views::Textfield*>(client.get())->HasFocus());
+  };
+  std::u16string before;
+  const bool known_before = ReadText(&before);
+  if (!key_target()) return;
+  ui::Event::Properties properties;
+  properties.emplace(ui::kPropertyFromVK, std::vector<uint8_t>(ui::kPropertyFromVKSize, 0));
+  ui::KeyEvent down(ui::EventType::kKeyPressed, static_cast<ui::KeyboardCode>(key), flags);
+  // Wayland IME expects physical keys to arrive as peek/key pairs. Native
+  // keyboard commands must take Chromium's virtual-keyboard post-IME route.
+  down.SetProperties(properties);
+  const auto pressed = input_method_->DispatchKeyEvent(&down);
+  if (pressed.dispatcher_destroyed || pressed.target_destroyed || !key_target()) return;
+  ui::KeyEvent up(ui::EventType::kKeyReleased, static_cast<ui::KeyboardCode>(key), flags);
+  up.SetProperties(properties);
+  const auto released = input_method_->DispatchKeyEvent(&up);
+  if (!released.dispatcher_destroyed && !released.target_destroyed && key_target()) {
+    std::u16string after;
+    const bool changed = known_before && owner->ReadText(&after) && before != after;
+    if (!key_target()) return;
+    if (changed) owner->local_modes_.ContentChanged();
+    owner->RefreshLocal();
+  }
+}
+
+void NativeKeyboard::LocalSelect(gfx::Range selection) {
+  if (!RefreshLocalPrivacy() || local_password_ ||
+      !selection.IsValid() || selection.GetMax() > local_text_.size() ||
+      !KeyboardUtf16Boundary(local_text_, selection.start()) ||
+      !KeyboardUtf16Boundary(local_text_, selection.end())) return;
+  std::u16string current;
+  if (!ReadText(&current) || current != local_text_) { RefreshLocal(); return; }
+  auto owner = weak_factory_.GetWeakPtr(); const auto request = id_;
+  if (!local_preedit_.empty()) {
+    InsertLocal(base::UTF8ToUTF16(local_preedit_));
+    if (!owner || owner->id_ != request || !owner->CurrentTarget()) return;
+    // Commit can synchronously run webpage editing/maxlength logic. Keep the
+    // preview's indices only while their complete prefix is still identical;
+    // never move selection into shortened, transformed or surrogate-split text.
+    std::u16string committed;
+    if (!ReadText(&committed) || !owner || owner->id_ != request || !owner->CurrentTarget()) return;
+    if (selection.GetMax() > committed.size() ||
+        !KeyboardUtf16Boundary(committed, selection.start()) ||
+        !KeyboardUtf16Boundary(committed, selection.end()) ||
+        std::u16string_view(committed).substr(0, selection.GetMax()) !=
+            std::u16string_view(current).substr(0, selection.GetMax())) {
+      RefreshLocal();
+      return;
+    }
+  }
+  local_text_dirty_ = true;
+  target_->SetEditableSelectionRange(selection);
+  if (owner && owner->id_ == request) owner->RefreshLocal();
+}
+
+void NativeKeyboard::DoneLocal() {
+  if (!RefreshLocalPrivacy()) return;
+  if (!local_preedit_.empty()) {
+    if (local_query_busy_ || local_query_timer_.IsRunning()) return;
+    if (!local_candidates_.candidates.empty()) CommitLocalCandidate(0);
+    else { local_status_ = u"暂无有效候选"; RefreshLocal(); }
+    return;
+  }
+  std::u16string value;
+  const bool known = ReadText(&value);
+  if ((address_target_ || editor_target_) && !known) return;
+  if (local_learning_ && known && target_->ShouldDoLearning() && !local_learned_.empty())
+    pinyin_.AsyncCall(&PinyinEngine::Learn).WithArgs(local_learned_, base::UTF16ToUTF8(value))
+        .Then(base::BindOnce([](bool) {}));
+  const bool address = address_target_;
+  auto callback = editor_target_ ? editor_confirm_ : base::RepeatingCallback<void(std::u16string)>();
+  auto owner = weak_factory_.GetWeakPtr();
+  Finish("confirmed", "local_done");
+  if (!owner) return;
+  if (address && address_confirm_) address_confirm_.Run(std::move(value));
+  else if (callback) callback.Run(std::move(value));
+}
+
+void NativeKeyboard::LocalAction(std::string action) {
+  constexpr std::array<std::string_view, 17> commands = {
+      "cancel", "done", "language", "shift", "backspace", "space", "enter",
+      "left", "right", "undo", "select_all", "copy", "cut", "paste", "numbers", "symbols", "official"};
+  if (!action.starts_with("text:") && !action.starts_with("candidate:") &&
+      !action.starts_with("exact:") && !action.starts_with("layout:") &&
+      std::find(commands.begin(), commands.end(), action) == commands.end()) return;
+  if (!RefreshLocalPrivacy()) return;
+  if (action == "official") { SuspendLocal(); return; }
+  if ((action == "paste" || action == "undo") &&
+      (local_password_ || !local_preedit_.empty() || local_query_busy_ ||
+       local_query_timer_.IsRunning())) return;
+  if (action == "undo" && !target_->IsTextEditCommandEnabled(ui::TextEditCommand::UNDO)) return;
+  if (action == "cancel") { Finish("cancelled", "local_cancel"); return; }
+  if (action == "done") { DoneLocal(); return; }
+  if (action == "language") {
+    if (!local_password_)
+      SwitchLocalLayout(local_modes_.GlobeTarget(local_layout_,
+          base::TimeTicks::Now().since_origin().InMilliseconds()), true);
+    return;
+  }
+  if (action.starts_with("layout:")) {
+    int layout;
+    if (base::StringToInt(action.substr(7), &layout)) SwitchLocalLayout(layout, false);
+    return;
+  }
+  if (action == "shift") {
+    if (local_page_ == 0) {
+      local_modes_.PressShift(base::TimeTicks::Now().since_origin().InMilliseconds());
+      RefreshLocalState(false);
+    }
+    return;
+  }
+  if (action.starts_with("candidate:")) {
+    const auto separator = action.find(':', 10);
+    uint64_t revision;
+    size_t index;
+    if (separator != std::string::npos &&
+        base::StringToUint64(action.substr(10, separator - 10), &revision) && revision == local_revision_ &&
+        base::StringToSizeT(action.substr(separator + 1), &index)) CommitLocalCandidate(index);
+    return;
+  }
+  if (action.starts_with("exact:")) {
+    if (local_layout_ != 2 || local_query_busy_ || local_query_timer_.IsRunning()) return;
+    const auto separator = action.find(':', 6);
+    uint64_t revision;
+    if (separator == std::string::npos ||
+        !base::StringToUint64(action.substr(6, separator - 6), &revision) || revision != local_revision_) return;
+    const auto item = action.substr(separator + 1);
+    if (item == "all") local_fixed_.clear();
+    else {
+      size_t index;
+      if (!base::StringToSizeT(item, &index) || index >= local_candidates_.exact.size()) return;
+      if (!local_fixed_.empty() && local_fixed_.back() != '\'') local_fixed_ += '\'';
+      local_fixed_ += local_candidates_.exact[index];
+    }
+    local_modes_.ContentChanged();
+    local_status_.clear();
+    ++local_revision_; local_candidates_ = {}; QueryLocal(); RefreshLocal(); return;
+  }
+  if (action.starts_with("text:")) {
+    auto text = action.substr(5);
+    if (!base::IsStringUTF8(text) || text.empty() || text.size() > 32) return;
+    if (local_page_ == 0 && text.size() == 1 && base::IsAsciiAlpha(text[0]))
+      text[0] = local_modes_.shift ? base::ToUpperASCII(text[0]) : base::ToLowerASCII(text[0]);
+    const bool compose = !local_password_ && local_page_ == 0 && local_layout_ != 1 &&
+        text.size() == 1 && ((local_layout_ == 2 && text[0] >= '2' && text[0] <= '9') ||
+        (local_layout_ == 0 && text[0] >= 'a' && text[0] <= 'z'));
+    if (compose) {
+      if (local_preedit_.size() >= 128) { local_status_ = u"请先选词或按回车保留原文"; RefreshLocal(); return; }
+      local_preedit_ += text; local_candidates_ = {}; ++local_revision_;
+      local_status_.clear();
+      local_modes_.ContentChanged(); RememberLocalChinese();
+      UpdateLocalComposition();
+    } else {
+      const bool letter = text.size() == 1 && base::IsAsciiAlpha(text[0]);
+      if (local_page_ == 0 && local_modes_.shift && letter) text[0] = base::ToUpperASCII(text[0]);
+      if (letter) local_modes_.LetterCommitted();
+      text = LocalKeyboardModes::Punctuation(std::move(text), local_layout_ != 1 && !local_password_);
+      InsertLocal(base::UTF8ToUTF16(local_preedit_ + text));
+    }
+    return;
+  }
+  if (action == "backspace") {
+    if (!local_preedit_.empty()) {
+      local_preedit_.pop_back(); local_candidates_ = {}; ++local_revision_;
+      local_fixed_.clear();
+      local_status_.clear();
+      local_modes_.ContentChanged();
+      UpdateLocalComposition();
+    } else LocalKey(ui::VKEY_BACK);
+    return;
+  }
+  if (action == "space" && !local_preedit_.empty()) {
+    if (!local_query_busy_ && !local_query_timer_.IsRunning() && !local_candidates_.candidates.empty()) CommitLocalCandidate(0);
+    else if (!local_query_busy_ && !local_query_timer_.IsRunning()) { local_status_ = u"暂无有效候选"; RefreshLocal(); }
+    return;
+  }
+  if (action == "enter" && !local_preedit_.empty()) {
+    InsertLocal(base::UTF8ToUTF16(local_preedit_)); return;
+  }
+  if (!local_preedit_.empty()) {
+    // Commit the raw composition before changing layouts or moving the native
+    // caret, then perform the command on this same tap.
+    auto owner = weak_factory_.GetWeakPtr(); const auto request = id_;
+    InsertLocal(base::UTF8ToUTF16(local_preedit_));
+    if (!owner || owner->id_ != request || !owner->CurrentTarget()) return;
+  }
+  auto owner = weak_factory_.GetWeakPtr(); const auto request = id_;
+  if (action == "space") InsertLocal(u" ");
+  else if (action == "enter") {
+    if (address_target_ || editor_target_) DoneLocal(); else LocalKey(ui::VKEY_RETURN);
+  } else if (action == "left" || action == "right")
+    LocalKey(action == "left" ? ui::VKEY_LEFT : ui::VKEY_RIGHT);
+  else if (action == "undo") LocalKey(ui::VKEY_Z, ui::EF_CONTROL_DOWN);
+  else if (action == "select_all") {
+    if ((address_target_ || editor_target_) && !local_password_) {
+      if (!widget_->IsActive()) return;
+      gfx::Range range;
+      if (target_->GetTextRange(&range) && range.IsValid() && range.GetMin() == 0 &&
+          owner && owner->id_ == request && owner->CurrentTarget() && owner->widget_->IsActive())
+        owner->target_->SetEditableSelectionRange(range);
+    } else LocalKey(ui::VKEY_A, ui::EF_CONTROL_DOWN);
+  }
+  else if (action == "copy" || action == "cut") {
+    if (local_password_) return;
+    std::u16string value; gfx::Range selection;
+    if (ReadText(&value) && target_->GetEditableSelectionRange(&selection) &&
+        selection.IsValid() && selection.GetMax() <= value.size() && !selection.is_empty()) {
+      static_cast<BrowserContext*>(web_contents()->GetBrowserContext())->keyboard_clipboard() =
+          value.substr(selection.GetMin(), selection.length());
+      if (action == "cut") {
+        local_modes_.ContentChanged();
+        target_->ExtendSelectionAndDelete(0, 0);
+      }
+    }
+  } else if (action == "paste") {
+    const auto clipboard = static_cast<BrowserContext*>(web_contents()->GetBrowserContext())->keyboard_clipboard();
+    if (!clipboard.empty()) InsertLocal(clipboard);
+  } else if (action == "numbers") local_page_ = local_page_ ? 0 : 1;
+  else if (action == "symbols") local_page_ = local_page_ == 1 ? 2 : 1;
+  if (owner && owner->id_ == request) owner->RefreshLocal();
+}
+}  // namespace pen

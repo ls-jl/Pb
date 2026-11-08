@@ -32,6 +32,7 @@ class BrowserClient final : public content::ContentBrowserClient, public content
   std::string GetUserAgent() override;
   blink::UserAgentMetadata GetUserAgentMetadata() override;
   std::string GetAcceptLangs(content::BrowserContext*) override;
+  content::GeneratedCodeCacheSettings GetGeneratedCodeCacheSettings(content::BrowserContext*) override;
   base::FilePath GetShaderDiskCacheDirectory() override;
   base::FilePath GetGrShaderDiskCacheDirectory() override;
   base::FilePath GetGraphiteDawnDiskCacheDirectory() override;
@@ -47,6 +48,56 @@ class BrowserClient final : public content::ContentBrowserClient, public content
   void ConfigureNetworkContextParams(content::BrowserContext*, bool,
       const base::FilePath&, network::mojom::NetworkContextParams*,
       cert_verifier::mojom::CertVerifierCreationParams*) override;
+  void SiteInstanceGotProcessAndSite(content::SiteInstance*) override;
+  bool ShouldUseProcessPerSite(content::BrowserContext*, const GURL&) override;
+  bool ShouldUseSpareRenderProcessHost(content::BrowserContext*, const GURL&,
+      std::optional<SpareProcessRefusedByEmbedderReason>&) override;
+  bool DoesSiteRequireDedicatedProcess(content::BrowserContext*, const GURL&) override;
+  bool ShouldAllowCrossProcessSandboxedFrameForPrecursor(content::BrowserContext*, const GURL&, const GURL&) override;
+  bool IsSuitableHost(content::RenderProcessHost*, const GURL&) override;
+  bool CanCommitURL(content::RenderProcessHost*, const GURL&) override;
+  bool ShouldSwapBrowsingInstancesForNavigation(content::SiteInstance*, const GURL&, const GURL&) override;
+  mojo::PendingRemote<network::mojom::URLLoaderFactory> CreateNonNetworkNavigationURLLoaderFactory(
+      const std::string&, content::FrameTreeNodeId) override;
+  void RegisterNonNetworkWorkerMainResourceURLLoaderFactories(content::BrowserContext*,
+      const std::optional<url::Origin>&, network::mojom::RequestDestination, NonNetworkURLLoaderFactoryMap*) override;
+  void RegisterNonNetworkServiceWorkerUpdateURLLoaderFactories(content::BrowserContext*, NonNetworkURLLoaderFactoryMap*) override;
+  void RegisterNonNetworkSubresourceURLLoaderFactories(int, int,
+      const std::optional<url::Origin>&, NonNetworkURLLoaderFactoryMap*) override;
+  void OverrideURLLoaderFactoryParams(content::BrowserContext*, const url::Origin&, bool, bool,
+      network::mojom::URLLoaderFactoryParams*) override;
+  void WillCreateURLLoaderFactory(content::BrowserContext*, content::RenderFrameHost*, int,
+      URLLoaderFactoryType, const url::Origin&, const net::IsolationInfo&,
+      std::optional<int64_t>, ukm::SourceIdObj, network::URLLoaderFactoryBuilder&,
+      mojo::PendingRemote<network::mojom::TrustedURLLoaderHeaderClient>*, bool*, bool*,
+      network::mojom::URLLoaderFactoryOverridePtr*,
+      scoped_refptr<base::SequencedTaskRunner>) override;
+  bool HasWebRequestAPIProxy(content::BrowserContext*) override;
+  bool WillInterceptWebSocket(content::RenderFrameHost*) override;
+  void CreateWebSocket(content::RenderFrameHost*, WebSocketFactory, const GURL&,
+      const net::SiteForCookies&, const std::optional<std::string>&,
+      mojo::PendingRemote<network::mojom::WebSocketHandshakeClient>) override;
+  void WillCreateWebTransport(int, int, const GURL&, const url::Origin&,
+      mojo::PendingRemote<network::mojom::WebTransportHandshakeClient>,
+      WillCreateWebTransportCallback) override;
+  content::AllowServiceWorkerResult AllowServiceWorker(const GURL&, const net::SiteForCookies&,
+      const std::optional<url::Origin>&, const blink::StorageKey&, const GURL&, content::BrowserContext*) override;
+  bool MayDeleteServiceWorkerRegistration(const GURL&, content::BrowserContext*) override;
+  bool ShouldTryToUpdateServiceWorkerRegistration(const GURL&, content::BrowserContext*) override;
+  bool ShouldServiceWorkerInheritPolicyContainerFromCreator(const GURL&) override;
+  network::mojom::IPAddressSpace DetermineAddressSpaceFromURL(const GURL&) override;
+  void ExposeInterfacesToRenderer(service_manager::BinderRegistry*, blink::AssociatedInterfaceRegistry*,
+      content::RenderProcessHost*) override;
+  void RegisterBrowserInterfaceBindersForFrame(content::RenderFrameHost*,
+      mojo::BinderMapWithContext<content::RenderFrameHost*>*) override;
+  void RegisterBrowserInterfaceBindersForServiceWorker(content::BrowserContext*,
+      const content::ServiceWorkerVersionBaseInfo&,
+      mojo::BinderMapWithContext<const content::ServiceWorkerVersionBaseInfo&>*) override;
+  void RegisterAssociatedInterfaceBindersForRenderFrameHost(content::RenderFrameHost&,
+      blink::AssociatedInterfaceRegistry&) override;
+  void RegisterAssociatedInterfaceBindersForServiceWorker(const content::ServiceWorkerVersionBaseInfo&,
+      blink::AssociatedInterfaceRegistry&) override;
+  void RegisterMojoBinderPoliciesForSameOriginPrerendering(content::MojoBinderPolicyMap&) override;
  private:
   void SetShaderCacheRoot(base::FilePath);
   base::FilePath ShaderCacheDirectory(ShaderCacheKind);

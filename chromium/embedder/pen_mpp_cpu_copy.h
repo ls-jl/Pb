@@ -11,7 +11,7 @@ namespace pen {
 // previous picture. All arithmetic is bounded before forming either subspan.
 inline bool MppCpuLayoutValid(const PenMppFrameInfo& info) {
   if (info.size != sizeof(info) || !info.width || !info.height ||
-      info.width > 1920 || info.height > 1088 || !info.stride || !info.vertical_stride ||
+      info.width > 3840 || info.height > 1088 || !info.stride || !info.vertical_stride ||
       info.stride > 4096 || info.vertical_stride > 2176 ||
       ((info.stride | info.vertical_stride | info.offset_x | info.offset_y) & 1) ||
       uint64_t(info.width) + info.offset_x > info.stride ||

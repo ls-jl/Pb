@@ -1,0 +1,58 @@
+diff --git a/media/audio/BUILD.gn b/media/audio/BUILD.gn
+--- a/media/audio/BUILD.gn
++++ b/media/audio/BUILD.gn
+@@ -3,6 +3,7 @@
+ # found in the LICENSE file.
+ 
+ import("//build/config/linux/pkg_config.gni")
++import("//build/config/pen_embedder.gni")
+ import("//media/media_options.gni")
+ import("//testing/libfuzzer/fuzzer_test.gni")
+ import("//tools/generate_stubs/rules.gni")
+@@ -144,6 +145,12 @@
+   ]
+   libs = []
+   defines = []
++  if (pen_production_embedder && is_linux && use_alsa) {
++    defines += [ "PEN_AUDIO_BACKEND_POLICY=1" ]
++    deps += [ "//pen_browser:audio_policy" ]
++  } else {
++    defines += [ "PEN_AUDIO_BACKEND_POLICY=0" ]
++  }
+   configs += [
+     ":platform_config",
+     "//media:subcomponent_config",
+diff --git a/media/audio/linux/audio_manager_linux.cc b/media/audio/linux/audio_manager_linux.cc
+--- a/media/audio/linux/audio_manager_linux.cc
++++ b/media/audio/linux/audio_manager_linux.cc
+@@ -11,6 +11,10 @@
+ #include "media/base/media_switches.h"
+ #include "media/media_buildflags.h"
+ 
++#if PEN_AUDIO_BACKEND_POLICY && defined(USE_ALSA)
++#include "pen_browser/pen_audio_backend_policy.h"
++#endif
++
+ #if defined(USE_ALSA)
+ #include "media/audio/alsa/audio_manager_alsa.h"
+ #endif
+@@ -43,6 +47,19 @@
+   }
+ #endif  // BUILDFLAG(USE_CRAS)
+ 
++#if PEN_AUDIO_BACKEND_POLICY && defined(USE_ALSA)
++  const auto* command = base::CommandLine::ForCurrentProcess();
++  if (pen::UsePenAlsaProfile(
++          command->HasSwitch("pen-runtime"),
++          command->GetSwitchValueASCII("utility-sub-type") ==
++              "audio.mojom.AudioService",
++          command->GetSwitchValueASCII("alsa-output-device") == "default")) {
++    LOG(WARNING) << "Pen audio backend: explicit ALSA profile";
++    return std::make_unique<AudioManagerAlsa>(std::move(audio_thread),
++                                             audio_log_factory);
++  }
++#endif
++
+ #if defined(USE_PULSEAUDIO)
+   pa_threaded_mainloop* pa_mainloop = nullptr;
+   pa_context* pa_context = nullptr;

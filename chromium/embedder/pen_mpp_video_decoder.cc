@@ -30,10 +30,12 @@ namespace {
 SupportedVideoDecoderConfigs CodecConfigs(bool h264, bool hevc) {
   SupportedVideoDecoderConfigs result;
   if (h264) {
+    // Ultra-wide cloud streams can exceed 1920 columns at 720 lines. Keep
+    // the height/stride/allocation guards instead of forcing software decode.
     result.emplace_back(H264PROFILE_BASELINE, H264PROFILE_MAIN,
-        gfx::Size(16, 16), gfx::Size(1920, 1088), false, false);
+        gfx::Size(16, 16), gfx::Size(3840, 1088), false, false);
     result.emplace_back(H264PROFILE_HIGH, H264PROFILE_HIGH,
-        gfx::Size(16, 16), gfx::Size(1920, 1088), false, false);
+        gfx::Size(16, 16), gfx::Size(3840, 1088), false, false);
   }
   if (hevc) result.emplace_back(HEVCPROFILE_MAIN, HEVCPROFILE_MAIN,
       gfx::Size(16, 16), gfx::Size(1920, 1088), false, false);
@@ -295,7 +297,7 @@ scoped_refptr<FrameResource> PenMppVideoDecoder::CopyCpuFrame() {
   if (!layout || !memory.IsValid()) return nullptr;
   void* address = mmap(nullptr, info.buffer_size, PROT_READ, MAP_SHARED, info.fd, 0);
   if (address == MAP_FAILED) return nullptr;
-  WPE::DRM::DMABufCPUAccess access;
+  Pen::DRM::DMABufCPUAccess access;
   bool copied = false;
   const auto sync_started = base::TimeTicks::Now();
   auto copy_started = sync_started, copy_finished = sync_started;

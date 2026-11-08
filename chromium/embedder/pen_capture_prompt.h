@@ -38,11 +38,13 @@ class CapturePrompt final : public views::View,
   void OnGestureEvent(ui::GestureEvent*) override;
  private:
   void Complete(uint64_t, bool);
+  void Deny(uint64_t);
   void CloseSurface();
   base::WeakPtr<Window> window_;
   content::WeakDocumentPtr document_;
   base::OnceCallback<void(bool)> callback_;
   uint64_t serial_ = 0;
+  unsigned requested_mask_ = 0;
   bool transitioning_ = false;
   bool layout_logged_ = false;
   base::OneShotTimer timeout_;

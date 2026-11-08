@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "source": "PenChat local checkout; original paths are provenance only",
+  "penchat_revision": "ad338923c5a46faf28c10a18913d2b03e0602036",
+  "penchat_tracked_imports_clean": true,
+  "files": {
+    "vendor/libpinyinime/src/pinyin_ime.cpp": {
+      "origin": ".deps/libpinyinime-penchat/src/pinyin_ime.cpp",
+      "sha256": "b6ea2891a5150f2a7bf908c04ef73037200827504f696b7c8081ff4a018bee68",
+      "bytes": 16878
+    },
+    "vendor/libpinyinime/include/pinyin_ime.h": {
+      "origin": ".deps/libpinyinime-penchat/include/pinyin_ime.h",
+      "sha256": "d65de26ee00bca578d5cb99cea379526597161fa0575a0780953ba9f8e4d9e4b",
+      "bytes": 3216
+    },
+    "vendor/libpinyinime/src/utf8.cpp": {
+      "origin": ".deps/libpinyinime-penchat/src/utf8.cpp",
+      "sha256": "c55a3d3ed4c4dbafcf24ea0cb3ee2fea0f7cc88f4e2ec6aed29cbf54a6b2f005",
+      "bytes": 1741
+    },
+    "vendor/libpinyinime/src/utf8.h": {
+      "origin": ".deps/libpinyinime-penchat/src/utf8.h",
+      "sha256": "85aa3e125a008c06d373213144b15f2c2e8c861a23e9ed017968a328b76d0de4",
+      "bytes": 309
+    },
+    "resources/pinyin.txt": {
+      "origin": "assets/pinyin/pinyin.txt",
+      "sha256": "10a27b6fca76b619008a0dc8ff197e21152db6cf8e9a29dd0faf4c47b555baa3",
+      "bytes": 53353
+    },
+    "resources/dictionary.data": {
+      "origin": "assets/pinyin/dictionary.data",
+      "sha256": "aa967b2260542af48ecaf0fadaf9921203d42726d185177a3223bd75340c9aee",
+      "bytes": 1200496
+    },
+    "licenses/libpinyinime-LICENSE": {
+      "origin": ".deps/libpinyinime-penchat/LICENSE",
+      "sha256": "6f09371c2a39b5dd001175b72071055b6f3e4a7f565576bb3c90002423db853c",
+      "bytes": 1962
+    },
+    "licenses/PenChat-LICENSE": {
+      "origin": "LICENSE",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "bytes": 11358
+    },
+    "licenses/PenChat-NOTICE": {
+      "origin": "NOTICE",
+      "sha256": "7152c3159bcb75b50c12b5aa5ed73049e813fb9a7518e8eb78d200a039326e87",
+      "bytes": 1743
+    },
+    "licenses/rime-pinyin-simp-LICENSE": {
+      "origin": "licenses/rime-pinyin-simp.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "bytes": 11358
+    },
+    "provenance/source-lock.json": {
+      "origin": "native/pinyin/source-lock.json",
+      "sha256": "f49b562312b13fcdb39e3b3636fd4042b3274f2e40aa181e16611a462338db82",
+      "bytes": 1443
+    },
+    "provenance/dictionary-lock.json": {
+      "origin": "native/pinyin/dictionary-lock.json",
+      "sha256": "e14fc5517ff9e0128eb68827b2fabb27820fe1dc460eeb3a2c9bca4b5232ac62",
+      "bytes": 713
+    },
+    "provenance/penchat.patch": {
+      "origin": "native/pinyin/penchat.patch",
+      "sha256": "5ff460d1f1587bde0fc0adc6d0e4d69f64021f239d619e2fcbd7f12197f02b40",
+      "bytes": 46137
+    },
+    "provenance/prepare-pinyin-dictionary.py": {
+      "origin": "scripts/prepare-pinyin-dictionary.py",
+      "sha256": "ce7e76373b791630b80d164c5f16f84e2ac92620b6cfd5d848714578516bc97f",
+      "bytes": 2783
+    },
+    "provenance/PenChat-pinyin.cpp": {
+      "origin": "native/lvgl-app/src/pinyin.cpp",
+      "sha256": "854a3383e2da0574902a39eb357f2a3b5b782aaa1ae7030ee72d1f44572d0358",
+      "bytes": 12780
+    },
+    "provenance/PenChat-THIRD_PARTY_NOTICES.md": {
+      "origin": "THIRD_PARTY_NOTICES.md",
+      "sha256": "b2c03b2120bdc00691d810a3316396793ebdfa5a0606203dd80b3ef4f0f86670",
+      "bytes": 10140
+    },
+    "provenance/libpinyinime-README.md": {
+      "origin": ".deps/libpinyinime-penchat/README.md",
+      "sha256": "c7cc79807acc6ee5b84cc8b3803922a803f7f5d9ae695c55b0f663929769ee22",
+      "bytes": 3620
+    }
+  }
+}

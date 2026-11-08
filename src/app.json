@@ -5,6 +5,8 @@
   },
   "props": {
     "browser_engine": "chromium",
+    "browser_keyboard_renderer": "chromium",
+    "browser_input_enabled": true,
     "browser_display_sku": {
       "default": {
         "panelSize": "960x266",

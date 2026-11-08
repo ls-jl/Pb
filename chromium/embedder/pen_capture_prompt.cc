@@ -51,6 +51,8 @@ void CapturePrompt::Show(content::RenderFrameHost* frame, bool audio, bool video
       window_->dialogs_->GetVisible() || !frame ||
       content::WebContents::FromRenderFrameHost(frame) != web_contents() ||
       window_->root_->width() < 200 || window_->root_->height() < 180) {
+    if (window_ && frame) static_cast<BrowserContext*>(window_->context_.get())->capture_permissions()
+        .ReportFailure(frame, (audio ? 1 : 0) | (video ? 2 : 0), "capture_prompt_unavailable");
     std::move(callback).Run(false);
     return;
   }
@@ -58,6 +60,7 @@ void CapturePrompt::Show(content::RenderFrameHost* frame, bool audio, bool video
   window->ClosePanel();
   window->toolbar_timer_.Stop();
   document_ = frame->GetWeakDocumentPtr();
+  requested_mask_ = (audio ? 1 : 0) | (video ? 2 : 0);
   callback_ = std::move(callback);
   const auto serial = ++serial_;
   layout_logged_ = false;
@@ -95,7 +98,7 @@ void CapturePrompt::Show(content::RenderFrameHost* frame, bool audio, bool video
   accept_ = AddChildView(std::make_unique<views::MdTextButton>(base::BindRepeating(
       &CapturePrompt::Complete, weak_factory_.GetWeakPtr(), serial, true), window->Text("capture_allow")));
   cancel_ = AddChildView(std::make_unique<views::MdTextButton>(base::BindRepeating(
-      &CapturePrompt::Complete, weak_factory_.GetWeakPtr(), serial, false), window->Text("capture_deny")));
+      &CapturePrompt::Deny, weak_factory_.GetWeakPtr(), serial), window->Text("capture_deny")));
   StyleChromeAction(accept_);
   StyleChromeAction(cancel_);
   if (window->keyboard_) window->keyboard_->SetWebInputBlocked(true);
@@ -109,6 +112,14 @@ void CapturePrompt::Show(content::RenderFrameHost* frame, bool audio, bool video
   LOG(INFO) << "Pen capture consent opened id=" << serial << " audio=" << audio << " video=" << video;
 }
 void CapturePrompt::Cancel() { Complete(serial_, false); }
+void CapturePrompt::Deny(uint64_t serial) {
+  if (serial != serial_ || !callback_ || !window_) return;
+  auto weak = weak_factory_.GetWeakPtr();
+  auto* frame = document_.AsRenderFrameHostIfValid();
+  if (frame) static_cast<BrowserContext*>(window_->context_.get())->capture_permissions()
+      .SetDocumentBlocked(frame, requested_mask_, true);
+  if (weak) Complete(serial, false);
+}
 void CapturePrompt::Complete(uint64_t serial, bool accepted) {
   if (serial != serial_ || !callback_) return;
   bool valid = document_.AsRenderFrameHostIfValid() != nullptr;
@@ -121,6 +132,7 @@ void CapturePrompt::Complete(uint64_t serial, bool accepted) {
 void CapturePrompt::CloseSurface() {
   timeout_.Stop();
   document_ = {};
+  requested_mask_ = 0;
   accept_ = cancel_ = nullptr;
   title_ = origin_ = message_ = nullptr;
   scroll_ = nullptr;

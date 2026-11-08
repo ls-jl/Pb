@@ -30,20 +30,19 @@
 </template>
 
 <script>
-import { DEFAULT_BROWSER_URL, normalizeLaunchUrl } from '../../utils/navigation'
+import { normalizeLaunchUrl } from '../../utils/navigation'
 import { normalizeBrowserLaunchMode } from '../../utils/display-resolver'
-import appConfig from '../../app.json'
 
 const DEFAULT_BROWSER_MODE = 'last'
-const CHROMIUM_TEST = appConfig.props && appConfig.props.browser_engine === 'chromium'
-const READY_MESSAGE = CHROMIUM_TEST ? '准备启动 Chromium 测试浏览器' : '准备启动 Direct WPE 浏览器'
+const READY_MESSAGE = '准备启动 Chromium'
+let launchSequence = 0
 
 export default {
   name: 'index',
   data() {
     return {
       busy: false,
-      titleText: CHROMIUM_TEST ? 'Chromium Browser' : 'WPE Browser',
+      titleText: 'Chromium',
       statusText: 'Ready',
       messageText: READY_MESSAGE,
       detailText: '',
@@ -51,6 +50,7 @@ export default {
     }
   },
   mounted() {
+    if (this.$page && this.$page.traceLifecycle) this.$page.traceLifecycle('root_mounted')
     this.applyPageOptions(this.pageOptions(), true)
   },
   methods: {
@@ -95,16 +95,13 @@ export default {
         const options = candidates[i] || {}
         const raw = options.url || options.href || options.u
         if (raw) {
-          try {
-            return normalizeLaunchUrl(decodeURIComponent(`${raw}`))
-          } catch (err) {
-            return normalizeLaunchUrl(raw)
-          }
+          return normalizeLaunchUrl(raw)
         }
       }
-      return CHROMIUM_TEST ? 'about:blank' : DEFAULT_BROWSER_URL
+      return 'about:blank'
     },
     launchBrowser() {
+      if (this.$page && this.$page.traceLifecycle) this.$page.traceLifecycle('user_launch')
       if (this.busy) return
       this.busy = true
       this.statusText = 'Starting'
@@ -113,9 +110,11 @@ export default {
 
       try {
         $falcon.navTo('frame', {
+          engine: this.pageOptions().engine === undefined ? 'chromium' : this.pageOptions().engine,
           url: this.readInitialUrl(),
           browserMode: this.selectedMode,
           returnPage: 'index',
+          launchIntent: `launch-${Date.now()}-${++launchSequence}`,
         })
       } catch (err) {
         const message = err && err.message ? err.message : `${err}`

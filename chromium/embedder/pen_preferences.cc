@@ -12,6 +12,9 @@
 #endif
 #include <glib.h>
 #include <string_view>
+#ifdef PEN_CHROMIUM_SQLITE
+#include "pen_browser/pen_session_restore.h"
+#endif
 
 namespace pen {
 namespace {
@@ -25,6 +28,7 @@ constexpr Setting kSettings[] = {
   {"search_engine","baidu","baidu|bing|google|custom"},
   {"ui_theme","light","light|dark"},{"toolbar_auto_hide","1","0|1"},
   {"toolbar_gesture_in_immersive","1","0|1"},{"gpu_acceleration","1","0|1"},
+  {"keyboard_landscape_in_portrait","0","0|1"},{"pinyin_chinese_layout","zh26","zh26|zh9"},
   {"home_url","https://m.baidu.com/",nullptr},{"custom_search_template","",nullptr}
 };
 bool InSet(std::string_view value, std::string_view choices) {
@@ -63,6 +67,10 @@ bool HasSpace(const std::string& value) {
   return false;
 }
 bool ValidUrl(const std::string& value) {
+#ifdef PEN_CHROMIUM_SQLITE
+  return RestorableNavigation(GURL(value));
+#else
+  // Standalone GLib host fixtures are not Chromium URL-parser acceptance.
   GUri* uri = g_uri_parse(value.c_str(), G_URI_FLAGS_NONE, nullptr);
   if (!uri) return false;
   bool ok = BrowserScheme(g_uri_get_scheme(uri));
@@ -71,6 +79,7 @@ bool ValidUrl(const std::string& value) {
     ok = ok && g_uri_get_host(uri) && g_uri_get_host(uri)[0];
   g_uri_unref(uri);
   return ok;
+#endif
 }
 }  // namespace
 void PreferenceEffects::Add(const std::string& key, bool global) {
@@ -91,12 +100,18 @@ bool ValidSearchTemplate(const std::string& value) {
   if (token == std::string::npos || value.find("%s", token + 2) != std::string::npos) return false;
   std::string probe = value;
   probe.replace(token, 2, "probe");
+#ifdef PEN_CHROMIUM_SQLITE
+  const GURL url(probe);
+  return url.is_valid() && url.SchemeIs("https") && url.has_host() &&
+      !url.has_username() && !url.has_password();
+#else
   GUri* uri = g_uri_parse(probe.c_str(), G_URI_FLAGS_NONE, nullptr);
   if (!uri) return false;
   bool ok = g_uri_get_scheme(uri) && g_ascii_strcasecmp(g_uri_get_scheme(uri), "https") == 0 && g_uri_get_host(uri) &&
       g_uri_get_host(uri)[0] && !g_uri_get_userinfo(uri);
   g_uri_unref(uri);
   return ok;
+#endif
 }
 bool ValidPreference(const std::string& key, const std::string& value) {
   for (const auto& setting : kSettings) {

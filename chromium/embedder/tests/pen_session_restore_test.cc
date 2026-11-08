@@ -8,6 +8,17 @@
 
 int main(int argc, char** argv) {
   if (argc != 2) return 2;
+#ifdef PEN_CHROMIUM_SQLITE
+  // These assertions require the real //url library, never a host GURL stand-in.
+  for (const char* invalid : {"https://192.168.0.257/", "https://256.1.1.1/", "https://1.2.3.999/"}) {
+    if (GURL(invalid).is_valid() || pen::ValidPreference("home_url", invalid) ||
+        !pen::UserUrl(invalid, {}).empty()) return 13;
+    const pen::Preferences settings{{"home_url", invalid}};
+    if (!pen::RestorableNavigation(GURL(pen::Preference(settings, "home_url")))) return 14;
+  }
+  if (pen::ValidSearchTemplate("https://192.168.0.257/?q=%s") ||
+      !pen::ValidPreference("home_url", "HTTPS://192.168.0.254/?q=a%26admin%3D1")) return 15;
+#endif
 #if defined(__clang__)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunsafe-buffer-usage"
@@ -22,7 +33,7 @@ int main(int argc, char** argv) {
   auto expect = [&](bool ok) { ++checks; return ok; };
   pen::BrowserStore store;
   pen::BrowserSnapshot snapshot;
-  if (!store.Open(directory, "") || !store.Load(false, &snapshot)) return 3;
+  if (!store.Open(directory) || !store.Load(false, &snapshot)) return 3;
   if (!expect(pen::CanRestoreSession(snapshot, false))) return 4;
   pen::StoredTab first, second;
   first.id = 1; first.active = true; first.url = "https://example.test/active";
@@ -34,7 +45,11 @@ int main(int argc, char** argv) {
   snapshot.tabs = {first, second}; snapshot.next_tab_id = 3;
   for (bool resume : {false, true}) if (!expect(pen::CanRestoreSession(snapshot, resume))) return 5;
   const auto good = snapshot;
-  for (const char* invalid : {"", "https:///", "javascript:void(0)", "baiduboxapp://external", "data:text/html,bad"}) {
+  for (const char* invalid : {"", "https:///", "javascript:void(0)", "baiduboxapp://external", "data:text/html,bad"
+#ifdef PEN_CHROMIUM_SQLITE
+      , "https://192.168.0.257/"
+#endif
+  }) {
     for (size_t tab = 0; tab < 2; ++tab) for (int field = 0; field < 3; ++field) {
       snapshot = good;
       if (field == 0) snapshot.tabs[tab].url = invalid;

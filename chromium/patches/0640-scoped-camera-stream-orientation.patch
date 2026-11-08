@@ -1,0 +1,258 @@
+diff --git a/media/capture/video/linux/BUILD.gn b/media/capture/video/linux/BUILD.gn
+--- a/media/capture/video/linux/BUILD.gn
++++ b/media/capture/video/linux/BUILD.gn
+@@ -22,6 +22,7 @@
+     "v4l2_capture_delegate.h",
+     "v4l2_capture_capabilities.h",
+     "v4l2_capture_payload.h",
++    "v4l2_camera_stream_orientation.h",
+     "v4l2_capture_device.h",
+     "v4l2_capture_device_impl.cc",
+     "v4l2_capture_device_impl.h",
+diff --git a/media/capture/video/linux/v4l2_camera_stream_orientation.h b/media/capture/video/linux/v4l2_camera_stream_orientation.h
+new file mode 100644
+--- /dev/null
++++ b/media/capture/video/linux/v4l2_camera_stream_orientation.h
+@@ -0,0 +1,55 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++#ifndef MEDIA_CAPTURE_VIDEO_LINUX_V4L2_CAMERA_STREAM_ORIENTATION_H_
++#define MEDIA_CAPTURE_VIDEO_LINUX_V4L2_CAMERA_STREAM_ORIENTATION_H_
++
++#include <linux/videodev2.h>
++#include <cstddef>
++#include <cstdint>
++#include <span>
++#include <string_view>
++#include <vector>
++#include "base/compiler_specific.h"
++#include "third_party/libyuv/include/libyuv/planar_functions.h"
++
++namespace media {
++template<size_t N>
++inline bool V4L2CameraIdentity(const unsigned char (&field)[N],
++                               std::string_view expected) {
++  const auto bytes = std::span(field);
++  return expected.size() < bytes.size() && bytes[expected.size()] == 0 &&
++      std::string_view(reinterpret_cast<const char*>(field), expected.size()) == expected;
++}
++
++inline bool V4L2CameraStreamMirrorAllowed(const v4l2_capability& cap,
++    v4l2_buf_type type, bool fixed_format, std::string_view fixed_source,
++    std::string_view mirror_source, uint32_t format) {
++  if (!fixed_format || type != V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE ||
++      format != V4L2_PIX_FMT_NV12 || fixed_source != mirror_source ||
++      fixed_source.size() <= 10 || fixed_source.size() > 16 ||
++      fixed_source.substr(0, 10) != "/dev/video") return false;
++  for (char c : fixed_source.substr(10)) if (c < '0' || c > '9') return false;
++  return V4L2CameraIdentity(cap.driver, "rkisp_v8") &&
++      V4L2CameraIdentity(cap.card, "rkisp_selfpath") &&
++      V4L2CameraIdentity(cap.bus_info, "platform:rkisp-vir1");
++}
++
++// The incoming mapping is read-only. Stills keep that original payload; video
++// clients synchronously consume this separate, reusable corrected frame.
++inline bool V4L2MirrorNV12Stream(const uint8_t* input, size_t bytes,
++    int width, int height, std::vector<uint8_t>& output) {
++  if (!input || width <= 0 || height <= 0 || width > 8192 || height > 8192 ||
++      (width & 1) || (height & 1)) return false;
++  const size_t y_bytes = static_cast<size_t>(width) * height;
++  if (y_bytes > 16 * 1024 * 1024 || bytes < y_bytes + y_bytes / 2) return false;
++  if (!output.empty() && input == output.data()) return false;
++  output.resize(y_bytes + y_bytes / 2);
++  // The validated payload contains the complete tightly packed Y/UV planes.
++  const auto source = UNSAFE_BUFFERS(std::span(input, y_bytes + y_bytes / 2));
++  auto destination = std::span(output);
++  return libyuv::NV12Mirror(source.data(), width, source.subspan(y_bytes).data(), width,
++      destination.data(), width, destination.subspan(y_bytes).data(), width, width, height) == 0;
++}
++}  // namespace media
++#endif
+diff --git a/media/capture/video/linux/v4l2_camera_stream_unittest.cc b/media/capture/video/linux/v4l2_camera_stream_unittest.cc
+--- a/media/capture/video/linux/v4l2_camera_stream_unittest.cc
++++ b/media/capture/video/linux/v4l2_camera_stream_unittest.cc
+@@ -24,6 +24,7 @@
+  public:
+   StreamDevice();
+   bool multi = true, separate = false, partial_map_failure = false;
++  bool isp_identity = false;
+   bool bad_index = false, bad_payload = false, bad_pointer = false, stop_failure = false;
+   bool queue_failure = false, start_failure = false, hangup = false;
+   bool open_ = false, streaming = false;
+@@ -45,6 +46,11 @@
+         auto& cap = *static_cast<v4l2_capability*>(argument);
+         cap.capabilities = V4L2_CAP_DEVICE_CAPS | V4L2_CAP_VIDEO_CAPTURE | V4L2_CAP_VIDEO_OUTPUT;
+         cap.device_caps = V4L2_CAP_STREAMING | (multi ? V4L2_CAP_VIDEO_CAPTURE_MPLANE : V4L2_CAP_VIDEO_CAPTURE);
++        if (isp_identity) {
++          base::span(cap.driver).first(sizeof("rkisp_v8")).copy_from(base::as_byte_span("rkisp_v8"));
++          base::span(cap.card).first(sizeof("rkisp_selfpath")).copy_from(base::as_byte_span("rkisp_selfpath"));
++          base::span(cap.bus_info).first(sizeof("platform:rkisp-vir1")).copy_from(base::as_byte_span("platform:rkisp-vir1"));
++        }
+         return 0;
+       }
+       case VIDIOC_ENUM_FMT: {
+@@ -146,7 +152,7 @@
+ StreamDevice::~StreamDevice() = default;
+ 
+ void TestStream(scoped_refptr<StreamDevice> device, bool expects_error, bool expects_drop = false,
+-                int width = 4, bool expected_open = true) {
++                int width = 4, bool expected_open = true, bool mirror = false) {
+   base::test::TaskEnvironment environment;
+   base::test::ScopedRunLoopTimeout timeout(FROM_HERE, base::Seconds(5));
+   auto client = std::make_unique<testing::NiceMock<MockVideoCaptureDeviceClient>>();
+@@ -158,11 +164,19 @@
+       const auto& format, const auto&, int, bool, auto, auto, auto, const auto&, int) {
+     ASSERT_EQ(length, 24); EXPECT_EQ(format.frame_size.width(), 4); EXPECT_EQ(format.frame_size.height(), 4);
+     auto bytes = UNSAFE_BUFFERS(base::span(data, static_cast<size_t>(length)));
+-    for (unsigned i = 0; i < 16; ++i) EXPECT_EQ(bytes[i], i + 1);
+-    for (unsigned i = 0; i < 8; ++i) EXPECT_EQ(bytes[16 + i], 30 + i);
++    for (unsigned i = 0; i < 16; ++i)
++      EXPECT_EQ(bytes[i], 1 + (i / 4) * 4 + (mirror ? 3 - i % 4 : i % 4));
++    for (unsigned i = 0; i < 8; ++i)
++      EXPECT_EQ(bytes[16 + i], 30 + (i / 4) * 4 + (mirror ? 2 - (i % 4) / 2 * 2 + i % 2 : i % 4));
++    if (mirror) {
++      // The physical mapping, also used by TakePhoto, remains unmodified.
++      const auto& original = device->data.at(device->Offset(0, 0));
++      for (unsigned y = 0; y < 4; ++y) for (unsigned x = 0; x < 4; ++x)
++        EXPECT_EQ(original[1 + y * 8 + x], 1 + y * 4 + x);
++    }
+     if (++frames == 3) loop.Quit();
+   });
+-  VideoCaptureDeviceDescriptor descriptor("stream test", "/fake-camera",
++  VideoCaptureDeviceDescriptor descriptor("stream test", mirror ? "/dev/video30" : "/fake-camera",
+       device->multi ? VideoCaptureApi::LINUX_V4L2_MULTI_PLANE : VideoCaptureApi::LINUX_V4L2_SINGLE_PLANE);
+   V4L2CaptureDelegate delegate(device.get(), descriptor,
+       base::SingleThreadTaskRunner::GetCurrentDefault(), 0, 0);
+@@ -184,6 +198,7 @@
+   auto device = base::MakeRefCounted<StreamDevice>(); device->multi = false; TestStream(device, false);
+ }
+ TEST(CameraStream, FixedFormatDiagnosticNeverReconfiguresOrOpensAnotherDevice) {
++  // Existing fixed-format behavior is independent of video mirroring.
+   base::test::ScopedCommandLine command;
+   command.GetProcessCommandLine()->AppendSwitchASCII("pen-camera-current-format", "/fake-camera");
+   TestStream(base::MakeRefCounted<StreamDevice>(), false);
+@@ -192,6 +207,19 @@
+   TestStream(single, true);
+   command.GetProcessCommandLine()->AppendSwitchASCII("pen-camera-current-format", "/other-camera");
+   TestStream(base::MakeRefCounted<StreamDevice>(), true, false, 4, false);
++}
++TEST(CameraStream, MirroredVideoDoesNotModifyTheRawPhotoPayload) {
++  base::test::ScopedCommandLine command;
++  command.GetProcessCommandLine()->AppendSwitchASCII("pen-camera-current-format", "/dev/video30");
++  command.GetProcessCommandLine()->AppendSwitchASCII("pen-camera-stream-mirror-x", "/dev/video30");
++  auto device = base::MakeRefCounted<StreamDevice>(); device->isp_identity = true;
++  TestStream(device, false, false, 4, true, true);
++}
++TEST(CameraStream, UnscopedMirrorSwitchDoesNotChangeVideo) {
++  base::test::ScopedCommandLine command;
++  command.GetProcessCommandLine()->AppendSwitchASCII("pen-camera-stream-mirror-x", "/fake-camera");
++  auto device = base::MakeRefCounted<StreamDevice>(); device->isp_identity = true;
++  TestStream(device, false);
+ }
+ TEST(CameraStream, RejectDequeueMetadataBeforeDereferencing) {
+   for (bool pointer : {false, true}) {
+diff --git a/media/capture/video/linux/v4l2_capture_delegate.cc b/media/capture/video/linux/v4l2_capture_delegate.cc
+--- a/media/capture/video/linux/v4l2_capture_delegate.cc
++++ b/media/capture/video/linux/v4l2_capture_delegate.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "media/capture/video/linux/v4l2_capture_delegate.h"
++#include "media/capture/video/linux/v4l2_camera_stream_orientation.h"
+ 
+ #include <fcntl.h>
+ #include <linux/version.h>
+@@ -375,6 +376,8 @@
+   client_ = std::move(client);
+   saved_format_.reset();
+   format_changed_ = false;
++  mirror_stream_x_ = false;
++  mirrored_stream_frame_.clear();
+   const auto fixed_device = base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
+       "pen-camera-current-format");
+   fixed_format_capture_ = !fixed_device.empty();
+@@ -534,6 +537,10 @@
+   capture_format_.frame_size.SetSize(image_fmt_.width, image_fmt_.height);
+   capture_format_.frame_rate = frame_rate;
+   capture_format_.pixel_format = pixel_format;
++  mirror_stream_x_ = V4L2CameraStreamMirrorAllowed(cap, capture_type_,
++      fixed_format_capture_, fixed_device,
++      base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII("pen-camera-stream-mirror-x"),
++      image_fmt_.pixelformat);
+ 
+   if (!StartStream()) {
+     RestoreFormat();
+@@ -542,6 +549,8 @@
+   LOG(INFO) << "V4L2 native capture queue=" << capture_type_ << " planes=" << memory_planes_
+             << " size=" << image_fmt_.width << "x" << image_fmt_.height
+             << " fixed_format=" << fixed_format_capture_;
++  LOG(INFO) << "V4L2 camera orientation stream_mirror_x=" << mirror_stream_x_
++            << " still_pixels=unchanged";
+ 
+   client_->OnStarted();
+ 
+@@ -567,6 +576,8 @@
+   // This is also needed for correctly changing settings later via VIDIOC_S_FMT.
+   device_fd_.reset();
+   client_.reset();
++  mirror_stream_x_ = false;
++  std::vector<uint8_t>().swap(mirrored_stream_frame_);
+ }
+ 
+ void V4L2CaptureDelegate::TakePhoto(
+@@ -1304,20 +1315,30 @@
+       // and pass it to decoder side while hardware encoding/decoding is
+       // workable on Linux.
+ 
+-      // See http://crbug.com/959919.
++      const uint8_t* stream_pixels = buffer_tracker->start();
++      size_t stream_bytes = buffer_tracker->payload_size();
++      if (mirror_stream_x_ && !V4L2MirrorNV12Stream(stream_pixels, stream_bytes,
++              capture_format_.frame_size.width(), capture_format_.frame_size.height(),
++              mirrored_stream_frame_)) {
++        client_->OnFrameDropped(VideoCaptureFrameDropReason::kV4L2InvalidNumberOfBytesInBuffer);
++      } else {
++        if (mirror_stream_x_) {
++          stream_pixels = mirrored_stream_frame_.data();
++          stream_bytes = mirrored_stream_frame_.size();
++        }
++        // See http://crbug.com/959919.
+ #if BUILDFLAG(IS_LINUX)
+-      if (use_gpu_buffer_) {
+-        v4l2_gpu_helper_->OnIncomingCapturedData(
+-            client_.get(), buffer_tracker->start(),
+-            buffer_tracker->payload_size(), capture_format_, gfx::ColorSpace(),
+-            rotation_, now, timestamp);
+-      } else
++        if (use_gpu_buffer_) {
++          v4l2_gpu_helper_->OnIncomingCapturedData(
++              client_.get(), stream_pixels, stream_bytes, capture_format_,
++              gfx::ColorSpace(), rotation_, now, timestamp);
++        } else
+ #endif  //  BUILDFLAG(IS_LINUX)
+-        client_->OnIncomingCapturedData(
+-            buffer_tracker->start(), buffer_tracker->payload_size(),
+-            capture_format_, gfx::ColorSpace(), rotation_, false /* flip_y */,
+-            now, timestamp, /*capture_begin_timestamp=*/std::nullopt,
+-            /*metadata=*/std::nullopt);
++          client_->OnIncomingCapturedData(
++              stream_pixels, stream_bytes, capture_format_, gfx::ColorSpace(),
++              rotation_, false /* flip_y */, now, timestamp,
++              /*capture_begin_timestamp=*/std::nullopt, /*metadata=*/std::nullopt);
++      }
+     }
+ 
+     if (!is_capturing_ || !client_) return;
+diff --git a/media/capture/video/linux/v4l2_capture_delegate.h b/media/capture/video/linux/v4l2_capture_delegate.h
+--- a/media/capture/video/linux/v4l2_capture_delegate.h
++++ b/media/capture/video/linux/v4l2_capture_delegate.h
+@@ -154,6 +154,8 @@
+   unsigned memory_planes_ = 1;
+   bool buffers_allocated_ = false, format_changed_ = false;
+   bool fixed_format_capture_ = false;
++  bool mirror_stream_x_ = false;
++  std::vector<uint8_t> mirrored_stream_frame_;
+   size_t mapped_bytes_ = 0;
+   std::unique_ptr<VideoCaptureDevice::Client> client_;
+   ScopedV4L2DeviceFD device_fd_;

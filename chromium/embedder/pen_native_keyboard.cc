@@ -4,6 +4,7 @@
 #include "pen_browser/pen_native_keyboard.h"
 #include "pen_browser/pen_keyboard_edit.h"
 #include "pen_browser/pen_keyboard_session.h"
+#include "pen_browser/pen_local_keyboard_view.h"
 
 #include "base/command_line.h"
 #include "base/functional/bind.h"
@@ -61,16 +62,24 @@ NativeKeyboard::NativeKeyboard(views::Widget* widget, views::Textfield* address,
   input_method_ = widget_->GetInputMethod();
   if (input_method_) input_method_->AddObserver(this);
   widget_->GetNativeWindow()->AddPreTargetHandler(this);
+  widget_->AddObserver(this);
 }
 NativeKeyboard::~NativeKeyboard() {
   Finish("cancelled", "window_destroyed");
   if (input_method_) input_method_->RemoveObserver(this);
   widget_->GetNativeWindow()->RemovePreTargetHandler(this);
+  widget_->RemoveObserver(this);
+  if (local_view_) widget_->GetContentsView()->RemoveChildViewT(local_view_.get());
 }
 void NativeKeyboard::OnFocus() {}
 void NativeKeyboard::OnBlur() {
   // The external MiniApp IME may hide the host; that is not a cancellation.
   activation_timer_.Stop();
+  if (local_open_ && local_view_) {
+    activation_contacts_.clear();
+    local_view_->CancelHeldKeys();
+    local_view_->SetTouchBlocked(false);
+  }
 }
 void NativeKeyboard::OnInputMethodDestroyed(const ui::InputMethod*) {
   Finish("cancelled", "input_method_destroyed");
@@ -78,6 +87,7 @@ void NativeKeyboard::OnInputMethodDestroyed(const ui::InputMethod*) {
 }
 void NativeKeyboard::OnCaretBoundsChanged(const ui::TextInputClient*) {
   if (!id_.empty() && !CurrentTarget()) Finish("superseded", "focus_changed");
+  if (local_open_) { ScheduleLocalRefresh(); return; }
   if (id_.empty()) TryOpen();
 }
 void NativeKeyboard::OnTextInputStateChanged(const ui::TextInputClient*) {
@@ -120,8 +130,28 @@ void NativeKeyboard::CancelTap() {
   activation_timer_.Stop();
 }
 void NativeKeyboard::OnTouchEvent(ui::TouchEvent* event) {
-  if (event->flags() & ui::EF_IS_SYNTHESIZED) return;
+  if ((event->flags() & ui::EF_IS_SYNTHESIZED) &&
+      event->type() != ui::EventType::kTouchCancelled) return;
   const int id = event->pointer_details().id;
+  if ((event->type() == ui::EventType::kTouchReleased ||
+       event->type() == ui::EventType::kTouchCancelled) && !activation_contacts_.count(id)) {
+    if (local_open_) event->StopPropagation();
+    return;  // A late terminal cannot cancel or complete a newer contact.
+  }
+  if (local_open_) {
+    if (event->type() == ui::EventType::kTouchPressed) {
+      activation_contacts_.insert(id);
+      if (activation_contacts_.size() > 1 && local_view_) local_view_->SetTouchBlocked(true);
+    } else if (event->type() == ui::EventType::kTouchReleased ||
+               event->type() == ui::EventType::kTouchCancelled) {
+      activation_contacts_.erase(id);
+      if (activation_contacts_.empty() && local_view_) local_view_->SetTouchBlocked(false);
+      if (event->type() == ui::EventType::kTouchCancelled && local_view_)
+        local_view_->CancelHeldKeys();
+    }
+    if (local_view_ && local_view_->HandleTouch(event)) event->StopPropagation();
+    return;
+  }
   if (event->type() == ui::EventType::kTouchPressed) {
     activation_contacts_.insert(id);
     if (activation_contacts_.size() == 1) Activate(event->root_location()); else CancelTap();
@@ -136,6 +166,7 @@ void NativeKeyboard::OnTouchEvent(ui::TouchEvent* event) {
   }
 }
 void NativeKeyboard::OnMouseEvent(ui::MouseEvent* event) {
+  if (local_open_) return;
   if (event->flags() & ui::EF_IS_SYNTHESIZED) return;
   if (event->type() == ui::EventType::kMousePressed) Activate(event->root_location());
   else if (event->type() == ui::EventType::kMouseReleased) CompleteTap();
@@ -150,7 +181,8 @@ void NativeKeyboard::OnFocusChangedInPage(const content::FocusedNodeDetails&) {
 }
 void NativeKeyboard::DidStartNavigation(content::NavigationHandle* navigation) {
   auto* frame = content::RenderFrameHost::FromID(frame_);
-  if (!id_.empty() && !address_target_ && !editor_target_ && !navigation->IsSameDocument() &&
+  if (!id_.empty() && !address_target_ && !editor_target_ &&
+      (!navigation->IsSameDocument() || local_handoff_) &&
       (navigation->IsInPrimaryMainFrame() ||
        (frame && navigation->GetFrameTreeNodeId() == frame->GetFrameTreeNodeId())))
     Finish("superseded", "navigation");
@@ -169,58 +201,100 @@ void NativeKeyboard::TryOpen() {
       base::TimeTicks::Now() - activated_ > base::Milliseconds(1500)) return;
   auto* client = input_method_->GetTextInputClient();
   if (!Editable(client)) return;
-  gfx::Range range;
-  std::u16string text;
-  if (!client->GetTextRange(&range) || !range.IsValid() || range.GetMin() != 0 ||
-      range.length() > 32768 || !client->GetTextFromRange(range, &text)) return;
+  const auto backend = base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII("pen-keyboard-backend");
+  if (!backend.empty() && backend != "local" && backend != "system") return;
+  const bool local = backend != "system";
   auto* frame = web_contents()->GetFocusedFrame();
   address_target_ = client == static_cast<ui::TextInputClient*>(address_.get());
   editor_target_ = client == editor_.get();
   if (address_target_ && !address_->GetBoundsInScreen().Contains(activation_point_)) return;
   if (web_input_blocked_ && !address_target_ && !editor_target_) return;
   if (!address_target_ && !editor_target_ && (!frame || !frame->IsRenderFrameLive())) return;
-  int maximum = -1;
   web_node_id_ = 0;
   if (!address_target_ && !editor_target_) {
     auto constraint = content::GetPenTextInputConstraint(web_contents());
     if (!constraint || constraint->frame != frame->GetGlobalId()) return;
     web_node_id_ = constraint->node_id;
-    maximum = constraint->max_length;
   }
   target_ = client->AsWeakPtr();
   frame_ = address_target_ || editor_target_ ? content::GlobalRenderFrameHostId() : frame->GetGlobalId();
   consumed_activation_ = activation_;
   id_ = base::Uuid::GenerateRandomV4().AsLowercaseString();
+  const bool latin = address_target_ || client->GetTextInputType() == ui::TEXT_INPUT_TYPE_URL ||
+      client->GetTextInputType() == ui::TEXT_INPUT_TYPE_EMAIL;
+  if (local) {
+    // These handles belong to the covered editor, not the keyboard preview.
+    if (address_target_ || editor_target_)
+      static_cast<views::Textfield*>(client)->DestroyTouchSelection();
+    OpenLocal(latin, Numeric(client));
+    return;
+  }
+  OpenSystem();
+}
+void NativeKeyboard::OpenSystem() {
+  if (id_.empty() || !system_id_.empty()) return;
+  if (!CurrentTarget()) { Finish("superseded", "focus_changed"); return; }
+  if (local_handoff_ && !LocalSnapshotCurrent()) {
+    Finish("superseded", "local_snapshot_changed"); return;
+  }
+  std::u16string text;
+  gfx::Range selection;
+  if (!ReadText(&text)) {
+    if (local_handoff_) ResumeLocal();
+    else Finish("failed", "surrounding_text_unavailable");
+    return;
+  }
+  auto* client = target_.get();
+  if (!client->GetEditableSelectionRange(&selection)) selection = gfx::Range::InvalidRange();
+  // The official editor starts with the visible pending value and original
+  // UTF-16 selection, including raw preedit. Only clear verification uses the
+  // separate composition-free baseline; suspension must not edit the client.
+  system_text_ = text;
+  if (local_handoff_ && local_handoff_->composition.IsValid()) {
+    const auto& composition = local_handoff_->composition;
+    system_text_.erase(composition.GetMin(), composition.length());
+  }
+  system_id_ = base::Uuid::GenerateRandomV4().AsLowercaseString();
   queue_ = KeyboardQueue();
+  projector_ = KeyboardTextProjector();
   rejected_session_logged_ = false;
   opening_ = true;
   expires_ = base::TimeTicks::Now() + base::Seconds(120);
+  int maximum = -1;
+  if (!address_target_ && !editor_target_) {
+    auto constraint = content::GetPenTextInputConstraint(web_contents());
+    if (!constraint || constraint->frame != frame_ || constraint->node_id != web_node_id_) {
+      Finish("superseded", "focus_changed"); return;
+    }
+    maximum = constraint->max_length;
+  }
+  const bool latin = address_target_ || client->GetTextInputType() == ui::TEXT_INPUT_TYPE_URL ||
+      client->GetTextInputType() == ui::TEXT_INPUT_TYPE_EMAIL;
   base::DictValue request;
-  request.Set("id", id_);
+  request.Set("id", system_id_);
   request.Set("session", session_);
   const std::string kind = editor_target_ ? editor_kind_ : address_target_ ? "address" : "web_input";
   request.Set("kind", kind);
   request.Set("text", base::UTF16ToUTF8(text));
-  gfx::Range selection;
-  if (client->GetEditableSelectionRange(&selection) && selection.IsValid() &&
+  if (selection.IsValid() &&
       KeyboardUtf16Boundary(text, selection.start()) && KeyboardUtf16Boundary(text, selection.end())) {
     request.Set("selectionStart", static_cast<int>(selection.start()));
     request.Set("selectionEnd", static_cast<int>(selection.end()));
     request.Set("selectionUnit", "utf16");
   }
   request.Set("placeholder", "");
-  bool latin = address_target_ || client->GetTextInputType() == ui::TEXT_INPUT_TYPE_URL ||
-      client->GetTextInputType() == ui::TEXT_INPUT_TYPE_EMAIL;
   request.Set("inputType", Numeric(client) ? "Number" : (latin ? "EnUSPreferred" : "ZhCNPreferred"));
   request.Set("maxlength", KeyboardMaximumHint(maximum, text.size()));
   if (!address_target_ && !editor_target_) request.Set("htmlMaxlength", maximum);
   request.Set("multiLinesEditVisible", client->GetTextInputType() == ui::TEXT_INPUT_TYPE_TEXT_AREA ||
       client->GetTextInputType() == ui::TEXT_INPUT_TYPE_CONTENT_EDITABLE);
   request.Set("confirmButtonDisabledOnTextEmpty", false);
-  LOG(WARNING) << "Pen keyboard request id=" << id_ << " kind=" << kind;
+  LOG(WARNING) << "Pen keyboard request id=" << system_id_ << " kind=" << kind;
+  // Bound publish latency too, not just the time after Open's reply.
+  poll_timer_.Start(FROM_HERE, base::Milliseconds(50), this, &NativeKeyboard::Poll);
   io_->PostTaskAndReplyWithResult(FROM_HERE,
-      base::BindOnce(&KeyboardMailbox::Open, mailbox_, id_, Json(request)),
-      base::BindOnce(&NativeKeyboard::OnOpened, weak_factory_.GetWeakPtr(), id_));
+      base::BindOnce(&KeyboardMailbox::Open, mailbox_, system_id_, Json(request)),
+      base::BindOnce(&NativeKeyboard::OnOpened, weak_factory_.GetWeakPtr(), system_id_));
 }
 bool NativeKeyboard::CurrentTarget() const {
   if (!target_ || !input_method_ || input_method_->GetTextInputClient() != target_.get() ||
@@ -238,47 +312,100 @@ bool NativeKeyboard::ReadText(std::u16string* text) const {
       range.GetMin() == 0 && range.length() <= 32768 && target_->GetTextFromRange(range, text);
 }
 void NativeKeyboard::OnOpened(std::string id, bool successful) {
-  if (id != id_) return;
+  if (id != system_id_ || system_id_.empty()) return;
   opening_ = false;
-  if (!successful) { Finish("failed", "request_publish_failed"); return; }
-  poll_timer_.Start(FROM_HERE, base::Milliseconds(50), this, &NativeKeyboard::Poll);
+  if (!CurrentTarget()) { Finish("superseded", "focus_changed"); return; }
+  if (local_handoff_ && !queue_.terminal() && !LocalSnapshotCurrent()) {
+    Finish("superseded", "local_snapshot_changed"); return;
+  }
+  if (!successful) { EndSystem("failed", "request_publish_failed", true); return; }
   Poll();
 }
 void NativeKeyboard::Poll() {
-  if (id_.empty()) return;
+  if (system_id_.empty()) return;
   if (!CurrentTarget()) { Finish("superseded", "focus_changed"); return; }
-  if (base::TimeTicks::Now() >= expires_) { Finish("expired", "timeout"); return; }
+  if (local_handoff_ && !queue_.terminal() && !LocalSnapshotCurrent()) {
+    Finish("superseded", "local_snapshot_changed"); return;
+  }
+  if (base::TimeTicks::Now() >= expires_) {
+    if (queue_.terminal()) Finish("expired", "timeout");
+    else EndSystem("expired", "timeout", true);
+    return;
+  }
   if (opening_ || poll_inflight_ || queue_.terminal()) return;
   poll_inflight_ = true;
-  io_->PostTaskAndReplyWithResult(FROM_HERE, base::BindOnce(&KeyboardMailbox::Poll, mailbox_, id_),
-      base::BindOnce(&NativeKeyboard::OnReply, weak_factory_.GetWeakPtr(), id_));
+  io_->PostTaskAndReplyWithResult(FROM_HERE, base::BindOnce(&KeyboardMailbox::Poll, mailbox_, system_id_),
+      base::BindOnce(&NativeKeyboard::OnReply, weak_factory_.GetWeakPtr(), system_id_));
 }
 void NativeKeyboard::OnReply(std::string id, KeyboardMailbox::Reply reply) {
-  if (id != id_) return;
+  if (id != system_id_ || system_id_.empty()) return;
   poll_inflight_ = false;
+  if (!CurrentTarget()) { Finish("superseded", "focus_changed"); return; }
+  if (local_handoff_ && !queue_.terminal() && !LocalSnapshotCurrent()) {
+    Finish("superseded", "local_snapshot_changed"); return;
+  }
+  if (base::TimeTicks::Now() >= expires_) {
+    if (queue_.terminal()) Finish("expired", "timeout");
+    else EndSystem("expired", "timeout", true);
+    return;
+  }
+  if (queue_.terminal()) return;
   if (reply.kind == KeyboardMailbox::Reply::kNone) return;
   if (reply.kind == KeyboardMailbox::Reply::kError) {
-    Finish("failed", "response_read_failed"); return;
+    EndSystem("failed", "response_read_failed", true); return;
   }
   auto payload = base::JSONReader::ReadDict(reply.payload, base::JSON_PARSE_RFC);
   const std::string* supplied_session = payload ? payload->FindString("session") : nullptr;
   if (!supplied_session || !KeyboardReplySessionMatches(session_, *supplied_session)) {
-    if (!rejected_session_logged_) LOG(WARNING) << "Pen keyboard rejected stale response id=" << id_;
+    if (!rejected_session_logged_) LOG(WARNING) << "Pen keyboard rejected stale response id=" << system_id_;
     rejected_session_logged_ = true;
     return;
   }
   if (reply.kind == KeyboardMailbox::Reply::kCancel) {
-    Finish("cancelled", "user_cancelled"); return;
+    EndSystem("cancelled", "user_cancelled", true); return;
   }
   const std::string* text = payload ? payload->FindString("text") : nullptr;
   int sequence = payload ? payload->FindInt("sequence").value_or(-1) : -1;
   if (!text || sequence < 0 || text->size() > 65536 || !base::IsStringUTF8(*text)) {
-    Finish("failed", "invalid_response"); return;
+    EndSystem("failed", "invalid_response", true); return;
   }
-  if (queue_.Offer(sequence, *text, reply.kind == KeyboardMailbox::Reply::kConfirm)) ApplyNext();
+  // Handoff updates are speculative system-editor state, not native edits.
+  // Keep the legacy diagnostic system-only incremental path unchanged.
+  // A terminal always carries its own text, even empty/older-sequence text.
+  const bool terminal = reply.kind == KeyboardMailbox::Reply::kConfirm;
+  if (queue_.Offer(sequence, *text, terminal) && (terminal || !local_handoff_)) ApplyNext();
 }
 void NativeKeyboard::ApplyNext() {
-  if (applying_ || id_.empty()) return;
+  if (applying_ || system_id_.empty() || (local_handoff_ && !queue_.terminal())) return;
+  if (!CurrentTarget()) { Finish("superseded", "focus_changed"); return; }
+  if (local_handoff_ && local_composing_) {
+    if (!LocalSnapshotCurrent()) {
+      Finish("superseded", "local_snapshot_changed"); return;
+    }
+    auto owner = weak_factory_.GetWeakPtr(); const auto request = system_id_;
+    local_composing_ = false;
+    system_clearing_composition_ = true;
+    verify_deadline_ = base::TimeTicks::Now() + base::Milliseconds(1500);
+    target_->ClearCompositionText();
+    if (!owner || owner->system_id_ != request) return;
+    // Web IME cancellation is asynchronous; range math must use the settled
+    // committed value, not the old surrounding text containing raw preedit.
+    verify_timer_.Start(FROM_HERE, base::Milliseconds(25), this, &NativeKeyboard::ApplyNext);
+    return;
+  }
+  if (system_clearing_composition_) {
+    std::u16string current;
+    if (!ReadText(&current) || current != system_text_ || target_->HasCompositionText()) {
+      if (base::TimeTicks::Now() >= verify_deadline_) Finish("failed", "composition_not_cleared");
+      return;
+    }
+    system_clearing_composition_ = false;
+    verify_timer_.Stop();
+  } else if (local_handoff_) {
+    if (!LocalSnapshotCurrent()) {
+      Finish("superseded", "local_snapshot_changed"); return;
+    }
+  }
   auto next = queue_.Take();
   if (!next) return;
   std::u16string current;
@@ -305,9 +432,9 @@ void NativeKeyboard::ApplyNext() {
   verify_deadline_ = base::TimeTicks::Now() + base::Milliseconds(1500);
   verified_since_ = base::TimeTicks();
   const auto owner = weak_factory_.GetWeakPtr();
-  const std::string request = id_;
+  const std::string request = system_id_;
   const auto result = ApplyKeyboardEdit(edit, current != expected_,
-      [owner, request] { return owner && owner->id_ == request && owner->CurrentTarget(); },
+      [owner, request] { return owner && owner->system_id_ == request && owner->CurrentTarget(); },
       [owner](size_t start, size_t end) {
         return owner->target_->SetEditableSelectionRange(gfx::Range(start, end));
       },
@@ -315,7 +442,7 @@ void NativeKeyboard::ApplyNext() {
         if (text.empty()) owner->target_->ExtendSelectionAndDelete(0, 0);
         else owner->target_->InsertText(text, ui::TextInputClient::InsertTextCursorBehavior::kMoveCursorAfterText);
       });
-  if (!owner || owner->id_ != request) return;
+  if (!owner || owner->system_id_ != request) return;
   if (result == KeyboardApplyResult::kSuperseded) {
     Finish("superseded", "focus_changed_during_edit"); return;
   }
@@ -335,7 +462,7 @@ void NativeKeyboard::Verify() {
   }
   if (verified_since_.is_null()) verified_since_ = base::TimeTicks::Now();
   if (base::TimeTicks::Now() - verified_since_ < base::Milliseconds(50)) return;
-  LOG(INFO) << "Pen keyboard verified id=" << id_ << " sequence=" << applying_->sequence
+  LOG(INFO) << "Pen keyboard verified id=" << system_id_ << " sequence=" << applying_->sequence
             << " terminal=" << applying_->terminal << " units=" << observed.size();
   bool terminal = applying_->terminal;
   projector_.Commit(base::UTF8ToUTF16(applying_->text), applying_maximum_, expected_);
@@ -343,17 +470,20 @@ void NativeKeyboard::Verify() {
   verify_timer_.Stop();
   if (terminal) {
     bool address = address_target_;
+    const auto owner = weak_factory_.GetWeakPtr();
+    auto address_callback = address_confirm_;
     auto editor_callback = editor_target_ ? editor_confirm_ : base::RepeatingCallback<void(std::u16string)>();
     Finish("confirmed", limited_ ? "native_limit_verified" : "native_value_verified");
-    if (address && address_confirm_) address_confirm_.Run(std::move(observed));
+    if (!owner) return;
+    if (address && address_callback) address_callback.Run(std::move(observed));
     else if (editor_callback) editor_callback.Run(std::move(observed));
   } else ApplyNext();
 }
-void NativeKeyboard::Finish(const char* status, const char* detail) {
-  if (id_.empty()) return;
-  LOG(WARNING) << "Pen keyboard completion id=" << id_ << " status=" << status << " reason=" << detail;
+void NativeKeyboard::EndSystem(const char* status, const char* detail, bool resume_local) {
+  if (system_id_.empty()) return;
+  LOG(WARNING) << "Pen keyboard completion id=" << system_id_ << " status=" << status << " reason=" << detail;
   base::DictValue completion;
-  completion.Set("id", id_);
+  completion.Set("id", system_id_);
   completion.Set("session", session_);
   completion.Set("status", status);
   completion.Set("detail", detail);
@@ -363,17 +493,31 @@ void NativeKeyboard::Finish(const char* status, const char* detail) {
           base::PlatformThread::Sleep(base::Milliseconds(delay_ms));
         }))
       LOG(ERROR) << "Pen keyboard completion publish failed id=" << id;
-  }, mailbox_, id_, Json(completion)));
-  id_.clear();
-  target_.reset();
+  }, mailbox_, system_id_, Json(completion)));
+  // Retire ownership before any view/IME callback can re-enter the controller.
+  system_id_.clear();
   applying_.reset();
-  web_node_id_ = 0;
   limited_ = false;
+  system_text_.clear();
+  system_clearing_composition_ = false;
   projector_ = KeyboardTextProjector();
   queue_ = KeyboardQueue();
   poll_inflight_ = opening_ = false;
   poll_timer_.Stop();
   verify_timer_.Stop();
   activation_timer_.Stop();
+  if (resume_local) {
+    if (local_handoff_) ResumeLocal();
+    else Finish(status, detail);
+  }
+}
+void NativeKeyboard::Finish(const char* status, const char* detail) {
+  if (id_.empty()) return;
+  CancelTap();
+  if (!system_id_.empty()) EndSystem(status, detail, false);
+  if (local_open_ || local_handoff_) { CloseLocal(status, detail); return; }
+  id_.clear();
+  target_.reset();
+  web_node_id_ = 0;
 }
 }  // namespace pen

@@ -13,6 +13,11 @@ as scalar metadata, so legacy and current log encoders retain their information.
 No RTP retransmission history, log event count, encoder or packet transport
 is disabled or reduced. Header snapshots are not serialized as wire packets.
 
+`0002` removes the fake video-codec factories and their test-codec dependency
+from `rtc_internal_video_codecs` only for `pen_production_embedder`. Actual
+internal decoder/encoder factories and codec support remain unchanged.
+Diagnostic targets retain their original fake factories.
+
 From a clean checkout of that exact dependency revision, apply `series` in
 order with `git -C <chromium>/third_party/webrtc apply <absolute-patch-path>`.
 Then run `python3 chromium/verify_source.py <chromium>` from this project.

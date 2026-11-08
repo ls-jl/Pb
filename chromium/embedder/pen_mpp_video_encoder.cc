@@ -37,7 +37,7 @@ struct Library {
     PEN_API(abi_version) PEN_API(create) PEN_API(capacity) PEN_API(encode)
     PEN_API(rates) PEN_API(error) PEN_API(destroy)
 #undef PEN_API
-    return abi_version()==1;
+    return abi_version()==2;
   }
 };
 base::FilePath LibraryPath() {
@@ -121,8 +121,10 @@ class PenMppVideoEncoder::Worker {
     if (result.error.empty()) result.bytes.assign(encoded_.begin(),encoded_.begin()+result.output.bytes);
     return result;
   }
-  bool Rates(uint32_t bitrate,uint32_t peak,uint32_t fps) {
-    return encoder_ && library_.rates(encoder_.get(),bitrate,peak,fps)==PEN_ENCODE_OK;
+  bool Rates(PenEncodeConfig next) {
+    if (!encoder_ || library_.rates(encoder_.get(),&next)!=PEN_ENCODE_OK) return false;
+    config_=next;
+    return true;
   }
  private:
   base::FilePath path_;
@@ -199,6 +201,7 @@ EncoderStatus PenMppVideoEncoder::Initialize(const Config& config,Client* client
 void PenMppVideoEncoder::Initialized(Initialization result) {
   if (failed_) return;
   if (!result.error.empty() || result.capacity<256*1024 || result.capacity>4*1024*1024) { Fail("initialize"); return; }
+  if (initializing_config_) { config_=std::move(*initializing_config_); initializing_config_.reset(); }
   buffers_.clear(); capacity_=result.capacity; ready_=true;
   if (pending_rates_) {
     Config latest=std::move(*pending_rates_); pending_rates_.reset();
@@ -234,7 +237,7 @@ void PenMppVideoEncoder::UseOutputBitstreamBuffer(BitstreamBuffer buffer) {
   buffers_.push_back({buffer.id(),std::move(mapping)}); Pump();
 }
 void PenMppVideoEncoder::Pump() {
-  if (failed_ || !ready_ || busy_) return;
+  if (failed_ || !ready_ || busy_ || controls_) return;
   if (requests_.empty()) { MaybeFlush(); return; }
   if (buffers_.empty()) return;
   auto request=std::move(requests_.front()); requests_.pop_front();
@@ -266,7 +269,7 @@ void PenMppVideoEncoder::Encoded(Result result) {
 void PenMppVideoEncoder::RequestEncodingParametersChange(const Bitrate& rate,uint32_t fps,const std::optional<gfx::Size>& size) {
   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
   if (failed_) return;
-  Config next=config_; next.bitrate=rate; next.framerate=fps;
+  Config next=initializing_config_.value_or(config_); next.bitrate=rate; next.framerate=fps;
   if (size) next.input_visible_size=*size;
   auto native=NativeConfig(next);
   if (flush_ || !native || rate.mode()!=config_.bitrate.mode()) {
@@ -280,13 +283,13 @@ void PenMppVideoEncoder::RequestEncodingParametersChange(const Bitrate& rate,uin
     // Initialize() is asynchronous but has already accepted this session.
     // Coalesce rate-only updates until its worker reply; never re-create the
     // encoder or enqueue an unbounded control list before it exists.
-    if (size && *size!=config_.input_visible_size) { Fail("resize-in-flight"); return; }
+    if (size && *size!=initializing_config_.value_or(config_).input_visible_size) { Fail("resize-in-flight"); return; }
     pending_rates_=next;
     return;
   }
   if (size && *size!=config_.input_visible_size) {
     if (busy_ || controls_ || !requests_.empty()) { Fail("resize-in-flight"); return; }
-    config_=next; ready_=false;
+    initializing_config_=next; ready_=false;
     worker_.AsyncCall(&Worker::Initialize).WithArgs(*native)
         .Then(base::BindOnce(&PenMppVideoEncoder::Initialized,weak_.GetWeakPtr()));
   } else {
@@ -294,16 +297,27 @@ void PenMppVideoEncoder::RequestEncodingParametersChange(const Bitrate& rate,uin
   }
 }
 void PenMppVideoEncoder::ApplyRates(const Config& next) {
-  config_=next;
+  if (controls_) { pending_rates_=next; return; }
+  auto native=NativeConfig(next);
+  if (!native) { Fail("rate-config"); return; }
+  applying_rates_=next;
   ++controls_;
-  worker_.AsyncCall(&Worker::Rates).WithArgs(next.bitrate.target_bps(),next.bitrate.peak_bps(),next.framerate)
+  worker_.AsyncCall(&Worker::Rates).WithArgs(*native)
       .Then(base::BindOnce(&PenMppVideoEncoder::RateChanged,weak_.GetWeakPtr()));
 }
 void PenMppVideoEncoder::RateChanged(bool success) {
   if (failed_) return;
   CHECK(controls_); --controls_;
   if (!success) { Fail("rate-change"); return; }
+  CHECK(applying_rates_);
+  config_=std::move(*applying_rates_); applying_rates_.reset();
+  if (pending_rates_) {
+    Config latest=std::move(*pending_rates_); pending_rates_.reset();
+    ApplyRates(latest);
+  }
+  auto self=weak_.GetWeakPtr();
   MaybeFlush();
+  if (self) Pump();
 }
 void PenMppVideoEncoder::Flush(FlushCallback callback) {
   if (failed_ || !client_ || flush_) { std::move(callback).Run(false); return; }
@@ -321,6 +335,7 @@ void PenMppVideoEncoder::Fail(const char* reason) {
   LOG(ERROR)<<"PenMppVideoEncoder failed stage="<<reason;
   failed_=true; CancelWorkerAccess(); weak_.InvalidateWeakPtrs(); worker_.Reset();
   pending_rates_.reset();
+  applying_rates_.reset(); initializing_config_.reset();
   requests_.clear(); buffers_.clear();
   auto callback=std::move(flush_);
   if (client_) client_->NotifyErrorStatus({EncoderStatus::Codes::kEncoderFailedEncode,reason});

@@ -1,0 +1,491 @@
+// Copyright 2026 The Chromium Authors
+// Use of this source code is governed by a BSD-style license in LICENSE.
+#include "pen_browser/pen_local_keyboard_preview.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <utility>
+#include "pen_browser/pen_local_keyboard_view.h"
+#include "pen_browser/pen_local_keyboard_theme.h"
+#include "base/functional/bind.h"
+#include "base/logging.h"
+#include "ui/accessibility/ax_enums.mojom.h"
+#include "ui/base/metadata/metadata_impl_macros.h"
+#include "ui/gfx/canvas.h"
+#include "ui/gfx/font_list.h"
+#include "ui/gfx/render_text.h"
+#include "ui/views/accessibility/view_accessibility.h"
+#include "ui/views/background.h"
+#include "ui/compositor/layer.h"
+
+namespace pen {
+namespace {
+constexpr std::array<const char*, 5> kCommands = {
+    "select_all", "copy", "cut", "paste", "undo"};
+constexpr std::array<const char16_t*, 5> kEnglish = {
+    u"All", u"Copy", u"Cut", u"Paste", u"Undo"};
+constexpr std::array<const char16_t*, 5> kChinese = {
+    u"\u5168\u9009", u"\u590d\u5236", u"\u526a\u5207", u"\u7c98\u8d34", u"\u64a4\u9500"};
+SkColor CursorColor(bool dark) { return dark ? 0xff81c995 : 0xff188038; }
+bool Near(gfx::Point a, gfx::Point b, int radius) {
+  return std::abs(a.x() - b.x()) <= radius && std::abs(a.y() - b.y()) <= radius;
+}
+}  // namespace
+
+class LocalKeyboardMagnifier final : public views::View {
+  METADATA_HEADER(LocalKeyboardMagnifier, views::View)
+ public:
+  explicit LocalKeyboardMagnifier(base::RepeatingCallback<void(gfx::Canvas*)> paint)
+      : paint_(std::move(paint)) {
+    SetFocusBehavior(FocusBehavior::NEVER);
+    SetCanProcessEventsWithinSubtree(false);
+    SetPaintToLayer();
+    layer()->SetFillsBoundsOpaquely(false);
+    SetVisible(false);
+  }
+  ~LocalKeyboardMagnifier() override = default;
+  base::WeakPtr<LocalKeyboardMagnifier> GetWeakPtr() { return weak_factory_.GetWeakPtr(); }
+ protected:
+  void OnPaint(gfx::Canvas* canvas) override { paint_.Run(canvas); }
+ private:
+  base::RepeatingCallback<void(gfx::Canvas*)> paint_;
+  base::WeakPtrFactory<LocalKeyboardMagnifier> weak_factory_{this};
+};
+BEGIN_METADATA(LocalKeyboardMagnifier)
+END_METADATA
+
+LocalKeyboardPreview::LocalKeyboardPreview(
+    base::RepeatingCallback<void(gfx::Range)> select,
+    base::RepeatingCallback<void(std::string)> action)
+    : select_(std::move(select)), action_(std::move(action)),
+      text_(gfx::RenderText::CreateRenderText()) {
+  trace_ = std::getenv("CHROMIUM_CAPTURE_SOCKET") != nullptr;
+  SetFocusBehavior(FocusBehavior::NEVER);
+  text_->SetFontList(gfx::FontList("sans-serif, 18px"));
+  text_->SetMultiline(true);
+  text_->SetWordWrapBehavior(gfx::WRAP_LONG_WORDS);
+  text_->SetVerticalAlignment(gfx::ALIGN_TOP);
+  text_->SetCursorEnabled(true);
+  text_->set_focused(true);
+  text_->set_clip_to_display_rect(true);
+  GetViewAccessibility().SetRole(ax::mojom::Role::kStaticText);
+}
+LocalKeyboardPreview::~LocalKeyboardPreview() {
+  if (magnifier_view_) magnifier_view_->SetVisible(false);
+}
+
+void LocalKeyboardPreview::Update(const LocalKeyboardState& state) {
+  const bool theme_changed = !styled_ || state.dark != dark_;
+  const bool language_changed = !styled_ || state.english_ui != english_;
+  const bool content_changed = state.text != text_->text() || state.password != password_;
+  if ((!selecting_ && state.text != text_->text()) || state.password != password_)
+    CancelInteraction();
+  dark_ = state.dark; english_ = state.english_ui; password_ = state.password;
+  busy_ = state.busy; can_paste_ = state.can_paste; can_undo_ = state.can_undo;
+  if (content_changed) text_->SetText(state.text);
+  text_->SetObscured(password_);
+  text_->SetObscuredRevealIndex(std::nullopt);
+  const auto palette = LocalKeyboardPalette(dark_);
+  text_->SetColor(palette.foreground);
+  text_->set_selection_color(palette.selection_foreground);
+  text_->set_selection_background_focused_color(palette.selection_background);
+  if (language_changed)
+    GetViewAccessibility().SetName(english_ ? u"Text preview" : u"\u6587\u672c\u9884\u89c8");
+  auto range = state.selection.IsValid() && state.selection.GetMax() <= state.text.size()
+      ? state.selection : gfx::Range(state.text.size());
+  if (!text_->IsValidCursorIndex(range.start()) || !text_->IsValidCursorIndex(range.end()))
+    range = gfx::Range(state.text.size());
+  native_selection_ = range;
+  if (pending_selection_) {
+    if (range == *pending_selection_) {
+      pending_selection_.reset(); selection_timer_.Stop();
+    } else range = *pending_selection_;
+  }
+  if (range != text_->selection()) text_->SelectRange(range);
+  if (range.is_empty()) { handles_ = false; menu_ = false; }
+  if (theme_changed) SetBackground(views::CreateRoundedRectBackground(palette.surface, 8));
+  styled_ = true;
+  UpdateBlink();
+  SyncMagnifier();
+  SchedulePaint();
+}
+
+void LocalKeyboardPreview::CancelInteraction() {
+  const bool redraw = drag_ != Drag::kNone || menu_ || magnifier_ || pending_selection_;
+  hold_timer_.Stop();
+  selection_timer_.Stop();
+  if (pending_selection_) ReconcileSelection();
+  drag_ = Drag::kNone; pressed_menu_ = -1;
+  menu_ = magnifier_ = false;
+  tap_ready_ = false;
+  SyncMagnifier();
+  if (redraw) SchedulePaint();
+}
+void LocalKeyboardPreview::SetInteractionBlocked(bool blocked) {
+  blocked_ = blocked;
+  if (blocked) CancelInteraction();
+  UpdateBlink();
+}
+void LocalKeyboardPreview::VisibilityChanged(views::View*, bool visible) {
+  if (!visible) { CancelInteraction(); handles_ = false; }
+  UpdateBlink();
+}
+void LocalKeyboardPreview::UpdateBlink() {
+  if (!IsDrawn() || blocked_ || !text_->selection().is_empty()) {
+    blink_timer_.Stop(); return;
+  }
+  caret_visible_ = true;
+  if (!blink_timer_.IsRunning())
+    blink_timer_.Start(FROM_HERE, base::Milliseconds(500), this, &LocalKeyboardPreview::Blink);
+}
+void LocalKeyboardPreview::Blink() {
+  if (magnifier_) return;
+  caret_visible_ = !caret_visible_;
+  SchedulePaintInRect(text_->GetUpdatedCursorBounds());
+}
+void LocalKeyboardPreview::UpdateDisplayRect() {
+  auto bounds = GetLocalBounds();
+  bounds.Inset(6);
+  if (bounds != text_->display_rect()) text_->SetDisplayRect(bounds);
+}
+void LocalKeyboardPreview::OnBoundsChanged(const gfx::Rect&) {
+  CancelInteraction(); UpdateDisplayRect();
+}
+gfx::Rect LocalKeyboardPreview::Caret(size_t index) {
+  const auto selection = text_->selection();
+  const auto model = index == selection.end() ? text_->selection_model() :
+      gfx::SelectionModel(index, index == selection.GetMin() ? gfx::CURSOR_FORWARD : gfx::CURSOR_BACKWARD);
+  auto bounds = text_->GetCursorBounds(model, true);
+  bounds.set_width(2);
+  return bounds;
+}
+gfx::Point LocalKeyboardPreview::Handle(size_t index) {
+  auto bounds = Caret(index);
+  return gfx::Point(std::clamp(bounds.x(), 7, std::max(7, width() - 7)),
+      std::clamp(bounds.bottom() + 8, 7, std::max(7, height() - 7)));
+}
+bool LocalKeyboardPreview::VisibleHandle(size_t index) {
+  return Caret(index).Intersects(text_->display_rect());
+}
+void LocalKeyboardPreview::DrawHandle(gfx::Canvas* canvas, size_t index) {
+  if (!VisibleHandle(index)) return;
+  const auto caret = Caret(index);
+  const auto handle = Handle(index);
+  cc::PaintFlags flags;
+  flags.setAntiAlias(true); flags.setColor(CursorColor(dark_));
+  canvas->DrawLine(gfx::Point(caret.x(), caret.y()), handle, flags);
+  canvas->DrawCircle(handle, 6, flags);
+}
+void LocalKeyboardPreview::OnPaint(gfx::Canvas* canvas) {
+  views::View::OnPaint(canvas);
+  UpdateDisplayRect();
+  // Keep RenderText's cursor enabled for its correct pan-to-caret calculation,
+  // but paint the visible cursor ourselves in the keyboard's green token.
+  const auto caret = text_->GetUpdatedCursorBounds();
+  text_->Draw(canvas, false);
+  if (text_->selection().is_empty() && (caret_visible_ || magnifier_)) {
+    auto line = caret; line.set_width(2);
+    canvas->FillRect(line, CursorColor(dark_));
+  }
+  if (handles_ && !text_->selection().is_empty()) {
+    DrawHandle(canvas, text_->selection().start());
+    DrawHandle(canvas, text_->selection().end());
+  }
+  if (menu_) DrawMenu(canvas);
+}
+
+bool LocalKeyboardPreview::InSelection(gfx::Point point) {
+  if (text_->selection().is_empty()) return false;
+  for (auto bounds : text_->GetSubstringBounds(text_->selection())) {
+    bounds.Outset(3);
+    if (bounds.Contains(point)) return true;
+  }
+  return false;
+}
+void LocalKeyboardPreview::Begin(gfx::Point point) {
+  if (blocked_ || busy_) return;
+  hold_timer_.Stop();
+  tap_ready_ = true;
+  down_ = point_ = point; magnifier_ = false;
+  scroll_origin_ = text_->GetUpdatedDisplayOffset();
+  SyncMagnifier();
+  if (menu_) {
+    pressed_menu_ = MenuHit(point);
+    if (pressed_menu_ >= 0) { drag_ = Drag::kMenu; SchedulePaint(); return; }
+    menu_ = false;
+  }
+  if (handles_ && !text_->selection().is_empty()) {
+    const auto range = text_->selection();
+    const bool start = VisibleHandle(range.start()) && Near(Handle(range.start()), point, 18);
+    const bool end = VisibleHandle(range.end()) && Near(Handle(range.end()), point, 18);
+    if (start || end) {
+      // The opposite endpoint stays fixed even when the dragged end crosses it.
+      const bool first = start && (!end ||
+          std::abs(point.x() - Handle(range.start()).x()) <=
+          std::abs(point.x() - Handle(range.end()).x()));
+      drag_ = first ? Drag::kStart : Drag::kEnd;
+      anchor_ = first ? range.end() : range.start();
+      return;
+    }
+  }
+  drag_ = Drag::kPending;
+  hold_timer_.Start(FROM_HERE, base::Milliseconds(450),
+      base::BindOnce(&LocalKeyboardPreview::Hold, weak_factory_.GetWeakPtr()));
+}
+void LocalKeyboardPreview::Hold() {
+  if (blocked_ || busy_ || drag_ != Drag::kPending) return;
+  tap_ready_ = false;
+  if (InSelection(down_)) {
+    drag_ = Drag::kCancelled; menu_ = true; SchedulePaint(); return;
+  }
+  drag_ = Drag::kCaret;
+  handles_ = false; magnifier_ = true;
+  Point(point_);
+}
+void LocalKeyboardPreview::Move(gfx::Point point) {
+  if (blocked_ || busy_) { CancelInteraction(); return; }
+  point_ = point;
+  if (drag_ == Drag::kScroll) { Scroll(point); return; }
+  if (drag_ == Drag::kPending || drag_ == Drag::kMenu || drag_ == Drag::kCancelled) {
+    if (!Near(point, down_, 8)) {
+      if (drag_ != Drag::kMenu &&
+          text_->GetStringSize().height() > text_->display_rect().height()) {
+        hold_timer_.Stop(); drag_ = Drag::kScroll;
+        tap_ready_ = false; handles_ = menu_ = false;
+        Scroll(point); return;
+      }
+      hold_timer_.Stop(); drag_ = Drag::kCancelled; pressed_menu_ = -1; SchedulePaint();
+      tap_ready_ = false;
+    }
+    return;
+  }
+  if (drag_ != Drag::kCaret && drag_ != Drag::kStart && drag_ != Drag::kEnd) return;
+  magnifier_ = true;
+  // A dragged handle sits below the baseline; don't move the hit-test onto a
+  // different line merely because the finger is holding its circular grip.
+  if (drag_ == Drag::kStart || drag_ == Drag::kEnd) point.Offset(0, -8);
+  const auto viewport = text_->display_rect();
+  if (point.y() < viewport.y() || point.y() >= viewport.bottom()) {
+    auto offset = text_->GetUpdatedDisplayOffset();
+    offset.Add(gfx::Vector2d(0, point.y() < viewport.y() ? 18 : -18));
+    text_->SetDisplayOffset(offset);
+  }
+  const auto hit = text_->FindCursorPosition(point);
+  handles_ = drag_ != Drag::kCaret;
+  Select(drag_ == Drag::kCaret ? gfx::Range(hit.caret_pos()) : gfx::Range(anchor_, hit.caret_pos()),
+      hit.caret_affinity());
+}
+void LocalKeyboardPreview::End(gfx::Point point, int taps) {
+  hold_timer_.Stop();
+  const auto mode = drag_;
+  const auto command = pressed_menu_;
+  drag_ = Drag::kNone; pressed_menu_ = -1; magnifier_ = false;
+  SyncMagnifier();
+  if (blocked_ || busy_) { SchedulePaint(); return; }
+  if (mode == Drag::kMenu && command == MenuHit(point) && MenuEnabled(command)) {
+    menu_ = false; SchedulePaint();
+    auto action = action_; action.Run(kCommands[command]); return;
+  }
+  if (mode == Drag::kPending ||
+      ((mode == Drag::kNone || mode == Drag::kCancelled) && taps == 2 && tap_ready_)) {
+    if (taps == 2) Word(point);
+    else Point(point);
+    return;
+  }
+  SchedulePaint();
+}
+void LocalKeyboardPreview::Point(gfx::Point point) {
+  handles_ = false; menu_ = false;
+  const auto hit = text_->FindCursorPosition(point);
+  Select(gfx::Range(hit.caret_pos()), hit.caret_affinity());
+}
+void LocalKeyboardPreview::Word(gfx::Point point) {
+  if (password_) { Point(point); return; }
+  text_->SetCursorPosition(text_->FindCursorPosition(point).caret_pos());
+  text_->SelectWord();
+  handles_ = !text_->selection().is_empty(); menu_ = false;
+  Select(text_->selection(), text_->selection_model().caret_affinity());
+}
+void LocalKeyboardPreview::Select(gfx::Range range, gfx::LogicalCursorDirection affinity) {
+  if (!text_->IsValidCursorIndex(range.start()) || !text_->IsValidCursorIndex(range.end())) return;
+  text_->SetSelection(gfx::SelectionModel(range, affinity)); caret_visible_ = true;
+  pending_selection_ = range;
+  selection_timer_.Start(FROM_HERE, base::Milliseconds(350),
+      base::BindOnce(&LocalKeyboardPreview::SelectionTimeout, weak_factory_.GetWeakPtr()));
+  UpdateBlink(); SchedulePaint();
+  SyncMagnifier();
+  auto select = select_;
+  auto alive = weak_factory_.GetWeakPtr();
+  selecting_ = true;
+  select.Run(range);
+  if (alive) alive->selecting_ = false;
+}
+void LocalKeyboardPreview::SelectionTimeout() {
+  if (drag_ == Drag::kCaret || drag_ == Drag::kStart || drag_ == Drag::kEnd) {
+    selection_timer_.Start(FROM_HERE, base::Milliseconds(350),
+        base::BindOnce(&LocalKeyboardPreview::SelectionTimeout, weak_factory_.GetWeakPtr()));
+    return;
+  }
+  ReconcileSelection();
+}
+void LocalKeyboardPreview::ReconcileSelection() {
+  pending_selection_.reset();
+  if (native_selection_.IsValid() && native_selection_.GetMax() <= text_->text().size() &&
+      text_->IsValidCursorIndex(native_selection_.start()) &&
+      text_->IsValidCursorIndex(native_selection_.end()) && native_selection_ != text_->selection())
+    text_->SelectRange(native_selection_);
+  if (text_->selection().is_empty()) handles_ = menu_ = false;
+  UpdateBlink(); SyncMagnifier(); SchedulePaint();
+}
+void LocalKeyboardPreview::Scroll(gfx::Point point) {
+  text_->SetDisplayOffset(gfx::Vector2d(scroll_origin_.x(),
+      scroll_origin_.y() + point.y() - down_.y()));
+  SchedulePaint();
+}
+
+bool LocalKeyboardPreview::OnMousePressed(const ui::MouseEvent& event) {
+  if (!event.IsOnlyLeftMouseButton()) return false;
+  if (event.flags() & (ui::EF_FROM_TOUCH | ui::EF_IS_SYNTHESIZED)) return false;
+  Begin(event.location()); return true;
+}
+bool LocalKeyboardPreview::OnMouseDragged(const ui::MouseEvent& event) {
+  if (!(event.flags() & (ui::EF_FROM_TOUCH | ui::EF_IS_SYNTHESIZED))) Move(event.location());
+  return true;
+}
+void LocalKeyboardPreview::OnMouseReleased(const ui::MouseEvent& event) {
+  if (!(event.flags() & (ui::EF_FROM_TOUCH | ui::EF_IS_SYNTHESIZED)))
+    End(event.location(), event.GetClickCount());
+}
+void LocalKeyboardPreview::OnMouseCaptureLost() { CancelInteraction(); }
+void LocalKeyboardPreview::OnGestureEvent(ui::GestureEvent* event) {
+  const auto type = event->type();
+  event->SetHandled();
+  if (trace_ && (type == ui::EventType::kGestureTapDown ||
+      type == ui::EventType::kGestureTap || type == ui::EventType::kGestureDoubleTap ||
+      type == ui::EventType::kGestureTapCancel || type == ui::EventType::kGestureEnd))
+    LOG(INFO) << "Pen preview gesture type=" << static_cast<int>(type)
+              << " taps=" << event->details().tap_count() << " mode=" << static_cast<int>(drag_)
+              << " armed=" << tap_ready_;
+  if (blocked_ || busy_) return;
+  if (event->details().touch_points() > 1 ||
+      type == ui::EventType::kGesturePinchBegin) {
+    CancelInteraction(); return;
+  }
+  if (type == ui::EventType::kGestureTapDown) Begin(event->location());
+  else if (type == ui::EventType::kGestureDoubleTap) {
+    hold_timer_.Stop(); drag_ = Drag::kNone; magnifier_ = false;
+    SyncMagnifier();
+    if (tap_ready_) Word(event->location());
+  }
+  else if (type == ui::EventType::kGestureLongPress) {
+    if (drag_ == Drag::kCancelled && tap_ready_) drag_ = Drag::kPending;
+    Hold();
+  }
+  else if (type == ui::EventType::kGestureScrollBegin || type == ui::EventType::kGestureScrollUpdate) {
+    tap_ready_ = false;
+    Move(event->location());
+  }
+  else if (type == ui::EventType::kGestureTap)
+    End(event->location(), event->details().tap_count());
+  else if (type == ui::EventType::kGestureLongTap || type == ui::EventType::kGestureScrollEnd ||
+           type == ui::EventType::kGestureEnd) {
+    hold_timer_.Stop();
+    if (drag_ != Drag::kPending) drag_ = Drag::kNone;
+    magnifier_ = false; SyncMagnifier(); SchedulePaint();
+  } else if (type == ui::EventType::kGestureTapCancel) {
+    // TapCancel can precede a native double-tap as well as a scroll. Cancel
+    // only the pending hold; a subsequent counted/native tap remains valid.
+    // Actual contact cancellation, scrolling and multitouch disarm it above.
+    if (drag_ == Drag::kPending) {
+      hold_timer_.Stop(); drag_ = Drag::kCancelled;
+    }
+  }
+}
+
+gfx::Rect LocalKeyboardPreview::MenuBounds() const {
+  const int columns = width() >= 280 ? 5 : 3;
+  return gfx::Rect(2, 2, std::max(0, width() - 4), std::clamp(height() - 4, 0, columns == 5 ? 40 : 80));
+}
+gfx::Rect LocalKeyboardPreview::MenuItem(int index) const {
+  const auto panel = MenuBounds();
+  const int columns = width() >= 280 ? 5 : 3;
+  const int rows = columns == 5 ? 1 : 2;
+  const int left = panel.x() + panel.width() * (index % columns) / columns;
+  const int right = panel.x() + panel.width() * (index % columns + 1) / columns;
+  return gfx::Rect(left, panel.y() + panel.height() * (index / columns) / rows,
+      right - left, panel.height() / rows);
+}
+int LocalKeyboardPreview::MenuHit(gfx::Point point) const {
+  for (int i = 0; i < 5; ++i) if (MenuItem(i).Contains(point)) return i;
+  return -1;
+}
+bool LocalKeyboardPreview::MenuEnabled(int index) const {
+  if (index < 0 || index >= 5 || busy_ || blocked_) return false;
+  if (index == 0) return !text_->text().empty();
+  if (index == 1 || index == 2) return !password_ && !text_->selection().is_empty();
+  return index == 3 ? can_paste_ : can_undo_;
+}
+void LocalKeyboardPreview::DrawMenu(gfx::Canvas* canvas) {
+  const auto palette = LocalKeyboardPalette(dark_);
+  cc::PaintFlags flags;
+  flags.setAntiAlias(true); flags.setColor(palette.canvas);
+  canvas->DrawRoundRect(MenuBounds(), 8, flags);
+  for (int i = 0; i < 5; ++i) {
+    if (drag_ == Drag::kMenu && pressed_menu_ == i && MenuEnabled(i)) {
+      flags.setColor(palette.selection_background);
+      canvas->DrawRoundRect(MenuItem(i), 6, flags);
+    }
+    canvas->DrawStringRectWithFlags((english_ ? kEnglish : kChinese)[i],
+        gfx::FontList("sans-serif, 14px"), MenuEnabled(i) ? palette.foreground : palette.muted,
+        MenuItem(i), gfx::Canvas::TEXT_ALIGN_CENTER);
+  }
+}
+std::unique_ptr<views::View> LocalKeyboardPreview::CreateMagnifier() {
+  auto view = std::make_unique<LocalKeyboardMagnifier>(base::BindRepeating(
+      &LocalKeyboardPreview::DrawMagnifier, weak_factory_.GetWeakPtr()));
+  magnifier_view_ = view->GetWeakPtr();
+  return view;
+}
+void LocalKeyboardPreview::SyncMagnifier() {
+  if (!magnifier_view_) return;
+  if (!magnifier_ || !IsDrawn() || blocked_ || busy_ || !parent()) {
+    magnifier_view_->SetVisible(false); return;
+  }
+  auto point = point_;
+  views::View::ConvertPointToTarget(this, parent(), &point);
+  const int w = std::min(120, parent()->width() - 4);
+  const int h = std::min(52, parent()->height() - 4);
+  if (w < 20 || h < 20) { magnifier_view_->SetVisible(false); return; }
+  magnifier_view_->SetBoundsRect(gfx::Rect(
+      std::clamp(point.x() - w / 2, 2, std::max(2, parent()->width() - w - 2)),
+      std::clamp(point.y() - 2 * h - 20, 2, std::max(2, parent()->height() - h - 2)), w, h));
+  magnifier_view_->SetVisible(true);
+  magnifier_view_->SchedulePaint();
+}
+void LocalKeyboardPreview::DrawMagnifier(gfx::Canvas* canvas) {
+  if (!magnifier_view_ || !magnifier_ || blocked_ || busy_) return;
+  const int w = magnifier_view_->width(), h = magnifier_view_->height();
+  if (w < 20 || h < 20) return;
+  const gfx::Rect bubble(0, 0, w, h);
+  const auto palette = LocalKeyboardPalette(dark_);
+  cc::PaintFlags flags;
+  flags.setAntiAlias(true); flags.setColor(palette.canvas);
+  canvas->DrawRoundRect(bubble, 8, flags);
+  flags.setStyle(cc::PaintFlags::kStroke_Style); flags.setStrokeWidth(1);
+  flags.setColor(CursorColor(dark_)); canvas->DrawRoundRect(bubble, 8, flags);
+  auto content = bubble; content.Inset(4);
+  // Reuse the already shaped, scrolled preview, including selection/masking.
+  // No framebuffer readback, new RenderText or deferred screenshot is involved.
+  const auto caret = text_->GetUpdatedCursorBounds();
+  canvas->Save(); canvas->ClipRect(content);
+  canvas->Translate(gfx::Vector2d(content.CenterPoint().x() - std::lround(caret.CenterPoint().x() * 1.5),
+      content.CenterPoint().y() - std::lround(caret.CenterPoint().y() * 1.5)));
+  canvas->Scale(1.5, 1.5);
+  text_->Draw(canvas, false);
+  auto line = caret; line.set_width(2); canvas->FillRect(line, CursorColor(dark_));
+  canvas->Restore();
+}
+BEGIN_METADATA(LocalKeyboardPreview)
+END_METADATA
+}  // namespace pen

@@ -53,3 +53,15 @@ upstream/0018-media-gpu-sandbox-Fix-compile-error.patch
 0510-recover-pen-rtc-mpp-encoder-gpu-loss.patch
 0520-release-exhausted-rtc-stats-iterator.patch
 0530-index-out-of-order-pending-layers.patch
+0540-report-alsa-output-start-failures.patch
+0550-bounded-html-release-directory-parser.patch
+0560-update-context-scoped-address-selection.patch
+0570-pen-explicit-alsa-backend.patch
+0580-pen-no-silent-fake-output-fallback.patch
+0590-pen-single-output-open-retry.patch
+0600-independent-guest-extension-storage.patch
+0610-production-extensions-exclude-test-api.patch
+0620-pen-disable-fake-peerconnection-codecs.patch
+0630-capture-concurrent-native-consent.patch
+0640-scoped-camera-stream-orientation.patch
+0650-preserve-invisible-ime-proxy-scroll.patch

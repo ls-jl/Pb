@@ -1,0 +1,131 @@
+// Copyright 2026 ls-jl and PenChat contributors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+// Adapted from PenChat 0.2.16, clean HEAD:
+// ad338923c5a46faf28c10a18913d2b03e0602036
+// native/lvgl-app/src/editor.hpp (EditorState layout/globe/composition):
+//   Git blob d01ae6ce4ddf5ed752a4b92c8e019e7422647b88
+// native/lvgl-app/src/app_keyboard.cpp (shift, punctuation, preference/reset):
+//   Git blob f2f5b725bacbb37a1944d058bd37736492f84c5d
+// File SHA-256 values are recorded in test_local_keyboard_modes.py.
+
+#ifndef PEN_BROWSER_LOCAL_KEYBOARD_MODES_H_
+#define PEN_BROWSER_LOCAL_KEYBOARD_MODES_H_
+
+#include <array>
+#include <cstdint>
+#include <string>
+#include <utility>
+
+namespace pen {
+
+// Layouts: 0 = zh26, 1 = en26, 2 = zh9. The caller owns the active
+// layout/page/raw/fixed; only inactive Chinese compositions live here.
+class LocalKeyboardModes {
+ public:
+  LocalKeyboardModes();
+  ~LocalKeyboardModes();
+  int preferred_chinese = 0;
+  int shift = 0;
+
+  // Also use at password/session boundaries. The caller must discard its active
+  // raw/fixed separately, and enforce password layout/preference policy itself.
+  void ResetSession() {
+    parked_ = {};
+    globe_chain_ = false;
+    last_globe_ = 0;
+    last_shift_ = 0;
+    shift = 0;
+  }
+
+  void ContentChanged() { globe_chain_ = false; }
+
+  bool HasParked() const {
+    return !parked_[0].raw.empty() || !parked_[1].raw.empty();
+  }
+
+  // Switch must not break this chain. A manual layout selection should call
+  // ContentChanged separately, as in PenChat's non-cycle editorUseLayout path.
+  int GlobeTarget(int layout, uint64_t now_ms) {
+    const bool rapid = globe_chain_ && now_ms >= last_globe_ &&
+                       now_ms - last_globe_ < 2000;
+    const int next = rapid ? (layout + 1) % 3
+                          : layout == 1 ? preferred_chinese : 1;
+    last_globe_ = now_ms;
+    globe_chain_ = true;
+    return next;
+  }
+
+  void Switch(int& layout, int& page, std::string& raw, std::string& fixed,
+              int next) {
+    if (layout == 0 || layout == 2)
+      parked_[layout == 2 ? 1 : 0] = {std::move(raw), std::move(fixed)};
+    raw.clear();
+    fixed.clear();
+    layout = next;
+    page = 0;
+    if (layout == 0 || layout == 2) {
+      auto& stored = parked_[layout == 2 ? 1 : 0];
+      raw = std::move(stored.raw);
+      fixed = std::move(stored.fixed);
+      stored = {};
+    }
+  }
+
+  void PressShift(uint64_t now_ms) {
+    const bool rapid = now_ms >= last_shift_ && now_ms - last_shift_ < 400;
+    shift = shift == 2 ? 0 : shift == 1 ? (rapid ? 2 : 0) : 1;
+    last_shift_ = now_ms;
+  }
+
+  // Call only after a letter, not after punctuation or a failed commit.
+  void LetterCommitted() {
+    if (shift == 1) shift = 0;
+  }
+
+  // The caller persists only on true, and must not call for password input.
+  bool RememberChinese(int layout) {
+    if ((layout != 0 && layout != 2) || preferred_chinese == layout)
+      return false;
+    preferred_chinese = layout;
+    return true;
+  }
+
+  static std::string Punctuation(std::string key, bool chinese) {
+    if (!chinese) return key;
+    static constexpr std::pair<const char*, const char*> punctuation[] = {
+        {",", "\uFF0C"}, {".", "\u3002"}, {"?", "\uFF1F"}, {"!", "\uFF01"},
+        {":", "\uFF1A"}, {";", "\uFF1B"}, {"(", "\uFF08"}, {")", "\uFF09"},
+        {"[", "\u3010"}, {"]", "\u3011"}};
+    for (const auto& entry : punctuation) {
+      if (key == entry.first) return entry.second;
+    }
+    return key;
+  }
+
+ private:
+  struct Composition {
+    std::string raw;
+    std::string fixed;
+  };
+  std::array<Composition, 2> parked_;
+  bool globe_chain_ = false;
+  uint64_t last_globe_ = 0;
+  uint64_t last_shift_ = 0;
+};
+
+}  // namespace pen
+
+#endif  // PEN_BROWSER_LOCAL_KEYBOARD_MODES_H_

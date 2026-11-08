@@ -11,6 +11,7 @@
 #include <fcntl.h>
 #include <glib.h>
 #include <linux/fs.h>
+#include <set>
 #include <sys/stat.h>
 #include <sys/file.h>
 #include <sys/syscall.h>
@@ -92,12 +93,6 @@ bool PrivateFile(const std::string& path) {
   struct stat st;
   return lstat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == geteuid() &&
       st.st_nlink == 1 && (st.st_mode & 0777) == 0600;
-}
-bool CreatePrivate(const std::string& path) {
-  int fd = open(path.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW | O_CLOEXEC, 0600);
-  if (fd < 0) return false;
-  close(fd);
-  return true;
 }
 bool SyncPath(const std::string& path, bool directory) {
   int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | (directory ? O_DIRECTORY : 0));
@@ -228,37 +223,6 @@ bool BrowserStore::Initialize(const std::string& directory, const std::string& t
   // attempt uses a new name, never an unvalidated stage as its database.
   return Publish(temporary, target);
 }
-bool BrowserStore::Import(const std::string& source, const std::string& target) {
-  struct stat st;
-  if (lstat(source.c_str(), &st) != 0 || !S_ISREG(st.st_mode))
-    return Fail("import_source", SQLITE_CANTOPEN);
-  sqlite3* raw = nullptr;
-  int code = sqlite3_open_v2(source.c_str(), &raw, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOFOLLOW, nullptr);
-  std::unique_ptr<sqlite3, CloseBrowserDatabase> original(raw);
-  if (code != SQLITE_OK) return Fail("import_open", code);
-  sqlite3_busy_timeout(original.get(), 2000);
-  // Chromium SQLite defaults to EXCLUSIVE locking; a read-only external WAL
-  // needs NORMAL locking to share its existing index with the WPE writer.
-  code = sqlite3_exec(original.get(), "PRAGMA locking_mode=NORMAL", nullptr, nullptr, nullptr);
-  if (code != SQLITE_OK) return Fail("import_locking", code);
-  if (!Check(original.get())) return false;
-  const std::string temporary = target + ".migration";
-  if (!CreatePrivate(temporary)) return Fail("migration_stage_exists", SQLITE_CANTOPEN);
-  raw = nullptr;
-  code = sqlite3_open_v2(temporary.c_str(), &raw, SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOFOLLOW, nullptr);
-  std::unique_ptr<sqlite3, CloseBrowserDatabase> copy(raw);
-  if (code != SQLITE_OK) return Fail("migration_stage_open", code);
-  sqlite3_backup* backup = sqlite3_backup_init(copy.get(), "main", original.get(), "main");
-  if (!backup) return Fail("backup_init", sqlite3_errcode(copy.get()));
-  code = sqlite3_backup_step(backup, -1);
-  int finish = sqlite3_backup_finish(backup);
-  if (code != SQLITE_DONE || finish != SQLITE_OK) return Fail("backup", code == SQLITE_DONE ? finish : code);
-  if (!Check(copy.get())) return false;
-  code = sqlite3_exec(copy.get(), "PRAGMA journal_mode=DELETE", nullptr, nullptr, nullptr);
-  if (code != SQLITE_OK) return Fail("backup_validate", code);
-  copy.reset();
-  return Publish(temporary, target);
-}
 void BrowserStore::BeginShutdown() {
   int64_t expected=0;
   shutdown_deadline_ns_.compare_exchange_strong(expected,MonotonicNanoseconds()+1500000000);
@@ -276,7 +240,7 @@ int BrowserStore::WaitForWriter(void* context,int attempts) {
   std::this_thread::sleep_for(std::chrono::nanoseconds(pause));
   return MonotonicNanoseconds()<deadline;
 }
-bool BrowserStore::Open(const std::string& directory, const std::string& import_database) {
+bool BrowserStore::Open(const std::string& directory) {
   if (database_) return Fail("already_open", SQLITE_MISUSE);
   sqlite3_initialize();
   if (mkdir(directory.c_str(), 0700) != 0 && errno != EEXIST) return Fail("directory", SQLITE_CANTOPEN);
@@ -298,11 +262,7 @@ bool BrowserStore::Open(const std::string& directory, const std::string& import_
       if (lstat(orphan.c_str(), &st) == 0) return Fail("orphaned_state", SQLITE_CANTOPEN);
       if (errno != ENOENT) return Fail("orphan_stat", SQLITE_CANTOPEN);
     }
-    if (!import_database.empty()) {
-      if (!Import(import_database, path)) return false;
-    } else {
-      if (!Initialize(directory, path)) return false;
-    }
+    if (!Initialize(directory, path)) return false;
     if (!SyncPath(directory, true)) return Fail("database_publish_sync", SQLITE_IOERR);
   }
   if (!PrivateFile(path)) return Fail("private_database", SQLITE_CANTOPEN);
@@ -356,14 +316,14 @@ bool BrowserStore::ReadTabs(int64_t profile, std::vector<StoredTab>* tabs) {
   auto statement = Prepare(database_.get(), "SELECT id,logical_id,url,title,active FROM tabs WHERE profile_id=?1 ORDER BY position");
   if (!statement) return Fail("tabs_prepare", sqlite3_errcode(database_.get()));
   sqlite3_bind_int64(statement.get(), 1, profile);
+  std::set<int64_t> ids;
   int code;
   while ((code = sqlite3_step(statement.get())) == SQLITE_ROW) {
-    if (tabs->size() >= 8) return Fail("tab_limit", SQLITE_CONSTRAINT);
     StoredTab tab;
     int64_t row = sqlite3_column_int64(statement.get(), 0);
     tab.id = sqlite3_column_int64(statement.get(), 1);
-    if (tab.id <= 0 || tab.id >= INT32_MAX || std::any_of(tabs->begin(), tabs->end(),
-        [&](const StoredTab& existing) { return existing.id == tab.id; })) return Fail("tab_id", SQLITE_CONSTRAINT);
+    if (tab.id <= 0 || tab.id >= INT32_MAX || !ids.insert(tab.id).second)
+      return Fail("tab_id", SQLITE_CONSTRAINT);
     tab.url = Text(statement.get(), 2);
     tab.title = Text(statement.get(), 3);
     tab.active = sqlite3_column_int(statement.get(), 4) != 0;
@@ -455,16 +415,16 @@ bool BrowserStore::SaveSession(int64_t profile, const std::vector<StoredTab>& ta
                                int64_t next_id, uint64_t close_epoch) {
   if (profile != loaded_profile_) return Fail("session_not_loaded", SQLITE_MISUSE);
   if (profile == 0) return true;
-  if (tabs.empty() || tabs.size() > 8 || next_id <= 0 || next_id >= INT32_MAX ||
+  if (tabs.empty() || tabs.size() > static_cast<size_t>(INT32_MAX) || next_id <= 0 || next_id >= INT32_MAX ||
       std::count_if(tabs.begin(), tabs.end(), [](const StoredTab& t) { return t.active; }) != 1)
     return Fail("invalid_session", SQLITE_CONSTRAINT);
   if (tabs.size() < saved_tab_count_ && close_epoch <= saved_close_epoch_)
     return Fail("unintentional_tab_loss", SQLITE_CONSTRAINT);
-  for (size_t i = 0; i < tabs.size(); ++i) {
-    const auto& tab = tabs[i];
+  std::set<int64_t> ids;
+  for (const auto& tab : tabs) {
     if (tab.id <= 0 || tab.id >= next_id || tab.url.empty() || tab.back.size() > 256 || tab.forward.size() > 256)
       return Fail("invalid_tab", SQLITE_CONSTRAINT);
-    for (size_t j = 0; j < i; ++j) if (tabs[j].id == tab.id) return Fail("duplicate_tab", SQLITE_CONSTRAINT);
+    if (!ids.insert(tab.id).second) return Fail("duplicate_tab", SQLITE_CONSTRAINT);
   }
   if (!Execute("BEGIN IMMEDIATE")) return false;
   bool ok = true;

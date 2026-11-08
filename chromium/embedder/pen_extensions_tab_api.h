@@ -1,0 +1,82 @@
+// Copyright 2026 The Chromium Authors
+// Use of this source code is governed by a BSD-style license in LICENSE.
+#ifndef PEN_BROWSER_EXTENSIONS_TAB_API_H_
+#define PEN_BROWSER_EXTENSIONS_TAB_API_H_
+
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "base/functional/callback.h"
+#include "base/types/expected.h"
+#include "chrome/common/extensions/api/tabs.h"
+#include "chrome/common/extensions/api/windows.h"
+#include "content/public/browser/weak_document_ptr.h"
+#include "extensions/common/extension_id.h"
+
+class ExtensionFunctionRegistry;
+namespace content { class BrowserContext; }
+
+namespace pen {
+
+struct ExtensionTabCaller {
+  ::extensions::ExtensionId extension_id;
+  std::optional<content::WeakDocumentPtr> document;
+  bool user_gesture = false;
+  // Native bridge predicate, never supplied by extension JS. Recheck it at the
+  // actual mutation after any beforeunload delay (permissions/registration).
+  base::RepeatingCallback<bool()> still_valid;
+};
+enum class ExtensionTabOperation { kSnapshot, kCreate, kUpdate, kRemove, kReload };
+struct ExtensionTabCommand {
+  ExtensionTabCaller caller;
+  ExtensionTabOperation operation = ExtensionTabOperation::kSnapshot;
+  std::optional<int> tab_id;
+  std::optional<int> window_id;
+  std::vector<int> tab_ids;
+  std::optional<std::string> url;
+  std::optional<bool> active;
+  bool bypass_cache = false;
+};
+struct ExtensionTabSnapshot {
+  // The one real native window and ALL its logical tabs, including unloaded
+  // tabs. IDs must match RegisterExtensionsWebContents; never narrow int64 IDs.
+  ::extensions::api::windows::Window window;
+  std::vector<::extensions::api::tabs::Tab> tabs;
+  std::optional<int> sender_tab_id;
+  std::optional<int> result_tab_id;
+  // Unknown timestamps for restored/unvisited logical tabs are omitted on the
+  // wire, never fabricated from the time of the query.
+  std::vector<int> known_last_accessed;
+};
+using ExtensionTabResult = base::expected<ExtensionTabSnapshot, std::string>;
+using ExtensionTabCallback = base::OnceCallback<void(ExtensionTabResult)>;
+using ExtensionTabDelegate = base::RepeatingCallback<void(
+    ExtensionTabCommand, ExtensionTabCallback)>;
+
+// UI thread only, stored on this BrowserContext (including independent Guest).
+// Root Window binds RunExtensionTabCommand using its WeakPtr; clear before
+// Window teardown. Dropped callbacks become errors. Dispatch and API responses
+// are posted, and recheck the registration, enabled extension and sender doc.
+void SetExtensionTabApiDelegate(content::BrowserContext*, ExtensionTabDelegate);
+
+// BrowserClient's browser API provider calls this once. Do NOT also register
+// the overlapping pen_extensions_api.cc provider's tabs/windows functions.
+// Carson's action/permissions/schema providers are separate and unchanged.
+// Registers tabs.query/get/getCurrent/create/update/remove/reload and window
+// reads. Window create/update/remove return explicit unsupported errors.
+// Responses use actual native state, with tabs/activeTab/host permission
+// redaction, including before sensitive query filtering. Renderer messaging
+// hooks remain separate integration work.
+void RegisterPenExtensionsTabApiFunctions(ExtensionFunctionRegistry* registry);
+
+// UI-thread native lifecycle hook. Each snapshot describes the same actual
+// context/window. A null before means newly observed native logical tabs.
+// Emits real EventRouter events separately per enabled extension, with current
+// permissions applied to BOTH changeInfo and Tab payloads. Never broadcast raw
+// URL/title data. The root delegate must still be registered during delivery.
+void DispatchExtensionTabEvents(content::BrowserContext* context,
+    const ExtensionTabSnapshot* before, const ExtensionTabSnapshot& after);
+
+}  // namespace pen
+#endif  // PEN_BROWSER_EXTENSIONS_TAB_API_H_

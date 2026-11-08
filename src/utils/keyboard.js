@@ -48,13 +48,21 @@ export class KeyboardSession {
     const gm = this.getManager()
     const results = this.resultTimers
     const listener = (uuid, jsonData) => {
+      const pendingClose = uuid && this.closeTimers[uuid]
+      const active = !!this.activeUuid && uuid === this.activeUuid
       if (this.disposed || this.manager !== gm || this.editFinished !== listener ||
-          !this.activeUuid || uuid !== this.activeUuid) {
+          (!active && (!pendingClose || pendingClose.manager !== gm))) {
         if (uuid) console.warn(`keyboard global result ignored uuid=${uuid} active=${this.activeUuid}`)
         return
       }
       const result = parseTextEditResult(jsonData)
       if (!result.terminal) return
+      // The input app owns natural dismissal from this point, even if page
+      // teardown runs before the queued result handler. Never close it twice.
+      this.retireUuid(uuid)
+      // External cancellation may already have detached this UUID. Retire its
+      // pending close without delivering old text into the next request.
+      if (!active) return
       const timer = setTimeout(() => {
         results.delete(timer)
         if (this.disposed || this.manager !== gm || this.editFinished !== listener ||
@@ -200,6 +208,13 @@ export class KeyboardSession {
   closeUuid(uuid, reason) {
     if (!uuid || this.closedUuids[uuid]) return
     const pending = this.closeTimers[uuid]
+    const gm = pending ? pending.manager : this.manager
+    this.retireUuid(uuid)
+    closeNativeUuid(gm, uuid, reason)
+  }
+
+  retireUuid(uuid) {
+    const pending = this.closeTimers[uuid]
     if (pending) {
       clearTimeout(pending.timer)
       delete this.closeTimers[uuid]
@@ -207,8 +222,6 @@ export class KeyboardSession {
     this.closedUuids[uuid] = true
     const closed = Object.keys(this.closedUuids)
     if (closed.length > 128) delete this.closedUuids[closed[0]]
-    const gm = pending ? pending.manager : this.manager
-    closeNativeUuid(gm, uuid, reason)
   }
 
   close() {

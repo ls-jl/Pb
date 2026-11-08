@@ -1,0 +1,23 @@
+diff --git a/extensions/browser/api/BUILD.gn b/extensions/browser/api/BUILD.gn
+--- a/extensions/browser/api/BUILD.gn
++++ b/extensions/browser/api/BUILD.gn
+@@ -4,3 +4,4 @@
+ 
++import("//build/config/pen_embedder.gni")
+ import("//components/guest_view/buildflags/buildflags.gni")
+ import("//extensions/buildflags/buildflags.gni")
+@@ -54,3 +55,7 @@
+     "//extensions/browser/api/webstore_private",
+   ]
++  if (pen_production_embedder) {
++    public_deps -= [ "//extensions/browser/api/test" ]
++  }
++
+ 
+@@ -162,3 +167,6 @@
+ function_registration("api_registration") {
+   sources = extensions_api_schema_files + extensions_api_uncompiled_sources
++  if (pen_production_embedder) {
++    sources -= [ "//extensions/common/api/test.json" ]
++  }
+   impl_dir = "//extensions/browser/api"

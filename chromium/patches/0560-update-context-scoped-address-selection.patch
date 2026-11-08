@@ -1,0 +1,36 @@
+diff --git a/services/network/public/mojom/network_context.mojom b/services/network/public/mojom/network_context.mojom
+--- a/services/network/public/mojom/network_context.mojom
++++ b/services/network/public/mojom/network_context.mojom
+@@ -342,6 +342,12 @@
+   // The user agent string.
+   string user_agent;
+ 
++  // Optional connection address for the embedder's isolated release-download
++  // context only. The URL, HTTP authority and TLS certificate/SNI remain
++  // cdn.ls-jl.cn. Other contexts leave this unset. System proxy policy still
++  // applies; callers must not use this to bypass a proxy.
++  IPAddress? pen_update_server_address;
++
+   // String to send as the Accept-Language header. This can be changed later
+   // by calling SetAcceptLanguage on the NetworkContext. If empty, the header
+   // will not be added.
+diff --git a/services/network/network_context.cc b/services/network/network_context.cc
+--- a/services/network/network_context.cc
++++ b/services/network/network_context.cc
+@@ -65,3 +65,4 @@
+ #include "net/base/features.h"
++#include "net/base/ip_endpoint.h"
+ #include "net/base/isolation_info.h"
+ #include "net/base/load_flags.h"
+@@ -3101,4 +3101,10 @@
+-  if (command_line->HasSwitch(switches::kHostResolverRules)) {
++  if (params_->pen_update_server_address &&
++      params_->pen_update_server_address->IsPubliclyRoutable()) {
++    // Map only the release host, never arbitrary browsing or proxy hosts.
++    builder.set_host_mapping_rules(
++        "MAP cdn.ls-jl.cn " +
++        net::IPEndPoint(*params_->pen_update_server_address, 443).ToString());
++  } else if (command_line->HasSwitch(switches::kHostResolverRules)) {
+     builder.set_host_mapping_rules(
+         command_line->GetSwitchValueASCII(switches::kHostResolverRules));
+   } else if (command_line->HasSwitch(switches::kHostRules)) {

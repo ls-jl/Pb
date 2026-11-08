@@ -53,6 +53,7 @@ class PenMppVideoEncoder final : public VideoEncodeAccelerator {
   raw_ptr<Client> client_=nullptr;
   Config config_;
   std::optional<Config> pending_rates_;
+  std::optional<Config> applying_rates_,initializing_config_;
   size_t capacity_=0;
   bool failed_=false,ready_=false,busy_=false;
   int32_t active_buffer_=-1;

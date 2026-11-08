@@ -1,0 +1,126 @@
+diff --git a/services/data_decoder/public/cpp/data_decoder.cc b/services/data_decoder/public/cpp/data_decoder.cc
+--- a/services/data_decoder/public/cpp/data_decoder.cc
++++ b/services/data_decoder/public/cpp/data_decoder.cc
+@@ -327,6 +327,17 @@
+           std::move(decoder), std::move(callback)));
+ }
+ 
++void DataDecoder::ParseHtmlDirectory(const std::string& html,
++                                   ValueParseCallback callback) {
++  auto request =
++      base::MakeRefCounted<ValueParseRequest<mojom::XmlParser, base::Value>>(
++          std::move(callback), cancel_requests_);
++  GetService()->BindXmlParser(request->BindRemote());
++  request->remote()->ParseHtmlDirectory(
++      html, base::BindOnce(&ValueParseRequest<mojom::XmlParser,
++                             base::Value>::OnServiceValueOrError, request));
++}
++
+ void DataDecoder::ParseXml(
+     const std::string& xml,
+     mojom::XmlParser::WhitespaceBehavior whitespace_behavior,
+diff --git a/services/data_decoder/public/cpp/data_decoder.h b/services/data_decoder/public/cpp/data_decoder.h
+--- a/services/data_decoder/public/cpp/data_decoder.h
++++ b/services/data_decoder/public/cpp/data_decoder.h
+@@ -157,6 +157,9 @@
+                 mojom::XmlParser::WhitespaceBehavior whitespace_behavior,
+                 ValueParseCallback callback);
+ 
++  // Extracts only href strings from bounded HTML in the utility process.
++  void ParseHtmlDirectory(const std::string& html, ValueParseCallback callback);
++
+   // Parses the potentially unsafe XML string in |xml|. This static helper
+   // uses a dedicated instance of the Data Decoder service on applicable
+   // platforms.
+diff --git a/services/data_decoder/public/mojom/xml_parser.mojom b/services/data_decoder/public/mojom/xml_parser.mojom
+--- a/services/data_decoder/public/mojom/xml_parser.mojom
++++ b/services/data_decoder/public/mojom/xml_parser.mojom
+@@ -97,4 +97,9 @@
+   // safe_parser_xml.h).
+   Parse(string xml, WhitespaceBehavior whitespace_behavior) =>
+       (mojo_base.mojom.Value? result, string? error);
++
++  // Bounded HTML anchor extraction for native application release indexes.
++  // No navigation, script execution, external entities or resource loading.
++  ParseHtmlDirectory(string html) =>
++      (mojo_base.mojom.Value? result, string? error);
+ };
+diff --git a/services/data_decoder/xml_parser.cc b/services/data_decoder/xml_parser.cc
+--- a/services/data_decoder/xml_parser.cc
++++ b/services/data_decoder/xml_parser.cc
+@@ -6,6 +6,7 @@
+ 
+ #include <map>
+ #include <utility>
++#include <vector>
+ 
+ #include "base/strings/strcat.h"
+ #include "base/strings/string_util.h"
+@@ -13,8 +14,55 @@
+ #include "base/values.h"
+ #include "third_party/libxml/chromium/libxml_utils.h"
+ #include "third_party/libxml/chromium/xml_reader.h"
++#include "third_party/libxml/src/include/libxml/HTMLparser.h"
+ 
+ namespace data_decoder {
++
++void XmlParser::ParseHtmlDirectory(const std::string& html,
++                                  ParseHtmlDirectoryCallback callback) {
++  if (html.empty() || html.size() > 1024 * 1024 ||
++      base::ToLowerASCII(html).find("<!entity") != std::string::npos) {
++    std::move(callback).Run(std::nullopt, "invalid_directory_size_or_entity");
++    return;
++  }
++  htmlDocPtr document = htmlReadMemory(html.data(), static_cast<int>(html.size()),
++      nullptr, "UTF-8", HTML_PARSE_NONET | HTML_PARSE_NOERROR |
++      HTML_PARSE_NOWARNING | HTML_PARSE_COMPACT);
++  if (!document) {
++    std::move(callback).Run(std::nullopt, "invalid_directory_html");
++    return;
++  }
++  base::ListValue links;
++  std::vector<xmlNodePtr> pending;
++  if (auto* root = xmlDocGetRootElement(document)) pending.push_back(root);
++  size_t visited = 0;
++  bool valid = true;
++  while (!pending.empty() && valid) {
++    auto* node = pending.back();
++    pending.pop_back();
++    if (++visited > 100000) { valid = false; break; }
++    if (node->type == XML_ELEMENT_NODE &&
++        xmlStrcasecmp(node->name, BAD_CAST "a") == 0) {
++      xmlChar* href = xmlGetProp(node, BAD_CAST "href");
++      if (href) {
++        size_t length = xmlStrlen(href);
++        if (length > 4096 || links.size() >= 10000) valid = false;
++        else links.Append(std::string(reinterpret_cast<const char*>(href), length));
++        xmlFree(href);
++      }
++    }
++    for (auto* child = node->children; child; child = child->next) {
++      if (pending.size() >= 100000) { valid = false; break; }
++      pending.push_back(child);
++    }
++  }
++  xmlFreeDoc(document);
++  if (!valid) {
++    std::move(callback).Run(std::nullopt, "directory_limits_exceeded");
++    return;
++  }
++  std::move(callback).Run(base::Value(std::move(links)), std::nullopt);
++}
+ 
+ using AttributeMap = std::map<std::string, std::string>;
+ using NamespaceMap = std::map<std::string, std::string>;
+diff --git a/services/data_decoder/xml_parser.h b/services/data_decoder/xml_parser.h
+--- a/services/data_decoder/xml_parser.h
++++ b/services/data_decoder/xml_parser.h
+@@ -26,6 +26,8 @@
+   void Parse(const std::string& xml,
+              WhitespaceBehavior whitespace_behavior,
+              ParseCallback callback) override;
++  void ParseHtmlDirectory(const std::string& html,
++                          ParseHtmlDirectoryCallback callback) override;
+ };
+ 
+ }  // namespace data_decoder

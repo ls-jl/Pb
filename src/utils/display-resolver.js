@@ -1,4 +1,4 @@
-export const DEFAULT_URL = 'https://m.baidu.com/'
+export const DEFAULT_URL = 'about:blank'
 export const DEFAULT_VIEWPORT = '960x266'
 export const DEFAULT_ROTATION = 270
 export const DEFAULT_DRM_MODE = '480x960'
@@ -57,7 +57,7 @@ export function resolvePersistedBrowserMode(browserPlayer, options) {
   try {
     if (browserPlayer && browserPlayer.getDisplayMode) {
       return normalizeBrowserMode(browserPlayer.getDisplayMode({
-        workdir: (options && options.workdir) || browserDataPath(''),
+        workdir: (options && options.workdir) || browserDataPath('chromium'),
       }))
     }
   } catch (err) {
@@ -293,6 +293,16 @@ export function browserDataPath(name) {
   return root + '/browser/' + name
 }
 
+export function browserSessionDataPath(props = {}) {
+  const tag = props.browser_diagnostic_data_tag
+  if (tag === undefined || tag === '') return browserDataPath('chromium')
+  if (props.browser_diagnostics !== true || typeof tag !== 'string' ||
+      !/^lab-[a-z0-9][a-z0-9-]{0,47}$/.test(tag)) {
+    throw new Error('Invalid diagnostic data tag')
+  }
+  return browserDataPath(`chromium-${tag}`)
+}
+
 function fallbackDisplayConfig() {
   const props = appMeta().props || {}
   const selected = pickSkuConfig(props.browser_display_sku)
@@ -487,10 +497,10 @@ export async function resolveDisplayConfig(component, browserPlayer, options) {
 }
 
 export async function browserOptions(component, browserPlayer, options) {
-  const engine = (options && options.engine) || 'wpe'
-  if (engine !== 'wpe' && engine !== 'chromium') throw new Error('不支持的浏览器引擎')
+  const engine = options && options.engine !== undefined ? options.engine : 'chromium'
+  if (engine !== 'chromium') throw new Error('不支持的浏览器引擎')
   const launchOptions = Object.assign({}, options || {})
-  if (engine === 'chromium' && !launchOptions.workdir) launchOptions.workdir = browserDataPath('chromium')
+  if (!launchOptions.workdir) launchOptions.workdir = browserDataPath('chromium')
   const resolvedMode = resolvePersistedBrowserMode(browserPlayer, launchOptions)
   const resolvedOptions = Object.assign({}, launchOptions, {
     browserMode: resolvedMode,
@@ -503,24 +513,26 @@ export async function browserOptions(component, browserPlayer, options) {
     })
   }
   const display = await resolveDisplayConfig(component, browserPlayer, resolvedOptions)
-  if (engine === 'chromium' && (!display.displaySource.startsWith('system_cfg:') ||
-      !Number.isFinite(display.scanoutOffsetX) || !Number.isFinite(display.scanoutOffsetY))) {
+  if (!display.displaySource.startsWith('system_cfg:') ||
+      !Number.isFinite(display.scanoutOffsetX) || !Number.isFinite(display.scanoutOffsetY)) {
     throw new Error('Chromium 需要系统配置提供的显示尺寸与校准偏移')
   }
   return {
     engine,
-    resumeSession: engine === 'chromium' && resolvedOptions.resumeSession === true,
-    importWpeData: resolvedOptions.importWpeData !== false,
+    resumeSession: resolvedOptions.resumeSession === true,
     developmentNoSandbox: resolvedOptions.developmentNoSandbox === true,
     diagnosticCapture: resolvedOptions.diagnosticCapture === true,
     diagnostics: resolvedOptions.diagnostics === true,
+    webglSyncTiming: resolvedOptions.webglSyncTiming === true,
+    webglSyncExperiment: resolvedOptions.webglSyncExperiment === undefined ? '' : resolvedOptions.webglSyncExperiment,
+    updateDownloadTrial: resolvedOptions.diagnostics === true ? resolvedOptions.updateDownloadTrial : '',
+    updateConnections: resolvedOptions.updateConnections === 8 ? 8 : 12,
     diagnosticTimeoutSeconds: resolvedOptions.diagnosticTimeoutSeconds,
     inputEnabled: resolvedOptions.inputEnabled === true,
     runtimePath,
-    workdir: resolvedOptions.workdir || browserDataPath(''),
-    logPath: resolvedOptions.logPath || (engine === 'chromium'
-      ? `${resolvedOptions.workdir}/chromium.log` : browserDataPath('wpe-drm.log')),
-    url: resolvedOptions.url || (engine === 'chromium' ? 'about:blank' : DEFAULT_URL),
+    workdir: resolvedOptions.workdir,
+    logPath: resolvedOptions.logPath || `${resolvedOptions.workdir}/chromium.log`,
+    url: resolvedOptions.url || DEFAULT_URL,
     viewport: resolvedOptions.viewport || display.viewport || DEFAULT_VIEWPORT,
     panelSize: resolvedOptions.panelSize || display.panelSize || DEFAULT_VIEWPORT,
     drmMode: resolvedOptions.drmMode || display.drmMode || DEFAULT_DRM_MODE,

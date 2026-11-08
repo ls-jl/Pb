@@ -79,7 +79,12 @@ void Window::PublishRendererEvidence() {
 }
 void Window::RendererEvidenceWritten(uint64_t sequence,bool ready,bool evidence_ok,bool ready_ok) {
   if(closing_||exiting_)return;
-  if(ready_ok&&ready)renderer_ready_published_=true;
+  if(ready_ok&&ready&&!renderer_ready_published_) {
+    renderer_ready_published_=true;
+    auto self=weak_factory_.GetWeakPtr();
+    NotifyUpdateBrowserReady();
+    if(!self)return;
+  }
   if(sequence!=renderer_sequence_)return;
   if(evidence_ok&&ready_ok) {
     renderer_publish_retries_=0;renderer_publish_retry_.Stop();return;

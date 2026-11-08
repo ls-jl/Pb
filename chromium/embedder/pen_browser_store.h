@@ -78,7 +78,7 @@ class BrowserStore {
  public:
   BrowserStore();
   ~BrowserStore();
-  bool Open(const std::string& directory, const std::string& import_database);
+  bool Open(const std::string& directory);
   // Thread-safe while the owner holds this store alive; never touches SQLite.
   // One deadline covers pending work and the final save, not one per statement.
   void BeginShutdown();
@@ -113,7 +113,6 @@ class BrowserStore {
   bool Check(sqlite3* database);
   bool Initialize(const std::string& directory, const std::string& target);
   bool Publish(const std::string& temporary, const std::string& target);
-  bool Import(const std::string& source, const std::string& target);
   bool ReadSettings(StoredProfile*);
   bool ReadTabs(int64_t profile, std::vector<StoredTab>*);
   bool CompleteProfileTransaction(bool ok);

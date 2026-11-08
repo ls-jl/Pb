@@ -32,10 +32,13 @@ content::WebContents* Window::OpenURLFromTab(content::WebContents* source,const 
   if(params.disposition!=WindowOpenDisposition::NEW_BACKGROUND_TAB &&
       params.disposition!=WindowOpenDisposition::NEW_FOREGROUND_TAB &&
       params.disposition!=WindowOpenDisposition::NEW_WINDOW && params.disposition!=WindowOpenDisposition::NEW_POPUP)return nullptr;
-  if(state_.tabs.size()+pending_popups_>=8)return nullptr;
+  if(!CanCreateLogicalTab(state_.next_tab_id,pending_popups_))return nullptr;
   if(params.disposition==WindowOpenDisposition::NEW_BACKGROUND_TAB) {
+    auto self=weak_factory_.GetWeakPtr();
     CaptureTab();StoredTab tab;tab.id=state_.next_tab_id++;tab.url=params.url.spec();
-    state_.tabs.push_back(std::move(tab));Persist("background_tab_created");UpdateToolbar();return nullptr;
+    state_.tabs.push_back(std::move(tab));Persist("background_tab_created");
+    if(!self)return nullptr;
+    UpdateToolbar();if(self)self->NotifyExtensionTabsChanged();return nullptr;
   }
   auto request=std::make_shared<TabOpenRequest>(params,std::move(callback));
   PostTabChange({TabAction::kOpen,0,std::move(request)});
@@ -66,7 +69,7 @@ void Window::SelectTab(int64_t id) {
   RequestTabChange({TabAction::kSelect,id});
 }
 void Window::NewTab() {
-  if(state_.tabs.size()>=8)return;
+  if(!CanCreateLogicalTab(state_.next_tab_id,pending_popups_))return;
   RequestTabChange({TabAction::kNew,0});
 }
 void Window::CloseTab(int64_t id) {
@@ -108,12 +111,21 @@ void Window::CloseContents(content::WebContents* source) {
 }
 void Window::ApplyTabChange(TabChange change) {
   if(closing_||exiting_||pending_restart_||tab_departure_.busy())return;
+  if(change.completion && !change.completion->CanApply())return;
+  auto self=weak_factory_.GetWeakPtr();
   auto found=std::find_if(state_.tabs.begin(),state_.tabs.end(),[change](const auto& tab){return tab.id==change.target;});
   auto open=change.open;
   bool creating=change.action==TabAction::kNew||change.action==TabAction::kOpen;
   if(!creating&&found==state_.tabs.end())return;
-  if(creating&&state_.tabs.size()>=8)return;
+  if((creating||(change.action==TabAction::kClose&&state_.tabs.size()==1))&&
+      !CanCreateLogicalTab(state_.next_tab_id,pending_popups_))return;
   if(change.action==TabAction::kOpen&&!open)return;
+  GURL destination;
+  if(creating || (change.action==TabAction::kClose && state_.tabs.size()==1)) {
+    destination=open?open->params.url:GURL(change.destination.value_or(Home()));
+    if(!destination.is_valid() || !(destination.SchemeIsHTTPOrHTTPS() ||
+        destination.SchemeIsFile() || destination.SchemeIs("about")))return;
+  }
   CaptureTab();
   bool replace=true;const char* reason=nullptr;
   switch(change.action){
@@ -121,7 +133,7 @@ void Window::ApplyTabChange(TabChange change) {
       active_tab_=static_cast<size_t>(found-state_.tabs.begin());reason="tab_switched";break;
     case TabAction::kNew:
     case TabAction::kOpen:{
-      StoredTab tab;tab.id=state_.next_tab_id++;tab.url=open?open->params.url.spec():Home();tab.active=true;
+      StoredTab tab;tab.id=state_.next_tab_id++;tab.url=destination.spec();tab.active=true;
       state_.tabs.push_back(std::move(tab));active_tab_=state_.tabs.size()-1;reason=open?"popup_created":"tab_created";break;
     }
     case TabAction::kClose:{
@@ -130,7 +142,7 @@ void Window::ApplyTabChange(TabChange change) {
       auto closed=static_cast<size_t>(found-state_.tabs.begin());
       state_.tabs.erase(found);++close_epoch_;
       if(state_.tabs.empty()){
-        StoredTab tab;tab.id=state_.next_tab_id++;tab.url=Home();tab.active=true;
+        StoredTab tab;tab.id=state_.next_tab_id++;tab.url=destination.spec();tab.active=true;
         state_.tabs.push_back(std::move(tab));
       }
       active_tab_=replace?std::min(closed,state_.tabs.size()-1):static_cast<size_t>(
@@ -141,7 +153,7 @@ void Window::ApplyTabChange(TabChange change) {
   for(size_t i=0;i<state_.tabs.size();++i)state_.tabs[i].active=i==active_tab_;
   if(open)ClosePanel();
   else if(change.action!=TabAction::kClose&&tabs_open_)ToggleTabs();
-  if(replace){CreateContents();if(!open)RestoreTab();}
+  if(replace){CreateContents();if(!open && !change.defer_load)RestoreTab();}
   base::WeakPtr<content::NavigationHandle> handle;
   if(open) {
     content::NavigationController::LoadURLParams load(open->params);
@@ -150,8 +162,16 @@ void Window::ApplyTabChange(TabChange change) {
     handle=contents_->GetController().LoadURLWithParams(load);
   }
   Persist(reason);
+  if(!self)return;
   if(change.action==TabAction::kClose)RebuildTabs();
+  if(!self)return;
   UpdateToolbar();
+  if(!self)return;
+  NotifyExtensionTabsChanged();
+  if(!self)return;
+  if(change.completion)change.completion->Succeeded(
+      change.action==TabAction::kClose?change.target:state_.tabs[active_tab_].id);
+  if(!self)return;
   if(open&&handle&&open->callback)std::move(open->callback).Run(*handle);
 }
 }  // namespace pen

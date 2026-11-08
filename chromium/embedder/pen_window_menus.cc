@@ -7,10 +7,13 @@
 #include "pen_browser/pen_capture_permissions.h"
 #include "pen_browser/pen_capture_sessions.h"
 #include "pen_browser/pen_browser_context.h"
+#include "pen_browser/pen_extension_surface.h"
+#include "pen_browser/pen_extension_permission_prompt.h"
 #include "pen_browser/pen_chrome_controls.h"
 #include "pen_browser/pen_preferences.h"
 #include "pen_browser/pen_renderer_status.h"
 #include "pen_browser/pen_overflow_paging.h"
+#include "pen_browser/pen_ui_geometry.h"
 #include "pen_browser/pen_exit.h"
 #include <array>
 #include "base/check_op.h"
@@ -39,6 +42,7 @@
 #include "content/public/browser/site_instance.h"
 #include "content/public/browser/web_contents.h"
 #include "third_party/blink/public/common/page/page_zoom.h"
+#include "third_party/blink/public/common/input/web_input_event.h"
 #include "third_party/blink/public/common/renderer_preferences/renderer_preferences.h"
 #include "third_party/blink/public/common/user_agent/user_agent_metadata.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
@@ -71,6 +75,9 @@ const char* PanelName(Panel panel) {
     case Panel::kStartup:return "startup";case Panel::kPrivacy:return "privacy";case Panel::kAbout:return "about";
     case Panel::kLanguage:return "language";case Panel::kProfiles:return "profiles";case Panel::kManageProfile:return "manage_profile";
     case Panel::kHistory:return "history";case Panel::kBookmarks:return "bookmarks";case Panel::kRotation:return "rotation";
+    case Panel::kExtensions:case Panel::kManageExtension:return "extensions";
+    case Panel::kUpdate:return "update";
+    case Panel::kPermissions:return "site_permissions";
     case Panel::kConfirm:return "confirm";default:return "menu";
   }
 }
@@ -244,9 +251,12 @@ void Window::ApplyPageZoom() {
   // zoom keeps a minimum 980 CSS-pixel desktop viewport usable on portrait SKUs.
   if (Preference(state_.profile.settings,"site_profile") != "mobile") zoom*=std::min(1.,root_->width()/980.);
   content::HostZoomMap::SetZoomLevel(contents_.get(),blink::ZoomFactorToZoomLevel(zoom));
+  UpdatePermissionStatus();
 }
 void Window::ApplyTheme() {
   dark_=Preference(state_.global,"ui_theme")=="dark";
+  if (keyboard_) keyboard_->SetLocalUi(dark_, {});
+  if (keyboard_) keyboard_->SetLocalLandscape(PreferenceEnabled(state_.global, "keyboard_landscape_in_portrait"));
   widget_->SetColorModeOverride(dark_?ui::ColorProviderKey::ColorMode::kDark:ui::ColorProviderKey::ColorMode::kLight);
   root_->SetBackground(views::CreateSolidBackground(Background(dark_)));
   toolbar_->SetBackground(views::CreateSolidBackground(Background(dark_)));
@@ -261,6 +271,7 @@ void Window::ApplyTheme() {
   forward_->SetImageModel(views::Button::STATE_NORMAL,ui::ImageModel::FromVectorIcon(vector_icons::kArrowForwardIcon,Foreground(dark_),20));
   InstallRecoveryView();
   UpdateToolbar();
+  UpdatePermissionStatus();
 }
 std::u16string Window::ValueText(const std::string& key,bool global) const {
   std::string value=Preference(global?state_.global:state_.profile.settings,key);
@@ -282,6 +293,7 @@ void Window::ClosePanel() {
 }
 void Window::ShowPanel(Panel panel,bool returning) {
   if (exiting_ || pending_restart_) return;
+  CancelToolbarVisibility();
   if (keyboard_) keyboard_->ClearEditor();
   editor_=nullptr;
   if (panel_!=Panel::kNone) panel_offsets_[panel_]=tabs_scroll_->GetVisibleRect().y();
@@ -289,7 +301,8 @@ void Window::ShowPanel(Panel panel,bool returning) {
   if(!returning && (panel==Panel::kHistory || panel==Panel::kBookmarks)) {
     pages_.clear();page_offset_=0;pages_has_next_=false;
   }
-  else if (!returning && panel_!=Panel::kNone && panel_!=panel) panel_stack_.push_back(panel_);
+  if (!returning && panel!=Panel::kMenu && panel!=Panel::kTabs &&
+      panel_!=Panel::kNone && panel_!=panel) panel_stack_.push_back(panel_);
   panel_=panel;tabs_open_=panel==Panel::kTabs;++panel_epoch_;
   status_.clear();
   // Full internal pages must not expose the webpage at their rounded corners.
@@ -300,6 +313,7 @@ void Window::ShowPanel(Panel panel,bool returning) {
   LOG(INFO)<<"Pen panel="<<static_cast<int>(panel_)<<" epoch="<<panel_epoch_;
   if (panel==Panel::kHistory || panel==Panel::kBookmarks) RefreshPages();
   if (panel==Panel::kProfiles) RefreshProfiles();
+  if (panel==Panel::kExtensions) RefreshExtensions();
   if (returning) {
     if(base::CommandLine::ForCurrentProcess()->HasSwitch("pen-diagnostics")) LOG(WARNING)<<"Pen panel return panel="<<static_cast<int>(panel)<<" requested="<<panel_offsets_[panel]
         <<" actual="<<tabs_scroll_->GetVisibleRect().y();
@@ -319,6 +333,7 @@ void Window::SelectMenu(MenuAction action) {
     case MenuAction::kPrivacy:ShowPanel(Panel::kPrivacy);break;
     case MenuAction::kSettings:ShowPanel(Panel::kSettings);break;
     case MenuAction::kRotation:ShowPanel(Panel::kRotation);break;
+    case MenuAction::kExtensions:ShowPanel(Panel::kExtensions);break;
     case MenuAction::kBookmark: {
       auto epoch=panel_epoch_;
       io_->PostTaskAndReplyWithResult(FROM_HERE,base::BindOnce(&BrowserStore::ToggleBookmark,store_,state_.profile.id,
@@ -389,6 +404,7 @@ void Window::ChangePreference(std::string key,std::string value,bool global) {
 
 void Window::RebuildPanel(int scroll_offset) {
   if(panel_==Panel::kNone) return;
+  ResetUpdatePanelViews();
   if(panel_==Panel::kTabs) {RebuildTabs(true);return;}
   int restore=scroll_offset<0 ? tabs_scroll_->GetVisibleRect().y() : scroll_offset;
   if(keyboard_) keyboard_->ClearEditor();
@@ -403,16 +419,28 @@ void Window::RebuildPanel(int scroll_offset) {
   auto caption=Text(panel_==Panel::kChoice?choice_key_.c_str():panel_==Panel::kEdit?edit_kind_.c_str():PanelName(panel_));
   if(!status_.empty()) caption+=u"  "+status_;
   auto* title=panel_header_->AddChildView(std::make_unique<views::Label>(caption));title->SetEnabledColor(Foreground(dark_));
+  if (panel_ == Panel::kUpdate) {
+    tabs_scroll_->SetContents(BuildUpdatePanel());
+    root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
+    tabs_scroll_->ScrollToPosition(tabs_scroll_->vertical_scroll_bar(), restore);
+    LogUpdateUi();
+    return;
+  }
   if(panel_==Panel::kMenu) {
     auto features=content::GetFeatureStatus();
     const auto* compositing=features.GetDict().FindString("gpu_compositing");
     auto grid=std::make_unique<OverflowGrid>(dark_,root_->width()<root_->height(),compositing && *compositing=="enabled");
-    const std::array<const gfx::VectorIcon*,7> icons={&vector_icons::kStarFilledIcon,&vector_icons::kHistoryIcon,&vector_icons::kStarOldIcon,
-        &vector_icons::kAccountCircleIcon,&vector_icons::kCookieIcon,&vector_icons::kSettingsIcon,&vector_icons::kRefreshIcon};
-    for(size_t i=0;i<kMenuItems.size();++i) grid->AddTile(i,std::make_unique<MenuTile>(
-        base::BindRepeating(&Window::SelectMenu,base::Unretained(this),kMenuItems[i].action),Text(kMenuItems[i].label),*icons[i],dark_));
-    grid->SetPreferredSize(gfx::Size(root_->width()*2/3,root_->height()-(root_->width()<root_->height()?80:44)));
-    tabs_scroll_->SetContents(std::move(grid));root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();return;
+    const std::array<const gfx::VectorIcon*,8> icons={&vector_icons::kStarFilledIcon,&vector_icons::kHistoryIcon,&vector_icons::kStarOldIcon,
+        &vector_icons::kAccountCircleIcon,&vector_icons::kCookieIcon,&vector_icons::kSettingsIcon,&vector_icons::kRefreshIcon,&vector_icons::kExtensionOldIcon};
+    for(size_t i=0;i<kMenuItems.size();++i) {
+      auto tile=std::make_unique<MenuTile>(
+          base::BindRepeating(&Window::SelectMenu,base::Unretained(this),kMenuItems[i].action),Text(kMenuItems[i].label),*icons[i],dark_);
+      if(kMenuItems[i].action==MenuAction::kSettings)tile->SetID(kUpdateSettingsControlId);
+      grid->AddTile(i,std::move(tile));
+    }
+    const auto grid_bounds = Geometry(root_->width(), root_->height(), toolbar_->GetVisible()).PanelContent(false);
+    grid->SetPreferredSize(gfx::Size(grid_bounds.width, grid_bounds.height));
+    tabs_scroll_->SetContents(std::move(grid));root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();LogUpdateUi();return;
   }
   auto list=std::make_unique<views::View>();
   auto* layout=list->SetLayoutManager(std::make_unique<views::BoxLayout>(views::BoxLayout::Orientation::kVertical,gfx::Insets(8),8));
@@ -423,7 +451,10 @@ void Window::RebuildPanel(int scroll_offset) {
     button->SetBgColorOverrideDeprecated(Card(dark_));button->SetStrokeColorOverrideDeprecated(danger?SkColorSetRGB(217,48,37):SK_ColorTRANSPARENT);
     button->SetEnabledTextColors(danger?SkColorSetRGB(217,48,37):Foreground(dark_));button->SetHorizontalAlignment(gfx::ALIGN_LEFT);button->SetEnabled(enabled && !pending_restart_);return button;
   };
-  auto navigate=[&](const char* label,Panel pane){row(Text(label),base::BindRepeating(&Window::ShowPanel,base::Unretained(this),pane,false));};
+  auto navigate=[&](const char* label,Panel pane){
+    auto* button=row(Text(label),base::BindRepeating(&Window::ShowPanel,base::Unretained(this),pane,false));
+    if(pane==Panel::kAbout)button->SetID(kUpdateAboutControlId);
+  };
   auto info=[&](const char* label,std::u16string value) {
     auto* text=list->AddChildView(std::make_unique<views::Label>(Text(label)+u"\n"+value));
     text->SetMultiLine(true);text->SetMaxLines(2);text->SetHorizontalAlignment(gfx::ALIGN_LEFT);
@@ -438,17 +469,47 @@ void Window::RebuildPanel(int scroll_offset) {
     card->SetBackground(views::CreateRoundedRectBackground(Card(dark_),8));
     auto* horizontal=card->SetLayoutManager(std::make_unique<views::BoxLayout>(views::BoxLayout::Orientation::kHorizontal,gfx::Insets::VH(0,12)));
     auto* label=card->AddChildView(std::make_unique<views::Label>(Text(key)));label->SetHorizontalAlignment(gfx::ALIGN_LEFT);label->SetEnabledColor(Foreground(dark_));horizontal->SetFlexForView(label,1);
+    if (std::string(key) == "keyboard_landscape_in_portrait") { label->SetMultiLine(true); label->SetMaxLines(2); }
     bool checked=PreferenceEnabled(global?state_.global:state_.profile.settings,key);
     auto* control=card->AddChildView(std::make_unique<views::ToggleButton>(base::BindRepeating(&Window::ChangePreference,
         base::Unretained(this),std::string(key),checked?std::string("0"):std::string("1"),global)));
     control->SetIsOn(checked);control->SetAccessibleName(Text(key));control->SetEnabled(!pending_restart_);
   };
   switch(panel_) {
+    case Panel::kExtensions:
+      for (const auto& extension : extension_entries_)
+        row(base::UTF8ToUTF16(extension.name) + u"  " + Text(extension.enabled ? "on" : "off"),
+            base::BindRepeating(&Window::OpenExtensionDetails, base::Unretained(this), extension.id),
+            false, !extension_operation_pending_);
+      if (extension_entries_.empty()) row(Text("empty"), {}, false, false);
+      break;
+    case Panel::kManageExtension: {
+      const auto found = std::find_if(extension_entries_.begin(), extension_entries_.end(),
+          [this](const auto& entry) { return entry.id == selected_extension_; });
+      if (found == extension_entries_.end()) { row(Text("empty"), {}, false, false); break; }
+      info("extensions", base::UTF8ToUTF16(found->name));
+      info("version", base::UTF8ToUTF16(found->version));
+      row(Text(found->enabled ? "extension_disable" : "extension_enable"),
+          base::BindRepeating(&Window::RunExtensionOperation, base::Unretained(this),
+              found->enabled ? extensions::Operation::kDisable : extensions::Operation::kEnable),
+          false, !extension_operation_pending_);
+      row(Text("reload"), base::BindRepeating(&Window::RunExtensionOperation,
+          base::Unretained(this), extensions::Operation::kReload), false, !extension_operation_pending_);
+      if (found->has_action) row(Text("extension_action"), base::BindRepeating(&Window::RunExtensionOperation,
+          base::Unretained(this), extensions::Operation::kInvokeAction), false,
+          !extension_operation_pending_ && CanInvokeExtensionAction(found->id));
+      if (found->has_options) row(Text("extension_options"), base::BindRepeating(&Window::RunExtensionOperation,
+          base::Unretained(this), extensions::Operation::kOpenOptions), false, found->enabled && !extension_operation_pending_);
+      row(Text("extension_remove"), base::BindRepeating(&Window::ConfirmAction,
+          base::Unretained(this), std::string("extension_remove"), int64_t(0)), true, !extension_operation_pending_);
+      break;
+    }
     case Panel::kSettings:
       navigate("appearance",Panel::kAppearance);navigate("web",Panel::kWeb);navigate("startup",Panel::kStartup);
       navigate("privacy",Panel::kPrivacy);navigate("language",Panel::kLanguage);navigate("about",Panel::kAbout);break;
     case Panel::kAppearance:
       choice("ui_theme",true);toggle("toolbar_auto_hide",true);toggle("toolbar_gesture_in_immersive",true);
+      toggle("keyboard_landscape_in_portrait",true);
       toggle("gpu_acceleration",true);info("renderer",Text(Renderer().c_str()));
       choice("page_zoom");choice("default_font_size");break;
     case Panel::kWeb:
@@ -460,8 +521,61 @@ void Window::RebuildPanel(int scroll_offset) {
       if(panel_==Panel::kManageProfile) row(Text("rename_profile"),base::BindRepeating(&Window::BeginEdit,base::Unretained(this),std::string("rename_profile"),state_.profile.name,false),false,state_.profile.id!=0);
       choice("cookie_policy");
       for(const char* action:{"clear_site","clear_cache","clear_history"}) row(Text(action),base::BindRepeating(&Window::ConfirmAction,base::Unretained(this),std::string(action),int64_t(0)),true);
+      if(panel_==Panel::kPrivacy) navigate("site_permissions",Panel::kPermissions);
       if(panel_==Panel::kManageProfile) row(Text("delete_profile"),base::BindRepeating(&Window::ConfirmAction,base::Unretained(this),std::string("delete_profile"),state_.profile.id),true,!state_.profile.is_default && state_.profile.id!=0);
       break;
+    case Panel::kPermissions: {
+      auto& permissions = static_cast<BrowserContext*>(context_.get())->capture_permissions();
+      auto* main = contents_->GetPrimaryMainFrame();
+      auto details = [&](const char* label, const std::u16string& value) {
+        auto* text = list->AddChildView(std::make_unique<views::Label>(Text(label) + u"\n" + value));
+        text->SetMultiLine(true);text->SetAllowCharacterBreak(true);
+        text->SetHorizontalAlignment(gfx::ALIGN_LEFT);text->SetEnabledColor(Foreground(dark_));
+        text->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(6,12)));
+        text->SetBackground(views::CreateRoundedRectBackground(Card(dark_),8));
+        const int width = std::max(1,root_->width()-32);
+        text->SetPreferredSize(gfx::Size(width,std::max(48,text->GetHeightForWidth(width))));
+      };
+      details("capture_embedding",base::UTF8ToUTF16(main->GetLastCommittedOrigin().Serialize()));
+      details("capture_scope",Text("capture_scope_document"));
+      auto permission_row = [&](content::RenderFrameHost* target,unsigned mask,const char* event_reason) {
+        details("capture_requesting",base::UTF8ToUTF16(target->GetLastCommittedOrigin().Serialize()));
+        details(mask==1?"capture_mic":mask==2?"capture_camera":"capture_other",
+            Text(PermissionState(target,mask,event_reason))+u"\n"+Text(event_reason));
+        if(!mask)return;
+        const bool blocked = std::string_view(permissions.PeekReason(target,mask))=="capture_blocked_page";
+        const bool active = capture_sessions_->HasLease(target,mask,false);
+        const auto document = target->GetWeakDocumentPtr();
+        const auto epoch = panel_epoch_;
+        row(Text(blocked ? "capture_reset_one" : active ? "capture_stop_block" : mask==1 ? "capture_block_mic" : "capture_block_camera"),
+            base::BindRepeating([](base::WeakPtr<Window> window, content::WeakDocumentPtr document,
+                uint64_t epoch, unsigned mask, bool blocked) {
+              auto* frame = document.AsRenderFrameHostIfValid();
+              if(!window || !window->AcceptPanelReply(epoch) || !frame ||
+                  content::WebContents::FromRenderFrameHost(frame)!=window->contents_.get())return;
+              static_cast<BrowserContext*>(window->context_.get())->capture_permissions()
+                  .SetDocumentBlocked(frame,mask,!blocked);
+            },weak_factory_.GetWeakPtr(),document,epoch,mask,blocked),!blocked);
+      };
+      auto events=permissions.Events();
+      unsigned displayed=0;
+      for(auto event=events.rbegin();event!=events.rend();++event) {
+        auto* frame=event->document.AsRenderFrameHostIfValid();
+        if(!frame || content::WebContents::FromRenderFrameHost(frame)!=contents_.get())continue;
+        permission_row(frame,event->mask,event->reason);++displayed;
+      }
+      if(!displayed) {
+        details("capture_last_result",Text("capture_not_requested"));
+        for(unsigned mask : {1u,2u})permission_row(main,mask,permissions.PeekReason(main,mask));
+      }
+      row(Text("capture_reset_page"),base::BindRepeating([](base::WeakPtr<Window> window) {
+        if(!window || window->closing_ || window->exiting_)return;
+        static_cast<BrowserContext*>(window->context_.get())->capture_permissions()
+            .RevokeDocument(window->contents_->GetPrimaryMainFrame());
+        if(window) {window->status_=window->Text("capture_ask");window->RebuildPanel();}
+      },weak_factory_.GetWeakPtr()));
+      break;
+    }
     case Panel::kLanguage:choice_key_="language";choice_global_=false;[[fallthrough]];
     case Panel::kChoice: {
       std::vector<std::string> values;
@@ -515,12 +629,17 @@ void Window::RebuildPanel(int scroll_offset) {
       }
       break;
     }
-    case Panel::kConfirm:
+    case Panel::kConfirm: {
+      const bool enabled = confirmation_ != "extension_remove" || !extension_operation_pending_;
       row(Text(confirmation_.starts_with("delete_")?"delete":confirmation_.c_str()),{},true,false);
-      row(Text("confirm"),base::BindRepeating(&Window::PerformConfirmedAction,base::Unretained(this)),true);
-      row(Text("cancel"),base::BindRepeating(&Window::BackPanel,base::Unretained(this)));break;
+      row(Text("confirm"),base::BindRepeating(&Window::PerformConfirmedAction,base::Unretained(this)),true,enabled);
+      row(Text("cancel"),base::BindRepeating(&Window::BackPanel,base::Unretained(this)),false,enabled);break;
+    }
     case Panel::kAbout:
-      info("version",u"Chromium " +base::UTF8ToUTF16(std::string(PEN_BROWSER_VERSION)));
+      info("app_version",CurrentApplicationVersion());
+      info("engine_version",u"Chromium " +base::UTF8ToUTF16(std::string(PEN_BROWSER_VERSION)));
+      row(Text("update_check"),base::BindRepeating(&Window::OpenUpdatePanel,base::Unretained(this)),
+          false,update_controller_ && !updates_stopped_)->SetID(kUpdateCheckControlId);
       info("profiles",base::UTF8ToUTF16(state_.profile.name));
       info("renderer",Text(Renderer().c_str()));
       info("display",base::NumberToString16(root_->width())+u"×"+base::NumberToString16(root_->height())+u"  "+base::UTF8ToUTF16(base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII("pen-browser-mode")));
@@ -535,10 +654,14 @@ void Window::RebuildPanel(int scroll_offset) {
       break;
     default:break;
   }
-  int rows=static_cast<int>(list->children().size());list->SetPreferredSize(gfx::Size(root_->width()-16,rows*56+8));
+  int rows=static_cast<int>(list->children().size());
+  int list_height=8;
+  for(const auto& child:list->children())list_height+=child->GetPreferredSize().height()+8;
+  list->SetPreferredSize(gfx::Size(root_->width()-16,list_height));
   tabs_scroll_->SetContents(std::move(list));root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
   panel_header_->DeprecatedLayoutImmediately();
   tabs_scroll_->ScrollToPosition(tabs_scroll_->vertical_scroll_bar(),restore);
+  LogUpdateUi();
   if(base::CommandLine::ForCurrentProcess()->HasSwitch("pen-diagnostics")) LOG(WARNING)<<"Pen list panel="<<static_cast<int>(panel_)<<" page="<<page_offset_
       <<" scroll="<<tabs_scroll_->GetVisibleRect().y()<<" rows="<<rows;
   LOG(INFO)<<"Pen header panel="<<static_cast<int>(panel_)<<" bounds="<<panel_header_->bounds().ToString()
@@ -603,6 +726,7 @@ void Window::ConfirmAction(std::string action,int64_t target) {
 }
 void Window::PerformConfirmedAction() {
   if(exiting_ || pending_restart_ || panel_!=Panel::kConfirm || removing_data_) return;
+  if (confirmation_=="extension_remove") { RunExtensionOperation(extensions::Operation::kUnload); return; }
   if(confirmation_=="clear_site") {
     RemoveBrowsingData(content::BrowsingDataRemover::DATA_TYPE_DOM_STORAGE|content::BrowsingDataRemover::DATA_TYPE_COOKIES|
         content::BrowsingDataRemover::DATA_TYPE_CACHE|content::BrowsingDataRemover::DATA_TYPE_MEDIA_LICENSES);return;
@@ -668,8 +792,16 @@ void Window::Rotate(std::string mode) {
 }
 bool Window::BeginRestart(int code) {
   if(exiting_ || pending_restart_ || tab_departure_.busy() || (code!=72 && code!=73 && code!=75)) return false;
-  toolbar_timer_.Stop();
+  if(update_controller_ && update_controller_->snapshot().stage==UpdateStage::kInstalling)return false;
+  CancelToolbarVisibility();
   pending_restart_=code;status_=Text("busy");
+  if(update_controller_ && !updates_stopped_)update_controller_->Cancel();
+  if (extension_surface_) extension_surface_->Close();
+  if (extension_permission_prompt_) extension_permission_prompt_->Close();
+  auto extension_window = weak_factory_.GetWeakPtr();
+  if (auto* extensions = static_cast<BrowserContext*>(context_.get())->extensions())
+    extensions->SetSuspended(true);
+  if (!extension_window || closing_ || exiting_ || pending_restart_ != code) return false;
   static_cast<BrowserContext*>(context_.get())->capture_permissions().RevokeAll();
   capture_prompt_->Cancel();
   RebuildPanel();UpdateToolbar();
@@ -679,12 +811,23 @@ bool Window::BeginRestart(int code) {
 void Window::CancelRestart() {
   if(closing_ || exiting_ || !pending_restart_) return;
   pending_restart_=0;
+  auto extension_window = weak_factory_.GetWeakPtr();
+  if (auto* extensions = static_cast<BrowserContext*>(context_.get())->extensions())
+    extensions->SetSuspended(false);
+  if (!extension_window || closing_ || exiting_ || pending_restart_) return;
   ApplyPreferenceEffects(deferred_preference_effects_.Take());
   status_=Text("failed");RebuildPanel();UpdateToolbar();
 }
 void Window::Exit(int code) {
   if(exiting_) return;
   exiting_=true;
+  StopUpdates();
+  if (extension_surface_) extension_surface_->Close();
+  if (extension_permission_prompt_) extension_permission_prompt_->Close();
+  auto extension_window = weak_factory_.GetWeakPtr();
+  if (auto* extensions = static_cast<BrowserContext*>(context_.get())->extensions())
+    extensions->Shutdown();
+  if (!extension_window) return;
   static_cast<BrowserContext*>(context_.get())->capture_permissions().RevokeAll();
   capture_prompt_->Cancel();
   tab_departure_.Cancel();
@@ -692,7 +835,7 @@ void Window::Exit(int code) {
   store_->BeginShutdown();
   if(keyboard_) keyboard_->ClearEditor();
   save_timer_.Stop();
-  toolbar_timer_.Stop();
+  CancelToolbarVisibility();
   if(restoration_valid_) CaptureTab();
   closing_=true;
   contents_->Stop();
@@ -732,10 +875,12 @@ void Window::FinishShutdown(int code,bool completed) {
 void Window::ShutdownFromHost() { Exit(0); }
 bool Window::CanEnterFullscreenModeForTab(content::RenderFrameHost*) {return true;}
 void Window::EnterFullscreenModeForTab(content::RenderFrameHost*,const blink::mojom::FullscreenOptions&) {
+  CancelToolbarVisibility();
   fullscreen_=true;ClosePanel();toolbar_->SetVisible(false);root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
   PublishGesturePolicy();
 }
 void Window::ExitFullscreenModeForTab(content::WebContents*) {
+  CancelToolbarVisibility();
   fullscreen_=false;toolbar_->SetVisible(!base::CommandLine::ForCurrentProcess()->HasSwitch("pen-hide-toolbar"));
   root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
   PublishGesturePolicy();
@@ -749,7 +894,7 @@ content::WebContents* Window::CreateCustomWebContents(content::RenderFrameHost* 
     bool,const GURL& opener_url,const std::string&,const GURL& target,WindowOpenDisposition disposition,
     const blink::mojom::WindowFeatures&,const content::StoragePartitionConfig&,content::SessionStorageNamespace*) {
   if(closing_ || exiting_ || pending_restart_ || tab_departure_.busy() || content::WebContents::FromRenderFrameHost(opener)!=contents_.get() ||
-      state_.tabs.size()+pending_popups_>=8) return nullptr;
+      !CanCreateLogicalTab(state_.next_tab_id,pending_popups_)) return nullptr;
   if(disposition!=WindowOpenDisposition::NEW_FOREGROUND_TAB && disposition!=WindowOpenDisposition::NEW_BACKGROUND_TAB &&
       disposition!=WindowOpenDisposition::NEW_POPUP && disposition!=WindowOpenDisposition::NEW_WINDOW) return nullptr;
   GURL url=target.is_empty()?GURL("about:blank"):target;
@@ -782,13 +927,18 @@ void Window::PublishGesturePolicy() {
   if(workdir.empty())return;
   const GURL& url=contents_->GetLastCommittedURL();
   bool immersive=fullscreen_ || url.DomainIs("yunys.mihoyo.com") || url.DomainIs("ys.mihoyo.com");
-  bool enabled=!immersive || PreferenceEnabled(state_.global,"toolbar_gesture_in_immersive");
+  bool enabled=!(keyboard_ && keyboard_->IsLocalOpen()) &&
+      (!immersive || PreferenceEnabled(state_.global,"toolbar_gesture_in_immersive"));
   io_->PostTask(FROM_HERE,base::BindOnce([](base::FilePath directory,bool enabled) {
     if(!WriteSessionFile(directory.value(),"toolbar-gesture.enabled",enabled?"1":"0"))
       LOG(ERROR)<<"Pen gesture policy publication failed";
   },workdir,enabled));
 }
 void Window::OnKeyEvent(ui::KeyEvent* event) {
+  if (keyboard_ && keyboard_->IsLocalOpen()) {
+    if (event->key_code() == ui::VKEY_F9) event->StopPropagation();
+    return;
+  }
   if(capture_prompt_->GetVisible()){capture_prompt_->HandleKey(event);return;}
   if(dialogs_->GetVisible()){dialogs_->HandleKey(event);return;}
   if(event->key_code()!=ui::VKEY_F9)return;
@@ -798,20 +948,84 @@ void Window::OnKeyEvent(ui::KeyEvent* event) {
   const GURL& url=contents_->GetLastCommittedURL();
   bool immersive=fullscreen_ || url.DomainIs("yunys.mihoyo.com") || url.DomainIs("ys.mihoyo.com");
   if(immersive && !PreferenceEnabled(state_.global,"toolbar_gesture_in_immersive"))return;
-  ClosePanel();toolbar_timer_.Stop();
+  ClosePanel();CancelToolbarVisibility();
   toolbar_->SetVisible(!toolbar_->GetVisible());
   root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
   LOG(WARNING)<<"Pen toolbar gesture visible="<<toolbar_->GetVisible()<<" fullscreen="<<fullscreen_;
 }
 void Window::OnTouchEvent(ui::TouchEvent* event) {
-  if(event->type()==ui::EventType::kTouchPressed) { contacts_.insert(event->pointer_details().id);toolbar_timer_.Stop(); }
+  if (keyboard_ && keyboard_->IsLocalOpen()) return;
+  if(event->type()==ui::EventType::kTouchPressed) { contacts_.insert(event->pointer_details().id);CancelToolbarVisibility(); }
   if(event->type()==ui::EventType::kTouchReleased || event->type()==ui::EventType::kTouchCancelled) contacts_.erase(event->pointer_details().id);
   if (capture_sessions_) capture_sessions_->Touch(event, CaptureWebPoint(event->root_location()), contacts_.size());
 }
 void Window::OnMouseEvent(ui::MouseEvent* event) {
+  if (keyboard_ && keyboard_->IsLocalOpen()) return;
   if (capture_sessions_) capture_sessions_->Mouse(event, CaptureWebPoint(event->root_location()));
 }
+void Window::RefreshToolbarInputWidgets() {
+  if (!contents_) return;
+  contents_->ForEachRenderFrameHost([this](content::RenderFrameHost* frame) {
+    if (!frame->IsRenderFrameLive()) return;
+    auto* widget = frame->GetRenderWidgetHost();
+    if (widget && !toolbar_input_.IsObservingSource(widget)) {
+      toolbar_widget_lifetime_.AddObservation(widget);
+      toolbar_input_.AddObservation(widget);
+    }
+  });
+}
+void Window::RenderFrameCreated(content::RenderFrameHost*) {
+  RefreshToolbarInputWidgets();
+}
+void Window::RenderWidgetHostDestroyed(content::RenderWidgetHost* widget) {
+  toolbar_input_.RemoveObservation(widget);
+  toolbar_widget_lifetime_.RemoveObservation(widget);
+  CancelToolbarVisibility();
+}
+void Window::QueueToolbarVisibility(bool show) {
+  if (closing_ || exiting_ || pending_restart_) return;
+  pending_toolbar_visibility_ = show;
+  const auto epoch = ++toolbar_visibility_epoch_;
+  toolbar_timer_.Start(FROM_HERE, base::Milliseconds(120), base::BindOnce(
+      [](base::WeakPtr<Window> window, uint64_t epoch) {
+        if (!window || epoch != window->toolbar_visibility_epoch_) return;
+        auto desired = window->pending_toolbar_visibility_;
+        window->pending_toolbar_visibility_.reset();
+        if (desired && window->contacts_.empty()) window->SetToolbarVisible(*desired);
+      }, weak_factory_.GetWeakPtr(), epoch));
+}
+void Window::CancelToolbarVisibility() {
+  toolbar_timer_.Stop();
+  pending_toolbar_visibility_.reset();
+  ++toolbar_visibility_epoch_;
+}
+void Window::DeferToolbarVisibility(const blink::WebInputEvent& event) {
+  if (!pending_toolbar_visibility_) return;
+  using Type = blink::WebInputEvent::Type;
+  switch (event.GetType()) {
+    case Type::kGestureScrollBegin:
+    case Type::kGestureScrollUpdate:
+    case Type::kGestureScrollEnd:
+    case Type::kGestureFlingStart:
+    case Type::kGestureFlingCancel:
+      // Fling updates are generated below Aura, after the fingers are up.
+      // Wait for native input/ACK quiet, not a timer from touch release alone.
+      QueueToolbarVisibility(*pending_toolbar_visibility_);
+      break;
+    default: break;
+  }
+}
+void Window::OnInputEvent(const content::RenderWidgetHost&,
+    const blink::WebInputEvent& event, InputEventSource) {
+  DeferToolbarVisibility(event);
+}
+void Window::OnInputEventAck(const content::RenderWidgetHost&,
+    blink::mojom::InputEventResultSource, blink::mojom::InputEventResultState,
+    const blink::WebInputEvent& event) {
+  DeferToolbarVisibility(event);
+}
 void Window::OnGestureEvent(ui::GestureEvent* event) {
+  if (keyboard_ && keyboard_->IsLocalOpen()) return;
   if(closing_ || exiting_ || pending_restart_) return;
   if(dialogs_->GetVisible()||capture_prompt_->GetVisible())return;
   if(fullscreen_ || panel_!=Panel::kNone || !PreferenceEnabled(state_.global,"toolbar_auto_hide")) return;
@@ -820,9 +1034,7 @@ void Window::OnGestureEvent(ui::GestureEvent* event) {
   if(event->type()==ui::EventType::kGestureScrollEnd || event->type()==ui::EventType::kScrollFlingStart) {
     double seconds=std::max(.001,(base::TimeTicks::Now()-scroll_started_).InSecondsF());
     bool hide=scroll_distance_<-48, reveal=scroll_distance_>180 && scroll_distance_/seconds>600;
-    if(hide || reveal) toolbar_timer_.Start(FROM_HERE,base::Milliseconds(120),base::BindOnce([](base::WeakPtr<Window> window,bool show) {
-      if(window && window->contacts_.empty()) window->SetToolbarVisible(show);
-    },weak_factory_.GetWeakPtr(),reveal));
+    if(hide || reveal) QueueToolbarVisibility(reveal);
   }
 }
 }  // namespace pen

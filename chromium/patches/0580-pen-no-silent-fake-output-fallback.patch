@@ -1,0 +1,40 @@
+diff --git a/media/audio/audio_output_resampler.cc b/media/audio/audio_output_resampler.cc
+--- a/media/audio/audio_output_resampler.cc
++++ b/media/audio/audio_output_resampler.cc
+@@ -12,5 +12,9 @@
+ #include <utility>
+ 
++#if PEN_AUDIO_BACKEND_POLICY
++#include "base/command_line.h"
++#include "pen_browser/pen_audio_backend_policy.h"
++#endif
+ #include "base/compiler_specific.h"
+ #include "base/functional/bind.h"
+ #include "base/functional/callback_helpers.h"
+@@ -346,6 +350,26 @@
+     return false;
+   }
+ 
++#if PEN_AUDIO_BACKEND_POLICY
++  const auto* command = base::CommandLine::ForCurrentProcess();
++  if (audio_manager()->GetName() == "ALSA" &&
++      pen::UsePenAlsaProfile(
++          command->HasSwitch("pen-runtime"),
++          command->GetSwitchValueASCII("utility-sub-type") ==
++              "audio.mojom.AudioService",
++          command->GetSwitchValueASCII("alsa-output-device") == "default")) {
++    // An exclusive firmware PCM can be briefly busy. Reporting successful
++    // fake output here permanently strands subsequent streams in silence.
++    // Keep the real profile and report failure; a later client Open can retry
++    // the physical device without restarting the browser or changing volume.
++    LOG(ERROR) << "Pen audio output: physical_open_failed fake_fallback=disabled";
++    Reinitialize();
++    base::UmaHistogramEnumeration(kOpenLowLatencyHistogramName,
++                                  OpenStreamResult::kFail);
++    return false;
++  }
++#endif
++
+   // Only Windows has a high latency output driver that is not the same as the
+   // low latency path; or it may originally be attempted to be initialized in
+   // offload mode while rejected later due to resource limitation.

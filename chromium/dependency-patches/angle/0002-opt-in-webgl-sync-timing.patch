@@ -1,0 +1,581 @@
+From: Pen Browser maintainers
+Subject: [PATCH] GL: explicitly opt in to bounded per-context WebGL sync timing
+
+Pinned-base: bad2d7da013177e1ef19675ea123f26e0041db3a plus 0001
+Default off; preserve all draw/barrier/error semantics. Diagnostic package only.
+
+diff --git a/include/platform/autogen/FeaturesGL_autogen.h b/include/platform/autogen/FeaturesGL_autogen.h
+index 6ffd26a..aff94ad 100644
+--- a/include/platform/autogen/FeaturesGL_autogen.h
++++ b/include/platform/autogen/FeaturesGL_autogen.h
+@@ -20,6 +20,12 @@ struct FeaturesGL : FeatureSetBase
+     FeaturesGL();
+     ~FeaturesGL();
+ 
++    FeatureInfo penWebglSyncTiming = {
++        "penWebglSyncTiming",
++        FeatureCategory::OpenGLWorkarounds,
++        &members,
++    };
++
+     FeatureInfo webglDrawMemoryBarrier = {
+         "webglDrawMemoryBarrier",
+         FeatureCategory::OpenGLWorkarounds,
+diff --git a/include/platform/gl_features.json b/include/platform/gl_features.json
+index 6e0c08c..003a418 100644
+--- a/include/platform/gl_features.json
++++ b/include/platform/gl_features.json
+@@ -7,6 +7,13 @@
+         "gl_features.json: angle::Features and workarounds for GL driver bugs and other issues."
+     ],
+     "features": [
++        {
++            "name": "pen_webgl_sync_timing",
++            "category": "Workarounds",
++            "description": [
++                "Explicit diagnostic timing of WebGL draw, state preparation and barriers; disabled by default"
++            ]
++        },
+         {
+             "name": "webgl_draw_memory_barrier",
+             "category": "Workarounds",
+diff --git a/src/libANGLE/renderer/gl/ContextGL.cpp b/src/libANGLE/renderer/gl/ContextGL.cpp
+index 7b487e5..74494cf 100644
+--- a/src/libANGLE/renderer/gl/ContextGL.cpp
++++ b/src/libANGLE/renderer/gl/ContextGL.cpp
+@@ -456,7 +456,7 @@ void ContextGL::applyWebGLDrawMemoryBarrier(const gl::Context *context)
+         // An explicit feature override must not call an unavailable entry point.
+         if (functions->memoryBarrier)
+         {
+-            functions->memoryBarrier(GL_ALL_BARRIER_BITS);
++            mPenWebGLSyncTiming.barrier([&]() { functions->memoryBarrier(GL_ALL_BARRIER_BITS); });
+         }
+     }
+ }
+@@ -466,6 +466,8 @@ angle::Result ContextGL::drawArrays(const gl::Context *context,
+                                     GLint first,
+                                     GLsizei count)
+ {
++    PenWebGLSyncTiming::DrawScope syncTiming(mPenWebGLSyncTiming,
++        context->isWebGL() && getFeaturesGL().penWebglSyncTiming.enabled);
+     const gl::ProgramExecutable *executable = context->getState().getProgramExecutable();
+     const GLsizei instanceCount             = GetDrawAdjustedInstanceCount(executable);
+ 
+@@ -476,13 +478,13 @@ angle::Result ContextGL::drawArrays(const gl::Context *context,
+     ANGLE_TRY(setDrawArraysState(context, first, count, instanceCount));
+     if (!executable->usesMultiview())
+     {
+-        ANGLE_GL_TRY(context, getFunctions()->drawArrays(ToGLenum(mode), first, count));
++        ANGLE_GL_TRY(context, mPenWebGLSyncTiming.draw([&]() { getFunctions()->drawArrays(ToGLenum(mode), first, count); }));
+         applyWebGLDrawMemoryBarrier(context);
+     }
+     else
+     {
+-        ANGLE_GL_TRY(context, getFunctions()->drawArraysInstanced(ToGLenum(mode), first, count,
+-                                                                  instanceCount));
++        ANGLE_GL_TRY(context, mPenWebGLSyncTiming.draw([&]() { getFunctions()->drawArraysInstanced(ToGLenum(mode), first, count,
++                                                                  instanceCount); }));
+         applyWebGLDrawMemoryBarrier(context);
+     }
+     mRenderer->markWorkSubmitted();
+@@ -496,13 +498,15 @@ angle::Result ContextGL::drawArraysInstanced(const gl::Context *context,
+                                              GLsizei count,
+                                              GLsizei instanceCount)
+ {
++    PenWebGLSyncTiming::DrawScope syncTiming(mPenWebGLSyncTiming,
++        context->isWebGL() && getFeaturesGL().penWebglSyncTiming.enabled);
+     const gl::ProgramExecutable *executable = context->getState().getProgramExecutable();
+     const GLsizei adjustedInstanceCount =
+         GetInstancedDrawAdjustedInstanceCount(executable, instanceCount);
+ 
+     ANGLE_TRY(setDrawArraysState(context, first, count, adjustedInstanceCount));
+-    ANGLE_GL_TRY(context, getFunctions()->drawArraysInstanced(ToGLenum(mode), first, count,
+-                                                              adjustedInstanceCount));
++    ANGLE_GL_TRY(context, mPenWebGLSyncTiming.draw([&]() { getFunctions()->drawArraysInstanced(ToGLenum(mode), first, count,
++                                                              adjustedInstanceCount); }));
+     applyWebGLDrawMemoryBarrier(context);
+     mRenderer->markWorkSubmitted();
+ 
+@@ -591,6 +595,8 @@ angle::Result ContextGL::drawArraysInstancedBaseInstance(const gl::Context *cont
+                                                          GLsizei instanceCount,
+                                                          GLuint baseInstance)
+ {
++    PenWebGLSyncTiming::DrawScope syncTiming(mPenWebGLSyncTiming,
++        context->isWebGL() && getFeaturesGL().penWebglSyncTiming.enabled);
+     const gl::ProgramExecutable *executable = context->getState().getProgramExecutable();
+     const GLsizei adjustedInstanceCount =
+         GetInstancedDrawAdjustedInstanceCount(executable, instanceCount);
+@@ -602,9 +608,9 @@ angle::Result ContextGL::drawArraysInstancedBaseInstance(const gl::Context *cont
+     if (functions->drawArraysInstancedBaseInstance)
+     {
+         // GL 4.2+ or GL_EXT_base_instance
+-        ANGLE_GL_TRY(context,
++        ANGLE_GL_TRY(context, mPenWebGLSyncTiming.draw([&]() {
+                      functions->drawArraysInstancedBaseInstance(
+-                         ToGLenum(mode), first, count, adjustedInstanceCount, baseInstance));
++                         ToGLenum(mode), first, count, adjustedInstanceCount, baseInstance); }));
+         applyWebGLDrawMemoryBarrier(context);
+     }
+     else
+@@ -616,8 +622,8 @@ angle::Result ContextGL::drawArraysInstancedBaseInstance(const gl::Context *cont
+ 
+         gl::AttributesMask attribToResetMask = updateAttributesForBaseInstance(baseInstance);
+ 
+-        ANGLE_GL_TRY(context, functions->drawArraysInstanced(ToGLenum(mode), first, count,
+-                                                             adjustedInstanceCount));
++        ANGLE_GL_TRY(context, mPenWebGLSyncTiming.draw([&]() { functions->drawArraysInstanced(ToGLenum(mode), first, count,
++                                                             adjustedInstanceCount); }));
+         applyWebGLDrawMemoryBarrier(context);
+ 
+         resetUpdatedAttributes(attribToResetMask);
+@@ -634,6 +640,8 @@ angle::Result ContextGL::drawElements(const gl::Context *context,
+                                       gl::DrawElementsType type,
+                                       const void *indices)
+ {
++    PenWebGLSyncTiming::DrawScope syncTiming(mPenWebGLSyncTiming,
++        context->isWebGL() && getFeaturesGL().penWebglSyncTiming.enabled);
+     const gl::State &glState                = context->getState();
+     const gl::ProgramExecutable *executable = glState.getProgramExecutable();
+     const GLsizei instanceCount             = GetDrawAdjustedInstanceCount(executable);
+@@ -646,15 +654,15 @@ angle::Result ContextGL::drawElements(const gl::Context *context,
+     ANGLE_TRY(setDrawElementsState(context, count, type, indices, instanceCount, &drawIndexPtr));
+     if (!executable->usesMultiview())
+     {
+-        ANGLE_GL_TRY(context, getFunctions()->drawElements(ToGLenum(mode), count, ToGLenum(type),
+-                                                           drawIndexPtr));
++        ANGLE_GL_TRY(context, mPenWebGLSyncTiming.draw([&]() { getFunctions()->drawElements(ToGLenum(mode), count, ToGLenum(type),
++                                                           drawIndexPtr); }));
+         applyWebGLDrawMemoryBarrier(context);
+     }
+     else
+     {
+-        ANGLE_GL_TRY(context,
++        ANGLE_GL_TRY(context, mPenWebGLSyncTiming.draw([&]() {
+                      getFunctions()->drawElementsInstanced(ToGLenum(mode), count, ToGLenum(type),
+-                                                           drawIndexPtr, instanceCount));
++                                                           drawIndexPtr, instanceCount); }));
+         applyWebGLDrawMemoryBarrier(context);
+     }
+     mRenderer->markWorkSubmitted();
+@@ -669,6 +677,8 @@ angle::Result ContextGL::drawElementsBaseVertex(const gl::Context *context,
+                                                 const void *indices,
+                                                 GLint baseVertex)
+ {
++    PenWebGLSyncTiming::DrawScope syncTiming(mPenWebGLSyncTiming,
++        context->isWebGL() && getFeaturesGL().penWebglSyncTiming.enabled);
+     const gl::State &glState                = context->getState();
+     const gl::ProgramExecutable *executable = glState.getProgramExecutable();
+     const GLsizei instanceCount             = GetDrawAdjustedInstanceCount(executable);
+@@ -681,15 +691,15 @@ angle::Result ContextGL::drawElementsBaseVertex(const gl::Context *context,
+     ANGLE_TRY(setDrawElementsState(context, count, type, indices, instanceCount, &drawIndexPtr));
+     if (!executable->usesMultiview())
+     {
+-        ANGLE_GL_TRY(context, getFunctions()->drawElementsBaseVertex(
+-                                  ToGLenum(mode), count, ToGLenum(type), drawIndexPtr, baseVertex));
++        ANGLE_GL_TRY(context, mPenWebGLSyncTiming.draw([&]() { getFunctions()->drawElementsBaseVertex(
++                                  ToGLenum(mode), count, ToGLenum(type), drawIndexPtr, baseVertex); }));
+         applyWebGLDrawMemoryBarrier(context);
+     }
+     else
+     {
+-        ANGLE_GL_TRY(context, getFunctions()->drawElementsInstancedBaseVertex(
++        ANGLE_GL_TRY(context, mPenWebGLSyncTiming.draw([&]() { getFunctions()->drawElementsInstancedBaseVertex(
+                                   ToGLenum(mode), count, ToGLenum(type), drawIndexPtr,
+-                                  instanceCount, baseVertex));
++                                  instanceCount, baseVertex); }));
+         applyWebGLDrawMemoryBarrier(context);
+     }
+     mRenderer->markWorkSubmitted();
+@@ -704,6 +714,8 @@ angle::Result ContextGL::drawElementsInstanced(const gl::Context *context,
+                                                const void *indices,
+                                                GLsizei instances)
+ {
++    PenWebGLSyncTiming::DrawScope syncTiming(mPenWebGLSyncTiming,
++        context->isWebGL() && getFeaturesGL().penWebglSyncTiming.enabled);
+     const gl::ProgramExecutable *executable = context->getState().getProgramExecutable();
+     const GLsizei adjustedInstanceCount =
+         GetInstancedDrawAdjustedInstanceCount(executable, instances);
+@@ -711,9 +723,9 @@ angle::Result ContextGL::drawElementsInstanced(const gl::Context *context,
+ 
+     ANGLE_TRY(setDrawElementsState(context, count, type, indices, adjustedInstanceCount,
+                                    &drawIndexPointer));
+-    ANGLE_GL_TRY(context,
++    ANGLE_GL_TRY(context, mPenWebGLSyncTiming.draw([&]() {
+                  getFunctions()->drawElementsInstanced(ToGLenum(mode), count, ToGLenum(type),
+-                                                       drawIndexPointer, adjustedInstanceCount));
++                                                       drawIndexPointer, adjustedInstanceCount); }));
+     applyWebGLDrawMemoryBarrier(context);
+     return angle::Result::Continue;
+ }
+@@ -726,6 +738,8 @@ angle::Result ContextGL::drawElementsInstancedBaseVertex(const gl::Context *cont
+                                                          GLsizei instances,
+                                                          GLint baseVertex)
+ {
++    PenWebGLSyncTiming::DrawScope syncTiming(mPenWebGLSyncTiming,
++        context->isWebGL() && getFeaturesGL().penWebglSyncTiming.enabled);
+     const gl::ProgramExecutable *executable = context->getState().getProgramExecutable();
+     const GLsizei adjustedInstanceCount =
+         GetInstancedDrawAdjustedInstanceCount(executable, instances);
+@@ -733,9 +747,9 @@ angle::Result ContextGL::drawElementsInstancedBaseVertex(const gl::Context *cont
+ 
+     ANGLE_TRY(setDrawElementsState(context, count, type, indices, adjustedInstanceCount,
+                                    &drawIndexPointer));
+-    ANGLE_GL_TRY(context, getFunctions()->drawElementsInstancedBaseVertex(
++    ANGLE_GL_TRY(context, mPenWebGLSyncTiming.draw([&]() { getFunctions()->drawElementsInstancedBaseVertex(
+                               ToGLenum(mode), count, ToGLenum(type), drawIndexPointer,
+-                              adjustedInstanceCount, baseVertex));
++                              adjustedInstanceCount, baseVertex); }));
+     applyWebGLDrawMemoryBarrier(context);
+     mRenderer->markWorkSubmitted();
+ 
+@@ -751,6 +765,8 @@ angle::Result ContextGL::drawElementsInstancedBaseVertexBaseInstance(const gl::C
+                                                                      GLint baseVertex,
+                                                                      GLuint baseInstance)
+ {
++    PenWebGLSyncTiming::DrawScope syncTiming(mPenWebGLSyncTiming,
++        context->isWebGL() && getFeaturesGL().penWebglSyncTiming.enabled);
+     const gl::ProgramExecutable *executable = context->getState().getProgramExecutable();
+     const GLsizei adjustedInstanceCount =
+         GetInstancedDrawAdjustedInstanceCount(executable, instances);
+@@ -764,9 +780,9 @@ angle::Result ContextGL::drawElementsInstancedBaseVertexBaseInstance(const gl::C
+     if (functions->drawElementsInstancedBaseVertexBaseInstance)
+     {
+         // GL 4.2+ or GL_EXT_base_instance
+-        ANGLE_GL_TRY(context, functions->drawElementsInstancedBaseVertexBaseInstance(
++        ANGLE_GL_TRY(context, mPenWebGLSyncTiming.draw([&]() { functions->drawElementsInstancedBaseVertexBaseInstance(
+                                   ToGLenum(mode), count, ToGLenum(type), drawIndexPointer,
+-                                  adjustedInstanceCount, baseVertex, baseInstance));
++                                  adjustedInstanceCount, baseVertex, baseInstance); }));
+         applyWebGLDrawMemoryBarrier(context);
+     }
+     else
+@@ -775,9 +791,9 @@ angle::Result ContextGL::drawElementsInstancedBaseVertexBaseInstance(const gl::C
+         // TODO(http://anglebug.com/42262554): same as above
+         gl::AttributesMask attribToResetMask = updateAttributesForBaseInstance(baseInstance);
+ 
+-        ANGLE_GL_TRY(context, functions->drawElementsInstancedBaseVertex(
++        ANGLE_GL_TRY(context, mPenWebGLSyncTiming.draw([&]() { functions->drawElementsInstancedBaseVertex(
+                                   ToGLenum(mode), count, ToGLenum(type), drawIndexPointer,
+-                                  adjustedInstanceCount, baseVertex));
++                                  adjustedInstanceCount, baseVertex); }));
+         applyWebGLDrawMemoryBarrier(context);
+ 
+         resetUpdatedAttributes(attribToResetMask);
+@@ -796,6 +812,8 @@ angle::Result ContextGL::drawRangeElements(const gl::Context *context,
+                                            gl::DrawElementsType type,
+                                            const void *indices)
+ {
++    PenWebGLSyncTiming::DrawScope syncTiming(mPenWebGLSyncTiming,
++        context->isWebGL() && getFeaturesGL().penWebglSyncTiming.enabled);
+     const gl::ProgramExecutable *executable = mState.getProgramExecutable();
+     const GLsizei instanceCount             = GetDrawAdjustedInstanceCount(executable);
+     const void *drawIndexPointer            = nullptr;
+@@ -804,15 +822,15 @@ angle::Result ContextGL::drawRangeElements(const gl::Context *context,
+         setDrawElementsState(context, count, type, indices, instanceCount, &drawIndexPointer));
+     if (!executable->usesMultiview())
+     {
+-        ANGLE_GL_TRY(context, getFunctions()->drawRangeElements(ToGLenum(mode), start, end, count,
+-                                                                ToGLenum(type), drawIndexPointer));
++        ANGLE_GL_TRY(context, mPenWebGLSyncTiming.draw([&]() { getFunctions()->drawRangeElements(ToGLenum(mode), start, end, count,
++                                                                ToGLenum(type), drawIndexPointer); }));
+         applyWebGLDrawMemoryBarrier(context);
+     }
+     else
+     {
+-        ANGLE_GL_TRY(context,
++        ANGLE_GL_TRY(context, mPenWebGLSyncTiming.draw([&]() {
+                      getFunctions()->drawElementsInstanced(ToGLenum(mode), count, ToGLenum(type),
+-                                                           drawIndexPointer, instanceCount));
++                                                           drawIndexPointer, instanceCount); }));
+         applyWebGLDrawMemoryBarrier(context);
+     }
+     mRenderer->markWorkSubmitted();
+@@ -829,6 +847,8 @@ angle::Result ContextGL::drawRangeElementsBaseVertex(const gl::Context *context,
+                                                      const void *indices,
+                                                      GLint baseVertex)
+ {
++    PenWebGLSyncTiming::DrawScope syncTiming(mPenWebGLSyncTiming,
++        context->isWebGL() && getFeaturesGL().penWebglSyncTiming.enabled);
+     const gl::ProgramExecutable *executable = mState.getProgramExecutable();
+     const GLsizei instanceCount             = GetDrawAdjustedInstanceCount(executable);
+     const void *drawIndexPointer            = nullptr;
+@@ -837,16 +857,16 @@ angle::Result ContextGL::drawRangeElementsBaseVertex(const gl::Context *context,
+         setDrawElementsState(context, count, type, indices, instanceCount, &drawIndexPointer));
+     if (!executable->usesMultiview())
+     {
+-        ANGLE_GL_TRY(context, getFunctions()->drawRangeElementsBaseVertex(
++        ANGLE_GL_TRY(context, mPenWebGLSyncTiming.draw([&]() { getFunctions()->drawRangeElementsBaseVertex(
+                                   ToGLenum(mode), start, end, count, ToGLenum(type),
+-                                  drawIndexPointer, baseVertex));
++                                  drawIndexPointer, baseVertex); }));
+         applyWebGLDrawMemoryBarrier(context);
+     }
+     else
+     {
+-        ANGLE_GL_TRY(context, getFunctions()->drawElementsInstancedBaseVertex(
++        ANGLE_GL_TRY(context, mPenWebGLSyncTiming.draw([&]() { getFunctions()->drawElementsInstancedBaseVertex(
+                                   ToGLenum(mode), count, ToGLenum(type), drawIndexPointer,
+-                                  instanceCount, baseVertex));
++                                  instanceCount, baseVertex); }));
+         applyWebGLDrawMemoryBarrier(context);
+     }
+     mRenderer->markWorkSubmitted();
+@@ -858,7 +878,9 @@ angle::Result ContextGL::drawArraysIndirect(const gl::Context *context,
+                                             gl::PrimitiveMode mode,
+                                             const void *indirect)
+ {
+-    ANGLE_GL_TRY(context, getFunctions()->drawArraysIndirect(ToGLenum(mode), indirect));
++    PenWebGLSyncTiming::DrawScope syncTiming(mPenWebGLSyncTiming,
++        context->isWebGL() && getFeaturesGL().penWebglSyncTiming.enabled);
++    ANGLE_GL_TRY(context, mPenWebGLSyncTiming.draw([&]() { getFunctions()->drawArraysIndirect(ToGLenum(mode), indirect); }));
+     applyWebGLDrawMemoryBarrier(context);
+     mRenderer->markWorkSubmitted();
+ 
+@@ -870,8 +892,10 @@ angle::Result ContextGL::drawElementsIndirect(const gl::Context *context,
+                                               gl::DrawElementsType type,
+                                               const void *indirect)
+ {
+-    ANGLE_GL_TRY(context,
+-                 getFunctions()->drawElementsIndirect(ToGLenum(mode), ToGLenum(type), indirect));
++    PenWebGLSyncTiming::DrawScope syncTiming(mPenWebGLSyncTiming,
++        context->isWebGL() && getFeaturesGL().penWebglSyncTiming.enabled);
++    ANGLE_GL_TRY(context, mPenWebGLSyncTiming.draw([&]() {
++                 getFunctions()->drawElementsIndirect(ToGLenum(mode), ToGLenum(type), indirect); }));
+     applyWebGLDrawMemoryBarrier(context);
+     return angle::Result::Continue;
+ }
+diff --git a/src/libANGLE/renderer/gl/ContextGL.h b/src/libANGLE/renderer/gl/ContextGL.h
+index 9481f76..997d52f 100644
+--- a/src/libANGLE/renderer/gl/ContextGL.h
++++ b/src/libANGLE/renderer/gl/ContextGL.h
+@@ -12,6 +12,7 @@
+ 
+ #include "libANGLE/renderer/ContextImpl.h"
+ #include "libANGLE/renderer/gl/RendererGL.h"
++#include "libANGLE/renderer/gl/PenWebGLSyncTiming.h"
+ 
+ #include "common/base/anglebase/containers/mru_cache.h"
+ 
+@@ -311,6 +312,8 @@ class ContextGL : public ContextImpl
+   private:
+     void applyWebGLDrawMemoryBarrier(const gl::Context *context);
+ 
++    PenWebGLSyncTiming mPenWebGLSyncTiming;
++
+     angle::Result setDrawArraysState(const gl::Context *context,
+                                      GLint first,
+                                      GLsizei count,
+diff --git a/src/libANGLE/renderer/gl/PenWebGLSyncTiming.h b/src/libANGLE/renderer/gl/PenWebGLSyncTiming.h
+new file mode 100644
+index 0000000..34d5027
+--- /dev/null
++++ b/src/libANGLE/renderer/gl/PenWebGLSyncTiming.h
+@@ -0,0 +1,172 @@
++// Copyright 2026 The ANGLE Project Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#ifndef LIBANGLE_RENDERER_GL_PENWEBGLSYNCTIMING_H_
++#define LIBANGLE_RENDERER_GL_PENWEBGLSYNCTIMING_H_
++
++#include <atomic>
++#include <chrono>
++#include <cstdint>
++#include <cstdio>
++
++namespace rx
++{
++// Diagnostic only. Disabled contexts never read the clock or allocate an ID.
++// A GL context's draw calls are serialized by the existing context ownership.
++class PenWebGLSyncTiming
++{
++  public:
++    struct Phase
++    {
++        uint64_t calls = 0;
++        uint64_t total = 0;
++        uint64_t maximum = 0;
++    };
++    struct Snapshot
++    {
++        uint64_t context = 0;
++        uint64_t interval = 0;
++        uint64_t draws = 0;
++        uint64_t clockErrors = 0;
++        Phase prepare;
++        Phase native;
++        Phase barrier;
++    };
++    using Clock = uint64_t (*)();
++    using Reporter = void (*)(const Snapshot &);
++
++    explicit PenWebGLSyncTiming(Clock clock = monotonic, Reporter reporter = report)
++        : mClock(clock), mReporter(reporter)
++    {}
++    ~PenWebGLSyncTiming() { flush(); }
++    PenWebGLSyncTiming(const PenWebGLSyncTiming &) = delete;
++    PenWebGLSyncTiming &operator=(const PenWebGLSyncTiming &) = delete;
++
++    class DrawScope
++    {
++      public:
++        DrawScope(PenWebGLSyncTiming &timing, bool enabled) : mTiming(timing)
++        {
++            mTiming.begin(enabled);
++        }
++        ~DrawScope() { mTiming.end(); }
++        DrawScope(const DrawScope &) = delete;
++        DrawScope &operator=(const DrawScope &) = delete;
++      private:
++        PenWebGLSyncTiming &mTiming;
++    };
++
++    template <typename Call> void draw(Call call)
++    {
++        if (!mActive)
++        {
++            call();
++            return;
++        }
++        uint64_t before = mClock();
++        if (!mPrepared)
++        {
++            record(mSnapshot.prepare, mBegin, before);
++            mPrepared = true;
++        }
++        call();
++        record(mSnapshot.native, before, mClock());
++    }
++
++    template <typename Call> void barrier(Call call)
++    {
++        if (!mActive)
++        {
++            call();
++            return;
++        }
++        uint64_t before = mClock();
++        call();
++        record(mSnapshot.barrier, before, mClock());
++    }
++
++    void flush()
++    {
++        if (!mSnapshot.draws) return;
++        publish(mClock());
++    }
++
++  private:
++    static uint64_t monotonic()
++    {
++        return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
++            std::chrono::steady_clock::now().time_since_epoch()).count());
++    }
++    static void report(const Snapshot &s)
++    {
++        // One bounded summary, no URLs, handles, pixels or per-draw stream IO.
++        std::fprintf(stderr,
++            "Pen WebGL sync: context=%llu interval_ns=%llu draws=%llu clock_errors=%llu "
++            "prepare_calls=%llu prepare_ns=%llu prepare_max_ns=%llu "
++            "native_calls=%llu native_ns=%llu native_max_ns=%llu "
++            "barrier_calls=%llu barrier_ns=%llu barrier_max_ns=%llu\n",
++            static_cast<unsigned long long>(s.context), static_cast<unsigned long long>(s.interval),
++            static_cast<unsigned long long>(s.draws), static_cast<unsigned long long>(s.clockErrors),
++            static_cast<unsigned long long>(s.prepare.calls), static_cast<unsigned long long>(s.prepare.total),
++            static_cast<unsigned long long>(s.prepare.maximum), static_cast<unsigned long long>(s.native.calls),
++            static_cast<unsigned long long>(s.native.total), static_cast<unsigned long long>(s.native.maximum),
++            static_cast<unsigned long long>(s.barrier.calls), static_cast<unsigned long long>(s.barrier.total),
++            static_cast<unsigned long long>(s.barrier.maximum));
++    }
++    void begin(bool enabled)
++    {
++        mActive = enabled;
++        mPrepared = false;
++        if (!enabled) return;
++        mBegin = mClock();
++        if (!mSnapshot.context)
++        {
++            static std::atomic<uint64_t> next{1};
++            mSnapshot.context = next.fetch_add(1, std::memory_order_relaxed);
++        }
++        if (!mSnapshot.draws) mWindowBegin = mBegin;
++        ++mSnapshot.draws;
++    }
++    void record(Phase &phase, uint64_t start, uint64_t finish)
++    {
++        if (finish < start)
++        {
++            ++mSnapshot.clockErrors;
++            return;
++        }
++        ++phase.calls;
++        uint64_t duration = finish - start;
++        phase.total += duration;
++        if (duration > phase.maximum) phase.maximum = duration;
++    }
++    void end()
++    {
++        if (!mActive) return;
++        uint64_t finish = mClock();
++        if (!mPrepared) record(mSnapshot.prepare, mBegin, finish);
++        mActive = false;
++        if (finish >= mWindowBegin && finish - mWindowBegin >= 2000000000ULL)
++            publish(finish);
++    }
++    void publish(uint64_t now)
++    {
++        if (now < mWindowBegin) ++mSnapshot.clockErrors;
++        else mSnapshot.interval = now - mWindowBegin;
++        mReporter(mSnapshot);
++        uint64_t id = mSnapshot.context;
++        mSnapshot = Snapshot{};
++        mSnapshot.context = id;
++        mWindowBegin = now;
++    }
++    Clock mClock;
++    Reporter mReporter;
++    Snapshot mSnapshot;
++    uint64_t mBegin = 0;
++    uint64_t mWindowBegin = 0;
++    bool mActive = false;
++    bool mPrepared = false;
++};
++}  // namespace rx
++
++#endif  // LIBANGLE_RENDERER_GL_PENWEBGLSYNCTIMING_H_
+diff --git a/src/libANGLE/renderer/gl/gl_backend.gni b/src/libANGLE/renderer/gl/gl_backend.gni
+index 1d89bf7..a9d78c4 100644
+--- a/src/libANGLE/renderer/gl/gl_backend.gni
++++ b/src/libANGLE/renderer/gl/gl_backend.gni
+@@ -15,6 +15,7 @@ gl_backend_sources = [
+   "CompilerGL.h",
+   "ContextGL.cpp",
+   "ContextGL.h",
++  "PenWebGLSyncTiming.h",
+   "DispatchTableGL_autogen.cpp",
+   "DispatchTableGL_autogen.h",
+   "DisplayGL.cpp",
+diff --git a/util/autogen/angle_features_autogen.cpp b/util/autogen/angle_features_autogen.cpp
+index 94181eb..18e92d3 100644
+--- a/util/autogen/angle_features_autogen.cpp
++++ b/util/autogen/angle_features_autogen.cpp
+@@ -267,6 +267,7 @@ constexpr PackedEnumMap<Feature, const char *> kFeatureNames = {{
+     {Feature::PackOverlappingRowsSeparatelyPackBuffer, "packOverlappingRowsSeparatelyPackBuffer"},
+     {Feature::PadBuffersToMaxVertexAttribStride, "padBuffersToMaxVertexAttribStride"},
+     {Feature::PassHighpToPackUnormSnormBuiltins, "passHighpToPackUnormSnormBuiltins"},
++    {Feature::PenWebglSyncTiming, "penWebglSyncTiming"},
+     {Feature::PermanentlySwitchToFramebufferFetchMode, "permanentlySwitchToFramebufferFetchMode"},
+     {Feature::PersistentlyMappedBuffers, "persistentlyMappedBuffers"},
+     {Feature::PreAddTexelFetchOffsets, "preAddTexelFetchOffsets"},
+diff --git a/util/autogen/angle_features_autogen.h b/util/autogen/angle_features_autogen.h
+index 830c5cf..d2558f0 100644
+--- a/util/autogen/angle_features_autogen.h
++++ b/util/autogen/angle_features_autogen.h
+@@ -267,6 +267,7 @@ enum class Feature
+     PackOverlappingRowsSeparatelyPackBuffer,
+     PadBuffersToMaxVertexAttribStride,
+     PassHighpToPackUnormSnormBuiltins,
++    PenWebglSyncTiming,
+     PermanentlySwitchToFramebufferFetchMode,
+     PersistentlyMappedBuffers,
+     PreAddTexelFetchOffsets,

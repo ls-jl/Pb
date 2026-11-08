@@ -3,6 +3,7 @@ import FrameComponent from './frame.vue'
 
 class PageFrame extends BasePage {
   onLoad(options) {
+    this.lifecycleName = 'frame'
     super.onLoad(options)
     this.setRootComponent(FrameComponent)
   }

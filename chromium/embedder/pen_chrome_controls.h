@@ -5,11 +5,26 @@
 #define PEN_BROWSER_CHROME_CONTROLS_H_
 #include "ui/views/controls/button/image_button.h"
 #include "base/functional/callback.h"
-namespace views { class Label; class MdTextButton; class Textfield; }
+namespace views { class Label; class MdTextButton; class ProgressBar; class Textfield; }
 namespace pen {
 SkColor ChromeOutlineColor(bool dark);
 void StyleChromeTextfield(views::Textfield* field, bool dark);
 void StyleChromeAction(views::MdTextButton* button);
+void StylePageProgress(views::ProgressBar* progress);
+class PermissionStatusButton final : public views::Button {
+  METADATA_HEADER(PermissionStatusButton, views::Button)
+ public:
+  explicit PermissionStatusButton(PressedCallback);
+  ~PermissionStatusButton() override;
+  void SetStatus(std::u16string origin, std::u16string summary,
+      std::u16string detail, bool dark, bool active, bool alert);
+  bool expanded() const { return !summary_.empty(); }
+ protected:
+  void PaintButtonContents(gfx::Canvas*) override;
+ private:
+  std::u16string origin_, summary_;
+  bool dark_ = false, active_ = false, alert_ = false;
+};
 class ToolButton final : public views::ImageButton {
   METADATA_HEADER(ToolButton, views::ImageButton)
  public:
@@ -17,6 +32,7 @@ class ToolButton final : public views::ImageButton {
   explicit ToolButton(PressedCallback);
   ~ToolButton() override;
   void SetShape(Shape shape, SkColor color, int count = 0);
+  void SetImageModel(ButtonState, const ui::ImageModel&) override;
  protected:
   void PaintButtonContents(gfx::Canvas*) override;
  private:

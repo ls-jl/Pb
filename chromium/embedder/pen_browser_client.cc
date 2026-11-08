@@ -3,9 +3,15 @@
 // found in the LICENSE file.
 #include "pen_browser/pen_browser_client.h"
 #include "base/command_line.h"
+#include "base/files/file_util.h"
+#include "base/json/json_reader.h"
+#include "pen_browser/pen_camera_orientation.h"
+#include "pen_browser/pen_capture_audio_config.h"
 #include "base/time/time.h"
 #include <vector>
 #include "components/embedder_support/user_agent_utils.h"
+#include "content/public/browser/generated_code_cache_settings.h"
+#include "pen_browser/pen-code-cache-policy.h"
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/devtools_manager_delegate.h"
 #include "content/public/browser/histogram_fetcher.h"
@@ -21,6 +27,7 @@
 #include "content/public/browser/navigation_handle.h"
 #include "pen_browser/pen_browser_main_parts.h"
 #include "pen_browser/pen_browser_context.h"
+#include "pen_browser/pen_extensions_content.h"
 #include "services/network/public/mojom/network_context.mojom.h"
 #include "services/network/public/mojom/cookie_manager.mojom.h"
 #include "third_party/blink/public/common/web_preferences/web_preferences.h"
@@ -36,6 +43,28 @@
 
 namespace pen {
 namespace {
+std::string CameraStreamMirrorSource() {
+  const auto source = base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
+      "pen-camera-current-format");
+  if (!CaptureCameraDevice(source)) return {};
+  std::string raw;
+  if (!base::ReadFileToStringWithMaxSize(
+          base::FilePath("/etc/miniapp/resources/cfg.json"), &raw, 16384)) return {};
+  const auto config = base::JSONReader::ReadDict(raw, base::JSON_PARSE_RFC);
+  const auto* screen = config ? config->FindDict("screen") : nullptr;
+  const auto* device = config ? config->FindDict("device") : nullptr;
+  const auto* touch = device ? device->FindString("tp") : nullptr;
+  if (!screen || !touch) return {};
+  const char* profile = CameraStreamMirrorProfile({
+      screen->FindInt("width"), screen->FindInt("height"), screen->FindInt("direction"),
+      screen->FindInt("tp_direction"), screen->FindInt("tp_xoffset"),
+      screen->FindInt("tp_yoffset"), *touch});
+  if (!profile) return {};
+  LOG(INFO) << "Pen camera orientation profile=" << profile
+            << " stream_mirror_x=1 still_pixels=unchanged user_validation=pending";
+  return source;
+}
+
 bool ShouldFetchGpuHistograms(bool diagnostics, crdtp::span<uint8_t> message) {
   if (!diagnostics) return false;
   crdtp::Dispatchable command(message, {}, {});
@@ -53,6 +82,10 @@ class NavigationPolicy final : public content::NavigationThrottle {
   const char* GetNameForLogging() override { return "PenNavigationPolicy"; }
  private:
   ThrottleCheckResult Check() {
+    auto* handle = navigation_handle();
+    if (handle->GetURL().SchemeIs("chrome-extension") &&
+        extensions_content::IsEnabledExtensionURL(handle->GetWebContents()->GetBrowserContext(), handle->GetURL()))
+      return PROCEED;
     if (!navigation_handle()->IsInPrimaryMainFrame() || NavigationUrl(navigation_handle()->GetURL())) return PROCEED;
     LOG(WARNING) << "Blocked navigation scheme=" << navigation_handle()->GetURL().scheme();
     return CANCEL_AND_IGNORE;
@@ -114,7 +147,7 @@ std::unique_ptr<content::DevToolsManagerDelegate> BrowserClient::CreateDevToolsM
 bool BrowserClient::IsHandledURL(const GURL& url) {
   return url.is_valid() && (url.SchemeIsHTTPOrHTTPS() || url.SchemeIs("about") ||
       url.SchemeIs("file") || url.SchemeIs("data") || url.SchemeIs("blob") ||
-      url.SchemeIs("filesystem") || url.SchemeIs("ws") || url.SchemeIs("wss"));
+      url.SchemeIs("filesystem") || url.SchemeIs("ws") || url.SchemeIs("wss") || url.SchemeIs("chrome-extension"));
 }
 std::string BrowserClient::GetUserAgent() {
   auto custom = embedder_support::GetUserAgentFromCommandLine();
@@ -125,6 +158,16 @@ blink::UserAgentMetadata BrowserClient::GetUserAgentMetadata() {
 }
 std::string BrowserClient::GetAcceptLangs(content::BrowserContext* context) {
   return AcceptLanguages(static_cast<BrowserContext*>(context)->preferences());
+}
+content::GeneratedCodeCacheSettings BrowserClient::GetGeneratedCodeCacheSettings(
+    content::BrowserContext* context) {
+  const auto* command = base::CommandLine::ForCurrentProcess();
+  if (command->GetSwitchValueASCII("pen-generated-code-cache") != kGeneratedCodeCacheProfile ||
+      !context || context->IsOffTheRecord() || !context->GetPath().IsAbsolute())
+    return content::GeneratedCodeCacheSettings(false, 0, base::FilePath());
+  // Content owns Code Cache and its partition subdirectories, origin/version
+  // validation and eviction. Zero uses its standard disk-size heuristic.
+  return content::GeneratedCodeCacheSettings(true, 0, context->GetPath());
 }
 void BrowserClient::SetShaderCacheRoot(base::FilePath root) {
   base::AutoLock lock(shader_cache_lock_);
@@ -151,16 +194,32 @@ base::FilePath BrowserClient::GetGraphiteDawnDiskCacheDirectory() {
 base::FilePath BrowserClient::GetGPUPersistentCacheDirectory() {
   return ShaderCacheDirectory(ShaderCacheKind::kPersistent);
 }
-void BrowserClient::AppendExtraCommandLineSwitches(base::CommandLine* command, int) {
+void BrowserClient::AppendExtraCommandLineSwitches(base::CommandLine* command, int child) {
+  extensions_content::AppendExtraCommandLineSwitches(command, child);
   const char* const switches[] = {"pen-runtime", "pen-memory-policy",
       "pen-compiler-profile", "pen-deny-local-capture", "pen-capture-consent", "pen-mpp-output", "pen-mpp-encode", "pen-audio-mixer", "lang"};
   command->CopySwitchesFrom(*base::CommandLine::ForCurrentProcess(), switches);
+  const auto* browser = base::CommandLine::ForCurrentProcess();
+  if (command->GetSwitchValueASCII("type") == "renderer" &&
+      browser->HasSwitch("pen-runtime") &&
+      browser->GetSwitchValueASCII("pen-keyboard-backend") != "system" &&
+      !browser->HasSwitch("pen-allow-invisible-focus-scroll")) {
+    command->AppendSwitch("pen-invisible-ime-no-scroll");
+  }
   if (command->GetSwitchValueASCII("type") == "utility" &&
       command->GetSwitchValueASCII("utility-sub-type") == "video_capture.mojom.VideoCaptureService") {
     const char* const camera_switches[] = {"pen-camera-current-format"};
     command->CopySwitchesFrom(*base::CommandLine::ForCurrentProcess(), camera_switches);
+    const auto mirror_source = CameraStreamMirrorSource();
+    if (!mirror_source.empty())
+      command->AppendSwitchASCII("pen-camera-stream-mirror-x", mirror_source);
   }
   if (command->GetSwitchValueASCII("type") == "gpu-process") {
+    if (browser->HasSwitch("pen-diagnostics") &&
+        (browser->HasSwitch("pen-webgl-sync-timing") || browser->HasSwitch("pen-webgl-sync-experiment"))) {
+      const char* const timing_switches[] = {"pen-diagnostics", "pen-webgl-sync-timing", "pen-webgl-sync-experiment", "enable-angle-features"};
+      command->CopySwitchesFrom(*browser, timing_switches);
+    }
     const char* const gpu_switches[] = {"pen-direct-mpp", "pen-direct-mpp-encoder", "pen-mpp-cpu-cacheable", "pen-mpp-hevc"};
     command->CopySwitchesFrom(*base::CommandLine::ForCurrentProcess(), gpu_switches);
   }
@@ -209,6 +268,7 @@ void BrowserClient::OverrideWebPreferences(content::WebContents* contents, conte
   prefs->default_minimum_page_scale_factor = mobile ? 0.25f : 1.f;
 }
 void BrowserClient::CreateThrottlesForNavigation(content::NavigationThrottleRegistry& registry) {
+  extensions_content::CreateThrottlesForNavigation(registry);
   registry.AddThrottle(std::make_unique<NavigationPolicy>(registry));
 }
 bool BrowserClient::CanCreateWindow(content::RenderFrameHost* opener, const GURL&, const GURL&,

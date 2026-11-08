@@ -1,0 +1,40 @@
+diff --git a/third_party/blink/renderer/modules/peerconnection/BUILD.gn b/third_party/blink/renderer/modules/peerconnection/BUILD.gn
+--- a/third_party/blink/renderer/modules/peerconnection/BUILD.gn
++++ b/third_party/blink/renderer/modules/peerconnection/BUILD.gn
+@@ -5,6 +5,12 @@
+ import("//third_party/blink/renderer/modules/modules.gni")
++import("//build/config/pen_embedder.gni")
+ 
+ blink_modules_sources("peerconnection") {
++  if (pen_production_embedder) {
++    defines = [ "PEN_WEBRTC_FAKE_CODECS=0" ]
++  } else {
++    defines = [ "PEN_WEBRTC_FAKE_CODECS=1" ]
++  }
+   sources = [
+     "adapters/dtls_transport_proxy.cc",
+     "adapters/dtls_transport_proxy.h",
+diff --git a/third_party/blink/renderer/modules/peerconnection/peer_connection_dependency_factory.cc b/third_party/blink/renderer/modules/peerconnection/peer_connection_dependency_factory.cc
+--- a/third_party/blink/renderer/modules/peerconnection/peer_connection_dependency_factory.cc
++++ b/third_party/blink/renderer/modules/peerconnection/peer_connection_dependency_factory.cc
+@@ -99,7 +99,9 @@
+ #include "third_party/webrtc/api/rtc_event_log/rtc_event_log_factory.h"
+ #include "third_party/webrtc/api/transport/goog_cc_factory.h"
+ #include "third_party/webrtc/api/video_track_source_proxy_factory.h"
++#if PEN_WEBRTC_FAKE_CODECS
+ #include "third_party/webrtc/media/engine/fake_video_codec_factory.h"
++#endif
+ #include "third_party/webrtc/modules/video_coding/codecs/h264/include/h264.h"
+ #include "third_party/webrtc/rtc_base/ref_counted_object.h"
+ #include "third_party/webrtc/rtc_base/ssl_adapter.h"
+@@ -928,8 +930,10 @@
++#if PEN_WEBRTC_FAKE_CODECS
+   if (blink::Platform::Current()->UsesFakeCodecForPeerConnection()) {
+     webrtc_encoder_factory =
+         std::make_unique<webrtc::FakeVideoEncoderFactory>();
+     webrtc_decoder_factory =
+         std::make_unique<webrtc::FakeVideoDecoderFactory>();
+   }
++#endif
+ 
+   webrtc::PeerConnectionFactoryDependencies pcf_deps;

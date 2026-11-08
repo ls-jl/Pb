@@ -2,7 +2,8 @@
   <div class="frame-page">
     <hole ref="browserHole" class="browser-hole"></hole>
     <textarea
-      v-if="keyboard.textareaVisible"
+      v-if="systemKeyboardEnabled && keyboard.textareaVisible"
+      :key="keyboard.activeRequest && keyboard.activeRequest.id"
       ref="keyboardTextarea"
       class="keyboard-bridge-textarea"
       :value="keyboard.textareaValue"
@@ -22,7 +23,7 @@
       @focus="onKeyboardTextareaFocus"
       @blur="onKeyboardTextareaBlur"
     ></textarea>
-    <div v-if="keyboardEditorEnabled && keyboard.textareaVisible && keyboard.activeBackend === 'textarea'" class="keyboard-editor-actions">
+    <div v-if="systemKeyboardEnabled && keyboardEditorEnabled && keyboard.textareaVisible && keyboard.activeBackend === 'textarea'" class="keyboard-editor-actions">
       <text class="keyboard-editor-cancel" @click="onKeyboardCancel">收起</text>
       <text class="keyboard-editor-confirm" @click="onKeyboardConfirm">{{ keyboard.textareaCommitPending || keyboard.phase === 'responding' ? '处理中' : keyboard.textareaCommitError ? '重试' : '完成' }}</text>
     </div>
@@ -32,7 +33,7 @@
 <script>
 import { browserPlayer } from 'browser'
 import { BrowserLifecycle, createBrowserLifecycleState } from '../../utils/browser-lifecycle'
-import { browserDataPath } from '../../utils/display-resolver'
+import { browserSessionDataPath } from '../../utils/display-resolver'
 import { KeyboardBridge, createKeyboardBridgeState } from '../../utils/keyboard-bridge'
 import appConfig from '../../app.json'
 
@@ -44,14 +45,19 @@ export default {
     return {
       browser: createBrowserLifecycleState(),
       keyboard,
-      keyboardEditorEnabled: !!(appConfig.props && appConfig.props.browser_engine === 'chromium'),
+      keyboardEditorEnabled: true,
+      // Availability is not activation: only a session-bound native mailbox
+      // request can mount/focus the official editor.
+      systemKeyboardEnabled: true,
       pageVisible: true,
       keyboardHideTimer: null,
+      keyboardReturnPending: false,
     }
   },
   mounted() {
+    if (this.$page && this.$page.traceLifecycle) this.$page.traceLifecycle('root_mounted')
     this.ensureControllers()
-    if (this.browserWorkdir()) {
+    if (this.systemKeyboardEnabled && this.browserWorkdir()) {
       this.keyboardBridge.setup()
       const backend = appConfig.props && appConfig.props.keyboard_backend
       if (backend === 'textarea' || backend === 'global') {
@@ -77,7 +83,7 @@ export default {
           this,
           browserPlayer,
           () => this.browserWorkdir(),
-          () => this.browser.running || this.browser.starting || this.browser.awaitingReady,
+          () => this.systemKeyboardEnabled && (this.browser.running || this.browser.starting || this.browser.awaitingReady),
         )
       }
       if (!this.browserLifecycle) {
@@ -98,24 +104,27 @@ export default {
     },
     pageOptions() {
       const options = this.$page && this.$page.options ? this.$page.options : {}
-      if (!appConfig.props || appConfig.props.browser_engine !== 'chromium') return options
+      const props = appConfig.props || {}
       return Object.assign({}, options, {
-        engine: 'chromium',
-        developmentNoSandbox: appConfig.props.development_no_sandbox === true,
-        importWpeData: appConfig.props.browser_import_wpe_data !== false,
-        diagnosticCapture: appConfig.props.browser_diagnostic_capture === true,
-        diagnostics: appConfig.props.browser_diagnostics === true,
-        diagnosticTimeoutSeconds: appConfig.props.browser_diagnostic_timeout_seconds,
-        inputEnabled: appConfig.props.browser_input_enabled === true,
-        url: options.url || appConfig.props.browser_test_url || '',
-        gpuMode: options.gpuMode || appConfig.props.browser_gpu_mode || 'auto',
-        gpuStartupOverride: appConfig.props.browser_gpu_startup_override || '',
-        workdir: options.workdir || browserDataPath('chromium'),
+        engine: options.engine !== undefined ? options.engine : props.browser_engine === undefined ? 'chromium' : props.browser_engine,
+        developmentNoSandbox: props.development_no_sandbox === true,
+        diagnosticCapture: props.browser_diagnostic_capture === true,
+        diagnostics: props.browser_diagnostics === true,
+        webglSyncTiming: props.browser_webgl_sync_timing === true,
+        webglSyncExperiment: props.browser_webgl_sync_experiment || '',
+        updateDownloadTrial: props.browser_diagnostics === true ? props.browser_update_download_trial : '',
+        updateConnections: props.browser_update_connections,
+        diagnosticTimeoutSeconds: props.browser_diagnostic_timeout_seconds,
+        inputEnabled: props.browser_input_enabled === true,
+        url: options.url || props.browser_test_url || '',
+        gpuMode: options.gpuMode || props.browser_gpu_mode || 'auto',
+        gpuStartupOverride: props.browser_gpu_startup_override || '',
+        workdir: options.workdir || browserSessionDataPath(props),
       })
     },
     browserWorkdir() {
       const options = this.pageOptions()
-      return options.workdir || browserDataPath('')
+      return options.workdir || browserSessionDataPath(appConfig.props || {})
     },
     onKeyboardTextareaInput(value) {
       this.ensureControllers()
@@ -151,6 +160,7 @@ export default {
       this.keyboardHideTimer = null
     },
     onKeyboardBridgeInactive() {
+      if (this.pageVisible) this.keyboardReturnPending = false
       if (this.browserLifecycle) this.browserLifecycle.publishVisibility()
       this.scheduleHiddenReturn()
     },
@@ -163,51 +173,60 @@ export default {
         this.keyboardHideTimer = null
         if (this.browser.session !== session || this.browser.startToken !== token) return
         if (this.pageVisible || this.keyboardBridge.isActive()) return
+        const returning = this.keyboardReturnPending && this.browserLifecycle.isKeyboardHostReturnPending()
+        if (this.browser.session !== session || this.browser.startToken !== token || this.browser.leaving) return
+        if (this.pageVisible || this.keyboardBridge.isActive()) return
+        if (returning) {
+          this.scheduleHiddenReturn()
+          return
+        }
         console.warn('browser hidden return timed out; stopping browser')
-        if (this.browserLifecycle.isChromium()) this.browserLifecycle.leaveFrame('浏览器已关闭')
-        else this.browserLifecycle.stop()
+        this.browserLifecycle.leaveFrame('浏览器已关闭')
       }, 15000)
       this.keyboardHideTimer = timer
     },
     onKeyboardBridgeActive() {
+      this.keyboardReturnPending = true
       if (this.browserLifecycle) this.browserLifecycle.publishVisibility(false)
     },
     onShow() {
       this.ensureControllers()
       this.pageVisible = true
+      this.browserLifecycle.acceptLaunchIntent()
+      this.keyboardReturnPending = false
       this.clearKeyboardHideTimer()
       this.keyboardBridge.onPageShow()
       this.keyboardBridge.reconcileActiveRequest()
       if (!this.browser.leaving) {
         // A retained session may have exited while hidden. Observe it without
         // letting start() replace a stopped native browser with a new session.
-        if (this.browserLifecycle.isChromium() && this.browser.session) this.browserLifecycle.watch()
+        if (this.browser.session) this.browserLifecycle.watch()
         else this.browserLifecycle.start()
       } else {
         this.browserLifecycle.scheduleReturn()
       }
     },
     onHide() {
-      console.warn('wpe frame onHide')
+      console.warn('chromium frame onHide')
       this.ensureControllers()
       this.pageVisible = false
-      const chromium = this.browserLifecycle.isChromium()
-      const retain = chromium && this.browser.running && !this.browser.starting &&
+      const retain = this.browser.running && !this.browser.starting &&
         !this.browser.awaitingReady && !this.browser.leaving && !!this.browser.session
       this.browserLifecycle.publishVisibility(false)
       this.browserLifecycle.cancelPendingStart()
       if (this.keyboardBridge.onPageHide()) {
-        console.warn('wpe frame onHide ignored while keyboard active')
+        this.keyboardReturnPending = true
+        console.warn('chromium frame onHide ignored while keyboard active')
         return
       }
       if (retain) this.scheduleHiddenReturn()
-      else if (chromium) this.browserLifecycle.leaveFrame('浏览器已关闭')
-      else this.browserLifecycle.stop()
+      else this.browserLifecycle.leaveFrame('浏览器已关闭')
     },
     onUnload() {
-      console.warn('wpe frame onUnload')
+      console.warn('chromium frame onUnload')
       this.ensureControllers()
       this.pageVisible = false
+      this.keyboardReturnPending = false
       this.clearKeyboardHideTimer()
       this.teardownControllers()
     },

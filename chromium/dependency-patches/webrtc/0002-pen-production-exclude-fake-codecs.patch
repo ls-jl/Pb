@@ -1,0 +1,19 @@
+diff --git a/media/BUILD.gn b/media/BUILD.gn
+--- a/media/BUILD.gn
++++ b/media/BUILD.gn
+@@ -9,3 +9,4 @@
+ import("//build/config/linux/pkg_config.gni")
++import("//build/config/pen_embedder.gni")
+ import("//third_party/libaom/options.gni")
+ import("../webrtc.gni")
+@@ -580,3 +581,10 @@
+     "engine/internal_encoder_factory.h",
+   ]
++  if (pen_production_embedder) {
++    deps -= [ "../test:fake_video_codecs" ]
++    sources -= [
++      "engine/fake_video_codec_factory.cc",
++      "engine/fake_video_codec_factory.h",
++    ]
++  }
+ }

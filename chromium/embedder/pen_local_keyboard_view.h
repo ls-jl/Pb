@@ -1,0 +1,113 @@
+// Copyright 2026 The Chromium Authors
+// Use of this source code is governed by a BSD-style license in LICENSE.
+#ifndef PEN_BROWSER_LOCAL_KEYBOARD_VIEW_H_
+#define PEN_BROWSER_LOCAL_KEYBOARD_VIEW_H_
+
+#include <cstdint>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "base/functional/callback.h"
+#include "base/memory/raw_ptr.h"
+#include "base/memory/weak_ptr.h"
+#include "pen_browser/pen_local_keyboard_layout.h"
+#include "ui/gfx/range/range.h"
+#include "ui/views/view.h"
+
+namespace views {
+class Label;
+class MdTextButton;
+class ScrollView;
+}
+
+namespace pen {
+struct LocalKeyboardState {
+  bool dark = false;
+  bool english_ui = false;
+  uint64_t revision = 0;
+  int layout = 0;  // zh26=0, en=1, zh9=2.
+  int page = 0;    // letters=0, numbers=1, symbols=2.
+  bool shift = false;
+  bool shift_locked = false;
+  bool parked_composition = false;
+  bool password = false;
+  bool busy = false;
+  bool can_paste = false, can_undo = false;
+  std::u16string text, preedit, fixed, status;
+  gfx::Range selection;
+  std::vector<std::u16string> candidates;
+  std::vector<bool> corrected;
+  std::vector<std::u16string> exact;  // Nine-key phonetic filters, in engine order.
+
+  bool operator==(const LocalKeyboardState&) const = default;
+};
+
+class LocalKeyboardPreview;
+class LocalKeyboardCandidates;
+
+// The host sizes this last sibling to its full parent and controls visibility.
+// No focus, IME, clipboard, composition, or host-lifecycle ownership lives here.
+class LocalKeyboardView final : public views::View {
+  METADATA_HEADER(LocalKeyboardView, views::View)
+
+ public:
+  LocalKeyboardView(base::RepeatingCallback<void(std::string)> action,
+                    base::RepeatingCallback<void(gfx::Range)> select);
+  ~LocalKeyboardView() override;
+  void Update(const LocalKeyboardState& state);
+  void ResetTransientUi();
+  void CancelHeldKeys();
+  void SetTouchBlocked(bool blocked);
+  bool HandleTouch(ui::TouchEvent* event);
+
+ protected:
+  void Layout(PassKey) override;
+  void AddedToWidget() override;
+  bool OnMousePressed(const ui::MouseEvent&) override;
+  void OnGestureEvent(ui::GestureEvent*) override;
+
+ private:
+  views::MdTextButton* AddAction(views::View* parent, std::string action,
+                                std::u16string label);
+  void Dispatch(std::string action);
+  void DispatchKey(size_t index);
+  bool UpdateKeys();
+  void UpdateEnabledActions();
+  void Select(gfx::Range selection);
+  void SelectCandidate(uint64_t revision, size_t index);
+  void SelectExact(uint64_t revision, size_t index);
+  void StyleAction(views::MdTextButton* button, const std::string& action);
+  void ShowPopup(LocalKeyboardPopup popup);
+  void RaiseLayer();
+
+  LocalKeyboardState state_;
+  base::RepeatingCallback<void(std::string)> action_;
+  base::RepeatingCallback<void(gfx::Range)> select_;
+  raw_ptr<LocalKeyboardPreview> preview_ = nullptr;
+  raw_ptr<views::Label> preedit_ = nullptr, status_ = nullptr;
+  raw_ptr<views::ScrollView> scroll_ = nullptr;
+  raw_ptr<views::ScrollView> exact_scroll_ = nullptr;
+  raw_ptr<LocalKeyboardCandidates> candidates_ = nullptr;
+  raw_ptr<LocalKeyboardCandidates> exact_ = nullptr;
+  raw_ptr<views::View> keys_ = nullptr;
+  raw_ptr<views::MdTextButton> official_ = nullptr, clipboard_ = nullptr;
+  raw_ptr<views::MdTextButton> candidate_expand_ = nullptr;
+  raw_ptr<views::View> popup_ = nullptr, popup_panel_ = nullptr;
+  LocalKeyboardPopup popup_kind_ = LocalKeyboardPopup::kNone;
+  std::vector<raw_ptr<views::MdTextButton>> popup_buttons_;
+  std::vector<std::string> popup_actions_;
+  bool candidates_expanded_ = false;
+  bool touch_blocked_ = false;
+  std::set<int> key_touch_contacts_;
+  base::WeakPtr<views::View> key_touch_target_;
+  std::vector<raw_ptr<views::MdTextButton>> key_buttons_;
+  std::vector<std::string> key_actions_;
+  LocalKeyboardRows key_rows_;
+  bool key_bounds_dirty_ = true;
+  std::vector<raw_ptr<views::MdTextButton>> finish_buttons_;
+  base::WeakPtrFactory<LocalKeyboardView> weak_factory_{this};
+};
+
+}  // namespace pen
+#endif  // PEN_BROWSER_LOCAL_KEYBOARD_VIEW_H_

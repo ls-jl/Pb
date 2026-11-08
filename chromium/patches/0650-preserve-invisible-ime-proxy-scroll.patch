@@ -1,0 +1,124 @@
+diff --git a/third_party/blink/renderer/core/editing/build.gni b/third_party/blink/renderer/core/editing/build.gni
+index 86489b3216..c0176b946b 100644
+--- a/third_party/blink/renderer/core/editing/build.gni
++++ b/third_party/blink/renderer/core/editing/build.gni
+@@ -125,6 +125,7 @@ blink_core_sources_editing = [
+   "editing_tri_state.h",
+   "editing_utilities.cc",
+   "editing_utilities.h",
++  "pen_invisible_editable_scroll.h",
+   "editor.cc",
+   "editor.h",
+   "editor_key_bindings.cc",
+diff --git a/third_party/blink/renderer/core/editing/frame_selection.cc b/third_party/blink/renderer/core/editing/frame_selection.cc
+index b7654983e0..7c8e154c7b 100644
+--- a/third_party/blink/renderer/core/editing/frame_selection.cc
++++ b/third_party/blink/renderer/core/editing/frame_selection.cc
+@@ -31,6 +31,7 @@
+ 
+ #include "base/auto_reset.h"
+ #include "base/trace_event/trace_event.h"
++#include "third_party/blink/renderer/core/editing/pen_invisible_editable_scroll.h"
+ #include "third_party/blink/public/mojom/scroll/scroll_into_view_params.mojom-blink.h"
+ #include "third_party/blink/renderer/core/accessibility/ax_object_cache.h"
+ #include "third_party/blink/renderer/core/accessibility/blink_ax_event_intent.h"
+@@ -1267,6 +1268,12 @@ void FrameSelection::RevealSelection(
+   // Calculation of absolute caret bounds requires clean layout.
+   GetDocument().UpdateStyleAndLayout(DocumentUpdateReason::kSelection);
+ 
++  if (const auto* focused = GetDocument().FocusedElement();
++      focused && PenSkipInvisibleEditableAutoScroll(*focused)) {
++    UpdateAppearance();
++    return;
++  }
++
+   const VisibleSelection& selection = ComputeVisibleSelectionInDOMTree();
+   if (selection.IsNone())
+     return;
+diff --git a/third_party/blink/renderer/core/editing/pen_invisible_editable_scroll.h b/third_party/blink/renderer/core/editing/pen_invisible_editable_scroll.h
+new file mode 100644
+index 0000000000..cbfb44b30f
+--- /dev/null
++++ b/third_party/blink/renderer/core/editing/pen_invisible_editable_scroll.h
+@@ -0,0 +1,38 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#ifndef THIRD_PARTY_BLINK_RENDERER_CORE_EDITING_PEN_INVISIBLE_EDITABLE_SCROLL_H_
++#define THIRD_PARTY_BLINK_RENDERER_CORE_EDITING_PEN_INVISIBLE_EDITABLE_SCROLL_H_
++
++#include "base/command_line.h"
++#include "third_party/blink/renderer/core/dom/element.h"
++#include "third_party/blink/renderer/core/dom/flat_tree_traversal.h"
++#include "third_party/blink/renderer/core/editing/editing_utilities.h"
++#include "third_party/blink/renderer/core/html/forms/text_control_element.h"
++#include "third_party/blink/renderer/core/style/computed_style.h"
++
++namespace blink {
++
++// Full-panel native editors do not reveal the page caret. Moving the document
++// to an unpainted IME proxy instead displaces transformed canvases and videos.
++// Explicit scroll APIs are deliberately not intercepted by this policy.
++inline bool PenSkipInvisibleEditableAutoScroll(const Element& element) {
++  const auto* command = base::CommandLine::ForCurrentProcess();
++  if (!command || !command->HasSwitch("pen-invisible-ime-no-scroll") ||
++      (!IsTextControl(element) && !IsEditable(element))) {
++    return false;
++  }
++  for (Node& node : FlatTreeTraversal::InclusiveAncestorsOf(element)) {
++    if (const auto* ancestor = DynamicTo<Element>(node)) {
++      if (const auto* style = ancestor->GetComputedStyle();
++          style && style->Opacity() == 0.f) {
++        return true;
++      }
++    }
++  }
++  return false;
++}
++
++}  // namespace blink
++#endif
+diff --git a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc b/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
+index e838808f7c..a0da88cff9 100644
+--- a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
++++ b/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
+@@ -34,6 +34,7 @@
+ #include <utility>
+ 
+ #include "base/auto_reset.h"
++#include "third_party/blink/renderer/core/editing/pen_invisible_editable_scroll.h"
+ #include "base/containers/to_vector.h"
+ #include "base/debug/crash_logging.h"
+ #include "base/debug/dump_without_crashing.h"
+@@ -2498,6 +2499,9 @@ bool WebFrameWidgetImpl::ScrollFocusedEditableElementIntoView() {
+ 
+   element->GetDocument().UpdateStyleAndLayout(DocumentUpdateReason::kSelection);
+ 
++  if (PenSkipInvisibleEditableAutoScroll(*element))
++    return false;
++
+   if (!element->GetLayoutObject())
+     return false;
+ 
+diff --git a/third_party/blink/renderer/core/html/forms/html_input_element.cc b/third_party/blink/renderer/core/html/forms/html_input_element.cc
+index 084501245b..9a03791e2b 100644
+--- a/third_party/blink/renderer/core/html/forms/html_input_element.cc
++++ b/third_party/blink/renderer/core/html/forms/html_input_element.cc
+@@ -31,6 +31,7 @@
+ #include "third_party/blink/renderer/core/html/forms/html_input_element.h"
+ 
+ #include "base/compiler_specific.h"
++#include "third_party/blink/renderer/core/editing/pen_invisible_editable_scroll.h"
+ #include "third_party/blink/public/common/features.h"
+ #include "third_party/blink/public/mojom/choosers/date_time_chooser.mojom-blink.h"
+ #include "third_party/blink/public/mojom/input/focus_type.mojom-blink.h"
+@@ -362,7 +363,7 @@ void HTMLInputElement::UpdateSelectionOnFocus(
+     // TODO(tkent): scrollRectToVisible is a workaround of a bug of
+     // FrameSelection::revealSelection().  It doesn't scroll correctly in a
+     // case of RangeSelection. crbug.com/443061.
+-    if (!options->preventScroll()) {
++    if (!options->preventScroll() && !PenSkipInvisibleEditableAutoScroll(*this)) {
+       if (GetLayoutObject()) {
+         scroll_into_view_util::ScrollRectToVisible(
+             *GetLayoutObject(), BoundingBoxForScrollIntoView(),

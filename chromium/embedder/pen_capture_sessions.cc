@@ -173,6 +173,15 @@ void CaptureSessions::Changed() {
   }
   changed_.Run(mask, started);
 }
+bool CaptureSessions::HasLease(content::RenderFrameHost* frame, unsigned mask, bool started_only) const {
+  if (!frame || !mask || (mask & ~3u)) return false;
+  unsigned leased = 0;
+  for (const auto& [id, entry] : leases_.entries()) {
+    if (entry.context.document.AsRenderFrameHostIfValid() == frame &&
+        (!started_only || entry.started)) leased |= entry.context.mask;
+  }
+  return (leased & mask) == mask;
+}
 void CaptureSessions::Revoke(content::RenderFrameHost* ancestor) {
   activation_.Clear();
   contact_ = -1;
@@ -263,6 +272,7 @@ void CaptureSessions::Request(const content::MediaStreamRequest& request, conten
     if (selected != cameras.end()) stream->video_device = *selected;
   }
   if ((audio && !stream->audio_device) || (video && !stream->video_device)) {
+    permissions_->ReportFailure(frame, mask, "capture_no_hardware");
     std::move(callback).Run(blink::mojom::StreamDevicesSet(), Result::NO_HARDWARE, nullptr);
     return;
   }
@@ -272,6 +282,7 @@ void CaptureSessions::Request(const content::MediaStreamRequest& request, conten
   const auto id = !camera_busy && requests_.Accept(key) ?
       leases_.Reserve(Context{frame->GetWeakDocumentPtr(), mask, key, {}}) : 0;
   if (!id) {
+    permissions_->ReportFailure(frame, mask, "capture_device_busy");
     std::move(callback).Run(blink::mojom::StreamDevicesSet(), Result::DEVICE_IN_USE, nullptr);
     return;
   }
@@ -319,10 +330,18 @@ void CaptureSessions::AudioReady(uint64_t id, blink::mojom::StreamDevicesSetPtr 
     std::move(callback).Run(blink::mojom::StreamDevicesSet(), Result::PERMISSION_DENIED, nullptr);
     return;
   }
-  if (!route || !valid) {
+  // Authority loss takes precedence even when route acquisition also failed.
+  if (!valid) {
     Retire(id);
-    LOG(WARNING) << "Pen capture route denied id=" << id << " authority=" << valid;
+    LOG(WARNING) << "Pen capture route denied id=" << id << " authority=0";
     std::move(callback).Run(blink::mojom::StreamDevicesSet(), Result::PERMISSION_DENIED, nullptr);
+    return;
+  }
+  if (!route) {
+    permissions_->ReportFailure(frame, selected, "capture_route_failed");
+    Retire(id);
+    LOG(WARNING) << "Pen capture route unavailable id=" << id << " authority=1";
+    std::move(callback).Run(blink::mojom::StreamDevicesSet(), Result::TRACK_START_FAILURE_AUDIO, nullptr);
     return;
   }
   entry->context.route = std::shared_ptr<CaptureRouteTicket>(std::move(route));
