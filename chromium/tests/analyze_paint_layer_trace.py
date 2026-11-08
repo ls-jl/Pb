@@ -181,7 +181,7 @@ def run(receipt_path,archive,processor,foreground_costs=False):
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--receipt',type=Path,required=True);parser.add_argument('--archive',type=Path,required=True)
-    parser.add_argument('--processor',type=Path,default=Path('/srv/wpe-build/sdk/host/bin/trace_processor_shell-v55.3'))
+    parser.add_argument('--processor',type=Path,default=Path('/srv/chromium-build/sdk/host/bin/trace_processor_shell-v55.3'))
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--foreground-costs',action='store_true',help='Explicit exclusive-layer and complete outer-phase CPU attribution; no device access')
     args=parser.parse_args()

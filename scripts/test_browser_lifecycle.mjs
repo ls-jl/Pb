@@ -131,7 +131,7 @@ function controller() {
   component.pageVisible = false
   instance.start()
   await delay(10)
-  assert.deepEqual(calls, [], 'a hidden page cannot start WPE')
+  assert.deepEqual(calls, [], 'a hidden page cannot start Chromium')
 }
 {
   const { instance, component, calls } = controller()
@@ -146,12 +146,25 @@ function controller() {
   component.pageVisible = true
   instance.scheduleReturn()
   await delay(130)
-  assert.equal(navigations.length, 1, 'show resumes pending exit instead of restarting WPE')
+  assert.equal(navigations.length, 1, 'show resumes pending exit instead of restarting Chromium')
   assert.equal(navigations[0][1].browserStatus, 'closed')
   assert.deepEqual(calls, ['stop', 'stop'])
   delete globalThis.$falcon
 }
 console.log('browser lifecycle async fixtures passed: 4')
+
+{
+  const { instance, component, calls } = controller()
+  component.pageOptions = () => ({ engine: 'wpe', workdir: '/tmp/foreign-wpe' })
+  instance.leaveFrame = lifecycle.BrowserLifecycle.prototype.leaveFrame.bind(instance)
+  instance.scheduleReturn = () => {}
+  instance.browserPlayer.isBrowserRunning = () => { throw new Error('must not inspect a rejected engine') }
+  instance.start()
+  instance.stop()
+  await delay(10)
+  assert.equal(component.browser.leaving, true)
+  assert.deepEqual(calls, [], 'explicit WPE cannot launch or stop a foreign browser')
+}
 
 {
   const { instance, component } = controller()
@@ -484,9 +497,9 @@ console.log('Production Home shutdown: existing owned stop path, no MiniApp clos
     assert.ok(late.cancelled)
     late.callback()
     assert.equal(calls.length, 3)
-    component.pageOptions = () => ({ engine: 'wpe' })
+    component.pageOptions = () => ({})
     instance.startHostSceneObserver()
-    assert.equal(calls.length, 3, 'WPE must not sample native scene')
+    assert.equal(calls.length, 4, 'missing engine still samples the Chromium scene')
   } finally {
     instance.stopHostSceneObserver()
     globalThis.setTimeout = realSet; globalThis.clearTimeout = realClear
@@ -499,7 +512,7 @@ console.log('Production host-scene heartbeat: single owner, bounded cadence, IME
   const values = []
   component.$page = { $npage: { setDisableLeftSwipeBack: value => values.push(value) } }
   instance.configureHostPageGestures()
-  assert.equal(values.length, 0, 'WPE host Page policy must not change')
+  assert.deepEqual(values, [true], 'missing engine uses Chromium Page gesture policy')
   component.pageOptions = () => ({ engine: 'chromium' })
   instance.configureHostPageGestures()
   instance.configureHostPageGestures()
@@ -520,4 +533,4 @@ console.log('Production host-scene heartbeat: single owner, bounded cadence, IME
   assert.equal(another.instance.hostPageGesturesConfigured, true)
   assert.deepEqual(values, [true, true])
 }
-console.log('Chromium native Page gesture flag: owned lifetime, WPE no-op, late attachment and failed call passed')
+console.log('Chromium native Page gesture flag: owned lifetime, Chromium default, late attachment and failed call passed')

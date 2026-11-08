@@ -22,7 +22,7 @@ from native_primary_snapshot import snapshot
 from native_rotated_chrome_checks import chrome_points
 from native_session_readiness import presented_identity, scoped_identity
 from native_app_registry import fresh_test_home
-from ordinary_package_trial import APP, PKG, WORK, RUNTIME, PROJECT, verify_ordinary_archive, launcher_button, listening_ports
+from ordinary_package_trial import APP, PKG, WORK, RUNTIME, PROJECT, verify_ordinary_launch_archive as verify_ordinary_archive, launcher_button, listening_ports
 from remote_shell import checked_shell
 from native_renderer_evidence import observe_renderer, renderer_summary
 
@@ -152,7 +152,8 @@ def main():
         fixture_name='remote-rtc-seat.html' if args.capture_send_actions else 'capture-frame.html'
         assert (args.fixture_directory.resolve(strict=True)/fixture_name).is_file(),'Missing owned capture fixture'
     if args.capture_send_actions:
-        assert receipt.get('mpp_encoder') is True and metadata.get('mpp_encoder_inputs',{}).get('inputs',{}).get('kind')=='native-production-mpp-encoder', \
+        assert receipt.get('mpp_encoder') is True and metadata.get('mpp_encoder_inputs',{}).get('inputs',{}).get('kind')=='native-production-mpp-encoder' and \
+            metadata['mpp_encoder_inputs']['inputs'].get('encoder_abi_version')==2, \
             'Real-source send needs the packaged native encoder'
         assert metadata.get('gpu_kernel_policy')=='existing-device-only','Sender trial must not load or unload modules'
         assert args.remote_media_host.is_file(),'Missing explicit host receiver executable'
@@ -289,7 +290,7 @@ def main():
         assert 'storage callbacks completed' in log()
 
     def compile_helpers():
-        sdk = '/srv/wpe-build/sdk/debian12-arm64'
+        sdk = '/srv/chromium-build/sdk/debian12-arm64'
         common = ['--target=aarch64-linux-gnu', '--sysroot=' + sdk, '-fuse-ld=lld-18', '-O2', '-std=c11', '-Wall', '-Wextra', '-Werror']
         for name, source, extra in [('touch', 'tools/diagnostics/evdev_touch_injector.c', []),
                 ('snapshot', 'tools/diagnostics/pen_primary_snapshot.c', ['-I'+sdk+'/usr/include/libdrm', '-ldrm'])]:
@@ -299,7 +300,7 @@ def main():
             result['wake_source_sha256']=hashlib.sha256(source.read_bytes()).hexdigest()
             subprocess.run(['clang-18',*common,str(source),'-o',str(args.output/'wake')],check=True,timeout=60)
         subprocess.run(['clang++-18', '--target=aarch64-buildroot-linux-gnu',
-            '--gcc-toolchain=/srv/wpe-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1', '--sysroot='+sdk,
+            '--gcc-toolchain=/srv/chromium-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1', '--sysroot='+sdk,
             '-fuse-ld=lld-18', '-std=c++17', '-O2', '-Wall', '-Wextra', '-Werror',
             '-I'+str(PROJECT/'chromium/embedder'), '-I'+sdk+'/usr/include/glib-2.0',
             '-I'+sdk+'/usr/lib/aarch64-linux-gnu/glib-2.0/include',

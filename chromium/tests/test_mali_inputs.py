@@ -1,5 +1,6 @@
 import copy
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -8,7 +9,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from mali_inputs import collect_mali_inputs, verify_mali_inputs, PROJECT
+from mali_inputs import collect_vendor_mali_inputs, verify_mali_inputs, PROJECT
 from runtime_policy import verify_distribution
 
 
@@ -28,14 +29,17 @@ class CpuLicenseInputsTests(unittest.TestCase):
                 verify_distribution(Path(directory), manifest)
 
 
-@unittest.skipUnless((PROJECT / 'assets/wpe-runtime/gpu/mali/lib/libmali.so.1').exists(),
-                     'Licensed optional Mali fixture is not staged')
+MALI_STAGE = Path(os.environ['CHROMIUM_GPU_TEST_STAGE']).resolve(strict=True) if os.environ.get('CHROMIUM_GPU_TEST_STAGE') else None
+
+
+@unittest.skipUnless(MALI_STAGE is not None,
+                     'Set CHROMIUM_GPU_TEST_STAGE to an explicitly verified Mali stage')
 class MaliLicenseInputsTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
-        original = PROJECT / 'assets/wpe-runtime'
+        original = MALI_STAGE
         libraries = self.root / 'gpu/mali/lib'
         libraries.mkdir(parents=True)
         for path in (original / 'gpu/mali/lib').iterdir():
@@ -43,7 +47,7 @@ class MaliLicenseInputsTests(unittest.TestCase):
         shutil.copytree(original / 'share/licenses/mali', self.root / 'share/licenses/mali')
 
     def test_production_distribution_verifier_recomputes_report(self):
-        record = collect_mali_inputs(self.root)
+        record = collect_vendor_mali_inputs(self.root)
         manifest = {'mali_redistribution': record,
                     'helper_inputs': {'chromium/mali_inputs.py': 'source-bound'}}
         self.assertEqual(verify_distribution(self.root, manifest), 'gpu-private')
@@ -58,7 +62,7 @@ class MaliLicenseInputsTests(unittest.TestCase):
                 verify_distribution(self.root, {'mali_redistribution': changed})
 
     def test_changed_binary_notices_and_provenance_fail_actual_reverification(self):
-        record = collect_mali_inputs(self.root)
+        record = collect_vendor_mali_inputs(self.root)
         for name in ('gpu/mali/lib/libmali.so.1',
                      'share/licenses/mali/END_USER_LICENCE_AGREEMENT.txt',
                      'share/licenses/mali/upstream-copyright',
@@ -84,7 +88,7 @@ class MaliLicenseInputsTests(unittest.TestCase):
         script = PROJECT / 'scripts/verify_mali_runtime.mjs'
         command = ['node', str(script), str(self.root)]
         result = subprocess.run(command + ['--json'], text=True, capture_output=True, check=True)
-        self.assertEqual(json.loads(result.stdout), collect_mali_inputs(self.root))
+        self.assertEqual(json.loads(result.stdout), collect_vendor_mali_inputs(self.root))
         self.assertNotIn(str(self.root), result.stdout)
         invalid = subprocess.run(command + ['--release-approved'], capture_output=True)
         self.assertNotEqual(invalid.returncode, 0)

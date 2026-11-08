@@ -78,7 +78,7 @@ def build_probe(project,output):
     source=Path(project)/'tools/diagnostics/pen_proc_resource_snapshot.c'
     target=Path(output)/'proc-resources';assert not target.exists() and not target.is_symlink()
     sha=hashlib.sha256(source.read_bytes()).hexdigest()
-    command=['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/wpe-build/sdk/debian12-arm64',
+    command=['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/chromium-build/sdk/debian12-arm64',
         '-fuse-ld=lld-18','-std=c11','-O2','-Wall','-Wextra','-Werror',str(source),'-o',str(target)]
     subprocess.run(command,check=True,timeout=60)
     subprocess.run(['node',str(Path(project)/'scripts/verify_elf_abi.mjs'),str(target)],check=True,timeout=30)

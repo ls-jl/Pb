@@ -20,7 +20,7 @@ def options(**changes):
 def package(**changes):
     fields=dict(mpp_backend='direct',mpp_cpu_output=False,mpp_cpu_cacheable=False,mpp_hevc=True,
         distribution_variant='gpu-private',test_url='http://127.0.0.1:49153/rotation-seat.html?gpu=1',
-        import_wpe_data=False,diagnostic_timeout_seconds=600,gpu_startup_override='')
+        diagnostic_timeout_seconds=600,gpu_startup_override='')
     return {**fields,**changes}
 
 
@@ -51,7 +51,7 @@ class NativeStockMediaTests(unittest.TestCase):
         cpu=package(distribution_variant='cpu-clean',mpp_cpu_output=True,mpp_cpu_cacheable=True)
         trial.validate_h264_media_package(cpu,False)
         for value,accelerated in ((package(mpp_backend='legacy'),True),
-                (package(import_wpe_data=True),True),(package(distribution_variant='cpu-clean'),True),
+                (package(distribution_variant='cpu-clean'),True),
                 ({**cpu,'mpp_cpu_output':False},False),({**cpu,'mpp_cpu_cacheable':False},False)):
             with self.subTest(value=value,accelerated=accelerated),self.assertRaises(AssertionError):
                 trial.validate_h264_media_package(value,accelerated)
@@ -62,7 +62,7 @@ class NativeStockMediaTests(unittest.TestCase):
             for change in ({'test_url':'http://192.0.2.1:49153/rotation-seat.html?gpu=1'},
                     {'test_url':'http://127.0.0.1:49153/rotation-seat.html?gpu=1&extra=1'},
                     {'test_url':'http://127.0.0.1:49153/media-seat.html?gpu=1'},
-                    {'import_wpe_data':True},{'diagnostic_timeout_seconds':0},
+                    {'diagnostic_timeout_seconds':0},
                     {'diagnostic_timeout_seconds':1800},{'gpu_startup_override':'off'}):
                 with self.subTest(scope=scope,change=change),self.assertRaises(AssertionError):
                     trial.validate_native_stock_media_package(package(**change),scope)

@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 #include "pen_tab_departure.h"
+#include "pen_ui_model.h"
 #define FROM_HERE 0
 static std::ostringstream log_stream;
 #define LOG(level) log_stream
@@ -114,7 +115,7 @@ class Window {
   Snapshot state_;
   std::unique_ptr<content::WebContents> contents_=std::make_unique<content::WebContents>();
   base::WeakFactory<Window> weak_factory_;
-  unsigned creations=0,updates=0,captures=0;
+  unsigned creations=0,updates=0,captures=0,extension_events=0;
   std::vector<std::string> saves;
   void CreateContents(){++creations;tab_departure_.Cancel();++tab_document_epoch_;contents_=std::make_unique<content::WebContents>();}
   void RestoreTab(){content::OpenURLParams params;params.url=GURL(state_.tabs[active_tab_].url);contents_->GetController().LoadURLWithParams(content::NavigationController::LoadURLParams(params));}
@@ -124,7 +125,9 @@ class Window {
   void ToggleTabs(){tabs_open_=!tabs_open_;}
   void ClosePanel(){tabs_open_=false;}
   void RebuildTabs(){}
-  std::string Home() const {return "https://home.test/";}
+  void NotifyExtensionTabsChanged(){++extension_events;}
+  std::string home="https://home.test/";
+  std::string Home() const {return home;}
   void RequestTabChange(TabChange);
   void PostTabChange(TabChange);
   void ApplyTabChange(TabChange);
@@ -139,10 +142,35 @@ PRODUCTION_CHANGE
 PRODUCTION_BEFORE
 PRODUCTION_CLOSED
 PRODUCTION_APPLY
+struct Completion final : TabChangeCompletion {
+  Completion(Window* owner,unsigned* success,unsigned* cancelled,bool* valid)
+      :owner(owner),success(success),cancelled(cancelled),valid(valid) {}
+  ~Completion() override {if(!finished)++*cancelled;}
+  bool CanApply() const override {return *valid;}
+  void Succeeded(int64_t id) override {
+    assert(!finished && owner->state_.tabs[owner->active_tab_].id==id);
+    assert(owner->creations==1 && owner->extension_events==1);
+    finished=true;++*success;
+  }
+  Window* owner;unsigned* success;unsigned* cancelled;bool* valid;bool finished=false;
+};
 }
 
 int main(){
   using namespace pen;
+  // Only state/ownership coverage: validity is a boundary here, not IPv4 parsing.
+  for (TabAction action : {TabAction::kNew, TabAction::kClose}) {
+    Window window; window.home.clear();
+    auto* original=window.contents_.get();
+    window.ApplyTabChange({action,1});
+    assert(window.state_.tabs.size()==1 && window.state_.next_tab_id==2);
+    assert(window.state_.tabs[0].id==1 && window.state_.tabs[0].active);
+    assert(window.contents_.get()==original && window.creations==0);
+    assert(window.captures==0 && window.saves.empty() && window.close_epoch_==0);
+    window.home="https://home.test/";
+    window.ApplyTabChange({TabAction::kNew,0});
+    assert(window.state_.tabs.size()==2 && window.creations==1 && window.saves.size()==1);
+  }
   content::OpenURLParams params;params.url=GURL("https://new.test/");
   params.post_data="owned POST";params.extra_headers="X-Owned: original";params.initiator_origin="https://old.test";
   for(bool accept:{false,true}) {
@@ -201,8 +229,24 @@ int main(){
     assert(!window.OpenURLFromTab(old.get(),background,[&](auto&){++callbacks;}));
     assert(old && !window.creations && !old->before_requests && !window.tab_departure_.busy());
     assert(window.state_.tabs.size()==2 && window.state_.tabs[0].active && !window.state_.tabs[1].active && !callbacks);
-    while(window.state_.tabs.size()<8)window.OpenURLFromTab(old.get(),background,{});
-    window.OpenURLFromTab(old.get(),params,{});base::drain();assert(window.state_.tabs.size()==8 && !window.creations);
+    while(window.state_.tabs.size()<64)window.OpenURLFromTab(old.get(),background,{});
+    assert(window.state_.tabs.size()==64 && !window.creations);
+    old->needs_before=false;
+    window.OpenURLFromTab(old.get(),params,{});base::drain();
+    assert(window.state_.tabs.size()==65 && window.creations==1);
+  }
+  {
+    Window window;window.contents_->needs_before=false;
+    window.state_.next_tab_id=std::numeric_limits<int32_t>::max()-1;
+    auto background=params;background.disposition=WindowOpenDisposition::NEW_BACKGROUND_TAB;
+    assert(!window.OpenURLFromTab(window.contents_.get(),background,{}));
+    window.ApplyTabChange({TabAction::kNew,0});
+    assert(window.state_.tabs.size()==1 && !window.creations);
+    assert(!CanCreateLogicalTab(0) && !CanCreateLogicalTab(-1));
+    assert(CanCreateLogicalTab(1,128));
+    assert(CanCreateLogicalTab(std::numeric_limits<int32_t>::max()-2));
+    assert(!CanCreateLogicalTab(std::numeric_limits<int32_t>::max()-2,1));
+    assert(!CanCreateLogicalTab(1,std::numeric_limits<size_t>::max()));
   }
   {
     auto window=std::make_unique<Window>();auto current=params;current.disposition=WindowOpenDisposition::CURRENT_TAB;
@@ -210,6 +254,33 @@ int main(){
     assert(window->OpenURLFromTab(old,current,[&](auto&){++callbacks;})==old && callbacks==1);
     assert(!window->OpenURLFromTab(old,current,[&](auto&){++callbacks;window.reset();}));
     assert(!window && callbacks==2);
+  }
+  for(unsigned mode=0;mode<5;++mode) {
+    unsigned success=0,cancelled=0;bool valid=true;
+    Window window;
+    TabChange change{TabAction::kNew,0};
+    change.destination="https://api-created.test/";
+    change.defer_load=true;
+    change.completion=std::make_shared<Completion>(&window,&success,&cancelled,&valid);
+    window.RequestTabChange(std::move(change));
+    assert(window.tab_departure_.busy() && !success && !cancelled && !window.extension_events);
+    auto* original=window.contents_.get();
+    bool unload=false;
+    if(mode==0)window.BeforeUnloadFired(original,false,&unload);
+    else if(mode==1){window.tab_departure_.Cancel();++window.tab_document_epoch_;}
+    else {
+      window.BeforeUnloadFired(original,true,&unload);assert(unload);
+      window.CloseContents(original);
+      if(mode==2)valid=false;
+      if(mode==3){window.pending_restart_=75;window.tab_departure_.Cancel();}
+      base::drain();
+    }
+    base::drain();
+    if(mode==4) {
+      assert(success==1 && !cancelled && window.state_.tabs.size()==2);
+      assert(window.state_.tabs.back().url=="https://api-created.test/");
+      assert(window.contents_->GetController().loads.empty());
+    } else assert(!success && cancelled==1 && window.state_.tabs.size()==1 && !window.extension_events);
   }
   assert(base::tasks.empty() && content::WebContents::live==0);
 }

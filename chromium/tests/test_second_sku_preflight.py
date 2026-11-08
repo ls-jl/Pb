@@ -11,6 +11,8 @@ from unittest.mock import patch
 import second_sku_platform_trial as trial
 from remote_shell_fixture import legacy_transport
 from test_ordinary_package_trial import write_preflight_archive
+from launch_archive_fixture import snapshot_project
+import package_launch
 
 
 class PreflightTests(unittest.TestCase):
@@ -66,7 +68,8 @@ class PreflightTests(unittest.TestCase):
         cases=['PEN_CRASH_COUNTER_ABSENT','PEN_CRASH_COUNTER=0','PEN_CRASH_COUNTER=7','',
             'PEN_CRASH_COUNTER=not-an-integer','io-error']
         for gpu,counter in itertools.product((False,True),cases):
-            with self.subTest(counter=counter,gpu=gpu),tempfile.TemporaryDirectory() as directory:
+            with self.subTest(counter=counter,gpu=gpu),tempfile.TemporaryDirectory() as directory, \
+                    patch.object(package_launch, 'PROJECT', snapshot_project(Path(directory)/'project')):
                 root=Path(directory);archive=write_preflight_archive(root,gpu=gpu)
                 path=root/'package-receipt.json';receipt=json.loads(path.read_text())
                 receipt.update(diagnostics=True,diagnostic_capture=True,diagnostic_timeout_seconds=120,mpp_backend='direct',
@@ -186,7 +189,7 @@ class PreflightTests(unittest.TestCase):
                 '--output',str(root/'out'),'--textarea-actions','--textarea-iframe']
             with patch.object(sys,'argv',argv),patch.dict(sys.modules,{'PIL':SimpleNamespace(Image=SimpleNamespace(__name__='PIL.Image'))}), \
                     patch.object(trial.subprocess,'check_output') as device:
-                with self.assertRaises(AssertionError):trial.main()
+                with self.assertRaisesRegex(ValueError,'unbound archived payload'):trial.main()
                 device.assert_not_called()
             self.assertFalse((root/'out').exists())
 

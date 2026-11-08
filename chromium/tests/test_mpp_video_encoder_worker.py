@@ -28,6 +28,7 @@ class EncoderWorker(unittest.TestCase):
 
     def test_capacity_is_bounded_before_allocation(self):self.run_case('capacity')
     def test_output_is_bounded_before_copy(self):self.run_case('output')
+    def test_rates_apply_level_and_commit_worker_config_only_on_success(self):self.run_case('rates')
     def test_valid_outputs_input_lifetime_cancellation_and_load_failures(self):self.run_case('valid')
 
 

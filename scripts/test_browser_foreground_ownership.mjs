@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import { test } from 'node:test'
 
 const source = fs.readFileSync(new URL('../src/utils/browser-foreground.js', import.meta.url), 'utf8')
-const { SystemHomeObserver } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
+const { SystemHomeObserver, parseHomeConfiguration } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
 const first = 'a'.repeat(32), second = 'b'.repeat(32)
 const configuration = (appId = '111', homeId = '222') => JSON.stringify({
   appId, registry: JSON.stringify({ PackageList: [{ Category: 'HOME', SystemApp: true, id: homeId }] }),
@@ -16,6 +16,114 @@ const snapshot = observer => ({
 })
 const scene = { status: 'ready', session: first, id: 'host-scene', ageMs: 1,
   foreground: false, keyboard: false, controlCenter: false }
+
+const imeConfiguration = () => configuration()
+const officialOwner = (current = () => true) => ({ session: first,
+  id: '04942fa3-83e6-43a5-8483-3d8e59d1a962', backend: 'global', uuid: 'native-ime-uuid', current })
+
+test('Y02 split trusted input registry supplies IME identity without replacing original HOME', () => {
+  const primary = { PackageList: [
+    { Category: 'HOME', SystemApp: true, id: '8080222437664451' },
+    { Category: 'SCANTRANS', SystemApp: true, id: '8080252464522508' },
+  ] }
+  const input = { Category: 'Youdao_IM', SystemApp: true, id: '8001666679481944' }
+  const parse = (items, extra = {}) => parseHomeConfiguration(JSON.stringify({
+    appId: '8001779591038450', registry: JSON.stringify(primary),
+    inputRegistry: JSON.stringify({ PackageList: items }), ...extra,
+  }))
+  const home = { appId: '8001779591038450', homeId: '8080222437664451' }
+  assert.deepEqual(parse([input]), { ...home, inputMethodId: input.id })
+  assert.deepEqual(parse([{ ...input, Category: 'IM_PANEL_DICT' }]), { ...home, inputMethodId: input.id })
+  assert.deepEqual(parse([input, { ...input, Category: 'IM_PANEL_DICT' }]), { ...home, inputMethodId: input.id })
+  assert.deepEqual(parse([input, { Category: 'HOME', SystemApp: true, id: '999' }]),
+    { ...home, inputMethodId: input.id }, 'optional input registry must not replace the original Home ID')
+  for (const items of [[], [input, { ...input, id: '444' }], [{ ...input, SystemApp: false }],
+    [{ ...input, id: 333 }], [{ ...input, id: '../333' }],
+    [{ ...input, id: home.appId }], [{ ...input, id: home.homeId }],
+    [input, { Category: 'OTHER', SystemApp: true, id: input.id }],
+    [{ ...input, Category: 'SomeOtherIME' }], Array(257).fill(input)]) {
+    assert.deepEqual(parse(items), home, 'untrusted or conflicting identity cannot become an IME mapping')
+  }
+  for (const inputRegistry of [undefined, '', '{', 'null', '{}', '[]', {}, null]) {
+    assert.deepEqual(parse([], { inputRegistry }), home)
+  }
+  const withPrimary = { PackageList: [...primary.PackageList, { ...input, Category: 'IM_PANEL_DICT' }] }
+  assert.deepEqual(parse([input], { registry: JSON.stringify(withPrimary) }), { ...home, inputMethodId: input.id })
+  assert.deepEqual(parse([{ ...input, id: '444' }], { registry: JSON.stringify(withPrimary) }), home,
+    'conflicting IDs across both trusted registries are not resolved by guessing')
+})
+
+test('only a current owned official request resets generic departure, independent of the external app ID', async () => {
+  let now = 0, top = '333', owned = true
+  const observer = new SystemHomeObserver(imeConfiguration, async () => ({ getTopApp: () => top }), () => now)
+  observer.start(first); await tick(); observer.ownerSeen = true
+  const proof = officialOwner(() => owned)
+  for (now of [0, 15000, 30000, 60000]) {
+    top = now === 30000 ? '444' : '333'
+    assert.equal(observer.observe(first, false, true, scene, proof), false)
+    assert.equal(observer.since, null)
+  }
+  owned = false
+  assert.equal(observer.observe(first, false, true, scene, proof), false)
+  now += 14999
+  assert.equal(observer.observe(first, false, true, scene, proof), false)
+  now += 1
+  assert.equal(observer.observe(first, false, true, scene, proof), true,
+    'an old top IME cannot retain a completed request')
+  observer.stop()
+})
+
+for (const invalid of ['boolean-only', 'foreign-session', 'bad-id', 'empty-ime-uuid',
+  'textarea', 'not-current', 'throws']) {
+  test(`official retention rejects ${invalid} without weakening native departure`, async () => {
+    let now = 0
+    const proof = officialOwner()
+    if (invalid === 'foreign-session') proof.session = second
+    if (invalid === 'bad-id') proof.id = 'not-a-native-request'
+    if (invalid === 'empty-ime-uuid') proof.uuid = ''
+    if (invalid === 'textarea') proof.backend = 'textarea'
+    if (invalid === 'not-current') proof.current = () => false
+    if (invalid === 'throws') proof.current = () => { throw Error('detached owner') }
+    const observer = new SystemHomeObserver(imeConfiguration,
+      async () => ({ getTopApp: () => '333' }), () => now)
+    observer.start(first); await tick(); observer.ownerSeen = true
+    const supplied = invalid === 'boolean-only' ? null : proof
+    assert.equal(observer.observe(first, false, true, scene, supplied), false)
+    now = 15000
+    assert.equal(observer.observe(first, false, true, scene, supplied), true)
+    observer.stop()
+  })
+}
+
+for (const keyboard of [false, true]) {
+  test(`authoritative Home still wins over a current official request (host keyboard=${keyboard})`, async () => {
+    let now = 0
+    const observer = new SystemHomeObserver(imeConfiguration, async () => ({ getTopApp: () => '222' }), () => now)
+    observer.start(first); await tick(); observer.ownerSeen = true
+    const proof = officialOwner(() => assert.fail('Home must not consult IME retention'))
+    assert.equal(observer.observe(first, false, true, { ...scene, keyboard }, proof), false)
+    now = 1000
+    assert.equal(observer.observe(first, false, true, { ...scene, keyboard }, proof), true)
+    observer.stop()
+  })
+}
+
+for (const replacement of ['stop', 'session']) {
+  test(`IME ownership validation cannot mutate a reentrant ${replacement}`, async () => {
+    let expected
+    const observer = new SystemHomeObserver(imeConfiguration, async () => ({ getTopApp: () => '333' }), () => 10000)
+    observer.start(first); await tick(); observer.ownerSeen = true
+    const proof = officialOwner(() => {
+      observer.stop()
+      if (replacement === 'session') observer.start(second)
+      expected = snapshot(observer)
+      return true
+    })
+    assert.equal(observer.observe(first, false, true, scene, proof), false)
+    assert.deepEqual(snapshot(observer), expected)
+    observer.stop(); await tick()
+  })
+}
 
 test('configuration return cannot overwrite a reentrant replacement session', async () => {
   let reads = 0, expected

@@ -14,7 +14,8 @@ ROOT=Path(__file__).resolve().parents[2]
 def run(source=None,output=None):
     source=source or ROOT/'chromium/embedder/pen_window_menus.cc'
     raw=source.read_bytes();text=raw.decode()
-    signatures=('void Window::SetToolbarVisible(','void Window::OnGestureEvent(','bool Window::BeginRestart(')
+    signatures=('void Window::SetToolbarVisible(', 'void Window::QueueToolbarVisibility(',
+        'void Window::CancelToolbarVisibility(', 'void Window::OnGestureEvent(', 'bool Window::BeginRestart(')
     methods='\n'.join(method(text,signature) for signature in signatures)
     template=Path(__file__).with_name('toolbar_lifecycle_fixture.cc').read_text()
     with tempfile.TemporaryDirectory(prefix='pen-toolbar-lifecycle-') as directory:

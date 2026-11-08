@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
 set -euo pipefail
 PROJECT=$(cd -- "$(dirname "$0")/../.." && pwd)
-SDK=${WPE_SDK_ROOT:-/srv/wpe-build/sdk}/debian12-arm64
-HEADERS=${CHROMIUM_WESTON_HEADERS:-/srv/wpe-build/chromium-build/weston-root/usr/include/libweston-10}
+SDK=${CHROMIUM_SDK_ROOT:-/srv/chromium-build/sdk}/debian12-arm64
+HEADERS=${CHROMIUM_WESTON_HEADERS:-/srv/chromium-build/chromium-build/weston-root/usr/include/libweston-10}
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 cc -std=c11 -g -O1 -Wall -Wextra -Werror -Wno-unused-parameter \

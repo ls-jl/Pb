@@ -16,7 +16,7 @@ from native_host_resources import sample_host, summarize_host_samples
 from native_process_sample import sample_processes, stat_identity
 from native_session_readiness import presented_identity, scoped_identity
 from native_app_registry import fresh_test_home
-from ordinary_package_trial import verify_ordinary_archive, listening_ports
+from ordinary_package_trial import verify_ordinary_launch_archive as verify_ordinary_archive, listening_ports
 from remote_shell import checked_shell
 from retained_gpu_trial import RetainedGpuTrial
 from app_log_window import AppLogWindow
@@ -220,10 +220,10 @@ def main():
     try:
         evidence['host_resources'].append(sample_host(shell, miniapp, birth, PKG))
         helper = args.output / 'lifecycle-fixture'
-        sdk = Path('/srv/wpe-build/sdk/debian12-arm64')
+        sdk = Path('/srv/chromium-build/sdk/debian12-arm64')
         source = PROJECT / 'chromium/tests/rotation_chrome_fixture.cc'
         subprocess.run(['clang++-18', '--target=aarch64-buildroot-linux-gnu',
-            '--gcc-toolchain=/srv/wpe-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1', '--sysroot=' + str(sdk),
+            '--gcc-toolchain=/srv/chromium-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1', '--sysroot=' + str(sdk),
             '-fuse-ld=lld-18', '-std=c++17', '-O2', '-Wall', '-Wextra', '-Werror',
             '-I' + str(PROJECT / 'chromium/embedder'), '-I' + str(sdk / 'usr/include/glib-2.0'),
             '-I' + str(sdk / 'usr/lib/aarch64-linux-gnu/glib-2.0/include'), str(source),
@@ -248,7 +248,7 @@ def main():
                 'Installed process observer differs from its build'
         if args.wake_display:
             wake=args.output/'wake';source=PROJECT/'tools/diagnostics/evdev_wake_key.c'
-            subprocess.run(['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/wpe-build/sdk/debian12-arm64',
+            subprocess.run(['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/chromium-build/sdk/debian12-arm64',
                 '-fuse-ld=lld-18','-std=c11','-O2','-Wall','-Wextra','-Werror',str(source),'-o',str(wake)],check=True,timeout=30)
             subprocess.run(['node',str(PROJECT/'scripts/verify_elf_abi.mjs'),str(wake)],check=True,timeout=30)
             adb('push',wake,remote+'/wake');shell('chmod 700 '+q(remote+'/wake'))

@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 project = Path(__file__).resolve().parents[2]
-with tempfile.TemporaryDirectory(dir='/srv/wpe-build/chromium-pen/build', prefix='gbm-scope-test-') as temp:
+with tempfile.TemporaryDirectory(dir='/srv/chromium-build/chromium-pen/build', prefix='gbm-scope-test-') as temp:
     root = Path(temp)
     (root / 'vendor.c').write_text('''#include <unistd.h>
 static int device;
@@ -38,7 +38,7 @@ int main(int argc,char **argv) {
     commands = [
         ['cc', '-shared', '-fPIC', str(root / 'vendor.c'), '-Wl,-soname,libvendor.so', '-o', str(root / 'libvendor.so')],
         ['cc', '-shared', '-fPIC', str(root / 'backend.c'), '-L' + str(root), '-lvendor', '-o', str(root / 'backend.so')],
-        ['cc', '-shared', '-fPIC', str(project / 'wpe-drm/mali-gbm-compat.c'), '-ldl', '-lpthread', '-o', str(root / 'shim.so')],
+        ['cc', '-shared', '-fPIC', str(project / 'chromium/gpu/mali-gbm-compat.c'), '-ldl', '-lpthread', '-o', str(root / 'shim.so')],
         ['cc', str(root / 'main.c'), '-ldl', '-o', str(root / 'main')],
     ]
     for command in commands:

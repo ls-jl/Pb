@@ -1,0 +1,11 @@
+[
+  {
+    "id": 1,
+    "priority": 1,
+    "action": {"type": "block"},
+    "condition": {
+      "regexFilter": "^http://(127[.]0[.]0[.]1|localhost)(:[0-9]+)?/__pen_extension_network__/static-block/",
+      "resourceTypes": ["xmlhttprequest"]
+    }
+  }
+]

@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -53,15 +54,18 @@ struct StoragePartition {
 }
 namespace pen {
 struct Permissions { void RevokeAll() {} };
+struct ExtensionBoundary { unsigned shutdowns = 0; void Shutdown() { ++shutdowns; } };
 struct BrowserContext {
   Permissions permissions;
+  ExtensionBoundary extension_boundary;
+  ExtensionBoundary* extensions() { return &extension_boundary; }
   std::vector<content::StoragePartition> partitions;
   Permissions& capture_permissions() { return permissions; }
   template<class F> void ForEachLoadedStoragePartition(F callback) {
     for (auto& partition : partitions) callback(&partition);
   }
 };
-struct Surface { void Cancel() {} void ClearEditor() {} template<class T> void CancelDialogs(T*, bool) {} };
+struct Surface { void Cancel() {} void ClearEditor() {} void Close() {} template<class T> void CancelDialogs(T*, bool) {} };
 struct Contents { void Stop() {} void SetPageFrozen(bool frozen) { assert(frozen); } };
 struct Timer { unsigned stops=0;void Stop() {++stops;} template<class F> void Start(int, int, F) {} };
 struct Runner {
@@ -75,9 +79,13 @@ struct Window {
   std::unique_ptr<BrowserContext> context_ = std::make_unique<BrowserContext>();
   Surface surface, tab_departure_;
   Surface* capture_prompt_ = &surface;
+  Surface* extension_surface_ = nullptr;
+  Surface* extension_permission_prompt_ = nullptr;
   Surface* dialogs_ = &surface;
   Surface* keyboard_ = &surface;
   Timer save_timer_, shutdown_timer_, toolbar_timer_;
+  std::optional<bool> pending_toolbar_visibility_=false;
+  uint64_t toolbar_visibility_epoch_=0;
   std::unique_ptr<Contents> contents_ = std::make_unique<Contents>();
   Runner runner;
   Runner* io_ = &runner;
@@ -97,6 +105,8 @@ struct Window {
     shutdown_finished_ = true; ++finish_count; result = code; flushed = completed;
   }
   void Exit(int);
+  void CancelToolbarVisibility();
+  void StopUpdates() {}  // Actual update shutdown is covered by test_window_update.py.
 };
 #include "session_exit.inc"
 }
@@ -110,7 +120,7 @@ int main(int argc, char** argv) {
     const auto directory = std::string(argv[1]) + "/case-" + std::to_string(cases++);
     assert(std::filesystem::create_directories(directory));
     window.store_ = std::make_shared<pen::BrowserStore>();
-    assert(window.store_->Open(directory, "") && window.store_->Load(false, &window.state_));
+    assert(window.store_->Open(directory) && window.store_->Load(false, &window.state_));
     pen::StoredTab first, second;
     first.id = 1; first.active = true;
     first.url = valid ? "https://example.test/original" : "javascript:invalid_saved_navigation";
@@ -121,7 +131,9 @@ int main(int argc, char** argv) {
     window.restoration_valid_ = valid;
     window.context_->partitions.resize(partitions);
     window.Exit(code);
+    assert(window.context_->extension_boundary.shutdowns == 1);
     assert(window.toolbar_timer_.stops==1);
+    assert(!window.pending_toolbar_visibility_ && window.toolbar_visibility_epoch_==1);
     pen::BrowserSnapshot saved;
     assert(window.store_->Load(false, &saved));
     if (!valid && (saved.tabs.front().url != first.url || saved.tabs.front().back != first.back ||
@@ -134,6 +146,7 @@ int main(int argc, char** argv) {
     assert(window.capture_count == int(valid));
     if (valid) assert(saved.tabs.front().url == "https://example.test/replacement");
     window.Exit(74);
+    assert(window.context_->extension_boundary.shutdowns == 1);
     assert(window.finish_count == 1 && window.capture_count == int(valid));
     assert(window.toolbar_timer_.stops==1);
   }

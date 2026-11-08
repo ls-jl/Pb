@@ -5,6 +5,7 @@ import statistics
 import time
 
 from native_process_sample import sample_processes
+from native_rotated_chrome_checks import panel_bounds
 
 
 def active_commits(before, after, timing):
@@ -71,8 +72,8 @@ def run_menu_performance_checks(endpoint, read_page, inject, capture, frame_stat
     from native_overflow_checks import logical_menu
     width, height, toolbar = current['width'], current['height'], current['toolbar']
     button = (width*.9, 59) if width < height else (width-min(80, max(1, width//12))/2, 22)
-    menu_width = width*2//3
-    start = (width-menu_width*.55, toolbar+(height-toolbar)/2)
+    _,top,menu_width,menu_height = panel_bounds(width,height,toolbar)
+    start = (width-menu_width*.55, top+menu_height/2)
     end = (width-menu_width*.95, start[1])
     target = next(item for item in get_json(endpoint+'/json/list') if item['type'] == 'page')
     client = Client(target['webSocketDebuggerUrl'])

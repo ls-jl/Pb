@@ -68,20 +68,29 @@ def run_capture_consent_checks(endpoint, shell, inject, work, evidence, capture)
             'No initial capture fixture/iframe')
         assert state['secure'] and state['origin'] == 'http://127.0.0.1:49153'
         assert state['child']['secure'] and state['child']['origin'] == 'http://localhost:49153'
+        # An eligible foreground request needs explicit native consent, not a
+        # second short-lived activation token. No physical device is opened.
+        first = wait(lambda: opened(0), 'Automatic foreground request did not ask for native consent')
+        assert first[1:] == ('1', '0')
         assert state['requests'] == [dict(kind='audio', trusted=False, activated=False,
-            outcome='denied', error='NotAllowedError', granted=False)]
-        assert 'Pen capture consent opened' not in log(), 'Autoload opened a permission prompt'
+            outcome='pending', error='', granted=False)]
+        choose(first[0], False)
+        auto = wait(lambda: finished(1), 'Automatic native refusal did not finish')
+        assert not auto['trusted'] and not auto['activated'] and auto['error'] == 'NotAllowedError'
+        result['automatic_permission_prompt'] = dict(native_prompt=first[0], granted=False)
         assert 'Pen capture consent probe: device access remains disabled' in log()
-        browser = Client(get_json(endpoint + '/json/version')['webSocketDebuggerUrl'])
-        try:
-            targets = browser.call('Target.getTargets')['targetInfos']
-        finally:
-            browser.close()
-        frames = [p for p in targets if p['type'] == 'iframe' and
-            p['url'] == 'http://localhost:49153/capture-consent.html?child=1']
-        assert len(frames) == 1, 'Consent iframe must be an actual OOPIF'
-        result['iframe_target'] = frames[0]['targetId']
-        for allowed, count in ((False, 2), (True, 3)):
+        manual = target['url'].split('?', 1)[0] + '?manual=1'
+
+        def fresh_manual(suffix):
+            client.call('Page.navigate', {'url': manual + '&case=' + suffix})
+            return wait(lambda: (value := read()) and value['ready'] and
+                value.get('child') and value['requests'] == [] and value,
+                'Fresh manual document/iframe did not settle')
+
+        for allowed in (False, True):
+            # A deliberate refusal lasts for its document; replacing that
+            # document resets it without granting anything through DevTools.
+            fresh_manual('allow' if allowed else 'deny')
             offset = len(log())
             click('audio')
             row = wait(lambda: opened(offset), 'Physical microphone click did not open native consent')
@@ -94,12 +103,21 @@ def run_capture_consent_checks(endpoint, shell, inject, work, evidence, capture)
                     pass
                 assert read()['requests'][-1]['outcome'] == 'pending', 'JS dialog handler accepted capture permission'
             choose(row[0], allowed)
-            value = wait(lambda: finished(count), 'Native microphone permission did not complete')
+            value = wait(lambda: finished(1), 'Native microphone permission did not complete')
             assert value['trusted'] and value['activated']
             assert not allowed or admitted() == 1
             assert allowed or (value['error'] == 'NotAllowedError' and admitted() == 0)
             result['checks'].append(dict(kind='main-microphone', allow=allowed, request=value,
                 native_prompt=row[0], preflight_admissions=admitted()))
+        browser = Client(get_json(endpoint + '/json/version')['webSocketDebuggerUrl'])
+        try:
+            targets = browser.call('Target.getTargets')['targetInfos']
+        finally:
+            browser.close()
+        frames = [p for p in targets if p['type'] == 'iframe' and
+            p['url'] == 'http://localhost:49153/capture-consent.html?child=1']
+        assert len(frames) == 1, 'Consent iframe must be an actual OOPIF'
+        result['iframe_target'] = frames[0]['targetId']
         offset = len(log())
         click('audio', child=True)
         row = wait(lambda: opened(offset), 'OOPIF inherited another document grant')
@@ -120,17 +138,17 @@ def run_capture_consent_checks(endpoint, shell, inject, work, evidence, capture)
         offset = len(log())
         click('video')
         row = wait(lambda: opened(offset), 'No camera prompt for navigation cancellation')
-        client.call('Page.navigate', {'url': target['url'] + '?navigated=1'})
+        client.call('Page.navigate', {'url': manual + '&case=navigated'})
         wait(lambda: 'Pen capture consent completed id=' + row[0] + ' accepted=0' in log(),
             'Navigation retained permission UI')
-        wait(lambda: (value := read()) and value['ready'] and len(value['requests']) == 1 and value,
+        wait(lambda: (value := read()) and value['ready'] and value['requests'] == [] and value,
             'Navigation did not replace the document')
         assert admitted() == 1, 'A new document inherited microphone consent'
         result['checks'].append(dict(kind='navigation', native_prompt=row[0]))
         offset = len(log())
         click('audio')
         row = wait(lambda: opened(offset), 'No fresh-document microphone prompt')
-        value = wait(lambda: finished(2), 'Permission timeout did not finish', seconds=34)
+        value = wait(lambda: finished(1), 'Permission timeout did not finish', seconds=34)
         assert value['error'] == 'NotAllowedError' and admitted() == 1
         result['checks'].append(dict(kind='timeout', native_prompt=row[0], request=value))
         offset = len(log())
@@ -144,6 +162,12 @@ def run_capture_consent_checks(endpoint, shell, inject, work, evidence, capture)
 
 def validate_capture_consent_cleanup(result, log):
     assert result.get('ui_checks_completed') is True and result.get('data_capture_accepted') is False
+    automatic = result['automatic_permission_prompt']
+    assert automatic.get('granted') is False and re.fullmatch('[0-9]+', automatic['native_prompt'])
+    assert re.findall(r'Pen capture consent opened id=' + re.escape(automatic['native_prompt']) +
+        r' audio=([01]) video=([01])', log) == [('1', '0')]
+    assert re.findall(r'Pen capture consent completed id=' + re.escape(automatic['native_prompt']) +
+        r' accepted=([01])', log) == ['0']
     assert [row['kind'] for row in result['checks']] == [
         'main-microphone', 'main-microphone', 'iframe-microphone', 'iframe-destroyed', 'navigation', 'timeout']
     assert [row['allow'] for row in result['checks'][:2]] == [False, True]

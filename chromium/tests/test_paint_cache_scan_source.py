@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 
 PROJECT=Path(__file__).resolve().parents[2]
-SOURCE=Path(os.environ.get('CHROMIUM_SOURCE','/srv/wpe-build/research/chromium/chromium-150'))
+SOURCE=Path(os.environ.get('CHROMIUM_SOURCE','/srv/chromium-build/research/chromium/chromium-150'))
 UNIT='third_party/blink/renderer/platform/graphics/paint/paint_controller.cc'
 REGISTRY='base/trace_event/builtin_categories.h'
 BASE='d3091a1912a6669eb7bf4afac17352c9c314b04d'

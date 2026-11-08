@@ -18,7 +18,7 @@ from ordinary_lifecycle_trial import parse_start_reply
 APP = '8001779591038450'
 POWER = '/sys/class/backlight/backlight/bl_power'
 KEY = '/dev/input/by-path/rk805-pwrkey'
-PROCESS_QUERY = '''pids=$(pidof pen_browser weston browser-supervisor pen-gpu-owner wpe-gpu-probe pen-vis-copy pen-alpha-reader)
+PROCESS_QUERY = '''pids=$(pidof pen_browser weston browser-supervisor pen-gpu-owner pen-gpu-probe pen-vis-copy pen-alpha-reader)
 status=$?
 case "$status" in
 0) [ -n "$pids" ] || exit 71;;

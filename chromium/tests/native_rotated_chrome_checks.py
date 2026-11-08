@@ -44,24 +44,33 @@ def validate_panel_header_seam(image,width,height,toolbar,rotation):
     return {'sampled_pixels':3*(width-24),'page_marker_pixels':0}
 
 
+def panel_bounds(width,height,toolbar,tabs=False):
+    assert width>0 and height>toolbar and toolbar in (0,80 if width<height else 44)
+    portrait=width<height
+    panel_width=width if portrait else width//2 if tabs else width*2//3
+    return (width-panel_width,toolbar,panel_width,
+            height-toolbar-(height//5 if portrait else 0))
+
+
 def chrome_points(width,height,toolbar):
     assert width>0 and height>toolbar and toolbar==(80 if width<height else 44)
     portrait=width<height
     columns,rows=(2,3) if portrait else (3,2)
     button_width=min(80,max(1,width//12))
-    menu_width=width*2//3
-    cell_height=(height-toolbar-20)//rows
+    left,top,menu_width,menu_height=panel_bounds(width,height,toolbar)
+    left+=1;top+=1;menu_width-=2;menu_height-=2
+    cell_height=(menu_height-20)//rows
     return {
         'buttons':[(width*(index+.5)/5,59) if portrait else
                    (width-(5-index-.5)*button_width,22) for index in range(5)],
-        'menu':[(width-menu_width+(index%columns+.5)*menu_width/columns,
-                 toolbar+(index//columns+.5)*cell_height) for index in range(6)],
+        'menu':[(left+(index%columns+.5)*menu_width/columns,
+                 top+(index//columns+.5)*cell_height) for index in range(6)],
         'rows':[(width/2,toolbar+32+8+24+index*56) for index in range(7)],
         # Card inset8 + horizontal padding12 + half the upstream26px track.
         # Toggle labels are separate Views, not buttons spanning the whole row.
         'toggles':[(width-33,toolbar+32+8+24+index*56) for index in range(7)],
         'back':(20,toolbar+16),
-        'tab_rows':[(width-width//2+22,toolbar+8+28+index*64) for index in range(8)],
+        'tab_rows':[((0 if portrait else width-width//2)+22,toolbar+8+28+index*64) for index in range(8)],
     }
 
 
@@ -183,7 +192,10 @@ def run_rotated_chrome_checks(read_page,inject,capture,shell,work,current,eviden
         before=len(ids);tabs();tap(points['buttons'][3]);ids=wait_tabs(before+1)
         wait(lambda:read_page().get('result'),'New local tab not loaded')
     count,last=tabs();assert count==8
-    tap(points['buttons'][3]);assert len(tab_ids())==8,'Ninth tab was not rejected'
+    tap(points['buttons'][3]);nine=wait_tabs(9)
+    assert tabs()==(9,nine[-1]),'Ninth tab was not created/selected'
+    tap((w-32,toolbar+8+28+8*64));ids=wait_tabs(8)
+    evidence.setdefault('unlimited_tabs',[]).append({'mode':current['mode'],'ninth_created_and_closed':True})
     capture(current['mode']+'-tabs-eight')
     # All eight rows fit: first, middle and last must each target the right ID.
     tap(points['tab_rows'][0]);assert tabs()==(8,ids[0]);tap(points['buttons'][2])
@@ -242,6 +254,6 @@ def run_rotated_chrome_checks(read_page,inject,capture,shell,work,current,eviden
     assert query("SELECT value FROM profile_settings WHERE profile_id=1 AND key='language'")==['zh-CN']
     assert len(tab_ids())==8
     evidence['chrome_ui']={'tabs':8,'first_middle_last':True,'inactive_active_close':True,
-        'ninth_rejected':True,'menu_grid':[2,3],'panel_menu_items':[1,2,3,4,5],
+        'ninth_created_and_closed':True,'menu_grid':[2,3],'panel_menu_items':[1,2,3,4,5],
         'menu_tabs_exclusive':True,'outside_dismiss_consumed':True,'privacy_cancelled':True,
         'themes':['dark','light'],'languages':['en-US','zh-CN'],'physical_controls':True}

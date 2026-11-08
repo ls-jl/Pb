@@ -131,7 +131,7 @@ int main(){
   for(int invalid=0;invalid<9;++invalid){
     state={};PenMppVideoDecoder decoder;VideoDecoderConfig config;
     if(invalid==0)config.size={15,64};
-    if(invalid==1)config.size={1921,64};
+    if(invalid==1)config.size={3841,64};
     if(invalid==2)config.size={64,1089};
     if(invalid==3)config.encrypted=true;
     if(invalid==4)config.profile=H264PROFILE_HIGH10PROFILE;
@@ -142,6 +142,20 @@ int main(){
     unsigned callbacks=0;
     decoder.Initialize(config,false,nullptr,{[&](DecoderStatus::Codes result){assert(result==DecoderStatus::Codes::kUnsupportedConfig);++callbacks;}},{},{});
     assert(callbacks==1&&!state.active&&!state.opens&&!state.h264_calls&&!state.hevc_calls);++cases;
+  }
+  for (int width : {1920, 2856, 3840}) {
+    state={};PenMppVideoDecoder decoder;VideoDecoderConfig config;
+    config.size={width,720};config.profile=H264PROFILE_HIGH;
+    unsigned callbacks=0;
+    decoder.Initialize(config,true,nullptr,{[&](DecoderStatus::Codes result){assert(result==DecoderStatus::Codes::kOk);++callbacks;}},{},{});
+    assert(callbacks==1 && state.active==1);
+  }
+  {
+    state={};PenMppVideoDecoder decoder;VideoDecoderConfig config;
+    config.type=VideoCodec::kHEVC;config.profile=HEVCPROFILE_MAIN;config.size={2856,720};
+    unsigned callbacks=0;
+    decoder.Initialize(config,true,nullptr,{[&](DecoderStatus::Codes result){assert(result==DecoderStatus::Codes::kUnsupportedConfig);++callbacks;}},{},{});
+    assert(callbacks==1 && !state.active && !state.opens);
   }
   for(int fault=0;fault<6;++fault){
     state={};state.cpu=true;state.cache=true;

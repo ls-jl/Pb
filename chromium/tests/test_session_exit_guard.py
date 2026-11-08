@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+from test_mpp_video_encoder_rates import method as production_method
 
 PROJECT = Path(__file__).resolve().parents[2]
 
@@ -16,6 +17,7 @@ def run(source=None, output=None):
     source_bytes = source.read_bytes()
     text = source_bytes.decode()
     method = text[text.index('void Window::Exit(int code) {'):text.index('void Window::FinishShutdown(')]
+    method = production_method(text, 'void Window::CancelToolbarVisibility(')+'\n'+method
     libraries = subprocess.check_output(['pkg-config', '--cflags', '--libs', 'sqlite3', 'glib-2.0'], text=True).split()
     with tempfile.TemporaryDirectory(prefix='pen-session-exit-') as temporary:
         root = Path(temporary)

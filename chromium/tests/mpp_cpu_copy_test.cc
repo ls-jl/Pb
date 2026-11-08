@@ -1,6 +1,6 @@
 // Copyright (c) 2026 ls-jl. SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
 #include "../embedder/pen_mpp_cpu_copy.h"
-#include "../../wpe-drm/DMABufCPUAccess.h"
+#include "../../chromium/shared/DMABufCPUAccess.h"
 #include <cassert>
 #include <cerrno>
 #include <vector>
@@ -33,8 +33,23 @@ int main() {
   }
   assert(!pen::CopyMppVisibleNV12(info, std::span(source).first(87), target));
   assert(!pen::CopyMppVisibleNV12(info, source, std::span(target).first(87)));
+  for (uint32_t width : {2856u, 3840u}) {
+    PenMppFrameInfo wide{};wide.size=sizeof(wide);wide.width=width;wide.height=720;
+    wide.stride=(width+63)&~63u;wide.vertical_stride=720;
+    wide.uv_offset=uint64_t(wide.stride)*wide.vertical_stride;
+    wide.buffer_size=wide.uv_offset*3/2;
+    std::vector<uint8_t> pixels(wide.buffer_size,0x5a),copied(wide.buffer_size,0xcc);
+    assert(pen::CopyMppVisibleNV12(wide,pixels,copied));
+    for(uint32_t row=0;row<1080;++row) {
+      assert(copied[row*wide.stride]==0x5a);
+      assert(copied[row*wide.stride+width-1]==0x5a);
+      if(width<wide.stride)assert(copied[row*wide.stride+width]==0);
+    }
+    wide.width=3841;
+    assert(!pen::MppCpuLayoutValid(wide));
+  }
   struct Trace { std::vector<uint64_t> flags; bool fail_end = true; } trace;
-  WPE::DRM::DMABufCPUAccess access([](int fd, uint64_t flags, void* opaque) {
+  Pen::DRM::DMABufCPUAccess access([](int fd, uint64_t flags, void* opaque) {
     assert(fd == 3); auto& value = *static_cast<Trace*>(opaque); value.flags.push_back(flags);
     return value.fail_end && (flags & DMA_BUF_SYNC_END) ? EIO : 0;
   }, &trace);

@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-source = Path(os.environ.get('CHROMIUM_SOURCE', '/srv/wpe-build/research/chromium/chromium-150'))
+source = Path(os.environ.get('CHROMIUM_SOURCE', '/srv/chromium-build/research/chromium/chromium-150'))
 text = (source / 'media/gpu/v4l2/v4l2_vda_helpers.cc').read_text()
 start = text.index('bool H264InputBufferFragmentSplitter::AdvanceFrameFragment(')
 end = text.index('\nvoid H264InputBufferFragmentSplitter::Reset()', start)
@@ -57,7 +57,7 @@ int main() {
   puts("production H264 splitter: truncated/valid/empty boundaries pass");
 }
 '''
-with tempfile.TemporaryDirectory(dir='/srv/wpe-build/chromium-pen/build', prefix='splitter-test-') as temp:
+with tempfile.TemporaryDirectory(dir='/srv/chromium-build/chromium-pen/build', prefix='splitter-test-') as temp:
     path = Path(temp)
     (path / 'test.cc').write_text(prefix + function + suffix)
     subprocess.run([os.environ.get('HOST_CXX', 'g++'), '-std=c++23', '-O1', '-g',

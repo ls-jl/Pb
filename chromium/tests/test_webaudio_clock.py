@@ -36,7 +36,7 @@ def extract(source):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--source-root', type=Path, default=Path(os.environ.get('CHROMIUM_SOURCE', '/srv/wpe-build/research/chromium/chromium-150')))
+    parser.add_argument('--source-root', type=Path, default=Path(os.environ.get('CHROMIUM_SOURCE', '/srv/chromium-build/research/chromium/chromium-150')))
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()
     if not args.source_root.is_dir():

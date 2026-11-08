@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from launch_archive_fixture import seal_launch_fixture
 
 project=Path(__file__).resolve().parents[2]
 with tempfile.TemporaryDirectory() as temporary:
@@ -16,6 +17,7 @@ with tempfile.TemporaryDirectory() as temporary:
         'archive_sha256':hashlib.sha256(archive.read_bytes()).hexdigest(),
         'gpu_mode':'off','diagnostic_capture':True,'touch_trial':True,'diagnostics':True,
         'test_url':'http://192.168.100.110:49153/data-seat.html?marker=base'}))
+    seal_launch_fixture(archive,json.loads((root/'package-receipt.json').read_text()))
     adb=root/'adb'
     adb.write_text('''#!/usr/bin/python3
 import atexit,json,os,sys
@@ -205,7 +207,7 @@ else:raise SystemExit('Unexpected non-read-only operation: '+command)
     assert result.returncode!=0 and 'preserve existing data' in result.stderr,result.stderr
     observed=[json.loads(line) for line in commands.read_text().splitlines()]
     assert not any(any(operation in command[-1] for operation in ('install ','start ','rm ','kill ','mkdir ','push')) for command in observed),observed
-    storage_receipt.update(import_wpe_data=False,test_url='http://192.168.100.110:49153/data-seat.html?marker=writea')
+    storage_receipt.update(test_url='http://192.168.100.110:49153/data-seat.html?marker=writea')
     (root/'package-receipt.json').write_text(json.dumps(storage_receipt))
     result=subprocess.run([sys.executable,str(project/'chromium/tests/miniapp_session_trial.py'),
         '--serial','fixture','--archive',str(archive),'--output',str(root/'storage-output'),
@@ -216,7 +218,7 @@ else:raise SystemExit('Unexpected non-read-only operation: '+command)
     observed=[json.loads(line) for line in commands.read_text().splitlines()]
     assert not any(any(operation in command[-1] for operation in ('install ','start ','rm ','kill ','mkdir ')) for command in observed),observed
     receipt=json.loads((root/'package-receipt.json').read_text())
-    receipt['import_wpe_data']=False;receipt['test_url']='http://192.168.100.110:49153/settings-seat.html'
+    receipt['test_url']='http://192.168.100.110:49153/settings-seat.html'
     (root/'package-receipt.json').write_text(json.dumps(receipt))
     result=subprocess.run([sys.executable,str(project/'chromium/tests/miniapp_session_trial.py'),
         '--serial','fixture','--archive',str(archive),'--output',str(root/'settings-output'),
@@ -330,11 +332,11 @@ else:raise SystemExit('Unexpected non-read-only operation: '+command)
     assert result.returncode!=0 and 'preserve existing data' in result.stderr,result.stderr
     observed=[json.loads(line) for line in commands.read_text().splitlines()]
     assert not any(any(operation in command[-1] for operation in ('install ','start ','rm ','kill ','mkdir ','insmod ','rmmod ')) for command in observed),observed
-    receipt=json.loads((root/'package-receipt.json').read_text());receipt['gpu_mode']='off';receipt['import_wpe_data']=True
+    receipt=json.loads((root/'package-receipt.json').read_text());receipt['gpu_mode']='off'
     receipt['gpu_startup_override']='off'
     for gpu in (False,True):
         for backend in ('direct','legacy'):
-            media_receipt=dict(receipt,import_wpe_data=False,gpu_mode='auto' if gpu else 'off',
+            media_receipt=dict(receipt,gpu_mode='auto' if gpu else 'off',
                 test_url='http://192.168.100.110:49153/rotation-seat.html',
                 mpp_backend=backend,mpp_cpu_output=True,mpp_cpu_cacheable=True,
                 distribution_variant='gpu-private' if gpu else 'cpu-clean')
@@ -352,27 +354,24 @@ else:raise SystemExit('Unexpected non-read-only operation: '+command)
             assert not any(any(operation in command[-1] for operation in ('install ','start ','rm ','kill ','mkdir ','push','insmod ','rmmod ')) for command in observed),observed
     receipt['test_url']='http://192.168.100.110:49153/data-seat.html?marker=base'
     (root/'package-receipt.json').write_text(json.dumps(receipt))
+    commands.write_text('')
     result=subprocess.run([sys.executable,str(project/'chromium/tests/miniapp_session_trial.py'),
         '--serial','fixture','--archive',str(archive),'--output',str(root/'migration-output'),
         '--migration-actions','--touch-actions','--rounds','2','--require-orderly-stop','--media-fixture-directory',str(root)],
         text=True,capture_output=True,timeout=10,
         env=dict(os.environ,PATH=str(root)+os.pathsep+os.environ['PATH'],PREFLIGHT_COMMANDS=str(commands)))
+    assert result.returncode==2 and 'unrecognized arguments: --migration-actions' in result.stderr,result.stderr
+    observed=[json.loads(line) for line in commands.read_text().splitlines()]
+    assert not observed,'Removed migration trial reached device access'
+    chrome_receipt=dict(receipt,gpu_mode='off',test_url='http://192.168.100.110:49153/rotation-seat.html')
+    (root/'package-receipt.json').write_text(json.dumps(chrome_receipt));commands.write_text('')
+    result=subprocess.run([sys.executable,str(project/'chromium/tests/miniapp_rotation_trial.py'),
+        '--serial','fixture','--archive',str(archive),'--output',str(root/'portrait-chrome'),
+        '--chrome-actions','--fixture-directory',str(root)],text=True,capture_output=True,timeout=10,
+        env=dict(os.environ,PATH=str(root)+os.pathsep+os.environ['PATH'],PREFLIGHT_COMMANDS=str(commands)))
     assert result.returncode!=0 and 'preserve existing data' in result.stderr,result.stderr
     observed=[json.loads(line) for line in commands.read_text().splitlines()]
-    assert not any(any(operation in command[-1] for operation in ('install ','start ','rm ','kill ','mkdir ')) for command in observed),observed
-    for imported in (False,True):
-        chrome_receipt=dict(receipt,import_wpe_data=imported,gpu_mode='off',test_url='http://192.168.100.110:49153/rotation-seat.html')
-        (root/'package-receipt.json').write_text(json.dumps(chrome_receipt));commands.write_text('')
-        result=subprocess.run([sys.executable,str(project/'chromium/tests/miniapp_rotation_trial.py'),
-            '--serial','fixture','--archive',str(archive),'--output',str(root/('portrait-chrome-'+str(imported))),
-            '--chrome-actions','--fixture-directory',str(root)],text=True,capture_output=True,timeout=10,
-            env=dict(os.environ,PATH=str(root)+os.pathsep+os.environ['PATH'],PREFLIGHT_COMMANDS=str(commands)))
-        assert result.returncode!=0
-        observed=[json.loads(line) for line in commands.read_text().splitlines()]
-        if imported:assert not observed
-        else:assert 'preserve existing data' in result.stderr,result.stderr
-        assert not any(any(op in command[-1] for op in ('install ','start ','rm ','kill ','mkdir ','push','insmod ','rmmod ')) for command in observed)
-    chrome_receipt.update(import_wpe_data=False)
+    assert not any(any(op in command[-1] for op in ('install ','start ','rm ','kill ','mkdir ','push','insmod ','rmmod ')) for command in observed)
     commands.write_text('')
     result=subprocess.run([sys.executable,str(project/'chromium/tests/miniapp_rotation_trial.py'),
         '--serial','fixture','--archive',str(archive),'--output',str(root/'invalid-gpu-raster-trace'),
@@ -404,21 +403,21 @@ else:raise SystemExit('Unexpected non-read-only operation: '+command)
     assert result.returncode!=0 and 'unoccupied app/data path' in result.stderr,result.stderr
     observed=[json.loads(line) for line in commands.read_text().splitlines()]
     assert not any(any(op in command[-1] for op in ('install ','start ','rm ','kill ','mkdir ','push')) for command in observed)
-    for imported,seconds in ((False,20),(True,20),(False,60)):
-        performance_receipt=dict(chrome_receipt,import_wpe_data=imported,
+    for seconds in (20,60):
+        performance_receipt=dict(chrome_receipt,
             test_url='http://192.168.100.110:49153/rotation-seat.html?performance=1&duration=20000&heavy=1')
         (root/'package-receipt.json').write_text(json.dumps(performance_receipt));commands.write_text('')
         result=subprocess.run([sys.executable,str(project/'chromium/tests/miniapp_rotation_trial.py'),
-            '--serial','fixture','--archive',str(archive),'--output',str(root/('dense-'+str(imported)+str(seconds))),
+            '--serial','fixture','--archive',str(archive),'--output',str(root/('dense-'+str(seconds))),
             '--performance-actions','--performance-heavy','--performance-duration',str(seconds),
             '--fixture-directory',str(root)],text=True,capture_output=True,timeout=10,
             env=dict(os.environ,PATH=str(root)+os.pathsep+os.environ['PATH'],PREFLIGHT_COMMANDS=str(commands)))
         assert result.returncode!=0
         observed=[json.loads(line) for line in commands.read_text().splitlines()]
-        if imported or seconds!=20:assert not observed
+        if seconds!=20:assert not observed
         else:assert 'preserve existing data' in result.stderr,result.stderr
         assert not any(any(op in command[-1] for op in ('install ','start ','rm ','kill ','mkdir ','push','insmod ','rmmod ')) for command in observed)
-    receipt.update(gpu_mode='off',import_wpe_data=False,keyboard_backend='global',
+    receipt.update(gpu_mode='off',keyboard_backend='global',
         test_url='http://192.168.100.110:49153/rotation-seat.html?ime=1')
     (root/'package-receipt.json').write_text(json.dumps(receipt));commands.write_text('')
     result=subprocess.run([sys.executable,str(project/'chromium/tests/miniapp_rotation_trial.py'),
@@ -717,7 +716,7 @@ else:raise SystemExit('Unexpected non-read-only operation: '+command)
         text=True,capture_output=True,timeout=10,
         env=dict(os.environ,PATH=str(root)+os.pathsep+os.environ['PATH'],PREFLIGHT_COMMANDS=str(commands)))
     assert result.returncode!=0 and not commands.read_text(),result.stderr
-    receipt.update(gpu_mode='off',keyboard_backend='global',import_wpe_data=False,
+    receipt.update(gpu_mode='off',keyboard_backend='global',
         test_url='http://192.168.100.110:49153/dialog-seat.html?leave=1')
     (root/'package-receipt.json').write_text(json.dumps(receipt));commands.write_text('')
     result=subprocess.run([sys.executable,str(project/'chromium/tests/miniapp_session_trial.py'),
@@ -737,7 +736,7 @@ else:raise SystemExit('Unexpected non-read-only operation: '+command)
         env=dict(os.environ,PATH=str(root)+os.pathsep+os.environ['PATH'],PREFLIGHT_COMMANDS=str(commands)))
     assert result.returncode!=0 and not commands.read_text(),result.stderr
     for gpu,valid in ((False,True),(True,True),(False,False)):
-        receipt.update(gpu_mode='auto' if gpu else 'off',keyboard_backend='global',import_wpe_data=False,
+        receipt.update(gpu_mode='auto' if gpu else 'off',keyboard_backend='global',
             test_url='http://192.168.100.110:49153/rotation-seat.html?performance=1&duration=10000&heavy=1&physical=1'+('&gpu=1' if gpu else ''))
         (root/'package-receipt.json').write_text(json.dumps(receipt));commands.write_text('')
         result=subprocess.run([sys.executable,str(project/'chromium/tests/miniapp_rotation_trial.py'),

@@ -1,0 +1,37 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Native edge touch regression</title>
+<style>
+html,body{margin:0;width:100%;height:100%;background:#e8eef5;touch-action:none;overflow:hidden}
+button{position:fixed;width:98px;height:34px;border:0;border-radius:6px;background:#2165c7;color:white;font:16px sans-serif;touch-action:none}
+#center{left:calc(50% - 49px);top:calc(50% - 17px)}
+#edge{right:10px;bottom:3px;background:#147447}
+</style>
+<button id="center">CENTER</button><button id="edge">EDGE</button>
+<script>
+'use strict';
+const result=window.edgeTouchResult={events:[],clicks:[],releases:[],fullscreenError:false};
+let press=null;
+const retain=(list,value)=>{list.push(value);if(list.length>64)list.shift()};
+for(const button of document.querySelectorAll('button'))button.onclick=event=>{
+ retain(result.clicks,{id:button.id,trusted:event.isTrusted,at:performance.now()});
+ if(button.id==='center'&&!document.fullscreenElement)
+  document.documentElement.requestFullscreen().catch(()=>{result.fullscreenError=true});
+};
+for(const type of ['touchstart','touchmove','touchend','touchcancel'])
+ document.addEventListener(type,event=>{
+  const touch=event.changedTouches[0];if(!touch)return;
+  retain(result.events,{type,trusted:event.isTrusted,id:touch.identifier,x:touch.clientX,y:touch.clientY,
+                       timestamp:event.timeStamp,received:performance.now()});
+  if(type==='touchstart')press={at:performance.now(),timestamp:event.timeStamp,painted:false};
+  if(type==='touchend'&&press){
+   const button=document.elementFromPoint(touch.clientX,touch.clientY)?.closest('button');
+   retain(result.releases,{id:button?.id,painted:press.painted,dwell:performance.now()-press.at,
+                          wireDuration:event.timeStamp-press.timestamp});press=null;
+  }
+  if(type==='touchcancel')press=null;
+ },{passive:true,capture:true});
+function frame(){if(press)press.painted=true;requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+</script>

@@ -248,7 +248,7 @@ class BrowserBinding {
 inline std::vector<std::string> BrowserProbeEnvironment(const std::string& root,const std::string& work) {
   return {"PATH=/usr/bin:/bin","LANG=C","HOME="+work,
     "LD_LIBRARY_PATH="+root+"/gpu/mali/lib:"+root+"/lib",
-    "LD_PRELOAD="+root+"/gpu/mali/lib/libwpe-mali-gbm-compat.so"};
+    "LD_PRELOAD="+root+"/gpu/mali/lib/libpen-mali-gbm-compat.so"};
 }
 class BrowserOperation {
  public:

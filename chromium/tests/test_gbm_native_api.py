@@ -1,0 +1,36 @@
+"""Execute the real shim through the dynamic loader; vendor calls are fixtures."""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+PROJECT=Path(__file__).resolve().parents[2]
+FIXTURE=Path(__file__).with_name('gbm_native_api_fixture.c')
+
+
+class NativeGBMTests(unittest.TestCase):
+    def test_native_preference_legacy_fallback_failures_and_parallel_resolution(self):
+        for sanitized in (False,True):
+            with self.subTest(sanitized=sanitized),tempfile.TemporaryDirectory(prefix='pen-gbm-native-') as directory:
+                root=Path(directory)
+                common=['cc','-std=c11','-O1','-g','-Wall','-Wextra','-Werror']
+                if sanitized:common+=['-fsanitize=address,undefined','-fno-omit-frame-pointer']
+                subprocess.run([*common,'-shared','-fPIC',str(PROJECT/'chromium/gpu/mali-gbm-compat.c'),
+                    '-ldl','-lpthread','-o',str(root/'libshim.so')],check=True,timeout=30)
+                subprocess.run([*common,'-shared','-fPIC','-DFAKE_GBM_FOREIGN',str(FIXTURE),
+                    '-o',str(root/'libforeign.so')],check=True,timeout=30)
+                for variant in range(4):
+                    subprocess.run([*common,'-shared','-fPIC',f'-DFAKE_GBM_VENDOR={variant}',str(FIXTURE),
+                        '-Wl,-soname,libmali.so.1','-o',str(root/'libmali.so.1')],check=True,timeout=30)
+                    subprocess.run([*common,'-fno-pie','-no-pie',str(FIXTURE),'-L'+str(root),
+                        '-Wl,-rpath,$ORIGIN','-Wl,--no-as-needed','-lshim','-lforeign',
+                        '-l:libmali.so.1','-lpthread','-o',str(root/'test')],check=True,timeout=30)
+                    environment={key:value for key,value in os.environ.items() if key not in ('LD_PRELOAD','LD_LIBRARY_PATH','LD_AUDIT')}
+                    environment.update(ASAN_OPTIONS='detect_leaks=1:halt_on_error=1',UBSAN_OPTIONS='halt_on_error=1')
+                    result=subprocess.run([str(root/'test'),str(variant)],env=environment,
+                        capture_output=True,text=True,timeout=10)
+                    self.assertEqual(result.returncode,0,result.stderr)
+
+
+if __name__=='__main__':unittest.main()

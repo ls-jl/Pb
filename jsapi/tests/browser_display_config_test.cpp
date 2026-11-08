@@ -7,6 +7,7 @@
 #include <string>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <vector>
 
 int main()
 {
@@ -46,4 +47,41 @@ int main()
     assert(unlink((root + "/.target/bl_power").c_str()) == 0);
     assert(rmdir((root + "/.target").c_str()) == 0);
     assert(rmdir(root.c_str()) == 0);
+
+    char drmPattern[] = "/tmp/browser-drm-mode-XXXXXX";
+    const char* drmDirectory = mkdtemp(drmPattern);
+    assert(drmDirectory);
+    const std::string drmRoot(drmDirectory);
+    const auto put = [](const std::string& path, const std::string& contents) {
+        std::ofstream stream(path, std::ios::binary);
+        stream << contents;
+        assert(stream.good());
+    };
+    const auto mode = [&]() {
+        return browser::display::currentDrmModeSpec(drmRoot, drmRoot + "/state");
+    };
+    assert(mode().empty());
+    // Exercise both the preferred connector list and the directory fallback.
+    for (const std::string name : {"card0-DSI-1", "card1-DP-2"}) {
+        const std::string base = drmRoot + "/" + name;
+        assert(mkdir(base.c_str(), 0700) == 0);
+        put(base + "/modes", "960x266\n800x600\n");
+        assert(mode().empty());  // Missing status is not connection evidence.
+        for (const std::string& status : std::vector<std::string>{"disconnected\n", "unknown\n", "", "not connected\n",
+                 "connected extra\n", "connected\nunknown\n", "CONNECTED\n", std::string("connected\0", 10)}) {
+            put(base + "/status", status);
+            assert(mode().empty());
+        }
+        for (const std::string status : {"connected", "connected\n"}) {
+            put(base + "/status", status);
+            assert(mode() == "960x266");
+        }
+        assert(unlink((base + "/modes").c_str()) == 0);
+        assert(unlink((base + "/status").c_str()) == 0);
+        assert(rmdir(base.c_str()) == 0);
+    }
+    put(drmRoot + "/state", "crtc[0]\n mode: \"266x960\"\n");
+    assert(mode() == "266x960");
+    assert(unlink((drmRoot + "/state").c_str()) == 0);
+    assert(rmdir(drmRoot.c_str()) == 0);
 }

@@ -78,7 +78,7 @@ def probe_payload(runtime):
     files = {row['path']: row['sha256'] for row in rows}
     if len(files) != len(rows):
         raise ValueError('Ambiguous runtime file records')
-    names = {'libexec/wpe-gpu-probe', 'lib/libdrm.so.2', 'lib/libgcc_s.so.1'}
+    names = {'libexec/pen-gpu-probe', 'lib/libdrm.so.2', 'lib/libgcc_s.so.1'}
     names.update(license_record['files'])
     if 'gpu/mali/lib/libmali.so.1' not in names:
         raise ValueError('Missing Mali library')
@@ -99,10 +99,11 @@ def probe_payload(runtime):
 
 def browser_configuration(archive, fixtures, capture):
     import zipfile
-    from miniapp_rotation_trial import verify_capture_tool
+    from miniapp_rotation_trial import verify_capture_tool, verify_launch_archive
     receipt = json.loads((archive.parent/'package-receipt.json').read_text())
+    verify_launch_archive(archive,receipt)
     if (sha(archive) != receipt.get('archive_sha256') or receipt.get('appid') != '8001779591038450' or
-            receipt.get('gpu_mode') != 'auto' or receipt.get('import_wpe_data') is not False or
+            receipt.get('gpu_mode') != 'auto' or
             not all(receipt.get(k) is True for k in ('diagnostics', 'diagnostic_capture', 'touch_trial')) or
             receipt.get('diagnostic_timeout_seconds') != 600 or
             receipt.get('test_url') != 'http://127.0.0.1:49153/rotation-seat.html?gpu=1'):
@@ -291,11 +292,11 @@ class Trial:
                            check=True, capture_output=True, text=True, timeout=90)
             if self.sh('sha256sum '+shlex.quote(destination)).split()[0] != digest:
                 raise RuntimeError('Transferred userspace payload changed')
-            self.sh('chmod '+('700' if name == 'libexec/wpe-gpu-probe' else '600')+' '+shlex.quote(destination))
+            self.sh('chmod '+('700' if name == 'libexec/pen-gpu-probe' else '600')+' '+shlex.quote(destination))
         command = ('env -i PATH=/usr/bin:/bin LANG=C HOME='+root+' TMPDIR='+root+
                    ' LD_LIBRARY_PATH='+root+'/gpu/mali/lib:'+root+'/lib'+
-                   ' LD_PRELOAD='+root+'/gpu/mali/lib/libwpe-mali-gbm-compat.so'+
-                   ' /bin/timeout -k 2s 20s '+root+'/libexec/wpe-gpu-probe /dev/dri/card0')
+                   ' LD_PRELOAD='+root+'/gpu/mali/lib/libpen-mali-gbm-compat.so'+
+                   ' /bin/timeout -k 2s 20s '+root+'/libexec/pen-gpu-probe /dev/dri/card0')
         code = self.operation(command, timeout=30)
         job = self.report['jobs'][-1]
         self.report['userspace_probe'] = dict(code=code, output=job['output'])

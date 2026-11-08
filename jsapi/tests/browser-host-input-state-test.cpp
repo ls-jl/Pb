@@ -97,5 +97,27 @@ int main()
     jobs[0](); jobs.clear();
     assert(reads == before);
     assert(posts > reads);
+    // A blocked UI queue may retain cancelled Entry objects, but must not
+    // retain the subscriber's page/looper until that queue eventually drains.
+    for (int phase = 0; phase < 3; ++phase) {
+        std::vector<std::function<void()>> delayed;
+        Observer retained([&](std::function<void()> job) { delayed.push_back(job); return true; },
+                          read, [&] { return now; });
+        auto owner = std::make_shared<int>(1);
+        std::weak_ptr<int> weak = owner;
+        retained.sample(a, "retained", "app", [owner](const browser::hostinput::Observation&) {},
+            [owner, &delayed](std::function<void()> job) { delayed.push_back(job); return true; });
+        owner.reset();
+        if (phase == 1) {
+            auto job = std::move(delayed.front()); delayed.clear(); job();
+        }
+        if (phase == 2) retained.sample(b, "replacement", "app");
+        else retained.cancelSession(a);
+        assert(weak.expired());
+        before = reads;
+        // Only the replacement may read. All old replies remain no-ops.
+        for (auto& job : delayed) job();
+        assert(reads == before + (phase == 2 ? 1 : 0));
+    }
     std::cout << "Host input observer: bounded posts, replacement, teardown, rejection, unknown ABI and stale snapshots passed\n";
 }

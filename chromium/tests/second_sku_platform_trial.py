@@ -18,7 +18,7 @@ from urllib.parse import parse_qs, urlparse
 import zipfile
 
 from cdp_client import Client, get_json
-from miniapp_rotation_trial import COLORS, acquire_capture, raw_point, scanout_point, read_crash_counter, verify_capture_tool
+from miniapp_rotation_trial import COLORS, acquire_capture, raw_point, scanout_point, read_crash_counter, verify_capture_tool, verify_launch_archive
 from native_media_checks import start_fixture_server
 from native_session_readiness import presented_identity, scoped_identity
 from native_app_registry import fresh_test_home
@@ -158,16 +158,17 @@ def main():
     pkg = '/userdisk/secondary/miniapp/data/mini_app/pkg/' + app
     work, runtime = pkg + '/data/browser/chromium', pkg + '/a/assets/browser-runtime'
     receipt = json.loads((args.archive.parent / 'package-receipt.json').read_text())
+    verify_launch_archive(args.archive,receipt)
     assert receipt.get('keyboard_confirm_flush','baseline')=='baseline' or args.profile_direct_word_actions, \
         'Experimental public blur is only admitted in the direct-word probe'
     assert hashlib.sha256(args.archive.read_bytes()).hexdigest() == receipt['archive_sha256']
-    capture_tool=args.capture_tool or Path('/srv/wpe-build/chromium-pen/platform-stage/pen-drm-capture')
+    capture_tool=args.capture_tool or Path('/srv/chromium-build/chromium-pen/platform-stage/pen-drm-capture')
     capture_evidence=verify_capture_tool(args.archive,receipt,capture_tool) if args.capture_tool else None
     assert receipt['gpu_mode'] == ('auto' if args.gpu_actions else 'off')
     assert receipt['distribution_variant'] == ('gpu-private' if args.gpu_actions else 'cpu-clean')
     assert not args.gpu_actions or receipt.get('mpp_backend') == 'direct', 'Do not package the disputed decoder'
     assert receipt['touch_trial'] and receipt['diagnostics'] and receipt['diagnostic_capture']
-    assert receipt['keyboard_backend'] == 'auto' and not receipt['import_wpe_data']
+    assert receipt['keyboard_backend'] == 'auto'
     assert receipt['diagnostic_timeout_seconds'] == (600 if args.profile_actions or args.settings_actions or args.gpu_restart_actions or args.gpu_loss_actions else 120)
     url = urlparse(receipt['test_url'])
     loopback_scene=args.host_scene_checks and (url.scheme,url.hostname,url.port)==('http','127.0.0.1',49153)
@@ -1042,9 +1043,9 @@ def main():
         primary_source=Path(__file__).resolve().parents[2]/'tools/diagnostics/pen_primary_snapshot.c'
         primary_binary=args.output/'primary-snapshot'
         primary_hash=hashlib.sha256(primary_source.read_bytes()).hexdigest()
-        subprocess.run(['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/wpe-build/sdk/debian12-arm64',
+        subprocess.run(['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/chromium-build/sdk/debian12-arm64',
             '-fuse-ld=lld-18','-O2','-std=c11','-Wall','-Wextra','-Werror',
-            '-I/srv/wpe-build/sdk/debian12-arm64/usr/include/libdrm',str(primary_source),'-ldrm',
+            '-I/srv/chromium-build/sdk/debian12-arm64/usr/include/libdrm',str(primary_source),'-ldrm',
             '-o',str(primary_binary)],check=True,timeout=60)
         assert hashlib.sha256(primary_source.read_bytes()).hexdigest()==primary_hash
         subprocess.run(['node',str(Path(__file__).resolve().parents[2]/'scripts/verify_elf_abi.mjs'),str(primary_binary)],check=True,timeout=30)
@@ -1057,7 +1058,7 @@ def main():
         if args.gpu_loss_actions:
             project=Path(__file__).resolve().parents[2]
             source=project/'tools/diagnostics/pen_renderer_watch.c';binary=args.output/'renderer-watch'
-            subprocess.run(['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/wpe-build/sdk/debian12-arm64',
+            subprocess.run(['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/chromium-build/sdk/debian12-arm64',
                 '-fuse-ld=lld-18','-O2','-std=c11','-Wall','-Wextra','-Werror','-I'+str(project/'chromium/shared'),
                 str(source),'-o',str(binary)],check=True,timeout=60)
             subprocess.run(['node',str(project/'scripts/verify_elf_abi.mjs'),str(binary)],check=True,timeout=30)
@@ -1069,7 +1070,7 @@ def main():
         if args.wake_display:
             source=Path(__file__).resolve().parents[2]/'tools/diagnostics/evdev_wake_key.c'
             binary=args.output/'wake'
-            subprocess.run(['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/wpe-build/sdk/debian12-arm64',
+            subprocess.run(['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/chromium-build/sdk/debian12-arm64',
                 '-fuse-ld=lld-18','-O2','-std=c11','-Wall','-Wextra','-Werror',str(source),'-o',str(binary)],check=True,timeout=60)
             subprocess.run(['node',str(Path(__file__).resolve().parents[2]/'scripts/verify_elf_abi.mjs'),str(binary)],check=True,timeout=30)
             digest=hashlib.sha256(binary.read_bytes()).hexdigest()

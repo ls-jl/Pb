@@ -32,7 +32,7 @@ def package(args=None, **changes):
         if getattr(args, flag, False):
             query.append((key, '1'))
     fields = dict(appid='8001779591038450', gpu_mode='auto', distribution_variant='gpu-private',
-        touch_trial=True, diagnostic_capture=True, diagnostics=True, import_wpe_data=False,
+        touch_trial=True, diagnostic_capture=True, diagnostics=True,
         gpu_startup_override='', diagnostic_timeout_seconds=1800 if args.performance_rounds == 15 else 600,
         test_url=FIXTURE + '?' + urlencode(query))
     return {**fields, **changes}
@@ -160,11 +160,10 @@ class ScopeTests(unittest.TestCase):
 
 
 class PackageTests(unittest.TestCase):
-    def test_identity_modes_required_true_flags_and_no_import_or_override(self):
+    def test_identity_modes_required_true_flags_and_no_override(self):
         changes = [dict(appid='8001779591038449'), dict(appid=8001779591038450),
             dict(gpu_mode='off'), dict(gpu_mode='required'), dict(gpu_mode='unknown'),
-            dict(distribution_variant='cpu-clean'), dict(import_wpe_data=True),
-            dict(import_wpe_data='false'), dict(gpu_startup_override='off'),
+            dict(distribution_variant='cpu-clean'), dict(gpu_startup_override='off'),
             dict(gpu_startup_override='required'), dict(gpu_startup_override=None)]
         for key in ('touch_trial', 'diagnostics', 'diagnostic_capture'):
             changes.extend({key: value} for value in (False, None, 1, 'true'))

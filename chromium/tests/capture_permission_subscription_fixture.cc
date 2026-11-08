@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
-// Actual delegate methods/grant; Content frames, controller, task runner and IPC mocked.
+// Actual delegate header/methods/grant; Content, task runner and IPC mocked.
 #include <cassert>
+#include <algorithm>
+#include <cstdint>
 #include <deque>
 #include <functional>
 #include <map>
@@ -8,6 +10,9 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
+#include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 #include "pen_capture_grant.h"
@@ -16,8 +21,9 @@ static std::ostringstream logging;
 #define LOG(level) logging
 namespace base {
 template<class T> struct WeakPtr {
-  T* ptr; std::weak_ptr<int> life;
+  T* ptr=nullptr; std::weak_ptr<int> life;
   T* get() const { return life.expired()?nullptr:ptr; }
+  operator T*() const { return get(); }
   explicit operator bool() const { return get()!=nullptr; }
   T* operator->() const { assert(get());return get(); }
 };
@@ -31,32 +37,88 @@ template<class R,class... Args> class Callback<R(Args...)> {
   Callback()=default;
   template<class F> Callback(F f):function_(std::move(f)) {}
   explicit operator bool() const { return bool(function_); }
-  R Run(Args... args) const { return function_(args...); }
+  R Run(Args... args) const { auto function=function_;return function(std::forward<Args>(args)...); }
  private: std::function<R(Args...)> function_;
 };
-template<class T> using OnceCallback=Callback<T>;
+template<class Signature> class OnceCallback;
+template<class R,class... Args> class OnceCallback<R(Args...)> {
+  struct Function {
+    virtual ~Function()=default;
+    virtual R Run(Args...)=0;
+  };
+  template<class F> struct Bound final : Function {
+    F function;
+    explicit Bound(F f):function(std::move(f)) {}
+    R Run(Args... args) override { return function(std::forward<Args>(args)...); }
+  };
+ public:
+  OnceCallback()=default;
+  OnceCallback(OnceCallback&&)=default;
+  OnceCallback& operator=(OnceCallback&&)=default;
+  template<class F> requires (!std::is_same_v<std::decay_t<F>,OnceCallback>)
+  OnceCallback(F f):function_(std::make_unique<Bound<F>>(std::move(f))) {}
+  explicit operator bool() const { return bool(function_); }
+  R Run(Args... args) {
+    assert(function_);
+    auto function=std::move(function_);
+    return function->Run(std::forward<Args>(args)...);
+  }
+ private: std::unique_ptr<Function> function_;
+};
 template<class T> using RepeatingCallback=Callback<T>;
-static std::deque<std::function<void()>> tasks;
-template<class T> auto BindOnce(void(T::*method)(),WeakPtr<T> owner) {
-  return [method,owner] { if(owner)(owner.get()->*method)(); };
+using RepeatingClosure=RepeatingCallback<void()>;
+using OnceClosure=OnceCallback<void()>;
+static std::deque<OnceClosure> tasks;
+template<class Method,class T,class... Args>
+auto BindOnce(Method method,WeakPtr<T> owner,Args&&... args) {
+  return [method,owner,bound=std::make_tuple(std::forward<Args>(args)...)](auto&&... rest) mutable {
+    if (!owner) return;
+    std::apply([&](auto&... values) {
+      (owner.get()->*method)(std::move(values)...,std::forward<decltype(rest)>(rest)...);
+    },bound);
+  };
 }
 struct SingleThreadTaskRunner {
   static SingleThreadTaskRunner* GetCurrentDefault() { static SingleThreadTaskRunner runner;return &runner; }
   template<class F> void PostTask(int,F f) { tasks.emplace_back(std::move(f)); }
 };
-static void Drain() { unsigned limit=0;while(!tasks.empty()){assert(++limit<30);auto f=std::move(tasks.front());tasks.pop_front();f();} }
+static void Drain() { unsigned limit=0;while(!tasks.empty()){assert(++limit<1000);auto f=std::move(tasks.front());tasks.pop_front();f.Run();} }
 }
-struct GURL { std::string value; };
+struct GURL { std::string value;bool is_empty() const { return value.empty(); } };
 namespace url {
 struct Origin {
   std::string value;
   static Origin Create(const GURL& url) { return {url.value}; }
   bool operator==(const Origin&) const=default;
+  bool opaque() const { return value.empty(); }
+  GURL GetURL() const { return {value}; }
 };
 }
+namespace network {
+namespace mojom { enum class PermissionsPolicyFeature { kMicrophone,kCamera }; }
+static bool IsOriginPotentiallyTrustworthy(const url::Origin& origin) {
+  return origin.value.starts_with("https://") || origin.value.starts_with("http://localhost");
+}
+static bool IsUrlPotentiallyTrustworthy(const GURL& url) {
+  return IsOriginPotentiallyTrustworthy(url::Origin::Create(url));
+}
+}
+namespace blink { enum class PermissionType { AUDIO_CAPTURE,VIDEO_CAPTURE }; }
 namespace blink::mojom {
 enum class PermissionStatus { ASK,GRANTED,DENIED };
-struct PermissionDescriptor { unsigned mask; };
+enum class PermissionName { AUDIO_CAPTURE,VIDEO_CAPTURE,OTHER };
+struct CameraDevice { bool panTiltZoom=false; };
+struct PermissionDescriptorExtension {
+  bool camera=true;CameraDevice device;
+  bool is_camera_device() const { return camera; }
+  const CameraDevice* get_camera_device() const { return &device; }
+};
+struct PermissionDescriptor {
+  PermissionName name;
+  std::shared_ptr<PermissionDescriptorExtension> extension;
+  explicit PermissionDescriptor(unsigned mask):name(mask==1?PermissionName::AUDIO_CAPTURE:
+      mask==2?PermissionName::VIDEO_CAPTURE:PermissionName::OTHER) {}
+};
 using PermissionDescriptorPtr=std::shared_ptr<PermissionDescriptor>;
 }
 using Status=blink::mojom::PermissionStatus;
@@ -76,6 +138,12 @@ struct PermissionResultSubscription {
   std::optional<PermissionResult> permission_result;
 };
 class RenderFrameHost;
+class RenderProcessHost;
+struct PermissionRequestDescription {
+  std::vector<blink::mojom::PermissionDescriptorPtr> permissions;
+  GURL requesting_origin;
+  bool user_gesture=false;
+};
 struct PermissionController {
   using SubscriptionId=int;
   struct SubscriptionsMap {
@@ -97,59 +165,70 @@ struct PermissionController {
   Status GetCombinedPermissionAndDeviceStatus(const blink::mojom::PermissionDescriptorPtr&,RenderFrameHost*);
 };
 struct BrowserContext { PermissionController controller;PermissionController* GetPermissionController(){return &controller;} };
+struct WeakDocumentPtr;
+enum class Visibility { VISIBLE,HIDDEN };
+struct WebContents {
+  RenderFrameHost* main=nullptr;Visibility visibility=Visibility::VISIBLE;
+  static WebContents* FromRenderFrameHost(RenderFrameHost*);
+  Visibility GetVisibility() const { return visibility; }
+  RenderFrameHost* GetPrimaryMainFrame() const { return main; }
+};
 class RenderFrameHost {
  public:
-  RenderFrameHost(int id,BrowserContext* ctx):id(id),context(ctx) { frames[id]=this; }
+  RenderFrameHost(int id,BrowserContext* ctx):id(id),context(ctx) { frames[id]=this;contents.main=this; }
   ~RenderFrameHost(){frames.erase(id);}
   static RenderFrameHost* FromID(int process,int id) { auto it=frames.find(id);return process==1&&it!=frames.end()?it->second:nullptr; }
   BrowserContext* GetBrowserContext(){return context;}
   url::Origin GetLastCommittedOrigin() const { return origin; }
+  bool IsActive() const { return eligible; }
+  bool IsRenderFrameLive() const { return live; }
+  bool IsFeatureEnabled(network::mojom::PermissionsPolicyFeature feature) const {
+    return feature==network::mojom::PermissionsPolicyFeature::kMicrophone?microphone:camera;
+  }
+  WeakDocumentPtr GetWeakDocumentPtr();
+  void Navigate(std::string next="https://owned.test") {
+    document=std::make_shared<int>(1);origin={std::move(next)};lease={};has_grant=false;
+  }
   template<class F> void ForEachRenderFrameHost(F f) { f(this);for(auto* child:children)child->ForEachRenderFrameHost(f); }
   static inline std::map<int,RenderFrameHost*> frames;
-  int id;BrowserContext* context;bool eligible=true;
+  int id;BrowserContext* context;bool eligible=true,live=true,has_contents=true;
+  bool microphone=true,camera=true;
+  bool has_grant=false;
+  WebContents contents;
   url::Origin origin{"https://owned.test"};
   std::vector<RenderFrameHost*> children;
-  pen::CaptureGrant grant;
+  pen::CaptureGrant lease;
   std::shared_ptr<int> document=std::make_shared<int>(1);
 };
 struct WeakDocumentPtr {
   base::WeakPtr<RenderFrameHost> owner;
-  RenderFrameHost* AsRenderFrameHostIfValid() { return owner.get(); }
+  RenderFrameHost* AsRenderFrameHostIfValid() const { return owner.get(); }
+};
+content::WeakDocumentPtr RenderFrameHost::GetWeakDocumentPtr() { return {{this,document}}; }
+WebContents* WebContents::FromRenderFrameHost(RenderFrameHost* frame) {
+  return frame&&frame->has_contents?&frame->contents:nullptr;
+}
+struct PermissionControllerDelegate {
+  virtual ~PermissionControllerDelegate()=default;
+  PermissionController::SubscriptionsMap* map_=nullptr;
+  auto* subscriptions() { return map_; }
 };
 }
 namespace pen {
-static unsigned Mask(const blink::mojom::PermissionDescriptorPtr& descriptor) { return descriptor?descriptor->mask:0; }
-static bool Eligible(content::RenderFrameHost* frame) { return frame&&frame->eligible; }
+PRODUCTION_HELPERS
 struct DocumentGrant {
-  static content::RenderFrameHost* GetForCurrentDocument(content::RenderFrameHost* frame) { return frame; }
-  static content::RenderFrameHost* GetOrCreateForCurrentDocument(content::RenderFrameHost* frame) { return frame; }
+  static content::RenderFrameHost* GetForCurrentDocument(content::RenderFrameHost* frame) {
+    return frame&&frame->has_grant?frame:nullptr;
+  }
+  static content::RenderFrameHost* GetOrCreateForCurrentDocument(content::RenderFrameHost* frame) {
+    assert(frame);frame->has_grant=true;return frame;
+  }
 };
-static std::vector<content::PermissionResult> Results(size_t count,Status status) { return std::vector<content::PermissionResult>(count,content::PermissionResult(status)); }
-class CapturePermissions {
- public:
-  CapturePermissions():weak_factory_{this} {}
-  base::WeakPtrFactory<CapturePermissions> weak_factory_;
-  base::RepeatingCallback<bool(bool)> admission_;
-  base::RepeatingCallback<void(content::RenderFrameHost*)> revoked_;
-  unsigned allowed_mask_=3;uint64_t epoch_=1;bool notifications_pending_=false;
-  content::PermissionController::SubscriptionsMap* map_=nullptr;
-  auto* subscriptions(){return map_;}
-  void RevokeAll();void RevokeDocument(content::RenderFrameHost*);
-  void Complete(content::WeakDocumentPtr,uint64_t,unsigned,size_t,base::OnceCallback<void(const std::vector<content::PermissionResult>&)>,bool);
-  content::PermissionResult GetPermissionResultForCurrentDocument(const blink::mojom::PermissionDescriptorPtr&,content::RenderFrameHost*,bool);
-  content::PermissionResult SubscriptionResult(const content::PermissionResultSubscription&);
-  void OnPermissionStatusChangeSubscriptionAdded(content::PermissionController::SubscriptionId);
-  void ScheduleNotifications();void NotifySubscriptions();void RefreshStatus();
-};
-PRODUCTION_REVOKE_ALL
-PRODUCTION_REVOKE_DOCUMENT
-PRODUCTION_COMPLETE
-PRODUCTION_CURRENT
-PRODUCTION_SUBSCRIPTION_RESULT
-PRODUCTION_ADDED
-PRODUCTION_SCHEDULE
-PRODUCTION_REFRESH
-PRODUCTION_NOTIFY
+PRODUCTION_RESULTS
+}
+PRODUCTION_HEADER
+namespace pen {
+PRODUCTION_METHODS
 }
 content::PermissionResult content::PermissionController::GetPermissionResultForCurrentDocument(
     const blink::mojom::PermissionDescriptorPtr& descriptor,RenderFrameHost* frame) {
@@ -160,6 +239,7 @@ Status content::PermissionController::GetCombinedPermissionAndDeviceStatus(
     const blink::mojom::PermissionDescriptorPtr& descriptor,RenderFrameHost* frame) {
   ++device_calls;return device_denied?Status::DENIED:GetPermissionResultForCurrentDocument(descriptor,frame).status;
 }
+#ifndef CAPTURE_REQUEST_FIXTURE
 struct Test {
   std::unique_ptr<pen::CapturePermissions> permission=std::make_unique<pen::CapturePermissions>();
   content::PermissionController::SubscriptionsMap subscriptions;
@@ -167,6 +247,7 @@ struct Test {
   content::RenderFrameHost frame{1,&context},child{2,&context},other{3,&context};
   std::vector<std::pair<int,Status>> events;
   Test() { context.controller.delegate=permission.get();permission->map_=&subscriptions;frame.children={&child}; }
+  ~Test() { permission.reset();base::Drain(); }
   void Subscribe(int id,content::RenderFrameHost* frame,unsigned mask,bool device=false) {
     auto sub=std::make_unique<content::PermissionResultSubscription>();
     sub->permission_descriptor=std::make_shared<blink::mojom::PermissionDescriptor>(blink::mojom::PermissionDescriptor{mask});
@@ -217,7 +298,7 @@ int main() {
   }
   {
     Test t;t.Subscribe(1,&t.frame,1);t.Grant(t.frame,1);
-    t.frame.origin={"https://replacement.test"};t.frame.document=std::make_shared<int>(1);t.frame.grant={};
+    t.frame.Navigate("https://replacement.test");
     base::Drain();assert(t.events.size()==1&&t.events[0].second==Status::DENIED);
   }
   {
@@ -226,10 +307,36 @@ int main() {
     foreground=false;t.permission->RevokeAll();base::Drain();assert(t.events.back().second==Status::DENIED);
     foreground=true;t.permission->RefreshStatus();t.permission->RefreshStatus();base::Drain();
     assert((t.events==std::vector<std::pair<int,Status>>{{1,Status::GRANTED},{1,Status::DENIED},{1,Status::ASK}}));
-    assert(!t.frame.grant.Allows(1,t.permission->epoch_));
+    assert(!t.frame.lease.Allows(1,t.permission->epoch_));
   }
   {
     Test t;t.Subscribe(1,&t.frame,1);t.Grant(t.frame,1);t.permission.reset();base::Drain();assert(t.events.empty());
   }
+  {
+    Test t;t.Subscribe(1,&t.frame,1);t.Subscribe(2,&t.frame,2);t.Subscribe(3,&t.child,1);
+    t.Grant(t.frame,3);t.Grant(t.child,1);base::Drain();assert(t.events.size()==3);
+    t.permission->SetDocumentBlocked(&t.frame,1,true);base::Drain();
+    assert(t.events.size()==4&&t.events.back()==std::make_pair(1,Status::DENIED));
+    assert(t.permission->Allows(&t.frame,2)&&t.permission->Allows(&t.child,1));
+    t.permission->SetDocumentBlocked(&t.frame,1,false);base::Drain();
+    assert(t.events.size()==5&&t.events.back()==std::make_pair(1,Status::ASK));
+    bool done=false;
+    t.permission->Complete(t.frame.GetWeakDocumentPtr(),t.permission->epoch_,1,1,
+        [&](const auto& result){assert(result[0].status==Status::DENIED);done=true;},false);
+    base::Drain();assert(done&&t.events.size()==5);
+    t.frame.camera=false;t.permission->RefreshStatus();base::Drain();
+    assert(t.events.size()==6&&t.events.back()==std::make_pair(2,Status::DENIED));
+    t.frame.camera=true;t.permission->RefreshStatus();base::Drain();
+    assert(t.events.size()==7&&t.events.back()==std::make_pair(2,Status::GRANTED));
+  }
+  {
+    Test t;t.Subscribe(1,&t.frame,1);t.Subscribe(2,&t.frame,2);
+    t.subscriptions.Lookup(1)->callback=[&](auto result,bool) {
+      assert(result.status==Status::DENIED);t.permission.reset();
+    };
+    t.permission->SetDocumentBlocked(&t.frame,3,true);base::Drain();
+    assert(!t.permission&&t.events.empty());
+  }
   assert(base::tasks.empty());
 }
+#endif

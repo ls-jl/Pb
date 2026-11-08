@@ -12,7 +12,7 @@ import time
 import secrets
 import zipfile
 from native_session_readiness import presented_identity
-from miniapp_rotation_trial import raw_point,EXPECTED
+from miniapp_rotation_trial import raw_point,EXPECTED,verify_launch_archive
 from native_ime_limit_checks import scene_gate_ready
 from native_app_registry import fresh_test_home
 from remote_shell import checked_shell
@@ -25,16 +25,16 @@ PROJECT=Path(__file__).resolve().parents[2]
 
 def ordinary_configuration(receipt,manifest,gpu=False):
     assert receipt.get('appid')==manifest.get('appid')==APP
+    props=manifest.get('props',{})
     expected={'gpu_mode':'auto' if gpu else 'off','distribution_variant':'gpu-private' if gpu else 'cpu-clean','diagnostic_capture':False,
         'diagnostics':False,'diagnostic_timeout_seconds':0,'touch_trial':True,
-        'keyboard_backend':'auto','test_url':'','import_wpe_data':False,'gpu_startup_override':''}
+        'keyboard_backend':'auto','test_url':'','gpu_startup_override':''}
     assert all(key in receipt and type(receipt[key]) is type(value) and receipt[key]==value
         for key,value in expected.items()),'Explicit ordinary configuration required'
-    props=manifest.get('props',{})
     expected_props={'browser_engine':'chromium','development_no_sandbox':True,'browser_gpu_mode':'auto' if gpu else 'off',
         'browser_diagnostic_capture':False,'browser_diagnostics':False,'browser_diagnostic_timeout_seconds':0,
         'browser_input_enabled':True,'keyboard_backend':'auto','browser_test_url':'',
-        'browser_import_wpe_data':False,'browser_gpu_startup_override':''}
+        'browser_gpu_startup_override':''}
     assert all(key in props and type(props[key]) is type(value) and props[key]==value
         for key,value in expected_props.items()),'Sealed MiniApp flags do not match ordinary receipt'
 
@@ -53,8 +53,9 @@ def ordinary_taint_transition(before,after,gpu,module_log):
     changed=start^current
     if changed:
         assert gpu and changed==4096 and (current&start)==start and all(line in module_log.splitlines()
-            for line in ('WPE GPU: loaded browser-owned module x7_gpu_dt_enable',
-                         'WPE GPU: loaded browser-owned module bifrost_kbase')), 'Unexpected kernel taint transition'
+            for line in ('Pen GPU owner: loaded owned module=pen_gpu_power',
+                         'Pen GPU owner: loaded owned module=pen_gpu_platform',
+                         'Pen GPU owner: loaded owned module=bifrost_kbase')), 'Unexpected kernel taint transition'
     return dict(before=start,after=current,owned_out_of_tree_added=bool(changed))
 
 def new_kernel_diagnostics(before,after):
@@ -122,6 +123,11 @@ def verify_ordinary_archive(path,gpu=False):
         assert 'assets/browser-runtime/run.sh' not in archive.namelist()
     return receipt,metadata
 
+def verify_ordinary_launch_archive(path,gpu=False):
+    receipt=json.loads((path.parent/'package-receipt.json').read_text())
+    verify_launch_archive(path,receipt)
+    return verify_ordinary_archive(path,gpu)
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--serial',required=True)
@@ -161,7 +167,7 @@ def main():
     assert not gpu_capture or (args.retained_gpu_ownership and args.serial=='MEB0400008900794'), \
         'GPU capture requires the explicit measured retained Orange trial'
     panel_width,panel_height,panel_rotation=EXPECTED[args.browser_mode]
-    receipt,metadata=verify_ordinary_archive(args.archive,args.gpu_actions)
+    receipt,metadata=verify_ordinary_launch_archive(args.archive,args.gpu_actions)
     if args.retained_gpu_ownership:
         assert metadata.get('gpu_kernel_policy')=='existing-device-only','Retained module trial must never autoload or unload'
         with zipfile.ZipFile(args.archive) as package:
@@ -169,7 +175,8 @@ def main():
     if args.capture_actions:
         assert metadata.get('capture_policy')=='system-ask'
         if args.capture_send_actions:
-            assert receipt.get('mpp_encoder') is True and metadata.get('mpp_encoder_inputs',{}).get('inputs',{}).get('kind')=='native-production-mpp-encoder', \
+            assert receipt.get('mpp_encoder') is True and metadata.get('mpp_encoder_inputs',{}).get('inputs',{}).get('kind')=='native-production-mpp-encoder' and \
+                metadata['mpp_encoder_inputs']['inputs'].get('encoder_abi_version')==2, \
                 'Real-source send needs the packaged native encoder'
         assert metadata.get('embedder_inputs',{}).get('pen_browser/pen_web_dialog_state.h')==hashlib.sha256(
             (PROJECT/'chromium/embedder/pen_web_dialog_state.h').read_bytes()).hexdigest(),'Consent geometry header differs from the packaged engine'
@@ -481,14 +488,14 @@ def main():
         assert '"ret": 0' in shell('miniapp_cli install '+q(remote+'/test.amr'),timeout=180)
         evidence['install_response_confirmed']=True
         binary=args.output/'touch'
-        subprocess.run(['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/wpe-build/sdk/debian12-arm64',
+        subprocess.run(['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/chromium-build/sdk/debian12-arm64',
             '-fuse-ld=lld-18','-O2','-std=c11','-Wall','-Wextra','-Werror',
             str(PROJECT/'tools/diagnostics/evdev_touch_injector.c'),'-o',str(binary)],check=True,timeout=30)
         subprocess.run(['node',str(PROJECT/'scripts/verify_elf_abi.mjs'),str(binary)],check=True,timeout=30)
         adb('push',binary,remote+'/touch');shell('chmod 700 '+q(remote+'/touch'))
-        fixture=args.output/'fixture';sdk='/srv/wpe-build/sdk/debian12-arm64'
+        fixture=args.output/'fixture';sdk='/srv/chromium-build/sdk/debian12-arm64'
         subprocess.run(['clang++-18','--target=aarch64-buildroot-linux-gnu',
-            '--gcc-toolchain=/srv/wpe-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1','--sysroot='+sdk,
+            '--gcc-toolchain=/srv/chromium-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1','--sysroot='+sdk,
             '-fuse-ld=lld-18','-std=c++17','-O2','-Wall','-Wextra','-Werror',
             '-I'+str(PROJECT/'chromium/embedder'),'-I'+sdk+'/usr/include/glib-2.0',
             '-I'+sdk+'/usr/lib/aarch64-linux-gnu/glib-2.0/include',

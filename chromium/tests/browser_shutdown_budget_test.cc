@@ -21,7 +21,7 @@ int main(int argc, char** argv) {
   bool selected=false,saved=false;
   std::thread worker([&] {
     pen::BrowserStore store;pen::BrowserSnapshot state;
-    assert(store.Open(argv[1],"") && store.Load(false,&state));
+    assert(store.Open(argv[1]) && store.Load(false,&state));
     int64_t profile=0;assert(store.CreateProfile("OTHER",&profile));
     pen::StoredTab tab;tab.id=1;tab.active=true;tab.url="https://example.test/original";
     assert(store.SaveSession(1,{tab},2,0));

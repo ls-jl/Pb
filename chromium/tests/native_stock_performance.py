@@ -57,7 +57,6 @@ def validate_package(receipt, args):
     assert receipt.get('distribution_variant') == 'gpu-private', 'GPU-private package required'
     assert all(receipt.get(name) is True for name in ('touch_trial', 'diagnostic_capture', 'diagnostics')), \
         'Touch, capture and diagnostics must be explicitly enabled'
-    assert receipt.get('import_wpe_data', False) is False, 'Performance cannot import legacy WPE data'
     assert receipt.get('gpu_startup_override', '') == '', 'Performance requires normal GPU startup'
     assert receipt.get('diagnostic_gpu', False) is False and 'diagnostic_gpu_owner' not in receipt, \
         'Diagnostic GPU fault capability is not admitted'

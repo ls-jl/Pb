@@ -13,23 +13,23 @@ cc -std=c11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-pie -
     -o "$WORK/system-edge"
 ASAN_OPTIONS=detect_leaks=1 "$WORK/system-edge"
 cc -std=c11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-pie -no-pie \
-    $(pkg-config --cflags glib-2.0) -I"$PROJECT/wpe-drm" \
-    "$PROJECT/chromium/platform/pen-gesture.c" "$PROJECT/wpe-drm/browser-touch-gesture.c" \
+    $(pkg-config --cflags glib-2.0) -I"$PROJECT/chromium/platform" \
+    "$PROJECT/chromium/platform/pen-gesture.c" "$PROJECT/chromium/platform/browser-touch-gesture.c" \
     "$PROJECT/chromium/tests/pen-gesture-test.c" $(pkg-config --libs glib-2.0) -lm -o "$WORK/gesture"
 ASAN_OPTIONS=detect_leaks=1 "$WORK/gesture"
 cc -std=c11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-pie -no-pie \
-    $(pkg-config --cflags glib-2.0) -I"$PROJECT/wpe-drm" \
+    $(pkg-config --cflags glib-2.0) -I"$PROJECT/chromium/platform" \
     "$PROJECT/chromium/platform/pen-evdev.c" "$PROJECT/chromium/platform/pen-gesture.c" \
-    "$PROJECT/wpe-drm/browser-touch-gesture.c" "$PROJECT/chromium/tests/pen-evdev-gesture-test.c" \
+    "$PROJECT/chromium/platform/browser-touch-gesture.c" "$PROJECT/chromium/tests/pen-evdev-gesture-test.c" \
     $(pkg-config --libs glib-2.0) -lm -o "$WORK/evdev-gesture"
 ASAN_OPTIONS=detect_leaks=1 "$WORK/evdev-gesture"
 cc -std=c11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-pie -no-pie \
     $(pkg-config --cflags glib-2.0) "$PROJECT/chromium/platform/pen-admission.c" \
     "$PROJECT/chromium/tests/pen-admission-test.c" $(pkg-config --libs glib-2.0) -o "$WORK/admission"
 ASAN_OPTIONS=detect_leaks=1 "$WORK/admission"
-SDK=${WPE_SDK_ROOT:-/srv/wpe-build/sdk}/debian12-arm64
-SOURCE=${WESTON_SOURCE:-/srv/wpe-build/chromium-pen/sources/weston-10.0.1}
-HEADERS=/srv/wpe-build/chromium-build/weston-root/usr/include/libweston-10
+SDK=${CHROMIUM_SDK_ROOT:-/srv/chromium-build/sdk}/debian12-arm64
+SOURCE=${WESTON_SOURCE:-/srv/chromium-build/chromium-pen/sources/weston-10.0.1}
+HEADERS=/srv/chromium-build/chromium-build/weston-root/usr/include/libweston-10
 build_seat() {
     local source=$1 output=$2
     shift 2
@@ -37,9 +37,9 @@ build_seat() {
     -ffunction-sections -fdata-sections -idirafter "$SDK/usr/include" \
     -I"$SDK/usr/include/pixman-1" -I"$SDK/usr/include/libdrm" -I"$HEADERS" -I"$SOURCE/libweston" \
     -I"$PROJECT/chromium/platform/weston-config" \
-    $(pkg-config --cflags glib-2.0) -I"$PROJECT/wpe-drm" \
+    $(pkg-config --cflags glib-2.0) -I"$PROJECT/chromium/platform" \
     "$source" "$@" \
-    "$PROJECT/chromium/platform/pen-gesture.c" "$PROJECT/chromium/platform/pen-admission.c" "$PROJECT/wpe-drm/browser-touch-gesture.c" \
+    "$PROJECT/chromium/platform/pen-gesture.c" "$PROJECT/chromium/platform/pen-admission.c" "$PROJECT/chromium/platform/browser-touch-gesture.c" \
     "$PROJECT/chromium/platform/pen-system-edge.c" \
     -Wl,--gc-sections $(pkg-config --libs glib-2.0) -lm -o "$output"
 }

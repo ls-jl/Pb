@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from remote_shell_fixture import legacy_transport
+from launch_archive_fixture import seal_launch_fixture
 
 
 class InstallCleanupTests(unittest.TestCase):
@@ -18,6 +19,7 @@ class InstallCleanupTests(unittest.TestCase):
             (root/'package-receipt.json').write_text(json.dumps(dict(appid='8001779591038450',
                 archive_sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),gpu_mode='off',
                 diagnostic_capture=True,test_url='')))
+            seal_launch_fixture(archive,json.loads((root/'package-receipt.json').read_text()))
             commands=[]
             def device(command,**kwargs):
                 self.assertEqual(command[:3],['adb','-s','fixture'])
@@ -75,6 +77,7 @@ class InstallCleanupTests(unittest.TestCase):
             (root/'package-receipt.json').write_text(json.dumps(dict(appid='8001779591038450',
                 archive_sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),gpu_mode='off',
                 diagnostic_capture=True,test_url='')))
+            seal_launch_fixture(archive,json.loads((root/'package-receipt.json').read_text()))
             reads=[]
             @legacy_transport
             def adb(command,**_):
@@ -108,6 +111,7 @@ class InstallCleanupTests(unittest.TestCase):
             (root/'package-receipt.json').write_text(json.dumps(dict(appid='8001779591038450',
                 archive_sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),gpu_mode='off',
                 diagnostic_capture=True,test_url='')))
+            seal_launch_fixture(archive,json.loads((root/'package-receipt.json').read_text()))
             commands=[]
             @legacy_transport
             def adb(command,**kwargs):
@@ -140,6 +144,7 @@ class InstallCleanupTests(unittest.TestCase):
             (root/'package-receipt.json').write_text(json.dumps(dict(appid='8001779591038450',
                 archive_sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),gpu_mode='off',
                 diagnostic_capture=True,test_url='')))
+            seal_launch_fixture(archive,json.loads((root/'package-receipt.json').read_text()))
             commands=[]
             @legacy_transport
             def device(command,**kwargs):

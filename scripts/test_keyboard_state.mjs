@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { KeyboardSession, KeyboardBridge, createKeyboardBridgeState, managers,
-  bridgeFixture, withWriteTimers } from './keyboard_test_support.mjs'
+  bridgeFixture, withWriteTimers } from './test_keyboard_fixture.mjs'
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
 const unicodeText = 'A\ud83d\ude00\u4e2dZ'
 
@@ -233,7 +233,7 @@ for (const terminal of [{ editConfirmed: true }, { editConfirmed: true, text: ''
     'missing global terminal text preserves the request value; explicit empty clears it')
   assert.equal(session.initialText, '', 'finished sessions release their fallback text')
   session.unmount()
-  assert.deepEqual(manager.closed, [uuid])
+  assert.deepEqual(manager.closed, [], 'natural completion already returned the input window')
 }
 {
   const results = []
@@ -250,7 +250,7 @@ for (const terminal of [{ editConfirmed: true }, { editConfirmed: true, text: ''
   assert.deepEqual(results, ['first', unicodeText], 'fallback state belongs to its current UUID only')
   session.unmount()
   assert.equal(session.initialText, '')
-  assert.deepEqual(new Set(manager.closed), new Set([first, second]))
+  assert.deepEqual(manager.closed, [], 'neither natural terminal owns a delayed native close')
 }
 
 {
@@ -340,7 +340,7 @@ for (const signal of ['hide', 'input', 'hide-then-error', 'owner-replaced']) {
     bridge.startTextareaProbe(old.id)
     const oldProbe = component.keyboard.probeTimer
     component.keyboard.generation += 1
-    component.keyboard.activeRequest = { id: 'replacement' }
+    component.keyboard.activeRequest = { id: 'replacement', session: component.browser.session }
     bridge.openTextarea(component.keyboard.activeRequest)
     const newFocus = component.keyboard.focusTimer
     bridge.startTextareaProbe('replacement')
@@ -377,7 +377,7 @@ for (const signal of ['hide', 'input', 'hide-then-error', 'owner-replaced']) {
   let replacementProbe
   component.$refs = { keyboardTextarea: { focus() {
     bridge.resetActiveRequest('fixture replacement', false)
-    component.keyboard.activeRequest = { id: 'replacement' }
+    component.keyboard.activeRequest = { id: 'replacement', session: component.browser.session }
     component.keyboard.activeBackend = 'textarea'
     component.keyboard.phase = 'opening'
     replacementProbe = setTimeout(() => {}, 60000)
@@ -393,7 +393,7 @@ for (const signal of ['hide', 'input', 'hide-then-error', 'owner-replaced']) {
     assert.equal(component.keyboard.backendSwitchTimer, null, 'old focus failure cannot restart the new request')
   } finally { bridge.clearBackendTimers() }
 }
-for (const engine of ['wpe', 'chromium']) {
+for (const engine of [undefined, 'chromium']) {
   for (const [lastText, value, expected, sequence] of [
     ['12345', undefined, '12345', 7],
     ['', undefined, '', 7],
@@ -457,9 +457,9 @@ for (const terminal of [{ editConfirmed: true }, { editConfirmed: true, text: ''
   assert.equal(writes.length, 1, 'duplicate terminals cannot overwrite the completed state')
   bridge.teardown()
   assert.equal(nativeSession.initialText, '')
-  assert.deepEqual(manager.closed, [uuid])
+  assert.deepEqual(manager.closed, [], 'teardown must not re-close an already finished input app')
 }
-for (const engine of ['wpe', 'chromium']) {
+for (const engine of [undefined, 'chromium']) {
   for (const terminal of ['confirm', 'finished']) {
     const { bridge, component } = bridgeFixture()
     delete bridge.finishRequest
@@ -511,11 +511,11 @@ for (const text of ['123456', '']) {
   manager.listener(uuid, { editConfirmed: true, text: 'complete' })
   await delay(10)
   assert.equal(confirmed, 'complete')
-  assert.deepEqual(manager.closed, [], 'reentrant bridge.close must not bypass deferred native close')
+  assert.deepEqual(manager.closed, [], 'reentrant bridge.close cannot close a naturally finished input app')
   await delay(40)
-  assert.deepEqual(manager.closed, [uuid])
+  assert.deepEqual(manager.closed, [])
   session.unmount()
-  assert.deepEqual(manager.closed, [uuid], 'unmount must not close UUID twice')
+  assert.deepEqual(manager.closed, [], 'unmount must not close a retired native UUID')
   const next = new KeyboardSession()
   next.mount()
   assert.notEqual(managers.at(-1), manager, 'native keyboard object belongs to page/session')
@@ -641,7 +641,7 @@ console.log('keyboard state fixtures passed: terminal text, empty, nonterminal, 
   assert.equal(writes.length,2,'an old request cannot write into a replacement browser session')
 }
 
-for (const engine of ['wpe', 'chromium']) {
+for (const engine of [undefined, 'chromium']) {
   for (const failure of ['throw', 'false']) {
     test(`incremental ${engine} retries an empty state after native ${failure}`, () => withWriteTimers(() => {
       const { bridge, component } = bridgeFixture()
@@ -747,7 +747,7 @@ test('incremental callback cannot erase a replacement request timer', () => with
   assert.ok(old)
   bridge.resetActiveRequest('fixture replacement', false)
   Object.assign(component.keyboard, {
-    activeRequest: { id: 'replacement' }, activeBackend: 'textarea', phase: 'active',
+    activeRequest: { id: 'replacement', session: component.browser.session }, activeBackend: 'textarea', phase: 'active',
   })
   bridge.onTextareaInput({ value: 'current' })
   const current = component.keyboard.updateRetryTimer
@@ -768,7 +768,7 @@ for (const oldResult of ['true', 'false', 'throw']) {
       if (writes.length > 1) return false
       bridge.resetActiveRequest('fixture native replacement', false)
       Object.assign(component.keyboard, {
-        activeRequest: { id: 'replacement' }, activeBackend: 'textarea', phase: 'active',
+        activeRequest: { id: 'replacement', session: component.browser.session }, activeBackend: 'textarea', phase: 'active',
       })
       bridge.finishRequest(true, 'replacement final')
       replacementTimer = component.keyboard.responseRetryTimer
@@ -795,7 +795,7 @@ test('a late terminal retry cannot consume a replacement retry timer', () => wit
   const old = component.keyboard.responseRetryTimer
   bridge.resetActiveRequest('fixture terminal replacement', false)
   Object.assign(component.keyboard, {
-    activeRequest: { id: 'replacement' }, activeBackend: 'textarea', phase: 'active',
+    activeRequest: { id: 'replacement', session: component.browser.session }, activeBackend: 'textarea', phase: 'active',
   })
   bridge.finishRequest(true, 'replacement final')
   const current = component.keyboard.responseRetryTimer

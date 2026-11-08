@@ -19,6 +19,145 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class EmbedderTests(unittest.TestCase):
+    def test_touch_feature_detection_defaults_to_hardware_without_overriding_flags(self):
+        source = (ROOT/'embedder/pen_main_delegate.cc').read_text()
+        start = source.index('  if (!command->HasSwitch(switches::kTouchEventFeatureDetection)) {')
+        end = source.index('\n  }', start) + len('\n  }')
+        self.assertGreater(start, source.index('MainDelegate::BasicStartupComplete()'))
+        self.assertLess(end, source.index('return content::ConfigurePenRuntimePolicy'))
+        program = r'''
+#include <cassert>
+#include <map>
+#include <string>
+namespace switches {
+constexpr char kTouchEventFeatureDetection[] = "touch-events";
+constexpr char kTouchEventFeatureDetectionAuto[] = "auto";
+}
+struct Command {
+  std::map<std::string, std::string> values;
+  bool HasSwitch(const std::string& name) const { return values.count(name); }
+  void AppendSwitchASCII(const std::string& name, const std::string& value) {
+    values[name] = value;
+  }
+};
+void configure(Command* command) {
+''' + source[start:end] + r'''
+}
+int main() {
+  Command fresh;
+  configure(&fresh);
+  assert(fresh.values.at("touch-events") == "auto");
+  for (const char* value : {"auto", "enabled", "disabled", ""}) {
+    Command explicit_flag;
+    explicit_flag.values["touch-events"] = value;
+    configure(&explicit_flag);
+    configure(&explicit_flag);
+    assert(explicit_flag.values.at("touch-events") == value);
+  }
+}
+'''
+        with tempfile.TemporaryDirectory(prefix='pen-touch-feature-') as temporary:
+            binary = Path(temporary)/'touch-feature'
+            subprocess.run(['c++', '-std=c++17', '-Wall', '-Wextra', '-Werror',
+                '-fsanitize=address,undefined', '-fno-pie', '-no-pie', '-x', 'c++',
+                '-', '-o', str(binary)], input=program, text=True, check=True, timeout=30)
+            subprocess.run([str(binary)], check=True, timeout=10)
+
+    def test_actual_menu_preferred_size_fits_visible_panel_under_sanitizers(self):
+        source = (ROOT/'embedder/pen_window_menus.cc').read_text()
+        start = source.index('    const auto grid_bounds = ')
+        end = source.index('\n    tabs_scroll_->SetContents', start)
+        preferred = source[start:end]
+        program = r'''
+#include "pen_ui_geometry.h"
+#include <cassert>
+namespace gfx { struct Size { int width,height; Size(int w,int h):width(w),height(h){} }; }
+struct Root { int w,h; int width(){return w;} int height(){return h;} };
+struct Toolbar { bool visible; bool GetVisible(){return visible;} };
+struct Grid { gfx::Size size{0,0}; void SetPreferredSize(gfx::Size s){size=s;} };
+using pen::Geometry;
+void check(int width,int height,bool visible) {
+  Root root{width,height}; Root* root_=&root;
+  Toolbar toolbar{visible}; Toolbar* toolbar_=&toolbar;
+  Grid contents; Grid* grid=&contents;
+''' + preferred + r'''
+  const auto panel=Geometry(width,height,visible).Panel(false);
+  assert(contents.size.width==panel.width-2 && contents.size.height==panel.height-2);
+}
+int main() {
+  for(bool visible:{false,true}) {
+    check(280,936,visible);check(568,1210,visible);check(266,960,visible);
+    check(936,280,visible);check(960,266,visible);
+  }
+}
+'''
+        with tempfile.TemporaryDirectory(prefix='pen-menu-preferred-') as temporary:
+            binary=Path(temporary)/'menu-preferred'
+            subprocess.run(['c++','-std=c++17','-Wall','-Wextra','-Werror',
+                '-fsanitize=address,undefined','-fno-pie','-no-pie','-I'+str(ROOT/'embedder'),
+                '-x','c++','-','-o',str(binary)],input=program,text=True,check=True,timeout=30)
+            subprocess.run([str(binary)],check=True,timeout=10)
+
+    def test_production_toolbar_resize_waits_for_native_scroll_quiet(self):
+        source = (ROOT/'embedder/pen_window_menus.cc').read_text()
+        methods = []
+        for name in ('QueueToolbarVisibility', 'CancelToolbarVisibility',
+                     'DeferToolbarVisibility', 'OnInputEvent', 'OnInputEventAck',
+                     'RenderWidgetHostDestroyed'):
+            start = source.index('void Window::'+name+'(')
+            end = source.index('\n}', start)+2
+            methods.append(source[start:end])
+        fixture = (ROOT/'tests/toolbar_scroll_quiet_fixture.cc').read_text()
+        self.assertEqual(fixture.count('// PRODUCTION_METHODS'), 1)
+        fixture = fixture.replace('// PRODUCTION_METHODS', '\n'.join(methods))
+        with tempfile.TemporaryDirectory(prefix='pen-toolbar-scroll-') as temporary:
+            binary = Path(temporary)/'toolbar-scroll'
+            subprocess.run(['c++', '-std=c++17', '-Wall', '-Wextra', '-Werror',
+                '-fsanitize=address,undefined', '-fno-pie', '-no-pie', '-x', 'c++',
+                '-', '-o', str(binary)], input=fixture, text=True, check=True, timeout=30)
+            subprocess.run([str(binary)], check=True, timeout=10)
+
+    def test_renderer_orientation_defaults_execute_the_production_hook(self):
+        source = (ROOT/'embedder/pen_main_delegate.cc').read_text()
+        signature = 'void SetRuntimeFeaturesDefaultsBeforeBlinkInitialization() override {'
+        self.assertEqual(source.count(signature), 1)
+        # Execute the real method with only the upstream API boundary stubbed.
+        # Native ScreenInfo values and transformed hit testing need browser tests.
+        method = source.split(signature, 1)[1].split('\n  }', 1)[0]
+        program = r'''
+#include <cassert>
+#include <string>
+int order = 0;
+struct PenExtensionsRendererHooks {
+  virtual void SetRuntimeFeaturesDefaultsBeforeBlinkInitialization() {
+    assert(order == 0); order = 1;
+  }
+};
+namespace blink {
+struct WebRuntimeFeatures {
+  static void EnableFeatureFromString(const std::string& name, bool enabled) {
+    assert(order == 1 && name == "OrientationEvent" && enabled); order = 2;
+  }
+};
+}
+struct RendererClient : PenExtensionsRendererHooks {
+  void SetRuntimeFeaturesDefaultsBeforeBlinkInitialization() override {
+''' + method + r'''
+  }
+};
+int main() {
+  RendererClient renderer;
+  renderer.SetRuntimeFeaturesDefaultsBeforeBlinkInitialization();
+  assert(order == 2);
+}
+'''
+        with tempfile.TemporaryDirectory(prefix='pen-orientation-hook-') as temporary:
+            binary = Path(temporary)/'renderer-hook'
+            subprocess.run(['c++', '-std=c++17', '-Wall', '-Wextra', '-Werror',
+                '-fsanitize=address,undefined', '-fno-pie', '-no-pie', '-x', 'c++',
+                '-', '-o', str(binary)], input=program, text=True, check=True, timeout=30)
+            subprocess.run([str(binary)], check=True, timeout=10)
+
     def test_profile_shader_directories_use_the_loaded_store_and_preserve_guest_under_sanitizers(self):
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary);binary=root/'shader-cache-test'
@@ -202,58 +341,27 @@ assert.deepEqual(popups,[['/dialog-seat.html?arrived=1','_blank']]);
             self.assertEqual(stages, {name: hashlib.sha256((interrupted / name).read_bytes()).hexdigest()
                                      for name in stages})
 
-    def test_production_store_imports_live_wpe_wal_without_writing_source(self):
+    def test_production_store_preserves_own_metadata_and_rejects_unsafe_recovery(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
-            fixture = directory / 'wpe-fixture'
             test = directory / 'browser-store-test'
             native = ['-fsanitize=address,undefined', '-fno-pie', '-no-pie', '-O1', '-g']
             libraries = subprocess.check_output(['pkg-config', '--cflags', '--libs', 'sqlite3', 'glib-2.0'], text=True).split()
-            project = ROOT.parent
-            subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', *native,
-                '-I' + str(project / 'wpe-drm'), str(ROOT / 'tests/wpe_migration_fixture.c'),
-                str(project / 'wpe-drm/browser-profile-store.c'), *libraries, '-o', str(fixture)], check=True, timeout=40)
             subprocess.run(['c++', '-std=c++20', '-Wall', '-Wextra', '-Werror', '-pthread', *native,
                 '-I' + str(ROOT / 'embedder'), str(ROOT / 'tests/browser_store_test.cc'),
                 str(ROOT / 'embedder/pen_browser_store.cc'), *libraries, '-o', str(test)], check=True, timeout=40)
-            probe = directory / 'migration-probe'
-            subprocess.run(['c++', '-std=c++20', '-Wall', '-Wextra', '-Werror', *native,
-                '-I' + str(ROOT / 'embedder'), str(ROOT / 'tests/browser_migration_probe.cc'),
-                str(ROOT / 'embedder/pen_browser_store.cc'), *libraries, '-o', str(probe)], check=True, timeout=40)
             env = dict(os.environ, ASAN_OPTIONS='abort_on_error=1:handle_segv=0:detect_leaks=1', UBSAN_OPTIONS='halt_on_error=1')
-            source = directory / 'wpe.sqlite3'
-            owner = subprocess.Popen([str(fixture), str(source), str(directory / 'wpe-profiles')],
-                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
-            try:
-                while True:
-                    line = owner.stdout.readline()
-                    if line.strip() == 'READY': break
-                    if not line: self.fail('WPE fixture failed: ' + owner.stderr.read())
-                before = {p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in
-                          (source, Path(str(source) + '-wal'))}
-                subprocess.run([str(test), str(source), str(directory / 'chromium')], check=True, env=env, timeout=30)
-                counts = json.loads(subprocess.check_output([str(probe), str(source), str(directory / 'probe-copy')],
-                    env=env, text=True, timeout=10))
-                self.assertEqual(counts['profiles'], 2)
-                self.assertEqual(counts['tabs'], 4)
-                self.assertEqual(counts['back'], 4)
-                self.assertEqual(counts['forward'], 4)
-                self.assertEqual(counts['history'], 1)
-                self.assertEqual(counts['bookmarks'], 1)
-                self.assertTrue(counts['metadata_equal'])
-                with sqlite3.connect(directory / 'probe-copy/browser.sqlite3') as changed:
-                    changed.execute("UPDATE profiles SET name='different copied name' WHERE id=1")
-                mismatch = subprocess.run([str(probe), str(source), str(directory / 'probe-copy')],
-                    env=env, text=True, capture_output=True, timeout=10)
-                self.assertEqual(mismatch.returncode, 1)
-                self.assertIn('Migration metadata differs', mismatch.stderr)
-                self.assertEqual(before, {p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in
-                                 (source, Path(str(source) + '-wal'))})
-            finally:
-                owner.stdin.write('\n')
-                owner.stdin.flush()
-                owner.communicate(timeout=10)
-                self.assertEqual(owner.returncode, 0)
+            subprocess.run([str(test), str(directory / 'chromium')], check=True, env=env, timeout=30)
+
+    def test_legacy_import_switch_is_rejected_before_opening_any_store(self):
+        source = (ROOT / 'embedder/pen_browser_main_parts.cc').read_text()
+        gate = source.index('if (command->HasSwitch("pen-import-wpe-db"))')
+        self.assertLess(gate, source.index('store_ = std::make_shared<BrowserStore>()'))
+        self.assertIn('--pen-import-wpe-db is no longer supported', source)
+        self.assertNotIn('GetSwitchValuePath("pen-import-wpe-db")', source)
+        store = (ROOT / 'embedder/pen_browser_store.cc').read_text()
+        self.assertNotIn('sqlite3_backup', store)
+        self.assertNotIn('BrowserStore::Import', store)
 
     def test_production_keyboard_mailbox_and_queue_under_sanitizers(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -317,18 +425,21 @@ assert.deepEqual(popups,[['/dialog-seat.html?arrived=1','_blank']]);
     def test_dependency_gate_and_input_coverage(self):
         check(['//content/public/browser:browser', '//ui/views:views'])
         for label in ('//content/shell:content_shell_lib', '//content/web_test:web_test_browser',
+                      '//extensions/browser/api/test:test',
                       '//ui/views:test_support', '//content/test:content_test_mojo_bindings',
                       '//device/vr/public/mojom/test:test_mojom'):
             with self.assertRaises(ValueError):
                 check([label])
         mapping = inputs()
-        sources = {name for name in mapping if name.endswith(('.cc', '.h', '.gn'))}
+        sources = {name for name in mapping if name.endswith(('.cc', '.cpp', '.c', '.h', '.gn'))}
         disk = {'pen_browser/'+path.relative_to(ROOT/'embedder').as_posix()
                 for path in (ROOT/'embedder').rglob('*')
-                if path.is_file() and path.suffix in ('.cc', '.h', '.gn')}
+                if path.is_file() and path.suffix in ('.cc', '.cpp', '.c', '.h', '.gn')}
         disk.update(json.loads((ROOT/'media/overlay.json').read_text()).values())
         disk.update(json.loads((ROOT/'encoder/overlay.json').read_text()).values())
         disk.update(json.loads((ROOT/'shared/overlay.json').read_text()).values())
+        disk.update(destination for destination in json.loads((ROOT/'input-method/overlay.json').read_text()).values()
+                    if destination.endswith(('.cc', '.cpp', '.c', '.h', '.gn')))
         self.assertEqual(sources, disk)
 
     def test_gpu_wrapper_only_launches_gpu(self):

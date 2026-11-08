@@ -34,7 +34,7 @@ int main(int argc, char** argv) {
   const auto database = root / "persistent";
   MakeRoot(database);
   pen::BrowserStore store;
-  assert(store.Open(database.string(), ""));
+  assert(store.Open(database.string()));
   pen::BrowserSnapshot state;
   assert(store.Load(false, &state) && state.profile.id == 1);
   std::string first = "stale";

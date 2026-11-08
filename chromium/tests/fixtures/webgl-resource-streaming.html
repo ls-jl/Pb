@@ -323,11 +323,17 @@ void main() {
       if (!expectedLoss) { status('failed','unexpected_restore'); publish(); return; }
       const pending = expectedLoss; expectedLoss = null; contextLost = false; pending.resolve();
     });
+    // Performance runs present complete frames like the game. Retaining the
+    // drawing buffer is only needed for explicit correctness/readback runs.
+    const preserve = mode !== 'stream-perf';
     gl = canvas.getContext('webgl2',{
-      alpha:false,antialias:false,depth:false,stencil:false,preserveDrawingBuffer:true,
+      alpha:false,antialias:false,depth:false,stencil:false,preserveDrawingBuffer:preserve,
     });
     if (!gl) status('unsupported','webgl2_unavailable');
     else {
+      const attributes = gl.getContextAttributes();
+      require(attributes && attributes.preserveDrawingBuffer === preserve,'drawing_buffer_policy');
+      probe.contextAttributes = attributes;
       active('context');
       if (streaming) { await stream(canvas); return; }
       require(canvas.width === size && canvas.height === size,'canvas_size');

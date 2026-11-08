@@ -1,0 +1,78 @@
+"""Run the pure local keyboard geometry/action matrix with ASan and UBSan."""
+import json
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import tempfile
+
+
+def check_exporter(project, directory, compiler):
+    binary = Path(directory) / "geometry-dump"
+    source = project / "chromium/tests/local_keyboard_geometry_dump.cc"
+    include = "-I" + str(project / "chromium/embedder")
+    for reference in (False, True):
+        subprocess.run([*compiler, "-std=c++17", "-O1", "-Wall", "-Wextra", "-Werror",
+                        *(["-DPEN_REFERENCE_LAYOUT"] if reference else []), include,
+                        str(source), "-o", str(binary)], check=True, timeout=60)
+        basic = json.loads(subprocess.check_output([str(binary), "936", "280"], text=True))
+        assert not {"edit", "expand", "auxiliary"}.intersection(basic)
+        assert basic["candidates"][3] == 44 and basic["preview"][3] == 156
+        if not reference:
+            continue
+        for portrait in (False, True):
+            for layout in range(3):
+                for page in range(3):
+                    for password in (False, True):
+                        for composing, count in ((False, 10), (True, 0), (True, 10)):
+                            outputs = []
+                            for expanded in (False, True):
+                                arguments = [280, 936, layout, page, int(composing), 0,
+                                             int(password), int(portrait), int(expanded), count]
+                                g = json.loads(subprocess.check_output(
+                                    [str(binary), *map(str, arguments)], text=True, timeout=10))
+                                eligible = layout != 1 and page == 0 and not password and composing and count > 0
+                                assert g["can_expand"] == eligible
+                                assert g["candidates_expanded"] == (eligible and expanded)
+                                assert len(g["candidate_cells"]) == (count if eligible else 0)
+                                assert g["preedit"] == g["status"] and g["preedit"][3] == 24
+                                assert all(cell[3] == 44 for cell in g["candidate_cells"])
+                                if not expanded:
+                                    assert all(cell[1] == 0 and cell[3] <= g["candidates"][3]
+                                               for cell in g["candidate_cells"])
+                                assert g["candidate_expand"][2:] == [48 if eligible else 0, 44]
+                                assert g["preview"][3] >= 48
+                                assert not {"edit", "expand", "auxiliary"}.intersection(g)
+                                assert g["logical_size"] == ([936, 280] if portrait else [280, 936])
+                                outputs.append(g)
+                            compact, full = outputs
+                            for field in ("keys", "keyboard", "exact", "finish", "official", "clipboard"):
+                                assert compact[field] == full[field], field
+                            if eligible:
+                                assert full["preview"][3] == 48
+                                assert full["candidates"][3] > compact["candidates"][3]
+                            else:
+                                assert compact == full
+    print("Geometry exporter schema, empty/full eligibility and portrait matrix passed")
+
+
+def main():
+    project = Path(__file__).resolve().parents[2]
+    with tempfile.TemporaryDirectory(prefix="pen-local-keyboard-") as directory:
+        binary = Path(directory) / "layout-test"
+        command = shlex.split(os.environ.get("CXX", "c++"))
+        subprocess.run([
+            *command, "-std=c++17", "-O1", "-g", "-Wall", "-Wextra", "-Werror", "-UNDEBUG",
+            "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
+            "-fno-pie", "-no-pie", "-I" + str(project / "chromium/embedder"),
+            str(project / "chromium/tests/pen_local_keyboard_layout_test.cc"),
+            "-o", str(binary),
+        ], check=True, timeout=60)
+        environment = dict(os.environ, ASAN_OPTIONS="abort_on_error=1:detect_leaks=1",
+                           UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1")
+        subprocess.run([str(binary)], check=True, env=environment, timeout=30)
+        check_exporter(project, directory, command)
+
+
+if __name__ == "__main__":
+    main()

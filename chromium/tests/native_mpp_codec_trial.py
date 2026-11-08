@@ -7,10 +7,12 @@ from pathlib import Path
 import re
 import shlex
 import subprocess
+import sys
 import time
 from remote_shell import checked_shell
 
 PROJECT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(PROJECT))
 PINNED_MPP='b29e4b798d28a5d0709bff87479d17f247645bc8'
 
 
@@ -80,8 +82,8 @@ def main():
     encoder_manifest=None
     if args.encoder_candidate:
         args.encoder_candidate=args.encoder_candidate.resolve(strict=True)
-        encoder_manifest=json.loads((args.encoder_candidate/'encoder-manifest.json').read_text())
-        assert encoder_manifest['inputs']['kind']=='native-production-mpp-encoder'
+        from encoder_inputs import verify_encoder
+        encoder_manifest=verify_encoder(args.encoder_candidate,PROJECT)
         assert encoder_manifest['inputs']['mpp_revision']==PINNED_MPP
         for name,expected in encoder_manifest['inputs']['source'].items():
             assert not Path(name).is_absolute() and '..' not in Path(name).parts
@@ -150,7 +152,7 @@ def main():
             result['cases'][-1]['kernel_session_log_present']='KERNEL_SESSION rkvenc0 ' in text
             row['capability_result']=classify_case(row,mode,status,compatible,support,manifest['inputs']['mpp_revision'])
         if encoder_manifest:
-            for name in ('mpp-encoder-probe','lib/libpen_mpp_encoder.so.1','lib/libpen_mpp.so.1'):
+            for name in ('mpp-encoder-probe','lib/libpen_mpp_encoder.so.2','lib/libpen_mpp.so.1'):
                 adb('push',args.encoder_candidate/name,remote+'/'+name)
                 assert shell('sha256sum '+q(remote+'/'+name)).split()[0]==encoder_manifest['files'][name]
             shell('chmod 700 '+q(remote+'/mpp-encoder-probe'))
@@ -161,7 +163,7 @@ def main():
             rows=[json.loads(line) for line in text.splitlines() if line.startswith('{"kind":"native-production-mpp-encoder"')]
             assert len(rows)==1,{'production_encoder_status':status,'tail':text[-3000:]}
             row=rows[0];result['production_encoder']=row
-            assert status==0 and row['passed'] and row['encoded']==row['decoded']==72 and row['cycles']==2 and row['rate_changes']==2 and row['keyframes']>=8 and row['browser_accepted'] is False,row
+            assert status==0 and row.get('encoder_abi_version')==2 and row['passed'] and row['encoded']==row['decoded']==72 and row['cycles']==2 and row['rate_changes']==2 and row['keyframes']>=8 and row['browser_accepted'] is False,row
         result['capability_gate_completed']=True
     finally:
         try:

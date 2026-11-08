@@ -10,6 +10,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import export_g17_stock_source as export
@@ -24,6 +25,49 @@ if __name__ == '__main__':
 
 
 class StockSourceTests(unittest.TestCase):
+    def test_export_checks_exact_current_checkout_sources_for_each_scope(self):
+        names = ('chromium/driver-module/Kbuild', 'chromium/scripts/link_g17_stock_module.py',
+            'chromium/scripts/compile_g17_candidate.py', 'chromium/scripts/verify_g17_retirement.py',
+            'chromium/scripts/verify_g17_mmio_object.py', 'chromium/scripts/inspect_gpu_module.py',
+            'chromium/scripts/compare_g17_objects.py', 'chromium/scripts/verify_g17_fault.py')
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory)/'new-checkout'; project.mkdir()
+            for name in names:
+                path = project/name; path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(name+'\n')
+            with patch.object(export.policy, 'PROJECT', project):
+                for target, count in (('g17-counter-ack', 3), ('g17-reset-refs', 7), ('g17-reset-fault', 8)):
+                    bindings = {str(project/name):export.policy.sha(project/name) for name in names[:count]}
+                    linked = dict(inputs_sha256=bindings)
+                    before = copy.deepcopy(linked)
+                    with self.subTest(target=target):
+                        export.check_project_link_sources(linked, target)
+                        self.assertEqual(linked, before)
+                        for key in bindings:
+                            changed = copy.deepcopy(linked); changed['inputs_sha256'].pop(key)
+                            with self.assertRaisesRegex(ValueError, 'never rewrite historical receipts'):
+                                export.check_project_link_sources(changed, target)
+                            changed = copy.deepcopy(linked); changed['inputs_sha256'][key] = '0'*64
+                            with self.assertRaisesRegex(ValueError, 'Changed bound input'):
+                                export.check_project_link_sources(changed, target)
+
+    def test_foreign_project_export_fails_before_build_probes_without_rewriting_receipts(self):
+        rows = self.reset_receipts()
+        rows[2]['inputs_sha256'] = {'/unavailable-old-checkout/chromium/driver-module/Kbuild':'0'*64}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); roots = [root/name for name in ('native', 'helper', 'link')]
+            for path, row in zip(roots, rows):
+                path.mkdir(); (path/'receipt.json').write_text(json.dumps(row))
+            before = {path/'receipt.json':(path/'receipt.json').read_bytes() for path in roots}
+            with patch.object(export, 'check_bound_files') as check, \
+                    patch.object(export.policy, 'sha', side_effect=AssertionError('Unexpected build probe')):
+                with self.assertRaisesRegex(ValueError, 'rebuild native/helper/link from this checkout'):
+                    export.validate_builds(root/'upstream', *roots, None)
+                check.assert_not_called()
+            self.assertEqual({path:path.read_bytes() for path in before}, before)
+            self.assertEqual({path.relative_to(root).as_posix() for path in root.rglob('*')},
+                {'native', 'helper', 'link', 'native/receipt.json', 'helper/receipt.json', 'link/receipt.json'})
+
     def test_rebuild_extractor_accepts_only_canonical_regular_source_members(self):
         import rebuild_stock_gpu_source as rebuild
         with tempfile.TemporaryDirectory() as directory:

@@ -1,0 +1,1404 @@
+// Copyright 2026 The Chromium Authors
+// SPDX-License-Identifier: Apache-2.0
+// Production methods are included verbatim by test_local_keyboard_actions.py.
+// These fakes implement only external APIs, never keyboard action decisions.
+#include "pen_local_keyboard_modes.h"
+#include "pen_pinyin_engine.h"
+#include "pen_keyboard_edit.h"
+
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <charconv>
+#include <codecvt>
+#include <cstdint>
+#include <cstdlib>
+#include <functional>
+#include <iostream>
+#include <locale>
+#include <memory>
+#include <map>
+#include <optional>
+#include <stdexcept>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+#define FROM_HERE 0
+static std::vector<std::string> capture_logs;
+struct CaptureLog {
+  std::ostringstream message;
+  ~CaptureLog() { capture_logs.push_back(message.str()); }
+  template<class T> CaptureLog& operator<<(const T& value) { message << value; return *this; }
+};
+#define LOG(level) CaptureLog()
+
+namespace base {
+// The fixture owns objects for its entire scope; this is not a Chromium
+// WeakPtr invalidation/lifetime test. Reentrant session changes use real ids.
+template <class T> struct WeakPtrFactory {
+  T* owner;
+  T* GetWeakPtr() { return owner; }
+};
+template<class T> using WeakPtr=T*;
+template <class Signature> struct RepeatingCallback;
+template <class... Args> struct RepeatingCallback<void(Args...)> {
+  std::function<void(Args...)> function;
+  explicit operator bool() const { return bool(function); }
+  void Run(Args... args) { function(std::move(args)...); }
+};
+template <class Method, class Owner, class... Args>
+auto BindOnce(Method method, Owner* owner, Args... args) {
+  if constexpr(std::is_member_function_pointer_v<Method>)
+    return [=](auto result) { std::invoke(method, owner, args..., std::move(result)); };
+  else return [=] { std::invoke(method, owner, args...); };
+}
+template <class Callback> auto BindOnce(Callback callback) { return callback; }
+struct ScopedClosureRunner {
+  std::function<void()> callback;
+  template<class T> explicit ScopedClosureRunner(T value):callback(std::move(value)){}
+  ~ScopedClosureRunner(){callback();}
+};
+
+inline uint64_t now_ms = 10000;
+struct Duration {
+  uint64_t value;
+  uint64_t InMilliseconds() const { return value; }
+  bool operator>=(const Duration& other) const{return value>=other.value;}
+};
+inline Duration Milliseconds(uint64_t value) { return {value}; }
+struct TimeTicks {
+  uint64_t value=0;
+  static TimeTicks Now() { return {now_ms}; }
+  Duration since_origin() const { return {value}; }
+  bool is_null() const{return value==0;}
+  Duration operator-(const TimeTicks& other) const{return {value-other.value};}
+};
+struct OneShotTimer {
+  std::function<void()> task;
+  uint64_t delay_ms = 0;
+  size_t starts = 0, stops = 0;
+  template <class T> void Start(int, Duration delay, T* owner, void (T::*method)()) {
+    ++starts;
+    delay_ms = delay.value;
+    task = [=] { (owner->*method)(); };
+  }
+  bool IsRunning() const { return bool(task); }
+  void Stop() { ++stops; task = {}; }
+  void Fire() {
+    assert(task);
+    auto callback = std::move(task);
+    task = {};
+    callback();
+  }
+};
+
+inline size_t utf16_conversions=0;
+inline std::u16string UTF8ToUTF16(const std::string& text) {
+  ++utf16_conversions;
+  return std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>().from_bytes(text);
+}
+inline std::string UTF16ToUTF8(const std::u16string& text) {
+  return std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t>().to_bytes(text);
+}
+inline bool IsStringUTF8(const std::string& text) {
+  try { UTF8ToUTF16(text); return true; }
+  catch (const std::range_error&) { return false; }
+}
+inline bool IsAsciiAlpha(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+inline char ToUpperASCII(char c) { return c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c; }
+inline char ToLowerASCII(char c) { return c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c; }
+template <class T> bool ParseNumber(const std::string& text, T* value) {
+  const auto result = std::from_chars(text.data(), text.data() + text.size(), *value);
+  return result.ec == std::errc() && result.ptr == text.data() + text.size();
+}
+inline bool StringToInt(const std::string& s, int* v) { return ParseNumber(s, v); }
+inline bool StringToUint64(const std::string& s, uint64_t* v) { return ParseNumber(s, v); }
+inline bool StringToSizeT(const std::string& s, size_t* v) { return ParseNumber(s, v); }
+}  // namespace base
+
+namespace gfx {
+struct Range {
+  size_t first = 0, last = 0;
+  Range() = default;
+  explicit Range(size_t caret) : first(caret), last(caret) {}
+  static Range InvalidRange(){return {size_t(-1),size_t(-1)};}
+  Range(size_t start, size_t end) : first(start), last(end) {}
+  bool IsValid() const { return first != size_t(-1) && last != size_t(-1); }
+  size_t start() const { return first; }
+  size_t end() const { return last; }
+  size_t GetMin() const { return std::min(first, last); }
+  size_t GetMax() const { return std::max(first, last); }
+  size_t length() const { return GetMax() - GetMin(); }
+  bool is_empty() const { return first == last; }
+  bool operator==(const Range&) const = default;
+};
+}  // namespace gfx
+
+namespace ui {
+enum { TEXT_INPUT_TYPE_TEXT, TEXT_INPUT_TYPE_PASSWORD };
+enum { TEXT_INPUT_FLAG_HAS_BEEN_PASSWORD = 1 << 12,
+       TEXT_INPUT_FLAG_HAS_BEEN_CUSTOM_PASSWORD = 1 << 14 };
+enum KeyboardCode { VKEY_BACK, VKEY_RETURN, VKEY_LEFT, VKEY_RIGHT, VKEY_Z, VKEY_A };
+enum { EF_CONTROL_DOWN = 1 };
+enum class EventType { kKeyPressed, kKeyReleased };
+enum class TextEditCommand { UNDO };
+struct Event { using Properties = std::map<std::string, std::vector<uint8_t>>; };
+inline constexpr char kPropertyFromVK[] = "from_vk";
+inline constexpr size_t kPropertyFromVKSize = 1;
+struct KeyEvent {
+  EventType type;
+  KeyboardCode code;
+  int flags;
+  Event::Properties properties;
+  KeyEvent(EventType t, KeyboardCode c, int f) : type(t), code(c), flags(f) {}
+  void SetProperties(const Event::Properties& value) { properties = value; }
+};
+struct CompositionText {
+  std::u16string text;
+  gfx::Range selection;
+};
+struct TextInputClient {
+  enum class InsertTextCursorBehavior { kMoveCursorAfterText };
+  int type = TEXT_INPUT_TYPE_TEXT, flags = 0;
+  bool can_compose = true, learning = true;
+  bool undo_enabled = true;
+  bool surrounding_includes_composition = false;
+  bool range_readable = true, selection_readable = true, selection_supported = true;
+  bool selection_delayed = false;
+  std::optional<gfx::Range> selected;
+  std::u16string committed = u"seed", composition;
+  std::vector<std::u16string> inserts;
+  std::vector<std::string> events;
+  std::vector<gfx::Range> selections;
+  std::function<void()> on_insert, on_clear, on_select, on_get_range;
+  int GetTextInputType() const { return type; }
+  int GetTextInputFlags() const { return flags; }
+  bool ShouldDoLearning() const { return learning; }
+  bool IsTextEditCommandEnabled(TextEditCommand command) const {
+    assert(command == TextEditCommand::UNDO);
+    return undo_enabled;
+  }
+  bool CanComposeInline() const { return can_compose; }
+  void SetCompositionText(const CompositionText& value) {
+    composition = value.text;
+    events.push_back("compose:" + base::UTF16ToUTF8(value.text));
+  }
+  void ClearCompositionText() {
+    events.push_back("clear");
+    composition.clear();
+    if (on_clear) on_clear();
+  }
+  void InsertText(const std::u16string& value, InsertTextCursorBehavior) {
+    events.push_back("insert:" + base::UTF16ToUTF8(value));
+    inserts.push_back(value);
+    committed += value;
+    composition.clear();
+    if (on_insert) on_insert();
+  }
+  bool GetEditableSelectionRange(gfx::Range* range) const {
+    *range = selected.value_or(gfx::Range(committed.size()));
+    return selection_readable;
+  }
+  bool GetTextRange(gfx::Range* range) const {
+    if (on_get_range) on_get_range();
+    *range = {0, committed.size()+(surrounding_includes_composition?composition.size():0)};
+    return range_readable;
+  }
+  bool SetEditableSelectionRange(gfx::Range range) {
+    events.push_back("select");
+    selections.push_back(range);
+    if (!selection_supported) return false;
+    if (!selection_delayed) selected = range;
+    if (on_select) on_select();
+    return true;
+  }
+  void ExtendSelectionAndDelete(int, int) { events.push_back("delete_selection"); }
+};
+struct InputMethod {
+  struct Details { bool dispatcher_destroyed = false, target_destroyed = false; };
+  std::vector<KeyEvent> events;
+  std::function<void(const KeyEvent&)> on_dispatch;
+  Details DispatchKeyEvent(KeyEvent* event) {
+    assert(event->properties.contains(kPropertyFromVK));
+    assert(event->properties.at(kPropertyFromVK) == std::vector<uint8_t>{0});
+    events.push_back(*event);
+    if (on_dispatch) on_dispatch(*event);
+    return {};
+  }
+};
+}  // namespace ui
+
+namespace views {
+struct Widget {
+  bool active = true;
+  bool IsActive() const { return active; }
+};
+struct Textfield : ui::TextInputClient {
+  bool focused = true, focus_succeeds = true;
+  int focus_requests = 0, selection_restores = 0;
+  std::function<void()> on_focus, on_restore;
+  bool HasFocus() const { return focused; }
+  gfx::Range GetSelectedRange() const { return selected.value_or(gfx::Range(committed.size())); }
+  void RequestFocus() {
+    ++focus_requests;
+    if (focus_succeeds) focused = true;
+    if (on_focus) on_focus();
+  }
+  void SetSelectedRange(gfx::Range range) {
+    ++selection_restores; selected = range;
+    if (on_restore) on_restore();
+  }
+};
+}  // namespace views
+
+namespace pen {
+// Only asynchronous transport is fake; production RunLocalQuery supplies all
+// arguments and binds job/session/revision to production LocalQueryReady.
+struct QueryTransport {
+  struct Job {
+    std::string raw, fixed;
+    bool nine_key = false, correction = false;
+    std::function<void(PinyinEngine::Result)> reply;
+  };
+  std::vector<Job> jobs;
+  std::vector<PinyinEngine::Candidate> learned;
+  std::string confirmed;
+  struct QueryCall {
+    QueryTransport* owner;
+    QueryCall& WithArgs(std::string raw, bool nine, bool correction, std::string fixed) {
+      owner->jobs.push_back({std::move(raw), std::move(fixed), nine, correction, {}});
+      return *this;
+    }
+    template <class Callback> void Then(Callback callback) {
+      owner->jobs.back().reply = std::move(callback);
+    }
+  };
+  struct LearnCall {
+    QueryTransport* owner;
+    LearnCall& WithArgs(std::vector<PinyinEngine::Candidate> records, std::string value) {
+      owner->learned = std::move(records);
+      owner->confirmed = std::move(value);
+      return *this;
+    }
+    template <class Callback> void Then(Callback callback) { callback(true); }
+  };
+  QueryCall AsyncCall(decltype(&PinyinEngine::Query)) { return {this}; }
+  LearnCall AsyncCall(decltype(&PinyinEngine::Learn)) { return {this}; }
+  void Reply(size_t index, PinyinEngine::Result result) {
+    auto reply = std::move(jobs.at(index).reply);
+    assert(reply);
+    reply(std::move(result));
+  }
+};
+struct BrowserContext {
+  std::u16string clipboard;
+  std::u16string& keyboard_clipboard() { return clipboard; }
+  int preferences() const{return 0;}
+};
+inline std::string Preference(int,std::string_view){return "en-US";}
+struct WebContents {
+  BrowserContext context;
+  BrowserContext* GetBrowserContext() { return &context; }
+};
+
+struct LocalKeyboardState {
+  bool dark=false,english_ui=false,shift=false,shift_locked=false,parked_composition=false;
+  bool password=false,busy=false,can_paste=false,can_undo=false;
+  uint64_t revision=0;
+  int layout=0,page=0;
+  std::u16string text,preedit,fixed,status;
+  gfx::Range selection;
+  std::vector<std::u16string> candidates,exact;
+  std::vector<bool> corrected;
+};
+struct LocalKeyboardView {
+  int* refreshes;
+  LocalKeyboardState state;
+  void Update(const LocalKeyboardState& value){++*refreshes;state=value;}
+};
+class NativeKeyboard {
+ public:
+  void RememberLocalChinese();
+  void SwitchLocalLayout(int layout, bool globe);
+  bool RefreshLocalPrivacy();
+  void UpdateLocalComposition();
+  void QueryLocal();
+  void RunLocalQuery();
+  void LocalQueryReady(uint64_t, std::string, uint64_t, PinyinEngine::Result);
+  void InsertLocal(std::u16string);
+  void CommitLocalCandidate(size_t);
+  void LocalKey(int key, int flags = 0);
+  void LocalSelect(gfx::Range);
+  void DoneLocal();
+  void LocalAction(std::string);
+
+  // Focus, surrounding-text reads, view rendering and terminal notification
+  // belong to Chromium; record calls here without a replacement controller.
+  bool CurrentTarget() const { return current_target && bool(target_); }
+  bool ReadText(std::u16string* value) const {
+    ++text_reads;
+    if (!CurrentTarget() || !readable) return false;
+    *value = target_->committed;
+    if (target_->surrounding_includes_composition) *value += target_->composition;
+    return true;
+  }
+  void RefreshLocal();
+  void ScheduleLocalRefresh();
+  void PollLocal();
+  void RefreshLocalState(bool);
+  // Handoff lifecycle belongs to the native session fixture, not this action
+  // fixture. Record the production LocalAction dispatch without simulating it.
+  void SuspendLocal() { ++suspends; }
+  void Finish(const char* status, const char* detail) {
+    finishes.emplace_back(status, detail);
+  }
+  WebContents* web_contents() { return &web_; }
+
+  std::shared_ptr<ui::TextInputClient> target_ = std::make_shared<views::Textfield>();
+  views::Widget widget;
+  views::Widget* widget_ = &widget;
+  ui::InputMethod input;
+  ui::InputMethod* input_method_ = &input;
+  bool current_target = true, readable = true;
+  bool local_open_ = true, local_password_ = false, local_learning_ = true;
+  bool local_composing_ = false, local_query_busy_ = false;
+  bool local_query_pending_=false,local_refreshing_=false,local_text_dirty_=true,local_candidates_dirty_=true;
+  bool local_dark_=false;
+  std::shared_ptr<LocalKeyboardState> local_state_;
+  base::TimeTicks local_text_read_at_;
+  mutable size_t text_reads=0;
+  bool address_target_ = false, editor_target_ = false;
+  int local_layout_ = 0, local_page_ = 0, refreshes = 0, suspends = 0;
+  LocalKeyboardView view{&refreshes,{}};
+  LocalKeyboardView* local_view_=&view;
+  uint64_t local_revision_ = 1, local_query_job_ = 0;
+  std::string id_ = "session", local_preedit_, local_fixed_;
+  std::u16string local_text_, local_status_;
+  LocalKeyboardModes local_modes_;
+  PinyinEngine::Result local_candidates_;
+  std::vector<PinyinEngine::Candidate> local_learned_;
+  base::RepeatingCallback<void(int)> local_remember_chinese_;
+  base::RepeatingCallback<void(std::u16string)> editor_confirm_, address_confirm_;
+  base::OneShotTimer local_query_timer_;
+  base::OneShotTimer local_refresh_timer_;
+  QueryTransport pinyin_;
+  base::WeakPtrFactory<NativeKeyboard> weak_factory_{this};
+  WebContents web_;
+  std::vector<std::pair<std::string, std::string>> finishes;
+};
+
+#include "local-keyboard-actions.inc"
+}  // namespace pen
+
+namespace {
+using pen::NativeKeyboard;
+using pen::PinyinEngine;
+
+void Type(NativeKeyboard& keyboard, const std::string& text) {
+  for (char c : text) keyboard.LocalAction(std::string("text:") + c);
+}
+PinyinEngine::Result Candidate(std::string text, size_t consumed) {
+  PinyinEngine::Result result;
+  result.ok = true;
+  result.candidates.push_back({std::move(text), "spelling", consumed, false});
+  return result;
+}
+void Resolve(NativeKeyboard& keyboard, PinyinEngine::Result result = {}) {
+  assert(keyboard.local_query_timer_.IsRunning());
+  assert(keyboard.local_query_timer_.delay_ms == 35);
+  keyboard.local_query_timer_.Fire();
+  keyboard.pinyin_.Reply(keyboard.pinyin_.jobs.size() - 1, std::move(result));
+}
+std::string CandidateAction(const NativeKeyboard& keyboard, size_t index = 0) {
+  return "candidate:" + std::to_string(keyboard.local_revision_) + ":" + std::to_string(index);
+}
+std::string ExactAction(const NativeKeyboard& keyboard, const std::string& item) {
+  return "exact:" + std::to_string(keyboard.local_revision_) + ":" + item;
+}
+
+auto CandidateSnapshot(const std::vector<PinyinEngine::Candidate>& candidates) {
+  std::vector<std::tuple<std::string, std::string, size_t, bool>> values;
+  for (const auto& candidate : candidates)
+    values.emplace_back(candidate.text, candidate.spelling, candidate.consumed, candidate.corrected);
+  return values;
+}
+
+auto ActionSnapshot(const NativeKeyboard& k) {
+  // Observe state and boundary calls only; this does not predict controller
+  // decisions. Timer counters also detect an unintended restart or Stop().
+  std::vector<std::tuple<ui::EventType, ui::KeyboardCode, int>> keys;
+  for (const auto& event : k.input.events) keys.emplace_back(event.type, event.code, event.flags);
+  std::vector<std::tuple<std::string, std::string, bool, bool, bool>> queries;
+  for (const auto& job : k.pinyin_.jobs)
+    queries.emplace_back(job.raw, job.fixed, job.nine_key, job.correction, bool(job.reply));
+  return std::make_tuple(
+      k.id_, k.local_open_, k.local_password_, k.local_learning_, k.local_composing_,
+      k.local_query_busy_, k.local_layout_, k.local_page_, k.local_revision_, k.local_query_job_,
+      k.local_preedit_, k.local_fixed_, k.local_text_, k.local_status_,
+      k.local_modes_.preferred_chinese, k.local_modes_.shift, k.local_modes_.HasParked(),
+      k.local_candidates_.ok, k.local_candidates_.error, k.local_candidates_.exact,
+      CandidateSnapshot(k.local_candidates_.candidates), CandidateSnapshot(k.local_learned_),
+      k.target_->committed, k.target_->composition, k.target_->inserts, k.target_->events,
+      k.target_->type, k.target_->flags, k.target_->undo_enabled,
+      k.refreshes, k.suspends, k.finishes, keys,
+      k.local_query_timer_.IsRunning(), k.local_query_timer_.delay_ms,
+      k.local_query_timer_.starts, k.local_query_timer_.stops, queries,
+      CandidateSnapshot(k.pinyin_.learned), k.pinyin_.confirmed, k.web_.context.clipboard);
+}
+
+void ParkRestoreAndSeparateSlots() {
+  NativeKeyboard k;
+  std::vector<int> remembered;
+  k.local_remember_chinese_.function = [&](int layout) { remembered.push_back(layout); };
+  Type(k, "nihao");
+  k.local_fixed_ = "ni'hao";
+  k.target_->events.clear();
+  k.LocalAction("language");
+  assert(k.local_layout_ == 1 && k.local_preedit_.empty() && k.local_fixed_.empty());
+  assert(k.local_modes_.HasParked() && !k.local_composing_);
+  assert(k.target_->events == std::vector<std::string>{"clear"});
+  assert(!k.local_query_timer_.IsRunning());
+  Type(k, "en");
+  assert(k.target_->committed == u"seeden");
+  k.LocalAction("language");
+  assert(k.local_layout_ == 0 && k.local_preedit_ == "nihao" && k.local_fixed_ == "ni'hao");
+  assert(k.target_->composition == u"nihao" && k.target_->inserts.size() == 2);
+
+  k.LocalAction("layout:2");
+  assert(k.local_preedit_.empty() && k.local_fixed_.empty());
+  Type(k, "64426");
+  Resolve(k, {true, {}, {}, {"ni", "mi"}});
+  k.LocalAction(ExactAction(k, "0"));
+  assert(k.local_fixed_ == "ni");
+  k.LocalAction("layout:1");
+  assert(k.local_modes_.HasParked());
+  for (int next : {0, 2, 0, 2}) {
+    k.LocalAction("layout:" + std::to_string(next));
+    assert(k.local_preedit_ == (next == 0 ? "nihao" : "64426"));
+    assert(k.local_fixed_ == (next == 0 ? "ni'hao" : "ni"));
+  }
+  assert(k.target_->committed == u"seeden" && k.target_->inserts.size() == 2);
+  k.LocalAction("layout:1");
+  k.LocalAction("language");
+  assert(k.local_layout_ == 2);  // T9 input, not merely layout choice, persisted preference.
+  assert(remembered == std::vector<int>{2});
+}
+
+void OfficialDispatchDoesNotConsumeComposition() {
+  for (int layout : {0, 1, 2}) for (int phase : {0, 1, 2}) {
+    if (layout == 1 && phase != 0) continue;
+    NativeKeyboard k;
+    k.local_layout_ = layout;
+    Type(k, layout == 2 ? "64426" : "nihao");
+    if (phase == 1) k.local_query_timer_.Fire();
+    if (phase == 2) Resolve(k, Candidate("unused", 5));
+    const auto raw = k.local_preedit_, fixed = k.local_fixed_;
+    const auto revision = k.local_revision_;
+    const auto candidates = CandidateSnapshot(k.local_candidates_.candidates);
+    const auto inserts = k.target_->inserts;
+    const auto composition = k.target_->composition;
+    const bool timer = k.local_query_timer_.IsRunning();
+    k.LocalAction("official");
+    assert(k.suspends == 1 && k.finishes.empty() && k.input.events.empty());
+    assert(k.local_preedit_ == raw && k.local_fixed_ == fixed && k.local_revision_ == revision);
+    assert(CandidateSnapshot(k.local_candidates_.candidates) == candidates);
+    assert(k.target_->inserts == inserts && k.target_->composition == composition);
+    assert(k.local_query_timer_.IsRunning() == timer);
+  }
+  NativeKeyboard password;
+  password.target_->type = ui::TEXT_INPUT_TYPE_PASSWORD;
+  password.LocalAction("official");
+  assert(password.local_password_ && password.suspends == 1);
+  for (bool focused : {false, true}) {
+    NativeKeyboard unavailable;
+    unavailable.current_target = focused;
+    unavailable.local_open_ = !focused;
+    unavailable.LocalAction("official");
+    assert(unavailable.suspends == 0);
+  }
+}
+
+void ClipboardAndUndoDoNotConsumeComposition() {
+  for (const std::string action : {"paste", "undo"}) {
+    for (int layout : {0, 2}) for (int phase : {0, 1, 2}) {
+      NativeKeyboard k;
+      k.local_layout_ = layout;
+      k.web_.context.clipboard = u"clipboard";
+      Type(k, layout == 2 ? "64426" : "nihao");
+      if (phase == 1) k.local_query_timer_.Fire();
+      if (phase == 2) Resolve(k, Candidate("unused", 5));
+      const auto before = ActionSnapshot(k);
+      k.LocalAction(action);
+      assert(ActionSnapshot(k) == before);
+    }
+    NativeKeyboard password;
+    password.target_->type = ui::TEXT_INPUT_TYPE_PASSWORD;
+    password.web_.context.clipboard = u"clipboard";
+    assert(password.RefreshLocalPrivacy());
+    const auto before = ActionSnapshot(password);
+    password.LocalAction(action);
+    assert(ActionSnapshot(password) == before);
+  }
+  NativeKeyboard paste;
+  paste.web_.context.clipboard = u"clipboard";
+  paste.LocalAction("paste");
+  assert(paste.target_->inserts == std::vector<std::u16string>{u"clipboard"});
+  assert(paste.target_->committed == u"seedclipboard" && paste.finishes.empty());
+  for (bool enabled : {false, true}) {
+    NativeKeyboard undo;
+    undo.target_->undo_enabled = enabled;
+    const auto before = ActionSnapshot(undo);
+    undo.LocalAction("undo");
+    if (!enabled) assert(ActionSnapshot(undo) == before);
+    else {
+      assert(undo.input.events.size() == 2);
+      for (const auto& event : undo.input.events)
+        assert(event.code == ui::VKEY_Z && event.flags == ui::EF_CONTROL_DOWN);
+    }
+  }
+}
+
+void NativeKeysRestoreOnlyRealFieldFocusAndSelection() {
+  for (bool address : {false, true}) {
+    for (const gfx::Range selection : {gfx::Range(1), gfx::Range(4, 1), gfx::Range(1, 4)}) {
+      NativeKeyboard k;
+      k.address_target_ = address; k.editor_target_ = !address;
+      auto* field = static_cast<views::Textfield*>(k.target_.get());
+      field->committed = u"A\U0001f600BC";
+      field->focused = false;
+      field->selected = selection;
+      field->on_focus = [&] { field->selected = gfx::Range(0, field->committed.size()); };
+      k.input.on_dispatch = [&](const ui::KeyEvent&) {
+        assert(field->HasFocus() && field->GetSelectedRange() == selection);
+      };
+      for (int i = 0; i < 4; ++i) k.LocalAction("backspace");
+      assert(field->focus_requests == 1 && field->selection_restores == 1);
+      assert(k.input.events.size() == 8 && k.refreshes == 4);
+      for (const auto& event : k.input.events) assert(event.code == ui::VKEY_BACK);
+      assert(field->inserts.empty() && field->selections.empty());
+      assert(field->committed == u"A\U0001f600BC");
+      // This fixture proves native dispatch/focus boundaries, not deletion
+      // semantics. Grapheme deletion remains entirely in Chromium's engine.
+    }
+    for (const std::string action : {"left", "right", "undo"}) {
+      NativeKeyboard k;
+      k.address_target_ = address; k.editor_target_ = !address;
+      auto* field = static_cast<views::Textfield*>(k.target_.get());
+      field->focused = false;
+      k.LocalAction(action);
+      assert(field->focus_requests == 1 && field->selection_restores == 0);
+      assert(k.input.events.size() == 2);
+    }
+  }
+}
+
+void CaptureTracePrecedesInactiveWidgetGuard() {
+  const char* prior = std::getenv("CHROMIUM_CAPTURE_SOCKET");
+  const auto saved = prior ? std::optional<std::string>(prior) : std::nullopt;
+  unsetenv("CHROMIUM_CAPTURE_SOCKET");
+  NativeKeyboard k; k.address_target_ = true; k.widget.active = false;
+  auto* field = static_cast<views::Textfield*>(k.target_.get());
+  field->focused = false; field->committed = u"private field contents";
+  capture_logs.clear();
+  k.LocalKey(ui::VKEY_BACK);
+  assert(capture_logs.empty());
+  setenv("CHROMIUM_CAPTURE_SOCKET", "fixture", 1);
+  k.LocalKey(ui::VKEY_BACK);
+  assert(capture_logs == std::vector<std::string>{"Pen local key native=1 active=0 focus=0"});
+  assert(field->focus_requests == 0 && k.input.events.empty());
+  if (saved) setenv("CHROMIUM_CAPTURE_SOCKET", saved->c_str(), 1);
+  else unsetenv("CHROMIUM_CAPTURE_SOCKET");
+}
+
+void NativeFocusRepairCannotActivateOrUseInvalidOwner() {
+  for (int failure = 0; failure < 9; ++failure) {
+    NativeKeyboard k; k.address_target_ = true;
+    auto old = k.target_;
+    auto* field = static_cast<views::Textfield*>(old.get());
+    field->focused = false;
+    if (failure == 0) k.widget.active = false;
+    if (failure == 1) field->focus_succeeds = false;
+    if (failure == 2) field->on_focus = [&] { k.id_ = "replacement"; };
+    if (failure == 3) field->on_focus = [&] { k.current_target = false; };
+    if (failure == 4) field->on_focus = [&] { k.target_ = std::make_shared<views::Textfield>(); };
+    if (failure == 5) field->on_focus = [&] { k.widget.active = false; };
+    if (failure == 6) field->on_focus = [&] { k.local_open_ = false; };
+    if (failure == 7) field->selected = gfx::Range(size_t(-1));
+    if (failure == 8) k.current_target = false;
+    k.LocalKey(ui::VKEY_BACK);
+    assert(k.input.events.empty() && k.refreshes == 0 && field->inserts.empty());
+    assert(field->selection_restores == 0);
+    assert(field->focus_requests == int(failure != 0 && failure != 7 && failure != 8));
+  }
+  for (int boundary = 0; boundary < 3; ++boundary) {
+    NativeKeyboard k; k.editor_target_ = true;
+    auto* field = static_cast<views::Textfield*>(k.target_.get());
+    field->selected = gfx::Range(3, 1);
+    field->focused = false;
+    field->on_focus = [&] { field->selected = gfx::Range(0); };
+    field->on_restore = [&] {
+      if (boundary == 0) k.id_ = "replacement";
+      if (boundary == 1) field->focused = false;
+      if (boundary == 2) k.widget.active = false;
+    };
+    k.LocalKey(ui::VKEY_BACK);
+    assert(field->selection_restores == 1 && k.input.events.empty() && k.refreshes == 0);
+  }
+  for (bool released : {false, true}) for (int boundary = 0; boundary < 3; ++boundary) {
+    NativeKeyboard k; k.editor_target_ = true;
+    auto* field = static_cast<views::Textfield*>(k.target_.get());
+    k.input.on_dispatch = [&](const ui::KeyEvent& event) {
+      if ((event.type == ui::EventType::kKeyReleased) != released) return;
+      if (boundary == 0) k.id_ = "replacement";
+      if (boundary == 1) field->focused = false;
+      if (boundary == 2) k.widget.active = false;
+    };
+    k.LocalKey(ui::VKEY_BACK);
+    assert(k.input.events.size() == (released ? 2u : 1u) && k.refreshes == 0);
+  }
+}
+
+void NativeSelectAllUsesRangeWithoutKeyFocus() {
+  for (bool address : {false, true}) for (const std::u16string text : {u"", u"A\U0001f600BC"}) {
+    NativeKeyboard k;
+    k.address_target_ = address; k.editor_target_ = !address;
+    auto* field = static_cast<views::Textfield*>(k.target_.get());
+    field->committed = text; field->focused = false;
+    k.LocalAction("select_all");
+    assert(field->selections == std::vector<gfx::Range>{gfx::Range(0, text.size())});
+    assert(field->GetSelectedRange() == gfx::Range(0, text.size()));
+    assert(k.input.events.empty() && field->focus_requests == 0 && field->inserts.empty());
+    assert(field->committed == text && k.refreshes == 1);
+  }
+  for (int failure = 0; failure < 5; ++failure) {
+    NativeKeyboard k; k.address_target_ = true;
+    auto* field = static_cast<views::Textfield*>(k.target_.get());
+    if (failure == 0) k.widget.active = false;
+    if (failure == 1) field->range_readable = false;
+    if (failure == 2) field->on_get_range = [&] { k.id_ = "replacement"; };
+    if (failure == 3) field->on_get_range = [&] { k.current_target = false; };
+    if (failure == 4) field->on_get_range = [&] { k.widget.active = false; };
+    k.LocalAction("select_all");
+    assert(field->selections.empty() && field->inserts.empty() && k.input.events.empty());
+    assert(field->focus_requests == 0);
+  }
+}
+
+void WebRouteAndPasswordMetadataRemainPrivate() {
+  for (const std::string action : {"select_all", "backspace", "left", "right"}) {
+    NativeKeyboard web;
+    auto* field = static_cast<views::Textfield*>(web.target_.get());
+    field->focused = false;
+    web.widget.active = false;
+    web.LocalAction(action);
+    assert(web.input.events.size() == 2 && field->focus_requests == 0 && field->selections.empty());
+  }
+  for (const std::string action : {"backspace", "select_all"}) {
+    NativeKeyboard password; password.editor_target_ = true; password.readable = false;
+    auto* field = static_cast<views::Textfield*>(password.target_.get());
+    field->type = ui::TEXT_INPUT_TYPE_PASSWORD;
+    field->selection_readable = field->range_readable = false;
+    field->focused = false; field->selected = gfx::Range(3, 1);
+    field->on_focus = [&] { field->selected = gfx::Range(0); };
+    password.LocalAction(action);
+    assert(password.local_password_ && password.local_text_.empty());
+    assert(field->GetSelectedRange() == gfx::Range(3, 1));
+    assert(field->focus_requests == 1 && field->selection_restores == 1);
+    assert(password.input.events.size() == 2 && field->selections.empty() && field->inserts.empty());
+  }
+}
+
+void PendingRepliesCannotCrossLayouts() {
+  NativeKeyboard k;
+  Type(k, "ni");
+  k.local_query_timer_.Fire();
+  assert(k.local_query_busy_ && k.pinyin_.jobs.size() == 1);
+  k.LocalAction("layout:1");
+  k.pinyin_.Reply(0, Candidate("old", 2));
+  assert(!k.local_query_busy_ && k.local_candidates_.candidates.empty());
+  assert(!k.local_query_timer_.IsRunning() && k.target_->committed == u"seed");
+  k.LocalAction("layout:0");
+  k.local_query_timer_.Fire();
+  const auto previous_action = CandidateAction(k);
+  k.LocalAction("layout:2");
+  Type(k, "64");
+  assert(k.local_query_busy_ && !k.local_query_timer_.IsRunning());
+  k.pinyin_.Reply(1, Candidate("wrong-layout", 2));
+  assert(k.local_candidates_.candidates.empty() && k.local_query_busy_);
+  assert(k.local_preedit_ == "64" && !k.local_query_timer_.IsRunning());
+  assert(k.pinyin_.jobs.size()==3);
+  k.pinyin_.Reply(2, Candidate("\u4f60", 2));
+  assert(k.pinyin_.jobs.back().raw == "64" && k.pinyin_.jobs.back().nine_key);
+  assert(k.pinyin_.jobs.back().correction && k.pinyin_.jobs.back().fixed.empty());
+  k.LocalAction(previous_action);
+  assert(k.target_->inserts.empty() && k.local_preedit_ == "64");
+  k.LocalAction(CandidateAction(k));
+  assert(k.target_->inserts == std::vector<std::u16string>{u"\u4f60"});
+}
+
+void ShiftAndChineseUppercase() {
+  for (int layout : {0, 1, 2}) {
+    NativeKeyboard k;
+    k.local_layout_ = layout;
+    base::now_ms = 10000;
+    k.LocalAction("shift");
+    k.LocalAction("text:,");
+    assert(k.local_modes_.shift == 1);  // Punctuation does not consume one-shot shift.
+    k.LocalAction("text:a");
+    assert(k.target_->inserts.back() == u"A" && k.local_modes_.shift == 0);
+    assert(k.local_preedit_.empty() && !k.local_query_timer_.IsRunning());
+    k.LocalAction("shift");
+    base::now_ms += 399;
+    k.LocalAction("shift");
+    assert(k.local_modes_.shift == 2);
+    Type(k, "bc");
+    assert(k.target_->inserts.back() == u"C" && k.local_modes_.shift == 2);
+    k.LocalAction("shift");
+    assert(k.local_modes_.shift == 0);
+    k.LocalAction("text:D");
+    if (layout == 0) assert(k.local_preedit_ == "d");
+    else assert(k.target_->inserts.back() == u"d");
+  }
+  NativeKeyboard k;
+  Type(k, "ni");
+  k.LocalAction("shift");
+  k.LocalAction("text:a");
+  assert(k.target_->inserts.back() == u"niA" && k.local_preedit_.empty());
+}
+
+void PagesAndPunctuation() {
+  for (int layout : {0, 1, 2}) {
+    NativeKeyboard k;
+    k.local_layout_ = layout;
+    k.LocalAction("numbers");
+    assert(k.local_page_ == 1);
+    k.LocalAction("text:1");
+    k.LocalAction("symbols");
+    assert(k.local_page_ == 2);
+    k.LocalAction("symbols");
+    assert(k.local_page_ == 1);  // Symbol page's 123 returns to numbers.
+    k.LocalAction("symbols");
+    k.LocalAction("numbers");  // ABC from symbols.
+    assert(k.local_page_ == 0 && k.local_layout_ == layout);
+    k.LocalAction("numbers");
+    assert(k.local_page_ == 1);
+    k.LocalAction("numbers");  // ABC from numbers.
+    assert(k.local_page_ == 0);
+    assert(k.target_->inserts == std::vector<std::u16string>{u"1"});
+    assert(k.local_preedit_.empty());
+    const std::string keys[] = {",", ".", "?", "!", ":", ";", "(", ")", "[", "]"};
+    const std::u16string mapped[] = {u"\uff0c", u"\u3002", u"\uff1f", u"\uff01", u"\uff1a",
+                                     u"\uff1b", u"\uff08", u"\uff09", u"\u3010", u"\u3011"};
+    for (size_t i = 0; i < std::size(keys); ++i) {
+      k.LocalAction("text:" + keys[i]);
+      assert(k.target_->inserts.back() == (layout == 1 ? base::UTF8ToUTF16(keys[i]) : mapped[i]));
+    }
+  }
+  NativeKeyboard k;
+  Type(k, "ni");
+  k.LocalAction("text:,");
+  assert(k.target_->inserts.back() == u"ni\uff0c");
+}
+
+void NoCandidateKeepsRawAndEnterUsesRaw() {
+  for (int layout : {0, 2}) {
+    for (const std::string action : {"done", "space"}) {
+      NativeKeyboard k;
+      k.local_layout_ = layout;
+      const std::string raw = layout == 0 ? "nihao" : "64426";
+      Type(k, raw);
+      k.LocalAction(action);  // Timer pending.
+      assert(k.local_preedit_ == raw && k.target_->inserts.empty() && k.finishes.empty());
+      k.local_query_timer_.Fire();
+      k.LocalAction(action);  // Query in flight.
+      assert(k.local_preedit_ == raw && k.target_->inserts.empty() && k.finishes.empty());
+      k.pinyin_.Reply(0, {true, {}, {}, {}});
+      k.LocalAction(action);  // Successful dictionary reply, no candidates.
+      assert(k.local_preedit_ == raw && !k.local_status_.empty());
+      assert(k.target_->inserts.empty() && k.finishes.empty());
+      k.LocalAction("enter");
+      assert(k.target_->inserts == std::vector<std::u16string>{base::UTF8ToUTF16(raw)});
+      assert(k.local_preedit_.empty() && k.finishes.empty() && k.input.events.empty());
+      k.LocalAction(action);
+      if (action == "done") assert(k.finishes.size() == 1);
+      else assert(k.target_->inserts.back() == u" ");
+    }
+    // Enter is an explicit raw escape even if a candidate query is in flight.
+    NativeKeyboard k;
+    k.local_layout_ = layout;
+    Type(k, layout == 0 ? "ni" : "64");
+    k.local_query_timer_.Fire();
+    const auto raw = k.local_preedit_;
+    k.LocalAction("enter");
+    k.pinyin_.Reply(0, Candidate("late", 2));
+    assert(k.target_->inserts.back() == base::UTF8ToUTF16(raw));
+    assert(k.local_candidates_.candidates.empty() && k.local_preedit_.empty());
+  }
+}
+
+void CandidateConsumptionAndGuards() {
+  for (const std::string action : {"candidate", "done", "space"}) {
+    NativeKeyboard k;
+    Type(k, "nihaoma");
+    k.local_fixed_ = "ni'hao'ma";
+    Resolve(k, Candidate("\u4f60\u597d", 5));  // Two Hanzi, five raw bytes.
+    assert(k.pinyin_.jobs.back().raw == "nihaoma");
+    assert(k.pinyin_.jobs.back().fixed == "ni'hao'ma" && !k.pinyin_.jobs.back().nine_key);
+    k.LocalAction(action == "candidate" ? CandidateAction(k) : action);
+    assert(k.target_->inserts == std::vector<std::u16string>{u"\u4f60\u597d"});
+    assert(k.local_preedit_ == "ma" && k.local_fixed_ == "ma");
+    assert(k.target_->composition == u"ma" && k.finishes.empty());
+    assert(k.local_learned_.size() == 1 && k.pinyin_.learned.empty());
+    Resolve(k, Candidate("\u5417", 2));
+    k.LocalAction(CandidateAction(k));
+    assert(k.local_preedit_.empty() && k.local_fixed_.empty());
+    k.LocalAction("layout:1");
+    k.LocalAction("layout:0");
+    assert(k.local_preedit_.empty());  // Consumed parked slot cannot resurrect.
+  }
+  for (size_t consumed : {size_t{0}, size_t{3}}) {
+    NativeKeyboard k;
+    Type(k, "ni");
+    Resolve(k, Candidate("bad", consumed));
+    k.LocalAction(CandidateAction(k));
+    assert(k.target_->inserts.empty() && k.local_preedit_ == "ni");
+  }
+  NativeKeyboard t9;
+  t9.local_layout_ = 2;
+  Type(t9, "6442662");
+  t9.local_fixed_ = "ni'hao'ma";
+  Resolve(t9, Candidate("\u4f60\u597d", 5));
+  t9.LocalAction(CandidateAction(t9));
+  assert(t9.target_->inserts.back() == u"\u4f60\u597d");
+  assert(t9.local_preedit_ == "62" && t9.local_fixed_ == "ma");
+  Resolve(t9);
+  assert(t9.pinyin_.jobs.back().raw == "62" && t9.pinyin_.jobs.back().fixed == "ma");
+  NativeKeyboard k;
+  Type(k, "ni");
+  k.local_candidates_ = Candidate("pending", 2);
+  k.LocalAction(CandidateAction(k));
+  assert(k.target_->inserts.empty());  // Timer guard.
+  k.local_query_timer_.Fire();
+  k.LocalAction(CandidateAction(k));
+  assert(k.target_->inserts.empty());  // Busy guard.
+  k.pinyin_.Reply(0, Candidate("\u4f60", 2));
+  k.LocalAction(CandidateAction(k, 1));
+  assert(k.target_->inserts.empty());  // Index guard.
+  k.current_target = false;
+  k.LocalAction(CandidateAction(k));
+  assert(k.target_->inserts.empty());  // Focus guard.
+}
+
+void ExactFilteringAndDelete() {
+  NativeKeyboard k;
+  k.local_layout_ = 2;
+  Type(k, "64426");
+  Resolve(k, {true, {}, {}, {"ni", "mi"}});
+  const auto stale = ExactAction(k, "0");
+  k.LocalAction(ExactAction(k, "2"));
+  assert(k.local_fixed_.empty() && !k.local_query_timer_.IsRunning());
+  k.LocalAction(ExactAction(k, "0"));
+  assert(k.local_fixed_ == "ni" && k.local_preedit_ == "64426");
+  Resolve(k, {true, {}, {}, {"hao"}});
+  k.LocalAction(stale);
+  assert(k.local_fixed_ == "ni");
+  assert(k.pinyin_.jobs.back().fixed == "ni");
+  k.LocalAction(ExactAction(k, "0"));
+  assert(k.local_fixed_ == "ni'hao");
+  Resolve(k);
+  k.LocalAction(ExactAction(k, "all"));
+  assert(k.local_fixed_.empty() && k.local_preedit_ == "64426");
+  Resolve(k);
+  assert(k.pinyin_.jobs.back().fixed.empty());
+  k.local_fixed_ = "ni'hao";
+  k.LocalAction("backspace");
+  assert(k.local_preedit_ == "6442" && k.local_fixed_.empty() && k.input.events.empty());
+  for (int i = 0; i < 4; ++i) k.LocalAction("backspace");
+  assert(k.local_preedit_.empty() && !k.local_composing_);
+  assert(k.target_->composition.empty() && !k.local_query_timer_.IsRunning());
+  assert(k.target_->inserts.empty() && k.target_->committed == u"seed");
+
+  // Empty native delete does not break rapid globe cycling; a real native
+  // content change does. The dispatch hook supplies that platform outcome.
+  for (bool changed : {false, true}) {
+    NativeKeyboard empty;
+    empty.target_->committed.clear();
+    empty.LocalAction("language");
+    assert(empty.local_layout_ == 1);
+    empty.input.on_dispatch = [&](const ui::KeyEvent& event) {
+      if (changed && event.type == ui::EventType::kKeyPressed)
+        empty.target_->committed = u"native-edit";
+    };
+    empty.LocalAction("backspace");
+    assert(empty.input.events.size() == 2);
+    assert(empty.input.events[0].code == ui::VKEY_BACK);
+    assert(empty.input.events[0].type == ui::EventType::kKeyPressed);
+    assert(empty.input.events[1].type == ui::EventType::kKeyReleased);
+    empty.LocalAction("language");
+    assert(empty.local_layout_ == (changed ? 0 : 2));
+  }
+}
+
+void PendingExactNeverCommitsRaw(bool busy) {
+  NativeKeyboard k;
+  k.local_layout_ = 2;
+  Type(k, "64426");
+  Resolve(k, {true, {}, {}, {"ni"}});
+  const auto old_action = ExactAction(k, "0");
+  k.LocalAction(old_action);
+  assert(k.local_fixed_ == "ni" && k.local_query_timer_.IsRunning());
+  if (busy) k.local_query_timer_.Fire();
+  const auto revision = k.local_revision_;
+  k.LocalAction(old_action);
+  // An unavailable/stale filter must be a no-op, not a raw commit through the
+  // generic command fallthrough. Keep this assertion if production regresses.
+  assert(k.target_->inserts.empty());
+  assert(k.local_preedit_ == "64426" && k.local_fixed_ == "ni");
+  assert(k.local_revision_ == revision);
+}
+void PendingExactTimer() { PendingExactNeverCommitsRaw(false); }
+void PendingExactBusy() { PendingExactNeverCommitsRaw(true); }
+
+void StaleExactAfterZh26Restore() {
+  // Check all three query phases, so layout guarding cannot accidentally rely
+  // on only the timer/busy guards or a stale revision comparison.
+  for (int phase : {0, 1, 2}) {
+    NativeKeyboard k;
+    Type(k, "nihao");
+    k.local_fixed_ = "ni'hao";
+    k.LocalAction("layout:2");
+    Type(k, "64426");
+    Resolve(k, {true, {}, {}, {"ni"}});
+    const auto old_index = ExactAction(k, "0");
+    const auto old_all = ExactAction(k, "all");
+    k.LocalAction(old_index);
+    k.LocalAction("layout:1");
+    k.LocalAction("layout:0");
+    assert(k.local_preedit_ == "nihao" && k.local_fixed_ == "ni'hao");
+    assert(k.target_->composition == u"nihao" && k.local_modes_.HasParked());
+    if (phase != 0) k.local_query_timer_.Fire();
+    if (phase == 2) k.pinyin_.Reply(k.pinyin_.jobs.size() - 1, Candidate("\u4f60\u597d", 5));
+    const auto before = ActionSnapshot(k);
+    for (const auto& action : {old_index, old_all, ExactAction(k, "0"), ExactAction(k, "all")}) {
+      k.LocalAction(action);
+      assert(k.target_->inserts.empty());
+      assert(ActionSnapshot(k) == before);
+    }
+    k.LocalAction("layout:2");
+    assert(k.local_preedit_ == "64426" && k.local_fixed_ == "ni");
+    k.LocalAction("layout:0");
+    assert(k.local_preedit_ == "nihao" && k.local_fixed_ == "ni'hao");
+    assert(k.target_->committed == u"seed" && k.target_->inserts.empty());
+  }
+}
+
+void UnknownActionsHaveNoSideEffects() {
+  const std::string unknown[] = {
+      "", "unknown", "Space", " done", "done ", "cancel:unexpected", "done:unexpected",
+      "language:unexpected", "shift:unexpected", "backspace:unexpected", "space:unexpected",
+      "enter:unexpected", "left:unexpected", "right:unexpected", "undo:unexpected",
+      "select_all:unexpected", "copy:unexpected", "cut:unexpected", "paste:unexpected",
+      "numbers:unexpected", "symbols:unexpected", "official:unexpected", "text", "candidate", "exact", "layout",
+      "textual:a", "candidatex:1:0", "exactly:1:all", "layouts:2", "TEXT:a",
+      std::string("enter\0ignored", 13),
+  };
+  for (int layout : {0, 1, 2}) {
+    for (int phase : {0, 1, 2}) {
+      if (layout == 1 && phase != 0) continue;  // English has no active raw query.
+      NativeKeyboard k;
+      Type(k, "nihao");
+      k.local_fixed_ = "ni'hao";
+      k.LocalAction("layout:2");
+      Type(k, "64426");
+      k.local_fixed_ = "ni";
+      k.LocalAction("layout:1");
+      if (layout != 1) k.LocalAction("layout:" + std::to_string(layout));
+      if (phase != 0) k.local_query_timer_.Fire();
+      if (phase == 2) k.pinyin_.Reply(k.pinyin_.jobs.size() - 1, Candidate("\u4f60\u597d", 5));
+      k.LocalAction("shift");
+      k.local_status_ = u"keep-status";
+      k.local_text_ = u"keep-visible-text";
+      k.web_.context.clipboard = u"clipboard";
+      k.local_learned_.push_back({"learned", "ni", 2, false});
+      int remembers = 0;
+      k.local_remember_chinese_.function = [&](int) { ++remembers; };
+      const auto before = ActionSnapshot(k);
+      for (const auto& action : unknown) {
+        k.LocalAction(action);
+        assert(k.target_->inserts.empty() && remembers == 0);
+        assert(ActionSnapshot(k) == before);
+      }
+      // Also observe the hidden parked buffers and globe chain via real actions.
+      if (layout == 1) {
+        k.LocalAction("language");
+        assert(k.local_layout_ == 2 && k.local_preedit_ == "64426");
+        for (const auto& action : unknown) k.LocalAction(action);
+        k.LocalAction("language");
+        assert(k.local_layout_ == 0);  // Unknown input did not break rapid cycling.
+      }
+      k.LocalAction("layout:0");
+      assert(k.local_preedit_ == "nihao" && k.local_fixed_ == "ni'hao");
+      k.LocalAction("layout:2");
+      assert(k.local_preedit_ == "64426" && k.local_fixed_ == "ni");
+      assert(k.target_->committed == u"seed" && k.target_->inserts.empty());
+    }
+  }
+}
+
+void PasswordDiscardsBothParkedSlots() {
+  for (int sensitive : {0, int{ui::TEXT_INPUT_FLAG_HAS_BEEN_PASSWORD},
+                          int{ui::TEXT_INPUT_FLAG_HAS_BEEN_CUSTOM_PASSWORD}}) {
+    NativeKeyboard k;
+    Type(k, "ni");
+    k.LocalAction("layout:2");
+    Type(k, "64");
+    k.local_fixed_ = "ni";
+    k.LocalAction("layout:1");
+    assert(k.local_modes_.HasParked());
+    k.LocalAction("layout:0");
+    k.local_query_timer_.Fire();
+    k.local_learned_.push_back({"private", "ni", 2, false});
+    k.local_text_ = u"old-visible-text";
+    if (sensitive) k.target_->flags = sensitive;
+    else k.target_->type = ui::TEXT_INPUT_TYPE_PASSWORD;
+    k.LocalAction("layout:2");
+    assert(k.local_password_ && !k.local_learning_ && k.local_layout_ == 1 && k.local_page_ == 0);
+    assert(k.local_preedit_.empty() && k.local_fixed_.empty() && !k.local_modes_.HasParked());
+    assert(k.local_learned_.empty() && k.local_text_.empty() && k.local_modes_.shift == 0);
+    assert(!k.local_composing_ && k.target_->composition.empty());
+    assert(!k.local_query_timer_.IsRunning() && k.target_->inserts.empty());
+    k.pinyin_.Reply(0, Candidate("secret-old-reply", 2));
+    assert(k.local_candidates_.candidates.empty() && !k.local_query_timer_.IsRunning());
+    // Revealing the field cannot undo the session's sticky privacy policy.
+    k.target_->type = ui::TEXT_INPUT_TYPE_TEXT;
+    k.target_->flags = 0;
+    for (const std::string action : {"language", "layout:0", "layout:2"}) {
+      k.LocalAction(action);
+      assert(k.local_layout_ == 1 && !k.local_modes_.HasParked());
+    }
+    k.LocalAction("text:a");
+    k.LocalAction("text:,");
+    assert(k.target_->committed == u"seeda," && k.local_preedit_.empty());
+    assert(k.local_candidates_.candidates.empty() && k.pinyin_.learned.empty());
+    // Inspect emptied helper slots without bypassing the production password gate.
+    int layout = 1, page = 0;
+    std::string raw, fixed;
+    for (int next : {0, 2}) {
+      k.local_modes_.Switch(layout, page, raw, fixed, next);
+      assert(raw.empty() && fixed.empty());
+    }
+  }
+}
+
+void ReentrantSessionChangeStopsRestore() {
+  NativeKeyboard k;
+  Type(k, "ni");
+  k.target_->on_clear = [&] { k.id_ = "replacement"; };
+  k.target_->events.clear();
+  k.LocalAction("layout:1");
+  assert(k.target_->events == std::vector<std::string>{"clear"});
+  assert(k.target_->inserts.empty());
+  NativeKeyboard candidate;
+  Type(candidate, "nihao");
+  Resolve(candidate, Candidate("\u4f60", 2));
+  candidate.target_->on_insert = [&] { candidate.id_ = "replacement"; };
+  candidate.LocalAction(CandidateAction(candidate));
+  assert(candidate.local_preedit_.empty() && candidate.local_learned_.empty());
+  assert(!candidate.local_query_timer_.IsRunning());
+}
+
+void SelectionCommitsRawAndAppliesSameTap() {
+  for (bool inline_composition : {false, true}) {
+    for (int layout : {0, 2}) {
+      for (int phase : {0, 1, 2}) {
+        for (const gfx::Range selection : {gfx::Range(1), gfx::Range(1, 3), gfx::Range(3, 1)}) {
+          NativeKeyboard k;
+          k.local_layout_ = layout;
+          k.target_->can_compose = inline_composition;
+          k.target_->surrounding_includes_composition = inline_composition;
+          const std::string raw = layout == 0 ? "ni" : "64";
+          Type(k, raw);
+          if (phase == 1) k.local_query_timer_.Fire();
+          if (phase == 2) Resolve(k, Candidate("unused", 2));
+          assert(k.ReadText(&k.local_text_));
+          k.target_->events.clear();
+          k.LocalSelect(selection);
+          assert(k.target_->committed == u"seed" + base::UTF8ToUTF16(raw));
+          assert(k.target_->events == std::vector<std::string>({"insert:" + raw, "select"}));
+          assert(k.target_->selections == std::vector<gfx::Range>{selection});
+          assert(k.local_preedit_.empty() && k.local_fixed_.empty() && !k.local_composing_);
+          assert(k.local_learned_.empty() && k.pinyin_.learned.empty());
+          assert(!k.local_query_timer_.IsRunning());
+          if (phase == 1) {
+            k.pinyin_.Reply(0, Candidate("late", 2));
+            assert(k.local_candidates_.candidates.empty());
+            assert(k.target_->selections == std::vector<gfx::Range>{selection});
+          }
+        }
+      }
+    }
+  }
+  NativeKeyboard k;
+  k.target_->surrounding_includes_composition = true;
+  Type(k, "ni");
+  assert(k.ReadText(&k.local_text_));
+  k.LocalSelect(gfx::Range(5));  // A caret inside the visible inline composition.
+  assert(k.target_->selections == std::vector<gfx::Range>{gfx::Range(5)});
+  assert(k.target_->committed == u"seedni");
+}
+
+void SelectionRejectsStaleInvalidAndPrivateSnapshots() {
+  for (int invalid : {0, 1, 2, 3, 4, 5}) {
+    NativeKeyboard k;
+    k.target_->committed = u"a\U0001f600b";
+    Type(k, "ni");
+    assert(k.ReadText(&k.local_text_));
+    gfx::Range selection(0, 1);
+    if (invalid == 0) selection = gfx::Range(size_t(-1));
+    if (invalid == 1) selection = gfx::Range(0, 5);
+    if (invalid == 2) selection = gfx::Range(2, 3);  // Split a surrogate pair.
+    if (invalid == 3) k.local_text_ = u"stale";
+    if (invalid == 4) k.readable = false;
+    if (invalid == 5) k.target_->type = ui::TEXT_INPUT_TYPE_PASSWORD;
+    k.LocalSelect(selection);
+    assert(k.target_->inserts.empty() && k.target_->selections.empty());
+  }
+  NativeKeyboard k;
+  k.target_->committed = u"a\U0001f600b";
+  assert(k.ReadText(&k.local_text_));
+  k.LocalSelect(gfx::Range(1, 3));
+  assert(k.target_->inserts.empty());
+  assert(k.target_->selections == std::vector<gfx::Range>{gfx::Range(1, 3)});
+}
+
+void SelectionStopsAfterReentrantCommit() {
+  for (bool changed_session : {false, true}) {
+    NativeKeyboard k;
+    Type(k, "ni");
+    assert(k.ReadText(&k.local_text_));
+    k.target_->on_insert = [&] {
+      if (changed_session) k.id_ = "replacement";
+      else k.current_target = false;
+    };
+    k.LocalSelect(gfx::Range(1, 3));
+    assert(k.target_->inserts == std::vector<std::u16string>{u"ni"});
+    assert(k.target_->selections.empty());
+  }
+  NativeKeyboard k;
+  assert(k.ReadText(&k.local_text_));
+  k.target_->on_select = [&] { k.id_ = "replacement"; };
+  k.LocalSelect(gfx::Range(1));
+  assert(k.target_->selections.size() == 1 && k.refreshes == 0);
+}
+void SelectionAfterCompositionKeepsNativeAcknowledgment() {
+  NativeKeyboard k;
+  k.target_->surrounding_includes_composition = true;
+  k.target_->selection_delayed = true;
+  k.target_->selected = gfx::Range(4);
+  Type(k, "ni");
+  const gfx::Range requested(6, 2);  // Reversed, crossing the inline composition.
+  k.LocalSelect(requested);
+  assert(k.target_->committed == u"seedni" && k.local_preedit_.empty());
+  assert(k.target_->selections == std::vector<gfx::Range>{requested});
+  assert(k.view.state.selection == gfx::Range(4));
+  for (int tick = 0; tick < 10; ++tick) {
+    base::now_ms += 100;
+    k.PollLocal();
+    assert(k.view.state.selection == gfx::Range(4));
+  }
+  assert(k.target_->selections.size() == 1);
+  k.target_->selected = requested;  // Actual native acknowledgment, not intent.
+  k.RefreshLocal();
+  assert(k.view.state.selection == requested);
+  for (int tick = 0; tick < 10; ++tick) {
+    base::now_ms += 100;
+    k.PollLocal();
+    assert(k.view.state.selection == requested);
+  }
+  assert(k.target_->selections.size() == 1 && k.target_->committed == u"seedni");
+}
+void SelectionRejectsPostCommitTextMutation() {
+  for (const auto& mutated : {std::u16string(u"s"), std::u16string(u"JIT!ni"),
+                             std::u16string(u"s\U0001f600dni")}) {
+    NativeKeyboard k;
+    k.target_->surrounding_includes_composition = true;
+    Type(k, "ni");
+    k.target_->on_insert = [&] { k.target_->committed = mutated; };
+    k.LocalSelect(gfx::Range(2, 5));
+    assert(k.target_->inserts == std::vector<std::u16string>{u"ni"});
+    assert(k.target_->committed == mutated && k.local_text_ == mutated);
+    assert(k.target_->selections.empty());  // No stale range, no text rollback.
+    k.PollLocal();
+    assert(k.target_->selections.empty() && k.target_->committed == mutated);
+  }
+}
+void FixedDeadlineAndLatestPending() {
+  NativeKeyboard k;
+  Type(k,"n");
+  const auto starts=k.local_query_timer_.starts;
+  base::now_ms+=10;Type(k,"i");base::now_ms+=10;Type(k,"h");
+  assert(starts==1 && k.local_query_timer_.starts==1 && k.pinyin_.jobs.empty());
+  k.local_query_timer_.Fire();
+  assert(k.pinyin_.jobs.size()==1 && k.pinyin_.jobs[0].raw=="nih");
+  const auto stale=CandidateAction(k);
+  Type(k,"ao");
+  for(int repeat=0;repeat<100;++repeat)k.QueryLocal();
+  assert(k.local_query_pending_ && k.pinyin_.jobs.size()==1 && !k.local_query_timer_.IsRunning());
+  k.pinyin_.Reply(0,Candidate("old",3));
+  assert(k.local_candidates_.candidates.empty() && k.local_query_busy_ && !k.local_query_timer_.IsRunning());
+  assert(k.pinyin_.jobs.size()==2 && k.pinyin_.jobs[1].raw=="nihao");
+  Type(k,"ma");k.pinyin_.Reply(1,Candidate("stale",5));
+  assert(k.pinyin_.jobs.size()==3 && k.pinyin_.jobs[2].raw=="nihaoma");
+  k.pinyin_.Reply(2,Candidate("current",7));
+  assert(!k.local_query_busy_ && !k.local_query_pending_ && k.local_candidates_.candidates[0].text=="current");
+  k.LocalAction(stale);assert(k.target_->inserts.empty());
+  assert(k.target_->composition==u"nihaoma");
+}
+void CapsBusyDoesNotReadTextOrQueueQueries() {
+  NativeKeyboard k;Type(k,"ni");k.local_query_timer_.Fire();
+  const auto reads=k.text_reads;
+  base::now_ms+=40;k.LocalAction("shift");
+  assert(k.view.state.shift && !k.view.state.shift_locked && k.view.state.busy);
+  base::now_ms+=100;k.LocalAction("shift");
+  assert(k.view.state.shift_locked && k.local_modes_.shift==2 && k.local_query_busy_);
+  assert(k.text_reads==reads && k.pinyin_.jobs.size()==1 && k.local_query_timer_.starts==1);
+  k.LocalAction("text:a");
+  assert(k.target_->committed==u"seedniA" && k.local_modes_.shift==2 && !k.view.state.busy);
+  k.pinyin_.Reply(0,Candidate("must-not-return",2));
+  assert(k.local_candidates_.candidates.empty() && !k.local_query_busy_ && !k.local_query_pending_);
+}
+void IdleRefreshReadAndConversionBudget() {
+  NativeKeyboard k;k.target_->committed=std::u16string(20000,u'x');
+  k.local_preedit_="ni";
+  for(int i=0;i<100;++i)k.local_candidates_.candidates.push_back({"candidate","ni",2,false});
+  k.RefreshLocal();
+  const auto initial_reads=k.text_reads,initial_conversions=base::utf16_conversions;
+  for(int tick=0;tick<100;++tick){base::now_ms+=100;k.PollLocal();}
+  assert(k.text_reads-initial_reads==20);
+  assert(base::utf16_conversions==initial_conversions);
+  assert(k.view.state.candidates.size()==100 && k.view.state.text.size()==20000);
+  std::cout<<"PERF production refresh: 100 idle ticks, 20 full reads (baseline 100), 0 candidate UTF16 reconversions (baseline 10000); 20k UTF16 text/100 candidates\n";
+}
+void RealNotificationsAndSelectionStayAuthoritative() {
+  NativeKeyboard k;k.RefreshLocal();
+  k.target_->committed=u"JIT!";
+  base::now_ms+=100;k.PollLocal();
+  assert(k.local_text_==u"seed");  // Poll cache is not an editing authority.
+  k.LocalSelect(gfx::Range(1,3));
+  assert(k.target_->selections.empty() && k.local_text_==u"JIT!");
+  k.target_->committed=u"next";k.RefreshLocal();
+  assert(k.view.state.text==u"next");  // Same-length notification is immediate.
+  k.target_->selected=gfx::Range(3,1);base::now_ms+=10;k.PollLocal();
+  assert(k.view.state.selection==gfx::Range(3,1));
+  k.target_->committed=u"last";base::now_ms+=500;k.PollLocal();
+  assert(k.view.state.text==u"last");
+  k.LocalSelect(gfx::Range(1,3));assert(k.target_->selections==std::vector<gfx::Range>{gfx::Range(1,3)});
+}
+void SensitiveReplyCannotPublishOrReadPrivateText() {
+  NativeKeyboard k;Type(k,"ni");k.local_query_timer_.Fire();
+  const auto reads=k.text_reads;
+  k.target_->flags=ui::TEXT_INPUT_FLAG_HAS_BEEN_PASSWORD;
+  k.pinyin_.Reply(0,Candidate("private-result",2));
+  assert(k.local_password_ && !k.local_learning_ && k.local_preedit_.empty());
+  assert(k.view.state.password && k.view.state.text.empty() && k.view.state.candidates.empty());
+  assert(k.text_reads==reads && !k.local_query_pending_ && !k.local_query_timer_.IsRunning());
+}
+void ResultConversionAndRequestGates() {
+  NativeKeyboard k;Type(k,"ni");k.local_query_timer_.Fire();
+  k.id_="replacement";k.QueryLocal();
+  k.pinyin_.Reply(0,Candidate("old-request",2));
+  assert(k.local_candidates_.candidates.empty() && k.pinyin_.jobs.size()==2);
+  k.pinyin_.Reply(1,Candidate("new-request",2));
+  assert(k.view.state.candidates==std::vector<std::u16string>{u"new-request"});
+  const auto conversions=base::utf16_conversions;
+  k.PollLocal();k.RefreshLocalState(false);
+  assert(base::utf16_conversions==conversions);
+  auto old=CandidateAction(k);k.LocalAction("backspace");
+  assert(k.view.state.candidates.empty());k.LocalAction(old);assert(k.target_->inserts.empty());
+}
+void RefreshReentrancyDoesNotPublishAcrossRequests() {
+  NativeKeyboard k;
+  k.target_->on_get_range=[&]{k.RefreshLocal();};
+  k.RefreshLocal();assert(k.refreshes==1 && !k.local_refreshing_);
+  const auto updates=k.refreshes;
+  k.target_->on_get_range=[&]{k.id_="replaced-during-read";k.local_state_.reset();};
+  k.RefreshLocal();assert(k.refreshes==updates && !k.local_refreshing_);
+}
+void NotificationsCoalesceWithoutDelayingNativeEdits() {
+  NativeKeyboard k;
+  k.local_layout_=1;
+  k.target_->committed.clear();
+  for (int i=0;i<20;++i) k.ScheduleLocalRefresh();
+  assert(k.local_refresh_timer_.starts==1 && k.local_refresh_timer_.delay_ms==0);
+  assert(k.text_reads==0 && k.refreshes==0);
+  k.target_->on_insert=[&] { for (int i=0;i<10;++i) k.ScheduleLocalRefresh(); };
+  k.LocalAction("text:a");
+  assert(k.target_->committed==u"a" && k.view.state.text==u"a");
+  assert(k.refreshes==1 && !k.local_refresh_timer_.IsRunning());
+  assert(k.text_reads==1);
+  k.target_->committed=u"b";k.ScheduleLocalRefresh();
+  assert(k.view.state.text==u"a");
+  k.local_refresh_timer_.Fire();assert(k.view.state.text==u"b");
+  k.ScheduleLocalRefresh();k.local_open_=false;k.local_refresh_timer_.Fire();
+  assert(k.view.state.text==u"b");
+  k.local_open_=true;k.target_->flags=ui::TEXT_INPUT_FLAG_HAS_BEEN_PASSWORD;
+  k.ScheduleLocalRefresh();
+  assert(k.view.state.password && k.view.state.text.empty());
+  assert(!k.local_refresh_timer_.IsRunning());
+}
+}  // namespace
+
+int main(int argc, char** argv) {
+  const std::pair<const char*, void (*)()> cases[] = {
+      {"ime-notifications-coalesce-native-edit-immediate", NotificationsCoalesceWithoutDelayingNativeEdits},
+      {"park-restore-slots", ParkRestoreAndSeparateSlots},
+      {"official-dispatch-preserves-composition", OfficialDispatchDoesNotConsumeComposition},
+      {"clipboard-undo-composition-guards", ClipboardAndUndoDoNotConsumeComposition},
+      {"native-focus-selection-key-route", NativeKeysRestoreOnlyRealFieldFocusAndSelection},
+      {"native-key-capture-inactive-guard", CaptureTracePrecedesInactiveWidgetGuard},
+      {"native-focus-owner-guards", NativeFocusRepairCannotActivateOrUseInvalidOwner},
+      {"native-select-all-range", NativeSelectAllUsesRangeWithoutKeyFocus},
+      {"web-route-password-metadata", WebRouteAndPasswordMetadataRemainPrivate},
+      {"pending-replies", PendingRepliesCannotCrossLayouts},
+      {"shift-chinese-uppercase", ShiftAndChineseUppercase},
+      {"pages-punctuation", PagesAndPunctuation},
+      {"no-candidate-raw-enter", NoCandidateKeepsRawAndEnterUsesRaw},
+      {"candidate-consumption-guards", CandidateConsumptionAndGuards},
+      {"exact-filter-delete", ExactFilteringAndDelete},
+      {"pending-exact-timer", PendingExactTimer},
+      {"pending-exact-busy", PendingExactBusy},
+      {"stale-exact-zh26-restored", StaleExactAfterZh26Restore},
+      {"unknown-actions-no-side-effects", UnknownActionsHaveNoSideEffects},
+      {"password-clears-parked", PasswordDiscardsBothParkedSlots},
+      {"reentrant-session", ReentrantSessionChangeStopsRestore},
+      {"selection-commits-raw-same-tap", SelectionCommitsRawAndAppliesSameTap},
+      {"selection-snapshot-guards", SelectionRejectsStaleInvalidAndPrivateSnapshots},
+      {"selection-reentrant-commit", SelectionStopsAfterReentrantCommit},
+      {"selection-composition-native-ack-polling", SelectionAfterCompositionKeepsNativeAcknowledgment},
+      {"selection-postcommit-web-mutation", SelectionRejectsPostCommitTextMutation},
+      {"query-first-deadline-latest-pending", FixedDeadlineAndLatestPending},
+      {"caps-busy-read-query-budget", CapsBusyDoesNotReadTextOrQueueQueries},
+      {"refresh-idle-read-conversion-budget", IdleRefreshReadAndConversionBudget},
+      {"refresh-real-notifications-selection", RealNotificationsAndSelectionStayAuthoritative},
+      {"privacy-reply-before-poll", SensitiveReplyCannotPublishOrReadPrivateText},
+      {"query-result-conversion-request-gate", ResultConversionAndRequestGates},
+      {"refresh-reentrancy-request-gate", RefreshReentrancyDoesNotPublishAcrossRequests},
+  };
+  if (argc == 2 && std::string(argv[1]) == "--list") {
+    for (const auto& item : cases) std::cout << item.first << '\n';
+    return 0;
+  }
+  bool found = false;
+  for (const auto& item : cases) {
+    if (argc == 1 || (argc == 2 && std::string(argv[1]) == item.first)) {
+      item.second();
+      std::cout << "PASS " << item.first << '\n';
+      found = true;
+    }
+  }
+  return found ? 0 : 2;
+}

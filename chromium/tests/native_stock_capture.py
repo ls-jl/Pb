@@ -49,7 +49,6 @@ def validate_package(receipt, args):
     assert all(receipt.get(name) is True for name in ('touch_trial', 'diagnostics', 'diagnostic_capture')), \
         'System AV requires explicit touch, diagnostics and diagnostic capture'
     assert receipt.get('capture_policy') == 'system-ask', 'Native per-document capture consent required'
-    assert receipt.get('import_wpe_data', False) is False, 'System AV cannot import WPE data'
     assert receipt.get('gpu_startup_override', '') == '', 'System AV requires normal GPU startup'
     assert receipt.get('diagnostic_gpu', False) is False and 'diagnostic_gpu_owner' not in receipt, \
         'Diagnostic fault-owner capability is not admitted'

@@ -16,7 +16,7 @@ from native_session_readiness import presented_identity
 from native_process_sample import device_fd_present, stat_identity
 from native_app_registry import fresh_test_home
 from remote_shell import checked_shell
-from miniapp_rotation_trial import verify_capture_tool
+from miniapp_rotation_trial import verify_capture_tool, verify_launch_archive
 
 APP = '8001779591038450'
 PROJECT = Path(__file__).resolve().parents[2]
@@ -27,7 +27,7 @@ parser.add_argument('--serial', required=True)
 parser.add_argument('--archive', type=Path, required=True)
 parser.add_argument('--output', type=Path, required=True)
 parser.add_argument('--capture-tool',type=Path,
-    default=Path('/srv/wpe-build/chromium-pen/platform-stage/pen-drm-capture'),
+    default=Path('/srv/chromium-build/chromium-pen/platform-stage/pen-drm-capture'),
     help='Capture ELF must match this AMR platform manifest before device mutation')
 parser.add_argument('--touch-actions', action='store_true', help='Read-only CDP plus physical evdev trials on the first SKU')
 parser.add_argument('--fresh-keyboard-probe', action='store_true', help='Temporarily move only this test app capability record; restore after trial')
@@ -95,7 +95,6 @@ parser.add_argument('--capture-paused-finalize-actions',action='store_true',help
 parser.add_argument('--capture-native-tests-dir',type=Path,help='Explicit native factory/delegate diagnostics, including a read-only fixed-source query')
 parser.add_argument('--capture-device-profile','--device-profile',dest='capture_device_profile',choices=('meb','y07','y02'),default='meb',help='Explicit measured topology; Y02 admits isolated CPU/VPU HEVC or system joint-AV lifecycle')
 parser.add_argument('--capture-host-diagnostics',action='store_true',help='Independent bounded native observer of capture authority files; does not grant capture')
-parser.add_argument('--migration-actions',action='store_true',help='First-use WPE metadata import, local page only, actual Tabs and read-only post-Home audit')
 parser.add_argument('--settings-actions',action='store_true',help='Native theme/language/zoom/font controls, header observation and legacy zoom re-entry')
 parser.add_argument('--web-settings-actions',action='store_true',help='Observe real JavaScript, autoplay and popup behavior after native settings changes')
 parser.add_argument('--startup-actions',action='store_true',help='Native startup/search editor and ordinary restore behavior; explicit terminal peer, not system IME acceptance')
@@ -154,7 +153,7 @@ assert not args.renderer_crash_actions or (args.ime_controls_actions and args.im
 assert not args.dialog_extended_actions or args.dialog_actions
 assert not args.tab_departure_actions or (args.dialog_actions and not args.dialog_extended_actions)
 assert not args.dialog_actions or (args.touch_actions and args.rounds==1 and args.media_fixture_directory and not any((
-    args.profile_actions,args.migration_actions,args.settings_actions,args.storage_actions,args.startup_actions,args.media_actions,
+    args.profile_actions,args.settings_actions,args.storage_actions,args.startup_actions,args.media_actions,
     args.gpu_actions,args.gesture_actions,args.keyboard_cycles,args.fresh_keyboard_probe,args.gpu_restart_actions,args.latency_actions,
     args.performance_actions,args.ime_controls_actions,args.library_actions,args.capture_denial_actions,args.profile_transition_actions)))
 assert not args.cpu_vpu_mse_actions or (args.mse_actions and args.touch_actions and
@@ -180,7 +179,7 @@ assert not args.profile_renderer_crash_actions or (args.profile_transition_actio
 assert not args.profile_home_actions or (args.profile_transition_actions and not args.profile_mode_failure_actions)
 assert not args.profile_transition_actions or (args.touch_actions and args.media_fixture_directory and args.rounds==1 and
     (not args.gpu_actions or args.profile_renderer_crash_actions) and
-    not any((args.profile_actions,args.migration_actions,args.settings_actions,args.storage_actions,args.startup_actions,args.media_actions,args.gesture_actions,args.keyboard_cycles,args.fresh_keyboard_probe,args.gpu_restart_actions,args.latency_actions,args.performance_actions,args.ime_controls_actions,args.library_actions,args.capture_denial_actions)))
+    not any((args.profile_actions,args.settings_actions,args.storage_actions,args.startup_actions,args.media_actions,args.gesture_actions,args.keyboard_cycles,args.fresh_keyboard_probe,args.gpu_restart_actions,args.latency_actions,args.performance_actions,args.ime_controls_actions,args.library_actions,args.capture_denial_actions)))
 assert not args.clean_cpu_actions or (args.media_actions=='local' and not args.gpu_actions and not args.mpp_actions and args.rounds==1)
 assert not args.host_resource_actions or (args.storage_actions and args.rounds==10 and not args.power_actions and not args.flush_timeout_actions)
 assert not args.stale_keyboard_actions or args.ime_controls_actions
@@ -198,15 +197,15 @@ assert not (args.iframe_actions or args.keyboard_delete) or (args.touch_actions 
 assert not args.keyboard_chinese or args.keyboard_delete
 assert not args.media_actions or (args.touch_actions and not args.keyboard_cycles and not args.gesture_actions and not args.gpu_restart_actions)
 assert args.rounds<=2 or args.storage_actions or args.performance_actions or args.latency_actions
-assert not args.require_orderly_stop or args.storage_actions or args.media_actions or args.hevc_actions or args.gpu_actions or args.profile_actions or args.migration_actions or args.settings_actions or args.startup_actions or args.performance_actions or args.latency_actions or args.ime_controls_actions or args.library_actions or args.capture_denial_actions or args.capture_consent_actions or args.capture_audio_actions or args.capture_camera_actions or args.capture_av_actions or args.profile_transition_actions or args.dialog_actions
+assert not args.require_orderly_stop or args.storage_actions or args.media_actions or args.hevc_actions or args.gpu_actions or args.profile_actions or args.settings_actions or args.startup_actions or args.performance_actions or args.latency_actions or args.ime_controls_actions or args.library_actions or args.capture_denial_actions or args.capture_consent_actions or args.capture_audio_actions or args.capture_camera_actions or args.capture_av_actions or args.profile_transition_actions or args.dialog_actions
 assert not args.power_actions or (args.touch_actions and args.storage_actions and args.rounds==2)
 assert not args.flush_timeout_actions or args.power_actions
 assert not args.storage_actions or (args.touch_actions and args.media_fixture_directory and args.rounds>=2 and
-    not any((args.profile_actions,args.migration_actions,args.settings_actions,args.media_actions,args.gpu_actions,args.gesture_actions,args.keyboard_cycles,args.fresh_keyboard_probe)))
-assert not args.media_fixture_directory or (args.media_actions or args.hevc_actions or args.profile_actions or args.migration_actions or args.settings_actions or args.storage_actions or args.startup_actions or args.performance_actions or args.latency_actions or args.ime_controls_actions or args.library_actions or args.capture_denial_actions or args.capture_consent_actions or args.capture_audio_actions or args.capture_camera_actions or args.capture_av_actions or args.profile_transition_actions or args.gpu_actions or args.dialog_actions or args.iframe_actions)
+    not any((args.profile_actions,args.settings_actions,args.media_actions,args.gpu_actions,args.gesture_actions,args.keyboard_cycles,args.fresh_keyboard_probe)))
+assert not args.media_fixture_directory or (args.media_actions or args.hevc_actions or args.profile_actions or args.settings_actions or args.storage_actions or args.startup_actions or args.performance_actions or args.latency_actions or args.ime_controls_actions or args.library_actions or args.capture_denial_actions or args.capture_consent_actions or args.capture_audio_actions or args.capture_camera_actions or args.capture_av_actions or args.profile_transition_actions or args.gpu_actions or args.dialog_actions or args.iframe_actions)
 assert not args.hevc_actions or (args.touch_actions and args.media_fixture_directory and args.rounds==1 and args.require_orderly_stop and not any((
     args.media_actions,args.capture_av_actions,args.capture_audio_actions,args.capture_camera_actions,args.capture_consent_actions,args.capture_denial_actions,
-    args.profile_actions,args.profile_transition_actions,args.migration_actions,args.settings_actions,args.storage_actions,args.startup_actions,
+    args.profile_actions,args.profile_transition_actions,args.settings_actions,args.storage_actions,args.startup_actions,
     args.performance_actions,args.latency_actions,args.ime_controls_actions,args.library_actions,args.dialog_actions,args.keyboard_cycles,args.gesture_actions,args.gpu_restart_actions)))
 assert not args.mpp_actions or ((args.gpu_actions or args.cpu_vpu_actions or args.cpu_vpu_rtc_actions or args.cpu_vpu_mse_actions) and args.media_actions)
 assert not args.volume_actions or (args.media_actions=='webrtc' and args.touch_actions and args.rounds==1)
@@ -215,9 +214,9 @@ assert not args.profile_actions or (args.touch_actions and not args.media_action
 assert not args.privacy_actions or args.profile_actions
 assert not args.privacy_cache_actions or (args.privacy_actions and args.media_fixture_directory)
 assert not args.capture_denial_actions or (args.touch_actions and args.media_fixture_directory and args.rounds==1 and
-    not any((args.profile_actions,args.migration_actions,args.settings_actions,args.storage_actions,args.startup_actions,args.media_actions,args.gpu_actions,args.gesture_actions,args.keyboard_cycles,args.fresh_keyboard_probe,args.gpu_restart_actions,args.latency_actions,args.performance_actions,args.ime_controls_actions,args.library_actions)))
+    not any((args.profile_actions,args.settings_actions,args.storage_actions,args.startup_actions,args.media_actions,args.gpu_actions,args.gesture_actions,args.keyboard_cycles,args.fresh_keyboard_probe,args.gpu_restart_actions,args.latency_actions,args.performance_actions,args.ime_controls_actions,args.library_actions)))
 assert not args.capture_consent_actions or (args.touch_actions and args.media_fixture_directory and args.rounds==1 and args.require_orderly_stop and
-    not any((args.capture_denial_actions,args.profile_actions,args.migration_actions,args.settings_actions,args.storage_actions,args.startup_actions,
+    not any((args.capture_denial_actions,args.profile_actions,args.settings_actions,args.storage_actions,args.startup_actions,
         args.media_actions,args.gpu_actions,args.gesture_actions,args.keyboard_cycles,args.fresh_keyboard_probe,args.gpu_restart_actions,
         args.latency_actions,args.performance_actions,args.ime_controls_actions,args.library_actions,args.dialog_actions,args.profile_transition_actions)))
 assert not args.capture_audio_browser_loss or args.capture_audio_actions
@@ -249,44 +248,43 @@ assert not args.capture_native_tests_dir or args.capture_av_actions,'Native capt
 assert not args.capture_host_diagnostics or ((args.capture_audio_actions or args.capture_camera_actions or args.capture_av_actions) and args.rounds==1)
 assert not args.capture_av_actions or (args.touch_actions and args.media_fixture_directory and args.rounds==1 and
     args.require_orderly_stop and not any((args.capture_camera_actions,args.capture_audio_actions,args.capture_consent_actions,
-        args.capture_denial_actions,args.profile_actions,args.migration_actions,args.settings_actions,args.storage_actions,args.startup_actions,
+        args.capture_denial_actions,args.profile_actions,args.settings_actions,args.storage_actions,args.startup_actions,
         args.media_actions,args.gpu_actions,args.gesture_actions,args.keyboard_cycles,args.fresh_keyboard_probe,args.gpu_restart_actions,
         args.latency_actions,args.performance_actions,args.ime_controls_actions,args.library_actions,args.dialog_actions,args.profile_transition_actions)))
 assert not args.capture_camera_actions or (args.touch_actions and args.media_fixture_directory and args.rounds==1 and
     args.require_orderly_stop and not any((args.capture_audio_actions,args.capture_consent_actions,args.capture_denial_actions,
-        args.profile_actions,args.migration_actions,args.settings_actions,args.storage_actions,args.startup_actions,args.media_actions,
+        args.profile_actions,args.settings_actions,args.storage_actions,args.startup_actions,args.media_actions,
         args.gpu_actions,args.gesture_actions,args.keyboard_cycles,args.fresh_keyboard_probe,args.gpu_restart_actions,args.latency_actions,
         args.performance_actions,args.ime_controls_actions,args.library_actions,args.dialog_actions,args.profile_transition_actions)))
 assert not args.capture_audio_actions or (args.touch_actions and args.media_fixture_directory and args.rounds==1 and
     (args.require_orderly_stop != args.capture_audio_browser_loss) and
-    not any((args.capture_consent_actions,args.capture_denial_actions,args.profile_actions,args.migration_actions,args.settings_actions,args.storage_actions,
+    not any((args.capture_consent_actions,args.capture_denial_actions,args.profile_actions,args.settings_actions,args.storage_actions,
         args.startup_actions,args.media_actions,args.gpu_actions,args.gesture_actions,args.keyboard_cycles,args.fresh_keyboard_probe,
         args.gpu_restart_actions,args.latency_actions,args.performance_actions,args.ime_controls_actions,args.library_actions,args.dialog_actions,args.profile_transition_actions)))
 assert not args.web_settings_actions or args.settings_actions
 assert bool(args.startup_fixture_url)==args.startup_actions
 assert not args.startup_actions or (args.touch_actions and args.media_fixture_directory and args.rounds==2 and
-    not any((args.profile_actions,args.migration_actions,args.settings_actions,args.storage_actions,args.media_actions,args.gpu_actions,args.gesture_actions,args.keyboard_cycles,args.fresh_keyboard_probe)))
+    not any((args.profile_actions,args.settings_actions,args.storage_actions,args.media_actions,args.gpu_actions,args.gesture_actions,args.keyboard_cycles,args.fresh_keyboard_probe)))
 assert args.performance_sampling=='full' or args.performance_actions
 assert not args.performance_trace or (args.performance_actions and args.performance_sampling=='edges')
 assert not args.performance_actions or (args.touch_actions and args.media_fixture_directory and
-    not any((args.profile_actions,args.migration_actions,args.settings_actions,args.storage_actions,args.startup_actions,args.media_actions,args.gesture_actions,args.keyboard_cycles,args.fresh_keyboard_probe)))
+    not any((args.profile_actions,args.settings_actions,args.storage_actions,args.startup_actions,args.media_actions,args.gesture_actions,args.keyboard_cycles,args.fresh_keyboard_probe)))
 if args.performance_actions:
     from native_performance_checks import sampling_plan
     performance_sampling_plan=sampling_plan(args.performance_sampling,args.rounds,args.gpu_actions)
 assert not args.latency_actions or (args.touch_actions and args.media_fixture_directory and
     args.rounds in ((1,3) if args.gpu_actions else (3,)) and
-    not any((args.performance_actions,args.profile_actions,args.migration_actions,args.settings_actions,args.storage_actions,args.startup_actions,args.media_actions,args.gesture_actions,args.keyboard_cycles,args.fresh_keyboard_probe,args.gpu_restart_actions)))
+    not any((args.performance_actions,args.profile_actions,args.settings_actions,args.storage_actions,args.startup_actions,args.media_actions,args.gesture_actions,args.keyboard_cycles,args.fresh_keyboard_probe,args.gpu_restart_actions)))
 assert not args.ime_controls_actions or (args.touch_actions and args.media_fixture_directory and
     (args.rounds==1 or (args.ime_backend=='auto' and args.rounds==2) or args.ime_home_actions) and
-    not any((args.latency_actions,args.performance_actions,args.profile_actions,args.migration_actions,args.settings_actions,args.storage_actions,args.startup_actions,args.media_actions,args.gesture_actions,args.keyboard_cycles,args.fresh_keyboard_probe,args.gpu_restart_actions)))
+    not any((args.latency_actions,args.performance_actions,args.profile_actions,args.settings_actions,args.storage_actions,args.startup_actions,args.media_actions,args.gesture_actions,args.keyboard_cycles,args.fresh_keyboard_probe,args.gpu_restart_actions)))
 assert bool(args.library_fixture_url)==args.library_actions
 assert not args.library_actions or (args.touch_actions and args.media_fixture_directory and args.rounds==2 and
-    not any((args.ime_controls_actions,args.latency_actions,args.performance_actions,args.profile_actions,args.migration_actions,args.settings_actions,args.storage_actions,args.startup_actions,args.media_actions,args.gpu_actions,args.gesture_actions,args.keyboard_cycles,args.fresh_keyboard_probe,args.gpu_restart_actions)))
-assert not args.migration_actions or (args.touch_actions and args.media_fixture_directory and args.rounds==2 and
-    not any((args.profile_actions,args.media_actions,args.gpu_actions,args.gesture_actions,args.keyboard_cycles,args.fresh_keyboard_probe)))
+    not any((args.ime_controls_actions,args.latency_actions,args.performance_actions,args.profile_actions,args.settings_actions,args.storage_actions,args.startup_actions,args.media_actions,args.gpu_actions,args.gesture_actions,args.keyboard_cycles,args.fresh_keyboard_probe,args.gpu_restart_actions)))
 assert not args.settings_actions or (args.touch_actions and args.media_fixture_directory and args.rounds==2 and
-    not any((args.profile_actions,args.migration_actions,args.media_actions,args.gpu_actions,args.gesture_actions,args.keyboard_cycles,args.fresh_keyboard_probe)))
+    not any((args.profile_actions,args.media_actions,args.gpu_actions,args.gesture_actions,args.keyboard_cycles,args.fresh_keyboard_probe)))
 receipt = json.loads((args.archive.parent / 'package-receipt.json').read_text())
+verify_launch_archive(args.archive,receipt)
 assert not args.capture_rtc_soak_seconds or receipt.get('diagnostic_timeout_seconds',0)>=args.capture_rtc_soak_seconds+120, \
     'Capture RTC soak requires an explicitly sufficient session deadline'
 if args.capture_source=='system':
@@ -305,8 +303,6 @@ if args.hevc_rtc_host_tools:
     from host_rtc_tools import verify_host_tools
     verify_host_tools(args.hevc_rtc_host_tools)
 assert receipt['appid'] == APP and receipt['archive_sha256'] == hashlib.sha256(args.archive.read_bytes()).hexdigest()
-assert bool(receipt.get('import_wpe_data', False)) == args.migration_actions, 'Only the dedicated migration trial may restore WPE metadata'
-assert not args.migration_actions or receipt.get('gpu_startup_override')=='off', 'CPU migration trial requires an explicit diagnostic startup override, not a saved GPU preference change'
 assert receipt['diagnostic_capture']
 assert not args.hevc_actions or receipt.get('mpp_hevc') is True,'HEVC trial needs the declared native decoder capability'
 hevc_input_bytes={};hevc_fixture_bytes={}
@@ -355,7 +351,7 @@ if args.tab_departure_actions:
     parsed=urlparse(fixture_url)
     assert parsed.scheme=='http' and parsed.hostname and ipaddress.ip_address(parsed.hostname).is_private and parsed.path=='/dialog-seat.html'
     assert parsed.port and not parsed.username and not parsed.password and not parsed.fragment
-    assert parse_qs(parsed.query)=={'leave':['1']} and not receipt.get('import_wpe_data',False)
+    assert parse_qs(parsed.query)=={'leave':['1']}
 if args.dialog_extended_actions:
     parsed=urlparse(fixture_url)
     assert parsed.scheme=='http' and parsed.netloc=='127.0.0.1:49153' and parsed.path=='/dialog-seat.html' and not parsed.query
@@ -414,7 +410,7 @@ if args.startup_actions or args.library_actions:
     assert parsed.scheme=='http' and parsed.hostname and ipaddress.ip_address(parsed.hostname).is_private
     assert parsed.path==('/library-seat.html' if args.library_actions else '/settings-seat.html') and parsed.port and not parsed.query and not parsed.fragment and not parsed.username and not parsed.password
 if args.touch_actions:
-    fixture_path='/capture-audio.html' if args.capture_audio_actions else '/capture-consent.html' if args.capture_consent_actions else '/dialog-seat.html' if args.dialog_actions else '/library-seat.html' if args.library_actions else '/ime-controls.html' if args.ime_controls_actions else '/touch-latency.html' if args.latency_actions else '/compare-scroll.html' if args.performance_actions else '/settings-seat.html' if args.settings_actions or args.startup_actions else '/data-seat.html' if args.profile_actions or args.profile_transition_actions or args.migration_actions or args.storage_actions or args.capture_denial_actions else '/media-seat.html' if args.media_actions else '/input-seat.html'
+    fixture_path='/capture-audio.html' if args.capture_audio_actions else '/capture-consent.html' if args.capture_consent_actions else '/dialog-seat.html' if args.dialog_actions else '/library-seat.html' if args.library_actions else '/ime-controls.html' if args.ime_controls_actions else '/touch-latency.html' if args.latency_actions else '/compare-scroll.html' if args.performance_actions else '/settings-seat.html' if args.settings_actions or args.startup_actions else '/data-seat.html' if args.profile_actions or args.profile_transition_actions or args.storage_actions or args.capture_denial_actions else '/media-seat.html' if args.media_actions else '/input-seat.html'
     if args.capture_camera_actions:fixture_path='/capture-camera.html'
     if args.capture_av_actions:fixture_path='/capture-av.html'
     if args.capture_frame_actions:fixture_path='/capture-frame.html'
@@ -578,12 +574,6 @@ if args.cpu_vpu_actions:
 if args.host_resource_actions:
     from native_host_resources import sample_host,summarize_host_samples
     evidence['host_resources']=[sample_host(shell,miniapp,birth,PKG)]
-if args.migration_actions:
-    from native_migration_checks import snapshot, source_hashes, run_migration_ui, audit_import
-    migration_source=PKG.rsplit('/',1)[0]+'/8001779591038449/data/browser/browser.sqlite3'
-    migration_hashes=source_hashes(migration_source,shell)
-    migration_before=snapshot(migration_source,shell)
-    evidence['migration_source_before']=migration_hashes
 def owned_stop():
     if not identity: return
     pid = int(identity['pid'])
@@ -1031,7 +1021,7 @@ try:
         evidence['device_fixture']=device_fixture.start()
     elif args.media_fixture_directory:
         from native_media_checks import start_fixture_server
-        files=('dialog-seat.html',) if args.dialog_actions else ('library-seat.html',) if args.library_actions else ('ime-controls.html',) if args.ime_controls_actions else ('touch-latency.html',) if args.latency_actions else ('compare-scroll.html',) if args.performance_actions else ('settings-seat.html',) if args.settings_actions or args.startup_actions else ('data-seat.html',) if args.profile_actions or args.profile_transition_actions or args.migration_actions or args.storage_actions else ('media-seat.html','test-720p30.mp4') if args.media_actions else ('input-seat.html',)
+        files=('dialog-seat.html',) if args.dialog_actions else ('library-seat.html',) if args.library_actions else ('ime-controls.html',) if args.ime_controls_actions else ('touch-latency.html',) if args.latency_actions else ('compare-scroll.html',) if args.performance_actions else ('settings-seat.html',) if args.settings_actions or args.startup_actions else ('data-seat.html',) if args.profile_actions or args.profile_transition_actions or args.storage_actions else ('media-seat.html','test-720p30.mp4') if args.media_actions else ('input-seat.html',)
         if args.mse_actions:
             from native_mse_checks import MSE_FILES
             files=MSE_FILES
@@ -1064,7 +1054,7 @@ try:
         adb('forward','tcp:19381','tcp:9222'); forwarded=True
         project=PROJECT
         injector=args.output/'touch-injector'
-        subprocess.run(['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/wpe-build/sdk/debian12-arm64',
+        subprocess.run(['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/chromium-build/sdk/debian12-arm64',
             '-fuse-ld=lld-18','-O2','-std=c11','-Wall','-Wextra','-Werror',
             str(project/'tools/diagnostics/evdev_touch_injector.c'),'-o',str(injector)],check=True)
         subprocess.run(['node',str(project/'scripts/verify_elf_abi.mjs'),str(injector)],cwd=project,check=True)
@@ -1096,9 +1086,9 @@ try:
         transition_helper=prepare_transition_fixture(project,args.output,remote,WORK,PKG+'/a/assets/browser-runtime',fixture_url,adb,shell,evidence,args.profile_mode_failure_actions)
     if args.startup_actions or args.library_actions or args.tab_departure_actions or args.renderer_crash_actions:
         helper=args.output/'startup-fixture'
-        sdk=Path('/srv/wpe-build/sdk/debian12-arm64')
+        sdk=Path('/srv/chromium-build/sdk/debian12-arm64')
         subprocess.run(['clang++-18','--target=aarch64-buildroot-linux-gnu',
-            '--gcc-toolchain=/srv/wpe-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1',
+            '--gcc-toolchain=/srv/chromium-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1',
             '--sysroot='+str(sdk),'-fuse-ld=lld-18','-std=c++17','-O2','-Wall','-Wextra','-Werror',
             '-I'+str(project/'chromium/embedder'),'-I'+str(sdk/'usr/include/glib-2.0'),
             '-I'+str(sdk/'usr/lib/aarch64-linux-gnu/glib-2.0/include'),
@@ -1158,7 +1148,7 @@ try:
         if args.gpu_actions and not (args.media_actions or args.performance_actions or args.latency_actions or args.hevc_actions): gpu_actions()
         # Touch events in a cross-site frame do not bubble to the parent's
         # counters. Keep that keyboard trial separate from parent touch checks.
-        if args.touch_actions and not (args.iframe_actions or args.media_actions or args.hevc_actions or args.profile_actions or args.profile_transition_actions or args.migration_actions or args.settings_actions or args.storage_actions or args.startup_actions or args.performance_actions or args.latency_actions or args.ime_controls_actions or args.library_actions or args.capture_denial_actions or args.capture_consent_actions or args.capture_audio_actions or args.capture_camera_actions or args.capture_av_actions or args.dialog_actions): touch_actions(round_number)
+        if args.touch_actions and not (args.iframe_actions or args.media_actions or args.hevc_actions or args.profile_actions or args.profile_transition_actions or args.settings_actions or args.storage_actions or args.startup_actions or args.performance_actions or args.latency_actions or args.ime_controls_actions or args.library_actions or args.capture_denial_actions or args.capture_consent_actions or args.capture_audio_actions or args.capture_camera_actions or args.capture_av_actions or args.dialog_actions): touch_actions(round_number)
         if args.hevc_actions:
             from native_hevc_checks import run_hevc_checks
             hevc_sender=run_hevc_checks('http://127.0.0.1:19381',shell,inject,WORK,PKG+'/a/assets/browser-runtime',args.serial,evidence,capture_profile,args.gpu_actions,
@@ -1296,8 +1286,6 @@ try:
         if args.settings_actions:
             from native_settings_checks import run_settings_checks
             run_settings_checks('http://127.0.0.1:19381',round_number,shell,inject,WORK,evidence,profile_capture,args.web_settings_actions)
-        if args.migration_actions:
-            run_migration_ui('http://127.0.0.1:19381',round_number,receipt['test_url'],shell,inject,WORK,migration_source,migration_before,evidence,profile_capture)
         if args.profile_actions:
             from native_profile_checks import run_profile_checks
             run_profile_checks('http://127.0.0.1:19381',round_number,receipt['test_url'],shell,inject,WORK,identity,session,evidence,profile_capture,args.privacy_actions,args.privacy_cache_actions,
@@ -1529,10 +1517,6 @@ try:
         if args.settings_actions:
             from native_settings_checks import audit_settings
             evidence.setdefault('settings_file_audits',[]).append(audit_settings(WORK,shell,round_number>0))
-        if args.migration_actions:
-            assert source_hashes(migration_source,shell)==migration_hashes,'Original WPE DB/WAL changed'
-            evidence.setdefault('migration_audits',[]).append(audit_import(migration_before,
-                snapshot(WORK+'/chromium/browser.sqlite3',shell),receipt['test_url']))
         round_evidence={'session':session,'supervisor_pid':pid,'supervisor_exe':executable,
             'ready_seconds':round(ready_seconds, 3),
             'status':status, 'capture_sha256':hashlib.sha256((args.output / f'round-{round_number}.png').read_bytes()).hexdigest()}
@@ -1646,11 +1630,7 @@ finally:
     evidence['kernel_taint'] = shell('cat /proc/sys/kernel/tainted').strip()
     evidence['kernel_health_unchanged']=evidence['kernel_taint']==initial_taint
     evidence['owned_modules_remaining'] = shell("grep -E '^(bifrost_kbase|x7_gpu_dt_enable) ' /proc/modules || true").strip()
-    if args.migration_actions:
-        evidence['migration_source_after']=source_hashes(migration_source,shell)
     (args.output / 'receipt.json').write_text(json.dumps(evidence, indent=2) + '\n')
-    if args.migration_actions:
-        assert evidence['migration_source_after']==migration_hashes,'Original WPE DB/WAL changed'
     assert evidence['restored'] and not evidence['owned_modules_remaining'], 'Resource cleanup incomplete'
     assert evidence['kernel_health_unchanged'],'Kernel taint changed during a no-module-load browser trial'
 if args.host_resource_actions:

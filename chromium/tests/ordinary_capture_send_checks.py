@@ -35,7 +35,9 @@ def validate_capture_send_libraries(libraries,runtime,gpu):
     mali={name for name in libraries if 'libmali' in name}
     assert mali==({runtime+'/gpu/mali/lib/libmali.so.1'} if gpu else set()), \
         'Sender GPU profile differs from actual mapped libraries'
-    return runtime+'/lib/libpen_mpp_encoder.so.1' in libraries and runtime+'/lib/librockchip_mpp.so.1' in libraries
+    assert not any('libpen_mpp_encoder.so' in name and name!=runtime+'/lib/libpen_mpp_encoder.so.2' for name in libraries), \
+        'Mixed or old encoder ABI'
+    return runtime+'/lib/libpen_mpp_encoder.so.2' in libraries and runtime+'/lib/librockchip_mpp.so.1' in libraries
 
 
 def observe_capture_send_gpu(shell,work,runtime,session,expected_epoch=1):

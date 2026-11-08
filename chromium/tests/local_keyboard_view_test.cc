@@ -1,0 +1,518 @@
+// Production methods with explicit Views/callback/paint boundary mocks.
+#include "pen_local_keyboard_layout.h"
+#include <cassert>
+#include <cstdlib>
+#include <functional>
+#include <iostream>
+#include <memory>
+#include <set>
+#include <utility>
+#define LOG(level) std::clog
+
+template <class T> class raw_ptr {
+ public:
+  raw_ptr(T* p = nullptr) : pointer_(p) {}
+  T* get() const { return pointer_; }
+  T* operator->() const { return pointer_; }
+  operator T*() const { return pointer_; }
+ private:
+  T* pointer_;
+};
+namespace base {
+template <class T> struct WeakPtr {
+  T* pointer = nullptr;
+  void reset() { pointer = nullptr; }
+};
+template <class Signature> class RepeatingCallback;
+template <class... Args> class RepeatingCallback<void(Args...)> {
+ public:
+  RepeatingCallback() = default;
+  template <class F> RepeatingCallback(F callback) : callback_(callback) {}
+  void Run(Args... args) const { if (callback_) callback_(std::forward<Args>(args)...); }
+  explicit operator bool() const { return !!callback_; }
+ private:
+  std::function<void(Args...)> callback_;
+};
+using RepeatingClosure = RepeatingCallback<void()>;
+template <class T> struct WeakPtrFactory {
+  T* pointer;
+  T* GetWeakPtr() { return pointer; }
+};
+template <class T, class... Args, class... Bound>
+RepeatingClosure BindRepeating(void (T::*method)(Args...), T* target, Bound... args) {
+  return [=] { (target->*method)(args...); };
+}
+}
+namespace gfx {
+struct FontList {
+  explicit FontList(const std::string& description)
+      : size(std::stoi(description.substr(description.find(", ") + 2))) {}
+  int size;
+  int GetHeight() const { return size; }
+  int GetFontSize() const { return size; }
+};
+int GetStringWidth(const std::u16string& text, FontList font) {
+  int width = 0;
+  for (auto c : text) width += c == u'W' ? font.size : font.size / 2;
+  return width;
+}
+struct Range { size_t start = 0, end = 0; bool operator==(const Range&) const = default; };
+struct Size {};
+struct Insets { static Insets VH(int, int) { return {}; } };
+struct Rect {
+  int x = 0, y = 0, w = 0, h = 0;
+  int width() const { return w; }
+  int height() const { return h; }
+  void Offset(int dx, int dy) { x += dx; y += dy; }
+  bool operator==(const Rect&) const = default;
+};
+}
+namespace ui { struct MouseEvent {}; struct GestureEvent {}; struct TouchEvent; }
+namespace views {
+struct Accessibility { void SetName(const std::u16string&) {} };
+class View {
+ public:
+  using PassKey = int;
+  enum class FocusBehavior { NEVER };
+  virtual ~View() = default;
+  template <class T> T* AddChildView(std::unique_ptr<T> view) {
+    auto* result = view.get(); children_.push_back(std::move(view)); return result;
+  }
+  void RemoveAllChildViews() { ++removals; children_.clear(); }
+  void SetFocusBehavior(FocusBehavior) {}
+  void SetBackground(int) { ++backgrounds; }
+  void SetBoundsRect(gfx::Rect bounds) { ++bounds_calls; bounds_ = bounds; }
+  gfx::Rect bounds() const { return bounds_; }
+  gfx::Rect GetLocalBounds() const { return {0, 0, bounds_.w, bounds_.h}; }
+  gfx::Rect GetContentsBounds() const { return {0, 0, std::max(0,bounds_.w-4), bounds_.h}; }
+  int width() const { return bounds_.w; }
+  int height() const { return bounds_.h; }
+  void SetVisible(bool visible) { visible_ = visible; }
+  bool GetVisible() const { return visible_; }
+  void InvalidateLayout() { ++invalidations; }
+  virtual void Layout(PassKey key) {
+    ++layout_calls;
+    for (auto& child : children_) child->Layout(key);
+  }
+  template<class Super,class This> void LayoutSuperclass(This* self) {
+    static_cast<Super*>(self)->Super::Layout(0);
+  }
+  int layout_calls = 0;
+  int removals = 0, backgrounds = 0, bounds_calls = 0, invalidations = 0;
+ private:
+  std::vector<std::unique_ptr<View>> children_;
+  gfx::Rect bounds_;
+  bool visible_ = true;
+};
+class MdTextButton : public View {
+ public:
+  using PressedCallback = base::RepeatingClosure;
+  MdTextButton(PressedCallback callback, std::u16string text)
+      : pressed(std::move(callback)), text_(std::move(text)) {}
+  void SetText(std::u16string text) { ++text_changes; text_ = std::move(text); }
+  const std::u16string& GetText() const { return text_; }
+  void SetRequestFocusOnPress(bool) {}
+  void SetTooltipText(const std::u16string&) {}
+  Accessibility& GetViewAccessibility() { return accessible_; }
+  struct TextLabel {
+    int font_size = 0;
+    gfx::FontList font_list() const { return gfx::FontList("sans-serif, "+std::to_string(font_size)+"px"); }
+    void SetFontList(gfx::FontList font) { font_size = font.size; }
+  };
+  TextLabel* label() { return &label_; }
+  void SetCornerRadius(int) {}
+  void SetCustomPadding(gfx::Insets) {}
+  void SetMinSize(gfx::Size) {}
+  bool GetEnabled() const { return enabled_; }
+  void SetEnabled(bool value) { ++enabled_changes; enabled_ = value; }
+  PressedCallback pressed;
+  int text_changes = 0, styles = 0, enabled_changes = 0;
+ private:
+  bool enabled_ = true;
+  std::u16string text_;
+  Accessibility accessible_;
+  TextLabel label_;
+};
+class Label : public View {
+ public:
+  void SetText(std::u16string) {}
+  void SetEnabledColor(int) { ++color_changes; }
+  int color_changes = 0;
+};
+class ScrollView : public View {
+ public:
+  enum class ScrollBarMode { kDisabled, kHiddenButEnabled };
+  void SetBackgroundColor(int) { ++background_changes; }
+  void ScrollToPosition(int*, int) { ++resets; }
+  int* vertical_scroll_bar() { return nullptr; }
+  int* horizontal_scroll_bar() { return nullptr; }
+  void SetHorizontalScrollBarMode(ScrollBarMode) {}
+  void SetVerticalScrollBarMode(ScrollBarMode) {}
+  int background_changes = 0, resets = 0;
+};
+int CreateSolidBackground(int color) { return color; }
+}
+namespace pen {
+#define METADATA_HEADER(...)
+class LocalKeyboardPreview;
+class LocalKeyboardCandidates;
+#include "keyboard-view-declarations.inc"
+#undef METADATA_HEADER
+struct TestPalette { int canvas = 0, muted = 0; };
+TestPalette LocalKeyboardPalette(bool) { return {}; }
+int Foreground(bool) { return 0; }
+int Surface(bool) { return 0; }
+int KeyboardSurface(bool) { return 0; }
+void StyleChromeAction(views::MdTextButton*) {}
+const int* ActionIcon(const std::string& action) {
+  static const int icon = 1;
+  return action == "shift" || action == "backspace" || action == "language" ||
+      action == "enter" ? &icon : nullptr;
+}
+std::u16string ActionLabel(const std::string&, std::u16string fallback,
+                          const LocalKeyboardState&) { return fallback; }
+gfx::Rect Rect(LocalKeyboardRect r, int inset = 0) {
+  r = LocalKeyboardInset(r, inset); return {r.x, r.y, r.width, r.height};
+}
+class LocalKeyboardButton : public views::MdTextButton {
+ public:
+  LocalKeyboardButton(PressedCallback callback, const std::u16string& text, bool key,
+                      base::RepeatingClosure long_press, base::RepeatingClosure repeat)
+      : MdTextButton(std::move(callback), text),
+        long_press(std::move(long_press)), repeat(std::move(repeat)), key_(key) { ++created; }
+  ~LocalKeyboardButton() override { ++destroyed; }
+  void FitText();
+  void CancelPendingPress() { ++cancelled; }
+  base::RepeatingClosure long_press, repeat;
+  bool key_;
+  int cancelled = 0;
+  static inline int created = 0, destroyed = 0;
+};
+class LocalKeyboardPopupBackdrop : public views::View {
+ public:
+  explicit LocalKeyboardPopupBackdrop(base::RepeatingClosure) {}
+};
+class LocalKeyboardPreview : public views::View {
+ public:
+  void Update(const LocalKeyboardState&) { ++updates; }
+  void CancelInteraction() { ++cancels; }
+  void SetInteractionBlocked(bool value) { blocked = value; }
+  int updates = 0;
+  int cancels = 0;
+  bool blocked = false;
+};
+class LocalKeyboardCandidates : public views::View {
+ public:
+  bool Update(const LocalKeyboardState&) { ++updates; return true; }
+  void SetViewport(int, bool) {}
+  int updates = 0;
+};
+void LocalKeyboardView::StyleAction(views::MdTextButton* button, const std::string& action) {
+  ++button->styles;
+  button->SetEnabled(LocalKeyboardActionAllowed(action, state_.busy, state_.password));
+}
+void LocalKeyboardView::RaiseLayer() {}
+LocalKeyboardView::~LocalKeyboardView() = default;
+LocalKeyboardView::LocalKeyboardView(base::RepeatingCallback<void(std::string)> action,
+    base::RepeatingCallback<void(gfx::Range)> select)
+    : action_(std::move(action)), select_(std::move(select)) {
+  preview_ = AddChildView(std::make_unique<LocalKeyboardPreview>());
+  preedit_ = AddChildView(std::make_unique<views::Label>());
+  status_ = AddChildView(std::make_unique<views::Label>());
+  scroll_ = AddChildView(std::make_unique<views::ScrollView>());
+  exact_scroll_ = AddChildView(std::make_unique<views::ScrollView>());
+  candidates_ = AddChildView(std::make_unique<LocalKeyboardCandidates>());
+  exact_ = AddChildView(std::make_unique<LocalKeyboardCandidates>());
+  keys_ = AddChildView(std::make_unique<views::View>());
+  finish_buttons_.push_back(AddAction(this, "cancel", u"Cancel"));
+  finish_buttons_.push_back(AddAction(this, "done", u"Done"));
+  official_ = AddAction(this, "official", u"System keyboard");
+  clipboard_ = AddAction(this, "paste", u"Paste");
+  candidate_expand_ = AddAction(this, "candidates-expand", u"All");
+  popup_ = AddChildView(std::make_unique<LocalKeyboardPopupBackdrop>(base::RepeatingClosure()));
+  popup_->SetVisible(false);
+  Update(LocalKeyboardState());
+}
+#include "keyboard-view-methods.inc"
+}
+
+using pen::LocalKeyboardView;
+size_t Index(const LocalKeyboardView& view, const std::string& action) {
+  const auto found = std::find(view.key_actions_.begin(), view.key_actions_.end(), action);
+  assert(found != view.key_actions_.end()); return found - view.key_actions_.begin();
+}
+int Styles(const LocalKeyboardView& view) {
+  int result = 0;
+  for (auto button : view.key_buttons_) result += button->styles;
+  return result;
+}
+int BoundsCalls(const LocalKeyboardView& view) {
+  int result = 0;
+  for (auto button : view.key_buttons_) result += button->bounds_calls;
+  return result;
+}
+void ReuseShiftAndCallbacks() {
+  std::string dispatched;
+  LocalKeyboardView view([&](std::string action) { dispatched = std::move(action); }, {});
+  view.SetBoundsRect({0, 0, 936, 280}); view.Layout(0);
+  const int created = pen::LocalKeyboardButton::created;
+  const int destroyed = pen::LocalKeyboardButton::destroyed;
+  const auto keys = view.key_buttons_;
+  const int invalidations = view.invalidations;
+  auto state = view.state_;
+  const auto letter = Index(view, "text:q");
+  for (int i = 0; i < 100; ++i) {
+    state.shift = !state.shift;
+    state.shift_locked = state.shift;
+    view.Update(state); view.Layout(0);
+    assert(pen::LocalKeyboardButton::created == created);
+    assert(pen::LocalKeyboardButton::destroyed == destroyed);
+    assert(view.invalidations == invalidations);
+    for (size_t j = 0; j < keys.size(); ++j) assert(keys[j].get() == view.key_buttons_[j].get());
+    keys[letter]->pressed.Run();
+    assert(dispatched == (state.shift ? "text:Q" : "text:q"));
+    assert(keys[letter]->GetText() == (state.shift ? u"Q" : u"q"));
+  }
+  view.DispatchKey(view.key_actions_.size());
+  assert(dispatched == "text:q");
+  const int styles = Styles(view);
+  state.shift_locked = true;
+  view.Update(state); view.Layout(0);
+  assert(Styles(view) == styles + 1);
+  assert(pen::LocalKeyboardButton::created == created &&
+         pen::LocalKeyboardButton::destroyed == destroyed);
+  std::cout << "PASS Shift/locked reuse and current action (100 toggles)\n";
+}
+void CandidatesDoNotRebuildOrRestyle() {
+  LocalKeyboardView view({}, {});
+  view.SetBoundsRect({0, 0, 280, 936}); view.Layout(0);
+  auto state = view.state_;
+  const int created = pen::LocalKeyboardButton::created;
+  const int styles = Styles(view), bounds = BoundsCalls(view);
+  const int backgrounds = view.scroll_->background_changes;
+  const int invalidations = view.invalidations;
+  // Even forced parent layout must not visit unchanged key bounds/styles.
+  for (int i = 0; i < 100; ++i) {
+    state.revision++;
+    state.candidates = i % 2 ? std::vector<std::u16string>{u"one", u"two"}
+                             : std::vector<std::u16string>{};
+    state.status = i % 2 ? u"status" : u"";
+    state.busy = !state.busy;
+    view.Update(state); view.Layout(0);
+    assert(pen::LocalKeyboardButton::created == created);
+    assert(Styles(view) == styles && BoundsCalls(view) == bounds);
+    assert(view.invalidations == invalidations);
+    assert(view.scroll_->background_changes == backgrounds);
+  }
+  state.preedit = u"ni"; state.candidates = {u"one"};
+  view.Update(state); view.Layout(0);
+  assert(view.invalidations == invalidations + 1);
+  assert(Styles(view) == styles && BoundsCalls(view) == bounds);
+  for (int i = 0; i < 100; ++i) {
+    state.revision++;
+    state.preedit = i % 2 ? u"ni" : u"hao";
+    state.candidates = i % 2 ? std::vector<std::u16string>{u"one", u"two"}
+                             : std::vector<std::u16string>{u"three"};
+    view.Update(state); view.Layout(0);
+    assert(view.invalidations == invalidations + 1);
+    assert(Styles(view) == styles && BoundsCalls(view) == bounds);
+  }
+  view.candidates_expanded_ = true; view.Layout(0);
+  assert(Styles(view) == styles && BoundsCalls(view) == bounds);
+  state.candidates.clear(); view.Update(state); view.Layout(0);
+  assert(!view.candidates_expanded_ && view.invalidations == invalidations + 2);
+  assert(Styles(view) == styles && BoundsCalls(view) == bounds);
+  std::cout << "PASS candidates/busy isolation, eligibility and expanded collapse\n";
+}
+void TopologyThemeResizeAndPopup() {
+  std::string dispatched;
+  LocalKeyboardView view([&](std::string action) { dispatched = std::move(action); }, {});
+  view.SetBoundsRect({0, 0, 936, 280}); view.Layout(0);
+  const int created = pen::LocalKeyboardButton::created;
+  auto state = view.state_;
+  state.layout = 1; state.english_ui = true; state.dark = true;
+  view.Update(state); view.Layout(0);
+  assert(pen::LocalKeyboardButton::created == created);
+  const auto globe = Index(view, "language");
+  auto* language = static_cast<pen::LocalKeyboardButton*>(view.key_buttons_[globe].get());
+  language->pressed.Run(); assert(dispatched == "language");
+  language->long_press.Run(); view.Layout(0);
+  assert(view.popup_kind_ == pen::LocalKeyboardPopup::kLayout);
+  const auto geometry = pen::LocalKeyboardBounds(936, 280, state.layout, state.page);
+  assert(view.popup_panel_->bounds() == pen::Rect(pen::LocalKeyboardPopupBounds(
+      geometry, pen::LocalKeyboardPopup::kLayout).panel));
+  view.popup_buttons_[2]->pressed.Run(); assert(dispatched == "layout:2");
+  assert(!view.popup_->GetVisible());
+  state.layout = 2; view.Update(state); view.Layout(0);
+  assert(view.key_buttons_.size() == 14 && !view.popup_->GetVisible());
+  assert(view.exact_scroll_->GetVisible());
+  const int before_resize = Styles(view);
+  view.SetBoundsRect({0, 0, 280, 936}); view.Layout(0);
+  assert(Styles(view) > before_resize);
+  const int after_resize = Styles(view); view.Layout(0);
+  assert(Styles(view) == after_resize);
+  state.password = true; view.Update(state); view.Layout(0);
+  assert(view.key_buttons_.size() == 34 && !view.exact_scroll_->GetVisible());
+  std::cout << "PASS topology/theme/resize and real AddAction popup bindings\n";
+}
+void BlockingResetAndLanguageChoices() {
+  std::string dispatched;
+  LocalKeyboardView view([&](std::string action) { dispatched = std::move(action); }, {});
+  view.SetBoundsRect({0, 0, 936, 280}); view.Layout(0);
+  const int created = pen::LocalKeyboardButton::created;
+  for (size_t i = 0; i < 3; ++i) {
+    auto* globe = static_cast<pen::LocalKeyboardButton*>(view.key_buttons_[Index(view, "language")].get());
+    globe->long_press.Run(); view.Layout(0);
+    assert(view.popup_kind_ == pen::LocalKeyboardPopup::kLayout);
+    const int styles = Styles(view); view.Layout(0);
+    assert(Styles(view) == styles);
+    view.popup_buttons_[i]->pressed.Run();
+    assert(dispatched == "layout:" + std::to_string(i));
+    assert(!view.popup_->GetVisible());
+  }
+  auto* globe = static_cast<pen::LocalKeyboardButton*>(view.key_buttons_[Index(view, "language")].get());
+  view.SetTouchBlocked(true);
+  assert(view.touch_blocked_ && view.preview_->blocked && globe->cancelled == 1);
+  globe->pressed.Run(); globe->long_press.Run();
+  assert(dispatched == "layout:2" && !view.popup_->GetVisible());
+  view.ResetTransientUi();
+  assert(!view.touch_blocked_ && !view.preview_->blocked);
+  globe->pressed.Run(); assert(dispatched == "language");
+  assert(pen::LocalKeyboardButton::created == created + 9);
+  auto state = view.state_; state.password = true;
+  view.Update(state); globe->long_press.Run(); globe->pressed.Run();
+  assert(dispatched == "language" && !view.popup_->GetVisible());
+  std::cout << "PASS actual dispatch: three choices, touch block/reset and password gate\n";
+}
+void ReusedCaptionFits() {
+  LocalKeyboardView view({}, {});
+  view.SetBoundsRect({0, 0, 280, 936}); view.Layout(0);
+  auto state = view.state_;
+  auto* w = static_cast<pen::LocalKeyboardButton*>(view.key_buttons_[Index(view, "text:w")].get());
+  w->FitText(); assert(w->label()->font_size == 24);
+  assert(view.layout_calls>0 && w->layout_calls>0);
+  state.shift = true; view.Update(state);
+  assert(w->GetText() == u"W" && w->label()->font_size < 24);
+  assert(gfx::GetStringWidth(w->GetText(),gfx::FontList("sans-serif, "+
+      std::to_string(w->label()->font_size)+"px")) <= w->GetContentsBounds().width());
+  state.shift = false; view.Update(state);
+  assert(w->GetText() == u"w" && w->label()->font_size == 24);
+  auto* space_view=view.key_buttons_[Index(view,"space")].get();
+  const auto space_bounds=space_view->bounds();
+  const auto old_layouts=space_view->layout_calls;
+  state.layout=1;view.Update(state);view.Layout(0);
+  assert(space_view->bounds()==space_bounds && space_view->layout_calls>old_layouts);
+  std::cout << "PASS actual FitText refits reused captions (mock font metrics)\n";
+  pen::LocalKeyboardButton space({}, u"English", true, {}, {});
+  space.SetBoundsRect({0,0,46,30});space.FitText();
+  gfx::FontList font("sans-serif, "+std::to_string(space.label()->font_size)+"px");
+  assert(gfx::GetStringWidth(space.GetText(),font)<=space.GetContentsBounds().width());
+  assert(space.label()->font_size<14);
+  space.SetBoundsRect({0,0,200,15});space.FitText();
+  assert(space.label()->font_size<=15);  // Wide controls can still clip descenders vertically.
+}
+void AllLayoutsKeepCurrentSlotActions() {
+  std::string dispatched;
+  LocalKeyboardView view([&](std::string action) { dispatched = std::move(action); }, {});
+  for (auto size : {std::pair{936, 280}, std::pair{280, 936}})
+    for (int layout = 0; layout < 3; ++layout)
+      for (int page = 0; page < 3; ++page)
+        for (bool password : {false, true})
+          for (bool shift : {false, true}) {
+            auto state = view.state_;
+            state.layout = layout; state.page = page;
+            state.password = password; state.shift = shift;
+            view.SetBoundsRect({0, 0, size.first, size.second});
+            view.Update(state); view.Layout(0);
+            const auto geometry = pen::LocalKeyboardBounds(size.first, size.second,
+                layout, page, false, password);
+            assert(geometry.keys.size() == view.key_buttons_.size());
+            size_t index = 0;
+            for (const auto& row : pen::LocalKeyboardKeys(layout, page, shift, password)) {
+              for (const auto& key : row) {
+                auto bounds = pen::Rect(geometry.keys[index], 2);
+                bounds.Offset(-geometry.keyboard.x, -geometry.keyboard.y);
+                assert(view.key_buttons_[index]->bounds() == bounds);
+                assert(view.key_actions_[index] == key.action);
+                dispatched.clear();
+                view.key_buttons_[index]->pressed.Run();
+                if (key.action == "punctuation") {
+                  assert(view.popup_kind_ == pen::LocalKeyboardPopup::kPunctuation);
+                  view.ShowPopup(pen::LocalKeyboardPopup::kNone);
+                } else {
+                  assert(dispatched == (pen::LocalKeyboardActionAllowed(key.action,
+                      state.busy, password) ? key.action : ""));
+                }
+                ++index;
+              }
+            }
+          }
+  std::cout << "PASS 72 layout/page/password/shift/viewport combinations and slot actions\n";
+}
+void BusyRefreshesEnabledWithoutRestyling() {
+  LocalKeyboardView view({}, {});
+  view.SetBoundsRect({0, 0, 936, 280}); view.Layout(0);
+  view.ShowPopup(pen::LocalKeyboardPopup::kLayout); view.Layout(0);
+  // AddAction is generic; exercise actual busy-dependent actions as well as
+  // the current layout popup entries, whose policy is deliberately busy-safe.
+  for (const auto& action : {"candidate:1:0", "exact:1:0"}) {
+    view.popup_buttons_.push_back(view.AddAction(view.popup_panel_, action, u"Choice"));
+    view.popup_actions_.push_back(action);
+  }
+  const int created = pen::LocalKeyboardButton::created;
+  const int key_styles = Styles(view);
+  const int key_bounds = BoundsCalls(view);
+  const int invalidations = view.invalidations;
+  std::vector<std::pair<views::MdTextButton*, std::string>> actions;
+  for (size_t i = 0; i < view.key_buttons_.size(); ++i)
+    actions.emplace_back(view.key_buttons_[i].get(), view.key_actions_[i]);
+  actions.emplace_back(view.finish_buttons_[0].get(), "cancel");
+  actions.emplace_back(view.finish_buttons_[1].get(), "done");
+  actions.emplace_back(view.official_.get(), "official");
+  actions.emplace_back(view.clipboard_.get(), "paste");
+  actions.emplace_back(view.candidate_expand_.get(), "candidates-expand");
+  for (size_t i = 0; i < view.popup_buttons_.size(); ++i)
+    actions.emplace_back(view.popup_buttons_[i].get(), view.popup_actions_[i]);
+  auto state = view.state_;
+  for (bool busy : {true, false, true, false}) {
+    std::vector<int> styles;
+    // Poison each enabled value to ensure every action group is synchronized,
+    // not merely those currently affected by the production busy policy.
+    for (const auto& [button, action] : actions) {
+      styles.push_back(button->styles);
+      button->SetEnabled(!pen::LocalKeyboardActionAllowed(action, busy, state.password));
+    }
+    state.busy = busy; view.Update(state);
+    for (size_t i = 0; i < actions.size(); ++i) {
+      const auto& [button, action] = actions[i];
+      assert(button->GetEnabled() == pen::LocalKeyboardActionAllowed(action, busy, state.password));
+      assert(button->styles == styles[i]);
+    }
+    assert(view.finish_buttons_[1]->GetEnabled() && view.clipboard_->GetEnabled());
+    assert(pen::LocalKeyboardButton::created == created);
+    assert(Styles(view) == key_styles && BoundsCalls(view) == key_bounds);
+    assert(view.invalidations == invalidations);
+    std::vector<int> changes;
+    for (const auto& [button, action] : actions) {
+      (void)action; changes.push_back(button->enabled_changes);
+    }
+    view.UpdateEnabledActions();
+    for (size_t i = 0; i < actions.size(); ++i)
+      assert(actions[i].first->enabled_changes == changes[i]);
+  }
+  state.password = true; view.Update(state);
+  assert(!view.key_buttons_[Index(view, "language")]->GetEnabled());
+  state.password = false; view.Update(state);
+  assert(view.key_buttons_[Index(view, "language")]->GetEnabled());
+  std::cout << "PASS busy enabled-only refresh/recovery, all action groups and password gate\n";
+}
+int main() {
+  ReuseShiftAndCallbacks();
+  CandidatesDoNotRebuildOrRestyle();
+  TopologyThemeResizeAndPopup();
+  ReusedCaptionFits();
+  BlockingResetAndLanguageChoices();
+  AllLayoutsKeepCurrentSlotActions();
+  BusyRefreshesEnabledWithoutRestyling();
+  assert(pen::LocalKeyboardButton::created == pen::LocalKeyboardButton::destroyed);
+}

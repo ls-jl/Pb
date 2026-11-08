@@ -67,7 +67,7 @@ def main():
         shell('chmod 755 '+q(remote+'/probe'))
         (args.output/'drm-before.txt').write_text(shell('cat /sys/kernel/debug/dri/0/state'))
         with (args.output/'probe.log').open('x') as log:
-            command='LD_LIBRARY_PATH='+q(remote+'/lib')+' LD_PRELOAD='+q(remote+'/lib/libwpe-mali-gbm-compat.so')+' exec '+q(remote+'/probe')
+            command='LD_LIBRARY_PATH='+q(remote+'/lib')+' LD_PRELOAD='+q(remote+'/lib/libpen-mali-gbm-compat.so')+' exec '+q(remote+'/probe')
             process=subprocess.Popen(['adb','-s',args.serial,'shell',command],stdout=log,stderr=subprocess.STDOUT,text=True)
             code=process.wait(timeout=45)
         text=(args.output/'probe.log').read_text()

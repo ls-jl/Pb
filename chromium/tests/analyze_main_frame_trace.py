@@ -412,7 +412,7 @@ def analyze(receipt_path,processor,layer_window=False):
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--receipt',type=Path,required=True)
-    parser.add_argument('--processor',type=Path,default=Path('/srv/wpe-build/sdk/host/bin/trace_processor_shell-v55.3'))
+    parser.add_argument('--processor',type=Path,default=Path('/srv/chromium-build/sdk/host/bin/trace_processor_shell-v55.3'))
     parser.add_argument('--output',type=Path,required=True)
     args=parser.parse_args();result=analyze(args.receipt,args.processor)
     with args.output.open('x') as stream:json.dump(result,stream,indent=2);stream.write('\n')

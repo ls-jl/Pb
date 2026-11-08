@@ -4,10 +4,10 @@ import types
 import unittest
 from unittest.mock import patch
 
-from native_migration_checks import audit_import, snapshot, run_migration_ui
+from native_migration_checks import audit_restored_session, snapshot, run_restored_session_ui
 
 
-class MigrationChecksTest(unittest.TestCase):
+class RestoredSessionChecksTest(unittest.TestCase):
     def setUp(self):
         hx = lambda text: text.encode().hex().upper()
         self.before = {
@@ -29,7 +29,7 @@ class MigrationChecksTest(unittest.TestCase):
         self.after['history'].append(('2','1','LOCAL','TITLE','2'))
 
     def test_active_navigation_and_other_profile_preservation(self):
-        result = audit_import(self.before,self.after,self.url)
+        result = audit_restored_session(self.before,self.after,self.url)
         self.assertEqual(result['tabs'],3)
         self.assertTrue(result['inactive_stacks_equal'])
         self.assertNotIn('URL',repr(result))
@@ -43,17 +43,17 @@ class MigrationChecksTest(unittest.TestCase):
         for mutation in mutations:
             with self.subTest(mutation=mutation):
                 state=copy.deepcopy(self.after);mutation(state)
-                with self.assertRaises(AssertionError):audit_import(self.before,state,self.url)
+                with self.assertRaises(AssertionError):audit_restored_session(self.before,state,self.url)
 
     def test_only_new_persistent_session_marker_is_allowed(self):
         key='session_profile_mode'.encode().hex().upper()
         state=copy.deepcopy(self.after);state['meta'].append((key,'persistent'.encode().hex().upper()))
-        audit_import(self.before,state,self.url)
+        audit_restored_session(self.before,state,self.url)
         for value in ('guest','broken',''):
             state['meta'][-1]=(key,value.encode().hex().upper())
-            with self.assertRaises(AssertionError):audit_import(self.before,state,self.url)
+            with self.assertRaises(AssertionError):audit_restored_session(self.before,state,self.url)
         state['meta'][-1]=('unexpected'.encode().hex().upper(),'persistent'.encode().hex().upper())
-        with self.assertRaises(AssertionError):audit_import(self.before,state,self.url)
+        with self.assertRaises(AssertionError):audit_restored_session(self.before,state,self.url)
 
     def test_readonly_snapshot_and_remote_failure(self):
         commands=[]
@@ -72,21 +72,20 @@ class MigrationChecksTest(unittest.TestCase):
             def close(self):pass
         module=types.SimpleNamespace(Client=Client,get_json=lambda _: [
             {'type':'page','url':self.url,'webSocketDebuggerUrl':'local-fixture'}])
-        source='/wpe/browser.sqlite3';work='/test/work';actions=[]
+        work='/test/work';actions=[]
         def shell(command):
             if '/input-enabled' in command:return '1'
             if 'pidof browser-supervisor' in command:return self.url
             if command=='pidof pen_browser':return '20 10'
             if '/proc/20/cmdline' in command:return '/runtime/pen_browser --type=renderer --other=1\n'
-            if '/proc/10/cmdline' in command:return '/runtime/pen_browser\n--pen-import-wpe-db='+source+'\n'+self.url+'\n'
+            if '/proc/10/cmdline' in command:return '/runtime/pen_browser\n'+self.url+'\n'
             if command.startswith('readlink /proc/'):return '/runtime/pen_browser'
             if '/chromium.log' in command:return 'Pen session loaded profile=1 tabs=2\nPen tabs positioned count=2 active=7\n'
             self.fail('Unexpected boundary: '+command)
         evidence={}
         with patch.dict(sys.modules,{'cdp_client':module}),patch('native_migration_checks.time.sleep'):
-            run_migration_ui('http://local',0,self.url,shell,actions.append,work,source,self.before,evidence,actions.append)
-        self.assertEqual([row['role'] for row in evidence['migration_ui'][0]['process_roles']],['renderer','browser'])
-        self.assertTrue(evidence['migration_ui'][0]['import_argument_present'])
+            run_restored_session_ui('http://local',0,self.url,shell,actions.append,work,self.before,evidence,actions.append)
+        self.assertEqual([row['role'] for row in evidence['restored_session_ui'][0]['process_roles']],['renderer','browser'])
         self.assertEqual(len(actions),3)  # open, capture, close; never select user pages.
 
 

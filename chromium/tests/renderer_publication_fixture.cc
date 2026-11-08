@@ -165,6 +165,8 @@ class Window {
   uint64_t renderer_sequence_=0;
   uint32_t renderer_last_flags_=UINT32_MAX,renderer_last_epoch_=0;
   bool renderer_ready_published_=false;
+  unsigned update_ready_calls=0;
+  void NotifyUpdateBrowserReady(){++update_ready_calls;}
   unsigned renderer_publish_retries_=0;
   base::OneShotTimer renderer_publish_retry_;
   unsigned rebuilds=0;
@@ -221,6 +223,7 @@ int main(int argc,char** argv) {
     auto rebuilds=window.rebuilds;
     window.renderer_publish_retry_.Fire();window.io_->Drain();validate(directory,2,cpu?PEN_RENDERER_CPU_UNAVAILABLE:PEN_RENDERER_GPU);
     assert(window.rebuilds==rebuilds&&window.renderer_publish_retry_.delays==std::vector<int>{100});
+    assert(window.update_ready_calls==1);
     auto count=window.io_->posts;
     for(unsigned i=0;i<100;++i)window.OnGpuInfoUpdate();
     assert(!window.renderer_publish_retry_.IsRunning()&&window.io_->posts==count&&!window.exit_code);++cases;

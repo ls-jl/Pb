@@ -67,6 +67,28 @@ class NativeStacksTests(unittest.TestCase):
         self.assertEqual(result['runnable_inclusive'][0],dict(function='paint',samples=1))
         self.assertIn(dict(function='[foreign/JIT/frameless current PC]',samples=1),result['current_pc'])
 
+    def test_gpu_samples_require_explicit_role_and_cannot_masquerade_as_renderer(self):
+        gpu=dict(self.samples(),version=3,process_type='gpu-process')
+        self.assertEqual(len(validate_samples(gpu,42,99,4096,12288,process_type='gpu-process')),160)
+        with self.assertRaises(AssertionError):validate_samples(gpu,42,99,4096,12288)
+        with self.assertRaises(AssertionError):validate_samples(self.samples(),42,99,4096,12288,process_type='gpu-process')
+        for change in (dict(version=1),dict(process_type='renderer'),dict(process_type='browser')):
+            with self.subTest(change=change),self.assertRaises(AssertionError):
+                validate_samples(dict(gpu,**change),42,99,4096,12288,process_type='gpu-process')
+
+    def test_link_register_is_explicit_and_never_added_to_the_unwound_frames(self):
+        value=dict(self.samples(),version=5,process_type='gpu-process')
+        for row in value['samples']:row['code_link_pc']=None
+        value['samples'][0]['code_link_pc']='0000000000002100'
+        rows=validate_samples(value,42,99,4096,12288,process_type='gpu-process',link_register=True)
+        self.assertEqual(rows[0]['pcs'],self.samples()['samples'][0]['pcs'])
+        for pc in ('0000000000000000','0000000000001000','0000000000002101','0000000000003000','guessed',True):
+            bad=copy.deepcopy(value);bad['samples'][0]['code_link_pc']=pc
+            with self.subTest(pc=pc),self.assertRaises(AssertionError):
+                validate_samples(bad,42,99,4096,12288,process_type='gpu-process',link_register=True)
+        with self.assertRaises(AssertionError):validate_samples(value,42,99,4096,12288,process_type='gpu-process')
+        with self.assertRaises(AssertionError):validate_samples(value,42,99,4096,12288,link_register=True)
+
     def test_async_remote_error_is_propagated_and_executor_always_closes(self):
         with tempfile.TemporaryDirectory() as temporary:
             engine=Path(temporary)/'engine';self.elf(engine)

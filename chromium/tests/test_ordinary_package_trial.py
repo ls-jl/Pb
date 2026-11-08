@@ -1,6 +1,8 @@
 import copy
 import ast
+import contextlib
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -14,15 +16,17 @@ from unittest.mock import patch
 import ordinary_package_trial
 from ordinary_package_trial import ordinary_configuration,listening_ports,launcher_button,ordinary_taint_transition,new_kernel_diagnostics
 from remote_shell_fixture import legacy_transport, RemoteResult
+from launch_archive_fixture import seal_launch_fixture, update_launch_fixture, archive_entries, write_entries, snapshot_project
+import package_launch
 
 def configuration():
     receipt={'appid':'8001779591038450','gpu_mode':'off','distribution_variant':'cpu-clean',
         'diagnostic_capture':False,'diagnostics':False,'diagnostic_timeout_seconds':0,'touch_trial':True,
-        'keyboard_backend':'auto','test_url':'','import_wpe_data':False,'gpu_startup_override':''}
+        'keyboard_backend':'auto','test_url':'','gpu_startup_override':''}
     props={'browser_engine':'chromium','development_no_sandbox':True,'browser_gpu_mode':'off',
         'browser_diagnostic_capture':False,'browser_diagnostics':False,'browser_diagnostic_timeout_seconds':0,
         'browser_input_enabled':True,'keyboard_backend':'auto','browser_test_url':'',
-        'browser_import_wpe_data':False,'browser_gpu_startup_override':''}
+        'browser_gpu_startup_override':''}
     return receipt,{'appid':receipt['appid'],'props':props}
 
 def write_preflight_archive(root, gpu=False):
@@ -45,11 +49,15 @@ def write_preflight_archive(root, gpu=False):
     receipt.update(archive_sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),
         jsapi_sha256=hashlib.sha256(b'preflight-only fixture; never installed').hexdigest(),
         runtime_manifest_sha256=hashlib.sha256(runtime).hexdigest())
+    seal_launch_fixture(archive,receipt)
     (root/'package-receipt.json').write_text(json.dumps(receipt))
     return archive
 
 class OrdinaryTests(unittest.TestCase):
     def setUp(self):
+        temporary = self.enterContext(tempfile.TemporaryDirectory(prefix='ordinary-source-fixture-'))
+        project = snapshot_project(Path(temporary)/'project')
+        self.enterContext(patch.object(package_launch, 'PROJECT', project))
         decoder=patch('ordinary_package_trial.require_image_module')
         self.image_decoder=decoder.start()
         self.addCleanup(decoder.stop)
@@ -69,7 +77,7 @@ class OrdinaryTests(unittest.TestCase):
             argv=['trial','--serial',serial,'--archive','absent.amr','--output','unused',
                 '--retained-gpu-ownership','owner.json',*extra]
             with self.subTest(serial=serial,extra=extra),patch.object(sys,'argv',argv), \
-                    patch('ordinary_package_trial.verify_ordinary_archive') as archive, \
+                    patch('ordinary_package_trial.verify_ordinary_launch_archive') as archive, \
                     patch('ordinary_package_trial.subprocess.check_output') as device:
                 with self.assertRaisesRegex(AssertionError,'Retained legacy GPU requires'):
                     ordinary_package_trial.main()
@@ -81,13 +89,13 @@ class OrdinaryTests(unittest.TestCase):
                 '--gpu-actions','--capture-actions','--capture-frame-actions','--fixture-directory','unused',
                 '--retained-gpu-ownership','owner.json','--browser-mode',mode]
             with self.subTest(mode=mode),patch.object(sys,'argv',argv),\
-                    patch('ordinary_package_trial.verify_ordinary_archive',side_effect=FileNotFoundError('owned archive absent')) as archive,\
+                    patch('ordinary_package_trial.verify_ordinary_launch_archive',side_effect=FileNotFoundError('owned archive absent')) as archive,\
                     patch('ordinary_package_trial.subprocess.check_output') as device:
                 with self.assertRaisesRegex(FileNotFoundError,'owned archive absent'):ordinary_package_trial.main()
                 archive.assert_called_once_with(Path('absent.amr'),True);device.assert_not_called()
         argv=['trial','--serial','MEB0400008900794','--archive','absent.amr','--output','unused',
             '--gpu-actions','--capture-actions','--fixture-directory','unused']
-        with patch.object(sys,'argv',argv),patch('ordinary_package_trial.verify_ordinary_archive') as archive,\
+        with patch.object(sys,'argv',argv),patch('ordinary_package_trial.verify_ordinary_launch_archive') as archive,\
                 patch('ordinary_package_trial.subprocess.check_output') as device:
             with self.assertRaisesRegex(AssertionError,'GPU capture requires'):ordinary_package_trial.main()
             archive.assert_not_called();device.assert_not_called()
@@ -129,17 +137,16 @@ class OrdinaryTests(unittest.TestCase):
                 root=Path(directory);archive=write_preflight_archive(root,gpu=True)
                 receipt=json.loads((root/'package-receipt.json').read_text())
                 metadata={'distribution_variant':'gpu-private','mpp_backend':'direct',
-                    'gpu_kernel_policy':'autoload' if fault=='autoload' else 'existing-device-only',
-                    'embedder_inputs':{'pen_browser/pen_renderer_status.h':'0'*64}}
+                    'gpu_kernel_policy':'autoload' if fault=='autoload' else 'existing-device-only'}
                 if fault=='module':
                     with zipfile.ZipFile(archive,'a') as package:
                         package.writestr('assets/browser-runtime/gpu/modules/foreign.ko',b'never installed')
                     receipt['archive_sha256']=hashlib.sha256(archive.read_bytes()).hexdigest()
                     (root/'package-receipt.json').write_text(json.dumps(receipt))
+                update_launch_fixture(archive,runtime_changes=metadata)
                 argv=['trial','--serial','MEB0400008900794','--archive',str(archive),'--output',str(root/'output'),
                     '--gpu-actions','--retained-gpu-ownership','owner.json']
                 with patch.object(sys,'argv',argv), \
-                        patch('ordinary_package_trial.verify_ordinary_archive',return_value=(receipt,metadata)), \
                         patch('ordinary_package_trial.subprocess.check_output') as device:
                     with self.assertRaisesRegex(AssertionError,'must never autoload' if fault=='autoload' else 'must not package a KO'):
                         ordinary_package_trial.main()
@@ -209,7 +216,9 @@ class OrdinaryTests(unittest.TestCase):
                 ordinary_package_trial.global_keyboard_terminal(wrong_app,wrong_native,'current','cancelled')
 
     def test_only_owned_out_of_tree_transition_is_expected_not_warnings_or_clearing(self):
-        log='WPE GPU: loaded browser-owned module x7_gpu_dt_enable\nWPE GPU: loaded browser-owned module bifrost_kbase\n'
+        lines=['Pen GPU owner: loaded owned module='+name for name in
+            ('pen_gpu_power','pen_gpu_platform','bifrost_kbase')]
+        log='\n'.join(lines)+'\n'
         self.assertFalse(ordinary_taint_transition('4096','4096',True,'')['owned_out_of_tree_added'])
         self.assertTrue(ordinary_taint_transition('0','4096',True,log)['owned_out_of_tree_added'])
         for before,after,gpu,text in (('0','4096',False,log),('0','4096',True,''),
@@ -217,10 +226,34 @@ class OrdinaryTests(unittest.TestCase):
                 ('0','128',True,log),('0','8192',True,log),('','0',True,log)):
             with self.subTest(before=before,after=after),self.assertRaises(AssertionError):
                 ordinary_taint_transition(before,after,gpu,text)
+        for missing in range(len(lines)):
+            with self.subTest(missing=missing),self.assertRaises(AssertionError):
+                ordinary_taint_transition('0','4096',True,'\n'.join(lines[:missing]+lines[missing+1:]))
+        for malformed in ('\n'.join([lines[0]]*3),log.replace(lines[2],lines[2]+'-foreign')):
+            with self.subTest(malformed=malformed),self.assertRaises(AssertionError):
+                ordinary_taint_transition('0','4096',True,malformed)
+
+    def test_taint_guard_matches_actual_native_owner_log_and_stock_module_contract(self):
+        runtime=Path(__file__).resolve().parents[1]/'runtime'
+        owner=(runtime/'pen-gpu-owner.cc').read_text()
+        emissions=[line.strip() for line in owner.splitlines() if 'loaded owned module=' in line]
+        self.assertEqual(len(emissions),1)
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);source=root/'owner-log.cc';binary=root/'owner-log'
+            source.write_text('#include <cstdio>\n#include "pen-gpu-stock-profile.h"\n'
+                'int main() { using namespace pen::gpu; '
+                'for (unsigned index=0; index<sizeof(kModules)/sizeof(kModules[0]); ++index) { '
+                +emissions[0]+' } }\n')
+            subprocess.run(['c++','-std=c++17','-Wall','-Wextra','-Werror','-I'+str(runtime),
+                str(source),'-o',str(binary)],check=True,capture_output=True,timeout=15)
+            result=subprocess.run([str(binary)],check=True,capture_output=True,text=True,timeout=5)
+        self.assertEqual(len(result.stderr.splitlines()),3)
+        self.assertEqual(result.stdout,'')
+        self.assertTrue(ordinary_taint_transition('0','4096',True,result.stderr)['owned_out_of_tree_added'])
 
     def test_kernel_diagnostics_do_not_disappear_when_taint_is_expected(self):
         before='\n'.join('[%d] old event'%i for i in range(20))
-        after=before+'\n[21] WPE GPU module loaded\n[22] vdd_cpu_npu_gpu: Underflow of regulator enable count\n[23] WARNING: fault\n'
+        after=before+'\n[21] Pen GPU owner module loaded\n[22] vdd_cpu_npu_gpu: Underflow of regulator enable count\n[23] WARNING: fault\n'
         self.assertEqual(new_kernel_diagnostics(before,after),[
             '[22] vdd_cpu_npu_gpu: Underflow of regulator enable count','[23] WARNING: fault'])
         self.assertEqual(new_kernel_diagnostics(before,before+'\n[21] normal'),[])
@@ -229,14 +262,27 @@ class OrdinaryTests(unittest.TestCase):
     def test_shared_archive_gate_binds_native_library_before_any_device_access(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);archive=write_preflight_archive(root)
-            ordinary_package_trial.verify_ordinary_archive(archive)
+            ordinary_package_trial.verify_ordinary_launch_archive(archive)
             receipt=json.loads((root/'package-receipt.json').read_text())
             receipt['jsapi_sha256']='f'*64
             (root/'package-receipt.json').write_text(json.dumps(receipt))
             with patch('ordinary_package_trial.subprocess.check_output') as device:
-                with self.assertRaisesRegex(AssertionError,'JSAPI differs'):
-                    ordinary_package_trial.verify_ordinary_archive(archive)
+                with self.assertRaisesRegex(ValueError,'unbound archived payload'):
+                    ordinary_package_trial.verify_ordinary_launch_archive(archive)
                 device.assert_not_called()
+
+    def test_historical_inspection_does_not_grant_launch_admission(self):
+        from package_launch import CONTRACT_PATH
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);archive=write_preflight_archive(root)
+            entries=archive_entries(archive);del entries[CONTRACT_PATH];write_entries(archive,entries)
+            path=root/'package-receipt.json';receipt=json.loads(path.read_text())
+            receipt.pop('launch_contract_sha256')
+            receipt['archive_sha256']=hashlib.sha256(archive.read_bytes()).hexdigest()
+            path.write_text(json.dumps(receipt))
+            ordinary_package_trial.verify_ordinary_archive(archive)
+            with self.assertRaisesRegex(ValueError,'missing standalone launch contract'):
+                ordinary_package_trial.verify_ordinary_launch_archive(archive)
 
     def test_install_timeout_cannot_skip_uninstall_or_certify_a_late_launch(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -332,10 +378,24 @@ class OrdinaryTests(unittest.TestCase):
             with self.assertRaises(AssertionError):ordinary_configuration(receipt,changed)
         for target,key,value in (('receipt','diagnostic_timeout_seconds',False),('props','browser_diagnostics',0),
             ('receipt','diagnostic_capture',True),('props','browser_test_url','http://127.0.0.1/'),
-            ('props','development_no_sandbox',False),('receipt','import_wpe_data',True)):
+            ('props','development_no_sandbox',False)):
             a,b=copy.deepcopy(receipt),copy.deepcopy(manifest)
             (a if target=='receipt' else b['props'])[key]=value
             with self.assertRaises(AssertionError):ordinary_configuration(a,b)
+
+    def test_removed_import_cli_is_rejected_before_archive_or_device_access(self):
+        for flag in ('--import-wpe-data','--import-wpe-data=false','--migration-actions',
+                '--pen-import-wpe-db=/unused-legacy-database'):
+            argv=['trial','--serial','never-use-a-device','--archive','absent.amr','--output','unused',flag]
+            stderr=io.StringIO()
+            with self.subTest(flag=flag),patch.object(sys,'argv',argv), \
+                    patch('ordinary_package_trial.verify_ordinary_launch_archive') as archive, \
+                    patch('ordinary_package_trial.subprocess.check_output') as device, \
+                    patch('ordinary_package_trial.subprocess.run') as run,contextlib.redirect_stderr(stderr):
+                with self.assertRaises(SystemExit) as error:ordinary_package_trial.main()
+                self.assertEqual(error.exception.code,2)
+                self.assertIn('unrecognized arguments: '+flag,stderr.getvalue())
+                archive.assert_not_called();device.assert_not_called();run.assert_not_called()
 
     def test_gpu_requires_an_explicit_matching_variant(self):
         receipt,manifest=configuration()

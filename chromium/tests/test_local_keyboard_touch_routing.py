@@ -1,0 +1,98 @@
+"""Production raw-key routing; Views geometry/weak targets/events are fakes."""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+from test_local_keyboard_press import block_end
+
+ROOT = Path(__file__).resolve().parents[2]
+text = (ROOT/'chromium/embedder/pen_local_keyboard_view.cc').read_text()
+start = text.index('bool LocalKeyboardView::HandleTouch(')
+production = text[start:block_end(text, text.index('{', start))]
+fixture = r'''
+#include <cassert>
+#include <memory>
+#include <set>
+namespace gfx {
+struct Point { int x=0,y=0;Point operator+(Point b)const{return{x+b.x,y+b.y};} };
+}
+namespace base {
+template<class T>struct WeakPtr {
+ T* p=nullptr;std::weak_ptr<int> token;
+ T*get()const{return token.expired()?nullptr:p;}
+ explicit operator bool()const{return get();}void reset(){p=nullptr;token.reset();}
+};
+}
+namespace ui {
+enum class EventType{kTouchPressed,kTouchMoved,kTouchReleased,kTouchCancelled};
+struct TouchEvent{
+ EventType kind;struct Pointer{int id;}pointer;gfx::Point root,local;
+ EventType type()const{return kind;}const Pointer&pointer_details()const{return pointer;}
+ gfx::Point root_location()const{return root;}void set_location(gfx::Point p){local=p;}
+};
+}
+namespace views{
+struct Bounds{gfx::Point OffsetFromOrigin()const{return{100,200};}};
+struct Widget{Bounds GetWindowBoundsInScreen(){return{};}};
+struct View{
+ virtual~View()=default;View*up=nullptr;std::shared_ptr<int>token=std::make_shared<int>(0);
+ View*parent(){return up;}base::WeakPtr<View>AsWeakPtr(){return{this,token};}
+ static void ConvertPointFromScreen(View*,gfx::Point*p){
+  // Recorded rotated keyboard: screen -> widget -> inverse presentation.
+  int x=p->x-100,y=p->y-200;p->x=y;p->y=80-x;
+ }
+ static void ConvertPointToTarget(View*,View*,gfx::Point*p){p->x-=10;p->y-=20;}
+};
+template<class T>T*AsViewClass(View*v){return dynamic_cast<T*>(v);}
+}
+namespace pen{
+struct LocalKeyboardButton:views::View{
+ base::WeakPtr<views::View>GetWeakPtr(){return AsWeakPtr();}
+ int calls=0;gfx::Point last;
+ void HandleTouch(ui::TouchEvent*e){++calls;last=e->local;}
+};
+struct LocalKeyboardView:views::View{
+ bool HandleTouch(ui::TouchEvent*);
+ bool touch_blocked_=false;std::set<int>key_touch_contacts_;
+ base::WeakPtr<views::View>key_touch_target_;views::Widget widget;
+ views::View*hit=nullptr;gfx::Point queried;
+ views::Widget*GetWidget(){return&widget;}
+ views::View*GetEventHandlerForPoint(gfx::Point p){queried=p;return hit;}
+};
+PRODUCTION
+}
+int main(){
+ using ui::EventType;pen::LocalKeyboardView keyboard;pen::LocalKeyboardButton key;
+ views::View label;label.up=&key;key.up=&keyboard;keyboard.hit=&label;
+ ui::TouchEvent down{EventType::kTouchPressed,{1},{40,30},{}};
+ assert(keyboard.HandleTouch(&down));
+ assert(key.calls==1&&keyboard.queried.x==30&&keyboard.queried.y==40);
+ assert(key.last.x==20&&key.last.y==20);
+ keyboard.hit=&keyboard; // Moving off the hit target keeps the same weak owner.
+ auto move=down;move.kind=EventType::kTouchMoved;move.root={45,35};
+ assert(keyboard.HandleTouch(&move)&&key.calls==2&&key.last.x==25&&key.last.y==15);
+ auto up=move;up.kind=EventType::kTouchReleased;
+ assert(keyboard.HandleTouch(&up)&&key.calls==3&&!keyboard.key_touch_target_);
+ assert(!keyboard.HandleTouch(&up)); // Duplicate terminal cannot dispatch.
+ keyboard.hit=&label;keyboard.HandleTouch(&down);key.token.reset();
+ assert(keyboard.HandleTouch(&up)&&key.calls==4); // Destroyed target, no dereference.
+ keyboard.hit=&keyboard;assert(!keyboard.HandleTouch(&down)); // Preview owns gestures.
+ key.token=std::make_shared<int>(0);keyboard.hit=&label;keyboard.HandleTouch(&down);
+ keyboard.touch_blocked_=true;keyboard.key_touch_target_.reset();
+ auto second=down;second.pointer.id=2;keyboard.HandleTouch(&second);
+ auto second_up=second;second_up.kind=EventType::kTouchReleased;
+ keyboard.HandleTouch(&up);keyboard.touch_blocked_=false;keyboard.HandleTouch(&second_up);
+ assert(key.calls==5&&keyboard.key_touch_contacts_.empty());
+}
+'''
+with tempfile.TemporaryDirectory(prefix='keyboard-routing-') as temporary:
+    root = Path(temporary)
+    source = root/'test.cc'
+    source.write_text(fixture.replace('PRODUCTION', production))
+    binary = root/'test'
+    subprocess.run(['c++','-std=c++20','-O1','-g','-Wall','-Wextra','-Werror',
+        '-fsanitize=address,undefined','-fno-pie','-no-pie',str(source),'-o',str(binary)],
+        check=True,timeout=45)
+    subprocess.run([str(binary)],check=True,timeout=10,env=dict(os.environ,
+        ASAN_OPTIONS='halt_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1'))
+print('Production raw-key routing: inverse geometry once, captured target, stale UP, destroyed owner and multi-contact cancellation passed; Views boundary mocked')

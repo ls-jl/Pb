@@ -5,6 +5,14 @@
 #include <limits>
 
 int main() {
+  assert(pen::TabsContentHeight(12)==776);
+  assert(pen::TabsSelectionOffset(12,0,222)==0);
+  assert(pen::TabsSelectionOffset(12,6,222)==309);
+  assert(pen::TabsSelectionOffset(12,11,222)==554);
+  assert(pen::TabsSelectionOffset(1,0,222)==0);
+  assert(pen::TabsContentHeight(std::numeric_limits<size_t>::max())==std::numeric_limits<int>::max());
+  assert(pen::TabsSelectionOffset(std::numeric_limits<size_t>::max(),
+      std::numeric_limits<size_t>::max(),222)==std::numeric_limits<int>::max()-222);
   {
     pen::OverflowPaging paging;
     paging.Begin();paging.Move(-100,640);paging.End(640,.2);paging.Advance(.25);
@@ -72,6 +80,27 @@ int main() {
       assert(content.y == geometry.toolbar_height && content.height + content.y == size[1]);
       auto address = geometry.Address();
       assert(address.x >= 0 && address.width > 0 && address.x + address.width <= size[0]);
+      for (bool expanded : {false,true}) {
+        const auto permission = geometry.Permission(expanded);
+        const auto url = geometry.AddressWithPermission(expanded);
+        assert(permission.x == address.x && permission.y == address.y);
+        assert(permission.height == address.height && url.height == address.height);
+        assert(permission.width == (expanded ? std::min(220,std::max(28,address.width-100)) : 28));
+        assert(url.width > 0 && permission.x + permission.width + 4 == url.x);
+        assert(url.y == address.y && url.x + url.width == address.x + address.width);
+        assert(permission.y + permission.height <= geometry.toolbar_height);
+        for (int i = 0; i < buttons; ++i) {
+          const auto button = geometry.Button(i);
+          for (auto rect : {permission,url})
+            assert(rect.x + rect.width <= button.x || button.x + button.width <= rect.x ||
+                   rect.y + rect.height <= button.y || button.y + button.height <= rect.y);
+        }
+        // Adding/expanding the status only subdivides the old URL slot.
+        const auto web = geometry.Content();
+        assert(web.x == 0 && web.y == (geometry.portrait ? 80 : 44));
+        assert(web.width == size[0] && web.height == size[1] - web.y);
+        assert(web.y == content.y && web.height == content.height);
+      }
       for (int i = 0; i < buttons; ++i) {
         auto button = geometry.Button(i);
         assert(button.x >= 0 && button.x + button.width <= size[0]);
@@ -79,12 +108,31 @@ int main() {
         if (i) assert(geometry.Button(i - 1).x + geometry.Button(i - 1).width <= button.x);
       }
       auto tabs = geometry.Panel(true);
-      assert(tabs.width == size[0] / 2 && tabs.x + tabs.width == size[0]);
       auto menu = geometry.Panel(false);
-      assert(menu.width == size[0] * 2 / 3 && menu.x + menu.width == size[0]);
-      assert(tabs.y == content.y && menu.height == content.height);
+      for (bool is_tabs : {false, true}) {
+        auto outer = geometry.Panel(is_tabs);
+        auto inside = geometry.PanelContent(is_tabs);
+        assert(inside.x == outer.x + 1 && inside.y == outer.y + 1);
+        assert(inside.width == outer.width - 2 && inside.height == outer.height - 2);
+      }
+      if (geometry.portrait) {
+        for (auto panel : {tabs, menu}) {
+          assert(panel.x == 0 && panel.width == size[0]);
+          assert(panel.y == content.y && panel.height == content.height - size[1] / 5);
+          assert(size[1] - panel.y - panel.height == size[1] / 5);
+        }
+      } else {
+        assert(tabs.width == size[0] / 2 && tabs.x + tabs.width == size[0]);
+        assert(menu.width == size[0] * 2 / 3 && menu.x + menu.width == size[0]);
+        assert(tabs.y == content.y && menu.height == content.height);
+      }
       auto hidden = pen::Geometry(size[0], size[1], false, buttons);
       assert(hidden.Content().y == 0 && hidden.Content().height == size[1]);
+      if (hidden.portrait) {
+        for (auto panel : {hidden.Panel(true), hidden.Panel(false)})
+          assert(panel.x == 0 && panel.y == 0 && panel.width == size[0] &&
+              panel.height == size[1] - size[1] / 5);
+      }
     }
   }
   assert(pen::RecoveryBounds(0,0).retry.width==0);

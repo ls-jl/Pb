@@ -214,6 +214,15 @@ class PublicArchivePolicyTests(ArchiveTestCase):
             self.assertFalse(result['public_policy_passed'])
             self.assertIn('Experimental tile raster policy is not public-release accepted',result['blockers'])
 
+    def test_code_cache_trial_cannot_be_approved_by_manifest_release_flags(self):
+        for version,marker in (('profile-v1',True),('profile-v1',False),(None,True)):
+            payload,manifest=runtime_fixture()
+            if version is not None:manifest['generated_code_cache_trial']=version
+            if marker:payload['generated-code-cache-policy']=b'profile-v1\n'
+            write_runtime(self.archive,payload,manifest)
+            result=policy.inspect_archive(self.archive)
+            self.assertIn('Generated code-cache trial is not public-release accepted',result['blockers'])
+
     def test_allocation_diagnostic_cannot_hide_behind_release_flags_or_missing_metadata(self):
         for name in (None, 'gbm-allocation-trace', 'libexec/libpen-gbm-allocation-trace.so'):
             payload, manifest = runtime_fixture()
@@ -371,11 +380,14 @@ class PublicArchivePolicyTests(ArchiveTestCase):
         self.assertEqual(passed.returncode, 0, passed.stderr)
 
 
-@unittest.skipUnless((PROJECT / 'assets/wpe-runtime/gpu/mali/lib/libmali.so.1').exists(),
-                     'Licensed optional Mali input is not staged')
+MALI_STAGE = Path(os.environ['CHROMIUM_GPU_TEST_STAGE']).resolve(strict=True) if os.environ.get('CHROMIUM_GPU_TEST_STAGE') else None
+
+
+@unittest.skipUnless(MALI_STAGE is not None,
+                     'Set CHROMIUM_GPU_TEST_STAGE to a verified standalone Mali stage')
 class LicensedMaliArchiveTests(ArchiveTestCase):
     def gpu_fixture(self):
-        source = PROJECT / 'assets/wpe-runtime'
+        source = MALI_STAGE
         record = policy.collect_mali_inputs(source)
         payload, manifest = runtime_fixture(record)
         payload.update({name: (source / name).read_bytes() for name in record['files']})

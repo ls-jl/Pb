@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 
 PROJECT = Path(__file__).resolve().parents[2]
-SOURCE = Path(os.environ.get('CHROMIUM_SOURCE', '/srv/wpe-build/research/chromium/chromium-150'))
+SOURCE = Path(os.environ.get('CHROMIUM_SOURCE', '/srv/chromium-build/research/chromium/chromium-150'))
 BASE = 'd3091a1912a6669eb7bf4afac17352c9c314b04d'
 PREFIX = 'ui/ozone/platform/wayland/host/'
 PATCH = PROJECT / 'chromium/patches/0460-preserve-pen-touch-clock.patch'

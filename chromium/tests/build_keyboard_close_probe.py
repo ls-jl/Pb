@@ -23,7 +23,7 @@ assert not args.numeric_layout or args.mode=='observe'
 assert not args.cursor_layout or (args.mode=='observe' and not args.numeric_layout)
 assert not args.component_cursor or args.cursor_layout
 assert not args.framework_probe or args.mode == 'textarea'
-root = Path('/srv/wpe-build/chromium-pen/packages')
+root = Path('/srv/chromium-build/chromium-pen/packages')
 root.mkdir(parents=True, exist_ok=True)
 stage = Path(tempfile.mkdtemp(prefix='ime-close-', dir=root))
 (stage/'src/pages/index').mkdir(parents=True)

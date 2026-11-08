@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "Pen MV3 Runtime Acceptance",
+  "version": "1.0.0",
+  "description": "Diagnostic-only isolated content script, worker messaging and Profile storage fixture.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAiC6dS2/Th0L+o0ZWv05KdCSx7NsGa5PIK1gVszZgGZp6qQdPe02QMmALLjFUVTFLJo3A5vgaE2zTPiyEgXa2MKtfOJnPbs6VEl//k8b3SpHpkMOIoCwciW4IWa1ohR0mKgacvq5F3x8QxtPuy8AWWb/3+Q1kgeIaSc+crjRmlnqVIeMhgHm3pKCO1LtUVjwXFe6TytE6g3weUNqyTiDtq8HlBRNCPtHJoGH50dFcHU9W3gpmDmLzdqGMBI8DozHrbczC2clNDqZ1w87TyD1akAE4nnKwSpbK3H6pYZxhue1xMnswP0Rkdd+Gmgpy3frakbZ7kyS3/g1teQS5cFW+sQIDAQAB",
+  "permissions": ["storage", "tabs", "scripting", "declarativeNetRequest"],
+  "optional_permissions": ["alarms"],
+  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
+  "background": {"service_worker": "background.js"},
+  "action": {"default_title": "Pen MV3 Runtime Acceptance"},
+  "incognito": "split",
+  "content_scripts": [{
+    "matches": [
+      "http://127.0.0.1/__pen_extensions__/page/*",
+      "http://localhost/__pen_extensions__/page/*"
+    ],
+    "js": ["content.js"],
+    "run_at": "document_idle",
+    "world": "ISOLATED"
+  }]
+}

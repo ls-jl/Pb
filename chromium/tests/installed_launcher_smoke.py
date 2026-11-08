@@ -1,0 +1,551 @@
+#!/usr/bin/env python3
+"""Preserving update + physical launcher smoke for the three measured ARM64 pens.
+
+Unlike fresh-install actors, this explicitly retains an occupied test app and
+backs up its data. No user database/profile edits, CDP or renderer capture.
+"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import sys
+import time
+import zipfile
+
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from package_launch import APP_ID, verify_launch_archive
+from capture_trial_profile import capture_trial_profile
+from miniapp_rotation_trial import raw_point
+from native_app_registry import _identifier
+from native_renderer_evidence import decode_renderer
+from installed_jsapi_binding import verify_installed_jsapi
+from native_session_readiness import presented_identity, scoped_identity, terminate_scoped_supervisor
+from remote_shell import checked_shell
+
+PROJECT = Path(__file__).resolve().parents[2]
+PKG = '/userdisk/secondary/miniapp/data/mini_app/pkg/' + APP_ID
+WORK = PKG + '/data/browser/chromium'
+SERIAL_PROFILES = {'MEB0400008900794': 'meb', 'MEA2300009007113': 'y02',
+                   '7G12000010905426': 'y07'}
+
+
+def preserving_test_home(registry, installed_manifest=None):
+    """Admit one occupied test app and a distinct system Home; never edit either."""
+    assert isinstance(registry, dict) and isinstance(registry.get('PackageList'), list), 'Unsupported application registry'
+    entries = registry['PackageList']
+    assert all(isinstance(entry, dict) for entry in entries), 'Unsupported application registration'
+    identifiers = [_identifier(entry.get('id')) for entry in entries]
+    assert len(identifiers) == len(set(identifiers)), 'Ambiguous application registrations'
+    tests = [entry for entry, identifier in zip(entries, identifiers) if identifier == int(APP_ID)]
+    assert len(tests) <= 1, 'Ambiguous test application registration'
+    if installed_manifest is not None:
+        assert isinstance(installed_manifest, dict) and installed_manifest.get('appid') == APP_ID, 'Unexpected installed application'
+        assert installed_manifest.get('Category') != 'HOME' and installed_manifest.get('SystemApp') is not True, 'Refuse a system/Home installed app'
+    assert tests or installed_manifest is not None, 'Preserving actor requires an existing test app'
+    if tests:
+        assert tests[0].get('Category') != 'HOME' and tests[0].get('SystemApp') is not True, 'Refuse a system/Home test registration'
+    homes = [entry for entry in entries if entry.get('Category') == 'HOME' and entry.get('SystemApp') is True]
+    assert len(homes) == 1, 'Require a unique registered system Home before installation'
+    return str(_identifier(homes[0]['id']))
+
+
+def launch_configuration(receipt, manifest, keyboard_smoke):
+    props = manifest['props']
+    assert props['browser_diagnostics'] is False
+    assert type(props['browser_diagnostic_timeout_seconds']) is int and props['browser_diagnostic_timeout_seconds'] == 0
+    assert props['browser_diagnostic_capture'] is keyboard_smoke
+    assert props.get('browser_input_enabled') is True, 'Refuse touch-disabled delivery before device access'
+    assert receipt.get('touch_trial') is True, 'Touch receipt must agree with installed configuration'
+    assert receipt.get('appid') == manifest.get('appid') == APP_ID
+    assert receipt.get('diagnostics') is False and receipt.get('diagnostic_capture') is keyboard_smoke
+    assert type(receipt.get('diagnostic_timeout_seconds')) is int and receipt['diagnostic_timeout_seconds'] == 0
+
+
+def primary_geometry(profile, screen):
+    profile.validate(profile.serial, screen)
+    offsets = (screen.get('xoffset', 0), screen.get('yoffset', 0))
+    assert all(type(value) is int for value in offsets), 'Invalid framework viewport offsets'
+    if profile.serial == 'MEB0400008900794':
+        assert offsets == (0, 107), 'Unmeasured Orange framework viewport'
+        return (480, 960), (0, 107, 960, 373)
+    assert offsets == (0, 0), 'Unmeasured framework viewport'
+    width, height, rotation = profile.screen
+    return ((width, height) if rotation == 180 else (height, width)), (0, 0, width, height)
+
+
+def primary_panel(image, profile, screen):
+    size, box = primary_geometry(profile, screen)
+    assert image.size == size and image.mode == 'RGB', 'Unexpected MiniApp primary image'
+    rotation = Image.Transpose.ROTATE_180 if profile.screen[2] == 180 else Image.Transpose.ROTATE_270
+    # Framework offsets apply AFTER rotating the full transport, not to touch.
+    image = image.transpose(rotation)
+    assert 0 <= box[0] < box[2] <= image.width and 0 <= box[1] < box[3] <= image.height
+    image = image.crop(box)
+    assert image.size == profile.screen[:2]
+    return image
+
+
+def validate_touch_info(info, profile):
+    assert info['active_contacts'] == 0, 'Concurrent human input'
+    maximum = (480, 960) if profile.serial == 'MEB0400008900794' else (profile.crop[1], profile.crop[3])
+    assert (info['x_max'], info['y_max']) == maximum, 'Unexpected measured touch range'
+
+
+def button(image):
+    pixels = image.load()
+    points = [(x, y) for y in range(image.height) for x in range(image.width)
+        if max(abs(a-b) for a, b in zip(pixels[x, y], (121, 214, 107))) <= 3]
+    assert len(points) > 2000, 'No launch button in actual MiniApp primary'
+    left, right = min(x for x, y in points), max(x for x, y in points)
+    top, bottom = min(y for x, y in points), max(y for x, y in points)
+    assert 108 <= right-left+1 <= 114 and 32 <= bottom-top+1 <= 38
+    return (left+right)/2, (top+bottom)/2
+
+
+def digest(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def browser_geometry(command, environment, profile):
+    """Read the admitted live session; never change the user's display mode."""
+    arguments = command.split('\0')
+    variables = environment.split('\0')
+    def one(values, key):
+        matches = [value[len(key)+1:] for value in values if value.startswith(key+'=')]
+        assert len(matches) == 1, 'Missing/ambiguous live display field'
+        return matches[0]
+    mode = one(arguments, '--pen-browser-mode')
+    assert mode in ('native', 'rotate90', 'rotate180', 'rotate270'), 'Invalid live display mode'
+    delta = {'native':0, 'rotate90':90, 'rotate180':180, 'rotate270':270}[mode]
+    dimensions = [one(arguments, '--pen-panel-'+name) for name in ('width', 'height')]
+    assert all(re.fullmatch('[1-9][0-9]{1,3}', value) for value in dimensions), 'Invalid live panel dimensions'
+    width, height = map(int, dimensions)
+    expected = profile.screen[:2] if delta in (0,180) else profile.screen[1::-1]
+    assert (width,height) == expected, 'Live panel differs from measured layout template'
+    assert one(variables, 'CHROMIUM_PANEL_WIDTH') == str(width)
+    assert one(variables, 'CHROMIUM_PANEL_HEIGHT') == str(height)
+    rotation = one(variables, 'CHROMIUM_TOUCH_ROTATION')
+    assert rotation == str((profile.screen[2]+delta)%360), 'Unmeasured live touch direction'
+    return dict(mode=mode, width=width, height=height, touch_rotation=int(rotation))
+
+
+def permission_address_point(raw, width, height):
+    origin=re.compile(r'(?:^|:)(?:INFO|WARNING):(?:[^:\[\]\s]*/)?pen_window\.cc(?::[0-9]+|\([0-9]+\))$')
+    pattern=re.compile(r'Pen permission toolbar count=[0-9]+ panel=0 address=([0-9]+),([0-9]+),([0-9]+),([0-9]+) button=[0-9]+,[0-9]+,[0-9]+,[0-9]+')
+    selected=None
+    for line in raw.splitlines():
+        prefix,separator,message=line.partition('] ')
+        if not separator or not origin.search(prefix.removeprefix('[')):continue
+        match=pattern.fullmatch(message)
+        if match:selected=tuple(map(int,match.groups()))
+    assert selected, 'No source-qualified live address geometry'
+    x,y,w,h=selected
+    assert x>=0 and y>=0 and w>=40 and h>=24 and x+w<=width and y+h<=height, 'Invalid live address bounds'
+    return x+w/2,y+h/2
+
+
+def permission_button_point(raw,width,height):
+    origin=re.compile(r'(?:^|:)(?:INFO|WARNING):(?:[^:\[\]\s]*/)?pen_window\.cc(?::[0-9]+|\([0-9]+\))$')
+    pattern=re.compile(r'Pen permission toolbar count=[0-9]+ panel=0 address=[0-9]+,[0-9]+,[0-9]+,[0-9]+ button=([0-9]+),([0-9]+),([0-9]+),([0-9]+)')
+    selected=None
+    for line in raw.splitlines():
+        prefix,separator,message=line.partition('] ')
+        if not separator or not origin.search(prefix.removeprefix('[')):continue
+        match=pattern.fullmatch(message)
+        if match:selected=tuple(map(int,match.groups()))
+    assert selected, 'No source-qualified permission button geometry'
+    x,y,w,h=selected
+    assert x>=0 and y>=0 and w>=20 and h>=24 and x+w<=width and y+h<=height
+    return x+w/2,y+h/2
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--serial', required=True)
+    parser.add_argument('--archive', type=Path, required=True)
+    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--installed', action='store_true', help='Verify an already installed exact artifact; do not reinstall')
+    parser.add_argument('--keyboard-smoke', action='store_true', help='Explicit capture-enabled keyboard trial; install ordinary package afterward')
+    parser.add_argument('--update-smoke', action='store_true', help='After ordinary touch smoke, physically open Settings/About and check for no available update')
+    parser.add_argument('--tabs-smoke', action='store_true', help='Ordinary package: create more than eight logical tabs, then restore original tabs through native UI')
+    parser.add_argument('--permission-smoke', action='store_true', help='Ordinary package: open site permission management from the actual toolbar, without changing any permission')
+    parser.add_argument('--official-keyboard-smoke', action='store_true', help='Also await physically operated official cancel/confirm; requires --keyboard-smoke')
+    args = parser.parse_args()
+    if args.official_keyboard_smoke and not args.keyboard_smoke:
+        parser.error('--official-keyboard-smoke requires --keyboard-smoke')
+    if args.update_smoke and args.keyboard_smoke:
+        parser.error('--update-smoke requires an ordinary package without --keyboard-smoke')
+    if args.tabs_smoke and args.keyboard_smoke:
+        parser.error('--tabs-smoke requires an ordinary package without --keyboard-smoke')
+    if args.permission_smoke and (args.keyboard_smoke or args.tabs_smoke or args.update_smoke):
+        parser.error('--permission-smoke requires a standalone ordinary UI trial')
+    assert args.serial in SERIAL_PROFILES, 'Unmeasured launcher pen'
+    profile = capture_trial_profile(SERIAL_PROFILES[args.serial])
+    receipt = json.loads((args.archive.parent / 'package-receipt.json').read_text())
+    contract = verify_launch_archive(args.archive, receipt)  # Before any device access.
+    assert 'src/pages/index/index.vue' in contract['source_inputs']
+    with zipfile.ZipFile(args.archive) as archive:
+        index = archive.read('index.js')
+        jsapi_bytes = archive.read('libs/libjsapi_browser_12345.so')
+        assert b"engine: this.pageOptions().engine === undefined ? 'chromium' : this.pageOptions().engine" in index
+        manifest = json.loads(archive.read('manifest.json'))
+        runtime_bytes = archive.read('assets/browser-runtime/runtime-manifest.json')
+        runtime_manifest = json.loads(runtime_bytes)
+        engine_sha256 = next(item['sha256'] for item in runtime_manifest['files'] if item['path'] == 'pen_browser')
+    launch_configuration(receipt, manifest, args.keyboard_smoke)
+    args.output.mkdir(parents=True, mode=0o700, exist_ok=False)
+    result = dict(serial=args.serial, archive_sha256=digest(args.archive), outcome='preflight',
+        collector_sha256=digest(Path(__file__)),
+        scope='actual physical index button, native presentation and orderly Home; not full browser regression')
+    q = shlex.quote
+
+    def adb(*command, timeout=120):
+        return subprocess.check_output(['adb', '-s', args.serial, *map(str, command)],
+            stdin=subprocess.DEVNULL, text=True, errors='surrogateescape', timeout=timeout).replace('\r', '')
+
+    def shell(command, timeout=120):
+        return checked_shell(command, lambda wrapped: adb('shell', wrapped, timeout=timeout)).strip()
+
+    def read(path):
+        return shell('if [ -f ' + q(path) + ' ]; then cat ' + q(path) + '; fi')
+
+    def stopped():
+        return not shell('pidof pen_browser browser-supervisor weston pen-vis-copy || true')
+
+    def wait(test, label, seconds=30):
+        until = time.monotonic() + seconds
+        while time.monotonic() < until:
+            value = test()
+            if value:
+                return value
+            time.sleep(.2)
+        raise AssertionError(label)
+
+    assert shell('uname -m') == 'aarch64'
+    assert stopped() and not shell('pidof wpe-drm-minimal WPEWebProcess WPENetworkProcess || true')
+    cfg = json.loads(read('/etc/miniapp/resources/cfg.json'))
+    profile.validate(args.serial, cfg['screen'])
+    primary_size, _ = primary_geometry(profile, cfg['screen'])
+    touch = cfg['device']['tp']
+    assert touch.startswith('/dev/input/by-path/')
+    # local_packages.json can contain preset apps only; the occupied slot is
+    # independent evidence for a user-installed app, not permission for a fresh install.
+    old_manifests = shell('find ' + q(PKG) + ' -maxdepth 2 -name manifest.json').splitlines()
+    assert len(old_manifests) == 1
+    home = preserving_test_home(json.loads(read('/etc/miniapp/resources/local_packages.json')),
+                                json.loads(read(old_manifests[0])))
+    miniapp = shell('pidof miniapp')
+    assert miniapp.isdecimal()
+    birth = shell("awk '{print $22}' /proc/" + miniapp + '/stat')
+    boot = read('/proc/sys/kernel/random/boot_id')
+    taint = read('/proc/sys/kernel/tainted')
+    modules = read('/proc/modules')
+    result.update(miniapp_pid=miniapp, miniapp_birth=birth, boot=boot, taint_before=taint)
+    power = '/sys/class/backlight/' + ('dcs-backlight' if profile.screen[2] == 180 else 'backlight') + '/bl_power'
+    initial_power = read(power)
+    assert initial_power in ('0', '4')
+    result['initial_display_power'] = initial_power
+    remote = shell('mktemp -d /userdisk/chromium-launch-smoke.XXXXXX')
+    assert re.fullmatch(r'/userdisk/chromium-launch-smoke\.[A-Za-z0-9]+', remote)
+    result['backup_directory'] = remote
+    runtime = ''
+    owned = None
+    launched = False
+    woke = False
+
+    def verify_host():
+        assert read('/proc/sys/kernel/random/boot_id') == boot
+        assert shell('pidof miniapp') == miniapp
+        assert shell("awk '{print $22}' /proc/" + miniapp + '/stat') == birth
+        assert read('/proc/sys/kernel/tainted') == taint
+
+    def snapshot(name):
+        width, height = primary_size
+        for attempt in range(10):
+            verify_host()
+            output = remote + '/primary.ppm'
+            raw = shell('LD_LIBRARY_PATH=' + q(runtime + '/lib') + ' timeout 4 ' + q(remote + '/snapshot') +
+                f' /dev/dri/card0 54 {width} {height} ' + q(output) + '; printf "\\nPRIMARY_STATUS:%s\\n" "$?"')
+            if raw.endswith('PRIMARY_STATUS:75'):
+                time.sleep(.037 + attempt * .013)
+                continue
+            assert raw.endswith('PRIMARY_STATUS:0'), raw
+            meta = json.loads(raw.splitlines()[0])
+            assert meta['primary_snapshot'] and meta['stable_samples'] == 2 and meta['read_sync']
+            ppm = args.output / (name + '.ppm')
+            adb('pull', output, ppm)
+            with Image.open(ppm) as source:
+                image = primary_panel(source, profile, cfg['screen'])
+            image.save(args.output / (name + '.png'))
+            ppm.unlink()
+            shell('rm -f ' + q(output))
+            return image, meta
+        raise AssertionError('No stable MiniApp primary snapshot')
+
+    try:
+        sdk = '/srv/chromium-build/sdk/debian12-arm64'
+        common = ['clang-18', '--target=aarch64-linux-gnu', '--sysroot=' + sdk,
+            '-fuse-ld=lld-18', '-O2', '-std=c11', '-Wall', '-Wextra', '-Werror']
+        for name, source, extra in (
+            ('touch', 'evdev_touch_injector.c', []),
+            ('snapshot', 'pen_primary_snapshot.c', ['-I' + sdk + '/usr/include/libdrm', '-ldrm']),
+            ('wake', 'evdev_wake_key.c', [])):
+            subprocess.run([*common, str(PROJECT / 'tools/diagnostics' / source), *extra,
+                '-o', str(args.output / name)], check=True, timeout=60)
+            adb('push', args.output / name, remote + '/' + name)
+            shell('chmod 700 ' + q(remote + '/' + name))
+        shell('cp -a ' + q(PKG + '/data') + ' ' + q(remote + '/data-before'))
+        before_hashes = shell('cd ' + q(PKG) + '; find data -type f -exec sha256sum {} + | sort')
+        (args.output / 'data-before.sha256').write_text(before_hashes + '\n')
+        if not args.installed:
+            adb('push', args.archive, remote + '/new.amr')
+            assert shell('sha256sum ' + q(remote + '/new.amr')).split()[0] == receipt['archive_sha256']
+            raw = shell('miniapp_cli install ' + q(remote + '/new.amr'), timeout=180)
+            assert re.search(r'"ret"\s*:\s*0\b', raw), raw
+            result['install_reply'] = raw
+        else:
+            result['reused_installed_artifact'] = True
+        def installed_paths():
+            paths = shell('find ' + q(PKG) + ' -maxdepth 2 -name manifest.json').splitlines()
+            return paths if len(paths) == 1 else None
+
+        # Firmware can acknowledge installation before retiring the old slot.
+        paths = wait(installed_paths, 'Installed a/b slots did not settle', 20)
+        assert json.loads(read(paths[0])) == manifest, 'Installed manifest differs from admitted archive'
+        slot = str(Path(paths[0]).parent)
+        runtime = slot + '/assets/browser-runtime'
+        assert json.loads(read(slot + '/assets/browser-launch-contract.json')) == contract
+        assert shell('sha256sum ' + q(slot + '/index.js')).split()[0] == hashlib.sha256(index).hexdigest()
+        assert shell('sha256sum ' + q(runtime + '/runtime-manifest.json')).split()[0] == hashlib.sha256(runtime_bytes).hexdigest()
+        libraries = shell('find ' + q(slot + '/libs') + ' -maxdepth 1 -type f -name ' + q('libjsapi_browser_12345*.so')).splitlines()
+        assert len(libraries) == 1 and re.fullmatch(r'libjsapi_browser_12345(?:_[0-9]+)?\.so', Path(libraries[0]).name)
+        installed_jsapi = args.output / 'installed-jsapi.so'
+        adb('pull', libraries[0], installed_jsapi)
+        if digest(installed_jsapi) != contract['jsapi_sha256']:
+            result['installed_jsapi'] = verify_installed_jsapi(jsapi_bytes, installed_jsapi.read_bytes(),
+                Path(libraries[0]).name, slot + '/libs')
+        else:
+            result['installed_jsapi'] = dict(kind='byte-identical', sha256=contract['jsapi_sha256'])
+        assert shell('sha256sum ' + q(runtime + '/pen_browser')).split()[0] == engine_sha256
+        after_hashes = shell('cd ' + q(PKG) + '; find data -type f -exec sha256sum {} + | sort')
+        assert before_hashes == after_hashes, 'Install changed existing data'
+        result['prelaunch_data_unchanged'] = True
+        if not args.installed:
+            result['install_data_unchanged'] = True
+        keyboard_preference = None
+        if args.keyboard_smoke:
+            from installed_local_keyboard_checks import keyboard_preference as read_keyboard_preference
+            keyboard_preference = read_keyboard_preference(adb, shell, WORK)
+        result['installed_slot'] = slot
+        if initial_power == '4':
+            reply = json.loads(shell(q(remote + '/wake') + ' /dev/input/by-path/rk805-pwrkey ' + q(power)))
+            assert reply == dict(already_awake=False, key_events=2, released=True, awake=True)
+            woke = True
+        raw = shell('miniapp_cli start ' + APP_ID + ' index')
+        assert re.search(r'"ret"\s*:\s*0\b', raw), raw
+        time.sleep(.8)
+        assert stopped(), 'Index must not start Chromium automatically'
+        def launcher_ready(name):
+            assert stopped(), 'Index must not start Chromium automatically'
+            result['launcher_ready_attempts'] = result.get('launcher_ready_attempts', 0) + 1
+            image, capture = snapshot(name)
+            try:
+                point = button(image)
+            except AssertionError:
+                return None
+            return image, capture, point
+        image, capture, point = wait(lambda:launcher_ready('launcher-before'),
+            'No visible launch button after framework transition', 15)
+        result['launcher_snapshot'] = capture
+        result['launcher_point'] = point
+        result['touch_info'] = json.loads(shell(q(remote + '/touch') + ' ' + q(touch) + ' info'))
+        validate_touch_info(result['touch_info'], profile)
+        previous = read(WORK + '/browser-session')
+        log_before = len(read('/userdata/applog/YD_PEN_APP.log'))
+        x, y = raw_point(*point, *profile.screen, profile.crop)
+        started = time.monotonic()
+        launched = True
+        shell(q(remote + '/touch') + ' ' + q(touch) + f' tap {x} {y}')
+
+        def ready():
+            nonlocal owned
+            session = read(WORK + '/browser-session')
+            payload = read(WORK + '/browser.pid')
+            value = scoped_identity(payload, runtime, WORK)
+            if value:
+                owned = value
+            value = presented_identity(session, read(WORK + '/browser-ready'), payload, previous, runtime, WORK)
+            if value:
+                assert shell('readlink /proc/' + value['pid'] + '/exe') == runtime + '/browser-supervisor'
+                assert shell("awk '{print $22}' /proc/" + value['pid'] + '/stat') == value['starttime']
+                return session
+
+        result['session'] = wait(ready, 'Actual launcher did not reach native presentation', 65)
+        result['first_presentation_seconds'] = round(time.monotonic() - started, 3)
+        result['owner'] = owned
+        verify_host()
+        drm = read('/sys/kernel/debug/dri/0/state')
+        (args.output / 'presented-drm-state.txt').write_text(drm)
+        plane = re.search(r'^plane\[75\]:[^\n]*\n(.*?)(?=^plane\[|^crtc\[|\Z)', drm, re.M | re.S)
+        assert plane and 'crtc=video_port0' in plane[1]
+        result['overlay_fb'] = int(re.search(r'^\s*fb=(\d+)\s*$', plane[1], re.M)[1])
+        assert result['overlay_fb'] > 0
+        result['gpu_profile'] = read(WORK + '/gpu-profile')
+        result['renderer'] = decode_renderer(bytes.fromhex(shell('od -An -tx1 -v ' + q(WORK + '/browser-renderer'))))
+        assert result['renderer']['session'] == result['session']
+        browser_pid = result['renderer']['browser_pid']
+        assert str(browser_pid).isdecimal()
+        assert shell('readlink /proc/' + str(browser_pid) + '/exe') == runtime + '/pen_browser'
+        assert shell("awk '{print $22}' /proc/" + str(browser_pid) + '/stat') == result['renderer']['browser_birth']
+        geometry = browser_geometry(read('/proc/' + str(browser_pid) + '/cmdline'),
+            read('/proc/' + owned['pid'] + '/environ'), profile)
+        result['live_geometry'] = geometry
+        if args.keyboard_smoke or args.tabs_smoke or args.update_smoke:
+            assert geometry['mode'] == 'native', 'Specialized fixture requires native mode; preserve the saved direction'
+        if not args.keyboard_smoke:
+            # Presentation alone missed a touch-disabled ordinary package.
+            # Exercise the real configured seat -> Wayland -> Views path too.
+            wait(lambda:read(WORK + '/input-enabled').strip() == '1', 'Foreground input remained blocked')
+            assert 'Pen configured touch: device=' + touch in read(WORK + '/weston.log')
+            before = read(WORK + '/chromium.log').count('Pen keyboard open backend=local id=')
+            assert json.loads(shell(q(remote + '/touch') + ' ' + q(touch) + ' info'))['active_contacts'] == 0
+            browser_screen = (geometry['width'],geometry['height'],geometry['touch_rotation'])
+            point=permission_address_point(read(WORK + '/chromium.log'),*browser_screen[:2])
+            result['ordinary_address_point']=point
+            x, y = raw_point(*point, *browser_screen, profile.crop)
+            shell(q(remote + '/touch') + ' ' + q(touch) + f' tap {x} {y}')
+            wait(lambda:read(WORK + '/chromium.log').count('Pen keyboard open backend=local id=') == before + 1,
+                 'Physical address tap did not open the native keyboard')
+            from installed_local_keyboard_checks import keyboard_preference as read_keyboard_preference
+            preference = read_keyboard_preference(adb, shell, WORK)
+            exporter = args.output / 'keyboard-geometry'
+            subprocess.run(['c++', '-std=c++17', '-O2', '-DPEN_REFERENCE_LAYOUT',
+                '-I' + str(PROJECT/'chromium/embedder'),
+                str(PROJECT/'chromium/tests/local_keyboard_geometry_dump.cc'), '-o', str(exporter)],
+                check=True, timeout=60)
+            g = json.loads(subprocess.check_output([str(exporter), *map(str,
+                (*browser_screen[:2], 1, 0, 0, 0, 0, int(preference['portrait'])))]))
+            x, y, width, height = g['finish'][0]
+            x, y = x + width/2, y + height/2
+            a, b, c, d, e, f = g['affine']
+            x, y = raw_point(a*x+c*y+e, b*x+d*y+f, *browser_screen, profile.crop)
+            completions = read(WORK + '/chromium.log').count('status=cancelled reason=local_cancel')
+            shell(q(remote + '/touch') + ' ' + q(touch) + f' tap {x} {y}')
+            wait(lambda:read(WORK + '/chromium.log').count('status=cancelled reason=local_cancel') == completions + 1,
+                 'Physical keyboard Cancel did not reach the native editor')
+            result['ordinary_touch'] = dict(configured_seat=touch, native_address_opened=True,
+                native_cancelled=True, diagnostic_capture=False)
+            if args.permission_smoke:
+                assert json.loads(shell(q(remote + '/touch') + ' ' + q(touch) + ' info'))['active_contacts']==0
+                point=permission_button_point(read(WORK+'/chromium.log'),*browser_screen[:2])
+                x,y=raw_point(*point,*browser_screen,profile.crop)
+                offset=len(read(WORK+'/chromium.log'))
+                shell(q(remote+'/touch')+' '+q(touch)+f' tap {x} {y}')
+                # The panel enum comes from the exact current source, not an
+                # assumed row number or the page's own console output.
+                enum_source=args.output/'permissions-panel.cc';enum_binary=args.output/'permissions-panel'
+                enum_source.write_text('#include "pen_ui_model.h"\n#include <cstdio>\nint main(){printf("%d",int(pen::Panel::kPermissions));}\n')
+                subprocess.run(['c++','-std=c++17','-I'+str(PROJECT/'chromium/embedder'),str(enum_source),'-o',str(enum_binary)],check=True,timeout=30)
+                pane=int(subprocess.check_output([str(enum_binary)],text=True,timeout=5))
+                prefix=re.compile(r'(?:^|:)(?:INFO|WARNING):(?:[^:\[\]\s]*/)?pen_window_menus\.cc(?::[0-9]+|\([0-9]+\))$')
+                def visible_permission_panel():
+                    for line in read(WORK+'/chromium.log')[offset:].splitlines():
+                        header,separator,message=line.partition('] ')
+                        if separator and prefix.search(header.removeprefix('[')) and message.startswith(f'Pen header panel={pane} ') and message.endswith(' visible=1'):return True
+                    return False
+                wait(visible_permission_panel,'Toolbar did not open native site permissions')
+                result['permission_toolbar']=dict(opened=True,panel=pane,no_permission_changed=True,
+                    scope='Physical native toolbar/menu navigation only; no camera/mic request or capture')
+        if args.tabs_smoke:
+            from installed_tab_checks import run as check_tabs
+            result['tabs'] = check_tabs(adb, shell, read, profile, touch,
+                runtime, WORK, remote, result['renderer'], args.output)
+        if args.update_smoke:
+            from installed_update_checks import run as check_update
+            expected_browser = str(result['renderer']['browser_pid'])
+            assert expected_browser.isdecimal() and int(expected_browser) > 1
+            browser_birth = shell("awk '{print $22}' /proc/" + expected_browser + '/stat')
+            assert browser_birth.isdecimal()
+
+            def update_guard():
+                verify_host()
+                assert read(WORK + '/browser-session') == result['session'], 'Update UI session changed'
+                assert scoped_identity(read(WORK + '/browser.pid'), runtime, WORK) == owned, 'Update UI supervisor owner changed'
+                assert shell('readlink /proc/' + owned['pid'] + '/exe') == runtime + '/browser-supervisor', 'Update UI supervisor executable changed'
+                assert shell("awk '{print $22}' /proc/" + owned['pid'] + '/stat') == owned['starttime'], 'Update UI supervisor PID reused'
+                assert shell('readlink /proc/' + expected_browser + '/exe') == runtime + '/pen_browser', 'Update UI browser executable changed'
+                assert shell("awk '{print $22}' /proc/" + expected_browser + '/stat') == browser_birth, 'Update UI browser PID reused'
+                current = decode_renderer(bytes.fromhex(shell('od -An -tx1 -v ' + q(WORK + '/browser-renderer'))))
+                assert current['session'] == result['session'] and str(current['browser_pid']) == expected_browser, 'Update UI renderer owner changed'
+                return True
+
+            result['update'] = check_update(shell, read, profile, touch, WORK, remote,
+                                            result['renderer'], guard=update_guard)
+        if args.keyboard_smoke:
+            from installed_local_keyboard_checks import run as check_keyboard
+            result['keyboard'] = check_keyboard(adb, shell, read, profile, touch,
+                runtime, WORK, remote, args.output, result['renderer'], keyboard_preference,
+                address_point=permission_address_point(read(WORK+'/chromium.log'),
+                    geometry['width'],geometry['height']),
+                primary_snapshot=snapshot, official=args.official_keyboard_smoke)
+        app_log = read('/userdata/applog/YD_PEN_APP.log')[log_before:]
+        assert '不支持的浏览器引擎' not in app_log
+        raw = shell('miniapp_cli start ' + home + ' index')
+        assert re.search(r'"ret"\s*:\s*0\b', raw), raw
+        wait(stopped, 'Home did not stop browser processes', 30)
+        launched = False
+        result['exit'] = json.loads(read(WORK + '/browser-exit.json'))
+        assert result['exit']['reason'] == 'host_stop' and result['exit']['shutdown'] == 'orderly', result['exit']
+        assert read('/proc/modules') == modules, 'Owned modules were not returned'
+        drm = read('/sys/kernel/debug/dri/0/state')
+        plane = re.search(r'^plane\[75\]:[^\n]*\n(.*?)(?=^plane\[|^crtc\[|\Z)', drm, re.M | re.S)
+        assert plane and 'crtc=(null)' in plane[1] and re.search(r'^\s*fb=0\s*$', plane[1], re.M)
+        shell('miniapp_cli start ' + APP_ID + ' index')
+        time.sleep(.6)
+        wait(lambda:launcher_ready('launcher-after'), 'No launcher after orderly Home return', 15)
+        verify_host()
+        result['outcome'] = 'passed'
+    except Exception as error:
+        trace = error.__traceback__
+        while trace.tb_next:
+            trace = trace.tb_next
+        result.update(outcome='failed', error=str(error),
+            failure=dict(type=type(error).__name__, line=trace.tb_lineno))
+        raise
+    finally:
+        if launched:
+            try:
+                shell('miniapp_cli start ' + home + ' index')
+                wait(stopped, 'Home cleanup incomplete', 30)
+            except Exception as cleanup_error:
+                result['cleanup_error'] = str(cleanup_error)
+                if owned:
+                    terminate_scoped_supervisor(shell, owned, runtime, WORK)
+                    wait(stopped, 'Scoped supervisor cleanup incomplete', 30)
+        if woke and stopped():
+            try:
+                result['display_restore'] = json.loads(shell(q(remote + '/wake') +
+                    ' /dev/input/by-path/rk805-pwrkey ' + q(power) + ' --sleep'))
+            except Exception as error:
+                result['display_restore_error'] = str(error)
+        result['final_stopped'] = stopped()
+        if args.keyboard_smoke and result['final_stopped'] and result.get('session'):
+            endpoint = read(WORK + '/capture-endpoint')
+            if re.fullmatch('/run/pen-browser-' + re.escape(result['session']) +
+                    r'-[1-9][0-9]*/capture\.sock', endpoint):
+                assert shell('test ! -S ' + q(endpoint) + ' && echo gone') == 'gone'
+                shell('rm -f ' + q(WORK + '/capture-endpoint'))
+                result['owned_capture_marker_removed'] = True
+        shell('rm -f ' + ' '.join(q(remote + '/' + name) for name in ('new.amr', 'touch', 'snapshot', 'wake', 'primary.ppm')))
+        (args.output / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
+        print(json.dumps(result, indent=2))
+
+
+if __name__ == '__main__':
+    main()

@@ -57,8 +57,8 @@ class CaptureHostProbe:
         headers={name:hashlib.sha256((project/'chromium/shared'/name).read_bytes()).hexdigest()
             for name in ('pen-capture-host.h','pen-host-scene-wire.h')}
         command=['clang++-18','--target=aarch64-buildroot-linux-gnu',
-            '--gcc-toolchain=/srv/wpe-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1',
-            '--sysroot=/srv/wpe-build/sdk/debian12-arm64','-fuse-ld=lld-18','-std=c++17','-O2',
+            '--gcc-toolchain=/srv/chromium-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1',
+            '--sysroot=/srv/chromium-build/sdk/debian12-arm64','-fuse-ld=lld-18','-std=c++17','-O2',
             '-Wall','-Wextra','-Werror','-I'+str(project/'chromium/shared'),str(source),'-o',str(binary)]
         subprocess.run(command,check=True)
         assert hashlib.sha256(source.read_bytes()).hexdigest()==source_hash

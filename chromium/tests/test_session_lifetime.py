@@ -29,6 +29,8 @@ from pathlib import Path
 var=Path(os.environ['CHROMIUM_VAR_DIR']);count=var/'count'
 n=int(count.read_text())+1 if count.exists() else 1;count.write_text(str(n))
 if os.environ.get('LIFETIME_RESTART')=='1' and n<3:time.sleep(.1);sys.exit(73 if n==1 else 75)
+if os.environ.get('LIFETIME_PRESENTED','1')=='1':
+    ready=var/'browser-ready';ready.write_text(os.environ['CHROMIUM_SESSION_ID']);ready.chmod(0o600)
 (var/'holding').write_text(str(os.getpid()))
 fd=int(next(arg.split('=',1)[1] for arg in sys.argv if arg.startswith('--pen-control-fd=')))
 data=b''
@@ -51,12 +53,20 @@ if os.environ.get('LIFETIME_FLUSH_FAILURE')=='1':sys.exit(76)
         CHROMIUM_DIAGNOSTIC_NO_SANDBOX='1',CHROMIUM_PANEL_WIDTH='960',CHROMIUM_PANEL_HEIGHT='266',
         CHROMIUM_PANEL_ROTATION='270',CHROMIUM_SCANOUT_X='107',CHROMIUM_SCANOUT_Y='0',
         ASAN_OPTIONS='abort_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1')
-    for key in ('CHROMIUM_TEST_TIMEOUT','CHROMIUM_GPU_STARTUP_OVERRIDE','CHROMIUM_WPE_IMPORT_MODE'):
+    for key in ('CHROMIUM_TEST_TIMEOUT','CHROMIUM_GPU_STARTUP_OVERRIDE'):
         base.pop(key,None)
     def environment(name, **extra):
         var=root/name;var.mkdir(mode=0o700)
         (var/'browser-session').write_text('a'*32);(var/'browser-session').chmod(0o600)
         return var,dict(base,CHROMIUM_VAR_DIR=str(var),CHROMIUM_SESSION_ID='a'*32,**extra)
+    # Removed import switches are rejected at the real supervisor URL gate,
+    # including when forwarded by the parent-bound spawn helper.
+    for index,option in enumerate(('--pen-import-wpe-db=/unused-legacy-database','--import-wpe-data')):
+        var,env=environment('removed-import-'+str(index),CHROMIUM_TEST_TIMEOUT='15')
+        for command in ([str(binary),option],[str(helper),str(os.getpid()),str(root),option]):
+            done=subprocess.run(command,env=env,text=True,capture_output=True,timeout=5)
+            assert done.returncode==2,(done.returncode,done.stderr)
+            assert not (var/'count').exists() and not list(root.glob('ipc-*'))
     # A real 15s expiry must request an orderly stop, not masquerade as Home.
     var,env=environment('bounded',CHROMIUM_TEST_TIMEOUT='15',LIFETIME_RESTART='1')
     began=time.monotonic()
@@ -69,7 +79,8 @@ if os.environ.get('LIFETIME_FLUSH_FAILURE')=='1':sys.exit(76)
     assert not list(root.glob('ipc-*'))
     # Explicit zero and absent timeout both use a real parent-bound helper.
     for name,extra in (('zero',{'CHROMIUM_TEST_TIMEOUT':'0'}),('ordinary',{}),
-                       ('flush-failure',{'LIFETIME_FLUSH_FAILURE':'1'})):
+                       ('flush-failure',{'LIFETIME_FLUSH_FAILURE':'1'}),
+                       ('flush-before-ready',{'LIFETIME_FLUSH_FAILURE':'1','LIFETIME_PRESENTED':'0'})):
         var,env=environment(name,**extra)
         child=subprocess.Popen([str(helper),str(os.getpid()),str(root),'about:blank'],env=env,
             text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
@@ -78,10 +89,12 @@ if os.environ.get('LIFETIME_FLUSH_FAILURE')=='1':sys.exit(76)
             while not (var/'holding').exists() and child.poll() is None and time.monotonic()<deadline:time.sleep(.02)
             assert child.poll() is None and (var/'holding').exists()
             child.terminate();_,error=child.communicate(timeout=10)
-            expected=76 if name=='flush-failure' else 143
+            expected=76 if extra.get('LIFETIME_FLUSH_FAILURE')=='1' else 143
             assert child.returncode==expected,(child.returncode,error)
             receipt=json.loads((var/'browser-exit.json').read_text())
-            assert receipt['reason']==('crash' if expected==76 else 'host_stop')
+            ready=extra.get('LIFETIME_PRESENTED','1')=='1'
+            assert receipt['everReady'] is ready,receipt
+            assert receipt['reason']==(('crash' if ready else 'start_failed') if expected==76 else 'host_stop'),receipt
             assert receipt['shutdown']==('exited_with_error' if expected==76 else 'orderly')
             assert not list(root.glob('ipc-*'))
         finally:

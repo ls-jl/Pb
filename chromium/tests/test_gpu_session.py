@@ -37,7 +37,7 @@ class GPUSessionTests(unittest.TestCase):
         if redirect:source=source.replace(predicate,'[ -c "$PEN_GPU_TEST_NODE" ]')
         (runtime/'owner.sh').write_text(source)
         shutil.copy2(self.base/'pen_state',runtime/'pen_state')
-        shutil.copy2(self.base/'shim.so',runtime/'gpu/mali/lib/libwpe-mali-gbm-compat.so')
+        shutil.copy2(self.base/'shim.so',runtime/'gpu/mali/lib/libpen-mali-gbm-compat.so')
         target=root/'node'
         if node=='present':target.symlink_to('/dev/null')
         elif node=='regular':target.write_text('not a GPU')
@@ -46,7 +46,7 @@ class GPUSessionTests(unittest.TestCase):
         for name in ('insmod','rmmod','modprobe'):
             path=runtime/'bin'/name
             path.write_text('#!/bin/sh\nprintf invoked > "$FORBIDDEN_TRACE"\nexit 98\n');path.chmod(0o755)
-        path=runtime/'libexec/wpe-gpu-probe'
+        path=runtime/'libexec/pen-gpu-probe'
         path.write_text('''#!/bin/sh
 set -eu
 printf '%s\n%s\n%s\n' "$LD_LIBRARY_PATH" "$LD_PRELOAD" "$*" > "$PROBE_TRACE"
@@ -73,7 +73,7 @@ exit "$PROBE_RESULT"
             if (root/'probe').exists():
                 self.assertEqual((root/'probe').read_text().splitlines(),[
                     str(runtime/'gpu/mali/lib')+':'+str(runtime/'lib'),
-                    str(runtime/'gpu/mali/lib/libwpe-mali-gbm-compat.so'),'/dev/dri/card0'])
+                    str(runtime/'gpu/mali/lib/libpen-mali-gbm-compat.so'),'/dev/dri/card0'])
             return result,value,(root/'probe').exists()
 
     def test_missing_or_regular_node_never_attempts_module_loading(self):

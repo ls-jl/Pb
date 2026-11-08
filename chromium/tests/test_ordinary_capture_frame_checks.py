@@ -124,7 +124,7 @@ class FrameObservationTests(unittest.TestCase):
             argv=['trial','--serial','MEB0400008900794','--archive','absent.amr','--output','unused',
                 '--capture-actions','--capture-frame-actions','--fixture-directory','unused','--browser-mode',mode]
             with self.subTest(mode=mode),patch.object(sys,'argv',argv),\
-                    patch('ordinary_package_trial.verify_ordinary_archive',side_effect=FileNotFoundError('owned archive absent')) as archive,\
+                    patch('ordinary_package_trial.verify_ordinary_launch_archive',side_effect=FileNotFoundError('owned archive absent')) as archive,\
                     patch('ordinary_package_trial.subprocess.check_output') as device:
                 with self.assertRaisesRegex(FileNotFoundError,'owned archive absent'):ordinary_package_trial.main()
                 archive.assert_called_once();device.assert_not_called()

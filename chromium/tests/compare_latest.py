@@ -27,7 +27,6 @@ parser = argparse.ArgumentParser()
 parser.add_argument('--serial', required=True)
 parser.add_argument('--host', required=True, help='Explicit host LAN address reachable by the pen')
 parser.add_argument('--chromium', required=True)
-parser.add_argument('--wpe', required=True)
 parser.add_argument('--output', type=Path, required=True)
 parser.add_argument('--trials', type=int, choices=range(1, 4), default=3)
 parser.add_argument('--site', action='store_true', help='100s read-only Douyin home instead of local scroll')
@@ -38,8 +37,8 @@ parser.add_argument('--pressure-policy', choices=('on','off'), default='on')
 parser.add_argument('--gpu-library-scope', choices=('global', 'scoped'), default='global')
 parser.add_argument('--require-pressure-policy',action='store_true')
 parser.add_argument('--warm', action='store_true', help='Run a warm-profile repeat after each cold trial')
-parser.add_argument('--paths', nargs='+', choices=('chromium-gpu', 'chromium-cpu', 'wpe-gpu', 'wpe-cpu'),
-                    default=['chromium-gpu', 'wpe-gpu', 'wpe-cpu'])
+parser.add_argument('--paths', nargs='+', choices=('chromium-gpu', 'chromium-cpu'),
+                    default=['chromium-gpu', 'chromium-cpu'])
 parser.add_argument('--acknowledge-no-sandbox', action='store_true')
 parser.add_argument('--acknowledge-miniapp-pause', action='store_true')
 args = parser.parse_args()
@@ -78,7 +77,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urllib.parse.urlsplit(self.path)
         if parsed.path=='/test-720p30.mp4':
-            data=Path('/srv/wpe-build/chromium-pen/fixtures/test-720p30.mp4').read_bytes()
+            data=Path('/srv/chromium-build/chromium-pen/fixtures/test-720p30.mp4').read_bytes()
             content_type='video/mp4'
         elif parsed.path == '/payload.js':
             try:
@@ -139,7 +138,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 
 def sample(engine, runtime):
-    names = 'content_shell pen_browser weston' if engine == 'chromium' else 'wpe-drm-minimal WPEWebProcess WPENetworkProcess'
+    if engine != 'chromium':
+        raise ValueError('Only Chromium trials are supported')
+    names = 'content_shell pen_browser weston'
     root = shlex.quote(runtime)
     command = f'''for p in $(pidof {names}); do
 case "$(readlink /proc/$p/exe)" in {root}/*)
@@ -189,7 +190,7 @@ fi''')
 
 
 def run_trial(engine, mode, index, server, warm_profile=None):
-    runtime = args.chromium if engine == 'chromium' else args.wpe
+    runtime = args.chromium
     case = f'{engine}-{mode}-{index}'
     if warm_profile:
         case += '-warm'
@@ -385,8 +386,6 @@ def run_trial(engine, mode, index, server, warm_profile=None):
                 if not flags or any('--concurrent-turbofan-max-threads='+tf not in line or
                                     '--concurrent-maglev-max-threads='+mag not in line for line in flags.values()):
                     result.setdefault('error','Compiler profile did not reach actual Renderer arguments')
-        if args.site and engine == 'wpe' and 'Site profile: site_profile=desktop' not in result['log']:
-            result['error'] = 'WPE did not apply the required desktop site profile'
         result['summary'] = summary(result)
         (args.output / (case + '.json')).write_text(json.dumps(result, indent=2))
     if host_identity() != original_hosts:
@@ -406,7 +405,7 @@ if adb('uname -m') != 'aarch64' or not adb('uname -n').startswith('YoudaoDiction
 cfg = json.loads(adb('cat /etc/miniapp/resources/cfg.json'))['screen']
 if (cfg['width'],cfg['height'],cfg['direction'],cfg.get('yoffset')) != (960,266,270,107):
     raise SystemExit('This preset is only validated for the 960x266/270/107 SKU')
-for runtime in (args.chromium, args.wpe):
+for runtime in (args.chromium,):
     if not runtime.startswith('/userdisk/') or '..' in Path(runtime).parts:
         raise SystemExit('Require explicit bundle-owned runtime paths')
 if adb('pidof content_shell pen_browser weston wpe-drm-minimal WPEWebProcess WPENetworkProcess'):
@@ -419,8 +418,7 @@ results = []
 try:
     for index in range(1, args.trials + 1):
         selected = {'chromium-gpu':('chromium','required'),
-                    'chromium-cpu':('chromium','off'),
-                    'wpe-gpu':('wpe','required'), 'wpe-cpu':('wpe','off')}
+                    'chromium-cpu':('chromium','off')}
         order = [selected[path] for path in args.paths]
         if index % 2 == 0:
             order.reverse()

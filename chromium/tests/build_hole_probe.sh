@@ -3,7 +3,7 @@
 set -euo pipefail
 PROJECT=$(cd -- "$(dirname "$0")/../.." && pwd)
 source "$PROJECT/scripts/build-env.sh"
-STAGE=$(mktemp -d "$WPE_WORK_ROOT/chromium-pen/hole-probe.XXXXXX")
+STAGE=$(mktemp -d "$CHROMIUM_WORK_ROOT/chromium-pen/hole-probe.XXXXXX")
 cp -a "$PROJECT/chromium/tests/miniapp-hole/." "$STAGE/"
 BACKEND=${CHROMIUM_PROBE_KEYBOARD_BACKEND:-auto}
 case "$BACKEND" in auto|textarea|global) ;; *) echo 'Invalid probe keyboard backend' >&2; exit 2 ;; esac

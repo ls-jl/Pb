@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Pen Native Network Acceptance",
+  "version": "1.0.0",
+  "description": "Diagnostic-only native static/session DNR and website privilege fixture.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyadM7gDag9iEtQ0/abs8XxFc6pOl1kAlRx8cUjcmffhoN0enlIkwusiu9HnCAsmRKpZFYhvlT5cSztXYGhhINkSnnU6S/Ute8yac6u+NILkiKSqhlYWNSWWhDQePDONp6Ay24rO4Rtv+3pJveYhWk2tLV2gdw+TKASkcyAyZdNGRxOEUDqTW51fdaRwleJ2NClBCXOO+YKmqttkRdoz+XM4LdpqeMqFy9Kqeb5fyl5OeHOw0u9K780xk9p7wHXh7Z3xgnZEzz6pXkOVb8pB3GWc7TZ1h28iSQgF8072t5j9ItwTTR2cuhhbmcltOD6vrwzB+pggWaGtltoG857buDQIDAQAB",
+  "permissions": ["declarativeNetRequest"],
+  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
+  "background": {"service_worker": "background.js"},
+  "incognito": "split",
+  "declarative_net_request": {
+    "rule_resources": [{"id": "network_static", "enabled": true, "path": "rules.json"}]
+  }
+}

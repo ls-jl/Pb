@@ -8,6 +8,8 @@ from unittest.mock import patch
 import ordinary_package_trial
 from ordinary_ime_long_checks import decode_long_title,validate_long_edit
 from test_ordinary_package_trial import write_preflight_archive
+from launch_archive_fixture import snapshot_project
+import package_launch
 
 
 def state():
@@ -27,7 +29,8 @@ class LongImeTests(unittest.TestCase):
             decode_long_title('PENLONG1:'+json.dumps(dict(value,rect=[350,70,220,64])),'a'*32,0,(568,1130))
 
     def test_known_gpu_ownership_reaches_host_preflight_without_device_mutation(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(package_launch, 'PROJECT', snapshot_project(Path(directory)/'project')):
             root=Path(directory);archive=write_preflight_archive(root,gpu=True)
             argv=['trial','--serial','MEB0400008900794','--archive',str(archive),'--output',str(root/'output'),
                 '--gpu-actions','--retained-gpu-ownership',str(root/'ownership.json'),
@@ -67,7 +70,7 @@ class LongImeTests(unittest.TestCase):
             argv=['trial','--serial',serial,'--archive','absent','--output','unused',
                 '--fixture-directory','unused','--ime-long-text-actions',*extra]
             with self.subTest(serial=serial,extra=extra),patch.object(sys,'argv',argv),\
-                    patch('ordinary_package_trial.verify_ordinary_archive') as archive,\
+                    patch('ordinary_package_trial.verify_ordinary_launch_archive') as archive,\
                     patch('ordinary_package_trial.subprocess.check_output') as device:
                 with self.assertRaisesRegex(AssertionError,'Long-field IME requires'):ordinary_package_trial.main()
                 archive.assert_not_called();device.assert_not_called()

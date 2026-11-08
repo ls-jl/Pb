@@ -2,6 +2,7 @@
 import math
 import re
 import shlex
+from native_rotated_chrome_checks import panel_bounds
 
 
 def interrupted_begins(log):
@@ -24,16 +25,17 @@ def logical_menu(image,width,height,toolbar,rotation):
     assert image.size==(width,height)
     # Include the page-indicator dots: content can look like page zero while
     # an unterminated drag still leaves the model targeting page one.
-    return image.crop((width-width*2//3+12,toolbar+12,width-12,height-2))
+    left,top,panel_width,panel_height=panel_bounds(width,height,toolbar)
+    return image.crop((left+12,top+12,left+panel_width-12,top+panel_height-2))
 
 
 def run_overflow_checks(read_page,inject,capture,shell,work,current,directory,evidence):
     width,height,toolbar=current['width'],current['height'],current['toolbar']
     button=(width*4.5/5,59) if width<height else (width-min(80,max(1,width//12))/2,22)
-    y=toolbar+(height-toolbar)/2
+    _,top,menu_width,menu_height=panel_bounds(width,height,toolbar)
+    y=top+menu_height/2
     # Stay inside the framework's edges in every relative orientation. Edge
     # gestures legitimately belong to system UI, not this paging test.
-    menu_width=width*2//3
     start=(width-menu_width*.55,y);end=(width-menu_width*.95,y)
     before=read_page()['result'];q=shlex.quote
     inject('tap',button)
@@ -59,6 +61,6 @@ def run_overflow_checks(read_page,inject,capture,shell,work,current,directory,ev
     after=read_page()['result']
     assert all(before[k]==after[k] for k in ('clicks','touches','cancels','last')),'Menu gestures leaked to the webpage'
     evidence['overflow_motion']={'begins':rows,'native_burst_gap_ms':5,'swipe_ms':60,'bursts':3,'stopped_pixel_error':error,
-        'menu_width':width*2//3,'grid':[2,3] if width<height else [3,2],
+        'menu_width':menu_width,'grid':[2,3] if width<height else [3,2],
         'page_input_unchanged':True,'verified':True}
     inject('tap',button)

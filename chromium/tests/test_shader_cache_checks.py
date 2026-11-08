@@ -146,7 +146,7 @@ class ShaderCacheChecksTests(unittest.TestCase):
                 inputs={'embedder_inputs':hashlib.sha256((json.dumps(files,indent=2,sort_keys=True)+'\n').encode()).hexdigest()}))
         with tempfile.TemporaryDirectory() as temporary:
             archive=Path(temporary)/'test.amr'
-            for mutation in ('none','old','missing','engine','unproven','output','binding','receipt','import'):
+            for mutation in ('none','old','missing','engine','unproven','output','binding','receipt'):
                 value=copy.deepcopy(manifest)
                 if mutation=='old':value['embedder_inputs']['pen_browser/pen_shader_cache.h']='old'
                 elif mutation=='missing':del value['embedder_inputs']['pen_browser/pen_shader_cache.h']
@@ -156,7 +156,7 @@ class ShaderCacheChecksTests(unittest.TestCase):
                 elif mutation=='binding':value['engine_build']['inputs']['embedder_inputs']='old'
                 raw=json.dumps(value).encode()
                 with zipfile.ZipFile(archive,'w') as package:package.writestr('assets/browser-runtime/runtime-manifest.json',raw)
-                receipt=dict(runtime_manifest_sha256=hashlib.sha256(raw).hexdigest(),import_wpe_data=mutation=='import')
+                receipt=dict(runtime_manifest_sha256=hashlib.sha256(raw).hexdigest())
                 if mutation=='receipt':receipt['runtime_manifest_sha256']='wrong'
                 if mutation=='none':verify_archive(archive,receipt,PROJECT)
                 else:

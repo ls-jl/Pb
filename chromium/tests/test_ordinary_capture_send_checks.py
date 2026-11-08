@@ -11,6 +11,8 @@ from unittest.mock import patch
 import ordinary_package_trial
 from ordinary_capture_send_checks import decode_send_title,validate_capture_encoder,capture_audio_health,read_decoder_only_devices,validate_software_encoder
 from native_remote_rtc import FixedRTCSession,HostCaptureReceiver,validate_capture_frame_order
+from test_ordinary_package_trial import write_preflight_archive
+from launch_archive_fixture import update_launch_fixture, synthetic_mpp_receipts
 
 
 class RealSendTests(unittest.TestCase):
@@ -37,26 +39,28 @@ class RealSendTests(unittest.TestCase):
         for extra in ([],['--capture-send-actions','--serial','7G12000010905426'],
                 ['--capture-send-actions','--gpu-actions'],['--capture-send-actions','--browser-mode','rotate90']):
             with self.subTest(extra=extra),patch.object(sys,'argv',base+extra),\
-                    patch('ordinary_package_trial.verify_ordinary_archive') as archive,\
+                    patch('ordinary_package_trial.verify_ordinary_launch_archive') as archive,\
                     patch('ordinary_package_trial.subprocess.check_output') as device:
                 with self.assertRaisesRegex(AssertionError,'Software send control'):ordinary_package_trial.main()
                 archive.assert_not_called();device.assert_not_called()
 
     def test_encoder_admission_uses_the_actual_receipt_and_runtime_schema(self):
         project=Path(__file__).resolve().parents[2]
-        metadata=dict(capture_policy='system-ask',mpp_encoder_inputs={'inputs':{'kind':'native-production-mpp-encoder'}},
+        metadata=dict(capture_policy='system-ask',mpp_encoder_inputs=synthetic_mpp_receipts(project)[1],
             embedder_inputs={'pen_browser/pen_web_dialog_state.h':hashlib.sha256((project/'chromium/embedder/pen_web_dialog_state.h').read_bytes()).hexdigest()})
-        argv=['trial','--serial','MEB0400008900794','--archive','not-read','--output','not-created',
-            '--capture-actions','--capture-send-actions','--remote-media-host','unused','--fixture-directory','unused']
         for enabled in (True,False):
-            with self.subTest(enabled=enabled),patch.object(sys,'argv',argv),\
-                    patch('ordinary_package_trial.verify_ordinary_archive',return_value=({'mpp_encoder':enabled},metadata)),\
-                    patch('ordinary_package_trial.require_image_module',side_effect=RuntimeError('host decoder stop')),\
-                    patch('ordinary_package_trial.subprocess.check_output') as adb:
-                with self.assertRaisesRegex(RuntimeError if enabled else AssertionError,
-                        'host decoder stop' if enabled else 'packaged native encoder'):
-                    ordinary_package_trial.main()
-                adb.assert_not_called()
+            with self.subTest(enabled=enabled),tempfile.TemporaryDirectory() as directory:
+                root=Path(directory);archive=write_preflight_archive(root)
+                update_launch_fixture(archive,{'mpp_encoder':enabled},metadata)
+                argv=['trial','--serial','MEB0400008900794','--archive',str(archive),'--output',str(root/'output'),
+                    '--capture-actions','--capture-send-actions','--remote-media-host','unused','--fixture-directory',str(root)]
+                with patch.object(sys,'argv',argv),\
+                        patch('ordinary_package_trial.require_image_module',side_effect=RuntimeError('host decoder stop')),\
+                        patch('ordinary_package_trial.subprocess.check_output') as adb:
+                    with self.assertRaisesRegex(RuntimeError if enabled else AssertionError,
+                            'host decoder stop' if enabled else 'packaged native encoder'):
+                        ordinary_package_trial.main()
+                    adb.assert_not_called()
 
     def state(self):
         return dict(v=1,s='a'*32,n=1,role='sender',producer='pen',captureSource=True,secure=True,

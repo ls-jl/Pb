@@ -12,7 +12,7 @@ PROJECT = Path(__file__).resolve().parents[2]
 
 class GLDamageTest(unittest.TestCase):
     def compile_run(self, actual, harness):
-        headers = Path(os.environ.get('WPE_SDK_ROOT', '/srv/wpe-build/sdk')) / 'debian12-arm64/usr/include/pixman-1'
+        headers = Path(os.environ.get('CHROMIUM_SDK_ROOT', '/srv/chromium-build/sdk')) / 'debian12-arm64/usr/include/pixman-1'
         if not headers.is_dir(): self.skipTest('Actual pixman headers unavailable')
         with tempfile.TemporaryDirectory(prefix='pen-gl-region-') as temporary:
             directory = Path(temporary)
@@ -45,7 +45,7 @@ class GLDamageTest(unittest.TestCase):
         self.compile_run(actual, 'gl_damage_handoff_test.c')
 
     def test_pinned_renderer_unknown_age_resize_and_history(self):
-        path = Path(os.environ.get('WESTON_SOURCE', '/srv/wpe-build/chromium-pen/sources/weston-10.0.1')) / 'libweston/renderer-gl/gl-renderer.c'
+        path = Path(os.environ.get('WESTON_SOURCE', '/srv/chromium-build/chromium-pen/sources/weston-10.0.1')) / 'libweston/renderer-gl/gl-renderer.c'
         if not path.is_file(): self.skipTest('Pinned Weston renderer source unavailable')
         raw = path.read_bytes()
         self.assertEqual(hashlib.sha256(raw).hexdigest(), 'b451ccfa6b01d3fedff20fe40637c947993d459280f4621665aba9d79c313e05')

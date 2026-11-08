@@ -7,6 +7,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
+from launch_archive_fixture import seal_launch_fixture
 from unittest.mock import patch
 
 from PIL import Image
@@ -249,7 +250,7 @@ class AdmissionCleanupTests(unittest.TestCase):
             native_stock_power_rounds=0,native_stock_home_rounds=0,native_stock_passive_power=False),**changes))
 
     def package(self):
-        return dict(appid=trial.APP,gpu_mode='auto',distribution_variant='gpu-private',import_wpe_data=False,
+        return dict(appid=trial.APP,gpu_mode='auto',distribution_variant='gpu-private',
             touch_trial=True,diagnostics=True,diagnostic_capture=True,test_url=START,
             diagnostic_timeout_seconds=600,gpu_startup_override='')
 
@@ -269,7 +270,7 @@ class AdmissionCleanupTests(unittest.TestCase):
         trial.validate_native_stock_loss_package(self.package())
         for key,value in (('gpu_mode','off'),('test_url',URL),('diagnostic_timeout_seconds',False),
                 ('diagnostic_timeout_seconds',0),('gpu_startup_override','required'),
-                ('import_wpe_data',True),('diagnostics',False),('diagnostic_capture',False),
+                ('diagnostics',False),('diagnostic_capture',False),
                 ('distribution_variant','cpu-clean')):
             with self.subTest(key=key),self.assertRaises(AssertionError):
                 trial.validate_native_stock_loss_package(dict(self.package(),**{key:value}))
@@ -292,6 +293,7 @@ class AdmissionCleanupTests(unittest.TestCase):
                 root=Path(directory);archive=root/'test.amr';archive.write_bytes(b'test archive')
                 receipt=dict(self.package(),archive_sha256=hashlib.sha256(archive.read_bytes()).hexdigest())
                 (root/'package-receipt.json').write_text(json.dumps(receipt))
+                seal_launch_fixture(archive,receipt)
                 calls=[]
                 def read(command,execute):
                     calls.append(command)

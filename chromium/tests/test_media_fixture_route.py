@@ -10,7 +10,7 @@ class MediaFixtureRoute(unittest.TestCase):
                 distribution_variant='gpu-private' if accelerated else 'cpu-clean',
                 test_url='http://127.0.0.1:49153/rotation-seat.html'+('?gpu=1' if accelerated else ''))
             validate_hevc_media_package(receipt,accelerated)
-            changes=[{'mpp_backend':'legacy'},{'mpp_hevc':False},{'import_wpe_data':True},
+            changes=[{'mpp_backend':'legacy'},{'mpp_hevc':False},
                            {'distribution_variant':'cpu-clean' if accelerated else 'gpu-private'},
                            {'test_url':receipt['test_url']+('&extra=1' if accelerated else '?extra=1')}]
             if not accelerated:changes.extend(({'mpp_cpu_output':False},{'mpp_cpu_cacheable':False}))

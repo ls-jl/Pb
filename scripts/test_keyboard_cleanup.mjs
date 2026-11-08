@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { KeyboardSession, managers, bridgeFixture, withWriteTimers } from './keyboard_test_support.mjs'
+import { KeyboardSession, managers, bridgeFixture, withWriteTimers } from './test_keyboard_fixture.mjs'
 
 function replace(component) {
   component.keyboard.generation += 1
   Object.assign(component.keyboard, {
-    activeRequest: { id: 'replacement' }, phase: 'active', activeBackend: 'textarea',
+    activeRequest: { id: 'replacement', session: component.browser.session }, phase: 'active', activeBackend: 'textarea',
     textareaVisible: true, textareaFocused: true, textareaBlurred: false,
   })
   let closed = 0
@@ -25,7 +25,7 @@ for (const boundary of ['read', 'ack']) {
     let verify, acknowledgements = 0
     bridge.browserPlayer.pollKeyboardCompletion = () => {
       if (boundary === 'read') verify = replace(component)
-      return JSON.stringify({ id: old.id, status: 'confirmed' })
+      return JSON.stringify({ id: old.id, session: old.session, status: 'confirmed' })
     }
     bridge.browserPlayer.ackKeyboardCompletion = () => {
       acknowledgements += 1
@@ -41,7 +41,7 @@ for (const boundary of ['read', 'ack']) {
 test('an explicit failed ACK retains the completion for a later poll', () => withWriteTimers(() => {
   const { bridge, component } = bridgeFixture()
   const request = component.keyboard.activeRequest
-  bridge.browserPlayer.pollKeyboardCompletion = () => JSON.stringify({ id: request.id, status: 'confirmed' })
+  bridge.browserPlayer.pollKeyboardCompletion = () => JSON.stringify({ id: request.id, session: request.session, status: 'confirmed' })
   bridge.browserPlayer.ackKeyboardCompletion = () => false
   bridge.pollCompletion()
   assert.equal(component.keyboard.activeRequest, request)
@@ -182,8 +182,8 @@ test('old global callbacks cannot act on a remounted manager with the same UUID'
   assert.equal(confirmed, 1, 'the current manager still delivers its valid result')
   assert.equal(session.activeUuid, '')
   session.unmount()
-  assert.deepEqual(original.closed, [uuid])
-  assert.deepEqual(replacement.closed, [uuid])
+  assert.deepEqual(original.closed, [], 'the old manager already delivered its natural terminal')
+  assert.deepEqual(replacement.closed, [], 'the remounted session received a natural terminal')
 }))
 test('normal cancellation is idempotent and tears down its manager once', () => withWriteTimers(timers => {
   const { bridge, component } = bridgeFixture()
@@ -220,7 +220,7 @@ test('bridge teardown and real global adapter preserve a reentrant new request',
   component.keyboard.activeBackend = 'global'
   bridge.browserPlayer.getKeyboardProfile = () => JSON.stringify({ mode: 'global', source: 'learned' })
   bridge.browserPlayer.respondKeyboardRequest = () => true
-  bridge.browserPlayer.pollKeyboardRequest = () => JSON.stringify({ id: 'replacement', text: 'new' })
+  bridge.browserPlayer.pollKeyboardRequest = () => JSON.stringify({ id: 'replacement', session: component.browser.session, text: 'new' })
   oldManager.closeTextEdit = uuid => {
     oldManager.closed.push(uuid)
     component.keyboard.generation += 1
@@ -274,7 +274,7 @@ for (const terminal of ['finish', 'cancel']) {
     bridge.setup()
     const session = component.keyboard.session
     session.open({ text: 'old' })
-    component.keyboard.activeRequest = { id: 'request-1' }
+    component.keyboard.activeRequest = { id: 'request-1', session: component.browser.session }
     component.keyboard.activeBackend = 'global'
     component.keyboard.phase = 'active'
     let verify
@@ -307,7 +307,7 @@ test('host admission reentry cannot start the obsolete keyboard backend', () => 
   component.keyboard.activeRequest = null
   component.keyboard.phase = 'idle'
   component.keyboard.session = {}
-  bridge.browserPlayer.pollKeyboardRequest = () => JSON.stringify({ id: 'obsolete' })
+  bridge.browserPlayer.pollKeyboardRequest = () => JSON.stringify({ id: 'obsolete', session: component.browser.session })
   let verify
   component.onKeyboardBridgeActive = () => { verify = replace(component) }
   const opened = []
@@ -347,7 +347,7 @@ test('backend fallback timers keep their own request and handle', () => withWrit
   bridge.failBackend('textarea', 'fixture first failure')
   const old = component.keyboard.backendSwitchTimer
   component.keyboard.generation += 1
-  component.keyboard.activeRequest = { id: 'replacement' }
+  component.keyboard.activeRequest = { id: 'replacement', session: component.browser.session }
   bridge.failBackend('textarea', 'fixture new failure')
   const current = component.keyboard.backendSwitchTimer
   old.callback()

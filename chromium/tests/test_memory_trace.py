@@ -17,6 +17,57 @@ def dump(at,pid,uid,size):
 
 
 class Trace(unittest.TestCase):
+    def test_touch_input_window_is_short_and_excludes_draw_task_and_page_categories(self):
+        with tempfile.TemporaryDirectory() as root:
+            browser=self.browser(data=b'\x0a\x00',encoded=True);calls=[]
+            trace=PipelineTrace(browser,calls.append,Path(root)/'touch',touch_input=True)
+            trace('start')
+            for elapsed in (0,1000,1999):trace.tick(elapsed)
+            self.assertFalse(any(method=='Tracing.end' for method,_ in browser.calls))
+            trace.tick(2000);trace.tick(2400)
+            trace('stop');trace.close()
+            config=next(params for method,params in browser.calls if method=='Tracing.start')['traceConfig']
+            self.assertEqual(config['includedCategories'],['input','latencyInfo'])
+            self.assertEqual(config['excludedCategories'],['*'])
+            self.assertEqual(config['traceBufferSizeInKb'],8192)
+            self.assertFalse(config['enableSampling']);self.assertFalse(config['enableSystrace'])
+            self.assertEqual(trace.receipt['touch_input_window_ms'],2000)
+            self.assertEqual(trace.receipt['end_requested_elapsed_ms'],2000)
+            self.assertEqual(calls,['start','stop'])
+            self.assertEqual(sum(m=='Tracing.end' for m,_ in browser.calls),1)
+            self.assertEqual(sum(m=='IO.close' for m,_ in browser.calls),1)
+
+    def test_touch_window_rejects_noisy_mixes_missing_deadline_and_lost_trace(self):
+        flags=('gpu_raster','input_scrolling','wayland','task_timing','main_frame','paint',
+               'paint_recording','paint_cache','shader_timing','paint_layer_window','paint_fragments')
+        for name in flags:
+            with self.subTest(flag=name),tempfile.TemporaryDirectory() as root:
+                browser=self.browser()
+                with self.assertRaises(AssertionError):
+                    PipelineTrace(browser,lambda _:None,Path(root)/'touch',touch_input=True,**{name:True})
+                self.assertEqual(browser.closed,1);self.assertFalse(browser.calls)
+        for lost,elapsed in ((False,None),(True,2000),(False,3001),(False,float('nan'))):
+            with self.subTest(lost=lost,elapsed=elapsed),tempfile.TemporaryDirectory() as root:
+                browser=self.browser(lost=lost);path=Path(root)/'touch'
+                trace=PipelineTrace(browser,lambda _:None,path,touch_input=True);trace('start')
+                with self.assertRaises((AssertionError,RuntimeError)):
+                    if elapsed is not None:trace.tick(elapsed)
+                    trace('stop')
+                trace.close()
+                self.assertFalse(path.exists());self.assertIsNone(trace.receipt)
+                self.assertEqual(sum(m=='Tracing.end' for m,_ in browser.calls),1)
+                self.assertEqual(sum(m=='IO.close' for m,_ in browser.calls),1)
+
+    def test_early_close_releases_trace_stream_without_exporting_or_replacing_error(self):
+        for lost in (False,True):
+            with self.subTest(lost=lost),tempfile.TemporaryDirectory() as root:
+                browser=self.browser(lost=lost);path=Path(root)/'touch'
+                trace=PipelineTrace(browser,lambda _:None,path,touch_input=True);trace('start')
+                trace.close();trace.close()
+                self.assertFalse(path.exists());self.assertEqual(browser.closed,1)
+                self.assertEqual(sum(m=='Tracing.end' for m,_ in browser.calls),1)
+                self.assertEqual(sum(m=='IO.close' for m,_ in browser.calls),1)
+
     def test_fragment_trace_is_separate_explicit_registered_and_stays_bounded(self):
         category='disabled-by-default-blink.debug.layout'
         with tempfile.TemporaryDirectory() as root:
@@ -267,11 +318,11 @@ class Trace(unittest.TestCase):
                 self.assertFalse(path.exists());self.assertIsNone(trace.receipt)
             finally:trace.close()
 
-    @unittest.skipUnless((Path(os.environ.get('CHROMIUM_SOURCE','/srv/wpe-build/research/chromium/chromium-150'))/
+    @unittest.skipUnless((Path(os.environ.get('CHROMIUM_SOURCE','/srv/chromium-build/research/chromium/chromium-150'))/
         'third_party/skia/src/utils/SkEventTracer.cpp').is_file(),'Pinned Skia source unavailable; actual macro not verified')
     def test_actual_upstream_shader_macro_category_under_sanitizers(self):
         from pipeline_trace import SHADER_TRACE_CATEGORY
-        source=Path(os.environ.get('CHROMIUM_SOURCE','/srv/wpe-build/research/chromium/chromium-150'))/'third_party/skia'
+        source=Path(os.environ.get('CHROMIUM_SOURCE','/srv/chromium-build/research/chromium/chromium-150'))/'third_party/skia'
         with tempfile.TemporaryDirectory() as temporary:
             binary=Path(temporary)/'skia-category'
             subprocess.run(['c++','-std=c++20','-O1','-Wall','-Wextra','-Werror','-Wno-unused-parameter',

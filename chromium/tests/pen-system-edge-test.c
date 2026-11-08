@@ -54,9 +54,13 @@ int main(void)
     assert(!count(&f,PEN_TOUCH_DOWN));
     assert(pen_system_edge_tick(f.edge,1200000,true,1100000));
     assert(!count(&f,PEN_TOUCH_DOWN));
-    assert(!pen_system_edge_tick(f.edge,1300000,true,1250000));
+    assert(pen_system_edge_tick(f.edge,1300000,true,1250000)==1430000);
+    assert(count(&f,PEN_TOUCH_DOWN)==1 && !count(&f,PEN_TOUCH_UP));
+    assert(pen_system_edge_tick(f.edge,1400000,true,1390000)==1430000);
+    assert(!pen_system_edge_tick(f.edge,1430000,true,1420000));
     assert(count(&f,PEN_TOUCH_DOWN)==1 && count(&f,PEN_TOUCH_UP)==1 && f.used==5);
-    for(int i=1;i<f.used;++i)assert(f.times[i]==1300000);
+    assert(f.times[1]==1300000 && f.times[2]==1300000);
+    assert(f.times[3]==1430000 && f.times[4]==1430000);
     pen_system_edge_destroy(f.edge);
 
     for(int failure=0;failure<7;++failure) {
@@ -102,8 +106,40 @@ int main(void)
     feed(&f,1060,PEN_TOUCH_UP,10,21);pen_system_edge_tick(f.edge,1200000,true,1190000);
     assert(!count(&f,PEN_TOUCH_DOWN));
     feed(&f,1300,PEN_TOUCH_DOWN,11,20);feed(&f,1360,PEN_TOUCH_UP,11,20);
-    pen_system_edge_tick(f.edge,1500000,true,1490000);
+    assert(pen_system_edge_tick(f.edge,1500000,true,1490000)==1560000);
+    pen_system_edge_tick(f.edge,1560000,true,1550000);
     assert(count(&f,PEN_TOUCH_DOWN)==1 && count(&f,PEN_TOUCH_UP)==1);
     pen_system_edge_destroy(f.edge);
-    puts("Production system edges: held/drag/multitouch cancellation, fresh stationary tap, expiry and stale delivery passed");
+
+    for(int failure=0;failure<5;++failure) {
+        init(&f);feed(&f,1000,PEN_TOUCH_DOWN,20,10);feed(&f,1060,PEN_TOUCH_UP,20,10);
+        assert(pen_system_edge_tick(f.edge,1200000,true,1190000)==1260000);
+        assert(count(&f,PEN_TOUCH_DOWN)==1 && !count(&f,PEN_TOUCH_UP));
+        if(failure==0) {
+            feed(&f,1210,PEN_TOUCH_DOWN,21,50);
+            assert(count(&f,PEN_TOUCH_DOWN)==2);
+            pen_system_edge_tick(f.edge,1300000,true,1290000);
+            assert(!count(&f,PEN_TOUCH_UP));
+            feed(&f,1320,PEN_TOUCH_UP,21,50);
+            assert(count(&f,PEN_TOUCH_UP)==1);
+            for(int i=0;i<f.used;++i)if(f.kinds[i]==PEN_TOUCH_UP)assert(f.ids[i]==21);
+        } else {
+            if(failure==1)pen_system_edge_tick(f.edge,1230000,false,1220000);
+            if(failure==2)pen_system_edge_tick(f.edge,1760000,true,1750000);
+            if(failure==3)pen_system_edge_tick(f.edge,1190000,true,1180000);
+            if(failure==4)pen_system_edge_tick(f.edge,1260000,true,1270000);
+            pen_system_edge_tick(f.edge,2000000,true,1990000);
+            assert(!count(&f,PEN_TOUCH_UP));
+        }
+        assert(count(&f,PEN_TOUCH_CANCEL)>=2);
+        pen_system_edge_destroy(f.edge);
+    }
+    init(&f);feed(&f,1000,PEN_TOUCH_DOWN,30,20);feed(&f,1120,PEN_TOUCH_UP,30,20);
+    assert(pen_system_edge_tick(f.edge,1200000,true,1190000)==1320000);
+    assert(!pen_system_edge_tick(f.edge,1320000,true,0));
+    assert(!count(&f,PEN_TOUCH_UP));
+    pen_system_edge_tick(f.edge,1370000,true,1360000);
+    assert(!count(&f,PEN_TOUCH_UP) && count(&f,PEN_TOUCH_CANCEL)==2);
+    pen_system_edge_destroy(f.edge);
+    puts("Production system edges: fresh paced stationary tap, duration, new-contact/authority cancellation, expiry and stale delivery passed");
 }

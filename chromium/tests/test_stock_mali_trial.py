@@ -133,7 +133,7 @@ class StockMaliTrialTests(unittest.TestCase):
             self.assertIn('Browser mode needs', result.stderr)
 
     def payload(self, root):
-        names = ('gpu/mali/lib/libmali.so.1', 'libexec/wpe-gpu-probe', 'lib/libdrm.so.2', 'lib/libgcc_s.so.1')
+        names = ('gpu/mali/lib/libmali.so.1', 'libexec/pen-gpu-probe', 'lib/libdrm.so.2', 'lib/libgcc_s.so.1')
         rows = []
         for name in names:
             path = root/name
@@ -154,7 +154,7 @@ class StockMaliTrialTests(unittest.TestCase):
                 payload = probe_payload(root)
                 self.assertEqual(set(payload), {row['path'] for row in manifest['files']})
                 self.assertNotIn('pen_browser', payload)
-                (root/'libexec/wpe-gpu-probe').write_bytes(b'changed')
+                (root/'libexec/pen-gpu-probe').write_bytes(b'changed')
                 with self.assertRaises(ValueError):
                     probe_payload(root)
 

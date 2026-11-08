@@ -47,13 +47,10 @@ void CheckPrivate(const fs::path& path) {
   assert(lstat(path.c_str(), &info) == 0 && S_ISREG(info.st_mode));
   assert((info.st_mode & 0777) == 0600 && info.st_nlink == 1);
 }
-int Authorize(void* context, int action, const char* first, const char*, const char*, const char*) {
+int Authorize(void*, int action, const char* first, const char*, const char*, const char*) {
   if (fault == Fault::kNone || fired || !first) return SQLITE_OK;
-  const auto* filename = sqlite3_db_filename(static_cast<sqlite3*>(context), "main");
   const bool schema = action == SQLITE_CREATE_TABLE && std::strcmp(first, "profiles") == 0;
-  const bool migration = action == SQLITE_PRAGMA && std::strcmp(first, "user_version") == 0 &&
-      filename && std::string(filename).ends_with(".migration");
-  if (!schema && !migration) return SQLITE_OK;
+  if (!schema) return SQLITE_OK;
   fired = true;
   if (fault == Fault::kDenySchema) return SQLITE_DENY;
   if (fault == Fault::kExitInSchema) _exit(86);  // No SQLite/destructor cleanup.
@@ -80,7 +77,7 @@ std::map<std::string, std::string> Stages(const fs::path& directory) {
 }
 void OpenFresh(const fs::path& directory) {
   pen::BrowserStore store;
-  assert(store.Open(directory.string(), ""));
+  assert(store.Open(directory.string()));
   pen::BrowserSnapshot state;
   assert(store.Load(false, &state) && state.profile.is_default && state.tabs.empty());
   CheckPrivate(directory / "browser.sqlite3");
@@ -97,7 +94,7 @@ int main(int argc, char** argv) {
   if (mode == "crash") {
     fault = Fault::kExitInSchema;
     pen::BrowserStore store;
-    store.Open(root.string(), "");
+    store.Open(root.string());
     return 1;  // The production schema must reach the actual crash hook.
   }
   assert(mode == "faults");
@@ -106,7 +103,7 @@ int main(int argc, char** argv) {
     fault = Fault::kDenySchema;
     {
       pen::BrowserStore store;
-      assert(!store.Open(directory.string(), "") && store.error_code() == SQLITE_AUTH && fired);
+      assert(!store.Open(directory.string()) && store.error_code() == SQLITE_AUTH && fired);
     }
     assert(!fs::exists(directory / "browser.sqlite3"));
     const auto before = Stages(directory);
@@ -115,45 +112,37 @@ int main(int argc, char** argv) {
     OpenFresh(directory);
     assert(Stages(directory) == before);  // Preserve the failed attempt's evidence.
   }
-  const auto source = root / "source";
-  OpenFresh(source);
-  const auto original = Bytes(source / "browser.sqlite3");
-  for (bool import : {false, true}) {
-    for (Fault collision : {Fault::kCollision, Fault::kSymlink}) {
-      const auto directory = root / ((import ? "import-" : "fresh-") +
-          std::to_string(static_cast<int>(collision)));
-      PrivateDirectory(directory);
-      destination = directory / "browser.sqlite3";
-      Write(directory / "outside", "preserve external bytes");
-      fault = collision;
-      fired = false;
-      {
-        pen::BrowserStore store;
-        assert(!store.Open(directory.string(), import ? (source / "browser.sqlite3").string() : ""));
-        assert(fired && store.error_code() == SQLITE_CANTOPEN);
-      }
-      fault = Fault::kNone;
-      assert(Bytes(directory / "outside") == "preserve external bytes");
-      if (collision == Fault::kCollision) {
-        assert(!fs::is_symlink(destination) && Bytes(destination) == "preserve competing destination");
-      } else {
-        assert(fs::is_symlink(destination));
-        assert(fs::read_symlink(destination) == directory / "outside");
-      }
-      pen::BrowserStore retry;
-      assert(!retry.Open(directory.string(), ""));
-      if (!import) assert(Stages(directory).size() == 1);
-      else CheckPrivate(directory / "browser.sqlite3.migration");
+  for (Fault collision : {Fault::kCollision, Fault::kSymlink}) {
+    const auto directory = root / ("fresh-" + std::to_string(static_cast<int>(collision)));
+    PrivateDirectory(directory);
+    destination = directory / "browser.sqlite3";
+    Write(directory / "outside", "preserve external bytes");
+    fault = collision;
+    fired = false;
+    {
+      pen::BrowserStore store;
+      assert(!store.Open(directory.string()));
+      assert(fired && store.error_code() == SQLITE_CANTOPEN);
     }
+    fault = Fault::kNone;
+    assert(Bytes(directory / "outside") == "preserve external bytes");
+    if (collision == Fault::kCollision) {
+      assert(!fs::is_symlink(destination) && Bytes(destination) == "preserve competing destination");
+    } else {
+      assert(fs::is_symlink(destination));
+      assert(fs::read_symlink(destination) == directory / "outside");
+    }
+    pen::BrowserStore retry;
+    assert(!retry.Open(directory.string()));
+    assert(Stages(directory).size() == 1);
   }
-  assert(Bytes(source / "browser.sqlite3") == original);
   for (int failed_sync : {1, 2}) {
     const auto directory = root / ("sync-failure-" + std::to_string(failed_sync));
     sync_failure_at = failed_sync;
     sync_count = 0;
     {
       pen::BrowserStore store;
-      assert(!store.Open(directory.string(), "") && store.error_code() == SQLITE_IOERR);
+      assert(!store.Open(directory.string()) && store.error_code() == SQLITE_IOERR);
     }
     assert(sync_count == failed_sync);
     assert(fs::exists(directory / "browser.sqlite3") == (failed_sync == 2));
@@ -170,7 +159,7 @@ int main(int argc, char** argv) {
       Write(directory / ("browser.sqlite3.initializing-00000" + std::to_string(index)), "retained failure");
     const auto before = Stages(directory);
     pen::BrowserStore store;
-    assert(!store.Open(directory.string(), ""));
+    assert(!store.Open(directory.string()));
     assert(store.error().find("initialize_stage_limit") != std::string::npos);
     assert(!fs::exists(directory / "browser.sqlite3") && Stages(directory) == before);
   }
@@ -179,7 +168,7 @@ int main(int argc, char** argv) {
     PrivateDirectory(directory);
     Write(directory / "browser.sqlite3", "");
     pen::BrowserStore store;
-    assert(!store.Open(directory.string(), ""));
+    assert(!store.Open(directory.string()));
     assert(store.error_code() == SQLITE_SCHEMA && Bytes(directory / "browser.sqlite3").empty());
   }
 }

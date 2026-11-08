@@ -2,9 +2,11 @@
 // Actual Window methods; Content/Views, clock and task dispatch are test seams.
 #include <algorithm>
 #include <cstdlib>
+#include <cstdint>
 #include <functional>
 #include <iostream>
 #include <map>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -34,12 +36,19 @@ struct GestureEvent {
 };
 }
 namespace pen {
+enum class UpdateStage {kIdle,kInstalling};
+struct UpdateControllerBoundary {
+  struct State {UpdateStage stage=UpdateStage::kIdle;} state;
+  const State& snapshot()const{return state;}
+  void Cancel(){}
+};
 enum class Panel {kNone,kSettings};
 struct Surface {
   bool visible=true;unsigned changes=0;
   bool GetVisible()const{return visible;}
   void SetVisible(bool v){visible=v;++changes;}
   void Cancel(){}
+  void Close(){}
 };
 struct Layout {unsigned layouts=0;void InvalidateLayout(){++layouts;}void LayoutRootViewIfNecessary(){++layouts;}};
 struct Timer {
@@ -49,25 +58,44 @@ struct Timer {
   void Fire(){auto f=std::move(callback);callback={};if(f)f();}
 };
 struct Departure {bool busy()const{return false;}};
+struct Keyboard {bool open=false;bool IsLocalOpen()const{return open;}};
 struct Permissions {void RevokeAll(){}};
-struct BrowserContext {Permissions permissions;Permissions& capture_permissions(){return permissions;}};
+struct ExtensionBoundary {
+  bool suspended=false;std::function<void()> on_suspend;
+  void SetSuspended(bool value){suspended=value;if(value&&on_suspend)on_suspend();}
+};
+struct BrowserContext {
+  Permissions permissions;ExtensionBoundary extension_boundary;
+  Permissions& capture_permissions(){return permissions;}
+  ExtensionBoundary* extensions(){return &extension_boundary;}
+};
 bool PreferenceEnabled(const std::map<std::string,std::string>&,const char*){return true;}
 struct Window {
   bool closing_=false,exiting_=false,fullscreen_=false;int pending_restart_=0;
+  UpdateControllerBoundary* update_controller_=nullptr;
+  bool updates_stopped_=false;
   Panel panel_=Panel::kNone;
   Surface surface,dialog,prompt;Surface* toolbar_=&surface;Surface* dialogs_=&dialog;Surface* capture_prompt_=&prompt;
   Layout layout;Layout* root_=&layout;Layout* widget_=&layout;
   struct {BrowserContext value;BrowserContext* get(){return &value;}} context_;
   Departure tab_departure_;
+  Keyboard* keyboard_=nullptr;
+  Surface* extension_surface_=nullptr;
+  Surface* extension_permission_prompt_=nullptr;
   Timer toolbar_timer_;double scroll_distance_=0;base::TimeTicks scroll_started_;
+  std::optional<bool> pending_toolbar_visibility_;
+  uint64_t toolbar_visibility_epoch_=0;
   struct {bool contact=false;bool empty()const{return !contact;}} contacts_;
   struct {std::map<std::string,std::string> global;} state_;
   std::string status_;std::string Text(const char* s){return s;}
   struct WeakFactory {Window* owner;Window* GetWeakPtr(){return owner;}} weak_factory_{this};
   void RebuildPanel(){}void UpdateToolbar(){}
   void SetToolbarVisible(bool);
+  void QueueToolbarVisibility(bool);
+  void CancelToolbarVisibility();
   void OnGestureEvent(ui::GestureEvent*);
   bool BeginRestart(int);
+  void StopUpdates() {}  // UpdateController is a boundary in this toolbar fixture.
 };
 PRODUCTION_METHODS
 }
@@ -85,6 +113,10 @@ static void arm(pen::Window& window,bool reveal=false) {
 }
 int main(){
   unsigned cases=0;
+  {
+    pen::Window window;pen::Keyboard keyboard;keyboard.open=true;window.keyboard_=&keyboard;
+    arm(window);require(window.toolbar_timer_.starts==0,"keyboard touches scheduled toolbar resize");++cases;
+  }
   for(int state:{0,1,2,72,73,75}) {
     pen::Window window;arm(window);require(window.toolbar_timer_.starts==1,"normal hide not scheduled");
     if(state==1)window.exiting_=true;
@@ -102,11 +134,23 @@ int main(){
   for(int code:{72,73,75}) {
     pen::Window window;arm(window);auto late=window.toolbar_timer_.callback;
     require(window.BeginRestart(code),"valid restart refused");
+    require(window.context_.value.extension_boundary.suspended,"restart kept extension management admitted");
     require(!window.toolbar_timer_.callback && window.toolbar_timer_.stops==1,"restart did not cancel timer");
     late();require(window.surface.changes==0 && window.layout.layouts==0,"already-dispatched callback escaped restart gate");++cases;
   }
+  for (int condition : {0, 1, 2}) {
+    pen::Window window;
+    window.context_.value.extension_boundary.on_suspend = [&] {
+      if (condition == 0) window.exiting_ = true;
+      if (condition == 1) window.closing_ = true;
+      if (condition == 2) window.pending_restart_ = 0;
+    };
+    require(!window.BeginRestart(75), "extension cancellation admitted restart after lifecycle changed");
+    ++cases;
+  }
   {
     pen::Window window;arm(window);require(!window.BeginRestart(99),"invalid restart accepted");
+    require(!window.context_.value.extension_boundary.suspended,"rejected restart suspended extension management");
     require(bool(window.toolbar_timer_.callback),"invalid restart changed pending timer");
     window.toolbar_timer_.Fire();require(window.surface.changes==1,"normal hide lost after rejected restart");++cases;
   }

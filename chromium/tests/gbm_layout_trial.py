@@ -148,7 +148,7 @@ def main():
     cfg=json.loads(read('/etc/miniapp/resources/cfg.json'))['screen']
     expected=(568,1210,180) if args.serial=='7G12000010905426' else (960,266,270)
     assert tuple(cfg[k] for k in ('width','height','direction'))==expected
-    assert not shell('pidof probe pen_browser weston browser-supervisor wpe-gpu-probe pen-gpu-probe wpe-drm-minimal WPEWebProcess WPENetworkProcess || true')
+    assert not shell('pidof probe pen_browser weston browser-supervisor pen-gpu-probe wpe-drm-minimal WPEWebProcess WPENetworkProcess || true')
     assert '--kill-after' in shell('/bin/timeout --help')
     miniapp=shell('pidof miniapp');birth=stat_identity(read('/proc/'+miniapp+'/stat'))['birth']
     before={k:read(p) for k,p in dict(boot='/proc/sys/kernel/random/boot_id',taint='/proc/sys/kernel/tainted',
@@ -160,7 +160,7 @@ def main():
     remote='/tmp/pen-gbm-layout-'+secrets.token_hex(8);created=False
     payload={n:(args.probe/n,sha) for n,sha in probe['outputs'].items()}
     for name in ('lib/libdrm.so.2','lib/libgcc_s.so.1','gpu/mali/lib/libmali.so.1','gpu/mali/lib/libgbm.so.1',
-                 'gpu/mali/lib/libEGL.so.1','gpu/mali/lib/libGLESv2.so.2','gpu/mali/lib/libwpe-mali-gbm-compat.so'):
+                 'gpu/mali/lib/libEGL.so.1','gpu/mali/lib/libGLESv2.so.2','gpu/mali/lib/libpen-mali-gbm-compat.so'):
         payload[name]=(args.runtime/name,digest(args.runtime/name))
     result=dict(kind='offscreen_gbm_layout_trial_v1',serial=args.serial,boot=before['boot'],outcome='preparing',
         restored=False,browser_installed=False,drm_commit_requested=False,rga_source=source_rga,
@@ -178,7 +178,7 @@ def main():
             adb('push',path,target);assert shell('sha256sum '+shlex.quote(target)).split()[0]==sha
             shell('chmod '+('700' if name=='probe' else '600')+' '+shlex.quote(target))
         command=('env -i PATH=/usr/bin:/bin LANG=C LD_LIBRARY_PATH='+shlex.quote(remote+'/gpu/mali/lib:'+remote+'/lib')+
-            ' LD_PRELOAD='+shlex.quote(remote+'/gpu/mali/lib/libwpe-mali-gbm-compat.so')+
+            ' LD_PRELOAD='+shlex.quote(remote+'/gpu/mali/lib/libpen-mali-gbm-compat.so')+
             ' /bin/timeout -k 2s 65s '+shlex.quote(remote+'/probe')+' '+shlex.quote(remote+'/librga.so.2'))
         raws=[];result['executions']=[]
         flags=('--both-rgb-orders-first-half','--both-rgb-orders-second-half') if source_rga else ('',)

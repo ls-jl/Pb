@@ -5,6 +5,7 @@ import shlex
 import time
 from urllib.parse import urlparse
 from miniapp_rotation_trial import raw_point
+from native_rotated_chrome_checks import panel_bounds
 
 def tab_controls(width,height,toolbar):
     portrait=width<height
@@ -15,7 +16,8 @@ def tab_controls(width,height,toolbar):
         end=width*(index+1)//5 if portrait else start+button_width
         return ((start+end)/2,59 if portrait else 22)
     return {'tabs':button(2),'new':button(3),
-        'first':(width-width//2+22,toolbar+36),'close':(width-24,toolbar+36)}
+        'first':(panel_bounds(width,height,toolbar,tabs=True)[0]+22,toolbar+36),
+        'close':(width-24,toolbar+36)}
 
 def departure_url(url):
     parsed=urlparse(url)

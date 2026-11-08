@@ -16,7 +16,7 @@ int main(int argc,char** argv) {
   if(!lstat((directory+"/browser.sqlite3").c_str(),&info) || errno!=ENOENT) return 3;
   pen::BrowserStore store;
   pen::BrowserSnapshot state;
-  if(!store.Open(directory,"") || !store.Load(false,&state) || state.profile.id!=1 || !state.tabs.empty()) return 4;
+  if(!store.Open(directory) || !store.Load(false,&state) || state.profile.id!=1 || !state.tabs.empty()) return 4;
   if(!store.SetSetting(1,"home_url",url+(crash?"&home=1":departure?"":library?"?page=home":"?home=initial"))) return 5;
   if(library || departure || crash) {std::cout<<"STARTUP_FIXTURE_CREATED\n";return 0;}
   std::vector<pen::StoredTab> tabs(2);

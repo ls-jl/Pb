@@ -10,7 +10,7 @@ class SyncFileComparison(unittest.TestCase):
         a=dict(distribution_variant='gpu-private',engine='pen_browser',unstripped_content_sha256='a'*64,
             release_accepted=False,sandbox_accepted=False,wayland_sync_file=False,
             files=[],launcher_inputs=dict(wayland_sync_file=False,source='fixed'),
-            helper_toolchain=dict(commands=[['cc','-o',path+'gpu/mali/lib/libwpe-mali-gbm-compat.so'],
+            helper_toolchain=dict(commands=[['cc','-o',path+'gpu/mali/lib/libpen-mali-gbm-compat.so'],
                 ['c++','/p/chromium/runtime/pen-supervisor.cc','-o',path+'browser-supervisor']]))
         b=copy.deepcopy(a);b['wayland_sync_file']=True;b['launcher_inputs']['wayland_sync_file']=True
         b['helper_toolchain']['commands'][1].insert(1,FLAG)

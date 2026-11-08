@@ -1,0 +1,36 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Transformed invisible editor scroll regression</title>
+<style>
+  html, body { margin: 0; height: 1077px; overflow: hidden; background: black; }
+  #stage { width: 280px; height: 936px; margin-top: 141px;
+    transform: translate(328px, -328px) rotate(-90deg); overflow: hidden; }
+  #picture { position: absolute; width: 936px; height: 280px;
+    transform: translate(-328px, 328px) rotate(90deg);
+    background: repeating-linear-gradient(0deg, #188038 0 14px, #1967d2 14px 28px); }
+  #proxy { position: absolute; top: 0; left: -10%; opacity: 0; pointer-events: none; }
+  #proxy input, #proxy textarea { width: 160px; height: 16px; padding: 0; border: 0; }
+  #visible { position: absolute; left: 600px; top: 800px; }
+</style>
+<div id="stage"><div id="picture"></div><div id="proxy"><input id="editor"></div></div>
+<input id="visible">
+<script>
+const editor = document.getElementById('editor');
+const picture = document.getElementById('picture');
+function snapshot() {
+  return {scrollX, scrollY, width: innerWidth, height: innerHeight,
+    focused: document.activeElement === editor, valueLength: editor.value.length,
+    selection: [editor.selectionStart, editor.selectionEnd],
+    picture: picture.getBoundingClientRect().toJSON()};
+}
+window.invisibleImeProbe = {
+  reset() { editor.blur(); editor.value = ''; scrollTo(0, 141); return snapshot(); },
+  focus(preventScroll = false) { editor.focus({preventScroll}); return snapshot(); },
+  select() { editor.setSelectionRange(0, 0); return snapshot(); },
+  blur() { editor.blur(); return snapshot(); },
+  explicitScroll(y) { scrollTo(0, y); return snapshot(); },
+  snapshot
+};
+scrollTo(0, 141);
+</script>

@@ -13,10 +13,10 @@ PROJECT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(PROJECT/'chromium'))
 from gpu_owner_inputs import pins,source_pins
 
-KIT=Path('/srv/wpe-build/research/mali-g17/retired-off-source-kit-20261030-a/source-kit')
+KIT=Path('/srv/chromium-build/research/mali-g17/retired-off-source-kit-20261030-a/source-kit')
 ACTOR=PROJECT/'tools/diagnostics/pen_gpu_fault_control.c'
 BOUND=(Path(__file__),PROJECT/'chromium/runtime/pen-gpu-diagnostic-profile.h',PROJECT/'scripts/verify_elf_abi.mjs')
-SDK=Path('/srv/wpe-build/sdk/debian12-arm64')
+SDK=Path('/srv/chromium-build/sdk/debian12-arm64')
 HEADERS=(SDK/'usr/include/glib-2.0/glib.h',SDK/'usr/lib/aarch64-linux-gnu/glib-2.0/include/glibconfig.h')
 
 
@@ -81,7 +81,7 @@ def validate_tool(binary):
 
 def build(output,kit=KIT):
     output=Path(output).resolve()
-    assert not output.exists() and output.is_relative_to(Path('/srv/wpe-build')) and output.parent.is_dir()
+    assert not output.exists() and output.is_relative_to(Path('/srv/chromium-build')) and output.parent.is_dir()
     assert shutil.disk_usage(output.parent).free>=20*1024**3+16*1024**2,'Preserve20GiB reserve'
     frozen={str(p.relative_to(PROJECT)):digest(p) for p in BOUND}
     source_hash=digest(ACTOR)
@@ -101,7 +101,7 @@ def build(output,kit=KIT):
     output.mkdir(mode=0o700)
     staged=output/'fault-control.c';shutil.copy2(ACTOR,staged)
     binary=output/'gpu-fault-control'
-    command=['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/wpe-build/sdk/debian12-arm64',
+    command=['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/chromium-build/sdk/debian12-arm64',
              '-fuse-ld=lld-18','-O2','-std=c11','-Wall','-Wextra','-Werror',
              '-I'+str(SDK/'usr/include/glib-2.0'),'-I'+str(SDK/'usr/lib/aarch64-linux-gnu/glib-2.0/include'),
              str(staged),'-lglib-2.0','-o',str(binary)]

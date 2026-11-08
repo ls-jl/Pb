@@ -116,6 +116,25 @@ MppFrameColorSpace mpp_frame_get_colorspace(const MppFrame) { return MPP_FRAME_S
 
 int main() {
   assert(pen_mpp_abi_version() == 1);
+  for (bool hevc : {false, true}) for (uint32_t width : {1920u, 2856u, 3840u, 3841u}) {
+    PenMppConfig config{sizeof(config), 0};
+    auto* candidate=pen_mpp_create_codec(&config, hevc ? PEN_MPP_CODEC_HEVC_MAIN : PEN_MPP_CODEC_H264);
+    assert(candidate);
+    auto shape=[&](Frame* frame) {
+      frame->width=width;frame->height=720;frame->stride=(width+63)&~63u;
+      frame->vstride=720;frame->bytes=size_t(frame->stride)*720*3/2;
+    };
+    shape(Enqueue(true));PenMppFrame* output=nullptr;
+    const bool supported=width<=(hevc ? 1920u : 3840u);
+    assert(pen_mpp_receive(candidate,&output)==(supported ? PEN_MPP_AGAIN : PEN_MPP_ERROR));
+    assert(!output);
+    if(supported) {
+      shape(Enqueue());assert(pen_mpp_receive(candidate,&output)==PEN_MPP_OK);
+      PenMppFrameInfo info{};info.size=sizeof(info);assert(pen_mpp_frame_info(output,&info));
+      assert(info.width==width && info.height==720);pen_mpp_release(output);
+    }
+    pen_mpp_destroy(candidate);assert(!contexts && !groups && !frames);
+  }
   assert(!pen_mpp_create(nullptr)); PenMppConfig bad{0, 0}; assert(!pen_mpp_create(&bad));
   auto* decoder = Create(); Configure(decoder);
   assert(last_group_type == MPP_BUFFER_TYPE_DRM);

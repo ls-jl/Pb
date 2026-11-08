@@ -37,7 +37,7 @@ int main(int argc,char** argv) {
   struct stat info;
   if(!lstat((directory+"/browser.sqlite3").c_str(),&info) || errno!=ENOENT)return 3;
   pen::BrowserStore store;pen::BrowserSnapshot state;
-  if(!store.Open(directory,"") || !store.Load(false,&state) || state.profile.id!=1 || !state.tabs.empty())return 4;
+  if(!store.Open(directory) || !store.Load(false,&state) || state.profile.id!=1 || !state.tabs.empty())return 4;
   if(lifecycle) {
     std::vector<pen::StoredTab> tabs;
     for(int id=1;id<=8;++id) {

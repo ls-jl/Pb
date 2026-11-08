@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 PROJECT=Path(__file__).resolve().parents[2]
-SOURCE=Path(os.environ.get('CHROMIUM_SOURCE','/srv/wpe-build/research/chromium/chromium-150'))
+SOURCE=Path(os.environ.get('CHROMIUM_SOURCE','/srv/chromium-build/research/chromium/chromium-150'))
 
 
 class GpuHistogramCommandTests(unittest.TestCase):

@@ -4,7 +4,7 @@ set -eu
 umask 077
 [ "$#" = 5 ] || exit 2
 engine=$1 runtime=$2 work=$3 mode=$4 url=$5
-case "$engine:$mode" in chromium:required|chromium:off|wpe:required|wpe:off) ;; *) exit 2 ;; esac
+case "$engine:$mode" in chromium:required|chromium:off) ;; *) exit 2 ;; esac
 mkdir -p "$work"
 started=$(awk '{print $22}' /proc/$$/stat)
 printf '%s:%s\n' "$$" "$started" > "$work/supervisor"
@@ -46,50 +46,3 @@ if [ "$engine" = chromium ]; then
     chrome_child=
     exit "$chrome_code"
 fi
-child= watcher= hosts=
-cleanup() {
-    trap - EXIT INT TERM HUP
-    [ -z "$watcher" ] || kill -TERM -"$watcher" 2>/dev/null || true
-    if [ -n "$child" ]; then
-        kill -TERM -"$child" 2>/dev/null || true
-        count=0
-        while kill -0 -"$child" 2>/dev/null && [ "$count" -lt 80 ]; do
-            state=$(awk '{print $3}' /proc/"$child"/stat 2>/dev/null || true)
-            case "$state" in Z|'') wait "$child" 2>/dev/null || true ;; esac
-            sleep 0.1
-            count=$((count + 1))
-        done
-        if kill -0 -"$child" 2>/dev/null; then
-            echo 'Owned WPE group timed out during shutdown' >&2
-            kill -KILL -"$child" 2>/dev/null || true
-        fi
-        wait "$child" 2>/dev/null || true
-    fi
-    [ -z "$watcher" ] || wait "$watcher" 2>/dev/null || true
-    for token in $hosts; do
-        pid=${token%%:*} birth=${token#*:}
-        if [ "$(cat /proc/$pid/comm 2>/dev/null || true)" = miniapp ] && \
-            [ "$(awk '{print $22}' /proc/$pid/stat 2>/dev/null || true)" = "$birth" ]; then
-            kill -CONT "$pid" 2>/dev/null || true
-        fi
-    done
-}
-trap cleanup EXIT
-trap 'exit 143' INT TERM HUP
-for pid in $(pidof miniapp); do
-    [ "$(awk '{print $3}' /proc/$pid/stat)" != T ] || exit 2
-    birth=$(awk '{print $22}' /proc/$pid/stat)
-    kill -STOP "$pid"
-    hosts="$hosts $pid:$birth"
-done
-setsid sh "$work/watch-session.sh" 180 "$$" "$started" "$work/stop-reason" $hosts &
-watcher=$!
-setsid env WPE_VAR_DIR="$work" WPE_GPU_MODE="$mode" \
-    WPE_PANEL_SIZE=960x266 WPE_VIEWPORT=960x266 WPE_DRM_VIEWPORT=960x266 \
-    WPE_DRM_MODE=480x960 WPE_PANEL_ROTATION=270 WPE_TOUCH_ROTATION=270 \
-    WPE_PANEL_CRTC_X=107 WPE_DRM_ROTATED_X=107 WPE_TOUCH_ACTIVE_X=107..373 \
-    WPE_RAW_TOUCH=0 WPE_TOUCH_DEVICE= WPE_DRM_USE_OVERLAY=1 WPE_DRM_SKIP_MASTER=1 \
-    WPE_DRM_ZPOS=3 WPE_START_URL_OVERRIDE=1 WPE_CHROME_ENABLED=0 WPE_CLOUD_AUTOSTART=0 \
-    sh "$runtime/run.sh" "$url" /dev/dri/card0 960x266 270 &
-child=$!
-wait "$child"

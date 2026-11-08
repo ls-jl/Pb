@@ -17,7 +17,7 @@ class AllocationTrace(unittest.TestCase):
     def test_actual_dynamic_loader_functions_and_threads(self):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
-            sdk = Path(os.environ.get('WPE_SDK_ROOT', '/srv/wpe-build/sdk')) / 'debian12-arm64'
+            sdk = Path(os.environ.get('CHROMIUM_SDK_ROOT', '/srv/chromium-build/sdk')) / 'debian12-arm64'
             flags = ['cc', '-std=c11', '-g', '-O1', '-Wall', '-Wextra', '-Werror',
                      '-fsanitize=address,undefined', '-fno-omit-frame-pointer',
                      '-idirafter', str(sdk / 'usr/include')]

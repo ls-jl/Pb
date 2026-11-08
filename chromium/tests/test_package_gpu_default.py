@@ -14,6 +14,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from local_keyboard_fixture import install_local_keyboard
+
 SCRIPT = Path(__file__).resolve().parents[1] / 'build_miniapp.py'
 
 
@@ -25,10 +27,11 @@ class PackageGpuDefaultTests(unittest.TestCase):
     def invoke(self, variant, flags=()):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            manifest = {'session_policy': 'lifetime-v1', 'distribution_variant': variant,
+            manifest = {'engine': 'pen_browser', 'session_policy': 'lifetime-v1', 'distribution_variant': variant,
                         'gpu_kernel_policy': 'existing-device-only' if variant == 'gpu-private' else 'not-packaged'}
             if variant is None:
                 del manifest['distribution_variant']
+            install_local_keyboard(root, manifest)
             (root / 'runtime-manifest.json').write_text(json.dumps(manifest))
             (root / 'session-policy').write_text('lifetime-v1\n')
             (root / 'libexec').mkdir()
@@ -60,13 +63,22 @@ class PackageGpuDefaultTests(unittest.TestCase):
 
     def test_output_root_defaults_to_existing_build_disk(self):
         self.assertEqual(self.invoke('gpu-private').package_root,
-            Path('/srv/wpe-build/chromium-pen/packages'))
+            Path('/srv/chromium-build/chromium-pen/packages'))
 
     def test_explicit_absolute_output_root_preserves_gpu_and_validation(self):
         args = self.invoke('gpu-private', ['--package-root', '/tmp/pen-package-fixture'])
         self.assertEqual(args.package_root, Path('/tmp/pen-package-fixture'))
         self.assertEqual(args.gpu_mode, 'auto')
-        self.assertFalse(args.import_wpe_data)
+        self.assertFalse(hasattr(args, 'import_wpe_data'))
+
+    def test_removed_import_cli_is_rejected_before_runtime_access_or_validation(self):
+        for flag in ('--import-wpe-data', '--import-wpe-data=false'):
+            with self.subTest(flag=flag):
+                result = subprocess.run([sys.executable, str(SCRIPT), '--runtime', '/missing-runtime', flag],
+                    text=True, capture_output=True, timeout=10)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn('unrecognized arguments: ' + flag, result.stderr)
+                self.assertNotIn('Traceback', result.stderr)
 
     def test_relative_output_root_fails_before_external_validation(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:

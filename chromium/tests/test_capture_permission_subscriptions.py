@@ -1,51 +1,68 @@
-"""Actual permission grant/revocation and observer routing, with mocked Content/IPC."""
+"""Execute production permission code with mocked Content/IPC boundaries."""
 import os
 from pathlib import Path
+import re
+import resource
 import subprocess
 import tempfile
 import unittest
 from test_mpp_video_encoder_rates import method
 
-ROOT=Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[2]
+EMBEDDER = ROOT / 'chromium/embedder'
 
 
-def run_fixture(source):
-    code=Path(__file__).with_name('capture_permission_subscription_fixture.cc').read_text()
-    signatures={
-        'REVOKE_ALL':'void CapturePermissions::RevokeAll(',
-        'REVOKE_DOCUMENT':'void CapturePermissions::RevokeDocument(',
-        'COMPLETE':'void CapturePermissions::Complete(',
-        'CURRENT':'content::PermissionResult CapturePermissions::GetPermissionResultForCurrentDocument(',
-        'SUBSCRIPTION_RESULT':'content::PermissionResult CapturePermissions::SubscriptionResult(',
-        'ADDED':'void CapturePermissions::OnPermissionStatusChangeSubscriptionAdded(',
-        'SCHEDULE':'void CapturePermissions::ScheduleNotifications(',
-        'REFRESH':'void CapturePermissions::RefreshStatus(',
-        'NOTIFY':'void CapturePermissions::NotifySubscriptions(',
-    }
-    for name,signature in signatures.items():
-        # The old delegate inherited no-op hooks and never scheduled observers.
-        # Keep that negative control executable without inventing old behavior.
-        if signature not in source:
-            assert name in ('SUBSCRIPTION_RESULT','ADDED','SCHEDULE','NOTIFY','REFRESH')
-            if name=='SUBSCRIPTION_RESULT':body=signature+'const content::PermissionResultSubscription&) {return content::PermissionResult(Status::DENIED);}'
-            elif name=='ADDED':body=signature+'content::PermissionController::SubscriptionId) {}'
-            else:body=signature+') {}'
-        else:body=method(source,signature)
-        code=code.replace('PRODUCTION_'+name,body)
-    # DocumentUserData is mocked by one grant object on each fake document.
-    code=code.replace('grant->lease','grant->grant')
+def fixture_code(source):
+    code = Path(__file__).with_name('capture_permission_subscription_fixture.cc').read_text()
+    header = (EMBEDDER / 'pen_capture_permissions.h').read_text()
+    # Use the actual class layout/API. Only Content includes, override checks and
+    # private access are adapted to the host boundary stubs, not method bodies.
+    header = re.sub(r'^#include[^\n]*', '', header, flags=re.MULTILINE)
+    header = re.sub(r'\boverride\b', '', header).replace('private:', 'public:')
+    helpers = source[source.index('unsigned Mask('):source.index('class DocumentGrant final')]
+    methods = source[source.index('CapturePermissions::CapturePermissions()'):]
+    methods = methods[:methods.rindex('}  // namespace pen')]
+    for name, body in {
+        'HEADER': header,
+        'HELPERS': helpers,
+        'RESULTS': method(source, 'std::vector<content::PermissionResult> Results('),
+        'METHODS': methods,
+    }.items():
+        code = code.replace('PRODUCTION_' + name, body)
+    return code
+
+
+def run_fixture(source, requests=None, case=None, expect_failure=False):
+    code = fixture_code(source)
+    if requests is not None:
+        code = '#define CAPTURE_REQUEST_FIXTURE\n' + code + '\n' + requests
     with tempfile.TemporaryDirectory(prefix='pen-permission-subscriptions-') as directory:
-        path=Path(directory)/'test.cc';binary=path.with_suffix('');path.write_text(code)
-        subprocess.run(['c++','-std=c++20','-O1','-g','-Wall','-Wextra','-Werror',
-            '-fsanitize=address,undefined','-fno-pie','-no-pie','-I'+str(ROOT/'chromium/embedder'),
-            str(path),'-o',str(binary)],check=True,timeout=60)
-        subprocess.run([str(binary)],check=True,timeout=10,
-            env=dict(os.environ,ASAN_OPTIONS='abort_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1'))
+        path = Path(directory) / 'test.cc'
+        binary = path.with_suffix('')
+        path.write_text(code)
+        subprocess.run([
+            'c++', '-std=c++20', '-O1', '-g', '-Wall', '-Wextra', '-Werror',
+            '-fsanitize=address,undefined', '-fno-pie', '-no-pie',
+            '-I' + str(EMBEDDER), str(path), '-o', str(binary),
+        ], check=True, timeout=60)
+        result = subprocess.run(
+            [str(binary)] + ([case] if case else []),
+            check=False, capture_output=True, text=True, timeout=15,
+            preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_CORE, (0, 0)),
+            env=dict(os.environ, ASAN_OPTIONS='abort_on_error=1:detect_leaks=1',
+                     UBSAN_OPTIONS='halt_on_error=1'),
+        )
+        if expect_failure:
+            if result.returncode == 0 or 'Assertion' not in result.stderr:
+                raise AssertionError('Negative control did not fail an assertion: ' + result.stderr)
+        elif result.returncode:
+            raise AssertionError(result.stdout + result.stderr)
+        return result
 
 
 class CaptureSubscriptions(unittest.TestCase):
     def test_actual_grant_revocation_controller_policy_and_observer_reentry(self):
-        run_fixture((ROOT/'chromium/embedder/pen_capture_permissions.cc').read_text())
+        run_fixture((EMBEDDER / 'pen_capture_permissions.cc').read_text())
 
 
 if __name__=='__main__':unittest.main()

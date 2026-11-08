@@ -19,6 +19,8 @@ static unsigned capacity_calls,created,destroyed,native_calls,copies;
 static bool load_ok=true,create_ok=true;
 static uint32_t output_size=sizeof(PenEncodeOutput),output_keyframe=1;
 static PenEncodeStatus native_status=PEN_ENCODE_OK;
+static PenEncodeConfig requested_rates{};
+static PenEncodeStatus rate_status=PEN_ENCODE_OK;
 namespace base {
 struct FilePath {};
 using std::span;
@@ -87,7 +89,9 @@ struct Library {
     std::fill_n(static_cast<uint8_t*>(output),std::min(capacity,reported_bytes),0x42);
     *result={output_size,reported_bytes,input->pts_us,output_keyframe};return native_status;
   }
-  static PenEncodeStatus Rates(PenMppEncoder*,uint32_t,uint32_t,uint32_t) {return PEN_ENCODE_OK;}
+  static PenEncodeStatus Rates(PenMppEncoder*,const PenEncodeConfig* next) {
+    requested_rates=*next;return rate_status;
+  }
   static const char* Error(PenMppEncoder*) {return "native-failure";}
   decltype(&Create) create=Create;
   decltype(&Capacity) capacity=Capacity;
@@ -137,6 +141,19 @@ int main(int argc,char** argv) {
       assert(capacity_calls==1 && worker.encoded_.empty() && !worker.encoder_);
       assert(created==1 && destroyed==1 && !native_calls && !copies);
     }
+  } else if(which=="rates") {
+    media::PenMppVideoEncoder::Worker worker({},std::make_shared<media::PenMppVideoEncoder::Gate>());
+    auto initial=config();initial.framerate=15;initial.level=22;
+    assert(worker.Initialize(initial).error.empty());
+    auto next=initial;next.bitrate=500000;next.peak_bitrate=600000;
+    next.framerate=30;next.gop=60;next.level=30;
+    assert(worker.Rates(next));
+    assert(requested_rates.level==30 && requested_rates.framerate==30 && requested_rates.gop==60);
+    assert(worker.config_.level==30 && worker.config_.framerate==30 && worker.config_.gop==60 &&
+        worker.config_.bitrate==500000 && worker.config_.peak_bitrate==600000);
+    next.level=31;next.framerate=45;rate_status=PEN_ENCODE_FAILED;
+    assert(!worker.Rates(next));
+    assert(worker.config_.level==30 && worker.config_.framerate==30);
   } else if(which=="output") {
     for(unsigned fault=0;fault<7;++fault) {
       reset();

@@ -216,7 +216,7 @@ class FaultArchiveTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.archive=Path(os.environ.get('PEN_DIAGNOSTIC_BROWSER_AMR',
-            '/srv/wpe-build/chromium-pen/packages/miniapp-gpu-retired-off-20261030-a/8001779591038450.1_0_0.amr'))
+            '/srv/chromium-build/chromium-pen/packages/miniapp-gpu-retired-off-20261030-a/8001779591038450.1_0_0.amr'))
         if not cls.archive.exists() and 'PEN_DIAGNOSTIC_BROWSER_AMR' not in os.environ:
             raise unittest.SkipTest('Sealed diagnostic AMR not present; no hardware acceptance inferred')
         cls.receipt=json.loads((cls.archive.parent/'package-receipt.json').read_text())
@@ -266,11 +266,11 @@ class FaultArchiveTests(unittest.TestCase):
                     self.fail('Unsealed bytes entered historical context')
             self.assertEqual(inputs.PROJECT,live)
 
-    def test_metadata_cannot_promote_normal_unbounded_or_user_data_import(self):
+    def test_metadata_cannot_promote_normal_or_unbounded_packages(self):
         # A stale live CPP must not make weakened receipt gates look correct.
         with historical_owner_context(*self.owner_bytes()):
             for key,value in (('diagnostic_gpu',False),('gpu_kernel_policy','stock-owned-development-v1'),
-                              ('gpu_mode','off'),('import_wpe_data',True),('diagnostic_timeout_seconds',True),
+                              ('gpu_mode','off'),('diagnostic_timeout_seconds',True),
                               ('capture_policy','system-ask'),('archive_sha256','0'*64)):
                 with self.subTest(field=key),self.assertRaises(AssertionError):
                     admission.verify_archive(self.archive,dict(self.receipt,**{key:value}))

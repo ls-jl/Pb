@@ -15,7 +15,7 @@ PIN = 'bad2d7da013177e1ef19675ea123f26e0041db3a'
 GL = 'src/libANGLE/renderer/gl/'
 UTILS = 'src/libANGLE/renderer/renderer_utils.'
 SOURCE = Path(os.environ.get('ANGLE_SOURCE_ROOT',
-    '/srv/wpe-build/research/chromium/chromium-150/third_party/angle'))
+    '/srv/chromium-build/research/chromium/chromium-150/third_party/angle'))
 
 
 def run(*args, cwd=None):
@@ -57,7 +57,7 @@ class LegacyMaliBarrierTests(unittest.TestCase):
         paths = run('git', '-C', str(SOURCE), 'ls-tree', '-r', '--name-only', PIN,
                     'include/platform', 'util/autogen').splitlines()
         paths += [GL + name for name in ('ContextGL.cpp', 'ContextGL.h',
-                                        'renderergl_utils.cpp', 'renderergl_utils.h')]
+                                        'renderergl_utils.cpp', 'renderergl_utils.h', 'gl_backend.gni')]
         paths += [UTILS + 'cpp', UTILS + 'h']
         cls.original = {}
         for name in paths:
@@ -89,7 +89,7 @@ class LegacyMaliBarrierTests(unittest.TestCase):
         run(sys.executable, '-B', '-c',
             'import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); '
             'from source_patches import verify_repository; '
-            'assert len(verify_repository(Path(sys.argv[2]), Path(sys.argv[3]))) == 1',
+            'assert len(verify_repository(Path(sys.argv[2]), Path(sys.argv[3]))) == 2',
             str(PROJECT), str(self.tree), str(self.series))
         self.assertEqual(index.read_bytes(), before)
 
@@ -103,15 +103,29 @@ class LegacyMaliBarrierTests(unittest.TestCase):
         self.assertIn('WebglDrawMemoryBarrier', (self.tree / 'util/autogen/angle_features_autogen.h').read_text())
 
     def test_only_draw_barrier_and_policy_change_existing_semantics(self):
-        helper = definition(self.cpp, 'void ContextGL::applyWebGLDrawMemoryBarrier(')
-        restored = self.cpp.replace(helper + '\n\n', '').replace(
+        # Strip only the exact diagnostic wrappers, then compare every byte of
+        # the original draw implementation; native arguments/errors stay intact.
+        cpp = self.cpp.replace(
+            '\n    PenWebGLSyncTiming::DrawScope syncTiming(mPenWebGLSyncTiming,\n'
+            '        context->isWebGL() && getFeaturesGL().penWebglSyncTiming.enabled);', '')
+        self.assertEqual(self.cpp.count('PenWebGLSyncTiming::DrawScope syncTiming('), 12)
+        self.assertEqual(self.cpp.count('mPenWebGLSyncTiming.draw('), 19)
+        cpp = re.sub(r'mPenWebGLSyncTiming\.(?:draw|barrier)\(\[&\]\(\) \{(.*?); \}\)',
+                     lambda match: match[1].strip(), cpp, flags=re.S)
+        # Original macro argument indentation is insignificant to instrumentation,
+        # but all remaining tokens are checked below against the pinned version.
+        helper = definition(cpp, 'void ContextGL::applyWebGLDrawMemoryBarrier(')
+        restored = cpp.replace(helper + '\n\n', '').replace(
             '        applyWebGLDrawMemoryBarrier(context);\n', '').replace(
             '    applyWebGLDrawMemoryBarrier(context);\n', '')
-        self.assertEqual(restored, self.original[GL + 'ContextGL.cpp'])
+        self.assertEqual(re.sub(r'\s+', '', restored),
+                         re.sub(r'\s+', '', self.original[GL + 'ContextGL.cpp']))
         # Every native call site is executed by the compiled tests below, including both branches.
         self.assertEqual(self.cpp.count('applyWebGLDrawMemoryBarrier(context);'), 19)
         header = (self.tree / (GL + 'ContextGL.h')).read_text()
         self.assertEqual(header.replace(
+            '#include "libANGLE/renderer/gl/PenWebGLSyncTiming.h"\n', '').replace(
+            '\n    PenWebGLSyncTiming mPenWebGLSyncTiming;\n', '').replace(
             '    void applyWebGLDrawMemoryBarrier(const gl::Context *context);\n\n', ''),
             self.original[GL + 'ContextGL.h'])
         helper = definition(self.policy, 'bool ShouldEnableWebGLDrawMemoryBarrier(')
@@ -163,7 +177,7 @@ class LegacyMaliBarrierTests(unittest.TestCase):
         binary = cc.with_suffix('')
         command = shlex.split(os.environ.get('CXX', 'c++'))
         command += ['-std=c++17', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter',
-                    '-I', str(self.tree / 'include'), str(cc), '-o', str(binary)]
+                    '-I', str(self.tree / 'include'), '-I', str(self.tree / 'src'), str(cc), '-o', str(binary)]
         if debug:
             command += ['-DANGLE_ENABLE_ASSERTS', '-DANGLE_STATE_VALIDATION_ENABLED']
         run(*command)
@@ -174,6 +188,14 @@ class LegacyMaliBarrierTests(unittest.TestCase):
 
     def test_compiled_debug_policy_helper_and_error_paths(self):
         self.compile_and_run(True)
+
+    def test_actual_timing_disabled_periodic_failure_and_context_lifetime(self):
+        cc = self.tree / 'timing.cc'
+        cc.write_text(TIMING_HARNESS)
+        binary = self.tree / 'timing'
+        run(*shlex.split(os.environ.get('CXX', 'c++')), '-std=c++17', '-Wall', '-Wextra', '-Werror',
+            '-I', str(self.tree / 'src'), str(cc), '-o', str(binary))
+        self.assertIn('timing matrix passed', run(str(binary)))
 
 
 HARNESS = r'''
@@ -187,6 +209,7 @@ HARNESS = r'''
 #include <type_traits>
 #include <vector>
 #include "platform/autogen/FeaturesGL_autogen.h"
+#include "libANGLE/renderer/gl/PenWebGLSyncTiming.h"
 using GLenum = unsigned int; using GLbitfield = unsigned int; using GLuint = unsigned int;
 using GLint = int; using GLsizei = int; using GLubyte = unsigned char; using GLvoid = void;
 constexpr GLenum GL_VENDOR = 1, GL_RENDERER = 2, GL_VERSION = 3;
@@ -284,6 +307,7 @@ angle::Result CheckError(const gl::Context *, const char *, const char *, const 
 '''
 
 CONTEXT_STUB = r'''
+    PenWebGLSyncTiming mPenWebGLSyncTiming;
     Renderer *mRenderer; FunctionsGL *functions; gl::State &mState;
     ContextGL(Renderer *r, FunctionsGL *f, gl::Context &c): mRenderer(r), functions(f), mState(c.state) {}
     const FunctionsGL *getFunctions() const { return functions; }
@@ -356,9 +380,11 @@ int main() {
     auto mode = gl::PrimitiveMode::Triangles; auto type = gl::DrawElementsType::UnsignedShort;
     const void *index = reinterpret_cast<const void *>(0x80);
     gl::DrawArraysIndirectCommand ai[3]{}; gl::DrawElementsIndirectCommand ei[3]{};
+    for (bool timed : {false, true})
     for (bool enabled : {false, true}) for (bool webgl : {false, true})
     for (bool multiview : {false, true}) for (bool nativeBase : {false, true}) {
         renderer.features.webglDrawMemoryBarrier.enabled = enabled; c.webgl = webgl;
+        renderer.features.penWebglSyncTiming.enabled = timed;
         c.state.program.multiview = multiview;
         f.drawArraysInstancedBaseInstance.available = nativeBase;
         f.drawElementsInstancedBaseVertexBaseInstance.available = nativeBase;
@@ -455,6 +481,65 @@ int main() {
 }
 '''
 
+
+TIMING_HARNESS = r'''
+#include "libANGLE/renderer/gl/PenWebGLSyncTiming.h"
+#include <cassert>
+#include <iostream>
+#include <vector>
+using T = rx::PenWebGLSyncTiming;
+uint64_t clockNow = 100, reads = 0;
+std::vector<T::Snapshot> reports;
+uint64_t Clock() { ++reads; return clockNow; }
+void Report(const T::Snapshot &s) { reports.push_back(s); }
+int main() {
+  int draws = 0, barriers = 0;
+  {
+    T disabled(Clock, Report);
+    { T::DrawScope scope(disabled, false);
+      disabled.draw([&]{++draws;}); disabled.barrier([&]{++barriers;}); }
+  }
+  assert(draws == 1 && barriers == 1 && reads == 0 && reports.empty());
+  {
+    T timing(Clock, Report);
+    { T::DrawScope scope(timing, true);
+      clockNow = 120; timing.draw([&]{clockNow += 30;});
+      clockNow = 170; timing.barrier([&]{clockNow += 40;}); }
+    assert(reports.empty());
+    timing.flush();
+    assert(reports.size() == 1 && reports[0].context && reports[0].draws == 1);
+    assert(reports[0].prepare.calls == 1 && reports[0].prepare.total == 20);
+    assert(reports[0].native.calls == 1 && reports[0].native.total == 30);
+    assert(reports[0].barrier.calls == 1 && reports[0].barrier.total == 40);
+    auto id = reports[0].context;
+    auto oldReads = reads;
+    { T::DrawScope scope(timing, false); timing.draw([]{}); }
+    assert(reads == oldReads);
+    // Setup/native failure: the actual scope destructor runs on early return.
+    auto fail = [&]{ T::DrawScope scope(timing, true); clockNow += 9; return; };
+    fail();timing.flush();
+    assert(reports.size() == 2 && reports.back().context == id);
+    assert(reports.back().prepare.total == 9 && reports.back().native.calls == 0);
+    // Long intervals report once, not once per call. No empty destructor report.
+    { T::DrawScope scope(timing, true); clockNow += 2000000000ULL; timing.draw([]{}); }
+    assert(reports.size() == 3);
+  }
+  assert(reports.size() == 3);
+  {
+    T another(Clock, Report);
+    { T::DrawScope scope(another, true); another.draw([]{}); }
+  }
+  assert(reports.size() == 4 && reports[3].context != reports[0].context);
+  {
+    T rollback(Clock, Report);
+    { T::DrawScope scope(rollback, true);
+      rollback.draw([]{clockNow -= 20;}); }
+  }
+  assert(reports.size() == 5 && reports.back().clockErrors);
+  assert(reports.back().native.total == 0);
+  std::cout << "timing matrix passed\n";
+}
+'''
 
 if __name__ == '__main__':
     unittest.main()

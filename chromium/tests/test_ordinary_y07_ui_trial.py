@@ -14,6 +14,8 @@ import ordinary_y07_ui_trial as trial
 from capture_trial_profile import capture_trial_profile
 from remote_shell_fixture import legacy_transport
 from test_ordinary_package_trial import write_preflight_archive
+from launch_archive_fixture import update_launch_fixture, snapshot_project
+import package_launch
 
 
 class Y07PreflightTests(unittest.TestCase):
@@ -31,7 +33,8 @@ class Y07PreflightTests(unittest.TestCase):
                 archive.assert_not_called();device.assert_not_called()
 
     def test_long_ime_reference_is_checked_before_device_access(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(package_launch, 'PROJECT', snapshot_project(Path(directory)/'project')):
             root=Path(directory);archive=write_preflight_archive(root,gpu=True)
             argv=['trial','--serial','7G12000010905426','--archive',str(archive),'--output',str(root/'output'),
                 '--gpu-actions','--ime-long-text-actions','--fixture-directory',str(root),
@@ -125,8 +128,10 @@ class Y07PreflightTests(unittest.TestCase):
             self.assertIn(' tap '+str(point[0])+' '+str(point[1])+';',commands[-1])
 
     def test_uncertain_capture_install_stops_fixture_and_checks_source_owners(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(package_launch, 'PROJECT', snapshot_project(Path(directory)/'project')):
             root=Path(directory);commands=[];events=[]
+            archive=write_preflight_archive(root,gpu=True)
             (root/'capture-frame.html').write_text('owned fixture')
             @legacy_transport
             def device(command,**kwargs):
@@ -155,7 +160,7 @@ class Y07PreflightTests(unittest.TestCase):
                 if text.startswith('cat /sys/kernel/debug/dri/0/clients'):return 'command pid dev master a uid magic\n miniapp 42 0 y y 0 0'
                 if text.startswith('cat /sys/kernel/debug/dri/0/state'):return 'plane[75]: Esmart1\n\tcrtc=(null)\n\tfb=0'
                 if text.startswith('mkdir -m 700 /userdisk/pen-ordinary-y07-'):return ''
-                if text.startswith('sha256sum /userdisk/pen-ordinary-y07-'):return 'a'*64+'  test.amr'
+                if text.startswith('sha256sum /userdisk/pen-ordinary-y07-'):return receipt['archive_sha256']+'  test.amr'
                 if text.startswith('miniapp_cli install '):raise subprocess.TimeoutExpired(command,kwargs['timeout'])
                 if text in ('miniapp_cli start 8080222437664451 index','miniapp_cli uninstall 8001779591038450'):return '{"ret": 0}'
                 if text.startswith('rm -rf /userdisk/pen-ordinary-y07-'):return ''
@@ -168,10 +173,10 @@ class Y07PreflightTests(unittest.TestCase):
             fixture=SimpleNamespace(start=lambda:dict(pid='77',birth='88'),close=lambda:events.append('fixture-close'))
             metadata=dict(capture_policy='system-ask',embedder_inputs={'pen_browser/pen_web_dialog_state.h':
                 hashlib.sha256((trial.PROJECT/'chromium/embedder/pen_web_dialog_state.h').read_bytes()).hexdigest()})
-            argv=['trial','--serial','7G12000010905426','--archive',str(root/'test.amr'),'--output',str(root/'out'),
+            receipt,metadata=update_launch_fixture(archive,runtime_changes=metadata)
+            argv=['trial','--serial','7G12000010905426','--archive',str(archive),'--output',str(root/'out'),
                 '--capture-frame-actions','--gpu-actions','--fixture-directory',str(root),'--browser-mode','rotate90']
             with patch.object(sys,'argv',argv),patch.dict(sys.modules,{'PIL':SimpleNamespace(Image=SimpleNamespace(__name__='PIL.Image'))}),\
-                    patch.object(trial,'verify_ordinary_archive',return_value=({'archive_sha256':'a'*64},metadata)),\
                     patch.object(trial.subprocess,'check_output',side_effect=device),patch.object(trial.subprocess,'run',side_effect=build),\
                     patch('native_capture_audio_checks.owned_mic_route',return_value=owner('mic')),\
                     patch('native_capture_camera_checks.owned_camera_format',return_value=owner('camera')),\

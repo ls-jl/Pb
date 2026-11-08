@@ -9,6 +9,9 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
+from test_ordinary_package_trial import write_preflight_archive
+from launch_archive_fixture import update_launch_fixture, synthetic_mpp_receipts, snapshot_project
+import package_launch
 from unittest.mock import patch
 
 import ordinary_capture_send_checks as checks
@@ -49,13 +52,15 @@ class Y07SendTests(unittest.TestCase):
 
     def test_actual_library_guard_requires_native_encoder_and_scoped_mali(self):
         root='/owned/runtime'
-        native=[root+'/lib/libpen_mpp_encoder.so.1',root+'/lib/librockchip_mpp.so.1']
+        native=[root+'/lib/libpen_mpp_encoder.so.2',root+'/lib/librockchip_mpp.so.1']
         self.assertTrue(checks.validate_capture_send_libraries(native,root,False))
         self.assertTrue(checks.validate_capture_send_libraries(native+[root+'/gpu/mali/lib/libmali.so.1'],root,True))
         self.assertFalse(checks.validate_capture_send_libraries(native[:1],root,False))
         for libraries,gpu in ((native,True),(native+['/usr/lib/libmali.so'],True),
                 (native+[root+'/gpu/mali/lib/libmali.so.1'],False),
-                (native+[root+'/lib/libv4l-rkmpp.so'],False)):
+                (native+[root+'/lib/libv4l-rkmpp.so'],False),
+                (native+[root+'/lib/libpen_mpp_encoder.so.1'],False),
+                ([name.replace('encoder.so.2','encoder.so.1') for name in native],False)):
             with self.subTest(libraries=libraries,gpu=gpu),self.assertRaises(AssertionError):
                 checks.validate_capture_send_libraries(libraries,root,gpu)
 
@@ -73,20 +78,22 @@ class Y07SendTests(unittest.TestCase):
                 archive.assert_not_called();device.assert_not_called()
 
     def test_packaged_encoder_is_checked_before_adb_or_host_receiver_start(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(package_launch, 'PROJECT', snapshot_project(Path(directory)/'project')):
             root=Path(directory);(root/'remote-rtc-seat.html').write_text('fixture')
+            archive=write_preflight_archive(root,gpu=True)
             (root/'chrome').write_bytes(b'host fixture')
             metadata=dict(capture_policy='system-ask',gpu_kernel_policy='existing-device-only',
                 embedder_inputs={'pen_browser/pen_web_dialog_state.h':hashlib.sha256(
                     (trial.PROJECT/'chromium/embedder/pen_web_dialog_state.h').read_bytes()).hexdigest()},
-                mpp_encoder_inputs={'inputs':{'kind':'native-production-mpp-encoder'}})
-            argv=['trial','--serial','7G12000010905426','--archive','not-read','--output','not-created',
+                mpp_encoder_inputs=synthetic_mpp_receipts(trial.PROJECT)[1])
+            argv=['trial','--serial','7G12000010905426','--archive',str(archive),'--output',str(root/'not-created'),
                 '--capture-send-actions','--gpu-actions','--remote-media-host',str(root/'chrome'),
                 '--fixture-directory',str(root)]
             for mode,enabled in ((mode,enabled) for mode in ('native','rotate90','rotate180','rotate270') for enabled in (True,False)):
+                update_launch_fixture(archive,{'mpp_encoder':enabled},metadata)
                 with self.subTest(mode=mode,enabled=enabled),patch.object(sys,'argv',argv+['--browser-mode',mode]),\
                         patch.dict(sys.modules,{'PIL':SimpleNamespace(Image=SimpleNamespace(__name__='PIL.Image'))}),\
-                        patch.object(trial,'verify_ordinary_archive',return_value=({'mpp_encoder':enabled},metadata)),\
                         patch.object(trial.subprocess,'check_output',side_effect=RuntimeError('first device boundary')) as device:
                     with self.assertRaisesRegex(RuntimeError if enabled else AssertionError,
                             'first device boundary' if enabled else 'packaged native encoder'):trial.main()
@@ -164,7 +171,7 @@ class Y07SendTests(unittest.TestCase):
             if phase[0]>=2:value+='Pen capture permission result granted=1 mask=3\nPen capture started id=1\nPenMppVideoEncoder ready codec=H264\nPenMppVideoEncoder output frames=121\n'
             if phase[0]==3:value+='Pen capture revoked removed=1 stops=1\n'
             return value
-        libraries=[runtime+'/lib/libpen_mpp_encoder.so.1',runtime+'/lib/librockchip_mpp.so.1',runtime+'/gpu/mali/lib/libmali.so.1']
+        libraries=[runtime+'/lib/libpen_mpp_encoder.so.2',runtime+'/lib/librockchip_mpp.so.1',runtime+'/gpu/mali/lib/libmali.so.1']
         def shell(command):
             commands.append(command)
             if command.startswith('sqlite3 '):return 'PENSEND1:'+json.dumps(state())

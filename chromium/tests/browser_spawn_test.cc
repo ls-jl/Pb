@@ -17,7 +17,7 @@ int main(int argc, char** argv)
     const std::string runtime(argv[1]), workdir = runtime + "/var";
     std::string session, error;
     assert(newSessionId(session) && session.size() == 32);
-    assert(keyboardResponseSessionMatches(workdir,""));  // Legacy WPE.
+    assert(!keyboardResponseSessionMatches(workdir,""));  // No sessionless replies before launch.
     assert(!keyboardResponseSessionMatches(workdir,session));
     assert(writeSessionValue(workdir, "browser-session", session));
     assert(readSessionValue(workdir, "browser-session") == session);

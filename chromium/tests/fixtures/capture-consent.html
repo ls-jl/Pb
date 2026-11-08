@@ -10,7 +10,8 @@ iframe {position:absolute;left:20px;top:72px;width:500px;height:130px;border:0}
 </style>
 <button id="audio">Microphone</button><button id="video">Camera</button>
 <script>
-const child=new URLSearchParams(location.search).get('child')==='1';
+const params=new URLSearchParams(location.search);
+const child=params.get('child')==='1';
 const state={ready:false,secure:isSecureContext,origin:location.origin,requests:[],child:null};
 const parentOrigin='http://127.0.0.1:49153';
 let frame=null;
@@ -45,6 +46,7 @@ if(!child){
   });
   frame.src='http://localhost:49153/capture-consent.html?child=1';document.body.append(frame);
   window.removeCaptureConsentFrame=()=>{if(!frame?.isConnected)return false;frame.remove();return true;};
-  request('audio',null).then(()=>{state.ready=true;});
+  state.ready=true;
+  if(!params.has('manual'))request('audio',null);
 }else{state.ready=true;publish();}
 </script>

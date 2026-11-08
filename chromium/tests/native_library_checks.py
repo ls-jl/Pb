@@ -140,26 +140,26 @@ def run_library_checks(endpoint, round_number, url, shell, inject, work, evidenc
         tap(920,22)
         checks.append({'history_and_bookmark_delete':True,'native_bookmark_open_and_toggle':True,
                        'clear_history_confirmed_and_cancelled':True,'bookmarks_retained':6})
-        for expected in range(2,9):
+        for expected in range(2,13):
             tap(760,22);tap(840,22);page('home')
             wait(lambda:len(tabs())==expected,'New logical tab not saved')
         time.sleep(.4)
-        tap(760,22);tap(840,22)
-        assert len(tabs())==8,'Disabled ninth-tab action changed the session'
-        one_contents();capture('tabs-eight')
+        tap(760,22)
+        assert len(tabs())==12,'More than eight logical tabs did not persist'
+        one_contents();capture('tabs-twelve')
         tap(760,22)
         evidence['library_session_expected']=tabs()
-        checks.append({'eight_tabs':True,'ninth_rejected':True,'one_webcontents':True})
+        checks.append({'twelve_tabs':True,'beyond_eight_created':True,'one_webcontents':True})
     else:
-        assert tabs()==evidence['library_session_expected'],'Home re-entry changed restored eight-tab metadata'
+        assert tabs()==evidence['library_session_expected'],'Home re-entry changed restored tab metadata'
         tap(760,22);scroll(False)
         before=read();active=[row for row in tabs() if row.endswith('|1')][0].split('|')[0]
         tap(936,80)
-        wait(lambda:len(tabs())==7,'Inactive tab close failed')
+        wait(lambda:len(tabs())==11,'Inactive tab close failed')
         assert [row for row in tabs() if row.endswith('|1')][0].split('|')[0]==active,'Closing inactive tab changed active tab'
         assert read()['loadedAt']==before['loadedAt'],'Closing inactive tab replaced the active WebContents'
         scroll(True)
-        for size in range(7,0,-1):
+        for size in range(11,0,-1):
             offset=max(0,size*64+8-222)
             y=44+8+(size-1)*64-offset+28
             previous=[row.split('|')[0] for row in tabs()]
@@ -168,5 +168,5 @@ def run_library_checks(endpoint, round_number, url, shell, inject, work, evidenc
             if size==1:
                 wait(lambda:tabs()[0].split('|')[0] not in previous,'Last-tab close did not create a new logical home tab')
         page('home');one_contents();tap(760,22)
-        checks.append({'eight_tabs_restored':True,'inactive_close_preserved_page':True,
+        checks.append({'twelve_tabs_restored':True,'inactive_close_preserved_page':True,
                        'active_neighbor_close':True,'last_close_created_home':True,'one_webcontents':True})

@@ -30,11 +30,11 @@ from diagnostic_gpu_history_fixture import (
 import project_history_fixtures as history
 
 OWNER = Path(os.environ.get('PEN_DIAGNOSTIC_OWNER_BUILD',
-    '/srv/wpe-build/chromium-pen/native-gpu-owner/owner-kv4x6hfg'))
+    '/srv/chromium-build/chromium-pen/native-gpu-owner/owner-kv4x6hfg'))
 # Archived/default caches are optional. Qualification supplies a current,
 # explicit normal cohort and must fail, not silently skip, if it is missing.
 NORMAL = Path(os.environ.get('PEN_NORMAL_GPU_RUNTIME',
-    '/srv/wpe-build/chromium-pen/runtimes/pen-m150-e6fc82ad5800-65ee210818501637'))
+    '/srv/chromium-build/chromium-pen/runtimes/pen-m150-e6fc82ad5800-65ee210818501637'))
 OWNER_RECEIPT = 'share/licenses/pen-gpu-kernel/OWNER-BUILD.json'
 REJECT = (AssertionError, FileNotFoundError, ValueError)
 

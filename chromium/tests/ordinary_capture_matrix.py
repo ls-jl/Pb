@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 import subprocess
 import sys
-from ordinary_package_trial import verify_ordinary_archive
+from ordinary_package_trial import verify_ordinary_launch_archive as verify_ordinary_archive
 from miniapp_rotation_trial import EXPECTED,rotation_profile
 
 Y07_EXPECTED=rotation_profile('y07',dict(width=568,height=1210,direction=180,

@@ -11,6 +11,14 @@ namespace base { template<class T> using WeakPtr = T*; }
 struct NullLog { template<class T> NullLog& operator<<(const T&) { return *this; } };
 #define LOG(unused) NullLog()
 namespace pen {
+struct ExtensionBoundary {
+  unsigned resumes=0;
+  void SetSuspended(bool suspended) { assert(!suspended); ++resumes; }
+};
+struct BrowserContext {
+  ExtensionBoundary extension;
+  ExtensionBoundary* extensions() { return &extension; }
+};
 struct Window {
   struct Profile { int64_t id=1;Preferences settings; };
   struct State { Preferences global;Profile profile; } state_;
@@ -21,6 +29,8 @@ struct Window {
   std::string edit_kind_,status_="current editor";
   unsigned themes=0,policies=0,pages=0,reloads=0,reveals=0,rebuilds=0,backs=0,toolbars=0;
   PreferenceEffects deferred_preference_effects_;
+  struct { BrowserContext value; BrowserContext* get() { return &value; } } context_;
+  struct Factory { Window* owner; Window* GetWeakPtr() { return owner; } } weak_factory_{this};
   std::string Text(const char* value) { return value; }
   void ApplyTheme() { ++themes; }
   void PublishGesturePolicy() { ++policies; }
@@ -51,6 +61,7 @@ int main() {
     }
     assert(window.state_.profile.settings["javascript_enabled"]=="0");
     window.CancelRestart();assert(window.pages==1&&window.reloads==1&&window.pending_restart_==0);
+    assert(window.context_.value.extension.resumes==1);
     const auto count=window.rebuilds;window.CancelRestart();assert(window.pages==1&&window.rebuilds==count);
   }
   unsigned cases=0;

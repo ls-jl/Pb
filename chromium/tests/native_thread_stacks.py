@@ -42,15 +42,21 @@ def image_bounds(value,executable,segment):
     return bias,begin,end
 
 
-def validate_samples(value,pid,birth,begin,end,library_bounds=None):
+def validate_samples(value,pid,birth,begin,end,library_bounds=None,process_type='renderer',link_register=False):
+    assert process_type in ('renderer','gpu-process'),'Unsupported explicitly selected process role'
+    assert type(link_register) is bool and (not link_register or process_type=='gpu-process')
     fields={'version','complete','pid','birth','period_ms','code_begin','code_end','samples'}
+    if process_type=='gpu-process':
+        fields.add('process_type')
+        assert value.get('process_type')==process_type,'GPU sample role mismatch'
     if library_bounds:
         low,high=library_bounds
         assert 4096<=low<high and high-low<=64*1024*1024 and not (low<end and begin<high)
         fields|={'library_begin','library_end'}
         assert (value['library_begin'],value['library_end'])==(str(low),str(high))
     assert set(value)==fields
-    assert type(value['version']) is int and value['version']==(2 if library_bounds else 1) and value['complete'] is True
+    expected_version=(2 if library_bounds else 1)+(2 if process_type=='gpu-process' else 0)+(2 if link_register else 0)
+    assert type(value['version']) is int and value['version']==expected_version and value['complete'] is True
     assert type(value['pid']) is int and value['pid']==int(pid) and value['birth']==str(birth)
     assert type(value['period_ms']) is int and value['period_ms']==50
     assert value['code_begin']==str(begin) and value['code_end']==str(end)
@@ -59,6 +65,7 @@ def validate_samples(value,pid,birth,begin,end,library_bounds=None):
     for sample in samples:
         fields={'began_ns','stopped_ns','finished_ns','pre_state','unwind','foreign','pcs'}
         if library_bounds:fields.add('library_current_pc')
+        if link_register:fields.add('code_link_pc')
         assert set(sample)==fields
         assert all(type(sample[k]) is int and sample[k]>0 for k in ('began_ns','stopped_ns','finished_ns'))
         assert previous<sample['began_ns']<=sample['stopped_ns']<=sample['finished_ns'];previous=sample['finished_ns']
@@ -76,6 +83,10 @@ def validate_samples(value,pid,birth,begin,end,library_bounds=None):
             pc=sample['library_current_pc']
             assert isinstance(pc,str) and re.fullmatch('[0-9a-f]{16}',pc) and low<=int(pc,16)<high
             assert sample['foreign']>=1 and not any(f['depth']==0 for f in sample['pcs'])
+        if link_register and sample['code_link_pc'] is not None:
+            pc=sample['code_link_pc']
+            assert isinstance(pc,str) and re.fullmatch('[0-9a-f]{16}',pc)
+            assert begin+4<=int(pc,16)<end and int(pc,16)%4==0
     assert 7000000000<samples[-1]['began_ns']-samples[0]['began_ns']<10000000000
     return samples
 
@@ -83,7 +94,7 @@ def validate_samples(value,pid,birth,begin,end,library_bounds=None):
 def build_probe(project,output):
     source=Path(project)/'tools/diagnostics/pen_thread_stacks.c';binary=Path(output)/'thread-stacks'
     assert not binary.exists() and not binary.is_symlink();before=digest(source)
-    command=['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/wpe-build/sdk/debian12-arm64',
+    command=['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/chromium-build/sdk/debian12-arm64',
         '-fuse-ld=lld-18','-std=c11','-O2','-Wall','-Wextra','-Werror',str(source),'-o',str(binary)]
     subprocess.run(command,check=True,timeout=60)
     subprocess.run(['node',str(Path(project)/'scripts/verify_elf_abi.mjs'),str(binary)],check=True,timeout=30)

@@ -1,6 +1,7 @@
 // Actual context filesystem prologue/factory and key helper. Base filesystem,
 // entropy and the constructed network/crypto context are explicit boundaries.
 #include "pen_cookie_key.h"
+#include "pen_guest_directory.h"
 #include <cassert>
 #include <cstdio>
 #include <filesystem>
@@ -30,6 +31,7 @@ struct BrowserContext {
   BrowserContext(base::FilePath p,bool guest,Preferences preferences,const CookieKey& key)
       :path_(std::move(p)),guest_(guest),preferences_(preferences),key_(key){}
   base::FilePath path_;bool guest_;Preferences preferences_;CookieKey key_{};
+  std::unique_ptr<GuestDirectory> guest_directory_;
 };
 PRODUCTION_STORAGE_ENTRY
 }
@@ -67,9 +69,16 @@ int main(int argc,char** argv){
   const auto guest=root/"absent-guest"/"site-data";
   context=pen::BrowserContext::Create(base::FilePath(guest),true,0);
   assert(context&&context->guest_&&!fs::exists(guest.parent_path()));
+  assert(context->guest_directory_ && context->path_.value()==context->guest_directory_->path());
+  const auto previous_guest=context->path_.value();
+  assert(stat(previous_guest.c_str(),&info)==0 && (info.st_mode&0777)==0700);
+  assert(!pen::GuestDirectory::CreateIn("/proc"));
   expected.fill(91);assert(context->key_==expected);
   base::entropy=92;
   context=pen::BrowserContext::Create(base::FilePath(guest),true,0);
   expected.fill(92);assert(context&&context->key_==expected&&!fs::exists(guest.parent_path()));
+  assert(context->path_.value()!=previous_guest && !fs::exists(previous_guest));
+  const auto final_guest=context->path_.value();
+  context.reset();assert(!fs::exists(final_guest));
   std::puts("Actual profile-storage factory/key: no symlink mutation, durable key, malformed/FIFO rejection and diskless Guest passed");
 }

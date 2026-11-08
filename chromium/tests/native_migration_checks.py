@@ -1,4 +1,4 @@
-"""Read-only metadata checks around the real integration app's first import.
+"""Read-only Chromium metadata checks around an own-store session restore.
 
 User names, titles and URLs stay in memory and are never emitted in receipts.
 """
@@ -31,17 +31,7 @@ def snapshot(database, shell):
     return result
 
 
-def source_hashes(database, shell):
-    result = {}
-    for suffix in ('', '-wal'):
-        path = shlex.quote(database + suffix)
-        raw = shell('if [ -f ' + path + ' ]; then sha256sum ' + path + '; else echo absent; fi').strip()
-        result[suffix or 'database'] = raw.split()[0]
-    assert result['database'] != 'absent', 'WPE source missing; this is not an import trial'
-    return result
-
-
-def run_migration_ui(endpoint, round_number, fixture_url, shell, inject, work, source, before, evidence, capture):
+def run_restored_session_ui(endpoint, round_number, fixture_url, shell, inject, work, before, evidence, capture):
     from cdp_client import Client, get_json
     deadline = time.monotonic() + 15
     ready = False
@@ -59,7 +49,7 @@ def run_migration_ui(endpoint, round_number, fixture_url, shell, inject, work, s
     assert ready, 'Explicit local fixture did not become the sole active page'
     assert shell('cat ' + shlex.quote(work + '/input-enabled')).strip() == '1', 'Host input permission did not return'
     command = shell("tr '\\000' '\\n' < /proc/$(pidof browser-supervisor)/cmdline")
-    assert fixture_url in command.splitlines(), 'Migration must use an explicit local startup URL'
+    assert fixture_url in command.splitlines(), 'Restore trial must use an explicit local startup URL'
     browser_args = None
     roles = []
     for pid in shell('pidof pen_browser').split():
@@ -68,16 +58,14 @@ def run_migration_ui(endpoint, round_number, fixture_url, shell, inject, work, s
         role = classify(' '.join(arguments), shell('readlink /proc/' + pid + '/exe').strip())
         roles.append({'pid': int(pid), 'role': role})
         if role == 'browser':
-            assert browser_args is None, 'Multiple browser processes during migration'
+            assert browser_args is None, 'Multiple browser processes during restore'
             browser_args = arguments
     assert browser_args and fixture_url in browser_args
-    imported = '--pen-import-wpe-db=' + source in browser_args
-    assert imported == (round_number == 0), 'First-use import handoff was missing or repeated'
     loaded = re.findall(r'Pen session loaded profile=(\d+) tabs=(\d+)', shell('cat ' + shlex.quote(work + '/chromium.log')))
     assert loaded, 'No native restored-session receipt'
     profile, count = map(int, loaded[-1])
     expected = [row for row in before['tabs'] if int(row[0]) == profile]
-    assert count == len(expected) and count > 1, 'Native session lost imported tabs'
+    assert count == len(expected) and count > 1, 'Native session lost restored tabs'
     x, y = raw_point(760, 22, 960, 266, 270, (113, 378, 0, 960))
     inject(f'tap {x} {y}')
     time.sleep(.3)
@@ -85,16 +73,16 @@ def run_migration_ui(endpoint, round_number, fixture_url, shell, inject, work, s
     assert positioned and int(positioned[-1][0]) == count, 'Actual Tabs menu did not contain restored rows'
     active = next(int(row[1]) for row in expected if row[-1] == '1')
     assert int(positioned[-1][1]) == active, 'Tabs menu selected the wrong restored logical ID'
-    capture('import-tabs-' + str(round_number))
+    capture('restored-tabs-' + str(round_number))
     inject(f'tap {x} {y}')
-    evidence.setdefault('migration_ui', []).append({'round': round_number, 'profile': profile,
+    evidence.setdefault('restored_session_ui', []).append({'round': round_number, 'profile': profile,
         'tabs': count, 'active_logical_id': active, 'explicit_local_page': True, 'actual_tabs_menu': True,
-        'import_argument_present': imported, 'process_roles': roles})
+        'process_roles': roles})
 
 
-def audit_import(before, after, fixture_url):
+def audit_restored_session(before, after, fixture_url):
     for name in ('profiles', 'settings', 'bookmarks'):
-        assert before[name] == after[name], 'Imported metadata changed unexpectedly: ' + name
+        assert before[name] == after[name], 'Restored metadata changed unexpectedly: ' + name
     session_key='session_profile_mode'.encode().hex().upper()
     new_meta=list(after['meta'])
     if not any(row[0]==session_key for row in before['meta']):
@@ -102,12 +90,12 @@ def audit_import(before, after, fixture_url):
         if additions:
             assert additions==[(session_key,'persistent'.encode().hex().upper())],'New normal session did not select persistent mode'
             new_meta=[row for row in new_meta if row[0]!=session_key]
-    assert before['meta']==new_meta,'Imported metadata changed unexpectedly: meta'
+    assert before['meta']==new_meta,'Restored metadata changed unexpectedly: meta'
     assert set(before['history']).issubset(after['history']), 'Original history rows lost or changed'
-    assert len(before['tabs']) == len(after['tabs']), 'Imported tab count changed'
+    assert len(before['tabs']) == len(after['tabs']), 'Restored tab count changed'
     old = {(row[0], row[1]): row for row in before['tabs']}
     new = {(row[0], row[1]): row for row in after['tabs']}
-    assert old.keys() == new.keys(), 'Imported logical tab IDs changed'
+    assert old.keys() == new.keys(), 'Restored logical tab IDs changed'
     active_profile = next(bytes.fromhex(row[1]).decode() for row in before['meta']
         if bytes.fromhex(row[0]).decode() == 'active_profile_id')
     for key, row in old.items():

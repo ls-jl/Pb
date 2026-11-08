@@ -9,9 +9,12 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
+from launch_archive_fixture import seal_launch_fixture
+from package_inputs import source_names
 
 import miniapp_rotation_trial as main
 import native_stock_capture as admission
@@ -67,7 +70,7 @@ def package(**changes):
     return dict(dict(appid='8001779591038450', gpu_mode='auto',
         distribution_variant='gpu-private', touch_trial=True, diagnostics=True,
         diagnostic_capture=True, capture_policy='system-ask',
-        diagnostic_timeout_seconds=600, import_wpe_data=False,
+        diagnostic_timeout_seconds=600,
         gpu_startup_override='', test_url=URL), **changes)
 
 
@@ -160,9 +163,8 @@ class CapturePackageTests(unittest.TestCase):
             with self.subTest(missing=name), self.assertRaises(AssertionError):
                 validate_package(incomplete, options())
 
-    def test_no_import_startup_override_fault_owner_or_browser_pm_capability(self):
+    def test_no_startup_override_fault_owner_or_browser_pm_capability(self):
         for name, values in (
-                ('import_wpe_data', (True, None, 0, 1, 'false')),
                 ('gpu_startup_override', ('off', 'auto', 'required', None, False)),
                 ('diagnostic_gpu', (True, None, 0, 1, 'false')),
                 ('diagnostic_gpu_owner', (None, False, {}, {'path': 'OWNER-BUILD.json'})),
@@ -171,7 +173,6 @@ class CapturePackageTests(unittest.TestCase):
                 with self.subTest(name=name, value=value), self.assertRaises(AssertionError):
                     validate_package(package(**{name: value}), options())
         receipt = package(diagnostic_gpu=False)
-        receipt.pop('import_wpe_data')
         receipt.pop('gpu_startup_override')
         validate_package(receipt, options())
 
@@ -229,6 +230,9 @@ class MainPreflightTests(unittest.TestCase):
     def setUp(self):
         self.source_reads = []
         self.archive_reads = []
+        self.allow_archive_bytes = False
+        project = self.source_directory.parent.parent
+        self.production_sources = {project/name for name in source_names(project)}
 
     @contextlib.contextmanager
     def fresh_helpers(self):
@@ -240,11 +244,31 @@ class MainPreflightTests(unittest.TestCase):
     def read_source_or_archive(self, path):
         if path == self.archive:
             self.archive_reads.append(path)
+            if self.allow_archive_bytes:return self.real_read_bytes(path)
             raise self.ArchiveReadBoundary('Actual AMR integrity read reached')
-        if path.absolute().is_relative_to(self.source_directory):
+        absolute = path.absolute()
+        if absolute == path.resolve() and (absolute in self.production_sources or
+                absolute.is_relative_to(self.source_directory)):
             self.source_reads.append(path)
             return self.real_read_bytes(path)
         raise self.UnexpectedReadBoundary('Unexpected preflight byte read: ' + str(path))
+
+    def test_read_boundary_allows_current_sources_but_rejects_unlisted_and_early_archive_reads(self):
+        project = self.source_directory.parent.parent
+        source = project/'chromium/embedder/overlay.json'
+        expected = self.real_read_bytes(source)
+        with patch.object(Path, 'read_bytes', autospec=True, side_effect=self.read_source_or_archive):
+            self.assertEqual(source.read_bytes(), expected)
+            for path in (project/'README.md', project/'chromium/embedder/unlisted-input.cc',
+                    project/'tools/ADB_DEVICE_MATRIX.md', Path('/proc/self/status'),
+                    self.archive.parent/'package-receipt.json',
+                    self.source_directory/'../embedder/overlay.json'):
+                with self.subTest(path=path), self.assertRaises(self.UnexpectedReadBoundary):
+                    path.read_bytes()
+            with self.assertRaisesRegex(self.ArchiveReadBoundary, 'Actual AMR integrity read reached'):
+                self.archive.read_bytes()
+        self.assertEqual(self.source_reads, [source])
+        self.assertEqual(self.archive_reads, [self.archive])
 
     def argv(self, profile='y02', serial=MEASURED[1][1], extra=()):
         return ['trial', '--serial', serial, '--device-profile', profile,
@@ -324,25 +348,31 @@ class MainPreflightTests(unittest.TestCase):
                     self.assertFalse(self.archive_reads)
                     device.assert_not_called()
 
-    def test_valid_actual_main_reaches_first_archive_read_after_real_package_gate(self):
+    def test_valid_actual_main_verifies_sealed_archive_before_first_device_read(self):
+        self.allow_archive_bytes = True
         for profile, serial in MEASURED:
             self.source_reads.clear()
             self.archive_reads.clear()
-            with self.subTest(profile=profile), self.fresh_helpers(), \
-                    patch.object(sys, 'argv', self.argv(profile, serial)), \
-                    patch.object(Path, 'read_text', autospec=True,
-                        return_value=json.dumps(package(archive_sha256='0' * 64))) as receipt, \
-                    patch.object(Path, 'read_bytes', autospec=True, side_effect=self.read_source_or_archive), \
-                    patch.object(subprocess, 'check_output', side_effect=AssertionError('No device IO')) as device:
-                with self.assertRaisesRegex(self.ArchiveReadBoundary, 'Actual AMR integrity read reached'):
-                    main.main()
-                receipt.assert_called_once_with(self.archive.parent/'package-receipt.json')
-                self.assertEqual(self.archive_reads, [self.archive])
-                self.assertTrue({'miniapp_rotation_trial.py', 'native_stock_capture.py',
-                    'native_stock_capture_checks.py', 'native_capture_av_checks.py',
-                    'native_capture_audio_checks.py', 'native_capture_camera_checks.py',
-                    'capture_trial_profile.py'} <= {path.name for path in self.source_reads})
-                device.assert_not_called()
+            with self.subTest(profile=profile), tempfile.TemporaryDirectory() as directory:
+                self.archive=Path(directory)/'package.amr'
+                sealed=seal_launch_fixture(self.archive,package())
+                argv=self.argv(profile,serial)
+                argv[argv.index('--output')+1]=str(Path(directory)/'output')
+                with self.fresh_helpers(), patch.object(sys, 'argv', argv), \
+                        patch.object(Path, 'read_text', autospec=True,return_value=json.dumps(sealed)) as receipt, \
+                        patch.object(Path, 'read_bytes', autospec=True, side_effect=self.read_source_or_archive), \
+                        patch.object(subprocess, 'check_output', side_effect=self.ArchiveReadBoundary('First device read intercepted')) as device:
+                    with self.assertRaisesRegex(self.ArchiveReadBoundary, 'First device read intercepted'):
+                        main.main()
+                    receipt.assert_called_once_with(self.archive.parent/'package-receipt.json')
+                    self.assertEqual(self.archive_reads,[self.archive])
+                    self.assertTrue({'miniapp_rotation_trial.py', 'native_stock_capture.py',
+                        'native_stock_capture_checks.py', 'native_capture_av_checks.py',
+                        'native_capture_audio_checks.py', 'native_capture_camera_checks.py',
+                        'capture_trial_profile.py'} <= {path.name for path in self.source_reads})
+                    self.assertIn(self.source_directory.parent/'embedder/overlay.json', self.source_reads)
+                    device.assert_called_once()
+                    self.assertEqual(device.call_args.args[0][:4],['adb','-s',serial,'shell'])
 
     def test_cached_leaf_helpers_are_rejected_before_scope_or_package_or_device(self):
         for name in ('native_stock_capture', 'native_stock_capture_checks'):

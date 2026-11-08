@@ -6,8 +6,8 @@ import tempfile
 import unittest
 
 PROJECT=Path(__file__).resolve().parents[2]
-SDK=Path(os.environ.get('WPE_SDK_ROOT','/srv/wpe-build/sdk'))/'debian12-arm64'
-HEADERS=Path(os.environ.get('RGA_HEADERS_ROOT','/srv/wpe-build/chromium-pen/sources/librga-headers'))
+SDK=Path(os.environ.get('CHROMIUM_SDK_ROOT','/srv/chromium-build/sdk'))/'debian12-arm64'
+HEADERS=Path(os.environ.get('RGA_HEADERS_ROOT','/srv/chromium-build/chromium-pen/sources/librga-headers'))
 
 
 class LayoutProbe(unittest.TestCase):

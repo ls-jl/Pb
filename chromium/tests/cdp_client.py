@@ -26,6 +26,30 @@ class Client:
         self.capture_request_pauses = False
         self.pause_url_allowlist = set()
         self.request_pauses = []
+        self.capture_debugger_pauses = False
+        self.debugger_pauses = []
+        self.debugger_pause_overflow = False
+
+    def record_debugger_pause(self, reply):
+        """Opt-in control metadata only: no URLs, scopes, values or source text."""
+        if not self.capture_debugger_pauses or reply.get('method')!='Debugger.paused':
+            return False
+        if len(self.debugger_pauses)>=32:
+            self.debugger_pause_overflow=True
+            return True
+        params=reply.get('params',{})
+        token=lambda value: value if isinstance(value,str) and re.fullmatch(r'[A-Za-z0-9_.:-]{1,128}',value) else None
+        frames=[]
+        for frame in params.get('callFrames',[])[:8]:
+            identifier=token(frame.get('callFrameId'))
+            if identifier:
+                name=frame.get('functionName','')
+                frames.append(dict(callFrameId=identifier,functionName=name if isinstance(name,str) and
+                    re.fullmatch(r'[A-Za-z0-9_.$ :<>-]{0,96}',name) else ''))
+        self.debugger_pauses.append(dict(frames=frames,reason=token(params.get('reason')),
+            event=token(params.get('data',{}).get('eventName')),
+            breakpoints=[value for item in params.get('hitBreakpoints',[])[:16] if (value:=token(item))]))
+        return True
 
     def call(self, method, params=None):
         self.sequence += 1
@@ -38,6 +62,7 @@ class Client:
                 if 'error' in reply:
                     raise RuntimeError(reply['error'])
                 return reply.get('result', {})
+            self.record_debugger_pause(reply)
             if reply.get('method', '').startswith('Media.') or reply.get('method') == 'Tracing.tracingComplete':
                 self.events.append(reply)
             if self.capture_resources and reply.get('method') == 'Network.responseReceived':

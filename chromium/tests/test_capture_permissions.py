@@ -40,10 +40,13 @@ class CapturePermissionTests(unittest.TestCase):
                 ASAN_OPTIONS='abort_on_error=1:handle_segv=0:detect_leaks=1', UBSAN_OPTIONS='halt_on_error=1'))
     def test_home_completion_is_required_not_just_a_finished_prompt(self):
         def candidate():
-            return dict(ui_checks_completed=True,data_capture_accepted=False,pending_at_home='7',checks=[
+            return dict(ui_checks_completed=True,data_capture_accepted=False,pending_at_home='7',
+                automatic_permission_prompt=dict(native_prompt='1',granted=False),checks=[
                 dict(kind='main-microphone',allow=False),dict(kind='main-microphone',allow=True),
                 dict(kind='iframe-microphone'),dict(kind='iframe-destroyed'),dict(kind='navigation'),dict(kind='timeout')])
-        log='Pen capture preflight result allowed=1\nPen capture consent completed id=7 accepted=0\n'
+        log=('Pen capture consent opened id=1 audio=1 video=0\n'
+             'Pen capture consent completed id=1 accepted=0\n'
+             'Pen capture preflight result allowed=1\nPen capture consent completed id=7 accepted=0\n')
         value=candidate();validate_capture_consent_cleanup(value,log)
         self.assertTrue(value['verified'] and value['home_cancelled'])
         for wrong in ('',log.replace('accepted=0','accepted=1'),log+log,

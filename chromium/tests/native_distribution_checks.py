@@ -7,6 +7,7 @@ import subprocess
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from runtime_policy import features
+from encoder_inputs import runtime_encoder_library
 
 def valid_plugin_directory(actual,work):
     return posixpath.normpath(actual)==posixpath.normpath(work+'/disabled-video-plugins')
@@ -16,6 +17,7 @@ def check_clean_vpu(shell,runtime,work,evidence):
     manifest=json.loads(shell('cat '+q(runtime+'/runtime-manifest.json')))
     assert manifest['distribution_variant']=='cpu-clean' and manifest['mpp_backend']=='direct'
     encoder=manifest.get('mpp_encoder_inputs');hevc=manifest.get('mpp_hevc',False)
+    encoder_library=runtime_encoder_library(manifest)
     capture=manifest.get('capture_policy','deny')
     assert capture in ('deny','system-ask')
     assert encoder is None or isinstance(encoder,dict) and encoder
@@ -27,14 +29,14 @@ def check_clean_vpu(shell,runtime,work,evidence):
     assert shell('cat '+q(runtime+'/mpp-backend')).strip()=='direct'
     assert shell('cat '+q(runtime+'/mpp-cpu-output')).strip()=='shm'
     actual=shell('find '+q(runtime)+' -type f').splitlines()
-    for marker,library,enabled,value in (('mpp-encoder','lib/libpen_mpp_encoder.so.1',bool(encoder),'h264'),
+    for marker,library,enabled,value in (('mpp-encoder','lib/'+encoder_library if encoder_library else None,bool(encoder),'h264'),
             ('mpp-hevc',None,hevc,'main8'),('capture-policy',None,capture=='system-ask','system-ask-v1')):
         assert (runtime+'/'+marker in actual)==enabled,'Installed optional capability marker mismatch'
         if library:assert (runtime+'/'+library in actual)==enabled,'Installed optional codec library mismatch'
         if enabled:assert shell('cat '+q(runtime+'/'+marker)).strip()==value
     assert not any('/gpu/' in name or name.endswith('.ko') or
         posixpath.basename(name).startswith(('libmali','libv4l-rkmpp.so')) or
-        posixpath.basename(name) in ('gpu-session.sh','gpu-runtime.sh','gpu-launcher.sh','wpe-gpu-probe','run.sh') for name in actual)
+        posixpath.basename(name) in ('gpu-session.sh','gpu-runtime.sh','gpu-launcher.sh','pen-gpu-probe','run.sh') for name in actual)
     log=shell('cat '+q(work+'/chromium.log'))
     assert 'Pen distribution: variant=cpu-clean hardware_video=direct-mpp-candidate' in log
     assert shell('cat '+q(work+'/gpu-profile')).strip() in ('cpu-off','cpu-unavailable')

@@ -46,7 +46,7 @@ int main() {
   size_t bytes=0; bool passed=false;
   auto deadline=Clock::now()+std::chrono::seconds(20);
   try {
-    Require(pen_mpp_encoder_abi_version()==1,"encoder-abi");
+    Require(pen_mpp_encoder_abi_version()==2,"encoder-abi");
     PenEncodeConfig config{sizeof(config),kWidth,kHeight,1000000,15,30,31,0};
     std::vector<uint8_t> y(kWidth*kHeight),uv(kWidth*kHeight/2,128);
     for (unsigned cycle=0;cycle<2;++cycle) {
@@ -69,9 +69,13 @@ int main() {
         if (!i) {
           auto invalid=input; invalid.y_bytes=0;
           Require(pen_mpp_encoder_encode(encoder.get(),&invalid,output.data(),output.size(),&result)==PEN_ENCODE_INVALID,"reject-short-input");
-          Require(pen_mpp_encoder_rates(encoder.get(),0,config.peak_bitrate,30)==PEN_ENCODE_INVALID,"reject-rates");
+          auto invalid_rates=config;invalid_rates.bitrate=0;
+          Require(pen_mpp_encoder_rates(encoder.get(),&invalid_rates)==PEN_ENCODE_INVALID,"reject-rates");
         }
-        if (i==18) { Require(pen_mpp_encoder_rates(encoder.get(),2000000,cycle ? 3000000 : 0,20)==PEN_ENCODE_OK,"rates"); ++rate_changes; }
+        if (i==18) {
+          auto next=config;next.bitrate=2000000;next.peak_bitrate=cycle ? 3000000 : 0;next.framerate=20;
+          Require(pen_mpp_encoder_rates(encoder.get(),&next)==PEN_ENCODE_OK,"rates"); ++rate_changes;
+        }
         const auto status=pen_mpp_encoder_encode(encoder.get(),&input,output.data(),output.size(),&result);
         if (status!=PEN_ENCODE_OK) std::fprintf(stderr,"ENCODER_STAGE %s\n",pen_mpp_encoder_error(encoder.get()));
         Require(status==PEN_ENCODE_OK && result.pts_us==input.pts_us && result.bytes &&
@@ -111,7 +115,7 @@ int main() {
     }
     passed=true;
   } catch (const std::exception& error) { std::fprintf(stderr,"ENCODER_TEST_FAILED %s\n",error.what()); }
-  std::printf("{\"kind\":\"native-production-mpp-encoder\",\"passed\":%s,\"encoded\":%u,\"decoded\":%u,\"keyframes\":%u,\"rate_changes\":%u,\"cycles\":%u,\"bytes\":%zu,\"browser_accepted\":false}\n",
+  std::printf("{\"kind\":\"native-production-mpp-encoder\",\"encoder_abi_version\":2,\"passed\":%s,\"encoded\":%u,\"decoded\":%u,\"keyframes\":%u,\"rate_changes\":%u,\"cycles\":%u,\"bytes\":%zu,\"browser_accepted\":false}\n",
       passed ? "true" : "false",encoded,decoded,keyframes,rate_changes,cycles,bytes);
   return passed ? 0 : 1;
 }

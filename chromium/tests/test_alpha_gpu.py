@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 
 project = Path(__file__).resolve().parents[2]
-sdk = Path(os.environ.get('WPE_SDK_ROOT', '/srv/wpe-build/sdk')) / 'debian12-arm64'
+sdk = Path(os.environ.get('CHROMIUM_SDK_ROOT', '/srv/chromium-build/sdk')) / 'debian12-arm64'
 if not (sdk / 'usr/include/GLES3/gl31.h').is_file():
     print('SKIP GPU owner API-boundary test: local ARM64 SDK headers unavailable')
 else:

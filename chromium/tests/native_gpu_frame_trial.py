@@ -62,7 +62,6 @@ def validate_package(receipt, args):
     assert receipt.get('appid') == '8001779591038450' and receipt.get('gpu_mode') == 'auto'
     assert receipt.get('distribution_variant') == 'gpu-private'
     assert all(receipt.get(key) is True for key in ('diagnostics', 'diagnostic_capture', 'touch_trial'))
-    assert receipt.get('import_wpe_data', False) is False
     assert receipt.get('gpu_startup_override', '') == ''
     assert receipt.get('diagnostic_gpu', False) is False and 'diagnostic_gpu_owner' not in receipt
     assert 'browser_pm_diagnostic' not in receipt

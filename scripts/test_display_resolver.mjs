@@ -5,7 +5,19 @@ const source = fs.readFileSync(new URL('../src/utils/display-resolver.js', impor
 const display = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
 
 assert.equal(display.dataRootPath(), '', 'missing MiniApp data directory must fail closed')
-assert.equal(display.browserDataPath('wpe-drm.log'), '', 'browser path must not use shared /tmp storage')
+assert.equal(display.browserDataPath('chromium/chromium.log'), '', 'browser path must not use shared /tmp storage')
+globalThis.$dataDir = '/private/app/data'
+try {
+  assert.equal(display.browserSessionDataPath({}), '/private/app/data/browser/chromium')
+  assert.equal(display.browserSessionDataPath({browser_diagnostics: true, browser_diagnostic_data_tag: 'lab-poki-next-20261107'}),
+    '/private/app/data/browser/chromium-lab-poki-next-20261107')
+  for (const tag of ['../chromium', '/tmp/lab', 'lab-', 'lab-A', true, null]) {
+    assert.throws(() => display.browserSessionDataPath({browser_diagnostics: true, browser_diagnostic_data_tag: tag}))
+  }
+  assert.throws(() => display.browserSessionDataPath({browser_diagnostic_data_tag: 'lab-poki-next-20261107'}))
+} finally {
+  delete globalThis.$dataDir
+}
 
 function player(config, persistedMode = 'native') {
   return {
@@ -165,7 +177,7 @@ const directStart = await display.browserOptions({ $workspace: '/pkg' }, player(
   drmMode: '280x936',
 }), {
   browserMode: 'rotate90',
-  runtimePath: '/pkg/assets/wpe-runtime',
+  runtimePath: '/pkg/assets/browser-runtime',
   workdir: '/data/browser',
 })
 const menuRestart = await display.browserOptions({ $workspace: '/pkg' }, player({
@@ -177,7 +189,7 @@ const menuRestart = await display.browserOptions({ $workspace: '/pkg' }, player(
   drmMode: '280x936',
 }, 'rotate90'), {
   browserMode: 'last',
-  runtimePath: '/pkg/assets/wpe-runtime',
+  runtimePath: '/pkg/assets/browser-runtime',
   workdir: '/data/browser',
 })
 for (const key of ['browserMode', 'panelSize', 'viewport', 'drmMode', 'layoutTemplate', 'layoutRotation', 'rotation', 'touchRotation']) {
@@ -195,7 +207,7 @@ for (const browserMode of ['native', 'rotate90', 'rotate180', 'rotate270']) {
   assert.equal(chromium.resumeSession, false)
   assert.equal(chromium.diagnosticTimeoutSeconds, undefined, 'ordinary default is resolved by native policy')
   assert.equal(chromium.gpuStartupOverride, '')
-  assert.equal(chromium.importWpeData, true, 'integrated first launch imports WPE metadata by default')
+  assert.equal(Object.hasOwn(chromium, 'importWpeData'), false)
   assert.equal(chromium.scanoutOffsetX, 107, 'calibration origin is in physical DRM coordinates')
   assert.equal(chromium.scanoutOffsetY, 0, 'rotation must not push 960px scanout past the 960px CRTC')
   assert.equal(chromium.logPath, '/data/browser/chromium/chromium.log')
@@ -207,6 +219,33 @@ const resumedChromium = await display.browserOptions({ $workspace:'/pkg' }, play
   runtimePath:'/pkg/assets/browser-runtime',workdir:'/data/browser/chromium' })
 assert.equal(resumedChromium.resumeSession,true,'rotation restoration reaches native launch options')
 assert.equal(resumedChromium.diagnosticTimeoutSeconds,0,'explicit untimed diagnostics must not become the old 600s default')
-assert.equal(resumedChromium.importWpeData,false,'isolated diagnostic packages may explicitly skip import')
+assert.equal(Object.hasOwn(resumedChromium, 'importWpeData'),false,'removed options must not reach native launch')
 assert.equal(resumedChromium.gpuStartupOverride,'off','diagnostic first-generation override reaches native launch options')
 console.log('Chromium launch fixtures passed: isolated engine/data and four-mode physical calibration')
+
+{
+  globalThis.$dataDir = '/data/integration-app'
+  const prepared = []
+  const native = player({ width: 960, height: 266, frameworkRotation: 270,
+    touchRotation: 270, screenOffsetX: 0, screenOffsetY: 107, drmMode: '480x960' })
+  native.prepareRuntime = options => { prepared.push(options); return '/pkg/assets/browser-runtime' }
+  try {
+    const options = await display.browserOptions({ $workspace: '/pkg' }, native)
+    assert.equal(options.engine, 'chromium')
+    assert.equal(options.workdir, '/data/integration-app/browser/chromium')
+    assert.equal(options.logPath, '/data/integration-app/browser/chromium/chromium.log')
+    assert.equal(options.url, 'about:blank')
+    assert.deepEqual(prepared, [{ workspace: '/pkg', engine: 'chromium' }])
+    for (const engine of ['wpe', '', null, 'other', 'undefined']) {
+      await assert.rejects(display.browserOptions({}, native, { engine }), /不支持的浏览器引擎/)
+    }
+    assert.equal(prepared.length, 1, 'unsupported engines cannot prepare or fall back to another runtime')
+    native.prepareRuntime = () => { throw new Error('Chromium runtime unavailable') }
+    await assert.rejects(display.browserOptions({}, native), /Chromium runtime unavailable/)
+    await assert.rejects(display.browserOptions({}, {}, { runtimePath: '/pkg/assets/browser-runtime' }),
+      /Chromium 需要系统配置/, 'missing native display calibration cannot use legacy launch defaults')
+  } finally {
+    delete globalThis.$dataDir
+  }
+}
+console.log('Chromium-only launch: default engine/data, explicit WPE rejection and no runtime/display fallback passed')

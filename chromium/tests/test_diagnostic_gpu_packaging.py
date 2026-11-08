@@ -1,6 +1,7 @@
 """Exercise explicit diagnostic launch and real CLI admission boundaries."""
 import ast
 import json
+import os
 from pathlib import Path
 import runpy
 import subprocess
@@ -11,7 +12,10 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import runtime_policy
+import mali_inputs
 from gpu_owner_inputs import DIAGNOSTIC_POLICY
+from test_gpu_stage import create_mali_stage
+from local_keyboard_fixture import install_local_keyboard
 
 PROJECT = Path(__file__).resolve().parents[2]
 
@@ -20,7 +24,7 @@ class DiagnosticPackagingTests(unittest.TestCase):
     def launch(self, **changes):
         from diagnostic_gpu_policy import verify_launch
         values = dict(enabled=True, gpu_mode='auto', diagnostics=True, capture=True, touch=True,
-                      timeout=600, import_wpe=False, startup_override='',
+                      timeout=600, startup_override='',
                       test_url='http://127.0.0.1:49153/rotation-seat.html?gpu=1')
         values.update(changes)
         return verify_launch(self.manifest(), **values)
@@ -35,7 +39,7 @@ class DiagnosticPackagingTests(unittest.TestCase):
     def test_launch_requires_explicit_isolated_bounded_gpu_configuration(self):
         self.assertTrue(self.launch())
         for key, value in dict(enabled=False, gpu_mode='off', diagnostics=False, capture=False,
-                               touch=False, timeout=0, import_wpe=True, startup_override='off',
+                               touch=False, timeout=0, startup_override='off',
                                test_url='https://example.test/').items():
             with self.subTest(key=key), self.assertRaises(AssertionError):
                 self.launch(**{key:value})
@@ -46,7 +50,7 @@ class DiagnosticPackagingTests(unittest.TestCase):
     def test_normal_launch_cannot_autodetect_or_relabel_diagnostic_payload(self):
         from diagnostic_gpu_policy import verify_launch
         arguments = dict(enabled=False, gpu_mode='auto', diagnostics=True, capture=True,
-                         touch=True, timeout=600, import_wpe=False, startup_override='',
+                         touch=True, timeout=600, startup_override='',
                          test_url='http://127.0.0.1:49153/rotation-seat.html?gpu=1')
         normal = dict(self.manifest(), gpu_kernel_policy='stock-owned-development-v1')
         with self.assertRaises(AssertionError):verify_launch(normal, **arguments)
@@ -71,7 +75,7 @@ class DiagnosticPackagingTests(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 runtime_policy.verify_distribution(root, manifest, diagnostic_gpu='yes')
 
-    def test_amr_cli_rejects_missing_opt_in_and_unbounded_or_foreign_data_before_staging(self):
+    def test_amr_cli_rejects_missing_opt_in_and_unbounded_gpu_before_staging(self):
         source = PROJECT/'chromium/build_miniapp.py'
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -81,7 +85,7 @@ class DiagnosticPackagingTests(unittest.TestCase):
             accepted = ['--diagnostic-gpu', '--diagnostics', '--capture', '--touch',
                         '--diagnostic-timeout-seconds', '600', '--test-url',
                         'http://127.0.0.1:49153/rotation-seat.html?gpu=1']
-            bad = ([], ['--diagnostic-gpu'], accepted+['--import-wpe-data'],
+            bad = ([], ['--diagnostic-gpu'],
                    accepted+['--diagnostic-timeout-seconds','0'], accepted+['--gpu-mode','off'])
             for flags in bad:
                 argv = [str(source), '--runtime', str(root), '--jsapi', str(root/'missing.so'), *flags]
@@ -96,7 +100,9 @@ class DiagnosticPackagingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary);(root/'libexec').mkdir()
             (root/'session-policy').write_text('lifetime-v1\n')
-            (root/'runtime-manifest.json').write_text(json.dumps(dict(self.manifest(),session_policy='lifetime-v1')))
+            manifest = dict(self.manifest(), session_policy='lifetime-v1')
+            install_local_keyboard(root, manifest)
+            (root/'runtime-manifest.json').write_text(json.dumps(manifest))
             for name in ('browser-supervisor','libexec/browser-spawn','jsapi.so'):
                 (root/name).write_bytes(b'External ELF validation boundary, not a runtime')
             argv=[str(source),'--runtime',str(root),'--jsapi',str(root/'jsapi.so'),
@@ -122,13 +128,26 @@ class DiagnosticPackagingTests(unittest.TestCase):
 
     def test_assembly_opt_in_requires_exact_owned_cohort_before_build_or_lock(self):
         source = PROJECT/'chromium/assemble_runtime.py'
-        for flags in (['--diagnostic-gpu-owner','/missing'],
-                      ['--diagnostic-gpu-owner','/missing','--engine','content_shell'],
-                      ['--diagnostic-gpu-owner','/missing','--variant','cpu-clean']):
-            with self.subTest(flags=flags), patch.object(sys, 'argv', [str(source),'--private',*flags]), \
-                 patch.object(subprocess, 'run') as run:
-                with self.assertRaises(AssertionError):runpy.run_path(str(source), run_name='__main__')
-                run.assert_not_called()
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            stage, verifier_project = create_mali_stage(root)
+            cohort = ['--stock-gpu-link','/missing/link','--stock-gpu-helper','/missing/helper',
+                '--stock-gpu-source','/missing/source']
+            cases = ((['--gpu-stage',str(stage),'--engine','pen_browser'], 'exact link/helper/source cohort'),
+                (['--gpu-stage',str(stage),'--engine','content_shell',*cohort], 'requires cooperative GPU Pen Browser'),
+                (['--variant','cpu-clean','--engine','pen_browser',*cohort], 'requires cooperative GPU Pen Browser'))
+            for flags, reason in cases:
+                argv = [str(source),'--private','--platform','cooperative','--diagnostic-gpu-owner','/missing',*flags]
+                with self.subTest(flags=flags), patch.object(sys, 'argv', argv), \
+                        patch.dict(os.environ, CHROMIUM_PEN_ROOT=str(root/'must-not-build')), \
+                        patch.object(mali_inputs, 'PROJECT', verifier_project), \
+                        patch.object(subprocess, 'run', wraps=subprocess.run) as run, \
+                        patch('fcntl.flock') as lock:
+                    with self.assertRaisesRegex(AssertionError,reason):
+                        runpy.run_path(str(source), run_name='__main__')
+                    lock.assert_not_called()
+                    run.assert_not_called()
+                self.assertFalse((root/'must-not-build').exists())
 
 
     def test_actual_assembly_publication_callback_keeps_stage_and_cache_scope(self):

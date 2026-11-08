@@ -41,7 +41,7 @@ def options(**changes):
 
 def package(**changes):
     return {**dict(appid='8001779591038450', gpu_mode='auto', distribution_variant='gpu-private',
-        diagnostic_capture=True, touch_trial=True, diagnostics=True, import_wpe_data=False,
+        diagnostic_capture=True, touch_trial=True, diagnostics=True,
         gpu_startup_override='', diagnostic_timeout_seconds=600, test_url=trial.URL), **changes}
 
 
@@ -354,7 +354,7 @@ class AdmissionTests(unittest.TestCase):
 
     def test_receipt_intent_is_strict_and_no_io_or_mutation(self):
         changes = [dict(appid='8001779591038449'), dict(gpu_mode='off'),
-            dict(distribution_variant='cpu-clean'), dict(import_wpe_data=True),
+            dict(distribution_variant='cpu-clean'),
             dict(gpu_startup_override='required'), dict(diagnostic_gpu=True),
             dict(diagnostic_gpu_owner={}), dict(browser_pm_diagnostic={}),
             dict(diagnostic_timeout_seconds=600.0), dict(diagnostic_timeout_seconds=True)]

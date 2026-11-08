@@ -63,7 +63,7 @@ struct LinuxBrowserAudit final : pen::diagnostic::BrowserAuditSource {
   LinuxPmFiles& io;
 };
 bool resumeProbe(const std::string& root,const std::string& work) {
-  const auto executable=root+"/libexec/wpe-gpu-probe";
+  const auto executable=root+"/libexec/pen-gpu-probe";
   auto entries=pen::diagnostic::BrowserProbeEnvironment(root,work);
   std::vector<char*> environment;
   for(auto& entry:entries)environment.push_back(entry.data());

@@ -18,7 +18,7 @@ def verify_archive(archive,receipt,project):
         raw=package.read('assets/browser-runtime/runtime-manifest.json')
     assert hashlib.sha256(raw).hexdigest()==receipt['runtime_manifest_sha256']
     manifest=json.loads(raw)
-    assert manifest['engine']=='pen_browser' and not receipt.get('import_wpe_data',False)
+    assert manifest['engine']=='pen_browser'
     assert manifest['engine_build']['kind']=='completed_engine_build_v1'
     assert manifest['engine_build']['outputs']['pen_browser']==manifest['unstripped_content_sha256']
     inputs=manifest['embedder_inputs']

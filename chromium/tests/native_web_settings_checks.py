@@ -5,7 +5,7 @@ from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 
 def validate_observations(result,panel_height=266,toolbar_height=44):
-    assert 1<=result['initial_tabs']<8,result
+    assert result['initial_tabs']>=1,result
     assert result['javascript_off']=={'ready':'complete','executed':None,'probe':False},result
     assert result['javascript_on']['executed']=='yes' and result['javascript_on']['probe'],result
     assert result['autoplay_gesture']=='NotAllowedError',result

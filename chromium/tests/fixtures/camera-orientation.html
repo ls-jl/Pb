@@ -1,0 +1,56 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Local camera orientation comparison</title>
+<style>
+body{margin:0;background:#202124;color:white;font:14px sans-serif}
+button{height:40px;margin:4px;width:180px}
+.views{display:flex;gap:12px;margin:4px 8px}
+figure{margin:0;width:192px;flex-shrink:0}
+video,canvas{width:192px;height:144px;object-fit:fill;display:block}
+figcaption{height:20px}
+</style>
+<button id="start">Start camera</button><button id="freeze">Freeze comparison</button><button id="stop">Stop</button>
+<div class="views">
+  <figure><figcaption>Untransformed video</figcaption><video autoplay muted playsinline></video></figure>
+  <figure><figcaption>Same frame / canvas</figcaption><canvas id="direct" width="192" height="144"></canvas></figure>
+  <figure><figcaption>Mirrored control</figcaption><canvas id="mirror" width="192" height="144"></canvas></figure>
+</div>
+<script>
+const state={phase:'ready',frames:0,error:'',settings:null};
+const video=document.querySelector('video');
+let stream=null,guard=null,generation=0;
+function stop(){
+  ++generation;clearTimeout(guard);stream?.getTracks().forEach(track=>track.stop());
+  stream=null;video.srcObject=null;state.phase='stopped';
+}
+document.querySelector('#start').onclick=async event=>{
+  if(!event.isTrusted||stream||state.phase==='pending')return;
+  const current=++generation;state.phase='pending';
+  try{
+    const next=await navigator.mediaDevices.getUserMedia({audio:false,video:true});
+    if(current!==generation){next.getTracks().forEach(track=>track.stop());return;}
+    stream=next;const settings=next.getVideoTracks()[0].getSettings();
+    state.settings={width:settings.width,height:settings.height,frameRate:settings.frameRate,facingMode:settings.facingMode||''};
+    video.srcObject=next;
+    await video.play();if(current!==generation)return;
+    state.phase='live';guard=setTimeout(stop,45000);
+    function count(){if(current!==generation)return;++state.frames;video.requestVideoFrameCallback(count);}
+    video.requestVideoFrameCallback(count);
+  }catch(error){if(current===generation){stop();state.phase='error';state.error=error.name;}}
+};
+document.querySelector('#freeze').onclick=event=>{
+  if(!event.isTrusted||state.phase!=='live'||video.readyState<2)return;
+  video.pause();
+  const direct=document.querySelector('#direct'),mirror=document.querySelector('#mirror');
+  direct.getContext('2d').drawImage(video,0,0,192,144);
+  const context=mirror.getContext('2d');context.save();context.translate(192,0);context.scale(-1,1);
+  context.drawImage(video,0,0,192,144);context.restore();state.phase='frozen';
+};
+document.querySelector('#stop').onclick=event=>{if(event.isTrusted)stop();};
+addEventListener('pagehide',stop);
+window.cameraOrientationProbe=()=>({...state,
+  view:[innerWidth,innerHeight],transform:getComputedStyle(video).transform,
+  controls:Object.fromEntries(['start','freeze','stop'].map(id=>[id,document.getElementById(id).getBoundingClientRect().toJSON()])),
+  images:Object.fromEntries(['video','#direct','#mirror'].map(selector=>[selector,document.querySelector(selector).getBoundingClientRect().toJSON()]))});
+</script>

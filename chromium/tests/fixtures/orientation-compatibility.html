@@ -1,0 +1,74 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Orientation and transformed touch compatibility</title>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
+  body { background: #202124; color: white; font: 14px sans-serif; }
+  #board { position: absolute; left: 50%; top: 50%; transform-origin: center; }
+  button { position: absolute; width: 64px; height: 52px; border: 0; padding: 0; color: white; touch-action: none; }
+  #tl { left: 12px; top: 12px; background: #c5221f; }
+  #tr { right: 12px; top: 12px; background: #188038; }
+  #bl { left: 12px; bottom: 12px; background: #1967d2; }
+  #br { right: 12px; bottom: 12px; background: #8e24aa; }
+  #fullscreen { left: calc(50% - 48px); top: calc(50% - 26px); width: 96px; background: #3c4043; }
+</style>
+<div id="board">
+  <button id="tl">TL</button><button id="tr">TR</button>
+  <button id="bl">BL</button><button id="br">BR</button>
+  <button id="fullscreen">Fullscreen</button>
+</div>
+<script>
+const query = new URLSearchParams(location.search);
+const requested = Number(query.get('rotate') || 0);
+const rotation = [0, 90, 180, 270].includes(requested) ? requested : 0;
+const board = document.getElementById('board');
+const records = [];
+let lockResult = 'not-requested';
+function layout() {
+  const swapped = rotation % 180 !== 0;
+  const layout = document.documentElement;
+  board.style.width = (swapped ? layout.clientHeight : layout.clientWidth) + 'px';
+  board.style.height = (swapped ? layout.clientWidth : layout.clientHeight) + 'px';
+  board.style.transform = `translate(-50%, -50%) rotate(${rotation}deg)`;
+}
+function record(event) {
+  if (records.length === 256) records.shift();
+  records.push({type: event.type, trusted: event.isTrusted, target: event.target.id,
+    pointerId: event.pointerId, x: event.clientX, y: event.clientY,
+    hit: document.elementFromPoint(event.clientX, event.clientY)?.id,
+    time: event.timeStamp, received: performance.now()});
+}
+for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'click'])
+  board.addEventListener(type, record, {passive: true});
+document.getElementById('fullscreen').onclick = async event => {
+  if (!event.isTrusted) return;
+  try {
+    await board.requestFullscreen();
+    // A rejected/unsupported lock is observable; do not fake success with CSS.
+    if (query.get('lock') === '1') {
+      await screen.orientation.lock('landscape');
+      lockResult = 'accepted';
+    }
+  } catch (error) { lockResult = error.name; }
+};
+function snapshot() {
+  return {
+    viewport: {width: innerWidth, height: innerHeight, scale: visualViewport?.scale},
+    layoutViewport: {width: document.documentElement.clientWidth, height: document.documentElement.clientHeight},
+    screen: {width: screen.width, height: screen.height,
+      type: screen.orientation?.type, angle: screen.orientation?.angle,
+      legacy: typeof window.orientation === 'number' ? window.orientation : null},
+    cssRotation: rotation, fullscreen: !!document.fullscreenElement, lockResult,
+    targets: Object.fromEntries([...board.querySelectorAll('button')].map(button => {
+      const rect = button.getBoundingClientRect();
+      return [button.id, {x: rect.x + rect.width / 2, y: rect.y + rect.height / 2}];
+    })), records: records.slice()
+  };
+}
+window.orientationCompatibilityProbe = snapshot;
+addEventListener('resize', layout);
+addEventListener('orientationchange', layout);
+document.addEventListener('fullscreenchange', layout);
+layout();
+</script>

@@ -12,12 +12,15 @@ import re
 import subprocess
 import tempfile
 import unittest
+import sys
 
 PROJECT = Path(__file__).resolve().parents[2]
 ACTOR = PROJECT / 'tools/diagnostics/pen_gpu_reset_control.c'
-KIT = Path(os.environ.get('PEN_GPU_NORMAL_SOURCE_KIT',
-    '/srv/wpe-build/research/mali-g17/normal-retired-off-source-kit-20261030-a/source-kit'))
-MANIFEST_SHA = 'ed7490d1ec047da89258fbefe42e0bcfdc84774e2b91056a967fd077cf129b7c'
+sys.path.insert(0, str(PROJECT/'chromium'))
+from gpu_owner_inputs import source_pins
+from native_gpu_reset_control import normal_source_headers
+KIT = Path(os.environ['PEN_GPU_NORMAL_SOURCE_KIT']) if os.environ.get('PEN_GPU_NORMAL_SOURCE_KIT') else None
+MANIFEST_SHA = source_pins()['manifest_sha256']
 REVISION = 'acdf68dc443a7c9a68be769abc6cf4d85617f283'
 BOOT = '414fcdfb-9beb-47b1-bbd0-3f6e3d5b3a0c'
 ARGS = ['/trial', '/trial/work', '123', '456', BOOT, '103', 'a' * 16,
@@ -351,18 +354,17 @@ __attribute__((destructor)) static void trace(void)
 class ResetControl(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        assert KIT is not None, 'Set PEN_GPU_NORMAL_SOURCE_KIT to the reviewed normal source kit'
         manifest_bytes = (KIT / 'SOURCE-MANIFEST.json').read_bytes()
         assert hashlib.sha256(manifest_bytes).hexdigest() == MANIFEST_SHA, 'Not the pinned NORMAL source kit'
-        manifest = json.loads(manifest_bytes)
+        manifest, headers = normal_source_headers(KIT)
         assert manifest['target'] == 'g17-reset-refs' and manifest['diagnostic_only'] is False
         assert manifest['upstream']['revision'] == REVISION
         cls.temporary = tempfile.TemporaryDirectory()
         cls.addClassCleanup(cls.temporary.cleanup)
         cls.root = Path(cls.temporary.name)
         for name in ('mali_kbase_ioctl.h', 'jm/mali_kbase_jm_ioctl.h', 'mali_base_common_kernel.h'):
-            data = subprocess.run(['git', '--git-dir=' + str(KIT / 'reference.git'), 'show',
-                REVISION + ':include/uapi/gpu/arm/bifrost/' + name], check=True,
-                capture_output=True, timeout=30).stdout
+            data = headers[name]
             target = cls.root / name
             target.parent.mkdir(exist_ok=True)
             target.write_bytes(data)
@@ -395,7 +397,10 @@ class ResetControl(unittest.TestCase):
         for digest, note in self.pins:
             self.assertIn(digest, actor)
             self.assertIn(note, actor)
-        self.assertIn(MANIFEST_SHA, actor)
+        # The C source's historical source-kit comment is provenance, not a
+        # live pin. Admission above verifies the current kit's full closure.
+        self.assertEqual(hashlib.sha256((KIT/'SOURCE-MANIFEST.json').read_bytes()).hexdigest(),
+                         source_pins()['manifest_sha256'])
         for number in ('0021', '0038'):
             patch = next((KIT / 'chromium/driver-patches').glob(number + '-*'))
             relative = patch.relative_to(KIT).as_posix()

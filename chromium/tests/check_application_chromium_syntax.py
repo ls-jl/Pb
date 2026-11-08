@@ -1,0 +1,77 @@
+"""Read existing GN flags and syntax-check current sources, without Ninja/staging.
+
+No compilation outputs or depfiles are written to the Chromium build directory.
+This checks the real GURL-facing branch, not parser/runtime behavior.
+"""
+import argparse
+import json
+from pathlib import Path
+import shlex
+import subprocess
+import tempfile
+
+PROJECT = Path(__file__).resolve().parents[2]
+
+
+def flags(path):
+    values = {}
+    for line in path.read_text().splitlines():
+        key, separator, value = line.partition(' = ')
+        if separator and not key.startswith(' '):
+            values[key] = value.replace('$:', ':').replace('$$', '$')
+    return values
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--source', type=Path, default=Path('/srv/chromium-build/research/chromium/chromium-150'))
+    parser.add_argument('--out', default='out/dictpen-arm64')
+    parser.add_argument('--only', action='append', default=[], help='Check only named embedder translation units')
+    parser.add_argument('--codegen', action='store_true', help='Compile isolated temporary objects, including code-generation safety checks')
+    args = parser.parse_args()
+    source = args.source.resolve()
+    output = source / args.out
+    compiler = source / 'third_party/llvm-build/Release+Asserts/bin/clang++'
+    with tempfile.TemporaryDirectory(prefix='app-chromium-syntax-') as temporary:
+        include = Path(temporary)
+        for manifest, prefix in [('chromium/embedder/overlay.json', PROJECT / 'chromium/embedder'),
+                                 ('chromium/shared/overlay.json', PROJECT),
+                                 ('chromium/media/overlay.json', PROJECT / 'chromium/media'),
+                                 ('chromium/encoder/overlay.json', PROJECT / 'chromium/encoder')]:
+            for original, destination in json.loads((PROJECT / manifest).read_text()).items():
+                path = include / destination
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.symlink_to(prefix / original)
+        for target, names in [
+            ('pen_session_restore_test', ['pen_preferences.cc', 'tests/pen_session_restore_test.cc']),
+            ('pen_browser', ['pen_window.cc', 'pen_window_menus.cc', 'pen_tab_lifecycle.cc',
+                             'pen_local_keyboard_view.cc', 'pen_local_keyboard_preview.cc',
+                             'pen_native_keyboard.cc', 'pen_native_keyboard_local.cc',
+                             'pen_local_keyboard_modes.cc']),
+            ('mpp_encoder', ['pen_mpp_video_encoder.cc']),
+        ]:
+            if target == 'pen_browser':
+                names += ['pen_service_network.cc']
+                if args.only:
+                    names += [name for name in args.only if name not in names]
+            if args.only:
+                names = [name for name in names if name in args.only]
+            if not names:
+                continue
+            values = flags(output / 'obj/pen_browser' / (target + '.ninja'))
+            arguments = ['-I' + temporary, '-I' + str(include / 'pen_browser')]
+            for key in ['defines', 'include_dirs', 'cflags', 'cflags_cc', 'module_deps']:
+                arguments.extend(shlex.split(values.get(key, '')))
+            arguments = [arg for arg in arguments if not arg.startswith('-fcrash-diagnostics-dir=')]
+            arguments += ['-fcrash-diagnostics-dir=' + temporary,
+                          '-c' if args.codegen else '-fsyntax-only',
+                          '-fmodule-name=' + values['cc_module_name'] + '_Private']
+            for name in names:
+                path = PROJECT / 'chromium/embedder' / name
+                object_args = ['-o', str(include / (Path(name).name + '.o'))] if args.codegen else []
+                subprocess.run([str(compiler), *arguments, str(path), *object_args], cwd=output, check=True, timeout=90)
+                print('Real Chromium headers/flags ' + ('codegen' if args.codegen else 'syntax') + ' OK:', name, flush=True)
+
+
+if __name__ == '__main__':
+    main()

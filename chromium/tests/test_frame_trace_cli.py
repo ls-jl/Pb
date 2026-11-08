@@ -34,7 +34,7 @@ class TraceClient(unittest.TestCase):
     def setUpClass(cls):
         cls.workspace=tempfile.TemporaryDirectory();root=Path(cls.workspace.name)
         cls.binary=root/'capture'
-        sdk=Path(os.environ.get('WPE_SDK_ROOT','/srv/wpe-build/sdk'))/'debian12-arm64'
+        sdk=Path(os.environ.get('CHROMIUM_SDK_ROOT','/srv/chromium-build/sdk'))/'debian12-arm64'
         subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror','-g','-O1',
             '-fsanitize=address,undefined','-fno-pie','-no-pie','-I'+str(PROJECT/'chromium/platform'),
             '-idirafter',str(sdk/'usr/include'),'-I'+str(sdk/'usr/include/libdrm'),

@@ -240,7 +240,7 @@ int main(int argc,char** argv) {
   assert(control>=0 && write(control,"go\n",3)==3);close(control);
   assert(!stale.ConsumeGo());Pm pm(third);assert(!RunDevicePmTest(pm).attempted && !pm.writes);reset();
   assert(!mkdir((options.root+"/libexec").c_str(),0700));
-  assert(!link(BrowserExecutable(std::to_string(getpid())).c_str(),(options.root+"/libexec/wpe-gpu-probe").c_str()));
+  assert(!link(BrowserExecutable(std::to_string(getpid())).c_str(),(options.root+"/libexec/pen-gpu-probe").c_str()));
   for(unsigned n=0;n<8;++n) {
     auto current=options;current.operation=options.work+"/actor-"+std::to_string(n);current.deep=n>=4;
     BrowserBinding actor(current,host);assert(actor.Open());Audit source;Rtc alarm;Transaction transaction(actor,source);

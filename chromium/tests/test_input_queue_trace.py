@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 
 PROJECT = Path(__file__).resolve().parents[2]
-SOURCE = Path(os.environ.get('CHROMIUM_SOURCE', '/srv/wpe-build/research/chromium/chromium-150'))
+SOURCE = Path(os.environ.get('CHROMIUM_SOURCE', '/srv/chromium-build/research/chromium/chromium-150'))
 BASE = 'd3091a1912a6669eb7bf4afac17352c9c314b04d'
 PREFIX = 'third_party/blink/renderer/platform/widget/input/'
 ORIGINAL = {'input_handler_proxy.cc': '3decc5235017cf21940146b9d0bd431e24c7d3fc09d0a1d7fac7cbdbf648839c',

@@ -94,8 +94,8 @@ def main():
                   runtime_manifest_sha256=digest(args.runtime / 'runtime-manifest.json'))
     (args.output / 'kernel-before.log').write_text(kernel + '\n')
     source = PROJECT / 'tools/diagnostics/pen_egl_age_probe.c'
-    sdk = Path('/srv/wpe-build/sdk/debian12-arm64')
-    baseline = Path('/srv/wpe-build/chromium-build/device-stage/lib')
+    sdk = Path('/srv/chromium-build/sdk/debian12-arm64')
+    baseline = Path('/srv/chromium-build/chromium-build/device-stage/lib')
     probe = args.output / 'pen-egl-age-probe'
     command = ['clang-18', '--target=aarch64-linux-gnu', '--sysroot=' + str(sdk), '-fuse-ld=lld-18',
         '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-I' + str(sdk / 'usr/include/libdrm'),
@@ -131,7 +131,7 @@ def main():
         for mode in ('control', 'age'):
             command = ('env -i PATH=/usr/bin:/bin LANG=C HOME=' + q(remote) +
                 ' LD_LIBRARY_PATH=' + q(remote + '/gpu/mali/lib:' + remote + '/lib') +
-                ' LD_PRELOAD=' + q(remote + '/gpu/mali/lib/libwpe-mali-gbm-compat.so') +
+                ' LD_PRELOAD=' + q(remote + '/gpu/mali/lib/libpen-mali-gbm-compat.so') +
                 ' /bin/timeout -k 2s 25s ' + q(remote + '/probe') + ' /dev/dri/card0 ' + mode)
             try:
                 raw = shell(command, timeout=35)

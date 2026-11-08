@@ -19,6 +19,11 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import browser_pm_inputs as pm
 import gpu_owner_inputs as gpu
+from local_keyboard_fixture import install_local_keyboard
+from launch_archive_fixture import snapshot_project, synthetic_build
+import package_inputs
+import package_launch
+import pinyin_inputs
 
 PROJECT = Path(__file__).resolve().parents[2]
 REJECT = (AssertionError, ValueError, OSError, KeyError, TypeError)
@@ -96,6 +101,10 @@ class BrowserPMTests(unittest.TestCase):
 
     def verify(self, root, manifest, **kwargs):
         return pm.verify_runtime(root, manifest, project=self.project, **kwargs)
+
+    def install_local_keyboard(self, root, manifest):
+        install_local_keyboard(root, manifest)
+        self.assertTrue(self.verify(root, manifest))
 
     def test_candidate_binds_full_inputs_compiler_elf_and_byte_exact_receipt(self):
         original = self.receipt.read_bytes()
@@ -270,11 +279,17 @@ class BrowserPMTests(unittest.TestCase):
                 for child in ast.walk(node))]
         self.assertEqual(len(calls), 1)
         for enabled in (False, True):
-            namespace = dict(project=PROJECT, temporary=self.root, br=Path('/fixture/gcc'),
-                sdk=Path('/fixture/sdk'), args=SimpleNamespace(wayland_sync_file=False, wayland_frame_clock=None),
+            config = pm.SDKConfig(environ={'CHROMIUM_SDK_ROOT': '/fixture/sdk',
+                'JSAPI_TOOLCHAIN_ROOT': '/fixture/gcc', 'CHROMIUM_CLANGXX': str(self.compiler)})
+            namespace = dict(project=PROJECT, temporary=self.root, br=config.gcc,
+                sdk=config.sysroot, clangxx=config.compiler(cxx=True),
+                args=SimpleNamespace(wayland_sync_file=False, wayland_frame_clock=None),
                 browser_pm_inputs={'explicit': True} if enabled else None, pm_supervisor_flags=pm.supervisor_flags)
             command = eval(compile(ast.Expression(calls[0].args[0]), str(script), 'eval'), namespace)
             self.assertEqual(command.count(pm.DEFINE), int(enabled))
+            self.assertEqual(command[0], str(self.compiler))
+            self.assertIn('--gcc-toolchain='+str(config.gcc), command)
+            self.assertIn('--sysroot='+str(config.sysroot), command)
 
     def test_distribution_rejects_unmarked_pm_before_normal_or_fault_gpu_admission(self):
         from runtime_policy import verify_distribution
@@ -284,12 +299,12 @@ class BrowserPMTests(unittest.TestCase):
             with self.subTest(diagnostic=diagnostic), self.assertRaisesRegex(AssertionError, 'Browser PM unmarked'):
                 verify_distribution(root, {}, diagnostic_gpu=diagnostic)
 
-    def test_launch_requires_explicit_bounded_diagnostics_without_import_or_override(self):
+    def test_launch_requires_explicit_bounded_diagnostics_without_override(self):
         manifest = dict(self.manifest(), browser_pm_diagnostic={'protocol': pm.PROTOCOL})
-        values = dict(gpu_mode='auto', diagnostics=True, timeout=600, import_wpe=False, startup_override='')
+        values = dict(gpu_mode='auto', diagnostics=True, timeout=600, startup_override='')
         self.assertTrue(pm.verify_launch(manifest, **values))
         self.assertTrue(pm.verify_launch(manifest, **dict(values, gpu_mode='required', timeout=15)))
-        for key, value in (('gpu_mode', 'off'), ('diagnostics', False), ('import_wpe', True),
+        for key, value in (('gpu_mode', 'off'), ('diagnostics', False),
                 ('startup_override', 'auto'), *(('timeout', t) for t in (0, -1, 14, 601, True, float('inf'), float('nan'), '60'))):
             with self.subTest(key=key, value=value), self.assertRaises(REJECT):
                 pm.verify_launch(manifest, **dict(values, **{key:value}))
@@ -301,7 +316,7 @@ class BrowserPMTests(unittest.TestCase):
         (root/'session-policy').write_text('lifetime-v1\n')
         (root/'runtime-manifest.json').write_text(json.dumps(manifest))
         script = PROJECT/'chromium/build_miniapp.py'
-        for flags in ([], ['--capture'], ['--diagnostics', '--import-wpe-data'],
+        for flags in ([], ['--capture'],
                 ['--diagnostics', '--diagnostic-timeout-seconds', '0'],
                 ['--diagnostics', '--diagnostic-timeout-seconds', '601'],
                 ['--diagnostics', '--gpu-mode', 'off'],
@@ -311,24 +326,89 @@ class BrowserPMTests(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, 'Browser PM'):runpy.run_path(str(script), run_name='__main__')
                 run.assert_not_called();stage.assert_not_called()
 
+    def test_critical_launch_sources_cannot_change_during_runtime_validation(self):
+        import package_launch
+        root,manifest=self.runtime()
+        self.install_local_keyboard(root, manifest)
+        manifest['session_policy']='lifetime-v1'
+        (root/'session-policy').write_text('lifetime-v1\n')
+        (root/'runtime-manifest.json').write_text(json.dumps(manifest))
+        for name in ('browser-supervisor','libexec/browser-spawn'):
+            (root/name).write_bytes(b'fixture: external runtime validation boundary')
+        jsapi=self.root/'jsapi.so';jsapi.write_bytes(b'fixture: external JSAPI validation boundary')
+        critical=self.root/'critical-source'
+        for name in package_launch.CRITICAL_SOURCES:
+            path=critical/name;path.parent.mkdir(parents=True,exist_ok=True)
+            shutil.copy2(PROJECT/name,path)
+        commands=[]
+        def external(command,**kwargs):
+            commands.append(command)
+            if len(command)>1 and Path(command[1]).name=='verify_runtime.py':
+                path=critical/'src/pages/frame/frame.vue'
+                path.write_bytes(path.read_bytes()+b'\nchanged during validation\n')
+        argv=[str(PROJECT/'chromium/build_miniapp.py'),'--runtime',str(root),'--jsapi',str(jsapi),
+            '--package-root',str(self.root/'packages'),'--diagnostics','--diagnostic-timeout-seconds','15']
+        with patch.object(sys,'argv',argv),patch.object(package_launch,'PROJECT',critical), \
+                patch.object(subprocess,'run',side_effect=external), \
+                patch('shutil.disk_usage',return_value=SimpleNamespace(free=4*1024**3)):
+            with self.assertRaisesRegex(ValueError,'Critical launch source changed during runtime/JSAPI validation'):
+                runpy.run_path(str(PROJECT/'chromium/build_miniapp.py'),run_name='__main__')
+        self.assertTrue(any(len(command)>1 and Path(command[1]).name=='verify_runtime.py' for command in commands))
+        self.assertFalse(any(Path(command[0]).name=='aiot-cli' for command in commands))
+
     def test_real_packaging_control_flow_retains_pm_receipt_and_records_descriptor(self):
+        project = snapshot_project(self.root/'packaging-project')
+        # PM's diagnostic actor sources are outside the production source closure.
+        for name in pm.binding_inputs(self.project):
+            target = project/name
+            if not target.exists():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(self.project/name, target)
+        self.project = project
+        self.record.update(command=pm.actor_command(project, self.binary),
+            inputs={str(project/name): pm.sha(project/name) for name in pm.SOURCES})
+        self.save_record(self.record)
         root, manifest = self.runtime()
         manifest['session_policy'] = 'lifetime-v1'
         (root/'session-policy').write_text('lifetime-v1\n')
-        for name in ('browser-supervisor', 'libexec/browser-spawn', 'pen_browser'):
-            (root/name).write_bytes(b'fixture: external runtime ELF validation boundary')
-        manifest['files'] = [dict(path=p.relative_to(root).as_posix(), sha256=pm.sha(p), bytes=p.stat().st_size)
-            for p in sorted(root.rglob('*')) if p.is_file()]
+        entries = {'assets/browser-runtime/'+row['path']:(root/row['path']).read_bytes()
+            for row in manifest['files']}
+        entries['assets/browser-runtime/session-policy'] = (root/'session-policy').read_bytes()
+        synthetic_build(manifest, entries, project)
+        manifest['helper_inputs'].update(pm.binding_inputs(project))
+        executables = {'pen_browser', 'pen_state', 'browser-supervisor', 'libexec/browser-spawn'}
+        for name, data in entries.items():
+            relative = name.removeprefix('assets/browser-runtime/')
+            target = root/relative
+            if not target.exists():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(data)
+                target.chmod(0o755 if relative in executables else 0o644)
+        self.assertTrue(self.verify(root, manifest))
+        pinyin_inputs.verify_package(root, manifest, project=project)
         (root/'runtime-manifest.json').write_text(json.dumps(manifest))
         jsapi = self.root/'jsapi.so';jsapi.write_bytes(b'fixture: external JSAPI validation boundary')
+        jsapi_receipt = jsapi.parent/'build-manifest.json'
+        subprocess.run(['node', str(project/'scripts/jsapi_manifest.mjs'), 'write', str(jsapi),
+            str(jsapi_receipt), str(self.compiler)], check=True, capture_output=True, text=True)
+        jsapi_build_text = jsapi_receipt.read_bytes()
+        package_inputs.verify_builds(manifest, json.loads(jsapi_build_text), pm.sha(jsapi), project=project)
+        original_manifest = (root/'runtime-manifest.json').read_bytes()
         original = self.receipt.read_bytes()
-        script = PROJECT/'chromium/build_miniapp.py'
+        script = project/'chromium/build_miniapp.py'
         commands = []
+        run_external = subprocess.run
         def external(command, **kwargs):
             commands.append(command)
+            if len(command) > 1 and Path(command[1]).name == 'jsapi_manifest.mjs':
+                return run_external(command, **kwargs)
             if Path(command[0]).name == 'aiot-cli':
                 stage = kwargs['cwd']
-                with zipfile.ZipFile(stage/'8001779591038450.1_0_0.amr', 'w') as archive:
+                package = json.loads((stage/'package.json').read_text())
+                with zipfile.ZipFile(stage/package_launch.archive_filename(package['version']), 'w') as archive:
+                    archive.writestr('manifest.json',json.dumps(dict(appid='8001779591038450',
+                        appName=package['appName'], version=package['version'],
+                        props=json.loads((stage/'src/app.json').read_text())['props'])))
                     archive.write(stage/'icon.png', 'icon.png')
                     for directory in ('assets', 'libs'):
                         for path in (stage/directory).rglob('*'):
@@ -338,25 +418,46 @@ class BrowserPMTests(unittest.TestCase):
             argv = [str(script), '--runtime', str(root), '--jsapi', str(jsapi), '--package-root', str(packages),
                 '--diagnostics', '--gpu-mode', mode, '--diagnostic-timeout-seconds', '15']
             with patch.object(sys, 'argv', argv), patch.object(subprocess, 'run', side_effect=external), \
+                    patch.object(package_launch, 'PROJECT', project), patch.object(pinyin_inputs, 'PROJECT', project), \
                     patch('shutil.disk_usage', return_value=SimpleNamespace(free=4*1024**3)), \
                     contextlib.redirect_stdout(io.StringIO()):
                 runpy.run_path(str(script), run_name='__main__')
             stage, = packages.iterdir()
             receipt = json.loads((stage/'package-receipt.json').read_text())
             self.assertEqual(receipt['browser_pm_diagnostic'], manifest['browser_pm_diagnostic'])
+            self.assertEqual(receipt['local_keyboard'], manifest['local_keyboard'])
+            self.assertEqual(receipt['browser_keyboard_renderer'], 'chromium')
             self.assertEqual(receipt['gpu_mode'], mode)
             self.assertIn('chromium/browser_pm_inputs.py', receipt['source_inputs'])
-            with zipfile.ZipFile(stage/'8001779591038450.1_0_0.amr') as archive:
+            archive_path = stage / package_launch.archive_filename(json.loads((project/'package.json').read_text())['version'])
+            with patch.object(package_launch, 'PROJECT', project):
+                contract=package_launch.verify_launch_archive(archive_path,receipt)
+            self.assertEqual(contract['source_inputs'], package_inputs.source_inputs(project))
+            self.assertIn('chromium/package_launch.py', receipt['source_inputs'])
+            with zipfile.ZipFile(archive_path) as archive:
+                self.assertEqual(archive.read(package_launch.JSAPI_RECEIPT_PATH), jsapi_build_text)
+                packaged_runtime = json.loads(archive.read(package_launch.RUNTIME_MANIFEST_PATH))
+                self.assertEqual(packaged_runtime['engine_build'], manifest['engine_build'])
+                self.assertEqual(packaged_runtime['production_dependencies'], manifest['production_dependencies'])
+                package_inputs.verify_builds(packaged_runtime, json.loads(jsapi_build_text),
+                    pm.sha(jsapi), project=project)
+                self.assertEqual(json.loads(archive.read('manifest.json'))['props']['browser_keyboard_renderer'], 'chromium')
+                for name in manifest['local_keyboard']['payload']:
+                    self.assertEqual(archive.read('assets/browser-runtime/'+name), (root/name).read_bytes())
                 for name in ('icon.png', 'assets/licenses/chromium-icon/LICENSE',
                         'assets/licenses/chromium-icon/README.md'):
-                    self.assertEqual((stage/name).read_bytes(), (PROJECT/name).read_bytes())
+                    self.assertEqual((stage/name).read_bytes(), (project/name).read_bytes())
                     self.assertEqual(archive.read(name), (stage/name).read_bytes())
-                    self.assertEqual(receipt['source_inputs'][name], pm.sha(PROJECT/name))
+                    self.assertEqual(receipt['source_inputs'][name], pm.sha(project/name))
             self.assertEqual((stage/'assets/browser-runtime'/pm.RECEIPT).read_bytes(), original)
             self.assertEqual((root/pm.RECEIPT).read_bytes(), original)
+            self.assertEqual((root/'runtime-manifest.json').read_bytes(), original_manifest)
+            self.assertEqual(jsapi_receipt.read_bytes(), jsapi_build_text)
         validation = [command for command in commands if len(command) > 1 and Path(command[1]).name == 'verify_runtime.py']
         self.assertEqual(len(validation), 2)
         self.assertTrue(all(command[-1] == '--read-only' and '--diagnostic-gpu' not in command for command in validation))
+        self.assertEqual(sum(len(command) > 1 and Path(command[1]).name == 'jsapi_manifest.mjs'
+            for command in commands), 2)
 
 
 if __name__ == '__main__':

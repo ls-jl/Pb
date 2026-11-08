@@ -90,7 +90,8 @@ int main() {
         }
         if (hvc) assert(result[index].low==media::HEVCPROFILE_MAIN && result[index].high==media::HEVCPROFILE_MAIN);
         for(const auto& row:result) {
-          assert((row.minimum==gfx::Size(16,16)) && (row.maximum==gfx::Size(1920,1088)));
+          const int width = row.low==media::HEVCPROFILE_MAIN ? 1920 : 3840;
+          assert((row.minimum==gfx::Size(16,16)) && (row.maximum==gfx::Size(width,1088)));
           assert(!row.encrypted && !row.required);
         }
         ++cases;

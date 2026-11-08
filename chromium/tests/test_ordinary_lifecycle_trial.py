@@ -10,6 +10,8 @@ import sys
 import tempfile
 import unittest
 import zipfile
+from launch_archive_fixture import update_launch_fixture, snapshot_project
+import package_launch
 from unittest.mock import patch
 from types import SimpleNamespace
 
@@ -165,23 +167,26 @@ class LifecycleTests(unittest.TestCase):
 
     def test_retained_mode_refuses_autoload_package_before_device_access(self):
         for extra in (['--gpu','--retained-gpu-ownership','owner.json'],['--gpu'],['--gpu-unavailable']):
-            argv=['trial','--serial','MEB0400008900794','--archive','absent.amr','--output','unused',
-                '--device-profile','x7-landscape',*extra]
-            with self.subTest(extra=extra),patch.object(sys,'argv',argv),\
-                    patch.object(trial,'verify_ordinary_archive',return_value=({}, {'gpu_kernel_policy':'legacy-diagnostic-autoload'})),\
-                    patch.object(trial.subprocess,'check_output') as device:
-                with self.assertRaisesRegex(AssertionError,'must not own module'):trial.main()
-                device.assert_not_called()
+            with self.subTest(extra=extra),tempfile.TemporaryDirectory() as directory, \
+                    patch.object(package_launch, 'PROJECT', snapshot_project(Path(directory)/'project')):
+                root=Path(directory);archive=write_preflight_archive(root,gpu=True)
+                update_launch_fixture(archive,runtime_changes={'gpu_kernel_policy':'legacy-diagnostic-autoload'})
+                argv=['trial','--serial','MEB0400008900794','--archive',str(archive),'--output',str(root/'unused'),
+                    '--device-profile','x7-landscape',*extra]
+                with patch.object(sys,'argv',argv),patch.object(trial.subprocess,'check_output') as device:
+                    with self.assertRaisesRegex(AssertionError,'must not own module'):trial.main()
+                    device.assert_not_called()
 
     def test_retained_mode_refuses_a_packaged_module_before_device_access(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(package_launch, 'PROJECT', snapshot_project(Path(directory)/'project')):
             root=Path(directory);archive=write_preflight_archive(root,gpu=True)
             with zipfile.ZipFile(archive,'a') as package:
                 package.writestr('assets/browser-runtime/gpu/modules/foreign.ko',b'never installed')
+            update_launch_fixture(archive)
             argv=['trial','--serial','MEB0400008900794','--archive',str(archive),'--output',str(root/'out'),
                 '--device-profile','x7-landscape','--gpu','--retained-gpu-ownership','owner.json']
             with patch.object(sys,'argv',argv),\
-                    patch.object(trial,'verify_ordinary_archive',return_value=({}, {'gpu_kernel_policy':'existing-device-only'})),\
                     patch.object(trial.subprocess,'check_output') as device:
                 with self.assertRaisesRegex(AssertionError,'must not package a KO'):trial.main()
                 device.assert_not_called()
@@ -227,7 +232,8 @@ class LifecycleTests(unittest.TestCase):
             verify.assert_not_called();device.assert_not_called()
 
     def test_missing_node_fallback_refuses_present_device_before_any_mutation(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(package_launch, 'PROJECT', snapshot_project(Path(directory)/'project')):
             root=Path(directory);archive=write_preflight_archive(root,gpu=True);calls=[]
             @legacy_transport
             def adb(command,**unused):

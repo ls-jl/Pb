@@ -99,7 +99,7 @@ def build_probe(project,output):
     binary=Path(output)/'proc-fds'
     assert not binary.exists() and not binary.is_symlink()
     digest=hashlib.sha256(source.read_bytes()).hexdigest()
-    command=['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/wpe-build/sdk/debian12-arm64',
+    command=['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/chromium-build/sdk/debian12-arm64',
         '-fuse-ld=lld-18','-std=c11','-O2','-Wall','-Wextra','-Werror',str(source),'-o',str(binary)]
     subprocess.run(command,check=True,timeout=60)
     subprocess.run(['node',str(Path(project)/'scripts/verify_elf_abi.mjs'),str(binary)],check=True,timeout=30)

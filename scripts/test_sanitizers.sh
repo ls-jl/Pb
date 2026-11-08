@@ -1,34 +1,57 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$(dirname "$0")/build-env.sh"
-directory="$WPE_BUILD_ROOT/sanitizers"
-mkdir -p "$directory"
-export ASAN_OPTIONS="${ASAN_OPTIONS:-abort_on_error=1:handle_segv=0}"
+mkdir -p "$CHROMIUM_NATIVE_BUILD_ROOT/sanitizers"
+directory=$(mktemp -d "$CHROMIUM_NATIVE_BUILD_ROOT/sanitizers/run.XXXXXX")
+export ASAN_OPTIONS="${ASAN_OPTIONS:-abort_on_error=1:detect_leaks=1}"
+export UBSAN_OPTIONS="${UBSAN_OPTIONS:-halt_on_error=1:print_stacktrace=1}"
+export PYTHONDONTWRITEBYTECODE=1
 # Use non-PIE test executables after observing unstable PIE sanitizer startup.
-flags=(-O1 -g -fno-pie -no-pie -fno-omit-frame-pointer -fsanitize=address,undefined -Wall -Wextra -Werror)
-for name in browser-memory-policy browser-touch-gesture browser-chrome-model browser-chrome-publisher browser-i18n browser-navigation browser-profile-store; do
-  packages='glib-2.0'
-  if [ "$name" = browser-chrome-publisher ]; then packages='glib-2.0 gobject-2.0'; fi
-  if [ "$name" = browser-profile-store ]; then packages="$packages sqlite3"; fi
-  cc -std=c11 "${flags[@]}" -I"$PROJECT_ROOT/wpe-drm" $(pkg-config --cflags $packages) \
-    "$PROJECT_ROOT/wpe-drm/$name.c" "$PROJECT_ROOT/wpe-drm/tests/$name-test.c" \
-    $(pkg-config --libs $packages) -lm -o "$directory/$name"
-  (ulimit -f 8192; timeout -k 2 60 "$directory/$name") > "$directory/$name.log" 2>&1 || {
+flags=(-O1 -g -fno-pie -no-pie -fno-omit-frame-pointer
+  -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Werror)
+
+run_test() {
+  local name=$1
+  shift
+  # Python runners also compile debug fixtures; the executable-only 8 MiB cap is too small.
+  if ! (ulimit -f 65536; timeout -k 5 300 "$@") > "$directory/$name.log" 2>&1; then
     tail -60 "$directory/$name.log"
+    printf 'Sanitizer test failed: %s (logs: %s)\n' "$name" "$directory" >&2
     exit 1
-  }
-  echo "ASan/UBSan passed: $name"
-done
+  fi
+  printf 'ASan/UBSan passed: %s\n' "$name"
+}
+
 cd "$PROJECT_ROOT"
-WPE_TEST_SANITIZERS=1 node scripts/test_gpu_tile_protocol.mjs
-WPE_TEST_SANITIZERS=1 node scripts/test_evdev_protocol.mjs
-for name in video-release-queue video-wire gpu-frame-validity rendering-fence native-scroll-state drm-ownership tile-prefetch-budget; do
-  c++ -std=c++11 "${flags[@]}" -I"$PROJECT_ROOT/wpe-drm" \
-    $(pkg-config --cflags glib-2.0) "$PROJECT_ROOT/wpe-drm/tests/$name-test.cpp" \
-    $(pkg-config --libs glib-2.0) -o "$directory/$name"
-  (ulimit -f 8192; timeout -k 2 60 "$directory/$name") > "$directory/$name.log" 2>&1 || {
-    tail -60 "$directory/$name.log"
-    exit 1
-  }
-  echo "ASan/UBSan passed: $name"
+run_test shared-native bash scripts/test_shared_native.sh
+run_test local-pinyin python3 chromium/tests/test_pen_pinyin_engine.py --sanitizers
+run_test local-keyboard-layout python3 chromium/tests/test_local_keyboard_layout.py
+run_test local-keyboard-controller python3 chromium/tests/test_local_keyboard_controller.py
+read -r -a glib_cflags <<< "$(pkg-config --cflags glib-2.0)"
+read -r -a glib_libs <<< "$(pkg-config --libs glib-2.0)"
+
+build_native() {
+  local name=$1
+  shift
+  timeout -k 2 60 "${CC:-cc}" -std=c11 "${flags[@]}" "${glib_cflags[@]}" \
+    -I"$PROJECT_ROOT/chromium/platform" "$@" "${glib_libs[@]}" -lm -o "$directory/$name"
+  run_test "$name" "$directory/$name"
+}
+
+build_native evdev chromium/platform/pen-evdev.c chromium/tests/pen-evdev-test.c
+build_native system-edge chromium/platform/pen-system-edge.c chromium/tests/pen-system-edge-test.c
+build_native gesture chromium/platform/pen-gesture.c chromium/platform/browser-touch-gesture.c \
+  chromium/tests/pen-gesture-test.c
+build_native evdev-gesture chromium/platform/pen-evdev.c chromium/platform/pen-gesture.c \
+  chromium/platform/browser-touch-gesture.c chromium/tests/pen-evdev-gesture-test.c
+build_native admission chromium/platform/pen-admission.c chromium/tests/pen-admission-test.c
+
+# These runners compile production classes/helpers and execute host-only faults.
+for name in pen_memory_policy production_embedder browser_spawn host_input_state \
+    native_supervisor gpu_owner_probe; do
+  run_test "$name" python3 "chromium/tests/test_$name.py"
 done
+run_test gpu-reset-sequence python3 chromium/tests/test_gpu_reset_sequence.py \
+  ResetTests.test_actual_sequence_under_sanitizers \
+  ResetTests.test_shared_body_move_preserves_measured_pm_identity_io
+printf 'Chromium sanitizer logs: %s\n' "$directory"

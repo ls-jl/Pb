@@ -17,6 +17,7 @@ from native_rotated_chrome_checks import chrome_points,validate_panel_header_sea
 from native_tab_departure_checks import tab_controls,departure_url
 from native_overflow_checks import interrupted_begins,run_overflow_checks
 import miniapp_rotation_trial
+from launch_archive_fixture import seal_launch_fixture
 
 class CaptureToolTests(unittest.TestCase):
     def test_explicit_tool_is_bound_to_the_packaged_build(self):
@@ -722,6 +723,7 @@ class GeometryTest(unittest.TestCase):
                     'gpu_mode':'off','touch_trial':True,'diagnostics':True,'diagnostic_capture':True,
                     'test_url':url,'keyboard_backend':'global','mpp_backend':'direct','mpp_cpu_output':True,
                     'mpp_cpu_cacheable':True,'distribution_variant':'cpu-clean'}
+                seal_launch_fixture(archive,receipt)
                 (root/'package-receipt.json').write_text(json.dumps(receipt));calls=[]
                 @legacy_transport
                 def adb(command,**_):
@@ -803,7 +805,7 @@ int main(int argc,char **argv) { enabled=1;return injector_main(argc,argv); }
                 good.replace('200.5','0'),good.replace('200.5','nan')):
             with self.subTest(bad=bad),self.assertRaises(AssertionError):interrupted_begins(bad)
 
-    def test_tab_departure_targets_match_each_toolbar_and_half_width_list(self):
+    def test_tab_departure_targets_match_each_toolbar_and_responsive_list(self):
         for width,height,toolbar in ((960,266,44),(266,960,80),(1210,568,44),(568,1210,80)):
             controls=tab_controls(width,height,toolbar)
             for key in ('tabs','new'):
@@ -811,7 +813,7 @@ int main(int argc,char **argv) { enabled=1;return injector_main(argc,argv); }
                 self.assertTrue(0<x<width and (42 if width<height else 4)<y<toolbar)
             for key in ('first','close'):
                 x,y=controls[key]
-                self.assertTrue(width-width//2<x<width and toolbar<y<toolbar+64)
+                self.assertTrue((0 if width<height else width-width//2)<x<width and toolbar<y<toolbar+64)
             self.assertLess(controls['tabs'][0],controls['new'][0])
         self.assertEqual(tab_controls(960,266,44)['tabs'],(760,22))
         self.assertEqual(tab_controls(960,266,44)['new'],(840,22))
@@ -851,14 +853,14 @@ int main(int argc,char **argv) { enabled=1;return injector_main(argc,argv); }
             capture_response('DRM capture connect: No such file or directory\nCAPTURE_STATUS:1')
 
     def test_portrait_chrome_targets_stay_in_their_native_regions(self):
-        for width,height in ((266,960),(568,1210)):
+        for width,height in ((266,960),(568,1210),(280,936)):
             points=chrome_points(width,height,80)
             for x,y in points['buttons']:
                 self.assertTrue(0<x<width and 42<y<80)
             for x,y in points['menu']:
-                self.assertTrue(width-width*2//3<x<width and 80<y<height-20)
+                self.assertTrue(0<x<width and 80<y<height-height//5-20)
             for x,y in points['tab_rows']:
-                self.assertTrue(width-width//2<x<width and 80<y<height)
+                self.assertTrue(0<x<width and 80<y<height-height//5)
             self.assertEqual(len(points['menu']),6)
             self.assertEqual(len({round(x,2) for x,y in points['menu']}),2)
             self.assertEqual(len({round(y,2) for x,y in points['menu']}),3)

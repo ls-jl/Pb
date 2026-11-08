@@ -4,7 +4,7 @@ import path from 'node:path'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 
-const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'wpe-frame-integrity-'))
+const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'chromium-frame-integrity-'))
 try {
   for (const rotation of [0, 90, 180, 270]) {
     for (const inset of [0, 44, 80]) {

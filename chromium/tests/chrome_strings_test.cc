@@ -17,4 +17,20 @@ int main() {
   }
   for(const auto& item:pen::kMenuItems)
     assert(pen::Localized(item.label,false)!=u"?" && pen::Localized(item.label,true)!=u"?");
+  for(const char* key : {"site_permissions", "capture_mic", "capture_camera", "capture_other",
+      "capture_state_active", "capture_state_starting", "capture_state_requesting",
+      "capture_state_blocked", "capture_state_denied", "capture_state_failed",
+      "capture_state_dismissed", "capture_state_allowed", "capture_state_ask", "capture_stop_block"}) {
+    const auto zh=pen::Localized(key,false), en=pen::Localized(key,true);
+    assert(!zh.empty() && !en.empty() && zh!=u"?" && en!=u"?" && zh!=en);
+  }
+  for(const char* key : {"site_permissions", "capture_scope", "capture_scope_document",
+      "capture_ask", "capture_not_requested", "capture_allowed_page", "capture_blocked_page",
+      "capture_block_mic", "capture_block_camera", "capture_reset_one", "capture_reset_page",
+      "capture_last_result", "capture_waiting", "capture_dismissed", "capture_unsupported",
+      "capture_unavailable", "capture_document_gone", "capture_background", "capture_insecure",
+      "capture_frame_policy", "capture_host_blocked", "capture_origin_mismatch", "capture_queue_full",
+      "capture_prompt_unavailable", "capture_no_hardware", "capture_device_busy", "capture_route_failed",
+      "capture_camera_active_stop", "capture_camera_pending_stop", "capture_av_active_stop", "capture_av_pending_stop"})
+    for(bool english : {false,true}) assert(pen::Localized(key,english)!=u"?");
 }

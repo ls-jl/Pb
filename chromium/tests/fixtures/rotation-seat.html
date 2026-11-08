@@ -16,6 +16,13 @@ main { height:4000px; background:repeating-linear-gradient(#eef1f5 0 80px,#d5e0e
 <button id="tl">TL</button><button id="tr">TR</button><button id="bl">BL</button><button id="br">BR</button><div id="circle"></div><main></main>
 <script>
 window.rotationResult={clicks:[],trusted:true,touches:0,cancels:0,events:0,downs:0,last:null};
+const finalMotionFixture=new URLSearchParams(location.search).get('touch_final')==='1';
+if(finalMotionFixture){
+  for(const node of [document.documentElement,document.body]){
+    node.style.touchAction='none';node.style.overflow='hidden';
+  }
+  rotationResult.motionEvents=[];
+}
 if(new URLSearchParams(location.search).get('ime')==='1'){
   const imeQuery=new URLSearchParams(location.search);
   const input=document.createElement('input');
@@ -64,10 +71,17 @@ for(const type of ['touchstart','touchmove','touchend','touchcancel'])addEventLi
   if(type==='touchcancel')rotationResult.cancels++;
   const touch=event.changedTouches[0];
   if(touch)rotationResult.last={x:touch.clientX,y:touch.clientY};
-},{passive:true});
+  if(finalMotionFixture && touch){
+    rotationResult.motionEvents.push({type,id:touch.identifier,x:touch.clientX,y:touch.clientY,
+      timestamp:event.timeStamp,received:performance.now(),trusted:event.isTrusted});
+    if(rotationResult.motionEvents.length>64)rotationResult.motionEvents.shift();
+    if(type==='touchmove')event.preventDefault();
+  }
+},{passive:!finalMotionFixture});
 </script>
 <script src="rotation-webgl.js"></script>
 <script>
+if(finalMotionFixture)window.stopRotationBenchmarkGpu?.();
 if(new URLSearchParams(location.search).get('dialog')==='1'){
   let modalFixture=null;
   window.prepareRotatedDialog=()=>{

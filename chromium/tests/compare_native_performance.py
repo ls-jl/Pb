@@ -33,7 +33,7 @@ def normalized_helper_toolchain(runtime):
     toolchain=copy.deepcopy(runtime['helper_toolchain'])
     first=toolchain['commands'][0]
     output=Path(first[first.index('-o')+1])
-    assert output.parts[-4:]==('gpu','mali','lib','libwpe-mali-gbm-compat.so')
+    assert output.parts[-4:]==('gpu','mali','lib','libpen-mali-gbm-compat.so')
     stage=output.parents[3]
     assert stage.name.startswith('pen-m150-'+runtime['unstripped_content_sha256'][:12]+'-') and stage.name.endswith('.staging')
     # Only this revision's generated staging root differs; flags, SDK and source paths do not.

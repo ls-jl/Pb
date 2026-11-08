@@ -50,7 +50,7 @@ def analyze(receipt_path,processor,layer_window=False,main_tasks=False):
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--receipt',type=Path,required=True)
-    parser.add_argument('--processor',type=Path,default=Path('/srv/wpe-build/sdk/host/bin/trace_processor_shell-v55.3'))
+    parser.add_argument('--processor',type=Path,default=Path('/srv/chromium-build/sdk/host/bin/trace_processor_shell-v55.3'))
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--layer-window',action='store_true')
     parser.add_argument('--main-tasks',action='store_true',help='Partition actual direct child CPU without changing the default reader')

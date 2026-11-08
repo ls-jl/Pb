@@ -61,24 +61,30 @@ struct Config {
   std::optional<uint32_t> gop_length;
   std::string AsHumanReadableString() const { return "fixture-config"; }
 };
-// H264 level utilities are a codec boundary, not reimplemented by this fixture.
+// Codec boundary delegates to the production native Baseline limits.
 uint32_t H264LevelToMaxMBPS(int) { return 245760; }
-std::optional<uint8_t> FindValidH264Level(int,uint32_t,uint32_t,uint32_t) { return 31; }
-bool CheckH264LevelLimits(int,uint8_t,uint32_t,uint32_t,uint32_t) { return true; }
+bool CheckH264LevelLimits(int,uint8_t level,uint32_t rate,uint32_t fps,uint32_t mbs) {
+  return pen::EncoderLevelFits(level,rate,fps,mbs);
+}
+std::optional<uint8_t> FindValidH264Level(int profile,uint32_t rate,uint32_t fps,uint32_t mbs) {
+  for(uint8_t level:{10,11,12,13,20,21,22,30,31,32,40,41,42})
+    if(CheckH264LevelLimits(profile,level,rate,fps,mbs))return level;
+  return std::nullopt;
+}
 PRODUCTION_RATE_MODE
 class PenMppVideoEncoder {
  public:
   struct Worker {
     int Initialize(PenEncodeConfig) { return 0; }
-    bool Rates(uint32_t,uint32_t,uint32_t) { return true; }
+    bool Rates(PenEncodeConfig) { return true; }
   };
   struct Sequence {
     std::vector<PenEncodeConfig> initializations;
-    std::vector<std::array<uint32_t,3>> rates;
-    Sequence& AsyncCall(int(Worker::*)(PenEncodeConfig)) { return *this; }
-    Sequence& AsyncCall(bool(Worker::*)(uint32_t,uint32_t,uint32_t)) { return *this; }
-    Sequence& WithArgs(PenEncodeConfig c) { initializations.push_back(c);return *this; }
-    Sequence& WithArgs(uint32_t b,uint32_t p,uint32_t f) { rates.push_back({b,p,f});return *this; }
+    std::vector<PenEncodeConfig> rates;
+    bool rate_call=false;
+    Sequence& AsyncCall(int(Worker::*)(PenEncodeConfig)) { rate_call=false;return *this; }
+    Sequence& AsyncCall(bool(Worker::*)(PenEncodeConfig)) { rate_call=true;return *this; }
+    Sequence& WithArgs(PenEncodeConfig c) { (rate_call?rates:initializations).push_back(c);return *this; }
     void Then(int) {}
   } worker_;
   struct Weak { bool live=true;bool GetWeakPtr() { return live; } } weak_;
@@ -108,6 +114,7 @@ class PenMppVideoEncoder {
   FlushCallback flush_;
   Config config_;
   std::optional<Config> pending_rates_;
+  std::optional<Config> applying_rates_,initializing_config_;
   std::deque<int> requests_;
   std::string error;
   static std::optional<PenEncodeConfig> NativeConfig(const Config&);
@@ -132,15 +139,49 @@ int main() {
   using namespace media;
   using B=Bitrate;
   assert(!pen::EncoderRates(1,30));
+  {
+    PenMppVideoEncoder e;e.config_.h264_output_level.reset();e.config_.framerate=15;
+    assert(e.NativeConfig(e.config_)->level==22);
+    e.RequestEncodingParametersChange(B::ConstantBitrate(500000),30,std::nullopt);
+    assert(!e.failed_ && e.config_.framerate==15 && e.worker_.rates.size()==1);
+    assert(e.worker_.rates[0].level==30 && e.worker_.rates[0].framerate==30 && e.worker_.rates[0].gop==60);
+    for(unsigned n=0;n<1000;++n)e.RequestEncodingParametersChange(B::ConstantBitrate(600000+n),45,std::nullopt);
+    assert(e.controls_==1 && e.worker_.rates.size()==1 && e.pending_rates_);
+    e.RateChanged(true);
+    assert(e.config_.framerate==30 && e.worker_.rates.size()==2 && e.worker_.rates[1].level==31);
+    e.RateChanged(false);
+    assert(e.failed_ && e.config_.framerate==30 && e.config_.bitrate.target_bps()==500000);
+  }
+  {
+    PenMppVideoEncoder e;e.config_.h264_output_level=22;e.config_.framerate=15;
+    e.RequestEncodingParametersChange(B::ConstantBitrate(500000),30,std::nullopt);
+    assert(e.failed_ && e.error=="rate-config" && e.worker_.rates.empty() && e.config_.framerate==15);
+  }
+  for(bool success:{false,true}) {
+    PenMppVideoEncoder e;
+    e.RequestEncodingParametersChange(B::ConstantBitrate(400000),15,gfx::Size{320,240});
+    assert(e.config_.input_visible_size==gfx::Size(640,480) && e.initializing_config_);
+    if(success) {
+      e.RequestEncodingParametersChange(B::ConstantBitrate(300000),30,std::nullopt);
+      e.Initialized({});
+      assert(e.config_.input_visible_size==gfx::Size(320,240));
+      assert(e.worker_.rates[0].width==320 && e.worker_.rates[0].height==240);
+      e.RateChanged(true);
+    } else {
+      e.Initialized({0,"failed-resize"});
+      assert(e.failed_ && e.config_.input_visible_size==gfx::Size(640,480));
+    }
+  }
   for (uint32_t value : {16000u,500000u}) {
     PenMppVideoEncoder encoder;
     encoder.RequestEncodingParametersChange(B::ConstantBitrate(value),15,std::nullopt);
     assert(!encoder.failed_);
     const uint32_t expected=value;
-    assert(encoder.config_.bitrate.target_bps()==expected && encoder.config_.framerate==15);
+    assert(encoder.config_.bitrate.target_bps()==500000 && encoder.config_.framerate==30);
     assert(encoder.controls_==1 && encoder.worker_.rates.size()==1);
-    assert((encoder.worker_.rates[0]==std::array<uint32_t,3>{expected,0,15}));
+    assert(encoder.worker_.rates[0].bitrate==expected && encoder.worker_.rates[0].framerate==15);
     encoder.RateChanged(true);assert(!encoder.failed_ && !encoder.controls_);
+    assert(encoder.config_.bitrate.target_bps()==expected && encoder.config_.framerate==15);
   }
   for (uint32_t value : {0u,1u,1000u,15999u}) {
     PenMppVideoEncoder e;
@@ -152,8 +193,9 @@ int main() {
   {
     PenMppVideoEncoder e;e.config_.bitrate=B::VariableBitrate(500000,600000);
     e.RequestEncodingParametersChange(B::VariableBitrate(300000,400000),30,std::nullopt);
-    assert(!e.failed_ && (e.worker_.rates[0]==std::array<uint32_t,3>{300000,400000,30}));
+    assert(!e.failed_ && e.worker_.rates[0].bitrate==300000 && e.worker_.rates[0].peak_bitrate==400000);
     e.RateChanged(false);assert(e.failed_ && e.error=="rate-change");
+    assert(e.config_.bitrate.target_bps()==500000);
   }
   {
     PenMppVideoEncoder e;e.ready_=false;
@@ -172,11 +214,12 @@ int main() {
       e.RequestEncodingParametersChange(B::ConstantBitrate(600000),15,std::nullopt);
     };
     e.Initialized({});
-    assert(!e.failed_ && e.ready_ && !e.pending_rates_ && e.controls_==2);
-    assert(e.client.buffer_calls==1 && e.pump_checks_==1 && e.worker_.rates.size()==2);
-    assert((e.worker_.rates[0]==std::array<uint32_t,3>{400999,0,30}));
-    assert((e.worker_.rates[1]==std::array<uint32_t,3>{600000,0,15}));
-    e.RateChanged(true);e.RateChanged(true);
+    assert(!e.failed_ && e.ready_ && e.pending_rates_ && e.controls_==1);
+    assert(e.client.buffer_calls==1 && e.pump_checks_==1 && e.worker_.rates.size()==1);
+    assert(e.worker_.rates[0].bitrate==400999);
+    e.RateChanged(true);
+    assert(e.worker_.rates.size()==2 && e.worker_.rates[1].bitrate==600000 && e.worker_.rates[1].framerate==15);
+    e.RateChanged(true);
     assert(!e.controls_ && !e.failed_);
   }
   for (unsigned mode=0;mode<5;++mode) {
@@ -199,7 +242,7 @@ int main() {
     } else {
       e.Initialized({});
       assert(!e.failed_ && !e.pending_rates_ && e.worker_.rates.size()==1);
-      if(mode==0)assert((e.worker_.rates[0]==std::array<uint32_t,3>{500000,600000,15}));
+      if(mode==0)assert(e.worker_.rates[0].bitrate==500000 && e.worker_.rates[0].peak_bitrate==600000);
       if(mode==4) {
         e.RateChanged(false);
         assert(e.failed_ && e.error=="rate-change");

@@ -40,6 +40,7 @@ static int card,pixels,alternate,current,live,handles,sync_start,sync_end,inspec
 static bool master,bad_plane,bad_geometry,bad_format,bad_modifier,bad_pitch,bad_size;
 static bool changed,aba,paint,padding,export_fail,map_fail,start_fail,end_fail;
 static bool missing_client,other_master,bad_clients,cap_fail;
+static bool render_client,render_master,unknown_minor;
 static int caps;
 static uint32_t format=DRM_FORMAT_ARGB8888;
 int snapshot_open(const char *path,int flags,...)
@@ -50,6 +51,7 @@ FILE *snapshot_clients(const char *path,const char *mode)
     FILE *f=tmpfile();assert(f);
     fprintf(f,"%s\n%s 3037 0 y y 0 0\n",bad_clients?"unknown":"command pid dev master a uid magic",other_master?"other":"miniapp");
     if(!missing_client)fprintf(f,"snapshot %lu 0 %c y 0 0\n",(unsigned long)getpid(),master?'y':'n');
+    if(render_client)fprintf(f,"ThreadPoolSingl 3993 %u %c y 0 0\n",unknown_minor?64u:128u,render_master?'y':'n');
     rewind(f);return f;
 }
 int drmSetClientCap(int fd,uint64_t cap,uint64_t value)
@@ -157,6 +159,9 @@ int main(void)
     assert(read(existing,after,sizeof(after))==sizeof(after) && !memcmp(saved,after,sizeof(saved)));close(existing);unlink(path);
     format=DRM_FORMAT_XRGB8888;run(path,0);unlink(path);format=DRM_FORMAT_ARGB8888;
     padding=true;run(path,0);unlink(path);padding=false;
+    render_client=true;run(path,0);unlink(path);
+    render_master=true;run(path,1);render_master=false;
+    unknown_minor=true;run(path,1);unknown_minor=false;render_client=false;
     for(unsigned failure=0;failure<12;++failure) {
         bool *flags[]={&master,&bad_plane,&bad_geometry,&bad_format,&bad_modifier,&bad_pitch,&bad_size,
                       &export_fail,&map_fail,&start_fail,&end_fail,&paint};

@@ -16,7 +16,7 @@ class ComparisonTests(unittest.TestCase):
             stage='/srv/build/runtimes/pen-m150-'+sha[:12]+'-12345678.staging/'
             return {'unstripped_content_sha256':sha,'helper_toolchain':{'clang_sha256':'same compiler',
                 'commands':[['clang-18','-Os','--sysroot=/sdk','source.c','-L'+stage+'lib','-o',
-                    stage+'gpu/mali/lib/libwpe-mali-gbm-compat.so']]}}
+                    stage+'gpu/mali/lib/libpen-mali-gbm-compat.so']]}}
         old=runtime('a'*64);new=runtime('b'*64)
         self.assertEqual(normalized_helper_toolchain(old),normalized_helper_toolchain(new))
         for token in ('-O0','--sysroot=/different-sdk','different.c'):

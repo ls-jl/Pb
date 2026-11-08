@@ -19,7 +19,7 @@ PATCH=ROOT/'chromium/patches/0400-preserve-full-begin-frame-trace-identities.pat
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--source-root',type=Path,default=Path(os.environ.get('CHROMIUM_SOURCE','/srv/wpe-build/research/chromium/chromium-150')))
+    parser.add_argument('--source-root',type=Path,default=Path(os.environ.get('CHROMIUM_SOURCE','/srv/chromium-build/research/chromium/chromium-150')))
     parser.add_argument('--output',type=Path)
     args=parser.parse_args()
     if not args.source_root.is_dir():

@@ -8,6 +8,7 @@ import statistics
 import subprocess
 import sys
 from native_media_cpu import summarize_video_intervals
+from miniapp_rotation_trial import verify_launch_archive
 
 parser=argparse.ArgumentParser()
 parser.add_argument('--serial',required=True)
@@ -23,9 +24,10 @@ manifests={};packages={};files={}
 for mode in ('off','on'):
     runtime=getattr(args,mode+'_runtime').resolve(strict=True)
     archive=getattr(args,mode+'_archive').resolve(strict=True)
+    packages[mode]=json.loads((archive.parent/'package-receipt.json').read_text())
+    verify_launch_archive(archive,packages[mode])
     subprocess.run([sys.executable,str(Path(__file__).parents[1]/'verify_runtime.py'),str(runtime)],check=True,stdin=subprocess.DEVNULL)
     manifests[mode]=json.loads((runtime/'runtime-manifest.json').read_text())
-    packages[mode]=json.loads((archive.parent/'package-receipt.json').read_text())
     assert manifests[mode]['mpp_cpu_cacheable']==(mode=='on')
     assert packages[mode]['appid']=='8001779591038450' and packages[mode]['mpp_cpu_cacheable']==(mode=='on')
     assert packages[mode]['gpu_mode']=='off' and packages[mode]['mpp_cpu_output']

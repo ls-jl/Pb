@@ -52,7 +52,8 @@ def run_remote_send_checks(endpoint,fixture_url,shell,runtime,work,current,injec
                 if any(name in line for name in ('libpen_mpp_encoder.so','librockchip_mpp.so','libmali','libv4l-rkmpp'))})
             descriptors,retries=owned_fd_listing(shell,runtime,pid,gpu['birth'])
             assert stat_identity(shell('cat /proc/'+pid+'/stat'))['birth']==gpu['birth']
-            native=(runtime+'/lib/libpen_mpp_encoder.so.1' in libraries and
+            assert not any('libpen_mpp_encoder.so' in name and name!=runtime+'/lib/libpen_mpp_encoder.so.2' for name in libraries),'Mixed or old encoder ABI'
+            native=(runtime+'/lib/libpen_mpp_encoder.so.2' in libraries and
                 any(name.startswith(runtime+'/lib/librockchip_mpp.so') for name in libraries) and ' -> /dev/mpp_service' in descriptors)
             assert not any('libmali' in name or 'libv4l-rkmpp' in name for name in libraries),'CPU sender loaded a forbidden driver/plugin'
             log=shell('cat '+q(work+'/chromium.log'));assert log.startswith(prefix)

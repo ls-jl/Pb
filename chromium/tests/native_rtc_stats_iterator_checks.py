@@ -14,7 +14,7 @@ ENGINES = {
 
 def verify_archive(archive, receipt):
     assert receipt['test_url']=='http://127.0.0.1:49153/rotation-seat.html?gpu=1'
-    assert not receipt.get('import_wpe_data',False) and receipt.get('diagnostic_timeout_seconds')==600
+    assert receipt.get('diagnostic_timeout_seconds')==600
     with zipfile.ZipFile(archive) as package:
         raw=package.read('assets/browser-runtime/runtime-manifest.json')
         assert hashlib.sha256(raw).hexdigest()==receipt['runtime_manifest_sha256']

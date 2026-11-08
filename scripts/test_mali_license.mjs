@@ -7,14 +7,15 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { verifyMaliRuntime } from './verify_mali_runtime.mjs'
 
-const runtime = resolve('assets/wpe-runtime')
-const tmp = mkdtempSync(join(tmpdir(), 'wpe-mali-license-'))
+if (!process.env.CHROMIUM_GPU_TEST_STAGE) throw new Error('Set CHROMIUM_GPU_TEST_STAGE to an explicitly verified Mali stage')
+const runtime = resolve(process.env.CHROMIUM_GPU_TEST_STAGE)
+const tmp = mkdtempSync(join(tmpdir(), 'pen-mali-license-'))
 try {
   const lib = join(tmp, 'gpu/mali/lib')
   const notices = join(tmp, 'share/licenses/mali')
   mkdirSync(lib, { recursive: true })
   cpSync(join(runtime, 'share/licenses/mali'), notices, { recursive: true })
-  for (const name of ['libmali.so.1', 'libEGL.so.1', 'libGLESv2.so.2', 'libgbm.so.1', 'libwpe-mali-gbm-compat.so'])
+  for (const name of ['libmali.so.1', 'libEGL.so.1', 'libGLESv2.so.2', 'libgbm.so.1', 'libpen-mali-gbm-compat.so'])
     symlinkSync(join(runtime, 'gpu/mali/lib', name), join(lib, name))
   const record = verifyMaliRuntime(tmp)
   assert.equal(record.grant, 'conditional-redistribution')

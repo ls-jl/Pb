@@ -12,6 +12,8 @@
 #undef nanosleep
 
 static unsigned writes,downs,ups,sleeps;
+static unsigned reports,final_motion_reports;
+static int packet_motion,packet_up;
 static void revoke(void)
 {
     const char* path=getenv("PEN_GUARD_GATE");assert(path);
@@ -44,8 +46,13 @@ ssize_t test_write(int fd,const void* bytes,size_t count)
     const char* error=getenv("PEN_GUARD_WRITE_ERROR");
     if(error&&writes==(unsigned)atoi(error)){errno=EIO;return -1;}
     const struct input_event* event=bytes;
+    if(event->type==EV_ABS && (event->code==ABS_MT_POSITION_X || event->code==ABS_MT_POSITION_Y))packet_motion=1;
     if(event->type==EV_ABS&&event->code==ABS_MT_TRACKING_ID) {
-        if(event->value>=0)++downs;else ++ups;
+        if(event->value>=0)++downs;else {++ups;packet_up=1;}
+    }
+    if(event->type==EV_SYN && event->code==SYN_REPORT) {
+        ++reports;final_motion_reports+=packet_motion && packet_up;
+        packet_motion=packet_up=0;
     }
     return (ssize_t)count;
 }
@@ -61,6 +68,7 @@ int test_sleep(const struct timespec* delay,struct timespec* remaining)
 int main(int argc,char** argv)
 {
     int result=injector_main(argc,argv);
-    printf("{\"writes\":%u,\"downs\":%u,\"ups\":%u}\n",writes,downs,ups);
+    printf("{\"writes\":%u,\"downs\":%u,\"ups\":%u,\"reports\":%u,\"final_motion_reports\":%u}\n",
+        writes,downs,ups,reports,final_motion_reports);
     return result;
 }

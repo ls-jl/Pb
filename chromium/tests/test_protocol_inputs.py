@@ -8,8 +8,8 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'platform'))
 from protocol_inputs import HEADER, prepare, verify
 
-SCANNER = Path('/srv/wpe-build/sdk/host/packages/usr/bin/wayland-scanner')
-XML = Path('/srv/wpe-build/sdk/debian12-arm64/usr/share/wayland-protocols/unstable/linux-dmabuf/linux-dmabuf-unstable-v1.xml')
+SCANNER = Path('/srv/chromium-build/sdk/host/packages/usr/bin/wayland-scanner')
+XML = Path('/srv/chromium-build/sdk/debian12-arm64/usr/share/wayland-protocols/unstable/linux-dmabuf/linux-dmabuf-unstable-v1.xml')
 
 
 class ProtocolInputs(unittest.TestCase):

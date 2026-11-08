@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "Pen Native Browser API Trial",
+  "version": "1.0.0",
+  "description": "Diagnostic-only native tabs, action, permissions, sync storage and scripting trial.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAq3bBq1H2NrMS1YpAJYeh/wg+vXL6CnTRrEeAGTAUqrBNlUrpzKX04+rLEbId3i7zn9ik6U3PEHX9uwkjhifHI2IkeRIv6DOOD153qfHSMwWtcwqh1eInXGG5ZfZPftBOrpRbnOFBf2lrDOSgX7I/7tfJfg+7outZEzxRcGhbDlh3g+CFoVtnVTvVYNHBqVVUth+CQZPsbyb9Riqfp9NFRfw33lrss15+gCNcbzM4FLt/c3EOF9Lqn9VRuuI1HTqQdWy4ZIhMSdoI1ak1MCq3tSG+SolTzb+H7lyMpo//AY82jdN7a8XyNHLLvr2oruQ7bQkZEPzHwTRuqKDfdHrePwIDAQAB",
+  "permissions": ["tabs", "scripting", "storage"],
+  "optional_permissions": ["alarms"],
+  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
+  "background": {"service_worker": "background.js"},
+  "action": {"default_title": "Pen Native Browser API Trial"},
+  "incognito": "split",
+  "content_scripts": [{
+    "matches": [
+      "http://127.0.0.1/__pen_extension_browser_api__/page/*",
+      "http://localhost/__pen_extension_browser_api__/page/*"
+    ],
+    "js": ["wake.js"],
+    "run_at": "document_idle",
+    "world": "ISOLATED"
+  }]
+}

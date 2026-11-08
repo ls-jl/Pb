@@ -212,7 +212,14 @@ class ResetControlSourceBindingTests(unittest.TestCase):
             self.validate()
         self.elf.assert_not_called()
 
-    @unittest.skipUnless(REAL_KIT.is_dir(), 'Optional matching normal kit unavailable')
+    def test_absent_source_selection_has_no_implicit_retired_kit(self):
+        with patch.object(control, 'KIT', None):
+            with self.assertRaisesRegex(AssertionError, 'no retired-kit fallback'):
+                self.validate()
+        self.verify.assert_not_called()
+        self.run.assert_not_called()
+
+    @unittest.skipUnless(REAL_KIT is not None and REAL_KIT.is_dir(), 'Explicit matching normal kit unavailable')
     def test_real_kit_runs_exporter_without_copying_git_or_building_actor(self):
         source = json.loads((REAL_KIT / 'SOURCE-MANIFEST.json').read_text())
         self.row['source_kit_manifest_sha256'] = control.digest(REAL_KIT / 'SOURCE-MANIFEST.json')

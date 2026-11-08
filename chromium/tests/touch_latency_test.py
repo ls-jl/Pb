@@ -42,9 +42,9 @@ class TouchLatencyTests(unittest.TestCase):
                        UBSAN_OPTIONS='halt_on_error=1')
         common = ['cc', '-std=c11', '-O1', '-g', '-Wall', '-Wextra', '-Werror',
                   '-fsanitize=address,undefined', '-fno-pie', '-no-pie',
-                  '-I' + str(ROOT / 'wpe-drm')]
+                  '-I' + str(ROOT / 'chromium/platform')]
         gesture = [str(ROOT / 'chromium/platform/pen-gesture.c'),
-                   str(ROOT / 'wpe-drm/browser-touch-gesture.c')]
+                   str(ROOT / 'chromium/platform/browser-touch-gesture.c')]
         admission = [str(ROOT / 'chromium/platform/pen-admission.c')]
         subprocess.run(common + gesture + admission +
                        [str(Path(__file__).with_name('touch_latency_fixture.c'))] +
@@ -53,8 +53,8 @@ class TouchLatencyTests(unittest.TestCase):
         for name, sources in (
                 ('gesture', gesture + [str(ROOT / 'chromium/tests/pen-gesture-test.c')]),
                 ('admission', admission + [str(ROOT / 'chromium/tests/pen-admission-test.c')]),
-                ('core', [str(ROOT / 'wpe-drm/browser-touch-gesture.c'),
-                          str(ROOT / 'wpe-drm/tests/browser-touch-gesture-test.c')])):
+                ('core', [str(ROOT / 'chromium/platform/browser-touch-gesture.c'),
+                          str(ROOT / 'chromium/tests/browser-touch-gesture-test.c')])):
             binary = Path(temporary.name) / name
             subprocess.run(common + sources + flags + ['-lm', '-o', str(binary)],
                            check=True, timeout=30)

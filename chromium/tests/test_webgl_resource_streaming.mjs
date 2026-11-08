@@ -282,8 +282,12 @@ function fixture(fault = '', mode = 'verify') {
     getContext(name,options) {
       assert.equal(name,'webgl2');
       assert.deepEqual(JSON.parse(JSON.stringify(options)),{
-        alpha:false,antialias:false,depth:false,stencil:false,preserveDrawingBuffer:true,
+        alpha:false,antialias:false,depth:false,stencil:false,preserveDrawingBuffer:mode !== 'stream-perf',
       });
+      state.contextOptions = JSON.parse(JSON.stringify(options));
+      gl.getContextAttributes = () => fault === 'context_attributes' ? null
+        : {...state.contextOptions,preserveDrawingBuffer:fault === 'preservation_mismatch'
+          ? !state.contextOptions.preserveDrawingBuffer : state.contextOptions.preserveDrawingBuffer};
       if (fault === 'context_throw') throw Error('injected_context');
       return fault === 'unsupported' ? null : gl;
     },
@@ -363,7 +367,7 @@ test('actual getError calls occur only at setup, batch, readback and cleanup bou
 });
 
 test('malformed setup and allocation/compile/link failures fail closed with partial cleanup',() => {
-  for (const fault of ['context_throw','canvas_size','create_Shader','create_Program','create_VertexArray',
+  for (const fault of ['context_throw','context_attributes','preservation_mismatch','canvas_size','create_Shader','create_Program','create_VertexArray',
     'create_Buffer','create_Texture','compile','link','block','block_size','uniform_indices','offsets',
     'stride','row_major','uniform']) {
     const run = fixture(fault); published(run,'failed');
@@ -414,6 +418,7 @@ test('continuous actual fixture: texture/UBO generations, known pixels, rebuild 
   assert.equal(run.probe.frame,8);assert.equal(run.probe.restores,1);
   assert.equal(run.probe.contextGeneration,2);assert.ok(run.probe.resourceGeneration>=4);
   assert.equal(run.probe.pixelsVerified,8*64*64);assert.equal(run.state.reads,8);
+  assert.equal(run.probe.contextAttributes.preserveDrawingBuffer,true);
   assert.equal(run.probe.draws,8*64);assert.equal(run.state.textureUpdates.length,8*65);
   assert.equal(run.state.deleted.length+run.state.invalidated.length,run.state.created.length);
   assert.equal(run.probe.contextInvalidated,run.state.invalidated.length);
@@ -427,6 +432,7 @@ test('continuous performance mode submits without readback or forced context los
   assert.equal(run.probe.status,'passed',run.probe.error);assert.equal(run.state.reads,0);
   assert.equal(run.probe.pixelsVerified,0);assert.equal(run.probe.restores,0);
   assert.equal(run.probe.performance.readbackEnabled,false);
+  assert.equal(run.probe.contextAttributes.preserveDrawingBuffer,false);
   assert.ok(run.probe.performance.elapsedMs>=20000);assert.ok(run.probe.resourceGeneration>=2);
   assert.equal(run.state.deleted.length,run.state.created.length);
 });

@@ -18,6 +18,7 @@ from runtime_policy import features,verify_distribution,verify_platform_package,
 from collect_gpu_scope import validate,checked_mappings,collect_rows,write_observation
 from native_distribution_checks import valid_plugin_directory,check_clean_vpu
 from frame_clock_policy import VERSION,PATCH,PATCH_SHA,verify_clock_launch,verify_clock_manifest
+import pinyin_inputs
 
 
 class RuntimeDistributionTests(unittest.TestCase):
@@ -88,7 +89,7 @@ class RuntimeDistributionTests(unittest.TestCase):
             manifest['stock_gpu_inputs']['public_release_accepted']=True
             with self.assertRaisesRegex(AssertionError,'gate misrepresented'):verify_distribution(root,manifest)
 
-    def test_stock_gpu_packaging_is_explicitly_bounded_before_staging_or_device_work(self):
+    def test_untimed_stock_gpu_still_requires_valid_keyboard_resources_before_staging(self):
         source=Path(__file__).resolve().parents[1]/'build_miniapp.py'
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);(root/'session-policy').write_text('lifetime-v1\n')
@@ -96,10 +97,11 @@ class RuntimeDistributionTests(unittest.TestCase):
                 distribution_variant='gpu-private',gpu_kernel_policy='stock-owned-development-v1')))
             for flags in ([],['--diagnostics','--diagnostic-timeout-seconds','0']):
                 argv=[str(source),'--runtime',str(root),'--jsapi',str(root/'absent.so'),*flags]
-                with self.subTest(flags=flags),patch.object(sys,'argv',argv),patch.object(subprocess,'run') as run:
-                    with self.assertRaisesRegex(AssertionError,'bounded development diagnostics'):
+                with self.subTest(flags=flags),patch.object(sys,'argv',argv),patch.object(subprocess,'run') as run,\
+                        patch('tempfile.mkdtemp') as stage:
+                    with self.assertRaisesRegex(AssertionError,'Reassemble Pen Browser with '+pinyin_inputs.VERSION):
                         runpy.run_path(str(source),run_name='__main__')
-                    run.assert_not_called()
+                    run.assert_not_called();stage.assert_not_called()
 
     def test_failed_visibility_scan_cannot_be_newly_packaged_by_flag_or_known_binary(self):
         verify_platform_package({})
@@ -164,10 +166,38 @@ class RuntimeDistributionTests(unittest.TestCase):
             manifest['mpp_encoder_inputs']={'fixture':True};files()
             with self.assertRaisesRegex(AssertionError,'Encoder marker'):verify_distribution(root,manifest)
             (root/'mpp-encoder').write_text('h264\n');files();verify_distribution(root,manifest)
+            # Historical ABI 1 is readable, but cannot become a new package.
+            with self.assertRaisesRegex(AssertionError,'encoder ABI'):verify_platform_package(manifest)
             (root/'mpp-encoder').write_text('h265\n')
             with self.assertRaisesRegex(AssertionError,'encoder marker'):verify_distribution(root,manifest)
             manifest['mpp_encoder_inputs']={}
             with self.assertRaisesRegex(AssertionError,'encoder capability'):verify_distribution(root,manifest)
+
+    def test_encoder_abi_two_paths_reject_old_mixed_and_unversioned_payload(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);(root/'lib').mkdir()
+            manifest={'engine':'pen_browser','platform':{'available':'cooperative'},
+                'mpp_backend':'direct','direct_mpp_inputs':{'fixture':True},
+                'mpp_encoder_inputs':{'inputs':{'encoder_abi_version':2}}}
+            (root/'mpp-backend').write_text('direct\n');(root/'mpp-encoder').write_text('h264\n')
+            for name in ('libpen_mpp.so.1','librockchip_mpp.so.1','libpen_mpp_encoder.so.2'):
+                (root/'lib'/name).touch()
+            def files():manifest['files']=[{'path':p.relative_to(root).as_posix()} for p in root.rglob('*') if p.is_file()]
+            files();verify_distribution(root,manifest);verify_platform_package(manifest)
+            for name in ('libpen_mpp_encoder.so.1','libpen_mpp_encoder.so','libpen_mpp_encoder.so.3'):
+                extra=root/'lib'/name;extra.touch();files()
+                with self.subTest(extra=name),self.assertRaisesRegex(AssertionError,'Encoder library'):
+                    verify_distribution(root,manifest)
+                extra.unlink()
+            (root/'lib/libpen_mpp_encoder.so.2').rename(root/'lib/libpen_mpp_encoder.so.1');files()
+            with self.assertRaisesRegex(AssertionError,'Encoder library'):verify_distribution(root,manifest)
+            manifest['mpp_encoder_inputs']['inputs']['encoder_abi_version']=1
+            verify_distribution(root,manifest)
+            with self.assertRaisesRegex(AssertionError,'encoder ABI'):verify_platform_package(manifest)
+            for version in (None,True,'2',3):
+                manifest['mpp_encoder_inputs']['inputs']['encoder_abi_version']=version
+                with self.subTest(version=version),self.assertRaisesRegex(AssertionError,'encoder ABI'):
+                    verify_distribution(root,manifest)
 
     def test_new_native_gpu_policy_forbids_kernel_modules_and_loader_payload(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -275,7 +305,7 @@ class RuntimeDistributionTests(unittest.TestCase):
                 'files':[{'path':'runtime-capabilities'}]}
             self.assertEqual(verify_distribution(root,manifest),'cpu-clean')
             for relative in ('gpu/mali/lib/libEGL.so.1','renamed.ko','lib/libv4l-rkmpp.so','lib/librockchip_mpp.so.1',
-                             'libexec/wpe-gpu-probe','unlisted-file'):
+                             'libexec/pen-gpu-probe','unlisted-file'):
                 path=root/relative;path.parent.mkdir(parents=True,exist_ok=True);path.write_text('fixture')
                 with self.subTest(path=relative),self.assertRaises(AssertionError):verify_distribution(root,manifest)
                 path.unlink()

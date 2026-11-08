@@ -36,7 +36,7 @@ def analyze_gpu_task_timings(rows,expected_ids):
 
 
 class PipelineTrace:
-    def __init__(self,browser,native,path,gpu_raster=False,input_scrolling=False,wayland=False,task_timing=False,main_frame=False,paint=False,paint_recording=False,paint_cache=False,shader_timing=False,paint_layer_window=False,paint_fragments=False):
+    def __init__(self,browser,native,path,gpu_raster=False,input_scrolling=False,wayland=False,task_timing=False,main_frame=False,paint=False,paint_recording=False,paint_cache=False,shader_timing=False,paint_layer_window=False,paint_fragments=False,touch_input=False):
         try:
             assert path.parent.is_dir() and not path.exists() and not path.is_symlink()
             assert type(paint_recording) is bool,'Paint recording must be explicitly boolean'
@@ -52,6 +52,10 @@ class PipelineTrace:
             assert type(shader_timing) is bool and (not shader_timing or
                 (gpu_raster and task_timing and not any((main_frame,paint,paint_recording,paint_cache)))), \
                 'Shader timing requires isolated explicit GPU commands and tasks'
+            assert type(touch_input) is bool and (not touch_input or not any((gpu_raster,
+                input_scrolling,wayland,task_timing,main_frame,paint,paint_recording,paint_cache,
+                shader_timing,paint_layer_window,paint_fragments))), \
+                'Touch input tracing requires an isolated short input window'
         except Exception:
             browser.close();raise
         self.browser=browser;self.native=native;self.path=path
@@ -66,6 +70,7 @@ class PipelineTrace:
         self.paint_cache=paint_cache
         self.paint_layer_window=paint_layer_window
         self.paint_fragments=paint_fragments
+        self.touch_input=touch_input
         self.fragment_category_registered=None
         self.end_issued=False;self.end_elapsed_ms=None;self.last_elapsed_ms=-1
         self.shader_timing=shader_timing
@@ -74,12 +79,12 @@ class PipelineTrace:
         self.buffer_kib=16384 if task_timing or main_frame else 8192
 
     def tick(self,elapsed_ms):
-        if not self.paint_layer_window:return
+        if not (self.paint_layer_window or self.touch_input):return
         assert self.active and type(elapsed_ms) in (int,float) and math.isfinite(elapsed_ms)
         assert 0<=elapsed_ms<=11000 and elapsed_ms>=self.last_elapsed_ms,'Invalid or regressing trace window clock'
         self.last_elapsed_ms=elapsed_ms
         if not self.end_issued and elapsed_ms>=2000:
-            assert elapsed_ms<=3000,'Paint layer window missed its bounded stop'
+            assert elapsed_ms<=3000,'Short trace window missed its bounded stop'
             self.browser.call('Tracing.end');self.end_issued=True;self.end_elapsed_ms=elapsed_ms
 
     def __call__(self,operation):
@@ -98,7 +103,7 @@ class PipelineTrace:
             self.browser.call('Tracing.start',{'transferMode':'ReturnAsStream','streamFormat':'proto',
                 'traceConfig':{'recordMode':'recordUntilFull','traceBufferSizeInKb':self.buffer_kib,
                     'enableSampling':False,'enableSystrace':False,
-                    'includedCategories':['viz','graphics.pipeline']+(['gpu'] if self.gpu_raster else [])+
+                    'includedCategories':(['input','latencyInfo'] if self.touch_input else ['viz','graphics.pipeline'])+(['gpu'] if self.gpu_raster else [])+
                         (['input.scrolling'] if self.input_scrolling else [])+(['wayland'] if self.wayland else [])+
                         (['toplevel'] if self.task_timing else [])+(['benchmark'] if self.main_frame else [])+
                         (['blink'] if self.paint else [])+
@@ -118,6 +123,7 @@ class PipelineTrace:
         try:
             data=read_trace_stream(self.browser,expected_format='proto',end_issued=self.end_issued)
             if self.paint_layer_window:assert self.end_issued and self.end_elapsed_ms is not None,'Paint layer window was not observed'
+            if self.touch_input:assert self.end_issued and self.end_elapsed_ms is not None,'Touch input window was not observed'
         finally:
             self.active=False
         assert len(data)>=2 and data[0]==10,'Missing Perfetto trace packets; parsing is host-only'
@@ -127,6 +133,7 @@ class PipelineTrace:
             'format':'proto','buffer_kib':self.buffer_kib,'data_loss':False,
             'gpu_raster_category':self.gpu_raster,
             'input_scrolling_category':self.input_scrolling,
+            'touch_input_window_ms':2000 if self.touch_input else None,
             'wayland_category':self.wayland,
             'task_timing_category':self.task_timing,
             'main_frame_category':self.main_frame,
@@ -150,8 +157,7 @@ class PipelineTrace:
         try:
             if self.active:
                 try:
-                    if self.end_issued:read_trace_stream(self.browser,limit=0,expected_format='proto',end_issued=True)
-                    else:self.browser.call('Tracing.end')
+                    read_trace_stream(self.browser,limit=0,expected_format='proto',end_issued=self.end_issued)
                 except Exception:pass  # Preserve the measurement error during teardown.
         finally:
             self.active=False;self.closed=True;self.browser.close()

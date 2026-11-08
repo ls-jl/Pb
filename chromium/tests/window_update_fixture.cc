@@ -1,0 +1,306 @@
+// Host boundaries only. Production UI bodies are inserted unchanged below.
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+#include <codecvt>
+#include <cstdio>
+#include <cstdarg>
+#include <cstdint>
+#include <functional>
+#include <iostream>
+#include <locale>
+#include <memory>
+#include <optional>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <vector>
+#include "pen_update_model.h"
+#include "pen_ui_model.h"
+#include "pen_strings.h"
+#define LOG(level) std::clog
+#define PEN_UPDATE_TEST_FILE_PATH_H_
+struct GURL { explicit GURL(const std::string&) {} };
+namespace base {
+struct CommandLine {
+  static CommandLine* ForCurrentProcess() {static CommandLine value; return &value;}
+  std::string GetSwitchValueASCII(const char*) const {return {};}
+  bool HasSwitch(const char*) const {return false;}
+};
+class FilePath {
+ public:
+  explicit FilePath(std::string value = {}):value_(std::move(value)) {}
+  bool empty() const {return value_.empty();}
+ private:
+  std::string value_;
+};
+std::u16string UTF8ToUTF16(const std::string& value) {
+  return std::wstring_convert<std::codecvt_utf8_utf16<char16_t>,char16_t>().from_bytes(value);
+}
+template<class T> std::u16string NumberToString16(T value) {return UTF8ToUTF16(std::to_string(value));}
+std::string StringPrintf(const char* format,...) {
+  char buffer[2048];va_list args;va_start(args,format);
+  const int size=vsnprintf(buffer,sizeof(buffer),format,args);va_end(args);
+  assert(size>=0 && size<static_cast<int>(sizeof(buffer)));return buffer;
+}
+template<class T> struct WeakPtr {
+  T* pointer;std::weak_ptr<int> alive;
+  explicit operator bool() const {return !alive.expired();}
+  T* get() const {return alive.expired()?nullptr:pointer;}
+  T* operator->() const {assert(!alive.expired());return pointer;}
+};
+template<class T> struct WeakFactory {
+  T* owner;std::shared_ptr<int> token=std::make_shared<int>(0);
+  WeakPtr<T> GetWeakPtr() {return {owner,token};}
+};
+template<class M,class T> auto BindRepeating(M method,WeakPtr<T> weak) {
+  return [method,weak](auto&&... args) {
+    if(weak)std::invoke(method,weak.get(),std::forward<decltype(args)>(args)...);
+  };
+}
+template<class M,class T> auto BindOnce(M method,WeakPtr<T> weak) {return BindRepeating(method,weak);}
+}
+#include "pen_update_archive.h"
+using SkColor=unsigned;
+constexpr SkColor SK_ColorWHITE=0xffffff;
+constexpr SkColor SkColorSetRGB(int r,int g,int b){return (r<<16)|(g<<8)|b;}
+namespace gfx {
+enum {NO_ELIDE,ALIGN_LEFT};
+struct Point {int x_=0,y_=0;int x()const{return x_;}int y()const{return y_;}};
+struct Rect {
+  int x_=0,y_=0,w_=0,h_=0;
+  int x()const{return x_;}int y()const{return y_;}int width()const{return w_;}int height()const{return h_;}
+  Point origin()const{return {x_,y_};}
+  void Offset(int x,int y){x_+=x;y_+=y;}
+};
+struct Insets {explicit Insets(int) {}};
+struct Size {int w,h;Size(int w,int h):w(w),h(h){}};
+}
+namespace views {
+struct BoxLayout {
+  enum class Orientation{kVertical};enum class CrossAxisAlignment{kStretch};
+  BoxLayout(Orientation,gfx::Insets,int) {}
+  void set_cross_axis_alignment(CrossAxisAlignment) {}
+};
+struct View {
+  virtual ~View() = default;
+  int width_=936,height_=280,id=0,x=0,y=0;bool visible=true,enabled=true;
+  std::vector<std::unique_ptr<View>> children;
+  std::unique_ptr<BoxLayout> layout;
+  template<class T>T* AddChildView(std::unique_ptr<T> child){auto* raw=child.get();children.push_back(std::move(child));return raw;}
+  BoxLayout* SetLayoutManager(std::unique_ptr<BoxLayout> value){layout=std::move(value);return layout.get();}
+  int width()const{return width_;}
+  void InvalidateLayout() {}
+  void SetPreferredSize(gfx::Size size){width_=size.w;height_=size.h;}
+  void SetID(int value){id=value;}
+  void SetVisible(bool value){visible=value;}
+  void SetBackground(std::unique_ptr<int>) {}
+  void SetBounds(int a,int b,int w,int h){x=a;y=b;width_=w;height_=h;}
+  bool IsDrawn()const{return visible;}
+  bool GetEnabled()const{return enabled;}
+  gfx::Rect GetVisibleBounds()const{return {0,0,width_,height_};}
+  gfx::Rect GetBoundsInScreen()const{return {x,y,width_,height_};}
+  View* GetViewByID(int wanted){if(id==wanted)return this;for(auto& child:children)if(auto* result=child->GetViewByID(wanted))return result;return nullptr;}
+};
+std::unique_ptr<int> CreateRoundedRectBackground(SkColor,int){return std::make_unique<int>(0);}
+struct Label:View {
+  explicit Label(std::u16string value):text(std::move(value)) {}
+  std::u16string text;bool multiline=false,character_break=false;int max_lines=1,elide=-1;
+  void SetText(const std::u16string& value){text=value;}
+  void SetMultiLine(bool value){multiline=value;}
+  void SetMaxLines(int value){max_lines=value;}
+  void SetAllowCharacterBreak(bool value){character_break=value;}
+  void SetElideBehavior(int value){elide=value;}
+  void SetHorizontalAlignment(int) {}
+  void SetEnabledColor(SkColor) {}
+  void SizeToFit(int width){width_=width;height_=20*(1+static_cast<int>(std::count(text.begin(),text.end(),u'\n'))+static_cast<int>(text.size())/std::max(1,width/8));}
+};
+struct MdTextButton:View {
+  MdTextButton(std::function<void()> callback,std::u16string label):callback(std::move(callback)),label(std::move(label)) {}
+  std::function<void()> callback;std::u16string label;
+  void SetCornerRadius(int){}void SetEnabledTextColors(SkColor){}void SetBgColorOverrideDeprecated(SkColor){}
+};
+struct ProgressBar:View {double value=0;void SetValue(double next){value=next;}void SetForegroundColor(SkColor){}void SetPreferredHeight(int h){height_=h;}};
+}
+namespace pen {
+PRODUCTION_STAGES
+PRODUCTION_PROGRESS
+PRODUCTION_SNAPSHOT
+void StyleChromeAction(views::MdTextButton*) {}
+struct ToolButton:views::View {
+  std::u16string tooltip,accessible;
+  void SetTooltipText(const std::u16string& value){tooltip=value;}
+  void SetAccessibleName(const std::u16string& value){accessible=value;}
+};
+class UpdateController {
+ public:
+  UpdateSnapshot state;
+  unsigned checks=0,downloads=0,cancels=0,laters=0,shutdowns=0,ready=0;
+  std::function<void()> changed;
+  std::function<void(base::FilePath,update::ArchiveResult)> install;
+  const UpdateSnapshot& snapshot()const{return state;}
+  bool PrepareTransportTrial(const GURL&) {return false;}
+  void BrowserReady(){++ready;}
+  void Check(){++checks;state.stage=UpdateStage::kChecking;if(changed)changed();}
+  void Download(std::function<void(base::FilePath,update::ArchiveResult)> callback){++downloads;install=std::move(callback);state.stage=UpdateStage::kDownloading;if(changed)changed();}
+  void Cancel(){++cancels;install={};state.stage=UpdateStage::kCancelled;if(changed)changed();}
+  void Later(){++laters;state.notice=false;if(changed)changed();}
+  void Shutdown(){++shutdowns;install={};if(changed)changed();}
+  void InstallFailed(std::string message){state.message=std::move(message);state.stage=UpdateStage::kVerified;if(changed)changed();}
+};
+struct UpdateLifecycleSurface {void Close(){}void Cancel(){}};
+struct UpdateLifecycleTimer {unsigned stops=0;void Stop(){++stops;}};
+struct UpdateLifecycleDeparture {bool busy()const{return false;}};
+struct BrowserContext {
+  struct Permissions {void RevokeAll(){}} permissions;
+  struct Extensions {bool suspended=false;void SetSuspended(bool value){suspended=value;}} extension;
+  Permissions& capture_permissions(){return permissions;}
+  Extensions* extensions(){return &extension;}
+};
+class Window {
+ public:
+  Window(){
+    more_=root_->AddChildView(std::make_unique<ToolButton>());more_->SetID(kUpdateMoreControlId);
+    update_notice_dot_=more_->AddChildView(std::make_unique<views::View>());
+    update_controller_=std::make_unique<UpdateController>();
+    update_controller_->changed=[this]{OnUpdateChanged();};
+  }
+  bool closing_=false,exiting_=false,updates_stopped_=false,update_ready_notified_=false,update_notice_dismissed_=false,dark_=false;
+  int pending_restart_=0;Panel panel_=Panel::kNone;
+  std::optional<UpdateStage> update_panel_stage_;
+  std::string update_ui_geometry_;
+  std::unique_ptr<UpdateController> update_controller_;
+  views::View root_storage;views::View* root_=&root_storage;
+  ToolButton* more_=nullptr;views::View* update_notice_dot_=nullptr;
+  views::Label* update_progress_text_=nullptr;views::ProgressBar* update_progress_bar_=nullptr;
+  views::View* panel_view=nullptr;
+  unsigned rebuilds=0,shows=0;
+  std::u16string status_;
+  UpdateLifecycleTimer toolbar_timer_;
+  std::optional<bool> pending_toolbar_visibility_;
+  uint64_t toolbar_visibility_epoch_=0;
+  UpdateLifecycleDeparture tab_departure_;
+  UpdateLifecycleSurface prompt;
+  UpdateLifecycleSurface* capture_prompt_=&prompt;
+  UpdateLifecycleSurface* extension_surface_=nullptr;
+  UpdateLifecycleSurface* extension_permission_prompt_=nullptr;
+  struct Effects {int Take(){return 0;}} deferred_preference_effects_;
+  std::unique_ptr<BrowserContext> context_=std::make_unique<BrowserContext>();
+  bool english=true;
+  base::WeakFactory<Window> weak_factory_{this};
+  std::u16string Text(const char* id)const{return Localized(id,english);}
+  void ShowPanel(Panel panel){++shows;panel_=panel;RebuildPanel();}
+  void ClosePanel(){panel_=Panel::kNone;RefreshUpdateNotice();}
+  void RebuildPanel(){++rebuilds;ResetUpdatePanelViews();if(panel_!=Panel::kUpdate)return;if(root_->children.size()>1)root_->children.pop_back();panel_view=root_->AddChildView(BuildUpdatePanel());}
+  void UpdateToolbar(){RefreshUpdateNotice();}
+  void ApplyPreferenceEffects(int){}
+  bool BeginRestart(int);
+  void CancelToolbarVisibility();
+  void CancelRestart();
+  void OpenUpdatePanel();void CheckForUpdate();void DownloadUpdate();void CancelUpdate();void LaterUpdate();
+  void BeginUpdateInstall(base::FilePath,update::ArchiveResult);void StopUpdates();void NotifyUpdateBrowserReady();
+  void OnUpdateChanged();void RefreshUpdateNotice();void LogUpdateUi();void RefreshUpdateProgress();void ResetUpdatePanelViews();
+  std::u16string CurrentApplicationVersion()const;
+  std::unique_ptr<views::View> BuildUpdatePanel();
+};
+PRODUCTION_CANCEL_TOOLBAR
+PRODUCTION_BEGIN_RESTART
+PRODUCTION_CANCEL_RESTART
+}
+PRODUCTION_UPDATE_SOURCE
+
+std::vector<views::Label*> labels(views::View* view) {
+  std::vector<views::Label*> result;
+  if(auto* label=dynamic_cast<views::Label*>(view))result.push_back(label);
+  for(auto& child:view->children){auto nested=labels(child.get());result.insert(result.end(),nested.begin(),nested.end());}
+  return result;
+}
+views::MdTextButton* button(views::View* view,const std::u16string& text) {
+  if(auto* control=dynamic_cast<views::MdTextButton*>(view);control && control->label==text)return control;
+  for(auto& child:view->children)if(auto* result=button(child.get(),text))return result;
+  return nullptr;
+}
+bool contains(views::View* view,const std::u16string& text) {
+  const auto rows=labels(view);return std::any_of(rows.begin(),rows.end(),[&](auto* row){return row->text.find(text)!=std::u16string::npos;});
+}
+int main() {
+  using namespace pen;
+  std::ostringstream logs;auto* previous=std::clog.rdbuf(logs.rdbuf());
+  for(int width:{280,936})for(bool dark:{false,true})for(bool english:{false,true}) {
+    Window window;window.root_->width_=width;window.dark_=dark;window.english=english;
+    auto& state=window.update_controller_->state;
+    state.current="2.0.1";state.target="2.0.3";
+    state.notes={{{{2,0,3}},"<script>PRIVATE_NOTE</script>\n"+std::string(5000,'X')+"\nEND_NOTE"},{{{2,0,2}},"earlier cumulative note"}};
+    for(auto stage:{UpdateStage::kIdle,UpdateStage::kChecking,UpdateStage::kCurrent,UpdateStage::kAvailable,
+        UpdateStage::kDownloading,UpdateStage::kVerifying,UpdateStage::kVerified,UpdateStage::kInstalling,
+        UpdateStage::kCancelled,UpdateStage::kFailed}) {
+      state.stage=stage;state.message=stage==UpdateStage::kVerified?"update_install_unavailable":"";
+      window.panel_=Panel::kUpdate;window.RebuildPanel();
+      assert(contains(window.panel_view,u"2.0.1") && contains(window.panel_view,u"2.0.3"));
+      assert(contains(window.panel_view,u"<script>PRIVATE_NOTE</script>") && contains(window.panel_view,u"END_NOTE"));
+      assert(contains(window.panel_view,u"earlier cumulative note"));
+      for(auto* row:labels(window.panel_view))assert(row->multiline && row->max_lines==0 && row->character_break && row->elide==gfx::NO_ELIDE);
+      if(stage==UpdateStage::kAvailable){
+        assert(!state.install_available);
+        assert(button(window.panel_view,window.Text("update_download_verify")));
+        assert(!button(window.panel_view,window.Text("update_download_install")));
+        assert(contains(window.panel_view,window.Text("update_download_only")));
+        assert(!contains(window.panel_view,window.Text("update_auto_install")));
+        state.install_available=true;window.RebuildPanel();
+        assert(button(window.panel_view,window.Text("update_download_install")));
+        assert(contains(window.panel_view,window.Text("update_auto_install")));
+        assert(!contains(window.panel_view,window.Text("update_download_only")));
+        state.install_available=false;
+      }
+      if(stage==UpdateStage::kChecking || stage==UpdateStage::kDownloading || stage==UpdateStage::kVerifying)assert(button(window.panel_view,window.Text("cancel")));
+      if(stage==UpdateStage::kVerified){assert(contains(window.panel_view,window.Text("update_install_unavailable")));assert(button(window.panel_view,window.Text("update_later")));assert(button(window.panel_view,window.Text("retry")));assert(!button(window.panel_view,window.Text("cancel")));}
+    }
+    state.stage=UpdateStage::kDownloading;window.RebuildPanel();
+    auto* cancel=button(window.panel_view,window.Text("cancel"));const auto rebuilds=window.rebuilds;
+    state.progress={4096,8192,4,false,2048,2,true};window.OnUpdateChanged();
+    assert(window.rebuilds==rebuilds && cancel==button(window.panel_view,window.Text("cancel")));
+    assert(window.update_progress_bar_->value==.5 && window.update_progress_text_->text.find(u"4.0 KiB")!=std::u16string::npos);
+    state.progress.total=0;state.progress.bytes_per_second=std::nan("");window.OnUpdateChanged();
+    assert(window.update_progress_bar_->value==-1 && window.update_progress_text_->text.find(u"--/s")!=std::u16string::npos);
+    state.progress.total=1;window.OnUpdateChanged();assert(window.update_progress_bar_->value==1);
+  }
+  Window window;auto* controller=window.update_controller_.get();
+  controller->state.current="PRIVATE_VERSION";controller->state.stage=UpdateStage::kAvailable;controller->state.target="2.0.3";controller->state.notice=true;
+  window.OnUpdateChanged();assert(window.shows==0 && window.update_notice_dot_->visible);
+  window.LaterUpdate();assert(controller->laters==1 && !window.update_notice_dot_->visible);
+  controller->state.notice=true;window.OnUpdateChanged();assert(!window.update_notice_dot_->visible && window.shows==0);
+  window.NotifyUpdateBrowserReady();window.NotifyUpdateBrowserReady();assert(controller->ready==1);
+  window.OpenUpdatePanel();assert(window.shows==1 && controller->checks==0);
+  window.DownloadUpdate();assert(controller->downloads==1 && controller->install);
+  update::ArchiveResult archive;archive.error=update::ArchiveError::kNone;
+  auto completed=std::move(controller->install);completed(base::FilePath("/PRIVATE_PATH/package.amr"),archive);
+  assert(controller->state.stage==UpdateStage::kVerified && controller->state.message=="update_install_unavailable");
+  assert(contains(window.panel_view,window.Text("update_install_unavailable")));
+  window.CheckForUpdate();assert(controller->checks==1);
+  window.CancelUpdate();assert(controller->cancels==1);
+  window.StopUpdates();window.StopUpdates();assert(controller->shutdowns==1);
+  window.CheckForUpdate();window.DownloadUpdate();window.CancelUpdate();window.NotifyUpdateBrowserReady();
+  assert(controller->checks==1 && controller->downloads==1 && controller->cancels==1 && controller->ready==1);
+  Window restarting;
+  auto* resumed=restarting.update_controller_.get();resumed->state.stage=UpdateStage::kAvailable;
+  restarting.DownloadUpdate();assert(resumed->downloads==1);
+  restarting.pending_toolbar_visibility_=false;
+  restarting.toolbar_visibility_epoch_=4;
+  assert(restarting.BeginRestart(72) && restarting.pending_restart_==72);
+  assert(!restarting.pending_toolbar_visibility_ && restarting.toolbar_visibility_epoch_==5);
+  assert(restarting.toolbar_timer_.stops==1);
+  assert(resumed->cancels==1 && resumed->shutdowns==0 && !restarting.updates_stopped_);
+  assert(restarting.context_->extension.suspended);
+  restarting.CancelRestart();
+  assert(restarting.pending_restart_==0 && !restarting.context_->extension.suspended);
+  restarting.CheckForUpdate();assert(resumed->checks==1 && resumed->state.stage==UpdateStage::kChecking);
+  resumed->state.stage=UpdateStage::kInstalling;
+  assert(!restarting.BeginRestart(75) && restarting.pending_restart_==0);
+  assert(resumed->cancels==1 && resumed->shutdowns==0);
+  for(const char* message:{"update_storage_failed","update_check_failed","update_catalog_invalid","update_download_failed","update_invalid_archive","update_cancelled","update_install_unavailable"})
+    for(bool english:{false,true})assert(Localized(message,english)!=u"?" && !Localized(message,english).empty());
+  assert(Localized("update_current",true).find(u"up to date")==std::u16string::npos);
+  std::clog.rdbuf(previous);
+  assert(logs.str().find("PRIVATE")==std::string::npos && logs.str().find("http")==std::string::npos);
+  std::cout<<"Actual update UI methods passed: stages, untruncated plain notes, stable controls, visible notice, shutdown and retained unavailable install\n";
+}

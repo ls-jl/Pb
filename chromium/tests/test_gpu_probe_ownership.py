@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 PROJECT = Path(__file__).resolve().parents[2]
-SDK = Path(os.environ.get('WPE_SDK_ROOT', '/srv/wpe-build/sdk')) / 'debian12-arm64'
+SDK = Path(os.environ.get('CHROMIUM_SDK_ROOT', '/srv/chromium-build/sdk')) / 'debian12-arm64'
 SOURCE = Path(os.environ.get('GPU_PROBE_SOURCE', str(PROJECT / 'chromium/runtime/pen-gpu-probe.c')))
 
 

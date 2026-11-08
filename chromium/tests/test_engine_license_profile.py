@@ -36,6 +36,87 @@ class ProfileTests(unittest.TestCase):
         a,b=old['source_files'],new['source_files']
         self.assertEqual(set(a),set(b))
         self.assertEqual([key for key in a if a[key]!=b[key]],['pen_browser/BUILD.gn'])
+        self.assertEqual(b['pen_browser/BUILD.gn'],'83ef9ef5299da0d512d892cfa535e878c003f75369c7e334f8e618b30a0920c5')
+
+    def test_local_keyboard_profile_preserves_its_historical_gn_without_rewriting_old_profiles(self):
+        root=Path(__file__).resolve().parents[1]
+        old=json.loads((root/'licenses/engine-metadata-d309-tab-navigation.json').read_text())
+        new=json.loads((root/'licenses/engine-metadata-d309-local-keyboard.json').read_text())
+        self.assertEqual(set(old),set(new))
+        for key in old.keys()-{'source_files'}:self.assertEqual(old[key],new[key],key)
+        a,b=old['source_files'],new['source_files']
+        self.assertEqual(set(a),set(b))
+        self.assertEqual([key for key in a if a[key]!=b[key]],['pen_browser/BUILD.gn'])
+        self.assertEqual(b['pen_browser/BUILD.gn'],'d3fdea6ddf8dcd11b21cfe53d57d725f57d521b813e81eb66446b72410d8f3dc')
+        self.assertIn('"input_method:pen_pinyin"',(root/'embedder/BUILD.gn').read_text())
+
+    def test_extensions_profile_binds_its_reviewed_gn_and_explicit_upstream_resources(self):
+        root=Path(__file__).resolve().parents[1]
+        old=json.loads((root/'licenses/engine-metadata-d309-local-keyboard.json').read_text())
+        new=json.loads((root/'licenses/engine-metadata-d309-extensions.json').read_text())
+        self.assertEqual(set(old),set(new))
+        for key in old.keys()-{'source_files','resource_scope'}:
+            self.assertEqual(old[key],new[key],key)
+        a,b=old['source_files'],new['source_files']
+        self.assertEqual([key for key in a if a[key]!=b[key]],['pen_browser/BUILD.gn'])
+        self.assertEqual(b['pen_browser/BUILD.gn'],'8e1211656ac80a3634a9d242da3720d5db0328eeb498101351686ccd9d3181b8')
+        self.assertEqual(set(b)-set(a),{
+            'extensions/browser/api/BUILD.gn','extensions/extensions_resources.grd',
+            'extensions/renderer/resources/extensions_renderer_resources.grd',
+            'chrome/renderer/resources/BUILD.gn','chrome/renderer/resources/extensions/BUILD.gn',
+            'chrome/renderer/resources/extensions/action_custom_bindings.js',
+            'mojo/public/js/mojo_bindings_resources.grd'})
+        for key in old['resource_scope'].keys()-{'shipping_paks'}:
+            self.assertEqual(old['resource_scope'][key],new['resource_scope'][key])
+        self.assertEqual(set(new['resource_scope']['shipping_paks']),{'pen_browser.pak'})
+        self.assertNotEqual(old['resource_scope']['shipping_paks'],new['resource_scope']['shipping_paks'])
+
+    def test_updates_profile_preserves_its_recorded_gn_and_notices(self):
+        root=Path(__file__).resolve().parents[1]
+        old=json.loads((root/'licenses/engine-metadata-d309-extensions.json').read_text())
+        new=json.loads((root/'licenses/engine-metadata-d309-updates.json').read_text())
+        self.assertEqual(set(old),set(new))
+        for key in old.keys()-{'source_files'}:
+            self.assertEqual(old[key],new[key],key)
+        a,b=old['source_files'],new['source_files']
+        self.assertEqual(set(a),set(b))
+        self.assertEqual([key for key in a if a[key]!=b[key]],['pen_browser/BUILD.gn'])
+        self.assertEqual(b['pen_browser/BUILD.gn'],'66c237056d68235911be43ceef385d965909389b0f05d5b89612e1cda0c98deb')
+
+    def test_camera_profile_preserves_its_gn_without_changing_notices(self):
+        root=Path(__file__).resolve().parents[1]
+        old=json.loads((root/'licenses/engine-metadata-d309-updates.json').read_text())
+        new=json.loads((root/'licenses/engine-metadata-d309-camera-orientation.json').read_text())
+        self.assertEqual(set(old),set(new))
+        for key in old.keys()-{'source_files'}:
+            self.assertEqual(old[key],new[key],key)
+        a,b=old['source_files'],new['source_files']
+        self.assertEqual(set(a),set(b))
+        self.assertEqual([key for key in a if a[key]!=b[key]],['pen_browser/BUILD.gn'])
+        self.assertEqual(b['pen_browser/BUILD.gn'],'3d0d623384c842ed45096b7305396599cf1f4c95da8086e3e7c2ff70413d522a')
+
+    def test_resume_profile_preserves_historical_gn_and_notices(self):
+        root=Path(__file__).resolve().parents[1]
+        old=json.loads((root/'licenses/engine-metadata-d309-camera-orientation.json').read_text())
+        new=json.loads((root/'licenses/engine-metadata-d309-update-resume.json').read_text())
+        self.assertEqual(set(old),set(new))
+        for key in old.keys()-{'source_files'}:
+            self.assertEqual(old[key],new[key],key)
+        a,b=old['source_files'],new['source_files']
+        self.assertEqual(set(a),set(b))
+        self.assertEqual([key for key in a if a[key]!=b[key]],['pen_browser/BUILD.gn'])
+        self.assertEqual(b['pen_browser/BUILD.gn'],'fad0d8a790279df7b672e985cbfe618918d0171a10d99a763c344107feaef105')
+
+    def test_webgl_timing_profile_binds_current_gn_without_changing_notices(self):
+        root=Path(__file__).resolve().parents[1]
+        old=json.loads((root/'licenses/engine-metadata-d309-update-resume.json').read_text())
+        new=json.loads((root/'licenses/engine-metadata-d309-webgl-sync-timing.json').read_text())
+        self.assertEqual(set(old),set(new))
+        for key in old.keys()-{'source_files'}:
+            self.assertEqual(old[key],new[key],key)
+        a,b=old['source_files'],new['source_files']
+        self.assertEqual(set(a),set(b))
+        self.assertEqual([key for key in a if a[key]!=b[key]],['pen_browser/BUILD.gn'])
         self.assertEqual(b['pen_browser/BUILD.gn'],hashlib.sha256((root/'embedder/BUILD.gn').read_bytes()).hexdigest())
 
     def setUp(self):

@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 
 from miniapp_rotation_trial import raw_point
+from native_rotated_chrome_checks import panel_bounds
 
 
 @dataclass(frozen=True)
@@ -30,9 +31,11 @@ class ProfileGeometry:
     def menu(self, index):
         assert 0 <= index < 6
         columns, rows = (2, 3) if self.width < self.height else (3, 2)
-        width = self.width * 2 // 3
-        return (self.width - width + (index % columns + .5) * width / columns,
-                self.toolbar + (index // columns + .5) * (self.height - self.toolbar - 20) / rows)
+        left, top, width, height = panel_bounds(self.width, self.height, self.toolbar)
+        left += 1; top += 1; width -= 2; height -= 2
+        cell_height = (height - 20) // rows
+        return (left + (index % columns + .5) * width / columns,
+                top + (index // columns + .5) * cell_height)
 
     def max_scroll(self, count):
         assert count > 0

@@ -134,8 +134,8 @@ class NativeGpuOwnerTests(unittest.TestCase):
                 root = Path(temporary)
                 (root/'libexec').mkdir()
                 (root/'gpu/mali/lib').mkdir(parents=True)
-                shutil.copy2(self.root/'probe',root/'libexec/wpe-gpu-probe')
-                shutil.copy2(self.root/'shim.so',root/'gpu/mali/lib/libwpe-mali-gbm-compat.so')
+                shutil.copy2(self.root/'probe',root/'libexec/pen-gpu-probe')
+                shutil.copy2(self.root/'shim.so',root/'gpu/mali/lib/libpen-mali-gbm-compat.so')
                 result = subprocess.run([str(self.root/'io'),temporary,mode],capture_output=True,text=True,timeout=8,
                     env=self.environment())
                 self.assertEqual(result.returncode,0,result.stderr)

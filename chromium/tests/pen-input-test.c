@@ -9,6 +9,7 @@
 static unsigned cancelled, frames, focused, woke, wire_cancelled;
 static struct weston_touch *touch;
 static unsigned keyboard_focus;
+static int64_t last_touch_down_us,last_touch_up_us;
 static unsigned posted_keys;
 static int64_t test_edge_time;
 static int64_t test_edge_clock(void *data) { (void)data; return test_edge_time; }
@@ -60,8 +61,14 @@ void notify_touch_normalized(struct weston_touch_device *device, const struct ti
     int id, double x, double y, const struct weston_point2d_device_normalized *norm, int type)
 {
     assert(device && time && id > 0 && x >= 0 && y >= 0 && !norm);
-    if (type == WL_TOUCH_DOWN) { ++touch->num_tp; ++touch->seat->compositor->idle_inhibit; }
-    if (type == WL_TOUCH_UP) { assert(touch->num_tp); --touch->num_tp; --touch->seat->compositor->idle_inhibit; }
+    if (type == WL_TOUCH_DOWN) {
+        ++touch->num_tp; ++touch->seat->compositor->idle_inhibit;
+        last_touch_down_us=(int64_t)time->tv_sec*1000000+time->tv_nsec/1000;
+    }
+    if (type == WL_TOUCH_UP) {
+        assert(touch->num_tp); --touch->num_tp; --touch->seat->compositor->idle_inhibit;
+        last_touch_up_us=(int64_t)time->tv_sec*1000000+time->tv_nsec/1000;
+    }
 }
 void notify_touch_cancel(struct weston_touch_device *device) { assert(device); ++cancelled; }
 void notify_touch_frame(struct weston_touch_device *device) { assert(device); ++frames; }
@@ -142,7 +149,6 @@ int main(void)
     input.kms=&edge_kms; input.scene_loaded=true; input.scene.state=PEN_HOST_CLEAR;
     input.scene.count=1; input.scene.reserved[0]=(struct pen_host_rect){0,0,300,20};
     input.allowed=true;
-    struct timespec edge_down={2,0},edge_up={2,60000000};
     char policy_dir[]="/tmp/pen-edge-policy-XXXXXX",policy[128];
     assert(mkdtemp(policy_dir));
     assert(snprintf(policy,sizeof(policy),"%s/toolbar-gesture.enabled",policy_dir)>0);
@@ -151,14 +157,20 @@ int main(void)
         assert(policy_fd>=0 && write(policy_fd,enabled?"1":"0",1)==1);close(policy_fd);
         assert(!setenv("CHROMIUM_VAR_DIR",policy_dir,1));
         unsigned edge_frames=frames,edge_focus=keyboard_focus;
-        test_edge_time=2000000;
+        int64_t offset=enabled?300000:0;
+        struct timespec edge_down={2,offset*1000},edge_up={2,(offset+60000)*1000};
+        test_edge_time=2000000+offset;
         emit(&input,PEN_TOUCH_DOWN,20,100,2,&edge_down);emit(&input,PEN_TOUCH_FRAME,0,0,0,&edge_down);
         assert(!state.num_tp);
-        test_edge_time=2060000;
+        test_edge_time=2060000+offset;
         emit(&input,PEN_TOUCH_UP,20,100,2,&edge_up);emit(&input,PEN_TOUCH_FRAME,0,0,0,&edge_up);
         assert(!state.num_tp);
-        assert(!pen_system_edge_tick(input.edge,2200000,true,2190000));
+        assert(pen_system_edge_tick(input.edge,2200000+offset,true,2190000+offset)==2260000+offset);
+        assert(frames==edge_frames+1 && keyboard_focus==edge_focus+1 && state.num_tp==1);
+        assert(last_touch_down_us==2200000+offset);
+        assert(!pen_system_edge_tick(input.edge,2260000+offset,true,2250000+offset));
         assert(frames==edge_frames+2 && keyboard_focus==edge_focus+1 && !state.num_tp);
+        assert(last_touch_up_us-last_touch_down_us==60000 && compositor.idle_inhibit==3);
         assert(!unlink(policy));
     }
     assert(!unsetenv("CHROMIUM_VAR_DIR") && !rmdir(policy_dir));

@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import argparse
+import ctypes
 import hashlib
 import signal
 
@@ -172,7 +173,6 @@ sys.exit(74)
     navigation = 'https://example.test/native-fixture'
     env.pop('CHROMIUM_AUDIO_BUFFER_FRAMES',None)
     env.pop('CHROMIUM_AUDIO_MIXER',None)
-    env.pop('CHROMIUM_WPE_IMPORT_MODE',None)
     env.pop('CHROMIUM_GPU_STARTUP_OVERRIDE',None)
     result = subprocess.run([str(binary), navigation], env=env, text=True, capture_output=True, timeout=20)
     assert result.returncode == 74, (result.returncode, result.stderr)
@@ -195,6 +195,7 @@ sys.exit(74)
     startup_rows=[]
     rejected_urls=('--pen-panel-width=63','--pen-workdir=/not-used-by-fixture',
         '--gpu-launcher=/not-executed-by-fixture','--single-process','--no-sandbox',
+        '--pen-import-wpe-db=/unused-legacy-database',
         '--pen-session='+('b'*32),'-help','--','','data:text/html,fixture','intent://fixture','about:config')
     accepted_urls=('https://example.test/native-fixture','http://example.test/',
         'https://example.test/path?x=--single-process','file:///tmp/--fixture.html',
@@ -611,10 +612,10 @@ else:
     assert len(restarts)==3 and len({row['parent'] for row in restarts})==1
     assert not list(root.glob('ipc-*')),'73/75/74 left private audio IPC directories'
     package_root = root / 'pkg'
-    migration_var = package_root / '8001779591038450/data/browser/chromium'
-    migration_var.mkdir(parents=True, mode=0o700)
-    (migration_var/'browser-session').write_text(session)
-    (migration_var/'browser-session').chmod(0o600)
+    isolated_var = package_root / '8001779591038450/data/browser/chromium'
+    isolated_var.mkdir(parents=True, mode=0o700)
+    (isolated_var/'browser-session').write_text(session)
+    (isolated_var/'browser-session').chmod(0o600)
     old_database = package_root / '8001779591038449/data/browser/browser.sqlite3'
     old_database.parent.mkdir(parents=True)
     def database(path,value=None):
@@ -622,32 +623,53 @@ else:
             db.executescript('PRAGMA user_version=1;CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);')
             if value is not None:db.execute("INSERT INTO meta VALUES('gpu_acceleration',?)",(value,))
         path.chmod(0o600)
-    database(old_database,'0')
-    original = old_database.read_bytes()
-    migration_env = dict(env, CHROMIUM_VAR_DIR=str(migration_var), CHROMIUM_WPE_IMPORT_MODE='auto')
-    result = subprocess.run([str(binary),'about:blank'],env=migration_env,text=True,capture_output=True,timeout=20)
-    assert result.returncode==74,(result.returncode,result.stderr)
-    migration_args=[json.loads(line)['args'] for line in (migration_var/'observed').read_text().splitlines()]
-    assert len(migration_args)==3 and all('--pen-import-wpe-db='+str(old_database) in item for item in migration_args)
-    assert old_database.read_bytes()==original
-    # An existing Chromium database wins even when the old source is gone.
-    (migration_var/'chromium').mkdir(mode=0o700)
-    database(migration_var/'chromium/browser.sqlite3','0')
+    database(old_database,'1')  # Must not supply GPU preferences to Chromium.
+    for suffix in ('-wal','-shm'):
+        Path(str(old_database)+suffix).write_bytes(b'preserve legacy sidecar')
+    original = {path.name:path.read_bytes() for path in old_database.parent.iterdir()}
+    isolated_env = dict(env, CHROMIUM_VAR_DIR=str(isolated_var), CHROMIUM_WPE_IMPORT_MODE='auto')
+    # Detect opens/reads, not only writes. Watch the sibling directory as well
+    # as its DB/WAL/SHM while launching and restarting the real supervisor.
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.inotify_init1.argtypes = [ctypes.c_int]
+    libc.inotify_init1.restype = ctypes.c_int
+    libc.inotify_add_watch.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_uint32]
+    libc.inotify_add_watch.restype = ctypes.c_int
+    watcher = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
+    assert watcher >= 0, ctypes.get_errno()
+    try:
+        for path in (old_database.parent, *old_database.parent.iterdir()):
+            assert libc.inotify_add_watch(watcher, os.fsencode(path), 0x1 | 0x20) >= 0, ctypes.get_errno()
+        # Discard the test's own directory enumeration before the launch.
+        try:os.read(watcher,65536)
+        except BlockingIOError:pass
+        for own_database in (False, True):
+            (isolated_var/'trials').write_text('0')
+            if own_database:
+                (isolated_var/'chromium').mkdir(mode=0o700)
+                database(isolated_var/'chromium/browser.sqlite3','0')
+            result = subprocess.run([str(binary),'about:blank'],env=isolated_env,
+                text=True,capture_output=True,timeout=20)
+            assert result.returncode==74,(result.returncode,result.stderr)
+            rows=[json.loads(line)['args'] for line in (isolated_var/'observed').read_text().splitlines()]
+            assert len(rows)==(6 if own_database else 3)
+            assert all(not any(arg.startswith('--pen-import-wpe-db') for arg in row) for row in rows)
+            assert all('--pen-renderer-status=cpu-off' in row for row in rows)
+            assert ('source=chromium-db' in result.stderr)==own_database
+        try:events=os.read(watcher,65536)
+        except BlockingIOError:events=b''
+        assert not events, 'Supervisor opened/read sibling WPE data'
+    finally:
+        os.close(watcher)
+    assert {path.name:path.read_bytes() for path in old_database.parent.iterdir()}==original
+    (isolated_var/'chromium/browser.sqlite3').unlink()
     old_database.unlink()
-    result=subprocess.run([str(binary),'about:blank'],env=migration_env,text=True,capture_output=True,timeout=20)
-    assert result.returncode==74,(result.returncode,result.stderr)
-    assert not any(arg.startswith('--pen-import-wpe-db=') for arg in json.loads((migration_var/'observed').read_text().splitlines()[-1])['args'])
-    (migration_var/'chromium/browser.sqlite3').unlink()
-    # No prior WPE installation is a valid fresh start.
-    result=subprocess.run([str(binary),'about:blank'],env=migration_env,text=True,capture_output=True,timeout=20)
-    assert result.returncode==74,(result.returncode,result.stderr)
-    assert not any(arg.startswith('--pen-import-wpe-db=') for arg in json.loads((migration_var/'observed').read_text().splitlines()[-1])['args'])
+    # Even invalid or missing sibling state is irrelevant to a fresh launch.
     old_database.symlink_to(var/'observed')
-    for bad_env in (migration_env,dict(env,CHROMIUM_WPE_IMPORT_MODE='auto'),dict(migration_env,CHROMIUM_WPE_IMPORT_MODE='invalid')):
-        result=subprocess.run([str(binary),'about:blank'],env=bad_env,text=True,capture_output=True,timeout=5)
-        assert result.returncode==2 and 'migration discovery failed' in result.stderr,(result.returncode,result.stderr)
-    # Explicit isolated tests do not access the old source, even a bad one.
-    result=subprocess.run([str(binary),'about:blank'],env=dict(migration_env,CHROMIUM_WPE_IMPORT_MODE='off'),text=True,capture_output=True,timeout=20)
+    result=subprocess.run([str(binary),'about:blank'],env=isolated_env,text=True,capture_output=True,timeout=20)
+    assert result.returncode==74,(result.returncode,result.stderr)
+    old_database.unlink()
+    result=subprocess.run([str(binary),'about:blank'],env=isolated_env,text=True,capture_output=True,timeout=20)
     assert result.returncode==74,(result.returncode,result.stderr)
     child = subprocess.Popen([str(binary), 'about:blank'], env=dict(env, NATIVE_STOP_TEST='1'),
         text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -944,6 +966,24 @@ IFS= read -r command
     assert '--pen-direct-mpp='+str(root/'lib/libpen_mpp.so.1') in vpu['args']
     assert '--disable-accelerated-video-decode' not in vpu['args']
     assert '--pen-mpp-hevc' not in vpu['args']
+    encoder_marker=root/'mpp-encoder';encoder_marker.write_text('h264\n');encoder_marker.chmod(0o644)
+    encoder_library=root/'lib/libpen_mpp_encoder.so.2'
+    result=subprocess.run([str(binary),'about:blank'],env=env,text=True,capture_output=True,timeout=5)
+    assert result.returncode==2 and 'encoder ABI 2 library' in result.stderr,result.stderr
+    old_encoder=root/'lib/libpen_mpp_encoder.so.1';old_encoder.touch()
+    result=subprocess.run([str(binary),'about:blank'],env=env,text=True,capture_output=True,timeout=5)
+    assert result.returncode==2 and 'encoder ABI 2 library' in result.stderr,result.stderr
+    encoder_library.touch();encoder_library.chmod(0o644)
+    result=subprocess.run([str(binary),'about:blank'],env=env,text=True,capture_output=True,timeout=5)
+    assert result.returncode==2 and 'mixed MPP encoder ABIs' in result.stderr,result.stderr
+    old_encoder.unlink();start=len((var/'observed').read_text().splitlines())
+    result=subprocess.run([str(binary),'about:blank'],env=dict(env,NATIVE_GPU_TEST='placeholder',CHROMIUM_MPP_MODE='auto'),
+        text=True,capture_output=True,timeout=20)
+    assert result.returncode==74,(result.returncode,result.stderr)
+    encoder=json.loads((var/'observed').read_text().splitlines()[start])
+    assert '--pen-direct-mpp-encoder='+str(encoder_library) in encoder['args']
+    assert not any('libpen_mpp_encoder.so.1' in arg for arg in encoder['args'])
+    encoder_marker.unlink();encoder_library.unlink()
     hevc_marker=root/'mpp-hevc';hevc_marker.write_text('main8\n');hevc_marker.chmod(0o644)
     cached_output=root/'mpp-cpu-cacheable';cached_output.write_text('cached\n');cached_output.chmod(0o644)
     start=len((var/'observed').read_text().splitlines())

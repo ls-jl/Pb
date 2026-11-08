@@ -29,7 +29,7 @@ def verify_archive(archive,receipt):
     assert receipt['appid']=='8001779591038450' and receipt['diagnostic_gpu'] is True
     assert receipt['gpu_mode']=='auto' and receipt['gpu_kernel_policy']==DIAGNOSTIC_POLICY
     assert all(receipt[k] is True for k in ('touch_trial','diagnostics','diagnostic_capture'))
-    assert receipt.get('import_wpe_data') is False and receipt.get('gpu_startup_override')==''
+    assert receipt.get('gpu_startup_override')==''
     assert type(receipt['diagnostic_timeout_seconds']) is int and receipt['diagnostic_timeout_seconds']==600
     assert receipt['capture_policy']=='deny' and receipt['distribution_variant']=='gpu-private'
     assert receipt['test_url']=='http://127.0.0.1:49153/rotation-seat.html?gpu=1'

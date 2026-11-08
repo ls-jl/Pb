@@ -99,18 +99,18 @@ for (const kind of ['pending', 'uncertain', 'stale', 'foreign-session', 'foreign
   })
 }
 
-for (const mode of ['absent', 'unsupported', 'empty-panel', 'wpe']) {
+for (const mode of ['absent', 'unsupported', 'empty-panel', 'default-engine']) {
   withWriteTimers(timers => {
     const f = fixture(() => mode === 'unsupported' ? { status: 'unsupported' } : { keyboard: false })
     try {
       if (mode === 'absent') delete f.bridge.browserPlayer.getHostInputState
-      if (mode === 'wpe') f.component.pageOptions = () => ({ engine: 'wpe' })
+      if (mode === 'default-engine') f.component.pageOptions = () => ({})
       f.bridge.startTextareaProbe('current'); fire(timers)
       assert.equal(timers.at(-1).milliseconds, 250)
       fire(timers)
       assert.equal(f.opens(), 1, mode)
       assert.equal(f.component.keyboard.activeBackend, 'global')
-      if (mode === 'wpe' || mode === 'absent') assert.equal(f.reads(), 0)
+      if (mode === 'absent') assert.equal(f.reads(), 0)
     } finally { f.cleanup() }
   })
 }

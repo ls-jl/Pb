@@ -28,6 +28,7 @@ def run(source,include,output):
         result=subprocess.run([str(binary),directory],text=True,capture_output=True,timeout=10,
             env=dict(os.environ,ASAN_OPTIONS='halt_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1'))
     report=dict(kind='actual_profile_storage_entry',source_sha256=hashlib.sha256(original).hexdigest(),
+        guest_directory_sha256=hashlib.sha256((include/'pen_guest_directory.h').read_bytes()).hexdigest(),
         key_header_sha256=hashlib.sha256((include/'pen_cookie_key.h').read_bytes()).hexdigest(),
         exit=result.returncode,stdout=result.stdout,stderr=result.stderr,
         limits='Old constructor filesystem prologue/new factory and actual key helper execute. Base filesystem/entropy/CHECK/network/crypto boundaries are explicit mocks; not whole-engine sanitizer or hardware coverage.')

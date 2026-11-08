@@ -9,7 +9,7 @@ if pkg-config --exists libdrm; then
     read -r -a flags <<< "$(pkg-config --cflags libdrm)"
 else
     # Only architecture-neutral declarations are needed: libdrm is mocked.
-    SDK=${WPE_SDK_ROOT:-/srv/wpe-build/sdk}/debian12-arm64
+    SDK=${CHROMIUM_SDK_ROOT:-/srv/chromium-build/sdk}/debian12-arm64
     [[ -f "$SDK/usr/include/xf86drmMode.h" ]] || { echo 'libdrm headers required' >&2; exit 2; }
     flags=(-idirafter "$SDK/usr/include" -I"$SDK/usr/include/libdrm")
 fi

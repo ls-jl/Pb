@@ -1,0 +1,110 @@
+"""Sanitize actual navigation publication with fake Content/Views boundaries."""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+from test_mpp_video_encoder_rates import method
+
+ROOT = Path(__file__).resolve().parents[2]
+FIXTURE = r'''
+#include <cassert>
+#include <cstdint>
+#include <optional>
+#include <string>
+namespace base {
+std::u16string UTF8ToUTF16(const std::string& s) { return {s.begin(),s.end()}; }
+std::string UTF16ToUTF8(const std::u16string& s) { return {s.begin(),s.end()}; }
+template<class T> struct WeakPtr {
+ T* p=nullptr; explicit operator bool() const{return p;}
+ T* operator->() const{return p;}
+};
+template<class F,class... A> int BindOnce(F,A...){return 0;}
+}
+struct Url { std::string spec()const{return "https://settled.test/";}
+ bool SchemeIsHTTPOrHTTPS()const{return true;} };
+namespace content { struct NavigationHandle {
+ bool primary=true,committed=true,same=false,error=false;
+ bool IsInPrimaryMainFrame()const{return primary;} bool HasCommitted()const{return committed;}
+ bool IsSameDocument()const{return same;} bool IsErrorPage()const{return error;}
+ Url GetURL()const{return {};}
+}; }
+struct Field {std::u16string text=u"draft";int writes=0;
+ void SetText(std::u16string s){text=s;++writes;} };
+struct Keyboard {std::string id_;bool address_target_=false;
+ ACTUAL_OWNERSHIP
+};
+struct BrowserStore {int RecordVisit(){return 0;}};
+struct Tasks {int calls=0;void PostTaskAndReplyWithResult(int,int,int){++calls;}};
+struct Contents {std::u16string GetTitle(){return u"Title";}};
+struct Departure {int calls=0;void Cancel(){++calls;}};
+struct Timer {int stops=0;void Stop(){++stops;}};
+#define FROM_HERE 0
+namespace pen {
+struct Window {
+ bool closing_=false,exiting_=false,recovery_needed_=true;
+ uint64_t navigation_epoch_=0,tab_document_epoch_=0;int64_t visit_id_=3;
+ Timer toolbar_timer_;
+ std::optional<bool> pending_toolbar_visibility_=false;
+ uint64_t toolbar_visibility_epoch_=9;
+ struct {struct {int id=1;}profile;}state_;
+ Departure tab_departure_;Field field;Field* address_=&field;
+ Keyboard keyboard;Keyboard* keyboard_=&keyboard;
+ Tasks tasks;Tasks* io_=&tasks;Contents contents;Contents* contents_=&contents;
+ BrowserStore* store_=nullptr;
+ struct Factory {base::WeakPtr<Window>GetWeakPtr(){return {};}}weak_factory_;
+ int captured=0,persisted=0,toolbar=0,extension_events=0,permission_updates=0;
+ void InstallRecoveryView(){}void ApplyPageZoom(){}void PublishGesturePolicy(){}
+ void CaptureTab(){++captured;}void Persist(const char*){++persisted;}
+ void UpdateToolbar(){++toolbar;}void TitleWasSet(void*){}
+ void NotifyExtensionTabsChanged(){++extension_events;}
+ void UpdatePermissionStatus(){++permission_updates;}
+ void DidFinishNavigation(content::NavigationHandle*);
+ void CancelToolbarVisibility();
+};
+ACTUAL_NAVIGATION
+}
+int main(){
+ for(int mode=0;mode<5;++mode){
+  pen::Window w;content::NavigationHandle nav;
+  if(mode==0)w.keyboard_=nullptr;
+  if(mode==1||mode==2){w.keyboard.id_="local-or-official-session";w.keyboard.address_target_=true;}
+  if(mode==3)w.keyboard.id_="web-field-session";
+  if(mode==4)w.keyboard.address_target_=true;
+  w.DidFinishNavigation(&nav);
+  assert(w.field.writes==((mode==1||mode==2)?0:1));
+  if(mode==1||mode==2)assert(w.field.text==u"draft");
+  assert(w.captured==1&&w.persisted==1&&w.toolbar==1&&w.tasks.calls==1);
+  assert(w.extension_events==1);
+  assert(w.permission_updates==1);
+  assert(!w.pending_toolbar_visibility_ && w.toolbar_visibility_epoch_==10 && w.toolbar_timer_.stops==1);
+ }
+ for(int mode=0;mode<3;++mode){
+  pen::Window w;content::NavigationHandle nav;
+  if(mode==0)w.closing_=true;
+  if(mode==1)nav.primary=false;
+  if(mode==2)nav.committed=false;
+  w.DidFinishNavigation(&nav);assert(w.field.writes==0&&w.captured==0&&w.tasks.calls==0&&w.extension_events==0);
+  assert(w.permission_updates==(mode==1?1:0));
+  assert(w.pending_toolbar_visibility_==false && w.toolbar_visibility_epoch_==9 && w.toolbar_timer_.stops==0);
+ }
+ pen::Window same;content::NavigationHandle nav;nav.same=true;
+ same.DidFinishNavigation(&nav);
+ assert(same.pending_toolbar_visibility_==false && same.toolbar_visibility_epoch_==9 && same.toolbar_timer_.stops==0);
+}
+'''
+
+with tempfile.TemporaryDirectory(prefix='address-edit-navigation-') as temporary:
+    root = Path(temporary)
+    navigation = method((ROOT/'chromium/embedder/pen_window.cc').read_text(), 'void Window::DidFinishNavigation(')
+    navigation = method((ROOT/'chromium/embedder/pen_window_menus.cc').read_text(),
+                        'void Window::CancelToolbarVisibility(')+'\n'+navigation
+    ownership = method((ROOT/'chromium/embedder/pen_native_keyboard.h').read_text(), 'bool IsAddressEditing() const')
+    source = root/'test.cc'
+    source.write_text(FIXTURE.replace('ACTUAL_NAVIGATION',navigation).replace('ACTUAL_OWNERSHIP',ownership))
+    binary = root/'test'
+    subprocess.run(['c++','-std=c++20','-O1','-g','-Wall','-Wextra','-Werror',
+        '-fsanitize=address,undefined','-fno-pie','-no-pie',
+        str(source),'-o',str(binary)],check=True,timeout=45)
+    subprocess.run([str(binary)],check=True,timeout=10,env=dict(os.environ,
+        ASAN_OPTIONS='halt_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1'))
+print('Actual navigation publication and address ownership: local/system edits preserved, tab/history still updated; Content/Views mocked')

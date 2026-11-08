@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 HERE=$(cd -- "$(dirname "$0")" && pwd)
-OUTPUT=${1:-/srv/wpe-build/chromium-pen/fixtures}
+OUTPUT=${1:-/srv/chromium-build/chromium-pen/fixtures}
 DURATION=${2:-4}
 case "$DURATION" in ''|*[!0-9]*) exit 2 ;; esac
 [ "$DURATION" -ge 4 ] && [ "$DURATION" -le 60 ] || exit 2

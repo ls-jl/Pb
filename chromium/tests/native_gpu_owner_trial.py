@@ -35,11 +35,13 @@ def build_pm_actor(output,project=None):
     """Build only the diagnostic actor; no device, owner or PM operation occurs."""
     project=Path(project or Path(__file__).resolve().parents[2]).resolve()
     output=Path(output).resolve(strict=True)
-    assert output.is_relative_to(Path('/srv/wpe-build')) and output.is_dir()
+    sys.path.insert(0,str(project/'chromium'))
+    from sdk_config import SDKConfig
+    from browser_pm_inputs import actor_command
+    config=SDKConfig()
+    assert output.is_relative_to(config.work) and output.is_dir()
     assert shutil.disk_usage(output).free>=20*1024**3+16*1024**2, 'Preserve20GiB build reserve'
-    compiler='clang++-18'
-    sdk='/srv/wpe-build/sdk/debian12-arm64'
-    gcc='/srv/wpe-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1'
+    compiler=config.clangxx
     sources=[(Path(__file__).parent/name).resolve() for name in ('pm_device_test.cc','pm_device_transaction.h',
         'rtc_alarm_transaction.h','rtc_alarm_linux.h','pm_deep_transaction.h','gpu_bound_identity.h',
         'pm_browser_binding.h','../runtime/pen-gpu-stock-profile.h','../shared/pen-process-stamp.h')]
@@ -47,8 +49,7 @@ def build_pm_actor(output,project=None):
     inputs={str(path):sha(path) for path in sources}
     binary=output/'pm-device-test'
     assert not binary.exists() and not binary.is_symlink()
-    command=[compiler,'--target=aarch64-buildroot-linux-gnu','--gcc-toolchain='+gcc,'--sysroot='+sdk,
-        '-fuse-ld=lld-18','-O2','-std=c++17','-Wall','-Wextra','-Werror',str(sources[0]),'-o',str(binary)]
+    command=actor_command(project,binary)
     environment=dict(os.environ)
     for name in ('LD_LIBRARY_PATH','LD_PRELOAD','LD_AUDIT','CPATH','C_INCLUDE_PATH','CPLUS_INCLUDE_PATH','LIBRARY_PATH'):
         environment.pop(name,None)
@@ -159,8 +160,8 @@ def main():
         sources=[Path(__file__).with_name(name) for name in ('gpu_reset_test.cc','gpu_reset_sequence.h','gpu_bound_identity.h')]
         if args.gpu_fault_test:sources.append(Path(__file__).with_name('gpu_fault_sequence.h'))
         inputs={str(path):sha(path) for path in sources}
-        sdk='/srv/wpe-build/sdk/debian12-arm64'
-        gcc='/srv/wpe-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1'
+        sdk='/srv/chromium-build/sdk/debian12-arm64'
+        gcc='/srv/chromium-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1'
         binary=args.output/'gpu-reset-test'
         compiler=Path(shutil.which('clang++-18')).absolute()
         linker=Path(shutil.which('ld.lld-18')).absolute()
@@ -373,7 +374,7 @@ def main():
                 parameters=[remote,ack[2],active['birth'],active['boot'],active['module2'].split(':')[2],active['trial']]
                 invocation=('env -i PATH=/usr/bin:/bin LANG=C HOME='+shlex.quote(work)+' TMPDIR='+shlex.quote(work)+
                     ' LD_LIBRARY_PATH='+shlex.quote(remote+'/gpu/mali/lib:'+remote+'/lib')+
-                    ' LD_PRELOAD='+shlex.quote(remote+'/gpu/mali/lib/libwpe-mali-gbm-compat.so')+' '+
+                    ' LD_PRELOAD='+shlex.quote(remote+'/gpu/mali/lib/libpen-mali-gbm-compat.so')+' '+
                     shlex.quote(remote+'/libexec/gpu-reset-test')+' '+' '.join(map(shlex.quote,parameters)))
                 # The detached shell waits for real child/group exit before publishing status.
                 job=invocation+'; code=$?; printf "%d\\n" "$code" >'+shlex.quote(work+'/gpu-reset-child-exit')

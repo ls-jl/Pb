@@ -26,6 +26,21 @@ int main() {
   for(const char* label:{"gpu","gpu-mali","renderer-unknown","cpu-fallback","cpu-off","cpu-unavailable"})
     for(bool english:{false,true})assert(pen::Localized(label,english)!=u"?");
   pen::Preferences preferences;
+  assert(!pen::PreferenceEnabled(preferences,"keyboard_landscape_in_portrait"));
+  for(const char* value:{"0","1"}) assert(pen::ValidPreference("keyboard_landscape_in_portrait",value));
+  assert(!pen::ValidPreference("keyboard_landscape_in_portrait","true"));
+  preferences["keyboard_landscape_in_portrait"]="1";
+  assert(pen::PreferenceEnabled(preferences,"keyboard_landscape_in_portrait"));
+  preferences["keyboard_landscape_in_portrait"]="invalid";
+  assert(!pen::PreferenceEnabled(preferences,"keyboard_landscape_in_portrait"));
+  assert(pen::Preference(preferences,"pinyin_chinese_layout")=="zh26");
+  assert(pen::ValidPreference("pinyin_chinese_layout","zh9"));
+  assert(!pen::ValidPreference("pinyin_chinese_layout","en"));
+  for(bool english:{false,true}) assert(pen::Localized("keyboard_landscape_in_portrait",english)!=u"?");
+  {
+    pen::PreferenceEffects effects; effects.Add("keyboard_landscape_in_portrait",true);
+    assert(effects.global_ui && !effects.page && !effects.reload && !effects.toolbar);
+  }
   for(const char* key:{"home_url","search_engine","custom_search_template","restore_tabs"}) {
     pen::PreferenceEffects effects;effects.Add(key,false);
     assert(effects.page&&!effects.reload&&!effects.global_ui&&!effects.toolbar);

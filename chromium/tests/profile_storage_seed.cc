@@ -10,7 +10,7 @@ int main(int argc,char** argv) {
   if(!lstat(argv[1],&info) || errno!=ENOENT)return 3;
   umask(0077);
   pen::BrowserStore store;pen::BrowserSnapshot state;
-  if(!store.Open(argv[1],"") || !store.Load(false,&state) || state.profile.id!=1 || !state.tabs.empty())return 4;
+  if(!store.Open(argv[1]) || !store.Load(false,&state) || state.profile.id!=1 || !state.tabs.empty())return 4;
   pen::StoredTab first,second;
   first.id=1;first.url="about:blank#first";first.active=true;
   first.title="Retained first";first.back={"about:blank#back"};first.forward={"about:blank#forward"};

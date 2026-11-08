@@ -1,0 +1,78 @@
+// Exercise the extracted production reply/privacy branches with fake platform
+// objects. The ARM64 engine build separately checks Chromium's actual APIs.
+#include "pen_pinyin_engine.h"
+#include <cassert>
+#include <cstdint>
+#include <string>
+#include <utility>
+
+namespace ui {
+enum { TEXT_INPUT_TYPE_TEXT, TEXT_INPUT_TYPE_PASSWORD };
+enum { TEXT_INPUT_FLAG_HAS_BEEN_PASSWORD = 1 << 12,
+       TEXT_INPUT_FLAG_HAS_BEEN_CUSTOM_PASSWORD = 1 << 14 };
+struct TextInputClient {
+  int type = TEXT_INPUT_TYPE_TEXT, flags = 0;
+  int GetTextInputType() const { return type; }
+  int GetTextInputFlags() const { return flags; }
+};
+}  // namespace ui
+
+namespace pen {
+class NativeKeyboard {
+ public:
+  void LocalQueryReady(uint64_t job, std::string request, uint64_t revision,
+                       PinyinEngine::Result result);
+  void RunLocalQuery() { ++queries; local_query_busy_ = true; local_query_pending_ = false; }
+  bool RefreshLocalPrivacy() { return true; }
+  void RefreshLocalState(bool) { ++refreshes; }
+  uint64_t local_query_job_ = 3, local_revision_ = 9;
+  bool local_query_busy_ = true, local_open_ = true;
+  bool local_query_pending_ = true, local_candidates_dirty_ = false;
+  std::string id_ = "current", local_preedit_ = "n";
+  PinyinEngine::Result local_candidates_;
+  std::u16string local_status_;
+  int queries = 0, refreshes = 0;
+};
+#include "local-keyboard-controller.inc"
+}  // namespace pen
+
+int main() {
+  ui::TextInputClient client;
+  assert(!pen::Sensitive(&client));
+  client.type = ui::TEXT_INPUT_TYPE_PASSWORD;
+  assert(pen::Sensitive(&client));
+  client.type = ui::TEXT_INPUT_TYPE_TEXT;
+  for (int flag : {ui::TEXT_INPUT_FLAG_HAS_BEEN_PASSWORD,
+                   ui::TEXT_INPUT_FLAG_HAS_BEEN_CUSTOM_PASSWORD}) {
+    client.flags = flag;
+    assert(pen::Sensitive(&client)); // Revealed/custom password stays private.
+  }
+  pen::PinyinEngine::Result result;
+  result.ok = true;
+  result.candidates.push_back({"word", "spelling", 1, false});
+  for (int stale = 0; stale < 2; ++stale) {
+    pen::NativeKeyboard keyboard;
+    keyboard.LocalQueryReady(3, stale ? "previous" : "current", stale ? 9 : 8, result);
+    assert(keyboard.local_query_busy_ && keyboard.queries == 1 && !keyboard.local_query_pending_);
+    assert(keyboard.refreshes == 1 && keyboard.local_candidates_.candidates.empty());
+  }
+  {
+    pen::NativeKeyboard idle;
+    idle.local_query_pending_ = false;
+    idle.LocalQueryReady(3, "previous", 9, result);
+    assert(!idle.local_query_busy_ && idle.queries == 0 && idle.refreshes == 1);
+    assert(idle.local_candidates_.candidates.empty());
+  }
+  pen::NativeKeyboard keyboard;
+  keyboard.LocalQueryReady(2, "current", 9, result);
+  assert(keyboard.local_query_busy_ && keyboard.queries == 0 && keyboard.refreshes == 0);
+  keyboard.LocalQueryReady(3, "current", 9, result);
+  assert(!keyboard.local_query_busy_ && keyboard.queries == 0 && keyboard.refreshes == 1);
+  assert(!keyboard.local_query_pending_ && keyboard.local_candidates_dirty_);
+  assert(keyboard.local_candidates_.ok && keyboard.local_candidates_.candidates.size() == 1);
+  keyboard.local_open_ = false;
+  keyboard.local_query_busy_ = true;
+  keyboard.LocalQueryReady(3, "current", 9, {});
+  assert(!keyboard.local_query_busy_ && keyboard.refreshes == 1 && keyboard.queries == 0);
+  assert(!keyboard.local_query_pending_);
+}

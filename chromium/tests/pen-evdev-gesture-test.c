@@ -5,13 +5,17 @@
 #include "../platform/pen-gesture.h"
 #include <assert.h>
 #include <limits.h>
+#include <math.h>
 #include <stdio.h>
 
-struct state { struct pen_evdev decoder;struct pen_gesture *gesture;unsigned toggles,cancels,downs; };
+struct record { enum pen_touch_event event;int id;double x,y; };
+struct state { struct pen_evdev decoder;struct pen_gesture *gesture;unsigned toggles,cancels,downs,count;
+    struct record records[32]; };
 static void delivered(void *data,enum pen_touch_event event,int id,double x,double y,const struct timespec *time)
 {
-    (void)id;(void)x;(void)y;(void)time;
+    (void)time;
     struct state *s=data;
+    assert(s->count<32);s->records[s->count++]=(struct record){event,id,x,y};
     s->cancels+=event==PEN_TOUCH_CANCEL;s->downs+=event==PEN_TOUCH_DOWN;
 }
 static void toggle(void *data,const struct timespec *time)
@@ -41,8 +45,68 @@ static void init(struct state *s)
         .xmin=0,.xmax=959,.ymin=0,.ymax=265};
     assert(pen_evdev_init(&s->decoder,&config,decoded,s));s->decoder.monotonic=true;
 }
+static bool safe_point(void *data,double x,double y)
+{ (void)data;(void)y;return x<600; }
 int main(void)
 {
+    // A controller can report its last movement in the same packet as lift.
+    // Coordinates after TRACKING_ID=-1 are noise, not that contact's endpoint.
+    struct state fast;init(&fast);
+    point(&fast,0,1,300,1000000);feed(&fast,EV_SYN,SYN_REPORT,0,1000000);
+    feed(&fast,EV_ABS,ABS_MT_POSITION_X,500,1050000);
+    feed(&fast,EV_ABS,ABS_MT_TRACKING_ID,-1,1050000);
+    feed(&fast,EV_ABS,ABS_MT_POSITION_X,700,1050000);
+    feed(&fast,EV_SYN,SYN_REPORT,0,1050000);
+    assert(fast.count==5 && fast.records[2].event==PEN_TOUCH_MOVE);
+    assert(fast.records[2].x==500 && fast.records[3].event==PEN_TOUCH_UP && fast.records[3].x==500);
+    assert(fast.records[2].id==fast.records[0].id && fast.records[3].id==fast.records[0].id);
+    pen_gesture_destroy(fast.gesture);
+
+    // The gesture adapter must also retain endpoints supplied by other seats.
+    init(&fast);struct timespec down={1,0},up={1,50000000};
+    pen_gesture_feed(fast.gesture,PEN_TOUCH_DOWN,1,300,120,&down,false);
+    pen_gesture_feed(fast.gesture,PEN_TOUCH_FRAME,0,0,0,&down,false);
+    pen_gesture_feed(fast.gesture,PEN_TOUCH_UP,1,500,120,&up,false);
+    pen_gesture_feed(fast.gesture,PEN_TOUCH_FRAME,0,0,0,&up,false);
+    assert(fast.count==5 && fast.records[2].event==PEN_TOUCH_MOVE && fast.records[2].x==500);
+    assert(fast.records[3].event==PEN_TOUCH_UP && fast.records[3].x==500);
+    pen_gesture_destroy(fast.gesture);
+
+    // Replacing the slot in that packet cannot use the next finger's position.
+    init(&fast);
+    point(&fast,0,1,300,1000000);feed(&fast,EV_SYN,SYN_REPORT,0,1000000);
+    feed(&fast,EV_ABS,ABS_MT_POSITION_X,500,1050000);
+    point(&fast,0,2,700,1050000);feed(&fast,EV_SYN,SYN_REPORT,0,1050000);
+    assert(fast.count==6 && fast.records[2].event==PEN_TOUCH_MOVE && fast.records[2].x==500);
+    assert(fast.records[3].event==PEN_TOUCH_UP && fast.records[3].x==500);
+    assert(fast.records[4].event==PEN_TOUCH_DOWN && fast.records[4].x==700);
+    assert(fast.records[4].id!=fast.records[0].id);
+    pen_gesture_destroy(fast.gesture);
+
+    // Final motion remains subject to the same host-region authority filter.
+    init(&fast);fast.decoder.filter=safe_point;
+    point(&fast,0,1,300,1000000);feed(&fast,EV_SYN,SYN_REPORT,0,1000000);
+    feed(&fast,EV_ABS,ABS_MT_POSITION_X,700,1050000);
+    feed(&fast,EV_ABS,ABS_MT_TRACKING_ID,-1,1050000);feed(&fast,EV_SYN,SYN_REPORT,0,1050000);
+    assert(fast.count==3 && fast.records[2].event==PEN_TOUCH_CANCEL);
+    pen_gesture_destroy(fast.gesture);
+
+    // Rotation and the packet split must not change the final page position.
+    for(int rotation=0;rotation<360;rotation+=90) {
+        struct state split;init(&split);split.decoder.config.rotation=rotation;
+        point(&split,0,1,300,1000000);feed(&split,EV_SYN,SYN_REPORT,0,1000000);
+        feed(&split,EV_ABS,ABS_MT_POSITION_X,500,1040000);feed(&split,EV_SYN,SYN_REPORT,0,1040000);
+        assert(split.records[2].event==PEN_TOUCH_MOVE);
+        init(&fast);fast.decoder.config.rotation=rotation;
+        point(&fast,0,1,300,1000000);feed(&fast,EV_SYN,SYN_REPORT,0,1000000);
+        feed(&fast,EV_ABS,ABS_MT_POSITION_X,500,1050000);
+        feed(&fast,EV_ABS,ABS_MT_TRACKING_ID,-1,1050000);feed(&fast,EV_SYN,SYN_REPORT,0,1050000);
+        assert(fast.records[2].event==PEN_TOUCH_MOVE);
+        assert(fabs(fast.records[2].x-split.records[2].x)<.0001 &&
+               fabs(fast.records[2].y-split.records[2].y)<.0001);
+        pen_gesture_destroy(fast.gesture);pen_gesture_destroy(split.gesture);
+    }
+
     for(unsigned fault=0;fault<4;++fault) {
         struct state s;init(&s);
         pair(&s,1,1000000);pair(&s,3,1400000);pair(&s,5,1800000);
@@ -71,5 +135,5 @@ int main(void)
     feed(&s,EV_SYN,SYN_DROPPED,0,1050000);
     assert(s.cancels==1 && !s.toggles);
     pen_gesture_destroy(s.gesture);
-    puts("Production evdev/gesture: dropped stream, bad slot and ID wrap invalidate quiet; inactive noise stays harmless");
+    puts("Production evdev/gesture: final motion, replacement, rotation, authority, gaps and quiet passed");
 }

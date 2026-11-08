@@ -74,5 +74,28 @@ class ClientTests(unittest.TestCase):
             {'id':'foreign-2','url':None,'request_stage':True}])
 
 
+    def test_debugger_pause_capture_is_opt_in_and_metadata_only(self):
+        pause={'method':'Debugger.paused','params':{'reason':'EventListener',
+            'data':{'eventName':'listener:touchstart','url':'https://private.test/?token=secret'},
+            'hitBreakpoints':['7:1','https://private.test/?token=secret'],
+            'callFrames':[{'callFrameId':'-123.4.0','functionName':'_onTouchStart',
+                'url':'https://private.test/?token=secret','scopeChain':[{'secret':'text'}]}]}}
+        client=self.client(Socket([pause,{'id':1,'result':{}},pause,{'id':2,'result':{}}]))
+        client.call('Page.enable');self.assertEqual(client.debugger_pauses,[])
+        client.capture_debugger_pauses=True;client.call('Debugger.resume')
+        self.assertEqual(client.debugger_pauses,[dict(reason='EventListener',event='listener:touchstart',
+            breakpoints=['7:1'],frames=[dict(callFrameId='-123.4.0',functionName='_onTouchStart')])])
+        self.assertNotIn('secret',str(client.debugger_pauses))
+
+    def test_pause_queue_overflow_and_invalid_frame_metadata(self):
+        event={'method':'Debugger.paused','params':{'callFrames':[{'callFrameId':'bad\nURL'},
+               {'callFrameId':'good','functionName':'https://private.test/?token=secret'}]}}
+        client=self.client(Socket([*([event]*34),{'id':1,'result':{}}]))
+        client.capture_debugger_pauses=True;client.call('Debugger.resume')
+        self.assertEqual(len(client.debugger_pauses),32)
+        self.assertTrue(client.debugger_pause_overflow)
+        self.assertEqual(client.debugger_pauses[0]['frames'],[dict(callFrameId='good',functionName='')])
+
+
 if __name__ == '__main__':
     unittest.main()
