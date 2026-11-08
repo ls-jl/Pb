@@ -172,8 +172,9 @@ int BrowserMainParts::PreMainMessageLoopRun() {
   CHECK(startup_prepared_);
   if (!startup_state_) { LOG(ERROR) << "Pen startup state unavailable: " << startup_error_; return 76; }
   const auto* command = base::CommandLine::ForCurrentProcess();
-  if (command->GetSwitchValueASCII("pen-memory-policy") == "balanced" &&
-      command->GetSwitchValueASCII("pen-pressure-policy") == "on") {
+  // Generic Linux has no upstream system evaluator. OS pressure feedback is
+  // independent of the optional balanced compression/compiler policy.
+  if (command->GetSwitchValueASCII("pen-pressure-policy") == "on") {
     auto* monitor = memory_pressure::MultiSourceMemoryPressureMonitor::Get();
     if (!monitor) return 2;
     monitor->SetSystemEvaluator(std::make_unique<memory_pressure::PenMemoryPressureEvaluator>(monitor->CreateVoter()));
