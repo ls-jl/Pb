@@ -175,9 +175,11 @@ class PhysicalAdvanceCalibration:
         return value if math.isfinite(value) else None
 
 
-def decision(scene, *, required_lateral_advance=None, required_down_advance=None,on_route=None):
+def decision(scene, *, required_lateral_advance=None, required_down_advance=None,on_route=None,prefer_jump_runway=False):
     if on_route is not None and not callable(on_route):
         raise ValueError('Invalid route evidence callback')
+    if type(prefer_jump_runway)is not bool:
+        raise ValueError('Invalid jump runway experiment')
     r = scene['runner']
     x, feet, z = (r['p'][axis] for axis in ('x', 'y', 'z'))
     speed = r['speed']
@@ -363,6 +365,28 @@ def decision(scene, *, required_lateral_advance=None, required_down_advance=None
                     abs(h['velocityZ'])<=100 for h in duckable):
                 remaining=min((h['near']*speed/h['closing'] for h in hs if h.get('duckable') is not True),default=60)
                 if remaining>max(14,speed*1.2,nearest['near']+3,runway):duck_lanes.append((remaining,lane))
+    # Opt-in test guidance: prefer the explicitly observed longer runway after
+    # a short jump over moving into a lane whose next front is much closer.
+    if prefer_jump_runway and candidates+duck_lanes and not airborne and can_jump and \
+            r.get('move')==2 and -.1<=feet<=.2 and nearest['kind']=='box' and \
+            nearest.get('obstacle')is True and nearest.get('duckable')is False and \
+            .15<nearest['height']<1.3 and 0<nearest['near'] and 0<nearest['far']-nearest['near']<=2.5:
+        ability=r.get('abilityState');half_flight=r.get('jump_time')
+        following=[h for h in current if h is not nearest]
+        static=lambda h:type(h.get('velocityZ'))in (int,float) and math.isfinite(h['velocityZ']) and h['velocityZ']==0
+        grounded=type(ability)is dict and type(ability.get('groundContactAge'))in (int,float) and \
+            ability['groundContactAge']==0 and type(ability.get('coyoteDefault'))in (int,float) and \
+            math.isfinite(ability['coyoteDefault']) and ability['coyoteDefault']>0
+        if grounded and static(nearest) and following and all(h['kind']=='box'and static(h)for h in following) and \
+                type(half_flight)in (int,float) and math.isfinite(half_flight) and .2<=half_flight<=.6:
+            runway=min(h['near']for h in following)
+            alternate=max(clearance for clearance,_ in candidates+duck_lanes)
+            if runway>max(14,speed*1.2,alternate+3,nearest['far']+speed*2*half_flight+3):
+                action=('up','longer_jump_runway:'+nearest['name'],nearest['near']) if nearest['near']<=max(5,nearest['closing']*.65) else None
+                if on_route is not None:
+                    on_route(dict(kind='jump_runway',frame=scene.get('frame'),near=nearest['near'],
+                        runway=runway,alternate=alternate,action='up'if action else 'hold'))
+                return action
     # A short ground obstacle before a measured ramp is not a reason to leave
     # a longer supported route for a lane that soon ends in a flat wall. Keep
     # the existing jump trigger; do not infer ramps from names or unknown hits.
