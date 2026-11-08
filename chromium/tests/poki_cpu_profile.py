@@ -116,6 +116,9 @@ def summarize(value,begin_us=None,end_us=None):
     counts=Counter(r['kind'] for r in rows)
     return dict(samples=len(rows),by_kind=dict(counts),interval_us=[begin,end],
         observer_nodes_present=any(n['kind']=='observer' for n in value['nodes']),
+        initial_unobserved_us=value['time_deltas_us'][0],
+        max_post_first_interval_us=max(value['time_deltas_us'][1:],default=None),
+        tail_unobserved_us=value['tail_unobserved_us'],
         limits=['Sample points and preceding intervals are not exclusive CPU durations or causal stacks.',
             'Observer attribution follows an exact function ScriptID in the retained observer session, including called helpers.',
             'wasm_url_hint is only a URL-scheme hint; unresolved_program is not proof of native or GPU work.',

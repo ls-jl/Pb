@@ -85,6 +85,15 @@ class CPUProfileTests(unittest.TestCase):
         self.assertEqual(rows[-1]['kind'],'physics_name_hint_chain')
         self.assertNotIn('stepSimulation',json.dumps(value))
 
+    def test_initial_profiler_enumeration_gap_is_not_weighted_as_the_first_sample_cpu(self):
+        data=profile();data['endTime']=4_000_000
+        data['timeDeltas'][0]=3_600_000
+        value=sanitize(data,SESSION,100,'42');report=summarize(value)
+        self.assertEqual(report['initial_unobserved_us'],3_600_000)
+        self.assertEqual(report['max_post_first_interval_us'],50)
+        self.assertEqual(report['by_kind']['observer_chain'],1)
+        self.assertEqual(sum(report['by_kind'].values()),5)
+
     def make(self,path):
         client=Mock()
         client.call.side_effect=lambda method,params=None:dict(profile=profile()) if method=='Profiler.stop' else {}
