@@ -4,6 +4,11 @@
 
 - Updated2026-11-08: `dev`, Y02 only. Ordinary g13 remains default/rollback;
   native-policy g29 is diagnostic-only. No release, merge or push is authorized.
+- New `finalcontact01` has one independently replayed complete g13 window:
+  60.146s,14.664 game updates/s,14.639 KMS completions/s, KMS P95=100.849ms.
+  The corresponding g29 attempt ended after33.177s of admitted play; it is not
+  a valid performance counterpart. No matched three-round or memory acceptance
+  exists. This cohort uses full final-packet flicks, not game02's six-step input.
 - Latest host-only ramp-route candidate is committed as `e866e09`, with bounded
   decision evidence in `d031d70`. Targeted Poki tests pass112 cases. Replay of
   retained game02 failed scenes changes exactly one previously identified
@@ -18,7 +23,7 @@
   were recorded, and Y02 returned to sleep. Private evidence:
   `poki-bound-phase-20261108/g13-game03/trial-result.json`, SHA256
   `cb58b53cbd8588f95975ccfff4698a49e84d0eb394cc70d5eb09584514b9d675`.
-- Latest continuous `game02` has **one valid g29 window and zero valid g13
+- Earlier continuous `game02` has **one valid g29 window and zero valid g13
   windows**. Independently replayed g29 result:60.011s,26.478 game updates/s,
   26.481 KMS completions/s, KMS P95=67.208ms. No matched pair, three-round
   replication, same-state memory pass or25%/20% acceptance exists.
@@ -49,6 +54,68 @@
 - Last ordinary restoration SHA256:
   `578597273bdafeed2ef21d6bcd99e1fd2b082a8bb90fc2431dd297fc2c79b027`.
   Historical sections below retain the scope and limitations of their own runs.
+
+## Final-contact baseline and input eligibility evidence
+
+This follow-up reused qualified existing artifacts on Y02 only. No engine,
+platform, driver-default, memory-policy, quality, refresh, JIT or isolation
+change was made, and no new AMR was built. `ab501fc` adds finite own-data reads
+for ground-contact age, duck elapsed time, input-block bits and their thresholds
+to the existing read-only observer. Actual-JavaScript fixtures reject accessor
+execution, unknown/ill-typed values and game-method invocation; these fields
+are observations, not a replacement implementation of the game's abilities.
+
+Independent game03 contact audit verifies34/34 trusted ordered contacts,
+including the final MOVE/UP coordinates. A failed down gesture and a successful
+down gesture both arrived within one game update frame. Therefore same-frame
+delivery alone does not establish the failure cause. Idle inspection of named
+input methods found per-update swipe detection and a pending delta overwritten
+by each MOVE; ability methods also inspect grounding, cooldown and input masks.
+Only method fingerprints were retained in probe receipts, not entire webpage
+responses. Inspection did not call these methods or modify the game. Platform
+source emits a final MOVE only when the endpoint changed; no unconditional
+duplicate MOVE was found.
+
+The next bounded comparison uses the existing guarded final-packet injector:
+90ms contact, one full endpoint MOVE bundled with lift. It is trusted physical
+input through the production decoder/gesture/Wayland path, not JS/CDP input.
+Frozen common controller/observer sources match; wrapper differences are only
+cohort/output-root selection and the declared driver synchronization policy.
+
+| Finalcontact01 | g13 conservative | g29 native policy |
+| --- | ---: | ---: |
+| Admitted uninterrupted game duration |60.146s |33.177s |
+| Complete60s window |Yes |No: collision |
+| Game updates/s, accepted interval |14.664 |Not submitted |
+| KMS completions/s, accepted interval |14.639 |Not submitted |
+| KMS interval P95, accepted interval |100.849ms |Not submitted |
+| Verified final-MOVE contacts, entire attempt |33/33 |21/21 |
+
+g13 includes12 left,12 right,7 up and2 down contacts. All54 contacts across the
+two cohorts have exactly one complete final MOVE. g29's last DOWN still reports
+running, but its final MOVE/UP already reports dying; this is not missing-event
+evidence. Do not infer the exact collision cause or guaranteed action response
+from delivery alone. g13 owner-inclusive PSS+SwapPss edges are571.33/575.36MiB;
+including the MiniApp host they are914.90/919.31MiB. These are not peaks or a
+same-state cross-driver memory comparison. The older game02 g29 minute cannot
+be paired with this changed physical-input configuration.
+
+Replay covers the real phase gate, game/KMS summaries, async memory-edge
+validators, PID-birth stability, frozen source hashes and trusted contacts.
+`final-contact-report-both.json` SHA256:
+`d80ec07a5f1c7f55904667314946c643cf9bfa6e59b7ac4e880ec4488f9852c7`.
+Private evidence remains under `poki-bound-phase-20261108`. Replay-validator
+hashes are explicitly post-run analysis inputs, not additions to old manifests.
+
+Targeted checks passed112 Poki tests,6 actual patched ANGLE tests,6 sync-switch
+tests,2 final-motion JS fixtures and the guarded injector test. Production
+evdev/gesture/seat/admission/visibility cases also passed ASan/UBSan. No full
+release matrix ran. Both cohorts restored ordinary g13 with data intact, no
+new kernel faults or taint changes, owned plane/modules returned and sleep
+restored. Final census found no owned browser processes, modules or forwards.
+The25% FPS/20% P95, three-round, matched-memory and physical pixel gates remain
+open; the next analysis must address late moving-obstacle decisions rather
+than rerunning the same failed route or claiming a driver promotion.
 
 ## Current-engine webpage and mixed-WebGL regression
 
