@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <utility>
 #include "base/scoped_multi_source_observation.h"
 #include "base/functional/callback.h"
 #include "base/callback_list.h"
@@ -156,6 +157,7 @@ class Window final : public content::WebContentsDelegate,
   void CaptureTab();
   void Persist(const char* reason);
   void SchedulePersist();
+  void QueueVisit(bool create);
   void UpdateToolbar();
   void InstallRecoveryView();
   void ToggleTabs();
@@ -215,7 +217,11 @@ class Window final : public content::WebContentsDelegate,
   uint64_t close_epoch_ = 0;
   uint64_t navigation_epoch_ = 0;
   size_t pending_popups_ = 0;
-  int64_t visit_id_ = 0;
+  std::shared_ptr<NavigationVisit> visit_;
+  std::optional<std::pair<bool, bool>> navigation_buttons_;
+  bool session_save_in_flight_ = false;
+  bool session_save_pending_ = false;
+  bool tabs_refresh_pending_ = false;
   bool tabs_open_ = false;
   Panel panel_ = Panel::kNone;
   std::vector<Panel> panel_stack_;

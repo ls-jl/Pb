@@ -577,6 +577,42 @@ bool BrowserStore::UpdateVisitTitle(int64_t id, const std::string& title) {
   int code = sqlite3_step(statement.get());
   return code == SQLITE_DONE || Fail("visit_title", code);
 }
+bool BrowserStore::UpdateVisit(int64_t profile, int64_t id, const std::string& url,
+                               const std::string& title) {
+  if (profile == 0 || id <= 0) return true;
+  auto statement = Prepare(database_.get(), "UPDATE visits SET url=?1,title=?2 WHERE id=?3 AND profile_id=?4");
+  if (!statement) return Fail("visit_update_prepare", sqlite3_errcode(database_.get()));
+  Bind(statement.get(), 1, url);
+  Bind(statement.get(), 2, title);
+  sqlite3_bind_int64(statement.get(), 3, id);
+  sqlite3_bind_int64(statement.get(), 4, profile);
+  int code = sqlite3_step(statement.get());
+  // A cleared/pruned visit stays deleted; replacement must never recreate it.
+  return code == SQLITE_DONE || Fail("visit_update", code);
+}
+bool NavigationVisit::Queue(const std::string& url, const std::string& title) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (url_ == url && title_ == title) return false;
+  url_ = url;
+  title_ = title;
+  if (queued_) return false;
+  queued_ = true;
+  return true;
+}
+bool NavigationVisit::Write(BrowserStore* store) {
+  std::string url, title;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    url = url_;
+    title = title_;
+    queued_ = false;
+  }
+  if (id_ == 0) {
+    id_ = store->RecordVisit(profile_, url, title);
+    return id_ > 0 || profile_ == 0;
+  }
+  return store->UpdateVisit(profile_, id_, url, title);
+}
 bool BrowserStore::ListPages(int64_t profile, bool bookmarks, int offset, int limit,
                             std::vector<StoredPage>* pages) {
   pages->clear();

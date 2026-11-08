@@ -9,8 +9,11 @@ ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = r'''
 #include <cassert>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 namespace base {
 std::u16string UTF8ToUTF16(const std::string& s) { return {s.begin(),s.end()}; }
 std::string UTF16ToUTF8(const std::u16string& s) { return {s.begin(),s.end()}; }
@@ -26,27 +29,36 @@ namespace content { struct NavigationHandle {
  bool primary=true,committed=true,same=false,error=false;
  bool IsInPrimaryMainFrame()const{return primary;} bool HasCommitted()const{return committed;}
  bool IsSameDocument()const{return same;} bool IsErrorPage()const{return error;}
+ bool DidReplaceEntry()const{return false;} bool IsHistory()const{return false;}
+ bool ShouldUpdateHistory()const{return true;}
  Url GetURL()const{return {};}
 }; }
 struct Field {std::u16string text=u"draft";int writes=0;
+ const std::u16string& GetText()const{return text;}
  void SetText(std::u16string s){text=s;++writes;} };
 struct Keyboard {std::string id_;bool address_target_=false;
  ACTUAL_OWNERSHIP
 };
 struct BrowserStore {int RecordVisit(){return 0;}};
 struct Tasks {int calls=0;void PostTaskAndReplyWithResult(int,int,int){++calls;}};
-struct Contents {std::u16string GetTitle(){return u"Title";}};
+struct Controller {bool CanGoBack()const{return false;} bool CanGoForward()const{return false;}};
+struct Contents {std::u16string GetTitle(){return u"Title";}
+ Controller controller;Controller& GetController(){return controller;}};
 struct Departure {int calls=0;void Cancel(){++calls;}};
 struct Timer {int stops=0;void Stop(){++stops;}};
 #define FROM_HERE 0
 namespace pen {
 struct Window {
- bool closing_=false,exiting_=false,recovery_needed_=true;
- uint64_t navigation_epoch_=0,tab_document_epoch_=0;int64_t visit_id_=3;
+ bool closing_=false,exiting_=false,recovery_needed_=true,tabs_refresh_pending_=false;
+ uint64_t navigation_epoch_=0,tab_document_epoch_=0;
+ std::shared_ptr<int> visit_;
+ std::optional<std::pair<bool,bool>> navigation_buttons_;
  Timer toolbar_timer_;
  std::optional<bool> pending_toolbar_visibility_=false;
  uint64_t toolbar_visibility_epoch_=9;
- struct {struct {int id=1;}profile;}state_;
+ struct Tab {std::string url="https://old.test/",title="old";};
+ struct {struct {int id=1;}profile;std::vector<Tab> tabs{Tab{}};}state_;
+ size_t active_tab_=0;
  Departure tab_departure_;Field field;Field* address_=&field;
  Keyboard keyboard;Keyboard* keyboard_=&keyboard;
  Tasks tasks;Tasks* io_=&tasks;Contents contents;Contents* contents_=&contents;
@@ -55,6 +67,7 @@ struct Window {
  int captured=0,persisted=0,toolbar=0,extension_events=0,permission_updates=0;
  void InstallRecoveryView(){}void ApplyPageZoom(){}void PublishGesturePolicy(){}
  void CaptureTab(){++captured;}void Persist(const char*){++persisted;}
+ void SchedulePersist(){++persisted;}void QueueVisit(bool){++tasks.calls;}
  void UpdateToolbar(){++toolbar;}void TitleWasSet(void*){}
  void NotifyExtensionTabsChanged(){++extension_events;}
  void UpdatePermissionStatus(){++permission_updates;}
@@ -73,7 +86,7 @@ int main(){
   w.DidFinishNavigation(&nav);
   assert(w.field.writes==((mode==1||mode==2)?0:1));
   if(mode==1||mode==2)assert(w.field.text==u"draft");
-  assert(w.captured==1&&w.persisted==1&&w.toolbar==1&&w.tasks.calls==1);
+  assert(w.captured==0&&w.persisted==1&&w.toolbar==1&&w.tasks.calls==1);
   assert(w.extension_events==1);
   assert(w.permission_updates==1);
   assert(!w.pending_toolbar_visibility_ && w.toolbar_visibility_epoch_==10 && w.toolbar_timer_.stops==1);

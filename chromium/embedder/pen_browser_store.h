@@ -8,6 +8,7 @@
 #include <atomic>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -96,6 +97,8 @@ class BrowserStore {
   bool ScheduleProfileDeletion(int64_t current, int64_t fallback);
   bool DeleteProfile(int64_t id);
   int64_t RecordVisit(int64_t profile, const std::string& url, const std::string& title);
+  bool UpdateVisit(int64_t profile, int64_t visit, const std::string& url,
+                   const std::string& title);
   bool UpdateVisitTitle(int64_t visit, const std::string& title);
   bool ListPages(int64_t profile, bool bookmarks, int offset, int limit,
                  std::vector<StoredPage>*);
@@ -125,6 +128,23 @@ class BrowserStore {
   uint64_t saved_close_epoch_ = 0;
   std::atomic<int64_t> shutdown_deadline_ns_{0};
   int64_t writer_deadline_ns_ = 0;  // IO sequence only.
+};
+
+// One browser-history visit, not one document or session-history entry. UI
+// updates merge while its IO task is queued; only the IO sequence touches id_.
+class NavigationVisit {
+ public:
+  explicit NavigationVisit(int64_t profile) : profile_(profile) {}
+  // True means the caller must enqueue one Write on the store's IO sequence.
+  bool Queue(const std::string& url, const std::string& title);
+  bool Write(BrowserStore* store);
+ private:
+  const int64_t profile_;
+  int64_t id_ = 0;
+  std::mutex mutex_;
+  std::string url_;
+  std::string title_;
+  bool queued_ = false;
 };
 }  // namespace pen
 #endif

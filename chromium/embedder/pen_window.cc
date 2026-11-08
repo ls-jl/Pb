@@ -359,7 +359,8 @@ void Window::CreateContents() {
   RefreshToolbarInputWidgets();
   web_view_->SetWebContents(contents_.get());
   if (fullscreen_) ExitFullscreenModeForTab(contents_.get());
-  visit_id_ = 0;
+  visit_.reset();
+  navigation_buttons_.reset();
   ++navigation_epoch_;
   if (base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII("pen-memory-policy") == "balanced")
     memory_activity_ = std::make_unique<content::PenMemoryActivityObserver>(contents_.get());
@@ -540,39 +541,46 @@ bool Window::HandleKeyEvent(views::Textfield*, const ui::KeyEvent& event) {
   return true;
 }
 void Window::DidFinishNavigation(content::NavigationHandle* navigation) {
-  if (closing_ || !navigation->HasCommitted()) return;
-  UpdatePermissionStatus();
+  if (closing_ || exiting_ || !navigation->HasCommitted()) return;
+  const bool same_document = navigation->IsSameDocument();
+  // Same-document commits cannot change document-scoped capture authority.
+  if (!same_document) UpdatePermissionStatus();
   if (!navigation->IsInPrimaryMainFrame()) return;
-  if (!navigation->IsSameDocument()) CancelToolbarVisibility();
-  if(!navigation->IsSameDocument())recovery_needed_=false;
-  InstallRecoveryView();
-  // Even non-history/error commits invalidate the preceding visit and its
-  // asynchronous callback before UI/title notifications can run.
-  const auto epoch = ++navigation_epoch_;
-  if(!navigation->IsSameDocument()){
-    tab_departure_.Cancel();++tab_document_epoch_;
+  ++navigation_epoch_;
+  if (!same_document) {
+    CancelToolbarVisibility();
+    recovery_needed_ = false;
+    InstallRecoveryView();
+    tab_departure_.Cancel();
+    ++tab_document_epoch_;
+    ApplyPageZoom();
+    PublishGesturePolicy();
   }
-  visit_id_ = 0;
-  // HostZoomMap resolves the committed site, not the startup about:blank.
-  ApplyPageZoom();
-  PublishGesturePolicy();
+  auto& tab = state_.tabs[active_tab_];
+  const auto url = navigation->GetURL().spec();
+  const auto title = base::UTF16ToUTF8(contents_->GetTitle());
+  const bool visible_change = tab.url != url || (!title.empty() && tab.title != title);
+  tabs_refresh_pending_ |= visible_change;
+  tab.url = url;
+  if (!title.empty()) tab.title = title;
   // Navigation can settle after the user has started a newer address edit.
   // Keep that edit (including a suspended official editor) authoritative.
-  if (!keyboard_ || !keyboard_->IsAddressEditing())
-    address_->SetText(base::UTF8ToUTF16(navigation->GetURL().spec()));
-  CaptureTab();
-  Persist("navigation_committed");
-  UpdateToolbar();
-  NotifyExtensionTabsChanged();
-  if (navigation->GetURL().SchemeIsHTTPOrHTTPS() && !navigation->IsErrorPage() && state_.profile.id != 0) {
-    io_->PostTaskAndReplyWithResult(FROM_HERE, base::BindOnce(&BrowserStore::RecordVisit,
-        store_, state_.profile.id, navigation->GetURL().spec(), base::UTF16ToUTF8(contents_->GetTitle())),
-        base::BindOnce([](base::WeakPtr<Window> window, uint64_t epoch, int64_t id) {
-          if (window && !window->closing_ && !window->exiting_ && window->navigation_epoch_ == epoch) {
-            window->visit_id_ = id > 0 ? id : 0;
-            if (window->visit_id_) window->TitleWasSet(nullptr);
-          }
-        }, weak_factory_.GetWeakPtr(), epoch));
+  if ((!keyboard_ || !keyboard_->IsAddressEditing()) && address_->GetText() != base::UTF8ToUTF16(url))
+    address_->SetText(base::UTF8ToUTF16(url));
+  // Always capture the controller later, even for identical URLs: pushState,
+  // replacement and traversal change session history independently of the URL.
+  SchedulePersist();
+  const auto buttons = std::make_pair(contents_->GetController().CanGoBack(),
+                                      contents_->GetController().CanGoForward());
+  if (!same_document || navigation_buttons_ != buttons) UpdateToolbar();
+  navigation_buttons_ = buttons;
+  if (!same_document || visible_change) NotifyExtensionTabsChanged();
+  const bool replace_visit = same_document && navigation->DidReplaceEntry() && !navigation->IsHistory();
+  if (navigation->GetURL().SchemeIsHTTPOrHTTPS() && !navigation->IsErrorPage() && state_.profile.id != 0 &&
+      (replace_visit || navigation->ShouldUpdateHistory())) {
+    QueueVisit(!replace_visit);
+  } else {
+    visit_.reset();
   }
 }
 void Window::OnWidgetClosing(views::Widget*) {
@@ -658,28 +666,68 @@ void Window::CaptureTab() {
 void Window::Persist(const char* reason) {
   if (!restoration_valid_) return;
   save_timer_.Stop();
+  // Do not even copy/capture another full logical-tab snapshot while IO is
+  // behind. Destruction still posts its final owned snapshot without depending
+  // on a reply.
+  if (session_save_in_flight_ && !exiting_) {
+    session_save_pending_ = true;
+    return;
+  }
   CaptureTab();
-  io_->PostTask(FROM_HERE, base::BindOnce([](std::shared_ptr<BrowserStore> store, int64_t profile,
+  session_save_pending_ = false;
+  session_save_in_flight_ = true;
+  io_->PostTaskAndReplyWithResult(FROM_HERE, base::BindOnce([](std::shared_ptr<BrowserStore> store, int64_t profile,
       std::vector<StoredTab> tabs, int64_t next_id, uint64_t epoch, std::string reason) {
-    if (!store->SaveSession(profile, tabs, next_id, epoch))
+    const bool saved = store->SaveSession(profile, tabs, next_id, epoch);
+    if (!saved)
       LOG(ERROR) << "Pen session save failed reason=" << reason << " " << store->error();
     else LOG(INFO) << "Pen session saved profile=" << profile << " tabs=" << tabs.size() << " reason=" << reason;
-  }, store_, state_.profile.id, state_.tabs, state_.next_tab_id, close_epoch_, std::string(reason)));
+    return saved;
+  }, store_, state_.profile.id, state_.tabs, state_.next_tab_id, close_epoch_, std::string(reason)),
+      base::BindOnce([](base::WeakPtr<Window> window, bool saved) {
+        if (!window || window->closing_ || window->exiting_) return;
+        window->session_save_in_flight_ = false;
+        // A mutation received during IO needs a newer snapshot. A failure on
+        // its own stays dirty until another mutation/explicit save or exit;
+        // persistent database faults must not create an endless retry loop.
+        if (window->session_save_pending_) window->SchedulePersist();
+        else if (!saved) window->session_save_pending_ = true;
+      }, weak_factory_.GetWeakPtr()));
 }
 void Window::SchedulePersist() {
+  if (closing_ || exiting_ || !restoration_valid_) return;
+  session_save_pending_ = true;
+  // A non-sliding window avoids starving disk persistence under a steady SPA
+  // stream; an in-flight save rearms it once its IO reply arrives.
+  if (save_timer_.IsRunning() || session_save_in_flight_) return;
   save_timer_.Start(FROM_HERE, base::Milliseconds(300), base::BindOnce([](base::WeakPtr<Window> window) {
-    if (!window || window->closing_) return;
-    window->Persist("title_changed");
-    if (window->visit_id_ > 0) window->io_->PostTask(FROM_HERE, base::BindOnce(
-        [](std::shared_ptr<BrowserStore> store, int64_t visit, std::string title) {
-          store->UpdateVisitTitle(visit, title);
-        }, window->store_, window->visit_id_, window->state_.tabs[window->active_tab_].title));
-    if (window->tabs_open_) window->RebuildTabs();
+    if (!window || window->closing_ || window->exiting_) return;
+    window->Persist("navigation_or_title_changed");
+    if (window->tabs_refresh_pending_) {
+      window->tabs_refresh_pending_ = false;
+      if (window->tabs_open_) window->RebuildTabs();
+    }
   }, weak_factory_.GetWeakPtr()));
 }
+void Window::QueueVisit(bool create) {
+  if (create) visit_ = std::make_shared<NavigationVisit>(state_.profile.id);
+  const auto& tab = state_.tabs[active_tab_];
+  if (!visit_ || !visit_->Queue(tab.url, tab.title)) return;
+  // Both owners survive tab destruction and shutdown. No delayed Window reply
+  // can attach a visit ID/title to a different tab, document or profile.
+  io_->PostTask(FROM_HERE, base::BindOnce([](std::shared_ptr<BrowserStore> store,
+                                          std::shared_ptr<NavigationVisit> visit) {
+    if (!visit->Write(store.get())) LOG(ERROR) << "Pen history save failed " << store->error();
+  }, store_, visit_));
+}
 void Window::TitleWasSet(content::NavigationEntry*) {
-  if (closing_) return;
-  CaptureTab();
+  if (closing_ || exiting_ || state_.tabs.empty()) return;
+  auto& tab = state_.tabs[active_tab_];
+  const auto title = base::UTF16ToUTF8(contents_->GetTitle());
+  if (title.empty() || tab.title == title) return;
+  tab.title = title;
+  tabs_refresh_pending_ = true;
+  QueueVisit(false);
   SchedulePersist();
   NotifyExtensionTabsChanged();
 }
@@ -725,7 +773,7 @@ void Window::PrimaryMainFrameRenderProcessGone(base::TerminationStatus status) {
   recovery_needed_=true;
   static_cast<BrowserContext*>(context_.get())->capture_permissions().RevokeAll();
   capture_prompt_->Cancel();
-  tab_departure_.Cancel();++tab_document_epoch_;++navigation_epoch_;visit_id_=0;
+  tab_departure_.Cancel();++tab_document_epoch_;++navigation_epoch_;visit_.reset();
   dialogs_->CancelDialogs(contents_.get(),true);
   CancelToolbarVisibility();contacts_.clear();scroll_distance_=0;
   if(fullscreen_)ExitFullscreenModeForTab(contents_.get());

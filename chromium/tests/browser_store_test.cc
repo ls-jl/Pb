@@ -151,6 +151,46 @@ int main(int argc, char** argv) {
   fs::path root(argv[1]);
   fs::create_directory(root);
   chmod(root.c_str(), 0700);
+  {
+    pen::BrowserStore store;
+    pen::BrowserSnapshot state;
+    assert(store.Open((root / "navigation-visits").string()) && store.Load(false, &state));
+    auto visit = std::make_shared<pen::NavigationVisit>(state.profile.id);
+    assert(visit->Queue("https://spa.test/start", "Initial"));
+    // Queued replaces merge into the pending insertion, not 1000 new visits.
+    for (int i = 0; i < 1000; ++i)
+      assert(!visit->Queue("https://spa.test/replaced/" + std::to_string(i), "Initial"));
+    assert(visit->Write(&store));
+    std::vector<pen::StoredPage> pages;
+    assert(store.ListPages(state.profile.id, false, 0, 1000, &pages) && pages.size() == 1);
+    const auto original = pages[0];
+    assert(original.url == "https://spa.test/replaced/999");
+    assert(!visit->Queue(original.url, original.title));
+    assert(visit->Queue("https://spa.test/final", "Final title"));
+    assert(!visit->Queue("https://spa.test/final", "Latest title"));
+    assert(visit->Write(&store));
+    assert(store.ListPages(state.profile.id, false, 0, 1000, &pages) && pages.size() == 1);
+    assert(pages[0].id == original.id && pages[0].timestamp == original.timestamp);
+    assert(pages[0].url == "https://spa.test/final" && pages[0].title == "Latest title");
+    assert(store.UpdateVisit(state.profile.id + 100, original.id, "https://foreign.test/", "Wrong profile"));
+    assert(store.ListPages(state.profile.id, false, 0, 1000, &pages) && pages[0].title == "Latest title");
+
+    // A true push and a subsequent traversal are distinct browser visits even
+    // if they revisit the same URL. Session stacks are tested at Window's boundary.
+    for (int i = 0; i < 2; ++i) {
+      pen::NavigationVisit distinct(state.profile.id);
+      assert(distinct.Queue("https://spa.test/final", "Distinct visit"));
+      assert(distinct.Write(&store));
+    }
+    assert(store.ListPages(state.profile.id, false, 0, 1000, &pages) && pages.size() == 3);
+    assert(visit->Queue("https://spa.test/queued-before-clear", "Replacement"));
+    assert(store.ClearHistory(state.profile.id));
+    assert(visit->Write(&store));
+    assert(store.ListPages(state.profile.id, false, 0, 1000, &pages) && pages.empty());
+    assert(visit->Queue("https://spa.test/after-clear", "Still deleted"));
+    assert(visit->Write(&store));
+    assert(store.ListPages(state.profile.id, false, 0, 1000, &pages) && pages.empty());
+  }
   for (int count : {9, 64, 128})
     TestManyTabs(root / ("many-tabs-" + std::to_string(count)), count);
   {
