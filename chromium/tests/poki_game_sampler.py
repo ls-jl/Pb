@@ -13,6 +13,8 @@ const hintEntity=root.findByName('TutorialSwipeIndicator'),hint=hintEntity?.scri
 const ui=['HomeUI','SaveMe','pnl_content (Game Over)'].map(name=>({name,entity:root.findByName(name)}));
 const active=e=>{if(!e)return null;for(let p=e,n=0;p;p=p.parent){if(!p.enabled||++n>100)return false;if(p===root)return true;}return false};
 const vec=p=>p?({x:p.x,y:p.y,z:p.z}):null;let sequence=0,rect=null;
+const ownNumber=(o,key)=>{const value=Object.getOwnPropertyDescriptor(o,key)?.value;
+ return typeof value==='number'&&Number.isFinite(value)?value:null;};
 const surfaces=new WeakMap();
 const tracks=new WeakMap();
 const prototype=Object.getPrototypeOf(r),phaseNames=['getIsAliveAndActive','getIsDeathOrDying'];
@@ -177,6 +179,10 @@ const observe=function(){
  size:[app.graphicsDevice.width,app.graphicsDevice.height],canvas:rect,
  runner:{p,lane:r._currentLane,move:r._moveState,distance:r._runnerDistance,jump_time:r.JUMP_TIME,
          capsule_radius:typeof radius==='number'&&Number.isFinite(radius)&&radius>0?radius:null,
+         abilityState:{groundContactAge:ownNumber(r,'_lastGroundContactTimer'),
+          duckElapsed:ownNumber(r,'_timeSinceDuck'),inputBlock:ownNumber(r,'_inputBlock'),
+          coyoteDefault:ownNumber(r,'COYOTE_TIME_DEFAULT'),coyoteLaneSwap:ownNumber(r,'COYOTE_TIME_LANESWAP'),
+          duckTimeout:ownNumber(r,'DUCK_TIMEOUT')},
          jump:r._jumpActive,duck:r._duckActiveTimer>0,changing:r._laneChangeActive,speed:r._currentRunSpeed},
  tutorial:{active:tutorialActive,source:tutorialSource,present:!!tutorialEntity,
            attached:tutorialAttached,liveFlag:typeof tutorial?._active==='boolean',

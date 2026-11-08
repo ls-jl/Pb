@@ -50,6 +50,18 @@ let current=app;globalThis.pc={Application:{getApplication(){return current}}};
 const probe=eval(SOURCE),initial=finds;
 for(let i=0;i<20;i++)assert.equal(probe().tutorial.direction,8);
 assert.equal(finds,initial+20);assert(rects<=5);assert.equal(r._runnerDistance,0);
+assert.deepEqual(probe().runner.abilityState,{groundContactAge:null,duckElapsed:null,inputBlock:null,
+ coyoteDefault:null,coyoteLaneSwap:null,duckTimeout:null});
+Object.assign(r,{_lastGroundContactTimer:.09,_timeSinceDuck:.5,_inputBlock:4,
+ COYOTE_TIME_DEFAULT:.06,COYOTE_TIME_LANESWAP:.2,DUCK_TIMEOUT:.4});
+assert.deepEqual(probe().runner.abilityState,{groundContactAge:.09,duckElapsed:.5,inputBlock:4,
+ coyoteDefault:.06,coyoteLaneSwap:.2,duckTimeout:.4});
+r.getCanDuck=()=>{throw Error('ability query invoked')};
+r._timeSinceDuck=NaN;r._inputBlock=true;
+Object.defineProperty(r,'_lastGroundContactTimer',{configurable:true,get(){throw Error('ability getter invoked')}});
+assert.deepEqual(probe().runner.abilityState,{groundContactAge:null,duckElapsed:null,inputBlock:null,
+ coyoteDefault:.06,coyoteLaneSwap:.2,duckTimeout:.4});
+delete r._lastGroundContactTimer;
 entities.RunnerTutorial.script.runnerTutorial._active=false;
 assert.equal(probe().tutorial.source,'hint_transition');
 entities.TutorialSwipeIndicator.script.tutorialSwipeIndicator._active=false;
