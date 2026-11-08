@@ -2,57 +2,36 @@
 
 ## Current goal snapshot
 
-- `dev`, Y02 only. Ordinary g13 and its rollback envelope remain the default;
-  g29 is an explicit diagnostic candidate with its removable allocator managed
-  by the native owner. No release, main merge or push is authorized.
-- One g29 chain02 minute passed the strict running-window gate; **no matched
-  g13/g29 pair has passed**. Chain05 and the newer host-scene/policy cohorts
-  have only partial windows. Do not join fragments or claim the25%/20% target.
-- Chain05 records a previously unobserved admission interruption:36/36 g13
-  directional contacts arrived, versus19/20 g29. The missing contact coincides
-  with invalid host-scene evidence and input revocation; this is distinct from
-  missing final motion. The exact transport/freshness/geometry cause remains
-  unknown. Diagnostic-only rejection metadata and sanitizer tests are now in
-  source and the affected platform has now been rebuilt/tested. Two subsequent
-  g29 cohorts delivered95/95 directional contacts without a scene rejection;
-  the earlier interruption is not thereby fixed. Authority rules are unchanged.
-- Warm-menu restart is not uniformly reliable. The latest g29 Return contact
-  left the game on its results screen. Bounded scene snapshots now retain that
-  failure instead of explaining it as an unproven loading delay. Full memory,
-  actual-game pixel and repeated performance gates remain open.
-- Active resource-edge mechanism checks now pass on both g13 and native g29:
-  background queries remain inside observed normal gameplay and the control
-  loop continues. They are explicitly short diagnostics, not60s performance
-  or matched steady-state memory acceptance. Official game-frame rates now
-  latch their sample indices before post-window collection.
-- The phase audit now resolves the current game's actual query-scope enum:
-  its two pure predicates admit numeric states2 through9 and classify10 and
-  above as death/dying. The old strict2 collector therefore excludes observed
-  flight3. An explicit bound observer now supports observed running2/flight3,
-  checking original methods, enum values, foreground/menu and clock conditions.
-  The ordinary default strict2 collector and historical windows are unchanged.
-  The new hardware check exercised running2, not flight or a physical pause.
-  Undefined numeric states are still rejected. No complete matched pair exists.
-- The bound-phase game01 cohorts delivered64/64 complete direction contacts,
-  but all six attempts ended in collision before60s. The short mechanism check
-  adds7/7 contacts and successful active memory edges, not another performance
-  window. Next investigate observer cost/route traps before repeating autoplay.
-- The same live sampler now preserves observed tutorial completion only in
-  its original App/root/runner/context. Fresh/invalid contexts stay unknown.
-- Frozen airborne/landing-aware guidance was exercised in `g13-current-air`
-  and `g29-current-air`, with ordinary restoration and owned cleanup afterward.
-  All six attempts remain invalid as uninterrupted60s normal-running windows;
-  a77.27s mixed g29 attempt includes a separate movement phase and is not a pass.
-- Ramp/flat-front guidance and passive contact observation pass39 focused tests.
-  The frozen `g13-current-shape`/`g29-current-shape` controllers then matched54
-  actual game gestures to trusted canvas contacts, including final displacement.
-  Normal-running windows are still incomplete (longest48.36s g13 /41.38s g29);
-  no new performance or default-driver acceptance is established.
-- Current-engine local regression now covers three20s dense-scroll and three20s
-  mixed-WebGL windows per driver. Both workloads meet the scoped5% regression
-  bounds; mixed-WebGL KMS P95 improves50.43ms ->33.70ms and GPU-process CPU
-  decreases about130% ->50% of one core. These are local results, not Poki FPS
-  or equivalent-state game-memory acceptance. g29 remains diagnostic-only.
+- Updated2026-11-08: `dev`, Y02 only. Ordinary g13 remains default/rollback;
+  native-policy g29 is diagnostic-only. No release, merge or push is authorized.
+- Latest continuous `game02` has **one valid g29 window and zero valid g13
+  windows**. Independently replayed g29 result:60.011s,26.478 game updates/s,
+  26.481 KMS completions/s, KMS P95=67.208ms. No matched pair, three-round
+  replication, same-state memory pass or25%/20% acceptance exists.
+- Both cohorts use identical frozen controller sources and existing qualified
+  artifacts, without CPU profiling, V8 tracing or continuous proc collection.
+  Redundant synchronous pre-control PSS and stale snapshot substitution have
+  been removed from the private actor; formal active edges remain asynchronous.
+  This corrects measurement/control overhead, not ordinary-browser behavior.
+- `game02-report-both.json` under private `poki-bound-phase-20261108` replays
+  the actual game gate, frame summary, memory edges and75/75 contacts. SHA256:
+  `667087d750e10677e9a64729d8ff96820f44f98fc51cfcab9d81a2865b1085db`.
+- Do not rerun existing game02 directories, retired stop/reenter warm-up, slower
+  iterative lookup or unchanged failed routes. Richer60-observation host-only
+  geometry history is available for route qualification before new cohorts.
+- Cold instrumented stalls contain a busy Renderer, faults and some GC/compile
+  work; no unique root cause is established. Low-rate CPU sampling found mostly
+  unclassified script points and only25/1645 observer-chain points. Its3.84s
+  start bracket and missing initial stack history prohibit ordinary FPS claims.
+- Native-policy g29 local dense/mixed-WebGL regression has three20s windows
+  each per driver and meets scoped5% bounds. Older33.70ms mixed-WebGL P95 is
+  a different conservative-policy cohort, not the latest native-policy result.
+- Bound running2/flight3 admission preserves original methods/enum/context and
+  foreground/menu/clock checks. Latest valid hardware minute exercises running2;
+  physical flight/pause and actual-game pixel/memory gates remain open.
+- Earlier chain05 host-scene revocation and warm-menu Return failures remain
+  separate unresolved cases; later successful contact delivery does not erase
+  them or authorize weaker input guards.
 - Last ordinary restoration SHA256:
   `578597273bdafeed2ef21d6bcd99e1fd2b082a8bb90fc2431dd297fc2c79b027`.
   Historical sections below retain the scope and limitations of their own runs.
@@ -2761,3 +2740,73 @@ release matrix. CPU01, CPU02 and warm01 each preserved original data, restored
 ordinary g13 and returned owned resources without a new kernel/GPU fault.
 Only Y02 was operated. The game02 hardware outcome is recorded separately.
 No engine/platform rebuild, new AMR, main merge, push or release. Goal active.
+
+## Continuous game02: One Independently Replayed Minute
+
+The rejected split warm-up entry is now explicitly retired before device
+mutation. The new game02 cohorts use the original continuous game loop, with
+no warm-up handoff, profiler, V8 trace or continuous native proc observer.
+Private source fixes remove the unused synchronous pre-control PSS read and
+all cached pre-control/idle memory substitution. Formal before/after resource
+edges are still independently timed, phase-bracketed background jobs. A cached
+snapshot can no longer be returned as a new resource request. The top-level
+non-edge memory field is explicitly null, not a fabricated zero-memory sample.
+
+The immutable current-session stats socket uses one read per observation,
+without repeated endpoint discovery. The retained App/context/phase proof,
+per-packet physical-input guards and process-bound resource edges are unchanged.
+Two actual actor tests, six real edge/clock/latch tests and two native-stat
+binding tests pass. This is a corrected observer/control protocol, so old
+protocol measurements cannot serve as its matched baseline.
+
+Both g13 and native-policy g29 reused qualified packages, with identical frozen
+controller inputs and at most three attempts. Device behavior, resolution,
+quality, refresh, JIT, isolation, memory policy and game logic were not changed.
+
+| Cohort / attempt | Admitted active duration | Accepted60s | End |
+| --- | ---: | --- | --- |
+| g13 /1 |26.2876s |No |Collision |
+| g13 /2 |8.7203s |No |Collision |
+| g13 /3 |15.5928s |No |Collision |
+| g29 /1 |60.0110s |Yes |Complete window |
+| g29 /2 |9.5729s |No |Collision |
+| g29 /3 |35.8854s |No |Collision |
+
+The accepted g29 window has282 bound running2 observations,1589 game updates
+(26.47848/s) and1596 KMS completions over the corresponding60.269s native span
+(26.48124/s). KMS interval P95 is67.208ms, P99=84.058ms; mean atomic call6.552ms.
+Near-identical game-update and KMS rates support the measured path rather than
+FPS inferred solely from repeated desktop commits. This does not certify
+physical pixels or introduce a fixed30fps cap.
+
+Owner-inclusive edge PSS+SwapPss is535.985/556.636MiB; including the MiniApp
+host it is876.948/899.749MiB. These are active before/after edges, not peaks,
+and are NOT a same-state cross-driver memory pass. Missing valid g13 endpoints
+cannot be replaced by its shorter collision fragments.
+
+The independent private `game02_report.py` reconstructs the real game gate and
+summary from the original device clock and retained phase proof, replays both
+resource edges through ActiveMemoryEdge, verifies core/extra process identities,
+and compares frozen source hashes across cohorts. It also matches all75 issued
+directions (27 g13,48 g29) to ordered trusted canvas contacts, final MOVE/UP
+agreement within1px, no invalid/overflow record and no remaining contact.
+It excludes initial records already drained by explicit menu control. This
+does not erase earlier host-scene revocation cases or prove every future swipe.
+
+Report `poki-bound-phase-20261108/game02-report-both.json` SHA256:
+`667087d750e10677e9a64729d8ff96820f44f98fc51cfcab9d81a2865b1085db`.
+Its accepted counts are g13=0/g29=1; comparison, memory and promotion acceptance
+are false. No25% FPS or20% P95 improvement is calculated from unequal fragments.
+Further identical failed-route retries are not justified; use the richer actual
+geometry history to qualify control before new matched cohorts, and retain the
+current minute as evidence without changing its scope.
+
+Both trials restored ordinary g13, retained original user-data hashes, returned
+owned modules/planes and kept kernel-log continuity without new faults. Final
+independent census confirms no owned browser/Weston/supervisor/GPU owner,
+no forwarding, no browser GPU/heap modules and backlight4. Only Y02 was operated.
+Final107 Poki and23 performance-check tests pass, plus the10 private actor/stat
+tests above. No engine/platform build, new AMR, full matrix, merge, push or
+release. All repository changes are scoped commits on dev; private controller
+changes are separately frozen in the acceptance evidence, not shipped browser
+optimizations. The full game-performance objective remains active.
