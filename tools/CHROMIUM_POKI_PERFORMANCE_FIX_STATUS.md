@@ -9,6 +9,14 @@
   The corresponding g29 attempt ended after33.177s of admitted play; it is not
   a valid performance counterpart. No matched three-round or memory acceptance
   exists. This cohort uses full final-packet flicks, not game02's six-step input.
+- The remaining two g29 attempts (`finalcontact02`) ended after16.370s and
+  12.167s; all three final-contact g29 attempts are incomplete. Their exact
+  frozen controller and shared observer inputs match the first g13 baseline.
+  No partial rates or post-collision memory are promoted as a comparison.
+- New route helpers are explicit, off-by-default test experiments, not browser
+  fixes. Seam-route hardware issued no experimental route; the optional longer
+  jump-runway choice has offline replay only. Default guidance matches634
+  retained real scenes. Renderer, driver pins and barriers remain unchanged.
 - Latest host-only ramp-route candidate is committed as `e866e09`, with bounded
   decision evidence in `d031d70`. Targeted Poki tests pass112 cases. Replay of
   retained game02 failed scenes changes exactly one previously identified
@@ -54,6 +62,58 @@
 - Last ordinary restoration SHA256:
   `578597273bdafeed2ef21d6bcd99e1fd2b082a8bb90fc2431dd297fc2c79b027`.
   Historical sections below retain the scope and limitations of their own runs.
+
+## Stationary seam audit and rejected retries
+
+The follow-up confirms the finalcontact01 failed vehicle has measured velocity
+zero. The earlier description of that specific case as a moving obstacle is
+withdrawn. This does not describe every later failure: finalcontact02's first
+failure does contain an approaching vehicle. Do not attribute both to the same
+motion or input cause.
+
+At the older seam scene, conservative geometry excludes the adjacent ramp/roof
+join. Its sampled gap lies between0.06125 and0.15500 world units, with0.09375
+exit uncertainty. Named source inspection confirms ground/ramp handling and
+substeps, but not that this particular seam is walkable. The first interactive
+query returned unavailable without a specific cause; a bounded single-query
+follow-up obtained12 named method fingerprints. Neither invoked those methods
+nor copied game implementation into this repository. Both restored ownership,
+ordinary g13 and user data; the failed query is retained, not labelled passed.
+
+`45dc437` adds an opt-in, bounded physical seam probe with owner, clock, frame,
+origin, geometry and phase checks. It is excluded from FPS acceptance and never
+changes normal ramp protection. Its later terminal-witness fix retains the real
+second support sample instead of only a success counter. The new procedural
+hardware scene supplied no eligible route:0 experimental commands,21 verified
+ordinary contacts,196 retained full-geometry observations. This is neither a
+successful seam crossing nor evidence that the seam is blocked. The terminal
+witness change has source tests only. Private `seam-probe-report01.json` SHA256:
+`e2d71987b3d547809f7057bcf29b19dbc4ff0e253c51182860d74a3038b80bbf`.
+
+The remaining two performance attempts used the original, hash-checked frozen
+controller, not the new probe hooks. Shared input hashes and wrapper functions
+load/run/bind match the g13 reference. Valid durations16.370s/12.167s and10/7
+verified final-MOVE contacts are retained as rejected observations; both real
+game gates independently replay to insufficient duration. No fragments are
+stitched. `final-contact-retries-report01.json` SHA256:
+`4947de4866fb9c348bdb12b4180e51c144c43ba2f687f1547a0925d008f88c68`.
+
+The second retry records jump=true, passes the low car above its top and
+dies near the next high front. That is not evidence of a missing UP gesture.
+`e22ff70` adds only an optional test-controller choice: preserve a longer,
+explicitly observed static runway after a short jump rather than enter a lane
+with a nearer front. Grounding, motion, flight time and subsequent fronts must
+be known; absence of a following collider is not advertised as an empty runway.
+Default remains off. Replay checks634 retained real scenes with0 default
+changes; the option changes one recorded early lane choice. No subsequent
+candidate trajectory is simulated or claimed. `jump-runway-replay01.json` SHA256:
+`6a8e56319c75a6bb6bd4d0ef519abca7fee00da46418fffb45173fb0090862dd`.
+
+All123 focused Poki tests pass. No engine/runtime/AMR rebuild, driver promotion,
+release matrix, push or main merge occurred. Only Y02 was operated. Ordinary
+g13, data, sleep, owned modules/plane and processes returned after every trial,
+with no new kernel faults. Full paired gameplay, matched memory and pixel
+acceptance remain open; no new rendering performance gain is claimed.
 
 ## Final-contact baseline and input eligibility evidence
 
@@ -114,7 +174,7 @@ release matrix ran. Both cohorts restored ordinary g13 with data intact, no
 new kernel faults or taint changes, owned plane/modules returned and sleep
 restored. Final census found no owned browser processes, modules or forwards.
 The25% FPS/20% P95, three-round, matched-memory and physical pixel gates remain
-open; the next analysis must address late moving-obstacle decisions rather
+open; the next analysis must address late escape decisions and actual input timing rather
 than rerunning the same failed route or claiming a driver promotion.
 
 ## Current-engine webpage and mixed-WebGL regression
