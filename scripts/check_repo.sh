@@ -98,6 +98,7 @@ python3 chromium/tests/test_local_keyboard_candidates.py
 python3 chromium/tests/test_local_keyboard_targeting.py
 python3 chromium/tests/test_system_keyboard_handoff.py
 python3 chromium/tests/test_address_edit_navigation.py
+python3 chromium/tests/test_navigation_persistence.py
 python3 chromium/tests/test_pinyin_inputs.py
 python3 chromium/tests/test_tab_navigation.py
 python3 chromium/tests/test_renderer_evidence.py
