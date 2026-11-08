@@ -49,11 +49,18 @@ console.log('Page lifecycle passed: early hooks, inherited construction and moun
 }
 
 const displaySource = fs.readFileSync('src/utils/display-resolver.js', 'utf8')
-const display = await import(`data:text/javascript;base64,${Buffer.from(displaySource).toString('base64')}`)
+// Keep the resolver's MiniApp globals in the same VM as the actual frame.
+// A closure keeps its module constants separate from the launcher's constants.
+const display = vm.runInContext(`(function () {
+'use strict'
+${displaySource.replace(/^export /gm, '')}
+return { normalizeBrowserLaunchMode, browserSessionDataPath, browserOptions }
+})()`, context)
 const navigationSource = fs.readFileSync('src/utils/navigation.js', 'utf8')
 const navigation = await import(`data:text/javascript;base64,${Buffer.from(navigationSource).toString('base64')}`)
 Object.assign(context, {
   normalizeBrowserLaunchMode: display.normalizeBrowserLaunchMode,
+  browserSessionDataPath: display.browserSessionDataPath,
   DEFAULT_BROWSER_URL: navigation.DEFAULT_BROWSER_URL,
   normalizeLaunchUrl: navigation.normalizeLaunchUrl,
   console,
@@ -97,16 +104,66 @@ const frameScript = fs.readFileSync('src/pages/frame/frame.vue', 'utf8')
   .match(/<script>([\s\S]*?)<\/script>/)[1]
   .replace(/^import .*$/gm, '')
   .replace('export default', 'this.Frame =')
-context.browserDataPath = () => '/data/browser/chromium'
 vm.runInContext(frameScript, context)
-const frame = { $page: { options: { browserMode: 'native' } } }
+function frameFor(options) {
+  const value = { $page: { options } }
+  for (const name of ['pageOptions', 'browserWorkdir']) value[name] = context.Frame.methods[name].bind(value)
+  return value
+}
+function assertFrameWorkdir(value, expected, message = 'page options use the real session data resolver') {
+  assert.equal(value.pageOptions().workdir, expected, message)
+  assert.equal(value.browserWorkdir(), expected, 'keyboard and lifecycle controllers share the frame workdir')
+}
+const frame = frameFor({ browserMode: 'native' })
+assertFrameWorkdir(frame, '')
+context.$falcon.$dataDir = '/private/falcon-fixture/data'
+assertFrameWorkdir(frame, '/private/falcon-fixture/data/browser/chromium')
+context.$dataDir = '/private/page-fixture/data'
+const ordinaryWorkdir = '/private/page-fixture/data/browser/chromium'
 assert.equal(context.Frame.methods.pageOptions.call(frame).engine, 'chromium', 'missing engine defaults to Chromium')
-assert.equal(context.Frame.methods.pageOptions.call(frame).workdir, '/data/browser/chromium')
+assertFrameWorkdir(frame, ordinaryWorkdir)
+assertFrameWorkdir(frameFor(), ordinaryWorkdir)
+assert.equal(context.Frame.methods.pageOptions.call({}).engine, 'chromium', 'early frame options tolerate a missing Page')
+assert.equal(context.Frame.methods.pageOptions.call({}).workdir, ordinaryWorkdir)
+assertFrameWorkdir(frameFor({ workdir: '/private/explicit-session' }), '/private/explicit-session')
+const diagnosticTag = 'lab-page-lifecycle-20261108'
+const diagnosticWorkdir = `${ordinaryWorkdir}-${diagnosticTag}`
+context.appConfig.props = { browser_diagnostics: true }
+assertFrameWorkdir(frame, ordinaryWorkdir, 'diagnostics alone must not move existing user data')
+context.appConfig.props.browser_diagnostic_data_tag = diagnosticTag
+assertFrameWorkdir(frame, diagnosticWorkdir)
+assert.notEqual(diagnosticWorkdir, ordinaryWorkdir, 'tagged diagnostics must use a separate data directory')
+assertFrameWorkdir(frameFor({ workdir: '/private/explicit-diagnostic-session' }), '/private/explicit-diagnostic-session')
+assertFrameWorkdir(frameFor({ workdir: '' }), diagnosticWorkdir)
+for (const tag of ['../chromium', '/tmp/lab', 'lab-', 'lab-A', 'lab-a/b', 'lab-a b',
+  `lab-${'a'.repeat(49)}`, true, null, 1]) {
+  context.appConfig.props = { browser_diagnostics: true, browser_diagnostic_data_tag: tag }
+  assert.throws(() => frame.pageOptions(), /Invalid diagnostic data tag/)
+  assert.throws(() => frame.browserWorkdir(), /Invalid diagnostic data tag/)
+}
+for (const diagnostics of [undefined, false, 'true', 1]) {
+  context.appConfig.props = { browser_diagnostics: diagnostics, browser_diagnostic_data_tag: diagnosticTag }
+  assert.throws(() => frame.pageOptions(), /Invalid diagnostic data tag/, 'tagged data requires explicit diagnostic authority')
+  assert.throws(() => frame.browserWorkdir(), /Invalid diagnostic data tag/)
+}
+context.appConfig.props = { browser_diagnostic_data_tag: '' }
+assertFrameWorkdir(frame, ordinaryWorkdir)
+context.appConfig.props = {}
+console.log('Frame data paths passed: real resolver, private default, explicit override and diagnostic tag isolation/rejection')
+
 assert.equal(root.titleText, 'Chromium')
 assert.equal(JSON.parse(fs.readFileSync('package.json', 'utf8')).appName, root.titleText)
 assert.equal(navigations[0][1].url, 'about:blank')
 const nativeOptions = Object.fromEntries(Object.entries(navigations[0][1]).map(([key, value]) => [key, String(value)]))
 assert.equal(context.Frame.methods.pageOptions.call({ $page: { options: nativeOptions } }).engine, 'chromium', 'launcher-to-frame route survives native string conversion')
+const routedFrame = frameFor(nativeOptions)
+assertFrameWorkdir(routedFrame, ordinaryWorkdir)
+for (const key of ['engine', 'browserMode', 'returnPage', 'launchIntent', 'url']) {
+  assert.equal(routedFrame.pageOptions()[key], nativeOptions[key], `frame preserves routed lifecycle option ${key}`)
+}
+assert.equal(routedFrame.pageOptions().returnPage, 'index')
+assert.equal(routedFrame.pageOptions().browserMode, 'last', 'cached launcher mode reaches the frame unchanged')
+assert.match(routedFrame.pageOptions().launchIntent, /^launch-[0-9]{1,16}-[1-9][0-9]{0,9}$/)
 context.appConfig.props = { browser_engine: 'chromium', browser_diagnostic_timeout_seconds: 0 }
 assert.equal(context.Frame.methods.pageOptions.call(frame).diagnosticTimeoutSeconds, 0, 'frame forwards explicit untimed policy')
 context.appConfig.props.browser_diagnostic_timeout_seconds = 15
@@ -114,6 +171,80 @@ assert.equal(context.Frame.methods.pageOptions.call(frame).diagnosticTimeoutSeco
 delete context.appConfig.props.browser_diagnostic_timeout_seconds
 assert.equal(context.Frame.methods.pageOptions.call(frame).diagnosticTimeoutSeconds, undefined, 'missing policy is resolved natively, not by a JS default')
 console.log('Frame session policy passed: ordinary, explicit zero and bounded diagnostic options')
+
+const prepared = []
+const native = {
+  prepareRuntime(options) { prepared.push({ ...options }); return '/fixture-package/assets/browser-runtime' },
+  getSystemDisplayConfig() {
+    return JSON.stringify({ width: 960, height: 266, frameworkRotation: 270, touchRotation: 270,
+      screenOffsetX: 0, screenOffsetY: 107, drmMode: '480x960' })
+  },
+}
+const ordinaryLaunch = await display.browserOptions({ $workspace: '/fixture-package' }, native, routedFrame.pageOptions())
+assert.equal(ordinaryLaunch.engine, 'chromium')
+assert.equal(ordinaryLaunch.workdir, ordinaryWorkdir)
+assert.equal(ordinaryLaunch.logPath, `${ordinaryWorkdir}/chromium.log`)
+assert.equal(ordinaryLaunch.url, 'about:blank')
+assert.equal(ordinaryLaunch.diagnostics, false)
+assert.equal(ordinaryLaunch.diagnosticTimeoutSeconds, undefined)
+assert.deepEqual(prepared, [{ workspace: '/fixture-package', engine: 'chromium' }])
+const explicitLaunch = await display.browserOptions({ $workspace: '/fixture-package' }, native,
+  frameFor({ workdir: '/private/explicit-session' }).pageOptions())
+assert.equal(explicitLaunch.workdir, '/private/explicit-session')
+assert.equal(explicitLaunch.logPath, '/private/explicit-session/chromium.log')
+
+const lifecycleOptions = { engine: 'chromium', browserMode: 'rotate90', resumeSession: true,
+  returnPage: 'index', launchIntent: 'launch-123-1', url: 'https://page.example.test/', gpuMode: 'off' }
+const originalLifecycleOptions = { ...lifecycleOptions }
+context.appConfig.props = { browser_engine: 'chromium', browser_diagnostics: true,
+  browser_diagnostic_data_tag: diagnosticTag, browser_diagnostic_timeout_seconds: 0,
+  development_no_sandbox: true, browser_diagnostic_capture: true, browser_input_enabled: true,
+  browser_webgl_sync_timing: true, browser_webgl_sync_experiment: 'fixture-experiment',
+  browser_update_download_trial: 'fixture-trial', browser_update_connections: 8,
+  browser_gpu_mode: 'on', browser_gpu_startup_override: 'off', browser_test_url: 'https://config.example.test/' }
+const diagnosticFrame = frameFor(lifecycleOptions)
+const diagnosticOptions = diagnosticFrame.pageOptions()
+assertFrameWorkdir(diagnosticFrame, diagnosticWorkdir)
+const expectedPolicies = { developmentNoSandbox: true, diagnosticCapture: true, diagnostics: true,
+  inputEnabled: true, webglSyncTiming: true, webglSyncExperiment: 'fixture-experiment',
+  updateDownloadTrial: 'fixture-trial', updateConnections: 8, diagnosticTimeoutSeconds: 0,
+  gpuStartupOverride: 'off' }
+for (const [key, expected] of Object.entries({ ...lifecycleOptions, ...expectedPolicies })) {
+  assert.equal(diagnosticOptions[key], expected, `frame forwards lifecycle/diagnostic option ${key}`)
+}
+const diagnosticLaunch = await display.browserOptions({ $workspace: '/fixture-package' }, native, diagnosticOptions)
+for (const [key, expected] of Object.entries({ ...expectedPolicies, engine: 'chromium', resumeSession: true,
+  browserMode: 'rotate90', url: lifecycleOptions.url, gpuMode: 'off', workdir: diagnosticWorkdir,
+  logPath: `${diagnosticWorkdir}/chromium.log` })) {
+  assert.equal(diagnosticLaunch[key], expected, `actual resolver preserves frame launch policy ${key}`)
+}
+assert.deepEqual(lifecycleOptions, originalLifecycleOptions, 'frame/resolver must not mutate incoming lifecycle options')
+assert.equal(frameFor().pageOptions().url, 'https://config.example.test/', 'app URL supplies a missing page URL')
+assert.equal(frameFor().pageOptions().gpuMode, 'on', 'app GPU policy supplies a missing page mode')
+context.appConfig.props = { browser_diagnostics: false, browser_update_download_trial: 'must-not-forward' }
+const untrustedOptions = frameFor({ diagnostics: true, diagnosticCapture: true, developmentNoSandbox: true,
+  inputEnabled: true, webglSyncTiming: true }).pageOptions()
+for (const key of ['diagnostics', 'diagnosticCapture', 'developmentNoSandbox', 'inputEnabled', 'webglSyncTiming']) {
+  assert.equal(untrustedOptions[key], false, `page options cannot grant app-owned policy ${key}`)
+}
+assert.equal(untrustedOptions.updateDownloadTrial, '', 'ordinary sessions cannot enable diagnostic update trials')
+
+const preparedBeforeRejection = prepared.length
+for (const engine of ['wpe', '', null, 'other', 'undefined']) {
+  context.appConfig.props = { browser_engine: engine }
+  const configured = frameFor().pageOptions()
+  assert.equal(configured.engine, engine, 'frame preserves an explicit app engine for rejection')
+  assert.equal(frameFor({ engine: undefined }).pageOptions().engine, engine, 'undefined page engine retains explicit app policy')
+  await assert.rejects(display.browserOptions({}, native, configured), /不支持的浏览器引擎/)
+  assert.equal(frameFor({ engine: 'chromium' }).pageOptions().engine, 'chromium', 'explicit page engine takes precedence over app config')
+  context.appConfig.props = { browser_engine: 'chromium' }
+  const requested = frameFor({ engine }).pageOptions()
+  assert.equal(requested.engine, engine, 'frame preserves an explicit page engine for rejection')
+  await assert.rejects(display.browserOptions({}, native, requested), /不支持的浏览器引擎/)
+}
+assert.equal(prepared.length, preparedBeforeRejection, 'rejected engines cannot prepare or fall back to a runtime')
+context.appConfig.props = { browser_engine: 'chromium' }
+console.log('Frame launch options passed: actual resolver, concrete engine rejection and lifecycle/diagnostic policy forwarding')
 
 const keyboardActions=[]
 const editorFrame={ensureControllers(){keyboardActions.push('ensure')},keyboardBridge:{
