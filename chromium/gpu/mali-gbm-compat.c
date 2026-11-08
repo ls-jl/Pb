@@ -6,6 +6,7 @@
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <unistd.h>
 
 struct gbm_bo;
@@ -26,68 +27,78 @@ struct DeviceFDEntry {
     struct gbm_device *device;
     int fd;
     int owned;
+    struct DeviceFDEntry *next;
 };
 
 static pthread_mutex_t device_fd_lock = PTHREAD_MUTEX_INITIALIZER;
-static struct DeviceFDEntry device_fds[8];
+static struct DeviceFDEntry *device_fds;
+static CreateDeviceFn create_device;
+static DestroyDeviceFn destroy_device;
+static DeviceGetFdFn get_device_fd;
+static pthread_once_t device_once = PTHREAD_ONCE_INIT;
 
+static void resolve_device_functions(void)
+{
+    create_device = (CreateDeviceFn)dlsym(RTLD_NEXT, "gbm_create_device");
+    destroy_device = (DestroyDeviceFn)dlsym(RTLD_NEXT, "gbm_device_destroy");
+    get_device_fd = (DeviceGetFdFn)dlsym(RTLD_NEXT, "gbm_device_get_fd");
+}
+
+/* Entry access and fallback acquisition are serialized by device_fd_lock.
+ * As with GBM's borrowed-fd API, callers must not use a device during destroy. */
 static struct DeviceFDEntry *find_device_fd(struct gbm_device *device)
 {
-    unsigned int i;
+    struct DeviceFDEntry *entry;
 
-    for (i = 0; i < sizeof(device_fds) / sizeof(device_fds[0]); ++i) {
-        if (device_fds[i].device == device)
-            return &device_fds[i];
+    for (entry = device_fds; entry; entry = entry->next) {
+        if (entry->device == device)
+            return entry;
     }
     return NULL;
 }
 
-static void remember_device_fd(struct gbm_device *device, int fd, int owned)
-{
-    struct DeviceFDEntry *entry;
-    unsigned int i;
-
-    pthread_mutex_lock(&device_fd_lock);
-    entry = find_device_fd(device);
-    if (!entry) {
-        for (i = 0; i < sizeof(device_fds) / sizeof(device_fds[0]); ++i) {
-            if (!device_fds[i].device) {
-                entry = &device_fds[i];
-                break;
-            }
-        }
-    }
-    if (entry) {
-        entry->device = device;
-        entry->fd = fd;
-        entry->owned = owned;
-    }
-    pthread_mutex_unlock(&device_fd_lock);
-}
-
 struct gbm_device *gbm_create_device(int fd)
 {
-    static CreateDeviceFn create_device;
+    struct DeviceFDEntry *entry;
     struct gbm_device *device;
 
-    if (!create_device)
-        create_device = (CreateDeviceFn)dlsym(RTLD_NEXT, "gbm_create_device");
-    if (!create_device)
+    pthread_once(&device_once, resolve_device_functions);
+    if (!create_device || !destroy_device) {
+        errno = ENOSYS;
         return NULL;
+    }
+    /* Reserve cleanup bookkeeping before creating any vendor resource. */
+    entry = malloc(sizeof(*entry));
+    if (!entry) {
+        errno = ENOMEM;
+        return NULL;
+    }
 
     device = create_device(fd);
-    if (device)
-        remember_device_fd(device, fd, 0);
+    if (!device) {
+        int error = errno;
+        free(entry);
+        errno = error;
+        return NULL;
+    }
+    pthread_mutex_lock(&device_fd_lock);
+    *entry = (struct DeviceFDEntry){ device, fd, 0, device_fds };
+    device_fds = entry;
+    pthread_mutex_unlock(&device_fd_lock);
     return device;
 }
 
 int gbm_device_get_fd(struct gbm_device *device)
 {
-    static DeviceGetFdFn get_fd;
     static int logged;
     struct DeviceFDEntry *entry;
     int fd;
 
+    pthread_once(&device_once, resolve_device_functions);
+    if (!device) {
+        errno = EINVAL;
+        return -1;
+    }
     pthread_mutex_lock(&device_fd_lock);
     entry = find_device_fd(device);
     if (entry) {
@@ -95,50 +106,65 @@ int gbm_device_get_fd(struct gbm_device *device)
         pthread_mutex_unlock(&device_fd_lock);
         return fd;
     }
-    pthread_mutex_unlock(&device_fd_lock);
-
-    if (!get_fd)
-        get_fd = (DeviceGetFdFn)dlsym(RTLD_NEXT, "gbm_device_get_fd");
-    if (!get_fd)
+    if (!get_device_fd || !destroy_device) {
+        pthread_mutex_unlock(&device_fd_lock);
+        errno = ENOSYS;
         return -1;
+    }
+    entry = malloc(sizeof(*entry));
+    if (!entry) {
+        pthread_mutex_unlock(&device_fd_lock);
+        errno = ENOMEM;
+        return -1;
+    }
 
     /*
      * This vendor GBM returns a fresh F_DUPFD_CLOEXEC descriptor on every
-     * call, unlike Mesa's borrowed-fd API. WebKit calls this several times per
-     * frame, so cache one fallback descriptor for devices not created through
-     * the wrapper instead of exhausting the process fd table.
+     * call, unlike Mesa's borrowed-fd API. Keep exactly one owned fallback for
+     * devices not created through this wrapper. Reserve its entry first and
+     * hold the lock through creation/publication so no duplicate loses an owner.
      */
-    fd = get_fd(device);
-    if (fd >= 0) {
-        remember_device_fd(device, fd, 1);
-        if (!logged) {
-            logged = 1;
-            fprintf(stderr, "mali-gbm-compat: gbm_device_get_fd=borrowed\n");
-        }
+    fd = get_device_fd(device);
+    if (fd < 0) {
+        int error = errno;
+        pthread_mutex_unlock(&device_fd_lock);
+        free(entry);
+        errno = error;
+        return -1;
     }
+    *entry = (struct DeviceFDEntry){ device, fd, 1, device_fds };
+    device_fds = entry;
+    if (!logged) {
+        logged = 1;
+        fprintf(stderr, "mali-gbm-compat: gbm_device_get_fd=borrowed\n");
+    }
+    pthread_mutex_unlock(&device_fd_lock);
     return fd;
 }
 
 void gbm_device_destroy(struct gbm_device *device)
 {
-    static DestroyDeviceFn destroy_device;
-    struct DeviceFDEntry saved = { 0 };
-    struct DeviceFDEntry *entry;
+    struct DeviceFDEntry **link;
+    struct DeviceFDEntry *entry = NULL;
 
+    pthread_once(&device_once, resolve_device_functions);
+    if (!destroy_device) {
+        errno = ENOSYS;
+        return;
+    }
     pthread_mutex_lock(&device_fd_lock);
-    entry = find_device_fd(device);
-    if (entry) {
-        saved = *entry;
-        *entry = (struct DeviceFDEntry){ 0 };
+    for (link = &device_fds; *link; link = &(*link)->next) {
+        if ((*link)->device == device) {
+            entry = *link;
+            *link = entry->next;
+            break;
+        }
     }
     pthread_mutex_unlock(&device_fd_lock);
-
-    if (!destroy_device)
-        destroy_device = (DestroyDeviceFn)dlsym(RTLD_NEXT, "gbm_device_destroy");
-    if (destroy_device)
-        destroy_device(device);
-    if (saved.owned && saved.fd >= 0)
-        close(saved.fd);
+    destroy_device(device);
+    if (entry && entry->owned)
+        close(entry->fd);
+    free(entry);
 }
 
 /* Prefer native standard entry points. Only old blobs need name translation;

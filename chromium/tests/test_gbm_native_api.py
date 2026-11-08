@@ -7,9 +7,31 @@ import unittest
 
 PROJECT=Path(__file__).resolve().parents[2]
 FIXTURE=Path(__file__).with_name('gbm_native_api_fixture.c')
+FD_FIXTURE=Path(__file__).with_name('gbm_fd_ownership_fixture.c')
 
 
 class NativeGBMTests(unittest.TestCase):
+    def test_device_fd_ownership_capacity_parallel_misses_and_failures(self):
+        cases=('overflow','concurrent_fallback','concurrent_create','concurrent_destroy',
+            'concurrent_missing_destroy',
+            'allocation_failure','vendor_failure','missing_create','missing_get','missing_destroy')
+        for sanitized in (False,True):
+            with self.subTest(sanitized=sanitized),tempfile.TemporaryDirectory(prefix='pen-gbm-fd-') as directory:
+                binary=Path(directory)/'test'
+                common=['cc','-std=c11','-O1','-g','-Wall','-Wextra','-Werror']
+                if sanitized:common+=['-fsanitize=address,undefined','-fno-omit-frame-pointer']
+                subprocess.run([*common,'-fno-pie','-no-pie',str(FD_FIXTURE),
+                    str(PROJECT/'chromium/gpu/mali-gbm-compat.c'),
+                    '-Wl,--wrap=dlsym','-Wl,--wrap=malloc','-Wl,--wrap=free','-Wl,--wrap=close',
+                    '-ldl','-lpthread','-o',str(binary)],check=True,timeout=30)
+                environment={key:value for key,value in os.environ.items() if key not in ('LD_PRELOAD','LD_LIBRARY_PATH','LD_AUDIT')}
+                environment.update(ASAN_OPTIONS='detect_leaks=1:halt_on_error=1',UBSAN_OPTIONS='halt_on_error=1')
+                for case in cases:
+                    with self.subTest(case=case):
+                        result=subprocess.run([str(binary),case],env=environment,
+                            capture_output=True,text=True,timeout=10)
+                        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+
     def test_native_preference_legacy_fallback_failures_and_parallel_resolution(self):
         for sanitized in (False,True):
             with self.subTest(sanitized=sanitized),tempfile.TemporaryDirectory(prefix='pen-gbm-native-') as directory:
