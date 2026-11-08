@@ -1,19 +1,22 @@
-# Chromium WPE Metadata Import
+# Historical Chromium Import And Storage Safety Evidence
 
-## Scope And Startup
+## Retired Feature Boundary, 2026-10-31
 
-The integration frame now forwards `importWpeData` through JSAPI to native
-`browser-supervisor`. `auto` resolves the canonical app 8450 workdir and discovers
-the sibling app 8449 `data/browser/browser.sqlite3`, independently of bundle
-slot and host paths. It only supplies `--pen-import-wpe-db` when the independent
-Chromium database does not exist. `BrowserStore` performs a read-only SQLite
-backup, validates it, fsyncs the private stage, and publishes without overwriting.
+Standalone Chromium no longer provides WPE data discovery/import. This record
+is retained for its historical storage-safety, initialization, Tabs and lifecycle
+evidence, not as startup instructions or a migration requirement. Original
+hashes/results below apply only to their recorded artifacts. The source cleanup
+does not rebuild those artifacts or establish new hardware acceptance. See
+[standalone provenance](REPOSITORY_SNAPSHOT.md).
 
-Existing Chromium databases win. Missing WPE data allows first-time initialization;
-invalid mode, noncanonical workdir, source symlink, invalid SQLite/schema or IO
-failure refuses import instead of substituting empty user data. Cookies and site
-storage are not imported or removed. Test AMRs skip discovery unless built with
-`chromium/build_miniapp.py --import-wpe-data`.
+## Historical Scope
+
+The 2026-10-15 integration discovered the sibling app's database only for an
+absent independent Chromium database. BrowserStore used a read-only SQLite
+backup, validated/fsynced a private stage, and published without overwriting.
+Existing Chromium state won; invalid sources failed closed. Cookies/site
+storage were not imported or removed. This behavior is retired, not optional
+in current standalone packages.
 
 ## Verified Evidence, 2026-10-15
 
@@ -108,11 +111,11 @@ The build uses jobs 6/link 1, verified 18 engine patches, unique embedder overla
 11020 production dependency targets and 85 AArch64 runtime ELFs/ABI/closure.
 `npm test` passes; the failed attempt and successful evidence remain private.
 
-The generic fixture collector continues refusing import-enabled packages. Only
-the dedicated `--migration-actions` mode permits import, requires fresh test data,
-an explicit local page and a bounded owned fixture server, and preserves source
-hashes in its final receipt even after a failed assertion. Audit tests reject lost
-history, settings, tabs, navigation or bookmarks without printing private values.
+The historical dedicated migration collector required fresh test data, an
+explicit local page and a bounded owned fixture server, preserving source hashes
+even after a failed assertion. Audits rejected lost history, settings, tabs,
+navigation or bookmarks without printing private values. This is evidence of
+that retired collector, not a command to run against the standalone package.
 
 Package-upgrade persistence, second SKU, actual behavior of every imported setting
 and full browser adaptation/performance remain unaccepted. In particular, audit

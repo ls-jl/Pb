@@ -243,7 +243,7 @@ static uint64_t monotonic_ns(void)
 static volatile sig_atomic_t swipe_interrupted;
 static void interrupt_swipe(int signal) { (void)signal; swipe_interrupted = 1; }
 
-static int guarded_swipe(int fd, char **argv, uint64_t timing[4])
+static int guarded_swipe(int fd, char **argv, uint64_t timing[4], int final_packet)
 {
     int values[6];
     for (int i = 0; i < 6; ++i) {
@@ -254,6 +254,7 @@ static int guarded_swipe(int fd, char **argv, uint64_t timing[4])
     }
     int steps = values[4], duration = values[5];
     if (steps < 2 || steps > 64 || duration < 32 || duration > 500 || duration < steps
+        || (final_packet && (steps != 2 || duration > 160))
         || !admitted(argv[3], argv[4], argv[5])) return -1;
     struct touch_info info;
     if (query_touch(fd, &info) || info.active) return -1;
@@ -269,7 +270,16 @@ static int guarded_swipe(int fd, char **argv, uint64_t timing[4])
         timing[0] = monotonic_ns();
         if (timing[0]) {
             attempted = 1;result = touch_down(fd, values[0], values[1]);
-            for (int step = 1; !result && step <= steps; ++step) {
+            if (final_packet && !result) {
+                sleep_milliseconds(duration);
+                if (swipe_interrupted || !admitted(argv[3],argv[4],argv[5])) result = -1;
+                else result = emit_event(fd,EV_ABS,ABS_MT_SLOT,0)
+                    || emit_event(fd,EV_ABS,ABS_MT_POSITION_X,values[2])
+                    || emit_event(fd,EV_ABS,ABS_MT_POSITION_Y,values[3]);
+                /* No SYN here: touch_up publishes the final position and lift
+                 * together, reproducing a controller's short last packet. */
+            }
+            for (int step = 1; !final_packet && !result && step <= steps; ++step) {
                 sleep_milliseconds(duration / steps);
                 if (swipe_interrupted || !admitted(argv[3], argv[4], argv[5])) { result = -1;break; }
                 result = touch_move(fd, (int)(values[0] + ((int64_t)values[2]-values[0])*step/steps),
@@ -310,23 +320,25 @@ static int reverse_swipe(int fd, char **argv, uint64_t timing[4])
 int main(int argc, char** argv)
 {
     int inspect = argc == 3 && !strcmp(argv[2], "info");
-    int guarded = argc == 12 && !strcmp(argv[2], "swipe-guarded");
+    int final_packet = argc == 12 && !strcmp(argv[2], "swipe-final-guarded");
+    int guarded = argc == 12 && (!strcmp(argv[2], "swipe-guarded") || final_packet);
     int reverse = argc == 12 && (!strcmp(argv[2], "swipe-reverse") || !strcmp(argv[2], "swipe-reverse-timed"));
     int timed = reverse && !strcmp(argv[2], "swipe-reverse-timed");
     uint64_t timing[4] = {0};
     if (argc != 5 && argc != 6 && argc != 7 && argc != 9 && !reverse && !guarded && !(argc==3 && !strcmp(argv[2],"home")) && !inspect) {
         fprintf(stderr,
             "usage: %s DEVICE tap X Y\n"
+            "       %s DEVICE double-tap X Y\n"
             "       %s DEVICE admit-tap GATE X Y\n"
             "       %s DEVICE hold X Y DURATION_MS\n"
             "       %s DEVICE swipe X1 Y1 X2 Y2 STEPS DURATION_MS\n"
             "       %s DEVICE drag X1 Y1 X2 Y2 STEPS DURATION_MS\n"
             "       %s DEVICE pair X1 Y1 X2 Y2\n"
             "       %s DEVICE swipe-reverse[-timed] GATE SESSION_FILE SESSION X1 Y1 X2 Y2 STEPS DURATION_MS\n"
-            "       %s DEVICE swipe-guarded GATE SESSION_FILE SESSION X1 Y1 X2 Y2 STEPS DURATION_MS\n"
+            "       %s DEVICE swipe[-final]-guarded GATE SESSION_FILE SESSION X1 Y1 X2 Y2 STEPS DURATION_MS\n"
             "       %s VERIFIED_HOME_KEYS_DEVICE home\n"
             "       %s DEVICE info\n",
-            argv[0], argv[0], argv[0], argv[0], argv[0], argv[0], argv[0], argv[0], argv[0], argv[0]);
+            argv[0], argv[0], argv[0], argv[0], argv[0], argv[0], argv[0], argv[0], argv[0], argv[0], argv[0]);
         return 2;
     }
 
@@ -343,6 +355,13 @@ int main(int argc, char** argv)
         result = home_key(fd);
     else if (!strcmp(argv[2], "tap") && argc == 5)
         result = tap(fd, atoi(argv[3]), atoi(argv[4]));
+    else if (!strcmp(argv[2], "double-tap") && argc == 5) {
+        result = tap(fd, atoi(argv[3]), atoi(argv[4]));
+        if (!result) {
+            sleep_milliseconds(80);
+            result = tap(fd, atoi(argv[3]), atoi(argv[4]));
+        }
+    }
     else if (!strcmp(argv[2],"admit-tap") && argc==6)
         result=admit_tap(fd,argv[3],atoi(argv[4]),atoi(argv[5]));
     else if (!strcmp(argv[2], "hold") && argc == 6) {
@@ -363,7 +382,7 @@ int main(int argc, char** argv)
     else if (reverse)
         result = reverse_swipe(fd, argv, timing);
     else if (guarded)
-        result = guarded_swipe(fd, argv, timing);
+        result = guarded_swipe(fd, argv, timing, final_packet);
     else {
         fprintf(stderr, "invalid command\n");
         result = -1;

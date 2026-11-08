@@ -1,5 +1,9 @@
 # Matched Linux Kernel Integration Candidates
 
+Current Chromium builds use `/srv/chromium-build`. Paths in dated evidence below
+are historical; consult the [migration index](../../tools/CHROMIUM_DIRECTORY_SEPARATION_STATUS.md)
+before replaying an example. Never redirect a sealed receipt to another build.
+
 These patches are source-only and separate from `../driver-patches`. Runtime
 builders do not apply them, flash a kernel, produce a KO or restore auto-insmod.
 They require a coherent rebuilt kernel/SDK, not only a matching `uname -r`.

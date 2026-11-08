@@ -239,7 +239,7 @@ themselves prove the absence of a physical scanout artifact.
 Views toolbar. It does not use CDP or capture the MiniApp/composed panel.
 
 Build with `bash scripts/build_chromium_platform.sh`. Outputs are under
-`/srv/wpe-build/chromium-pen/platform-stage`, not tracked or bundled by default.
+`/srv/chromium-build/chromium-pen/platform-stage`, not tracked or bundled by default.
 Set `CHROMIUM_CAPTURE_SOCKET=$CHROMIUM_VAR_DIR/capture.sock` only for a diagnostic
 cooperative session. The private socket must not already exist.
 

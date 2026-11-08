@@ -1,26 +1,68 @@
 # Chromium_YDP
 
+See [standalone status and limits](tools/CHROMIUM_STANDALONE_STATUS.md).
+Device trials require a package with the content-bound `chromium-standalone-v3`
+launch contract. Historical packages remain inspectable, not launchable as new
+builds. Rebuild matching artifacts after critical source/JSAPI/runtime changes;
+never retrofit old manifests or markers.
+
 [简体中文](README.md)
 
 Chromium integration for ARM64 dictionary pens: an independent Content/Views
 `pen_browser`, a HaasUI MiniApp fullscreen `<hole>`, cooperative Weston,
-system keyboard integration, rotation, and Mali/MPP support.
+native local keyboard integration, rotation, and Mali/MPP support.
+
+Logical tabs have no fixed count cap. Only one page stays active; inactive tabs
+retain URLs and navigation stacks. Available resources remain the practical
+limit, and the Profile count limit is unchanged.
 
 This repository starts with a fresh source snapshot, without the old WPE Git
-history. It does not replace the existing WPE package or import its cookies.
+history. It uses independent browser data and provides no WPE data import.
 See [acceptance gates](tools/CHROMIUM_ADAPTATION_GATES.md) for current evidence
 and remaining limitations; historical reports are not universal acceptance.
 
 ## Source Layout
 
 - `chromium/embedder/`: authoritative production browser shell sources.
-- `chromium/patches/`, `dependency-patches/`: pinned engine/dependency changes.
+- `chromium/patches/`, `chromium/dependency-patches/`: pinned engine/dependency changes.
 - `chromium/platform/`, `runtime/`: output, input and native supervision.
+- `chromium/shared/`: shared DMA-BUF helpers; `chromium/gpu/`: Mali ABI wrappers.
+- `chromium/input-method/`: standalone PenChat-derived pinyin, dictionaries and original notices.
 - `chromium/tests/`: fixtures, native sanitizer tests and explicit device trials.
 - `src/`, `jsapi/`: MiniApp lifecycle, keyboard and native bridge.
 - `scripts/`, `tools/`: build entry points, device matrix and acceptance records.
-- `wpe-drm/`: retained shared and legacy source. Some Chromium input, GPU
-  assembly and regression checks still depend on it; no WPE engine is shipped.
+- `licenses/`, `chromium/licenses/`: upstream texts, provenance and engine notices.
+
+Production launches only through the native `browser-supervisor`, with no shell
+fallback. Content Shell remains an explicit diagnostic target, not a MiniApp engine.
+
+Chromium Views/Skia renders the keyboard and candidates, without LVGL, Falcon
+textarea or Falcon touch mapping. Native `TextInputClient` editing targets the
+actual focused editor, including cross-origin frames. The MiniApp remains a hole
+and lifecycle host. See [local keyboard status](tools/CHROMIUM_LOCAL_KEYBOARD_STATUS.md).
+
+See [extension interfaces](tools/CHROMIUM_EXTENSIONS.md) for the native management
+contract and runtime integration boundaries. The source now integrates native
+MV3 execution and management of loaded extensions; no installation UI is included.
+Engine builds and device acceptance are tracked separately and do not certify
+arbitrary Chrome extension compatibility.
+
+Camera/microphone controls are under **Menu → Settings → Privacy & cookies →
+Site permissions**, or the control beside the address field. The latter shows
+the requesting site and live camera/microphone status, with stop/block and reset
+controls in its panel. Eligible foreground requests use native confirmation without
+an extra short-lived tap token. Decisions are document-scoped and can be blocked
+or reset there. Permission, foreground-authority and device errors are distinct;
+HTTPS and iframe policy remain enforced. See [permission evidence and limits](tools/CHROMIUM_SITE_PERMISSIONS_STATUS.md).
+
+Updates are under **Menu → Settings → About → Check for updates**. Application
+and Chromium engine versions are shown separately. The native updater reads
+stable three-part release directories, cumulative plain-text notes and a single
+AMR from `https://cdn.ls-jl.cn/chromium/`. Downloads are cancellable, bounded and
+validated before handoff. Automatic installation is not enabled in this build;
+it requires a qualified firmware installer/library-mapping contract. The verified
+archive is retained and the limitation is shown, without overwriting live libraries.
+See [update acceptance and limits](tools/CHROMIUM_UPDATE_DIAGNOSTICS_STATUS.md).
 
 ## Build And Test
 
@@ -30,8 +72,10 @@ source trees, caches and device logs are excluded. Dependency pins remain in
 
 ```sh
 npm ci
-npm test
 npm run build:engine
+npm run build:test-host
+npm test
+npm run test:updates
 npm run build:platform
 npm run assemble:runtime -- --variant cpu-clean
 npm run verify:runtime -- /absolute/path/to/assembled-runtime
@@ -41,19 +85,38 @@ npm run build -- --runtime /absolute/path/to/assembled-runtime \
 ```
 
 Prepare the host tools and ARM64 SDK first; see [build and assembly details](chromium/README.md).
-The default root is `/srv/wpe-build`, with six compile jobs and one link job.
-Override `CHROMIUM_SOURCE`, `CHROMIUM_PEN_ROOT` and `JOBS` as needed. Use an
+The work root is `/srv/chromium-build`. See the
+[work-root migration status](tools/CHROMIUM_DIRECTORY_SEPARATION_STATUS.md)
+for this host's prerequisites and outstanding build acceptance.
+`CHROMIUM_SDK_ROOT` selects the external SDK
+(default `/srv/chromium-build/sdk`); `CHROMIUM_PEN_ROOT` selects outputs (default
+`/srv/chromium-build/chromium-pen`). Use six compile jobs and one link job.
+Adaptation sources are bound to the scripts' checkout. Run `unset PROJECT_ROOT`
+if your shell inherited another project's root; SDK and output paths remain configurable.
+Override `CHROMIUM_SOURCE` and `JOBS` as needed. Use an
 isolated worktree/output directory rather than overwriting the original build.
 Do not rewrite old manifests to represent newly built artifacts.
 Host helpers are retained in `chromium/build-support/`. Set `CHROMIUM_BUILD_ROOT`
 for tools/caches and `CHROMIUM_DEPS_MANIFEST` for the gclient sync revision
 receipt. These SDK/checkout inputs are prepared separately, not committed.
+The full regression suite needs the pinned host logic archives on a clean
+checkout. `build:test-host` shares the engine lock; never run it alongside the
+same output's Ninja. Host test archives are not runtime payloads.
 
 `npm test` runs source regressions, not runtime/hardware acceptance. Runtime
 assembly and packaging still enforce binary, ABI, dependency and source-input
-validation. Legacy WPE artifact checks are opt-in through
-`WPE_VALIDATE_LEGACY_RUNTIME=1`; WPE binaries are not included in this checkout.
-GPU builds retain their explicit input, licensing and release gates.
+validation. GPU assembly requires explicit
+`--gpu-stage /absolute/path/to/qualified-gpu-stage`, including the qualified
+`libpen-mali-gbm-compat.so` and `pen-gpu-probe` inputs. No old engine tree or
+runtime assets are build dependencies. Mali notices come from `licenses/mali/`.
+Build helpers into a fresh `GPU_BUILD_SOURCE` with `scripts/build_gpu_helpers.sh`,
+then stage into a fresh `GPU_RUNTIME_DESTINATION` with `scripts/stage_gpu_runtime.sh`.
+Assembly preserves the outputs and `gpu/mali/helper-build.json`, binding source,
+compiler, linker inputs and hashes. Old stages are not retrofitted with receipts.
+See [standalone SDK inputs](tools/CHROMIUM_SDK_INPUTS.md) for path and package rules.
+Optional certificate assets live in `assets/certs/`. GPU input, licensing and
+release gates remain. The source relocation is not a rebuilt-binary or hardware
+pass; see [source boundaries](tools/REPOSITORY_SNAPSHOT.md).
 
 ## Devices And Licensing
 
@@ -62,7 +125,7 @@ Install only on verified ARM64 pens, never phones or ARMv7 devices. The test
 appId is `8001779591038450`; retain WPE appId `8001779591038449` and user data.
 Clean up owned processes, planes, forwards and modules after testing.
 
-Original project code uses [LICENSE](LICENSE). Upstream Chromium, WebKit,
+Original project code uses [LICENSE](LICENSE). Upstream Chromium, dependencies,
 kernel and driver code retains its own licensing; see
 [third-party notices](THIRD_PARTY_LICENSES.md) and `licenses/`.
 Private hosting is not public-release approval and does not bypass sandbox

@@ -1,5 +1,111 @@
 # Native ALSA Single Output
 
+## 2026-11-02 Orange Silent Web Audio
+
+The user reports normal sound outside Chromium. A targeted Orange inspection
+finds nonzero Master values `79/79`, an idle/closed playback PCM and no running
+browser. An idle `Playback Path=OFF` is not itself a defect: the firmware default
+PCM's hooks enable and restore the route around each output session.
+
+Both firmware ALSA `1.2.4` and bundled ALSA `1.2.8` pass public-API
+`snd_pcm_set_params` negotiation at stereo/48kHz/40ms. The finite synthetic
+playback probe also writes and drains 48,000 stereo frames with each library:
+buffer1920, period480, zero recovery/errors. Master stays `79/79`, PCM closes,
+route returns to OFF, and the owned temporary device tools/logs are removed.
+An additional silence-only route comparison reads Playback Path3 during
+prepared/playback and0 after close with **both** libraries; it does not show a
+library-dependent hardware output-port mismatch.
+No microphone, system file, audio service, driver or other pen is changed.
+Physical audibility and webpage acceptance are separate, still pending.
+
+Two actual-source defects are reproduced independently:
+
+- The Linux audio factory tries an existing Pulse server before honoring the
+  embedder's explicit firmware ALSA output. Patch0570 limits an ALSA selection
+  override to the production Linux/ALSA target, native runtime, AudioService
+  subtype and `--alsa-output-device=default`. Disabled-audio precedence, other
+  embedders/backends and the single/upstream mixer A/B choice remain intact.
+  Pulse uses `PA_CONTEXT_NOAUTOSPAWN`; do not claim Chromium spawned a daemon.
+- A first physical-open failure can change the resampler to `AUDIO_FAKE` and
+  report successful playback. Later streams retain fake output even after the
+  exclusive device is available. Patch0580 rejects that fallback for the same
+  explicit native ALSA backend/profile and preserves the physical configuration for a later
+  client Open. This alone is not an automatic retry of an existing webpage
+  stream; patch0590 supplies the separately tested mixer recovery below.
+
+Patch0590 keeps one cancellable retry task in the single-output mixer. It
+allows four delayed attempts at50/150/450/900ms (five physical attempts total,
+nominal exhaustion1.55s plus device-opening time). Joining sources never add
+timers or independent PCM streams. Successful opening resets the retry budget;
+stopping the final source, device change, close and destruction revoke pending
+work. Exhaustion reports a terminal error instead of silently playing fake
+audio. The code does not stop system players or seize an occupied PCM.
+Release-mode synchronous error callbacks are protected by weak track identity
+and source generation; existing debug reentrancy assertions remain intact.
+
+`test_audio_backend_factory.py` runs the pinned real factory with instrumented
+external initialization/constructors: 8,640 control/patched ASan/UBSan cases.
+`test_audio_output_physical.py` executes actual OpenStream/Reinitialize bodies:
+50 control and 50 patched cases, covering failed-open recovery, existing live
+proxies, explicit fake inputs and non-native fallback. The actual mixer-method
+fixture adds21 checked cases, two expected debug assertion deaths and24 release
+callback cases under ASan/UBSan. All three modified production translation
+units compile for ARM64 with the pinned GN configuration. These tests do not prove
+Orange's observed webpage failure was either path. Do not replace firmware
+libraries, force unmute, change volume or mark device acceptance on that basis.
+
+The historical integrated mixer validator intentionally retains its original
+zero-volume start and no-transient-failure requirements. It must not be reused
+or weakened to certify an Orange recovery trial starting at79/79. A fresh
+phase-aware recovery/acoustic acceptance remains pending the new version.
+
+The complete engine rebuild subsequently succeeds with61 replay-verified
+production patches and the production dependency gate. This is a host build,
+not an installed AMR or Orange webpage/acoustic pass. The three-device rollout
+remains held until the new version is otherwise ready, as requested.
+
+## 2026-11-01 Startup Failure Review
+
+Patch `0540-report-alsa-output-start-failures.patch` fixes a separate silent
+failure in the actual ALSA output stream: `Start()` did not notify its client
+when `PcmDrop` or `PcmPrepare` failed, or when the stream was already terminal.
+The callback was also registered after silent pre-roll, losing a pre-roll
+write error. Registering before PCM access and reporting startup failures
+prevents an apparently started stream from silently waiting forever. Failed
+pre-roll no longer starts the data callback chain. Stop preserves a terminal
+error state, including synchronous OnError-to-Stop reentry. This is error propagation,
+not an automatic retry of inaccessible hardware or a system-wide audio mixer.
+
+`test_alsa_output_start.py` extracts the pinned real Start/Stop/WritePacket/error
+methods, reproduces the old missing callback, and runs twelve patched cases under ASan/UBSan:
+drop/prepare errors, terminal restart, pre-roll, reentrant Stop and successful
+pause/resume, including recovered EPIPE and tolerated EAGAIN. PCM and scheduling boundaries are
+instrumented; this does not prove acoustic output. Existing single-output policy,
+WebRTC decoder-clock/context ownership and native supervisor tests also pass.
+
+The diagnostic-only shell launcher now requests firmware `default`, 960 frames
+and (Pen Browser only) the single-output mixer, matching native supervision.
+`test_run_audio_launch.py` executes the real shell argument construction for
+both engines, buffer overrides, rejection and controlled restart. Production
+still launches through the native supervisor, never this shell script.
+
+Rebuilt AArch64 engine SHA256:
+`8d7bad0fc3853a6f5da8ad352c8140a3f6d881ffdd695271642af49209d84e28`.
+All 56 engine patches and pinned dependency patches replay; ABI is within
+GLIBC 2.36 / GLIBCXX 3.4.29. Y02 and Y07 inspection found no running browser,
+no inherited ALSA config-path override, and unchanged nonzero firmware volume
+values (79/79 and 100/100). No device installation, PCM playback, volume/mute
+write or acoustic acceptance was performed during this review.
+
+The final bounded development AMR is
+`/srv/wpe-build/chromium-pen/packages/audio-final-20261101/miniapp-v0_yilks/8001779591038450.1_0_0.amr`,
+SHA256 `9ebd3e2a0109f9b65e98276bba48f557122900a141bf5f00999e165e6ef284df`.
+Its current-source launch contract, archive payloads and 88 runtime ELFs pass
+verification; it has not been installed. Intermediate review AMRs are not the
+final candidate. Existing sandbox, hardware and public-release gates remain.
+The complete `npm test` run finishes with `check_repo: all checks passed`;
+environment-dependent skipped cases remain skipped, not hardware acceptance.
+
 ## Root Cause And Implementation
 
 The first SKU firmware routes `default` through speaker hooks, resampling,

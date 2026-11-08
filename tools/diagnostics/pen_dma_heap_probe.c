@@ -16,6 +16,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include <dirent.h>
+#include <poll.h>
 #include <xf86drm.h>
 #include <xf86drmMode.h>
 #include <drm_fourcc.h>
@@ -94,13 +95,33 @@ static void import_round(int heap)
 
 int main(int argc, char **argv)
 {
-    require(argc == 2 && (!strcmp(argv[1], "selftest") || !strcmp(argv[1], "hold")), "arguments");
-    alarm(30);
+    bool lease = argc == 3 && !strcmp(argv[1], "lease");
+    require(lease || (argc == 2 && (!strcmp(argv[1], "selftest") || !strcmp(argv[1], "hold"))), "arguments");
+    long seconds = 0;
+    if (lease) {
+        char *end = NULL;
+        errno = 0;
+        seconds = strtol(argv[2], &end, 10);
+        require(!errno && argv[2][0] && end && !*end && seconds >= 15 && seconds <= 900, "lease_deadline");
+    }
+    alarm(lease ? (unsigned int)seconds : 30);
     const size_t page = (size_t)sysconf(_SC_PAGESIZE), len = page * 4;
     require(page == 4096, "measured_page_size");
     int heap = open("/dev/dma_heap/system", O_RDWR | O_CLOEXEC | O_NOFOLLOW);
     struct stat info;
     require(heap >= 0 && !fstat(heap, &info) && S_ISCHR(info.st_mode), "real_heap");
+    if (lease) {
+        printf("{\"heap_lease\":\"ready\",\"pid\":%ld,\"timeout_seconds\":%ld}\n", (long)getpid(), seconds);
+        fflush(stdout);
+        struct pollfd input = {.fd = STDIN_FILENO, .events = POLLIN | POLLHUP};
+        int ready;
+        do { ready = poll(&input, 1, -1); } while (ready < 0 && errno == EINTR);
+        char command = 0;
+        bool stopped = ready == 1 && (input.revents & POLLIN) && read(STDIN_FILENO, &command, 1) == 1 && command == 's';
+        require(!close(heap), "lease_close");
+        puts("{\"heap_lease\":\"released\"}");
+        return stopped ? 0 : 2;
+    }
     int before = fd_count();
     const struct dma_heap_allocation_data invalid[] = {
         {.len = 0, .fd_flags = O_RDWR}, {.len = UINT64_MAX, .fd_flags = O_RDWR},

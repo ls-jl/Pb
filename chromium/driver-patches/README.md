@@ -1,5 +1,10 @@
 # Mali Source-Only Rebuild Candidates
 
+The dated results below keep their original paths. Chromium-owned host inputs
+have moved to `/srv/chromium-build`; use the
+[migration index](../../tools/CHROMIUM_DIRECTORY_SEPARATION_STATUS.md) for new
+builds, not a compatibility link or an edited historical receipt.
+
 ## Diagnostic Cohort And Corresponding Sources, 2026-10-29
 
 The one-shot profile now has explicit opt-in linking and a diagnostic-only v3

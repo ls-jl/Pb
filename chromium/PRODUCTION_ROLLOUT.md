@@ -1,5 +1,10 @@
 # Chromium Production Rollout
 
+Host-path note (2026-11-04): the records below retain their original paths and
+claims. Current builds use `/srv/chromium-build`; see the
+[directory migration index](../tools/CHROMIUM_DIRECTORY_SEPARATION_STATUS.md).
+Do not reuse a historical receipt as evidence of a rebuild at the new root.
+
 2026-10-30 cache note: the unpacked `a64e60f0fc21541f` runtime named in the
 2026-10-25 section is now an archived build cache, not a current output path.
 Its complete AMR, package receipt and original manifest/source binding remain
@@ -191,7 +196,7 @@ requires matching sources and a verified recovery path; do not flash blindly.
 
 ## Locked Requirements
 
-- One active WebContents, eight logical tabs; retain site isolation/JIT/Wasm.
+- One active WebContents with no fixed logical-tab count cap; retain site isolation/JIT/Wasm.
 - Existing browserPlayer/display contracts; readiness requires native UI
   presentation. Add read-only starting/ready/stopping/exited/error status.
 - Reuse Views geometry/menu models and IME/TextInputClient, not framebuffer

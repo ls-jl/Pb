@@ -2,6 +2,9 @@
 
 ## 概述
 
+当前浏览器默认使用 Chromium 内置键盘。本文仅描述保留的系统输入法兼容路径。
+收到自然终态后不再重复调用 `closeTextEdit`；该 API 仅用于主动取消、超时或销毁时仍未完成的会话。
+
 哈思设备使用 `global` 模块调用系统输入法。输入法采用事件驱动模式，通过 UUID 识别每次输入会话。
 
 ## 核心概念
@@ -45,8 +48,13 @@ onEditFinished() {
         if (uuid === this.inputTaskUuid) {
             try {
                 const result = JSON.parse(jsonData);
+                const confirmed = result.editConfirmed === true || result.editConfirmed === 'true';
+                const cancelled = result.editConfirmed === false || result.editConfirmed === 'false';
+                if (!confirmed && !cancelled) return;
+                // 自然终态由输入法自行返回；先放弃关闭所有权，避免重复关闭宿主页。
+                this.inputTaskUuid = '';
                 // 只处理确认的情况
-                if (result.editConfirmed) {
+                if (confirmed) {
                     this.editFinishedClicked(result.text);
                 }
             } catch (e) {
@@ -92,17 +100,12 @@ openKeyboard() {
 
 ```typescript
 editFinishedClicked(text: string) {
-    const gm = getGlobalModule();
     const cleaned = (text || '').replace(/\n/g, '');
     
     // 处理输入结果
     this.inputText = cleaned;
     
-    // 关键：处理完结果后才关闭输入法
-    if (gm.closeTextEdit && this.inputTaskUuid) {
-        gm.closeTextEdit(this.inputTaskUuid);
-    }
-    this.inputTaskUuid = '';
+    // 不再调用 closeTextEdit；textEditFinished 已将该窗口交回输入法关闭。
 }
 ```
 

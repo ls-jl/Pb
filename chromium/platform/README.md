@@ -12,7 +12,7 @@ python3 chromium/tests/test_platform_gates.py
 ```
 
 The build uses `scripts/build-env.sh`, Clang 18 and the isolated ARM64 SDK.
-Outputs default to `/srv/wpe-build/chromium-pen/platform-preflight`. Override
+Outputs default to `/srv/chromium-build/chromium-pen/platform-preflight`. Override
 `CHROMIUM_PEN_ROOT` to relocate them. The host test runs the actual seccomp
 filter under ASan/UBSan; leak detection is disabled for the restricted process.
 It does not certify the full Chromium sandbox.
@@ -23,11 +23,11 @@ Use an already assembled diagnostic runtime for its libdrm, and the pinned
 Python dependencies in `chromium/requirements.txt`:
 
 ```sh
-/srv/wpe-build/chromium-build/venv/bin/python \
+/srv/chromium-build/chromium-build/venv/bin/python \
   chromium/platform/collect_preflight.py \
   --serial "$ADB_SERIAL" \
   --runtime /userdisk/chromium-pen-m150-a4eb94769368 \
-  --output /srv/wpe-build/chromium-pen/platform-preflight/gate-report.json
+  --output /srv/chromium-build/chromium-pen/platform-preflight/gate-report.json
 ```
 
 The collector requires an ARM64 dictionary pen with a live, unpaused MiniApp

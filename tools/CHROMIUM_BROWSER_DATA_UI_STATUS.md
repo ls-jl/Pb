@@ -3,6 +3,10 @@
 This records the storage/Tabs batch. Later fifth-button, overflow/settings and
 controlled-exit work is tracked in `CHROMIUM_CHROME_SETTINGS_STATUS.md`.
 
+Standalone scope, 2026-10-31: WPE data import is retired. This versioned record
+retains original storage/UI evidence, not current import instructions or a new
+binary/device pass. See [source boundaries](REPOSITORY_SNAPSHOT.md).
+
 ## Current Scope
 
 This batch adds the independent browser database and the first functional
@@ -17,8 +21,8 @@ The full adaptation goal remains active; WPE packages and user data are retained
 - `pen_browser_store` uses Chromium's existing SQLite library and the WPE
   `user_version=1` browser tables. It preserves Profile IDs, settings, tab IDs,
   active selection, URL navigation stacks, history and bookmarks.
-- Explicit `--pen-import-wpe-db` performs a read-only SQLite backup into a private
-  staged file, validates it, then publishes without replacing an existing target.
+- The historical import path performed a read-only SQLite backup into a private
+  staged file, validated it, then published without replacing an existing target.
   Missing/invalid/BUSY sources do not cause DEFAULT creation or deletion of WAL.
   Existing independent databases are never reimported. No WPE Cookie or site
   storage is copied, renamed or removed.
@@ -35,7 +39,8 @@ The full adaptation goal remains active; WPE packages and user data are retained
 
 ## Views Implementation
 
-- One active WebContents and up to eight logical tabs. Switching destroys the
+- One active WebContents; the eight-tab product limit was removed on 2026-11-03.
+  Logical tabs are limited by available resources and representable IDs, not a fixed count. Switching destroys the
   old WebContents, cancels its keyboard target and restores the selected URL
   navigation stack. Nonactive tabs do not retain live hidden pages.
 - Geometry is shared by layout and Views hit regions: landscape toolbar 44px,
@@ -99,3 +104,64 @@ was compiled after trial d; that exact binary still needs a follow-up device run
   optimization, production IME lifecycle and the independent 8450 AMR.
 - Media/system-volume regression, licensing/public CPU/private GPU delivery,
   security and performance gates remain as described by the full goal.
+
+## 2026-11-03: Remove The Eight-Tab Limit (1.0.3)
+
+This acceptance record supersedes the historical eight-tab product cap above,
+not the unrelated pending platform/security gates. Native creation, website
+popups, extension tab APIs and SQLite session restoration no longer impose a
+fixed logical-tab count. Representable ID/index checks, beforeunload, session
+ownership and accidental-tab-loss protection remain. The eight-Profile limit
+is unchanged; only one WebContents remains active. Inactive tabs retain their
+URL/navigation records, not hidden live pages.
+
+Host checks exercise 9/64/128-tab database round trips, native creation beyond
+eight, extension tab operations, ID exhaustion and overflow-safe list geometry.
+The real ARM64 engine and all six affected translation units compiled. The
+ordinary package passed current-source launch, runtime dependency/ABI and
+license-notice checks. Installation preserved each device's existing data.
+
+- Y02 (`MEA2300009007113`): passed ordinary startup, physical address-bar
+  open/cancel and orderly Home exit. Native Tabs created two additional tabs
+  (8 -> 10), closed only those two and restored the original eight tabs,
+  navigation, active selection, settings and bookmarks. This database/UI
+  trial does not independently measure the number of live WebContents.
+- Orange (`MEB0400008900794`): installed the same ordinary 1.0.3 package;
+  startup, physical address-bar open/cancel and orderly exit passed. Initial
+  cold loading added only the expected out-of-tree-module taint bit (4096),
+  which stopped the strict unchanged-taint trial. The subsequent trial passed
+  with its naturally existing taint unchanged. No gate was relaxed or kernel
+  replaced. A greater-than-eight-tab UI trial was not separately run here.
+- Y07 (`7G12000010905426`): installation/data-preservation passed. Runtime and
+  Tabs acceptance remain pending: a persistent rounded dark panel occluded the
+  actual launcher button through the bounded 15-second observation period.
+  A PenChat hole page was also mounted, but its responsibility is unproven.
+  No hidden-coordinate click, unrelated-app shutdown or framework restart was
+  used to force acceptance.
+
+All three devices were confirmed AArch64. After trials there were no remaining
+`pen_browser`, `browser-supervisor`, `weston` or `pen-vis-copy` processes; successful
+trial cleanup also verified owned plane/module release.
+
+Qualified artifacts (outside Git):
+
+- Engine SHA256: `c7f59dc1b8d082aa530baca3fe558b037c192fd1077a0bcb0104c7292b03448e`.
+- Runtime: `/srv/wpe-build/chromium-pen/runtimes/pen-m150-c7f59dc1b8d0-56b44042d8c40321`.
+- AMR: `/srv/wpe-build/chromium-pen/packages/tabs-ordinary-1.0.3-20261103/miniapp-01nbjlud/8001779591038450.1_0_3.amr`.
+- AMR SHA256: `c7e1f6a13c5685ac23c4391047eb8df4a579fe3273c984c116369667fb1ec7cb`.
+- Device reports: `/srv/wpe-build/chromium-pen/tabs-1.0.3-{y02,orange,y07}-retry1/`.
+
+The engine build resumed with one compile job after host memory exhaustion;
+the repository's default concurrency was not changed. These results do not
+certify every orientation, second-device tab stress, or public/sandbox release.
+
+Final host regression: `npm test` passed (exit 0), including enabled ASan/UBSan,
+shell syntax and standalone-source checks. Optional source/hardware-dependent
+cases retained their explicit skips. The earlier retry stopped at extension
+fixture admission because two generated `__pycache__` files had polluted its
+source directory. Only those bytecode files were removed; rerunning with
+`PYTHONDONTWRITEBYTECODE=1` passed without relaxing admission or test timeouts.
+The final log is `/srv/wpe-build/chromium-pen/logs/tabs-1.0.3-npm-test-final.log`.
+The installed-launcher host checks also passed (13 cases), and the installed
+Tabs helper passed 24 host cases. Orange was returned to the user after its
+completed trial; no further device access was performed afterward.

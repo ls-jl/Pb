@@ -29,7 +29,7 @@ faults into the real adapter under ASan/UBSan. The existing checkout under
 rather than silently substituting host or system headers.
 
 The builder takes the existing build lock and uses a content-addressed isolated
-directory under `/srv/wpe-build/chromium-pen/build`. It builds MPP and the adapter
+directory under `/srv/chromium-build/chromium-pen/build`. It builds MPP and the adapter
 with the existing ARM64 toolchain, records source/configuration/compiler inputs,
 actual compile-command hashes and output hashes. It neither updates shared
 runtime staging nor builds/replaces an AMR. Missing/mismatched inputs fail.

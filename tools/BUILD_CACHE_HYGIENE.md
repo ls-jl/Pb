@@ -1,5 +1,10 @@
 # Build Cache Hygiene
 
+The early WPE/LFS cleanup below is historical context, not a standalone runtime
+inventory or a cleanup command for another checkout. Keep the Chromium scratch,
+content-reuse and sealed-artifact rules below; never transfer old artifact hashes
+to the standalone source relocation. See [source boundaries](REPOSITORY_SNAPSHOT.md).
+
 ## Cleanup on 2026-10-07
 
 - Removed 30 obsolete experimental WebKit binaries/compressed copies
@@ -25,7 +30,7 @@
 
 ## Rules for Subsequent Builds
 
-- Keep downloads, builds and large staging outputs under `/srv/wpe-build`.
+- Keep Chromium downloads, builds and large staging outputs under `/srv/chromium-build`.
 - After verified promotion, discard redundant completed bundles; keep the
   current validated baseline and the next unpublished candidate.
 - Keep build manifests and logs instead of retaining every complete runtime.
@@ -42,7 +47,7 @@
 
 `chromium/build_miniapp.py --package-root /absolute/scratch/packages` changes only
 the Falcon staging/output location; the default remains
-`/srv/wpe-build/chromium-pen/packages`. Relative paths fail before validation.
+`/srv/chromium-build/chromium-pen/packages`. Relative paths fail before validation.
 Use an owned tmpfs directory only after checking both available RAM and capacity;
 keep the build partition's20GiB reserve. The normal runtime, JSAPI, ABI and
 per-file AMR checks still run; this option is not a validation bypass.

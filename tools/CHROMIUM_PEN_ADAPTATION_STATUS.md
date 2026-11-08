@@ -1,5 +1,11 @@
 # Chromium Mali / MPP Adaptation Status
 
+Standalone scope, 2026-10-31: this file retains versioned Chromium evidence,
+not qualification of the relocated source tree. WPE metadata import is retired;
+import-era results remain historical, not remaining user migration tasks.
+See [source/provenance boundaries](REPOSITORY_SNAPSHOT.md). The cleanup does
+not create a rebuilt binary, test result or hardware pass.
+
 Started 2026-10-08. WPE remains installed and unchanged.
 
 ## Current Remaining-Adaptation Batch, 2026-10-30
@@ -778,7 +784,7 @@ do not replace the pending current-build performance, wider IME and SKU gates.
 | --- | --- | --- |
 | Native Views menus/settings/theme/language | `CHROMIUM_SETTINGS_PARITY_STATUS.md`, `CHROMIUM_PORTRAIT_CHROME_STATUS.md` | Versioned first-SKU trials, not every current-version combination |
 | Hole, input arbitration, restart lifecycle | `CHROMIUM_NATIVE_SESSION_STATUS.md`, `CHROMIUM_GPU_FINAL_REGRESSION_STATUS.md` | Controlled fixtures; another firmware/SKU remains untested |
-| Data/Profile/Cookie/import/history | `CHROMIUM_WPE_IMPORT_STATUS.md`, `CHROMIUM_HISTORY_NAVIGATION_STATUS.md` | Guest state through hard controlled restart remains open |
+| Independent data/Profile/Cookie/history | `CHROMIUM_WPE_IMPORT_STATUS.md` (historical storage-safety evidence only), `CHROMIUM_HISTORY_NAVIGATION_STATUS.md` | WPE import is retired; Guest state through hard controlled restart remains open |
 | Keyboard/native focus/OOPIF | `CHROMIUM_IME_CONSTRAINTS_STATUS.md`, `CHROMIUM_IME_FOCUS_OWNERSHIP_STATUS.md` | Real global path passes; textarea firmware, external dismissal and general caret/composition remain open |
 | Incremental Cancel semantics | `CHROMIUM_IME_PREVIEW_CANCEL_STATUS.md` | Keep-versus-restore contract is awaiting confirmation; production unchanged |
 | Native JavaScript dialogs | `CHROMIUM_NATIVE_DIALOG_STATUS.md` | First-SKU CPU/GPU four-direction basic dialogs, navigation before-unload and isolated-frame confirm/destruction pass; new logical-tab lifecycle has separate acceptance below; composition, theme/locale and second SKU remain open |

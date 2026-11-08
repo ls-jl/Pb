@@ -64,7 +64,7 @@ static int identity(int process,uint64_t birth,const char *exe,bool traced,char 
     path[n]=0;if(strcmp(path,exe)){errno=ESTALE;return -1;}return 0;
 }
 struct stack_sample {
-    uint64_t began,stopped,finished,current_pc,pc[STACK_DEPTH];
+    uint64_t began,stopped,finished,current_pc,link_pc,pc[STACK_DEPTH];
     unsigned count,depth[STACK_DEPTH],foreign;
     char state;
     const char *unwind;
@@ -73,21 +73,29 @@ static uint64_t library_current_pc(const struct stack_sample *sample,uint64_t be
 {
     return begin<=sample->current_pc && sample->current_pc<end?sample->current_pc:0;
 }
-static bool renderer_title(char *command,size_t length,const char *exe)
+static bool process_title(char *command,size_t length,const char *exe,bool gpu)
 {
     size_t prefix=strlen(exe);
     if(length<=prefix || memcmp(command,exe,prefix) || (command[prefix] && command[prefix]!=' ') || command[length-1])return false;
     // Chromium's Linux setproctitle merges argv into one space-separated
-    // display string. Role authority comes from Browser SystemInfo on the host;
-    // this only cross-checks its canonical title, never guesses another PID.
+    // display string. The caller separately binds session, PID birth and role;
+    // this only cross-checks its canonical title, never discovers another PID.
     for(size_t i=0;i<length;++i)if(!command[i])command[i]=' ';
     command[length-1]=0;
-    char *context,*token=strtok_r(command," \t\r\n",&context);unsigned types=0,renderer=0;
+    char *context,*token=strtok_r(command," \t\r\n",&context);unsigned types=0,matched=0;
     while(token){
-        if(!strncmp(token,"--type=",7)){++types;renderer+=!strcmp(token,"--type=renderer");}
+        if(!strncmp(token,"--type=",7)){++types;matched+=!strcmp(token,gpu?"--type=gpu-process":"--type=renderer");}
         token=strtok_r(NULL," \t\r\n",&context);
     }
-    return types==1 && renderer==1;
+    return types==1 && matched==1;
+}
+static bool renderer_title(char *command,size_t length,const char *exe)
+{ return process_title(command,length,exe,false); }
+static bool owned_executable(const char *exe)
+{
+    const char a[]="/userdisk/secondary/miniapp/data/mini_app/pkg/8001779591038450/a/assets/browser-runtime/pen_browser";
+    const char b[]="/userdisk/secondary/miniapp/data/mini_app/pkg/8001779591038450/b/assets/browser-runtime/pen_browser";
+    return exe && (!strcmp(exe,a) || !strcmp(exe,b));
 }
 static int capture(pid_t pid,int process,uint64_t birth,const char *exe,uint64_t code_begin,uint64_t code_end,struct stack_sample *out)
 {
@@ -122,7 +130,7 @@ static int capture(pid_t pid,int process,uint64_t birth,const char *exe,uint64_t
     if(STACK_PTRACE(PTRACE_GETREGSET,pid,(void *)(uintptr_t)NT_PRSTATUS,&io) || io.iov_len!=sizeof(regs)){
         error=errno?errno:EPROTO;goto done;
     }
-    pc=regs[32];sp=regs[31];fp=regs[29];
+    pc=regs[32];sp=regs[31];fp=regs[29];sample.link_pc=regs[30];
 #elif defined(__x86_64__)
     struct user_regs_struct regs;
     if(STACK_PTRACE(PTRACE_GETREGS,pid,0,&regs)){error=errno;goto done;}
@@ -184,9 +192,13 @@ done:
 int main(int argc,char **argv)
 {
     uint64_t pid,birth,count,period,code_begin,code_end,library_begin=0,library_end=0;
-    const char prefix[]="/userdisk/secondary/miniapp/data/mini_app/pkg/8001779591038450/a/assets/browser-runtime/pen_browser";
+    bool gpu=argc>1 && !strcmp(argv[argc-1],"--gpu-process");
+    if(gpu)--argc;
+    bool link=argc>1 && !strcmp(argv[argc-1],"--link-register");
+    if(link)--argc;
+    if(link && !gpu)return 2;
     if((argc!=8 && argc!=10) || !decimal(argv[1],&pid) || pid<=1 || pid>INT_MAX || !decimal(argv[2],&birth) || !birth ||
-        strcmp(argv[3],prefix) || !decimal(argv[4],&count) || count<1 || count>400 ||
+        !owned_executable(argv[3]) || !decimal(argv[4],&count) || count<1 || count>400 ||
         !decimal(argv[5],&period) || period<20 || period>100 || count*period>20000 ||
         !decimal(argv[6],&code_begin) || !decimal(argv[7],&code_end) || code_begin<4096 ||
         code_end<=code_begin || code_end-code_begin>UINT64_C(536870912))return 2;
@@ -201,7 +213,7 @@ int main(int argc,char **argv)
     if(fd<0){close(process);return 1;}
     ssize_t length=read(fd,command,sizeof(command));int close_status=close(fd);
     if(length<=0 || length==(ssize_t)sizeof(command) || close_status){close(process);return 1;}
-    if(!renderer_title(command,(size_t)length,prefix)){close(process);return 1;}
+    if(!(gpu?process_title(command,(size_t)length,argv[3],true):renderer_title(command,(size_t)length,argv[3]))){close(process);return 1;}
     struct stack_sample *samples=calloc((size_t)count,sizeof(*samples));if(!samples){close(process);return 1;}
     uint64_t began=now_ns();int error=began?0:EIO;
     for(unsigned i=0;i<count && !error;++i){
@@ -219,7 +231,8 @@ int main(int argc,char **argv)
     }
     if(close(process) && !error)error=errno;
     if(error){fprintf(stderr,"owned stack sampling failed: %s\n",strerror(error));free(samples);return 1;}
-    printf("{\"version\":%u,\"complete\":true,\"pid\":%u,\"birth\":\"%" PRIu64 "\",\"period_ms\":%u,\"code_begin\":\"%" PRIu64 "\",\"code_end\":\"%" PRIu64 "\"",argc==10?2u:1u,(unsigned)pid,birth,(unsigned)period,code_begin,code_end);
+    printf("{\"version\":%u,\"complete\":true,\"pid\":%u,\"birth\":\"%" PRIu64 "\",\"period_ms\":%u,\"code_begin\":\"%" PRIu64 "\",\"code_end\":\"%" PRIu64 "\"",(gpu?3u:1u)+(argc==10?1u:0u)+(link?2u:0u),(unsigned)pid,birth,(unsigned)period,code_begin,code_end);
+    if(gpu)printf(",\"process_type\":\"gpu-process\"");
     if(argc==10)printf(",\"library_begin\":\"%" PRIu64 "\",\"library_end\":\"%" PRIu64 "\"",library_begin,library_end);
     printf(",\"samples\":[");
     for(unsigned i=0;i<count;++i){
@@ -227,6 +240,11 @@ int main(int argc,char **argv)
         printf("%s{\"began_ns\":%" PRIu64 ",\"stopped_ns\":%" PRIu64 ",\"finished_ns\":%" PRIu64 ",\"pre_state\":\"%c\",\"unwind\":\"%s\",\"foreign\":%u,\"pcs\":[",i?",":"",s->began,s->stopped,s->finished,s->state,s->unwind,s->foreign);
         for(unsigned j=0;j<s->count;++j)printf("%s{\"pc\":\"%016" PRIx64 "\",\"depth\":%u}",j?",":"",s->pc[j],s->depth[j]);
         printf("]");
+        if(link){
+            if(code_begin+4<=s->link_pc && s->link_pc<code_end && !(s->link_pc%4))
+                printf(",\"code_link_pc\":\"%016" PRIx64 "\"",s->link_pc);
+            else printf(",\"code_link_pc\":null");
+        }
         if(argc==10){
             uint64_t pc=library_current_pc(s,library_begin,library_end);
             if(pc)printf(",\"library_current_pc\":\"%016" PRIx64 "\"",pc);

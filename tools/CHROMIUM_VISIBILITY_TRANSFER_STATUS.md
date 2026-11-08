@@ -1,5 +1,12 @@
 # Visibility Transfer Experiment
 
+Standalone scope, 2026-10-31: this is the historical binary/header experiment,
+not a source-build provenance claim or current runtime dependency. The current
+external SDK knob is `CHROMIUM_SDK_ROOT`; use the separately qualified
+[source-built copy candidate](CHROMIUM_SOURCE_COPY_WORKER_STATUS.md) for that
+experiment. Original hashes/results below are unchanged; the source cleanup
+does not establish new hardware acceptance.
+
 ## Scope
 
 Base: `51889fb`. The production visibility reader still uses its original
@@ -30,8 +37,8 @@ bash chromium/tests/test_visibility_copy_probe.sh
 python3 chromium/tests/test_visibility_copy_trial.py
 ```
 
-`CHROMIUM_PEN_ROOT`, `WPE_SDK_ROOT` and `RGA_HEADERS_ROOT` may override build
-locations. The builder rejects changed or wrong-revision headers, binds actual
+The original builder allowed output, SDK and header-location overrides. It
+rejected changed or wrong-revision headers, bound actual
 preprocessor inputs, compiler/linker hashes and existing library bytes, and
 checks AArch64 ABI ceilings. It never substitutes the opaque host-test header
 into the ARM64 probe. No Ninja or engine rebuild is needed.

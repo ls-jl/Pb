@@ -1,7 +1,36 @@
-# Chromium Pen Integration Experiment
+# Standalone Chromium Pen Browser
 
-This is an independent ARM64 Content/Ozone experiment. It does not replace the
-production WPE MiniApp, user Profiles, Cookie stores or JSAPI bridge.
+This is the independent ARM64 Content/Views browser and cooperative Ozone/Weston
+platform for HaasUI MiniApp appId `8001779591038450`. Production uses the native
+supervisor only. Browser data is independent; WPE data import is not supported.
+
+## Local Keyboard
+
+The default keyboard is Chromium Views/Skia with the independently vendored
+PenChat pinyin decoder in `input-method/`. It does not load LVGL or open Falcon
+textarea/global input panels. Native composition, insertion, deletion and
+selection go to Chromium's focused `TextInputClient`, including OOPIF targets.
+New MiniApp packages require the build-bound `views-pinyin-v2` runtime capability;
+historical runtimes remain inspectable but cannot be repackaged as this version.
+The old mailbox/system backend is an explicit diagnostic path, not a fallback
+when the local dictionary is absent. See
+[implementation and acceptance limits](../tools/CHROMIUM_LOCAL_KEYBOARD_STATUS.md).
+
+## Standalone Source Boundary, 2026-10-31
+
+Builds use `chromium/shared/` for DMA-BUF helpers, `chromium/platform/` for touch
+gestures, and `chromium/gpu/` for Mali ABI wrappers. No old WPE engine source or
+runtime asset directory is a build dependency. The GPU stage is an explicit
+external input; canonical driver notices are under `licenses/mali/`, and optional
+certificate assets under `assets/certs/`. Preserve the moved code's original
+project/upstream attribution; see [third-party notices](../THIRD_PARTY_LICENSES.md).
+
+This source cleanup does not rebuild or qualify any binary. Existing versioned
+reports below describe their original source paths, options and artifacts, not
+acceptance of the relocated tree. Import-era storage/UI reports are historical
+only; they do not define a current migration workflow. See
+[repository provenance](../tools/REPOSITORY_SNAPSHOT.md). Content Shell is retained
+only for explicit diagnostics, without an engine-comparison workflow.
 
 The current candidate, requirement-by-requirement evidence and remaining gates
 are indexed in [Chromium Adaptation Acceptance Gates](../tools/CHROMIUM_ADAPTATION_GATES.md).
@@ -295,7 +324,7 @@ spawned `pen-gpu-owner` ELF with session/generation/PID ready and release ACKs.
 It borrows an existing system GPU, or uses the explicitly staged measured stock
 development modules described below. `gpu-session.sh` remains only for unmarked
 immutable existing-device-only rollback runtimes. The old shell launcher remains solely for
-immutable diagnostic baselines/Content Shell and the separate WPE rollback.
+immutable diagnostic baselines/Content Shell.
 Pen Browser assembly never copies `run.sh` or the diagnostic shell lifecycle
 helpers. Missing native supervisor/spawn ELFs fail validation; there is no
 shell-launcher fallback.
@@ -404,6 +433,7 @@ reset-cohort receipts and their matching source kit, not the old WPE KOs:
 
 ```sh
 python3 chromium/assemble_runtime.py --private --engine pen_browser --platform cooperative \
+  --gpu-stage /absolute/path/to/qualified-gpu-stage \
   --stock-gpu-link /absolute/path/to/stock-reset-mali-link \
   --stock-gpu-helper /absolute/path/to/paired-reset-devfreq-helpers \
   --stock-gpu-source /absolute/path/to/source-export/source-kit
@@ -417,7 +447,7 @@ delivery. Its `stock-owned-development-v1` policy additionally checks the
 actual board/boot/platform/ownership before normal module syscalls. Y07's stock
 driver is always borrowed, not replaced/unloaded. This is not generic5.10.160
 compatibility or completed fault/suspend/public-delivery acceptance. Such AMRs
-require `--diagnostics` and a positive bounded timeout when packaging; CPU-clean
+may use ordinary packaging without CDP/capture or a session deadline; CPU-clean
 continues to forbid every GPU/KO/owner payload. See the [reset-cohort ownership
 report](../tools/CHROMIUM_MALI_RESET_OWNER_STATUS.md) for the current device scope;
 the [earlier integration report](../tools/CHROMIUM_NATIVE_GPU_SUPERVISOR_STATUS.md)
@@ -425,6 +455,14 @@ remains evidence for its own older cohort.
 The [thermal-client follow-up](../tools/CHROMIUM_GPU_THERMAL_CLIENT_FAILURE_STATUS.md)
 records the current repaired helper, independently rebuilt normal source kit
 and two-device browser evidence; do not mix its helper with an older owner/source binding.
+
+For the sealed normal cohort, historical source inputs are resolved only through
+the pinned kit's explicit 84-file map and must also match this repository's
+current driver source. Original receipts, module/source hashes and all other
+external-input checks remain unchanged; the old repository is not read.
+Unsupported historical diagnostic fault cohorts fail before source input opens.
+See [standalone build results](../tools/CHROMIUM_STANDALONE_STATUS.md) for the
+separate source, artifact and pending-device checkpoints.
 The [normal-cohort requalification](../tools/CHROMIUM_NORMAL_GPU_REQUALIFICATION_STATUS.md)
 records the subsequent retired-power-off repair, separate normal rebuild/source
 pins and actual Orange/Y02 four-direction, Home/display and reset checks.
@@ -450,7 +488,7 @@ Home requests cancellation but does not turn an unknown kernel operation into
 completed cleanup. Old unmarked probe-only rollback helpers keep their legacy
 bounded group cleanup; they never load modules. Presented-GPU failures and
 unproven cleanup never gain a CPU retry. Content Shell's explicitly legacy
-diagnostic path and the separate WPE rollback are unchanged.
+diagnostic path remains separate from production.
 `gpu-private` retains scoped Mali/experimental MPP development support.
 Neither variant is approved for public distribution: license,
 sandbox and full hardware acceptance are still required. See
@@ -458,7 +496,7 @@ sandbox and full hardware acceptance are still required. See
 
 The independent official-API MPP backend is an explicit private experiment:
 `assemble_runtime.py --private --engine pen_browser --platform cooperative
---direct-mpp <candidate-directory>`. It excludes the disputed plugin and legacy
+--gpu-stage <qualified-gpu-stage> --direct-mpp <candidate-directory>`. It excludes the disputed plugin and legacy
 decoder marker; load failure cannot select that plugin. Browser H.264/WebRTC
 first-SKU evidence is in `tools/CHROMIUM_DIRECT_MPP_BROWSER_STATUS.md`;
 `tools/CHROMIUM_MPP_TRANSITIONS_STATUS.md` records the later B-frame pause,
@@ -492,9 +530,9 @@ Prepare a new external directory before passing `--fixture-directory`:
 
 ```sh
 python3 chromium/tests/generate_cpu_vpu_fixture.py \
-  --output /srv/wpe-build/chromium-pen/fixtures-local-new
+  --output /srv/chromium-build/chromium-pen/fixtures-local-new
 cp chromium/tests/fixtures/rotation-seat.html chromium/tests/fixtures/rotation-webgl.js \
-  /srv/wpe-build/chromium-pen/fixtures-local-new/
+  /srv/chromium-build/chromium-pen/fixtures-local-new/
 ```
 
 Use the newly generated manifest and actual served-file hashes; do not copy an
@@ -647,8 +685,9 @@ retains the prior ordinary early-denial policy and timed diagnostic provisioning
 CHROMIUM_ENGINE=pen_browser JOBS=6 bash scripts/build_chromium_pen.sh
 bash scripts/build_chromium_platform.sh
 bash scripts/build_jsapi_remote.sh
-python3 chromium/assemble_runtime.py --private --engine pen_browser --platform cooperative
-python3 chromium/build_miniapp.py --runtime /srv/wpe-build/chromium-pen/runtimes/<version> --capture
+python3 chromium/assemble_runtime.py --private --engine pen_browser --platform cooperative \
+  --gpu-stage /absolute/path/to/qualified-gpu-stage
+python3 chromium/build_miniapp.py --runtime /srv/chromium-build/chromium-pen/runtimes/<version> --capture
 ```
 
 For isolated backend experiments, set `CHROMIUM_PLATFORM_OUTPUT` to the same
@@ -691,9 +730,9 @@ not by a diagnostic executable or a user-data device-path file. See
 
 Use the Python environment containing `pyelftools`. The package builder verifies
 all archived runtime hashes and writes appId **8001779591038450** into an isolated
-stage under `/srv/wpe-build/chromium-pen/packages/`; it never replaces WPE outputs.
+stage under `/srv/chromium-build/chromium-pen/packages/`; it never replaces another app's outputs.
 Saved database GPU preference now takes precedence over the launch default and
-repairs `gpu-mode`. For a CPU-only first-generation diagnostic run after import,
+repairs `gpu-mode`. For an explicit CPU-only diagnostic run,
 use `--diagnostics --gpu-startup-override off`; the override is not persisted and
 does not suppress subsequent GPU/Profile restart choices. See
 `tools/CHROMIUM_SETTINGS_PARITY_STATUS.md` for actual settings and Home evidence.
@@ -724,13 +763,9 @@ For `tests/miniapp_session_trial.py`, pass `--capture-tool <qualified-pen-drm-ca
 The collector binds its ELF hash to the sealed AMR platform manifest before
 device mutation and verifies it again after transfer; an unmatched default
 staging tool is rejected rather than silently used.
-Isolated fixture packages skip WPE import by default. Add `--import-wpe-data`
-when building a first-use migration package: native startup discovers the sibling
-8449 database from the canonical 8450 data directory and supplies the read-only
-SQLite backup source. An existing Chromium database is never reimported. Missing
-WPE data permits a fresh start; an invalid source fails rather than replacing it
-with an empty profile. Cookie and site data are not imported. No old host path or
-installed bundle slot is used for discovery.
+Packages use independent Chromium state; startup does not discover or import
+another app's database, Cookie keys or site storage. Preserve existing data;
+missing/corrupt/orphaned Chromium state is not permission to reset it silently.
 See `tools/CHROMIUM_NATIVE_SESSION_STATUS.md` for evidence and remaining gates.
 After assembly, run `python3 chromium/tests/test_runtime_launcher.py <runtime>`
 in the same Python environment to verify that missing native executables,
@@ -749,7 +784,17 @@ data-isolation requirements are unchanged. See `PRODUCTION_ROLLOUT.md`.
   it in a separate index and checks the working tree before building.
 - `dependency-patches/` adds libv4l plugin mmap support and a bundle-owned plugin
   directory. No `/usr/lib64/libv4l2.so` runtime fallback is used.
-- Build data stays in `/srv/wpe-build/chromium-pen`, not the nearly full `/home`.
+- Build data stays in `/srv/chromium-build/chromium-pen`, not the nearly full `/home`.
+- Work root is `/srv/chromium-build`. The external SDK is selected by
+  `CHROMIUM_SDK_ROOT` (default `/srv/chromium-build/sdk`); generated outputs by
+  `CHROMIUM_PEN_ROOT` (default `/srv/chromium-build/chromium-pen`).
+- `CHROMIUM_BUILD_ROOT` defaults to `/srv/chromium-build/chromium-build` for host
+  tools/caches; `CHROMIUM_DEPS_MANIFEST` selects the gclient revision receipt.
+  `CHROMIUM_NATIVE_BUILD_ROOT` separately defaults to `$CHROMIUM_PEN_ROOT/build`
+  for native JSAPI/GPU helpers; it does not redirect the host tool cache.
+  Prepare the SDK, pinned `CHROMIUM_SOURCE` worktree, Weston headers/baseline
+  and media inputs separately. Neither this repository nor an old runtime tree
+  substitutes for verified external inputs.
 - `args.gn` enables V4L2/plugin decoding and disables AV1 hardware advertising.
   It disables development DCHECK/EXPENSIVE_DCHECK and unwind tables, following
   Chromium's release configuration options. CHECK and buffer safety stay enabled.
@@ -759,21 +804,32 @@ data-isolation requirements are unchanged. See `PRODUCTION_ROLLOUT.md`.
 
 ```sh
 # Use an isolated Python environment; do not replace host Python packages.
-python3 -m venv /srv/wpe-build/chromium-pen/venv
-. /srv/wpe-build/chromium-pen/venv/bin/activate
+export CHROMIUM_SDK_ROOT=/srv/chromium-build/sdk
+export CHROMIUM_PEN_ROOT=/srv/chromium-build/chromium-pen
+python3 -m venv /srv/chromium-build/chromium-build/venv
+. /srv/chromium-build/chromium-build/venv/bin/activate
 pip install -r chromium/requirements.txt
 python3 chromium/import_patches.py  # once, on the clean pinned source
 python3 chromium/export_local_patch.py  # maintainers only, after reviewed edits
 CHROMIUM_ENGINE=pen_browser bash scripts/build_chromium_pen.sh
+npm run build:test-host  # required host archives for the full regression suite
 bash scripts/build_chromium_platform.sh
 bash chromium/build_media.sh
 python3 chromium/tests/test_media_sources.py
 python3 chromium/tests/test_gbm_link_scope.py
 python3 chromium/tests/test_watch_session.py
 python3 chromium/tests/test_stop_group.py
-python3 chromium/assemble_runtime.py --private --engine pen_browser --platform cooperative
-python3 chromium/verify_runtime.py /srv/wpe-build/chromium-pen/runtimes/<version>
+python3 chromium/assemble_runtime.py --private --engine pen_browser --platform cooperative --variant cpu-clean
+python3 chromium/verify_runtime.py /srv/chromium-build/chromium-pen/runtimes/<version>
 ```
+
+GPU assembly instead requires `--gpu-stage /absolute/path/to/qualified-gpu-stage`
+and `--variant gpu-private`. Build/stage the helpers with `npm run build:gpu-helpers`
+and `npm run stage:gpu` using isolated outputs. The stage uses
+`libpen-mali-gbm-compat.so` and `pen-gpu-probe`, the pinned unmodified Mali
+userspace driver, and its original notices. Explicit selection is not admission:
+source bindings, ABI, licensing, ownership and runtime verification must pass.
+Never silently fall back to a repository asset tree or unqualified legacy KO.
 
 The private cooperative GPU assembler has an explicit `--wayland-sync-file`
 experiment for Weston's legacy acquire/release protocol. It is off by default,
@@ -794,7 +850,8 @@ derive page aspect ratio from the 480x960 DRM transport envelope.
 
 Mali initialization requires vendor symbols to be globally visible to the
 preloaded GBM compatibility shim when Weston loads its backend with RTLD_LOCAL.
-The real shim is reused from `wpe-drm/mali-gbm-compat.c`, not duplicated here.
+The shim source is `chromium/gpu/mali-gbm-compat.c`; its runtime library is
+`libpen-mali-gbm-compat.so`. Do not duplicate it in another engine tree.
 Validate `SystemInfo.getInfo.gpu.featureStatus.gpu_compositing=enabled` after
 navigation; a WebGL renderer string alone does not prove page GPU composition.
 
@@ -809,7 +866,7 @@ test mode is not a safe daily browser. Native Pen Browser keeps MiniApp running;
 its UI, input and hole integration have partial first-SKU evidence, not complete
 adaptation acceptance. Do not consume cloud-game minutes for codec acceptance.
 
-### Legacy Content Shell Diagnostics Only
+### Content Shell Diagnostics Only
 
 The following shell entry is not the Pen Browser startup path and must not be
 used for MiniApp integration. Old Content Shell baselines require explicit
@@ -850,7 +907,7 @@ Do not sum allocator parents/children or treat allocator size as PSS.
 ## Experimental Memory Policy
 
 The user-approved low-memory batch is tracked in
-`tools/CHROMIUM_LOW_MEMORY_STATUS.md`. It does not replace WPE or certify release.
+`tools/CHROMIUM_LOW_MEMORY_STATUS.md`. It does not certify release.
 
 - `CHROMIUM_PEN_MEMORY_POLICY=auto|balanced|baseline` maps to the native switch.
   Auto only enables balanced on real RAM <=1536MiB with an accepted package
@@ -884,7 +941,7 @@ the source-heavy fixture saves about 13% stable PSS without swap, but live Douyi
 does not establish the 10% heavy-page goal. Compiler caps remain 4/2 and auto
 remains baseline. `--workload webrtc` uses an owned canvas loopback (no device
 capture); `--workload media` uses the local four-second H264 fixture under
-`/srv/wpe-build/chromium-pen/fixtures`. These bounded regressions are not external
+`/srv/chromium-build/chromium-pen/fixtures`. These bounded regressions are not external
 WebRTC/cloud-game or uninterrupted media-performance acceptance.
 
 ## Independent Pen Browser Bring-Up
@@ -895,11 +952,11 @@ test URL or diagnostic deadline, are pinned with their source/receipt manifest i
 The native renderer-authority implementation is described in
 [`CHROMIUM_RENDERER_AUTHORITY_STATUS.md`](../tools/CHROMIUM_RENDERER_AUTHORITY_STATUS.md).
 These first-SKU launcher/IME/power/reentry checks do not constitute full feature,
-performance, second-SKU or public-security acceptance. WPE remains the default.
+performance, second-SKU or public-security acceptance of the standalone tree.
 
 ```sh
 CHROMIUM_ENGINE=pen_browser bash scripts/build_chromium_pen.sh
-/srv/wpe-build/chromium-build/venv/bin/python chromium/assemble_runtime.py --private --engine pen_browser --platform cooperative
+python3 chromium/assemble_runtime.py --private --engine pen_browser --platform cooperative --variant cpu-clean
 ```
 
 The production target is independent of Content Shell, with an explicit
@@ -923,7 +980,7 @@ Pen Browser's loopback debugger requires `CHROMIUM_PEN_DIAGNOSTICS=1`;
 `CHROMIUM_PEN_HIDE_TOOLBAR=1` is a diagnostic comparison option.
 
 New Cookie storage uses Chromium's OSCryptAsync and a private per-Profile
-random key file; malformed keys fail closed. WPE cookies/data are untouched.
+random key file; malformed keys fail closed. No other app's cookies/data are imported.
 See `tools/CHROMIUM_PRODUCTION_EMBEDDER_STATUS.md` for evidence and remaining
 UI, cooperative output, IME, lifecycle and migration gates. Do not install
 this standalone lab runtime as a completed MiniApp replacement.
@@ -938,16 +995,12 @@ Cancel behavior and an explicit keep/restore diagnostic contract; it does not
 change production keyboard semantics or accept real textarea firmware.
 
 Browser state is separate under `<pen-workdir>/chromium`; persistent site data
-and Cookie keys are isolated under `profiles/p<id>/site-data`. Explicit
-`--pen-import-wpe-db` uses SQLite backup and preserves the source, including WAL.
-`importWpeData` is the MiniApp/JSAPI option (default true outside isolated test
-packages); the native supervisor's `CHROMIUM_WPE_IMPORT_MODE=auto|off` defaults
-to off for standalone diagnostics. External-source and browser-store connections
-explicitly use NORMAL locking rather than Chromium SQLite's EXCLUSIVE default.
-See `tools/CHROMIUM_WPE_IMPORT_STATUS.md` for installed first-use import and Tabs
-evidence, plus remaining package-upgrade, settings and second-SKU gates.
-See `tools/CHROMIUM_BROWSER_DATA_UI_STATUS.md` for migration tests, current native
-UI evidence and the still-unfinished settings/Profile/platform gates.
+and Cookie keys are isolated under `profiles/p<id>/site-data`. There is no
+WPE database discovery, import option or automatic data migration. Historical
+import-era SQLite fault, initialization, Tabs and lifecycle evidence remains in
+`tools/CHROMIUM_WPE_IMPORT_STATUS.md`, not as a supported user workflow.
+See `tools/CHROMIUM_BROWSER_DATA_UI_STATUS.md` for versioned native UI evidence
+and the settings/Profile/platform gates, not current import instructions.
 `tools/CHROMIUM_HISTORY_NAVIGATION_STATUS.md` records the later real about/file
 history-target corruption repair and the bounded native library regression;
 visit counts alone do not establish title integrity.
@@ -955,7 +1008,7 @@ Later settings/exit protocol implementation and its bounded CPU device evidence
 are recorded in `tools/CHROMIUM_CHROME_SETTINGS_STATUS.md`; GPU/Profile/rotation
 and final MiniApp acceptance remain separate gates.
 
-## Current Engine Comparison
+## Explicit Input Copy Experiment
 
 The [readiness-driven input experiment](../tools/CHROMIUM_ASYNC_INPUT_STATUS.md)
 uses one bounded copy job with Wayland fd/deadline callbacks and completion-time
@@ -966,29 +1019,11 @@ default stage is not a valid substitute. `--visibility-copy` still requires the
 source-verified worker candidate. Only the RGA wait is asynchronous; synchronous
 mapping, cache synchronization and alpha scanning remain measurable costs.
 
-`tests/compare_latest.py` runs three alternating-order, fresh-Profile trials of
-an identical local 240-card/30Hz scroll workload, then restores MiniApp and
-checks for leftover processes/modules. It reports active-window CPU (100% is
-one core), sampled PSS/SwapPss and JS update timing. Chromium includes Weston;
-neither engine includes MiniApp. JS RAF/update timing is not physical scanout
-FPS. The fixed test preset rejects SKUs other than `960x266/270/offset=107`;
-it is not a replacement for the product display resolver.
-
-```sh
-python3 chromium/tests/compare_latest.py \
-  --serial "$ADB_SERIAL" --host "$HOST_LAN_ADDRESS" \
-  --chromium /userdisk/chromium-pen-m150-a4eb94769368 \
-  --wpe /userdisk/secondary/miniapp/data/mini_app/pkg/8001779591038449/a/assets/wpe-runtime \
-  --output /srv/wpe-build/chromium-pen/logs/latest-scroll-UNIQUE \
-  --trials 3 --acknowledge-no-sandbox --acknowledge-miniapp-pause
-```
-
-Use a new output directory per suite; device trial directories must also be
-new. `--site --trials 1` supplements the local test with a 100s Douyin homepage
-run per path (Chromium Mali, WPE Mali, WPE CPU), matched desktop UA/layout,
-no input/play commands, no Network body collection and no forced GC. Website
-responses are dynamic; load failure or memory termination is not a valid low
-steady-state result. Raw reports/screenshots stay private outside Git.
+Historical cross-engine measurements remain in the dated Chromium status
+reports, with their original hashes and limitations. They are not a standalone
+build dependency or current acceptance workflow. JS update/RAF timing is not
+physical scanout FPS; retain fresh trial outputs and negative results, and keep
+raw reports/screenshots private outside Git.
 
 ## Native H264 Encoder Candidate
 
@@ -1063,8 +1098,8 @@ copies. Use an absolute stage path and a new receipt filename:
 
 ```sh
 python3 chromium/prune_package_staging.py \
-  --package /srv/wpe-build/chromium-pen/packages/miniapp-ID \
-  --receipt /srv/wpe-build/chromium-pen/diagnostics/cache-new.json
+  --package /srv/chromium-build/chromium-pen/packages/miniapp-ID \
+  --receipt /srv/chromium-build/chromium-pen/diagnostics/cache-new.json
 ```
 
 This is a dry run; add `--apply` only to remove expanded
@@ -1094,8 +1129,8 @@ and notices. GPU is the primary development/release target, not inherently
 local-only. Distributed kernel/modules require matching GPL source delivery;
 exact provenance, dependency and public-security gates still apply. Current
 development commands do not approve legacy private artifacts for publication.
-See [the current policy](../tools/CHROMIUM_GPU_PRIMARY_GOAL.md). The installed
-WPE rollback and its existing artifact/license scope are unchanged.
+See [the current policy](../tools/CHROMIUM_GPU_PRIMARY_GOAL.md). Existing external
+rollback artifacts retain their original source and license scope.
 
 Matching GPU kernel source patches/configs and reproduction scripts are now
 public in the [source companion](https://github.com/ls-jl/WPE4YDPv2/tree/source/g17-managed-20261020).

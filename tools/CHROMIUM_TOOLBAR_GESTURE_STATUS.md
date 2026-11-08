@@ -1,8 +1,14 @@
 # Chromium Toolbar Gesture Integration
 
+Standalone source location, 2026-10-31: the recognizer now lives at
+`chromium/platform/browser-touch-gesture.c`, with origins recorded in
+`chromium/shared/source-origins.json`. The old path below belongs to the
+historical platform receipt; relocation does not qualify a new backend or
+change this report's hashes/results. See [source boundaries](REPOSITORY_SNAPSHOT.md).
+
 ## Production Chain
 
-This batch follows `3184f85`. The cooperative seat now adapts decoded contacts
+This batch follows `3184f85`. The cooperative seat adapted decoded contacts
 to the existing `wpe-drm/browser-touch-gesture.c` recognizer, before Wayland
 dispatch. That file is compiled directly and included in the platform receipt;
 there is no forked copy of its recognition rules.

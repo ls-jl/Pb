@@ -1,5 +1,20 @@
 # Chromium Adaptation Acceptance Gates
 
+## Standalone Scope, 2026-10-31
+
+The standalone source cleanup and provenance boundary are recorded in
+[REPOSITORY_SNAPSHOT.md](REPOSITORY_SNAPSHOT.md). This index's earlier engine
+hashes, device results and path references remain tied to their original builds;
+none qualifies the relocated sources or newly assembled artifacts. No rebuild,
+test or device acceptance is claimed by the documentation cleanup.
+
+WPE metadata import is retired from standalone scope. Import-era reports below
+retain historical SQLite initialization, data-preservation, Tabs and lifecycle
+evidence, not a current migration requirement or supported startup option.
+Current data acceptance concerns independent Chromium state and preservation
+of all unrelated installed apps/user data. General device and keyboard/API
+references remain applicable within their documented SKU/firmware boundaries.
+
 ## Read First: Current Evidence Boundaries, 2026-10-25
 
 Latest source candidate: raw engine
@@ -162,7 +177,7 @@ actual hashes, device, observers and limits before transferring evidence.
 | Requirement Group | Current Evidence And Open Boundary |
 | --- | --- |
 | Production Content/Views and reproducible build | The55-patch candidate passes fresh source/overlay/dependency, ARM64 ABI, notice and package checks; only engine/notice-manifest payloads change from54. No Shell/test support is linked. Independent module sanitizers are not a whole-engine sanitizer build. |
-| Full UI, settings and data | Current53 Orange CPU verifies menus, eight Tabs, themes/languages, four directions, a separate fresh WPE metadata import/Home reentry, and native startup/search/Home behavior with an explicit terminal peer. Current53 Y07 separately verifies Profile/Guest/Cookie/site-data clearing, cross-direction Home persistence, real web settings and native-direction eight-Profile creation/rename/name limits/Home reentry. Other settings, natural edit input, rotated/ordinary management and wider import scenarios retain separate scope; UI entry alone does not certify every operation. |
+| Full UI, settings and data | Current53 Orange CPU verifies menus, eight Tabs, themes/languages, four directions and native startup/search/Home behavior with an explicit terminal peer. Its separate metadata-import/Home result is historical; import is retired, not a remaining standalone requirement. Current53 Y07 separately verifies Profile/Guest/Cookie/site-data clearing, cross-direction Home persistence, real web settings and native-direction eight-Profile creation/rename/name limits/Home reentry. Other settings, natural edit input and rotated/ordinary management retain separate scope; UI entry alone does not certify every operation. |
 | Hole, ownership, input and lifecycle | Platform/JSAPI hashes remain bound; current53 Orange rotations and Y07 presented GPU-loss recovery/Home pass. Ordinary ten-cycle and control-center/foreground evidence retains its own source/artifact scope. No MiniApp pause, modeset or foreign-plane takeover is allowed. |
 | IME and both firmware backends | Earlier real global/textarea, Chinese, OOPIF and stale-reply cases remain scoped. Y07 natural system Confirm, noncollapsed selection and composition metadata are not certified by owned Done/Dismiss. No missing public SDK is invented. |
 | Camera, microphone, codecs and volume | Current438 Y07 ordinary GPU independently sends real camera/PDM in four directions with native Stop; its new timestamp/FD evidence is [scoped separately](CHROMIUM_REAL_SOURCE_SEND_STATUS.md#four-direction-gpu-follow-up-2026-10-25), not physical quality, long/faulted transport or other-SKU acceptance. Current53 real sources, paused recorder finalization, H264 native send/receive and local GPU-loss recovery retain their artifact scopes. HEVC Main8/system-volume results remain separately bound; unsupported HEVC encoding/Main10 must not be advertised. |
@@ -247,8 +262,8 @@ is not a terminal. Failed flush branches are withdrawn, not shipped as a
 fix. This closes that timer race, not natural/preedit/range/composition,
 Orange hardware, performance or the full adaptation goal.
 
-The [current53 Orange migration follow-up](CHROMIUM_CURRENT53_ORANGE_MIGRATION_STATUS.md)
-now verifies a fresh independent import and Home reentry on CPU:8 actual Tabs,
+The historical [current53 Orange migration follow-up](CHROMIUM_CURRENT53_ORANGE_MIGRATION_STATUS.md)
+verified an independent import and Home reentry on CPU:8 actual Tabs,
 active logical ID36,737 source visits,14 settings and retained navigation stacks.
 The original DB/WAL hashes remain unchanged; Cookie/site data are not imported.
 The first observer-port conflict remains a failed/restored case; the new case
@@ -1447,7 +1462,7 @@ the remaining whole-browser, physical-performance and public-release gates.
 | --- | --- |
 | Independent Views UI, no Shell/test dependencies | `CHROMIUM_PRODUCTION_EMBEDDER_STATUS.md` records initial bring-up; UI/settings evidence is split across the settings, library, portrait and native-dialog status documents. Its old "minimal target" section is historical, not the complete current status. |
 | Toolbar, menus, language, theme and real settings | `CHROMIUM_SETTINGS_PARITY_STATUS.md`, `CHROMIUM_PORTRAIT_CHROME_STATUS.md`, `CHROMIUM_LIBRARY_AND_TABS_STATUS.md`, `CHROMIUM_WEB_SETTINGS_STATUS.md` retain first-SKU evidence. `CHROMIUM_Y07_UI_STATUS.md` adds current CPU/GPU portrait eight-tab/menu/theme/language actions and the validated panel-layering repair. Landscape full UI, wider settings/data actions and current matched performance remain distinct gates. |
-| Profile/Guest, Cookie, history, bookmarks, tabs and WPE metadata import | `CHROMIUM_PROFILE_UI_STATUS.md`, `CHROMIUM_WPE_IMPORT_STATUS.md`, `CHROMIUM_PRIVACY_PROFILE_STATUS.md`, `CHROMIUM_PROFILE_CHOICE_ATOMIC_STATUS.md`. `CHROMIUM_CURRENT_PROFILE_PRIVACY_STATUS.md` adds exact-current landscape CPU native Profile/privacy/site-data and Guest/Home checks. `CHROMIUM_Y07_PROFILE_PRIVACY_STATUS.md` separately verifies Y07 native CPU/Mali data and textarea Chinese-name actions, not import/rotation/ordinary-package parity. WPE data stays untouched. Guest storage lifetime across hard controlled restarts needs an explicit acceptance decision; do not silently persist it to disk. |
+| Independent Profile/Guest, Cookie, history, bookmarks and tabs | `CHROMIUM_PROFILE_UI_STATUS.md`, `CHROMIUM_PRIVACY_PROFILE_STATUS.md`, `CHROMIUM_PROFILE_CHOICE_ATOMIC_STATUS.md`. `CHROMIUM_WPE_IMPORT_STATUS.md` retains historical storage-safety evidence only; import is retired. `CHROMIUM_CURRENT_PROFILE_PRIVACY_STATUS.md` adds version-bound landscape CPU native Profile/privacy/site-data and Guest/Home checks. `CHROMIUM_Y07_PROFILE_PRIVACY_STATUS.md` separately verifies Y07 native CPU/Mali data and textarea Chinese-name actions, not rotation/ordinary-package parity. Other apps' data stays untouched. Guest storage lifetime across hard controlled restarts needs an explicit acceptance decision; do not silently persist it to disk. |
 | Cooperative hole, configured input and four directions | `CHROMIUM_PLATFORM_MIGRATION_STATUS.md`, `CHROMIUM_HOST_INPUT_STATUS.md`, `CHROMIUM_GPU_FOUR_DIRECTIONS_STATUS.md`. Current four-direction media/IME receipts are in `CHROMIUM_CURRENT_MEDIA_STATUS.md` and `CHROMIUM_ROTATED_IME_STATUS.md`; no MiniApp pause or modeset is allowed. |
 | Native IME, OOPIF and stale replies | `CHROMIUM_IME_CONTROL_AND_SESSION_STATUS.md`, `CHROMIUM_CHILD_RENDERER_STATUS.md`, `CHROMIUM_IME_CONSTRAINTS_STATUS.md` retain first-SKU/global evidence. `CHROMIUM_Y07_ADAPTATION_STATUS.md` adds native-direction textarea/owned-terminal evidence. `CHROMIUM_Y07_ROTATED_IME_STATUS.md` combines real Chinese, OOPIF, collapsed UTF-16 caret, empty deletion and owned Done/Dismiss on current CPU/Mali in all four directions, with unchanged parent. Noncollapsed selection, composition metadata, natural Y07 terminal, wider rotated editors and the full backend/direction regression remain open. Do not relax UUID/session checks to hide firmware failures. |
 | Foreground arbitration, Home and restart ownership | `CHROMIUM_IME_HOME_STATUS.md`, `CHROMIUM_SESSION_LIFETIME_STATUS.md`, `CHROMIUM_ORDERLY_SHUTDOWN_STATUS.md`. First-SKU CPU/Mali physical-Home reentry passes. `CHROMIUM_Y07_VOLUME_STATUS.md` adds current native-direction Y07 CPU/Mali control-center blocking/recovery with unchanged webpage input counts; the Page visibility flag remains set and is not mistaken for effective admission. Programmatic Home/global-editor orphan and broader rotated/system-UI cases remain separate. |

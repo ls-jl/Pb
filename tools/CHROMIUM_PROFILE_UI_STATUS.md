@@ -75,15 +75,15 @@ Full `npm test`, existing native ASan/UBSan, server routes/shutdown, actual
 preflight rejection, Python syntax and diff checks pass. No new engine/JSAPI
 compilation is claimed for a collector/fixture-only batch.
 
-## Missing Migration Entry And Other Gates
+## Historical Migration Gap And Other Gates
 
-The backend accepts `--pen-import-wpe-db` and its SQLite backup/import has real
-host sanitizer/WAL tests, but the integrated supervisor/JSAPI/MiniApp start chain
-does **not** yet supply that path. The current device has a legacy WPE database
-at its installed 8449 data path (read-only existence check only). This matrix
-does not migrate it or prove users' WPE data appear in Chromium. The next batch
-must wire a scoped, read-only source path and verify the fork without modifying
-the source or silently reusing existing Chromium state.
+At this batch's checkpoint, the backend import path had host sanitizer/WAL
+tests but no integrated supervisor/JSAPI/MiniApp wiring. That matrix did not
+migrate the installed 8449 database or prove user data appeared in Chromium.
+The later import-era evidence remains versioned separately. Import is retired
+from standalone scope as of 2026-10-31, not a remaining wiring task; see
+[source boundaries](REPOSITORY_SNAPSHOT.md). Original device results and hashes
+in this report are not acceptance of the cleaned standalone tree.
 
 Profile rename, Cookie policies, per-Profile clearing/history/bookmarks/settings,
 eight-Profile limits, Service Worker/cache isolation, other directions/SKU,

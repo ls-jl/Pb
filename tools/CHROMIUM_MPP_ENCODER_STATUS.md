@@ -7,6 +7,27 @@ linked below; the results in this document are the earlier library-only tests.
 
 ## Production Component
 
+### 2026-11-01 Source ABI 2 Migration
+
+New candidates use ABI 2 and SONAME `libpen_mpp_encoder.so.2` (CMake version
+`2.0.0`). Rate changes carry a complete `PenEncodeConfig`, including effective
+H264 level and GOP. The adapter applies level/rates/GOP together, requests IDR
+when level changes, and poisons partial failures. Worker and VEA configuration
+are committed only after successful application; explicit negotiated levels
+cannot be exceeded. Both the embedder and independent encoder must be rebuilt.
+
+Candidate manifests require `encoder_abi_version: 2`; candidate verification
+checks actual ELF SONAMEs, not just filenames. Assembly, supervisor loading,
+ordinary sender evidence and new packaging use `.so.2` and reject mixed/old
+encoder payloads. Historical runtime manifests are never rewritten: read-only
+runtime verification still recognizes missing/explicit ABI 1 with `.so.1`, but
+new packaging rejects them. Historical device results below do not certify ABI 2.
+
+Host regressions run the real adapter, worker, VEA control methods and dynamic
+loader gate under ASan/UBSan. Candidate/runtime policy tests reject missing/old
+ABI declarations, renamed SONAME 1 libraries, and mixed payloads. No new engine,
+runtime, AMR or device result was produced for this source-only migration.
+
 `chromium/encoder/` contains an original MIT, versioned C ABI implemented
 against the pinned official Apache/MIT Rockchip MPP API. It is independent
 of the existing decoder ABI/library and does not use `libv4l-rkmpp`.

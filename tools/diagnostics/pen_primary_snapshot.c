@@ -39,7 +39,11 @@ static bool miniapp_owns_master(void)
     while (valid && fgets(line,sizeof(line),file)) {
         char command[64],master,auth,extra; unsigned long pid,dev,uid,magic;
         if (++rows>256 || sscanf(line," %63s %lu %lu %c %c %lu %lu %c",command,&pid,&dev,&master,&auth,&uid,&magic,&extra)!=7 ||
-            (master!='y' && master!='n') || (auth!='y' && auth!='n') || dev!=0) { valid=false; break; }
+            (master!='y' && master!='n') || (auth!='y' && auth!='n')) { valid=false; break; }
+        /* Render-node clients cannot own master; MPP may open these while
+         * the MiniApp still owns card0. Reject unknown/control minors. */
+        if (dev>=128 && dev<192 && master=='n' && pid!=(unsigned long)getpid()) continue;
+        if (dev!=0) { valid=false; break; }
         if (pid==(unsigned long)getpid()) { if (own || master!='n') valid=false; own=true; }
         if (master=='y') { ++masters; host=!strcmp(command,"miniapp") && pid>1 && pid!=(unsigned long)getpid(); }
     }

@@ -1,5 +1,10 @@
 # Current53 Orange WPE Metadata Migration
 
+Historical evidence only: WPE data import is retired from standalone Chromium
+as of 2026-10-31. The original source/artifact hashes and results below are
+unchanged; they do not certify the cleaned standalone tree or describe a current
+user workflow. See [source boundaries](REPOSITORY_SNAPSHOT.md).
+
 ## Scope, 2026-10-24
 
 This is a fresh integrated migration check on the currently connected Orange

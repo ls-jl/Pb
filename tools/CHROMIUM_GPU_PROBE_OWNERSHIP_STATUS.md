@@ -1,9 +1,15 @@
 # Chromium GPU Probe Ownership
 
+Standalone naming, 2026-10-31: the installed helper is now
+`libexec/pen-gpu-probe`. The old helper name below describes only the original
+sealed artifacts; their hashes and device observations are unchanged. Source
+cleanup/renaming is not a new probe build or hardware pass. See
+[source boundaries](REPOSITORY_SNAPSHOT.md).
+
 ## Scope
 
-This batch starts from `fe81d43`. Chromium now owns
-`chromium/runtime/pen-gpu-probe.c`; the installed helper name remains
+This historical batch starts from `fe81d43`. Chromium took ownership of
+`chromium/runtime/pen-gpu-probe.c`; the installed helper name then remained
 `libexec/wpe-gpu-probe` for supervisor compatibility. No engine, compositor,
 driver, memory policy, module-loading policy or WPE user data changes.
 

@@ -1,5 +1,43 @@
 # ADB Device Matrix
 
+## Active Poki Goal Scope (2026-11-07)
+
+The latest explicit user instruction overrides the historical all-online-device
+policy below: **automatic testing on Y02 `MEA2300009007113` only**. Do not wake,
+install, inject input or test Y07/Orange until the user changes this boundary.
+Use qualified source-bound trials, preserve user data and restore the ordinary
+package plus owned resources after each bounded diagnostic session.
+
+## R11 Install And Smoke Scope (2026-11-06)
+
+All three online AArch64 devices received the same ordinary1.0.7 R11 AMR,
+SHA256 `8515ba4b8ac390063b3a18410cc7282dbb1496cb4dcebcd72a1628418c02d75f`.
+Current-source launch binding, installed engine/JSAPI and data-preserving
+installation checks passed. This batch's explicit user boundary overrides the
+general all-online-device testing policy below: **Y02 was install-only**.
+It was not launched, woken, touched or functionally tested, and no further Y02
+device access was made after the install-only actor completed.
+
+Y07 and Orange passed ordinary physical-launch smoke checks, reported actual
+GPU presentation, opened/cancelled the native address keyboard, opened site
+permission management without changing grants, and exited orderly via Home.
+Y07 used native568x1210/touch180; Orange used native960x266/touch270 with its own
+calibration. First presentation was2.426s and3.195s respectively. Owned modules
+returned, plane75 was disabled, MiniApp/boot/taint were unchanged, and Y07's
+initial asleep state was restored. The ordinary updated app remains installed.
+
+Private evidence: `/srv/chromium-build/chromium-pen/acceptance/install-20261106`.
+Orange needed staging space; only two verified unused1.0.0 Chromium AMRs were
+retired, releasing250684KiB. Its application data,1.0.6 rollback AMR, old runtime
+directories and system images were retained. Source hashes and paths of the
+retired archives are recorded in that private batch, not device logs in Git.
+
+This is basic launch/render/input/keyboard/permission-entry/exit acceptance,
+not full rotation, cloud-phone/VIA, audio/video/capture, performance or endurance
+requalification on Y07/Orange. The detailed R11 invisible-focus fix test remains
+the separately scoped Y02 evidence from2026-11-05; it was not repeated on Y02
+in this batch. No commit, push, version bump or release was made.
+
 ## Persistent Identities
 
 Recorded from live system configuration and evdev/DRM queries on 2026-10-25.

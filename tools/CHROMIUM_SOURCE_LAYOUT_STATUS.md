@@ -1,5 +1,10 @@
 # Client Layout And Gesture-Train Samples
 
+Standalone source location, 2026-10-31: the MIT GBM shim now lives at
+`chromium/gpu/mali-gbm-compat.c`. The old path and all hashes/results below
+refer to the original frozen inputs, not qualification of a relocated build.
+See [source boundaries](REPOSITORY_SNAPSHOT.md).
+
 2026-10-23, follow-up to `8a5e384`. This closes the previous diagnostic's missing
 layout/opaque-region and pre-swipe-only observation gaps. It does not enable
 direct scanout, RGA output or a new GPU policy; the complete goal remains active.
@@ -93,7 +98,7 @@ explicit modifiers from compositor feedback or an allowed implicit fallback;
 validation before final-size allocation and queries the returned modifier.
 Consumer metadata alone cannot identify which allocation branch ran.
 
-The current MIT `wpe-drm/mali-gbm-compat.c` translates modifiers2 to the vendor's
+The then-current MIT `wpe-drm/mali-gbm-compat.c` translated modifiers2 to the vendor's
 older modifier API and drops its flags. The startup probe's small ARGB explicit
 LINEAR/map result is not this ABGR window's allocation proof. First bind the
 actual request and verify explicit-LINEAR create/import/export and color on the

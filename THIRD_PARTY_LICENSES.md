@@ -1,15 +1,33 @@
 # Third-Party Licenses
 
-## Chromium Source Snapshot
+## Source And Distribution Scope
 
-This repository contains adaptation sources, not prebuilt browser runtimes.
+This repository contains Chromium adaptation sources, patches and provenance,
+not prebuilt browser runtimes. The root [project license](LICENSE) covers original
+project code only. Copied or patched upstream files retain their own notices
+and per-file grants. Moving code does not relicense it.
+
+Assembled runtimes must include notices bound to their actual build inputs.
+Private hosting, source-only checks and this index do not approve binary
+distribution or waive source-delivery, dependency or sandbox release gates.
+The removed whole-WPE runtime is not part of this standalone package; its old
+binary inventory and WebKit packaging obligations are not this package's bill
+of materials. Historical Chromium reports retain their original artifact scope.
+
+## Chromium And Its Dependencies
+
 Chromium-derived embedder files retain their BSD notices and
-[`chromium/embedder/LICENSE`](chromium/embedder/LICENSE). Dependency patches,
-kernel source changes and retained WPE source keep their respective upstream
-licenses. The WPE binary-packaging descriptions below document the original
-project; those binaries are not distributed in this source-only checkout.
-Assembled Chromium runtimes must still supply build-bound dependency notices;
-repository privacy is not a substitute for distribution checks.
+[`chromium/embedder/LICENSE`](chromium/embedder/LICENSE). Engine/dependency
+revisions and Rockchip patch provenance are pinned in
+[`chromium/sources.json`](chromium/sources.json); patches remain subject to
+the licenses of their upstream files, including ANGLE and WebRTC.
+
+The engine notice generator and audit bind actual dependency materials to the
+engine build. Checked-in metadata under `chromium/licenses/` is not a blanket
+license for a different binary. Preserve the original
+[`meta-rockchip MIT notice`](chromium/licenses/meta-rockchip-MIT.txt).
+Weston, Wayland, Mesa, fonts and other assembled dependencies retain their own
+licenses and must appear in the matching runtime notice bundle.
 
 ## Chromium Application Icon
 
@@ -19,168 +37,95 @@ Its pinned source, SHA256 and upstream BSD-3-Clause notice are included in
 and travel with the MiniApp package. It is not relicensed under this project's
 MIT license and does not imply upstream endorsement.
 
-This project bundles and/or derives from source files belonging to the
-[WPE WebKit](https://wpewebkit.org/) project (copyright Igalia S.L. and
-contributors). Those files are **not** covered by the root `LICENSE`
-of this repository — they retain their original upstream licenses as
-described below.
+## Shared Adaptation Code Provenance
 
-## 1. BSD-2-Clause files (`wpe-drm/` — WPEPlatform DRM backend mirror)
+The DMA-BUF CPU-access helper in `chromium/shared/`, touch-gesture helper in
+`chromium/platform/`, and Mali ABI facades/GBM shim in `chromium/gpu/` originate
+from project-authored code in WPE4YDPv2. Their project-owned copies follow the root project license and retain source notices, including the original project attribution in
+the facade. Moved-file source paths and original hashes are recorded in
+[`chromium/shared/source-origins.json`](chromium/shared/source-origins.json).
+It does not incorporate or relicense the removed WPEPlatform DRM
+backend, WebCore GStreamer quirk or WebKit patch series. Preserve any upstream
+notices wherever upstream code remains in Chromium overlays or patches.
 
-The following files are local mirrors of files from
-`Source/WebKit/WPEPlatform/wpe/drm/` in the WPE WebKit tree and carry a
-BSD-2-Clause header (`Copyright (C) 2023 Igalia S.L.`):
+The compatibility library is named `libpen-mali-gbm-compat.so`; the Chromium
+probe is `pen-gpu-probe`. These project helpers do not license the vendor
+driver they load. Canonical Mali materials are under `licenses/mali/`, not an
+old runtime asset tree. Optional certificate assets under `assets/certs/`
+must retain the notices applicable to the supplied certificate bundle.
 
-- `wpe-drm/WPEViewDRM.cpp`
-- `wpe-drm/WPEDisplayDRM.cpp`
-- `wpe-drm/WPEDisplayDRMPrivate.h`
-- `wpe-drm/WPEDRM.h`
-- `wpe-drm/WPEDRM.cpp`
-- `wpe-drm/WPEToplevelDRM.cpp`
-- (and any other files under `wpe-drm/` carrying the same header)
+## In-Process Views Pinyin Keyboard
 
-These files must retain their original copyright notice and disclaimer.
-Redistribution in source or binary form is permitted under the following
-terms:
+The source-only decoder and resources in `chromium/input-method/` are extracted
+from PenChat revision `ad338923c5a46faf28c10a18913d2b03e0602036`, not loaded
+from another checkout or an old runtime. The complete import inventory and
+byte counts are pinned in `provenance/import-lock.json`; `source-lock.json`
+retains RobinNotBad/libpinyinime revision
+`cda375cfa4aafa1791f42a628d4888eba0a3db36` and the exact PenChat adaptation
+patch. Preserve the upstream MIT text in `licenses/libpinyinime-LICENSE`.
+PenChat-authored decoder changes, the wrapper's adapted learning policy and
+`pen_local_keyboard_modes.{h,cc}` (layout parking, globe/Shift transitions and
+punctuation adapted from the same revision's `editor.hpp`/`app_keyboard.cpp`)
+retain PenChat's Apache-2.0 LICENSE and complete NOTICE. The original PenChat
+UI source is retained only as source provenance, not compiled or packaged.
 
-```
-Copyright (C) 2023 Igalia S.L.
+The shipped `pinyin.txt` and `dictionary.data` are the generated Rime
+rime-pinyin-simp resources pinned by `provenance/dictionary-lock.json`, revision
+`0c6861ef7420ee780270ca6d993d18d4101049d0`, Apache-2.0 with declared AOSP
+PinyinIME origin. Preserve `licenses/rime-pinyin-simp-LICENSE`. The old upstream
+bundled dictionaries are not shipped; their historical hashes in the source
+lock do not describe these resources. Retained upstream origin references to
+syhien/pinyin-IME and zispace/hanzi-words-cycb have unresolved separate grants;
+this integration does not claim to resolve them. The complete PenChat NOTICE
+also names unrelated components, none of which is imported by this integration.
 
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions
-are met:
-1. Redistributions of source code must retain the above copyright
-   notice, this list of conditions and the following disclaimer.
-2. Redistributions in binary form must reproduce the above copyright
-   notice, this list of conditions and the following disclaimer in the
-   documentation and/or other materials provided with the distribution.
+New PenBrowser runtimes bind the compiled overlays and resource bytes to their
+engine build, stage resources in `share/pinyin/`, and carry the byte-identical
+four license/notice files and three provenance locks in
+`share/licenses/pen-pinyin/`. This is provenance and notice preservation, not
+public binary release, dependency-license or sandbox acceptance.
 
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
-"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
-LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
-PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
-HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
-SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
-LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
-DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
-THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
-(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-```
+## Media Libraries
 
-## 2. LGPL-2.0-or-later files (`wpe-drm/` — WebCore GStreamer quirk)
+Pinned MPP inputs retain their [Apache-2.0](chromium/licenses/mpp-Apache-2.0.txt)
+and [MIT](chromium/licenses/mpp-MIT.txt) texts. libv4l-utils retains its
+[LGPL notice](chromium/licenses/v4l-utils-COPYING.libv4l.txt).
+libv4l-rkmpp's [COPYING](chromium/licenses/libv4l-rkmpp-COPYING.txt) says
+LGPL-2.1 while some source headers say GPL-2.0-or-later. Preserve both; public
+binary delivery remains blocked until that discrepancy is clarified. A build
+recipe's label does not override source headers. A library's presence is not
+hardware-codec acceptance.
 
-The following file is derived from / follows the header convention of
-WebCore source files (copyright Igalia S.L.) and is licensed under the
-**GNU Library General Public License (LGPL), version 2 or later**:
+## Source-Built Rockchip RGA
 
-- `wpe-drm/GStreamerHolePunchQuirkRockchip.cpp`
-- `wpe-drm/GStreamerHolePunchQuirkRockchip.h`
+The optional source-built Linux RGA candidate is identified by
+[`licenses/rga/source.json`](licenses/rga/source.json) and its source-file lock,
+not by the removed WPE binary. It retains the original
+[Apache-2.0 COPYING](licenses/rga/COPYING), permissive DRM header notices and
+per-file copyright headers in the delivered source kit.
+See [source and reproduction scope](licenses/rga/README.md) and
+[Chromium source-copy evidence](tools/CHROMIUM_SOURCE_COPY_WORKER_STATUS.md).
+Older binary/header experiments remain historical evidence; their hashes do
+not prove a source-built candidate's provenance or approve a runtime dependency.
 
-```
-Copyright (C) 2026 Igalia S.L
+## Mali G52 Userspace Driver
 
-This library is free software; you can redistribute it and/or
-modify it under the terms of the GNU Library General Public
-License as published by the Free Software Foundation; either
-version 2 of the License, or (at your option) any later version.
-
-This library is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
-Library General Public License for more details.
-
-You should have received a copy of the GNU Library General Public License
-along with this library; see the file COPYING.LIB. If not, write to
-the Free Software Foundation, Inc., 51 Franklin Street, Fifth Floor,
-Boston, MA 02110-1301, USA.
-```
-
-The full text of the GNU Library General Public License, version 2, can be
-found at: https://www.gnu.org/licenses/old-licenses/lgpl-2.0.html
-
-### ⚠️ Compliance note — LGPL "corresponding source" obligation
-
-Because this file (and other WebKit-side patches described in
-`wpe-drm/webkit-patches/README.md`) is compiled into the custom
-WebKit 2.53.3 runtime (upstream file version 1.10.2), shipped as the single
-`libWPEWebKit-2.0.so.1` binary inside
-`assets/wpe-runtime/lib/` as part of the packaged `.amr`, the LGPL requires
-that recipients of the binary be able to obtain (or be given a way to
-rebuild/relink) the corresponding source of the LGPL-covered portions.
-
-To stay compliant, this project should:
-
-1. Keep this repository's `wpe-drm/` mirror and `webkit-patches/` diffs
-   up to date with what is actually compiled into the shipped runtime
-   (per the existing `scripts/sync_generated.sh` process).
-2. Publish or otherwise make available the full patched WebKit source tree
-   (or a diff against the corresponding upstream WPE WebKit release tag)
-   that was used to build the packaged `libWPEWebKit-2.0.so.1`, so that a recipient
-   of the `.amr` package can reproduce or relink the library.
-3. Retain all original copyright/license headers in any file copied from,
-   or patched against, the WebKit source tree.
-
-If the full patched WebKit source tree cannot be published for any reason,
-consult legal counsel — simply shipping the compiled `.so` without a way to
-obtain corresponding source does not satisfy the LGPL.
-
-## 3. Rockchip librga (Apache-2.0)
-
-`assets/wpe-runtime/lib/librga.so.2` is the Rockchip RGA userspace
-library used for hardware-assisted framebuffer rotation. The bundled ARM64
-binary has SHA-256
-`8935a536e27ec6a88b258a7886ab656076317d5aedfa9edd9aa0019a752ebc3c`.
-The minimal IM2D ABI declarations in `wpe-drm/RockchipRGA.h` and
-`tools/diagnostics/rga_rotate_probe.c` mirror the upstream Apache-2.0 headers
-from https://github.com/airockchip/librga.
-
-The separate Chromium visibility-copy experiment uses pinned official headers
-and the same existing binary hash. Its [evidence](tools/CHROMIUM_VISIBILITY_TRANSFER_STATUS.md)
-does not assert that the header checkout produced the binary or approve a new
-production-runtime dependency.
-
-Rockchip librga is licensed under the Apache License, Version 2.0. A copy of
-that license is available at https://www.apache.org/licenses/LICENSE-2.0.
-
-## 4. Other WebKit subsystem patches
-
-`wpe-drm/webkit-patches/README.md` documents additional source-level patches
-applied directly to the build-server WebKit tree (outside files mirrored
-here), touching:
-
-- `Source/WebKit/WebProcess/WebPage/CoordinatedGraphics/AcceleratedSurface.cpp`
-- `Source/WebCore/platform/gstreamer/GStreamerQuirks.cpp`
-- `Source/WebCore/platform/SourcesGStreamer.txt`
-- `Source/WebCore/platform/graphics/gstreamer/MediaPlayerPrivateGStreamer.cpp`
-- `Source/WebCore/platform/graphics/texmap/coordinated/CoordinatedBackingStoreProxy.{cpp,h}`
-- `Source/WebCore/platform/network/soup/SoupNetworkSession.cpp`
-- `Source/WTF/Scripts/Preferences/UnifiedWebPreferences.yaml`
-
-These files are part of the upstream WebKit project and are licensed under
-WebKit's own mix of **LGPL-2.0-or-later** and **BSD-2-Clause** licenses
-depending on the file/subsystem. The production series is checked into
-`wpe-drm/webkit-patches/` and replayed against its pinned upstream revision;
-the same corresponding-source obligation described above applies.
-
-## 5. Mali G52 userspace driver (proprietary, redistribution permitted)
-
-The optional GPU runtime uses the unmodified G52 g13p0 GBM driver pinned in
+The explicit GPU stage uses the unmodified G52 g13p0 GBM driver pinned in
 [`licenses/mali/source.json`](licenses/mali/source.json), under the
 [ARM Mali Driver EULA](licenses/mali/END_USER_LICENCE_AGREEMENT.txt).
 Sections 1.1(ii) and 1.2 grant conditional redistribution rights, not an
-open-source license. Keep the full EULA and upstream notices with the binary.
-See [scope, attribution and build instructions](licenses/mali/README.md).
+open-source license. Keep the full EULA and
+[upstream notices](licenses/mali/upstream-copyright) with the binary, alongside
+the project license for the facades/shim. See
+[scope and attribution](licenses/mali/README.md).
 
-Project-authored EGL/GLES/GBM ABI facades and the compatibility shim are MIT.
-The userspace EULA does not cover the separately sourced kernel modules.
-The [current GPU-primary goal](tools/CHROMIUM_GPU_PRIMARY_GOAL.md) removes the
-blanket GPU-local-only policy: GPU delivery is conditional on the exact userspace
-grant and, for distributed kernel/modules, matching GPL source delivery and
-artifact-specific release checks. Historical unreviewed KOs are not cleared by
-this change. The root project license does not relicense third-party components.
+The userspace EULA does not license kernel modules or the rest of the runtime.
+The [GPU-primary goal](tools/CHROMIUM_GPU_PRIMARY_GOAL.md) permits conditional
+GPU delivery, not blanket approval of existing private artifacts. Distributed
+kernel/modules require matching GPL source delivery and artifact-specific
+checks. The root project license does not relicense third-party components.
 
-## 6. Source-only Mali kernel patch candidates
+## Source-Only Mali Kernel Patch Candidates
 
 `chromium/driver-patches/0001-g17-balance-opp-helper-reference.patch` and
 `0002-g17-unwind-platform-power-on-failures.patch`, together with
@@ -212,17 +157,26 @@ that file. No binary is published or newly approved. See the
 [publication and reproduction evidence](tools/CHROMIUM_G17_PUBLIC_SOURCE_STATUS.md)
 for limits, including complete-source duties for future binary distribution.
 
-## Summary table
+## Summary
 
-| Path | License | Notes |
-| --- | --- | --- |
-| `wpe-drm/WPEViewDRM.cpp` and other WPEPlatform DRM backend files | BSD-2-Clause | Mirror of upstream WPE WebKit file |
-| `wpe-drm/GStreamerHolePunchQuirkRockchip.{cpp,h}` | LGPL-2.0-or-later | Original quirk, using WebCore file header/license |
-| `assets/wpe-runtime/lib/librga.so.2` and minimal IM2D ABI declarations | Apache-2.0 | Rockchip RGA runtime and header-compatible ABI declarations |
-| `wpe-drm/webkit-patches/*` | LGPL-2.0-or-later / BSD-2-Clause (per upstream file) | Replayed production series |
-| Optional `gpu/mali/lib/libmali.so.1` | ARM Mali Driver EULA | Pinned userspace binary only; not kernel modules |
-| `chromium/driver-patches/*.patch` | GPL-2.0; Linux-syscall-note only where declared upstream | Per-file source candidates; not runtime code |
-| Original project code (`src/`, `jsapi/`, `scripts/`, `tools/`, etc.) | MIT | See root `LICENSE`; excludes third-party material |
+The source-only cached DMA-heap experiment in
+`chromium/kernel-experiments/dma-heap/` follows the matching kernel system heap
+and allocation UAPI. Its Google, Linaro and TI notices are retained, including
+verbatim upstream notice blocks. New code is GPL-2.0-only, not project MIT;
+no syscall exception is asserted. It is excluded from the normal runtime and
+provides no general KO, driver or browser release approval. Its README records
+the fixed base, compile prerequisites and limited native qualification.
 
-Bundled third-party libraries, fonts and other assets retain their own
-licenses; this table is not a blanket project-license grant for runtime binaries.
+| Material | License / Boundary |
+| --- | --- |
+| Chromium/embedder and engine dependencies | BSD and other per-file upstream grants; build-bound notices required |
+| Relocated DMA-BUF, gesture and Mali helpers | Project license; preserve original attribution |
+| Views pinyin decoder and resources | Upstream MIT, PenChat Apache-2.0, Rime Apache-2.0; retained origin caveats above |
+| Optional source-built Linux RGA | Apache-2.0 and retained permissive header notices |
+| MPP / libv4l-utils / libv4l-rkmpp | Original notices above; disputed plugin blocks public delivery |
+| Optional `gpu/mali/lib/libmali.so.1` | ARM Mali Driver EULA; userspace binary only |
+| Mali/kernel patches | GPL-2.0; Linux-syscall-note only where declared upstream |
+| Original project code | AGPL-3.0-only or separate written author authorization; excludes third-party material |
+
+Bundled libraries, fonts and other assets retain their own licenses. This table
+is neither a complete binary bill of materials nor a blanket project-license grant.

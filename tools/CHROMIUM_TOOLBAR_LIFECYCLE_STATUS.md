@@ -83,3 +83,43 @@ match all1092 entries/699 regular files before/after retirement. Archive SHA256:
 `7ad41caad5273f7f5c3a35b2cff59b103083a5d24874e35d52a0e11850cd3b85`.
 The current8095 rollback and new candidate remain expanded. Raw baseline engine,
 AMRs, source, SDK and evidence remain; the20GiB build-disk reserve is preserved.
+
+## Page Loading Line (2026-11-04, 1.0.6)
+
+The page progress view now owns a nonopaque compositor layer, so the embedded
+WebView cannot paint over it. It uses the existing Chrome blue, a transparent
+track, square edges and a shared 3px height. Actual toolbar layout anchors it at
+y44 in landscape, y80 in portrait, or y0 with the toolbar hidden. Content geometry
+does not reserve another3px; completion therefore leaves no gap. It never accepts
+pointer/touch events. Start resets progress; completion, stop/cancel and WebContents
+replacement hide it. Late callbacks while not loading cannot show it again.
+
+`test_page_progress.py` executes actual initialization, style, layout, reset and
+load callbacks under ASan/UBSan. It covers24 layout combinations, finite-value
+handling, repeated loads, cancel, recovery and shutdown, with executable negative
+controls for missing layers, misplaced geometry and post-stop resurrection.
+Neighboring toolbar, permission, address-edit, renderer-publication, theme and
+launcher tests pass, as do19 production-embedder tests and standalone source
+policy (2,337 files). This follow-up uses focused regression, not a new full
+`npm test` claim. Views/layers/Content are mocked in these host tests.
+
+- Build engine: `c228eb0c03515b4de583136dde28961335ab4d97546156983fc162cea8386920`.
+- Runtime: `/srv/wpe-build/chromium-pen/runtimes/pen-m150-c228eb0c0351-ae37b573ea6b3337`.
+- AMR: `/srv/wpe-build/chromium-pen/packages/page-progress-ordinary-1.0.6-20261104/miniapp-e9yvghwm/8001779591038450.1_0_6.amr`.
+- AMR SHA256: `eb77effc9768bc26cbde3e18c1658e0be0eb4d1999963d67f8ea06371ac34bae`.
+
+ARM64 compilation, production dependency/patch replay, source-bound notices,
+ABI/closure and content-bound packaging gates pass. One assembly attempt correctly
+refused while the notice audit held the shared lock; it was retried only after
+that audit exited. No gate was relaxed. Both pens receive a data-preserving update.
+Y02 passes actual GPU presentation, address touch, keyboard cancel and Home exit
+in its saved native936x280/touch270 mode. Y07 remains blocked before the launch tap
+by the existing obscured launcher; installation passes, startup remains pending.
+Ordinary-package trials do not certify captured progress pixels or its optical
+appearance. No retained-capture gate was bypassed to obtain a screenshot.
+
+Receipts: `/srv/wpe-build/chromium-pen/page-progress-1.0.6-{y02,y07}/result.json`.
+Read-only cleanup/hash census: `/srv/wpe-build/chromium-pen/page-progress-1.0.6-health.json`.
+Both have the packaged engine hash, unchanged boot/MiniApp/taint, no named owned
+processes and disabled plane75 at test end. Source/build logs share the
+`/srv/wpe-build/chromium-pen/logs/page-progress-1.0.6-` prefix. Orange is untouched.
