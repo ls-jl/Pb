@@ -66,3 +66,45 @@ The retained old-ID preview was rejected by current launch admission before
 device access; its original SHA256 remained unchanged. Evidence is private under
 `/srv/chromium-build/chromium-pen/acceptance/app-id-20261122/`. No full release
 suite or hardware regression was performed for this source identity change.
+
+## Rebuilt Preview And Side-By-Side Installation
+
+The later explicit build/install request on 2026-11-22 is a separate batch from
+the source-only checkpoint above. Source commit `cb46ce0` rebuilt the affected
+production engine objects (13 incremental Ninja targets including the link),
+the ARM64 JSAPI, native supervisor and installer. Unchanged platform/media inputs
+were reused only after matching current-source fingerprints. Fresh engine
+notices cover 280 components/288 files and bind the new build; old manifests
+were not edited to impersonate a rebuild. Six sealed historical package stages
+lost only AMR-identical expanded payload copies, freeing 3700719616 bytes before
+the guarded build; archives, source, notices and test evidence were retained.
+
+- New app/version: `8001237796221269` / `1.0.8`, ordinary invited preview.
+- Engine, unstripped: `194553564471cecaa12b80a1b1e54edd04f1fcc0e98b36e365dc676908799801`.
+- Engine, packaged: `5b0688bc1e67a4043181fd9f6437b960822c0c5c01339e756fe09659cad9f64c`.
+- JSAPI, before the measured framework loader rewrite:
+  `17e92b1808404e9ca61846fcf484f6d8ba3c9109da1620189efb53756d0b9d68`.
+- AMR: 125790117 bytes; SHA256
+  `c3dc96bd7287141e455a7e12e212ce09bba0656ba95d77fb88c4a472b9b31fbb`.
+
+Fresh engine/source, notice, ABI, static dependency, runtime and standalone AMR
+launch checks passed before installation. Y02 and Orange were verified AArch64
+with the new namespace unregistered and absent in all known install roots.
+The official installer created a separate new application on each. Installed
+manifest, source contract, index, every runtime file and the measured JSAPI
+SONAME/RUNPATH rewrite were verified against the qualified archive. Full file
+hash inventories of each retired application including its data matched before
+and after. Old apps were not updated/uninstalled, and no data migration ran.
+
+Y02's first post-install verification exceeded its legacy ADB command limit.
+The successful install was not repeated: short read-only checksum batches
+reconciled the recorded slot and finished verification. The first failed
+verification record is retained separately. Both final installation receipts
+pass, and only the new actors' temporary AMRs/directories were removed.
+
+No browser launch, touch injection or explicit display wake was performed. No
+functional/GPU/media test or full release suite ran, and Y07/phones were not
+operated. This remains the approved
+development no-sandbox invited preview, not public acceptance. No server upload,
+release publication, main merge or push occurred. Private build/install evidence
+is under `/srv/chromium-build/chromium-pen/prereleases/1.0.8-new-appid-20261122/`.
