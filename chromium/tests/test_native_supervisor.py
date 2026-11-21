@@ -656,7 +656,7 @@ else:
     assert len(restarts)==3 and len({row['parent'] for row in restarts})==1
     assert not list(root.glob('ipc-*')),'73/75/74 left private audio IPC directories'
     package_root = root / 'pkg'
-    isolated_var = package_root / '8001779591038450/data/browser/chromium'
+    isolated_var = package_root / '8001237796221269/data/browser/chromium'
     isolated_var.mkdir(parents=True, mode=0o700)
     (isolated_var/'browser-session').write_text(session)
     (isolated_var/'browser-session').chmod(0o600)

@@ -8,7 +8,7 @@
 
 namespace pen_update {
 constexpr int kInstallExitCode = 71;
-constexpr char kAppId[] = "8001779591038450";
+constexpr char kAppId[] = "8001237796221269";
 constexpr char kPackageName[] = "verified.amr";
 constexpr char kHelperName[] = "pen-update-install";
 constexpr char kIntentName[] = "intent.json";

@@ -29,7 +29,7 @@ for mode in ('off','on'):
     subprocess.run([sys.executable,str(Path(__file__).parents[1]/'verify_runtime.py'),str(runtime)],check=True,stdin=subprocess.DEVNULL)
     manifests[mode]=json.loads((runtime/'runtime-manifest.json').read_text())
     assert manifests[mode]['mpp_cpu_cacheable']==(mode=='on')
-    assert packages[mode]['appid']=='8001779591038450' and packages[mode]['mpp_cpu_cacheable']==(mode=='on')
+    assert packages[mode]['appid']=='8001237796221269' and packages[mode]['mpp_cpu_cacheable']==(mode=='on')
     assert packages[mode]['gpu_mode']=='off' and packages[mode]['mpp_cpu_output']
     with archive.open('rb') as stream:assert hashlib.file_digest(stream,'sha256').hexdigest()==packages[mode]['archive_sha256']
     assert packages[mode]['test_url']=='http://192.168.100.110:49153/media-seat.html?mode=local&color=1'

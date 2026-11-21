@@ -1,5 +1,9 @@
 # Chromium Production Rollout
 
+Identity note (2026-11-22): current app ID is `8001237796221269`. Old IDs in the
+versioned evidence below are historical, not current deployment targets; see the
+[identity change](../tools/CHROMIUM_APP_ID_CHANGE.md). Do not relabel old artifacts.
+
 Host-path note (2026-11-04): the records below retain their original paths and
 claims. Current builds use `/srv/chromium-build`; see the
 [directory migration index](../tools/CHROMIUM_DIRECTORY_SEPARATION_STATUS.md).

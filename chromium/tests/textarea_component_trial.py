@@ -18,7 +18,7 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--framework-probe', action='store_true', help='Observe verified native window/IME state; not production arbitration')
     args = parser.parse_args()
-    app = '8001779591038450'
+    app = '8001237796221269'
     receipt = json.loads((args.archive.parent / 'package-receipt.json').read_text())
     assert receipt['kind'] == 'isolated_textarea_probe' and receipt['mode'] == 'textarea'
     assert hashlib.sha256(args.archive.read_bytes()).hexdigest() == receipt['archive_sha256']

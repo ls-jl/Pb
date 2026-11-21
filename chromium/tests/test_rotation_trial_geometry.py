@@ -719,7 +719,7 @@ class GeometryTest(unittest.TestCase):
             for index,extra in enumerate(([],['--media-actions'],['--ime-actions'],['--menu-performance-actions'])):
                 query='?ime=1' if '--ime-actions' in extra else '?performance=1' if '--menu-performance-actions' in extra else ''
                 url='http://127.0.0.1:49153/rotation-seat.html'+query
-                receipt={'appid':'8001779591038450','archive_sha256':hashlib.sha256(archive.read_bytes()).hexdigest(),
+                receipt={'appid':'8001237796221269','archive_sha256':hashlib.sha256(archive.read_bytes()).hexdigest(),
                     'gpu_mode':'off','touch_trial':True,'diagnostics':True,'diagnostic_capture':True,
                     'test_url':url,'keyboard_backend':'global','mpp_backend':'direct','mpp_cpu_output':True,
                     'mpp_cpu_cacheable':True,'distribution_variant':'cpu-clean'}
@@ -925,7 +925,7 @@ int main(int argc,char **argv) { enabled=1;return injector_main(argc,argv); }
 
     def test_registered_id_without_package_files_refuses_before_any_device_write(self):
         from test_ordinary_package_trial import write_preflight_archive
-        app='8001779591038450'
+        app='8001237796221269'
         for registered in (app,int(app),'0'+app,float(app),None):
             with self.subTest(registered=registered),tempfile.TemporaryDirectory() as directory:
                 root=Path(directory);archive=write_preflight_archive(root)

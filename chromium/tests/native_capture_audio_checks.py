@@ -94,7 +94,7 @@ def run_capture_audio_checks(endpoint,shell,inject,work,evidence,capture):
         assert 'RUNNING' in status and owner,status
         executable=shell('readlink /proc/'+owner[1]+'/exe').strip()
         command=shell("tr '\\000' ' ' < /proc/"+owner[1]+'/cmdline')
-        assert executable.endswith('/8001779591038450/a/assets/browser-runtime/pen_browser')
+        assert executable.endswith('/8001237796221269/a/assets/browser-runtime/pen_browser')
         assert '--utility-sub-type=audio.mojom.AudioService' in command and '--alsa-input-device=plughw:0,1' in command
         birth=shell("awk '{print $22}' /proc/"+owner[1]+'/stat').strip()
         assert birth.isdecimal()
@@ -140,7 +140,7 @@ def run_capture_audio_checks(endpoint,shell,inject,work,evidence,capture):
         start(True);sample=live()
         pid=sample['pcm_owner']
         assert shell("awk '{print $22}' /proc/"+pid+'/stat').strip()==sample['pcm_owner_birth']
-        assert shell('readlink /proc/'+pid+'/exe').strip().endswith('/8001779591038450/a/assets/browser-runtime/pen_browser')
+        assert shell('readlink /proc/'+pid+'/exe').strip().endswith('/8001237796221269/a/assets/browser-runtime/pen_browser')
         command=shell("tr '\\000' ' ' < /proc/"+pid+'/cmdline')
         assert '--utility-sub-type=audio.mojom.AudioService' in command and '--alsa-input-device=plughw:0,1' in command
         shell('kill -KILL '+pid)

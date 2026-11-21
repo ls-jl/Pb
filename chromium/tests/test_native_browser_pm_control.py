@@ -677,7 +677,7 @@ class CleanupControlTests(unittest.TestCase):
         self.assertTrue((held/'pm-device-control').exists())
         self.unchanged_records(held)
 
-    def test_cleanup_wrapped_rpc_stays_within_real_8450_path_budget(self):
+    def test_cleanup_wrapped_rpc_stays_within_real_app_id_path_budget(self):
         fixture=GoScriptTests();row,_,_=fixture.row(fixture.runtime,fixture.work,worst=True)
         row.update(operation='b'*32,session='a'*32,mode='deep',pending=False,
             actor_exited=True,supervisor_joined=True,join_code=0)
@@ -693,8 +693,8 @@ class CleanupControlTests(unittest.TestCase):
 
 
 class GoScriptTests(unittest.TestCase):
-    runtime='/userdisk/secondary/miniapp/data/mini_app/pkg/8001779591038450/a/assets/browser-runtime'
-    work='/userdisk/secondary/miniapp/data/mini_app/pkg/8001779591038450/data/browser/chromium'
+    runtime='/userdisk/secondary/miniapp/data/mini_app/pkg/8001237796221269/a/assets/browser-runtime'
+    work='/userdisk/secondary/miniapp/data/mini_app/pkg/8001237796221269/data/browser/chromium'
 
     def row(self,runtime,work, *, worst=False):
         ids=('2147483645','2147483646','2147483647') if worst else ('101','102','103')
@@ -733,7 +733,7 @@ class GoScriptTests(unittest.TestCase):
         control.go(control.Remote(shell),row,raw_ready)
         return commands[0]
 
-    def test_production_go_wrapped_rpc_budget_with_real_8450_paths_and_maximum_ids(self):
+    def test_production_go_wrapped_rpc_budget_with_real_app_id_paths_and_maximum_ids(self):
         row,raw_ready,actor=self.row(self.runtime,self.work,worst=True)
         command=self.generate(row,raw_ready,actor,directory='18446744073709551615:18446744073709551615')
         wrapped=[]

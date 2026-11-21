@@ -38,7 +38,7 @@ def live_media(state):
 def run_active_media_home(shell,work,runtime,current,home,observe,result,clock=time.monotonic,sleep=time.sleep):
     result.update(verified=False,trigger='framework Home application switch',test_agent_signals=0,
         page_stop_or_navigation=False,emergency_stop_needed=False)
-    assert re.fullmatch('[0-9]{16}',home) and home!='8001779591038450'
+    assert re.fullmatch('[0-9]{16}',home) and home!='8001237796221269'
     session=current['session'];assert re.fullmatch('[0-9a-f]{32}',session)
     owner=current['owner'];q=shlex.quote
     payload=''.join(key+'='+value+'\n' for key,value in owner.items())

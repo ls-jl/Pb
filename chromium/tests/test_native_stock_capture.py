@@ -67,7 +67,7 @@ def options(**changes):
 
 
 def package(**changes):
-    return dict(dict(appid='8001779591038450', gpu_mode='auto',
+    return dict(dict(appid='8001237796221269', gpu_mode='auto',
         distribution_variant='gpu-private', touch_trial=True, diagnostics=True,
         diagnostic_capture=True, capture_policy='system-ask',
         diagnostic_timeout_seconds=600,
@@ -144,7 +144,7 @@ class CaptureScopeTests(unittest.TestCase):
 class CapturePackageTests(unittest.TestCase):
     def test_required_identity_policy_and_capability_fields_are_strict(self):
         wrong = {
-            'appid': ('8001779591038449', 8001779591038450, ''),
+            'appid': ('8001779591038449', 8001237796221269, ''),
             'gpu_mode': ('off', 'required', 'AUTO'),
             'distribution_variant': ('cpu-clean', 'gpu-public', ''),
             'capture_policy': ('deny', 'system-ask-v1', True),

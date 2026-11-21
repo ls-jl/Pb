@@ -44,7 +44,7 @@ class FixtureCleanupTests(unittest.TestCase):
                 if text.startswith('mkdir -m 700 /userdisk/pen-rotation-'):return ''
                 if text.startswith('miniapp_cli install '):raise subprocess.TimeoutExpired(command,kwargs['timeout'])
                 if text.startswith('cat ') and ('/capture-endpoint' in text or '/browser.pid' in text):return ''
-                if text in ('miniapp_cli start 8080222437664451 index','miniapp_cli uninstall 8001779591038450'):return '{"ret": 0}'
+                if text in ('miniapp_cli start 8080222437664451 index','miniapp_cli uninstall 8001237796221269'):return '{"ret": 0}'
                 self.fail('Unexpected device operation: '+text)
             fixture=SimpleNamespace(start=lambda:dict(pid='77',birth='88'),close=lambda:(_ for _ in ()).throw(RuntimeError('fixture still alive')))
             argv=['trial','--serial','fixture','--archive',str(archive),'--output',str(root/'out'),
@@ -61,7 +61,7 @@ class FixtureCleanupTests(unittest.TestCase):
             self.assertEqual(progress['outcome'],'failed')
             self.assertTrue(progress['cleanup_pending']);self.assertFalse(progress['restored'])
             self.assertFalse(value['restored']);self.assertEqual(value['loopback_fixture_error'],'fixture still alive')
-            self.assertEqual(commands.count('miniapp_cli uninstall 8001779591038450'),1)
+            self.assertEqual(commands.count('miniapp_cli uninstall 8001237796221269'),1)
             self.assertFalse(any(command.startswith('rm ') for command in commands))
 
 

@@ -46,8 +46,8 @@ def elf(machine=183, elf_type=3):
 def fixture():
     entries = {PREFIX+name: elf() for name in ('pen_browser', 'pen_state', 'browser-supervisor', 'libexec/browser-spawn')}
     entries.update({JSAPI: elf(), 'assets/text.txt': b'CRC fixture payload',
-        APP: raw(dict(schema_version=1, appid='8001779591038450', version='1.2.3')),
-        'manifest.json': raw(dict(appid='8001779591038450', version='1.2.3', props=dict(
+        APP: raw(dict(schema_version=1, appid='8001237796221269', version='1.2.3')),
+        'manifest.json': raw(dict(appid='8001237796221269', version='1.2.3', props=dict(
             browser_engine='chromium', browser_keyboard_renderer='chromium', browser_input_enabled=True,
             browser_diagnostics=False, browser_diagnostic_capture=False, browser_diagnostic_timeout_seconds=0,
             browser_test_url='', browser_gpu_startup_override=''))),
@@ -136,7 +136,7 @@ def run():
             assert fields and int(fields[0]) == expected, (expected, result.stdout, result.stderr)
             if expected == 0:
                 assert fields[1] == sha(archive.read_bytes())
-                assert fields[2:5] == [str(archive.stat().st_size), '8001779591038450', '1.2.3']
+                assert fields[2:5] == [str(archive.stat().st_size), '8001237796221269', '1.2.3']
                 assert int(fields[5]) == len(entries)
             count += 1
 
@@ -170,7 +170,7 @@ def run():
         check([*fixture().items(), ('manifest.json', b'{}')], 5)
         entries = fixture(); entries['nulXpath'] = b'nul'
         check(entries, 4, patch=lambda data: data.replace(b'nulXpath', b'nul\0path'))
-        for value in ['8001779591038449', 8001779591038450]:
+        for value in ['8001779591038449', '8001779591038450', 8001237796221269]:
             entries = fixture(); change(entries, 'manifest.json', lambda v: v.update(appid=value)); check(entries, 9)
         for value in ['1.2.4', 'v1.2.3', '1.2.3.0', '01.2.3', '4294967296.2.3']:
             entries = fixture(); change(entries, 'manifest.json', lambda v: v.update(version=value)); check(entries, 9)

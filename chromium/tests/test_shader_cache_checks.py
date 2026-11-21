@@ -45,7 +45,7 @@ class ShaderCacheChecksTests(unittest.TestCase):
                 from types import SimpleNamespace
                 evidence={'modes':[initial]}
                 clock=iter((0,1,20))
-                namespace=dict(evidence=evidence,home='home',APP='8450',WORK='/owned',q=shlex.quote,
+                namespace=dict(evidence=evidence,home='home',APP='8001237796221269',WORK='/owned',q=shlex.quote,
                     args=SimpleNamespace(output=Path(temporary)),shell=shell,
                     stopped=lambda:fault!='stop-timeout',wait_ready=ready,check=check,
                     time=SimpleNamespace(monotonic=lambda:next(clock),sleep=lambda _:None))
@@ -54,12 +54,12 @@ class ShaderCacheChecksTests(unittest.TestCase):
                     self.assertTrue(evidence['shader_restart']['verified'])
                     self.assertEqual(calls,[('native',.2,'warm-restart')])
                     self.assertEqual(commands,['miniapp_cli start home index','cat /owned/chromium.log',
-                        'miniapp_cli start 8450 index','miniapp_cli start 8450 frame'])
+                        'miniapp_cli start 8001237796221269 index','miniapp_cli start 8001237796221269 frame'])
                 else:
                     with self.assertRaises(AssertionError):exec(code,namespace)
                     self.assertNotIn('verified',evidence['shader_restart'])
                     if fault in ('stop-timeout','shutdown-timeout'):
-                        self.assertFalse(any(command.endswith('8450 frame') for command in commands))
+                        self.assertFalse(any(command.endswith('8001237796221269 frame') for command in commands))
                     if fault=='stale-ready':self.assertFalse(calls)
 
     def restart_fixture(self):

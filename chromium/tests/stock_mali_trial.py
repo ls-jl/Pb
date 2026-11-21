@@ -3,7 +3,7 @@
 
 Only Orange/Y02 are eligible. Never forces admission, replaces a kernel or
 unloads a pre-existing module. Bind/probe-only mode leaves MiniApp untouched;
-explicit browser mode owns the isolated 8450 test app and restores Home. Pending
+explicit browser mode owns the isolated test app and restores Home. Pending
 kernel/child work retains dependencies; an observation timeout is not completion.
 """
 import argparse
@@ -102,7 +102,7 @@ def browser_configuration(archive, fixtures, capture):
     from miniapp_rotation_trial import verify_capture_tool, verify_launch_archive
     receipt = json.loads((archive.parent/'package-receipt.json').read_text())
     verify_launch_archive(archive,receipt)
-    if (sha(archive) != receipt.get('archive_sha256') or receipt.get('appid') != '8001779591038450' or
+    if (sha(archive) != receipt.get('archive_sha256') or receipt.get('appid') != '8001237796221269' or
             receipt.get('gpu_mode') != 'auto' or
             not all(receipt.get(k) is True for k in ('diagnostics', 'diagnostic_capture', 'touch_trial')) or
             receipt.get('diagnostic_timeout_seconds') != 600 or

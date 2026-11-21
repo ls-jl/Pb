@@ -20,7 +20,7 @@ from launch_archive_fixture import seal_launch_fixture, update_launch_fixture, a
 import package_launch
 
 def configuration():
-    receipt={'appid':'8001779591038450','gpu_mode':'off','distribution_variant':'cpu-clean',
+    receipt={'appid':'8001237796221269','gpu_mode':'off','distribution_variant':'cpu-clean',
         'diagnostic_capture':False,'diagnostics':False,'diagnostic_timeout_seconds':0,'touch_trial':True,
         'keyboard_backend':'auto','test_url':'','gpu_startup_override':''}
     props={'browser_engine':'chromium','development_no_sandbox':True,'browser_gpu_mode':'off',
@@ -313,7 +313,7 @@ class OrdinaryTests(unittest.TestCase):
                 if 'IPV6_TABLE_ABSENT' in text:return 'IPV6_TABLE_ABSENT'
                 if text=="awk '{print $22}' /proc/42/stat":return '99'
                 if text.startswith(('mkdir -m 700 /userdisk/pen-ordinary-','rm -rf /userdisk/pen-ordinary-')):return ''
-                if text in ('miniapp_cli start 1234567890 index','miniapp_cli uninstall 8001779591038450'):return '{"ret": 0}'
+                if text in ('miniapp_cli start 1234567890 index','miniapp_cli uninstall 8001237796221269'):return '{"ret": 0}'
                 self.fail('Unexpected device operation: '+text)
             argv=['ordinary_package_trial.py','--serial','fixture','--archive',str(archive),'--output',str(root/'output')]
             with patch.object(sys,'argv',argv),patch('ordinary_package_trial.subprocess.check_output',side_effect=adb),\
@@ -323,7 +323,7 @@ class OrdinaryTests(unittest.TestCase):
             self.assertEqual(result['outcome'],'failed');self.assertFalse(result['restored'])
             self.assertTrue(result['test_app_absent']);self.assertNotIn('install_response_confirmed',result)
             self.assertIn('timed out',result['error'])
-            self.assertEqual(sum(call[-1]=='miniapp_cli uninstall 8001779591038450' for call in calls),1)
+            self.assertEqual(sum(call[-1]=='miniapp_cli uninstall 8001237796221269' for call in calls),1)
 
     def test_both_install_roots_and_ambiguous_home_refuse_before_mutation(self):
         for scenario in ('secondary','primary','ambiguous-home','missing-home','armv7','other-sku'):

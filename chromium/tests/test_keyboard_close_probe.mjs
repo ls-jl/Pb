@@ -19,7 +19,7 @@ function fixture(mode,numeric=false,cursor=false,componentCursor=false) {
     closeTextEdit(uuid) { calls.push(['uuid', uuid]); }
     closeIMApp() { calls.push('app'); }
     currentAppId() { return '8001666679481944'; }
-    getLastAppId() { return '8001779591038450'; }
+    getLastAppId() { return '8001237796221269'; }
   }
   const context = {globalModule:{Global},normalizeKeyboardEvent,config:{props:{probe_tag:'1792032696384111210',probe_close_mode:mode,probe_numeric_layout:numeric,probe_cursor_layout:cursor,probe_component_cursor:componentCursor}},
     console:{warn:line => logs.push(line)},

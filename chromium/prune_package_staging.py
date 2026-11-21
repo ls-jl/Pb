@@ -9,11 +9,15 @@ from pathlib import Path, PurePosixPath
 import re
 import shutil
 import stat
+import sys
 import zipfile
+
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from package_launch import APP_ID, archive_filename, package_metadata
 
 TREES = ('assets/browser-runtime', '.falcon_/assets/browser-runtime')
 NATIVE_TREES = ('libs', '.falcon_/libs')
-ARCHIVE = '8001779591038450.1_0_0.amr'
+ARCHIVE = archive_filename(package_metadata()['version'])
 
 
 def identity(path):
@@ -47,7 +51,7 @@ def prune_package(package, root, apply=False, native_libs=False):
     before = {p: identity(p) for p in (archive, receipt)}
     assert all(stat.S_ISREG(s[2]) for s in before.values()), 'Archive/receipt must be regular files'
     metadata = json.loads(receipt.read_text())
-    assert metadata['kind'] == 'private_miniapp_integration_test' and metadata['appid'] == '8001779591038450'
+    assert metadata['kind'] == 'private_miniapp_integration_test' and metadata['appid'] == APP_ID
     archive_hash = digest(archive)
     assert metadata['archive_sha256'] == archive_hash, 'Sealed archive hash mismatch'
     checked = []

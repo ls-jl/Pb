@@ -12,7 +12,7 @@ from native_host_resources import sample_host
 from native_process_sample import stat_identity
 from remote_shell import checked_shell
 
-PACKAGE = '/userdisk/secondary/miniapp/data/mini_app/pkg/8001779591038450'
+PACKAGE = '/userdisk/secondary/miniapp/data/mini_app/pkg/8001237796221269'
 SERIALS = ('7G12000010905426', 'MEB0400008900794')
 
 

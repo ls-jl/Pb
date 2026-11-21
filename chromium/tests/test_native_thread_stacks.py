@@ -133,7 +133,7 @@ class NativeStacksTests(unittest.TestCase):
             subprocess.run([*common,str(project/'tools/diagnostics/pen_thread_stacks.c'),'-o',str(probe)],check=True)
             for args in ([],['1','99','/wrong','160','50','4096','12288'],
                 [str(os.getpid()),'99','/wrong','160','50','4096','12288'],
-                *[[str(os.getpid()),'99','/userdisk/secondary/miniapp/data/mini_app/pkg/8001779591038450/a/assets/browser-runtime/pen_browser',
+                *[[str(os.getpid()),'99','/userdisk/secondary/miniapp/data/mini_app/pkg/8001237796221269/a/assets/browser-runtime/pen_browser',
                     '160','50','4096','12288',*bounds] for bounds in (['8192','16384'],['16384','16384'],['16384','999999999'])]):
                 result=subprocess.run([str(probe),*args],text=True,capture_output=True,timeout=3)
                 self.assertEqual(result.returncode,2);self.assertEqual(result.stdout,'')

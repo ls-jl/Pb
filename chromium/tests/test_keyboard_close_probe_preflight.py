@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory() as temporary:
     root = Path(temporary)
     archive = root/'test.amr';archive.write_bytes(b'preflight only')
     (root/'package-receipt.json').write_text(json.dumps({'kind':'isolated_keyboard_close_probe',
-        'appid':'8001779591038450','mode':'uuid','tag':'123',
+        'appid':'8001237796221269','mode':'uuid','tag':'123',
         'archive_sha256':hashlib.sha256(archive.read_bytes()).hexdigest()}))
     adb = root/'adb'
     adb.write_text('''#!/usr/bin/python3

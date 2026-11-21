@@ -22,7 +22,7 @@ class StagingCleanup(unittest.TestCase):
         with zipfile.ZipFile(archive,'w') as z:
             for n,b in files.items():z.writestr('assets/browser-runtime/'+n,b)
             if native:z.writestr('libs/libjsapi_browser_12345.so',b'owned native fixture')
-        metadata=dict(kind='private_miniapp_integration_test',appid='8001779591038450',
+        metadata=dict(kind='private_miniapp_integration_test',appid='8001237796221269',
             archive_sha256=hashlib.sha256(archive.read_bytes()).hexdigest())
         if native:metadata['jsapi_sha256']=hashlib.sha256(b'owned native fixture').hexdigest()
         (package/'package-receipt.json').write_text(json.dumps(metadata))
@@ -91,7 +91,7 @@ class StagingCleanup(unittest.TestCase):
                 if fault!='missing-native':self.assertTrue(all((p/n).is_dir() for n in prune.NATIVE_TREES))
 
     def test_links_special_inventory_foreign_app_and_bad_archive_are_refused(self):
-        for mode in ('file-link','parent-link','extra','appid','hash','duplicate','outside'):
+        for mode in ('file-link','parent-link','extra','appid','retired-appid','hash','duplicate','outside'):
             with self.subTest(mode=mode),tempfile.TemporaryDirectory() as d:
                 root=Path(d);p=self.fixture(root);first=p/prune.TREES[0]
                 if mode=='file-link':
@@ -100,8 +100,10 @@ class StagingCleanup(unittest.TestCase):
                     import shutil
                     shutil.rmtree(p/'.falcon_');(p/'.falcon_').symlink_to(first,target_is_directory=True)
                 elif mode=='extra':(first/'unexpected').write_text('keep')
-                elif mode=='appid':
-                    meta=json.loads((p/'package-receipt.json').read_text());meta['appid']='8449';(p/'package-receipt.json').write_text(json.dumps(meta))
+                elif mode in ('appid','retired-appid'):
+                    meta=json.loads((p/'package-receipt.json').read_text())
+                    meta['appid']='8001779591038450' if mode=='retired-appid' else '8449'
+                    (p/'package-receipt.json').write_text(json.dumps(meta))
                 elif mode=='hash':(p/prune.ARCHIVE).write_bytes(b'changed')
                 elif mode=='duplicate':
                     import warnings

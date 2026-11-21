@@ -14,7 +14,7 @@ class HostResourceTests(unittest.TestCase):
         return f'{at:x}-{at+4096:x} r-xp 00000000 b3:0c {inode} {path}\nSize: 4 kB\nRss: 20 kB\nPss: {pss} kB\nPrivate_Clean: 2 kB\nPrivate_Dirty: 1 kB\nSwapPss: 0 kB\n'
 
     def test_identity_not_path_counts_deleted_versions_and_filters_foreign_maps(self):
-        package='/owned/8450';path=package+'/a/libs/libjsapi_browser_12345_7.so'
+        package='/owned/8001237796221269';path=package+'/a/libs/libjsapi_browser_12345_7.so'
         raw=self.segment(5,path+' (deleted)')+self.segment(5,path+' (deleted)',at=9000)
         raw+=self.segment(6,path)+self.segment(7,'/foreign/libs/libjsapi_browser_12345_7.so')
         result=parse_smaps(raw,package)
@@ -25,10 +25,10 @@ class HostResourceTests(unittest.TestCase):
         with self.assertRaises(AssertionError):parse_smaps(raw.replace('SwapPss: 0 kB\n',''),package)
 
     def test_residency_partitions_the_actual_parser_without_retaining_private_paths(self):
-        package='/owned/8450'
+        package='/owned/8001237796221269'
         paths=('', '[heap]', '[stack:123]', '[anon:private-note]', '/memfd:secret (deleted)',
             '/dev/ashmem/private-name', '/dev/dri/card0', '/usr/lib/libsecret.so',
-            '/owned/8450/a/libs/libjsapi_browser_123.so (deleted)', '/owned/8450/data/private',
+            '/owned/8001237796221269/a/libs/libjsapi_browser_123.so (deleted)', '/owned/8001237796221269/data/private',
             '/userdisk/secondary/miniapp/data/mini_app/pkg/other/private',
             '/private/directory/secret-name', '[vdso]')
         raw=''.join(self.segment(0 if not path or path.startswith('[') else index+1,
@@ -95,7 +95,7 @@ class HostResourceTests(unittest.TestCase):
         self.assertEqual(calls,[])
 
     def test_same_install_growth_fails_without_claiming_anonymous_memory_is_freed(self):
-        sample=parse_smaps(self.segment(1,'/owned/8450/a/libs/libjsapi_browser_123.so'),'/owned/8450')
+        sample=parse_smaps(self.segment(1,'/owned/8001237796221269/a/libs/libjsapi_browser_123.so'),'/owned/8001237796221269')
         sample['fd_count']=123
         rows=[copy.deepcopy(sample) for _ in range(13)]
         self.assertEqual(summarize_host_samples(rows)['post_home_bridge_objects'],1)
@@ -109,20 +109,20 @@ class HostResourceTests(unittest.TestCase):
             if command.endswith('/stat'):
                 calls+=1;fields=['S']+['0']*20;fields[19]='99' if calls==1 else '100'
                 return '123 (host name) '+' '.join(fields)
-            if command.endswith('/smaps'):return self.segment(1,'/owned/8450/a/libs/libjsapi_browser_123.so')
+            if command.endswith('/smaps'):return self.segment(1,'/owned/8001237796221269/a/libs/libjsapi_browser_123.so')
             return '0\n1\n2\nFD_LIST_STATUS:0'
         with self.assertRaisesRegex(AssertionError,'Host exited, paused or changed identity'):
-            sample_host(shell,'123','99','/owned/8450')
+            sample_host(shell,'123','99','/owned/8001237796221269')
 
     def test_actual_sampler_counts_only_complete_successful_fd_enumeration(self):
         def run(listing):
             def shell(command):
                 if command.endswith('/stat'):
                     fields=['S']+['0']*20;fields[19]='99';return '123 (miniapp) '+' '.join(fields)
-                if command.endswith('/smaps'):return self.segment(1,'/owned/8450/a/libs/libjsapi_browser_123.so')
+                if command.endswith('/smaps'):return self.segment(1,'/owned/8001237796221269/a/libs/libjsapi_browser_123.so')
                 self.assertIn('FD_LIST_STATUS',command)
                 return listing
-            return sample_host(shell,'123','99','/owned/8450')
+            return sample_host(shell,'123','99','/owned/8001237796221269')
         self.assertEqual(run('0\n1\n2\nFD_LIST_STATUS:0')['fd_count'],3)
         for listing in ('', '0', 'FD_LIST_STATUS:0', 'ls: Permission denied\nFD_LIST_STATUS:1',
                         '0\n1\nFD_LIST_STATUS:1', '0\n0\nFD_LIST_STATUS:0', 'garbled\nFD_LIST_STATUS:0'):
@@ -134,7 +134,7 @@ class HostResourceTests(unittest.TestCase):
             def shell(command):
                 if command.endswith('/stat'):
                     fields=['S']+['0']*20;fields[19]='99';return '123 (miniapp) '+' '.join(fields)
-                if command.endswith('/smaps'):return self.segment(1,'/owned/8450/a/libs/libjsapi_browser_123.so')
+                if command.endswith('/smaps'):return self.segment(1,'/owned/8001237796221269/a/libs/libjsapi_browser_123.so')
                 return subprocess.check_output(['/bin/sh','-c',command],text=True,
                     env=dict(os.environ,PATH=directory),timeout=5)
             for code in (0,1):
@@ -142,9 +142,9 @@ class HostResourceTests(unittest.TestCase):
                 executable.chmod(0o755)
                 if code:
                     with self.assertRaisesRegex(AssertionError,'Unreadable FD directory'):
-                        sample_host(shell,'123','99','/owned/8450')
+                        sample_host(shell,'123','99','/owned/8001237796221269')
                 else:
-                    self.assertEqual(sample_host(shell,'123','99','/owned/8450')['fd_count'],2)
+                    self.assertEqual(sample_host(shell,'123','99','/owned/8001237796221269')['fd_count'],2)
 
 
 if __name__=='__main__':unittest.main()

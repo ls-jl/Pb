@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tiny diagnostic-only 8450 AMR, with no browser/runtime/JSAPI replacement."""
+"""Tiny current-app diagnostic AMR, with no browser/runtime/JSAPI replacement."""
 import argparse
 import hashlib
 import json
@@ -11,7 +11,7 @@ import time
 import zipfile
 
 PROJECT = Path(__file__).resolve().parents[2]
-APP = '8001779591038450'
+APP = '8001237796221269'
 parser = argparse.ArgumentParser()
 parser.add_argument('--mode', choices=('uuid','quoted','app','observe','textarea'), required=True)
 parser.add_argument('--numeric-layout',action='store_true',help='Observe Number layout only; never invoke remote close APIs')

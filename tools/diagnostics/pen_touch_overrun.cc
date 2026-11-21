@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
-// Explicit app8450 diagnostic: idle coordinates only, never grab/unbind input.
+// Explicit current-app diagnostic: idle coordinates only, never grab/unbind input.
 #define _GNU_SOURCE 1
 #include "../../chromium/shared/pen-process-stamp.h"
 #include <linux/input.h>
@@ -85,7 +85,7 @@ static bool private_value(const char* path,const std::string& expected)
 }
 static bool owned_process(uint32_t pid,uint64_t birth,const char* executable,const char* session)
 {
-    const std::string runtime="/userdisk/secondary/miniapp/data/mini_app/pkg/8001779591038450/a/assets/browser-runtime/weston";
+    const std::string runtime="/userdisk/secondary/miniapp/data/mini_app/pkg/8001237796221269/a/assets/browser-runtime/weston";
     pen::ProcessStamp stamp;char target[4096];std::string proc="/proc/"+std::to_string(pid);
     ssize_t size=readlink((proc+"/exe").c_str(),target,sizeof(target));
     if(runtime!=executable || !pen::ReadProcessStamp(pid,stamp) || stamp.birth!=birth ||
@@ -115,7 +115,7 @@ static bool packet(int fd,const struct input_event* events,size_t count)
 int main(int argc,char** argv)
 {
     uint64_t pid=0,birth=0,last_up=0;
-    const std::string work="/userdisk/secondary/miniapp/data/mini_app/pkg/8001779591038450/data/browser/chromium/";
+    const std::string work="/userdisk/secondary/miniapp/data/mini_app/pkg/8001237796221269/data/browser/chromium/";
     if(argc!=9 || std::string(argv[1])!="/dev/input/by-path/hyn_ts" ||
         !pen::StampNumber(argv[2],pid) || pid<=1 || pid>2147483647 ||
         !pen::StampNumber(argv[3],birth) || !birth || !pen::StampNumber(argv[8],last_up) || !last_up || strlen(argv[6])!=32 ||

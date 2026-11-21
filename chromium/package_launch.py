@@ -9,7 +9,7 @@ import zipfile
 from package_inputs import read, relative, source_inputs, source_names, verify_builds
 
 PROJECT = Path(__file__).resolve().parents[1]
-APP_ID = '8001779591038450'
+APP_ID = '8001237796221269'
 VERSION = 'chromium-standalone-v3'
 APP_PATH = 'assets/browser-app.json'
 UPLOAD_PATH = 'assets/browser-log-upload.json'

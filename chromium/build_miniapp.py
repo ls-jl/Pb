@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the isolated, private 8450 integration AMR; never replace WPE outputs."""
+"""Build the isolated Chromium integration AMR; never replace foreign apps."""
 import argparse
 import hashlib
 import json
@@ -46,7 +46,7 @@ from package_launch import (CONTRACT_PATH, JSAPI_RECEIPT_PATH, current_source_in
     package_assets, read_upload_token, archive_filename, reject_credentials)
 from package_inputs import verify_builds
 launch_source_inputs = current_source_inputs()
-APP_ID = '8001779591038450'
+APP_ID = '8001237796221269'
 parser = argparse.ArgumentParser()
 parser.add_argument('--runtime', required=True, type=Path)
 parser.add_argument('--jsapi', default=SDKConfig().root / 'stage/jsapi/libjsapi_browser.so', type=Path)
@@ -66,7 +66,7 @@ parser.add_argument('--webgl-sync-timing', action='store_true', help='Bounded GP
 parser.add_argument('--webgl-sync-experiment', choices=('baseline','driver-default','candidate'), default='',
                     help='Bounded GPU diagnostics; driver-default requires the fixed g29 cohort, candidate remains reserved')
 parser.add_argument('--diagnostic-data-tag', default='', help='Bounded diagnostics only: lab-* tag selects isolated app-owned test data')
-parser.add_argument('--diagnostic-gpu', action='store_true', help='Explicit separately bound GPU fault-cohort AMR; fresh8450 tests only')
+parser.add_argument('--diagnostic-gpu', action='store_true', help='Explicit separately bound GPU fault-cohort AMR; fresh current-app tests only')
 parser.add_argument('--diagnostic-timeout-seconds', type=int, help='0 disables the deadline; otherwise 15..3600, diagnostics/capture only')
 parser.add_argument('--mali-experiment',action='store_true',help='Explicit fixed g29 diagnostic package; never ordinary')
 parser.add_argument('--test-url', default='', help='Temporary LAN fixture; no diagnostic HTML is packaged')

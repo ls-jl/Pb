@@ -15,6 +15,7 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'chromium'))
 from mali_inputs import collect_mali_inputs
+from package_launch import archive_filename, package_metadata
 
 PREFIX = 'assets/browser-runtime/'
 MANIFEST = PREFIX + 'runtime-manifest.json'
@@ -339,7 +340,7 @@ def inspect_archive(path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('archive', nargs='?', default='8001779591038449.1_0_0.amr', type=Path)
+    parser.add_argument('archive', nargs='?', default=archive_filename(package_metadata()['version']), type=Path)
     parser.add_argument('--json', action='store_true')
     args = parser.parse_args()
     try:

@@ -4,7 +4,7 @@ from native_settings_checks import audit_settings
 
 class SettingsAuditTest(unittest.TestCase):
     def test_last_data_boundary_and_private_seed(self):
-        work='/userdisk/secondary/miniapp/data/mini_app/pkg/8001779591038450/data/browser/chromium'
+        work='/userdisk/secondary/miniapp/data/mini_app/pkg/8001237796221269/data/browser/chromium'
         commands=[]
         def shell(command):
             commands.append(command)
@@ -16,7 +16,7 @@ class SettingsAuditTest(unittest.TestCase):
             self.fail(command)
         self.assertTrue(audit_settings(work,shell)['gpu_stale_mirror_seeded'])
         writer=next(command for command in commands if '/pen_state' in command)
-        self.assertIn('/pkg/8001779591038450/a/assets/browser-runtime/pen_state',writer)
+        self.assertIn('/pkg/8001237796221269/a/assets/browser-runtime/pen_state',writer)
         self.assertIn('LD_LIBRARY_PATH=',writer)
         self.assertNotIn('/miniapp/a/',writer)
 

@@ -154,7 +154,7 @@ def main():
     if args.profile_actions:
         from native_y07_profile_keyboard import validate_reference
         validate_reference(args.profile_language_reference)
-    app = '8001779591038450'
+    app = '8001237796221269'
     pkg = '/userdisk/secondary/miniapp/data/mini_app/pkg/' + app
     work, runtime = pkg + '/data/browser/chromium', pkg + '/a/assets/browser-runtime'
     receipt = json.loads((args.archive.parent / 'package-receipt.json').read_text())

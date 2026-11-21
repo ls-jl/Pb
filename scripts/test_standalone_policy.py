@@ -9,7 +9,7 @@ import unittest
 
 
 GATE = Path(__file__).with_name('check_standalone.py').resolve()
-APP_ID = '8001779591038450'
+APP_ID = '8001237796221269'
 
 
 class StandalonePolicyTests(unittest.TestCase):

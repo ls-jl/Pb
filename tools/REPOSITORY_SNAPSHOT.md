@@ -1,5 +1,8 @@
 # Independent Chromium Repository Snapshot
 
+Current identity note (2026-11-22): the app now uses `8001237796221269`; this
+dated export record retains its old identity. See [identity change](CHROMIUM_APP_ID_CHANGE.md).
+
 ## Scope
 
 Created on 2026-10-31 for the private `ls-jl/Chromium_YDP` repository, with a

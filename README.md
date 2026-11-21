@@ -103,9 +103,11 @@ npm run build -- --runtime /absolute/path/to/assembled-runtime \
 ```
 
 组装和打包仍强制校验真实二进制、ABI、依赖及输入指纹；`npm test` 是源码
-回归，不代表已构建或通过设备验收。测试 appId 为 `8001779591038450`，
+回归，不代表已构建或通过设备验收。当前 appId 为 `8001237796221269`，
 不要覆盖旧 WPE appId `8001779591038449`。GPU 组装需显式提供合格输入，
 不会因为仓库私有就绕过驱动、源码绑定或发布门禁。
+旧 Chromium appId 已退役；新 ID 是独立应用，不会自动迁移旧数据。旧安装包和
+历史验收记录不能冒充新 ID 产物，详见 [appId 变更说明](tools/CHROMIUM_APP_ID_CHANGE.md)。
 普通包没有会话时长限制，默认不开远程调试或诊断抓帧；父进程死亡、Home
 和正常退出清理仍有效。显式诊断默认 600 秒，故障注入和实验包仍保留专门时限。
 GPU 组装必须显式传入 `--gpu-stage /absolute/path/to/qualified-gpu-stage`；

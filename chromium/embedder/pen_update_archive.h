@@ -14,7 +14,7 @@
 #include "pen_update_model.h"
 
 namespace pen::update {
-inline constexpr char kUpdateAppId[] = "8001779591038450";
+inline constexpr char kUpdateAppId[] = "8001237796221269";
 enum class ArchiveError {
   kNone, kCancelled, kFile, kZip, kPath, kDuplicate, kLimit,
   kCrc, kMetadata, kAppIdentity, kStartup, kRuntime, kBinding

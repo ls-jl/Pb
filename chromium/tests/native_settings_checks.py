@@ -80,7 +80,7 @@ def audit_settings(work,shell,legacy=False):
     expected=['default_font_size|20','language|en-US','page_zoom|'+('0.90000000000000002' if legacy else '0.9'),'site_profile|mobile','toolbar_auto_hide|0','ui_theme|dark']
     assert rows==expected,rows
     if not legacy:
-        # Only the fresh suite-owned 8450 DB, after all children exit. Model the
+        # Only the fresh suite-owned DB, after all children exit. Model the
         # exact WPE serialization without editing the user's source database.
         query="UPDATE profile_settings SET value='0.90000000000000002' WHERE profile_id=1 AND key='page_zoom'; INSERT OR REPLACE INTO meta(key,value) VALUES('gpu_acceleration','0');"
         result=shell('sqlite3 '+database+' '+shlex.quote(query)+'; echo SEED_STATUS:$?')

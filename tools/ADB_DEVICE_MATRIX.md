@@ -1,5 +1,14 @@
 # ADB Device Matrix
 
+## Current Application Identity (2026-11-22)
+
+New source builds target `8001237796221269`. The former Chromium ID
+`8001779591038450` is retired and must not be installed over, uninstalled or
+used as a data fallback. Historical device receipts below keep their original
+IDs and hashes; they do not qualify new-ID binaries. See the
+[identity change](CHROMIUM_APP_ID_CHANGE.md). This source batch does not install
+or test devices. Hardware serials and calibration records are unchanged.
+
 ## Active Poki Goal Scope (2026-11-07)
 
 The latest explicit user instruction overrides the historical all-online-device

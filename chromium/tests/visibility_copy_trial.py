@@ -132,7 +132,7 @@ def main():
     assert tuple(s[k] for k in ('width','height','direction','tp_direction'))==(568,1210,180,180)
     assert not shell('pidof pen_browser weston browser-supervisor wpe-drm-minimal WPEWebProcess WPENetworkProcess || true')
     for root in ('/userdisk/secondary','/userdisk','/userdata'):
-        assert shell('test ! -e '+q(root+'/miniapp/data/mini_app/pkg/8001779591038450')+' && echo absent')=='absent'
+        assert shell('test ! -e '+q(root+'/miniapp/data/mini_app/pkg/8001237796221269')+' && echo absent')=='absent'
     assert '--kill-after' in shell('/bin/timeout --help')
     miniapp=shell('pidof miniapp');assert miniapp.isdecimal();identity=stat_identity(read('/proc/'+miniapp+'/stat'))
     taint=read('/proc/sys/kernel/tainted');crash=read('/tmp/app_crash_count');kernel=read('/proc/version')

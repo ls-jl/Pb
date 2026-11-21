@@ -43,7 +43,7 @@ def validate_package(receipt, args):
     """Match package intent only; main must independently verify real payloads."""
     capture_scope(args)
     assert isinstance(receipt, dict), 'System AV requires package metadata'
-    assert receipt.get('appid') == '8001779591038450' and receipt.get('gpu_mode') == 'auto', \
+    assert receipt.get('appid') == '8001237796221269' and receipt.get('gpu_mode') == 'auto', \
         'System AV requires the exact normal-GPU test app'
     assert receipt.get('distribution_variant') == 'gpu-private', 'GPU-private package required'
     assert all(receipt.get(name) is True for name in ('touch_trial', 'diagnostics', 'diagnostic_capture')), \

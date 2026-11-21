@@ -88,10 +88,10 @@ int main(void)
     assert(process_title(gpu,sizeof(gpu),"/owned/pen_browser",true));
     assert(!process_title(wrong_role,sizeof(wrong_role),"/owned/pen_browser",true));
     assert(!process_title(duplicate_gpu,sizeof(duplicate_gpu),"/owned/pen_browser",true));
-    assert(owned_executable("/userdisk/secondary/miniapp/data/mini_app/pkg/8001779591038450/a/assets/browser-runtime/pen_browser"));
-    assert(owned_executable("/userdisk/secondary/miniapp/data/mini_app/pkg/8001779591038450/b/assets/browser-runtime/pen_browser"));
+    assert(owned_executable("/userdisk/secondary/miniapp/data/mini_app/pkg/8001237796221269/a/assets/browser-runtime/pen_browser"));
+    assert(owned_executable("/userdisk/secondary/miniapp/data/mini_app/pkg/8001237796221269/b/assets/browser-runtime/pen_browser"));
     assert(!owned_executable("/userdisk/secondary/miniapp/data/mini_app/pkg/8001779591038449/a/assets/browser-runtime/pen_browser"));
-    assert(!owned_executable("/userdisk/secondary/miniapp/data/mini_app/pkg/8001779591038450/a/assets/browser-runtime/../pen_browser"));
+    assert(!owned_executable("/userdisk/secondary/miniapp/data/mini_app/pkg/8001237796221269/a/assets/browser-runtime/../pen_browser"));
     interrupt_handler(0);assert(interrupted);interrupted=0;
     int ready[2],control[2];assert(!pipe(ready) && !pipe(control));pid_t parent=getpid(),child=fork();assert(child>=0);
     if(!child){

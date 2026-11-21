@@ -17,7 +17,7 @@ from native_ime_limit_checks import scene_gate_ready
 from native_app_registry import fresh_test_home
 from remote_shell import checked_shell
 
-APP='8001779591038450'
+APP='8001237796221269'
 PKG='/userdisk/secondary/miniapp/data/mini_app/pkg/'+APP
 WORK=PKG+'/data/browser/chromium'
 RUNTIME=PKG+'/a/assets/browser-runtime'

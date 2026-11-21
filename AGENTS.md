@@ -74,7 +74,8 @@ before device mutation. Never bypass that gate or add a marker to an old AMR;
 historical inspection is separate from current-source launch acceptance.
 
 Use `tools/ADB_DEVICE_MATRIX.md` and explicit `adb -s`; verify AArch64 before
-installing. Test appId `8001779591038450` must not overwrite WPE `8001779591038449`.
+installing. AppId `8001237796221269` must not overwrite retired Chromium ID
+`8001779591038450`, WPE `8001779591038449`, or any other occupied application.
 Preserve user data and unrelated changes. Stop owned processes and release owned
 planes/modules after testing; report offline cases as pending.
 

@@ -26,7 +26,7 @@ def scope(args):
 
 def verify_archive(archive,receipt):
     archive=Path(archive)
-    assert receipt['appid']=='8001779591038450' and receipt['diagnostic_gpu'] is True
+    assert receipt['appid']=='8001237796221269' and receipt['diagnostic_gpu'] is True
     assert receipt['gpu_mode']=='auto' and receipt['gpu_kernel_policy']==DIAGNOSTIC_POLICY
     assert all(receipt[k] is True for k in ('touch_trial','diagnostics','diagnostic_capture'))
     assert receipt.get('gpu_startup_override')==''

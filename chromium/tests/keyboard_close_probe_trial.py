@@ -27,7 +27,7 @@ parser.add_argument('--numeric-symbols',action='store_true',help='Observe the cu
 parser.add_argument('--cursor-confirm',action='store_true',help='Append one physical Q to fixed Unicode text and naturally confirm')
 args = parser.parse_args()
 receipt = json.loads((args.archive.parent/'package-receipt.json').read_text())
-assert receipt['kind']=='isolated_keyboard_close_probe' and receipt['appid']=='8001779591038450'
+assert receipt['kind']=='isolated_keyboard_close_probe' and receipt['appid']=='8001237796221269'
 assert receipt['mode'] in ('uuid','quoted','app','observe') and re.fullmatch(r'[0-9]{1,20}',receipt['tag'])
 assert not args.numeric_symbols or (receipt['mode']=='observe' and receipt.get('numeric_layout'))
 assert not args.cursor_confirm or (receipt['mode']=='observe' and receipt.get('cursor_layout') is True and

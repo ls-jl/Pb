@@ -122,7 +122,9 @@ pass; see [source boundaries](tools/REPOSITORY_SNAPSHOT.md).
 
 Use explicit `adb -s <serial>` and the [device matrix](tools/ADB_DEVICE_MATRIX.md).
 Install only on verified ARM64 pens, never phones or ARMv7 devices. The test
-appId is `8001779591038450`; retain WPE appId `8001779591038449` and user data.
+appId is `8001237796221269`; retain WPE appId `8001779591038449` and user data.
+The retired Chromium identity is a separate application, not a data fallback.
+Existing archives retain their old identity; see the [identity change](tools/CHROMIUM_APP_ID_CHANGE.md).
 Clean up owned processes, planes, forwards and modules after testing.
 
 Original project code uses [LICENSE](LICENSE). Upstream Chromium, dependencies,

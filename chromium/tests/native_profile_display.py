@@ -5,7 +5,7 @@ import shlex
 
 from native_profile_geometry import ProfileGeometry
 
-PROFILE_TEST_PACKAGE = '/userdisk/secondary/miniapp/data/mini_app/pkg/8001779591038450'
+PROFILE_TEST_PACKAGE = '/userdisk/secondary/miniapp/data/mini_app/pkg/8001237796221269'
 MODES = ('native', 'rotate90', 'rotate180', 'rotate270')
 
 
@@ -23,7 +23,7 @@ def seed_stopped_display(shell, adb, output, work, mode, label, previous=None):
     profile_geometry(mode)
     assert label in ('start', 'reentry')
     assert previous is None or (type(previous) is str and previous in MODES)
-    assert work == PROFILE_TEST_PACKAGE + '/data/browser/chromium', 'Not the owned8450 directory'
+    assert work == PROFILE_TEST_PACKAGE + '/data/browser/chromium', 'Not the owned application directory'
     q = shlex.quote
     shell('test -z "$(pidof pen_browser weston browser-supervisor || true)"')
     shell('test -d ' + q(PROFILE_TEST_PACKAGE + '/a/assets/browser-runtime'))

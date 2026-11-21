@@ -59,7 +59,7 @@ def scope(args):
 def validate_package(receipt, args):
     """Require the ordinary GPU test package, without importing any old data."""
     scope(args)
-    assert receipt.get('appid') == '8001779591038450' and receipt.get('gpu_mode') == 'auto'
+    assert receipt.get('appid') == '8001237796221269' and receipt.get('gpu_mode') == 'auto'
     assert receipt.get('distribution_variant') == 'gpu-private'
     assert all(receipt.get(key) is True for key in ('diagnostics', 'diagnostic_capture', 'touch_trial'))
     assert receipt.get('gpu_startup_override', '') == ''

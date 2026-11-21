@@ -203,7 +203,7 @@ class BatchTransportChecks(unittest.TestCase):
         return commands[0]
 
     def test_actual_checked_shell_bytes_stay_below_legacy_4k_with_realistic_paths(self):
-        package = '/userdisk/secondary/miniapp/data/mini_app/pkg/8001779591038450'
+        package = '/userdisk/secondary/miniapp/data/mini_app/pkg/8001237796221269'
         cases = [self.owner(),
             self.owner(package+'/a/assets/browser-runtime', package+'//data//browser/chromium',
                 '/userdisk/chromium-launch-smoke.hP6DfY/touch /dev/input/by-path/hyn_ts'),

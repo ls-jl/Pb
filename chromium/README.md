@@ -1,8 +1,10 @@
 # Standalone Chromium Pen Browser
 
 This is the independent ARM64 Content/Views browser and cooperative Ozone/Weston
-platform for HaasUI MiniApp appId `8001779591038450`. Production uses the native
+platform for HaasUI MiniApp appId `8001237796221269`. Production uses the native
 supervisor only. Browser data is independent; WPE data import is not supported.
+The former Chromium ID is retired. New-ID builds do not import its data or
+reuse its archived launch receipts; see [identity change](../tools/CHROMIUM_APP_ID_CHANGE.md).
 
 ## Local Keyboard
 
@@ -148,7 +150,7 @@ functional/pixel evidence, not other-SKU, every-codec-path, optical stability,
 performance or public-release approval.
 
 Select `tests/miniapp_rotation_trial.py --gpu-actions --hevc-mse-actions` with
-an isolated fresh8450 diagnostic AMR, explicit pen serial, new output and a
+an isolated fresh current-app diagnostic AMR, explicit pen serial, new output and a
 `--fixture-directory` containing the pinned rotation/MSE assets. Keep it separate
 from `--media-actions`, performance and IME workloads. This uses real native-menu
 rotation and existing display geometry, takes private source snapshots before
@@ -729,7 +731,7 @@ not by a diagnostic executable or a user-data device-path file. See
 `tools/CHROMIUM_CAMERA_STREAM_STATUS.md` for their separate acceptance scopes.
 
 Use the Python environment containing `pyelftools`. The package builder verifies
-all archived runtime hashes and writes appId **8001779591038450** into an isolated
+all archived runtime hashes and writes appId **8001237796221269** into an isolated
 stage under `/srv/chromium-build/chromium-pen/packages/`; it never replaces another app's outputs.
 Saved database GPU preference now takes precedence over the launch default and
 repairs `gpu-mode`. For an explicit CPU-only diagnostic run,
@@ -1086,7 +1088,7 @@ named DMA-BUF descriptors are not unique allocations or total GPU memory.
 
 Run `python3 chromium/tests/test_native_fd_snapshot.py` for the actual host
 ASan/UBSan/CLI and actor-boundary tests. ARM64 device trials still require the
-normal architecture, unused8450/data, explicit GPU and finite-fixture guards.
+normal architecture, unused current-app data, explicit GPU and finite-fixture guards.
 Do not suppress a failed read, accept partial counts or reuse this result as a
 performance/physical-scanout claim. Current Y07 evidence and failure history:
 [native MPP resource cycles](../tools/CHROMIUM_MPP_RESOURCE_CYCLES_STATUS.md).

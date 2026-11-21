@@ -24,7 +24,7 @@ import stat
 import sys
 
 
-APP_ID = '8001779591038450'
+APP_ID = '8001237796221269'
 DELETED_TREES = ('wpe-drm', 'assets/wpe-runtime')
 CACHE_DIRS = {'.git', 'node_modules', '__pycache__', '.cache', '.pytest_cache',
               '.mypy_cache', '.ruff_cache', '.playwright-cli'}

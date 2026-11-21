@@ -93,8 +93,8 @@ static bool renderer_title(char *command,size_t length,const char *exe)
 { return process_title(command,length,exe,false); }
 static bool owned_executable(const char *exe)
 {
-    const char a[]="/userdisk/secondary/miniapp/data/mini_app/pkg/8001779591038450/a/assets/browser-runtime/pen_browser";
-    const char b[]="/userdisk/secondary/miniapp/data/mini_app/pkg/8001779591038450/b/assets/browser-runtime/pen_browser";
+    const char a[]="/userdisk/secondary/miniapp/data/mini_app/pkg/8001237796221269/a/assets/browser-runtime/pen_browser";
+    const char b[]="/userdisk/secondary/miniapp/data/mini_app/pkg/8001237796221269/b/assets/browser-runtime/pen_browser";
     return exe && (!strcmp(exe,a) || !strcmp(exe,b));
 }
 static int capture(pid_t pid,int process,uint64_t birth,const char *exe,uint64_t code_begin,uint64_t code_end,struct stack_sample *out)

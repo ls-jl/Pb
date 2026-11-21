@@ -40,7 +40,7 @@ def options(**changes):
 
 
 def package(**changes):
-    return {**dict(appid='8001779591038450', gpu_mode='auto', distribution_variant='gpu-private',
+    return {**dict(appid='8001237796221269', gpu_mode='auto', distribution_variant='gpu-private',
         diagnostic_capture=True, touch_trial=True, diagnostics=True,
         gpu_startup_override='', diagnostic_timeout_seconds=600, test_url=trial.URL), **changes}
 

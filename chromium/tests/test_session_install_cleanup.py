@@ -16,7 +16,7 @@ class InstallCleanupTests(unittest.TestCase):
     def test_timeout_still_uninstalls_but_does_not_claim_restoration(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);archive=root/'fixture.amr';archive.write_bytes(b'not installed')
-            (root/'package-receipt.json').write_text(json.dumps(dict(appid='8001779591038450',
+            (root/'package-receipt.json').write_text(json.dumps(dict(appid='8001237796221269',
                 archive_sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),gpu_mode='off',
                 diagnostic_capture=True,test_url='')))
             seal_launch_fixture(archive,json.loads((root/'package-receipt.json').read_text()))
@@ -43,7 +43,7 @@ class InstallCleanupTests(unittest.TestCase):
                     return json.dumps(dict(PackageList=[dict(id='8080222437664451',Category='HOME',SystemApp=True)]))
                 if text.startswith(('mkdir -m 700 /userdisk/pen-native-session-',
                                     'rm -rf /userdisk/pen-native-session-')):return ''
-                if text in ('miniapp_cli start 8080222437664451 index','miniapp_cli uninstall 8001779591038450'):return '{"ret": 0}'
+                if text in ('miniapp_cli start 8080222437664451 index','miniapp_cli uninstall 8001237796221269'):return '{"ret": 0}'
                 if text=='cat /sys/kernel/debug/dri/0/state':return 'fixture state'
                 if text=='cat /proc/sys/kernel/tainted':return '0'
                 self.fail('Unexpected device command: '+text)
@@ -65,7 +65,7 @@ class InstallCleanupTests(unittest.TestCase):
                 touch_device='/dev/input/by-path/hyn_ts'))
             self.assertTrue(result['test_package_absent']);self.assertIn('timed out',result['error'])
             self.assertNotIn('install_response_confirmed',result)
-            self.assertEqual(commands.count('miniapp_cli uninstall 8001779591038450'),1)
+            self.assertEqual(commands.count('miniapp_cli uninstall 8001237796221269'),1)
             self.assertEqual(result['kernel_taint_before'],'0')
             self.assertTrue(result['kernel_health_unchanged'])
             self.assertEqual(commands.count('cat /proc/sys/kernel/tainted'),2)
@@ -74,7 +74,7 @@ class InstallCleanupTests(unittest.TestCase):
     def test_capture_build_mismatch_is_rejected_before_device_mutation(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);archive=root/'fixture.amr';archive.write_bytes(b'preflight only')
-            (root/'package-receipt.json').write_text(json.dumps(dict(appid='8001779591038450',
+            (root/'package-receipt.json').write_text(json.dumps(dict(appid='8001237796221269',
                 archive_sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),gpu_mode='off',
                 diagnostic_capture=True,test_url='')))
             seal_launch_fixture(archive,json.loads((root/'package-receipt.json').read_text()))
@@ -108,7 +108,7 @@ class InstallCleanupTests(unittest.TestCase):
     def test_other_sku_is_rejected_before_installation(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);archive=root/'fixture.amr';archive.write_bytes(b'not installed')
-            (root/'package-receipt.json').write_text(json.dumps(dict(appid='8001779591038450',
+            (root/'package-receipt.json').write_text(json.dumps(dict(appid='8001237796221269',
                 archive_sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),gpu_mode='off',
                 diagnostic_capture=True,test_url='')))
             seal_launch_fixture(archive,json.loads((root/'package-receipt.json').read_text()))
@@ -141,7 +141,7 @@ class InstallCleanupTests(unittest.TestCase):
     def test_registered_id_without_package_or_database_cannot_be_replaced(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);archive=root/'fixture.amr';archive.write_bytes(b'not installed')
-            (root/'package-receipt.json').write_text(json.dumps(dict(appid='8001779591038450',
+            (root/'package-receipt.json').write_text(json.dumps(dict(appid='8001237796221269',
                 archive_sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),gpu_mode='off',
                 diagnostic_capture=True,test_url='')))
             seal_launch_fixture(archive,json.loads((root/'package-receipt.json').read_text()))
@@ -162,7 +162,7 @@ class InstallCleanupTests(unittest.TestCase):
                         device=dict(tp='/dev/input/by-path/hyn_ts')))
                 if text=='cat /etc/miniapp/resources/local_packages.json':
                     return json.dumps(dict(PackageList=[dict(id='8080222437664451',Category='HOME',SystemApp=True),
-                        dict(id=8001779591038450,Category='APP')]))
+                        dict(id=8001237796221269,Category='APP')]))
                 self.fail('Unexpected device command: '+text)
             argv=['trial','--serial','fixture','--archive',str(archive),'--output',str(root/'out'),'--rounds','1']
             with patch.object(sys,'argv',argv),patch('subprocess.check_output',side_effect=device), \

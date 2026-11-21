@@ -28,10 +28,10 @@ test('Y02 split trusted input registry supplies IME identity without replacing o
   ] }
   const input = { Category: 'Youdao_IM', SystemApp: true, id: '8001666679481944' }
   const parse = (items, extra = {}) => parseHomeConfiguration(JSON.stringify({
-    appId: '8001779591038450', registry: JSON.stringify(primary),
+    appId: '8001237796221269', registry: JSON.stringify(primary),
     inputRegistry: JSON.stringify({ PackageList: items }), ...extra,
   }))
-  const home = { appId: '8001779591038450', homeId: '8080222437664451' }
+  const home = { appId: '8001237796221269', homeId: '8080222437664451' }
   assert.deepEqual(parse([input]), { ...home, inputMethodId: input.id })
   assert.deepEqual(parse([{ ...input, Category: 'IM_PANEL_DICT' }]), { ...home, inputMethodId: input.id })
   assert.deepEqual(parse([input, { ...input, Category: 'IM_PANEL_DICT' }]), { ...home, inputMethodId: input.id })

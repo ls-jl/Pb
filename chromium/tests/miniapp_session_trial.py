@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bounded first-SKU test of the actual 8450 package and native supervisor."""
+"""Bounded first-SKU test of the current package and native supervisor."""
 import argparse
 import hashlib
 import json
@@ -18,7 +18,7 @@ from native_app_registry import fresh_test_home
 from remote_shell import checked_shell
 from miniapp_rotation_trial import verify_capture_tool, verify_launch_archive
 
-APP = '8001779591038450'
+APP = '8001237796221269'
 PROJECT = Path(__file__).resolve().parents[2]
 PKG = '/userdisk/secondary/miniapp/data/mini_app/pkg/' + APP
 WORK = PKG + '/data/browser/chromium'
@@ -444,7 +444,7 @@ if args.capture_camera_actions or args.capture_av_actions:
     available=int(shell('df -k /userdisk').splitlines()[-1].split()[3])*1024
     assert available>required,'Camera trial must retain at least 512MiB flash reserve'
 assert not shell('pidof pen_browser weston browser-supervisor pen-vis-copy wpe-drm-minimal WPEWebProcess WPENetworkProcess || true').strip()
-assert shell(f'if [ -e {q(PKG + "/a")} ] || [ -e {q(PKG + "/b")} ]; then echo occupied; else echo free; fi').strip() == 'free', '8450 package occupied; do not replace it'
+assert shell(f'if [ -e {q(PKG + "/a")} ] || [ -e {q(PKG + "/b")} ]; then echo occupied; else echo free; fi').strip() == 'free', 'Current package occupied; do not replace it'
 data=q(WORK+'/chromium')
 assert shell(f'test -e {data} -o -L {data} && echo existing || echo fresh').strip()=='fresh', 'Trial requires unoccupied, fresh test data; preserve existing data'
 if args.tab_departure_actions:

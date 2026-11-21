@@ -99,7 +99,7 @@ def main():
             shell('cat /proc/modules')==modules and shell('cat /sys/kernel/debug/dri/0/clients')==clients and not result['new_kernel_diagnostics'])
         result['limits']=['Own static dumb buffers only; not live MiniApp pixels, dynamic-source safety, input arbitration or browser FPS.',
             'Parent probe polling progress is not a production Weston event-loop acceptance.',
-            'No default/runtime/driver, WPE, app8450, user data, refresh or memory-policy changes.']
+            'No default/runtime/driver, foreign app, user data, refresh or memory-policy changes.']
         (args.output/'receipt.json').write_text(json.dumps(result,indent=2)+'\n')
         assert result['restored'],result
 

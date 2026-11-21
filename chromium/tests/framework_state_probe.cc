@@ -86,7 +86,7 @@ template<class Poster> void enqueue_sample(unsigned owner, Poster post)
 
 JSValue poll(JSContext* context, JSValueConst, int, JSValueConst*)
 {
-    if (JQuick::getAppid(context) != "8001779591038450") return JS_UNDEFINED;
+    if (JQuick::getAppid(context) != "8001237796221269") return JS_UNDEFINED;
     bool expected = false;
     if (pending.compare_exchange_strong(expected, true)) {
         auto looper = JQuick::Looper::getMainLooper();

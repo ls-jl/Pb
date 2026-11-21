@@ -52,7 +52,7 @@ def performance_scope(args):
 def validate_package(receipt, args):
     """Match receipt workload intent, not archive integrity or module ownership."""
     scope = performance_scope(args)
-    assert receipt.get('appid') == '8001779591038450' and receipt.get('gpu_mode') == 'auto', \
+    assert receipt.get('appid') == '8001237796221269' and receipt.get('gpu_mode') == 'auto', \
         'Native stock performance requires the exact GPU test app'
     assert receipt.get('distribution_variant') == 'gpu-private', 'GPU-private package required'
     assert all(receipt.get(name) is True for name in ('touch_trial', 'diagnostic_capture', 'diagnostics')), \

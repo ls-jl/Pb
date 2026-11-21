@@ -1,5 +1,9 @@
 # Chromium 1.0.8 Invited Preview
 
+Historical delivery: this sealed preview uses the retired Chromium app ID.
+It is not a new-ID package; see [identity change](CHROMIUM_APP_ID_CHANGE.md).
+Its bytes, checksum and original test claims below are unchanged.
+
 ## Scope
 
 Prepared on 2026-11-21 from development baseline `b6f2824`. The user selected

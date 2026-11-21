@@ -15,7 +15,7 @@ from pathlib import Path
 from native_y07_ime_home_checks import orderly_home_receipt
 from ordinary_lifecycle_trial import parse_start_reply
 
-APP = '8001779591038450'
+APP = '8001237796221269'
 POWER = '/sys/class/backlight/backlight/bl_power'
 KEY = '/dev/input/by-path/rk805-pwrkey'
 PROCESS_QUERY = '''pids=$(pidof pen_browser weston browser-supervisor pen-gpu-owner pen-gpu-probe pen-vis-copy pen-alpha-reader)

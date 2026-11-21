@@ -13,7 +13,7 @@ project=Path(__file__).resolve().parents[2]
 with tempfile.TemporaryDirectory() as temporary:
     root=Path(temporary);commands=root/'commands.jsonl'
     archive=root/'fixture.amr';archive.write_bytes(b'preflight fixture only')
-    (root/'package-receipt.json').write_text(json.dumps({'appid':'8001779591038450',
+    (root/'package-receipt.json').write_text(json.dumps({'appid':'8001237796221269',
         'archive_sha256':hashlib.sha256(archive.read_bytes()).hexdigest(),
         'gpu_mode':'off','diagnostic_capture':True,'touch_trial':True,'diagnostics':True,
         'test_url':'http://192.168.100.110:49153/data-seat.html?marker=base'}))
@@ -30,7 +30,7 @@ if marker:atexit.register(lambda:sys.stdout.write(marker+'0\\n'))
 if command=='uname -m':print('aarch64')
 elif command=='hostname':print('YoudaoDictionaryPen-fixture')
 elif 'pidof pen_browser' in command:pass
-elif command.startswith('test -e /userdisk/secondary/miniapp/data/mini_app/pkg/8001779591038450 -o -L '):print('occupied')
+elif command.startswith('test -e /userdisk/secondary/miniapp/data/mini_app/pkg/8001237796221269 -o -L '):print('occupied')
 elif 'package' in command or '/a' in command and '/b' in command:print('free')
 elif '/chromium' in command:print('fresh' if os.environ.get('CASE') in ('auto-workdir','chrome-workdir') and '/chromium/chromium' in command else 'existing')
 elif os.environ.get('CASE')=='chrome-workdir' and '/data' in command:print('existing')

@@ -54,13 +54,13 @@ class ReadinessTests(unittest.TestCase):
     def test_fresh_registry_uses_the_registered_home_and_normalizes_decimal_ids(self):
         for home in ('1234567890',1234567890,'0001234567890'):
             registry={'PackageList':[dict(id=home,Category='HOME',SystemApp=True),dict(id='55',Category='APP')]}
-            self.assertEqual(fresh_test_home(registry,'8001779591038450'),'1234567890')
+            self.assertEqual(fresh_test_home(registry,'8001237796221269'),'1234567890')
 
     def test_registered_id_is_occupied_without_any_filesystem_assumption(self):
-        for app in ('8001779591038450',8001779591038450,'08001779591038450'):
+        for app in ('8001237796221269',8001237796221269,'08001237796221269'):
             registry={'PackageList':[dict(id='1234',Category='HOME',SystemApp=True),dict(id=app,Category='APP')]}
             with self.subTest(app=app),self.assertRaisesRegex(AssertionError,'Test app ID already registered'):
-                fresh_test_home(registry,'8001779591038450')
+                fresh_test_home(registry,'8001237796221269')
 
     def test_unknown_registry_identifiers_or_home_cannot_authorize_an_install(self):
         good=dict(id='1234',Category='HOME',SystemApp=True)

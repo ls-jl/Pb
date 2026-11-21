@@ -40,7 +40,7 @@ class ProfileDisplayTests(unittest.TestCase):
 
     def test_actual_stopped_setup_and_reentry_replace_only_the_owned_mode(self):
         with tempfile.TemporaryDirectory(prefix='profile display ') as directory:
-            root=Path(directory);package=root/'8001779591038450'
+            root=Path(directory);package=root/'8001237796221269'
             (package/'a/assets/browser-runtime').mkdir(parents=True)
             work=package/'data/browser/chromium';output=root/'evidence';output.mkdir()
             binary=root/'bin';binary.mkdir()

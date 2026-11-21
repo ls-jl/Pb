@@ -19,7 +19,7 @@ import time
 from native_process_sample import sample_processes
 from remote_shell import checked_shell
 
-APP = '/userdisk/secondary/miniapp/data/mini_app/pkg/8001779591038450'
+APP = '/userdisk/secondary/miniapp/data/mini_app/pkg/8001237796221269'
 MAX_LOG = 16 * 1024 * 1024
 
 

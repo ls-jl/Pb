@@ -399,8 +399,8 @@ class RuntimeDistributionTests(unittest.TestCase):
             rows[index][field]=old
 
     def test_framework_double_slashes_do_not_become_a_false_plugin_escape(self):
-        work='/owned/8450/data/browser/chromium'
-        self.assertTrue(valid_plugin_directory('/owned/8450//data//browser/chromium/disabled-video-plugins',work))
+        work='/owned/8001237796221269/data/browser/chromium'
+        self.assertTrue(valid_plugin_directory('/owned/8001237796221269//data//browser/chromium/disabled-video-plugins',work))
         self.assertFalse(valid_plugin_directory('/usr/lib/libv4l/plugins',work))
         self.assertFalse(valid_plugin_directory(work+'/../foreign',work))
 

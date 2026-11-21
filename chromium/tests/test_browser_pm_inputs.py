@@ -415,7 +415,7 @@ class BrowserPMTests(unittest.TestCase):
                 stage = kwargs['cwd']
                 package = json.loads((stage/'package.json').read_text())
                 with zipfile.ZipFile(stage/package_launch.archive_filename(package['version']), 'w') as archive:
-                    archive.writestr('manifest.json',json.dumps(dict(appid='8001779591038450',
+                    archive.writestr('manifest.json',json.dumps(dict(appid='8001237796221269',
                         appName=package['appName'], version=package['version'],
                         props=json.loads((stage/'src/app.json').read_text())['props'])))
                     archive.write(stage/'icon.png', 'icon.png')

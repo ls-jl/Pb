@@ -205,7 +205,7 @@ class CoordinateTests(unittest.TestCase):
         self.assertIsNone(trial.restore_edge(568, 1210, 80, 40, 19))
 
     def test_real_checked_shell_envelope_and_every_tap_fit_legacy_four_kib(self):
-        package = '/userdisk/secondary/miniapp/data/mini_app/pkg/8001779591038450'
+        package = '/userdisk/secondary/miniapp/data/mini_app/pkg/8001237796221269'
         runtime, work = package+'/a/assets/browser-runtime', package+'/data/browser/chromium'
         renderer = dict(session='a'*32, browser_pid=234, browser_birth='456',
                         supervisor_pid=123, supervisor_birth='789')

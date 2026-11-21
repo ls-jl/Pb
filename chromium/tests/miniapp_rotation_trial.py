@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from package_launch import verify_launch_archive
 
 PROJECT=Path(__file__).resolve().parents[2]
-APP='8001779591038450'
+APP='8001237796221269'
 PKG='/userdisk/secondary/miniapp/data/mini_app/pkg/'+APP
 WORK=PKG+'/data/browser/chromium'
 RUNTIME=PKG+'/a/assets/browser-runtime'

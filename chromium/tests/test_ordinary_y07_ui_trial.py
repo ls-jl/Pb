@@ -162,7 +162,7 @@ class Y07PreflightTests(unittest.TestCase):
                 if text.startswith('mkdir -m 700 /userdisk/pen-ordinary-y07-'):return ''
                 if text.startswith('sha256sum /userdisk/pen-ordinary-y07-'):return receipt['archive_sha256']+'  test.amr'
                 if text.startswith('miniapp_cli install '):raise subprocess.TimeoutExpired(command,kwargs['timeout'])
-                if text in ('miniapp_cli start 8080222437664451 index','miniapp_cli uninstall 8001779591038450'):return '{"ret": 0}'
+                if text in ('miniapp_cli start 8080222437664451 index','miniapp_cli uninstall 8001237796221269'):return '{"ret": 0}'
                 if text.startswith('rm -rf /userdisk/pen-ordinary-y07-'):return ''
                 self.fail('Unexpected device operation: '+text)
             def build(command,**kwargs):
@@ -188,7 +188,7 @@ class Y07PreflightTests(unittest.TestCase):
             self.assertEqual(value['failure']['type'],'TimeoutExpired')
             self.assertTrue(value['deferred_cleanup']['required'])
             self.assertEqual(events,['mic-enter','camera-enter','fixture-close','mic-exit','camera-exit'])
-            self.assertEqual(commands.count('miniapp_cli uninstall 8001779591038450'),1)
+            self.assertEqual(commands.count('miniapp_cli uninstall 8001237796221269'),1)
             self.assertFalse(any('insmod ' in c or 'rmmod ' in c or c.startswith('kill ') for c in commands))
 
     def test_actual_finalizer_does_not_mask_original_failure_or_report_restored(self):

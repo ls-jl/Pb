@@ -215,10 +215,10 @@ class FaultAdmissionExitTests(unittest.TestCase):
 class FaultArchiveTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.archive=Path(os.environ.get('PEN_DIAGNOSTIC_BROWSER_AMR',
-            '/srv/chromium-build/chromium-pen/packages/miniapp-gpu-retired-off-20261030-a/8001779591038450.1_0_0.amr'))
-        if not cls.archive.exists() and 'PEN_DIAGNOSTIC_BROWSER_AMR' not in os.environ:
-            raise unittest.SkipTest('Sealed diagnostic AMR not present; no hardware acceptance inferred')
+        supplied=os.environ.get('PEN_DIAGNOSTIC_BROWSER_AMR')
+        if not supplied:
+            raise unittest.SkipTest('Set PEN_DIAGNOSTIC_BROWSER_AMR to a current-app diagnostic AMR; no retired fallback')
+        cls.archive=Path(supplied)
         cls.receipt=json.loads((cls.archive.parent/'package-receipt.json').read_text())
 
     def owner_bytes(self):

@@ -556,7 +556,7 @@ public:
         const int touchRotation = getIntProperty(ctx, options, "touchRotation", rotation);
         const int touchX = getIntProperty(ctx, options, "touchOffsetX", 0);
         const int touchY = getIntProperty(ctx, options, "touchOffsetY", 0);
-        if (inputEnabled && (JQuick::getAppid(ctx) != "8001779591038450"
+        if (inputEnabled && (JQuick::getAppid(ctx) != "8001237796221269"
             || touchDevice.compare(0, 11, "/dev/input/") || touchDevice.size() > 255
             || (touchRotation != 0 && touchRotation != 90 && touchRotation != 180 && touchRotation != 270)
             || touchX < -4096 || touchX > 4096 || touchY < -4096 || touchY > 4096)) {
@@ -749,7 +749,7 @@ public:
             reason = parseJsonStringField(readFile(browserExitStatusPath(workdir)), "reason");
         }
         std::string host = "null";
-        if (state == "ready" && JQuick::getAppid(ctx) == "8001779591038450") {
+        if (state == "ready" && JQuick::getAppid(ctx) == "8001237796221269") {
             bool bound;
             {
                 std::lock_guard<std::mutex> lock(processMutex_);
@@ -773,7 +773,7 @@ public:
     {
         JSContext* ctx = info.GetContext();
         JSValueConst options = info.Length() > 0 ? info[0] : JS_UNDEFINED;
-        if (JQuick::getAppid(ctx) != "8001779591038450") {
+        if (JQuick::getAppid(ctx) != "8001237796221269") {
             info.GetReturnValue().Set(false);
             return;
         }
@@ -798,7 +798,7 @@ public:
         }
         const std::string request = bound ? readPrivateControlFile(
             joinPath(joinPath(keyboardDirForWorkdir(workdir), "requests"), "current.json")) : "";
-        if (app != "8001779591038450" || !validSessionId(session) || !bound ||
+        if (app != "8001237796221269" || !validSessionId(session) || !bound ||
             process::readSessionValue(workdir, "browser-session") != session ||
             parseJsonStringField(request, "session") != session || parseJsonStringField(request, "id") != id) {
             info.GetReturnValue().Set("{\"status\":\"invalid\"}");
@@ -819,7 +819,7 @@ public:
             std::lock_guard<std::mutex> lock(processMutex_);
             bound = !workdir.empty() && workdir == workdir_;
         }
-        if (!bound || app != "8001779591038450" || !validSessionId(session) ||
+        if (!bound || app != "8001237796221269" || !validSessionId(session) ||
             process::readSessionValue(workdir, "browser-session") != session) {
             info.GetReturnValue().Set(false); return;
         }

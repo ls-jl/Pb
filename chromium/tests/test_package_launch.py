@@ -369,9 +369,11 @@ class PackageLaunchTests(unittest.TestCase):
     def test_wrong_app_engine_and_obsolete_options_are_rejected(self):
         original = archive_entries(self.archive)
         for key in ('appid', 'engine', *launch.OBSOLETE_OPTIONS):
-            for value in ((False, True, None) if key in launch.OBSOLETE_OPTIONS else ('wrong',)):
+            values = ((False, True, None) if key in launch.OBSOLETE_OPTIONS else
+                ('8001779591038449', '8001779591038450') if key == 'appid' else ('wrong',))
+            for value in values:
                 entries = copy.deepcopy(original);manifest = json.loads(entries['manifest.json'])
-                if key == 'appid':manifest['appid'] = '8001779591038449'
+                if key == 'appid':manifest['appid'] = value
                 elif key == 'engine':manifest['props']['browser_engine'] = 'other'
                 else:manifest['props'][key] = value
                 entries['manifest.json'] = json.dumps(manifest).encode();self.rehash_archive(entries)

@@ -126,7 +126,7 @@ struct Harness {
     CHECK(base::CreateDirectory(assets));
     CHECK(chmod(work.value().c_str(), 0700) == 0);
     Write(assets.AppendASCII("browser-app.json"),
-          R"({"appid":"8001779591038450","version":"1.0.0"})");
+          R"({"appid":"8001237796221269","version":"1.0.0"})");
     pen::controller_listings = {
         {"empty", {true, {}}},
         {"root", {true, {"2.0.0/"}}},

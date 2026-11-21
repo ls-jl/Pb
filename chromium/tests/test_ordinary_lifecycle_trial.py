@@ -304,7 +304,7 @@ class LifecycleTests(unittest.TestCase):
                 if text=='cat /sys/class/backlight/dcs-backlight/actual_brightness':return '80'
                 if text.startswith('cat ') and '/browser.pid' in text:return ''
                 if text.startswith(('mkdir -m 700 /userdisk/pen-ordinary-lifecycle-','rm -rf /userdisk/pen-ordinary-lifecycle-')):return ''
-                if text in ('miniapp_cli start 8080222437664451 index','miniapp_cli uninstall 8001779591038450'):return '{"ret": 0}'
+                if text in ('miniapp_cli start 8080222437664451 index','miniapp_cli uninstall 8001237796221269'):return '{"ret": 0}'
                 if text=='cat /proc/sys/kernel/tainted':return '0'
                 self.fail('Unexpected device operation: '+text)
             def run(command,**kwargs):
@@ -318,7 +318,7 @@ class LifecycleTests(unittest.TestCase):
             result=json.loads((root/'output/receipt.json').read_text())
             self.assertEqual(result['outcome'],'failed');self.assertIn('timed out',result['error'])
             self.assertFalse(result['restored']);self.assertTrue(result['test_app_absent'])
-            self.assertEqual(sum(c[-1]=='miniapp_cli uninstall 8001779591038450' for c in calls),1)
+            self.assertEqual(sum(c[-1]=='miniapp_cli uninstall 8001237796221269' for c in calls),1)
             self.assertFalse(any(c[3] in ('forward','reverse') or 'capture' in c[-1] for c in calls))
 
 
