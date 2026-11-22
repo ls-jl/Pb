@@ -129,3 +129,27 @@ measurement and rejects overflow, clock errors, incomplete active history and
 disagreement with the measured KMS count. Client receipt is not Blink/Viz submit
 time; fence callbacks include event-loop wakeup, and KMS completion is not
 physical pixel proof. See `tools/CHROMIUM_NATIVE_PERFORMANCE_STATUS.md`.
+### Production GPU/display route
+
+The host selects a connected, enabled internal connector (DSI, eDP, LVDS or
+DPI) independent of its card number. A single active external display is a
+fallback when no internal candidate is present. A connected render-only or
+writeback device is not a display. Equal-priority candidates are ambiguous;
+do not break ties by directory order or the first card. The mode comes from
+the selected connector's bound CRTC, or a unique advertised geometry when its
+active mode is unreadable. Requested launch geometry must still agree.
+
+The host passes `CHROMIUM_DRM_DEVICE` and `CHROMIUM_DRM_CONNECTOR` to the
+native session. Weston rechecks the live connector/encoder on that card
+before it selects a CRTC and a free overlay. The Mali GBM probe, browser
+render-node override and Rockchip GEM fallback use the same primary device.
+This targets the existing Mali-on-display-GBM pipeline, not a generic
+cross-GPU buffer importer. Standalone diagnostic actors may select their
+known test card explicitly.
+
+An existing Mali driver stays system-owned. In the normal g29 profile a
+missing `/dev/dma_heap/system` is not evidence that a borrowed driver's
+allocator is unusable: try the bounded graphics/scanout probe without loading
+the heap module. Non-character heap entries and permission errors do not get
+this exception. Loading bundled modules still requires the exact qualified
+board, boot and module identity. A DRM route is not authorization to load a KO.

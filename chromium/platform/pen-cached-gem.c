@@ -5,6 +5,7 @@
  */
 #define _GNU_SOURCE
 #include "pen-cached-gem.h"
+#include "../shared/pen-drm-device.h"
 #include "pen-copy-wire.h"
 #include <drm.h>
 #include <fcntl.h>
@@ -49,7 +50,9 @@ struct pen_cached_gem *pen_cached_gem_create(uint32_t width, uint32_t height)
     if (!buffer) return NULL;
     *buffer = (struct pen_cached_gem) { .device = -1, .fd = -1, .width = width,
         .height = height, .pitch = pitch, .bytes = (size_t)bytes };
-    buffer->device = open("/dev/dri/card0", O_RDWR | O_NOFOLLOW | O_CLOEXEC);
+    const char *path=getenv("CHROMIUM_DRM_DEVICE");
+    if (!pen_drm_device_valid(path)) { errno=ENODEV; goto fail; }
+    buffer->device = open(path, O_RDWR | O_NOFOLLOW | O_CLOEXEC);
     if (buffer->device < 0) goto fail;
     char name[32] = {0};
     struct drm_version version = { .name_len = sizeof(name)-1, .name = name };

@@ -1,4 +1,6 @@
 #include "BrowserDisplayConfig.h"
+#include "../../../chromium/shared/pen-drm-device.h"
+#include <map>
 
 #include <cctype>
 #include <cerrno>
@@ -8,7 +10,6 @@
 #include <dirent.h>
 #include <fstream>
 #include <sstream>
-#include <vector>
 
 namespace browser {
 namespace display {
@@ -47,7 +48,8 @@ bool parseSizeLine(const std::string& line, int& width, int& height)
 {
     int parsedWidth = 0;
     int parsedHeight = 0;
-    if (std::sscanf(line.c_str(), "%dx%d", &parsedWidth, &parsedHeight) != 2
+    char extra=0;
+    if (std::sscanf(line.c_str(), "%dx%d%c", &parsedWidth, &parsedHeight,&extra) != 2
             || parsedWidth <= 0 || parsedHeight <= 0)
         return false;
     width = parsedWidth;
@@ -155,51 +157,83 @@ int currentDisplayPower(const std::string& backlightRoot)
     return first == static_cast<size_t>(size) ? value : -1;
 }
 
-std::string currentDrmModeSpec(const std::string& drmRoot, const std::string& statePath)
+// Match the connector's CRTC by name. Other planes, disconnected connectors
+// and an HDMI mode earlier in the same debugfs file do not describe the pen.
+static std::string boundMode(const std::string& statePath, const std::string& connector)
 {
-    int width = 0;
-    int height = 0;
-    std::ifstream state(statePath.c_str());
-    if (state.good()) {
-        std::string line;
-        while (std::getline(state, line)) {
-            if (parseDrmModeLine(line, width, height))
-                return std::to_string(width) + "x" + std::to_string(height);
+    std::ifstream in(statePath);
+    std::map<std::string,std::string> modes;
+    std::string line, section, crtc, binding;
+    while (std::getline(in,line)) {
+        if (!line.empty() && !std::isspace(static_cast<unsigned char>(line[0]))) {
+            section.clear();
+            const auto split=line.find("]: ");
+            if (split==std::string::npos) continue;
+            if (line.compare(0,5,"crtc[")==0) { section="crtc"; crtc=line.substr(split+3); }
+            if (line.compare(0,10,"connector[")==0 && line.substr(split+3)==connector) section="connector";
+        } else {
+            const auto start=line.find_first_not_of(" \t");
+            if (start==std::string::npos) continue;
+            int w,h;
+            if (section=="crtc" && line.compare(start,6,"mode: ")==0 && parseDrmModeLine(line,w,h))
+                modes[crtc]=std::to_string(w)+"x"+std::to_string(h);
+            if (section=="connector" && line.compare(start,5,"crtc=")==0) binding=line.substr(start+5);
         }
     }
-
-    const std::vector<std::string> knownConnectors = {
-        "card0-DSI-1", "card0-eDP-1", "card0-LVDS-1", "card0-HDMI-A-1",
-    };
-    for (const std::string& name : knownConnectors) {
-        const std::string base = joinPath(drmRoot, name);
-        if (!connected(base)) continue;
-        std::ifstream modeFile(joinPath(base, "modes").c_str());
-        std::string mode;
-        if (modeFile.good() && std::getline(modeFile, mode)
-                && parseSizeLine(mode, width, height))
-            return std::to_string(width) + "x" + std::to_string(height);
-    }
-
-    DIR* directory = opendir(drmRoot.c_str());
-    if (!directory) return "";
-    std::string result;
-    while (dirent* entry = readdir(directory)) {
-        if (!result.empty()) break;
-        const std::string name(entry->d_name);
-        if (name.find("card") != 0 || name.find('-') == std::string::npos)
-            continue;
-        const std::string base = joinPath(drmRoot, name);
-        if (!connected(base)) continue;
-        std::ifstream modeFile(joinPath(base, "modes").c_str());
-        std::string mode;
-        if (modeFile.good() && std::getline(modeFile, mode)
-                && parseSizeLine(mode, width, height))
-            result = std::to_string(width) + "x" + std::to_string(height);
-    }
-    closedir(directory);
-    return result;
+    auto found=modes.find(binding);
+    return found==modes.end()?"":found->second;
 }
 
+DrmOutput currentDrmOutput(const std::string& drmRoot, const std::string& debugRoot)
+{
+    DrmOutput chosen;
+    DIR* directory=opendir(drmRoot.c_str());
+    if (!directory) { chosen.error="drm-class-unavailable"; return chosen; }
+    unsigned best=0, matches=0;
+    while (dirent* entry=readdir(directory)) {
+        std::string name=entry->d_name;
+        auto first=name.find('-'), last=name.rfind('-');
+        if (name.compare(0,4,"card") || first==std::string::npos || first<=4 || first==last ||
+            !pen_drm_card_number(name.substr(4,first-4).c_str()) ||
+            last+1>=name.size() || name.find_first_not_of("0123456789",last+1)!=std::string::npos) continue;
+        const auto type=name.substr(first+1,last-first-1);
+        const bool panel=type=="DSI" || type=="eDP" || type=="LVDS" || type=="DPI";
+        if (!panel && type!="HDMI-A" && type!="HDMI-B" && type!="DP" &&
+            type!="DVI-D" && type!="DVI-I" && type!="DVI-A" && type!="VGA") continue;
+        const std::string base=joinPath(drmRoot,name);
+        if (!connected(base)) continue;
+        const auto enabled=readFile(joinPath(base,"enabled"));
+        if (!enabled.empty() && enabled!="enabled" && enabled!="enabled\n") continue;
+        const auto index=name.substr(4,first-4), connector=name.substr(first+1);
+        std::string mode=boundMode(joinPath(joinPath(debugRoot,index),"state"),connector);
+        if (enabled.empty() && mode.empty()) continue;
+        if (mode.empty()) {
+            // The modes attribute lists advertised modes, not the active one.
+            // Without a binding only a unique advertised geometry is usable.
+            std::ifstream advertised(joinPath(base,"modes"));
+            std::string spec;
+            while (std::getline(advertised,spec)) {
+                int w,h;
+                if (!parseSizeLine(spec,w,h) || (!mode.empty() && mode!=spec)) { mode.clear(); break; }
+                mode=spec;
+            }
+        }
+        const unsigned rank=panel?2:1;
+        if (rank<best) continue;
+        if (rank==best) { ++matches; continue; }
+        best=rank; matches=1;
+        chosen.device="/dev/dri/card"+index; chosen.connector=connector; chosen.mode=mode;
+    }
+    closedir(directory);
+    if (matches!=1 || chosen.mode.empty()) {
+        const char* reason=!matches?"no-active-display":matches>1?"ambiguous-display":"unknown-active-mode";
+        chosen=DrmOutput(); chosen.error=reason;
+    }
+    return chosen;
+}
+std::string currentDrmModeSpec()
+{
+    return currentDrmOutput().mode;
+}
 } // namespace display
 } // namespace browser

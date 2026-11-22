@@ -4,6 +4,7 @@
  */
 #define _GNU_SOURCE
 #include "pen-kms.h"
+#include "../shared/pen-drm-device.h"
 #include "pen-fence.h"
 #include "pen-acquire-fences.h"
 #include "pen-source-sync-trace.h"
@@ -998,9 +999,16 @@ WL_EXPORT int weston_backend_init(struct weston_compositor *c, struct weston_bac
         env_number("CHROMIUM_SCANOUT_X", 0, 4096, &x) ||
         env_number("CHROMIUM_SCANOUT_Y", 0, 4096, &y)) goto fail;
     const char *device = getenv("CHROMIUM_DRM_DEVICE");
-    if (!device || strncmp(device, "/dev/dri/card", 13) || strspn(device + 13, "0123456789") != strlen(device + 13) || !device[13]) goto fail;
+    if (!pen_drm_device_valid(device)) goto fail;
     b->kms.fd = open(device, O_RDWR | O_CLOEXEC | O_NOFOLLOW);
-    if (b->kms.fd < 0 || pen_kms_open(&b->kms, b->kms.fd, 0, width, height, x, y)) goto fail;
+    if (b->kms.fd < 0) goto fail;
+    const char *connector=getenv("CHROMIUM_DRM_CONNECTOR");
+    uint32_t crtc_hint=0;
+    if (connector) {
+        crtc_hint=pen_kms_connector_crtc(b->kms.fd,connector);
+        if (!crtc_hint) goto fail;
+    }
+    if (pen_kms_open(&b->kms, b->kms.fd, crtc_hint, width, height, x, y)) goto fail;
     b->compositor = c;
     b->use_gl = config->use_gl;
     c->repaint_msec=pen_repaint_window(c->repaint_msec,b->use_gl);

@@ -49,7 +49,7 @@ if os.environ.get('LIFETIME_FLUSH_FAILURE')=='1':sys.exit(76)
         '-pthread','-lsqlite3','-o',str(binary)],check=True)
     subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror',str(PROJECT/'jsapi/tools/browser-spawn.c'),'-o',str(helper)],check=True)
     base=dict(os.environ,CHROMIUM_GPU_MODE='off',CHROMIUM_MPP_MODE='off',
-        CHROMIUM_OUTPUT_MODE='cooperative',CHROMIUM_PEN_GPU_LIBRARY_SCOPE='scoped',
+        CHROMIUM_DRM_DEVICE='/dev/dri/card2', CHROMIUM_OUTPUT_MODE='cooperative',CHROMIUM_PEN_GPU_LIBRARY_SCOPE='scoped',
         CHROMIUM_DIAGNOSTIC_NO_SANDBOX='1',CHROMIUM_PANEL_WIDTH='960',CHROMIUM_PANEL_HEIGHT='266',
         CHROMIUM_PANEL_ROTATION='270',CHROMIUM_SCANOUT_X='107',CHROMIUM_SCANOUT_Y='0',
         ASAN_OPTIONS='abort_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1')

@@ -32,10 +32,31 @@ drmModeRes *drmModeGetResources(int fd)
     assert(fd == 7);
     drmModeRes *res = calloc(1, sizeof(*res));
     res->count_crtcs = 1;
+    res->count_connectors=2;
+    res->connectors=malloc(2*sizeof(uint32_t));
+    res->connectors[0]=21; res->connectors[1]=22;
     res->crtcs = malloc(sizeof(uint32_t)); res->crtcs[0] = 50;
     return res;
 }
-void drmModeFreeResources(drmModeRes *res) { free(res->crtcs); free(res); }
+void drmModeFreeResources(drmModeRes *res) { free(res->connectors); free(res->crtcs); free(res); }
+static bool unplugged;
+drmModeConnector *drmModeGetConnectorCurrent(int fd,uint32_t id)
+{
+    assert(fd==7 && (id==21 || id==22));
+    drmModeConnector *c=calloc(1,sizeof(*c));
+    c->connector_type=id==21?DRM_MODE_CONNECTOR_HDMIA:DRM_MODE_CONNECTOR_DSI;
+    c->connector_type_id=1; c->encoder_id=id+100;
+    c->connection=(id==22 && unplugged)?DRM_MODE_DISCONNECTED:DRM_MODE_CONNECTED;
+    return c;
+}
+void drmModeFreeConnector(drmModeConnector *c){free(c);}
+const char *drmModeGetConnectorTypeName(uint32_t type){return type==DRM_MODE_CONNECTOR_DSI?"DSI":"HDMI-A";}
+drmModeEncoder *drmModeGetEncoder(int fd,uint32_t id)
+{
+    assert(fd==7 && (id==121 || id==122));
+    drmModeEncoder *e=calloc(1,sizeof(*e)); e->crtc_id=id==122?50:51; return e;
+}
+void drmModeFreeEncoder(drmModeEncoder *e){free(e);}
 drmModeCrtc *drmModeGetCrtc(int fd, uint32_t crtc)
 {
     assert(fd == 7 && crtc == 50);
@@ -143,6 +164,10 @@ static void reset(void)
 
 int main(void)
 {
+    assert(pen_kms_connector_crtc(7,"DSI-1")==50);
+    assert(pen_kms_connector_crtc(7,"HDMI-A-1")==51);
+    assert(!pen_kms_connector_crtc(7,"DSI-2"));
+    unplugged=true;assert(!pen_kms_connector_crtc(7,"DSI-1"));unplugged=false;
     struct pen_kms kms;
     reset();
     assert(!pen_kms_open(&kms, 7, 0, 266, 960, 107, 0));

@@ -662,6 +662,14 @@ public:
         }
         JS_FreeValue(ctx, cfgRoot);
         const std::string drmMode = getStringProperty(ctx, options, "drmMode", "");
+        const auto output=display::currentDrmOutput();
+        if (!output.error.empty()) {
+            throwError(info,"Chromium DRM discovery failed: "+output.error); return;
+        }
+        const auto requested=getStringProperty(ctx,options,"drm","");
+        if ((!requested.empty() && requested!=output.device) || drmMode!=output.mode) {
+            throwError(info,"Chromium DRM output changed or conflicts with the launch geometry"); return;
+        }
         if (std::sscanf(drmMode.c_str(), "%dx%d%c", &drmWidth, &drmHeight, &extra) != 2 ||
             drmWidth < 64 || drmWidth > 4096 || drmHeight < 64 || drmHeight > 4096) {
             throwError(info, "Chromium requires a valid DRM envelope"); return;
@@ -701,7 +709,8 @@ public:
             {"CHROMIUM_PANEL_WIDTH", std::to_string(width)}, {"CHROMIUM_PANEL_HEIGHT", std::to_string(height)},
             {"CHROMIUM_PANEL_ROTATION", std::to_string(rotation)},
             {"CHROMIUM_SCANOUT_X", std::to_string(x)}, {"CHROMIUM_SCANOUT_Y", std::to_string(y)},
-            {"CHROMIUM_DRM_DEVICE", getStringProperty(ctx, options, "drm", "/dev/dri/card0")},
+            {"CHROMIUM_DRM_DEVICE", output.device},
+            {"CHROMIUM_DRM_CONNECTOR", output.connector},
             {"CHROMIUM_BROWSER_MODE", mode}, {"CHROMIUM_INPUT_BRINGUP", inputEnabled ? "1" : "0"},
             {"CHROMIUM_HOST_SCENE_REQUIRED", inputEnabled ? "1" : "0"},
             {"CHROMIUM_RESUME_SESSION", getBoolProperty(ctx, options, "resumeSession", false) ? "1" : "0"},

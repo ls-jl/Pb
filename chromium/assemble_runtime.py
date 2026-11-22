@@ -338,6 +338,7 @@ if engine == 'pen_browser':
     helper_sources += ['jsapi/tools/browser-spawn.c','jsapi/src/jsapi_browser/BrowserSessionPolicy.h',
         'chromium/runtime/pen-launch-diag.cc','chromium/shared/pen-launch-input.h',
         'chromium/shared/pen-launch-budget.h','chromium/shared/pen-renderer-state.h',
+        'chromium/shared/pen-drm-device.h',
         'chromium/runtime/pen-supervisor.cc','chromium/runtime/pen-capture-discovery.h',
         'chromium/shared/pen-run-evidence.h',
         'chromium/embedder/pen_exit.cc','chromium/embedder/pen_control.h','chromium/embedder/pen_control.cc']

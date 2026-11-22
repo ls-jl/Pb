@@ -27,6 +27,7 @@ struct pen_kms {
 };
 
 /* The fd is borrowed. No function acquires master or changes a CRTC. */
+uint32_t pen_kms_connector_crtc(int fd, const char *name);
 int pen_kms_open(struct pen_kms *kms, int fd, uint32_t crtc_hint,
                  int width, int height, int x, int y);
 int pen_kms_present(struct pen_kms *kms, uint32_t fb, int fence);

@@ -49,8 +49,13 @@ int main(int argc,char** argv) {
     else assert(mode=="heap-missing");
     LinuxOperations ops(path,path,session,1,directory);
     assert(LinuxOperationsTestPeer::needsHeap(ops)==(mode!="heap-native"));
+    pretend_mali=true;
+    assert(ops.Existing());
+    assert(LinuxOperationsTestPeer::needsHeap(ops)==(mode=="heap-file" || mode=="heap-link"));
     close(directory);return 0;
   }
+  const bool borrowProbe=argc==3 && std::string(argv[2]).rfind("borrow-",0)==0;
+  if(borrowProbe) {inspect_heap=true;pretend_mali=true;}
   LinuxOperations operations(path,path,session,1,directory);
   assert(operations.identityReady());
   if(argc==3 && !std::strcmp(argv[2],"wrong-policy")) {
@@ -75,6 +80,14 @@ int main(int argc,char** argv) {
     struct sigaction action={};action.sa_handler=stopSignal;sigemptyset(&action.sa_mask);
     assert(!sigaction(SIGTERM,&action,nullptr));
     int input[2];assert(!pipe(input) && dup2(input[0],STDIN_FILENO)==STDIN_FILENO);
+    if(borrowProbe) {
+      Owner owner(operations);
+      const bool fail=std::string(argv[2])=="borrow-failed-probe";
+      assert(owner.Start()==(fail?Profile::Fallback:Profile::Gpu));
+      assert(owner.state().borrowed && !owner.state().count() && owner.Stop(false));
+      assert(absent(path+"/gpu-heap-state"));
+      close(input[0]);close(input[1]);close(directory);return 0;
+    }
     std::thread signal;
     const bool cancel=!std::strcmp(argv[2],"cancel-probe");
     if(cancel)signal=std::thread([] {std::this_thread::sleep_for(std::chrono::milliseconds(20));kill(getpid(),SIGTERM);});

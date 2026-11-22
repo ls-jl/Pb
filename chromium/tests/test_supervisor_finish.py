@@ -265,7 +265,7 @@ with tempfile.TemporaryDirectory(prefix='supervisor-finish-') as temporary:
         environment.update(
             CHROMIUM_VAR_DIR=str(var), CHROMIUM_SESSION_ID=session,
             CHROMIUM_GPU_MODE='required', CHROMIUM_MPP_MODE='off',
-            CHROMIUM_OUTPUT_MODE='cooperative', CHROMIUM_PEN_GPU_LIBRARY_SCOPE='scoped',
+            CHROMIUM_DRM_DEVICE='/dev/dri/card2', CHROMIUM_OUTPUT_MODE='cooperative', CHROMIUM_PEN_GPU_LIBRARY_SCOPE='scoped',
             CHROMIUM_DIAGNOSTIC_NO_SANDBOX='1', CHROMIUM_TEST_TIMEOUT='15',
             CHROMIUM_PANEL_WIDTH='960', CHROMIUM_PANEL_HEIGHT='266', CHROMIUM_PANEL_ROTATION='270',
             CHROMIUM_SCANOUT_X='107', CHROMIUM_SCANOUT_Y='0',

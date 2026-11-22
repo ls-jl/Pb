@@ -548,7 +548,7 @@ export async function browserOptions(component, browserPlayer, options) {
     scanoutOffsetX: display.scanoutOffsetX,
     scanoutOffsetY: display.scanoutOffsetY,
     fpsMax: Number.isFinite(Number(display.fpsMax)) ? Number(display.fpsMax) : 0,
-    drm: resolvedOptions.drm || '/dev/dri/card0',
+    drm: resolvedOptions.drm || '',
     gpuMode: resolvedOptions.gpuMode || 'auto',
     gpuStartupOverride: resolvedOptions.gpuStartupOverride || '',
     useOverlay: true,

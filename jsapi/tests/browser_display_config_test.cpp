@@ -57,31 +57,42 @@ int main()
         stream << contents;
         assert(stream.good());
     };
-    const auto mode = [&]() {
-        return browser::display::currentDrmModeSpec(drmRoot, drmRoot + "/state");
+    const auto probe=[&]{return browser::display::currentDrmOutput(drmRoot,drmRoot);};
+    const auto connector=[&](const std::string& name,const std::string& status,const std::string& enabled){
+        std::string p=drmRoot+"/"+name;
+        assert(mkdir(p.c_str(),0700)==0);
+        put(p+"/status",status);put(p+"/enabled",enabled);put(p+"/modes","568x1210\n");
     };
-    assert(mode().empty());
-    // Exercise both the preferred connector list and the directory fallback.
-    for (const std::string name : {"card0-DSI-1", "card1-DP-2"}) {
-        const std::string base = drmRoot + "/" + name;
-        assert(mkdir(base.c_str(), 0700) == 0);
-        put(base + "/modes", "960x266\n800x600\n");
-        assert(mode().empty());  // Missing status is not connection evidence.
-        for (const std::string& status : std::vector<std::string>{"disconnected\n", "unknown\n", "", "not connected\n",
-                 "connected extra\n", "connected\nunknown\n", "CONNECTED\n", std::string("connected\0", 10)}) {
-            put(base + "/status", status);
-            assert(mode().empty());
-        }
-        for (const std::string status : {"connected", "connected\n"}) {
-            put(base + "/status", status);
-            assert(mode() == "960x266");
-        }
-        assert(unlink((base + "/modes").c_str()) == 0);
-        assert(unlink((base + "/status").c_str()) == 0);
-        assert(rmdir(base.c_str()) == 0);
-    }
-    put(drmRoot + "/state", "crtc[0]\n mode: \"266x960\"\n");
-    assert(mode() == "266x960");
-    assert(unlink((drmRoot + "/state").c_str()) == 0);
+    auto remove=[&](const std::string& name){
+        std::string p=drmRoot+"/"+name;
+        for(auto field:{"/status","/enabled","/modes"})assert(!unlink((p+field).c_str()));
+        assert(!rmdir(p.c_str()));
+    };
+    assert(probe().error=="no-active-display");
+    connector("card0-Writeback-1","connected\n","enabled\n");
+    connector("card64-DSI-1","connected\n","enabled\n");
+    connector("card02-eDP-1","connected\n","enabled\n");
+    assert(probe().device.empty());
+    connector("card1-HDMI-A-1","connected","enabled");
+    assert(probe().device=="/dev/dri/card1");
+    connector("card2-DSI-2","disconnected\n","enabled\n");
+    assert(probe().device=="/dev/dri/card1");
+    put(drmRoot+"/card2-DSI-2/status","connected\n");
+    assert(probe().device=="/dev/dri/card2" && probe().mode=="568x1210");
+    put(drmRoot+"/card2-DSI-2/modes","936x280\n280x936\n");
+    assert(probe().error=="unknown-active-mode");
+    assert(!mkdir((drmRoot+"/2").c_str(),0700));
+    put(drmRoot+"/2/state","crtc[6]: unused\n mode: \"800x600\"\ncrtc[7]: panel\n mode: \"280x936\"\n"
+        "connector[8]: DSI-2\n crtc=panel\nconnector[9]: HDMI-A-2\n crtc=unused\n");
+    assert(probe().mode=="280x936" && probe().connector=="DSI-2");
+    connector("card3-eDP-1","connected\n","enabled\n");
+    assert(probe().error=="ambiguous-display");
+    put(drmRoot+"/card3-eDP-1/enabled","disabled\n");
+    assert(probe().device=="/dev/dri/card2");
+    put(drmRoot+"/card2-DSI-2/status",std::string("connected\0",10));
+    assert(probe().device=="/dev/dri/card1");
+    for(auto name:{"card0-Writeback-1","card64-DSI-1","card02-eDP-1","card1-HDMI-A-1","card2-DSI-2","card3-eDP-1"})
+        remove(name);
+    assert(!unlink((drmRoot+"/2/state").c_str()) && !rmdir((drmRoot+"/2").c_str()));
     assert(rmdir(drmRoot.c_str()) == 0);
 }

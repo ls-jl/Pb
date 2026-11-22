@@ -184,7 +184,7 @@ sys.exit(74)
         str(PROJECT / 'chromium/embedder/pen_exit.cc'), '-pthread', '-lsqlite3', '-o', str(binary)]
     subprocess.run(compile_command,check=True)
     env = dict(os.environ, CHROMIUM_VAR_DIR=str(var), CHROMIUM_SESSION_ID=session,
-        CHROMIUM_GPU_MODE='off', CHROMIUM_MPP_MODE='off', CHROMIUM_OUTPUT_MODE='cooperative',
+        CHROMIUM_GPU_MODE='off', CHROMIUM_MPP_MODE='off', CHROMIUM_DRM_DEVICE='/dev/dri/card2', CHROMIUM_OUTPUT_MODE='cooperative',
         CHROMIUM_PEN_GPU_LIBRARY_SCOPE='scoped', CHROMIUM_DIAGNOSTIC_NO_SANDBOX='1',
         CHROMIUM_PANEL_WIDTH='960', CHROMIUM_PANEL_HEIGHT='266', CHROMIUM_PANEL_ROTATION='270',
         CHROMIUM_SCANOUT_X='107', CHROMIUM_SCANOUT_Y='0', CHROMIUM_TEST_TIMEOUT='15',
@@ -842,6 +842,8 @@ IFS= read -r command
         rows=[json.loads(line) for line in (var/'observed').read_text().splitlines()[start:]]
         assert len(rows)==attempts and len({item['parent'] for item in rows})==1,rows
         assert '--pen-renderer-status=gpu' in rows[0]['args'],rows
+        assert [a for a in rows[0]['args'] if a.startswith('--render-node-override=')]==[
+            '--render-node-override=/dev/dri/card2'],rows
         assert '--num-raster-threads=2' in rows[0]['args'],rows
         assert '--enable-gpu-rasterization' in rows[0]['args'],rows
         assert rows[0]['args'].count('--double-buffer-compositing')==1,rows

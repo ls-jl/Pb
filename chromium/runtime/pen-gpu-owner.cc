@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
 // Native GPU/session owner. Kernel operations are synchronous and never forced.
 #include "pen-gpu-owner-state.h"
+#include "../shared/pen-drm-device.h"
 #ifdef PEN_GPU_DIAGNOSTIC_OWNER
 #include "pen-gpu-diagnostic-profile.h"
 #else
@@ -465,6 +466,14 @@ class LinuxOperations final : public Operations {
     struct stat st;
     borrowed_=!lstat("/dev/mali0",&st) && S_ISCHR(st.st_mode);
     if(borrowed_)std::fprintf(stderr,"Pen GPU owner: existing node, kernel driver remains system-owned\n");
+    // A borrowed driver may use a different firmware allocator. Only a
+    // genuinely absent heap permits this probe; never replace a foreign
+    // node, or treat an unreadable or malformed heap as a working allocator.
+    if(borrowed_ && nativeHeap_ && readFile(root_+"/mali-driver-profile")==kMaliDevelopmentProfile &&
+        absent("/dev/dma_heap/system")) {
+      nativeHeap_=false;
+      std::fprintf(stderr,"Pen GPU owner: firmware allocator unverified; probing without module changes\n");
+    }
     return borrowed_;
 #endif
   }
@@ -594,7 +603,9 @@ class LinuxOperations final : public Operations {
       "LD_LIBRARY_PATH="+root_+"/gpu/mali/lib:"+root_+"/lib",
       "LD_PRELOAD="+root_+"/gpu/mali/lib/libpen-mali-gbm-compat.so"};
     std::vector<char*> environment;for(auto& value:entries)environment.push_back(value.data());environment.push_back(nullptr);
-    char card[]="/dev/dri/card0";char* argv[]={const_cast<char*>(executable.c_str()),card,nullptr};
+    char* card=getenv("CHROMIUM_DRM_DEVICE");
+    if (!pen_drm_device_valid(card)) { reason_="invalid-probe-drm-device"; return ProbeResult::Failed; }
+    char* argv[]={const_cast<char*>(executable.c_str()),card,nullptr};
     posix_spawnattr_t attr;posix_spawn_file_actions_t actions;
     if(posix_spawnattr_init(&attr))return ProbeResult::Failed;
     if(posix_spawn_file_actions_init(&actions)) {posix_spawnattr_destroy(&attr);return ProbeResult::Failed;}
@@ -730,6 +741,7 @@ int main(int argc,char** argv) {
       session.find_first_not_of("0123456789abcdef")!=std::string::npos ||
       !decimal(argv[4],generation) || !generation || generation>UINT_MAX || readFile(work+"/browser-session")!=session)return 2;
   const char* mode=getenv("CHROMIUM_GPU_MODE");
+  if(!pen_drm_device_valid(getenv("CHROMIUM_DRM_DEVICE")))return 2;
   if(!mode || (std::strcmp(mode,"auto") && std::strcmp(mode,"required")))return 2;
   bool developmentG29=false;
   if(!absent(root+"/mali-driver-profile")) {

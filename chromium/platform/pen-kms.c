@@ -70,6 +70,31 @@ fail:
     return -1;
 }
 
+/* Resolve the sysfs connector against the already-open card. Current avoids
+ * probing outputs or changing their modes during the MiniApp session. */
+uint32_t pen_kms_connector_crtc(int fd, const char *name)
+{
+    drmModeRes *res=drmModeGetResources(fd);
+    if (!res) return 0;
+    uint32_t crtc=0;
+    for (int i=0;i<res->count_connectors;++i) {
+        drmModeConnector *c=drmModeGetConnectorCurrent(fd,res->connectors[i]);
+        if (!c) continue;
+        const char *type=drmModeGetConnectorTypeName(c->connector_type);
+        char connector[64];
+        bool match=type && snprintf(connector,sizeof(connector),"%s-%u",type,c->connector_type_id)>0 &&
+            !strcmp(connector,name);
+        if (match && c->connection==DRM_MODE_CONNECTED && c->encoder_id) {
+            drmModeEncoder *encoder=drmModeGetEncoder(fd,c->encoder_id);
+            if (encoder) { crtc=encoder->crtc_id; drmModeFreeEncoder(encoder); }
+        }
+        drmModeFreeConnector(c);
+        if (match) break;
+    }
+    drmModeFreeResources(res);
+    return crtc;
+}
+
 int pen_kms_open(struct pen_kms *kms, int fd, uint32_t hint,
                  int width, int height, int x, int y)
 {

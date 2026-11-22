@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
 // Single-threaded native owner of the Chromium/Weston session. No run.sh.
 #include "pen_exit.h"
+#include "../shared/pen-drm-device.h"
 #include "pen_control.h"
 #include "pen_capture_audio_config.h"
 #include "pen-capture-discovery.h"
@@ -861,6 +862,12 @@ int main(int argc, char** argv) {
     return 2;
   }
   Environment common = inherited();
+  const auto drmDevice=env("CHROMIUM_DRM_DEVICE");
+  if (!pen_drm_device_valid(drmDevice.c_str())) {
+    fail("missing or invalid selected primary DRM device"); return 2;
+  }
+  std::fprintf(stderr,"Pen display route: device=%s connector=%s\n",
+      drmDevice.c_str(),env("CHROMIUM_DRM_CONNECTOR","unspecified").c_str());
   common["LD_LIBRARY_PATH"] = root + "/lib";
   // Neutral GBM/GLVND must not discover firmware drivers. /dev/null is an
   // intentionally non-directory search root, not an empty path/CWD fallback.
@@ -1115,7 +1122,7 @@ int main(int argc, char** argv) {
         args.insert(args.end(), {"--gpu-launcher=/bin/sh " + root + "/runtime/gpu-launcher.sh",
             "--double-buffer-compositing",
             "--disable-gpu-sandbox", "--pen-gpu-library-scope=scoped", "--use-gl=angle", "--use-angle=gles",
-            "--ignore-gpu-blocklist", "--render-node-override=/dev/dri/card0", "--disable-features=Vulkan"});
+            "--ignore-gpu-blocklist", "--render-node-override="+drmDevice, "--disable-features=Vulkan"});
 #if defined(PEN_WAYLAND_SYNC_FILE_EXPERIMENT)
         args.push_back("--pen-wayland-sync-file");
 #endif

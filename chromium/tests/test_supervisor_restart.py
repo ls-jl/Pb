@@ -68,7 +68,7 @@ esac
                     '-I' + str(ROOT / 'embedder'), '-o', str(root / 'pen_state')], check=True)
     env = dict(os.environ, PATH=str(root / 'bin') + ':' + os.environ['PATH'],
                CHROMIUM_VAR_DIR=str(var), CHROMIUM_GPU_MODE='off', CHROMIUM_MPP_MODE='off',
-               CHROMIUM_OUTPUT_MODE='cooperative', CHROMIUM_PEN_GPU_LIBRARY_SCOPE='scoped',
+               CHROMIUM_DRM_DEVICE='/dev/dri/card2', CHROMIUM_OUTPUT_MODE='cooperative', CHROMIUM_PEN_GPU_LIBRARY_SCOPE='scoped',
                CHROMIUM_DIAGNOSTIC_NO_SANDBOX='1', CHROMIUM_TEST_TIMEOUT='15')
     result = subprocess.run(['sh', str(root / 'run.sh'), 'about:blank'], env=env,
                             capture_output=True, text=True, timeout=30)

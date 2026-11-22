@@ -57,7 +57,7 @@ class SupervisorTests(unittest.TestCase):
             if value is None:continue
             path=runtime/name;path.write_text(value);path.chmod(0o644)
         env=dict(os.environ,CHROMIUM_VAR_DIR=str(work),CHROMIUM_SESSION_ID=session,CHROMIUM_GPU_MODE='auto',
-            CHROMIUM_OUTPUT_MODE='cooperative',CHROMIUM_PEN_GPU_LIBRARY_SCOPE='scoped',CHROMIUM_DIAGNOSTIC_NO_SANDBOX='1',
+            CHROMIUM_DRM_DEVICE='/dev/dri/card2', CHROMIUM_OUTPUT_MODE='cooperative',CHROMIUM_PEN_GPU_LIBRARY_SCOPE='scoped',CHROMIUM_DIAGNOSTIC_NO_SANDBOX='1',
             CHROMIUM_PANEL_WIDTH='960',CHROMIUM_PANEL_HEIGHT='266',CHROMIUM_PANEL_ROTATION='270',
             CHROMIUM_SCANOUT_X='0',CHROMIUM_SCANOUT_Y='0',CHROMIUM_TEST_TIMEOUT='15',CHROMIUM_PEN_DIAGNOSTICS='1',
             CHROMIUM_INPUT_BRINGUP='1',CHROMIUM_CAPTURE_SOCKET='fixture',CHROMIUM_PEN_WEBGL_SYNC_EXPERIMENT='baseline',

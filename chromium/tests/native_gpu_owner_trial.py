@@ -276,7 +276,7 @@ def main():
         nonlocal process,durable_owner,pm_pending,reset_pending
         case=dict(generation=index,expected=expected,state='launching');report['cases'].append(case);save()
         command=('exec env -i PATH=/usr/bin:/bin LANG=C HOME='+work+' TMPDIR='+work+
-                 ' LD_LIBRARY_PATH='+remote+'/lib CHROMIUM_GPU_MODE=auto '+remote+'/libexec/pen-gpu-owner '+
+                 ' LD_LIBRARY_PATH='+remote+'/lib CHROMIUM_GPU_MODE=auto CHROMIUM_DRM_DEVICE=/dev/dri/card0 '+remote+'/libexec/pen-gpu-owner '+
                  remote+' '+work+' '+session+' '+str(index))
         with (args.output/('worker-'+str(index)+'.log')).open('x') as log:
             durable=bound_diagnostic and expected=='gpu'

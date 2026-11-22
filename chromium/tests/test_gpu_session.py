@@ -54,7 +54,7 @@ if [ "${REMOVE_NODE:-0}" = 1 ]; then rm -f "$PEN_GPU_TEST_NODE"; fi
 exit "$PROBE_RESULT"
 ''');path.chmod(0o755)
         environment=dict(os.environ,PATH=str(runtime/'bin')+':'+os.environ['PATH'],
-            CHROMIUM_GPU_MODE=mode,PEN_GPU_TEST_NODE=str(target),PROBE_RESULT=str(probe),
+            CHROMIUM_DRM_DEVICE='/dev/dri/card2', CHROMIUM_GPU_MODE=mode,PEN_GPU_TEST_NODE=str(target),PROBE_RESULT=str(probe),
             PROBE_TRACE=str(root/'probe'),FORBIDDEN_TRACE=str(root/'forbidden'),
             ASAN_OPTIONS='detect_leaks=1:halt_on_error=1',UBSAN_OPTIONS='halt_on_error=1')
         environment.pop('LD_PRELOAD',None);environment.pop('LD_LIBRARY_PATH',None)
@@ -73,7 +73,7 @@ exit "$PROBE_RESULT"
             if (root/'probe').exists():
                 self.assertEqual((root/'probe').read_text().splitlines(),[
                     str(runtime/'gpu/mali/lib')+':'+str(runtime/'lib'),
-                    str(runtime/'gpu/mali/lib/libpen-mali-gbm-compat.so'),'/dev/dri/card0'])
+                    str(runtime/'gpu/mali/lib/libpen-mali-gbm-compat.so'),'/dev/dri/card2'])
             return result,value,(root/'probe').exists()
 
     def test_missing_or_regular_node_never_attempts_module_loading(self):

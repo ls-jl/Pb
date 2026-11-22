@@ -39,7 +39,7 @@ class NativeGpuOwnerTests(unittest.TestCase):
         cls.build.cleanup()
 
     def environment(self):
-        environment = dict(os.environ, CHROMIUM_GPU_MODE='auto',
+        environment = dict(os.environ, CHROMIUM_GPU_MODE='auto', CHROMIUM_DRM_DEVICE='/dev/dri/card2',
             ASAN_OPTIONS='abort_on_error=1:detect_leaks=1', UBSAN_OPTIONS='halt_on_error=1')
         environment.pop('LD_PRELOAD',None)
         return environment
@@ -136,15 +136,20 @@ class NativeGpuOwnerTests(unittest.TestCase):
                 self.assertEqual(state.read_text(),bad)
 
     def test_actual_probe_retries_interrupted_wait_and_joins_cancelled_child(self):
-        for mode in ('probe','cancel-probe'):
+        for mode in ('probe','cancel-probe','borrow-probe','borrow-failed-probe'):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory(prefix='pen-gpu-owner-probe-') as temporary:
                 root = Path(temporary)
                 (root/'libexec').mkdir()
                 (root/'gpu/mali/lib').mkdir(parents=True)
                 shutil.copy2(self.root/'probe',root/'libexec/pen-gpu-probe')
                 shutil.copy2(self.root/'shim.so',root/'gpu/mali/lib/libpen-mali-gbm-compat.so')
+                env=self.environment()
+                if mode.startswith('borrow-'):
+                    (root/'gpu-system-heap-owner').write_text('native-experiment-v1\n')
+                    (root/'mali-driver-profile').write_text('g29p1-gles-dev-v1\n')
+                    if mode=='borrow-failed-probe':env['CHROMIUM_DRM_DEVICE']='/dev/dri/card3'
                 result = subprocess.run([str(self.root/'io'),temporary,mode],capture_output=True,text=True,timeout=8,
-                    env=self.environment())
+                    env=env)
                 self.assertEqual(result.returncode,0,result.stderr)
 
     def test_device_actor_rejects_wrong_ownership_before_accessing_any_files(self):
@@ -186,7 +191,7 @@ class NativeGpuOwnerTests(unittest.TestCase):
             # HaasUI dataDir may contain repeated separators. The owner keeps
             # strict canonical admission; its caller must normalize the boundary.
             env=dict(self.environment(),CHROMIUM_VAR_DIR=str(work.parent)+'//'+work.name,CHROMIUM_SESSION_ID=session,
-                CHROMIUM_GPU_MODE='required',CHROMIUM_OUTPUT_MODE='cooperative',CHROMIUM_PEN_GPU_LIBRARY_SCOPE='scoped',
+                CHROMIUM_GPU_MODE='required',CHROMIUM_DRM_DEVICE='/dev/dri/card2', CHROMIUM_OUTPUT_MODE='cooperative',CHROMIUM_PEN_GPU_LIBRARY_SCOPE='scoped',
                 CHROMIUM_DIAGNOSTIC_NO_SANDBOX='1',CHROMIUM_PANEL_WIDTH='960',CHROMIUM_PANEL_HEIGHT='266',
                 CHROMIUM_PANEL_ROTATION='270',CHROMIUM_SCANOUT_X='107',CHROMIUM_SCANOUT_Y='0',CHROMIUM_TEST_TIMEOUT='15')
             done=subprocess.run([str(runtime/'browser-supervisor'),'about:blank'],env=env,
