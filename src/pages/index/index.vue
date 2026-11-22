@@ -27,10 +27,11 @@
           <text v-if="feedback" class="section-label">{{ feedback }}</text>
         </div>
         <div v-if="diagInfo" class="consent-panel">
-          <text class="section-label">打开即发送设备配置；点击启动后 60 秒内分段发送启动阶段和触摸计数。不含输入、坐标或网址。服务器可见来源 IP，已发送不可撤回。</text>
+          <text class="consent-purpose">启动诊断有助于开发者定位黑屏、触摸无响应等故障。</text>
+          <text class="section-label">同意后，打开应用即发送设备配置，点击启动后 60 秒内分段发送启动阶段和触摸计数。不含输入内容、坐标或网址。服务器可见来源 IP，已发送的报告无法撤回。</text>
           <div class="button-row">
-            <text v-if="diagConsent !== 'on'" class="mode-option" @click="chooseDiagnostics(true)">同意</text>
-            <text class="mode-option mode-option-last" @click="chooseDiagnostics(false)">{{ diagConsent === 'on' ? '关闭并清空' : '不同意' }}</text>
+            <text v-if="diagConsent !== 'on'" class="consent-button consent-accept" @click="chooseDiagnostics(true)">同意上报</text>
+            <text class="consent-button" @click="chooseDiagnostics(false)">{{ diagConsent === 'on' ? '关闭并清空' : '不同意' }}</text>
           </div>
         </div>
       </div>
@@ -285,5 +286,26 @@ export default {
   margin-right: 8px;
   background-color: #151b22;
   padding: 10px;
+}
+.consent-purpose {
+  color: #f5f7fa;
+  font-size: 16px;
+  margin-bottom: 3px;
+}
+.consent-button {
+  width: 106px;
+  height: 44px;
+  line-height: 44px;
+  margin-top: 5px;
+  margin-right: 8px;
+  border-radius: 6px;
+  text-align: center;
+  font-size: 16px;
+  color: #f5f7fa;
+  background-color: #26323d;
+}
+.consent-accept {
+  color: #081018;
+  background-color: #8fd0ff;
 }
 </style>

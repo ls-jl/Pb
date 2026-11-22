@@ -23,6 +23,7 @@ from capture_trial_profile import capture_trial_profile
 from miniapp_rotation_trial import raw_point
 from native_app_registry import _identifier
 from native_renderer_evidence import decode_renderer
+from native_renderer_evidence import observe_renderer
 from installed_jsapi_binding import verify_installed_jsapi
 from native_session_readiness import presented_identity, scoped_identity, terminate_scoped_supervisor
 from remote_shell import checked_shell
@@ -171,6 +172,7 @@ def main():
     parser.add_argument('--archive', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--installed', action='store_true', help='Verify an already installed exact artifact; do not reinstall')
+    parser.add_argument('--gpu-smoke', action='store_true', help='Require presented hardware GPU evidence and process-specific Mali mappings')
     parser.add_argument('--keyboard-smoke', action='store_true', help='Explicit capture-enabled keyboard trial; install ordinary package afterward')
     parser.add_argument('--update-smoke', action='store_true', help='After ordinary touch smoke, physically open Settings/About and check for no available update')
     parser.add_argument('--tabs-smoke', action='store_true', help='Ordinary package: create more than eight logical tabs, then restore original tabs through native UI')
@@ -197,6 +199,7 @@ def main():
         manifest = json.loads(archive.read('manifest.json'))
         runtime_bytes = archive.read('assets/browser-runtime/runtime-manifest.json')
         runtime_manifest = json.loads(runtime_bytes)
+        expanded_size = sum(entry.file_size for entry in archive.infolist())
         engine_sha256 = next(item['sha256'] for item in runtime_manifest['files'] if item['path'] == 'pen_browser')
     launch_configuration(receipt, manifest, args.keyboard_smoke)
     args.output.mkdir(parents=True, mode=0o700, exist_ok=False)
@@ -229,6 +232,10 @@ def main():
 
     assert shell('uname -m') == 'aarch64'
     assert stopped() and not shell('pidof wpe-drm-minimal WPEWebProcess WPENetworkProcess || true')
+    free = int(shell('df -Pk /userdisk').splitlines()[-1].split()[3])*1024
+    backup_size = int(shell('du -sk ' + q(PKG+'/data')).split()[0])*1024
+    needed = backup_size + 128*1024**2 + (0 if args.installed else expanded_size + args.archive.stat().st_size)
+    assert free > needed, 'Insufficient installation/backup space; existing application untouched'
     cfg = json.loads(read('/etc/miniapp/resources/cfg.json'))
     profile.validate(args.serial, cfg['screen'])
     primary_size, _ = primary_geometry(profile, cfg['screen'])
@@ -399,6 +406,14 @@ def main():
         result['gpu_profile'] = read(WORK + '/gpu-profile')
         result['renderer'] = decode_renderer(bytes.fromhex(shell('od -An -tx1 -v ' + q(WORK + '/browser-renderer'))))
         assert result['renderer']['session'] == result['session']
+        if args.gpu_smoke:
+            assert result['gpu_profile'] == 'gpu', 'GPU probe did not select hardware'
+            scope = json.loads(subprocess.check_output([sys.executable,
+                str(Path(__file__).with_name('collect_gpu_scope.py')), '--serial', args.serial,
+                '--runtime', runtime, '--scope', 'scoped'], text=True, timeout=45))
+            result['driver_scope'] = scope
+            result['gpu_evidence'] = wait(lambda:observe_renderer(shell, WORK, result['session'],
+                owned, scope, 'gpu'), 'No presented Mali renderer evidence')
         browser_pid = result['renderer']['browser_pid']
         assert str(browser_pid).isdecimal()
         assert shell('readlink /proc/' + str(browser_pid) + '/exe') == runtime + '/pen_browser'
