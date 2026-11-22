@@ -24,7 +24,7 @@ inline struct pen_host_scene makeScene(const Observation& observation, const std
     const auto& facts = observation.facts;
     // A positively observed system editor/panel must never fall through to
     // pixel-based compatibility admission when another capability is unknown.
-    if (facts.keyboard || facts.controlCenter) return scene;
+    if (facts.keyboard || facts.controlCenter || (facts.foregroundKnown && !facts.foreground)) return scene;
     if (observation.fresh && !facts.supported && visible) scene.state = PEN_HOST_UNSUPPORTED;
     else if (observation.fresh && facts.complete && facts.foreground && !facts.keyboard && !facts.controlCenter &&
         visible && facts.gesturesVerified && config.rotation >= 0 && config.rotation <= 270 && !(config.rotation % 90) &&

@@ -1,6 +1,7 @@
 <template>
   <div class="frame-page">
-    <hole ref="browserHole" class="browser-hole"></hole>
+    <hole ref="browserHole" class="browser-hole" @touchstart="observeHole('holeStart')"
+      @touchend="observeHole('holeEnd')" @touchcancel="observeHole('holeCancel')"></hole>
     <textarea
       v-if="systemKeyboardEnabled && keyboard.textareaVisible"
       :key="keyboard.activeRequest && keyboard.activeRequest.id"
@@ -72,6 +73,12 @@ export default {
     this.teardownControllers()
   },
   methods: {
+    observeHole(operation) {
+      // Observation only: never synthesise a Wayland event or claim ownership.
+      const owner = this.$page && this.$page.options && this.$page.options.observeLaunch
+      if ((this.pageVisible || operation === 'end') && owner && browserPlayer.launchDiagnostics)
+        browserPlayer.launchDiagnostics({ operation, owner })
+    },
     ensureControllers() {
       for (const name of ['keyboardBridge', 'browserLifecycle']) {
         if (!Object.prototype.hasOwnProperty.call(this, name)) {
@@ -219,6 +226,7 @@ export default {
         console.warn('chromium frame onHide ignored while keyboard active')
         return
       }
+      this.observeHole('end')
       if (retain) this.scheduleHiddenReturn()
       else this.browserLifecycle.leaveFrame('浏览器已关闭')
     },
@@ -228,6 +236,7 @@ export default {
       this.pageVisible = false
       this.keyboardReturnPending = false
       this.clearKeyboardHideTimer()
+      this.observeHole('end')
       this.teardownControllers()
     },
   },

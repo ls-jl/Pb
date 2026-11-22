@@ -67,6 +67,7 @@ if __name__ == '__main__':
     inputs['scripts/build_chromium_platform.sh'] = digest(project / 'scripts/build_chromium_platform.sh')
     inputs['chromium/repaint_policy.py'] = digest(project / 'chromium/repaint_policy.py')
     inputs['chromium/shared/pen-host-scene.h'] = digest(project / 'chromium/shared/pen-host-scene.h')
+    inputs['chromium/shared/pen-launch-input.h'] = digest(project / 'chromium/shared/pen-launch-input.h')
     inputs['chromium/shared/pen-host-scene-wire.h'] = digest(project / 'chromium/shared/pen-host-scene-wire.h')
     inputs['chromium/runtime/pen-shell.c'] = digest(project / 'chromium/runtime/pen-shell.c')
     for name in ('chromium/platform/browser-touch-gesture.c', 'chromium/platform/browser-touch-gesture.h'):

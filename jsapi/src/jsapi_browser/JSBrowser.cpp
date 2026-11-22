@@ -8,6 +8,9 @@
 #include "BrowserSessionPolicy.h"
 #include "BrowserHostInputState.h"
 #include "BrowserHostScene.h"
+#include "BrowserLaunchDiagnostics.h"
+#include "../../../chromium/shared/pen-launch-budget.h"
+#include "../../../chromium/shared/pen-launch-input.h"
 #include "BrowserVisibilityCopy.h"
 #include "../../../chromium/shared/pen-webgl-sync-policy.h"
 #include "JQuickContext.h"
@@ -413,7 +416,11 @@ static bool validSessionId(const std::string& id)
     return id.size() == 32 && id.find_first_not_of("0123456789abcdef") == std::string::npos;
 }
 
-struct HostScenePublication { std::string scene, diagnostic; };
+struct HostScenePublication {
+    std::string scene, diagnostic;
+    pen_launch_input* meter=nullptr;
+    ~HostScenePublication(){if(meter)munmap(meter,sizeof(*meter));}
+};
 
 static bool publishHostScene(const std::string& workdir, const std::string& session,
     const hostinput::Observation& observation, bool visible, const hostinput::SceneConfig& config,
@@ -424,6 +431,19 @@ static bool publishHostScene(const std::string& workdir, const std::string& sess
     if (process::readSessionValue(workdir, "browser-session") != session ||
         process::readSessionValue(workdir, "browser-stop.request") == session) return false;
     const auto scene = hostinput::makeScene(observation, session, visible, config);
+    if(publication->meter){
+        const auto& facts=observation.facts;
+        // Publish categories only. Unknown Falcon ABI errors may contain
+        // mangled names and addresses and must never be copied into a report.
+        timespec t{};
+        if(!clock_gettime(CLOCK_MONOTONIC,&t) && pen_launch_active(publication->meter,uint64_t(t.tv_sec)*1000000000+t.tv_nsec)){
+            unsigned reason=!observation.fresh?1:!visible?2:facts.keyboard?3:facts.controlCenter?4:
+                facts.reason=="gesture_unverified"?5:!facts.supported?6:
+                facts.reason=="hint_invalid"?7:facts.reason=="dimensions_mismatch"?8:
+                !facts.complete?9:!facts.foreground?10:scene.state==PEN_HOST_CLEAR?11:12;
+            __atomic_store_n(&publication->meter->host_reason,reason,__ATOMIC_RELAXED);
+        }
+    }
     if (diagnostics) {
         const auto& facts = observation.facts;
         std::ostringstream diagnostic;
@@ -458,6 +478,61 @@ public:
     }
 
     ~JSBrowserPlayer() override = default;
+
+    void launchDiagnostics(JQFunctionInfo& info)
+    {
+        JSContext* ctx=info.GetContext();
+        if(JQuick::getAppid(ctx)!="8001237796221269"){info.GetReturnValue().Set("");return;}
+        const std::string data=JQuick::getDataDir(ctx), workspace=JQuick::getWorkspace(ctx);
+        if(data.empty()||data.front()!='/'||workspace.empty()||workspace.front()!='/'){info.GetReturnValue().Set("");return;}
+        const std::string work=data+"/browser/chromium",dir=work+"/diagnostics",path=dir+"/launch-consent";
+        const std::string op=getStringProperty(ctx,info.Length()?info[0]:JS_UNDEFINED,"operation","");
+        const auto owner=getStringProperty(ctx,info.Length()?info[0]:JS_UNDEFINED,"owner","");
+        if(op=="holeStart"||op=="holeEnd"||op=="holeCancel"){
+            auto pub=hostPublication_;
+            timespec t{};
+            if(owner==launchCode_ && !owner.empty() && pub->meter && !clock_gettime(CLOCK_MONOTONIC,&t))
+                pen_launch_count(pub->meter,uint64_t(t.tv_sec)*1000000000+t.tv_nsec,
+                    op=="holeStart"?PEN_HOLE_START:op=="holeEnd"?PEN_HOLE_END:PEN_HOLE_CANCEL);
+            info.GetReturnValue().Set(false);return;
+        }
+        if(op=="end"){
+            if(owner==launchCode_){launchDiag_.stop();launchCode_.clear();}
+            info.GetReturnValue().Set(std::string());return;
+        }
+        if(op!="status" && op!="open" && op!="enable" && op!="disable" && op!="start"){
+            info.GetReturnValue().Set("");return;
+        }
+        std::string epoch=process::readSessionValue(dir,"launch-consent");
+        if(op=="enable" && !validSessionId(epoch)){
+            if(!ensureDirRecursive(dir)||!process::newSessionId(epoch)||!writeFileAtomic(path,epoch,0600,true))epoch.clear();
+        }
+        if(op=="disable"){
+            epoch.clear();
+            if(ensureDirRecursive(dir) && writeFileAtomic(path,"off",0600,true)){
+                if(auto* meter=pen_launch_map((work+"/launch-input.v1").c_str())){
+                    __atomic_store_n(&meter->active,0,__ATOMIC_RELEASE);munmap(meter,sizeof(*meter));
+                }
+                launchDiag_.stop();launchCode_.clear();
+                int d=open(dir.c_str(),O_DIRECTORY|O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
+                int lock=d>=0?openat(d,"lock",O_RDWR|O_CREAT|O_NOFOLLOW|O_CLOEXEC,0600):-1;
+                if(lock>=0 && !flock(lock,LOCK_EX))pen_launch::clearGroups(d);
+                if(d>=0){unlinkat(d,"launch-status",0);close(d);}
+                if(lock>=0)close(lock);
+                epoch="off";
+            }
+            else epoch=process::readSessionValue(dir,"launch-consent");
+        }
+        if(validSessionId(epoch) && (op=="open" || op=="enable" || op=="start")){
+            if(launchCode_.empty())process::newSessionId(launchCode_);
+            if(validSessionId(launchCode_) && launchDiag_.open(work,workspace+"/assets",launchCode_,epoch) && op=="start")
+                launchDiag_.click();
+        }
+        std::string status=process::readSessionValue(dir,"launch-status");
+        if(status.size()>32 || status.find_first_not_of("0123456789abcdef:qunstroig")!=std::string::npos)status.clear();
+        info.GetReturnValue().Set(std::string("{\"consent\":\"")+(validSessionId(epoch)?"on":epoch=="off"?"off":"unset")+
+            "\",\"owner\":\""+launchCode_+"\",\"status\":\""+status+"\"}");
+    }
 
     void prepareRuntime(JQFunctionInfo& info)
     {
@@ -664,6 +739,7 @@ public:
             hostFrameworkRotation_ = frameworkRotation; hostGestureEdge_ = gestureEdge;
             hostDrmWidth_ = drmWidth; hostDrmHeight_ = drmHeight; hostOffsetX_ = x; hostOffsetY_ = y;
             hostDiagnostics_ = diagnostics; hostPublication_ = std::make_shared<HostScenePublication>();
+            if(!launchCode_.empty())hostPublication_->meter=pen_launch_map((workdir+"/launch-input.v1").c_str());
         }
         publishState("starting", "chromium session=" + session);
         info.GetReturnValue().Set(static_cast<int32_t>(identity.pid));
@@ -1270,6 +1346,8 @@ private:
     std::string pidFile_;
     std::string workdir_;
     std::string runtimePath_;
+    LaunchDiagnostics launchDiag_;
+    std::string launchCode_;
     std::unique_ptr<hostinput::Observer> hostInputState_;
     std::unique_ptr<hostinput::Observer> hostScene_;
     bool hostDiagnostics_ = false;
@@ -1291,6 +1369,7 @@ static JSValue createBrowserPlayer(JQModuleEnv* env)
     });
 
     tpl->SetProtoMethod("prepareRuntime", &JSBrowserPlayer::prepareRuntime);
+    tpl->SetProtoMethod("launchDiagnostics", &JSBrowserPlayer::launchDiagnostics);
     tpl->SetProtoMethod("startBrowser", &JSBrowserPlayer::startBrowser);
     tpl->SetProtoMethod("stopBrowser", &JSBrowserPlayer::stopBrowser);
     tpl->SetProtoMethod("isBrowserRunning", &JSBrowserPlayer::isBrowserRunning);

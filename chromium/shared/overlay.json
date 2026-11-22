@@ -1,4 +1,5 @@
 {
+  "chromium/shared/pen-launch-budget.h": "pen_browser/pen-launch-budget.h",
   "chromium/shared/DMABufCPUAccess.h": "pen_browser/DMABufCPUAccess.h",
   "chromium/shared/pen-host-scene-wire.h": "pen_browser/pen-host-scene-wire.h",
   "chromium/shared/pen-capture-host.h": "pen_browser/pen-capture-host.h",

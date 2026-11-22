@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 #include "pen_diagnostics.h"
+#include "pen_browser/pen-launch-budget.h"
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -1012,6 +1013,9 @@ bool DiagnosticsQueue::SetDeviceConsent(bool enabled, base::Time now) {
   // Publish the new epoch first: even a crash/cleanup failure invalidates old
   // entries. Re-enabling never resurrects reports from a former consent epoch.
   if (!WriteConsent(directory_.get(), enabled)) return false;
+  if (!enabled && Exists(directory_.get(), "launch-consent") &&
+      (!AtomicWrite(directory_.get(), "launch-consent", "off") ||
+       !pen_launch::clearGroups(directory_.get()))) return false;
   base::DictValue state;
   DiagnosticsConsent consent;
   if (!Load(now, &state, &consent)) {
@@ -1198,7 +1202,16 @@ DiagnosticsEnqueueResult DiagnosticsQueue::Store(
   if (!compression::GzipCompress(raw, &gzip) || gzip.size() > kFileLimit)
     return DiagnosticsEnqueueResult::kStorageError;
   auto* records = state.FindList("records");
-  if (records->size() == 3) {
+  std::vector<std::string> launches;
+  size_t legacy_files = 0;
+  if (!pen_launch::groups(directory_.get(), launches, legacy_files))
+    return DiagnosticsEnqueueResult::kStorageError;
+  if (records->empty() && launches.size() >= 3) {
+    if (!pen_launch::removeGroup(directory_.get(), launches.front()))
+      return DiagnosticsEnqueueResult::kStorageError;
+    launches.erase(launches.begin());
+  }
+  if (!records->empty() && records->size() + launches.size() >= 3) {
     auto oldest = std::min_element(records->begin(), records->end(), [](const auto& a, const auto& b) {
       return *a.GetDict().FindDouble("created") < *b.GetDict().FindDouble("created");
     });
@@ -1328,7 +1341,7 @@ bool DiagnosticsQueue::ClearPending(base::Time now) {
     if (!Remove(directory_.get(), *item.GetDict().FindString("event_id"))) return false;
   }
   state.Set("records", base::ListValue());
-  return Save(state);
+  return pen_launch::clearGroups(directory_.get()) && Save(state);
 }
 
 bool DiagnosticsQueue::RetryPending(base::Time now) {

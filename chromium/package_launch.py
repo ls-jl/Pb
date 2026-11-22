@@ -280,7 +280,7 @@ def verify_launch_archive(archive, receipt):
                 with package.open(target) as stream:
                     require(hashlib.file_digest(stream, 'sha256').hexdigest() == row['sha256'],
                         'runtime payload fingerprint mismatch: '+name)
-            require({'pen_browser', 'pen_state', 'browser-supervisor', 'libexec/browser-spawn'} <= paths,
+            require({'pen_browser', 'pen_state', 'browser-supervisor', 'libexec/browser-spawn', 'libexec/pen-launch-diag'} <= paths,
                 'missing production runtime payloads')
             require(contract['source_inputs'] == current_source_inputs(), 'production sources changed during launch admission')
             return contract

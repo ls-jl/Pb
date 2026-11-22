@@ -17,6 +17,7 @@ struct Facts {
     bool supported = false;
     bool complete = false;
     bool foreground = false;
+    bool foregroundKnown = false;
     bool keyboard = false;
     bool controlCenter = false;
     int width = 0, height = 0;

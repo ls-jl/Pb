@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
+#pragma once
+#include <cerrno>
+#include <csignal>
+#include <fcntl.h>
+#include <spawn.h>
+#include <string>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+namespace browser {
+// The app owns the write end. Closing it (including host death) ends capture.
+// Worker argv contains no bearer, destination, feedback text or device ID.
+class LaunchDiagnostics {
+public:
+    ~LaunchDiagnostics(){stop();}
+    void stop(){
+        if(fd_>=0)close(fd_);
+        fd_=-1;
+    }
+    bool open(const std::string& work,const std::string& assets,const std::string& code,const std::string& epoch){
+        if(fd_>=0)return true;
+        const std::string exe=assets+"/browser-runtime/libexec/pen-launch-diag";
+        struct stat st{};
+        if(lstat(exe.c_str(),&st)||!S_ISREG(st.st_mode)||
+            (access(exe.c_str(),X_OK)&&chmod(exe.c_str(),0755)))return false;
+        int fds[2];if(socketpair(AF_UNIX,SOCK_SEQPACKET|SOCK_CLOEXEC,0,fds))return false;
+        posix_spawn_file_actions_t a;
+        bool initialized=posix_spawn_file_actions_init(&a)==0;
+        char* args[]={const_cast<char*>(exe.c_str()),const_cast<char*>(work.c_str()),const_cast<char*>(assets.c_str()),
+            const_cast<char*>(code.c_str()),const_cast<char*>(epoch.c_str()),nullptr};
+        // Do not inherit a Mali preload, debug, TLS-keylog or alternate CA environment.
+        char path[]="PATH=/usr/bin:/bin";char* env[]={path,nullptr};
+        pid_t pid=-1;
+        bool ok=initialized && !posix_spawn_file_actions_adddup2(&a,fds[1],0) &&
+            !posix_spawn_file_actions_addopen(&a,1,"/dev/null",O_WRONLY,0) &&
+            !posix_spawn_file_actions_adddup2(&a,1,2) && !posix_spawn(&pid,exe.c_str(),&a,nullptr,args,env);
+        if(initialized)posix_spawn_file_actions_destroy(&a);
+        close(fds[1]);
+        if(!ok){close(fds[0]);return false;}
+        // Only wait for the tiny fork-and-exit trampoline, not the sampler,
+        // TLS, retry deadlines or shutdown. Do not detach DSO-owned threads
+        // into Falcon: its application can be unloaded while they are waiting.
+        int status=0;pid_t result;
+        do{result=waitpid(pid,&status,0);}while(result<0 && errno==EINTR);
+        if((result<0 && errno!=ECHILD) || (result>=0 && (!WIFEXITED(status)||WEXITSTATUS(status)))){
+            close(fds[0]);return false;
+        }
+        fd_=fds[0];
+        return true;
+    }
+    void click(){
+        timespec t{};
+        if(fd_<0||clock_gettime(CLOCK_MONOTONIC,&t))return;
+        uint64_t ts=uint64_t(t.tv_sec)*1000000000+t.tv_nsec;
+        if(send(fd_,&ts,sizeof(ts),MSG_DONTWAIT|MSG_NOSIGNAL)!=(ssize_t)sizeof(ts))stop();
+    }
+private:
+    int fd_=-1;
+};
+}

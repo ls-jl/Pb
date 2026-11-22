@@ -10,7 +10,7 @@
         <text class="message">{{ messageText }}</text>
         <text v-if="detailText" class="detail">{{ detailText }}</text>
 
-        <div class="mode-block">
+        <div v-if="!diagInfo" class="mode-block">
           <text class="section-label">显示模式</text>
           <div class="mode-row">
             <text :class="selectedMode === 'last' ? 'mode-option mode-option-active mode-option-last' : 'mode-option mode-option-last'" @click="setMode('last')">沿用上次</text>
@@ -23,6 +23,15 @@
 
         <div class="button-row">
           <text class="primary-button" @click="launchBrowser()">{{ busy ? '启动中' : '启动浏览器' }}</text>
+          <text class="mode-option diag-button" @click="diagInfo = !diagInfo">启动诊断</text>
+          <text v-if="feedback" class="section-label">{{ feedback }}</text>
+        </div>
+        <div v-if="diagInfo" class="consent-panel">
+          <text class="section-label">打开即发送设备配置；点击启动后 60 秒内分段发送启动阶段和触摸计数。不含输入、坐标或网址。服务器可见来源 IP，已发送不可撤回。</text>
+          <div class="button-row">
+            <text v-if="diagConsent !== 'on'" class="mode-option" @click="chooseDiagnostics(true)">同意</text>
+            <text class="mode-option mode-option-last" @click="chooseDiagnostics(false)">{{ diagConsent === 'on' ? '关闭并清空' : '不同意' }}</text>
+          </div>
         </div>
       </div>
     </div>
@@ -32,6 +41,7 @@
 <script>
 import { normalizeLaunchUrl } from '../../utils/navigation'
 import { normalizeBrowserLaunchMode } from '../../utils/display-resolver'
+import { browserPlayer } from 'browser'
 
 const DEFAULT_BROWSER_MODE = 'last'
 const READY_MESSAGE = '准备启动 Chromium'
@@ -47,15 +57,45 @@ export default {
       messageText: READY_MESSAGE,
       detailText: '',
       selectedMode: DEFAULT_BROWSER_MODE,
+      diagConsent: 'unset',
+      diagInfo: false,
+      feedback: '',
+      diagOwner: '',
     }
   },
   mounted() {
     if (this.$page && this.$page.traceLifecycle) this.$page.traceLifecycle('root_mounted')
     this.applyPageOptions(this.pageOptions(), true)
+    this.diagnostics('open')
   },
   methods: {
     onShow() {
       this.applyPageOptions(this.pageOptions(), true)
+      this.diagnostics('open')
+    },
+    onHide() {
+      if (!this.busy) this.diagnostics('end')
+    },
+    onUnload() {
+      if (!this.busy) this.diagnostics('end')
+    },
+    diagnostics(operation) {
+      try {
+        if (typeof browserPlayer === 'undefined' || !browserPlayer.launchDiagnostics) return
+        const raw = browserPlayer.launchDiagnostics({ operation, owner: this.diagOwner })
+        if (!raw) return
+        const result = JSON.parse(raw)
+        this.diagConsent = result.consent
+        this.diagOwner = result.owner || ''
+        if (operation === 'open' && result.consent === 'unset') this.diagInfo = true
+        const match = /^([0-9a-f]{8}):([0-5]):(sent|queued|unconfigured)$/.exec(result.status)
+        this.feedback = match ? '反馈码 ' + match[1] + ' · 第 ' + match[2] + ' 段' +
+          (match[3] === 'sent' ? '已送达' : match[3] === 'unconfigured' ? '未配置上传' : '待传') : ''
+      } catch (_) { /* Diagnostics must never prevent navigation. */ }
+    },
+    chooseDiagnostics(enable) {
+      this.diagnostics(enable ? 'enable' : 'disable')
+      this.diagInfo = false
     },
     onNewOptions(options) {
       this.applyPageOptions(options || {}, true)
@@ -104,6 +144,7 @@ export default {
       if (this.$page && this.$page.traceLifecycle) this.$page.traceLifecycle('user_launch')
       if (this.busy) return
       this.busy = true
+      this.diagnostics('start')
       this.statusText = 'Starting'
       this.messageText = '正在进入浏览器'
       this.detailText = ''
@@ -113,10 +154,12 @@ export default {
           engine: this.pageOptions().engine === undefined ? 'chromium' : this.pageOptions().engine,
           url: this.readInitialUrl(),
           browserMode: this.selectedMode,
+          observeLaunch: this.diagOwner,
           returnPage: 'index',
           launchIntent: `launch-${Date.now()}-${++launchSequence}`,
         })
       } catch (err) {
+        this.diagnostics('end')
         const message = err && err.message ? err.message : `${err}`
         this.statusText = 'Error'
         this.messageText = '浏览器启动失败'
@@ -236,5 +279,11 @@ export default {
   color: #081018;
   background-color: #79d66b;
 }
-
+.diag-button { width: 88px; margin-top: 10px; }
+.consent-panel {
+  margin-top: 6px;
+  margin-right: 8px;
+  background-color: #151b22;
+  padding: 10px;
+}
 </style>

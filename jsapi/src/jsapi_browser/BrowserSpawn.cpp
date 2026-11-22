@@ -108,7 +108,8 @@ bool writeSessionValue(const std::string& workdir, const std::string& name, cons
 
 std::string readSessionValue(const std::string& workdir, const std::string& name)
 {
-    if (!privateName(name) && name != "browser-renderer") return {};
+    if (!privateName(name) && name != "browser-renderer" &&
+        name != "launch-consent" && name != "launch-status") return {};
     int directory = openDirectory(workdir);
     if (directory < 0) return {};
     int fd = openat(directory, name.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);

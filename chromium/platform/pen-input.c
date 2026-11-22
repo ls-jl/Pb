@@ -13,6 +13,7 @@
 #include "pen-system-edge.h"
 #include "pen-gate-trace.h"
 #include "pen-time.h"
+#include "../shared/pen-launch-input.h"
 #include <libweston/libweston.h>
 #include "backend.h"
 #include "libweston-internal.h"
@@ -54,6 +55,8 @@ struct pen_input {
     unsigned scene_log;
     struct pen_host_scene scene;
     struct pen_gate_trace *trace;
+    struct pen_launch_input *evidence;
+    enum pen_launch_denial gate_reason;
     struct pen_visibility_profile visibility_sum;
     uint64_t visibility_max[PEN_VIS_COST_COUNT];
     unsigned visibility_samples, visibility_fault_samples, visibility_states[5],visibility_copy_results;
@@ -129,6 +132,8 @@ static void revoke_input(struct pen_input *input)
 static void clock_failure(struct pen_input *input)
 {
     if(input->revoking)return;
+    input->gate_reason=PEN_CLOCK_INVALID;
+    pen_launch_deny(input->evidence,input->last_clock_ns,input->gate_reason);
     bool first=!input->clock_failed;input->clock_failed=true;
     if(input->trace && input->trace->active)++input->trace->clock_errors;
     revoke_input(input);
@@ -164,6 +169,9 @@ static void deliver(void *data, enum pen_touch_event event, int id, double x, do
                  const struct timespec *time)
 {
     struct pen_input *input = data;
+    if(event==PEN_TOUCH_DOWN || event==PEN_TOUCH_UP || event==PEN_TOUCH_CANCEL)
+        pen_launch_count(input->evidence,input->last_clock_ns,event==PEN_TOUCH_DOWN?
+            PEN_NOTIFY_DOWN:event==PEN_TOUCH_UP?PEN_NOTIFY_UP:PEN_NOTIFY_CANCEL);
     if(diagnostics() && event!=PEN_TOUCH_MOVE && event!=PEN_TOUCH_FRAME && input->debug_delivered++<96){
         struct timespec stamp;uint64_t observed=0;
         if(!pen_time_now(&stamp,&observed))observed=0;
@@ -282,6 +290,9 @@ static void emit(void *data,enum pen_touch_event event,int id,double x,double y,
 {
     struct pen_input *input=data;
     if(input->decoder.clock_failed) {clock_failure(input);return;}
+    if(event==PEN_TOUCH_DOWN && pen_launch_active(input->evidence,input->last_clock_ns) &&
+        point_region(input,x,y)!=PEN_EDGE_NONE)
+        pen_launch_count(input->evidence,input->last_clock_ns,PEN_EDGE_CONTACT);
     if(diagnostics() && (event==PEN_TOUCH_DOWN || event==PEN_TOUCH_UP) && input->debug_edges++<96)
         weston_log("Pen system edge source: type=%d id=%d x=%.1f y=%.1f region=%d source_ms=%lld\n",
             event,id,x,y,point_region(input,x,y),(long long)time->tv_sec*1000+time->tv_nsec/1000000);
@@ -397,6 +408,11 @@ static bool finish_gate(struct pen_input *input,struct pen_visibility_result vis
         allowed &= now_us-input->clear_since_us>=50000;
     }else {input->clear_since_us=0;allowed=false;}
     input->pending=permitted && visible.state==PEN_VISIBLE_CLEAR && !allowed;
+    if(permitted && loaded && original->state==PEN_HOST_CLEAR && !allowed && !input->pending){
+        input->gate_reason=visible.state==PEN_VISIBLE_COVERED?PEN_DRM_COVERED:
+            visible.state==PEN_VISIBLE_CHANGED?PEN_AUTH_CHANGED:PEN_DRM_UNKNOWN;
+        pen_launch_deny(input->evidence,input->last_clock_ns,input->gate_reason);
+    }
     if(!allowed && !input->pending && (input->allowed || was_pending || pen_admission_count(input->admission))){
         cancel_input(input,&now);pen_evdev_cancel(&input->decoder,&now);
     }
@@ -444,6 +460,9 @@ static bool read_gate(struct pen_input *input, enum pen_gate_source source)
         input->clear_since_us=0;
     }
     cache_scene(input,loaded,&scene,now_us);
+    input->gate_reason=!permitted?PEN_PAGE_DENIED:input->scene_required&&!loaded?PEN_SCENE_MISSING:
+        loaded&&scene.state!=PEN_HOST_CLEAR?(scene.state==PEN_HOST_UNSUPPORTED?PEN_SCENE_UNSUPPORTED:PEN_SCENE_BLOCKED):PEN_NO_DENIAL;
+    pen_launch_deny(input->evidence,input->last_clock_ns,input->gate_reason);
     if ((input->scene_required && !loaded) || (loaded && scene.state != PEN_HOST_CLEAR)) allowed = false;
     if(input->visibility_waiting){
         if(visibility_chain_expired(input))revoke_input(input);
@@ -685,6 +704,20 @@ static int drain_events(struct pen_input *input,uint32_t mask,bool allowed)
             continue;
         }
         if (bytes <= 0 || bytes % sizeof(events[0])) goto disconnected;
+        if(pen_launch_active(input->evidence,input->last_clock_ns)){
+            for(unsigned i=0;i<(unsigned)bytes/sizeof(events[0]);++i){
+                if(events[i].type==EV_ABS && events[i].code==ABS_MT_TRACKING_ID){
+                    pen_launch_count(input->evidence,input->last_clock_ns,events[i].value<0?PEN_RAW_UP:PEN_RAW_DOWN);
+                    if(!allowed && events[i].value>=0 && input->gate_reason){
+                        uint32_t none=0;
+                        __atomic_compare_exchange_n(&input->evidence->first_blocked_down,&none,
+                            (uint32_t)input->gate_reason,0,__ATOMIC_RELAXED,__ATOMIC_RELAXED);
+                    }
+                }
+                if(events[i].type==EV_SYN && events[i].code==SYN_DROPPED)
+                    pen_launch_count(input->evidence,input->last_clock_ns,PEN_RAW_GAP);
+            }
+        }
         if(input->resync_pending) {input->resync_seeded=false;continue;}
         for (unsigned i = 0; i < (unsigned)bytes / sizeof(events[0]); ++i) {
             if(events[i].type==EV_SYN && events[i].code==SYN_DROPPED && diagnostics() && input->debug_gaps<=4) {
@@ -705,6 +738,7 @@ static int drain_events(struct pen_input *input,uint32_t mask,bool allowed)
     arm_admission_timer(input);
     return 0;
 disconnected:
+    pen_launch_count(input->evidence,input->last_clock_ns,PEN_DISCONNECT);
     input->receiving=false;
     input->resync_pending=input->resync_seeded=false;
     revoke_input(input);
@@ -803,6 +837,23 @@ int pen_input_create(struct weston_compositor *c, const struct pen_kms *kms, str
         path, config.slots, config.width, config.height, config.rotation,
         config.xmin, config.xmax, config.ymin, config.ymax);
     *result = input;
+    char *evidence_path=NULL;
+    if(asprintf(&evidence_path,"%s/launch-input.v1",directory)>=0){
+        input->evidence=pen_launch_map(evidence_path);
+        free(evidence_path);
+        if(pen_launch_active(input->evidence,gate_clock_ns())){
+            struct pen_launch_input *p=input->evidence;
+            __atomic_store_n(&p->panel_width,config.width,__ATOMIC_RELAXED);
+            __atomic_store_n(&p->panel_height,config.height,__ATOMIC_RELAXED);
+            __atomic_store_n(&p->drm_width,(int)kms->mode.hdisplay,__ATOMIC_RELAXED);
+            __atomic_store_n(&p->drm_height,(int)kms->mode.vdisplay,__ATOMIC_RELAXED);
+            __atomic_store_n(&p->output_rotation,input->output_rotation,__ATOMIC_RELAXED);
+            __atomic_store_n(&p->touch_rotation,config.rotation,__ATOMIC_RELAXED);
+            __atomic_store_n(&p->output_x,kms->x,__ATOMIC_RELAXED);
+            __atomic_store_n(&p->output_y,kms->y,__ATOMIC_RELAXED);
+        }
+        pen_launch_count(input->evidence,gate_clock_ns(),PEN_SEAT_READY);
+    }
     return 0;
 fail_seat:
     weston_seat_release(&input->seat);
@@ -820,6 +871,7 @@ void pen_input_destroy(struct pen_input *input)
 {
     if (!input) return;
     revoke_input(input);
+    if(input->evidence)munmap(input->evidence,sizeof(*input->evidence));
     if (input->reader) wl_event_source_remove(input->reader);
     if (input->timer) wl_event_source_remove(input->timer);
     if (input->gesture_timer) wl_event_source_remove(input->gesture_timer);

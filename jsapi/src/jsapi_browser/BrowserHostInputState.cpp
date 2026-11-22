@@ -22,6 +22,9 @@ std::unique_ptr<Observer> createObserver(bool inspectHint)
         [inspectHint](const std::string& app) {
             const auto scene = framework::readScene();
             Facts facts;
+            const auto top=JQuick::getTopApp();
+            facts.foregroundKnown=!top.empty();
+            facts.foreground=facts.foregroundKnown && top==app;
             facts.focusRendered = scene.focusRendered;
             facts.focusType = scene.focus;
             facts.reason = scene.supported ? scene.complete ? "scene" : "incomplete_scene" : scene.rejected;
@@ -40,7 +43,6 @@ std::unique_ptr<Observer> createObserver(bool inspectHint)
             }
             facts.pages = pages;
             if (scene.complete && !facts.complete) facts.reason = "unknown_or_unfocused_window";
-            if (facts.complete) facts.foreground = JQuick::getTopApp() == app;
             if (inspectHint && facts.complete && facts.foreground && !facts.keyboard && !facts.controlCenter) {
                 const auto hint = framework::readHint(scene);
                 facts.complete = hint.valid && pages == 1 && framework::role(scene.focus) == framework::Role::Page;

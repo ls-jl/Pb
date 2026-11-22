@@ -336,6 +336,8 @@ if args.gbm_allocation_trace:
     helper_sources.append('chromium/runtime/pen-gbm-allocation-trace.c')
 if engine == 'pen_browser':
     helper_sources += ['jsapi/tools/browser-spawn.c','jsapi/src/jsapi_browser/BrowserSessionPolicy.h',
+        'chromium/runtime/pen-launch-diag.cc','chromium/shared/pen-launch-input.h',
+        'chromium/shared/pen-launch-budget.h','chromium/shared/pen-renderer-state.h',
         'chromium/runtime/pen-supervisor.cc','chromium/runtime/pen-capture-discovery.h',
         'chromium/shared/pen-run-evidence.h',
         'chromium/embedder/pen_exit.cc','chromium/embedder/pen_control.h','chromium/embedder/pen_control.cc']
@@ -509,6 +511,11 @@ if args.rga_output:
         shutil.copyfile(args.rga_output/name,p);p.chmod(0o644)
     (temporary/'rga-output').write_text('rga-copy-v1\n');(temporary/'rga-output').chmod(0o644)
 if engine == 'pen_browser':
+    curl_headers = source / 'build/linux/debian_bullseye_arm64-sysroot/usr/include/aarch64-linux-gnu'
+    run_helper([clangxx, '--target=aarch64-buildroot-linux-gnu', '--gcc-toolchain=' + str(br),
+        '--sysroot=' + str(sdk), '-idirafter', str(curl_headers), '-mcpu=cortex-a53', '-fuse-ld=lld-18',
+        '-Os', '-std=c++17', '-Wall', '-Wextra', '-Werror', str(project/'chromium/runtime/pen-launch-diag.cc'),
+        '-pthread', '-ldl', '-lsqlite3', '-lz', '-o', str(temporary/'libexec/pen-launch-diag')])
     run_helper([*cc, '-std=c11', '-Wall', '-Wextra', '-Werror',
         str(project / 'jsapi/tools/browser-spawn.c'),
         '-o', str(temporary / 'libexec/browser-spawn')])
