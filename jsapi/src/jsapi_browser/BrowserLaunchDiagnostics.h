@@ -12,6 +12,21 @@
 #include <unistd.h>
 
 namespace browser {
+// HaasUI can extract a sealed 0600 resource as 0644. Fix only that known
+// owner-only credential's metadata via its fd, before any reader opens it.
+inline bool secureLaunchCredential(const std::string& assets){
+    int dir=open(assets.c_str(),O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+    if(dir<0)return false;
+    int fd=openat(dir,"browser-log-upload.json",O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC);
+    close(dir);
+    if(fd<0)return false;
+    struct stat st{};
+    bool ok=!fstat(fd,&st) && S_ISREG(st.st_mode) && st.st_uid==geteuid() &&
+        st.st_nlink==1 && st.st_size>0 && st.st_size<=8192 &&
+        ((st.st_mode&07777)==0600 || ((st.st_mode&07777)==0644 && fchmod(fd,0600)==0));
+    close(fd);return ok;
+}
+
 // The app owns the write end. Closing it (including host death) ends capture.
 // Worker argv contains no bearer, destination, feedback text or device ID.
 class LaunchDiagnostics {

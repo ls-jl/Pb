@@ -503,6 +503,7 @@ public:
         if(op!="status" && op!="open" && op!="enable" && op!="disable" && op!="start"){
             info.GetReturnValue().Set("");return;
         }
+        if(op=="open" || op=="enable" || op=="start")secureLaunchCredential(workspace+"/assets");
         std::string epoch=process::readSessionValue(dir,"launch-consent");
         if(op=="enable" && !validSessionId(epoch)){
             if(!ensureDirRecursive(dir)||!process::newSessionId(epoch)||!writeFileAtomic(path,epoch,0600,true))epoch.clear();
