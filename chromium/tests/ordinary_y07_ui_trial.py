@@ -494,7 +494,7 @@ def main():
                 from native_compositor_loss_checks import run_compositor_loss
                 offset=int(shell('stat -c %s /userdata/applog/YD_PEN_APP.log'))
                 row['compositor_loss']=run_compositor_loss(shell,wait,WORK,RUNTIME,session,owner,row['driver_scope'])
-                wait(lambda:'wpe leave frame: 浏览器异常退出（错误码 93）' in app_log(offset),'No error return to ordinary launcher')
+                wait(lambda:'chromium leave frame: 浏览器异常退出（错误码 93）' in app_log(offset),'No error return to ordinary launcher')
                 time.sleep(.6)
                 after,row['return_snapshot']=image('launcher-after-'+str(index)+'.png')
                 new_point=launcher_button(*after.size,after.getpixel)
@@ -522,7 +522,28 @@ def main():
             offset = int(shell('stat -c %s /userdata/applog/YD_PEN_APP.log'))
             learned = read(WORK+'/keyboard/backend.json')
             assert bool(learned) == bool(index), 'Backend learning did not survive re-entry'
+            local_opens = log().count('Pen keyboard open backend=local id=')
             tap(284,20)
+            wait(lambda:log().count('Pen keyboard open backend=local id=')==local_opens+1,
+                 'Physical address tap did not open the local editor')
+            # The ordinary package opens its Views keyboard first. The OS
+            # mailbox exists only after the user presses the official button.
+            from installed_local_keyboard_checks import keyboard_preference
+            pref=keyboard_preference(adb,shell,WORK)
+            exporter=args.output/'keyboard-geometry'
+            if not exporter.exists():
+                subprocess.run(['c++','-std=c++17','-O2','-DPEN_REFERENCE_LAYOUT',
+                    '-I'+str(PROJECT/'chromium/embedder'),str(PROJECT/'chromium/tests/local_keyboard_geometry_dump.cc'),
+                    '-o',str(exporter)],check=True,timeout=60)
+            layout=json.loads(subprocess.check_output([str(exporter),'568','1210','1','0','0','0','0',
+                str(int(pref['portrait']))],text=True))
+            def local_button(bounds):
+                x,y,w,h=bounds
+                assert w>0 and h>0
+                x+=w/2;y+=h/2
+                a,b,c,d,e,f=layout['affine']
+                tap(a*x+c*y+e,b*x+d*y+f)
+            local_button(layout['official'])
             def request():
                 raw = read(WORK+'/keyboard/requests/current.json')
                 value = json.loads(raw) if raw else None
@@ -546,6 +567,11 @@ def main():
             row['keyboard'] = dict(backend='textarea', request_id=keyboard['id'], owned_action=status,
                 natural_ime_terminal=False, unchanged_text=True, request_specific_display=True)
             keyboard = None
+            if status=='cancelled':
+                cancellations=log().count('status=cancelled reason=local_cancel')
+                local_button(layout['finish'][0])
+                wait(lambda:log().count('status=cancelled reason=local_cancel')==cancellations+1,
+                     'Restored local editor did not cancel')
             panel(buttons[4],2)
             offset = int(shell('stat -c %s /userdata/applog/YD_PEN_APP.log'))
             started = time.monotonic(); tap(*buttons[3])
@@ -555,7 +581,7 @@ def main():
             terminal = next(x for x in reversed(receipts) if x.get('session') == session)
             assert terminal['reason'] == 'user_shutdown' and terminal['code'] == 74
             assert 'storage callbacks completed' in log()
-            wait(lambda: 'wpe leave frame: 浏览器已关闭' in app_log(offset), 'No actual return to launcher')
+            wait(lambda: 'chromium leave frame: 浏览器已关闭' in app_log(offset), 'No actual return to launcher')
             time.sleep(.6)
             after, capture = image('launcher-after-'+str(index)+'.png')
             row['return_snapshot'] = capture
