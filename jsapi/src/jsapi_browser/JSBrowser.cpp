@@ -51,7 +51,6 @@ using filesystem::readDisplayMode;
 using filesystem::writeDisplayMode;
 
 const char* kTag = "miniapp-browser-launcher";
-const int kDefaultRotation = 270;
 
 static std::string joinPath(const std::string& base, const std::string& name)
 {
@@ -253,12 +252,20 @@ static bool getBoundedIntProperty(JSContext* ctx, JSValueConst object, const cha
         JS_FreeValue(ctx, value);
         return false;
     }
-    int32_t parsed = 0;
-    const bool valid = JS_ToInt32(ctx, &parsed, value) == 0 && parsed >= minimum && parsed <= maximum;
+    double parsed = 0;
+    const bool valid = JS_ToFloat64(ctx, &parsed, value) == 0 && parsed >= minimum && parsed <= maximum &&
+        parsed == static_cast<int>(parsed);
     JS_FreeValue(ctx, value);
     if (valid)
-        result = parsed;
+        result = static_cast<int>(parsed);
     return valid;
+}
+
+static int configuredRotation(JSContext* ctx, JSValueConst screen, const char* name)
+{
+    int value;
+    return getBoundedIntProperty(ctx, screen, name, -1080, 1080, value)
+        ? normalizeRotationValue(value, -1) : -1;
 }
 
 static std::string getStringObjectProperty(JSContext* ctx, JSValueConst object, const char* name)
@@ -647,7 +654,7 @@ public:
         if (!JS_IsException(cfgRoot) && JS_IsObject(cfgRoot)) {
             JSValue screen = JS_GetPropertyStr(ctx, cfgRoot, "screen");
             JSValue vue = JS_GetPropertyStr(ctx, cfgRoot, "vue");
-            getBoundedIntProperty(ctx, screen, "direction", 0, 270, frameworkRotation);
+            frameworkRotation = configuredRotation(ctx, screen, "direction");
             if (JS_IsObject(vue)) {
                 JSValue edge = JS_GetPropertyStr(ctx, vue, "bottom_swipe_threshold");
                 if (!JS_IsUndefined(edge) && !JS_IsNull(edge)) {
@@ -1230,7 +1237,7 @@ public:
         const std::string cfg = readFile("/etc/miniapp/resources/cfg.json");
         int width = 0;
         int height = 0;
-        int direction = kDefaultRotation;
+        int direction = -1;
         int videoDirection = -1;
         int touchDirection = -1;
         int touchOffsetX = 0;
@@ -1249,9 +1256,9 @@ public:
                 const bool dimensionsValid =
                     getBoundedIntProperty(ctx, screen, "width", 64, 4096, width) &&
                     getBoundedIntProperty(ctx, screen, "height", 64, 4096, height);
-                getBoundedIntProperty(ctx, screen, "direction", -1080, 1080, direction);
-                getBoundedIntProperty(ctx, screen, "video_direction", -1080, 1080, videoDirection);
-                getBoundedIntProperty(ctx, screen, "tp_direction", -1080, 1080, touchDirection);
+                direction = configuredRotation(ctx, screen, "direction");
+                videoDirection = configuredRotation(ctx, screen, "video_direction");
+                touchDirection = configuredRotation(ctx, screen, "tp_direction");
                 getBoundedIntProperty(ctx, screen, "tp_xoffset", -4096, 4096, touchOffsetX);
                 getBoundedIntProperty(ctx, screen, "tp_yoffset", -4096, 4096, touchOffsetY);
                 getBoundedIntProperty(ctx, screen, "xoffset", 0, 4096, scanoutOffsetX);
@@ -1270,9 +1277,8 @@ public:
             JS_FreeValue(ctx, root);
         }
 
-        direction = normalizeRotationValue(direction, kDefaultRotation);
-        videoDirection = videoDirection >= 0 ? normalizeRotationValue(videoDirection, direction) : direction;
-        touchDirection = touchDirection >= 0 ? normalizeRotationValue(touchDirection, videoDirection) : videoDirection;
+        if (videoDirection < 0) videoDirection = direction;
+        if (touchDirection < 0) touchDirection = videoDirection;
         const std::string drmMode = currentDrmModeSpec();
         const int displayPower = browser::display::currentDisplayPower();
         int panelWidth = width;

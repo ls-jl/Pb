@@ -8,6 +8,7 @@
 #include <dlfcn.h>
 #include <sstream>
 #include <string>
+#include <sys/stat.h>
 #include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
@@ -73,9 +74,9 @@ template<class Function, class Hash> inline Function checked(const char* name, u
     void* symbol = dlsym(RTLD_DEFAULT, name);
     Dl_info library{};
     bool found = symbol && dladdr(symbol, &library) && library.dli_fname;
-    char actual[4096], expected[4096];
-    bool path = found && realpath(library.dli_fname, actual) && realpath("/usr/lib/libfalcon.so", expected)
-        && !std::strcmp(actual, expected);
+    struct stat actual{}, expected{};
+    const bool path = found && !stat(library.dli_fname, &actual) && !stat("/usr/lib/libfalcon.so", &expected) &&
+        S_ISREG(actual.st_mode) && actual.st_dev == expected.st_dev && actual.st_ino == expected.st_ino;
     const uintptr_t observed = found ? uintptr_t(symbol) - uintptr_t(library.dli_fbase) : 0;
     const auto* meb = path && observed != offset ? relocatedSymbol(name, offset, library, hash) : nullptr;
     bool matched = path && (observed == offset || (meb && observed == meb->offset &&

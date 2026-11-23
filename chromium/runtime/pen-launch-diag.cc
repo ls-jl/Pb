@@ -368,15 +368,15 @@ struct Meter {
         if(data){__atomic_store_n(&data->active,0,__ATOMIC_RELEASE);munmap(data,sizeof(*data));}
         if(!path.empty())unlink(path.c_str());
     }
-    S delta(){
+    S delta(std::array<uint32_t,PEN_COUNTERS>& sample){
         if(!data)return "null";
         static const char* keys[]={"seat_ready","disconnect","raw_down","raw_up","raw_gap",
             "weston_down","weston_up","weston_cancel","edge_contact","hole_start","hole_end","hole_cancel"};
         static_assert(sizeof(keys)/sizeof(*keys)==PEN_COUNTERS);
         S s="{";
         for(int i=0;i<PEN_COUNTERS;++i){
-            auto total=__atomic_load_n(&data->counts[i],__ATOMIC_RELAXED);
-            s+=bracket(keys[i])+":"+std::to_string(total-last[i])+",";last[i]=total;
+            sample[i]=__atomic_load_n(&data->counts[i],__ATOMIC_RELAXED);
+            s+=bracket(keys[i])+":"+std::to_string(sample[i]-last[i])+",";
         }
         if(__atomic_load_n(&data->counts[PEN_SEAT_READY],__ATOMIC_ACQUIRE)){
             for(auto item:{std::make_pair("panel_width",&data->panel_width),{"panel_height",&data->panel_height},
@@ -440,6 +440,7 @@ int run(const S& work,const S& assets,const S& code,const S& epoch
     auto segment=[&](int seq,bool early){
         S eid=uuid();if(eid.empty()||!permitted())return;
         S fields;
+        auto sample=meter.last;
         if(!seq)fields=snapshot(json,assets);
         else{
             S session=readSmall(work+"/browser-session",32,true);
@@ -451,12 +452,14 @@ int run(const S& work,const S& assets,const S& code,const S& epoch
             if(bound && pen_renderer_decode(bytes.data(),bytes.size(),&state) && !memcmp(state.session,session.data(),32))
                 render=pen_renderer_name(state.kind);
             fields="\"elapsed_ms\":"+std::to_string((nowNS()-start)/1000000)+",\"early_exit\":"+(early?"true":"false")+
-                ",\"first_frame\":"+(ready?"true":"false")+",\"renderer\":"+bracket(render)+",\"input\":"+meter.delta();
+                ",\"first_frame\":"+(ready?"true":"false")+",\"renderer\":"+bracket(render)+",\"input\":"+meter.delta(sample);
         }
         S body="{\"kind\":\"launch_diagnostics_v1\",\"event_id\":"+bracket(eid)+",\"time\":"+std::to_string(time(nullptr))+
             ",\"feedback_code\":"+bracket(code)+",\"segment\":"+std::to_string(seq)+","+fields+"}";
-        if(spool.add(code,seq,epoch,body))
+        if(spool.add(code,seq,epoch,body)){
+            meter.last=sample;
             atomicText(spool.dir,"launch-status",code.substr(0,8)+":"+std::to_string(seq)+(token.empty()?":unconfigured":":queued"));
+        }
     };
     segment(0,false);
     struct Reply {long status=0, delay=0; S text;};

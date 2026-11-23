@@ -11,6 +11,11 @@
 
 int main()
 {
+    using browser::display::normalizeRotationValue;
+    assert(normalizeRotationValue(-90, -1) == 270);
+    assert(normalizeRotationValue(360, -1) == 0);
+    assert(normalizeRotationValue(-1, -1) == -1);
+    assert(normalizeRotationValue(45, -1) == -1);
     char pattern[] = "/tmp/browser-display-power-XXXXXX";
     const char* directory = mkdtemp(pattern);
     assert(directory);

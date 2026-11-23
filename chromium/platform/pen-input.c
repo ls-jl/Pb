@@ -37,7 +37,9 @@ struct pen_input {
     struct pen_gesture *gesture;
     struct pen_admission *admission;
     struct pen_system_edge *edge;
-    char *gate;
+    char *gate, *device_path;
+    struct input_id device_id;
+    char device_name[256];
     int fd;
     bool allowed;
     bool pending;
@@ -79,6 +81,8 @@ bool pen_input_prepare_gpu(struct pen_input *input)
 {return !input || pen_visibility_prepare_gpu(input->visibility);}
 static int receive_events(struct pen_input *,uint32_t,enum pen_gate_source);
 static int drain_events(struct pen_input *,uint32_t,bool);
+static int receive(int fd,uint32_t mask,void *data);
+static bool open_configured_touch(struct pen_input *input, bool reopening);
 static bool diagnostics(void)
 {
     const char *value=getenv("CHROMIUM_PEN_DIAGNOSTICS");
@@ -635,6 +639,19 @@ static void arm_admission_timer(struct pen_input *input)
 static int gate_tick(void *data)
 {
     struct pen_input *input = data;
+    if(input->fd < 0) {
+        if(page_permitted(input) && open_configured_touch(input,true)) {
+            struct wl_event_loop *loop=wl_display_get_event_loop(input->seat.compositor->wl_display);
+            input->reader=wl_event_loop_add_fd(loop,input->fd,WL_EVENT_READABLE,receive,input);
+            if(!input->reader){close(input->fd);input->fd=-1;}
+            else {
+                input->resync_pending=true;
+                weston_log("Pen configured touch reconnected; waiting for fresh contacts\n");
+            }
+        }
+        wl_event_source_timer_update(input->timer,input->fd<0?1000:50);
+        return 0;
+    }
     if(input->resync_pending)receive_events(input,0,PEN_GATE_TIMER);
     /* No event can be delivered here while idle. Fresh evdev and every
      * gesture expiry still read full authority before dispatch or replay. */
@@ -742,9 +759,10 @@ disconnected:
     input->receiving=false;
     input->resync_pending=input->resync_seeded=false;
     revoke_input(input);
-    weston_log("Pen configured touch disconnected; no fallback device opened\n");
+    weston_log("Pen configured touch disconnected; retrying only the configured device\n");
     wl_event_source_remove(input->reader); input->reader = NULL;
     close(input->fd); input->fd = -1;
+    wl_event_source_timer_update(input->timer,1000);
     return 0;
 }
 static int receive(int fd,uint32_t mask,void *data)
@@ -757,6 +775,60 @@ static int receive(int fd,uint32_t mask,void *data)
         if(!ready)return 0; /* A preceding completion may have drained this FD. */
     }
     return receive_events(input,mask,PEN_GATE_EVDEV);
+}
+
+static bool configure_device(struct pen_input *input, struct pen_touch_config *config)
+{
+    struct stat st;
+    struct input_absinfo slots, x, y;
+    if (input->fd < 0 || fstat(input->fd, &st) || !S_ISCHR(st.st_mode) ||
+        ioctl(input->fd, EVIOCGABS(ABS_MT_SLOT), &slots) || slots.minimum != 0 ||
+        slots.maximum < 0 || slots.maximum >= PEN_TOUCH_SLOTS ||
+        ioctl(input->fd, EVIOCGABS(ABS_MT_POSITION_X), &x) ||
+        ioctl(input->fd, EVIOCGABS(ABS_MT_POSITION_Y), &y)) return false;
+    if (getenv("CHROMIUM_TOUCH_MIN_X") || getenv("CHROMIUM_TOUCH_MAX_X") ||
+        getenv("CHROMIUM_TOUCH_MIN_Y") || getenv("CHROMIUM_TOUCH_MAX_Y")) {
+        if (number("CHROMIUM_TOUCH_MIN_X", 0, INT32_MAX, &config->xmin) ||
+            number("CHROMIUM_TOUCH_MAX_X", 0, INT32_MAX, &config->xmax) ||
+            number("CHROMIUM_TOUCH_MIN_Y", 0, INT32_MAX, &config->ymin) ||
+            number("CHROMIUM_TOUCH_MAX_Y", 0, INT32_MAX, &config->ymax)) return false;
+    } else {
+        int offset_x, offset_y;
+        if (number("CHROMIUM_TOUCH_OFFSET_X", -4096, 4096, &offset_x) ||
+            number("CHROMIUM_TOUCH_OFFSET_Y", -4096, 4096, &offset_y) ||
+            !pen_touch_calibrate(config, offset_x, offset_y, &x, &y)) return false;
+    }
+    config->slots = slots.maximum + 1;
+    return config->xmin >= x.minimum && config->xmax <= x.maximum &&
+        config->ymin >= y.minimum && config->ymax <= y.maximum;
+}
+
+static bool open_configured_touch(struct pen_input *input, bool reopening)
+{
+    struct pen_touch_config config={0};
+    if(number("CHROMIUM_PANEL_WIDTH",64,4096,&config.width) ||
+       number("CHROMIUM_PANEL_HEIGHT",64,4096,&config.height) ||
+       number("CHROMIUM_TOUCH_ROTATION",0,270,&config.rotation))return false;
+    input->fd=open(input->device_path,O_RDONLY|O_NONBLOCK|O_CLOEXEC);
+    struct input_id id={0};
+    char name[sizeof(input->device_name)]={0};
+    if(!configure_device(input,&config) || ioctl(input->fd,EVIOCGID,&id) ||
+       ioctl(input->fd,EVIOCGNAME(sizeof(name)-1),name)<1)goto fail;
+    if(reopening && (memcmp(&id,&input->device_id,sizeof(id)) || strcmp(name,input->device_name)))goto fail;
+    if (!pen_evdev_init(&input->decoder, &config, emit, input)) goto fail;
+    input->decoder.filter = point_allowed;
+    input->decoder.filter_data = input;
+    int clock = CLOCK_MONOTONIC;
+    input->decoder.monotonic = !ioctl(input->fd, EVIOCSCLOCKID, &clock);
+    if(reopening && !input->decoder.monotonic)goto fail;
+    if(seed(input))goto fail;
+    input->device_id=id;
+    memcpy(input->device_name,name,sizeof(name));
+    return true;
+fail:
+    if(input->fd>=0)close(input->fd);
+    input->fd=-1;
+    return false;
 }
 
 int pen_input_create(struct weston_compositor *c, const struct pen_kms *kms, struct pen_input **result)
@@ -786,40 +858,11 @@ int pen_input_create(struct weston_compositor *c, const struct pen_kms *kms, str
     if(!input->admission)goto fail;
     input->edge=pen_system_edge_create(emit_admitted,point_region,edge_clock,input);
     if(!input->edge)goto fail;
-    struct pen_touch_config config;
-    if (number("CHROMIUM_PANEL_WIDTH", 64, 4096, &config.width) ||
-        number("CHROMIUM_PANEL_HEIGHT", 64, 4096, &config.height) ||
-        number("CHROMIUM_TOUCH_ROTATION", 0, 270, &config.rotation) ||
-        number("CHROMIUM_PANEL_ROTATION", 0, 270, &input->output_rotation) || input->output_rotation % 90) goto fail;
-    input->fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-    struct stat st;
-    struct input_absinfo slots, x, y;
-    if (input->fd < 0 || fstat(input->fd, &st) || !S_ISCHR(st.st_mode) ||
-        ioctl(input->fd, EVIOCGABS(ABS_MT_SLOT), &slots) || slots.minimum != 0 ||
-        slots.maximum < 0 || slots.maximum >= PEN_TOUCH_SLOTS ||
-        ioctl(input->fd, EVIOCGABS(ABS_MT_POSITION_X), &x) ||
-        ioctl(input->fd, EVIOCGABS(ABS_MT_POSITION_Y), &y)) goto fail;
-    if (getenv("CHROMIUM_TOUCH_MIN_X") || getenv("CHROMIUM_TOUCH_MAX_X") ||
-        getenv("CHROMIUM_TOUCH_MIN_Y") || getenv("CHROMIUM_TOUCH_MAX_Y")) {
-        if (number("CHROMIUM_TOUCH_MIN_X", 0, INT32_MAX, &config.xmin) ||
-            number("CHROMIUM_TOUCH_MAX_X", 0, INT32_MAX, &config.xmax) ||
-            number("CHROMIUM_TOUCH_MIN_Y", 0, INT32_MAX, &config.ymin) ||
-            number("CHROMIUM_TOUCH_MAX_Y", 0, INT32_MAX, &config.ymax)) goto fail;
-    } else {
-        int offset_x, offset_y;
-        if (number("CHROMIUM_TOUCH_OFFSET_X", -4096, 4096, &offset_x) ||
-            number("CHROMIUM_TOUCH_OFFSET_Y", -4096, 4096, &offset_y) ||
-            !pen_touch_calibrate(&config, offset_x, offset_y, &x, &y)) goto fail;
-    }
-    if (config.xmin < x.minimum || config.xmax > x.maximum ||
-        config.ymin < y.minimum || config.ymax > y.maximum) goto fail;
-    config.slots = slots.maximum + 1;
-    if (!pen_evdev_init(&input->decoder, &config, emit, input)) goto fail;
-    input->decoder.filter = point_allowed;
-    input->decoder.filter_data = input;
-    int clock = CLOCK_MONOTONIC;
-    input->decoder.monotonic = !ioctl(input->fd, EVIOCSCLOCKID, &clock);
-    if (seed(input) || asprintf(&input->gate, "%s/input-enabled", directory) < 0) goto fail;
+    input->device_path=strdup(path);
+    if(!input->device_path || number("CHROMIUM_PANEL_ROTATION",0,270,&input->output_rotation) ||
+       input->output_rotation%90 || !open_configured_touch(input,false) ||
+       asprintf(&input->gate,"%s/input-enabled",directory)<0)goto fail;
+    const struct pen_touch_config config=input->decoder.config;
     weston_seat_init(&input->seat, c, "pen-configured-touch");
     if (weston_seat_init_keyboard(&input->seat, NULL)) goto fail_seat;
     if (weston_seat_init_touch(&input->seat)) goto fail_seat;
@@ -841,7 +884,7 @@ int pen_input_create(struct weston_compositor *c, const struct pen_kms *kms, str
     if(asprintf(&evidence_path,"%s/launch-input.v1",directory)>=0){
         input->evidence=pen_launch_map(evidence_path);
         free(evidence_path);
-        if(pen_launch_active(input->evidence,gate_clock_ns())){
+        if(input->evidence){
             struct pen_launch_input *p=input->evidence;
             __atomic_store_n(&p->panel_width,config.width,__ATOMIC_RELAXED);
             __atomic_store_n(&p->panel_height,config.height,__ATOMIC_RELAXED);
@@ -851,8 +894,8 @@ int pen_input_create(struct weston_compositor *c, const struct pen_kms *kms, str
             __atomic_store_n(&p->touch_rotation,config.rotation,__ATOMIC_RELAXED);
             __atomic_store_n(&p->output_x,kms->x,__ATOMIC_RELAXED);
             __atomic_store_n(&p->output_y,kms->y,__ATOMIC_RELAXED);
+            __atomic_fetch_add(&p->counts[PEN_SEAT_READY],1,__ATOMIC_RELEASE);
         }
-        pen_launch_count(input->evidence,gate_clock_ns(),PEN_SEAT_READY);
     }
     return 0;
 fail_seat:
@@ -863,7 +906,7 @@ fail:
     pen_gesture_destroy(input->gesture);
     pen_admission_destroy(input->admission);
     pen_system_edge_destroy(input->edge);
-    free(input->scene_path); free(input->gate); free(input);
+    free(input->device_path); free(input->scene_path); free(input->gate); free(input);
     return -1;
 }
 
@@ -886,7 +929,7 @@ void pen_input_destroy(struct pen_input *input)
     pen_admission_destroy(input->admission);
     pen_system_edge_destroy(input->edge);
     free(input->trace);
-    free(input->scene_path); free(input->gate); free(input);
+    free(input->device_path); free(input->scene_path); free(input->gate); free(input);
 }
 
 bool pen_input_trace_start(struct pen_input *input, uint64_t now)
