@@ -55,6 +55,7 @@ static void TestManyTabs(const fs::path& directory, int count) {
       pen::BrowserSnapshot state;
       assert(store.Open(directory.string()) && store.Load(false, &state));
       auto eight = std::vector<pen::StoredTab>(tabs.begin(), tabs.begin() + 8);
+      for (auto& tab : eight) tab.active = false;
       eight[0].active = true;
       assert(store.SaveSession(1, eight, next_id, 0));
       assert(store.SaveSession(1, tabs, next_id, 0));
@@ -68,7 +69,7 @@ static void TestManyTabs(const fs::path& directory, int count) {
     pen::BrowserSnapshot state;
     assert(store.Open(directory.string()) && store.Load(false, &state));
     ExpectSession(state, tabs, next_id);
-    auto truncated = std::vector<pen::StoredTab>(tabs.begin(), tabs.begin() + 8);
+    auto truncated = std::vector<pen::StoredTab>(tabs.begin(), tabs.begin() + std::min(8, count - 1));
     truncated[0].active = true;
     assert(!store.SaveSession(1, truncated, next_id, 0));
     assert(store.error().find("unintentional_tab_loss") != std::string::npos);
@@ -201,7 +202,7 @@ int main(int argc, char** argv) {
     assert(visit->Write(&store));
     assert(store.ListPages(state.profile.id, false, 0, 1000, &pages) && pages.empty());
   }
-  for (int count : {9, 64, 128})
+  for (int count : {8, 9, 50, 64, 100, 128})
     TestManyTabs(root / ("many-tabs-" + std::to_string(count)), count);
   {
     pen::BrowserStore store;

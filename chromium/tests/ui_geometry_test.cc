@@ -13,6 +13,16 @@ int main() {
   assert(pen::TabsContentHeight(std::numeric_limits<size_t>::max())==std::numeric_limits<int>::max());
   assert(pen::TabsSelectionOffset(std::numeric_limits<size_t>::max(),
       std::numeric_limits<size_t>::max(),222)==std::numeric_limits<int>::max()-222);
+  for (const size_t count : {8, 50, 100}) {
+    for (const int viewport : {222, 880}) {
+      for (size_t active : {size_t{0}, count / 2, count - 1}) {
+        auto [first, last] = pen::TabsVisibleRows(count,
+            pen::TabsSelectionOffset(count, active, viewport), viewport);
+        assert(first <= active && active < last && last <= count);
+        assert(last - first <= (static_cast<size_t>(viewport) + 63) / 64 + 5);
+      }
+    }
+  }
   {
     pen::OverflowPaging paging;
     paging.Begin();paging.Move(-100,640);paging.End(640,.2);paging.Advance(.25);

@@ -43,7 +43,15 @@ struct Camera {
   bool Probe() {return pen::CaptureCurrentISP(7,[this](int fd,unsigned long request,void* data){return Query(fd,request,data);});}
 };
 }
-int main() {
+int main(int argc, char** argv) {
+  if (argc == 2 && std::string_view(argv[1]) == "--read-only-device-probe") {
+    const auto sources=pen::SystemCaptureSources();
+    std::printf("supported=%d microphone=%s camera=%s ambiguous_audio=%d ambiguous_camera=%d\n",
+        sources.supported,sources.audio.c_str(),sources.camera.c_str(),
+        sources.ambiguous_audio,sources.ambiguous_camera);
+    return 0;
+  }
+  assert(argc == 1);
   assert(pen::CapturePDMController(pcm(1,0),1,0)=="ff830000");
   assert(pen::CapturePDMController("01-00: dummy-codec : capture 1\n",1,0).empty());
   assert(pen::CapturePDMController("01-00: 12ab.pdm-dai : playback 1 : capture 1\n",1,0).empty());
@@ -52,7 +60,7 @@ int main() {
   std::vector<media_v2_entity> entities(4);
   for (size_t n=0;n<entities.size();++n) entities[n].id=n+1;
   entities[0].function=entities[3].function=MEDIA_ENT_F_CAM_SENSOR;
-  entities[1].function=MEDIA_ENT_F_PROC_VIDEO_ISP;
+  entities[1].function=MEDIA_ENT_F_BASE+0x4009;
   std::vector<media_v2_interface> interfaces(1);
   interfaces[0].id=20;interfaces[0].intf_type=MEDIA_INTF_T_V4L_VIDEO;
   interfaces[0].devnode.major=81;interfaces[0].devnode.minor=42;
