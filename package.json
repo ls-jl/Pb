@@ -2,7 +2,7 @@
   "name": "chromium_ydp",
   "appName": "Chromium",
   "appid": "8001237796221269",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "description": "Chromium browser for ARM64 HaasUI dictionary pens",
   "icon": "icon.png",
   "quickjs": {

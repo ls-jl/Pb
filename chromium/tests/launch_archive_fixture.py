@@ -14,6 +14,7 @@ import package_inputs as inputs
 import pinyin_inputs as pinyin
 import mali_inputs as mali
 import media_inputs as media
+import memory_policy_payload as memory_policy
 from package_launch import (APP_ID, CONTRACT_PATH, JSAPI_PATH, JSAPI_RECEIPT_PATH,
     RUNTIME_MANIFEST_PATH, make_launch_contract)
 
@@ -187,6 +188,8 @@ def synthetic_build(runtime, entries, project):
         archive_sha256=media.SOURCE_SHA256, legacy=legacy_media,
         revisions={name:pins[name]['revision'] for name in ('mpp','libv4l_rkmpp')} if legacy_media else {}),
         files=media_outputs)
+    runtime.setdefault('memory_policy', memory_policy.BASELINE.copy())
+    entries['assets/browser-runtime/'+memory_policy.NAME] = memory_policy.payload(runtime['memory_policy'])
     runtime['files'] = [dict(path=name.removeprefix('assets/browser-runtime/'),
         sha256=inputs.sha(data), bytes=len(data)) for name, data in entries.items()
         if name.startswith('assets/browser-runtime/') and name != RUNTIME_MANIFEST_PATH]

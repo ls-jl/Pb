@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 from build_paths import isolated_path, verify_provenance
 from media_inputs import default_stage, verify_stage
+from memory_policy_payload import BASELINE, NAME as MEMORY_POLICY_FILE, payload as memory_policy_payload
 from sdk_config import SDKConfig
 
 parser = argparse.ArgumentParser()
@@ -296,6 +297,7 @@ if engine == 'pen_browser':
     launcher_inputs['capture-route-owner'] = digest(project / 'chromium/shared/pen-capture-route.h')
     launcher_inputs['session-policy'] = digest(project / 'jsapi/src/jsapi_browser/BrowserSessionPolicy.h')
     launcher_inputs['browser-spawn'] = digest(project / 'jsapi/tools/browser-spawn.c')
+    launcher_inputs['gpu-elf-page'] = digest(project / 'chromium/runtime/pen-elf-page.h')
     launcher_inputs['control-protocol'] = digest(project / 'chromium/embedder/pen_control.h')
     launcher_inputs['control-implementation'] = digest(project / 'chromium/embedder/pen_control.cc')
     launcher_inputs['capture-audio-policy'] = digest(project / 'chromium/embedder/pen_capture_audio_config.h')
@@ -338,7 +340,7 @@ helper_sources = ['chromium/runtime/pen-shell.c','chromium/runtime_policy.py','c
     'chromium/gbm_allocation_trace.py',
     'chromium/visibility_copy_policy.py','chromium/visibility_reader_policy.py','chromium/visibility_gpu_policy.py','chromium/tile_raster_policy.py','chromium/runtime_cache.py','chromium/verify_runtime.py',
     'chromium/engine_notice_bundle.py','scripts/verify_public_archive.py','chromium/assemble_runtime.py',
-    'chromium/build_paths.py','chromium/media_inputs.py',
+    'chromium/build_paths.py','chromium/media_inputs.py','chromium/memory_policy_payload.py',
     'chromium/engine_build.py','chromium/verify_source.py','chromium/source_patches.py','chromium/sdk_config.py',
     'assets/certs/ca-certificates.crt']
 helper_sources += ['chromium/mali_experiment.py']
@@ -387,6 +389,8 @@ if local_keyboard:
 shutil.copy2(project / 'assets/certs/ca-certificates.crt', temporary / 'etc/ssl/certs/ca-certificates.crt')
 for name in ('weston',):
     shutil.copy2(baseline / name, temporary / name)
+patchelf = isolated_path(sdk_config.gcc / 'bin/patchelf')
+subprocess.run([str(patchelf), '--remove-rpath', str(temporary/'weston')], check=True)
 (temporary / 'modules').mkdir()
 for name in ('drm-backend.so', 'gl-renderer.so'):
     shutil.copy2(baseline / 'modules' / name, temporary / 'modules' / name)
@@ -587,6 +591,7 @@ if engine == 'pen_browser':
 if capture_policy == 'system-ask':
     (temporary/'capture-policy').write_text('system-ask-v1\n')
     (temporary/'capture-policy').chmod(0o644)
+(temporary/MEMORY_POLICY_FILE).write_bytes(memory_policy_payload(BASELINE))
 files = []
 for path in sorted(temporary.rglob('*')):
     if path.is_file():
@@ -619,7 +624,7 @@ manifest = {'kind': 'private_experimental_runtime', 'build': status,
     'platform': {'available': args.platform, 'build': platform, 'hardware_accepted': False,
                  'input_integrity_accepted': False},
     'gpu_library_scope': {'default': 'scoped' if engine == 'pen_browser' else 'global', 'scoped_accepted': False},
-    'memory_policy': {'accepted': False, 'compiler_profile': '4-2'},
+    'memory_policy': BASELINE,
     'source': json.loads(before), 'unstripped_content_sha256': binary_hash,
     'engine_build': engine_build,
     'media_inputs': media_inputs,
@@ -651,7 +656,7 @@ manifest['helper_toolchain'] = {'commands':helper_commands,'target_sysroot':str(
     'sdk_inputs':helper_toolchain, 'cxx_inputs':helper_cxx_toolchain,
     'gcc_toolchain':str(br), 'weston_runtime':str(baseline),
     'weston_headers':str(weston_headers), 'weston_header_inputs':weston_header_inputs,
-    'clang_sha256':helper_toolchain['compiler']['sha256'],
+    'clang_sha256':helper_toolchain['compiler']['sha256'], 'weston_rpath_tool_sha256':digest(patchelf),
     'lld_sha256':digest(Path(shutil.which('ld.lld-18')).resolve()),
     'version':helper_toolchain['compiler']['version']}
 manifest['engine_toolchain'] = {

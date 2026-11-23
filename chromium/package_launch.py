@@ -8,6 +8,7 @@ import stat
 import zipfile
 from build_paths import verify_provenance
 from media_inputs import verify_runtime_media
+from memory_policy_payload import check_inventory as verify_memory_policy
 from package_inputs import read, relative, source_inputs, source_names, verify_builds
 
 PROJECT = Path(__file__).resolve().parents[1]
@@ -155,6 +156,7 @@ def make_launch_contract(jsapi_sha256, runtime_manifest_sha256, *, runtime, jsap
     verify_provenance(runtime)
     verify_provenance(jsapi_build, 'JSAPI manifest')
     verify_runtime_media(runtime)
+    verify_memory_policy(runtime)
     verify_builds(runtime, jsapi_build, jsapi_sha256, project=PROJECT)
     assets = package_assets() if assets is None else assets
     validate_package_assets(assets)
@@ -260,6 +262,7 @@ def verify_launch_archive(archive, receipt):
             verify_provenance(runtime)
             require(isinstance(runtime, dict) and runtime.get('engine') == 'pen_browser', 'not the standalone Chromium engine')
             verify_runtime_media(runtime)
+            verify_memory_policy(runtime)
             from generated_code_cache_policy import verify_launch as verify_code_cache_launch,verify_archive_marker as verify_code_cache_marker
             verify_code_cache_launch(runtime,diagnostics=props.get('browser_diagnostics'),capture=props.get('browser_diagnostic_capture'),
                 touch=props.get('browser_input_enabled'),timeout=props.get('browser_diagnostic_timeout_seconds'),
