@@ -5,6 +5,7 @@
 #include <fcntl.h>
 #include <spawn.h>
 #include <string>
+#include <utility>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -14,7 +15,8 @@
 namespace browser {
 // HaasUI can extract a sealed 0600 resource as 0644. Fix only that known
 // owner-only credential's metadata via its fd, before any reader opens it.
-inline bool secureLaunchCredential(const std::string& assets){
+inline bool secureLaunchCredential(const std::string& assets,std::string* contents=nullptr){
+    if(contents)contents->clear();
     int dir=open(assets.c_str(),O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
     if(dir<0)return false;
     int fd=openat(dir,"browser-log-upload.json",O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC);
@@ -24,7 +26,24 @@ inline bool secureLaunchCredential(const std::string& assets){
     bool ok=!fstat(fd,&st) && S_ISREG(st.st_mode) && st.st_uid==geteuid() &&
         st.st_nlink==1 && st.st_size>0 && st.st_size<=8192 &&
         ((st.st_mode&07777)==0600 || ((st.st_mode&07777)==0644 && fchmod(fd,0600)==0));
+    if(ok && contents){
+        std::string bytes(static_cast<size_t>(st.st_size),'\0');
+        size_t offset=0;
+        while(offset<bytes.size()){
+            ssize_t n=read(fd,&bytes[offset],bytes.size()-offset);
+            if(n<0 && errno==EINTR)continue;
+            if(n<=0){ok=false;break;}
+            offset+=static_cast<size_t>(n);
+        }
+        if(ok)*contents=std::move(bytes);
+    }
     close(fd);return ok;
+}
+
+inline bool shouldStartBetaDiagnostics(bool beta,bool configured,const std::string& epoch,
+    const std::string& operation){
+    // Never override a deliberate opt-out or a malformed persisted decision.
+    return beta && configured && epoch.empty() && (operation=="open" || operation=="start");
 }
 
 // The app owns the write end. Closing it (including host death) ends capture.

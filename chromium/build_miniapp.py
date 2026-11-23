@@ -75,8 +75,13 @@ parser.add_argument('--test-url', default='', help='Temporary LAN fixture; no di
 parser.add_argument('--update-download-trial', default='', help='Diagnostics only: same-origin AMR transport/verifier trial; never installs')
 parser.add_argument('--update-connections', type=int, choices=(8,12), default=12)
 parser.add_argument('--keyboard-backend', choices=('auto','textarea','global'), default='auto', help='Legacy data compatibility only; renderer is always Chromium Views')
-parser.add_argument('--log-upload-token-file', type=Path,
-                    help='Optional external absolute owner-only 0600 bearer-token file; omission disables log upload')
+upload_group = parser.add_mutually_exclusive_group()
+upload_group.add_argument('--log-upload-token-file', type=Path,
+                    help='External absolute owner-only 0600 bearer-token file required for upload-capable packages')
+upload_group.add_argument('--without-log-upload', action='store_true',
+                    help='Explicitly build an offline package without diagnostic upload')
+parser.add_argument('--beta-auto-upload', action='store_true',
+                    help='Invited beta only: start bounded diagnostics on app open without a consent prompt; requires upload credentials')
 args = parser.parse_args()
 for value in vars(args).values():
     if isinstance(value, Path):
@@ -84,8 +89,14 @@ for value in vars(args).values():
 if not args.package_root.is_absolute():
     parser.error('package root must be an absolute path')
 package = package_metadata()
+if args.log_upload_token_file is None and not args.without_log_upload:
+    parser.error('Log upload credentials are required: provide --log-upload-token-file, or explicitly select --without-log-upload for an offline package')
+if args.beta_auto_upload and args.without_log_upload:
+    parser.error('--beta-auto-upload requires --log-upload-token-file; an offline package cannot collect beta reports')
 upload_token = read_upload_token(args.log_upload_token_file, excluded=(args.runtime, args.package_root))
-generated_assets = package_assets(upload_token)
+generated_assets = package_assets(upload_token, beta_auto_upload=args.beta_auto_upload)
+if args.without_log_upload:
+    print('WARNING: OFFLINE PACKAGE: diagnostic upload is disabled; do not distribute as a log-collecting beta.', file=sys.stderr)
 instrumented = args.capture or args.diagnostics
 if args.update_download_trial:
     from urllib.parse import urlsplit
@@ -278,6 +289,7 @@ with zipfile.ZipFile(archive) as package_zip:
 assert all(hashlib.sha256((PROJECT/name).read_bytes()).hexdigest()==value for name,value in inputs.items()), 'MiniApp source/validation policy changed during packaging'
 receipt = {'kind': 'private_miniapp_integration_test', 'appid': APP_ID,
     'log_upload_configured': upload_token is not None,
+    'startup_diagnostics_policy': 'beta-auto' if args.beta_auto_upload else 'consent',
     'archive_sha256': hashlib.sha256(archive.read_bytes()).hexdigest(),
     'runtime_manifest_sha256': runtime_binding['packaged_manifest_sha256'],
     'launch_contract_sha256': launch_contract_sha256,

@@ -104,8 +104,19 @@ class WorkerTests(unittest.TestCase):
         self.assertTrue(predicate())
 
     def test_real_minute(self):
+        self.epoch = 'beta-' + self.epoch
+        self.private(self.consent, self.epoch)
+        self.private(self.assets/'browser-log-upload.json', json.dumps(
+            dict(endpoint='https://cdn.ls-jl.cn/api/logs', token='test-only'*5,
+                 startup_policy='beta-auto-v1')))
         host, code = self.launch()
         self.wait(lambda: len(self.rows)==1)
+        session = uuid.uuid4().hex
+        self.private(self.work/'browser-session', session)
+        self.private(self.work/'gpu-profile', 'cpu-fallback')
+        self.private(self.work/'chromium.log',
+                     'Pen GPU unavailable: reason=heap-unmeasured-board\n'
+                     'private marker https://example.invalid/page\n')
         host.send(struct.pack('=Q', time.monotonic_ns()))
         host.send(struct.pack('=Q', time.monotonic_ns()))
         self.assertEqual(self.proc.wait(timeout=70), 0)
@@ -114,10 +125,17 @@ class WorkerTests(unittest.TestCase):
         for t, p, body, headers in self.rows:
             self.assertEqual(p['feedback_code'], code)
             if p['segment']:
-                self.assertAlmostEqual(p['elapsed_ms']/1000, (p['segment']-1)*15, delta=1.5)
+                self.assertAlmostEqual(p['elapsed_ms']/1000, (0,5,15,30,60)[p['segment']-1], delta=1.5)
+                self.assertTrue(p['samples'])
+                self.assertTrue(all(isinstance(s['memory_kib'], dict) for s in p['samples']))
             self.assertEqual(headers['Content-Type'], 'application/gzip')
-            for field in [b'Cookie', b'test-only', b'https://', b'touch_x', b'serial_number']:
+            for field in [b'Cookie', b'test-only', b'https://', b'touch_x', b'serial_number',session.encode()]:
                 self.assertNotIn(field, body)
+        summary = self.rows[0][1]
+        self.assertGreater(summary['page_size'],0)
+        self.assertIn('libc',summary)
+        self.assertTrue(any(s.get('outcome',{}).get('gpu_failure')=='heap-unmeasured-board'
+                            for _,p,_,_ in self.rows for s in p.get('samples',[])))
         self.assertFalse(list(self.diag.glob('launch-????????????????????????????????')))
         self.assertFalse((self.work/'launch-input.v1').exists())
 
@@ -158,6 +176,13 @@ class WorkerTests(unittest.TestCase):
         host.send(struct.pack('=Q', time.monotonic_ns()))
         self.assertEqual(self.proc.wait(5), 0)
         self.assertEqual(len(self.rows), 1)
+
+    def test_beta_epoch_cannot_enable_upload_in_non_beta_package(self):
+        self.epoch = 'beta-' + self.epoch
+        self.private(self.consent, self.epoch)
+        self.launch()
+        self.assertNotEqual(self.proc.wait(5), 0)
+        self.assertEqual(self.rows, [])
 
 
 if __name__ == '__main__':

@@ -474,7 +474,7 @@ Diagnostic fault-cohort browser packages have a separate explicit path:
 add `--diagnostic-gpu-owner <sealed-diagnostic-owner-build>` when assembling
 with its diagnostic link/helper/source. Ordinary runtime verification continues
 to reject that cohort. Use `verify_runtime.py --diagnostic-gpu` and
-`build_miniapp.py --diagnostic-gpu --diagnostics --capture --touch` with the
+`build_miniapp.py --diagnostic-gpu --diagnostics --capture --touch --without-log-upload` with the
 owned loopback fixture and a 15..600 second deadline. No WPE data import or
 startup override is allowed. The corresponding source/owner receipt is not
 rewritten to claim browser acceptance. See the [diagnostic runtime report](../tools/CHROMIUM_DIAGNOSTIC_GPU_RUNTIME_STATUS.md)
@@ -689,7 +689,8 @@ bash scripts/build_chromium_platform.sh
 bash scripts/build_jsapi_remote.sh
 python3 chromium/assemble_runtime.py --private --engine pen_browser --platform cooperative \
   --gpu-stage /absolute/path/to/qualified-gpu-stage
-python3 chromium/build_miniapp.py --runtime /srv/chromium-build/chromium-pen/runtimes/<version> --capture
+python3 chromium/build_miniapp.py --runtime '/srv/chromium-build/chromium-pen/runtimes/<version>' \
+  --capture --without-log-upload
 ```
 
 For isolated backend experiments, set `CHROMIUM_PLATFORM_OUTPUT` to the same

@@ -100,6 +100,31 @@ root.launchBrowser()
 assert.equal(navigations.at(-1)[1].engine, 'wpe', 'launcher cannot silently replace an explicit rejected engine')
 console.log('Launcher lifecycle passed: cached return, shutdown status and no automatic restart')
 
+{
+  let reply = { consent: 'on', startupPolicy: 'beta-auto', uploadConfigured: true, owner: 'beta', status: '' }
+  const operations = []
+  context.browserPlayer = { launchDiagnostics: ({operation}) => {
+    operations.push(operation)
+    return JSON.stringify(reply)
+  } }
+  const page = Object.assign(context.Launcher.data(), context.Launcher.methods)
+  context.Launcher.mounted.call(page)
+  assert.deepEqual(operations, ['open'])
+  assert.equal(page.diagAuto, true)
+  assert.equal(page.diagInfo, false, 'beta launch must not prompt')
+  reply = {...reply, consent: 'off'}
+  page.chooseDiagnostics(false)
+  page.onShow()
+  assert.deepEqual(operations, ['open', 'disable', 'open'])
+  assert.equal(page.diagInfo, false, 'reopening after opt-out must not prompt')
+  reply = { consent: 'unset', startupPolicy: 'consent', uploadConfigured: true, status: '' }
+  const ordinary = Object.assign(context.Launcher.data(), context.Launcher.methods)
+  context.Launcher.mounted.call(ordinary)
+  assert.equal(ordinary.diagAuto, false)
+  assert.equal(ordinary.diagInfo, true, 'regular build still asks')
+  delete context.browserPlayer
+}
+
 const frameScript = fs.readFileSync('src/pages/frame/frame.vue', 'utf8')
   .match(/<script>([\s\S]*?)<\/script>/)[1]
   .replace(/^import .*$/gm, '')

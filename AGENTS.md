@@ -26,7 +26,7 @@ belong in `assets/certs/`. Do not restore WPE binaries or old repository history
 - `npm run build:platform`: build the cooperative platform components.
 - `npm run assemble:runtime -- --variant cpu-clean`: assemble a qualified runtime.
 - `npm run verify:runtime -- /absolute/runtime`: validate assembled binaries.
-- `npm run build -- --runtime /absolute/runtime --jsapi /absolute/libjsapi_browser.so --package-root /absolute/output`: package the independent test app.
+- `npm run build -- --runtime /absolute/runtime --jsapi /absolute/libjsapi_browser.so --package-root /absolute/output --without-log-upload`: package an offline test app. For an upload-capable package, replace `--without-log-upload` with `--log-upload-token-file /absolute/private-token`.
 
 Prepare the SDK and fixed upstream worktree separately. Work root is
 `/srv/chromium-build`; `CHROMIUM_SDK_ROOT` defaults to `/srv/chromium-build/sdk` and

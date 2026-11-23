@@ -313,7 +313,7 @@ class PinyinInputsTests(unittest.TestCase):
             if old:record.pop('local_keyboard')
             (root/'runtime-manifest.json').write_text(json.dumps(record))
             script = self.project/'chromium/build_miniapp.py'
-            with self.subTest(old=old), patch.object(sys, 'argv', [str(script), '--runtime', str(root)]), \
+            with self.subTest(old=old), patch.object(sys, 'argv', [str(script), '--without-log-upload', '--runtime', str(root)]), \
                     patch.object(subprocess, 'run') as run, patch('tempfile.mkdtemp') as stage:
                 with self.assertRaises(REJECT):runpy.run_path(str(script), run_name='__main__')
                 run.assert_not_called();stage.assert_not_called()
@@ -360,7 +360,7 @@ class PinyinInputsTests(unittest.TestCase):
 
         for backend in ('auto', 'textarea', 'global'):
             packages = self.root/('packages-'+backend)
-            argv = [str(script), '--runtime', str(root), '--jsapi', str(jsapi),
+            argv = [str(script), '--without-log-upload', '--runtime', str(root), '--jsapi', str(jsapi),
                 '--package-root', str(packages), '--keyboard-backend', backend]
             with patch.object(sys, 'argv', argv), patch.object(subprocess, 'run', side_effect=external), \
                     patch('shutil.disk_usage', return_value=SimpleNamespace(free=4*1024**3)), \

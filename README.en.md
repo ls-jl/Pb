@@ -81,8 +81,15 @@ npm run assemble:runtime -- --variant cpu-clean
 npm run verify:runtime -- /absolute/path/to/assembled-runtime
 npm run build -- --runtime /absolute/path/to/assembled-runtime \
   --jsapi /absolute/path/to/libjsapi_browser.so \
-  --package-root /absolute/path/to/package-output
+  --package-root /absolute/path/to/package-output --without-log-upload
 ```
+
+This command explicitly produces an offline package. Upload-enabled builds
+require `--log-upload-token-file /absolute/path/to/private-token` (mode 0600,
+outside Git). Add `--beta-auto-upload` only for invited diagnostic builds:
+they start reporting on app open without a prompt and allow disabling it on
+the launcher. Before distribution, confirm server receipt of both the summary
+and a startup segment from the final installed AMR.
 
 Prepare the host tools and ARM64 SDK first; see [build and assembly details](chromium/README.md).
 The work root is `/srv/chromium-build`. See the

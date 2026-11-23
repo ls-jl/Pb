@@ -547,7 +547,7 @@ class PackageSidecarBuilderTests(unittest.TestCase):
             metadata['version'] = '2.17.'+str(index+308)
             (self.project/'package.json').write_text(json.dumps(metadata))
             self.output = self.root/('packages-'+str(index))
-            flags = ['--log-upload-token-file', str(self.token_file)] if configured else []
+            flags = ['--log-upload-token-file', str(self.token_file)] if configured else ['--without-log-upload']
             self.invoke(flags)
             stage, = self.output.iterdir()
             archive = stage/launch.archive_filename(metadata['version'])
@@ -577,6 +577,68 @@ class PackageSidecarBuilderTests(unittest.TestCase):
         self.assertEqual({p.relative_to(self.runtime).as_posix():p.read_bytes()
             for p in self.runtime.rglob('*') if p.is_file()}, self.runtime_before)
         self.assertTrue(any('--read-only' in command for command, _ in self.commands))
+
+    def test_missing_upload_choice_stops_before_commands_or_outputs(self):
+        with self.assertRaises(SystemExit) as error:
+            self.invoke()
+        self.assertEqual(error.exception.code, 2)
+        self.assertIn('Log upload credentials are required', self.stderr.getvalue())
+        self.assertFalse(self.output.exists())
+        self.assertEqual(self.commands, [])
+
+    def test_offline_package_requires_explicit_choice_and_reports_warning(self):
+        self.invoke(['--without-log-upload'])
+        self.assertIn('OFFLINE PACKAGE', self.stderr.getvalue())
+        stage, = self.output.iterdir()
+        receipt = json.loads((stage/'package-receipt.json').read_bytes())
+        self.assertFalse(receipt['log_upload_configured'])
+        self.assertEqual(receipt['startup_diagnostics_policy'], 'consent')
+
+    def test_beta_auto_upload_is_credential_bound_and_not_a_debug_browser(self):
+        self.invoke(['--beta-auto-upload', '--log-upload-token-file', str(self.token_file)])
+        stage, = self.output.iterdir()
+        receipt = json.loads((stage/'package-receipt.json').read_bytes())
+        archive = stage/launch.archive_filename(json.loads((stage/'package.json').read_bytes())['version'])
+        contract = launch.verify_launch_archive(archive, receipt)
+        entries = archive_entries(archive)
+        upload = json.loads(entries[launch.UPLOAD_PATH])
+        self.assertEqual(upload['startup_policy'], 'beta-auto-v1')
+        self.assertEqual(contract['package_assets'][launch.UPLOAD_PATH], inputs.sha(entries[launch.UPLOAD_PATH]))
+        self.assertTrue(receipt['log_upload_configured'])
+        self.assertEqual(receipt['startup_diagnostics_policy'], 'beta-auto')
+        props = json.loads(entries['manifest.json'])['props']
+        self.assertFalse(props['browser_diagnostics'])
+        self.assertTrue(props['browser_input_enabled'])
+        self.assertEqual(props['browser_diagnostic_timeout_seconds'], 0)
+        for text in (self.stdout.getvalue(), self.stderr.getvalue(), json.dumps(receipt), json.dumps(contract)):
+            self.assertNotIn(FAKE_TOKEN, text)
+        with self.assertRaisesRegex(ValueError, 'wrong startup diagnostics policy'):
+            launch.verify_launch_archive(archive, dict(receipt, startup_diagnostics_policy='consent'))
+        public_check = Path(__file__).resolve().parents[2] / 'scripts/verify_public_archive.py'
+        result = subprocess.run([sys.executable, str(public_check), str(archive)],
+            capture_output=True, text=True, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('restricted to invited beta packages', result.stderr)
+        self.assertNotIn(FAKE_TOKEN, result.stdout+result.stderr)
+
+    def test_beta_or_conflicting_upload_flags_fail_before_staging(self):
+        for flags in (['--beta-auto-upload'], ['--beta-auto-upload', '--without-log-upload'],
+                ['--without-log-upload', '--log-upload-token-file', str(self.token_file)]):
+            with self.subTest(flags=flags), self.assertRaises(SystemExit):
+                self.invoke(flags)
+            self.assertFalse(self.output.exists())
+            self.assertEqual(self.commands, [])
+
+    def test_beta_asset_cannot_exist_without_credentials_or_with_unknown_policy(self):
+        with self.assertRaisesRegex(ValueError, 'require upload credentials'):
+            launch.package_assets(beta_auto_upload=True)
+        for policy in ('auto', '', None, True):
+            assets = launch.package_assets(FAKE_TOKEN)
+            config = json.loads(assets[launch.UPLOAD_PATH])
+            config['startup_policy'] = policy
+            assets[launch.UPLOAD_PATH] = json.dumps(config).encode()
+            with self.subTest(policy=policy), self.assertRaisesRegex(ValueError, 'invalid log upload sidecar'):
+                launch.validate_package_assets(assets)
 
     def test_invalid_versions_stop_actual_builder_before_external_validation_or_staging(self):
         path = self.project/'package.json'

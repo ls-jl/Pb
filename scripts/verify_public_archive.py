@@ -15,7 +15,7 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'chromium'))
 from mali_inputs import collect_mali_inputs
-from package_launch import archive_filename, package_metadata
+from package_launch import UPLOAD_PATH, archive_filename, package_metadata
 
 PREFIX = 'assets/browser-runtime/'
 MANIFEST = PREFIX + 'runtime-manifest.json'
@@ -239,6 +239,11 @@ def inspect_archive(path):
     with Path(path).open('rb') as stream, zipfile.ZipFile(stream) as archive:
         before = os.fstat(stream.fileno())
         files = inventory(archive)
+        if UPLOAD_PATH in files:
+            require(files[UPLOAD_PATH].file_size <= 8192, 'Oversized diagnostic upload configuration')
+            upload = json.loads(archive.read(files[UPLOAD_PATH]), object_pairs_hook=unique_object)
+            require(isinstance(upload, dict) and 'startup_policy' not in upload,
+                    'Automatic startup upload is restricted to invited beta packages')
         for name in files:
             require(not KERNEL.search(name) and '/gpu/modules/' not in '/' + name.lower() + '/',
                     'Kernel payload needs a verified corresponding-source release path: ' + name)

@@ -14,6 +14,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from build_paths import isolated_path
 from runtime_policy import features,verify_distribution,verify_platform_package,REJECTED_WIDE_SCAN_BACKEND
 from collect_gpu_scope import validate,checked_mappings,collect_rows,write_observation
 from native_distribution_checks import valid_plugin_directory,check_clean_vpu
@@ -96,7 +97,7 @@ class RuntimeDistributionTests(unittest.TestCase):
             (root/'runtime-manifest.json').write_text(json.dumps(dict(session_policy='lifetime-v1',
                 distribution_variant='gpu-private',gpu_kernel_policy='stock-owned-development-v1')))
             for flags in ([],['--diagnostics','--diagnostic-timeout-seconds','0']):
-                argv=[str(source),'--runtime',str(root),'--jsapi',str(root/'absent.so'),*flags]
+                argv=[str(source),'--without-log-upload','--runtime',str(root),'--jsapi',str(root/'absent.so'),*flags]
                 with self.subTest(flags=flags),patch.object(sys,'argv',argv),patch.object(subprocess,'run') as run,\
                         patch('tempfile.mkdtemp') as stage:
                     with self.assertRaisesRegex(AssertionError,'Reassemble Pen Browser with '+pinyin_inputs.VERSION):
@@ -120,7 +121,7 @@ class RuntimeDistributionTests(unittest.TestCase):
             (root/'runtime-manifest.json').write_text(json.dumps(dict(session_policy='lifetime-v1',
                 distribution_variant='gpu-private',gpu_kernel_policy='existing-device-only',
                 platform={'build':{'compile_command':['clang','-DPEN_VISIBILITY_WIDE_SCAN=1']}})))
-            with patch.object(sys,'argv',[str(source),'--runtime',str(root),'--jsapi',str(root/'absent.so')]),\
+            with patch.object(sys,'argv',[str(source),'--without-log-upload','--runtime',str(root),'--jsapi',str(root/'absent.so')]),\
                     patch.object(subprocess,'run') as run,patch('tempfile.mkdtemp') as stage:
                 with self.assertRaisesRegex(AssertionError,'Rejected wide alpha'):runpy.run_path(str(source),run_name='__main__')
                 run.assert_not_called();stage.assert_not_called()
@@ -223,7 +224,7 @@ class RuntimeDistributionTests(unittest.TestCase):
                 manifest={'session_policy':'lifetime-v1','distribution_variant':'gpu-private'}
                 if policy is not None:manifest['gpu_kernel_policy']=policy
                 (root/'runtime-manifest.json').write_text(json.dumps(manifest))
-                argv=[str(source),'--runtime',str(root),'--jsapi',str(root/'absent.so')]
+                argv=[str(source),'--without-log-upload','--runtime',str(root),'--jsapi',str(root/'absent.so')]
                 with self.subTest(policy=policy),patch.object(sys,'argv',argv),patch.object(subprocess,'run') as run:
                     with self.assertRaisesRegex(AssertionError,'existing-device-only'):runpy.run_path(str(source),run_name='__main__')
                     run.assert_not_called()
@@ -242,7 +243,7 @@ class RuntimeDistributionTests(unittest.TestCase):
                 # Execute the production path expression, not a second resolver.
                 class Environment:
                     environ=environment
-                actual=eval(expression,{'Path':Path,'os':Environment,'root':root})
+                actual=eval(expression,{'Path':Path,'os':Environment,'root':root,'isolated_path':isolated_path})
                 self.assertEqual(actual,(Path(value) if value else root/'platform-stage').resolve())
 
     def test_retired_begin_frame_runtime_is_never_repackaged(self):
@@ -253,7 +254,7 @@ class RuntimeDistributionTests(unittest.TestCase):
                 distribution_variant='gpu-private',gpu_kernel_policy='existing-device-only',wayland_begin_frames=True)))
             for extra in ([],['--capture'],['--diagnostics'],['--diagnostics','--diagnostic-timeout-seconds','0'],
                     ['--diagnostics','--capture','--diagnostic-timeout-seconds','600']):
-                argv=[str(project/'build_miniapp.py'),'--runtime',str(root),'--jsapi',str(root/'absent.so'),*extra]
+                argv=[str(project/'build_miniapp.py'),'--without-log-upload','--runtime',str(root),'--jsapi',str(root/'absent.so'),*extra]
                 with self.subTest(extra=extra),patch.object(sys,'argv',argv),patch.object(subprocess,'run') as run:
                     with self.assertRaisesRegex(AssertionError,'Retired Wayland BeginFrame experiment failed the animation gate'):
                         runpy.run_path(str(project/'build_miniapp.py'),run_name='__main__')
@@ -290,7 +291,7 @@ class RuntimeDistributionTests(unittest.TestCase):
             (root/'runtime-manifest.json').write_text(json.dumps(dict(manifest,session_policy='lifetime-v1',gpu_kernel_policy='existing-device-only')))
             for extra in ([],['--capture'],['--diagnostics','--diagnostic-timeout-seconds','0'],
                     ['--diagnostics','--gpu-mode','off'],['--diagnostics','--gpu-startup-override','off']):
-                argv=[str(project/'build_miniapp.py'),'--runtime',str(root),'--jsapi',str(root/'absent.so'),*extra]
+                argv=[str(project/'build_miniapp.py'),'--without-log-upload','--runtime',str(root),'--jsapi',str(root/'absent.so'),*extra]
                 with self.subTest(extra=extra),patch.object(sys,'argv',argv),patch.object(subprocess,'run') as run:
                     with self.assertRaisesRegex(AssertionError,'bounded GPU diagnostics'):
                         runpy.run_path(str(project/'build_miniapp.py'),run_name='__main__')

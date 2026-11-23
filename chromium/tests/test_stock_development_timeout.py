@@ -44,7 +44,7 @@ class StockDevelopmentTimeoutTests(unittest.TestCase):
             (root / 'libexec').mkdir()
             for name in ('browser-supervisor', 'libexec/browser-spawn', 'jsapi.so'):
                 (root / name).write_bytes(b'Preflight fixture; never executed')
-            argv = [str(SCRIPT), '--runtime', str(root), '--jsapi', str(root / 'jsapi.so'),
+            argv = [str(SCRIPT), '--without-log-upload', '--runtime', str(root), '--jsapi', str(root / 'jsapi.so'),
                 '--package-root', str(root / 'must-not-stage'), *flags]
             # Only external binary validation is intercepted; every Python launch
             # policy and the keyboard source/payload binding run unchanged.

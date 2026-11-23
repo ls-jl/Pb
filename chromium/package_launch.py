@@ -113,12 +113,16 @@ def read_upload_token(path, *, excluded=()):
         raise ValueError('Browser launch admission: ' + message) from None
 
 
-def package_assets(token=None):
+def package_assets(token=None, *, beta_auto_upload=False):
+    require(type(beta_auto_upload) is bool and (not beta_auto_upload or token is not None),
+        'beta automatic diagnostics require upload credentials')
     version = package_metadata()['version']
     values = {APP_PATH: dict(schema_version=1, appid=APP_ID, version=version)}
     if token is not None:
         validate_token(token)
         values[UPLOAD_PATH] = dict(endpoint=UPLOAD_ENDPOINT, token=token)
+        if beta_auto_upload:
+            values[UPLOAD_PATH]['startup_policy'] = 'beta-auto-v1'
     return {name: (json.dumps(value, indent=2) + '\n').encode() for name, value in values.items()}
 
 
@@ -132,7 +136,9 @@ def validate_package_assets(assets):
             require(value == dict(schema_version=1, appid=APP_ID, version=package_metadata()['version']) and
                 type(value.get('schema_version')) is int, 'invalid browser app version sidecar')
         else:
-            require(isinstance(value, dict) and set(value) == {'endpoint', 'token'} and
+            require(isinstance(value, dict) and set(value) in (
+                {'endpoint', 'token'}, {'endpoint', 'token', 'startup_policy'}) and
+                ('startup_policy' not in value or value['startup_policy'] == 'beta-auto-v1') and
                 value['endpoint'] == UPLOAD_ENDPOINT, 'invalid log upload sidecar')
             validate_token(value['token'])
 
@@ -237,6 +243,10 @@ def verify_launch_archive(archive, receipt):
             validate_package_assets(assets)
             require(type(receipt.get('log_upload_configured')) is bool and
                 receipt['log_upload_configured'] == (UPLOAD_PATH in present), 'wrong log upload configured flag')
+            startup_policy = 'beta-auto' if UPLOAD_PATH in assets and \
+                json.loads(assets[UPLOAD_PATH]).get('startup_policy') == 'beta-auto-v1' else 'consent'
+            require(receipt.get('startup_diagnostics_policy', 'consent') == startup_policy,
+                'wrong startup diagnostics policy flag')
             props = manifest.get('props')
             require(isinstance(props, dict) and props.get('browser_engine') == 'chromium', 'not a Chromium package')
             require(props.get('browser_keyboard_renderer') == 'chromium',

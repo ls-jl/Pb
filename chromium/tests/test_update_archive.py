@@ -221,6 +221,10 @@ def run():
         upload = dict(endpoint='https://cdn.ls-jl.cn/api/logs', token='public-fixture-only-NOT-a-credential-0123456789')
         entries = fixture(); entries[UPLOAD] = raw(upload); seal(entries)
         check(entries, attrs={UPLOAD: stat.S_IFREG | 0o600})
+        # Invited beta policy can be packaged for manual install, never OTA.
+        entries = fixture(); entries[UPLOAD] = raw(dict(upload, startup_policy='beta-auto-v1')); seal(entries)
+        check(entries, 8, attrs={UPLOAD: stat.S_IFREG | 0o600})
+        entries = fixture(); entries[UPLOAD] = raw(upload); seal(entries)
         check(entries, 8)  # Default 0755 is invalid for an upload sidecar.
         change(entries, CONTRACT, lambda v: v['package_assets'].pop(UPLOAD))
         check(entries, 12, attrs={UPLOAD: stat.S_IFREG | 0o600})

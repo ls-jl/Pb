@@ -330,7 +330,7 @@ class BrowserPMTests(unittest.TestCase):
                 ['--diagnostics', '--diagnostic-timeout-seconds', '601'],
                 ['--diagnostics', '--gpu-mode', 'off'],
                 ['--diagnostics', '--gpu-startup-override', 'auto']):
-            with self.subTest(flags=flags), patch.object(sys, 'argv', [str(script), '--runtime', str(root), *flags]), \
+            with self.subTest(flags=flags), patch.object(sys, 'argv', [str(script), '--without-log-upload', '--runtime', str(root), *flags]), \
                     patch.object(subprocess, 'run') as run, patch('tempfile.mkdtemp') as stage:
                 with self.assertRaisesRegex(AssertionError, 'Browser PM'):runpy.run_path(str(script), run_name='__main__')
                 run.assert_not_called();stage.assert_not_called()
@@ -355,7 +355,7 @@ class BrowserPMTests(unittest.TestCase):
             if len(command)>1 and Path(command[1]).name=='verify_runtime.py':
                 path=critical/'src/pages/frame/frame.vue'
                 path.write_bytes(path.read_bytes()+b'\nchanged during validation\n')
-        argv=[str(PROJECT/'chromium/build_miniapp.py'),'--runtime',str(root),'--jsapi',str(jsapi),
+        argv=[str(PROJECT/'chromium/build_miniapp.py'),'--without-log-upload','--runtime',str(root),'--jsapi',str(jsapi),
             '--package-root',str(self.root/'packages'),'--diagnostics','--diagnostic-timeout-seconds','15']
         with patch.object(sys,'argv',argv),patch.object(package_launch,'PROJECT',critical), \
                 patch.object(subprocess,'run',side_effect=external), \
@@ -424,7 +424,7 @@ class BrowserPMTests(unittest.TestCase):
                             if path.is_file():archive.write(path, path.relative_to(stage).as_posix())
         for mode in ('auto', 'required'):
             packages = self.root/('packages-'+mode)
-            argv = [str(script), '--runtime', str(root), '--jsapi', str(jsapi), '--package-root', str(packages),
+            argv = [str(script), '--without-log-upload', '--runtime', str(root), '--jsapi', str(jsapi), '--package-root', str(packages),
                 '--diagnostics', '--gpu-mode', mode, '--diagnostic-timeout-seconds', '15']
             with patch.object(sys, 'argv', argv), patch.object(subprocess, 'run', side_effect=external), \
                     patch.object(package_launch, 'PROJECT', project), patch.object(pinyin_inputs, 'PROJECT', project), \

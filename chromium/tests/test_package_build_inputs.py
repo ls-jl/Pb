@@ -40,7 +40,7 @@ class HistoricalBuildTests(unittest.TestCase):
                 jsapi_build_text=(jsapi.parent/'build-manifest.json').read_bytes())
         with tempfile.TemporaryDirectory(prefix='pen-old-package-rejection-') as temporary:
             output = Path(temporary)/'must-not-exist'
-            argv = ['build_miniapp.py', '--runtime', str(RUNTIME), '--package-root', str(output)]
+            argv = ['build_miniapp.py', '--without-log-upload', '--runtime', str(RUNTIME), '--package-root', str(output)]
             with patch.object(sys, 'argv', argv), patch('subprocess.run') as external, \
                     patch('shutil.copytree') as copy, patch('tempfile.mkdtemp') as stage, \
                     patch.object(pinyin, 'verify_package', wraps=pinyin.verify_package) as current_sources:

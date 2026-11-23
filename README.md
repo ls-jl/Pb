@@ -99,8 +99,13 @@ npm run assemble:runtime -- --variant cpu-clean
 npm run verify:runtime -- /absolute/path/to/assembled-runtime
 npm run build -- --runtime /absolute/path/to/assembled-runtime \
   --jsapi /absolute/path/to/libjsapi_browser.so \
-  --package-root /absolute/path/to/package-output
+  --package-root /absolute/path/to/package-output --without-log-upload
 ```
+
+上面的命令明确生成离线包，不能用于收集诊断。可上报的包必须传入
+`--log-upload-token-file /absolute/path/to/private-token`，凭据文件权限为 `0600`，不进 Git。
+受邀内测包另加 `--beta-auto-upload`，打开应用即开始上报，不弹同意框，仍可在启动页关闭。
+分发前必须核对正式打包回执和最终 AMR，并在设备上确认服务器收到摘要及启动分段。
 
 组装和打包仍强制校验真实二进制、ABI、依赖及输入指纹；`npm test` 是源码
 回归，不代表已构建或通过设备验收。当前 appId 为 `8001237796221269`，

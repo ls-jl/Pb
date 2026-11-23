@@ -46,7 +46,7 @@ class PackageGpuDefaultTests(unittest.TestCase):
             def validate(command, **kwargs):
                 commands.append(command)
                 raise ValidationBoundary()
-            argv = [str(SCRIPT), '--runtime', str(root), '--jsapi', str(root / 'jsapi.so'), *flags]
+            argv = [str(SCRIPT), '--without-log-upload', '--runtime', str(root), '--jsapi', str(root / 'jsapi.so'), *flags]
             with patch.object(sys, 'argv', argv), patch.object(argparse.ArgumentParser, 'parse_args', parse), \
                     patch.object(subprocess, 'run', validate):
                 with self.assertRaises(ValidationBoundary):
@@ -74,7 +74,7 @@ class PackageGpuDefaultTests(unittest.TestCase):
     def test_removed_import_cli_is_rejected_before_runtime_access_or_validation(self):
         for flag in ('--import-wpe-data', '--import-wpe-data=false'):
             with self.subTest(flag=flag):
-                result = subprocess.run([sys.executable, str(SCRIPT), '--runtime', '/missing-runtime', flag],
+                result = subprocess.run([sys.executable, str(SCRIPT), '--without-log-upload', '--runtime', '/missing-runtime', flag],
                     text=True, capture_output=True, timeout=10)
                 self.assertEqual(result.returncode, 2)
                 self.assertIn('unrecognized arguments: ' + flag, result.stderr)

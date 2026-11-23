@@ -15,6 +15,7 @@
 #include <sys/utsname.h>
 #include <sys/syscall.h>
 #include <sys/resource.h>
+#include <sys/statvfs.h>
 #include <zlib.h>
 #include <algorithm>
 #include <array>
@@ -31,6 +32,7 @@
 #include <vector>
 #include <memory>
 #include <future>
+#include <gnu/libc-version.h>
 
 namespace launch {
 using S=std::string;
@@ -110,6 +112,118 @@ bool persistent(const S& work){
 }
 bool exists(const char* path){return access(path,F_OK)==0;}
 S bracket(const S& s){return "\""+s+"\"";} // Only for validated finite tokens.
+S choice(const S& value,std::initializer_list<const char*> labels){
+    for(auto label:labels)if(value==label)return bracket(value);
+    return "null";
+}
+S hardwareLabel(S value){
+    auto end=value.find_last_not_of("\n\r\t ");
+    if(end==S::npos)return "unknown";
+    value.resize(end+1);
+    if(!value.empty() && value.back()=='\0')value.pop_back();
+    if(value.empty() || value.size()>64)return "unknown";
+    const S allowed="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ,._+-";
+    const S digits="0123456789";
+    const S hexDigits=digits+"abcdefABCDEF";
+    size_t decimalRun=0, hexRun=0;
+    for(char ch:value){
+        if(allowed.find(ch)==S::npos)return "unknown";
+        decimalRun=digits.find(ch)==S::npos?0:decimalRun+1;
+        hexRun=hexDigits.find(ch)==S::npos?0:hexRun+1;
+        if(decimalRun>=7 || hexRun>=10)return "unknown";
+    }
+    return value;
+}
+S memory(){
+    auto info=readSmall("/proc/meminfo",8192);
+    if(info.empty())return "null";
+    std::istringstream lines(info);
+    S result="{",line;
+    while(std::getline(lines,line)){
+        auto colon=line.find(':');
+        if(colon==S::npos)continue;
+        auto key=line.substr(0,colon);
+        if(key!="MemTotal" && key!="MemAvailable" && key!="SwapTotal" && key!="SwapFree" &&
+            key!="Shmem" && key!="SReclaimable" && key!="CmaTotal" && key!="CmaFree")continue;
+        unsigned long long kb=0;char unit[4]{};
+        if(sscanf(line.c_str()+colon+1,"%llu %3s",&kb,unit)!=2 || strcmp(unit,"kB") || kb>(1ULL<<40))continue;
+        if(result.size()>1)result+=",";
+        result+=bracket(key)+":"+std::to_string(kb);
+    }
+    return result+"}";
+}
+S cpuTicks(){
+    auto stat=readSmall("/proc/stat",16*1024);
+    std::istringstream input(stat.substr(0,stat.find('\n')));
+    S label;
+    std::array<uint64_t,8> values{};
+    if(!(input>>label) || label!="cpu")return "null";
+    S result="[";
+    for(auto& value:values){
+        if(!(input>>value))return "null";
+        if(result.size()>1)result+=",";
+        result+=std::to_string(value);
+    }
+    return result+"]";
+}
+S storageMiB(const S& work){
+    struct statvfs fs{};
+    if(statvfs(work.c_str(),&fs))return "null";
+    return std::to_string(uint64_t(fs.f_bavail)*fs.f_frsize/1048576);
+}
+S logTail(const S& path){
+    int fd=open(path.c_str(),O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);
+    if(fd<0)return {};
+    struct stat st{};S out;
+    if(!fstat(fd,&st) && S_ISREG(st.st_mode) && st.st_uid==geteuid() &&
+        st.st_nlink==1 && (st.st_mode&0777)==0600 && st.st_size>0){
+        size_t size=std::min<off_t>(st.st_size,32*1024);
+        out.resize(size);
+        auto bytes=pread(fd,out.data(),size,st.st_size-size);
+        out.resize(bytes>0?bytes:0);
+    }
+    close(fd);
+    return out;
+}
+S launchOutcome(DB& json,const S& work,const S& session){
+    const auto logs=logTail(work+"/chromium.log");
+    auto has=[&](const S& text){return logs.find(text)!=S::npos;};
+    auto exit=readSmall(work+"/browser-exit.json",4096,true);
+    auto matches=[&]{return json.field("select json_extract(?1,'$.session')",{exit})==session;};
+    if(!matches()){
+        // The host can consume the receipt before the next diagnostic sample.
+        const S prefix="Pen exit receipt: ";
+        auto pos=logs.rfind(prefix);
+        if(pos!=S::npos){
+            pos+=prefix.size();
+            exit=logs.substr(pos,logs.find('\n',pos)-pos);
+        }
+    }
+    S result="{\"gpu_profile\":"+choice(readSmall(work+"/gpu-profile",32,true),
+        {"gpu","cpu-off","cpu-fallback","cpu-unavailable"});
+    auto code=matches()?json.field("select json_extract(?1,'$.code') where json_type(?1,'$.code')='integer'",{exit}):S();
+    result+=",\"exit_code\":"+(code.empty()?S("null"):code)+",\"exit_reason\":"+
+        choice(matches()?json.field("select json_extract(?1,'$.reason')",{exit}):S(),
+            {"start_failed","crash","host_stop","user_shutdown","rotation_change","diagnostic_timeout"});
+    result+=",\"failure_phase\":"+choice(matches()?json.field("select json_extract(?1,'$.phase')",{exit}):S(),
+        {"preflight","runtime_capabilities","display_or_timeout_configuration","parent_death_guard","capture_configuration",
+         "audio_or_gpu_configuration","launch_url_scheme","runtime_directories_or_shared_memory","restore_configuration"});
+    S gpuReason;
+    for(auto reason:{"existing-node-only","matching-source-manifest","kernel-or-privilege","ambiguous-board",
+            "unmeasured-board","ambiguous-boot-slot","missing-boot-slot","stock-boot-mismatch","kernel-taint-present",
+            "foreign-module-present","foreign-binding","stock-platform-shape","module-payload-mismatch",
+            "heap-unmeasured-board","native-heap-unavailable-or-retained"}){
+        if(has(S("Pen GPU unavailable: reason=")+reason+"\n")){gpuReason=reason;break;}
+    }
+    if(gpuReason.empty()){
+        if(has("Pen GPU admission: page compatibility failed"))gpuReason="page-incompatible";
+        else if(has("Pen supervisor: GPU probe timed out"))gpuReason="probe-timeout";
+        else if(has("retrying CPU once"))gpuReason="gpu-startup-failed";
+    }
+    result+=",\"gpu_failure\":"+(gpuReason.empty()?S("null"):bracket(gpuReason));
+    result+=has("Pen MPP native decoder initialization failed")?",\"mpp_init_failed\":true":",\"mpp_init_failed\":false";
+    return result+"}";
+}
 S endpoints(){
     S audio="[",cameras="[";
     std::istringstream pcm(readSmall("/proc/asound/pcm",8192));S line;
@@ -148,7 +262,7 @@ S endpoints(){
     }
     return "\"audio_pcm\":"+audio+"],\"capture_nodes\":"+cameras+"]";
 }
-S snapshot(DB& db,const S& assets) {
+S snapshot(DB& db,const S& assets,const S& work) {
     auto cfg=readSmall("/etc/miniapp/resources/cfg.json",256*1024);
     S screen=db.field("select json_group_object(key,value) from json_each(?1,'$.screen') "
         "where type='integer' and abs(value)<=8192 and key in "
@@ -157,6 +271,7 @@ S snapshot(DB& db,const S& assets) {
     S ver=db.field("select json_extract(?1,'$.version')",{readSmall(assets+"/browser-app.json",4096)});
     if(ver.empty()||ver.size()>24||ver.find_first_not_of("0123456789.")!=S::npos)ver="unknown";
     S name="unknown",axes="null",node="null";
+    int touchError=0;
     const S prefix="/dev/input/event";
     char resolved[PATH_MAX];
     S path=device.compare(0,11,"/dev/input/")==0 && device.find("..")==S::npos &&
@@ -167,29 +282,29 @@ S snapshot(DB& db,const S& assets) {
         int fd=open(path.c_str(),O_RDONLY|O_CLOEXEC|O_NONBLOCK|O_NOFOLLOW);
         struct input_absinfo x{},y{},slots{};char buf[128]={};
         if(fd>=0){
-            if(ioctl(fd,EVIOCGNAME(sizeof(buf)-1),buf)>=0){
-                for(auto known:{"hyn_ts","sitronix_ts_spi","goodix-ts","fts_ts"})
-                    if(!strcmp(known,buf))name=known;
-            }
+            if(ioctl(fd,EVIOCGNAME(sizeof(buf)-1),buf)>=0)name=hardwareLabel(buf);
             if(!ioctl(fd,EVIOCGABS(ABS_MT_POSITION_X),&x) && !ioctl(fd,EVIOCGABS(ABS_MT_POSITION_Y),&y) &&
-                !ioctl(fd,EVIOCGABS(ABS_MT_SLOT),&slots) && slots.minimum==0 && slots.maximum>=0 && slots.maximum<256)
+                !ioctl(fd,EVIOCGABS(ABS_MT_SLOT),&slots))
                 axes="["+std::to_string(x.minimum)+","+std::to_string(x.maximum)+","+std::to_string(y.minimum)+","+
-                    std::to_string(y.maximum)+","+std::to_string(slots.maximum+1)+"]";
+                    std::to_string(y.maximum)+","+std::to_string(int64_t(slots.maximum)-slots.minimum+1)+"]";
+            else touchError=errno;
             close(fd);
-        }
+        }else touchError=errno;
     }
-    S model="unknown";
-    auto board=readSmall("/sys/firmware/devicetree/base/model",256);
-    for(auto known:{"RK3562 Y02-1","RK3562 Y02","RK3562 Y07","RK3562 ORANGE"})
-        if(board.find(known)!=S::npos){model=known;break;}
+    S model=hardwareLabel(readSmall("/sys/firmware/devicetree/base/model",256));
     struct utsname u{};S kernel=uname(&u)?"":u.release;
     auto suffix=kernel.find_first_not_of("0123456789.");if(suffix!=S::npos)kernel.resize(suffix);
     if(kernel.empty()||kernel.size()>20)kernel="unknown";
+    S libc=gnu_get_libc_version();
+    if(libc.empty()||libc.size()>20||libc.find_first_not_of("0123456789.")!=S::npos)libc="unknown";
     return "\"app_version\":"+bracket(ver)+",\"configured_screen\":"+(screen.empty()?"null":screen)+
         ",\"configured_node\":"+node+",\"observed_board\":"+bracket(model)+",\"observed_controller\":"+bracket(name)+
         ",\"observed_xy_slots\":"+axes+",\"mali_node\":"+std::to_string(exists("/dev/mali0"))+
         ",\"heap_node\":"+std::to_string(exists("/dev/dma_heap/system"))+",\"mpp_node\":"+
         std::to_string(exists("/dev/mpp_service"))+",\"kernel\":"+bracket(kernel)+
+        ",\"libc\":"+bracket(libc)+",\"page_size\":"+std::to_string(sysconf(_SC_PAGESIZE))+
+        ",\"memory_kib\":"+memory()+",\"storage_available_mib\":"+storageMiB(work)+
+        ",\"touch_open_errno\":"+std::to_string(touchError)+
         ",\"pcba\":null,\"renderer\":\"pending\","+endpoints();
 }
 bool gzip(const S& input,S& output){
@@ -231,7 +346,7 @@ struct Http {
     static int progress(void* ptr,curl_off_t,curl_off_t,curl_off_t,curl_off_t){
         auto& c=*static_cast<Cancel*>(ptr);
         pollfd p{c.fd,0,0};
-        return c.ended->load() || poll(&p,1,0)<0 || p.revents || readSmall(c.path,32,true)!=c.epoch;
+        return c.ended->load() || poll(&p,1,0)<0 || p.revents || readSmall(c.path,37,true)!=c.epoch;
     }
     long post(const S& url,const S& ca,const S& token,const S& body,Cancel& cancel,S& reply,long& after){
         if(!easy_init||!easy_setopt||!easy_perform||!easy_cleanup||!easy_getinfo||!slist_append||!slist_free_all)return 0;
@@ -310,8 +425,8 @@ struct Spool {
     }
     bool add(const S& group,int seq,const S& epoch,const S& body){
         Lock guard(dir);std::vector<S> names;size_t legacy;
-        if(guard.fd<0 || !id(group) || seq<0 || seq>5 || body.size()>16384 ||
-            !inventory(names,legacy) || readSmall(path+"/launch-consent",32,true)!=epoch)return false;
+        if(guard.fd<0 || !id(group) || seq<0 || seq>5 || body.size()>64*1024 ||
+            !inventory(names,legacy) || readSmall(path+"/launch-consent",37,true)!=epoch)return false;
         const S n="launch-"+group;
         if(std::find(names.begin(),names.end(),n)==names.end()){
             while(names.size()+legacy>=3){
@@ -321,7 +436,7 @@ struct Spool {
         }
         DB db;
         return db.open(path+"/"+n,SQLITE_OPEN_READWRITE|SQLITE_OPEN_CREATE) &&
-            db.query("pragma max_page_count=32") &&
+            db.query("pragma max_page_count=128") &&
             db.query("create table if not exists segments(seq integer primary key,epoch text,body text,created integer,retry integer, attempts integer)") &&
             db.query("insert into segments values(?1,?2,?3,strftime('%s','now'),0,0)",
                 {std::to_string(seq),epoch,body});
@@ -421,22 +536,28 @@ int run(const S& work,const S& assets,const S& code,const S& epoch
 #endif
 ){
     umask(0077);
-    if(!id(code)||!id(epoch)||work.empty()||assets.empty()||work[0]!='/'||assets[0]!='/')return 2;
+    const bool betaEpoch=epoch.compare(0,5,"beta-")==0 && id(epoch.substr(5));
+    if(!id(code)||(!id(epoch)&&!betaEpoch)||work.empty()||assets.empty()||work[0]!='/'||assets[0]!='/')return 2;
     Spool spool(work);DB json;Rate rate;
     if(spool.dir<0 || !json.open(":memory:",SQLITE_OPEN_READWRITE|SQLITE_OPEN_CREATE))return 2;
     // Only one host worker may own a meter or allocate a network slot.
     int owner=openat(spool.dir,"launch-worker.lock",O_RDWR|O_CREAT|O_NOFOLLOW|O_CLOEXEC,0600);
     if(owner<0 || flock(owner,LOCK_EX))return 2;
     S consent=spool.path+"/launch-consent";
-    auto permitted=[&]{return readSmall(consent,32,true)==epoch && persistent(work);};
+    auto permitted=[&]{return readSmall(consent,37,true)==epoch && persistent(work);};
     pollfd lifetime{STDIN_FILENO,0,0};
     if(poll(&lifetime,1,0)<0 || lifetime.revents || !permitted()||!rate.open(spool.path+"/launch-rate.sqlite"))return 2;
     S config=readSmall(assets+"/browser-log-upload.json",8192,true);
     S token=json.field("select json_extract(?1,'$.token') where json_extract(?1,'$.endpoint')=?2",{config,endpoint});
     if(token.size()<32 || token.size()>4096 ||
         token.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._~+/-=")!=S::npos)token.clear();
+    const bool beta=!token.empty() &&
+        json.field("select json_extract(?1,'$.startup_policy')",{config})=="beta-auto-v1";
+    if(betaEpoch && !beta)return 2;
     auto initial=readSmall(work+"/browser-session",32,true);
     Meter meter;meter.prepare(work);uint64_t start=0;
+    uint64_t nextSample=0;
+    std::vector<S> samples;
     int produced=0, queued=0;
     unsigned confirmed=0;
     auto publish=[&]{
@@ -445,12 +566,29 @@ int run(const S& work,const S& assets,const S& code,const S& epoch
             std::to_string(queued)+":"+std::to_string(confirmed)+
             (token.empty()?":unconfigured":produced>queued?":storage":":active"));
     };
+    auto sampleStartup=[&](uint64_t ns){
+        S session=readSmall(work+"/browser-session",32,true);
+        const bool bound=id(session)&&session!=initial;
+        const bool ready=bound && readSmall(work+"/browser-ready",32,true)==session;
+        S item="{\"elapsed_ms\":"+std::to_string((ns-start)/1000000)+
+            ",\"session_started\":"+(bound?"true":"false")+
+            ",\"first_frame\":"+(ready?"true":"false")+",\"memory_kib\":"+memory()+
+            ",\"cpu_ticks\":"+cpuTicks();
+        if(bound)item+=",\"outcome\":"+launchOutcome(json,work,session);
+        if(meter.data){
+            item+=",\"seat_ready\":"+std::to_string(__atomic_load_n(&meter.data->counts[PEN_SEAT_READY],__ATOMIC_ACQUIRE))+
+                ",\"raw_down\":"+std::to_string(__atomic_load_n(&meter.data->counts[PEN_RAW_DOWN],__ATOMIC_RELAXED))+
+                ",\"weston_down\":"+std::to_string(__atomic_load_n(&meter.data->counts[PEN_NOTIFY_DOWN],__ATOMIC_RELAXED))+
+                ",\"last_denial\":"+std::to_string(__atomic_load_n(&meter.data->last_denial,__ATOMIC_RELAXED));
+        }
+        if(samples.size()<64)samples.push_back(item+"}");
+    };
     auto segment=[&](int seq,bool early){
         S eid=uuid();if(eid.empty()||!permitted())return;
         produced=seq+1;
         S fields;
         auto sample=meter.last;
-        if(!seq)fields=snapshot(json,assets);
+        if(!seq)fields=snapshot(json,assets,work);
         else{
             S session=readSmall(work+"/browser-session",32,true);
             bool bound=id(session)&&session!=initial;
@@ -462,11 +600,17 @@ int run(const S& work,const S& assets,const S& code,const S& epoch
                 render=pen_renderer_name(state.kind);
             fields="\"elapsed_ms\":"+std::to_string((nowNS()-start)/1000000)+",\"early_exit\":"+(early?"true":"false")+
                 ",\"first_frame\":"+(ready?"true":"false")+",\"renderer\":"+bracket(render)+",\"input\":"+meter.delta(sample);
+            if(beta){
+                fields+=",\"samples\":[";
+                for(size_t i=0;i<samples.size();++i){if(i)fields+=",";fields+=samples[i];}
+                fields+="]";
+            }
         }
         S body="{\"kind\":\"launch_diagnostics_v1\",\"event_id\":"+bracket(eid)+",\"time\":"+std::to_string(time(nullptr))+
             ",\"feedback_code\":"+bracket(code)+",\"segment\":"+std::to_string(seq)+","+fields+"}";
         if(spool.add(code,seq,epoch,body)){
             meter.last=sample;
+            samples.clear();
             queued=seq+1;
         }
         publish();
@@ -491,14 +635,23 @@ int run(const S& work,const S& assets,const S& code,const S& epoch
         if(p.revents){
             auto got=recv(0,&click,sizeof(click),MSG_DONTWAIT);
             if(got!=sizeof(click)){
-                if(start && seq<5)segment(seq+1,true);
+                if(start && seq<5){
+                    if(beta)sampleStartup(ns);
+                    segment(seq+1,true);
+                }
                 break;
             }
             if(!start && click && click<=ns && ns-click<60000000000ULL){
-                start=click;meter.start(click+60000000000ULL);segment(++seq,false);nextUpload=0;
+                start=click;meter.start(click+60000000000ULL);
+                if(beta){sampleStartup(ns);nextSample=ns+1000000000ULL;}
+                segment(++seq,false);nextUpload=0;
             }
         }
-        if(start && seq<5 && ns-start>=uint64_t(seq)*15000000000ULL){
+        if(start && beta && seq<5 && ns>=nextSample){
+            sampleStartup(ns);nextSample=ns+1000000000ULL;
+        }
+        constexpr uint64_t betaSeconds[]={0,5,15,30,60};
+        if(start && seq<5 && ns-start>=(beta?betaSeconds[seq]:uint64_t(seq)*15)*1000000000ULL){
             segment(++seq,false);nextUpload=0;
         }
         if(pending.valid() && pending.wait_for(std::chrono::seconds(0))==std::future_status::ready){
