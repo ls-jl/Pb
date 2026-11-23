@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 
 from pinyin_inputs import collect as collect_pinyin
+from media_source import MPP_DRM_PATCH
 
 PROJECT = Path(__file__).resolve().parents[1]
 # Source ownership boundaries, not a list of security-sensitive filenames. Include
@@ -15,7 +16,7 @@ ROOT_FILES = ('package.json', 'package-lock.json', 'icon.png', 'LICENSE', 'jsapi
 # Probe sources are build dependencies even though they live under tests/.
 DIRECT_MPP_SOURCES = frozenset(('media/CMakeLists.txt', 'media/exports.map',
     'media/pen_mpp.cc', 'media/pen_mpp.h', 'media/pen_mpp_allocator.c',
-    'media-toolchain.cmake', 'toolchain.cmake', 'sdk_config.py',
+    'media-toolchain.cmake', 'toolchain.cmake', 'sdk_config.py', MPP_DRM_PATCH,
     'media_source.py', 'tests/direct_mpp_probe.cc', 'build_direct_mpp.py'))
 ENCODER_SOURCES = frozenset(('encoder/CMakeLists.txt', 'encoder/exports.map',
     'encoder/pen_mpp_encoder.cc', 'encoder/pen_mpp_encoder.h',

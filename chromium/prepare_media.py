@@ -17,7 +17,7 @@ import tempfile
 from build_paths import isolated_path, verify_loader_path, verify_provenance
 from media_inputs import (KIND, PROJECT, RECEIPT, SOURCE_ARCHIVE, SOURCE_SHA256,
                           default_stage, digest, files_for, source_hashes, verify_stage)
-from media_source import verify_checkout
+from media_source import stage_mpp, verify_checkout
 from sdk_config import SDKConfig
 
 
@@ -118,10 +118,12 @@ def build(config, args):
             run(programs['make'], '-j', args.jobs, '-C', 'lib', env=v4l_env, cwd=v4l)
             run(programs['make'], '-C', 'lib', 'install', f'DESTDIR={destdir}', env=v4l_env, cwd=v4l)
             if repositories:
+                mpp = work / 'mpp-source'
+                stage_mpp(repositories['mpp'], mpp)
                 dep_env = dict(env, CHROMIUM_MEDIA_SYSROOT=str(sdk), CHROMIUM_MEDIA_GCC=str(gcc),
                                CHROMIUM_CLANG=compiler['CC'], CHROMIUM_CLANGXX=compiler['CXX'])
                 cmake = programs['cmake']
-                run(cmake, '-G', 'Ninja', '-S', repositories['mpp'], '-B', work / 'mpp',
+                run(cmake, '-G', 'Ninja', '-S', mpp, '-B', work / 'mpp',
                     f'-DCMAKE_TOOLCHAIN_FILE={PROJECT}/media-toolchain.cmake', '-DCMAKE_BUILD_TYPE=MinSizeRel',
                     '-DCMAKE_INSTALL_PREFIX=/usr', '-DCMAKE_INSTALL_LIBDIR=lib', '-DCMAKE_SKIP_RPATH=ON', '-DRKPLATFORM=ON',
                     '-DHAVE_DRM=ON', '-DBUILD_TEST=OFF', env=dep_env)

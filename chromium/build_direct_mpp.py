@@ -11,7 +11,7 @@ import sys
 
 project = Path(__file__).resolve().parent
 from direct_mpp_inputs import verify_candidate
-from media_source import verify_checkout
+from media_source import MPP_DRM_PATCH, stage_mpp, verify_checkout
 from sdk_config import SDKConfig
 
 config = SDKConfig(media=True)
@@ -38,7 +38,7 @@ def run(command, **options):
 inputs = {'media/' + name: digest(project / 'media' / name) for name in
           ('CMakeLists.txt', 'exports.map', 'pen_mpp.cc', 'pen_mpp.h', 'pen_mpp_allocator.c')}
 for path in (project / 'media-toolchain.cmake', project / 'toolchain.cmake', project / 'sdk_config.py', project / 'media_source.py',
-             project / 'tests/direct_mpp_probe.cc', Path(__file__)):
+             project / 'tests/direct_mpp_probe.cc', project / MPP_DRM_PATCH, Path(__file__)):
     inputs[str(path.relative_to(project))] = digest(path)
 fingerprint = {'sources': inputs, 'mpp_revision': mpp_revision,
     'project_license_sha256': digest(project.parent / 'LICENSE'),
@@ -71,7 +71,9 @@ if manifest.exists():
 
 common = ['-G', 'Ninja', '-DCMAKE_TOOLCHAIN_FILE=' + str(project / 'media-toolchain.cmake'),
           '-DCMAKE_BUILD_TYPE=MinSizeRel', '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON', '-DCMAKE_INSTALL_LIBDIR=lib']
-run(['cmake', '-S', source, '-B', build / 'mpp', *common, '-DCMAKE_INSTALL_PREFIX=' + str(prefix),
+staged_source = build / 'mpp-source'
+stage_mpp(source, staged_source)
+run(['cmake', '-S', staged_source, '-B', build / 'mpp', *common, '-DCMAKE_INSTALL_PREFIX=' + str(prefix),
      '-DRKPLATFORM=ON', '-DHAVE_DRM=ON', '-DBUILD_TEST=OFF'], env=env)
 run(['cmake', '--build', build / 'mpp', '-j', jobs], env=env)
 run(['cmake', '--install', build / 'mpp'], env=env)

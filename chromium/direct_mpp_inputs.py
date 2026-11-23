@@ -19,6 +19,8 @@ def verify_candidate(directory, project=None):
     assert manifest['inputs']['mpp_revision'] == json.loads((project / 'sources.json').read_text())['mpp']['revision']
     expected_sources = {'media/' + name for name in ('CMakeLists.txt', 'exports.map', 'pen_mpp.cc', 'pen_mpp.h', 'pen_mpp_allocator.c')}
     expected_sources.update(('media-toolchain.cmake', 'toolchain.cmake', 'sdk_config.py', 'media_source.py', 'tests/direct_mpp_probe.cc', 'build_direct_mpp.py'))
+    from media_source import MPP_DRM_PATCH
+    expected_sources.add(MPP_DRM_PATCH)
     assert set(manifest['inputs']['sources']) == expected_sources, 'Incomplete direct MPP source fingerprint'
     for relative, expected in manifest['inputs']['sources'].items():
         assert digest(project / relative) == expected, 'Stale direct MPP source: ' + relative
