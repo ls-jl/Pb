@@ -44,6 +44,34 @@ struct Camera {
 };
 }
 int main() {
+  assert(pen::CapturePDMController(pcm(1,0),1,0)=="ff830000");
+  assert(pen::CapturePDMController("01-00: dummy-codec : capture 1\n",1,0).empty());
+  assert(pen::CapturePDMController("01-00: 12ab.pdm-dai : playback 1 : capture 1\n",1,0).empty());
+  assert(pen::CapturePDMController("01-00: 12ab.pdm-dai : capture 1\n",1,0)=="12ab");
+  assert(pen::CapturePDMController(pcm(1,0)+pcm(1,0),1,0).empty());
+  std::vector<media_v2_entity> entities(4);
+  for (size_t n=0;n<entities.size();++n) entities[n].id=n+1;
+  entities[0].function=entities[3].function=MEDIA_ENT_F_CAM_SENSOR;
+  entities[1].function=MEDIA_ENT_F_PROC_VIDEO_ISP;
+  std::vector<media_v2_interface> interfaces(1);
+  interfaces[0].id=20;interfaces[0].intf_type=MEDIA_INTF_T_V4L_VIDEO;
+  interfaces[0].devnode.major=81;interfaces[0].devnode.minor=42;
+  std::vector<media_v2_pad> pads(5);
+  unsigned owners[]={1,2,2,3,4};
+  for (size_t n=0;n<pads.size();++n) {pads[n].id=n+10;pads[n].entity_id=owners[n];}
+  std::vector<media_v2_link> links(3);
+  auto link=[](unsigned source,unsigned sink,unsigned type){
+    media_v2_link value{};value.source_id=source;value.sink_id=sink;
+    value.flags=type|MEDIA_LNK_FL_ENABLED;return value;
+  };
+  links[0]=link(20,3,MEDIA_LNK_FL_INTERFACE_LINK);
+  links[1]=link(12,13,MEDIA_LNK_FL_DATA_LINK);
+  links[2]=link(10,11,MEDIA_LNK_FL_DATA_LINK);
+  assert(pen::MediaCaptureEndpoints(entities,interfaces,pads,links)==std::set<dev_t>{makedev(81,42)});
+  links.push_back(link(14,11,MEDIA_LNK_FL_DATA_LINK));
+  assert(pen::MediaCaptureEndpoints(entities,interfaces,pads,links).empty());
+  links.pop_back();links[2].flags=0;
+  assert(pen::MediaCaptureEndpoints(entities,interfaces,pads,links).empty());
   Camera camera; assert(camera.Probe() && camera.calls==2);
   camera.interruptions=3; assert(camera.Probe());
   camera.interruptions=4;unsigned before=camera.calls;assert(!camera.Probe() && camera.calls==before+4);

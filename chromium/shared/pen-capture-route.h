@@ -69,6 +69,59 @@ inline bool CaptureRoutePDM(std::string_view pcm, unsigned card, unsigned device
   }
   return matches == 1;
 }
+inline std::string CapturePDMController(std::string_view pcm, unsigned card, unsigned device) {
+  if (card > 15 || device > 15) return {};
+  char prefix[16];
+  snprintf(prefix, sizeof(prefix), "%02u-%02u: ", card, device);
+  std::string address;
+  unsigned matches = 0;
+  while (!pcm.empty()) {
+    const size_t end = pcm.find('\n');
+    const auto line = pcm.substr(0, end);
+    pcm = end == std::string_view::npos ? std::string_view() : pcm.substr(end + 1);
+    if (line.substr(0, strlen(prefix)) != prefix) continue;
+    constexpr std::string_view capture = " : capture 1";
+    if (++matches > 1 || line.find(" : playback ") != std::string_view::npos ||
+        line.size() < capture.size() || line.substr(line.size() - capture.size()) != capture) return {};
+    const auto dai = line.substr(strlen(prefix));
+    const auto dot = dai.find('.');
+    if (dot == 0 || dot > 16 || dai.substr(dot, 5) != ".pdm-" ||
+        dai.substr(0, dot).find_first_not_of("0123456789abcdef") != std::string_view::npos)
+      return {};
+    address = dai.substr(0, dot);
+  }
+  return address;
+}
+inline bool CaptureRoutePhysicalPDM(std::string_view pcm, unsigned card, unsigned device) {
+  const auto controller = CapturePDMController(pcm, card, device);
+  if (controller.empty()) return false;
+  const auto node = "/sys/firmware/devicetree/base/pdm@" + controller;
+  const auto compatible = CaptureRouteRead(node + "/compatible");
+  const auto status = CaptureRouteRead(node + "/status");
+  if (!status.empty() && status != std::string("okay\0", 5) && status != std::string("ok\0", 3)) return false;
+  bool pdm = false;
+  for (std::string_view entries = compatible; !entries.empty();) {
+    const auto end = entries.find('\0');
+    if (end == std::string_view::npos) return false;
+    const auto entry = entries.substr(0, end);
+    pdm |= entry.size() > 13 && entry.substr(0, 9) == "rockchip," &&
+        entry.substr(entry.size() - 4) == "-pdm";
+    entries.remove_prefix(end + 1);
+  }
+  if (!pdm) return false;
+  const auto path = "/dev/snd/controlC" + std::to_string(card);
+  const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+  if (fd < 0) return false;
+  struct stat info{};
+  snd_pcm_info endpoint{};
+  endpoint.device = device;
+  endpoint.stream = SNDRV_PCM_STREAM_CAPTURE;
+  const bool valid = !fstat(fd, &info) && S_ISCHR(info.st_mode) &&
+      !ioctl(fd, SNDRV_CTL_IOCTL_PCM_INFO, &endpoint) && endpoint.card == static_cast<int>(card) &&
+      endpoint.device == device && endpoint.stream == SNDRV_PCM_STREAM_CAPTURE && endpoint.subdevices_count > 0;
+  close(fd);
+  return valid;
+}
 // Only the measured RK817/PDM topology is currently admitted. Device/card
 // numbers come from metadata, never a product/model name or a guessed event.
 class CaptureRouteHardware {
@@ -81,7 +134,8 @@ class CaptureRouteHardware {
     if (control_ >= 0) { close(control_); control_ = -1; }
     if (card > 15 || device > 15) return false;
     card_ = card;
-    if (!CaptureRoutePDM(CaptureRouteRead("/proc/asound/pcm"), card, device)) return false;
+    const auto pcm = CaptureRouteRead("/proc/asound/pcm");
+    if (!CaptureRoutePDM(pcm, card, device) && !CaptureRoutePhysicalPDM(pcm, card, device)) return false;
     std::string path = "/dev/snd/controlC" + std::to_string(card);
     control_ = open(path.c_str(), O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
     struct stat info{};
