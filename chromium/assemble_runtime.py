@@ -174,6 +174,12 @@ except BlockingIOError:
     raise SystemExit('A Chromium build/assembly owns the shared output')
 source = sdk_config.source
 baseline = sdk_config.weston_runtime
+glibc231 = None
+if (baseline.parent/'weston-glibc231.json').is_file():
+    from glibc231_weston import verify as verify_bullseye_weston
+    assert baseline == baseline.parent/'runtime' and sdk_config.sysroot == baseline.parent.parent/'sysroot'
+    assert sdk_config.weston_headers == baseline.parent/'headers'
+    glibc231 = verify_bullseye_weston(baseline.parent)
 for path in baseline.rglob('*'):
     if path.is_symlink():
         resolved = isolated_path(path)
@@ -666,6 +672,15 @@ manifest['engine_toolchain'] = {
     'version': subprocess.check_output([
         str(source / 'third_party/llvm-build/Release+Asserts/bin/clang'), '--version'], text=True),
 }
+if glibc231:
+    from check_firmware_abi import compare, firmware_dirs
+    problems = compare([(row['path'], temporary/row['path']) for row in files],
+                       firmware_dirs(sdk), runtime=temporary)
+    if problems:
+        raise ValueError('Bullseye dependency or ABI mismatch: ' + json.dumps(problems, sort_keys=True))
+    manifest['firmware_abi'] = {'minimum_glibc': '2.31', 'architecture': 'aarch64',
+        'test_kind': 'version-nodes-and-symbols', 'sdk_packages_sha256': glibc231['sdk_archive_list_sha256'],
+        'weston_receipt_sha256': digest(baseline.parent/'weston-glibc231.json')}
 verify_provenance(manifest)
 (temporary / 'runtime-manifest.json').write_text(json.dumps(manifest, indent=2))
 verify_distribution(temporary,manifest,diagnostic_gpu=bool(diagnostic_owner_inputs),mali_experiment=args.mali_experiment)

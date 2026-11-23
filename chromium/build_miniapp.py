@@ -164,6 +164,15 @@ verify_platform_package(manifest)
 from pinyin_inputs import verify_package as verify_pinyin_package
 verify_pinyin_package(runtime, manifest)
 jsapi = args.jsapi.resolve(strict=True)
+if 'firmware_abi' in manifest:
+    from check_firmware_abi import compare, firmware_dirs
+    sysroot = isolated_path(manifest['helper_toolchain']['target_sysroot'])
+    packages = sysroot.parent/'debian-packages.sha256'
+    assert hashlib.sha256(packages.read_bytes()).hexdigest() == manifest['firmware_abi']['sdk_packages_sha256'], \
+        'Firmware ABI provider inventory changed'
+    mismatches = compare([('JSAPI', jsapi)], firmware_dirs(sysroot), runtime=runtime)
+    if mismatches:
+        raise ValueError('JSAPI/firmware ABI mismatch: ' + json.dumps(mismatches, sort_keys=True))
 assert (runtime / 'libexec/browser-spawn').is_file()
 assert (runtime / 'browser-supervisor').is_file() and not (runtime / 'run.sh').exists()
 assert not (runtime / 'wpe-drm-minimal').exists()

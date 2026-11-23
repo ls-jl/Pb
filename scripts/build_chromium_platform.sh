@@ -30,13 +30,28 @@ for path in "$SOURCE/libweston/backend.h" "$SDK/usr/include/gbm.h" \
     [[ -f "$path" ]] || { echo "Missing platform input: $path" >&2; exit 2; }
 done
 # The external backend consumes the pinned private libweston ABI.
+protocols="$SDK/usr/share/wayland-protocols"
+if [[ -f "$BASELINE/../weston-glibc231.json" ]]; then
+    PYTHONPATH="$PROJECT/chromium" python3 -B -c '
+import sys
+from pathlib import Path
+from glibc231_weston import verify
+runtime, source, headers, sdk = (Path(value).resolve() for value in sys.argv[1:])
+root = runtime.parent
+assert runtime == root/"runtime" and source == root/"source" and headers == root/"headers"
+assert sdk == root.parent/"sysroot"
+verify(root)
+' "$BASELINE" "$SOURCE" "$HEADERS" "$SDK"
+    protocols="$SOURCE/protocol/pen-build-protocols"
+else
 [[ $(sha256sum "$BASELINE/lib/libweston-10.so.0" | cut -d' ' -f1) = \
     8cbd1a70f60d32278d40397a57df259611bee5d8500b8348a30499f15f6d471e ]] || {
     echo 'Unverified libweston ABI; do not link an arbitrary backend' >&2; exit 2;
 }
+fi
 python3 "$PROJECT/chromium/platform/protocol_inputs.py" --output "$OUTPUT/protocol" \
     --scanner "${WAYLAND_SCANNER:-$CHROMIUM_SDK_ROOT/host/packages/usr/bin/wayland-scanner}" \
-    --xml "$SDK/usr/share/wayland-protocols/unstable/linux-dmabuf/linux-dmabuf-unstable-v1.xml"
+    --xml "$protocols/unstable/linux-dmabuf/linux-dmabuf-unstable-v1.xml"
 command=(clang-18 --target=aarch64-linux-gnu --sysroot="$SDK" -fuse-ld=lld-18 \
     "${trial_flags[@]}" \
     -std=c11 -O2 -fPIC -shared -Wall -Wextra -Werror \

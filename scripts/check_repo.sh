@@ -27,6 +27,7 @@ python3 scripts/test_public_archive_policy.py
 node scripts/test_build_environment.mjs
 python3 chromium/tests/test_sdk_inputs.py
 python3 chromium/tests/test_standalone_media.py
+python3 chromium/tests/test_glibc231_abi.py
 node scripts/test_soname_normalization.mjs
 node scripts/test_elf_abi.mjs
 node scripts/test_frame_integrity.mjs
