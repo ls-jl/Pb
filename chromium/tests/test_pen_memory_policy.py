@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory() as temporary:
     subprocess.run(['c++','-std=c++20','-Wall','-Wextra','-Werror','-O1',
         '-fsanitize=address,undefined','-fno-pie','-no-pie','-I'+str(root),
         str(project/'chromium/tests/pen_memory_policy_test.cc'),'-o',str(binary)], check=True, timeout=30)
-    subprocess.run([str(binary)], check=True, timeout=10,
+    subprocess.run([str(binary)], check=True, timeout=10, cwd=root,
         env=dict(os.environ, ASAN_OPTIONS='abort_on_error=1:handle_segv=0:detect_leaks=0',
                  UBSAN_OPTIONS='halt_on_error=1'))
 
@@ -51,7 +51,7 @@ with tempfile.TemporaryDirectory() as temporary:
     subprocess.run(['c++','-std=c++20','-Wall','-Wextra','-Werror','-O1',
         '-fsanitize=address,undefined','-fno-pie','-no-pie','-I'+str(root),
         str(source),'-o',str(binary)], check=True, timeout=30)
-    subprocess.run([str(binary)], check=True, timeout=10,
+    subprocess.run([str(binary)], check=True, timeout=10, cwd=root,
         env=dict(os.environ, ASAN_OPTIONS='abort_on_error=1:handle_segv=0:detect_leaks=0',
                  UBSAN_OPTIONS='halt_on_error=1'))
 print('Production pen policy/admission and pressure wiring ASan/UBSan tests passed')

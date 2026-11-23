@@ -90,8 +90,8 @@ index 0000000000..13cc27146c
 +    bool accepted = false;
 +    std::string manifest_compiler_profile = "4-2";
 +    if (base::PathService::Get(base::DIR_EXE, &directory) &&
-+        base::ReadFileToStringWithMaxSize(directory.AppendASCII("runtime-manifest.json"),
-+                                        &manifest, 1024 * 1024)) {
++        base::ReadFileToStringWithMaxSize(directory.AppendASCII("memory-policy.json"),
++                                        &manifest, 512)) {
 +      auto parsed = base::JSONReader::ReadDict(manifest, base::JSON_PARSE_RFC);
 +      const auto* policy = parsed ? parsed->FindDict("memory_policy") : nullptr;
 +      accepted = policy && policy->FindBool("accepted").value_or(false);

@@ -3,6 +3,7 @@
 #include "base/memory/pen_memory_policy.h"
 #include <cassert>
 #include <cstddef>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <optional>
@@ -28,22 +29,34 @@ struct CommandLine {
   }
 };
 struct FilePath {
-  FilePath AppendASCII(const char*) const { return {}; }
+  std::string name;
+  FilePath AppendASCII(const char* suffix) const { return {name + suffix}; }
 };
 constexpr int DIR_EXE = 0;
 struct PathService {
-  // An absent acceptance manifest must keep ordinary auto at baseline.
-  static bool Get(int, FilePath*) { return false; }
+  static bool Get(int, FilePath* path) { *path = {""}; return true; }
 };
-bool ReadFileToStringWithMaxSize(FilePath, std::string*, std::size_t) { return false; }
+bool ReadFileToStringWithMaxSize(FilePath path, std::string* text, std::size_t max) {
+  std::ifstream stream(path.name);
+  if (!stream) return false;
+  text->resize(max + 1);
+  stream.read(text->data(), max + 1);
+  text->resize(stream.gcount());
+  return text->size() <= max;
+}
 struct Dict {
-  const Dict* FindDict(const char*) const { return nullptr; }
-  std::optional<bool> FindBool(const char*) const { return std::nullopt; }
-  const std::string* FindString(const char*) const { return nullptr; }
+  const Dict* FindDict(const char*) const { return this; }
+  std::optional<bool> FindBool(const char*) const { return true; }
+  const std::string* FindString(const char*) const { return &profile; }
+  std::string profile = "2-1";
 };
 constexpr int JSON_PARSE_RFC = 0;
 struct JSONReader {
-  static std::optional<Dict> ReadDict(const std::string&, int) { return std::nullopt; }
+  static std::optional<Dict> ReadDict(const std::string& data, int) {
+    if (data == "{\"memory_policy\":{\"accepted\":true,\"compiler_profile\":\"2-1\"}}") return Dict{};
+    if (data == "unknown-compiler-profile") return Dict{"unknown"};
+    return std::nullopt;
+  }
 };
 struct SystemMemoryInfo {
   struct Bytes {
@@ -100,6 +113,16 @@ int main() {
   using memory_pressure::MultiSourceMemoryPressureMonitor;
   using memory_pressure::PenMemoryPressureEvaluator;
   auto& command = *base::CommandLine::ForCurrentProcess();
+  std::ofstream("runtime-manifest.json") << std::string(2 * 1024 * 1024, ' ');
+  const std::string accepted = "{\"memory_policy\":{\"accepted\":true,\"compiler_profile\":\"2-1\"}}";
+  for (const auto& file : {accepted, std::string(513, ' '), std::string("broken"), std::string("unknown-compiler-profile")}) {
+    std::ofstream("memory-policy.json") << file;
+    command.switches = {{"pen-runtime", ""}};
+    assert(!content::ConfigurePenRuntimePolicy(command));
+    assert(command.GetSwitchValueASCII("pen-memory-policy") == (file == accepted ? "balanced" : "baseline"));
+    assert(command.GetSwitchValueASCII("pen-compiler-profile") == (file == accepted ? "2-1" : "4-2"));
+  }
+  assert(std::remove("memory-policy.json") == 0);
   for (const char* policy : {"", "auto", "baseline", "balanced"}) {
     for (const char* pressure : {"", "on", "off"}) {
       command.switches = {{"pen-runtime", ""}, {"pen-compiler-profile", "2-1"}};
