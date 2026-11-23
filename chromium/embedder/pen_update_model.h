@@ -47,7 +47,7 @@ struct ServerIssue {
   Version version;
   size_t distinct_archives = 0;
 };
-enum class NoteStatus { kMissing, kAvailable, kFailed };
+enum class NoteStatus { kMissing, kPending, kAvailable, kFailed };
 struct Release {
   Version version;
   std::string directory_url;

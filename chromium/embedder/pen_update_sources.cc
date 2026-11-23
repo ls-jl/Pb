@@ -164,7 +164,7 @@ void SourcePolicy::ObservePrimaryBytes(int64_t now_us, uint64_t delta_bytes) {
   // avoids rounding equality into "low" and cannot overflow for large bursts.
   uint64_t elapsed_us = static_cast<uint64_t>(elapsed);
   uint64_t minimum_not_low = elapsed_us / 4 + (elapsed_us % 4 != 0);
-  bool low = window_bytes_ > 0 && window_bytes_ < minimum_not_low;
+  bool low = window_bytes_ < minimum_not_low;
   low_samples_ = low ? std::min(kSourceRequiredLowSamples, low_samples_ + 1) : 0;
   enabled_ = low_samples_ >= kSourceRequiredLowSamples;
   window_start_us_ = now_us;

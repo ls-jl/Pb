@@ -339,7 +339,7 @@ void ParserFailure(bool release) {
   if (release) h.Reply("/chromium/", Response(200, "root"));
   h.Reply(release ? "/2.0.0/" : "/chromium/", Response(200, "malformed"));
   CHECK(h.controller->snapshot().stage == UpdateStage::kFailed);
-  CHECK(h.controller->snapshot().message == "update_catalog_invalid");
+  CHECK(h.controller->snapshot().message == (release ? "update_check_failed" : "update_catalog_invalid"));
   CHECK(h.Pending().empty());
 }
 void EmptyCatalogAndReleaseBound(bool overflow) {
@@ -351,6 +351,17 @@ void EmptyCatalogAndReleaseBound(bool overflow) {
   h.Reply("/chromium/", Response(200, "bounded"));
   CHECK(h.controller->snapshot().stage == (overflow ? UpdateStage::kFailed : UpdateStage::kCurrent));
   CHECK(h.Pending().empty()); CHECK(h.Queue().empty());
+}
+void OlderDirectoryFailureKeepsUpdate() {
+  Harness h; h.Ready(); h.Check();
+  pen::controller_listings["two-releases"] = {true, {"2.0.0/", "3.0.0/"}};
+  h.Reply("/chromium/", Response(200, "two-releases"));
+  h.Reply("/3.0.0/", Response(200, "release"));
+  h.Reply("/2.0.0/", Response(404, ""));
+  h.Reply("/3.0.0/release_note.md", Response(200, "latest"));
+  const auto& snapshot = h.controller->snapshot();
+  CHECK(snapshot.stage == UpdateStage::kAvailable && snapshot.target == "3.0.0");
+  CHECK(snapshot.notes.size() == 1 && snapshot.notes[0].text == "latest");
 }
 void CheckDeadlineAndOldReply(bool rejected) {
   Harness h; h.Ready(); h.Network().reject_next = rejected; h.Check();
@@ -890,6 +901,7 @@ const Case cases[] = {
   {"release_parser_failure", [] { ParserFailure(true); }},
   {"empty_catalog_is_current", [] { EmptyCatalogAndReleaseBound(false); }},
   {"catalog_over_64_releases_rejected", [] { EmptyCatalogAndReleaseBound(true); }},
+  {"older_directory_failure_keeps_update", OlderDirectoryFailureKeepsUpdate},
   {"check_deadline_old_reply", [] { CheckDeadlineAndOldReply(false); }},
   {"check_deadline_fetch_rejected", [] { CheckDeadlineAndOldReply(true); }},
   {"deadline_late_root_parser", [] { DeadlineLateParser(false); }},

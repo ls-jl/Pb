@@ -33,6 +33,7 @@ class ResumeFile {
   // Invalidates resume identity, never a foreign inode. Partial data is not an
   // installable candidate. Pause/destruction close handles but retain evidence.
   void Invalidate();
+  bool DiscardPartial();
   int fd() const { return fd_; }
   const ResumeSnapshot& snapshot() const { return snapshot_; }
  private:

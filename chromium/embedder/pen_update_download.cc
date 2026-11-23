@@ -111,8 +111,12 @@ struct UpdateDownload::Disk {
   bool Close(bool keep) {
     if (!resume_url.empty()) {
       if (!resume) return false;
-      if (invalid_identity) resume->Invalidate();
       const bool ok=keep && !cancelled && !stopped && resume->Commit();
+      const auto& saved=resume->snapshot();
+      if (!ok && fd >= 0 && !retained &&
+          (cancelled || invalid_identity || saved.etag.empty() || saved.complete_offsets.empty())) {
+        cleanup_ok = resume->DiscardPartial();
+      }
       fd=-1; resume.reset(); return ok;
     }
     bool ok = keep && !cancelled && !stopped && fd >= 0 && fsync(fd) == 0;
@@ -278,6 +282,7 @@ void UpdateDownload::ServersResolved(std::vector<std::string> addresses) {
   if (probes_remaining_<2) {
     sources_.reset(); servers_ready_=true; BeginTransfer(); return;
   }
+  probe_deadline_.Start(FROM_HERE, base::Seconds(3), this, &UpdateDownload::FinishProbes);
   for (size_t index=0; index<sources_->candidate_count(); ++index) {
     net::HttpRequestHeaders headers; headers.SetHeader("Range", "bytes=0-0");
     const auto candidate = sources_->candidate(index);
@@ -321,9 +326,17 @@ void UpdateDownload::ProbeComplete(size_t index, ServiceResponse response) {
         << " latency_us=" << evidence.latency_us << " range=" << evidence.has_content_range;
   probe_evidence_[evidence.ip]=evidence;
   sources_->ObserveProbe(evidence);
-  if (!--probes_remaining_) {
-    sources_->FinishProbe(); servers_ready_=true; BeginTransfer();
-  }
+  if (!--probes_remaining_) FinishProbes();
+}
+void UpdateDownload::FinishProbes() {
+  if (finishing_ || servers_ready_ || !sources_) return;
+  probe_deadline_.Stop();
+  probes_remaining_ = 0;
+  for (auto id : probe_requests_) network_->Cancel(id);
+  probe_requests_.clear();
+  sources_->FinishProbe();
+  servers_ready_ = true;
+  BeginTransfer();
 }
 void UpdateDownload::BeginTransfer() {
   if (finishing_ || transferring_ || !disk_ready_ || !servers_ready_) return;
@@ -349,7 +362,8 @@ void UpdateDownload::Poll() {
   if (Elapsed()>45*60*1000) { Finish(false,"download_timeout"); return; }
   if (sources_ && sources_->primary()) {
     if (!sources_->routing_limit()) { Finish(false,"download_route_unavailable"); return; }
-    schedule_.SetConcurrencyLimit(sources_->routing_limit());
+    schedule_.SetConcurrencyLimit(trial_full_concurrency_ ? sources_->routing_limit() :
+                                   std::min<size_t>(8, sources_->routing_limit()));
   }
   for(auto request:schedule_.Poll(trial_full_concurrency_ ? 23000+Elapsed() : Elapsed()))
     StartRequest(std::move(request));
@@ -496,7 +510,7 @@ void UpdateDownload::Finish(bool success,std::string reason) {
     LOG(WARNING) << "Pen update trial completion success=" << success << " reason=" << reason;
     last_trial_log_ms_=-2000; PublishProgress();
   }
-  finishing_=true;ramp_.Stop();progress_timer_.Stop();streams_.clear();
+  finishing_=true;probe_deadline_.Stop();ramp_.Stop();progress_timer_.Stop();streams_.clear();
   if (!success) disk_->stopped=true;
   if (sources_) sources_->Cancel();
   for (auto id : probe_requests_) network_->Cancel(id);

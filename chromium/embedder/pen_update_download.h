@@ -52,6 +52,7 @@ class UpdateDownload final {
   struct Disk;
   void ServersResolved(std::vector<std::string>);
   void ProbeComplete(size_t index, ServiceResponse);
+  void FinishProbes();
   void BeginTransfer();
   void PrimaryProgress(uint64_t chunk_offset, uint64_t received);
   void Poll();
@@ -74,6 +75,7 @@ class UpdateDownload final {
   std::map<uint64_t, uint64_t> primary_progress_;
   size_t probes_remaining_ = 0;
   base::TimeTicks started_;
+  base::OneShotTimer probe_deadline_;
   base::RepeatingTimer ramp_;
   base::RepeatingTimer progress_timer_;
   GURL url_;

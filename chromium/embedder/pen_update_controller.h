@@ -81,6 +81,7 @@ class UpdateController final {
   void RootFetched(uint64_t, ServiceResponse);
   void NextRelease(uint64_t);
   void ReleaseFetched(uint64_t, update::Version, ServiceResponse);
+  void PumpNotes(uint64_t);
   void NoteFetched(uint64_t, update::Version, ServiceResponse);
   void CatalogComplete(uint64_t);
   void Fetch(const GURL&, base::OnceCallback<void(ServiceResponse)>, size_t limit);
@@ -100,7 +101,11 @@ class UpdateController final {
   std::unique_ptr<update::Catalog> catalog_;
   std::optional<GURL> transport_trial_;
   std::vector<update::Version> versions_;
+  std::vector<update::Version> pending_notes_;
   size_t release_index_ = 0;
+  size_t active_notes_ = 0;
+  bool release_request_pending_ = false;
+  bool catalog_incomplete_ = false;
   UpdateSnapshot state_;
   base::FilePath workdir_;
   base::FilePath download_path_;

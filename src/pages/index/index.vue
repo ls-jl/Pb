@@ -89,9 +89,12 @@ export default {
         this.diagConsent = result.consent
         this.diagOwner = result.owner || ''
         if (operation === 'open' && result.consent === 'unset') this.diagInfo = true
-        const match = /^([0-9a-f]{8}):([0-5]):(sent|queued|unconfigured)$/.exec(result.status)
-        this.feedback = match ? '反馈码 ' + match[1] + ' · 第 ' + match[2] + ' 段' +
-          (match[3] === 'sent' ? '已送达' : match[3] === 'unconfigured' ? '未配置上传' : '待传') : ''
+        const match = /^([0-9a-f]{8}):([0-6]):([0-6]):([0-9]{1,2}):(active|storage|unconfigured)$/.exec(result.status)
+        const confirmed = match ? Number(match[4]).toString(2).replace(/0/g, '').length : 0
+        this.feedback = result.cleanupPending ? '诊断已关闭，待传报告尚未清理，重新打开后会重试' :
+          match ? '反馈码 ' + match[1] + ' · 最新生成 ' + match[2] + ' / 入队 ' + match[3] +
+            ' · 已确认 ' + confirmed + ' 段' +
+            (match[5] === 'storage' ? ' · 保存失败' : match[5] === 'unconfigured' ? ' · 未配置上传' : '') : ''
       } catch (_) { /* Diagnostics must never prevent navigation. */ }
     },
     chooseDiagnostics(enable) {

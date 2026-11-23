@@ -168,7 +168,8 @@ Selection Catalog::Select() const {
     if (!result.target) result.target = release;
     if (release.note_status == NoteStatus::kMissing) issue(ServerIssueKind::kMissingReleaseNote);
     else if (release.note_status == NoteStatus::kFailed) issue(ServerIssueKind::kFailedReleaseNote);
-    else if (release.note.empty()) issue(ServerIssueKind::kEmptyReleaseNote);
+    else if (release.note_status == NoteStatus::kAvailable && release.note.empty())
+      issue(ServerIssueKind::kEmptyReleaseNote);
   }
   if (result.target) {
     for (auto it = releases_.rbegin(); it != releases_.rend(); ++it) {

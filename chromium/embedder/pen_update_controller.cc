@@ -277,10 +277,16 @@ void UpdateController::StartCheck(bool automatic) {
   state_.stage = UpdateStage::kChecking; state_.message = "update_checking";
   state_.target.clear(); state_.notes.clear(); state_.notice = false;
   catalog_ = std::make_unique<update::Catalog>(kRoot, *update::Version::Parse(state_.current));
+  pending_notes_.clear();
+  active_notes_ = 0;
+  release_request_pending_ = false;
+  catalog_incomplete_ = false;
   check_timer_.Start(FROM_HERE, base::Minutes(2), base::BindOnce(
       [](base::WeakPtr<UpdateController> self, uint64_t generation) {
-        if (self && !self->stopped_ && generation == self->generation_)
-          self->Fail("update_check_failed");
+        if (self && !self->stopped_ && generation == self->generation_) {
+          self->catalog_incomplete_ = true;
+          self->CatalogComplete(generation);
+        }
       }, weak_factory_.GetWeakPtr(), generation));
   const auto alive = weak_factory_.GetWeakPtr();
   Notify();
@@ -319,21 +325,32 @@ void UpdateController::RootFetched(uint64_t generation, ServiceResponse response
       }, weak_factory_.GetWeakPtr(), generation));
 }
 void UpdateController::NextRelease(uint64_t generation) {
-  if (stopped_ || generation != generation_) return;
-  if (release_index_ == versions_.size()) { CatalogComplete(generation); return; }
+  if (stopped_ || generation != generation_ || state_.stage != UpdateStage::kChecking) return;
+  if (release_index_ == versions_.size()) {
+    if (pending_notes_.empty() && active_notes_ == 0) CatalogComplete(generation);
+    return;
+  }
   const auto version = versions_[release_index_++];
+  release_request_pending_ = true;
   Fetch(GURL(catalog_->releases().at(version).directory_url), base::BindOnce(
       &UpdateController::ReleaseFetched, weak_factory_.GetWeakPtr(), generation, version), kCatalogBytes);
 }
 void UpdateController::ReleaseFetched(uint64_t generation, update::Version version,
     ServiceResponse response) {
-  if (stopped_ || generation != generation_) return;
-  if (!Success(response)) { Fail("update_check_failed"); return; }
+  if (stopped_ || generation != generation_ || state_.stage != UpdateStage::kChecking) return;
+  if (!Success(response)) {
+    release_request_pending_ = false;
+    catalog_incomplete_ = true;
+    NextRelease(generation);
+    return;
+  }
   update::ExtractUpdateHrefs(std::move(*response.body),
       base::BindOnce([](base::WeakPtr<UpdateController> self, uint64_t generation,
           update::Version version, update::CatalogLinks links) {
-        if (!self || self->stopped_ || generation != self->generation_) return;
-        if (!links.ok) { self->Fail("update_catalog_invalid"); return; }
+        if (!self || self->stopped_ || generation != self->generation_ ||
+            self->state_.stage != UpdateStage::kChecking) return;
+        self->release_request_pending_ = false;
+        if (!links.ok) { self->catalog_incomplete_ = true; self->NextRelease(generation); return; }
         bool note = false;
         const auto& release = self->catalog_->releases().at(version);
         for (const auto& href : links.hrefs) {
@@ -342,24 +359,40 @@ void UpdateController::ReleaseFetched(uint64_t generation, update::Version versi
           self->catalog_->AddReleaseHref(version, href);
         }
         if (release.amr_urls.size() == 1 && note) {
-          self->Fetch(GURL(release.directory_url + "release_note.md"), base::BindOnce(
-              &UpdateController::NoteFetched, self, generation, version), kNoteBytes);
-        } else self->NextRelease(generation);
+          self->catalog_->SetNote(version, update::NoteStatus::kPending);
+          self->pending_notes_.push_back(version);
+          self->PumpNotes(generation);
+        }
+        self->NextRelease(generation);
       }, weak_factory_.GetWeakPtr(), generation, version));
+}
+void UpdateController::PumpNotes(uint64_t generation) {
+  while (active_notes_ < 3 && !pending_notes_.empty()) {
+    const auto version = pending_notes_.front();
+    pending_notes_.erase(pending_notes_.begin());
+    ++active_notes_;
+    Fetch(GURL(catalog_->releases().at(version).directory_url + "release_note.md"),
+        base::BindOnce(&UpdateController::NoteFetched, weak_factory_.GetWeakPtr(),
+                       generation, version), kNoteBytes);
+  }
 }
 void UpdateController::NoteFetched(uint64_t generation, update::Version version,
     ServiceResponse response) {
-  if (stopped_ || generation != generation_) return;
+  if (stopped_ || generation != generation_ || state_.stage != UpdateStage::kChecking) return;
   bool valid = Success(response) && base::IsStringUTF8(*response.body) &&
       response.body->find('\0') == std::string::npos;
   catalog_->SetNote(version, valid ? update::NoteStatus::kAvailable : update::NoteStatus::kFailed,
       valid ? std::move(*response.body) : std::string());
-  NextRelease(generation);
+  --active_notes_;
+  PumpNotes(generation);
+  if (release_index_ == versions_.size() && active_notes_ == 0 && pending_notes_.empty() &&
+      !release_request_pending_) CatalogComplete(generation);
 }
 void UpdateController::CatalogComplete(uint64_t generation) {
-  if (stopped_ || generation != generation_) return;
+  if (stopped_ || generation != generation_ || state_.stage != UpdateStage::kChecking) return;
   check_timer_.Stop();
   auto selected = catalog_->Select();
+  if (!selected.target && catalog_incomplete_) { Fail("update_check_failed"); return; }
   state_.notes = std::move(selected.notes);
   state_.target = selected.target ? selected.target->version.ToString() : std::string();
   state_.stage = selected.target ? UpdateStage::kAvailable : UpdateStage::kCurrent;

@@ -195,8 +195,8 @@ int main() {
   burst.ObservePrimaryBytes(3000000, 0);
   burst.ObservePrimaryBytes(6000000, 1);
   assert(!burst.secondary_enabled() && burst.consecutive_low_samples() == 1);
-  burst.ObservePrimaryBytes(9000000, 0);  // A no-progress stall is not a low sample.
-  assert(!burst.secondary_enabled() && burst.consecutive_low_samples() == 0);
+  burst.ObservePrimaryBytes(9000000, 0);
+  assert(burst.secondary_enabled() && burst.consecutive_low_samples() == 2);
   burst.ObservePrimaryBytes(12000000, 1);
   burst.ObservePrimaryBytes(15000001, 1);  // Observation gap >3s drops stale delta.
   assert(burst.consecutive_low_samples() == 0 && !burst.secondary_enabled());

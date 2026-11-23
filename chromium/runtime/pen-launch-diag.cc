@@ -437,8 +437,17 @@ int run(const S& work,const S& assets,const S& code,const S& epoch
         token.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._~+/-=")!=S::npos)token.clear();
     auto initial=readSmall(work+"/browser-session",32,true);
     Meter meter;meter.prepare(work);uint64_t start=0;
+    int produced=0, queued=0;
+    unsigned confirmed=0;
+    auto publish=[&]{
+        if(!permitted())return;
+        atomicText(spool.dir,"launch-status",code.substr(0,8)+":"+std::to_string(produced)+":"+
+            std::to_string(queued)+":"+std::to_string(confirmed)+
+            (token.empty()?":unconfigured":produced>queued?":storage":":active"));
+    };
     auto segment=[&](int seq,bool early){
         S eid=uuid();if(eid.empty()||!permitted())return;
+        produced=seq+1;
         S fields;
         auto sample=meter.last;
         if(!seq)fields=snapshot(json,assets);
@@ -458,8 +467,9 @@ int run(const S& work,const S& assets,const S& code,const S& epoch
             ",\"feedback_code\":"+bracket(code)+",\"segment\":"+std::to_string(seq)+","+fields+"}";
         if(spool.add(code,seq,epoch,body)){
             meter.last=sample;
-            atomicText(spool.dir,"launch-status",code.substr(0,8)+":"+std::to_string(seq)+(token.empty()?":unconfigured":":queued"));
+            queued=seq+1;
         }
+        publish();
     };
     segment(0,false);
     struct Reply {long status=0, delay=0; S text;};
@@ -498,8 +508,10 @@ int run(const S& work,const S& assets,const S& code,const S& epoch
             if(r.status==429)rate.pause(retry);
             if(r.status==401||r.status==403||r.status==404||r.status==413)retry=time(nullptr)+7*86400;
             spool.result(packet,ok,retry);
-            if(packet.group=="launch-"+code)
-                atomicText(spool.dir,"launch-status",code.substr(0,8)+":"+std::to_string(packet.segment)+(ok?":sent":":queued"));
+            if(ok && packet.group=="launch-"+code && packet.segment>=0 && packet.segment<=5){
+                confirmed|=1u<<packet.segment;
+                publish();
+            }
         }
         if(!token.empty() && !pending.valid() && ns>=nextUpload){
             nextUpload=ns+1000000000;

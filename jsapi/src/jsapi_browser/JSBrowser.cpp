@@ -512,9 +512,6 @@ public:
         }
         if(op=="open" || op=="enable" || op=="start")secureLaunchCredential(workspace+"/assets");
         std::string epoch=process::readSessionValue(dir,"launch-consent");
-        if(op=="enable" && !validSessionId(epoch)){
-            if(!ensureDirRecursive(dir)||!process::newSessionId(epoch)||!writeFileAtomic(path,epoch,0600,true))epoch.clear();
-        }
         if(op=="disable"){
             epoch.clear();
             if(ensureDirRecursive(dir) && writeFileAtomic(path,"off",0600,true)){
@@ -522,14 +519,22 @@ public:
                     __atomic_store_n(&meter->active,0,__ATOMIC_RELEASE);munmap(meter,sizeof(*meter));
                 }
                 launchDiag_.stop();launchCode_.clear();
-                int d=open(dir.c_str(),O_DIRECTORY|O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
-                int lock=d>=0?openat(d,"lock",O_RDWR|O_CREAT|O_NOFOLLOW|O_CLOEXEC,0600):-1;
-                if(lock>=0 && !flock(lock,LOCK_EX))pen_launch::clearGroups(d);
-                if(d>=0){unlinkat(d,"launch-status",0);close(d);}
-                if(lock>=0)close(lock);
                 epoch="off";
             }
             else epoch=process::readSessionValue(dir,"launch-consent");
+        }
+        bool cleanupPending=false;
+        if(epoch=="off"){
+            int d=open(dir.c_str(),O_DIRECTORY|O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
+            int lock=d>=0?openat(d,"lock",O_RDWR|O_CREAT|O_NOFOLLOW|O_CLOEXEC,0600):-1;
+            cleanupPending=lock<0 || flock(lock,LOCK_EX|LOCK_NB) || !pen_launch::clearGroups(d);
+            if(!cleanupPending && unlinkat(d,"launch-status",0) && errno!=ENOENT)cleanupPending=true;
+            if(lock>=0)close(lock);
+            if(d>=0)close(d);
+        }
+        if(op=="enable" && !validSessionId(epoch) && !cleanupPending){
+            std::string next;
+            if(ensureDirRecursive(dir)&&process::newSessionId(next)&&writeFileAtomic(path,next,0600,true))epoch=next;
         }
         if(validSessionId(epoch) && (op=="open" || op=="enable" || op=="start")){
             if(launchCode_.empty())process::newSessionId(launchCode_);
@@ -537,9 +542,11 @@ public:
                 launchDiag_.click();
         }
         std::string status=process::readSessionValue(dir,"launch-status");
-        if(status.size()>32 || status.find_first_not_of("0123456789abcdef:qunstroig")!=std::string::npos)status.clear();
+        if(!validSessionId(epoch) || status.size()>32 ||
+            status.find_first_not_of("0123456789abcdefghijklmnopqrstuvwxyz:")!=std::string::npos)status.clear();
         info.GetReturnValue().Set(std::string("{\"consent\":\"")+(validSessionId(epoch)?"on":epoch=="off"?"off":"unset")+
-            "\",\"owner\":\""+launchCode_+"\",\"status\":\""+status+"\"}");
+            "\",\"owner\":\""+launchCode_+"\",\"status\":\""+status+
+            "\",\"cleanupPending\":"+(cleanupPending?"true":"false")+"}");
     }
 
     void prepareRuntime(JQFunctionInfo& info)

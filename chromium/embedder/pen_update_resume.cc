@@ -155,8 +155,11 @@ bool ResumeFile::Checkpoint(uint64_t offset, uint64_t length) {
   auto hash=hash_(fd_,offset,length);
   if (!hash || fsync(fd_)) return false;
   const size_t index=offset/kDownloadChunkBytes;
+  const auto previous=hashes_[index];
   hashes_[index]=*hash;
-  return Save();
+  if (!Save()) { hashes_[index]=previous; return false; }
+  if (!previous) snapshot_.complete_offsets.push_back(offset);
+  return true;
 }
 bool ResumeFile::Save() {
   std::vector<uint8_t> bytes(kMagic.begin(),kMagic.end());
@@ -198,5 +201,13 @@ bool ResumeFile::Commit() {
 void ResumeFile::Invalidate() {
   snapshot_={}; hashes_.clear();
   if (directory_>=0) { unlinkat(directory_,state_.c_str(),0); fsync(directory_); }
+}
+bool ResumeFile::DiscardPartial() {
+  if (fd_ < 0 || final_ || !Owned(fd_) || !SameFile(part_, fd_)) return false;
+  if (unlinkat(directory_, part_.c_str(), 0)) return false;
+  snapshot_ = {};
+  hashes_.clear();
+  if (unlinkat(directory_, state_.c_str(), 0) && errno != ENOENT) return false;
+  return fsync(directory_) == 0;
 }
 }  // namespace pen::update
