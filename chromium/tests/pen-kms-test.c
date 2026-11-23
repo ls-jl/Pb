@@ -50,7 +50,6 @@ drmModeConnector *drmModeGetConnectorCurrent(int fd,uint32_t id)
     return c;
 }
 void drmModeFreeConnector(drmModeConnector *c){free(c);}
-const char *drmModeGetConnectorTypeName(uint32_t type){return type==DRM_MODE_CONNECTOR_DSI?"DSI":"HDMI-A";}
 drmModeEncoder *drmModeGetEncoder(int fd,uint32_t id)
 {
     assert(fd==7 && (id==121 || id==122));

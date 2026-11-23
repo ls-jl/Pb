@@ -7,6 +7,7 @@
 #include "pen-visibility-scan.h"
 #include "pen-visibility-copy.h"
 #include "pen-kms.h"
+#include "pen-drm-uapi.h"
 #include "pen-gpu-loader.h"
 #include "../shared/pen-host-scene.h"
 #include <errno.h>
@@ -172,7 +173,7 @@ static bool mapping_import(struct pen_visibility *guard, uint32_t id, struct map
     for (unsigned i = 0; i < 4; ++i) {
         bool duplicate = false;
         for (unsigned j = 0; j < i; ++j) duplicate |= fb->handles[j] == fb->handles[i];
-        if (fb->handles[i] && !duplicate) drmCloseBufferHandle(guard->kms->fd, fb->handles[i]);
+        if (fb->handles[i] && !duplicate) pen_drm_close_handle(guard->kms->fd, fb->handles[i]);
     }
     profile_end(profile, PEN_VIS_IMPORT, begin);
     if (valid && map_pixels) {

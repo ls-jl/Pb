@@ -89,7 +89,6 @@ drmModeFB2 *drmModeGetFB2(int fd,uint32_t id)
     return p;
 }
 void drmModeFreeFB2(drmModeFB2 *p) { --live;free(p); }
-int drmCloseBufferHandle(int fd,uint32_t handle) { assert(fd==current && handle==5);++handles;return 0; }
 int drmPrimeHandleToFD(int fd,uint32_t handle,uint32_t flags,int *prime)
 {
     assert(fd==current && handle==5 && flags==(DRM_CLOEXEC|DRM_RDWR));++exports;
@@ -104,6 +103,11 @@ void *snapshot_map(void *at,size_t bytes,int prot,int flags,int fd,off_t offset)
 }
 int snapshot_ioctl(int fd,unsigned long request,...)
 {
+    if(request==DRM_IOCTL_GEM_CLOSE) {
+        va_list args;va_start(args,request);struct drm_gem_close *close=va_arg(args,void*);va_end(args);
+        assert(fd==current && close->handle==5 && !close->pad);
+        ++handles;return 0;
+    }
     assert(fd>=0 && request==DMA_BUF_IOCTL_SYNC);
     va_list args;va_start(args,request);struct dma_buf_sync *s=va_arg(args,void*);va_end(args);
     assert(s->flags & DMA_BUF_SYNC_READ);

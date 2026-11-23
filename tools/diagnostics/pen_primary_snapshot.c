@@ -20,6 +20,7 @@
 #include <drm_fourcc.h>
 #include <xf86drm.h>
 #include <xf86drmMode.h>
+#include "../../chromium/platform/pen-drm-uapi.h"
 
 enum { TYPE, FB, CRTC, SX, SY, SW, SH, DX, DY, DW, DH, ROTATION, COUNT };
 static const char *const names[] = {"type","FB_ID","CRTC_ID","SRC_X","SRC_Y","SRC_W","SRC_H",
@@ -112,7 +113,7 @@ static bool source_open(int fd, uint32_t id, uint32_t width, uint32_t height, bo
     for (unsigned i=0;i<4;++i) {
         bool duplicate=false;
         for (unsigned j=0;j<i;++j) duplicate|=fb->handles[j]==fb->handles[i];
-        if (fb->handles[i] && !duplicate && drmCloseBufferHandle(fd,fb->handles[i])) valid=false;
+        if (fb->handles[i] && !duplicate && pen_drm_close_handle(fd,fb->handles[i])) valid=false;
     }
     drmModeFreeFB2(fb);
     struct stat st;

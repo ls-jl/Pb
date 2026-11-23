@@ -189,9 +189,13 @@ void *visibility_mmap(void *address,size_t bytes,int protection,int flags,int fd
     ++pixel_mappings;
     return mmap(address,bytes,protection,flags,fd,offset);
 }
-int drmCloseBufferHandle(int fd,uint32_t handle) { assert(fd==7 && handle==5); ++handles_closed; return 0; }
 int visibility_ioctl(int fd,unsigned long request,...)
 {
+    if(request==DRM_IOCTL_GEM_CLOSE) {
+        va_list args; va_start(args,request); struct drm_gem_close *close=va_arg(args,void *); va_end(args);
+        assert(fd==7 && close->handle==5 && !close->pad);
+        ++handles_closed; return 0;
+    }
     assert(fd>=0 && request==DMA_BUF_IOCTL_SYNC);
     va_list args; va_start(args,request); struct dma_buf_sync *sync=va_arg(args,void *); va_end(args);
     assert(sync->flags & DMA_BUF_SYNC_READ);

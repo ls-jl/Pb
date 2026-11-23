@@ -21,6 +21,26 @@ struct plane_info {
     bool has_zpos, mutable_zpos, xrgb, argb;
 };
 
+static const char *connector_type_name(uint32_t type)
+{
+    static const char *const names[] = {
+        [DRM_MODE_CONNECTOR_VGA] = "VGA", [DRM_MODE_CONNECTOR_DVII] = "DVI-I",
+        [DRM_MODE_CONNECTOR_DVID] = "DVI-D", [DRM_MODE_CONNECTOR_DVIA] = "DVI-A",
+        [DRM_MODE_CONNECTOR_Composite] = "Composite", [DRM_MODE_CONNECTOR_SVIDEO] = "SVIDEO",
+        [DRM_MODE_CONNECTOR_LVDS] = "LVDS", [DRM_MODE_CONNECTOR_Component] = "Component",
+        [DRM_MODE_CONNECTOR_9PinDIN] = "DIN", [DRM_MODE_CONNECTOR_DisplayPort] = "DP",
+        [DRM_MODE_CONNECTOR_HDMIA] = "HDMI-A", [DRM_MODE_CONNECTOR_HDMIB] = "HDMI-B",
+        [DRM_MODE_CONNECTOR_TV] = "TV", [DRM_MODE_CONNECTOR_eDP] = "eDP",
+        [DRM_MODE_CONNECTOR_VIRTUAL] = "Virtual", [DRM_MODE_CONNECTOR_DSI] = "DSI",
+        [DRM_MODE_CONNECTOR_DPI] = "DPI", [DRM_MODE_CONNECTOR_WRITEBACK] = "Writeback",
+        [DRM_MODE_CONNECTOR_SPI] = "SPI",
+#ifdef DRM_MODE_CONNECTOR_USB
+        [DRM_MODE_CONNECTOR_USB] = "USB",
+#endif
+    };
+    return type < sizeof(names)/sizeof(*names) ? names[type] : NULL;
+}
+
 static int inspect_plane(int fd, uint32_t id, struct plane_info *info)
 {
     drmModePlane *plane = drmModeGetPlane(fd, id);
@@ -80,7 +100,7 @@ uint32_t pen_kms_connector_crtc(int fd, const char *name)
     for (int i=0;i<res->count_connectors;++i) {
         drmModeConnector *c=drmModeGetConnectorCurrent(fd,res->connectors[i]);
         if (!c) continue;
-        const char *type=drmModeGetConnectorTypeName(c->connector_type);
+        const char *type=connector_type_name(c->connector_type);
         char connector[64];
         bool match=type && snprintf(connector,sizeof(connector),"%s-%u",type,c->connector_type_id)>0 &&
             !strcmp(connector,name);
