@@ -39,7 +39,9 @@ struct BrowserToolbarGesture {
 
 static double point_distance(const GesturePoint *a, const GesturePoint *b)
 {
-    return hypot(a->x - b->x, a->y - b->y);
+    /* Coordinates are bounded panel pixels; squaring cannot overflow. */
+    double x = a->x - b->x, y = a->y - b->y;
+    return sqrt(x * x + y * y);
 }
 
 static guint active_contacts(const BrowserTouchFrame *frame)

@@ -46,9 +46,7 @@ def verify_loader_path(name, tag, value):
     elif tag == 'DT_NEEDED':
         allowed = bool(value) and '/' not in value
     else:
-        # Weston is supplied by the pinned baseline. Its bundled module/search
-        # paths take precedence; this is a device path, not a build-root path.
-        allowed = (name == 'weston' and value == '/usr/lib/aarch64-linux-gnu/weston') or all(
+        allowed = all(
             re.fullmatch(r'\$ORIGIN(?:/[\w.+-]+)*', part) and
             not {'..', '.'}.intersection(part.split('/')) for part in value.split(':'))
     if not allowed:

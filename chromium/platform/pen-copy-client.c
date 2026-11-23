@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 #include "pen-copy-client.h"
 #include "pen-time.h"
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -86,7 +87,13 @@ static bool start(struct pen_copy_client *c)
     if(!result)result=posix_spawn_file_actions_adddup2(&actions,child,3);
     if(!result && pair[1]!=3)result=posix_spawn_file_actions_addclose(&actions,pair[1]);
     if(!result)result=posix_spawn_file_actions_addclose(&actions,child);
-    if(!result)result=posix_spawn_file_actions_addclosefrom_np(&actions,4);
+    if(!result){
+        /* Only the optional async worker needs closefrom. Never start it on
+         * older libc with an incomplete inherited-descriptor policy. */
+        int (*closefrom_action)(posix_spawn_file_actions_t *,int) =
+            dlsym(RTLD_DEFAULT,"posix_spawn_file_actions_addclosefrom_np");
+        result=closefrom_action?closefrom_action(&actions,4):ENOTSUP;
+    }
     sigset_t mask,defaults;sigemptyset(&mask);sigemptyset(&defaults);
     for(unsigned j=0;j<3;++j)sigaddset(&defaults,(int[]){SIGTERM,SIGINT,SIGHUP}[j]);
     if(!result)result=posix_spawnattr_setsigmask(&attributes,&mask);

@@ -11,6 +11,7 @@
 #include "../shared/pen-run-evidence.h"
 #include "pen-shared-memory.h"
 #include "pen-system-heap-profile.h"
+#include "pen-elf-page.h"
 #include "../../jsapi/src/jsapi_browser/BrowserSessionPolicy.h"
 #ifdef PEN_BROWSER_PM_DIAGNOSTIC
 #include "../tests/pm_browser_binding.h"
@@ -889,6 +890,26 @@ int main(int argc, char** argv) {
   common["CHROMIUM_CONTENT_X"] = "0"; common["CHROMIUM_CONTENT_Y"] = "0";
   common["CHROMIUM_PLATFORM_BRINGUP"] = "1";
   common["WESTON_MODULE_MAP"] = "headless-backend.so=" + root + "/modules/pen-backend.so;gl-renderer.so=" + root + "/modules/gl-renderer.so";
+  for (const char* module : {"pen-shell.so", "pen-backend.so", "gl-renderer.so"}) {
+    if (access((root + "/modules/" + module).c_str(), R_OK)) {
+      std::fprintf(stderr, "Pen supervisor: missing bundled Weston module %s\n", module);
+      return 2;
+    }
+  }
+  const long pageSize = sysconf(_SC_PAGESIZE);
+  bool gpuPageCompatible = !cpuOnly && pageSize > 0;
+  if (gpuPageCompatible) {
+    for (const char* name : {"libmali.so.1", "libpen-mali-gbm-compat.so", "libEGL.so.1", "libGLESv2.so.2", "libgbm.so.1"}) {
+      const int fd = open((root + "/gpu/mali/lib/" + name).c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+      const bool compatible = fd >= 0 && pen::elfPageCompatible(fd, pageSize);
+      if (fd >= 0) close(fd);
+      if (!compatible) {
+        std::fprintf(stderr, "Pen GPU admission: page compatibility failed library=%s page_size=%ld\n", name, pageSize);
+        gpuPageCompatible = false;
+        break;
+      }
+    }
+  }
   std::fprintf(stderr, "Pen native supervisor: security=development-no-sandbox input=%s\n", env("CHROMIUM_INPUT_BRINGUP", "0").c_str());
   std::fprintf(stderr, "Pen native supervisor: alsa_device=default audio_buffer_frames=%d\n", audioBufferFrames);
   std::fprintf(stderr, "Pen native supervisor: audio_mixer=%s\n", audioMixer.c_str());
@@ -975,10 +996,10 @@ int main(int argc, char** argv) {
         storedGpuMode.empty() ? "launch-default" : "chromium-db",
         gpuMode.c_str(), epoch == 1 && !gpuStartupOverride.empty() ? gpuStartupOverride.c_str() : "none");
     if (gpuMode != "off" && gpuMode != "auto" && gpuMode != "required") result = 2;
-    if(cpuOnly && gpuMode=="required") {fail("GPU required but not packaged in CPU runtime");result=91;}
+    if((cpuOnly || !gpuPageCompatible) && gpuMode=="required") {fail("GPU required but no page-compatible runtime");result=91;}
     std::string profile = forceCpu ? "cpu-fallback" : "cpu-off";
-    if(cpuOnly && gpuMode=="auto") profile="cpu-unavailable";
-    if (!result && !cpuOnly && gpuMode != "off" && !forceCpu) {
+    if(!gpuPageCompatible && gpuMode=="auto") profile="cpu-unavailable";
+    if (!result && gpuPageCompatible && gpuMode != "off" && !forceCpu) {
       int control[2];
       if (pipe2(control, O_CLOEXEC)) { clearIpcDirectory(ipc, ipcFd); close(ipcFd); result = 91; break; }
       Environment gpuEnv = common;

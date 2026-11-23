@@ -18,11 +18,13 @@ args = parser.parse_args()
 runtime = isolated_path(args.runtime)
 manifest = json.loads((runtime / 'runtime-manifest.json').read_text())
 from media_inputs import verify_runtime_media
+from memory_policy_payload import check_inventory as verify_memory_policy
 from runtime_policy import verify_distribution
 from encoder_inputs import runtime_encoder_library
 verify_provenance(manifest)
 variant = verify_distribution(runtime,manifest,diagnostic_gpu=args.diagnostic_gpu,mali_experiment=args.mali_experiment)
 verify_runtime_media(manifest)
+verify_memory_policy(manifest)
 encoder_library=runtime_encoder_library(manifest,current=not args.read_only)
 limits = {'GLIBC_': (2, 36), 'GLIBCXX_': (3, 4, 29), 'CXXABI_': (1, 3, 13)}
 firmware = {'libc.so.6', 'libm.so.6', 'libpthread.so.0', 'libdl.so.2', 'librt.so.1',
@@ -72,6 +74,13 @@ for entry in manifest['files']:
             for kind in ('DT_RPATH', 'DT_RUNPATH'):
                 for tag in dynamic.iter_tags(kind):
                     verify_loader_path(relative.as_posix(), kind, tag.rpath if kind == 'DT_RPATH' else tag.runpath)
+        segments = list(elf.iter_segments(type='PT_LOAD'))
+        pages = [size for size in (4096, 16384, 65536) if segments and all(
+            segment['p_offset'] % size == segment['p_vaddr'] % size and
+            segment['p_filesz'] <= segment['p_memsz'] and
+            segment['p_offset'] + segment['p_filesz'] <= entry['bytes'] for segment in segments)]
+        if relative.parts[:3] == ('gpu', 'mali', 'lib') and 4096 not in pages:
+            raise ValueError(f'GPU library cannot be mapped on 4 KiB systems: {relative}')
         for segment in elf.iter_segments(type='PT_INTERP'):
             verify_loader_path(relative.as_posix(), 'PT_INTERP', segment.get_interp_name())
         sonames = [tag.soname for tag in dynamic.iter_tags('DT_SONAME')] if dynamic else []
@@ -84,7 +93,7 @@ for entry in manifest['files']:
                 allowed_mpp={'lib/libpen_mpp.so.1','lib/librockchip_mpp.so.1'}
                 if encoder_library:allowed_mpp.add('lib/'+encoder_library)
                 assert manifest.get('mpp_backend')=='direct' and relative.as_posix() in allowed_mpp, 'CPU runtime links undeclared MPP: '+str(relative)
-        entries[relative.as_posix()] = {'needed': needed,
+    entries[relative.as_posix()] = {'needed': needed, 'compatible_load_pages': pages,
                                        'versions': sorted(set(requirements))}
 
 profiles = ('cpu',) if variant=='cpu-clean' else ('cpu','gpu')

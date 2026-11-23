@@ -65,7 +65,6 @@ class MediaStageTests(unittest.TestCase):
             verify_stage(self.stage, legacy=False)
 
     def test_loader_policy_checks_actual_tag_values(self):
-        verify_loader_path('weston', 'DT_RUNPATH', '/usr/lib/aarch64-linux-gnu/weston')
         verify_loader_path('lib.so', 'DT_RUNPATH', '$ORIGIN:$ORIGIN/lib')
         verify_loader_path('lib.so', 'DT_NEEDED', 'libc.so.6')
         verify_loader_path('pen_browser', 'PT_INTERP', '/lib/ld-linux-aarch64.so.1')
@@ -73,6 +72,7 @@ class MediaStageTests(unittest.TestCase):
             ('lib.so', 'DT_RUNPATH', RETIRED + '/lib'),
             ('lib.so', 'DT_RPATH', '/srv/chromium-build/tmp/lib'),
             ('fake-weston', 'DT_RUNPATH', '/usr/lib/aarch64-linux-gnu/weston'),
+            ('weston', 'DT_RUNPATH', '/usr/lib/aarch64-linux-gnu/weston'),
             ('lib.so', 'DT_RUNPATH', '$ORIGIN:'),
             ('lib.so', 'DT_RUNPATH', '$ORIGIN/..'),
             ('lib.so', 'DT_NEEDED', '/usr/lib/libc.so.6'),
