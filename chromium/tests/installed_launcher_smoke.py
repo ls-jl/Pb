@@ -55,6 +55,17 @@ def preserving_test_home(registry, installed_manifest=None):
     return str(_identifier(homes[0]['id']))
 
 
+def require_fresh_app(shell, read):
+    from native_app_registry import fresh_test_home
+    for root in (PKG, PKG.replace('/secondary/', '/'), '/userdata/miniapp/data/mini_app/pkg/' + APP_ID):
+        path = shlex.quote(root)
+        assert shell(f'if test -e {path} -o -L {path}; then echo occupied; else echo absent; fi') == 'absent', \
+            'Fresh install cannot replace an occupied app or orphaned data'
+    for name in ('local_packages_thirdparty.json', 'local_packages_secondary_phone.json'):
+        assert APP_ID not in read('/etc/miniapp/resources/' + name), 'App ID is present in firmware registration'
+    return fresh_test_home(json.loads(read('/etc/miniapp/resources/local_packages.json')), APP_ID)
+
+
 def launch_configuration(receipt, manifest, keyboard_smoke):
     props = manifest['props']
     assert props['browser_diagnostics'] is False
@@ -172,6 +183,7 @@ def main():
     parser.add_argument('--archive', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--installed', action='store_true', help='Verify an already installed exact artifact; do not reinstall')
+    parser.add_argument('--fresh', action='store_true', help='Explicit fresh install only when the exact app ID and its data are absent')
     parser.add_argument('--gpu-smoke', action='store_true', help='Require presented hardware GPU evidence and process-specific Mali mappings')
     parser.add_argument('--keyboard-smoke', action='store_true', help='Explicit capture-enabled keyboard trial; install ordinary package afterward')
     parser.add_argument('--update-smoke', action='store_true', help='After ordinary touch smoke, physically open Settings/About and check for no available update')
@@ -179,6 +191,8 @@ def main():
     parser.add_argument('--permission-smoke', action='store_true', help='Ordinary package: open site permission management from the actual toolbar, without changing any permission')
     parser.add_argument('--official-keyboard-smoke', action='store_true', help='Also await physically operated official cancel/confirm; requires --keyboard-smoke')
     args = parser.parse_args()
+    if args.fresh and args.installed:
+        parser.error('--fresh cannot verify an existing installation')
     if args.official_keyboard_smoke and not args.keyboard_smoke:
         parser.error('--official-keyboard-smoke requires --keyboard-smoke')
     if args.update_smoke and args.keyboard_smoke:
@@ -233,7 +247,7 @@ def main():
     assert shell('uname -m') == 'aarch64'
     assert stopped() and not shell('pidof wpe-drm-minimal WPEWebProcess WPENetworkProcess || true')
     free = int(shell('df -Pk /userdisk').splitlines()[-1].split()[3])*1024
-    backup_size = int(shell('du -sk ' + q(PKG+'/data')).split()[0])*1024
+    backup_size = 0 if args.fresh else int(shell('du -sk ' + q(PKG+'/data')).split()[0])*1024
     needed = backup_size + 128*1024**2 + (0 if args.installed else expanded_size + args.archive.stat().st_size)
     assert free > needed, 'Insufficient installation/backup space; existing application untouched'
     cfg = json.loads(read('/etc/miniapp/resources/cfg.json'))
@@ -243,10 +257,14 @@ def main():
     assert touch.startswith('/dev/input/by-path/')
     # local_packages.json can contain preset apps only; the occupied slot is
     # independent evidence for a user-installed app, not permission for a fresh install.
-    old_manifests = shell('find ' + q(PKG) + ' -maxdepth 2 -name manifest.json').splitlines()
-    assert len(old_manifests) == 1
-    home = preserving_test_home(json.loads(read('/etc/miniapp/resources/local_packages.json')),
-                                json.loads(read(old_manifests[0])))
+    if args.fresh:
+        home = require_fresh_app(shell, read)
+        result['fresh_app_verified'] = True
+    else:
+        old_manifests = shell('find ' + q(PKG) + ' -maxdepth 2 -name manifest.json').splitlines()
+        assert len(old_manifests) == 1
+        home = preserving_test_home(json.loads(read('/etc/miniapp/resources/local_packages.json')),
+                                    json.loads(read(old_manifests[0])))
     miniapp = shell('pidof miniapp')
     assert miniapp.isdecimal()
     birth = shell("awk '{print $22}' /proc/" + miniapp + '/stat')
@@ -307,12 +325,15 @@ def main():
                 '-o', str(args.output / name)], check=True, timeout=60)
             adb('push', args.output / name, remote + '/' + name)
             shell('chmod 700 ' + q(remote + '/' + name))
-        shell('cp -a ' + q(PKG + '/data') + ' ' + q(remote + '/data-before'))
-        before_hashes = shell('cd ' + q(PKG) + '; find data -type f -exec sha256sum {} + | sort')
-        (args.output / 'data-before.sha256').write_text(before_hashes + '\n')
+        if not args.fresh:
+            shell('cp -a ' + q(PKG + '/data') + ' ' + q(remote + '/data-before'))
+            before_hashes = shell('cd ' + q(PKG) + '; find data -type f -exec sha256sum {} + | sort')
+            (args.output / 'data-before.sha256').write_text(before_hashes + '\n')
         if not args.installed:
             adb('push', args.archive, remote + '/new.amr')
             assert shell('sha256sum ' + q(remote + '/new.amr')).split()[0] == receipt['archive_sha256']
+            if args.fresh:
+                assert require_fresh_app(shell, read) == home and stopped(), 'Fresh installation preflight changed'
             raw = shell('miniapp_cli install ' + q(remote + '/new.amr'), timeout=180)
             assert re.search(r'"ret"\s*:\s*0\b', raw), raw
             result['install_reply'] = raw
@@ -340,11 +361,12 @@ def main():
         else:
             result['installed_jsapi'] = dict(kind='byte-identical', sha256=contract['jsapi_sha256'])
         assert shell('sha256sum ' + q(runtime + '/pen_browser')).split()[0] == engine_sha256
-        after_hashes = shell('cd ' + q(PKG) + '; find data -type f -exec sha256sum {} + | sort')
-        assert before_hashes == after_hashes, 'Install changed existing data'
-        result['prelaunch_data_unchanged'] = True
-        if not args.installed:
-            result['install_data_unchanged'] = True
+        if not args.fresh:
+            after_hashes = shell('cd ' + q(PKG) + '; find data -type f -exec sha256sum {} + | sort')
+            assert before_hashes == after_hashes, 'Install changed existing data'
+            result['prelaunch_data_unchanged'] = True
+            if not args.installed:
+                result['install_data_unchanged'] = True
         keyboard_preference = None
         if args.keyboard_smoke:
             from installed_local_keyboard_checks import keyboard_preference as read_keyboard_preference

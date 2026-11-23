@@ -191,6 +191,19 @@ class PreservingAdmissionTests(unittest.TestCase):
                 smoke.preserving_test_home(registry)
             self.assertEqual(registry, before)
 
+    def test_explicit_fresh_admission_refuses_orphan_data_and_alternate_registry(self):
+        entries = self.registry()['PackageList']
+        clean = json.dumps({'PackageList': entries[:1]})
+        read = lambda p: clean if p.endswith('/local_packages.json') else ''
+        self.assertEqual(smoke.require_fresh_app(lambda _: 'absent', read), '8080222437664451')
+        with self.assertRaisesRegex(AssertionError, 'occupied'):
+            smoke.require_fresh_app(lambda cmd: 'occupied' if '/userdata/' in cmd else 'absent', read)
+        with self.assertRaisesRegex(AssertionError, 'firmware registration'):
+            smoke.require_fresh_app(lambda _: 'absent', lambda p: smoke.APP_ID if p.endswith('thirdparty.json') else read(p))
+        with self.assertRaises(AssertionError):
+            smoke.require_fresh_app(lambda _: 'absent', lambda p: json.dumps({'PackageList': entries})
+                                    if p.endswith('/local_packages.json') else '')
+
 
 class DeviceBoundary(Exception):
     """Host spy stops at the first would-be ADB read, without executing it."""
