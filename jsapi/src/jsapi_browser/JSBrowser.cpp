@@ -817,8 +817,6 @@ public:
             runtimePath = runtimePath_;
         }
         const bool running = readPidFile(pidFile, runtimePath, workdir, identity);
-        if (!running && !pidFile.empty())
-            unlink(pidFile.c_str());
         info.GetReturnValue().Set(running);
     }
 

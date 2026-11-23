@@ -57,6 +57,21 @@ function controller() {
 
 {
   const { instance, component } = controller()
+  const old = 'a'.repeat(32)
+  const attempts = []
+  component.browser.session = old
+  instance.browserPlayer.stopBrowser = ({ session }) => {
+    attempts.push(session)
+    return attempts.length === 3
+  }
+  instance.stop()
+  component.browser.session = 'b'.repeat(32)
+  await delay(360)
+  assert.deepEqual(attempts, [old, old, old], 'deferred stop must never retarget the replacement')
+}
+
+{
+  const { instance, component } = controller()
   const session = 'a'.repeat(32)
   let evidence = { source: 'browser_gpu_manager', status: 'gpu', session, generation: 1,
     presentation_epoch: 1, sequence: '1', presented: true, age_us: '50' }

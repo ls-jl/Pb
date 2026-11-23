@@ -734,7 +734,10 @@ else:
         deadline = time.monotonic() + 5
         while int((var / 'trials').read_text()) < 4 and time.monotonic() < deadline: time.sleep(.02)
         assert int((var / 'trials').read_text()) == 4
-        child.terminate()
+        private('browser-stop.request', 'b' * 32)
+        time.sleep(.2)
+        assert child.poll() is None, 'Stale marker stopped a different session'
+        private('browser-stop.request', session)
         _, stderr = child.communicate(timeout=10)
         assert child.returncode == 143, (child.returncode, stderr)
         assert json.loads((var / 'browser-exit.json').read_text())['reason'] == 'host_stop'
@@ -743,6 +746,7 @@ else:
         assert not list(root.glob('ipc-*')), 'Host stop retained an IPC namespace'
     finally:
         if child.poll() is None: child.kill(); child.communicate()
+        (var/'browser-stop.request').unlink(missing_ok=True)
     count=int((var/'trials').read_text())
     child=subprocess.Popen([str(binary),'about:blank'],env=dict(env,NATIVE_STOP_TEST='ignore'),
         text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE)

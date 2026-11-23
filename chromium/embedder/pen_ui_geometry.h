@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <utility>
 
 namespace pen {
 inline constexpr int kPageProgressHeight = 3;
@@ -63,6 +64,14 @@ inline int TabsContentHeight(size_t count) {
   constexpr int maximum = std::numeric_limits<int>::max();
   return count > static_cast<size_t>((maximum - 8) / 64) ? maximum :
       static_cast<int>(count) * 64 + 8;
+}
+inline std::pair<size_t, size_t> TabsVisibleRows(size_t count, int offset, int viewport) {
+  const int64_t y = std::max(0, offset);
+  const int64_t bottom = std::min<int64_t>(std::numeric_limits<int>::max() - 64,
+                                           y + std::max(0, viewport));
+  const size_t first = std::min(count, static_cast<size_t>(std::max<int64_t>(0, y / 64 - 2)));
+  const size_t last = std::min(count, static_cast<size_t>(bottom / 64 + 3));
+  return {std::min(first, last), last};
 }
 inline int TabsSelectionOffset(size_t count, size_t active, int viewport) {
   const int maximum = std::max(0, TabsContentHeight(count) - std::max(0, viewport));

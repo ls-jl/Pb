@@ -242,8 +242,10 @@ bool requestSessionStop(const Identity& identity, const std::string& session)
     // replacement may turn an old stop into authority over a newer session.
     if (ok) ok = readSessionValue(identity.workdir, "browser-session") == session
         && identityMatchesRunningProcess(identity)
-        && writeSessionValue(identity.workdir, "browser-stop.request", session)
-        && requestSupervisorStop(identity);
+        && (readSessionValue(identity.workdir, "browser-stop.request") == session
+            || writeSessionValue(identity.workdir, "browser-stop.request", session));
+    // The durable marker is the handoff; the signal only wakes the owner sooner.
+    if (ok) requestSupervisorStop(identity);
     if (fd >= 0) close(fd);
     close(directory);
     return ok;

@@ -93,12 +93,22 @@ static void TestManyTabs(const fs::path& directory, int count) {
       assert(sqlite3_exec(database, sql.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK);
     };
     execute("PRAGMA locking_mode=NORMAL");
-    // Fail at the ninth or later tab, after earlier tab/navigation writes.
-    execute("CREATE TRIGGER reject_last_tab BEFORE INSERT ON tabs WHEN NEW.position=" +
+    // A title-only save must not touch any navigation rows or other tabs.
+    execute("CREATE TRIGGER reject_tab_delete BEFORE DELETE ON tabs "
+            "BEGIN SELECT RAISE(ABORT,'full tab rewrite'); END");
+    execute("CREATE TRIGGER reject_nav_delete BEFORE DELETE ON tab_navigation "
+            "BEGIN SELECT RAISE(ABORT,'navigation rewrite'); END");
+    execute("CREATE TRIGGER reject_last_tab BEFORE UPDATE ON tabs WHEN NEW.position=" +
         std::to_string(count - 1) + " BEGIN SELECT RAISE(ABORT,'late session fault'); END");
     auto changed = tabs;
+    changed.front().title = "title only";
+    assert(store.SaveSession(1, changed, next_id, 0));
+    assert(store.SaveSession(1, tabs, next_id, 0));
+    execute("DROP TRIGGER reject_tab_delete");
+    execute("DROP TRIGGER reject_nav_delete");
     changed.front().title = "must roll back";
     changed.front().back = {"https://example.test/must-roll-back"};
+    changed.back().title = "late failure";
     assert(!store.SaveSession(1, changed, next_id + 1, 1));
     assert((store.error_code() & 0xff) == SQLITE_CONSTRAINT);
     execute("DROP TRIGGER reject_last_tab");

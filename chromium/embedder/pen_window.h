@@ -32,6 +32,7 @@
 #include "content/public/browser/render_widget_host_observer.h"
 #include "ui/views/controls/textfield/textfield_controller.h"
 #include "ui/views/widget/widget_observer.h"
+#include "ui/views/view_tracker.h"
 #include "ui/events/event_handler.h"
 #include "ui/gfx/geometry/point.h"
 
@@ -167,6 +168,7 @@ class Window final : public content::WebContentsDelegate,
   void InstallRecoveryView();
   void ToggleTabs();
   void RebuildTabs(bool position_current = false);
+  void UpdateVisibleTabRows();
   void SelectTab(int64_t id);
   void CloseTab(int64_t id);
   void NewTab();
@@ -204,6 +206,7 @@ class Window final : public content::WebContentsDelegate,
   void CancelRestart();
   void Exit(int code);
   void RemoveBrowsingData(uint64_t mask);
+  void FinishBrowsingDataRemoval(bool failed, bool shader_pending);
   void SetToolbarVisible(bool visible);
   std::string Workdir() const;
   std::string Renderer() const;
@@ -249,6 +252,8 @@ class Window final : public content::WebContentsDelegate,
   bool extension_operation_pending_ = false;
   std::u16string status_;
   bool removing_data_ = false;
+  bool marking_shader_clear_ = false;
+  bool remove_shader_cache_ = false;
   uint64_t removal_panel_epoch_ = 0;
   uint64_t removal_navigation_epoch_ = 0;
   bool fullscreen_ = false;
@@ -314,6 +319,7 @@ class Window final : public content::WebContentsDelegate,
   raw_ptr<views::ProgressBar> progress_ = nullptr;
   raw_ptr<views::Button> dismiss_ = nullptr;
   raw_ptr<views::ScrollView> tabs_scroll_ = nullptr;
+  views::ViewTracker tab_list_;
   base::RepeatingClosure quit_;
   bool closing_ = false;
   RendererPresentation renderer_presentation_;

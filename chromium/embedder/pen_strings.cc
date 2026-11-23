@@ -85,6 +85,7 @@ std::u16string Localized(std::string_view id, bool english) {
     {"clear_history",u"清历史记录",u"Clear history"},{"confirm",u"确认",u"Confirm"},{"cancel",u"取消",u"Cancel"},
     {"delete",u"删除",u"Delete"},{"saved",u"已保存",u"Saved"},{"failed",u"操作失败",u"Operation failed"},
     {"cleared",u"清理完成",u"Cleared"},{"busy",u"处理中",u"Working"},{"empty",u"暂无记录",u"No entries"},
+    {"shader_cache_pending",u"网页缓存已清理，图形缓存将在下次启动时清理",u"Web cache cleared. Graphics cache clears on next launch."},
     {"previous",u"上一页",u"Previous"},{"next",u"下一页",u"Next"},{"guest",u"访客",u"Guest"},
     {"new_profile",u"新建用户",u"New profile"},{"manage_profile",u"管理当前用户",u"Manage active profile"},
     {"rename_profile",u"重命名",u"Rename"},{"delete_profile",u"删除当前用户",u"Delete active profile"},

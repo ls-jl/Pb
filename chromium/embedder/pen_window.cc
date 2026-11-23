@@ -140,6 +140,51 @@ void Icon(views::ImageButton* button, const gfx::VectorIcon& icon, SkColor color
   button->SetImageModel(views::Button::STATE_NORMAL, ui::ImageModel::FromVectorIcon(icon, color, 20));
   button->SetImageModel(views::Button::STATE_DISABLED, ui::ImageModel::FromVectorIcon(icon, SkColorSetRGB(128,128,128), 20));
 }
+class TabMenuRow : public views::View {
+  METADATA_HEADER(TabMenuRow, views::View)
+
+ public:
+  TabMenuRow(int64_t id, base::RepeatingClosure select, base::RepeatingClosure close)
+      : id(id) {
+    auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
+        views::BoxLayout::Orientation::kHorizontal));
+    select_ = AddChildView(std::make_unique<views::MdTextButton>(std::move(select), u""));
+    select_->SetCornerRadius(8);
+    select_->SetStrokeColorOverrideDeprecated(SK_ColorTRANSPARENT);
+    select_->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+    layout->SetFlexForView(select_, 1);
+    close_ = AddChildView(std::make_unique<views::ImageButton>(std::move(close)));
+    close_->SetPreferredSize(gfx::Size(48, 56));
+    close_->SetImageHorizontalAlignment(views::ImageButton::ALIGN_CENTER);
+    close_->SetImageVerticalAlignment(views::ImageButton::ALIGN_MIDDLE);
+  }
+  void Update(const StoredTab& tab, bool dark, const std::u16string& close_label) {
+    const auto& title = tab.title.empty() ? tab.url : tab.title;
+    if (title_ != title) {
+      title_ = title;
+      select_->SetText(base::UTF8ToUTF16(title));
+    }
+    if (close_->GetTooltipText() != close_label) close_->SetTooltipText(close_label);
+    if (dark_ == dark && active_ == tab.active) return;
+    dark_ = dark;
+    active_ = tab.active;
+    const SkColor color = tab.active ? (dark ? SkColorSetRGB(43,72,107) : SkColorSetRGB(232,240,254)) :
+        (dark ? SkColorSetRGB(60,64,67) : SK_ColorWHITE);
+    const SkColor text = dark ? SkColorSetRGB(232,234,237) : SkColorSetRGB(32,33,36);
+    SetBackground(views::CreateRoundedRectBackground(color, 8));
+    select_->SetBgColorOverrideDeprecated(color);
+    select_->SetEnabledTextColors(text);
+    Icon(close_, vector_icons::kCloseIcon, text);
+  }
+  const int64_t id;
+ private:
+  raw_ptr<views::MdTextButton> select_ = nullptr;
+  raw_ptr<views::ImageButton> close_ = nullptr;
+  std::string title_;
+  std::optional<bool> dark_, active_;
+};
+BEGIN_METADATA(TabMenuRow)
+END_METADATA
 }  // namespace
 Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserSnapshot state,
     std::shared_ptr<BrowserStore> store, scoped_refptr<base::SequencedTaskRunner> io)
@@ -220,7 +265,11 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
   dismiss_->SetVisible(false);
   tabs_scroll_ = root->AddChildView(std::make_unique<views::ScrollView>(views::ScrollView::ScrollWithLayers::kEnabled));
   update_scroll_subscription_ = tabs_scroll_->AddContentsScrolledCallback(
-      base::BindRepeating(&Window::LogUpdateUi, weak_factory_.GetWeakPtr()));
+      base::BindRepeating([](base::WeakPtr<Window> window) {
+        if (!window) return;
+        window->UpdateVisibleTabRows();
+        window->LogUpdateUi();
+      }, weak_factory_.GetWeakPtr()));
   // The viewport is layered already; its inset border/background must also
   // paint above the embedded WebView instead of leaving a one-pixel seam.
   tabs_scroll_->SetPaintToLayer();
@@ -679,10 +728,11 @@ void Window::Persist(const char* reason) {
   session_save_in_flight_ = true;
   io_->PostTaskAndReplyWithResult(FROM_HERE, base::BindOnce([](std::shared_ptr<BrowserStore> store, int64_t profile,
       std::vector<StoredTab> tabs, int64_t next_id, uint64_t epoch, std::string reason) {
-    const bool saved = store->SaveSession(profile, tabs, next_id, epoch);
+    const size_t count = tabs.size();
+    const bool saved = store->SaveSession(profile, std::move(tabs), next_id, epoch);
     if (!saved)
       LOG(ERROR) << "Pen session save failed reason=" << reason << " " << store->error();
-    else LOG(INFO) << "Pen session saved profile=" << profile << " tabs=" << tabs.size() << " reason=" << reason;
+    else LOG(INFO) << "Pen session saved profile=" << profile << " tabs=" << count << " reason=" << reason;
     return saved;
   }, store_, state_.profile.id, state_.tabs, state_.next_tab_id, close_epoch_, std::string(reason)),
       base::BindOnce([](base::WeakPtr<Window> window, bool saved) {
@@ -706,7 +756,7 @@ void Window::SchedulePersist() {
     window->Persist("navigation_or_title_changed");
     if (window->tabs_refresh_pending_) {
       window->tabs_refresh_pending_ = false;
-      if (window->tabs_open_) window->RebuildTabs();
+      if (window->tabs_open_) window->UpdateVisibleTabRows();
     }
   }, weak_factory_.GetWeakPtr()));
 }
@@ -817,37 +867,13 @@ void Window::ToggleTabs() {
 }
 void Window::RebuildTabs(bool position_current) {
   int previous_offset = tabs_scroll_->GetVisibleRect().y();
-  auto list = std::make_unique<views::View>();
-  auto* layout = list->SetLayoutManager(std::make_unique<views::BoxLayout>(
-      views::BoxLayout::Orientation::kVertical, gfx::Insets(8), 8));
-  layout->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kStretch);
-  for (const auto& tab : state_.tabs) {
-    auto* row = list->AddChildView(std::make_unique<views::View>());
-    row->SetPreferredSize(gfx::Size(root_->width() / 2 - 16, 56));
-    auto* row_layout = row->SetLayoutManager(std::make_unique<views::BoxLayout>(
-        views::BoxLayout::Orientation::kHorizontal));
-    SkColor color = tab.active ? (dark_ ? SkColorSetRGB(43,72,107) : SkColorSetRGB(232,240,254)) :
-        (dark_ ? SkColorSetRGB(60,64,67) : SK_ColorWHITE);
-    row->SetBackground(views::CreateRoundedRectBackground(color, 8));
-    auto* select = row->AddChildView(std::make_unique<views::MdTextButton>(
-        base::BindRepeating(&Window::SelectTab, base::Unretained(this), tab.id),
-        base::UTF8ToUTF16(tab.title.empty() ? tab.url : tab.title)));
-    select->SetBgColorOverrideDeprecated(color);
-    select->SetCornerRadius(8);
-    select->SetStrokeColorOverrideDeprecated(SK_ColorTRANSPARENT);
-    select->SetHorizontalAlignment(gfx::ALIGN_LEFT);
-    select->SetEnabledTextColors(dark_ ? SkColorSetRGB(232,234,237) : SkColorSetRGB(32,33,36));
-    row_layout->SetFlexForView(select, 1);
-    auto* close = row->AddChildView(std::make_unique<views::ImageButton>(
-        base::BindRepeating(&Window::CloseTab, base::Unretained(this), tab.id)));
-    close->SetPreferredSize(gfx::Size(48, 56));
-    close->SetTooltipText(Text("close_tab"));
-    close->SetImageHorizontalAlignment(views::ImageButton::ALIGN_CENTER);
-    close->SetImageVerticalAlignment(views::ImageButton::ALIGN_MIDDLE);
-    Icon(close, vector_icons::kCloseIcon, dark_ ? SkColorSetRGB(232,234,237) : SkColorSetRGB(32,33,36));
+  if (!tab_list_.view()) {
+    auto list = std::make_unique<views::View>();
+    tab_list_.SetView(list.get());
+    tabs_scroll_->SetContents(std::move(list));
   }
-  list->SetPreferredSize(gfx::Size(root_->width() / 2 - 16, TabsContentHeight(state_.tabs.size())));
-  tabs_scroll_->SetContents(std::move(list));
+  tab_list_.view()->SetPreferredSize(gfx::Size(root_->width() / 2 - 16,
+                                             TabsContentHeight(state_.tabs.size())));
   root_->InvalidateLayout();
   // Scroll ranges exist only after real Views layout, not merely after the
   // next posted task. Otherwise opening the last tab incorrectly stays at 0.
@@ -857,8 +883,34 @@ void Window::RebuildTabs(bool position_current) {
   int offset = !position_current ? previous_offset : TabsSelectionOffset(state_.tabs.size(),active_tab_,viewport);
   int maximum = std::max(0, content_height - viewport);
   tabs_scroll_->ScrollToPosition(tabs_scroll_->vertical_scroll_bar(), std::clamp(offset, 0, maximum));
+  UpdateVisibleTabRows();
   LOG(INFO) << "Pen tabs positioned count=" << state_.tabs.size() << " active=" << state_.tabs[active_tab_].id
             << " requested=" << std::clamp(offset, 0, maximum)
             << " actual=" << tabs_scroll_->GetVisibleRect().y() << " max=" << maximum;
+}
+void Window::UpdateVisibleTabRows() {
+  auto* list = tab_list_.view();
+  if (!tabs_open_ || !list || tabs_scroll_->contents() != list) return;
+  const auto visible = tabs_scroll_->GetVisibleRect();
+  if (visible.IsEmpty()) return;
+  const auto [first, last] = TabsVisibleRows(state_.tabs.size(), visible.y(), visible.height());
+  std::map<int64_t, TabMenuRow*> existing;
+  for (const auto& child : list->children()) {
+    auto* row = static_cast<TabMenuRow*>(child.get());
+    existing.emplace(row->id, row);
+  }
+  const auto close_label = Text("close_tab");
+  for (size_t index = first; index < last; ++index) {
+    const auto& tab = state_.tabs[index];
+    auto found = existing.find(tab.id);
+    auto* row = found != existing.end() ? found->second :
+        list->AddChildView(std::make_unique<TabMenuRow>(tab.id,
+            base::BindRepeating(&Window::SelectTab, weak_factory_.GetWeakPtr(), tab.id),
+            base::BindRepeating(&Window::CloseTab, weak_factory_.GetWeakPtr(), tab.id)));
+    if (found != existing.end()) existing.erase(found);
+    row->SetBounds(8, 8 + static_cast<int>(index) * 64, std::max(0, list->width() - 16), 56);
+    row->Update(tab, dark_, close_label);
+  }
+  for (const auto& entry : existing) list->RemoveChildViewT(entry.second);
 }
 }  // namespace pen

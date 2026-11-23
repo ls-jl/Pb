@@ -65,6 +65,7 @@ export function createBrowserLifecycleState() {
     startTimer: null,
     displayTimer: null,
     stopTimer: null,
+    ownerStopDeadline: 0,
     waitingDisplay: false,
     waitingStop: false,
     rotationTimer: null,
@@ -293,6 +294,7 @@ export class BrowserLifecycle {
         const status = this.updateNativeStatus()
         if (!this.isCurrentStart(entryToken)) return
         if (status.state === 'stopping') { this.deferStart('owner_stopping', entryToken); return }
+        this.state.ownerStopDeadline = 0
         this.state.waitingDisplay = false
         this.state.waitingStop = false
         this.startWatchdog()
@@ -306,6 +308,7 @@ export class BrowserLifecycle {
     }
 
     this.state.waitingStop = false
+    this.state.ownerStopDeadline = 0
     this.state.starting = true
     const token = this.state.startToken + 1
     this.state.startToken = token
@@ -352,6 +355,13 @@ export class BrowserLifecycle {
     this.stopWatchdog()
     if (!this.isCurrentStart(token)) return
     const displayOff = reason === 'display_off'
+    if (!displayOff) {
+      if (!this.state.ownerStopDeadline) this.state.ownerStopDeadline = Date.now() + 15000
+      if (Date.now() >= this.state.ownerStopDeadline) {
+        this.leaveFrame('上次浏览器仍在清理，请稍后再打开')
+        return
+      }
+    }
     const field = displayOff ? 'displayTimer' : 'stopTimer'
     if (!(displayOff ? this.state.waitingDisplay : this.state.waitingStop)) {
       console.warn(`browser startup deferred reason=${reason}`)
@@ -413,6 +423,7 @@ export class BrowserLifecycle {
     this.state.starting = false
     this.state.waitingDisplay = false
     this.state.waitingStop = false
+    this.state.ownerStopDeadline = 0
     this.state.awaitingReady = false
     this.state.readyDeadline = 0
   }
@@ -559,13 +570,18 @@ export class BrowserLifecycle {
     }
     const workdir = this.workdir()
     if (!workdir || !this.isChromium()) return
-    try {
-      const options = { workdir }
-      if (this.state.session) options.session = this.state.session
-      this.browserPlayer.stopBrowser(options)
-    } catch (err) {
-      console.warn(`stop browser failed ${err}`)
+    const session = this.state.session
+    const options = session ? { workdir, session } : { workdir }
+    const request = (attempt) => {
+      try {
+        if (this.browserPlayer.stopBrowser(options) === true) return
+      } catch (err) {
+        console.warn(`stop browser failed ${err}`)
+      }
+      // A retry must never resolve the current owner by workdir alone.
+      if (session && attempt < 2) setTimeout(() => request(attempt + 1), 100 * (attempt + 1))
     }
+    request(0)
   }
 
   leaveFrame(reason) {

@@ -771,8 +771,9 @@ void Window::PerformConfirmedAction() {
   },weak_factory_.GetWeakPtr(),epoch,action));
 }
 void Window::RemoveBrowsingData(uint64_t mask) {
-  if(closing_ || exiting_ || pending_restart_ || removing_data_) return;
+  if(closing_ || exiting_ || pending_restart_ || removing_data_ || marking_shader_clear_) return;
   removal_panel_epoch_=panel_epoch_;removal_navigation_epoch_=navigation_epoch_;
+  remove_shader_cache_=mask==content::BrowsingDataRemover::DATA_TYPE_CACHE && state_.profile.id>0;
   removing_data_=true;status_=Text("busy");RebuildPanel();
   auto* remover=context_->GetBrowsingDataRemover();remover->AddObserver(this);
   remover->RemoveAndReply(base::Time(),base::Time::Max(),mask,
@@ -781,8 +782,24 @@ void Window::RemoveBrowsingData(uint64_t mask) {
 void Window::OnBrowsingDataRemoverDone(uint64_t failed) {
   if(!removing_data_) return;
   context_->GetBrowsingDataRemover()->RemoveObserver(this);removing_data_=false;
+  if(!failed && remove_shader_cache_) {
+    marking_shader_clear_=true;
+    io_->PostTaskAndReplyWithResult(FROM_HERE,base::BindOnce(
+        [](std::shared_ptr<BrowserStore> store,int64_t profile){
+          return store->SetSetting(profile,"pen_clear_shader_cache","1");
+        },store_,state_.profile.id),base::BindOnce(
+        [](base::WeakPtr<Window> window,bool queued){
+          if(!window)return;
+          window->marking_shader_clear_=false;
+          window->FinishBrowsingDataRemoval(!queued,queued);
+        },weak_factory_.GetWeakPtr()));
+    return;
+  }
+  FinishBrowsingDataRemoval(failed!=0,false);
+}
+void Window::FinishBrowsingDataRemoval(bool failed, bool shader_pending) {
   if(!AcceptPanelReply(removal_panel_epoch_)) return;
-  status_=Text(failed?"failed":"cleared");
+  status_=Text(failed?"failed":shader_pending?"shader_cache_pending":"cleared");
   if(!failed && navigation_epoch_==removal_navigation_epoch_) contents_->GetController().Reload(content::ReloadType::NORMAL,false);
   RebuildPanel();
 }
@@ -859,7 +876,7 @@ void Window::Exit(int code) {
   // reported as a successful flush. Normal Content shutdown drains DB workers.
   io_->PostTaskAndReplyWithResult(FROM_HERE,base::BindOnce([](std::shared_ptr<BrowserStore> store,int64_t profile,
       std::vector<StoredTab> tabs,int64_t next,uint64_t epoch,bool restored) {
-    return restored && store->SaveSession(profile,tabs,next,epoch);
+    return restored && store->SaveSession(profile,std::move(tabs),next,epoch);
   },store_,state_.profile.id,state_.tabs,state_.next_tab_id,close_epoch_,restoration_valid_),base::BindOnce([](base::WeakPtr<Window> window,int code,bool saved) {
     if(!window || window->shutdown_finished_) return;
     if(!saved) {window->FinishShutdown(76,false);return;}

@@ -919,11 +919,12 @@ int main(int argc, char** argv) {
   std::fprintf(stderr,"Pen distribution: variant=%s hardware_video=%s\n",cpuOnly?"cpu-clean":"gpu-private",
       directMpp?"direct-mpp-candidate":cpuOnly?"software-only; official MPP pending":"experimental-private-mpp");
   struct sigaction action = {}; action.sa_handler = stopSignal; sigemptyset(&action.sa_mask);
-  for (int signal : {SIGTERM, SIGINT, SIGHUP}) sigaction(signal, &action, nullptr);
+  for (int signal : {SIGTERM, SIGINT, SIGHUP})
+    if (sigaction(signal, &action, nullptr)) return 2;
   struct sigaction childAction = {}; childAction.sa_handler = SIG_DFL; sigemptyset(&childAction.sa_mask);
   if (sigaction(SIGCHLD, &childAction, nullptr)) return 2;
   signal(SIGPIPE, SIG_IGN);
-  prctl(PR_SET_CHILD_SUBREAPER, 1);
+  if (prctl(PR_SET_CHILD_SUBREAPER, 1)) return 2;
   Child compositor, browser, gpu;
   const std::string restoration = env("CHROMIUM_RESUME_SESSION", "0");
   startup.phase = "restore_configuration";
@@ -932,9 +933,17 @@ int main(int argc, char** argv) {
   int gpuControl = -1, decoder = -1;
   const pen::BrowserSessionLifetime lifetime(timeout, Clock::now());
   bool timedOut = false;
-  const auto sessionExpired = [&]() {
-    if (lifetime.expired(Clock::now())) { timedOut = true; stopping = 1; }
-    return timedOut;
+  auto nextStopCheck = Clock::time_point::min();
+  const auto stopRequested = [&]() {
+    if (stopping) return true;
+    const auto now = Clock::now();
+    if (lifetime.expired(now)) { timedOut = true; stopping = 1; }
+    else if (now >= nextStopCheck) {
+      nextStopCheck = now + std::chrono::milliseconds(100);
+      if (readPrivate(var, "browser-stop.request") == session &&
+          readPrivate(var, "browser-session") == session) stopping = 1;
+    }
+    return stopping != 0;
   };
   int result = 0;
   bool resume = false;
@@ -947,6 +956,7 @@ int main(int argc, char** argv) {
   unsigned epoch = 0;
   std::string shutdown="not_requested";
   do {
+    if (stopRequested()) { result = timedOut ? 124 : 143; shutdown = "orderly"; break; }
     result = 0;
     presented = false;
     bool gpuProbeTimedOut = false;
@@ -996,7 +1006,10 @@ int main(int argc, char** argv) {
         storedGpuMode.empty() ? "launch-default" : "chromium-db",
         gpuMode.c_str(), epoch == 1 && !gpuStartupOverride.empty() ? gpuStartupOverride.c_str() : "none");
     if (gpuMode != "off" && gpuMode != "auto" && gpuMode != "required") result = 2;
-    if((cpuOnly || !gpuPageCompatible) && gpuMode=="required") {fail("GPU required but no page-compatible runtime");result=91;}
+    if ((cpuOnly || !gpuPageCompatible) && gpuMode == "required") {
+      fail(cpuOnly ? "GPU required but not packaged" : "GPU required but no page-compatible runtime");
+      result = 91;
+    }
     std::string profile = forceCpu ? "cpu-fallback" : "cpu-off";
     if(!gpuPageCompatible && gpuMode=="auto") profile="cpu-unavailable";
     if (!result && gpuPageCompatible && gpuMode != "off" && !forceCpu) {
@@ -1018,7 +1031,7 @@ int main(int argc, char** argv) {
       close(control[0]); gpuControl = control[1];
       profile.clear();
       auto deadline = Clock::now() + std::chrono::seconds(20);
-      while (!stopping && !sessionExpired() && !gpu.exited() && Clock::now() < deadline) {
+      while (!stopRequested() && !gpu.exited() && Clock::now() < deadline) {
         profile = readPrivate(var, "gpu-profile");
         if (nativeGpuOwner) {
           const auto ack = readPrivate(var, "gpu-owner-ready");
@@ -1033,7 +1046,7 @@ int main(int argc, char** argv) {
       }
       const bool ready = !profile.empty() && (!nativeGpuOwner ||
           readPrivate(var, "gpu-owner-ready") == gpuOwnerAck(session, epoch, gpu.pid, profile));
-      gpuProbeTimedOut = !stopping && !sessionExpired() && !gpu.exited() &&
+      gpuProbeTimedOut = !stopRequested() && !gpu.exited() &&
           !ready && Clock::now() >= deadline;
       if (gpuProbeTimedOut) fail(nativeGpuOwner ? "GPU probe timed out; requesting native owned cleanup" :
           "GPU probe timed out; cancelling the owned unready group");
@@ -1071,7 +1084,7 @@ int main(int argc, char** argv) {
            "--height=" + common["CHROMIUM_SCANOUT_HEIGHT"], "--transform=" + std::string(transforms[rotation / 90]),
            "--scale=1", "--idle-time=0", "--socket=pen-chromium", "--no-config", "--log=" + var + "/weston.log"}, westonEnv)) result = 93;
       auto deadline = Clock::now() + std::chrono::seconds(5);
-      while (!result && !stopping && !sessionExpired() && !socketReady(ipc + "/pen-chromium") && Clock::now() < deadline) {
+      while (!result && !stopRequested() && !socketReady(ipc + "/pen-chromium") && Clock::now() < deadline) {
         if (compositor.exited()) { result = 93; break; }
         std::this_thread::sleep_for(std::chrono::milliseconds(25));
       }
@@ -1165,7 +1178,7 @@ int main(int argc, char** argv) {
 #ifdef PEN_BROWSER_PM_DIAGNOSTIC
         if(browserPmDiagnostic && presented && accelerated && !pmChild.Poll(gpu,common)) {result=93;break;}
 #endif
-        if (sessionExpired()) break;
+        if (stopRequested()) break;
         if (accelerated && !presented && Clock::now() >= firstFrameDeadline) {
           fail("GPU first presentation timed out"); result = 91; break;
         }
@@ -1222,6 +1235,7 @@ int main(int argc, char** argv) {
     const bool ipcCleared = browserGone && compositorGone && clearIpcDirectory(ipc, ipcFd);
     if (!ipcCleared) { fail("Session IPC cleanup failed; retaining unrecognized or busy entries"); result = 93; }
     close(ipcFd);
+    stopRequested();
     if (stopping && pmReturned && browserGone && routeGone && compositorGone && gpuGone && ipcCleared) {
       if (shutdown == "exited_with_error") result = browser.code;
       else result = timedOut ? 124 : 143;

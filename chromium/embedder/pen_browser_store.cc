@@ -313,7 +313,7 @@ bool BrowserStore::ListProfiles(std::vector<StoredProfile>* profiles) {
 }
 bool BrowserStore::ReadTabs(int64_t profile, std::vector<StoredTab>* tabs) {
   tabs->clear();
-  auto statement = Prepare(database_.get(), "SELECT id,logical_id,url,title,active FROM tabs WHERE profile_id=?1 ORDER BY position");
+  auto statement = Prepare(database_.get(), "SELECT id,logical_id,url,title,active,position FROM tabs WHERE profile_id=?1 ORDER BY position");
   if (!statement) return Fail("tabs_prepare", sqlite3_errcode(database_.get()));
   sqlite3_bind_int64(statement.get(), 1, profile);
   std::set<int64_t> ids;
@@ -324,6 +324,8 @@ bool BrowserStore::ReadTabs(int64_t profile, std::vector<StoredTab>* tabs) {
     tab.id = sqlite3_column_int64(statement.get(), 1);
     if (tab.id <= 0 || tab.id >= INT32_MAX || !ids.insert(tab.id).second)
       return Fail("tab_id", SQLITE_CONSTRAINT);
+    if (sqlite3_column_int64(statement.get(), 5) != static_cast<int64_t>(tabs->size()))
+      return Fail("tab_position", SQLITE_CONSTRAINT);
     tab.url = Text(statement.get(), 2);
     tab.title = Text(statement.get(), 3);
     tab.active = sqlite3_column_int(statement.get(), 4) != 0;
@@ -380,7 +382,8 @@ bool BrowserStore::Load(bool guest, BrowserSnapshot* snapshot) {
     for (const auto& tab : snapshot->tabs) snapshot->next_tab_id = std::max(snapshot->next_tab_id, tab.id + 1);
   }
   loaded_profile_ = snapshot->profile.id;
-  saved_tab_count_ = snapshot->tabs.size();
+  saved_tabs_ = snapshot->tabs;
+  saved_next_id_ = snapshot->next_tab_id;
   saved_close_epoch_ = 0;
   return true;
 }
@@ -411,44 +414,82 @@ bool BrowserStore::SetGlobal(const std::string& key, const std::string& value) {
   int code = sqlite3_step(statement.get());
   return code == SQLITE_DONE || Fail("global_write", code);
 }
-bool BrowserStore::SaveSession(int64_t profile, const std::vector<StoredTab>& tabs,
+bool BrowserStore::SaveSession(int64_t profile, std::vector<StoredTab> tabs,
                                int64_t next_id, uint64_t close_epoch) {
   if (profile != loaded_profile_) return Fail("session_not_loaded", SQLITE_MISUSE);
   if (profile == 0) return true;
   if (tabs.empty() || tabs.size() > static_cast<size_t>(INT32_MAX) || next_id <= 0 || next_id >= INT32_MAX ||
       std::count_if(tabs.begin(), tabs.end(), [](const StoredTab& t) { return t.active; }) != 1)
     return Fail("invalid_session", SQLITE_CONSTRAINT);
-  if (tabs.size() < saved_tab_count_ && close_epoch <= saved_close_epoch_)
-    return Fail("unintentional_tab_loss", SQLITE_CONSTRAINT);
   std::set<int64_t> ids;
   for (const auto& tab : tabs) {
     if (tab.id <= 0 || tab.id >= next_id || tab.url.empty() || tab.back.size() > 256 || tab.forward.size() > 256)
       return Fail("invalid_tab", SQLITE_CONSTRAINT);
     if (!ids.insert(tab.id).second) return Fail("duplicate_tab", SQLITE_CONSTRAINT);
   }
+  std::map<int64_t, size_t> previous, wanted;
+  for (size_t i = 0; i < tabs.size(); ++i) wanted.emplace(tabs[i].id, i);
+  for (size_t i = 0; i < saved_tabs_.size(); ++i) {
+    const auto id = saved_tabs_[i].id;
+    previous.emplace(id, i);
+    if (!wanted.count(id) && close_epoch <= saved_close_epoch_)
+      return Fail("unintentional_tab_loss", SQLITE_CONSTRAINT);
+  }
   if (!Execute("BEGIN IMMEDIATE")) return false;
   bool ok = true;
-  auto erase = Prepare(database_.get(), "DELETE FROM tabs WHERE profile_id=?1");
-  if (!erase) ok = Fail("session_delete_prepare", sqlite3_errcode(database_.get()));
-  if (ok) {
-    sqlite3_bind_int64(erase.get(), 1, profile);
-    int code = sqlite3_step(erase.get());
-    ok = code == SQLITE_DONE || Fail("session_delete", code);
+  for (const auto& [id, index] : previous) {
+    auto target = wanted.find(id);
+    if (target != wanted.end() && target->second == index) continue;
+    // Temporarily park moved rows out of the way of UNIQUE(profile, position).
+    const bool removed = target == wanted.end();
+    auto change = Prepare(database_.get(), removed ?
+        "DELETE FROM tabs WHERE profile_id=?1 AND logical_id=?2" :
+        "UPDATE tabs SET position=-position-1 WHERE profile_id=?1 AND logical_id=?2");
+    if (!change) { ok = Fail("session_layout_prepare", sqlite3_errcode(database_.get())); break; }
+    sqlite3_bind_int64(change.get(), 1, profile);
+    sqlite3_bind_int64(change.get(), 2, id);
+    int code = sqlite3_step(change.get());
+    if (code != SQLITE_DONE || sqlite3_changes(database_.get()) != 1) {
+      ok = Fail("session_layout", code == SQLITE_DONE ? SQLITE_CONSTRAINT : code);
+      break;
+    }
   }
   for (size_t index = 0; ok && index < tabs.size(); ++index) {
     const auto& tab = tabs[index];
-    auto insert = Prepare(database_.get(), "INSERT INTO tabs(profile_id,logical_id,position,url,title,active) VALUES(?1,?2,?3,?4,?5,?6)");
-    if (!insert) { ok = Fail("session_insert_prepare", sqlite3_errcode(database_.get())); break; }
-    sqlite3_bind_int64(insert.get(), 1, profile);
-    sqlite3_bind_int64(insert.get(), 2, tab.id);
-    sqlite3_bind_int(insert.get(), 3, static_cast<int>(index));
-    Bind(insert.get(), 4, tab.url);
-    Bind(insert.get(), 5, tab.title);
-    sqlite3_bind_int(insert.get(), 6, tab.active);
-    int code = sqlite3_step(insert.get());
-    ok = code == SQLITE_DONE || Fail("session_insert", code);
-    int64_t row = sqlite3_last_insert_rowid(database_.get());
+    auto found = previous.find(tab.id);
+    const auto* old = found == previous.end() ? nullptr : &saved_tabs_[found->second];
+    const bool back = !old || old->back != tab.back;
+    const bool forward = !old || old->forward != tab.forward;
+    if (old && found->second == index && old->url == tab.url &&
+        old->title == tab.title && old->active == tab.active && !back && !forward) continue;
+    auto change = Prepare(database_.get(), old ?
+        "UPDATE tabs SET position=?3,url=?4,title=?5,active=?6 WHERE profile_id=?1 AND logical_id=?2 RETURNING id" :
+        "INSERT INTO tabs(profile_id,logical_id,position,url,title,active) VALUES(?1,?2,?3,?4,?5,?6) RETURNING id");
+    if (!change) { ok = Fail("session_row_prepare", sqlite3_errcode(database_.get())); break; }
+    sqlite3_bind_int64(change.get(), 1, profile);
+    sqlite3_bind_int64(change.get(), 2, tab.id);
+    sqlite3_bind_int(change.get(), 3, static_cast<int>(index));
+    Bind(change.get(), 4, tab.url);
+    Bind(change.get(), 5, tab.title);
+    sqlite3_bind_int(change.get(), 6, tab.active);
+    int code = sqlite3_step(change.get());
+    if (code != SQLITE_ROW) {
+      ok = Fail("session_row", code == SQLITE_DONE ? SQLITE_CONSTRAINT : code);
+      break;
+    }
+    const int64_t row = sqlite3_column_int64(change.get(), 0);
+    code = sqlite3_step(change.get());
+    if (code != SQLITE_DONE) { ok = Fail("session_row_finish", code); break; }
     for (int kind : {0, 1}) {
+      if (!(kind == 0 ? back : forward)) continue;
+      if (old) {
+        auto erase = Prepare(database_.get(), "DELETE FROM tab_navigation WHERE tab_id=?1 AND kind=?2");
+        if (!erase) { ok = Fail("session_nav_delete_prepare", sqlite3_errcode(database_.get())); break; }
+        sqlite3_bind_int64(erase.get(), 1, row);
+        sqlite3_bind_int(erase.get(), 2, kind);
+        code = sqlite3_step(erase.get());
+        if (code != SQLITE_DONE) { ok = Fail("session_nav_delete", code); break; }
+      }
       const auto& entries = kind == 0 ? tab.back : tab.forward;
       for (size_t position = 0; ok && position < entries.size(); ++position) {
         auto nav = Prepare(database_.get(), "INSERT INTO tab_navigation(tab_id,kind,position,url) VALUES(?1,?2,?3,?4)");
@@ -462,7 +503,7 @@ bool BrowserStore::SaveSession(int64_t profile, const std::vector<StoredTab>& ta
       }
     }
   }
-  ok = ok && SetSetting(profile, "next_tab_id", std::to_string(next_id));
+  ok = ok && (next_id == saved_next_id_ || SetSetting(profile, "next_tab_id", std::to_string(next_id)));
   ok = ok && Execute("COMMIT");
   if (!ok) {
     int code = error_code_;
@@ -472,8 +513,9 @@ bool BrowserStore::SaveSession(int64_t profile, const std::vector<StoredTab>& ta
     error_ = std::move(message);
     return false;
   }
-  saved_tab_count_ = tabs.size();
-  saved_close_epoch_ = close_epoch;
+  saved_tabs_ = std::move(tabs);
+  saved_next_id_ = next_id;
+  saved_close_epoch_ = std::max(saved_close_epoch_, close_epoch);
   return true;
 }
 bool BrowserStore::CreateProfile(const std::string& name, int64_t* id) {

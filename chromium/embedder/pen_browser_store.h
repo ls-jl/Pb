@@ -84,7 +84,7 @@ class BrowserStore {
   // One deadline covers pending work and the final save, not one per statement.
   void BeginShutdown();
   bool Load(bool guest, BrowserSnapshot*);
-  bool SaveSession(int64_t profile, const std::vector<StoredTab>&, int64_t next_id,
+  bool SaveSession(int64_t profile, std::vector<StoredTab>, int64_t next_id,
                    uint64_t explicit_close_epoch);
   bool SetSetting(int64_t profile, const std::string& key, const std::string& value);
   bool SetSettings(int64_t profile, const std::map<std::string,std::string>& values);
@@ -124,7 +124,8 @@ class BrowserStore {
   std::string error_;
   int error_code_ = 0;
   int64_t loaded_profile_ = -1;
-  size_t saved_tab_count_ = 0;
+  std::vector<StoredTab> saved_tabs_;
+  int64_t saved_next_id_ = 0;
   uint64_t saved_close_epoch_ = 0;
   std::atomic<int64_t> shutdown_deadline_ns_{0};
   int64_t writer_deadline_ns_ = 0;  // IO sequence only.

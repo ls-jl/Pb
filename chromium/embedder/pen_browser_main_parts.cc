@@ -151,8 +151,20 @@ void BrowserMainParts::PrepareStartupState() {
           }
         }
         std::string cache;
-        if (!PrepareShaderCacheRoot(directory, snapshot->profile.id, guest, &cache))
-          return StartupResult{nullptr, "Private shader cache directory unavailable", {}};
+        if (!PrepareShaderCacheRoot(directory, snapshot->profile.id, guest, &cache)) {
+          LOG(WARNING) << "Pen private shader cache unavailable; continuing without it";
+        } else if (const auto cache_clear = snapshot->profile.settings.find("pen_clear_shader_cache");
+                   !cache.empty() && cache_clear != snapshot->profile.settings.end() && cache_clear->second == "1") {
+          // Previous consumers have exited and the new factory is not yet published.
+          bool cleared = true;
+          for (const auto* name : kShaderCacheNames)
+            cleared = base::DeletePathRecursively(base::FilePath(cache).AppendASCII(name)) && cleared;
+          if (!cleared || !PrepareShaderCacheRoot(directory, snapshot->profile.id, guest, &cache) ||
+              !store->SetSetting(snapshot->profile.id, "pen_clear_shader_cache", "0")) {
+            cache.clear();
+            LOG(WARNING) << "Pen private shader cache clear deferred; continuing without it";
+          }
+        }
         return StartupResult{std::move(snapshot), {}, std::move(cache)};
       }, store_, directory.value(), guest,
           command->HasSwitch("pen-resume-session")),
