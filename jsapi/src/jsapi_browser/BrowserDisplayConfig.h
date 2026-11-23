@@ -15,7 +15,7 @@ DrmOutput currentDrmOutput(const std::string& drmRoot = "/sys/class/drm",
     const std::string& debugRoot = "/sys/kernel/debug/dri");
 std::string currentDrmModeSpec();
 // -1 means unavailable or ambiguous; only a single readable backlight is used.
-int currentDisplayPower(const std::string& backlightRoot = "/sys/class/backlight");
+int currentDisplayPower(const std::string& backlightRoot = "/sys/class/backlight", bool* available = nullptr);
 
 } // namespace display
 } // namespace browser

@@ -33,6 +33,7 @@
 
 <script>
 import { browserPlayer } from 'browser'
+import am from '$am'
 import { BrowserLifecycle, createBrowserLifecycleState } from '../../utils/browser-lifecycle'
 import { browserSessionDataPath } from '../../utils/display-resolver'
 import { KeyboardBridge, createKeyboardBridgeState } from '../../utils/keyboard-bridge'
@@ -73,6 +74,7 @@ export default {
     this.teardownControllers()
   },
   methods: {
+    hostWindowManager() { return am },
     observeHole(operation) {
       // Observation only: never synthesise a Wayland event or claim ownership.
       const owner = this.$page && this.$page.options && this.$page.options.observeLaunch

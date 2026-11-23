@@ -9,6 +9,7 @@
 #include <cstring>
 #include <dirent.h>
 #include <fstream>
+#include <unistd.h>
 #include <sstream>
 
 namespace browser {
@@ -129,14 +130,17 @@ int normalizeRotationValue(int value, int fallback)
         ? value : fallback;
 }
 
-int currentDisplayPower(const std::string& backlightRoot)
+int currentDisplayPower(const std::string& backlightRoot, bool* available)
 {
+    if (available) *available=false;
     DIR* directory = opendir(backlightRoot.c_str());
     if (!directory) return -1;
     std::string name;
     bool ambiguous = false;
     while (dirent* entry = readdir(directory)) {
         if (entry->d_name[0] == '.') continue;
+        if (available && access(joinPath(joinPath(backlightRoot,entry->d_name),"bl_power").c_str(),F_OK)==0)
+            *available=true;
         if (!name.empty()) { ambiguous = true; break; }
         name = entry->d_name;
     }

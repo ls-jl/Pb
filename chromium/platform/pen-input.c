@@ -14,6 +14,7 @@
 #include "pen-gate-trace.h"
 #include "pen-time.h"
 #include "../shared/pen-launch-input.h"
+#include "../shared/pen-touch-lease.h"
 #include <libweston/libweston.h>
 #include "backend.h"
 #include "libweston-internal.h"
@@ -51,6 +52,10 @@ struct pen_input {
     uint64_t clear_since_us;
     const struct pen_kms *kms;
     char *scene_path;
+    char *lease_path;
+    struct pen_touch_lease lease;
+    unsigned group_size;
+    bool top_owned;
     const char *session;
     int output_rotation;
     bool scene_required, scene_loaded;
@@ -78,7 +83,7 @@ static void clock_failure(struct pen_input *);
 static bool arm_visibility(struct pen_input *);
 static void arm_admission_timer(struct pen_input *);
 bool pen_input_prepare_gpu(struct pen_input *input)
-{return !input || pen_visibility_prepare_gpu(input->visibility);}
+{return !input || input->lease_path || pen_visibility_prepare_gpu(input->visibility);}
 static int receive_events(struct pen_input *,uint32_t,enum pen_gate_source);
 static int drain_events(struct pen_input *,uint32_t,bool);
 static int receive(int fd,uint32_t mask,void *data);
@@ -294,6 +299,24 @@ static void emit(void *data,enum pen_touch_event event,int id,double x,double y,
 {
     struct pen_input *input=data;
     if(input->decoder.clock_failed) {clock_failure(input);return;}
+    if(input->lease_path){
+        if(event==PEN_TOUCH_CANCEL){input->group_size=0;input->top_owned=false;}
+        if(event==PEN_TOUCH_DOWN && !input->group_size++){
+            // The decoder already produced rotated logical Weston coordinates.
+            int shortest=input->decoder.config.width<input->decoder.config.height?
+                input->decoder.config.width:input->decoder.config.height;
+            int strip=shortest/25;
+            input->top_owned=y<(strip>8?strip:8);
+            if(input->top_owned)pen_launch_count(input->evidence,input->last_clock_ns,PEN_EDGE_CONTACT);
+        }
+        if(event==PEN_TOUCH_UP && input->group_size)--input->group_size;
+        if(!input->top_owned)emit_admitted(data,event,id,x,y,time);
+        if(event==PEN_TOUCH_FRAME){
+            if(!input->group_size)input->top_owned=false;
+            arm_gesture(input);
+        }
+        return;
+    }
     if(event==PEN_TOUCH_DOWN && pen_launch_active(input->evidence,input->last_clock_ns) &&
         point_region(input,x,y)!=PEN_EDGE_NONE)
         pen_launch_count(input->evidence,input->last_clock_ns,PEN_EDGE_CONTACT);
@@ -443,6 +466,31 @@ static bool finish_gate(struct pen_input *input,struct pen_visibility_result vis
 }
 static bool read_gate(struct pen_input *input, enum pen_gate_source source)
 {
+    if(input->lease_path){
+        struct pen_touch_lease lease={0};
+        struct stat st;
+        int fd=open(input->lease_path,O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC);
+        bool got=fd>=0 && !fstat(fd,&st) && S_ISREG(st.st_mode) &&
+            st.st_uid==geteuid() && (st.st_mode&0777)==0600 && st.st_size==sizeof(lease) &&
+            read(fd,&lease,sizeof(lease))==(ssize_t)sizeof(lease);
+        if(fd>=0)close(fd);
+        struct timespec now;
+        if(!input_clock(input,&now))return false;
+        input->clock_failed=false;
+        bool valid=got && pen_touch_accept(&lease,&input->lease,input->session,input->last_clock_ns);
+        bool allowed=valid && pen_focus_granted(lease.reason) && lease.grant_ns &&
+            lease.grant_ns<=lease.observed_ns && page_permitted(input);
+        if(input->allowed && (!allowed || lease.page!=input->lease.page || lease.grant_ns!=input->lease.grant_ns))
+            revoke_input(input);
+        if(valid)input->lease=lease;
+        input->gate_reason=allowed?PEN_NO_DENIAL:!got?PEN_SCENE_MISSING:!valid?PEN_LEASE_EXPIRED:
+            lease.reason==PEN_FOCUS_UNKNOWN?PEN_WINDOW_UNKNOWN:lease.reason==PEN_FOCUS_LOST?PEN_WINDOW_UNFOCUSED:
+            lease.reason==PEN_FOCUS_PANEL?PEN_PANEL_VISIBLE:lease.reason==PEN_FOCUS_IME?PEN_OFFICIAL_IME:
+            lease.reason==PEN_FOCUS_POWER?PEN_POWER_BLOCKED:PEN_PAGE_DENIED;
+        pen_launch_deny(input->evidence,input->last_clock_ns,input->gate_reason);
+        input->allowed=allowed;
+        return allowed;
+    }
     const uint64_t trace_begin = input->trace && input->trace->active ? gate_clock_ns() : 0;
     struct timespec now;if(!input_clock(input,&now))return false;
     input->clock_failed=false;
@@ -751,7 +799,10 @@ static int drain_events(struct pen_input *input,uint32_t mask,bool allowed)
                 if(input->debug_gaps<=4)
                     weston_log("Pen configured touch stream gap: SYN_DROPPED count=%u\n",input->debug_gaps);
             }
-            bool resync=pen_evdev_feed(&input->decoder,&events[i],allowed && (input->allowed || input->pending));
+            const struct input_event *e=&events[i];
+            bool after_grant=!input->lease_path || !input->decoder.monotonic ||
+                (uint64_t)e->time.tv_sec*1000000000+(uint64_t)e->time.tv_usec*1000>=input->lease.grant_ns;
+            bool resync=pen_evdev_feed(&input->decoder,e,after_grant && allowed && (input->allowed || input->pending));
             if(input->decoder.clock_failed)clock_failure(input);
             if(resync) {
                 input->resync_pending=true;input->resync_seeded=false;
@@ -825,7 +876,7 @@ static bool open_configured_touch(struct pen_input *input, bool reopening)
        ioctl(input->fd,EVIOCGNAME(sizeof(name)-1),name)<1)goto fail;
     if(reopening && (memcmp(&id,&input->device_id,sizeof(id)) || strcmp(name,input->device_name)))goto fail;
     if (!pen_evdev_init(&input->decoder, &config, emit, input)) goto fail;
-    input->decoder.filter = point_allowed;
+    input->decoder.filter = input->lease_path ? NULL : point_allowed;
     input->decoder.filter_data = input;
     int clock = CLOCK_MONOTONIC;
     input->decoder.monotonic = !ioctl(input->fd, EVIOCSCLOCKID, &clock);
@@ -856,17 +907,20 @@ int pen_input_create(struct weston_compositor *c, const struct pen_kms *kms, str
     input->session = getenv("CHROMIUM_SESSION_ID");
     input->scene_required = getenv("CHROMIUM_HOST_SCENE_REQUIRED") &&
         !strcmp(getenv("CHROMIUM_HOST_SCENE_REQUIRED"), "1");
-    if (input->scene_required && (!input->session || strlen(input->session) != 32)) goto fail;
-    if (asprintf(&input->scene_path, "%s/host-scene", directory) < 0) goto fail;
-    input->visibility_state = PEN_VISIBLE_IO_ERROR;
-    input->visibility = pen_visibility_create(kms);
-    if (!input->visibility) goto fail;
+    // The standalone, sessionless DRM probe has no MiniApp focus producer.
+    // An application session never falls back to this diagnostic gate.
+    if (!input->session && !input->scene_required && diagnostics()) {
+        if(asprintf(&input->scene_path,"%s/host-scene",directory)<0)goto fail;
+        input->visibility=pen_visibility_create(kms);
+        if(!input->visibility)goto fail;
+        input->edge=pen_system_edge_create(emit_admitted,point_region,edge_clock,input);
+        if(!input->edge)goto fail;
+    } else if (!input->session || strlen(input->session) != 32 ||
+               asprintf(&input->lease_path,"%s/touch-lease",directory)<0)goto fail;
     input->gesture=pen_gesture_create(deliver,toggle,input);
     if(!input->gesture)goto fail;
     input->admission=pen_admission_create(feed_gesture,input);
     if(!input->admission)goto fail;
-    input->edge=pen_system_edge_create(emit_admitted,point_region,edge_clock,input);
-    if(!input->edge)goto fail;
     input->device_path=strdup(path);
     if(!input->device_path || number("CHROMIUM_PANEL_ROTATION",0,270,&input->output_rotation) ||
        input->output_rotation%90 || !open_configured_touch(input,false) ||
@@ -881,11 +935,11 @@ int pen_input_create(struct weston_compositor *c, const struct pen_kms *kms, str
     input->reader = wl_event_loop_add_fd(loop, input->fd, WL_EVENT_READABLE, receive, input);
     input->timer = wl_event_loop_add_timer(loop, gate_tick, input);
     input->gesture_timer=wl_event_loop_add_timer(loop,gesture_tick,input);
-    input->visibility_timer=wl_event_loop_add_timer(loop,visibility_timeout,input);
-    if (!input->reader || !input->timer || !input->gesture_timer || !input->visibility_timer || wl_event_source_timer_update(input->timer, 50)) {
+    if(input->visibility)input->visibility_timer=wl_event_loop_add_timer(loop,visibility_timeout,input);
+    if (!input->reader || !input->timer || !input->gesture_timer || (input->visibility && !input->visibility_timer) || wl_event_source_timer_update(input->timer, 50)) {
         pen_input_destroy(input); return -1;
     }
-    weston_log("Pen configured touch: device=%s slots=%d panel=%dx%d rotation=%d crop=%d..%d,%d..%d; host permission and primary visibility required\n",
+    weston_log("Pen configured touch: device=%s slots=%d panel=%dx%d rotation=%d crop=%d..%d,%d..%d; foreground focus lease required\n",
         path, config.slots, config.width, config.height, config.rotation,
         config.xmin, config.xmax, config.ymin, config.ymax);
     *result = input;
@@ -915,7 +969,7 @@ fail:
     pen_gesture_destroy(input->gesture);
     pen_admission_destroy(input->admission);
     pen_system_edge_destroy(input->edge);
-    free(input->device_path); free(input->scene_path); free(input->gate); free(input);
+    free(input->lease_path); free(input->device_path); free(input->scene_path); free(input->gate); free(input);
     return -1;
 }
 
@@ -938,7 +992,7 @@ void pen_input_destroy(struct pen_input *input)
     pen_admission_destroy(input->admission);
     pen_system_edge_destroy(input->edge);
     free(input->trace);
-    free(input->device_path); free(input->scene_path); free(input->gate); free(input);
+    free(input->lease_path); free(input->device_path); free(input->scene_path); free(input->gate); free(input);
 }
 
 bool pen_input_trace_start(struct pen_input *input, uint64_t now)

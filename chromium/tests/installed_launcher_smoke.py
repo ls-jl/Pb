@@ -159,7 +159,7 @@ def permission_address_point(raw, width, height):
     assert selected, 'No source-qualified live address geometry'
     x,y,w,h=selected
     assert x>=0 and y>=0 and w>=40 and h>=24 and x+w<=width and y+h<=height, 'Invalid live address bounds'
-    return x+w/2,y+h/2
+    return toolbar_touch_point(x,y,w,h,width,height)
 
 
 def permission_button_point(raw,width,height):
@@ -174,7 +174,14 @@ def permission_button_point(raw,width,height):
     assert selected, 'No source-qualified permission button geometry'
     x,y,w,h=selected
     assert x>=0 and y>=0 and w>=20 and h>=24 and x+w<=width and y+h<=height
-    return x+w/2,y+h/2
+    return toolbar_touch_point(x,y,w,h,width,height)
+
+
+def toolbar_touch_point(x,y,w,h,width,height):
+    top=max(8,min(width,height)//25)
+    assert y+h>top, 'Entire toolbar control overlaps the reserved system strip'
+    center=y+h/2
+    return x+w/2,center if center>=top else (top+y+h)/2
 
 
 def main():

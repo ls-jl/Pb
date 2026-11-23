@@ -494,7 +494,8 @@ console.log('Production Home shutdown: existing owned stop path, no MiniApp clos
     instance.browserPlayer.refreshHostScene = value => calls.push(value)
     instance.startHostSceneObserver()
     assert.equal(calls.length, 1)
-    assert.deepEqual(calls[0], { session: '1'.repeat(32), workdir: '/tmp/host-scene', visible: true })
+    assert.deepEqual(calls[0], { session: '1'.repeat(32), workdir: '/tmp/host-scene', visible: true,
+      focus: -1, ime: false, page: instance.touchPage, sequence: 1 })
     assert.equal(timers.at(-1).milliseconds, 100)
     instance.startHostSceneObserver()
     assert.equal(calls.length, 1, 'same owner must not create another heartbeat')
@@ -521,6 +522,34 @@ console.log('Production Home shutdown: existing owned stop path, no MiniApp clos
   }
 }
 console.log('Production host-scene heartbeat: single owner, bounded cadence, IME block, stale session and teardown passed')
+
+{
+  const { component, instance } = controller()
+  const callbacks = new Map(), samples = []
+  let focus = true
+  const manager = { on: (e, cb) => callbacks.set(e, cb),
+    off: (e, cb) => { assert.equal(callbacks.get(e), cb); callbacks.delete(e) },
+    hasWindowFocus: () => focus }
+  component.hostWindowManager = () => manager
+  component.browser.session = 'c'.repeat(32)
+  component.browser.running = true
+  instance.browserPlayer.refreshHostScene = sample => samples.push(sample)
+  instance.startHostSceneObserver()
+  assert.equal(samples.at(-1).focus, 1)
+  const old = callbacks.get('windowAttachState')
+  focus = false; old()
+  assert.equal(samples.at(-1).focus, 0)
+  focus = undefined; callbacks.get('topApp')()
+  assert.equal(samples.at(-1).focus, -1)
+  focus = true; instance.keyboardBridge = { isActive: () => true }; old()
+  assert.equal(samples.at(-1).ime, true)
+  assert.equal(samples.at(-1).visible, false)
+  assert.deepEqual(samples.map(s => s.sequence), [1, 2, 3, 4])
+  instance.stopHostSceneObserver()
+  old()
+  assert.equal(callbacks.size, 0)
+  assert.equal(samples.length, 4)
+}
 
 {
   const { instance, component } = controller()

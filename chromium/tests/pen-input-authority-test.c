@@ -224,6 +224,61 @@ static void scene_rejection_evidence(void)
     assert(!strstr(trace_log,"Pen host scene rejected:"));
     finish(&f);
 }
+static void store_lease(const char *path,const struct pen_touch_lease *lease)
+{
+    int fd=open(path,O_WRONLY|O_CREAT|O_TRUNC|O_CLOEXEC,0600);
+    assert(fd>=0 && write(fd,lease,sizeof(*lease))==sizeof(*lease) && !close(fd));
+}
+static void foreground_lease(void)
+{
+    struct fixture f;setup(&f);
+    struct pen_input *i=&f.input;
+    pen_system_edge_destroy(i->edge);i->edge=NULL;i->decoder.filter=NULL;
+    i->lease_path=f.scene_path;
+    int policy=open(f.policy,O_WRONLY|O_TRUNC);assert(policy>=0 && write(policy,"0",1)==1 && !close(policy));
+    struct pen_touch_lease lease={0};
+    assert(pen_focus_reason_for(true,false,-1,-1,false)==PEN_FOCUS_UNKNOWN);
+    assert(pen_focus_reason_for(true,false,0,0,false)==PEN_FOCUS_LOST);
+    assert(pen_focus_reason_for(true,false,1,1,false)==PEN_FOCUS_PANEL);
+    assert(pen_focus_reason_for(true,true,1,0,false)==PEN_FOCUS_IME);
+    assert(pen_focus_reason_for(true,false,1,0,true)==PEN_FOCUS_POWER);
+    assert(pen_touch_issue(&lease,i->session,2,1,pen_focus_reason_for(true,false,1,-1,false),fixture_now_us*1000));
+    store_lease(i->lease_path,&lease);assert(read_gate(i,PEN_GATE_TIMER));
+    contact(&f,1);assert(f.state.num_tp==1);
+    raw(&f,EV_ABS,ABS_MT_SLOT,1);raw(&f,EV_ABS,ABS_MT_TRACKING_ID,2);
+    raw(&f,EV_ABS,ABS_MT_POSITION_X,210);raw(&f,EV_ABS,ABS_MT_POSITION_Y,410);
+    raw(&f,EV_SYN,SYN_REPORT,0);assert(f.state.num_tp==2);
+    unsigned old=wire_cancelled;
+    assert(pen_touch_issue(&lease,i->session,2,2,PEN_FOCUS_PANEL,++fixture_now_us*1000));
+    store_lease(i->lease_path,&lease);assert(!read_gate(i,PEN_GATE_EVDEV));
+    assert(!read_gate(i,PEN_GATE_TIMER) && !f.state.num_tp && wire_cancelled==old+1);
+    assert(pen_touch_issue(&lease,i->session,2,3,PEN_FOCUS_CLEAR,++fixture_now_us*1000));
+    assert(!pen_touch_issue(&lease,i->session,1,999,PEN_FOCUS_CLEAR,fixture_now_us*1000));
+    store_lease(i->lease_path,&lease);assert(read_gate(i,PEN_GATE_TIMER));
+    contact(&f,-1);raw(&f,EV_ABS,ABS_MT_SLOT,1);raw(&f,EV_ABS,ABS_MT_TRACKING_ID,-1);raw(&f,EV_SYN,SYN_REPORT,0);
+    contact(&f,3);assert(f.state.num_tp==1);
+    // A quick hide/show was missed by the reader. The grant boundary survives.
+    assert(pen_touch_issue(&lease,i->session,2,4,PEN_FOCUS_HIDDEN,++fixture_now_us*1000));
+    assert(pen_touch_issue(&lease,i->session,2,5,PEN_FOCUS_CLEAR,++fixture_now_us*1000));
+    store_lease(i->lease_path,&lease);assert(read_gate(i,PEN_GATE_TIMER) && !f.state.num_tp);
+    contact(&f,-1);
+    raw(&f,EV_ABS,ABS_MT_TRACKING_ID,4);raw(&f,EV_ABS,ABS_MT_POSITION_X,113);raw(&f,EV_SYN,SYN_REPORT,0);
+    assert(!f.state.num_tp);
+    raw(&f,EV_ABS,ABS_MT_POSITION_X,210);raw(&f,EV_SYN,SYN_REPORT,0);assert(!f.state.num_tp);
+    contact(&f,-1);contact(&f,5);assert(f.state.num_tp==1);
+    raw(&f,EV_ABS,ABS_MT_POSITION_X,113);raw(&f,EV_SYN,SYN_REPORT,0);assert(f.state.num_tp==1);
+    contact(&f,-1);
+    const int xy[][2]={{200,0},{378,400},{200,960},{113,400}};
+    for(int turn=0;turn<4;++turn){
+        i->decoder.config.rotation=90*turn;
+        raw(&f,EV_ABS,ABS_MT_TRACKING_ID,6+turn);
+        raw(&f,EV_ABS,ABS_MT_POSITION_X,xy[turn][0]);raw(&f,EV_ABS,ABS_MT_POSITION_Y,xy[turn][1]);
+        raw(&f,EV_SYN,SYN_REPORT,0);assert(i->top_owned && !f.state.num_tp);
+        contact(&f,-1);contact(&f,16+turn);assert(f.state.num_tp==1);contact(&f,-1);
+    }
+    fixture_now_us+=300000;assert(!read_gate(i,PEN_GATE_EVDEV) && i->gate_reason==PEN_LEASE_EXPIRED);
+    finish(&f);
+}
 int main(int argc,char **argv)
 {
     const char *cases[]={"gate_off","gate_missing","gate_mode","gate_size","gate_symlink","gate_fifo",
@@ -231,6 +286,7 @@ int main(int argc,char **argv)
         "scene_session","scene_old","scene_future","scene_corrupt","mask_shift","input_mask_shift",
         "optional_missing","optional_appears","heartbeat","gate_renew","late_heartbeat"};
     unsigned failures=0,executed=0;
+    if(argc==1 || !strcmp(argv[1],"foreground_lease")){foreground_lease();++executed;}
     if(argc==1 || !strcmp(argv[1],"scene_rejection_evidence")){scene_rejection_evidence();++executed;}
     if(argc==1 || !strcmp(argv[1],"admission_schedule")){admission_schedule();++executed;}
     for(unsigned n=0;n<sizeof(cases)/sizeof(cases[0]);++n)for(int mode=0;mode<3;++mode){

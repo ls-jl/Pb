@@ -9,6 +9,7 @@ import { SystemHomeObserver } from './browser-foreground'
 // Includes the native GPU probe, first-presentation attempt and one CPU retry.
 const CHROMIUM_PRESENTATION_TIMEOUT_MS = 60000
 const OFFICIAL_KEYBOARD_RETENTION_MS = 120000
+let nextTouchPage = 0
 const RENDERER_STATUSES = ['busy', 'gpu', 'gpu-mali', 'cpu-off', 'cpu-fallback', 'cpu-unavailable', 'renderer-unknown']
 
 export function parseBrowserExitStatus(raw, everReady = true) {
@@ -81,6 +82,8 @@ export class BrowserLifecycle {
     this.component = component
     this.browserPlayer = browserPlayer
     this.keyboardBridge = keyboardBridge
+    this.touchPage = ++nextTouchPage
+    this.touchSequence = 0
     this.launchIntent = this.component.pageOptions().launchIntent || ''
     // Telemetry is controller state, not reactive data for the fullscreen hole.
     this.rendererEvidence = null
@@ -179,10 +182,20 @@ export class BrowserLifecycle {
 
   refreshHostScene(override) {
     if (!this.isChromium() || !this.state.session || !this.browserPlayer.refreshHostScene) return
-    const visible = override === false ? false : this.state.running &&
-      this.component.pageVisible !== false && !(this.keyboardBridge && this.keyboardBridge.isActive())
+    const sequence = ++this.touchSequence
+    const session = this.state.session
+    const ime = !!(this.keyboardBridge && this.keyboardBridge.isActive())
+    const visible = override !== false && !this.state.leaving && this.state.running &&
+      this.component.pageVisible === true && !ime
+    let focus = -1
     try {
-      this.browserPlayer.refreshHostScene({ workdir: this.workdir(), session: this.state.session, visible })
+      const value = this.component.hostWindowManager().hasWindowFocus()
+      focus = value === true ? 1 : value === false ? 0 : -1
+    } catch (_) {}
+    if (sequence !== this.touchSequence || session !== this.state.session) return
+    try {
+      this.browserPlayer.refreshHostScene({ workdir: this.workdir(), session, visible, ime,
+        focus, page: this.touchPage, sequence })
     } catch (error) {
       // Native evidence expires independently. A failed heartbeat cannot keep
       // a stale exception to the upper-plane transparency check alive.
@@ -197,6 +210,17 @@ export class BrowserLifecycle {
     const session = this.state.session
     this.hostSceneSession = session
     const token = this.hostSceneToken
+    const changed = () => {
+      if (token === this.hostSceneToken && session === this.state.session && !this.state.leaving)
+        this.refreshHostScene()
+    }
+    try {
+      const manager = this.component.hostWindowManager()
+      this.focusSubscription = { manager, changed }
+      for (const event of ['topApp', 'windowAttachState']) {
+        try { manager.on(event, changed) } catch (_) {}
+      }
+    } catch (_) {}
     const tick = () => {
       if (token !== this.hostSceneToken || this.state.session !== session || this.state.leaving) return
       this.hostSceneTimer = null
@@ -213,6 +237,13 @@ export class BrowserLifecycle {
 
   stopHostSceneObserver() {
     this.hostSceneToken = (this.hostSceneToken || 0) + 1
+    if (this.focusSubscription) {
+      const { manager, changed } = this.focusSubscription
+      this.focusSubscription = null
+      for (const event of ['topApp', 'windowAttachState']) {
+        try { manager.off(event, changed) } catch (_) {}
+      }
+    }
     if (this.hostSceneTimer != null) clearTimeout(this.hostSceneTimer)
     this.hostSceneTimer = null
     this.hostSceneSession = ''
