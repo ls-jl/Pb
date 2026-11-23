@@ -399,6 +399,7 @@ class StandalonePolicyTests(unittest.TestCase):
 
     def test_trace_actual_and_failed_legacy_opens_all_fail(self):
         for row in (
+                'openat(AT_FDCWD, "/srv/wpe-build/sdk/header.h", O_RDONLY) = -1 ENOENT',
                 'open("/home/u/miniapp-projects/web_browser/a", O_RDONLY) = 3',
                 'openat(AT_FDCWD, "wpe-drm/missing.c", O_RDONLY) = -1 ENOENT (No such file)',
                 '42 openat2(AT_FDCWD, "assets/wpe-runtime/file", {flags=O_RDONLY, resolve=0}, 24) = -1 ENOENT',
@@ -436,6 +437,17 @@ class StandalonePolicyTests(unittest.TestCase):
                 ('openat(99, "file", O_RDONLY) = -1 ENOENT\n', 'unresolved openat dirfd')):
             with self.subTest(text=text):
                 self.invoke(False, expected, trace=self.trace(text))
+
+    def test_trace_shared_thread_state_is_visible_to_its_parent(self):
+        log = self.trace('10 clone(child_stack=NULL, flags=CLONE_FS|CLONE_FILES|SIGCHLD) = 11\n'
+                         '11 chdir("/srv/wpe-build/sdk") = 0\n'
+                         '10 openat(AT_FDCWD, "header.h", O_RDONLY) = -1 ENOENT\n')
+        self.invoke(False, 'forbidden dependency open', trace=log)
+        log = self.trace('10 clone3({flags=CLONE_FS|CLONE_FILES}, 88) = 11\n'
+                         '11 open("/srv/wpe-build/sdk", O_RDONLY|O_DIRECTORY) = 4\n'
+                         '10 openat(4, "header.h", O_RDONLY) = -1 ENOENT\n')
+        report = self.invoke(False, 'forbidden dependency open', trace=log)
+        self.assertEqual(report['opens'], 2)
 
 
 if __name__ == '__main__':

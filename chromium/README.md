@@ -1121,10 +1121,17 @@ libv4l-utils is LGPL. libv4l-rkmpp's COPYING says LGPL-2.1 while some source
 headers say GPL-2.0-or-later: preserve both and block public binary delivery
 until clarified. The recipe's license label does not override source headers.
 
-The media build checks pinned Git revisions and the authenticated Debian source
-archive hash, applies the two reviewed patches in a separate source directory,
-and records inputs under `logs/media-inputs.json`. It never installs ARM64
-libraries into the host. Tests/fixtures are not shipped in the runtime.
+`npm run build:media` builds the two V4L libraries used by CPU and direct-MPP
+runtimes. `npm run build:media -- --legacy-rkmpp` additionally builds the
+private-only plugin and its pinned MPP revision; direct-MPP builds do not read
+those plugin inputs. The media builder verifies the Debian source archive and
+patches, installs into a private `DESTDIR`, and seals the target ELF files and
+input hashes under `$CHROMIUM_PEN_ROOT/media-stage/`. The assembler uses the
+matching recipe directory by default, or an explicit `--media-stage` with the
+same verified inputs. It never reads the retired shared media stage. Assembly
+and packaging reject retired provenance and nonportable ELF loader paths;
+archived packages and receipts are not modified. Tests/fixtures are not shipped
+in the runtime.
 
 The pinned Mali replacement permits conditional redistribution with its EULA
 and notices. GPU is the primary development/release target, not inherently

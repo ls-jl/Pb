@@ -440,7 +440,8 @@ def quoted_path(value):
 
 def forbidden_open(path):
     normalized = os.path.normpath(path).replace(os.sep, '/')
-    return bool(re.search(r'(?:^|/)(?:miniapp-projects|projects)/web_browser(?:_v2)?(?:/|$)|'
+    return bool(re.search(r'^/(?:srv/wpe-build|home/pve|Users/me)(?:/|$)|'
+                          r'(?:^|/)(?:miniapp-projects|projects)/web_browser(?:_v2)?(?:/|$)|'
                           r'(?:^|/)WPE4YDPv2(?:/|$)|'
                           r'(?:^|/)wpe-drm(?:/|$)|(?:^|/)assets/wpe-runtime(?:/|$)', normalized))
 
@@ -463,13 +464,15 @@ def check_trace(path, root, errors):
             arguments = split_arguments(argument_text)
             returned = re.search(r'\)\s+=\s+(-?\d+)', body)
             result = int(returned[1]) if returned else None
-            current = cwd.get(pid, str(root))
+            fs = cwd.setdefault(pid, [str(root)])
+            current = fs[0]
             fds = descriptors.setdefault(pid, {})
             try:
                 if call in {'clone', 'clone3', 'fork', 'vfork'}:
                     if result is not None and result > 0:
-                        cwd[str(result)] = current
-                        descriptors[str(result)] = dict(fds)
+                        flags = set(re.findall(r'\bCLONE_\w+\b', argument_text))
+                        cwd[str(result)] = fs if 'CLONE_FS' in flags else [current]
+                        descriptors[str(result)] = fds if 'CLONE_FILES' in flags else dict(fds)
                     continue
                 if call == 'close':
                     if result == 0:
@@ -488,11 +491,11 @@ def check_trace(path, root, errors):
                         annotation = re.search(r'<(.*)>', arguments[0])
                         fd = int(arguments[0].split('<', 1)[0])
                         if annotation:
-                            cwd[pid] = annotation[1]
+                            fs[0] = annotation[1]
                         elif fd not in fds:
                             raise ValueError('unresolved fchdir; capture dirfds with strace -yy')
                         else:
-                            cwd[pid] = fds[fd]
+                            fs[0] = fds[fd]
                     continue
                 relative = quoted_path(arguments[1] if call in {'openat', 'openat2'} else arguments[0])
                 base = current
@@ -509,7 +512,7 @@ def check_trace(path, root, errors):
                 absolute = os.path.normpath(joined)
                 if call == 'chdir':
                     if result == 0:
-                        cwd[pid] = absolute
+                        fs[0] = absolute
                     continue
                 opened += 1
                 resolved = re.search(r'\)\s+=\s+\d+<([^>]+)>', body)

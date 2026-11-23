@@ -13,6 +13,7 @@ import package_launch as launch
 import package_inputs as inputs
 import pinyin_inputs as pinyin
 import mali_inputs as mali
+import media_inputs as media
 from package_launch import (APP_ID, CONTRACT_PATH, JSAPI_PATH, JSAPI_RECEIPT_PATH,
     RUNTIME_MANIFEST_PATH, make_launch_contract)
 
@@ -176,6 +177,16 @@ def synthetic_build(runtime, entries, project):
         runtime['launcher_inputs']['direct_mpp'] = inputs.sha((json.dumps(direct, indent=2)+'\n').encode())
         for name in ('lib/libpen_mpp.so.1', 'lib/librockchip_mpp.so.1'):
             entries.setdefault('assets/browser-runtime/'+name, ('synthetic native output: '+name).encode())
+    legacy_media = runtime.get('distribution_variant') != 'cpu-clean' and runtime.get('mpp_backend') != 'direct'
+    media_outputs = {}
+    for name in media.files_for(legacy_media):
+        data = entries.setdefault('assets/browser-runtime/'+name, ('synthetic media output: '+name).encode())
+        media_outputs[name] = inputs.sha(data)
+    pins = json.loads(inputs.read(project, 'chromium/sources.json'))
+    runtime['media_inputs'] = dict(kind=media.KIND, inputs=dict(sources=media.source_hashes(project/'chromium'),
+        archive_sha256=media.SOURCE_SHA256, legacy=legacy_media,
+        revisions={name:pins[name]['revision'] for name in ('mpp','libv4l_rkmpp')} if legacy_media else {}),
+        files=media_outputs)
     runtime['files'] = [dict(path=name.removeprefix('assets/browser-runtime/'),
         sha256=inputs.sha(data), bytes=len(data)) for name, data in entries.items()
         if name.startswith('assets/browser-runtime/') and name != RUNTIME_MANIFEST_PATH]

@@ -9,6 +9,8 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from build_paths import isolated_path, verify_provenance
+from media_inputs import default_stage, verify_stage
 from sdk_config import SDKConfig
 
 parser = argparse.ArgumentParser()
@@ -20,6 +22,7 @@ parser.add_argument('--gpu-stage', type=Path, help='Explicit verified standalone
 parser.add_argument('--mali-experiment',action='store_true',help='Explicit fixed g29 browser experiment; bounded diagnostic packaging only')
 parser.add_argument('--native-system-heap',type=Path,help='Explicit reviewed Y02 allocator build for source-bound g29 native ownership')
 parser.add_argument('--direct-mpp', type=Path, help='Explicit isolated official-API adapter candidate; private native tests only')
+parser.add_argument('--media-stage', type=Path, help='Override the current sealed standalone media build')
 parser.add_argument('--mpp-encoder', type=Path, help='Explicit sealed official-API H264 encoder; requires direct MPP')
 parser.add_argument('--mpp-hevc', action='store_true', help='Explicit direct MPP HEVC Main8 decoder experiment; no HEVC encoding')
 parser.add_argument('--mpp-cpu-output', action='store_true', help='Explicit direct MPP shared-memory experiment when GPU composition is off')
@@ -43,6 +46,9 @@ parser.add_argument('--diagnostic-gpu-owner', type=Path, help='Explicit sealed d
 parser.add_argument('--browser-pm-diagnostic', type=Path, metavar='BUILD_DIR', help='Explicit current-source PM actor build; normal stock-owned development only')
 parser.add_argument('--staging-root', type=Path, help='Explicit scratch filesystem; canonical runtimes stay under CHROMIUM_PEN_ROOT')
 args = parser.parse_args()
+for path in vars(args).values():
+    if isinstance(path, Path):
+        isolated_path(path)
 if args.staging_root is not None and not args.staging_root.is_absolute():
     parser.error('staging root must be absolute')
 if not args.private:
@@ -167,6 +173,14 @@ except BlockingIOError:
     raise SystemExit('A Chromium build/assembly owns the shared output')
 source = sdk_config.source
 baseline = sdk_config.weston_runtime
+for path in baseline.rglob('*'):
+    if path.is_symlink():
+        resolved = isolated_path(path)
+        if not resolved.is_relative_to(baseline):
+            raise ValueError(f'Weston baseline symlink escapes its root: {path}')
+legacy_media = not cpu_clean and not direct_mpp
+media = (args.media_stage or default_stage(root, legacy_media)).absolute()
+media_inputs = verify_stage(media, legacy=legacy_media)
 output = source / 'out/dictpen-arm64'
 status = json.loads((root / 'logs/ninja.json').read_text())
 assert status['state'] == 'completed' and status['exit_code'] == 0, status
@@ -180,6 +194,7 @@ subprocess.run(['python3', str(project / 'chromium/verify_source.py'), str(sourc
 assert before == (root / 'logs/source-inputs.json').read_bytes(), 'Source/config changed since build started'
 from engine_build import validate_engine_build
 engine_build = validate_engine_build(root, source, engine)
+verify_provenance(engine_build, 'engine build receipt')
 expected_args = (project / 'chromium/args.gn').read_text()
 embedder_inputs = None
 local_keyboard = None
@@ -292,8 +307,9 @@ if engine == 'pen_browser':
             launcher_inputs[name] = digest(project/name)
 platform = None
 if args.platform == 'cooperative':
-    stage = Path(os.environ.get('CHROMIUM_PLATFORM_OUTPUT') or root / 'platform-stage').resolve()
+    stage = isolated_path(os.environ.get('CHROMIUM_PLATFORM_OUTPUT') or root / 'platform-stage')
     platform = json.loads((stage / 'platform-inputs.json').read_text())
+    verify_provenance(platform, 'platform build receipt')
     assert platform['kind'] == 'cooperative_backend_build'
     sys.path.insert(0, str(project / 'chromium/platform'))
     from protocol_inputs import verify as verify_protocol_inputs
@@ -322,6 +338,7 @@ helper_sources = ['chromium/runtime/pen-shell.c','chromium/runtime_policy.py','c
     'chromium/gbm_allocation_trace.py',
     'chromium/visibility_copy_policy.py','chromium/visibility_reader_policy.py','chromium/visibility_gpu_policy.py','chromium/tile_raster_policy.py','chromium/runtime_cache.py','chromium/verify_runtime.py',
     'chromium/engine_notice_bundle.py','scripts/verify_public_archive.py','chromium/assemble_runtime.py',
+    'chromium/build_paths.py','chromium/media_inputs.py',
     'chromium/engine_build.py','chromium/verify_source.py','chromium/source_patches.py','chromium/sdk_config.py',
     'assets/certs/ca-certificates.crt']
 helper_sources += ['chromium/mali_experiment.py']
@@ -344,6 +361,7 @@ if engine == 'pen_browser':
         'chromium/embedder/pen_exit.cc','chromium/embedder/pen_control.h','chromium/embedder/pen_control.cc']
 if encoder_inputs:helper_sources += ['chromium/encoder_inputs.py']
 helper_inputs = {name: digest(project / name) for name in helper_sources}
+launcher_inputs['media'] = digest(media / 'media-build.json')
 if local_keyboard:helper_inputs.update(local_keyboard['inputs'])
 if browser_pm_inputs:helper_inputs.update(pm_binding_inputs())
 launcher_hash = hashlib.sha256(json.dumps(launcher_inputs,sort_keys=True).encode()).hexdigest()
@@ -382,12 +400,9 @@ for name in executables:
     subprocess.run([str(strip), '--strip-all', '-o', str(temporary / name), str(output / name)], check=True)
 for name in (engine + '.pak', 'icudtl.dat', 'snapshot_blob.bin'):
     shutil.copy2(output / name, temporary / name)
-media = root / 'stage'
-media_libraries = [('libv4l2.so.0', 'libv4l2.so.0'),('libv4lconvert.so.0', 'libv4lconvert.so.0')]
-if not cpu_clean and not direct_mpp:media_libraries.append(('librockchip_mpp.so.0','librockchip_mpp.so.1'))
-for source_name, name in media_libraries:
-    subprocess.run([str(strip), '--strip-all', '-o', str(temporary / 'lib' / name),
-                    str((media / 'lib' / source_name).resolve())], check=True)
+for name in media_inputs['files']:
+    (temporary / name).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(media / name, temporary / name)
 if direct_mpp:
     for name in ('libpen_mpp.so.1', 'librockchip_mpp.so.1'):
         subprocess.run([str(strip), '--strip-all', '-o', str(temporary / 'lib' / name),
@@ -411,10 +426,7 @@ if direct_mpp:
         (temporary / 'mpp-cpu-cacheable').chmod(0o644)
 if not cpu_clean:
     plugin = temporary / 'lib/libv4l/plugins'
-    plugin.mkdir(parents=True)
-    if not direct_mpp:
-        subprocess.run([str(strip), '--strip-all', '-o', str(plugin / 'libv4l-rkmpp.so'),
-                        str(media / 'lib/libv4l/plugins/libv4l-rkmpp.so')], check=True)
+    plugin.mkdir(parents=True, exist_ok=True)
     shutil.copytree(gpu_stage / 'gpu/mali', temporary / 'gpu/mali')
     if stock_gpu_inputs:
         modules = temporary/'gpu/modules/5.10.160'
@@ -610,7 +622,7 @@ manifest = {'kind': 'private_experimental_runtime', 'build': status,
     'memory_policy': {'accepted': False, 'compiler_profile': '4-2'},
     'source': json.loads(before), 'unstripped_content_sha256': binary_hash,
     'engine_build': engine_build,
-    'media_inputs': json.loads((root / 'logs/media-inputs.json').read_text()),
+    'media_inputs': media_inputs,
     'files': files, 'public_delivery_blocked': 'sandbox/source-license/full acceptance incomplete' if cpu_clean or direct_mpp else
         'libv4l-rkmpp mixed license notices; sandbox/source-license/full acceptance incomplete',
     'limits': ['Requires ELF/ABI/closure validation before deployment.',
@@ -649,6 +661,7 @@ manifest['engine_toolchain'] = {
     'version': subprocess.check_output([
         str(source / 'third_party/llvm-build/Release+Asserts/bin/clang'), '--version'], text=True),
 }
+verify_provenance(manifest)
 (temporary / 'runtime-manifest.json').write_text(json.dumps(manifest, indent=2))
 verify_distribution(temporary,manifest,diagnostic_gpu=bool(diagnostic_owner_inputs),mali_experiment=args.mali_experiment)
 from runtime_cache import content_identity, publish
@@ -663,6 +676,7 @@ if local_keyboard:
 assert all(digest(project / name) == value for name, value in manifest['helper_inputs'].items()), 'Helper input changed during assembly'
 assert sdk_config.record() == helper_toolchain and sdk_config.record(cxx=True) == helper_cxx_toolchain, 'Helper toolchain changed during assembly'
 assert all(digest(Path(name)) == value for name, value in weston_header_inputs.items()), 'Weston headers changed during assembly'
+assert verify_stage(media, legacy=legacy_media) == media_inputs, 'Media stage changed during assembly'
 if gpu_stage is not None:
     assert collect_runtime_mali(gpu_stage) == gpu_stage_inputs, 'GPU staging changed during assembly'
 if heap_inputs:

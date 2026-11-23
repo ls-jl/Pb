@@ -54,6 +54,28 @@ class PackageLaunchTests(unittest.TestCase):
         self.assertEqual(set(contract['package_assets']), {launch.APP_PATH})
         self.assertFalse(self.receipt['log_upload_configured'])
 
+    def test_rehashing_archive_does_not_admit_retired_or_unbound_media(self):
+        original = archive_entries(self.archive)
+        for case, error in (('old-path', 'retired host path'), ('missing', 'Missing sealed'),
+                            ('wrong-bytes', 'not bound')):
+            entries = dict(original)
+            runtime = json.loads(entries[launch.RUNTIME_MANIFEST_PATH])
+            if case == 'old-path':
+                runtime['media_inputs']['inputs']['sysroot'] = '/srv/' + 'wpe-build/sdk'
+            elif case == 'missing':
+                del runtime['media_inputs']
+            else:
+                runtime['media_inputs']['files']['lib/libv4l2.so.0'] = '0' * 64
+            entries[launch.RUNTIME_MANIFEST_PATH] = json.dumps(runtime).encode()
+            contract = json.loads(entries[launch.CONTRACT_PATH])
+            manifest_sha256 = inputs.sha(entries[launch.RUNTIME_MANIFEST_PATH])
+            contract['runtime_manifest_sha256'] = manifest_sha256
+            self.receipt['runtime_manifest_sha256'] = manifest_sha256
+            entries[launch.CONTRACT_PATH] = json.dumps(contract).encode()
+            self.rehash_archive(entries, contract=True)
+            with self.subTest(case=case), self.assertRaisesRegex(ValueError, error):
+                launch.verify_launch_archive(self.archive, self.receipt)
+
     def test_ordinary_archive_rejects_webgl_timing_even_with_rehashed_manifest(self):
         original = archive_entries(self.archive)
         for flag in (True, 1, 'true'):

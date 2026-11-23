@@ -12,6 +12,7 @@ import sys
 import tempfile
 import zipfile
 from urllib.parse import urlparse
+from build_paths import isolated_path, verify_provenance
 from sdk_config import SDKConfig
 
 
@@ -39,6 +40,7 @@ VALIDATION_SOURCES = ('chromium/build_miniapp.py','chromium/diagnostic_gpu_polic
     'chromium/frame_clock_policy.py','chromium/repaint_policy.py','chromium/tile_raster_policy.py',
     'chromium/gbm_allocation_trace.py','chromium/rga_output_policy.py','chromium/browser_pm_inputs.py',
     'chromium/package_launch.py','chromium/package_inputs.py','chromium/pinyin_inputs.py',
+    'chromium/build_paths.py','chromium/media_inputs.py',
     'chromium/webgl_sync_policy.py','chromium/mali_experiment.py','chromium/system_heap_inputs.py')
 validation_inputs = {name:hashlib.sha256((PROJECT/name).read_bytes()).hexdigest() for name in VALIDATION_SOURCES}
 from package_launch import (CONTRACT_PATH, JSAPI_RECEIPT_PATH, current_source_inputs,
@@ -76,6 +78,9 @@ parser.add_argument('--keyboard-backend', choices=('auto','textarea','global'), 
 parser.add_argument('--log-upload-token-file', type=Path,
                     help='Optional external absolute owner-only 0600 bearer-token file; omission disables log upload')
 args = parser.parse_args()
+for value in vars(args).values():
+    if isinstance(value, Path):
+        isolated_path(value)
 if not args.package_root.is_absolute():
     parser.error('package root must be an absolute path')
 package = package_metadata()
@@ -105,6 +110,7 @@ if args.test_url:
     assert ipaddress.ip_address(fixture.hostname).is_private, 'Fixture must use an explicit private LAN IP'
 runtime = args.runtime.resolve(strict=True)
 manifest = json.loads((runtime/'runtime-manifest.json').read_text())
+verify_provenance(manifest)
 reject_credentials(manifest, token=upload_token)
 assert manifest.get('session_policy') == 'lifetime-v1' and (runtime/'session-policy').read_text() == 'lifetime-v1\n', 'Rebuild runtime for the native session lifetime policy'
 variant = manifest.get('distribution_variant')
@@ -167,9 +173,11 @@ subprocess.run([os.sys.executable, str(PROJECT / 'chromium/verify_runtime.py'), 
 if current_source_inputs() != launch_source_inputs:
     raise ValueError('Critical launch source changed during runtime/JSAPI validation')
 jsapi_build_text = (jsapi.parent / 'build-manifest.json').read_bytes()
-reject_credentials(json.loads(jsapi_build_text, object_pairs_hook=unique_object), token=upload_token)
+jsapi_inputs = json.loads(jsapi_build_text, object_pairs_hook=unique_object)
+verify_provenance(jsapi_inputs, 'JSAPI manifest')
+reject_credentials(jsapi_inputs, token=upload_token)
 jsapi_sha256 = hashlib.sha256(jsapi.read_bytes()).hexdigest()
-verify_builds(manifest, json.loads(jsapi_build_text, object_pairs_hook=unique_object), jsapi_sha256, project=PROJECT)
+verify_builds(manifest, jsapi_inputs, jsapi_sha256, project=PROJECT)
 subprocess.run(['node', str(PROJECT / 'scripts/jsapi_manifest.mjs'), 'check', str(jsapi),
                 str(jsapi.parent / 'build-manifest.json')], cwd=PROJECT, check=True)
 subprocess.run(['node', str(PROJECT / 'scripts/verify_elf_abi.mjs'), str(jsapi)], cwd=PROJECT, check=True)

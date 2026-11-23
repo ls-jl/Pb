@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+from build_paths import isolated_path, verify_loader_path, verify_provenance
 import subprocess
 from pathlib import Path
 
@@ -14,11 +15,14 @@ parser.add_argument('--read-only', action='store_true', help='Validate without c
 parser.add_argument('--diagnostic-gpu', action='store_true', help='Explicit separate fault-cohort verification; never inferred from the manifest')
 parser.add_argument('--mali-experiment', action='store_true', help='Explicit fixed g29 experiment; never normal admission')
 args = parser.parse_args()
-runtime = args.runtime.resolve()
+runtime = isolated_path(args.runtime)
 manifest = json.loads((runtime / 'runtime-manifest.json').read_text())
+from media_inputs import verify_runtime_media
 from runtime_policy import verify_distribution
 from encoder_inputs import runtime_encoder_library
+verify_provenance(manifest)
 variant = verify_distribution(runtime,manifest,diagnostic_gpu=args.diagnostic_gpu,mali_experiment=args.mali_experiment)
+verify_runtime_media(manifest)
 encoder_library=runtime_encoder_library(manifest,current=not args.read_only)
 limits = {'GLIBC_': (2, 36), 'GLIBCXX_': (3, 4, 29), 'CXXABI_': (1, 3, 13)}
 firmware = {'libc.so.6', 'libm.so.6', 'libpthread.so.0', 'libdl.so.2', 'librt.so.1',
@@ -28,6 +32,8 @@ for entry in manifest['files']:
     relative = Path(entry['path'])
     assert not relative.is_absolute() and '..' not in relative.parts
     path = runtime / relative
+    if path != isolated_path(path):
+        raise ValueError(f'Linked runtime member: {relative}')
     with path.open('rb') as stream:
         digest = hashlib.file_digest(stream, 'sha256').hexdigest()
     assert digest == entry['sha256'] and path.stat().st_size == entry['bytes'], path
@@ -60,6 +66,14 @@ for entry in manifest['files']:
                             assert tuple(map(int, tail.split('.'))) <= ceiling, (path, name)
         dynamic = elf.get_section_by_name('.dynamic')
         needed = [tag.needed for tag in dynamic.iter_tags('DT_NEEDED')] if dynamic else []
+        for name in needed:
+            verify_loader_path(relative.as_posix(), 'DT_NEEDED', name)
+        if dynamic:
+            for kind in ('DT_RPATH', 'DT_RUNPATH'):
+                for tag in dynamic.iter_tags(kind):
+                    verify_loader_path(relative.as_posix(), kind, tag.rpath if kind == 'DT_RPATH' else tag.runpath)
+        for segment in elf.iter_segments(type='PT_INTERP'):
+            verify_loader_path(relative.as_posix(), 'PT_INTERP', segment.get_interp_name())
         sonames = [tag.soname for tag in dynamic.iter_tags('DT_SONAME')] if dynamic else []
         if relative.name.startswith('libpen_mpp_encoder.so'):
             assert encoder_library and relative.as_posix()=='lib/'+encoder_library and sonames==[encoder_library], 'Encoder SONAME mismatch'
