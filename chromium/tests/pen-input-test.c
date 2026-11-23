@@ -271,7 +271,8 @@ int main(void)
         assert(!point_allowed(&mapped,79.8,90));
     }
     input.fd = -1; input.allowed=true;gate_tick(&input);
-    assert(!input.allowed && !input.pending && last_timer_delay==50);
+    assert(!input.allowed && !input.pending && last_timer_delay==1000);
+    assert(page_permission_file(&input,NULL) && !page_permitted(&input));
     assert(!read_gate(&input, PEN_GATE_TIMER));
     close(fd); unlink(path); assert(!read_gate(&input, PEN_GATE_TIMER));
     assert(input.trace->count>=16 && !input.trace->clock_errors && !input.trace->dropped);

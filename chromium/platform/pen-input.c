@@ -312,18 +312,24 @@ static uint64_t gate_clock_ns(void)
     struct timespec now;uint64_t ns;
     return pen_time_now(&now,&ns)?ns:0;
 }
-static bool page_permission(const struct pen_input *input,int *held)
+static bool page_permission_file(const struct pen_input *input,int *held)
 {
     if(held)*held=-1;
     int fd = open(input->gate, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
     char value = 0;
     struct stat st;
-    bool allowed = input->fd >= 0 && fd >= 0 && !fstat(fd, &st) && S_ISREG(st.st_mode) &&
+    bool allowed = fd >= 0 && !fstat(fd, &st) && S_ISREG(st.st_mode) &&
         st.st_uid == geteuid() && (st.st_mode & 0777) == 0600 && st.st_size == 1 &&
         read(fd, &value, 1) == 1 && value == '1';
     if(allowed && held){*held=fd;fd=-1;}
     if (fd >= 0) close(fd);
     return allowed;
+}
+static bool page_permission(const struct pen_input *input,int *held)
+{
+    if(input->fd>=0)return page_permission_file(input,held);
+    if(held)*held=-1;
+    return false;
 }
 static bool page_permitted(const struct pen_input *input){return page_permission(input,NULL);}
 static bool same_permission(const struct pen_input *input)
@@ -640,7 +646,10 @@ static int gate_tick(void *data)
 {
     struct pen_input *input = data;
     if(input->fd < 0) {
-        if(page_permitted(input) && open_configured_touch(input,true)) {
+        if(input->allowed || input->pending)revoke_input(input);
+        /* The host can authorize reopening a node without authorizing any
+         * event delivery until the new FD and full gate are both valid. */
+        if(input->device_path && page_permission_file(input,NULL) && open_configured_touch(input,true)) {
             struct wl_event_loop *loop=wl_display_get_event_loop(input->seat.compositor->wl_display);
             input->reader=wl_event_loop_add_fd(loop,input->fd,WL_EVENT_READABLE,receive,input);
             if(!input->reader){close(input->fd);input->fd=-1;}
