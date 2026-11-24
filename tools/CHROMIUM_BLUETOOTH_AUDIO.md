@@ -121,3 +121,39 @@ byte-identical) and initial sleep state. The test MP3 and device-side tools
 were removed; PCM was closed and no touch contact remained. The stock
 player's cached title was not forcibly reset. Local evidence:
 `/srv/chromium-build/chromium-pen/observations/control-center-y02.oKNvzt`.
+
+### Y02 Chromium web media versus the stock card (2026-11-25)
+
+This was a separate run with real Chromium web playback, not a repeat of the
+stock-player test. The installed ordinary 1.0.12 beta matched its source-bound
+AMR, including the engine, runtime manifest and the verified installer-only
+JSAPI SONAME/RUNPATH rewrite. No package was installed. An isolated profile
+loaded a local synthetic track in an HTML `<audio>` element, with declared
+`MediaSession` metadata and Play/Pause handlers. The browser used the speaker.
+The original profile directory and database hash were restored after Home;
+the browser processes stopped, temporary files were removed, and Y02 slept.
+
+| Webpage state before opening the real panel | After tapping the stock card and returning to Chromium |
+| --- | --- |
+| Playing at 0.99 s, DOM play/pause 1/0 | Still playing at 5.88 s, DOM play/pause 1/0 |
+| Paused with the webpage's own button at 6.39 s, DOM play/pause 1/1 | Still paused at 6.39 s, DOM play/pause 1/1 |
+
+The panel stayed on the previous stock test item in both cases. It never
+displayed Chromium's title or exposed a Pause button for Chromium. No
+`MediaSession` Play or Pause handler ran. The speaker PCM ran during the
+positive webpage-play control. A PCM handle could remain open after the
+webpage paused; the second case therefore uses the stopped media clock and
+DOM event counts, not the PCM handle's state. Physical speaker loudness was
+not measured. Evidence:
+`/srv/chromium-build/chromium-pen/observations/chromium-media-panel-y02.8hhbVd`.
+
+Additional read-only Orange/Y02 tracing narrowed down three candidate APIs:
+`providerReady` enters the stock album/item loading path;
+`notifyMediaPlayAction` is an outbound provider notification, not a
+replacement for native playback; and the native JSAPI `notifyPlayState`
+delegates to the existing manager without accepting a playback state
+argument. The inspected native JSAPI exported no external backend or session
+registration method. A Falcon service under Chromium's own ID therefore
+cannot become the target of this card on the inspected firmware. No firmware
+or Bluetooth setting was changed; Orange was inspected only. A supported
+external session registration and command callback remain the activation gate.
