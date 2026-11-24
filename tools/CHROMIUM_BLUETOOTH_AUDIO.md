@@ -50,3 +50,47 @@ Disconnect during playback: no audio may escape to the speaker until
 **Play on speaker** is selected. Repeat with **Stay muted**, dismissal,
 the same headset reconnecting and, if available, a second headset. Verify
 the original app and system volume are unchanged after stopping the trial.
+
+## System control center: external-session gate (2026-11-25)
+
+**Not enabled.** The installed control-center and system-player packages on
+Orange, Y02 and Y07 did not expose a verified way to register an externally
+rendered playback session under Chromium's own app ID. This is a finding
+about the inspected firmware, not a claim about other firmware versions.
+
+| Device | Control center / player version | Installed player service SHA256 prefix | Result |
+| --- | --- | --- | --- |
+| Orange | 2.8.10 / 2.8.11 | `e2a8d3a5f2b6` | System-owned playback only on the inspected path |
+| Y02 | 2.9.10 / 2.9.11 | `e2a8d3a5f2b6` | System-owned playback only on the inspected path |
+| Y07 | 3.14.1 / 3.14.1 | `9497c2c281c1` | System-owned playback only on the inspected path |
+
+- The installed panel connects to `falcon://8001650599023931/mediaPlayerService`.
+  It reads playback state and metadata there and sends its play, pause and
+  track-change requests to that same service. Its dynamic app navigation opens
+  a page; it does not select a different playback service.
+- The service dispatches Play and Pause to its native media-player manager.
+  In all three installed business libraries the native `doPlay` path calls
+  `YSoundPlayerModule::playMedia`, and `doPause` calls
+  `YSoundPlayerModule::stop`. Neither action is delegated to a registered
+  third-party playback backend on this path.
+- The inspected stock media-list provider supplies album/item data to the
+  system player and receives notifications. The service's `notifyPlayState`
+  command re-emits its native manager's state; it does not accept a replacement
+  playing/paused state from Chromium. Provider notifications by themselves
+  therefore cannot establish ownership or real synchronization with a
+  Chromium `MediaSession`.
+
+Evidence was read from the installed system MiniApp packages and native
+libraries using ADB; QuickJS functions were deserialized without evaluation
+and the native plays/stops were verified by offline disassembly. No package
+was installed, no playback command was sent, and no system state was changed.
+The Y02 functional probe was not run because the contract check found no
+eligible registration to exercise. A dummy track or playback through the
+official player would not pass this gate.
+
+Reopen the gate for firmware with an external playback-session contract:
+register and unregister as Chromium, verify that the original card routes
+real Play/Pause back without starting `SoundPlayer` for that session, and
+confirm that the stock player still works after unregistering. Only then add
+the Chromium `MediaSession` bridge and device tests. The A2DP route, microphone
+and disconnect mute implementation are unchanged.
