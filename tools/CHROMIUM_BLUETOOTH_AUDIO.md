@@ -94,3 +94,30 @@ real Play/Pause back without starting `SoundPlayer` for that session, and
 confirm that the stock player still works after unregistering. Only then add
 the Chromium `MediaSession` bridge and device tests. The A2DP route, microphone
 and disconnect mute implementation are unchanged.
+
+### Y02 stock controls, independently of Chromium and Bluetooth (2026-11-25)
+
+Played a synthetic MP3 through the stock `随身听 → 我的 → 本地下载 →
+USB上传` flow, with Bluetooth off and no Chromium process running. The card
+showed the test title and its Play/Pause actions changed the internal speaker
+PCM state. Screen captures and monotonic samples of
+`/proc/asound/card0/pcm0p/sub0/status` were taken independently.
+
+| Action | Observed result |
+| --- | --- |
+| Resume from the stock card | PCM reached `RUNNING` in about 0.30–0.32 s in the timed samples |
+| Pause from the stock card | PCM reached `closed` after 3.38, 3.39 and 3.41 s; the card eventually switched back to the Play icon |
+| Pause from inside the stock player | PCM reached `closed` after about 3.89 s. Its application pointer continued advancing after the tap, so the delay is not confined to the card's visual state |
+| Delete the only test track through the stock UI | The file and list row disappeared, but the card retained the title and enabled Play. Tapping it kept PCM closed and did not clear the stale card |
+
+PCM timing does not establish how much of the delayed output was audible.
+Previous/Next was not tested with a multi-track queue. These observations
+confirm a stock playback/metadata issue, not a Chromium regression or
+qualification of the external-session bridge. There was no Chromium code
+change, AMR install, firmware modification or Bluetooth test in this round.
+
+The device returned to its original page (the before/after captures were
+byte-identical) and initial sleep state. The test MP3 and device-side tools
+were removed; PCM was closed and no touch contact remained. The stock
+player's cached title was not forcibly reset. Local evidence:
+`/srv/chromium-build/chromium-pen/observations/control-center-y02.oKNvzt`.
