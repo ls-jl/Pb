@@ -9,7 +9,7 @@
       <div class="content">
         <text class="message">{{ messageText }}</text>
         <text v-if="detailText" class="detail">{{ detailText }}</text>
-        <text v-if="diagAuto" class="detail">内测诊断：打开即上报设备配置和启动故障，帮助开发者定位问题；不含 SN 等唯一标识、输入内容、坐标或网址。可在“启动诊断”中关闭。</text>
+        <text v-if="diagAuto" class="detail">内测诊断：点击启动后上报 GPU、音频接口和少量触摸计数，帮助开发者定位问题。可在“启动诊断”中关闭。</text>
         <text v-if="diagUploadConfigured === false" class="detail">此安装包未配置有效的日志上传凭据，无法向开发者上报，请勿将其作为诊断包使用。</text>
 
         <div v-if="!diagInfo" class="mode-block">
@@ -29,8 +29,8 @@
           <text v-if="feedback" class="section-label">{{ feedback }}</text>
         </div>
         <div v-if="diagInfo" class="consent-panel">
-          <text class="consent-purpose">启动诊断有助于开发者定位黑屏、触摸无响应等故障。</text>
-          <text class="section-label">{{ diagAuto ? '内测包打开即发送设备配置，点击启动后 60 秒内分段发送启动阶段和触摸计数。' : '同意后，打开应用即发送设备配置，点击启动后 60 秒内分段发送启动阶段和触摸计数。' }}不含输入内容、坐标或网址。服务器可见来源 IP，已发送的报告无法撤回。</text>
+          <text class="consent-purpose">启动诊断有助于开发者定位黑屏、无声或触摸无响应等故障。</text>
+          <text class="section-label">{{ diagAuto ? '点击启动后采集 60 秒，优先发送 GPU 结果，再发送音频接口和触摸汇总。只读查询麦克风端点，不启动录音。' : '同意后，打开应用即发送设备配置，点击启动后 60 秒内分段发送启动阶段和触摸计数。' }}不含设备唯一标识、输入内容、坐标、网址或音视频内容。服务器可见来源 IP，已发送的报告无法撤回。</text>
           <div class="button-row">
             <text v-if="diagConsent !== 'on' && diagUploadConfigured !== false" class="consent-button consent-accept" @click="chooseDiagnostics(true)">{{ diagAuto ? '开启诊断' : '同意上报' }}</text>
             <text class="consent-button" @click="chooseDiagnostics(false)">{{ diagAuto || diagConsent === 'on' ? '关闭并清空' : '不同意' }}</text>
@@ -98,7 +98,7 @@ export default {
         const match = /^([0-9a-f]{8}):([0-6]):([0-6]):([0-9]{1,2}):(active|storage|unconfigured)$/.exec(result.status)
         const confirmed = match ? Number(match[4]).toString(2).replace(/0/g, '').length : 0
         this.feedback = result.cleanupPending ? '诊断已关闭，待传报告尚未清理，重新打开后会重试' :
-          match ? '反馈码 ' + match[1] + ' · 最新生成 ' + match[2] + ' / 入队 ' + match[3] +
+          match ? '反馈码 ' + match[1] + ' · 已生成 ' + match[2] + ' / 已入队 ' + match[3] +
             ' · 已确认 ' + confirmed + ' 段' +
             (match[5] === 'storage' ? ' · 保存失败' : match[5] === 'unconfigured' ? ' · 未配置上传' : '') : ''
       } catch (_) { /* Diagnostics must never prevent navigation. */ }

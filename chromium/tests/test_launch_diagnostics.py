@@ -27,7 +27,17 @@ class WorkerTests(unittest.TestCase):
         cls.worker = root / 'worker'
         (root / 'main.cc').write_text(
             '#define PEN_LAUNCH_TEST\n#include "pen-launch-diag.cc"\n'
-            'int main(int n,char** a){return n==6?launch::run(a[1],a[2],a[3],a[4],a[5]):2;}\n')
+            'int outcome(char** a){puts(launch::gpuOwnerReason(a[2],a[3],1).c_str());return 0;}\n'
+            'int trace(char** a){pen_gpu_trace t{};pen_gpu_trace_open(&t,a[2],a[3],1,PEN_GPU_SUPERVISOR);'
+            'if(!t.meter)return 1;t.record.requested=PEN_GPU_MODE_AUTO;t.record.result=PEN_GPU_ACTIVE;'
+            'pen_gpu_trace_event(&t,PEN_GPU_PROFILE,PEN_GPU_OK,0,0);'
+            'pen_gpu_trace_event(&t,PEN_GPU_FIRST_FRAME,PEN_GPU_TIMEOUT,0,0);'
+            'pen_gpu_trace_event(&t,PEN_GPU_RETRY_CPU,PEN_GPU_OK,PEN_GPU_EXIT,91);'
+            'pen_gpu_trace_close(&t);return 0;}\n'
+            'int main(int n,char** a){if(n==4 && !strcmp(a[1],"--outcome"))return outcome(a);'
+            'if(n==4 && !strcmp(a[1],"--trace"))return trace(a);'
+            'if(n==4 && !strcmp(a[1],"--audio")){puts(launch::audioInterfaces(0,a[2],a[3]).c_str());return 0;}'
+            'return n==6?launch::run(a[1],a[2],a[3],a[4],a[5]):2;}\n')
         subprocess.run(['c++', '-std=c++17', '-g', '-fsanitize=address,undefined', '-no-pie',
                         '-Wno-deprecated-declarations', '-I'+str(ROOT/'chromium/runtime'),
                         str(root/'main.cc'), '-pthread', '-ldl', '-lz', '-lsqlite3',
@@ -45,6 +55,7 @@ class WorkerTests(unittest.TestCase):
         self.work = Path(tmp.name)/'work'
         self.diag = self.work/'diagnostics'
         self.diag.mkdir(parents=True, mode=0o700)
+        self.work.chmod(0o700)
         self.assets = Path(tmp.name)/'assets'
         cert = self.assets/'browser-runtime/etc/ssl/certs/ca-certificates.crt'
         cert.parent.mkdir(parents=True)
@@ -103,41 +114,125 @@ class WorkerTests(unittest.TestCase):
             time.sleep(.04)
         self.assertTrue(predicate())
 
-    def test_real_minute(self):
+    def test_gpu_probe_reason_survives_log_noise_and_is_bound_to_the_session(self):
+        session=uuid.uuid4().hex
+        journal=self.work/'gpu-owner-state'
+        self.private(self.work/'gpu-profile','cpu-fallback')
+        self.private(self.work/'chromium.log','unrelated renderer output\n'*4096)
+        def outcome():
+            return subprocess.check_output([self.worker,'--outcome',self.work,session],
+                                           text=True,timeout=5).strip() or None
+        for owner,reason,expected in ((session,'probe-gbm-device','probe-gbm-device'),
+                                      (session,'probe-dmabuf-scanout','probe-dmabuf-scanout'),
+                                      ('0'*32,'probe-gbm-device',None),
+                                      (session,'/private/path',None)):
+            with self.subTest(reason=reason,expected=expected):
+                self.private(journal,f'[owner]\nsession={owner}\ngeneration=1\nreason={reason}\n')
+                self.assertEqual(outcome(),expected)
+        self.private(journal,f'session={session}\ngeneration=1\nreason=probe-gbm-device\nreason=probe-egl-config\n')
+        self.assertIsNone(outcome())
+        self.private(journal,f'session={session}\ngeneration=2\nreason=probe-gbm-device\n')
+        self.assertIsNone(outcome())
+
+    def begin_beta(self):
         self.epoch = 'beta-' + self.epoch
         self.private(self.consent, self.epoch)
         self.private(self.assets/'browser-log-upload.json', json.dumps(
             dict(endpoint='https://cdn.ls-jl.cn/api/logs', token='test-only'*5,
                  startup_policy='beta-auto-v1')))
+        self.private(self.assets/'browser-app.json', '{"version":"1.0.12"}')
+        self.private(self.assets/'browser-launch-contract.json', json.dumps(dict(runtime_manifest_sha256='a'*64)))
         host, code = self.launch()
-        self.wait(lambda: len(self.rows)==1)
+        self.wait(lambda: (self.work/'launch-input.v1').exists())
+        return host,code
+
+    def test_real_minute(self):
+        host,code=self.begin_beta()
         session = uuid.uuid4().hex
         self.private(self.work/'browser-session', session)
         self.private(self.work/'gpu-profile', 'cpu-fallback')
+        host.send(struct.pack('=Q', time.monotonic_ns()))
+        self.wait(lambda: len(self.rows)>=1)
         self.private(self.work/'chromium.log',
-                     'Pen GPU unavailable: reason=heap-unmeasured-board\n'
-                     'private marker https://example.invalid/page\n')
-        host.send(struct.pack('=Q', time.monotonic_ns()))
-        host.send(struct.pack('=Q', time.monotonic_ns()))
-        self.assertEqual(self.proc.wait(timeout=70), 0)
-        self.assertEqual([p['segment'] for _, p, _, _ in self.rows], list(range(6)))
-        self.assertEqual(len({p['event_id'] for _, p, _, _ in self.rows}), 6)
+                     '[1:1:ERROR:alsa_output.cc:301] Failure preparing stream (private pcm https://example.invalid)\n')
+        subprocess.run([self.worker,'--trace',self.work,session],check=True,timeout=5)
+        self.wait(lambda: any(p['report']=='gpu-startup' for _,p,_,_ in self.rows))
+        first=next(p for _,p,_,_ in self.rows if p['report']=='gpu-startup')
+        self.assertLess(first['elapsed_ms'],10000)
+        self.assertIn('timeout',[e['result'] for r in first['gpu_trace'] for e in r['events']])
+        self.assertFalse(first['first_frame'])
+        self.wait(lambda: len(self.rows)==4,seconds=67)
+        self.assertEqual(self.proc.wait(timeout=5),0)
+        host.close()
+        self.assertEqual([p['segment'] for _, p, _, _ in self.rows], list(range(4)))
+        self.assertEqual(len({p['event_id'] for _, p, _, _ in self.rows}), 4)
         for t, p, body, headers in self.rows:
             self.assertEqual(p['feedback_code'], code)
-            if p['segment']:
-                self.assertAlmostEqual(p['elapsed_ms']/1000, (0,5,15,30,60)[p['segment']-1], delta=1.5)
-                self.assertTrue(p['samples'])
-                self.assertTrue(all(isinstance(s['memory_kib'], dict) for s in p['samples']))
+            self.assertEqual((p['app_version'],p['diagnostic_schema'],p['build']),('1.0.12',2,'a'*16))
+            self.assertIn('observed_board',p)
             self.assertEqual(headers['Content-Type'], 'application/gzip')
             for field in [b'Cookie', b'test-only', b'https://', b'touch_x', b'serial_number',session.encode()]:
                 self.assertNotIn(field, body)
         summary = self.rows[0][1]
         self.assertGreater(summary['page_size'],0)
         self.assertIn('libc',summary)
-        self.assertTrue(any(s.get('outcome',{}).get('gpu_failure')=='heap-unmeasured-board'
-                            for _,p,_,_ in self.rows for s in p.get('samples',[])))
+        audio=self.rows[2][1]['audio']
+        self.assertIn('playback-prepare-failed',audio['observed'])
+        self.assertFalse(audio['microphone_tested'])
+        self.assertEqual(set(self.rows[3][1]['input']),
+                         {'seat_ready','disconnect','raw_down','weston_down','weston_cancel','first_blocked_down'})
         self.assertFalse(list(self.diag.glob('launch-????????????????????????????????')))
         self.assertFalse((self.work/'launch-input.v1').exists())
+
+    def test_beta_priority_and_missing_startup_segment_status(self):
+        host,code=self.begin_beta()
+        self.response=(429,b'{}',{'Retry-After':'90'})
+        host.send(struct.pack('=Q',time.monotonic_ns()))
+        self.wait(lambda: len(self.rows)==1)
+        # A busy/broken storage transaction for seq 1 must not make it count as
+        # queued when independently persisted audio and touch segments succeed.
+        path=self.diag/('launch-'+code)
+        with sqlite3.connect(path) as db:
+            db.execute("create trigger fail_gpu before insert on segments when new.seq=1 "
+                       "begin select raise(abort,'injected storage failure'); end")
+        host.close()
+        self.assertEqual(self.proc.wait(5),0)
+
+        status=(self.diag/'launch-status').read_text().split(':')
+        self.assertEqual(status[1:],['4','3','0','storage'])
+        with sqlite3.connect(path) as db:
+            self.assertEqual([r[0] for r in db.execute('select seq from segments order by seq')],[0,2,3])
+            db.execute("drop trigger fail_gpu")
+            db.execute("update segments set retry=0")
+            db.execute('insert into segments values(1,?,?,strftime("%s","now"),0,0)',
+                       (self.epoch,'{"report":"gpu-startup","event_id":"old-gpu"}'))
+        rate=self.diag/'launch-rate.sqlite'
+        # Retry gating remains tested separately. A fresh host opens the same
+        # spool (including the low-priority rows) and prefers the GPU packet.
+        rate.unlink(missing_ok=True)
+        self.response=(201,b'{"ok":true}',{})
+        self.rows.clear()
+        next_host,_=self.launch()
+        self.wait(lambda: len(self.rows)>=1)
+        self.assertEqual(self.rows[0][1]['event_id'],'old-gpu')
+        next_host.close()
+        self.assertEqual(self.proc.wait(5),0)
+
+    def test_audio_hardware_inventory_never_copies_names_or_pcm_owner(self):
+        proc=self.work/'asound'
+        status=proc/'card1/pcm0c/sub0/status'
+        status.parent.mkdir(parents=True)
+        (proc/'pcm').write_text("01-00: secret device PDM : private label : capture 1\n"
+                                "00-00: private playback I2S : playback 2\n")
+        status.write_text("state: RUNNING\nowner_pid: 123456789\n")
+        raw=subprocess.check_output([self.worker,'--audio',proc,self.work/'no-dev'],text=True,timeout=5)
+        audio=json.loads(raw)
+        self.assertNotIn('private',raw)
+        self.assertNotIn('123456789',raw)
+        pdm=audio['alsa_cards'][0]
+        self.assertEqual(pdm['interface'],'pdm')
+        self.assertEqual(pdm['capture'],dict(substreams=1,node=False,system_sub0_state='RUNNING'))
+        self.assertFalse(audio['microphone_tested'])
 
     def test_guest_and_unknown_consent(self):
         self.consent.unlink()

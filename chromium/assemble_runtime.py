@@ -354,6 +354,7 @@ helper_sources += ['chromium/system_heap_inputs.py','chromium/runtime/pen-system
 if heap_inputs:helper_sources += list(heap_inputs['descriptor']['sources'])
 if not cpu_clean:
     helper_sources += ['chromium/gpu/mali-gbm-compat.c','chromium/runtime/pen-gpu-probe.c',
+        'chromium/shared/pen-gpu-diagnostics.h','chromium/shared/pen-launch-input.h',
         'scripts/verify_mali_runtime.mjs','licenses/mali/source.json']
     if engine == 'pen_browser':
         helper_sources += [*owner_sources, 'chromium/gpu_owner_inputs.py', 'chromium/embedder/pen_exit.h']
@@ -362,6 +363,7 @@ if args.gbm_allocation_trace:
 if engine == 'pen_browser':
     helper_sources += ['jsapi/tools/browser-spawn.c','jsapi/src/jsapi_browser/BrowserSessionPolicy.h',
         'chromium/runtime/pen-launch-diag.cc','chromium/shared/pen-launch-input.h',
+        'chromium/shared/pen-gpu-diagnostics.h',
         'chromium/shared/pen-launch-budget.h','chromium/shared/pen-renderer-state.h',
         'chromium/shared/pen-drm-device.h',
         'chromium/runtime/pen-supervisor.cc','chromium/runtime/pen-capture-discovery.h',

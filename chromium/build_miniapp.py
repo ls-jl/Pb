@@ -81,7 +81,7 @@ upload_group.add_argument('--log-upload-token-file', type=Path,
 upload_group.add_argument('--without-log-upload', action='store_true',
                     help='Explicitly build an offline package without diagnostic upload')
 parser.add_argument('--beta-auto-upload', action='store_true',
-                    help='Invited beta only: start bounded diagnostics on app open without a consent prompt; requires upload credentials')
+                    help='Invited beta only: collect diagnostics on browser launch without a consent prompt; requires upload credentials')
 args = parser.parse_args()
 for value in vars(args).values():
     if isinstance(value, Path):

@@ -35,6 +35,20 @@ int main(int argc,char** argv) {
   assert(argc==2 || argc==3);
   const std::string path=argv[1],session(32,'a');
   int directory=open(path.c_str(),O_RDONLY|O_DIRECTORY|O_CLOEXEC);assert(directory>=0);
+  if(argc==3 && !std::strcmp(argv[2],"boot-evidence")){
+    auto block=[](int,struct stat* st){st->st_mode=S_IFBLK;return 0;};
+    auto file=[](int,struct stat* st){st->st_mode=S_IFREG;return 0;};
+    auto statError=[](int,struct stat*){errno=EBADF;return -1;};
+    auto hash=[](int,size_t,int*){return std::string("expected");};
+    auto unreadable=[](int,size_t,int* error){*error=EIO;return std::string();};
+    assert(checkBoot(-1,EACCES,"expected",block,hash).error==EACCES);
+    assert(checkBoot(directory,0,"expected",block,unreadable).stage==PEN_GPU_BOOT_READ);
+    assert(checkBoot(directory,0,"expected",statError,hash).stage==PEN_GPU_BOOT_STAT);
+    assert(checkBoot(directory,0,"expected",file,hash).stage==PEN_GPU_BOOT_TYPE);
+    assert(!std::strcmp(checkBoot(directory,0,"other",block,hash).reason,"stock-boot-mismatch"));
+    assert(!checkBoot(directory,0,"expected",block,hash).reason);
+    close(directory);return 0;
+  }
   if(argc==3 && std::string(argv[2]).rfind("heap-",0)==0) {
     const auto store=[&](const char* name,const char* value) {
       int fd=open((path+"/"+name).c_str(),O_WRONLY|O_CREAT|O_EXCL,0600);assert(fd>=0);

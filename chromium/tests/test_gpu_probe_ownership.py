@@ -20,11 +20,13 @@ class ProbeOwnership(unittest.TestCase):
         legacy = 'test_linear_scanout(struct gbm_device *gbm, int drm_fd)' in text
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            (root / 'probe-function.inc').write_text(typedefs + functions)
+            (root / 'probe-function.inc').write_text(
+                '#include "pen-gpu-diagnostics.h"\n#include <EGL/egl.h>\n' + typedefs + functions)
             program = root / 'probe'
             subprocess.run(['cc', '-std=c11', '-O1', '-g', '-Wall', '-Wextra', '-Werror',
                 '-fsanitize=address,undefined', '-fno-pie', '-no-pie',
                 *(['-DPROBE_LEGACY_API'] if legacy else []), '-I' + str(root),
+                '-I' + str(PROJECT / 'chromium/shared'),
                 '-idirafter', str(SDK / 'usr/include'), '-I' + str(SDK / 'usr/include/libdrm'),
                 str(PROJECT / 'chromium/tests/gpu-probe-ownership-test.c'), '-o', str(program)], check=True, timeout=30)
             cases = ('direct', 'map_fallback') if legacy else (

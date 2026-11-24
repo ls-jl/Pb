@@ -2,6 +2,7 @@
 // Single-threaded native owner of the Chromium/Weston session. No run.sh.
 #include "pen_exit.h"
 #include "../shared/pen-drm-device.h"
+#include "../shared/pen-gpu-diagnostics.h"
 #include "pen_control.h"
 #include "pen_capture_audio_config.h"
 #include "pen-capture-discovery.h"
@@ -48,6 +49,13 @@ volatile sig_atomic_t stopping = 0;
 void stopSignal(int) { stopping = 1; }
 std::string env(const char* key, const char* fallback = "") { const char* value = getenv(key); return value ? value : fallback; }
 void fail(const char* message) { std::fprintf(stderr, "Pen supervisor: %s\n", message); }
+struct GpuStartupTrace {
+  pen_gpu_trace value{};
+  ~GpuStartupTrace(){pen_gpu_trace_close(&value);}
+  void Event(unsigned stage,unsigned status=PEN_GPU_OK,unsigned type=0,int code=0) {
+    pen_gpu_trace_event(&value,stage,status,type,code);
+  }
+};
 bool maliExperimentSessionAllowed(bool marked, bool diagnostics, bool capture, bool input,
     int timeout, bool gpuDisabled, bool override, const std::string& preset, const std::string& work) {
   if (!marked) return preset != "driver-default";
@@ -974,6 +982,8 @@ int main(int argc, char** argv) {
     // sockets across launches/restarts. Use one short, exclusive IPC namespace
     // per generation, also avoiding AF_UNIX's 108-byte pathname limit.
     std::string ipc = "/run/pen-browser-" + session + "-" + std::to_string(++epoch);
+    GpuStartupTrace gpuTrace;
+    pen_gpu_trace_open(&gpuTrace.value,var.c_str(),session.c_str(),epoch,PEN_GPU_SUPERVISOR);
 #ifdef PEN_SUPERVISOR_HOST_TEST
     ipc = root + "/ipc-" + std::to_string(epoch);
 #endif
@@ -1002,6 +1012,14 @@ int main(int argc, char** argv) {
       if (!pen::WriteSessionFile(var, "gpu-mode", storedGpuMode)) result = 2;
     }
     if (epoch == 1 && !gpuStartupOverride.empty()) gpuMode = gpuStartupOverride;
+    gpuTrace.value.record.requested=gpuMode=="auto"?PEN_GPU_MODE_AUTO:
+        gpuMode=="required"?PEN_GPU_MODE_REQUIRED:gpuMode=="off"?PEN_GPU_MODE_OFF:PEN_GPU_MODE_UNKNOWN;
+    // Connector category only. Do not publish the device path or connector name.
+    const auto connector=env("CHROMIUM_DRM_CONNECTOR");
+    gpuTrace.value.record.connector=connector.rfind("DSI",0)==0?1:connector.rfind("eDP",0)==0?2:
+      connector.rfind("LVDS",0)==0?3:connector.rfind("DPI",0)==0?4:connector.empty()?0:5;
+    gpuTrace.Event(PEN_GPU_CONFIG,result?PEN_GPU_FAILED:PEN_GPU_OK);
+    if(!cpuOnly && gpuMode!="off" && !gpuPageCompatible)gpuTrace.Event(PEN_GPU_PAGE_LAYOUT,PEN_GPU_FAILED);
     std::fprintf(stderr, "Pen GPU preference: source=%s requested=%s startup_override=%s\n",
         storedGpuMode.empty() ? "launch-default" : "chromium-db",
         gpuMode.c_str(), epoch == 1 && !gpuStartupOverride.empty() ? gpuStartupOverride.c_str() : "none");
@@ -1050,9 +1068,13 @@ int main(int argc, char** argv) {
           !ready && Clock::now() >= deadline;
       if (gpuProbeTimedOut) fail(nativeGpuOwner ? "GPU probe timed out; requesting native owned cleanup" :
           "GPU probe timed out; cancelling the owned unready group");
+      if(gpuProbeTimedOut)gpuTrace.Event(PEN_GPU_PROBE_RESULT,PEN_GPU_TIMEOUT);
       if (stopping || !ready || gpu.exited() || (profile != "gpu" && profile != "cpu-fallback" && profile != "cpu-unavailable")) result = 91;
       if (gpuMode == "required" && profile != "gpu") result = 91;
     }
+    gpuTrace.value.record.result=profile=="gpu"?PEN_GPU_ACTIVE:profile=="cpu-off"?PEN_GPU_OFF:
+        profile=="cpu-unavailable"?PEN_GPU_UNAVAILABLE:profile=="cpu-fallback"?PEN_GPU_FALLBACK:PEN_GPU_PENDING;
+    gpuTrace.Event(PEN_GPU_PROFILE,result?PEN_GPU_FAILED:PEN_GPU_OK);
     if (!result && !pen::WriteSessionFile(var, "gpu-profile", profile)) result = 93;
     if (!result && !directMpp && profile == "gpu" && mppMode != "off") {
       int config = open((root + "/decoder.conf").c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
@@ -1089,6 +1111,7 @@ int main(int argc, char** argv) {
         std::this_thread::sleep_for(std::chrono::milliseconds(25));
       }
       if (!socketReady(ipc + "/pen-chromium")) result = 93;
+      gpuTrace.Event(PEN_GPU_WESTON,result?PEN_GPU_FAILED:PEN_GPU_OK);
     }
     if (!result && !stopping) {
       std::vector<std::string> args = {"--pen-runtime", "--no-sandbox", "--ozone-platform=wayland",
@@ -1173,18 +1196,23 @@ int main(int argc, char** argv) {
       }
       const auto firstFrameDeadline = Clock::now() + std::chrono::seconds(10);
       while (!result && !stopping && !browser.exited()) {
-        if (!presented) presented = readPrivate(var, "browser-ready") == session;
+        if (!presented && readPrivate(var, "browser-ready") == session) {
+          presented = true;gpuTrace.Event(PEN_GPU_FIRST_FRAME);
+        }
         if (compositor.exited() || (gpu.pid > 1 && gpu.exited())) { result = 93; break; }
 #ifdef PEN_BROWSER_PM_DIAGNOSTIC
         if(browserPmDiagnostic && presented && accelerated && !pmChild.Poll(gpu,common)) {result=93;break;}
 #endif
         if (stopRequested()) break;
         if (accelerated && !presented && Clock::now() >= firstFrameDeadline) {
+          gpuTrace.Event(PEN_GPU_FIRST_FRAME,PEN_GPU_TIMEOUT);
           fail("GPU first presentation timed out"); result = 91; break;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(25));
       }
-      if (!presented) presented = readPrivate(var, "browser-ready") == session;
+      if (!presented && readPrivate(var, "browser-ready") == session) {
+        presented = true;gpuTrace.Event(PEN_GPU_FIRST_FRAME);
+      }
       everReady |= presented;
       if (!result && browser.code >= 0) result = browser.code;
     }
@@ -1210,7 +1238,8 @@ int main(int argc, char** argv) {
       close(decoder); decoder = -1;
     }
     bool gpuGone = true;
-    if (gpuControl >= 0) {
+    const bool hadGpuOwner=gpuControl>=0;
+    if (hadGpuOwner) {
       if (nativeGpuOwner) {
         gpuGone = finishGpuOwner(gpu, gpuControl, var, session, epoch, browserGone && compositorGone && pmReturned);
       } else if (gpuProbeTimedOut || (stopping && profile.empty())) {
@@ -1232,6 +1261,7 @@ int main(int argc, char** argv) {
       if (!gpuGone) result = 93;
     }
     if (!browserGone || !compositorGone) result = 93;
+    if(hadGpuOwner)gpuTrace.Event(PEN_GPU_OWNER_CLEANUP,gpuGone?PEN_GPU_OK:PEN_GPU_RETAINED);
     const bool ipcCleared = browserGone && compositorGone && clearIpcDirectory(ipc, ipcFd);
     if (!ipcCleared) { fail("Session IPC cleanup failed; retaining unrecognized or busy entries"); result = 93; }
     close(ipcFd);
@@ -1263,12 +1293,15 @@ int main(int argc, char** argv) {
       }
     }
     if (retryStartup) {
+      gpuTrace.Event(PEN_GPU_RETRY_CPU,PEN_GPU_OK,PEN_GPU_EXIT,result);
       std::fprintf(stderr, "Pen native supervisor: GPU startup failed code=%d; retrying CPU once\n", result);
       forceCpu = true;
     } else if (resume) {
       restoreTabs = result == 73;
       if (result == 73) forceCpu = false;
     }
+    gpuTrace.Event(PEN_GPU_GENERATION_END,stopping?PEN_GPU_CANCELLED:
+        (presented && result==0)?PEN_GPU_OK:PEN_GPU_FAILED,PEN_GPU_EXIT,result);
   } while (resume || retryStartup);
   const std::string reason = result == 74 || (result == 0 && everReady) ? "user_shutdown" : result == 72 ? "rotation_change" :
       result == 143 ? "host_stop" : result == 124 ? "diagnostic_timeout" :
