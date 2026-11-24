@@ -47,6 +47,7 @@ class NativeKeyboard final : public ui::InputMethodObserver,
                       base::RepeatingCallback<void(std::u16string)> confirm);
   void ClearEditor();
   bool IsLocalOpen() const;
+  bool IsSystemOpen() const { return !system_id_.empty(); }
   bool IsAddressEditing() const { return !id_.empty() && address_target_; }
   void SetLocalUi(bool dark, base::RepeatingClosure changed);
   void SetLocalChinesePreference(int layout, base::RepeatingCallback<void(int)> remember);

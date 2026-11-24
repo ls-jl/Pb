@@ -16,7 +16,7 @@ inline bool CanCreateLogicalTab(int64_t next_id, size_t reserved = 0) {
 }
 enum class Panel { kNone, kTabs, kMenu, kSettings, kAppearance, kWeb, kStartup,
   kPrivacy, kAbout, kLanguage, kProfiles, kManageProfile, kHistory, kBookmarks,
-  kRotation, kConfirm, kEdit, kChoice, kExtensions, kManageExtension, kUpdate, kPermissions, kDiagnostics };
+  kRotation, kConfirm, kEdit, kChoice, kExtensions, kManageExtension, kUpdate, kPermissions, kDiagnostics, kAudioOutput };
 enum class MenuAction { kBookmark, kHistory, kBookmarks, kProfiles, kPrivacy, kSettings, kRotation, kExtensions };
 struct MenuItem { const char* label; MenuAction action; };
 inline constexpr std::array<MenuItem,8> kMenuItems = {{{"bookmark_toggle",MenuAction::kBookmark},

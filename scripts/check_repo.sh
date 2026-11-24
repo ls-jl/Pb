@@ -84,6 +84,7 @@ python3 chromium/tests/test_generated_code_cache_policy.py
 python3 chromium/tests/test_code_cache_fixture.py
 python3 chromium/tests/test_memory_trace.py
 python3 chromium/tests/test_keep_screen.py
+python3 chromium/tests/test_pen_audio_routes.py
 python3 chromium/tests/test_production_embedder.py
 python3 chromium/tests/test_invisible_ime_scroll.py
 python3 chromium/tests/test_pen_pinyin_engine.py --sanitizers

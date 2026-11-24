@@ -41,6 +41,7 @@ namespace views { class View; class WebView; class Textfield; class Widget; clas
 class ImageButton; class MdTextButton; class ProgressBar; class ScrollView; class Button; class Label; }
 namespace gfx { class Size; }
 namespace pen {
+class AudioRoutes;
 struct CaptureRequestKey;
 class NativeKeyboard;
 class ExtensionSurface;
@@ -157,6 +158,7 @@ class Window final : public content::WebContentsDelegate,
   void UpdateCaptureIndicator(unsigned, bool);
   void OpenPermissions();
   void UpdatePermissionStatus();
+  void AudioRoutesChanged(bool refresh_panel);
   const char* PermissionState(content::RenderFrameHost*, unsigned, const char*) const;
   bool CaptureWebPoint(gfx::Point) const;
   void RestoreTab(bool load = true);
@@ -284,6 +286,11 @@ class Window final : public content::WebContentsDelegate,
   std::unique_ptr<content::WebContents> contents_;
   std::unique_ptr<content::PenMemoryActivityObserver> memory_activity_;
   std::unique_ptr<NativeKeyboard> keyboard_;
+  std::unique_ptr<AudioRoutes> audio_routes_;
+  raw_ptr<views::View> audio_notice_ = nullptr;
+  uint64_t audio_notice_loss_ = 0;
+  bool audio_notice_can_restore_ = false;
+  bool audio_notice_output_error_ = false;
   std::unique_ptr<ExtensionSurface> extension_surface_;
   std::unique_ptr<ExtensionPermissionPrompt> extension_permission_prompt_;
   std::unique_ptr<UpdateController> update_controller_;

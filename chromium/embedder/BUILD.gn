@@ -3,6 +3,11 @@
 # found in the LICENSE file.
 import("//tools/grit/repack.gni")
 import("//build/config/clang/clang.gni")
+import("//build/config/linux/pkg_config.gni")
+
+pkg_config("pen_gio") {
+  packages = [ "gio-2.0" ]
+}
 
 declare_args() {
   pen_browser_version = "150.0.7871.256"
@@ -57,6 +62,12 @@ executable("pen_browser") {
     "pen_capture_device_state.cc",
     "pen_capture_leases.h",
     "pen_capture_audio_config.h",
+    "pen_audio_route_state.cc",
+    "pen_audio_route_state.h",
+    "pen_audio_routes.cc",
+    "pen_audio_routes.h",
+    "pen_bluetooth_devices.cc",
+    "pen_bluetooth_devices.h",
     "pen-capture-host.h",
     "pen-host-scene-wire.h",
     "pen_capture_prompt.cc",
@@ -138,7 +149,7 @@ executable("pen_browser") {
     "pen_diagnostics.h",
   ]
   defines = [ "PEN_BROWSER_VERSION=\"$pen_browser_version\"", "PEN_CHROMIUM_SQLITE" ]
-  configs += [ "//build/config/linux:glib" ]
+  configs += [ "//build/config/linux:glib", ":pen_gio" ]
   deps = [
     "input_method:pen_pinyin",
     ":pak",
@@ -176,6 +187,7 @@ executable("pen_browser") {
     "//content/public/utility",
     "//net",
     "//services/network/public/cpp",
+    "//services/audio/public/mojom",
     "//services/data_decoder/public/cpp",
     "//third_party/zlib/google:zip",
     "//third_party/zlib/google:compression_utils",

@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 #include "pen_browser/pen_window.h"
+#include "pen_browser/pen_audio_routes.h"
 #include "pen_browser/pen_web_dialog.h"
 #include "pen_browser/pen_capture_prompt.h"
 #include "pen_browser/pen_capture_permissions.h"
@@ -78,6 +79,7 @@ const char* PanelName(Panel panel) {
     case Panel::kExtensions:case Panel::kManageExtension:return "extensions";
     case Panel::kUpdate:return "update";
     case Panel::kDiagnostics:return "diagnostics";
+    case Panel::kAudioOutput:return "audio_output";
     case Panel::kPermissions:return "site_permissions";
     case Panel::kConfirm:return "confirm";default:return "menu";
   }
@@ -509,7 +511,40 @@ void Window::RebuildPanel(int scroll_offset) {
     }
     case Panel::kSettings:
       navigate("appearance",Panel::kAppearance);navigate("web",Panel::kWeb);navigate("startup",Panel::kStartup);
+      if (audio_routes_) navigate("audio_output", Panel::kAudioOutput);
       navigate("privacy",Panel::kPrivacy);navigate("language",Panel::kLanguage);navigate("about",Panel::kAbout);break;
+    case Panel::kAudioOutput: {
+      if (!audio_routes_) break;
+      const auto& audio = audio_routes_->state();
+      auto output = Text(audio.unavailable() ? "audio_not_ready" :
+                         !audio.ready() ? "audio_switching" :
+                         audio.target().empty() ? "audio_speaker" : "audio_bluetooth");
+      if (audio.muted()) output += u" · " + Text("audio_muted");
+      info("audio_output", std::move(output));
+      row(Text("audio_follow"), base::BindRepeating(&AudioRoutes::Follow,
+                                                   base::Unretained(audio_routes_.get())));
+      row(Text("audio_speaker"), base::BindRepeating(&AudioRoutes::Select,
+           base::Unretained(audio_routes_.get()), std::string()));
+      for (const auto& device : audio_routes_->outputs()) {
+        auto name = base::UTF8ToUTF16(device.label);
+        for (auto& ch : name) {
+          if (ch < 32 || (ch >= 0x7f && ch <= 0x9f) ||
+              (ch >= 0x202a && ch <= 0x202e) || (ch >= 0x2066 && ch <= 0x2069))
+            ch = u' ';
+        }
+        auto label = name.empty() ? Text("audio_bluetooth") : std::move(name);
+        if (audio.ready() && device.address == audio.target()) label = u"✓ " + label;
+        row(std::move(label), base::BindRepeating(&AudioRoutes::Select,
+            base::Unretained(audio_routes_.get()), device.address));
+      }
+      row(Text(audio.muted() ? "audio_restore" : "audio_mute"),
+          base::BindRepeating(&AudioRoutes::MuteOrRestore,
+                              base::Unretained(audio_routes_.get())),
+          false, audio.ready() || !audio.muted());
+      if (!audio.ready()) row(Text("audio_retry"), base::BindRepeating(
+          &AudioRoutes::Retry, base::Unretained(audio_routes_.get())));
+      break;
+    }
     case Panel::kAppearance:
       choice("ui_theme",true);toggle("toolbar_auto_hide",true);toggle("toolbar_gesture_in_immersive",true);
       toggle("keyboard_landscape_in_portrait",true);
@@ -971,6 +1006,14 @@ void Window::OnKeyEvent(ui::KeyEvent* event) {
   }
   if(capture_prompt_->GetVisible()){capture_prompt_->HandleKey(event);return;}
   if(dialogs_->GetVisible()){dialogs_->HandleKey(event);return;}
+  if (audio_notice_->GetVisible()) {
+    if (event->key_code() == ui::VKEY_ESCAPE || event->key_code() == ui::VKEY_BROWSER_BACK) {
+      event->StopPropagation();
+      if (event->type() == ui::EventType::kKeyPressed)
+        audio_routes_->Answer(audio_notice_loss_, AudioRoutes::NoticeAction::kDismiss);
+    }
+    return;
+  }
   if(event->key_code()!=ui::VKEY_F9)return;
   event->StopPropagation();
   if(exiting_ || pending_restart_) return;
@@ -982,6 +1025,58 @@ void Window::OnKeyEvent(ui::KeyEvent* event) {
   toolbar_->SetVisible(!toolbar_->GetVisible());
   root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
   LOG(WARNING)<<"Pen toolbar gesture visible="<<toolbar_->GetVisible()<<" fullscreen="<<fullscreen_;
+}
+
+void Window::AudioRoutesChanged(bool refresh_panel) {
+  if (closing_ || exiting_ || !audio_routes_) return;
+  if (refresh_panel && panel_ == Panel::kAudioOutput) RebuildPanel();
+  const auto& route = audio_routes_->state();
+  const bool show = route.notice() && audio_routes_->host_accepts_input() &&
+      widget_->IsVisible() && widget_->IsActive() && !pending_restart_ &&
+      !capture_prompt_->GetVisible() && !dialogs_->GetVisible() &&
+      root_->width() >= 200 && root_->height() >= 180 &&
+      !(keyboard_ && (keyboard_->IsLocalOpen() || keyboard_->IsSystemOpen()));
+  if (!show) {
+    if (audio_notice_->GetVisible()) audio_notice_->SetVisible(false);
+    return;
+  }
+  const bool speaker_ready = route.ready() && route.target().empty();
+  const bool speaker_failed = route.unavailable() && route.target().empty();
+  if (audio_notice_->GetVisible() && audio_notice_loss_ == route.loss() &&
+      audio_notice_can_restore_ == speaker_ready &&
+      audio_notice_output_error_ == speaker_failed) return;
+  audio_notice_loss_ = route.loss();
+  audio_notice_can_restore_ = speaker_ready;
+  audio_notice_output_error_ = speaker_failed;
+  audio_notice_->RemoveAllChildViews();
+  auto* center = audio_notice_->SetLayoutManager(std::make_unique<views::BoxLayout>(
+      views::BoxLayout::Orientation::kVertical));
+  center->set_main_axis_alignment(views::BoxLayout::MainAxisAlignment::kCenter);
+  center->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kCenter);
+  auto* card = audio_notice_->AddChildView(std::make_unique<views::View>());
+  card->SetPreferredSize(gfx::Size(std::min(420, root_->width() - 24), 170));
+  card->SetBackground(views::CreateRoundedRectBackground(Card(dark_), 8));
+  auto* layout = card->SetLayoutManager(std::make_unique<views::BoxLayout>(
+      views::BoxLayout::Orientation::kVertical, gfx::Insets(12), 10));
+  layout->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kStretch);
+  auto* label = card->AddChildView(std::make_unique<views::Label>(Text("audio_lost")));
+  label->SetEnabledColor(Foreground(dark_));
+  label->SetMultiLine(true);
+  label->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+  layout->SetFlexForView(label, 1);
+  auto action = [this, card](const char* text, AudioRoutes::NoticeAction choice) {
+    return card->AddChildView(std::make_unique<views::MdTextButton>(
+        base::BindRepeating(&AudioRoutes::Answer, base::Unretained(audio_routes_.get()),
+                            audio_notice_loss_, choice), Text(text)));
+  };
+  auto* restore = action(speaker_ready ? "audio_restore_speaker" :
+                         speaker_failed ? "audio_speaker_unavailable" : "audio_switching",
+                         AudioRoutes::NoticeAction::kRestoreSpeaker);
+  restore->SetEnabled(speaker_ready);
+  auto* keep = action("audio_keep", AudioRoutes::NoticeAction::kKeepMuted);
+  audio_notice_->SetVisible(true);
+  widget_->LayoutRootViewIfNecessary();
+  keep->RequestFocus();
 }
 void Window::OnTouchEvent(ui::TouchEvent* event) {
   if (keyboard_ && keyboard_->IsLocalOpen()) return;
@@ -1057,7 +1152,7 @@ void Window::OnInputEventAck(const content::RenderWidgetHost&,
 void Window::OnGestureEvent(ui::GestureEvent* event) {
   if (keyboard_ && keyboard_->IsLocalOpen()) return;
   if(closing_ || exiting_ || pending_restart_) return;
-  if(dialogs_->GetVisible()||capture_prompt_->GetVisible())return;
+  if(dialogs_->GetVisible()||capture_prompt_->GetVisible()||audio_notice_->GetVisible())return;
   if(fullscreen_ || panel_!=Panel::kNone || !PreferenceEnabled(state_.global,"toolbar_auto_hide")) return;
   if(event->type()==ui::EventType::kGestureScrollBegin) { scroll_distance_=0;scroll_started_=base::TimeTicks::Now(); }
   if(event->type()==ui::EventType::kGestureScrollUpdate) scroll_distance_+=event->details().scroll_y();

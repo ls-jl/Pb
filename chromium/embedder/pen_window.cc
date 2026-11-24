@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 #include "pen_browser/pen_window.h"
+#include "pen_browser/pen_audio_routes.h"
 #include <limits>
 #include <cmath>
 #include "pen_browser/pen_extensions_browser_client.h"
@@ -83,7 +84,8 @@ class ChromeLayout final : public views::LayoutManager {
   ChromeLayout(views::View* toolbar, views::Textfield* address, PermissionStatusButton* permission,
       const std::array<raw_ptr<views::View>, 5>& buttons, views::WebView* web,
       views::ProgressBar* progress, views::Button* dismiss, views::ScrollView* tabs,
-      views::View* header, views::View* dialog, views::View* capture, views::View* indicator, views::View* recovery, const Panel* panel);
+      views::View* header, views::View* dialog, views::View* capture, views::View* indicator, views::View* recovery,
+      views::View* audio_notice, const Panel* panel);
   ~ChromeLayout() override;
   void Layout(views::View* host) override {
     auto geometry = Geometry(host->width(), host->height(), toolbar_->GetVisible());
@@ -107,6 +109,7 @@ class ChromeLayout final : public views::LayoutManager {
     tabs_->SetBounds(bounds.x, bounds.y + header_height, bounds.width, bounds.height - header_height);
     dialog_->SetBounds(0,0,host->width(),host->height());
     capture_->SetBounds(0,0,host->width(),host->height());
+    audio_notice_->SetBounds(0, 0, host->width(), host->height());
     int badge_width = std::max(0, std::min(280, host->width() - 16));
     indicator_->SetBounds(host->width() - badge_width - 8,
         std::max(geometry.toolbar_height + 8, host->height() - 68), badge_width, 36);
@@ -125,6 +128,7 @@ class ChromeLayout final : public views::LayoutManager {
   raw_ptr<views::View> header_;
   raw_ptr<views::View> dialog_;
   raw_ptr<views::View> capture_;
+  raw_ptr<views::View> audio_notice_;
   raw_ptr<views::View> indicator_;
   raw_ptr<views::View> recovery_;
   raw_ptr<const Panel> panel_;
@@ -132,9 +136,11 @@ class ChromeLayout final : public views::LayoutManager {
 ChromeLayout::ChromeLayout(views::View* toolbar, views::Textfield* address, PermissionStatusButton* permission,
     const std::array<raw_ptr<views::View>, 5>& buttons, views::WebView* web,
     views::ProgressBar* progress, views::Button* dismiss, views::ScrollView* tabs,
-    views::View* header, views::View* dialog, views::View* capture, views::View* indicator, views::View* recovery, const Panel* panel)
+    views::View* header, views::View* dialog, views::View* capture, views::View* indicator, views::View* recovery,
+    views::View* audio_notice, const Panel* panel)
     : toolbar_(toolbar), address_(address), permission_(permission), buttons_(buttons), web_(web),
-      progress_(progress), dismiss_(dismiss), tabs_(tabs), header_(header), dialog_(dialog), capture_(capture), indicator_(indicator), recovery_(recovery), panel_(panel) {}
+      progress_(progress), dismiss_(dismiss), tabs_(tabs), header_(header), dialog_(dialog), capture_(capture),
+      audio_notice_(audio_notice), indicator_(indicator), recovery_(recovery), panel_(panel) {}
 ChromeLayout::~ChromeLayout() = default;
 void Icon(views::ImageButton* button, const gfx::VectorIcon& icon, SkColor color) {
   button->SetImageModel(views::Button::STATE_NORMAL, ui::ImageModel::FromVectorIcon(icon, color, 20));
@@ -298,10 +304,18 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
   capture_indicator_->layer()->SetFillsBoundsOpaquely(false);
   capture_indicator_->SetBackground(views::CreateRoundedRectBackground(SkColorSetRGB(252,232,230), 8));
   capture_indicator_->SetVisible(false);
+  audio_notice_ = root->AddChildView(std::make_unique<DismissButton>(base::BindRepeating(
+      [](base::WeakPtr<Window> window) {
+        if (window && window->audio_routes_)
+          window->audio_routes_->Answer(window->audio_notice_loss_,
+                                        AudioRoutes::NoticeAction::kDismiss);
+      }, weak_factory_.GetWeakPtr())));
+  audio_notice_->SetVisible(false);
+  audio_notice_->SetBackground(views::CreateSolidBackground(SkColorSetARGB(120, 0, 0, 0)));
   dialogs_=root->AddChildView(std::make_unique<WebDialogView>(this));
   capture_prompt_=root->AddChildView(std::make_unique<CapturePrompt>(this));
   root->SetLayoutManager(std::make_unique<ChromeLayout>(toolbar, address_, permission_button_,
-      std::array<raw_ptr<views::View>,5>{back_, forward_, tabs_button_, action_, more_}, web_view_, progress_, dismiss_, tabs_scroll_, panel_header_, dialogs_, capture_prompt_, capture_indicator_, recovery_host_, &panel_));
+      std::array<raw_ptr<views::View>,5>{back_, forward_, tabs_button_, action_, more_}, web_view_, progress_, dismiss_, tabs_scroll_, panel_header_, dialogs_, capture_prompt_, capture_indicator_, recovery_host_, audio_notice_, &panel_));
   delegate_ = std::make_unique<views::WidgetDelegate>();
   delegate_->SetContentsView(std::move(root));
   widget_ = std::make_unique<views::Widget>();
@@ -316,6 +330,13 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
   widget_->AddObserver(this);
   widget_->Show();
   widget_->GetNativeWindow()->AddPreTargetHandler(this);
+  const auto& command = *base::CommandLine::ForCurrentProcess();
+  if (command.HasSwitch("pen-runtime") &&
+      command.GetSwitchValueASCII("alsa-output-device") == "default" &&
+      command.GetSwitchValueASCII("pen-audio-library") == "firmware") {
+    audio_routes_ = std::make_unique<AudioRoutes>(Workdir(),
+        base::BindRepeating(&Window::AudioRoutesChanged, weak_factory_.GetWeakPtr()));
+  }
   auto& permissions = static_cast<BrowserContext*>(context_.get())->capture_permissions();
   capture_sessions_ = std::make_unique<CaptureSessions>(&permissions,
       base::BindRepeating(&Window::UpdateCaptureIndicator, weak_factory_.GetWeakPtr()),
@@ -440,6 +461,7 @@ void Window::CreateContents() {
 }
 Window::~Window() {
   exiting_ = true;
+  audio_routes_.reset();
   CancelToolbarVisibility();
   toolbar_input_.RemoveAllObservations();
   toolbar_widget_lifetime_.RemoveAllObservations();
@@ -581,7 +603,7 @@ void Window::UpdatePermissionStatus() {
 }
 bool Window::CaptureWebPoint(gfx::Point point) const {
   return !closing_ && !exiting_ && !pending_restart_ && panel_ == Panel::kNone &&
-      !recovery_needed_ && web_view_->GetVisible() && !dialogs_->GetVisible() && !capture_prompt_->GetVisible() && web_view_->bounds().Contains(point) &&
+      !recovery_needed_ && web_view_->GetVisible() && !dialogs_->GetVisible() && !capture_prompt_->GetVisible() && !audio_notice_->GetVisible() && web_view_->bounds().Contains(point) &&
       !(capture_indicator_->GetVisible() && capture_indicator_->bounds().Contains(point));
 }
 bool Window::HandleKeyEvent(views::Textfield*, const ui::KeyEvent& event) {
