@@ -3,12 +3,17 @@
 #include "pen_browser/pen_window.h"
 #include "base/functional/bind.h"
 #include "base/logging.h"
+#include "base/strings/utf_string_conversions.h"
 #include "base/task/single_thread_task_runner.h"
-#include "content/public/browser/web_contents.h"
 #include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/navigation_entry.h"
+#include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/page_navigator.h"
+#include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/web_contents.h"
 #include "services/network/public/cpp/shared_url_loader_factory.h"
 #include <algorithm>
+#include "ui/views/controls/textfield/textfield.h"
 
 namespace pen {
 struct TabOpenRequest {
@@ -18,6 +23,119 @@ struct TabOpenRequest {
   content::OpenURLParams params;
   base::OnceCallback<void(content::NavigationHandle&)> callback;
 };
+bool Window::CanStageDeferredPopup(content::RenderFrameHost* opener, const GURL& target) const {
+  return opener && contents_ && content::WebContents::FromRenderFrameHost(opener) == contents_.get() &&
+      (target.is_empty() || target.IsAboutBlank()) && !deferred_popup_ && !live_popup_opener_ &&
+      !closing_ && !exiting_ && !pending_restart_ && !tab_departure_.busy() &&
+      CanCreateLogicalTab(state_.next_tab_id, pending_popups_);
+}
+
+bool Window::ArmDeferredPopup(content::RenderFrameHost* opener, const GURL& target, bool eligible) {
+  deferred_popup_ticket_.reset();
+  if (!eligible || !CanStageDeferredPopup(opener, target)) return false;
+  deferred_popup_ticket_ = opener->GetGlobalId();
+  return true;
+}
+
+Window::DeferredPopupObserver::DeferredPopupObserver(content::WebContents* contents,
+    base::WeakPtr<Window> window, uint64_t sequence)
+    : content::WebContentsObserver(contents), window_(std::move(window)), sequence_(sequence) {}
+
+Window::DeferredPopupObserver::~DeferredPopupObserver() = default;
+
+void Window::DeferredPopupObserver::CloseContents(content::WebContents* source) {
+  if (window_) window_->CloseContents(source);
+}
+
+void Window::DeferredPopupObserver::DidFinishNavigation(content::NavigationHandle* navigation) {
+  if (!navigation->IsInPrimaryMainFrame() || !navigation->HasCommitted() ||
+      navigation->IsErrorPage() || !navigation->GetURL().SchemeIsHTTPOrHTTPS()) return;
+  auto* entry = web_contents()->GetController().GetLastCommittedEntry();
+  if (!entry) return;
+  // Adopting detaches this observer and can reparent the new renderer widget.
+  base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE,
+      base::BindOnce(&Window::PresentDeferredPopup, window_, sequence_,
+                     entry->GetUniqueID(), navigation->ShouldUpdateHistory()));
+}
+
+content::WebContents* Window::AddNewContents(content::WebContents* source,
+    std::unique_ptr<content::WebContents> child, const GURL& target,
+    WindowOpenDisposition disposition, const blink::mojom::WindowFeatures&, bool, bool* blocked) {
+  if (blocked) *blocked = true;
+  if (!deferred_popup_creation_ || source != contents_.get() || !child ||
+      child->GetBrowserContext() != context_.get() ||
+      !CanStageDeferredPopup(child->GetOpener(), target) ||
+      *deferred_popup_creation_ != child->GetOpener()->GetGlobalId() ||
+      (disposition != WindowOpenDisposition::NEW_FOREGROUND_TAB &&
+       disposition != WindowOpenDisposition::NEW_BACKGROUND_TAB &&
+       disposition != WindowOpenDisposition::NEW_POPUP &&
+       disposition != WindowOpenDisposition::NEW_WINDOW)) return nullptr;
+  deferred_popup_creation_.reset();
+  deferred_popup_ = std::move(child);
+  deferred_popup_->WasHidden();
+  deferred_popup_->SetAudioMuted(true);
+  deferred_popup_->SetUserAgentOverride(contents_->GetUserAgentOverride(), true);
+  auto sequence = ++deferred_popup_sequence_;
+  deferred_popup_observer_ =
+      std::make_unique<DeferredPopupObserver>(deferred_popup_.get(), weak_factory_.GetWeakPtr(), sequence);
+  deferred_popup_->SetDelegate(deferred_popup_observer_.get());
+  deferred_popup_timeout_.Start(FROM_HERE, base::Seconds(8), this, &Window::CancelDeferredPopup);
+  if (blocked) *blocked = false;
+  return deferred_popup_.get();
+}
+
+void Window::CancelDeferredPopup() {
+  deferred_popup_timeout_.Stop();
+  deferred_popup_ticket_.reset();
+  deferred_popup_creation_.reset();
+  ++deferred_popup_sequence_;
+  if (deferred_popup_) deferred_popup_->SetDelegate(nullptr);
+  deferred_popup_observer_.reset();
+  deferred_popup_.reset();
+}
+
+void Window::PresentDeferredPopup(uint64_t sequence, int entry_id, bool record_visit) {
+  if (!deferred_popup_ || sequence != deferred_popup_sequence_) return;
+  auto* entry = deferred_popup_->GetController().GetLastCommittedEntry();
+  if (!entry || entry->GetUniqueID() != entry_id || entry->GetPageType() != content::PAGE_TYPE_NORMAL ||
+      !entry->GetURL().SchemeIsHTTPOrHTTPS() || closing_ || exiting_ || pending_restart_ ||
+      tab_departure_.busy() || !CanCreateLogicalTab(state_.next_tab_id, pending_popups_)) return;
+  const GURL url = entry->GetURL();
+  auto self = weak_factory_.GetWeakPtr();
+  CaptureTab();
+  StoredTab tab;
+  tab.id = state_.next_tab_id++;
+  tab.url = url.spec();
+  tab.title = base::UTF16ToUTF8(deferred_popup_->GetTitle());
+  tab.active = true;
+  state_.tabs[active_tab_].active = false;
+  state_.tabs.push_back(std::move(tab));
+  active_tab_ = state_.tabs.size() - 1;
+  auto replacement = std::move(deferred_popup_);
+  replacement->SetDelegate(nullptr);
+  deferred_popup_observer_.reset();
+  ClosePanel();
+  if (!self) return;
+  CreateContents(std::move(replacement));
+  if (!self) return;
+  contents_->SetAudioMuted(false);
+  address_->SetText(base::UTF8ToUTF16(url.spec()));
+  if (record_visit && state_.profile.id != 0) QueueVisit(true);
+  Persist("deferred_popup_committed");
+  if (!self) return;
+  UpdateToolbar();
+  if (!self) return;
+  UpdatePermissionStatus();
+  if (!self) return;
+  NotifyExtensionTabsChanged();
+  if (self) contents_->Focus();
+}
+
+void Window::DidStartNavigation(content::NavigationHandle* navigation) {
+  if (navigation->IsInPrimaryMainFrame() && !navigation->IsSameDocument())
+    CancelDeferredPopup();
+}
+
 content::WebContents* Window::OpenURLFromTab(content::WebContents* source,const content::OpenURLParams& params,
     base::OnceCallback<void(content::NavigationHandle&)> callback) {
   if(closing_||exiting_||pending_restart_||tab_departure_.busy()||source!=contents_.get()||!source)return nullptr;
@@ -95,9 +213,26 @@ void Window::BeforeUnloadFired(content::WebContents* source,bool proceed,bool* f
   UpdateToolbar();
 }
 void Window::CloseContents(content::WebContents* source) {
-  if(source!=contents_.get()||closing_||exiting_)return;
+  if(closing_||exiting_)return;
+  if(source && source == deferred_popup_.get()) {
+    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE,base::BindOnce(
+        [](base::WeakPtr<Window> window,uint64_t sequence) {
+          if(window && window->deferred_popup_sequence_ == sequence) window->CancelDeferredPopup();
+        },weak_factory_.GetWeakPtr(),deferred_popup_sequence_));
+    return;
+  }
+  if(source!=contents_.get())return;
   auto serial=tab_departure_.Closed(tab_document_epoch_);
-  if(!serial)return;
+  if(!serial) {
+    if(live_popup_opener_ && !tab_departure_.busy() && !pending_restart_) {
+      base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE,base::BindOnce(
+          [](base::WeakPtr<Window> window,uint64_t epoch,int64_t tab) {
+            if(window && window->live_popup_opener_ && window->tab_document_epoch_ == epoch)
+              window->ApplyTabChange({TabAction::kClose,tab});
+          },weak_factory_.GetWeakPtr(),tab_document_epoch_,state_.tabs[active_tab_].id));
+    }
+    return;
+  }
   // CloseContents is called from RFH unload completion. Do not destroy that
   // WebContents while its renderer-manager callback is still on the stack.
   base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE,base::BindOnce(

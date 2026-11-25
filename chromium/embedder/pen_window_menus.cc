@@ -951,9 +951,13 @@ void Window::ExitFullscreenModeForTab(content::WebContents*) {
   PublishGesturePolicy();
 }
 bool Window::IsFullscreenForTabOrPending(const content::WebContents*) {return fullscreen_;}
-bool Window::IsWebContentsCreationOverridden(content::RenderFrameHost*,content::SiteInstance*,
-    content::mojom::WindowContainerType,const GURL&,const std::string&,const GURL&) {
-  return true;
+bool Window::IsWebContentsCreationOverridden(content::RenderFrameHost* opener,content::SiteInstance*,
+    content::mojom::WindowContainerType,const GURL&,const std::string&,const GURL& target) {
+  const auto ticket = std::exchange(deferred_popup_ticket_, std::nullopt);
+  if (!ticket || !CanStageDeferredPopup(opener, target) || *ticket != opener->GetGlobalId())
+    return true;
+  deferred_popup_creation_ = *ticket;
+  return false;
 }
 content::WebContents* Window::CreateCustomWebContents(content::RenderFrameHost* opener,content::SiteInstance* source,
     bool,const GURL& opener_url,const std::string&,const GURL& target,WindowOpenDisposition disposition,
@@ -987,6 +991,13 @@ void Window::SetToolbarVisible(bool visible) {
   if(closing_ || exiting_ || pending_restart_ || fullscreen_ || toolbar_->GetVisible()==visible || panel_!=Panel::kNone) return;
   toolbar_->SetVisible(visible);root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
 }
+bool Window::CanSwipeBack() const {
+  return contents_ && !closing_ && !exiting_ && !pending_restart_ && !tab_departure_.busy() &&
+      panel_==Panel::kNone && !fullscreen_ && !recovery_needed_ && !contents_->IsCrashed() &&
+      !(keyboard_ && (keyboard_->IsLocalOpen() || keyboard_->IsSystemOpen())) &&
+      !dialogs_->GetVisible() && !capture_prompt_->GetVisible() && !audio_notice_->GetVisible() &&
+      contents_->GetController().CanGoBack();
+}
 void Window::PublishGesturePolicy() {
   const auto workdir=base::CommandLine::ForCurrentProcess()->GetSwitchValuePath("pen-workdir");
   if(workdir.empty())return;
@@ -994,12 +1005,28 @@ void Window::PublishGesturePolicy() {
   bool immersive=fullscreen_ || url.DomainIs("yunys.mihoyo.com") || url.DomainIs("ys.mihoyo.com");
   bool enabled=!(keyboard_ && keyboard_->IsLocalOpen()) &&
       (!immersive || PreferenceEnabled(state_.global,"toolbar_gesture_in_immersive"));
-  io_->PostTask(FROM_HERE,base::BindOnce([](base::FilePath directory,bool enabled) {
-    if(!WriteSessionFile(directory.value(),"toolbar-gesture.enabled",enabled?"1":"0"))
+  const char policy='0'+(enabled ? 1 : 0)+(CanSwipeBack() ? 2 : 0);
+  if(gesture_policy_==policy)return;
+  gesture_policy_=policy;
+  io_->PostTaskAndReplyWithResult(FROM_HERE,base::BindOnce([](base::FilePath directory,char flags) {
+    const bool written=WriteSessionFile(directory.value(),"toolbar-gesture.enabled",std::string(1,flags));
+    if(!written)
       LOG(ERROR)<<"Pen gesture policy publication failed";
-  },workdir,enabled));
+    return written;
+  },workdir,policy),base::BindOnce([](base::WeakPtr<Window> window,char flags,bool written) {
+    if(!written && window && window->gesture_policy_==flags)window->gesture_policy_.reset();
+  },weak_factory_.GetWeakPtr(),policy));
 }
 void Window::OnKeyEvent(ui::KeyEvent* event) {
+  if(event->key_code()==ui::VKEY_F10) {
+    // Reserved Weston command. Never pass it to website shortcuts.
+    event->StopPropagation();
+    if(event->type()==ui::EventType::kKeyPressed && CanSwipeBack()) {
+      CancelToolbarVisibility();
+      contents_->GetController().GoBack();
+    }
+    return;
+  }
   if (keyboard_ && keyboard_->IsLocalOpen()) {
     if (event->key_code() == ui::VKEY_F9) event->StopPropagation();
     return;
@@ -1037,7 +1064,10 @@ void Window::AudioRoutesChanged(bool refresh_panel) {
       root_->width() >= 200 && root_->height() >= 180 &&
       !(keyboard_ && (keyboard_->IsLocalOpen() || keyboard_->IsSystemOpen()));
   if (!show) {
-    if (audio_notice_->GetVisible()) audio_notice_->SetVisible(false);
+    if (audio_notice_->GetVisible()) {
+      audio_notice_->SetVisible(false);
+      PublishGesturePolicy();
+    }
     return;
   }
   const bool speaker_ready = route.ready() && route.target().empty();
@@ -1075,6 +1105,7 @@ void Window::AudioRoutesChanged(bool refresh_panel) {
   restore->SetEnabled(speaker_ready);
   auto* keep = action("audio_keep", AudioRoutes::NoticeAction::kKeepMuted);
   audio_notice_->SetVisible(true);
+  PublishGesturePolicy();
   widget_->LayoutRootViewIfNecessary();
   keep->RequestFocus();
 }

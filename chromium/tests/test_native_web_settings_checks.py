@@ -12,6 +12,8 @@ class WebSettingsEvidenceTest(unittest.TestCase):
                 'trusted_popup':True,'trusted_tabs':3,
                 'fullscreen_before':{'fullscreen':True,'height':265.5},
                 'fullscreen_after':{'fullscreen':False,'height':221.4,'trusted':True},'fullscreen_tabs':4,
+                'deferred_before_commit':4,'deferred_tabs':5,'deferred_after_close':4,
+                'deferred_popup':{'trusted':True,'round_trip':True,'name':'pen-deferred-player-edited'},
                 'browser_before':{'pid':42,'birth':'100'},'browser_after':{'pid':42,'birth':'100'},'live_webcontents':1}
 
     def test_observed_behavior(self):
@@ -31,6 +33,8 @@ class WebSettingsEvidenceTest(unittest.TestCase):
                           ('blocked_tabs',2),('allowed_tabs',1),('popup_target','popup-source'),('initial_tabs',0),
                           ('trusted_popup',False),('trusted_tabs',2),
                           ('fullscreen_after',{'fullscreen':False,'height':265.5,'trusted':True}),
+                          ('deferred_before_commit',5),('deferred_tabs',4),('deferred_after_close',5),
+                          ('deferred_popup',{'trusted':True,'round_trip':False,'name':'pen-deferred-player-edited'}),
                           ('browser_after',{'pid':42,'birth':'101'}),('live_webcontents',2)):
             with self.subTest(key=key):
                 evidence=copy.deepcopy(self.fixture());evidence[key]=value

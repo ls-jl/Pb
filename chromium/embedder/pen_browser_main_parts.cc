@@ -241,6 +241,10 @@ void BrowserMainParts::WillRunMainMessageLoop(std::unique_ptr<base::RunLoop>& lo
         base::BindRepeating(&BrowserMainParts::OnControlReadable,weak_factory_.GetWeakPtr()));
   }
 }
+bool BrowserMainParts::ArmDeferredPopup(content::RenderFrameHost* opener, const GURL& target, bool eligible) {
+  return window_ && window_->ArmDeferredPopup(opener, target, eligible);
+}
+
 void BrowserMainParts::CaptureDeviceClosed(const CaptureRequestKey& request, unsigned mask,
     const url::Origin& origin) {
   if (window_) window_->CaptureDeviceClosed(request, mask, origin);

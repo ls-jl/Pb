@@ -220,14 +220,20 @@ static bool gesture_enabled(struct pen_input *input)
 {
     char *path=NULL;
     const char *directory=getenv("CHROMIUM_VAR_DIR");
-    if(!directory || asprintf(&path,"%s/toolbar-gesture.enabled",directory)<0)return false;
-    int fd=open(path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);free(path);
+    int fd=-1;
+    if(directory && asprintf(&path,"%s/toolbar-gesture.enabled",directory)>=0) {
+        fd=open(path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);
+        free(path);
+    }
     struct stat st;char value=0;
-    bool enabled=fd>=0 && !fstat(fd,&st) && S_ISREG(st.st_mode) && st.st_uid==geteuid()
-        && (st.st_mode&0777)==0600 && st.st_size==1 && read(fd,&value,1)==1 && value=='1';
+    bool valid=fd>=0 && !fstat(fd,&st) && S_ISREG(st.st_mode) && st.st_uid==geteuid()
+        && (st.st_mode&0777)==0600 && st.st_size==1 && read(fd,&value,1)==1 && value>='0' && value<='3';
     if(fd>=0)close(fd);
-    (void)input;
-    return enabled;
+    // Retain the one-byte session policy: bit 0 is the toolbar, bit 1 is Back.
+    int policy=valid ? value-'0' : 0;
+    const struct pen_touch_config *config=&input->decoder.config;
+    pen_gesture_back_policy(input->gesture,config->width<config->height?config->width:config->height,policy&2);
+    return policy&1;
 }
 static void toggle(void *data,const struct timespec *time)
 {
@@ -236,6 +242,20 @@ static void toggle(void *data,const struct timespec *time)
     notify_key(&input->seat,time,KEY_F9,WL_KEYBOARD_KEY_STATE_PRESSED,STATE_UPDATE_AUTOMATIC);
     notify_key(&input->seat,time,KEY_F9,WL_KEYBOARD_KEY_STATE_RELEASED,STATE_UPDATE_AUTOMATIC);
     weston_log("Pen toolbar gesture: accepted/toggled\n");
+}
+static void swipe_back(void *data,double x,double y,const struct timespec *time)
+{
+    struct pen_input *input=data;
+    if(!input->allowed || !input->seat.keyboard_state)return;
+    // No DOWN was delivered, so focus the same surface a normal touch would
+    // have selected, including when this is the first gesture after restore.
+    wl_fixed_t sx,sy;
+    struct weston_view *view=weston_compositor_pick_view(input->seat.compositor,
+        wl_fixed_from_double(x),wl_fixed_from_double(y),&sx,&sy);
+    if(!view)return;
+    weston_seat_set_keyboard_focus(&input->seat,weston_surface_get_main_surface(view->surface));
+    notify_key(&input->seat,time,KEY_F10,WL_KEYBOARD_KEY_STATE_PRESSED,STATE_UPDATE_AUTOMATIC);
+    notify_key(&input->seat,time,KEY_F10,WL_KEYBOARD_KEY_STATE_RELEASED,STATE_UPDATE_AUTOMATIC);
 }
 static void arm_gesture(struct pen_input *input)
 {
@@ -919,6 +939,7 @@ int pen_input_create(struct weston_compositor *c, const struct pen_kms *kms, str
                asprintf(&input->lease_path,"%s/touch-lease",directory)<0)goto fail;
     input->gesture=pen_gesture_create(deliver,toggle,input);
     if(!input->gesture)goto fail;
+    pen_gesture_set_back_handler(input->gesture,swipe_back);
     input->admission=pen_admission_create(feed_gesture,input);
     if(!input->admission)goto fail;
     input->device_path=strdup(path);

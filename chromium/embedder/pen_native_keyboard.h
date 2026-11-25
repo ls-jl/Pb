@@ -16,6 +16,7 @@
 #include "base/threading/sequence_bound.h"
 #include "base/time/time.h"
 #include "base/timer/timer.h"
+#include "content/public/browser/frame_tree_node_id.h"
 #include "content/public/browser/global_routing_id.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "pen_browser/pen_keyboard_mailbox.h"
@@ -69,6 +70,7 @@ class NativeKeyboard final : public ui::InputMethodObserver,
   void Activate(gfx::Point point, base::TimeTicks event_time);
   void CompleteTap();
   void CancelTap();
+  void RetireTapFrame(content::FrameTreeNodeId);
   void TryOpen();
   bool CurrentTarget() const;
   bool ReadText(std::u16string*) const;
@@ -144,6 +146,7 @@ class NativeKeyboard final : public ui::InputMethodObserver,
   gfx::Point activation_point_;
   bool activation_pending_ = false;
   std::set<int> activation_contacts_;
+  std::set<content::FrameTreeNodeId> retired_tap_frames_;
   base::OneShotTimer activation_timer_;
   base::RepeatingTimer poll_timer_;
   base::RepeatingTimer verify_timer_;

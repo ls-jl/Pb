@@ -11,9 +11,17 @@ static struct weston_touch *touch;
 static unsigned keyboard_focus;
 static int64_t last_touch_down_us,last_touch_up_us;
 static unsigned posted_keys;
+static uint32_t last_key,last_key_state;
 static int64_t test_edge_time;
 static int64_t test_edge_clock(void *data) { (void)data; return test_edge_time; }
 static struct weston_surface focused_surface;
+struct weston_view *weston_compositor_pick_view(struct weston_compositor *compositor,
+    wl_fixed_t x,wl_fixed_t y,wl_fixed_t *sx,wl_fixed_t *sy)
+{
+    assert(compositor && x==wl_fixed_from_int(4) && y==wl_fixed_from_int(80));
+    static struct weston_view picked={.surface=&focused_surface};
+    *sx=x;*sy=y;return &picked;
+}
 struct weston_surface *weston_surface_get_main_surface(struct weston_surface *surface)
 { assert(surface); return &focused_surface; }
 void weston_seat_set_keyboard_focus(struct weston_seat *seat, struct weston_surface *surface)
@@ -76,7 +84,7 @@ void weston_touch_set_focus(struct weston_touch *t, struct weston_view *view)
 { assert(t == touch && !view); ++focused; }
 void weston_compositor_wake(struct weston_compositor *c) { assert(c); ++woke; }
 void notify_key(struct weston_seat *seat,const struct timespec *time,uint32_t key,uint32_t state,enum weston_key_state_update update)
-{(void)seat;(void)time;(void)key;(void)state;(void)update;++posted_keys;}
+{(void)seat;(void)time;(void)update;last_key=key;last_key_state=state;++posted_keys;}
 int wl_event_source_timer_update(struct wl_event_source *source,int delay)
 {
     last_timer_delay=delay;
@@ -173,8 +181,33 @@ int main(void)
         assert(last_touch_up_us-last_touch_down_us==60000 && compositor.idle_inhibit==3);
         assert(!unlink(policy));
     }
-    assert(!unsetenv("CHROMIUM_VAR_DIR") && !rmdir(policy_dir));
     pen_system_edge_destroy(input.edge);input.edge=NULL;
+    // The application lease path reserves the system top edge first. Its
+    // admitted left edge can emit one internal key without fake page touches.
+    input.lease_path=policy;
+    input.allowed=true;
+    int policy_fd=open(policy,O_WRONLY|O_CREAT|O_EXCL,0600);
+    assert(policy_fd>=0 && write(policy_fd,"2",1)==1);
+    close(policy_fd);
+    pen_gesture_set_back_handler(input.gesture,swipe_back);
+    const unsigned before_keys=posted_keys,before_frames=frames,before_focus=keyboard_focus;
+    for(int system=1;system>=0;--system) {
+        struct timespec begin={2,system?700000000:850000000};
+        struct timespec end={2,begin.tv_nsec+60000000};
+        int y=system?4:80;
+        emit(&input,PEN_TOUCH_DOWN,60+system,4,y,&begin);
+        emit(&input,PEN_TOUCH_FRAME,0,0,0,&begin);
+        emit(&input,PEN_TOUCH_UP,60+system,100,y,&end);
+        emit(&input,PEN_TOUCH_FRAME,0,0,0,&end);
+        assert(frames==before_frames && posted_keys==before_keys+(system?0:2));
+    }
+    assert(last_key==KEY_F10 && last_key_state==WL_KEYBOARD_KEY_STATE_RELEASED);
+    assert(keyboard_focus==before_focus+1 && !state.num_tp && compositor.idle_inhibit==3);
+    input.allowed=false;
+    swipe_back(&input,4,80,&time);
+    assert(posted_keys==before_keys+2 && keyboard_focus==before_focus+1);
+    input.lease_path=NULL;
+    assert(!unlink(policy) && !unsetenv("CHROMIUM_VAR_DIR") && !rmdir(policy_dir));
     input.kms=NULL;input.scene_loaded=false;input.allowed=false;
     assert(pen_input_trace_start(&input, gate_clock_ns()));
     assert(!read_gate(&input, PEN_GATE_TIMER) && input.pending);

@@ -274,10 +274,14 @@ void BrowserClient::CreateThrottlesForNavigation(content::NavigationThrottleRegi
 bool BrowserClient::CanCreateWindow(content::RenderFrameHost* opener, const GURL&, const GURL&,
     const url::Origin&, content::mojom::WindowContainerType, const GURL& target,
     const content::Referrer&, const std::string&, WindowOpenDisposition,
-    const blink::mojom::WindowFeatures&, bool gesture, bool, bool* no_javascript_access) {
+    const blink::mojom::WindowFeatures&, bool gesture, bool opener_suppressed, bool* no_javascript_access) {
   const auto& preferences = static_cast<BrowserContext*>(opener->GetBrowserContext())->preferences();
-  *no_javascript_access = true;  // Inactive tabs are logical URLs, not hidden windows.
-  return (target.is_empty() || NavigationUrl(target)) &&
+  const bool allowed = (target.is_empty() || NavigationUrl(target)) &&
       (!PreferenceEnabled(preferences, "block_popups") || gesture);
+  // Content alone decides origin isolation, COOP and noopener. The only live
+  // opener exception is a user-activated blank window awaiting its first URL.
+  *no_javascript_access = !(main_parts_ && main_parts_->ArmDeferredPopup(opener, target,
+      allowed && gesture && opener->HasTransientUserActivation() && !opener_suppressed));
+  return allowed;
 }
 }  // namespace pen

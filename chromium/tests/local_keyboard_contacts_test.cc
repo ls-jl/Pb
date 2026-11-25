@@ -150,11 +150,14 @@ struct Widget {
 
 namespace content {
 using GlobalRenderFrameHostId = int;
+using FrameTreeNodeId = int;
 struct RenderFrameHost {
   int id = 7;
   bool live = true;
+  RenderFrameHost* parent = nullptr;
   int GetGlobalId() const { return id; }
   int GetFrameTreeNodeId() const { return id; }
+  RenderFrameHost* GetParentOrOuterDocument() const { return parent; }
   bool IsRenderFrameLive() const { return live; }
   static RenderFrameHost* FromID(int) { return nullptr; }
 };
@@ -172,9 +175,11 @@ std::optional<PenTextInputConstraint> GetPenTextInputConstraint(WebContents* con
   return contents->constraint;
 }
 struct NavigationHandle {
-  bool IsSameDocument() const { return false; }
-  bool IsInPrimaryMainFrame() const { return true; }
-  int GetFrameTreeNodeId() const { return 7; }
+  bool same_document = false, primary = true;
+  int node = 7;
+  bool IsSameDocument() const { return same_document; }
+  bool IsInPrimaryMainFrame() const { return primary; }
+  int GetFrameTreeNodeId() const { return node; }
 };
 }  // namespace content
 
@@ -201,6 +206,7 @@ class NativeKeyboard {
   void Activate(gfx::Point point, base::TimeTicks event_time);
   void CompleteTap();
   void CancelTap();
+  void RetireTapFrame(content::FrameTreeNodeId);
   void TryOpen() { ++open_attempts; TryOpenActual(); }
   void TryOpenActual();
   void DidStartNavigation(content::NavigationHandle*);
@@ -225,6 +231,7 @@ class NativeKeyboard {
   LocalKeyboardView* local_view_ = nullptr;
   views::Widget* widget_ = nullptr;
   std::set<int> activation_contacts_;
+  std::set<content::FrameTreeNodeId> retired_tap_frames_;
   std::string id_;
   base::TimeTicks activated_;
   base::TimeTicks activation_started_;
@@ -564,6 +571,53 @@ void ExpiredNoSessionAndSupersededPress() {
   }
 }
 
+void SubframeChurnOnlyInvalidatesItsOwnTargets() {
+  for (bool deleted : {false, true}) {
+    for (bool moved_target : {false, true}) {
+      for (bool ancestor : {false, true}) {
+        WebHarness h;
+        content::RenderFrameHost parent{8};
+        h.keyboard.contents_.frame.parent = &parent;
+        h.Down();
+        h.Routed(true);
+        h.Up();
+        const int changed = moved_target ? (ancestor ? parent.id : h.State().frame) : 9;
+        if (deleted) {
+          content::RenderFrameHost discarded{changed};
+          h.keyboard.RenderFrameDeleted(&discarded);
+        } else {
+          content::NavigationHandle navigate{false, false, changed};
+          h.keyboard.DidStartNavigation(&navigate);
+        }
+        h.Settle();
+        CHECK(h.keyboard.local_opens == (moved_target ? 0 : 1));
+        if (moved_target) {
+          h.Down(); h.Routed(true); h.Up(); h.Settle();
+          CHECK(h.keyboard.local_opens == 1);  // Fresh press in the new document.
+        }
+      }
+    }
+  }
+}
+
+void ExcessiveSubframeChurnFailsClosed() {
+  WebHarness h;
+  h.Down(); h.Routed(true); h.Up();
+  for (int node = 20; node < 84; ++node) {
+    content::NavigationHandle navigate{false, false, node};
+    h.keyboard.DidStartNavigation(&navigate);
+  }
+  content::NavigationHandle duplicate{false, false, 20};
+  h.keyboard.DidStartNavigation(&duplicate);
+  CHECK(h.keyboard.activation_ != h.keyboard.consumed_activation_);
+  content::NavigationHandle overflow{false, false, 84};
+  h.keyboard.DidStartNavigation(&overflow);
+  h.Settle();
+  CHECK(h.keyboard.local_opens == 0);
+  h.Down(); h.Routed(true); h.Up(); h.Settle();
+  CHECK(h.keyboard.local_opens == 1);
+}
+
 void MouseAndNativeAddressKeepPhysicalGate() {
   for (const bool drag : {false, true}) {
     WebHarness h;
@@ -608,6 +662,8 @@ int main() {
       {"stale-wrong-frame-missing-unrouted-evidence", fixture::StaleWrongFrameMissingAndUnroutedEvidence},
       {"cancel-drag-multitouch-nav-frame-blur-retire", fixture::CancelledDraggedMultitouchAndRetiredCallbacks},
       {"expiry-session-and-superseded-press", fixture::ExpiredNoSessionAndSupersededPress},
+      {"subframe-churn-only-invalidates-its-own-targets", fixture::SubframeChurnOnlyInvalidatesItsOwnTargets},
+      {"excessive-subframe-churn-fails-closed", fixture::ExcessiveSubframeChurnFailsClosed},
       {"mouse-drag-and-native-address-gates", fixture::MouseAndNativeAddressKeepPhysicalGate},
   };
   int failures = 0;

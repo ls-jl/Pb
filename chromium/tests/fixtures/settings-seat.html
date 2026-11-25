@@ -53,4 +53,40 @@ if(webCase==='trusted-popup' || webCase==='fullscreen-popup') {
     window.open(target.href,'_blank');
   });
 }
+if(webCase==='deferred-popup') {
+  const button=document.querySelector('#popupButton');button.hidden=false;
+  let popup, trusted;
+  button.addEventListener('click',event=>{
+    if(popup) {
+      const target=new URL(location.href);
+      target.searchParams.set('web','deferred-popup-target');
+      target.searchParams.set('trusted',trusted?'yes':'no');
+      popup.location.href=target.href;
+      return;
+    }
+    popup=window.open('about:blank','pen-deferred-player');
+    if(!popup) return;
+    trusted=event.isTrusted;
+    popup.name='pen-deferred-player-edited';
+    window.webSettingsState.deferredReady=true;
+    button.textContent='Navigate owned test tab';
+    window.addEventListener('message',message=>{
+      if(message.origin===location.origin && message.source===popup && message.data==='child-ready')
+        popup.postMessage('opener-ready',location.origin);
+    });
+  });
+}
+if(webCase==='deferred-popup-target') {
+  const button=document.querySelector('#popupButton');button.hidden=false;
+  button.textContent='Close owned test tab';
+  button.addEventListener('click',()=>window.close());
+  const parent=window.opener;
+  if(parent) {
+    window.addEventListener('message',message=>{
+      if(message.origin===location.origin && message.source===parent && message.data==='opener-ready')
+        window.webSettingsState.openerRoundTrip=true;
+    });
+    parent.postMessage('child-ready',location.origin);
+  }
+}
 </script>

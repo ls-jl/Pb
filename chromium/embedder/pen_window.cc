@@ -400,7 +400,8 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
   }
   RequestRendererPresentation();
 }
-void Window::CreateContents() {
+void Window::CreateContents(std::unique_ptr<content::WebContents> replacement) {
+  CancelDeferredPopup();
   CancelToolbarVisibility();
   toolbar_input_.RemoveAllObservations();
   toolbar_widget_lifetime_.RemoveAllObservations();
@@ -419,8 +420,16 @@ void Window::CreateContents() {
   web_view_->SetWebContents(nullptr);
   if (contents_) contents_->SetDelegate(nullptr);
   if (contents_) UnregisterExtensionsWebContents(contents_.get());
-  contents_.reset();
-  contents_ = content::WebContents::Create(content::WebContents::CreateParams(context_));
+  live_popup_opener_.reset();
+  if (replacement && contents_) {
+    // A player or login window can still message the opener after navigation.
+    // Preserve that document without its Views delegates, capture or audio.
+    live_popup_opener_ = std::move(contents_);
+    live_popup_opener_->WasHidden();
+    live_popup_opener_->SetAudioMuted(true);
+  }
+  contents_ = replacement ? std::move(replacement) :
+      content::WebContents::Create(content::WebContents::CreateParams(context_));
   extensions_content::AttachToWebContents(contents_.get());
   const auto extension_tab_id = state_.tabs[active_tab_].id;
   if (extension_tab_id > 0 && extension_tab_id <= std::numeric_limits<int>::max())
@@ -461,6 +470,7 @@ void Window::CreateContents() {
 }
 Window::~Window() {
   exiting_ = true;
+  CancelDeferredPopup();
   audio_routes_.reset();
   CancelToolbarVisibility();
   toolbar_input_.RemoveAllObservations();
@@ -726,14 +736,22 @@ void Window::CaptureTab() {
   auto& controller = contents_->GetController();
   int current = controller.GetLastCommittedEntryIndex();
   if (current < 0) return;
+  auto* entry = controller.GetEntryAtIndex(current);
+  // A freshly adopted/created WebContents may still have a synthetic empty
+  // initial entry. It must not replace the logical tab's restorable URL.
+  if (!entry || entry->IsInitialEntry() || !RestorableNavigation(entry->GetURL())) return;
   auto& tab = state_.tabs[active_tab_];
-  tab.url = controller.GetEntryAtIndex(current)->GetURL().spec();
+  tab.url = entry->GetURL().spec();
   if (!contents_->GetTitle().empty()) tab.title = base::UTF16ToUTF8(contents_->GetTitle());
   tab.back.clear();
   tab.forward.clear();
-  for (int i = std::max(0, current - 256); i < current; ++i) tab.back.push_back(controller.GetEntryAtIndex(i)->GetURL().spec());
-  for (int i = std::min(controller.GetEntryCount() - 1, current + 256); i > current; --i)
-    tab.forward.push_back(controller.GetEntryAtIndex(i)->GetURL().spec());
+  auto append = [&](std::vector<std::string>& history, int i) {
+    auto* candidate = controller.GetEntryAtIndex(i);
+    if (candidate && !candidate->IsInitialEntry() && RestorableNavigation(candidate->GetURL()))
+      history.push_back(candidate->GetURL().spec());
+  };
+  for (int i = std::max(0, current - 256); i < current; ++i) append(tab.back, i);
+  for (int i = std::min(controller.GetEntryCount() - 1, current + 256); i > current; --i) append(tab.forward, i);
 }
 void Window::Persist(const char* reason) {
   if (!restoration_valid_) return;
@@ -858,6 +876,7 @@ void Window::PrimaryMainFrameRenderProcessGone(base::TerminationStatus status) {
 }
 void Window::UpdateToolbar() {
   if(closing_) return;
+  PublishGesturePolicy();
   bool blocked = panel_ != Panel::kNone || pending_restart_ || tab_departure_.busy() ||
       (dialogs_&&dialogs_->GetVisible()) || (capture_prompt_&&capture_prompt_->GetVisible());
   if(keyboard_)keyboard_->SetWebInputBlocked(blocked||recovery_needed_||contents_->IsCrashed());

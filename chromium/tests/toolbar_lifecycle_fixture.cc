@@ -57,8 +57,18 @@ struct Timer {
   template<class F> void Start(int,int,F f){++starts;callback=std::move(f);}
   void Fire(){auto f=std::move(callback);callback={};if(f)f();}
 };
-struct Departure {bool busy()const{return false;}};
-struct Keyboard {bool open=false;bool IsLocalOpen()const{return open;}};
+struct Departure {bool pending=false;bool busy()const{return pending;}};
+struct Keyboard {
+  bool open=false,system=false;
+  bool IsLocalOpen()const{return open;}
+  bool IsSystemOpen()const{return system;}
+};
+struct Contents {
+  bool crashed=false,history=true;
+  bool IsCrashed()const{return crashed;}
+  const Contents& GetController()const{return *this;}
+  bool CanGoBack()const{return history;}
+};
 struct Permissions {void RevokeAll(){}};
 struct ExtensionBoundary {
   bool suspended=false;std::function<void()> on_suspend;
@@ -71,11 +81,13 @@ struct BrowserContext {
 };
 bool PreferenceEnabled(const std::map<std::string,std::string>&,const char*){return true;}
 struct Window {
-  bool closing_=false,exiting_=false,fullscreen_=false;int pending_restart_=0;
+  bool closing_=false,exiting_=false,fullscreen_=false,recovery_needed_=false;int pending_restart_=0;
   UpdateControllerBoundary* update_controller_=nullptr;
   bool updates_stopped_=false;
   Panel panel_=Panel::kNone;
-  Surface surface,dialog,prompt;Surface* toolbar_=&surface;Surface* dialogs_=&dialog;Surface* capture_prompt_=&prompt;
+  Surface surface,dialog,prompt,notice{false};
+  Surface* toolbar_=&surface;Surface* dialogs_=&dialog;Surface* capture_prompt_=&prompt;Surface* audio_notice_=&notice;
+  Contents contents;Contents* contents_=&contents;
   Layout layout;Layout* root_=&layout;Layout* widget_=&layout;
   struct {BrowserContext value;BrowserContext* get(){return &value;}} context_;
   Departure tab_departure_;
@@ -94,6 +106,7 @@ struct Window {
   void QueueToolbarVisibility(bool);
   void CancelToolbarVisibility();
   void OnGestureEvent(ui::GestureEvent*);
+  bool CanSwipeBack() const;
   bool BeginRestart(int);
   void StopUpdates() {}  // UpdateController is a boundary in this toolbar fixture.
 };
@@ -164,6 +177,28 @@ int main(){
     if(condition==1)window.fullscreen_=true;
     if(condition==2)window.panel_=pen::Panel::kSettings;
     window.toolbar_timer_.Fire();require(window.surface.changes==0,"existing contact/fullscreen/panel guard regressed");++cases;
+  }
+  for(int condition=0;condition<14;++condition) {
+    pen::Window window;pen::Keyboard keyboard;window.keyboard_=&keyboard;
+    window.dialog.visible=window.prompt.visible=false;
+    require(window.CanSwipeBack(),"ordinary page with history cannot swipe back");
+    switch(condition) {
+      case 0:window.contents.history=false;break;
+      case 1:window.closing_=true;break;
+      case 2:window.exiting_=true;break;
+      case 3:window.pending_restart_=72;break;
+      case 4:window.tab_departure_.pending=true;break;
+      case 5:window.panel_=pen::Panel::kSettings;break;
+      case 6:window.fullscreen_=true;break;
+      case 7:window.recovery_needed_=true;break;
+      case 8:window.contents.crashed=true;break;
+      case 9:keyboard.open=true;break;
+      case 10:keyboard.system=true;break;
+      case 11:window.dialog.visible=true;break;
+      case 12:window.prompt.visible=true;break;
+      case 13:window.notice.visible=true;break;
+    }
+    require(!window.CanSwipeBack(),"swipe back escaped navigation/overlay guard");++cases;
   }
   std::cout<<"Actual toolbar lifecycle: "<<cases<<" timer/late callback/gesture/restart/control cases passed\n";
 }

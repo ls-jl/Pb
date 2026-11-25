@@ -101,6 +101,7 @@ void WebDialogView::Show(content::RenderFrameHost* frame,content::JavaScriptDial
   if(cancel_)StyleChromeAction(cancel_);
   if(window->keyboard_)window->keyboard_->SetWebInputBlocked(true);
   SetVisible(true);
+  window->PublishGesturePolicy();
   window->root_->InvalidateLayout();window->widget_->LayoutRootViewIfNecessary();
   (prompt_?static_cast<views::View*>(prompt_.get()):accept_.get())->RequestFocus();
   LOG(INFO)<<"Pen web dialog open id="<<serial_<<" type="<<static_cast<int>(type)<<" before_unload="<<before;
@@ -131,6 +132,7 @@ void WebDialogView::CloseSurface() {
   if(window_&&window_->keyboard_)window_->keyboard_->ClearEditor();
   prompt_=nullptr;accept_=cancel_=nullptr;message_=origin_=title_=nullptr;scroll_=nullptr;card_=nullptr;
   SetVisible(false);RemoveAllChildViews();
+  if(window_&&!window_->closing_&&!window_->exiting_)window_->PublishGesturePolicy();
   if(window_&&window_->keyboard_)window_->keyboard_->SetWebInputBlocked(window_->panel_!=Panel::kNone||window_->tab_departure_.busy());
   if(window_&&!window_->closing_&&!window_->exiting_)window_->web_view_->RequestFocus();
 }

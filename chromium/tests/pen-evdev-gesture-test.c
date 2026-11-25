@@ -9,7 +9,7 @@
 #include <stdio.h>
 
 struct record { enum pen_touch_event event;int id;double x,y; };
-struct state { struct pen_evdev decoder;struct pen_gesture *gesture;unsigned toggles,cancels,downs,count;
+struct state { struct pen_evdev decoder;struct pen_gesture *gesture;unsigned toggles,cancels,downs,count,backs;
     struct record records[32]; };
 static void delivered(void *data,enum pen_touch_event event,int id,double x,double y,const struct timespec *time)
 {
@@ -20,6 +20,8 @@ static void delivered(void *data,enum pen_touch_event event,int id,double x,doub
 }
 static void toggle(void *data,const struct timespec *time)
 { (void)time;++((struct state *)data)->toggles; }
+static void back(void *data,double x,double y,const struct timespec *time)
+{ (void)time;assert(x<10 && y>70 && y<95);++((struct state *)data)->backs; }
 static void decoded(void *data,enum pen_touch_event event,int id,double x,double y,const struct timespec *time)
 { struct state *s=data;pen_gesture_feed(s->gesture,event,id,x,y,time,true); }
 static bool feed(struct state *s,int type,int code,int value,int64_t us)
@@ -47,6 +49,22 @@ static void init(struct state *s)
 }
 static bool safe_point(void *data,double x,double y)
 { (void)data;(void)y;return x<600; }
+static void logical_point(struct state *s,int x,int y,int tracking,int64_t us)
+{
+    const struct pen_touch_config *c=&s->decoder.config;
+    double rx=(double)x/(c->width-1),ry=(double)y/(c->height-1);
+    double tx=rx,ty=ry;
+    switch(c->rotation) {
+    case 90:tx=1-ry;ty=rx;break;
+    case 180:tx=1-rx;ty=1-ry;break;
+    case 270:tx=ry;ty=1-rx;break;
+    }
+    feed(s,EV_ABS,ABS_MT_SLOT,0,us);
+    feed(s,EV_ABS,ABS_MT_POSITION_X,lround(tx*c->xmax),us);
+    feed(s,EV_ABS,ABS_MT_POSITION_Y,lround(ty*c->ymax),us);
+    feed(s,EV_ABS,ABS_MT_TRACKING_ID,tracking,us);
+    feed(s,EV_SYN,SYN_REPORT,0,us);
+}
 int main(void)
 {
     // A controller can report its last movement in the same packet as lift.
@@ -105,6 +123,19 @@ int main(void)
         assert(fabs(fast.records[2].x-split.records[2].x)<.0001 &&
                fabs(fast.records[2].y-split.records[2].y)<.0001);
         pen_gesture_destroy(fast.gesture);pen_gesture_destroy(split.gesture);
+
+        for(int portrait=0;portrait<2;++portrait) {
+            init(&fast);
+            fast.decoder.config.rotation=rotation;
+            if(portrait) {fast.decoder.config.width=266;fast.decoder.config.height=960;}
+            pen_gesture_set_back_handler(fast.gesture,back);
+            pen_gesture_back_policy(fast.gesture,266,true);
+            logical_point(&fast,4,80,1,1000000);
+            assert(!fast.count && !fast.backs);
+            logical_point(&fast,105,83,-1,1080000);
+            assert(fast.backs==1 && !fast.count);
+            pen_gesture_destroy(fast.gesture);
+        }
     }
 
     for(unsigned fault=0;fault<4;++fault) {

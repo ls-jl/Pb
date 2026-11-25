@@ -3,12 +3,14 @@
 #include <assert.h>
 #include <stdio.h>
 struct event {enum pen_touch_event kind;int id;int64_t time;} events[2048];
-static unsigned count,toggles;
+static unsigned count,toggles,backs;
 static void receive(void *data,enum pen_touch_event kind,int id,double x,double y,const struct timespec *time) {
     (void)data;(void)x;(void)y;assert(count<2048);
     events[count++]=(struct event){kind,id,(int64_t)time->tv_sec*1000000+time->tv_nsec/1000};
 }
 static void toggle(void *data,const struct timespec *time) {(void)data;(void)time;++toggles;}
+static void back(void *data,double x,double y,const struct timespec *time)
+{ (void)data;(void)time;assert(x==4 && y==80);++backs; }
 static void feed(struct pen_gesture *g,enum pen_touch_event kind,int id,double x,double y,int64_t time,bool enabled) {
     struct timespec stamp={time/1000000,(time%1000000)*1000};pen_gesture_feed(g,kind,id,x,y,&stamp,enabled);
 }
@@ -17,6 +19,52 @@ static unsigned number(enum pen_touch_event kind) {unsigned result=0;for(unsigne
 static void pair(struct pen_gesture *g,int first,int second,int64_t time) {
     feed(g,PEN_TOUCH_DOWN,first,300,120,time,true);feed(g,PEN_TOUCH_DOWN,second,360,120,time,true);frame(g,time,true);
     feed(g,PEN_TOUCH_UP,first,300,120,time+100000,true);feed(g,PEN_TOUCH_UP,second,360,120,time+100000,true);frame(g,time+100000,true);
+}
+static void edge_back_cases(void)
+{
+    for(int scenario=0;scenario<10;++scenario) {
+        count=toggles=backs=0;
+        struct pen_gesture *g=pen_gesture_create(receive,toggle,NULL);assert(g);
+        pen_gesture_set_back_handler(g,back);
+        pen_gesture_back_policy(g,280,scenario!=4);
+        int x=scenario==3?80:4;
+        feed(g,PEN_TOUCH_DOWN,1,x,80,1000000,true);frame(g,1000000,true);
+        assert(number(PEN_TOUCH_DOWN)==(unsigned)(scenario==3 || scenario==4));
+        if(scenario==6) {
+            assert(pen_gesture_tick(g,1199999,true)==1200000 && !count);
+            pen_gesture_tick(g,1200000,true);
+            assert(number(PEN_TOUCH_DOWN)==1);
+        }
+        int64_t move=scenario==6?1220000:1060000;
+        int end_x=scenario==1?6:scenario==2?9:110;
+        int end_y=scenario==2?103:83;
+        if(scenario==7) {
+            // A second contact arriving before we claim the gesture belongs
+            // to the existing multi-touch recognizer.
+            feed(g,PEN_TOUCH_DOWN,2,100,80,1030000,false);frame(g,1030000,false);
+            assert(number(PEN_TOUCH_DOWN)==2);
+        }
+        feed(g,PEN_TOUCH_MOVE,1,end_x,end_y,move,scenario!=7);frame(g,move,scenario!=7);
+        assert(!backs);
+        if(scenario==5) {
+            feed(g,PEN_TOUCH_CANCEL,0,0,0,1080000,true);
+            assert(!count);
+        }
+        if(scenario==8)pen_gesture_back_policy(g,280,false);
+        if(scenario==9) {
+            feed(g,PEN_TOUCH_DOWN,2,140,80,1080000,true);frame(g,1080000,true);
+        }
+        if(scenario==7 || scenario==9)feed(g,PEN_TOUCH_UP,2,140,80,move+70000,scenario!=7);
+        feed(g,PEN_TOUCH_UP,1,end_x,end_y,move+70000,scenario!=7);frame(g,move+70000,scenario!=7);
+        assert(backs==(unsigned)(scenario==0));
+        if(scenario==0 || scenario==5 || scenario==8 || scenario==9)assert(!count);
+        else {
+            assert(number(PEN_TOUCH_DOWN)==(unsigned)(scenario==7?2:1));
+            assert(number(PEN_TOUCH_UP)==number(PEN_TOUCH_DOWN) && !number(PEN_TOUCH_CANCEL));
+        }
+        assert(!toggles);
+        pen_gesture_destroy(g);
+    }
 }
 int main(void) {
     struct pen_gesture *g=pen_gesture_create(receive,toggle,NULL);assert(g);
@@ -52,5 +100,6 @@ int main(void) {
     feed(g,PEN_TOUCH_DOWN,7,300,120,2600000,false);feed(g,PEN_TOUCH_DOWN,8,360,120,2600000,false);frame(g,2600000,false);
     assert(number(PEN_TOUCH_DOWN)==2);
     pen_gesture_destroy(g);
-    puts("Production gesture bridge: quiet acceptance, speculative cancel, relative replay, visibility reset and disabled passthrough passed");
+    edge_back_cases();
+    puts("Production gesture bridge: toolbar, timed replay, edge Back, cancellation and pass-through passed");
 }

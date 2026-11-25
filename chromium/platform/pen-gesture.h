@@ -5,7 +5,10 @@
 #include <stdint.h>
 struct pen_gesture;
 typedef void (*pen_toolbar_toggle)(void *, const struct timespec *);
+typedef void (*pen_swipe_back)(void *, double x, double y, const struct timespec *);
 struct pen_gesture *pen_gesture_create(pen_touch_emit, pen_toolbar_toggle, void *);
+void pen_gesture_set_back_handler(struct pen_gesture *, pen_swipe_back);
+void pen_gesture_back_policy(struct pen_gesture *, int short_side, bool enabled);
 void pen_gesture_destroy(struct pen_gesture *);
 void pen_gesture_feed(struct pen_gesture *, enum pen_touch_event, int, double, double, const struct timespec *, bool enabled);
 /* Recognition retains physical time across admission; delivery keeps replay pacing. */

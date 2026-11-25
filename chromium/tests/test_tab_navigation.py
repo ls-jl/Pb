@@ -1,4 +1,4 @@
-"""Execute actual foreground-popup routing and departure methods under sanitizers."""
+"""Execute actual popup admission, adoption and tab departure under sanitizers."""
 import os
 from pathlib import Path
 import subprocess
@@ -21,9 +21,18 @@ class TabNavigation(unittest.TestCase):
             'PRODUCTION_BEFORE':'void Window::BeforeUnloadFired(',
             'PRODUCTION_CLOSED':'void Window::CloseContents(',
             'PRODUCTION_APPLY':'void Window::ApplyTabChange(',
+            'PRODUCTION_CAN_STAGE':'bool Window::CanStageDeferredPopup(',
+            'PRODUCTION_ARM':'bool Window::ArmDeferredPopup(',
+            'PRODUCTION_ADD':'content::WebContents* Window::AddNewContents(',
+            'PRODUCTION_CANCEL':'void Window::CancelDeferredPopup(',
+            'PRODUCTION_PRESENT':'void Window::PresentDeferredPopup(',
+            'PRODUCTION_BEGIN_NAV':'void Window::DidStartNavigation(',
+            'PRODUCTION_OBSERVER':'void Window::DeferredPopupObserver::DidFinishNavigation(',
         }
         for name,signature in methods.items():
             code=code.replace(name,method(source,signature)+(';' if name=='PRODUCTION_REQUEST' else ''))
+        menus=(ROOT/'chromium/embedder/pen_window_menus.cc').read_text()
+        code=code.replace('PRODUCTION_OVERRIDE',method(menus,'bool Window::IsWebContentsCreationOverridden('))
         with tempfile.TemporaryDirectory(prefix='pen-tab-navigation-') as directory:
             path=Path(directory)/'test.cc';binary=path.with_suffix('');path.write_text(code)
             subprocess.run(['c++','-std=c++20','-O1','-g','-Wall','-Wextra','-Werror',

@@ -103,6 +103,8 @@ class Window final : public content::WebContentsDelegate,
   void EnterFullscreenModeForTab(content::RenderFrameHost*, const blink::mojom::FullscreenOptions&) override;
   void ExitFullscreenModeForTab(content::WebContents*) override;
   bool IsFullscreenForTabOrPending(const content::WebContents*) override;
+  bool ArmDeferredPopup(content::RenderFrameHost*, const GURL&, bool eligible);
+  void DidStartNavigation(content::NavigationHandle*) override;
   content::WebContents* OpenURLFromTab(content::WebContents*,const content::OpenURLParams&,
       base::OnceCallback<void(content::NavigationHandle&)>) override;
   bool IsWebContentsCreationOverridden(content::RenderFrameHost*,content::SiteInstance*,
@@ -110,6 +112,8 @@ class Window final : public content::WebContentsDelegate,
   content::WebContents* CreateCustomWebContents(content::RenderFrameHost*,content::SiteInstance*,bool,
       const GURL&,const std::string&,const GURL&,WindowOpenDisposition,const blink::mojom::WindowFeatures&,
       const content::StoragePartitionConfig&,content::SessionStorageNamespace*) override;
+  content::WebContents* AddNewContents(content::WebContents*,std::unique_ptr<content::WebContents>,
+      const GURL&,WindowOpenDisposition,const blink::mojom::WindowFeatures&,bool,bool*) override;
   void OnTouchEvent(ui::TouchEvent*) override;
   void OnMouseEvent(ui::MouseEvent*) override;
   void OnGestureEvent(ui::GestureEvent*) override;
@@ -123,7 +127,21 @@ class Window final : public content::WebContentsDelegate,
   bool CanApplyExtensionTabCommand(const ExtensionTabCommand&) const;
   void FinishExtensionTabChange(ExtensionTabCommand, ExtensionTabCallback, int64_t);
   void RemoveExtensionTabs(ExtensionTabCommand, ExtensionTabCallback);
-  void CreateContents();
+  void CreateContents(std::unique_ptr<content::WebContents> replacement = nullptr);
+  bool CanStageDeferredPopup(content::RenderFrameHost*, const GURL&) const;
+  void CancelDeferredPopup();
+  void PresentDeferredPopup(uint64_t sequence, int entry_id, bool record_visit);
+  class DeferredPopupObserver final : public content::WebContentsObserver,
+                                      public content::WebContentsDelegate {
+   public:
+    DeferredPopupObserver(content::WebContents*, base::WeakPtr<Window>, uint64_t);
+    ~DeferredPopupObserver() override;
+    void DidFinishNavigation(content::NavigationHandle*) override;
+    void CloseContents(content::WebContents*) override;
+   private:
+    base::WeakPtr<Window> window_;
+    uint64_t sequence_;
+  };
   void OpenUpdatePanel();
   void CheckForUpdate();
   void DownloadUpdate();
@@ -194,6 +212,7 @@ class Window final : public content::WebContentsDelegate,
   void CancelToolbarVisibility();
   void DeferToolbarVisibility(const blink::WebInputEvent&);
   void FinishShutdown(int code,bool completed);
+  bool CanSwipeBack() const;
   void PublishGesturePolicy();
   void ApplyTheme();
   void RefreshPages(bool reset_scroll = false);
@@ -227,6 +246,14 @@ class Window final : public content::WebContentsDelegate,
   uint64_t close_epoch_ = 0;
   uint64_t navigation_epoch_ = 0;
   size_t pending_popups_ = 0;
+  std::optional<content::GlobalRenderFrameHostId> deferred_popup_ticket_;
+  std::optional<content::GlobalRenderFrameHostId> deferred_popup_creation_;
+  std::unique_ptr<content::WebContents> deferred_popup_;
+  std::unique_ptr<DeferredPopupObserver> deferred_popup_observer_;
+  // At most one hidden opener, and only while its promoted popup is active.
+  std::unique_ptr<content::WebContents> live_popup_opener_;
+  base::OneShotTimer deferred_popup_timeout_;
+  uint64_t deferred_popup_sequence_ = 0;
   std::shared_ptr<NavigationVisit> visit_;
   std::optional<std::pair<bool, bool>> navigation_buttons_;
   bool session_save_in_flight_ = false;
@@ -274,6 +301,7 @@ class Window final : public content::WebContentsDelegate,
   base::TimeTicks scroll_started_;
   base::OneShotTimer toolbar_timer_;
   std::optional<bool> pending_toolbar_visibility_;
+  std::optional<char> gesture_policy_;
   uint64_t toolbar_visibility_epoch_ = 0;
   base::ScopedMultiSourceObservation<content::RenderWidgetHost,
       content::RenderWidgetHostObserver> toolbar_widget_lifetime_{this};

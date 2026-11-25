@@ -117,6 +117,7 @@ void NativeKeyboard::Activate(gfx::Point point, base::TimeTicks event_time) {
   activation_started_ = activated_;
   activation_event_time_us_ = event_time.since_origin().InMicroseconds();
   activation_point_ = point + widget_->GetWindowBoundsInScreen().OffsetFromOrigin();
+  retired_tap_frames_.clear();
   ++activation_;
   activation_pending_ = true;
 }
@@ -131,6 +132,18 @@ void NativeKeyboard::CancelTap() {
   activation_pending_ = false;
   consumed_activation_ = activation_;
   activation_timer_.Stop();
+  retired_tap_frames_.clear();
+}
+void NativeKeyboard::RetireTapFrame(content::FrameTreeNodeId node) {
+  if (activation_ == consumed_activation_) return;
+  // An unrelated iframe can navigate before the renderer reports which frame
+  // the tap focused. Keep only a bounded list for this activation and reject
+  // a retired destination (or its descendants) once the web target is known.
+  if (retired_tap_frames_.size() >= 64 && !retired_tap_frames_.contains(node)) {
+    CancelTap();
+    return;
+  }
+  retired_tap_frames_.insert(node);
 }
 void NativeKeyboard::OnTouchEvent(ui::TouchEvent* event) {
   if ((event->flags() & ui::EF_IS_SYNTHESIZED) &&
@@ -183,7 +196,10 @@ void NativeKeyboard::OnFocusChangedInPage(const content::FocusedNodeDetails&) {
   TryOpen();
 }
 void NativeKeyboard::DidStartNavigation(content::NavigationHandle* navigation) {
-  if (!navigation->IsSameDocument()) CancelTap();
+  if (!navigation->IsSameDocument()) {
+    if (navigation->IsInPrimaryMainFrame()) CancelTap();
+    else RetireTapFrame(navigation->GetFrameTreeNodeId());
+  }
   auto* frame = content::RenderFrameHost::FromID(frame_);
   if (!id_.empty() && !address_target_ && !editor_target_ &&
       (!navigation->IsSameDocument() || local_handoff_) &&
@@ -192,7 +208,7 @@ void NativeKeyboard::DidStartNavigation(content::NavigationHandle* navigation) {
     Finish("superseded", "navigation");
 }
 void NativeKeyboard::RenderFrameDeleted(content::RenderFrameHost* frame) {
-  CancelTap();
+  RetireTapFrame(frame->GetFrameTreeNodeId());
   if (!id_.empty() && !address_target_ && !editor_target_ && frame->GetGlobalId() == frame_)
     Finish("superseded", "frame_deleted");
 }
@@ -217,6 +233,9 @@ void NativeKeyboard::TryOpen() {
   if (!address_target_ && !editor_target_ && (!frame || !frame->IsRenderFrameLive())) return;
   web_node_id_ = 0;
   if (!address_target_ && !editor_target_) {
+    for (auto* ancestor = frame; ancestor; ancestor = ancestor->GetParentOrOuterDocument()) {
+      if (retired_tap_frames_.contains(ancestor->GetFrameTreeNodeId())) return;
+    }
     auto constraint = content::GetPenTextInputConstraint(web_contents());
     if (!constraint || constraint->frame != frame->GetGlobalId()) return;
     // The focused node alone is not tap evidence: a page can retain its old
