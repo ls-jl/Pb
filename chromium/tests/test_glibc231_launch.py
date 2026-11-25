@@ -94,10 +94,14 @@ def smoke_copy(root, sdk, qemu, headless, logs):
                     '--no-zygote', '--single-process', '--no-sandbox', '--user-data-dir='+str(private/'profile'),
                     '--pen-panel-width=640', '--pen-panel-height=360', '--pen-control-generation=1',
                     '--pen-renderer-status=cpu-off', '--pen-session='+session, '--pen-workdir='+work,
-                    page.as_uri()], env=env, stdout=browser_log, stderr=subprocess.STDOUT)
+                    page.as_uri()], env=env, stdout=browser_log, stderr=subprocess.STDOUT,
+                    start_new_session=True)
                 ready = private/'browser-ready'
                 try:
-                    wait_for(browser, lambda: ready.exists() and ready.read_text() == session, 30)
+                    # This fixture launches Chromium directly, with no supervisor
+                    # to promote the private presentation receipt to a session ID.
+                    receipt = f'{session}\n1\n{browser.pid}'
+                    wait_for(browser, lambda: ready.exists() and ready.read_text() == receipt, 30)
                 finally:
                     terminate(browser)
             finally:
