@@ -2,6 +2,7 @@
 import os
 import shlex
 import shutil
+import struct
 import time
 from pathlib import Path
 import subprocess
@@ -46,7 +47,7 @@ class NativeGpuOwnerTests(unittest.TestCase):
 
     def test_real_profiles_reject_mixed_policy_and_diagnostic_foreign_borrow(self):
         for binary in ('io','diagnostic-io'):
-            for mode in ('wrong-policy','foreign-node'):
+            for mode in ('wrong-policy','foreign-node','boot-evidence'):
                 with self.subTest(binary=binary,mode=mode),tempfile.TemporaryDirectory() as root:
                     done=subprocess.run([str(self.root/binary),root,mode],capture_output=True,text=True,
                         timeout=5,env=self.environment())
@@ -151,6 +152,8 @@ class NativeGpuOwnerTests(unittest.TestCase):
                 result = subprocess.run([str(self.root/'io'),temporary,mode],capture_output=True,text=True,timeout=8,
                     env=env)
                 self.assertEqual(result.returncode,0,result.stderr)
+                if mode=='borrow-failed-probe':
+                    self.assertIn('Pen GPU probe failed: stage=probe-gbm-device',result.stderr)
 
     def test_device_actor_rejects_wrong_ownership_before_accessing_any_files(self):
         script = Path(__file__).with_name('native_gpu_owner_trial.py')
@@ -182,6 +185,17 @@ class NativeGpuOwnerTests(unittest.TestCase):
             (runtime/'libexec/pen-gpu-owner').chmod(0o755)
             (runtime/'gpu-owner-protocol').write_text('native-v1\n')
             (runtime/'gpu-owner-protocol').chmod(0o644)
+            (runtime/'modules').mkdir()
+            for module in ('pen-shell.so','pen-backend.so','gl-renderer.so'):
+                (runtime/'modules'/module).touch()
+            # This test exits before loading a library, but the supervisor
+            # still requires page-compatible ELF program headers to probe.
+            mali=runtime/'gpu/mali/lib'
+            mali.mkdir(parents=True)
+            elf=struct.pack('<16sHHIQQQIHHHHHH',b'\x7fELF\x02\x01\x01',3,183,1,0,64,0,0,64,56,1,0,0,0)
+            elf+=struct.pack('<IIQQQQQQ',1,4,0,0,0,120,120,65536)
+            for name in ('libmali.so.1','libpen-mali-gbm-compat.so','libEGL.so.1','libGLESv2.so.2','libgbm.so.1'):
+                (mali/name).write_bytes(elf)
             command=self.flags+['-DPEN_SUPERVISOR_HOST_TEST','-I'+str(project/'chromium/runtime'),
                 str(project/'chromium/runtime/pen-supervisor.cc'),
                 str(project/'chromium/tests/capture_discovery_syscalls.cc'),

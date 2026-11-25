@@ -186,11 +186,13 @@ class SDKInputsTests(unittest.TestCase):
             return stream
 
         with patch.dict(os.environ, env, clear=True), patch('media_source.verify_checkout', return_value='a'*40), \
+                patch('media_source.stage_mpp') as stage, \
                 patch.object(Path, 'open', fixture_open), \
                 patch.object(subprocess, 'run', side_effect=external), self.assertRaises(StopBeforeBuild):
             runpy.run_path(str(PROJECT/'chromium/build_direct_mpp.py'), run_name='__main__')
         records = list((config.root/'build').glob('direct-mpp-*/inputs.json'))
         self.assertEqual(len(records), 1)
+        stage.assert_called_once_with(config.root/'sources/mpp', records[0].parent/'mpp-source')
         record = json.loads(records[0].read_text())
         self.assertEqual(record['sdk'], str(config.sysroot))
         self.assertEqual(record['gcc'], str(config.gcc))

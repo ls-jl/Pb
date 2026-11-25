@@ -7,17 +7,20 @@
 #include <memory>
 #include <typeinfo>
 #include <vector>
+#include "framework_stat_fixture.h"
 void* probe_dlsym(void*, const char*);
 int probe_dladdr(const void*, Dl_info*);
 char* probe_realpath(const char*, char*);
 #define dlsym probe_dlsym
 #define dladdr probe_dladdr
 #define realpath probe_realpath
+#define stat(path, info) firmwareFixtureStat(path, info)
 #include "framework_view_geometry.h"
 #include "../../jsapi/src/jsapi_browser/BrowserFrameworkHint.h"
 #undef dlsym
 #undef dladdr
 #undef realpath
+#undef stat
 
 namespace {
 struct View {

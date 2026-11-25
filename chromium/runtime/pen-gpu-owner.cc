@@ -2,6 +2,7 @@
 // Native GPU/session owner. Kernel operations are synchronous and never forced.
 #include "pen-gpu-owner-state.h"
 #include "../shared/pen-drm-device.h"
+#include "../shared/pen-gpu-diagnostics.h"
 #ifdef PEN_GPU_DIAGNOSTIC_OWNER
 #include "pen-gpu-diagnostic-profile.h"
 #else
@@ -122,21 +123,62 @@ std::string digest(const std::string& bytes) {
       reinterpret_cast<const guchar*>(bytes.data()),bytes.size());
   std::string result=value?value:"";g_free(value);return result;
 }
-std::string digestFd(int fd,size_t limit) {
-  if(lseek(fd,0,SEEK_SET)<0)return {};
+std::string digestFd(int fd,size_t limit,int* error=nullptr) {
+  if(error)*error=0;
+  if(lseek(fd,0,SEEK_SET)<0){if(error)*error=errno;return {};}
   GChecksum* checksum=g_checksum_new(G_CHECKSUM_SHA256);
   if(!checksum)return {};
   char bytes[65536];size_t size=0;bool ok=true;
   for(;;) {
     ssize_t count=read(fd,bytes,sizeof(bytes));
     if(count<0 && errno==EINTR)continue;
-    if(count<0 || size+static_cast<size_t>(count)>limit) {ok=false;break;}
+    if(count<0 || size+static_cast<size_t>(count)>limit) {
+      if(error && count<0)*error=errno;
+      ok=false;break;
+    }
     if(!count)break;
     size+=static_cast<size_t>(count);
     g_checksum_update(checksum,reinterpret_cast<const guchar*>(bytes),count);
   }
   std::string result=ok?g_checksum_get_string(checksum):"";
   g_checksum_free(checksum);return result;
+}
+struct BootCheck {
+  const char* reason;unsigned stage;int error;std::string digest={};dev_t device=0;
+};
+template<class Inspect,class Hash>
+BootCheck readBoot(int fd,int openError,Inspect inspect,Hash hash) {
+  if(fd<0)return {"boot-open-failed",PEN_GPU_BOOT_OPEN,openError};
+  struct stat st{};
+  if(inspect(fd,&st))return {"boot-stat-failed",PEN_GPU_BOOT_STAT,errno};
+  if(!S_ISBLK(st.st_mode))return {"boot-not-block-device",PEN_GPU_BOOT_TYPE,0};
+  int error=0;
+  const auto measured=hash(fd,256*1024*1024,&error);
+  if(measured.empty())return {"boot-read-failed",PEN_GPU_BOOT_READ,error};
+  return {nullptr,PEN_GPU_BOOT_HASH,0,measured,st.st_rdev};
+}
+template<size_t N>
+const char* measuredBoard(const std::string& compatible,const StockTarget (&targets)[N],bool& ambiguous) {
+  const char* found=nullptr;
+  for(size_t start=0;start<compatible.size();){
+    const auto end=compatible.find('\0',start);
+    if(end==std::string::npos)break;
+    for(const auto& target:targets)if(!compatible.compare(start,end-start,target.compatible)){
+      if(found && std::strcmp(found,target.compatible)){ambiguous=true;return nullptr;}
+      found=target.compatible;
+    }
+    start=end+1;
+  }
+  return found;
+}
+template<size_t N>
+const StockTarget* measuredBoot(const char* board,const std::string& hash,const StockTarget (&targets)[N]) {
+  const StockTarget* found=nullptr;
+  for(const auto& target:targets)if(!std::strcmp(board,target.compatible) && hash==target.boot){
+    if(found)return nullptr;
+    found=&target;
+  }
+  return found;
 }
 bool sameFile(const struct stat& a,const struct stat& b) {
   return a.st_dev==b.st_dev && a.st_ino==b.st_ino && a.st_size==b.st_size &&
@@ -424,10 +466,27 @@ class SystemHeapOperations final : public ResourceOperations<1> {
   std::function<bool()> cancelled_,allowWait_;
 };
 
+// Exit codes from pen-gpu-probe.c. Keep these tokens free of paths, errno text
+// and driver strings: the launch report only needs the failed stage.
+const char* probeExitReason(int code) {
+  switch(code) {
+    case 10:return "probe-drm-open";
+    case 11:return "probe-gbm-device";
+    case 12:return "probe-egl-initialize";
+    case 13:return "probe-egl-config";
+    case 14:return "probe-egl-context";
+    case 15:return "probe-not-mali";
+    case 16:return "probe-gles-readback";
+    case 17:return "probe-dmabuf-scanout";
+    default:return "probe-exit";
+  }
+}
+
 class LinuxOperations final : public Operations {
  public:
   LinuxOperations(std::string root,std::string work,std::string session,unsigned generation,int directory)
       :root_(std::move(root)),work_(std::move(work)),session_(std::move(session)),generation_(generation),directory_(directory) {
+    pen_gpu_trace_open(&trace_,work_.c_str(),session_.c_str(),generation_,PEN_GPU_OWNER);
     boot_=text("/proc/sys/kernel/random/boot_id");
     int random=open("/dev/urandom",O_RDONLY|O_CLOEXEC);unsigned char bytes[8];
     if(random>=0 && read(random,bytes,sizeof(bytes))==static_cast<ssize_t>(sizeof(bytes))) {
@@ -448,7 +507,7 @@ class LinuxOperations final : public Operations {
       heapOwner_=std::make_unique<ResourceOwner<1>>(*heapOps_);
     }
   }
-  ~LinuxOperations() override {for(int fd:fds_)if(fd>=0)close(fd);}
+  ~LinuxOperations() override {pen_gpu_trace_close(&trace_);for(int fd:fds_)if(fd>=0)close(fd);}
   bool Store(const char* name,const std::string& data) {
     return storeOwnerFile(directory_,token_,sequence_,name,data);
   }
@@ -465,6 +524,8 @@ class LinuxOperations final : public Operations {
 #else
     struct stat st;
     borrowed_=!lstat("/dev/mali0",&st) && S_ISCHR(st.st_mode);
+    trace_.record.route=borrowed_?PEN_GPU_BORROWED:PEN_GPU_OWNED;
+    pen_gpu_trace_event(&trace_,PEN_GPU_SELECT_ROUTE,PEN_GPU_OK,0,0);
     if(borrowed_)std::fprintf(stderr,"Pen GPU owner: existing node, kernel driver remains system-owned\n");
     // A borrowed driver may use a different firmware allocator. Only a
     // genuinely absent heap permits this probe; never replace a foreign
@@ -484,12 +545,9 @@ class LinuxOperations final : public Operations {
     if(geteuid()!=0 || uname(&info) || std::strcmp(info.machine,"aarch64") || std::strcmp(info.release,"5.10.160") ||
         text("/proc/sys/kernel/modules_disabled")!="0")return Denied("kernel-or-privilege");
     if(token_.size()!=16 || boot_.size()!=36)return Denied("identity-unavailable");
-    auto compatible=readFile("/sys/firmware/devicetree/base/compatible");
-    for(const auto& target:kTargets)if(compatible.find(std::string(target.compatible)+'\0')!=std::string::npos) {
-      if(target_)return Denied("ambiguous-board");
-      target_=&target;
-    }
-    if(!target_)return Denied("unmeasured-board");
+    bool ambiguous=false;
+    const char* board=measuredBoard(readFile("/sys/firmware/devicetree/base/compatible"),kTargets,ambiguous);
+    if(!board)return Denied(ambiguous?"ambiguous-board":"unmeasured-board");
     std::istringstream words(readFile("/proc/cmdline",65536));std::string word,slot;
     const std::string prefix="androidboot.slot_suffix=";
     while(words>>word)if(word.rfind(prefix,0)==0) {
@@ -498,10 +556,21 @@ class LinuxOperations final : public Operations {
     }
     if(slot!="_a" && slot!="_b")return Denied("missing-boot-slot");
     int fd=open(("/dev/block/by-name/boot"+slot).c_str(),O_RDONLY|O_CLOEXEC);
-    struct stat st;
-    bool matched=fd>=0 && !fstat(fd,&st) && S_ISBLK(st.st_mode) && digestFd(fd,256*1024*1024)==target_->boot;
+    const int openError=fd<0?errno:0;
+    const auto boot=readBoot(fd,openError,fstat,digestFd);
     if(fd>=0)close(fd);
-    if(!matched)return Denied("stock-boot-mismatch");
+    if(boot.reason)return BootDenied(boot.reason,boot.stage,boot.error);
+    target_=measuredBoot(board,boot.digest,kTargets);
+    if(!target_){
+      if(trace_.meter && boot.device && hex(boot.digest,64)){
+        trace_.record.boot_slot=slot=="_a"?1:2;
+        trace_.record.boot_device=boot.device;
+        std::memcpy(trace_.record.boot_sha256,boot.digest.data(),sizeof(trace_.record.boot_sha256));
+      }
+      return BootDenied("stock-boot-mismatch",PEN_GPU_BOOT_HASH,0);
+    }
+    struct stat st;
+    pen_gpu_trace_event(&trace_,PEN_GPU_BOOT_HASH,PEN_GPU_OK,0,0);
     if(!decimal(text("/proc/sys/kernel/tainted"),beforeTaint_))return Denied("kernel-taint-unreadable");
     if(beforeTaint_&~((1ULL<<12)|(1ULL<<13)))return Denied("kernel-taint-present");
     for(const auto& module:kModules)if(!absent(std::string("/sys/module/")+module.name))return Denied("foreign-module-present");
@@ -523,8 +592,13 @@ class LinuxOperations final : public Operations {
       if(!SystemHeapTargetAllowed(target_->compatible,target_->boot))
         return Denied("heap-unmeasured-board");
       heapOps_->Allow(true);heapStarted_=true;
-      if(heapOwner_->Start()!=Profile::Gpu)return Denied("native-heap-unavailable-or-retained");
+      if(heapOwner_->Start()!=Profile::Gpu){
+        pen_gpu_trace_event(&trace_,PEN_GPU_HEAP,PEN_GPU_FAILED,0,0);
+        return Denied("native-heap-unavailable-or-retained");
+      }
+      pen_gpu_trace_event(&trace_,PEN_GPU_HEAP,PEN_GPU_OK,0,0);
     }
+    pen_gpu_trace_event(&trace_,PEN_GPU_OWNER_ADMIT,PEN_GPU_OK,0,0);
     reason_="stock-admitted";return true;
   }
   bool Cancelled() override {
@@ -552,6 +626,7 @@ class LinuxOperations final : public Operations {
     // No busybox retry, module insertion fallback, CRC override or force flags.
     int result=static_cast<int>(syscall(SYS_finit_module,fds_[index],options.c_str(),0));
     int error=errno;
+    pen_gpu_trace_event(&trace_,PEN_GPU_LOAD,result?PEN_GPU_FAILED:PEN_GPU_OK,PEN_GPU_ERRNO,result?error:0);
     auto observed=Inspect(index);
     unsigned long long taint=0;
     if(!decimal(text("/proc/sys/kernel/tainted"),taint) || ((taint&~beforeTaint_)&~((1ULL<<12)|(1ULL<<13)))) {
@@ -597,18 +672,24 @@ class LinuxOperations final : public Operations {
     std::fprintf(stderr,"Pen GPU owner: removed owned module=%s\n",kModules[index].name);return true;
   }
   ProbeResult Probe() override {
-    if(nativeHeap_ && (!heapStarted_ || heapOwner_->state().phase!=Phase::Ready))return ProbeResult::Failed;
+    if(nativeHeap_ && (!heapStarted_ || heapOwner_->state().phase!=Phase::Ready))
+      return ProbeFailed("probe-allocator-not-ready");
     const std::string executable=root_+"/libexec/pen-gpu-probe";
     std::vector<std::string> entries={"PATH=/usr/bin:/bin","LANG=C","HOME="+work_,"TMPDIR="+work_,
       "LD_LIBRARY_PATH="+root_+"/gpu/mali/lib:"+root_+"/lib",
       "LD_PRELOAD="+root_+"/gpu/mali/lib/libpen-mali-gbm-compat.so"};
+    if(trace_.meter) {
+      entries.push_back("PEN_GPU_PROBE_WORK="+work_);
+      entries.push_back("PEN_GPU_PROBE_SESSION="+session_);
+      entries.push_back("PEN_GPU_PROBE_GENERATION="+std::to_string(generation_));
+    }
     std::vector<char*> environment;for(auto& value:entries)environment.push_back(value.data());environment.push_back(nullptr);
     char* card=getenv("CHROMIUM_DRM_DEVICE");
-    if (!pen_drm_device_valid(card)) { reason_="invalid-probe-drm-device"; return ProbeResult::Failed; }
+    if (!pen_drm_device_valid(card)) return ProbeFailed("invalid-probe-drm-device");
     char* argv[]={const_cast<char*>(executable.c_str()),card,nullptr};
     posix_spawnattr_t attr;posix_spawn_file_actions_t actions;
-    if(posix_spawnattr_init(&attr))return ProbeResult::Failed;
-    if(posix_spawn_file_actions_init(&actions)) {posix_spawnattr_destroy(&attr);return ProbeResult::Failed;}
+    if(posix_spawnattr_init(&attr))return ProbeFailed("probe-spawn");
+    if(posix_spawn_file_actions_init(&actions)) {posix_spawnattr_destroy(&attr);return ProbeFailed("probe-spawn");}
     sigset_t mask,defaults;sigemptyset(&mask);sigemptyset(&defaults);
     for(int signal:{SIGTERM,SIGINT,SIGHUP,SIGPIPE})sigaddset(&defaults,signal);
     int result=posix_spawnattr_setsigmask(&attr,&mask);
@@ -618,9 +699,10 @@ class LinuxOperations final : public Operations {
     if(!result)result=posix_spawn_file_actions_addopen(&actions,STDIN_FILENO,"/dev/null",O_RDONLY,0);
     if(!result)result=posix_spawn(&probe_,executable.c_str(),&actions,&attr,argv,environment.data());
     posix_spawn_file_actions_destroy(&actions);posix_spawnattr_destroy(&attr);
-    if(result) {probe_=-1;return ProbeResult::Failed;}
+    if(result) {probe_=-1;return ProbeFailed("probe-spawn",PEN_GPU_ERRNO,result,PEN_GPU_PROBE_START);}
+    pen_gpu_trace_event(&trace_,PEN_GPU_PROBE_START,PEN_GPU_OK,0,0);
     auto deadline=Clock::now()+std::chrono::seconds(15),termination=deadline;
-    bool terminating=false,killed=false,groupReported=false;
+    bool terminating=false,killed=false,groupReported=false,cancelled=false;
     for(;;) {
       siginfo_t info={};
       if(waitid(P_PID,probe_,&info,WEXITED|WNOHANG|WNOWAIT)) {
@@ -632,13 +714,18 @@ class LinuxOperations final : public Operations {
         if(!groupBusy(probe_,&observation)) {
           int status=0;while(waitpid(probe_,&status,0)<0 && errno==EINTR) {}
           const auto group=probe_;probe_=-1;while(waitpid(-group,&status,WNOHANG)>0) {}
-          return !terminating && info.si_code==CLD_EXITED && !info.si_status?ProbeResult::Ready:ProbeResult::Failed;
+          if(terminating) return ProbeFailed(cancelled?"probe-cancelled":"probe-timeout",0,0,
+              PEN_GPU_PROBE_RESULT,cancelled?PEN_GPU_CANCELLED:PEN_GPU_TIMEOUT);
+          if(info.si_code!=CLD_EXITED)return ProbeFailed("probe-signal",0,0);
+          if(info.si_status)return ProbeFailed(probeExitReason(info.si_status),PEN_GPU_EXIT,info.si_status);
+          pen_gpu_trace_event(&trace_,PEN_GPU_PROBE_RESULT,PEN_GPU_OK,0,0);
+          return ProbeResult::Ready;
         }
         if(!groupReported && (observation.error || Clock::now()>=deadline)) {
           reportGroupFailure(probe_,observation);groupReported=true;
         }
       }
-      if(!terminating && (Cancelled() || Clock::now()>=deadline)) {
+      if(!terminating && ((cancelled=Cancelled()) || Clock::now()>=deadline)) {
         kill(-probe_,SIGTERM);terminating=true;termination=Clock::now();
       }
       if(terminating && !killed && Clock::now()-termination>=std::chrono::seconds(2)) {
@@ -694,6 +781,17 @@ class LinuxOperations final : public Operations {
   }
   std::string Module(unsigned index) const {return std::string("/sys/module/")+kModules[index].name;}
   bool Denied(const char* reason) {reason_=reason;std::fprintf(stderr,"Pen GPU unavailable: reason=%s\n",reason);return false;}
+  bool BootDenied(const char* reason,unsigned stage,int error) {
+    pen_gpu_trace_event(&trace_,stage,PEN_GPU_FAILED,PEN_GPU_ERRNO,error);
+    return Denied(reason);
+  }
+  ProbeResult ProbeFailed(const char* reason,unsigned type=0,int code=0,unsigned stage=PEN_GPU_PROBE_RESULT,
+      unsigned status=PEN_GPU_FAILED) {
+    reason_=reason;
+    pen_gpu_trace_event(&trace_,stage,status,type,code);
+    std::fprintf(stderr,"Pen GPU probe failed: stage=%s\n",reason);
+    return ProbeResult::Failed;
+  }
   bool CharacterNode() const {struct stat st;return !lstat("/dev/mali0",&st) && S_ISCHR(st.st_mode);}
   bool GpuBound() const {
     return canonical(std::string(kDevice)+"/driver/module")=="/sys/module/bifrost_kbase" &&
@@ -718,6 +816,7 @@ class LinuxOperations final : public Operations {
         (!beforePlatform_ || text(std::string(kDevice)+"/driver_override")==beforeOverride_);
   }
   std::string root_,work_,session_,boot_,token_,control_,reason_="initializing";
+  struct pen_gpu_trace trace_{};
   unsigned generation_=0,sequence_=0;
   int directory_=-1;pid_t probe_=-1;
   std::array<int,3> fds_{{-1,-1,-1}};

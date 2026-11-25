@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from supervisor_runtime_fixture import stage_runtime_boundary
 
 
 class SupervisorPmTests(unittest.TestCase):
@@ -39,6 +40,7 @@ class SupervisorPmTests(unittest.TestCase):
                 self.assertRegex(done.stderr,r'birth=0 phase=spawned code=-1 joined=0 wait_unproven=0')
                 self.assertRegex(done.stderr,r'birth=0 phase=joined code=6 joined=1 wait_unproven=0')
                 runtime=root/'runtime'
+                stage_runtime_boundary(runtime, gpu=True)
                 for name in ('browser-supervisor','pen_browser','weston'):
                     shutil.copy2(binary,runtime/name);(runtime/name).chmod(0o755)
                 for name,value in (('runtime-capabilities','gpu-private\n'),('gpu-owner-protocol','native-v1\n'),

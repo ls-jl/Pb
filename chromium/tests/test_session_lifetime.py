@@ -7,11 +7,13 @@ import subprocess
 import sys
 import tempfile
 import time
+from supervisor_runtime_fixture import stage_runtime_boundary
 
 PROJECT = Path(__file__).resolve().parents[2]
 with tempfile.TemporaryDirectory() as temporary:
     root = Path(temporary)
     (root/'lib').mkdir()
+    stage_runtime_boundary(root)
     def program(name, source):
         path=root/name;path.write_text(source);path.chmod(0o755)
     program('weston', '''#!/usr/bin/python3

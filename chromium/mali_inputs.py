@@ -23,6 +23,7 @@ HELPERS = {
     'pen-gpu-probe': 'chromium/runtime/pen-gpu-probe.c',
 }
 SOURCES = set(HELPERS.values()) | {
+    'chromium/shared/pen-gpu-diagnostics.h', 'chromium/shared/pen-launch-input.h',
     'scripts/build_gpu_helpers.sh', 'scripts/stage_gpu_runtime.sh',
     'scripts/build-env.sh', 'scripts/fetch_mali_driver.mjs',
     'scripts/verify_mali_runtime.mjs', 'scripts/verify_elf_abi.mjs',

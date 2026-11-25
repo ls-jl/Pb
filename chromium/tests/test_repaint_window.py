@@ -56,7 +56,7 @@ int main(void) {
                 self.assertIn('Only the isolated 7/11/13',result.stderr)
         backend=(project/'chromium/platform/pen-backend.c').read_text()
         self.assertIn('c->repaint_msec=pen_repaint_window(c->repaint_msec,b->use_gl);',backend)
-        self.assertLess(backend.index('if(!pen_repaint_trial_authorized('),backend.index('if (b->kms.fd < 0 || pen_kms_open'))
+        self.assertLess(backend.index('if(!pen_repaint_trial_authorized('),backend.index('b->kms.fd = open(device,'))
 
     def test_compiler_declaration_and_launch_cannot_hide_the_experiment(self):
         self.assertIsNone(command_window(['clang','-DPEN_REPAINT_WINDOW_TRIAL_EXTRA=11']))
@@ -83,7 +83,8 @@ int main(void) {
                 manifest=self.manifest(value);manifest.update(session_policy='lifetime-v1',gpu_kernel_policy='existing-device-only')
                 (root/'runtime-manifest.json').write_text(json.dumps(manifest))
                 for extra in ([],['--diagnostics','--diagnostic-timeout-seconds','0'],['--diagnostics','--gpu-mode','off']):
-                    with patch.object(sys,'argv',[str(source),'--runtime',str(root),'--jsapi',str(root/'absent'),*extra]),patch.object(subprocess,'run') as run:
+                    with patch.object(sys,'argv',[str(source),'--runtime',str(root),'--jsapi',str(root/'absent'),
+                            '--without-log-upload',*extra]),patch.object(subprocess,'run') as run:
                         with self.assertRaisesRegex(AssertionError,'bounded GPU diagnostics'):runpy.run_path(str(source),run_name='__main__')
                         run.assert_not_called()
 

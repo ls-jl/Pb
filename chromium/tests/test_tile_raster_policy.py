@@ -76,7 +76,8 @@ class TileRasterTests(unittest.TestCase):
             manifest = self.manifest(); manifest.update(session_policy='lifetime-v1', gpu_kernel_policy='existing-device-only')
             (root/'runtime-manifest.json').write_text(json.dumps(manifest))
             for flags in ([], ['--diagnostics','--diagnostic-timeout-seconds','0'], ['--diagnostics','--gpu-mode','off']):
-                with patch.object(sys, 'argv', [str(script),'--runtime',str(root),'--jsapi',str(root/'absent'),*flags]), patch.object(subprocess,'run') as calls:
+                with patch.object(sys, 'argv', [str(script),'--runtime',str(root),'--jsapi',str(root/'absent'),
+                        '--without-log-upload',*flags]), patch.object(subprocess,'run') as calls:
                     with self.assertRaisesRegex(AssertionError, 'bounded Mali tile diagnostics'):
                         runpy.run_path(str(script), run_name='__main__')
                     calls.assert_not_called()

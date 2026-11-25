@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+from supervisor_runtime_fixture import stage_runtime_boundary
 
 
 PROJECT = Path(__file__).resolve().parents[2]
@@ -227,6 +228,7 @@ def run(command, **kwargs):
 
 with tempfile.TemporaryDirectory(prefix='supervisor-finish-') as temporary:
     root = Path(temporary)
+    stage_runtime_boundary(root, gpu=True)
     source = root / 'finish.cc'
     source.write_text(HARNESS)
     binary = root / 'supervisor'

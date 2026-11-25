@@ -105,7 +105,7 @@ class UpdateDownload {
     explicit operator bool() const{return bool(callback);}
     void Run(bool ok,std::string error){auto next=std::move(callback);if(next)next(ok,std::move(error));}
   };
-  struct Timer {void Stop(){}};
+  struct Timer {int stops=0;void Stop(){++stops;}};
   explicit UpdateDownload(ServiceNetwork* network,std::shared_ptr<base::SequencedTaskRunner> io)
       :network_(network),io_(std::move(io)){}
   ~UpdateDownload();
@@ -123,7 +123,7 @@ class UpdateDownload {
   bool trial_full_concurrency_=false;
   int64_t last_trial_log_ms_=0;
   void PublishProgress() {}
-  Timer ramp_,progress_timer_;
+  Timer probe_deadline_,ramp_,progress_timer_;
 };
 #define fstatvfs DiskSpace
 #define ftruncate Truncate
@@ -214,6 +214,7 @@ void FinishWindow(bool cancel,bool destroy) {
   owner->probe_requests_={1,2};
   owner->Finish(true,"");owner->Finish(true,"");
   assert(callbacks==0 && network.releases==1 && network.cancelled.size()==2);
+  assert(owner->probe_deadline_.stops==1 && owner->ramp_.stops==1 && owner->progress_timer_.stops==1);
   io->IO();assert(callbacks==0 && std::filesystem::exists(directory.Path()));
   if(cancel)owner->Cancel();
   if(destroy)owner.reset();

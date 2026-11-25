@@ -3,6 +3,7 @@
  * WPE source/manifests stay unchanged for rollback; Chromium compiles this file.
  */
 #define _GNU_SOURCE
+#include "../shared/pen-gpu-diagnostics.h"
 
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
@@ -32,6 +33,13 @@ typedef struct gbm_bo *(*GbmCreateWithModifiers2Fn)(
     struct gbm_device *, uint32_t, uint32_t, uint32_t,
     const uint64_t *, unsigned int, uint32_t);
 typedef int (*GbmGetFdForPlaneFn)(struct gbm_bo *, int);
+
+static struct pen_gpu_trace probe_trace;
+static void probe_event(unsigned stage, bool ok, unsigned type, int code)
+{
+    pen_gpu_trace_event(&probe_trace,stage,ok?PEN_GPU_OK:PEN_GPU_FAILED,type,
+        ok || (type==PEN_GPU_EGL && code==EGL_SUCCESS)?0:code);
+}
 
 static bool contains_case_insensitive(const char *value, const char *needle)
 {
@@ -233,18 +241,22 @@ static bool test_linear_scanout(struct gbm_device *gbm, int drm_fd, const char *
     GbmGetFdForPlaneFn get_fd_for_plane =
         (GbmGetFdForPlaneFn)dlsym(RTLD_DEFAULT, "gbm_bo_get_fd_for_plane");
     if (!create_with_modifiers2 || !get_fd_for_plane) {
+        probe_event(PEN_GPU_GBM_ALLOC,false,0,0);
         fprintf(stderr, "gpu_probe: required GBM compatibility symbols missing\n");
         return false;
     }
 
+    errno=0;
     struct gbm_bo *bo = create_with_modifiers2(
         gbm, width, height, DRM_FORMAT_ARGB8888, &linear_modifier, 1,
         GBM_BO_USE_RENDERING | GBM_BO_USE_SCANOUT | GBM_BO_USE_LINEAR);
     if (!bo) {
+        errno=0;
         bo = gbm_bo_create(gbm, width, height, DRM_FORMAT_ARGB8888,
                            GBM_BO_USE_RENDERING | GBM_BO_USE_SCANOUT |
                                GBM_BO_USE_LINEAR);
     }
+    probe_event(PEN_GPU_GBM_ALLOC,bo!=NULL,PEN_GPU_ERRNO,errno);
     if (!bo) {
         fprintf(stderr, "gpu_probe: linear ARGB8888 GBM allocation failed\n");
         return false;
@@ -254,50 +266,71 @@ static bool test_linear_scanout(struct gbm_device *gbm, int drm_fd, const char *
     uint64_t modifier = gbm_bo_get_modifier(bo);
     int planes = gbm_bo_get_plane_count(bo);
     if (modifier != DRM_FORMAT_MOD_LINEAR && modifier != DRM_FORMAT_MOD_INVALID) {
+        probe_event(PEN_GPU_LAYOUT,false,0,0);
         fprintf(stderr, "gpu_probe: non-linear modifier=0x%llx\n",
                 (unsigned long long)modifier);
         goto out_bo;
     }
     if (planes != 1) {
+        probe_event(PEN_GPU_LAYOUT,false,0,0);
         fprintf(stderr, "gpu_probe: unsupported plane_count=%d\n", planes);
         goto out_bo;
     }
 
+    errno=0;
     int dma_fd = get_fd_for_plane(bo, 0);
+    int export_error=errno;
+    probe_event(PEN_GPU_EXPORT,dma_fd>=0,PEN_GPU_ERRNO,export_error);
     if (dma_fd < 0) {
-        fprintf(stderr, "gpu_probe: DMA-BUF export failed errno=%d\n", errno);
+        fprintf(stderr, "gpu_probe: DMA-BUF export failed errno=%d\n", export_error);
         goto out_bo;
     }
     uint32_t pitch = gbm_bo_get_stride(bo);
     if (!test_linear_cpu_map(drm_fd, path, dma_fd, pitch, width, height)) {
+        probe_event(PEN_GPU_MAP,false,0,0);
         fprintf(stderr, "gpu_probe: DMA-BUF CPU mapping failed\n");
         close(dma_fd);
         goto out_bo;
     }
+    probe_event(PEN_GPU_MAP,true,0,0);
 
     /* PRIME may return an existing handle on the same DRM file, without a
      * new ownership reference. Keep scanout imports separate from GBM BOs. */
     int import_fd = open_probe_drm_file(drm_fd, path);
-    if (import_fd < 0) { close(dma_fd); goto out_bo; }
+    if (import_fd < 0) { probe_event(PEN_GPU_PRIME,false,0,0);close(dma_fd);goto out_bo; }
     uint32_t handle = 0;
+    errno=0;
     if (drmPrimeFDToHandle(import_fd, dma_fd, &handle) != 0) {
-        fprintf(stderr, "gpu_probe: drmPrimeFDToHandle failed errno=%d\n", errno);
+        const int error=errno;
+        probe_event(PEN_GPU_PRIME,false,PEN_GPU_ERRNO,error);
+        fprintf(stderr, "gpu_probe: drmPrimeFDToHandle failed errno=%d\n", error);
         close(import_fd);
         close(dma_fd);
         goto out_bo;
     }
+    probe_event(PEN_GPU_PRIME,true,0,0);
     uint32_t handles[4] = { handle, 0, 0, 0 };
     uint32_t pitches[4] = { pitch, 0, 0, 0 };
     uint32_t offsets[4] = { 0, 0, 0, 0 };
     uint32_t framebuffer = 0;
+    errno=0;
     if (drmModeAddFB2(import_fd, width, height, DRM_FORMAT_ARGB8888,
                       handles, pitches, offsets, &framebuffer, 0) != 0) {
-        fprintf(stderr, "gpu_probe: drmModeAddFB2 failed errno=%d\n", errno);
+        const int error=errno;
+        probe_event(PEN_GPU_FB,false,PEN_GPU_ERRNO,error);
+        fprintf(stderr, "gpu_probe: drmModeAddFB2 failed errno=%d\n", error);
     } else {
+        probe_event(PEN_GPU_FB,true,0,0);
+        errno=0;
         ok = drmModeRmFB(import_fd, framebuffer) == 0;
+        if(!ok)probe_event(PEN_GPU_PROBE_CLEANUP,false,PEN_GPU_ERRNO,errno);
     }
     struct drm_gem_close close_request = { .handle = handle };
-    if (drmIoctl(import_fd, DRM_IOCTL_GEM_CLOSE, &close_request)) ok = false;
+    errno=0;
+    if (drmIoctl(import_fd, DRM_IOCTL_GEM_CLOSE, &close_request)) {
+        probe_event(PEN_GPU_PROBE_CLEANUP,false,PEN_GPU_ERRNO,errno);
+        ok=false;
+    }
     close(import_fd);
     close(dma_fd);
 
@@ -308,15 +341,23 @@ out_bo:
 
 int main(int argc, char **argv)
 {
+    const char *generation=getenv("PEN_GPU_PROBE_GENERATION");
+    if(generation && *generation && strlen(generation)<=9 && strspn(generation,"0123456789")==strlen(generation))
+        pen_gpu_trace_open(&probe_trace,getenv("PEN_GPU_PROBE_WORK"),getenv("PEN_GPU_PROBE_SESSION"),
+            (unsigned)strtoul(generation,NULL,10),PEN_GPU_PROBE);
     const char *drm_path = argc > 1 ? argv[1] : "/dev/dri/card0";
     int drm_fd = open(drm_path, O_RDWR | O_CLOEXEC);
     if (drm_fd < 0) {
-        fprintf(stderr, "gpu_probe: open %s failed errno=%d\n", drm_path, errno);
+        const int error=errno;
+        probe_event(PEN_GPU_DRM_OPEN,false,PEN_GPU_ERRNO,error);
+        fprintf(stderr, "gpu_probe: open %s failed errno=%d\n", drm_path, error);
         return 10;
     }
+    probe_event(PEN_GPU_DRM_OPEN,true,0,0);
     errno = 0;
     struct gbm_device *gbm = gbm_create_device(drm_fd);
     int gbm_errno = errno;
+    probe_event(PEN_GPU_GBM_DEVICE,gbm!=NULL,PEN_GPU_ERRNO,gbm_errno);
     if (!gbm) {
         report_gbm_device_failure(drm_path, "startup-gbm", gbm_errno);
         close(drm_fd);
@@ -332,12 +373,14 @@ int main(int argc, char **argv)
     EGLint major = 0;
     EGLint minor = 0;
     if (display == EGL_NO_DISPLAY || !eglInitialize(display, &major, &minor)) {
-        fprintf(stderr, "gpu_probe: EGL initialize failed error=0x%x\n",
-                eglGetError());
+        const EGLint error=eglGetError();
+        probe_event(PEN_GPU_EGL_INIT,false,PEN_GPU_EGL,error);
+        fprintf(stderr, "gpu_probe: EGL initialize failed error=0x%x\n",error);
         gbm_device_destroy(gbm);
         close(drm_fd);
         return 12;
     }
+    probe_event(PEN_GPU_EGL_INIT,true,0,0);
 
     const EGLint config_attributes[] = {
         EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
@@ -349,12 +392,14 @@ int main(int argc, char **argv)
     EGLint config_count = 0;
     if (!eglChooseConfig(display, config_attributes, &config, 1, &config_count) ||
         config_count != 1) {
+        probe_event(PEN_GPU_EGL_CONFIG,false,PEN_GPU_EGL,eglGetError());
         fprintf(stderr, "gpu_probe: EGL config unavailable\n");
         eglTerminate(display);
         gbm_device_destroy(gbm);
         close(drm_fd);
         return 13;
     }
+    probe_event(PEN_GPU_EGL_CONFIG,true,0,0);
     const EGLint context_attributes[] = {
         EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE
     };
@@ -368,8 +413,9 @@ int main(int argc, char **argv)
                                                  surface_attributes);
     if (context == EGL_NO_CONTEXT || surface == EGL_NO_SURFACE ||
         !eglMakeCurrent(display, surface, surface, context)) {
-        fprintf(stderr, "gpu_probe: EGL context/surface failed error=0x%x\n",
-                eglGetError());
+        const EGLint error=eglGetError();
+        probe_event(PEN_GPU_EGL_CONTEXT,false,PEN_GPU_EGL,error);
+        fprintf(stderr, "gpu_probe: EGL context/surface failed error=0x%x\n",error);
         if (surface != EGL_NO_SURFACE) eglDestroySurface(display, surface);
         if (context != EGL_NO_CONTEXT) eglDestroyContext(display, context);
         eglTerminate(display);
@@ -377,6 +423,7 @@ int main(int argc, char **argv)
         close(drm_fd);
         return 14;
     }
+    probe_event(PEN_GPU_EGL_CONTEXT,true,0,0);
 
     const char *egl_vendor = eglQueryString(display, EGL_VENDOR);
     const char *gl_vendor = (const char *)glGetString(GL_VENDOR);
@@ -391,6 +438,7 @@ int main(int argc, char **argv)
                 contains_case_insensitive(gl_vendor, "arm") ||
                 contains_case_insensitive(gl_renderer, "mali");
     bool gles_ok = mali && test_gles();
+    probe_event(PEN_GPU_GLES,gles_ok,0,0);
     bool scanout_ok = gles_ok && test_linear_scanout(gbm, drm_fd, drm_path);
 
     eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);

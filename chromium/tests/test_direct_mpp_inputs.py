@@ -10,6 +10,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from direct_mpp_inputs import verify_candidate
+from media_source import MPP_DRM_PATCH
 
 
 class CandidateTests(unittest.TestCase):
@@ -23,6 +24,7 @@ class CandidateTests(unittest.TestCase):
         (self.project/'sources.json').write_text(json.dumps({'mpp':{'revision':'a'*40}}))
         sources=['media/'+name for name in ('CMakeLists.txt','exports.map','pen_mpp.cc','pen_mpp.h','pen_mpp_allocator.c')]
         sources+=['media-toolchain.cmake','toolchain.cmake','sdk_config.py','media_source.py','tests/direct_mpp_probe.cc','build_direct_mpp.py']
+        sources.append(MPP_DRM_PATCH)
         files=['direct-mpp-probe','lib/libpen_mpp.so','lib/libpen_mpp.so.1','lib/libpen_mpp.so.1.0.0',
             'lib/librockchip_mpp.so.1','licenses/mpp/Apache-2.0','licenses/mpp/MIT','licenses/project-LICENSE']
         self.manifest={'kind':'direct-mpp-native-candidate','inputs':{'mpp_revision':'a'*40,
@@ -65,7 +67,7 @@ class CandidateTests(unittest.TestCase):
             verify_candidate(self.candidate,self.project)
 
     def test_new_path_module_and_included_toolchain_are_sealed_sources(self):
-        for name in ('sdk_config.py','toolchain.cmake'):
+        for name in ('sdk_config.py','toolchain.cmake',MPP_DRM_PATCH):
             path=self.project/name;before=path.read_bytes()
             path.write_bytes(before+b'changed')
             with self.subTest(name=name),self.assertRaisesRegex(AssertionError,'Stale direct MPP source'):

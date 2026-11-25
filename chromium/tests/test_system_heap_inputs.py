@@ -44,6 +44,14 @@ class AdmissionTests(unittest.TestCase):
         # silently omitted; its owned allocator remains disabled.
         header.write_text(heap.replace(orange,orange.replace(',true}',',false}')))
         self.assertFalse(REAL_PINS(self.root)['targets'][0]['owned_allocator'])
+        new_boot='ab'*32
+        header.write_text(heap.replace(orange,orange+orange.replace(expected[0]['boot_sha256'],new_boot)))
+        with self.assertRaises(ValueError):REAL_PINS(self.root)
+        stock_line=next(line for line in stock.splitlines(True) if '{"rockchip,rk3562-orange-v10"' in line)
+        (runtime/'pen-gpu-stock-profile.h').write_text(
+            stock.replace(stock_line,stock_line+stock_line.replace(expected[0]['boot_sha256'],new_boot)))
+        self.assertIn(dict(board=expected[0]['board'],boot_sha256=new_boot,owned_allocator=True),
+                      REAL_PINS(self.root)['targets'])
 
     def test_real_allocator_gate_rejects_cross_board_boots_and_unknown_devices(self):
         rows=REAL_PINS()['targets']

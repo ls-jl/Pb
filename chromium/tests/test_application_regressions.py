@@ -14,6 +14,7 @@ import tempfile
 import unittest
 
 from test_mpp_video_encoder_rates import method
+from supervisor_runtime_fixture import stage_runtime_boundary
 
 PROJECT = Path(__file__).resolve().parents[2]
 FLAGS = ['-std=c++20', '-O1', '-g', '-Wall', '-Wextra', '-Werror',
@@ -170,6 +171,7 @@ class ApplicationRegressions(unittest.TestCase):
                 path = root / name
                 path.write_text(text)
                 path.chmod(0o755)
+            stage_runtime_boundary(root)
             session = 'a' * 32
             environment = {key: value for key, value in ENV.items() if not key.startswith('CHROMIUM_')}
             environment.update(CHROMIUM_SESSION_ID=session, CHROMIUM_GPU_MODE='off',
@@ -206,8 +208,15 @@ class ApplicationRegressions(unittest.TestCase):
                 self.assertEqual(result.returncode, 2)
                 self.assertEqual(receipt['reason'], 'start_failed')
                 self.assertFalse(receipt['everReady'])
-                self.assertEqual(receipt['phase'], phase)
+                self.assertEqual(receipt['phase'], phase, result.stderr)
                 self.assertFalse((var / 'attempts').exists())
+            module = root/'modules/pen-shell.so'
+            module.unlink()
+            result, receipt, var = run()
+            self.assertEqual(receipt['phase'], 'runtime_directories_or_shared_memory')
+            self.assertIn('missing bundled Weston module pen-shell.so', result.stderr)
+            self.assertFalse((var/'attempts').exists())
+            module.touch()
             marker = root / 'runtime-capabilities'
             marker.write_text('invalid\n')
             result, receipt, var = run()

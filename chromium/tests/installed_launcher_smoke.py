@@ -33,6 +33,19 @@ PKG = '/userdisk/secondary/miniapp/data/mini_app/pkg/' + APP_ID
 WORK = PKG + '/data/browser/chromium'
 SERIAL_PROFILES = {'MEB0400008900794': 'meb', 'MEA2300009007113': 'y02',
                    '7G12000010905426': 'y07'}
+PRODUCTION_UPLOAD = 'https://cdn.ls-jl.cn/api/logs'
+
+
+def launch_log_status(raw):
+    match = re.fullmatch(r'([0-9a-f]{8}):([0-6]):([0-6]):([0-9]{1,2}):(active|storage|unconfigured)', raw)
+    if match is None:
+        return None
+    code, produced, queued, acknowledged, state = match.groups()
+    produced, queued, acknowledged = map(int, (produced, queued, acknowledged))
+    if queued > produced or acknowledged > 63 or acknowledged.bit_count() > queued:
+        return None
+    return dict(feedback_code=code, produced=produced, queued=queued,
+                acknowledged=[i for i in range(6) if acknowledged & (1 << i)], state=state)
 
 
 def preserving_test_home(registry, installed_manifest=None):
@@ -197,6 +210,10 @@ def main():
     parser.add_argument('--tabs-smoke', action='store_true', help='Ordinary package: create more than eight logical tabs, then restore original tabs through native UI')
     parser.add_argument('--permission-smoke', action='store_true', help='Ordinary package: open site permission management from the actual toolbar, without changing any permission')
     parser.add_argument('--official-keyboard-smoke', action='store_true', help='Also await physically operated official cancel/confirm; requires --keyboard-smoke')
+    parser.add_argument('--production-log-smoke', action='store_true',
+        help='Invited beta only: observe real production HTTPS acknowledgements without modifying consent, network or request data')
+    parser.add_argument('--production-log-retry', metavar='FEEDBACK_CODE',
+        help='With --production-log-smoke --installed: reopen only the launcher and observe normal retry of an existing queue')
     args = parser.parse_args()
     if args.fresh and args.installed:
         parser.error('--fresh cannot verify an existing installation')
@@ -208,6 +225,12 @@ def main():
         parser.error('--tabs-smoke requires an ordinary package without --keyboard-smoke')
     if args.permission_smoke and (args.keyboard_smoke or args.tabs_smoke or args.update_smoke):
         parser.error('--permission-smoke requires a standalone ordinary UI trial')
+    if args.production_log_smoke and (args.keyboard_smoke or args.tabs_smoke or args.update_smoke or
+                                      args.permission_smoke):
+        parser.error('--production-log-smoke must not exercise other browser UI or contact the update service')
+    if args.production_log_retry is not None and not (
+            args.production_log_smoke and args.installed and re.fullmatch(r'[0-9a-f]{8}', args.production_log_retry)):
+        parser.error('--production-log-retry requires --production-log-smoke --installed and an eight-digit feedback code')
     assert args.serial in SERIAL_PROFILES, 'Unmeasured launcher pen'
     profile = capture_trial_profile(SERIAL_PROFILES[args.serial])
     receipt = json.loads((args.archive.parent / 'package-receipt.json').read_text())
@@ -222,6 +245,15 @@ def main():
         runtime_manifest = json.loads(runtime_bytes)
         expanded_size = sum(entry.file_size for entry in archive.infolist())
         engine_sha256 = next(item['sha256'] for item in runtime_manifest['files'] if item['path'] == 'pen_browser')
+        if args.production_log_smoke:
+            config_bytes = archive.read('assets/browser-log-upload.json')
+            config = json.loads(config_bytes)
+            assert config['endpoint'] == PRODUCTION_UPLOAD and config['startup_policy'] == 'beta-auto-v1'
+            credential_sha = hashlib.sha256(config_bytes).hexdigest()
+            log_worker_sha = next(row['sha256'] for row in runtime_manifest['files']
+                                  if row['path'] == 'libexec/pen-launch-diag')
+            assert receipt.get('log_upload_configured') is True
+            assert receipt.get('startup_diagnostics_policy') == 'beta-auto'
     launch_configuration(receipt, manifest, args.keyboard_smoke)
     args.output.mkdir(parents=True, mode=0o700, exist_ok=False)
     result = dict(serial=args.serial, archive_sha256=digest(args.archive), outcome='preflight',
@@ -242,6 +274,9 @@ def main():
     def stopped():
         return not shell('pidof pen_browser browser-supervisor weston pen-vis-copy || true')
 
+    def diagnostic_worker():
+        return shell('pidof pen-launch-diag || true')
+
     def wait(test, label, seconds=30):
         until = time.monotonic() + seconds
         while time.monotonic() < until:
@@ -253,6 +288,10 @@ def main():
 
     assert shell('uname -m') == 'aarch64'
     assert stopped() and not shell('pidof wpe-drm-minimal WPEWebProcess WPENetworkProcess || true')
+    if args.production_log_smoke:
+        assert not diagnostic_worker(), 'An existing log worker owns the current session'
+        assert read(WORK + '/diagnostics/launch-consent') != 'off', 'Existing user opt-out was preserved'
+        result['scope'] = 'Normal beta launcher and browser, direct production HTTPS, no test endpoint or consent override'
     free = int(shell('df -Pk /userdisk').splitlines()[-1].split()[3])*1024
     backup_size = 0 if args.fresh else int(shell('du -sk ' + q(PKG+'/data')).split()[0])*1024
     needed = backup_size + 128*1024**2 + (0 if args.installed else expanded_size + args.archive.stat().st_size)
@@ -290,6 +329,8 @@ def main():
     owned = None
     launched = False
     woke = False
+    diagnostic_opened = False
+    retry_archive = None
 
     def verify_host():
         assert read('/proc/sys/kernel/random/boot_id') == boot
@@ -368,6 +409,9 @@ def main():
         else:
             result['installed_jsapi'] = dict(kind='byte-identical', sha256=contract['jsapi_sha256'])
         assert shell('sha256sum ' + q(runtime + '/pen_browser')).split()[0] == engine_sha256
+        if args.production_log_smoke:
+            assert shell('sha256sum ' + q(runtime + '/libexec/pen-launch-diag')).split()[0] == log_worker_sha
+            assert shell('sha256sum ' + q(slot + '/assets/browser-log-upload.json')).split()[0] == credential_sha
         if not args.fresh:
             after_hashes = shell('cd ' + q(PKG) + '; find data -type f -exec sha256sum {} + | sort')
             assert before_hashes == after_hashes, 'Install changed existing data'
@@ -379,10 +423,27 @@ def main():
             from installed_local_keyboard_checks import keyboard_preference as read_keyboard_preference
             keyboard_preference = read_keyboard_preference(adb, shell, WORK)
         result['installed_slot'] = slot
+        if args.production_log_retry:
+            diagnostics = WORK + '/diagnostics'
+            origins = shell('find ' + q(diagnostics) + ' -maxdepth 1 -type f').splitlines()
+            queued = [path for path in origins if re.fullmatch(r'launch-[0-9a-f]{32}|.{36}\.json\.gz',
+                                                              Path(path).name)]
+            assert len(queued) == 1, 'Queue occupancy could cause eviction instead of delivery'
+            retry_archive = queued[0]
+            assert re.fullmatch('launch-' + args.production_log_retry + r'[0-9a-f]{24}', Path(retry_archive).name)
+            rows = shell('sqlite3 -readonly ' + q(retry_archive) + ' ' +
+                         q('select seq,created,attempts,retry from segments order by seq')).splitlines()
+            samples = [tuple(map(int, row.split('|'))) for row in rows]
+            now = int(shell('date +%s'))
+            assert samples and all(0 <= seq <= 5 and 0 <= now-created < 3600 and attempts > 0
+                                   and 0 < retry <= now for seq, created, attempts, retry in samples)
+            result['retry'] = dict(feedback_code=args.production_log_retry, pending=[row[0] for row in samples])
         if initial_power == '4':
             reply = json.loads(shell(q(remote + '/wake') + ' /dev/input/by-path/rk805-pwrkey ' + q(power)))
             assert reply == dict(already_awake=False, key_events=2, released=True, awake=True)
             woke = True
+        preceding_log_status = read(WORK + '/diagnostics/launch-status') if args.production_log_smoke else ''
+        diagnostic_opened = args.production_log_smoke
         raw = shell('miniapp_cli start ' + APP_ID + ' index')
         assert re.search(r'"ret"\s*:\s*0\b', raw), raw
         time.sleep(.8)
@@ -402,6 +463,55 @@ def main():
         result['launcher_point'] = point
         result['touch_info'] = json.loads(shell(q(remote + '/touch') + ' ' + q(touch) + ' info'))
         validate_touch_info(result['touch_info'], profile)
+        if args.production_log_smoke:
+            previous_status = launch_log_status(preceding_log_status)
+            previous_code = previous_status['feedback_code'] if previous_status else None
+            log_observations = result['log_upload'] = dict(
+                endpoint=PRODUCTION_UPLOAD, required_segments=list(range(4)), observations=[])
+            verified_log_code = None
+
+            def observe_log():
+                nonlocal verified_log_code
+                verify_host()
+                current = launch_log_status(read(WORK + '/diagnostics/launch-status'))
+                if current is None or current['feedback_code'] == previous_code:
+                    return None
+                workers = diagnostic_worker().split()
+                assert len(workers) <= 1 and all(pid.isdecimal() for pid in workers), 'Diagnostic process not unique'
+                owner = shell('readlink /proc/' + workers[0] + '/exe || true') if workers else ''
+                if owner:
+                    assert owner == runtime + '/libexec/pen-launch-diag'
+                    if verified_log_code is None:
+                        verified_log_code = current['feedback_code']
+                else:
+                    # The owned worker normally exits after persisting the last ACK.
+                    # A partial snapshot read before that exit is not the final receipt.
+                    current = launch_log_status(read(WORK + '/diagnostics/launch-status'))
+                if current is None or verified_log_code is None:
+                    return None
+                assert current['feedback_code'] == verified_log_code, 'Diagnostic feedback owner changed'
+                if not log_observations['observations'] or current != log_observations['observations'][-1]:
+                    log_observations['observations'].append(current)
+                    print('Production diagnostics:', json.dumps(current), flush=True)
+                return current
+
+            # GPU-priority beta reports are produced only after the user starts
+            # the browser. An existing queue may still drain from the launcher.
+            log_observations['before_browser'] = 'current-session starts on physical launch'
+            if retry_archive:
+                wait(lambda: shell('if test ! -e ' + q(retry_archive) +
+                                   '; then printf acknowledged; fi') == 'acknowledged',
+                     'Pending production segment did not drain on normal launcher reopen', 55)
+                assert stopped(), 'Launcher-only retry started the browser'
+                result['retry']['acknowledged'] = list(result['retry']['pending'])
+                raw = shell('miniapp_cli start ' + home + ' index')
+                assert re.search(r'"ret"\s*:\s*0\b', raw), raw
+                result['diagnostic_worker_stopped'] = wait(
+                    lambda: not diagnostic_worker(), 'Home did not stop the diagnostic worker', 20)
+                diagnostic_opened = False
+                verify_host()
+                result['outcome'] = 'passed'
+                return
         previous = read(WORK + '/browser-session')
         log_before = len(read('/userdata/applog/YD_PEN_APP.log'))
         x, y = raw_point(*point, *profile.screen, profile.crop)
@@ -452,7 +562,7 @@ def main():
         result['live_geometry'] = geometry
         if args.keyboard_smoke or args.tabs_smoke or args.update_smoke:
             assert geometry['mode'] == 'native', 'Specialized fixture requires native mode; preserve the saved direction'
-        if not args.keyboard_smoke:
+        if not args.keyboard_smoke and not args.production_log_smoke:
             # Presentation alone missed a touch-disabled ordinary package.
             # Exercise the real configured seat -> Wayland -> Views path too.
             wait(lambda:read(WORK + '/input-enabled').strip() == '1', 'Foreground input remained blocked')
@@ -538,6 +648,16 @@ def main():
                 address_point=permission_address_point(read(WORK+'/chromium.log'),
                     geometry['width'],geometry['height']),
                 primary_snapshot=snapshot, official=args.official_keyboard_smoke)
+        if args.production_log_smoke:
+            def all_reports_received():
+                observation = observe_log()
+                if (observation and observation['produced'] == 4 and observation['queued'] == 4 and
+                        observation['acknowledged'] == log_observations['required_segments']):
+                    return observation
+                return None
+
+            log_observations['server_confirmed'] = wait(
+                all_reports_received, 'Production server did not acknowledge every startup segment', 175)
         app_log = read('/userdata/applog/YD_PEN_APP.log')[log_before:]
         assert '不支持的浏览器引擎' not in app_log
         raw = shell('miniapp_cli start ' + home + ' index')
@@ -550,9 +670,14 @@ def main():
         drm = read('/sys/kernel/debug/dri/0/state')
         plane = re.search(r'^plane\[75\]:[^\n]*\n(.*?)(?=^plane\[|^crtc\[|\Z)', drm, re.M | re.S)
         assert plane and 'crtc=(null)' in plane[1] and re.search(r'^\s*fb=0\s*$', plane[1], re.M)
-        shell('miniapp_cli start ' + APP_ID + ' index')
-        time.sleep(.6)
-        wait(lambda:launcher_ready('launcher-after'), 'No launcher after orderly Home return', 15)
+        if args.production_log_smoke:
+            result['diagnostic_worker_stopped'] = wait(
+                lambda: not diagnostic_worker(), 'Home did not stop the diagnostic worker', 20)
+            diagnostic_opened = False
+        else:
+            shell('miniapp_cli start ' + APP_ID + ' index')
+            time.sleep(.6)
+            wait(lambda:launcher_ready('launcher-after'), 'No launcher after orderly Home return', 15)
         verify_host()
         result['outcome'] = 'passed'
     except Exception as error:
@@ -563,10 +688,13 @@ def main():
             failure=dict(type=type(error).__name__, line=trace.tb_lineno))
         raise
     finally:
-        if launched:
+        if launched or diagnostic_opened:
             try:
                 shell('miniapp_cli start ' + home + ' index')
                 wait(stopped, 'Home cleanup incomplete', 30)
+                if args.production_log_smoke:
+                    result['diagnostic_worker_stopped'] = wait(
+                        lambda: not diagnostic_worker(), 'Home did not stop the diagnostic worker', 20)
             except Exception as cleanup_error:
                 result['cleanup_error'] = str(cleanup_error)
                 if owned:

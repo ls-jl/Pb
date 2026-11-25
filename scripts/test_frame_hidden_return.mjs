@@ -48,7 +48,11 @@ function fixture(engine, ready = true, inputRegistry) {
     setBrowserVisible: value => { calls.visibility.push({ session: value.session, visible: value.visible }); return true },
     refreshHostScene: value => calls.scenes.push({ session: value.session, visible: value.visible }),
     startBrowser: value => { calls.starts.push(value); native.running = true; return 123 },
-    stopBrowser: value => { calls.stops.push({ session: value.session, workdir: value.workdir }); native.running = false },
+    stopBrowser: value => {
+      calls.stops.push({ session: value.session, workdir: value.workdir })
+      native.running = false
+      return true
+    },
     consumeBrowserExitStatus: () => ({ reason: 'user_shutdown', code: 74, session: native.session }),
     pollKeyboardRequest: () => native.request ? JSON.stringify(native.request) : '',
     pollKeyboardCompletion: () => native.completion ? JSON.stringify(native.completion) : '',

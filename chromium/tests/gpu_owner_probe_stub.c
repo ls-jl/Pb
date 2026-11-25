@@ -4,6 +4,8 @@
 #include <time.h>
 #include <string.h>
 int main(int argc,char **argv) {
-    if(argc!=2 || strcmp(argv[1],"/dev/dri/card2"))return 2;
+    if(argc!=2)return 2;
+    if(!strcmp(argv[1],"/dev/dri/card3"))return 11;
+    if(strcmp(argv[1],"/dev/dri/card2"))return 2;
     struct timespec delay={.tv_nsec=80000000};nanosleep(&delay,0);return 0;
 }

@@ -35,6 +35,28 @@ int main(int argc,char** argv) {
   assert(argc==2 || argc==3);
   const std::string path=argv[1],session(32,'a');
   int directory=open(path.c_str(),O_RDONLY|O_DIRECTORY|O_CLOEXEC);assert(directory>=0);
+  if(argc==3 && !std::strcmp(argv[2],"boot-evidence")){
+    auto block=[](int,struct stat* st){st->st_mode=S_IFBLK;return 0;};
+    auto file=[](int,struct stat* st){st->st_mode=S_IFREG;return 0;};
+    auto statError=[](int,struct stat*){errno=EBADF;return -1;};
+    auto hash=[](int,size_t,int*){return std::string("expected");};
+    auto unreadable=[](int,size_t,int* error){*error=EIO;return std::string();};
+    assert(readBoot(-1,EACCES,block,hash).error==EACCES);
+    assert(readBoot(directory,0,block,unreadable).stage==PEN_GPU_BOOT_READ);
+    assert(readBoot(directory,0,statError,hash).stage==PEN_GPU_BOOT_STAT);
+    assert(readBoot(directory,0,file,hash).stage==PEN_GPU_BOOT_TYPE);
+    const StockTarget rows[]={{"measured","old",true},{"measured","new",true},{"other","third",false}};
+    bool clash=false;
+    assert(!std::strcmp(measuredBoard(std::string("measured\0",9),rows,clash),"measured"));
+    assert(!measuredBoard(std::string("not-measured\0",13),rows,clash) && !clash);
+    assert(!measuredBoard(std::string("measured\0other\0",15),rows,clash) && clash);
+    assert(measuredBoot("measured","old",rows)==&rows[0] && measuredBoot("measured","new",rows)==&rows[1]);
+    assert(!measuredBoot("measured","third",rows) && !measuredBoot("other","new",rows));
+    const StockTarget duplicate[]={{"measured","old",true},{"measured","old",false}};
+    assert(!measuredBoot("measured","old",duplicate));
+    assert(readBoot(directory,0,block,hash).digest=="expected");
+    close(directory);return 0;
+  }
   if(argc==3 && std::string(argv[2]).rfind("heap-",0)==0) {
     const auto store=[&](const char* name,const char* value) {
       int fd=open((path+"/"+name).c_str(),O_WRONLY|O_CREAT|O_EXCL,0600);assert(fd>=0);
