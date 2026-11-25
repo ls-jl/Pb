@@ -1,6 +1,6 @@
 // Copyright (c) 2026 ls-jl. SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
-#ifndef PEN_BROWSER_AUDIO_BACKEND_POLICY_H_
-#define PEN_BROWSER_AUDIO_BACKEND_POLICY_H_
+#ifndef PEN_BROWSER_PLATFORM_AUDIO_BACKEND_POLICY_H_
+#define PEN_BROWSER_PLATFORM_AUDIO_BACKEND_POLICY_H_
 
 namespace pen {
 
@@ -13,4 +13,4 @@ constexpr bool UsePenAlsaProfile(bool pen_runtime,
 
 }  // namespace pen
 
-#endif  // PEN_BROWSER_AUDIO_BACKEND_POLICY_H_
+#endif  // PEN_BROWSER_PLATFORM_AUDIO_BACKEND_POLICY_H_

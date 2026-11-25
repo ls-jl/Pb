@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
-#include "pen_browser/pen_bluetooth_devices.h"
+#include "pen_browser/platform/audio/pen_bluetooth_devices.h"
 #include "pen_browser/pen-capture-host.h"
 
 #include <gio/gio.h>

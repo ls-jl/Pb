@@ -7,7 +7,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
-#include "pen_audio_backend_policy.h"
+#include "../platform/audio/pen_audio_backend_policy.h"
 
 #define BUILDFLAG(flag) 0
 #define DCHECK(value) assert(value)

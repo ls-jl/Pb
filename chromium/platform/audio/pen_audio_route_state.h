@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
-#ifndef PEN_BROWSER_PEN_AUDIO_ROUTE_STATE_H_
-#define PEN_BROWSER_PEN_AUDIO_ROUTE_STATE_H_
+#ifndef PEN_BROWSER_PLATFORM_PEN_AUDIO_ROUTE_STATE_H_
+#define PEN_BROWSER_PLATFORM_PEN_AUDIO_ROUTE_STATE_H_
 
 #include <algorithm>
 #include <cstdint>

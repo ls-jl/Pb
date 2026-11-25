@@ -62,12 +62,8 @@ executable("pen_browser") {
     "pen_capture_device_state.cc",
     "pen_capture_leases.h",
     "pen_capture_audio_config.h",
-    "pen_audio_route_state.cc",
-    "pen_audio_route_state.h",
     "pen_audio_routes.cc",
     "pen_audio_routes.h",
-    "pen_bluetooth_devices.cc",
-    "pen_bluetooth_devices.h",
     "pen-capture-host.h",
     "pen-host-scene-wire.h",
     "pen_capture_prompt.cc",
@@ -149,8 +145,9 @@ executable("pen_browser") {
     "pen_diagnostics.h",
   ]
   defines = [ "PEN_BROWSER_VERSION=\"$pen_browser_version\"", "PEN_CHROMIUM_SQLITE" ]
-  configs += [ "//build/config/linux:glib", ":pen_gio" ]
+  configs += [ "//build/config/linux:glib" ]
   deps = [
+    ":platform_audio",
     "input_method:pen_pinyin",
     ":pak",
     "//base",
@@ -293,6 +290,18 @@ source_set("mpp_encoder") {
     cflags_cc = [ "-Xclang", "-plugin-arg-raw-ptr-plugin", "-Xclang",
                   "raw-ptr-exclude-path=" + rebase_path("//pen_browser/pen_mpp_encoder.h", root_build_dir) ]
   }
+}
+
+source_set("platform_audio") {
+  sources = [
+    "platform/audio/pen_audio_route_state.cc",
+    "platform/audio/pen_audio_route_state.h",
+    "platform/audio/pen_bluetooth_devices.cc",
+    "platform/audio/pen_bluetooth_devices.h",
+    "pen-capture-host.h",
+    "pen-host-scene-wire.h",
+  ]
+  configs += [ ":pen_gio" ]
 }
 
 source_set("audio_policy") {

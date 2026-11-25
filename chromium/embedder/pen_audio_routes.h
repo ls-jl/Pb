@@ -8,8 +8,8 @@
 #include "base/timer/timer.h"
 #include "mojo/public/cpp/bindings/receiver.h"
 #include "mojo/public/cpp/bindings/remote.h"
-#include "pen_browser/pen_audio_route_state.h"
-#include "pen_browser/pen_bluetooth_devices.h"
+#include "pen_browser/platform/audio/pen_audio_route_state.h"
+#include "pen_browser/platform/audio/pen_bluetooth_devices.h"
 #include "services/audio/public/mojom/audio_service.mojom.h"
 
 namespace pen {

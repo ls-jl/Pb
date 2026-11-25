@@ -1,4 +1,10 @@
 {
+  "chromium/platform/audio/pen_audio_route_state.cc": "pen_browser/platform/audio/pen_audio_route_state.cc",
+  "chromium/platform/audio/pen_audio_route_state.h": "pen_browser/platform/audio/pen_audio_route_state.h",
+  "chromium/platform/audio/pen_bluetooth_devices.cc": "pen_browser/platform/audio/pen_bluetooth_devices.cc",
+  "chromium/platform/audio/pen_bluetooth_devices.h": "pen_browser/platform/audio/pen_bluetooth_devices.h",
+  "chromium/platform/audio/pen_audio_policy.h": "pen_browser/pen_audio_policy.h",
+  "chromium/platform/audio/pen_audio_backend_policy.h": "pen_browser/pen_audio_backend_policy.h",
   "chromium/shared/pen-launch-budget.h": "pen_browser/pen-launch-budget.h",
   "chromium/shared/DMABufCPUAccess.h": "pen_browser/DMABufCPUAccess.h",
   "chromium/shared/pen-host-scene-wire.h": "pen_browser/pen-host-scene-wire.h",

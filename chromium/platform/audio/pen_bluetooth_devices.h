@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
-#ifndef PEN_BROWSER_PEN_BLUETOOTH_DEVICES_H_
-#define PEN_BROWSER_PEN_BLUETOOTH_DEVICES_H_
+#ifndef PEN_BROWSER_PLATFORM_PEN_BLUETOOTH_DEVICES_H_
+#define PEN_BROWSER_PLATFORM_PEN_BLUETOOTH_DEVICES_H_
 
 #include <memory>
 #include <string>

@@ -52,22 +52,21 @@ with tempfile.TemporaryDirectory(prefix='pen-bluetooth-') as directory:
           '-fno-pie', '-no-pie']
     clean = dict(os.environ, ASAN_OPTIONS='halt_on_error=1:detect_leaks=1',
                  UBSAN_OPTIONS='halt_on_error=1')
-    run(*cc, '-I' + str(ROOT / 'chromium/embedder'),
-        str(ROOT / 'chromium/embedder/pen_audio_route_state.cc'),
+    audio = ROOT / 'chromium/platform/audio'
+    run(*cc, '-I' + str(audio),
+        str(audio / 'pen_audio_route_state.cc'),
         str(ROOT / 'chromium/tests/pen_audio_routes_test.cc'),
         '-o', str(work / 'route-state'))
     run(str(work / 'route-state'), env=clean)
-    (work / 'pen_browser').symlink_to(ROOT / 'chromium/embedder', target_is_directory=True)
-    (work / 'include').mkdir()
+    include = work / 'pen_browser'
+    (include / 'platform').mkdir(parents=True)
+    (include / 'platform/audio').symlink_to(audio, target_is_directory=True)
     for name in ('pen-capture-host.h', 'pen-host-scene-wire.h'):
-        (work / 'include' / name).symlink_to(ROOT / 'chromium/shared' / name)
-    # Put the two shared headers on the overlay include path without changing the checkout.
-    (work / 'staged').mkdir()
-    (work / 'staged/pen_browser').symlink_to(work / 'include', target_is_directory=True)
+        (include / name).symlink_to(ROOT / 'chromium/shared' / name)
     flags = subprocess.check_output(
         ['pkg-config', '--cflags', '--libs', 'gio-2.0'], text=True).split()
-    run(*cc, '-I' + str(work), '-I' + str(work / 'staged'), '-I' + str(ROOT / 'chromium/embedder'),
-        str(ROOT / 'chromium/embedder/pen_bluetooth_devices.cc'),
+    run(*cc, '-I' + str(work), '-I' + str(audio),
+        str(audio / 'pen_bluetooth_devices.cc'),
         str(ROOT / 'chromium/tests/pen_bluetooth_devices_test.cc'),
         *flags, '-o', str(work / 'bluez'))
     run(str(work / 'bluez'), env=clean)

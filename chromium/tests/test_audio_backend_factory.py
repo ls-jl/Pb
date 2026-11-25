@@ -17,7 +17,7 @@ HASHES = {
     BUILD: '363d64a50f84c699265d52f4e1b406bbd2f2a8385414ac5cbedc55c8d9e91e94',
 }
 PATCH = ROOT / 'chromium/patches/0570-pen-explicit-alsa-backend.patch'
-HEADER = ROOT / 'chromium/embedder/pen_audio_backend_policy.h'
+HEADER = ROOT / 'chromium/platform/audio/pen_audio_backend_policy.h'
 STUB_HEADERS = (
     'base/command_line.h', 'base/logging.h', 'build/build_config.h',
     'media/audio/fake_audio_manager.h', 'media/base/media_switches.h',

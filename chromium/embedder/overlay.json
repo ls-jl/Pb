@@ -1,11 +1,7 @@
 {
   "BUILD.gn": "pen_browser/BUILD.gn",
-  "pen_audio_route_state.cc": "pen_browser/pen_audio_route_state.cc",
-  "pen_audio_route_state.h": "pen_browser/pen_audio_route_state.h",
   "pen_audio_routes.cc": "pen_browser/pen_audio_routes.cc",
   "pen_audio_routes.h": "pen_browser/pen_audio_routes.h",
-  "pen_bluetooth_devices.cc": "pen_browser/pen_bluetooth_devices.cc",
-  "pen_bluetooth_devices.h": "pen_browser/pen_bluetooth_devices.h",
   "pen_update_controller.cc": "pen_browser/pen_update_controller.cc",
   "pen_update_controller.h": "pen_browser/pen_update_controller.h",
   "pen_update_catalog_parser.cc": "pen_browser/pen_update_catalog_parser.cc",
@@ -135,7 +131,5 @@
   "pen_mpp_work.h": "pen_browser/pen_mpp_work.h",
   "pen_mpp_output.h": "pen_browser/pen_mpp_output.h",
   "pen_vpu_factory_policy.h": "pen_browser/pen_vpu_factory_policy.h",
-  "pen_audio_policy.h": "pen_browser/pen_audio_policy.h",
-  "pen_audio_backend_policy.h": "pen_browser/pen_audio_backend_policy.h",
   "pen_mpp_cpu_copy.h": "pen_browser/pen_mpp_cpu_copy.h"
 }

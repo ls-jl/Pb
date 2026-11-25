@@ -85,6 +85,20 @@ int main() {
   crashed_before_reply.Result(crashed_before_reply.generation(), false);
   assert(crashed_before_reply.target().empty() && crashed_before_reply.muted());
 
+  pen::AudioRouteState restarted_muted;
+  restarted_muted.SetEndpoints({kHeadset});
+  restarted_muted.Result(restarted_muted.generation(), true);
+  restarted_muted.ToggleMute();
+  const auto obsolete = restarted_muted.generation();
+  restarted_muted.ServiceLost();
+  restarted_muted.Result(obsolete, true);
+  restarted_muted.PlaybackFailed(obsolete);
+  assert(restarted_muted.target() == kHeadset && restarted_muted.muted() &&
+         !restarted_muted.ready());
+  restarted_muted.Result(restarted_muted.generation(), true);
+  restarted_muted.Result(restarted_muted.generation(), true);
+  assert(restarted_muted.muted() && restarted_muted.ready() && !restarted_muted.notice());
+
   pen::AudioRouteState drained_before_reply;
   drained_before_reply.SetEndpoints({kHeadset});
   const auto early = drained_before_reply.generation();

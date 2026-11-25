@@ -56,7 +56,7 @@ def main():
             target.write_text('// Instrumented external boundary.\n')
         (include / 'pen_browser').mkdir()
         (include / 'pen_browser/pen_audio_backend_policy.h').symlink_to(
-            ROOT / 'chromium/embedder/pen_audio_backend_policy.h')
+            ROOT / 'chromium/platform/audio/pen_audio_backend_policy.h')
         (include / 'audio_manager_linux_under_test.cc').write_text((directory / FACTORY).read_text())
         binary = directory / 'binding'
         subprocess.run(['c++', '-std=c++20', '-O1', '-g', '-Wall', '-Wextra', '-Werror',
