@@ -97,6 +97,14 @@ def run(args):
         return int(raw) if raw.isdecimal() else -1
     def log():
         return shell('tail -c 65536 '+q(work+'/chromium.log'))
+    def presented_renderer(session):
+        raw=shell('od -An -tx1 -v '+q(work+'/browser-renderer')+' 2>/dev/null || true')
+        if not raw:return None
+        value=decode_renderer(bytes.fromhex(raw))
+        if value['session']!=session or value['status']=='busy':return None
+        bpid=str(value['browser_pid'])
+        assert shell('readlink /proc/'+bpid+'/exe').endswith('/assets/browser-runtime/pen_browser')
+        return value
     def chrome_button(index):
         if w<h:return (w*(index+.5)/5,59)
         span=min(w//12,80)
@@ -143,6 +151,11 @@ def run(args):
             woke=True;shell(remote+'/wake /dev/input/by-path/rk805-pwrkey '+power)
         shell('miniapp_cli start '+APP_ID+' frame')
         wait(lambda:reason() in (11,13),'No current touch lease',35)
+        session=shell('cat '+q(work+'/browser-session'))
+        evidence=wait(lambda:presented_renderer(session),'No presented renderer evidence',15)
+        result['renderer']=evidence['status']
+        if args.expect_renderer=='gpu':assert result['renderer'] in ('gpu','gpu-mali'),result['renderer']
+        elif args.expect_renderer:assert result['renderer']==args.expect_renderer,result['renderer']
         port=adb('forward','tcp:0','tcp:9222').strip()
         assert re.fullmatch(r'[1-9][0-9]{0,4}',port)
         targets=get_json('http://127.0.0.1:'+port+'/json/list')
@@ -154,6 +167,21 @@ def run(args):
         def counts():
             return client.call('Runtime.evaluate',dict(expression='window.penCounts',returnByValue=True))['result']['value']
         assert counts()==[0]*6
+        if args.expect_renderer=='gpu':
+            result['webgl2']=client.call('Runtime.evaluate',dict(expression='''(() => {
+              const canvas = document.createElement('canvas');
+              canvas.width = canvas.height = 1;
+              const gl = canvas.getContext('webgl2');
+              if (!gl) return null;
+              gl.clearColor(0, 1, 0, 1);
+              gl.clear(gl.COLOR_BUFFER_BIT);
+              const out = new Uint8Array(4);
+              gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out);
+              const info = gl.getExtension('WEBGL_debug_renderer_info');
+              return {rgba: [...out], error: gl.getError(),
+                      renderer: info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : null};
+            })()''',returnByValue=True))['result']['value']
+            assert result['webgl2'] and result['webgl2']['rgba']==[0,255,0,255] and result['webgl2']['error']==0
         mid=(w//2,h//2)
         touch('tap',mid);wait(lambda:counts()[4]==1,'First page click missing')
         touch('swipe',mid,(w//2,h*3//4));wait(lambda:counts()[1]>0,'No page motion')
@@ -234,14 +262,8 @@ v.src="data:video/mp4;base64,"""+base64.b64encode(sample).decode('ascii')+'";</s
                 client=Client(pages[0]['webSocketDebuggerUrl'])
                 frame=client.call('Page.getFrameTree')['frameTree']['frame']['id']
                 client.call('Page.setDocumentContent',dict(frameId=frame,html=PAGE))
-                def renderer():
-                    raw=shell('od -An -tx1 -v '+q(work+'/browser-renderer')+' 2>/dev/null || true')
-                    if not raw:return None
-                    value=decode_renderer(bytes.fromhex(raw))
-                    return value if value['session']==session else None
-                evidence=wait(renderer,'Rotated renderer evidence did not arrive')
+                evidence=wait(lambda:presented_renderer(session),'Rotated renderer evidence did not arrive')
                 proc,bpid=str(evidence['supervisor_pid']),str(evidence['browser_pid'])
-                assert shell('readlink /proc/'+bpid+'/exe').endswith('/assets/browser-runtime/pen_browser')
                 geometry=browser_geometry(shell('cat /proc/'+bpid+'/cmdline'),
                     shell('cat /proc/'+proc+'/environ'),profile)
                 assert geometry['mode']==mode
@@ -286,5 +308,6 @@ if __name__=='__main__':
     parser.add_argument('--media',type=Path,help='Synthetic local H.264/AAC file, at most 512 KiB')
     parser.add_argument('--chrome',action='store_true')
     parser.add_argument('--rotate',action='store_true')
+    parser.add_argument('--expect-renderer',choices=('cpu-off','gpu'))
     for option in ('lab','ordinary','proof','output'):parser.add_argument('--'+option,type=Path,required=True)
     run(parser.parse_args())
