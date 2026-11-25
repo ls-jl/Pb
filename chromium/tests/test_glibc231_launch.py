@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import shutil
 import stat
 import subprocess
 import tempfile
@@ -33,6 +34,16 @@ def terminate(child):
 
 
 def smoke(root, sdk, qemu, headless, logs):
+    # Chromium may create its locale directory beside the executable. Never
+    # execute this fixture directly in the sealed runtime used for packaging.
+    logs.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='pen-abi-runtime-', dir=logs.parent) as temporary:
+        copy = Path(temporary)/'runtime'
+        shutil.copytree(root, copy, symlinks=True)
+        smoke_copy(copy, sdk, qemu, headless, logs)
+
+
+def smoke_copy(root, sdk, qemu, headless, logs):
     profile = json.loads((root/'runtime-manifest.json').read_text())['firmware_abi']
     assert profile['minimum_glibc'] == '2.31'
     libs = str(root/'lib')
