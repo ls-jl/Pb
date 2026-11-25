@@ -30,6 +30,7 @@ class BrowsingDataTests(unittest.TestCase):
                 (root/'methods.inc').write_text(body)
                 subprocess.run(['c++','-std=c++17','-O1','-g','-fno-pie','-no-pie',
                     '-fsanitize=address,undefined','-Wall','-Wextra','-Werror','-I'+str(root),
+                    *(['-DCURRENT_REMOVAL'] if name=='candidate' else []),
                     str(source),'-o',str(binary)],check=True,timeout=30)
                 run=subprocess.run([str(binary)],text=True,capture_output=True,timeout=10,env=dict(os.environ,
                     ASAN_OPTIONS='halt_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1'))

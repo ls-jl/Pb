@@ -170,7 +170,7 @@ struct Window {
   std::optional<std::pair<bool, bool>> navigation_buttons_;
   base::Timer save_timer_;
   base::WeakFactory<Window> weak_factory_{this};
-  unsigned toolbar = 0, permissions = 0, extensions = 0, document_work = 0, rebuilt = 0;
+  unsigned toolbar = 0, permissions = 0, extensions = 0, document_work = 0, rebuilt = 0, refreshed_rows = 0;
   void CancelToolbarVisibility() { ++document_work; }
   void InstallRecoveryView() { ++document_work; }
   void ApplyPageZoom() { ++document_work; }
@@ -179,6 +179,7 @@ struct Window {
   void UpdatePermissionStatus() { ++permissions; }
   void NotifyExtensionTabsChanged() { ++extensions; }
   void RebuildTabs() { ++rebuilt; }
+  void UpdateVisibleTabRows() { ++refreshed_rows; }
   void DidFinishNavigation(content::NavigationHandle*);
   void CaptureTab();
   void Persist(const char*);
@@ -210,6 +211,14 @@ ACTUAL_TITLE
 }
 int main() {
   using pen::Window;
+  {
+    Window w; w.tabs_open_ = true;
+    w.contents.title = u"First title"; w.TitleWasSet(nullptr);
+    w.contents.title = u"Latest title"; w.TitleWasSet(nullptr);
+    assert(w.refreshed_rows == 0 && w.save_timer_.starts == 1);
+    w.save_timer_.Fire(); w.io_->Drain();
+    assert(w.refreshed_rows == 1 && w.rebuilt == 0);
+  }
   {
     Window w; w.tabs_open_ = true; w.Commit(false, true, false, false);
     for (int i = 0; i < 1000; ++i) w.Commit(true, false);

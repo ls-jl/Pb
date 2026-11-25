@@ -350,6 +350,7 @@ class MainPreflightTests(unittest.TestCase):
 
     def test_valid_actual_main_verifies_sealed_archive_before_first_device_read(self):
         self.allow_archive_bytes = True
+        read_text = Path.read_text
         for profile, serial in MEASURED:
             self.source_reads.clear()
             self.archive_reads.clear()
@@ -358,13 +359,16 @@ class MainPreflightTests(unittest.TestCase):
                 sealed=seal_launch_fixture(self.archive,package())
                 argv=self.argv(profile,serial)
                 argv[argv.index('--output')+1]=str(Path(directory)/'output')
+                receipt_path=self.archive.parent/'package-receipt.json'
+                def read_receipt(path, *args, **kwargs):
+                    return json.dumps(sealed) if path==receipt_path else read_text(path, *args, **kwargs)
                 with self.fresh_helpers(), patch.object(sys, 'argv', argv), \
-                        patch.object(Path, 'read_text', autospec=True,return_value=json.dumps(sealed)) as receipt, \
+                        patch.object(Path, 'read_text', autospec=True,side_effect=read_receipt) as receipt, \
                         patch.object(Path, 'read_bytes', autospec=True, side_effect=self.read_source_or_archive), \
                         patch.object(subprocess, 'check_output', side_effect=self.ArchiveReadBoundary('First device read intercepted')) as device:
                     with self.assertRaisesRegex(self.ArchiveReadBoundary, 'First device read intercepted'):
                         main.main()
-                    receipt.assert_called_once_with(self.archive.parent/'package-receipt.json')
+                    self.assertEqual(sum(call.args == (receipt_path,) for call in receipt.call_args_list), 1)
                     self.assertEqual(self.archive_reads,[self.archive])
                     self.assertTrue({'miniapp_rotation_trial.py', 'native_stock_capture.py',
                         'native_stock_capture_checks.py', 'native_capture_av_checks.py',

@@ -38,7 +38,7 @@ static unsigned opened, devices_closed, primes_closed, mapped, unmapped, calls;
 static uint8_t pixels[16384];
 static int test_open(const char *path, int flags, ...)
 {
-    assert(!strcmp(path, "/dev/dri/card0") && flags == (O_RDWR | O_CLOEXEC | O_NOFOLLOW));
+    assert(!strcmp(path, "/dev/dri/card3") && flags == (O_RDWR | O_CLOEXEC | O_NOFOLLOW));
     ++opened;
     if (fault == OPEN) { errno = EACCES; return -1; }
     return 101;
@@ -116,6 +116,11 @@ static void reset(enum fault next)
 int main(void)
 {
     pen_cached_gem_destroy(NULL);
+    assert(!unsetenv("CHROMIUM_DRM_DEVICE"));
+    assert(!pen_cached_gem_create(64,64) && !opened);
+    assert(!setenv("CHROMIUM_DRM_DEVICE", "/dev/dri/renderD128", 1));
+    assert(!pen_cached_gem_create(64,64) && !opened);
+    assert(!setenv("CHROMIUM_DRM_DEVICE", "/dev/dri/card3", 1));
     const uint32_t invalid[][2] = { {0,64}, {64,0}, {15,64}, {64,4097}, {UINT32_MAX,64}, {4096,257} };
     for (unsigned i = 0; i < sizeof(invalid)/sizeof(invalid[0]); ++i) {
         reset(NONE);

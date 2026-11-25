@@ -14,7 +14,7 @@ import argparse
 import ctypes
 import hashlib
 import signal
-import struct
+from supervisor_runtime_fixture import stage_runtime_boundary
 
 PROJECT = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser(description=__doc__)
@@ -39,18 +39,7 @@ with tempfile.TemporaryDirectory() as temporary:
     var = root / 'var'
     var.mkdir(mode=0o700)
     (root / 'lib').mkdir()
-    modules = root / 'modules'
-    modules.mkdir()
-    for name in ('pen-shell.so', 'pen-backend.so', 'gl-renderer.so'):
-        (modules / name).touch()
-    mali = root / 'gpu/mali/lib'
-    mali.mkdir(parents=True)
-    # Loader-page metadata only. No real libraries are loaded by the fixtures.
-    elf = struct.pack('<16sHHIQQQIHHHHHH', b'\x7fELF\x02\x01\x01', 3, 183, 1, 0, 64, 0,
-                      0, 64, 56, 1, 0, 0, 0)
-    elf += struct.pack('<IIQQQQQQ', 1, 4, 0, 0, 0, 120, 120, 65536)
-    for name in ('libmali.so.1', 'libpen-mali-gbm-compat.so', 'libEGL.so.1', 'libGLESv2.so.2', 'libgbm.so.1'):
-        (mali / name).write_bytes(elf)
+    stage_runtime_boundary(root, gpu=True)
     def private(name, value):
         path = var / name
         path.write_text(value)

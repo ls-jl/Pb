@@ -5,16 +5,20 @@
 #include <dlfcn.h>
 #include <string>
 #include <vector>
+#include "framework_stat_fixture.h"
 void* profile_dlsym(void*, const char*);
 int profile_dladdr(const void*, Dl_info*);
 char* profile_realpath(const char*, char*);
+int profile_stat(const char*, struct stat*);
 #define dlsym profile_dlsym
 #define dladdr profile_dladdr
 #define realpath profile_realpath
+#define stat(path, info) profile_stat(path, info)
 #include "../../jsapi/src/jsapi_browser/BrowserFrameworkGestures.h"
 #undef dlsym
 #undef dladdr
 #undef realpath
+#undef stat
 
 namespace {
 const char* anchor = "_ZN7greenui13WindowManager8instanceEv";
@@ -62,6 +66,7 @@ char* profile_realpath(const char* path,char* result) {
     std::strcpy(result,wrong_path && !std::strcmp(path,"/verified/libfalcon.so") ? "/foreign.so" : "/usr/lib/libfalcon.so");
     return result;
 }
+int profile_stat(const char* path, struct stat* out) { return firmwareFixtureStat(path,out,wrong_path); }
 int main() {
     using namespace browser::framework;
     for(bool variant:{false,true}) {

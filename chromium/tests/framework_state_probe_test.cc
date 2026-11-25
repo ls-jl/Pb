@@ -6,17 +6,21 @@
 #include <cstdio>
 #include <string>
 #include <vector>
+#include "framework_stat_fixture.h"
 void* probe_dlsym(void*, const char*);
 int probe_dladdr(const void*, Dl_info*);
 char* probe_realpath(const char*, char*);
+int probe_stat(const char*, struct stat*);
 #define dlsym probe_dlsym
 #define dladdr probe_dladdr
 #define realpath probe_realpath
+#define stat(path, info) probe_stat(path, info)
 #include "framework_state_probe.cc"
 #include "../../jsapi/src/jsapi_browser/BrowserFrameworkGestures.h"
 #undef dlsym
 #undef dladdr
 #undef realpath
+#undef stat
 
 namespace {
 unsigned native_reads;
@@ -116,6 +120,7 @@ char* probe_realpath(const char* path, char* result)
     return result;
 }
 
+int probe_stat(const char* path, struct stat* out) { return firmwareFixtureStat(path,out,wrong_path); }
 int main()
 {
     for (int fault = 0; fault != 3; ++fault) {

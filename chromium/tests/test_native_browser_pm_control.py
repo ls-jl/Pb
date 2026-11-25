@@ -2,6 +2,7 @@
 import base64
 import copy
 import hashlib
+from itertools import count
 import json
 import os
 from pathlib import Path
@@ -211,8 +212,10 @@ class BrowserPmControlTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.output = Path(self.temp.name)
         self.evidence = {}
-        self.limit = patch.object(control, 'OBSERVATION_SECONDS', .02)
+        self.limit = patch.object(control, 'OBSERVATION_SECONDS', .2)
         self.limit.start();self.addCleanup(self.limit.stop)
+        self.clock = patch.object(control.time, 'monotonic', side_effect=count(0, .01))
+        self.clock.start();self.addCleanup(self.clock.stop)
         self.sleep = patch.object(control.time, 'sleep')
         self.sleep.start();self.addCleanup(self.sleep.stop)
 

@@ -3,15 +3,29 @@
 // found in the LICENSE file.
 #include <cassert>
 #include <cstdint>
+#include <functional>
 #include <iostream>
+#include <memory>
 #include <string>
+#include <tuple>
+#include <utility>
 
-namespace base { struct Time { static Time Max() { return {}; } }; }
+#define FROM_HERE 0
+namespace base {
+struct Time { static Time Max() { return {}; } };
+template<class T> using WeakPtr = T*;
+template<class F, class... Args> auto BindOnce(F fn, Args... args) {
+  return [fn=std::move(fn), args=std::make_tuple(std::move(args)...)](auto... reply) {
+    return std::apply([&](auto... bound) { return fn(bound..., reply...); },args);
+  };
+}
+}
 namespace content {
 enum class ReloadType { NORMAL };
 struct BrowsingDataRemover {
   static constexpr unsigned ORIGIN_TYPE_UNPROTECTED_WEB=1;
   static constexpr unsigned ORIGIN_TYPE_PROTECTED_WEB=2;
+  static constexpr uint64_t DATA_TYPE_CACHE=2;
   unsigned added=0,removed=0,requests=0;
   void* observer=nullptr;
   uint64_t mask=0;
@@ -34,9 +48,25 @@ struct FakeContents {
   FakeController controller;
   auto& GetController() { return controller; }
 };
+struct BrowserStore {
+  unsigned writes=0;
+  bool ok=true;
+  bool SetSetting(int64_t profile,const char* key,const char* value) {
+    assert(profile==7 && std::string(key)=="pen_clear_shader_cache" && std::string(value)=="1");
+    ++writes;return ok;
+  }
+};
+struct FakeIO {
+  std::function<void()> pending;
+  template<class Task,class Reply> void PostTaskAndReplyWithResult(int,Task task,Reply reply) {
+    assert(!pending);
+    pending=[task=std::move(task),reply=std::move(reply)] { reply(task()); };
+  }
+};
 class Window {
  public:
   bool removing_data_=false,closing_=false,exiting_=false;
+  bool marking_shader_clear_=false,remove_shader_cache_=false;
   uint64_t panel_epoch_=7,navigation_epoch_=11,removal_panel_epoch_=0,removal_navigation_epoch_=0;
   int pending_restart_=0;
   std::string status_="unchanged";
@@ -44,11 +74,16 @@ class Window {
   FakeContents contents;
   FakeContext* context_=&context;
   FakeContents* contents_=&contents;
+  struct { struct { int64_t id=7; } profile; } state_;
+  struct WeakFactory { Window* window; auto GetWeakPtr() { return window; } } weak_factory_{this};
+  std::shared_ptr<BrowserStore> store_=std::make_shared<BrowserStore>();
+  std::unique_ptr<FakeIO> io_=std::make_unique<FakeIO>();
   unsigned rebuilds=0;
   std::string Text(const char* value) { return value; }
   void RebuildPanel() { ++rebuilds; }
   void RemoveBrowsingData(uint64_t);
   void OnBrowsingDataRemoverDone(uint64_t);
+  void FinishBrowsingDataRemoval(bool,bool);
   bool AcceptPanelReply(uint64_t) const;
 };
 #include "methods.inc"
@@ -102,6 +137,22 @@ int main() {
     Window window;window.closing_=true;window.RemoveBrowsingData(17);
     assert(!window.removing_data_&&!window.context.remover.requests);++cases;
   }
+#ifdef CURRENT_REMOVAL
+  for(bool ok:{false,true}) for(bool stale:{false,true}) {
+    Window window;
+    window.store_->ok=ok;
+    window.RemoveBrowsingData(content::BrowsingDataRemover::DATA_TYPE_CACHE);
+    window.OnBrowsingDataRemoverDone(0);
+    assert(window.marking_shader_clear_ && !window.removing_data_ && window.io_->pending);
+    window.RemoveBrowsingData(17);
+    assert(window.context.remover.requests==1 && window.contents.controller.reloads==0);
+    if(stale) ++window.panel_epoch_;
+    std::exchange(window.io_->pending,{})();
+    assert(!window.marking_shader_clear_ && window.store_->writes==1);
+    assert(window.status_==(stale?"busy":ok?"shader_cache_pending":"failed"));
+    assert(window.contents.controller.reloads==unsigned(ok&&!stale));++cases;
+  }
+#endif
   std::cout<<"Production clear-data methods: "<<cases
       <<" normal/failure/duplicate/exit/72/73/75 cases passed; Content/Views boundaries mocked\n";
 }

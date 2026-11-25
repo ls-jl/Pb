@@ -89,7 +89,8 @@ class DiagnosticPackagingTests(unittest.TestCase):
             bad = ([], ['--diagnostic-gpu'],
                    accepted+['--diagnostic-timeout-seconds','0'], accepted+['--gpu-mode','off'])
             for flags in bad:
-                argv = [str(source), '--runtime', str(root), '--jsapi', str(root/'missing.so'), *flags]
+                argv = [str(source), '--runtime', str(root), '--jsapi', str(root/'missing.so'),
+                        '--without-log-upload', *flags]
                 with self.subTest(flags=flags), patch.object(sys, 'argv', argv), \
                      patch.object(subprocess, 'run') as run, patch('tempfile.mkdtemp') as stage:
                     with self.assertRaises(AssertionError):runpy.run_path(str(source), run_name='__main__')
@@ -106,7 +107,7 @@ class DiagnosticPackagingTests(unittest.TestCase):
             (root/'runtime-manifest.json').write_text(json.dumps(manifest))
             for name in ('browser-supervisor','libexec/browser-spawn','jsapi.so'):
                 (root/name).write_bytes(b'External ELF validation boundary, not a runtime')
-            argv=[str(source),'--runtime',str(root),'--jsapi',str(root/'jsapi.so'),
+            argv=[str(source),'--runtime',str(root),'--jsapi',str(root/'jsapi.so'),'--without-log-upload',
                   '--diagnostic-gpu','--diagnostics','--capture','--touch','--test-url',
                   'http://127.0.0.1:49153/rotation-seat.html?gpu=1']
             with patch.object(sys,'argv',argv),patch.object(subprocess,'run',side_effect=ValidationBoundary) as run:
