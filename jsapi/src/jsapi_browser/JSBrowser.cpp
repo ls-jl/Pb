@@ -8,10 +8,10 @@
 #include "BrowserSessionPolicy.h"
 #include "BrowserHostInputState.h"
 #include "BrowserHostScene.h"
+#include "BrowserTouchPlatform.h"
 #include "BrowserLaunchDiagnostics.h"
 #include "../../../chromium/shared/pen-launch-budget.h"
 #include "../../../chromium/shared/pen-launch-input.h"
-#include "../../../chromium/shared/pen-touch-lease.h"
 #include "BrowserVisibilityCopy.h"
 #include "../../../chromium/shared/pen-webgl-sync-policy.h"
 #include "JQuickContext.h"
@@ -427,22 +427,10 @@ static bool validSessionId(const std::string& id)
 
 struct HostScenePublication {
     std::string scene, diagnostic;
-    pen_touch_lease touch{};
-    bool powerAvailable=false;
+    hostinput::TouchPlatform touch;
     pen_launch_input* meter=nullptr;
     ~HostScenePublication(){if(meter)munmap(meter,sizeof(*meter));}
 };
-
-// PenChat dev 746f1ee: query the loaded SettingPanel, never load a second
-// Falcon or infer visibility from the firmware name or a window object offset.
-static int systemPanelVisible()
-{
-    using Showing=bool (*)(const void*);
-    static void* module=dlopen("libfalcon.so",RTLD_LAZY|RTLD_NOLOAD);
-    static auto panel=reinterpret_cast<void**>(dlsym(module?module:RTLD_DEFAULT,"_ZN6falcon14_setting_panelE"));
-    static auto showing=reinterpret_cast<Showing>(dlsym(module?module:RTLD_DEFAULT,"_ZNK7greenui7NWindow9isShowingEv"));
-    return panel && *panel && showing ? int(showing(*panel)) : -1;
-}
 
 static bool publishHostScene(const std::string& workdir, const std::string& session,
     const hostinput::Observation& observation, bool visible, const hostinput::SceneConfig& config,
@@ -952,26 +940,23 @@ public:
         const bool ime=getBoolProperty(ctx,options,"ime",false);
         auto publication = hostPublication_;
         timespec now{};
-        if(page<=0 || seq<=0 || !pen_touch_newer(&publication->touch,page,seq) ||
+        if(page<=0 || seq<=0 || !publication->touch.accepts(page,seq) ||
            clock_gettime(CLOCK_MONOTONIC,&now) || process::readSessionValue(workdir,"browser-stop.request")==session){
             info.GetReturnValue().Set(false);return;
         }
         const uint64_t ns=uint64_t(now.tv_sec)*1000000000+now.tv_nsec;
-        bool available=false;
-        const int power=display::currentDisplayPower("/sys/class/backlight",&available);
-        publication->powerAvailable |= available;
-        const unsigned why=pen_focus_reason_for(visible,ime,getIntProperty(ctx,options,"focus",-1),
-            systemPanelVisible(),publication->powerAvailable && power!=0);
-        if(!pen_touch_issue(&publication->touch,session.c_str(),page,seq,why,ns)){
-            info.GetReturnValue().Set(false);return;
-        }
-        const auto& lease=publication->touch;
-        if(!writeFileAtomic(joinPath(workdir,"touch-lease"),std::string(reinterpret_cast<const char*>(&lease),sizeof(lease)),0600,false)){
-            unlink(joinPath(workdir,"touch-lease").c_str());
+        const std::string path = joinPath(workdir,"touch-lease");
+        if (!publication->touch.publish(session,page,seq,visible,ime,getIntProperty(ctx,options,"focus",-1),
+                ns,[&](const pen_touch_lease& lease) {
+                    if (writeFileAtomic(path,std::string(reinterpret_cast<const char*>(&lease),sizeof(lease)),0600,false))
+                        return true;
+                    unlink(path.c_str());
+                    return false;
+                })) {
             info.GetReturnValue().Set(false);return;
         }
         if(pen_launch_active(publication->meter,ns))
-            __atomic_store_n(&publication->meter->host_reason,why,__ATOMIC_RELAXED);
+            __atomic_store_n(&publication->meter->host_reason,publication->touch.reason(),__ATOMIC_RELAXED);
         // Strict host evidence below is for media/keyboard lifecycle only.
         // This native call is executing on the JS caller's looper. Use the
         // exported Looper API rather than an optional context-helper overload.
@@ -982,8 +967,10 @@ public:
         config.width = hostDrmWidth_; config.height = hostDrmHeight_;
         config.x = hostOffsetX_; config.y = hostOffsetY_;
         const bool diagnostics = hostDiagnostics_;
-        const auto publish = [workdir, session, visible, config, diagnostics, publication](const hostinput::Observation& value) {
-            publishHostScene(workdir, session, value, visible, config, diagnostics, publication);
+        const auto sceneEpoch = publication->touch.sceneEpoch();
+        const auto publish = [workdir, session, visible, config, diagnostics, publication, sceneEpoch](const hostinput::Observation& value) {
+            if (publication->touch.sceneEpoch() == sceneEpoch)
+                publishHostScene(workdir, session, value, visible, config, diagnostics, publication);
         };
         const auto observation = hostScene_->sample(session, "host-scene", app, publish,
             [looper](std::function<void()> callback) {

@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
+let nextTouchPage = 0
+
+// Falcon only supplies window/lifecycle facts. Coordinates still go directly
+// from the configured evdev device to Weston's native seat.
+export class BrowserHostPlatform {
+  constructor(component, browserPlayer, { getState, workdir, supported, keyboardActive, configureGestures }) {
+    Object.assign(this, { component, browserPlayer, getState, workdir, supported, keyboardActive, configureGestures })
+    this.page = ++nextTouchPage
+    this.sequence = 0
+  }
+
+  refreshHostScene(override) {
+    if (!this.supported() || !this.getState().session || !this.browserPlayer.refreshHostScene) return
+    const sequence = ++this.sequence
+    const session = this.getState().session
+    const ime = !!(this.keyboardActive())
+    const visible = override !== false && !this.getState().leaving && this.getState().running &&
+      this.component.pageVisible === true && !ime
+    let focus = -1
+    try {
+      const value = this.component.hostWindowManager().hasWindowFocus()
+      focus = value === true ? 1 : value === false ? 0 : -1
+    } catch (_) {}
+    if (sequence !== this.sequence || session !== this.getState().session) return
+    try {
+      this.browserPlayer.refreshHostScene({ workdir: this.workdir(), session, visible, ime,
+        focus, page: this.page, sequence })
+    } catch (error) {
+      // Native evidence expires independently. A failed heartbeat cannot keep
+      // a stale exception to the upper-plane transparency check alive.
+      console.warn('browser host scene refresh unavailable')
+    }
+  }
+
+  startHostSceneObserver() {
+    if (!this.supported() || !this.getState().session || !this.browserPlayer.refreshHostScene) return
+    if (this.hostSceneSession === this.getState().session && this.hostSceneTimer != null) return
+    this.stopHostSceneObserver()
+    const session = this.getState().session
+    this.hostSceneSession = session
+    const token = this.hostSceneToken
+    const changed = () => {
+      if (token === this.hostSceneToken && session === this.getState().session && !this.getState().leaving)
+        this.refreshHostScene()
+    }
+    try {
+      const manager = this.component.hostWindowManager()
+      this.focusSubscription = { manager, changed }
+      for (const event of ['topApp', 'windowAttachState']) {
+        try { manager.on(event, changed) } catch (_) {}
+      }
+    } catch (_) {}
+    const tick = () => {
+      if (token !== this.hostSceneToken || this.getState().session !== session || this.getState().leaving) return
+      this.hostSceneTimer = null
+      this.configureGestures()
+      this.refreshHostScene()
+      if (token === this.hostSceneToken && this.getState().session === session && !this.getState().leaving) {
+        // Leave room for both UI observation and caller-looper publication.
+        // The native 300ms expiry remains authoritative under a stalled host.
+        this.hostSceneTimer = setTimeout(tick, 100)
+      }
+    }
+    tick()
+  }
+
+  stopHostSceneObserver() {
+    this.hostSceneToken = (this.hostSceneToken || 0) + 1
+    if (this.focusSubscription) {
+      const { manager, changed } = this.focusSubscription
+      this.focusSubscription = null
+      for (const event of ['topApp', 'windowAttachState']) {
+        try { manager.off(event, changed) } catch (_) {}
+      }
+    }
+    if (this.hostSceneTimer != null) clearTimeout(this.hostSceneTimer)
+    this.hostSceneTimer = null
+    this.hostSceneSession = ''
+  }
+}

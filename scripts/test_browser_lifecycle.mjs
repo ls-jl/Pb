@@ -4,6 +4,8 @@ import fs from 'node:fs'
 let source = fs.readFileSync(new URL('../src/utils/browser-lifecycle.js', import.meta.url), 'utf8')
 const foreground = fs.readFileSync(new URL('../src/utils/browser-foreground.js', import.meta.url), 'utf8')
 source = source.replace("'./browser-foreground'", `'data:text/javascript;base64,${Buffer.from(foreground).toString('base64')}'`)
+const host = fs.readFileSync(new URL('../src/utils/browser-host-platform.js', import.meta.url), 'utf8')
+source = source.replace("'./browser-host-platform'", `'data:text/javascript;base64,${Buffer.from(host).toString('base64')}'`)
 source = source.replace(
   /import \{[\s\S]*?\} from '\.\/display-resolver'/,
   `const LAST_BROWSER_MODE = 'last'
@@ -495,7 +497,7 @@ console.log('Production Home shutdown: existing owned stop path, no MiniApp clos
     instance.startHostSceneObserver()
     assert.equal(calls.length, 1)
     assert.deepEqual(calls[0], { session: '1'.repeat(32), workdir: '/tmp/host-scene', visible: true,
-      focus: -1, ime: false, page: instance.touchPage, sequence: 1 })
+      focus: -1, ime: false, page: instance.hostPlatform.page, sequence: 1 })
     assert.equal(timers.at(-1).milliseconds, 100)
     instance.startHostSceneObserver()
     assert.equal(calls.length, 1, 'same owner must not create another heartbeat')

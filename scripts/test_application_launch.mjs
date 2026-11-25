@@ -34,6 +34,7 @@ console.log('Actual launcher: percent-encoded delimiters/path/UTF-8 preserved in
 const lifecycleSource = read('src/utils/browser-lifecycle.js')
   .replace("'./display-resolver'", `'${moduleUrl(read('src/utils/display-resolver.js'))}'`)
   .replace("'./browser-foreground'", `'${moduleUrl(read('src/utils/browser-foreground.js'))}'`)
+  .replace("'./browser-host-platform'", `'${moduleUrl(read('src/utils/browser-host-platform.js'))}'`)
 const { BrowserLifecycle, createBrowserLifecycleState } = await import(moduleUrl(lifecycleSource))
 const session = 'a'.repeat(32)
 for (const observedReady of [false, true]) {

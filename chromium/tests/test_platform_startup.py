@@ -19,3 +19,12 @@ with tempfile.TemporaryDirectory(prefix='pen-platform-startup-') as temp:
     subprocess.run([str(binary)], check=True, timeout=10,
                    env=dict(os.environ, ASAN_OPTIONS='abort_on_error=1', UBSAN_OPTIONS='halt_on_error=1'))
 print('Platform startup policy ASan/UBSan and Views boundary passed')
+
+with tempfile.TemporaryDirectory(prefix='pen-host-platform-') as temp:
+    binary = Path(temp) / 'touch'
+    subprocess.run(['c++', '-std=c++11', '-O1', '-g', '-Wall', '-Wextra', '-Werror',
+                    '-fsanitize=address,undefined', '-fno-pie', '-no-pie',
+                    str(tests / 'host_touch_platform_test.cc'), '-o', str(binary)], check=True)
+    subprocess.run([str(binary)], check=True, timeout=10,
+                   env=dict(os.environ, ASAN_OPTIONS='abort_on_error=1', UBSAN_OPTIONS='halt_on_error=1'))
+print('Host touch publication ASan/UBSan passed')
