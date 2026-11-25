@@ -55,16 +55,26 @@ Native-direction smoke tests on 2026-11-25:
 | --- | ---: | ---: | --- |
 | Y02 | 1.210 s | 2.601 s | Native owner, released after Home |
 | Y07 | 1.300 s | 1.917 s | Borrowed system driver, left loaded |
-| Y01/Orange | Pending (offline) | Pending (offline) | Not tested |
+| Y01/Orange | 1.342 s | 2.559 s (repeat) | Native owner, released after Home |
 
-The four passing sessions checked actual presentation, native address-bar
+The six passing sessions checked actual presentation, native address-bar
 touch, Home, overlay release and the exact pre-session module list. GPU
-sessions also checked renderer evidence and scoped Mali maps. Both devices
-returned to the original 1.0.13 beta, with archived package fingerprints
-matching and no browser processes or ADB forwards left. These are bounded
-smoke measurements, not physical rotation/performance parity, audio playback,
-Y02-1 support or true glibc 2.31 firmware acceptance. The unrefactored merge
-was checked on the host, not installed as a separate device reference.
+sessions also checked renderer evidence and scoped Mali maps. Y02 and Y07
+returned to their original 1.0.13 beta; Orange returned to its original 1.0.12
+beta. Archived package fingerprints matched, with no browser processes or
+ADB forwards left.
+
+Orange's first GPU run received presentation at 2.653 s but stopped at the
+unchanged-taint gate: loading the out-of-tree `pen_system_heap` changed taint
+from 0 to 4096, as confirmed by the kernel log. This round is not counted as
+passing. All owned modules were released. The repeat passed the original
+gate with taint unchanged at 4096, and included renderer, scope and plane
+checks. The flag remains set until reboot; no reboot was performed.
+
+These are bounded smoke measurements, not physical rotation/performance
+parity, audio playback, Y02-1 support or true glibc 2.31 firmware acceptance.
+The unrefactored merge was checked on the host, not installed as a separate
+device reference.
 
 Private build and device receipts: `/srv/chromium-build/glibc231/browser-platform.u3obzoOu`.
 
