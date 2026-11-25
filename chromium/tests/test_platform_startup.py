@@ -9,8 +9,13 @@ import tempfile
 tests = Path(__file__).resolve().parent
 embedder = tests.parent / 'embedder'
 firmware = re.compile(r'pen-(gpu-(owner|stock-profile)|boot-readback)\.h|/dev/(mali[0-9]|dma_heap/)|stock-boot-mismatch|/sys/module/(bifrost|pen_gpu)')
-for path in sorted(embedder.glob('pen_window*')):
+device_access = re.compile(
+    r'<(?:gio/|alsa/|linux/(?:media|videodev))|org\.(?:bluez|bluealsa)|'
+    r'/dev/(?:snd/|video[0-9]|media[0-9]|input/|dri/)|\bsnd_pcm_\w+\s*\(')
+for path in sorted([*embedder.glob('pen_window*'), *embedder.glob('pen_audio_routes.*'),
+                    *embedder.glob('pen_local_keyboard*')]):
     assert not firmware.search(path.read_text()), f'Firmware decision in Views: {path.name}'
+    assert not device_access.search(path.read_text()), f'Direct system device access in Views: {path.name}'
 with tempfile.TemporaryDirectory(prefix='pen-platform-startup-') as temp:
     binary = Path(temp) / 'startup'
     subprocess.run(['c++', '-std=c++17', '-O1', '-g', '-Wall', '-Wextra', '-Werror',
