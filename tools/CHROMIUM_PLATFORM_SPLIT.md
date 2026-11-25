@@ -40,6 +40,34 @@ Source tests do not establish physical output or kernel/driver compatibility.
 For Y02-1, borrowed Mali plus a GBM creation failure still means CPU fallback,
 not a newly supported GPU route.
 
+The post-refactor host checks passed, including stale generation/wrong PID,
+pre-presentation retry, unproven release, actual `gbm_create_device` ENOENT
+injection at the external GBM boundary, and A2DP path parity. The isolated
+engine build replayed 69 Chromium, two ANGLE and two WebRTC patches. The
+production dependency gate and the source-bound CPU and GPU runtime builds
+passed. Both runtime variants and JSAPI satisfied the Debian 11 AArch64
+provider check. The notice audit revalidated the changed Bluetooth GN file
+against the same production dependency list and shipping resource pack.
+
+Native-direction smoke tests on 2026-11-25:
+
+| Device | CPU first presentation | GPU first presentation | GPU route |
+| --- | ---: | ---: | --- |
+| Y02 | 1.210 s | 2.601 s | Native owner, released after Home |
+| Y07 | 1.300 s | 1.917 s | Borrowed system driver, left loaded |
+| Y01/Orange | Pending (offline) | Pending (offline) | Not tested |
+
+The four passing sessions checked actual presentation, native address-bar
+touch, Home, overlay release and the exact pre-session module list. GPU
+sessions also checked renderer evidence and scoped Mali maps. Both devices
+returned to the original 1.0.13 beta, with archived package fingerprints
+matching and no browser processes or ADB forwards left. These are bounded
+smoke measurements, not physical rotation/performance parity, audio playback,
+Y02-1 support or true glibc 2.31 firmware acceptance. The unrefactored merge
+was checked on the host, not installed as a separate device reference.
+
+Private build and device receipts: `/srv/chromium-build/glibc231/browser-platform.u3obzoOu`.
+
 The next phases move audio/Bluetooth discovery and routing, then media/capture
 discovery, and finally host/IME/input arbitration behind platform adapters.
 Chromium retains media sessions, web permissions and text editing. Weston
