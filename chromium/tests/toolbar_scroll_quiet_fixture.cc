@@ -13,6 +13,7 @@ int now_ms = 0;
 namespace base {
 template<class T> using WeakPtr = T*;
 int Milliseconds(int value) { return value; }
+struct TimeTicks {static int Now(){return now_ms;}};
 template<class F, class... A> auto BindOnce(F callback, A... arguments) {
   return [callback, arguments = std::make_tuple(arguments...)] {
     std::apply(callback, arguments);
@@ -52,9 +53,14 @@ struct Observations {
     assert(sources.erase(source) == 1);
   }
 };
+bool PreferenceEnabled(int,const char*){return true;}
 struct Window {
   using InputEventSource = int;
   bool closing_ = false, exiting_ = false;
+  bool fullscreen_=false,scroll_tracking_=false,scroll_confirmed_top_=false;
+  int scroll_reveal_deadline_=10000;
+  struct {int global=0;} state_;
+  bool ScrollReachedTop() const{return true;}
   int pending_restart_ = 0;
   std::set<int> contacts_;
   Timer toolbar_timer_;

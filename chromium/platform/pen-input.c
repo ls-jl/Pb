@@ -23,6 +23,8 @@
 #include <poll.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/inotify.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -42,6 +44,10 @@ struct pen_input {
     struct input_id device_id;
     char device_name[256];
     int fd;
+    int scan_fd, scan_watch_fd, scan_code;
+    const char *scan_path;
+    struct wl_event_source *scan_reader, *scan_watcher;
+    uint64_t scan_armed_ns, scan_down_ns, scan_retry_ns;
     bool allowed;
     bool pending;
     bool gesture_permitted;
@@ -82,6 +88,8 @@ static bool input_clock(struct pen_input *,struct timespec *);
 static void clock_failure(struct pen_input *);
 static bool arm_visibility(struct pen_input *);
 static void arm_admission_timer(struct pen_input *);
+static void scan_release(struct pen_input *);
+static void scan_refresh(struct pen_input *);
 bool pen_input_prepare_gpu(struct pen_input *input)
 {return !input || input->lease_path || pen_visibility_prepare_gpu(input->visibility);}
 static int receive_events(struct pen_input *,uint32_t,enum pen_gate_source);
@@ -128,6 +136,7 @@ static void revoke_input(struct pen_input *input)
 {
     if(input->revoking)return;
     input->revoking=true;
+    scan_release(input);
     if(input->visibility_waiting)input->visibility_stale=true;
     input->allowed=input->pending=input->gesture_permitted=input->scene_loaded=false;
     input->clear_since_us=0;input->motion_deadline=0;input->scene_log=0;
@@ -216,7 +225,7 @@ static void deliver(void *data, enum pen_touch_event event, int id, double x, do
     }
 }
 
-static bool gesture_enabled(struct pen_input *input)
+static int gesture_policy(void)
 {
     char *path=NULL;
     const char *directory=getenv("CHROMIUM_VAR_DIR");
@@ -227,10 +236,14 @@ static bool gesture_enabled(struct pen_input *input)
     }
     struct stat st;char value=0;
     bool valid=fd>=0 && !fstat(fd,&st) && S_ISREG(st.st_mode) && st.st_uid==geteuid()
-        && (st.st_mode&0777)==0600 && st.st_size==1 && read(fd,&value,1)==1 && value>='0' && value<='3';
+        && (st.st_mode&0777)==0600 && st.st_size==1 && read(fd,&value,1)==1 && value>='0' && value<='7';
     if(fd>=0)close(fd);
-    // Retain the one-byte session policy: bit 0 is the toolbar, bit 1 is Back.
-    int policy=valid ? value-'0' : 0;
+    return valid ? value-'0' : 0;
+}
+static bool gesture_enabled(struct pen_input *input)
+{
+    // Bit 0 is the toolbar, bit 1 is Back, and bit 2 permits the head key.
+    int policy=gesture_policy();
     const struct pen_touch_config *config=&input->decoder.config;
     pen_gesture_back_policy(input->gesture,config->width<config->height?config->width:config->height,policy&2);
     return policy&1;
@@ -256,6 +269,126 @@ static void swipe_back(void *data,double x,double y,const struct timespec *time)
     weston_seat_set_keyboard_focus(&input->seat,weston_surface_get_main_surface(view->surface));
     notify_key(&input->seat,time,KEY_F10,WL_KEYBOARD_KEY_STATE_PRESSED,STATE_UPDATE_AUTOMATIC);
     notify_key(&input->seat,time,KEY_F10,WL_KEYBOARD_KEY_STATE_RELEASED,STATE_UPDATE_AUTOMATIC);
+}
+
+static void scan_release(struct pen_input *input)
+{
+    if (input->scan_reader) {
+        wl_event_source_remove(input->scan_reader);
+        input->scan_reader=NULL;
+    }
+    if (input->scan_fd>=0 && input->scan_path) close(input->scan_fd);
+    input->scan_fd=-1;input->scan_down_ns=0;input->scan_armed_ns=0;
+}
+
+static bool scan_key_bit(const unsigned char *keys,unsigned code)
+{ return (keys[code/8] & (1u<<(code%8))) != 0; }
+
+static bool scan_source(int fd,unsigned code)
+{
+    struct stat st;
+    char name[64]={0};
+    unsigned char types[(EV_MAX+8)/8]={0},keys[(KEY_MAX+8)/8]={0};
+    if(fstat(fd,&st) || !S_ISCHR(st.st_mode) ||
+       ioctl(fd,EVIOCGNAME(sizeof(name)-1),name)<0 || strcmp(name,"led_control") ||
+       ioctl(fd,EVIOCGBIT(0,sizeof(types)),types)<0 || scan_key_bit(types,EV_ABS) ||
+       scan_key_bit(types,EV_REL) || ioctl(fd,EVIOCGBIT(EV_KEY,sizeof(keys)),keys)<0 ||
+       !scan_key_bit(keys,code)) return false;
+    // EVIOCGRAB applies to a whole device, not a key code.
+    for(unsigned i=0;i<=KEY_MAX;++i)if(i!=code && scan_key_bit(keys,i))return false;
+    return true;
+}
+
+static bool scan_press(struct pen_input *input,const struct input_event *event,uint64_t stamp)
+{
+    if (event->type!=EV_KEY || event->code!=input->scan_code || stamp<=input->scan_armed_ns)
+        return false;
+    if (event->value==1 && !input->scan_down_ns) input->scan_down_ns=stamp;
+    if (event->value!=0) return false;
+    uint64_t down=input->scan_down_ns;
+    input->scan_down_ns=0;
+    return down && stamp>down && stamp-down<=500000000;
+}
+
+static int scan_receive(int fd,uint32_t mask,void *data)
+{
+    struct pen_input *input=data;
+    if(mask&(WL_EVENT_ERROR|WL_EVENT_HANGUP))goto fail;
+    if(!read_gate(input,PEN_GATE_EVDEV) || !(gesture_policy()&4))goto fail;
+    if(fd!=input->scan_fd)return 0;
+    struct input_event events[32];
+    ssize_t bytes=read(fd,events,sizeof(events));
+    if(bytes<0 && (errno==EINTR || errno==EAGAIN))return 0;
+    if(bytes<=0 || bytes%(ssize_t)sizeof(*events))goto fail;
+    for(size_t i=0;i<(size_t)bytes/sizeof(*events);++i) {
+        const struct input_event *event=&events[i];
+        if(event->type==EV_SYN && event->code==SYN_DROPPED)goto fail;
+        if(event->type!=EV_KEY)continue;
+        struct timespec source={event->time.tv_sec,event->time.tv_usec*1000L},now;
+        uint64_t stamp;
+        if(!pen_time_to_ns(&source,&stamp) || !input_clock(input,&now) ||
+           stamp>input->last_clock_ns)goto fail;
+        if(!scan_press(input,event,stamp))continue;
+        if(!read_gate(input,PEN_GATE_EVDEV) || !(gesture_policy()&4))goto fail;
+        if(fd!=input->scan_fd)return 0;
+        wl_fixed_t sx,sy;
+        struct weston_view *view=weston_compositor_pick_view(input->seat.compositor,
+            wl_fixed_from_int(input->decoder.config.width/2),
+            wl_fixed_from_int(input->decoder.config.height/2),&sx,&sy);
+        if(!view || !input->seat.keyboard_state)continue;
+        weston_seat_set_keyboard_focus(&input->seat,weston_surface_get_main_surface(view->surface));
+        notify_key(&input->seat,&now,KEY_F12,WL_KEYBOARD_KEY_STATE_PRESSED,STATE_UPDATE_AUTOMATIC);
+        notify_key(&input->seat,&now,KEY_F12,WL_KEYBOARD_KEY_STATE_RELEASED,STATE_UPDATE_AUTOMATIC);
+    }
+    return 0;
+fail:
+    scan_release(input);
+    input->scan_retry_ns=input->last_clock_ns+1000000000;
+    return 0;
+}
+
+static void scan_refresh(struct pen_input *input)
+{
+    if(!input->scan_path)return;
+    if(input->fd<0 || !read_gate(input,PEN_GATE_TIMER) || !(gesture_policy()&4)) {
+        scan_release(input);return;
+    }
+    if(input->scan_reader || input->last_clock_ns<input->scan_retry_ns)return;
+    input->scan_retry_ns=input->last_clock_ns+1000000000;
+    int fd=open(input->scan_path,O_RDONLY|O_NONBLOCK|O_CLOEXEC);
+    if(fd<0)return;
+    int clock=CLOCK_MONOTONIC;
+    unsigned char held[(KEY_MAX+8)/8]={0};
+    struct timespec now;
+    if(!scan_source(fd,input->scan_code) || ioctl(fd,EVIOCSCLOCKID,&clock) ||
+       ioctl(fd,EVIOCGKEY(sizeof(held)),held)<0 || scan_key_bit(held,input->scan_code) ||
+       ioctl(fd,EVIOCGRAB,1) || ioctl(fd,EVIOCGKEY(sizeof(held)),held)<0 ||
+       !input_clock(input,&now)) {
+        close(fd);return;
+    }
+    struct wl_event_loop *loop=wl_display_get_event_loop(input->seat.compositor->wl_display);
+    input->scan_reader=wl_event_loop_add_fd(loop,fd,WL_EVENT_READABLE,scan_receive,input);
+    if(!input->scan_reader){close(fd);return;}
+    input->scan_fd=fd;
+    // A press racing acquisition has no matching owned DOWN; ignore its UP.
+    input->scan_armed_ns=input->last_clock_ns;
+}
+
+static int scan_policy_changed(int fd,uint32_t mask,void *data)
+{
+    struct pen_input *input=data;
+    char events[4096];
+    if(mask&(WL_EVENT_ERROR|WL_EVENT_HANGUP)) {
+        scan_release(input);
+        wl_event_source_remove(input->scan_watcher);input->scan_watcher=NULL;
+        close(input->scan_watch_fd);input->scan_watch_fd=-1;input->scan_path=NULL;
+        return 0;
+    }
+    // Drain bounded notifications; reread the complete atomically published
+    // policy, rather than making decisions from individual inotify records.
+    for(unsigned i=0;i<4 && read(fd,events,sizeof(events))>0;++i){}
+    scan_refresh(input);
+    return 0;
 }
 static void arm_gesture(struct pen_input *input)
 {
@@ -713,6 +846,7 @@ static void arm_admission_timer(struct pen_input *input)
 static int gate_tick(void *data)
 {
     struct pen_input *input = data;
+    scan_refresh(input);
     if(input->fd < 0) {
         if(input->allowed || input->pending)revoke_input(input);
         /* The host can authorize reopening a node without authorizing any
@@ -922,7 +1056,7 @@ int pen_input_create(struct weston_compositor *c, const struct pen_kms *kms, str
         strncmp(path, "/dev/input/", 11) || !directory || directory[0] != '/') return -1;
     struct pen_input *input = calloc(1, sizeof(*input));
     if (!input) return -1;
-    input->fd = input->request_permission_fd = -1;
+    input->fd = input->request_permission_fd = input->scan_fd = input->scan_watch_fd = -1;
     input->kms = kms;
     input->session = getenv("CHROMIUM_SESSION_ID");
     input->scene_required = getenv("CHROMIUM_HOST_SCENE_REQUIRED") &&
@@ -959,6 +1093,19 @@ int pen_input_create(struct weston_compositor *c, const struct pen_kms *kms, str
     if(input->visibility)input->visibility_timer=wl_event_loop_add_timer(loop,visibility_timeout,input);
     if (!input->reader || !input->timer || !input->gesture_timer || (input->visibility && !input->visibility_timer) || wl_event_source_timer_update(input->timer, 50)) {
         pen_input_destroy(input); return -1;
+    }
+    const char *head=getenv("CHROMIUM_HEAD_KEY_NODE");
+    const char prefix[]="/dev/input/by-path/";
+    if(input->lease_path && head && !strncmp(head,prefix,sizeof(prefix)-1) &&
+       head[sizeof(prefix)-1] && strlen(head)<=128 && !strchr(head+sizeof(prefix)-1,'/') &&
+       !number("CHROMIUM_HEAD_KEY_CODE",1,KEY_MAX,&input->scan_code)) {
+        input->scan_watch_fd=inotify_init1(IN_CLOEXEC|IN_NONBLOCK);
+        if(input->scan_watch_fd>=0) {
+            if(inotify_add_watch(input->scan_watch_fd,directory,IN_MOVED_TO|IN_DELETE|IN_CLOSE_WRITE)>=0)
+                input->scan_watcher=wl_event_loop_add_fd(loop,input->scan_watch_fd,WL_EVENT_READABLE,scan_policy_changed,input);
+            if(input->scan_watcher)input->scan_path=head;
+            else {close(input->scan_watch_fd);input->scan_watch_fd=-1;}
+        }
     }
     weston_log("Pen configured touch: device=%s slots=%d panel=%dx%d rotation=%d crop=%d..%d,%d..%d; foreground focus lease required\n",
         path, config.slots, config.width, config.height, config.rotation,
@@ -998,6 +1145,8 @@ void pen_input_destroy(struct pen_input *input)
 {
     if (!input) return;
     revoke_input(input);
+    if(input->scan_watcher)wl_event_source_remove(input->scan_watcher);
+    if(input->scan_watch_fd>=0 && input->scan_path)close(input->scan_watch_fd);
     if(input->evidence)munmap(input->evidence,sizeof(*input->evidence));
     if (input->reader) wl_event_source_remove(input->reader);
     if (input->timer) wl_event_source_remove(input->timer);

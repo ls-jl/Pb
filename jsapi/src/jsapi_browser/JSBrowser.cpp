@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cerrno>
 #include <csignal>
 #include <cstdio>
@@ -30,6 +31,8 @@
 #include <fstream>
 #include <map>
 #include <mutex>
+#include <poll.h>
+#include <spawn.h>
 #include <sstream>
 #include <string>
 #include <sys/stat.h>
@@ -99,6 +102,102 @@ static std::string readFile(const std::string& path)
     std::ostringstream ss;
     ss << input.rdbuf();
     return ss.str();
+}
+
+static bool isScanConfigName(const std::string& value)
+{
+    return !value.empty() && value.size() <= 96 &&
+        value.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-") == std::string::npos;
+}
+
+static std::string configuredPcba()
+{
+    using Clock = std::chrono::steady_clock;
+    int output[2];
+    if (pipe2(output, O_CLOEXEC | O_NONBLOCK)) return {};
+    posix_spawn_file_actions_t actions;
+    int error = posix_spawn_file_actions_init(&actions);
+    const bool initialized = error == 0;
+    if (!error) error = posix_spawn_file_actions_adddup2(&actions, output[1], STDOUT_FILENO);
+    if (!error) error = posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+    char command[] = "/bin/get_pcba_version";
+    char path[] = "PATH=/bin:/usr/bin";
+    char* argv[] = {command, nullptr};
+    char* env[] = {path, nullptr};
+    pid_t pid = -1;
+    if (!error) error = posix_spawn(&pid, command, &actions, nullptr, argv, env);
+    if (initialized) posix_spawn_file_actions_destroy(&actions);
+    close(output[1]);
+    std::string result;
+    const auto deadline = Clock::now() + std::chrono::milliseconds(120);
+    bool eof = false, finished = false;
+    int status = 0;
+    while (!error && Clock::now() < deadline) {
+        if (!eof) {
+            pollfd ready{output[0], POLLIN, 0};
+            int rc = poll(&ready, 1, 5);
+            if (rc < 0 && errno != EINTR) break;
+            if (rc > 0) {
+                char bytes[100];
+                auto n = read(output[0], bytes, sizeof(bytes));
+                if (n > 0) {
+                    result.append(bytes, n);
+                    if (result.size() > 98) break;
+                } else if (!n) eof = true;
+                else if (errno != EINTR && errno != EAGAIN) break;
+            }
+        } else poll(nullptr, 0, 2);
+        if (!finished) {
+            auto waited = waitpid(pid, &status, WNOHANG);
+            if (waited < 0 && errno != EINTR) { pid = -1; break; }
+            finished = waited == pid;
+        }
+        if (eof && finished) break;
+    }
+    close(output[0]);
+    if (!error && !finished && pid > 1) {
+        kill(pid, SIGKILL);
+        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    }
+    if (!finished || !eof || !WIFEXITED(status) || WEXITSTATUS(status)) return {};
+    while (!result.empty() && (result.back() == '\n' || result.back() == '\r')) result.pop_back();
+    return isScanConfigName(result) ? result : std::string();
+}
+
+static void configureScanKey(JSContext* ctx, std::map<std::string, std::string>& env)
+{
+    const auto board = configuredPcba();
+    if (board.empty()) return;
+    std::ifstream config("/usr/configs/hal_key_config.json", std::ios::binary);
+    if (!config) return;
+    std::string raw(128 * 1024, '\0');
+    config.read(&raw[0], raw.size());
+    if (!config.eof() || config.bad()) return;
+    raw.resize(config.gcount());
+    JSValue root = JS_ParseJSON(ctx, raw.data(), raw.size(), "system-head-key");
+    JSValue row = JS_IsObject(root) ? JS_GetPropertyStr(ctx, root, board.c_str()) : JS_UNDEFINED;
+    JSValue id = JS_IsObject(row) ? JS_GetPropertyStr(ctx, row, "head_key_id") : JS_UNDEFINED;
+    JSValue key = JS_IsObject(row) ? JS_GetPropertyStr(ctx, row, "head_key_code") : JS_UNDEFINED;
+    const char* name = JS_IsString(id) ? JS_ToCString(ctx, id) : nullptr;
+    const char* code = (JS_IsString(key) || JS_IsNumber(key)) ? JS_ToCString(ctx, key) : nullptr;
+    if (name && code && isScanConfigName(name)) {
+        const std::string value(code);
+        if (!value.empty() && value.size() <= 3 &&
+            value.find_first_not_of("0123456789") == std::string::npos) {
+            env["CHROMIUM_HEAD_KEY_NODE"] = std::string("/dev/input/by-path/") + name;
+            env["CHROMIUM_HEAD_KEY_CODE"] = value;
+        }
+    }
+    if (name) JS_FreeCString(ctx, name);
+    if (code) JS_FreeCString(ctx, code);
+    if (JS_IsException(root) || JS_IsException(row) || JS_IsException(id) || JS_IsException(key)) {
+        JSValue exception = JS_GetException(ctx);
+        JS_FreeValue(ctx, exception);
+    }
+    JS_FreeValue(ctx, key);
+    JS_FreeValue(ctx, id);
+    JS_FreeValue(ctx, row);
+    JS_FreeValue(ctx, root);
 }
 
 static std::string readPrivateControlFile(const std::string& path)
@@ -748,6 +847,7 @@ public:
             env["CHROMIUM_TOUCH_ROTATION"] = std::to_string(touchRotation);
             env["CHROMIUM_TOUCH_OFFSET_X"] = std::to_string(touchX);
             env["CHROMIUM_TOUCH_OFFSET_Y"] = std::to_string(touchY);
+            configureScanKey(ctx, env);
         }
         if (capture)
             env["CHROMIUM_CAPTURE_SOCKET"] = joinPath(workdir, "capture.sock");

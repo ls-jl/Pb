@@ -25,6 +25,7 @@ std::u16string Localized(std::string_view id, bool english) {
     {"diagnostics_sent",u"报告已发送",u"Report sent"},
     {"diagnostics_upload_failed",u"发送失败，报告保留在本地队列。部分授权或载荷错误需修正配置后重新提交。",u"Delivery failed; the report stays queued. Authorization or payload errors may require configuration correction and a new submission."},
     {"address",u"地址",u"Address"},{"back",u"后退",u"Back"},{"forward",u"前进",u"Forward"},
+    {"address_cert_warning",u"证书异常",u"Certificate error"},{"address_http_warning",u"不安全",u"Not secure"},
     {"tabs",u"标签页",u"Tabs"},{"new_tab",u"新建标签页",u"New tab"},{"close_tab",u"关闭标签页",u"Close tab"},
     {"dismiss_tabs",u"关闭面板",u"Dismiss panel"},{"stop",u"停止加载",u"Stop loading"},{"reload",u"刷新",u"Reload"},
     {"menu",u"菜单",u"Menu"},{"close_menu",u"关闭菜单",u"Close menu"},{"shutdown",u"关闭浏览器",u"Close browser"},

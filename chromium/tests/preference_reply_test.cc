@@ -35,7 +35,8 @@ struct Window {
   void ApplyTheme() { ++themes; }
   void PublishGesturePolicy() { ++policies; }
   void ApplyPreferences(bool reload) { ++pages;reloads+=reload; }
-  void SetToolbarVisible(bool show) { assert(show);++reveals; }
+  void CancelToolbarVisibility() { ++reveals; }
+  void SetToolbarVisible(bool show) { assert(show);++reveals; }  // Historical baseline.
   void RebuildPanel() { ++rebuilds;editor_active=false; }
   void BackPanel() { ++backs;++panel_epoch_;editor_active=false; }
   void UpdateToolbar() { ++toolbars; }

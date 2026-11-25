@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
 // Actual Window methods; Content/Views, clock and task dispatch are test seams.
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstdint>
 #include <functional>
@@ -10,13 +11,19 @@
 #include <string>
 #include <tuple>
 #include <utility>
+#include "pen_ui_geometry.h"
 
 #define FROM_HERE 0
 #define LOG(level) std::clog
 namespace base {
 template<class T> using WeakPtr=T*;
 struct Delta { double ms;double InSecondsF() const {return ms/1000;} };
-struct TimeTicks {double ms=0;static double clock;static TimeTicks Now(){return {clock};}};
+struct TimeTicks {
+  double ms=0;static double clock;static TimeTicks Now(){return {clock};}
+  bool is_null()const{return ms==0;}
+  bool operator>(const TimeTicks& other)const{return ms>other.ms;}
+  TimeTicks operator+(int delta)const{return {ms+delta};}
+};
 double TimeTicks::clock=1000;
 Delta operator-(TimeTicks a,TimeTicks b){return {a.ms-b.ms};}
 int Milliseconds(int n){return n;}
@@ -29,11 +36,21 @@ template<class F,class... Args> auto BindOnce(F function,Args... args) {
 namespace ui {
 enum class EventType {kGestureScrollBegin,kGestureScrollUpdate,kGestureScrollEnd,kScrollFlingStart};
 struct GestureEvent {
-  EventType value;double scroll;
+  EventType value;double scroll;double horizontal=0;
   EventType type() const {return value;}
   const GestureEvent& details() const {return *this;}
   double scroll_y() const {return scroll;}
+  double scroll_x() const {return horizontal;}
+  int root_location()const{return 0;}
 };
+}
+namespace content {
+template<class T> std::optional<bool> PenRootScrollAtTop(T* view,base::TimeTicks since) {
+  return view ? view->PenRootScrollAtTop(since) : std::nullopt;
+}
+template<class T> bool PenRootTopOverscrollSince(T* view,base::TimeTicks since) {
+  return view && view->PenRootTopOverscrollSince(since);
+}
 }
 namespace pen {
 enum class UpdateStage {kIdle,kInstalling};
@@ -62,12 +79,20 @@ struct Keyboard {
   bool open=false,system=false;
   bool IsLocalOpen()const{return open;}
   bool IsSystemOpen()const{return system;}
+  bool IsAddressEditing()const{return false;}
 };
 struct Contents {
   bool crashed=false,history=true;
+  std::optional<bool> top=false;
+  bool overscroll=false,fresh=true;
   bool IsCrashed()const{return crashed;}
   const Contents& GetController()const{return *this;}
   bool CanGoBack()const{return history;}
+  Contents* GetRenderWidgetHostView(){return this;}
+  std::optional<bool> PenRootScrollAtTop(base::TimeTicks since)const{
+    return !fresh && since.ms ? std::nullopt : top;
+  }
+  bool PenRootTopOverscrollSince(base::TimeTicks)const{return overscroll;}
 };
 struct Permissions {void RevokeAll(){}};
 struct ExtensionBoundary {
@@ -94,14 +119,28 @@ struct Window {
   Keyboard* keyboard_=nullptr;
   Surface* extension_surface_=nullptr;
   Surface* extension_permission_prompt_=nullptr;
-  Timer toolbar_timer_;double scroll_distance_=0;base::TimeTicks scroll_started_;
+  Timer toolbar_timer_;double scroll_distance_=0,scroll_horizontal_=0;base::TimeTicks scroll_started_;
+  base::TimeTicks scroll_document_start_,scroll_reveal_deadline_;
+  bool scroll_tracking_=false,scroll_began_at_top_=false,scroll_confirmed_top_=false;
+  ToolbarPresentation toolbar_presentation_;
+  ToolbarMode toolbar_mode_=ToolbarMode::kExpanded;
   std::optional<bool> pending_toolbar_visibility_;
   uint64_t toolbar_visibility_epoch_=0;
-  struct {bool contact=false;bool empty()const{return !contact;}} contacts_;
+  struct {bool contact=false;bool empty()const{return !contact;}unsigned size()const{return contact?1:0;}} contacts_;
   struct {std::map<std::string,std::string> global;} state_;
   std::string status_;std::string Text(const char* s){return s;}
   struct WeakFactory {Window* owner;Window* GetWeakPtr(){return owner;}} weak_factory_{this};
   void RebuildPanel(){}void UpdateToolbar(){}
+  void ClosePanel(){panel_=Panel::kNone;}
+  bool CaptureWebPoint(int)const{return true;}
+  void SyncToolbarPresentation(){
+    toolbar_mode_=toolbar_presentation_.Mode(fullscreen_);
+    toolbar_->SetVisible(toolbar_mode_!=ToolbarMode::kHidden);
+    root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
+  }
+  bool CanToggleToolbar() const;
+  void ToggleToolbarManually();
+  bool ScrollReachedTop() const;
   void SetToolbarVisible(bool);
   void QueueToolbarVisibility(bool);
   void CancelToolbarVisibility();
@@ -116,11 +155,17 @@ PRODUCTION_METHODS
 static void require(bool value,const char* detail) {
   if(!value){std::cerr<<"TOOLBAR_LIFECYCLE_FAILURE "<<detail<<'\n';std::exit(5);}
 }
-static void arm(pen::Window& window,bool reveal=false) {
+static void arm(pen::Window& window,bool reveal=false,bool drag_to_top=true) {
   window.dialog.visible=window.prompt.visible=false;
-  window.surface.visible=reveal?false:true;
+  window.toolbar_presentation_.style=window.toolbar_mode_=reveal?pen::ToolbarMode::kCapsule:pen::ToolbarMode::kExpanded;
+  window.surface.visible=true;
+  window.contacts_.contact=true;
   for(auto type:{ui::EventType::kGestureScrollBegin,ui::EventType::kGestureScrollUpdate,ui::EventType::kGestureScrollEnd}) {
-    if(type==ui::EventType::kGestureScrollEnd)base::TimeTicks::clock+=100;
+    if(type==ui::EventType::kGestureScrollEnd) {
+      base::TimeTicks::clock+=100;
+      window.contacts_.contact=false;
+      if(reveal && drag_to_top)window.contents.top=true;
+    }
     ui::GestureEvent event{type,reveal?240.0:-80.0};window.OnGestureEvent(&event);
   }
 }
@@ -146,9 +191,10 @@ int main(){
   }
   for(int code:{72,73,75}) {
     pen::Window window;arm(window);auto late=window.toolbar_timer_.callback;
+    const auto stops=window.toolbar_timer_.stops;
     require(window.BeginRestart(code),"valid restart refused");
     require(window.context_.value.extension_boundary.suspended,"restart kept extension management admitted");
-    require(!window.toolbar_timer_.callback && window.toolbar_timer_.stops==1,"restart did not cancel timer");
+    require(!window.toolbar_timer_.callback && window.toolbar_timer_.stops==stops+1,"restart did not cancel timer");
     late();require(window.surface.changes==0 && window.layout.layouts==0,"already-dispatched callback escaped restart gate");++cases;
   }
   for (int condition : {0, 1, 2}) {
@@ -177,6 +223,27 @@ int main(){
     if(condition==1)window.fullscreen_=true;
     if(condition==2)window.panel_=pen::Panel::kSettings;
     window.toolbar_timer_.Fire();require(window.surface.changes==0,"existing contact/fullscreen/panel guard regressed");++cases;
+  }
+  {
+    using enum pen::ToolbarMode;
+    pen::Window window;
+    arm(window,true,false);window.toolbar_timer_.Fire();
+    require(window.toolbar_mode_==kCapsule,"mid-page drag expanded the toolbar");
+    window.contents.top=true;
+    arm(window,true);window.toolbar_timer_.Fire();
+    require(window.toolbar_mode_==kCapsule,"a nested scroller became the root");
+    window.contents.overscroll=true;
+    arm(window,true);window.toolbar_timer_.Fire();
+    require(window.toolbar_mode_==kExpanded,"verified root overscroll did not expand");
+    window.ToggleToolbarManually();
+    require(window.toolbar_mode_==kHidden,"manual hide did not hide the full bar");
+    window.ToggleToolbarManually();
+    require(window.toolbar_mode_==kExpanded,"manual show lost expanded state");
+    window.fullscreen_=true;window.SyncToolbarPresentation();
+    require(window.toolbar_mode_==kHidden,"fullscreen did not hide chrome");
+    window.ToggleToolbarManually();
+    require(window.toolbar_mode_==kExpanded && window.fullscreen_,"manual show left fullscreen");
+    ++cases;
   }
   for(int condition=0;condition<14;++condition) {
     pen::Window window;pen::Keyboard keyboard;window.keyboard_=&keyboard;

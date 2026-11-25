@@ -55,6 +55,7 @@ struct Window {
  std::optional<std::pair<bool,bool>> navigation_buttons_;
  Timer toolbar_timer_;
  std::optional<bool> pending_toolbar_visibility_=false;
+ bool scroll_tracking_=false,scroll_confirmed_top_=false;
  uint64_t toolbar_visibility_epoch_=9;
  struct Tab {std::string url="https://old.test/",title="old";};
  struct {struct {int id=1;}profile;std::vector<Tab> tabs{Tab{}};}state_;
@@ -66,6 +67,7 @@ struct Window {
  struct Factory {base::WeakPtr<Window>GetWeakPtr(){return {};}}weak_factory_;
  int captured=0,persisted=0,toolbar=0,extension_events=0,permission_updates=0;
  void InstallRecoveryView(){}void ApplyPageZoom(){}void PublishGesturePolicy(){}
+ void ResetToolbarScrollDocument(){CancelToolbarVisibility();}
  void CaptureTab(){++captured;}void Persist(const char*){++persisted;}
  void SchedulePersist(){++persisted;}void QueueVisit(bool){++tasks.calls;}
  void UpdateToolbar(){++toolbar;}void TitleWasSet(void*){}

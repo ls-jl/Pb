@@ -18,7 +18,7 @@ def fixture():
     controls=(ROOT/'chromium/embedder/pen_chrome_controls.cc').read_text()
     init_start=window.index('  progress_ = root->AddChildView(')
     init=window[init_start:window.index('  dismiss_ = root->AddChildView(',init_start)]
-    reset=method(window,'void Window::CreateContents()')
+    reset=method(window,'void Window::CreateContents(')
     reset=reset[reset.index('{')+1:reset.index('  tab_departure_.Cancel();')]
     code=Path(__file__).with_name('page_progress_fixture.cc').read_text()
     cancel=method((ROOT/'chromium/embedder/pen_window_menus.cc').read_text(),

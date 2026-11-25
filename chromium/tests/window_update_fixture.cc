@@ -198,6 +198,7 @@ class Window {
   std::string confirmation_;
   UpdateLifecycleTimer toolbar_timer_;
   std::optional<bool> pending_toolbar_visibility_;
+  bool scroll_tracking_=false,scroll_confirmed_top_=false;
   uint64_t toolbar_visibility_epoch_=0;
   UpdateLifecycleDeparture tab_departure_;
   UpdateLifecycleSurface prompt;

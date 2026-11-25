@@ -16,13 +16,15 @@ def run(source=None,output=None):
     raw=source.read_bytes();text=raw.decode()
     signatures=('void Window::SetToolbarVisible(', 'void Window::QueueToolbarVisibility(',
         'void Window::CancelToolbarVisibility(', 'void Window::OnGestureEvent(', 'bool Window::BeginRestart(',
-        'bool Window::CanSwipeBack(')
+        'bool Window::CanSwipeBack(', 'bool Window::CanToggleToolbar(',
+        'void Window::ToggleToolbarManually(', 'bool Window::ScrollReachedTop(')
     methods='\n'.join(method(text,signature) for signature in signatures)
     template=Path(__file__).with_name('toolbar_lifecycle_fixture.cc').read_text()
     with tempfile.TemporaryDirectory(prefix='pen-toolbar-lifecycle-') as directory:
         cc=Path(directory)/'test.cc';binary=cc.with_suffix('')
         cc.write_text(template.replace('PRODUCTION_METHODS',methods))
         subprocess.run(['c++','-std=c++20','-O1','-g','-Wall','-Wextra','-Werror',
+            '-I'+str(ROOT/'chromium/embedder'),
             '-fsanitize=address,undefined','-fno-pie','-no-pie',str(cc),'-o',str(binary)],check=True,timeout=60)
         result=subprocess.run([str(binary)],text=True,capture_output=True,timeout=10,
             env=dict(os.environ,ASAN_OPTIONS='halt_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1'))

@@ -40,11 +40,14 @@ namespace pen {
 UiRect Rect(UiRect r){return r;}
 struct PermissionButton:views::View {bool expanded_=false;bool expanded()const{return expanded_;}};
 struct ChromeLayout:views::LayoutManager {
-  views::View toolbar,address,web,recovery,dismiss,header,tabs,dialog,capture,indicator;
+  views::View toolbar,address,web,recovery,dismiss,header,tabs,dialog,capture,indicator,audio,capsule,label;
   PermissionButton permission;views::ProgressBar progress;
   std::array<views::View,5> buttons;
   views::View *toolbar_=&toolbar,*address_=&address,*web_=&web,*recovery_=&recovery;
   views::View *dismiss_=&dismiss,*header_=&header,*tabs_=&tabs,*dialog_=&dialog,*capture_=&capture,*indicator_=&indicator;
+  views::View *audio_notice_=&audio,*capsule_surface_=&capsule,*capsule_button_=&label;
+  ToolbarMode mode=ToolbarMode::kExpanded;
+  const ToolbarMode* mode_=&mode;
   PermissionButton* permission_=&permission;views::ProgressBar* progress_=&progress;
   std::array<views::View*,5> buttons_{{&buttons[0],&buttons[1],&buttons[2],&buttons[3],&buttons[4]}};
   Panel panel=Panel::kNone;Panel* panel_=&panel;
@@ -58,6 +61,8 @@ struct Root {
 };
 struct Window {
   bool closing_=false,exiting_=false,recovery_needed_=false;
+  bool scroll_tracking_=false,scroll_confirmed_top_=false;
+  ToolbarMode toolbar_mode_=ToolbarMode::kExpanded;
   Contents contents;Contents* contents_=&contents;Root owner;
   views::ProgressBar* progress_=nullptr;
   int toolbar=0,extensions=0,recovery=0;
@@ -67,6 +72,8 @@ struct Window {
   std::optional<bool> pending_toolbar_visibility_=false;
   uint64_t toolbar_visibility_epoch_=0;
   void CancelToolbarVisibility();
+  void ResetToolbarScrollDocument(){CancelToolbarVisibility();}
+  void CancelDeferredPopup(){}
   void UpdateToolbar(){++toolbar;}void NotifyExtensionTabsChanged(){++extensions;}
   void InstallRecoveryView(){++recovery;}
   void Init(){auto* root=&owner;PRODUCTION_INIT}
@@ -79,13 +86,15 @@ PRODUCTION_CALLBACKS
 static void GeometryAndLayer() {
   using namespace pen;
   for(auto size:std::array<std::array<int,2>,6>{{{936,280},{280,936},{568,1210},{1210,568},{960,266},{266,960}}})
-    for(bool visible:{false,true})for(bool expanded:{false,true}) {
+    for(auto mode:{ToolbarMode::kHidden,ToolbarMode::kCapsule,ToolbarMode::kExpanded}) {
       ChromeLayout layout;views::View host;host.SetBounds(0,0,size[0],size[1]);
-      layout.toolbar.visible=visible;layout.permission.expanded_=expanded;layout.Layout(&host);
-      int inset=visible?(size[0]<size[1]?80:44):0;
+      layout.mode=mode;layout.Layout(&host);
+      int inset=Geometry(size[0],size[1],mode).toolbar_height;
       assert(layout.progress.bounds.x==0&&layout.progress.bounds.y==inset);
       assert(layout.progress.bounds.width==size[0]&&layout.progress.bounds.height==3);
       assert(layout.web.bounds.y==inset&&layout.web.bounds.height==size[1]-inset);
+      assert(layout.label.visible==(mode==ToolbarMode::kCapsule));
+      assert(layout.address.visible==(mode==ToolbarMode::kExpanded));
     }
   Window w;w.Init();auto& p=*w.progress_;
   assert(p.layered&&!p.own_layer.opaque&&!p.events);
@@ -107,6 +116,8 @@ static void LoadingLifecycle() {
   w.contents.loading=true;w.DidStartLoading();assert(p.GetVisible()&&p.value==0);
   w.LoadProgressChanged(.5);w.contents.loading=false;w.DidStopLoading();assert(!p.GetVisible());
   w.LoadProgressChanged(.2);assert(!p.GetVisible());
+  w.toolbar_mode_=pen::ToolbarMode::kHidden;w.contents.loading=true;
+  w.DidStartLoading();w.LoadProgressChanged(.3);assert(!p.GetVisible());
   w.contents.loading=true;w.DidStartLoading();w.LoadProgressChanged(.6);
   w.ResetContents();assert(!p.GetVisible()&&p.value==0);
   assert(!w.pending_toolbar_visibility_ && w.toolbar_visibility_epoch_==1);

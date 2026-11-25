@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 #include "pen_browser/pen_window.h"
+#include "content/public/browser/pen_root_scroll_feedback.h"
+#include "ui/views/controls/progress_bar.h"
 #include "pen_browser/pen_audio_routes.h"
 #include "pen_browser/pen_web_dialog.h"
 #include "pen_browser/pen_capture_prompt.h"
@@ -263,6 +265,7 @@ void Window::ApplyTheme() {
   widget_->SetColorModeOverride(dark_?ui::ColorProviderKey::ColorMode::kDark:ui::ColorProviderKey::ColorMode::kLight);
   root_->SetBackground(views::CreateSolidBackground(Background(dark_)));
   toolbar_->SetBackground(views::CreateSolidBackground(Background(dark_)));
+  StyleAddressCapsule(capsule_surface_,dark_);
   StyleChromeTextfield(address_,dark_);
   tabs_scroll_->SetBackgroundColor(Background(dark_));
   tabs_scroll_->SetBorder(views::CreateRoundedRectBorder(1,10,ChromeOutlineColor(dark_)));
@@ -355,7 +358,7 @@ bool Window::AcceptPanelReply(uint64_t epoch) const {
 void Window::ApplyPreferenceEffects(const PreferenceEffects& effects) {
   if(effects.global_ui) {ApplyTheme();PublishGesturePolicy();}
   if(effects.page) ApplyPreferences(effects.reload);
-  if(effects.toolbar && Preference(state_.global,"toolbar_auto_hide")=="0") SetToolbarVisible(true);
+  if(effects.toolbar && Preference(state_.global,"toolbar_auto_hide")=="0") CancelToolbarVisibility();
 }
 void Window::ShowChoice(std::string key,bool global) { choice_key_=std::move(key);choice_global_=global;ShowPanel(Panel::kChoice); }
 void Window::ChangePreference(std::string key,std::string value,bool global) {
@@ -443,7 +446,7 @@ void Window::RebuildPanel(int scroll_offset) {
       if(kMenuItems[i].action==MenuAction::kSettings)tile->SetID(kUpdateSettingsControlId);
       grid->AddTile(i,std::move(tile));
     }
-    const auto grid_bounds = Geometry(root_->width(), root_->height(), toolbar_->GetVisible()).PanelContent(false);
+    const auto grid_bounds = Geometry(root_->width(), root_->height(), toolbar_mode_).PanelContent(false);
     grid->SetPreferredSize(gfx::Size(grid_bounds.width, grid_bounds.height));
     tabs_scroll_->SetContents(std::move(grid));root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();LogUpdateUi();return;
   }
@@ -941,13 +944,12 @@ void Window::ShutdownFromHost() { Exit(0); }
 bool Window::CanEnterFullscreenModeForTab(content::RenderFrameHost*) {return true;}
 void Window::EnterFullscreenModeForTab(content::RenderFrameHost*,const blink::mojom::FullscreenOptions&) {
   CancelToolbarVisibility();
-  fullscreen_=true;ClosePanel();toolbar_->SetVisible(false);root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
+  fullscreen_=true;toolbar_presentation_.fullscreen_reveal=false;ClosePanel();SyncToolbarPresentation();
   PublishGesturePolicy();
 }
 void Window::ExitFullscreenModeForTab(content::WebContents*) {
   CancelToolbarVisibility();
-  fullscreen_=false;toolbar_->SetVisible(!base::CommandLine::ForCurrentProcess()->HasSwitch("pen-hide-toolbar"));
-  root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
+  fullscreen_=false;toolbar_presentation_.fullscreen_reveal=false;SyncToolbarPresentation();
   PublishGesturePolicy();
 }
 bool Window::IsFullscreenForTabOrPending(const content::WebContents*) {return fullscreen_;}
@@ -987,9 +989,30 @@ content::WebContents* Window::CreateCustomWebContents(content::RenderFrameHost* 
       },weak_factory_.GetWeakPtr(),contents_->GetWeakPtr(),navigation_epoch_,std::move(params)));
   return nullptr;
 }
-void Window::SetToolbarVisible(bool visible) {
-  if(closing_ || exiting_ || pending_restart_ || fullscreen_ || toolbar_->GetVisible()==visible || panel_!=Panel::kNone) return;
-  toolbar_->SetVisible(visible);root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
+void Window::SetToolbarVisible(bool expanded) {
+  if(!CanToggleToolbar() || toolbar_mode_==ToolbarMode::kHidden || panel_!=Panel::kNone) return;
+  toolbar_presentation_.style=expanded?ToolbarMode::kExpanded:ToolbarMode::kCapsule;
+  SyncToolbarPresentation();
+}
+void Window::SyncToolbarPresentation() {
+  const auto next=toolbar_presentation_.Mode(fullscreen_);
+  if(next==toolbar_mode_)return;
+  toolbar_mode_=next;
+  toolbar_->SetVisible(next!=ToolbarMode::kHidden);
+  progress_->SetVisible(next!=ToolbarMode::kHidden && contents_ && contents_->IsLoading() && progress_->GetValue()<1);
+  root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
+}
+bool Window::CanToggleToolbar() const {
+  return contents_ && !closing_ && !exiting_ && !pending_restart_ && !tab_departure_.busy() &&
+      !(keyboard_ && (keyboard_->IsLocalOpen() || keyboard_->IsSystemOpen() || keyboard_->IsAddressEditing())) &&
+      !dialogs_->GetVisible() && !capture_prompt_->GetVisible() && !audio_notice_->GetVisible();
+}
+void Window::ToggleToolbarManually() {
+  if(!CanToggleToolbar())return;
+  CancelToolbarVisibility();
+  ClosePanel();
+  toolbar_presentation_.Toggle(fullscreen_);
+  SyncToolbarPresentation();
 }
 bool Window::CanSwipeBack() const {
   return contents_ && !closing_ && !exiting_ && !pending_restart_ && !tab_departure_.busy() &&
@@ -1003,9 +1026,9 @@ void Window::PublishGesturePolicy() {
   if(workdir.empty())return;
   const GURL& url=contents_->GetLastCommittedURL();
   bool immersive=fullscreen_ || url.DomainIs("yunys.mihoyo.com") || url.DomainIs("ys.mihoyo.com");
-  bool enabled=!(keyboard_ && keyboard_->IsLocalOpen()) &&
+  bool enabled=CanToggleToolbar() &&
       (!immersive || PreferenceEnabled(state_.global,"toolbar_gesture_in_immersive"));
-  const char policy='0'+(enabled ? 1 : 0)+(CanSwipeBack() ? 2 : 0);
+  const char policy='0'+(enabled ? 1 : 0)+(CanSwipeBack() ? 2 : 0)+(CanToggleToolbar() ? 4 : 0);
   if(gesture_policy_==policy)return;
   gesture_policy_=policy;
   io_->PostTaskAndReplyWithResult(FROM_HERE,base::BindOnce([](base::FilePath directory,char flags) {
@@ -1018,6 +1041,11 @@ void Window::PublishGesturePolicy() {
   },weak_factory_.GetWeakPtr(),policy));
 }
 void Window::OnKeyEvent(ui::KeyEvent* event) {
+  if(event->key_code()==ui::VKEY_F12) {
+    event->StopPropagation();
+    if(event->type()==ui::EventType::kKeyPressed)ToggleToolbarManually();
+    return;
+  }
   if(event->key_code()==ui::VKEY_F10) {
     // Reserved Weston command. Never pass it to website shortcuts.
     event->StopPropagation();
@@ -1048,10 +1076,7 @@ void Window::OnKeyEvent(ui::KeyEvent* event) {
   const GURL& url=contents_->GetLastCommittedURL();
   bool immersive=fullscreen_ || url.DomainIs("yunys.mihoyo.com") || url.DomainIs("ys.mihoyo.com");
   if(immersive && !PreferenceEnabled(state_.global,"toolbar_gesture_in_immersive"))return;
-  ClosePanel();CancelToolbarVisibility();
-  toolbar_->SetVisible(!toolbar_->GetVisible());
-  root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
-  LOG(WARNING)<<"Pen toolbar gesture visible="<<toolbar_->GetVisible()<<" fullscreen="<<fullscreen_;
+  ToggleToolbarManually();
 }
 
 void Window::AudioRoutesChanged(bool refresh_panel) {
@@ -1147,17 +1172,34 @@ void Window::QueueToolbarVisibility(bool show) {
         if (!window || epoch != window->toolbar_visibility_epoch_) return;
         auto desired = window->pending_toolbar_visibility_;
         window->pending_toolbar_visibility_.reset();
-        if (desired && window->contacts_.empty()) window->SetToolbarVisible(*desired);
+        if (!desired || !window->contacts_.empty() || window->fullscreen_ ||
+            !PreferenceEnabled(window->state_.global,"toolbar_auto_hide")) return;
+        if (*desired && (base::TimeTicks::Now()>window->scroll_reveal_deadline_ ||
+                        (!window->scroll_confirmed_top_ && !window->ScrollReachedTop()))) return;
+        window->SetToolbarVisible(*desired);
       }, weak_factory_.GetWeakPtr(), epoch));
 }
 void Window::CancelToolbarVisibility() {
   toolbar_timer_.Stop();
   pending_toolbar_visibility_.reset();
+  scroll_tracking_=false;
+  scroll_confirmed_top_=false;
   ++toolbar_visibility_epoch_;
+}
+void Window::ResetToolbarScrollDocument() {
+  CancelToolbarVisibility();
+  scroll_document_start_=base::TimeTicks::Now();
 }
 void Window::DeferToolbarVisibility(const blink::WebInputEvent& event) {
   if (!pending_toolbar_visibility_) return;
   using Type = blink::WebInputEvent::Type;
+  if(*pending_toolbar_visibility_ && event.GetType()==Type::kGestureFlingStart) {
+    // Never allow a fling arriving at the top to finish a finger gesture.
+    scroll_confirmed_top_=scroll_confirmed_top_ || ScrollReachedTop();
+    if(!scroll_confirmed_top_)CancelToolbarVisibility();
+    else QueueToolbarVisibility(true);
+    return;
+  }
   switch (event.GetType()) {
     case Type::kGestureScrollBegin:
     case Type::kGestureScrollUpdate:
@@ -1180,17 +1222,41 @@ void Window::OnInputEventAck(const content::RenderWidgetHost&,
     const blink::WebInputEvent& event) {
   DeferToolbarVisibility(event);
 }
+bool Window::ScrollReachedTop() const {
+  auto* view=contents_ ? contents_->GetRenderWidgetHostView() : nullptr;
+  if(!view || scroll_started_.is_null())return false;
+  if(!scroll_began_at_top_)return content::PenRootScrollAtTop(view,scroll_started_).value_or(false);
+  return content::PenRootScrollAtTop(view,scroll_document_start_).value_or(false) &&
+      content::PenRootTopOverscrollSince(view,scroll_started_);
+}
 void Window::OnGestureEvent(ui::GestureEvent* event) {
-  if (keyboard_ && keyboard_->IsLocalOpen()) return;
-  if(closing_ || exiting_ || pending_restart_) return;
-  if(dialogs_->GetVisible()||capture_prompt_->GetVisible()||audio_notice_->GetVisible())return;
-  if(fullscreen_ || panel_!=Panel::kNone || !PreferenceEnabled(state_.global,"toolbar_auto_hide")) return;
-  if(event->type()==ui::EventType::kGestureScrollBegin) { scroll_distance_=0;scroll_started_=base::TimeTicks::Now(); }
-  if(event->type()==ui::EventType::kGestureScrollUpdate) scroll_distance_+=event->details().scroll_y();
+  if(!CanToggleToolbar() || fullscreen_ || toolbar_mode_==ToolbarMode::kHidden ||
+     panel_!=Panel::kNone || !PreferenceEnabled(state_.global,"toolbar_auto_hide")) return;
+  if(event->type()==ui::EventType::kGestureScrollBegin) {
+    CancelToolbarVisibility();
+    scroll_tracking_=contacts_.size()==1 && CaptureWebPoint(event->root_location());
+    scroll_distance_=scroll_horizontal_=0;
+    scroll_started_=base::TimeTicks::Now();
+    auto* view=contents_->GetRenderWidgetHostView();
+    // Unknown position cannot be treated as an off-top to at-top transition.
+    auto at_top=content::PenRootScrollAtTop(view,scroll_document_start_);
+    scroll_began_at_top_=at_top.value_or(true);
+  }
+  if(!scroll_tracking_)return;
+  if(event->type()==ui::EventType::kGestureScrollUpdate) {
+    scroll_distance_+=event->details().scroll_y();
+    scroll_horizontal_+=std::abs(event->details().scroll_x());
+  }
   if(event->type()==ui::EventType::kGestureScrollEnd || event->type()==ui::EventType::kScrollFlingStart) {
-    double seconds=std::max(.001,(base::TimeTicks::Now()-scroll_started_).InSecondsF());
-    bool hide=scroll_distance_<-48, reveal=scroll_distance_>180 && scroll_distance_/seconds>600;
-    if(hide || reveal) QueueToolbarVisibility(reveal);
+    scroll_tracking_=false;
+    if(std::abs(scroll_distance_)<48 || std::abs(scroll_distance_)<1.5*scroll_horizontal_)return;
+    if(scroll_distance_<0 && toolbar_mode_==ToolbarMode::kExpanded)QueueToolbarVisibility(false);
+    if(scroll_distance_>0 && toolbar_mode_==ToolbarMode::kCapsule) {
+      scroll_confirmed_top_=ScrollReachedTop();
+      if(event->type()==ui::EventType::kScrollFlingStart && !scroll_confirmed_top_)return;
+      scroll_reveal_deadline_=base::TimeTicks::Now()+base::Milliseconds(450);
+      QueueToolbarVisibility(true);
+    }
   }
 }
 }  // namespace pen

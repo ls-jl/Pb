@@ -36,6 +36,8 @@
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/navigation_entry.h"
+#include "content/public/browser/ssl_status.h"
+#include "net/cert/cert_status_flags.h"
 #include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/media_stream_request.h"
 #include "third_party/blink/public/mojom/mediastream/media_stream.mojom.h"
@@ -85,18 +87,27 @@ class ChromeLayout final : public views::LayoutManager {
       const std::array<raw_ptr<views::View>, 5>& buttons, views::WebView* web,
       views::ProgressBar* progress, views::Button* dismiss, views::ScrollView* tabs,
       views::View* header, views::View* dialog, views::View* capture, views::View* indicator, views::View* recovery,
-      views::View* audio_notice, const Panel* panel);
+      views::View* audio_notice, const Panel* panel, views::View* capsule_surface,
+      views::LabelButton* capsule_button, const ToolbarMode* mode);
   ~ChromeLayout() override;
   void Layout(views::View* host) override {
-    auto geometry = Geometry(host->width(), host->height(), toolbar_->GetVisible());
+    auto geometry = Geometry(host->width(), host->height(), *mode_);
+    const bool compact = *mode_ == ToolbarMode::kCapsule;
+    const bool expanded = *mode_ == ToolbarMode::kExpanded;
     toolbar_->SetBounds(0, 0, geometry.width, geometry.toolbar_height);
-    address_->SetBoundsRect(Rect(geometry.AddressWithPermission(permission_->expanded())));
-    permission_->SetBoundsRect(Rect(geometry.Permission(permission_->expanded())));
-    permission_->SetVisible(toolbar_->GetVisible());
-    address_->SetVisible(toolbar_->GetVisible());
+    const auto pill = geometry.Capsule();
+    capsule_surface_->SetBoundsRect(Rect(pill));
+    capsule_surface_->SetVisible(compact);
+    capsule_button_->SetBounds(pill.x + 34, pill.y, std::max(1, pill.width - 68), pill.height);
+    capsule_button_->SetVisible(compact);
+    address_->SetBoundsRect(Rect(geometry.AddressWithPermission(false)));
+    if (compact) permission_->SetBounds(pill.x + 5, pill.y, 28, pill.height);
+    else permission_->SetBoundsRect(Rect(geometry.Permission(false)));
+    permission_->SetVisible(compact || expanded);
+    address_->SetVisible(expanded);
     for (int index = 0; index < 5; ++index) {
       buttons_[index]->SetBoundsRect(Rect(geometry.Button(index)));
-      buttons_[index]->SetVisible(toolbar_->GetVisible());
+      buttons_[index]->SetVisible(expanded);
     }
     web_->SetBoundsRect(Rect(geometry.Content()));
     recovery_->SetBoundsRect(Rect(geometry.Content()));
@@ -132,15 +143,20 @@ class ChromeLayout final : public views::LayoutManager {
   raw_ptr<views::View> indicator_;
   raw_ptr<views::View> recovery_;
   raw_ptr<const Panel> panel_;
+  raw_ptr<views::View> capsule_surface_;
+  raw_ptr<views::LabelButton> capsule_button_;
+  raw_ptr<const ToolbarMode> mode_;
 };
 ChromeLayout::ChromeLayout(views::View* toolbar, views::Textfield* address, PermissionStatusButton* permission,
     const std::array<raw_ptr<views::View>, 5>& buttons, views::WebView* web,
     views::ProgressBar* progress, views::Button* dismiss, views::ScrollView* tabs,
     views::View* header, views::View* dialog, views::View* capture, views::View* indicator, views::View* recovery,
-    views::View* audio_notice, const Panel* panel)
+    views::View* audio_notice, const Panel* panel, views::View* capsule_surface,
+    views::LabelButton* capsule_button, const ToolbarMode* mode)
     : toolbar_(toolbar), address_(address), permission_(permission), buttons_(buttons), web_(web),
       progress_(progress), dismiss_(dismiss), tabs_(tabs), header_(header), dialog_(dialog), capture_(capture),
-      audio_notice_(audio_notice), indicator_(indicator), recovery_(recovery), panel_(panel) {}
+      audio_notice_(audio_notice), indicator_(indicator), recovery_(recovery), panel_(panel),
+      capsule_surface_(capsule_surface), capsule_button_(capsule_button), mode_(mode) {}
 ChromeLayout::~ChromeLayout() = default;
 void Icon(views::ImageButton* button, const gfx::VectorIcon& icon, SkColor color) {
   button->SetImageModel(views::Button::STATE_NORMAL, ui::ImageModel::FromVectorIcon(icon, color, 20));
@@ -217,7 +233,19 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
   SkColor foreground = dark_ ? SkColorSetRGB(232,234,237) : SkColorSetRGB(32,33,36);
   root->SetBackground(views::CreateSolidBackground(background));
   toolbar->SetBackground(views::CreateSolidBackground(background));
-  toolbar->SetVisible(!base::CommandLine::ForCurrentProcess()->HasSwitch("pen-hide-toolbar"));
+  toolbar_presentation_.hidden = base::CommandLine::ForCurrentProcess()->HasSwitch("pen-hide-toolbar");
+  toolbar_mode_ = toolbar_presentation_.Mode(false);
+  toolbar->SetVisible(toolbar_mode_ != ToolbarMode::kHidden);
+  capsule_surface_ = root->AddChildView(std::make_unique<views::View>());
+  capsule_surface_->SetCanProcessEventsWithinSubtree(false);
+  StyleAddressCapsule(capsule_surface_, dark_);
+  capsule_button_ = root->AddChildView(std::make_unique<views::LabelButton>(
+      base::BindRepeating([](Window* window) {
+        window->CancelToolbarVisibility();
+        window->SetToolbarVisible(true);
+      }, base::Unretained(this)), Text("address")));
+  capsule_button_->SetHorizontalAlignment(gfx::ALIGN_CENTER);
+  capsule_button_->SetElideBehavior(gfx::ELIDE_MIDDLE);
   address_ = root->AddChildView(std::make_unique<views::Textfield>());
   address_->SetController(this);
   address_->SetAccessibleName(Text("address"));
@@ -315,7 +343,9 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
   dialogs_=root->AddChildView(std::make_unique<WebDialogView>(this));
   capture_prompt_=root->AddChildView(std::make_unique<CapturePrompt>(this));
   root->SetLayoutManager(std::make_unique<ChromeLayout>(toolbar, address_, permission_button_,
-      std::array<raw_ptr<views::View>,5>{back_, forward_, tabs_button_, action_, more_}, web_view_, progress_, dismiss_, tabs_scroll_, panel_header_, dialogs_, capture_prompt_, capture_indicator_, recovery_host_, audio_notice_, &panel_));
+      std::array<raw_ptr<views::View>,5>{back_, forward_, tabs_button_, action_, more_}, web_view_, progress_, dismiss_, tabs_scroll_,
+      panel_header_, dialogs_, capture_prompt_, capture_indicator_, recovery_host_, audio_notice_, &panel_,
+      capsule_surface_, capsule_button_, &toolbar_mode_));
   delegate_ = std::make_unique<views::WidgetDelegate>();
   delegate_->SetContentsView(std::move(root));
   widget_ = std::make_unique<views::Widget>();
@@ -402,7 +432,7 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
 }
 void Window::CreateContents(std::unique_ptr<content::WebContents> replacement) {
   CancelDeferredPopup();
-  CancelToolbarVisibility();
+  ResetToolbarScrollDocument();
   toolbar_input_.RemoveAllObservations();
   toolbar_widget_lifetime_.RemoveAllObservations();
   recovery_needed_=false;
@@ -630,7 +660,7 @@ void Window::DidFinishNavigation(content::NavigationHandle* navigation) {
   if (!navigation->IsInPrimaryMainFrame()) return;
   ++navigation_epoch_;
   if (!same_document) {
-    CancelToolbarVisibility();
+    ResetToolbarScrollDocument();
     recovery_needed_ = false;
     InstallRecoveryView();
     tab_departure_.Cancel();
@@ -825,12 +855,32 @@ void Window::TitleWasSet(content::NavigationEntry*) {
 void Window::LoadProgressChanged(double progress) {
   if(closing_ || exiting_ || !std::isfinite(progress)) return;
   progress_->SetValue(std::clamp(progress,0.0,1.0));
-  progress_->SetVisible(contents_->IsLoading() && progress < 1);
+  progress_->SetVisible(toolbar_mode_ != ToolbarMode::kHidden && contents_->IsLoading() && progress < 1);
+}
+void Window::DidChangeVisibleSecurityState() { UpdateCapsuleAddress(); }
+void Window::UpdateCapsuleAddress() {
+  if (!contents_ || !capsule_button_) return;
+  const GURL& url = contents_->GetLastCommittedURL();
+  auto* entry = contents_->GetController().GetLastCommittedEntry();
+  const bool bad_cert = entry && net::IsCertStatusError(entry->GetSSL().cert_status);
+  const bool warning = bad_cert || url.SchemeIs("http");
+  std::u16string label = url.has_host() ? base::UTF8ToUTF16(url.host()) : Text("address");
+  if (url.has_port()) label += u":" + base::UTF8ToUTF16(url.port());
+  if (warning) label = Text(bad_cert ? "address_cert_warning" : "address_http_warning") + u": " + label;
+  if (capsule_button_->GetText() != label) {
+    capsule_button_->SetText(label);
+    capsule_button_->SetTooltipText(label);
+  }
+  const SkColor color = warning ? (dark_ ? SkColorSetRGB(255,180,170) : SkColorSetRGB(159,31,25)) :
+      (dark_ ? SkColorSetRGB(236,239,243) : SkColorSetRGB(32,35,41));
+  capsule_button_->SetTextColor(views::Button::STATE_NORMAL,color);
+  capsule_button_->SetTextColor(views::Button::STATE_HOVERED,color);
+  capsule_button_->SetTextColor(views::Button::STATE_PRESSED,color);
 }
 void Window::DidStartLoading() {
   if(closing_ || exiting_) return;
   progress_->SetValue(0);
-  progress_->SetVisible(true);
+  progress_->SetVisible(toolbar_mode_ != ToolbarMode::kHidden);
   UpdateToolbar();
   NotifyExtensionTabsChanged();
 }
@@ -876,6 +926,7 @@ void Window::PrimaryMainFrameRenderProcessGone(base::TerminationStatus status) {
 }
 void Window::UpdateToolbar() {
   if(closing_) return;
+  UpdateCapsuleAddress();
   PublishGesturePolicy();
   bool blocked = panel_ != Panel::kNone || pending_restart_ || tab_departure_.busy() ||
       (dialogs_&&dialogs_->GetVisible()) || (capture_prompt_&&capture_prompt_->GetVisible());

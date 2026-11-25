@@ -67,6 +67,7 @@ struct Window {
   std::string status_;
   Timer toolbar_timer_;
   std::optional<bool> pending_toolbar_visibility_=false;
+  bool scroll_tracking_=false,scroll_confirmed_top_=false;
   uint64_t toolbar_visibility_epoch_=0;
   void RebuildPanel(int offset) { last_offset=offset; }
   void UpdateToolbar() {}

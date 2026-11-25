@@ -5,10 +5,11 @@
 #define PEN_BROWSER_CHROME_CONTROLS_H_
 #include "ui/views/controls/button/image_button.h"
 #include "base/functional/callback.h"
-namespace views { class Label; class MdTextButton; class ProgressBar; class Textfield; }
+namespace views { class Label; class MdTextButton; class ProgressBar; class Textfield; class View; }
 namespace pen {
 SkColor ChromeOutlineColor(bool dark);
 void StyleChromeTextfield(views::Textfield* field, bool dark);
+void StyleAddressCapsule(views::View* surface, bool dark);
 void StyleChromeAction(views::MdTextButton* button);
 void StylePageProgress(views::ProgressBar* progress);
 class PermissionStatusButton final : public views::Button {

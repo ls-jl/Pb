@@ -73,12 +73,11 @@ int main() {
 #include <cassert>
 namespace gfx { struct Size { int width,height; Size(int w,int h):width(w),height(h){} }; }
 struct Root { int w,h; int width(){return w;} int height(){return h;} };
-struct Toolbar { bool visible; bool GetVisible(){return visible;} };
 struct Grid { gfx::Size size{0,0}; void SetPreferredSize(gfx::Size s){size=s;} };
 using pen::Geometry;
 void check(int width,int height,bool visible) {
   Root root{width,height}; Root* root_=&root;
-  Toolbar toolbar{visible}; Toolbar* toolbar_=&toolbar;
+  const auto toolbar_mode_=visible?pen::ToolbarMode::kExpanded:pen::ToolbarMode::kHidden;
   Grid contents; Grid* grid=&contents;
 ''' + preferred + r'''
   const auto panel=Geometry(width,height,visible).Panel(false);

@@ -11,6 +11,19 @@
 
 namespace pen {
 inline constexpr int kPageProgressHeight = 3;
+enum class ToolbarMode { kHidden, kCapsule, kExpanded };
+struct ToolbarPresentation {
+  ToolbarMode style = ToolbarMode::kCapsule;
+  bool hidden = false;
+  bool fullscreen_reveal = false;
+  ToolbarMode Mode(bool fullscreen) const {
+    return (fullscreen ? !fullscreen_reveal : hidden) ? ToolbarMode::kHidden : style;
+  }
+  void Toggle(bool fullscreen) {
+    if (fullscreen) fullscreen_reveal = !fullscreen_reveal;
+    else hidden = !hidden;
+  }
+};
 struct UiRect { int x; int y; int width; int height; };
 struct UiGeometry {
   int width;
@@ -19,9 +32,15 @@ struct UiGeometry {
   int button_width;
   int button_count;
   bool portrait;
+  ToolbarMode mode;
+  int TopEdge() const { return std::max(8, std::min(width, height) / 25); }
+  UiRect Capsule() const {
+    int w = std::max(1, std::min(420, width - 16));
+    return {(width - w) / 2, TopEdge(), w, 28};
+  }
   UiRect Address() const {
-    return portrait ? UiRect{4, 4, width - 8, 32} :
-        UiRect{4, 4, width - button_count * button_width - 8, 36};
+    return portrait ? UiRect{4, TopEdge(), width - 8, 30} :
+        UiRect{4, TopEdge(), width - button_count * button_width - 8, 32};
   }
   UiRect Permission(bool expanded) const {
     auto slot = Address();
@@ -36,7 +55,7 @@ struct UiGeometry {
   UiRect Button(int index) const {
     int start = portrait ? width * index / button_count : width - (button_count - index) * button_width;
     int end = portrait ? width * (index + 1) / button_count : start + button_width;
-    return {start + 2, portrait ? 42 : 4, end - start - 4, portrait ? 34 : 36};
+    return {start + 2, portrait ? TopEdge() + 32 : TopEdge(), end - start - 4, 32};
   }
   UiRect Content() const { return {0, toolbar_height, width, height - toolbar_height}; }
   UiRect Progress() const { return {0, toolbar_height, width, kPageProgressHeight}; }
@@ -55,10 +74,16 @@ struct UiGeometry {
             std::max(0, panel.height - 2)};
   }
 };
-inline UiGeometry Geometry(int width, int height, bool toolbar, int buttons = 5) {
+inline UiGeometry Geometry(int width, int height, ToolbarMode mode, int buttons = 5) {
   bool portrait = width < height;
-  return {width, height, toolbar ? (portrait ? 80 : 44) : 0,
-          std::clamp(width / 12, 1, 80), buttons, portrait};
+  int top = std::max(8, std::min(width, height) / 25);
+  int toolbar = mode == ToolbarMode::kHidden ? 0 : mode == ToolbarMode::kCapsule ?
+      top + 31 : portrait ? std::max(80, top + 66) : std::max(44, top + 34);
+  return {width, height, std::min(height, toolbar),
+          std::clamp(width / 12, 1, 80), buttons, portrait, mode};
+}
+inline UiGeometry Geometry(int width, int height, bool toolbar, int buttons = 5) {
+  return Geometry(width, height, toolbar ? ToolbarMode::kExpanded : ToolbarMode::kHidden, buttons);
 }
 inline int TabsContentHeight(size_t count) {
   constexpr int maximum = std::numeric_limits<int>::max();

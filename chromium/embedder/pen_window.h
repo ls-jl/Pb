@@ -37,8 +37,10 @@
 #include "ui/gfx/geometry/point.h"
 
 namespace content { class BrowserContext; class WebContents; class PenMemoryActivityObserver; }
+#include "pen_browser/pen_ui_geometry.h"
+
 namespace views { class View; class WebView; class Textfield; class Widget; class WidgetDelegate;
-class ImageButton; class MdTextButton; class ProgressBar; class ScrollView; class Button; class Label; }
+class ImageButton; class MdTextButton; class ProgressBar; class ScrollView; class Button; class Label; class LabelButton; }
 namespace gfx { class Size; }
 namespace pen {
 class AudioRoutes;
@@ -94,6 +96,7 @@ class Window final : public content::WebContentsDelegate,
       const blink::WebInputEvent&) override;
   void TitleWasSet(content::NavigationEntry*) override;
   void LoadProgressChanged(double) override;
+  void DidChangeVisibleSecurityState() override;
   void DidStartLoading() override;
   void DidStopLoading() override;
   void PrimaryMainFrameRenderProcessGone(base::TerminationStatus) override;
@@ -229,6 +232,12 @@ class Window final : public content::WebContentsDelegate,
   void RemoveBrowsingData(uint64_t mask);
   void FinishBrowsingDataRemoval(bool failed, bool shader_pending);
   void SetToolbarVisible(bool visible);
+  void SyncToolbarPresentation();
+  void ToggleToolbarManually();
+  void UpdateCapsuleAddress();
+  void ResetToolbarScrollDocument();
+  bool CanToggleToolbar() const;
+  bool ScrollReachedTop() const;
   std::string Workdir() const;
   std::string Renderer() const;
   uint32_t RendererEvidenceFlags() const;
@@ -298,6 +307,12 @@ class Window final : public content::WebContentsDelegate,
   bool shutdown_finished_ = false;
   std::set<int> contacts_;
   float scroll_distance_ = 0;
+  float scroll_horizontal_ = 0;
+  bool scroll_tracking_ = false;
+  bool scroll_began_at_top_ = false;
+  bool scroll_confirmed_top_ = false;
+  base::TimeTicks scroll_document_start_;
+  base::TimeTicks scroll_reveal_deadline_;
   base::TimeTicks scroll_started_;
   base::OneShotTimer toolbar_timer_;
   std::optional<bool> pending_toolbar_visibility_;
@@ -338,6 +353,10 @@ class Window final : public content::WebContentsDelegate,
   raw_ptr<views::WebView> web_view_ = nullptr;
   raw_ptr<views::View> recovery_host_ = nullptr;
   raw_ptr<views::Textfield> address_ = nullptr;
+  raw_ptr<views::View> capsule_surface_ = nullptr;
+  raw_ptr<views::LabelButton> capsule_button_ = nullptr;
+  ToolbarPresentation toolbar_presentation_;
+  ToolbarMode toolbar_mode_ = ToolbarMode::kCapsule;
   raw_ptr<views::View> root_ = nullptr;
   raw_ptr<WebDialogView> dialogs_ = nullptr;
   raw_ptr<CapturePrompt> capture_prompt_ = nullptr;

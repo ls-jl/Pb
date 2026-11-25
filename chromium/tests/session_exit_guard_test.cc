@@ -85,6 +85,7 @@ struct Window {
   Surface* keyboard_ = &surface;
   Timer save_timer_, shutdown_timer_, toolbar_timer_;
   std::optional<bool> pending_toolbar_visibility_=false;
+  bool scroll_tracking_=false,scroll_confirmed_top_=false;
   uint64_t toolbar_visibility_epoch_=0;
   std::unique_ptr<Contents> contents_ = std::make_unique<Contents>();
   Runner runner;
