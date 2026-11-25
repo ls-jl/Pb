@@ -41,12 +41,20 @@ int main(int argc,char** argv) {
     auto statError=[](int,struct stat*){errno=EBADF;return -1;};
     auto hash=[](int,size_t,int*){return std::string("expected");};
     auto unreadable=[](int,size_t,int* error){*error=EIO;return std::string();};
-    assert(checkBoot(-1,EACCES,"expected",block,hash).error==EACCES);
-    assert(checkBoot(directory,0,"expected",block,unreadable).stage==PEN_GPU_BOOT_READ);
-    assert(checkBoot(directory,0,"expected",statError,hash).stage==PEN_GPU_BOOT_STAT);
-    assert(checkBoot(directory,0,"expected",file,hash).stage==PEN_GPU_BOOT_TYPE);
-    assert(!std::strcmp(checkBoot(directory,0,"other",block,hash).reason,"stock-boot-mismatch"));
-    assert(!checkBoot(directory,0,"expected",block,hash).reason);
+    assert(readBoot(-1,EACCES,block,hash).error==EACCES);
+    assert(readBoot(directory,0,block,unreadable).stage==PEN_GPU_BOOT_READ);
+    assert(readBoot(directory,0,statError,hash).stage==PEN_GPU_BOOT_STAT);
+    assert(readBoot(directory,0,file,hash).stage==PEN_GPU_BOOT_TYPE);
+    const StockTarget rows[]={{"measured","old",true},{"measured","new",true},{"other","third",false}};
+    bool clash=false;
+    assert(!std::strcmp(measuredBoard(std::string("measured\0",9),rows,clash),"measured"));
+    assert(!measuredBoard(std::string("not-measured\0",13),rows,clash) && !clash);
+    assert(!measuredBoard(std::string("measured\0other\0",15),rows,clash) && clash);
+    assert(measuredBoot("measured","old",rows)==&rows[0] && measuredBoot("measured","new",rows)==&rows[1]);
+    assert(!measuredBoot("measured","third",rows) && !measuredBoot("other","new",rows));
+    const StockTarget duplicate[]={{"measured","old",true},{"measured","old",false}};
+    assert(!measuredBoot("measured","old",duplicate));
+    assert(readBoot(directory,0,block,hash).digest=="expected");
     close(directory);return 0;
   }
   if(argc==3 && std::string(argv[2]).rfind("heap-",0)==0) {

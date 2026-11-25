@@ -46,7 +46,8 @@ def pins(project=None):
         require(parsed and ''.join(m[0] for m in parsed).strip()==tables[0].strip(),
             'malformed target table '+name)
         result=[dict(board=m[1],boot_sha256=m[2],owned_allocator=m[3]=='true') for m in parsed]
-        require(len({r['board'] for r in result})==len(result),'duplicate target board '+name)
+        require(len({(r['board'],r['boot_sha256']) for r in result})==len(result),
+            'duplicate board/boot target '+name)
         return result
     rows=targets(body,'kSystemHeapTargets')
     stock=targets((project/'chromium/runtime/pen-gpu-stock-profile.h').read_text(),'kTargets')

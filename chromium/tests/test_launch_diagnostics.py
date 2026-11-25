@@ -34,9 +34,31 @@ class WorkerTests(unittest.TestCase):
             'pen_gpu_trace_event(&t,PEN_GPU_FIRST_FRAME,PEN_GPU_TIMEOUT,0,0);'
             'pen_gpu_trace_event(&t,PEN_GPU_RETRY_CPU,PEN_GPU_OK,PEN_GPU_EXIT,91);'
             'pen_gpu_trace_close(&t);return 0;}\n'
+            'int witness(char** a){pen_gpu_trace t{};pen_gpu_trace_open(&t,a[2],a[3],1,PEN_GPU_SUPERVISOR);'
+            'if(!t.meter)return 1;t.record.requested=PEN_GPU_MODE_AUTO;t.record.result=PEN_GPU_UNAVAILABLE;'
+            'pen_gpu_trace_event(&t,PEN_GPU_PROFILE,PEN_GPU_OK,0,0);pen_gpu_trace_close(&t);'
+            't={};pen_gpu_trace_open(&t,a[2],a[3],1,PEN_GPU_OWNER);if(!t.meter)return 1;'
+            't.record.route=PEN_GPU_OWNED;t.record.boot_slot=1;t.record.boot_device=UINT64_MAX;'
+            'memset(t.record.boot_sha256,\'d\',64);pen_gpu_trace_event(&t,PEN_GPU_BOOT_HASH,PEN_GPU_FAILED,0,0);'
+            'pen_gpu_trace_close(&t);return 0;}\n'
+            'int presented(char** a){pen_renderer_state f{};f.kind=PEN_RENDERER_CPU_UNAVAILABLE;'
+            'f.flags=PEN_RENDERER_DISABLED|PEN_RENDERER_PRESENTED|PEN_RENDERER_REASON_UNAVAILABLE;'
+            'f.generation=1;f.browser_pid=10;f.supervisor_pid=11;f.presentation_epoch=1;'
+            'f.browser_birth=f.supervisor_birth=f.sequence=1;f.observed_us=launch::nowNS()/1000;'
+            'memcpy(f.session,a[3],32);unsigned char b[PEN_RENDERER_WIRE_SIZE];'
+            'if(!pen_renderer_encode(&f,b,sizeof(b)))return 1;'
+            'int dir=open(a[2],O_RDONLY|O_DIRECTORY|O_CLOEXEC);'
+            'return !launch::atomicText(dir,"browser-renderer",std::string((char*)b,sizeof(b)));}\n'
             'int main(int n,char** a){if(n==4 && !strcmp(a[1],"--outcome"))return outcome(a);'
             'if(n==4 && !strcmp(a[1],"--trace"))return trace(a);'
+            'if(n==4 && !strcmp(a[1],"--witness"))return witness(a);'
+            'if(n==4 && !strcmp(a[1],"--presented"))return presented(a);'
+            'if(n==3 && !strcmp(a[1],"--pcm")){launch::AudioReadback r;r.path=launch::playbackPath(a[2]);'
+            'puts(launch::audioRoute(r).c_str());return 0;}'
             'if(n==4 && !strcmp(a[1],"--audio")){puts(launch::audioInterfaces(0,a[2],a[3]).c_str());return 0;}'
+            'if(n==4 && !strcmp(a[1],"--boot-gate")){launch::GpuEvidence e;e.ready=true;'
+            'e.generation=1;e.renderer=a[2];e.bootSlot=1;e.bootDevice=1;e.bootDigest=std::string(64,\'a\');'
+            'e.requestedAuto=!strcmp(a[3],"auto");puts(launch::bootReadbackEligible(e)?"yes":"no");return 0;}'
             'return n==6?launch::run(a[1],a[2],a[3],a[4],a[5]):2;}\n')
         subprocess.run(['c++', '-std=c++17', '-g', '-fsanitize=address,undefined', '-no-pie',
                         '-Wno-deprecated-declarations', '-I'+str(ROOT/'chromium/runtime'),
@@ -233,6 +255,48 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(pdm['interface'],'pdm')
         self.assertEqual(pdm['capture'],dict(substreams=1,node=False,system_sub0_state='RUNNING'))
         self.assertFalse(audio['microphone_tested'])
+
+    def test_boot_readback_requires_actual_auto_cpu_unavailable_presentation(self):
+        for renderer,mode,expected in (('cpu-unavailable','auto','yes'),('cpu-off','off','no'),
+                                       ('cpu-unavailable','required','no'),('cpu-fallback','auto','no'),
+                                       ('gpu','auto','no')):
+            with self.subTest(renderer=renderer,mode=mode):
+                self.assertEqual(subprocess.check_output(
+                    [self.worker,'--boot-gate',renderer,mode],text=True,timeout=5).strip(),expected)
+
+    def test_audio_readback_accepts_only_bounded_playback_pcm(self):
+        for path, endpoint in (('/dev/snd/pcmC0D3p',[0,3]),('/dev/snd/pcmC31D127p',[31,127]),
+                               ('/dev/snd/pcmC0D3c',None),('/dev/snd/pcmC00D3p',None),
+                               ('/dev/snd/pcmC0D128p',None),('/dev/snd/pcmC0D3p (deleted)',None)):
+            with self.subTest(path=path):
+                raw=subprocess.check_output([self.worker,'--pcm',path],text=True,timeout=5)
+                self.assertNotIn('/dev/',raw)
+                playback=json.loads(raw)
+                self.assertEqual(playback['playback_pcm'],endpoint)
+                self.assertIsNone(playback['master_switch'])
+
+    def test_boot_mismatch_upload_uses_separate_packet_after_cpu_presentation(self):
+        host, code = self.begin_beta()
+        session = uuid.uuid4().hex
+        self.private(self.work/'browser-session', session)
+        self.private(self.work/'gpu-owner-state', f'[owner]\nsession={session}\ngeneration=1\nreason=stock-boot-mismatch\n')
+        host.send(struct.pack('=Q', time.monotonic_ns()))
+        self.wait(lambda: len(self.rows) >= 1)
+        subprocess.run([self.worker,'--witness',self.work,session],check=True,timeout=5)
+        self.wait(lambda: any(row[1]['report']=='gpu-startup' for row in self.rows))
+        self.assertTrue(all(b'd'*64 not in row[2] for row in self.rows))
+        self.private(self.work/'browser-ready', session)
+        subprocess.run([self.worker,'--presented',self.work,session],check=True,timeout=5)
+        self.wait(lambda: any(row[1]['report']=='boot-evidence' for row in self.rows))
+        _, packet, raw, _ = next(row for row in self.rows if row[1]['report']=='boot-evidence')
+        self.assertEqual((packet['feedback_code'], packet['segment'], packet['generation']), (code,4,1))
+        self.assertEqual(packet['boot']['sha256'], 'd'*64)
+        self.assertEqual(packet['boot']['fragment'], 'no-reviewed-code-range')
+        self.assertIsNone(packet['boot']['fit_default_kernel_declared_sha256'])
+        for field in (session.encode(),b'/dev/',b'boot_device',b'kernel_payload',b'18446744073709551615'):
+            self.assertNotIn(field,raw)
+        host.close()
+        self.assertEqual(self.proc.wait(5),0)
 
     def test_guest_and_unknown_consent(self):
         self.consent.unlink()

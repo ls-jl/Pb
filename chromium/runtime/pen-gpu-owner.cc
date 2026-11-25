@@ -144,10 +144,10 @@ std::string digestFd(int fd,size_t limit,int* error=nullptr) {
   g_checksum_free(checksum);return result;
 }
 struct BootCheck {
-  const char* reason;unsigned stage;int error;
+  const char* reason;unsigned stage;int error;std::string digest={};dev_t device=0;
 };
 template<class Inspect,class Hash>
-BootCheck checkBoot(int fd,int openError,const std::string& expected,Inspect inspect,Hash hash) {
+BootCheck readBoot(int fd,int openError,Inspect inspect,Hash hash) {
   if(fd<0)return {"boot-open-failed",PEN_GPU_BOOT_OPEN,openError};
   struct stat st{};
   if(inspect(fd,&st))return {"boot-stat-failed",PEN_GPU_BOOT_STAT,errno};
@@ -155,8 +155,30 @@ BootCheck checkBoot(int fd,int openError,const std::string& expected,Inspect ins
   int error=0;
   const auto measured=hash(fd,256*1024*1024,&error);
   if(measured.empty())return {"boot-read-failed",PEN_GPU_BOOT_READ,error};
-  if(measured!=expected)return {"stock-boot-mismatch",PEN_GPU_BOOT_HASH,0};
-  return {nullptr,PEN_GPU_BOOT_HASH,0};
+  return {nullptr,PEN_GPU_BOOT_HASH,0,measured,st.st_rdev};
+}
+template<size_t N>
+const char* measuredBoard(const std::string& compatible,const StockTarget (&targets)[N],bool& ambiguous) {
+  const char* found=nullptr;
+  for(size_t start=0;start<compatible.size();){
+    const auto end=compatible.find('\0',start);
+    if(end==std::string::npos)break;
+    for(const auto& target:targets)if(!compatible.compare(start,end-start,target.compatible)){
+      if(found && std::strcmp(found,target.compatible)){ambiguous=true;return nullptr;}
+      found=target.compatible;
+    }
+    start=end+1;
+  }
+  return found;
+}
+template<size_t N>
+const StockTarget* measuredBoot(const char* board,const std::string& hash,const StockTarget (&targets)[N]) {
+  const StockTarget* found=nullptr;
+  for(const auto& target:targets)if(!std::strcmp(board,target.compatible) && hash==target.boot){
+    if(found)return nullptr;
+    found=&target;
+  }
+  return found;
 }
 bool sameFile(const struct stat& a,const struct stat& b) {
   return a.st_dev==b.st_dev && a.st_ino==b.st_ino && a.st_size==b.st_size &&
@@ -523,12 +545,9 @@ class LinuxOperations final : public Operations {
     if(geteuid()!=0 || uname(&info) || std::strcmp(info.machine,"aarch64") || std::strcmp(info.release,"5.10.160") ||
         text("/proc/sys/kernel/modules_disabled")!="0")return Denied("kernel-or-privilege");
     if(token_.size()!=16 || boot_.size()!=36)return Denied("identity-unavailable");
-    auto compatible=readFile("/sys/firmware/devicetree/base/compatible");
-    for(const auto& target:kTargets)if(compatible.find(std::string(target.compatible)+'\0')!=std::string::npos) {
-      if(target_)return Denied("ambiguous-board");
-      target_=&target;
-    }
-    if(!target_)return Denied("unmeasured-board");
+    bool ambiguous=false;
+    const char* board=measuredBoard(readFile("/sys/firmware/devicetree/base/compatible"),kTargets,ambiguous);
+    if(!board)return Denied(ambiguous?"ambiguous-board":"unmeasured-board");
     std::istringstream words(readFile("/proc/cmdline",65536));std::string word,slot;
     const std::string prefix="androidboot.slot_suffix=";
     while(words>>word)if(word.rfind(prefix,0)==0) {
@@ -538,9 +557,18 @@ class LinuxOperations final : public Operations {
     if(slot!="_a" && slot!="_b")return Denied("missing-boot-slot");
     int fd=open(("/dev/block/by-name/boot"+slot).c_str(),O_RDONLY|O_CLOEXEC);
     const int openError=fd<0?errno:0;
-    const auto boot=checkBoot(fd,openError,target_->boot,fstat,digestFd);
+    const auto boot=readBoot(fd,openError,fstat,digestFd);
     if(fd>=0)close(fd);
     if(boot.reason)return BootDenied(boot.reason,boot.stage,boot.error);
+    target_=measuredBoot(board,boot.digest,kTargets);
+    if(!target_){
+      if(trace_.meter && boot.device && hex(boot.digest,64)){
+        trace_.record.boot_slot=slot=="_a"?1:2;
+        trace_.record.boot_device=boot.device;
+        std::memcpy(trace_.record.boot_sha256,boot.digest.data(),sizeof(trace_.record.boot_sha256));
+      }
+      return BootDenied("stock-boot-mismatch",PEN_GPU_BOOT_HASH,0);
+    }
     struct stat st;
     pen_gpu_trace_event(&trace_,PEN_GPU_BOOT_HASH,PEN_GPU_OK,0,0);
     if(!decimal(text("/proc/sys/kernel/tainted"),beforeTaint_))return Denied("kernel-taint-unreadable");

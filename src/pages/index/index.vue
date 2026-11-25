@@ -30,7 +30,7 @@
         </div>
         <div v-if="diagInfo" class="consent-panel">
           <text class="consent-purpose">启动诊断有助于开发者定位黑屏、无声或触摸无响应等故障。</text>
-          <text class="section-label">{{ diagAuto ? '点击启动后采集 60 秒，优先发送 GPU 结果，再发送音频接口和触摸汇总。只读查询麦克风端点，不启动录音。' : '同意后，打开应用即发送设备配置，点击启动后 60 秒内分段发送启动阶段和触摸计数。' }}不含设备唯一标识、输入内容、坐标、网址或音视频内容。服务器可见来源 IP，已发送的报告无法撤回。</text>
+          <text class="section-label">{{ diagAuto ? '启动后采集 GPU、音频接口和触摸汇总。自动 GPU 因固件不匹配退到 CPU 时，出屏后还会只读检查 boot 分区并上报固件摘要，不上传分区内容。麦克风只查接口，不录音。' : '同意后，打开应用即发送设备配置，点击启动后 60 秒内分段发送启动阶段和触摸计数。' }}可在启动前关闭。不含设备唯一标识、输入内容、坐标、网址或音视频内容。服务器可见来源 IP，已发送的报告无法撤回。</text>
           <div class="button-row">
             <text v-if="diagConsent !== 'on' && diagUploadConfigured !== false" class="consent-button consent-accept" @click="chooseDiagnostics(true)">{{ diagAuto ? '开启诊断' : '同意上报' }}</text>
             <text class="consent-button" @click="chooseDiagnostics(false)">{{ diagAuto || diagConsent === 'on' ? '关闭并清空' : '不同意' }}</text>

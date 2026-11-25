@@ -10,6 +10,7 @@
 #include <string.h>
 
 #define PEN_GPU_EVENTS 24
+#define PEN_GPU_DIAGNOSTICS_VERSION 2
 enum pen_gpu_actor { PEN_GPU_SUPERVISOR, PEN_GPU_OWNER, PEN_GPU_PROBE, PEN_GPU_ACTORS };
 enum pen_gpu_mode { PEN_GPU_MODE_UNKNOWN, PEN_GPU_MODE_OFF, PEN_GPU_MODE_AUTO, PEN_GPU_MODE_REQUIRED };
 enum pen_gpu_result { PEN_GPU_PENDING, PEN_GPU_ACTIVE, PEN_GPU_OFF, PEN_GPU_UNAVAILABLE, PEN_GPU_FALLBACK };
@@ -33,6 +34,9 @@ struct pen_gpu_record {
     uint32_t version, generation, actor, count;
     uint32_t requested, result, route, connector;
     char session[32];
+    uint32_t boot_slot;
+    uint64_t boot_device;
+    char boot_sha256[64];
     struct pen_gpu_event events[PEN_GPU_EVENTS];
 };
 struct pen_gpu_trace {
@@ -48,7 +52,7 @@ static inline uint64_t pen_gpu_now(void)
 }
 static inline void pen_gpu_filename(char *name, size_t size, unsigned actor, unsigned generation)
 {
-    snprintf(name,size,"gpu-startup-v1-%u-%u",actor,generation==1?1u:2u);
+    snprintf(name,size,"gpu-startup-v2-%u-%u",actor,generation==1?1u:2u);
 }
 static inline bool pen_gpu_id(const char *s)
 {
@@ -63,7 +67,7 @@ static inline void pen_gpu_trace_open(struct pen_gpu_trace *t,const char *work,c
     if(size<0 || (size_t)size>=sizeof(meter))return;
     t->meter=pen_launch_map(meter);
     if(!t->meter)return;
-    t->record.version=1;t->record.generation=generation;t->record.actor=actor;
+    t->record.version=PEN_GPU_DIAGNOSTICS_VERSION;t->record.generation=generation;t->record.actor=actor;
     memcpy(t->record.session,session,32);
     t->work=work;t->since=pen_gpu_now();
 }
