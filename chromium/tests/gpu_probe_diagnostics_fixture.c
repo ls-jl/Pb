@@ -46,6 +46,7 @@ struct gbm_device *gbm_create_device(int fd)
     assert(fd == 41 && fd_live && !device_live && errno == 0);
     if (!strncmp(mode, "gbm_", 4)) {
         if (is("gbm_errno")) errno = ENODEV;
+        if (is("gbm_enoent")) errno = ENOENT;
         return NULL;
     }
     device_live = true;
