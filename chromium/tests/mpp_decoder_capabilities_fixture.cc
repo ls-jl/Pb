@@ -24,6 +24,11 @@ PenMppDecoder* Create(const PenMppConfig* config,uint32_t codec) {
   return new PenMppDecoder{codec};
 }
 PenMppDecoder* CreateH264(const PenMppConfig* config) { return Create(config,PEN_MPP_CODEC_H264); }
+namespace pen::platform {
+struct MppDecodeCapabilities { bool h264 = false, hevc = false; };
+template <class Library>
+PRODUCTION_PROBE
+}
 namespace base {
 struct CommandLine {
   static CommandLine* ForCurrentProcess() { static CommandLine value;return &value; }
@@ -38,6 +43,7 @@ struct Size {
 };
 }
 namespace media {
+int MppDecoderPath() { return 0; }
 enum Profile { H264PROFILE_BASELINE,H264PROFILE_MAIN,H264PROFILE_HIGH,HEVCPROFILE_MAIN };
 struct SupportedVideoDecoderConfig {
   Profile low,high;
@@ -54,7 +60,7 @@ class PenMppVideoDecoder {
     decltype(&pen_mpp_create) create=CreateH264;
     decltype(&pen_mpp_create_codec) create_codec=state.codec_api?Create:nullptr;
     decltype(&pen_mpp_destroy) destroy=pen_mpp_destroy;
-    bool Open() { ++state.opens;opened=state.open;return opened; }
+    bool Open(int) { ++state.opens;opened=state.open;return opened; }
     ~Library() { assert(!state.active);if(opened)++state.closes; }
   };
   static bool Enabled() { return state.enabled; }

@@ -5,7 +5,8 @@
 #include "../shared/pen-gpu-diagnostics.h"
 #include "pen_control.h"
 #include "pen_capture_audio_config.h"
-#include "pen-capture-discovery.h"
+#include "../platform/media/pen-capture-discovery.h"
+#include "../platform/media/pen-media-launch.h"
 #include "../shared/pen-capture-route.h"
 #include "../shared/pen-webgl-sync-policy.h"
 #include "../shared/pen-code-cache-policy.h"
@@ -1150,15 +1151,10 @@ int main(int argc, char** argv) {
         if (!features.empty()) args.push_back("--enable-angle-features=" + features);
       }
       args.push_back("--pen-audio-mixer="+audioMixer);
-      const bool cpuMpp=!accelerated && directMpp && mppCpuOutput && mppMode!="off";
-      if (directMpp && mppMode!="off" && (accelerated || cpuMpp)) args.push_back("--pen-direct-mpp="+root+"/lib/libpen_mpp.so.1");
-      if (mppHevc && mppMode!="off" && (accelerated || cpuMpp)) args.push_back("--pen-mpp-hevc");
-      if (mppEncoder && mppMode!="off" && (accelerated || cpuMpp)) {
-        args.push_back("--pen-mpp-encode");
-        args.push_back("--pen-direct-mpp-encoder="+root+"/lib/libpen_mpp_encoder.so.2");
-      }
-      if (cpuMpp) args.push_back("--pen-mpp-output=shm");
-      if (cpuMpp && mppCpuCacheable) args.push_back("--pen-mpp-cpu-cacheable");
+      const auto media = pen::platform::MediaLaunch::Select({
+          mppMode != "off", cpuOnly, accelerated, directMpp, mppCpuOutput,
+          mppCpuCacheable, mppHevc, mppEncoder});
+      media.AppendMppArguments(root, args);
 #if defined(PEN_MONOTONIC_WAYLAND_CLOCK_TRIAL)
       if (accelerated && env("CHROMIUM_PEN_DIAGNOSTICS") == "1" && timeout > 0)
         args.push_back("--enable-features=AcceleratedVideoDecoder,WebRTCColorAccuracy,WaylandExternalBeginFrameSource");
@@ -1179,12 +1175,7 @@ int main(int argc, char** argv) {
         }
       }
       if (captureProbe) args.push_back("--pen-capture-consent-probe");
-      if (systemCapture && (!captureAudio.empty() || !captureCamera.empty())) args.push_back("--pen-capture-source=system");
-      if (!captureCamera.empty()) args.push_back("--pen-camera-current-format=" + captureCamera);
-      if (!captureAudio.empty()) {
-        args.push_back("--pen-capture-audio");
-        args.push_back("--alsa-input-device=" + captureAudio);
-      }
+      pen::platform::AppendCaptureArguments(systemCapture, captureAudio, captureCamera, args);
       if (accelerated) {
         args.push_back(cpuTileRaster ? "--disable-gpu-rasterization" : "--enable-gpu-rasterization");
         if (cpuTileRaster) std::fprintf(stderr,"Pen tile raster trial: mode=cpu-tiles compositor=gpu\n");
@@ -1196,7 +1187,6 @@ int main(int argc, char** argv) {
         args.push_back("--pen-wayland-sync-file");
 #endif
       } else args.push_back("--disable-gpu");
-      if (mppMode == "off" || (!cpuMpp && (cpuOnly || (directMpp && !accelerated)))) args.push_back("--disable-accelerated-video-decode");
       // MiniApp uses about:blank as the no-explicit-navigation placeholder,
       // including a 72 rotation restart. The embedder already restored tabs.
       if (!resume && url != "about:blank") args.push_back(url);

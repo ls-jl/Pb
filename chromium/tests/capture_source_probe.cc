@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
 // Read-only source discovery. Never opens capture streams or changes routing.
-#include "../runtime/pen-capture-discovery.h"
+#include "../platform/media/pen-capture-discovery.h"
 #include <cstdio>
 int main() {
   auto sources=pen::SystemCaptureSources();

@@ -9,6 +9,7 @@
 #include "pen_browser/pen_mpp.h"
 #include "pen_browser/pen_mpp_work.h"
 
+namespace pen::platform { struct MppDecoderLibrary; }
 namespace media {
 class DecoderBuffer;
 class PenMppVideoDecoder final : public VideoDecoderMixin {
@@ -33,7 +34,7 @@ class PenMppVideoDecoder final : public VideoDecoderMixin {
   size_t GetMaxOutputFramePoolSize() const override;
 
  private:
-  struct Library;
+  using Library = pen::platform::MppDecoderLibrary;
   struct Lease;
   struct Request { scoped_refptr<DecoderBuffer> buffer; DecodeCB callback; };
   PenMppVideoDecoder(std::unique_ptr<MediaLog>, scoped_refptr<base::SequencedTaskRunner>,

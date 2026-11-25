@@ -7,8 +7,6 @@
 #include "base/command_line.h"
 #include "base/functional/bind.h"
 #include "base/logging.h"
-#include "base/native_library.h"
-#include "base/scoped_native_library.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/task/thread_pool.h"
 #include "media/base/bitstream_buffer.h"
@@ -16,30 +14,14 @@
 #include "media/base/video_frame.h"
 #include "media/parsers/h264_level_limits.h"
 #include "pen_browser/pen_mpp_encoder_limits.h"
+#include "pen_browser/platform/media/pen-mpp-encoder-library.h"
 #include "third_party/libyuv/include/libyuv/planar_functions.h"
 #include "third_party/libyuv/include/libyuv/convert_from.h"
 
 namespace media {
 namespace {
 constexpr size_t kQueueLimit=8;
-struct Library {
-  base::ScopedNativeLibrary handle;
-#define PEN_API(name) decltype(&pen_mpp_encoder_##name) name=nullptr;
-  PEN_API(abi_version) PEN_API(create) PEN_API(capacity) PEN_API(encode)
-  PEN_API(rates) PEN_API(error) PEN_API(destroy)
-#undef PEN_API
-  bool Open(const base::FilePath& path) {
-    if (!path.IsAbsolute() || path.ReferencesParent()) return false;
-    base::NativeLibraryLoadError load_error;
-    handle=base::ScopedNativeLibrary(base::LoadNativeLibrary(path,&load_error));
-    if (!handle.is_valid()) return false;
-#define PEN_API(name) name=reinterpret_cast<decltype(name)>(handle.GetFunctionPointer("pen_mpp_encoder_" #name)); if (!name) return false;
-    PEN_API(abi_version) PEN_API(create) PEN_API(capacity) PEN_API(encode)
-    PEN_API(rates) PEN_API(error) PEN_API(destroy)
-#undef PEN_API
-    return abi_version()==2;
-  }
-};
+using Library = pen::platform::MppEncoderLibrary;
 base::FilePath LibraryPath() {
   return base::CommandLine::ForCurrentProcess()->GetSwitchValuePath("pen-direct-mpp-encoder");
 }
@@ -153,9 +135,7 @@ VideoEncodeAccelerator::SupportedProfiles PenMppVideoEncoder::GetSupportedProfil
   if (!Enabled()) return {};
   Library library;
   if (!library.Open(LibraryPath())) return {};
-  const PenEncodeConfig probe{sizeof(probe),64,64,200000,30,30,31,0};
-  std::unique_ptr<PenMppEncoder,decltype(&pen_mpp_encoder_destroy)> context(library.create(&probe),library.destroy);
-  if (!context) return {};
+  if (!pen::platform::ProbeMppEncoder(library)) return {};
   SupportedProfile profile(H264PROFILE_BASELINE,gfx::Size(1920,1080),30,1,
       kConstantMode|kVariableMode,{SVCScalabilityMode::kL1T1});
   profile.min_resolution=gfx::Size(16,16);

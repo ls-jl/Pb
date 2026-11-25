@@ -1050,6 +1050,17 @@ IFS= read -r command
     assert '--pen-direct-mpp='+str(root/'lib/libpen_mpp.so.1') in vpu['args']
     assert '--disable-accelerated-video-decode' not in vpu['args']
     assert '--pen-mpp-hevc' not in vpu['args']
+    preference('1')
+    start=len((var/'observed').read_text().splitlines())
+    result=subprocess.run([str(binary),'about:blank'],env=dict(env,NATIVE_GPU_TEST='early-crash',CHROMIUM_MPP_MODE='auto'),
+        text=True,capture_output=True,timeout=20)
+    assert result.returncode==74,result.stderr
+    render,retry=[json.loads(row)['args'] for row in (var/'observed').read_text().splitlines()[start:]]
+    assert '--pen-renderer-status=gpu' in render and '--pen-mpp-output=shm' not in render
+    assert '--pen-renderer-status=cpu-fallback' in retry and '--pen-mpp-output=shm' in retry
+    assert '--pen-direct-mpp='+str(root/'lib/libpen_mpp.so.1') in retry
+    assert '--disable-accelerated-video-decode' not in retry
+    preference('0')
     encoder_marker=root/'mpp-encoder';encoder_marker.write_text('h264\n');encoder_marker.chmod(0o644)
     encoder_library=root/'lib/libpen_mpp_encoder.so.2'
     result=subprocess.run([str(binary),'about:blank'],env=env,text=True,capture_output=True,timeout=5)
@@ -1065,8 +1076,17 @@ IFS= read -r command
         text=True,capture_output=True,timeout=20)
     assert result.returncode==74,(result.returncode,result.stderr)
     encoder=json.loads((var/'observed').read_text().splitlines()[start])
+    assert '--pen-mpp-output=shm' in encoder['args']
+    assert not any(arg.startswith('--pen-direct-mpp-encoder=') for arg in encoder['args'])
+    preference('1')
+    start=len((var/'observed').read_text().splitlines())
+    result=subprocess.run([str(binary),'about:blank'],env=dict(env,NATIVE_GPU_TEST='placeholder',CHROMIUM_MPP_MODE='auto'),
+        text=True,capture_output=True,timeout=20)
+    assert result.returncode==74,result.stderr
+    encoder=json.loads((var/'observed').read_text().splitlines()[start])
     assert '--pen-direct-mpp-encoder='+str(encoder_library) in encoder['args']
     assert not any('libpen_mpp_encoder.so.1' in arg for arg in encoder['args'])
+    preference('0')
     encoder_marker.unlink();encoder_library.unlink()
     hevc_marker=root/'mpp-hevc';hevc_marker.write_text('main8\n');hevc_marker.chmod(0o644)
     cached_output=root/'mpp-cpu-cacheable';cached_output.write_text('cached\n');cached_output.chmod(0o644)

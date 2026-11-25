@@ -265,6 +265,7 @@ executable("pen_session_restore_test") {
 
 source_set("mpp_decoder") {
   sources = [ "pen_mpp_video_decoder.cc", "pen_mpp_video_decoder.h", "pen_mpp.h", "pen_mpp_work.h",
+              "platform/media/pen-mpp-decoder-library.h",
               "pen_mpp_cpu_copy.h", "DMABufCPUAccess.h" ]
   deps = [ "//base", "//media", "//media/gpu/chromeos:common", "//media/parsers",
            "//media/gpu/chromeos:video_frame_resource", ":mpp_policy", "//ui/gfx", "//ui/gfx/linux:drm" ]
@@ -283,6 +284,7 @@ source_set("mpp_policy") {
 
 source_set("mpp_encoder") {
   sources = [ "pen_mpp_video_encoder.cc", "pen_mpp_video_encoder.h",
+              "platform/media/pen-mpp-encoder-library.h",
               "pen_mpp_encoder.h", "pen_mpp_encoder_limits.h" ]
   deps = [ "//base", "//media", "//media/parsers", "//third_party/libyuv" ]
   if (clang_use_raw_ptr_plugin) {

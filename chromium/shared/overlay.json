@@ -1,4 +1,6 @@
 {
+  "chromium/platform/media/pen-mpp-decoder-library.h": "pen_browser/platform/media/pen-mpp-decoder-library.h",
+  "chromium/platform/media/pen-mpp-encoder-library.h": "pen_browser/platform/media/pen-mpp-encoder-library.h",
   "chromium/platform/audio/pen_audio_route_state.cc": "pen_browser/platform/audio/pen_audio_route_state.cc",
   "chromium/platform/audio/pen_audio_route_state.h": "pen_browser/platform/audio/pen_audio_route_state.h",
   "chromium/platform/audio/pen_bluetooth_devices.cc": "pen_browser/platform/audio/pen_bluetooth_devices.cc",

@@ -307,7 +307,8 @@ if engine == 'pen_browser':
     launcher_inputs['control-protocol'] = digest(project / 'chromium/embedder/pen_control.h')
     launcher_inputs['control-implementation'] = digest(project / 'chromium/embedder/pen_control.cc')
     launcher_inputs['capture-audio-policy'] = digest(project / 'chromium/embedder/pen_capture_audio_config.h')
-    launcher_inputs['capture-discovery'] = digest(project / 'chromium/runtime/pen-capture-discovery.h')
+    launcher_inputs['capture-discovery'] = digest(project / 'chromium/platform/media/pen-capture-discovery.h')
+    launcher_inputs['media-launch'] = digest(project / 'chromium/platform/media/pen-media-launch.h')
     if not cpu_clean:
         from gpu_owner_inputs import SOURCES,profile_source
         owner_sources=(*SOURCES[:2],str(profile_source(bool(args.diagnostic_gpu_owner)).relative_to(project)),*SOURCES[3:])
@@ -366,7 +367,8 @@ if engine == 'pen_browser':
         'chromium/shared/pen-gpu-diagnostics.h','chromium/runtime/pen-boot-readback.h',
         'chromium/shared/pen-launch-budget.h','chromium/shared/pen-renderer-state.h',
         'chromium/shared/pen-drm-device.h',
-        'chromium/runtime/pen-supervisor.cc','chromium/runtime/pen-platform-startup.h','chromium/runtime/pen-capture-discovery.h',
+        'chromium/runtime/pen-supervisor.cc','chromium/runtime/pen-platform-startup.h',
+        'chromium/platform/media/pen-capture-discovery.h','chromium/platform/media/pen-media-launch.h',
         'chromium/shared/pen-run-evidence.h',
         'chromium/embedder/pen_exit.cc','chromium/embedder/pen_control.h','chromium/embedder/pen_control.cc']
 if encoder_inputs:helper_sources += ['chromium/encoder_inputs.py']

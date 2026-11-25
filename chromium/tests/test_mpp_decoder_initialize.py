@@ -16,7 +16,9 @@ def run(source=None,output=None):
     original=source.read_bytes();text=original.decode()
     template=Path(__file__).with_name('mpp_decoder_initialize_fixture.cc').read_text()
     helper=method(text,'SupportedVideoDecoderConfigs CodecConfigs(') if 'SupportedVideoDecoderConfigs CodecConfigs(' in text else ''
-    code=template.replace('PRODUCTION_CODEC_CONFIGS',helper).replace('PRODUCTION_GET_CONFIGS',
+    probe=(ROOT/'chromium/platform/media/pen-mpp-decoder-library.h').read_text()
+    code=template.replace('PRODUCTION_PROBE',method(probe,'MppDecodeCapabilities ProbeMppDecoder(')
+        ).replace('PRODUCTION_CODEC_CONFIGS',helper).replace('PRODUCTION_GET_CONFIGS',
         method(text,'SupportedVideoDecoderConfigs PenMppVideoDecoder::GetSupportedConfigs(')).replace('PRODUCTION_INITIALIZE',
         method(text,'void PenMppVideoDecoder::Initialize('))
     with tempfile.TemporaryDirectory(prefix='pen-decoder-initialize-') as directory:
