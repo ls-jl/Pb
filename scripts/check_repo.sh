@@ -194,6 +194,7 @@ python3 chromium/tests/test_g17_stock_source.py
 python3 chromium/tests/test_remote_shell.py
 python3 chromium/tests/test_browser_spawn.py
 python3 chromium/tests/test_native_supervisor.py
+python3 chromium/tests/test_platform_startup.py
 python3 chromium/tests/test_application_regressions.py
 python3 chromium/tests/test_native_supervisor.py --native-gpu-owner-only
 python3 chromium/tests/test_native_stock_gpu_guard.py

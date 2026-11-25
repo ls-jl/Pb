@@ -300,7 +300,8 @@ const char* phaseName(Phase phase) {
 bool storeOwnerFile(int directory,const std::string& token,unsigned& sequence,
     const char* name,const std::string& data) {
   if(!name || (std::strcmp(name,"gpu-owner-state") && std::strcmp(name,"gpu-owner-ready") &&
-      std::strcmp(name,"gpu-owner-exit") && std::strcmp(name,"gpu-heap-state")) || data.size()>4096)return false;
+      std::strcmp(name,"gpu-owner-exit") && std::strcmp(name,"gpu-heap-state") &&
+      std::strcmp(name,"gpu-owner-route")) || data.size()>4096)return false;
   const std::string stage=std::string(name)+"."+token+"."+std::to_string(++sequence);
   int fd=openat(directory,stage.c_str(),O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600);
   if(fd<0)return false;
@@ -514,6 +515,7 @@ class LinuxOperations final : public Operations {
   std::string Ack(const std::string& result) const {
     return session_+"\n"+std::to_string(generation_)+"\n"+std::to_string(getpid())+"\n"+result;
   }
+  const char* Route() const { return borrowed_ ? "borrowed" : "owned"; }
   bool Journal(const Snapshot& state) override {
     return Store("gpu-owner-state",ownerJournal(state,boot_,session_,generation_,token_,reason_,kModules));
   }
@@ -897,6 +899,9 @@ int main(int argc,char** argv) {
     return released?(operations.controlValid()?0:2):93;
   }
   const std::string value=profile==Profile::Gpu?"gpu":profile==Profile::Fallback?"cpu-fallback":"cpu-unavailable";
+  // Evidence only. Release still requires the owner's independent cleanup ACK.
+  if(!operations.Store("gpu-owner-route",operations.Ack(operations.Route())))
+    std::fprintf(stderr,"Pen GPU owner: route evidence unavailable\n");
   if(!pen::WriteSessionFile(work,"gpu-profile",value) || !operations.Store("gpu-owner-ready",operations.Ack(value))) {
     owner.Stop(false);return 93;
   }

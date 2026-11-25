@@ -129,7 +129,10 @@ counter.write_text(str(attempt))
 (var / 'arguments').write_text(json.dumps(sys.argv[1:]))
 case = os.environ['APP_TEST_CASE']
 if case in ('ready-exit', 'ready-restart-fail') and attempt == 1:
-    (var / 'browser-ready').write_text(os.environ['CHROMIUM_SESSION_ID'])
+    receipt = Path(os.environ['XDG_RUNTIME_DIR']) / 'browser-ready'
+    epoch = next(a.split('=', 1)[1] for a in sys.argv if a.startswith('--pen-control-generation='))
+    receipt.write_text('\\n'.join((os.environ['CHROMIUM_SESSION_ID'], epoch, str(os.getpid()))))
+    receipt.chmod(0o600)
 if case == 'ready-restart-fail' and attempt == 1: raise SystemExit(73)
 raise SystemExit(0 if case in ('exit-zero', 'ready-exit') else 42)
 '''

@@ -91,7 +91,8 @@ int westonRole() {
 int browserRole() {
   signal(SIGTERM,[](int){fixtureTerminated=1;});const std::string work=getenv("CHROMIUM_VAR_DIR");
   const auto epoch=generation(work);const std::string session=getenv("CHROMIUM_SESSION_ID");
-  store(work,"browser-ready",session);event(work,"browser-ready-"+std::to_string(epoch));
+  store(getenv("XDG_RUNTIME_DIR"),"browser-ready",pen::PresentationReceipt(session,epoch,getpid()));
+  event(work,"browser-ready-"+std::to_string(epoch));
   while(!fixtureTerminated) {
     if(epoch==1 && readPrivate(work,"stub-browser-exit")=="75") {event(work,"browser-natural-exit-1");return 75;}
     struct pollfd fd={pen::kControlDescriptor,POLLIN|POLLHUP,0};

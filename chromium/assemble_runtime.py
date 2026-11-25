@@ -366,7 +366,7 @@ if engine == 'pen_browser':
         'chromium/shared/pen-gpu-diagnostics.h','chromium/runtime/pen-boot-readback.h',
         'chromium/shared/pen-launch-budget.h','chromium/shared/pen-renderer-state.h',
         'chromium/shared/pen-drm-device.h',
-        'chromium/runtime/pen-supervisor.cc','chromium/runtime/pen-capture-discovery.h',
+        'chromium/runtime/pen-supervisor.cc','chromium/runtime/pen-platform-startup.h','chromium/runtime/pen-capture-discovery.h',
         'chromium/shared/pen-run-evidence.h',
         'chromium/embedder/pen_exit.cc','chromium/embedder/pen_control.h','chromium/embedder/pen_control.cc']
 if encoder_inputs:helper_sources += ['chromium/encoder_inputs.py']

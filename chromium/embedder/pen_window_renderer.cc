@@ -5,6 +5,7 @@
 #include "pen_browser/pen_renderer_evidence.h"
 #include "pen_browser/pen-process-stamp.h"
 #include <array>
+#include <cstdlib>
 #include <utility>
 #include "base/command_line.h"
 #include "base/containers/span.h"
@@ -65,13 +66,15 @@ void Window::PublishRendererEvidence() {
   base::span(state.session).copy_from(base::span(session));
   renderer_last_flags_=flags;renderer_last_epoch_=epoch;
   const bool include_ready=!renderer_ready_published_;
+  const char* runtime_dir=std::getenv("XDG_RUNTIME_DIR");
   if(!io_->PostTaskAndReplyWithResult(FROM_HERE,base::BindOnce(
-      [](base::FilePath directory,std::string session,pen_renderer_state state,bool ready) {
+      [](base::FilePath directory,std::string ipc,std::string session,pen_renderer_state state,bool ready) {
         // Ready describes a presented UI, not successful optional telemetry.
-        const bool ready_ok=!ready||WriteSessionFile(directory.value(),"browser-ready",session);
+        const bool ready_ok=!ready||(!ipc.empty() && ipc.front()=='/' &&
+            WriteSessionFile(ipc,"browser-ready",PresentationReceipt(session,state.generation,state.browser_pid)));
         const bool evidence_ok=WriteRendererEvidence(directory.value(),state);
         return std::make_pair(evidence_ok,ready_ok);
-      },directory,session,state,include_ready),
+      },directory,std::string(runtime_dir?runtime_dir:""),session,state,include_ready),
       base::BindOnce([](base::WeakPtr<Window> window,uint64_t sequence,bool ready,std::pair<bool,bool> result) {
         if(window)window->RendererEvidenceWritten(sequence,ready,result.first,result.second);
       },weak_factory_.GetWeakPtr(),state.sequence,include_ready)))

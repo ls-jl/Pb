@@ -29,9 +29,14 @@ supervisor_source_sha = hashlib.sha256(options.source.read_bytes()).hexdigest()
 evidence_header = PROJECT/'chromium/shared/pen-run-evidence.h'
 supervisor_inputs = {'supervisor': supervisor_source_sha,
     'chromium/shared/pen-run-evidence.h': hashlib.sha256(evidence_header.read_bytes()).hexdigest()}
+platform_header = PROJECT/'chromium/runtime/pen-platform-startup.h'
+if platform_header.exists():
+    supervisor_inputs['chromium/runtime/pen-platform-startup.h'] = hashlib.sha256(platform_header.read_bytes()).hexdigest()
 def unchanged_sources():
     actual = {'supervisor': hashlib.sha256(options.source.read_bytes()).hexdigest(),
         'chromium/shared/pen-run-evidence.h': hashlib.sha256(evidence_header.read_bytes()).hexdigest()}
+    if platform_header.exists():
+        actual['chromium/runtime/pen-platform-startup.h'] = hashlib.sha256(platform_header.read_bytes()).hexdigest()
     assert actual == supervisor_inputs, 'Supervisor/evidence helper changed during trial'
     return actual
 with tempfile.TemporaryDirectory() as temporary:
@@ -150,12 +155,24 @@ if os.environ.get('NATIVE_GPU_TOGGLE_TEST') == '1':
 gpu_test=os.environ.get('NATIVE_GPU_TEST')
 if gpu_test:
     gpu='--pen-renderer-status=gpu' in sys.argv
-    if not gpu: sys.exit(74)
+    def present(generation=None,pid=None):
+        epoch=next(arg.split('=',1)[1] for arg in sys.argv if arg.startswith('--pen-control-generation='))
+        receipt=Path(os.environ['XDG_RUNTIME_DIR'])/'browser-ready'
+        receipt.write_text('\\n'.join((os.environ['CHROMIUM_SESSION_ID'],generation or epoch,str(pid or os.getpid()))))
+        receipt.chmod(0o600)
+    if not gpu:
+        if gpu_test in ('first-frame-timeout','stale-first-frame','wrong-first-frame-pid'): present()
+        sys.exit(74)
     if gpu_test in ('presented-crash','presented-platform-error'):
-        (var/'browser-ready').write_text(os.environ['CHROMIUM_SESSION_ID'])
-        (var/'browser-ready').chmod(0o600)
+        present()
         time.sleep(.1)
         sys.exit(42 if gpu_test == 'presented-crash' else 93)
+    if gpu_test in ('stale-first-frame','wrong-first-frame-pid'):
+        if gpu_test=='stale-first-frame': present(generation='99')
+        else: present(pid=1)
+        time.sleep(.1)
+        assert not (var/'browser-ready').exists()
+        sys.exit(91)
     if gpu_test == 'storage-error':sys.exit(76)
     if gpu_test == 'first-frame-timeout':
         signal.signal(signal.SIGTERM,lambda *_:sys.exit(0))
@@ -290,6 +307,7 @@ signal.signal(signal.SIGHUP,forbidden)
 write('owner-started',str(os.getpid()))
 if case!='unready-stop':
     write('gpu-profile','gpu')
+    ack('gpu-owner-route','borrowed' if case=='normal' else 'owned')
     if case=='wrong-session':write('gpu-owner-ready','b'*32+'\\n'+generation+'\\n'+str(os.getpid())+'\\ngpu')
     elif case=='wrong-generation':write('gpu-owner-ready',session+'\\n999\\n'+str(os.getpid())+'\\ngpu')
     elif case=='wrong-pid':write('gpu-owner-ready',session+'\\n'+generation+'\\n1\\ngpu')
@@ -344,6 +362,9 @@ sys.exit(0)
                     'normal','ignored-sigchld','delayed-release','missing-release','wrong-release','startup-no-release'))
                 assert len(rows)==expected_rows,(case,rows)
                 assert errors.count('retrying CPU once')==int(case=='startup-retry'),(case,errors)
+                if case in ('normal','ignored-sigchld'):
+                    route=1 if case=='normal' else 2
+                    assert f'profile=gpu route={route} weston=1' in errors,errors
                 if case=='restarts':
                     assert re.findall(r'Pen generation completed:.*generation=(\d+).*released=(\d+)',errors)==[
                         ('1','1'),('2','1'),('3','1')],errors
@@ -830,6 +851,8 @@ IFS= read -r command
     for mode, scenario, owner_failure, expected, attempts in (
             ('auto','early-crash','0',74,2),
             ('auto','first-frame-timeout','0',74,2),
+            ('auto','stale-first-frame','0',74,2),
+            ('auto','wrong-first-frame-pid','0',74,2),
             ('required','early-crash','0',91,1),
             ('auto','presented-crash','0',42,1),
             ('auto','presented-platform-error','0',93,1),
@@ -867,6 +890,8 @@ IFS= read -r command
             assert '--double-buffer-compositing' not in rows[1]['args'],rows
             assert navigation in rows[1]['args'], 'Startup retry lost original navigation'
             assert result.stderr.count('retrying CPU once')==1,result.stderr
+            if scenario in ('first-frame-timeout','stale-first-frame','wrong-first-frame-pid'):
+                assert (var/'browser-ready').read_text()==session,result.stderr
         else:
             assert 'retrying CPU once' not in result.stderr,result.stderr
         if scenario=='first-frame-timeout':assert time.monotonic()-began>=9.5
