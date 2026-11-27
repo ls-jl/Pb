@@ -13,8 +13,8 @@ struct pen_presentation_clock {
     bool kernel_seen;
 };
 
-/* Metadata only: never changes a mode, CRTC or the physical refresh rate. */
-static inline int32_t pen_mode_refresh_millihz(const drmModeModeInfo *mode)
+/* A scheduling preference, not a modeset or proof of physical presentation. */
+static inline int32_t pen_active_refresh_millihz(const drmModeModeInfo *mode)
 {
     if (mode->clock && mode->htotal && mode->vtotal) {
         uint64_t numerator = (uint64_t)mode->clock * 1000000u;
@@ -25,7 +25,18 @@ static inline int32_t pen_mode_refresh_millihz(const drmModeModeInfo *mode)
         uint64_t rate = (numerator + denominator / 2) / denominator;
         if (rate >= 1000 && rate <= 1000000) return (int32_t)rate;
     }
-    return mode->vrefresh >= 1 && mode->vrefresh <= 1000 ? (int32_t)mode->vrefresh * 1000 : 60000;
+    return mode->vrefresh >= 1 && mode->vrefresh <= 1000 ? (int32_t)mode->vrefresh * 1000 : 0;
+}
+
+static inline bool pen_refresh_60_supported(int32_t refresh)
+{
+    return refresh >= 58000 && refresh <= 62000;
+}
+
+static inline int32_t pen_mode_refresh_millihz(const drmModeModeInfo *mode)
+{
+    int32_t active = pen_active_refresh_millihz(mode);
+    return active ? active : 60000;
 }
 
 /* Caller guarantees kernel timestamps and now use CLOCK_MONOTONIC. Without

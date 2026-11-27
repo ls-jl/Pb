@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
 // Native GPU/session owner. Kernel operations are synchronous and never forced.
 #include "pen-gpu-owner-state.h"
+#include "pen-firmware-mali.h"
 #include "../shared/pen-drm-device.h"
 #include "../shared/pen-gpu-diagnostics.h"
 #ifdef PEN_GPU_DIAGNOSTIC_OWNER
@@ -142,6 +143,19 @@ std::string digestFd(int fd,size_t limit,int* error=nullptr) {
   }
   std::string result=ok?g_checksum_get_string(checksum):"";
   g_checksum_free(checksum);return result;
+}
+[[maybe_unused]] bool matchFirmwareMali(const FirmwareLibrary& library) {
+  if (canonical(library.soname) != library.file)
+    return false;
+  const int fd = open(library.file,O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC);
+  if (fd < 0)
+    return false;
+  struct stat st{};
+  const bool match = !fstat(fd,&st) && S_ISREG(st.st_mode) && st.st_uid==0 &&
+      !(st.st_mode&0022) && st.st_size>0 && st.st_size<=64*1024*1024 &&
+      digestFd(fd,static_cast<size_t>(st.st_size))==library.sha256;
+  close(fd);
+  return match;
 }
 struct BootCheck {
   const char* reason;unsigned stage;int error;std::string digest={};dev_t device=0;
@@ -516,6 +530,7 @@ class LinuxOperations final : public Operations {
     return session_+"\n"+std::to_string(generation_)+"\n"+std::to_string(getpid())+"\n"+result;
   }
   const char* Route() const { return borrowed_ ? "borrowed" : "owned"; }
+  bool FirmwareMali() const { return firmwareMali_; }
   bool Journal(const Snapshot& state) override {
     return Store("gpu-owner-state",ownerJournal(state,boot_,session_,generation_,token_,reason_,kModules));
   }
@@ -677,9 +692,15 @@ class LinuxOperations final : public Operations {
     if(nativeHeap_ && (!heapStarted_ || heapOwner_->state().phase!=Phase::Ready))
       return ProbeFailed("probe-allocator-not-ready");
     const std::string executable=root_+"/libexec/pen-gpu-probe";
+#ifndef PEN_GPU_DIAGNOSTIC_OWNER
+    firmwareMali_=FirmwareMaliAllowed(borrowed_,absent("/dev/dma_heap/system"),
+        !nativeHeap_ && readFile(root_+"/mali-driver-profile")==kMaliDevelopmentProfile,
+        sysconf(_SC_PAGESIZE),matchFirmwareMali);
+#endif
+    if (firmwareMali_) std::fprintf(stderr,"Pen GPU owner: probing measured firmware Mali userland\n");
     std::vector<std::string> entries={"PATH=/usr/bin:/bin","LANG=C","HOME="+work_,"TMPDIR="+work_,
-      "LD_LIBRARY_PATH="+root_+"/gpu/mali/lib:"+root_+"/lib",
-      "LD_PRELOAD="+root_+"/gpu/mali/lib/libpen-mali-gbm-compat.so"};
+      "LD_LIBRARY_PATH="+(firmwareMali_?root_+"/lib":root_+"/gpu/mali/lib:"+root_+"/lib"),
+      "LD_PRELOAD="+(firmwareMali_?FirmwareMaliPreload(root_):root_+"/gpu/mali/lib/libpen-mali-gbm-compat.so")};
     if(trace_.meter) {
       entries.push_back("PEN_GPU_PROBE_WORK="+work_);
       entries.push_back("PEN_GPU_PROBE_SESSION="+session_);
@@ -825,7 +846,7 @@ class LinuxOperations final : public Operations {
   std::array<struct stat,3> fileStats_{};
   const StockTarget* target_=nullptr;
   bool borrowed_=false,mutated_=false,retain_=false,beforePlatform_=false,controlError_=false,releaseRequested_=false;
-  bool nativeHeap_=false,heapStarted_=false;
+  bool nativeHeap_=false,heapStarted_=false,firmwareMali_=false;
   std::unique_ptr<SystemHeapOperations> heapOps_;
   std::unique_ptr<ResourceOwner<1>> heapOwner_;
   ino_t beforeInode_=0,platformInode_=0;
@@ -902,7 +923,8 @@ int main(int argc,char** argv) {
   // Evidence only. Release still requires the owner's independent cleanup ACK.
   if(!operations.Store("gpu-owner-route",operations.Ack(operations.Route())))
     std::fprintf(stderr,"Pen GPU owner: route evidence unavailable\n");
-  if(!pen::WriteSessionFile(work,"gpu-profile",value) || !operations.Store("gpu-owner-ready",operations.Ack(value))) {
+  const char* ready=profile==Profile::Gpu && operations.FirmwareMali()?kFirmwareMaliReady:value.c_str();
+  if(!pen::WriteSessionFile(work,"gpu-profile",value) || !operations.Store("gpu-owner-ready",operations.Ack(ready))) {
     owner.Stop(false);return 93;
   }
   while(!operations.Cancelled()) {

@@ -5,6 +5,7 @@
 #include "pen_browser/pen_audio_routes.h"
 #include <limits>
 #include <cmath>
+#include <cstdlib>
 #include "pen_browser/pen_extensions_browser_client.h"
 #include "pen_browser/pen_extensions_content.h"
 #include "pen_browser/pen_extension_surface.h"
@@ -29,6 +30,7 @@
 #include "base/command_line.h"
 #include "base/logging.h"
 #include "base/base_paths.h"
+#include "base/files/file_util.h"
 #include "base/path_service.h"
 #include "base/strings/string_number_conversions.h"
 #include "components/pen_memory/activity_observer.h"
@@ -395,6 +397,19 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
   RestoreTab(base::CommandLine::ForCurrentProcess()->GetArgs().empty());
   UpdateToolbar();
   UpdatePermissionStatus();
+  if (const char* ipc=std::getenv("XDG_RUNTIME_DIR");ipc && ipc[0]=='/') {
+    io_->PostTaskAndReplyWithResult(FROM_HERE,base::BindOnce([](base::FilePath path) {
+      int rate=0;
+      std::string value;
+      if(!base::ReadFileToStringWithMaxSize(path.AppendASCII("display-rate-millihz"),&value,8) ||
+         !base::StringToInt(value,&rate) || rate<1000 || rate>1000000)return 0;
+      return rate;
+    },base::FilePath(ipc)),base::BindOnce([](base::WeakPtr<Window> window,int rate) {
+      if(!window || !rate || window->closing_ || window->exiting_)return;
+      window->display_refresh_millihz_=rate;
+      if(window->panel_==Panel::kAppearance)window->RebuildPanel();
+    },weak_factory_.GetWeakPtr()));
+  }
   SetExtensionBrowserOpenURLCallback(base::BindRepeating(
       [](base::WeakPtr<Window> window, content::BrowserContext* context, const GURL& url) {
         return window && context == window->context_.get() && window->OpenExtensionURL(url);
@@ -503,6 +518,7 @@ Window::~Window() {
   CancelDeferredPopup();
   audio_routes_.reset();
   CancelToolbarVisibility();
+  toolbar_fling_widget_=nullptr;
   toolbar_input_.RemoveAllObservations();
   toolbar_widget_lifetime_.RemoveAllObservations();
   StopUpdates();

@@ -27,6 +27,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/inotify.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -77,7 +78,9 @@ struct pen_output {
     struct weston_mode mode;
     struct pen_frame cpu[2], gpu, pending;
     struct gbm_surface *surface;
-    struct wl_event_source *finish_timer;
+    struct wl_event_source *finish_timer, *finish_idle, *refresh_source;
+    int refresh_dir, refresh_watch;
+    bool prefer_60hz;
     struct wl_event_source *fence_source, *fence_timer;
     int fence_fd;
     struct pen_acquire_fences acquire_fences;
@@ -283,15 +286,93 @@ static int finish_frame(void *data)
     return 1;
 }
 
+static void finish_frame_idle(void *data)
+{
+    struct pen_output *output = data;
+    output->finish_idle = NULL;
+    finish_frame(output);
+}
+
+static void refresh_preference(struct pen_output *output)
+{
+    if (output->refresh_dir < 0) return;
+    int fd = openat(output->refresh_dir, "prefer-60hz", O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);
+    if (fd < 0) return;
+    char value = '\0';
+    struct stat st;
+    if (!fstat(fd, &st) && S_ISREG(st.st_mode) && st.st_uid==geteuid() &&
+        (st.st_mode&0777)==0600 && st.st_size==1 && read(fd,&value,1)==1 &&
+        (value=='0' || value=='1'))
+        output->prefer_60hz = value=='1';
+    close(fd);
+}
+
+static int refresh_changed(int fd,uint32_t mask,void *data)
+{
+    struct pen_output *output = data;
+    if(mask&(WL_EVENT_ERROR|WL_EVENT_HANGUP)) {
+        wl_event_source_remove(output->refresh_source);
+        output->refresh_source=NULL;
+        close(output->refresh_watch);
+        output->refresh_watch=-1;
+        return 0;
+    }
+    char records[4096];
+    for(unsigned i=0;i<4 && read(fd,records,sizeof(records))>0;++i){}
+    refresh_preference(output);
+    return 0;
+}
+
+static void refresh_setup(struct pen_output *output)
+{
+    const char *directory=getenv("XDG_RUNTIME_DIR");
+    if(!directory || directory[0]!='/')return;
+    int fd=open(directory,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+    struct stat st;
+    if(fd<0)return;
+    if(fstat(fd,&st) || st.st_uid!=geteuid() || (st.st_mode&0777)!=0700){close(fd);return;}
+    output->refresh_dir=fd;
+    refresh_preference(output);
+    int status=openat(fd,"display-rate-millihz",O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600);
+    if(status>=0) {
+        int32_t rate=pen_active_refresh_millihz(&backend(output->base.compositor)->kms.mode);
+        char value[16];
+        int length=snprintf(value,sizeof(value),"%d",rate);
+        if(length<1 || length>=(int)sizeof(value) || write(status,value,(size_t)length)!=length)
+            unlinkat(fd,"display-rate-millihz",0);
+        close(status);
+    }
+    output->refresh_watch=inotify_init1(IN_NONBLOCK|IN_CLOEXEC);
+    if(output->refresh_watch<0)return;
+    if(inotify_add_watch(output->refresh_watch,directory,IN_MOVED_TO|IN_CLOSE_WRITE)>=0)
+        output->refresh_source=wl_event_loop_add_fd(
+            wl_display_get_event_loop(output->base.compositor->wl_display),
+            output->refresh_watch,WL_EVENT_READABLE,refresh_changed,output);
+    if(!output->refresh_source){close(output->refresh_watch);output->refresh_watch=-1;}
+}
+
+static bool use_60hz_pacing(struct pen_output *output)
+{
+    return output->prefer_60hz &&
+        pen_refresh_60_supported(pen_active_refresh_millihz(&backend(output->base.compositor)->kms.mode));
+}
+
 static int start_repaint(struct weston_output *base)
 {
     struct pen_output *output = container_of(base, struct pen_output, base);
     struct timespec now;
+    struct pen_backend *b=backend(base->compositor);
+    uint64_t selected, sequence=0, stamp=0;
+    bool anchored=use_60hz_pacing(output) && b->kernel_clock && !b->sequence_disabled &&
+        !drmCrtcGetSequence(b->kms.fd,b->kms.crtc,&sequence,&stamp);
     weston_compositor_read_presentation_clock(base->compositor, &now);
-    uint64_t selected;
-    if (pen_presentation_select(&output->presentation, false, 0, 0,
-            (uint64_t)now.tv_sec * 1000000000u + now.tv_nsec, 0, 0, &selected) == PEN_PRESENTATION_ERROR)
+    // Seed a new repaint loop from the current physical vblank if available,
+    // but keep INVALID because no frame has been submitted.
+    if (pen_presentation_select(&output->presentation, anchored, sequence, stamp,
+            (uint64_t)now.tv_sec * 1000000000u + now.tv_nsec,
+            UINT64_C(2000000000000)/(uint32_t)output->mode.refresh, 0, &selected) == PEN_PRESENTATION_ERROR)
         return -1;
+    now.tv_sec=selected/1000000000u;now.tv_nsec=selected%1000000000u;
     weston_output_finish_frame(base, &now, WP_PRESENTATION_FEEDBACK_INVALID);
     return 0;
 }
@@ -368,16 +449,24 @@ static int present(struct pen_output *output, struct pen_frame *frame)
     if (source == PEN_PRESENTATION_ERROR) { errno = EPROTO; presentation_failed(output); return -1; }
     output->presented.tv_sec = selected / 1000000000u;
     output->presented.tv_nsec = selected % 1000000000u;
+    const bool pace60=use_60hz_pacing(output);
     uint64_t frames = output->presentation.hardware_frames + output->presentation.software_frames;
     if (frames <= 2 || frames % 120 == 0)
-        weston_log("Pen presentation: source=%s hardware=%llu software=%llu invalid=%llu old=%llu query_errors=%llu nominal_millihz=%d\n",
+        weston_log("Pen presentation: source=%s hardware=%llu software=%llu invalid=%llu old=%llu query_errors=%llu nominal_millihz=%d cadence=%s\n",
             source == PEN_PRESENTATION_DRM ? "drm-sequence" : "software",
             (unsigned long long)output->presentation.hardware_frames,
             (unsigned long long)output->presentation.software_frames,
             (unsigned long long)output->presentation.invalid_samples,
             (unsigned long long)output->presentation.old_samples,
-            (unsigned long long)output->presentation.query_errors, output->mode.refresh);
-    wl_event_source_timer_update(output->finish_timer, 1);
+            (unsigned long long)output->presentation.query_errors, output->mode.refresh,
+            pace60 ? "60hz-priority" : "system");
+    // Complete in this event-loop turn after the blocking commit, instead of
+    // adding a millisecond timer boundary to each refresh. Never finish inline
+    // inside Weston's repaint callback.
+    if (pace60)
+        output->finish_idle=wl_event_loop_add_idle(
+            wl_display_get_event_loop(base->compositor->wl_display),finish_frame_idle,output);
+    if (!output->finish_idle) wl_event_source_timer_update(output->finish_timer, 1);
     return 0;
 }
 
@@ -619,6 +708,10 @@ static int disable(struct weston_output *base)
     capture_close(output);
     /* Failed disable retains storage, not callbacks into a dying compositor. */
     if (output->finish_timer) { wl_event_source_remove(output->finish_timer); output->finish_timer = NULL; }
+    if (output->finish_idle) { wl_event_source_remove(output->finish_idle); output->finish_idle = NULL; }
+    if (output->refresh_source) { wl_event_source_remove(output->refresh_source); output->refresh_source = NULL; }
+    if (output->refresh_watch>=0) {close(output->refresh_watch);output->refresh_watch=-1;}
+    if (output->refresh_dir>=0) {close(output->refresh_dir);output->refresh_dir=-1;}
     cancel_fence_sources(output);
     if (pen_kms_disable(&b->kms)) {
         log_kms_failure(&b->kms, "disable");
@@ -908,6 +1001,7 @@ static int enable(struct weston_output *base)
     output->finish_timer = wl_event_loop_add_timer(
         wl_display_get_event_loop(base->compositor->wl_display), finish_frame, output);
     if (!output->finish_timer) { disable(base); return -1; }
+    refresh_setup(output);
     if (capture_open(output)) { disable(base); return -1; }
     base->start_repaint_loop = start_repaint;
     base->repaint = repaint;
@@ -926,6 +1020,8 @@ static struct weston_output *create_output(struct weston_compositor *c, const ch
     b->output_created = true;
     b->output = output;
     output->fence_fd = -1;
+    output->refresh_dir=output->refresh_watch=-1;
+    output->prefer_60hz=true;
 #ifdef PEN_RGA_OUTPUT_TRIAL
     pen_rga_source_init(&output->source);
 #endif

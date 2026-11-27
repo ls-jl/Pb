@@ -29,6 +29,10 @@ int main() {
   assert(!pen::PreferenceEnabled(preferences,"keyboard_landscape_in_portrait"));
   for(const char* value:{"0","1"}) assert(pen::ValidPreference("keyboard_landscape_in_portrait",value));
   assert(!pen::ValidPreference("keyboard_landscape_in_portrait","true"));
+  assert(pen::PreferenceEnabled({},"prefer_60hz"));
+  assert(!pen::PreferenceEnabled({{"prefer_60hz","0"}},"prefer_60hz"));
+  assert(pen::ValidPreference("prefer_60hz","0") && pen::ValidPreference("prefer_60hz","1"));
+  assert(!pen::ValidPreference("prefer_60hz","90"));
   preferences["keyboard_landscape_in_portrait"]="1";
   assert(pen::PreferenceEnabled(preferences,"keyboard_landscape_in_portrait"));
   preferences["keyboard_landscape_in_portrait"]="invalid";

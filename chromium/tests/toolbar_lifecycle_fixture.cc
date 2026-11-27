@@ -125,6 +125,7 @@ struct Window {
   ToolbarPresentation toolbar_presentation_;
   ToolbarMode toolbar_mode_=ToolbarMode::kExpanded;
   std::optional<bool> pending_toolbar_visibility_;
+  const void* toolbar_fling_widget_=nullptr;
   uint64_t toolbar_visibility_epoch_=0;
   struct {bool contact=false;bool empty()const{return !contact;}unsigned size()const{return contact?1:0;}} contacts_;
   struct {std::map<std::string,std::string> global;} state_;

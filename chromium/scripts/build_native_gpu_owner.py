@@ -47,6 +47,7 @@ def main():
     inputs = {str(p.relative_to(PROJECT)): sha(p) for p in (source,
         source.with_name('pen-gpu-owner-state.h'), source.with_name('pen-gpu-diagnostic-profile.h' if args.diagnostic_fault else 'pen-gpu-stock-profile.h'),
         source.with_name('pen-system-heap-profile.h'),source.with_name('pen-mali-profile.h'),
+        source.with_name('pen-firmware-mali.h'),
         PROJECT/'chromium/gpu_owner_inputs.py', PROJECT/'chromium/sdk_config.py',
         PROJECT/'chromium/embedder/pen_exit.h', PROJECT/'chromium/embedder/pen_exit.cc', Path(__file__))}
     output = Path(tempfile.mkdtemp(prefix='owner-', dir=root))

@@ -19,6 +19,7 @@
 #include "pen_browser/pen_ui_geometry.h"
 #include "pen_browser/pen_exit.h"
 #include <array>
+#include <cstdlib>
 #include "base/check_op.h"
 #include "base/command_line.h"
 #include "base/functional/bind.h"
@@ -46,6 +47,7 @@
 #include "content/public/browser/web_contents.h"
 #include "third_party/blink/public/common/page/page_zoom.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
+#include "third_party/blink/public/common/input/web_gesture_event.h"
 #include "third_party/blink/public/common/renderer_preferences/renderer_preferences.h"
 #include "third_party/blink/public/common/user_agent/user_agent_metadata.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
@@ -378,6 +380,11 @@ void Window::ChangePreference(std::string key,std::string value,bool global) {
       ok=WriteSessionFile(directory,"gpu-mode",value=="1"?"auto":"off");
       if(!ok) store->SetGlobal(key,before);
     }
+    if(ok && global && key=="prefer_60hz") {
+      const char* ipc=std::getenv("XDG_RUNTIME_DIR");
+      ok=ipc && WriteSessionFile(ipc,"prefer-60hz",value);
+      if(!ok)store->SetGlobal(key,before);
+    }
     return ok;
   },store_,state_.profile.id,Workdir(),key,value,before,global,activate_custom),
   base::BindOnce([](base::WeakPtr<Window> window,std::string key,std::string value,bool global,bool editing,
@@ -548,11 +555,21 @@ void Window::RebuildPanel(int scroll_offset) {
           &AudioRoutes::Retry, base::Unretained(audio_routes_.get())));
       break;
     }
-    case Panel::kAppearance:
+    case Panel::kAppearance: {
       choice("ui_theme",true);toggle("toolbar_auto_hide",true);toggle("toolbar_gesture_in_immersive",true);
       toggle("keyboard_landscape_in_portrait",true);
       toggle("gpu_acceleration",true);info("renderer",Text(Renderer().c_str()));
-      choice("page_zoom");choice("default_font_size");break;
+      choice("page_zoom");choice("default_font_size");
+      toggle("prefer_60hz",true);
+      std::u16string rate=Text("screen_refresh_unknown");
+      if(display_refresh_millihz_>0) {
+        const int hundredths=(display_refresh_millihz_+5)/10;
+        rate=base::NumberToString16(hundredths/100)+u"."+(hundredths%100<10 ? u"0" : u"")+
+             base::NumberToString16(hundredths%100)+u" Hz";
+      }
+      info("screen_refresh_rate",std::move(rate));
+      break;
+    }
     case Panel::kWeb:
       choice("site_profile");toggle("javascript_enabled");toggle("autoplay_requires_gesture");toggle("smooth_scrolling");toggle("block_popups");break;
     case Panel::kStartup:
@@ -1159,6 +1176,7 @@ void Window::RenderFrameCreated(content::RenderFrameHost*) {
   RefreshToolbarInputWidgets();
 }
 void Window::RenderWidgetHostDestroyed(content::RenderWidgetHost* widget) {
+  if(toolbar_fling_widget_==widget)toolbar_fling_widget_=nullptr;
   toolbar_input_.RemoveObservation(widget);
   toolbar_widget_lifetime_.RemoveObservation(widget);
   CancelToolbarVisibility();
@@ -1166,16 +1184,18 @@ void Window::RenderWidgetHostDestroyed(content::RenderWidgetHost* widget) {
 void Window::QueueToolbarVisibility(bool show) {
   if (closing_ || exiting_ || pending_restart_) return;
   pending_toolbar_visibility_ = show;
+  if(toolbar_fling_widget_)return;
   const auto epoch = ++toolbar_visibility_epoch_;
   toolbar_timer_.Start(FROM_HERE, base::Milliseconds(120), base::BindOnce(
       [](base::WeakPtr<Window> window, uint64_t epoch) {
         if (!window || epoch != window->toolbar_visibility_epoch_) return;
+        if(window->toolbar_fling_widget_)return;
         auto desired = window->pending_toolbar_visibility_;
         window->pending_toolbar_visibility_.reset();
         if (!desired || !window->contacts_.empty() || window->fullscreen_ ||
             !PreferenceEnabled(window->state_.global,"toolbar_auto_hide")) return;
-        if (*desired && (base::TimeTicks::Now()>window->scroll_reveal_deadline_ ||
-                        (!window->scroll_confirmed_top_ && !window->ScrollReachedTop()))) return;
+        if (*desired && !window->scroll_confirmed_top_ &&
+            (base::TimeTicks::Now()>window->scroll_reveal_deadline_ || !window->ScrollReachedTop()))return;
         window->SetToolbarVisible(*desired);
       }, weak_factory_.GetWeakPtr(), epoch));
 }
@@ -1188,39 +1208,54 @@ void Window::CancelToolbarVisibility() {
 }
 void Window::ResetToolbarScrollDocument() {
   CancelToolbarVisibility();
+  toolbar_fling_widget_=nullptr;
   scroll_document_start_=base::TimeTicks::Now();
 }
-void Window::DeferToolbarVisibility(const blink::WebInputEvent& event) {
-  if (!pending_toolbar_visibility_) return;
+void Window::DeferToolbarVisibility(const content::RenderWidgetHost& widget,
+    const blink::WebInputEvent& event,bool ack) {
   using Type = blink::WebInputEvent::Type;
-  if(*pending_toolbar_visibility_ && event.GetType()==Type::kGestureFlingStart) {
-    // Never allow a fling arriving at the top to finish a finger gesture.
-    scroll_confirmed_top_=scroll_confirmed_top_ || ScrollReachedTop();
-    if(!scroll_confirmed_top_)CancelToolbarVisibility();
-    else QueueToolbarVisibility(true);
+  using Phase = blink::WebGestureEvent::InertialPhaseState;
+  const auto type=event.GetType();
+  if(!blink::WebInputEvent::IsGestureEventType(type))return;
+  const auto& gesture=static_cast<const blink::WebGestureEvent&>(event);
+  if(gesture.SourceDevice()!=blink::WebGestureDevice::kTouchscreen)return;
+  if(type==Type::kGestureFlingStart && !ack) {
+    // Once the fling starts, the compositor may run it without browser-side
+    // updates for long periods. Do not infer its end from a quiet timer.
+    toolbar_fling_widget_=&widget;
+    toolbar_fling_start_=event.TimeStamp();
+    toolbar_timer_.Stop();
+    ++toolbar_visibility_epoch_;
+    if(pending_toolbar_visibility_==true) {
+      scroll_confirmed_top_ |= ScrollReachedTop();
+      if(!scroll_confirmed_top_)pending_toolbar_visibility_.reset();
+    }
     return;
   }
+  if(type==Type::kGestureScrollEnd && ack && gesture.data.scroll_end.inertial_phase==Phase::kMomentum) {
+    if(toolbar_fling_widget_!=&widget || event.TimeStamp()<toolbar_fling_start_)return;
+    toolbar_fling_widget_=nullptr;
+    if(pending_toolbar_visibility_)QueueToolbarVisibility(*pending_toolbar_visibility_);
+    return;
+  }
+  if(!pending_toolbar_visibility_ || toolbar_fling_widget_)return;
   switch (event.GetType()) {
     case Type::kGestureScrollBegin:
     case Type::kGestureScrollUpdate:
     case Type::kGestureScrollEnd:
-    case Type::kGestureFlingStart:
-    case Type::kGestureFlingCancel:
-      // Fling updates are generated below Aura, after the fingers are up.
-      // Wait for native input/ACK quiet, not a timer from touch release alone.
       QueueToolbarVisibility(*pending_toolbar_visibility_);
       break;
     default: break;
   }
 }
-void Window::OnInputEvent(const content::RenderWidgetHost&,
+void Window::OnInputEvent(const content::RenderWidgetHost& widget,
     const blink::WebInputEvent& event, InputEventSource) {
-  DeferToolbarVisibility(event);
+  DeferToolbarVisibility(widget,event,false);
 }
-void Window::OnInputEventAck(const content::RenderWidgetHost&,
+void Window::OnInputEventAck(const content::RenderWidgetHost& widget,
     blink::mojom::InputEventResultSource, blink::mojom::InputEventResultState,
     const blink::WebInputEvent& event) {
-  DeferToolbarVisibility(event);
+  DeferToolbarVisibility(widget,event,true);
 }
 bool Window::ScrollReachedTop() const {
   auto* view=contents_ ? contents_->GetRenderWidgetHostView() : nullptr;
@@ -1234,6 +1269,8 @@ void Window::OnGestureEvent(ui::GestureEvent* event) {
      panel_!=Panel::kNone || !PreferenceEnabled(state_.global,"toolbar_auto_hide")) return;
   if(event->type()==ui::EventType::kGestureScrollBegin) {
     CancelToolbarVisibility();
+    // A new direct scroll supersedes any cancelled fling whose ACK was lost.
+    toolbar_fling_widget_=nullptr;
     scroll_tracking_=contacts_.size()==1 && CaptureWebPoint(event->root_location());
     scroll_distance_=scroll_horizontal_=0;
     scroll_started_=base::TimeTicks::Now();

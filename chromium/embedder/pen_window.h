@@ -213,7 +213,7 @@ class Window final : public content::WebContentsDelegate,
   void RefreshToolbarInputWidgets();
   void QueueToolbarVisibility(bool);
   void CancelToolbarVisibility();
-  void DeferToolbarVisibility(const blink::WebInputEvent&);
+  void DeferToolbarVisibility(const content::RenderWidgetHost&, const blink::WebInputEvent&, bool ack);
   void FinishShutdown(int code,bool completed);
   bool CanSwipeBack() const;
   void PublishGesturePolicy();
@@ -316,6 +316,9 @@ class Window final : public content::WebContentsDelegate,
   base::TimeTicks scroll_started_;
   base::OneShotTimer toolbar_timer_;
   std::optional<bool> pending_toolbar_visibility_;
+  raw_ptr<const content::RenderWidgetHost> toolbar_fling_widget_ = nullptr;
+  base::TimeTicks toolbar_fling_start_;
+  int display_refresh_millihz_=0;
   std::optional<char> gesture_policy_;
   uint64_t toolbar_visibility_epoch_ = 0;
   base::ScopedMultiSourceObservation<content::RenderWidgetHost,

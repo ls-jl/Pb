@@ -13,6 +13,9 @@ static unsigned input_trace_starts;
 static uint64_t presentation_sequence, last_kernel_timestamp;
 static int sequence_behavior, sequence_reads, presentation_exit;
 static bool presentation_clock_bad;
+static wl_event_loop_idle_func_t pending_idle;
+static void *idle_data;
+static bool reject_idle;
 static bool present_failure;
 static uint32_t releasable_fb;
 static struct gbm_bo *releasable_bo;
@@ -152,6 +155,16 @@ int wl_event_source_timer_update(struct wl_event_source *source, int timeout)
 {
     assert(source); last_timeout = timeout; return 0;
 }
+struct wl_event_loop *wl_display_get_event_loop(struct wl_display *display)
+{ (void)display; return (struct wl_event_loop *)(uintptr_t)2; }
+struct wl_event_source *wl_event_loop_add_idle(struct wl_event_loop *loop,
+                                               wl_event_loop_idle_func_t fn,void *data)
+{
+    assert(loop && !pending_idle);
+    if(reject_idle)return NULL;
+    pending_idle=fn;idle_data=data;
+    return (struct wl_event_source *)(uintptr_t)8;
+}
 void weston_output_damage(struct weston_output *output) { assert(output); ++damages; }
 void weston_output_finish_frame(struct weston_output *output, const struct timespec *stamp, uint32_t flags)
 {
@@ -196,14 +209,27 @@ static struct pen_capture_message receive(int fd, bool expect_prime)
 
 static void presentation_callbacks(void)
 {
-    struct pen_backend backend = { .kms = { .fd = 7, .crtc = 68 }, .kernel_clock = true };
+    struct pen_backend backend = { .kms = { .fd = 7, .crtc = 68, .mode = {.vrefresh=60} }, .kernel_clock = true };
     struct weston_compositor c = { .backend = &backend.base, .presentation_clock = CLOCK_MONOTONIC };
-    struct pen_output output = { .base = { .compositor = &c }, .mode = { .refresh = 60000 },
+    struct pen_output output = { .base = { .compositor = &c, .repaint_status=REPAINT_AWAITING_COMPLETION },
+        .mode = { .refresh = 60000 }, .prefer_60hz=true,
         .finish_timer = (struct wl_event_source *)(uintptr_t)1, .fence_fd = -1 };
     struct pen_frame frame = { .fb = 200 };
     assert(!present(&output, &frame));
     assert(output.presentation.hardware_frames == 1 && output.presentation.reported_ns == last_kernel_timestamp);
     assert(backend.kms.current_fb == 200 && !presentation_exit);
+    assert(output.finish_idle && pending_idle && idle_data==&output);
+    unsigned completed=presented_finishes;
+    output.cpu[0].fb=200;
+    pending_idle(idle_data);pending_idle=NULL;
+    assert(!output.finish_idle && presented_finishes==completed+1);
+    reject_idle=true;last_timeout=0;
+    assert(!present(&output,&frame) && !output.finish_idle && !pending_idle && last_timeout==1);
+    reject_idle=false;
+    backend.kms.mode.vrefresh=50;last_timeout=0;
+    assert(!present(&output,&frame) && !output.finish_idle && !pending_idle && last_timeout==1);
+    backend.kms.mode.vrefresh=60;output.prefer_60hz=false;last_timeout=0;
+    assert(!present(&output,&frame) && !output.finish_idle && !pending_idle && last_timeout==1);
     sequence_behavior = 1; frame.fb = 201;
     assert(!present(&output, &frame));
     assert(output.presentation.invalid_samples == 1 && output.presentation.reported_ns < last_kernel_timestamp);
@@ -235,6 +261,7 @@ static void retained_shutdown(void)
         output->base.compositor = &c; output->base.destroy = destroy_output;
         output->base.enabled = true;
         output->renderer_initialized = true;
+        output->refresh_dir=output->refresh_watch=-1;
         output->capture_server = output->capture_client = output->fence_fd = -1;
         output->gpu.bo = (struct gbm_bo *)(uintptr_t)1;
         output->pending.bo = fault == 1 ? (struct gbm_bo *)(uintptr_t)2 : NULL;
@@ -438,6 +465,7 @@ int main(void)
         b.kms.current_fb = 100; b.retain_scanout = false;
         disable_failure = fault == 0;
         output.renderer_initialized = true;
+        output.refresh_dir=output.refresh_watch=-1;
         output.pending.bo = fault == 2 ? NULL : (struct gbm_bo *)(uintptr_t)1;
         output.gpu_fault = fault == 2;
         output.finish_timer = (struct wl_event_source *)(uintptr_t)3;

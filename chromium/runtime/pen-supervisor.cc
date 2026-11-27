@@ -14,6 +14,7 @@
 #include "pen-shared-memory.h"
 #include "pen-system-heap-profile.h"
 #include "pen-elf-page.h"
+#include "pen-firmware-mali.h"
 #include "pen-platform-startup.h"
 #include "../../jsapi/src/jsapi_browser/BrowserSessionPolicy.h"
 #ifdef PEN_BROWSER_PM_DIAGNOSTIC
@@ -151,8 +152,9 @@ bool runtimeMarker(const std::string& root, const char* name, const std::string&
   enabled=ok && size==static_cast<ssize_t>(expected.size()) && std::string(bytes,static_cast<size_t>(size))==expected;
   return enabled;
 }
-bool runtimePreferences(const std::string& path, std::string& mode, bool& guest) {
+bool runtimePreferences(const std::string& path, std::string& mode, bool& guest, bool& prefer60) {
   guest=false;
+  prefer60=true;
   if (path.empty()) return true;
   struct stat st;
   if (lstat(path.c_str(), &st)) return errno == ENOENT;
@@ -170,7 +172,7 @@ bool runtimePreferences(const std::string& path, std::string& mode, bool& guest)
   }
   if (statement) { sqlite3_finalize(statement); statement = nullptr; }
   if (code == SQLITE_OK) code = sqlite3_prepare_v2(database,
-      "SELECT key,value FROM meta WHERE key IN ('gpu_acceleration','session_profile_mode')", -1, &statement, nullptr);
+      "SELECT key,value FROM meta WHERE key IN ('gpu_acceleration','session_profile_mode','prefer_60hz')", -1, &statement, nullptr);
   if (code == SQLITE_OK) {
     while((code=sqlite3_step(statement))==SQLITE_ROW) {
       if(sqlite3_column_type(statement,1)!=SQLITE_TEXT){code=SQLITE_MISMATCH;break;}
@@ -181,6 +183,9 @@ bool runtimePreferences(const std::string& path, std::string& mode, bool& guest)
       if(!std::strcmp(reinterpret_cast<const char*>(key),"gpu_acceleration")) {
         if(value!="0" && value!="1"){code=SQLITE_MISMATCH;break;}
         mode=value=="0"?"off":"auto";
+      } else if(!std::strcmp(reinterpret_cast<const char*>(key),"prefer_60hz")) {
+        // Unlike startup-critical Profile state, a bad preference must not stop launch.
+        prefer60=value!="0";
       } else {
         if(value!="guest" && value!="persistent"){code=SQLITE_MISMATCH;break;}
         guest=value=="guest";
@@ -588,11 +593,13 @@ bool clearIpcDirectory(const std::string& path, int fd) {
       if (entry.st_uid != geteuid() || (!S_ISREG(entry.st_mode) && !S_ISSOCK(entry.st_mode)) || unlinkat(fd, name, 0)) return false;
     } else if (errno != ENOENT) return false;
   }
-  struct stat receipt;
-  if (!fstatat(fd, "browser-ready", &receipt, AT_SYMLINK_NOFOLLOW)) {
-    if (!S_ISREG(receipt.st_mode) || receipt.st_uid != geteuid() ||
-        (receipt.st_mode & 0777) != 0600 || unlinkat(fd, "browser-ready", 0)) return false;
-  } else if (errno != ENOENT) return false;
+  for (const char* name : {"browser-ready", "prefer-60hz", "display-rate-millihz"}) {
+    struct stat receipt;
+    if (!fstatat(fd, name, &receipt, AT_SYMLINK_NOFOLLOW)) {
+      if (!S_ISREG(receipt.st_mode) || receipt.st_uid != geteuid() ||
+          (receipt.st_mode & 0777) != 0600 || unlinkat(fd, name, 0)) return false;
+    } else if (errno != ENOENT) return false;
+  }
   // libpulse can create an empty private runtime directory before the ALSA
   // backend is selected. Never recurse into it or follow a substituted link.
   struct stat pulse;
@@ -1008,11 +1015,13 @@ int main(int argc, char** argv) {
     std::string gpuMode = readPrivate(var, "gpu-mode");
     if (gpuMode.empty()) gpuMode = env("CHROMIUM_GPU_MODE", "auto");
     std::string storedGpuMode;
-    bool storedGuest=false;
+    bool storedGuest=false, prefer60=true;
     const std::string databasePath = var + "/chromium/browser.sqlite3";
-    if (!result && !runtimePreferences(databasePath, storedGpuMode, storedGuest)) {
+    if (!result && !runtimePreferences(databasePath, storedGpuMode, storedGuest, prefer60)) {
       fail("Runtime preference read failed; refusing stale sidecar fallback"); result = 2;
     }
+    if(!result && !pen::WriteSessionFile(ipc,"prefer-60hz",prefer60?"1":"0"))
+      std::fprintf(stderr,"Pen refresh preference: startup sidecar unavailable\n");
     if (!storedGpuMode.empty()) {
       gpuMode = storedGpuMode == "auto" && env("CHROMIUM_GPU_MODE") == "required" ? "required" : storedGpuMode;
       if (!pen::WriteSessionFile(var, "gpu-mode", storedGpuMode)) result = 2;
@@ -1036,6 +1045,7 @@ int main(int argc, char** argv) {
       fail(cpuOnly ? "GPU required but not packaged" : "GPU required but no page-compatible runtime");
     }
     std::string ownerProfile;
+    bool firmwareMali = false;
     if (!result && platform.needs_owner()) {
       int control[2];
       if (pipe2(control, O_CLOEXEC)) { clearIpcDirectory(ipc, ipcFd); close(ipcFd); result = 91; break; }
@@ -1060,7 +1070,11 @@ int main(int argc, char** argv) {
           const auto ack = readPrivate(var, "gpu-owner-ready");
           if (!ack.empty()) {
             ownerProfile = readPrivate(var, "gpu-profile");
-            if (ownerProfile.empty() || ack != gpuOwnerAck(session, epoch, gpu.pid, ownerProfile)) {
+            const auto identity = gpuOwnerAck(session, epoch, gpu.pid, "");
+            firmwareMali = ownerProfile == "gpu" && pen::gpu::FirmwareMaliReceipt(ack, identity) &&
+                pen::platform::OwnerRoute(readPrivate(var, "gpu-owner-route"), identity) ==
+                    pen::platform::Ownership::Borrowed;
+            if (ownerProfile.empty() || (!firmwareMali && ack != identity + ownerProfile)) {
               fail("Native GPU ready ACK mismatch"); result = 91;
             }
             break;
@@ -1072,7 +1086,8 @@ int main(int argc, char** argv) {
         std::this_thread::sleep_for(std::chrono::milliseconds(25));
       }
       const bool ready = !ownerProfile.empty() && (!nativeGpuOwner ||
-          readPrivate(var, "gpu-owner-ready") == gpuOwnerAck(session, epoch, gpu.pid, ownerProfile));
+          readPrivate(var, "gpu-owner-ready") == gpuOwnerAck(session, epoch, gpu.pid,
+              firmwareMali ? pen::gpu::kFirmwareMaliReady : ownerProfile));
       const bool gpuProbeTimedOut = !stopRequested() && !gpu.exited() &&
           !ready && Clock::now() >= deadline;
       if (gpuProbeTimedOut) fail(nativeGpuOwner ? "GPU probe timed out; requesting native owned cleanup" :
@@ -1111,8 +1126,9 @@ int main(int argc, char** argv) {
       if(visibilityReader && accelerated)westonEnv["CHROMIUM_VISIBILITY_READER_ROOT"]=root;
       if(visibilityGpu && accelerated)westonEnv["CHROMIUM_VISIBILITY_GPU_ROOT"]=root;
       if (accelerated) {
-        westonEnv["LD_LIBRARY_PATH"] = root + "/gpu/mali/lib:" + root + "/lib";
-        westonEnv["LD_PRELOAD"] = root + "/gpu/mali/lib/libpen-mali-gbm-compat.so:" + root + "/gpu/mali/lib/libmali.so.1";
+        westonEnv["LD_LIBRARY_PATH"] = firmwareMali ? root + "/lib" : root + "/gpu/mali/lib:" + root + "/lib";
+        westonEnv["LD_PRELOAD"] = firmwareMali ? pen::gpu::FirmwareMaliPreload(root) :
+            root + "/gpu/mali/lib/libpen-mali-gbm-compat.so:" + root + "/gpu/mali/lib/libmali.so.1";
       }
       if (!spawn(compositor, root + "/weston", platform.WestonArguments(root, var,
           common["CHROMIUM_SCANOUT_WIDTH"], common["CHROMIUM_SCANOUT_HEIGHT"], rotation), westonEnv)) result = 93;
@@ -1179,7 +1195,8 @@ int main(int argc, char** argv) {
       if (accelerated) {
         args.push_back(cpuTileRaster ? "--disable-gpu-rasterization" : "--enable-gpu-rasterization");
         if (cpuTileRaster) std::fprintf(stderr,"Pen tile raster trial: mode=cpu-tiles compositor=gpu\n");
-        args.insert(args.end(), {"--gpu-launcher=/bin/sh " + root + "/runtime/gpu-launcher.sh",
+        args.insert(args.end(), {"--gpu-launcher=/bin/sh " + root + "/runtime/gpu-launcher.sh" +
+              (firmwareMali ? " --firmware-mali-g13" : ""),
             "--double-buffer-compositing",
             "--disable-gpu-sandbox", "--pen-gpu-library-scope=scoped", "--use-gl=angle", "--use-angle=gles",
             "--ignore-gpu-blocklist", "--render-node-override="+drmDevice, "--disable-features=Vulkan"});

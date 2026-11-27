@@ -22,21 +22,24 @@ parser.add_argument('--source', type=Path, default=PROJECT/'chromium/runtime/pen
 parser.add_argument('--startup-url-only', action='store_true')
 parser.add_argument('--gpu-probe-only', action='store_true')
 parser.add_argument('--native-gpu-owner-only', action='store_true')
+parser.add_argument('--refresh-only', action='store_true')
 parser.add_argument('--output', type=Path)
 options = parser.parse_args()
-assert sum((options.startup_url_only, options.gpu_probe_only, options.native_gpu_owner_only)) <= 1, 'Select one isolated supervisor trial'
+assert sum((options.startup_url_only, options.gpu_probe_only, options.native_gpu_owner_only,
+            options.refresh_only)) <= 1, 'Select one isolated supervisor trial'
 supervisor_source_sha = hashlib.sha256(options.source.read_bytes()).hexdigest()
 evidence_header = PROJECT/'chromium/shared/pen-run-evidence.h'
 supervisor_inputs = {'supervisor': supervisor_source_sha,
     'chromium/shared/pen-run-evidence.h': hashlib.sha256(evidence_header.read_bytes()).hexdigest()}
-platform_header = PROJECT/'chromium/runtime/pen-platform-startup.h'
-if platform_header.exists():
-    supervisor_inputs['chromium/runtime/pen-platform-startup.h'] = hashlib.sha256(platform_header.read_bytes()).hexdigest()
+platform_headers = [name for name in ('chromium/runtime/pen-platform-startup.h',
+    'chromium/runtime/pen-firmware-mali.h') if (PROJECT/name).exists()]
+for name in platform_headers:
+    supervisor_inputs[name] = hashlib.sha256((PROJECT/name).read_bytes()).hexdigest()
 def unchanged_sources():
     actual = {'supervisor': hashlib.sha256(options.source.read_bytes()).hexdigest(),
         'chromium/shared/pen-run-evidence.h': hashlib.sha256(evidence_header.read_bytes()).hexdigest()}
-    if platform_header.exists():
-        actual['chromium/runtime/pen-platform-startup.h'] = hashlib.sha256(platform_header.read_bytes()).hexdigest()
+    for name in platform_headers:
+        actual[name] = hashlib.sha256((PROJECT/name).read_bytes()).hexdigest()
     assert actual == supervisor_inputs, 'Supervisor/evidence helper changed during trial'
     return actual
 with tempfile.TemporaryDirectory() as temporary:
@@ -72,7 +75,12 @@ with (Path(os.environ['CHROMIUM_VAR_DIR'])/'weston-gpu-reader').open('a') as log
     log.write(os.environ.get('CHROMIUM_VISIBILITY_GPU_ROOT','direct')+'\\n')
 with (Path(os.environ['CHROMIUM_VAR_DIR'])/'weston-rga').open('a') as log:
     log.write(os.environ.get('CHROMIUM_RGA_OUTPUT_ROOT','direct')+'\\n')
+with (Path(os.environ['CHROMIUM_VAR_DIR'])/'weston-preload').open('a') as log:
+    log.write(os.environ.get('LD_PRELOAD','none')+'\\n')
 path=Path(os.environ['XDG_RUNTIME_DIR'])/'pen-chromium'
+display_rate=path.with_name('display-rate-millihz')
+display_rate.write_text('59820')
+display_rate.chmod(0o600)
 path.unlink(missing_ok=True)
 server=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM)
 server.bind(str(path))
@@ -103,6 +111,7 @@ if os.environ.get('NATIVE_EVIDENCE_FAILURE') == '1':
 with (var/'observed').open('a') as log:
     log.write(json.dumps({'parent':os.getppid(),'args':sys.argv[1:],
         'mali':os.environ.get('LD_PRELOAD'),'scanout':os.environ.get('CHROMIUM_SCANOUT_WIDTH'),
+        'prefer60':(Path(os.environ['XDG_RUNTIME_DIR'])/'prefer-60hz').read_text(),
         'visibility':os.environ.get('CHROMIUM_VISIBILITY_COPY_ROOT'),
         'reader':os.environ.get('CHROMIUM_VISIBILITY_READER_ROOT'),
         'gpu_reader':os.environ.get('CHROMIUM_VISIBILITY_GPU_ROOT'),
@@ -223,11 +232,24 @@ sys.exit(74)
     assert result.returncode == 74, (result.returncode, result.stderr)
     observed = [json.loads(line) for line in (var / 'observed').read_text().splitlines()]
     assert len(observed) == 3 and len({item['parent'] for item in observed}) == 1
+    assert all(item['prefer60']=='1' for item in observed)
     prior = json.loads((var/'browser.previous-run.json').read_text())
     assert bytes.fromhex(prior['receipt']).decode() == ' {"reason":"controlled_restart", "code":75, "original":"second"}\n'
     generations=re.findall(r'^Pen generation completed: session=([0-9a-f]{32}) generation=(\d+) browser_code=(-?\d+) result=(-?\d+) presented=([01]) released=([01])$',result.stderr,re.M)
     assert generations==[(session,'1','73','73','0','1'),(session,'2','75','75','0','1'),
                          (session,'3','74','74','0','1')],generations
+    if options.refresh_only:
+        (var/'chromium').mkdir(mode=0o700)
+        with sqlite3.connect(var/'chromium/browser.sqlite3') as db:
+            db.executescript("PRAGMA user_version=1; CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);"
+                             "INSERT INTO meta VALUES('prefer_60hz','0');")
+        trial=subprocess.run([str(binary),'about:blank'],env=env,text=True,capture_output=True,timeout=10)
+        assert trial.returncode==74 and 'released=1' in trial.stderr,trial.stderr
+        assert len((var/'observed').read_text().splitlines())==4
+        assert json.loads((var/'observed').read_text().splitlines()[-1])['prefer60']=='0'
+        unchanged_sources()
+        print('Refresh preference: default enabled across restarts, saved off respected, private files released.')
+        sys.exit(0)
     assert all(item['mali'] is None and item['scanout'] == '266' for item in observed)
     blocked_search = dict.fromkeys(('GBM_DRIVERS_PATH','LIBGL_DRIVERS_PATH',
         'GBM_BACKENDS_PATH','__EGL_VENDOR_LIBRARY_DIRS'),'/dev/null')
@@ -307,11 +329,13 @@ signal.signal(signal.SIGHUP,forbidden)
 write('owner-started',str(os.getpid()))
 if case!='unready-stop':
     write('gpu-profile','gpu')
-    ack('gpu-owner-route','borrowed' if case=='normal' else 'owned')
+    ack('gpu-owner-route','borrowed' if case in ('normal','firmware','firmware-stale') else 'owned')
     if case=='wrong-session':write('gpu-owner-ready','b'*32+'\\n'+generation+'\\n'+str(os.getpid())+'\\ngpu')
     elif case=='wrong-generation':write('gpu-owner-ready',session+'\\n999\\n'+str(os.getpid())+'\\ngpu')
     elif case=='wrong-pid':write('gpu-owner-ready',session+'\\n'+generation+'\\n1\\ngpu')
     elif case=='bad-profile':ack('gpu-owner-ready','cpu-fallback')
+    elif case=='firmware-stale':write('gpu-owner-ready',session+'\\n999\\n'+str(os.getpid())+'\\ngpu-firmware-mali-g13')
+    elif case in ('firmware','firmware-owned'):ack('gpu-owner-ready','gpu-firmware-mali-g13')
     else:ack('gpu-owner-ready','gpu')
 command=sys.stdin.readline()
 write('owner-command',command)
@@ -324,7 +348,8 @@ else:ack('gpu-owner-exit','released')
 sys.exit(0)
 ''')
         cases=[]
-        for case in ('normal','ignored-sigchld','wrong-session','wrong-generation','wrong-pid','bad-profile',
+        successful=('normal','ignored-sigchld','delayed-release','startup-retry','restarts','firmware')
+        for case in ('normal','firmware','firmware-owned','firmware-stale','ignored-sigchld','wrong-session','wrong-generation','wrong-pid','bad-profile',
                      'missing-release','wrong-release','delayed-release','unready-stop',
                      'startup-retry','startup-no-release','restarts'):
             mode='auto' if case in ('startup-retry','startup-no-release') else 'required'
@@ -356,11 +381,17 @@ sys.exit(0)
                 began=time.monotonic()
                 _,errors=child.communicate(timeout=30)
                 rows=[json.loads(line) for line in (var/'observed').read_text().splitlines()[start:]]
-                expected=143 if case=='unready-stop' else 74 if case in ('normal','ignored-sigchld','delayed-release','startup-retry','restarts') else 93 if case in ('missing-release','wrong-release','startup-no-release') else 91
+                expected=143 if case=='unready-stop' else 74 if case in successful else 93 if case in ('missing-release','wrong-release','startup-no-release') else 91
                 assert child.returncode==expected,(case,child.returncode,errors)
                 expected_rows=3 if case=='restarts' else 2 if case=='startup-retry' else int(case in (
-                    'normal','ignored-sigchld','delayed-release','missing-release','wrong-release','startup-no-release'))
+                    'normal','firmware','ignored-sigchld','delayed-release','missing-release','wrong-release','startup-no-release'))
                 assert len(rows)==expected_rows,(case,rows)
+                if case in ('firmware','normal'):
+                    preload=(var/'weston-preload').read_text().splitlines()[-1]
+                    launcher=next(arg for arg in rows[0]['args'] if arg.startswith('--gpu-launcher='))
+                    assert ('/usr/lib/libmali_hook.so.1' in preload) == (case=='firmware')
+                    assert launcher.endswith(' --firmware-mali-g13') == (case=='firmware')
+                    assert rows[0]['mali'] is None, 'Browser received a scoped Mali preload'
                 assert errors.count('retrying CPU once')==int(case=='startup-retry'),(case,errors)
                 if case in ('normal','ignored-sigchld'):
                     route=1 if case=='normal' else 2
@@ -957,12 +988,15 @@ IFS= read -r command
     for stored,mirror,scenario,expected,attempts in (
             ('0','auto','placeholder',74,1),('1','off','early-crash',74,2)):
         preference(stored);private('gpu-mode',mirror)
+        with sqlite3.connect(browser_db) as db:
+            db.execute("INSERT OR REPLACE INTO meta VALUES('prefer_60hz',?)",(stored,))
         start=len((var/'observed').read_text().splitlines())
         result=subprocess.run([str(binary),'about:blank'],env=dict(env,CHROMIUM_GPU_MODE='auto',NATIVE_GPU_TEST=scenario),
             text=True,capture_output=True,timeout=20)
         assert result.returncode==expected,(stored,result.returncode,result.stderr)
         rows=[json.loads(line) for line in (var/'observed').read_text().splitlines()[start:]]
         assert len(rows)==attempts and ('--pen-renderer-status=gpu' in rows[0]['args'])==(stored=='1'),rows
+        assert all(row['prefer60']==stored for row in rows),rows
         assert (var/'gpu-mode').read_text()==('auto' if stored=='1' else 'off')
         assert (var/'gpu-mode').stat().st_mode&0o777==0o600
         assert 'source=chromium-db' in result.stderr,result.stderr

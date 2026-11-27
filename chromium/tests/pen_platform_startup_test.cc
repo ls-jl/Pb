@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
 #include "../runtime/pen-platform-startup.h"
+#include "../runtime/pen-firmware-mali.h"
 #include <algorithm>
 #include <cassert>
 
@@ -20,6 +21,23 @@ int main() {
   assert(OwnerRoute(session + "\n1\n123\nowned", identity) == Ownership::Unknown);
   assert(OwnerRoute(identity + "owned\n", identity) == Ownership::Unknown);
   assert(OwnerRoute("", identity) == Ownership::Unknown);
+
+  using namespace pen::gpu;
+  unsigned matched = 0;
+  auto match = [&](const FirmwareLibrary&) { ++matched; return true; };
+  assert(!FirmwareMaliAllowed(false, true, true, 4096, match));
+  assert(!FirmwareMaliAllowed(true, false, true, 4096, match));
+  assert(!FirmwareMaliAllowed(true, true, false, 4096, match));
+  assert(!FirmwareMaliAllowed(true, true, true, 65536, match));
+  assert(matched == 0);
+  assert(FirmwareMaliAllowed(true, true, true, 4096, match));
+  assert(matched == std::size(kFirmwareMali));
+  assert(!FirmwareMaliAllowed(true, true, true, 4096,
+      [](const FirmwareLibrary& library) { return std::string_view(library.soname) != "/usr/lib/libgbm.so.1"; }));
+  assert(FirmwareMaliReceipt(identity + kFirmwareMaliReady, identity));
+  assert(!FirmwareMaliReceipt(identity + "gpu", identity));
+  assert(!FirmwareMaliReceipt(session + "\n1\n123\n" + kFirmwareMaliReady, identity));
+  assert(!FirmwareMaliReceipt(identity + kFirmwareMaliReady + "\n", identity));
 
   Startup gpu(session, 2, "auto", capable);
   assert(gpu.needs_owner() && !gpu.presented());
