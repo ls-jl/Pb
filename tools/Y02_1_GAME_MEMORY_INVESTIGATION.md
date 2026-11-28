@@ -222,20 +222,59 @@ All three final installations independently pass the 1,014-file runtime SHA256,
 JSAPI code/data/symbol binding, no-browser-process, free-plane and removed-test-
 Profile checks. Installer SONAME/RUNPATH rewrites are validated, not ignored.
 
-## Remaining Performance Investigation
+## Game-Time Clock And Frame Attribution
 
-Read-only inspection finds DMC in `userspace` at 324 MHz at rest on both Y02
-variants, with supported points through 1272 MHz. This is a **lead, not a measured
-game-time bottleneck**. The firmware `freq_adj` script controls CPU/NPU/DDR and
-has a distinct Y02-1 low-battery branch; it is not invoked or modified. Next
-compare live DDR/real clock readback during the game before considering any
-bounded, reversible diagnostic A/B. No production global clock/governor policy,
-power-save override or new QoS module is introduced by the present fix.
+The apparent low-DDR lead is **rejected by live observation**. At rest/sleep DMC
+reports `userspace` at 324 MHz. During the game, on both Y02 variants, firmware
+automatically selects `performance`; devfreq current/target and the SCMI debug
+clock readback all report **1272 MHz**. The ordinary Y02 additionally records
+CPU 1416 MHz, four online cores and about 50 C at the end of its window. The
+firmware `freq_adj` script has a Y02-1 low-battery branch, but the observed pens
+report full battery and no super-power-save marker. No clock, governor, voltage,
+thermal setting or power-save flag is written, and no QoS module is added.
 
-## Remaining Work
+Separate seven-second diagnostic traces, with process/PSS sampling suppressed
+during the trace and screenshots taken afterward, show:
 
-- Continue attribution of load peaks, swapping and live memory-bandwidth policy;
-  do not equate general WebGL throughput with proved full-game performance.
+| Loaded tutorial-scene sample | Completed commit rate | Interval P95 | Longest interval |
+| --- | --- | --- | --- |
+| Y02-1 | 18.30 fps | 67.28 ms | 1427.54 ms |
+| Y02 | 17.57 fps | 100.87 ms | 974.55 ms |
+
+These mixed/tutorial windows are **not qualified active-run performance
+comparisons**. They do not show a large Y02-1-specific degradation. In the
+longest Y02-1 interval, about 1424 ms precedes the next recorded repaint; its
+native render/fence/atomic path is only a few milliseconds. Across that trace,
+native render max is 6.36 ms, fence wait max 0.172 ms and atomic max 22.68 ms.
+The corresponding Y02 maxima are 6.31, 0.262 and 17.12 ms. The trace timestamp
+`client_ns` is taken in Weston's client-commit callback, **not inside Chromium**;
+the unaccounted gap cannot alone distinguish late client submission, delayed
+compositor event dispatch or intentional game/tutorial inactivity. No blind
+fence, barrier or DRM timing change is justified by that gap.
+
+An additional bounded read-only probe selects the game's **unique default-world
+execution context** within the page's Renderer. Looking only for separate OOPIF
+targets missed this context; no site isolation setting is changed to find it.
+The observed PlayCanvas engine counter initially reports 2-8 fps during load,
+then 20-26 fps, reaching **31 fps at about 92 and 98 seconds**. Canvas dimensions
+are 936x280 and the page remains visible. This is engine-reported rendering in
+a tutorial observation, not a proved continuous active run or an FPS improvement
+caused by memory containment. No game state or website implementation is patched.
+
+Both additional clock/context cases restore the ordinary package, retain their
+original host/boot/system modules, release plane 75 and owned heap/KMD resources,
+and record no new allocation warning, GPU fault or OOM kill. Current evidence
+therefore rules out an obvious g13/CPU downgrade or idle-clock lock as the cause
+of a supposed large variant-specific throughput deficit. The independently
+proven host OOM/firmware uninstall chain remains the concrete destructive fault
+addressed by this batch's containment and reporting.
+
+## Limits And Follow-Ups
+
+- Common cold-load stalls, tutorial pacing and long-run active gameplay remain
+  separate performance work. Obtain phase-qualified windows before changing
+  JIT/compiler, cache, synchronization or rendering policy; do not equate general
+  WebGL throughput or tutorial frames with proved full-game performance.
 - Do not artificially exhaust RAM/swap to provoke a real global OOM; physical
   emergency termination is not claimed merely from host fault injection or a
   positive OOM score. This real game window does not trigger the native terminal
