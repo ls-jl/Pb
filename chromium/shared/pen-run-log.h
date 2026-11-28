@@ -162,7 +162,10 @@ class Journal {
       if(fd>=0)close(fd);
       auto end=body.find('\n');if(end==std::string::npos || end>32 || body.compare(0,8,"PENLOG1 "))continue;
       auto number=body.substr(8,end-8);if(number.empty() || number.size()>18 || number.find_first_not_of("0123456789")!=std::string::npos)continue;
-      uint64_t seq=std::strtoull(number.c_str(),nullptr,10);
+      // At most 18 verified decimal digits, strictly below uint64_t's limit.
+      // Keep this header usable by both the C++11 host bridge and Chromium.
+      uint64_t seq=0;
+      for(char digit:number)seq=seq*10+static_cast<unsigned>(digit-'0');
       if(seq && seq%kSlots==i && Header(seq)==body.substr(0,end+1))rows.emplace_back(seq,static_cast<size_t>(st.st_size));
     }
     std::sort(rows.begin(),rows.end());return rows;
