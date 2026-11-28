@@ -66,6 +66,53 @@ static void edge_back_cases(void)
         pen_gesture_destroy(g);
     }
 }
+static void rejected_edge_scroll_timing(void)
+{
+    count=toggles=backs=0;
+    struct pen_gesture *g=pen_gesture_create(receive,toggle,NULL);assert(g);
+    pen_gesture_set_back_handler(g,back);pen_gesture_back_policy(g,280,true);
+    feed(g,PEN_TOUCH_DOWN,1,4,80,1000000,true);frame(g,1000000,true);
+    feed(g,PEN_TOUCH_MOVE,1,6,85,1015000,true);frame(g,1015000,true);
+    assert(!count);
+    feed(g,PEN_TOUCH_MOVE,1,7,120,1035000,true);frame(g,1035000,true);
+    feed(g,PEN_TOUCH_UP,1,7,180,1050000,true);frame(g,1050000,true);
+    assert(number(PEN_TOUCH_DOWN)==1 && number(PEN_TOUCH_UP)==1 && !number(PEN_TOUCH_CANCEL));
+    assert(events[0].kind==PEN_TOUCH_DOWN && events[0].time==1000000);
+    bool early_move=false,later_move=false;
+    for(unsigned i=0;i<count;++i){
+        if(i)assert(events[i].time>=events[i-1].time);
+        if(events[i].kind==PEN_TOUCH_MOVE && events[i].time==1015000)early_move=true;
+        if(events[i].kind==PEN_TOUCH_MOVE && events[i].time==1035000)later_move=true;
+        if(events[i].kind==PEN_TOUCH_UP)assert(events[i].time==1050000);
+    }
+    assert(early_move && later_move && !backs && !toggles);
+    pen_gesture_destroy(g);
+}
+static void shifted_edge_scroll_timing(void)
+{
+    count=toggles=backs=0;
+    struct pen_gesture *g=pen_gesture_create(receive,toggle,NULL);assert(g);
+    pen_gesture_set_back_handler(g,back);pen_gesture_back_policy(g,280,true);
+    const enum pen_touch_event kinds[]={PEN_TOUCH_DOWN,PEN_TOUCH_MOVE,PEN_TOUCH_MOVE,PEN_TOUCH_UP};
+    const int64_t times[]={1000000,1015000,1035000,1050000};
+    const double ys[]={80,85,120,180};
+    for(unsigned i=0;i<4;++i){
+        struct timespec physical={times[i]/1000000,times[i]%1000000*1000};
+        int64_t shifted=times[i]+500000;
+        struct timespec delivered={shifted/1000000,shifted%1000000*1000};
+        pen_gesture_feed_at(g,kinds[i],1,4,ys[i],&physical,&delivered,true);
+        pen_gesture_feed_at(g,PEN_TOUCH_FRAME,0,0,0,&physical,&delivered,true);
+    }
+    assert(events[0].kind==PEN_TOUCH_DOWN && events[0].time==1500000);
+    assert(number(PEN_TOUCH_DOWN)==1 && number(PEN_TOUCH_UP)==1 && !number(PEN_TOUCH_CANCEL));
+    bool sampled=false;
+    for(unsigned i=0;i<count;++i){
+        if(i)assert(events[i].time>=events[i-1].time);
+        if(events[i].kind==PEN_TOUCH_MOVE && events[i].time==1515000)sampled=true;
+        if(events[i].kind==PEN_TOUCH_UP)assert(events[i].time==1550000);
+    }
+    assert(sampled && !backs && !toggles);pen_gesture_destroy(g);
+}
 int main(void) {
     struct pen_gesture *g=pen_gesture_create(receive,toggle,NULL);assert(g);
     pair(g,1,2,1000000);pair(g,3,4,1400000);pair(g,5,6,1800000);
@@ -101,5 +148,7 @@ int main(void) {
     assert(number(PEN_TOUCH_DOWN)==2);
     pen_gesture_destroy(g);
     edge_back_cases();
+    rejected_edge_scroll_timing();
+    shifted_edge_scroll_timing();
     puts("Production gesture bridge: toolbar, timed replay, edge Back, cancellation and pass-through passed");
 }

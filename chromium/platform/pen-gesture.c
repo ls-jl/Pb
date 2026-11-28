@@ -25,6 +25,7 @@ struct pen_gesture {
     double back_x, back_y, back_dy;
     int64_t back_start;
     BrowserTouchFrame back_frames[BACK_FRAMES];
+    int64_t back_delivery[BACK_FRAMES];
     size_t back_count;
     void *data;
     int wire[BROWSER_TOUCH_MAX_CONTACTS], next_wire;
@@ -139,10 +140,12 @@ static void back_passthrough(struct pen_gesture *g,int64_t now,bool enabled)
     g->back_phase=BACK_PASS;
     size_t count=g->back_count;
     g->back_count=0;
-    // Replay only the undecided prefix. Keep physical timestamps for the
-    // two-finger recognizer, but do not delay a rejected scroll a second time.
-    for(size_t i=0;i<count && g->back_phase==BACK_PASS;++i)
-        toolbar_frame(g,&g->back_frames[i],now,enabled);
+    // Do not collapse a rejected edge scroll's velocity samples onto rejection
+    // time. Preserve the already admitted timeline without another replay wait.
+    for(size_t i=0;i<count && g->back_phase==BACK_PASS;++i) {
+        if(g->back_delivery[i]>now){struct timespec time=timestamp(now);pen_gesture_cancel(g,&time);return;}
+        toolbar_frame(g,&g->back_frames[i],g->back_delivery[i],enabled);
+    }
 }
 static void touch_frame(struct pen_gesture *g,const BrowserTouchFrame *frame,int64_t now,bool enabled)
 {
@@ -183,6 +186,7 @@ static void touch_frame(struct pen_gesture *g,const BrowserTouchFrame *frame,int
             } else if(far) {
                 g->back_count=0;g->back_phase=BACK_CLAIMED;
             } else {
+                g->back_delivery[g->back_count]=now;
                 g->back_frames[g->back_count++]=*frame;
                 return;
             }
