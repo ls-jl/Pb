@@ -14,7 +14,7 @@ constexpr SkColor SK_ColorTRANSPARENT = 0;
 constexpr SkColor SkColorSetRGB(unsigned r,unsigned g,unsigned b) {
   return 0xff000000u | r<<16 | g<<8 | b;
 }
-namespace gfx {struct RoundedCornersF {explicit RoundedCornersF(float){}};}
+namespace gfx {using Rect=pen::UiRect;struct RoundedCornersF {explicit RoundedCornersF(float){}};}
 struct Layer {
   bool opaque=true;
   void SetFillsBoundsOpaquely(bool v){opaque=v;}
@@ -30,6 +30,7 @@ struct View {
   void SetBoundsRect(pen::UiRect r){bounds=r;}
   pen::UiRect GetLocalBounds()const{return {0,0,width(),height()};}
   Layer* layer(){return nullptr;}
+  void SchedulePaintInRect(pen::UiRect){}
   void SetCanProcessEventsWithinSubtree(bool){}
 };
 struct ProgressBar:View {
@@ -67,6 +68,7 @@ struct ChromeLayout:views::LayoutManager {
   Panel panel=Panel::kNone;Panel* panel_=&panel;
   CapsuleState capsule;CapsuleState* capsule_=&capsule;
   bool dark=false,forward=false;bool* dark_=&dark;bool* can_forward_=&forward;
+  UiRect last_capsule_{};
   PRODUCTION_LAYOUT
 };
 PRODUCTION_STYLE

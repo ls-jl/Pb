@@ -33,6 +33,7 @@ class CapsuleBackground final : public views::Background {
  public:
   explicit CapsuleBackground(bool dark) : dark_(dark) {}
   void Paint(gfx::Canvas* canvas, views::View* view) const override {
+    canvas->DrawColor(SK_ColorTRANSPARENT,SkBlendMode::kSrc);
     cc::PaintFlags flags; flags.setAntiAlias(true);
     const auto bounds = gfx::RectF(view->GetLocalBounds());
     flags.setColor(dark_ ? SkColorSetARGB(184,52,56,62) : SkColorSetARGB(168,255,255,255));
@@ -54,6 +55,11 @@ void StyleCapsuleSurface(views::View* view, bool dark, bool glass) {
   view->SetBackground(glass ? std::make_unique<CapsuleBackground>(dark) : nullptr);
 }
 CapsuleAddressField::CapsuleAddressField(base::RepeatingClosure expand) : expand_(std::move(expand)) {
+  // This field paints only text; an opaque compositor layer otherwise exposes
+  // its default black backing before the first content repaint.
+  SetPaintToLayer();
+  layer()->SetFillsBoundsOpaquely(false);
+  SetBackgroundColor(SK_ColorTRANSPARENT);
   SetFontList(gfx::FontList("sans-serif, 14px"));
 }
 CapsuleAddressField::~CapsuleAddressField() = default;
@@ -98,6 +104,7 @@ void CapsuleAddressField::OnFocus() {
   views::Textfield::OnFocus();
 }
 void CapsuleAddressField::OnPaint(gfx::Canvas* canvas) {
+  canvas->DrawColor(SK_ColorTRANSPARENT,SkBlendMode::kSrc);
   if (HasFocus()) { views::Textfield::OnPaint(canvas); return; }
   MeasureAddress();
   const auto color = warning_ ? (dark_ ? SkColorSetRGB(255,180,170) : SkColorSetRGB(159,31,25)) :

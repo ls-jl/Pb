@@ -98,6 +98,14 @@ class ChromeLayout final : public views::LayoutManager {
         metrics.domain,metrics.body,metrics.scheme,*can_forward_,visible);
     auto geometry = Geometry(host->width(),host->height(),visible);
     geometry.toolbar_height = capsule.panel_top;
+    const bool moved = last_capsule_.x!=capsule.capsule.x || last_capsule_.y!=capsule.capsule.y ||
+        last_capsule_.width!=capsule.capsule.width || last_capsule_.height!=capsule.capsule.height;
+    if(moved){
+      const int bottom=std::max(last_capsule_.y+last_capsule_.height,
+          capsule.capsule.y+capsule.capsule.height)+4;
+      host->SchedulePaintInRect(gfx::Rect(0,0,host->width(),std::min(host->height(),bottom)));
+      last_capsule_=capsule.capsule;
+    }
     toolbar_->SetBoundsRect(Rect(capsule.capsule));
     if (toolbar_->layer()) toolbar_->layer()->SetRoundedCornerRadius(gfx::RoundedCornersF(capsule.capsule.height/2.f));
     address_->SetBoundsRect(Rect(capsule.address));
@@ -157,6 +165,7 @@ class ChromeLayout final : public views::LayoutManager {
   raw_ptr<const Panel> panel_;
   raw_ptr<const CapsuleState> capsule_;
   raw_ptr<const bool> can_forward_, dark_;
+  UiRect last_capsule_{};
 };
 ChromeLayout::ChromeLayout(views::View* toolbar, CapsuleAddressField* address, PermissionStatusButton* permission,
     const std::array<raw_ptr<views::View>, 5>& buttons, views::WebView* web,
@@ -252,7 +261,7 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
   StyleChromeTextfield(address_, dark_);
   address_->SetBackgroundColor(SK_ColorTRANSPARENT);
   address_->SetBorder(views::CreateEmptyBorder(0));
-  address_->SetPaintToLayer();
+  address_->layer()->SetFillsBoundsOpaquely(false);
   address_->layer()->SetRoundedCornerRadius(gfx::RoundedCornersF(8));
   address_->layer()->SetMasksToBounds(true);
   permission_button_ = root->AddChildView(std::make_unique<PermissionStatusButton>(

@@ -279,6 +279,7 @@ void Window::ApplyTheme() {
   StyleCapsuleSurface(toolbar_,dark_);
   StyleChromeTextfield(address_,dark_);
   address_->SetBackgroundColor(SK_ColorTRANSPARENT);
+  address_->layer()->SetFillsBoundsOpaquely(false);
   address_->SetBorder(views::CreateEmptyBorder(0));
   tabs_scroll_->SetBackgroundColor(Background(dark_));
   tabs_scroll_->SetBorder(views::CreateRoundedRectBorder(1,10,ChromeOutlineColor(dark_)));
@@ -1305,7 +1306,7 @@ void Window::OnInputEvent(const content::RenderWidgetHost&,
   if(event.GetType()==blink::WebInputEvent::Type::kMouseWheel && !closing_ && !exiting_ &&
       CanToggleToolbar() && !pending_restart_ && !panel_closing_ && panel_==Panel::kNone && toolbar_->GetVisible() &&
       !address_->HasFocus() && (!keyboard_ || !keyboard_->IsLocalOpen()) &&
-      PreferenceEnabled(state_.global,"toolbar_auto_hide") && capsule_.expanded()) {
+      PreferenceEnabled(state_.global,"toolbar_auto_hide") && capsule_.expanded() && !page_at_top_) {
     const auto& wheel=static_cast<const blink::WebMouseWheelEvent&>(event);
     if(std::isfinite(wheel.delta_y) && wheel.delta_y!=0) {
       if(!capsule_.dragging()) {capsule_animation_.Stop();capsule_.Begin();}
@@ -1336,7 +1337,7 @@ void Window::OnGestureEvent(ui::GestureEvent* event) {
     if(page_at_top_ && !capsule_.expanded()) {
       capsule_top_pull_=std::max(0.,capsule_top_pull_+event->details().scroll_y());
       if(capsule_top_pull_>=48) {capsule_web_gesture_=false;AnimateCapsule(true);}
-    } else if(capsule_.Move(event->details().scroll_y())) RefreshCapsule();
+    } else if(!page_at_top_ && capsule_.Move(event->details().scroll_y())) RefreshCapsule();
   }
   if(event->type()==ui::EventType::kGestureScrollEnd || event->type()==ui::EventType::kScrollFlingStart) {
     capsule_web_gesture_=false;QueueCapsuleSettle();

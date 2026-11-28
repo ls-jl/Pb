@@ -45,6 +45,14 @@ int main() {
         assert(g.optional>=0 && g.optional<=1);
       }
       assert(pen::CapsuleBounds(size[0],size[1],0,90,140,45,forward,false).panel_top==0);
+      for(int domain:{0,90,240,1000,1000000})for(int tick=0;tick<=1000;++tick){
+        const auto g=pen::CapsuleBounds(size[0],size[1],tick/1000.,domain,domain+80,45,forward,true);
+        assert(g.capsule.x>=0 && g.capsule.x+g.capsule.width<=size[0]);
+        assert(g.back.x>=0 && g.back.x+g.back.width<=g.capsule.x);
+        if(forward)assert(g.forward.x>=g.back.x+g.back.width && g.forward.x+g.forward.width<=g.capsule.x);
+        assert(g.tabs.x>=g.capsule.x+g.capsule.width && g.tabs.x+g.tabs.width<=size[0]);
+        assert(g.address.x>=g.capsule.x && g.address.x+g.address.width<=g.capsule.x+g.capsule.width);
+      }
     }
   }
 }

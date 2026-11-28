@@ -62,10 +62,12 @@ inline CapsuleGeometry CapsuleBounds(int width, int height, double progress,
   CapsuleGeometry g{};
   if (!visible || width < 32 || height < 28) return g;
   const double p = std::clamp(progress, 0., 1.);
-  const int compact = std::min(width - 16, std::max(32, domain_width + 22));
   const int count = forward ? 3 : 2;
-  const double step = std::min(48., std::max(0., (width - 16. - compact - 80.) / count));
-  const int large = std::max(compact, std::min(540, width - 16 - static_cast<int>(step * count)));
+  // Reserve navigation slots before sizing the address. A long/changed host
+  // must not move its layer into the independently layered navigation controls.
+  const double step = std::min(48., std::max(0., (width - 16. - std::min(150,width-16)) / count));
+  const int large = std::max(1,std::min(540,width-16-static_cast<int>(std::ceil(step*count))));
+  const int compact = std::min(large,std::max(32,std::min(width-16,domain_width)+22));
   const int w = std::lround(large + (compact - large) * p), h = std::lround(40 - 14 * p);
   const int top = std::max(8, std::min(width, height) / 25);
   const int y = std::max(0, static_cast<int>(std::lround(top - 4 * p)));
@@ -75,9 +77,10 @@ inline CapsuleGeometry CapsuleBounds(int width, int height, double progress,
   // Responsive constraints hide the complete scheme, not a stationary fragment.
   const int scheme = large >= body_width + scheme_width + 111 ? scheme_width : 0;
   g.scheme_allowed = scheme > 0;
-  const int budget = std::min(body_width, std::max(domain_width, large - scheme - 109));
-  g.optional = std::clamp((w - budget - 31.) / (scheme + 80.), 0., 1.);
-  const int tool = std::lround(36 * g.optional), space = std::lround(40 * g.optional);
+  const double tool_space = std::clamp((large-std::min(domain_width,90)-12.)/2.,24.,40.);
+  const int budget = std::min(body_width,std::max(1,large-scheme-static_cast<int>(2*tool_space)-31));
+  g.optional = std::min(1-p,std::clamp((w-budget-31.)/(scheme+2*tool_space),0.,1.));
+  const int tool = std::lround((tool_space-4) * g.optional), space = std::lround(tool_space * g.optional);
   g.menu = {x + 2, y + (h - tool) / 2, tool, tool};
   g.reload = {x + w - tool - 2, y + (h - tool) / 2, tool, tool};
   g.address = {x + space, y + 1, std::max(1, w - space * 2), h - 2};

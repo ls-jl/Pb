@@ -200,5 +200,18 @@ int main(){
         !window.capsule_metadata_widget_,"primary metadata ownership outlived its widget");
     late();require(window.animations==0,"destroyed primary revived old animation");++cases;
   }
+  {
+    pen::Window window;window.dialog.visible=window.prompt.visible=false;
+    window.surface.visible=true;window.capsule_.SetExpanded(true);window.capsule_.SetProgress(0);
+    window.page_at_top_=true;
+    ui::GestureEvent begin{ui::EventType::kGestureScrollBegin,0};window.OnGestureEvent(&begin);
+    for(double delta:{-96.,96.,-200.}){
+      ui::GestureEvent move{ui::EventType::kGestureScrollUpdate,delta};window.OnGestureEvent(&move);
+      require(window.capsule_.progress()==0,"top-edge overscroll collapsed expanded capsule");
+    }
+    window.page_at_top_=false;
+    ui::GestureEvent move{ui::EventType::kGestureScrollUpdate,-48};window.OnGestureEvent(&move);
+    require(window.capsule_.progress()==.5,"leaving page top did not restore normal shrink");++cases;
+  }
   std::cout<<"Actual toolbar lifecycle: "<<cases<<" timer/late callback/gesture/restart/control cases passed\n";
 }
