@@ -1,0 +1,302 @@
+diff --git a/gpu/command_buffer/client/implementation_base.cc b/gpu/command_buffer/client/implementation_base.cc
+index 764e31c..f4c007d 100644
+--- a/gpu/command_buffer/client/implementation_base.cc
++++ b/gpu/command_buffer/client/implementation_base.cc
+@@ -38,8 +38,8 @@ ImplementationBase::~ImplementationBase() {
+   gpu_control_->SetGpuControlClient(nullptr);
+ }
+ 
+-void ImplementationBase::FreeUnusedSharedMemory() {
+-  mapped_memory_->FreeUnused();
++void ImplementationBase::FreeUnusedSharedMemory(bool require_completed_tokens) {
++  mapped_memory_->FreeUnused(require_completed_tokens);
+ }
+ 
+ void ImplementationBase::FreeEverything() {
+diff --git a/gpu/command_buffer/client/implementation_base.h b/gpu/command_buffer/client/implementation_base.h
+index d28ae61..a39cb12 100644
+--- a/gpu/command_buffer/client/implementation_base.h
++++ b/gpu/command_buffer/client/implementation_base.h
+@@ -67,7 +67,7 @@ class GLES2_IMPL_EXPORT ImplementationBase
+ 
+   ~ImplementationBase() override;
+ 
+-  void FreeUnusedSharedMemory();
++  void FreeUnusedSharedMemory(bool require_completed_tokens = false);
+   void FreeEverything();
+ 
+   // TODO(danakj): Move to ContextSupport once ContextProvider doesn't need to
+diff --git a/gpu/command_buffer/client/mapped_memory.cc b/gpu/command_buffer/client/mapped_memory.cc
+index c23b910..b17ea82 100644
+--- a/gpu/command_buffer/client/mapped_memory.cc
++++ b/gpu/command_buffer/client/mapped_memory.cc
+@@ -150,13 +150,14 @@ void MappedMemoryManager::FreePendingToken(void* pointer, int32_t token) {
+   NOTREACHED();
+ }
+ 
+-void MappedMemoryManager::FreeUnused() {
++void MappedMemoryManager::FreeUnused(bool require_completed_tokens) {
+   CommandBuffer* cmd_buf = helper_->command_buffer();
+   MemoryChunkVector::iterator iter = chunks_.begin();
+   while (iter != chunks_.end()) {
+     MemoryChunk* chunk = (*iter).get();
+     chunk->FreeUnused();
+-    if (chunk->bytes_in_use() == 0u) {
++    if (chunk->bytes_in_use() == 0u &&
++        (!require_completed_tokens || !chunk->InUseOrFreePending())) {
+       if (chunk->InUseOrFreePending())
+         helper_->OrderingBarrier();
+       cmd_buf->DestroyTransferBuffer(chunk->shm_id());
+diff --git a/gpu/command_buffer/client/mapped_memory.h b/gpu/command_buffer/client/mapped_memory.h
+index d0db40a..854d85f 100644
+--- a/gpu/command_buffer/client/mapped_memory.h
++++ b/gpu/command_buffer/client/mapped_memory.h
+@@ -220,7 +220,9 @@ class GPU_COMMAND_BUFFER_CLIENT_EXPORT MappedMemoryManager {
+   void FreePendingToken(void* pointer, int32_t token);
+ 
+   // Free Any Shared memory that is not in use.
+-  void FreeUnused();
++  // Pressure-only callers can retain chunks pending a GPU token instead of
++  // retiring them through the normal ordered command-buffer destruction path.
++  void FreeUnused(bool require_completed_tokens = false);
+ 
+   // Dump memory usage - called from GLES2Implementation.
+   bool OnMemoryDump(const base::trace_event::MemoryDumpArgs& args,
+diff --git a/gpu/command_buffer/client/transfer_buffer.cc b/gpu/command_buffer/client/transfer_buffer.cc
+index f520943..d162c9b 100644
+--- a/gpu/command_buffer/client/transfer_buffer.cc
++++ b/gpu/command_buffer/client/transfer_buffer.cc
+@@ -85,6 +85,20 @@ bool TransferBuffer::HaveBuffer() const {
+   return buffer_id_ != -1;
+ }
+ 
++bool TransferBuffer::FreeIfUnused() {
++  if (outstanding_result_pointer_)
++    return false;
++  // Retire old rings whose tokens have already passed, without waiting.
++  GetPreviousRingBufferUsedBytes();
++  if (!HaveBuffer() || ring_buffer_->NumUsedBlocks() ||
++      ring_buffer_->GetUsedSize()) {
++    return false;
++  }
++  Free();
++  GetPreviousRingBufferUsedBytes();
++  return true;
++}
++
+ RingBuffer::Offset TransferBuffer::GetOffset(void* pointer) const {
+   return ring_buffer_->GetOffset(pointer);
+ }
+@@ -257,17 +271,15 @@ void* TransferBuffer::AcquireResultBuffer() {
+   // ensure this invariant.
+   DCHECK(!outstanding_result_pointer_);
+   ReallocateRingBuffer(result_size_);
+-#if DCHECK_IS_ON()
++  // Pressure callbacks can run in release builds too. The borrowed pointer
++  // must prevent opportunistic retirement independently of DCHECKs.
+   outstanding_result_pointer_ = true;
+-#endif
+   return result_buffer_;
+ }
+ 
+ void TransferBuffer::ReleaseResultBuffer() {
+   DCHECK(outstanding_result_pointer_);
+-#if DCHECK_IS_ON()
+   outstanding_result_pointer_ = false;
+-#endif
+ }
+ 
+ int TransferBuffer::GetResultOffset() {
+diff --git a/gpu/command_buffer/client/transfer_buffer.h b/gpu/command_buffer/client/transfer_buffer.h
+index 0d278ee..36b3819 100644
+--- a/gpu/command_buffer/client/transfer_buffer.h
++++ b/gpu/command_buffer/client/transfer_buffer.h
+@@ -114,6 +114,10 @@ class GPU_COMMAND_BUFFER_CLIENT_EXPORT TransferBuffer
+   void ShrinkLastBlock(unsigned int new_size) override;
+   unsigned int GetMaxSize() const override;
+ 
++  // Never waits for a GPU token or invalidates an outstanding CPU pointer.
++  // A pending/used ring remains intact, even when under memory pressure.
++  bool FreeIfUnused();
++
+   // These are for testing.
+   unsigned int GetCurrentMaxAllocationWithoutRealloc() const;
+ 
+diff --git a/gpu/command_buffer/client/transfer_buffer_unittest.cc b/gpu/command_buffer/client/transfer_buffer_unittest.cc
+index 178b29e..ea03206 100644
+--- a/gpu/command_buffer/client/transfer_buffer_unittest.cc
++++ b/gpu/command_buffer/client/transfer_buffer_unittest.cc
+@@ -106,6 +106,61 @@ TEST_F(TransferBufferTest, Basic) {
+   EXPECT_NE(base::UnguessableToken(), transfer_buffer_->shared_memory_guid());
+ }
+ 
++TEST_F(TransferBufferTest, FreeIfUnusedBeforeInitialize) {
++  EXPECT_FALSE(transfer_buffer_->FreeIfUnused());
++  EXPECT_FALSE(transfer_buffer_->HaveBuffer());
++}
++
++TEST_F(TransferBufferTest, FreeIfUnusedReallocatesOnDemand) {
++  Initialize();
++  EXPECT_CALL(*command_buffer(), DestroyTransferBuffer(transfer_buffer_id_))
++      .Times(1)
++      .RetiresOnSaturation();
++  EXPECT_CALL(*command_buffer(), OrderingBarrier(_)).Times(AtMost(1));
++  EXPECT_TRUE(transfer_buffer_->FreeIfUnused());
++  EXPECT_FALSE(transfer_buffer_->HaveBuffer());
++  EXPECT_FALSE(transfer_buffer_->FreeIfUnused());
++  auto data = transfer_buffer_->AllocUpTo(16);
++  ASSERT_EQ(data.size(), 16u);
++  EXPECT_TRUE(transfer_buffer_->HaveBuffer());
++  transfer_buffer_->DiscardBlock(data.data());
++}
++
++TEST_F(TransferBufferTest, FreeIfUnusedRetainsResultPointer) {
++  Initialize();
++  ASSERT_NE(transfer_buffer_->AcquireResultBuffer(), nullptr);
++  EXPECT_FALSE(transfer_buffer_->FreeIfUnused());
++  EXPECT_TRUE(transfer_buffer_->HaveBuffer());
++  transfer_buffer_->ReleaseResultBuffer();
++  EXPECT_CALL(*command_buffer(), DestroyTransferBuffer(transfer_buffer_id_))
++      .Times(1)
++      .RetiresOnSaturation();
++  EXPECT_CALL(*command_buffer(), OrderingBarrier(_)).Times(AtMost(1));
++  EXPECT_TRUE(transfer_buffer_->FreeIfUnused());
++}
++
++TEST_F(TransferBufferTest, FreeIfUnusedNeverWaitsForLiveOrPendingAllocation) {
++  Initialize();
++  command_buffer()->SetToken(0);
++  auto data = transfer_buffer_->AllocUpTo(16);
++  ASSERT_EQ(data.size(), 16u);
++  EXPECT_FALSE(transfer_buffer_->FreeIfUnused());
++  const auto token = helper_->InsertToken();
++  transfer_buffer_->FreePendingToken(data.data(), token);
++  ASSERT_FALSE(helper_->HasTokenPassed(token));
++  EXPECT_FALSE(transfer_buffer_->FreeIfUnused());
++  EXPECT_TRUE(transfer_buffer_->HaveBuffer());
++  EXPECT_FALSE(helper_->HasTokenPassed(token));
++  // Only the fake GPU advancing its token makes the buffer reclaimable.
++  command_buffer()->SetToken(token);
++  EXPECT_CALL(*command_buffer(), DestroyTransferBuffer(transfer_buffer_id_))
++      .Times(1)
++      .RetiresOnSaturation();
++  EXPECT_CALL(*command_buffer(), OrderingBarrier(_)).Times(AtMost(1));
++  EXPECT_TRUE(transfer_buffer_->FreeIfUnused());
++  EXPECT_FALSE(transfer_buffer_->HaveBuffer());
++}
++
+ TEST_F(TransferBufferTest, Free) {
+   Initialize();
+   EXPECT_TRUE(transfer_buffer_->HaveBuffer());
+diff --git a/services/viz/public/cpp/gpu/context_provider_command_buffer.cc b/services/viz/public/cpp/gpu/context_provider_command_buffer.cc
+index fc49720..6ef84b8 100644
+--- a/services/viz/public/cpp/gpu/context_provider_command_buffer.cc
++++ b/services/viz/public/cpp/gpu/context_provider_command_buffer.cc
+@@ -14,9 +14,12 @@
+ #include <vector>
+ 
+ #include "base/command_line.h"
++#include "base/feature_list.h"
+ #include "base/functional/bind.h"
+ #include "base/functional/callback.h"
+ #include "base/functional/callback_helpers.h"
++#include "base/memory_coordinator/async_memory_consumer_registration.h"
++#include "base/memory_coordinator/memory_consumer.h"
+ #include "base/no_destructor.h"
+ #include "base/observer_list.h"
+ #include "base/strings/stringprintf.h"
+@@ -52,6 +55,30 @@ class SkDiscardableMemory;
+ 
+ namespace viz {
+ 
++namespace {
++BASE_FEATURE(kPenUnusedUploadMemory, base::FEATURE_DISABLED_BY_DEFAULT);
++}  // namespace
++
++class ContextProviderCommandBuffer::UploadMemoryReclaimer final
++    : public base::MemoryConsumer {
++ public:
++  explicit UploadMemoryReclaimer(ContextProviderCommandBuffer* owner)
++      : owner_(owner),
++        registration_(
++            "PenUnusedUploadMemory", std::nullopt, this,
++            base::AsyncMemoryConsumerRegistration::CheckUnregister::kEnabled,
++            base::AsyncMemoryConsumerRegistration::CheckRegistryExists::
++                kDisabled) {}
++
++  void OnUpdateMemoryLimit() override {}
++  void OnReleaseMemory() override { owner_->ReleaseUnusedUploadMemory(); }
++
++ private:
++  const raw_ptr<ContextProviderCommandBuffer> owner_;
++  // Destroy first, cancelling queued releases before the owner is torn down.
++  base::AsyncMemoryConsumerRegistration registration_;
++};
++
+ ContextProviderCommandBuffer::ContextProviderCommandBuffer(
+     base::PassKey<ContextProviderCommandBuffer> pass_key,
+     scoped_refptr<gpu::GpuChannelHost> channel,
+@@ -188,6 +215,8 @@ ContextProviderCommandBuffer::CreateForRaster(
+ ContextProviderCommandBuffer::~ContextProviderCommandBuffer() {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(context_sequence_checker_);
+ 
++  upload_memory_reclaimer_.reset();
++
+   if (bind_tried_ && bind_result_ == gpu::ContextResult::kSuccess) {
+     // Stop the IO thread from calling back into us.
+     command_buffer_->ShutdownClientMessageFilter();
+@@ -445,9 +474,33 @@ gpu::ContextResult ContextProviderCommandBuffer::BindToCurrentSequence() {
+       ->RegisterDumpProviderWithSequencedTaskRunner(
+           this, "ContextProviderCommandBuffer", default_task_runner_,
+           base::trace_event::MemoryDumpProvider::Options());
++  if (gles2_impl_ && base::FeatureList::IsEnabled(kPenUnusedUploadMemory)) {
++    upload_memory_reclaimer_ = std::make_unique<UploadMemoryReclaimer>(this);
++  }
+   return bind_result_;
+ }
+ 
++void ContextProviderCommandBuffer::ReleaseUnusedUploadMemory() {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(context_sequence_checker_);
++  const auto release = [this] {
++    if (!gles2_impl_ || !impl_ || !transfer_buffer_ || !command_buffer_ ||
++        command_buffer_->GetLastState().error != gpu::error::kNoError) {
++      return;
++    }
++    impl_->FreeUnusedSharedMemory(/*require_completed_tokens=*/true);
++    transfer_buffer_->FreeIfUnused();
++  };
++  // A shared raster context can be busy on another sequence. Never wait on
++  // that thread, and never access its buffers without acquiring its lock.
++  if (support_locking_) {
++    base::AutoTryLock hold(context_lock_);
++    if (hold.is_acquired())
++      release();
++  } else {
++    release();
++  }
++}
++
+ gpu::gles2::GLES2Interface* ContextProviderCommandBuffer::ContextGL() {
+   DCHECK(bind_tried_);
+   DCHECK_EQ(bind_result_, gpu::ContextResult::kSuccess);
+diff --git a/services/viz/public/cpp/gpu/context_provider_command_buffer.h b/services/viz/public/cpp/gpu/context_provider_command_buffer.h
+index f79e4de..610ee7d 100644
+--- a/services/viz/public/cpp/gpu/context_provider_command_buffer.h
++++ b/services/viz/public/cpp/gpu/context_provider_command_buffer.h
+@@ -158,6 +158,8 @@ class ContextProviderCommandBuffer
+ 
+  private:
+   void OnLostContext();
++  void ReleaseUnusedUploadMemory();
++  class UploadMemoryReclaimer;
+ 
+   void CheckValidSequenceOrLockAcquired() const {
+     if (support_locking_) {
+@@ -228,6 +230,7 @@ class ContextProviderCommandBuffer
+   //////////////////////////////////////////////////////////////////////////////
+ 
+   std::unique_ptr<ContextCacheController> cache_controller_;
++  std::unique_ptr<UploadMemoryReclaimer> upload_memory_reclaimer_;
+ 
+   base::ObserverList<ContextLostObserver>::Unchecked observers_;
+ 

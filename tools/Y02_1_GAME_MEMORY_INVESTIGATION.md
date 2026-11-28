@@ -355,6 +355,11 @@ frames or foreign allocations. Reclamation must execute through the live owning
 context, its lock/sequence and existing token-based release rules. No such new
 policy is silently enabled by this investigation.
 
+The subsequent disabled source candidate, its real production-logic regressions
+and the remaining engine/runtime A/B gates are tracked separately in
+[GPU upload reclamation status](GPU_UPLOAD_RECLAMATION_STATUS.md). Passing those
+host regressions does not change the installed three-device acceptance above.
+
 The same actor on ordinary Y02 reaches the game iframe, but MemAvailable is
 89,568 KiB at the loading snapshot, so it skips the expensive second dump under
 the same 96 MiB diagnostic floor. SwapFree is still 717,820 KiB. This is neither
