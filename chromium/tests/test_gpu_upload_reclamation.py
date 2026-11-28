@@ -61,6 +61,13 @@ def main():
     originals += ['gpu/command_buffer/common/' + name for name in (
         'buffer.cc', 'buffer.h', 'cmd_buffer_common.cc', 'cmd_buffer_common.h')]
     originals += [provider + '.cc', provider + '.h']
+    policy = 'content/common/memory_coordinator/'
+    policy_units = [policy + name + '.cc' for name in (
+        'memory_pressure_listener_policy', 'memory_pressure_listener_policy_unittest',
+        'memory_coordinator_policy', 'memory_coordinator_policy_manager',
+        'memory_coordinator_policy_state')]
+    originals += [*policy_units, 'gpu/config/pen_unused_upload_memory.h',
+                  'gpu/config/gpu_finch_features.cc']
     cache = Path(os.environ.get('CHROMIUM_TEST_CACHE', str(Path.home() / '.cache/chromium-ydp-tests')))
     cache.mkdir(mode=0o700, parents=True, exist_ok=True)
     assert not cache.resolve().is_relative_to(project)
@@ -90,7 +97,8 @@ def main():
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
         text = (work / (provider + '.cc')).read_text()
-        assert 'BASE_FEATURE(kPenUnusedUploadMemory, base::FEATURE_DISABLED_BY_DEFAULT);' in text
+        feature_definition = 'BASE_FEATURE(kPenUnusedUploadMemory, base::FEATURE_DISABLED_BY_DEFAULT);'
+        assert feature_definition in (work / 'gpu/config/gpu_finch_features.cc').read_text()
         assert text.index('upload_memory_reclaimer_.reset();') < text.index('command_buffer_->ShutdownClientMessageFilter();')
         fixture = project / 'chromium/tests/gpu_upload_reclaimer_fixture.cc'
         generated = fixture.read_text()
@@ -107,6 +115,25 @@ def main():
         runtime_fixture = work / 'reclaimer-runtime.cc'
         runtime_fixture.write_text(generated)
         fingerprints[fixture] = hashlib.sha256(fixture.read_bytes()).hexdigest()
+        feature_unit = work / 'upload-feature.cc'
+        feature_unit.write_text('#include "gpu/config/pen_unused_upload_memory.h"\n'
+                                'namespace features {\n' + feature_definition + '\n}\n')
+        policy_test = work / (policy + 'memory_pressure_listener_policy_unittest.cc')
+        policy_host = work / 'memory_pressure_listener_policy_unittest_host.cc'
+        support = project / 'chromium/tests/gpu_upload_pressure_test_support.h'
+        adapted = policy_test.read_text()
+        for before, after in (
+            ('#include "base/test/task_environment.h"', support.read_text()),
+            ('#include "base/test/scoped_feature_list.h"', ''),
+            ('base::test::TaskEnvironment task_environment_;',
+             'base::SingleThreadTaskExecutor executor_;\n'
+             '  base::SingleThreadTaskRunner::MainThreadDefaultHandle main_{executor_.task_runner()};')):
+            assert adapted.count(before) == 1
+            adapted = adapted.replace(before, after)
+        assert adapted.count('base::test::ScopedFeatureList') == 2
+        policy_host.write_text(adapted.replace('base::test::ScopedFeatureList', 'ScopedUploadFeatureList'))
+        fingerprints.update({path: hashlib.sha256(path.read_bytes()).hexdigest()
+                             for path in (policy_test, support)})
 
         base_flags = flags(host / 'obj/base/base.ninja')
         gpu_flags = flags(output / 'obj/gpu/command_buffer/client/client_sources.ninja')
@@ -141,6 +168,8 @@ def main():
         units += [project / 'chromium/tests/gpu_upload_test_main.cc', runtime_fixture,
                   project / 'chromium/tests/gpu_upload_mapped_test.cc',
                   source / 'base/memory_coordinator/test_memory_consumer_registry.cc']
+        units += [policy_host if name.endswith('_unittest.cc') else work / name
+                  for name in policy_units] + [feature_unit]
         fingerprints.update({path: hashlib.sha256(path.read_bytes()).hexdigest() for path in units})
         archives = []
         for path in sorted(p for suffix in ('*.a', '*.rlib') for p in host.rglob(suffix)):
@@ -180,11 +209,18 @@ def main():
         run([compiler, *target_arguments, '-fcrash-diagnostics-dir=' + str(work), '-fsyntax-only',
              '-fmodule-name=' + syntax['cc_module_name'] + '_UploadCandidate', work / (provider + '.cc')],
             work / 'context-syntax.log')
+        run([compiler, *target_arguments, '-fcrash-diagnostics-dir=' + str(work), '-fsyntax-only',
+             '-fmodule-name=' + syntax['cc_module_name'] + '_UploadPressure',
+             work / (policy + 'memory_pressure_listener_policy.cc')], work / 'policy-syntax.log')
         results = []
         for sanitized in (False, True) if args.sanitizers else (False,):
             build = work / ('asan' if sanitized else 'normal')
             build.mkdir()
-            instrumentation = ['-fsanitize=address,undefined', '-fno-omit-frame-pointer'] if sanitized else []
+            # Abseil adds ABI-changing iterator-generation fields under ASan.
+            # Match the prepared non-ASan host archives' layout, while keeping
+            # address/UB instrumentation on every newly compiled unit.
+            instrumentation = ['-fsanitize=address,undefined', '-fno-omit-frame-pointer',
+                               '-DNDEBUG_SANITIZER'] if sanitized else []
             objects = []
             for index, unit in enumerate(units):
                 obj = build / (str(index) + '.o')
@@ -197,10 +233,10 @@ def main():
             run([compiler, '-fuse-ld=lld', '-nostdlib++', '-pthread', *instrumentation,
                  '-Wl,--gc-sections,--error-limit=12', *objects, '-Wl,--start-group', *libraries,
                  library, '-Wl,--end-group', *glib, '-ldl', '-lrt', '-lm', '-latomic', '-o', binary], build / 'build.log')
-            run([binary, '--gtest_filter=TransferBuffer*:UploadReclaimerTest.*:UploadMappedMemoryTest.*',
+            run([binary, '--gtest_filter=TransferBuffer*:UploadReclaimerTest.*:UploadMappedMemoryTest.*:MemoryPressureListenerPolicyTest.*',
                  '--gtest_output=json:' + str(build / 'results.json')], build / 'run.log', timeout=45)
             result = json.loads((build / 'results.json').read_bytes())
-            assert result['tests'] >= 27 and result['failures'] == 0 and result['disabled'] == 0
+            assert result['tests'] >= 33 and result['failures'] == 0 and result['disabled'] == 0
             results.append(dict(asan_ubsan=sanitized, tests=result['tests'], failures=result['failures'],
                                 disabled=result['disabled']))
             print(f'GPU upload production logic: {result["tests"]} tests passed; '
@@ -212,7 +248,9 @@ def main():
                     source_sha256={str(path): digest for path, digest in fingerprints.items()},
                     limits=['No rebuilt engine or hardware acceptance.',
                             'ASan owns malloc interposition; normal tests retain the prepared host shim.',
-                            'Pressure registration, tasks, locks and buffer ownership run real production code; GPU endpoints are fake.']), stream, indent=2)
+                            'NDEBUG_SANITIZER keeps Abseil generation layout ABI-compatible with prepared host archives; address/UB instrumentation remains enabled.',
+                            'Pressure registration, tasks, locks and buffer ownership run real production code; GPU endpoints are fake.',
+                            'Policy test bodies use real single-thread base tasks/FeatureList instead of absent host test_support archives.']), stream, indent=2)
                 stream.write('\n')
                 stream.flush()
                 os.fsync(stream.fileno())

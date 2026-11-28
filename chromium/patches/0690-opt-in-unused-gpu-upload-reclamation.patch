@@ -1,3 +1,145 @@
+diff --git a/content/common/memory_coordinator/memory_pressure_listener_policy.cc b/content/common/memory_coordinator/memory_pressure_listener_policy.cc
+index 80c3a4f..beb4416 100644
+--- a/content/common/memory_coordinator/memory_pressure_listener_policy.cc
++++ b/content/common/memory_coordinator/memory_pressure_listener_policy.cc
+@@ -7,9 +7,11 @@
+ #include <optional>
+ 
+ #include "base/functional/bind.h"
++#include "base/hash/hash.h"
+ #include "base/memory/memory_pressure_listener.h"
+ #include "content/common/memory_coordinator/memory_coordinator_policy_manager.h"
+ #include "content/public/common/child_process_id.h"
++#include "gpu/config/pen_unused_upload_memory.h"
+ 
+ namespace content {
+ 
+@@ -26,7 +28,15 @@ MemoryPressureListenerPolicy::MemoryPressureListenerPolicy(
+                     std::optional<base::MemoryConsumerTraits> traits,
+                     ProcessType process_type,
+                     ChildProcessId child_process_id) {
+-                   return child_process_id.is_null();
++                   // Linux does not forward legacy pressure to renderers.
++                   // Use the existing group bridge for this single opt-in
++                   // consumer, without broadcasting renderer GC or cache trims.
++                   return child_process_id.is_null() ||
++                          (process_type == PROCESS_TYPE_RENDERER &&
++                           consumer_id == base::PersistentHash(
++                                              "PenUnusedUploadMemory") &&
++                           base::FeatureList::IsEnabled(
++                               features::kPenUnusedUploadMemory));
+                  })) {}
+ 
+ MemoryPressureListenerPolicy::~MemoryPressureListenerPolicy() = default;
+diff --git a/content/common/memory_coordinator/memory_pressure_listener_policy_unittest.cc b/content/common/memory_coordinator/memory_pressure_listener_policy_unittest.cc
+index 2a1aad2..efd209f 100644
+--- a/content/common/memory_coordinator/memory_pressure_listener_policy_unittest.cc
++++ b/content/common/memory_coordinator/memory_pressure_listener_policy_unittest.cc
+@@ -6,15 +6,18 @@
+ 
+ #include <cstdint>
+ #include <memory>
++#include <utility>
+ #include <vector>
+ 
+ #include "base/hash/hash.h"
+ #include "base/memory/memory_pressure_listener.h"
+ #include "base/memory/memory_pressure_listener_registry.h"
++#include "base/test/scoped_feature_list.h"
+ #include "base/test/task_environment.h"
+ #include "content/common/memory_coordinator/memory_consumer_group_host.h"
+ #include "content/common/memory_coordinator/memory_coordinator_policy_manager.h"
+ #include "content/public/common/memory_consumer_update.h"
++#include "gpu/config/pen_unused_upload_memory.h"
+ #include "testing/gmock/include/gmock/gmock.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+ 
+@@ -152,4 +155,85 @@ TEST_F(MemoryPressureListenerPolicyTest, Persistence) {
+   policy_manager().RemoveMemoryConsumerGroupHost(kChildId);
+ }
+ 
++TEST_F(MemoryPressureListenerPolicyTest, UploadPressureIsOptIn) {
++  MockMemoryConsumerGroupHost host;
++  const ChildProcessId child(1);
++  const std::string name = "PenUnusedUploadMemory";
++  const auto id = base::PersistentHash(name);
++  policy_manager().AddMemoryConsumerGroupHost(child, &host);
++  policy_manager().OnConsumerGroupAdded(id, name, {}, PROCESS_TYPE_RENDERER,
++                                      child);
++  MemoryPressureListenerPolicy policy(policy_manager());
++  policy_manager().AddPolicy(&policy);
++  EXPECT_CALL(host, UpdateConsumers(_)).Times(0);
++  base::MemoryPressureListener::SimulatePressureNotification(
++      base::MEMORY_PRESSURE_LEVEL_MODERATE);
++  Mock::VerifyAndClearExpectations(&host);
++  policy_manager().RemovePolicy(&policy);
++  policy_manager().OnConsumerGroupRemoved(id, child);
++  policy_manager().RemoveMemoryConsumerGroupHost(child);
++}
++
++TEST_F(MemoryPressureListenerPolicyTest, UploadOnlyTargetsRendererUploadGroup) {
++  base::test::ScopedFeatureList enabled(features::kPenUnusedUploadMemory);
++  MockMemoryConsumerGroupHost renderer;
++  MockMemoryConsumerGroupHost gpu;
++  const ChildProcessId child(1), gpu_child(2);
++  const std::string name = "PenUnusedUploadMemory", other_name = "V8";
++  const auto id = base::PersistentHash(name);
++  const auto other_id = base::PersistentHash(other_name);
++  policy_manager().AddMemoryConsumerGroupHost(child, &renderer);
++  policy_manager().AddMemoryConsumerGroupHost(gpu_child, &gpu);
++  policy_manager().OnConsumerGroupAdded(id, name, {}, PROCESS_TYPE_RENDERER,
++                                      child);
++  policy_manager().OnConsumerGroupAdded(other_id, other_name, {},
++                                      PROCESS_TYPE_RENDERER, child);
++  policy_manager().OnConsumerGroupAdded(id, name, {}, PROCESS_TYPE_GPU,
++                                      gpu_child);
++  MemoryPressureListenerPolicy policy(policy_manager());
++  policy_manager().AddPolicy(&policy);
++  EXPECT_CALL(gpu, UpdateConsumers(_)).Times(0);
++  for (auto [level, limit] :
++       {std::pair{base::MEMORY_PRESSURE_LEVEL_MODERATE, 50},
++        std::pair{base::MEMORY_PRESSURE_LEVEL_CRITICAL, 0}}) {
++    EXPECT_CALL(renderer, UpdateConsumers(UnorderedElementsAre(
++                              MemoryConsumerUpdate{id, limit, true})));
++    base::MemoryPressureListener::SimulatePressureNotification(level);
++    Mock::VerifyAndClearExpectations(&renderer);
++  }
++  Mock::VerifyAndClearExpectations(&gpu);
++  EXPECT_CALL(renderer, UpdateConsumers(UnorderedElementsAre(
++                            MemoryConsumerUpdate{id, 100, false})));
++  policy_manager().RemovePolicy(&policy);
++  policy_manager().OnConsumerGroupRemoved(id, child);
++  policy_manager().OnConsumerGroupRemoved(other_id, child);
++  policy_manager().OnConsumerGroupRemoved(id, gpu_child);
++  policy_manager().RemoveMemoryConsumerGroupHost(child);
++  policy_manager().RemoveMemoryConsumerGroupHost(gpu_child);
++}
++
++TEST_F(MemoryPressureListenerPolicyTest, LateUploadGroupReceivesExistingPressure) {
++  base::test::ScopedFeatureList enabled(features::kPenUnusedUploadMemory);
++  MockMemoryConsumerGroupHost host;
++  const ChildProcessId child(1);
++  const std::string name = "PenUnusedUploadMemory";
++  const auto id = base::PersistentHash(name);
++  policy_manager().AddMemoryConsumerGroupHost(child, &host);
++  MemoryPressureListenerPolicy policy(policy_manager());
++  policy_manager().AddPolicy(&policy);
++  base::MemoryPressureListener::SimulatePressureNotification(
++      base::MEMORY_PRESSURE_LEVEL_MODERATE);
++  EXPECT_CALL(host, UpdateConsumers(UnorderedElementsAre(
++                        MemoryConsumerUpdate{id, 50, true})));
++  policy_manager().OnConsumerGroupAdded(id, name, {}, PROCESS_TYPE_RENDERER,
++                                      child);
++  Mock::VerifyAndClearExpectations(&host);
++  policy_manager().OnConsumerGroupRemoved(id, child);
++  EXPECT_CALL(host, UpdateConsumers(_)).Times(0);
++  base::MemoryPressureListener::SimulatePressureNotification(
++      base::MEMORY_PRESSURE_LEVEL_CRITICAL);
++  policy_manager().RemovePolicy(&policy);
++  policy_manager().RemoveMemoryConsumerGroupHost(child);
++}
++
+ }  // namespace content
 diff --git a/gpu/command_buffer/client/implementation_base.cc b/gpu/command_buffer/client/implementation_base.cc
 index 764e31c..f4c007d 100644
 --- a/gpu/command_buffer/client/implementation_base.cc
@@ -188,8 +330,63 @@ index 178b29e..ea03206 100644
  TEST_F(TransferBufferTest, Free) {
    Initialize();
    EXPECT_TRUE(transfer_buffer_->HaveBuffer());
+diff --git a/gpu/config/BUILD.gn b/gpu/config/BUILD.gn
+index 09bedb0..50733a4 100644
+--- a/gpu/config/BUILD.gn
++++ b/gpu/config/BUILD.gn
+@@ -101,6 +101,7 @@ component("config") {
+     "gpu_feature_type.h",
+     "gpu_finch_features.cc",
+     "gpu_finch_features.h",
++    "pen_unused_upload_memory.h",
+     "gpu_info.cc",
+     "gpu_info.h",
+     "gpu_info_collector.cc",
+diff --git a/gpu/config/gpu_finch_features.cc b/gpu/config/gpu_finch_features.cc
+index 0a1deaa..02456fd 100644
+--- a/gpu/config/gpu_finch_features.cc
++++ b/gpu/config/gpu_finch_features.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "gpu/config/gpu_finch_features.h"
++#include "gpu/config/pen_unused_upload_memory.h"
+ 
+ #include <string_view>
+ 
+@@ -51,6 +52,9 @@ bool IsDeviceBlocked(std::string_view field, std::string_view block_list) {
+ 
+ }  // namespace
+ 
++// Opt-in completed-token retirement, including targeted child-process pressure.
++BASE_FEATURE(kPenUnusedUploadMemory, base::FEATURE_DISABLED_BY_DEFAULT);
++
+ // More aggressive behavior for the shader cache: increase size, and do not
+ // purge as much in case of memory pressure.
+ BASE_FEATURE(kAggressiveShaderCacheLimits, base::FEATURE_DISABLED_BY_DEFAULT);
+diff --git a/gpu/config/pen_unused_upload_memory.h b/gpu/config/pen_unused_upload_memory.h
+new file mode 100644
+index 0000000..4283adb
+--- /dev/null
++++ b/gpu/config/pen_unused_upload_memory.h
+@@ -0,0 +1,15 @@
++// Copyright 2026 Chromium_YDP Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#ifndef GPU_CONFIG_PEN_UNUSED_UPLOAD_MEMORY_H_
++#define GPU_CONFIG_PEN_UNUSED_UPLOAD_MEMORY_H_
++
++#include "base/feature_list.h"
++#include "gpu/config/gpu_config_export.h"
++
++namespace features {
++GPU_CONFIG_EXPORT BASE_DECLARE_FEATURE(kPenUnusedUploadMemory);
++}  // namespace features
++
++#endif  // GPU_CONFIG_PEN_UNUSED_UPLOAD_MEMORY_H_
 diff --git a/services/viz/public/cpp/gpu/context_provider_command_buffer.cc b/services/viz/public/cpp/gpu/context_provider_command_buffer.cc
-index fc49720..6ef84b8 100644
+index fc49720..9576152 100644
 --- a/services/viz/public/cpp/gpu/context_provider_command_buffer.cc
 +++ b/services/viz/public/cpp/gpu/context_provider_command_buffer.cc
 @@ -14,9 +14,12 @@
@@ -205,14 +402,18 @@ index fc49720..6ef84b8 100644
  #include "base/no_destructor.h"
  #include "base/observer_list.h"
  #include "base/strings/stringprintf.h"
-@@ -52,6 +55,30 @@ class SkDiscardableMemory;
+@@ -40,6 +43,7 @@
+ #include "gpu/command_buffer/client/webgpu_implementation.h"
+ #include "gpu/command_buffer/common/constants.h"
+ #include "gpu/command_buffer/common/skia_utils.h"
++#include "gpu/config/pen_unused_upload_memory.h"
+ #include "gpu/config/skia_limits.h"
+ #include "gpu/ipc/client/command_buffer_proxy_impl.h"
+ #include "gpu/ipc/client/gpu_channel_host.h"
+@@ -52,6 +56,26 @@ class SkDiscardableMemory;
  
  namespace viz {
  
-+namespace {
-+BASE_FEATURE(kPenUnusedUploadMemory, base::FEATURE_DISABLED_BY_DEFAULT);
-+}  // namespace
-+
 +class ContextProviderCommandBuffer::UploadMemoryReclaimer final
 +    : public base::MemoryConsumer {
 + public:
@@ -236,7 +437,7 @@ index fc49720..6ef84b8 100644
  ContextProviderCommandBuffer::ContextProviderCommandBuffer(
      base::PassKey<ContextProviderCommandBuffer> pass_key,
      scoped_refptr<gpu::GpuChannelHost> channel,
-@@ -188,6 +215,8 @@ ContextProviderCommandBuffer::CreateForRaster(
+@@ -188,6 +212,8 @@ ContextProviderCommandBuffer::CreateForRaster(
  ContextProviderCommandBuffer::~ContextProviderCommandBuffer() {
    DCHECK_CALLED_ON_VALID_SEQUENCE(context_sequence_checker_);
  
@@ -245,11 +446,12 @@ index fc49720..6ef84b8 100644
    if (bind_tried_ && bind_result_ == gpu::ContextResult::kSuccess) {
      // Stop the IO thread from calling back into us.
      command_buffer_->ShutdownClientMessageFilter();
-@@ -445,9 +474,33 @@ gpu::ContextResult ContextProviderCommandBuffer::BindToCurrentSequence() {
+@@ -445,9 +471,34 @@ gpu::ContextResult ContextProviderCommandBuffer::BindToCurrentSequence() {
        ->RegisterDumpProviderWithSequencedTaskRunner(
            this, "ContextProviderCommandBuffer", default_task_runner_,
            base::trace_event::MemoryDumpProvider::Options());
-+  if (gles2_impl_ && base::FeatureList::IsEnabled(kPenUnusedUploadMemory)) {
++  if (gles2_impl_ &&
++      base::FeatureList::IsEnabled(features::kPenUnusedUploadMemory)) {
 +    upload_memory_reclaimer_ = std::make_unique<UploadMemoryReclaimer>(this);
 +  }
    return bind_result_;
