@@ -5,12 +5,33 @@
 #define PEN_BROWSER_CHROME_CONTROLS_H_
 #include "ui/views/controls/button/image_button.h"
 #include "base/functional/callback.h"
+#include "ui/views/controls/textfield/textfield.h"
 namespace views { class Label; class MdTextButton; class ProgressBar; class Textfield; }
 namespace pen {
 SkColor ChromeOutlineColor(bool dark);
 void StyleChromeTextfield(views::Textfield* field, bool dark);
 void StyleChromeAction(views::MdTextButton* button);
 void StylePageProgress(views::ProgressBar* progress);
+void StyleCapsuleSurface(views::View* view, bool dark, bool glass = true);
+struct CapsuleAddressMetrics { int domain, body, scheme; };
+class CapsuleAddressField final : public views::Textfield {
+  METADATA_HEADER(CapsuleAddressField, views::Textfield)
+ public:
+  explicit CapsuleAddressField(base::RepeatingClosure expand);
+  ~CapsuleAddressField() override;
+  CapsuleAddressMetrics MeasureAddress();
+  void SetPresentation(bool dark, double progress, double optional, bool scheme);
+  bool OnMousePressed(const ui::MouseEvent&) override;
+  void OnMouseReleased(const ui::MouseEvent&) override;
+  void OnGestureEvent(ui::GestureEvent*) override;
+  void OnFocus() override;
+  void OnPaint(gfx::Canvas*) override;
+ private:
+  base::RepeatingClosure expand_;
+  std::u16string measured_, domain_, scheme_, path_;
+  bool dark_ = false, scheme_allowed_ = true, compact_press_ = false;
+  double progress_ = 1, optional_ = 0;
+};
 class PermissionStatusButton final : public views::Button {
   METADATA_HEADER(PermissionStatusButton, views::Button)
  public:
@@ -32,6 +53,7 @@ class ToolButton final : public views::ImageButton {
   explicit ToolButton(PressedCallback);
   ~ToolButton() override;
   void SetShape(Shape shape, SkColor color, int count = 0);
+  void SetPermissionStatus(bool visible, bool active, bool alert);
   void SetImageModel(ButtonState, const ui::ImageModel&) override;
  protected:
   void PaintButtonContents(gfx::Canvas*) override;
@@ -39,6 +61,7 @@ class ToolButton final : public views::ImageButton {
   Shape shape_ = kImage;
   SkColor color_ = SK_ColorBLACK;
   int count_ = 0;
+  SkColor permission_color_ = SK_ColorTRANSPARENT;
 };
 class RecoveryView final : public views::View {
   METADATA_HEADER(RecoveryView, views::View)

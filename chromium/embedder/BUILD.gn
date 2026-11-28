@@ -103,6 +103,7 @@ executable("pen_browser") {
     "pen_browser_store.h",
     "pen_session_restore.h",
     "pen_ui_geometry.h",
+    "pen_capsule.h",
     "pen_overflow_paging.h",
     "pen_preferences.cc",
     "pen_preferences.h",

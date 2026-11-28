@@ -244,6 +244,7 @@ python3 chromium/tests/test_ordinary_renderer_window.py
 python3 chromium/tests/test_browser_shutdown_budget.py
 python3 chromium/tests/test_session_exit_guard.py
 python3 chromium/tests/test_toolbar_lifecycle.py
+python3 chromium/tests/test_capsule.py
 python3 chromium/tests/test_session_restore.py
 python3 chromium/tests/test_cookie_key_fifo.py
 python3 chromium/tests/test_profile_storage.py

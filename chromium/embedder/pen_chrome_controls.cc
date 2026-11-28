@@ -2,14 +2,21 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 #include "pen_browser/pen_chrome_controls.h"
+#include <cmath>
+#include <utility>
 #include "pen_browser/pen_ui_geometry.h"
 #include "base/logging.h"
 #include "base/strings/string_number_conversions.h"
+#include "base/strings/utf_string_conversions.h"
+#include "pen_browser/pen_capsule.h"
+#include "ui/events/event.h"
+#include "url/gurl.h"
 #include "components/vector_icons/vector_icons.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/gfx/canvas.h"
 #include "ui/gfx/font_list.h"
 #include "ui/gfx/text_utils.h"
+#include "ui/gfx/geometry/vector2d.h"
 #include "ui/gfx/paint_vector_icon.h"
 #include "ui/compositor/layer.h"
 #include "cc/paint/paint_flags.h"
@@ -21,6 +28,111 @@
 #include "ui/views/controls/progress_bar.h"
 #include "ui/views/controls/textfield/textfield.h"
 namespace pen {
+namespace {
+class CapsuleBackground final : public views::Background {
+ public:
+  explicit CapsuleBackground(bool dark) : dark_(dark) {}
+  void Paint(gfx::Canvas* canvas, views::View* view) const override {
+    cc::PaintFlags flags; flags.setAntiAlias(true);
+    const auto bounds = gfx::RectF(view->GetLocalBounds());
+    flags.setColor(dark_ ? SkColorSetARGB(184,52,56,62) : SkColorSetARGB(168,255,255,255));
+    canvas->DrawRoundRect(bounds, view->height() / 2.f, flags);
+    flags.setStyle(cc::PaintFlags::kStroke_Style); flags.setStrokeWidth(1);
+    flags.setColor(dark_ ? SkColorSetARGB(61,160,170,185) : SkColorSetARGB(153,187,195,207));
+    auto inset = bounds; inset.Inset(.5f);
+    canvas->DrawRoundRect(inset, std::max(0.f, view->height()/2.f-.5f), flags);
+  }
+ private:
+  bool dark_;
+};
+}
+void StyleCapsuleSurface(views::View* view, bool dark, bool glass) {
+  if (!view->layer()) view->SetPaintToLayer();
+  view->layer()->SetFillsBoundsOpaquely(false);
+  view->layer()->SetBackgroundBlur(glass ? 14 : 0);
+  view->layer()->SetMasksToBounds(true);
+  view->SetBackground(glass ? std::make_unique<CapsuleBackground>(dark) : nullptr);
+}
+CapsuleAddressField::CapsuleAddressField(base::RepeatingClosure expand) : expand_(std::move(expand)) {
+  SetFontList(gfx::FontList("sans-serif, 14px"));
+}
+CapsuleAddressField::~CapsuleAddressField() = default;
+CapsuleAddressMetrics CapsuleAddressField::MeasureAddress() {
+  if ((!HasFocus() && measured_ != GetText()) || domain_.empty()) {
+    measured_ = GetText();
+    const GURL url(base::UTF16ToUTF8(measured_));
+    scheme_.clear();path_.clear();domain_ = measured_;
+    if (url.SchemeIsHTTPOrHTTPS() && !url.host().empty()) {
+      scheme_ = base::UTF8ToUTF16(url.scheme()) + u"://";
+      domain_ = base::UTF8ToUTF16(url.host());
+      if (url.has_port()) domain_ += u":" + base::UTF8ToUTF16(url.port());
+      path_ = base::UTF8ToUTF16(url.PathForRequest());
+      if (url.has_ref()) path_ += u"#" + base::UTF8ToUTF16(url.ref());
+    }
+  }
+  const gfx::FontList font("sans-serif, 14px");
+  return {gfx::GetStringWidth(domain_, font), gfx::GetStringWidth(domain_ + path_, font),
+          gfx::GetStringWidth(scheme_, font)};
+}
+void CapsuleAddressField::SetPresentation(bool dark, double progress, double optional, bool scheme) {
+  dark_ = dark; progress_ = progress; optional_ = optional; scheme_allowed_ = scheme;
+  SchedulePaint();
+}
+bool CapsuleAddressField::OnMousePressed(const ui::MouseEvent& event) {
+  compact_press_ = progress_ >= .999;
+  return compact_press_ || views::Textfield::OnMousePressed(event);
+}
+void CapsuleAddressField::OnMouseReleased(const ui::MouseEvent& event) {
+  if (std::exchange(compact_press_, false)) { if (HitTestPoint(event.location())) expand_.Run(); return; }
+  views::Textfield::OnMouseReleased(event);
+}
+void CapsuleAddressField::OnGestureEvent(ui::GestureEvent* event) {
+  if (progress_ >= .999) {
+    if (event->type() == ui::EventType::kGestureTap) expand_.Run();
+    event->SetHandled(); return;
+  }
+  views::Textfield::OnGestureEvent(event);
+}
+void CapsuleAddressField::OnFocus() {
+  if (progress_ >= .999) expand_.Run();
+  views::Textfield::OnFocus();
+}
+void CapsuleAddressField::OnPaint(gfx::Canvas* canvas) {
+  if (HasFocus()) { views::Textfield::OnPaint(canvas); return; }
+  MeasureAddress();
+  const auto color = dark_ ? SkColorSetRGB(226,229,234) : SkColorSetRGB(37,41,48);
+  auto fit_domain = [&](int size) {
+    gfx::FontList font("sans-serif, " + std::to_string(size) + "px");
+    while (font.GetFontSize() > 1 && gfx::GetStringWidth(domain_, font) > std::max(1, width()-20))
+      font = font.DeriveWithSizeDelta(-1);
+    return font;
+  };
+  auto draw = [&](const std::u16string& text, const gfx::FontList& font,
+                  int x, int full, int clip, double opacity) {
+    if (clip <= 0 || opacity <= 0) return;
+    canvas->Save(); canvas->ClipRect(gfx::Rect(x,0,clip,height()));
+    canvas->DrawStringRectWithFlags(text, font, SkColorSetA(color, std::lround(255*opacity)),
+        gfx::Rect(x,0,std::max(1,full),height()), gfx::Canvas::TEXT_ALIGN_LEFT |
+        gfx::Canvas::NO_ELLIPSIS | gfx::Canvas::NO_SUBPIXEL_RENDERING);
+    canvas->Restore();
+  };
+  const double t = std::clamp((progress_-.87)/.13, 0., 1.);
+  const double compact = t*t*(3-2*t);
+  const auto small = fit_domain(12), large = fit_domain(14);
+  const int sw = gfx::GetStringWidth(domain_, small);
+  draw(domain_, small, (width()-sw)/2, sw, sw, compact);
+  const int host = gfx::GetStringWidth(domain_, large);
+  const int scheme = gfx::GetStringWidth(scheme_, large);
+  const int visible_scheme = scheme_allowed_ ? std::lround(scheme*optional_) : 0;
+  const int path = gfx::GetStringWidth(path_, large);
+  const int visible_path = std::min(path, std::max(0,width()-28-host-visible_scheme));
+  int x = (width()-host-visible_scheme-visible_path)/2;
+  draw(scheme_,large,x,scheme,visible_scheme,optional_*(1-compact)); x += visible_scheme;
+  draw(domain_,large,x,host,host,1-compact); x += host;
+  draw(path_,large,x,path,visible_path,1-compact);
+}
+BEGIN_METADATA(CapsuleAddressField)
+END_METADATA
 SkColor ChromeOutlineColor(bool dark) {
   // Keep border insets stable without a light outline on dark surfaces.
   return dark ? SK_ColorTRANSPARENT : SkColorSetRGB(218,220,224);
@@ -79,6 +191,12 @@ ToolButton::ToolButton(PressedCallback callback) : views::ImageButton(std::move(
   SetImageVerticalAlignment(ALIGN_MIDDLE);
 }
 ToolButton::~ToolButton() = default;
+void ToolButton::SetPermissionStatus(bool visible, bool active, bool alert) {
+  const SkColor color = !visible ? SK_ColorTRANSPARENT : alert ? SkColorSetRGB(217,48,37) :
+      active ? SkColorSetRGB(24,128,56) : SkColorSetRGB(26,115,232);
+  if (permission_color_ == color) return;
+  permission_color_ = color;SchedulePaint();
+}
 void ToolButton::SetShape(Shape shape, SkColor color, int count) {
   if (shape_ == shape && color_ == color && count_ == count) return;
   shape_ = shape;
@@ -93,13 +211,28 @@ void ToolButton::SetImageModel(ButtonState state, const ui::ImageModel& image) {
   views::ImageButton::SetImageModel(state, image);
 }
 void ToolButton::PaintButtonContents(gfx::Canvas* canvas) {
-  if (shape_ == kImage) { views::ImageButton::PaintButtonContents(canvas); return; }
+  if (shape_ == kImage) {
+    const float scale=std::min(1.f,width()/36.f);
+    canvas->Save();
+    canvas->Translate(gfx::Vector2d(width()/2,height()/2));
+    canvas->Scale(scale,scale);
+    canvas->Translate(gfx::Vector2d(-width()/2,-height()/2));
+    views::ImageButton::PaintButtonContents(canvas);canvas->Restore();return;
+  }
   float x = width() / 2.f, y = height() / 2.f;
   cc::PaintFlags flags;
   flags.setAntiAlias(true);
   flags.setColor(GetEnabled() ? color_ : SkColorSetRGB(128,128,128));
   if (shape_ == kMore) {
-    for (int i : {-1,0,1}) canvas->DrawCircle(gfx::PointF(x, y + i * 6), 2, flags);
+    const float scale=std::min(1.f,width()/36.f);
+    flags.setStyle(cc::PaintFlags::kStroke_Style);flags.setStrokeWidth(1.6f*scale);
+    flags.setStrokeCap(cc::PaintFlags::kRound_Cap);
+    for (int i = 0; i < 3; ++i)
+      canvas->DrawLine(gfx::PointF(x-9*scale,y+(-5+i*5)*scale), gfx::PointF(x+(9-i*3)*scale,y+(-5+i*5)*scale), flags);
+    if(permission_color_!=SK_ColorTRANSPARENT) {
+      flags.setStyle(cc::PaintFlags::kFill_Style);flags.setColor(permission_color_);
+      canvas->DrawCircle(gfx::PointF(width()-5,height()-5),2.5f,flags);
+    }
   } else if (shape_ == kCount) {
     const auto label = base::NumberToString16(count_);
     auto font = gfx::FontList("sans-serif, 13px");

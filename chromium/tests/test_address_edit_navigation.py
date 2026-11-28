@@ -8,6 +8,7 @@ from test_mpp_video_encoder_rates import method
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = r'''
 #include <cassert>
+#include "pen_capsule.h"
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -54,7 +55,7 @@ struct Window {
  std::shared_ptr<int> visit_;
  std::optional<std::pair<bool,bool>> navigation_buttons_;
  Timer toolbar_timer_;
- std::optional<bool> pending_toolbar_visibility_=false;
+ pen::CapsuleState capsule_;bool capsule_web_gesture_=true;Timer capsule_animation_;
  uint64_t toolbar_visibility_epoch_=9;
  struct Tab {std::string url="https://old.test/",title="old";};
  struct {struct {int id=1;}profile;std::vector<Tab> tabs{Tab{}};}state_;
@@ -89,7 +90,7 @@ int main(){
   assert(w.captured==0&&w.persisted==1&&w.toolbar==1&&w.tasks.calls==1);
   assert(w.extension_events==1);
   assert(w.permission_updates==1);
-  assert(!w.pending_toolbar_visibility_ && w.toolbar_visibility_epoch_==10 && w.toolbar_timer_.stops==1);
+  assert(!w.capsule_web_gesture_ && w.capsule_animation_.stops==1 && w.toolbar_visibility_epoch_==10 && w.toolbar_timer_.stops==1);
  }
  for(int mode=0;mode<3;++mode){
   pen::Window w;content::NavigationHandle nav;
@@ -98,11 +99,11 @@ int main(){
   if(mode==2)nav.committed=false;
   w.DidFinishNavigation(&nav);assert(w.field.writes==0&&w.captured==0&&w.tasks.calls==0&&w.extension_events==0);
   assert(w.permission_updates==(mode==1?1:0));
-  assert(w.pending_toolbar_visibility_==false && w.toolbar_visibility_epoch_==9 && w.toolbar_timer_.stops==0);
+  assert(w.capsule_web_gesture_ && w.capsule_animation_.stops==0 && w.toolbar_visibility_epoch_==9 && w.toolbar_timer_.stops==0);
  }
  pen::Window same;content::NavigationHandle nav;nav.same=true;
  same.DidFinishNavigation(&nav);
- assert(same.pending_toolbar_visibility_==false && same.toolbar_visibility_epoch_==9 && same.toolbar_timer_.stops==0);
+ assert(same.capsule_web_gesture_ && same.capsule_animation_.stops==0 && same.toolbar_visibility_epoch_==9 && same.toolbar_timer_.stops==0);
 }
 '''
 
@@ -117,7 +118,7 @@ with tempfile.TemporaryDirectory(prefix='address-edit-navigation-') as temporary
     binary = root/'test'
     subprocess.run(['c++','-std=c++20','-O1','-g','-Wall','-Wextra','-Werror',
         '-fsanitize=address,undefined','-fno-pie','-no-pie',
-        str(source),'-o',str(binary)],check=True,timeout=45)
+        '-I'+str(ROOT/'chromium/embedder'),str(source),'-o',str(binary)],check=True,timeout=45)
     subprocess.run([str(binary)],check=True,timeout=10,env=dict(os.environ,
         ASAN_OPTIONS='halt_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1'))
 print('Actual navigation publication and address ownership: local/system edits preserved, tab/history still updated; Content/Views mocked')

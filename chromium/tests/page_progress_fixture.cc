@@ -7,14 +7,20 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
-#include "pen_ui_geometry.h"
+#include "pen_capsule.h"
 #include "pen_ui_model.h"
 using SkColor = uint32_t;
 constexpr SkColor SK_ColorTRANSPARENT = 0;
 constexpr SkColor SkColorSetRGB(unsigned r,unsigned g,unsigned b) {
   return 0xff000000u | r<<16 | g<<8 | b;
 }
-struct Layer { bool opaque=true; void SetFillsBoundsOpaquely(bool v){opaque=v;} };
+namespace gfx {struct RoundedCornersF {explicit RoundedCornersF(float){}};}
+struct Layer {
+  bool opaque=true;
+  void SetFillsBoundsOpaquely(bool v){opaque=v;}
+  void SetRoundedCornerRadius(gfx::RoundedCornersF){}
+  void SetOpacity(float){}
+};
 namespace views {
 struct View {
   pen::UiRect bounds{0,0,0,0};bool visible=true;
@@ -22,6 +28,9 @@ struct View {
   bool GetVisible()const{return visible;}void SetVisible(bool v){visible=v;}
   void SetBounds(int x,int y,int w,int h){bounds={x,y,w,h};}
   void SetBoundsRect(pen::UiRect r){bounds=r;}
+  pen::UiRect GetLocalBounds()const{return {0,0,width(),height()};}
+  Layer* layer(){return nullptr;}
+  void SetCanProcessEventsWithinSubtree(bool){}
 };
 struct ProgressBar:View {
   Layer own_layer;bool layered=false,events=true,rounded=true;
@@ -39,15 +48,24 @@ struct LayoutManager { virtual ~LayoutManager()=default;virtual void Layout(View
 namespace pen {
 UiRect Rect(UiRect r){return r;}
 struct PermissionButton:views::View {bool expanded_=false;bool expanded()const{return expanded_;}};
+struct AddressView:views::View {
+  struct Metrics {int domain=90,body=140,scheme=45;};
+  Metrics MeasureAddress(){return {};}
+  void SetPresentation(bool,double,double,bool){}
+};
 struct ChromeLayout:views::LayoutManager {
-  views::View toolbar,address,web,recovery,dismiss,header,tabs,dialog,capture,indicator;
+  views::View toolbar,web,recovery,dismiss,header,tabs,dialog,capture,indicator;
+  AddressView address;
   PermissionButton permission;views::ProgressBar progress;
   std::array<views::View,5> buttons;
-  views::View *toolbar_=&toolbar,*address_=&address,*web_=&web,*recovery_=&recovery;
+  views::View *toolbar_=&toolbar,*web_=&web,*recovery_=&recovery;
+  AddressView* address_=&address;
   views::View *dismiss_=&dismiss,*header_=&header,*tabs_=&tabs,*dialog_=&dialog,*capture_=&capture,*indicator_=&indicator;
   PermissionButton* permission_=&permission;views::ProgressBar* progress_=&progress;
   std::array<views::View*,5> buttons_{{&buttons[0],&buttons[1],&buttons[2],&buttons[3],&buttons[4]}};
   Panel panel=Panel::kNone;Panel* panel_=&panel;
+  CapsuleState capsule;CapsuleState* capsule_=&capsule;
+  bool dark=false,forward=false;bool* dark_=&dark;bool* can_forward_=&forward;
   PRODUCTION_LAYOUT
 };
 PRODUCTION_STYLE
@@ -64,7 +82,8 @@ struct Window {
   struct Timer {int stops=0;void Stop(){++stops;}} toolbar_timer_;
   struct Observations {int removed=0;void RemoveAllObservations(){++removed;}}
       toolbar_input_,toolbar_widget_lifetime_;
-  std::optional<bool> pending_toolbar_visibility_=false;
+  CapsuleState capsule_;bool capsule_web_gesture_=true;Timer capsule_animation_;
+  struct Metadata {void Reset(){}}capsule_metadata_;void* capsule_metadata_widget_=nullptr;
   uint64_t toolbar_visibility_epoch_=0;
   void CancelToolbarVisibility();
   void UpdateToolbar(){++toolbar;}void NotifyExtensionTabsChanged(){++extensions;}
@@ -81,11 +100,22 @@ static void GeometryAndLayer() {
   for(auto size:std::array<std::array<int,2>,6>{{{936,280},{280,936},{568,1210},{1210,568},{960,266},{266,960}}})
     for(bool visible:{false,true})for(bool expanded:{false,true}) {
       ChromeLayout layout;views::View host;host.SetBounds(0,0,size[0],size[1]);
-      layout.toolbar.visible=visible;layout.permission.expanded_=expanded;layout.Layout(&host);
-      int inset=visible?(size[0]<size[1]?80:44):0;
-      assert(layout.progress.bounds.x==0&&layout.progress.bounds.y==inset);
-      assert(layout.progress.bounds.width==size[0]&&layout.progress.bounds.height==3);
-      assert(layout.web.bounds.y==inset&&layout.web.bounds.height==size[1]-inset);
+      layout.toolbar.visible=visible;layout.capsule.SetProgress(expanded?0:1);layout.Layout(&host);
+      const auto g=CapsuleBounds(size[0],size[1],expanded?0:1,90,140,45,false,visible);
+      assert(layout.progress.bounds.x==g.progress.x&&layout.progress.bounds.y==g.progress.y);
+      assert(layout.progress.bounds.width==g.progress.width&&layout.progress.bounds.height==g.progress.height);
+      assert(layout.web.bounds.y==0&&layout.web.bounds.height==size[1]);
+      assert(layout.dismiss.bounds.y==0&&layout.dismiss.bounds.height==size[1]);
+      for(auto kind:{Panel::kMenu,Panel::kTabs}) {
+        layout.panel=kind;layout.Layout(&host);
+        const auto r=layout.tabs.bounds;
+        assert(r.y==g.panel_top);
+        if(size[0]<size[1]) {
+          assert(r.x==0&&r.width==size[0]);
+          assert(r.y+r.height+layout.header.bounds.height==size[1]-size[1]/5);
+        } else if(kind==Panel::kMenu)assert(r.x==0&&r.width==size[0]*2/3);
+        else assert(r.x+r.width==size[0]&&r.width==size[0]/2);
+      }
     }
   Window w;w.Init();auto& p=*w.progress_;
   assert(p.layered&&!p.own_layer.opaque&&!p.events);
@@ -109,7 +139,7 @@ static void LoadingLifecycle() {
   w.LoadProgressChanged(.2);assert(!p.GetVisible());
   w.contents.loading=true;w.DidStartLoading();w.LoadProgressChanged(.6);
   w.ResetContents();assert(!p.GetVisible()&&p.value==0);
-  assert(!w.pending_toolbar_visibility_ && w.toolbar_visibility_epoch_==1);
+  assert(!w.capsule_web_gesture_ && w.capsule_animation_.stops==1 && w.toolbar_visibility_epoch_==1);
   assert(w.toolbar_input_.removed==1 && w.toolbar_widget_lifetime_.removed==1);
   w.DidStartLoading();w.LoadProgressChanged(1.1);assert(p.value==1&&!p.GetVisible());
   for(bool closing:{false,true}) {

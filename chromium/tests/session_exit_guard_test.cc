@@ -7,6 +7,7 @@
 #include <iostream>
 #include <memory>
 #include <optional>
+#include "pen_capsule.h"
 #include <string>
 #include <tuple>
 #include <utility>
@@ -84,7 +85,7 @@ struct Window {
   Surface* dialogs_ = &surface;
   Surface* keyboard_ = &surface;
   Timer save_timer_, shutdown_timer_, toolbar_timer_;
-  std::optional<bool> pending_toolbar_visibility_=false;
+  CapsuleState capsule_;bool capsule_web_gesture_=true;Timer capsule_animation_;
   uint64_t toolbar_visibility_epoch_=0;
   std::unique_ptr<Contents> contents_ = std::make_unique<Contents>();
   Runner runner;
@@ -133,7 +134,7 @@ int main(int argc, char** argv) {
     window.Exit(code);
     assert(window.context_->extension_boundary.shutdowns == 1);
     assert(window.toolbar_timer_.stops==1);
-    assert(!window.pending_toolbar_visibility_ && window.toolbar_visibility_epoch_==1);
+    assert(!window.capsule_web_gesture_ && window.capsule_animation_.stops==1 && window.toolbar_visibility_epoch_==1);
     pen::BrowserSnapshot saved;
     assert(window.store_->Load(false, &saved));
     if (!valid && (saved.tabs.front().url != first.url || saved.tabs.front().back != first.back ||

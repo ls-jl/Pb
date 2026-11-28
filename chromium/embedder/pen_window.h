@@ -10,6 +10,8 @@
 #include <set>
 #include <utility>
 #include "base/scoped_multi_source_observation.h"
+#include "base/scoped_observation.h"
+#include "pen_browser/pen_capsule.h"
 #include "base/functional/callback.h"
 #include "base/callback_list.h"
 #include "base/memory/raw_ptr.h"
@@ -30,6 +32,7 @@
 #include "content/public/browser/gpu_data_manager_observer.h"
 #include "content/public/browser/render_widget_host.h"
 #include "content/public/browser/render_widget_host_observer.h"
+#include "content/public/browser/render_frame_metadata_provider.h"
 #include "ui/views/controls/textfield/textfield_controller.h"
 #include "ui/views/widget/widget_observer.h"
 #include "ui/views/view_tracker.h"
@@ -50,11 +53,13 @@ class CapturePrompt;
 class CaptureSessions;
 class ToolButton;
 class PermissionStatusButton;
+class CapsuleAddressField;
 class Window final : public content::WebContentsDelegate,
                      public content::WebContentsObserver,
                      public content::GpuDataManagerObserver,
                      public content::RenderWidgetHost::InputEventObserver,
                      public content::RenderWidgetHostObserver,
+                     public content::RenderFrameMetadataProvider::Observer,
                      public views::TextfieldController,
                      public views::WidgetObserver,
                      public content::BrowsingDataRemover::Observer,
@@ -112,6 +117,10 @@ class Window final : public content::WebContentsDelegate,
   void OnTouchEvent(ui::TouchEvent*) override;
   void OnMouseEvent(ui::MouseEvent*) override;
   void OnGestureEvent(ui::GestureEvent*) override;
+  void OnRenderFrameMetadataChangedBeforeActivation(const cc::RenderFrameMetadata&) override {}
+  void OnRenderFrameMetadataChangedAfterActivation(base::TimeTicks) override;
+  void OnRenderFrameSubmission() override {}
+  void OnLocalSurfaceIdChanged(const cc::RenderFrameMetadata&) override {}
   void OnKeyEvent(ui::KeyEvent*) override;
  private:
   friend class WebDialogView;
@@ -188,7 +197,11 @@ class Window final : public content::WebContentsDelegate,
   bool AcceptPanelReply(uint64_t epoch) const;
   void ApplyPageZoom();
   void RefreshToolbarInputWidgets();
-  void QueueToolbarVisibility(bool);
+  void AnimateCapsule(bool expanded);
+  void TickCapsule();
+  void QueueCapsuleSettle();
+  void RefreshCapsule();
+  CapsuleGeometry CurrentCapsuleGeometry() const;
   void CancelToolbarVisibility();
   void DeferToolbarVisibility(const blink::WebInputEvent&);
   void FinishShutdown(int code,bool completed);
@@ -268,11 +281,21 @@ class Window final : public content::WebContentsDelegate,
   uint64_t tab_document_epoch_ = 0;
   bool shutdown_finished_ = false;
   std::set<int> contacts_;
-  float scroll_distance_ = 0;
-  base::TimeTicks scroll_started_;
   base::OneShotTimer toolbar_timer_;
-  std::optional<bool> pending_toolbar_visibility_;
   uint64_t toolbar_visibility_epoch_ = 0;
+  CapsuleState capsule_;
+  bool capsule_forward_ = false;
+  bool page_at_top_ = true;
+  bool capsule_web_gesture_ = false;
+  double capsule_top_pull_ = 0;
+  double capsule_animation_from_ = 1, capsule_animation_to_ = 1;
+  base::TimeTicks capsule_animation_started_;
+  base::RepeatingTimer capsule_animation_;
+  base::OneShotTimer panel_close_timer_;
+  bool panel_closing_ = false;
+  raw_ptr<content::RenderWidgetHost> capsule_metadata_widget_ = nullptr;
+  base::ScopedObservation<content::RenderFrameMetadataProvider,
+      content::RenderFrameMetadataProvider::Observer> capsule_metadata_{this};
   base::ScopedMultiSourceObservation<content::RenderWidgetHost,
       content::RenderWidgetHostObserver> toolbar_widget_lifetime_{this};
   base::ScopedMultiSourceObservation<content::RenderWidgetHost,
@@ -302,7 +325,7 @@ class Window final : public content::WebContentsDelegate,
   std::unique_ptr<views::Widget> widget_;
   raw_ptr<views::WebView> web_view_ = nullptr;
   raw_ptr<views::View> recovery_host_ = nullptr;
-  raw_ptr<views::Textfield> address_ = nullptr;
+  raw_ptr<CapsuleAddressField> address_ = nullptr;
   raw_ptr<views::View> root_ = nullptr;
   raw_ptr<WebDialogView> dialogs_ = nullptr;
   raw_ptr<CapturePrompt> capture_prompt_ = nullptr;
@@ -315,6 +338,7 @@ class Window final : public content::WebContentsDelegate,
   raw_ptr<ToolButton> more_ = nullptr;
   raw_ptr<views::View> toolbar_ = nullptr;
   raw_ptr<views::View> panel_header_ = nullptr;
+  raw_ptr<views::MdTextButton> tabs_new_button_ = nullptr;
   raw_ptr<views::Textfield> editor_ = nullptr;
   raw_ptr<views::ProgressBar> progress_ = nullptr;
   raw_ptr<views::Button> dismiss_ = nullptr;

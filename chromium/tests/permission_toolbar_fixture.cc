@@ -118,6 +118,10 @@ struct Address {
   Bounds bounds_;
   Bounds bounds() const { return bounds_; }
 };
+struct ToolStatus {
+  bool visible=false,active=false,alert=false;
+  void SetPermissionStatus(bool v,bool a,bool e){visible=v;active=a;alert=e;}
+};
 struct Root {
   unsigned invalidations = 0;
   void InvalidateLayout() { ++invalidations; }
@@ -139,6 +143,8 @@ struct Window {
   std::unique_ptr<CaptureSessions> capture_sessions_ = std::make_unique<CaptureSessions>();
   PermissionStatusButton button;
   PermissionStatusButton* permission_button_ = &button;
+  ToolStatus tool;
+  ToolStatus* more_ = &tool;
   Address address;
   Address* address_ = &address;
   Root root;

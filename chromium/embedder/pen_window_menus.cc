@@ -43,13 +43,18 @@
 #include "content/public/browser/web_contents.h"
 #include "third_party/blink/public/common/page/page_zoom.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
+#include "third_party/blink/public/common/input/web_mouse_wheel_event.h"
 #include "third_party/blink/public/common/renderer_preferences/renderer_preferences.h"
 #include "third_party/blink/public/common/user_agent/user_agent_metadata.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/gfx/canvas.h"
+#include "ui/gfx/animation/animation.h"
+#include "content/browser/renderer_host/render_widget_host_impl.h"
 #include "ui/gfx/geometry/transform.h"
 #include "ui/gfx/paint_vector_icon.h"
 #include "ui/compositor/layer.h"
+#include "ui/compositor/layer_animator.h"
+#include "ui/compositor/scoped_layer_animation_settings.h"
 #include "ui/views/background.h"
 #include "ui/views/border.h"
 #include "ui/views/controls/button/md_text_button.h"
@@ -66,6 +71,13 @@
 
 namespace pen {
 namespace {
+void FadePanelView(views::View* view, float opacity, int duration) {
+  if (!view->layer()) return;
+  ui::ScopedLayerAnimationSettings settings(view->layer()->GetAnimator());
+  settings.SetTransitionDuration(base::Milliseconds(duration));
+  settings.SetPreemptionStrategy(ui::LayerAnimator::IMMEDIATELY_ANIMATE_TO_NEW_TARGET);
+  view->layer()->SetOpacity(opacity);
+}
 SkColor Foreground(bool dark) { return dark ? SkColorSetRGB(232,234,237) : SkColorSetRGB(32,33,36); }
 SkColor Background(bool dark) { return dark ? SkColorSetRGB(41,42,45) : SkColorSetRGB(241,243,244); }
 SkColor Card(bool dark) { return dark ? SkColorSetRGB(60,64,67) : SK_ColorWHITE; }
@@ -260,14 +272,16 @@ void Window::ApplyTheme() {
   if (keyboard_) keyboard_->SetLocalLandscape(PreferenceEnabled(state_.global, "keyboard_landscape_in_portrait"));
   widget_->SetColorModeOverride(dark_?ui::ColorProviderKey::ColorMode::kDark:ui::ColorProviderKey::ColorMode::kLight);
   root_->SetBackground(views::CreateSolidBackground(Background(dark_)));
-  toolbar_->SetBackground(views::CreateSolidBackground(Background(dark_)));
+  StyleCapsuleSurface(toolbar_,dark_);
   StyleChromeTextfield(address_,dark_);
+  address_->SetBackgroundColor(SK_ColorTRANSPARENT);
+  address_->SetBorder(views::CreateEmptyBorder(0));
   tabs_scroll_->SetBackgroundColor(Background(dark_));
   tabs_scroll_->SetBorder(views::CreateRoundedRectBorder(1,10,ChromeOutlineColor(dark_)));
-  dismiss_->SetBackground(PanelHeader(panel_)?views::CreateSolidBackground(Background(dark_)):nullptr);
+  dismiss_->SetBackground(views::CreateSolidBackground(SkColorSetARGB(37,0,0,0)));
   for (views::ImageButton* button:{back_.get(),forward_.get(),static_cast<views::ImageButton*>(tabs_button_.get()),
       static_cast<views::ImageButton*>(action_.get()),static_cast<views::ImageButton*>(more_.get())})
-    button->SetBackground(views::CreateRoundedRectBackground(Background(dark_),6));
+    StyleCapsuleSurface(button,dark_,button==back_ || button==forward_ || button==tabs_button_);
   back_->SetImageModel(views::Button::STATE_NORMAL,ui::ImageModel::FromVectorIcon(vector_icons::kArrowBackIcon,Foreground(dark_),20));
   forward_->SetImageModel(views::Button::STATE_NORMAL,ui::ImageModel::FromVectorIcon(vector_icons::kArrowForwardIcon,Foreground(dark_),20));
   InstallRecoveryView();
@@ -287,14 +301,35 @@ void Window::ClosePanel() {
   if (keyboard_) keyboard_->ClearEditor();
   editor_=nullptr;
   panel_=Panel::kNone;tabs_open_=false;++panel_epoch_;
+  tabs_scroll_->SetCanProcessEventsWithinSubtree(false);
+  panel_header_->SetCanProcessEventsWithinSubtree(false);
   panel_stack_.clear();status_.clear();
-  dismiss_->SetVisible(false);tabs_scroll_->SetVisible(false);panel_header_->SetVisible(false);
-  if (keyboard_) keyboard_->SetWebInputBlocked(false);
+  panel_close_timer_.Stop();
+  panel_closing_=tabs_scroll_->GetVisible();
+  if(panel_closing_) {
+    const auto epoch=panel_epoch_;
+    const int duration=gfx::Animation::ShouldRenderRichAnimation()?120:60;
+    for(views::View* view:std::array<views::View*,3>{tabs_scroll_.get(),dismiss_.get(),panel_header_.get()})
+      FadePanelView(view,0,duration);
+    panel_close_timer_.Start(FROM_HERE,base::Milliseconds(duration),base::BindOnce(
+        [](base::WeakPtr<Window> window,uint64_t epoch) {
+          if(!window || window->closing_ || !window->panel_closing_ || window->panel_epoch_!=epoch)return;
+          window->dismiss_->SetVisible(false);window->tabs_scroll_->SetVisible(false);
+          window->panel_header_->SetVisible(false);window->panel_closing_=false;
+          if(!window->exiting_ && !window->pending_restart_)window->UpdateToolbar();
+        },weak_factory_.GetWeakPtr(),epoch));
+  }
+  if (keyboard_) keyboard_->SetWebInputBlocked(panel_closing_);
   UpdateToolbar();
 }
 void Window::ShowPanel(Panel panel,bool returning) {
   if (exiting_ || pending_restart_) return;
+  panel_close_timer_.Stop();panel_closing_=false;
+  if(!tabs_scroll_->GetVisible()) {
+    tabs_scroll_->layer()->SetOpacity(0);dismiss_->layer()->SetOpacity(0);panel_header_->layer()->SetOpacity(0);
+  }
   CancelToolbarVisibility();
+  AnimateCapsule(true);
   if (keyboard_) keyboard_->ClearEditor();
   editor_=nullptr;
   if (panel_!=Panel::kNone) panel_offsets_[panel_]=tabs_scroll_->GetVisibleRect().y();
@@ -307,10 +342,13 @@ void Window::ShowPanel(Panel panel,bool returning) {
   panel_=panel;tabs_open_=panel==Panel::kTabs;++panel_epoch_;
   status_.clear();
   // Full internal pages must not expose the webpage at their rounded corners.
-  dismiss_->SetBackground(PanelHeader(panel)?views::CreateSolidBackground(Background(dark_)):nullptr);
-  dismiss_->SetVisible(true);tabs_scroll_->SetVisible(true);panel_header_->SetVisible(PanelHeader(panel));
+  dismiss_->SetBackground(views::CreateSolidBackground(SkColorSetARGB(37,0,0,0)));
+  dismiss_->SetVisible(true);tabs_scroll_->SetVisible(true);panel_header_->SetVisible(PanelHeader(panel)||panel==Panel::kTabs);
+  tabs_scroll_->SetCanProcessEventsWithinSubtree(true);panel_header_->SetCanProcessEventsWithinSubtree(true);
   if (keyboard_) keyboard_->SetWebInputBlocked(true);
   RebuildPanel(returning ? panel_offsets_[panel] : 0);UpdateToolbar();
+  for(views::View* view:std::array<views::View*,3>{tabs_scroll_.get(),dismiss_.get(),panel_header_.get()})
+    FadePanelView(view,1,gfx::Animation::ShouldRenderRichAnimation()?180:80);
   LOG(INFO)<<"Pen panel="<<static_cast<int>(panel_)<<" epoch="<<panel_epoch_;
   if (panel==Panel::kHistory || panel==Panel::kBookmarks) RefreshPages();
   if (panel==Panel::kProfiles) RefreshProfiles();
@@ -335,6 +373,8 @@ void Window::SelectMenu(MenuAction action) {
     case MenuAction::kSettings:ShowPanel(Panel::kSettings);break;
     case MenuAction::kRotation:ShowPanel(Panel::kRotation);break;
     case MenuAction::kExtensions:ShowPanel(Panel::kExtensions);break;
+    case MenuAction::kPermissions:OpenPermissions();break;
+    case MenuAction::kShutdown:Exit(74);break;
     case MenuAction::kBookmark: {
       auto epoch=panel_epoch_;
       io_->PostTaskAndReplyWithResult(FROM_HERE,base::BindOnce(&BrowserStore::ToggleBookmark,store_,state_.profile.id,
@@ -410,7 +450,7 @@ void Window::RebuildPanel(int scroll_offset) {
   int restore=scroll_offset<0 ? tabs_scroll_->GetVisibleRect().y() : scroll_offset;
   if(keyboard_) keyboard_->ClearEditor();
   editor_=nullptr;
-  panel_header_->RemoveAllChildViews();
+  tabs_new_button_=nullptr;panel_header_->RemoveAllChildViews();
   panel_header_->SetLayoutManager(std::make_unique<views::BoxLayout>(views::BoxLayout::Orientation::kHorizontal));
   panel_header_->SetBackground(views::CreateSolidBackground(Background(dark_)));
   auto* back=panel_header_->AddChildView(std::make_unique<views::ImageButton>(base::BindRepeating(&Window::BackPanel,base::Unretained(this))));
@@ -433,15 +473,18 @@ void Window::RebuildPanel(int scroll_offset) {
     auto features=content::GetFeatureStatus();
     const auto* compositing=features.GetDict().FindString("gpu_compositing");
     auto grid=std::make_unique<OverflowGrid>(dark_,root_->width()<root_->height(),compositing && *compositing=="enabled");
-    const std::array<const gfx::VectorIcon*,8> icons={&vector_icons::kStarFilledIcon,&vector_icons::kHistoryIcon,&vector_icons::kStarOldIcon,
-        &vector_icons::kAccountCircleIcon,&vector_icons::kCookieIcon,&vector_icons::kSettingsIcon,&vector_icons::kRefreshIcon,&vector_icons::kExtensionOldIcon};
+    const std::array<const gfx::VectorIcon*,10> icons={&vector_icons::kStarFilledIcon,&vector_icons::kHistoryIcon,&vector_icons::kStarOldIcon,
+        &vector_icons::kAccountCircleIcon,&vector_icons::kCookieIcon,&vector_icons::kSettingsIcon,&vector_icons::kRefreshIcon,&vector_icons::kExtensionOldIcon,
+        &vector_icons::kTuneIcon,&vector_icons::kCloseIcon};
     for(size_t i=0;i<kMenuItems.size();++i) {
       auto tile=std::make_unique<MenuTile>(
           base::BindRepeating(&Window::SelectMenu,base::Unretained(this),kMenuItems[i].action),Text(kMenuItems[i].label),*icons[i],dark_);
       if(kMenuItems[i].action==MenuAction::kSettings)tile->SetID(kUpdateSettingsControlId);
       grid->AddTile(i,std::move(tile));
     }
-    const auto grid_bounds = Geometry(root_->width(), root_->height(), toolbar_->GetVisible()).PanelContent(false);
+    auto geometry = Geometry(root_->width(), root_->height(), toolbar_->GetVisible());
+    geometry.toolbar_height = CurrentCapsuleGeometry().panel_top;
+    const auto grid_bounds = geometry.PanelContent(false);
     grid->SetPreferredSize(gfx::Size(grid_bounds.width, grid_bounds.height));
     tabs_scroll_->SetContents(std::move(grid));root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();LogUpdateUi();return;
   }
@@ -981,12 +1024,19 @@ void Window::OnKeyEvent(ui::KeyEvent* event) {
   ClosePanel();CancelToolbarVisibility();
   toolbar_->SetVisible(!toolbar_->GetVisible());
   root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
+  if(toolbar_->GetVisible())AnimateCapsule(capsule_.expanded());
   LOG(WARNING)<<"Pen toolbar gesture visible="<<toolbar_->GetVisible()<<" fullscreen="<<fullscreen_;
 }
 void Window::OnTouchEvent(ui::TouchEvent* event) {
   if (keyboard_ && keyboard_->IsLocalOpen()) return;
-  if(event->type()==ui::EventType::kTouchPressed) { contacts_.insert(event->pointer_details().id);CancelToolbarVisibility(); }
+  if(event->type()==ui::EventType::kTouchPressed) {
+    contacts_.insert(event->pointer_details().id);
+    toolbar_timer_.Stop();++toolbar_visibility_epoch_;
+  }
   if(event->type()==ui::EventType::kTouchReleased || event->type()==ui::EventType::kTouchCancelled) contacts_.erase(event->pointer_details().id);
+  if(event->type()==ui::EventType::kTouchCancelled) {
+    CancelToolbarVisibility();capsule_.SetProgress(capsule_.expanded()?0:1);RefreshCapsule();
+  } else if(event->type()==ui::EventType::kTouchReleased && contacts_.empty()) QueueCapsuleSettle();
   if (capture_sessions_) capture_sessions_->Touch(event, CaptureWebPoint(event->root_location()), contacts_.size());
 }
 void Window::OnMouseEvent(ui::MouseEvent* event) {
@@ -1003,50 +1053,99 @@ void Window::RefreshToolbarInputWidgets() {
       toolbar_input_.AddObservation(widget);
     }
   });
+  auto* primary = contents_->GetPrimaryMainFrame();
+  auto* widget = primary ? primary->GetRenderWidgetHost() : nullptr;
+  if (widget != capsule_metadata_widget_) {
+    capsule_metadata_.Reset();capsule_metadata_widget_=widget;
+    if (widget) {
+      // Even an initial, not-yet-live primary widget owns a metadata provider.
+      if(!toolbar_widget_lifetime_.IsObservingSource(widget))toolbar_widget_lifetime_.AddObservation(widget);
+      if(!toolbar_input_.IsObservingSource(widget))toolbar_input_.AddObservation(widget);
+      capsule_metadata_.Observe(static_cast<content::RenderWidgetHostImpl*>(widget)->render_frame_metadata_provider());
+    }
+    page_at_top_=true;
+  }
 }
 void Window::RenderFrameCreated(content::RenderFrameHost*) {
   RefreshToolbarInputWidgets();
 }
 void Window::RenderWidgetHostDestroyed(content::RenderWidgetHost* widget) {
+  if(widget==capsule_metadata_widget_) {
+    capsule_metadata_.Reset();capsule_metadata_widget_=nullptr;
+    CancelToolbarVisibility();capsule_.SetProgress(capsule_.expanded()?0:1);RefreshCapsule();
+  }
   toolbar_input_.RemoveObservation(widget);
   toolbar_widget_lifetime_.RemoveObservation(widget);
-  CancelToolbarVisibility();
 }
-void Window::QueueToolbarVisibility(bool show) {
+CapsuleGeometry Window::CurrentCapsuleGeometry() const {
+  const auto metrics=address_->MeasureAddress();
+  return CapsuleBounds(root_->width(),root_->height(),capsule_.progress(),metrics.domain,
+      metrics.body,metrics.scheme,capsule_forward_,toolbar_->GetVisible());
+}
+void Window::RefreshCapsule() {
+  if(closing_ || !root_ || !widget_)return;
+  root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
+}
+void Window::AnimateCapsule(bool expanded) {
+  if(closing_ || exiting_ || pending_restart_ || !toolbar_->GetVisible())return;
+  toolbar_timer_.Stop();capsule_animation_.Stop();
+  capsule_.SetExpanded(expanded);
+  capsule_animation_from_=capsule_.progress();capsule_animation_to_=expanded?0:1;
+  if(!gfx::Animation::ShouldRenderRichAnimation() ||
+      std::abs(capsule_animation_from_-capsule_animation_to_)<.001) {
+    capsule_.SetProgress(capsule_animation_to_);RefreshCapsule();return;
+  }
+  capsule_animation_started_=base::TimeTicks::Now();
+  capsule_animation_.Start(FROM_HERE,base::Milliseconds(16),this,&Window::TickCapsule);
+}
+void Window::TickCapsule() {
+  if(closing_ || exiting_ || pending_restart_ || !toolbar_->GetVisible()) {CancelToolbarVisibility();return;}
+  const double time=(base::TimeTicks::Now()-capsule_animation_started_).InMillisecondsF()/300.;
+  capsule_.SetProgress(capsule_animation_from_+
+      (capsule_animation_to_-capsule_animation_from_)*CapsuleState::Ease(time));
+  if(time>=1)capsule_animation_.Stop();
+  RefreshCapsule();
+}
+void Window::QueueCapsuleSettle() {
   if (closing_ || exiting_ || pending_restart_) return;
-  pending_toolbar_visibility_ = show;
+  if(!capsule_.dragging())return;
   const auto epoch = ++toolbar_visibility_epoch_;
-  toolbar_timer_.Start(FROM_HERE, base::Milliseconds(120), base::BindOnce(
+  toolbar_timer_.Start(FROM_HERE, base::Milliseconds(140), base::BindOnce(
       [](base::WeakPtr<Window> window, uint64_t epoch) {
-        if (!window || epoch != window->toolbar_visibility_epoch_) return;
-        auto desired = window->pending_toolbar_visibility_;
-        window->pending_toolbar_visibility_.reset();
-        if (desired && window->contacts_.empty()) window->SetToolbarVisible(*desired);
+        if (!window || epoch != window->toolbar_visibility_epoch_ || window->closing_ ||
+            window->exiting_ || window->pending_restart_ || !window->contacts_.empty() ||
+            window->panel_!=Panel::kNone) return;
+        if(window->capsule_.End())window->AnimateCapsule(window->capsule_.expanded());
       }, weak_factory_.GetWeakPtr(), epoch));
 }
 void Window::CancelToolbarVisibility() {
   toolbar_timer_.Stop();
-  pending_toolbar_visibility_.reset();
+  capsule_animation_.Stop();capsule_.CancelDrag();capsule_web_gesture_=false;
   ++toolbar_visibility_epoch_;
 }
 void Window::DeferToolbarVisibility(const blink::WebInputEvent& event) {
-  if (!pending_toolbar_visibility_) return;
+  if (!capsule_.dragging()) return;
   using Type = blink::WebInputEvent::Type;
   switch (event.GetType()) {
-    case Type::kGestureScrollBegin:
-    case Type::kGestureScrollUpdate:
     case Type::kGestureScrollEnd:
     case Type::kGestureFlingStart:
-    case Type::kGestureFlingCancel:
-      // Fling updates are generated below Aura, after the fingers are up.
-      // Wait for native input/ACK quiet, not a timer from touch release alone.
-      QueueToolbarVisibility(*pending_toolbar_visibility_);
+      QueueCapsuleSettle();
       break;
     default: break;
   }
 }
 void Window::OnInputEvent(const content::RenderWidgetHost&,
     const blink::WebInputEvent& event, InputEventSource) {
+  if(event.GetType()==blink::WebInputEvent::Type::kMouseWheel && !closing_ && !exiting_ &&
+      !pending_restart_ && !panel_closing_ && panel_==Panel::kNone && toolbar_->GetVisible() &&
+      !address_->HasFocus() && (!keyboard_ || !keyboard_->IsLocalOpen()) &&
+      PreferenceEnabled(state_.global,"toolbar_auto_hide") && capsule_.expanded()) {
+    const auto& wheel=static_cast<const blink::WebMouseWheelEvent&>(event);
+    if(std::isfinite(wheel.delta_y) && wheel.delta_y!=0) {
+      if(!capsule_.dragging()) {capsule_animation_.Stop();capsule_.Begin();}
+      if(capsule_.Move(wheel.delta_y)) {RefreshCapsule();QueueCapsuleSettle();}
+    }
+  }
   DeferToolbarVisibility(event);
 }
 void Window::OnInputEventAck(const content::RenderWidgetHost&,
@@ -1058,13 +1157,30 @@ void Window::OnGestureEvent(ui::GestureEvent* event) {
   if (keyboard_ && keyboard_->IsLocalOpen()) return;
   if(closing_ || exiting_ || pending_restart_) return;
   if(dialogs_->GetVisible()||capture_prompt_->GetVisible())return;
-  if(fullscreen_ || panel_!=Panel::kNone || !PreferenceEnabled(state_.global,"toolbar_auto_hide")) return;
-  if(event->type()==ui::EventType::kGestureScrollBegin) { scroll_distance_=0;scroll_started_=base::TimeTicks::Now(); }
-  if(event->type()==ui::EventType::kGestureScrollUpdate) scroll_distance_+=event->details().scroll_y();
-  if(event->type()==ui::EventType::kGestureScrollEnd || event->type()==ui::EventType::kScrollFlingStart) {
-    double seconds=std::max(.001,(base::TimeTicks::Now()-scroll_started_).InSecondsF());
-    bool hide=scroll_distance_<-48, reveal=scroll_distance_>180 && scroll_distance_/seconds>600;
-    if(hide || reveal) QueueToolbarVisibility(reveal);
+  if(!toolbar_->GetVisible() || panel_closing_ || panel_!=Panel::kNone || address_->HasFocus() ||
+      !PreferenceEnabled(state_.global,"toolbar_auto_hide")) return;
+  if(event->type()==ui::EventType::kGestureScrollBegin) {
+    const bool web=CaptureWebPoint(event->root_location());
+    if(!web)return;
+    CancelToolbarVisibility();capsule_web_gesture_=web;capsule_top_pull_=0;
+    if(web)capsule_.Begin();
   }
+  if(event->type()==ui::EventType::kGestureScrollUpdate && capsule_web_gesture_) {
+    if(page_at_top_ && !capsule_.expanded()) {
+      capsule_top_pull_=std::max(0.,capsule_top_pull_+event->details().scroll_y());
+      if(capsule_top_pull_>=48) {capsule_web_gesture_=false;AnimateCapsule(true);}
+    } else if(capsule_.Move(event->details().scroll_y())) RefreshCapsule();
+  }
+  if(event->type()==ui::EventType::kGestureScrollEnd || event->type()==ui::EventType::kScrollFlingStart) {
+    capsule_web_gesture_=false;QueueCapsuleSettle();
+  }
+}
+void Window::OnRenderFrameMetadataChangedAfterActivation(base::TimeTicks) {
+  if(!capsule_metadata_.IsObserving())return;
+  const bool at_top=capsule_metadata_.GetSource()->LastRenderFrameMetadata().is_scroll_offset_at_top;
+  const bool reached=at_top && !page_at_top_;page_at_top_=at_top;
+  if(reached && !closing_ && !exiting_ && !pending_restart_ && panel_==Panel::kNone &&
+      toolbar_->GetVisible() && !address_->HasFocus() && (!keyboard_ || !keyboard_->IsLocalOpen()) &&
+      PreferenceEnabled(state_.global,"toolbar_auto_hide")) AnimateCapsule(true);
 }
 }  // namespace pen

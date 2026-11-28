@@ -11,6 +11,7 @@
 #include <locale>
 #include <memory>
 #include <optional>
+#include "pen_capsule.h"
 #include <sstream>
 #include <string>
 #include <utility>
@@ -197,7 +198,7 @@ class Window {
   struct {struct {int id=1;}profile;}state_;
   std::string confirmation_;
   UpdateLifecycleTimer toolbar_timer_;
-  std::optional<bool> pending_toolbar_visibility_;
+  CapsuleState capsule_;bool capsule_web_gesture_=true;UpdateLifecycleTimer capsule_animation_;
   uint64_t toolbar_visibility_epoch_=0;
   UpdateLifecycleDeparture tab_departure_;
   UpdateLifecycleSurface prompt;
@@ -328,10 +329,10 @@ int main() {
   Window restarting;
   auto* resumed=restarting.update_controller_.get();resumed->state.stage=UpdateStage::kAvailable;
   restarting.DownloadUpdate();assert(resumed->downloads==1);
-  restarting.pending_toolbar_visibility_=false;
+  restarting.capsule_web_gesture_=true;
   restarting.toolbar_visibility_epoch_=4;
   assert(restarting.BeginRestart(72) && restarting.pending_restart_==72);
-  assert(!restarting.pending_toolbar_visibility_ && restarting.toolbar_visibility_epoch_==5);
+  assert(!restarting.capsule_web_gesture_ && restarting.capsule_animation_.stops==1 && restarting.toolbar_visibility_epoch_==5);
   assert(restarting.toolbar_timer_.stops==1);
   assert(resumed->cancels==1 && resumed->shutdowns==0 && !restarting.updates_stopped_);
   assert(restarting.context_->extension.suspended);

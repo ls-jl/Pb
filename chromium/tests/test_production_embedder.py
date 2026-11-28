@@ -65,11 +65,11 @@ int main() {
 
     def test_actual_menu_preferred_size_fits_visible_panel_under_sanitizers(self):
         source = (ROOT/'embedder/pen_window_menus.cc').read_text()
-        start = source.index('    const auto grid_bounds = ')
+        start = source.index('    auto geometry = Geometry(root_->width()')
         end = source.index('\n    tabs_scroll_->SetContents', start)
         preferred = source[start:end]
         program = r'''
-#include "pen_ui_geometry.h"
+#include "pen_capsule.h"
 #include <cassert>
 namespace gfx { struct Size { int width,height; Size(int w,int h):width(w),height(h){} }; }
 struct Root { int w,h; int width(){return w;} int height(){return h;} };
@@ -80,8 +80,10 @@ void check(int width,int height,bool visible) {
   Root root{width,height}; Root* root_=&root;
   Toolbar toolbar{visible}; Toolbar* toolbar_=&toolbar;
   Grid contents; Grid* grid=&contents;
+  auto CurrentCapsuleGeometry = [&] {return pen::CapsuleBounds(width,height,0,90,140,45,false,visible);};
 ''' + preferred + r'''
-  const auto panel=Geometry(width,height,visible).Panel(false);
+  auto expected=Geometry(width,height,visible);expected.toolbar_height=CurrentCapsuleGeometry().panel_top;
+  const auto panel=expected.Panel(false);
   assert(contents.size.width==panel.width-2 && contents.size.height==panel.height-2);
 }
 int main() {
@@ -98,24 +100,11 @@ int main() {
                 '-x','c++','-','-o',str(binary)],input=program,text=True,check=True,timeout=30)
             subprocess.run([str(binary)],check=True,timeout=10)
 
-    def test_production_toolbar_resize_waits_for_native_scroll_quiet(self):
-        source = (ROOT/'embedder/pen_window_menus.cc').read_text()
-        methods = []
-        for name in ('QueueToolbarVisibility', 'CancelToolbarVisibility',
-                     'DeferToolbarVisibility', 'OnInputEvent', 'OnInputEventAck',
-                     'RenderWidgetHostDestroyed'):
-            start = source.index('void Window::'+name+'(')
-            end = source.index('\n}', start)+2
-            methods.append(source[start:end])
-        fixture = (ROOT/'tests/toolbar_scroll_quiet_fixture.cc').read_text()
-        self.assertEqual(fixture.count('// PRODUCTION_METHODS'), 1)
-        fixture = fixture.replace('// PRODUCTION_METHODS', '\n'.join(methods))
-        with tempfile.TemporaryDirectory(prefix='pen-toolbar-scroll-') as temporary:
-            binary = Path(temporary)/'toolbar-scroll'
-            subprocess.run(['c++', '-std=c++17', '-Wall', '-Wextra', '-Werror',
-                '-fsanitize=address,undefined', '-fno-pie', '-no-pie', '-x', 'c++',
-                '-', '-o', str(binary)], input=fixture, text=True, check=True, timeout=30)
-            subprocess.run([str(binary)], check=True, timeout=10)
+    def test_production_capsule_lifecycle_and_geometry(self):
+        from test_toolbar_lifecycle import run as lifecycle
+        from test_capsule import run as capsule
+        self.assertEqual(lifecycle(), 0)
+        capsule()
 
     def test_renderer_orientation_defaults_execute_the_production_hook(self):
         source = (ROOT/'embedder/pen_main_delegate.cc').read_text()

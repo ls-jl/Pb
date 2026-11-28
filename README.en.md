@@ -47,9 +47,14 @@ MV3 execution and management of loaded extensions; no installation UI is include
 Engine builds and device acceptance are tracked separately and do not certify
 arbitrary Chrome extension compatibility.
 
-Camera/microphone controls are under **Menu → Settings → Privacy & cookies →
-Site permissions**, or the control beside the address field. The latter shows
-the requesting site and live camera/microphone status, with stop/block and reset
+Development sources now use a translucent native capsule with left menu and
+right refresh/stop controls, flanked by circular history and Tabs buttons.
+The compact capsule retains the complete domain. See [capsule migration](tools/CHROMIUM_CAPSULE_TOOLBAR.md)
+for interaction rules and validation limits; this change has not been packaged or device-accepted.
+
+Camera/microphone controls are under **Menu → Site permissions**, also available
+through **Settings → Privacy & cookies**. A menu status dot summarizes live
+activity or failures; its permission panel shows the requesting site, stop/block and reset
 controls in its panel. Eligible foreground requests use native confirmation without
 an extra short-lived tap token. Decisions are document-scoped and can be blocked
 or reset there. Permission, foreground-authority and device errors are distinct;

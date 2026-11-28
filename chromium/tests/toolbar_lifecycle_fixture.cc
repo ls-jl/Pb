@@ -10,6 +10,7 @@
 #include <string>
 #include <tuple>
 #include <utility>
+#include "pen_capsule.h"
 
 #define FROM_HERE 0
 #define LOG(level) std::clog
@@ -33,8 +34,10 @@ struct GestureEvent {
   EventType type() const {return value;}
   const GestureEvent& details() const {return *this;}
   double scroll_y() const {return scroll;}
+  int root_location() const {return 0;}
 };
 }
+namespace content {struct RenderWidgetHost {};}
 namespace pen {
 enum class UpdateStage {kIdle,kInstalling};
 struct UpdateControllerBoundary {
@@ -46,6 +49,7 @@ enum class Panel {kNone,kSettings};
 struct Surface {
   bool visible=true;unsigned changes=0;
   bool GetVisible()const{return visible;}
+  bool HasFocus()const{return false;}
   void SetVisible(bool v){visible=v;++changes;}
   void Cancel(){}
   void Close(){}
@@ -82,8 +86,18 @@ struct Window {
   Keyboard* keyboard_=nullptr;
   Surface* extension_surface_=nullptr;
   Surface* extension_permission_prompt_=nullptr;
-  Timer toolbar_timer_;double scroll_distance_=0;base::TimeTicks scroll_started_;
-  std::optional<bool> pending_toolbar_visibility_;
+  Timer toolbar_timer_,capsule_animation_;
+  CapsuleState capsule_;
+  bool capsule_web_gesture_=false;
+  bool page_at_top_=false;
+  bool panel_closing_=false;
+  double capsule_top_pull_=0;
+  Surface* address_=&surface;
+  unsigned animations=0;
+  content::RenderWidgetHost* capsule_metadata_widget_=nullptr;
+  struct Metadata {int resets=0;void Reset(){++resets;}}capsule_metadata_;
+  struct Observation {int removed=0;void RemoveObservation(content::RenderWidgetHost*){++removed;}}
+      toolbar_input_,toolbar_widget_lifetime_;
   uint64_t toolbar_visibility_epoch_=0;
   struct {bool contact=false;bool empty()const{return !contact;}} contacts_;
   struct {std::map<std::string,std::string> global;} state_;
@@ -91,10 +105,14 @@ struct Window {
   struct WeakFactory {Window* owner;Window* GetWeakPtr(){return owner;}} weak_factory_{this};
   void RebuildPanel(){}void UpdateToolbar(){}
   void SetToolbarVisible(bool);
-  void QueueToolbarVisibility(bool);
+  void QueueCapsuleSettle();
+  void RefreshCapsule(){root_->InvalidateLayout();}
+  bool CaptureWebPoint(int)const{return true;}
+  void AnimateCapsule(bool expanded){++animations;capsule_.SetExpanded(expanded);capsule_.SetProgress(expanded?0:1);}
   void CancelToolbarVisibility();
   void OnGestureEvent(ui::GestureEvent*);
   bool BeginRestart(int);
+  void RenderWidgetHostDestroyed(content::RenderWidgetHost*);
   void StopUpdates() {}  // UpdateController is a boundary in this toolbar fixture.
 };
 PRODUCTION_METHODS
@@ -103,12 +121,13 @@ PRODUCTION_METHODS
 static void require(bool value,const char* detail) {
   if(!value){std::cerr<<"TOOLBAR_LIFECYCLE_FAILURE "<<detail<<'\n';std::exit(5);}
 }
-static void arm(pen::Window& window,bool reveal=false) {
+static void arm(pen::Window& window) {
   window.dialog.visible=window.prompt.visible=false;
-  window.surface.visible=reveal?false:true;
+  window.surface.visible=true;
+  window.capsule_.SetExpanded(true);window.capsule_.SetProgress(0);
   for(auto type:{ui::EventType::kGestureScrollBegin,ui::EventType::kGestureScrollUpdate,ui::EventType::kGestureScrollEnd}) {
     if(type==ui::EventType::kGestureScrollEnd)base::TimeTicks::clock+=100;
-    ui::GestureEvent event{type,reveal?240.0:-80.0};window.OnGestureEvent(&event);
+    ui::GestureEvent event{type,-80.0};window.OnGestureEvent(&event);
   }
 }
 int main(){
@@ -123,8 +142,8 @@ int main(){
     else if(state==2)window.closing_=true;
     else window.pending_restart_=state;
     window.toolbar_timer_.Fire();
-    require(window.surface.changes==unsigned(state==0),"late hide resized terminal/restarting view");
-    require(window.layout.layouts==2*unsigned(state==0),"late hide performed layout");++cases;
+    require(window.animations==unsigned(state==0),"late snap animated terminal/restarting view");
+    require(window.surface.changes==0,"scroll snap changed toolbar visibility or viewport");++cases;
   }
   for(int state:{1,2,72,73,75}) {
     pen::Window window;
@@ -133,10 +152,11 @@ int main(){
   }
   for(int code:{72,73,75}) {
     pen::Window window;arm(window);auto late=window.toolbar_timer_.callback;
+    const auto stops=window.toolbar_timer_.stops;
     require(window.BeginRestart(code),"valid restart refused");
     require(window.context_.value.extension_boundary.suspended,"restart kept extension management admitted");
-    require(!window.toolbar_timer_.callback && window.toolbar_timer_.stops==1,"restart did not cancel timer");
-    late();require(window.surface.changes==0 && window.layout.layouts==0,"already-dispatched callback escaped restart gate");++cases;
+    require(!window.toolbar_timer_.callback && window.toolbar_timer_.stops==stops+1,"restart did not cancel timer");
+    late();require(window.animations==0 && window.surface.changes==0,"already-dispatched callback escaped restart gate");++cases;
   }
   for (int condition : {0, 1, 2}) {
     pen::Window window;
@@ -152,18 +172,30 @@ int main(){
     pen::Window window;arm(window);require(!window.BeginRestart(99),"invalid restart accepted");
     require(!window.context_.value.extension_boundary.suspended,"rejected restart suspended extension management");
     require(bool(window.toolbar_timer_.callback),"invalid restart changed pending timer");
-    window.toolbar_timer_.Fire();require(window.surface.changes==1,"normal hide lost after rejected restart");++cases;
+    window.toolbar_timer_.Fire();require(window.animations==1,"normal snap lost after rejected restart");++cases;
   }
   {
-    pen::Window window;arm(window,true);window.toolbar_timer_.Fire();
-    require(window.surface.visible && window.surface.changes==1,"normal reveal lost");++cases;
+    pen::Window window;window.surface.visible=false;window.SetToolbarVisible(true);
+    require(window.surface.visible && window.surface.changes==1,"explicit reveal lost");++cases;
   }
   for(int condition:{0,1,2}) {
     pen::Window window;arm(window);
     if(condition==0)window.contacts_.contact=true;
-    if(condition==1)window.fullscreen_=true;
+    if(condition==1)window.exiting_=true;
     if(condition==2)window.panel_=pen::Panel::kSettings;
-    window.toolbar_timer_.Fire();require(window.surface.changes==0,"existing contact/fullscreen/panel guard regressed");++cases;
+    window.toolbar_timer_.Fire();require(window.animations==0,"existing contact/exit/panel guard regressed");++cases;
+  }
+  {
+    pen::Window window;content::RenderWidgetHost primary,iframe;
+    window.capsule_metadata_widget_=&primary;
+    arm(window);auto late=window.toolbar_timer_.callback;
+    window.RenderWidgetHostDestroyed(&iframe);
+    require(bool(window.toolbar_timer_.callback)&&window.capsule_metadata_.resets==0,
+        "unrelated iframe destruction interrupted current chrome");
+    window.RenderWidgetHostDestroyed(&primary);
+    require(!window.toolbar_timer_.callback&&window.capsule_metadata_.resets==1&&
+        !window.capsule_metadata_widget_,"primary metadata ownership outlived its widget");
+    late();require(window.animations==0,"destroyed primary revived old animation");++cases;
   }
   std::cout<<"Actual toolbar lifecycle: "<<cases<<" timer/late callback/gesture/restart/control cases passed\n";
 }

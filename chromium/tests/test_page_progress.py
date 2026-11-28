@@ -62,8 +62,8 @@ class PageProgress(unittest.TestCase):
     def test_late_progress_cannot_resurrect_stopped_load(self):
         self.run_fixture(('contents_->IsLoading() && progress < 1','progress < 1'))
 
-    def test_progress_cannot_move_inside_the_toolbar(self):
-        self.run_fixture(('Rect(geometry.Progress())','UiRect{0,0,geometry.width,kPageProgressHeight}'))
+    def test_progress_cannot_escape_the_capsule(self):
+        self.run_fixture(('Rect(capsule.progress)','UiRect{0,0,geometry.width,kPageProgressHeight}'))
 
 
 if __name__=='__main__':unittest.main()

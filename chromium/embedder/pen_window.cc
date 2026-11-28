@@ -80,31 +80,51 @@ BEGIN_METADATA(DismissButton)
 END_METADATA
 class ChromeLayout final : public views::LayoutManager {
  public:
-  ChromeLayout(views::View* toolbar, views::Textfield* address, PermissionStatusButton* permission,
+  ChromeLayout(views::View* toolbar, CapsuleAddressField* address, PermissionStatusButton* permission,
       const std::array<raw_ptr<views::View>, 5>& buttons, views::WebView* web,
       views::ProgressBar* progress, views::Button* dismiss, views::ScrollView* tabs,
-      views::View* header, views::View* dialog, views::View* capture, views::View* indicator, views::View* recovery, const Panel* panel);
+      views::View* header, views::View* dialog, views::View* capture, views::View* indicator, views::View* recovery, const Panel* panel,
+      const CapsuleState* capsule, const bool* can_forward, const bool* dark);
   ~ChromeLayout() override;
   void Layout(views::View* host) override {
-    auto geometry = Geometry(host->width(), host->height(), toolbar_->GetVisible());
-    toolbar_->SetBounds(0, 0, geometry.width, geometry.toolbar_height);
-    address_->SetBoundsRect(Rect(geometry.AddressWithPermission(permission_->expanded())));
-    permission_->SetBoundsRect(Rect(geometry.Permission(permission_->expanded())));
-    permission_->SetVisible(toolbar_->GetVisible());
+    const auto metrics = address_->MeasureAddress();
+    const bool visible = toolbar_->GetVisible();
+    const auto capsule = CapsuleBounds(host->width(),host->height(),capsule_->progress(),
+        metrics.domain,metrics.body,metrics.scheme,*can_forward_,visible);
+    auto geometry = Geometry(host->width(),host->height(),visible);
+    geometry.toolbar_height = capsule.panel_top;
+    toolbar_->SetBoundsRect(Rect(capsule.capsule));
+    if (toolbar_->layer()) toolbar_->layer()->SetRoundedCornerRadius(gfx::RoundedCornersF(capsule.capsule.height/2.f));
+    address_->SetBoundsRect(Rect(capsule.address));
+    address_->SetPresentation(*dark_,capsule_->progress(),capsule.optional,capsule.scheme_allowed);
+    permission_->SetVisible(false);
     address_->SetVisible(toolbar_->GetVisible());
+    const UiRect slots[] = {capsule.back,capsule.forward,capsule.tabs,capsule.reload,capsule.menu};
     for (int index = 0; index < 5; ++index) {
-      buttons_[index]->SetBoundsRect(Rect(geometry.Button(index)));
-      buttons_[index]->SetVisible(toolbar_->GetVisible());
+      buttons_[index]->SetBoundsRect(Rect(slots[index]));
+      const bool show = visible && capsule_->progress() < .999 && slots[index].width > 0 &&
+          (index != 1 || *can_forward_);
+      buttons_[index]->SetVisible(show);
+      buttons_[index]->SetCanProcessEventsWithinSubtree(show &&
+          (index >= 3 ? capsule.optional >= .5 : capsule_->progress() < .9));
+      if (buttons_[index]->layer()) {
+        buttons_[index]->layer()->SetOpacity(index >= 3 ? capsule.optional : 1-capsule_->progress());
+        buttons_[index]->layer()->SetRoundedCornerRadius(gfx::RoundedCornersF(slots[index].height/2.f));
+      }
     }
-    web_->SetBoundsRect(Rect(geometry.Content()));
-    recovery_->SetBoundsRect(Rect(geometry.Content()));
-    progress_->SetBoundsRect(Rect(geometry.Progress()));
-    dismiss_->SetBoundsRect(Rect(geometry.Content()));
+    // Floating chrome must never resize or recopy WebContents on animation ticks.
+    web_->SetBoundsRect(host->GetLocalBounds());
+    recovery_->SetBoundsRect(host->GetLocalBounds());
+    progress_->SetBoundsRect(Rect(capsule.progress));
+    dismiss_->SetBoundsRect(host->GetLocalBounds());
     auto bounds = *panel_ == Panel::kTabs ? geometry.Panel(true) :
         *panel_ == Panel::kMenu ? geometry.Panel(false) : geometry.Content();
-    int header_height = PanelHeader(*panel_) ? 32 : 0;
-    header_->SetBounds(bounds.x, bounds.y, bounds.width, header_height);
-    tabs_->SetBounds(bounds.x, bounds.y + header_height, bounds.width, bounds.height - header_height);
+    if (*panel_ == Panel::kMenu) bounds.x = 0;
+    const bool tabs = *panel_ == Panel::kTabs;
+    int header_height = tabs ? std::min(44,bounds.height) : PanelHeader(*panel_) ? 32 : 0;
+    header_->SetBounds(bounds.x, tabs ? bounds.y+bounds.height-header_height : bounds.y,
+        bounds.width, header_height);
+    tabs_->SetBounds(bounds.x, bounds.y + (tabs ? 0 : header_height), bounds.width, bounds.height - header_height);
     dialog_->SetBounds(0,0,host->width(),host->height());
     capture_->SetBounds(0,0,host->width(),host->height());
     int badge_width = std::max(0, std::min(280, host->width() - 16));
@@ -115,7 +135,7 @@ class ChromeLayout final : public views::LayoutManager {
   gfx::Size GetPreferredSize(const views::View* host, const views::SizeBounds&) const override { return host->size(); }
  private:
   raw_ptr<views::View> toolbar_;
-  raw_ptr<views::Textfield> address_;
+  raw_ptr<CapsuleAddressField> address_;
   raw_ptr<PermissionStatusButton> permission_;
   std::array<raw_ptr<views::View>, 5> buttons_;
   raw_ptr<views::WebView> web_;
@@ -128,13 +148,16 @@ class ChromeLayout final : public views::LayoutManager {
   raw_ptr<views::View> indicator_;
   raw_ptr<views::View> recovery_;
   raw_ptr<const Panel> panel_;
+  raw_ptr<const CapsuleState> capsule_;
+  raw_ptr<const bool> can_forward_, dark_;
 };
-ChromeLayout::ChromeLayout(views::View* toolbar, views::Textfield* address, PermissionStatusButton* permission,
+ChromeLayout::ChromeLayout(views::View* toolbar, CapsuleAddressField* address, PermissionStatusButton* permission,
     const std::array<raw_ptr<views::View>, 5>& buttons, views::WebView* web,
     views::ProgressBar* progress, views::Button* dismiss, views::ScrollView* tabs,
-    views::View* header, views::View* dialog, views::View* capture, views::View* indicator, views::View* recovery, const Panel* panel)
+    views::View* header, views::View* dialog, views::View* capture, views::View* indicator, views::View* recovery, const Panel* panel,
+    const CapsuleState* capsule, const bool* can_forward, const bool* dark)
     : toolbar_(toolbar), address_(address), permission_(permission), buttons_(buttons), web_(web),
-      progress_(progress), dismiss_(dismiss), tabs_(tabs), header_(header), dialog_(dialog), capture_(capture), indicator_(indicator), recovery_(recovery), panel_(panel) {}
+      progress_(progress), dismiss_(dismiss), tabs_(tabs), header_(header), dialog_(dialog), capture_(capture), indicator_(indicator), recovery_(recovery), panel_(panel),capsule_(capsule),can_forward_(can_forward),dark_(dark) {}
 ChromeLayout::~ChromeLayout() = default;
 void Icon(views::ImageButton* button, const gfx::VectorIcon& icon, SkColor color) {
   button->SetImageModel(views::Button::STATE_NORMAL, ui::ImageModel::FromVectorIcon(icon, color, 20));
@@ -210,29 +233,31 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
   SkColor background = dark_ ? SkColorSetRGB(41,42,45) : SkColorSetRGB(241,243,244);
   SkColor foreground = dark_ ? SkColorSetRGB(232,234,237) : SkColorSetRGB(32,33,36);
   root->SetBackground(views::CreateSolidBackground(background));
-  toolbar->SetBackground(views::CreateSolidBackground(background));
+  StyleCapsuleSurface(toolbar,dark_);
+  toolbar->SetCanProcessEventsWithinSubtree(false);
   toolbar->SetVisible(!base::CommandLine::ForCurrentProcess()->HasSwitch("pen-hide-toolbar"));
-  address_ = root->AddChildView(std::make_unique<views::Textfield>());
+  address_ = root->AddChildView(std::make_unique<CapsuleAddressField>(base::BindRepeating(
+      &Window::AnimateCapsule,base::Unretained(this),true)));
   address_->SetController(this);
   address_->SetAccessibleName(Text("address"));
   address_->SetTextInputType(ui::TEXT_INPUT_TYPE_URL);
   StyleChromeTextfield(address_, dark_);
+  address_->SetBackgroundColor(SK_ColorTRANSPARENT);
+  address_->SetBorder(views::CreateEmptyBorder(0));
   address_->SetPaintToLayer();
   address_->layer()->SetRoundedCornerRadius(gfx::RoundedCornersF(8));
   address_->layer()->SetMasksToBounds(true);
   permission_button_ = root->AddChildView(std::make_unique<PermissionStatusButton>(
       base::BindRepeating(&Window::OpenPermissions,base::Unretained(this))));
-  back_ = root->AddChildView(std::make_unique<views::ImageButton>(base::BindRepeating(
-      [](Window* window) { window->contents_->GetController().GoBack(); }, base::Unretained(this))));
-  forward_ = root->AddChildView(std::make_unique<views::ImageButton>(base::BindRepeating(
-      [](Window* window) { window->contents_->GetController().GoForward(); }, base::Unretained(this))));
+  back_ = root->AddChildView(std::make_unique<ToolButton>(base::BindRepeating(
+      [](Window* window) { window->ClosePanel();window->contents_->GetController().GoBack(); }, base::Unretained(this))));
+  forward_ = root->AddChildView(std::make_unique<ToolButton>(base::BindRepeating(
+      [](Window* window) { window->ClosePanel();window->contents_->GetController().GoForward(); }, base::Unretained(this))));
   tabs_button_ = root->AddChildView(std::make_unique<ToolButton>(
       base::BindRepeating(&Window::ToggleTabs, base::Unretained(this))));
   action_ = root->AddChildView(std::make_unique<ToolButton>(base::BindRepeating(
       [](Window* window) {
-        if (window->tabs_open_) window->NewTab();
-        else if (OverflowStack(window->panel_)) window->Exit(74);
-        else if (window->contents_->IsLoading()) window->contents_->Stop();
+        if (window->contents_->IsLoading()) window->contents_->Stop();
         else window->contents_->GetController().Reload(content::ReloadType::NORMAL, false);
       }, base::Unretained(this))));
   more_ = root->AddChildView(std::make_unique<ToolButton>(base::BindRepeating(
@@ -243,7 +268,7 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
   update_notice_dot_->SetVisible(false);
   for (views::ImageButton* button : {back_.get(), forward_.get(), static_cast<views::ImageButton*>(action_.get()),
         static_cast<views::ImageButton*>(tabs_button_.get()), static_cast<views::ImageButton*>(more_.get())}) {
-    button->SetBackground(views::CreateRoundedRectBackground(background, 6));
+    StyleCapsuleSurface(button,dark_,button==back_ || button==forward_ || button==tabs_button_);
     button->SetImageHorizontalAlignment(views::ImageButton::ALIGN_CENTER);
     button->SetImageVerticalAlignment(views::ImageButton::ALIGN_MIDDLE);
   }
@@ -301,7 +326,12 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
   dialogs_=root->AddChildView(std::make_unique<WebDialogView>(this));
   capture_prompt_=root->AddChildView(std::make_unique<CapturePrompt>(this));
   root->SetLayoutManager(std::make_unique<ChromeLayout>(toolbar, address_, permission_button_,
-      std::array<raw_ptr<views::View>,5>{back_, forward_, tabs_button_, action_, more_}, web_view_, progress_, dismiss_, tabs_scroll_, panel_header_, dialogs_, capture_prompt_, capture_indicator_, recovery_host_, &panel_));
+      std::array<raw_ptr<views::View>,5>{back_, forward_, tabs_button_, action_, more_}, web_view_, progress_, dismiss_, tabs_scroll_, panel_header_, dialogs_, capture_prompt_, capture_indicator_, recovery_host_, &panel_, &capsule_, &capsule_forward_, &dark_));
+  // Layered chrome is above the embedded native WebView, but the shared scrim
+  // stays below it so it never paints an opaque strip behind the capsule.
+  root->ReorderChildView(web_view_,0);
+  root->ReorderChildView(recovery_host_,1);
+  root->ReorderChildView(dismiss_,2);
   delegate_ = std::make_unique<views::WidgetDelegate>();
   delegate_->SetContentsView(std::move(root));
   widget_ = std::make_unique<views::Widget>();
@@ -381,6 +411,7 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
 }
 void Window::CreateContents() {
   CancelToolbarVisibility();
+  capsule_metadata_.Reset();capsule_metadata_widget_=nullptr;
   toolbar_input_.RemoveAllObservations();
   toolbar_widget_lifetime_.RemoveAllObservations();
   recovery_needed_=false;
@@ -425,6 +456,9 @@ void Window::CreateContents() {
     keyboard_->SetLocalUi(dark_, base::BindRepeating([](base::WeakPtr<Window> window) {
       if (!window || window->closing_) return;
       window->CancelToolbarVisibility();
+      if(window->keyboard_ && window->keyboard_->IsAddressEditing()) {
+        window->capsule_.SetExpanded(true);window->capsule_.SetProgress(0);
+      }
       window->contacts_.clear();
       window->PublishGesturePolicy();
       window->UpdateToolbar();
@@ -441,6 +475,8 @@ void Window::CreateContents() {
 Window::~Window() {
   exiting_ = true;
   CancelToolbarVisibility();
+  panel_close_timer_.Stop();
+  capsule_metadata_.Reset();capsule_metadata_widget_=nullptr;
   toolbar_input_.RemoveAllObservations();
   toolbar_widget_lifetime_.RemoveAllObservations();
   StopUpdates();
@@ -572,6 +608,7 @@ void Window::UpdatePermissionStatus() {
       u" · "+Text("capture_state_blocked")+u" "+base::NumberToString16(denied_count);
   else if(count>1)summary+=u" +"+base::NumberToString16(count-1);
   permission_button_->SetStatus(std::move(origin),std::move(summary),std::move(detail),dark_,active,alert);
+  more_->SetPermissionStatus(count>0,active,alert);
   root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
   auto address=address_->bounds(),button=permission_button_->bounds();
   LOG(INFO)<<"Pen permission toolbar count="<<count<<" panel="<<static_cast<int>(panel_)
@@ -580,9 +617,13 @@ void Window::UpdatePermissionStatus() {
   if(panel_==Panel::kPermissions)RebuildPanel();
 }
 bool Window::CaptureWebPoint(gfx::Point point) const {
-  return !closing_ && !exiting_ && !pending_restart_ && panel_ == Panel::kNone &&
+  return !closing_ && !exiting_ && !pending_restart_ && !panel_closing_ && panel_ == Panel::kNone &&
       !recovery_needed_ && web_view_->GetVisible() && !dialogs_->GetVisible() && !capture_prompt_->GetVisible() && web_view_->bounds().Contains(point) &&
-      !(capture_indicator_->GetVisible() && capture_indicator_->bounds().Contains(point));
+      !(capture_indicator_->GetVisible() && capture_indicator_->bounds().Contains(point)) &&
+      !(toolbar_->GetVisible() && toolbar_->bounds().Contains(point)) &&
+      !(back_->GetVisible() && back_->bounds().Contains(point)) &&
+      !(forward_->GetVisible() && forward_->bounds().Contains(point)) &&
+      !(tabs_button_->GetVisible() && tabs_button_->bounds().Contains(point));
 }
 bool Window::HandleKeyEvent(views::Textfield*, const ui::KeyEvent& event) {
   if (event.type() != ui::EventType::kKeyPressed || event.key_code() != ui::VKEY_RETURN) return false;
@@ -599,6 +640,7 @@ void Window::DidFinishNavigation(content::NavigationHandle* navigation) {
   ++navigation_epoch_;
   if (!same_document) {
     CancelToolbarVisibility();
+    capsule_.SetProgress(capsule_.expanded()?0:1);
     recovery_needed_ = false;
     InstallRecoveryView();
     tab_departure_.Cancel();
@@ -826,7 +868,7 @@ void Window::PrimaryMainFrameRenderProcessGone(base::TerminationStatus status) {
   capture_prompt_->Cancel();
   tab_departure_.Cancel();++tab_document_epoch_;++navigation_epoch_;visit_.reset();
   dialogs_->CancelDialogs(contents_.get(),true);
-  CancelToolbarVisibility();contacts_.clear();scroll_distance_=0;
+  CancelToolbarVisibility();contacts_.clear();capsule_.SetProgress(capsule_.expanded()?0:1);
   if(fullscreen_)ExitFullscreenModeForTab(contents_.get());
   SetToolbarVisible(true);progress_->SetVisible(false);
   InstallRecoveryView();UpdateToolbar();
@@ -836,7 +878,7 @@ void Window::PrimaryMainFrameRenderProcessGone(base::TerminationStatus status) {
 }
 void Window::UpdateToolbar() {
   if(closing_) return;
-  bool blocked = panel_ != Panel::kNone || pending_restart_ || tab_departure_.busy() ||
+  bool blocked = panel_ != Panel::kNone || panel_closing_ || pending_restart_ || tab_departure_.busy() ||
       (dialogs_&&dialogs_->GetVisible()) || (capture_prompt_&&capture_prompt_->GetVisible());
   if(keyboard_)keyboard_->SetWebInputBlocked(blocked||recovery_needed_||contents_->IsCrashed());
   const bool local_keyboard = keyboard_ && keyboard_->IsLocalOpen();
@@ -848,18 +890,21 @@ void Window::UpdateToolbar() {
       !(capture_prompt_&&capture_prompt_->GetVisible());
   back_->SetEnabled(interactive && contents_->GetController().CanGoBack());
   forward_->SetEnabled(interactive && contents_->GetController().CanGoForward());
+  capsule_forward_ = contents_->GetController().CanGoForward();
   tabs_button_->SetEnabled(interactive);more_->SetEnabled(interactive);address_->SetEnabled(interactive);
   SkColor foreground = dark_ ? SkColorSetRGB(232,234,237) : SkColorSetRGB(32,33,36);
   tabs_button_->SetShape(ToolButton::kCount, foreground, static_cast<int>(state_.tabs.size()));
-  action_->SetEnabled(interactive && (!tabs_open_ || CanCreateLogicalTab(state_.next_tab_id,pending_popups_)));
-  action_->SetTooltipText(Text(tabs_open_ ? "new_tab" : OverflowStack(panel_) ? "shutdown" : contents_->IsLoading() ? "stop" : "reload"));
-  action_->SetShape(OverflowStack(panel_) ? ToolButton::kPower : ToolButton::kImage, foreground);
-  more_->SetShape(OverflowStack(panel_) ? ToolButton::kImage : ToolButton::kMore, foreground);
+  action_->SetEnabled(interactive);
+  if(tabs_new_button_)tabs_new_button_->SetEnabled(interactive && CanCreateLogicalTab(state_.next_tab_id,pending_popups_));
+  action_->SetTooltipText(Text(contents_->IsLoading() ? "stop" : "reload"));
+  action_->SetShape(ToolButton::kImage, foreground);
+  more_->SetShape(ToolButton::kMore, foreground);
   RefreshUpdateNotice();
   Icon(more_, vector_icons::kCloseIcon, foreground);
-  Icon(action_, tabs_open_ ? vector_icons::kAdd2Icon : contents_->IsLoading() ? vector_icons::kCloseIcon : vector_icons::kRefreshIcon,
+  Icon(action_, contents_->IsLoading() ? vector_icons::kCloseIcon : vector_icons::kRefreshIcon,
       dark_ ? SkColorSetRGB(232,234,237) : SkColorSetRGB(32,33,36));
   LogUpdateUi();
+  RefreshCapsule();
 }
 void Window::ToggleTabs() {
   if (panel_ == Panel::kTabs) ClosePanel();
@@ -867,6 +912,17 @@ void Window::ToggleTabs() {
 }
 void Window::RebuildTabs(bool position_current) {
   int previous_offset = tabs_scroll_->GetVisibleRect().y();
+  tabs_new_button_=nullptr;panel_header_->RemoveAllChildViews();
+  panel_header_->SetLayoutManager(std::make_unique<views::FillLayout>());
+  tabs_new_button_=panel_header_->AddChildView(std::make_unique<views::MdTextButton>(
+      base::BindRepeating(&Window::NewTab,weak_factory_.GetWeakPtr()),Text("new_tab")));
+  tabs_new_button_->SetImageModel(views::Button::STATE_NORMAL,
+      ui::ImageModel::FromVectorIcon(vector_icons::kAdd2Icon,dark_?SK_ColorWHITE:SK_ColorBLACK,20));
+  tabs_new_button_->SetBgColorOverrideDeprecated(dark_?SkColorSetRGB(60,64,67):SK_ColorWHITE);
+  tabs_new_button_->SetEnabledTextColors(dark_?SK_ColorWHITE:SK_ColorBLACK);
+  tabs_new_button_->SetCornerRadius(8);StyleChromeAction(tabs_new_button_);
+  tabs_new_button_->SetEnabled(!pending_restart_ && !exiting_ && !tab_departure_.busy() &&
+      CanCreateLogicalTab(state_.next_tab_id,pending_popups_));
   if (!tab_list_.view()) {
     auto list = std::make_unique<views::View>();
     tab_list_.SetView(list.get());
