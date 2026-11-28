@@ -84,3 +84,49 @@ overlay replay/input coverage; and ARM64 syntax/API checks for all three changed
 Views translation units. The temporary-overlay compile emits Chromium's existing
 unsafe-buffer plugin path notice; it is not a complete GN build or static-analysis
 certification. No engine link, AMR, device install, push or release was performed.
+
+## Requested Package And Installation (2026-11-29)
+
+The subsequent explicit packaging request approved merging the current platform
+baseline (`refactor/browser-platform@f7e4b81`) beneath this UI. The merge preserves
+the bounded allocator, GPU ownership and Bluetooth/audio behavior; experimental
+GPU upload reclamation remains disabled in the ordinary package.
+
+The actual ARM64 build exposed two issues not certified by the earlier syntax
+check: raw capsule-slot indexing and an incomplete address-field type in popup
+adoption. These are fixed with `std::array` and the owning control header, without
+relaxing compiler safety checks. The capsule build has a distinct license-audit
+profile; the sole GN input change is adding `pen_capsule.h`. Upstream notice
+bytes and the previous audit profiles are unchanged.
+
+Completed checks: actual engine compile/link; 71 engine patches and dependency
+replay; production dependency graph; fresh platform and GPU helper builds;
+complete upstream notice discovery; runtime/source binding; AArch64 dependency
+closure; glibc 2.31 provider check; and the standalone AMR launch contract.
+Capsule, toolbar lifecycle, progress/layout, permission indicator, control-update
+and theme tests pass, including their focused ASan/UBSan cases. This is not a
+release regression or physical UI/media acceptance.
+
+Ordinary offline test package (no log-upload credentials or diagnostic port):
+
+```text
+8001237796221269.1_0_13.amr
+SHA256 ee1668da88e03417e7461289d683215c2929fd5fd46602d0d28b2b6eb0481ae5
+Installed engine SHA256 2746775eecffdcca978111627f966a47f29109ff9a79041041f00c7b3eb27102
+```
+
+Orange, Y02, Y02-1 and Y07 all acknowledge installation and match the admitted
+manifest, engine, launch contract and JSAPI code/data/symbols. The existing
+installer-transform verifier checks firmware SONAME/RUNPATH rewriting rather
+than treating a renamed/rewritten JSAPI as byte-identical. Existing data-file
+digests are unchanged. Y02-1 had no data directory before installation; the
+installer created an empty directory, independently checked as genuinely empty.
+Temporary uploaded AMRs are removed, boot identities are unchanged, and no
+browser process was started for this install-only batch.
+
+Private build and installation evidence is retained under
+`/home/ls-jl/.cache/chromium-ydp-trials/capsule-ui.EF9W6gPY` outside Git. Failed
+verification attempts remain there alongside successful read-only rechecks;
+they are not overwritten or counted as hardware failures. No version bump,
+main merge, push, publication, firmware change or device gameplay was performed.
+Physical alpha/blur, animation, native IME and input acceptance remain pending.
