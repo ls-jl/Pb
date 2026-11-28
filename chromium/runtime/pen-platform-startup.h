@@ -57,7 +57,7 @@ class Startup {
   int failure_code() const { return failure_code_; }
   pen_gpu_stage first_failure() const { return first_failure_; }
   Ownership ownership() const { return ownership_; }
-  std::vector<std::string> WestonArguments(const std::string& root, const std::string& work,
+  std::vector<std::string> WestonArguments(const std::string& root, const std::string&,
       const std::string& scanout_width, const std::string& scanout_height, int rotation) const {
     // Geometry has already been resolved and validated by the host. Weston
     // interprets transforms in the opposite direction to the host convention.
@@ -65,7 +65,7 @@ class Startup {
     return {"--backend=headless-backend.so", "--shell=" + root + "/modules/pen-shell.so",
         accelerated() ? "--use-gl" : "--use-pixman", "--width=" + scanout_width,
         "--height=" + scanout_height, "--transform=" + std::string(transforms[rotation / 90]),
-        "--scale=1", "--idle-time=0", "--socket=pen-chromium", "--no-config", "--log=" + work + "/weston.log"};
+        "--scale=1", "--idle-time=0", "--socket=pen-chromium", "--no-config", "--log=/dev/stderr"};
   }
   const char* profile() const {
     switch (backend_) {

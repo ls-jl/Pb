@@ -11,6 +11,8 @@
 #include "BrowserTouchPlatform.h"
 #include "BrowserLaunchDiagnostics.h"
 #include "../../../chromium/shared/pen-launch-budget.h"
+#include "../../../chromium/shared/pen-device-consent.h"
+#include "../../../chromium/shared/pen-run-log.h"
 #include "../../../chromium/shared/pen-launch-input.h"
 #include "BrowserVisibilityCopy.h"
 #include "../../../chromium/shared/pen-webgl-sync-policy.h"
@@ -566,6 +568,47 @@ static bool publishHostScene(const std::string& workdir, const std::string& sess
     return true;
 }
 
+// Retire device bodies under the queue lock; leave its canonical Chromium
+// index intact. The queue prunes missing bodies on its next normal Load().
+bool clearLegacyDeviceReports(JSContext* ctx,int dir)
+{
+    struct stat st{};
+    if(fstatat(dir,"state.json",&st,AT_SYMLINK_NOFOLLOW))return errno==ENOENT;
+    const auto bytes=pen::private_state::Read(dir,"state.json",64*1024);
+    if(bytes.empty())return false;
+    JSValue state=JS_ParseJSON(ctx,bytes.data(),bytes.size(),"diagnostics-index");
+    if(JS_IsException(state)){
+        JSValue exception=JS_GetException(ctx);JS_FreeValue(ctx,exception);return false;
+    }
+    JSValue rows=JS_GetPropertyStr(ctx,state,"records"),length=JS_GetPropertyStr(ctx,rows,"length");
+    int32_t count=0;
+    bool ok=JS_IsArray(ctx,rows)==1 && !JS_ToInt32(ctx,&count,length) && count>=0 && count<=3;
+    JS_FreeValue(ctx,length);
+    for(int32_t i=0;ok && i<count;++i){
+        JSValue row=JS_GetPropertyUint32(ctx,rows,static_cast<uint32_t>(i));
+        const auto kind=getStringProperty(ctx,row,"kind","");
+        const auto id=getStringProperty(ctx,row,"event_id","");
+        if(kind=="device"){
+            bool valid=id.size()==36;
+            for(size_t j=0;valid && j<id.size();++j)
+                valid=(j==8 || j==13 || j==18 || j==23)?id[j]=='-':
+                    std::string("0123456789abcdef").find(id[j])!=std::string::npos;
+            if(!valid)ok=false;
+            else {
+                const auto name=id+".json.gz";
+                if(!fstatat(dir,name.c_str(),&st,AT_SYMLINK_NOFOLLOW)){
+                    ok=S_ISREG(st.st_mode) && st.st_uid==geteuid() && st.st_nlink==1 &&
+                        (st.st_mode&07777)==0600 && !unlinkat(dir,name.c_str(),0);
+                }else ok=errno==ENOENT;
+            }
+        }else if(kind!="server_issue")ok=false;
+        JS_FreeValue(ctx,row);
+    }
+    JS_FreeValue(ctx,rows);JS_FreeValue(ctx,state);
+    if(!ok){JSValue exception=JS_GetException(ctx);JS_FreeValue(ctx,exception);}
+    return ok && !fsync(dir);
+}
+
 class JSBrowserPlayer : public JQBaseObject {
 public:
     JSBrowserPlayer()
@@ -581,7 +624,7 @@ public:
         if(JQuick::getAppid(ctx)!="8001237796221269"){info.GetReturnValue().Set("");return;}
         const std::string data=JQuick::getDataDir(ctx), workspace=JQuick::getWorkspace(ctx);
         if(data.empty()||data.front()!='/'||workspace.empty()||workspace.front()!='/'){info.GetReturnValue().Set("");return;}
-        const std::string work=data+"/browser/chromium",dir=work+"/diagnostics",path=dir+"/launch-consent";
+        const std::string work=data+"/browser/chromium",dir=work+"/diagnostics";
         const std::string op=getStringProperty(ctx,info.Length()?info[0]:JS_UNDEFINED,"operation","");
         const auto owner=getStringProperty(ctx,info.Length()?info[0]:JS_UNDEFINED,"owner","");
         if(op=="holeStart"||op=="holeEnd"||op=="holeCancel"){
@@ -593,14 +636,23 @@ public:
             info.GetReturnValue().Set(false);return;
         }
         if(op=="end"){
-            if(owner==launchCode_){launchDiag_.stop();launchCode_.clear();}
+            if(owner==launchCode_){
+                launchDiag_.stop();manualDiag_.stop();launchCode_.clear();
+                if(!manualEpoch_.empty() && process::readSessionValue(dir,"manual-upload")==manualEpoch_)
+                    writeFileAtomic(dir+"/manual-upload","off",0600,true);
+                if(validSessionId(manualCode_)){
+                    int d=pen::private_state::Directory(dir);
+                    if(d>=0){pen::private_state::Lock guard(d);if(guard)pen_launch::removeGroup(d,"launch-"+manualCode_);close(d);}
+                }
+            }
             info.GetReturnValue().Set(std::string());return;
         }
-        if(op!="status" && op!="open" && op!="enable" && op!="disable" && op!="start"){
+        if(op!="status" && op!="open" && op!="enable" && op!="disable" && op!="start" &&
+            op!="manualUpload" && op!="cancelManual"){
             info.GetReturnValue().Set("");return;
         }
         std::string uploadConfig;
-        bool uploadConfigured=false,betaAuto=false;
+        bool uploadConfigured=false;
         if(secureLaunchCredential(workspace+"/assets",&uploadConfig)){
             JSValue config=JS_ParseJSON(ctx,uploadConfig.c_str(),uploadConfig.size(),"launch-upload-config");
             if(!JS_IsException(config) && JS_IsObject(config)){
@@ -608,57 +660,90 @@ public:
                 uploadConfigured=getStringProperty(ctx,config,"endpoint","")=="https://cdn.ls-jl.cn/api/logs" &&
                     token.size()>=32 && token.size()<=4096 &&
                     token.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._~+/-=")==std::string::npos;
-                betaAuto=uploadConfigured && getStringProperty(ctx,config,"startup_policy","")=="beta-auto-v1";
             }else if(JS_IsException(config)){
                 JSValue exception=JS_GetException(ctx);JS_FreeValue(ctx,exception);
             }
             JS_FreeValue(ctx,config);
         }
-        std::string epoch=process::readSessionValue(dir,"launch-consent");
-        if(op=="disable"){
-            epoch.clear();
-            if(ensureDirRecursive(dir) && writeFileAtomic(path,"off",0600,true)){
+        if(!ensureDirRecursive(dir)){info.GetReturnValue().Set("");return;}
+        int consentDir=pen::private_state::Directory(dir);
+        pen::device_consent::State consent;
+        bool consentOk=consentDir>=0 && pen::device_consent::Load(consentDir,consent);
+        if(op=="disable" || op=="enable"){
+            launchDiag_.stop();manualDiag_.stop();
+            consentOk=consentDir>=0 && pen::device_consent::Set(consentDir,op=="enable",consent);
+            if(op=="disable"){
                 if(auto* meter=pen_launch_map((work+"/launch-input.v1").c_str())){
                     __atomic_store_n(&meter->active,0,__ATOMIC_RELEASE);munmap(meter,sizeof(*meter));
                 }
-                launchDiag_.stop();launchCode_.clear();
-                epoch="off";
             }
-            else epoch=process::readSessionValue(dir,"launch-consent");
         }
         bool cleanupPending=false;
-        if(epoch=="off"){
+        if(consentOk && (op=="disable" || op=="enable" ||
+            (!consent.enabled() && op=="open" && !manualDiag_.active()))){
             int d=open(dir.c_str(),O_DIRECTORY|O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
             int lock=d>=0?openat(d,"lock",O_RDWR|O_CREAT|O_NOFOLLOW|O_CLOEXEC,0600):-1;
-            cleanupPending=lock<0 || flock(lock,LOCK_EX|LOCK_NB) || !pen_launch::clearGroups(d);
+            cleanupPending=lock<0 || flock(lock,LOCK_EX|LOCK_NB) ||
+                !pen_launch::clearGroups(d) || !clearLegacyDeviceReports(ctx,d);
             if(!cleanupPending && unlinkat(d,"launch-status",0) && errno!=ENOENT)cleanupPending=true;
             if(lock>=0)close(lock);
             if(d>=0)close(d);
         }
-        struct stat consentStat{};
-        const bool automatic=shouldStartBetaDiagnostics(betaAuto,uploadConfigured,epoch,op) &&
-            lstat(path.c_str(),&consentStat)<0 && errno==ENOENT;
-        auto enabled=[&]{return validSessionId(epoch) ||
-            (betaAuto && epoch.compare(0,5,"beta-")==0 && validSessionId(epoch.substr(5)));};
-        if(uploadConfigured && (op=="enable" || automatic) && !enabled() && !cleanupPending){
-            std::string next;
-            if(ensureDirRecursive(dir)&&process::newSessionId(next)){
-                if(automatic)next.insert(0,"beta-");
-                if(writeFileAtomic(path,next,0600,true))epoch=next;
-            }
+        if(cleanupPending && op=="enable"){
+            pen::device_consent::Set(consentDir,false,consent);consentOk=false;
         }
-        if(uploadConfigured && enabled() && (op=="open" || op=="enable" || op=="start")){
+        if(launchCode_.empty() && (op=="open" || op=="start"))process::newSessionId(launchCode_);
+        pen::run_log::Journal logs(work);
+        bool logWriteOk=true;
+        if(op=="open" || op=="start")logWriteOk=logs.Append(op=="open"?"Pen local: application-open":"Pen local: start-requested",true);
+        if(uploadConfigured && consentOk && consent.enabled() && !cleanupPending && !manualDiag_.active() &&
+            (op=="open" || op=="enable" || op=="start")){
             if(launchCode_.empty())process::newSessionId(launchCode_);
-            if(validSessionId(launchCode_) && launchDiag_.open(work,workspace+"/assets",launchCode_,epoch) && op=="start")
+            if(validSessionId(launchCode_) && launchDiag_.open(work,workspace+"/assets",launchCode_,consent.epoch) && op=="start")
                 launchDiag_.click();
         }
+        if(op=="cancelManual" && owner==launchCode_){
+            manualDiag_.stop();
+            if(consentDir>=0)pen::private_state::Atomic(consentDir,"manual-upload","off");
+        }
+        if(op=="manualUpload" && owner==launchCode_ && !owner.empty() && uploadConfigured &&
+            getBoolProperty(ctx,info[0],"confirmed",false) && !manualDiag_.active()){
+            launchDiag_.stop();manualDiag_.stop();
+            if(process::newSessionId(manualCode_) && process::newSessionId(manualEpoch_) && consentDir>=0 &&
+                pen::private_state::Atomic(consentDir,"manual-job",manualCode_) &&
+                pen::private_state::Atomic(consentDir,"manual-upload",manualEpoch_)){
+                pen::private_state::Atomic(consentDir,"manual-status",manualCode_.substr(0,8)+":waiting:0:0");
+                if(!manualDiag_.open(work,workspace+"/assets",manualCode_,manualEpoch_,true))
+                    pen::private_state::Atomic(consentDir,"manual-status",manualCode_.substr(0,8)+":storage:0:0");
+            }
+        }
         std::string status=process::readSessionValue(dir,"launch-status");
-        if(!enabled() || status.size()>32 ||
+        if(!consentOk || !consent.enabled() || status.size()>32 ||
             status.find_first_not_of("0123456789abcdefghijklmnopqrstuvwxyz:")!=std::string::npos)status.clear();
-        info.GetReturnValue().Set(std::string("{\"consent\":\"")+(enabled()?"on":epoch=="off"?"off":"unset")+
+        auto manualStatus=consentDir>=0?pen::private_state::Read(consentDir,"manual-status",128):std::string();
+        bool manualStatusWriteFailed=false;
+        if(manualStatus.find_first_not_of("0123456789abcdefghijklmnopqrstuvwxyz:")!=std::string::npos)manualStatus.clear();
+        if(consentDir>=0 && !manualDiag_.active() &&
+            (manualStatus.find(":waiting:")!=std::string::npos || manualStatus.find(":uploading:")!=std::string::npos)){
+            pen::private_state::Lock idle(consentDir,"manual-live.lock");
+            const auto job=pen::private_state::Read(consentDir,"manual-job",32);
+            if(idle && validSessionId(job) && manualStatus.compare(0,9,job.substr(0,8)+":")==0){
+                const auto failed=job.substr(0,8)+":failed:0:0";
+                manualStatusWriteFailed=!(pen::private_state::Atomic(consentDir,"manual-upload","off") &&
+                    pen::private_state::Atomic(consentDir,"manual-status",failed));
+                manualStatus=failed;
+            }
+        }
+        const auto logState=process::readSessionValue(work,"run-log-status");
+        if(consentDir>=0)close(consentDir);
+        info.GetReturnValue().Set(std::string("{\"consent\":\"")+(consentOk?consent.choice:"unset")+
             "\",\"owner\":\""+launchCode_+"\",\"status\":\""+status+
-            "\",\"startupPolicy\":\""+(betaAuto?"beta-auto":"consent")+
+            "\",\"startupPolicy\":\"consent-v2"+
             "\",\"uploadConfigured\":"+(uploadConfigured?"true":"false")+
+            ",\"manualStatus\":\""+manualStatus+"\",\"logBytes\":"+std::to_string(logs.Bytes())+
+            ",\"logStorageError\":"+((!logs.valid() || !logWriteOk || manualStatusWriteFailed ||
+                logState=="storage" || logState=="starting")?"true":"false")+
+            ",\"consentStorageError\":"+(consentOk?"false":"true")+
             ",\"cleanupPending\":"+(cleanupPending?"true":"false")+"}");
     }
 
@@ -1505,6 +1590,8 @@ private:
     std::string workdir_;
     std::string runtimePath_;
     LaunchDiagnostics launchDiag_;
+    LaunchDiagnostics manualDiag_;
+    std::string manualCode_,manualEpoch_;
     std::string launchCode_;
     std::unique_ptr<hostinput::Observer> hostInputState_;
     std::unique_ptr<hostinput::Observer> hostScene_;

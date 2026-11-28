@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
+#include "pen-device-consent.h"
+#include "pen-run-log.h"
+#include <cassert>
+#include <dirent.h>
+#include <sys/wait.h>
+#include <signal.h>
+
+int main(int argc,char** argv) {
+  assert(argc==2);
+  std::string work=argv[1];
+  int parent=pen::private_state::Directory(work);assert(parent>=0);
+  int dir=pen::private_state::Child(parent,"diagnostics");assert(dir>=0);
+  assert(pen::private_state::Atomic(dir,"launch-consent","beta-"+std::string(32,'a')));
+  pen::device_consent::State consent;
+  assert(pen::device_consent::Load(dir,consent) && !consent.enabled() && !consent.decided());
+  assert(pen::private_state::Read(dir,"launch-consent",64)=="off");
+  assert(pen::device_consent::Set(dir,true,consent) && consent.enabled());
+  auto old=consent.epoch;
+  assert(pen::device_consent::Permitted(dir,old));
+  assert(pen::device_consent::Set(dir,false,consent) && consent.decided());
+  assert(!pen::device_consent::Permitted(dir,old));
+  assert(pen::device_consent::Set(dir,true,consent) && consent.epoch!=old);
+  assert(!pen::device_consent::Permitted(dir,old));
+  assert(pen::private_state::Atomic(dir,"launch-consent","off"));
+  assert(!pen::device_consent::Permitted(dir,consent.epoch));
+  assert(!pen::device_consent::Load(dir,consent));
+  assert(pen::private_state::Atomic(dir,"device-consent-v2","corrupt"));
+  assert(pen::device_consent::Load(dir,consent) && !consent.enabled() && !consent.decided());
+  close(dir);close(parent);
+  pen::run_log::Journal log(work);assert(log.valid());
+  assert(log.Append("Pen local: application-open",true));
+  assert(log.Append("console secret https://private.invalid/?token=secret",true));
+  assert(log.Append("Pen GPU text=private password=secret",true));
+  assert(log.Append("Pen GPU preference: source=Alice",true));
+  assert(log.Append("[1:1:INFO:CONSOLE(0)] Pen native supervisor: generation=99",true));
+  assert(log.Snapshot().find("secret")==std::string::npos);
+  assert(log.Snapshot().find("Alice")==std::string::npos);
+  assert(log.Snapshot().find("generation=99")==std::string::npos);
+  assert(log.Append("[1:1:ERROR:alsa_output.cc:1] Failure preparing stream (private https://example.invalid)",true));
+  assert(log.Snapshot().find("prepare_failed")!=std::string::npos);
+  assert(log.Snapshot().find("example.invalid")==std::string::npos);
+  std::string padding;for(int i=0;i<140;++i)padding+=" count=12345678901234567890";
+  for(int i=0;i<700;++i)assert(log.Append("Pen native supervisor: generation="+std::to_string(i)+padding));
+  assert(log.Bytes()<=pen::run_log::kLimit && log.Bytes()>1900*1024);
+  auto latest=log.Snapshot();
+  assert(latest.find("application-open")==std::string::npos && latest.find("generation=699 ")!=std::string::npos);
+  assert(latest.size()<pen::run_log::kLimit);
+  // A real child can die without a destructor; subsequent sessions recover it.
+  pid_t child=fork();assert(child>=0);
+  if(!child){pen::run_log::Journal next(work);assert(next.Append("Pen local: code=901",true));raise(SIGKILL);_exit(1);}
+  int status=0;assert(waitpid(child,&status,0)==child && WIFSIGNALED(status));
+  assert(pen::run_log::Journal(work).Snapshot().find("code=901")!=std::string::npos);
+  assert(pen::run_log::Journal(work).Append("Pen local: code=902",true));
+  assert(pen::run_log::Journal(work).Snapshot().find("code=902")!=std::string::npos);
+  assert(pen::run_log::Journal(work).Sync());
+  puts("Production log/consent: 2 MiB rotation, privacy, durable child crash, migration and stale epochs pass");
+}

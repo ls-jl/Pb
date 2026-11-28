@@ -91,10 +91,14 @@ npm run build -- --runtime /absolute/path/to/assembled-runtime \
 
 This command explicitly produces an offline package. Upload-enabled builds
 require `--log-upload-token-file /absolute/path/to/private-token` (mode 0600,
-outside Git). Add `--beta-auto-upload` only for invited diagnostic builds:
-they start reporting on app open without a prompt and allow disabling it on
-the launcher. Before distribution, confirm server receipt of both the summary
-and a startup segment from the final installed AMR.
+outside Git). From 1.1.0, device uploads require explicit consent shared by the
+launcher and browser settings; `--beta-auto-upload` is retired. The launcher can
+submit the latest 2 MiB of sanitized runtime logs once after confirmation without
+enabling automatic uploads. Upload-capable packages still require external
+credentials. After opting in, startup and serious-failure diagnostics can be
+sent automatically; device-free update-server issue reports remain independent.
+Before distribution, verify consent and actual server receipt using the final
+installed AMR.
 
 Prepare the host tools and ARM64 SDK first; see [build and assembly details](chromium/README.md).
 The work root is `/srv/chromium-build`. See the

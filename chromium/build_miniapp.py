@@ -81,7 +81,7 @@ upload_group.add_argument('--log-upload-token-file', type=Path,
 upload_group.add_argument('--without-log-upload', action='store_true',
                     help='Explicitly build an offline package without diagnostic upload')
 parser.add_argument('--beta-auto-upload', action='store_true',
-                    help='Invited beta only: collect diagnostics on browser launch without a consent prompt; requires upload credentials')
+                    help=argparse.SUPPRESS)
 args = parser.parse_args()
 for value in vars(args).values():
     if isinstance(value, Path):
@@ -91,8 +91,8 @@ if not args.package_root.is_absolute():
 package = package_metadata()
 if args.log_upload_token_file is None and not args.without_log_upload:
     parser.error('Log upload credentials are required: provide --log-upload-token-file, or explicitly select --without-log-upload for an offline package')
-if args.beta_auto_upload and args.without_log_upload:
-    parser.error('--beta-auto-upload requires --log-upload-token-file; an offline package cannot collect beta reports')
+if args.beta_auto_upload:
+    parser.error('--beta-auto-upload is retired; device uploads require explicit user consent')
 upload_token = read_upload_token(args.log_upload_token_file, excluded=(args.runtime, args.package_root))
 generated_assets = package_assets(upload_token, beta_auto_upload=args.beta_auto_upload)
 if args.without_log_upload:
@@ -293,7 +293,7 @@ with zipfile.ZipFile(archive) as package_zip:
 assert all(hashlib.sha256((PROJECT/name).read_bytes()).hexdigest()==value for name,value in inputs.items()), 'MiniApp source/validation policy changed during packaging'
 receipt = {'kind': 'private_miniapp_integration_test', 'appid': APP_ID,
     'log_upload_configured': upload_token is not None,
-    'startup_diagnostics_policy': 'beta-auto' if args.beta_auto_upload else 'consent',
+    'startup_diagnostics_policy': 'consent',
     'archive_sha256': hashlib.sha256(archive.read_bytes()).hexdigest(),
     'runtime_manifest_sha256': runtime_binding['packaged_manifest_sha256'],
     'launch_contract_sha256': launch_contract_sha256,

@@ -3,6 +3,8 @@
 #include "../shared/pen-launch-input.h"
 #include "../shared/pen-launch-budget.h"
 #include "../shared/pen-renderer-state.h"
+#include "../shared/pen-device-consent.h"
+#include "../shared/pen-run-log.h"
 #include "../shared/pen-gpu-diagnostics.h"
 #include "pen-boot-readback.h"
 #include <curl/curl.h>
@@ -273,7 +275,8 @@ enum AudioFinding : unsigned {
     PlaybackDropFailed, PlaybackWriteFailed, PlaybackUnderrun, AudioFindings
 };
 unsigned audioFindings(const S& work){
-    const S log=logTail(work+"/chromium.log");
+    S log=pen::run_log::Journal(work).Snapshot(64*1024);
+    if(log.empty())log=logTail(work+"/chromium.log");
     static const char* patterns[]={
         "Pen audio backend: firmware ALSA with firmware PCM plugins",
         "Pen audio backend: firmware ALSA binding unavailable",
@@ -286,10 +289,17 @@ unsigned audioFindings(const S& work){
     std::istringstream input(log);
     S line;
     while(std::getline(input,line)){
+        const auto timestamp=line.find(' ');
+        if(timestamp!=S::npos && timestamp>0 && timestamp<=20 &&
+            line.substr(0,timestamp).find_first_not_of("0123456789")==S::npos)line.erase(0,timestamp+1);
+        if(line=="Pen audio output: prepare_failed")result|=1u<<PlaybackPrepareFailed;
+        if(line=="Pen audio output: drop_failed")result|=1u<<PlaybackDropFailed;
+        if(line=="Pen audio output: write_failed")result|=1u<<PlaybackWriteFailed;
         const auto end=line.find("] ");
         const auto prefix=end==S::npos?S():line.substr(0,end);
         const auto body=end==S::npos? S():line.substr(end+2);
         for(unsigned i=0;i<AudioFindings;++i){
+            if(i<=PlaybackOpenFailed && line==patterns[i]){result|=1u<<i;continue;}
             if(i==PlaybackUnderrun){
                 if(line.compare(0,strlen(patterns[i]),patterns[i])==0)result|=1u<<i;
                 continue;
@@ -791,7 +801,7 @@ struct Http {
         pollfd p{c.fd,0,0};
         return c.ended->load() || poll(&p,1,0)<0 || p.revents || readSmall(c.path,37,true)!=c.epoch;
     }
-    long post(const S& url,const S& ca,const S& token,const S& body,Cancel& cancel,S& reply,long& after){
+    long post(const S& url,const S& ca,const S& token,const S& body,Cancel& cancel,S& reply,long& after,bool manual=false){
         if(!easy_init||!easy_setopt||!easy_perform||!easy_cleanup||!easy_getinfo||!slist_append||!slist_free_all)return 0;
         CURL* c=easy_init();if(!c)return 0;
         curl_slist* headers=nullptr;
@@ -803,7 +813,7 @@ struct Http {
 #define OPT(k,v) ok &= easy_setopt(c,CURLOPT_##k,v)==CURLE_OK
         OPT(URL,url.c_str());OPT(PROTOCOLS,long(CURLPROTO_HTTPS));OPT(FOLLOWLOCATION,0L);
         OPT(SSL_VERIFYPEER,1L);OPT(SSL_VERIFYHOST,2L);OPT(CAINFO,ca.c_str());OPT(NOSIGNAL,1L);
-        OPT(CONNECTTIMEOUT_MS,1800L);OPT(TIMEOUT_MS,4500L);OPT(HTTPHEADER,headers);
+        OPT(CONNECTTIMEOUT_MS,manual?5000L:1800L);OPT(TIMEOUT_MS,manual?60000L:4500L);OPT(HTTPHEADER,headers);
         OPT(POSTFIELDS,body.data());OPT(POSTFIELDSIZE,long(body.size()));
         OPT(WRITEFUNCTION,&receive);OPT(WRITEDATA,&reply);OPT(NOPROGRESS,0L);
         OPT(HEADERFUNCTION,&header);OPT(HEADERDATA,&retry);
@@ -848,6 +858,24 @@ struct Spool {
         if(dir>=0 && (fstat(dir,&st)||st.st_uid!=geteuid()||(st.st_mode&0777)!=0700)){close(dir);dir=-1;}
     }
     ~Spool(){if(dir>=0)close(dir);}
+    bool oldestLegacy(S& name,time_t& created){
+        int fd=openat(dir,".",O_RDONLY|O_DIRECTORY|O_CLOEXEC);
+        DIR* list=fd<0?nullptr:fdopendir(fd);if(!list){if(fd>=0)close(fd);return false;}
+        size_t count=0;bool ok=true;name.clear();created=0;
+        for(;;){
+            errno=0;auto* item=readdir(list);if(!item){ok=!errno;break;}
+            if(++count>256){ok=false;break;}
+            const S n=item->d_name;
+            if(n.size()!=44 || n.substr(36)!=".json.gz")continue;
+            bool valid=true;
+            for(size_t i=0;i<36;++i)valid&=(i==8 || i==13 || i==18 || i==23)?n[i]=='-':S(hex).find(n[i])!=S::npos;
+            struct stat st{};
+            if(!valid || fstatat(dir,n.c_str(),&st,AT_SYMLINK_NOFOLLOW) || !S_ISREG(st.st_mode) ||
+                st.st_uid!=geteuid() || st.st_nlink!=1 || (st.st_mode&07777)!=0600){ok=false;break;}
+            if(name.empty() || st.st_mtime<created){name=n;created=st.st_mtime;}
+        }
+        closedir(list);return ok;
+    }
     bool inventory(std::vector<S>& names,size_t& legacy){
         if(!pen_launch::groups(dir,names,legacy))return false;
         std::vector<std::pair<time_t,S>> times;
@@ -858,7 +886,8 @@ struct Spool {
             // The creation timestamp inside the DB is not renewed by retries.
             DB d;if(!d.open(path+"/"+n,SQLITE_OPEN_READONLY))return false;
             auto t=d.field("select min(created) from segments");auto created=atoll(t.c_str());
-            if(!created || time(nullptr)-created>=7*86400){
+            const auto guest=d.field("select count(*) from segments where json_valid(body) and json_extract(body,'$.guest')=1");
+            if(!created || time(nullptr)-created>=7*86400 || (!guest.empty() && guest!="0")){
                 if(!pen_launch::removeGroup(dir,n))return false;
             }else times.emplace_back(created,n);
         }
@@ -866,20 +895,34 @@ struct Spool {
         for(const auto& t:times)names.push_back(t.second);
         return true;
     }
-    bool add(const S& group,int seq,const S& epoch,const S& body){
+    bool add(const S& group,int seq,const S& epoch,const S& body,bool manual=false){
         Lock guard(dir);std::vector<S> names;size_t legacy;
-        if(guard.fd<0 || !id(group) || seq<0 || seq>5 || body.size()>64*1024 ||
-            !inventory(names,legacy) || readSmall(path+"/launch-consent",37,true)!=epoch)return false;
+        if(guard.fd<0 || !id(group) || seq<0 || seq>5 || body.size()>(manual?4*1024*1024:64*1024) ||
+            (manual && seq!=0) || !inventory(names,legacy) ||
+            readSmall(path+(manual?"/manual-upload":"/launch-consent"),37,true)!=epoch ||
+            (!manual && !pen::device_consent::Permitted(dir,epoch)))return false;
         const S n="launch-"+group;
         if(std::find(names.begin(),names.end(),n)==names.end()){
             while(names.size()+legacy>=3){
-                if(names.empty()||!pen_launch::removeGroup(dir,names.front()))return false;
-                names.erase(names.begin());
+                S old;time_t at=0;if(!oldestLegacy(old,at))return false;
+                DB first;
+                time_t groupTime=0;
+                if(!names.empty()){
+                    if(!first.open(path+"/"+names.front(),SQLITE_OPEN_READONLY))return false;
+                    groupTime=atoll(first.field("select min(created) from segments").c_str());
+                }
+                if(!old.empty() && (names.empty() || at<=groupTime)){
+                    if(unlinkat(dir,old.c_str(),0) || fsync(dir))return false;
+                    --legacy;
+                }else{
+                    if(names.empty() || !pen_launch::removeGroup(dir,names.front()))return false;
+                    names.erase(names.begin());
+                }
             }
         }
         DB db;
         return db.open(path+"/"+n,SQLITE_OPEN_READWRITE|SQLITE_OPEN_CREATE) &&
-            db.query("pragma max_page_count=128") &&
+            db.query(manual?"pragma max_page_count=1024":"pragma max_page_count=128") &&
             db.query("create table if not exists segments(seq integer primary key,epoch text,body text,created integer,retry integer, attempts integer)") &&
             db.query("insert into segments values(?1,?2,?3,strftime('%s','now'),0,0)",
                 {std::to_string(seq),epoch,body});
@@ -992,37 +1035,33 @@ int run(const S& work,const S& assets,const S& code,const S& epoch
 #endif
 ){
     umask(0077);
-    const bool betaEpoch=epoch.compare(0,5,"beta-")==0 && id(epoch.substr(5));
-    if(!id(code)||(!id(epoch)&&!betaEpoch)||work.empty()||assets.empty()||work[0]!='/'||assets[0]!='/')return 2;
+    if(!id(code)||!id(epoch)||work.empty()||assets.empty()||work[0]!='/'||assets[0]!='/')return 2;
     Spool spool(work);DB json;Rate rate;
     if(spool.dir<0 || !json.open(":memory:",SQLITE_OPEN_READWRITE|SQLITE_OPEN_CREATE))return 2;
     // Only one host worker may own a meter or allocate a network slot.
     int owner=openat(spool.dir,"launch-worker.lock",O_RDWR|O_CREAT|O_NOFOLLOW|O_CLOEXEC,0600);
     if(owner<0 || flock(owner,LOCK_EX))return 2;
     S consent=spool.path+"/launch-consent";
-    auto permitted=[&]{return readSmall(consent,37,true)==epoch && persistent(work);};
+    auto permitted=[&]{return pen::device_consent::Permitted(spool.dir,epoch) &&
+        readSmall(consent,37,true)==epoch && persistent(work);};
     pollfd lifetime{STDIN_FILENO,0,0};
     if(poll(&lifetime,1,0)<0 || lifetime.revents || !permitted()||!rate.open(spool.path+"/launch-rate.sqlite"))return 2;
     S config=readSmall(assets+"/browser-log-upload.json",8192,true);
     S token=json.field("select json_extract(?1,'$.token') where json_extract(?1,'$.endpoint')=?2",{config,endpoint});
     if(token.size()<32 || token.size()>4096 ||
         token.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._~+/-=")!=S::npos)token.clear();
-    const bool beta=!token.empty() &&
-        json.field("select json_extract(?1,'$.startup_policy')",{config})=="beta-auto-v1";
-    if(betaEpoch && !beta)return 2;
     auto initial=readSmall(work+"/browser-session",32,true);
     Meter meter;meter.prepare(work);uint64_t start=0;
     uint64_t nextSample=0,nextAudio=0;
     unsigned produced=0, queued=0, confirmed=0;
-    const auto identity=beta?gpuIdentity(json,assets):S();
+    const auto identity=gpuIdentity(json,assets);
     S capabilities, observedSession;
     char browserExecutable[PATH_MAX];
-    const bool haveAudioExecutable=beta &&
-        realpath((assets+"/browser-runtime/pen_browser").c_str(),browserExecutable);
+    const bool haveAudioExecutable=realpath((assets+"/browser-runtime/pen_browser").c_str(),browserExecutable);
     GpuEvidence latest, reported;
     unsigned audio=0, maxPresentation=0, gpuLosses=0, observedGeneration=0;
     AudioReadback playback;
-    bool betaDone=false, bootScheduled=false;
+    bool captureDone=false, bootScheduled=false;
     std::future<S> bootJob;
     S bootSession;
     unsigned bootGeneration=0;
@@ -1033,33 +1072,7 @@ int run(const S& work,const S& assets,const S& code,const S& epoch
             std::to_string(__builtin_popcount(queued))+":"+std::to_string(confirmed)+
             (token.empty()?":unconfigured":(produced&~queued)?":storage":":active"));
     };
-    auto segment=[&](int seq,bool early){
-        S eid=uuid();if(eid.empty()||!permitted())return;
-        produced|=1u<<seq;
-        S fields;
-        auto sample=meter.last;
-        if(!seq)fields=snapshot(json,assets,work);
-        else{
-            S session=readSmall(work+"/browser-session",32,true);
-            bool bound=id(session)&&session!=initial;
-            bool ready=bound && readSmall(work+"/browser-ready",32,true)==session;
-            S render="pending";
-            auto bytes=readSmall(work+"/browser-renderer",PEN_RENDERER_WIRE_SIZE,true);
-            pen_renderer_state state{};
-            if(bound && pen_renderer_decode(bytes.data(),bytes.size(),&state) && !memcmp(state.session,session.data(),32))
-                render=pen_renderer_name(state.kind);
-            fields="\"elapsed_ms\":"+std::to_string((nowNS()-start)/1000000)+",\"early_exit\":"+(early?"true":"false")+
-                ",\"first_frame\":"+(ready?"true":"false")+",\"renderer\":"+bracket(render)+",\"input\":"+meter.delta(sample);
-        }
-        S body="{\"kind\":\"launch_diagnostics_v1\",\"event_id\":"+bracket(eid)+",\"time\":"+std::to_string(time(nullptr))+
-            ",\"feedback_code\":"+bracket(code)+",\"segment\":"+std::to_string(seq)+","+fields+"}";
-        if(spool.add(code,seq,epoch,body)){
-            meter.last=sample;
-            queued|=1u<<seq;
-        }
-        publish();
-    };
-    auto betaPacket=[&](unsigned seq,const char* name,const S& fields){
+    auto emitPacket=[&](unsigned seq,const char* name,const S& fields){
         const S eid=uuid();
         if(eid.empty() || !permitted())return false;
         produced|=1u<<seq;
@@ -1071,7 +1084,7 @@ int run(const S& work,const S& assets,const S& code,const S& epoch
         publish();
         return saved;
     };
-    auto pollBeta=[&](uint64_t now){
+    auto pollStartup=[&](uint64_t now){
         const S session=readSmall(work+"/browser-session",32,true);
         if(!id(session) || session==initial)return;
         auto gpu=gpuEvidence(work,session);
@@ -1130,33 +1143,50 @@ int run(const S& work,const S& assets,const S& code,const S& epoch
             ",\"last_supervisor_stage\":"+bracket(evidence.latestStage)+",\"gpu_trace\":"+
             (evidence.json.empty()?"[]":evidence.json);
     };
-    auto betaStartup=[&](uint64_t now){
+    auto emitStartup=[&](uint64_t now){
         reported=latest;
-        betaPacket(1,"gpu-startup",gpuFields(latest,now)+","+capabilities);
+        emitPacket(1,"gpu-startup",gpuFields(latest,now)+","+capabilities);
     };
-    auto betaFinish=[&](uint64_t now,bool early){
-        if(betaDone)return;
-        if(!(produced&(1u<<1)))betaStartup(now);
+    auto finishCapture=[&](uint64_t now,bool early){
+        if(captureDone)return;
+        if(!(produced&(1u<<1)))emitStartup(now);
         const bool changed=latest.json!=reported.json || latest.renderer!=reported.renderer ||
             latest.reason!=reported.reason || latest.ready!=reported.ready ||
             latest.exitCode!=reported.exitCode || latest.exitPhase!=reported.exitPhase || gpuLosses;
         const S audioReport="\"audio\":"+audioInterfaces(audio)+",\"playback_readback\":"+audioRoute(playback)+
             ",\"early_exit\":"+(early?"true":"false");
-        if(changed)betaPacket(2,"gpu-followup",gpuFields(latest,now)+","+
+        if(changed)emitPacket(2,"gpu-followup",gpuFields(latest,now)+","+
             "\"gpu_loss_observations\":"+std::to_string(gpuLosses)+","+audioReport);
-        else betaPacket(2,"audio-interfaces",audioReport);
+        else emitPacket(2,"audio-interfaces",audioReport);
         auto sample=meter.last;
-        if(betaPacket(3,"touch-summary","\"input\":"+meter.delta(sample,true)+",\"early_exit\":"+
+        if(emitPacket(3,"touch-summary","\"input\":"+meter.delta(sample,true)+",\"early_exit\":"+
             (early?"true":"false")))meter.last=sample;
         if(meter.data)__atomic_store_n(&meter.data->active,0,__ATOMIC_RELEASE);
-        betaDone=true;
+        captureDone=true;
     };
-    if(!beta)segment(0,false);
+    {
+        const S previous=readSmall(work+"/browser-exit.json",4096,true);
+        const S previousSession=json.field("select json_extract(?1,'$.session')",{previous});
+        const S reason=choice(json.field("select json_extract(?1,'$.reason')",{previous}),
+            {"start_failed","crash"});
+        const S previousCode=json.field("select json_extract(?1,'$.code') where json_type(?1,'$.code')='integer' "
+            "and json_extract(?1,'$.code') between 0 and 255 and json_extract(?1,'$.code') not between 71 and 75 "
+            "and json_extract(?1,'$.code') not in (124,143)",{previous});
+        const S key=previousSession+":"+reason;
+        struct stat previousInfo{};const auto now=time(nullptr);
+        const bool recent=!lstat((work+"/browser-exit.json").c_str(),&previousInfo) &&
+            S_ISREG(previousInfo.st_mode) && previousInfo.st_mtime<=now && now-previousInfo.st_mtime<7*86400;
+        if(recent && id(previousSession) && reason!="null" && !previousCode.empty() &&
+            (previousCode!="0" || (reason=="\"start_failed\"" && json.field("select json_extract(?1,'$.everReady')",{previous})=="0")) &&
+            readSmall(spool.path+"/last-auto-failure",128,true)!=key &&
+            emitPacket(5,"previous-failure","\"previous_reason\":"+reason+",\"previous_code\":"+previousCode+","+snapshot(json,assets,work)))
+            atomicText(spool.dir,"last-auto-failure",key);
+    }
     struct Reply {long status=0, delay=0; S text;};
     std::atomic<bool> ended{false};
     Http::Cancel stop{STDIN_FILENO,consent,epoch,&ended};
     std::future<Reply> pending;
-    Packet packet;int seq=0;uint64_t nextUpload=0,nextAuth=0;
+    Packet packet;uint64_t nextUpload=0,nextAuth=0;
     for(;;){
         pollfd p{STDIN_FILENO,POLLIN,0};
         int n=poll(&p,1,200);
@@ -1171,27 +1201,24 @@ int run(const S& work,const S& assets,const S& code,const S& epoch
         if(p.revents){
             auto got=recv(0,&click,sizeof(click),MSG_DONTWAIT);
             if(got!=sizeof(click)){
-                if(start && beta){if(!betaDone)pollBeta(ns);betaFinish(ns,true);}
-                else if(start && seq<5)segment(seq+1,true);
+                if(start){if(!captureDone)pollStartup(ns);finishCapture(ns,true);}
                 break;
             }
             if(!start && click && click<=ns && ns-click<60000000000ULL){
                 start=click;meter.start(click+60000000000ULL);
-                if(beta){
-                    capabilities=gpuCapabilities(assets);
-                    betaPacket(0,"launch-context",capabilities);
-                }else segment(++seq,false);
+                capabilities=gpuCapabilities(assets);
+                emitPacket(0,"launch-context",capabilities);
                 nextUpload=0;
             }
         }
-        if(start && beta && !betaDone && ns>=nextSample){
-            pollBeta(ns);nextSample=ns+400000000ULL;
+        if(start && !captureDone && ns>=nextSample){
+            pollStartup(ns);nextSample=ns+400000000ULL;
             if(!(produced&(1u<<1)) && latest.terminal){
-                betaStartup(ns);nextUpload=0;
+                emitStartup(ns);nextUpload=0;
             }
         }
-        if(start && beta && !betaDone && ns>=start+60000000000ULL){
-            betaFinish(ns,false);nextUpload=0;
+        if(start && !captureDone && ns>=start+60000000000ULL){
+            finishCapture(ns,false);nextUpload=0;
         }
         if(bootJob.valid() && bootJob.wait_for(std::chrono::seconds(0))==std::future_status::ready){
             const S evidence=bootJob.get();
@@ -1199,13 +1226,10 @@ int run(const S& work,const S& assets,const S& code,const S& epoch
                 readSmall(work+"/browser-stop.request",32,true)!=bootSession){
                 const auto current=gpuEvidence(work,bootSession);
                 if(current.generation==bootGeneration && bootReadbackEligible(current)){
-                    betaPacket(4,"boot-evidence","\"generation\":"+std::to_string(bootGeneration)+","+evidence);
+                    emitPacket(4,"boot-evidence","\"generation\":"+std::to_string(bootGeneration)+","+evidence);
                     nextUpload=0;
                 }
             }
-        }
-        if(start && !beta && seq<5 && ns-start>=uint64_t(seq)*15000000000ULL){
-            segment(++seq,false);nextUpload=0;
         }
         if(pending.valid() && pending.wait_for(std::chrono::seconds(0))==std::future_status::ready){
             auto r=pending.get();
@@ -1219,7 +1243,7 @@ int run(const S& work,const S& assets,const S& code,const S& epoch
                 publish();
             }
         }
-        if(start && beta && ns>=start+120000000000ULL)break;
+        if(start && ns>=start+120000000000ULL)break;
         if(!token.empty() && !pending.valid() && ns>=nextUpload){
             nextUpload=ns+1000000000;
             if(spool.next(code,epoch,packet) && permitted() && rate.take(time(nullptr))){
@@ -1236,8 +1260,7 @@ int run(const S& work,const S& assets,const S& code,const S& epoch
                 });
             }
         }
-        if(!beta && seq==5 && !pending.valid())break;
-        if(betaDone && !(queued&~confirmed) && !pending.valid() && !bootJob.valid())break;
+        if(captureDone && !(queued&~confirmed) && !pending.valid() && !bootJob.valid())break;
     }
     ended=true;
     if(pending.valid())pending.wait();
@@ -1246,10 +1269,145 @@ int run(const S& work,const S& assets,const S& code,const S& epoch
     if(!meter.path.empty()){unlink(meter.path.c_str());meter.path.clear();}
     close(owner);return 0;
 }
+int record(const S& work) {
+    umask(0077);
+    pen::run_log::Journal journal(work);
+    const int dir=pen::private_state::Directory(work);
+    auto status=[&](bool ok){if(dir>=0)pen::private_state::Atomic(dir,"run-log-status",ok?"ok":"storage");};
+    bool healthy=journal.valid(),dirty=false;status(healthy);
+    S line;bool oversized=false;size_t omitted=0;uint64_t nextSync=0;
+    std::array<char,8192> buffer{};
+    for(;;){
+        pollfd p{STDIN_FILENO,POLLIN,0};int rc=poll(&p,1,1000);
+        if(rc<0 && errno==EINTR)continue;
+        if(rc<0)break;
+        if(p.revents){
+            auto n=read(STDIN_FILENO,buffer.data(),buffer.size());
+            if(n<0 && (errno==EINTR || errno==EAGAIN))continue;
+            if(n<=0)break;
+            for(ssize_t i=0;i<n;++i){
+                const char c=buffer[static_cast<size_t>(i)];
+                if(c=='\n'){
+                    auto safe=oversized?S():pen::run_log::Sanitize(line);
+                    if(safe.empty())++omitted;
+                    else {healthy=journal.Append(safe,safe.find("failed")!=S::npos) && healthy;dirty=true;}
+                    line.clear();oversized=false;
+                }else if(line.size()<pen::run_log::kLine)line+=c;
+                else oversized=true;
+            }
+        }
+        auto now=nowNS();
+        if(dirty && now>=nextSync){healthy=journal.Sync() && healthy;status(healthy);nextSync=now+1000000000ULL;dirty=false;}
+    }
+    if(!line.empty() || oversized)++omitted;
+    if(omitted)healthy=journal.Append("Pen local: omitted_records="+std::to_string(omitted),true) && healthy;
+    healthy=journal.Sync() && healthy;status(healthy);if(dir>=0)close(dir);
+    return healthy?0:2;
+}
+
+int manual(const S& work,const S& assets,const S& code,const S& epoch,const S& target=endpoint) {
+    umask(0077);
+    if(!id(code) || !id(epoch))return 2;
+    Spool spool(work);DB json;Rate rate;
+    if(spool.dir<0 || !json.open(":memory:",SQLITE_OPEN_READWRITE|SQLITE_OPEN_CREATE) ||
+        !rate.open(spool.path+"/launch-rate.sqlite"))return 2;
+    pen::private_state::Lock live(spool.dir,"manual-live.lock",true);
+    if(!live)return 2;
+    int owner=openat(spool.dir,"launch-worker.lock",O_RDWR|O_CREAT|O_NOFOLLOW|O_CLOEXEC,0600);
+    if(!pen::private_state::Regular(owner)){if(owner>=0)close(owner);return 2;}
+    bool acquired=false;
+    for(unsigned attempt=0;attempt<60;++attempt){
+        if(!flock(owner,LOCK_EX|LOCK_NB)){acquired=true;break;}
+        pollfd life{STDIN_FILENO,0,0};
+        if(errno!=EWOULDBLOCK || poll(&life,1,100)<0 || life.revents ||
+            readSmall(spool.path+"/manual-upload",37,true)!=epoch)break;
+    }
+    if(!acquired){atomicText(spool.dir,"manual-status",code.substr(0,8)+":busy:0:0");close(owner);return 2;}
+    size_t bytes=0;const bool guest=!persistent(work);
+    auto status=[&](const char* phase,long http=0){
+        if(readSmall(spool.path+"/manual-job",37,true)!=code)return;
+        atomicText(spool.dir,"manual-status",code.substr(0,8)+":"+
+            phase+":"+std::to_string(bytes)+":"+std::to_string(http));
+    };
+    auto permitted=[&]{pollfd p{STDIN_FILENO,0,0};return poll(&p,1,0)>=0 && !p.revents &&
+        readSmall(spool.path+"/manual-upload",37,true)==epoch;};
+    auto finish=[&](int rc){
+        if(guest){Lock guard(spool.dir);if(guard.fd>=0)pen_launch::removeGroup(spool.dir,"launch-"+code);}
+        close(owner);return rc;
+    };
+    if(!permitted())return finish(2);
+    const S config=readSmall(assets+"/browser-log-upload.json",8192,true);
+    const S token=json.field("select json_extract(?1,'$.token') where json_extract(?1,'$.endpoint')=?2",{config,endpoint});
+    if(token.size()<32 || token.size()>4096 || token.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._~+/-=")!=S::npos){
+        status("unconfigured");return finish(2);
+    }
+    pen::run_log::Journal journal(work);S logs=journal.Snapshot();
+    if(guest){
+        const S session=readSmall(work+"/browser-session",32,true);
+        const S marker="Pen local: browser-session="+session+"\n";
+        const auto at=id(session)?logs.rfind(marker):S::npos;
+        logs=at==S::npos?S():logs.substr(at);
+    }
+    // Re-project every stored line, including locally modified/corrupt segments.
+    S safe;std::istringstream lines(logs);
+    for(S line;std::getline(lines,line);){
+        auto split=line.find(' ');
+        if(split!=S::npos && split<=20 && line.substr(0,split).find_first_not_of("0123456789")==S::npos)line.erase(0,split+1);
+        auto clean=pen::run_log::Sanitize(line);if(!clean.empty())safe+=clean+"\n";
+    }
+    bytes=safe.size();
+    if(!bytes){status("empty");return finish(2);}
+    const S eid=uuid();
+    const S session=readSmall(work+"/browser-session",32,true);
+    const auto gpu=id(session)?gpuEvidence(work,session):GpuEvidence{};
+    S build=json.field("select json_extract(?1,'$.runtime_manifest_sha256')",{
+        readSmall(assets+"/browser-launch-contract.json",256*1024)});
+    build=build.size()==64 && build.find_first_not_of(hex)==S::npos?build.substr(0,16):"unknown";
+    const S body="{\"kind\":\"runtime_log_v1\",\"event_id\":"+bracket(eid)+",\"time\":"+
+        std::to_string(time(nullptr))+",\"feedback_code\":"+bracket(code)+",\"trigger\":\"manual\","+
+        "\"diagnostic_schema\":1,\"build\":"+bracket(build)+","+
+        "\"guest\":"+(guest?"true":"false")+","+
+        snapshot(json,assets,work)+",\"gpu_context\":"+(gpu.json.empty()?"[]":gpu.json)+
+        ",\"log_bytes\":"+std::to_string(bytes)+",\"log\":"+
+        json.field("select json_quote(?1)",{safe})+"}";
+    if(eid.empty() || body.size()>4*1024*1024 || !spool.add(code,0,epoch,body,true)){
+        status("storage");return finish(2);
+    }
+    std::atomic<bool> ended{false};Http::Cancel stop{STDIN_FILENO,spool.path+"/manual-upload",epoch,&ended};
+    const uint64_t deadline=nowNS()+120000000000ULL;
+    Packet packet{"launch-"+code,body,0,0,0};
+    long lastHttp=0;
+    time_t notBefore=atoll(rate.db.field("select coalesce(max(t),0) from pause").c_str());
+    status("waiting");
+    while(permitted() && nowNS()<deadline){
+        if(time(nullptr)<notBefore || !rate.take(time(nullptr))){
+            pollfd p{STDIN_FILENO,0,0};poll(&p,1,250);continue;
+        }
+        status("uploading");Http http;S gz,reply;long after=0;
+        long rc=gzip(packet.body,gz)?http.post(target,assets+"/browser-runtime/etc/ssl/certs/ca-certificates.crt",
+            token,gz,stop,reply,after,true):0;
+        lastHttp=rc;
+        if(!permitted())break;
+        const bool ok=rc==201 && json.field("select json_type(?1,'$.ok')",{reply})=="true";
+        const auto retry=time(nullptr)+std::max<long>(after,15L<<std::min(packet.attempts,3));
+        spool.result(packet,ok,retry);
+        if(ok){status("success",rc);return finish(0);}
+        if(rc==429)rate.pause(retry);
+        if(rc==401 || rc==403 || rc==404 || rc==413 || packet.attempts>=2){status("failed",rc);return finish(2);}
+        ++packet.attempts;notBefore=retry;
+        status("waiting",rc);
+    }
+    if(!permitted()){
+        Lock lock(spool.dir);if(lock.fd>=0)pen_launch::removeGroup(spool.dir,"launch-"+code);
+        status("cancelled",lastHttp);
+    }else status("failed",lastHttp);
+    return finish(2);
+}
 } // namespace launch
 #ifndef PEN_LAUNCH_TEST
 int main(int argc,char** argv){
-    if(argc!=5)return 2;
+    if(argc!=5 && !(argc==6 && !strcmp(argv[5],"--manual")) &&
+        !(argc==3 && !strcmp(argv[1],"--record")))return 2;
     pid_t worker=fork();
     if(worker!=0)return worker>0?0:2;
     // A new, single-threaded executable. Never retain framework DRM, socket
@@ -1264,6 +1422,8 @@ int main(int argc,char** argv){
         if(getrlimit(RLIMIT_NOFILE,&limit) || limit.rlim_max==RLIM_INFINITY)return 2;
         for(rlim_t fd=3;fd<limit.rlim_max;++fd)close(static_cast<int>(fd));
     }
+    if(argc==3)return launch::record(argv[2]);
+    if(argc==6)return launch::manual(argv[1],argv[2],argv[3],argv[4]);
     return launch::run(argv[1],argv[2],argv[3],argv[4]);
 }
 #endif

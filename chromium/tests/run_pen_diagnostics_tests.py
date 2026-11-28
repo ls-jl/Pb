@@ -8,6 +8,7 @@ import argparse
 from pathlib import Path
 import shlex
 import subprocess
+import sys
 import tempfile
 
 from check_diagnostics_chromium_syntax import flags
@@ -21,6 +22,8 @@ def main():
     parser.add_argument('--filter', default='DiagnosticsTest.*')
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
+    sys.path.insert(0,str(root/'chromium'))
+    from stage_embedder import stage
     source = args.source.resolve()
     output = source / args.out
     host = output / 'clang_x64'
@@ -36,6 +39,8 @@ def main():
     arguments = [arg for arg in arguments if not arg.startswith('-fcrash-diagnostics-dir=')]
     with tempfile.TemporaryDirectory(prefix='pen-diagnostics-native-') as scratch:
         temporary = Path(scratch)
+        stage(temporary)
+        arguments[:0]=['-I'+str(temporary),'-I'+str(temporary/'pen_browser')]
         arguments += ['-fcrash-diagnostics-dir=' + scratch,
                       '-fmodule-name=' + values['cc_module_name'] + '_Private']
         units = [root / 'chromium/embedder/pen_diagnostics.cc',

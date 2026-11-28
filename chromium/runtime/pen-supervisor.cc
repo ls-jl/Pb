@@ -248,7 +248,9 @@ bool spawn(Child& child, const std::string& executable, std::vector<std::string>
   if (result) { posix_spawnattr_destroy(&attributes); return false; }
   sigset_t empty, defaults;
   sigemptyset(&empty); sigemptyset(&defaults);
-  for (int signal : {SIGTERM, SIGINT, SIGHUP, SIGPIPE, SIGCHLD}) sigaddset(&defaults, signal);
+  // Preserve the log producer's ignored SIGPIPE across owned execs. EPIPE is
+  // an output failure, not authority to kill a renderer or lose GPU cleanup.
+  for (int signal : {SIGTERM, SIGINT, SIGHUP, SIGCHLD}) sigaddset(&defaults, signal);
   if (!result) result = posix_spawnattr_setsigmask(&attributes, &empty);
   if (!result) result = posix_spawnattr_setsigdefault(&attributes, &defaults);
   if (!result) result = posix_spawnattr_setpgroup(&attributes, 0);

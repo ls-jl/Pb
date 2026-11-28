@@ -50,6 +50,13 @@ class WorkerTests(unittest.TestCase):
             'int dir=open(a[2],O_RDONLY|O_DIRECTORY|O_CLOEXEC);'
             'return !launch::atomicText(dir,"browser-renderer",std::string((char*)b,sizeof(b)));}\n'
             'int main(int n,char** a){if(n==4 && !strcmp(a[1],"--outcome"))return outcome(a);'
+            'if(n==3 && !strcmp(a[1],"--record"))return launch::record(a[2]);'
+            'if(n==4 && !strcmp(a[1],"--append-log")){pen::run_log::Journal j(a[2]);return !j.Append(a[3],true);}'
+            'if(n==3 && !strcmp(a[1],"--audio-findings")){printf("%u\\n",launch::audioFindings(a[2]));return 0;}'
+            'if(n==3 && !strcmp(a[1],"--fill-log")){pen::run_log::Journal j(a[2]);'
+            'std::string padding;for(int i=0;i<140;++i)padding+=" count=12345678901234567890";'
+            'for(int i=0;i<700;++i)if(!j.Append("Pen native supervisor: generation="+std::to_string(i)+padding))return 2;return !j.Sync();}'
+            'if(n==7 && !strcmp(a[1],"--manual"))return launch::manual(a[2],a[3],a[4],a[5],a[6]);'
             'if(n==4 && !strcmp(a[1],"--trace"))return trace(a);'
             'if(n==4 && !strcmp(a[1],"--witness"))return witness(a);'
             'if(n==4 && !strcmp(a[1],"--presented"))return presented(a);'
@@ -85,8 +92,10 @@ class WorkerTests(unittest.TestCase):
         self.epoch = uuid.uuid4().hex
         self.consent = self.diag/'launch-consent'
         self.private(self.consent, self.epoch)
+        self.private(self.diag/'device-consent-v2', 'v2 on '+self.epoch)
         self.private(self.assets/'browser-log-upload.json', json.dumps(
             dict(endpoint='https://cdn.ls-jl.cn/api/logs', token='test-only'*5)))
+        self.private(self.assets/'browser-app.json', '{"version":"1.1.0"}')
         self.rows = []
         self.response = (201, b'{"ok":true}', {})
         case = self
@@ -157,11 +166,9 @@ class WorkerTests(unittest.TestCase):
         self.assertIsNone(outcome())
 
     def begin_beta(self):
-        self.epoch = 'beta-' + self.epoch
         self.private(self.consent, self.epoch)
         self.private(self.assets/'browser-log-upload.json', json.dumps(
-            dict(endpoint='https://cdn.ls-jl.cn/api/logs', token='test-only'*5,
-                 startup_policy='beta-auto-v1')))
+            dict(endpoint='https://cdn.ls-jl.cn/api/logs', token='test-only'*5)))
         self.private(self.assets/'browser-app.json', '{"version":"1.0.12"}')
         self.private(self.assets/'browser-launch-contract.json', json.dumps(dict(runtime_manifest_sha256='a'*64)))
         host, code = self.launch()
@@ -315,14 +322,14 @@ class WorkerTests(unittest.TestCase):
     def test_limited_and_early_exit(self):
         self.response = (429, b'{}', {'Retry-After':'90'})
         host, code = self.launch()
-        self.wait(lambda: len(self.rows)==1)
         host.send(struct.pack('=Q', time.monotonic_ns()))
+        self.wait(lambda: len(self.rows)==1)
         time.sleep(1.2)
         host.close()
         self.assertEqual(self.proc.wait(5), 0)
         with sqlite3.connect(self.diag/('launch-'+code)) as db:
             rows = list(db.execute('select seq,body,retry from segments order by seq'))
-        self.assertEqual([r[0] for r in rows], [0,1,2])
+        self.assertEqual([r[0] for r in rows], [0,1,2,3])
         self.assertEqual(json.loads(rows[0][1])['event_id'], self.rows[0][1]['event_id'])
         self.assertTrue(json.loads(rows[-1][1])['early_exit'])
         self.assertGreater(rows[0][2], time.time()+80)
@@ -330,6 +337,7 @@ class WorkerTests(unittest.TestCase):
 
     def test_revoke(self):
         host, _ = self.launch()
+        host.send(struct.pack('=Q', time.monotonic_ns()))
         self.wait(lambda: len(self.rows)==1)
         self.private(self.consent, 'off')
         host.send(struct.pack('=Q', time.monotonic_ns()))
@@ -342,6 +350,161 @@ class WorkerTests(unittest.TestCase):
         self.launch()
         self.assertNotEqual(self.proc.wait(5), 0)
         self.assertEqual(self.rows, [])
+
+    def manual(self):
+        host, child = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        code, epoch = uuid.uuid4().hex, uuid.uuid4().hex
+        self.private(self.diag/'manual-upload', epoch)
+        self.private(self.diag/'manual-job', code)
+        self.proc = subprocess.Popen([self.worker, '--manual', self.work, self.assets, code, epoch,
+            f'https://127.0.0.1:{self.server.server_port}/api/logs'], stdin=child)
+        child.close()
+        self.addCleanup(self.proc.wait, 8)
+        self.addCleanup(host.close)
+        return host, code
+
+    def test_manual_upload_without_auto_consent_or_browser(self):
+        self.private(self.diag/'device-consent-v2', 'v2 off '+self.epoch)
+        self.private(self.consent, 'off')
+        subprocess.run([self.worker, '--append-log', self.work, 'Pen local: supervisor-start-failed'], check=True)
+        subprocess.run([self.worker, '--append-log', self.work, 'Pen GPU text=secret https://example.invalid'], check=True)
+        host, code = self.manual()
+        self.wait(lambda: len(self.rows)==1)
+        self.assertEqual(self.proc.wait(5), 0)
+        report = self.rows[0][1]
+        self.assertEqual(report['kind'], 'runtime_log_v1')
+        self.assertEqual(report['feedback_code'], code)
+        self.assertIn('supervisor-start-failed', report['log'])
+        self.assertNotIn(b'secret', self.rows[0][2])
+        self.assertNotIn(b'https://', self.rows[0][2])
+        self.assertTrue((self.diag/'manual-status').read_text().startswith(code[:8]+':success:'))
+        self.assertEqual((self.diag/'device-consent-v2').read_text(), 'v2 off '+self.epoch)
+        host.close()
+
+    def test_record_process_preserves_crash_output_and_no_network(self):
+        process = subprocess.Popen([self.worker, '--record', self.work], stdin=subprocess.PIPE)
+        process.stdin.write(b'Pen local: supervisor-start-failed\nconsole https://private.invalid/ secret\n')
+        process.stdin.close()
+        self.assertEqual(process.wait(5), 0)
+        rows = list((self.work/'run-logs').glob('segment-*'))
+        text = ''.join(p.read_text() for p in rows)
+        self.assertIn('supervisor-start-failed', text)
+        self.assertNotIn('secret', text)
+        self.assertEqual(self.rows, [])
+
+    def test_manual_cancel_during_rate_limit_preserves_local_log(self):
+        self.response = (429, b'{}', {'Retry-After':'90'})
+        subprocess.run([self.worker, '--append-log', self.work, 'Pen local: failure'], check=True)
+        host, code = self.manual()
+        self.wait(lambda: len(self.rows)==1)
+        host.close()
+        self.assertNotEqual(self.proc.wait(5), 0)
+        self.assertIn(':cancelled:', (self.diag/'manual-status').read_text())
+        self.assertFalse((self.diag/('launch-'+code)).exists())
+        self.assertTrue(list((self.work/'run-logs').glob('segment-*')))
+
+    def test_manual_full_ring_is_not_limited_to_legacy_summary_size(self):
+        subprocess.run([self.worker, '--fill-log', self.work], check=True, timeout=15)
+        host, _ = self.manual()
+        self.wait(lambda: len(self.rows)==1)
+        self.assertEqual(self.proc.wait(5), 0)
+        report = self.rows[0][1]
+        self.assertEqual(report['app_version'], '1.1.0')
+        self.assertGreater(report['log_bytes'], 1900*1024)
+        self.assertLessEqual(report['log_bytes'], 2*1024**2)
+        self.assertIn('generation=699 ', report['log'])
+        self.assertNotIn('generation=0 ', report['log'])
+        host.close()
+
+    def test_manual_retry_keeps_snapshot_and_event(self):
+        self.response = (503, b'{}', {})
+        subprocess.run([self.worker, '--append-log', self.work, 'Pen local: code=1001'], check=True)
+        host, code = self.manual()
+        self.wait(lambda: len(self.rows)==1 and (self.diag/'manual-status').read_text().endswith(':503'))
+        original = self.rows[0][2]
+        subprocess.run([self.worker, '--append-log', self.work, 'Pen local: code=1002'], check=True)
+        self.response = (201, b'{"ok":true}', {})
+        self.wait(lambda: len(self.rows)==2, seconds=22)
+        self.assertEqual(self.proc.wait(5), 0)
+        self.assertEqual(original, self.rows[1][2])
+        host.close()
+
+    def test_legacy_auto_grant_does_not_replace_v2_consent(self):
+        (self.diag/'device-consent-v2').unlink()
+        self.private(self.assets/'browser-log-upload.json', json.dumps(
+            dict(endpoint='https://cdn.ls-jl.cn/api/logs', token='test-only'*5, startup_policy='beta-auto-v1')))
+        host, _ = self.launch()
+        self.assertNotEqual(self.proc.wait(5), 0)
+        self.assertEqual(self.rows, [])
+        host.close()
+
+    def test_audio_findings_follow_bounded_logs_not_stale_legacy_file(self):
+        self.private(self.work/'chromium.log', '[1:1:ERROR:audio_manager_linux.cc:1] Pen audio backend: firmware ALSA binding unavailable\n')
+        subprocess.run([self.worker, '--append-log', self.work,
+            'Pen audio backend: firmware ALSA with firmware PCM plugins'], check=True)
+        subprocess.run([self.worker, '--append-log', self.work,
+            '[1:1:ERROR:alsa_output.cc:1] Failure preparing stream (private endpoint)'], check=True)
+        value = int(subprocess.check_output([self.worker, '--audio-findings', self.work], text=True))
+        self.assertTrue(value & (1 << 0))
+        self.assertTrue(value & (1 << 3))
+        self.assertFalse(value & (1 << 1))
+
+    def test_manual_admission_evicts_oldest_report_without_exceeding_budget(self):
+        for index in range(3):
+            path = self.diag/(str(uuid.uuid4())+'.json.gz')
+            path.write_bytes(gzip.compress(b'{"kind":"server_issue"}'))
+            path.chmod(0o600)
+            os.utime(path, (time.time()-30+index, time.time()-30+index))
+        subprocess.run([self.worker, '--append-log', self.work, 'Pen local: supervisor-start-failed'], check=True)
+        host, _ = self.manual()
+        self.wait(lambda: len(self.rows)==1)
+        self.assertEqual(self.proc.wait(5), 0)
+        self.assertEqual(len(list(self.diag.glob('*.json.gz'))), 2)
+        host.close()
+
+    def test_previous_failure_can_upload_before_browser_start_and_is_not_duplicated(self):
+        session = uuid.uuid4().hex
+        self.private(self.work/'browser-exit.json', json.dumps(dict(reason='crash',code=139,session=session,everReady=True)))
+        host, _ = self.launch()
+        self.wait(lambda: len(self.rows)==1 and (self.diag/'launch-status').exists() and
+            (self.diag/'launch-status').read_text().split(':')[3]=='32')
+        self.assertEqual(self.rows[0][1]['report'], 'previous-failure')
+        self.assertEqual(self.rows[0][1]['previous_code'], 139)
+        self.assertNotIn(session.encode(), self.rows[0][2])
+        host.close()
+        self.assertEqual(self.proc.wait(5), 0)
+        again, _ = self.launch()
+        time.sleep(.3)
+        again.close()
+        self.assertEqual(self.proc.wait(5), 0)
+        self.assertEqual(len(self.rows), 1)
+
+    def test_controlled_exit_does_not_become_a_crash_report(self):
+        self.private(self.work/'browser-exit.json', json.dumps(dict(reason='crash',code=74,session=uuid.uuid4().hex)))
+        host, _ = self.launch()
+        time.sleep(.3)
+        host.close()
+        self.assertEqual(self.proc.wait(5), 0)
+        self.assertEqual(self.rows, [])
+
+    def test_guest_manual_is_session_only_and_never_retains_failed_report(self):
+        (self.work/'chromium').mkdir()
+        with sqlite3.connect(self.work/'chromium/browser.sqlite3') as db:
+            db.executescript("pragma user_version=1; create table meta(key,value);"
+                "insert into meta values('session_profile_mode','guest');")
+        subprocess.run([self.worker, '--append-log', self.work, 'Pen local: code=1001'], check=True)
+        session = uuid.uuid4().hex
+        self.private(self.work/'browser-session', session)
+        subprocess.run([self.worker, '--append-log', self.work, 'Pen local: browser-session='+session], check=True)
+        subprocess.run([self.worker, '--append-log', self.work, 'Pen local: supervisor-start-failed'], check=True)
+        self.response = (401, b'{}', {})
+        host, code = self.manual()
+        self.wait(lambda: len(self.rows)==1)
+        self.assertNotEqual(self.proc.wait(5), 0)
+        self.assertTrue(self.rows[0][1]['guest'])
+        self.assertNotIn('code=1001', self.rows[0][1]['log'])
+        self.assertFalse((self.diag/('launch-'+code)).exists())
+        host.close()
 
 
 if __name__ == '__main__':

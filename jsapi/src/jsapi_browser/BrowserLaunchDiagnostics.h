@@ -3,6 +3,7 @@
 #include <cerrno>
 #include <csignal>
 #include <fcntl.h>
+#include <poll.h>
 #include <spawn.h>
 #include <string>
 #include <utility>
@@ -40,12 +41,6 @@ inline bool secureLaunchCredential(const std::string& assets,std::string* conten
     close(fd);return ok;
 }
 
-inline bool shouldStartBetaDiagnostics(bool beta,bool configured,const std::string& epoch,
-    const std::string& operation){
-    // Never override a deliberate opt-out or a malformed persisted decision.
-    return beta && configured && epoch.empty() && (operation=="open" || operation=="start");
-}
-
 // The app owns the write end. Closing it (including host death) ends capture.
 // Worker argv contains no bearer, destination, feedback text or device ID.
 class LaunchDiagnostics {
@@ -55,7 +50,10 @@ public:
         if(fd_>=0)close(fd_);
         fd_=-1;
     }
-    bool open(const std::string& work,const std::string& assets,const std::string& code,const std::string& epoch){
+    bool active()const{
+        pollfd p{fd_,0,0};return fd_>=0 && poll(&p,1,0)==0;
+    }
+    bool open(const std::string& work,const std::string& assets,const std::string& code,const std::string& epoch,bool manual=false){
         if(fd_>=0)return true;
         const std::string exe=assets+"/browser-runtime/libexec/pen-launch-diag";
         struct stat st{};
@@ -65,7 +63,8 @@ public:
         posix_spawn_file_actions_t a;
         bool initialized=posix_spawn_file_actions_init(&a)==0;
         char* args[]={const_cast<char*>(exe.c_str()),const_cast<char*>(work.c_str()),const_cast<char*>(assets.c_str()),
-            const_cast<char*>(code.c_str()),const_cast<char*>(epoch.c_str()),nullptr};
+            const_cast<char*>(code.c_str()),const_cast<char*>(epoch.c_str()),
+            manual?const_cast<char*>("--manual"):nullptr,nullptr};
         // Do not inherit a Mali preload, debug, TLS-keylog or alternate CA environment.
         char path[]="PATH=/usr/bin:/bin";char* env[]={path,nullptr};
         pid_t pid=-1;

@@ -1,5 +1,6 @@
 #include "BrowserSpawn.h"
 #include "../../../chromium/shared/pen-run-evidence.h"
+#include "../../../chromium/shared/pen-run-log.h"
 
 #include <cerrno>
 #include <cstring>
@@ -37,6 +38,7 @@ int openDirectory(const std::string& path)
 
 void recordStartFailure(const std::string& workdir)
 {
+    pen::run_log::Journal(workdir).Append("Pen local: supervisor-start-failed", true);
     const auto session = readSessionValue(workdir, "browser-session");
     if (session.size() != 32 || session.find_first_not_of("0123456789abcdef") != std::string::npos) return;
     const std::string receipt = "{\"reason\":\"start_failed\",\"code\":2,\"session\":\"" + session +
@@ -109,7 +111,8 @@ bool writeSessionValue(const std::string& workdir, const std::string& name, cons
 std::string readSessionValue(const std::string& workdir, const std::string& name)
 {
     if (!privateName(name) && name != "browser-renderer" &&
-        name != "launch-consent" && name != "launch-status") return {};
+        name != "launch-consent" && name != "launch-status" &&
+        name != "manual-upload" && name != "run-log-status") return {};
     int directory = openDirectory(workdir);
     if (directory < 0) return {};
     int fd = openat(directory, name.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
@@ -181,21 +184,42 @@ bool spawnSupervisor(const std::string& runtime, const std::string& workdir,
     argv.push_back(nullptr);
     std::string receipt;
     if (!preservePreviousRun(workdir, true, receipt, error)) return false;
-    directory = openDirectory(workdir);
-    int logFd = directory < 0 ? -1 : openat(directory, "chromium.log",
-        O_CREAT | O_WRONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0600);
-    if (directory >= 0) close(directory);
+    pen::run_log::Journal journal(workdir);
+    journal.Append("Pen local: browser-session="+readSessionValue(workdir,"browser-session"),true);
+    directory=openDirectory(workdir);
+    if(directory>=0){pen::private_state::Atomic(directory,"run-log-status","starting");close(directory);}
+    int channel[2]={-1,-1};int logFd=-1;
+    if(pipe2(channel,O_CLOEXEC|O_NONBLOCK)==0){
+        posix_spawn_file_actions_t writer;
+        bool initialized=posix_spawn_file_actions_init(&writer)==0;
+        std::string program=runtime+"/libexec/pen-launch-diag";
+        char* writerArgs[]={const_cast<char*>(program.c_str()),const_cast<char*>("--record"),
+            const_cast<char*>(workdir.c_str()),nullptr};
+        char writerPath[]="PATH=/usr/bin:/bin";char* writerEnv[]={writerPath,nullptr};
+        pid_t writerPid=-1;
+        bool ok=initialized && !posix_spawn_file_actions_adddup2(&writer,channel[0],0) &&
+            !posix_spawn_file_actions_addopen(&writer,1,"/dev/null",O_WRONLY,0) &&
+            !posix_spawn_file_actions_adddup2(&writer,1,2) &&
+            !posix_spawn(&writerPid,program.c_str(),&writer,nullptr,writerArgs,writerEnv);
+        if(initialized)posix_spawn_file_actions_destroy(&writer);
+        close(channel[0]);
+        int status=0;pid_t waited=-1;
+        if(ok){do{waited=waitpid(writerPid,&status,0);}while(waited<0 && errno==EINTR);}
+        ok=ok && ((waited<0 && errno==ECHILD) || (waited>=0 && WIFEXITED(status) && WEXITSTATUS(status)==0));
+        if(ok)logFd=channel[1];else close(channel[1]);
+    }
+    if(logFd<0){
+        journal.Append("Pen local: recorder-start-failed",true);
+        int d=openDirectory(workdir);
+        if(d>=0){pen::private_state::Atomic(d,"run-log-status","storage");close(d);}
+        logFd=open("/dev/null",O_WRONLY|O_CLOEXEC);
+    }
     if (logFd >= 0 && logFd <= STDERR_FILENO) {
         int duplicate = fcntl(logFd, F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
         close(logFd);
         logFd = duplicate;
     }
-    struct stat st;
-    if (logFd < 0 || fstat(logFd, &st) || !S_ISREG(st.st_mode) || st.st_uid != geteuid()
-        || st.st_nlink != 1 || (st.st_mode & 07777) != 0600 || ftruncate(logFd, 0) != 0) {
-        if (logFd >= 0) close(logFd);
-        error = "cannot open private browser log"; return false;
-    }
+    if(logFd<0){error="cannot initialize browser output";return false;}
     posix_spawn_file_actions_t actions;
     int result = posix_spawn_file_actions_init(&actions);
     const bool initialized = result == 0;

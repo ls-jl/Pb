@@ -26,6 +26,9 @@ int main(int argc, char **argv)
     for (int signal = 1; signal < NSIG; ++signal) {
         if (signal != SIGKILL && signal != SIGSTOP) sigaction(signal, &action, NULL);
     }
+    /* A failed optional log reader must not terminate the browser session. */
+    action.sa_handler = SIG_IGN;
+    if (sigaction(SIGPIPE, &action, NULL)) return 126;
     if (getppid() != parent) return 126;
     int closed = 0;
 #ifdef SYS_close_range

@@ -1,4 +1,7 @@
 {
+  "chromium/shared/pen-private-state.h": "pen_browser/pen-private-state.h",
+  "chromium/shared/pen-device-consent.h": "pen_browser/pen-device-consent.h",
+  "chromium/shared/pen-run-log.h": "pen_browser/pen-run-log.h",
   "chromium/platform/media/pen-mpp-decoder-library.h": "pen_browser/platform/media/pen-mpp-decoder-library.h",
   "chromium/platform/media/pen-mpp-encoder-library.h": "pen_browser/platform/media/pen-mpp-encoder-library.h",
   "chromium/platform/audio/pen_audio_route_state.cc": "pen_browser/platform/audio/pen_audio_route_state.cc",

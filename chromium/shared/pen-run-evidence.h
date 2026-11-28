@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <unistd.h>
+#include "pen-run-log.h"
 
 namespace pen {
 namespace run_evidence {
@@ -134,6 +135,8 @@ inline bool Preserve(const std::string& workdir, bool consume_receipt,
       && ReadOwned(directory, "chromium.log", kLogBytes, true, app, app_info, has_app)
       && ReadOwned(directory, "weston.log", kLogBytes, true, weston, weston_info, has_weston)
       && ReadOwned(directory, "browser.previous-run.json", kBundleBytes, false, prior, prior_info, has_prior);
+  const auto journal=run_log::Journal(workdir).Snapshot(kLogBytes);
+  if(!journal.empty()){app=journal;has_app=true;}
   // Never replace an existing receipt (including its byte format) with a
   // reconstructed one. Fallbacks are only for a known unreceipted generation.
   if (ok && !has_receipt) receipt = fallback;

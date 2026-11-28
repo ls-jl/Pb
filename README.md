@@ -109,7 +109,8 @@ npm run build -- --runtime /absolute/path/to/assembled-runtime \
 
 上面的命令明确生成离线包，不能用于收集诊断。可上报的包必须传入
 `--log-upload-token-file /absolute/path/to/private-token`，凭据文件权限为 `0600`，不进 Git。
-受邀内测包另加 `--beta-auto-upload`，打开应用即开始上报，不弹同意框，仍可在启动页关闭。
+1.1.0 起设备诊断默认不上传，首次进入必须明确选择；启动页和浏览器设置共用授权。
+旧 `--beta-auto-upload` 已停用。启动页可确认后单次上传最近 2 MiB 运行日志，不会开启自动上传。
 分发前必须核对正式打包回执和最终 AMR，并在设备上确认服务器收到摘要及启动分段。
 
 组装和打包仍强制校验真实二进制、ABI、依赖及输入指纹；`npm test` 是源码

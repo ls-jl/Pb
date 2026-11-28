@@ -3,6 +3,8 @@
 // found in the LICENSE file.
 #include "pen_diagnostics.h"
 #include "pen_browser/pen-launch-budget.h"
+#include "pen_browser/pen-device-consent.h"
+#include "pen_browser/pen-run-log.h"
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -46,7 +48,6 @@ constexpr int kDay = 86400;
 constexpr int kLifetime = 7 * kDay;
 constexpr size_t kMaxIssues = 16;
 constexpr size_t kMaxHistory = 128;
-constexpr char kConsent[] = "consent.json";
 constexpr char kState[] = "state.json";
 
 void AssertIO() { base::AssertBlockingAllowed(); }
@@ -569,24 +570,16 @@ std::string Filename(std::string_view id) { return std::string(id) + ".json.gz";
 bool ReadConsent(int dir, DiagnosticsConsent* consent) {
   *consent = {};
   if (!PrivateDirectoryStat(dir)) return false;
-  std::string bytes;
-  if (!ReadPrivate(dir, kConsent, 512, &bytes)) return false;
-  auto value = Parse(bytes);
-  if (!value || value->size() != 3 || value->FindInt("schema") != 1 || Json(*value) != bytes) return false;
-  auto enabled = value->FindBool("enabled");
-  const auto* epoch = value->FindString("epoch");
-  if (!enabled || !epoch || !ValidId(*epoch)) return false;
-  consent->enabled = *enabled;
-  consent->epoch = *epoch;
+  device_consent::State state;
+  if (!device_consent::Load(dir, state)) return false;
+  consent->enabled = state.enabled();
+  consent->epoch = state.epoch;
   return true;
 }
 
 bool WriteConsent(int dir, bool enabled) {
-  base::DictValue value;
-  value.Set("schema", 1);
-  value.Set("enabled", enabled);
-  value.Set("epoch", Id());
-  return AtomicWrite(dir, kConsent, Json(value));
+  device_consent::State state;
+  return device_consent::Set(dir, enabled, state);
 }
 
 double Seconds(base::Time now) { return std::floor(now.InSecondsFSinceUnixEpoch()); }
@@ -657,7 +650,7 @@ bool ValidRecord(const base::DictValue& r) {
   auto automatic_retry = r.FindBool("automatic_retry");
   return r.size() == 9 && id && ValidId(*id) && kind &&
       OneOf(*kind, {"device", "server_issue"}) && epoch &&
-      (*kind == "device" ? ValidId(*epoch) : epoch->empty()) &&
+      (*kind == "device" ? (private_state::IsId(*epoch) || ValidId(*epoch)) : epoch->empty()) &&
       created && ValidTime(*created) && retry && ValidTime(*retry) && *retry >= *created &&
       attempts && *attempts >= 0 && *attempts <= 1000 && status &&
       (*status == 0 || (*status >= 100 && *status <= 599)) && guest &&
@@ -737,6 +730,10 @@ base::ListValue SanitizeDiagnosticsLog(std::string_view input,
   if (input.size() > 64 * 1024) input = input.substr(input.size() - 64 * 1024);
   for (auto line : base::SplitStringPiece(input, "\n", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY)) {
     if (out.size() >= 128) break;
+    auto stamp=line.find(' ');
+    auto timestamp=line.substr(0,stamp);
+    if(stamp!=std::string_view::npos && stamp>0 && stamp<=20 &&
+        std::all_of(timestamp.begin(),timestamp.end(),[](char c){return c>='0' && c<='9';}))line.remove_prefix(stamp+1);
     if (line.size() > 1024 || base::ToLowerASCII(line).find("console") != std::string::npos) continue;
     if (source == DiagnosticsLogSource::kKernel && line.starts_with("<")) {
       auto end = line.find('>');
@@ -771,6 +768,8 @@ base::ListValue SanitizeDiagnosticsLog(std::string_view input,
           {"ALSA lib: underrun occurred", "alsa_error"}}) {
         if (line == pair.first) { event = pair.second; break; }
       }
+      if(line=="Pen audio output: prepare_failed" || line=="Pen audio output: drop_failed" ||
+          line=="Pen audio output: write_failed")event="alsa_error";
       if (!event && line.starts_with("Pen KMS failure: ")) {
         auto fields = base::SplitStringPiece(line.substr(17), " ", base::KEEP_WHITESPACE, base::SPLIT_WANT_ALL);
         constexpr std::array<std::string_view, 9> keys = {"op", "stage", "errno", "plane", "expected_fb",
@@ -912,7 +911,8 @@ base::DictValue CollectDeviceDiagnostics(const DiagnosticsInputs& inputs) {
     };
     append(previous.app);
     if (!inputs.previous_run_only) {
-      append(ReadLogTail(inputs.log_directory.Append("chromium.log")));
+      const auto current=run_log::Journal(inputs.log_directory.value()).Snapshot(64*1024);
+      append(current.empty()?ReadLogTail(inputs.log_directory.Append("chromium.log")):current);
       append(ReadPreviousRun(inputs.log_directory, "browser.unreceipted-run.json").app);
     }
     snapshot.Set("app_events", std::move(app));
@@ -989,7 +989,6 @@ bool DiagnosticsQueue::Open(const base::FilePath& path) {
   if (!lock_.is_valid() || !PrivateStat(lock_.get(), 0, &st)) return false;
   Lock guard(lock_.get());
   if (!guard) return false;
-  if (!Exists(directory_.get(), kConsent) && !WriteConsent(directory_.get(), false)) return false;
   if (!Exists(directory_.get(), kState) && !Save(EmptyState())) return false;
   base::DictValue state;
   DiagnosticsConsent consent;
@@ -1013,9 +1012,10 @@ bool DiagnosticsQueue::SetDeviceConsent(bool enabled, base::Time now) {
   // Publish the new epoch first: even a crash/cleanup failure invalidates old
   // entries. Re-enabling never resurrects reports from a former consent epoch.
   if (!WriteConsent(directory_.get(), enabled)) return false;
-  if (!enabled && Exists(directory_.get(), "launch-consent") &&
-      (!AtomicWrite(directory_.get(), "launch-consent", "off") ||
-       !pen_launch::clearGroups(directory_.get()))) return false;
+  if (!pen_launch::clearGroups(directory_.get())) {
+    if(enabled) WriteConsent(directory_.get(), false);
+    return false;
+  }
   base::DictValue state;
   DiagnosticsConsent consent;
   if (!Load(now, &state, &consent)) {
@@ -1129,7 +1129,7 @@ DiagnosticsEnqueueResult DiagnosticsQueue::EnqueueDevice(
   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
   AssertIO();
   event_id->clear();
-  if (!ValidId(expected_epoch)) return DiagnosticsEnqueueResult::kInvalid;
+  if (!private_state::IsId(expected_epoch)) return DiagnosticsEnqueueResult::kInvalid;
   if (options.guest && options.trigger == DeviceReportTrigger::kAutomatic)
     return DiagnosticsEnqueueResult::kGuestAutomaticDenied;
   Lock guard(lock_.get());

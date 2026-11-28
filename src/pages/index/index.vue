@@ -6,10 +6,27 @@
         <text class="status">{{ statusText }}</text>
       </div>
 
-      <div class="content">
+      <scroller class="content">
+        <div v-if="diagInfo" class="consent-panel">
+          <text class="consent-purpose">是否允许上传匿名诊断数据？</text>
+          <text class="section-label">默认关闭。开启有助于开发者定位黑屏、无声、触摸和 GPU 故障；仅自动发送启动诊断及严重异常，不持续上传浏览过程。设置中可随时关闭。</text>
+          <text class="section-label">本地始终保留最近 2 MiB 运行日志，关闭自动上传仍可手动发送。不含设备唯一标识、输入、触摸轨迹、网址、Cookie 或音视频；摄像头和麦克风只查能力，必要时只读检查 boot 固件摘要，不上传分区内容。服务器可见来源 IP，已发送报告无法撤回。</text>
+          <text class="section-label">更新服务器异常报告不含设备信息，仍会独立发送。</text>
+          <div class="button-row">
+            <text v-if="diagConsent !== 'on'" class="consent-button consent-accept" @click="chooseDiagnostics(true)">开启</text>
+            <text class="consent-button" @click="chooseDiagnostics(false)">{{ diagConsent === 'on' ? '关闭自动上传' : '暂不开启' }}</text>
+          </div>
+        </div>
+        <div v-if="uploadConfirm" class="consent-panel">
+          <text class="consent-purpose">上传本次运行日志？</text>
+          <text class="section-label">发送最近最多 2 MiB 经脱敏的运行记录及设备能力摘要，帮助开发者定位故障。不包含网址、输入、Cookie 或音视频。仅授权本次，不开启自动上传；服务器可见来源 IP，已发送内容无法撤回。</text>
+          <div class="button-row">
+            <text class="consent-button consent-accept" @click="confirmLogUpload()">确认上传</text>
+            <text class="consent-button" @click="uploadConfirm = false">取消</text>
+          </div>
+        </div>
         <text class="message">{{ messageText }}</text>
         <text v-if="detailText" class="detail">{{ detailText }}</text>
-        <text v-if="diagAuto" class="detail">内测诊断：点击启动后上报 GPU、音频接口和少量触摸计数，帮助开发者定位问题。可在“启动诊断”中关闭。</text>
         <text v-if="diagUploadConfigured === false" class="detail">此安装包未配置有效的日志上传凭据，无法向开发者上报，请勿将其作为诊断包使用。</text>
 
         <div v-if="!diagInfo" class="mode-block">
@@ -26,17 +43,17 @@
         <div class="button-row">
           <text class="primary-button" @click="launchBrowser()">{{ busy ? '启动中' : '启动浏览器' }}</text>
           <text class="mode-option diag-button" @click="diagInfo = !diagInfo">启动诊断</text>
-          <text v-if="feedback" class="section-label">{{ feedback }}</text>
         </div>
-        <div v-if="diagInfo" class="consent-panel">
-          <text class="consent-purpose">启动诊断有助于开发者定位黑屏、无声或触摸无响应等故障。</text>
-          <text class="section-label">{{ diagAuto ? '启动后采集 GPU、音频接口和触摸汇总。自动 GPU 因固件不匹配退到 CPU 时，出屏后还会只读检查 boot 分区并上报固件摘要，不上传分区内容。麦克风只查接口，不录音。' : '同意后，打开应用即发送设备配置，点击启动后 60 秒内分段发送启动阶段和触摸计数。' }}可在启动前关闭。不含设备唯一标识、输入内容、坐标、网址或音视频内容。服务器可见来源 IP，已发送的报告无法撤回。</text>
-          <div class="button-row">
-            <text v-if="diagConsent !== 'on' && diagUploadConfigured !== false" class="consent-button consent-accept" @click="chooseDiagnostics(true)">{{ diagAuto ? '开启诊断' : '同意上报' }}</text>
-            <text class="consent-button" @click="chooseDiagnostics(false)">{{ diagAuto || diagConsent === 'on' ? '关闭并清空' : '不同意' }}</text>
-          </div>
+        <div class="button-row">
+          <text class="consent-button" @click="requestLogUpload()">上传运行日志</text>
+          <text v-if="manualBusy" class="consent-button" @click="diagnostics('cancelManual')">取消上传</text>
         </div>
-      </div>
+        <text class="section-label">本地 {{ logSizeText }} / 2 MiB</text>
+        <text v-if="logStorageError" class="detail">日志保存异常；已有完整记录会保留，请检查存储空间。</text>
+        <text v-if="consentStorageError" class="detail">授权未能保存，自动上传保持关闭，请重试。</text>
+        <text v-if="manualMessage" class="section-label">{{ manualMessage }}</text>
+        <text v-if="feedback" class="section-label">{{ feedback }}</text>
+      </scroller>
     </div>
   </div>
 </template>
@@ -61,11 +78,18 @@ export default {
       detailText: '',
       selectedMode: DEFAULT_BROWSER_MODE,
       diagConsent: 'unset',
-      diagAuto: false,
       diagUploadConfigured: null,
       diagInfo: false,
       feedback: '',
       diagOwner: '',
+      logSizeText: '0 KiB',
+      logStorageError: false,
+      consentStorageError: false,
+      uploadConfirm: false,
+      manualBusy: false,
+      manualMessage: '',
+      diagTimer: null,
+      diagVisible: true,
     }
   },
   mounted() {
@@ -75,37 +99,69 @@ export default {
   },
   methods: {
     onShow() {
+      this.diagVisible = true
       this.applyPageOptions(this.pageOptions(), true)
       this.diagnostics('open')
     },
     onHide() {
+      this.diagVisible = false
+      this.stopDiagnosticPoll()
       if (!this.busy) this.diagnostics('end')
     },
     onUnload() {
+      this.diagVisible = false
+      this.stopDiagnosticPoll()
       if (!this.busy) this.diagnostics('end')
     },
-    diagnostics(operation) {
+    diagnostics(operation, confirmed = false) {
       try {
         if (typeof browserPlayer === 'undefined' || !browserPlayer.launchDiagnostics) return
-        const raw = browserPlayer.launchDiagnostics({ operation, owner: this.diagOwner })
+        const raw = browserPlayer.launchDiagnostics({ operation, owner: this.diagOwner, confirmed })
         if (!raw) return
         const result = JSON.parse(raw)
         this.diagConsent = result.consent
-        this.diagAuto = result.startupPolicy === 'beta-auto'
         this.diagUploadConfigured = result.uploadConfigured === true
         this.diagOwner = result.owner || ''
-        if (operation === 'open' && result.consent === 'unset' && !this.diagAuto) this.diagInfo = true
+        if (operation === 'open' && result.consent === 'unset') this.diagInfo = true
+        this.logStorageError = result.logStorageError === true
+        this.consentStorageError = result.consentStorageError === true
+        const bytes = Number(result.logBytes)
+        this.logSizeText = Number.isFinite(bytes) && bytes >= 0 ? Math.ceil(bytes / 1024) + ' KiB' : '未知'
+        const manual = /^([0-9a-f]{8}):(waiting|uploading|success|failed|storage|unconfigured|empty|cancelled|busy):([0-9]{1,8}):([0-9]{1,3})$/.exec(result.manualStatus || '')
+        this.manualBusy = !!manual && (manual[2] === 'waiting' || manual[2] === 'uploading')
+        const labels = { waiting: '等待上传', uploading: '正在上传', success: '上传成功', failed: '上传失败，可重新确认后重试', storage: '报告保存失败', unconfigured: '此包未配置上传凭据', empty: '暂无可上传日志', cancelled: '已取消上传', busy: '上次任务仍在结束，请稍后重试' }
+        if (manual) this.manualMessage = labels[manual[2]] + ' · 反馈码 ' + manual[1] + (manual[4] !== '0' ? ' · HTTP ' + manual[4] : '')
+        if (this.manualBusy && this.diagVisible && this.diagTimer === null) this.diagTimer = setInterval(() => this.diagnostics('status'), 500)
+        if (!this.manualBusy) this.stopDiagnosticPoll()
         const match = /^([0-9a-f]{8}):([0-6]):([0-6]):([0-9]{1,2}):(active|storage|unconfigured)$/.exec(result.status)
-        const confirmed = match ? Number(match[4]).toString(2).replace(/0/g, '').length : 0
+        const confirmedSegments = match ? Number(match[4]).toString(2).replace(/0/g, '').length : 0
         this.feedback = result.cleanupPending ? '诊断已关闭，待传报告尚未清理，重新打开后会重试' :
           match ? '反馈码 ' + match[1] + ' · 已生成 ' + match[2] + ' / 已入队 ' + match[3] +
-            ' · 已确认 ' + confirmed + ' 段' +
+            ' · 已确认 ' + confirmedSegments + ' 段' +
             (match[5] === 'storage' ? ' · 保存失败' : match[5] === 'unconfigured' ? ' · 未配置上传' : '') : ''
       } catch (_) { /* Diagnostics must never prevent navigation. */ }
     },
     chooseDiagnostics(enable) {
       this.diagnostics(enable ? 'enable' : 'disable')
+      this.diagInfo = this.consentStorageError
+    },
+    stopDiagnosticPoll() {
+      if (this.diagTimer !== null) clearInterval(this.diagTimer)
+      this.diagTimer = null
+    },
+    requestLogUpload() {
+      if (this.manualBusy) return
+      if (this.diagUploadConfigured !== true) {
+        this.manualMessage = '此安装包未配置上传凭据，无法上传日志'
+        return
+      }
       this.diagInfo = false
+      this.uploadConfirm = true
+    },
+    confirmLogUpload() {
+      if (!this.uploadConfirm || this.manualBusy) return
+      this.uploadConfirm = false
+      this.diagnostics('manualUpload', true)
     },
     onNewOptions(options) {
       this.applyPageOptions(options || {}, true)
@@ -221,6 +277,7 @@ export default {
 }
 
 .content {
+  flex: 1;
   padding-left: 10px;
   padding-right: 10px;
   padding-top: 8px;

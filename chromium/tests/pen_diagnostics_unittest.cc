@@ -385,7 +385,7 @@ TEST_F(DiagnosticsTest, PrivatePermissionsAndGzipBytes) {
   struct stat st{};
   ASSERT_EQ(0, stat(path_.value().c_str(), &st));
   EXPECT_EQ(0700u, st.st_mode & 07777);
-  for (const auto& file : {Body(id_), path_.Append("state.json"), path_.Append("consent.json"), path_.Append("lock")}) {
+  for (const auto& file : {Body(id_), path_.Append("state.json"), path_.Append("device-consent-v2"), path_.Append("lock")}) {
     ASSERT_EQ(0, stat(file.value().c_str(), &st));
     EXPECT_EQ(0600u, st.st_mode & 07777);
     EXPECT_EQ(1u, st.st_nlink);
@@ -627,14 +627,14 @@ TEST_F(DiagnosticsTest, OversizedAndConcatenatedGzipAreRejected) {
 TEST_F(DiagnosticsTest, ConsentFileTamperingAndStateCorruptionFailClosed) {
   Enable();
   ASSERT_EQ(DiagnosticsEnqueueResult::kQueued, Enqueue());
-  ASSERT_EQ(0, chmod(path_.Append("consent.json").value().c_str(), 0644));
+  ASSERT_EQ(0, chmod(path_.Append("device-consent-v2").value().c_str(), 0644));
   DiagnosticsConsent current;
   EXPECT_FALSE(queue_->GetConsent(&current));
   EXPECT_FALSE(current.enabled);
   std::vector<PendingDiagnostics> pending;
   EXPECT_FALSE(queue_->List(now_, &pending));
   EXPECT_TRUE(pending.empty());
-  ASSERT_EQ(0, chmod(path_.Append("consent.json").value().c_str(), 0600));
+  ASSERT_EQ(0, chmod(path_.Append("device-consent-v2").value().c_str(), 0600));
   ASSERT_TRUE(base::WriteFile(path_.Append("state.json"), "broken"));
   EXPECT_FALSE(queue_->List(now_, &pending));
 }

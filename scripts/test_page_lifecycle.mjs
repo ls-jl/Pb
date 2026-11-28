@@ -110,18 +110,39 @@ console.log('Launcher lifecycle passed: cached return, shutdown status and no au
   const page = Object.assign(context.Launcher.data(), context.Launcher.methods)
   context.Launcher.mounted.call(page)
   assert.deepEqual(operations, ['open'])
-  assert.equal(page.diagAuto, true)
-  assert.equal(page.diagInfo, false, 'beta launch must not prompt')
+  assert.equal(Object.hasOwn(page, 'diagAuto'), false, 'legacy automatic-grant state is removed')
+  assert.equal(page.diagInfo, false, 'native reports an explicit existing decision')
   reply = {...reply, consent: 'off'}
   page.chooseDiagnostics(false)
   page.onShow()
   assert.deepEqual(operations, ['open', 'disable', 'open'])
   assert.equal(page.diagInfo, false, 'reopening after opt-out must not prompt')
-  reply = { consent: 'unset', startupPolicy: 'consent', uploadConfigured: true, status: '' }
+  reply = { consent: 'unset', startupPolicy: 'consent-v2', uploadConfigured: true, owner: 'host', status: '' }
   const ordinary = Object.assign(context.Launcher.data(), context.Launcher.methods)
   context.Launcher.mounted.call(ordinary)
-  assert.equal(ordinary.diagAuto, false)
+  assert.equal(ordinary.diagConsent, 'unset')
   assert.equal(ordinary.diagInfo, true, 'regular build still asks')
+  const payloads = []
+  const timers = new Map()
+  context.setInterval = callback => { timers.set(1, callback); return 1 }
+  context.clearInterval = id => timers.delete(id)
+  context.browserPlayer.launchDiagnostics = value => {
+    payloads.push(value)
+    return JSON.stringify(reply)
+  }
+  ordinary.requestLogUpload()
+  assert.equal(ordinary.uploadConfirm, true)
+  assert.equal(payloads.length, 0, 'opening confirmation must not submit')
+  reply = {...reply, consent: 'off', manualStatus: 'abcdef01:uploading:1024:0', logBytes: 1024}
+  ordinary.confirmLogUpload()
+  assert.equal(payloads[0].operation, 'manualUpload')
+  assert.equal(payloads[0].confirmed, true)
+  assert.equal(ordinary.diagConsent, 'off', 'manual upload cannot enable automatic reporting')
+  assert.equal(ordinary.manualBusy, true)
+  assert.equal(timers.size, 1)
+  ordinary.onHide()
+  assert.equal(timers.size, 0)
+  assert.equal(payloads.at(-1).operation, 'end')
   delete context.browserPlayer
 }
 
