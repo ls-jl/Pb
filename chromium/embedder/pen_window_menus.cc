@@ -1329,7 +1329,7 @@ void Window::OnInputEventAck(const content::RenderWidgetHost&,
       static_cast<const blink::WebGestureEvent&>(event).data.scroll_update.inertial_phase==
           blink::WebGestureEvent::InertialPhaseState::kMomentum) {
     inertia_ack_pending_=false;
-    LOG(INFO)<<"Pen local: event=browser stage=11 result="<<static_cast<int>(ack)
+    LOG(WARNING)<<"Pen local: event=browser stage=11 result="<<static_cast<int>(ack)
         <<" generation="<<tab_document_epoch_<<" count="<<inertia_trace_count_;
   }
   DeferToolbarVisibility(event);
@@ -1339,7 +1339,7 @@ bool Window::PreHandleGestureEvent(content::WebContents* source,const blink::Web
       event.GetType()==blink::WebInputEvent::Type::kGestureFlingStart) {
     ++inertia_trace_count_;inertia_ack_pending_=true;
     auto* view=contents_->GetRenderWidgetHostView();
-    LOG(INFO)<<"Pen local: event=browser stage=10 result="<<(view && view->HasFocus())
+    LOG(WARNING)<<"Pen local: event=browser stage=10 result="<<(view && view->HasFocus())
         <<" input="<<(view && view->IsShowing())<<" presented="<<(view && view->GetNativeView() && view->GetNativeView()->GetHost())
         <<" generation="<<tab_document_epoch_<<" count="<<inertia_trace_count_;
   }
