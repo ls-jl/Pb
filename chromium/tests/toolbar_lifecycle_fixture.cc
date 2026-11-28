@@ -80,6 +80,7 @@ struct Window {
   bool updates_stopped_=false;
   Panel panel_=Panel::kNone;
   Surface surface,dialog,prompt;Surface* toolbar_=&surface;Surface* dialogs_=&dialog;Surface* capture_prompt_=&prompt;
+  Surface audio{false};Surface* audio_notice_=&audio;
   Layout layout;Layout* root_=&layout;Layout* widget_=&layout;
   struct {BrowserContext value;BrowserContext* get(){return &value;}} context_;
   Departure tab_departure_;
@@ -91,6 +92,7 @@ struct Window {
   bool capsule_web_gesture_=false;
   bool page_at_top_=false;
   bool panel_closing_=false;
+  ToolbarPresentation toolbar_presentation_;
   double capsule_top_pull_=0;
   Surface* address_=&surface;
   unsigned animations=0;
@@ -108,6 +110,7 @@ struct Window {
   void QueueCapsuleSettle();
   void RefreshCapsule(){root_->InvalidateLayout();}
   bool CaptureWebPoint(int)const{return true;}
+  bool CanToggleToolbar()const{return !closing_&&!exiting_&&!pending_restart_&&!dialog.visible&&!prompt.visible;}
   void AnimateCapsule(bool expanded){++animations;capsule_.SetExpanded(expanded);capsule_.SetProgress(expanded?0:1);}
   void CancelToolbarVisibility();
   void OnGestureEvent(ui::GestureEvent*);
@@ -175,7 +178,7 @@ int main(){
     window.toolbar_timer_.Fire();require(window.animations==1,"normal snap lost after rejected restart");++cases;
   }
   {
-    pen::Window window;window.surface.visible=false;window.SetToolbarVisible(true);
+    pen::Window window;window.dialog.visible=window.prompt.visible=false;window.surface.visible=false;window.SetToolbarVisible(true);
     require(window.surface.visible && window.surface.changes==1,"explicit reveal lost");++cases;
   }
   for(int condition:{0,1,2}) {

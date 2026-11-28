@@ -63,7 +63,8 @@ class ProbeDiagnostics(unittest.TestCase):
         return results
 
     def test_gbm_errno_is_cleared_and_only_reported_when_set(self):
-        for case, diagnostic in (('gbm_errno', 'errno=19 ('), ('gbm_unset', 'errno=unset')):
+        for case, diagnostic in (('gbm_errno', 'errno=19 ('), ('gbm_enoent', 'errno=2 ('),
+                                 ('gbm_unset', 'errno=unset')):
             for result in self.run_case(case, 11):
                 self.assertIn(f'node=/dev/dri/renderD129 stage=startup-gbm {diagnostic}', result.stderr)
                 self.assertNotIn('errno=16', result.stderr)  # EBUSY left by open.

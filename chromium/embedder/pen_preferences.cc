@@ -28,6 +28,7 @@ constexpr Setting kSettings[] = {
   {"search_engine","baidu","baidu|bing|google|custom"},
   {"ui_theme","light","light|dark"},{"toolbar_auto_hide","1","0|1"},
   {"toolbar_gesture_in_immersive","1","0|1"},{"gpu_acceleration","1","0|1"},
+  {"prefer_60hz","1","0|1"},
   {"keyboard_landscape_in_portrait","0","0|1"},{"pinyin_chinese_layout","zh26","zh26|zh9"},
   {"home_url","https://m.baidu.com/",nullptr},{"custom_search_template","",nullptr}
 };

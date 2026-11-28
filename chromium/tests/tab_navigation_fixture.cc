@@ -43,6 +43,20 @@ static std::deque<std::function<void()>> tasks;
 template<class Fn,class... Args> auto BindOnce(Fn fn,Args... args) {
   return [fn=std::move(fn),...args=std::move(args)]() mutable {fn(args...);};
 }
+template<class T,class... Args> auto BindOnce(void (T::*fn)(Args...),WeakPtr<T> owner,Args... args) {
+  return [fn,owner,args...]{if(owner)std::invoke(fn,owner.get(),args...);};
+}
+int Seconds(int seconds) {return seconds;}
+std::u16string UTF8ToUTF16(const std::string& text) {return {text.begin(),text.end()};}
+std::string UTF16ToUTF8(const std::u16string& text) {return {text.begin(),text.end()};}
+struct OneShotTimer {
+  std::function<void()> callback;
+  template<class T> void Start(int,int delay,T* owner,void(T::*fn)()) {
+    assert(delay==8);callback=[owner,fn]{std::invoke(fn,owner);};
+  }
+  void Stop(){callback={};}
+  void Fire(){assert(callback);auto task=std::move(callback);task();}
+};
 class SingleThreadTaskRunner {
  public:
   static SingleThreadTaskRunner* GetCurrentDefault() {static SingleThreadTaskRunner runner;return &runner;}
@@ -55,20 +69,51 @@ class GURL {
  public:
   GURL(std::string v="about:blank"):value_(std::move(v)) {}
   bool is_valid() const {return !value_.empty();}
+  bool is_empty() const {return value_.empty();}
+  bool IsAboutBlank() const {return value_=="about:blank";}
   bool SchemeIsHTTPOrHTTPS() const {return value_.starts_with("http://")||value_.starts_with("https://");}
   bool SchemeIsFile() const {return value_.starts_with("file://");}
   bool SchemeIs(const char* scheme) const {return value_.starts_with(std::string(scheme)+":");}
   std::string spec() const {return value_;}
  private:std::string value_;
 };
+namespace blink::mojom {struct WindowFeatures {};}
 namespace content {
+using GlobalRenderFrameHostId=int;
+class WebContents;
+struct RenderFrameHost {
+  WebContents* contents;
+  GlobalRenderFrameHostId id;
+  GlobalRenderFrameHostId GetGlobalId() const {return id;}
+};
+struct BrowserContext {};
+struct SiteInstance {};
+namespace mojom {enum class WindowContainerType { kNormal };}
 struct FrameTreeNodeId {int value=-1;bool operator==(const FrameTreeNodeId&) const=default;};
 struct OpenURLParams {
   GURL url;WindowOpenDisposition disposition=WindowOpenDisposition::NEW_FOREGROUND_TAB;
   std::string post_data,extra_headers,initiator_origin;
   FrameTreeNodeId frame_tree_node_id{99};
 };
-struct NavigationHandle {GURL url;};
+struct NavigationHandle {
+  GURL url;
+  bool primary=true,committed=true,error=false,same=false;
+  bool IsInPrimaryMainFrame() const {return primary;}
+  bool HasCommitted() const {return committed;}
+  bool IsErrorPage() const {return error;}
+  bool IsSameDocument() const {return same;}
+  bool ShouldUpdateHistory() const {return true;}
+  const GURL& GetURL() const {return url;}
+};
+enum PageType {PAGE_TYPE_NORMAL,PAGE_TYPE_ERROR};
+struct NavigationEntry {
+  GURL url;
+  PageType page=PAGE_TYPE_NORMAL;
+  int id=1;
+  const GURL& GetURL() const {return url;}
+  PageType GetPageType() const {return page;}
+  int GetUniqueID() const {return id;}
+};
 class NavigationController {
  public:
   static constexpr bool UA_OVERRIDE_TRUE=true;
@@ -77,6 +122,8 @@ class NavigationController {
     OpenURLParams original;FrameTreeNodeId frame_tree_node_id;bool override_user_agent=false;
   };
   std::vector<LoadURLParams> loads;
+  std::optional<NavigationEntry> last;
+  NavigationEntry* GetLastCommittedEntry(){return last ? &*last : nullptr;}
   base::WeakPtr<NavigationHandle> LoadURLWithParams(const LoadURLParams& params) {
     loads.push_back(params);handle_=std::make_unique<NavigationHandle>(NavigationHandle{params.original.url});
     life_=std::make_shared<int>(1);return {handle_.get(),life_};
@@ -91,6 +138,20 @@ class WebContents {
   WebContents(){++live;}
   ~WebContents(){--live;}
   bool crashed=false,needs_before=true;unsigned before_requests=0;
+  BrowserContext* context=nullptr;
+  RenderFrameHost* opener=nullptr;
+  bool hidden=false,muted=false,focused=false;
+  int ua=0;
+  static WebContents* FromRenderFrameHost(RenderFrameHost* host){return host->contents;}
+  BrowserContext* GetBrowserContext() const {return context;}
+  RenderFrameHost* GetOpener() const {return opener;}
+  void SetDelegate(void*){}
+  void WasHidden(){hidden=true;}
+  void SetAudioMuted(bool value){muted=value;}
+  int GetUserAgentOverride() const{return ua;}
+  void SetUserAgentOverride(int value,bool){ua=value;}
+  std::u16string GetTitle() const{return u"Player";}
+  void Focus(){focused=true;}
   base::WeakPtr<WebContents> GetWeakPtr() {return {this,life_};}
   bool IsCrashed() const {return crashed;}
   bool NeedToFireBeforeUnloadOrUnloadEvents() const {return needs_before;}
@@ -102,8 +163,12 @@ class WebContents {
 }
 namespace pen {
 PRODUCTION_REQUEST
-struct StoredTab {int64_t id=0;std::string url;bool active=false;};
-struct Snapshot {std::vector<StoredTab> tabs{{1,"https://old.test/",true}};int64_t next_tab_id=2;};
+struct StoredTab {int64_t id=0;std::string url;bool active=false;std::string title;};
+struct Snapshot {
+  std::vector<StoredTab> tabs{{1,"https://old.test/",true,"Opener"}};
+  int64_t next_tab_id=2;
+  struct {int id=1;} profile;
+};
 class Window {
  public:
   Window():weak_factory_{this} {}
@@ -111,17 +176,41 @@ class Window {
   bool closing_=false,exiting_=false,tabs_open_=false;
   int pending_restart_=0;size_t active_tab_=0,pending_popups_=0;
   uint64_t tab_document_epoch_=1,close_epoch_=0,navigation_epoch_=0;
+  uint64_t deferred_popup_sequence_=0;
+  std::optional<content::GlobalRenderFrameHostId> deferred_popup_ticket_,deferred_popup_creation_;
+  std::unique_ptr<content::BrowserContext> context_=std::make_unique<content::BrowserContext>();
+  std::unique_ptr<content::WebContents> deferred_popup_,live_popup_opener_;
+  base::OneShotTimer deferred_popup_timeout_;
+  struct DeferredPopupObserver {
+    DeferredPopupObserver(content::WebContents* child,base::WeakPtr<Window> window,uint64_t sequence)
+        :child_(child),window_(window),sequence_(sequence){}
+    void DidFinishNavigation(content::NavigationHandle*);
+    content::WebContents* web_contents(){return child_;}
+    content::WebContents* child_;
+    base::WeakPtr<Window> window_;
+    uint64_t sequence_;
+  };
+  std::unique_ptr<DeferredPopupObserver> deferred_popup_observer_;
+  struct Field {std::u16string text;void SetText(std::u16string value){text=std::move(value);}};
+  std::unique_ptr<Field> address_=std::make_unique<Field>();
   TabDeparture tab_departure_;
   Snapshot state_;
   std::unique_ptr<content::WebContents> contents_=std::make_unique<content::WebContents>();
   base::WeakFactory<Window> weak_factory_;
-  unsigned creations=0,updates=0,captures=0,extension_events=0;
+  unsigned creations=0,updates=0,captures=0,extension_events=0,visits=0;
   std::vector<std::string> saves;
-  void CreateContents(){++creations;tab_departure_.Cancel();++tab_document_epoch_;contents_=std::make_unique<content::WebContents>();}
+  void CreateContents(std::unique_ptr<content::WebContents> replacement=nullptr){
+    CancelDeferredPopup();++creations;tab_departure_.Cancel();++tab_document_epoch_;
+    live_popup_opener_.reset();
+    if(replacement){live_popup_opener_=std::move(contents_);live_popup_opener_->WasHidden();live_popup_opener_->SetAudioMuted(true);}
+    contents_=replacement ? std::move(replacement) : std::make_unique<content::WebContents>();
+  }
   void RestoreTab(){content::OpenURLParams params;params.url=GURL(state_.tabs[active_tab_].url);contents_->GetController().LoadURLWithParams(content::NavigationController::LoadURLParams(params));}
   void CaptureTab(){++captures;}
+  void QueueVisit(bool create){assert(create);++visits;}
   void Persist(const char* why){saves.emplace_back(why);}
   void UpdateToolbar(){++updates;}
+  void UpdatePermissionStatus(){}
   void ToggleTabs(){tabs_open_=!tabs_open_;}
   void ClosePanel(){tabs_open_=false;}
   void RebuildTabs(){}
@@ -133,6 +222,15 @@ class Window {
   void ApplyTabChange(TabChange);
   void BeforeUnloadFired(content::WebContents*,bool,bool*);
   void CloseContents(content::WebContents*);
+  bool CanStageDeferredPopup(content::RenderFrameHost*,const GURL&) const;
+  bool ArmDeferredPopup(content::RenderFrameHost*,const GURL&,bool);
+  bool IsWebContentsCreationOverridden(content::RenderFrameHost*,content::SiteInstance*,
+      content::mojom::WindowContainerType,const GURL&,const std::string&,const GURL&);
+  content::WebContents* AddNewContents(content::WebContents*,std::unique_ptr<content::WebContents>,
+      const GURL&,WindowOpenDisposition,const blink::mojom::WindowFeatures&,bool,bool*);
+  void CancelDeferredPopup();
+  void PresentDeferredPopup(uint64_t,int,bool);
+  void DidStartNavigation(content::NavigationHandle*);
   content::WebContents* OpenURLFromTab(content::WebContents*,const content::OpenURLParams&,
       base::OnceCallback<void(content::NavigationHandle&)>);
 };
@@ -142,6 +240,14 @@ PRODUCTION_CHANGE
 PRODUCTION_BEFORE
 PRODUCTION_CLOSED
 PRODUCTION_APPLY
+PRODUCTION_CAN_STAGE
+PRODUCTION_ARM
+PRODUCTION_OVERRIDE
+PRODUCTION_ADD
+PRODUCTION_CANCEL
+PRODUCTION_PRESENT
+PRODUCTION_BEGIN_NAV
+PRODUCTION_OBSERVER
 struct Completion final : TabChangeCompletion {
   Completion(Window* owner,unsigned* success,unsigned* cancelled,bool* valid)
       :owner(owner),success(success),cancelled(cancelled),valid(valid) {}
@@ -158,6 +264,93 @@ struct Completion final : TabChangeCompletion {
 
 int main(){
   using namespace pen;
+  constexpr auto kNormal=content::mojom::WindowContainerType::kNormal;
+  auto override_popup=[](Window& w,content::RenderFrameHost& frame,const GURL& target) {
+    return w.IsWebContentsCreationOverridden(&frame,nullptr,kNormal,GURL("https://old.test/"),"player",target);
+  };
+  auto child_for=[](Window& w,content::RenderFrameHost& opener) {
+    auto child=std::make_unique<content::WebContents>();
+    child->opener=&opener;
+    child->context=w.context_.get();
+    return child;
+  };
+  {
+    Window w;
+    content::RenderFrameHost opener{w.contents_.get(),1},other_frame{w.contents_.get(),2};
+    const GURL blank;
+    bool blocked=false;
+    assert(!w.ArmDeferredPopup(&opener,blank,false));
+    assert(override_popup(w,opener,blank));
+    assert(!w.AddNewContents(w.contents_.get(),child_for(w,opener),blank,
+        WindowOpenDisposition::NEW_POPUP,{},true,&blocked) && blocked);
+    assert(!w.ArmDeferredPopup(&opener,GURL("https://player.test/"),true));
+    assert(w.ArmDeferredPopup(&opener,blank,true));
+    assert(override_popup(w,other_frame,blank));
+    assert(override_popup(w,opener,blank));
+    assert(w.ArmDeferredPopup(&opener,blank,true));
+    assert(!override_popup(w,opener,blank));
+    assert(override_popup(w,opener,blank));
+    assert(!w.AddNewContents(w.contents_.get(),child_for(w,other_frame),blank,
+        WindowOpenDisposition::NEW_POPUP,{},true,&blocked) && blocked);
+    w.contents_->ua=73;
+    auto child=child_for(w,opener);
+    auto* child_ptr=child.get();
+    assert(w.AddNewContents(w.contents_.get(),std::move(child),blank,
+        WindowOpenDisposition::NEW_POPUP,{},true,&blocked)==child_ptr && !blocked);
+    assert(child_ptr->hidden && child_ptr->muted && child_ptr->ua==73);
+    assert(w.state_.tabs.size()==1 && w.saves.empty());
+    for (const auto& nav : {content::NavigationHandle{blank},
+        content::NavigationHandle{GURL("https://player.test/iframe"),false},
+        content::NavigationHandle{GURL("https://player.test/error"),true,true,true}})
+    {
+      auto copy=nav;
+      w.deferred_popup_observer_->DidFinishNavigation(&copy);
+      assert(base::tasks.empty());
+    }
+    content::NavigationHandle nav{GURL("https://player.test/ready")};
+    child_ptr->controller.last=content::NavigationEntry{nav.url};
+    w.deferred_popup_observer_->DidFinishNavigation(&nav);
+    child_ptr->controller.last=content::NavigationEntry{nav.url,content::PAGE_TYPE_ERROR};
+    base::drain();
+    assert(w.state_.tabs.size()==1 && w.saves.empty());
+    child_ptr->controller.last=content::NavigationEntry{nav.url};
+    w.deferred_popup_observer_->DidFinishNavigation(&nav);
+    child_ptr->controller.last=content::NavigationEntry{nav.url,content::PAGE_TYPE_NORMAL,2};
+    base::drain();
+    assert(w.state_.tabs.size()==1 && w.saves.empty());
+    w.deferred_popup_observer_->DidFinishNavigation(&nav);
+    base::drain();
+    assert(w.contents_.get()==child_ptr && child_ptr->focused && !child_ptr->muted);
+    assert(child_ptr->controller.loads.empty() && w.live_popup_opener_.get()==opener.contents);
+    assert(w.live_popup_opener_->hidden && w.live_popup_opener_->muted);
+    assert(w.state_.tabs.back().url=="https://player.test/ready" && w.state_.tabs.front().url=="https://old.test/");
+    assert(w.state_.tabs.back().active && !w.state_.tabs.front().active && w.saves.size()==1);
+    assert(w.state_.tabs.back().title=="Player" && w.visits==1);
+    w.CloseContents(child_ptr);
+    base::drain();
+    assert(w.state_.tabs.size()==1 && !w.live_popup_opener_);
+  }
+  for(unsigned reason=0;reason<4;++reason){
+    Window w;
+    content::RenderFrameHost opener{w.contents_.get(),1};
+    const GURL blank;
+    assert(w.ArmDeferredPopup(&opener,blank,true) && !override_popup(w,opener,blank));
+    auto* child=w.AddNewContents(w.contents_.get(),child_for(w,opener),blank,
+        WindowOpenDisposition::NEW_FOREGROUND_TAB,{},true,nullptr);
+    assert(child);
+    auto pending=child->GetWeakPtr();
+    content::NavigationHandle nav{GURL("https://player.test/late")};
+    child->controller.last=content::NavigationEntry{nav.url};
+    if(reason==0)w.deferred_popup_timeout_.Fire();
+    if(reason==1)w.DidStartNavigation(&nav);
+    if(reason==2)w.CloseContents(child);
+    if(reason==3){
+      w.deferred_popup_observer_->DidFinishNavigation(&nav);
+      w.CreateContents();
+    }
+    base::drain();
+    assert(!pending && w.state_.tabs.size()==1 && w.saves.empty());
+  }
   // Only state/ownership coverage: validity is a boundary here, not IPv4 parsing.
   for (TabAction action : {TabAction::kNew, TabAction::kClose}) {
     Window window; window.home.clear();

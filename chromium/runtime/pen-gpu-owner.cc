@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
 // Native GPU/session owner. Kernel operations are synchronous and never forced.
 #include "pen-gpu-owner-state.h"
+#include "pen-firmware-mali.h"
+#include "pen-kernel-admission.h"
 #include "../shared/pen-drm-device.h"
 #include "../shared/pen-gpu-diagnostics.h"
 #ifdef PEN_GPU_DIAGNOSTIC_OWNER
@@ -142,6 +144,19 @@ std::string digestFd(int fd,size_t limit,int* error=nullptr) {
   }
   std::string result=ok?g_checksum_get_string(checksum):"";
   g_checksum_free(checksum);return result;
+}
+[[maybe_unused]] bool matchFirmwareMali(const FirmwareLibrary& library) {
+  if (canonical(library.soname) != library.file)
+    return false;
+  const int fd = open(library.file,O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC);
+  if (fd < 0)
+    return false;
+  struct stat st{};
+  const bool match = !fstat(fd,&st) && S_ISREG(st.st_mode) && st.st_uid==0 &&
+      !(st.st_mode&0022) && st.st_size>0 && st.st_size<=64*1024*1024 &&
+      digestFd(fd,static_cast<size_t>(st.st_size))==library.sha256;
+  close(fd);
+  return match;
 }
 struct BootCheck {
   const char* reason;unsigned stage;int error;std::string digest={};dev_t device=0;
@@ -300,7 +315,8 @@ const char* phaseName(Phase phase) {
 bool storeOwnerFile(int directory,const std::string& token,unsigned& sequence,
     const char* name,const std::string& data) {
   if(!name || (std::strcmp(name,"gpu-owner-state") && std::strcmp(name,"gpu-owner-ready") &&
-      std::strcmp(name,"gpu-owner-exit") && std::strcmp(name,"gpu-heap-state")) || data.size()>4096)return false;
+      std::strcmp(name,"gpu-owner-exit") && std::strcmp(name,"gpu-heap-state") &&
+      std::strcmp(name,"gpu-owner-route")) || data.size()>4096)return false;
   const std::string stage=std::string(name)+"."+token+"."+std::to_string(++sequence);
   int fd=openat(directory,stage.c_str(),O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600);
   if(fd<0)return false;
@@ -336,9 +352,11 @@ constexpr ModulePin kHeapModule={kSystemHeapName,kSystemHeapSha,kSystemHeapNote}
 class SystemHeapOperations final : public ResourceOperations<1> {
  public:
   SystemHeapOperations(std::string root,std::string boot,std::string session,unsigned generation,
-      std::string token,int directory,std::function<bool()> cancelled,std::function<bool()> allowWait)
+      std::string token,int directory,std::function<bool()> cancelled,std::function<bool()> allowWait,
+      std::function<bool(int)> features={})
       :root_(std::move(root)),boot_(std::move(boot)),session_(std::move(session)),token_(std::move(token)),
-       generation_(generation),directory_(directory),cancelled_(std::move(cancelled)),allowWait_(std::move(allowWait)) {}
+       generation_(generation),directory_(directory),cancelled_(std::move(cancelled)),allowWait_(std::move(allowWait)),
+       features_(std::move(features)) {}
   ~SystemHeapOperations() override {if(pinFd_>=0)close(pinFd_);if(moduleFd_>=0)close(moduleFd_);}
   void Allow(bool allowed) {allowed_=allowed;}
   bool Existing() override {return false;}
@@ -350,12 +368,14 @@ class SystemHeapOperations final : public ResourceOperations<1> {
   bool Admit() override {
     if(!allowed_ || !absent(Module()) || !absent("/dev/dma_heap") || !absent(kMisc))return Denied("admission-or-foreign-heap");
     if(!decimal(text("/proc/sys/kernel/tainted"),beforeTaint_))return Denied("taint-unreadable");
+    if(beforeTaint_&~((1ULL<<12)|(1ULL<<13)))return Denied("kernel-taint-present");
     const auto path=root_+"/gpu/modules/5.10.160/pen_system_heap.ko";
     if(canonical(path)!=path)return Denied("linked-module");
     moduleFd_=open(path.c_str(),O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);
     if(moduleFd_<0 || fstat(moduleFd_,&file_) || !S_ISREG(file_.st_mode) ||
         (file_.st_mode&0022) || (file_.st_uid!=0 && file_.st_uid!=geteuid()) ||
         digestFd(moduleFd_,16*1024*1024)!=module_->sha)return Denied("module-payload");
+    if(!features_ || !features_(moduleFd_))return Denied("allocator-kernel-features");
     return true;
   }
   LoadResult Load(unsigned index,Identity& identity) override {
@@ -464,6 +484,7 @@ class SystemHeapOperations final : public ResourceOperations<1> {
   struct stat file_{},node_{},parent_{};
   const ModulePin* module_=&kHeapModule;
   std::function<bool()> cancelled_,allowWait_;
+  std::function<bool(int)> features_;
 };
 
 // Exit codes from pen-gpu-probe.c. Keep these tokens free of paths, errno text
@@ -501,11 +522,6 @@ class LinuxOperations final : public Operations {
       struct stat heap;
       if(!lstat("/dev/dma_heap/system",&heap) && S_ISCHR(heap.st_mode))nativeHeap_=false;
     }
-    if(nativeHeap_) {
-      heapOps_=std::make_unique<SystemHeapOperations>(root_,boot_,session_,generation_,token_,directory_,
-          [this] {return Cancelled();},[this] {return releaseRequested_ && !retain_ && !controlError_;});
-      heapOwner_=std::make_unique<ResourceOwner<1>>(*heapOps_);
-    }
   }
   ~LinuxOperations() override {pen_gpu_trace_close(&trace_);for(int fd:fds_)if(fd>=0)close(fd);}
   bool Store(const char* name,const std::string& data) {
@@ -514,6 +530,8 @@ class LinuxOperations final : public Operations {
   std::string Ack(const std::string& result) const {
     return session_+"\n"+std::to_string(generation_)+"\n"+std::to_string(getpid())+"\n"+result;
   }
+  const char* Route() const { return borrowed_ ? "borrowed" : "owned"; }
+  bool FirmwareMali() const { return firmwareMali_; }
   bool Journal(const Snapshot& state) override {
     return Store("gpu-owner-state",ownerJournal(state,boot_,session_,generation_,token_,reason_,kModules));
   }
@@ -527,14 +545,6 @@ class LinuxOperations final : public Operations {
     trace_.record.route=borrowed_?PEN_GPU_BORROWED:PEN_GPU_OWNED;
     pen_gpu_trace_event(&trace_,PEN_GPU_SELECT_ROUTE,PEN_GPU_OK,0,0);
     if(borrowed_)std::fprintf(stderr,"Pen GPU owner: existing node, kernel driver remains system-owned\n");
-    // A borrowed driver may use a different firmware allocator. Only a
-    // genuinely absent heap permits this probe; never replace a foreign
-    // node, or treat an unreadable or malformed heap as a working allocator.
-    if(borrowed_ && nativeHeap_ && readFile(root_+"/mali-driver-profile")==kMaliDevelopmentProfile &&
-        absent("/dev/dma_heap/system")) {
-      nativeHeap_=false;
-      std::fprintf(stderr,"Pen GPU owner: firmware allocator unverified; probing without module changes\n");
-    }
     return borrowed_;
 #endif
   }
@@ -545,6 +555,7 @@ class LinuxOperations final : public Operations {
     if(geteuid()!=0 || uname(&info) || std::strcmp(info.machine,"aarch64") || std::strcmp(info.release,"5.10.160") ||
         text("/proc/sys/kernel/modules_disabled")!="0")return Denied("kernel-or-privilege");
     if(token_.size()!=16 || boot_.size()!=36)return Denied("identity-unavailable");
+#ifdef PEN_GPU_DIAGNOSTIC_OWNER
     bool ambiguous=false;
     const char* board=measuredBoard(readFile("/sys/firmware/devicetree/base/compatible"),kTargets,ambiguous);
     if(!board)return Denied(ambiguous?"ambiguous-board":"unmeasured-board");
@@ -569,14 +580,23 @@ class LinuxOperations final : public Operations {
       }
       return BootDenied("stock-boot-mismatch",PEN_GPU_BOOT_HASH,0);
     }
+#endif
     struct stat st;
-    pen_gpu_trace_event(&trace_,PEN_GPU_BOOT_HASH,PEN_GPU_OK,0,0);
     if(!decimal(text("/proc/sys/kernel/tainted"),beforeTaint_))return Denied("kernel-taint-unreadable");
     if(beforeTaint_&~((1ULL<<12)|(1ULL<<13)))return Denied("kernel-taint-present");
     for(const auto& module:kModules)if(!absent(std::string("/sys/module/")+module.name))return Denied("foreign-module-present");
     if(!absent("/dev/mali0") || !absent(std::string(kDevice)+"/driver"))return Denied("foreign-binding");
     beforePlatform_=!absent(kDevice);beforeOverride_=text(std::string(kDevice)+"/driver_override");
     beforeDt_=readFile("/sys/firmware/devicetree/base/gpu@ff320000/status");
+#ifndef PEN_GPU_DIAGNOSTIC_OWNER
+    if(sysconf(_SC_PAGESIZE)!=4096)return Denied("kernel-version-or-page");
+    const auto compatible=readFile("/sys/firmware/devicetree/base/compatible");
+    const std::string soc("rockchip,rk3562\0",16);
+    if(compatible.find(soc)==std::string::npos)return Denied("gpu-soc-unsupported");
+    const auto gpuCompatible=readFile("/sys/firmware/devicetree/base/gpu@ff320000/compatible");
+    if(gpuCompatible.find(std::string("arm,mali-bifrost\0",17))==std::string::npos)return Denied("gpu-platform-compatible");
+    selectedTarget_={"rockchip,rk3562",nullptr,beforePlatform_};target_=&selectedTarget_;
+#endif
     if(beforePlatform_!=target_->enabled || (target_->enabled ? beforeDt_!=std::string("okay\0",5) && beforeDt_!=std::string("ok\0",3) :
         beforeDt_!=std::string("disabled\0",9)))return Denied("stock-platform-shape");
     if(beforePlatform_) {if(stat(kDevice,&st))return Denied("platform-stat");beforeInode_=st.st_ino;}
@@ -588,16 +608,9 @@ class LinuxOperations final : public Operations {
           (fileStats_[index].st_mode&0022) || (fileStats_[index].st_uid!=0 && fileStats_[index].st_uid!=geteuid()) ||
           digestFd(fds_[index],16*1024*1024)!=kModules[index].sha)return Denied("module-payload-mismatch");
     }
-    if(nativeHeap_) {
-      if(!SystemHeapTargetAllowed(target_->compatible,target_->boot))
-        return Denied("heap-unmeasured-board");
-      heapOps_->Allow(true);heapStarted_=true;
-      if(heapOwner_->Start()!=Profile::Gpu){
-        pen_gpu_trace_event(&trace_,PEN_GPU_HEAP,PEN_GPU_FAILED,0,0);
-        return Denied("native-heap-unavailable-or-retained");
-      }
-      pen_gpu_trace_event(&trace_,PEN_GPU_HEAP,PEN_GPU_OK,0,0);
-    }
+#ifndef PEN_GPU_DIAGNOSTIC_OWNER
+    for(int fd:fds_)if(!KernelFeatures(fd,kernel::Role::OwnedGpu))return false;
+#endif
     pen_gpu_trace_event(&trace_,PEN_GPU_OWNER_ADMIT,PEN_GPU_OK,0,0);
     reason_="stock-admitted";return true;
   }
@@ -672,12 +685,41 @@ class LinuxOperations final : public Operations {
     std::fprintf(stderr,"Pen GPU owner: removed owned module=%s\n",kModules[index].name);return true;
   }
   ProbeResult Probe() override {
-    if(nativeHeap_ && (!heapStarted_ || heapOwner_->state().phase!=Phase::Ready))
-      return ProbeFailed("probe-allocator-not-ready");
+#ifdef PEN_GPU_DIAGNOSTIC_OWNER
+    return ProbeUserland(false);
+#else
+    const char* choice=getenv("CHROMIUM_GPU_USERLAND");
+    if(choice && std::strcmp(choice,"packaged") && std::strcmp(choice,"firmware"))
+      return ProbeFailed("invalid-userland-selection");
+    if(!choice || !std::strcmp(choice,"packaged")) {
+      auto result=ProbeUserland(false);
+      if(result!=ProbeResult::Failed || Cancelled())return result;
+      if(nativeHeap_ && absent("/dev/dma_heap") && absent("/sys/class/dma_heap")) {
+        auto heap=StartHeap();
+        if(heap==Profile::Error)return ProbeResult::Unknown;
+        if(heap==Profile::Gpu) {
+          result=ProbeUserland(false);
+          if(result!=ProbeResult::Failed || Cancelled())return result;
+        }
+      }
+    }
+    if(!StopHeap())return ProbeResult::Unknown;
+    if(readFile(root_+"/mali-driver-profile")!=kMaliDevelopmentProfile ||
+        !FirmwareMaliCompatible(sysconf(_SC_PAGESIZE),matchFirmwareMali))return ProbeResult::Failed;
+    return ProbeUserland(true);
+#endif
+  }
+  void ReleaseKernelEvidence(){kernelAdmission_.Release();}
+  ProbeResult ProbeUserland(bool firmware) {
+    if(probeBudget_==Clock::time_point::max())probeBudget_=Clock::now()+std::chrono::seconds(15);
+    if(Clock::now()>=probeBudget_)return ProbeFailed("probe-budget-exhausted",0,0,PEN_GPU_PROBE_RESULT,PEN_GPU_TIMEOUT);
     const std::string executable=root_+"/libexec/pen-gpu-probe";
+    firmwareMali_=firmware;
+    pen_gpu_trace_event(&trace_,firmware?PEN_GPU_FIRMWARE_USERLAND:PEN_GPU_PACKAGED_USERLAND,PEN_GPU_OK,0,0);
+    if (firmwareMali_) std::fprintf(stderr,"Pen GPU owner: probing measured firmware Mali userland\n");
     std::vector<std::string> entries={"PATH=/usr/bin:/bin","LANG=C","HOME="+work_,"TMPDIR="+work_,
-      "LD_LIBRARY_PATH="+root_+"/gpu/mali/lib:"+root_+"/lib",
-      "LD_PRELOAD="+root_+"/gpu/mali/lib/libpen-mali-gbm-compat.so"};
+      "LD_LIBRARY_PATH="+(firmwareMali_?root_+"/lib":root_+"/gpu/mali/lib:"+root_+"/lib"),
+      "LD_PRELOAD="+(firmwareMali_?FirmwareMaliPreload(root_):root_+"/gpu/mali/lib/libpen-mali-gbm-compat.so")};
     if(trace_.meter) {
       entries.push_back("PEN_GPU_PROBE_WORK="+work_);
       entries.push_back("PEN_GPU_PROBE_SESSION="+session_);
@@ -701,7 +743,7 @@ class LinuxOperations final : public Operations {
     posix_spawn_file_actions_destroy(&actions);posix_spawnattr_destroy(&attr);
     if(result) {probe_=-1;return ProbeFailed("probe-spawn",PEN_GPU_ERRNO,result,PEN_GPU_PROBE_START);}
     pen_gpu_trace_event(&trace_,PEN_GPU_PROBE_START,PEN_GPU_OK,0,0);
-    auto deadline=Clock::now()+std::chrono::seconds(15),termination=deadline;
+    auto deadline=probeBudget_,termination=deadline;
     bool terminating=false,killed=false,groupReported=false,cancelled=false;
     for(;;) {
       siginfo_t info={};
@@ -739,7 +781,7 @@ class LinuxOperations final : public Operations {
   bool Returned() override {
     if(probe_>1)return false;
     if(!borrowed_ && mutated_ && !DriverReturned())return false;
-    if(heapStarted_ && !heapOwner_->Stop(retain_ || controlError_)) {
+    if(!StopHeap()) {
       reason_="native-heap-retained";return false;
     }
     return true;
@@ -762,6 +804,32 @@ class LinuxOperations final : public Operations {
 #ifdef PEN_GPU_OWNER_HOST_TEST
   friend struct LinuxOperationsTestPeer;
 #endif
+  bool KernelFeatures(int fd,kernel::Role role) {
+    const bool ok=kernelAdmission_.Check(fd,role);
+    pen_gpu_trace_event(&trace_,PEN_GPU_KERNEL_FEATURES,ok?PEN_GPU_OK:PEN_GPU_FAILED,0,0);
+    if(!ok)Denied(kernelAdmission_.reason().c_str());
+    std::fprintf(stderr,"Pen GPU kernel features: role=%s result=%s\n",role==kernel::Role::Allocator?"allocator":"gpu",ok?"matched":"rejected");
+    return ok;
+  }
+  Profile StartHeap() {
+    if(heapStarted_)return heapOwner_->state().phase==Phase::Ready?Profile::Gpu:Profile::Error;
+    heapOps_=std::make_unique<SystemHeapOperations>(root_,boot_,session_,generation_,token_,directory_,
+        [this]{return Cancelled();},[this]{return (releaseRequested_ || candidateRelease_) && !retain_ && !controlError_;},
+        [this](int fd){return KernelFeatures(fd,kernel::Role::Allocator);});
+    heapOwner_=std::make_unique<ResourceOwner<1>>(*heapOps_);
+    heapOps_->Allow(true);heapStarted_=true;
+    const auto result=heapOwner_->Start();
+    pen_gpu_trace_event(&trace_,PEN_GPU_HEAP,result==Profile::Gpu?PEN_GPU_OK:result==Profile::Error?PEN_GPU_RETAINED:PEN_GPU_FAILED,0,0);
+    return result;
+  }
+  bool StopHeap() {
+    if(!heapStarted_)return true;
+    candidateRelease_=true;
+    const bool returned=heapOwner_->Stop(retain_ || controlError_);
+    candidateRelease_=false;
+    if(returned)heapStarted_=false;
+    return returned;
+  }
   RemovalCheck CheckRemoval(unsigned index,const Identity& identity) const {
     auto current=Inspect(index);
     if(!current)return {RemovalStatus::Rejected,"module-unreadable"};
@@ -822,8 +890,12 @@ class LinuxOperations final : public Operations {
   std::array<int,3> fds_{{-1,-1,-1}};
   std::array<struct stat,3> fileStats_{};
   const StockTarget* target_=nullptr;
+  StockTarget selectedTarget_{};
   bool borrowed_=false,mutated_=false,retain_=false,beforePlatform_=false,controlError_=false,releaseRequested_=false;
-  bool nativeHeap_=false,heapStarted_=false;
+  bool nativeHeap_=false,heapStarted_=false,firmwareMali_=false;
+  bool candidateRelease_=false;
+  kernel::Admission kernelAdmission_;
+  Clock::time_point probeBudget_=Clock::time_point::max();
   std::unique_ptr<SystemHeapOperations> heapOps_;
   std::unique_ptr<ResourceOwner<1>> heapOwner_;
   ino_t beforeInode_=0,platformInode_=0;
@@ -842,6 +914,8 @@ int main(int argc,char** argv) {
   const char* mode=getenv("CHROMIUM_GPU_MODE");
   if(!pen_drm_device_valid(getenv("CHROMIUM_DRM_DEVICE")))return 2;
   if(!mode || (std::strcmp(mode,"auto") && std::strcmp(mode,"required")))return 2;
+  const char* userland=getenv("CHROMIUM_GPU_USERLAND");
+  if(userland && std::strcmp(userland,"packaged") && std::strcmp(userland,"firmware"))return 2;
   bool developmentG29=false;
   if(!absent(root+"/mali-driver-profile")) {
     struct stat profile;
@@ -891,13 +965,18 @@ int main(int argc,char** argv) {
   LinuxOperations operations(root,work,session,static_cast<unsigned>(generation),directory);
   if(!operations.identityReady())return 2;
   Owner owner(operations);const auto profile=owner.Start();
+  operations.ReleaseKernelEvidence();
   if(profile==Profile::Error || stopping) {
     bool released=owner.Stop(operations.retain());
     if(released)operations.Store("gpu-owner-exit",operations.Ack("released"));
     return released?(operations.controlValid()?0:2):93;
   }
   const std::string value=profile==Profile::Gpu?"gpu":profile==Profile::Fallback?"cpu-fallback":"cpu-unavailable";
-  if(!pen::WriteSessionFile(work,"gpu-profile",value) || !operations.Store("gpu-owner-ready",operations.Ack(value))) {
+  // Evidence only. Release still requires the owner's independent cleanup ACK.
+  if(!operations.Store("gpu-owner-route",operations.Ack(operations.Route())))
+    std::fprintf(stderr,"Pen GPU owner: route evidence unavailable\n");
+  const char* ready=profile==Profile::Gpu && operations.FirmwareMali()?kFirmwareMaliReady:value.c_str();
+  if(!pen::WriteSessionFile(work,"gpu-profile",value) || !operations.Store("gpu-owner-ready",operations.Ack(ready))) {
     owner.Stop(false);return 93;
   }
   while(!operations.Cancelled()) {

@@ -73,7 +73,7 @@ int main(int argc,char** argv) {
     assert(LinuxOperationsTestPeer::needsHeap(ops)==(mode!="heap-native"));
     pretend_mali=true;
     assert(ops.Existing());
-    assert(LinuxOperationsTestPeer::needsHeap(ops)==(mode=="heap-file" || mode=="heap-link"));
+    assert(LinuxOperationsTestPeer::needsHeap(ops)==(mode!="heap-native"));
     close(directory);return 0;
   }
   const bool borrowProbe=argc==3 && std::string(argv[2]).rfind("borrow-",0)==0;

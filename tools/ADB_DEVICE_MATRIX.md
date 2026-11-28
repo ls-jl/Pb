@@ -1,5 +1,50 @@
 # ADB Device Matrix
 
+## Three-Device Heap And Memory Follow-Up (2026-11-28)
+
+The user's explicit Y02/Y02-1/Y07 request governs this batch, superseding the
+historical scopes below. All three now have ordinary `1.0.13` AMR SHA256
+`e7a362774651fdf0ad50415d6455ca929f1159c3409c5c85581cb871478befde`.
+Orange is not updated in this batch. Retained dense-page/WebGL pixels, g29
+presentation, scoped Mali mappings and owned exit cleanup pass on each.
+Y02 owns KMD/heap, Y02-1 borrows KMD and owns heap, Y07 borrows both. Y07 never
+loads the independent allocator. Final runtime/JSAPI file checks pass on all.
+
+The investigation separately proves Y02-1 host OOM and firmware Home whitelist
+uninstall, adds session memory containment, and records same-binary local
+performance and bounded actual-game-entry observations. See
+[the investigation and limits](Y02_1_GAME_MEMORY_INVESTIGATION.md). No full
+gameplay FPS, system-policy exemption, release or public safety claim follows.
+
+## Orange Allocator Follow-Up (2026-11-28)
+
+Orange alone receives ordinary AMR SHA256
+`66b9fc7769ff7f4e468141dd364025370cc1c515a3ed9d0e8f56779924b7abd7`,
+still version `1.0.13`. Bounded heap recovery replaces the preceding allocator;
+retained dense-page/WebGL pixels and the ordinary GPU first frame pass, with
+32/32 native allocations under bounded test-owned pressure. Outer retries do
+not trigger in this device run; production-function fault tests cover them.
+Other devices retain the preceding package. See
+[results, rejected candidate and limitations](ORANGE_HEAP_RECOVERY_STATUS.md).
+
+## Installed GPU Provider Follow-Up (2026-11-28)
+
+The user's explicit four-device trial covers Y02-1 `MFB0500010603813` as well
+as Y02, Orange and Y07 below. All four receive the same source-bound ordinary
+`1.0.13` package, SHA256
+`14ae9e4dcb59963d4df287284078047c38de66d8d23f64a813a12eb7c4a343ca`.
+Actual installed Chromium dense-page and WebGL content passes retained DRM
+scanout pixel checks; each ordinary package also presents a GPU first frame.
+The test does not pause MiniApp, substitute the backend or manually insert KOs.
+
+Y02-1 retains its system KMD and temporarily supplements the independent heap;
+Y02/Orange use the owned bundle and independent heap; Y07 borrows its system
+KMD/heap. Owned resources are released and user data retained. Orange records
+one startup allocator page-allocation warning, not an all-clear memory result.
+See [the bound results and limits](GPU_PROVIDER_PRESENTATION_STATUS.md).
+No version bump, release publication, main merge or push is made. This is not
+new four-direction, gameplay, touch/IME/media or public-release qualification.
+
 ## Current Application Identity (2026-11-22)
 
 New source builds target `8001237796221269`. The former Chromium ID

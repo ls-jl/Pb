@@ -15,7 +15,7 @@ import tempfile
 
 
 METHODS = ("OnTouchEvent", "OnMouseEvent", "OnBlur", "Activate", "CompleteTap", "CancelTap",
-           "TryOpen", "DidStartNavigation", "RenderFrameDeleted",
+           "RetireTapFrame", "TryOpen", "DidStartNavigation", "RenderFrameDeleted",
            "PrimaryMainFrameRenderProcessGone")
 
 

@@ -10,6 +10,7 @@ namespace views { class Label; class MdTextButton; class ProgressBar; class Text
 namespace pen {
 SkColor ChromeOutlineColor(bool dark);
 void StyleChromeTextfield(views::Textfield* field, bool dark);
+void StyleAddressCapsule(views::View* surface, bool dark);
 void StyleChromeAction(views::MdTextButton* button);
 void StylePageProgress(views::ProgressBar* progress);
 void StyleCapsuleSurface(views::View* view, bool dark, bool glass = true);
@@ -21,6 +22,7 @@ class CapsuleAddressField final : public views::Textfield {
   ~CapsuleAddressField() override;
   CapsuleAddressMetrics MeasureAddress();
   void SetPresentation(bool dark, double progress, double optional, bool scheme);
+  void SetSecurityWarning(bool value) { warning_=value;SchedulePaint(); }
   bool OnMousePressed(const ui::MouseEvent&) override;
   void OnMouseReleased(const ui::MouseEvent&) override;
   void OnGestureEvent(ui::GestureEvent*) override;
@@ -29,7 +31,7 @@ class CapsuleAddressField final : public views::Textfield {
  private:
   base::RepeatingClosure expand_;
   std::u16string measured_, domain_, scheme_, path_;
-  bool dark_ = false, scheme_allowed_ = true, compact_press_ = false;
+  bool dark_ = false, scheme_allowed_ = true, compact_press_ = false, warning_ = false;
   double progress_ = 1, optional_ = 0;
 };
 class PermissionStatusButton final : public views::Button {

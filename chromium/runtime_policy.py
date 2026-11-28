@@ -69,6 +69,8 @@ def verify_distribution(root, manifest, *, diagnostic_gpu=False, mali_experiment
     verify_tile_raster(root,manifest)
     from generated_code_cache_policy import verify_runtime as verify_code_cache
     verify_code_cache(root,manifest)
+    from gpu_upload_reclaim_policy import verify_runtime as verify_upload_reclaim
+    verify_upload_reclaim(root,manifest)
     from visibility_copy_policy import verify_runtime
     verify_runtime(root,manifest)
     from visibility_reader_policy import verify_runtime as verify_reader

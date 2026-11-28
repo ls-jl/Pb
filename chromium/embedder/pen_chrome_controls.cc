@@ -100,7 +100,8 @@ void CapsuleAddressField::OnFocus() {
 void CapsuleAddressField::OnPaint(gfx::Canvas* canvas) {
   if (HasFocus()) { views::Textfield::OnPaint(canvas); return; }
   MeasureAddress();
-  const auto color = dark_ ? SkColorSetRGB(226,229,234) : SkColorSetRGB(37,41,48);
+  const auto color = warning_ ? (dark_ ? SkColorSetRGB(255,180,170) : SkColorSetRGB(159,31,25)) :
+      dark_ ? SkColorSetRGB(226,229,234) : SkColorSetRGB(37,41,48);
   auto fit_domain = [&](int size) {
     gfx::FontList font("sans-serif, " + std::to_string(size) + "px");
     while (font.GetFontSize() > 1 && gfx::GetStringWidth(domain_, font) > std::max(1, width()-20))
@@ -137,6 +138,12 @@ SkColor ChromeOutlineColor(bool dark) {
   // Keep border insets stable without a light outline on dark surfaces.
   return dark ? SK_ColorTRANSPARENT : SkColorSetRGB(218,220,224);
 }
+void StyleAddressCapsule(views::View* surface, bool dark) {
+  surface->SetBackground(views::CreateRoundedRectBackground(
+      dark ? SkColorSetRGB(52,56,62) : SkColorSetRGB(255,255,255),14));
+  surface->SetBorder(views::CreateRoundedRectBorder(
+      1,14,dark ? SkColorSetRGB(73,78,86) : SkColorSetRGB(215,221,229)));
+}
 void StyleChromeTextfield(views::Textfield* field, bool dark) {
   field->SetBackgroundColor(dark ? SkColorSetRGB(60,64,67) : SK_ColorWHITE);
   field->SetBorder(views::CreateRoundedRectBorder(1, 8, ChromeOutlineColor(dark)));
@@ -170,13 +177,18 @@ void PermissionStatusButton::PaintButtonContents(gfx::Canvas* canvas) {
   cc::PaintFlags flags;flags.setAntiAlias(true);
   flags.setColor(dark_ ? SkColorSetRGB(60,64,67) : SkColorSetRGB(232,240,254));
   if(GetState()==STATE_PRESSED)flags.setColor(dark_ ? SkColorSetRGB(80,84,89) : SkColorSetRGB(210,227,252));
-  canvas->DrawRoundRect(gfx::RectF(GetLocalBounds()),6,flags);
+  if(width()>=56 || GetState()==STATE_PRESSED)
+    canvas->DrawRoundRect(gfx::RectF(GetLocalBounds()),6,flags);
   SkColor foreground=dark_ ? SkColorSetRGB(232,234,237) : SkColorSetRGB(32,33,36);
   SkColor status=alert_ ? (dark_ ? SkColorSetRGB(242,139,130) : SkColorSetRGB(179,38,30)) :
       active_ ? (dark_ ? SkColorSetRGB(129,201,149) : SkColorSetRGB(24,128,56)) :
       dark_ ? SkColorSetRGB(138,180,248) : SkColorSetRGB(26,85,173);
-  if(!expanded()) {
+  if(!expanded() || width()<56) {
     canvas->DrawImageInt(gfx::CreateVectorIcon(vector_icons::kTuneIcon,20,foreground),width()/2-10,height()/2-10);
+    if(active_ || alert_) {
+      flags.setColor(status);
+      canvas->DrawCircle(gfx::PointF(width()-5,5),3,flags);
+    }
     return;
   }
   auto font=gfx::FontList("sans-serif, 12px");

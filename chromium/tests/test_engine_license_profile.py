@@ -119,6 +119,19 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual([key for key in a if a[key]!=b[key]],['pen_browser/BUILD.gn'])
         self.assertEqual(b['pen_browser/BUILD.gn'],'c94c8a49f2978a48bf7ac1f3b29462b4b02e1352f85b300d13056e79bf9301a4')
 
+    def test_upload_reclaim_profile_adds_no_notice_exemptions(self):
+        root=Path(__file__).resolve().parents[1]
+        old=json.loads((root/'licenses/engine-metadata-d309-update-resume.json').read_text())
+        new=json.loads((root/'licenses/engine-metadata-d309-gpu-upload-reclaim.json').read_text())
+        self.assertEqual(set(old),set(new))
+        for key in old.keys()-{'source_files'}:
+            self.assertEqual(old[key],new[key],key)
+        self.assertEqual(set(old['source_files']),set(new['source_files']))
+        self.assertEqual([key for key in old['source_files'] if old['source_files'][key]!=new['source_files'][key]],
+                         ['pen_browser/BUILD.gn'])
+        self.assertEqual(new['source_files']['pen_browser/BUILD.gn'],
+                         hashlib.sha256((root/'embedder/BUILD.gn').read_bytes()).hexdigest())
+
     def setUp(self):
         self.routes = {
             'lss': dict(type='source_set', defines=['CRASHPAD_LSS_SOURCE_EXTERNAL'],

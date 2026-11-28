@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 #include "pen_browser/pen_window.h"
+#include "ui/views/controls/progress_bar.h"
+#include "pen_browser/pen_audio_routes.h"
 #include "pen_browser/pen_web_dialog.h"
 #include "pen_browser/pen_capture_prompt.h"
 #include "pen_browser/pen_capture_permissions.h"
@@ -16,6 +18,7 @@
 #include "pen_browser/pen_ui_geometry.h"
 #include "pen_browser/pen_exit.h"
 #include <array>
+#include <cstdlib>
 #include "base/check_op.h"
 #include "base/command_line.h"
 #include "base/functional/bind.h"
@@ -90,6 +93,7 @@ const char* PanelName(Panel panel) {
     case Panel::kExtensions:case Panel::kManageExtension:return "extensions";
     case Panel::kUpdate:return "update";
     case Panel::kDiagnostics:return "diagnostics";
+    case Panel::kAudioOutput:return "audio_output";
     case Panel::kPermissions:return "site_permissions";
     case Panel::kConfirm:return "confirm";default:return "menu";
   }
@@ -393,7 +397,7 @@ bool Window::AcceptPanelReply(uint64_t epoch) const {
 void Window::ApplyPreferenceEffects(const PreferenceEffects& effects) {
   if(effects.global_ui) {ApplyTheme();PublishGesturePolicy();}
   if(effects.page) ApplyPreferences(effects.reload);
-  if(effects.toolbar && Preference(state_.global,"toolbar_auto_hide")=="0") SetToolbarVisible(true);
+  if(effects.toolbar && Preference(state_.global,"toolbar_auto_hide")=="0") CancelToolbarVisibility();
 }
 void Window::ShowChoice(std::string key,bool global) { choice_key_=std::move(key);choice_global_=global;ShowPanel(Panel::kChoice); }
 void Window::ChangePreference(std::string key,std::string value,bool global) {
@@ -412,6 +416,11 @@ void Window::ChangePreference(std::string key,std::string value,bool global) {
     if (ok && key=="gpu_acceleration") {
       ok=WriteSessionFile(directory,"gpu-mode",value=="1"?"auto":"off");
       if(!ok) store->SetGlobal(key,before);
+    }
+    if(ok && global && key=="prefer_60hz") {
+      const char* ipc=std::getenv("XDG_RUNTIME_DIR");
+      ok=ipc && WriteSessionFile(ipc,"prefer-60hz",value);
+      if(!ok)store->SetGlobal(key,before);
     }
     return ok;
   },store_,state_.profile.id,Workdir(),key,value,before,global,activate_custom),
@@ -552,12 +561,55 @@ void Window::RebuildPanel(int scroll_offset) {
     }
     case Panel::kSettings:
       navigate("appearance",Panel::kAppearance);navigate("web",Panel::kWeb);navigate("startup",Panel::kStartup);
+      if (audio_routes_) navigate("audio_output", Panel::kAudioOutput);
       navigate("privacy",Panel::kPrivacy);navigate("language",Panel::kLanguage);navigate("about",Panel::kAbout);break;
-    case Panel::kAppearance:
+    case Panel::kAudioOutput: {
+      if (!audio_routes_) break;
+      const auto& audio = audio_routes_->state();
+      auto output = Text(audio.unavailable() ? "audio_not_ready" :
+                         !audio.ready() ? "audio_switching" :
+                         audio.target().empty() ? "audio_speaker" : "audio_bluetooth");
+      if (audio.muted()) output += u" · " + Text("audio_muted");
+      info("audio_output", std::move(output));
+      row(Text("audio_follow"), base::BindRepeating(&AudioRoutes::Follow,
+                                                   base::Unretained(audio_routes_.get())));
+      row(Text("audio_speaker"), base::BindRepeating(&AudioRoutes::Select,
+           base::Unretained(audio_routes_.get()), std::string()));
+      for (const auto& device : audio_routes_->outputs()) {
+        auto name = base::UTF8ToUTF16(device.label);
+        for (auto& ch : name) {
+          if (ch < 32 || (ch >= 0x7f && ch <= 0x9f) ||
+              (ch >= 0x202a && ch <= 0x202e) || (ch >= 0x2066 && ch <= 0x2069))
+            ch = u' ';
+        }
+        auto label = name.empty() ? Text("audio_bluetooth") : std::move(name);
+        if (audio.ready() && device.address == audio.target()) label = u"✓ " + label;
+        row(std::move(label), base::BindRepeating(&AudioRoutes::Select,
+            base::Unretained(audio_routes_.get()), device.address));
+      }
+      row(Text(audio.muted() ? "audio_restore" : "audio_mute"),
+          base::BindRepeating(&AudioRoutes::MuteOrRestore,
+                              base::Unretained(audio_routes_.get())),
+          false, audio.ready() || !audio.muted());
+      if (!audio.ready()) row(Text("audio_retry"), base::BindRepeating(
+          &AudioRoutes::Retry, base::Unretained(audio_routes_.get())));
+      break;
+    }
+    case Panel::kAppearance: {
       choice("ui_theme",true);toggle("toolbar_auto_hide",true);toggle("toolbar_gesture_in_immersive",true);
       toggle("keyboard_landscape_in_portrait",true);
       toggle("gpu_acceleration",true);info("renderer",Text(Renderer().c_str()));
-      choice("page_zoom");choice("default_font_size");break;
+      choice("page_zoom");choice("default_font_size");
+      toggle("prefer_60hz",true);
+      std::u16string rate=Text("screen_refresh_unknown");
+      if(display_refresh_millihz_>0) {
+        const int hundredths=(display_refresh_millihz_+5)/10;
+        rate=base::NumberToString16(hundredths/100)+u"."+(hundredths%100<10 ? u"0" : u"")+
+             base::NumberToString16(hundredths%100)+u" Hz";
+      }
+      info("screen_refresh_rate",std::move(rate));
+      break;
+    }
     case Panel::kWeb:
       choice("site_profile");toggle("javascript_enabled");toggle("autoplay_requires_gesture");toggle("smooth_scrolling");toggle("block_popups");break;
     case Panel::kStartup:
@@ -949,19 +1001,22 @@ void Window::ShutdownFromHost() { Exit(0); }
 bool Window::CanEnterFullscreenModeForTab(content::RenderFrameHost*) {return true;}
 void Window::EnterFullscreenModeForTab(content::RenderFrameHost*,const blink::mojom::FullscreenOptions&) {
   CancelToolbarVisibility();
-  fullscreen_=true;ClosePanel();toolbar_->SetVisible(false);root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
+  fullscreen_=true;toolbar_presentation_.fullscreen_reveal=false;ClosePanel();SyncToolbarPresentation();
   PublishGesturePolicy();
 }
 void Window::ExitFullscreenModeForTab(content::WebContents*) {
   CancelToolbarVisibility();
-  fullscreen_=false;toolbar_->SetVisible(!base::CommandLine::ForCurrentProcess()->HasSwitch("pen-hide-toolbar"));
-  root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
+  fullscreen_=false;toolbar_presentation_.fullscreen_reveal=false;SyncToolbarPresentation();
   PublishGesturePolicy();
 }
 bool Window::IsFullscreenForTabOrPending(const content::WebContents*) {return fullscreen_;}
-bool Window::IsWebContentsCreationOverridden(content::RenderFrameHost*,content::SiteInstance*,
-    content::mojom::WindowContainerType,const GURL&,const std::string&,const GURL&) {
-  return true;
+bool Window::IsWebContentsCreationOverridden(content::RenderFrameHost* opener,content::SiteInstance*,
+    content::mojom::WindowContainerType,const GURL&,const std::string&,const GURL& target) {
+  const auto ticket = std::exchange(deferred_popup_ticket_, std::nullopt);
+  if (!ticket || !CanStageDeferredPopup(opener, target) || *ticket != opener->GetGlobalId())
+    return true;
+  deferred_popup_creation_ = *ticket;
+  return false;
 }
 content::WebContents* Window::CreateCustomWebContents(content::RenderFrameHost* opener,content::SiteInstance* source,
     bool,const GURL& opener_url,const std::string&,const GURL& target,WindowOpenDisposition disposition,
@@ -992,28 +1047,86 @@ content::WebContents* Window::CreateCustomWebContents(content::RenderFrameHost* 
   return nullptr;
 }
 void Window::SetToolbarVisible(bool visible) {
-  if(closing_ || exiting_ || pending_restart_ || fullscreen_ || toolbar_->GetVisible()==visible || panel_!=Panel::kNone) return;
-  toolbar_->SetVisible(visible);root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
+  if(!CanToggleToolbar() || panel_!=Panel::kNone)return;
+  toolbar_presentation_.hidden=!visible;
+  toolbar_->SetVisible(visible);
+  if(visible)AnimateCapsule(true);
+  RefreshCapsule();
+}
+void Window::SyncToolbarPresentation() {
+  const auto next=toolbar_presentation_.Mode(fullscreen_);
+  toolbar_->SetVisible(next!=ToolbarMode::kHidden);
+  if(next!=ToolbarMode::kHidden)AnimateCapsule(next==ToolbarMode::kExpanded);
+  progress_->SetVisible(next!=ToolbarMode::kHidden && contents_ && contents_->IsLoading() && progress_->GetValue()<1);
+  root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
+}
+bool Window::CanToggleToolbar() const {
+  return contents_ && !closing_ && !exiting_ && !pending_restart_ && !tab_departure_.busy() &&
+      !(keyboard_ && (keyboard_->IsLocalOpen() || keyboard_->IsSystemOpen() || keyboard_->IsAddressEditing())) &&
+      !dialogs_->GetVisible() && !capture_prompt_->GetVisible() && !audio_notice_->GetVisible();
+}
+void Window::ToggleToolbarManually() {
+  if(!CanToggleToolbar())return;
+  CancelToolbarVisibility();
+  ClosePanel();
+  toolbar_presentation_.Toggle(fullscreen_);
+  SyncToolbarPresentation();
+}
+bool Window::CanSwipeBack() const {
+  return contents_ && !closing_ && !exiting_ && !pending_restart_ && !tab_departure_.busy() &&
+      panel_==Panel::kNone && !panel_closing_ && !fullscreen_ && !recovery_needed_ && !contents_->IsCrashed() &&
+      !(keyboard_ && (keyboard_->IsLocalOpen() || keyboard_->IsSystemOpen())) &&
+      !dialogs_->GetVisible() && !capture_prompt_->GetVisible() && !audio_notice_->GetVisible() &&
+      contents_->GetController().CanGoBack();
 }
 void Window::PublishGesturePolicy() {
   const auto workdir=base::CommandLine::ForCurrentProcess()->GetSwitchValuePath("pen-workdir");
   if(workdir.empty())return;
   const GURL& url=contents_->GetLastCommittedURL();
   bool immersive=fullscreen_ || url.DomainIs("yunys.mihoyo.com") || url.DomainIs("ys.mihoyo.com");
-  bool enabled=!(keyboard_ && keyboard_->IsLocalOpen()) &&
+  bool enabled=CanToggleToolbar() &&
       (!immersive || PreferenceEnabled(state_.global,"toolbar_gesture_in_immersive"));
-  io_->PostTask(FROM_HERE,base::BindOnce([](base::FilePath directory,bool enabled) {
-    if(!WriteSessionFile(directory.value(),"toolbar-gesture.enabled",enabled?"1":"0"))
+  const char policy='0'+(enabled ? 1 : 0)+(CanSwipeBack() ? 2 : 0)+(CanToggleToolbar() ? 4 : 0);
+  if(gesture_policy_==policy)return;
+  gesture_policy_=policy;
+  io_->PostTaskAndReplyWithResult(FROM_HERE,base::BindOnce([](base::FilePath directory,char flags) {
+    const bool written=WriteSessionFile(directory.value(),"toolbar-gesture.enabled",std::string(1,flags));
+    if(!written)
       LOG(ERROR)<<"Pen gesture policy publication failed";
-  },workdir,enabled));
+    return written;
+  },workdir,policy),base::BindOnce([](base::WeakPtr<Window> window,char flags,bool written) {
+    if(!written && window && window->gesture_policy_==flags)window->gesture_policy_.reset();
+  },weak_factory_.GetWeakPtr(),policy));
 }
 void Window::OnKeyEvent(ui::KeyEvent* event) {
+  if(event->key_code()==ui::VKEY_F12) {
+    event->StopPropagation();
+    if(event->type()==ui::EventType::kKeyPressed)ToggleToolbarManually();
+    return;
+  }
+  if(event->key_code()==ui::VKEY_F10) {
+    // Reserved Weston command. Never pass it to website shortcuts.
+    event->StopPropagation();
+    if(event->type()==ui::EventType::kKeyPressed && CanSwipeBack()) {
+      CancelToolbarVisibility();
+      contents_->GetController().GoBack();
+    }
+    return;
+  }
   if (keyboard_ && keyboard_->IsLocalOpen()) {
     if (event->key_code() == ui::VKEY_F9) event->StopPropagation();
     return;
   }
   if(capture_prompt_->GetVisible()){capture_prompt_->HandleKey(event);return;}
   if(dialogs_->GetVisible()){dialogs_->HandleKey(event);return;}
+  if (audio_notice_->GetVisible()) {
+    if (event->key_code() == ui::VKEY_ESCAPE || event->key_code() == ui::VKEY_BROWSER_BACK) {
+      event->StopPropagation();
+      if (event->type() == ui::EventType::kKeyPressed)
+        audio_routes_->Answer(audio_notice_loss_, AudioRoutes::NoticeAction::kDismiss);
+    }
+    return;
+  }
   if(event->key_code()!=ui::VKEY_F9)return;
   event->StopPropagation();
   if(exiting_ || pending_restart_) return;
@@ -1021,11 +1134,63 @@ void Window::OnKeyEvent(ui::KeyEvent* event) {
   const GURL& url=contents_->GetLastCommittedURL();
   bool immersive=fullscreen_ || url.DomainIs("yunys.mihoyo.com") || url.DomainIs("ys.mihoyo.com");
   if(immersive && !PreferenceEnabled(state_.global,"toolbar_gesture_in_immersive"))return;
-  ClosePanel();CancelToolbarVisibility();
-  toolbar_->SetVisible(!toolbar_->GetVisible());
-  root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
-  if(toolbar_->GetVisible())AnimateCapsule(capsule_.expanded());
-  LOG(WARNING)<<"Pen toolbar gesture visible="<<toolbar_->GetVisible()<<" fullscreen="<<fullscreen_;
+  ToggleToolbarManually();
+}
+
+void Window::AudioRoutesChanged(bool refresh_panel) {
+  if (closing_ || exiting_ || !audio_routes_) return;
+  if (refresh_panel && panel_ == Panel::kAudioOutput) RebuildPanel();
+  const auto& route = audio_routes_->state();
+  const bool show = route.notice() && audio_routes_->host_accepts_input() &&
+      widget_->IsVisible() && widget_->IsActive() && !pending_restart_ &&
+      !capture_prompt_->GetVisible() && !dialogs_->GetVisible() &&
+      root_->width() >= 200 && root_->height() >= 180 &&
+      !(keyboard_ && (keyboard_->IsLocalOpen() || keyboard_->IsSystemOpen()));
+  if (!show) {
+    if (audio_notice_->GetVisible()) {
+      audio_notice_->SetVisible(false);
+      PublishGesturePolicy();
+    }
+    return;
+  }
+  const bool speaker_ready = route.ready() && route.target().empty();
+  const bool speaker_failed = route.unavailable() && route.target().empty();
+  if (audio_notice_->GetVisible() && audio_notice_loss_ == route.loss() &&
+      audio_notice_can_restore_ == speaker_ready &&
+      audio_notice_output_error_ == speaker_failed) return;
+  audio_notice_loss_ = route.loss();
+  audio_notice_can_restore_ = speaker_ready;
+  audio_notice_output_error_ = speaker_failed;
+  audio_notice_->RemoveAllChildViews();
+  auto* center = audio_notice_->SetLayoutManager(std::make_unique<views::BoxLayout>(
+      views::BoxLayout::Orientation::kVertical));
+  center->set_main_axis_alignment(views::BoxLayout::MainAxisAlignment::kCenter);
+  center->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kCenter);
+  auto* card = audio_notice_->AddChildView(std::make_unique<views::View>());
+  card->SetPreferredSize(gfx::Size(std::min(420, root_->width() - 24), 170));
+  card->SetBackground(views::CreateRoundedRectBackground(Card(dark_), 8));
+  auto* layout = card->SetLayoutManager(std::make_unique<views::BoxLayout>(
+      views::BoxLayout::Orientation::kVertical, gfx::Insets(12), 10));
+  layout->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kStretch);
+  auto* label = card->AddChildView(std::make_unique<views::Label>(Text("audio_lost")));
+  label->SetEnabledColor(Foreground(dark_));
+  label->SetMultiLine(true);
+  label->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+  layout->SetFlexForView(label, 1);
+  auto action = [this, card](const char* text, AudioRoutes::NoticeAction choice) {
+    return card->AddChildView(std::make_unique<views::MdTextButton>(
+        base::BindRepeating(&AudioRoutes::Answer, base::Unretained(audio_routes_.get()),
+                            audio_notice_loss_, choice), Text(text)));
+  };
+  auto* restore = action(speaker_ready ? "audio_restore_speaker" :
+                         speaker_failed ? "audio_speaker_unavailable" : "audio_switching",
+                         AudioRoutes::NoticeAction::kRestoreSpeaker);
+  restore->SetEnabled(speaker_ready);
+  auto* keep = action("audio_keep", AudioRoutes::NoticeAction::kKeepMuted);
+  audio_notice_->SetVisible(true);
+  PublishGesturePolicy();
+  widget_->LayoutRootViewIfNecessary();
+  keep->RequestFocus();
 }
 void Window::OnTouchEvent(ui::TouchEvent* event) {
   if (keyboard_ && keyboard_->IsLocalOpen()) return;
@@ -1090,6 +1255,7 @@ void Window::AnimateCapsule(bool expanded) {
   if(closing_ || exiting_ || pending_restart_ || !toolbar_->GetVisible())return;
   toolbar_timer_.Stop();capsule_animation_.Stop();
   capsule_.SetExpanded(expanded);
+  toolbar_presentation_.style=expanded?ToolbarMode::kExpanded:ToolbarMode::kCapsule;
   capsule_animation_from_=capsule_.progress();capsule_animation_to_=expanded?0:1;
   if(!gfx::Animation::ShouldRenderRichAnimation() ||
       std::abs(capsule_animation_from_-capsule_animation_to_)<.001) {
@@ -1137,7 +1303,7 @@ void Window::DeferToolbarVisibility(const blink::WebInputEvent& event) {
 void Window::OnInputEvent(const content::RenderWidgetHost&,
     const blink::WebInputEvent& event, InputEventSource) {
   if(event.GetType()==blink::WebInputEvent::Type::kMouseWheel && !closing_ && !exiting_ &&
-      !pending_restart_ && !panel_closing_ && panel_==Panel::kNone && toolbar_->GetVisible() &&
+      CanToggleToolbar() && !pending_restart_ && !panel_closing_ && panel_==Panel::kNone && toolbar_->GetVisible() &&
       !address_->HasFocus() && (!keyboard_ || !keyboard_->IsLocalOpen()) &&
       PreferenceEnabled(state_.global,"toolbar_auto_hide") && capsule_.expanded()) {
     const auto& wheel=static_cast<const blink::WebMouseWheelEvent&>(event);
@@ -1154,9 +1320,10 @@ void Window::OnInputEventAck(const content::RenderWidgetHost&,
   DeferToolbarVisibility(event);
 }
 void Window::OnGestureEvent(ui::GestureEvent* event) {
+  if(!CanToggleToolbar())return;
   if (keyboard_ && keyboard_->IsLocalOpen()) return;
   if(closing_ || exiting_ || pending_restart_) return;
-  if(dialogs_->GetVisible()||capture_prompt_->GetVisible())return;
+  if(dialogs_->GetVisible()||capture_prompt_->GetVisible()||audio_notice_->GetVisible())return;
   if(!toolbar_->GetVisible() || panel_closing_ || panel_!=Panel::kNone || address_->HasFocus() ||
       !PreferenceEnabled(state_.global,"toolbar_auto_hide")) return;
   if(event->type()==ui::EventType::kGestureScrollBegin) {
@@ -1179,7 +1346,7 @@ void Window::OnRenderFrameMetadataChangedAfterActivation(base::TimeTicks) {
   if(!capsule_metadata_.IsObserving())return;
   const bool at_top=capsule_metadata_.GetSource()->LastRenderFrameMetadata().is_scroll_offset_at_top;
   const bool reached=at_top && !page_at_top_;page_at_top_=at_top;
-  if(reached && !closing_ && !exiting_ && !pending_restart_ && panel_==Panel::kNone &&
+  if(reached && CanToggleToolbar() && !closing_ && !exiting_ && !pending_restart_ && panel_==Panel::kNone &&
       toolbar_->GetVisible() && !address_->HasFocus() && (!keyboard_ || !keyboard_->IsLocalOpen()) &&
       PreferenceEnabled(state_.global,"toolbar_auto_hide")) AnimateCapsule(true);
 }

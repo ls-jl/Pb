@@ -55,6 +55,7 @@ struct AddressView:views::View {
 };
 struct ChromeLayout:views::LayoutManager {
   views::View toolbar,web,recovery,dismiss,header,tabs,dialog,capture,indicator;
+  views::View audio;views::View* audio_notice_=&audio;
   AddressView address;
   PermissionButton permission;views::ProgressBar progress;
   std::array<views::View,5> buttons;
@@ -77,6 +78,7 @@ struct Root {
 struct Window {
   bool closing_=false,exiting_=false,recovery_needed_=false;
   Contents contents;Contents* contents_=&contents;Root owner;
+  views::View toolbar_surface;views::View* toolbar_=&toolbar_surface;
   views::ProgressBar* progress_=nullptr;
   int toolbar=0,extensions=0,recovery=0;
   struct Timer {int stops=0;void Stop(){++stops;}} toolbar_timer_;
@@ -86,6 +88,7 @@ struct Window {
   struct Metadata {void Reset(){}}capsule_metadata_;void* capsule_metadata_widget_=nullptr;
   uint64_t toolbar_visibility_epoch_=0;
   void CancelToolbarVisibility();
+  void CancelDeferredPopup(){}
   void UpdateToolbar(){++toolbar;}void NotifyExtensionTabsChanged(){++extensions;}
   void InstallRecoveryView(){++recovery;}
   void Init(){auto* root=&owner;PRODUCTION_INIT}

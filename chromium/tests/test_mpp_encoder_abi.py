@@ -52,9 +52,9 @@ class EncoderAbiTests(unittest.TestCase):
             verify_encoder_soname(stage/'lib'/ENCODER_SONAME)
 
     def test_actual_loader_rejects_old_or_incomplete_library_before_calls(self):
-        source=(ROOT/'chromium/embedder/pen_mpp_video_encoder.cc').read_text()
+        source=(ROOT/'chromium/platform/media/pen-mpp-encoder-library.h').read_text()
         fixture=Path(__file__).with_name('mpp_encoder_abi_fixture.cc').read_text()
-        fixture=fixture.replace('PRODUCTION_LIBRARY',method(source,'struct Library {')+';')
+        fixture=fixture.replace('PRODUCTION_LIBRARY',method(source,'struct MppEncoderLibrary {')+';\nusing Library=MppEncoderLibrary;')
         with tempfile.TemporaryDirectory(prefix='mpp-encoder-abi-') as temporary:
             path=Path(temporary)/'test.cc';binary=path.with_suffix('');path.write_text(fixture)
             subprocess.run(['c++','-std=c++17','-O1','-g','-Wall','-Wextra','-Werror',

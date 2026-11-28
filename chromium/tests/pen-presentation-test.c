@@ -6,6 +6,11 @@
 
 int main(void)
 {
+    assert(pen_refresh_60_supported(59820));
+    assert(pen_refresh_60_supported(60000));
+    assert(!pen_refresh_60_supported(0) && !pen_refresh_60_supported(50000) &&
+           !pen_refresh_60_supported(90000));
+    assert(!pen_active_refresh_millihz(&(drmModeModeInfo){0}));
     drmModeModeInfo mode = {.clock=80000,.htotal=1082,.vtotal=1236,.vrefresh=60};
     assert(pen_mode_refresh_millihz(&mode)==59820);
     mode.flags=DRM_MODE_FLAG_INTERLACE;

@@ -1,6 +1,10 @@
 # Native Capsule Toolbar Migration
 
 Source branch: `dev-capsule-toolbar`, based on `beta/1.0.13-regression@2342259`.
+Packaging integration merges `refactor/browser-platform@f7e4b81` so the new UI
+does not roll back the current allocator, GPU provider, audio, host-input or
+session fixes. The older UI scroll/paint implementation is superseded, while
+platform F9/F10/F12 ownership, audio-modal gates and security warnings remain.
 The local HTML playground is a design reference, not a runtime input.
 Application version, appId, profiles, cookies, GPU/MPP selection and host input
 protocols are unchanged. No AMR build, installation or release is part of this change.

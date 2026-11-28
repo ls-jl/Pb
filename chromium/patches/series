@@ -66,3 +66,6 @@ upstream/0018-media-gpu-sandbox-Fix-compile-error.patch
 0640-scoped-camera-stream-orientation.patch
 0650-preserve-invisible-ime-proxy-scroll.patch
 0660-scope-firmware-alsa-to-audio-service.patch
+0670-pen-a2dp-output-control.patch
+0680-pen-native-address-scroll-feedback.patch
+0690-opt-in-unused-gpu-upload-reclamation.patch

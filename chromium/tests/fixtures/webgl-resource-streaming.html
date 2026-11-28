@@ -12,6 +12,7 @@
     ? new URLSearchParams(location.search) : null;
   const mode = query && query.get('mode') || 'verify';
   const duration = Number(query && query.get('duration') || 20000);
+  const uploadMiB = Number(query && query.get('uploadMiB') || 0);
   const streaming = mode === 'stream-verify' || mode === 'stream-perf';
   const probe = window.__penResourceProbe = {
     done:false,status:'running',passed:false,failed:false,unsupported:false,
@@ -192,6 +193,44 @@ void main() {
       gl.enable(gl.SCISSOR_TEST); healthy('stream_setup');
     }
     initialize();
+    function initializeUpload() {
+      if (!uploadMiB) return;
+      const generation = probe.contextGeneration;
+      // Retain both live application data and its GL object. Only the command
+      // buffer's temporary upload storage is eligible for pressure retirement.
+      const data = new Uint8Array(uploadMiB * 1024 * 1024);
+      data.fill(93);
+      const offsets = [0, Math.floor(data.length / 2), data.length - 16];
+      offsets.forEach((offset,index) => data.fill(17 + index * 31,offset,offset + 16));
+      const target = buffer(gl.COPY_WRITE_BUFFER,data.byteLength);
+      gl.bufferSubData(gl.COPY_WRITE_BUFFER,0,data);
+      probe.upload = {bytes:data.byteLength,generation,checks:0,reuploads:0};
+      const valid = () => !probe.done && !probe.failed && !contextLost &&
+        generation === probe.contextGeneration && !gl.isContextLost();
+      window.checkResourceUpload = () => {
+        if (!valid()) return false;
+        gl.bindBuffer(gl.COPY_WRITE_BUFFER,target);
+        for (const offset of offsets) {
+          const sample = new Uint8Array(16);
+          gl.getBufferSubData(gl.COPY_WRITE_BUFFER,offset,sample);
+          for (let i = 0; i < sample.length; ++i)
+            require(sample[i] === data[offset + i],'retained_upload_content');
+        }
+        require(gl.getError() === gl.NO_ERROR,'retained_upload_error');
+        ++probe.upload.checks;
+        return true;
+      };
+      window.reuploadResourceData = () => {
+        if (!valid()) return false;
+        gl.bindBuffer(gl.COPY_WRITE_BUFFER,target);
+        gl.bufferSubData(gl.COPY_WRITE_BUFFER,0,data);
+        require(gl.getError() === gl.NO_ERROR,'reupload_error');
+        ++probe.upload.reuploads;
+        return true;
+      };
+      require(gl.getError() === gl.NO_ERROR,'initial_upload_error');
+    }
+    initializeUpload();
     probe.phase = 'ready'; publish();
     await new Promise(resolve => {
       let used = false;
@@ -292,6 +331,7 @@ void main() {
         // against the restored context can itself introduce INVALID_OPERATION.
         probe.contextInvalidated += owned.length; owned.length = 0;
         initialize(); ++probe.restores; ++probe.contextGeneration;
+        initializeUpload();
         probe.phase = 'active';
       }
       if ((mode === 'stream-verify' && probe.frame === 8) || (mode === 'stream-perf' && now - first >= duration)) break;
@@ -307,6 +347,7 @@ void main() {
   }
   try {
     require(mode === 'verify' || streaming,'mode');
+    require([0,4,16].includes(uploadMiB) && (!uploadMiB || streaming),'upload_size');
     require(!streaming || [20000,60000].includes(duration),'duration');
     bounded();
     const canvas = document.getElementById('canvas');
@@ -407,6 +448,7 @@ void main() {
       release(() => gl.bindVertexArray(null)); release(() => gl.useProgram(null));
       for (const target of [gl.ARRAY_BUFFER,gl.ELEMENT_ARRAY_BUFFER,gl.UNIFORM_BUFFER])
         release(() => gl.bindBuffer(target,null));
+      if (uploadMiB) release(() => gl.bindBuffer(gl.COPY_WRITE_BUFFER,null));
       for (let unit = 0; unit < 2; ++unit) {
         release(() => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D,null); });
         release(() => gl.bindBufferBase(gl.UNIFORM_BUFFER,unit,null));
@@ -417,6 +459,7 @@ void main() {
     probe.elapsedMs = performance.now() - started;
     if (probe.elapsedMs >= limitMs) status('failed','time_budget');
     probe.done = true; publish();
+    if (uploadMiB) { delete window.checkResourceUpload; delete window.reuploadResourceData; }
   }
 })();
 </script>

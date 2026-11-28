@@ -466,7 +466,8 @@ GpuEvidence gpuEvidence(const S& work,const S& session){
         "boot-open","boot-stat","boot-type","boot-read","boot-hash","heap","load-module","probe-start","probe-result",
         "drm-open","gbm-device","egl-initialize","egl-config","egl-context","gles-readback","gbm-allocation",
         "buffer-layout","dmabuf-export","dmabuf-map","drm-prime-import","drm-framebuffer","probe-cleanup",
-        "owner-cleanup","weston-ready","first-frame","retry-cpu","generation-end","render-profile"};
+        "owner-cleanup","weston-ready","first-frame","retry-cpu","generation-end","render-profile",
+        "kernel-features","packaged-userland","firmware-userland","retry-firmware"};
     static_assert(std::size(stages)==PEN_GPU_STAGES);
     static const char* actors[]={"supervisor","owner","probe"};
     static const char* statuses[]={nullptr,"ok","failed","timeout","retained","cancelled"};
@@ -520,8 +521,8 @@ GpuEvidence gpuEvidence(const S& work,const S& session){
                 ",\"code\":"+(e.code_type?std::to_string(e.code):S("null"))+"}";
             if(actor==PEN_GPU_SUPERVISOR){
                 out.generation=r.generation;out.latestStage=stages[e.stage];
-                out.retry|=e.stage==PEN_GPU_RETRY_CPU;
-                out.terminal|=e.stage==PEN_GPU_RETRY_CPU || e.stage==PEN_GPU_GENERATION_END;
+                out.retry|=e.stage==PEN_GPU_RETRY_CPU || e.stage==PEN_GPU_RETRY_FIRMWARE;
+                out.terminal|=e.stage==PEN_GPU_RETRY_CPU || e.stage==PEN_GPU_RETRY_FIRMWARE || e.stage==PEN_GPU_GENERATION_END;
             }
         }
         out.json+="]}";

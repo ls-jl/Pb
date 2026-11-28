@@ -2,8 +2,10 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 #include "pen_browser/pen_window.h"
+#include "pen_browser/pen_audio_routes.h"
 #include <limits>
 #include <cmath>
+#include <cstdlib>
 #include "pen_browser/pen_extensions_browser_client.h"
 #include "pen_browser/pen_extensions_content.h"
 #include "pen_browser/pen_extension_surface.h"
@@ -28,6 +30,7 @@
 #include "base/command_line.h"
 #include "base/logging.h"
 #include "base/base_paths.h"
+#include "base/files/file_util.h"
 #include "base/path_service.h"
 #include "base/strings/string_number_conversions.h"
 #include "components/pen_memory/activity_observer.h"
@@ -35,6 +38,8 @@
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/navigation_entry.h"
+#include "content/public/browser/ssl_status.h"
+#include "net/cert/cert_status_flags.h"
 #include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/media_stream_request.h"
 #include "third_party/blink/public/mojom/mediastream/media_stream.mojom.h"
@@ -83,7 +88,7 @@ class ChromeLayout final : public views::LayoutManager {
   ChromeLayout(views::View* toolbar, CapsuleAddressField* address, PermissionStatusButton* permission,
       const std::array<raw_ptr<views::View>, 5>& buttons, views::WebView* web,
       views::ProgressBar* progress, views::Button* dismiss, views::ScrollView* tabs,
-      views::View* header, views::View* dialog, views::View* capture, views::View* indicator, views::View* recovery, const Panel* panel,
+      views::View* header, views::View* dialog, views::View* capture, views::View* indicator, views::View* recovery, views::View* audio_notice, const Panel* panel,
       const CapsuleState* capsule, const bool* can_forward, const bool* dark);
   ~ChromeLayout() override;
   void Layout(views::View* host) override {
@@ -127,6 +132,7 @@ class ChromeLayout final : public views::LayoutManager {
     tabs_->SetBounds(bounds.x, bounds.y + (tabs ? 0 : header_height), bounds.width, bounds.height - header_height);
     dialog_->SetBounds(0,0,host->width(),host->height());
     capture_->SetBounds(0,0,host->width(),host->height());
+    audio_notice_->SetBounds(0, 0, host->width(), host->height());
     int badge_width = std::max(0, std::min(280, host->width() - 16));
     indicator_->SetBounds(host->width() - badge_width - 8,
         std::max(geometry.toolbar_height + 8, host->height() - 68), badge_width, 36);
@@ -145,6 +151,7 @@ class ChromeLayout final : public views::LayoutManager {
   raw_ptr<views::View> header_;
   raw_ptr<views::View> dialog_;
   raw_ptr<views::View> capture_;
+  raw_ptr<views::View> audio_notice_;
   raw_ptr<views::View> indicator_;
   raw_ptr<views::View> recovery_;
   raw_ptr<const Panel> panel_;
@@ -154,10 +161,10 @@ class ChromeLayout final : public views::LayoutManager {
 ChromeLayout::ChromeLayout(views::View* toolbar, CapsuleAddressField* address, PermissionStatusButton* permission,
     const std::array<raw_ptr<views::View>, 5>& buttons, views::WebView* web,
     views::ProgressBar* progress, views::Button* dismiss, views::ScrollView* tabs,
-    views::View* header, views::View* dialog, views::View* capture, views::View* indicator, views::View* recovery, const Panel* panel,
+    views::View* header, views::View* dialog, views::View* capture, views::View* indicator, views::View* recovery, views::View* audio_notice, const Panel* panel,
     const CapsuleState* capsule, const bool* can_forward, const bool* dark)
     : toolbar_(toolbar), address_(address), permission_(permission), buttons_(buttons), web_(web),
-      progress_(progress), dismiss_(dismiss), tabs_(tabs), header_(header), dialog_(dialog), capture_(capture), indicator_(indicator), recovery_(recovery), panel_(panel),capsule_(capsule),can_forward_(can_forward),dark_(dark) {}
+      progress_(progress), dismiss_(dismiss), tabs_(tabs), header_(header), dialog_(dialog), capture_(capture), audio_notice_(audio_notice), indicator_(indicator), recovery_(recovery), panel_(panel),capsule_(capsule),can_forward_(can_forward),dark_(dark) {}
 ChromeLayout::~ChromeLayout() = default;
 void Icon(views::ImageButton* button, const gfx::VectorIcon& icon, SkColor color) {
   button->SetImageModel(views::Button::STATE_NORMAL, ui::ImageModel::FromVectorIcon(icon, color, 20));
@@ -235,6 +242,7 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
   root->SetBackground(views::CreateSolidBackground(background));
   StyleCapsuleSurface(toolbar,dark_);
   toolbar->SetCanProcessEventsWithinSubtree(false);
+  toolbar_presentation_.hidden=base::CommandLine::ForCurrentProcess()->HasSwitch("pen-hide-toolbar");
   toolbar->SetVisible(!base::CommandLine::ForCurrentProcess()->HasSwitch("pen-hide-toolbar"));
   address_ = root->AddChildView(std::make_unique<CapsuleAddressField>(base::BindRepeating(
       &Window::AnimateCapsule,base::Unretained(this),true)));
@@ -323,10 +331,18 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
   capture_indicator_->layer()->SetFillsBoundsOpaquely(false);
   capture_indicator_->SetBackground(views::CreateRoundedRectBackground(SkColorSetRGB(252,232,230), 8));
   capture_indicator_->SetVisible(false);
+  audio_notice_ = root->AddChildView(std::make_unique<DismissButton>(base::BindRepeating(
+      [](base::WeakPtr<Window> window) {
+        if (window && window->audio_routes_)
+          window->audio_routes_->Answer(window->audio_notice_loss_,
+                                        AudioRoutes::NoticeAction::kDismiss);
+      }, weak_factory_.GetWeakPtr())));
+  audio_notice_->SetVisible(false);
+  audio_notice_->SetBackground(views::CreateSolidBackground(SkColorSetARGB(120, 0, 0, 0)));
   dialogs_=root->AddChildView(std::make_unique<WebDialogView>(this));
   capture_prompt_=root->AddChildView(std::make_unique<CapturePrompt>(this));
   root->SetLayoutManager(std::make_unique<ChromeLayout>(toolbar, address_, permission_button_,
-      std::array<raw_ptr<views::View>,5>{back_, forward_, tabs_button_, action_, more_}, web_view_, progress_, dismiss_, tabs_scroll_, panel_header_, dialogs_, capture_prompt_, capture_indicator_, recovery_host_, &panel_, &capsule_, &capsule_forward_, &dark_));
+      std::array<raw_ptr<views::View>,5>{back_, forward_, tabs_button_, action_, more_}, web_view_, progress_, dismiss_, tabs_scroll_, panel_header_, dialogs_, capture_prompt_, capture_indicator_, recovery_host_, audio_notice_, &panel_, &capsule_, &capsule_forward_, &dark_));
   // Layered chrome is above the embedded native WebView, but the shared scrim
   // stays below it so it never paints an opaque strip behind the capsule.
   root->ReorderChildView(web_view_,0);
@@ -346,6 +362,13 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
   widget_->AddObserver(this);
   widget_->Show();
   widget_->GetNativeWindow()->AddPreTargetHandler(this);
+  const auto& command = *base::CommandLine::ForCurrentProcess();
+  if (command.HasSwitch("pen-runtime") &&
+      command.GetSwitchValueASCII("alsa-output-device") == "default" &&
+      command.GetSwitchValueASCII("pen-audio-library") == "firmware") {
+    audio_routes_ = std::make_unique<AudioRoutes>(Workdir(),
+        base::BindRepeating(&Window::AudioRoutesChanged, weak_factory_.GetWeakPtr()));
+  }
   auto& permissions = static_cast<BrowserContext*>(context_.get())->capture_permissions();
   capture_sessions_ = std::make_unique<CaptureSessions>(&permissions,
       base::BindRepeating(&Window::UpdateCaptureIndicator, weak_factory_.GetWeakPtr()),
@@ -374,6 +397,19 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
   RestoreTab(base::CommandLine::ForCurrentProcess()->GetArgs().empty());
   UpdateToolbar();
   UpdatePermissionStatus();
+  if (const char* ipc=std::getenv("XDG_RUNTIME_DIR");ipc && ipc[0]=='/') {
+    io_->PostTaskAndReplyWithResult(FROM_HERE,base::BindOnce([](base::FilePath path) {
+      int rate=0;
+      std::string value;
+      if(!base::ReadFileToStringWithMaxSize(path.AppendASCII("display-rate-millihz"),&value,8) ||
+         !base::StringToInt(value,&rate) || rate<1000 || rate>1000000)return 0;
+      return rate;
+    },base::FilePath(ipc)),base::BindOnce([](base::WeakPtr<Window> window,int rate) {
+      if(!window || !rate || window->closing_ || window->exiting_)return;
+      window->display_refresh_millihz_=rate;
+      if(window->panel_==Panel::kAppearance)window->RebuildPanel();
+    },weak_factory_.GetWeakPtr()));
+  }
   SetExtensionBrowserOpenURLCallback(base::BindRepeating(
       [](base::WeakPtr<Window> window, content::BrowserContext* context, const GURL& url) {
         return window && context == window->context_.get() && window->OpenExtensionURL(url);
@@ -409,7 +445,8 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
   }
   RequestRendererPresentation();
 }
-void Window::CreateContents() {
+void Window::CreateContents(std::unique_ptr<content::WebContents> replacement) {
+  CancelDeferredPopup();
   CancelToolbarVisibility();
   capsule_metadata_.Reset();capsule_metadata_widget_=nullptr;
   toolbar_input_.RemoveAllObservations();
@@ -429,8 +466,16 @@ void Window::CreateContents() {
   web_view_->SetWebContents(nullptr);
   if (contents_) contents_->SetDelegate(nullptr);
   if (contents_) UnregisterExtensionsWebContents(contents_.get());
-  contents_.reset();
-  contents_ = content::WebContents::Create(content::WebContents::CreateParams(context_));
+  live_popup_opener_.reset();
+  if (replacement && contents_) {
+    // A player or login window can still message the opener after navigation.
+    // Preserve that document without its Views delegates, capture or audio.
+    live_popup_opener_ = std::move(contents_);
+    live_popup_opener_->WasHidden();
+    live_popup_opener_->SetAudioMuted(true);
+  }
+  contents_ = replacement ? std::move(replacement) :
+      content::WebContents::Create(content::WebContents::CreateParams(context_));
   extensions_content::AttachToWebContents(contents_.get());
   const auto extension_tab_id = state_.tabs[active_tab_].id;
   if (extension_tab_id > 0 && extension_tab_id <= std::numeric_limits<int>::max())
@@ -474,6 +519,8 @@ void Window::CreateContents() {
 }
 Window::~Window() {
   exiting_ = true;
+  CancelDeferredPopup();
+  audio_routes_.reset();
   CancelToolbarVisibility();
   panel_close_timer_.Stop();
   capsule_metadata_.Reset();capsule_metadata_widget_=nullptr;
@@ -618,7 +665,7 @@ void Window::UpdatePermissionStatus() {
 }
 bool Window::CaptureWebPoint(gfx::Point point) const {
   return !closing_ && !exiting_ && !pending_restart_ && !panel_closing_ && panel_ == Panel::kNone &&
-      !recovery_needed_ && web_view_->GetVisible() && !dialogs_->GetVisible() && !capture_prompt_->GetVisible() && web_view_->bounds().Contains(point) &&
+      !recovery_needed_ && web_view_->GetVisible() && !dialogs_->GetVisible() && !capture_prompt_->GetVisible() && !audio_notice_->GetVisible() && web_view_->bounds().Contains(point) &&
       !(capture_indicator_->GetVisible() && capture_indicator_->bounds().Contains(point)) &&
       !(toolbar_->GetVisible() && toolbar_->bounds().Contains(point)) &&
       !(back_->GetVisible() && back_->bounds().Contains(point)) &&
@@ -746,14 +793,22 @@ void Window::CaptureTab() {
   auto& controller = contents_->GetController();
   int current = controller.GetLastCommittedEntryIndex();
   if (current < 0) return;
+  auto* entry = controller.GetEntryAtIndex(current);
+  // A freshly adopted/created WebContents may still have a synthetic empty
+  // initial entry. It must not replace the logical tab's restorable URL.
+  if (!entry || entry->IsInitialEntry() || !RestorableNavigation(entry->GetURL())) return;
   auto& tab = state_.tabs[active_tab_];
-  tab.url = controller.GetEntryAtIndex(current)->GetURL().spec();
+  tab.url = entry->GetURL().spec();
   if (!contents_->GetTitle().empty()) tab.title = base::UTF16ToUTF8(contents_->GetTitle());
   tab.back.clear();
   tab.forward.clear();
-  for (int i = std::max(0, current - 256); i < current; ++i) tab.back.push_back(controller.GetEntryAtIndex(i)->GetURL().spec());
-  for (int i = std::min(controller.GetEntryCount() - 1, current + 256); i > current; --i)
-    tab.forward.push_back(controller.GetEntryAtIndex(i)->GetURL().spec());
+  auto append = [&](std::vector<std::string>& history, int i) {
+    auto* candidate = controller.GetEntryAtIndex(i);
+    if (candidate && !candidate->IsInitialEntry() && RestorableNavigation(candidate->GetURL()))
+      history.push_back(candidate->GetURL().spec());
+  };
+  for (int i = std::max(0, current - 256); i < current; ++i) append(tab.back, i);
+  for (int i = std::min(controller.GetEntryCount() - 1, current + 256); i > current; --i) append(tab.forward, i);
 }
 void Window::Persist(const char* reason) {
   if (!restoration_valid_) return;
@@ -827,12 +882,24 @@ void Window::TitleWasSet(content::NavigationEntry*) {
 void Window::LoadProgressChanged(double progress) {
   if(closing_ || exiting_ || !std::isfinite(progress)) return;
   progress_->SetValue(std::clamp(progress,0.0,1.0));
-  progress_->SetVisible(contents_->IsLoading() && progress < 1);
+  progress_->SetVisible(toolbar_->GetVisible() && contents_->IsLoading() && progress < 1);
+}
+void Window::DidChangeVisibleSecurityState() { UpdateCapsuleAddress(); }
+void Window::UpdateCapsuleAddress() {
+  if (!contents_ || !address_) return;
+  const GURL& url = contents_->GetLastCommittedURL();
+  auto* entry = contents_->GetController().GetLastCommittedEntry();
+  const bool bad_cert = entry && net::IsCertStatusError(entry->GetSSL().cert_status);
+  const bool warning = bad_cert || url.SchemeIs("http");
+  std::u16string label = url.has_host() ? base::UTF8ToUTF16(url.host()) : Text("address");
+  if (url.has_port()) label += u":" + base::UTF8ToUTF16(url.port());
+  if (warning) label = Text(bad_cert ? "address_cert_warning" : "address_http_warning") + u": " + label;
+  address_->SetTooltipText(label);address_->SetSecurityWarning(warning);
 }
 void Window::DidStartLoading() {
   if(closing_ || exiting_) return;
   progress_->SetValue(0);
-  progress_->SetVisible(true);
+  progress_->SetVisible(toolbar_->GetVisible());
   UpdateToolbar();
   NotifyExtensionTabsChanged();
 }
@@ -878,8 +945,10 @@ void Window::PrimaryMainFrameRenderProcessGone(base::TerminationStatus status) {
 }
 void Window::UpdateToolbar() {
   if(closing_) return;
+  UpdateCapsuleAddress();PublishGesturePolicy();
   bool blocked = panel_ != Panel::kNone || panel_closing_ || pending_restart_ || tab_departure_.busy() ||
-      (dialogs_&&dialogs_->GetVisible()) || (capture_prompt_&&capture_prompt_->GetVisible());
+      (dialogs_&&dialogs_->GetVisible()) || (capture_prompt_&&capture_prompt_->GetVisible()) ||
+      (audio_notice_&&audio_notice_->GetVisible());
   if(keyboard_)keyboard_->SetWebInputBlocked(blocked||recovery_needed_||contents_->IsCrashed());
   const bool local_keyboard = keyboard_ && keyboard_->IsLocalOpen();
   web_view_->SetCanProcessEventsWithinSubtree(!blocked && !local_keyboard);
@@ -887,7 +956,7 @@ void Window::UpdateToolbar() {
     view->GetNativeView()->SetEventTargetingPolicy(blocked||local_keyboard||recovery_needed_||contents_->IsCrashed() ?
         aura::EventTargetingPolicy::kNone : aura::EventTargetingPolicy::kTargetAndDescendants);
   bool interactive=!pending_restart_ && !exiting_ && !tab_departure_.busy() &&
-      !(capture_prompt_&&capture_prompt_->GetVisible());
+      !(capture_prompt_&&capture_prompt_->GetVisible()) && !(audio_notice_&&audio_notice_->GetVisible());
   back_->SetEnabled(interactive && contents_->GetController().CanGoBack());
   forward_->SetEnabled(interactive && contents_->GetController().CanGoForward());
   capsule_forward_ = contents_->GetController().CanGoForward();

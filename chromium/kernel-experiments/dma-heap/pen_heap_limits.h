@@ -4,6 +4,9 @@
 
 #define PEN_HEAP_BUFFER_LIMIT (64UL * 1024 * 1024)
 #define PEN_HEAP_TOTAL_LIMIT (128UL * 1024 * 1024)
+#define PEN_HEAP_RECOVERY_RETRIES 3
+#define PEN_HEAP_RECOVERY_WAIT_MS 4
+#define PEN_HEAP_RECOVERY_BUDGET_MS 64
 
 static inline unsigned long pen_heap_aligned_size(unsigned long long bytes,
 						 unsigned long page_size)

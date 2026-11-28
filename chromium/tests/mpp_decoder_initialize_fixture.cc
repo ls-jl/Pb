@@ -28,6 +28,11 @@ PenMppDecoder* Create(const PenMppConfig* config,uint32_t codec) {
   return new PenMppDecoder{codec};
 }
 PenMppDecoder* CreateH264(const PenMppConfig* c){return Create(c,PEN_MPP_CODEC_H264);}
+namespace pen::platform {
+struct MppDecodeCapabilities { bool h264 = false, hevc = false; };
+template <class Library>
+PRODUCTION_PROBE
+}
 PenMppResult SetCache(PenMppDecoder* d,int value){assert(d&&value==1);++state.cache_calls;return state.cache_ok?PEN_MPP_OK:PEN_MPP_ERROR;}
 PenMppResult SetDelay(PenMppDecoder* d,int){assert(d);++state.delay_calls;return state.delay_ok?PEN_MPP_OK:PEN_MPP_ERROR;}
 struct NullLog { template<class T> NullLog& operator<<(const T&){return *this;} };
@@ -45,6 +50,7 @@ struct TimeTicks { static int Now(){return 42;} };
 }
 namespace gfx { struct Size {int w=0,h=0;Size()=default;Size(int a,int b):w(a),h(b){}}; }
 namespace media {
+int MppDecoderPath() { return 0; }
 enum Profile {H264PROFILE_BASELINE,H264PROFILE_MAIN,H264PROFILE_HIGH,H264PROFILE_HIGH10PROFILE,HEVCPROFILE_MAIN,HEVCPROFILE_MAIN10};
 enum class VideoCodec {kH264,kHEVC,kVP9};
 struct VideoDecoderConfig {
@@ -79,7 +85,7 @@ class PenMppVideoDecoder {
     decltype(&pen_mpp_destroy) destroy=pen_mpp_destroy;
     decltype(&pen_mpp_set_output_cacheable) set_output_cacheable=state.cache_api?SetCache:nullptr;
     decltype(&pen_mpp_set_low_delay) set_low_delay=SetDelay;
-    bool Open(){++state.opens;opened=state.open;return opened;}
+    bool Open(int){++state.opens;opened=state.open;return opened;}
     ~Library(){if(opened)++state.closes;}
   };
   struct Runner {bool RunsTasksInCurrentSequence(){return true;}} runner;

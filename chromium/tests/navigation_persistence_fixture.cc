@@ -55,7 +55,9 @@ struct Url {
 namespace content {
 struct NavigationEntry {
   Url url;
+  bool initial = false;
   const Url& GetURL() const { return url; }
+  bool IsInitialEntry() const { return initial; }
 };
 struct NavigationHandle {
   Url url;
@@ -108,6 +110,9 @@ struct Tasks {
   void Drain() { RunJobs(); RunReplies(); }
 };
 namespace pen {
+bool RestorableNavigation(const Url& url) {
+  return url.SchemeIsHTTPOrHTTPS() || url.value == "about:blank";
+}
 struct StoredTab {
   int64_t id;
   std::string url, title;
@@ -172,6 +177,7 @@ struct Window {
   base::WeakFactory<Window> weak_factory_{this};
   unsigned toolbar = 0, permissions = 0, extensions = 0, document_work = 0, rebuilt = 0, refreshed_rows = 0;
   void CancelToolbarVisibility() { ++document_work; }
+  void ResetToolbarScrollDocument() { CancelToolbarVisibility(); }
   void InstallRecoveryView() { ++document_work; }
   void ApplyPageZoom() { ++document_work; }
   void PublishGesturePolicy() { ++document_work; }
@@ -211,6 +217,20 @@ ACTUAL_TITLE
 }
 int main() {
   using pen::Window;
+  {
+    Window w;
+    auto& controller = w.contents.controller;
+    controller.entries = {{{""}, true}};
+    w.Persist("empty_initial_document");
+    w.io_->Drain();
+    assert(w.store_->saved.tabs.front().url == "https://site.test/root");
+    assert(w.store_->saved.tabs.size() == 2);
+    controller.entries = {{{""}, true}, {{"javascript:bad"}}, {{"https://site.test/player"}}};
+    controller.current = 2;
+    w.CaptureTab();
+    assert(w.state_.tabs.front().url == "https://site.test/player");
+    assert(w.state_.tabs.front().back.empty());
+  }
   {
     Window w; w.tabs_open_ = true;
     w.contents.title = u"First title"; w.TitleWasSet(nullptr);

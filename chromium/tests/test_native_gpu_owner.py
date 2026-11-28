@@ -107,6 +107,7 @@ class NativeGpuOwnerTests(unittest.TestCase):
                     self.assertIsNone(process.poll());time.sleep(.02)
                 self.assertEqual((work/'gpu-profile').read_text(),'cpu-unavailable')
                 self.assertEqual((work/'gpu-owner-ready').read_text(),session+'\n1\n'+str(process.pid)+'\ncpu-unavailable')
+                self.assertEqual((work/'gpu-owner-route').read_text(),session+'\n1\n'+str(process.pid)+'\nowned')
                 state = (work/'gpu-owner-state').read_bytes()
                 second = subprocess.run([str(self.root/'owner'),str(runtime),str(work),session,'2'],
                     input='stop\n',text=True,capture_output=True,timeout=5,env=self.environment())

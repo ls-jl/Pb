@@ -1,0 +1,657 @@
+diff --git a/media/audio/alsa/alsa_output.cc b/media/audio/alsa/alsa_output.cc
+index b73ac4e..b8e8c53 100644
+--- a/media/audio/alsa/alsa_output.cc
++++ b/media/audio/alsa/alsa_output.cc
+@@ -199,6 +199,15 @@ bool AlsaPcmOutputStream::Open() {
+   // transition out from under us.
+   TransitionTo(kIsOpened);
+ 
++  if (pen_failure_) {
++    buffer_ = std::make_unique<SeekableBuffer>(0, packet_size_);
++    if (!OpenPenDevice())
++      pen_failure_.Run();
++    // A pending or unavailable route must not replace the logical stream
++    // with a fake stream that cannot reopen when the route changes.
++    return true;
++  }
++
+   // Try to open the device.
+   if (requested_device_name_ == kAutoSelectDevice) {
+     playback_handle_ = AutoSelectDevice(latency_.InMicroseconds());
+@@ -246,6 +255,9 @@ void AlsaPcmOutputStream::Close() {
+   if (state() != kIsClosed)
+     TransitionTo(kIsClosed);
+ 
++  if (pen_failure_)
++    DropPenDevice();
++
+   // Shutdown the audio device.
+   if (playback_handle_) {
+     int res =
+@@ -269,6 +281,61 @@ void AlsaPcmOutputStream::Close() {
+   manager_->ReleaseOutputStream(this);
+ }
+ 
++void AlsaPcmOutputStream::SetPenFailureHandler(base::RepeatingClosure handler) {
++  pen_failure_ = std::move(handler);
++}
++
++bool AlsaPcmOutputStream::SetPenDevice(const std::string& device, bool muted) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  pen_muted_ = true;
++  if (!DropPenDevice())
++    return false;
++  pen_device_ = device;
++  pen_muted_ = muted;
++  return !buffer_ || OpenPenDevice();
++}
++
++bool AlsaPcmOutputStream::OpenPenDevice() {
++  if (pen_device_.empty())
++    return true;
++  playback_handle_ = alsa_util::OpenPenPlaybackDevice(
++      wrapper_, pen_device_.c_str(), channels_, sample_rate_, pcm_format_,
++      latency_.InMicroseconds());
++  if (!playback_handle_)
++    return false;
++  snd_pcm_uframes_t buffer_size;
++  snd_pcm_uframes_t period_size;
++  alsa_buffer_frames_ =
++      wrapper_->PcmGetParams(playback_handle_, &buffer_size, &period_size) < 0
++          ? frames_per_packet_ * 2
++          : buffer_size;
++  return true;
++}
++
++bool AlsaPcmOutputStream::DropPenDevice() {
++  if (buffer_)
++    buffer_->Clear();
++  if (!playback_handle_)
++    return true;
++  wrapper_->PcmDrop(playback_handle_);
++  return wrapper_->PcmClose(playback_handle_.ExtractAsDangling()) >= 0;
++}
++
++void AlsaPcmOutputStream::DiscardPenPacket() {
++  if (buffer_)
++    buffer_->Clear();
++  if (source_callback_)
++    RunDataCallback(base::TimeDelta(), tick_clock_->NowTicks(), audio_bus_.get());
++  SchedulePenTick();
++}
++
++void AlsaPcmOutputStream::SchedulePenTick() {
++  task_runner_->PostDelayedTask(
++      FROM_HERE, base::BindOnce(&AlsaPcmOutputStream::WriteTask,
++                               weak_factory_.GetWeakPtr()),
++      AudioTimestampHelper::FramesToTime(frames_per_packet_, sample_rate_));
++}
++
+ void AlsaPcmOutputStream::Start(AudioSourceCallback* callback) {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+ 
+@@ -289,6 +356,11 @@ void AlsaPcmOutputStream::Start(AudioSourceCallback* callback) {
+   // Register now so those failures cannot leave the client silently waiting.
+   set_source_callback(callback);
+ 
++  if (pen_failure_ && !playback_handle_) {
++    WriteTask();
++    return;
++  }
++
+   // Before starting, the buffer might have audio from previous user of this
+   // device.
+   buffer_->Clear();
+@@ -297,6 +369,11 @@ void AlsaPcmOutputStream::Start(AudioSourceCallback* callback) {
+   // in case we are restarting from a pause state and need to flush old data.
+   int error = wrapper_->PcmDrop(playback_handle_);
+   if (error < 0 && error != -EAGAIN) {
++    if (pen_failure_) {
++      pen_failure_.Run();
++      WriteTask();
++      return;
++    }
+     LOG(ERROR) << "Failure clearing playback device ("
+                << wrapper_->PcmName(playback_handle_) << "): "
+                << wrapper_->StrError(error);
+@@ -307,6 +384,11 @@ void AlsaPcmOutputStream::Start(AudioSourceCallback* callback) {
+ 
+   error = wrapper_->PcmPrepare(playback_handle_);
+   if (error < 0 && error != -EAGAIN) {
++    if (pen_failure_) {
++      pen_failure_.Run();
++      WriteTask();
++      return;
++    }
+     LOG(ERROR) << "Failure preparing stream ("
+                << wrapper_->PcmName(playback_handle_) << "): "
+                << wrapper_->StrError(error);
+@@ -462,6 +544,9 @@ void AlsaPcmOutputStream::WritePacket() {
+   if (state() != kIsPlaying)
+     return;
+ 
++  if (pen_failure_ && (pen_muted_ || !playback_handle_))
++    return;
++
+   CHECK_EQ(buffer_->forward_bytes() % bytes_per_output_frame_, 0u);
+ 
+   const base::span<const uint8_t> chunk = buffer_->GetCurrentChunk();
+@@ -470,7 +555,7 @@ void AlsaPcmOutputStream::WritePacket() {
+         static_cast<snd_pcm_sframes_t>(chunk.size() / bytes_per_output_frame_),
+         GetAvailableFrames());
+ 
+-    if (!frames)
++    if (frames <= 0)
+       return;
+ 
+     snd_pcm_sframes_t frames_written =
+@@ -485,6 +570,10 @@ void AlsaPcmOutputStream::WritePacket() {
+                                             kPcmRecoverIsSilent);
+       if (frames_written < 0) {
+         if (frames_written != -EAGAIN) {
++          if (pen_failure_) {
++            pen_failure_.Run();
++            return;
++          }
+           LOG(ERROR) << "Failed to write to pcm device: "
+                      << wrapper_->StrError(frames_written);
+           RunErrorCallback(frames_written);
+@@ -492,7 +581,8 @@ void AlsaPcmOutputStream::WritePacket() {
+         }
+       }
+     } else {
+-      DCHECK_EQ(frames_written, frames);
++      if (!pen_failure_)
++        DCHECK_EQ(frames_written, frames);
+ 
+       // Seek forward in the buffer after we've written some data to ALSA.
+       buffer_->Seek(frames_written * bytes_per_output_frame_);
+@@ -502,8 +592,10 @@ void AlsaPcmOutputStream::WritePacket() {
+     // This ensures that shorter sounds will still play.
+     if (playback_handle_ &&
+         (wrapper_->PcmState(playback_handle_) == SND_PCM_STATE_PREPARED) &&
+-        GetCurrentDelay() > 0) {
+-      wrapper_->PcmStart(playback_handle_);
++        GetCurrentDelay() > 0 && playback_handle_) {
++      const int result = wrapper_->PcmStart(playback_handle_);
++      if (pen_failure_ && result < 0 && result != -EAGAIN)
++        pen_failure_.Run();
+     }
+   }
+ }
+@@ -518,6 +610,11 @@ void AlsaPcmOutputStream::WriteTask() {
+   if (state() == kIsStopped)
+     return;
+ 
++  if (pen_failure_ && (pen_muted_ || !playback_handle_)) {
++    DiscardPenPacket();
++    return;
++  }
++
+   bool source_exhausted;
+   BufferPacket(&source_exhausted);
+   WritePacket();
+@@ -531,8 +628,17 @@ void AlsaPcmOutputStream::ScheduleNextWrite(bool source_exhausted) {
+   if (stop_stream_ || state() != kIsPlaying)
+     return;
+ 
++  if (pen_failure_ && !playback_handle_) {
++    SchedulePenTick();
++    return;
++  }
++
+   const uint32_t kTargetFramesAvailable = alsa_buffer_frames_ / 2;
+   uint32_t available_frames = GetAvailableFrames();
++  if (pen_failure_ && !playback_handle_) {
++    SchedulePenTick();
++    return;
++  }
+ 
+   base::TimeDelta next_fill_time;
+   if (buffer_->forward_bytes() && available_frames) {
+@@ -681,7 +787,7 @@ snd_pcm_sframes_t AlsaPcmOutputStream::GetCurrentDelay() {
+ snd_pcm_sframes_t AlsaPcmOutputStream::GetAvailableFrames() {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+ 
+-  if (stop_stream_)
++  if (stop_stream_ || (pen_failure_ && !playback_handle_))
+     return 0;
+ 
+   // Find the number of frames queued in the sound device.
+@@ -693,6 +799,11 @@ snd_pcm_sframes_t AlsaPcmOutputStream::GetAvailableFrames() {
+                                             kPcmRecoverIsSilent);
+   }
+   if (available_frames < 0) {
++    if (pen_failure_) {
++      if (available_frames != -EAGAIN)
++        pen_failure_.Run();
++      return 0;
++    }
+     LOG(ERROR) << "Failed querying available frames. Assuming 0: "
+                << wrapper_->StrError(available_frames);
+     return 0;
+diff --git a/media/audio/alsa/alsa_output.h b/media/audio/alsa/alsa_output.h
+index 0c26fbd..27730da 100644
+--- a/media/audio/alsa/alsa_output.h
++++ b/media/audio/alsa/alsa_output.h
+@@ -84,6 +84,8 @@ class MEDIA_EXPORT AlsaPcmOutputStream : public AudioOutputStream {
+ 
+   // Implementation of AudioOutputStream.
+   bool Open() override;
++  bool SetPenDevice(const std::string& device, bool muted);
++  void SetPenFailureHandler(base::RepeatingClosure handler);
+   void Close() override;
+   void Start(AudioSourceCallback* callback) override;
+   void Stop() override;
+@@ -136,6 +138,10 @@ class MEDIA_EXPORT AlsaPcmOutputStream : public AudioOutputStream {
+   void WritePacket();
+   void WriteTask();
+   void ScheduleNextWrite(bool source_exhausted);
++  bool OpenPenDevice();
++  bool DropPenDevice();
++  void DiscardPenPacket();
++  void SchedulePenTick();
+ 
+   // Utility functions for talking with the ALSA API.
+   std::string FindDeviceForChannels(uint32_t channels);
+@@ -181,6 +187,9 @@ class MEDIA_EXPORT AlsaPcmOutputStream : public AudioOutputStream {
+ 
+   // Device configuration data. Populated after OpenTask() completes.
+   std::string device_name_;
++  std::string pen_device_;
++  base::RepeatingClosure pen_failure_;
++  bool pen_muted_ = true;
+   uint32_t packet_size_;
+   base::TimeDelta latency_;
+   uint32_t bytes_per_output_frame_;
+diff --git a/media/audio/alsa/alsa_util.cc b/media/audio/alsa/alsa_util.cc
+index 5b7f247..d646290 100644
+--- a/media/audio/alsa/alsa_util.cc
++++ b/media/audio/alsa/alsa_util.cc
+@@ -287,6 +287,20 @@ snd_pcm_t* OpenCaptureDevice(media::AlsaWrapper* wrapper,
+                     sample_rate, pcm_format, buffer_us, period_us);
+ }
+ 
++snd_pcm_t* OpenPenPlaybackDevice(media::AlsaWrapper* wrapper, const char* device,
++                                int channels, int rate, snd_pcm_format_t format,
++                                int buffer_us) {
++  snd_pcm_t* pcm = nullptr;
++  if (wrapper->PcmOpen(&pcm, device, SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK) < 0)
++    return nullptr;
++  if (wrapper->PcmSetParams(pcm, format, SND_PCM_ACCESS_RW_INTERLEAVED, channels,
++                            rate, 1, buffer_us) < 0) {
++    wrapper->PcmClose(pcm);
++    return nullptr;
++  }
++  return pcm;
++}
++
+ snd_pcm_t* OpenPlaybackDevice(media::AlsaWrapper* wrapper,
+                               const char* device_name,
+                               int channels,
+diff --git a/media/audio/alsa/alsa_util.h b/media/audio/alsa/alsa_util.h
+index a3855a4..f48abcd 100644
+--- a/media/audio/alsa/alsa_util.h
++++ b/media/audio/alsa/alsa_util.h
+@@ -28,6 +28,11 @@ MEDIA_EXPORT snd_pcm_t* OpenCaptureDevice(media::AlsaWrapper* wrapper,
+                                           int buffer_us,
+                                           int period_us);
+ 
++// Device can embed a Bluetooth address; do not include its name in errors.
++snd_pcm_t* OpenPenPlaybackDevice(media::AlsaWrapper* wrapper, const char* device,
++                                int channels, int rate, snd_pcm_format_t format,
++                                int buffer_us);
++
+ snd_pcm_t* OpenPlaybackDevice(media::AlsaWrapper* wrapper,
+                               const char* device_name,
+                               int channels,
+diff --git a/media/audio/alsa/audio_manager_alsa.cc b/media/audio/alsa/audio_manager_alsa.cc
+index 979b692..35727aa 100644
+--- a/media/audio/alsa/audio_manager_alsa.cc
++++ b/media/audio/alsa/audio_manager_alsa.cc
+@@ -10,6 +10,7 @@
+ #include <array>
+ 
+ #include "base/command_line.h"
++#include "base/functional/bind.h"
+ #include "base/logging.h"
+ #include "base/memory/free_deleter.h"
+ #include "base/metrics/histogram.h"
+@@ -17,6 +18,7 @@
+ #include "media/audio/alsa/alsa_input.h"
+ #include "media/audio/alsa/alsa_output.h"
+ #include "media/audio/alsa/alsa_wrapper.h"
++#include "media/audio/alsa/alsa_util.h"
+ #include "media/audio/audio_device_description.h"
+ #include "media/audio/audio_output_dispatcher.h"
+ #if defined(USE_PULSEAUDIO)
+@@ -35,6 +37,29 @@ static const int kMaxOutputStreams = 50;
+ // Default sample rate for input and output streams.
+ static const int kDefaultSampleRate = 48000;
+ 
++namespace {
++bool UsesPenOutputControl() {
++  const auto& command = *base::CommandLine::ForCurrentProcess();
++  return command.HasSwitch("pen-runtime") &&
++         command.GetSwitchValueASCII("utility-sub-type") ==
++             "audio.mojom.AudioService" &&
++         command.GetSwitchValueASCII("pen-audio-library") == "firmware" &&
++         command.GetSwitchValueASCII("alsa-output-device") == "default";
++}
++
++bool ValidPenBluetoothAddress(const std::string& address) {
++  if (address.size() != 17)
++    return false;
++  for (size_t i = 0; i < address.size(); ++i) {
++    const char c = address[i];
++    if (i % 3 == 2 ? c != ':' :
++        !((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F')))
++      return false;
++  }
++  return true;
++}
++}  // namespace
++
+ // Since "default", "pulse" and "dmix" devices are virtual devices mapped to
+ // real devices, we remove them from the list to avoiding duplicate counting.
+ // In addition, note that we support no more than 2 channels for recording,
+@@ -364,7 +389,78 @@ AudioOutputStream* AudioManagerAlsa::MakeOutputStream(
+     device_name = base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
+         switches::kAlsaOutputDevice);
+   }
+-  return new AlsaPcmOutputStream(device_name, params, wrapper_.get(), this);
++  auto* output = new AlsaPcmOutputStream(device_name, params, wrapper_.get(), this);
++  if (UsesPenOutputControl()) {
++    pen_streams_.insert(output);
++    output->SetPenFailureHandler(base::BindRepeating(
++        &AudioManagerAlsa::PenOutputFailed, base::Unretained(this)));
++    output->SetPenDevice(pen_pcm_, pen_muted_);
++  }
++  return output;
++}
++
++void AudioManagerAlsa::ReleaseOutputStream(AudioOutputStream* stream) {
++  pen_streams_.erase(stream);
++  AudioManagerBase::ReleaseOutputStream(stream);
++}
++
++bool AudioManagerAlsa::ConfigurePenOutput(
++    uint64_t generation, const std::string& address, bool muted,
++    base::RepeatingCallback<void(uint64_t)> failed) {
++  DCHECK(GetTaskRunner()->BelongsToCurrentThread());
++  if (!UsesPenOutputControl())
++    return false;
++
++  // All PCM writes execute on this runner. Stop and discard every old device
++  // before any replacement can receive samples, including bypass streams.
++  bool dropped = true;
++  for (auto* stream : pen_streams_) {
++    if (!static_cast<AlsaPcmOutputStream*>(stream)->SetPenDevice({}, true))
++      dropped = false;
++  }
++  pen_pcm_.clear();
++  pen_muted_ = true;
++  pen_generation_ = generation;
++  pen_failed_ = std::move(failed);
++  if (!dropped || !generation ||
++      (!address.empty() && !ValidPenBluetoothAddress(address)))
++    return false;
++
++  const auto device = address.empty()
++      ? "default" : "bluealsa:DEV=" + address + ",PROFILE=a2dp";
++  if (pen_streams_.empty()) {
++    auto* pcm = alsa_util::OpenPenPlaybackDevice(
++        wrapper_.get(), device.c_str(), 2, kDefaultSampleRate, SND_PCM_FORMAT_S16,
++        60000);
++    if (!pcm)
++      return false;
++    wrapper_->PcmDrop(pcm);
++    if (wrapper_->PcmClose(pcm) < 0)
++      return false;
++  } else {
++    for (auto* stream : pen_streams_) {
++      if (!static_cast<AlsaPcmOutputStream*>(stream)->SetPenDevice(device, muted)) {
++        for (auto* entry : pen_streams_)
++          static_cast<AlsaPcmOutputStream*>(entry)->SetPenDevice({}, true);
++        return false;
++      }
++    }
++  }
++  pen_pcm_ = device;
++  pen_muted_ = muted;
++  return true;
++}
++
++void AudioManagerAlsa::PenOutputFailed() {
++  // Never let a backend failure select a speaker by itself.
++  if (pen_pcm_.empty())
++    return;
++  pen_pcm_.clear();
++  pen_muted_ = true;
++  for (auto* stream : pen_streams_)
++    static_cast<AlsaPcmOutputStream*>(stream)->SetPenDevice({}, true);
++  if (pen_failed_)
++    pen_failed_.Run(pen_generation_);
+ }
+ 
+ AudioInputStream* AudioManagerAlsa::MakeInputStream(
+diff --git a/media/audio/alsa/audio_manager_alsa.h b/media/audio/alsa/audio_manager_alsa.h
+index 1ad8ac7..0c4d569 100644
+--- a/media/audio/alsa/audio_manager_alsa.h
++++ b/media/audio/alsa/audio_manager_alsa.h
+@@ -6,6 +6,7 @@
+ #define MEDIA_AUDIO_ALSA_AUDIO_MANAGER_ALSA_H_
+ 
+ #include <memory>
++#include <set>
+ #include <string>
+ 
+ #include "base/compiler_specific.h"
+@@ -15,6 +16,7 @@
+ namespace media {
+ 
+ class AlsaWrapper;
++class AlsaPcmOutputStream;
+ 
+ class MEDIA_EXPORT AudioManagerAlsa : public AudioManagerBase {
+  public:
+@@ -34,6 +36,10 @@ class MEDIA_EXPORT AudioManagerAlsa : public AudioManagerBase {
+   AudioParameters GetInputStreamParameters(
+       const std::string& device_id) override;
+   const std::string_view GetName() override;
++  bool ConfigurePenOutput(
++      uint64_t generation, const std::string& address, bool muted,
++      base::RepeatingCallback<void(uint64_t)> failed) override;
++  void ReleaseOutputStream(AudioOutputStream* stream) override;
+ 
+   // Implementation of AudioManagerBase.
+   AudioOutputStream* MakeLinearOutputStream(
+@@ -93,7 +99,14 @@ class MEDIA_EXPORT AudioManagerAlsa : public AudioManagerBase {
+   AudioInputStream* MakeInputStream(const AudioParameters& params,
+                                     const std::string& device_id);
+ 
++  void PenOutputFailed();
++
+   std::unique_ptr<AlsaWrapper> wrapper_;
++  std::set<AudioOutputStream*> pen_streams_;
++  std::string pen_pcm_;
++  bool pen_muted_ = true;
++  uint64_t pen_generation_ = 0;
++  base::RepeatingCallback<void(uint64_t)> pen_failed_;
+ };
+ 
+ }  // namespace media
+diff --git a/media/audio/audio_manager.cc b/media/audio/audio_manager.cc
+index 7d51f26..27d0eac 100644
+--- a/media/audio/audio_manager.cc
++++ b/media/audio/audio_manager.cc
+@@ -138,6 +138,11 @@ AudioManager* AudioManager::Get() {
+   return g_last_created;
+ }
+ 
++bool AudioManager::ConfigurePenOutput(
++    uint64_t, const std::string&, bool, base::RepeatingCallback<void(uint64_t)>) {
++  return false;
++}
++
+ bool AudioManager::Shutdown() {
+   DCHECK_CALLED_ON_VALID_THREAD(thread_checker_);
+ 
+diff --git a/media/audio/audio_manager.h b/media/audio/audio_manager.h
+index 078c737..140b220 100644
+--- a/media/audio/audio_manager.h
++++ b/media/audio/audio_manager.h
+@@ -44,6 +44,11 @@ class MEDIA_EXPORT AudioManager {
+ 
+   virtual ~AudioManager();
+ 
++  // Pen Browser's private output control, called only on the audio runner.
++  virtual bool ConfigurePenOutput(
++      uint64_t, const std::string&, bool,
++      base::RepeatingCallback<void(uint64_t)>);
++
+   // Construct the audio manager; only one instance is allowed.
+   //
+   // The manager will forward CreateAudioLog() calls to the provided
+diff --git a/services/audio/public/mojom/audio_service.mojom b/services/audio/public/mojom/audio_service.mojom
+index e72fd2e..0168216 100644
+--- a/services/audio/public/mojom/audio_service.mojom
++++ b/services/audio/public/mojom/audio_service.mojom
+@@ -14,12 +14,25 @@ import "services/audio/public/mojom/ml_model_manager.mojom";
+ import "services/audio/public/mojom/system_info.mojom";
+ import "services/audio/public/mojom/testing_api.mojom";
+ 
++interface PenOutputClient {
++  Failed(uint64 generation);
++};
++
++interface PenOutputControl {
++  // Empty address requests the qualified firmware speaker, not an ALSA name.
++  Select(uint64 generation, string address, bool muted) => (bool ready);
++};
++
+ // The main interface to the Audio service. This is a privileged interface and
+ // must only be bound by trusted processes, e.g. a browser process. Note that
+ // the sandbox can be disabled (to kNoSandbox) by policy.
+ [ServiceSandbox=sandbox.mojom.Sandbox.kAudio,
+  RequireContext=sandbox.mojom.Context.kBrowswer]
+ interface AudioService {
++  [AllowedContext=sandbox.mojom.Context.kBrowser]
++  BindPenOutput(pending_receiver<PenOutputControl> receiver,
++                pending_remote<PenOutputClient> client);
++
+   // Binds a SystemInfo interface receiver.
+   [AllowedContext=sandbox.mojom.Context.kBrowser]
+   BindSystemInfo(pending_receiver<SystemInfo> receiver);
+diff --git a/services/audio/service.cc b/services/audio/service.cc
+index 98f88fe..686443c 100644
+--- a/services/audio/service.cc
++++ b/services/audio/service.cc
+@@ -124,6 +124,55 @@ void Service::BindSystemInfo(
+   system_info_->Bind(std::move(receiver));
+ }
+ 
++void Service::BindPenOutput(
++    mojo::PendingReceiver<mojom::PenOutputControl> receiver,
++    mojo::PendingRemote<mojom::PenOutputClient> client) {
++  DCHECK_CALLED_ON_VALID_THREAD(thread_checker_);
++  if (pen_output_.is_bound())
++    return;
++  pen_generation_ = 0;
++  pen_output_.Bind(std::move(receiver));
++  pen_output_client_.Bind(std::move(client));
++  pen_output_.set_disconnect_handler(base::BindOnce(
++      &Service::PenOutputDisconnected, weak_factory_.GetWeakPtr()));
++}
++
++void Service::Select(uint64_t generation, const std::string& address,
++                     bool muted, SelectCallback callback) {
++  DCHECK_CALLED_ON_VALID_THREAD(thread_checker_);
++  if (generation <= pen_generation_) {
++    std::move(callback).Run(false);
++    return;
++  }
++  pen_generation_ = generation;
++  ApplyPenOutput(generation, address, muted, std::move(callback));
++}
++
++void Service::ApplyPenOutput(uint64_t generation, const std::string& address,
++                             bool muted, SelectCallback callback) {
++  auto* manager = audio_manager_accessor_->GetAudioManager();
++  // Shutdown enqueues AudioManager cleanup on this same runner before deleting
++  // the manager. The error callback back to Service holds only a weak pointer.
++  manager->GetTaskRunner()->PostTaskAndReplyWithResult(
++      FROM_HERE,
++      base::BindOnce(&media::AudioManager::ConfigurePenOutput,
++                     base::Unretained(manager), generation, address, muted,
++                     base::BindPostTaskToCurrentDefault(base::BindRepeating(
++                         &Service::PenOutputFailed, weak_factory_.GetWeakPtr()))),
++      std::move(callback));
++}
++
++void Service::PenOutputDisconnected() {
++  pen_output_.reset();
++  pen_output_client_.reset();
++  ApplyPenOutput(0, {}, true, base::BindOnce([](bool) {}));
++}
++
++void Service::PenOutputFailed(uint64_t generation) {
++  if (pen_output_client_ && generation == pen_generation_)
++    pen_output_client_->Failed(generation);
++}
++
+ void Service::BindDebugRecording(
+     mojo::PendingReceiver<mojom::DebugRecording> receiver) {
+   DCHECK_CALLED_ON_VALID_THREAD(thread_checker_);
+diff --git a/services/audio/service.h b/services/audio/service.h
+index 535b99f..590af49 100644
+--- a/services/audio/service.h
++++ b/services/audio/service.h
+@@ -9,10 +9,12 @@
+ #include <optional>
+ 
+ #include "base/threading/thread_checker.h"
++#include "base/memory/weak_ptr.h"
+ #include "build/build_config.h"
+ #include "media/mojo/mojom/audio_stream_factory.mojom.h"
+ #include "mojo/public/cpp/bindings/pending_receiver.h"
+ #include "mojo/public/cpp/bindings/receiver.h"
++#include "mojo/public/cpp/bindings/remote.h"
+ #include "services/audio/public/mojom/audio_service.mojom.h"
+ #include "services/audio/public/mojom/debug_recording.mojom.h"
+ #include "services/audio/public/mojom/device_notifications.mojom.h"
+@@ -45,7 +47,7 @@ class DeviceNotifier;
+ class LogFactoryManager;
+ class SystemInfo;
+ 
+-class Service final : public mojom::AudioService {
++class Service final : public mojom::AudioService, public mojom::PenOutputControl {
+  public:
+   // Abstracts AudioManager ownership. Lives and must be accessed on a thread
+   // its created on, and that thread must be AudioManager main thread.
+@@ -92,6 +94,14 @@ class Service final : public mojom::AudioService {
+   static void SetTestingApiBinderForTesting(TestingApiBinder binder);
+ 
+  private:
++  void BindPenOutput(mojo::PendingReceiver<mojom::PenOutputControl> receiver,
++                     mojo::PendingRemote<mojom::PenOutputClient> client) override;
++  void Select(uint64_t generation, const std::string& address, bool muted,
++              SelectCallback callback) override;
++  void PenOutputDisconnected();
++  void PenOutputFailed(uint64_t generation);
++  void ApplyPenOutput(uint64_t generation, const std::string& address,
++                      bool muted, SelectCallback callback);
+   // mojom::AudioService implementation:
+   void BindSystemInfo(
+       mojo::PendingReceiver<mojom::SystemInfo> receiver) override;
+@@ -144,6 +154,10 @@ class Service final : public mojom::AudioService {
+   std::optional<StreamFactory> stream_factory_;
+   std::unique_ptr<DeviceNotifier> device_notifier_;
+   std::unique_ptr<LogFactoryManager> log_factory_manager_;
++  mojo::Receiver<mojom::PenOutputControl> pen_output_{this};
++  mojo::Remote<mojom::PenOutputClient> pen_output_client_;
++  uint64_t pen_generation_ = 0;
++  base::WeakPtrFactory<Service> weak_factory_{this};
+ };
+ 
+ }  // namespace audio

@@ -279,6 +279,13 @@ def verify_launch_archive(archive, receipt):
                 data_tag=props.get('browser_diagnostic_data_tag',''),timing=props.get('browser_webgl_sync_timing',False),
                 experiment=props.get('browser_webgl_sync_experiment',''))
             verify_code_cache_marker(package,runtime)
+            from gpu_upload_reclaim_policy import verify_launch as verify_upload_launch,verify_archive_marker as verify_upload_marker
+            verify_upload_launch(runtime,diagnostics=props.get('browser_diagnostics'),capture=props.get('browser_diagnostic_capture'),
+                touch=props.get('browser_input_enabled'),timeout=props.get('browser_diagnostic_timeout_seconds'),
+                data_tag=props.get('browser_diagnostic_data_tag',''),gpu_mode=props.get('browser_gpu_mode'),
+                startup_override=props.get('browser_gpu_startup_override'),timing=props.get('browser_webgl_sync_timing',False),
+                experiment=props.get('browser_webgl_sync_experiment',''))
+            verify_upload_marker(package,runtime)
             from mali_experiment import verify_launch as verify_mali_launch
             verify_mali_launch(runtime,enabled=receipt.get('mali_experiment',False),
                 diagnostics=props.get('browser_diagnostics'),capture=props.get('browser_diagnostic_capture'),

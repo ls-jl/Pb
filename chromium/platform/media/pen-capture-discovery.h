@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
 #ifndef PEN_CAPTURE_DISCOVERY_H_
 #define PEN_CAPTURE_DISCOVERY_H_
-#include "../embedder/pen_capture_audio_config.h"
-#include "../shared/pen-capture-route.h"
+#include "../../embedder/pen_capture_audio_config.h"
+#include "../../shared/pen-capture-route.h"
 #include <algorithm>
 #include <cstdint>
 #include <linux/media.h>

@@ -1,4 +1,12 @@
 {
+  "chromium/platform/media/pen-mpp-decoder-library.h": "pen_browser/platform/media/pen-mpp-decoder-library.h",
+  "chromium/platform/media/pen-mpp-encoder-library.h": "pen_browser/platform/media/pen-mpp-encoder-library.h",
+  "chromium/platform/audio/pen_audio_route_state.cc": "pen_browser/platform/audio/pen_audio_route_state.cc",
+  "chromium/platform/audio/pen_audio_route_state.h": "pen_browser/platform/audio/pen_audio_route_state.h",
+  "chromium/platform/audio/pen_bluetooth_devices.cc": "pen_browser/platform/audio/pen_bluetooth_devices.cc",
+  "chromium/platform/audio/pen_bluetooth_devices.h": "pen_browser/platform/audio/pen_bluetooth_devices.h",
+  "chromium/platform/audio/pen_audio_policy.h": "pen_browser/pen_audio_policy.h",
+  "chromium/platform/audio/pen_audio_backend_policy.h": "pen_browser/pen_audio_backend_policy.h",
   "chromium/shared/pen-launch-budget.h": "pen_browser/pen-launch-budget.h",
   "chromium/shared/DMABufCPUAccess.h": "pen_browser/DMABufCPUAccess.h",
   "chromium/shared/pen-host-scene-wire.h": "pen_browser/pen-host-scene-wire.h",
@@ -7,5 +15,6 @@
   "chromium/shared/pen-renderer-state.h": "pen_browser/pen-renderer-state.h",
   "chromium/shared/pen-process-stamp.h": "pen_browser/pen-process-stamp.h",
   "chromium/shared/pen-webgl-sync-policy.h": "pen_browser/pen-webgl-sync-policy.h",
-  "chromium/shared/pen-code-cache-policy.h": "pen_browser/pen-code-cache-policy.h"
+  "chromium/shared/pen-code-cache-policy.h": "pen_browser/pen-code-cache-policy.h",
+  "chromium/shared/pen-diagnostic-profile.h": "pen_browser/pen-diagnostic-profile.h"
 }

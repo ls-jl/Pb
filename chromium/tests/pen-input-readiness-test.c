@@ -110,6 +110,9 @@ void notify_touch_normalized(struct weston_touch_device *device,const struct tim
 }
 struct weston_surface *weston_surface_get_main_surface(struct weston_surface *surface){return surface;}
 void weston_seat_set_keyboard_focus(struct weston_seat *seat,struct weston_surface *surface){(void)seat;(void)surface;}
+struct weston_view *weston_compositor_pick_view(struct weston_compositor *comp,wl_fixed_t x,wl_fixed_t y,
+    wl_fixed_t *sx,wl_fixed_t *sy)
+{ (void)comp;(void)x;(void)y;(void)sx;(void)sy;return NULL; }
 void notify_key(struct weston_seat *seat,const struct timespec *time,uint32_t key,uint32_t state,enum weston_key_state_update update)
 {
     assert(seat==&active->input->seat && time && key==KEY_F9 && update==STATE_UPDATE_AUTOMATIC);

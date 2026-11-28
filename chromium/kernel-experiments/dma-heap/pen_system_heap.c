@@ -13,11 +13,13 @@
 #include <linux/device.h>
 #include <linux/file.h>
 #include <linux/highmem.h>
+#include <linux/ktime.h>
 #include <linux/miscdevice.h>
 #include <linux/mm.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/sched/signal.h>
+#include <linux/sched.h>
 #include <linux/scatterlist.h>
 #include <linux/slab.h>
 #include <linux/uaccess.h>
@@ -49,6 +51,28 @@ struct pen_heap_attachment {
 };
 
 static atomic_long_t charged_bytes = ATOMIC_LONG_INIT(0);
+static DEFINE_MUTEX(recovery_lock);
+static atomic_long_t recovery_requests = ATOMIC_LONG_INIT(0);
+static atomic_long_t recovery_retries = ATOMIC_LONG_INIT(0);
+static atomic_long_t recovery_successes = ATOMIC_LONG_INIT(0);
+static atomic_long_t recovery_failures = ATOMIC_LONG_INIT(0);
+static atomic_long_t recovery_cancelled = ATOMIC_LONG_INIT(0);
+static atomic_long_t recovery_deadlines = ATOMIC_LONG_INIT(0);
+static atomic_long_t recovery_busy = ATOMIC_LONG_INIT(0);
+
+static int recovery_show(char *text, const struct kernel_param *parameter)
+{
+	return scnprintf(text, PAGE_SIZE,
+		"requests=%ld retries=%ld recovered=%ld failed=%ld cancelled=%ld deadline=%ld busy=%ld\n",
+		atomic_long_read(&recovery_requests), atomic_long_read(&recovery_retries),
+		atomic_long_read(&recovery_successes), atomic_long_read(&recovery_failures),
+		atomic_long_read(&recovery_cancelled), atomic_long_read(&recovery_deadlines),
+		atomic_long_read(&recovery_busy));
+}
+
+static const struct kernel_param_ops recovery_ops = { .get = recovery_show };
+module_param_cb(recovery_stats, &recovery_ops, NULL, 0444);
+MODULE_PARM_DESC(recovery_stats, "Bounded page-recovery counters; snapshots may race with active requests");
 
 static int charged_show(char *text, const struct kernel_param *parameter)
 {
@@ -260,12 +284,18 @@ static void pen_vunmap(struct dma_buf *dmabuf, void *address)
 	mutex_unlock(&buffer->lock);
 }
 
-static void free_buffer(struct pen_heap_buffer *buffer)
+static void free_pages_owned(struct pen_heap_buffer *buffer)
 {
 	unsigned long i;
 
 	for (i = 0; i < buffer->count; ++i)
 		__free_page(buffer->pages[i]);
+	buffer->count = 0;
+}
+
+static void free_buffer(struct pen_heap_buffer *buffer)
+{
+	free_pages_owned(buffer);
 	kvfree(buffer->pages);
 	atomic_long_sub(buffer->len, &charged_bytes);
 	kfree(buffer);
@@ -299,12 +329,111 @@ static const struct dma_buf_ops pen_ops = {
 	.release = pen_release,
 };
 
+static int allocate_pages(struct pen_heap_buffer *buffer)
+{
+	const unsigned long count = buffer->len >> PAGE_SHIFT;
+	u64 started = 0, deadline = 0, now;
+	unsigned int retries = 0;
+	unsigned long progress = 0, wait_ms;
+	const char *reason = "retry-limit";
+	bool recovering = false;
+	int ret = -ENOMEM;
+
+again:
+	while (buffer->count < count) {
+		if (fatal_signal_pending(current)) {
+			ret = -EINTR;
+			reason = "cancelled";
+			goto out;
+		}
+		if (recovering && ktime_get_ns() >= deadline) {
+			reason = "deadline";
+			goto out;
+		}
+		/* Retain the VM's limited direct reclaim: kswapd alone may consider
+		 * a zone balanced while its free CMA pages cannot serve this buffer.
+		 * NORETRY avoids OOM escalation. Only speculative stack dumps are
+		 * suppressed; recovered and final failed outcomes remain observable. */
+		buffer->pages[buffer->count] = alloc_page(GFP_HIGHUSER | __GFP_ZERO |
+			__GFP_NORETRY | __GFP_NOWARN);
+		if (!buffer->pages[buffer->count])
+			goto recover;
+		++buffer->count;
+		if (recovering && ktime_get_ns() >= deadline) {
+			reason = "deadline";
+			goto out;
+		}
+	}
+	if (fatal_signal_pending(current)) {
+		ret = -EINTR;
+		reason = "cancelled";
+		goto out;
+	}
+	ret = 0;
+	goto out;
+recover:
+	progress = buffer->count;
+	/* Return only this unexported transaction's pages. Never reclaim a live
+	 * DMA-BUF, scanout, attachment or somebody else's allocation. */
+	free_pages_owned(buffer);
+	if (!recovering) {
+		atomic_long_inc(&recovery_requests);
+		started = ktime_get_ns();
+		deadline = started + PEN_HEAP_RECOVERY_BUDGET_MS * NSEC_PER_MSEC;
+		if (!mutex_trylock(&recovery_lock)) {
+			atomic_long_inc(&recovery_busy);
+			reason = "recovery-busy";
+			goto out;
+		}
+		recovering = true;
+	}
+	now = ktime_get_ns();
+	if (now >= deadline) {
+		reason = "deadline";
+		goto out;
+	}
+	if (retries >= PEN_HEAP_RECOVERY_RETRIES)
+		goto out;
+	wait_ms = PEN_HEAP_RECOVERY_WAIT_MS << retries;
+	if (wait_ms * NSEC_PER_MSEC >= deadline - now) {
+		reason = "deadline";
+		goto out;
+	}
+	++retries;
+	atomic_long_inc(&recovery_retries);
+	/* One owner, bounded killable waits, and a monotonic deadline shared by
+	 * the whole buffer rather than renewed for each missing page. */
+	schedule_timeout_killable(msecs_to_jiffies(wait_ms));
+	goto again;
+out:
+	if (recovering)
+		mutex_unlock(&recovery_lock);
+	if (started) {
+		unsigned long elapsed_us = (ktime_get_ns() - started) / 1000;
+
+		if (!ret) {
+			atomic_long_inc(&recovery_successes);
+			pr_info_ratelimited("pen-system-heap page-recovery recovered bytes=%lu retries=%u elapsed_us=%lu\n",
+				buffer->len, retries, elapsed_us);
+		} else if (ret == -EINTR) {
+			atomic_long_inc(&recovery_cancelled);
+		} else {
+			atomic_long_inc(&recovery_failures);
+			if (!strcmp(reason, "deadline"))
+				atomic_long_inc(&recovery_deadlines);
+			pr_warn_ratelimited("pen-system-heap page-recovery failed bytes=%lu pages=%lu retries=%u elapsed_us=%lu reason=%s\n",
+				buffer->len, progress, retries, elapsed_us, reason);
+		}
+	}
+	return ret;
+}
+
 static struct dma_buf *allocate(unsigned long len, unsigned int flags)
 {
 	DEFINE_DMA_BUF_EXPORT_INFO(info);
 	struct pen_heap_buffer *buffer;
 	struct dma_buf *dmabuf;
-	unsigned long count = len >> PAGE_SHIFT, i;
+	unsigned long count = len >> PAGE_SHIFT;
 	int ret = -ENOMEM;
 
 	if (!charge(len))
@@ -320,16 +449,9 @@ static struct dma_buf *allocate(unsigned long len, unsigned int flags)
 	buffer->pages = kvmalloc_array(count, sizeof(*buffer->pages), GFP_KERNEL);
 	if (!buffer->pages)
 		goto fail;
-	for (i = 0; i < count; ++i) {
-		if (fatal_signal_pending(current)) {
-			ret = -EINTR;
-			goto fail;
-		}
-		buffer->pages[i] = alloc_page(GFP_HIGHUSER | __GFP_ZERO | __GFP_NORETRY);
-		if (!buffer->pages[i])
-			goto fail;
-		++buffer->count;
-	}
+	ret = allocate_pages(buffer);
+	if (ret)
+		goto fail;
 	info.exp_name = "pen-system-heap";
 	info.ops = &pen_ops;
 	info.size = len;

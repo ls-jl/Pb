@@ -303,7 +303,8 @@ bool ForbiddenRuntime(std::string path) {
   });
   auto slash = path.rfind('/');
   auto name = path.substr(slash == std::string::npos ? 0 : slash + 1);
-  return name == "generated-code-cache-policy" || name.find("content_shell") != std::string::npos || name.starts_with("libwpe") ||
+  return name == "generated-code-cache-policy" || name == "gpu-upload-reclaim-policy" ||
+         name.find("content_shell") != std::string::npos || name.starts_with("libwpe") ||
          name.starts_with("libwebkit") || path.starts_with("wpe/") ||
          path.find("/wpe/") != std::string::npos || path.find("wpe-runtime") != std::string::npos;
 }
@@ -448,6 +449,8 @@ ArchiveResult VerifyUpdateArchive(const base::FilePath& path, Version expected_v
   const auto& runtime = metadata.at(kRuntimeManifest);
   const auto* code_cache_trial = runtime.Find("generated_code_cache_trial");
   if (code_cache_trial && !code_cache_trial->is_none()) return fail(ArchiveError::kRuntime);
+  const auto* upload_reclaim_trial = runtime.Find("gpu_upload_reclaim_trial");
+  if (upload_reclaim_trial && !upload_reclaim_trial->is_none()) return fail(ArchiveError::kRuntime);
   if (!StringIs(runtime, "engine", "pen_browser") ||
       !StringIs(runtime, "launcher", "native_supervisor")) return fail(ArchiveError::kRuntime);
   const auto* rows = runtime.FindList("files");

@@ -5,14 +5,19 @@
 #include "../shared/pen-gpu-diagnostics.h"
 #include "pen_control.h"
 #include "pen_capture_audio_config.h"
-#include "pen-capture-discovery.h"
+#include "../platform/media/pen-capture-discovery.h"
+#include "../platform/media/pen-media-launch.h"
 #include "../shared/pen-capture-route.h"
 #include "../shared/pen-webgl-sync-policy.h"
 #include "../shared/pen-code-cache-policy.h"
+#include "../shared/pen-gpu-upload-reclaim-policy.h"
 #include "../shared/pen-run-evidence.h"
 #include "pen-shared-memory.h"
+#include "pen-memory-safety.h"
 #include "pen-system-heap-profile.h"
 #include "pen-elf-page.h"
+#include "pen-firmware-mali.h"
+#include "pen-platform-startup.h"
 #include "../../jsapi/src/jsapi_browser/BrowserSessionPolicy.h"
 #ifdef PEN_BROWSER_PM_DIAGNOSTIC
 #include "../tests/pm_browser_binding.h"
@@ -149,8 +154,9 @@ bool runtimeMarker(const std::string& root, const char* name, const std::string&
   enabled=ok && size==static_cast<ssize_t>(expected.size()) && std::string(bytes,static_cast<size_t>(size))==expected;
   return enabled;
 }
-bool runtimePreferences(const std::string& path, std::string& mode, bool& guest) {
+bool runtimePreferences(const std::string& path, std::string& mode, bool& guest, bool& prefer60) {
   guest=false;
+  prefer60=true;
   if (path.empty()) return true;
   struct stat st;
   if (lstat(path.c_str(), &st)) return errno == ENOENT;
@@ -168,7 +174,7 @@ bool runtimePreferences(const std::string& path, std::string& mode, bool& guest)
   }
   if (statement) { sqlite3_finalize(statement); statement = nullptr; }
   if (code == SQLITE_OK) code = sqlite3_prepare_v2(database,
-      "SELECT key,value FROM meta WHERE key IN ('gpu_acceleration','session_profile_mode')", -1, &statement, nullptr);
+      "SELECT key,value FROM meta WHERE key IN ('gpu_acceleration','session_profile_mode','prefer_60hz')", -1, &statement, nullptr);
   if (code == SQLITE_OK) {
     while((code=sqlite3_step(statement))==SQLITE_ROW) {
       if(sqlite3_column_type(statement,1)!=SQLITE_TEXT){code=SQLITE_MISMATCH;break;}
@@ -179,6 +185,9 @@ bool runtimePreferences(const std::string& path, std::string& mode, bool& guest)
       if(!std::strcmp(reinterpret_cast<const char*>(key),"gpu_acceleration")) {
         if(value!="0" && value!="1"){code=SQLITE_MISMATCH;break;}
         mode=value=="0"?"off":"auto";
+      } else if(!std::strcmp(reinterpret_cast<const char*>(key),"prefer_60hz")) {
+        // Unlike startup-critical Profile state, a bad preference must not stop launch.
+        prefer60=value!="0";
       } else {
         if(value!="guest" && value!="persistent"){code=SQLITE_MISMATCH;break;}
         guest=value=="guest";
@@ -586,6 +595,13 @@ bool clearIpcDirectory(const std::string& path, int fd) {
       if (entry.st_uid != geteuid() || (!S_ISREG(entry.st_mode) && !S_ISSOCK(entry.st_mode)) || unlinkat(fd, name, 0)) return false;
     } else if (errno != ENOENT) return false;
   }
+  for (const char* name : {"browser-ready", "prefer-60hz", "display-rate-millihz"}) {
+    struct stat receipt;
+    if (!fstatat(fd, name, &receipt, AT_SYMLINK_NOFOLLOW)) {
+      if (!S_ISREG(receipt.st_mode) || receipt.st_uid != geteuid() ||
+          (receipt.st_mode & 0777) != 0600 || unlinkat(fd, name, 0)) return false;
+    } else if (errno != ENOENT) return false;
+  }
   // libpulse can create an empty private runtime directory before the ALSA
   // backend is selected. Never recurse into it or follow a substituted link.
   struct stat pulse;
@@ -703,6 +719,10 @@ int main(int argc, char** argv) {
   bool directMpp=false;
   bool cpuTileRaster=false;
   bool generatedCodeCacheTrial=false;
+  bool gpuUploadReclaimTrial=false;
+  if(!runtimeMarker(root,"gpu-upload-reclaim-policy",pen::kGpuUploadReclaimMarker,gpuUploadReclaimTrial)) {
+    fail("invalid GPU upload reclamation capability");return 2;
+  }
   if(!runtimeMarker(root,"generated-code-cache-policy","profile-v1\n",generatedCodeCacheTrial)) {
     fail("invalid generated code-cache capability");return 2;
   }
@@ -815,6 +835,19 @@ int main(int argc, char** argv) {
   }
   startup.phase = "parent_death_guard";
   const auto memoryPolicy=env("CHROMIUM_PEN_MEMORY_POLICY","auto");
+  bool experimentalGpuProtocol=false;
+#if defined(PEN_WAYLAND_SYNC_FILE_EXPERIMENT) || defined(PEN_MONOTONIC_WAYLAND_CLOCK_TRIAL)
+  experimentalGpuProtocol=true;
+#endif
+  if(!pen::GpuUploadReclaimLaunchAllowed(gpuUploadReclaimTrial,env("CHROMIUM_PEN_DIAGNOSTICS")=="1",
+      !env("CHROMIUM_CAPTURE_SOCKET").empty(),env("CHROMIUM_INPUT_BRINGUP")=="1",timeout,gpuWorkdir,
+      generatedCodeCacheTrial || maliExperiment || cpuTileRaster || webglSyncTiming || browserPmDiagnostic ||
+      experimentalGpuProtocol || rgaOutput || visibilityCopy || visibilityReader || visibilityGpu ||
+      (!webglSyncExperiment.empty() && webglSyncExperiment!="baseline") ||
+      (memoryPolicy!="auto" && memoryPolicy!="baseline"),
+      !cpuOnly && env("CHROMIUM_GPU_MODE","auto")=="auto" && env("CHROMIUM_GPU_STARTUP_OVERRIDE").empty())) {
+    fail("GPU upload reclamation requires isolated bounded GPU baseline diagnostics");return 2;
+  }
   if(!pen::GeneratedCodeCacheLaunchAllowed(generatedCodeCacheTrial,env("CHROMIUM_PEN_DIAGNOSTICS")=="1",
       !env("CHROMIUM_CAPTURE_SOCKET").empty(),env("CHROMIUM_INPUT_BRINGUP")=="1",timeout,gpuWorkdir,
       maliExperiment || cpuTileRaster || webglSyncTiming || browserPmDiagnostic ||
@@ -957,17 +990,19 @@ int main(int argc, char** argv) {
   bool resume = false;
   bool restoreTabs = restoreLaunch;
   bool forceCpu = false;
+  std::string gpuUserland="packaged";
   bool retryStartup = false;
-  bool presented = false;
   bool everReady = false;
+  bool memoryStopped = false;
+  bool memoryReadWarning = false;
+  pen::MemoryEmergency memoryEmergency;
+  auto nextMemoryCheck = Clock::time_point::min();
   bool evidenceFailed = false;
   unsigned epoch = 0;
   std::string shutdown="not_requested";
   do {
     if (stopRequested()) { result = timedOut ? 124 : 143; shutdown = "orderly"; break; }
     result = 0;
-    presented = false;
-    bool gpuProbeTimedOut = false;
 #ifdef PEN_BROWSER_PM_DIAGNOSTIC
     BrowserPmChild pmChild(root,gpuWorkdir,session,epoch+1);
 #endif
@@ -996,24 +1031,31 @@ int main(int argc, char** argv) {
       common["CHROMIUM_CAPTURE_SOCKET"] = ipc + "/capture.sock";
       if (!pen::WriteSessionFile(var, "capture-endpoint", ipc + "/capture.sock")) result = 93;
     }
-    unlink((var + "/browser-ready").c_str());
+    if (unlink((var + "/browser-ready").c_str()) && errno != ENOENT) {
+      fail("Could not invalidate previous browser readiness"); result = 76;
+    }
     unlink((var + "/browser-renderer").c_str());
     unlink((var + "/toolbar-gesture.enabled").c_str());
     std::string gpuMode = readPrivate(var, "gpu-mode");
     if (gpuMode.empty()) gpuMode = env("CHROMIUM_GPU_MODE", "auto");
     std::string storedGpuMode;
-    bool storedGuest=false;
+    bool storedGuest=false, prefer60=true;
     const std::string databasePath = var + "/chromium/browser.sqlite3";
-    if (!result && !runtimePreferences(databasePath, storedGpuMode, storedGuest)) {
+    if (!result && !runtimePreferences(databasePath, storedGpuMode, storedGuest, prefer60)) {
       fail("Runtime preference read failed; refusing stale sidecar fallback"); result = 2;
     }
+    if(!result && !pen::WriteSessionFile(ipc,"prefer-60hz",prefer60?"1":"0"))
+      std::fprintf(stderr,"Pen refresh preference: startup sidecar unavailable\n");
     if (!storedGpuMode.empty()) {
       gpuMode = storedGpuMode == "auto" && env("CHROMIUM_GPU_MODE") == "required" ? "required" : storedGpuMode;
       if (!pen::WriteSessionFile(var, "gpu-mode", storedGpuMode)) result = 2;
     }
     if (epoch == 1 && !gpuStartupOverride.empty()) gpuMode = gpuStartupOverride;
-    gpuTrace.value.record.requested=gpuMode=="auto"?PEN_GPU_MODE_AUTO:
-        gpuMode=="required"?PEN_GPU_MODE_REQUIRED:gpuMode=="off"?PEN_GPU_MODE_OFF:PEN_GPU_MODE_UNKNOWN;
+    pen::platform::Startup platform(session, epoch, gpuMode,
+        {!cpuOnly, gpuPageCompatible, forceCpu, cpuTileRaster || maliExperiment});
+    if (!result) result = platform.failure_code();
+    if (result) platform.Fail(PEN_GPU_CONFIG, result);
+    gpuTrace.value.record.requested=platform.mode();
     // Connector category only. Do not publish the device path or connector name.
     const auto connector=env("CHROMIUM_DRM_CONNECTOR");
     gpuTrace.value.record.connector=connector.rfind("DSI",0)==0?1:connector.rfind("eDP",0)==0?2:
@@ -1023,22 +1065,22 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "Pen GPU preference: source=%s requested=%s startup_override=%s\n",
         storedGpuMode.empty() ? "launch-default" : "chromium-db",
         gpuMode.c_str(), epoch == 1 && !gpuStartupOverride.empty() ? gpuStartupOverride.c_str() : "none");
-    if (gpuMode != "off" && gpuMode != "auto" && gpuMode != "required") result = 2;
-    if ((cpuOnly || !gpuPageCompatible) && gpuMode == "required") {
+    if (platform.mode() == PEN_GPU_MODE_REQUIRED && (cpuOnly || !gpuPageCompatible)) {
       fail(cpuOnly ? "GPU required but not packaged" : "GPU required but no page-compatible runtime");
-      result = 91;
     }
-    std::string profile = forceCpu ? "cpu-fallback" : "cpu-off";
-    if(!gpuPageCompatible && gpuMode=="auto") profile="cpu-unavailable";
-    if (!result && gpuPageCompatible && gpuMode != "off" && !forceCpu) {
+    std::string ownerProfile;
+    bool firmwareMali = false;
+    if (!result && platform.needs_owner()) {
       int control[2];
       if (pipe2(control, O_CLOEXEC)) { clearIpcDirectory(ipc, ipcFd); close(ipcFd); result = 91; break; }
       Environment gpuEnv = common;
       gpuEnv["CHROMIUM_GPU_MODE"] = gpuMode;
+      if(nativeGpuOwner)gpuEnv["CHROMIUM_GPU_USERLAND"]=gpuUserland;
       unlink((var + "/gpu-profile").c_str());
       if (nativeGpuOwner) {
         unlink((var + "/gpu-owner-ready").c_str());
         unlink((var + "/gpu-owner-exit").c_str());
+        unlink((var + "/gpu-owner-route").c_str());
       }
       const bool spawned = nativeGpuOwner
           ? spawn(gpu, gpuOwnerPath, {root, gpuWorkdir, session, std::to_string(epoch)}, gpuEnv, control[0])
@@ -1047,33 +1089,47 @@ int main(int argc, char** argv) {
         close(control[0]); close(control[1]); clearIpcDirectory(ipc, ipcFd); close(ipcFd); result = 91; break;
       }
       close(control[0]); gpuControl = control[1];
-      profile.clear();
       auto deadline = Clock::now() + std::chrono::seconds(20);
       while (!stopRequested() && !gpu.exited() && Clock::now() < deadline) {
-        profile = readPrivate(var, "gpu-profile");
         if (nativeGpuOwner) {
           const auto ack = readPrivate(var, "gpu-owner-ready");
           if (!ack.empty()) {
-            if (profile.empty() || ack != gpuOwnerAck(session, epoch, gpu.pid, profile)) {
+            ownerProfile = readPrivate(var, "gpu-profile");
+            const auto identity = gpuOwnerAck(session, epoch, gpu.pid, "");
+            firmwareMali = ownerProfile == "gpu" && pen::gpu::FirmwareMaliReceipt(ack, identity) &&
+                pen::platform::OwnerRoute(readPrivate(var, "gpu-owner-route"), identity) !=
+                    pen::platform::Ownership::Unknown;
+            if (ownerProfile.empty() || (!firmwareMali && ack != identity + ownerProfile) ||
+                (ownerProfile=="gpu" && gpuUserland=="firmware" && !firmwareMali)) {
               fail("Native GPU ready ACK mismatch"); result = 91;
             }
             break;
           }
-        } else if (!profile.empty()) break;
+        } else {
+          ownerProfile = readPrivate(var, "gpu-profile");
+          if (!ownerProfile.empty()) break;
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(25));
       }
-      const bool ready = !profile.empty() && (!nativeGpuOwner ||
-          readPrivate(var, "gpu-owner-ready") == gpuOwnerAck(session, epoch, gpu.pid, profile));
-      gpuProbeTimedOut = !stopRequested() && !gpu.exited() &&
+      const bool ready = !ownerProfile.empty() && (!nativeGpuOwner ||
+          readPrivate(var, "gpu-owner-ready") == gpuOwnerAck(session, epoch, gpu.pid,
+              firmwareMali ? pen::gpu::kFirmwareMaliReady : ownerProfile));
+      const bool gpuProbeTimedOut = !stopRequested() && !gpu.exited() &&
           !ready && Clock::now() >= deadline;
       if (gpuProbeTimedOut) fail(nativeGpuOwner ? "GPU probe timed out; requesting native owned cleanup" :
           "GPU probe timed out; cancelling the owned unready group");
       if(gpuProbeTimedOut)gpuTrace.Event(PEN_GPU_PROBE_RESULT,PEN_GPU_TIMEOUT);
-      if (stopping || !ready || gpu.exited() || (profile != "gpu" && profile != "cpu-fallback" && profile != "cpu-unavailable")) result = 91;
-      if (gpuMode == "required" && profile != "gpu") result = 91;
+      const auto ownership = ready && nativeGpuOwner ?
+          pen::platform::OwnerRoute(readPrivate(var, "gpu-owner-route"), gpuOwnerAck(session, epoch, gpu.pid, "")) :
+          pen::platform::Ownership::Unknown;
+      platform.OwnerResult(ownerProfile, !result && !stopping && !gpu.exited() && ready, gpuProbeTimedOut, ownership);
+      if (!result) result = platform.failure_code();
     }
-    gpuTrace.value.record.result=profile=="gpu"?PEN_GPU_ACTIVE:profile=="cpu-off"?PEN_GPU_OFF:
-        profile=="cpu-unavailable"?PEN_GPU_UNAVAILABLE:profile=="cpu-fallback"?PEN_GPU_FALLBACK:PEN_GPU_PENDING;
+    const std::string profile = platform.profile();
+    const bool accelerated = platform.accelerated();
+    gpuTrace.value.record.result=platform.diagnostic_result();
+    gpuTrace.value.record.route=platform.ownership()==pen::platform::Ownership::Borrowed?PEN_GPU_BORROWED:
+        platform.ownership()==pen::platform::Ownership::Owned?PEN_GPU_OWNED:PEN_GPU_ROUTE_UNKNOWN;
     gpuTrace.Event(PEN_GPU_PROFILE,result?PEN_GPU_FAILED:PEN_GPU_OK);
     if (!result && !pen::WriteSessionFile(var, "gpu-profile", profile)) result = 93;
     if (!result && !directMpp && profile == "gpu" && mppMode != "off") {
@@ -1083,7 +1139,6 @@ int main(int argc, char** argv) {
       decoder = open("/dev/video-dec0", O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
       if (decoder < 0 || size < 1 || size == static_cast<ssize_t>(sizeof(contents)) || write(decoder, contents, size) != size) result = 92;
     }
-    const bool accelerated = profile == "gpu";
     if (maliExperiment && !accelerated) {
       fail("Mali experiment failed GPU startup; CPU fallback is not a driver A/B result"); result=91;
     }
@@ -1097,20 +1152,20 @@ int main(int argc, char** argv) {
       if(visibilityReader && accelerated)westonEnv["CHROMIUM_VISIBILITY_READER_ROOT"]=root;
       if(visibilityGpu && accelerated)westonEnv["CHROMIUM_VISIBILITY_GPU_ROOT"]=root;
       if (accelerated) {
-        westonEnv["LD_LIBRARY_PATH"] = root + "/gpu/mali/lib:" + root + "/lib";
-        westonEnv["LD_PRELOAD"] = root + "/gpu/mali/lib/libpen-mali-gbm-compat.so:" + root + "/gpu/mali/lib/libmali.so.1";
+        westonEnv["LD_LIBRARY_PATH"] = firmwareMali ? root + "/lib" : root + "/gpu/mali/lib:" + root + "/lib";
+        westonEnv["LD_PRELOAD"] = firmwareMali ? pen::gpu::FirmwareMaliPreload(root) :
+            root + "/gpu/mali/lib/libpen-mali-gbm-compat.so:" + root + "/gpu/mali/lib/libmali.so.1";
       }
-      const char* transforms[] = {"normal", "rotate-270", "rotate-180", "rotate-90"};
-      if (!spawn(compositor, root + "/weston", {"--backend=headless-backend.so", "--shell=" + root + "/modules/pen-shell.so",
-           accelerated ? "--use-gl" : "--use-pixman", "--width=" + common["CHROMIUM_SCANOUT_WIDTH"],
-           "--height=" + common["CHROMIUM_SCANOUT_HEIGHT"], "--transform=" + std::string(transforms[rotation / 90]),
-           "--scale=1", "--idle-time=0", "--socket=pen-chromium", "--no-config", "--log=" + var + "/weston.log"}, westonEnv)) result = 93;
+      if (!spawn(compositor, root + "/weston", platform.WestonArguments(root, var,
+          common["CHROMIUM_SCANOUT_WIDTH"], common["CHROMIUM_SCANOUT_HEIGHT"], rotation), westonEnv)) result = 93;
       auto deadline = Clock::now() + std::chrono::seconds(5);
       while (!result && !stopRequested() && !socketReady(ipc + "/pen-chromium") && Clock::now() < deadline) {
         if (compositor.exited()) { result = 93; break; }
         std::this_thread::sleep_for(std::chrono::milliseconds(25));
       }
       if (!socketReady(ipc + "/pen-chromium")) result = 93;
+      if (result) platform.Fail(PEN_GPU_WESTON, result);
+      else platform.WestonReady();
       gpuTrace.Event(PEN_GPU_WESTON,result?PEN_GPU_FAILED:PEN_GPU_OK);
     }
     if (!result && !stopping) {
@@ -1138,22 +1193,17 @@ int main(int argc, char** argv) {
         if (!features.empty()) args.push_back("--enable-angle-features=" + features);
       }
       args.push_back("--pen-audio-mixer="+audioMixer);
-      const bool cpuMpp=!accelerated && directMpp && mppCpuOutput && mppMode!="off";
-      if (directMpp && mppMode!="off" && (accelerated || cpuMpp)) args.push_back("--pen-direct-mpp="+root+"/lib/libpen_mpp.so.1");
-      if (mppHevc && mppMode!="off" && (accelerated || cpuMpp)) args.push_back("--pen-mpp-hevc");
-      if (mppEncoder && mppMode!="off" && (accelerated || cpuMpp)) {
-        args.push_back("--pen-mpp-encode");
-        args.push_back("--pen-direct-mpp-encoder="+root+"/lib/libpen_mpp_encoder.so.2");
-      }
-      if (cpuMpp) args.push_back("--pen-mpp-output=shm");
-      if (cpuMpp && mppCpuCacheable) args.push_back("--pen-mpp-cpu-cacheable");
+      const auto media = pen::platform::MediaLaunch::Select({
+          mppMode != "off", cpuOnly, accelerated, directMpp, mppCpuOutput,
+          mppCpuCacheable, mppHevc, mppEncoder});
+      media.AppendMppArguments(root, args);
+      std::string enabledFeatures = accelerated ? "AcceleratedVideoDecoder,WebRTCColorAccuracy" : "WebRTCColorAccuracy";
 #if defined(PEN_MONOTONIC_WAYLAND_CLOCK_TRIAL)
       if (accelerated && env("CHROMIUM_PEN_DIAGNOSTICS") == "1" && timeout > 0)
-        args.push_back("--enable-features=AcceleratedVideoDecoder,WebRTCColorAccuracy,WaylandExternalBeginFrameSource");
-      else
+        enabledFeatures += ",WaylandExternalBeginFrameSource";
 #endif
-      args.push_back(accelerated ? "--enable-features=AcceleratedVideoDecoder,WebRTCColorAccuracy" :
-                                  "--enable-features=WebRTCColorAccuracy");
+      if (accelerated && gpuUploadReclaimTrial) enabledFeatures += ",PenUnusedUploadMemory";
+      args.push_back("--enable-features=" + enabledFeatures);
       if ((restoreLaunch || resume) && storedGuest) args.push_back("--guest");
       if (restoreTabs) args.push_back("--pen-resume-session");
       if (env("CHROMIUM_PEN_DIAGNOSTICS") == "1") {
@@ -1167,16 +1217,12 @@ int main(int argc, char** argv) {
         }
       }
       if (captureProbe) args.push_back("--pen-capture-consent-probe");
-      if (systemCapture && (!captureAudio.empty() || !captureCamera.empty())) args.push_back("--pen-capture-source=system");
-      if (!captureCamera.empty()) args.push_back("--pen-camera-current-format=" + captureCamera);
-      if (!captureAudio.empty()) {
-        args.push_back("--pen-capture-audio");
-        args.push_back("--alsa-input-device=" + captureAudio);
-      }
+      pen::platform::AppendCaptureArguments(systemCapture, captureAudio, captureCamera, args);
       if (accelerated) {
         args.push_back(cpuTileRaster ? "--disable-gpu-rasterization" : "--enable-gpu-rasterization");
         if (cpuTileRaster) std::fprintf(stderr,"Pen tile raster trial: mode=cpu-tiles compositor=gpu\n");
-        args.insert(args.end(), {"--gpu-launcher=/bin/sh " + root + "/runtime/gpu-launcher.sh",
+        args.insert(args.end(), {"--gpu-launcher=/bin/sh " + root + "/runtime/gpu-launcher.sh" +
+              (firmwareMali ? " --firmware-mali-g13" : ""),
             "--double-buffer-compositing",
             "--disable-gpu-sandbox", "--pen-gpu-library-scope=scoped", "--use-gl=angle", "--use-angle=gles",
             "--ignore-gpu-blocklist", "--render-node-override="+drmDevice, "--disable-features=Vulkan"});
@@ -1184,7 +1230,6 @@ int main(int argc, char** argv) {
         args.push_back("--pen-wayland-sync-file");
 #endif
       } else args.push_back("--disable-gpu");
-      if (mppMode == "off" || (!cpuMpp && (cpuOnly || (directMpp && !accelerated)))) args.push_back("--disable-accelerated-video-decode");
       // MiniApp uses about:blank as the no-explicit-navigation placeholder,
       // including a 72 rotation restart. The embedder already restored tabs.
       if (!resume && url != "about:blank") args.push_back(url);
@@ -1194,27 +1239,64 @@ int main(int argc, char** argv) {
         if (!spawn(browser, root + "/pen_browser", args, common,-1,control[0])) result=2;
         close(control[0]);browserControl=control[1];
       }
+      if (!result && !pen::PreferBrowserOomVictim(browser.pid))
+        fail("Browser OOM preference unavailable; emergency memory monitoring remains active");
+      const auto observePresentation = [&] {
+        if (!platform.AcceptsPresentation(readPrivate(ipc, "browser-ready"), browser.pid)) return;
+        platform.Presented();
+        gpuTrace.Event(PEN_GPU_FIRST_FRAME);
+        if (!pen::WriteSessionFile(var, "browser-ready", session)) {
+          fail("Presented UI could not publish readiness");
+          platform.Fail(PEN_GPU_FIRST_FRAME, 76);
+          result = 76;
+        } else {
+          everReady = true;
+        }
+      };
       const auto firstFrameDeadline = Clock::now() + std::chrono::seconds(10);
       while (!result && !stopping && !browser.exited()) {
-        if (!presented && readPrivate(var, "browser-ready") == session) {
-          presented = true;gpuTrace.Event(PEN_GPU_FIRST_FRAME);
+        if (!platform.presented()) observePresentation();
+        if (result) break;
+        if (compositor.exited() || (gpu.pid > 1 && gpu.exited())) {
+          result = 93; break;
         }
-        if (compositor.exited() || (gpu.pid > 1 && gpu.exited())) { result = 93; break; }
 #ifdef PEN_BROWSER_PM_DIAGNOSTIC
-        if(browserPmDiagnostic && presented && accelerated && !pmChild.Poll(gpu,common)) {result=93;break;}
+        if(browserPmDiagnostic && platform.presented() && accelerated && !pmChild.Poll(gpu,common)) {result=93;break;}
 #endif
         if (stopRequested()) break;
-        if (accelerated && !presented && Clock::now() >= firstFrameDeadline) {
+        if (Clock::now() >= nextMemoryCheck) {
+          nextMemoryCheck = Clock::now() + std::chrono::milliseconds(500);
+          const auto memory = pen::ReadSystemMemory();
+          if (!memory && !memoryReadWarning) {
+            fail("Memory safety sample unavailable; not treating unknown memory as zero");
+            memoryReadWarning = true;
+          }
+          if (memoryEmergency.Observe(memory, Clock::now())) {
+            std::fprintf(stderr, "Pen memory safety: stopping owned session available_kib=%s swap_free_kib=%s generation=%u\n",
+                memory ? std::to_string(memory->available_kib).c_str() : "unknown",
+                memory ? std::to_string(memory->swap_free_kib).c_str() : "unknown", epoch);
+            memoryStopped = true;
+            stopping = 1;
+            result = 137;
+            break;
+          }
+        }
+        if (accelerated && !platform.presented() && Clock::now() >= firstFrameDeadline) {
           gpuTrace.Event(PEN_GPU_FIRST_FRAME,PEN_GPU_TIMEOUT);
+          platform.Fail(PEN_GPU_FIRST_FRAME, 91);
           fail("GPU first presentation timed out"); result = 91; break;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(25));
       }
-      if (!presented && readPrivate(var, "browser-ready") == session) {
-        presented = true;gpuTrace.Event(PEN_GPU_FIRST_FRAME);
-      }
-      everReady |= presented;
+      // A child can present and exit (or lose Weston) between polls. Do not
+      // retry on CPU once the current child has actually presented a frame.
+      if (!platform.presented() && !stopping) observePresentation();
       if (!result && browser.code >= 0) result = browser.code;
+      if (!platform.presented() && !stopping && result && (result < 72 || result > 75) &&
+          platform.first_failure() != PEN_GPU_FIRST_FRAME) {
+        platform.Fail(PEN_GPU_FIRST_FRAME, result);
+        gpuTrace.Event(PEN_GPU_FIRST_FRAME, PEN_GPU_FAILED, PEN_GPU_EXIT, result);
+      }
     }
     // Diagnostic PM can be in an uninterruptible kernel store or post-resume
     // probe. Join before touching any consumer or the owning GPU generation.
@@ -1242,7 +1324,7 @@ int main(int argc, char** argv) {
     if (hadGpuOwner) {
       if (nativeGpuOwner) {
         gpuGone = finishGpuOwner(gpu, gpuControl, var, session, epoch, browserGone && compositorGone && pmReturned);
-      } else if (gpuProbeTimedOut || (stopping && profile.empty())) {
+      } else if (platform.probe_timed_out() || (stopping && ownerProfile.empty())) {
         // Before publication the helper may still be inside EGL, not reading
         // commands. It never loads modules. Confirm its whole group is gone;
         // do not wait for a stop ACK that an unfinished probe cannot produce.
@@ -1268,24 +1350,29 @@ int main(int argc, char** argv) {
     stopRequested();
     if (stopping && pmReturned && browserGone && routeGone && compositorGone && gpuGone && ipcCleared) {
       if (shutdown == "exited_with_error") result = browser.code;
+      else if (memoryStopped) result = 137;
       else result = timedOut ? 124 : 143;
     }
+    const bool presented = platform.presented();
+    const bool released = pmReturned && browserGone && routeGone && compositorGone && gpuGone && ipcCleared;
+    if (result && !stopping && (result < 72 || result > 75))
+      platform.Fail(presented ? PEN_GPU_GENERATION_END : PEN_GPU_FIRST_FRAME, result);
+    std::fprintf(stderr, "Pen platform startup: generation=%u profile=%s route=%u weston=%d first_failure=%u\n",
+        epoch, profile.empty()?"unselected":profile.c_str(), static_cast<unsigned>(gpuTrace.value.record.route),
+        platform.weston_ready(), static_cast<unsigned>(platform.first_failure()));
     std::fprintf(stderr, "Pen generation completed: session=%s generation=%u browser_code=%d result=%d presented=%d released=%d\n",
         session.c_str(), epoch, browser.code, result, presented,
-        pmReturned && browserGone && routeGone && compositorGone && gpuGone && ipcCleared);
-    retryStartup = !stopping && (accelerated || gpuProbeTimedOut) && !presented && !forceCpu && !cpuTileRaster && !maliExperiment
-        && gpuMode == "auto" && result != 72 && result != 73 && result != 74 && result != 75 && result != 76
-        && pmReturned && browserGone && routeGone && compositorGone && gpuGone && ipcCleared;
-    if (!retryStartup) {
-      resume = !stopping && pmReturned && browserGone && compositorGone && gpuGone && ipcCleared && (result == 73 || result == 75);
-    }
+        released);
+    retryStartup = platform.RetryOnCpu(result, stopping, released);
+    const bool retryFirmware=retryStartup && nativeGpuOwner && !maliExperiment && !cpuTileRaster &&
+        !firmwareMali && gpuUserland=="packaged" && accelerated;
+    if (!retryStartup) resume = !stopping && released && (result == 73 || result == 75);
     // Children, capture routes, GPU ownership and IPC are all released here.
     // Archive only a completed generation that will actually be replaced, not
     // the first loop's as-yet-unstarted generation or a terminal Home/exit.
     if (resume || retryStartup) {
       std::string error;
-      const bool cleaned = pmReturned && browserGone && routeGone && compositorGone && gpuGone && ipcCleared;
-      if (!pen::run_evidence::PreserveRestart(var, session, epoch, result, presented, cleaned, true, error)) {
+      if (!pen::run_evidence::PreserveRestart(var, session, epoch, result, presented, released, true, error)) {
         fail("generation evidence preservation failed; refusing restart");
         evidenceFailed = true;
         result = 76;
@@ -1293,17 +1380,21 @@ int main(int argc, char** argv) {
       }
     }
     if (retryStartup) {
-      gpuTrace.Event(PEN_GPU_RETRY_CPU,PEN_GPU_OK,PEN_GPU_EXIT,result);
-      std::fprintf(stderr, "Pen native supervisor: GPU startup failed code=%d; retrying CPU once\n", result);
-      forceCpu = true;
+      gpuTrace.Event(retryFirmware?PEN_GPU_RETRY_FIRMWARE:PEN_GPU_RETRY_CPU,PEN_GPU_OK,PEN_GPU_EXIT,result);
+      std::fprintf(stderr, "Pen native supervisor: GPU startup failed code=%d; retrying %s\n", result,
+          retryFirmware?"firmware userland":"CPU once");
+      if(retryFirmware)gpuUserland="firmware";
+      else forceCpu=true;
     } else if (resume) {
+      gpuUserland="packaged";
       restoreTabs = result == 73;
       if (result == 73) forceCpu = false;
     }
     gpuTrace.Event(PEN_GPU_GENERATION_END,stopping?PEN_GPU_CANCELLED:
         (presented && result==0)?PEN_GPU_OK:PEN_GPU_FAILED,PEN_GPU_EXIT,result);
   } while (resume || retryStartup);
-  const std::string reason = result == 74 || (result == 0 && everReady) ? "user_shutdown" : result == 72 ? "rotation_change" :
+  const std::string reason = memoryStopped && result == 137 ? "memory_pressure" :
+      result == 74 || (result == 0 && everReady) ? "user_shutdown" : result == 72 ? "rotation_change" :
       result == 143 ? "host_stop" : result == 124 ? "diagnostic_timeout" :
       !everReady ? "start_failed" : "crash";
   std::string mode = readPrivate(var, "display-mode");

@@ -3,8 +3,13 @@
 #include "browser-touch-gesture.h"
 #include <string.h>
 #include <limits.h>
+#include <math.h>
 
 #define MAX_REPLAY_FRAMES 514
+#define BACK_FRAMES 32
+#define BACK_DECISION_US 200000
+#define BACK_RELEASE_US 750000
+enum back_phase { BACK_IDLE, BACK_HOLD, BACK_PASS, BACK_CLAIMED, BACK_DROP };
 struct replay { BrowserTouchFrame frame; int64_t due; };
 struct pen_gesture {
     BrowserToolbarGesture *core;
@@ -13,6 +18,14 @@ struct pen_gesture {
     int64_t replay_origin, replay_start;
     pen_touch_emit emit;
     pen_toolbar_toggle toggle;
+    pen_swipe_back back;
+    bool back_enabled;
+    int back_side, back_id;
+    enum back_phase back_phase;
+    double back_x, back_y, back_dy;
+    int64_t back_start;
+    BrowserTouchFrame back_frames[BACK_FRAMES];
+    size_t back_count;
     void *data;
     int wire[BROWSER_TOUCH_MAX_CONTACTS], next_wire;
 };
@@ -71,6 +84,8 @@ void pen_gesture_cancel(struct pen_gesture *g,const struct timespec *time) {
     browser_toolbar_gesture_reset(g->core);
     g_queue_clear_full(&g->replay,g_free);
     memset(&g->raw,0,sizeof(g->raw));
+    g->back_phase=BACK_IDLE;
+    g->back_count=0;
 }
 static void queue_frame(const BrowserTouchFrame *frame,gpointer data) {
     struct pen_gesture *g=data;
@@ -112,11 +127,97 @@ static void process_action(struct pen_gesture *g,BrowserToolbarGestureAction val
         if(frame)queue_frame(frame,g);
     }
 }
+static void toolbar_frame(struct pen_gesture *g,const BrowserTouchFrame *frame,int64_t now,bool enabled)
+{
+    if(!g_queue_is_empty(&g->replay)) {
+        if(g->replay.length==MAX_REPLAY_FRAMES) {struct timespec time=timestamp(now);pen_gesture_cancel(g,&time);return;}
+        queue_frame(frame,g);
+    } else process_action(g,browser_toolbar_gesture_handle(g->core,frame,enabled),frame,now);
+}
+static void back_passthrough(struct pen_gesture *g,int64_t now,bool enabled)
+{
+    g->back_phase=BACK_PASS;
+    size_t count=g->back_count;
+    g->back_count=0;
+    // Replay only the undecided prefix. Keep physical timestamps for the
+    // two-finger recognizer, but do not delay a rejected scroll a second time.
+    for(size_t i=0;i<count && g->back_phase==BACK_PASS;++i)
+        toolbar_frame(g,&g->back_frames[i],now,enabled);
+}
+static void touch_frame(struct pen_gesture *g,const BrowserTouchFrame *frame,int64_t now,bool enabled)
+{
+    unsigned contacts=0, starts=0;
+    const BrowserTouchContact *first=NULL,*point=NULL;
+    for(size_t i=0;i<BROWSER_TOUCH_MAX_CONTACTS;++i) {
+        const BrowserTouchContact *p=&frame->contacts[i];
+        if(p->active)++contacts;
+        if(p->just_down){++starts;first=p;}
+        if((p->active || p->just_up) && p->tracking_id==g->back_id)point=p;
+    }
+    if(g->back_phase==BACK_IDLE && contacts) {
+        int strip=CLAMP(g->back_side/18,12,24);
+        if(g->back_enabled && contacts==1 && starts==1 && first->active &&
+            first->x<strip && g_queue_is_empty(&g->replay) &&
+            !browser_toolbar_gesture_buffered_count(g->core)) {
+            g->back_phase=BACK_HOLD;
+            g->back_id=first->tracking_id;
+            g->back_x=first->x;g->back_y=first->y;g->back_dy=0;
+            g->back_start=frame->monotonic_us;
+            point=first;
+        } else g->back_phase=BACK_PASS;
+    }
+    if(g->back_phase==BACK_HOLD || g->back_phase==BACK_CLAIMED) {
+        const int64_t age=frame->monotonic_us-g->back_start;
+        const double dx=point ? point->x-g->back_x : 0;
+        if(point)g->back_dy=MAX(g->back_dy,fabs(point->y-g->back_y));
+        const double dy=g->back_dy;
+        const int distance=CLAMP(g->back_side/6,42,68);
+        bool wrong=!g->back_enabled || contacts>1 || !point ||
+            (starts && first!=point) || age<0 ||
+            (contacts==0 && !point->just_up);
+        bool far=dx>=distance && dx>=2*dy;
+        if(g->back_phase==BACK_HOLD) {
+            if(wrong || age>=BACK_DECISION_US || dx<-8 || (dy>12 && dy*1.25>dx) ||
+                g->back_count==BACK_FRAMES || (!contacts && !far)) {
+                back_passthrough(g,now,enabled);
+            } else if(far) {
+                g->back_count=0;g->back_phase=BACK_CLAIMED;
+            } else {
+                g->back_frames[g->back_count++]=*frame;
+                return;
+            }
+        }
+        if(g->back_phase==BACK_CLAIMED) {
+            if(wrong || age>BACK_RELEASE_US)g->back_phase=BACK_DROP;
+            else if(!contacts && far) {
+                struct timespec time=timestamp(now);
+                g->back_phase=BACK_IDLE;
+                g->back(g->data,g->back_x,g->back_y,&time);
+                return;
+            }
+        }
+    }
+    if(g->back_phase==BACK_IDLE || g->back_phase==BACK_PASS)
+        toolbar_frame(g,frame,now,enabled);
+    if(!contacts)g->back_phase=BACK_IDLE;
+}
 struct pen_gesture *pen_gesture_create(pen_touch_emit emit,pen_toolbar_toggle toggle,void *data) {
     if(!emit || !toggle)return NULL;
     struct pen_gesture *g=g_new0(struct pen_gesture,1);
     g->core=browser_toolbar_gesture_new(NULL);g->emit=emit;g->toggle=toggle;g->data=data;
     g_queue_init(&g->replay);return g;
+}
+void pen_gesture_set_back_handler(struct pen_gesture *g,pen_swipe_back back)
+{
+    if(!g)return;
+    g->back=back;
+    if(!back)g->back_enabled=false;
+}
+void pen_gesture_back_policy(struct pen_gesture *g,int short_side,bool enabled)
+{
+    if(!g)return;
+    g->back_side=short_side;
+    g->back_enabled=g->back && enabled && short_side>0;
 }
 void pen_gesture_destroy(struct pen_gesture *g) {
     if(!g)return;
@@ -124,6 +225,14 @@ void pen_gesture_destroy(struct pen_gesture *g) {
 }
 int64_t pen_gesture_tick_at(struct pen_gesture *g,int64_t horizon,int64_t now,bool enabled) {
     if(!g)return 0;
+    int64_t back_deadline=0;
+    if(g->back_phase==BACK_HOLD) {
+        back_deadline=g->back_start+BACK_DECISION_US;
+        if(!g->back_enabled || horizon>=back_deadline) {
+            back_passthrough(g,now,enabled);
+            back_deadline=0;
+        }
+    } else if(g->back_phase==BACK_CLAIMED && !g->back_enabled)g->back_phase=BACK_DROP;
     if(!enabled && browser_toolbar_gesture_buffered_count(g->core)) {
         BrowserTouchFrame frame=g->raw;frame.monotonic_us=horizon;
         process_action(g,browser_toolbar_gesture_handle(g->core,&frame,FALSE),NULL,now);
@@ -134,7 +243,8 @@ int64_t pen_gesture_tick_at(struct pen_gesture *g,int64_t horizon,int64_t now,bo
         if(item->due>now)return item->due;
         dispatch(g,&item->frame,item->due);g_free(g_queue_pop_head(&g->replay));
     }
-    return browser_toolbar_gesture_deadline_us(g->core);
+    int64_t toolbar_deadline=browser_toolbar_gesture_deadline_us(g->core);
+    return back_deadline && (!toolbar_deadline || back_deadline<toolbar_deadline) ? back_deadline : toolbar_deadline;
 }
 int64_t pen_gesture_tick(struct pen_gesture *g,int64_t now,bool enabled) {
     return pen_gesture_tick_at(g,now,now,enabled);
@@ -147,10 +257,7 @@ void pen_gesture_feed_at(struct pen_gesture *g,enum pen_touch_event event,int id
     if(event==PEN_TOUCH_FRAME) {
         pen_gesture_tick_at(g,physical,now,enabled);
         g->raw.monotonic_us=physical;g->raw.event_time_ms=physical/1000;
-        if(!g_queue_is_empty(&g->replay)) {
-            if(g->replay.length==MAX_REPLAY_FRAMES) {pen_gesture_cancel(g,time);return;}
-            queue_frame(&g->raw,g);
-        } else process_action(g,browser_toolbar_gesture_handle(g->core,&g->raw,enabled),&g->raw,now);
+        touch_frame(g,&g->raw,now,enabled);
         for(int i=0;i<BROWSER_TOUCH_MAX_CONTACTS;++i) {
             g->raw.contacts[i].just_down=false;g->raw.contacts[i].just_up=false;
         }

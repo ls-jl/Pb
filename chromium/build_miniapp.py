@@ -149,6 +149,10 @@ verify_data_tag(args.diagnostic_data_tag, diagnostics=args.diagnostics, capture=
 from generated_code_cache_policy import verify_launch as verify_code_cache_launch
 verify_code_cache_launch(manifest,diagnostics=args.diagnostics,capture=args.capture,touch=args.touch,
     timeout=timeout,data_tag=args.diagnostic_data_tag,timing=args.webgl_sync_timing,experiment=args.webgl_sync_experiment)
+from gpu_upload_reclaim_policy import verify_launch as verify_upload_reclaim_launch
+verify_upload_reclaim_launch(manifest,diagnostics=args.diagnostics,capture=args.capture,touch=args.touch,
+    timeout=timeout,data_tag=args.diagnostic_data_tag,gpu_mode=args.gpu_mode,
+    startup_override=args.gpu_startup_override,timing=args.webgl_sync_timing,experiment=args.webgl_sync_experiment)
 verify_webgl_sync_launch(enabled=args.webgl_sync_timing, diagnostics=args.diagnostics,
     capture=args.capture, touch=args.touch, timeout=timeout, gpu_mode=args.gpu_mode,
     startup_override=args.gpu_startup_override, experiment=args.webgl_sync_experiment)

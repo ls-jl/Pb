@@ -77,6 +77,7 @@ function fixture(engine, ready = true, inputRegistry) {
   })
   const evaluate = (source, filename) => vm.runInContext(source.replace(/^export /gm, ''), context, { filename })
   evaluate(read('src/utils/browser-foreground.js'), 'browser-foreground.js')
+  evaluate(read('src/utils/browser-host-platform.js'), 'browser-host-platform.js')
   evaluate(read('src/utils/keyboard-event.js'), 'keyboard-event.js')
   evaluate(read('src/utils/keyboard.js').replace(/^import .*$/gm, ''), 'keyboard.js')
   evaluate(read('src/utils/keyboard-bridge.js').replace(/^import .*$/gm, ''), 'keyboard-bridge.js')

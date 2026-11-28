@@ -84,6 +84,7 @@ python3 chromium/tests/test_generated_code_cache_policy.py
 python3 chromium/tests/test_code_cache_fixture.py
 python3 chromium/tests/test_memory_trace.py
 python3 chromium/tests/test_keep_screen.py
+python3 chromium/tests/test_pen_audio_routes.py
 python3 chromium/tests/test_production_embedder.py
 python3 chromium/tests/test_invisible_ime_scroll.py
 python3 chromium/tests/test_pen_pinyin_engine.py --sanitizers
@@ -114,6 +115,10 @@ python3 chromium/tests/test_alpha_worker.py
 python3 chromium/tests/test_supervisor_restart.py
 python3 chromium/tests/test_gpu_session.py
 python3 chromium/tests/test_native_gpu_owner.py
+python3 chromium/tests/test_kernel_features.py
+python3 chromium/tests/test_native_system_heap_owner.py
+python3 chromium/tests/test_system_heap_inputs.py
+python3 chromium/tests/test_system_heap_supervisor.py
 python3 chromium/tests/test_boot_readback.py
 python3 chromium/tests/test_gpu_owner_candidate.py
 python3 chromium/tests/test_supervisor_finish.py
@@ -193,6 +198,7 @@ python3 chromium/tests/test_g17_stock_source.py
 python3 chromium/tests/test_remote_shell.py
 python3 chromium/tests/test_browser_spawn.py
 python3 chromium/tests/test_native_supervisor.py
+python3 chromium/tests/test_platform_startup.py
 python3 chromium/tests/test_application_regressions.py
 python3 chromium/tests/test_native_supervisor.py --native-gpu-owner-only
 python3 chromium/tests/test_native_stock_gpu_guard.py
@@ -209,6 +215,10 @@ python3 chromium/tests/test_native_stock_media.py
 python3 chromium/tests/test_native_input_activity.py
 python3 chromium/tests/test_native_driver_search.py
 python3 chromium/tests/test_session_lifetime.py
+python3 chromium/tests/test_memory_safety.py
+python3 chromium/tests/test_supervisor_memory_safety.py
+python3 chromium/tests/test_gpu_upload_reclamation.py --sanitizers
+python3 chromium/tests/test_gpu_upload_reclaim_policy.py
 python3 chromium/tests/test_session_policy.py
 python3 chromium/tests/test_ordinary_package_trial.py
 python3 chromium/tests/test_ordinary_capture_checks.py

@@ -9,6 +9,8 @@
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
 #include "../kernel-experiments/dma-heap/pen_heap_limits.h"
@@ -16,9 +18,14 @@
 #define PAGE_SHIFT 12
 #define PAGE_SIZE (1UL << PAGE_SHIFT)
 #define GFP_KERNEL 0
-#define GFP_HIGHUSER 0
-#define __GFP_ZERO 0
-#define __GFP_NORETRY 0
+#define __GFP_DIRECT_RECLAIM 1
+#define __GFP_KSWAPD_RECLAIM 2
+#define GFP_HIGHUSER (__GFP_DIRECT_RECLAIM | __GFP_KSWAPD_RECLAIM)
+#define __GFP_ZERO 8
+#define __GFP_NORETRY 16
+#define __GFP_NOWARN 4
+#define NSEC_PER_MSEC UINT64_C(1000000)
+typedef uint64_t u64;
 #define VM_SHARED 1
 #define VM_DONTEXPAND 2
 #define VM_DONTDUMP 4
@@ -40,8 +47,35 @@ static long atomic_long_cmpxchg(atomic_long_t *v, long old, long next)
 	return old;
 }
 static void atomic_long_sub(long n, atomic_long_t *v) { atomic_fetch_sub(v, n); }
+static void atomic_long_inc(atomic_long_t *v) { atomic_fetch_add(v, 1); }
 struct page { int owned; };
 struct mutex { int unused; };
+#define DEFINE_MUTEX(name) struct mutex name = {0}
+static int recovery_lock_busy, pauses, persistent_page_failure, transient_page_failures;
+static int page_fail_period;
+static int recovery_warning_logs, recovery_info_logs, oversleep, signal_on_pause;
+static u64 fake_ns = 1, page_cost_ns;
+static int mutex_trylock(struct mutex *m)
+{
+	if (recovery_lock_busy || m->unused) return 0;
+	m->unused = 1; return 1;
+}
+static u64 ktime_get_ns(void) { return fake_ns; }
+static unsigned long msecs_to_jiffies(unsigned long ms) { return ms; }
+static void schedule_timeout_killable(unsigned long ticks)
+{
+	++pauses;
+	fake_ns += (ticks + oversleep) * NSEC_PER_MSEC;
+}
+static char recovery_log_text[512];
+static void recovery_log(const char *format, ...)
+{
+	va_list args; va_start(args, format);
+	int length = vsnprintf(recovery_log_text, sizeof(recovery_log_text), format, args);
+	va_end(args); assert(length > 0 && length < (int)sizeof(recovery_log_text));
+}
+#define pr_warn_ratelimited(...) do { ++recovery_warning_logs; recovery_log(__VA_ARGS__); } while (0)
+#define pr_info_ratelimited(...) do { ++recovery_info_logs; recovery_log(__VA_ARGS__); } while (0)
 struct list_head { struct list_head *next, *prev; };
 static void mutex_init(struct mutex *m) { m->unused = 0; }
 static void mutex_lock(struct mutex *m) { assert(m->unused == 0); m->unused = 1; }
@@ -114,8 +148,14 @@ static void *vmap(struct page **pages, unsigned long count, int flags, int prote
 static void vunmap(void *address) { kfree(address); }
 static struct page *alloc_page(int flags)
 {
-	(void)flags;
+	assert((flags & __GFP_DIRECT_RECLAIM) && (flags & __GFP_KSWAPD_RECLAIM));
+	assert((flags & (__GFP_ZERO | __GFP_NORETRY)) == (__GFP_ZERO | __GFP_NORETRY));
 	++page_attempts;
+	fake_ns += page_cost_ns;
+	if (persistent_page_failure || transient_page_failures || (page_fail_period && !(page_attempts % page_fail_period))) {
+		if (transient_page_failures) --transient_page_failures;
+		return NULL;
+	}
 	struct page *p = allocation(sizeof(*p));
 	if (p) { p->owned = 1; ++pages; }
 	return p;
@@ -130,7 +170,7 @@ static void __free_page(struct page *p)
 static bool fatal_signal_pending(void *task)
 {
 	assert(task == current);
-	return signal_after >= 0 && page_attempts == signal_after;
+	return (signal_after >= 0 && page_attempts == signal_after) || (signal_on_pause && pauses);
 }
 static void __module_get(void *module) { assert(module == THIS_MODULE); ++pins; }
 static struct dma_buf *dma_buf_export(struct dma_buf_export_info *info)
@@ -191,6 +231,15 @@ static void reset(void)
 	from_fault = to_fault = fd_failure = export_failure = export_owner_verified = 0;
 	remaps = remap_failure = vmap_failure = 0;
 	signal_after = -1;
+	recovery_lock_busy = pauses = persistent_page_failure = transient_page_failures = 0;
+	page_fail_period = 0;
+	recovery_warning_logs = recovery_info_logs = oversleep = signal_on_pause = 0;
+	fake_ns = 1; page_cost_ns = 0;
+	assert(!recovery_lock.unused);
+	atomic_store(&recovery_requests, 0); atomic_store(&recovery_retries, 0);
+	atomic_store(&recovery_successes, 0); atomic_store(&recovery_failures, 0);
+	atomic_store(&recovery_cancelled, 0); atomic_store(&recovery_deadlines, 0);
+	atomic_store(&recovery_busy, 0);
 	installed_buf = NULL;
 }
 static struct dma_heap_allocation_data request(void)
@@ -240,10 +289,46 @@ int main(void)
 	assert(invoke(&data, DMA_HEAP_IOCTL_ALLOC) == -EMFILE && !calls);
 	for (int fail = 1; fail <= 7; ++fail) {
 		reset(); data = request(); fail_at = fail;
-		assert(invoke(&data, DMA_HEAP_IOCTL_ALLOC) == -ENOMEM);
+		if (fail >= 3 && fail <= 6) {
+			assert(!invoke(&data, DMA_HEAP_IOCTL_ALLOC));
+			assert(pauses == 1 && atomic_load(&recovery_successes) == 1);
+			assert(pages == 4 && atomic_load(&charged_bytes) == 4 * PAGE_SIZE);
+			close_installed();
+		} else assert(invoke(&data, DMA_HEAP_IOCTL_ALLOC) == -ENOMEM);
 		assert(!pages && !reserved && !installed && !atomic_load(&charged_bytes));
 	}
-	for (int after = 0; after < 4; ++after) {
+	reset(); data = request(); transient_page_failures = 3;
+	assert(!invoke(&data, DMA_HEAP_IOCTL_ALLOC));
+	assert(pauses == 3 && fake_ns == 1 + 28 * NSEC_PER_MSEC);
+	assert(atomic_load(&recovery_retries) == 3 && atomic_load(&recovery_successes) == 1);
+	assert(recovery_info_logs == 1 && !recovery_warning_logs);
+	close_installed();
+	reset(); data = request(); persistent_page_failure = 1;
+	assert(invoke(&data, DMA_HEAP_IOCTL_ALLOC) == -ENOMEM);
+	assert(page_attempts == 4 && pauses == 3 && !pages && !reserved);
+	assert(atomic_load(&recovery_failures) == 1 && recovery_warning_logs == 1);
+	assert(strstr(recovery_log_text, "reason=retry-limit") && strstr(recovery_log_text, "retries=3"));
+	reset(); data = request(); page_fail_period = 3;
+	assert(invoke(&data, DMA_HEAP_IOCTL_ALLOC) == -ENOMEM);
+	assert(page_attempts == 12 && pauses == 3 && !pages && !reserved && !atomic_load(&charged_bytes));
+	reset(); data = request(); transient_page_failures = 1; oversleep = 100;
+	assert(invoke(&data, DMA_HEAP_IOCTL_ALLOC) == -ENOMEM);
+	assert(page_attempts == 1 && pauses == 1 && atomic_load(&recovery_deadlines) == 1);
+	reset(); data = request(); transient_page_failures = 1; page_cost_ns = 30 * NSEC_PER_MSEC;
+	assert(invoke(&data, DMA_HEAP_IOCTL_ALLOC) == -ENOMEM);
+	assert(pauses == 1 && atomic_load(&recovery_deadlines) == 1 && !pages);
+	reset(); data = request(); data.len = PAGE_SIZE;
+	transient_page_failures = 1; page_cost_ns = 64 * NSEC_PER_MSEC;
+	assert(invoke(&data, DMA_HEAP_IOCTL_ALLOC) == -ENOMEM);
+	assert(page_attempts == 2 && atomic_load(&recovery_deadlines) == 1 && !pages && !installed);
+	reset(); data = request(); persistent_page_failure = 1; recovery_lock_busy = 1;
+	assert(invoke(&data, DMA_HEAP_IOCTL_ALLOC) == -ENOMEM);
+	assert(page_attempts == 1 && !pauses && atomic_load(&recovery_busy) == 1);
+	reset(); data = request(); transient_page_failures = 1; signal_on_pause = 1;
+	assert(invoke(&data, DMA_HEAP_IOCTL_ALLOC) == -EINTR);
+	assert(page_attempts == 1 && pauses == 1 && atomic_load(&recovery_cancelled) == 1);
+	assert(!pages && !reserved && !atomic_load(&charged_bytes));
+	for (int after = 0; after <= 4; ++after) {
 		reset(); data = request(); signal_after = after;
 		assert(invoke(&data, DMA_HEAP_IOCTL_ALLOC) == -EINTR);
 	}

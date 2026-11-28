@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cstring>
 #include <initializer_list>
+#include <utility>
 #include "pen_mpp_encoder.h"
 
 static uint32_t library_abi;
@@ -47,9 +48,11 @@ int main() {
   for(uint32_t version:{0u,1u,2u,3u}) {
     library_abi=version;Library library;
     assert(library.Open({})==(version==2));
+    assert(library.handle.is_valid()==(version==2));
   }
   library_abi=2;
-  {omit_rates=true;Library library;assert(!library.Open({}));omit_rates=false;}
+  {omit_rates=true;Library library;assert(!library.Open({}) && !library.handle.is_valid());
+    omit_rates=false;assert(library.Open({}) && library.handle.is_valid());}
   {load_success=false;Library library;assert(!library.Open({}));load_success=true;}
   {Library library;assert(!library.Open({false,false}) && !library.Open({true,true}));}
   assert(!other_calls);

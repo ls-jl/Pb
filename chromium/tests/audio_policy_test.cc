@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ls-jl. SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
-#include "../embedder/pen_audio_policy.h"
+#include "../platform/audio/pen_audio_policy.h"
 #include <cassert>
 int main() {
   for (unsigned flags=0;flags<32;++flags)

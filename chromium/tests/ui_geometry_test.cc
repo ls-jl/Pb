@@ -76,7 +76,11 @@ int main() {
                    std::array{1210,568}, std::array{280,936}, std::array{936,280}}) {
     for (int buttons : {4,5}) {
       auto geometry = pen::Geometry(size[0], size[1], true, buttons);
-      assert(geometry.toolbar_height == (size[0] < size[1] ? 80 : 44));
+      auto capsule = pen::Geometry(size[0], size[1], pen::ToolbarMode::kCapsule, buttons);
+      assert(capsule.Capsule().y >= capsule.TopEdge());
+      assert(capsule.Capsule().y + capsule.Capsule().height <= capsule.toolbar_height);
+      assert(capsule.toolbar_height < geometry.toolbar_height);
+      assert(geometry.Address().y >= geometry.TopEdge());
       auto content = geometry.Content();
       auto recovery=pen::RecoveryBounds(content.width,content.height);
       for(auto rect:{recovery.title,recovery.message,recovery.retry,recovery.home}) {
@@ -107,7 +111,7 @@ int main() {
         }
         // Adding/expanding the status only subdivides the old URL slot.
         const auto web = geometry.Content();
-        assert(web.x == 0 && web.y == (geometry.portrait ? 80 : 44));
+        assert(web.x == 0 && web.y == geometry.toolbar_height);
         assert(web.width == size[0] && web.height == size[1] - web.y);
         assert(web.y == content.y && web.height == content.height);
       }

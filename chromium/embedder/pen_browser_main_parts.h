@@ -15,7 +15,8 @@
 #include "base/functional/callback.h"
 
 namespace display { class Screen; }
-namespace content { class BrowserContext; }
+namespace content { class BrowserContext; class RenderFrameHost; }
+class GURL;
 namespace views { class ViewsDelegate; class LayoutProvider; }
 namespace wm { class WMState; }
 namespace url { class Origin; }
@@ -37,6 +38,7 @@ class BrowserMainParts final : public content::BrowserMainParts {
   void PostMainMessageLoopRun() override;
   void PostDestroyThreads() override;
   content::BrowserContext* GetContext();
+  bool ArmDeferredPopup(content::RenderFrameHost*, const GURL&, bool eligible);
   base::WeakPtr<BrowserMainParts> GetWeakPtr();
   void CaptureDeviceClosed(const CaptureRequestKey&, unsigned, const url::Origin&);
  private:

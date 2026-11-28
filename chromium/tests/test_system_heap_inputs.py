@@ -25,49 +25,18 @@ def digest(data):return hashlib.sha256(data).hexdigest()
 
 
 class AdmissionTests(unittest.TestCase):
-    def test_allocator_matrix_requires_every_stock_target_and_exact_boot(self):
+    def test_allocator_has_independent_abi_profile_not_a_board_boot_matrix(self):
         runtime=self.root/'chromium/runtime';runtime.mkdir(parents=True)
         heap=(PROJECT/'chromium/runtime/pen-system-heap-profile.h').read_text()
-        stock=(PROJECT/'chromium/runtime/pen-gpu-stock-profile.h').read_text()
         header=runtime/'pen-system-heap-profile.h';header.write_text(heap)
-        (runtime/'pen-gpu-stock-profile.h').write_text(stock)
-        expected=REAL_PINS(self.root)['targets']
-        self.assertEqual({row['board'] for row in expected},
-            {'rockchip,rk3562-orange-v10','rockchip,rk3562-y02-v10'})
-        orange=next(line for line in heap.splitlines(True) if '{"rockchip,rk3562-orange-v10"' in line)
-        for text in (heap.replace(orange,''),heap.replace(orange,orange+orange),
-                     heap.replace('rockchip,rk3562-orange-v10','rockchip,rk3562-unknown-v10'),
-                     heap.replace(expected[0]['boot_sha256'],'0'*64)):
+        expected=REAL_PINS(self.root)
+        self.assertEqual(expected['compatibility'],'arm64-5.10.160-cached-dmabuf-v1')
+        self.assertNotIn('targets',expected)
+        self.assertEqual(expected,REAL_PINS())
+        for text in (heap.replace('kSystemHeapSha[]','invalid[]'),
+                     heap.replace(expected['sha256'],'invalid+sha'),heap+heap):
             header.write_text(text)
             with self.assertRaises(ValueError):REAL_PINS(self.root)
-        # A future board must explicitly choose system-only instead of being
-        # silently omitted; its owned allocator remains disabled.
-        header.write_text(heap.replace(orange,orange.replace(',true}',',false}')))
-        self.assertFalse(REAL_PINS(self.root)['targets'][0]['owned_allocator'])
-        new_boot='ab'*32
-        header.write_text(heap.replace(orange,orange+orange.replace(expected[0]['boot_sha256'],new_boot)))
-        with self.assertRaises(ValueError):REAL_PINS(self.root)
-        stock_line=next(line for line in stock.splitlines(True) if '{"rockchip,rk3562-orange-v10"' in line)
-        (runtime/'pen-gpu-stock-profile.h').write_text(
-            stock.replace(stock_line,stock_line+stock_line.replace(expected[0]['boot_sha256'],new_boot)))
-        self.assertIn(dict(board=expected[0]['board'],boot_sha256=new_boot,owned_allocator=True),
-                      REAL_PINS(self.root)['targets'])
-
-    def test_real_allocator_gate_rejects_cross_board_boots_and_unknown_devices(self):
-        rows=REAL_PINS()['targets']
-        cc=self.root/'targets.cc'
-        cc.write_text('#include "pen-system-heap-profile.h"\n#include <cassert>\nint main(){\n'+
-            ''.join('assert('+('' if r['owned_allocator'] else '!')+
-                'pen::gpu::SystemHeapTargetAllowed("'+r['board']+'","'+r['boot_sha256']+'"));\n'
-                'assert(!pen::gpu::SystemHeapTargetAllowed("'+r['board']+'","'+('0'*64)+'"));\n'
-                for r in rows)+
-            'assert(!pen::gpu::SystemHeapTargetAllowed("unknown","'+rows[0]['boot_sha256']+'"));\n'+
-            'assert(!pen::gpu::SystemHeapTargetAllowed("'+rows[0]['board']+'","'+rows[1]['boot_sha256']+'"));\n}\n')
-        binary=self.root/'targets'
-        subprocess.run(['c++','-std=c++17','-O1','-Wall','-Wextra','-Werror',
-            '-fsanitize=address,undefined','-fno-pie','-no-pie','-I'+str(PROJECT/'chromium/runtime'),
-            str(cc),'-o',str(binary)],check=True,timeout=30)
-        subprocess.run([str(binary)],check=True,timeout=5)
 
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory(prefix='pen-heap-policy-')
@@ -110,8 +79,8 @@ class AdmissionTests(unittest.TestCase):
             lambda m:m.update(generated_code_cache_trial='profile-v1'),
             lambda m:m['gpu_system_heap_owner'].update(normal_package_allowed=False),
             lambda m:m['gpu_system_heap_owner']['target'].update(board='unknown'),
-            lambda m:m['gpu_system_heap_owner']['target']['boards'].pop(),
-            lambda m:m['gpu_system_heap_owner']['target']['boards'][0].update(owned_allocator=False),
+            lambda m:m['gpu_system_heap_owner']['target'].update(page_size=65536),
+            lambda m:m['gpu_system_heap_owner']['target'].update(compatibility='unreviewed'),
             lambda m:m['gpu_system_heap_owner']['sources'].pop('chromium/runtime/pen-gpu-owner.cc'),
             lambda m:m['launcher_inputs'].pop('gpu_system_heap_owner'),
             lambda m:m['helper_inputs'].clear(),lambda m:m['launcher_inputs'].clear(),

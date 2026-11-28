@@ -1,0 +1,121 @@
+diff --git a/content/browser/renderer_host/render_widget_host_view_aura.cc b/content/browser/renderer_host/render_widget_host_view_aura.cc
+--- a/content/browser/renderer_host/render_widget_host_view_aura.cc
++++ b/content/browser/renderer_host/render_widget_host_view_aura.cc
+@@ -55,5 +55,6 @@
+ #include "content/public/browser/content_browser_client.h"
+ #include "content/public/browser/device_service.h"
++#include "content/public/browser/pen_root_scroll_feedback.h"
+ #include "content/public/browser/render_view_host.h"
+ #include "content/public/common/page_visibility_state.h"
+ #include "services/service_manager/public/cpp/interface_provider.h"
+@@ -166,8 +167,29 @@
+ #endif
+
++namespace content {
++struct PenRootScrollFeedback {
++  base::TimeTicks activation_time;
++  base::TimeTicks top_overscroll;
++  bool at_top = false;
++};
++}  // namespace content
++
++DEFINE_UI_CLASS_PROPERTY_TYPE(content::PenRootScrollFeedback*)
++
+ namespace content {
+
+ namespace {
++DEFINE_OWNED_UI_CLASS_PROPERTY_KEY(PenRootScrollFeedback, kPenRootScrollFeedbackKey)
++
++PenRootScrollFeedback* EnsurePenRootScrollFeedback(aura::Window* window) {
++  if (!window)
++    return nullptr;
++  if (auto* feedback = window->GetProperty(kPenRootScrollFeedbackKey))
++    return feedback;
++  return window->SetProperty(kPenRootScrollFeedbackKey,
++                             std::make_unique<PenRootScrollFeedback>());
++}
++
+ // Guards CHECKing that the UI compositor LSI is only ever invalid when
+ // `RenderWidgetHost` is hidden.
+ // TODO(crbug.com/330301468): Remove this once we determine the cause of failure
+@@ -1300,7 +1322,31 @@
+ }
+
++std::optional<bool> PenRootScrollAtTop(RenderWidgetHostView* view,
++                                      base::TimeTicks since) {
++  auto* window = view ? view->GetNativeView() : nullptr;
++  const auto* feedback = window ? window->GetProperty(kPenRootScrollFeedbackKey) : nullptr;
++  if (!feedback || feedback->activation_time.is_null() ||
++      feedback->activation_time < since)
++    return std::nullopt;
++  return feedback->at_top;
++}
++
++bool PenRootTopOverscrollSince(RenderWidgetHostView* view,
++                               base::TimeTicks since) {
++  auto* window = view ? view->GetNativeView() : nullptr;
++  const auto* feedback = window ? window->GetProperty(kPenRootScrollFeedbackKey) : nullptr;
++  return feedback && !feedback->top_overscroll.is_null() &&
++         feedback->top_overscroll >= since;
++}
++
+ void RenderWidgetHostViewAura::DidOverscroll(
+     const ui::DidOverscrollParams& params) {
++  if (params.source_device == blink::WebGestureDevice::kTouchscreen &&
++      params.latest_overscroll_delta.y() < 0 &&
++      params.current_fling_velocity.IsZero()) {
++    if (auto* feedback = EnsurePenRootScrollFeedback(GetNativeView()))
++      feedback->top_overscroll = base::TimeTicks::Now();
++  }
+   if (overscroll_controller_)
+     overscroll_controller_->OnDidOverscroll(params);
+ }
+@@ -2839,5 +2885,10 @@
+       host()->render_frame_metadata_provider()->LastRenderFrameMetadata();
+
++  if (auto* feedback = EnsurePenRootScrollFeedback(GetNativeView())) {
++    feedback->activation_time = activation_time;
++    feedback->at_top = metadata.is_scroll_offset_at_top;
++  }
++
+   // TODO(crbug.com/40219248): Remove toSkColor and make all SkColor4f.
+   SetContentBackgroundColor(metadata.root_background_color.toSkColor());
+   if (inset_surface_id_.is_valid() && metadata.local_surface_id &&
+diff --git a/content/public/browser/BUILD.gn b/content/public/browser/BUILD.gn
+--- a/content/public/browser/BUILD.gn
++++ b/content/public/browser/BUILD.gn
+@@ -302,5 +302,6 @@
+     "peer_connection_tracker_host_observer.h",
+     "per_web_ui_browser_interface_broker.h",
++    "pen_root_scroll_feedback.h",
+     "permission_controller.h",
+     "permission_controller_delegate.cc",
+     "permission_controller_delegate.h",
+diff --git a/content/public/browser/pen_root_scroll_feedback.h b/content/public/browser/pen_root_scroll_feedback.h
+new file mode 100644
+--- /dev/null
++++ b/content/public/browser/pen_root_scroll_feedback.h
+@@ -0,0 +1,23 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#ifndef CONTENT_PUBLIC_BROWSER_PEN_ROOT_SCROLL_FEEDBACK_H_
++#define CONTENT_PUBLIC_BROWSER_PEN_ROOT_SCROLL_FEEDBACK_H_
++
++#include <optional>
++
++#include "base/time/time.h"
++#include "content/common/content_export.h"
++
++namespace content {
++class RenderWidgetHostView;
++
++// Aura's activated main viewport feedback. Missing means unknown, not at top.
++CONTENT_EXPORT std::optional<bool> PenRootScrollAtTop(
++    RenderWidgetHostView* view, base::TimeTicks since);
++CONTENT_EXPORT bool PenRootTopOverscrollSince(
++    RenderWidgetHostView* view, base::TimeTicks since);
++}  // namespace content
++
++#endif  // CONTENT_PUBLIC_BROWSER_PEN_ROOT_SCROLL_FEEDBACK_H_

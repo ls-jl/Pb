@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from supervisor_runtime_fixture import stage_runtime_boundary
 
 PROJECT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(PROJECT/'chromium'))
@@ -45,6 +46,8 @@ class SupervisorTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         root=Path(temporary.name);runtime=root/'runtime';work=root/'chromium-lab-heap'
         runtime.mkdir(mode=0o700);work.mkdir(mode=0o700);(runtime/'libexec').mkdir()
+        (runtime/'lib').mkdir()
+        stage_runtime_boundary(runtime, gpu=True)
         session='a'*32
         (work/'browser-session').write_text(session);(work/'browser-session').chmod(0o600)
         shutil.copyfile(self.root/'owner',runtime/'libexec/pen-gpu-owner');(runtime/'libexec/pen-gpu-owner').chmod(0o755)

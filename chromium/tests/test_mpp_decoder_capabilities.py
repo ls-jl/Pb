@@ -14,7 +14,9 @@ class DecoderCapabilities(unittest.TestCase):
         source=(ROOT/'chromium/embedder/pen_mpp_video_decoder.cc').read_text()
         actual=method(source,'SupportedVideoDecoderConfigs CodecConfigs(')+'\n'+method(source,'SupportedVideoDecoderConfigs PenMppVideoDecoder::GetSupportedConfigs(')
         template=Path(__file__).with_name('mpp_decoder_capabilities_fixture.cc').read_text()
-        code=template.replace('PRODUCTION_CONFIGS',actual)
+        probe=(ROOT/'chromium/platform/media/pen-mpp-decoder-library.h').read_text()
+        code=template.replace('PRODUCTION_CONFIGS',actual).replace('PRODUCTION_PROBE',
+            method(probe,'MppDecodeCapabilities ProbeMppDecoder('))
         env=dict(os.environ,ASAN_OPTIONS='abort_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1')
         with tempfile.TemporaryDirectory(prefix='mpp-decoder-capabilities-') as temporary:
             path=Path(temporary)/'test.cc';binary=path.with_suffix('');path.write_text(code)

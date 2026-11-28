@@ -177,12 +177,12 @@ class CoordinateTests(unittest.TestCase):
             int main() {
               const auto panel = pen::Geometry(936, 280, true).Panel(true);
               const int viewport = panel.height - 2;
-              assert(viewport == 234);
-              assert(pen::TabsContentHeight(8) - viewport == 286);
-              assert(pen::TabsSelectionOffset(8, 6, viewport) == 286);
-              assert(pen::TabsSelectionOffset(8, 7, viewport) == 286);
-              assert(pen::TabsContentHeight(10) - viewport == 414);
-              assert(panel.y + 1 + 8 + 7*64 - 286 + 28 == 243);
+              assert(viewport == 233);
+              assert(pen::TabsContentHeight(8) - viewport == 287);
+              assert(pen::TabsSelectionOffset(8, 6, viewport) == 287);
+              assert(pen::TabsSelectionOffset(8, 7, viewport) == 287);
+              assert(pen::TabsContentHeight(10) - viewport == 415);
+              assert(panel.y + 1 + 8 + 7*64 - 287 + 28 == 243);
               const auto portrait = pen::Geometry(280, 936, true).Panel(true);
               assert(portrait.x == 0 && portrait.width == 280);
               assert(portrait.y == 80 && portrait.height == 669);

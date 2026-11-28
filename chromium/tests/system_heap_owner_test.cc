@@ -101,7 +101,8 @@ extern "C" long __wrap_syscall(long number,...) {
 }
 namespace {
 struct SystemHeapTestPeer {
-  static void Pin(SystemHeapOperations& ops,const ModulePin* pin) {ops.module_=pin;}
+  static void Pin(SystemHeapOperations& ops,const ModulePin* pin) {ops.module_=pin;ops.features_=[](int){return true;};}
+  static void DenyFeatures(SystemHeapOperations& ops) {ops.features_=[](int){return false;};}
 };
 }
 
@@ -143,8 +144,10 @@ int main(int argc,char** argv) {
   {
     SystemHeapOperations ops(fixture,boot,session,1,token,directory,[&] {return cancelled;},[&] {return allowWait;});
     SystemHeapTestPeer::Pin(ops,&pin);ops.Allow(mode!="denied");
+    if(mode=="features-denied")SystemHeapTestPeer::DenyFeatures(ops);
     ResourceOwner<1> owner(ops);
     if(mode=="foreign")fs::create_directories(fixture+"/dev/dma_heap");
+    if(mode=="tainted")put(fixture+"/taint",std::to_string(4096|(1<<9))+"\n");
     if(mode=="hash")put(payload,"changed-module");
     rejectLoad=mode=="reject";unknownLoad=mode=="unknown";failJournal=mode=="journal";denyPin=mode=="probe";
     mdevMode=mode=="mdev";devtmpfsParent=mode=="devtmpfs";

@@ -40,10 +40,13 @@
 #include "ui/gfx/geometry/point.h"
 
 namespace content { class BrowserContext; class WebContents; class PenMemoryActivityObserver; }
+#include "pen_browser/pen_ui_geometry.h"
+
 namespace views { class View; class WebView; class Textfield; class Widget; class WidgetDelegate;
-class ImageButton; class MdTextButton; class ProgressBar; class ScrollView; class Button; class Label; }
+class ImageButton; class MdTextButton; class ProgressBar; class ScrollView; class Button; class Label; class LabelButton; }
 namespace gfx { class Size; }
 namespace pen {
+class AudioRoutes;
 struct CaptureRequestKey;
 class NativeKeyboard;
 class ExtensionSurface;
@@ -98,6 +101,7 @@ class Window final : public content::WebContentsDelegate,
       const blink::WebInputEvent&) override;
   void TitleWasSet(content::NavigationEntry*) override;
   void LoadProgressChanged(double) override;
+  void DidChangeVisibleSecurityState() override;
   void DidStartLoading() override;
   void DidStopLoading() override;
   void PrimaryMainFrameRenderProcessGone(base::TerminationStatus) override;
@@ -107,6 +111,8 @@ class Window final : public content::WebContentsDelegate,
   void EnterFullscreenModeForTab(content::RenderFrameHost*, const blink::mojom::FullscreenOptions&) override;
   void ExitFullscreenModeForTab(content::WebContents*) override;
   bool IsFullscreenForTabOrPending(const content::WebContents*) override;
+  bool ArmDeferredPopup(content::RenderFrameHost*, const GURL&, bool eligible);
+  void DidStartNavigation(content::NavigationHandle*) override;
   content::WebContents* OpenURLFromTab(content::WebContents*,const content::OpenURLParams&,
       base::OnceCallback<void(content::NavigationHandle&)>) override;
   bool IsWebContentsCreationOverridden(content::RenderFrameHost*,content::SiteInstance*,
@@ -114,6 +120,8 @@ class Window final : public content::WebContentsDelegate,
   content::WebContents* CreateCustomWebContents(content::RenderFrameHost*,content::SiteInstance*,bool,
       const GURL&,const std::string&,const GURL&,WindowOpenDisposition,const blink::mojom::WindowFeatures&,
       const content::StoragePartitionConfig&,content::SessionStorageNamespace*) override;
+  content::WebContents* AddNewContents(content::WebContents*,std::unique_ptr<content::WebContents>,
+      const GURL&,WindowOpenDisposition,const blink::mojom::WindowFeatures&,bool,bool*) override;
   void OnTouchEvent(ui::TouchEvent*) override;
   void OnMouseEvent(ui::MouseEvent*) override;
   void OnGestureEvent(ui::GestureEvent*) override;
@@ -131,7 +139,21 @@ class Window final : public content::WebContentsDelegate,
   bool CanApplyExtensionTabCommand(const ExtensionTabCommand&) const;
   void FinishExtensionTabChange(ExtensionTabCommand, ExtensionTabCallback, int64_t);
   void RemoveExtensionTabs(ExtensionTabCommand, ExtensionTabCallback);
-  void CreateContents();
+  void CreateContents(std::unique_ptr<content::WebContents> replacement = nullptr);
+  bool CanStageDeferredPopup(content::RenderFrameHost*, const GURL&) const;
+  void CancelDeferredPopup();
+  void PresentDeferredPopup(uint64_t sequence, int entry_id, bool record_visit);
+  class DeferredPopupObserver final : public content::WebContentsObserver,
+                                      public content::WebContentsDelegate {
+   public:
+    DeferredPopupObserver(content::WebContents*, base::WeakPtr<Window>, uint64_t);
+    ~DeferredPopupObserver() override;
+    void DidFinishNavigation(content::NavigationHandle*) override;
+    void CloseContents(content::WebContents*) override;
+   private:
+    base::WeakPtr<Window> window_;
+    uint64_t sequence_;
+  };
   void OpenUpdatePanel();
   void CheckForUpdate();
   void DownloadUpdate();
@@ -166,6 +188,7 @@ class Window final : public content::WebContentsDelegate,
   void UpdateCaptureIndicator(unsigned, bool);
   void OpenPermissions();
   void UpdatePermissionStatus();
+  void AudioRoutesChanged(bool refresh_panel);
   const char* PermissionState(content::RenderFrameHost*, unsigned, const char*) const;
   bool CaptureWebPoint(gfx::Point) const;
   void RestoreTab(bool load = true);
@@ -205,6 +228,7 @@ class Window final : public content::WebContentsDelegate,
   void CancelToolbarVisibility();
   void DeferToolbarVisibility(const blink::WebInputEvent&);
   void FinishShutdown(int code,bool completed);
+  bool CanSwipeBack() const;
   void PublishGesturePolicy();
   void ApplyTheme();
   void RefreshPages(bool reset_scroll = false);
@@ -221,6 +245,10 @@ class Window final : public content::WebContentsDelegate,
   void RemoveBrowsingData(uint64_t mask);
   void FinishBrowsingDataRemoval(bool failed, bool shader_pending);
   void SetToolbarVisible(bool visible);
+  void SyncToolbarPresentation();
+  void ToggleToolbarManually();
+  void UpdateCapsuleAddress();
+  bool CanToggleToolbar() const;
   std::string Workdir() const;
   std::string Renderer() const;
   uint32_t RendererEvidenceFlags() const;
@@ -238,6 +266,14 @@ class Window final : public content::WebContentsDelegate,
   uint64_t close_epoch_ = 0;
   uint64_t navigation_epoch_ = 0;
   size_t pending_popups_ = 0;
+  std::optional<content::GlobalRenderFrameHostId> deferred_popup_ticket_;
+  std::optional<content::GlobalRenderFrameHostId> deferred_popup_creation_;
+  std::unique_ptr<content::WebContents> deferred_popup_;
+  std::unique_ptr<DeferredPopupObserver> deferred_popup_observer_;
+  // At most one hidden opener, and only while its promoted popup is active.
+  std::unique_ptr<content::WebContents> live_popup_opener_;
+  base::OneShotTimer deferred_popup_timeout_;
+  uint64_t deferred_popup_sequence_ = 0;
   std::shared_ptr<NavigationVisit> visit_;
   std::optional<std::pair<bool, bool>> navigation_buttons_;
   bool session_save_in_flight_ = false;
@@ -282,8 +318,11 @@ class Window final : public content::WebContentsDelegate,
   bool shutdown_finished_ = false;
   std::set<int> contacts_;
   base::OneShotTimer toolbar_timer_;
+  int display_refresh_millihz_=0;
+  std::optional<char> gesture_policy_;
   uint64_t toolbar_visibility_epoch_ = 0;
   CapsuleState capsule_;
+  ToolbarPresentation toolbar_presentation_;
   bool capsule_forward_ = false;
   bool page_at_top_ = true;
   bool capsule_web_gesture_ = false;
@@ -307,6 +346,11 @@ class Window final : public content::WebContentsDelegate,
   std::unique_ptr<content::WebContents> contents_;
   std::unique_ptr<content::PenMemoryActivityObserver> memory_activity_;
   std::unique_ptr<NativeKeyboard> keyboard_;
+  std::unique_ptr<AudioRoutes> audio_routes_;
+  raw_ptr<views::View> audio_notice_ = nullptr;
+  uint64_t audio_notice_loss_ = 0;
+  bool audio_notice_can_restore_ = false;
+  bool audio_notice_output_error_ = false;
   std::unique_ptr<ExtensionSurface> extension_surface_;
   std::unique_ptr<ExtensionPermissionPrompt> extension_permission_prompt_;
   std::unique_ptr<UpdateController> update_controller_;
