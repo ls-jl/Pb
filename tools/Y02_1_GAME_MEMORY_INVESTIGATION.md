@@ -377,6 +377,40 @@ proof of a Chromium leak. Do not free those mappings, reset NPU, modify another
 app or invoke firmware allocator trim to manufacture browser memory savings.
 Metadata does not identify which model or higher-level feature owns them.
 
+## Post-Trial Firmware Removal Recurrence
+
+The completed independent checks still find both applications at 16:57. Later,
+without a kernel reboot, the host reinitializes at 16:58:41 and system Home's
+`AppWhitelistCleaner` explicitly removes Chromium and PStore at 16:59:14. This
+precedes the upload-reclamation device trials. The raw evidence remains local
+under the upload experiment's `uninstall-recurrence/` directory, not in Git or
+the upload service. Both missing user-authorized packages are restored without
+overwriting an existing application/data directory.
+
+The cause of this additional host exit is **unknown**, not another proved OOM.
+Read-only inspection finds the firmware's `runDictPen` wrapper clears dmesg
+before starting MiniApp, deletes old standard-output logs, and disables core
+dumps in the current configuration. Thus absence of a new OOM/GPU-fault line
+afterward is not negative proof of the previous process's failure mode. Do not
+enable credential-bearing core dumps, alter the wrapper, or patch the whitelist
+to conceal this evidence gap. The wrapper also has separate crash-loop and
+filesystem-error reboot paths; their existence does not prove either caused
+the earlier full restart.
+
+The new same-engine upload work is described in
+[GPU upload reclamation status](GPU_UPLOAD_RECLAMATION_STATUS.md). Its ordinary
+configuration retains emergency containment and leaves reclamation disabled.
+Injected cache retirement alone is not a solution to the firmware's independent
+uninstall policy or a measured reduction of the game's cold-load peak.
+The final current-engine ordinary package, SHA256
+`db3416acaa374da40f023d2e3a316567df1924aa6cde95ca77ded445a34c6143`,
+passes focused GPU/WebGL/cleanup checks on Y02, Y02-1 and Y07. Each has 1,015
+installed runtime hashes and its JSAPI binding verified; the experimental
+setting is absent, no browser process remains and plane 75 is released. This
+extends the earlier allocator evidence without repeating artificial allocator
+exhaustion or claiming full-game FPS, real glibc 2.31 firmware, a new release,
+or a fix to the vendor whitelist.
+
 ## Remaining Limits
 
 - Common cold-load stalls, tutorial pacing and long-run active gameplay remain
