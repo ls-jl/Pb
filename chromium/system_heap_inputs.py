@@ -1,4 +1,4 @@
-"""Source-bound per-boot allocator policy; development is not public approval."""
+"""Source-bound independent allocator; native feature matching grants load admission."""
 import hashlib
 import gzip
 import io
@@ -38,23 +38,7 @@ def pins(project=None):
     def field(name):
         rows=re.findall(r'kSystemHeap'+name+r'\[\]="([a-z0-9,.-]+)";',body)
         require(len(rows)==1,'missing profile '+name);return rows[0]
-    def targets(text,name):
-        tables=re.findall(r'\b'+name+r'\[\]\s*=\s*\{([^;]+)\};',text)
-        require(len(tables)==1,'missing/ambiguous target table '+name)
-        row=r'\s*\{"([a-z0-9,.-]+)","([a-f0-9]{64})",(true|false)\},'
-        parsed=list(re.finditer(row,tables[0]))
-        require(parsed and ''.join(m[0] for m in parsed).strip()==tables[0].strip(),
-            'malformed target table '+name)
-        result=[dict(board=m[1],boot_sha256=m[2],owned_allocator=m[3]=='true') for m in parsed]
-        require(len({(r['board'],r['boot_sha256']) for r in result})==len(result),
-            'duplicate board/boot target '+name)
-        return result
-    rows=targets(body,'kSystemHeapTargets')
-    stock=targets((project/'chromium/runtime/pen-gpu-stock-profile.h').read_text(),'kTargets')
-    require({(r['board'],r['boot_sha256']) for r in rows}==
-        {(r['board'],r['boot_sha256']) for r in stock},
-        'stock GPU targets require matching explicit allocator policies')
-    return dict(targets=rows,sha256=field('Sha'),
+    return dict(compatibility='arm64-5.10.160-cached-dmabuf-v1',sha256=field('Sha'),
                 note_sha256=field('Note'),receipt_sha256=field('ReceiptSha'))
 
 
@@ -63,7 +47,9 @@ def source_inputs(project=None):
     names={SOURCE_ROOT+n for n in SOURCE_NAMES}|{'chromium/system_heap_inputs.py',
         'chromium/runtime/pen-gpu-owner.cc','chromium/runtime/pen-gpu-owner-state.h',
         'chromium/runtime/pen-system-heap-profile.h','chromium/runtime/pen-mali-profile.h',
-        'chromium/runtime/pen-gpu-stock-profile.h'}
+        'chromium/runtime/pen-gpu-stock-profile.h','chromium/runtime/pen-kernel-admission.h',
+        'chromium/runtime/pen-kernel-features.h','chromium/runtime/pen-kernel-sync-features.inc',
+        'chromium/scripts/build_system_heap.py'}
     return {name:sha(project/name) for name in sorted(names)}
 
 
@@ -86,7 +72,7 @@ def descriptor(project=None):
         SOURCE_ARCHIVE:hashlib.sha256(source_archive(project)).hexdigest(),
         **{LICENSE_ROOT+'/'+Path(name).name:digest for name,digest in LICENSES.items()}}
     return dict(kind=PROFILE,normal_package_allowed=True,public_release_accepted=False,
-        target=dict(boards=pin['targets'],kernel='5.10.160',machine='aarch64'),
+        target=dict(kernel='5.10.160',machine='aarch64',page_size=4096,compatibility=pin['compatibility']),
         kernel_revision=KERNEL_REVISION,module_note_sha256=pin['note_sha256'],sources=source_inputs(project),
         source_files={name:sha(project/(SOURCE_ROOT+name)) for name in SOURCE_NAMES},files=files)
 
@@ -115,6 +101,7 @@ def candidate(build):
         record['kernel_revision']==KERNEL_REVISION and record['original_config_sha256']==CONFIG_SHA and
         record['generated_config_sha256']==CONFIG_SHA,'compile cohort changed')
     require(record['sources']=={SOURCE_ROOT+name:sha(PROJECT/(SOURCE_ROOT+name)) for name in SOURCE_NAMES},'stale module sources')
+    require(record.get('builder_sha256')==sha(PROJECT/'chromium/scripts/build_system_heap.py'),'stale allocator builder')
     from elftools.elf.elffile import ELFFile
     with module.open('rb') as stream:
         elf=ELFFile(stream);note=elf.get_section_by_name('.note.gnu.build-id');info=elf.get_section_by_name('.modinfo')

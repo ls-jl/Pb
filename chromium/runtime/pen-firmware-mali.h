@@ -34,13 +34,9 @@ inline bool FirmwareMaliReceipt(std::string_view receipt, std::string_view ident
 }
 
 template <class Match>
-bool FirmwareMaliAllowed(bool borrowed, bool heapAbsent, bool developmentG29,
-                         long pageSize, Match match) {
-  if (!borrowed || !heapAbsent || !developmentG29 || pageSize != 4096)
-    return false;
-  for (const auto& library : kFirmwareMali)
-    if (!match(library))
-      return false;
+bool FirmwareMaliCompatible(long pageSize,Match match) {
+  if(pageSize!=4096)return false;
+  for(const auto& library:kFirmwareMali)if(!match(library))return false;
   return true;
 }
 

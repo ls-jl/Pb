@@ -125,6 +125,7 @@ with (var/'browser-driver-search').open('a') as log:
 if os.environ.get('NATIVE_STARTUP_URL_TEST')=='1':sys.exit(74)
 if os.environ.get('NATIVE_OWNER_BROWSER_TEST')=='startup-failure':
     sys.exit(91 if '--pen-renderer-status=gpu' in sys.argv else 74)
+if os.environ.get('NATIVE_OWNER_BROWSER_TEST')=='firmware-success':sys.exit(91 if n==1 else 74)
 if os.environ.get('NATIVE_OWNER_BROWSER_TEST')=='restarts':sys.exit(75 if n<3 else 74)
 ipc_test=os.environ.get('NATIVE_IPC_DIRECTORY_TEST')
 if ipc_test:
@@ -327,15 +328,19 @@ def forbidden(*_):write('owner-forbidden-signal','1')
 signal.signal(signal.SIGTERM,forbidden)
 signal.signal(signal.SIGHUP,forbidden)
 write('owner-started',str(os.getpid()))
+with (work/'owner-choices').open('a') as log:log.write(os.environ['CHROMIUM_GPU_USERLAND']+'\\n')
 if case!='unready-stop':
-    write('gpu-profile','gpu')
+    firmware_retry=os.environ['CHROMIUM_GPU_USERLAND']=='firmware'
+    unavailable=firmware_retry and case=='startup-retry'
+    write('gpu-profile','cpu-unavailable' if unavailable else 'gpu')
     ack('gpu-owner-route','borrowed' if case in ('normal','firmware','firmware-stale') else 'owned')
     if case=='wrong-session':write('gpu-owner-ready','b'*32+'\\n'+generation+'\\n'+str(os.getpid())+'\\ngpu')
     elif case=='wrong-generation':write('gpu-owner-ready',session+'\\n999\\n'+str(os.getpid())+'\\ngpu')
     elif case=='wrong-pid':write('gpu-owner-ready',session+'\\n'+generation+'\\n1\\ngpu')
     elif case=='bad-profile':ack('gpu-owner-ready','cpu-fallback')
     elif case=='firmware-stale':write('gpu-owner-ready',session+'\\n999\\n'+str(os.getpid())+'\\ngpu-firmware-mali-g13')
-    elif case in ('firmware','firmware-owned'):ack('gpu-owner-ready','gpu-firmware-mali-g13')
+    elif unavailable:ack('gpu-owner-ready','cpu-unavailable')
+    elif case in ('firmware','firmware-owned') or (firmware_retry and case in ('startup-firmware','startup-exhausted')):ack('gpu-owner-ready','gpu-firmware-mali-g13')
     else:ack('gpu-owner-ready','gpu')
 command=sys.stdin.readline()
 write('owner-command',command)
@@ -348,21 +353,22 @@ else:ack('gpu-owner-exit','released')
 sys.exit(0)
 ''')
         cases=[]
-        successful=('normal','ignored-sigchld','delayed-release','startup-retry','restarts','firmware')
+        successful=('normal','ignored-sigchld','delayed-release','startup-retry','startup-firmware',
+                    'startup-exhausted','restarts','firmware','firmware-owned')
         for case in ('normal','firmware','firmware-owned','firmware-stale','ignored-sigchld','wrong-session','wrong-generation','wrong-pid','bad-profile',
                      'missing-release','wrong-release','delayed-release','unready-stop',
-                     'startup-retry','startup-no-release','restarts'):
-            mode='auto' if case in ('startup-retry','startup-no-release') else 'required'
+                     'startup-retry','startup-firmware','startup-exhausted','startup-no-release','restarts'):
+            mode='auto' if case.startswith('startup-') else 'required'
             private('gpu-mode',mode)
             # This fixture invokes the supervisor directly, bypassing the host
             # consume-before-start contract. Retire its preceding fixture receipt.
             (var/'browser-exit.json').unlink(missing_ok=True)
             private('trials','0')
-            for name in ('owner-started','owner-command','owner-forbidden-signal','gpu-owner-ready','gpu-owner-exit'):
+            for name in ('owner-started','owner-command','owner-choices','owner-forbidden-signal','gpu-owner-ready','gpu-owner-exit'):
                 (var/name).unlink(missing_ok=True)
             start=len((var/'observed').read_text().splitlines())
             child_env=dict(env,CHROMIUM_GPU_MODE=mode,NATIVE_OWNER_CASE='missing-release' if case=='startup-no-release' else case)
-            if case.startswith('startup-'):child_env['NATIVE_OWNER_BROWSER_TEST']='startup-failure'
+            if case.startswith('startup-'):child_env['NATIVE_OWNER_BROWSER_TEST']='firmware-success' if case=='startup-firmware' else 'startup-failure'
             elif case=='restarts':child_env['NATIVE_OWNER_BROWSER_TEST']='restarts'
             elif case!='restarts':child_env['NATIVE_STARTUP_URL_TEST']='1'
             command=[str(binary),navigation]
@@ -383,16 +389,22 @@ sys.exit(0)
                 rows=[json.loads(line) for line in (var/'observed').read_text().splitlines()[start:]]
                 expected=143 if case=='unready-stop' else 74 if case in successful else 93 if case in ('missing-release','wrong-release','startup-no-release') else 91
                 assert child.returncode==expected,(case,child.returncode,errors)
-                expected_rows=3 if case=='restarts' else 2 if case=='startup-retry' else int(case in (
-                    'normal','firmware','ignored-sigchld','delayed-release','missing-release','wrong-release','startup-no-release'))
+                expected_rows=3 if case in ('restarts','startup-exhausted') else 2 if case in ('startup-retry','startup-firmware') else int(case in (
+                    'normal','firmware','firmware-owned','ignored-sigchld','delayed-release','missing-release','wrong-release','startup-no-release'))
                 assert len(rows)==expected_rows,(case,rows)
-                if case in ('firmware','normal'):
+                if case in ('firmware','firmware-owned','normal'):
                     preload=(var/'weston-preload').read_text().splitlines()[-1]
                     launcher=next(arg for arg in rows[0]['args'] if arg.startswith('--gpu-launcher='))
-                    assert ('/usr/lib/libmali_hook.so.1' in preload) == (case=='firmware')
-                    assert launcher.endswith(' --firmware-mali-g13') == (case=='firmware')
+                    assert ('/usr/lib/libmali_hook.so.1' in preload) == (case!='normal')
+                    assert launcher.endswith(' --firmware-mali-g13') == (case!='normal')
                     assert rows[0]['mali'] is None, 'Browser received a scoped Mali preload'
-                assert errors.count('retrying CPU once')==int(case=='startup-retry'),(case,errors)
+                assert errors.count('retrying CPU once')==int(case=='startup-exhausted'),(case,errors)
+                if case.startswith('startup-') and case!='startup-no-release':
+                    assert (var/'owner-choices').read_text().splitlines()==['packaged','firmware'],(case,errors)
+                    assert 'retrying firmware userland' in errors,(case,errors)
+                    assert '--pen-renderer-status=gpu' in rows[0]['args']
+                    if case=='startup-firmware':assert rows[1]['args']!=rows[0]['args'] and '--pen-renderer-status=gpu' in rows[1]['args']
+                    else:assert '--pen-renderer-status=cpu-' in ' '.join(rows[-1]['args'])
                 if case in ('normal','ignored-sigchld'):
                     route=1 if case=='normal' else 2
                     assert f'profile=gpu route={route} weston=1' in errors,errors

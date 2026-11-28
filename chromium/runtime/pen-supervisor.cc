@@ -971,6 +971,7 @@ int main(int argc, char** argv) {
   bool resume = false;
   bool restoreTabs = restoreLaunch;
   bool forceCpu = false;
+  std::string gpuUserland="packaged";
   bool retryStartup = false;
   bool everReady = false;
   bool evidenceFailed = false;
@@ -1051,6 +1052,7 @@ int main(int argc, char** argv) {
       if (pipe2(control, O_CLOEXEC)) { clearIpcDirectory(ipc, ipcFd); close(ipcFd); result = 91; break; }
       Environment gpuEnv = common;
       gpuEnv["CHROMIUM_GPU_MODE"] = gpuMode;
+      if(nativeGpuOwner)gpuEnv["CHROMIUM_GPU_USERLAND"]=gpuUserland;
       unlink((var + "/gpu-profile").c_str());
       if (nativeGpuOwner) {
         unlink((var + "/gpu-owner-ready").c_str());
@@ -1072,9 +1074,10 @@ int main(int argc, char** argv) {
             ownerProfile = readPrivate(var, "gpu-profile");
             const auto identity = gpuOwnerAck(session, epoch, gpu.pid, "");
             firmwareMali = ownerProfile == "gpu" && pen::gpu::FirmwareMaliReceipt(ack, identity) &&
-                pen::platform::OwnerRoute(readPrivate(var, "gpu-owner-route"), identity) ==
-                    pen::platform::Ownership::Borrowed;
-            if (ownerProfile.empty() || (!firmwareMali && ack != identity + ownerProfile)) {
+                pen::platform::OwnerRoute(readPrivate(var, "gpu-owner-route"), identity) !=
+                    pen::platform::Ownership::Unknown;
+            if (ownerProfile.empty() || (!firmwareMali && ack != identity + ownerProfile) ||
+                (ownerProfile=="gpu" && gpuUserland=="firmware" && !firmwareMali)) {
               fail("Native GPU ready ACK mismatch"); result = 91;
             }
             break;
@@ -1318,6 +1321,8 @@ int main(int argc, char** argv) {
         session.c_str(), epoch, browser.code, result, presented,
         released);
     retryStartup = platform.RetryOnCpu(result, stopping, released);
+    const bool retryFirmware=retryStartup && nativeGpuOwner && !maliExperiment && !cpuTileRaster &&
+        !firmwareMali && gpuUserland=="packaged" && accelerated;
     if (!retryStartup) resume = !stopping && released && (result == 73 || result == 75);
     // Children, capture routes, GPU ownership and IPC are all released here.
     // Archive only a completed generation that will actually be replaced, not
@@ -1332,10 +1337,13 @@ int main(int argc, char** argv) {
       }
     }
     if (retryStartup) {
-      gpuTrace.Event(PEN_GPU_RETRY_CPU,PEN_GPU_OK,PEN_GPU_EXIT,result);
-      std::fprintf(stderr, "Pen native supervisor: GPU startup failed code=%d; retrying CPU once\n", result);
-      forceCpu = true;
+      gpuTrace.Event(retryFirmware?PEN_GPU_RETRY_FIRMWARE:PEN_GPU_RETRY_CPU,PEN_GPU_OK,PEN_GPU_EXIT,result);
+      std::fprintf(stderr, "Pen native supervisor: GPU startup failed code=%d; retrying %s\n", result,
+          retryFirmware?"firmware userland":"CPU once");
+      if(retryFirmware)gpuUserland="firmware";
+      else forceCpu=true;
     } else if (resume) {
+      gpuUserland="packaged";
       restoreTabs = result == 73;
       if (result == 73) forceCpu = false;
     }

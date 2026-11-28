@@ -25,14 +25,11 @@ int main() {
   using namespace pen::gpu;
   unsigned matched = 0;
   auto match = [&](const FirmwareLibrary&) { ++matched; return true; };
-  assert(!FirmwareMaliAllowed(false, true, true, 4096, match));
-  assert(!FirmwareMaliAllowed(true, false, true, 4096, match));
-  assert(!FirmwareMaliAllowed(true, true, false, 4096, match));
-  assert(!FirmwareMaliAllowed(true, true, true, 65536, match));
+  assert(!FirmwareMaliCompatible(65536, match));
   assert(matched == 0);
-  assert(FirmwareMaliAllowed(true, true, true, 4096, match));
+  assert(FirmwareMaliCompatible(4096, match));
   assert(matched == std::size(kFirmwareMali));
-  assert(!FirmwareMaliAllowed(true, true, true, 4096,
+  assert(!FirmwareMaliCompatible(4096,
       [](const FirmwareLibrary& library) { return std::string_view(library.soname) != "/usr/lib/libgbm.so.1"; }));
   assert(FirmwareMaliReceipt(identity + kFirmwareMaliReady, identity));
   assert(!FirmwareMaliReceipt(identity + "gpu", identity));

@@ -305,6 +305,7 @@ if engine == 'pen_browser':
     launcher_inputs['browser-spawn'] = digest(project / 'jsapi/tools/browser-spawn.c')
     launcher_inputs['gpu-elf-page'] = digest(project / 'chromium/runtime/pen-elf-page.h')
     launcher_inputs['firmware-mali-policy'] = digest(project / 'chromium/runtime/pen-firmware-mali.h')
+    launcher_inputs['kernel-feature-policy'] = digest(project / 'chromium/runtime/pen-kernel-features.h')
     launcher_inputs['control-protocol'] = digest(project / 'chromium/embedder/pen_control.h')
     launcher_inputs['control-implementation'] = digest(project / 'chromium/embedder/pen_control.cc')
     launcher_inputs['capture-audio-policy'] = digest(project / 'chromium/embedder/pen_capture_audio_config.h')

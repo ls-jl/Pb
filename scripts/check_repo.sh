@@ -115,6 +115,10 @@ python3 chromium/tests/test_alpha_worker.py
 python3 chromium/tests/test_supervisor_restart.py
 python3 chromium/tests/test_gpu_session.py
 python3 chromium/tests/test_native_gpu_owner.py
+python3 chromium/tests/test_kernel_features.py
+python3 chromium/tests/test_native_system_heap_owner.py
+python3 chromium/tests/test_system_heap_inputs.py
+python3 chromium/tests/test_system_heap_supervisor.py
 python3 chromium/tests/test_boot_readback.py
 python3 chromium/tests/test_gpu_owner_candidate.py
 python3 chromium/tests/test_supervisor_finish.py
