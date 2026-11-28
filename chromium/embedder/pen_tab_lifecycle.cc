@@ -1,6 +1,7 @@
 // Copyright 2026 The Chromium Authors
 // Use of this source code is governed by a BSD-style license in LICENSE.
 #include "pen_browser/pen_window.h"
+#include "pen_browser/pen_chrome_controls.h"
 #include "base/functional/bind.h"
 #include "base/logging.h"
 #include "base/strings/utf_string_conversions.h"
@@ -13,7 +14,6 @@
 #include "content/public/browser/web_contents.h"
 #include "services/network/public/cpp/shared_url_loader_factory.h"
 #include <algorithm>
-#include "ui/views/controls/textfield/textfield.h"
 
 namespace pen {
 struct TabOpenRequest {
