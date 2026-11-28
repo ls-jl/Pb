@@ -10,7 +10,7 @@ const source = scripts[0][1];
 
 // This model executes the real fixture orchestration. It does not compile GLSL,
 // exercise a browser/driver, or establish hardware acceptance.
-function fixture(fault = '', mode = 'verify') {
+function fixture(fault = '', mode = 'verify', uploadMiB = 0) {
   const streaming = mode !== 'verify';
   const state = {created:[],deleted:[],draws:[],reads:0,uploads:[],orphans:[],
     programs:[],pointers:0,integerPointers:0,events:[],errorChecks:[],lost:false,textureUpdates:[],invalidated:[]};
@@ -132,7 +132,7 @@ function fixture(fault = '', mode = 'verify') {
     'UNSIGNED_BYTE','RGBA','RGBA32F','TEXTURE0','TEXTURE_2D','TEXTURE_MIN_FILTER','TEXTURE_MAG_FILTER',
     'TEXTURE_WRAP_S','TEXTURE_WRAP_T','NEAREST','CLAMP_TO_EDGE','DITHER','BLEND','DEPTH_TEST',
     'SCISSOR_TEST','COLOR_BUFFER_BIT','TRIANGLES','UNIFORM_BLOCK_DATA_SIZE','UNIFORM_OFFSET',
-    'UNIFORM_MATRIX_STRIDE','UNIFORM_IS_ROW_MAJOR'];
+    'UNIFORM_MATRIX_STRIDE','UNIFORM_IS_ROW_MAJOR','COPY_WRITE_BUFFER'];
   constants.forEach((name,index) => { gl[name] = index + 1; });
   Object.assign(gl,{NO_ERROR:0,INVALID_OPERATION:1282,INVALID_INDEX:0xffffffff,
     createShader:() => make('Shader'),
@@ -187,6 +187,11 @@ function fixture(fault = '', mode = 'verify') {
         buffer.data.set(bytes(data),offset);
       state.uploads.push({target,bytes:data.byteLength,afterDraw:state.draws.length});
       if (fault === 'upload_error' && state.uploads.length === 1) pendingError = gl.INVALID_OPERATION;
+    },
+    getBufferSubData(target,offset,data) {
+      assert.equal(target,gl.COPY_WRITE_BUFFER);
+      data.set(bindings.get(target).data.subarray(offset,offset+data.byteLength));
+      if (fault === 'retained_upload_corrupt') data[0] ^= 255;
     },
     bindBufferBase(target,index,value) { assert.equal(target,gl.UNIFORM_BUFFER); bases.set(index,value); },
     vertexAttribPointer(index,size,type,normalized,stride,offset) {
@@ -296,7 +301,7 @@ function fixture(fault = '', mode = 'verify') {
     addEventListener:(name,callback)=>documentListeners.set(name,callback),
     removeEventListener:(name,callback)=>{if(documentListeners.get(name)===callback)documentListeners.delete(name);}};
   const sandbox = {document,performance:{now:() => now},URLSearchParams,
-    location:{search:'?mode='+mode},innerWidth:64,innerHeight:64,
+    location:{search:'?mode='+mode+'&uploadMiB='+uploadMiB},innerWidth:64,innerHeight:64,
     setTimeout,clearTimeout,
     requestAnimationFrame:callback=>{frames.set(++frameId,callback);return frameId;},
     cancelAnimationFrame:id=>frames.delete(id)};
@@ -448,4 +453,48 @@ test('continuous fixture rejects stale texture output, hidden pages and unavaila
     assert.equal(run.probe.status,'failed',fault);assert.notEqual(run.probe.error,'',fault);
     assert.equal(run.state.deleted.length+run.state.invalidated.length,run.state.created.length);
   }
+});
+
+test('optional live upload fixture retains data, validates reuse and does not read in the frame loop',async()=>{
+  const run=fixture('','stream-perf',4);
+  assert.equal(run.probe.upload.bytes,4*1024*1024);
+  assert.equal(run.sandbox.checkResourceUpload(),true);
+  assert.equal(run.sandbox.reuploadResourceData(),true);
+  assert.equal(run.sandbox.checkResourceUpload(),true);
+  assert.equal(run.probe.upload.checks,2);assert.equal(run.probe.upload.reuploads,1);
+  assert.equal(run.sandbox.startResourceProbe(),true);
+  for(let i=0;i<60&&!run.probe.done;++i)await run.step(400);
+  await run.completion;
+  assert.equal(run.probe.status,'passed',run.probe.error);
+  assert.equal(run.state.reads,0);assert.equal(run.probe.upload.checks,2);
+  assert.equal(run.state.deleted.length,run.state.created.length);
+  assert.equal(run.sandbox.checkResourceUpload,undefined);
+  assert.equal(run.sandbox.reuploadResourceData,undefined);
+});
+
+test('optional upload fixture rejects invalid sizes and detects corrupted live bytes',async()=>{
+  for(const amount of [-1,1,64,NaN]){
+    const run=fixture('','stream-perf',amount);await run.completion;
+    assert.equal(run.probe.status,'failed');assert.equal(run.probe.error,'upload_size');
+    assert.equal(run.state.created.length,0);
+  }
+  const run=fixture('retained_upload_corrupt','stream-perf',4);
+  assert.throws(()=>run.sandbox.checkResourceUpload(),/retained_upload_content/);
+  run.sandbox.startResourceProbe();run.hide();await run.step();await run.completion;
+  assert.equal(run.state.deleted.length,run.state.created.length);
+});
+
+test('optional upload callbacks cannot revive a destroyed GL context',async()=>{
+  const run=fixture('','stream-verify',4);
+  const oldCheck=run.sandbox.checkResourceUpload;
+  run.sandbox.startResourceProbe();
+  for(let i=0;i<20&&!run.probe.done;++i){
+    await run.step();
+    if(run.probe.phase==='restoring')await new Promise(resolve=>setTimeout(resolve,40));
+  }
+  await run.completion;
+  assert.equal(run.probe.status,'passed',run.probe.error);
+  assert.equal(run.probe.upload.generation,2);
+  assert.equal(oldCheck(),false);
+  assert.equal(run.state.deleted.length+run.state.invalidated.length,run.state.created.length);
 });
