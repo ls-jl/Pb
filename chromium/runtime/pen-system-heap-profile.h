@@ -9,9 +9,9 @@ inline constexpr char kSystemHeapMarker[]="native-experiment-v1\n";
 // Module identity is pinned; firmware eligibility is derived independently by
 // pen-kernel-admission.h. It is not inherited from a board/boot GPU allowlist.
 inline constexpr char kSystemHeapName[]="pen_system_heap";
-inline constexpr char kSystemHeapSha[]="0c77a264547142c4f6a9f34df7b7976c02a605be7abefd1967b2309549e0cf98";
-inline constexpr char kSystemHeapNote[]="757d8e4730a126a0e02a7bb1df071f30774cc9db76f64377241a89b39213ddca";
-inline constexpr char kSystemHeapReceiptSha[]="2097acc4e42dadfb183b79db991042c715a6cc9457eafbdfca5d676067dd7176";
+inline constexpr char kSystemHeapSha[]="50ca842ae3bf6e6512609af47d92c4133e4a17e1af7eae384afe63d6e139c22f";
+inline constexpr char kSystemHeapNote[]="28b31ab6e41fc9e4d909f7c84c66e3d99aab7952ef56f40c85acdeaad0fdf2e1";
+inline constexpr char kSystemHeapReceiptSha[]="5db9f4977156d7b51e68e4b215140e320e7faae14e74504acc1746bf5fb76184";
 inline constexpr bool SystemHeapSessionAllowed(bool marked,bool nativeOwner,bool maliExperiment,
     bool stockOwner,bool diagnostics,unsigned long long timeout,bool conflictingOwner,
     bool developmentG29=false) {

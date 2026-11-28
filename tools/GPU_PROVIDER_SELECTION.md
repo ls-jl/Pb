@@ -1,5 +1,8 @@
 # Transient Mali Provider Selection
 
+The independent allocator's later bounded recovery change and Orange-only
+qualification are in [the recovery report](ORANGE_HEAP_RECOVERY_STATUS.md).
+
 ## Scope
 
 This change belongs to `refactor/browser-platform`, starting at `89f3673`.

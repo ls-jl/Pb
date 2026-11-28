@@ -41,6 +41,33 @@ DMA-BUF and reserved FD. Unknown live attachment/vmap state is quarantined and
 pins the module instead of freeing possibly live DMA memory; this is an error,
 not successful cleanup. Never force unload.
 
+## Bounded Page Recovery
+
+The page path retains the VM's `__GFP_NORETRY` limited direct reclaim and zeroing,
+without escalating to the OOM killer. Background kswapd alone was insufficient
+in the Orange test and is not used as a replacement for direct reclaim.
+When an attempt fails, only that transaction's unexported pages
+are returned to the VM; its byte charge remains reserved until completion.
+It waits killably for 4/8/16ms and retries the buffer at most three times. One
+64ms monotonic recovery deadline covers all pages and retries; it is not renewed
+per page. An overdue wakeup cannot start another attempt. Only one request may
+recover at once; another failing request returns ENOMEM instead of queueing.
+
+This bounds new recovery work, not the duration of an already running kernel
+reclaim pass, scheduling, metadata allocation or the complete ioctl. A pass can
+overrun the deadline, but its result is checked and no further attempt starts.
+No scanout/live DMA-BUF,
+attachment, cache owned by another subsystem, or system setting is reclaimed by
+this module. The standard VM decides which file/cache pages it may recover.
+There are no persistent pools or workers that complicate unload.
+
+Speculative attempts avoid repetitive VM stack dumps, but all recovery requests,
+retries, successes, failures, cancellations, deadlines and busy refusals remain
+in read-only `recovery_stats`. Recovered attempts and final failures emit bounded
+structured kernel messages with buffer bytes, retry count and elapsed time;
+final failures also report progress and reason. Tests must check counters and
+real ENOMEM returns, not claim a fix merely because a warning disappeared.
+
 ## Required Gates Before Device Loading
 
 - Bind source, original config, toolchain and actual exports to the selected

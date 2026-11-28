@@ -22,9 +22,10 @@ class Ownership(unittest.TestCase):
         source=(PROJECT/'chromium/kernel-experiments/dma-heap/pen_system_heap.c').read_text()
         struct=source[source.index('struct pen_heap_buffer {'):source.index('\n};')+3]
         actual='\n'.join([source[:source.index('#include')],struct,
-            'static atomic_long_t charged_bytes = ATOMIC_LONG_INIT(0);',
+            source[source.index('static atomic_long_t charged_bytes'):source.index('\nstatic int recovery_show')],
             *[definition(source, name) for name in (
-                'static bool charge(', 'static void free_buffer(', 'static void pen_release(',
+                'static bool charge(', 'static void free_pages_owned(', 'static void free_buffer(', 'static void pen_release(',
+                'static int allocate_pages(',
                 'static struct dma_buf *allocate(', 'static long pen_ioctl(',
                 'static int pen_mmap(', 'static void *pen_vmap(', 'static void pen_vunmap(',
                 'static int pen_begin_partial(', 'static int pen_end_partial(')]])

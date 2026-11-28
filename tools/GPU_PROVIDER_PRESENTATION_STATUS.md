@@ -1,5 +1,9 @@
 # Installed GPU Provider Presentation Trial
 
+Orange's subsequent allocator fix and separately bound replacement package are
+recorded in [bounded heap recovery](ORANGE_HEAP_RECOVERY_STATUS.md). The results
+and allocation warning below remain the preceding package's historical record.
+
 ## Build And Scope
 
 2026-11-28, `refactor/browser-platform`, implementation `a61a533`.

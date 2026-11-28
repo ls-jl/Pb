@@ -1,5 +1,16 @@
 # ADB Device Matrix
 
+## Orange Allocator Follow-Up (2026-11-28)
+
+Orange alone receives ordinary AMR SHA256
+`66b9fc7769ff7f4e468141dd364025370cc1c515a3ed9d0e8f56779924b7abd7`,
+still version `1.0.13`. Bounded heap recovery replaces the preceding allocator;
+retained dense-page/WebGL pixels and the ordinary GPU first frame pass, with
+32/32 native allocations under bounded test-owned pressure. Outer retries do
+not trigger in this device run; production-function fault tests cover them.
+Other devices retain the preceding package. See
+[results, rejected candidate and limitations](ORANGE_HEAP_RECOVERY_STATUS.md).
+
 ## Installed GPU Provider Follow-Up (2026-11-28)
 
 The user's explicit four-device trial covers Y02-1 `MFB0500010603813` as well
