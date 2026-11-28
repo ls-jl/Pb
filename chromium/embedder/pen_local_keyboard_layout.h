@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include "pen_screen_safety.h"
 
 namespace pen {
 
@@ -244,6 +245,10 @@ struct LocalKeyboardGeometry {
   LocalKeyboardRect official, clipboard, candidate_expand;
   LocalKeyboardRect language, punctuation;
   bool landscape = false;
+  bool penchat = false;
+  bool shared_candidate_actions = false;
+  int key_inset = 2;
+  ScreenSafety safety;
 };
 
 inline int LocalKeyboardSafeMargin(int width, int height) {
@@ -252,16 +257,174 @@ inline int LocalKeyboardSafeMargin(int width, int height) {
 
 inline LocalKeyboardPopupGeometry LocalKeyboardPopupBounds(
     const LocalKeyboardGeometry& g, LocalKeyboardPopup popup) {
-  return LocalKeyboardPopupBounds(LocalKeyboardInset(g.overlay,
+  auto result = LocalKeyboardPopupBounds(LocalKeyboardInset(g.overlay,
       LocalKeyboardSafeMargin(g.overlay.width, g.overlay.height)),
       popup == LocalKeyboardPopup::kLayout ? g.language : g.punctuation, popup);
+  if(g.penchat && !g.landscape && popup==LocalKeyboardPopup::kLayout) {
+    const auto area=LocalKeyboardInset(g.overlay,LocalKeyboardSafeMargin(g.overlay.width,g.overlay.height));
+    const int w=std::min(320,area.width);
+    const int h=std::min(208,std::max(0,g.language.y-area.y-12));
+    result.panel={std::clamp(g.language.x+(g.language.width-w)/2,area.x,area.x+area.width-w),g.language.y-12-h,w,h};
+    result.items.clear();
+    const auto inner=LocalKeyboardInset(result.panel,8);
+    for(int i=0;i<3;++i)result.items.push_back(LocalKeyboardCell(inner,i,3,false));
+  }
+  const auto safe=g.safety.Fit(result.panel);
+  if (safe.x!=result.panel.x || safe.y!=result.panel.y || safe.width!=result.panel.width || safe.height!=result.panel.height) {
+    result.panel=safe;
+    const auto inner=LocalKeyboardInset(safe,g.penchat && !g.landscape && popup==LocalKeyboardPopup::kLayout?8:4);
+    result.items.clear();
+    for(int i=0;i<(popup==LocalKeyboardPopup::kLayout?3:12);++i)
+      result.items.push_back(LocalKeyboardCell(LocalKeyboardCell(inner,
+          popup==LocalKeyboardPopup::kLayout?i:i/4,3,false),
+          popup==LocalKeyboardPopup::kLayout?0:i%4,popup==LocalKeyboardPopup::kLayout?1:4,true));
+  }
+  return result;
 }
 
+inline bool LocalKeyboardHasComposition(int layout,int page,bool password,
+                                        std::u16string_view preedit) {
+  return (layout == 0 || layout == 2) && page == 0 && !password &&
+      !preedit.empty();
+}
 inline bool LocalKeyboardCanExpand(int layout, int page, bool password,
                                     std::u16string_view preedit,
                                     size_t candidates) {
-  return (layout == 0 || layout == 2) && page == 0 && !password &&
-      !preedit.empty() && candidates > 0;
+  return LocalKeyboardHasComposition(layout,page,password,preedit) && candidates>0;
+}
+
+inline bool LocalKeyboardUsesPenChat(int width, int height) {
+  if(width<240 || height<200)return false;
+  if(height>width) {
+    const int row=std::clamp(static_cast<int>(width*.12),52,72);
+    const int bottom=std::clamp(static_cast<int>(width*.10),44,60);
+    const int lift=std::max(width<400?48:0,static_cast<int>(std::lround(bottom/10.))*10);
+    const int side=std::max(width<400?32:24,static_cast<int>(std::ceil(width*.08)));
+    // Short portrait hosts retain the compact layout rather than squeezing
+    // the editor/IME strip above a negative key origin.
+    return height>=std::lround((3*row+18+bottom)*1.5)+lift+2*side+4+48+36+52+8;
+  }
+  return width>=720 && int64_t{width}>=int64_t{height}*3;
+}
+
+// Geometry adapted from PenChat 409c23e EditorLayout / keyboardKeys under
+// Apache-2.0; see licenses/PenChat-UI-NOTICE. Native IME ownership is unchanged.
+inline LocalKeyboardGeometry LocalKeyboardPenChatBounds(int width,int height,
+    int layout,int page,bool can_expand,bool password,bool expanded,bool rounded) {
+  LocalKeyboardGeometry g;
+  g.overlay={0,0,width,height};g.landscape=width>=height;
+  g.penchat=true;g.key_inset=0;g.shared_candidate_actions=!g.landscape;
+  g.safety={width,height,rounded};
+  const bool nine=layout==2 && page==0 && !password;
+  const auto rows=LocalKeyboardKeys(layout,page,false,password);
+  const int safe_side=width<400 && !g.landscape?32:24;
+  const int top=std::max(safe_side,g.safety.corner_inset());
+  const int bottom=std::max(safe_side+4,g.safety.corner_inset());
+  const int split=g.landscape?width-std::max(352,static_cast<int>(width*.4)-8):width;
+  int key_top=6,row_height=0,bottom_height=44,bottom_y=height-50;
+  int detail_x=split+8,detail_width=width-detail_x-8,actions_y=height-52;
+  if(g.landscape) {
+    row_height=(bottom_y-key_top-18)/3;
+    g.preview={detail_x,90,detail_width,actions_y-96};
+    g.candidates={detail_x,6,detail_width,44};
+    g.preedit={detail_x,54,detail_width,32};
+    const int done_x=detail_x+detail_width-44-4-104;
+    g.finish[0]={detail_x,actions_y,detail_width-44-104-64-12,44};
+    g.official={done_x-68,actions_y,64,44};
+    g.finish[1]={done_x,actions_y,104,44};
+    g.clipboard={detail_x+detail_width-44,actions_y,44,44};
+  } else {
+    const int base_row=std::clamp(static_cast<int>(width*.12),52,72);
+    const int base_bottom=std::clamp(static_cast<int>(width*.10),44,60);
+    const int lift=std::max(width<400?48:0,static_cast<int>(std::lround(base_bottom/10.))*10);
+    const int key_height=std::lround((3*base_row+18+base_bottom)*1.5);
+    bottom_height=std::lround(base_bottom*1.5);
+    row_height=std::lround((key_height-bottom_height-18)/3.);
+    bottom_y=height-bottom-lift-bottom_height;
+    key_top=bottom_y-3*(row_height+6);
+    detail_x=safe_side;detail_width=width-2*safe_side;
+    actions_y=key_top-52;
+    g.preedit={detail_x,actions_y-36,detail_width,32};
+    g.preview={detail_x,top,detail_width,std::max(0,g.preedit.y-top-8)};
+    g.candidates={detail_x,actions_y,detail_width,44};
+    const int cancel=std::min(84,detail_width/4),official=std::min(64,detail_width/3);
+    g.finish[0]={detail_x,actions_y,cancel,44};
+    g.official={detail_x+(detail_width-official)/2,actions_y,official,44};
+    g.clipboard={detail_x+detail_width-44,actions_y,44,44};
+  }
+  g.status=g.preedit;
+  g.keyboard={0,key_top,split,height-key_top};
+  const int margin=!g.landscape && width<400?32:4;
+  const double equal=(split-2*margin-36)/10.;
+  const int rail=nine?std::min(88,(split-2*margin)/4):0;
+  g.exact={margin,key_top,rail,nine?3*row_height+12:0};
+  auto save=[&](const LocalKeyboardKey& key,LocalKeyboardRect rect) {
+    rect=g.safety.Fit(rect);g.keys.push_back(rect);
+    if(key.action=="language")g.language=rect;
+    if(key.action=="punctuation")g.punctuation=rect;
+  };
+  for(int row=0;row<3;++row) {
+    const int y=key_top+row*(row_height+6);
+    const int left=std::max(margin,g.safety.side_inset(y,row_height));
+    const int right=split-left;
+    const double unit=nine?(right-left-rail-12)/3.:(right-left-36)/10.;
+    double x=nine?left+rail+4:row==1?(split-(rows[row].size()*unit+(rows[row].size()-1)*4))/2.:left;
+    for(const auto& key:rows[row]) {
+      const int start=std::lround(x);
+      const int amount=nine?static_cast<int>(std::lround(unit)):
+          key.action=="backspace"?right-start:
+          (key.action=="shift" || key.action=="symbols")?static_cast<int>(std::lround(unit+2)):
+          static_cast<int>(std::lround(unit));
+      save(key,{start,y,std::max(0,amount),row_height});
+      x+=(key.action=="shift" || key.action=="symbols"?amount:unit)+4;
+    }
+  }
+  const int left=std::max(margin,g.safety.side_inset(bottom_y,bottom_height));
+  const int available=split-2*left;
+  std::vector<int> widths;int fixed=0,visible=0;
+  for(const auto& key:rows[3]) {
+    int amount=key.action=="space"?0:
+        !g.landscape && key.action=="language"?-1:
+        nine?(key.action=="numbers"?68:key.action=="language"?64:key.action=="backspace"?88:104):
+        key.action=="numbers"?static_cast<int>(std::lround(equal+14)):
+        key.action=="enter"?static_cast<int>(std::lround(2*equal-4)):static_cast<int>(std::lround(equal+10));
+    if(amount>=0) {++visible;fixed+=amount;}
+    widths.push_back(amount);
+  }
+  const int budget=std::max(0,available-(visible-1)*4-std::min(44,available/4));
+  if(fixed>budget && fixed) {
+    const int total=fixed;
+    fixed=0;
+    // Recompute proportional controls without scaling glyphs or the surface.
+    for(auto& amount:widths)if(amount>0){amount=static_cast<int>(int64_t{amount}*budget/total);fixed+=amount;}
+  }
+  int x=left;
+  LocalKeyboardRect globe;
+  if(!g.landscape) {
+    const int center=8+std::lround(equal+14)+static_cast<int>(std::lround(equal+10))/2;
+    globe=g.safety.Fit(LocalKeyboardRect{center-38,(bottom_y+bottom_height-1+height-1)/2-27,48,48});
+    globe.x=std::clamp(globe.x,margin,width-margin-globe.width);
+    globe.y=std::min(globe.y,height-margin-globe.height);
+    g.finish[1]=g.safety.Fit(LocalKeyboardRect{width-globe.x-56,globe.y+2,64,44});
+    g.finish[1].x=std::clamp(g.finish[1].x,margin,width-margin-g.finish[1].width);
+  }
+  for(size_t i=0;i<rows[3].size();++i) {
+    if(widths[i]<0){save(rows[3][i],globe);continue;}
+    const int amount=rows[3][i].action=="space"?available-fixed-(visible-1)*4:widths[i];
+    save(rows[3][i],{x,bottom_y,std::max(0,amount),bottom_height});x+=amount+4;
+  }
+  const int expand=can_expand?(g.landscape?44:64):0;
+  g.candidate_expand={detail_x+detail_width-expand,g.candidates.y,expand,44};
+  g.candidates.width-=expand?expand+4:0;
+  if(can_expand && expanded) {
+    if(g.landscape) {g.candidates=g.preview;g.preview.height=0;}
+    else g.candidates={margin,key_top,width-2*margin,bottom_y+bottom_height-key_top};
+  }
+  g.preview=g.safety.Fit(g.preview);
+  g.exact=g.safety.Fit(g.exact);
+  g.candidates=g.safety.Fit(g.candidates);
+  g.candidate_expand=g.safety.Fit(g.candidate_expand);
+  return g;
 }
 
 // Pass LocalKeyboardCanExpand's result, not simply the presence of raw text.
@@ -270,13 +433,19 @@ inline LocalKeyboardGeometry LocalKeyboardBounds(int width, int height,
                                                  int layout, int page,
                                                  bool can_expand = false,
                                                  bool password = false,
-                                                 bool candidates_expanded = false) {
+                                                 bool candidates_expanded = false,
+                                                 bool rounded = false) {
+  if(LocalKeyboardUsesPenChat(width,height))
+    return LocalKeyboardPenChatBounds(width,height,layout,page,
+        can_expand && (layout==0 || layout==2) && page==0 && !password,
+        password,candidates_expanded,rounded);
   LocalKeyboardGeometry g;
   g.overlay = {0, 0, std::max(0, width), std::max(0, height)};
+  g.safety={g.overlay.width,g.overlay.height,rounded};
   // In narrow portrait, outer keys otherwise sit inside the host's edge
   // gestures (21px top/bottom, 31px back including evdev coverage). Keep the
   // controls away from all four edges; never bypass foreground arbitration.
-  const int margin = LocalKeyboardSafeMargin(width, height);
+  const int margin = std::max(LocalKeyboardSafeMargin(width, height),g.safety.corner_inset());
   auto inner = LocalKeyboardInset(g.overlay, margin);
   g.landscape = width > height;
   LocalKeyboardRect detail = inner;

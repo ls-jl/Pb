@@ -58,7 +58,22 @@ struct CapsuleGeometry {
   bool scheme_allowed = false;
 };
 inline CapsuleGeometry CapsuleBounds(int width, int height, double progress,
-    int domain_width, int body_width, int scheme_width, bool forward, bool visible) {
+    int domain_width, int body_width, int scheme_width, bool forward, bool visible,
+    bool rounded = false) {
+  const ScreenSafety safety{width,height,rounded};
+  if(visible && safety.enabled() && width>=64 && height>=64) {
+    const double p=std::clamp(progress,0.,1.);
+    const int top=std::max(std::max(8,std::min(width,height)/25),safety.corner_inset());
+    const int y=std::max(0,static_cast<int>(std::lround(top-4*p)));
+    const int side=std::min(width/4,safety.side_inset(y,40));
+    auto safe=CapsuleBounds(width-2*side,height,progress,domain_width,body_width,scheme_width,forward,visible,false);
+    const int dy=y-safe.capsule.y;
+    for(auto* r:{&safe.capsule,&safe.address,&safe.back,&safe.forward,&safe.tabs,&safe.menu,&safe.reload,&safe.progress}) {
+      r->x+=side;r->y+=dy;
+    }
+    safe.panel_top=std::min(height,safe.panel_top+dy);
+    return safe;
+  }
   CapsuleGeometry g{};
   if (!visible || width < 32 || height < 28) return g;
   const double p = std::clamp(progress, 0., 1.);

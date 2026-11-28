@@ -10,7 +10,7 @@
 using SkColor=uint32_t;
 enum class SkBlendMode { kSrcOver };
 namespace gfx { struct VectorIcon {}; }
-namespace vector_icons { const gfx::VectorIcon kKeyboardArrowUpIcon; }
+namespace vector_icons { const gfx::VectorIcon kKeyboardArrowUpIcon,kKeyboardArrowDownIcon; }
 namespace ui {
 constexpr uint32_t kColorLabelForegroundDisabled=1;
 struct ImageModel {
@@ -76,6 +76,8 @@ struct LocalKeyboardButton final : views::MdTextButton {
 struct LocalKeyboardView {
   LocalKeyboardState state_;
   bool expanded_=false,candidates_expanded_=false;
+  int width() const { return 936; }
+  int height() const { return 280; }
   void StyleAction(views::MdTextButton*,const std::string&);
 };
 #include "keyboard-theme-methods.inc"

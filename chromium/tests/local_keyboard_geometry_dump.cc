@@ -14,7 +14,7 @@ void Rect(pen::LocalKeyboardRect r) {
   std::cout << '[' << r.x << ',' << r.y << ',' << r.width << ',' << r.height << ']';
 }
 int main(int argc, char** argv) {
-  if (argc < 3 || argc > 11) return 2;
+  if (argc < 3 || argc > 12) return 2;
   const int width = std::atoi(argv[1]), height = std::atoi(argv[2]);
   if (width < 1 || height < 1 || width > 2000 || height > 2000) return 2;
   const int layout = argc > 3 ? std::atoi(argv[3]) : 0;
@@ -29,6 +29,7 @@ int main(int argc, char** argv) {
   const bool portrait_toggle = argc > 8 && std::atoi(argv[8]);
   const bool requested_expansion = argc > 9 && std::atoi(argv[9]);
   const int candidate_count = argc > 10 ? std::atoi(argv[10]) : 10;
+  const bool rounded=argc>11 && std::atoi(argv[11]);
   if (candidate_count < 0 || candidate_count > 10) return 2;
   const bool can_expand = pen::LocalKeyboardCanExpand(layout, page, password,
       composing ? u"ni" : u"", static_cast<size_t>(candidate_count));
@@ -36,7 +37,7 @@ int main(int argc, char** argv) {
   const auto surface = pen::LocalKeyboardPresentation(width, height, portrait_toggle);
   if (popup < 0 || popup > 2) return 2;
   const auto g = pen::LocalKeyboardBounds(surface.width, surface.height, layout, page,
-                                         can_expand, password, candidates_expanded);
+                                         can_expand, password, candidates_expanded, rounded);
   const auto rows = pen::LocalKeyboardKeys(layout, page, false, password);
 #else
   const auto g = pen::LocalKeyboardBounds(width, height, layout, page);
@@ -56,6 +57,7 @@ int main(int argc, char** argv) {
   std::cout << "],\"finish\":[";
   for (size_t j = 0; j < g.finish.size(); ++j) { if (j) std::cout << ','; Rect(g.finish[j]); }
   std::cout << ']';
+  std::cout << ",\"key_inset\":"<<g.key_inset;
 #ifdef PEN_REFERENCE_LAYOUT
   std::cout << ",\"physical_size\":[" << width << ',' << height << ']';
   std::cout << ",\"logical_size\":[" << surface.width << ',' << surface.height << ']';

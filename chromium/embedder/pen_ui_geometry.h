@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <limits>
 #include <utility>
+#include "pen_screen_safety.h"
 
 namespace pen {
 inline constexpr int kPageProgressHeight = 3;
@@ -33,6 +34,7 @@ struct UiGeometry {
   int button_count;
   bool portrait;
   ToolbarMode mode;
+  bool rounded = false;
   int TopEdge() const { return std::max(8, std::min(width, height) / 25); }
   UiRect Capsule() const {
     int w = std::max(1, std::min(420, width - 16));
@@ -57,15 +59,22 @@ struct UiGeometry {
     int end = portrait ? width * (index + 1) / button_count : start + button_width;
     return {start + 2, portrait ? TopEdge() + 32 : TopEdge(), end - start - 4, 32};
   }
-  UiRect Content() const { return {0, toolbar_height, width, height - toolbar_height}; }
+  UiRect Content() const {
+    if(!rounded)return {0,toolbar_height,width,height-toolbar_height};
+    const ScreenSafety safety{width,height,rounded};
+    const int top=std::min(height,std::max(toolbar_height,safety.corner_inset()));
+    const int bottom=std::min(height-top,safety.corner_inset());
+    return safety.Fit(UiRect{0,top,width,height-top-bottom});
+  }
   UiRect Progress() const { return {0, toolbar_height, width, kPageProgressHeight}; }
   UiRect Panel(bool tabs) const {
     if (portrait) {
       int available = std::max(0, height - toolbar_height);
-      return {0, toolbar_height, width, available - std::min(available, height / 5)};
+      return ScreenSafety{width,height,rounded}.Fit(UiRect{0, toolbar_height, width, available - std::min(available, height / 5)});
     }
     int panel_width = tabs ? width / 2 : width * 2 / 3;
-    return {width - panel_width, toolbar_height, panel_width, height - toolbar_height};
+    const auto safe=Content();
+    return ScreenSafety{width,height,rounded}.Fit(UiRect{width-panel_width,safe.y,panel_width,safe.height});
   }
   UiRect PanelContent(bool tabs) const {
     // The native ScrollView has a one-pixel border on each edge.

@@ -1,0 +1,12 @@
+{
+  "project": "PenChat",
+  "revision": "409c23e2acc3c8750254d46ba0099ef58983d17c",
+  "license": "Apache-2.0",
+  "license_sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+  "inputs": {
+    "native/lvgl-app/src/layout.hpp": "4d34b6561d6f24b94cfacac2cbc826a4c25d09a1c43651ab9b2153d8f067f422",
+    "native/lvgl-app/src/editor_layout.hpp": "61d7fddc2969757db09c3d4e4a3418ee1497f505af2d0b08388268bb62c1c5ed",
+    "native/lvgl-app/src/keyboard_keys.hpp": "d98d880c351254bcf249313b4e0b41a52e3ac5556d426b51b7277c9956b279e2",
+    "native/lvgl-app/src/keyboard_design.hpp": "719728931c4d12aaca99d9706e709c90b768a046e59fbbe42e53f221937a5ab7"
+  }
+}

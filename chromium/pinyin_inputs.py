@@ -27,7 +27,7 @@ LEGACY_KEYBOARD_SOURCES = ('pen_native_keyboard.h', 'pen_native_keyboard.cc',
     'pen_local_keyboard_view.cc', 'pen_local_keyboard_layout.h')
 KEYBOARD_SOURCES = (*LEGACY_KEYBOARD_SOURCES,
     'pen_local_keyboard_modes.h', 'pen_local_keyboard_modes.cc',
-    'pen_local_keyboard_surface.h', 'pen_local_keyboard_theme.h',
+    'pen_local_keyboard_surface.h', 'pen_local_keyboard_theme.h', 'pen_screen_safety.h',
     'pen_local_keyboard_preview.h', 'pen_local_keyboard_preview.cc')
 ENGINE_SOURCES = ('BUILD.gn', 'pen_pinyin_engine.h', 'pen_pinyin_engine.cc',
     *('vendor/libpinyinime/'+name for name in VENDOR),

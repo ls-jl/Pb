@@ -1,0 +1,65 @@
+#include "pen_screen_safety.h"
+#include "pen_capsule.h"
+#include "pen_local_keyboard_layout.h"
+#include "../platform/pen-display-profile.h"
+#include <cassert>
+#include <cmath>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <unistd.h>
+
+bool Visible(pen::ScreenSafety s,pen::ScreenRect r) {
+  if(!r.width || !r.height)return true;
+  if(r.x<0 || r.y<0 || r.x+r.width>s.width || r.y+r.height>s.height)return false;
+  return !s.enabled() || (r.x>=s.side_inset(r.y,r.height) && r.x+r.width<=s.width-s.side_inset(r.y,r.height));
+}
+template<class Rect> void Check(pen::ScreenSafety s,Rect r) {
+  if(!Visible(s,{r.x,r.y,r.width,r.height}))std::cerr<<s.width<<"x"<<s.height<<" unsafe rect "<<r.x<<","<<r.y<<","<<r.width<<","<<r.height<<" side="<<s.side_inset(r.y,r.height)<<"\n";
+  assert(Visible(s,{r.x,r.y,r.width,r.height}));
+}
+int main(int argc,char**argv) {
+  assert(argc==2);
+  using pen::platform::ReadRoundedDisplay;
+  using pen::platform::RoundedDisplayModel;
+  assert(RoundedDisplayModel("Rockchip RK3562 Y07 DDR4 Board"));
+  for(auto text:{"RK3562 Y02 DDR4","RK3562 Y02-1 DDR4","RK3562 Orange DDR4","Y07","RK3562 Y07Pro DDR4",""})
+    assert(!RoundedDisplayModel(text));
+  const std::string path=std::string(argv[1])+"/model";
+  assert(!ReadRoundedDisplay(path.c_str()));
+  {std::ofstream f(path,std::ios::binary);f<<"Rockchip RK3562 Y07 DDR4 Board"<<'\0';}
+  assert(ReadRoundedDisplay(path.c_str()));
+  const auto link=path+"-link";assert(!symlink(path.c_str(),link.c_str()));
+  assert(!ReadRoundedDisplay(link.c_str()));
+  {std::ofstream f(path);f<<"RK3562 Y07 "<<std::string(4097,'x');}
+  assert(!ReadRoundedDisplay(path.c_str()));
+  unlink(path.c_str());unlink(link.c_str());
+  for(auto size:{std::pair{568,1210},std::pair{1210,568}}) {
+    pen::ScreenSafety safety{size.first,size.second,true};
+    assert(safety.radius()==114 && safety.corner_inset()==46 && safety.margin()==9);
+    for(int layout=0;layout<3;++layout)for(int page=0;page<3;++page)
+      for(bool expanded:{false,true}) {
+        const auto g=pen::LocalKeyboardBounds(size.first,size.second,layout,page,true,false,expanded,true);
+        for(auto r:g.keys)Check(safety,r);
+        for(auto r:{g.preview,g.exact,g.candidates,g.preedit,g.finish[0],g.finish[1],g.official,g.clipboard,g.candidate_expand})Check(safety,r);
+        for(auto kind:{pen::LocalKeyboardPopup::kLayout,pen::LocalKeyboardPopup::kPunctuation}) {
+          const auto popup=pen::LocalKeyboardPopupBounds(g,kind);
+          Check(safety,popup.panel);
+          for(auto r:popup.items)Check(safety,r);
+        }
+      }
+    for(bool forward:{false,true})for(int i=0;i<=100;++i) {
+      const auto g=pen::CapsuleBounds(size.first,size.second,i/100.,80,200,50,forward,true,true);
+      for(auto r:{g.capsule,g.address,g.back,g.forward,g.tabs,g.reload,g.menu,g.progress})Check(safety,r);
+      auto ui=pen::Geometry(size.first,size.second,true);ui.rounded=true;ui.toolbar_height=g.panel_top;
+      Check(safety,ui.Content());Check(safety,ui.Panel(true));Check(safety,ui.Panel(false));
+    }
+    const auto original=pen::LocalKeyboardBounds(size.first,size.second,0,0);
+    assert(!original.safety.enabled());
+  }
+  for(auto size:{std::pair{266,960},std::pair{280,936},std::pair{936,280},std::pair{960,266}}) {
+    const auto g=pen::LocalKeyboardBounds(size.first,size.second,0,0);
+    assert(g.penchat && !g.safety.enabled());
+    assert(g.overlay.width==size.first && g.overlay.height==size.second);
+  }
+}

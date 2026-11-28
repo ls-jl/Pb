@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <string_view>
 #include "base/base_paths.h"
+#include "base/command_line.h"
 #include "base/functional/bind.h"
 #include "base/functional/callback_helpers.h"
 #include "base/logging.h"
@@ -282,6 +283,7 @@ void NativeKeyboard::RefreshLocalState(bool read_text) {
   };
   const bool revised = state.revision != local_revision_;
   state.dark = local_dark_; state.layout = local_layout_; state.page = local_page_;
+  state.rounded_display=base::CommandLine::ForCurrentProcess()->HasSwitch("pen-rounded-display");
   state.english_ui = Preference(static_cast<BrowserContext*>(web_contents()->GetBrowserContext())->preferences(),
                                 "language") == "en-US";
   state.shift = local_modes_.shift != 0;

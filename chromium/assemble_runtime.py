@@ -384,6 +384,8 @@ if engine == 'pen_browser':
         'chromium/shared/pen-drm-device.h',
         'chromium/runtime/pen-supervisor.cc','chromium/runtime/pen-memory-safety.h','chromium/runtime/pen-platform-startup.h','chromium/runtime/pen-firmware-mali.h',
         'chromium/platform/media/pen-capture-discovery.h','chromium/platform/media/pen-media-launch.h',
+        'chromium/platform/pen-display-profile.h',
+        'chromium/licenses/PenChat-UI-NOTICE','chromium/licenses/PenChat-UI-source.json',
         'chromium/shared/pen-run-evidence.h',
         'chromium/shared/pen-private-state.h','chromium/shared/pen-device-consent.h','chromium/shared/pen-run-log.h',
         'chromium/shared/pen-code-cache-policy.h','chromium/shared/pen-diagnostic-profile.h',

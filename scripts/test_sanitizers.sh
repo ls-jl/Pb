@@ -26,6 +26,7 @@ cd "$PROJECT_ROOT"
 run_test shared-native bash scripts/test_shared_native.sh
 run_test local-pinyin python3 chromium/tests/test_pen_pinyin_engine.py --sanitizers
 run_test local-keyboard-layout python3 chromium/tests/test_local_keyboard_layout.py
+run_test screen-safety python3 chromium/tests/test_screen_safety.py
 run_test local-keyboard-controller python3 chromium/tests/test_local_keyboard_controller.py
 read -r -a glib_cflags <<< "$(pkg-config --cflags glib-2.0)"
 read -r -a glib_libs <<< "$(pkg-config --libs glib-2.0)"

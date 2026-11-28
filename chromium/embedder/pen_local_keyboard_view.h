@@ -24,6 +24,7 @@ class ScrollView;
 namespace pen {
 struct LocalKeyboardState {
   bool dark = false;
+  bool rounded_display = false;
   bool english_ui = false;
   uint64_t revision = 0;
   int layout = 0;  // zh26=0, en=1, zh9=2.

@@ -95,6 +95,7 @@
   "pen_session_restore.h": "pen_browser/pen_session_restore.h",
   "tests/pen_session_restore_test.cc": "pen_browser/tests/pen_session_restore_test.cc",
   "pen_ui_geometry.h": "pen_browser/pen_ui_geometry.h",
+  "pen_screen_safety.h": "pen_browser/pen_screen_safety.h",
   "pen_capsule.h": "pen_browser/pen_capsule.h",
   "pen_overflow_paging.h": "pen_browser/pen_overflow_paging.h",
   "pen_preferences.cc": "pen_browser/pen_preferences.cc",

@@ -7,6 +7,7 @@
 #include "pen_capture_audio_config.h"
 #include "../platform/media/pen-capture-discovery.h"
 #include "../platform/media/pen-media-launch.h"
+#include "../platform/pen-display-profile.h"
 #include "../shared/pen-capture-route.h"
 #include "../shared/pen-webgl-sync-policy.h"
 #include "../shared/pen-code-cache-policy.h"
@@ -1184,6 +1185,7 @@ int main(int argc, char** argv) {
           "--enable-logging=stderr", "--log-level=1", "--alsa-output-device=default",
           "--pen-audio-library=firmware"};
       if (audioBufferFrames) args.push_back("--audio-buffer-size=" + std::to_string(audioBufferFrames));
+      if (pen::platform::ReadRoundedDisplay()) args.push_back("--pen-rounded-display");
       if(generatedCodeCacheTrial) {
         args.push_back("--pen-generated-code-cache=profile-v1");
         std::fprintf(stderr,"Pen generated code cache: policy=profile-v1 baseline_memory=1\n");

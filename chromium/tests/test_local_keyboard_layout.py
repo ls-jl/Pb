@@ -17,7 +17,7 @@ def check_exporter(project, directory, compiler):
                         str(source), "-o", str(binary)], check=True, timeout=60)
         basic = json.loads(subprocess.check_output([str(binary), "936", "280"], text=True))
         assert not {"edit", "expand", "auxiliary"}.intersection(basic)
-        assert basic["candidates"][3] == 44 and basic["preview"][3] == 156
+        assert basic["candidates"][3] == 44 and basic["preview"][3] == 132
         if not reference:
             continue
         for portrait in (False, True):
@@ -35,13 +35,13 @@ def check_exporter(project, directory, compiler):
                                 assert g["can_expand"] == eligible
                                 assert g["candidates_expanded"] == (eligible and expanded)
                                 assert len(g["candidate_cells"]) == (count if eligible else 0)
-                                assert g["preedit"] == g["status"] and g["preedit"][3] == 24
+                                assert g["preedit"] == g["status"] and g["preedit"][3] == 32
                                 assert all(cell[3] == 44 for cell in g["candidate_cells"])
                                 if not expanded:
                                     assert all(cell[1] == 0 and cell[3] <= g["candidates"][3]
                                                for cell in g["candidate_cells"])
-                                assert g["candidate_expand"][2:] == [48 if eligible else 0, 44]
-                                assert g["preview"][3] >= 48
+                                assert g["candidate_expand"][2:] == [(44 if portrait else 64) if eligible else 0, 44]
+                                assert g["preview"][3] >= 48 or (portrait and eligible and expanded and g["preview"][3]==0)
                                 assert not {"edit", "expand", "auxiliary"}.intersection(g)
                                 assert g["logical_size"] == ([936, 280] if portrait else [280, 936])
                                 outputs.append(g)
@@ -49,7 +49,7 @@ def check_exporter(project, directory, compiler):
                             for field in ("keys", "keyboard", "exact", "finish", "official", "clipboard"):
                                 assert compact[field] == full[field], field
                             if eligible:
-                                assert full["preview"][3] == 48
+                                assert full["preview"][3] == (0 if portrait else compact["preview"][3])
                                 assert full["candidates"][3] > compact["candidates"][3]
                             else:
                                 assert compact == full

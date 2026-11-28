@@ -95,8 +95,9 @@ class ChromeLayout final : public views::LayoutManager {
     const auto metrics = address_->MeasureAddress();
     const bool visible = toolbar_->GetVisible();
     const auto capsule = CapsuleBounds(host->width(),host->height(),capsule_->progress(),
-        metrics.domain,metrics.body,metrics.scheme,*can_forward_,visible);
+        metrics.domain,metrics.body,metrics.scheme,*can_forward_,visible,rounded_);
     auto geometry = Geometry(host->width(),host->height(),visible);
+    geometry.rounded=rounded_;
     geometry.toolbar_height = capsule.panel_top;
     const bool moved = last_capsule_.x!=capsule.capsule.x || last_capsule_.y!=capsule.capsule.y ||
         last_capsule_.width!=capsule.capsule.width || last_capsule_.height!=capsule.capsule.height;
@@ -132,7 +133,7 @@ class ChromeLayout final : public views::LayoutManager {
     dismiss_->SetBoundsRect(host->GetLocalBounds());
     auto bounds = *panel_ == Panel::kTabs ? geometry.Panel(true) :
         *panel_ == Panel::kMenu ? geometry.Panel(false) : geometry.Content();
-    if (*panel_ == Panel::kMenu) bounds.x = 0;
+    if (*panel_ == Panel::kMenu) bounds.x = host->width()-bounds.x-bounds.width;
     const bool tabs = *panel_ == Panel::kTabs;
     int header_height = tabs ? std::min(44,bounds.height) : PanelHeader(*panel_) ? 32 : 0;
     header_->SetBounds(bounds.x, tabs ? bounds.y+bounds.height-header_height : bounds.y,
@@ -142,8 +143,8 @@ class ChromeLayout final : public views::LayoutManager {
     capture_->SetBounds(0,0,host->width(),host->height());
     audio_notice_->SetBounds(0, 0, host->width(), host->height());
     int badge_width = std::max(0, std::min(280, host->width() - 16));
-    indicator_->SetBounds(host->width() - badge_width - 8,
-        std::max(geometry.toolbar_height + 8, host->height() - 68), badge_width, 36);
+    indicator_->SetBoundsRect(Rect(ScreenSafety{host->width(),host->height(),rounded_}.Fit(UiRect{
+        host->width()-badge_width-8,std::max(geometry.toolbar_height+8,host->height()-68),badge_width,36})));
   }
   gfx::Size GetPreferredSize(const views::View* host) const override { return host->size(); }
   gfx::Size GetPreferredSize(const views::View* host, const views::SizeBounds&) const override { return host->size(); }
@@ -166,6 +167,7 @@ class ChromeLayout final : public views::LayoutManager {
   raw_ptr<const CapsuleState> capsule_;
   raw_ptr<const bool> can_forward_, dark_;
   UiRect last_capsule_{};
+  const bool rounded_=base::CommandLine::ForCurrentProcess()->HasSwitch("pen-rounded-display");
 };
 ChromeLayout::ChromeLayout(views::View* toolbar, CapsuleAddressField* address, PermissionStatusButton* permission,
     const std::array<raw_ptr<views::View>, 5>& buttons, views::WebView* web,

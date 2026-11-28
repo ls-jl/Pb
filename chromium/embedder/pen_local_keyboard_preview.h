@@ -82,6 +82,7 @@ class LocalKeyboardPreview final : public views::View {
   size_t anchor_ = 0;
   int pressed_menu_ = -1;
   bool dark_ = false, english_ = false, password_ = false;
+  bool rounded_ = false;
   bool styled_ = false;
   bool busy_ = false, blocked_ = false, caret_visible_ = true, selecting_ = false;
   bool handles_ = false, menu_ = false, magnifier_ = false;

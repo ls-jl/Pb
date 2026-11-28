@@ -1,6 +1,7 @@
 // Copyright 2026 The Chromium Authors
 // Use of this source code is governed by a BSD-style license in LICENSE.
 #include "pen_browser/pen_local_keyboard_preview.h"
+#include "pen_browser/pen_screen_safety.h"
 
 #include <algorithm>
 #include <cmath>
@@ -82,6 +83,7 @@ void LocalKeyboardPreview::Update(const LocalKeyboardState& state) {
   if ((!selecting_ && state.text != text_->text()) || state.password != password_)
     CancelInteraction();
   dark_ = state.dark; english_ = state.english_ui; password_ = state.password;
+  rounded_ = state.rounded_display;
   busy_ = state.busy; can_paste_ = state.can_paste; can_undo_ = state.can_undo;
   if (content_changed) text_->SetText(state.text);
   text_->SetObscured(password_);
@@ -457,9 +459,10 @@ void LocalKeyboardPreview::SyncMagnifier() {
   const int w = std::min(120, parent()->width() - 4);
   const int h = std::min(52, parent()->height() - 4);
   if (w < 20 || h < 20) { magnifier_view_->SetVisible(false); return; }
-  magnifier_view_->SetBoundsRect(gfx::Rect(
+  const auto fitted=ScreenSafety{parent()->width(),parent()->height(),rounded_}.Fit(ScreenRect{
       std::clamp(point.x() - w / 2, 2, std::max(2, parent()->width() - w - 2)),
-      std::clamp(point.y() - 2 * h - 20, 2, std::max(2, parent()->height() - h - 2)), w, h));
+      std::clamp(point.y() - 2 * h - 20, 2, std::max(2, parent()->height() - h - 2)), w, h});
+  magnifier_view_->SetBoundsRect(gfx::Rect(fitted.x,fitted.y,fitted.width,fitted.height));
   magnifier_view_->SetVisible(true);
   magnifier_view_->SchedulePaint();
 }

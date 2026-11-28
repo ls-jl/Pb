@@ -1,0 +1,23 @@
+PenChat keyboard and optical-mask geometry
+
+Portions of the native keyboard and screen-safety geometry are adapted from
+PenChat revision 409c23e2acc3c8750254d46ba0099ef58983d17c:
+  native/lvgl-app/src/layout.hpp
+  native/lvgl-app/src/editor_layout.hpp
+  native/lvgl-app/src/keyboard_keys.hpp
+  native/lvgl-app/src/keyboard_design.hpp
+
+These portions are licensed under the Apache License, Version 2.0. The full,
+unmodified license is retained at chromium/input-method/licenses/PenChat-LICENSE
+in source and share/licenses/pen-pinyin/PenChat-LICENSE in the runtime. PenChat's
+existing notices remain at the same source/runtime license locations.
+
+Modifications for Chromium: native Views geometry and IME action vocabulary;
+retained unfocused multiline text preview; browser-only actions instead of chat,
+OCR, voice or emoji integrations; narrow-panel system-edge reserve; independent
+candidate/action visibility; explicit platform capability and all-orientation
+rounded-screen fitting. No LVGL or Falcon drawing implementation is included.
+
+The Y07 optical mask is a provisional upstream calibration, not proof of the
+physical panel radius on unmeasured devices. Unknown models do not acquire this
+capability from their resolution or aspect ratio.

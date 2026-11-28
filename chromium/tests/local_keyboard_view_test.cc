@@ -430,7 +430,7 @@ void AllLayoutsKeepCurrentSlotActions() {
             size_t index = 0;
             for (const auto& row : pen::LocalKeyboardKeys(layout, page, shift, password)) {
               for (const auto& key : row) {
-                auto bounds = pen::Rect(geometry.keys[index], 2);
+                auto bounds = pen::Rect(geometry.keys[index], geometry.key_inset);
                 bounds.Offset(-geometry.keyboard.x, -geometry.keyboard.y);
                 assert(view.key_buttons_[index]->bounds() == bounds);
                 assert(view.key_actions_[index] == key.action);
@@ -506,6 +506,35 @@ void BusyRefreshesEnabledWithoutRestyling() {
   assert(view.key_buttons_[Index(view, "language")]->GetEnabled());
   std::cout << "PASS busy enabled-only refresh/recovery, all action groups and password gate\n";
 }
+void PenChatPortraitSharedStripAndExpansion() {
+  LocalKeyboardView view({},{});
+  view.SetBoundsRect({0,0,568,1210});view.Layout(0);
+  auto state=view.state_;
+  assert(view.finish_buttons_[0]->GetVisible() && view.official_->GetVisible());
+  assert(!view.scroll_->GetVisible());
+  const auto done=view.finish_buttons_[1]->bounds();
+  const auto globe=view.key_buttons_[Index(view,"language")]->bounds();
+  const int created=pen::LocalKeyboardButton::created;
+  state.preedit=u"n";state.candidates.clear();
+  const int before=view.invalidations;view.Update(state);
+  assert(view.invalidations>before);view.Layout(0);
+  assert(!view.finish_buttons_[0]->GetVisible() && !view.official_->GetVisible());
+  assert(view.scroll_->GetVisible() && !view.candidate_expand_->GetVisible());
+  state.preedit=u"ni";state.candidates={u"\u4f60"};view.Update(state);view.Layout(0);
+  view.Dispatch("candidates-expand");view.Layout(0);
+  assert(view.scroll_->GetVisible() && !view.key_buttons_[Index(view,"text:q")]->GetVisible());
+  assert(view.key_buttons_[Index(view,"language")]->GetVisible());
+  assert(view.finish_buttons_[1]->GetVisible() && view.finish_buttons_[1]->bounds()==done);
+  assert(view.key_buttons_[Index(view,"language")]->bounds()==globe);
+  state.preedit.clear();state.candidates.clear();view.Update(state);view.Layout(0);
+  assert(view.finish_buttons_[0]->GetVisible() && view.official_->GetVisible());
+  assert(!view.scroll_->GetVisible() && view.key_buttons_[Index(view,"text:q")]->GetVisible());
+  assert(pen::LocalKeyboardButton::created==created);
+  state.rounded_display=true;view.Update(state);view.Layout(0);
+  const auto geometry=pen::LocalKeyboardBounds(568,1210,0,0,false,false,false,true);
+  assert(view.preview_->bounds()==pen::Rect(geometry.preview,1));
+  std::cout<<"PASS PenChat portrait strip, no-candidate composition, expanded keys and mask transitions\n";
+}
 int main() {
   ReuseShiftAndCallbacks();
   CandidatesDoNotRebuildOrRestyle();
@@ -514,5 +543,6 @@ int main() {
   BlockingResetAndLanguageChoices();
   AllLayoutsKeepCurrentSlotActions();
   BusyRefreshesEnabledWithoutRestyling();
+  PenChatPortraitSharedStripAndExpansion();
   assert(pen::LocalKeyboardButton::created == pen::LocalKeyboardButton::destroyed);
 }

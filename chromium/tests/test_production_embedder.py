@@ -75,9 +75,14 @@ namespace gfx { struct Size { int width,height; Size(int w,int h):width(w),heigh
 struct Root { int w,h; int width(){return w;} int height(){return h;} };
 struct Grid { gfx::Size size{0,0}; void SetPreferredSize(gfx::Size s){size=s;} };
 using pen::Geometry;
+namespace base { struct CommandLine {
+  static CommandLine* ForCurrentProcess(){static CommandLine command;return &command;}
+  bool HasSwitch(const char*) const {return false;}
+}; }
 void check(int width,int height,bool visible) {
   Root root{width,height}; Root* root_=&root;
-  const auto toolbar_mode_=visible?pen::ToolbarMode::kExpanded:pen::ToolbarMode::kHidden;
+  struct Toolbar {bool visible;bool GetVisible()const{return visible;}} toolbar{visible};
+  auto* toolbar_=&toolbar;
   Grid contents; Grid* grid=&contents;
   auto CurrentCapsuleGeometry = [&] {return pen::CapsuleBounds(width,height,0,90,140,45,false,visible);};
 ''' + preferred + r'''

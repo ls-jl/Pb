@@ -514,7 +514,7 @@ class LocalKeyboardCandidates final : public views::View {
             busy_ ? foreground : Accent(dark_)), row.x() + 5, row.y() + 13);
       }
       canvas->DrawStringRectWithFlags(values_[i],
-          gfx::FontList(exact_mode_ ? "sans-serif, 14px" : "sans-serif, 18px"),
+          gfx::FontList(exact_mode_ ? "sans-serif, 17px" : "sans-serif, 20px"),
           foreground, gfx::Rect(row.x() + std::min(leading, row.width()), row.y(),
               std::max(0, row.width() - leading - 6), row.height()),
           gfx::Canvas::TEXT_ALIGN_LEFT);
@@ -557,7 +557,7 @@ class LocalKeyboardCandidates final : public views::View {
  private:
   void RebuildCells() {
     std::vector<int> widths;
-    const gfx::FontList font(exact_mode_ ? "sans-serif, 14px" : "sans-serif, 18px");
+    const gfx::FontList font(exact_mode_ ? "sans-serif, 17px" : "sans-serif, 20px");
     if (!password_) for (size_t i = 0; i < values_.size(); ++i)
       widths.push_back(gfx::GetStringWidth(values_[i], font) +
           (i < corrected_.size() && corrected_[i] ? 20 : 0));
@@ -621,7 +621,7 @@ LocalKeyboardView::LocalKeyboardView(
   for (auto* label : {preedit_.get(), status_.get()}) {
     label->SetFocusBehavior(FocusBehavior::NEVER);
     label->SetHorizontalAlignment(gfx::ALIGN_LEFT);
-    label->SetFontList(gfx::FontList("sans-serif, 14px"));
+    label->SetFontList(gfx::FontList("sans-serif, 16px"));
     label->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(0, 4)));
   }
   scroll_ = AddChildView(std::make_unique<views::ScrollView>(
@@ -649,6 +649,7 @@ LocalKeyboardView::LocalKeyboardView(
   // The key container spans the bottom row, including the rail's x range.
   // Keep the rail above that transparent container for native hit testing.
   ReorderChildView(exact_scroll_, children().size() - 1);
+  ReorderChildView(scroll_, children().size() - 1);
   finish_buttons_.push_back(AddAction(this, "cancel", u"Cancel"));
   finish_buttons_.push_back(AddAction(this, "done", u"Done"));
   official_ = AddAction(this, "official", u"System keyboard");
@@ -794,7 +795,10 @@ void LocalKeyboardView::StyleAction(views::MdTextButton* button,
   button->SetTooltipText(name);
   button->GetViewAccessibility().SetName(name);
   if (action == "cut") button->SetText(name);
-  if (action == "done" || action == "cancel" || action == "official") button->SetText(name);
+  const bool portrait=height()>width() && LocalKeyboardUsesPenChat(width(),height());
+  if (action == "done" || action == "cancel" || action == "official") button->SetText(
+      action=="done" && portrait?std::u16string():action=="official" && portrait?
+      (state_.english_ui?u"System":u"\u5b98\u65b9"):name);
   if (action == "candidates-expand") button->SetText(std::u16string());
   if (action == "layout") button->SetText(state_.layout == 1 ? u"EN" : state_.layout == 2 ? u"9" : u"26");
   if (action == "symbols") button->SetText(state_.page == 1 ? u"#+=" : u"123");
@@ -809,7 +813,7 @@ void LocalKeyboardView::StyleAction(views::MdTextButton* button,
                                              KeyboardVisualState::kNormal);
   button->SetBgColorOverrideDeprecated(colors.background);
   button->SetEnabledTextColors(colors.foreground);
-  if (const auto* icon = action == "shift" && state_.shift_locked
+  if (const auto* icon = action=="done" && portrait? &vector_icons::kKeyboardArrowDownIcon : action == "shift" && state_.shift_locked
                             ? &kShiftLockIcon : action == "candidates-expand" && candidates_expanded_
                             ? &vector_icons::kKeyboardArrowUpIcon : ActionIcon(action)) {
     button->SetImageModel(views::Button::STATE_NORMAL,
@@ -854,6 +858,7 @@ void LocalKeyboardView::Update(const LocalKeyboardState& state) {
       state.page != state_.page || state.shift != state_.shift ||
       state.english_ui != state_.english_ui || state.password != state_.password;
   const bool preview_changed = initial || state.dark != state_.dark ||
+      state.rounded_display != state_.rounded_display ||
       state.english_ui != state_.english_ui || state.text != state_.text ||
       state.selection != state_.selection || state.password != state_.password ||
       state.can_paste != state_.can_paste || state.can_undo != state_.can_undo ||
@@ -865,6 +870,10 @@ void LocalKeyboardView::Update(const LocalKeyboardState& state) {
   const bool enabled_changed = initial || state.busy != state_.busy ||
       state.password != state_.password;
   const bool background_changed = initial || state.dark != state_.dark;
+  const bool safety_changed=state.rounded_display!=state_.rounded_display;
+  const bool composition_changed=LocalKeyboardHasComposition(state.layout,state.page,state.password,state.preedit)!=
+      LocalKeyboardHasComposition(state_.layout,state_.page,state_.password,state_.preedit);
+  if(safety_changed)key_bounds_dirty_=true;
   const bool could_expand = LocalKeyboardCanExpand(state_.layout, state_.page,
       state_.password, state_.preedit, state_.candidates.size());
   const bool can_expand = LocalKeyboardCanExpand(state.layout, state.page,
@@ -922,7 +931,7 @@ void LocalKeyboardView::Update(const LocalKeyboardState& state) {
   }
   if (enabled_changed) UpdateEnabledActions();
   RaiseLayer();
-  if (topology_changed || was_exact_visible != exact_scroll_->GetVisible() ||
+  if (composition_changed || safety_changed || topology_changed || was_exact_visible != exact_scroll_->GetVisible() ||
       could_expand != can_expand || was_expanded != candidates_expanded_)
     InvalidateLayout();
 }
@@ -993,13 +1002,16 @@ void LocalKeyboardView::Layout(PassKey) {
   const auto g = LocalKeyboardBounds(width(), height(), state_.layout, state_.page,
       LocalKeyboardCanExpand(state_.layout, state_.page, state_.password,
                              state_.preedit, state_.candidates.size()),
-      state_.password, candidates_expanded_);
+      state_.password, candidates_expanded_, state_.rounded_display);
+  const bool composing=LocalKeyboardHasComposition(state_.layout,state_.page,state_.password,state_.preedit);
+  const bool expanded=candidates_expanded_ && LocalKeyboardCanExpand(state_.layout,
+      state_.page,state_.password,state_.preedit,state_.candidates.size());
   preview_->SetBoundsRect(Rect(g.preview, 1));
   preview_->SetVisible(g.preview.height > 0);
   preedit_->SetBoundsRect(Rect(g.preedit));
   status_->SetBoundsRect(Rect(g.status));
   scroll_->SetBoundsRect(Rect(g.candidates, 1));
-  scroll_->SetVisible(g.candidates.height > 0);
+  scroll_->SetVisible(g.candidates.height > 0 && (!g.penchat || composing));
   scroll_->SetHorizontalScrollBarMode(candidates_expanded_
       ? views::ScrollView::ScrollBarMode::kDisabled
       : views::ScrollView::ScrollBarMode::kHiddenButEnabled);
@@ -1008,11 +1020,13 @@ void LocalKeyboardView::Layout(PassKey) {
       : views::ScrollView::ScrollBarMode::kDisabled);
   candidates_->SetViewport(std::max(0, g.candidates.width - 2), candidates_expanded_);
   exact_scroll_->SetBoundsRect(Rect(g.exact, 1));
+  exact_scroll_->SetVisible(state_.layout==2 && state_.page==0 && !state_.password &&
+      !(g.shared_candidate_actions && expanded));
   exact_->SetViewport(std::max(0, g.exact.width - 2), false);
   if (key_bounds_dirty_ || keys_->bounds() != Rect(g.keyboard)) {
     keys_->SetBoundsRect(Rect(g.keyboard));
     for (size_t i = 0; i < key_buttons_.size(); ++i) {
-      auto bounds = Rect(g.keys[i], 2);
+      auto bounds = Rect(g.keys[i], g.key_inset);
       bounds.Offset(-g.keyboard.x, -g.keyboard.y);
       const bool width_changed = key_buttons_[i]->width() != bounds.width();
       key_buttons_[i]->SetBoundsRect(bounds);
@@ -1020,10 +1034,15 @@ void LocalKeyboardView::Layout(PassKey) {
     }
     key_bounds_dirty_ = false;
   }
+  for(size_t i=0;i<key_buttons_.size();++i)
+    key_buttons_[i]->SetVisible(!g.shared_candidate_actions || !expanded || key_actions_[i]=="language");
   for (size_t i = 0; i < finish_buttons_.size(); ++i)
     finish_buttons_[i]->SetBoundsRect(Rect(g.finish[i], 1));
   official_->SetBoundsRect(Rect(g.official, 1));
   clipboard_->SetBoundsRect(Rect(g.clipboard, 1));
+  finish_buttons_[0]->SetVisible(!g.shared_candidate_actions || !composing);
+  official_->SetVisible(!g.shared_candidate_actions || !composing);
+  clipboard_->SetVisible(!g.shared_candidate_actions || !composing);
   candidate_expand_->SetVisible(g.candidate_expand.width > 0);
   const auto expand_bounds = Rect(g.candidate_expand, 2);
   const bool expand_width_changed = candidate_expand_->width() != expand_bounds.width();

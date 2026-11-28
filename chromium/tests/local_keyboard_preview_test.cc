@@ -16,6 +16,7 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+#include "../embedder/pen_screen_safety.h"
 
 #define FROM_HERE 0
 #define METADATA_HEADER(a, b)
@@ -482,7 +483,7 @@ namespace pen {
 struct LocalKeyboardState {
   std::u16string text;
   gfx::Range selection;
-  bool dark = false, english_ui = true, password = false, busy = false;
+  bool dark = false, english_ui = true, password = false, busy = false, rounded_display = false;
   bool can_paste = false, can_undo = false;
 };
 struct FakePalette {
@@ -1521,6 +1522,19 @@ void ScrolledMultilineMagnifierUsesActualCaret() {
   CHECK(h.preview.text_->offset == gfx::Vector2d(0, -70));
   CHECK(gfx::RenderText::created == created);
 }
+
+void RoundedMagnifierFitsMask() {
+  Harness h;h.host.w=568;h.host.h=1210;
+  h.preview.SetBoundsRect({24,46,520,500});
+  h.state.rounded_display=true;h.preview.Update(h.state);
+  h.preview.Begin(h.At(1));h.preview.hold_timer_.Advance(450);
+  CHECK(h.magnifier->GetVisible());
+  const auto r=h.magnifier->bounds();
+  const pen::ScreenSafety safety{568,1210,true};
+  CHECK(r.x()>=safety.side_inset(r.y(),r.height()));
+  CHECK(r.right()<=568-safety.side_inset(r.y(),r.height()));
+  h.preview.CancelInteraction();CHECK(!h.magnifier->GetVisible());
+}
 void MagnifierHidePrivacyAndClose() {
   for (int cause = 0; cause < 7; ++cause) {
     Harness h;
@@ -1621,6 +1635,7 @@ int main(int argc, char** argv) {
       {"partially-visible-handle-intersection-edges", fixture::PartiallyVisibleHandleIntersectionEdges},
       {"sibling-magnifier-coordinates-scale-and-zero-new-shaping", fixture::SiblingMagnifierCoordinatesAndSharedShaping},
       {"scrolled-multiline-magnifier-centers-real-caret-not-finger", fixture::ScrolledMultilineMagnifierUsesActualCaret},
+      {"rounded-mask-magnifier-with-native-preview", fixture::RoundedMagnifierFitsMask},
       {"magnifier-hide-privacy-and-close", fixture::MagnifierHidePrivacyAndClose},
       {"magnifier-preview-independent-destruction", fixture::MagnifierAndPreviewIndependentDestruction},
       {"destroy-preview-hides-live-magnifier", fixture::DestroyPreviewHidesLiveMagnifier},

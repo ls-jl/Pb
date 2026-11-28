@@ -493,6 +493,7 @@ void Window::RebuildPanel(int scroll_offset) {
       grid->AddTile(i,std::move(tile));
     }
     auto geometry = Geometry(root_->width(), root_->height(), toolbar_->GetVisible());
+    geometry.rounded=base::CommandLine::ForCurrentProcess()->HasSwitch("pen-rounded-display");
     geometry.toolbar_height = CurrentCapsuleGeometry().panel_top;
     const auto grid_bounds = geometry.PanelContent(false);
     grid->SetPreferredSize(gfx::Size(grid_bounds.width, grid_bounds.height));
@@ -1246,7 +1247,8 @@ void Window::RenderWidgetHostDestroyed(content::RenderWidgetHost* widget) {
 CapsuleGeometry Window::CurrentCapsuleGeometry() const {
   const auto metrics=address_->MeasureAddress();
   return CapsuleBounds(root_->width(),root_->height(),capsule_.progress(),metrics.domain,
-      metrics.body,metrics.scheme,capsule_forward_,toolbar_->GetVisible());
+      metrics.body,metrics.scheme,capsule_forward_,toolbar_->GetVisible(),
+      base::CommandLine::ForCurrentProcess()->HasSwitch("pen-rounded-display"));
 }
 void Window::RefreshCapsule() {
   if(closing_ || !root_ || !widget_)return;
