@@ -10,6 +10,7 @@
 #include "../shared/pen-capture-route.h"
 #include "../shared/pen-webgl-sync-policy.h"
 #include "../shared/pen-code-cache-policy.h"
+#include "../shared/pen-gpu-upload-reclaim-policy.h"
 #include "../shared/pen-run-evidence.h"
 #include "pen-shared-memory.h"
 #include "pen-memory-safety.h"
@@ -718,6 +719,10 @@ int main(int argc, char** argv) {
   bool directMpp=false;
   bool cpuTileRaster=false;
   bool generatedCodeCacheTrial=false;
+  bool gpuUploadReclaimTrial=false;
+  if(!runtimeMarker(root,"gpu-upload-reclaim-policy",pen::kGpuUploadReclaimMarker,gpuUploadReclaimTrial)) {
+    fail("invalid GPU upload reclamation capability");return 2;
+  }
   if(!runtimeMarker(root,"generated-code-cache-policy","profile-v1\n",generatedCodeCacheTrial)) {
     fail("invalid generated code-cache capability");return 2;
   }
@@ -830,6 +835,19 @@ int main(int argc, char** argv) {
   }
   startup.phase = "parent_death_guard";
   const auto memoryPolicy=env("CHROMIUM_PEN_MEMORY_POLICY","auto");
+  bool experimentalGpuProtocol=false;
+#if defined(PEN_WAYLAND_SYNC_FILE_EXPERIMENT) || defined(PEN_MONOTONIC_WAYLAND_CLOCK_TRIAL)
+  experimentalGpuProtocol=true;
+#endif
+  if(!pen::GpuUploadReclaimLaunchAllowed(gpuUploadReclaimTrial,env("CHROMIUM_PEN_DIAGNOSTICS")=="1",
+      !env("CHROMIUM_CAPTURE_SOCKET").empty(),env("CHROMIUM_INPUT_BRINGUP")=="1",timeout,gpuWorkdir,
+      generatedCodeCacheTrial || maliExperiment || cpuTileRaster || webglSyncTiming || browserPmDiagnostic ||
+      experimentalGpuProtocol || rgaOutput || visibilityCopy || visibilityReader || visibilityGpu ||
+      (!webglSyncExperiment.empty() && webglSyncExperiment!="baseline") ||
+      (memoryPolicy!="auto" && memoryPolicy!="baseline"),
+      !cpuOnly && env("CHROMIUM_GPU_MODE","auto")=="auto" && env("CHROMIUM_GPU_STARTUP_OVERRIDE").empty())) {
+    fail("GPU upload reclamation requires isolated bounded GPU baseline diagnostics");return 2;
+  }
   if(!pen::GeneratedCodeCacheLaunchAllowed(generatedCodeCacheTrial,env("CHROMIUM_PEN_DIAGNOSTICS")=="1",
       !env("CHROMIUM_CAPTURE_SOCKET").empty(),env("CHROMIUM_INPUT_BRINGUP")=="1",timeout,gpuWorkdir,
       maliExperiment || cpuTileRaster || webglSyncTiming || browserPmDiagnostic ||
@@ -1179,13 +1197,13 @@ int main(int argc, char** argv) {
           mppMode != "off", cpuOnly, accelerated, directMpp, mppCpuOutput,
           mppCpuCacheable, mppHevc, mppEncoder});
       media.AppendMppArguments(root, args);
+      std::string enabledFeatures = accelerated ? "AcceleratedVideoDecoder,WebRTCColorAccuracy" : "WebRTCColorAccuracy";
 #if defined(PEN_MONOTONIC_WAYLAND_CLOCK_TRIAL)
       if (accelerated && env("CHROMIUM_PEN_DIAGNOSTICS") == "1" && timeout > 0)
-        args.push_back("--enable-features=AcceleratedVideoDecoder,WebRTCColorAccuracy,WaylandExternalBeginFrameSource");
-      else
+        enabledFeatures += ",WaylandExternalBeginFrameSource";
 #endif
-      args.push_back(accelerated ? "--enable-features=AcceleratedVideoDecoder,WebRTCColorAccuracy" :
-                                  "--enable-features=WebRTCColorAccuracy");
+      if (accelerated && gpuUploadReclaimTrial) enabledFeatures += ",PenUnusedUploadMemory";
+      args.push_back("--enable-features=" + enabledFeatures);
       if ((restoreLaunch || resume) && storedGuest) args.push_back("--guest");
       if (restoreTabs) args.push_back("--pen-resume-session");
       if (env("CHROMIUM_PEN_DIAGNOSTICS") == "1") {

@@ -192,6 +192,11 @@ def run():
         for value in ('profile-v1',False,{},42):
             entries=fixture();change(entries,RUNTIME,lambda v:v.update(generated_code_cache_trial=value));check(entries,11)
         entries=fixture();change(entries,RUNTIME,lambda v:v.update(generated_code_cache_trial=None));check(entries)
+        for marker in ('gpu-upload-reclaim-policy', 'GPU-UPLOAD-RECLAIM-POLICY'):
+            entries=fixture();entries[PREFIX+marker]=b'completed-tokens-v1\n';seal(entries);check(entries,11)
+        for value in ('completed-tokens-v1',False,{},42):
+            entries=fixture();change(entries,RUNTIME,lambda v:v.update(gpu_upload_reclaim_trial=value));check(entries,11)
+        entries=fixture();change(entries,RUNTIME,lambda v:v.update(gpu_upload_reclaim_trial=None));check(entries)
         entries = fixture(); entries[PREFIX+'unlisted'] = b'not in inventory'; check(entries, 11)
         entries = fixture(); entries['elsewhere/content_shell'] = elf(); check(entries, 11)
         entries = fixture(); entries['elsewhere/pen_browser'] = elf(); check(entries, 11)

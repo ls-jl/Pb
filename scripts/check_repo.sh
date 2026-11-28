@@ -218,6 +218,7 @@ python3 chromium/tests/test_session_lifetime.py
 python3 chromium/tests/test_memory_safety.py
 python3 chromium/tests/test_supervisor_memory_safety.py
 python3 chromium/tests/test_gpu_upload_reclamation.py --sanitizers
+python3 chromium/tests/test_gpu_upload_reclaim_policy.py
 python3 chromium/tests/test_session_policy.py
 python3 chromium/tests/test_ordinary_package_trial.py
 python3 chromium/tests/test_ordinary_capture_checks.py

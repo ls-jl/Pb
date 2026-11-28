@@ -132,6 +132,18 @@ class PackageLaunchTests(unittest.TestCase):
         self.receipt=seal_launch_fixture(self.archive,self.receipt,runtime=runtime,manifest=manifest)
         with self.assertRaisesRegex(ValueError,'Code-cache'):launch.verify_launch_archive(self.archive,self.receipt)
 
+    def test_ordinary_archive_rejects_upload_reclaim_marker_after_resealing(self):
+        from gpu_upload_reclaim_policy import MARKER, VERSION
+        entries = archive_entries(self.archive)
+        runtime = json.loads(entries[launch.RUNTIME_MANIFEST_PATH])
+        entries['assets/browser-runtime/' + MARKER] = (VERSION + '\n').encode()
+        runtime['files'].append(dict(path=MARKER, bytes=len(entries['assets/browser-runtime/' + MARKER]),
+            sha256=inputs.sha(entries['assets/browser-runtime/' + MARKER])))
+        write_entries(self.archive, entries)
+        self.receipt = seal_launch_fixture(self.archive, self.receipt, runtime=runtime)
+        with self.assertRaisesRegex(ValueError, 'GPU upload reclamation: unbound archived marker'):
+            launch.verify_launch_archive(self.archive, self.receipt)
+
     def test_package_version_is_strict_and_is_the_only_app_version_source(self):
         path = launch.PROJECT/'package.json'
         package = json.loads(path.read_bytes())

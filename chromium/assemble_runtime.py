@@ -36,6 +36,7 @@ parser.add_argument('--visibility-reader',type=Path,help='Explicit sealed CPU al
 parser.add_argument('--visibility-gpu',action='store_true',help='Explicit source-bound GPU alpha module; default remains direct')
 parser.add_argument('--cpu-tile-raster-trial',action='store_true',help='Bounded experiment: CPU tiles, unchanged Mali composition/WebGL; never ordinary default')
 parser.add_argument('--generated-code-cache-trial',action='store_true',help='Isolated bounded trial of per-Profile JS/Wasm disk code cache; ordinary baseline stays disabled')
+parser.add_argument('--gpu-upload-reclaim-trial',action='store_true',help='Isolated bounded GPU upload-buffer pressure trial; ordinary default stays off')
 parser.add_argument('--gbm-allocation-trace',action='store_true',help='Explicit bounded GPU allocation observer; diagnostic packages only')
 parser.add_argument('--repaint-window-trial',type=int,choices=(7,11,13),help='Explicit bounded cooperative GPU repaint-window A/B; ordinary runtime stays upstream')
 parser.add_argument('--capture-policy', choices=('deny', 'system-ask'), help='Pen Browser defaults to discovered sources with native per-document consent; deny retains old diagnostics')
@@ -60,6 +61,11 @@ verify_pm_assembly(args)
 capture_policy = args.capture_policy or ('system-ask' if args.engine == 'pen_browser' and not args.diagnostic_gpu_owner else 'deny')
 assert capture_policy == 'deny' or (args.engine == 'pen_browser' and args.platform == 'cooperative'), 'Native capture needs the cooperative production embedder'
 cpu_clean = args.variant == 'cpu-clean'
+assert not args.gpu_upload_reclaim_trial or (not cpu_clean and args.engine=='pen_browser' and
+    args.platform=='cooperative' and not any((args.generated_code_cache_trial,args.mali_experiment,
+    args.diagnostic_gpu_owner,args.browser_pm_diagnostic,args.wayland_sync_file,args.wayland_frame_clock,
+    args.rga_output,args.visibility_copy,args.visibility_reader,args.visibility_gpu,args.cpu_tile_raster_trial,
+    args.gbm_allocation_trace,args.repaint_window_trial))), 'GPU upload reclamation trial must remain isolated'
 from system_heap_inputs import verify_assembly as verify_heap_assembly
 verify_heap_assembly(args)
 heap_inputs = None
@@ -293,6 +299,8 @@ launcher_inputs['visibility_gpu']=args.visibility_gpu
 launcher_inputs['tile_raster_trial']='cpu-tiles-v1' if args.cpu_tile_raster_trial else None
 launcher_inputs['generated_code_cache_trial']='profile-v1' if args.generated_code_cache_trial else None
 launcher_inputs['generated_code_cache_policy']=digest(project/'chromium/generated_code_cache_policy.py')
+launcher_inputs['gpu_upload_reclaim_trial']='completed-tokens-v1' if args.gpu_upload_reclaim_trial else None
+launcher_inputs['gpu_upload_reclaim_policy']=digest(project/'chromium/gpu_upload_reclaim_policy.py')
 launcher_inputs['gbm_allocation_trace']='bounded-v1' if args.gbm_allocation_trace else None
 if direct_mpp:
     launcher_inputs['direct_mpp'] = digest(args.direct_mpp / 'adapter-manifest.json')
@@ -301,6 +309,9 @@ if encoder_inputs:
 if engine == 'pen_browser':
     launcher_inputs['shared-memory-policy'] = digest(project / 'chromium/runtime/pen-shared-memory.h')
     launcher_inputs['memory-safety'] = digest(project / 'chromium/runtime/pen-memory-safety.h')
+    launcher_inputs['gpu-upload-reclaim-native'] = digest(project / 'chromium/shared/pen-gpu-upload-reclaim-policy.h')
+    launcher_inputs['diagnostic-profile'] = digest(project / 'chromium/shared/pen-diagnostic-profile.h')
+    launcher_inputs['code-cache-native'] = digest(project / 'chromium/shared/pen-code-cache-policy.h')
     launcher_inputs['capture-route-owner'] = digest(project / 'chromium/shared/pen-capture-route.h')
     launcher_inputs['session-policy'] = digest(project / 'jsapi/src/jsapi_browser/BrowserSessionPolicy.h')
     launcher_inputs['browser-spawn'] = digest(project / 'jsapi/tools/browser-spawn.c')
@@ -354,6 +365,7 @@ helper_sources = ['chromium/runtime/pen-shell.c','chromium/runtime_policy.py','c
     'chromium/engine_build.py','chromium/verify_source.py','chromium/source_patches.py','chromium/sdk_config.py',
     'assets/certs/ca-certificates.crt']
 helper_sources += ['chromium/mali_experiment.py']
+helper_sources += ['chromium/gpu_upload_reclaim_policy.py']
 helper_sources += ['chromium/system_heap_inputs.py','chromium/runtime/pen-system-heap-profile.h','chromium/runtime/pen-mali-profile.h']
 if heap_inputs:helper_sources += list(heap_inputs['descriptor']['sources'])
 if not cpu_clean:
@@ -373,6 +385,8 @@ if engine == 'pen_browser':
         'chromium/runtime/pen-supervisor.cc','chromium/runtime/pen-memory-safety.h','chromium/runtime/pen-platform-startup.h','chromium/runtime/pen-firmware-mali.h',
         'chromium/platform/media/pen-capture-discovery.h','chromium/platform/media/pen-media-launch.h',
         'chromium/shared/pen-run-evidence.h',
+        'chromium/shared/pen-code-cache-policy.h','chromium/shared/pen-diagnostic-profile.h',
+        'chromium/shared/pen-gpu-upload-reclaim-policy.h',
         'chromium/embedder/pen_exit.cc','chromium/embedder/pen_control.h','chromium/embedder/pen_control.cc']
 if encoder_inputs:helper_sources += ['chromium/encoder_inputs.py']
 helper_inputs = {name: digest(project / name) for name in helper_sources}
@@ -493,6 +507,9 @@ if args.cpu_tile_raster_trial:
 if args.generated_code_cache_trial:
     (temporary/'generated-code-cache-policy').write_text('profile-v1\n')
     (temporary/'generated-code-cache-policy').chmod(0o644)
+if args.gpu_upload_reclaim_trial:
+    (temporary/'gpu-upload-reclaim-policy').write_text('completed-tokens-v1\n')
+    (temporary/'gpu-upload-reclaim-policy').chmod(0o644)
 if not cpu_clean:
     shutil.copy2(project / 'chromium/runtime/gpu-launcher.sh', temporary / 'runtime/gpu-launcher.sh')
 if engine == 'content_shell':
@@ -654,6 +671,7 @@ manifest['visibility_reader_inputs']=reader_inputs
 manifest['visibility_gpu']='gpu-v1' if args.visibility_gpu else None
 manifest['tile_raster_trial']='cpu-tiles-v1' if args.cpu_tile_raster_trial else None
 manifest['generated_code_cache_trial']='profile-v1' if args.generated_code_cache_trial else None
+manifest['gpu_upload_reclaim_trial']='completed-tokens-v1' if args.gpu_upload_reclaim_trial else None
 if engine == 'pen_browser': manifest['session_policy'] = 'lifetime-v1'
 manifest['helper_inputs'] = helper_inputs
 if args.mali_experiment:

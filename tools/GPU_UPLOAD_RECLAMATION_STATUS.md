@@ -68,11 +68,17 @@ suite merely to repeat this focused development check.
 
 ## Remaining Admission And Hardware Work
 
-1. Keep the feature off in ordinary packages. Add explicit source-bound runtime
-   admission for an isolated diagnostic A/B: a fixed marker/version, finite
-   lifetime, capture/native input, private test Profile and baseline policy.
-   Reject mixed driver/sync/raster/code-cache experiments and ordinary/update
-   packages containing that marker. Test every validator and native entry point.
+1. Explicit admission is implemented with marker `gpu-upload-reclaim-policy`,
+   version `completed-tokens-v1` and assembly flag `--gpu-upload-reclaim-trial`.
+   The Python/runtime/native gates require the current engine patch, finite
+   lifetime, capture/native input, isolated Profile and GPU/baseline policy.
+   Normal/update archives reject the marker. Focused validation passes 46
+   launch/admission/code-cache regressions in the prepared venv, 91 real ZIP
+   verifier fixtures, 18 notice-profile checks and the real supervisor memory
+   containment cases. A system-Python run without Pillow fails four host actor
+   prerequisites; those pass in the prepared venv, without skipping checks.
+   Produced runtime/AMR admission is still pending; keep the feature off in
+   ordinary packages.
 2. Rebuild the engine using the normal source/overlay/dependency/ABI receipt
    pipeline. The `/srv` filesystem is close to its 20 GiB guard. Reuse the fixed
    source and prepared output via an independent mount-namespace COW layer whose
@@ -85,6 +91,11 @@ suite merely to repeat this focused development check.
    Materialize only files whose bytes changed. Do not rewrite old receipts or
    continue in the shared original upper. Preserve the qualified c2f36e engine
    and final ordinary AMR `e7a362774651fdf0ad50415d6455ca929f1159c3409c5c85581cb871478befde`.
+   Rebuild JSAPI too: its source inventory includes the newly shared diagnostic
+   header, although its public methods and device behavior are unchanged. Do
+   not rewrite an old JSAPI receipt. Generate fresh engine notices using
+   `engine-metadata-d309-gpu-upload-reclaim.json`; it adds no notice exceptions
+   and does not itself certify a completed build.
 4. Test off/on using the same new engine and g29/KO inputs. First validate actual
    GPU page/WebGL DRM pixels and completed-token retirement with local fixtures.
    Separate explicit pressure-injection correctness checks from ordinary timing

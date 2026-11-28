@@ -77,6 +77,7 @@ executable("pen_browser") {
     "pen-process-stamp.h",
     "pen-webgl-sync-policy.h",
     "pen-code-cache-policy.h",
+    "pen-diagnostic-profile.h",
     "pen_window_renderer.cc",
     "pen_renderer_evidence.h",
     "pen_renderer_evidence.cc",
