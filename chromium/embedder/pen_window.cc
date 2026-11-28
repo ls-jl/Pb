@@ -104,7 +104,7 @@ class ChromeLayout final : public views::LayoutManager {
     address_->SetPresentation(*dark_,capsule_->progress(),capsule.optional,capsule.scheme_allowed);
     permission_->SetVisible(false);
     address_->SetVisible(toolbar_->GetVisible());
-    const UiRect slots[] = {capsule.back,capsule.forward,capsule.tabs,capsule.reload,capsule.menu};
+    const std::array<UiRect,5> slots = {capsule.back,capsule.forward,capsule.tabs,capsule.reload,capsule.menu};
     for (int index = 0; index < 5; ++index) {
       buttons_[index]->SetBoundsRect(Rect(slots[index]));
       const bool show = visible && capsule_->progress() < .999 && slots[index].width > 0 &&
