@@ -269,16 +269,65 @@ of a supposed large variant-specific throughput deficit. The independently
 proven host OOM/firmware uninstall chain remains the concrete destructive fault
 addressed by this batch's containment and reporting.
 
-## Limits And Follow-Ups
+## Bounded Gameplay Actor And Real Emergency Stop
+
+Additional attempts use the same final package and a separately fingerprinted,
+bounded diagnostic actor. They are not additional driver-admission requirements.
+One attempt loses a default-world context during navigation; another incorrectly
+checks PlayCanvas `enabledInHierarchy`, which is absent in this game build.
+Those are observer failures, not GPU faults or gameplay passes. The latter is
+stopped early, with the normal package and original device state restored. The
+actor is corrected to check the live entity ancestry, matching the existing
+sampler; no game implementation, resource or state is changed.
+
+In `final-validation/device-MFB0500010603813-rphase4`, the fresh-profile load
+remains on the loading screen and exhausts swap. **Production** memory safety
+then trips at MemAvailable **27,544 KiB**, SwapFree **0**, generation 1. This is
+not a fault-injected meminfo value, artificial allocation stress, diagnostic
+runtime expiry or the actor choosing to stop. The retained supervisor log shows:
+
+- The browser receives orderly host shutdown and acknowledges its database
+  barrier and storage callbacks.
+- Process exit exceeds the existing grace period. The supervisor escalates
+  termination of its owned browser child; it must not be described as an entirely
+  graceful shutdown or proof that every renderer completes its normal exit.
+- Browser, compositor and GPU owner are retired; the owned independent heap
+  is released. The generation-completion record has `released=1`; the final
+  receipt is `memory_pressure`, code **137**, with `shutdown=timeout` and
+  `everReady=true`.
+- An immediate readback after containment has MemAvailable 539,408 KiB and
+  SwapFree 260,020 KiB. These are recovery readbacks, not a measured game memory
+  optimisation or an estimate of which process owned all recovered memory.
+- Kernel boot and the MiniApp host remain unchanged; both Chromium and PStore
+  package directories still exist. Final ordinary-package restoration and
+  post-trial checks are recorded separately.
+
+The ordinary-package restart after this pressure event presents through g29;
+its allocator records one recovery with one retry and zero failures. All three
+devices subsequently pass `final-validation/final-phase-checks/`: each installed
+runtime's 1,014 payload hashes and JSAPI binding match the final ordinary AMR,
+no browser processes remain, plane 75 is free and the new test Profile is gone.
+The independent `physical-emergency-verification.json` checks the production
+termination record against the same session and confirms retained Chromium
+1.0.13/PStore 1.2.4, unchanged host/boot and no new OOM kill or GPU fault.
+
+The actor sees its CDP socket close and correctly marks its gameplay attempt
+failed; it does not turn this into a qualified active-run FPS result. This
+provides physical evidence for emergency containment, **not** evidence that the
+cold-load memory demand has been reduced or Poki can now always finish loading.
+No new gameplay/synchronisation/driver performance change is justified by a
+window which never reaches a verified active game phase.
+
+## Remaining Limits
 
 - Common cold-load stalls, tutorial pacing and long-run active gameplay remain
   separate performance work. Obtain phase-qualified windows before changing
   JIT/compiler, cache, synchronization or rendering policy; do not equate general
   WebGL throughput or tutorial frames with proved full-game performance.
-- Do not artificially exhaust RAM/swap to provoke a real global OOM; physical
-  emergency termination is not claimed merely from host fault injection or a
-  positive OOM score. This real game window does not trigger the native terminal
-  pressure guard, so its terminal path remains host fault-injection evidence.
+- Do not artificially exhaust RAM/swap to provoke a global OOM. The earlier
+  100-second load did not trigger the native guard; the later natural cold-load
+  case above does. One observed containment is not a guarantee against every
+  sudden allocation burst, kernel failure or unrelated host restart.
 - Where automatic real-game execution is unreliable, retain deterministic local
   workload results as such; do not label a loading screen as successful gameplay.
 - Firmware whitelist retention remains unresolved without an authorized policy
