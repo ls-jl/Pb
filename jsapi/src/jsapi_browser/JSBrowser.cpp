@@ -706,6 +706,7 @@ public:
             manualDiag_.stop();
             if(consentDir>=0)pen::private_state::Atomic(consentDir,"manual-upload","off");
         }
+        bool manualRequestError=false;
         if(op=="manualUpload" && owner==launchCode_ && !owner.empty() && uploadConfigured &&
             getBoolProperty(ctx,info[0],"confirmed",false) && !manualDiag_.active()){
             launchDiag_.stop();manualDiag_.stop();
@@ -713,9 +714,11 @@ public:
                 pen::private_state::Atomic(consentDir,"manual-job",manualCode_) &&
                 pen::private_state::Atomic(consentDir,"manual-upload",manualEpoch_)){
                 pen::private_state::Atomic(consentDir,"manual-status",manualCode_.substr(0,8)+":waiting:0:0");
-                if(!manualDiag_.open(work,workspace+"/assets",manualCode_,manualEpoch_,true))
+                if(!manualDiag_.open(work,workspace+"/assets",manualCode_,manualEpoch_,true)){
+                    manualRequestError=true;
                     pen::private_state::Atomic(consentDir,"manual-status",manualCode_.substr(0,8)+":storage:0:0");
-            }
+                }
+            }else manualRequestError=true;
         }
         std::string status=process::readSessionValue(dir,"launch-status");
         if(!consentOk || !consent.enabled() || status.size()>32 ||
@@ -744,6 +747,7 @@ public:
             ",\"logStorageError\":"+((!logs.valid() || !logWriteOk || manualStatusWriteFailed ||
                 logState=="storage" || logState=="starting")?"true":"false")+
             ",\"consentStorageError\":"+(consentOk?"false":"true")+
+            ",\"manualRequestError\":"+(manualRequestError?"true":"false")+
             ",\"cleanupPending\":"+(cleanupPending?"true":"false")+"}");
     }
 

@@ -143,6 +143,10 @@ console.log('Launcher lifecycle passed: cached return, shutdown status and no au
   ordinary.onHide()
   assert.equal(timers.size, 0)
   assert.equal(payloads.at(-1).operation, 'end')
+  context.browserPlayer.launchDiagnostics = () => ''
+  ordinary.chooseDiagnostics(true)
+  assert.equal(ordinary.diagInfo, true, 'missing native acknowledgement cannot dismiss consent as saved')
+  assert.equal(ordinary.consentStorageError, true)
   delete context.browserPlayer
 }
 

@@ -139,10 +139,13 @@ export default {
           match ? '反馈码 ' + match[1] + ' · 已生成 ' + match[2] + ' / 已入队 ' + match[3] +
             ' · 已确认 ' + confirmedSegments + ' 段' +
             (match[5] === 'storage' ? ' · 保存失败' : match[5] === 'unconfigured' ? ' · 未配置上传' : '') : ''
+        if (operation === 'manualUpload' && result.manualRequestError) this.manualMessage = '无法创建上传任务，请重试；现有日志仍保留'
+        return true
       } catch (_) { /* Diagnostics must never prevent navigation. */ }
+      return false
     },
     chooseDiagnostics(enable) {
-      this.diagnostics(enable ? 'enable' : 'disable')
+      if (this.diagnostics(enable ? 'enable' : 'disable') !== true) this.consentStorageError = true
       this.diagInfo = this.consentStorageError
     },
     stopDiagnosticPoll() {
@@ -161,7 +164,7 @@ export default {
     confirmLogUpload() {
       if (!this.uploadConfirm || this.manualBusy) return
       this.uploadConfirm = false
-      this.diagnostics('manualUpload', true)
+      if (this.diagnostics('manualUpload', true) !== true) this.manualMessage = '无法创建上传任务，请重试；现有日志仍保留'
     },
     onNewOptions(options) {
       this.applyPageOptions(options || {}, true)
