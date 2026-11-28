@@ -499,7 +499,7 @@ static bool ensureChromiumRuntimeReady(const std::string& runtimeDir, std::strin
         return false;
     }
     if(!pen::PrepareVisibilityCopyRuntime(runtimeDir,cpuClean,error))return false;
-    std::vector<std::string> executables = {"browser-supervisor", "pen_browser", "pen_state", "weston", "libexec/browser-spawn"};
+    std::vector<std::string> executables = {"browser-supervisor", "pen_browser", "pen_state", "weston", "libexec/browser-spawn", "libexec/pen-launch-diag"};
     if (!cpuClean) executables.push_back("libexec/pen-gpu-probe");
     for (const std::string& name : executables) {
         const std::string path = joinPath(runtimeDir, name);
