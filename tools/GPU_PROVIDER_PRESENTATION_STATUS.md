@@ -3,6 +3,8 @@
 Orange's subsequent allocator fix and separately bound replacement package are
 recorded in [bounded heap recovery](ORANGE_HEAP_RECOVERY_STATUS.md). The results
 and allocation warning below remain the preceding package's historical record.
+The subsequent [three-device regression and memory investigation](Y02_1_GAME_MEMORY_INVESTIGATION.md)
+has its own package hashes and limits; it does not rewrite this trial.
 
 ## Build And Scope
 

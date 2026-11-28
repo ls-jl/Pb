@@ -1,5 +1,10 @@
 # Orange Bounded DMA Heap Recovery
 
+The later [Y02/Y02-1/Y07 regression](Y02_1_GAME_MEMORY_INVESTIGATION.md) uses the
+same allocator KO, observes actual successful recovery on Y02-1, and separately
+adds session memory containment. This Orange report retains its original AMR
+and evidence; Orange is not silently upgraded to that later package.
+
 ## Scope And Original Failure
 
 2026-11-28, `refactor/browser-platform`, based on `9132f2f`. Only Orange

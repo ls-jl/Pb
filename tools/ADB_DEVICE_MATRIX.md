@@ -1,5 +1,21 @@
 # ADB Device Matrix
 
+## Three-Device Heap And Memory Follow-Up (2026-11-28)
+
+The user's explicit Y02/Y02-1/Y07 request governs this batch, superseding the
+historical scopes below. All three now have ordinary `1.0.13` AMR SHA256
+`e7a362774651fdf0ad50415d6455ca929f1159c3409c5c85581cb871478befde`.
+Orange is not updated in this batch. Retained dense-page/WebGL pixels, g29
+presentation, scoped Mali mappings and owned exit cleanup pass on each.
+Y02 owns KMD/heap, Y02-1 borrows KMD and owns heap, Y07 borrows both. Y07 never
+loads the independent allocator. Final runtime/JSAPI file checks pass on all.
+
+The investigation separately proves Y02-1 host OOM and firmware Home whitelist
+uninstall, adds session memory containment, and records same-binary local
+performance and bounded actual-game-entry observations. See
+[the investigation and limits](Y02_1_GAME_MEMORY_INVESTIGATION.md). No full
+gameplay FPS, system-policy exemption, release or public safety claim follows.
+
 ## Orange Allocator Follow-Up (2026-11-28)
 
 Orange alone receives ordinary AMR SHA256
