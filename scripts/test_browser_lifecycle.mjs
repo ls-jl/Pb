@@ -36,8 +36,11 @@ assert.equal(lifecycle.parseBrowserExitStatus('{bad json').reason, 'invalid')
 assert.deepEqual(lifecycle.parseBrowserExitStatus('{"reason":"diagnostic_timeout","code":124}'), {
   reason: 'diagnostic_timeout', code: 124, browserMode: '', message: '限时诊断已结束，浏览器已关闭',
 })
+assert.deepEqual(lifecycle.parseBrowserExitStatus('{"reason":"memory_pressure","code":137}'), {
+  reason: 'memory_pressure', code: 137, browserMode: '', message: '设备内存不足，已关闭浏览器以保护系统',
+})
 
-console.log('browser lifecycle exit fixtures passed: 6')
+console.log('browser lifecycle exit fixtures passed: 7')
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
 function controller() {

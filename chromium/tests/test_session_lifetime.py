@@ -32,7 +32,9 @@ var=Path(os.environ['CHROMIUM_VAR_DIR']);count=var/'count'
 n=int(count.read_text())+1 if count.exists() else 1;count.write_text(str(n))
 if os.environ.get('LIFETIME_RESTART')=='1' and n<3:time.sleep(.1);sys.exit(73 if n==1 else 75)
 if os.environ.get('LIFETIME_PRESENTED','1')=='1':
-    ready=var/'browser-ready';ready.write_text(os.environ['CHROMIUM_SESSION_ID']);ready.chmod(0o600)
+    generation=int(next(arg.split('=',1)[1] for arg in sys.argv if arg.startswith('--pen-control-generation=')))
+    ready=Path(os.environ['XDG_RUNTIME_DIR'])/'browser-ready'
+    ready.write_text(os.environ['CHROMIUM_SESSION_ID']+'\\n'+str(generation)+'\\n'+str(os.getpid()));ready.chmod(0o600)
 (var/'holding').write_text(str(os.getpid()))
 fd=int(next(arg.split('=',1)[1] for arg in sys.argv if arg.startswith('--pen-control-fd=')))
 data=b''
@@ -88,13 +90,13 @@ if os.environ.get('LIFETIME_FLUSH_FAILURE')=='1':sys.exit(76)
             text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
         try:
             deadline=time.monotonic()+5
-            while not (var/'holding').exists() and child.poll() is None and time.monotonic()<deadline:time.sleep(.02)
+            ready=extra.get('LIFETIME_PRESENTED','1')=='1'
+            while (not (var/'holding').exists() or (ready and not (var/'browser-ready').exists())) and child.poll() is None and time.monotonic()<deadline:time.sleep(.02)
             assert child.poll() is None and (var/'holding').exists()
             child.terminate();_,error=child.communicate(timeout=10)
             expected=76 if extra.get('LIFETIME_FLUSH_FAILURE')=='1' else 143
             assert child.returncode==expected,(child.returncode,error)
             receipt=json.loads((var/'browser-exit.json').read_text())
-            ready=extra.get('LIFETIME_PRESENTED','1')=='1'
             assert receipt['everReady'] is ready,receipt
             assert receipt['reason']==(('crash' if ready else 'start_failed') if expected==76 else 'host_stop'),receipt
             assert receipt['shutdown']==('exited_with_error' if expected==76 else 'orderly')

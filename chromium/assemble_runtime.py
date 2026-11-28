@@ -300,6 +300,7 @@ if encoder_inputs:
     launcher_inputs['mpp_encoder']=digest(args.mpp_encoder/'encoder-manifest.json')
 if engine == 'pen_browser':
     launcher_inputs['shared-memory-policy'] = digest(project / 'chromium/runtime/pen-shared-memory.h')
+    launcher_inputs['memory-safety'] = digest(project / 'chromium/runtime/pen-memory-safety.h')
     launcher_inputs['capture-route-owner'] = digest(project / 'chromium/shared/pen-capture-route.h')
     launcher_inputs['session-policy'] = digest(project / 'jsapi/src/jsapi_browser/BrowserSessionPolicy.h')
     launcher_inputs['browser-spawn'] = digest(project / 'jsapi/tools/browser-spawn.c')
@@ -369,7 +370,7 @@ if engine == 'pen_browser':
         'chromium/shared/pen-gpu-diagnostics.h','chromium/runtime/pen-boot-readback.h',
         'chromium/shared/pen-launch-budget.h','chromium/shared/pen-renderer-state.h',
         'chromium/shared/pen-drm-device.h',
-        'chromium/runtime/pen-supervisor.cc','chromium/runtime/pen-platform-startup.h','chromium/runtime/pen-firmware-mali.h',
+        'chromium/runtime/pen-supervisor.cc','chromium/runtime/pen-memory-safety.h','chromium/runtime/pen-platform-startup.h','chromium/runtime/pen-firmware-mali.h',
         'chromium/platform/media/pen-capture-discovery.h','chromium/platform/media/pen-media-launch.h',
         'chromium/shared/pen-run-evidence.h',
         'chromium/embedder/pen_exit.cc','chromium/embedder/pen_control.h','chromium/embedder/pen_control.cc']

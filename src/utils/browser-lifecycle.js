@@ -32,6 +32,9 @@ export function parseBrowserExitStatus(raw, everReady = true) {
     if (status.reason === 'user_shutdown') {
       return { reason: 'user_shutdown', code: normalizedCode, browserMode: '', message: '浏览器已关闭' }
     }
+    if (status.reason === 'memory_pressure' && normalizedCode === 137) {
+      return { reason: 'memory_pressure', code: 137, browserMode: '', message: '设备内存不足，已关闭浏览器以保护系统' }
+    }
     if (status.reason === 'start_failed') {
       return { reason: 'start_failed', code: normalizedCode, browserMode: '', message: `浏览器启动失败（错误码 ${normalizedCode === null ? 'unknown' : normalizedCode}）` }
     }

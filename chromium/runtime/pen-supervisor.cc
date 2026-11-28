@@ -12,6 +12,7 @@
 #include "../shared/pen-code-cache-policy.h"
 #include "../shared/pen-run-evidence.h"
 #include "pen-shared-memory.h"
+#include "pen-memory-safety.h"
 #include "pen-system-heap-profile.h"
 #include "pen-elf-page.h"
 #include "pen-firmware-mali.h"
@@ -974,6 +975,10 @@ int main(int argc, char** argv) {
   std::string gpuUserland="packaged";
   bool retryStartup = false;
   bool everReady = false;
+  bool memoryStopped = false;
+  bool memoryReadWarning = false;
+  pen::MemoryEmergency memoryEmergency;
+  auto nextMemoryCheck = Clock::time_point::min();
   bool evidenceFailed = false;
   unsigned epoch = 0;
   std::string shutdown="not_requested";
@@ -1216,6 +1221,8 @@ int main(int argc, char** argv) {
         if (!spawn(browser, root + "/pen_browser", args, common,-1,control[0])) result=2;
         close(control[0]);browserControl=control[1];
       }
+      if (!result && !pen::PreferBrowserOomVictim(browser.pid))
+        fail("Browser OOM preference unavailable; emergency memory monitoring remains active");
       const auto observePresentation = [&] {
         if (!platform.AcceptsPresentation(readPrivate(ipc, "browser-ready"), browser.pid)) return;
         platform.Presented();
@@ -1239,6 +1246,23 @@ int main(int argc, char** argv) {
         if(browserPmDiagnostic && platform.presented() && accelerated && !pmChild.Poll(gpu,common)) {result=93;break;}
 #endif
         if (stopRequested()) break;
+        if (Clock::now() >= nextMemoryCheck) {
+          nextMemoryCheck = Clock::now() + std::chrono::milliseconds(500);
+          const auto memory = pen::ReadSystemMemory();
+          if (!memory && !memoryReadWarning) {
+            fail("Memory safety sample unavailable; not treating unknown memory as zero");
+            memoryReadWarning = true;
+          }
+          if (memoryEmergency.Observe(memory, Clock::now())) {
+            std::fprintf(stderr, "Pen memory safety: stopping owned session available_kib=%s swap_free_kib=%s generation=%u\n",
+                memory ? std::to_string(memory->available_kib).c_str() : "unknown",
+                memory ? std::to_string(memory->swap_free_kib).c_str() : "unknown", epoch);
+            memoryStopped = true;
+            stopping = 1;
+            result = 137;
+            break;
+          }
+        }
         if (accelerated && !platform.presented() && Clock::now() >= firstFrameDeadline) {
           gpuTrace.Event(PEN_GPU_FIRST_FRAME,PEN_GPU_TIMEOUT);
           platform.Fail(PEN_GPU_FIRST_FRAME, 91);
@@ -1308,6 +1332,7 @@ int main(int argc, char** argv) {
     stopRequested();
     if (stopping && pmReturned && browserGone && routeGone && compositorGone && gpuGone && ipcCleared) {
       if (shutdown == "exited_with_error") result = browser.code;
+      else if (memoryStopped) result = 137;
       else result = timedOut ? 124 : 143;
     }
     const bool presented = platform.presented();
@@ -1350,7 +1375,8 @@ int main(int argc, char** argv) {
     gpuTrace.Event(PEN_GPU_GENERATION_END,stopping?PEN_GPU_CANCELLED:
         (presented && result==0)?PEN_GPU_OK:PEN_GPU_FAILED,PEN_GPU_EXIT,result);
   } while (resume || retryStartup);
-  const std::string reason = result == 74 || (result == 0 && everReady) ? "user_shutdown" : result == 72 ? "rotation_change" :
+  const std::string reason = memoryStopped && result == 137 ? "memory_pressure" :
+      result == 74 || (result == 0 && everReady) ? "user_shutdown" : result == 72 ? "rotation_change" :
       result == 143 ? "host_stop" : result == 124 ? "diagnostic_timeout" :
       !everReady ? "start_failed" : "crash";
   std::string mode = readPrivate(var, "display-mode");
