@@ -1345,7 +1345,30 @@ bool Window::PreHandleGestureEvent(content::WebContents* source,const blink::Web
   }
   return false;
 }
+void Window::TraceGestureRoute(const ui::GestureEvent& event) {
+  const bool begin=event.type()==ui::EventType::kGestureScrollBegin;
+  if(closing_ || exiting_)return;
+  if(begin) {
+    inertia_route_pending_=inertia_route_count_<8;
+    if(!inertia_route_pending_)return;
+    ++inertia_route_count_;
+  } else {
+    if(event.type()!=ui::EventType::kScrollFlingStart || !inertia_route_pending_)return;
+    inertia_route_pending_=false;
+  }
+  auto* view=contents_?contents_->GetRenderWidgetHostView():nullptr;
+  auto* native=view?view->GetNativeView():nullptr;
+  LOG(WARNING)<<"Pen local: event=browser stage="<<(begin?12:13)
+      <<" result="<<(native && event.target()==native)
+      <<" input="<<(event.target()==widget_->GetNativeWindow())
+      <<" route="<<(native?static_cast<int>(native->event_targeting_policy()):-1)
+      <<" observed="<<web_view_->GetCanProcessEventsWithinSubtree()
+      <<" presented="<<(view && view->IsShowing())<<" released="<<widget_->IsActive()
+      <<" elapsed_ms="<<(base::TimeTicks::Now()-event.time_stamp()).InMilliseconds()
+      <<" generation="<<tab_document_epoch_<<" count="<<inertia_route_count_;
+}
 void Window::OnGestureEvent(ui::GestureEvent* event) {
+  TraceGestureRoute(*event);
   if(!CanToggleToolbar())return;
   if (keyboard_ && keyboard_->IsLocalOpen()) return;
   if(closing_ || exiting_ || pending_restart_) return;

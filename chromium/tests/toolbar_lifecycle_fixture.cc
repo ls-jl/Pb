@@ -114,6 +114,7 @@ struct Window {
   void AnimateCapsule(bool expanded){++animations;capsule_.SetExpanded(expanded);capsule_.SetProgress(expanded?0:1);}
   void CancelToolbarVisibility();
   void OnGestureEvent(ui::GestureEvent*);
+  void TraceGestureRoute(const ui::GestureEvent&) {}  // Diagnostic-only boundary.
   bool BeginRestart(int);
   void RenderWidgetHostDestroyed(content::RenderWidgetHost*);
   void StopUpdates() {}  // UpdateController is a boundary in this toolbar fixture.

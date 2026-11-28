@@ -143,6 +143,7 @@ class Window final : public content::WebContentsDelegate,
   void RemoveExtensionTabs(ExtensionTabCommand, ExtensionTabCallback);
   void CreateContents(std::unique_ptr<content::WebContents> replacement = nullptr);
   void RestoreContentInputFocus();
+  void TraceGestureRoute(const ui::GestureEvent&);
   bool CanStageDeferredPopup(content::RenderFrameHost*, const GURL&) const;
   void CancelDeferredPopup();
   void PresentDeferredPopup(uint64_t sequence, int entry_id, bool record_visit);
@@ -344,6 +345,8 @@ class Window final : public content::WebContentsDelegate,
       content::RenderWidgetHost::InputEventObserver> toolbar_input_{this};
   bool dark_ = false;
   unsigned inertia_trace_count_ = 0;
+  unsigned inertia_route_count_ = 0;
+  bool inertia_route_pending_ = false;
   bool inertia_ack_pending_ = false;
   bool restoration_valid_ = true;
   base::OneShotTimer save_timer_;

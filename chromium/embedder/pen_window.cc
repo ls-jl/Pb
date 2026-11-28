@@ -477,7 +477,7 @@ void Window::CreateContents(std::unique_ptr<content::WebContents> replacement) {
   progress_->SetValue(0);
   tab_departure_.Cancel();
   ++tab_document_epoch_;
-  inertia_trace_count_=0;inertia_ack_pending_=false;
+  inertia_trace_count_=inertia_route_count_=0;inertia_ack_pending_=inertia_route_pending_=false;
   dialogs_->SetContents(nullptr);
   static_cast<BrowserContext*>(context_.get())->capture_permissions().RevokeAll();
   capture_prompt_->SetContents(nullptr);
