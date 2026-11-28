@@ -31,9 +31,10 @@ separate events:
    whitelist configuration, explicitly selects Chromium and PStore by app ID,
    uninstalls both, and reports two removals. This is actual package deletion,
    not a missing desktop icon or browser GPU cleanup.
-3. A full system reboot is recorded later. The available evidence establishes
-   the host OOM/restart, but does not prove that the later reboot was a GPU
-   panic or identify who requested it.
+3. A full system reboot is recorded later. The retained kernel console ends in
+   device shutdown callbacks followed by `reboot: Restarting system`, rather
+   than a retained GPU panic trace. This narrows the observed path to an orderly
+   restart, but does not identify who requested it or prove no earlier fault.
 4. At 14:41:04-05 the cleaner explicitly removes a reinstalled PStore after
    another MiniApp initialization in the current kernel boot. **A full system
    reboot is not necessary: a host restart can trigger this policy.** The two
@@ -317,6 +318,59 @@ provides physical evidence for emergency containment, **not** evidence that the
 cold-load memory demand has been reduced or Poki can now always finish loading.
 No new gameplay/synchronisation/driver performance change is justified by a
 window which never reaches a verified active game phase.
+
+## MemoryInfra And Host Mapping Attribution
+
+Private cases `device-MFB0500010603813-rinfra2` and
+`device-MEA2300009007113-rinfra2` use the same final ordinary/capture package,
+with non-deterministic allocator dumps. No forced GC, response bodies, texture
+contents, clock changes or artificial allocation pressure are used. An initial
+detailed trace reports lost events and is rejected; it also never clicks the
+cover because of the site's `/en/` to `/zh/` redirect. That attempt is not used
+for game attribution. The corrected actor accepts only the inspected public
+title in those two language paths, clicks its cover normally, and uses at most
+two light snapshots in a 16 MiB trace buffer. It still rejects event loss.
+
+The Y02-1 trace exports 2,161,165 bytes without reported loss. At approximately
+37 seconds, the public page has one game iframe and a 936x280 viewport. The
+birth-checked Renderer has approximately 191.4 MiB PSS immediately before the
+dump. Selected allocation counters are:
+
+| Reported Renderer category | MiB | Interpretation |
+| --- | ---: | --- |
+| V8 main heap | 28.26 | Not the whole Renderer footprint |
+| V8 worker heap | 1.63 | Separate isolate accounting |
+| malloc size / allocated objects | 57.14 / 45.81 | Nested allocator accounting, not two independent allocations |
+| Parkable original source | 11.50 | Original source size, not additive to malloc or PSS |
+| Web resource cache | 6.48 | Not all discardable or guaranteed reclaimable |
+| GPU mapped-memory pool | 10.00 | Includes an 8 MiB chunk reported completely free at this snapshot |
+| GPU transfer buffers | about 32.25 | One nearly 16 MiB buffer reports fully free; another has pending/used space |
+
+Counters contain suballocation/shared ownership relationships and must **not**
+be added together as a new PSS total. Light snapshots do not prove every live
+object's allocation stack, all Wasm backing-store ownership or peak-game usage.
+The transfer/mapped pool metadata identifies a targeted future reclamation
+experiment, not permission to release stale addresses, pending GPU work, active
+frames or foreign allocations. Reclamation must execute through the live owning
+context, its lock/sequence and existing token-based release rules. No such new
+policy is silently enabled by this investigation.
+
+The same actor on ordinary Y02 reaches the game iframe, but MemAvailable is
+89,568 KiB at the loading snapshot, so it skips the expensive second dump under
+the same 96 MiB diagnostic floor. SwapFree is still 717,820 KiB. This is neither
+a failed GPU nor a matched allocator/phase performance comparison; real-site
+loading advances differently between runs. Both cases restore the ordinary
+g29 package, preserve host/boot/module sets, release owned resources, and record
+no new allocation warning, GPU fault or OOM kill.
+
+Read-only host `smaps` accounting supplies another concrete background cost:
+**both pens** have 44 mappings of `/dev/dri/card1`, totalling 212,492 KiB PSS
+(about 207.5 MiB), with zero SwapPss for those mappings while browsers are
+stopped. Y02-1 sysfs identifies card1's driver as **RKNPU**, whereas card0 is
+rockchip-drm. This fixed host/NPU footprint is not browser scanout memory or
+proof of a Chromium leak. Do not free those mappings, reset NPU, modify another
+app or invoke firmware allocator trim to manufacture browser memory savings.
+Metadata does not identify which model or higher-level feature owns them.
 
 ## Remaining Limits
 
