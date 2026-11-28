@@ -1,5 +1,23 @@
 # ADB Device Matrix
 
+## Installed GPU Provider Follow-Up (2026-11-28)
+
+The user's explicit four-device trial covers Y02-1 `MFB0500010603813` as well
+as Y02, Orange and Y07 below. All four receive the same source-bound ordinary
+`1.0.13` package, SHA256
+`14ae9e4dcb59963d4df287284078047c38de66d8d23f64a813a12eb7c4a343ca`.
+Actual installed Chromium dense-page and WebGL content passes retained DRM
+scanout pixel checks; each ordinary package also presents a GPU first frame.
+The test does not pause MiniApp, substitute the backend or manually insert KOs.
+
+Y02-1 retains its system KMD and temporarily supplements the independent heap;
+Y02/Orange use the owned bundle and independent heap; Y07 borrows its system
+KMD/heap. Owned resources are released and user data retained. Orange records
+one startup allocator page-allocation warning, not an all-clear memory result.
+See [the bound results and limits](GPU_PROVIDER_PRESENTATION_STATUS.md).
+No version bump, release publication, main merge or push is made. This is not
+new four-direction, gameplay, touch/IME/media or public-release qualification.
+
 ## Current Application Identity (2026-11-22)
 
 New source builds target `8001237796221269`. The former Chromium ID
