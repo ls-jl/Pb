@@ -47,6 +47,8 @@
 #include "third_party/blink/public/common/page/page_zoom.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
 #include "third_party/blink/public/common/input/web_mouse_wheel_event.h"
+#include "third_party/blink/public/common/input/web_gesture_event.h"
+#include "ui/aura/window.h"
 #include "third_party/blink/public/common/renderer_preferences/renderer_preferences.h"
 #include "third_party/blink/public/common/user_agent/user_agent_metadata.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
@@ -321,11 +323,14 @@ void Window::ClosePanel() {
           if(!window || window->closing_ || !window->panel_closing_ || window->panel_epoch_!=epoch)return;
           window->dismiss_->SetVisible(false);window->tabs_scroll_->SetVisible(false);
           window->panel_header_->SetVisible(false);window->panel_closing_=false;
-          if(!window->exiting_ && !window->pending_restart_)window->UpdateToolbar();
+          if(!window->exiting_ && !window->pending_restart_) {
+            window->UpdateToolbar();window->RestoreContentInputFocus();
+          }
         },weak_factory_.GetWeakPtr(),epoch));
   }
   if (keyboard_) keyboard_->SetWebInputBlocked(panel_closing_);
   UpdateToolbar();
+  if(!panel_closing_)RestoreContentInputFocus();
 }
 void Window::ShowPanel(Panel panel,bool returning) {
   if (exiting_ || pending_restart_) return;
@@ -1318,9 +1323,27 @@ void Window::OnInputEvent(const content::RenderWidgetHost&,
   DeferToolbarVisibility(event);
 }
 void Window::OnInputEventAck(const content::RenderWidgetHost&,
-    blink::mojom::InputEventResultSource, blink::mojom::InputEventResultState,
+    blink::mojom::InputEventResultSource, blink::mojom::InputEventResultState ack,
     const blink::WebInputEvent& event) {
+  if(inertia_ack_pending_ && event.GetType()==blink::WebInputEvent::Type::kGestureScrollUpdate &&
+      static_cast<const blink::WebGestureEvent&>(event).data.scroll_update.inertial_phase==
+          blink::WebGestureEvent::InertialPhaseState::kMomentum) {
+    inertia_ack_pending_=false;
+    LOG(INFO)<<"Pen local: event=browser stage=11 result="<<static_cast<int>(ack)
+        <<" generation="<<tab_document_epoch_<<" count="<<inertia_trace_count_;
+  }
   DeferToolbarVisibility(event);
+}
+bool Window::PreHandleGestureEvent(content::WebContents* source,const blink::WebGestureEvent& event) {
+  if(source==contents_.get() && !closing_ && !exiting_ && inertia_trace_count_<8 &&
+      event.GetType()==blink::WebInputEvent::Type::kGestureFlingStart) {
+    ++inertia_trace_count_;inertia_ack_pending_=true;
+    auto* view=contents_->GetRenderWidgetHostView();
+    LOG(INFO)<<"Pen local: event=browser stage=10 result="<<(view && view->HasFocus())
+        <<" input="<<(view && view->IsShowing())<<" presented="<<(view && view->GetNativeView() && view->GetNativeView()->GetHost())
+        <<" generation="<<tab_document_epoch_<<" count="<<inertia_trace_count_;
+  }
+  return false;
 }
 void Window::OnGestureEvent(ui::GestureEvent* event) {
   if(!CanToggleToolbar())return;

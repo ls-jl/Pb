@@ -49,6 +49,17 @@ raise SystemExit(0 if case in ('exit-zero', 'ready-exit') else 42)
 
 
 class ApplicationRegressions(unittest.TestCase):
+    def test_content_focus_handoff_executes_actual_guards(self):
+        source = (PROJECT / 'chromium/embedder/pen_window.cc').read_text()
+        implementation = method(source, 'void Window::RestoreContentInputFocus(')
+        fixture = Path(__file__).with_name('content_focus_fixture.cc').read_text()
+        with tempfile.TemporaryDirectory(prefix='app-content-focus-') as temporary:
+            path = Path(temporary) / 'focus.cc'
+            path.write_text(fixture.replace('PRODUCTION_METHODS', implementation))
+            binary = path.with_suffix('')
+            subprocess.run(['c++', *FLAGS, str(path), '-o', str(binary)], check=True, timeout=45)
+            subprocess.run([str(binary)], env=ENV, check=True, timeout=10)
+
     def test_panel_stack_executes_actual_show_back_and_close(self):
         source = (PROJECT / 'chromium/embedder/pen_window_menus.cc').read_text()
         methods = '\n'.join(method(source, 'void Window::' + name + '(')

@@ -456,6 +456,16 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
   }
   RequestRendererPresentation();
 }
+void Window::RestoreContentInputFocus() {
+  if(closing_ || exiting_ || pending_restart_ || !widget_ || !widget_->IsActive() ||
+      panel_!=Panel::kNone || panel_closing_ || !contents_ || contents_->IsCrashed() ||
+      !web_view_->GetVisible() || web_view_->GetWebContents()!=contents_.get() ||
+      dialogs_->GetVisible() || capture_prompt_->GetVisible() || audio_notice_->GetVisible() ||
+      (keyboard_ && (keyboard_->IsLocalOpen() || keyboard_->IsSystemOpen())))return;
+  // NativeViewHost attachment does not itself transfer Views/content focus.
+  // Keep the WebView selected even before the new render frame becomes live.
+  web_view_->RequestFocus();
+}
 void Window::CreateContents(std::unique_ptr<content::WebContents> replacement) {
   CancelDeferredPopup();
   CancelToolbarVisibility();
@@ -467,6 +477,7 @@ void Window::CreateContents(std::unique_ptr<content::WebContents> replacement) {
   progress_->SetValue(0);
   tab_departure_.Cancel();
   ++tab_document_epoch_;
+  inertia_trace_count_=0;inertia_ack_pending_=false;
   dialogs_->SetContents(nullptr);
   static_cast<BrowserContext*>(context_.get())->capture_permissions().RevokeAll();
   capture_prompt_->SetContents(nullptr);
@@ -527,6 +538,7 @@ void Window::CreateContents(std::unique_ptr<content::WebContents> replacement) {
   capture_prompt_->SetContents(contents_.get());
   capture_sessions_->SetContents(contents_.get());
   ApplyPreferences(false);
+  RestoreContentInputFocus();
 }
 Window::~Window() {
   exiting_ = true;

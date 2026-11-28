@@ -45,6 +45,7 @@ namespace content { class BrowserContext; class WebContents; class PenMemoryActi
 namespace views { class View; class WebView; class Textfield; class Widget; class WidgetDelegate;
 class ImageButton; class MdTextButton; class ProgressBar; class ScrollView; class Button; class Label; class LabelButton; }
 namespace gfx { class Size; }
+namespace blink { class WebGestureEvent; }
 namespace pen {
 class AudioRoutes;
 struct CaptureRequestKey;
@@ -73,6 +74,7 @@ class Window final : public content::WebContentsDelegate,
          std::shared_ptr<BrowserStore>, scoped_refptr<base::SequencedTaskRunner>);
   ~Window() override;
   void Load(const GURL&);
+  bool PreHandleGestureEvent(content::WebContents*, const blink::WebGestureEvent&) override;
   void SetQuitClosure(base::RepeatingClosure closure);
   void ShutdownFromHost();
   // Parent registers this with SetExtensionTabApiDelegate using our WeakPtr.
@@ -140,6 +142,7 @@ class Window final : public content::WebContentsDelegate,
   void FinishExtensionTabChange(ExtensionTabCommand, ExtensionTabCallback, int64_t);
   void RemoveExtensionTabs(ExtensionTabCommand, ExtensionTabCallback);
   void CreateContents(std::unique_ptr<content::WebContents> replacement = nullptr);
+  void RestoreContentInputFocus();
   bool CanStageDeferredPopup(content::RenderFrameHost*, const GURL&) const;
   void CancelDeferredPopup();
   void PresentDeferredPopup(uint64_t sequence, int entry_id, bool record_visit);
@@ -340,6 +343,8 @@ class Window final : public content::WebContentsDelegate,
   base::ScopedMultiSourceObservation<content::RenderWidgetHost,
       content::RenderWidgetHost::InputEventObserver> toolbar_input_{this};
   bool dark_ = false;
+  unsigned inertia_trace_count_ = 0;
+  bool inertia_ack_pending_ = false;
   bool restoration_valid_ = true;
   base::OneShotTimer save_timer_;
   base::OneShotTimer shutdown_timer_;

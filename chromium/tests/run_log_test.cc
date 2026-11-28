@@ -37,6 +37,11 @@ int main(int argc,char** argv) {
   assert(log.Snapshot().find("secret")==std::string::npos);
   assert(log.Snapshot().find("Alice")==std::string::npos);
   assert(log.Snapshot().find("generation=99")==std::string::npos);
+  assert(log.Append("Pen local: event=browser stage=10 result=1 input=1 presented=1 generation=2 count=1",true));
+  assert(log.Append("Pen local: event=browser stage=11 result=1 generation=2 count=1 url=https://private.invalid",true));
+  assert(log.Snapshot().find("stage=10 result=1 input=1 presented=1 generation=2 count=1")!=std::string::npos);
+  assert(log.Snapshot().find("stage=11 result=1 generation=2 count=1")!=std::string::npos);
+  assert(log.Snapshot().find("private.invalid")==std::string::npos);
   assert(log.Append("[1:1:ERROR:alsa_output.cc:1] Failure preparing stream (private https://example.invalid)",true));
   assert(log.Snapshot().find("prepare_failed")!=std::string::npos);
   assert(log.Snapshot().find("example.invalid")==std::string::npos);

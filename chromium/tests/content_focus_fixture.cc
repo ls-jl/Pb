@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
+// Production focus handoff with Content/Views boundary seams, not a fling model.
+#include <cassert>
+#include <memory>
+namespace content {
+struct WebContents {bool crashed=false;bool IsCrashed()const{return crashed;}};
+}
+struct View {
+  bool visible=false;bool GetVisible()const{return visible;}
+};
+struct Widget {bool active=true;bool IsActive()const{return active;}};
+struct Keyboard {
+  bool local=false,system=false;
+  bool IsLocalOpen()const{return local;}bool IsSystemOpen()const{return system;}
+};
+struct WebView:View {
+  content::WebContents* attached=nullptr;unsigned requests=0;
+  content::WebContents* GetWebContents()const{return attached;}
+  void RequestFocus(){++requests;}
+};
+namespace pen {
+struct Window {
+  enum class Panel {kNone,kTabs};
+  bool closing_=false,exiting_=false,pending_restart_=false,panel_closing_=false;
+  Panel panel_=Panel::kNone;
+  Widget widget;Widget* widget_=&widget;
+  View dialogs,capture,audio;
+  View* dialogs_=&dialogs;View* capture_prompt_=&capture;View* audio_notice_=&audio;
+  WebView web;WebView* web_view_=&web;
+  Keyboard keyboard;Keyboard* keyboard_=&keyboard;
+  std::unique_ptr<content::WebContents> contents_=std::make_unique<content::WebContents>();
+  Window(){web.visible=true;web.attached=contents_.get();}
+  void RestoreContentInputFocus();
+};
+PRODUCTION_METHODS
+}
+int main(){
+  using pen::Window;
+  Window w;w.RestoreContentInputFocus();assert(w.web.requests==1);
+  // Every modal/lifecycle guard must leave focus alone.
+  for(bool* flag:{&w.closing_,&w.exiting_,&w.pending_restart_,&w.panel_closing_,
+      &w.dialogs.visible,&w.capture.visible,&w.audio.visible,&w.keyboard.local,&w.keyboard.system,
+      &w.contents_->crashed}){
+    *flag=true;w.RestoreContentInputFocus();assert(w.web.requests==1);*flag=false;
+  }
+  w.widget.active=false;w.RestoreContentInputFocus();assert(w.web.requests==1);w.widget.active=true;
+  w.widget_=nullptr;w.RestoreContentInputFocus();assert(w.web.requests==1);w.widget_=&w.widget;
+  w.panel_=Window::Panel::kTabs;w.RestoreContentInputFocus();assert(w.web.requests==1);w.panel_=Window::Panel::kNone;
+  w.web.visible=false;w.RestoreContentInputFocus();assert(w.web.requests==1);w.web.visible=true;
+  auto old=std::move(w.contents_);w.RestoreContentInputFocus();assert(w.web.requests==1);
+  w.contents_=std::make_unique<content::WebContents>();
+  w.RestoreContentInputFocus();assert(w.web.requests==1); // Still attached to the old target.
+  w.web.attached=w.contents_.get();w.RestoreContentInputFocus();assert(w.web.requests==2);
+  // No RenderFrame-live check: Views must retain focus for initial frame attachment too.
+  w.keyboard_=nullptr;w.RestoreContentInputFocus();assert(w.web.requests==3);
+}

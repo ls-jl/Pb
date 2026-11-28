@@ -75,6 +75,8 @@ struct Window {
   struct Factory {Window* owner;Window* GetWeakPtr(){return owner;}}weak_factory_{this};
   void RebuildPanel(int value){last_offset=value;}
   void UpdateToolbar(){++updates;keyboard.blocked=panel_closing_ || panel_!=Panel::kNone;}
+  unsigned focus_requests=0;
+  void RestoreContentInputFocus(){if(!closing_ && !exiting_ && !pending_restart_ && panel_==Panel::kNone && !panel_closing_)++focus_requests;}
   void AnimateCapsule(bool expanded){capsule_.SetExpanded(expanded);capsule_.SetProgress(expanded?0:1);}
   void RefreshPages(){++refreshes;}void RefreshProfiles(){}void RefreshExtensions(){}
   void ShowPanel(Panel,bool=false);void BackPanel();void ClosePanel();void CancelToolbarVisibility();
@@ -94,7 +96,8 @@ int main() {
     w.BackPanel();assert(w.panel_==leaf&&w.last_offset==37&&w.pages_==std::vector<int>{5}&&w.page_offset_==2);
     w.BackPanel();assert(w.panel_==Panel::kMenu&&w.panel_stack_.empty()&&w.last_offset==37&&w.keyboard.blocked);
     w.BackPanel();assert(w.panel_==Panel::kNone&&w.keyboard.blocked&&w.panel_closing_&&!w.scroll.events&&!w.header.events);
-    w.panel_close_timer_.Fire();assert(!w.keyboard.blocked&&!w.panel_closing_&&!w.scroll.visible);
+    assert(w.focus_requests==0);
+    w.panel_close_timer_.Fire();assert(!w.keyboard.blocked&&!w.panel_closing_&&!w.scroll.visible&&w.focus_requests==1);
     w.ShowPanel(leaf);w.ShowPanel(Panel::kTabs);assert(w.panel_stack_.empty());
     w.BackPanel();assert(w.panel_==Panel::kNone);
     w.ShowPanel(leaf);w.ShowPanel(Panel::kMenu);assert(w.panel_stack_.empty());
@@ -108,10 +111,11 @@ int main() {
     auto late=w.panel_close_timer_.callback;
     w.ShowPanel(Panel::kTabs);late();
     assert(w.panel_==Panel::kTabs&&w.scroll.visible&&w.scroll.events&&w.keyboard.blocked&&!w.panel_closing_);
+    assert(w.focus_requests==0);
     w.ClosePanel();auto first=w.panel_close_timer_.callback;
     w.ClosePanel();first();assert(w.scroll.visible&&w.keyboard.blocked);
-    w.panel_close_timer_.Fire();assert(!w.scroll.visible&&!w.keyboard.blocked);
+    w.panel_close_timer_.Fire();assert(!w.scroll.visible&&!w.keyboard.blocked&&w.focus_requests==1);
     w.ShowPanel(Panel::kMenu);w.ClosePanel();late=w.panel_close_timer_.callback;
-    const int updates=w.updates;w.closing_=true;late();assert(w.updates==updates);
+    const int updates=w.updates;w.closing_=true;late();assert(w.updates==updates&&w.focus_requests==1);
   }
 }
