@@ -55,3 +55,28 @@ processes/planes. It must also verify diagnostic and foreground ownership across
 page changes. Do not overwrite a mapped installed `.so`, merely suppress the
 exception, remove the SDK guard, or call a new app launch while an old session
 is still being torn down.
+
+## Same-Day Ordinary-Package Follow-Up
+
+The focused `dev` trial now installs a same-source ordinary `1.1.0` AMR containing
+this creator fix, the bounded client touch-ID fix and the About-row removal.
+AMR SHA256:
+`0e26e3a82a8410ae56179bb43850ffdc4416e0a34dbee064388b0600a23b2acd`.
+The current-source standalone launch, installed bridge binding, AArch64 and
+glibc 2.31 provider checks pass; this supersedes only the earlier installation
+status, not the fixture limitations above.
+
+Y02, Orange and Y02-1 each completed normal startup, four Home/launcher mode reentries,
+real built-in address entry, web input cancellation/confirmation, live tab
+replacement and final shutdown without restarting MiniApp or rebooting. Bounded
+new framework-log windows contain zero disabled-object, keyboard-profile-read
+or browser-stop failures. Read-only final database checks preserve their original
+logical tabs and active item; owned processes, overlay and owned modules are
+released. No SDK guard or foreground permission is forced.
+
+Y02-1's original one tab and active item are preserved as well. Y07 remained
+offline and is not installed with this package. Normal Home/reentry cycles do
+not prove every firmware's arbitrary context retirement, OOM, or module-eviction
+path; the real factory/SDK-body sanitizer fixture and old-singleton negative
+control remain separate evidence for that boundary. No system-host restart,
+whitelist change, forced context resurrection or release is used as a workaround.
