@@ -145,7 +145,7 @@ modes. Do not infer physical frame timing or a historical P95 improvement.
 | Y02 | Passed; data hash unchanged | 51/51 flicks, Back 3/3, negative 2/2; four directions | Four mode reentries; MiniApp unchanged; original four tabs restored; owned resources released |
 | Y01 / Orange | Passed; data hash unchanged | 51/51 flicks, Back 3/3, negative 2/2; four directions | Four mode reentries; MiniApp unchanged; original three tabs restored; owned resources released |
 | Y02-1 | Passed; data hash unchanged | 51/51 flicks, Back 3/3, negative 2/2; four directions | Four mode reentries; MiniApp unchanged; original one tab restored; owned resources released |
-| Y07 | Offline; not installed | Pending | Pending |
+| Y07 | Passed after reconnection; data hash unchanged | 51/51 flicks, Back 3/3, negative 2/2; four directions | Four mode reentries; MiniApp unchanged; original eight tabs restored; owned resources released |
 
 The initial follow-up harness included a preceding Top-button contact in one
 counting window; all six fling tails were positive but that window is retired,
@@ -165,7 +165,7 @@ tab and closure of only that new row: all three subsequent flicks passed. Final
 read-only database checks confirm that the original three tabs and active item
 are preserved. The actor no longer closes rows after unverified UI creation.
 
-All three completed devices have same-session native presented-renderer evidence
+All four completed devices have same-session native presented-renderer evidence
 (`gpu`, flags 510), actual rendered DRM UI samples, Mali mappings confined to the
 Chromium GPU child rather than Browser/Renderer/Zygote/utility processes, and
 `run-log-status=ok`. About top/bottom samples confirm version 1.1.0 and the absent
@@ -175,19 +175,24 @@ remain unchanged. Installation preserves the existing data-tree hash; final
 read-only database checks preserve original Profile, tabs and active item.
 
 The two-finger failed-candidate check preserves distinct IDs 1 and 2 and balanced
-lifetimes on all three devices. The existing recognizer can first cancel an
+lifetimes on all four devices. The existing recognizer can first cancel an
 already-dispatched single finger, then replay both complete contacts; these
 observations do not claim a newly changed gesture protocol or six-event-free
 triple-tap behavior.
 
 Stopped the owned HTTP fixture and removed only this trial's device helpers.
-No ADB forwarding was created. All three owned browser/supervisor/Weston actors
+No ADB forwarding was created. All four owned browser/supervisor/Weston actors
 are gone, overlay 75 is unbound, and the original module-name sets are restored;
 borrowed system modules remain. No system host restart, firmware mutation,
-uninstall or whitelist bypass is involved. Y07 remained absent from ADB through
-the final check: neither install nor hardware acceptance is claimed for it.
+uninstall or whitelist bypass is involved. Y07 was initially absent from ADB,
+then reconnected by the user after the first three-device receipt. Verified its
+identity and installed the identical archive; the matrix above includes that
+later acceptance. Its full-resolution native DRM About sample shows all six
+remaining rows and no project-address action. The original eight tabs, active
+item and borrowed system module set are preserved. This does not revise the
+earlier failed inertia observations from the old archive.
 
 Raw evidence and temporary actors remain outside Git in the private
-`inertia-final110.EMPMG7mR` trial directory. Device absence is not a pass. No
+`inertia-final110.EMPMG7mR` trial directory. All four have actual device evidence. No
 release, push, main merge, firmware/whitelist change or production telemetry
 substitute is involved.

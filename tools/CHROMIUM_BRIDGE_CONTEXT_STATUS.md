@@ -66,7 +66,7 @@ The current-source standalone launch, installed bridge binding, AArch64 and
 glibc 2.31 provider checks pass; this supersedes only the earlier installation
 status, not the fixture limitations above.
 
-Y02, Orange and Y02-1 each completed normal startup, four Home/launcher mode reentries,
+Y02, Orange, Y02-1 and Y07 each completed normal startup, four Home/launcher mode reentries,
 real built-in address entry, web input cancellation/confirmation, live tab
 replacement and final shutdown without restarting MiniApp or rebooting. Bounded
 new framework-log windows contain zero disabled-object, keyboard-profile-read
@@ -74,8 +74,9 @@ or browser-stop failures. Read-only final database checks preserve their origina
 logical tabs and active item; owned processes, overlay and owned modules are
 released. No SDK guard or foreground permission is forced.
 
-Y02-1's original one tab and active item are preserved as well. Y07 remained
-offline and is not installed with this package. Normal Home/reentry cycles do
+Y02-1's original one tab and active item are preserved as well. Y07 initially
+was offline; after user reconnection, the same archive passed its focused trial,
+including retention of all eight original tabs and the active item. Normal Home/reentry cycles do
 not prove every firmware's arbitrary context retirement, OOM, or module-eviction
 path; the real factory/SDK-body sanitizer fixture and old-singleton negative
 control remain separate evidence for that boundary. No system-host restart,
