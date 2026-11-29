@@ -425,3 +425,98 @@ or a fix to the vendor whitelist.
   workload results as such; do not label a loading screen as successful gameplay.
 - Firmware whitelist retention remains unresolved without an authorized policy
   exception. This browser change cannot prevent that independent system action.
+
+## Launcher Whitelist Decision Investigation (2026-11-29)
+
+This follow-up is read-only on the devices. It does not modify the factory Home
+archive, registration flags, policy responses, networking, firmware or installed
+applications. The pending, unrelated inertia changes remain separate.
+
+### Newly Established Firmware Difference
+
+Both verified pens register factory Home ID `8080222437664451`, but their
+installed preset archives report different versions:
+
+| Device | Factory Home version | Preset JavaScript observation |
+| --- | --- | --- |
+| Ordinary Y02 | `2.9.10` | A scan of all preset `*.js.bin` entries finds no `AppWhitelistCleaner`, `cleanUnofficialApps` or `appWhitelist` atoms |
+| Y02-1 | `2.33.0` | `indexPage-93f7cf6e.js.bin` contains the actual cleaner |
+
+The Y02-1 Home archive SHA256 is
+`755d7c6eaa10d001e9f072d4374fcca177484bccbbda4c1c4a5a025803e89f45`.
+These observations concern these two firmware builds, not every Y02 batch or
+every possible native firmware cleanup mechanism. Do not copy the complete
+older Home onto a newer firmware as a compatibility fix.
+
+The relevant module was inspected locally using the matching SDK-era QuickJS
+2020-07-05 bytecode reader/disassembler. The inspection only reads objects; it
+does not evaluate the module or resolve its imports. Vendor bytecode, complete
+disassembly and device logs are not included in this repository.
+
+### Actual Deletion Decision
+
+The callback for `httpGetOvermindConfig({key: 'appWhitelist'}, callback)`:
+
+1. Returns without removal when `response.code !== 0`.
+2. Returns when `response.data.value` is absent or its `enabled` value is false.
+3. Returns when `allowedApps` is absent/empty.
+4. Builds a Set from `allowedApps` and enumerates `pm.getInstalledPackages()`.
+5. Skips packages when `flag & 1`, `flag & 2`, or an exact appId Set match is
+   true; otherwise calls `pm.removePackage(appid, callback)`.
+
+The previous concrete removal records show Chromium and PStore with flag
+`16384`, which satisfies neither bit exemption. Chromium's stable application
+ID is `8001237796221269`; the observed PStore ID is `8001782559140681`.
+The callback contains no Chromium memory, GPU, kernel-boot or display check,
+nor a separate user-retention list. Changing a browser GPU admission whitelist
+cannot affect this decision. Do not invent meanings for the two flag bits or
+grant them to third-party applications without a supported installer policy.
+
+`dataLoadOnMounted` schedules the cleaner callback with a 30,000 ms timeout.
+There are separate call sites for the normal/secondary-startup initialization
+paths; host reinitialization is enough to re-enter this workflow. The inspected
+cleaner does not implement its own retry/cache fallback, but the native
+Overmind provider's cache behavior is not established. Consequently, offline
+startup or waiting 30 seconds is not qualified as a reliable protection scheme.
+
+The Home manifest has `props.supportUnInstall=false`. This alone is not a
+browser solution: the cleaner decision above does not read that property, and
+this inspection does not establish that putting it in a third-party manifest
+changes native uninstall authority. No supported user-retention interface was
+identified by this bounded inspection; this is not proof that none exists in
+all firmware components.
+
+### Remediation Choices And Admission
+
+- **Policy-owner exception:** add the stable real application IDs to the
+  authoritative `allowedApps` configuration, or provide an authorized
+  device/developer policy exception. This directly satisfies the existing
+  decision and covers future application versions without masquerading as a
+  factory app. The browser project does not possess authority to update that
+  service. A remotely fetched default response would not by itself prove the
+  policy effective for a specific device.
+- **Explicitly authorized local Home retention adapter:** if a device-side
+  solution is chosen, place a user-controlled retain-list check at the cleaner's
+  deletion decision, limited to selected real IDs. Keep normal user-requested
+  uninstall available, preserve the original policy for other apps, and do not
+  replace the global package manager or mark these apps as system apps. This is
+  a feasible design target, **not an implemented or device-qualified patch**.
+  It requires separate authorization to adapt the system Home component and
+  evidence that its package validation, extraction/cache and restoration path
+  work on this exact firmware. The earlier trial's no-Home-modification boundary
+  remains in force until that authorization is given. No kernel/boot/device-tree
+  change is required by this design.
+- **Browser containment remains secondary:** keep the existing memory guard to
+  reduce host OOM exposure and preserve recoverable user data. This cannot
+  prevent cleanup after an unrelated host restart and is not retention proof.
+
+For a local adapter, first run the actual policy decision against failed,
+disabled, empty, protected-flag, allowed-ID and unlisted-ID cases. Then use a
+disposable owned test application before risking real browser/store data; check
+normal and secondary Home initialization, online/offline behavior, restoration
+and manual uninstall. Do not deliberately cause OOM, enable automatic
+reinstallation, block the entire vendor domain, set immutable package files,
+reuse another app's ID or copy a foreign Home version as a shortcut.
+
+This follow-up supplies the intervention point and its boundaries. It does not
+claim that Y02-1 application retention is already fixed.
