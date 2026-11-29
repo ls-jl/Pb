@@ -9,6 +9,9 @@ cc -std=c11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-pie -
     -o "$WORK/test"
 ASAN_OPTIONS=detect_leaks=1 "$WORK/test"
 cc -std=c11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-pie -no-pie \
+    "$PROJECT/chromium/tests/touch_ids_test.c" -o "$WORK/touch-ids"
+ASAN_OPTIONS=detect_leaks=1 "$WORK/touch-ids"
+cc -std=c11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-pie -no-pie \
     "$PROJECT/chromium/platform/pen-system-edge.c" "$PROJECT/chromium/tests/pen-system-edge-test.c" \
     -o "$WORK/system-edge"
 ASAN_OPTIONS=detect_leaks=1 "$WORK/system-edge"

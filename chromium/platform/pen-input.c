@@ -13,6 +13,7 @@
 #include "pen-system-edge.h"
 #include "pen-gate-trace.h"
 #include "pen-time.h"
+#include "pen-touch-ids.h"
 #include "../shared/pen-launch-input.h"
 #include "../shared/pen-touch-lease.h"
 #include <libweston/libweston.h>
@@ -35,6 +36,7 @@ struct pen_input {
     struct weston_seat seat;
     struct weston_touch_device *device;
     struct pen_evdev decoder;
+    struct pen_touch_ids wire_ids;
     struct wl_event_source *reader, *timer, *gesture_timer;
     struct wl_event_source *visibility_reader,*visibility_timer;
     struct pen_gesture *gesture;
@@ -199,6 +201,7 @@ static void deliver(void *data, enum pen_touch_event event, int id, double x, do
     }
     switch (event) {
     case PEN_TOUCH_CANCEL: {
+        pen_touch_ids_cancel(&input->wire_ids);
         /* The pinned Weston default grab has an empty cancel implementation. */
         struct wl_resource *resource;
         wl_resource_for_each(resource, &input->seat.touch_state->focus_resource_list)
@@ -214,14 +217,28 @@ static void deliver(void *data, enum pen_touch_event event, int id, double x, do
         weston_compositor_wake(input->seat.compositor);
         break;
     }
-    case PEN_TOUCH_FRAME: notify_touch_frame(input->device); break;
-    default:
-        notify_touch(input->device, time, id, x, y,
+    case PEN_TOUCH_FRAME:
+        notify_touch_frame(input->device);
+        pen_touch_ids_frame(&input->wire_ids);
+        break;
+    default: {
+        const int wire_id = event == PEN_TOUCH_DOWN ? pen_touch_ids_down(&input->wire_ids,id) :
+            pen_touch_ids_point(&input->wire_ids,id,event == PEN_TOUCH_UP);
+        if (wire_id <= 0) {
+            if (wire_id < 0) {
+                deliver(input,PEN_TOUCH_CANCEL,0,0,0,time);
+                input->wire_ids.failed = true;
+                weston_log("Pen input routing: invalid contact mapping; cancelled until reset\n");
+            }
+            return;
+        }
+        notify_touch(input->device, time, wire_id, x, y,
             event == PEN_TOUCH_DOWN ? WL_TOUCH_DOWN : event == PEN_TOUCH_MOVE ? WL_TOUCH_MOTION : WL_TOUCH_UP);
         if (event == PEN_TOUCH_DOWN && input->seat.keyboard_state && input->seat.touch_state->focus)
             weston_seat_set_keyboard_focus(&input->seat,
                 weston_surface_get_main_surface(input->seat.touch_state->focus->surface));
         break;
+    }
     }
 }
 

@@ -9,6 +9,8 @@
 static unsigned cancelled, frames, focused, woke, wire_cancelled;
 static struct weston_touch *touch;
 static unsigned keyboard_focus;
+static bool active_wire_ids[32];
+static int last_wire_id;
 static int64_t last_touch_down_us,last_touch_up_us;
 static unsigned posted_keys;
 static uint32_t last_key,last_key_state;
@@ -68,17 +70,20 @@ void wl_resource_post_event(struct wl_resource *resource, uint32_t opcode, ...)
 void notify_touch_normalized(struct weston_touch_device *device, const struct timespec *time,
     int id, double x, double y, const struct weston_point2d_device_normalized *norm, int type)
 {
-    assert(device && time && id > 0 && x >= 0 && y >= 0 && !norm);
+    assert(device && time && id > 0 && id <= 31 && x >= 0 && y >= 0 && !norm);
+    last_wire_id=id;
     if (type == WL_TOUCH_DOWN) {
+        assert(!active_wire_ids[id]);active_wire_ids[id]=true;
         ++touch->num_tp; ++touch->seat->compositor->idle_inhibit;
         last_touch_down_us=(int64_t)time->tv_sec*1000000+time->tv_nsec/1000;
     }
     if (type == WL_TOUCH_UP) {
+        assert(active_wire_ids[id]);active_wire_ids[id]=false;
         assert(touch->num_tp); --touch->num_tp; --touch->seat->compositor->idle_inhibit;
         last_touch_up_us=(int64_t)time->tv_sec*1000000+time->tv_nsec/1000;
     }
 }
-void notify_touch_cancel(struct weston_touch_device *device) { assert(device); ++cancelled; }
+void notify_touch_cancel(struct weston_touch_device *device) { assert(device); ++cancelled;memset(active_wire_ids,0,sizeof(active_wire_ids)); }
 void notify_touch_frame(struct weston_touch_device *device) { assert(device); ++frames; }
 void weston_touch_set_focus(struct weston_touch *t, struct weston_view *view)
 { assert(t == touch && !view); ++focused; }
@@ -160,6 +165,22 @@ int main(void)
     emit(&input,PEN_TOUCH_FRAME,0,0,0,&time);
     assert(!state.num_tp && compositor.idle_inhibit==3);
     pen_gesture_destroy(input.gesture);input.gesture=NULL;
+    /* The source IDs deliberately exceed Aura's 31-ID velocity limit. */
+    for(int contact=10000;contact<11000;++contact) {
+        deliver(&input,PEN_TOUCH_DOWN,contact,100,100,&time);
+        deliver(&input,PEN_TOUCH_MOVE,contact,100,120,&time);
+        deliver(&input,PEN_TOUCH_UP,contact,100,120,&time);
+        deliver(&input,PEN_TOUCH_FRAME,0,0,0,&time);
+    }
+    deliver(&input,PEN_TOUCH_DOWN,20000,100,100,&time);
+    const int retired_id=last_wire_id;
+    deliver(&input,PEN_TOUCH_UP,20000,100,100,&time);
+    deliver(&input,PEN_TOUCH_DOWN,20001,100,100,&time);
+    assert(last_wire_id!=retired_id); // Never alias a replacement inside one source report.
+    deliver(&input,PEN_TOUCH_FRAME,0,0,0,&time);
+    deliver(&input,PEN_TOUCH_UP,20001,100,100,&time);
+    deliver(&input,PEN_TOUCH_FRAME,0,0,0,&time);
+    assert(!input.wire_ids.failed && !state.num_tp && compositor.idle_inhibit==3);
     char path[] = "/tmp/pen-input-gate-XXXXXX";
     int fd = mkstemp(path); assert(fd >= 0 && write(fd,"1",1) == 1);
     input.fd = fd; input.gate = path;
