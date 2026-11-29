@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative */
 #include "../platform/pen-gesture.h"
+#include "../shared/pen-page-tools-edge.h"
 #include <assert.h>
 #include <stdio.h>
 struct event {enum pen_touch_event kind;int id;int64_t time;} events[2048];
-static unsigned count,toggles,backs;
+static unsigned count,toggles,backs,tools_opened;
 static void receive(void *data,enum pen_touch_event kind,int id,double x,double y,const struct timespec *time) {
     (void)data;(void)x;(void)y;assert(count<2048);
     events[count++]=(struct event){kind,id,(int64_t)time->tv_sec*1000000+time->tv_nsec/1000};
@@ -11,6 +12,8 @@ static void receive(void *data,enum pen_touch_event kind,int id,double x,double 
 static void toggle(void *data,const struct timespec *time) {(void)data;(void)time;++toggles;}
 static void back(void *data,double x,double y,const struct timespec *time)
 { (void)data;(void)time;assert(x==4 && y==80);++backs; }
+static void tools(void *data,double x,double y,const struct timespec *time)
+{ (void)data;(void)x;(void)y;(void)time;++tools_opened; }
 static void feed(struct pen_gesture *g,enum pen_touch_event kind,int id,double x,double y,int64_t time,bool enabled) {
     struct timespec stamp={time/1000000,(time%1000000)*1000};pen_gesture_feed(g,kind,id,x,y,&stamp,enabled);
 }
@@ -113,6 +116,39 @@ static void shifted_edge_scroll_timing(void)
     }
     assert(sampled && !backs && !toggles);pen_gesture_destroy(g);
 }
+static void right_edge_cases(void) {
+    for (int rotation=0;rotation<4;++rotation) {
+        int w=rotation%2?280:936,h=rotation%2?936:280;
+        for (int scenario=0;scenario<8;++scenario) {
+            count=tools_opened=0;
+            struct pen_gesture *g=pen_gesture_create(receive,toggle,NULL);assert(g);
+            pen_gesture_set_tools_handler(g,tools);
+            pen_gesture_back_policy(g,280,true);
+            pen_gesture_tools_policy(g,w,h,scenario!=5);
+            const int x=w-4,y=scenario==6?h-10:pen_tools_edge_top(w,h)+16;
+            feed(g,PEN_TOUCH_DOWN,1,x,y,1000000,false);frame(g,1000000,false);
+            if(scenario==7) {
+                feed(g,PEN_TOUCH_DOWN,2,x-20,y,1020000,false);frame(g,1020000,false);
+            }
+            if (scenario==3) pen_gesture_tick(g,1200000,false);
+            const int64_t move=scenario==3?1250000:1060000;
+            const int dx=scenario==1||scenario==2?0:50,dy=scenario==2?30:0;
+            feed(g,PEN_TOUCH_MOVE,1,x-dx,y+dy,move,false);frame(g,move,false);
+            assert(!tools_opened);
+            if (scenario==4) feed(g,PEN_TOUCH_CANCEL,0,0,0,1080000,false);
+            if (scenario==7) feed(g,PEN_TOUCH_UP,2,x-20,y,1120000,false);
+            feed(g,PEN_TOUCH_UP,1,x-dx,y+dy,move+70000,false);frame(g,move+70000,false);
+            assert(tools_opened==(unsigned)(scenario==0));
+            if (scenario==0 || scenario==4) assert(!count);
+            else {
+                assert(number(PEN_TOUCH_DOWN)==(unsigned)(scenario==7?2:1));
+                assert(number(PEN_TOUCH_UP)==number(PEN_TOUCH_DOWN));
+                assert(events[0].time==1000000);
+            }
+            pen_gesture_destroy(g);
+        }
+    }
+}
 int main(void) {
     struct pen_gesture *g=pen_gesture_create(receive,toggle,NULL);assert(g);
     pair(g,1,2,1000000);pair(g,3,4,1400000);pair(g,5,6,1800000);
@@ -150,5 +186,6 @@ int main(void) {
     edge_back_cases();
     rejected_edge_scroll_timing();
     shifted_edge_scroll_timing();
-    puts("Production gesture bridge: toolbar, timed replay, edge Back, cancellation and pass-through passed");
+    right_edge_cases();
+    puts("Production gesture bridge: toolbar, timed replay, Back and right edge tools passed");
 }

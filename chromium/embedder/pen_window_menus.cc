@@ -45,6 +45,7 @@
 #include "content/public/browser/site_instance.h"
 #include "content/public/browser/web_contents.h"
 #include "third_party/blink/public/common/page/page_zoom.h"
+#include "pen_browser/pen_page_canvas.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
 #include "third_party/blink/public/common/input/web_mouse_wheel_event.h"
 #include "third_party/blink/public/common/input/web_gesture_event.h"
@@ -96,6 +97,7 @@ const char* PanelName(Panel panel) {
     case Panel::kUpdate:return "update";
     case Panel::kDiagnostics:return "diagnostics";
     case Panel::kAudioOutput:return "audio_output";
+    case Panel::kPageTools:return "page_tools";
     case Panel::kPermissions:return "site_permissions";
     case Panel::kConfirm:return "confirm";default:return "menu";
   }
@@ -266,10 +268,20 @@ void Window::ApplyPreferences(bool reload) {
 void Window::ApplyPageZoom() {
   double zoom=1;
   base::StringToDouble(Preference(state_.profile.settings,"page_zoom"),&zoom);
+  if (temporary_page_zoom_) zoom=temporary_page_zoom_/100.;
   // Request-desktop layout is independent of DRM resolution. The native engine
   // zoom keeps a minimum 980 CSS-pixel desktop viewport usable on portrait SKUs.
-  if (Preference(state_.profile.settings,"site_profile") != "mobile") zoom*=std::min(1.,root_->width()/980.);
-  content::HostZoomMap::SetZoomLevel(contents_.get(),blink::ZoomFactorToZoomLevel(zoom));
+  if (Preference(state_.profile.settings,"site_profile") != "mobile")
+    zoom*=std::min(1.,PageCanvasBounds(root_->width(),root_->height(),page_ratio_,0).width/980.);
+  auto* map=content::HostZoomMap::GetForWebContents(contents_.get());
+  if ((temporary_page_zoom_ || page_ratio_) && contents_->GetPrimaryMainFrame()) {
+    map->SetTemporaryZoomLevel(contents_->GetPrimaryMainFrame()->GetGlobalId(),
+                              blink::ZoomFactorToZoomLevel(zoom));
+  } else {
+    if (contents_->GetPrimaryMainFrame())
+      map->ClearTemporaryZoomLevel(contents_->GetPrimaryMainFrame()->GetGlobalId());
+    content::HostZoomMap::SetZoomLevel(contents_.get(),blink::ZoomFactorToZoomLevel(zoom));
+  }
   UpdatePermissionStatus();
 }
 void Window::ApplyTheme() {
@@ -339,7 +351,7 @@ void Window::ShowPanel(Panel panel,bool returning) {
     tabs_scroll_->layer()->SetOpacity(0);dismiss_->layer()->SetOpacity(0);panel_header_->layer()->SetOpacity(0);
   }
   CancelToolbarVisibility();
-  AnimateCapsule(true);
+  if (panel!=Panel::kPageTools) AnimateCapsule(true);
   if (keyboard_) keyboard_->ClearEditor();
   editor_=nullptr;
   if (panel_!=Panel::kNone) panel_offsets_[panel_]=tabs_scroll_->GetVisibleRect().y();
@@ -538,6 +550,65 @@ void Window::RebuildPanel(int scroll_offset) {
     control->SetIsOn(checked);control->SetAccessibleName(Text(key));control->SetEnabled(!pending_restart_);
   };
   switch(panel_) {
+    case Panel::kPageTools: {
+      row(Text(toolbar_->GetVisible()?"page_tools_hide":"page_tools_show"),
+          base::BindRepeating([](Window* w) {
+            if (w->panel_!=Panel::kPageTools || !w->CanToggleToolbar()) return;
+            w->CancelToolbarVisibility();
+            w->toolbar_presentation_.Toggle(w->fullscreen_);
+            w->SyncToolbarPresentation();
+            w->RebuildPanel();
+          },base::Unretained(this)));
+      double default_zoom=1;
+      base::StringToDouble(Preference(state_.profile.settings,"page_zoom"),&default_zoom);
+      const int current=temporary_page_zoom_?temporary_page_zoom_:std::lround(default_zoom*100);
+      auto* zoom=list->AddChildView(std::make_unique<views::View>());
+      auto* zoom_layout=zoom->SetLayoutManager(std::make_unique<views::BoxLayout>(
+          views::BoxLayout::Orientation::kHorizontal,gfx::Insets(),4));
+      const auto lower=std::lower_bound(kPageZoomSteps.begin(),kPageZoomSteps.end(),current);
+      const auto upper=std::upper_bound(kPageZoomSteps.begin(),kPageZoomSteps.end(),current);
+      auto button=[&](views::View* parent,views::BoxLayout* box,std::u16string label,
+                      std::u16string name,base::RepeatingClosure callback,bool enabled,bool selected) {
+        auto* control=parent->AddChildView(std::make_unique<views::MdTextButton>(
+            std::move(callback),label));
+        control->SetMinSize(gfx::Size());
+        control->SetCustomPadding(gfx::Insets::VH(0,2));
+        control->SetPreferredSize(gfx::Size(0,44));
+        control->SetTooltipText(name);
+        control->SetAccessibleName(name);
+        control->SetCornerRadius(8);
+        control->SetBgColorOverrideDeprecated(selected?ChromeOutlineColor(dark_):Card(dark_));
+        control->SetEnabledTextColors(Foreground(dark_));
+        control->SetEnabled(enabled);
+        box->SetFlexForView(control,1);
+      };
+      const auto change_zoom=[](Window* w,int percentage) {
+        if (w->panel_!=Panel::kPageTools) return;
+        w->temporary_page_zoom_=percentage;
+        w->ApplyPageZoom();
+        w->RebuildPanel();
+      };
+      button(zoom,zoom_layout,u"\u2212",Text("page_tools_zoom_out"),base::BindRepeating(
+          change_zoom,base::Unretained(this),lower==kPageZoomSteps.begin()?current:*std::prev(lower)),
+          lower!=kPageZoomSteps.begin(),false);
+      button(zoom,zoom_layout,base::NumberToString16(current)+u"%",Text("page_tools_reset_zoom"),
+          base::BindRepeating(change_zoom,base::Unretained(this),0),true,false);
+      button(zoom,zoom_layout,u"+",Text("page_tools_zoom_in"),base::BindRepeating(
+          change_zoom,base::Unretained(this),upper==kPageZoomSteps.end()?current:*upper),
+          upper!=kPageZoomSteps.end(),false);
+      auto* ratios=list->AddChildView(std::make_unique<views::View>());
+      auto* ratio_layout=ratios->SetLayoutManager(std::make_unique<views::BoxLayout>(
+          views::BoxLayout::Orientation::kHorizontal,gfx::Insets(),4));
+      for (size_t i=0;i<kPageRatios.size();++i) {
+        const auto label=i?std::u16string(kPageRatios[i]):Text("page_tools_native");
+        button(ratios,ratio_layout,label,label,base::BindRepeating([](Window* w,int ratio) {
+          if (w->panel_!=Panel::kPageTools) return;
+          w->SetPageCanvasRatio(ratio);
+          w->RebuildPanel();
+        },base::Unretained(this),static_cast<int>(i)),true,page_ratio_==static_cast<int>(i));
+      }
+      break;
+    }
     case Panel::kExtensions:
       for (const auto& extension : extension_entries_)
         row(base::UTF8ToUTF16(extension.name) + u"  " + Text(extension.enabled ? "on" : "off"),
@@ -1007,6 +1078,8 @@ void Window::FinishShutdown(int code,bool completed) {
 void Window::ShutdownFromHost() { Exit(0); }
 bool Window::CanEnterFullscreenModeForTab(content::RenderFrameHost*) {return true;}
 void Window::EnterFullscreenModeForTab(content::RenderFrameHost*,const blink::mojom::FullscreenOptions&) {
+  ResetPageTools();
+  ApplyPageZoom();
   CancelToolbarVisibility();
   fullscreen_=true;toolbar_presentation_.fullscreen_reveal=false;ClosePanel();SyncToolbarPresentation();
   PublishGesturePolicy();
@@ -1086,6 +1159,12 @@ bool Window::CanSwipeBack() const {
       !dialogs_->GetVisible() && !capture_prompt_->GetVisible() && !audio_notice_->GetVisible() &&
       contents_->GetController().CanGoBack();
 }
+bool Window::CanOpenPageTools() const {
+  return contents_ && widget_ && widget_->IsActive() && CanToggleToolbar() &&
+      !fullscreen_ && !recovery_needed_ && !contents_->IsCrashed() && !panel_closing_ &&
+      panel_==Panel::kNone && root_->width()>=200 && root_->height()>=180 &&
+      (!audio_routes_ || audio_routes_->host_accepts_input());
+}
 void Window::PublishGesturePolicy() {
   const auto workdir=base::CommandLine::ForCurrentProcess()->GetSwitchValuePath("pen-workdir");
   if(workdir.empty())return;
@@ -1093,7 +1172,9 @@ void Window::PublishGesturePolicy() {
   bool immersive=fullscreen_ || url.DomainIs("yunys.mihoyo.com") || url.DomainIs("ys.mihoyo.com");
   bool enabled=CanToggleToolbar() &&
       (!immersive || PreferenceEnabled(state_.global,"toolbar_gesture_in_immersive"));
-  const char policy='0'+(enabled ? 1 : 0)+(CanSwipeBack() ? 2 : 0)+(CanToggleToolbar() ? 4 : 0);
+  const bool tools=CanOpenPageTools();
+  SetPageToolsHandleVisible(tools);
+  const char policy='0'+(enabled ? 1 : 0)+(CanSwipeBack() ? 2 : 0)+(tools ? 4 : 0);
   if(gesture_policy_==policy)return;
   gesture_policy_=policy;
   io_->PostTaskAndReplyWithResult(FROM_HERE,base::BindOnce([](base::FilePath directory,char flags) {
@@ -1106,9 +1187,10 @@ void Window::PublishGesturePolicy() {
   },weak_factory_.GetWeakPtr(),policy));
 }
 void Window::OnKeyEvent(ui::KeyEvent* event) {
-  if(event->key_code()==ui::VKEY_F12) {
+  if(event->key_code()==ui::VKEY_F8) {
     event->StopPropagation();
-    if(event->type()==ui::EventType::kKeyPressed)ToggleToolbarManually();
+    if(event->type()==ui::EventType::kKeyPressed && CanOpenPageTools())
+      ShowPanel(Panel::kPageTools);
     return;
   }
   if(event->key_code()==ui::VKEY_F10) {
@@ -1146,6 +1228,8 @@ void Window::OnKeyEvent(ui::KeyEvent* event) {
 
 void Window::AudioRoutesChanged(bool refresh_panel) {
   if (closing_ || exiting_ || !audio_routes_) return;
+  if (!audio_routes_->host_accepts_input() && panel_==Panel::kPageTools) ClosePanel();
+  PublishGesturePolicy();
   if (refresh_panel && panel_ == Panel::kAudioOutput) RebuildPanel();
   const auto& route = audio_routes_->state();
   const bool show = route.notice() && audio_routes_->host_accepts_input() &&

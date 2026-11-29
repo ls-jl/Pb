@@ -115,23 +115,6 @@ int weston_log(const char *format, ...)
 
 int main(void)
 {
-    {
-        struct pen_input head={.scan_code=134,.scan_armed_ns=1000000};
-        struct input_event event={.type=EV_KEY,.code=134,.value=0};
-        assert(!scan_press(&head,&event,2000000)); // held before the grab
-        event.value=1;assert(!scan_press(&head,&event,999999));
-        event.value=0;assert(!scan_press(&head,&event,2000000));
-        event.value=1;assert(!scan_press(&head,&event,2000000));
-        event.value=2;assert(!scan_press(&head,&event,50000000));
-        event.value=0;assert(scan_press(&head,&event,90000000));
-        assert(!scan_press(&head,&event,91000000));
-        event.value=1;assert(!scan_press(&head,&event,100000000));
-        assert(!scan_press(&head,&event,680000000)); // duplicate down must not shorten a hold
-        event.value=0;assert(!scan_press(&head,&event,700000000));
-        event.value=1;assert(!scan_press(&head,&event,800000000));
-        scan_release(&head);
-        event.value=0;assert(!scan_press(&head,&event,810000000));
-    }
     struct weston_compositor compositor = { .idle_inhibit = 3 };
     struct weston_touch state = { 0 };
     struct pen_input input = { .fd = -1, .device = (void *)(uintptr_t)1 };

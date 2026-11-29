@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative */
 #include "pen-gesture.h"
 #include "browser-touch-gesture.h"
+#include "../shared/pen-page-tools-edge.h"
 #include <string.h>
 #include <limits.h>
 #include <math.h>
@@ -18,8 +19,10 @@ struct pen_gesture {
     int64_t replay_origin, replay_start;
     pen_touch_emit emit;
     pen_toolbar_toggle toggle;
-    pen_swipe_back back;
+    pen_swipe_back back, tools;
     bool back_enabled;
+    bool tools_enabled, from_right;
+    int panel_width, panel_height;
     int back_side, back_id;
     enum back_phase back_phase;
     double back_x, back_y, back_dy;
@@ -159,10 +162,15 @@ static void touch_frame(struct pen_gesture *g,const BrowserTouchFrame *frame,int
     }
     if(g->back_phase==BACK_IDLE && contacts) {
         int strip=CLAMP(g->back_side/18,12,24);
-        if(g->back_enabled && contacts==1 && starts==1 && first->active &&
-            first->x<strip && g_queue_is_empty(&g->replay) &&
+        const int top=pen_tools_edge_top(g->panel_width,g->panel_height);
+        const bool left=g->back_enabled && first && first->x<strip;
+        const bool right=g->tools_enabled && first && first->x>=g->panel_width-strip &&
+            first->y>=top && first->y<top+pen_tools_edge_height(g->panel_width,g->panel_height);
+        if((left || right) && contacts==1 && starts==1 && first->active &&
+            g_queue_is_empty(&g->replay) &&
             !browser_toolbar_gesture_buffered_count(g->core)) {
             g->back_phase=BACK_HOLD;
+            g->from_right=right;
             g->back_id=first->tracking_id;
             g->back_x=first->x;g->back_y=first->y;g->back_dy=0;
             g->back_start=frame->monotonic_us;
@@ -171,11 +179,11 @@ static void touch_frame(struct pen_gesture *g,const BrowserTouchFrame *frame,int
     }
     if(g->back_phase==BACK_HOLD || g->back_phase==BACK_CLAIMED) {
         const int64_t age=frame->monotonic_us-g->back_start;
-        const double dx=point ? point->x-g->back_x : 0;
+        const double dx=point ? (point->x-g->back_x)*(g->from_right?-1:1) : 0;
         if(point)g->back_dy=MAX(g->back_dy,fabs(point->y-g->back_y));
         const double dy=g->back_dy;
-        const int distance=CLAMP(g->back_side/6,42,68);
-        bool wrong=!g->back_enabled || contacts>1 || !point ||
+        const int distance=g->from_right?42:CLAMP(g->back_side/6,42,68);
+        bool wrong=!(g->from_right?g->tools_enabled:g->back_enabled) || contacts>1 || !point ||
             (starts && first!=point) || age<0 ||
             (contacts==0 && !point->just_up);
         bool far=dx>=distance && dx>=2*dy;
@@ -196,7 +204,7 @@ static void touch_frame(struct pen_gesture *g,const BrowserTouchFrame *frame,int
             else if(!contacts && far) {
                 struct timespec time=timestamp(now);
                 g->back_phase=BACK_IDLE;
-                g->back(g->data,g->back_x,g->back_y,&time);
+                (g->from_right?g->tools:g->back)(g->data,g->back_x,g->back_y,&time);
                 return;
             }
         }
@@ -227,16 +235,28 @@ void pen_gesture_destroy(struct pen_gesture *g) {
     if(!g)return;
     browser_toolbar_gesture_free(g->core);g_queue_clear_full(&g->replay,g_free);g_free(g);
 }
+void pen_gesture_set_tools_handler(struct pen_gesture *g,pen_swipe_back tools)
+{
+    g->tools=tools;
+    if (!tools) g->tools_enabled=false;
+}
+void pen_gesture_tools_policy(struct pen_gesture *g,int width,int height,bool enabled)
+{
+    g->panel_width=width;
+    g->panel_height=height;
+    g->tools_enabled=g->tools && enabled && width>=120 && height>=120;
+}
 int64_t pen_gesture_tick_at(struct pen_gesture *g,int64_t horizon,int64_t now,bool enabled) {
     if(!g)return 0;
     int64_t back_deadline=0;
+    const bool edge_enabled=g->from_right?g->tools_enabled:g->back_enabled;
     if(g->back_phase==BACK_HOLD) {
         back_deadline=g->back_start+BACK_DECISION_US;
-        if(!g->back_enabled || horizon>=back_deadline) {
+        if(!edge_enabled || horizon>=back_deadline) {
             back_passthrough(g,now,enabled);
             back_deadline=0;
         }
-    } else if(g->back_phase==BACK_CLAIMED && !g->back_enabled)g->back_phase=BACK_DROP;
+    } else if(g->back_phase==BACK_CLAIMED && !edge_enabled)g->back_phase=BACK_DROP;
     if(!enabled && browser_toolbar_gesture_buffered_count(g->core)) {
         BrowserTouchFrame frame=g->raw;frame.monotonic_us=horizon;
         process_action(g,browser_toolbar_gesture_handle(g->core,&frame,FALSE),NULL,now);

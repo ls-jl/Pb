@@ -519,6 +519,7 @@ python3 chromium/tests/test_gbm_linear_fallback.py
 bash chromium/tests/test_pen_shell.sh
 python3 chromium/tests/test_pin_mapping.py
 bash chromium/tests/test_evdev_seat.sh
+bash chromium/tests/test_page_canvas.sh
 bash chromium/tests/test_evdev_resync.sh
 python3 chromium/tests/test_cooperative_output.py
 python3 chromium/tests/test_rotation_trial_geometry.py

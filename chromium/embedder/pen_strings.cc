@@ -6,6 +6,13 @@ namespace pen {
 std::u16string Localized(std::string_view id, bool english) {
   struct Message { const char* id; const char16_t* zh; const char16_t* en; };
   static constexpr Message messages[] = {
+    {"page_tools",u"\u7f51\u9875\u5de5\u5177",u"Page tools"},
+    {"page_tools_hide",u"\u9690\u85cf\u5730\u5740\u680f",u"Hide address bar"},
+    {"page_tools_show",u"\u663e\u793a\u5730\u5740\u680f",u"Show address bar"},
+    {"page_tools_native",u"\u539f\u59cb",u"Auto"},
+    {"page_tools_zoom_out",u"\u7f29\u5c0f\u7f51\u9875",u"Zoom out"},
+    {"page_tools_zoom_in",u"\u653e\u5927\u7f51\u9875",u"Zoom in"},
+    {"page_tools_reset_zoom",u"\u6062\u590d\u9ed8\u8ba4\u7f29\u653e",u"Reset page zoom"},
     {"diagnostics",u"诊断与反馈",u"Diagnostics & feedback"},
     {"diagnostics_auto",u"自动上传启动和严重故障诊断",u"Automatic startup and failure diagnostics"},
     {"diagnostics_explanation",u"默认关闭。开启有助于开发者定位黑屏、无声、触摸和 GPU 故障；仅发送启动及严重异常诊断，不持续上传浏览过程。本地保留最近 2 MiB 运行日志，可从启动页确认后单次上传。报告不含网址、Cookie、历史、输入、控制台或设备唯一标识，不会开启摄像头或麦克风。服务器可见来源 IP。关闭会取消设备报告任务并清除待发设备报告，本地运行日志保留。",u"Off by default. Opting in helps diagnose startup, sound, touch and GPU failures; it does not continuously upload browsing activity. The latest 2 MiB of local runtime logs can also be submitted once from the launcher after confirmation. Reports exclude URLs, cookies, history, input, console output and persistent device identifiers. Camera and microphone are not activated. The server can see your source IP. Turning this off cancels device reports and clears pending device reports, but retains local runtime logs."},

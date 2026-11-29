@@ -78,6 +78,7 @@
   "pen_keyboard_clipboard.h": "pen_browser/pen_keyboard_clipboard.h",
   "pen_keyboard_clipboard.cc": "pen_browser/pen_keyboard_clipboard.cc",
   "pen_keyboard_emoji.h": "pen_browser/pen_keyboard_emoji.h",
+  "pen_page_canvas.h": "pen_browser/pen_page_canvas.h",
   "pen_keyboard_queue.cc": "pen_browser/pen_keyboard_queue.cc",
   "pen_keyboard_mailbox.cc": "pen_browser/pen_keyboard_mailbox.cc",
   "pen_keyboard_mailbox.h": "pen_browser/pen_keyboard_mailbox.h",

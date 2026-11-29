@@ -55,6 +55,7 @@ class ExtensionPermissionPrompt;
 class WebDialogView;
 class CapturePrompt;
 class CaptureSessions;
+class PageCanvasView;
 class ToolButton;
 class PermissionStatusButton;
 class CapsuleAddressField;
@@ -108,6 +109,7 @@ class Window final : public content::WebContentsDelegate,
   void DidStopLoading() override;
   void PrimaryMainFrameRenderProcessGone(base::TerminationStatus) override;
   void OnWidgetClosing(views::Widget*) override;
+  void OnWidgetActivationChanged(views::Widget*, bool active) override;
   void OnBrowsingDataRemoverDone(uint64_t) override;
   bool CanEnterFullscreenModeForTab(content::RenderFrameHost*) override;
   void EnterFullscreenModeForTab(content::RenderFrameHost*, const blink::mojom::FullscreenOptions&) override;
@@ -213,6 +215,10 @@ class Window final : public content::WebContentsDelegate,
   void ApplyTabChange(TabChange);
   void ShowPanel(Panel, bool returning = false);
   void ClosePanel();
+  bool CanOpenPageTools() const;
+  void SetPageToolsHandleVisible(bool visible);
+  void SetPageCanvasRatio(int ratio);
+  void ResetPageTools();
   void BackPanel();
   void RebuildPanel(int scroll_offset = -1);
   void SelectMenu(MenuAction);
@@ -376,6 +382,9 @@ class Window final : public content::WebContentsDelegate,
   std::unique_ptr<views::WidgetDelegate> delegate_;
   std::unique_ptr<views::Widget> widget_;
   raw_ptr<views::WebView> web_view_ = nullptr;
+  raw_ptr<PageCanvasView> page_canvas_ = nullptr;
+  int page_ratio_ = 0;
+  int temporary_page_zoom_ = 0;
   raw_ptr<views::View> recovery_host_ = nullptr;
   raw_ptr<CapsuleAddressField> address_ = nullptr;
   raw_ptr<views::View> root_ = nullptr;

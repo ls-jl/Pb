@@ -18,6 +18,8 @@
 #include "pen_browser/pen_capture_sessions.h"
 #include "content/public/browser/gpu_data_manager.h"
 #include "pen_browser/pen_ui_geometry.h"
+#include "pen_browser/pen_page_canvas.h"
+#include "pen_browser/pen-page-tools-edge.h"
 #include "pen_browser/pen_chrome_controls.h"
 #include "pen_browser/pen_preferences.h"
 #include "pen_browser/pen_session_restore.h"
@@ -37,6 +39,7 @@
 #include "base/strings/utf_string_conversions.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_handle.h"
+#include "content/public/browser/host_zoom_map.h"
 #include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/ssl_status.h"
 #include "net/cert/cert_status_flags.h"
@@ -46,6 +49,7 @@
 #include "content/public/browser/web_contents.h"
 #include "components/vector_icons/vector_icons.h"
 #include "ui/events/event.h"
+#include "ui/gfx/canvas.h"
 #include "ui/aura/window.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "services/network/public/cpp/shared_url_loader_factory.h"
@@ -59,6 +63,7 @@
 #include "ui/compositor/compositor.h"
 #include "ui/views/controls/scroll_view.h"
 #include "ui/views/controls/scrollbar/scroll_bar.h"
+#include "ui/views/controls/scrollbar/scroll_bar_views.h"
 #include "ui/views/controls/textfield/textfield.h"
 #include "ui/views/controls/webview/webview.h"
 #include "ui/views/layout/box_layout.h"
@@ -69,6 +74,72 @@
 #include "url/gurl.h"
 
 namespace pen {
+class PageCanvasView final : public views::View, public views::ScrollBarController {
+  METADATA_HEADER(PageCanvasView,views::View)
+ public:
+  explicit PageCanvasView(content::BrowserContext* context) {
+    clip_=AddChildView(std::make_unique<views::View>());
+    web_=clip_->AddChildView(std::make_unique<views::WebView>(context));
+    rail_=AddChildView(std::make_unique<views::ScrollBarViews>(
+        views::ScrollBar::Orientation::kVertical));
+    rail_->set_controller(this);
+    rail_->SetFocusBehavior(FocusBehavior::NEVER);
+    rail_->SetPaintToLayer();
+    rail_->layer()->SetFillsBoundsOpaquely(false);
+    rail_->SetVisible(false);
+    marker_=AddChildView(std::make_unique<views::View>());
+    marker_->SetPaintToLayer();
+    marker_->layer()->SetFillsBoundsOpaquely(false);
+    marker_->SetBackground(views::CreateRoundedRectBackground(0xff666d75,2));
+    marker_->layer()->SetOpacity(.23f);
+    marker_->SetCanProcessEventsWithinSubtree(false);
+    marker_->SetVisible(false);
+  }
+  views::WebView* web() const { return web_; }
+  void SetMarkerVisible(bool show) { marker_->SetVisible(show); }
+  void SetRatio(int ratio) {
+    if (ratio_==ratio) return;
+    ratio_=ratio; pan_=0; InvalidateLayout();
+  }
+  void SetRailEnabled(bool enabled) { rail_->SetCanProcessEventsWithinSubtree(enabled); }
+  bool ContainsWebPoint(gfx::Point point) const {
+    return clip_->bounds().Contains(point) && web_->bounds().Contains(point);
+  }
+  void ScrollToPosition(views::ScrollBar*,int offset) override {
+    pan_=offset;
+    InvalidateLayout();
+  }
+  int GetScrollIncrement(views::ScrollBar*,bool page,bool) override {
+    return page?std::max(1,height()-32):32;
+  }
+ protected:
+  void Layout(PassKey) override {
+    const auto g=PageCanvasBounds(width(),height(),ratio_,pan_);
+    pan_=std::clamp(pan_,0,g.max_pan);
+    clip_->SetBounds(0,0,g.clip_width,height());
+    // NativeViewHost derives its Aura clip from the parent Views bounds. A
+    // pan changes only the native origin, not the renderer's viewport size.
+    web_->SetBounds(g.x,g.y,g.width,g.height);
+    const int edge_top=pen_tools_edge_top(width(),height());
+    const int edge_height=pen_tools_edge_height(width(),height());
+    const int start=std::min(height(),edge_top+edge_height+8);
+    const int rail_width=rail_->GetPreferredSize({}).width();
+    rail_->SetBounds(g.clip_width+(g.rail-rail_width)/2,start,rail_width,
+                     std::max(0,height()-start-12));
+    rail_->SetVisible(g.max_pan>0);
+    if (g.max_pan>0) rail_->Update(height(),g.height,pan_);
+    marker_->SetBounds(std::max(0,width()-5),edge_top,3,edge_height);
+    LayoutSuperclass<views::View>(this);
+  }
+ private:
+  raw_ptr<views::View> clip_;
+  raw_ptr<views::WebView> web_;
+  raw_ptr<views::ScrollBarViews> rail_;
+  raw_ptr<views::View> marker_;
+  int ratio_=0,pan_=0;
+};
+BEGIN_METADATA(PageCanvasView)
+END_METADATA
 namespace {
 gfx::Rect Rect(UiRect rectangle) { return {rectangle.x, rectangle.y, rectangle.width, rectangle.height}; }
 class DismissButton final : public views::Button {
@@ -86,7 +157,7 @@ END_METADATA
 class ChromeLayout final : public views::LayoutManager {
  public:
   ChromeLayout(views::View* toolbar, CapsuleAddressField* address, PermissionStatusButton* permission,
-      const std::array<raw_ptr<views::View>, 5>& buttons, views::WebView* web,
+      const std::array<raw_ptr<views::View>, 5>& buttons, views::View* web,
       views::ProgressBar* progress, views::Button* dismiss, views::ScrollView* tabs,
       views::View* header, views::View* dialog, views::View* capture, views::View* indicator, views::View* recovery, views::View* audio_notice, const Panel* panel,
       const CapsuleState* capsule, const bool* can_forward, const bool* dark);
@@ -134,6 +205,14 @@ class ChromeLayout final : public views::LayoutManager {
     auto bounds = *panel_ == Panel::kTabs ? geometry.Panel(true) :
         *panel_ == Panel::kMenu ? geometry.Panel(false) : geometry.Content();
     if (*panel_ == Panel::kMenu) bounds.x = host->width()-bounds.x-bounds.width;
+    if (*panel_ == Panel::kPageTools) {
+      bounds.width=std::min(336,host->width()-16);
+      bounds.height=std::max(0,std::min(224,host->height()-bounds.y-8));
+      bounds.x=host->width()-bounds.width-8;
+      const auto safe=ScreenSafety{host->width(),host->height(),rounded_}.Fit(
+          ScreenRect{bounds.x,bounds.y,bounds.width,bounds.height});
+      bounds={safe.x,safe.y,safe.width,safe.height};
+    }
     const bool tabs = *panel_ == Panel::kTabs;
     int header_height = tabs ? std::min(44,bounds.height) : PanelHeader(*panel_) ? 32 : 0;
     header_->SetBounds(bounds.x, tabs ? bounds.y+bounds.height-header_height : bounds.y,
@@ -153,7 +232,7 @@ class ChromeLayout final : public views::LayoutManager {
   raw_ptr<CapsuleAddressField> address_;
   raw_ptr<PermissionStatusButton> permission_;
   std::array<raw_ptr<views::View>, 5> buttons_;
-  raw_ptr<views::WebView> web_;
+  raw_ptr<views::View> web_;
   raw_ptr<views::ProgressBar> progress_;
   raw_ptr<views::Button> dismiss_;
   raw_ptr<views::ScrollView> tabs_;
@@ -170,7 +249,7 @@ class ChromeLayout final : public views::LayoutManager {
   const bool rounded_=base::CommandLine::ForCurrentProcess()->HasSwitch("pen-rounded-display");
 };
 ChromeLayout::ChromeLayout(views::View* toolbar, CapsuleAddressField* address, PermissionStatusButton* permission,
-    const std::array<raw_ptr<views::View>, 5>& buttons, views::WebView* web,
+    const std::array<raw_ptr<views::View>, 5>& buttons, views::View* web,
     views::ProgressBar* progress, views::Button* dismiss, views::ScrollView* tabs,
     views::View* header, views::View* dialog, views::View* capture, views::View* indicator, views::View* recovery, views::View* audio_notice, const Panel* panel,
     const CapsuleState* capsule, const bool* can_forward, const bool* dark)
@@ -296,7 +375,8 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
   tabs_button_->SetTooltipText(Text("tabs"));
   Icon(back_, vector_icons::kArrowBackIcon, foreground);
   Icon(forward_, vector_icons::kArrowForwardIcon, foreground);
-  web_view_ = root->AddChildView(std::make_unique<views::WebView>(context));
+  page_canvas_ = root->AddChildView(std::make_unique<PageCanvasView>(context));
+  web_view_ = page_canvas_->web();
   recovery_host_ = root->AddChildView(std::make_unique<views::View>());
   recovery_host_->SetLayoutManager(std::make_unique<views::FillLayout>());
   recovery_host_->SetPaintToLayer();
@@ -353,10 +433,10 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
   dialogs_=root->AddChildView(std::make_unique<WebDialogView>(this));
   capture_prompt_=root->AddChildView(std::make_unique<CapturePrompt>(this));
   root->SetLayoutManager(std::make_unique<ChromeLayout>(toolbar, address_, permission_button_,
-      std::array<raw_ptr<views::View>,5>{back_, forward_, tabs_button_, action_, more_}, web_view_, progress_, dismiss_, tabs_scroll_, panel_header_, dialogs_, capture_prompt_, capture_indicator_, recovery_host_, audio_notice_, &panel_, &capsule_, &capsule_forward_, &dark_));
+      std::array<raw_ptr<views::View>,5>{back_, forward_, tabs_button_, action_, more_}, page_canvas_, progress_, dismiss_, tabs_scroll_, panel_header_, dialogs_, capture_prompt_, capture_indicator_, recovery_host_, audio_notice_, &panel_, &capsule_, &capsule_forward_, &dark_));
   // Layered chrome is above the embedded native WebView, but the shared scrim
   // stays below it so it never paints an opaque strip behind the capsule.
-  root->ReorderChildView(web_view_,0);
+  root->ReorderChildView(page_canvas_,0);
   root->ReorderChildView(recovery_host_,1);
   root->ReorderChildView(dismiss_,2);
   delegate_ = std::make_unique<views::WidgetDelegate>();
@@ -485,6 +565,7 @@ void Window::CreateContents(std::unique_ptr<content::WebContents> replacement) {
   keyboard_.reset();
   memory_activity_.reset();
   Observe(nullptr);
+  ResetPageTools();
   web_view_->SetWebContents(nullptr);
   if (contents_) contents_->SetDelegate(nullptr);
   if (contents_) UnregisterExtensionsWebContents(contents_.get());
@@ -688,7 +769,7 @@ void Window::UpdatePermissionStatus() {
 }
 bool Window::CaptureWebPoint(gfx::Point point) const {
   return !closing_ && !exiting_ && !pending_restart_ && !panel_closing_ && panel_ == Panel::kNone &&
-      !recovery_needed_ && web_view_->GetVisible() && !dialogs_->GetVisible() && !capture_prompt_->GetVisible() && !audio_notice_->GetVisible() && web_view_->bounds().Contains(point) &&
+      !recovery_needed_ && web_view_->GetVisible() && !dialogs_->GetVisible() && !capture_prompt_->GetVisible() && !audio_notice_->GetVisible() && page_canvas_->ContainsWebPoint(point) &&
       !(capture_indicator_->GetVisible() && capture_indicator_->bounds().Contains(point)) &&
       !(toolbar_->GetVisible() && toolbar_->bounds().Contains(point)) &&
       !(back_->GetVisible() && back_->bounds().Contains(point)) &&
@@ -709,6 +790,7 @@ void Window::DidFinishNavigation(content::NavigationHandle* navigation) {
   if (!navigation->IsInPrimaryMainFrame()) return;
   ++navigation_epoch_;
   if (!same_document) {
+    ResetPageTools();
     CancelToolbarVisibility();
     capsule_.SetProgress(capsule_.expanded()?0:1);
     recovery_needed_ = false;
@@ -968,12 +1050,17 @@ void Window::PrimaryMainFrameRenderProcessGone(base::TerminationStatus status) {
 }
 void Window::UpdateToolbar() {
   if(closing_) return;
+  if (panel_==Panel::kPageTools && !CanToggleToolbar() && !exiting_ && !pending_restart_) {
+    ClosePanel();
+    return;
+  }
   UpdateCapsuleAddress();PublishGesturePolicy();
   bool blocked = panel_ != Panel::kNone || panel_closing_ || pending_restart_ || tab_departure_.busy() ||
       (dialogs_&&dialogs_->GetVisible()) || (capture_prompt_&&capture_prompt_->GetVisible()) ||
       (audio_notice_&&audio_notice_->GetVisible());
   if(keyboard_)keyboard_->SetWebInputBlocked(blocked||recovery_needed_||contents_->IsCrashed());
   const bool local_keyboard = keyboard_ && keyboard_->IsLocalOpen();
+  page_canvas_->SetRailEnabled(!blocked && !local_keyboard);
   web_view_->SetCanProcessEventsWithinSubtree(!blocked && !local_keyboard);
   if (auto* view = contents_->GetRenderWidgetHostView())
     view->GetNativeView()->SetEventTargetingPolicy(blocked||local_keyboard||recovery_needed_||contents_->IsCrashed() ?
@@ -997,6 +1084,28 @@ void Window::UpdateToolbar() {
       dark_ ? SkColorSetRGB(232,234,237) : SkColorSetRGB(32,33,36));
   LogUpdateUi();
   RefreshCapsule();
+}
+void Window::SetPageToolsHandleVisible(bool visible) {
+  if (page_canvas_) page_canvas_->SetMarkerVisible(visible);
+}
+void Window::SetPageCanvasRatio(int ratio) {
+  page_ratio_=ratio;
+  page_canvas_->SetRatio(ratio);
+  ApplyPageZoom();
+}
+void Window::ResetPageTools() {
+  if ((temporary_page_zoom_ || page_ratio_) && contents_ && contents_->GetPrimaryMainFrame())
+    content::HostZoomMap::GetForWebContents(contents_.get())->ClearTemporaryZoomLevel(
+        contents_->GetPrimaryMainFrame()->GetGlobalId());
+  temporary_page_zoom_=0;
+  page_ratio_=0;
+  page_canvas_->SetRatio(0);
+  if (panel_==Panel::kPageTools) ClosePanel();
+}
+void Window::OnWidgetActivationChanged(views::Widget*,bool active) {
+  if (closing_ || exiting_ || !contents_) return;
+  if (!active && panel_==Panel::kPageTools) ClosePanel();
+  PublishGesturePolicy();
 }
 void Window::ToggleTabs() {
   if (panel_ == Panel::kTabs) ClosePanel();

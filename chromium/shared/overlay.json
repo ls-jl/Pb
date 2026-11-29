@@ -16,6 +16,7 @@
   "chromium/shared/pen-capture-host.h": "pen_browser/pen-capture-host.h",
   "chromium/shared/pen-capture-route.h": "pen_browser/pen-capture-route.h",
   "chromium/shared/pen-renderer-state.h": "pen_browser/pen-renderer-state.h",
+  "chromium/shared/pen-page-tools-edge.h": "pen_browser/pen-page-tools-edge.h",
   "chromium/shared/pen-process-stamp.h": "pen_browser/pen-process-stamp.h",
   "chromium/shared/pen-webgl-sync-policy.h": "pen_browser/pen-webgl-sync-policy.h",
   "chromium/shared/pen-code-cache-policy.h": "pen_browser/pen-code-cache-policy.h",
