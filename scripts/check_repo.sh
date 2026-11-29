@@ -16,6 +16,7 @@ node scripts/test_keyboard_local_only.mjs
 node scripts/test_keyboard_trigger.mjs
 node scripts/test_display_resolver.mjs
 node scripts/test_browser_lifecycle.mjs
+python3 chromium/tests/test_browser_bridge_context.py
 node scripts/test_frame_hidden_return.mjs
 node scripts/test_browser_foreground.mjs
 node scripts/test_browser_foreground_ownership.mjs

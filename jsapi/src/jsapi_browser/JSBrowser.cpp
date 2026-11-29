@@ -1609,12 +1609,9 @@ static JSValue createBrowserPlayer(JQModuleEnv* env)
 {
     JQFunctionTemplateRef tpl = JQFunctionTemplate::New(env, "browserPlayer");
     tpl->InstanceTemplate()->setObjectCreator([]() {
-        static JSBrowserPlayer* player = []() {
-            JSBrowserPlayer* instance = new JSBrowserPlayer();
-            instance->REF();
-            return instance;
-        }();
-        return player;
+        // A module export belongs to its JS context. HaasUI can retain this
+        // DSO after app exit, but its disabled native objects must not be reused.
+        return new JSBrowserPlayer();
     });
 
     tpl->SetProtoMethod("prepareRuntime", &JSBrowserPlayer::prepareRuntime);
