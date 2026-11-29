@@ -19,12 +19,14 @@ from check_application_chromium_syntax import flags
 PROJECT = Path(__file__).resolve().parents[2]
 HEADERS = (
     'third_party/blink/public/platform/web_text_input_info.h',
+    'third_party/blink/public/platform/web_text_input_type.h',
     'third_party/blink/renderer/core/dom/document.h',
     'third_party/blink/renderer/core/frame/web_frame_widget_impl.h',
 )
 UNITS = (
     'exported/web_input_method_controller_impl.cc',
     'frame/web_frame_widget_impl.cc', 'dom/document.cc', 'dom/element.cc',
+    'editing/ime/input_method_controller.cc',
 )
 PREFIX = 'third_party/blink/renderer/core/'
 

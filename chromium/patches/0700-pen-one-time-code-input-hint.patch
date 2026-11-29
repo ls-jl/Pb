@@ -1,0 +1,44 @@
+diff --git a/third_party/blink/public/platform/web_text_input_type.h b/third_party/blink/public/platform/web_text_input_type.h
+--- a/third_party/blink/public/platform/web_text_input_type.h
++++ b/third_party/blink/public/platform/web_text_input_type.h
+@@ -100,5 +100,6 @@ enum WebTextInputFlags {
+   // best effort heuristic to determine what a "password" is based on the
+   // field's behavior.
+   kWebTextInputFlagHasBeenCustomPassword = 1 << 14,
++  kWebTextInputFlagPenOneTimeCode = 1 << 15,
+ };
+ // LINT.ThenChange(//ui/base/ime/text_input_flags.h:TextInputFlags)
+diff --git a/third_party/blink/renderer/core/editing/ime/input_method_controller.cc b/third_party/blink/renderer/core/editing/ime/input_method_controller.cc
+--- a/third_party/blink/renderer/core/editing/ime/input_method_controller.cc
++++ b/third_party/blink/renderer/core/editing/ime/input_method_controller.cc
+@@ -42,3 +42,4 @@
+ #include "third_party/blink/renderer/core/dom/events/scoped_event_queue.h"
+ #include "third_party/blink/renderer/core/dom/range.h"
++#include "third_party/blink/renderer/core/dom/space_split_string.h"
+ #include "third_party/blink/renderer/core/dom/text.h"
+@@ -1845,6 +1846,14 @@ int InputMethodController::TextInputFlags() const {
+     if (EqualIgnoringAsciiCase(autocomplete, keywords::kOn)) {
+       flags |= kWebTextInputFlagAutocompleteOn;
+     } else if (EqualIgnoringAsciiCase(autocomplete, keywords::kOff)) {
+       flags |= kWebTextInputFlagAutocompleteOff;
++    } else {
++      const SpaceSplitString tokens(autocomplete);
++      for (wtf_size_t i = 0; i < tokens.size(); ++i) {
++        if (EqualIgnoringAsciiCase(tokens[i], "one-time-code")) {
++          flags |= kWebTextInputFlagPenOneTimeCode;
++          break;
++        }
++      }
+     }
+   }
+diff --git a/ui/base/ime/text_input_flags.h b/ui/base/ime/text_input_flags.h
+--- a/ui/base/ime/text_input_flags.h
++++ b/ui/base/ime/text_input_flags.h
+@@ -37,5 +37,6 @@ enum TextInputFlags {
+   // best effort heuristic to determine what a "password" is based on the
+   // field's behavior.
+-  TEXT_INPUT_FLAG_HAS_BEEN_CUSTOM_PASSWORD = 1 << 14
++  TEXT_INPUT_FLAG_HAS_BEEN_CUSTOM_PASSWORD = 1 << 14,
++  TEXT_INPUT_FLAG_PEN_ONE_TIME_CODE = 1 << 15,
+ };
+ // LINT.ThenChange(//third_party/blink/public/platform/web_text_input_type.h:WebTextInputFlags)

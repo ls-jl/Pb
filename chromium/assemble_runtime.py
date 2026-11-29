@@ -41,6 +41,7 @@ parser.add_argument('--gbm-allocation-trace',action='store_true',help='Explicit 
 parser.add_argument('--repaint-window-trial',type=int,choices=(7,11,13),help='Explicit bounded cooperative GPU repaint-window A/B; ordinary runtime stays upstream')
 parser.add_argument('--capture-policy', choices=('deny', 'system-ask'), help='Pen Browser defaults to discovered sources with native per-document consent; deny retains old diagnostics')
 parser.add_argument('--engine-notices', type=Path, help='Explicit source/build-bound GN notice bundle for Pen Browser')
+parser.add_argument('--emoji-font-deb', type=Path, help='Pinned Debian Noto Color Emoji package (defaults to CHROMIUM_WORK_ROOT/downloads)')
 parser.add_argument('--stock-gpu-link', type=Path, help='Explicit measured stock Mali link receipt directory; development admission only')
 parser.add_argument('--stock-gpu-helper', type=Path, help='Paired stock GPU helper receipt directory; requires --stock-gpu-link')
 parser.add_argument('--stock-gpu-source', type=Path, help='Matching reset-cohort source-kit directory beside its verified archive')
@@ -172,6 +173,11 @@ if args.gpu_stage is not None:
         gpu_stage_inputs = collect_mali_inputs(gpu_stage)
 project = Path(__file__).resolve().parents[1]
 sdk_config = SDKConfig()
+emoji_payload = None
+if args.engine == 'pen_browser':
+    import emoji_font
+    emoji_payload = emoji_font.read_package(isolated_path(args.emoji_font_deb or
+        sdk_config.downloads / emoji_font.PACKAGE))
 root = sdk_config.root
 build_lock = (root / 'build.lock').open('a')
 try:
@@ -392,6 +398,7 @@ if engine == 'pen_browser':
         'chromium/shared/pen-gpu-upload-reclaim-policy.h',
         'chromium/embedder/pen_exit.cc','chromium/embedder/pen_control.h','chromium/embedder/pen_control.cc']
 if encoder_inputs:helper_sources += ['chromium/encoder_inputs.py']
+if emoji_payload:helper_sources += ['chromium/emoji_font.py']
 helper_inputs = {name: digest(project / name) for name in helper_sources}
 launcher_inputs['media'] = digest(media / 'media-build.json')
 if local_keyboard:helper_inputs.update(local_keyboard['inputs'])
@@ -413,6 +420,8 @@ assert not temporary.exists(), f'Inspect incomplete stage first: {temporary}'
 temporary.mkdir(mode=0o700)
 for name in ('lib', 'fonts', 'etc', 'share', 'licenses'):
     shutil.copytree(baseline / name, temporary / name)
+if emoji_payload:
+    emoji_font.install(temporary, emoji_payload)
 if local_keyboard:
     from pinyin_inputs import install as install_pinyin
     install_pinyin(temporary, local_keyboard, project=project)

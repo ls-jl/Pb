@@ -69,3 +69,4 @@ upstream/0018-media-gpu-sandbox-Fix-compile-error.patch
 0670-pen-a2dp-output-control.patch
 0680-pen-native-address-scroll-feedback.patch
 0690-opt-in-unused-gpu-upload-reclamation.patch
+0700-pen-one-time-code-input-hint.patch

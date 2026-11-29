@@ -1147,3 +1147,14 @@ public in the [source companion](https://github.com/ls-jl/WPE4YDPv2/tree/source/
 Its official-base cold rebuild reproduces the candidate kernel/module bytes;
 it does not authorize stock-kernel loading or public binary release. See
 [the scoped evidence](../tools/CHROMIUM_G17_PUBLIC_SOURCE_STATUS.md).
+
+## Emoji Font Input
+
+Pen Browser CPU and GPU runtime assembly both require the pinned Debian
+`fonts-noto-color-emoji_2.042-1_all.deb`. Place the unmodified package from a
+trusted signed APT repository in `CHROMIUM_DOWNLOADS_ROOT` (default:
+`/srv/chromium-build/downloads`), or pass its absolute path via
+`--emoji-font-deb`. Assembly verifies the package, font, and upstream
+copyright notice hashes; it never uses an arbitrary host font. The runtime
+includes the original SIL OFL notice. Verify the entire picker repertoire with
+host HarfBuzz using `python3 chromium/tests/check_emoji_font.py <package>`.
