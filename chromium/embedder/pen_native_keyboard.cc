@@ -344,6 +344,22 @@ bool NativeKeyboard::ReadText(std::u16string* text) const {
   return CurrentTarget() && target_->GetTextRange(&range) && range.IsValid() &&
       range.GetMin() == 0 && range.length() <= 32768 && target_->GetTextFromRange(range, text);
 }
+bool NativeKeyboard::CanInsertLocalWhole(size_t units) const {
+  if (units>32768 || !CurrentTarget()) return false;
+  if (address_target_ || editor_target_) return true;
+  const auto constraint=content::GetPenTextInputConstraint(web_contents());
+  if (!constraint || constraint->frame!=frame_ || constraint->node_id!=web_node_id_) return false;
+  if (constraint->max_length<0) return true;
+  gfx::Range text,replaced;
+  if (!target_->GetTextRange(&text) || !text.IsValid() ||
+      !(target_->HasCompositionText() ? target_->GetCompositionTextRange(&replaced) :
+                                       target_->GetEditableSelectionRange(&replaced)) ||
+      !replaced.IsValid() || replaced.GetMin()<text.GetMin() ||
+      replaced.GetMax()>text.GetMax()) return false;
+  const size_t retained=text.length()-replaced.length();
+  const size_t maximum=constraint->max_length;
+  return retained<=maximum && units<=maximum-retained;
+}
 void NativeKeyboard::OnOpened(std::string id, bool successful) {
   if (id != system_id_ || system_id_.empty()) return;
   opening_ = false;

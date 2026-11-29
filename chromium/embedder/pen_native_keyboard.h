@@ -74,6 +74,7 @@ class NativeKeyboard final : public ui::InputMethodObserver,
   void TryOpen();
   bool CurrentTarget() const;
   bool ReadText(std::u16string*) const;
+  bool CanInsertLocalWhole(size_t units) const;
   void OpenSystem();
   void EndSystem(const char* status, const char* detail, bool resume_local);
   void SuspendLocal();

@@ -19,6 +19,8 @@ namespace gfx { class RenderText; }
 namespace pen {
 struct LocalKeyboardState;
 class LocalKeyboardMagnifier;
+class LocalKeyboardEditMenu;
+class LocalKeyboardHandle;
 
 // An unfocused mirror of the actual TextInputClient, never a second editor.
 class LocalKeyboardPreview final : public views::View {
@@ -31,6 +33,8 @@ class LocalKeyboardPreview final : public views::View {
   void CancelInteraction();
   void SetInteractionBlocked(bool blocked);
   std::unique_ptr<views::View> CreateMagnifier();
+  std::unique_ptr<views::View> CreateEditMenu();
+  std::unique_ptr<views::View> CreateHandle(bool end);
 
  protected:
   void OnPaint(gfx::Canvas*) override;
@@ -43,7 +47,9 @@ class LocalKeyboardPreview final : public views::View {
   void OnGestureEvent(ui::GestureEvent*) override;
 
  private:
-  enum class Drag { kNone, kPending, kCaret, kStart, kEnd, kMenu, kCancelled, kScroll };
+  friend class LocalKeyboardEditMenu;
+  friend class LocalKeyboardHandle;
+  enum class Drag { kNone, kPending, kCaret, kStart, kEnd, kMenu, kCancelled, kScroll, kHoldSelection };
   void Begin(gfx::Point point);
   void Move(gfx::Point point);
   void End(gfx::Point point, int taps);
@@ -65,6 +71,8 @@ class LocalKeyboardPreview final : public views::View {
   void DrawHandle(gfx::Canvas*, size_t index);
   void DrawMagnifier(gfx::Canvas*);
   void DrawMenu(gfx::Canvas*);
+  void SyncMenu();
+  void SyncHandles();
   gfx::Rect MenuBounds() const;
   gfx::Rect MenuItem(int index) const;
   int MenuHit(gfx::Point point) const;
@@ -79,6 +87,8 @@ class LocalKeyboardPreview final : public views::View {
   std::optional<gfx::Range> pending_selection_;
   gfx::Range native_selection_ = gfx::Range::InvalidRange();
   base::WeakPtr<LocalKeyboardMagnifier> magnifier_view_;
+  base::WeakPtr<LocalKeyboardEditMenu> edit_menu_;
+  std::array<base::WeakPtr<LocalKeyboardHandle>,2> handle_views_;
   size_t anchor_ = 0;
   int pressed_menu_ = -1;
   bool dark_ = false, english_ = false, password_ = false;
@@ -86,6 +96,7 @@ class LocalKeyboardPreview final : public views::View {
   bool styled_ = false;
   bool busy_ = false, blocked_ = false, caret_visible_ = true, selecting_ = false;
   bool handles_ = false, menu_ = false, magnifier_ = false;
+  bool caret_dragged_ = false;
   bool can_paste_ = false, can_undo_ = false;
   bool tap_ready_ = false, trace_ = false;
   base::OneShotTimer hold_timer_;

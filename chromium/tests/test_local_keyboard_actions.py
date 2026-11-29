@@ -56,6 +56,7 @@ def main():
             "-I" + str(project / "chromium/input-method"),
             str(project / "chromium/tests/local_keyboard_actions_test.cc"),
             str(project / "chromium/embedder/pen_local_keyboard_modes.cc"),
+            str(project / "chromium/embedder/pen_keyboard_clipboard.cc"),
             "-o", str(binary),
         ], check=True, timeout=90)
         environment = dict(os.environ, ASAN_OPTIONS="detect_leaks=1:halt_on_error=1",

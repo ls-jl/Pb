@@ -47,7 +47,9 @@ inline bool LocalKeyboardSameTopology(const LocalKeyboardRows& a,
 inline bool LocalKeyboardActionAllowed(std::string_view action, bool busy,
                                        bool password) {
   if (password && (action == "copy" || action == "cut" || action == "language" ||
-      action == "layout" || action == "punctuation" || action.substr(0, 7) == "layout:")) return false;
+      action == "layout" || action == "punctuation" || action == "clipboard" ||
+      action == "paste" || action.substr(0,10) == "clipboard:" ||
+      action.substr(0, 7) == "layout:")) return false;
   const bool choice = action.substr(0, 10) == "candidate:" ||
                       action.substr(0, 6) == "exact:";
   // Queries are coalesced by the controller; a pending query must not stop
@@ -126,14 +128,17 @@ inline std::u16string LocalKeyboardStatus(std::u16string status, bool busy,
   return {};
 }
 
-enum class LocalKeyboardPopup { kNone, kLayout, kPunctuation };
+enum class LocalKeyboardPopup { kNone, kLayout, kPunctuation, kEmoji };
 
 inline std::vector<LocalKeyboardKey> LocalKeyboardPopupKeys(
-    LocalKeyboardPopup popup, bool english_ui = false) {
-  if (popup == LocalKeyboardPopup::kLayout)
-    return {{"layout:0", english_ui ? u"26-key Pinyin" : u"26\u952e\u62fc\u97f3"},
+    LocalKeyboardPopup popup, bool english_ui = false, bool emoji = false) {
+  if (popup == LocalKeyboardPopup::kLayout) {
+    std::vector<LocalKeyboardKey> keys={{"layout:0", english_ui ? u"26-key Pinyin" : u"26\u952e\u62fc\u97f3"},
             {"layout:1", u"English"},
             {"layout:2", english_ui ? u"9-key Pinyin" : u"\u4e5d\u5bab\u683c\u62fc\u97f3"}};
+    if (emoji) keys.push_back({"emoji-open",english_ui?u"Emoji":u"\u8868\u60c5"});
+    return keys;
+  }
   if (popup != LocalKeyboardPopup::kPunctuation) return {};
   // Same order as PenChat's twelve-mark popup. Native commits raw + mark.
   return {{"text:\uff0c", u"\uff0c"}, {"text:\u3002", u"\u3002"},
@@ -213,11 +218,12 @@ struct LocalKeyboardPopupGeometry {
 
 inline LocalKeyboardPopupGeometry LocalKeyboardPopupBounds(
     LocalKeyboardRect available, LocalKeyboardRect anchor,
-    LocalKeyboardPopup popup) {
+    LocalKeyboardPopup popup, bool emoji = false) {
   if (popup == LocalKeyboardPopup::kNone) return {};
   const bool layouts = popup == LocalKeyboardPopup::kLayout;
   const int w = std::min(available.width, layouts ? 224 : 304);
-  const int wanted_height = layouts ? 152 : 156;
+  const int rows = layouts && emoji?4:3;
+  const int wanted_height = layouts ? (emoji?200:152) : 156;
   const int above = std::clamp(anchor.y - available.y - 4, 0, available.height);
   const int below_start = std::clamp(anchor.y + anchor.height + 4,
       available.y, available.y + available.height);
@@ -231,9 +237,9 @@ inline LocalKeyboardPopupGeometry LocalKeyboardPopupBounds(
                         available.x, available.x + available.width - w),
              open_above ? available.y + above - h : below_start, w, h};
   const auto inner = LocalKeyboardInset(g.panel, 4);
-  for (int i = 0; i < (layouts ? 3 : 12); ++i)
+  for (int i = 0; i < (layouts ? rows : 12); ++i)
     g.items.push_back(LocalKeyboardCell(
-        LocalKeyboardCell(inner, layouts ? i : i / 4, 3, false),
+        LocalKeyboardCell(inner, layouts ? i : i / 4, rows, false),
         layouts ? 0 : i % 4, layouts ? 1 : 4, true));
   return g;
 }
@@ -256,10 +262,11 @@ inline int LocalKeyboardSafeMargin(int width, int height) {
 }
 
 inline LocalKeyboardPopupGeometry LocalKeyboardPopupBounds(
-    const LocalKeyboardGeometry& g, LocalKeyboardPopup popup) {
+    const LocalKeyboardGeometry& g, LocalKeyboardPopup popup, bool emoji = false) {
+  const int rows=popup==LocalKeyboardPopup::kLayout && emoji?4:3;
   auto result = LocalKeyboardPopupBounds(LocalKeyboardInset(g.overlay,
       LocalKeyboardSafeMargin(g.overlay.width, g.overlay.height)),
-      popup == LocalKeyboardPopup::kLayout ? g.language : g.punctuation, popup);
+      popup == LocalKeyboardPopup::kLayout ? g.language : g.punctuation, popup,emoji);
   if(g.penchat && !g.landscape && popup==LocalKeyboardPopup::kLayout) {
     const auto area=LocalKeyboardInset(g.overlay,LocalKeyboardSafeMargin(g.overlay.width,g.overlay.height));
     const int w=std::min(320,area.width);
@@ -267,16 +274,16 @@ inline LocalKeyboardPopupGeometry LocalKeyboardPopupBounds(
     result.panel={std::clamp(g.language.x+(g.language.width-w)/2,area.x,area.x+area.width-w),g.language.y-12-h,w,h};
     result.items.clear();
     const auto inner=LocalKeyboardInset(result.panel,8);
-    for(int i=0;i<3;++i)result.items.push_back(LocalKeyboardCell(inner,i,3,false));
+    for(int i=0;i<rows;++i)result.items.push_back(LocalKeyboardCell(inner,i,rows,false));
   }
   const auto safe=g.safety.Fit(result.panel);
   if (safe.x!=result.panel.x || safe.y!=result.panel.y || safe.width!=result.panel.width || safe.height!=result.panel.height) {
     result.panel=safe;
     const auto inner=LocalKeyboardInset(safe,g.penchat && !g.landscape && popup==LocalKeyboardPopup::kLayout?8:4);
     result.items.clear();
-    for(int i=0;i<(popup==LocalKeyboardPopup::kLayout?3:12);++i)
+    for(int i=0;i<(popup==LocalKeyboardPopup::kLayout?rows:12);++i)
       result.items.push_back(LocalKeyboardCell(LocalKeyboardCell(inner,
-          popup==LocalKeyboardPopup::kLayout?i:i/4,3,false),
+          popup==LocalKeyboardPopup::kLayout?i:i/4,rows,false),
           popup==LocalKeyboardPopup::kLayout?0:i%4,popup==LocalKeyboardPopup::kLayout?1:4,true));
   }
   return result;
@@ -325,7 +332,7 @@ inline LocalKeyboardGeometry LocalKeyboardPenChatBounds(int width,int height,
   int detail_x=split+8,detail_width=width-detail_x-8,actions_y=height-52;
   if(g.landscape) {
     row_height=(bottom_y-key_top-18)/3;
-    g.preview={detail_x,90,detail_width,actions_y-96};
+    g.preview={detail_x,54,detail_width,actions_y-60};
     g.candidates={detail_x,6,detail_width,44};
     g.preedit={detail_x,54,detail_width,32};
     const int done_x=detail_x+detail_width-44-4-104;
@@ -417,7 +424,10 @@ inline LocalKeyboardGeometry LocalKeyboardPenChatBounds(int width,int height,
   g.candidate_expand={detail_x+detail_width-expand,g.candidates.y,expand,44};
   g.candidates.width-=expand?expand+4:0;
   if(can_expand && expanded) {
-    if(g.landscape) {g.candidates=g.preview;g.preview.height=0;}
+    if(g.landscape) {
+      g.candidates.height=g.preview.y+g.preview.height-g.candidates.y;
+      g.preview.height=0;
+    }
     else g.candidates={margin,key_top,width-2*margin,bottom_y+bottom_height-key_top};
   }
   g.preview=g.safety.Fit(g.preview);
@@ -467,7 +477,7 @@ inline LocalKeyboardGeometry LocalKeyboardBounds(int width, int height,
   const int footer = std::min(48, detail.height);
   const int compact = std::min(kLocalKeyboardCandidateHeight, detail.height - footer);
   const int messages = std::min(24, detail.height - footer - compact);
-  const int body = detail.height - footer - messages;
+  const int body = detail.height - footer - (g.landscape ? 0 : messages);
   can_expand = can_expand && (layout == 0 || layout == 2) && page == 0 && !password;
   const int choices = can_expand && candidates_expanded
       ? std::max(compact, body - 48) : compact;
@@ -482,10 +492,9 @@ inline LocalKeyboardGeometry LocalKeyboardBounds(int width, int height,
   g.candidate_expand = {detail.x + detail.width - toggle_width, detail.y,
                         toggle_width, compact};
   g.candidates.width -= toggle_width;
-  const auto message_band = band(messages);
-  // Mutually exclusive labels share one readable line; raw preedit wins.
-  g.preedit = message_band;
-  g.status = message_band;
+  g.preedit = {detail.x, y, detail.width, messages};
+  g.status = g.preedit;
+  if (!g.landscape) y += messages;
   g.preview = band(body - choices);
   const auto finish = band(footer);
   // Preserve the old footer partitions, merging layout and numbers into Official.

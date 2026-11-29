@@ -1,7 +1,9 @@
 // Production methods with explicit Views/callback/paint boundary mocks.
 #include "pen_local_keyboard_layout.h"
+#include "pen_keyboard_emoji.h"
 #include <cassert>
 #include <cstdlib>
+#include <deque>
 #include <functional>
 #include <iostream>
 #include <memory>
@@ -57,7 +59,7 @@ int GetStringWidth(const std::u16string& text, FontList font) {
   return width;
 }
 struct Range { size_t start = 0, end = 0; bool operator==(const Range&) const = default; };
-struct Size {};
+struct Size { int width() const { return 24; } };
 struct Insets { static Insets VH(int, int) { return {}; } };
 struct Rect {
   int x = 0, y = 0, w = 0, h = 0;
@@ -81,7 +83,9 @@ class View {
   void RemoveAllChildViews() { ++removals; children_.clear(); }
   void SetFocusBehavior(FocusBehavior) {}
   void SetBackground(int) { ++backgrounds; }
+  void SetBackground(std::nullptr_t) { ++backgrounds; }
   void SetBoundsRect(gfx::Rect bounds) { ++bounds_calls; bounds_ = bounds; }
+  void SetBounds(int x,int y,int w,int h) { SetBoundsRect({x,y,w,h}); }
   gfx::Rect bounds() const { return bounds_; }
   gfx::Rect GetLocalBounds() const { return {0, 0, bounds_.w, bounds_.h}; }
   gfx::Rect GetContentsBounds() const { return {0, 0, std::max(0,bounds_.w-4), bounds_.h}; }
@@ -135,6 +139,7 @@ class MdTextButton : public View {
 };
 class Label : public View {
  public:
+  gfx::Size GetPreferredSize(gfx::Size) const { return {}; }
   void SetText(std::u16string) {}
   void SetEnabledColor(int) { ++color_changes; }
   int color_changes = 0;
@@ -151,6 +156,7 @@ class ScrollView : public View {
   int background_changes = 0, resets = 0;
 };
 int CreateSolidBackground(int color) { return color; }
+int CreateRoundedRectBackground(int color,int) { return color; }
 }
 namespace pen {
 #define METADATA_HEADER(...)
@@ -182,6 +188,7 @@ class LocalKeyboardButton : public views::MdTextButton {
         long_press(std::move(long_press)), repeat(std::move(repeat)), key_(key) { ++created; }
   ~LocalKeyboardButton() override { ++destroyed; }
   void FitText();
+  void UseEmojiFont() {}
   void CancelPendingPress() { ++cancelled; }
   base::RepeatingClosure long_press, repeat;
   bool key_;
@@ -227,7 +234,7 @@ LocalKeyboardView::LocalKeyboardView(base::RepeatingCallback<void(std::string)> 
   finish_buttons_.push_back(AddAction(this, "cancel", u"Cancel"));
   finish_buttons_.push_back(AddAction(this, "done", u"Done"));
   official_ = AddAction(this, "official", u"System keyboard");
-  clipboard_ = AddAction(this, "paste", u"Paste");
+  clipboard_ = AddAction(this, "clipboard", u"Clipboard");
   candidate_expand_ = AddAction(this, "candidates-expand", u"All");
   popup_ = AddChildView(std::make_unique<LocalKeyboardPopupBackdrop>(base::RepeatingClosure()));
   popup_->SetVisible(false);
@@ -535,6 +542,43 @@ void PenChatPortraitSharedStripAndExpansion() {
   assert(view.preview_->bounds()==pen::Rect(geometry.preview,1));
   std::cout<<"PASS PenChat portrait strip, no-candidate composition, expanded keys and mask transitions\n";
 }
+void FloatingPreeditAndEmojiPages() {
+  std::string dispatched;
+  LocalKeyboardView view([&](std::string action){dispatched=std::move(action);},{});
+  for (auto [w,h]:std::array<std::pair<int,int>,3>{{{960,266},{640,260},{568,1210}}}) {
+    view.SetBoundsRect({0,0,w,h});
+    auto state=view.state_;
+    state.rounded_display=w==568;
+    state.can_emoji=true;
+    state.preedit.clear();
+    view.Update(state);view.Layout(0);
+    const auto preview=view.preview_->bounds();
+    state.preedit=u"ni";
+    state.candidates={u"\u4f60"};
+    view.Update(state);view.Layout(0);
+    assert(view.preview_->bounds()==preview);
+    assert(view.preedit_->GetVisible());
+    if (w>h) assert(view.preedit_->bounds().y>=preview.y &&
+                    view.preedit_->bounds().y<preview.y+preview.h);
+    view.Dispatch("layout");view.Layout(0);
+    assert(view.popup_actions_.size()==4 && view.popup_actions_.back()=="emoji-open");
+    view.Dispatch("emoji-open");view.Layout(0);
+    assert(view.popup_actions_.size()==18 && view.popup_actions_[5]=="emoji:0");
+    view.Dispatch("emoji-category:3");view.Layout(0);
+    assert(view.popup_actions_.size()==18 && view.popup_actions_[5]=="emoji:36");
+    view.Dispatch("emoji:42");
+    assert(dispatched=="emoji:42" && view.popup_->GetVisible());
+    view.SetTouchBlocked(true);
+    assert(!view.popup_->GetVisible());
+    view.SetTouchBlocked(false);
+    state.can_emoji=false;
+    view.Update(state);
+    view.Dispatch("layout");view.Layout(0);
+    assert(view.popup_actions_.size()==3);
+    view.Dispatch("popup-close");
+  }
+  std::cout<<"PASS floating preedit and lazily built protected emoji pages\n";
+}
 int main() {
   ReuseShiftAndCallbacks();
   CandidatesDoNotRebuildOrRestyle();
@@ -544,5 +588,6 @@ int main() {
   AllLayoutsKeepCurrentSlotActions();
   BusyRefreshesEnabledWithoutRestyling();
   PenChatPortraitSharedStripAndExpansion();
+  FloatingPreeditAndEmojiPages();
   assert(pen::LocalKeyboardButton::created == pen::LocalKeyboardButton::destroyed);
 }

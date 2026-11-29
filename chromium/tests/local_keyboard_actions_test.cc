@@ -5,6 +5,8 @@
 #include "pen_local_keyboard_modes.h"
 #include "pen_pinyin_engine.h"
 #include "pen_keyboard_edit.h"
+#include "pen_keyboard_clipboard.h"
+#include "pen_keyboard_emoji.h"
 
 #include <algorithm>
 #include <array>
@@ -37,6 +39,31 @@ struct CaptureLog {
 #define LOG(level) CaptureLog()
 
 namespace base {
+struct CommandLine {
+  static const CommandLine* ForCurrentProcess() { static const CommandLine command; return &command; }
+  bool HasSwitch(const char*) const { return false; }
+};
+namespace i18n {
+inline std::vector<size_t> grapheme_boundaries;
+class BreakIterator {
+ public:
+  enum { BREAK_CHARACTER };
+  BreakIterator(const std::u16string& text,int) : text_(text) {}
+  bool Init() { return true; }
+  bool Advance() {
+    previous_=position_;
+    if (position_>=text_.size()) return false;
+    const auto next=std::upper_bound(grapheme_boundaries.begin(),grapheme_boundaries.end(),position_);
+    position_=next==grapheme_boundaries.end()?position_+1:*next;
+    return true;
+  }
+  size_t prev() const { return previous_; }
+  size_t pos() const { return position_; }
+ private:
+  const std::u16string& text_;
+  size_t previous_=0,position_=0;
+};
+}
 // The fixture owns objects for its entire scope; this is not a Chromium
 // WeakPtr invalidation/lifetime test. Reentrant session changes use real ids.
 template <class T> struct WeakPtrFactory {
@@ -139,7 +166,8 @@ struct Range {
 }  // namespace gfx
 
 namespace ui {
-enum { TEXT_INPUT_TYPE_TEXT, TEXT_INPUT_TYPE_PASSWORD };
+enum { TEXT_INPUT_TYPE_TEXT, TEXT_INPUT_TYPE_PASSWORD, TEXT_INPUT_TYPE_NUMBER, TEXT_INPUT_TYPE_TELEPHONE };
+enum { TEXT_INPUT_MODE_DEFAULT, TEXT_INPUT_MODE_NUMERIC, TEXT_INPUT_MODE_DECIMAL, TEXT_INPUT_MODE_TEL };
 enum { TEXT_INPUT_FLAG_HAS_BEEN_PASSWORD = 1 << 12,
        TEXT_INPUT_FLAG_HAS_BEEN_CUSTOM_PASSWORD = 1 << 14 };
 enum KeyboardCode { VKEY_BACK, VKEY_RETURN, VKEY_LEFT, VKEY_RIGHT, VKEY_Z, VKEY_A };
@@ -164,6 +192,8 @@ struct CompositionText {
 struct TextInputClient {
   enum class InsertTextCursorBehavior { kMoveCursorAfterText };
   int type = TEXT_INPUT_TYPE_TEXT, flags = 0;
+  int mode = TEXT_INPUT_MODE_DEFAULT;
+  int deleted_before = -1;
   bool can_compose = true, learning = true;
   bool undo_enabled = true;
   bool surrounding_includes_composition = false;
@@ -176,6 +206,7 @@ struct TextInputClient {
   std::vector<gfx::Range> selections;
   std::function<void()> on_insert, on_clear, on_select, on_get_range;
   int GetTextInputType() const { return type; }
+  int GetTextInputMode() const { return mode; }
   int GetTextInputFlags() const { return flags; }
   bool ShouldDoLearning() const { return learning; }
   bool IsTextEditCommandEnabled(TextEditCommand command) const {
@@ -216,7 +247,7 @@ struct TextInputClient {
     if (on_select) on_select();
     return true;
   }
-  void ExtendSelectionAndDelete(int, int) { events.push_back("delete_selection"); }
+  void ExtendSelectionAndDelete(int before, int) { deleted_before=before;events.push_back("delete_selection"); }
 };
 struct InputMethod {
   struct Details { bool dispatcher_destroyed = false, target_destroyed = false; };
@@ -295,8 +326,8 @@ struct QueryTransport {
   }
 };
 struct BrowserContext {
-  std::u16string clipboard;
-  std::u16string& keyboard_clipboard() { return clipboard; }
+  pen::KeyboardClipboard clipboard;
+  pen::KeyboardClipboard& keyboard_clipboard() { return clipboard; }
   int preferences() const{return 0;}
 };
 inline std::string Preference(int,std::string_view){return "en-US";}
@@ -308,6 +339,7 @@ struct WebContents {
 struct LocalKeyboardState {
   bool dark=false,english_ui=false,shift=false,shift_locked=false,parked_composition=false;
   bool password=false,busy=false,can_paste=false,can_undo=false;
+  bool rounded_display=false,can_emoji=false;
   uint64_t revision=0;
   int layout=0,page=0;
   std::u16string text,preedit,fixed,status;
@@ -316,6 +348,7 @@ struct LocalKeyboardState {
   std::vector<bool> corrected;
 };
 struct LocalKeyboardView {
+  void ShowClipboard(const std::deque<std::u16string>&) {}
   int* refreshes;
   LocalKeyboardState state;
   void Update(const LocalKeyboardState& value){++*refreshes;state=value;}
@@ -346,6 +379,7 @@ class NativeKeyboard {
     if (target_->surrounding_includes_composition) *value += target_->composition;
     return true;
   }
+  bool CanInsertLocalWhole(size_t units) const { return units<=32768; }
   void RefreshLocal();
   void ScheduleLocalRefresh();
   void PollLocal();
@@ -447,7 +481,7 @@ auto ActionSnapshot(const NativeKeyboard& k) {
       k.refreshes, k.suspends, k.finishes, keys,
       k.local_query_timer_.IsRunning(), k.local_query_timer_.delay_ms,
       k.local_query_timer_.starts, k.local_query_timer_.stops, queries,
-      CandidateSnapshot(k.pinyin_.learned), k.pinyin_.confirmed, k.web_.context.clipboard);
+      CandidateSnapshot(k.pinyin_.learned), k.pinyin_.confirmed, k.web_.context.clipboard.entries());
 }
 
 void ParkRestoreAndSeparateSlots() {
@@ -522,12 +556,48 @@ void OfficialDispatchDoesNotConsumeComposition() {
   }
 }
 
+void ClipboardHistoryAndEmojiSequences() {
+  NativeKeyboard k;
+  auto& clipboard=k.web_.context.clipboard;
+  for (int i=0;i<22;++i) assert(clipboard.Copy(std::u16string(1,u'a'+i)));
+  assert(clipboard.entries().size()==20 && clipboard.entries().back()==u"c");
+  assert(clipboard.Copy(u"c") && clipboard.entries().front()==u"c");
+  assert(clipboard.entries().size()==20);
+  NativeKeyboard isolated;
+  assert(isolated.web_.context.clipboard.empty());
+  const auto before=k.target_->committed;
+  k.LocalAction("clipboard");
+  assert(k.target_->committed==before);
+  k.LocalAction("clipboard:1");
+  assert(k.target_->committed==before+u"v");
+  assert(!clipboard.Copy(std::u16string(262145,u'x')));
+  assert(clipboard.Copy(std::u16string(262144,u'x')));
+  assert(clipboard.entries().size()==1);
+  for (size_t i:{size_t{0},size_t{13},size_t{20},size_t{24},size_t{42}}) {
+    NativeKeyboard emoji;
+    emoji.LocalAction("emoji:"+std::to_string(i));
+    auto value=std::u16string(pen::KeyboardEmoji(i));
+    assert(!value.empty() && emoji.target_->inserts==std::vector<std::u16string>{value});
+    base::i18n::grapheme_boundaries={1,2,3,4,4+value.size()};
+    emoji.LocalAction("emoji-delete");
+    assert(emoji.target_->deleted_before==static_cast<int>(value.size()));
+    emoji.target_->mode=ui::TEXT_INPUT_MODE_NUMERIC;
+    emoji.LocalAction("emoji:0");
+    assert(emoji.target_->inserts.size()==1);
+    emoji.target_->mode=ui::TEXT_INPUT_MODE_DEFAULT;
+    emoji.target_->flags=pen::kPenOneTimeCodeFlag;
+    emoji.LocalAction("emoji:0");
+    assert(emoji.target_->inserts.size()==1);
+  }
+  base::i18n::grapheme_boundaries.clear();
+}
+
 void ClipboardAndUndoDoNotConsumeComposition() {
   for (const std::string action : {"paste", "undo"}) {
     for (int layout : {0, 2}) for (int phase : {0, 1, 2}) {
       NativeKeyboard k;
       k.local_layout_ = layout;
-      k.web_.context.clipboard = u"clipboard";
+      k.web_.context.clipboard.Copy(u"clipboard");
       Type(k, layout == 2 ? "64426" : "nihao");
       if (phase == 1) k.local_query_timer_.Fire();
       if (phase == 2) Resolve(k, Candidate("unused", 5));
@@ -537,14 +607,14 @@ void ClipboardAndUndoDoNotConsumeComposition() {
     }
     NativeKeyboard password;
     password.target_->type = ui::TEXT_INPUT_TYPE_PASSWORD;
-    password.web_.context.clipboard = u"clipboard";
+    password.web_.context.clipboard.Copy(u"clipboard");
     assert(password.RefreshLocalPrivacy());
     const auto before = ActionSnapshot(password);
     password.LocalAction(action);
     assert(ActionSnapshot(password) == before);
   }
   NativeKeyboard paste;
-  paste.web_.context.clipboard = u"clipboard";
+  paste.web_.context.clipboard.Copy(u"clipboard");
   paste.LocalAction("paste");
   assert(paste.target_->inserts == std::vector<std::u16string>{u"clipboard"});
   assert(paste.target_->committed == u"seedclipboard" && paste.finishes.empty());
@@ -1022,7 +1092,7 @@ void UnknownActionsHaveNoSideEffects() {
       k.LocalAction("shift");
       k.local_status_ = u"keep-status";
       k.local_text_ = u"keep-visible-text";
-      k.web_.context.clipboard = u"clipboard";
+      k.web_.context.clipboard.Copy(u"clipboard");
       k.local_learned_.push_back({"learned", "ni", 2, false});
       int remembers = 0;
       k.local_remember_chinese_.function = [&](int) { ++remembers; };
@@ -1358,6 +1428,7 @@ int main(int argc, char** argv) {
       {"park-restore-slots", ParkRestoreAndSeparateSlots},
       {"official-dispatch-preserves-composition", OfficialDispatchDoesNotConsumeComposition},
       {"clipboard-undo-composition-guards", ClipboardAndUndoDoNotConsumeComposition},
+      {"clipboard-history-and-emoji-sequences", ClipboardHistoryAndEmojiSequences},
       {"native-focus-selection-key-route", NativeKeysRestoreOnlyRealFieldFocusAndSelection},
       {"native-key-capture-inactive-guard", CaptureTracePrecedesInactiveWidgetGuard},
       {"native-focus-owner-guards", NativeFocusRepairCannotActivateOrUseInvalidOwner},

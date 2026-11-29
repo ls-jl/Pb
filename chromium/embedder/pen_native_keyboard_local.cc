@@ -3,6 +3,8 @@
 // Input behavior is adapted from PenChat (Apache-2.0); see
 // input_method/licenses/PenChat-NOTICE.
 #include "pen_browser/pen_native_keyboard.h"
+#include "pen_browser/pen_keyboard_emoji.h"
+#include "base/i18n/break_iterator.h"
 #include "pen_browser/pen_local_keyboard_view.h"
 #include "pen_browser/pen_local_keyboard_surface.h"
 #include "pen_browser/pen_browser_context.h"
@@ -42,6 +44,14 @@ bool Sensitive(ui::TextInputClient* client) {
   return client->GetTextInputType() == ui::TEXT_INPUT_TYPE_PASSWORD ||
       (client->GetTextInputFlags() & (ui::TEXT_INPUT_FLAG_HAS_BEEN_PASSWORD |
                                     ui::TEXT_INPUT_FLAG_HAS_BEEN_CUSTOM_PASSWORD));
+}
+bool EmojiAllowed(ui::TextInputClient* client) {
+  const auto type=client->GetTextInputType();
+  const auto mode=client->GetTextInputMode();
+  return !Sensitive(client) && !(client->GetTextInputFlags() & kPenOneTimeCodeFlag) &&
+      type!=ui::TEXT_INPUT_TYPE_NUMBER &&
+      type!=ui::TEXT_INPUT_TYPE_TELEPHONE && mode!=ui::TEXT_INPUT_MODE_NUMERIC &&
+      mode!=ui::TEXT_INPUT_MODE_DECIMAL && mode!=ui::TEXT_INPUT_MODE_TEL;
 }
 }  // namespace
 bool NativeKeyboard::IsLocalOpen() const { return local_open_; }
@@ -290,6 +300,7 @@ void NativeKeyboard::RefreshLocalState(bool read_text) {
   state.shift_locked = local_modes_.shift == 2;
   state.parked_composition = local_layout_ == 1 && local_modes_.HasParked();
   state.password = local_password_;
+  state.can_emoji = EmojiAllowed(target_.get());
   state.revision = local_revision_;
   state.busy = (local_query_busy_ || local_query_pending_ || local_query_timer_.IsRunning()) && !local_preedit_.empty();
   const bool edit_commands = !local_password_ && !local_query_busy_ &&
@@ -577,17 +588,67 @@ void NativeKeyboard::DoneLocal() {
 }
 
 void NativeKeyboard::LocalAction(std::string action) {
-  constexpr std::array<std::string_view, 17> commands = {
+  constexpr std::array<std::string_view, 18> commands = {
       "cancel", "done", "language", "shift", "backspace", "space", "enter",
-      "left", "right", "undo", "select_all", "copy", "cut", "paste", "numbers", "symbols", "official"};
+      "left", "right", "undo", "select_all", "copy", "cut", "paste", "clipboard",
+      "numbers", "symbols", "official"};
   if (!action.starts_with("text:") && !action.starts_with("candidate:") &&
       !action.starts_with("exact:") && !action.starts_with("layout:") &&
+      !action.starts_with("clipboard:") &&
+      !action.starts_with("emoji:") && action!="emoji-delete" &&
       std::find(commands.begin(), commands.end(), action) == commands.end()) return;
   if (!RefreshLocalPrivacy()) return;
+  if (action.starts_with("emoji:") || action=="emoji-delete") {
+    if (!EmojiAllowed(target_.get())) return;
+    if (action!="emoji-delete") {
+      size_t index=0;
+      if (!base::StringToSizeT(action.substr(6),&index)) return;
+      const auto emoji=KeyboardEmoji(index);
+      if (!emoji.empty()) {
+        auto value=base::UTF8ToUTF16(local_preedit_)+std::u16string(emoji);
+        if (CanInsertLocalWhole(value.size())) InsertLocal(std::move(value));
+      }
+    } else if (!local_preedit_.empty()) {
+      LocalAction("backspace");
+    } else {
+      std::u16string text;
+      gfx::Range selection;
+      if (!ReadText(&text) || !target_->GetEditableSelectionRange(&selection) ||
+          !selection.IsValid() || selection.GetMax()>text.size()) return;
+      base::i18n::BreakIterator iterator(text,base::i18n::BreakIterator::BREAK_CHARACTER);
+      if (!iterator.Init() || !selection.GetMax()) return;
+      bool lower_boundary=selection.GetMin()==0;
+      while (iterator.Advance()) {
+        if (iterator.pos()==selection.GetMin()) lower_boundary=true;
+        if (iterator.pos()>=selection.GetMax()) break;
+      }
+      if (!lower_boundary || iterator.pos()!=selection.GetMax()) return;
+      const size_t before=selection.is_empty()?selection.start()-iterator.prev():0;
+      auto owner=weak_factory_.GetWeakPtr();
+      const auto request=id_;
+      target_->ExtendSelectionAndDelete(before,0);
+      if (owner && owner->id_==request) owner->RefreshLocal();
+    }
+    return;
+  }
   if (action == "official") { SuspendLocal(); return; }
-  if ((action == "paste" || action == "undo") &&
+  if ((action == "paste" || action == "undo" || action == "clipboard" ||
+       action.starts_with("clipboard:")) &&
       (local_password_ || !local_preedit_.empty() || local_query_busy_ ||
        local_query_timer_.IsRunning())) return;
+  if (action == "clipboard" || action.starts_with("clipboard:")) {
+    const auto& entries = static_cast<BrowserContext*>(
+        web_contents()->GetBrowserContext())->keyboard_clipboard().entries();
+    if (action == "clipboard") {
+      if (local_view_) local_view_->ShowClipboard(entries);
+    } else {
+      size_t index = 0;
+      if (base::StringToSizeT(action.substr(10), &index) && index < entries.size() &&
+          CanInsertLocalWhole(entries[index].size()))
+        InsertLocal(entries[index]);
+    }
+    return;
+  }
   if (action == "undo" && !target_->IsTextEditCommandEnabled(ui::TextEditCommand::UNDO)) return;
   if (action == "cancel") { Finish("cancelled", "local_cancel"); return; }
   if (action == "done") { DoneLocal(); return; }
@@ -705,16 +766,18 @@ void NativeKeyboard::LocalAction(std::string action) {
     std::u16string value; gfx::Range selection;
     if (ReadText(&value) && target_->GetEditableSelectionRange(&selection) &&
         selection.IsValid() && selection.GetMax() <= value.size() && !selection.is_empty()) {
-      static_cast<BrowserContext*>(web_contents()->GetBrowserContext())->keyboard_clipboard() =
-          value.substr(selection.GetMin(), selection.length());
-      if (action == "cut") {
+      const bool copied = static_cast<BrowserContext*>(web_contents()->GetBrowserContext())
+          ->keyboard_clipboard().Copy(value.substr(selection.GetMin(), selection.length()));
+      if (copied && action == "cut") {
         local_modes_.ContentChanged();
         target_->ExtendSelectionAndDelete(0, 0);
       }
     }
   } else if (action == "paste") {
-    const auto clipboard = static_cast<BrowserContext*>(web_contents()->GetBrowserContext())->keyboard_clipboard();
-    if (!clipboard.empty()) InsertLocal(clipboard);
+    const auto& clipboard = static_cast<BrowserContext*>(web_contents()->GetBrowserContext())
+        ->keyboard_clipboard().entries();
+    if (!clipboard.empty() && CanInsertLocalWhole(clipboard.front().size()))
+      InsertLocal(clipboard.front());
   } else if (action == "numbers") local_page_ = local_page_ ? 0 : 1;
   else if (action == "symbols") local_page_ = local_page_ == 1 ? 2 : 1;
   if (owner && owner->id_ == request) owner->RefreshLocal();

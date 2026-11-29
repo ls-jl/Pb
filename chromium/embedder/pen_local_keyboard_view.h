@@ -4,6 +4,7 @@
 #define PEN_BROWSER_LOCAL_KEYBOARD_VIEW_H_
 
 #include <cstdint>
+#include <deque>
 #include <set>
 #include <string>
 #include <vector>
@@ -33,6 +34,7 @@ struct LocalKeyboardState {
   bool shift_locked = false;
   bool parked_composition = false;
   bool password = false;
+  bool can_emoji = false;
   bool busy = false;
   bool can_paste = false, can_undo = false;
   std::u16string text, preedit, fixed, status;
@@ -58,6 +60,7 @@ class LocalKeyboardView final : public views::View {
   ~LocalKeyboardView() override;
   void Update(const LocalKeyboardState& state);
   void ResetTransientUi();
+  void ShowClipboard(const std::deque<std::u16string>& entries);
   void CancelHeldKeys();
   void SetTouchBlocked(bool blocked);
   bool HandleTouch(ui::TouchEvent* event);
@@ -99,6 +102,8 @@ class LocalKeyboardView final : public views::View {
   std::vector<raw_ptr<views::MdTextButton>> popup_buttons_;
   std::vector<std::string> popup_actions_;
   bool candidates_expanded_ = false;
+  bool clipboard_open_ = false;
+  size_t emoji_category_ = 0;
   bool touch_blocked_ = false;
   std::set<int> key_touch_contacts_;
   base::WeakPtr<views::View> key_touch_target_;

@@ -7,6 +7,7 @@
 #include "pen_browser/pen_preferences.h"
 #include "pen_browser/pen_cookie_key.h"
 #include "pen_browser/pen_extensions.h"
+#include "pen_browser/pen_keyboard_clipboard.h"
 #include "content/public/browser/browser_context.h"
 #include "services/network/public/mojom/cookie_encryption_provider.mojom.h"
 #include "mojo/public/cpp/bindings/receiver_set.h"
@@ -50,14 +51,14 @@ class BrowserContext final : public content::BrowserContext,
   CapturePermissions& capture_permissions() { return *capture_permissions_; }
   // Memory-only clipboard survives logical tab/WebContents replacement, not
   // Profile/Guest context destruction. Secret fields never populate it.
-  std::u16string& keyboard_clipboard() { return keyboard_clipboard_; }
+  KeyboardClipboard& keyboard_clipboard() { return keyboard_clipboard_; }
  private:
   BrowserContext(base::FilePath path, bool guest, Preferences preferences, const CookieKey& key);
   std::unique_ptr<GuestDirectory> guest_directory_;
   base::FilePath path_;
   bool guest_;
   Preferences preferences_;
-  std::u16string keyboard_clipboard_;
+  KeyboardClipboard keyboard_clipboard_;
   std::unique_ptr<os_crypt_async::OSCryptAsync> crypto_;
   std::unique_ptr<CapturePermissions> capture_permissions_;
   std::unique_ptr<extensions::ExtensionService> extensions_;

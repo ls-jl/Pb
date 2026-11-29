@@ -37,6 +37,7 @@ struct Widget{Bounds GetWindowBoundsInScreen(){return{};}};
 struct View{
  virtual~View()=default;View*up=nullptr;std::shared_ptr<int>token=std::make_shared<int>(0);
  View*parent(){return up;}base::WeakPtr<View>AsWeakPtr(){return{this,token};}
+ bool Contains(View* view){for(;view;view=view->up)if(view==this)return true;return false;}
  static void ConvertPointFromScreen(View*,gfx::Point*p){
   // Recorded rotated keyboard: screen -> widget -> inverse presentation.
   int x=p->x-100,y=p->y-200;p->x=y;p->y=80-x;
@@ -53,6 +54,7 @@ struct LocalKeyboardButton:views::View{
 };
 struct LocalKeyboardView:views::View{
  bool HandleTouch(ui::TouchEvent*);
+ bool clipboard_open_=false;views::View* popup_panel_=nullptr;
  bool touch_blocked_=false;std::set<int>key_touch_contacts_;
  base::WeakPtr<views::View>key_touch_target_;views::Widget widget;
  views::View*hit=nullptr;gfx::Point queried;

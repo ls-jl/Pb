@@ -17,7 +17,7 @@ def check_exporter(project, directory, compiler):
                         str(source), "-o", str(binary)], check=True, timeout=60)
         basic = json.loads(subprocess.check_output([str(binary), "936", "280"], text=True))
         assert not {"edit", "expand", "auxiliary"}.intersection(basic)
-        assert basic["candidates"][3] == 44 and basic["preview"][3] == 132
+        assert basic["candidates"][3] == 44 and basic["preview"][3] == 168
         if not reference:
             continue
         for portrait in (False, True):

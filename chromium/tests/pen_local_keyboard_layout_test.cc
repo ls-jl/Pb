@@ -73,7 +73,7 @@ void ReservedRowsAndExpansion() {
               const int message_y = g.candidates.y + g.candidates.height;
               SameRect(g.preedit, {empty.preview.x, message_y, empty.preview.width, 24});
               SameRect(g.status, g.preedit);
-              assert(g.preview.y == message_y + 24 && g.preview.height >= 48);
+              assert(g.preview.y == message_y + (g.landscape?0:24) && g.preview.height >= 48);
               assert(g.preview.y + g.preview.height == g.finish[0].y);
               assert(g.finish[0].height == 48);
               assert(g.finish[0].x + g.finish[0].width == g.official.x);
@@ -106,20 +106,21 @@ void ReservedRowsAndExpansion() {
   SameRect(g.candidates, {578, 6, 350, 44});
   SameRect(g.preedit, {578, 54, 350, 32});
   SameRect(g.status, g.preedit);
-  SameRect(g.preview, {578, 90, 350, 132});
+  SameRect(g.preview, {578, 54, 350, 168});
   SameRect(g.finish[0], {578, 228, 126, 44});
   SameRect(g.official, {708, 228, 64, 44});
   SameRect(g.finish[1], {776, 228, 104, 44});
   SameRect(g.clipboard, {884, 228, 44, 44});
   const auto full = pen::LocalKeyboardBounds(936, 280, 0, 0, true, false, true);
-  SameRect(full.candidates, {578, 90, 350, 132});
+  SameRect(full.candidates, {578, 6, 302, 216});
   SameRect(full.candidate_expand, {884, 6, 44, 44});
   assert(full.preview.height==0);
 }
 
 void CheckPenChat(const pen::LocalKeyboardGeometry& g,int layout,int page,bool password,bool expanded) {
   assert(g.penchat && g.key_inset==0);
-  std::vector<LocalKeyboardRect> fixed={g.preview,g.preedit,g.exact,g.finish[1]};
+  std::vector<LocalKeyboardRect> fixed={g.preview,g.exact,g.finish[1]};
+  if(!g.landscape)fixed.push_back(g.preedit);
   if(g.landscape || !g.candidate_expand.width) {
     fixed.push_back(g.official);fixed.push_back(g.clipboard);fixed.push_back(g.finish[0]);
   }
@@ -184,11 +185,11 @@ void Check(int width, int height, int layout, int page,
   for (size_t i = 0; i < leaves.size(); ++i) {
     assert(Inside(leaves[i], inner));
     assert(Inside(pen::LocalKeyboardInset(leaves[i], 1), leaves[i]));
-    if (i != status_index) area += Area(leaves[i]);
+    if (i != status_index && !(g.landscape && i==preedit_index)) area += Area(leaves[i]);
     for (size_t j = i + 1; j < leaves.size(); ++j) {
       if (i == preedit_index && j == status_index)
         SameRect(leaves[i], leaves[j]);
-      else
+      else if (!(g.landscape && i==0 && (j==preedit_index || j==status_index)))
         assert(!Overlap(leaves[i], leaves[j]));
     }
   }
@@ -566,7 +567,7 @@ int main() {
   const auto reference = pen::LocalKeyboardBounds(936, 280, 0, 0);
   assert(pen::LocalKeyboardKeys(0, 0, false).size() == 4);
   assert(reference.keyboard.width == 570 && reference.preview.x == 578);
-  assert(reference.preview.height == 132 && reference.candidates.height == 44);
+  assert(reference.preview.height == 168 && reference.candidates.height == 44);
   assert(reference.finish[1].width == 104 && reference.finish[0].width >= 84);
   const auto t9 = pen::LocalKeyboardBounds(936, 280, 2, 0);
   assert(t9.exact.width == 88 && t9.preview.x == reference.preview.x);

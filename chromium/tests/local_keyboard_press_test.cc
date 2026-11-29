@@ -132,6 +132,7 @@ class OneShotTimer {
 
 namespace gfx {
 struct Point { int x = 10, y = 10; };
+struct FontList { explicit FontList(const char*) {} };
 }  // namespace gfx
 namespace ui {
 enum class EventType {
@@ -221,11 +222,14 @@ class View {
 // reach this View; they do not assert Chromium's upstream routing delivers them.
 class MdTextButton : public View {
  public:
+  struct Label { void SetFontList(gfx::FontList) {} };
+  Label* label() { return &label_; }
   using PressedCallback = base::RepeatingClosure;
   enum ButtonState { STATE_NORMAL, STATE_PRESSED, STATE_DISABLED };
   MdTextButton(PressedCallback callback, const std::u16string&) : callback_(std::move(callback)) {}
   void SetState(ButtonState state) { state_ = state; }
   ButtonState GetState() const { return state_; }
+  Label label_;
   virtual void OnTouchEvent(ui::TouchEvent*) {}
   void NotifyClick(const ui::TouchEvent&) {
     auto callback = callback_;

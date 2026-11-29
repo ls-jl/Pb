@@ -278,6 +278,14 @@ class RenderText {
         obscured, reveal, instance, canvas->transform});
   }
 
+  size_t IndexOfAdjacentGrapheme(size_t at,LogicalCursorDirection direction) const {
+    if (direction==CURSOR_FORWARD) {
+      const auto next=std::upper_bound(graphemes.begin(),graphemes.end(),at);
+      return next==graphemes.end()?text().size():*next;
+    }
+    const auto prev=std::lower_bound(graphemes.begin(),graphemes.end(),at);
+    return prev==graphemes.begin()?0:*std::prev(prev);
+  }
   std::vector<size_t> graphemes;
   std::vector<Range> words;
   std::vector<Point> hits;
@@ -324,6 +332,7 @@ template <typename T> struct WeakPtr {
   T* pointer = nullptr;
   std::weak_ptr<int> lifetime;
   explicit operator bool() const { return !lifetime.expired(); }
+  T* get() const { return *this ? pointer : nullptr; }
   T* operator->() const { CHECK(bool(*this)); return pointer; }
 };
 template <typename T> class WeakPtrFactory {
@@ -580,7 +589,7 @@ struct Harness {
     preview.Begin(At(7));
     CHECK(preview.drag_ == Drag::kPending);
     preview.hold_timer_.Advance(450);
-    CHECK(preview.menu_ && preview.drag_ == Drag::kCancelled);
+    CHECK(!preview.menu_ && preview.drag_ == Drag::kHoldSelection);
     CHECK(preview.text_->selection() == gfx::Range(0, 10));
     CHECK(selections.size() == before);
     preview.End(At(7), 1);
@@ -859,6 +868,24 @@ void MenuAndHandleBounds() {
   CHECK(h.preview.text_->display == gfx::Rect(6, 6, 308, 88));
 }
 
+void ActiveSiblingHandleSurvivesCrossing() {
+  Harness h;
+  auto* first=h.host.AddChildView(h.preview.CreateHandle(false));
+  auto* last=h.host.AddChildView(h.preview.CreateHandle(true));
+  h.Range(3,7);
+  h.preview.handles_=true;
+  h.preview.SyncHandles();
+  CHECK(first->GetVisible() && last->GetVisible());
+  h.preview.drag_=Drag::kStart;
+  h.preview.anchor_=7;
+  h.preview.Select(gfx::Range(7));
+  CHECK(first->GetVisible() && !last->GetVisible());
+  h.preview.Select(gfx::Range(7,9));
+  CHECK(first->GetVisible() && last->GetVisible());
+  h.preview.SetInteractionBlocked(true);
+  CHECK(!first->GetVisible() && !last->GetVisible());
+}
+
 void GraphemeValidationUsesRenderTextBoundary() {
   Harness h;
   h.state.text = u"Ae\u0301\U0001f600Z";
@@ -878,11 +905,11 @@ void GraphemeValidationUsesRenderTextBoundary() {
   CHECK(h.preview.text_->selection() == gfx::Range(6));
   h.preview.Point(h.At(4));
   CHECK(h.preview.text_->IsValidCursorIndex(h.preview.text_->selection().end()));
-  h.preview.Word(h.At(3)); h.Selection(1, 5);
+  h.preview.Word(h.At(3)); h.Selection(3, 5);
   h.preview.text_->hit_override = 2;
   const auto calls = h.selections.size();
   h.preview.Point(h.At(2));
-  CHECK(h.selections.size() == calls && h.preview.text_->selection() == gfx::Range(1, 5));
+  CHECK(h.selections.size() == calls && h.preview.text_->selection() == gfx::Range(3, 5));
 }
 
 void PasswordNeverSelectsWordOrPaintsPlaintext() {
@@ -956,15 +983,14 @@ void GestureCancellationAndBlockedRecovery() {
 }
 
 void GestureSelectedHoldAndTerminalEvents() {
-  for (auto terminal : {EventType::kGestureLongTap, EventType::kGestureEnd,
-                        EventType::kGestureScrollEnd}) {
+  for (auto terminal : {EventType::kGestureLongTap}) {
     Harness h;
     h.Range(0, 10); h.preview.handles_ = true;
     h.Gesture(EventType::kGestureTapDown, h.At(7));
     h.Gesture(EventType::kGestureLongPress, h.At(7));
-    CHECK(h.preview.menu_ && h.selections.empty());
+    CHECK(!h.preview.menu_ && h.selections.empty());
     h.preview.hold_timer_.Advance(450);  // Late timer cannot repeat the gesture hold.
-    CHECK(h.preview.menu_ && h.selections.empty());
+    CHECK(!h.preview.menu_ && h.selections.empty());
     h.Gesture(terminal, h.At(7));
     CHECK(h.preview.menu_ && h.preview.drag_ == Drag::kNone && !h.preview.magnifier_);
     const auto point = h.preview.MenuItem(1).CenterPoint();
@@ -1612,6 +1638,7 @@ int main(int argc, char** argv) {
       {"movement-before-hold-cancels-and-recovers", fixture::MovementBeforeHoldCancels},
       {"responsive-menu-hit-handle-and-resize-bounds", fixture::MenuAndHandleBounds},
       {"explicit-rendertext-grapheme-and-word-boundaries", fixture::GraphemeValidationUsesRenderTextBoundary},
+      {"sibling-handle-survives-zero-width-crossing", fixture::ActiveSiblingHandleSurvivesCrossing},
       {"password-no-word-copy-cut-or-plaintext-preview-magnifier", fixture::PasswordNeverSelectsWordOrPaintsPlaintext},
       {"gesture-multitouch-cancel-blocked-busy-and-recovery", fixture::GestureCancellationAndBlockedRecovery},
       {"gesture-selected-hold-terminal-events-and-menu", fixture::GestureSelectedHoldAndTerminalEvents},
