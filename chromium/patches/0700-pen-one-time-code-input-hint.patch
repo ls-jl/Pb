@@ -42,3 +42,23 @@ diff --git a/ui/base/ime/text_input_flags.h b/ui/base/ime/text_input_flags.h
 +  TEXT_INPUT_FLAG_PEN_ONE_TIME_CODE = 1 << 15,
  };
  // LINT.ThenChange(//third_party/blink/public/platform/web_text_input_type.h:WebTextInputFlags)
+diff --git a/ui/base/wayland/wayland_input_types_impl.h b/ui/base/wayland/wayland_input_types_impl.h
+--- a/ui/base/wayland/wayland_input_types_impl.h
++++ b/ui/base/wayland/wayland_input_types_impl.h
+@@ -47,4 +47,7 @@ static inline uint32_t ConvertFromTextInputFlag(ui::TextInputFlags flag) {
+     MAP_FLAGS(MAP_ENTRY)
+ #undef MAP_ENTRY
++    case ui::TEXT_INPUT_FLAG_PEN_ONE_TIME_CODE:
++      // This keyboard hint does not belong to the Wayland protocol.
++      return 0;
+   }
+ }
+diff --git a/ui/base/wayland/wayland_client_input_types.cc b/ui/base/wayland/wayland_client_input_types.cc
+--- a/ui/base/wayland/wayland_client_input_types.cc
++++ b/ui/base/wayland/wayland_client_input_types.cc
+@@ -36,4 +36,5 @@ uint32_t ConvertFromTextInputFlags(uint32_t text_input_flags) {
+ uint32_t ConvertFromTextInputFlags(uint32_t text_input_flags) {
++  text_input_flags &= ~ui::TEXT_INPUT_FLAG_PEN_ONE_TIME_CODE;
+   uint32_t result = 0;
+   for (auto ui_flag : kAllTextInputFlags) {
+     if (text_input_flags & ui_flag) {
