@@ -520,3 +520,21 @@ reuse another app's ID or copy a foreign Home version as a shortcut.
 
 This follow-up supplies the intervention point and its boundaries. It does not
 claim that Y02-1 application retention is already fixed.
+
+### Alphabetic Application IDs
+
+The inspected Home 2.33.0 cleaner does not parse application IDs as numbers,
+check decimal digits, or skip nonnumeric IDs. It inserts `allowedApps` values
+into a JavaScript Set and calls `has(package.appid)` directly. Therefore an
+installed string ID containing letters remains subject to the same decision:
+an exact allowed string is retained; an unlisted string is removed unless a
+flag exemption applies. Matching is case- and type-sensitive; a number is not
+equal to a string containing the same digits. Changing Chromium to an
+alphabetic ID would not bypass this client-side cleanup condition.
+
+This is bytecode/control-flow evidence, with a host JavaScript Set type check,
+not a device installation experiment. It does not establish whether the native
+installer, navigation/registry layer or remote policy publishing service accepts
+alphabetic IDs. The Chromium package/update/session contracts retain the existing
+numeric application identity. No alternate-ID application is installed and no
+server policy is changed to test this observation.
