@@ -82,7 +82,7 @@ class LocalKeyboardPreview final : public views::View {
   base::RepeatingCallback<void(std::string)> action_;
   std::unique_ptr<gfx::RenderText> text_;
   Drag drag_ = Drag::kNone;
-  gfx::Point down_, point_;
+  gfx::Point down_, point_, menu_anchor_;
   gfx::Vector2d scroll_origin_;
   std::optional<gfx::Range> pending_selection_;
   gfx::Range native_selection_ = gfx::Range::InvalidRange();

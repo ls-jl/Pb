@@ -428,6 +428,7 @@ void LocalKeyboardPreview::End(gfx::Point point, int taps) {
   }
   if (mode == Drag::kHoldSelection ||
       (mode == Drag::kCaret && !caret_dragged_ && (can_paste_ || can_undo_))) {
+    menu_anchor_ = down_;
     menu_ = true; SyncMenu(); SchedulePaint(); return;
   }
   if (mode == Drag::kPending ||
@@ -573,7 +574,7 @@ void LocalKeyboardPreview::OnGestureEvent(ui::GestureEvent* event) {
 gfx::Rect LocalKeyboardPreview::MenuBounds() const {
   if (edit_menu_ && parent()) {
     auto* const host = parent();
-    auto point = down_;
+    auto point = menu_anchor_;
     views::View::ConvertPointToTarget(this,host,&point);
     const int count=text_->selection().is_empty()?2:static_cast<int>(kCommands.size());
     const int width=vertical_menu_?200:(count==2?188:360);
@@ -661,7 +662,10 @@ void LocalKeyboardPreview::SyncHandles() {
   for (size_t i=0;i<handle_views_.size();++i) {
     auto& view=handle_views_[i];
     if (!view) continue;
-    const size_t index=i?selection.end():selection.start();
+    // Move() represents a drag as (fixed anchor, moving caret), even if the
+    // captured View was the start handle. Keep that View under the finger.
+    const bool swapped=drag_==Drag::kStart && selection.start()==anchor_;
+    const size_t index=(bool(i)!=swapped)?selection.end():selection.start();
     const bool moving=drag_==(i?Drag::kEnd:Drag::kStart);
     // Do not remove the active gesture target at the zero-width crossing.
     const bool show=!blocked_ && !busy_ && IsDrawn() && parent() &&

@@ -842,6 +842,24 @@ void TallDisplayMenuUsesSeparateRows() {
   }
 }
 
+void SiblingMenuKeepsAnchorDuringCommand() {
+  constexpr std::array<const char*,5> commands={"select_all","copy","cut","paste","undo"};
+  for (int i=0;i<5;++i) {
+    Harness h;
+    h.host.w=936;h.host.h=280;
+    h.preview.SetBoundsRect({578,54,350,166});
+    h.host.AddChildView(h.preview.CreateEditMenu());
+    h.state.can_paste=h.state.can_undo=true;
+    h.OpenMenu();
+    const auto menu=h.preview.MenuBounds();
+    const auto hit=h.preview.MenuItem(i).CenterPoint();
+    h.preview.Begin(hit);
+    CHECK(h.preview.MenuBounds()==menu && h.preview.pressed_menu_==i);
+    h.preview.End(hit,1);
+    CHECK(h.actions==std::vector<std::string>{commands[i]});
+  }
+}
+
 void MenuAndHandleBounds() {
   Harness h;
   for (int width : {0, 1, 4, 19, 160, 279, 280, 320, 640}) {
@@ -910,6 +928,8 @@ void ActiveSiblingHandleSurvivesCrossing() {
   CHECK(first->GetVisible() && !last->GetVisible());
   h.preview.Select(gfx::Range(7,9));
   CHECK(first->GetVisible() && last->GetVisible());
+  CHECK(first->bounds().CenterPoint()==h.preview.Handle(9));
+  CHECK(last->bounds().CenterPoint()==h.preview.Handle(7));
   h.preview.SetInteractionBlocked(true);
   CHECK(!first->GetVisible() && !last->GetVisible());
 }
@@ -1668,6 +1688,7 @@ int main(int argc, char** argv) {
       {"tall-display-edit-menu-uses-direct-rows", fixture::TallDisplayMenuUsesSeparateRows},
       {"explicit-rendertext-grapheme-and-word-boundaries", fixture::GraphemeValidationUsesRenderTextBoundary},
       {"sibling-handle-survives-zero-width-crossing", fixture::ActiveSiblingHandleSurvivesCrossing},
+      {"sibling-menu-keeps-anchor-during-command", fixture::SiblingMenuKeepsAnchorDuringCommand},
       {"password-no-word-copy-cut-or-plaintext-preview-magnifier", fixture::PasswordNeverSelectsWordOrPaintsPlaintext},
       {"gesture-multitouch-cancel-blocked-busy-and-recovery", fixture::GestureCancellationAndBlockedRecovery},
       {"gesture-selected-hold-terminal-events-and-menu", fixture::GestureSelectedHoldAndTerminalEvents},
