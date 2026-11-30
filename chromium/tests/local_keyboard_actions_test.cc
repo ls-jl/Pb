@@ -1045,6 +1045,7 @@ void WebRouteAndPasswordMetadataRemainPrivate() {
     field->on_focus = [&] { field->selected = gfx::Range(0); };
     password.LocalAction(action);
     assert(password.local_password_ && password.local_text_.empty());
+    assert(password.text_reads==0);
     assert(field->GetSelectedRange() == gfx::Range(3, 1));
     assert(field->focus_requests == 1 && field->selection_restores == 1);
     assert(password.input.events.size() == 2 && field->selections.empty() && field->inserts.empty());
@@ -1677,6 +1678,37 @@ void IdleRefreshReadAndConversionBudget() {
   assert(k.view.state.candidates.size()==100 && k.view.state.text.size()==20000);
   std::cout<<"PERF production refresh: 100 idle ticks, 20 full reads (baseline 100), 0 candidate UTF16 reconversions (baseline 10000); 20k UTF16 text/100 candidates\n";
 }
+void DockedKeyboardDoesNotMirrorUnshownText() {
+  NativeKeyboard k;k.phone_=true;k.local_layout_=1;
+  const std::u16string original(20000,u'x');
+  k.target_->committed=original;
+  k.RefreshLocal();
+  Type(k,std::string(50,'y'));
+  for (int i=0;i<100;++i) {base::now_ms+=100;k.PollLocal();}
+  k.input.on_dispatch=[&](const auto& key) {
+    if (key.type==ui::EventType::kKeyPressed && key.code==ui::VKEY_BACK)
+      k.target_->committed.pop_back();
+  };
+  for (int i=0;i<50;++i) k.LocalAction("backspace");
+  std::cout<<"Docked mirror: "<<k.text_reads<<" full reads with 50 letters, 100 polls, 50 backspaces"<<std::endl;
+  assert(k.target_->committed==original && k.text_reads==0 && k.view.state.text.empty());
+  k.LocalSelect(gfx::Range(0)); // Hidden preview cannot move the real caret.
+  assert(k.target_->selections.empty());
+  k.LocalAction("layout:0");Type(k,"ni");
+  assert(k.view.state.text==original && k.view.state.selection.IsValid());
+  Resolve(k,Candidate("你",2));k.LocalAction("space");
+  assert(k.target_->committed==original+u"你" && k.view.state.text.empty());
+  for (bool edit:{false,true}) {
+    NativeKeyboard switching;switching.phone_=true;switching.LocalAction("language");
+    assert(switching.local_layout_==1);
+    switching.input.on_dispatch=[&](const auto& key) {
+      if (edit && key.type==ui::EventType::kKeyPressed) switching.target_->committed.pop_back();
+    };
+    switching.LocalAction(edit?"backspace":"left");
+    switching.LocalAction("language");
+    assert(switching.local_layout_==(edit?0:2));
+  }
+}
 void RealNotificationsAndSelectionStayAuthoritative() {
   NativeKeyboard k;k.RefreshLocal();
   k.target_->committed=u"JIT!";
@@ -1785,6 +1817,7 @@ int main(int argc, char** argv) {
       {"query-first-deadline-latest-pending", FixedDeadlineAndLatestPending},
       {"caps-busy-read-query-budget", CapsBusyDoesNotReadTextOrQueueQueries},
       {"refresh-idle-read-conversion-budget", IdleRefreshReadAndConversionBudget},
+      {"docked-unshown-text-read-budget", DockedKeyboardDoesNotMirrorUnshownText},
       {"refresh-real-notifications-selection", RealNotificationsAndSelectionStayAuthoritative},
       {"privacy-reply-before-poll", SensitiveReplyCannotPublishOrReadPrivateText},
       {"query-result-conversion-request-gate", ResultConversionAndRequestGates},

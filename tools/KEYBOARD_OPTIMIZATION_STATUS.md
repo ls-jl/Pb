@@ -13,6 +13,18 @@ page, synthetic clipboard contents, and an isolated test profile.
 | Emoji | Actions with the pinned host ICU and its break data exercise all 48 picker sequences after 40k characters, including interior caret and both selection directions. Partial clusters are selected before deletion. The pinned font shapes all 48 to non-missing glyphs | Actual glyph painting, native select-then-delete acknowledgement in both Views and Blink, and rapid repeated backspace |
 | Focus and official IME | Native contact and handoff fixtures cover focus evidence, old replies, cancel/failure restoration, final-only commit and empty confirmation | Redirected focus, cross-origin iframe, Home and real textarea/global callbacks without closing the browser |
 
+The docked focus fixture now races the actual focus cleanup timer against the
+tap-evidence retry. The old code dismissed the keyboard with a retry pending;
+same-frame and cross-frame target changes now succeed exactly once when evidence
+arrives, and still dismiss after retries without it. Retained native editor
+focus alone does not authorize opening from a tap outside the field.
+
+In the docked action fixture, 50 Latin insertions, 100 idle refreshes and 50
+backspaces in a 20k-unit field previously caused 221 full surrounding-text reads;
+the same sequence now produces zero and restores the original text. The split
+preview and active candidate validation retain their text snapshots. This count
+measures calls by the keyboard controller, not end-to-end device latency.
+
 Host tests live in `chromium/tests/test_local_keyboard_*.py`,
 `test_system_keyboard_handoff.py`, and `test_pen_pinyin_engine.py --sanitizers`.
 No release or device acceptance is implied by these tests.

@@ -58,10 +58,11 @@ class LocalKeyboardModes {
 
   // Switch must not break this chain. A manual layout selection should call
   // ContentChanged separately, as in PenChat's non-cycle editorUseLayout path.
+  bool RapidGlobeActive(uint64_t now_ms) const {
+    return globe_chain_ && now_ms >= last_globe_ && now_ms - last_globe_ < 2000;
+  }
   int GlobeTarget(int layout, uint64_t now_ms) {
-    const bool rapid = globe_chain_ && now_ms >= last_globe_ &&
-                       now_ms - last_globe_ < 2000;
-    const int next = rapid ? (layout + 1) % 3
+    const int next = RapidGlobeActive(now_ms) ? (layout + 1) % 3
                           : layout == 1 ? preferred_chinese : 1;
     last_globe_ = now_ms;
     globe_chain_ = true;

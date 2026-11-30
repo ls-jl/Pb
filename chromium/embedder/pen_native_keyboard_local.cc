@@ -490,7 +490,9 @@ void NativeKeyboard::RefreshLocalState(bool read_text) {
   if (!current()) return;
   const auto previous_selection = state.selection;
   state.selection = gfx::Range::InvalidRange();
-  if (!local_password_) {
+  // In docked mode the native field paints its own text and caret. Only an
+  // active composition still needs the text snapshot to invalidate candidate presses.
+  if (!local_password_ && (!phone_ || !local_preedit_.empty())) {
     gfx::Range range, selection;
     const bool have_range = client->GetTextRange(&range);
     if (!current()) return;
@@ -701,7 +703,11 @@ void NativeKeyboard::LocalKey(int key, int flags) {
     return current() && (!native || static_cast<views::Textfield*>(client.get())->HasFocus());
   };
   std::u16string before;
-  const bool known_before = ReadText(&before);
+  // Only the rapid language-switch chain distinguishes a no-op native key
+  // from an edit. Other keys need no before/after copies of the entire field.
+  const bool known_before = !local_password_ && !Sensitive(client.get()) &&
+      local_modes_.RapidGlobeActive(base::TimeTicks::Now().since_origin().InMilliseconds()) &&
+      ReadText(&before);
   if (!key_target()) return;
   ui::Event::Properties properties;
   properties.emplace(ui::kPropertyFromVK, std::vector<uint8_t>(ui::kPropertyFromVKSize, 0));
@@ -716,7 +722,8 @@ void NativeKeyboard::LocalKey(int key, int flags) {
   const auto released = input_method_->DispatchKeyEvent(&up);
   if (!released.dispatcher_destroyed && !released.target_destroyed && key_target()) {
     std::u16string after;
-    const bool changed = known_before && owner->ReadText(&after) && before != after;
+    const bool changed = known_before && !owner->local_password_ && !Sensitive(client.get()) &&
+        owner->ReadText(&after) && before != after;
     if (!key_target()) return;
     if (changed) owner->local_modes_.ContentChanged();
     owner->RefreshLocal();
@@ -724,6 +731,7 @@ void NativeKeyboard::LocalKey(int key, int flags) {
 }
 
 void NativeKeyboard::LocalSelect(gfx::Range selection) {
+  if (phone_) return; // In-place selection belongs to Views or Blink.
   ++clipboard_read_epoch_;
   local_default_revision_=0;
   if (!RefreshLocalPrivacy() || local_password_ ||
