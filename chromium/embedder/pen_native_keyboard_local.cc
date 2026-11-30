@@ -245,6 +245,7 @@ void NativeKeyboard::CloseLocal(const char* status, const char* detail) {
 }
 
 void NativeKeyboard::SuspendLocal() {
+  local_default_revision_=0;
   if (!local_open_ || local_handoff_ || !system_id_.empty() || !CurrentTarget()) return;
   const auto unavailable = [&] {
     local_status_ = Preference(
@@ -563,6 +564,7 @@ void NativeKeyboard::LocalQueryReady(uint64_t job, std::string request,
   local_candidates_dirty_ = true;
   local_status_ = local_candidates_.ok ? std::u16string() :
       u"拼音词典未就绪，可切换英文输入";
+  if (ConsumeLocalDefault(revision)) return;
   RefreshLocalState(false);
 }
 
@@ -657,6 +659,7 @@ void NativeKeyboard::LocalKey(int key, int flags) {
 
 void NativeKeyboard::LocalSelect(gfx::Range selection) {
   ++clipboard_read_epoch_;
+  local_default_revision_=0;
   if (!RefreshLocalPrivacy() || local_password_ ||
       !selection.IsValid() || selection.GetMax() > local_text_.size() ||
       !KeyboardUtf16Boundary(local_text_, selection.start()) ||
@@ -686,14 +689,35 @@ void NativeKeyboard::LocalSelect(gfx::Range selection) {
   if (owner && owner->id_ == request) owner->RefreshLocal();
 }
 
-void NativeKeyboard::DoneLocal() {
-  if (!RefreshLocalPrivacy()) return;
-  if (!local_preedit_.empty()) {
-    if (local_query_busy_ || local_query_timer_.IsRunning()) return;
-    if (!local_candidates_.candidates.empty()) CommitLocalCandidate(0);
-    else { local_status_ = u"暂无有效候选"; RefreshLocal(); }
+void NativeKeyboard::AcceptLocalDefault() {
+  if (local_query_busy_ || local_query_timer_.IsRunning()) {
+    if (!widget_->IsActive() || !target_->GetEditableSelectionRange(&local_default_selection_) ||
+        !local_default_selection_.IsValid()) return;
+    local_default_revision_=local_revision_;
+    // An explicit accept need not wait for the typing debounce.
+    if (!local_query_busy_) {
+      local_query_timer_.Stop();
+      RunLocalQuery();
+    }
     return;
   }
+  if (local_candidates_.ok && !local_candidates_.candidates.empty()) CommitLocalCandidate(0);
+  else { if (local_candidates_.ok) local_status_ = u"暂无有效候选"; RefreshLocal(); }
+}
+
+bool NativeKeyboard::ConsumeLocalDefault(uint64_t revision) {
+  if (!local_default_revision_ || local_default_revision_!=revision) return false;
+  local_default_revision_=0;
+  gfx::Range selection;
+  if (!widget_->IsActive() || local_preedit_.empty() || !CurrentTarget() ||
+      !target_->GetEditableSelectionRange(&selection) || selection!=local_default_selection_) return false;
+  AcceptLocalDefault();
+  return true;
+}
+
+void NativeKeyboard::DoneLocal() {
+  if (!RefreshLocalPrivacy()) return;
+  if (!local_preedit_.empty()) { AcceptLocalDefault(); return; }
   std::u16string value;
   const bool known = ReadText(&value);
   if ((address_target_ || editor_target_) && !known) return;
@@ -721,6 +745,7 @@ void NativeKeyboard::LocalAction(std::string action) {
       std::find(commands.begin(), commands.end(), action) == commands.end()) return;
   if (!RefreshLocalPrivacy()) return;
   ++clipboard_read_epoch_;
+  local_default_revision_=0;
   if (action.starts_with("emoji:") || action=="emoji-delete") {
     if (!EmojiAllowed(target_.get())) return;
     if (action!="emoji-delete") {
@@ -863,8 +888,7 @@ void NativeKeyboard::LocalAction(std::string action) {
     return;
   }
   if (action == "space" && !local_preedit_.empty()) {
-    if (!local_query_busy_ && !local_query_timer_.IsRunning() && !local_candidates_.candidates.empty()) CommitLocalCandidate(0);
-    else if (!local_query_busy_ && !local_query_timer_.IsRunning()) { local_status_ = u"暂无有效候选"; RefreshLocal(); }
+    AcceptLocalDefault();
     return;
   }
   if (action == "enter" && !local_preedit_.empty()) {

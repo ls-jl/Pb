@@ -224,6 +224,8 @@ class NativeKeyboard {
   void EndSystem(const char*, const char*, bool);
   void Finish(const char*, const char*);
   void LocalQueryReady(uint64_t, std::string, uint64_t, PinyinEngine::Result);
+  uint64_t local_default_revision_=0;
+  bool ConsumeLocalDefault(uint64_t) { assert(local_default_revision_==0);return false; }
   bool CurrentTarget() const { return target_ && current; }
   bool ReadText(std::u16string* out) const {
     if (!CurrentTarget() || !readable) return false;

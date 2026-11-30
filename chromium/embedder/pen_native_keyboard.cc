@@ -78,6 +78,8 @@ NativeKeyboard::~NativeKeyboard() {
 }
 void NativeKeyboard::OnFocus() {}
 void NativeKeyboard::OnBlur() {
+  local_default_revision_=0;
+  ++clipboard_read_epoch_;
   // The external MiniApp IME may hide the host; that is not a cancellation.
   CancelTap();
   if (local_open_ && local_view_) {
@@ -122,6 +124,8 @@ void NativeKeyboard::ClearEditor() {
 }
 void NativeKeyboard::Activate(gfx::Point point, base::TimeTicks event_time) {
   if (!id_.empty() && !IsDockedOpen()) return;
+  local_default_revision_=0;
+  ++clipboard_read_epoch_;
   activated_ = base::TimeTicks::Now();
   activation_event_time_us_ = event_time.since_origin().InMicroseconds();
   activation_release_us_ = 0;

@@ -29,6 +29,7 @@ class NativeKeyboard {
                        PinyinEngine::Result result);
   void RunLocalQuery() { ++queries; local_query_busy_ = true; local_query_pending_ = false; }
   bool RefreshLocalPrivacy() { return true; }
+  bool ConsumeLocalDefault(uint64_t) { return false; } // No accept action in this fixture.
   void RefreshLocalState(bool) { ++refreshes; }
   uint64_t local_query_job_ = 3, local_revision_ = 9;
   bool local_query_busy_ = true, local_open_ = true;

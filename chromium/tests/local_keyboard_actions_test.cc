@@ -392,6 +392,10 @@ class NativeKeyboard {
   void LocalKey(int key, int flags = 0);
   void LocalSelect(gfx::Range);
   void DoneLocal();
+  void AcceptLocalDefault();
+  bool ConsumeLocalDefault(uint64_t);
+  uint64_t local_default_revision_=0;
+  gfx::Range local_default_selection_=gfx::Range::InvalidRange();
   void LocalAction(std::string);
   bool WriteLocalClipboard(const std::u16string& text);
   void ReadLocalClipboard(bool show_history,bool paste);
@@ -963,7 +967,7 @@ void NoCandidateKeepsRawAndEnterUsesRaw() {
       Type(k, raw);
       k.LocalAction(action);  // Timer pending.
       assert(k.local_preedit_ == raw && k.target_->inserts.empty() && k.finishes.empty());
-      k.local_query_timer_.Fire();
+      assert(!k.local_query_timer_.IsRunning() && k.pinyin_.jobs.size()==1);
       k.LocalAction(action);  // Query in flight.
       assert(k.local_preedit_ == raw && k.target_->inserts.empty() && k.finishes.empty());
       k.pinyin_.Reply(0, {true, {}, {}, {}});
@@ -987,6 +991,45 @@ void NoCandidateKeepsRawAndEnterUsesRaw() {
     k.pinyin_.Reply(0, Candidate("late", 2));
     assert(k.target_->inserts.back() == base::UTF8ToUTF16(raw));
     assert(k.local_candidates_.candidates.empty() && k.local_preedit_.empty());
+  }
+}
+
+void AcceptBeforeCandidateReply() {
+  for (int layout : {0,2}) for (const auto* action : {"space","done"}) {
+    const std::string raw=layout==0?"ni":"64";
+    for (int phase=0;phase<3;++phase) {
+      NativeKeyboard k;k.local_layout_=layout;
+      Type(k,raw.substr(0,1));
+      if (phase==2) k.local_query_timer_.Fire(); // Older word still in flight.
+      Type(k,raw.substr(1));
+      if (phase==1) k.local_query_timer_.Fire();
+      k.LocalAction(action);
+      k.LocalAction(action); // Same outstanding request, not a second commit.
+      if (phase==2) {
+        k.pinyin_.Reply(0,Candidate("old",1));
+        assert(k.target_->inserts.empty() && k.pinyin_.jobs.size()==2);
+      }
+      k.pinyin_.Reply(k.pinyin_.jobs.size()-1,Candidate("你",2));
+      assert(k.target_->inserts==std::vector<std::u16string>{u"你"});
+      assert(k.local_preedit_.empty() && k.finishes.empty() && !k.local_default_revision_);
+    }
+    for (int cancel=0;cancel<7;++cancel) {
+      NativeKeyboard k;k.local_layout_=layout;Type(k,raw);k.LocalAction(action);
+      switch(cancel) {
+        case 0:k.LocalAction("backspace");break;
+        case 1:k.LocalAction("shift");break;
+        case 2:k.widget.active=false;break;
+        case 3:k.target_->selected=gfx::Range(0);break;
+        case 4:k.id_="next";break;
+        case 5:k.target_->type=ui::TEXT_INPUT_TYPE_PASSWORD;break;
+        case 6:k.current_target=false;break;
+      }
+      k.pinyin_.Reply(0,Candidate("wrong",2));
+      assert(k.target_->inserts.empty());
+      if (cancel==6) {
+        assert(k.finishes.size()==1 && k.finishes.front().first=="superseded");
+      } else assert(k.finishes.empty());
+    }
   }
 }
 
@@ -1519,6 +1562,7 @@ int main(int argc, char** argv) {
       {"shift-chinese-uppercase", ShiftAndChineseUppercase},
       {"pages-punctuation", PagesAndPunctuation},
       {"no-candidate-raw-enter", NoCandidateKeepsRawAndEnterUsesRaw},
+      {"accept-before-candidate-reply", AcceptBeforeCandidateReply},
       {"candidate-consumption-guards", CandidateConsumptionAndGuards},
       {"exact-filter-delete", ExactFilteringAndDelete},
       {"pending-exact-timer", PendingExactTimer},

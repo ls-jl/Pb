@@ -21,7 +21,8 @@ METHODS = (
     "RememberLocalChinese", "SwitchLocalLayout", "RefreshLocalPrivacy",
     "RefreshLocal", "ReadLocalClipboard", "WriteLocalClipboard", "ScheduleLocalRefresh", "PollLocal", "RefreshLocalState",
     "UpdateLocalComposition", "QueryLocal", "RunLocalQuery", "LocalQueryReady",
-    "InsertLocal", "CommitLocalCandidate", "LocalKey", "LocalSelect", "DoneLocal", "LocalAction",
+    "InsertLocal", "CommitLocalCandidate", "LocalKey", "LocalSelect", "AcceptLocalDefault",
+    "ConsumeLocalDefault", "DoneLocal", "LocalAction",
 )
 
 

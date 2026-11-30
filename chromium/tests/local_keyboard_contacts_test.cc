@@ -236,6 +236,7 @@ class NativeKeyboard {
 
   bool local_open_ = true;
   bool phone_ = false, key_contact_phone_ = false;
+  uint64_t local_default_revision_=0, clipboard_read_epoch_=0;
   LocalKeyboardView* local_view_ = nullptr;
   views::Widget* widget_ = nullptr;
   std::set<int> activation_contacts_;
@@ -357,7 +358,10 @@ void BlurClearsContactsAndStopsHeld() {
     h.keyboard.activation_timer_.Start(FROM_HERE, base::Milliseconds(80),
                                       &h.keyboard, &pen::NativeKeyboard::TryOpen);
     const int cancellations = h.view.cancellations;
+    h.keyboard.local_default_revision_=42;
+    const auto clipboard_epoch=h.keyboard.clipboard_read_epoch_;
     h.keyboard.OnBlur();
+    CHECK(h.keyboard.local_default_revision_==0 && h.keyboard.clipboard_read_epoch_!=clipboard_epoch);
     CHECK(h.keyboard.activation_contacts_.empty());
     CHECK(!h.view.blocked && !h.view.held);
     CHECK(h.view.cancellations == cancellations + 1);

@@ -113,6 +113,8 @@ class NativeKeyboard final : public ui::InputMethodObserver,
   void CommitLocalCandidate(size_t index);
   void LocalKey(int key, int flags = 0);
   void DoneLocal();
+  void AcceptLocalDefault();
+  bool ConsumeLocalDefault(uint64_t revision);
   void SwitchLocalLayout(int layout, bool globe);
   void RememberLocalChinese();
   void LayoutLocal();
@@ -173,6 +175,8 @@ class NativeKeyboard final : public ui::InputMethodObserver,
   base::WeakPtr<content::RenderWidgetHostViewBase> phone_inset_view_;
   int phone_bottom_inset_ = 0;
   uint64_t clipboard_read_epoch_ = 0;
+  uint64_t local_default_revision_ = 0;
+  gfx::Range local_default_selection_ = gfx::Range::InvalidRange();
   bool clipboard_has_text_ = false;
   base::OneShotTimer phone_focus_timer_;
   struct LocalHandoff {
