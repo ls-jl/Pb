@@ -233,6 +233,8 @@ def main():
         parser.error('--production-log-retry requires --production-log-smoke --installed and an eight-digit feedback code')
     assert args.serial in SERIAL_PROFILES, 'Unmeasured launcher pen'
     profile = capture_trial_profile(SERIAL_PROFILES[args.serial])
+    if args.keyboard_smoke and profile.screen[:2] not in ((936,280),(960,266)):
+        parser.error('This legacy address-preview trial needs a native landscape split keyboard; use a controlled webpage for docked editing')
     receipt = json.loads((args.archive.parent / 'package-receipt.json').read_text())
     contract = verify_launch_archive(args.archive, receipt)  # Before any device access.
     assert 'src/pages/index/index.vue' in contract['source_inputs']

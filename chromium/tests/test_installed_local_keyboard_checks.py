@@ -409,7 +409,7 @@ class ActorBoundaryChecks(unittest.TestCase):
                 actor.run(lambda *args: self.fail('No ADB allowed'), shell,
                     lambda _: payload, SimpleNamespace(screen=(600, 500), crop=None),
                     '/dev/input/by-path/owned-seat', '/runtime', '/work', '/private',
-                    '/unused', renderer, dict(portrait=False, chinese=0))
+                    '/unused', renderer, dict(portrait=False, chinese=0), address_point=(10,10))
             build.assert_not_called()
         self.assertEqual(len(calls), 2)
 

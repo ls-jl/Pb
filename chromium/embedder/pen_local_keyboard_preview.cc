@@ -1,6 +1,7 @@
 // Copyright 2026 The Chromium Authors
 // Use of this source code is governed by a BSD-style license in LICENSE.
 #include "pen_browser/pen_local_keyboard_preview.h"
+#include "pen_browser/pen_local_keyboard_layout.h"
 #include "pen_browser/pen_screen_safety.h"
 
 #include <algorithm>
@@ -581,15 +582,8 @@ gfx::Rect LocalKeyboardPreview::MenuBounds() const {
     auto point = menu_anchor_;
     views::View::ConvertPointToTarget(this,host,&point);
     const int count=text_->selection().is_empty()?2:static_cast<int>(kCommands.size());
-    const int width=vertical_menu_?200:(count==2?188:360);
-    const int w=std::clamp(host->width()-16,0,width);
-    const int h=vertical_menu_?count*52:48;
-    const int above=bounds().y()-8-h;
-    const int below=bounds().bottom()+8;
-    if (above<4 && below+h>host->height()-4) return {};
-    const auto fit = ScreenSafety{host->width(),host->height(),rounded_}.Fit(ScreenRect{
-        std::clamp(point.x()-w/2,8,std::max(8,host->width()-w-8)),
-        above>=4?above:below,w,h});
+    const auto fit=LocalKeyboardEditMenuBounds({host->width(),host->height(),rounded_},
+        {bounds().x(),bounds().y(),width(),height()},point.x(),point.y(),count,vertical_menu_);
     gfx::Point local(fit.x, fit.y);
     views::View::ConvertPointToTarget(host,this,&local);
     return {local.x(),local.y(),fit.width,fit.height};

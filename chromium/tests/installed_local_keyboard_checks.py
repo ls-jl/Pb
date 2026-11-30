@@ -186,7 +186,7 @@ def run(adb, shell, read, profile, touch, runtime, work, remote, output, rendere
     def geometry(layout, composing=False, expanded=False, popup=0, password=False):
         return json.loads(subprocess.check_output([str(exporter), *map(str,
             (width, height, layout, 0, int(composing), popup, int(password),
-             int(portrait_toggle), int(expanded)))]))
+             int(portrait_toggle), int(expanded),10,0,int(not password)))]))
     def tap(x, y, hold=0):
         owner.check()
         x, y = raw_point(x, y, *profile.screen, profile.crop)
@@ -203,9 +203,7 @@ def run(adb, shell, read, profile, touch, runtime, work, remote, output, rendere
     def key(g, action, hold=0):
         rect(g, next(row['rect'] for row in g['keys'] if row['action'] == action), hold)
     def preview_point(g):
-        x,y,w,h = g['preview']
-        # Production RenderText is top-aligned, not vertically centred.
-        return x+18, y+min(14, h/2)
+        return g['selected_menu_anchor']
     def raw(g, x, y):
         a,b,c,d,e,f = g['affine']
         return raw_point(a*x+c*y+e, b*x+d*y+f, *profile.screen, profile.crop)
@@ -220,16 +218,7 @@ def run(adb, shell, read, profile, touch, runtime, work, remote, output, rendere
         time.sleep(.2)
     def menu_item(g, index):
         assert 0 <= index < 5
-        px,py,pw,ph = g['preview']
-        # Actual LocalKeyboardView uses Rect(g.preview, 1); the menu has a
-        # further two-pixel inset, with one or two rows depending on width.
-        pw,ph = pw-2,ph-2
-        columns = 5 if pw >= 280 else 3
-        rows = 1 if columns == 5 else 2
-        panel_h = min(ph-4, 40 if rows == 1 else 80)
-        left = px+3+(pw-4)*(index % columns)/columns
-        top = py+3+panel_h*(index//columns)/rows
-        rect(g,(left,top,(pw-4)/columns,panel_h/rows))
+        rect(g,g['selected_menu_items'][index])
     def open_selected_menu(g):
         x,y = preview_point(g)
         rect(g,(x-1,y-1,2,2),650)
@@ -483,8 +472,9 @@ def run(adb, shell, read, profile, touch, runtime, work, remote, output, rendere
             open_selected_menu(g)
             menu_item(g,1)  # Native Copy: only the newly typed canary is copied.
             key(g,'backspace')  # Delete selection, NOT one-character ADB loops.
-            rect(g,g['clipboard'])
-            rect(g,g['clipboard'])
+            for _ in range(2):
+                rect(g,g['clipboard'])
+                rect(g,g['clipboard_first_row'])
         batch_keys(g, ['text:x','text:y','text:z'])
         before_scroll = caret_frame(g,'multiline-tail')
         px,py,pw,ph = g['preview']
@@ -496,7 +486,7 @@ def run(adb, shell, read, profile, touch, runtime, work, remote, output, rendere
         scrolled = Image.open(output/'multiline-scrolled.png').convert('RGB')
         swipe_preview(g,end,start)
         returned = caret_frame(g,'multiline-returned')
-        results['multiline'] = dict(copy_paste_rounds=rounds,
+        results['multiline'] = dict(attempted_copy_paste_rounds=rounds,
             planned_canary_characters=len(seed)*2**rounds+3,
             actual_text_not_read=True, enter_or_done_used=False,
             **scroll_evidence(g,before_scroll,scrolled,returned))

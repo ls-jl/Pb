@@ -18,6 +18,7 @@
 #include <vector>
 #include "../embedder/pen_local_keyboard_theme.h"
 #include "../embedder/pen_screen_safety.h"
+#include "../embedder/pen_local_keyboard_layout.h"
 
 #define FROM_HERE 0
 #define METADATA_HEADER(a, b)
@@ -857,6 +858,27 @@ void SiblingMenuKeepsAnchorDuringCommand() {
     CHECK(h.preview.MenuBounds()==menu && h.preview.pressed_menu_==i);
     h.preview.End(hit,1);
     CHECK(h.actions==std::vector<std::string>{commands[i]});
+  }
+}
+
+void SplitPenMenuFitsBesidePreview() {
+  for (const auto& [w,hgt]:{std::pair{936,280},std::pair{960,266}}) {
+    for (int action=0;action<5;++action) {
+      Harness h;h.host.w=w;h.host.h=hgt;
+      auto g=pen::LocalKeyboardBounds(w,hgt,0,0);
+      const auto r=pen::LocalKeyboardInset(g.preview,1);
+      h.preview.SetBoundsRect({r.x,r.y,r.width,r.height});
+      h.host.AddChildView(h.preview.CreateEditMenu());
+      h.state.can_paste=h.state.can_undo=true;
+      h.OpenMenu();
+      auto menu=h.preview.MenuBounds();menu.Offset(r.x,r.y);
+      CHECK(menu.height()>=44 && menu.width()>=5*44 && h.host.GetLocalBounds().Contains(menu.CenterPoint()));
+      CHECK(!menu.Intersects(h.preview.bounds()));
+      const auto hit=h.preview.MenuItem(action).CenterPoint();
+      CHECK(h.preview.MenuHit(hit)==action);
+      h.preview.Begin(hit);h.preview.End(hit,1);
+      CHECK(h.actions.size()==1 && h.actions.back()==pen::kCommands[action]);
+    }
   }
 }
 
@@ -1717,6 +1739,7 @@ int main(int argc, char** argv) {
       {"sibling-handle-survives-zero-width-crossing", fixture::ActiveSiblingHandleSurvivesCrossing},
       {"captured-grip-keeps-finger-offset", fixture::CapturedGripKeepsFingerOffset},
       {"sibling-menu-keeps-anchor-during-command", fixture::SiblingMenuKeepsAnchorDuringCommand},
+      {"split-pen-menu-fits-beside-preview",fixture::SplitPenMenuFitsBesidePreview},
       {"password-no-word-copy-cut-or-plaintext-preview-magnifier", fixture::PasswordNeverSelectsWordOrPaintsPlaintext},
       {"gesture-multitouch-cancel-blocked-busy-and-recovery", fixture::GestureCancellationAndBlockedRecovery},
       {"gesture-selected-hold-terminal-events-and-menu", fixture::GestureSelectedHoldAndTerminalEvents},

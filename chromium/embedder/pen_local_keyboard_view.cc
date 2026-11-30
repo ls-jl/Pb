@@ -1227,16 +1227,7 @@ void LocalKeyboardView::Layout(PassKey) {
   if (expand_width_changed) StyleAction(candidate_expand_, "candidates-expand");
   if (clipboard_open_) {
     popup_->SetBounds(0,0,g.overlay.width,height());
-    const auto a = g.clipboard;
-    const int w = std::max(0,std::min(g.overlay.width-16, 336));
-    const int above=std::max(0,a.y-dock_top_-12);
-    const int below=std::max(0,g.overlay.height-a.y-a.height-12);
-    const bool open_below=state_.phone && above<240 && above<below;
-    const int h=std::min(240,open_below?below:above);
-    const auto fit=g.FitControl(LocalKeyboardRect{
-        std::clamp(a.x+a.width-w,8,std::max(8,g.overlay.width-w-8)),
-        open_below?a.y+a.height+4:a.y-h-4,w,h});
-    popup_panel_->SetBoundsRect(place(fit));
+    popup_panel_->SetBoundsRect(place(LocalKeyboardClipboardBounds(g,dock_top_)));
   } else if (popup_kind_ != LocalKeyboardPopup::kNone) {
     g.overlay.y=dock_top_;
     g.overlay.height=height();

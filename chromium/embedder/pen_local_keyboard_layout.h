@@ -238,6 +238,30 @@ inline LocalKeyboardRect LocalKeyboardInset(LocalKeyboardRect r, int inset) {
   return {r.x + x, r.y + y, r.width - 2 * x, r.height - 2 * y};
 }
 
+inline LocalKeyboardRect LocalKeyboardEditMenuBounds(ScreenSafety host,LocalKeyboardRect preview,
+    int anchor_x,int anchor_y,int commands,bool vertical) {
+  const int w=std::clamp(host.width-16,0,vertical?200:commands==2?188:360);
+  const int h=vertical?commands*52:48;
+  if (host.height<h+8 || w<=0) return {};
+  const int x=std::clamp(anchor_x-w/2,8,std::max(8,host.width-w-8));
+  const int above=preview.y-8-h,below=preview.y+preview.height+8;
+  if (above>=4 || below+h<=host.height-4) {
+    const auto box=host.Fit(LocalKeyboardRect{x,above>=4?above:below,w,h});
+    if (box.y+box.height<=preview.y || box.y>=preview.y+preview.height) return box;
+  }
+  // A short split screen can have no room above or below the editor.
+  // Use the key bank instead, keeping the protruding selection grips clear.
+  constexpr int grip_gap=24;
+  const int left=preview.x-grip_gap;
+  const int right=preview.x+preview.width+grip_gap;
+  const bool use_left=left>=host.width-right;
+  const int side_w=std::min(w,(use_left?left:host.width-right)-8);
+  if (side_w<(vertical?80:44*commands)) return {};
+  const auto box=host.Fit(LocalKeyboardRect{use_left?left-side_w:right,
+      std::clamp(anchor_y-h/2,4,host.height-h-4),side_w,h});
+  return (use_left?box.x+box.width<=left:box.x>=right)?box:LocalKeyboardRect{};
+}
+
 struct LocalKeyboardPopupGeometry {
   LocalKeyboardRect panel;
   std::vector<LocalKeyboardRect> items;
@@ -294,6 +318,17 @@ struct LocalKeyboardGeometry {
 
 inline int LocalKeyboardSafeMargin(int width, int height) {
   return width >= 240 && width < 400 && width < height ? 32 : 4;
+}
+
+inline LocalKeyboardRect LocalKeyboardClipboardBounds(const LocalKeyboardGeometry& g,int dock_top) {
+  const auto a=g.clipboard;
+  const int w=std::clamp(g.overlay.width-16,0,336);
+  const int above=std::max(0,a.y-dock_top-12);
+  const int below=std::max(0,g.overlay.height-a.y-a.height-12);
+  const bool open_below=dock_top>0 && above<240 && above<below;
+  const int h=std::min(240,open_below?below:above);
+  return g.FitControl({std::clamp(a.x+a.width-w,8,std::max(8,g.overlay.width-w-8)),
+      open_below?a.y+a.height+4:a.y-h-4,w,h});
 }
 
 inline std::vector<LocalKeyboardRect> LocalKeyboardEmojiKeyBounds(const LocalKeyboardGeometry& g) {

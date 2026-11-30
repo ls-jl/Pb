@@ -20,6 +20,14 @@ def check_exporter(project, directory, compiler):
         assert basic["candidates"][3] == 44 and basic["preview"][3] == 168
         if not reference:
             continue
+        for w,h in ((936,280),(960,266)):
+            args=[w,h,1,0,0,1,0,0,0,10,0,1]
+            g=json.loads(subprocess.check_output([str(binary),*map(str,args)],text=True))
+            assert [row['action'] for row in g['popup_keys']]==['layout:0','layout:1','layout:2','emoji-open']
+            assert all(x>=0 and y>=0 and cw>=44 and ch>=44 and x+cw<=g['preview'][0] and y+ch<=h
+                       for x,y,cw,ch in g['selected_menu_items'])
+            x,y,cw,ch=g['clipboard_first_row']
+            assert 0<=x<x+cw<=w and cw>=44 and ch==44 and 0<=y<y+ch<=g['clipboard'][1]
         for portrait in (False, True):
             for layout in range(3):
                 for page in range(3):
