@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <deque>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -26,6 +27,8 @@ namespace pen {
 struct LocalKeyboardState {
   bool dark = false;
   bool rounded_display = false;
+  bool phone = false;  // In-place editing above the docked legacy keys.
+  bool tall_display_ui = false;
   bool english_ui = false;
   uint64_t revision = 0;
   int layout = 0;  // zh26=0, en=1, zh9=2.
@@ -59,6 +62,7 @@ class LocalKeyboardView final : public views::View {
                     base::RepeatingCallback<void(gfx::Range)> select);
   ~LocalKeyboardView() override;
   void Update(const LocalKeyboardState& state);
+  void SetDockTop(int top);
   void ResetTransientUi();
   void ShowClipboard(const std::deque<std::u16string>& entries);
   void CancelHeldKeys();
@@ -83,9 +87,11 @@ class LocalKeyboardView final : public views::View {
   void SelectExact(uint64_t revision, size_t index);
   void StyleAction(views::MdTextButton* button, const std::string& action);
   void ShowPopup(LocalKeyboardPopup popup);
+  void SetEmojiPage(std::optional<size_t> category);
   void RaiseLayer();
 
   LocalKeyboardState state_;
+  int dock_top_ = 0;
   base::RepeatingCallback<void(std::string)> action_;
   base::RepeatingCallback<void(gfx::Range)> select_;
   raw_ptr<LocalKeyboardPreview> preview_ = nullptr;
@@ -103,7 +109,7 @@ class LocalKeyboardView final : public views::View {
   std::vector<std::string> popup_actions_;
   bool candidates_expanded_ = false;
   bool clipboard_open_ = false;
-  size_t emoji_category_ = 0;
+  std::optional<size_t> emoji_category_;
   bool touch_blocked_ = false;
   std::set<int> key_touch_contacts_;
   base::WeakPtr<views::View> key_touch_target_;

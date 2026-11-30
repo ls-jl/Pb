@@ -13,8 +13,11 @@
 #include "mojo/public/cpp/bindings/receiver_set.h"
 
 namespace os_crypt_async { class OSCryptAsync; }
+namespace content { class WebContents; }
 
 namespace pen {
+void SetWebContentsSiteMode(content::WebContents*, SiteMode);
+SiteMode WebContentsSiteMode(content::WebContents*);
 class CapturePermissions;
 class ExtensionContextServices;
 class GuestDirectory;

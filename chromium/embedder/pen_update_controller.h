@@ -6,6 +6,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 #include "base/files/file_path.h"
 #include "base/functional/callback.h"
@@ -26,10 +27,13 @@ struct UpdateSnapshot {
   UpdateStage stage = UpdateStage::kIdle;
   std::string current;
   std::string target;
+  std::string operation; // Native install UUID; never an arbitrary package path.
   std::string message;  // Stable localized message ID, never response text.
   std::vector<update::NoteSection> notes;
   DownloadProgress progress;
   bool notice = false;
+  bool test_channel = false;
+  bool channel_pending = false;
   // No firmware installer is source-qualified in this build. Do not promise
   // automatic installation until the native handoff and its cohort are admitted.
   bool install_available = false;
@@ -54,12 +58,16 @@ class UpdateController final {
       scoped_refptr<base::SequencedTaskRunner> io, Changed);
   ~UpdateController();
   const UpdateSnapshot& snapshot() const { return state_; }
+  uint64_t generation() const { return generation_; }
+  const char* CatalogRoot() const;
   void BrowserReady();
   void Check();
+  void ToggleTestChannel();
   void Download(Install);
   // Explicit native diagnostics only; the same downloader/verifier, but never
   // an installer callback. Does not fabricate application version or catalog.
   bool PrepareTransportTrial(const GURL&);
+  bool PrepareInstallTrial(std::string target, Install);
   void Cancel();
   void Later();
   void Shutdown();
@@ -93,13 +101,14 @@ class UpdateController final {
   void DiagnosticsAction(int action);
   void CancelDeviceDiagnostics();
   void DownloadFinished(uint64_t, bool, std::string);
-  void Verified(uint64_t, update::ArchiveResult);
+  void Verified(uint64_t, std::pair<update::ArchiveResult,bool>);
   scoped_refptr<base::SequencedTaskRunner> io_;
   std::shared_ptr<Storage> storage_;
   std::unique_ptr<ServiceNetwork> network_;
   std::unique_ptr<UpdateDownload> download_;
   std::unique_ptr<update::Catalog> catalog_;
   std::optional<GURL> transport_trial_;
+  std::string install_trial_;
   std::vector<update::Version> versions_;
   std::vector<update::Version> pending_notes_;
   size_t release_index_ = 0;

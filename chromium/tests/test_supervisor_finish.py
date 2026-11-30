@@ -171,9 +171,22 @@ import os, signal, socket, time
 from pathlib import Path
 var = Path(os.environ['CHROMIUM_VAR_DIR'])
 path = Path(os.environ['XDG_RUNTIME_DIR']) / 'pen-chromium'
+sample = os.environ['FINISH_TEST_DPI']
+if sample:
+    density = path.with_name('navigation-dpi')
+    density.write_text(sample)
+    density.chmod(0o600)
 server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 server.bind(str(path))
-signal.signal(signal.SIGTERM, lambda *_: exit(0))
+def stop(*_):
+    case = os.environ['FINISH_TEST_CASE']
+    if case.startswith('update') and case != 'update-missing-plane':
+        generation = int(os.environ['CHROMIUM_PLATFORM_GENERATION']) + (case == 'update-stale-plane')
+        receipt = path.with_name('plane-release')
+        receipt.write_text(os.environ['CHROMIUM_SESSION_ID']+'\n'+str(generation)+'\n'+str(os.getpid())+'\nreleased')
+        receipt.chmod(0o600)
+    raise SystemExit(0)
+signal.signal(signal.SIGTERM, stop)
 while True:
     if os.environ['FINISH_TEST_CASE'] != 'normal' and (var / 'browser-live').exists():
         raise SystemExit(17)
@@ -181,10 +194,30 @@ while True:
 '''
 
 BROWSER = r'''#!/usr/bin/python3
-import os, signal, time
+import os, signal, sys, time
 from pathlib import Path
+expected = os.environ['FINISH_TEST_DPI']
+values = [arg for arg in sys.argv if arg.startswith('--pen-navigation-dpi=')]
+(Path(os.environ['CHROMIUM_VAR_DIR']) / 'observed-dpi').write_text('\n'.join(values))
 if os.environ['FINISH_TEST_CASE'] == 'normal':
     raise SystemExit(74)
+if os.environ['FINISH_TEST_CASE'].startswith('update'):
+    # Native package/consent facts are a fixture boundary. The real supervisor
+    # and native Journal perform release admission, not a copied test model.
+    var=Path(os.environ['CHROMIUM_VAR_DIR']);operation='00000000-0000-4000-8000-000000000001'
+    folder=var/'updates';folder.mkdir(mode=0o700)
+    (folder/'bridge.lock').touch(mode=0o600)
+    (folder/'operations').mkdir(mode=0o700)
+    op=folder/'operations'/operation;op.mkdir(mode=0o700)
+    pid=os.getppid();birth=Path('/proc/'+str(pid)+'/stat').read_text().rsplit(')',1)[1].split()[19]
+    record=dict(schema='1',appid='8001237796221269',operation=operation,current='1.1.1',target='1.1.2',
+        session=os.environ['CHROMIUM_SESSION_ID'],generation='1',supervisor=str(pid),birth=birth,
+        sha256='b'*64,contract='c'*64,bytes='7',stage='prepared',reopen='1',old_jsapi_name='libjsapi_browser_12345_1.so')
+    for name in ('app','engine','jsapi','jsapi_build','old_app','old_engine','old_contract','old_jsapi_build','old_jsapi'):record[name]='d'*64
+    for path,text in ((op/'install.v1',''.join(k+'='+v+'\n' for k,v in sorted(record.items()))),
+                      (folder/'bridge.active',operation+'\n')):
+        path.write_text(text);path.chmod(0o600)
+    raise SystemExit(71)
 signal.signal(signal.SIGTERM, lambda *_: exit(23))
 (Path(os.environ['CHROMIUM_VAR_DIR']) / 'browser-live').write_text('ready')
 while True:
@@ -272,10 +305,14 @@ with tempfile.TemporaryDirectory(prefix='supervisor-finish-') as temporary:
             CHROMIUM_PANEL_WIDTH='960', CHROMIUM_PANEL_HEIGHT='266', CHROMIUM_PANEL_ROTATION='270',
             CHROMIUM_SCANOUT_X='107', CHROMIUM_SCANOUT_Y='0',
             FINISH_TEST_CASE=case, FINISH_TEST_LOST_LEADER=lost, FINISH_TEST_ACK=ack,
+            FINISH_TEST_DPI=['254','99','651','','250junk','100','650'][index],
         )
         result = run([str(binary)], env=environment)
         expected = 74 if case == 'normal' and ack == 'ok' else 93
         assert result.returncode == expected, (case, lost, ack, result.returncode, result.stderr)
+        sample=environment['FINISH_TEST_DPI']
+        expected_dpi='--pen-navigation-dpi='+sample if sample in ('100','254','650') else ''
+        assert (var/'observed-dpi').read_text()==expected_dpi
         rows = re.findall(
             r'^Pen consumer finished: session=([a-f0-9]+) generation=(\d+) consumer=(\S+) '
             r'pid=(\d+) gone=([01]) code=(-?\d+) wait_status=(-?\d+) wait_errno=(\d+)$',
@@ -300,6 +337,24 @@ with tempfile.TemporaryDirectory(prefix='supervisor-finish-') as temporary:
         assert ipc.exists() == bool(lost), result.stderr
         if lost:
             # Only fixture-created IPC remains; all leaders were really reaped.
+            assert sorted(path.name for path in ipc.iterdir()) == (
+                (['navigation-dpi'] if sample else [])+['pen-chromium', 'prefer-60hz'])
+            policy = ipc / 'prefer-60hz'
+            assert policy.stat().st_mode & 0o777 == 0o600 and policy.read_text() in ('0','1')
             (ipc / 'pen-chromium').unlink()
+            policy.unlink()
+            (ipc / 'navigation-dpi').unlink(missing_ok=True)
             ipc.rmdir()
     print('Production teardown/owner decisions ASan/UBSan: accurate logs, stop/retain, strict ACK/exit gating and no restart passed')
+    for index,case in enumerate(('update-ok','update-missing-plane','update-stale-plane')):
+        var=root/('update-var-'+str(index));var.mkdir(mode=0o700)
+        (var/'browser-session').write_text(session);(var/'browser-session').chmod(0o600)
+        environment.update(CHROMIUM_VAR_DIR=str(var),FINISH_TEST_CASE=case,
+            FINISH_TEST_LOST_LEADER='',FINISH_TEST_ACK='ok',FINISH_TEST_DPI='')
+        result=run([str(binary)],env=environment)
+        assert result.returncode==(71 if case=='update-ok' else 76),(case,result.stderr)
+        op=var/'updates/operations/00000000-0000-4000-8000-000000000001'
+        assert (op/'release.v1').exists()==(case=='update-ok')
+        assert ('stage=stopping\n' in (op/'install.v1').read_text())==(case=='update-ok')
+        assert 'retrying CPU once' not in result.stderr
+    print('Actual supervisor update release: matching plane ACK accepted; absent/stale ACK denied; no CPU retry')

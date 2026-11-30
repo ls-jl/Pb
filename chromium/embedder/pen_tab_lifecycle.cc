@@ -1,6 +1,7 @@
 // Copyright 2026 The Chromium Authors
 // Use of this source code is governed by a BSD-style license in LICENSE.
 #include "pen_browser/pen_window.h"
+#include "pen_browser/pen_browser_context.h"
 #include "pen_browser/pen_chrome_controls.h"
 #include "base/functional/bind.h"
 #include "base/logging.h"
@@ -18,10 +19,11 @@
 namespace pen {
 struct TabOpenRequest {
   TabOpenRequest(const content::OpenURLParams& requested,
-      base::OnceCallback<void(content::NavigationHandle&)> done)
-      :params(requested),callback(std::move(done)) {}
+      base::OnceCallback<void(content::NavigationHandle&)> done, SiteMode inherited_mode)
+      :params(requested),callback(std::move(done)),site_mode(inherited_mode) {}
   content::OpenURLParams params;
   base::OnceCallback<void(content::NavigationHandle&)> callback;
+  const SiteMode site_mode;
 };
 bool Window::CanStageDeferredPopup(content::RenderFrameHost* opener, const GURL& target) const {
   return opener && contents_ && content::WebContents::FromRenderFrameHost(opener) == contents_.get() &&
@@ -74,7 +76,9 @@ content::WebContents* Window::AddNewContents(content::WebContents* source,
   deferred_popup_ = std::move(child);
   deferred_popup_->WasHidden();
   deferred_popup_->SetAudioMuted(true);
+  SetWebContentsSiteMode(deferred_popup_.get(), EffectiveSiteMode());
   deferred_popup_->SetUserAgentOverride(contents_->GetUserAgentOverride(), true);
+  deferred_popup_->NotifyPreferencesChanged();
   auto sequence = ++deferred_popup_sequence_;
   deferred_popup_observer_ =
       std::make_unique<DeferredPopupObserver>(deferred_popup_.get(), weak_factory_.GetWeakPtr(), sequence);
@@ -108,6 +112,7 @@ void Window::PresentDeferredPopup(uint64_t sequence, int entry_id, bool record_v
   tab.url = url.spec();
   tab.title = base::UTF16ToUTF8(deferred_popup_->GetTitle());
   tab.active = true;
+  tab_site_modes_.Set(tab.id, WebContentsSiteMode(deferred_popup_.get()));
   state_.tabs[active_tab_].active = false;
   state_.tabs.push_back(std::move(tab));
   active_tab_ = state_.tabs.size() - 1;
@@ -138,6 +143,12 @@ void Window::DidStartNavigation(content::NavigationHandle* navigation) {
 
 content::WebContents* Window::OpenURLFromTab(content::WebContents* source,const content::OpenURLParams& params,
     base::OnceCallback<void(content::NavigationHandle&)> callback) {
+  return OpenURLWithSiteMode(source, params, std::move(callback), EffectiveSiteMode());
+}
+
+content::WebContents* Window::OpenURLWithSiteMode(content::WebContents* source,
+    const content::OpenURLParams& params,
+    base::OnceCallback<void(content::NavigationHandle&)> callback, SiteMode mode) {
   if(closing_||exiting_||pending_restart_||tab_departure_.busy()||source!=contents_.get()||!source)return nullptr;
   if(!params.url.is_valid() || !(params.url.SchemeIsHTTPOrHTTPS() || params.url.SchemeIsFile() || params.url.SchemeIs("about")))return nullptr;
   if(params.disposition==WindowOpenDisposition::CURRENT_TAB) {
@@ -154,11 +165,12 @@ content::WebContents* Window::OpenURLFromTab(content::WebContents* source,const 
   if(params.disposition==WindowOpenDisposition::NEW_BACKGROUND_TAB) {
     auto self=weak_factory_.GetWeakPtr();
     CaptureTab();StoredTab tab;tab.id=state_.next_tab_id++;tab.url=params.url.spec();
+    tab_site_modes_.Set(tab.id, mode);
     state_.tabs.push_back(std::move(tab));Persist("background_tab_created");
     if(!self)return nullptr;
     UpdateToolbar();if(self)self->NotifyExtensionTabsChanged();return nullptr;
   }
-  auto request=std::make_shared<TabOpenRequest>(params,std::move(callback));
+  auto request=std::make_shared<TabOpenRequest>(params,std::move(callback),mode);
   PostTabChange({TabAction::kOpen,0,std::move(request)});
   return nullptr;
 }
@@ -269,12 +281,14 @@ void Window::ApplyTabChange(TabChange change) {
     case TabAction::kNew:
     case TabAction::kOpen:{
       StoredTab tab;tab.id=state_.next_tab_id++;tab.url=destination.spec();tab.active=true;
+      if (open) tab_site_modes_.Set(tab.id,open->site_mode);
       state_.tabs.push_back(std::move(tab));active_tab_=state_.tabs.size()-1;reason=open?"popup_created":"tab_created";break;
     }
     case TabAction::kClose:{
       replace=found->active;
       auto current=state_.tabs[active_tab_].id;
       auto closed=static_cast<size_t>(found-state_.tabs.begin());
+      tab_site_modes_.Remove(found->id);
       state_.tabs.erase(found);++close_epoch_;
       if(state_.tabs.empty()){
         StoredTab tab;tab.id=state_.next_tab_id++;tab.url=destination.spec();tab.active=true;
@@ -286,7 +300,10 @@ void Window::ApplyTabChange(TabChange change) {
     }
   }
   for(size_t i=0;i<state_.tabs.size();++i)state_.tabs[i].active=i==active_tab_;
-  if(open)ClosePanel();
+  if (replace && !internal_entries_.empty()) {
+    ClosePanel();
+    internal_entries_.clear();internal_index_=-1;
+  } else if(open)ClosePanel();
   else if(change.action!=TabAction::kClose&&tabs_open_)ToggleTabs();
   if(replace){CreateContents();if(!open && !change.defer_load)RestoreTab();}
   base::WeakPtr<content::NavigationHandle> handle;

@@ -387,11 +387,13 @@ if engine == 'pen_browser':
         'chromium/runtime/pen-launch-diag.cc','chromium/shared/pen-launch-input.h',
         'chromium/shared/pen-gpu-diagnostics.h','chromium/runtime/pen-boot-readback.h',
         'chromium/shared/pen-launch-budget.h','chromium/shared/pen-renderer-state.h',
-        'chromium/shared/pen-drm-device.h',
+        'chromium/shared/pen-drm-device.h','chromium/shared/pen-update-job.h','chromium/shared/pen-update-bridge.h',
         'chromium/runtime/pen-supervisor.cc','chromium/runtime/pen-memory-safety.h','chromium/runtime/pen-platform-startup.h','chromium/runtime/pen-firmware-mali.h',
         'chromium/platform/media/pen-capture-discovery.h','chromium/platform/media/pen-media-launch.h',
         'chromium/platform/pen-display-profile.h',
         'chromium/licenses/PenChat-UI-NOTICE','chromium/licenses/PenChat-UI-source.json',
+        'chromium/licenses/PenChat-Update-NOTICE',
+        'chromium/licenses/PenChat-Update-source.json',
         'chromium/shared/pen-run-evidence.h',
         'chromium/shared/pen-private-state.h','chromium/shared/pen-device-consent.h','chromium/shared/pen-run-log.h',
         'chromium/shared/pen-code-cache-policy.h','chromium/shared/pen-diagnostic-profile.h',
@@ -437,7 +439,7 @@ if platform:
     shutil.copy2(stage / 'pen-backend.so', temporary / 'modules/pen-backend.so')
 strip = source / 'third_party/llvm-build/Release+Asserts/bin/llvm-strip'
 executables = [engine, 'libEGL.so', 'libGLESv2.so']
-if engine == 'pen_browser': executables.append('pen_state')
+if engine == 'pen_browser': executables.extend(('pen_state','pen-update-verify'))
 if engine == 'content_shell': executables.append('chrome_crashpad_handler')
 for name in executables:
     subprocess.run([str(strip), '--strip-all', '-o', str(temporary / name), str(output / name)], check=True)
@@ -618,7 +620,9 @@ run_helper([clang, '--target=aarch64-buildroot-linux-gnu', '--sysroot=' + str(sd
 for name in ((engine,'weston') if cpu_clean else (engine,'weston','libexec/pen-gpu-probe')):
     (temporary / name).chmod(0o755)
 if engine == 'content_shell': (temporary / 'run.sh').chmod(0o755)
-if engine == 'pen_browser': (temporary / 'pen_state').chmod(0o755)
+if engine == 'pen_browser':
+    (temporary / 'pen_state').chmod(0o755)
+    (temporary / 'pen-update-verify').chmod(0o755)
 if engine == 'pen_browser': (temporary / 'libexec/browser-spawn').chmod(0o755)
 if engine == 'pen_browser':
     (temporary / 'browser-supervisor').chmod(0o755)

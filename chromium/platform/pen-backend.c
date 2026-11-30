@@ -5,6 +5,7 @@
 #define _GNU_SOURCE
 #include "pen-kms.h"
 #include "../shared/pen-drm-device.h"
+#include "../shared/pen-plane-release.h"
 #include "pen-fence.h"
 #include "pen-acquire-fences.h"
 #include "pen-source-sync-trace.h"
@@ -1071,7 +1072,10 @@ static void destroy_backend(struct weston_compositor *c)
     }
     if (b->retain_scanout) return;
     if (b->gbm) gbm_device_destroy(b->gbm);
-    close(b->kms.fd);
+    const bool plane_released=b->kms.current_fb==0;
+    const bool closed=close(b->kms.fd)==0;
+    pen_write_plane_release(getenv("XDG_RUNTIME_DIR"),getenv("CHROMIUM_SESSION_ID"),
+                            getenv("CHROMIUM_PLATFORM_GENERATION"),plane_released && closed);
     free(b);
 }
 
@@ -1100,11 +1104,29 @@ WL_EXPORT int weston_backend_init(struct weston_compositor *c, struct weston_bac
     if (b->kms.fd < 0) goto fail;
     const char *connector=getenv("CHROMIUM_DRM_CONNECTOR");
     uint32_t crtc_hint=0;
+    struct pen_panel_mm panel={0};
     if (connector) {
-        crtc_hint=pen_kms_connector_crtc(b->kms.fd,connector);
+        crtc_hint=pen_kms_connector_crtc(b->kms.fd,connector,&panel);
         if (!crtc_hint) goto fail;
     }
     if (pen_kms_open(&b->kms, b->kms.fd, crtc_hint, width, height, x, y)) goto fail;
+    const unsigned dpi=pen_kms_navigation_dpi(&b->kms.mode,panel);
+    const char *ipc=getenv("XDG_RUNTIME_DIR");
+    if (dpi && ipc && ipc[0]=='/') {
+        int dir=open(ipc,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+        struct stat st;
+        if (dir>=0 && !fstat(dir,&st) && st.st_uid==geteuid() && (st.st_mode&0777)==0700) {
+            int fd=openat(dir,"navigation-dpi",O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600);
+            if (fd>=0) {
+                char value[8];
+                int length=snprintf(value,sizeof(value),"%u",dpi);
+                if (length<1 || length>=(int)sizeof(value) || write(fd,value,(size_t)length)!=length)
+                    unlinkat(dir,"navigation-dpi",0);
+                close(fd);
+            }
+        }
+        if (dir>=0) close(dir);
+    }
     b->compositor = c;
     b->use_gl = config->use_gl;
     c->repaint_msec=pen_repaint_window(c->repaint_msec,b->use_gl);

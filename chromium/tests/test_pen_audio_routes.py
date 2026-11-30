@@ -10,10 +10,12 @@ SOURCE = Path(os.environ.get(
     'CHROMIUM_SOURCE', '/srv/chromium-build/research/chromium/chromium-150'))
 ENGINE_METHODS = {
     'media/audio/alsa/alsa_output.cc': (
+        'void AlsaPcmOutputStream::SetPenGain(',
         'bool AlsaPcmOutputStream::SetPenDevice(',
         'bool AlsaPcmOutputStream::DropPenDevice(',
         'void AlsaPcmOutputStream::WritePacket('),
     'media/audio/alsa/audio_manager_alsa.cc': (
+        'void AudioManagerAlsa::SetPenOutputGain(',
         'bool ValidPenBluetoothAddress(', 'bool AudioManagerAlsa::ConfigurePenOutput(',
         'void AudioManagerAlsa::PenOutputFailed('),
 }

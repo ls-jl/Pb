@@ -8,6 +8,7 @@
 #include <utility>
 
 using SkColor=uint32_t;
+constexpr SkColor SK_ColorTRANSPARENT=0;
 enum class SkBlendMode { kSrcOver };
 namespace gfx { struct VectorIcon {}; }
 namespace vector_icons { const gfx::VectorIcon kKeyboardArrowUpIcon,kKeyboardArrowDownIcon; }
@@ -47,6 +48,7 @@ struct MdTextButton : Button {
   int GetCornerRadii() { return 8; }
   int width() { return 48; }
   void SetBackground(Paint p) { paint=p; }
+  void SetBackground(std::nullptr_t) { paint={}; }
   void SetBgColorOverrideDeprecated(uint32_t color) { base_background=color;UpdateColors(); }
   void SetEnabledTextColors(uint32_t color) { for(int i=0;i<STATE_DISABLED;++i)text_colors[i]=color;UpdateColors(); }
   void SetImageModel(int state,std::optional<ui::ImageModel> image) { icons[state]=image; }
@@ -59,7 +61,8 @@ struct MdTextButton : Button {
 }
 namespace pen {
 struct LocalKeyboardState {
-  bool dark=false,english_ui=false,shift=false,shift_locked=false,busy=false,password=false;
+  bool dark=false,english_ui=false,shift=false,shift_locked=false,busy=false,password=false,phone=false;
+  bool tall_display_ui=false;
   int page=0,layout=0;
 };
 const gfx::VectorIcon kShiftLockIcon;
@@ -70,12 +73,15 @@ std::u16string ActionLabel(const std::string&,std::u16string fallback,const Loca
 struct LocalKeyboardButton final : views::MdTextButton {
   void FitText() {}
   bool dark_=true,selected_=false,primary_=false;
-  void ConfigureColors(bool,bool,bool);
+  bool bare_=false;
+  void ConfigureColors(bool,bool,bool,bool);
   void UpdateColors() override;
 };
 struct LocalKeyboardView {
   LocalKeyboardState state_;
-  bool expanded_=false,candidates_expanded_=false;
+  bool candidates_expanded_=false;
+  int dock_top_=0;
+  std::optional<size_t> emoji_category_;
   int width() const { return 936; }
   int height() const { return 280; }
   void StyleAction(views::MdTextButton*,const std::string&);
@@ -105,6 +111,20 @@ int main() {
   assert(key.paint.background==0xffd2e3fc && key.text_colors[key.STATE_NORMAL]==0xff174ea6);
   view.StyleAction(&key,"done");
   assert(key.paint.background==0xff1a73e8 && key.text_colors[key.STATE_NORMAL]==0xffffffff);
+  view.emoji_category_=2;
+  view.StyleAction(&key,"emoji-category:2");
+  assert(key.paint.background==0xffd2e3fc);
+  view.StyleAction(&key,"emoji-category:1");
+  assert(key.paint.background==0xffffffff);
+  view.state_.phone=true;
+  for (bool tall:{false,true}) {
+    view.state_.tall_display_ui=tall;
+    view.StyleAction(&key,"language");assert(key.paint.background==0 && key.bare_);
+    view.StyleAction(&key,"done");assert(key.paint.background==0 && key.bare_);
+    view.StyleAction(&key,"shift");assert(key.paint.background==0xffd2e3fc && !key.bare_);
+  }
+  view.state_.phone=false;
+  view.state_.tall_display_ui=false;
 
   // Theme changes clear every light-only icon/disabled override. Dark states
   // continue through the base painter; no light state color is reapplied.

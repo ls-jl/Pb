@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <tuple>
@@ -16,7 +17,14 @@
 struct Log {template<class T>Log& operator<<(const T&){return *this;}};
 #define LOG(level) Log()
 unsigned SkColorSetARGB(int,int,int,int){return 0;}
+namespace extensions {
+struct ExtensionRegistry {
+  static ExtensionRegistry* Get(int*){return nullptr;}
+  const void* GetInstalledExtension(const std::string&) const{return nullptr;}
+};
+}
 namespace base {
+struct TimeTicks {};
 struct CommandLine {
   static CommandLine* ForCurrentProcess(){static CommandLine value;return &value;}
   bool HasSwitch(const char*)const{return false;}
@@ -38,6 +46,7 @@ struct View {
   bool GetVisible()const{return visible;}
   void SetVisible(bool value){visible=value;}
   void SetBackground(void*){}
+  void InvalidateLayout(){}
   void SetCanProcessEventsWithinSubtree(bool value){events=value;}
   Layer* layer(){return &paint;}
 };
@@ -55,10 +64,21 @@ struct Timer {
   void Fire(){auto fn=std::move(callback);callback={};if(fn)fn();}
 };
 namespace pen {
-unsigned Background(bool){return 0;}
+struct NativePanelRoute {
+  Panel panel=Panel::kNone;
+  bool is_valid()const{return panel==Panel::kSettings;}
+  bool operator==(const NativePanelRoute&)const=default;
+};
+NativePanelRoute InternalRoute(Panel panel,const std::string&,const std::string&){return {panel};}
+struct InternalPage {
+  static InternalPage* FromWebContents(int*){static InternalPage page;return &page;}
+  void SetInteractive(bool value){interactive=value;}
+  bool interactive=true;
+};
 struct Window {
   bool exiting_=false,closing_=false,pending_restart_=false,tabs_open_=false,pages_has_next_=true,dark_=false;
   bool panel_closing_=false,capsule_web_gesture_=true;
+  bool fullscreen_=false,recovery_needed_=false;
   int* editor_=nullptr;
   views::View scroll,dismiss,header;
   Pointer<views::View> tabs_scroll_{&scroll},dismiss_{&dismiss},panel_header_{&header};
@@ -67,20 +87,60 @@ struct Window {
   std::map<Panel,int> panel_offsets_;
   std::vector<Panel> panel_stack_;
   std::vector<int> pages_{1};
+  struct Entry {Panel panel;std::string choice,extension;bool global=false;};
+  std::vector<Entry> internal_entries_;
+  int internal_index_=-1;
+  std::unique_ptr<int> internal_contents_=std::make_unique<int>(0);
+  std::unique_ptr<int> context_=std::make_unique<int>(0);
+  struct Page {
+    struct Controller {
+      int back=0,forward=0;
+      bool CanGoBack()const{return true;}
+      bool CanGoForward()const{return true;}
+      void GoBack(){++back;}
+      void GoForward(){++forward;}
+    } controller;
+    bool IsCrashed()const{return false;}
+    Controller& GetController(){return controller;}
+  } web_page;
+  Page* contents_=&web_page;
+  NativePanelRoute internal_route_;
+  std::string choice_key_,selected_extension_;
+  std::vector<int> extension_entries_;
+  bool choice_global_=false;
   int page_offset_=99,last_offset=-1,refreshes=0,updates=0;
   uint64_t panel_epoch_=0,toolbar_visibility_epoch_=0;
   std::string status_;
   Timer toolbar_timer_,capsule_animation_,panel_close_timer_;
   CapsuleState capsule_;
+  bool capsule_controls_held_=false;
+  base::TimeTicks capsule_scroll_begin_,capsule_scroll_sent_,capsule_scroll_ack_,capsule_release_;
+  const void* capsule_scroll_widget_=nullptr;
+  views::View layout;views::View* root_=&layout;
   struct Factory {Window* owner;Window* GetWeakPtr(){return owner;}}weak_factory_{this};
-  void RebuildPanel(int value){last_offset=value;}
+  void RebuildPanel(int value){
+    last_offset=value;
+    if(panel_==Panel::kSettings)internal_route_={panel_};
+  }
   void UpdateToolbar(){++updates;keyboard.blocked=panel_closing_ || panel_!=Panel::kNone;}
   unsigned focus_requests=0;
   void RestoreContentInputFocus(){if(!closing_ && !exiting_ && !pending_restart_ && panel_==Panel::kNone && !panel_closing_)++focus_requests;}
   void AnimateCapsule(bool expanded){capsule_.SetExpanded(expanded);capsule_.SetProgress(expanded?0:1);}
   void RefreshPages(){++refreshes;}void RefreshProfiles(){}void RefreshExtensions(){}
+  bool InternalPageVisible()const{return internal_route_.is_valid();}
+  bool DisplaysScrollablePage()const{return !panel_closing_&&
+      (panel_==Panel::kNone||(InternalPageVisible()&&panel_==Panel::kSettings));}
+  Page* DisplayedContents()const{return contents_;}
+  bool CanToggleToolbar()const{return !pending_restart_&&!closing_&&!exiting_;}
+  void ClosePageToolsAudio(){}void ClearInternalPage(){internal_route_={};}
+  void SaveInternalEntry(Panel panel,bool returning){
+    if(!returning){internal_entries_.push_back({panel,{}, {},false});internal_index_=0;}
+  }
+  void RefreshToolbarInputWidgets(){}
   void ShowPanel(Panel,bool=false);void BackPanel();void ClosePanel();void CancelToolbarVisibility();
+  void DismissPanel();bool CanNavigateChrome(bool)const;void NavigateChrome(bool);bool CanSwipeBack()const;
 };
+bool InternalModal(Panel panel){return panel==Panel::kConfirm||panel==Panel::kEdit;}
 PRODUCTION_METHODS
 }
 int main() {
@@ -93,7 +153,7 @@ int main() {
     assert(w.pages_.empty()&&w.page_offset_==0&&!w.pages_has_next_&&w.refreshes==1);
     w.pages_={5};w.page_offset_=2;w.ShowPanel(Panel::kEdit);
     assert(w.panel_stack_==std::vector<Panel>({Panel::kMenu,leaf}));
-    w.BackPanel();assert(w.panel_==leaf&&w.last_offset==37&&w.pages_==std::vector<int>{5}&&w.page_offset_==2);
+    w.BackPanel();assert(w.panel_==leaf&&w.last_offset==37&&w.pages_.empty()&&w.page_offset_==0);
     w.BackPanel();assert(w.panel_==Panel::kMenu&&w.panel_stack_.empty()&&w.last_offset==37&&w.keyboard.blocked);
     w.BackPanel();assert(w.panel_==Panel::kNone&&w.keyboard.blocked&&w.panel_closing_&&!w.scroll.events&&!w.header.events);
     assert(w.focus_requests==0);
@@ -117,5 +177,21 @@ int main() {
     w.panel_close_timer_.Fire();assert(!w.scroll.visible&&!w.keyboard.blocked&&w.focus_requests==1);
     w.ShowPanel(Panel::kMenu);w.ClosePanel();late=w.panel_close_timer_.callback;
     const int updates=w.updates;w.closing_=true;late();assert(w.updates==updates&&w.focus_requests==1);
+  }
+  {
+    Window w;w.ShowPanel(Panel::kSettings);
+    assert(w.InternalPageVisible()&&!w.scroll.visible);
+    w.ShowPanel(Panel::kConfirm);
+    assert(w.InternalPageVisible()&&w.scroll.visible&&w.dismiss.visible);
+    assert(!InternalPage::FromWebContents(w.internal_contents_.get())->interactive);
+    assert(!w.CanSwipeBack());
+    w.last_offset=99;w.NavigateChrome(false);
+    assert(w.InternalPageVisible()&&!w.scroll.visible&&w.last_offset==99);
+    assert(w.CanSwipeBack());
+    w.NavigateChrome(false);
+    assert(!w.InternalPageVisible()&&w.internal_index_==-1&&w.web_page.controller.back==0);
+    assert(w.CanNavigateChrome(true));
+    w.NavigateChrome(true);
+    assert(w.InternalPageVisible()&&w.web_page.controller.forward==0);
   }
 }

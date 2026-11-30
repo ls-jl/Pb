@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
 #include "pen_browser/pen_audio_routes.h"
+#include "pen_browser/pen_preferences.h"
 
 #include <algorithm>
 #include <utility>
@@ -10,11 +11,12 @@
 
 namespace pen {
 
-AudioRoutes::AudioRoutes(std::string workdir, base::RepeatingCallback<void(bool)> changed)
+AudioRoutes::AudioRoutes(std::string workdir,int gain_percent,base::RepeatingCallback<void(bool)> changed)
     : changed_(std::move(changed)),
       monitor_(base::ThreadPool::CreateSequencedTaskRunner(
                    {base::MayBlock(), base::TaskPriority::USER_VISIBLE}),
-               std::move(workdir)) {
+               std::move(workdir)),
+      gain_percent_(std::clamp(gain_percent,kAudioGainMin,kAudioGainMax)) {
   poll_timer_.Start(FROM_HERE, base::Milliseconds(250), this, &AudioRoutes::Poll);
   Poll();
 }
@@ -33,28 +35,28 @@ void AudioRoutes::Observed(BluetoothSnapshot snapshot) {
   poll_pending_ = false;
   const bool host_changed = host_accepts_input_ != snapshot.host_accepts_input;
   host_accepts_input_ = snapshot.host_accepts_input;
-  const bool endpoints_changed = outputs_ != snapshot.outputs;
   const auto old_generation = state_.generation();
-  if (!snapshot.removed.empty()) {
-    std::vector<std::string> retained;
-    for (const auto& item : outputs_) {
-      if (std::ranges::find(snapshot.removed, item.address) == snapshot.removed.end())
-        retained.push_back(item.address);
-    }
-    state_.SetEndpoints(std::move(retained));
-    // Post the protected transition even if the same A2DP PCM has already
-    // returned by the time the refreshed snapshot is read.
-    if (state_.generation() != old_generation)
-      Apply();
+  std::vector<BluetoothOutput> ordered;
+  const auto address = &BluetoothOutput::address;
+  for (const auto& old : outputs_) {
+    auto live = std::ranges::find(snapshot.outputs, old.address, address);
+    if (live != snapshot.outputs.end() &&
+        std::ranges::find(snapshot.removed, old.address) == snapshot.removed.end())
+      ordered.push_back(*live);
   }
-  outputs_ = std::move(snapshot.outputs);
+  for (auto& live : snapshot.outputs) {
+    if (std::ranges::find(ordered, live.address, address) == ordered.end())
+      ordered.push_back(std::move(live));
+  }
+  const bool endpoints_changed = outputs_ != ordered;
+  outputs_ = std::move(ordered);
   std::vector<std::string> addresses;
   for (const auto& item : outputs_)
     addresses.push_back(item.address);
-  state_.SetEndpoints(std::move(addresses));
+  state_.SetEndpoints(std::move(addresses), snapshot.removed);
   Apply();
   const bool changed = endpoints_changed || old_generation != state_.generation();
-  if (changed || host_changed || state_.notice())
+  if (changed || host_changed)
     changed_.Run(changed);
 }
 
@@ -77,29 +79,15 @@ void AudioRoutes::MuteOrRestore() {
 }
 
 void AudioRoutes::Retry() {
-  state_.ReconnectService();
+  state_.Retry();
   Apply();
   changed_.Run(true);
 }
-
-void AudioRoutes::Answer(uint64_t loss, NoticeAction action) {
-  if (!state_.notice() || state_.loss() != loss)
-    return;
-  switch (action) {
-    case NoticeAction::kDismiss:
-      state_.DismissNotice();
-      break;
-    case NoticeAction::kKeepMuted:
-      state_.KeepMuted();
-      break;
-    case NoticeAction::kRestoreSpeaker:
-      if (!state_.target().empty())
-        return;
-      state_.Restore();
-      break;
-  }
-  Apply();
-  changed_.Run(true);
+void AudioRoutes::SetGainPercent(int percent) {
+  percent=std::clamp(percent,kAudioGainMin,kAudioGainMax);
+  if (gain_percent_==percent) return;
+  gain_percent_=percent;
+  if (control_.is_bound()) control_->SetGainPercent(gain_percent_);
 }
 
 void AudioRoutes::Apply() {
@@ -110,6 +98,7 @@ void AudioRoutes::Apply() {
                                            client_.BindNewPipeAndPassRemote());
     control_.set_disconnect_handler(base::BindOnce(
         &AudioRoutes::ServiceDisconnected, weak_.GetWeakPtr()));
+    control_->SetGainPercent(gain_percent_);
   }
   sent_generation_ = state_.generation();
   control_->Select(sent_generation_, state_.target(), state_.muted(),

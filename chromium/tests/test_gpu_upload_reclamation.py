@@ -167,7 +167,8 @@ def main():
         units += [google / name for name in ('googletest/src/gtest-all.cc', 'googlemock/src/gmock-all.cc')]
         units += [project / 'chromium/tests/gpu_upload_test_main.cc', runtime_fixture,
                   project / 'chromium/tests/gpu_upload_mapped_test.cc',
-                  source / 'base/memory_coordinator/test_memory_consumer_registry.cc']
+                  source / 'base/memory_coordinator/test_memory_consumer_registry.cc',
+                  source / 'base/test/scoped_command_line.cc']
         units += [policy_host if name.endswith('_unittest.cc') else work / name
                   for name in policy_units] + [feature_unit]
         fingerprints.update({path: hashlib.sha256(path.read_bytes()).hexdigest() for path in units})

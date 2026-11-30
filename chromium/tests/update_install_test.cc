@@ -234,6 +234,18 @@ void PrepareUnmapped(NativeFixture& f, NoReferencesPlatform& platform) {
 
 int main(int argc, char** argv) {
   // Reexecuted through the real fixed-argv executor, not a shell or fake return.
+  if (argc == 3 && (std::string(argv[1]) == "install" || std::string(argv[1]) == "start")) {
+    const std::string mode = argv[2];
+    if (mode == "prefixed") printf("%s:\n{\"ret\":0}\n", argv[1]);
+    else if (mode == "prefixed-crlf") printf("%s:\r\n{\"ret\":0}\r\n", argv[1]);
+    else if (mode == "wrong-prefix") puts("start:\n{\"ret\":0}");
+    else if (mode == "unexpected-line") puts("warning\ninstall:\n{\"ret\":0}");
+    else if (mode == "duplicate-prefix") puts("install:\ninstall:\n{\"ret\":0}");
+    else if (mode == "prefixed-error") puts("install:\n{\"ret\":3}");
+    else if (mode == "trailing-output") puts("install:\n{\"ret\":0}\nunexpected");
+    else return 8;
+    return 0;
+  }
   if (argc > 1 && std::string(argv[1]).find("fixture-") == 0) {
     if (std::string(argv[1]) == "fixture-sleep") { sleep(30); return 0; }
     if (std::string(argv[1]) == "fixture-error") { puts("{\"ret\":1}"); return 0; }
@@ -254,6 +266,15 @@ int main(int argc, char** argv) {
     puts("{\"ret\":0}"); return 0;
   }
   umask(0077);
+  Test("CLI accepts only the matching firmware reply prefix", [] {
+    int exe = open("/proc/self/exe", O_RDONLY | O_CLOEXEC); assert(exe >= 0);
+    assert(ExecuteCliFd(exe, {"install", "prefixed"}, 5000));
+    assert(ExecuteCliFd(exe, {"start", "prefixed-crlf"}, 5000));
+    for (const auto& bad : {"wrong-prefix", "unexpected-line", "duplicate-prefix",
+                            "prefixed-error", "trailing-output"})
+      assert(!ExecuteCliFd(exe, {"install", bad}, 5000));
+    close(exe);
+  });
   Test("SHA256 known vector", [] { assert(Sha("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"); });
   Test("successful one shot", [] {
     Fixture f; f.Ready(); Fake p(f); assert(p.RunJob() == 0);

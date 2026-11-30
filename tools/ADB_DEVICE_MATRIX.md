@@ -1,5 +1,18 @@
 # ADB Device Matrix
 
+## Native Self-Update Acceptance (2026-12-01)
+
+The explicit current trial scope is Y02 `MEA2300009007113` and Y07
+`7G12000010905426`. Both pass source-bound temporary `1.1.1 -> 1.1.2` native
+Falcon installation, exact installed-build checks, fresh browser/JSAPI loading,
+session/cookie/localStorage recovery, CRC rejection, stop-failure refusal and
+Home-after-submission recovery. Original `1.1.1` AMRs/data/display state and owned
+resources are restored; MiniApp PID/start time and boot ID remain unchanged.
+There is no release/version bump, update upload, commit or push. Admission is
+restricted to the two measured framework/Falcon hash pairs; historical PenChat
+or CLI/helper evidence does not qualify this backend. See
+[the source, evidence and remaining scope](CHROMIUM_UPDATE_BRIDGE_STATUS.md).
+
 ## Three-Device Heap And Memory Follow-Up (2026-11-28)
 
 The user's explicit Y02/Y02-1/Y07 request governs this batch, superseding the

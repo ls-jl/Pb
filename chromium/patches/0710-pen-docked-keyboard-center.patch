@@ -1,0 +1,67 @@
+diff --git a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc b/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
+--- a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
++++ b/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
+@@ -4681,3 +4681,37 @@
++BLINK_EXPORT void CenterPenFocusedEditable(WebLocalFrame* frame, int32_t node_id,
++                                           int32_t top_inset_dips) {
++  auto* local = static_cast<WebLocalFrameImpl*>(frame);
++  auto* widget = local ? local->LocalRootFrameWidget() : nullptr;
++  auto* document = local && local->GetFrame() ? local->GetFrame()->GetDocument() : nullptr;
++  Element* element = document ? document->FocusedElement() : nullptr;
++  if (!widget || !element || node_id <= 0 || element->GetDomNodeId() != node_id ||
++      !WebElement(element).IsEditable()) {
++    return;
++  }
++  document->UpdateStyleAndLayout(DocumentUpdateReason::kSelection);
++  if (document->FocusedElement() != element ||
++      PenSkipInvisibleEditableAutoScroll(*element)) {
++    return;
++  }
++  auto* layout = element->GetLayoutObject();
++  if (!layout || layout->IsFixedPositioned())
++    return;
++  gfx::Rect bounds = layout->AbsoluteBoundingBoxRect();
++  if (bounds.IsEmpty())
++    return;
++  const int top = widget->DIPsToRoundedBlinkSpace(
++      gfx::Point(0, std::clamp(top_inset_dips, 0, 180))).y();
++  // Reserve the floating toolbar above the otherwise centered target.
++  bounds.Inset(gfx::Insets::TLBR(-top, 0, 0, 0));
++  auto params = scroll_into_view_util::CreateScrollIntoViewParams(
++      ScrollAlignment::ToEdgeIfNeeded(), ScrollAlignment::CenterAlways(),
++      mojom::blink::ScrollType::kProgrammatic,
++      /*make_visible_in_visual_viewport=*/true,
++      mojom::blink::ScrollBehavior::kInstant);
++  scroll_into_view_util::ScrollRectToVisible(*layout, PhysicalRect(bounds),
++                                            std::move(params));
++}
++
+ void WebFrameWidgetImpl::WaitForPageScaleAnimationForTesting(
+     WaitForPageScaleAnimationForTestingCallback callback) {
+   DCHECK(ForMainFrame());
+diff --git a/content/browser/renderer_host/render_widget_host_view_aura.cc b/content/browser/renderer_host/render_widget_host_view_aura.cc
+--- a/content/browser/renderer_host/render_widget_host_view_aura.cc
++++ b/content/browser/renderer_host/render_widget_host_view_aura.cc
+@@ -1000,2 +1000,15 @@
++namespace {
++DEFINE_UI_CLASS_PROPERTY_KEY(bool, kPenDockedImeInset, false)
++}  // namespace
++
++CONTENT_EXPORT void SetPenDockedKeyboardInsets(RenderWidgetHostView* view,
++                                              const gfx::Insets& insets) {
++  auto* window = view ? view->GetNativeView() : nullptr;
++  if (!window)
++    return;
++  window->SetProperty(kPenDockedImeInset, !insets.IsEmpty());
++  view->SetInsets(insets);
++}
++
+ void RenderWidgetHostViewAura::SetInsets(const gfx::Insets& insets) {
+   TRACE_EVENT0("vk", "RenderWidgetHostViewAura::SetInsets");
+@@ -2845,4 +2845,5 @@
+       metadata.local_surface_id.value().IsSameOrNewerThan(inset_surface_id_)) {
+     inset_surface_id_ = viz::LocalSurfaceId();
+-    ScrollFocusedEditableNodeIntoView();
++    if (!window_->GetProperty(kPenDockedImeInset))
++      ScrollFocusedEditableNodeIntoView();
+   }

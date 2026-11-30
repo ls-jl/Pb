@@ -51,6 +51,12 @@ python3 scripts/test_standalone_policy.py
 python3 chromium/tests/test_package_launch.py
 python3 chromium/tests/test_package_build_inputs.py
 python3 chromium/tests/test_update_model.py
+python3 chromium/tests/test_update_bridge.py
+python3 chromium/tests/test_update_result.py
+python3 chromium/tests/test_update_submit.py
+python3 chromium/tests/test_update_elf.py
+python3 chromium/tests/test_update_plane_release.py
+node scripts/test_update_install.mjs
 python3 chromium/tests/test_update_resume.py
 python3 chromium/tests/test_update_body_window.py
 python3 chromium/tests/test_update_sources.py
@@ -520,6 +526,7 @@ bash chromium/tests/test_pen_shell.sh
 python3 chromium/tests/test_pin_mapping.py
 bash chromium/tests/test_evdev_seat.sh
 bash chromium/tests/test_page_canvas.sh
+python3 chromium/tests/test_page_safe_area.py
 bash chromium/tests/test_evdev_resync.sh
 python3 chromium/tests/test_cooperative_output.py
 python3 chromium/tests/test_rotation_trial_geometry.py

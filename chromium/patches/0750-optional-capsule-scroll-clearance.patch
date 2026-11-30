@@ -1,0 +1,81 @@
+diff --git a/third_party/blink/renderer/core/frame/local_frame_view.h b/third_party/blink/renderer/core/frame/local_frame_view.h
+index 7438501..825ea11 100644
+--- a/third_party/blink/renderer/core/frame/local_frame_view.h
++++ b/third_party/blink/renderer/core/frame/local_frame_view.h
+@@ -281,11 +281,13 @@ class CORE_EXPORT LocalFrameView final
+   // Methods for getting/setting the size Blink should use to layout the
+   // contents.
+   gfx::Size GetLayoutSize() const { return layout_size_; }
++  int PenScrollHeadPixels() const { return pen_scroll_head_pixels_; }
+   int PenScrollTailPixels() const { return pen_scroll_tail_pixels_; }
+-  void SetPenScrollTailPixels(int pixels) {
+-    if (pen_scroll_tail_pixels_ == pixels)
++  void SetPenScrollMargins(int head, int tail) {
++    if (pen_scroll_head_pixels_ == head && pen_scroll_tail_pixels_ == tail)
+       return;
+-    pen_scroll_tail_pixels_ = pixels;
++    pen_scroll_head_pixels_ = head;
++    pen_scroll_tail_pixels_ = tail;
+     SetNeedsLayout();
+   }
+   void SetLayoutSize(const gfx::Size&);
+@@ -1207,6 +1209,7 @@ class CORE_EXPORT LocalFrameView final
+ 
+   Member<PaginationState> pagination_state_;
+   gfx::Size layout_size_;
++  int pen_scroll_head_pixels_ = 0;
+   int pen_scroll_tail_pixels_ = 0;
+   std::optional<gfx::Size> layout_size_for_natural_size_;
+   bool layout_size_fixed_to_frame_size_;
+diff --git a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc b/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
+index ae500da..30cd319 100644
+--- a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
++++ b/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
+@@ -4712,7 +4712,8 @@ BLINK_EXPORT void CenterPenFocusedEditable(WebLocalFrame* frame, int32_t node_id
+                                             std::move(params));
+ }
+ 
+-BLINK_EXPORT void SetPenDocumentScrollTail(WebLocalFrame* frame, int32_t dips) {
++BLINK_EXPORT void SetPenDocumentScrollMargins(WebLocalFrame* frame,
++                                              int32_t top, int32_t bottom) {
+   auto* local = static_cast<WebLocalFrameImpl*>(frame);
+   auto* owning_frame = local ? local->GetFrame() : nullptr;
+   if (!owning_frame || !owning_frame->IsOutermostMainFrame())
+@@ -4720,8 +4721,11 @@ BLINK_EXPORT void SetPenDocumentScrollTail(WebLocalFrame* frame, int32_t dips) {
+   auto* view = owning_frame->View();
+   auto* widget = local->LocalRootFrameWidget();
+   if (view && widget) {
+-    view->SetPenScrollTailPixels(widget->DIPsToRoundedBlinkSpace(
+-        gfx::Point(0, std::clamp(dips, 0, 128))).y());
++    auto pixels = [widget](int dips) {
++      return widget->DIPsToRoundedBlinkSpace(
++          gfx::Point(0, std::clamp(dips, 0, 256))).y();
++    };
++    view->SetPenScrollMargins(pixels(top), pixels(bottom));
+   }
+ }
+ 
+diff --git a/third_party/blink/renderer/core/paint/paint_layer_scrollable_area.cc b/third_party/blink/renderer/core/paint/paint_layer_scrollable_area.cc
+index 490dabc..81cc662 100644
+--- a/third_party/blink/renderer/core/paint/paint_layer_scrollable_area.cc
++++ b/third_party/blink/renderer/core/paint/paint_layer_scrollable_area.cc
+@@ -942,13 +942,17 @@ void PaintLayerScrollableArea::UpdateScrollDimensions() {
+   const auto visible_size = LayoutContentRect(kExcludeScrollbars).size;
+   auto* frame_view = GetLayoutBox()->GetFrameView();
+   if (IsA<LayoutView>(GetLayoutBox()) && frame_view &&
+-      frame_view->PenScrollTailPixels() > 0 &&
++      (frame_view->PenScrollHeadPixels() || frame_view->PenScrollTailPixels()) &&
+       frame_view->GetFrame().IsOutermostMainFrame() &&
+       new_overflow_rect.size.height > visible_size.height &&
+       UserInputScrollable(kVerticalScrollbar)) {
+     // This extent feeds both the DOM scroll area and its compositor scroll
+     // node. Do not change the viewport or the fixed-position container.
+-    new_overflow_rect.size.height += LayoutUnit(frame_view->PenScrollTailPixels());
++    // Keep offset zero at the author's original position. Moving the minimum
++    // above it lets the user reveal the first line without reserving a strip.
++    new_overflow_rect.offset.top -= LayoutUnit(frame_view->PenScrollHeadPixels());
++    new_overflow_rect.size.height += LayoutUnit(frame_view->PenScrollHeadPixels() +
++                                               frame_view->PenScrollTailPixels());
+   }
+ 
+   // The layout viewport can be larger than the document's scrollable overflow

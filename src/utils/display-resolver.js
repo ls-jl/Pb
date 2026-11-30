@@ -526,6 +526,7 @@ export async function browserOptions(component, browserPlayer, options) {
     webglSyncTiming: resolvedOptions.webglSyncTiming === true,
     webglSyncExperiment: resolvedOptions.webglSyncExperiment === undefined ? '' : resolvedOptions.webglSyncExperiment,
     updateDownloadTrial: resolvedOptions.diagnostics === true ? resolvedOptions.updateDownloadTrial : '',
+    updateInstallTrial: resolvedOptions.diagnostics === true ? resolvedOptions.updateInstallTrial : '',
     updateConnections: resolvedOptions.updateConnections === 8 ? 8 : 12,
     diagnosticTimeoutSeconds: resolvedOptions.diagnosticTimeoutSeconds,
     inputEnabled: resolvedOptions.inputEnabled === true,

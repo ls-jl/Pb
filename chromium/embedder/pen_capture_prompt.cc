@@ -58,7 +58,7 @@ void CapturePrompt::Show(content::RenderFrameHost* frame, bool audio, bool video
   }
   auto window = window_;
   window->ClosePanel();
-  window->toolbar_timer_.Stop();
+  window->ResetToolbarTouchTracking();
   document_ = frame->GetWeakDocumentPtr();
   requested_mask_ = (audio ? 1 : 0) | (video ? 2 : 0);
   callback_ = std::move(callback);
@@ -140,6 +140,7 @@ void CapturePrompt::CloseSurface() {
   SetVisible(false);
   RemoveAllChildViews();
   if (window_ && !window_->closing_ && !window_->exiting_) {
+    window_->ResetToolbarTouchTracking();
     window_->UpdateToolbar();
     window_->web_view_->RequestFocus();
   }

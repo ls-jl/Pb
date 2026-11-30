@@ -16,7 +16,7 @@ inline bool CanCreateLogicalTab(int64_t next_id, size_t reserved = 0) {
 }
 enum class Panel { kNone, kTabs, kMenu, kSettings, kAppearance, kWeb, kStartup,
   kPrivacy, kAbout, kLanguage, kProfiles, kManageProfile, kHistory, kBookmarks,
-  kRotation, kConfirm, kEdit, kChoice, kExtensions, kManageExtension, kUpdate, kPermissions, kDiagnostics, kAudioOutput, kPageTools };
+  kRotation, kConfirm, kEdit, kChoice, kExtensions, kManageExtension, kUpdate, kPermissions, kDiagnostics, kAudioOutput, kPageTools, kInternalError };
 enum class MenuAction { kBookmark, kHistory, kBookmarks, kProfiles, kPrivacy, kSettings, kRotation, kExtensions, kPermissions, kShutdown };
 struct MenuItem { const char* label; MenuAction action; };
 inline constexpr std::array<MenuItem,10> kMenuItems = {{{"bookmark_toggle",MenuAction::kBookmark},
@@ -29,6 +29,9 @@ inline constexpr int kUpdateSettingsControlId = 7302;
 inline constexpr int kUpdateAboutControlId = 7303;
 inline constexpr int kUpdateCheckControlId = 7304;
 inline bool OverflowStack(Panel panel) { return panel != Panel::kNone && panel != Panel::kTabs; }
-inline bool PanelHeader(Panel panel) { return panel != Panel::kNone && panel != Panel::kTabs && panel != Panel::kMenu; }
+inline bool PanelHeader(Panel panel) {
+  return panel != Panel::kNone && panel != Panel::kTabs &&
+      panel != Panel::kMenu && panel != Panel::kPageTools;
+}
 }  // namespace pen
 #endif

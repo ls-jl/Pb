@@ -298,18 +298,22 @@ void CandidateGeometry() {
 void Actions() {
   for (const char* action : {"text:a", "backspace", "space", "enter", "shift",
                              "language", "layout", "numbers", "symbols", "left",
-                             "right", "select_all", "copy", "paste", "cut", "undo",
+                             "right", "select_all", "copy", "paste", "cut", "clipboard",
+                             "clipboard:0", "undo",
                              "cancel", "done", "punctuation", "layout:0", "layout:1", "layout:2"}) {
     assert(pen::LocalKeyboardActionAllowed(action, false, false));
     assert(pen::LocalKeyboardActionAllowed(action, true, false));
-    const bool exported = std::string_view(action) == "copy" ||
+    const bool blocked_in_password = std::string_view(action) == "copy" ||
                           std::string_view(action) == "cut" ||
+                          std::string_view(action) == "paste" ||
+                          std::string_view(action) == "clipboard" ||
+                          std::string_view(action).substr(0, 10) == "clipboard:" ||
                           std::string_view(action) == "language" ||
                           std::string_view(action) == "layout" ||
                           std::string_view(action) == "punctuation" ||
                           std::string_view(action).substr(0, 7) == "layout:";
-    assert(pen::LocalKeyboardActionAllowed(action, false, true) == !exported);
-    assert(pen::LocalKeyboardActionAllowed(action, true, true) == !exported);
+    assert(pen::LocalKeyboardActionAllowed(action, false, true) == !blocked_in_password);
+    assert(pen::LocalKeyboardActionAllowed(action, true, true) == !blocked_in_password);
   }
   for (const char* action : {"candidate:42:0", "exact:42:3", "exact:42:all"}) {
     assert(pen::LocalKeyboardActionAllowed(action, false, false));

@@ -48,7 +48,7 @@ int main() {
   assert(!gpu.AcceptsPresentation(receipt, 124));
   assert(gpu.AcceptsPresentation(receipt, 123) && gpu.RetryOnCpu(91, false, true));
   assert(!gpu.RetryOnCpu(91, false, false) && !gpu.RetryOnCpu(91, true, true));
-  for(int code : {72, 73, 74, 75, 76}) assert(!gpu.RetryOnCpu(code, false, true));
+  for(int code : {71, 72, 73, 74, 75, 76}) assert(!gpu.RetryOnCpu(code, false, true));
   gpu.Presented();
   assert(!gpu.AcceptsPresentation(receipt, 123) && !gpu.RetryOnCpu(93, false, true));
 

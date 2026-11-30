@@ -16,6 +16,7 @@ class TabNavigation(unittest.TestCase):
         methods={
             'PRODUCTION_REQUEST':'struct TabOpenRequest ',
             'PRODUCTION_OPEN':'content::WebContents* Window::OpenURLFromTab(',
+            'PRODUCTION_INHERITED_OPEN':'content::WebContents* Window::OpenURLWithSiteMode(',
             'PRODUCTION_POST':'void Window::PostTabChange(',
             'PRODUCTION_CHANGE':'void Window::RequestTabChange(',
             'PRODUCTION_BEFORE':'void Window::BeforeUnloadFired(',
@@ -33,11 +34,14 @@ class TabNavigation(unittest.TestCase):
             code=code.replace(name,method(source,signature)+(';' if name=='PRODUCTION_REQUEST' else ''))
         menus=(ROOT/'chromium/embedder/pen_window_menus.cc').read_text()
         code=code.replace('PRODUCTION_OVERRIDE',method(menus,'bool Window::IsWebContentsCreationOverridden('))
+        code=code.replace('PRODUCTION_SITE_MODE',method(menus,'SiteMode Window::EffectiveSiteMode('))
+        glib=subprocess.check_output(['pkg-config','--cflags','--libs','glib-2.0'],text=True).split()
         with tempfile.TemporaryDirectory(prefix='pen-tab-navigation-') as directory:
             path=Path(directory)/'test.cc';binary=path.with_suffix('');path.write_text(code)
             subprocess.run(['c++','-std=c++20','-O1','-g','-Wall','-Wextra','-Werror',
                 '-fsanitize=address,undefined','-fno-pie','-no-pie','-I'+str(ROOT/'chromium/embedder'),
                 str(path),str(ROOT/'chromium/embedder/pen_tab_departure.cc'),
+                str(ROOT/'chromium/embedder/pen_preferences.cc'),*glib,
                 '-o',str(binary)],check=True,timeout=60)
             subprocess.run([str(binary)],check=True,timeout=10,
                 env=dict(os.environ,ASAN_OPTIONS='abort_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1'))

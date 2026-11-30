@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 #include "pen_browser/pen_browser_client.h"
+#include "pen_browser/pen_internal_page.h"
 #include "pen_browser/pen_extensions_content.h"
 #include "content/public/browser/allow_service_worker_result.h"
 #include "extensions/common/constants.h"
@@ -56,6 +57,7 @@ bool BrowserClient::ShouldSwapBrowsingInstancesForNavigation(content::SiteInstan
 }
 mojo::PendingRemote<network::mojom::URLLoaderFactory> BrowserClient::CreateNonNetworkNavigationURLLoaderFactory(
     const std::string& scheme, content::FrameTreeNodeId node) {
+  if (scheme==kInternalScheme) return InternalPage::Factory(node);
   return extensions_content::CreateNonNetworkNavigationURLLoaderFactory(scheme, node);
 }
 void BrowserClient::RegisterNonNetworkWorkerMainResourceURLLoaderFactories(content::BrowserContext* context,

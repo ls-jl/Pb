@@ -4,6 +4,7 @@
 #include "BrowserFilesystem.h"
 #include "BrowserProcessIdentity.h"
 #include "BrowserSpawn.h"
+#include "BrowserUpdateBridge.h"
 #include "BrowserRendererStatus.h"
 #include "BrowserSessionPolicy.h"
 #include "BrowserHostInputState.h"
@@ -14,6 +15,7 @@
 #include "../../../chromium/shared/pen-device-consent.h"
 #include "../../../chromium/shared/pen-run-log.h"
 #include "../../../chromium/shared/pen-launch-input.h"
+#include "../../../chromium/shared/pen-page-tools-edge.h"
 #include "BrowserVisibilityCopy.h"
 #include "../../../chromium/shared/pen-webgl-sync-policy.h"
 #include "JQuickContext.h"
@@ -402,7 +404,7 @@ static bool ensureChromiumRuntimeReady(const std::string& runtimeDir, std::strin
         return false;
     }
     if(!pen::PrepareVisibilityCopyRuntime(runtimeDir,cpuClean,error))return false;
-    std::vector<std::string> executables = {"browser-supervisor", "pen_browser", "pen_state", "weston", "libexec/browser-spawn", "libexec/pen-launch-diag"};
+    std::vector<std::string> executables = {"browser-supervisor", "pen_browser", "pen_state", "pen-update-verify", "weston", "libexec/browser-spawn", "libexec/pen-launch-diag"};
     if (!cpuClean) executables.push_back("libexec/pen-gpu-probe");
     for (const std::string& name : executables) {
         const std::string path = joinPath(runtimeDir, name);
@@ -520,6 +522,33 @@ public:
     }
 
     ~JSBrowserPlayer() override = default;
+
+    void OnCtor(JQFunctionInfo& info) override
+    {
+        try {
+            auto* ctx=info.GetContext();
+            JQuick::wp<JQBaseObject> owner(this);
+            UpdateBridge::Schedule schedule=[owner](std::function<void()> task) {
+                auto native=owner.promote();if(!native)return false;
+                auto handler=native->jsHandler();if(!handler)return false;
+                handler->run(new JQuick::std::FunctionalTask([owner,task] {
+                    auto current=owner.promote();
+                    if(current.get() && current->isAttached() && !current->isJSCallDisabled())task();
+                }));
+                return true;
+            };
+            updateBridge_=std::make_shared<UpdateBridge>(JQuick::getAppid(ctx),JQuick::getDataDir(ctx),JQuick::getWorkspace(ctx),std::move(schedule));
+        } catch (const std::exception& error) {
+            LOGE("%s update bridge unavailable: %s",kTag,error.what());
+            updateBridge_.reset();
+        }
+    }
+
+    void updateInstall(JQAsyncInfo& info)
+    {
+        if(!updateBridge_) { info.postError("update_install_unavailable"); return; }
+        updateBridge_->Invoke(info);
+    }
 
     void launchDiagnostics(JQFunctionInfo& info)
     {
@@ -760,13 +789,19 @@ public:
         const std::string requestedMode = getStringProperty(ctx, options, "browserMode", "last");
         const std::string mode = requestedMode == "last" ? readDisplayMode(workdir) : normalizeDisplayMode(requestedMode);
         if (mode.empty()) { throwError(info, "invalid browser mode"); return; }
-        int frameworkRotation = -1, gestureEdge = hostinput::SceneConfig().edge, drmWidth = 0, drmHeight = 0;
+        int frameworkRotation = -1, nativeTouchRotation = -1, nativeHeight = 0;
+        int gestureEdge = hostinput::SceneConfig().edge, drmWidth = 0, drmHeight = 0;
         const std::string cfg = readFile("/etc/miniapp/resources/cfg.json");
         JSValue cfgRoot = JS_ParseJSON(ctx, cfg.c_str(), cfg.size(), "host-scene-config");
         if (!JS_IsException(cfgRoot) && JS_IsObject(cfgRoot)) {
             JSValue screen = JS_GetPropertyStr(ctx, cfgRoot, "screen");
             JSValue vue = JS_GetPropertyStr(ctx, cfgRoot, "vue");
             frameworkRotation = configuredRotation(ctx, screen, "direction");
+            nativeTouchRotation = configuredRotation(ctx, screen, "tp_direction");
+            if (nativeTouchRotation < 0)
+                nativeTouchRotation = configuredRotation(ctx, screen, "video_direction");
+            if (nativeTouchRotation < 0) nativeTouchRotation = frameworkRotation;
+            getBoundedIntProperty(ctx, screen, "height", 64, 4096, nativeHeight);
             if (JS_IsObject(vue)) {
                 JSValue edge = JS_GetPropertyStr(ctx, vue, "bottom_swipe_threshold");
                 if (!JS_IsUndefined(edge) && !JS_IsNull(edge)) {
@@ -806,11 +841,29 @@ public:
             close(lockFd);
             throwError(info, "previous Chromium session is still running or stopping"); return;
         }
+        try {
+            pen_update_bridge::Journal journal(workdir);
+            const auto operation=journal.Active();
+            if(!operation.empty()) {
+                const auto job=journal.Load(operation);const auto stage=job.at("stage");
+                if(stage!="cancelled" && stage!="failed" && stage!="complete") {
+                    const auto app=readFile(joinPath(JQuick::getWorkspace(ctx),"assets/browser-app.json"));
+                    if(stage!="installed" || parseJsonStringField(app,"version")!=job.at("target")) {
+                        close(lockFd);throwError(info,"An update is pending; reconcile it before starting Chromium");return;
+                    }
+                }
+            }
+        } catch(...) {close(lockFd);throwError(info,"Cannot inspect pending update");return;}
         std::string session;
         if (!process::newSessionId(session) || !process::writeSessionValue(workdir, "browser-session", session)
             || !process::writeSessionValue(workdir, "input-enabled", "0")
             || !writeDisplayMode(workdir, mode, &error) || !prepareKeyboardDirs(workdir)) {
             close(lockFd); throwError(info, error.empty() ? "Chromium session preparation failed" : error); return;
+        }
+        if(updateBridge_ && updateBridge_->OwnsWorkdir(workdir) &&
+            !writeFileAtomic(joinPath(workdir,"update-bridge-capability"),
+                session+(updateBridge_->available()?"\nfalcon-v1\n":"\nunavailable\n"+updateBridge_->CapabilityNote()+"\n"),0600,false)) {
+            close(lockFd);throwError(info,"Cannot publish update capability");return;
         }
         // spawnSupervisor archives the old receipt/logs atomically before it
         // retires the receipt or opens the next live log for truncation.
@@ -839,6 +892,8 @@ public:
             env["CHROMIUM_TOUCH_ROTATION"] = std::to_string(touchRotation);
             env["CHROMIUM_TOUCH_OFFSET_X"] = std::to_string(touchX);
             env["CHROMIUM_TOUCH_OFFSET_Y"] = std::to_string(touchY);
+            env[PEN_TOOLS_RIGHT_INSET_ENV] = std::to_string(
+                pen_tools_host_right_inset(nativeTouchRotation,touchRotation,nativeHeight,gestureEdge));
         }
         if (capture)
             env["CHROMIUM_CAPTURE_SOCKET"] = joinPath(workdir, "capture.sock");
@@ -846,6 +901,9 @@ public:
         env["CHROMIUM_PEN_WEBGL_SYNC_EXPERIMENT"] = webglSyncExperiment;
         if (diagnostics) {
             env["CHROMIUM_PEN_DIAGNOSTICS"] = "1";
+            const auto installTrial=getStringProperty(ctx,options,"updateInstallTrial","");
+            if(updateBridge_ && updateBridge_->available() && pen_update_bridge::Version(installTrial))
+                env["CHROMIUM_PEN_UPDATE_INSTALL_TRIAL"]=installTrial;
             const auto trial = getStringProperty(ctx, options, "updateDownloadTrial", "");
             if (!trial.empty() && trial.size() <= 2048) {
                 env["CHROMIUM_PEN_UPDATE_DOWNLOAD_TRIAL"] = trial;
@@ -883,6 +941,15 @@ public:
         if (!expectedSession.empty() && !validSessionId(expectedSession)) {
             throwError(info, "Invalid browser stop session");
             return;
+        }
+        // Home can arrive after the supervisor was reaped but before Page's
+        // update poll learned the UUID. Persist the native session stop token
+        // even without a live PID; preparation/submission reads it under lock.
+        if(updateBridge_ && updateBridge_->OwnsWorkdir(workdir) &&
+            validSessionId(expectedSession) &&
+            process::readSessionValue(workdir,"browser-session")==expectedSession &&
+            !process::writeSessionValue(workdir,"browser-stop.request",expectedSession)) {
+            throwError(info,"Cannot persist Chromium stop decision");return;
         }
         std::string pidFile;
         std::string runtimePath;
@@ -1491,6 +1558,7 @@ private:
     }
 
     std::mutex processMutex_;
+    std::shared_ptr<UpdateBridge> updateBridge_;
     pid_t browserPid_;
     std::string pidFile_;
     std::string workdir_;
@@ -1520,6 +1588,7 @@ static JSValue createBrowserPlayer(JQModuleEnv* env)
     tpl->SetProtoMethod("launchDiagnostics", &JSBrowserPlayer::launchDiagnostics);
     tpl->SetProtoMethod("startBrowser", &JSBrowserPlayer::startBrowser);
     tpl->SetProtoMethod("stopBrowser", &JSBrowserPlayer::stopBrowser);
+    tpl->SetProtoMethodPromise("updateInstall", &JSBrowserPlayer::updateInstall);
     tpl->SetProtoMethod("isBrowserRunning", &JSBrowserPlayer::isBrowserRunning);
     tpl->SetProtoMethod("getBrowserStatus", &JSBrowserPlayer::getBrowserStatus);
     tpl->SetProtoMethod("setBrowserVisible", &JSBrowserPlayer::setBrowserVisible);

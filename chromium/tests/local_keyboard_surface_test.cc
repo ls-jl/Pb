@@ -5,6 +5,14 @@
 #include <cassert>
 #include <cmath>
 #include <vector>
+#include <string_view>
+
+namespace base {
+struct CommandLine {
+  static const CommandLine* ForCurrentProcess() { static CommandLine value; return &value; }
+  bool HasSwitch(std::string_view name) const { return name=="pen-rounded-display"; }
+};
+}
 
 namespace gfx {
 struct Size { int w, h; int width() const { return w; } int height() const { return h; } };
@@ -22,9 +30,11 @@ struct Transform {
 namespace views {
 struct View {
   gfx::Rect bounds;
+  int dock_top=0;
   gfx::Transform transform{{1,0,0,1,0,0}};
   gfx::Rect GetLocalBounds() const { return {0,0,bounds.w,bounds.h}; }
   void SetBoundsRect(gfx::Rect r) { bounds=r; }
+  void SetDockTop(int top) { dock_top=top; }
   void SetTransform(gfx::Transform t) { transform=t; }
 };
 struct Widget { View root; View* GetContentsView() { return &root; } };
@@ -34,6 +44,10 @@ struct NativeKeyboard {
   views::Widget* widget_;
   views::View* local_view_ = nullptr;
   bool local_landscape_in_portrait_ = false;
+  bool phone_=false;
+  int inset_updates=0;
+  bool IsDockedOpen() const { return phone_; }
+  void ApplyPhoneInsets(bool visible) { assert(visible);++inset_updates; }
   void SetLocalLandscape(bool);
   void LayoutLocal();
   void OnWidgetBoundsChanged(views::Widget*,const gfx::Rect&);
@@ -41,6 +55,80 @@ struct NativeKeyboard {
 #include "keyboard-surface-methods.inc"
 }
 int main() {
+  assert(pen::LocalKeyboardUsesWideDock(1210,568));
+  assert(!pen::LocalKeyboardUsesWideDock(936,280));
+  assert(pen::LocalKeyboardUsesWideDock(1096,400));
+  assert(!pen::LocalKeyboardUsesWideDock(1097,400));
+  for (const int w : {266,280}) {
+    const int h=w==266?960:936;
+    const auto dock=pen::LocalKeyboardPresentation(w,h,true,true,false);
+    assert(!dock.rotated && dock.width==w && dock.y>0 && dock.y+dock.height==h);
+    const auto keys=pen::LocalKeyboardBounds(w,h,1,0,false,false,false,false,dock.y);
+    assert(keys.keys.front().x==0 && keys.candidates.y==dock.y);
+    assert(keys.keys[9].x+keys.keys[9].width==w);
+    for (const int inset : {21,33,65}) {
+      for (int layout=0;layout<3;++layout) for (int page=0;page<3;++page) {
+        const auto safe=pen::LocalKeyboardBounds(w,h,layout,page,true,false,false,false,dock.y,inset);
+        assert(safe.penchat && !safe.landscape && safe.overlay.width==w-inset);
+        const auto usable=[&](pen::LocalKeyboardRect rect) {
+          return rect.x>=0 && rect.width>0 && rect.x+rect.width<=w-inset;
+        };
+        assert(safe.candidates.y==dock.y);
+        for (auto rect : {safe.finish[0],safe.finish[1],safe.official,safe.clipboard,safe.candidates})
+          assert(usable(rect));
+        for (const auto popup : {pen::LocalKeyboardPopup::kLayout,pen::LocalKeyboardPopup::kPunctuation}) {
+          auto popup_bounds=pen::LocalKeyboardPopupBounds(safe,popup);
+          assert(usable(popup_bounds.panel));
+          for (auto item : popup_bounds.items) assert(usable(item));
+        }
+        for (auto rect : pen::LocalKeyboardEmojiKeyBounds(safe)) assert(usable(rect));
+        size_t index=0;
+        for (const auto& row : pen::LocalKeyboardKeys(layout,page,false,false))
+          for (const auto& key : row) {
+            if (key.action=="text:p" || key.action=="backspace" || key.action=="enter")
+              assert(usable(safe.keys[index]));
+            ++index;
+          }
+      }
+    }
+  }
+  for (const auto [w,h] : {gfx::Size{568,1210},{1210,568}}) {
+    views::Widget widget;
+    widget.root.bounds={0,0,w,h};
+    views::View view;
+    pen::NativeKeyboard keyboard{&widget,&view};
+    keyboard.phone_=true;
+    keyboard.OnWidgetBoundsChanged(&widget,{});
+    const auto surface=pen::LocalKeyboardPresentation(w,h,false,true,true);
+    assert(view.dock_top==surface.y && view.bounds.y==surface.y && view.bounds.h==surface.height);
+    assert(view.bounds.y+view.bounds.h==h && keyboard.inset_updates==1 && !surface.rotated);
+    const auto geometry=pen::LocalKeyboardBounds(w,h,0,0,false,false,false,true,surface.y);
+    assert(geometry.penchat && geometry.landscape==(w>h));
+    assert(geometry.wide_dock==(w>h) && geometry.shared_candidate_actions==(h>w));
+    assert(geometry.candidates.y==surface.y);
+    for(const auto& key:geometry.keys)
+      assert(key.y>=surface.y && key.y+key.height<=h);
+  }
+  for (int inset : {0,21,65}) for (int layout : {0,1,2}) for (int page : {0,1,2}) {
+    const auto surface=pen::LocalKeyboardPresentation(1210,568,false,true,true);
+    const auto g=pen::LocalKeyboardBounds(1210,568,layout,page,true,false,false,true,surface.y,inset);
+    assert(g.keyboard.x==0 && g.keyboard.width==1210-inset && g.preview.height==0);
+    const auto end=[](pen::LocalKeyboardRect r){return r.x+r.width;};
+    int right=0;
+    for (auto r : {g.finish[0],g.preedit,g.candidates,g.candidate_expand,g.official,g.clipboard,g.finish[1]}) {
+      assert(r.y==surface.y && r.y+r.height<=g.keyboard.y && r.x>=right);
+      right=end(r);
+    }
+    assert(right<=g.overlay.width && g.language.y==g.keys.back().y);
+    for (auto r : g.keys) {
+      assert(r.y>=g.keyboard.y && r.width>0 && r.height>0 && end(r)<=g.overlay.width);
+      assert(r.x>=g.safety.side_inset(r.y,r.height));
+    }
+    auto available=g;
+    available.overlay.y=surface.y;available.overlay.height=surface.height;
+    const auto popup=pen::LocalKeyboardPopupBounds(available,pen::LocalKeyboardPopup::kLayout,true);
+    assert(popup.panel.y>=surface.y && popup.panel.y+popup.panel.height<=g.language.y);
+  }
   for (const auto dimensions : {gfx::Size{280,936}, {266,960}, {568,1210},
                                 {936,280}, {960,266}, {300,300}, {1,900}, {0,0}}) {
     views::Widget widget;

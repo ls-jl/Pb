@@ -71,6 +71,7 @@ enum class TerminationStatus { kGone };
 TimeDelta Milliseconds(int64_t value) { return {value}; }
 class OneShotTimer {
  public:
+  bool IsRunning() const { return running; }
   void Stop() { running = false; callback = {}; ++stops; }
   template <class T> void Start(int, TimeDelta delay, T* owner, void (T::*method)()) {
     running = true;
@@ -187,6 +188,7 @@ namespace pen {
 // This is an effect sink, not the production Views press state machine.
 struct LocalKeyboardView {
   bool HandleTouch(ui::TouchEvent*) { return false; }
+  views::Bounds GetBoundsInScreen() const { return {}; }
   void CancelHeldKeys() { held = false; ++cancellations; }
   void SetTouchBlocked(bool value) {
     blocked = value;
@@ -204,7 +206,7 @@ class NativeKeyboard {
   void OnMouseEvent(ui::MouseEvent* event);
   void OnBlur();
   void Activate(gfx::Point point, base::TimeTicks event_time);
-  void CompleteTap();
+  void CompleteTap(base::TimeTicks);
   void CancelTap();
   void RetireTapFrame(content::FrameTreeNodeId);
   void TryOpen() { ++open_attempts; TryOpenActual(); }
@@ -213,7 +215,11 @@ class NativeKeyboard {
   void RenderFrameDeleted(content::RenderFrameHost*);
   void PrimaryMainFrameRenderProcessGone(base::TerminationStatus);
   content::WebContents* web_contents() { return &contents_; }
-  void OpenLocal(bool, bool) { ++local_opens; }
+  void OpenLocal(bool, bool, bool replacing) {
+    ++local_opens;
+    if (replacing) ++local_replacements;
+  }
+  bool IsDockedOpen() const { return phone_ && local_open_; }
   void OpenSystem() { ++system_opens; }
   void Finish(const char*, const char*) { id_.clear(); }
 
@@ -226,15 +232,18 @@ class NativeKeyboard {
   bool address_target_ = false, editor_target_ = false, web_input_blocked_ = false;
   bool local_handoff_ = false;
   int local_opens = 0, system_opens = 0;
+  int local_replacements = 0;
 
   bool local_open_ = true;
+  bool phone_ = false, key_contact_phone_ = false;
   LocalKeyboardView* local_view_ = nullptr;
   views::Widget* widget_ = nullptr;
   std::set<int> activation_contacts_;
   std::set<content::FrameTreeNodeId> retired_tap_frames_;
   std::string id_;
   base::TimeTicks activated_;
-  base::TimeTicks activation_started_;
+  int64_t activation_release_us_ = 0;
+  int evidence_retries_ = 0;
   int64_t activation_event_time_us_ = 0;
   gfx::Point activation_point_;
   uint64_t activation_ = 0, consumed_activation_ = 0;
@@ -508,6 +517,21 @@ void WrapperAndAsyncFocusOpen() {
   }
 }
 
+void AdjustedGestureTapAndDelayedState() {
+  WebHarness h;
+  h.Down(); h.Up();
+  base::TimeTicks::now += 80;
+  h.keyboard.activation_timer_.Fire();
+  CHECK(!h.keyboard.local_opens && h.keyboard.activation_timer_.running);
+  h.State().pointer_time_us = h.keyboard.activation_release_us_;
+  h.State().focus_time_us = h.keyboard.activation_event_time_us_ + 1;
+  base::TimeTicks::now += 180;
+  h.keyboard.activation_timer_.Fire();
+  CHECK(h.keyboard.local_opens == 1);
+  h.keyboard.TryOpen();
+  CHECK(h.keyboard.local_opens == 1);
+}
+
 void StaleWrongFrameMissingAndUnroutedEvidence() {
   for (int which = 0; which < 6; ++which) {
     WebHarness h;
@@ -517,7 +541,7 @@ void StaleWrongFrameMissingAndUnroutedEvidence() {
     if (which == 2) h.keyboard.contents_.constraint.reset();
     if (which == 3) {
       h.State().pointer_hit = false;
-      h.State().focus_time_us = h.keyboard.activation_started_.value * 1000 - 1;
+      h.State().focus_time_us = h.keyboard.activation_event_time_us_ - 1;
     }
     if (which == 4) {
       h.State().pointer_time_us = 0;  // Focus after a native-UI tap is insufficient.
@@ -659,6 +683,7 @@ int main() {
       {"retained-focus-outside-tap-does-not-open", fixture::RetainedFocusOutsideDoesNotOpen},
       {"direct-and-repeat-tap-open-local-and-system", fixture::DirectAndRepeatTapOpen},
       {"wrapper-focus-down-up-and-async-open", fixture::WrapperAndAsyncFocusOpen},
+      {"adjusted-tap-delayed-state", fixture::AdjustedGestureTapAndDelayedState},
       {"stale-wrong-frame-missing-unrouted-evidence", fixture::StaleWrongFrameMissingAndUnroutedEvidence},
       {"cancel-drag-multitouch-nav-frame-blur-retire", fixture::CancelledDraggedMultitouchAndRetiredCallbacks},
       {"expiry-session-and-superseded-press", fixture::ExpiredNoSessionAndSupersededPress},

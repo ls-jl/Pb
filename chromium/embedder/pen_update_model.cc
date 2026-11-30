@@ -32,7 +32,8 @@ bool Root(std::string_view root) {
                 root.starts_with("http://") ? 7u : 0u;
   if (!scheme) return false;
   size_t slash = root.find('/', scheme);
-  if (slash == std::string_view::npos || root.substr(slash) != "/chromium/")
+  if (slash == std::string_view::npos ||
+      (root.substr(slash) != "/chromium/" && root.substr(slash) != "/chromium-test/"))
     return false;
   auto authority = root.substr(scheme, slash - scheme);
   if (authority.empty()) return false;
@@ -112,7 +113,8 @@ Link ClassifyHref(std::string_view root, std::string_view listing,
     url = href;
   } else if (href.starts_with('/')) {
     if (href.starts_with("//")) return {};
-    url = std::string(root.substr(0, root.size() - 10)) + std::string(href);
+    const size_t authority = root.find('/', root.find("://") + 3);
+    url = std::string(root.substr(0, authority)) + std::string(href);
   } else {
     url = std::string(listing) + std::string(href);
   }
@@ -196,7 +198,7 @@ size_t DownloadSchedule::concurrency(int64_t now_ms) const {
       std::max<int64_t>(0, now_ms) / 1000));
 }
 void DownloadSchedule::SetConcurrencyLimit(size_t limit) {
-  concurrency_limit_ = std::clamp<size_t>(limit,1,24);
+  concurrency_limit_ = std::clamp<size_t>(limit,1,12);
 }
 bool DownloadSchedule::Restore(uint64_t total, const std::string& etag,
                                 const std::vector<uint64_t>& complete_offsets) {

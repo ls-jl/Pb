@@ -1,10 +1,29 @@
 # Native Update Install Handoff
 
+The following contract describes the legacy CLI/helper backend. The independent
+Falcon in-process bridge is documented in
+[`CHROMIUM_UPDATE_BRIDGE_STATUS.md`](../../tools/CHROMIUM_UPDATE_BRIDGE_STATUS.md).
+Its capability and resource receipts never populate either legacy cohort.
+
 This helper owns no supervisor exit policy. The parent alone interprets normal
 exit 71 as `update_install`; 72..76 remain unchanged. Never call `Run` inside the
 shared MiniApp process. Run the private copied executable, once, as a separately
 owned and reaped child. There is no production test-mode, path override, shell,
 uninstall, reboot, module removal, process-kill fallback, or retry.
+
+## Verified Download Boundary
+
+For an ordinary Chromium session, the download controller retains the AMR and
+writes `verified.v1.json` beside it in the private per-URL download directory.
+The record binds the browser session and generation, channel, current and
+target versions, application identity, archive size/hash and launch-contract
+hash. It authorizes neither shutdown nor installation. A new transfer for
+that URL invalidates the old record before it can replace the candidate.
+Receipt storage failure keeps the archive and prevents the install callback.
+
+There is no Falcon launcher integration in this batch. The supervisor rejects
+code 71 without an admitted handoff and does not use it as a CPU retry request.
+The legacy one-shot helper below is not invoked by the Chromium download UI.
 
 ## Parent API
 
@@ -173,6 +192,10 @@ a release receipt. The build-input manifest also needs to fingerprint the new
 
 The AMR submitted to the fixed `/bin/miniapp_cli` is a freshly hashed sealed memfd;
 the helper retains it until synchronous completion and installed verification.
+The CLI reply may be a JSON object or the exact matching `install:`/`start:`
+line followed by a JSON object. Unrelated output, an unsuccessful child exit,
+or a nonzero `ret` still fail. A successful reply is not installation evidence
+without the installed-tree and identity checks below the command boundary.
 CLI argv is passed directly with a neutral environment. An inherited seccomp
 filter prevents CLI descendants from leaving the owned process group; cleanup
 kills and reaps that group only, keeping the leader identity pinned until then.

@@ -468,7 +468,7 @@ export class BrowserLifecycle {
   }
 
   watch() {
-    if (this.state.starting || this.state.leaving) return
+    if (this.state.starting || this.state.leaving || this.component.updateInstallBusy) return
     try {
       const status = this.updateNativeStatus()
       if (status.state === 'ready' && this.foregroundObserver) {
@@ -483,6 +483,11 @@ export class BrowserLifecycle {
           return
         }
       }
+      if (status.state === 'ready' && this.component.updateRestoreOperation && this.browserPlayer.updateInstall) {
+        const operation = this.component.updateRestoreOperation
+        this.component.updateRestoreOperation = ''
+        this.browserPlayer.updateInstall({ action: 'ack', operation }).catch(() => { this.component.updateRestoreOperation = operation })
+      }
       if (status.state === 'starting' || status.state === 'ready' || status.state === 'stopping') return
       if (status.state === 'error') throw new Error(status.reason || '浏览器状态错误')
     } catch (err) {
@@ -491,6 +496,10 @@ export class BrowserLifecycle {
     }
     this.state.running = false
     const status = this.consumeExitStatus()
+    if (status.reason === 'update_install' && status.code === 71 && this.component.onNativeUpdateExit) {
+      this.component.onNativeUpdateExit()
+      return
+    }
     if (status.reason === 'rotation_change') {
       this.restartForRotation(status.browserMode)
       return

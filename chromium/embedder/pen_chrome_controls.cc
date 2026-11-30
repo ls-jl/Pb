@@ -36,7 +36,8 @@ class CapsuleBackground final : public views::Background {
     canvas->DrawColor(SK_ColorTRANSPARENT,SkBlendMode::kSrc);
     cc::PaintFlags flags; flags.setAntiAlias(true);
     const auto bounds = gfx::RectF(view->GetLocalBounds());
-    flags.setColor(dark_ ? SkColorSetARGB(184,52,56,62) : SkColorSetARGB(168,255,255,255));
+    flags.setColor(dark_ ? SkColorSetARGB(CapsuleFillAlpha(true),52,56,62)
+                         : SkColorSetARGB(CapsuleFillAlpha(false),255,255,255));
     canvas->DrawRoundRect(bounds, view->height() / 2.f, flags);
     flags.setStyle(cc::PaintFlags::kStroke_Style); flags.setStrokeWidth(1);
     flags.setColor(dark_ ? SkColorSetARGB(61,160,170,185) : SkColorSetARGB(153,187,195,207));
@@ -54,13 +55,20 @@ void StyleCapsuleSurface(views::View* view, bool dark, bool glass) {
   view->layer()->SetMasksToBounds(true);
   view->SetBackground(glass ? std::make_unique<CapsuleBackground>(dark) : nullptr);
 }
-CapsuleAddressField::CapsuleAddressField(base::RepeatingClosure expand) : expand_(std::move(expand)) {
+namespace {
+gfx::FontList AddressFont(int height,int base) {
+  return gfx::FontList("sans-serif, "+std::to_string(std::lround(height*base/40.))+"px");
+}
+}
+CapsuleAddressField::CapsuleAddressField(base::RepeatingClosure expand,int navigation_height)
+    : expand_(std::move(expand)),navigation_height_(navigation_height) {
   // This field paints only text; an opaque compositor layer otherwise exposes
   // its default black backing before the first content repaint.
   SetPaintToLayer();
   layer()->SetFillsBoundsOpaquely(false);
   SetBackgroundColor(SK_ColorTRANSPARENT);
-  SetFontList(gfx::FontList("sans-serif, 14px"));
+  SetFontList(AddressFont(navigation_height_,14));
+  SetFocusBehavior(FocusBehavior::NEVER);
 }
 CapsuleAddressField::~CapsuleAddressField() = default;
 CapsuleAddressMetrics CapsuleAddressField::MeasureAddress() {
@@ -76,32 +84,53 @@ CapsuleAddressMetrics CapsuleAddressField::MeasureAddress() {
       if (url.has_ref()) path_ += u"#" + base::UTF8ToUTF16(url.ref());
     }
   }
-  const gfx::FontList font("sans-serif, 14px");
+  const auto font=AddressFont(navigation_height_,14);
   return {gfx::GetStringWidth(domain_, font), gfx::GetStringWidth(domain_ + path_, font),
-          gfx::GetStringWidth(scheme_, font)};
+          gfx::GetStringWidth(scheme_, font),
+          gfx::GetStringWidth(domain_,AddressFont(navigation_height_,12))};
 }
-void CapsuleAddressField::SetPresentation(bool dark, double progress, double optional, bool scheme) {
+void CapsuleAddressField::SetPresentation(bool dark, double progress, double optional, bool scheme,
+    bool editable) {
   dark_ = dark; progress_ = progress; optional_ = optional; scheme_allowed_ = scheme;
+  if (editable_ != editable) {
+    editable_ = editable;
+    SetFocusBehavior(editable ? FocusBehavior::ALWAYS : FocusBehavior::NEVER);
+  }
   SchedulePaint();
 }
 bool CapsuleAddressField::OnMousePressed(const ui::MouseEvent& event) {
-  compact_press_ = progress_ >= .999;
-  return compact_press_ || views::Textfield::OnMousePressed(event);
+  mouse_expand_only_ = !editable_;
+  return mouse_expand_only_ || views::Textfield::OnMousePressed(event);
+}
+bool CapsuleAddressField::OnMouseDragged(const ui::MouseEvent& event) {
+  return mouse_expand_only_ || !editable_ || views::Textfield::OnMouseDragged(event);
 }
 void CapsuleAddressField::OnMouseReleased(const ui::MouseEvent& event) {
-  if (std::exchange(compact_press_, false)) { if (HitTestPoint(event.location())) expand_.Run(); return; }
-  views::Textfield::OnMouseReleased(event);
+  if (std::exchange(mouse_expand_only_, false)) {
+    if ((event.changed_button_flags() & ui::EF_LEFT_MOUSE_BUTTON) &&
+        HitTestPoint(event.location())) expand_.Run();
+    return;
+  }
+  if (editable_) views::Textfield::OnMouseReleased(event);
+}
+void CapsuleAddressField::OnMouseCaptureLost() {
+  if (!std::exchange(mouse_expand_only_, false)) views::Textfield::OnMouseCaptureLost();
 }
 void CapsuleAddressField::OnGestureEvent(ui::GestureEvent* event) {
-  if (progress_ >= .999) {
-    if (event->type() == ui::EventType::kGestureTap) expand_.Run();
+  using Type = ui::EventType;
+  const auto type = event->type();
+  // Latch at touch-down: an animation may finish before the same tap is up.
+  if (type == Type::kGestureTapDown) gesture_expand_only_ = !editable_;
+  if (!editable_ || gesture_expand_only_) {
+    if (type == Type::kGestureTap || type == Type::kGestureEnd)
+      gesture_expand_only_ = false;
+    if (type == Type::kGestureTap) expand_.Run();
     event->SetHandled(); return;
   }
   views::Textfield::OnGestureEvent(event);
 }
 void CapsuleAddressField::OnFocus() {
-  if (progress_ >= .999) expand_.Run();
-  views::Textfield::OnFocus();
+  if (editable_) views::Textfield::OnFocus();
 }
 void CapsuleAddressField::OnPaint(gfx::Canvas* canvas) {
   canvas->DrawColor(SK_ColorTRANSPARENT,SkBlendMode::kSrc);
@@ -109,9 +138,9 @@ void CapsuleAddressField::OnPaint(gfx::Canvas* canvas) {
   MeasureAddress();
   const auto color = warning_ ? (dark_ ? SkColorSetRGB(255,180,170) : SkColorSetRGB(159,31,25)) :
       dark_ ? SkColorSetRGB(226,229,234) : SkColorSetRGB(37,41,48);
-  auto fit_domain = [&](int size) {
+  auto fit_domain = [&](int size,int padding) {
     gfx::FontList font("sans-serif, " + std::to_string(size) + "px");
-    while (font.GetFontSize() > 1 && gfx::GetStringWidth(domain_, font) > std::max(1, width()-20))
+    while (font.GetFontSize() > 1 && gfx::GetStringWidth(domain_, font) > std::max(1,width()-padding))
       font = font.DeriveWithSizeDelta(-1);
     return font;
   };
@@ -126,7 +155,9 @@ void CapsuleAddressField::OnPaint(gfx::Canvas* canvas) {
   };
   const double t = std::clamp((progress_-.87)/.13, 0., 1.);
   const double compact = t*t*(3-2*t);
-  const auto small = fit_domain(12), large = fit_domain(14);
+  const auto small=fit_domain(AddressFont(navigation_height_,12).GetFontSize(),
+      2*std::lround(navigation_height_*8/40.));
+  const auto large=fit_domain(AddressFont(navigation_height_,14).GetFontSize(),20);
   const int sw = gfx::GetStringWidth(domain_, small);
   draw(domain_, small, (width()-sw)/2, sw, sw, compact);
   const int host = gfx::GetStringWidth(domain_, large);
@@ -205,7 +236,8 @@ void PermissionStatusButton::PaintButtonContents(gfx::Canvas* canvas) {
 }
 BEGIN_METADATA(PermissionStatusButton)
 END_METADATA
-ToolButton::ToolButton(PressedCallback callback) : views::ImageButton(std::move(callback)) {
+ToolButton::ToolButton(PressedCallback callback, int navigation_height)
+    : views::ImageButton(std::move(callback)), chrome_scale_(navigation_height/40.f) {
   SetImageHorizontalAlignment(ALIGN_CENTER);
   SetImageVerticalAlignment(ALIGN_MIDDLE);
 }
@@ -231,7 +263,7 @@ void ToolButton::SetImageModel(ButtonState state, const ui::ImageModel& image) {
 }
 void ToolButton::PaintButtonContents(gfx::Canvas* canvas) {
   if (shape_ == kImage) {
-    const float scale=std::min(1.f,width()/36.f);
+    const float scale=std::min(1.f,width()/(36.f*chrome_scale_));
     canvas->Save();
     canvas->Translate(gfx::Vector2d(width()/2,height()/2));
     canvas->Scale(scale,scale);
@@ -243,29 +275,30 @@ void ToolButton::PaintButtonContents(gfx::Canvas* canvas) {
   flags.setAntiAlias(true);
   flags.setColor(GetEnabled() ? color_ : SkColorSetRGB(128,128,128));
   if (shape_ == kMore) {
-    const float scale=std::min(1.f,width()/36.f);
+    const float scale=std::min(chrome_scale_,width()/36.f);
     flags.setStyle(cc::PaintFlags::kStroke_Style);flags.setStrokeWidth(1.6f*scale);
     flags.setStrokeCap(cc::PaintFlags::kRound_Cap);
     for (int i = 0; i < 3; ++i)
       canvas->DrawLine(gfx::PointF(x-9*scale,y+(-5+i*5)*scale), gfx::PointF(x+(9-i*3)*scale,y+(-5+i*5)*scale), flags);
     if(permission_color_!=SK_ColorTRANSPARENT) {
       flags.setStyle(cc::PaintFlags::kFill_Style);flags.setColor(permission_color_);
-      canvas->DrawCircle(gfx::PointF(width()-5,height()-5),2.5f,flags);
+      canvas->DrawCircle(gfx::PointF(width()-5*scale,height()-5*scale),2.5f*scale,flags);
     }
   } else if (shape_ == kCount) {
     const auto label = base::NumberToString16(count_);
-    auto font = gfx::FontList("sans-serif, 13px");
+    auto font = gfx::FontList("sans-serif, "+std::to_string(std::lround(chrome_scale_*13))+"px");
     const int available = std::max(1, width() - 12);
     while (font.GetFontSize() > 6 && gfx::GetStringWidth(label, font) > available)
       font = font.DeriveWithSizeDelta(-1);
-    const int badge_width = std::min(std::max(20, gfx::GetStringWidth(label, font) + 6),
+    const int badge_height=std::min(height(),static_cast<int>(20*chrome_scale_));
+    const int badge_width = std::min(std::max(badge_height, gfx::GetStringWidth(label, font) + 6),
         std::max(1, width() - 8));
     flags.setStyle(cc::PaintFlags::kStroke_Style);
     flags.setStrokeWidth(2);
-    canvas->DrawRoundRect(gfx::RectF(x-badge_width/2.f,y-10,badge_width,20), 5, flags);
+    canvas->DrawRoundRect(gfx::RectF(x-badge_width/2.f,y-badge_height/2.f,badge_width,badge_height), 5*chrome_scale_, flags);
     canvas->DrawStringRectWithFlags(label, font, flags.getColor(),
-        gfx::Rect(static_cast<int>(x)-badge_width/2+2,static_cast<int>(y)-9,
-                  std::max(1,badge_width-4),18), gfx::Canvas::TEXT_ALIGN_CENTER);
+        gfx::Rect(static_cast<int>(x)-badge_width/2+2,static_cast<int>(y)-badge_height/2+1,
+                  std::max(1,badge_width-4),std::max(1,badge_height-2)), gfx::Canvas::TEXT_ALIGN_CENTER);
   } else {
     flags.setStyle(cc::PaintFlags::kStroke_Style);
     flags.setStrokeWidth(2.5f);

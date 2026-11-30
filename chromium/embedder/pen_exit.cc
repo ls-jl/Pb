@@ -13,7 +13,7 @@ namespace {
 std::atomic<int> exit_code{0};
 std::atomic<unsigned> serial{0};
 }
-void RequestExitCode(int code) { if (code >= 72 && code <= 76) exit_code.store(code); }
+void RequestExitCode(int code) { if (code >= 71 && code <= 76) exit_code.store(code); }
 int RequestedExitCode() { return exit_code.load(); }
 bool WriteSessionFile(const std::string& workdir, const std::string& name, const std::string& value) {
   if (name != "gpu-mode" && name != "profile-mode" && name != "display-mode" && name != "browser-exit.json"

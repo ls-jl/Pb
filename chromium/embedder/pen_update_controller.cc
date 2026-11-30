@@ -16,6 +16,7 @@
 #include "base/files/scoped_file.h"
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
+#include "base/json/json_writer.h"
 #include "base/rand_util.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
@@ -23,10 +24,12 @@
 #include "net/base/net_errors.h"
 #include "net/http/http_util.h"
 #include "crypto/hash.h"
+#include "base/uuid.h"
 
 namespace pen {
 namespace {
-constexpr char kRoot[] = "https://cdn.ls-jl.cn/chromium/";
+constexpr char kStableRoot[] = "https://cdn.ls-jl.cn/chromium/";
+constexpr char kTestRoot[] = "https://cdn.ls-jl.cn/chromium-test/";
 constexpr size_t kCatalogBytes = 1024 * 1024;
 constexpr size_t kNoteBytes = 8192;
 bool Success(const ServiceResponse& response) {
@@ -71,18 +74,67 @@ std::optional<std::string> ReadRegular(const base::FilePath& path, size_t limit,
   }
   return text;
 }
-bool WriteCheckTime(const base::FilePath& root, base::Time now) {
+bool WriteUpdateState(const base::FilePath& root,const char* target,std::string_view value) {
   auto directory = OpenDirectory(root);
   if (!directory.is_valid()) return false;
-  const std::string name = "last-check." + base::HexEncodeLower(base::RandBytesAsVector(8));
+  const std::string name = std::string(target)+"."+base::HexEncodeLower(base::RandBytesAsVector(8));
   base::ScopedFD file(openat(directory.get(), name.c_str(),
       O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC, 0600));
-  const auto value = base::NumberToString(now.InSecondsFSinceUnixEpoch());
-  bool ok = file.is_valid() && write(file.get(), value.data(), value.size()) ==
-      static_cast<ssize_t>(value.size()) && !fsync(file.get());
-  if (ok) ok = !renameat(directory.get(), name.c_str(), directory.get(), "last-check") && !fsync(directory.get());
+  if (!file.is_valid()) return false;
+  bool ok = true;
+  for (size_t offset = 0; offset < value.size();) {
+    const auto remaining = value.substr(offset);
+    const ssize_t count = write(file.get(), remaining.data(), remaining.size());
+    if (count < 0 && errno == EINTR) continue;
+    if (count <= 0) { ok = false; break; }
+    offset += static_cast<size_t>(count);
+  }
+  if (ok) ok = !fsync(file.get());
+  if (ok) ok = !renameat(directory.get(),name.c_str(),directory.get(),target) && !fsync(directory.get());
   unlinkat(directory.get(), name.c_str(), 0);
   return ok;
+}
+
+bool IsLowerHex(std::string_view value,size_t length) {
+  return value.size()==length && value.find_first_not_of("0123456789abcdef")==value.npos;
+}
+
+bool RetainVerifiedReceipt(const base::FilePath& path,const update::ArchiveResult& archive,
+    const std::string& current,const std::string& session,const std::string& generation,
+    bool test_channel,const std::atomic_bool& cancelled) {
+  unsigned epoch = 0;
+  const auto version = update::Version::Parse(current);
+  if (cancelled.load() || !version || archive.target_version <= *version ||
+      archive.app_id != update::kUpdateAppId || !IsLowerHex(session,32) ||
+      !base::StringToUint(generation,&epoch) || !epoch || base::NumberToString(epoch)!=generation ||
+      !IsLowerHex(archive.archive_sha256,64) || !IsLowerHex(archive.launch_contract_sha256,64) ||
+      !archive.archive_size || path.BaseName().value() != "candidate.amr") return false;
+  const auto parent = path.DirName();
+  auto dir = OpenDirectory(parent);
+  base::ScopedFD package(dir.is_valid() ?
+      openat(dir.get(),"candidate.amr",O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK) : -1);
+  struct stat st{};
+  if (!package.is_valid() || fstat(package.get(),&st) || !S_ISREG(st.st_mode) ||
+      st.st_uid != geteuid() || (st.st_mode & 0777)!=0600 || st.st_nlink!=1 ||
+      st.st_size<=0 || static_cast<uint64_t>(st.st_size)!=archive.archive_size) return false;
+
+  // Download evidence only. The launcher must not treat this record as a
+  // teardown receipt, an install capability, or permission to replay an update.
+  base::DictValue receipt;
+  receipt.Set("kind","pen-update-verified-v1");
+  receipt.Set("stage","verified");
+  receipt.Set("id",base::HexEncodeLower(base::RandBytesAsVector(16)));
+  receipt.Set("session",session);
+  receipt.Set("generation",generation);
+  receipt.Set("channel",test_channel ? "test" : "stable");
+  receipt.Set("appId",archive.app_id);
+  receipt.Set("current",current);
+  receipt.Set("target",archive.target_version.ToString());
+  receipt.Set("bytes",base::NumberToString(archive.archive_size));
+  receipt.Set("sha256",archive.archive_sha256);
+  receipt.Set("launchContractSha256",archive.launch_contract_sha256);
+  const auto bytes = base::WriteJson(receipt);
+  return bytes && !cancelled.load() && WriteUpdateState(parent,"verified.v1.json",*bytes);
 }
 const char* IssueReason(update::ServerIssueKind kind) {
   switch (kind) {
@@ -107,7 +159,7 @@ struct UpdateController::Storage {
     queue_ = std::move(candidate);
     return queue_.get();
   }
-  struct Initial { bool ok = false; std::string version; base::Time checked; };
+  struct Initial { bool ok = false; std::string version; base::Time checked; bool test_channel=false; bool install_available=false; };
   Initial Initialize() {
     Initial result;
     if (!OpenDirectory(workdir).is_valid() || !PrivateChild(workdir, "updates")) return result;
@@ -118,7 +170,11 @@ struct UpdateController::Storage {
     const auto* version = app ? app->FindString("version") : nullptr;
     if (!appid || *appid != update::kUpdateAppId || !version || !update::Version::Parse(*version)) return result;
     result.version = *version;
-    if (auto value = ReadRegular(root.AppendASCII("last-check"), 64, true)) {
+    const auto session = base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII("pen-session");
+    result.install_available = IsLowerHex(session,32) &&
+        ReadRegular(workdir.AppendASCII("update-bridge-capability"),128,true).value_or("") == session+"\nfalcon-v1\n";
+    result.test_channel=ReadRegular(root.AppendASCII("channel"),8,true).value_or("")=="test";
+    if (auto value = ReadRegular(root.AppendASCII(result.test_channel?"last-check-test":"last-check"),64,true)) {
       double seconds = 0;
       if (base::StringToDouble(*value, &seconds) && std::isfinite(seconds) && seconds > 0 &&
           seconds <= base::Time::Now().InSecondsFSinceUnixEpoch() + 86400)
@@ -220,6 +276,8 @@ void UpdateController::Initialize() {
         self->initialized_ = result.ok;
         if (!result.ok) { self->Fail("update_storage_failed"); return; }
         self->state_.current = result.version; self->last_check_ = result.checked;
+        self->state_.test_channel=result.test_channel;
+        self->state_.install_available=result.install_available;
         self->Notify();
         if (!self || self->stopped_) return;
         if (self->manual_pending_) { self->manual_pending_ = false; self->StartCheck(false); }
@@ -237,6 +295,18 @@ void UpdateController::BrowserReady() {
   }
   UploadPending();
   if (!initialized_) return;
+  if (!install_trial_.empty() && state_.stage == UpdateStage::kIdle) {
+    auto target = update::Version::Parse(install_trial_);
+    if (!target || *target <= *update::Version::Parse(state_.current) || !state_.install_available) {
+      Fail("update_install_unavailable"); return;
+    }
+    state_.target = std::move(install_trial_); install_trial_.clear();
+    download_path_ = storage_->root.AppendASCII("trial").AppendASCII("candidate.amr");
+    state_.operation = base::Uuid::GenerateRandomV4().AsLowercaseString();
+    const auto generation = ++generation_;
+    cancelled_ = std::make_shared<std::atomic_bool>(false);
+    DownloadFinished(generation,true,{}); return;
+  }
   if (transport_trial_ && state_.stage==UpdateStage::kIdle) {
     const GURL url=*transport_trial_; transport_trial_.reset();
     StartDownload(url,Install()); return;
@@ -253,7 +323,7 @@ void UpdateController::ScheduleAutomaticCheck() {
       &UpdateController::StartCheck, weak_factory_.GetWeakPtr(), true));
 }
 void UpdateController::Check() {
-  if (stopped_) return;
+  if (stopped_ || state_.channel_pending) return;
   if (!initialized_) {
     manual_pending_ = true;
     if (state_.stage == UpdateStage::kFailed) Initialize();
@@ -261,22 +331,53 @@ void UpdateController::Check() {
   }
   auto_timer_.Stop(); StartCheck(false);
 }
+const char* UpdateController::CatalogRoot() const {
+  return state_.test_channel?kTestRoot:kStableRoot;
+}
+void UpdateController::ToggleTestChannel() {
+  if (stopped_ || !initialized_ || state_.channel_pending || state_.stage==UpdateStage::kInstalling)
+    return;
+  state_.channel_pending=true;
+  const bool enable=!state_.test_channel;
+  const auto switching=++generation_;
+  auto_timer_.Stop();check_timer_.Stop();
+  if (cancelled_) *cancelled_=true;
+  if (download_) download_->Cancel();
+  for (const auto id : requests_) if (id!=upload_request_) network_->Cancel(id);
+  std::erase_if(requests_,[this](uint64_t id){return id!=upload_request_;});
+  install_.Reset();catalog_.reset();transport_trial_.reset();
+  dismissed_=false;state_.notice=false;state_.target.clear();state_.notes.clear();
+  state_.progress={};state_.message.clear();state_.stage=UpdateStage::kIdle;
+  io_->PostTaskAndReplyWithResult(FROM_HERE, base::BindOnce(
+      [](std::shared_ptr<Storage> storage,bool enable) {
+        return WriteUpdateState(storage->root,"channel",enable?"test":"stable");
+      },storage_,enable),base::BindOnce([](base::WeakPtr<UpdateController> self,uint64_t switching,bool enable,bool ok) {
+        if (!self || self->stopped_) return;
+        self->state_.channel_pending=false;
+        if (!ok) { self->Fail("update_storage_failed"); return; }
+        self->state_.test_channel=enable;self->last_check_={};
+        if (self->generation_!=switching) { self->Notify();return; }
+        self->StartCheck(false);
+      },weak_factory_.GetWeakPtr(),switching,enable));
+  Notify();
+}
 void UpdateController::StartCheck(bool automatic) {
-  if (stopped_ || !initialized_ || state_.stage == UpdateStage::kChecking ||
+  if (stopped_ || !initialized_ || state_.channel_pending || state_.stage == UpdateStage::kChecking ||
       state_.stage == UpdateStage::kDownloading || state_.stage == UpdateStage::kVerifying ||
       state_.stage == UpdateStage::kInstalling) return;
   const auto now = base::Time::Now();
   if (automatic && !last_check_.is_null() && now - last_check_ < base::Days(1) &&
       last_check_ - now < base::Days(1)) { ScheduleAutomaticCheck(); return; }
   last_check_ = now;
-  io_->PostTask(FROM_HERE, base::BindOnce([](std::shared_ptr<Storage> storage, base::Time now) {
-    WriteCheckTime(storage->root, now);
-  }, storage_, now));
+  io_->PostTask(FROM_HERE, base::BindOnce([](std::shared_ptr<Storage> storage,base::Time now,bool test) {
+    WriteUpdateState(storage->root,test?"last-check-test":"last-check",
+        base::NumberToString(now.InSecondsFSinceUnixEpoch()));
+  },storage_,now,state_.test_channel));
   const auto generation = ++generation_;
   cancelled_ = std::make_shared<std::atomic_bool>(false);
   state_.stage = UpdateStage::kChecking; state_.message = "update_checking";
   state_.target.clear(); state_.notes.clear(); state_.notice = false;
-  catalog_ = std::make_unique<update::Catalog>(kRoot, *update::Version::Parse(state_.current));
+  catalog_ = std::make_unique<update::Catalog>(CatalogRoot(), *update::Version::Parse(state_.current));
   pending_notes_.clear();
   active_notes_ = 0;
   release_request_pending_ = false;
@@ -291,7 +392,7 @@ void UpdateController::StartCheck(bool automatic) {
   const auto alive = weak_factory_.GetWeakPtr();
   Notify();
   if (!alive || stopped_ || generation != generation_) return;
-  Fetch(GURL(kRoot), base::BindOnce(&UpdateController::RootFetched,
+  Fetch(GURL(CatalogRoot()), base::BindOnce(&UpdateController::RootFetched,
       weak_factory_.GetWeakPtr(), generation), kCatalogBytes);
 }
 void UpdateController::Fetch(const GURL& url, base::OnceCallback<void(ServiceResponse)> callback,
@@ -354,7 +455,7 @@ void UpdateController::ReleaseFetched(uint64_t generation, update::Version versi
         bool note = false;
         const auto& release = self->catalog_->releases().at(version);
         for (const auto& href : links.hrefs) {
-          if (update::ClassifyHref(kRoot, release.directory_url, href).kind == update::LinkKind::kReleaseNote)
+          if (update::ClassifyHref(self->CatalogRoot(), release.directory_url, href).kind == update::LinkKind::kReleaseNote)
             note = true;
           self->catalog_->AddReleaseHref(version, href);
         }
@@ -592,13 +693,20 @@ bool UpdateController::PrepareTransportTrial(const GURL& url) {
   const auto slash=path.rfind('/');
   if (slash==std::string::npos) return false;
   const auto directory=path.substr(0,slash+1);
-  const auto release=update::ClassifyHref(kRoot,kRoot,directory);
+  const auto release=update::ClassifyHref(kStableRoot,kStableRoot,directory);
   if (release.kind!=update::LinkKind::kVersionDirectory ||
-      update::ClassifyHref(kRoot,directory,path).kind!=update::LinkKind::kAmr) return false;
+      update::ClassifyHref(kStableRoot,directory,path).kind!=update::LinkKind::kAmr) return false;
   state_.target=release.version.ToString(); transport_trial_=url;
   return true;
 }
+bool UpdateController::PrepareInstallTrial(std::string target,Install install) {
+  if (stopped_ || state_.stage!=UpdateStage::kIdle || !install ||
+      !base::CommandLine::ForCurrentProcess()->HasSwitch("pen-diagnostics") ||
+      !update::Version::Parse(target)) return false;
+  install_trial_=std::move(target);install_=std::move(install);return true;
+}
 void UpdateController::StartDownload(const GURL& download_url,Install install) {
+  state_.operation = install ? base::Uuid::GenerateRandomV4().AsLowercaseString() : std::string();
   install_ = std::move(install);
   const uint64_t generation = ++generation_;
   cancelled_ = std::make_shared<std::atomic_bool>(false);
@@ -613,7 +721,14 @@ void UpdateController::StartDownload(const GURL& download_url,Install install) {
   Notify();
   if (!alive || stopped_ || generation != generation_) return;
   io_->PostTaskAndReplyWithResult(FROM_HERE, base::BindOnce(
-      [](base::FilePath path) { return PrivateChild(path.DirName(), path.BaseName().value()); }, directory),
+      [](base::FilePath path) {
+        if (!PrivateChild(path.DirName(),path.BaseName().value())) return false;
+        auto dir=OpenDirectory(path);
+        // A fresh transfer may replace candidate.amr, so invalidate the old
+        // receipt before opening the downloader's journal for this URL.
+        return dir.is_valid() &&
+            (unlinkat(dir.get(),"verified.v1.json",0)==0 ? fsync(dir.get())==0 : errno==ENOENT);
+      }, directory),
       base::BindOnce([](base::WeakPtr<UpdateController> self, uint64_t generation, GURL url, bool ok) {
         if (!self || self->stopped_ || generation != self->generation_) return;
         if (!ok) { self->Fail("update_storage_failed"); return; }
@@ -633,27 +748,37 @@ void UpdateController::DownloadFinished(uint64_t generation, bool ok, std::strin
   Notify();
   if (!alive || stopped_ || generation != generation_) return;
   io_->PostTaskAndReplyWithResult(FROM_HERE, base::BindOnce(
-      [](base::FilePath path, update::Version target, std::shared_ptr<std::atomic_bool> cancel) {
+      [](base::FilePath path, update::Version target, std::shared_ptr<std::atomic_bool> cancel,
+         std::string current,std::string session,std::string epoch,bool test_channel,bool retain) {
         update::ArchiveLimits limits;
         limits.archive_bytes = 1024ULL * 1024 * 1024; limits.total_bytes = 2ULL * 1024 * 1024 * 1024;
-        return update::VerifyUpdateArchive(path, target, cancel.get(), limits);
-      }, download_path_, *update::Version::Parse(state_.target), cancelled_),
+        auto result=update::VerifyUpdateArchive(path, target, cancel.get(), limits);
+        const bool saved=!result.ok() || !retain ||
+            RetainVerifiedReceipt(path,result,current,session,epoch,test_channel,*cancel);
+        return std::make_pair(std::move(result),saved);
+      }, download_path_, *update::Version::Parse(state_.target), cancelled_, state_.current,
+      base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII("pen-session"),
+      base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII("pen-control-generation"),
+      state_.test_channel, base::CommandLine::ForCurrentProcess()->HasSwitch("pen-runtime") &&
+          (!base::CommandLine::ForCurrentProcess()->HasSwitch("pen-diagnostics") || bool(install_))),
       base::BindOnce(&UpdateController::Verified, weak_factory_.GetWeakPtr(), generation));
 }
-void UpdateController::Verified(uint64_t generation, update::ArchiveResult result) {
+void UpdateController::Verified(uint64_t generation,std::pair<update::ArchiveResult,bool> verified) {
   if (stopped_ || generation != generation_) return;
+  auto& [result,saved]=verified;
   if (!result.ok()) {
     io_->PostTask(FROM_HERE, base::BindOnce([](base::FilePath path) {
       base::DeleteFile(path); base::DeleteFile(path.DirName());
     }, download_path_));
     Fail("update_invalid_archive"); return;
   }
+  if (!saved) { InstallFailed("update_storage_failed"); return; }
+  if (!install_) { InstallFailed("update_install_unavailable"); return; }
   state_.stage = UpdateStage::kInstalling; state_.message = "update_installing";
   const auto alive = weak_factory_.GetWeakPtr();
   Notify();
   if (!alive || stopped_ || generation != generation_) return;
-  if (install_) std::move(install_).Run(download_path_, std::move(result));
-  else InstallFailed("update_install_unavailable");
+  std::move(install_).Run(download_path_, std::move(result));
 }
 void UpdateController::InstallFailed(std::string message) {
   if (stopped_) return;

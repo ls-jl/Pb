@@ -19,6 +19,7 @@
 #include "content/public/browser/frame_tree_node_id.h"
 #include "content/public/browser/global_routing_id.h"
 #include "content/public/browser/web_contents_observer.h"
+#include "components/viz/common/surfaces/local_surface_id.h"
 #include "pen_browser/pen_keyboard_mailbox.h"
 #include "pen_browser/pen_keyboard_queue.h"
 #include "pen_browser/pen_keyboard_edit.h"
@@ -32,6 +33,7 @@
 
 namespace ui { class InputMethod; class TextInputClient; }
 namespace views { class Textfield; class Widget; }
+namespace content { class RenderWidgetHostViewBase; }
 namespace pen {
 class LocalKeyboardView;
 struct LocalKeyboardState;
@@ -48,6 +50,11 @@ class NativeKeyboard final : public ui::InputMethodObserver,
                       base::RepeatingCallback<void(std::u16string)> confirm);
   void ClearEditor();
   bool IsLocalOpen() const;
+  bool UsesDockedLayout() const { return phone_; }
+  bool IsDockedOpen() const { return phone_ && local_open_; }
+  void UpdateDockedInsets(const gfx::Rect& page_bounds);
+  void OnViewportPresented(const viz::LocalSurfaceId&,int top_inset);
+  void CancelPendingCenter() { center_on_present_=false; }
   bool IsSystemOpen() const { return !system_id_.empty(); }
   bool IsAddressEditing() const { return !id_.empty() && address_target_; }
   void SetLocalUi(bool dark, base::RepeatingClosure changed);
@@ -68,10 +75,12 @@ class NativeKeyboard final : public ui::InputMethodObserver,
   void PrimaryMainFrameRenderProcessGone(base::TerminationStatus) override;
  private:
   void Activate(gfx::Point point, base::TimeTicks event_time);
-  void CompleteTap();
+  void CompleteTap(base::TimeTicks release);
   void CancelTap();
   void RetireTapFrame(content::FrameTreeNodeId);
   void TryOpen();
+  void SchedulePhoneFocusCheck();
+  void CheckPhoneFocus();
   bool CurrentTarget() const;
   bool ReadText(std::u16string*) const;
   bool CanInsertLocalWhole(size_t units) const;
@@ -86,7 +95,7 @@ class NativeKeyboard final : public ui::InputMethodObserver,
   void ApplyNext();
   void Verify();
   void Finish(const char* status, const char* detail);
-  void OpenLocal(bool latin, bool numeric);
+  void OpenLocal(bool latin, bool numeric,bool replacing);
   void CloseLocal(const char* status, const char* detail);
   void RefreshLocal();
   void ScheduleLocalRefresh();
@@ -107,6 +116,9 @@ class NativeKeyboard final : public ui::InputMethodObserver,
   void SwitchLocalLayout(int layout, bool globe);
   void RememberLocalChinese();
   void LayoutLocal();
+  void ReadLocalClipboard(bool show_history,bool paste);
+  bool WriteLocalClipboard(const std::u16string& text);
+  void ApplyPhoneInsets(bool visible);
   raw_ptr<views::Widget> widget_;
   raw_ptr<views::Textfield> address_;
   raw_ptr<ui::InputMethod> input_method_ = nullptr;
@@ -127,7 +139,8 @@ class NativeKeyboard final : public ui::InputMethodObserver,
   std::optional<KeyboardQueue::Edit> applying_;
   std::u16string expected_;
   base::TimeTicks activated_;
-  base::TimeTicks activation_started_;
+  int64_t activation_release_us_ = 0;
+  int evidence_retries_ = 0;
   int64_t activation_event_time_us_ = 0;
   base::TimeTicks expires_;
   base::TimeTicks verify_deadline_;
@@ -153,6 +166,14 @@ class NativeKeyboard final : public ui::InputMethodObserver,
   base::RepeatingTimer verify_timer_;
   raw_ptr<LocalKeyboardView> local_view_ = nullptr;
   bool local_open_ = false;
+  bool phone_ = false;
+  bool key_contact_phone_ = false;
+  bool center_on_present_ = false;
+  viz::LocalSurfaceId phone_inset_surface_;
+  base::WeakPtr<content::RenderWidgetHostViewBase> phone_inset_view_;
+  int phone_bottom_inset_ = 0;
+  uint64_t clipboard_read_epoch_ = 0;
+  base::OneShotTimer phone_focus_timer_;
   struct LocalHandoff {
     std::u16string text;
     gfx::Range selection;

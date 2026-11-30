@@ -4,6 +4,7 @@
 #include "pen_update_model.h"
 #include "pen_update_sources.h"
 #include "pen_update_resume.h"
+#include <openssl/sha.h>
 #include <algorithm>
 #include <atomic>
 #include <cassert>
@@ -86,10 +87,12 @@ ssize_t Write(int fd,const void* data,size_t size,off_t offset) {
 int Sync(int fd) {++sync_calls;if(sync_error){errno=EIO;return -1;}return fsync(fd);}
 }
 namespace pen {
-std::optional<update::ResumeFile::Digest> HashDownloadRange(int,uint64_t,uint64_t) {
-  // This old IO suite never enables resume_url; real SHA-256 resume has its
-  // separate production ResumeFile suite, not a pretend successful hash here.
-  return std::nullopt;
+std::optional<update::ResumeFile::Digest> HashDownloadRange(int fd,uint64_t offset,uint64_t length) {
+  std::string bytes(length,'\0');
+  if(pread(fd,bytes.data(),bytes.size(),offset)!=static_cast<ssize_t>(length))return std::nullopt;
+  update::ResumeFile::Digest result{};
+  SHA256(reinterpret_cast<const unsigned char*>(bytes.data()),bytes.size(),result.data());
+  return result;
 }
 struct ServiceNetwork {
   int releases=0;
@@ -247,10 +250,30 @@ void CancelBeforeOpen() {
   owner.Cancel();owner.Cancel();io->Drain();
   assert(callbacks==1 && !std::filesystem::exists(directory.Path()));
 }
+void CancelRetainsResume() {
+  Directory directory;
+  pen::ServiceNetwork network;auto io=std::make_shared<base::SequencedTaskRunner>();
+  pen::UpdateDownload owner(&network,io);
+  owner.disk_=std::make_shared<pen::UpdateDownload::Disk>();
+  owner.disk_->path=base::FilePath(directory.Path());
+  owner.disk_->resume_url="https://cdn.ls-jl.cn/chromium/2.0.0/a.amr";
+  assert(owner.disk_->Open());
+  const auto chunk=pen::update::kDownloadChunkBytes;
+  assert(owner.disk_->Resize(chunk*2,"\"entity\""));
+  assert(owner.disk_->Write(0,std::string(chunk,'x')));
+  assert(owner.disk_->resume->Checkpoint(0,chunk));
+  owner.Cancel();io->Drain();
+  assert(std::filesystem::exists(directory.Path()+".part"));
+  pen::update::ResumeFile reopened(directory.Path(),owner.disk_->resume_url,pen::HashDownloadRange);
+  assert(reopened.Open() && reopened.snapshot().complete_offsets==std::vector<uint64_t>{0});
+  pen::update::DownloadSchedule schedule(chunk,chunk*2);
+  assert(schedule.Restore(reopened.snapshot().total,reopened.snapshot().etag,reopened.snapshot().complete_offsets));
+  assert(schedule.Poll(0).at(0).offset==0); // Remote identity must be established again.
+}
 }
 int main() {
   DiskBoundaries();FailuresAndOwnership();AnchoredDirectory();
   FinishWindow(false,false);FinishWindow(true,false);FinishWindow(false,true);
-  QueuedCancel();CancelBeforeOpen();
+  QueuedCancel();CancelBeforeOpen();CancelRetainsResume();
   std::cout<<"Production Disk/Finish/Cancel: bounded positional IO, low space, short/EINTR writes, fsync, owned unlink, queued drain and late cancellation passed\n";
 }

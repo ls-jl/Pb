@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 #include "pen_tab_departure.h"
+#include "pen_preferences.h"
 #include "pen_ui_model.h"
 #define FROM_HERE 0
 static std::ostringstream log_stream;
@@ -142,6 +143,8 @@ class WebContents {
   RenderFrameHost* opener=nullptr;
   bool hidden=false,muted=false,focused=false;
   int ua=0;
+  pen::SiteMode site_mode=pen::SiteMode::kMobile;
+  unsigned preference_updates=0;
   static WebContents* FromRenderFrameHost(RenderFrameHost* host){return host->contents;}
   BrowserContext* GetBrowserContext() const {return context;}
   RenderFrameHost* GetOpener() const {return opener;}
@@ -150,6 +153,7 @@ class WebContents {
   void SetAudioMuted(bool value){muted=value;}
   int GetUserAgentOverride() const{return ua;}
   void SetUserAgentOverride(int value,bool){ua=value;}
+  void NotifyPreferencesChanged(){++preference_updates;}
   std::u16string GetTitle() const{return u"Player";}
   void Focus(){focused=true;}
   base::WeakPtr<WebContents> GetWeakPtr() {return {this,life_};}
@@ -162,12 +166,14 @@ class WebContents {
 };
 }
 namespace pen {
+void SetWebContentsSiteMode(content::WebContents* contents,SiteMode value) {contents->site_mode=value;}
+SiteMode WebContentsSiteMode(content::WebContents* contents) {return contents->site_mode;}
 PRODUCTION_REQUEST
 struct StoredTab {int64_t id=0;std::string url;bool active=false;std::string title;};
 struct Snapshot {
   std::vector<StoredTab> tabs{{1,"https://old.test/",true,"Opener"}};
   int64_t next_tab_id=2;
-  struct {int id=1;} profile;
+  struct {int id=1;Preferences settings;} profile;
 };
 class Window {
  public:
@@ -194,6 +200,9 @@ class Window {
   struct Field {std::u16string text;void SetText(std::u16string value){text=std::move(value);}};
   std::unique_ptr<Field> address_=std::make_unique<Field>();
   TabDeparture tab_departure_;
+  std::vector<int> internal_entries_;
+  int internal_index_=-1;
+  TabSiteModes tab_site_modes_;
   Snapshot state_;
   std::unique_ptr<content::WebContents> contents_=std::make_unique<content::WebContents>();
   base::WeakFactory<Window> weak_factory_;
@@ -233,8 +242,13 @@ class Window {
   void DidStartNavigation(content::NavigationHandle*);
   content::WebContents* OpenURLFromTab(content::WebContents*,const content::OpenURLParams&,
       base::OnceCallback<void(content::NavigationHandle&)>);
+  content::WebContents* OpenURLWithSiteMode(content::WebContents*,const content::OpenURLParams&,
+      base::OnceCallback<void(content::NavigationHandle&)>,SiteMode);
+  SiteMode EffectiveSiteMode() const;
 };
 PRODUCTION_OPEN
+PRODUCTION_INHERITED_OPEN
+PRODUCTION_SITE_MODE
 PRODUCTION_POST
 PRODUCTION_CHANGE
 PRODUCTION_BEFORE
@@ -293,11 +307,14 @@ int main(){
     assert(!w.AddNewContents(w.contents_.get(),child_for(w,other_frame),blank,
         WindowOpenDisposition::NEW_POPUP,{},true,&blocked) && blocked);
     w.contents_->ua=73;
+    w.tab_site_modes_.Set(1,SiteMode::kDesktop);
     auto child=child_for(w,opener);
     auto* child_ptr=child.get();
     assert(w.AddNewContents(w.contents_.get(),std::move(child),blank,
         WindowOpenDisposition::NEW_POPUP,{},true,&blocked)==child_ptr && !blocked);
     assert(child_ptr->hidden && child_ptr->muted && child_ptr->ua==73);
+    assert(child_ptr->site_mode==SiteMode::kDesktop && child_ptr->preference_updates==1);
+    w.tab_site_modes_.Set(1,SiteMode::kMobile);
     assert(w.state_.tabs.size()==1 && w.saves.empty());
     for (const auto& nav : {content::NavigationHandle{blank},
         content::NavigationHandle{GURL("https://player.test/iframe"),false},
@@ -325,10 +342,12 @@ int main(){
     assert(w.live_popup_opener_->hidden && w.live_popup_opener_->muted);
     assert(w.state_.tabs.back().url=="https://player.test/ready" && w.state_.tabs.front().url=="https://old.test/");
     assert(w.state_.tabs.back().active && !w.state_.tabs.front().active && w.saves.size()==1);
+    assert(w.EffectiveSiteMode()==SiteMode::kDesktop);
     assert(w.state_.tabs.back().title=="Player" && w.visits==1);
     w.CloseContents(child_ptr);
     base::drain();
     assert(w.state_.tabs.size()==1 && !w.live_popup_opener_);
+    assert(w.tab_site_modes_.Resolve(2,SiteMode::kMobile)==SiteMode::kMobile);
   }
   for(unsigned reason=0;reason<4;++reason){
     Window w;
@@ -361,16 +380,20 @@ int main(){
     assert(window.contents_.get()==original && window.creations==0);
     assert(window.captures==0 && window.saves.empty() && window.close_epoch_==0);
     window.home="https://home.test/";
+    window.tab_site_modes_.Set(1,SiteMode::kDesktop);
     window.ApplyTabChange({TabAction::kNew,0});
     assert(window.state_.tabs.size()==2 && window.creations==1 && window.saves.size()==1);
+    assert(window.EffectiveSiteMode()==SiteMode::kMobile);
   }
   content::OpenURLParams params;params.url=GURL("https://new.test/");
   params.post_data="owned POST";params.extra_headers="X-Owned: original";params.initiator_origin="https://old.test";
   for(bool accept:{false,true}) {
     Window window;unsigned callbacks=0;auto old=window.contents_->GetWeakPtr();
+    window.tab_site_modes_.Set(1,SiteMode::kDesktop);
     auto token=std::make_shared<int>(1);std::weak_ptr<int> pending=token;
     auto result=window.OpenURLFromTab(old.get(),params,[&callbacks,token](content::NavigationHandle& handle){++callbacks;assert(handle.url.spec()=="https://new.test/");});
     token.reset();assert(!result && !pending.expired() && !window.creations && window.state_.tabs.size()==1 && window.tab_departure_.busy());
+    window.tab_site_modes_.Set(1,SiteMode::kMobile);
     base::drain();assert(old && old->before_requests==1 && !window.creations && !callbacks);
     bool unload=true;window.BeforeUnloadFired(old.get(),accept,&unload);assert(unload==accept);
     if(accept) {
@@ -379,6 +402,7 @@ int main(){
       const auto& load=window.contents_->GetController().loads.back();
       assert(load.original.post_data==params.post_data && load.original.extra_headers==params.extra_headers && load.original.initiator_origin==params.initiator_origin);
       assert(load.frame_tree_node_id==content::FrameTreeNodeId() && load.override_user_agent);
+      assert(window.EffectiveSiteMode()==SiteMode::kDesktop);
     }else {base::drain();assert(old && !window.creations && window.state_.tabs.size()==1 && !callbacks);}
     assert(pending.expired() && !window.tab_departure_.busy());
   }
@@ -419,9 +443,11 @@ int main(){
   {
     Window window;auto background=params;background.disposition=WindowOpenDisposition::NEW_BACKGROUND_TAB;
     unsigned callbacks=0;auto old=window.contents_->GetWeakPtr();
+    window.tab_site_modes_.Set(1,SiteMode::kDesktop);
     assert(!window.OpenURLFromTab(old.get(),background,[&](auto&){++callbacks;}));
     assert(old && !window.creations && !old->before_requests && !window.tab_departure_.busy());
     assert(window.state_.tabs.size()==2 && window.state_.tabs[0].active && !window.state_.tabs[1].active && !callbacks);
+    assert(window.tab_site_modes_.Resolve(2,SiteMode::kMobile)==SiteMode::kDesktop);
     while(window.state_.tabs.size()<64)window.OpenURLFromTab(old.get(),background,{});
     assert(window.state_.tabs.size()==64 && !window.creations);
     old->needs_before=false;

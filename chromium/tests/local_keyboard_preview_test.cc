@@ -16,6 +16,7 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+#include "../embedder/pen_local_keyboard_theme.h"
 #include "../embedder/pen_screen_safety.h"
 
 #define FROM_HERE 0
@@ -37,8 +38,9 @@ using SkColor = uint32_t;
 namespace cc {
 struct PaintFlags {
   enum Style { kStroke_Style };
+  SkColor color=0;
   void setAntiAlias(bool) {}
-  void setColor(SkColor) {}
+  void setColor(SkColor value) { color=value; }
   void setStyle(Style) {}
   void setStrokeWidth(int) {}
 };
@@ -151,6 +153,7 @@ struct Canvas {
   } transform;
   struct Fill { Rect rect; SkColor color; Transform transform; };
   std::vector<Rect> bubbles;
+  std::vector<SkColor> bubble_colors;
   std::vector<std::u16string> labels;
   std::vector<Transform> stack;
   std::vector<Fill> fills;
@@ -161,7 +164,10 @@ struct Canvas {
   void DrawLine(Point from, Point to, const cc::PaintFlags&) { lines.emplace_back(from, to); }
   void DrawCircle(Point point, int radius, const cc::PaintFlags&) { circles.push_back({point, radius}); }
   void FillRect(Rect rect, SkColor color) { fills.push_back({rect, color, transform}); }
-  void DrawRoundRect(Rect rect, int, const cc::PaintFlags&) { bubbles.push_back(rect); }
+  void DrawRoundRect(Rect rect, int, const cc::PaintFlags& flags) {
+    bubbles.push_back(rect);
+    bubble_colors.push_back(flags.color);
+  }
   void DrawStringRectWithFlags(const char16_t* label, FontList, SkColor, Rect, int) {
     labels.emplace_back(label);
   }
@@ -493,13 +499,9 @@ struct LocalKeyboardState {
   std::u16string text;
   gfx::Range selection;
   bool dark = false, english_ui = true, password = false, busy = false, rounded_display = false;
+  bool tall_display_ui = false;
   bool can_paste = false, can_undo = false;
 };
-struct FakePalette {
-  SkColor foreground = 1, selection_foreground = 2, selection_background = 3;
-  SkColor surface = 4, canvas = 5, muted = 6;
-};
-FakePalette LocalKeyboardPalette(bool) { return {}; }
 }  // namespace pen
 
 // Only access control is opened for assertions; production declarations/bodies
@@ -811,6 +813,32 @@ void MovementBeforeHoldCancels() {
     CHECK(h.selections.empty() && h.actions.empty() && !h.preview.magnifier_);
     h.preview.Begin(h.At(4)); h.preview.End(h.At(4), 1);
     h.Selection(4, 4);
+  }
+}
+
+void TallDisplayMenuUsesSeparateRows() {
+  Harness h;
+  h.host.w=568;h.host.h=1210;
+  h.host.AddChildView(h.preview.CreateEditMenu());
+  h.state.tall_display_ui=true;
+  h.state.rounded_display=true;
+  h.Range(0,5);
+  const auto panel=h.preview.MenuBounds();
+  int top=panel.y();
+  for(int i=0;i<5;++i) {
+    const auto row=h.preview.MenuItem(i);
+    CHECK(row.x()==panel.x() && row.y()==top && row.width()==panel.width());
+    CHECK(row.height()==52 && h.preview.MenuHit(row.CenterPoint())==i);
+    top=row.bottom();
+  }
+  CHECK(top==panel.bottom());
+  for(bool dark : {false,true}) {
+    h.state.dark=dark;h.preview.Update(h.state);
+    gfx::Canvas canvas;h.preview.DrawMenu(&canvas);
+    CHECK((canvas.labels==std::vector<std::u16string>{u"All",u"Copy",u"Cut",u"Paste",u"Undo"}));
+    CHECK(canvas.bubble_colors.front()==pen::LocalKeyboardEditMenuBackground(dark));
+    CHECK(canvas.bubble_colors.front()!=pen::LocalKeyboardPalette(dark).surface);
+    CHECK(canvas.bubble_colors.front()!=pen::LocalKeyboardPalette(dark).canvas);
   }
 }
 
@@ -1637,6 +1665,7 @@ int main(int argc, char** argv) {
       {"menu-movement-release-and-permission-change-guards", fixture::MenuReleaseAndMovementGuards},
       {"movement-before-hold-cancels-and-recovers", fixture::MovementBeforeHoldCancels},
       {"responsive-menu-hit-handle-and-resize-bounds", fixture::MenuAndHandleBounds},
+      {"tall-display-edit-menu-uses-direct-rows", fixture::TallDisplayMenuUsesSeparateRows},
       {"explicit-rendertext-grapheme-and-word-boundaries", fixture::GraphemeValidationUsesRenderTextBoundary},
       {"sibling-handle-survives-zero-width-crossing", fixture::ActiveSiblingHandleSurvivesCrossing},
       {"password-no-word-copy-cut-or-plaintext-preview-magnifier", fixture::PasswordNeverSelectsWordOrPaintsPlaintext},

@@ -19,8 +19,8 @@ def method(signature, replacement=None):
 with tempfile.TemporaryDirectory(prefix='keyboard-theme-view-') as temporary:
     root=Path(temporary)
     (root/'keyboard-theme-methods.inc').write_text('\n'.join([
-        method('void ConfigureColors(bool dark, bool selected, bool primary)',
-               'void LocalKeyboardButton::ConfigureColors(bool dark, bool selected, bool primary)'),
+        method('void ConfigureColors(bool dark, bool selected, bool primary,bool bare=false)',
+               'void LocalKeyboardButton::ConfigureColors(bool dark, bool selected, bool primary,bool bare)'),
         method('void UpdateColors() override', 'void LocalKeyboardButton::UpdateColors()'),
         method('void LocalKeyboardView::StyleAction('),
     ]))

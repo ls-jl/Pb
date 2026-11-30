@@ -19,6 +19,10 @@ struct BrowserContext {
   ExtensionBoundary extension;
   ExtensionBoundary* extensions() { return &extension; }
 };
+struct AudioRoutes {
+  void SetGainPercent(int value) { gain=value; }
+  int gain=100;
+};
 struct Window {
   struct Profile { int64_t id=1;Preferences settings; };
   struct State { Preferences global;Profile profile; } state_;
@@ -29,12 +33,18 @@ struct Window {
   std::string edit_kind_,status_="current editor";
   unsigned themes=0,policies=0,pages=0,reloads=0,reveals=0,rebuilds=0,backs=0,toolbars=0;
   PreferenceEffects deferred_preference_effects_;
+  AudioRoutes audio;
+  AudioRoutes* audio_routes_=&audio;
+  TabSiteModes tab_modes;
   struct { BrowserContext value; BrowserContext* get() { return &value; } } context_;
   struct Factory { Window* owner; Window* GetWeakPtr() { return owner; } } weak_factory_{this};
   std::string Text(const char* value) { return value; }
   void ApplyTheme() { ++themes; }
   void PublishGesturePolicy() { ++policies; }
   void ApplyPreferences(bool reload) { ++pages;reloads+=reload; }
+  SiteMode EffectiveSiteMode() const {
+    return tab_modes.Resolve(1,ProfileSiteMode(state_.profile.settings));
+  }
   void CancelToolbarVisibility() { ++reveals; }
   void SetToolbarVisible(bool show) { assert(show);++reveals; }  // Historical baseline.
   void RebuildPanel() { ++rebuilds;editor_active=false; }
@@ -66,6 +76,17 @@ int main() {
     const auto count=window.rebuilds;window.CancelRestart();assert(window.pages==1&&window.rebuilds==count);
   }
   unsigned cases=0;
+  {
+    Window window;
+    window.pending_restart_=72;
+    reply(&window,"audio_gain","25",true,false,false,7,true);
+    assert(window.audio.gain==100 && window.state_.global["audio_gain"]=="25");
+    window.CancelRestart();
+    assert(window.audio.gain==25 && !window.themes && !window.pages && !window.reloads);
+    reply(&window,"audio_gain","200",true,false,false,7,true);
+    assert(window.audio.gain==200);
+    ++cases;
+  }
   for(const char* key:{"home_url","page_zoom","ui_theme","toolbar_auto_hide","custom_search_template","gpu_acceleration"})
       for(int pending:{0,72,73,75}) for(bool closing:{false,true}) for(bool exiting:{false,true})
       for(bool changed:{false,true}) for(bool ok:{false,true}) {
@@ -108,6 +129,15 @@ int main() {
     if(changed){++window.panel_epoch_;window.edit_kind_="new_profile";}
     reply(&window,"home_url","https://example.test/",false,true,false,7,true);
     assert(window.backs==unsigned(!changed)&&!window.rebuilds&&window.editor_active==changed);++cases;
+  }
+  for(bool overridden:{false,true}) {
+    Window window;
+    if (overridden) window.tab_modes.Set(1,pen::SiteMode::kMobile);
+    reply(&window,"site_profile","desktop",false,false,false,7,true);
+    assert(pen::ProfileSiteMode(window.state_.profile.settings)==pen::SiteMode::kDesktop);
+    assert(window.EffectiveSiteMode()==(overridden?pen::SiteMode::kMobile:pen::SiteMode::kDesktop));
+    assert(window.pages==1 && window.reloads==unsigned(!overridden));
+    ++cases;
   }
   for(int pending:{72,73,75}) {
     Window window;window.pending_restart_=pending;

@@ -1,0 +1,643 @@
+diff --git a/content/browser/renderer_host/input/touch_selection_controller_client_aura.cc b/content/browser/renderer_host/input/touch_selection_controller_client_aura.cc
+index e076249..7f633d3 100644
+--- a/content/browser/renderer_host/input/touch_selection_controller_client_aura.cc
++++ b/content/browser/renderer_host/input/touch_selection_controller_client_aura.cc
+@@ -113,6 +113,7 @@ TouchSelectionControllerClientAura::TouchSelectionControllerClientAura(
+ }
+ 
+ TouchSelectionControllerClientAura::~TouchSelectionControllerClientAura() {
++  ui::TouchSelectionMenuRunner::SetPenHandleActive(this, false);
+   for (auto& observer : observers_)
+     observer.OnManagerWillDestroy(this);
+ }
+@@ -122,6 +123,8 @@ void TouchSelectionControllerClientAura::OnWindowMoved() {
+ }
+ 
+ void TouchSelectionControllerClientAura::OnTouchDown() {
++  if (!touch_down_ && !handle_drag_in_progress_)
++    pen_handle_menu_blocked_ = false;
+   touch_down_ = true;
+   UpdateQuickMenu();
+ }
+@@ -147,6 +150,12 @@ void TouchSelectionControllerClientAura::OnScrollCompleted() {
+ bool TouchSelectionControllerClientAura::HandleContextMenu(
+     const ContextMenuParams& params,
+     bool can_paste) {
++  if (pen_handle_menu_blocked_ &&
++      (params.source_type == ui::mojom::MenuSourceType::kLongPress ||
++       params.source_type == ui::mojom::MenuSourceType::kLongTap ||
++       params.source_type == ui::mojom::MenuSourceType::kTouch)) {
++    return true;
++  }
+   if (params.is_editable && params.selection_text.empty() &&
+       (params.source_type == ui::mojom::MenuSourceType::kLongPress ||
+        params.source_type == ui::mojom::MenuSourceType::kLongTap ||
+@@ -459,7 +468,7 @@ void TouchSelectionControllerClientAura::OnSelectionEvent(
+   // active view for this.
+   switch (event) {
+     case ui::SELECTION_HANDLES_SHOWN:
+-      quick_menu_requested_ = true;
++      quick_menu_requested_ = !pen_handle_menu_blocked_;
+       [[fallthrough]];
+     case ui::INSERTION_HANDLE_SHOWN:
+       UpdateQuickMenu();
+@@ -468,6 +477,9 @@ void TouchSelectionControllerClientAura::OnSelectionEvent(
+       break;
+     case ui::SELECTION_HANDLES_CLEARED:
+     case ui::INSERTION_HANDLE_CLEARED:
++      ui::TouchSelectionMenuRunner::SetPenHandleActive(this, false);
++      if (pen_handle_menu_blocked_)
++        handle_drag_in_progress_ = false;
+       env_event_observer_.reset();
+       quick_menu_requested_ = false;
+       UpdateQuickMenu();
+@@ -475,11 +487,17 @@ void TouchSelectionControllerClientAura::OnSelectionEvent(
+     case ui::SELECTION_HANDLE_DRAG_STARTED:
+     case ui::INSERTION_HANDLE_DRAG_STARTED:
+       handle_drag_in_progress_ = true;
++      if (ui::TouchSelectionMenuRunner::UsePenHandlePolicy()) {
++        quick_menu_requested_ = false;
++        pen_handle_menu_blocked_ = true;
++        ui::TouchSelectionMenuRunner::SetPenHandleActive(this, true);
++      }
+       UpdateQuickMenu();
+       break;
+     case ui::SELECTION_HANDLE_DRAG_STOPPED:
+     case ui::INSERTION_HANDLE_DRAG_STOPPED:
+       handle_drag_in_progress_ = false;
++      ui::TouchSelectionMenuRunner::SetPenHandleActive(this, false);
+       UpdateQuickMenu();
+       HideMagnifier();
+       break;
+@@ -491,6 +509,7 @@ void TouchSelectionControllerClientAura::OnSelectionEvent(
+       }
+       break;
+     case ui::INSERTION_HANDLE_TAPPED:
++      pen_handle_menu_blocked_ = false;
+       quick_menu_requested_ = !quick_menu_requested_;
+       UpdateQuickMenu();
+       break;
+@@ -619,7 +638,8 @@ void TouchSelectionControllerClientAura::RunContextMenu() {
+ }
+ 
+ bool TouchSelectionControllerClientAura::ShouldShowQuickMenu(bool can_paste) {
+-  return quick_menu_requested_ && !touch_down_ && !scroll_in_progress_ &&
++  return quick_menu_requested_ && !pen_handle_menu_blocked_ &&
++         !touch_down_ && !scroll_in_progress_ &&
+          !handle_drag_in_progress_ && IsQuickMenuAvailable(can_paste);
+ }
+ 
+diff --git a/content/browser/renderer_host/input/touch_selection_controller_client_aura.h b/content/browser/renderer_host/input/touch_selection_controller_client_aura.h
+index 97447c2..3fd6a53 100644
+--- a/content/browser/renderer_host/input/touch_selection_controller_client_aura.h
++++ b/content/browser/renderer_host/input/touch_selection_controller_client_aura.h
+@@ -150,6 +150,7 @@ class CONTENT_EXPORT TouchSelectionControllerClientAura
+ 
+   base::RetainingOneShotTimer quick_menu_timer_;
+   bool quick_menu_requested_;
++  bool pen_handle_menu_blocked_ = false;
+   bool touch_down_;
+   bool scroll_in_progress_;
+   bool handle_drag_in_progress_;
+diff --git a/third_party/blink/renderer/core/frame/local_frame_view.h b/third_party/blink/renderer/core/frame/local_frame_view.h
+index d990fa3..7438501 100644
+--- a/third_party/blink/renderer/core/frame/local_frame_view.h
++++ b/third_party/blink/renderer/core/frame/local_frame_view.h
+@@ -281,6 +281,13 @@ class CORE_EXPORT LocalFrameView final
+   // Methods for getting/setting the size Blink should use to layout the
+   // contents.
+   gfx::Size GetLayoutSize() const { return layout_size_; }
++  int PenScrollTailPixels() const { return pen_scroll_tail_pixels_; }
++  void SetPenScrollTailPixels(int pixels) {
++    if (pen_scroll_tail_pixels_ == pixels)
++      return;
++    pen_scroll_tail_pixels_ = pixels;
++    SetNeedsLayout();
++  }
+   void SetLayoutSize(const gfx::Size&);
+ 
+   // If this is set to false, the layout size will need to be explicitly set by
+@@ -1200,6 +1207,7 @@ class CORE_EXPORT LocalFrameView final
+ 
+   Member<PaginationState> pagination_state_;
+   gfx::Size layout_size_;
++  int pen_scroll_tail_pixels_ = 0;
+   std::optional<gfx::Size> layout_size_for_natural_size_;
+   bool layout_size_fixed_to_frame_size_;
+ 
+diff --git a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc b/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
+index 0049291..ae500da 100644
+--- a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
++++ b/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
+@@ -4712,6 +4712,19 @@ BLINK_EXPORT void CenterPenFocusedEditable(WebLocalFrame* frame, int32_t node_id
+                                             std::move(params));
+ }
+ 
++BLINK_EXPORT void SetPenDocumentScrollTail(WebLocalFrame* frame, int32_t dips) {
++  auto* local = static_cast<WebLocalFrameImpl*>(frame);
++  auto* owning_frame = local ? local->GetFrame() : nullptr;
++  if (!owning_frame || !owning_frame->IsOutermostMainFrame())
++    return;
++  auto* view = owning_frame->View();
++  auto* widget = local->LocalRootFrameWidget();
++  if (view && widget) {
++    view->SetPenScrollTailPixels(widget->DIPsToRoundedBlinkSpace(
++        gfx::Point(0, std::clamp(dips, 0, 128))).y());
++  }
++}
++
+ void WebFrameWidgetImpl::WaitForPageScaleAnimationForTesting(
+     WaitForPageScaleAnimationForTestingCallback callback) {
+   DCHECK(ForMainFrame());
+diff --git a/third_party/blink/renderer/core/paint/paint_layer_scrollable_area.cc b/third_party/blink/renderer/core/paint/paint_layer_scrollable_area.cc
+index 68cdac2..490dabc 100644
+--- a/third_party/blink/renderer/core/paint/paint_layer_scrollable_area.cc
++++ b/third_party/blink/renderer/core/paint/paint_layer_scrollable_area.cc
+@@ -939,12 +939,23 @@ void PaintLayerScrollableArea::UpdateScrollOrigin() {
+ 
+ void PaintLayerScrollableArea::UpdateScrollDimensions() {
+   PhysicalRect new_overflow_rect = GetLayoutBox()->ScrollableOverflowRect();
++  const auto visible_size = LayoutContentRect(kExcludeScrollbars).size;
++  auto* frame_view = GetLayoutBox()->GetFrameView();
++  if (IsA<LayoutView>(GetLayoutBox()) && frame_view &&
++      frame_view->PenScrollTailPixels() > 0 &&
++      frame_view->GetFrame().IsOutermostMainFrame() &&
++      new_overflow_rect.size.height > visible_size.height &&
++      UserInputScrollable(kVerticalScrollbar)) {
++    // This extent feeds both the DOM scroll area and its compositor scroll
++    // node. Do not change the viewport or the fixed-position container.
++    new_overflow_rect.size.height += LayoutUnit(frame_view->PenScrollTailPixels());
++  }
+ 
+   // The layout viewport can be larger than the document's scrollable overflow
+   // when top controls are hidden.  Expand the overflow here to ensure that our
+   // contents size >= visible size.
+   new_overflow_rect.Unite(PhysicalRect(
+-      new_overflow_rect.offset, LayoutContentRect(kExcludeScrollbars).size));
++      new_overflow_rect.offset, visible_size));
+ 
+   bool resized = overflow_rect_.size != new_overflow_rect.size;
+   overflow_rect_ = new_overflow_rect;
+diff --git a/ui/touch_selection/touch_handle.cc b/ui/touch_selection/touch_handle.cc
+index d4f3d42..84241b4 100644
+--- a/ui/touch_selection/touch_handle.cc
++++ b/ui/touch_selection/touch_handle.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "ui/touch_selection/touch_handle.h"
++#include "ui/touch_selection/touch_selection_menu_runner.h"
+ 
+ #include <algorithm>
+ #include <cmath>
+@@ -171,6 +172,14 @@ bool TouchHandle::WillHandleTouchEvent(const MotionEvent& event) {
+   if (!is_dragging_ && event.GetAction() != MotionEvent::Action::DOWN)
+     return false;
+ 
++  const bool pen = TouchSelectionMenuRunner::UsePenHandlePolicy();
++  if (pen && is_dragging_ && (event.GetAction() == MotionEvent::Action::POINTER_DOWN ||
++      (event.GetAction() != MotionEvent::Action::CANCEL &&
++       (event.GetPointerCount() != 1 || event.GetPointerId(0) != pen_drag_pointer_id_)))) {
++    EndDrag();
++    return true;
++  }
++
+   switch (event.GetAction()) {
+     case MotionEvent::Action::DOWN: {
+       if (!is_visible_)
+@@ -190,6 +199,11 @@ bool TouchHandle::WillHandleTouchEvent(const MotionEvent& event) {
+         return false;
+       }
+       touch_down_position_ = touch_point;
++      if (pen) {
++        pen_drag_pointer_id_ = event.GetPointerId(0);
++        pen_drag_moved_ = false;
++        pen_last_touch_ = touch_point;
++      }
+       touch_drag_offset_ = focus_bottom_ - touch_down_position_;
+       touch_down_time_ = event.GetEventTime();
+       BeginDrag();
+@@ -197,6 +211,14 @@ bool TouchHandle::WillHandleTouchEvent(const MotionEvent& event) {
+ 
+     case MotionEvent::Action::MOVE: {
+       gfx::PointF touch_move_position(event.GetX(), event.GetY());
++      if (pen) {
++        if (touch_move_position == pen_last_touch_ ||
++            (!pen_drag_moved_ &&
++             (touch_move_position - touch_down_position_).LengthSquared() <= 1.f))
++          break;
++        pen_drag_moved_ = true;
++        pen_last_touch_ = touch_move_position;
++      }
+       is_drag_within_tap_region_ &=
+           client_->IsWithinTapSlop(touch_down_position_ - touch_move_position);
+ 
+@@ -206,7 +228,7 @@ bool TouchHandle::WillHandleTouchEvent(const MotionEvent& event) {
+     } break;
+ 
+     case MotionEvent::Action::UP: {
+-      if (is_drag_within_tap_region_ &&
++      if (is_drag_within_tap_region_ && (!pen || !pen_drag_moved_) &&
+           (event.GetEventTime() - touch_down_time_) <
+               client_->GetMaxTapDuration()) {
+         client_->OnHandleTapped(*this);
+@@ -368,6 +390,7 @@ void TouchHandle::EndDrag() {
+     return;
+ 
+   is_dragging_ = false;
++  pen_drag_pointer_id_ = -1;
+   is_drag_within_tap_region_ = false;
+   client_->OnDragEnd(*this);
+ 
+diff --git a/ui/touch_selection/touch_handle.h b/ui/touch_selection/touch_handle.h
+index f1c66df..c970759 100644
+--- a/ui/touch_selection/touch_handle.h
++++ b/ui/touch_selection/touch_handle.h
+@@ -183,6 +183,9 @@ class UI_TOUCH_SELECTION_EXPORT TouchHandle : public TouchSelectionDraggable {
+   bool enabled_;
+   bool is_visible_;
+   bool is_dragging_;
++  int pen_drag_pointer_id_ = -1;
++  bool pen_drag_moved_ = false;
++  gfx::PointF pen_last_touch_;
+   bool is_drag_within_tap_region_;
+   bool is_handle_layout_update_required_;
+ 
+diff --git a/ui/touch_selection/touch_selection_menu_runner.cc b/ui/touch_selection/touch_selection_menu_runner.cc
+index 25ef5f9..be6d1f0 100644
+--- a/ui/touch_selection/touch_selection_menu_runner.cc
++++ b/ui/touch_selection/touch_selection_menu_runner.cc
+@@ -4,12 +4,22 @@
+ 
+ #include "ui/touch_selection/touch_selection_menu_runner.h"
+ 
++#include <utility>
++
+ #include "base/check_op.h"
++#include "base/command_line.h"
++#include "base/no_destructor.h"
+ 
+ namespace ui {
+ namespace {
+ 
+ TouchSelectionMenuRunner* g_touch_selection_menu_runner = nullptr;
++const void* g_pen_handle_owner = nullptr;
++
++base::RepeatingClosureList& PenHandleObservers() {
++  static base::NoDestructor<base::RepeatingClosureList> observers;
++  return *observers;
++}
+ 
+ }  // namespace
+ 
+@@ -30,6 +40,27 @@ TouchSelectionMenuRunner* TouchSelectionMenuRunner::GetInstance() {
+   return g_touch_selection_menu_runner;
+ }
+ 
++bool TouchSelectionMenuRunner::UsePenHandlePolicy() {
++  return base::CommandLine::InitializedForCurrentProcess() &&
++         base::CommandLine::ForCurrentProcess()->HasSwitch("pen-tall-display-ui");
++}
++
++void TouchSelectionMenuRunner::SetPenHandleActive(const void* owner, bool active) {
++  if (active ? g_pen_handle_owner == owner : g_pen_handle_owner != owner)
++    return;
++  g_pen_handle_owner = active ? owner : nullptr;
++  PenHandleObservers().Notify();
++}
++
++bool TouchSelectionMenuRunner::IsPenHandleActive() {
++  return g_pen_handle_owner != nullptr;
++}
++
++base::CallbackListSubscription TouchSelectionMenuRunner::ObservePenHandle(
++    base::RepeatingClosure cb) {
++  return PenHandleObservers().Add(std::move(cb));
++}
++
+ TouchSelectionMenuRunner::TouchSelectionMenuRunner() {
+   DCHECK(!g_touch_selection_menu_runner);
+   g_touch_selection_menu_runner = this;
+diff --git a/ui/touch_selection/touch_selection_menu_runner.h b/ui/touch_selection/touch_selection_menu_runner.h
+index 1ff68e2..2ca5014 100644
+--- a/ui/touch_selection/touch_selection_menu_runner.h
++++ b/ui/touch_selection/touch_selection_menu_runner.h
+@@ -5,6 +5,7 @@
+ #ifndef UI_TOUCH_SELECTION_TOUCH_SELECTION_MENU_RUNNER_H_
+ #define UI_TOUCH_SELECTION_TOUCH_SELECTION_MENU_RUNNER_H_
+ 
++#include "base/callback_list.h"
+ #include "base/memory/weak_ptr.h"
+ #include "ui/touch_selection/ui_touch_selection_export.h"
+ 
+@@ -59,6 +60,10 @@ class UI_TOUCH_SELECTION_EXPORT TouchSelectionMenuRunner {
+   virtual ~TouchSelectionMenuRunner();
+ 
+   static TouchSelectionMenuRunner* GetInstance();
++  static bool UsePenHandlePolicy();
++  static void SetPenHandleActive(const void* owner, bool active);
++  static bool IsPenHandleActive();
++  static base::CallbackListSubscription ObservePenHandle(base::RepeatingClosure cb);
+ 
+   // Checks whether there is any command available to show in the menu.
+   virtual bool IsMenuAvailable(const TouchSelectionMenuClient* client,
+diff --git a/ui/views/touchui/touch_selection_controller.h b/ui/views/touchui/touch_selection_controller.h
+index 0b6ec4f..7854e0d 100644
+--- a/ui/views/touchui/touch_selection_controller.h
++++ b/ui/views/touchui/touch_selection_controller.h
+@@ -5,10 +5,15 @@
+ #ifndef UI_VIEWS_TOUCHUI_TOUCH_SELECTION_CONTROLLER_H_
+ #define UI_VIEWS_TOUCHUI_TOUCH_SELECTION_CONTROLLER_H_
+ 
++#include "base/callback_list.h"
+ #include "ui/views/views_export.h"
+ 
+ namespace views {
+ 
++VIEWS_EXPORT bool IsPenSelectionHandleActive();
++VIEWS_EXPORT base::CallbackListSubscription ObservePenSelectionHandle(
++    base::RepeatingClosure cb);
++
+ // Interface for the touch selection controller, which handles touch selection
+ // handles and related UI for selecting/editing text using touch.
+ class VIEWS_EXPORT TouchSelectionController {
+diff --git a/ui/views/touchui/touch_selection_controller_impl.cc b/ui/views/touchui/touch_selection_controller_impl.cc
+index 75e5206..ef5b2f3 100644
+--- a/ui/views/touchui/touch_selection_controller_impl.cc
++++ b/ui/views/touchui/touch_selection_controller_impl.cc
+@@ -5,6 +5,7 @@
+ #include "ui/views/touchui/touch_selection_controller_impl.h"
+ 
+ #include <set>
++#include <optional>
+ #include <utility>
+ 
+ #include "base/check_op.h"
+@@ -29,6 +30,7 @@
+ #include "ui/gfx/geometry/size.h"
+ #include "ui/gfx/image/image_skia.h"
+ #include "ui/touch_selection/touch_selection_magnifier_aura.h"
++#include "ui/touch_selection/touch_selection_menu_runner.h"
+ #include "ui/touch_selection/touch_selection_metrics.h"
+ #include "ui/touch_selection/vector_icons/vector_icons.h"
+ #include "ui/views/view_utils.h"
+@@ -200,6 +202,14 @@ std::unique_ptr<views::Widget> CreateHandleWidget(gfx::NativeView parent) {
+ 
+ namespace views {
+ 
++bool IsPenSelectionHandleActive() {
++  return ui::TouchSelectionMenuRunner::IsPenHandleActive();
++}
++
++base::CallbackListSubscription ObservePenSelectionHandle(base::RepeatingClosure cb) {
++  return ui::TouchSelectionMenuRunner::ObservePenHandle(std::move(cb));
++}
++
+ using EditingHandleView = TouchSelectionControllerImpl::EditingHandleView;
+ 
+ // A View that displays the text selection handle.
+@@ -238,47 +248,120 @@ class TouchSelectionControllerImpl::EditingHandleView : public View {
+ 
+   void OnGestureEvent(ui::GestureEvent* event) override {
+     event->SetHandled();
++    const bool pen = ui::TouchSelectionMenuRunner::UsePenHandlePolicy();
++    if (pen && event->details().touch_points() > 1) {
++      EndPenPress();
++      return;
++    }
+     switch (event->type()) {
++      case ui::EventType::kGestureTapDown:
++        if (pen && !ui::TouchSelectionMenuRunner::IsPenHandleActive()) {
++          pen_pressed_ = true;
++          controller_->pen_menu_suppressed_ = true;
++          controller_->quick_menu_requested_ = false;
++          controller_->HideQuickMenu();
++          ui::TouchSelectionMenuRunner::SetPenHandleActive(controller_, true);
++        }
++        break;
+       case ui::EventType::kGestureTap:
+-        if (is_cursor_handle_) {
++        if (pen && (!pen_pressed_ || is_dragging_))
++          break;
++        if (pen)
++          EndPenPress();
++        if (is_cursor_handle_ || pen) {
+           controller_->ToggleQuickMenu();
+         }
+         break;
+       case ui::EventType::kGestureScrollBegin: {
++        if (pen && (!pen_pressed_ || controller_->GetDraggingHandle()))
++          break;
+         // Can only drag one handle at a time.
+         DCHECK(!controller_->GetDraggingHandle());
+         is_dragging_ = true;
+-        GetWidget()->SetCapture(this);
+-        controller_->OnDragBegin(this);
++        if (!pen) {
++          GetWidget()->SetCapture(this);
++          controller_->OnDragBegin(this);
++        }
+         // Distance from the point which is |kSelectionHandleVerticalDragOffset|
+         // pixels above the bottom of the selection bound edge to the event
+         // location (aka the touch-drag point).
+         drag_offset_ = selection_bound_.edge_end_rounded() -
+                        gfx::Vector2d(0, kSelectionHandleVerticalDragOffset) -
+                        event->location();
++        if (pen) {
++          auto caret = selection_bound_.edge_end_rounded() -
++                       gfx::Vector2d(0, kSelectionHandleVerticalDragOffset);
++          wm::ConvertPointToScreen(GetWidget()->GetNativeView(), &caret);
++          pen_drag_offset_ = caret - PenEventInScreen(*event);
++          pen_last_drag_.reset();
++          GetWidget()->SetCapture(this);
++          controller_->OnDragBegin(this);
++        }
+         break;
+       }
+       case ui::EventType::kGestureScrollUpdate: {
++        if (pen && !is_dragging_)
++          break;
+         DCHECK(is_dragging_);
+-        controller_->OnDragUpdate(this, event->location() + drag_offset_);
++        auto point = event->location() + drag_offset_;
++        if (pen) {
++          const auto screen = PenEventInScreen(*event) + pen_drag_offset_;
++          if (pen_last_drag_ == screen)
++            break;
++          pen_last_drag_ = screen;
++          point = screen;
++          wm::ConvertPointFromScreen(GetWidget()->GetNativeView(), &point);
++        }
++        controller_->OnDragUpdate(this, point);
+         break;
+       }
+       case ui::EventType::kGestureScrollEnd:
+       case ui::EventType::kScrollFlingStart: {
++        if (pen && !is_dragging_) {
++          EndPenPress();
++          break;
++        }
+         is_dragging_ = false;
+         GetWidget()->ReleaseCapture();
+         controller_->OnDragEnd();
++        if (pen)
++          EndPenPress();
+         ui::RecordTouchSelectionDrag(
+             is_cursor_handle_
+                 ? ui::TouchSelectionDragType::kCursorHandleDrag
+                 : ui::TouchSelectionDragType::kSelectionHandleDrag);
+         break;
+       }
++      case ui::EventType::kGestureEnd:
++        if (pen)
++          EndPenPress();
++        break;
+       default:
+         break;
+     }
+   }
+ 
++  void OnMouseCaptureLost() override {
++    if (pen_pressed_)
++      EndPenPress();
++  }
++
++  gfx::Point PenEventInScreen(const ui::GestureEvent& event) const {
++    auto point = event.root_location();
++    wm::ConvertPointToScreen(GetWidget()->GetNativeView()->GetRootWindow(), &point);
++    return point;
++  }
++
++  void EndPenPress() {
++    if (!std::exchange(pen_pressed_, false))
++      return;
++    if (std::exchange(is_dragging_, false)) {
++      GetWidget()->ReleaseCapture();
++      controller_->OnDragEnd();
++    }
++    ui::TouchSelectionMenuRunner::SetPenHandleActive(controller_, false);
++  }
++
+   gfx::Size CalculatePreferredSize(
+       const SizeBounds& /*available_size*/) const override {
+     // This function will be called during widget initialization, i.e. before
+@@ -299,6 +382,7 @@ class TouchSelectionControllerImpl::EditingHandleView : public View {
+     if (visible) {
+       widget->Show();
+     } else {
++      EndPenPress();
+       widget->Hide();
+     }
+   }
+@@ -352,6 +436,9 @@ class TouchSelectionControllerImpl::EditingHandleView : public View {
+   }
+ 
+   bool GetIsDragging() const { return is_dragging_; }
++  bool pen_pressed_ = false;
++  gfx::Vector2d pen_drag_offset_;
++  std::optional<gfx::Point> pen_last_drag_;
+ 
+   gfx::Size GetHandleImageSize() const { return handle_image_.Size(); }
+ 
+@@ -397,12 +484,16 @@ TouchSelectionControllerImpl::TouchSelectionControllerImpl(
+   std::set<ui::EventType> types = {
+       ui::EventType::kMousePressed, ui::EventType::kMouseMoved,
+       ui::EventType::kKeyPressed, ui::EventType::kMousewheel};
++  if (ui::TouchSelectionMenuRunner::UsePenHandlePolicy())
++    types.insert(ui::EventType::kTouchPressed);
+   env->AddEventObserver(this, env, types);
+ 
+-  toggle_menu_enabled_ = ::features::IsTouchTextEditingRedesignEnabled();
++  toggle_menu_enabled_ = ::features::IsTouchTextEditingRedesignEnabled() ||
++                         ui::TouchSelectionMenuRunner::UsePenHandlePolicy();
+ }
+ 
+ TouchSelectionControllerImpl::~TouchSelectionControllerImpl() {
++  ui::TouchSelectionMenuRunner::SetPenHandleActive(this, false);
+   HideQuickMenu();
+   HideMagnifier();
+   aura::Env::GetInstance()->RemoveEventObserver(this);
+@@ -513,6 +604,7 @@ void TouchSelectionControllerImpl::SelectionChanged() {
+ 
+ void TouchSelectionControllerImpl::ToggleQuickMenu() {
+   if (toggle_menu_enabled_) {
++    pen_menu_suppressed_ = false;
+     quick_menu_requested_ = !quick_menu_requested_;
+     UpdateQuickMenu();
+   }
+@@ -569,6 +661,10 @@ void TouchSelectionControllerImpl::OnDragUpdate(EditingHandleView* handle,
+ 
+ void TouchSelectionControllerImpl::OnDragEnd() {
+   DCHECK(!GetDraggingHandle());
++  if (ui::TouchSelectionMenuRunner::UsePenHandlePolicy()) {
++    pen_menu_suppressed_ = true;
++    quick_menu_requested_ = false;
++  }
+   UpdateQuickMenu();
+   HideMagnifier();
+ }
+@@ -626,6 +722,7 @@ std::u16string TouchSelectionControllerImpl::GetSelectedText() {
+ 
+ void TouchSelectionControllerImpl::OnWidgetDestroying(Widget* widget) {
+   DCHECK_EQ(client_widget_, widget);
++  ui::TouchSelectionMenuRunner::SetPenHandleActive(this, false);
+   client_widget_->RemoveObserver(this);
+   client_widget_ = nullptr;
+   client_view_ = nullptr;
+@@ -639,6 +736,12 @@ void TouchSelectionControllerImpl::OnWidgetBoundsChanged(
+ }
+ 
+ void TouchSelectionControllerImpl::OnEvent(const ui::Event& event) {
++  if (event.type() == ui::EventType::kTouchPressed) {
++    if (!(event.flags() & ui::EF_IS_SYNTHESIZED) &&
++        !ui::TouchSelectionMenuRunner::IsPenHandleActive())
++      pen_menu_suppressed_ = false;
++    return;
++  }
+   if (event.IsMouseEvent()) {
+     auto* cursor = aura::client::GetCursorClient(
+         client_view_->GetNativeView()->GetRootWindow());
+@@ -713,7 +816,7 @@ void TouchSelectionControllerImpl::StartQuickMenuTimer() {
+ 
+ void TouchSelectionControllerImpl::UpdateQuickMenu() {
+   HideQuickMenu();
+-  if (quick_menu_requested_ && GetDraggingHandle() == nullptr &&
++  if (quick_menu_requested_ && !pen_menu_suppressed_ && GetDraggingHandle() == nullptr &&
+       !client_view_->IsSelectionDragging()) {
+     StartQuickMenuTimer();
+   }
+diff --git a/ui/views/touchui/touch_selection_controller_impl.h b/ui/views/touchui/touch_selection_controller_impl.h
+index 4bbbd9d..b02e28e 100644
+--- a/ui/views/touchui/touch_selection_controller_impl.h
++++ b/ui/views/touchui/touch_selection_controller_impl.h
+@@ -153,6 +153,7 @@ class VIEWS_EXPORT TouchSelectionControllerImpl
+ 
+   // Whether the quick menu has been requested to be shown.
+   bool quick_menu_requested_ = false;
++  bool pen_menu_suppressed_ = false;
+ 
+   // Timer to trigger quick menu after it has been requested. If a touch handle
+   // is being dragged, the menu will be hidden and the timer will only start
+diff --git a/ui/views/touchui/touch_selection_menu_views.cc b/ui/views/touchui/touch_selection_menu_views.cc
+index 7332cfc..7405689 100644
+--- a/ui/views/touchui/touch_selection_menu_views.cc
++++ b/ui/views/touchui/touch_selection_menu_views.cc
+@@ -156,6 +156,8 @@ void TouchSelectionMenuViews::CloseMenu() {
+   // Closing the widget will self-destroy this object.
+   Widget* widget = GetWidget();
+   if (widget && !widget->IsClosed()) {
++    if (UsePenVerticalSelectionMenu())
++      widget->Hide();
+     widget->Close();
+   }
+ }
+@@ -236,6 +238,9 @@ void TouchSelectionMenuViews::WindowClosing() {
+ 
+ void TouchSelectionMenuViews::ButtonPressed(int command,
+                                             const ui::Event& event) {
++  if (UsePenVerticalSelectionMenu() &&
++      (!owner_ || ui::TouchSelectionMenuRunner::IsPenHandleActive()))
++    return;
+   ui::RecordTouchSelectionMenuCommandAction(command);
+   CloseMenu();
+   if (client_) {

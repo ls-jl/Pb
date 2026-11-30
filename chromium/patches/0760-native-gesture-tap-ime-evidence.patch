@@ -1,0 +1,28 @@
+diff --git a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc b/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
+index 30cd319..af128eb 100644
+--- a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
++++ b/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
+@@ -1267,6 +1267,23 @@ WebInputEventResult WebFrameWidgetImpl::HandleGestureEvent(
+ 
+   switch (scaled_event.GetType()) {
+     case WebInputEvent::Type::kGestureTap: {
++      // Compositor-routed taps need not deliver a PointerDown to Blink. Use
++      // its adjusted native target, in the same widget that dispatches the tap.
++      if (event.SourceDevice() == WebGestureDevice::kTouchscreen) {
++        const auto& hit = targeted_event.GetHitTestResult();
++        Node* node = hit.InnerNode();
++        Element* focused = node ? node->GetDocument().FocusedElement() : nullptr;
++        pen_pointer_time_us_ = event.TimeStamp().since_origin().InMicroseconds();
++        pen_pointer_hit_node_id_ = 0;
++        pen_pointer_hit_frame_token_ = {};
++        if (!hit.GetScrollbar() && focused &&
++            focused->IsShadowIncludingInclusiveAncestorOf(*node) &&
++            focused->GetDocument().GetFrame()) {
++          pen_pointer_hit_node_id_ = focused->GetDomNodeId();
++          pen_pointer_hit_frame_token_ =
++              focused->GetDocument().GetFrame()->GetLocalFrameToken().value();
++        }
++      }
+       {
+         ContextMenuAllowedScope scope;
+         event_result =

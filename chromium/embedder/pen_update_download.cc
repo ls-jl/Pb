@@ -114,7 +114,7 @@ struct UpdateDownload::Disk {
       const bool ok=keep && !cancelled && !stopped && resume->Commit();
       const auto& saved=resume->snapshot();
       if (!ok && fd >= 0 && !retained &&
-          (cancelled || invalid_identity || saved.etag.empty() || saved.complete_offsets.empty())) {
+          (invalid_identity || saved.etag.empty() || saved.complete_offsets.empty())) {
         cleanup_ok = resume->DiscardPartial();
       }
       fd=-1; resume.reset(); return ok;
@@ -277,7 +277,7 @@ void UpdateDownload::ServersResolved(std::vector<std::string> addresses) {
   if (finishing_) return;
   sources_ = std::make_unique<update::SourcePolicy>(url_.spec(), addresses);
   if (trial_full_concurrency_ && base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
-          "pen-update-connections-per-server") == "8") sources_->SetPerServerLimit(8);
+          "pen-update-connections-total") == "8") sources_->SetTotalLimit(8);
   probes_remaining_ = sources_->candidate_count();
   if (probes_remaining_<2) {
     sources_.reset(); servers_ready_=true; BeginTransfer(); return;
@@ -362,8 +362,7 @@ void UpdateDownload::Poll() {
   if (Elapsed()>45*60*1000) { Finish(false,"download_timeout"); return; }
   if (sources_ && sources_->primary()) {
     if (!sources_->routing_limit()) { Finish(false,"download_route_unavailable"); return; }
-    schedule_.SetConcurrencyLimit(trial_full_concurrency_ ? sources_->routing_limit() :
-                                   std::min<size_t>(8, sources_->routing_limit()));
+    schedule_.SetConcurrencyLimit(sources_->routing_limit());
   }
   for(auto request:schedule_.Poll(trial_full_concurrency_ ? 23000+Elapsed() : Elapsed()))
     StartRequest(std::move(request));

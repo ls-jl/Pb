@@ -5,6 +5,7 @@
 #define PEN_BROWSER_UPDATE_SOURCES_H_
 
 #include <array>
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -14,8 +15,8 @@
 namespace pen::update {
 
 inline constexpr size_t kSourceCandidateLimit = 2;
-inline constexpr size_t kSourceRouteLimit = 24;
-inline constexpr size_t kSourcePerServerLimit = 12;
+inline constexpr size_t kSourceRouteLimit = 12;
+inline constexpr size_t kSourcePerServerLimit = 8;
 inline constexpr int64_t kSourceSampleWindowUs = 3000000;
 // Decimal 2,000,000 bit/s, not 2 Mibit/s. Equality is NOT a low sample.
 inline constexpr uint64_t kSourceLowBytesPerSecond = 250000;
@@ -80,15 +81,16 @@ class SourcePolicy {
 
   // active_routes includes BOTH sources and all outstanding network requests.
   // Caller serializes selection+route registration, updating this count before
-  // selecting again. No route is returned at >=24 or above the per-node cap.
+  // selecting again. No route is returned at >=12 or above the per-node cap.
   // Pass actual per-source counts; existing assignments are
   // immutable: this policy selects only NEW requests, not the baseline ramp.
   std::optional<RequestSource> SourceForNextRequest(size_t active_routes,
       size_t active_primary = 0, size_t active_secondary = 0);
-  void SetPerServerLimit(size_t limit);
+  void SetTotalLimit(size_t limit);
   size_t per_server_limit() const { return per_server_limit_; }
   size_t routing_limit() const {
-    return per_server_limit_ * ((primary_failed_ ? 0 : 1) + (secondary_enabled() ? 1 : 0));
+    return std::min(total_limit_, per_server_limit_ *
+        ((primary_failed_ ? 0 : 1) + (secondary_enabled() ? 1 : 0)));
   }
   void PrimaryFailed();
   bool PromoteSecondaryBeforeEntity();
@@ -133,6 +135,7 @@ class SourcePolicy {
   uint64_t window_bytes_ = 0;
   unsigned low_samples_ = 0;
   size_t per_server_limit_ = kSourcePerServerLimit;
+  size_t total_limit_ = kSourceRouteLimit;
   bool primary_failed_ = false;
   bool trial_dual_ = false;
 };

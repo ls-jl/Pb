@@ -20,16 +20,22 @@ struct WebView:View {
 };
 namespace pen {
 struct Window {
-  enum class Panel {kNone,kTabs};
+  enum class Panel {kNone,kTabs,kSettings};
   bool closing_=false,exiting_=false,pending_restart_=false,panel_closing_=false;
   Panel panel_=Panel::kNone;
   Widget widget;Widget* widget_=&widget;
   View dialogs,capture,audio;
   View* dialogs_=&dialogs;View* capture_prompt_=&capture;View* audio_notice_=&audio;
-  WebView web;WebView* web_view_=&web;
+  struct ViewRef {WebView* value;WebView* get()const{return value;}};
+  WebView web,internal;
+  ViewRef web_view_{&web},internal_view_{&internal};
   Keyboard keyboard;Keyboard* keyboard_=&keyboard;
   std::unique_ptr<content::WebContents> contents_=std::make_unique<content::WebContents>();
+  content::WebContents internal_contents_;
   Window(){web.visible=true;web.attached=contents_.get();}
+  bool InternalPageVisible()const{return internal.visible;}
+  bool DisplaysScrollablePage()const{return !panel_closing_&&(panel_==Panel::kNone||panel_==Panel::kSettings);}
+  content::WebContents* DisplayedContents(){return internal.visible?&internal_contents_:contents_.get();}
   void RestoreContentInputFocus();
 };
 PRODUCTION_METHODS
@@ -39,7 +45,7 @@ int main(){
   Window w;w.RestoreContentInputFocus();assert(w.web.requests==1);
   // Every modal/lifecycle guard must leave focus alone.
   for(bool* flag:{&w.closing_,&w.exiting_,&w.pending_restart_,&w.panel_closing_,
-      &w.dialogs.visible,&w.capture.visible,&w.audio.visible,&w.keyboard.local,&w.keyboard.system,
+      &w.dialogs.visible,&w.capture.visible,&w.keyboard.local,&w.keyboard.system,
       &w.contents_->crashed}){
     *flag=true;w.RestoreContentInputFocus();assert(w.web.requests==1);*flag=false;
   }
@@ -53,4 +59,8 @@ int main(){
   w.web.attached=w.contents_.get();w.RestoreContentInputFocus();assert(w.web.requests==2);
   // No RenderFrame-live check: Views must retain focus for initial frame attachment too.
   w.keyboard_=nullptr;w.RestoreContentInputFocus();assert(w.web.requests==3);
+  w.internal.visible=true;w.internal.attached=&w.internal_contents_;w.panel_=Window::Panel::kSettings;
+  w.RestoreContentInputFocus();assert(w.web.requests==3&&w.internal.requests==1);
+  w.panel_=Window::Panel::kTabs;w.RestoreContentInputFocus();
+  assert(w.internal.requests==1);
 }

@@ -92,8 +92,9 @@ fail:
 
 /* Resolve the sysfs connector against the already-open card. Current avoids
  * probing outputs or changing their modes during the MiniApp session. */
-uint32_t pen_kms_connector_crtc(int fd, const char *name)
+uint32_t pen_kms_connector_crtc(int fd, const char *name, struct pen_panel_mm *panel)
 {
+    if (panel) *panel=(struct pen_panel_mm){0};
     drmModeRes *res=drmModeGetResources(fd);
     if (!res) return 0;
     uint32_t crtc=0;
@@ -106,13 +107,30 @@ uint32_t pen_kms_connector_crtc(int fd, const char *name)
             !strcmp(connector,name);
         if (match && c->connection==DRM_MODE_CONNECTED && c->encoder_id) {
             drmModeEncoder *encoder=drmModeGetEncoder(fd,c->encoder_id);
-            if (encoder) { crtc=encoder->crtc_id; drmModeFreeEncoder(encoder); }
+            if (encoder) {
+                crtc=encoder->crtc_id;
+                if (panel && crtc && (c->connector_type==DRM_MODE_CONNECTOR_DSI ||
+                    c->connector_type==DRM_MODE_CONNECTOR_eDP ||
+                    c->connector_type==DRM_MODE_CONNECTOR_LVDS ||
+                    c->connector_type==DRM_MODE_CONNECTOR_DPI))
+                    *panel=(struct pen_panel_mm){c->mmWidth,c->mmHeight};
+                drmModeFreeEncoder(encoder);
+            }
         }
         drmModeFreeConnector(c);
         if (match) break;
     }
     drmModeFreeResources(res);
     return crtc;
+}
+
+unsigned pen_kms_navigation_dpi(const drmModeModeInfo *mode, struct pen_panel_mm panel)
+{
+    if (!panel.width || !panel.height) return 0;
+    double x=25.4*mode->hdisplay/panel.width, y=25.4*mode->vdisplay/panel.height;
+    double high=x>y?x:y, low=x>y?y:x;
+    if (low<100 || high>650 || high>low*1.15) return 0;
+    return (unsigned)((x+y)/2+0.5);
 }
 
 int pen_kms_open(struct pen_kms *kms, int fd, uint32_t hint,

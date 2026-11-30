@@ -6,7 +6,19 @@
 - SHA256: `173423ae0e9760d8457d547f5c9b412c07d1b2982f99a8ac93e4af069b773132`. The existing 1.0.9 GPU beta remains `c502b4141bd3c6576d203a4f9bb137d3ef101240bea1813e5acc5ec365ce00a7`; neither an upgrade version nor an automatic-update release was created.
 - The CPU and GPU runtimes passed respectively 72 and 86 ELF checks, including the 2.31 ceiling and actual Bullseye provider version nodes and symbols. The bound JSAPI passed the same versioned-import check; the archive does not ship glibc, the loader or libstdc++.
 - QEMU ran Debian ARM64 glibc `2.31-13+deb11u11`. Both runtimes executed the spawn/supervisor entry checks and temporary state writes, then presented native Chromium UI on headless Weston/pixman. The GPU package additionally executed the pinned Mali-dependent probe through eager relocation up to its intentional missing DRM-node check. QEMU single-process is test-only, isolated from the network, and absent from the package.
-- This is ABI and headless user-space acceptance, not a Falcon, real Mali/DRM, sound, VPU or H.264 test on glibc 2.31 hardware. Firmware-provided ALSA and Falcon/JSAPI interfaces still need their own on-device checks. The 64 KiB GPU limitation is unchanged. No device was modified.
+- This is ABI and headless user-space acceptance, not a Falcon, real Mali/DRM, sound, VPU or H.264 test on glibc 2.31 hardware. Firmware-provided ALSA and Falcon/JSAPI interfaces still need their own on-device checks on that target. The 64 KiB GPU limitation is unchanged.
+
+## Hardware smoke on glibc 2.36
+
+The same GPU AMR passed a data-preserving install and native-orientation smoke on Orange (Y01), Y02 and Y07. All three devices reported AArch64, glibc 2.36 and 4 KiB pages. The test verified hardware presentation, Mali mappings confined to Weston and the GPU process, touch opening the address editor and cancelling the native keyboard, the permissions panel opening without changing permissions, and orderly Home exit with the overlay and owned modules released.
+
+| Device | First presentation | Result |
+| --- | ---: | --- |
+| Orange (Y01) | 2.207 s | Passed on installed-package recheck |
+| Y02 | 2.136 s | Passed |
+| Y07 | 2.101 s | Passed |
+
+Orange's first attempt stopped at the kernel-taint invariant after the first out-of-tree module load changed the value from 0 to 4096. Kernel logs confirmed the module-load marker and GPU platform teardown; the recheck used the same installed package without changing the invariant. This smoke does not cover four-direction input, audio, H.264/MPP playback, long-running GPU workloads, or real glibc 2.31 and 64 KiB firmware.
 
 ## Reproduction
 

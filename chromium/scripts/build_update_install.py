@@ -73,6 +73,7 @@ def main():
     out = Path(tempfile.mkdtemp(prefix='installer-', dir=args.build_root.resolve()))
     inputs = [*sources, PROJECT / 'chromium/shared/pen-update-job.h',
               PROJECT / 'chromium/runtime/pen-update-install.h', Path(__file__),
+              PROJECT / 'chromium/runtime/pen-update-native-adapter.h',
               PROJECT / 'chromium/runtime/pen-update-install-cohort.h',
               PROJECT / 'chromium/sdk_config.py',
               *upstream.glob('include/json/*.h'), *upstream.glob('src/lib_json/*.h'),

@@ -70,6 +70,7 @@ if __name__ == '__main__':
     inputs['chromium/shared/pen-launch-input.h'] = digest(project / 'chromium/shared/pen-launch-input.h')
     inputs['chromium/shared/pen-touch-lease.h'] = digest(project / 'chromium/shared/pen-touch-lease.h')
     inputs['chromium/shared/pen-drm-device.h'] = digest(project / 'chromium/shared/pen-drm-device.h')
+    inputs['chromium/shared/pen-plane-release.h'] = digest(project / 'chromium/shared/pen-plane-release.h')
     inputs['chromium/shared/pen-host-scene-wire.h'] = digest(project / 'chromium/shared/pen-host-scene-wire.h')
     inputs['chromium/runtime/pen-shell.c'] = digest(project / 'chromium/runtime/pen-shell.c')
     for name in ('chromium/platform/browser-touch-gesture.c', 'chromium/platform/browser-touch-gesture.h'):

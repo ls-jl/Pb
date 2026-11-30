@@ -15,6 +15,7 @@ class CapsuleState {
   double progress() const { return progress_; }
   bool expanded() const { return expanded_; }
   bool dragging() const { return dragging_; }
+  bool CanEditAddress() const { return expanded_ && !dragging_ && progress_ == 0; }
   void SetProgress(double value) { if (std::isfinite(value)) progress_ = std::clamp(value, 0., 1.); }
   void SetExpanded(bool value) { expanded_ = value; CancelDrag(); }
   void Begin() { CancelDrag(); tracking_ = true; }
@@ -32,7 +33,9 @@ class CapsuleState {
     CancelDrag();
     return changed;
   }
+  bool ReversesDrag(double delta) const { return dragging_ && delta * direction_ < 0; }
   void CancelDrag() { tracking_ = dragging_ = false; direction_ = 0; distance_ = 0; }
+  void SnapToTarget() { CancelDrag(); progress_ = expanded_ ? 0 : 1; }
   static double Ease(double time) {
     // CSS cubic-bezier(.22, 1, .36, 1), shared with the reviewed prototype.
     time = std::clamp(time, 0., 1.);
@@ -51,24 +54,42 @@ class CapsuleState {
 };
 
 struct CapsuleGeometry {
-  UiRect capsule, address, back, forward, tabs, menu, reload, progress;
+  UiRect capsule, address, back, forward, tabs, new_tab, menu, reload, progress;
   int panel_top = 0;
   double optional = 0;
   double compact_blend = 0;
   bool scheme_allowed = false;
 };
+inline bool UsesLargeNavigation(int width, int height, bool tall_display) {
+  return tall_display || (width > 0 && height > width);
+}
+inline int NavigationHeightForDpi(int dpi,bool large) {
+  return dpi>=100 && dpi<=650 ? std::clamp(static_cast<int>(std::lround(dpi*5./25.4)),34,72)
+                            : large?60:40;
+}
+inline constexpr int CapsuleFillAlpha(bool dark) { return dark?184:168; }
+inline double CapsuleBackplateOpacity(bool dark,double compact_blend) {
+  return 1.+(89./CapsuleFillAlpha(dark)-1.)*compact_blend;
+}
 inline CapsuleGeometry CapsuleBounds(int width, int height, double progress,
     int domain_width, int body_width, int scheme_width, bool forward, bool visible,
-    bool rounded = false) {
+    bool rounded = false, bool tabs_open = false, bool phone = false,
+    int navigation_height = 0, int compact_domain_width = -1, bool fixed_portrait = false) {
+  const int target=navigation_height>0?navigation_height:phone?60:40;
+  const double scale=target/40.;
+  auto dp=[scale](int pixels) {return static_cast<int>(std::lround(pixels*scale));};
   const ScreenSafety safety{width,height,rounded};
   if(visible && safety.enabled() && width>=64 && height>=64) {
     const double p=std::clamp(progress,0.,1.);
-    const int top=std::max(std::max(8,std::min(width,height)/25),safety.corner_inset());
-    const int y=std::max(0,static_cast<int>(std::lround(top-4*p)));
-    const int side=std::min(width/4,safety.side_inset(y,40));
-    auto safe=CapsuleBounds(width-2*side,height,progress,domain_width,body_width,scheme_width,forward,visible,false);
+    const int system_top=std::max(8,std::min(width,height)/25);
+    const int top=std::max(system_top,safety.corner_inset());
+    const int y=std::max(system_top,static_cast<int>(std::lround(top-dp(4)*p-8)));
+    const int side=std::min(width/4,safety.side_inset(y,dp(40)));
+    auto safe=CapsuleBounds(width-2*side,height,progress,domain_width,body_width,scheme_width,
+        forward,visible,false,tabs_open,phone,target,compact_domain_width,fixed_portrait);
     const int dy=y-safe.capsule.y;
-    for(auto* r:{&safe.capsule,&safe.address,&safe.back,&safe.forward,&safe.tabs,&safe.menu,&safe.reload,&safe.progress}) {
+    for(auto* r:{&safe.capsule,&safe.address,&safe.back,&safe.forward,&safe.tabs,&safe.new_tab,
+        &safe.menu,&safe.reload,&safe.progress}) {
       r->x+=side;r->y+=dy;
     }
     safe.panel_top=std::min(height,safe.panel_top+dy);
@@ -77,40 +98,70 @@ inline CapsuleGeometry CapsuleBounds(int width, int height, double progress,
   CapsuleGeometry g{};
   if (!visible || width < 32 || height < 28) return g;
   const double p = std::clamp(progress, 0., 1.);
-  const int count = forward ? 3 : 2;
-  // Reserve navigation slots before sizing the address. A long/changed host
-  // must not move its layer into the independently layered navigation controls.
-  const double step = std::min(48., std::max(0., (width - 16. - std::min(150,width-16)) / count));
-  const int large = std::max(1,std::min(540,width-16-static_cast<int>(std::ceil(step*count))));
-  const int compact = std::min(large,std::max(32,std::min(width-16,domain_width)+22));
-  const int w = std::lround(large + (compact - large) * p), h = std::lround(40 - 14 * p);
+  const int left_count = forward ? 2 : 1;
+  const int usable = width - std::min(dp(16),width/5);
+  const int address_demand = std::max(dp(150), std::clamp(body_width,0,width) +
+      std::clamp(scheme_width,0,width) + dp(111));
+  // The extra control gives up its slot before a long address does, except
+  // when the tabs panel is open and its primary action must stay reachable.
+  const auto capped=[](int width) { return std::max(1,width*95/100); };
+  const int gap_target=fixed_portrait && usable<(target+dp(8))*4+dp(112)?dp(4):dp(8);
+  const int gap = std::min(gap_target,std::max(1,usable/20));
+  const bool show_new_tab = tabs_open ||
+      capped(usable-(target+gap)*(left_count+2)) >= address_demand;
+  const int right_count = show_new_tab ? 2 : 1;
+  const int count = left_count + right_count;
+  const int tight_min_address=std::min(dp(112),fixed_portrait?usable*2/5:usable/2);
+  // Reserve the height of the worst-case row in portrait, so history and Tabs
+  // cannot resize the webpage when they change the number of visible circles.
+  const int expanded_height=std::clamp((usable-tight_min_address)/(fixed_portrait?4:count)-gap,1,target);
+  const int large = std::max(1,std::min(std::max(dp(540),address_demand),
+      capped(usable-(expanded_height+gap)*count)));
+  const int domain=compact_domain_width<0?domain_width:compact_domain_width;
+  const int compact = std::min(large,std::max(dp(26),std::clamp(domain,0,usable)+2*dp(8)));
+  const int w=std::lround(large+(compact-large)*p);
+  const int h=std::min(w,static_cast<int>(std::lround(
+      expanded_height+(std::min(expanded_height,dp(26))-expanded_height)*p)));
   const int top = std::max(8, std::min(width, height) / 25);
-  const int y = std::max(0, static_cast<int>(std::lround(top - 4 * p)));
-  const int shift = std::lround((forward ? step / 2 : 0) * (1 - p));
-  const int x = (width - w) / 2 + shift;
+  const int y = std::max(0, static_cast<int>(std::lround(top - dp(4) * p)));
+  const bool show_buttons=p<.999;
+  const int spacing=show_buttons?std::lround(gap*(1-p)):0;
+  const int step=show_buttons?h+spacing:0;
+  const int ideal=(width-w)/2+std::lround((left_count-right_count)*step/2.*(1-p));
+  const int x=std::clamp(ideal,left_count*step,width-w-right_count*step);
   g.capsule = {x, y, w, h};
   // Responsive constraints hide the complete scheme, not a stationary fragment.
-  const int scheme = large >= body_width + scheme_width + 111 ? scheme_width : 0;
+  const int scheme = large >= body_width + scheme_width + dp(111) ? scheme_width : 0;
   g.scheme_allowed = scheme > 0;
-  const double tool_space = std::clamp((large-std::min(domain_width,90)-12.)/2.,24.,40.);
-  const int budget = std::min(body_width,std::max(1,large-scheme-static_cast<int>(2*tool_space)-31));
-  g.optional = std::min(1-p,std::clamp((w-budget-31.)/(scheme+2*tool_space),0.,1.));
-  const int tool = std::lround((tool_space-4) * g.optional), space = std::lround(tool_space * g.optional);
+  const double tool_space = std::clamp((large-std::min(domain_width,dp(90))-dp(12))/2.,
+      24.*scale,40.*scale);
+  const int budget = std::min(body_width,std::max(1,large-scheme-static_cast<int>(2*tool_space)-dp(31)));
+  g.optional = std::min(1-p,std::clamp((w-budget-double(dp(31)))/(scheme+2*tool_space),0.,1.));
+  const int tool = std::lround((tool_space-dp(4)) * g.optional), space = std::lround(tool_space * g.optional);
   g.menu = {x + 2, y + (h - tool) / 2, tool, tool};
   g.reload = {x + w - tool - 2, y + (h - tool) / 2, tool, tool};
   g.address = {x + space, y + 1, std::max(1, w - space * 2), h - 2};
-  const int circle = std::lround(step * 5 / 6 * (1 - p));
-  const int gap = std::lround(step / 6 * (1 - p));
-  const int cy = y + (h - circle) / 2;
-  g.back = {x - gap - circle * (forward ? 2 : 1) - (forward ? gap : 0), cy, circle, circle};
-  g.forward = {x - gap - circle, cy, circle, circle};
-  g.tabs = {x + w + gap, cy, circle, circle};
-  g.progress = {x + h / 2, y + h - kPageProgressHeight,
-                std::max(1, w - h), kPageProgressHeight};
+  const int circle=show_buttons?h:0;
+  g.back = {x-left_count*step,y,circle,circle};
+  g.forward = {x-step,y,circle,circle};
+  g.tabs = {x+w+spacing,y,circle,circle};
+  if (show_new_tab) g.new_tab = {x+w+step+spacing,y,circle,circle};
+  const int progress_height=dp(kPageProgressHeight);
+  g.progress = {x + h / 2, y + h - progress_height,
+                std::max(1, w - h), progress_height};
   const double blend = std::clamp((p - .87) / .13, 0., 1.);
   g.compact_blend = blend * blend * (3 - 2 * blend);
-  g.panel_top = std::min(height, y + h + 3);
+  g.panel_top = std::min(height, y + h + dp(3));
   return g;
+}
+
+inline int CommitPageViewportTop(int current,int height,bool visible,bool fullscreen,
+    bool editing_handle,const CapsuleState& state,const CapsuleGeometry& geometry) {
+  const int limit=std::max(0,height-1);
+  if (editing_handle) return std::clamp(current,0,limit);
+  if (!visible || fullscreen) return 0;
+  const bool at_target=!state.dragging() && state.progress()==(state.expanded()?0:1);
+  return std::clamp(at_target?geometry.panel_top:current,0,limit);
 }
 }  // namespace pen
 #endif

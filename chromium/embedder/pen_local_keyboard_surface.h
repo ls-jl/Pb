@@ -4,6 +4,7 @@
 #define PEN_BROWSER_LOCAL_KEYBOARD_SURFACE_H_
 #include <algorithm>
 #include <array>
+#include "pen_local_keyboard_layout.h"
 
 namespace pen {
 struct LocalKeyboardSurface {
@@ -11,11 +12,21 @@ struct LocalKeyboardSurface {
   bool rotated;
   // gfx::Transform::Affine(a, b, c, d, e, f), local view -> physical host.
   std::array<double, 6> affine;
+  int y = 0;
 };
 inline LocalKeyboardSurface LocalKeyboardPresentation(int width, int height,
-                                                     bool landscape_in_portrait) {
+    bool landscape_in_portrait,bool docked=false,bool rounded=false) {
   width = std::max(0, width);
   height = std::max(0, height);
+  if (docked) {
+    const int dock_height=LocalKeyboardUsesWideDock(width,height)
+        ? std::max(std::min(300,(height*45+50)/100),std::min(168,height*2/3))
+        : std::min(300,(height*45+50)/100);
+    const int landscape_top=width>height?height-dock_height:0;
+    const auto legacy=LocalKeyboardBounds(width,height,0,0,false,false,false,rounded,landscape_top);
+    const int top=std::clamp(legacy.candidates.y,0,height);
+    return {width,height-top,false,{1,0,0,1,0,0},top};
+  }
   if (landscape_in_portrait && width > 0 && height > width)
     return {height, width, true, {0, 1, -1, 0, static_cast<double>(width), 0}};
   return {width, height, false, {1, 0, 0, 1, 0, 0}};

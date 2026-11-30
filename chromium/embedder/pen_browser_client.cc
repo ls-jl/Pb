@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 #include "pen_browser/pen_browser_client.h"
+#include "pen_browser/pen_internal_page.h"
 #include "base/command_line.h"
 #include "base/files/file_util.h"
 #include "base/json/json_reader.h"
@@ -83,6 +84,9 @@ class NavigationPolicy final : public content::NavigationThrottle {
  private:
   ThrottleCheckResult Check() {
     auto* handle = navigation_handle();
+    if (auto* internal=InternalPage::FromWebContents(handle->GetWebContents()))
+      return internal->Navigate(*handle);
+    if (handle->GetURL().SchemeIs(kInternalScheme)) return CANCEL_AND_IGNORE;
     if (handle->GetURL().SchemeIs("chrome-extension") &&
         extensions_content::IsEnabledExtensionURL(handle->GetWebContents()->GetBrowserContext(), handle->GetURL()))
       return PROCEED;
@@ -147,7 +151,8 @@ std::unique_ptr<content::DevToolsManagerDelegate> BrowserClient::CreateDevToolsM
 bool BrowserClient::IsHandledURL(const GURL& url) {
   return url.is_valid() && (url.SchemeIsHTTPOrHTTPS() || url.SchemeIs("about") ||
       url.SchemeIs("file") || url.SchemeIs("data") || url.SchemeIs("blob") ||
-      url.SchemeIs("filesystem") || url.SchemeIs("ws") || url.SchemeIs("wss") || url.SchemeIs("chrome-extension"));
+      url.SchemeIs("filesystem") || url.SchemeIs("ws") || url.SchemeIs("wss") ||
+      url.SchemeIs("chrome-extension") || url.SchemeIs(kInternalScheme));
 }
 std::string BrowserClient::GetUserAgent() {
   auto custom = embedder_support::GetUserAgentFromCommandLine();
@@ -260,7 +265,7 @@ void BrowserClient::OverrideWebPreferences(content::WebContents* contents, conte
   prefs->enable_scroll_animator = PreferenceEnabled(settings, "smooth_scrolling");
   prefs->autoplay_policy = PreferenceEnabled(settings, "autoplay_requires_gesture") ?
       blink::mojom::AutoplayPolicy::kUserGestureRequired : blink::mojom::AutoplayPolicy::kNoUserGestureRequired;
-  bool mobile = Preference(settings, "site_profile") == "mobile";
+  const bool mobile = WebContentsSiteMode(contents) == SiteMode::kMobile;
   prefs->viewport_enabled = mobile;
   prefs->viewport_meta_enabled = mobile;
   prefs->viewport_style = mobile ? blink::mojom::ViewportStyle::kMobile : blink::mojom::ViewportStyle::kDefault;
@@ -275,6 +280,7 @@ bool BrowserClient::CanCreateWindow(content::RenderFrameHost* opener, const GURL
     const url::Origin&, content::mojom::WindowContainerType, const GURL& target,
     const content::Referrer&, const std::string&, WindowOpenDisposition,
     const blink::mojom::WindowFeatures&, bool gesture, bool opener_suppressed, bool* no_javascript_access) {
+  if (InternalPage::FromWebContents(content::WebContents::FromRenderFrameHost(opener))) return false;
   const auto& preferences = static_cast<BrowserContext*>(opener->GetBrowserContext())->preferences();
   const bool allowed = (target.is_empty() || NavigationUrl(target)) &&
       (!PreferenceEnabled(preferences, "block_popups") || gesture);

@@ -17,6 +17,9 @@ constexpr KeyboardPalette LocalKeyboardPalette(bool dark) {
     : KeyboardPalette{0xfff1f3f4,0xffffffff,0xff202124,0xff5f6368,
       0xff80868b,0xffdadce0,0xff1a73e8,0xff1a73e8,0xffffffff};
 }
+constexpr uint32_t LocalKeyboardEditMenuBackground(bool dark) {
+  return dark ? 0xff3c4043 : 0xffe8f0fe;
+}
 struct KeyboardKeyColors { uint32_t background, foreground, outline; };
 constexpr KeyboardKeyColors LocalKeyboardKeyColors(bool dark, bool selected,
     bool primary, KeyboardVisualState state) {

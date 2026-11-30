@@ -46,6 +46,7 @@ drmModeConnector *drmModeGetConnectorCurrent(int fd,uint32_t id)
     drmModeConnector *c=calloc(1,sizeof(*c));
     c->connector_type=id==21?DRM_MODE_CONNECTOR_HDMIA:DRM_MODE_CONNECTOR_DSI;
     c->connector_type_id=1; c->encoder_id=id+100;
+    c->mmWidth=50;c->mmHeight=100;
     c->connection=(id==22 && unplugged)?DRM_MODE_DISCONNECTED:DRM_MODE_CONNECTED;
     return c;
 }
@@ -163,10 +164,17 @@ static void reset(void)
 
 int main(void)
 {
-    assert(pen_kms_connector_crtc(7,"DSI-1")==50);
-    assert(pen_kms_connector_crtc(7,"HDMI-A-1")==51);
-    assert(!pen_kms_connector_crtc(7,"DSI-2"));
-    unplugged=true;assert(!pen_kms_connector_crtc(7,"DSI-1"));unplugged=false;
+    struct pen_panel_mm mm={0};
+    assert(pen_kms_connector_crtc(7,"DSI-1",&mm)==50 && mm.width==50 && mm.height==100);
+    drmModeModeInfo native={.hdisplay=480,.vdisplay=960};
+    assert(pen_kms_navigation_dpi(&native,mm)==244);
+    assert(!pen_kms_navigation_dpi(&native,(struct pen_panel_mm){0,100}));
+    assert(!pen_kms_navigation_dpi(&native,(struct pen_panel_mm){50,400}));
+    assert(!pen_kms_navigation_dpi(&native,(struct pen_panel_mm){50,76}));
+    assert(!pen_kms_navigation_dpi(&native,(struct pen_panel_mm){1,2}));
+    assert(pen_kms_connector_crtc(7,"HDMI-A-1",&mm)==51 && !mm.width && !mm.height);
+    assert(!pen_kms_connector_crtc(7,"DSI-2",NULL));
+    unplugged=true;assert(!pen_kms_connector_crtc(7,"DSI-1",NULL));unplugged=false;
     struct pen_kms kms;
     reset();
     assert(!pen_kms_open(&kms, 7, 0, 266, 960, 107, 0));

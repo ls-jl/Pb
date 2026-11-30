@@ -12,6 +12,7 @@
 #include "base/scoped_multi_source_observation.h"
 #include "base/scoped_observation.h"
 #include "pen_browser/pen_capsule.h"
+#include "pen_browser/pen_page_canvas.h"
 #include "base/functional/callback.h"
 #include "base/callback_list.h"
 #include "base/memory/raw_ptr.h"
@@ -47,6 +48,7 @@ class ImageButton; class MdTextButton; class ProgressBar; class ScrollView; clas
 namespace gfx { class Size; }
 namespace blink { class WebGestureEvent; }
 namespace pen {
+struct InternalPageRow;
 class AudioRoutes;
 struct CaptureRequestKey;
 class NativeKeyboard;
@@ -162,19 +164,22 @@ class Window final : public content::WebContentsDelegate,
   };
   void OpenUpdatePanel();
   void CheckForUpdate();
-  void DownloadUpdate();
+  void PromptUpdateDownload();
+  bool UpdateConsentMatches() const;
+  void ResolveUpdateConsent(uint64_t serial, bool accept);
   void CancelUpdate();
+  void ToggleUpdateTestChannel();
   void LaterUpdate();
   void BeginUpdateInstall(base::FilePath, update::ArchiveResult);
+  void PrepareUpdateInstall(base::FilePath, update::ArchiveResult);
   void StopUpdates();
   void NotifyUpdateBrowserReady();
   void OnUpdateChanged();
   void RefreshUpdateNotice();
   void LogUpdateUi();
-  void RefreshUpdateProgress();
-  void ResetUpdatePanelViews();
   std::u16string CurrentApplicationVersion() const;
-  std::unique_ptr<views::View> BuildUpdatePanel();
+  std::vector<InternalPageRow> BuildUpdateRows();
+  std::vector<InternalPageRow> BuildDiagnosticsRows();
   void ConfigureDiagnostics();
   void OpenDiagnosticsPanel();
   void ToggleDiagnosticsConsent();
@@ -195,6 +200,10 @@ class Window final : public content::WebContentsDelegate,
   void OpenPermissions();
   void UpdatePermissionStatus();
   void AudioRoutesChanged(bool refresh_panel);
+  void RefreshPageToolsAudio();
+  void ShowPageToolsAudio();
+  void ClosePageToolsAudio();
+  void LayoutPageToolsAudioDevices();
   const char* PermissionState(content::RenderFrameHost*, unsigned, const char*) const;
   bool CaptureWebPoint(gfx::Point) const;
   void RestoreTab(bool load = true);
@@ -203,6 +212,16 @@ class Window final : public content::WebContentsDelegate,
   void SchedulePersist();
   void QueueVisit(bool create);
   void UpdateToolbar();
+  void LoadAddress(std::u16string);
+  bool OpenInternalAddress(const GURL&);
+  content::WebContents* DisplayedContents() const;
+  bool DisplaysScrollablePage() const;
+  void OnInternalPageChanged();
+  bool InternalPageVisible() const;
+  bool CanNavigateChrome(bool forward) const;
+  void NavigateChrome(bool forward);
+  void SaveInternalEntry(Panel,bool returning);
+  void ClearInternalPage();
   void InstallRecoveryView();
   void ToggleTabs();
   void RebuildTabs(bool position_current = false);
@@ -213,12 +232,23 @@ class Window final : public content::WebContentsDelegate,
   void RequestTabChange(TabChange);
   void PostTabChange(TabChange);
   void ApplyTabChange(TabChange);
+  content::WebContents* OpenURLWithSiteMode(content::WebContents*,
+      const content::OpenURLParams&,
+      base::OnceCallback<void(content::NavigationHandle&)>, SiteMode);
   void ShowPanel(Panel, bool returning = false);
   void ClosePanel();
+  void DismissPanel();
   bool CanOpenPageTools() const;
   void SetPageToolsHandleVisible(bool visible);
   void SetPageCanvasRatio(int ratio);
+  void SetPageCanvasFit(bool fit);
   void ResetPageTools();
+  void SyncPageScrollTail();
+  void UpdatePageTopClearance(bool at_top,bool animate);
+  void SelectionHandleChanged();
+  int CommittedPageTop() const;
+  SiteMode EffectiveSiteMode() const;
+  void TogglePageSiteMode();
   void BackPanel();
   void RebuildPanel(int scroll_offset = -1);
   void SelectMenu(MenuAction);
@@ -229,14 +259,17 @@ class Window final : public content::WebContentsDelegate,
   void ApplyPreferenceEffects(const PreferenceEffects&);
   bool AcceptPanelReply(uint64_t epoch) const;
   void ApplyPageZoom();
+  void RequestPageZoom(int percent);
+  void FlushPageZoom();
   void RefreshToolbarInputWidgets();
   void AnimateCapsule(bool expanded);
   void TickCapsule();
-  void QueueCapsuleSettle();
+  void QueueCapsuleSettle(base::TimeTicks);
   void RefreshCapsule();
   CapsuleGeometry CurrentCapsuleGeometry() const;
   void CancelToolbarVisibility();
-  void DeferToolbarVisibility(const blink::WebInputEvent&);
+  void ResetToolbarTouchTracking();
+  bool CanDragCapsule() const;
   void FinishShutdown(int code,bool completed);
   bool CanSwipeBack() const;
   void PublishGesturePolicy();
@@ -273,6 +306,7 @@ class Window final : public content::WebContentsDelegate,
   scoped_refptr<base::SequencedTaskRunner> io_;
   raw_ptr<content::BrowserContext> context_;
   size_t active_tab_ = 0;
+  TabSiteModes tab_site_modes_;
   uint64_t close_epoch_ = 0;
   uint64_t navigation_epoch_ = 0;
   size_t pending_popups_ = 0;
@@ -327,16 +361,22 @@ class Window final : public content::WebContentsDelegate,
   uint64_t tab_document_epoch_ = 0;
   bool shutdown_finished_ = false;
   std::set<int> contacts_;
+  base::TimeTicks capsule_scroll_begin_, capsule_scroll_sent_, capsule_scroll_ack_, capsule_release_;
+  raw_ptr<content::WebContents> toolbar_observed_page_ = nullptr;
+  raw_ptr<const content::RenderWidgetHost> capsule_scroll_widget_ = nullptr;
   base::OneShotTimer toolbar_timer_;
   int display_refresh_millihz_=0;
   std::optional<char> gesture_policy_;
   uint64_t toolbar_visibility_epoch_ = 0;
   CapsuleState capsule_;
   ToolbarPresentation toolbar_presentation_;
+  bool portrait_navigation_ = false;
+  int navigation_height_ = 40;
   bool capsule_forward_ = false;
   bool page_at_top_ = true;
   bool capsule_web_gesture_ = false;
-  double capsule_top_pull_ = 0;
+  bool capsule_top_swipe_allowed_ = false;
+  bool capsule_controls_held_ = false;
   double capsule_animation_from_ = 1, capsule_animation_to_ = 1;
   base::TimeTicks capsule_animation_started_;
   base::RepeatingTimer capsule_animation_;
@@ -358,25 +398,42 @@ class Window final : public content::WebContentsDelegate,
   base::OneShotTimer save_timer_;
   base::OneShotTimer shutdown_timer_;
   std::unique_ptr<content::WebContents> contents_;
+  std::unique_ptr<content::WebContents> internal_contents_;
+  struct InternalEntry {
+    Panel panel;
+    std::string choice,extension;
+    bool global;
+    bool operator==(const InternalEntry&) const = default;
+  };
+  std::vector<InternalEntry> internal_entries_;
+  int internal_index_=-1;
+  GURL internal_route_;
   std::unique_ptr<content::PenMemoryActivityObserver> memory_activity_;
   std::unique_ptr<NativeKeyboard> keyboard_;
   std::unique_ptr<AudioRoutes> audio_routes_;
-  raw_ptr<views::View> audio_notice_ = nullptr;
-  uint64_t audio_notice_loss_ = 0;
-  bool audio_notice_can_restore_ = false;
-  bool audio_notice_output_error_ = false;
+  raw_ptr<views::View> page_audio_popup_ = nullptr;
+  raw_ptr<views::ScrollView> page_audio_devices_ = nullptr;
+  raw_ptr<views::MdTextButton> page_audio_output_ = nullptr;
+  raw_ptr<views::ImageButton> page_audio_mute_ = nullptr;
   std::unique_ptr<ExtensionSurface> extension_surface_;
   std::unique_ptr<ExtensionPermissionPrompt> extension_permission_prompt_;
   std::unique_ptr<UpdateController> update_controller_;
+  struct UpdateConsent {
+    uint64_t panel_epoch, generation;
+    std::string target;
+    bool test_channel, install;
+  };
+  std::optional<UpdateConsent> update_consent_;
+  uint64_t update_consent_serial_ = 0;
   bool updates_stopped_ = false;
   bool update_ready_notified_ = false;
   bool update_notice_dismissed_ = false;
   std::optional<UpdateStage> update_panel_stage_;
-  raw_ptr<views::Label> update_progress_text_ = nullptr;
-  raw_ptr<views::ProgressBar> update_progress_bar_ = nullptr;
+  base::TimeTicks update_panel_refresh_;
   raw_ptr<views::View> update_notice_dot_ = nullptr;
   std::string update_ui_geometry_;
   base::CallbackListSubscription update_scroll_subscription_;
+  base::CallbackListSubscription selection_handle_subscription_;
   uint64_t keyboard_preference_write_ = 0;
   std::unique_ptr<CaptureSessions> capture_sessions_;
   std::unique_ptr<views::WidgetDelegate> delegate_;
@@ -384,10 +441,15 @@ class Window final : public content::WebContentsDelegate,
   raw_ptr<views::WebView> web_view_ = nullptr;
   raw_ptr<PageCanvasView> page_canvas_ = nullptr;
   int page_ratio_ = 0;
+  std::optional<std::pair<int,int>> sent_scroll_tail_;
+  bool page_canvas_fit_ = false;
   int temporary_page_zoom_ = 0;
+  PageZoomUpdate page_zoom_update_;
+  base::OneShotTimer page_zoom_timer_;
   raw_ptr<views::View> recovery_host_ = nullptr;
   raw_ptr<CapsuleAddressField> address_ = nullptr;
   raw_ptr<views::View> root_ = nullptr;
+  raw_ptr<views::WebView> internal_view_ = nullptr;
   raw_ptr<WebDialogView> dialogs_ = nullptr;
   raw_ptr<CapturePrompt> capture_prompt_ = nullptr;
   raw_ptr<views::MdTextButton> capture_indicator_ = nullptr;
@@ -399,7 +461,7 @@ class Window final : public content::WebContentsDelegate,
   raw_ptr<ToolButton> more_ = nullptr;
   raw_ptr<views::View> toolbar_ = nullptr;
   raw_ptr<views::View> panel_header_ = nullptr;
-  raw_ptr<views::MdTextButton> tabs_new_button_ = nullptr;
+  raw_ptr<ToolButton> tabs_new_button_ = nullptr;
   raw_ptr<views::Textfield> editor_ = nullptr;
   raw_ptr<views::ProgressBar> progress_ = nullptr;
   raw_ptr<views::Button> dismiss_ = nullptr;

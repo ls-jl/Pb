@@ -12,6 +12,14 @@ receipt. No release has been uploaded as part of this work.
 
 ## Download Source Selection
 
+Current source (2026-12-01) uses at most eight asynchronous HTTP tasks per server
+and twelve total, retaining the one-task ramp and validated secondary-node
+activation. Diagnostic `--update-connections 8|12` is a total-task limit. Cancel
+and Home drain writers and retain durable resume chunks. The native Falcon
+installation backend and Chromium-specific device evidence are documented in
+[the current bridge status](CHROMIUM_UPDATE_BRIDGE_STATUS.md).
+
+The bullets below describe the earlier implementation and its original checks.
 The [2026-11-04 resume/cap follow-up](CHROMIUM_UPDATE_RESUME_STATUS.md)
 supersedes the historical eight-total-request and cancel-deletes-cache behavior
 below. Keep earlier test results scoped to their original builds.

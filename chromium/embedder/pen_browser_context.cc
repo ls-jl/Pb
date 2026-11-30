@@ -18,6 +18,8 @@
 #include "pen_browser/pen_guest_directory.h"
 #include "content/public/browser/zoom_level_delegate.h"
 #include "content/public/browser/storage_partition.h"
+#include "content/public/browser/web_contents.h"
+#include "content/public/browser/web_contents_user_data.h"
 #include "services/network/public/mojom/network_context.mojom.h"
 #include "services/network/public/mojom/cookie_manager.mojom.h"
 #include "components/content_settings/core/common/content_settings.h"
@@ -26,6 +28,34 @@
 #include "components/content_settings/core/common/content_settings.mojom.h"
 
 namespace pen {
+namespace {
+class ContentsSiteMode final : public content::WebContentsUserData<ContentsSiteMode> {
+ public:
+  SiteMode mode;
+
+ private:
+  friend class content::WebContentsUserData<ContentsSiteMode>;
+  ContentsSiteMode(content::WebContents* contents, SiteMode value)
+      : WebContentsUserData(*contents), mode(value) {}
+  WEB_CONTENTS_USER_DATA_KEY_DECL();
+};
+WEB_CONTENTS_USER_DATA_KEY_IMPL(ContentsSiteMode);
+}  // namespace
+
+void SetWebContentsSiteMode(content::WebContents* contents, SiteMode mode) {
+  if (auto* state = ContentsSiteMode::FromWebContents(contents))
+    state->mode = mode;
+  else
+    ContentsSiteMode::CreateForWebContents(contents, mode);
+}
+
+SiteMode WebContentsSiteMode(content::WebContents* contents) {
+  if (const auto* state = ContentsSiteMode::FromWebContents(contents))
+    return state->mode;
+  return ProfileSiteMode(
+      static_cast<BrowserContext*>(contents->GetBrowserContext())->preferences());
+}
+
 namespace {
 class ProfileKeyProvider final : public os_crypt_async::KeyProvider {
  public:

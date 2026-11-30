@@ -173,11 +173,16 @@ struct Window {
   std::shared_ptr<BrowserStore> store_ = std::make_shared<BrowserStore>();
   std::shared_ptr<NavigationVisit> visit_;
   std::optional<std::pair<bool, bool>> navigation_buttons_;
+  std::optional<int> sent_scroll_tail_;
+  int internal_index_=-1;
+  std::vector<int> internal_entries_;
   base::Timer save_timer_;
   base::WeakFactory<Window> weak_factory_{this};
   unsigned toolbar = 0, permissions = 0, extensions = 0, document_work = 0, rebuilt = 0, refreshed_rows = 0;
   void CancelToolbarVisibility() { ++document_work; }
-  void ResetToolbarScrollDocument() { CancelToolbarVisibility(); }
+  bool InternalPageVisible() const { return false; }
+  void ResetPageTools() {}
+  void RefreshToolbarInputWidgets() {}
   void InstallRecoveryView() { ++document_work; }
   void ApplyPageZoom() { ++document_work; }
   void PublishGesturePolicy() { ++document_work; }

@@ -16,6 +16,7 @@
 #include "pen-touch-ids.h"
 #include "../shared/pen-launch-input.h"
 #include "../shared/pen-touch-lease.h"
+#include "../shared/pen-page-tools-edge.h"
 #include <libweston/libweston.h>
 #include "backend.h"
 #include "libweston-internal.h"
@@ -58,7 +59,8 @@ struct pen_input {
     char *lease_path;
     struct pen_touch_lease lease;
     unsigned group_size;
-    bool top_owned;
+    bool system_owned;
+    int tools_right_inset;
     const char *session;
     int output_rotation;
     bool scene_required, scene_loaded;
@@ -255,7 +257,7 @@ static bool gesture_enabled(struct pen_input *input)
     int policy=gesture_policy();
     const struct pen_touch_config *config=&input->decoder.config;
     pen_gesture_back_policy(input->gesture,config->width<config->height?config->width:config->height,policy&2);
-    pen_gesture_tools_policy(input->gesture,config->width,config->height,policy&4);
+    pen_gesture_tools_policy(input->gesture,config->width,config->height,input->tools_right_inset,policy&4);
     return policy&1;
 }
 static void toggle(void *data,const struct timespec *time)
@@ -348,19 +350,20 @@ static void emit(void *data,enum pen_touch_event event,int id,double x,double y,
     struct pen_input *input=data;
     if(input->decoder.clock_failed) {clock_failure(input);return;}
     if(input->lease_path){
-        if(event==PEN_TOUCH_CANCEL){input->group_size=0;input->top_owned=false;}
+        if(event==PEN_TOUCH_CANCEL){input->group_size=0;input->system_owned=false;}
         if(event==PEN_TOUCH_DOWN && !input->group_size++){
             // The decoder already produced rotated logical Weston coordinates.
             int shortest=input->decoder.config.width<input->decoder.config.height?
                 input->decoder.config.width:input->decoder.config.height;
             int strip=shortest/25;
-            input->top_owned=y<(strip>8?strip:8);
-            if(input->top_owned)pen_launch_count(input->evidence,input->last_clock_ns,PEN_EDGE_CONTACT);
+            input->system_owned=y<(strip>8?strip:8) ||
+                pen_tools_system_owns_right(input->decoder.config.width,input->tools_right_inset,x);
+            if(input->system_owned)pen_launch_count(input->evidence,input->last_clock_ns,PEN_EDGE_CONTACT);
         }
         if(event==PEN_TOUCH_UP && input->group_size)--input->group_size;
-        if(!input->top_owned)emit_admitted(data,event,id,x,y,time);
+        if(!input->system_owned)emit_admitted(data,event,id,x,y,time);
         if(event==PEN_TOUCH_FRAME){
-            if(!input->group_size)input->top_owned=false;
+            if(!input->group_size)input->system_owned=false;
             arm_gesture(input);
         }
         return;
@@ -951,6 +954,7 @@ int pen_input_create(struct weston_compositor *c, const struct pen_kms *kms, str
     struct pen_input *input = calloc(1, sizeof(*input));
     if (!input) return -1;
     input->fd = input->request_permission_fd = -1;
+    input->tools_right_inset=pen_tools_parse_right_inset(getenv(PEN_TOOLS_RIGHT_INSET_ENV));
     input->kms = kms;
     input->session = getenv("CHROMIUM_SESSION_ID");
     input->scene_required = getenv("CHROMIUM_HOST_SCENE_REQUIRED") &&

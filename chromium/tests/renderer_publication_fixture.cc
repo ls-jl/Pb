@@ -190,9 +190,17 @@ std::string read(const std::filesystem::path& path) {
   std::ifstream file(path,std::ios::binary);
   return {std::istreambuf_iterator<char>(file),std::istreambuf_iterator<char>()};
 }
+std::string ready(const std::filesystem::path& directory) {
+  return read(directory/"ipc/browser-ready");
+}
+std::string expected_ready() {
+  return pen::PresentationReceipt(std::string(32,'a'),1,getpid());
+}
 void reset(const std::filesystem::path& directory,Fault next=Fault::kNone) {
   std::filesystem::remove_all(directory);std::filesystem::create_directory(directory);
   assert(chmod(directory.c_str(),0700)==0);
+  auto ipc=directory/"ipc";std::filesystem::create_directory(ipc);
+  assert(chmod(ipc.c_str(),0700)==0 && setenv("XDG_RUNTIME_DIR",ipc.c_str(),1)==0);
   auto* command=base::CommandLine::ForCurrentProcess();
   command->switches={{"pen-session",std::string(32,'a')},{"pen-workdir",directory.string()},{"pen-control-generation","1"}};
   fault=next;failures=last_synced_file=0;
@@ -202,7 +210,7 @@ void validate(const std::filesystem::path& directory,uint64_t sequence,uint32_t 
   assert(pen_renderer_decode(bytes.data(),bytes.size(),&state));
   assert(state.sequence==sequence&&state.generation==1&&state.flags&PEN_RENDERER_PRESENTED);
   assert(state.kind==kind);
-  assert(read(directory/"browser-ready")==std::string(32,'a'));
+  assert(ready(directory)==expected_ready() && read(directory/"browser-ready").empty());
 }
 int main(int argc,char** argv) {
   assert(argc==2);std::filesystem::path directory=argv[1];unsigned cases=0;
@@ -217,7 +225,7 @@ int main(int argc,char** argv) {
     window.widget.compositor.Present();window.io_->Drain();
     if(!window.renderer_publish_retry_.IsRunning()) {
       std::printf("STATIC_PUBLICATION_NOT_RETRIED fault=%u ready=%zu renderer=%zu\n",
-          unsigned(value),read(directory/"browser-ready").size(),read(directory/"browser-renderer").size());return 5;
+          unsigned(value),ready(directory).size(),read(directory/"browser-renderer").size());return 5;
     }
     assert(!window.exit_code&&failures==1);
     auto rebuilds=window.rebuilds;
@@ -240,12 +248,12 @@ int main(int argc,char** argv) {
   {
     pen::Window window;
     window.RequestRendererPresentation();window.widget.compositor.Present();window.io_->Drain();
-    if(read(directory/"browser-ready")!=std::string(32,'a')) {
+    if(ready(directory)!=expected_ready()) {
       std::puts("OPTIONAL_EVIDENCE_BLOCKS_UI_READY");return 6;
     }
     for(unsigned i=0;i<3;++i){assert(window.renderer_publish_retry_.IsRunning());window.renderer_publish_retry_.Fire();window.io_->Drain();}
     assert(!window.exit_code&&failures==4&&!window.renderer_publish_retry_.IsRunning());
-    assert(read(directory/"browser-renderer").empty()&&read(directory/"browser-ready")==std::string(32,'a'));++cases;
+    assert(read(directory/"browser-renderer").empty()&&ready(directory)==expected_ready());++cases;
   }
   reset(directory);
   {
@@ -253,7 +261,7 @@ int main(int argc,char** argv) {
     fault=Fault::kRendererAlways;window.OnGpuProcessCrashed();window.io_->Drain();
     for(unsigned i=0;i<3;++i){assert(window.renderer_publish_retry_.IsRunning());window.renderer_publish_retry_.Fire();window.io_->Drain();}
     assert(!window.exit_code&&failures==4&&!window.renderer_publish_retry_.IsRunning());
-    assert(read(directory/"browser-renderer").empty()&&read(directory/"browser-ready")==std::string(32,'a'));
+    assert(read(directory/"browser-renderer").empty()&&ready(directory)==expected_ready());
     fault=Fault::kNone;window.widget.compositor.Present();window.io_->Drain();
     assert(!read(directory/"browser-renderer").empty()&&!window.exit_code);++cases;
   }

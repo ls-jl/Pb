@@ -77,6 +77,7 @@ class AlsaPcmOutputStream : public AudioOutputStream {
  public:
   explicit AlsaPcmOutputStream(Pcm* pcm) : wrapper_(pcm) {}
   bool SetPenDevice(const std::string& device, bool muted);
+  void SetPenGain(float gain);
   bool DropPenDevice();
   void WritePacket();
 
@@ -102,6 +103,7 @@ class AlsaPcmOutputStream : public AudioOutputStream {
   std::unique_ptr<Buffer> buffer_ = std::make_unique<Buffer>();
   base::RepeatingCallback<void()> pen_failure_;
   std::string pen_device_;
+  float pen_gain_ = 1.f;
   bool stop_stream_ = false, pen_muted_ = true, reject_bluetooth = false;
 };
 
@@ -116,17 +118,21 @@ snd_pcm_t* OpenPenPlaybackDevice(Pcm*, const char*, int, int, int, int) {
 }  // namespace alsa_util
 
 bool UsesPenOutputControl() { return true; }
+bool pen_audio_service = true;
+bool UsesPenAudioService() { return pen_audio_service; }
 class AudioManagerAlsa {
  public:
   bool ConfigurePenOutput(uint64_t generation, const std::string& address,
                           bool muted, base::RepeatingCallback<void(uint64_t)> failed);
   void PenOutputFailed();
+  void SetPenOutputGain(uint32_t percent);
   AudioRunner* GetTaskRunner() { return &runner; }
 
   AudioRunner runner;
   std::unique_ptr<Pcm> wrapper_ = std::make_unique<Pcm>();
   std::set<AudioOutputStream*> pen_streams_;
   std::string pen_pcm_;
+  float pen_gain_ = 0.5f;
   bool pen_muted_ = true;
   uint64_t pen_generation_ = 0;
   base::RepeatingCallback<void(uint64_t)> pen_failed_;
@@ -151,6 +157,18 @@ int main() {
   second.PlaySample();
   assert(pcm.writes.empty());  // New service with no browser authorization.
   assert(apply(1, "AA:00:11:22:33:44", false));
+  const auto drops_before_gain=pcm.dropped;
+  for (const unsigned gain : {25u,50u,100u,200u}) {
+    manager.SetPenOutputGain(gain);
+    assert(first.pen_gain_==gain/200.f && second.pen_gain_==first.pen_gain_);
+    assert(pcm.dropped==drops_before_gain && manager.pen_generation_==1 && !first.pen_muted_);
+  }
+  manager.SetPenOutputGain(24);
+  manager.SetPenOutputGain(201);
+  pen_audio_service=false;
+  manager.SetPenOutputGain(25);
+  pen_audio_service=true;
+  assert(first.pen_gain_==1.f && second.pen_gain_==1.f);
   first.PlaySample();
   assert((pcm.writes == std::vector{2}));
   pcm.fail = true;
@@ -161,6 +179,8 @@ int main() {
   assert((pcm.writes == std::vector{2}));
   pcm.fail = false;
   assert(apply(2, {}, true));
+  manager.SetPenOutputGain(100);
+  assert(first.pen_gain_==.5f && first.pen_muted_ && second.pen_muted_);
   first.PlaySample();
   second.PlaySample();
   assert((pcm.writes == std::vector{2}));  // Reopened speaker, no frames written.

@@ -16,15 +16,14 @@ namespace pen {
 
 class AudioRoutes final : public audio::mojom::PenOutputClient {
  public:
-  AudioRoutes(std::string workdir, base::RepeatingCallback<void(bool)> changed);
+  AudioRoutes(std::string workdir, int gain_percent, base::RepeatingCallback<void(bool)> changed);
   ~AudioRoutes() override;
 
   void Select(std::string address);
   void Follow();
   void MuteOrRestore();
   void Retry();
-  enum class NoticeAction { kDismiss, kKeepMuted, kRestoreSpeaker };
-  void Answer(uint64_t loss, NoticeAction action);
+  void SetGainPercent(int percent);
 
   const AudioRouteState& state() const { return state_; }
   const std::vector<BluetoothOutput>& outputs() const { return outputs_; }
@@ -47,6 +46,7 @@ class AudioRoutes final : public audio::mojom::PenOutputClient {
   base::RepeatingTimer poll_timer_;
   base::OneShotTimer reconnect_timer_;
   uint64_t sent_generation_ = 0;
+  int gain_percent_;
   bool poll_pending_ = false, host_accepts_input_ = false;
   base::WeakPtrFactory<AudioRoutes> weak_{this};
 };

@@ -170,8 +170,8 @@ void SourcePolicy::ObservePrimaryBytes(int64_t now_us, uint64_t delta_bytes) {
   window_start_us_ = now_us;
   window_bytes_ = 0;
 }
-void SourcePolicy::SetPerServerLimit(size_t limit) {
-  per_server_limit_ = limit == 8 ? 8 : kSourcePerServerLimit;
+void SourcePolicy::SetTotalLimit(size_t limit) {
+  total_limit_ = limit == 8 ? 8 : kSourceRouteLimit;
 }
 void SourcePolicy::PrimaryFailed() {
   if (secondary_eligible()) { primary_failed_=true; enabled_=true; }
@@ -190,7 +190,7 @@ bool SourcePolicy::EnableSecondaryForTrial() {
 }
 std::optional<RequestSource> SourcePolicy::SourceForNextRequest(size_t active_routes,
     size_t active_primary, size_t active_secondary) {
-  if (cancelled_ || !primary_ || active_routes >= kSourceRouteLimit) return std::nullopt;
+  if (cancelled_ || !primary_ || active_routes >= total_limit_) return std::nullopt;
   const bool primary_available = !primary_failed_ && active_primary < per_server_limit_;
   const bool secondary_available = secondary_enabled() && active_secondary < per_server_limit_;
   if (!primary_available && !secondary_available) return std::nullopt;

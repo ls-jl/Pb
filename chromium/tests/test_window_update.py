@@ -24,6 +24,7 @@ class WindowUpdate(unittest.TestCase):
             ('PRODUCTION_STAGES', header, 'enum class UpdateStage'),
             ('PRODUCTION_PROGRESS', download, 'struct DownloadProgress'),
             ('PRODUCTION_SNAPSHOT', header, 'struct UpdateSnapshot'),
+            ('PRODUCTION_UPDATE_CONSENT', (EMBEDDER / 'pen_window.h').read_text(), 'struct UpdateConsent'),
             ('PRODUCTION_DIAGNOSTICS_STATUS', header, 'struct DiagnosticsStatus'),
         ]:
             code = code.replace(placeholder, method(source, signature) + ';')

@@ -40,7 +40,11 @@
           </div>
         </div>
 
-        <div class="button-row">
+        <div v-if="updatePending" class="button-row">
+          <text class="consent-button" @click="reconcileUpdate">核对更新结果</text>
+          <text v-if="updateStatus.stage === 'prepared' || updateStatus.stage === 'stopping'" class="consent-button" @click="continueUpdate">继续更新</text>
+        </div>
+        <div v-if="!updatePending" class="button-row">
           <text class="primary-button" @click="launchBrowser()">{{ busy ? '启动中' : '启动浏览器' }}</text>
           <text class="mode-option diag-button" @click="diagInfo = !diagInfo">启动诊断</text>
         </div>
@@ -62,6 +66,8 @@
 import { normalizeLaunchUrl } from '../../utils/navigation'
 import { normalizeBrowserLaunchMode } from '../../utils/display-resolver'
 import { browserPlayer } from 'browser'
+import pm from 'pm'
+import { UpdateInstallCoordinator } from '../../utils/update-install'
 
 const DEFAULT_BROWSER_MODE = 'last'
 const READY_MESSAGE = '准备启动 Chromium'
@@ -90,25 +96,39 @@ export default {
       manualMessage: '',
       diagTimer: null,
       diagVisible: true,
+      updatePending: false,
+      updateStatus: {},
+      updateResume: false,
+      updateTransition: false,
+      updateRefreshing: false,
     }
   },
   mounted() {
     if (this.$page && this.$page.traceLifecycle) this.$page.traceLifecycle('root_mounted')
     this.applyPageOptions(this.pageOptions(), true)
     this.diagnostics('open')
+    this.refreshUpdate()
   },
   methods: {
     onShow() {
       this.diagVisible = true
+      this.updateTransition = false
+      this.updateResume = false
       this.applyPageOptions(this.pageOptions(), true)
       this.diagnostics('open')
+      this.refreshUpdate()
     },
     onHide() {
+      if (this.updateCoordinator) {
+        if (this.updateTransition) this.updateCoordinator.visible = false
+        else this.updateCoordinator.hide()
+      }
       this.diagVisible = false
       this.stopDiagnosticPoll()
       if (!this.busy) this.diagnostics('end')
     },
     onUnload() {
+      if (this.updateCoordinator) this.updateCoordinator.dispose()
       this.diagVisible = false
       this.stopDiagnosticPoll()
       if (!this.busy) this.diagnostics('end')
@@ -143,6 +163,43 @@ export default {
         return true
       } catch (_) { /* Diagnostics must never prevent navigation. */ }
       return false
+    },
+    async refreshUpdate() {
+      if (typeof browserPlayer === 'undefined' || typeof browserPlayer.updateInstall !== 'function') return
+      if (this.updateRefreshing) return
+      this.updateRefreshing = true
+      try {
+        if (!this.updateCoordinator || this.updateCoordinator.disposed) {
+          const coordinator = new UpdateInstallCoordinator({
+            appid: '8001237796221269', native: request => browserPlayer.updateInstall(request),
+            packageInfo: () => pm.getPackageInfo('8001237796221269'),
+            setTimeout, clearTimeout, setInterval, clearInterval,
+            pause: () => { this.updatePending = true },
+            message: text => { this.detailText = text },
+            changed: status => {
+              this.updateStatus = status
+              this.updatePending = coordinator.owns()
+              if (coordinator.describe()) this.detailText = coordinator.describe()
+            },
+          })
+          Object.defineProperty(this, 'updateCoordinator', { value: coordinator, configurable: true })
+        }
+        this.updateCoordinator.show()
+        await this.updateCoordinator.initialize()
+        if (this.updateStatus.stage === 'installed' && this.updateStatus.target === this.updateStatus.current) {
+          this.updatePending = false
+          this.updateResume = true
+          if (this.updateStatus.reopen === true && this.diagVisible) this.launchBrowser()
+        } else if (this.updatePending) this.detailText = this.updateCoordinator.describe() || '更新任务尚未完成，请核对结果后继续。'
+      } finally { this.updateRefreshing = false }
+    },
+    reconcileUpdate() {
+      if (this.updateCoordinator) this.updateCoordinator.reconcile(undefined, true, true)
+    },
+    continueUpdate() {
+      if (!this.updatePending) return
+      this.updateTransition = true
+      $falcon.navTo('frame', { returnPage: 'index', browserMode: 'last', recoverUpdate: true })
     },
     chooseDiagnostics(enable) {
       if (this.diagnostics(enable ? 'enable' : 'disable') !== true) this.consentStorageError = true
@@ -211,8 +268,9 @@ export default {
     },
     launchBrowser() {
       if (this.$page && this.$page.traceLifecycle) this.$page.traceLifecycle('user_launch')
-      if (this.busy) return
+      if (this.busy || this.updatePending) return
       this.busy = true
+      this.updateTransition = this.updateResume
       this.diagnostics('start')
       this.statusText = 'Starting'
       this.messageText = '正在进入浏览器'
@@ -226,6 +284,7 @@ export default {
           observeLaunch: this.diagOwner,
           returnPage: 'index',
           launchIntent: `launch-${Date.now()}-${++launchSequence}`,
+          resumeSession: this.updateResume,
         })
       } catch (err) {
         this.diagnostics('end')

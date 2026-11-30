@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 #include "pen_capsule.h"
+#include "pen_page_canvas.h"
 #include "pen_ui_model.h"
 using SkColor = uint32_t;
 constexpr SkColor SK_ColorTRANSPARENT = 0;
@@ -22,6 +23,7 @@ struct Layer {
   void SetOpacity(float){}
 };
 namespace views {
+bool IsPenSelectionHandleActive(){return false;}
 struct View {
   pen::UiRect bounds{0,0,0,0};bool visible=true;
   int width()const{return bounds.width;}int height()const{return bounds.height;}
@@ -50,24 +52,35 @@ namespace pen {
 UiRect Rect(UiRect r){return r;}
 struct PermissionButton:views::View {bool expanded_=false;bool expanded()const{return expanded_;}};
 struct AddressView:views::View {
-  struct Metrics {int domain=90,body=140,scheme=45;};
+  struct Metrics {int domain=90,body=140,scheme=45,compact_domain=81;};
   Metrics MeasureAddress(){return {};}
-  void SetPresentation(bool,double,double,bool){}
+  void SetPresentation(bool,double,double,bool,bool){}
 };
 struct ChromeLayout:views::LayoutManager {
-  views::View toolbar,web,recovery,dismiss,header,tabs,dialog,capture,indicator;
+  struct Viewport:views::View {
+    int top=0;
+    void SetCapsuleClearance(int y){top=y;}
+    int capsule_clearance()const{return top;}
+  } web;
+  views::View toolbar,recovery,dismiss,header,tabs,dialog,capture,indicator,internal;
+  views::View* internal_=&internal;
   views::View audio;views::View* audio_notice_=&audio;
   AddressView address;
   PermissionButton permission;views::ProgressBar progress;
-  std::array<views::View,5> buttons;
-  views::View *toolbar_=&toolbar,*web_=&web,*recovery_=&recovery;
+  std::array<views::View,6> buttons;
+  Viewport* web_=&web;
+  views::View *toolbar_=&toolbar,*recovery_=&recovery;
   AddressView* address_=&address;
   views::View *dismiss_=&dismiss,*header_=&header,*tabs_=&tabs,*dialog_=&dialog,*capture_=&capture,*indicator_=&indicator;
   PermissionButton* permission_=&permission;views::ProgressBar* progress_=&progress;
-  std::array<views::View*,5> buttons_{{&buttons[0],&buttons[1],&buttons[2],&buttons[3],&buttons[4]}};
+  std::array<views::View*,6> buttons_{{&buttons[0],&buttons[1],&buttons[2],&buttons[3],&buttons[4],&buttons[5]}};
   Panel panel=Panel::kNone;Panel* panel_=&panel;
   CapsuleState capsule;CapsuleState* capsule_=&capsule;
   bool dark=false,forward=false;bool* dark_=&dark;bool* can_forward_=&forward;
+  bool rounded_=false,tall_display_=false,fullscreen=false;
+  int navigation_height_=0;
+  bool* fullscreen_=&fullscreen;
+  struct SyncTail { void Run() {} } sync_scroll_tail_;
   UiRect last_capsule_{};
   PRODUCTION_LAYOUT
 };
@@ -75,11 +88,15 @@ PRODUCTION_STYLE
 struct Contents {bool loading=false;bool IsLoading()const{return loading;}};
 struct Root {
   std::unique_ptr<views::ProgressBar> value;
+  void InvalidateLayout(){}
   views::ProgressBar* AddChildView(std::unique_ptr<views::ProgressBar> p){value=std::move(p);return value.get();}
 };
 struct Window {
   bool closing_=false,exiting_=false,recovery_needed_=false;
   Contents contents;Contents* contents_=&contents;Root owner;
+  Root* root_=&owner;
+  bool internal_visible=false;
+  bool InternalPageVisible()const{return internal_visible;}
   views::View toolbar_surface;views::View* toolbar_=&toolbar_surface;
   views::ProgressBar* progress_=nullptr;
   int toolbar=0,extensions=0,recovery=0;
@@ -87,6 +104,9 @@ struct Window {
   struct Observations {int removed=0;void RemoveAllObservations(){++removed;}}
       toolbar_input_,toolbar_widget_lifetime_;
   CapsuleState capsule_;bool capsule_web_gesture_=true;Timer capsule_animation_;
+  bool capsule_controls_held_=false;
+  const void* capsule_scroll_widget_=nullptr;
+  int capsule_scroll_begin_=0,capsule_scroll_sent_=0,capsule_scroll_ack_=0,capsule_release_=0;
   struct Metadata {void Reset(){}}capsule_metadata_;void* capsule_metadata_widget_=nullptr;
   uint64_t toolbar_visibility_epoch_=0;
   void CancelToolbarVisibility();
@@ -105,11 +125,16 @@ static void GeometryAndLayer() {
   for(auto size:std::array<std::array<int,2>,6>{{{936,280},{280,936},{568,1210},{1210,568},{960,266},{266,960}}})
     for(bool visible:{false,true})for(bool expanded:{false,true}) {
       ChromeLayout layout;views::View host;host.SetBounds(0,0,size[0],size[1]);
-      layout.toolbar.visible=visible;layout.capsule.SetProgress(expanded?0:1);layout.Layout(&host);
-      const auto g=CapsuleBounds(size[0],size[1],expanded?0:1,90,140,45,false,visible);
+      layout.toolbar.visible=visible;layout.capsule.SetExpanded(expanded);
+      layout.capsule.SetProgress(expanded?0:1);layout.Layout(&host);
+      const bool large=size[1]>size[0];
+      const auto g=CapsuleBounds(size[0],size[1],expanded?0:1,90,140,45,false,visible,false,false,large,0,81,large);
       assert(layout.progress.bounds.x==g.progress.x&&layout.progress.bounds.y==g.progress.y);
       assert(layout.progress.bounds.width==g.progress.width&&layout.progress.bounds.height==g.progress.height);
+      if (visible) assert(layout.address.bounds.height==g.capsule.height-2);
       assert(layout.web.bounds.y==0&&layout.web.bounds.height==size[1]);
+      assert(layout.web.capsule_clearance()==g.panel_top);
+      assert(layout.internal.bounds.y==0&&layout.internal.bounds.height==size[1]);
       assert(layout.dismiss.bounds.y==0&&layout.dismiss.bounds.height==size[1]);
       for(auto kind:{Panel::kMenu,Panel::kTabs}) {
         layout.panel=kind;layout.Layout(&host);
@@ -147,6 +172,9 @@ static void LoadingLifecycle() {
   assert(!w.capsule_web_gesture_ && w.capsule_animation_.stops==1 && w.toolbar_visibility_epoch_==1);
   assert(w.toolbar_input_.removed==1 && w.toolbar_widget_lifetime_.removed==1);
   w.DidStartLoading();w.LoadProgressChanged(1.1);assert(p.value==1&&!p.GetVisible());
+  w.internal_visible=true;w.contents.loading=true;p.SetValue(.8);p.SetVisible(true);
+  w.DidStartLoading();w.LoadProgressChanged(.4);w.DidStopLoading();
+  assert(p.value==.8&&p.GetVisible());  // Background tab must not replace internal-page progress.
   for(bool closing:{false,true}) {
     pen::Window stopped;stopped.Init();stopped.contents.loading=true;
     stopped.closing_=closing;stopped.exiting_=!closing;

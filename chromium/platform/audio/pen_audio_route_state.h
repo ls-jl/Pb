@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -17,13 +18,17 @@ class AudioRouteState {
   AudioRouteState();
   ~AudioRouteState();
 
-  void SetEndpoints(std::vector<std::string> addresses) {
-    if (addresses == endpoints_)
+  void SetEndpoints(std::vector<std::string> addresses,
+                    const std::vector<std::string>& removed = {}) {
+    const bool disconnected = !target_.empty() &&
+        std::ranges::find(removed, target_) != removed.end();
+    if (addresses == endpoints_ && removed.empty())
       return;
     endpoints_ = std::move(addresses);
-    if (!Contains(failed_))
-      failed_.clear();
-    if (!target_.empty() && !Contains(target_))
+    std::erase_if(failed_, [this, &removed](const std::string& address) {
+      return !Contains(address) || std::ranges::find(removed, address) != removed.end();
+    });
+    if (!target_.empty() && (disconnected || !Contains(target_)))
       LostBluetooth(target_);
     Follow();
   }
@@ -49,10 +54,15 @@ class AudioRouteState {
     unavailable_ = false;
   }
 
+  void Retry() {
+    failed_.clear();
+    ReconnectService();
+  }
+
   void ServiceLost() {
     // The PCM might already be playing even if its open reply was still in IPC.
     if (!target_.empty())
-      Protect(target_);
+      guard_ = true;
     ReconnectService();
   }
 
@@ -62,7 +72,7 @@ class AudioRouteState {
     ready_ = false;
     unavailable_ = true;
     if (!target_.empty()) {
-      failed_ = target_;
+      failed_.insert(target_);
       LostBluetooth(target_);
     }
   }
@@ -74,42 +84,22 @@ class AudioRouteState {
       ready_ = false;
       unavailable_ = true;
       if (!target_.empty()) {
-        failed_ = target_;
-        if (!last_bluetooth_.empty() || guard_)
-          LostBluetooth(last_bluetooth_.empty() ? target_ : last_bluetooth_);
-        else
-          Change({});
+        failed_.insert(target_);
+        LostBluetooth(target_);
+      } else {
+        guard_ = true;
       }
       return;
     }
     ready_ = true;
     unavailable_ = false;
-    last_bluetooth_ = target_;
-    if (!target_.empty() && guard_ && target_ == lost_) {
-      guard_ = false;
-      notice_ = false;
-      ReconnectService();
-    }
-  }
-
-  void DismissNotice() {
-    notice_ = false;
-    Follow();
-  }
-
-  void KeepMuted() {
-    notice_ = false;
-    user_muted_ = true;
-    Follow();
   }
 
   void Restore() {
     if (!ready_)
       return;
-    notice_ = false;
     guard_ = false;
     user_muted_ = false;
-    lost_.clear();
     ReconnectService();
   }
 
@@ -124,11 +114,10 @@ class AudioRouteState {
 
   const std::string& target() const { return target_; }
   uint64_t generation() const { return generation_; }
-  uint64_t loss() const { return loss_; }
   bool ready() const { return ready_; }
   bool unavailable() const { return unavailable_; }
   bool muted() const { return guard_ || user_muted_; }
-  bool notice() const { return notice_; }
+  bool protected_mute() const { return guard_; }
 
  private:
   bool Contains(const std::string& address) const {
@@ -140,34 +129,30 @@ class AudioRouteState {
     ReconnectService();
   }
 
-  void Protect(const std::string& address) {
-    if (!guard_) {
-      guard_ = true;
-      notice_ = true;
-      lost_ = address;
-      ++loss_;
-    }
-  }
-
   void LostBluetooth(const std::string& address) {
-    Protect(address);
-    last_bluetooth_.clear();
+    guard_=true;
+    for (auto candidate = endpoints_.rbegin(); candidate != endpoints_.rend(); ++candidate) {
+      if (*candidate != address && !failed_.contains(*candidate)) {
+        Change(*candidate);
+        return;
+      }
+    }
+    speaker_only_ = true;
     Change({});
   }
 
   void Follow() {
-    if (!speaker_only_ && target_.empty() && endpoints_.size() == 1 &&
-        endpoints_.front() != failed_ &&
-        (!guard_ || !notice_ || endpoints_.front() == lost_))
+    if (!speaker_only_ && !guard_ && target_.empty() && endpoints_.size() == 1 &&
+        !failed_.contains(endpoints_.front()))
       Change(endpoints_.front());
   }
 
   std::vector<std::string> endpoints_;
-  std::string target_, last_bluetooth_, lost_, failed_;
+  std::string target_;
+  std::set<std::string> failed_;
   uint64_t generation_ = 1;
-  uint64_t loss_ = 0;
   bool ready_ = false, unavailable_ = false, guard_ = false, user_muted_ = false;
-  bool notice_ = false, speaker_only_ = false;
+  bool speaker_only_ = false;
 };
 
 }  // namespace pen

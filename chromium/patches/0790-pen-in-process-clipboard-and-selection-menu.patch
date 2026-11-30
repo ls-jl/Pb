@@ -1,0 +1,68 @@
+diff --git a/ui/base/clipboard/clipboard_factory_ozone.cc b/ui/base/clipboard/clipboard_factory_ozone.cc
+index c012a13..c3697ea 100644
+--- a/ui/base/clipboard/clipboard_factory_ozone.cc
++++ b/ui/base/clipboard/clipboard_factory_ozone.cc
+@@ -14,6 +14,10 @@
+ namespace ui {
+ 
+ Clipboard* Clipboard::Create() {
++  // The Pen embedder has a private Wayland session. No system applications
++  // share this clipboard; don't round-trip through a Wayland selection owner.
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch("pen-runtime"))
++    return new ClipboardNonBacked;
+   // On Linux Desktop, Ozone's Clipboard impl is always used.
+   // On Linux builds of ash-chrome, use platform-backed implementation iff
+   // use-system-clipboard command line switch is passed.
+diff --git a/ui/views/touchui/touch_selection_menu_views.cc b/ui/views/touchui/touch_selection_menu_views.cc
+index 7405689..c63383f 100644
+--- a/ui/views/touchui/touch_selection_menu_views.cc
++++ b/ui/views/touchui/touch_selection_menu_views.cc
+@@ -125,6 +125,23 @@ void TouchSelectionMenuViews::ShowMenu(const gfx::Rect& anchor_rect,
+   gfx::Rect work_area = display::Screen::Get()
+                             ->GetDisplayNearestPoint(bounds.origin())
+                             .work_area();
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch("pen-runtime")) {
++    gfx::Rect protected_bounds(anchor_rect);
++    protected_bounds.Outset(kMenuAnchorRectPadding);
++    protected_bounds.Inset(gfx::Insets::TLBR(0,0,-handle_image_size.height(),0));
++    const int above=std::clamp(protected_bounds.y()-work_area.y(),0,work_area.height());
++    const int end=std::clamp(protected_bounds.bottom(),work_area.y(),work_area.bottom());
++    const gfx::Rect upper(work_area.x(),work_area.y(),work_area.width(),above);
++    const gfx::Rect lower(work_area.x(),end,work_area.width(),work_area.bottom()-end);
++    auto fits=[&bounds](const gfx::Rect& area) {
++      return bounds.height()<=area.height() && bounds.width()<=area.width();
++    };
++    if (!fits(upper) && !fits(lower)) {
++      CloseMenu();
++      return;
++    }
++    work_area=fits(upper)?upper:lower;
++  }
+   if (!work_area.IsEmpty()) {
+     bounds.AdjustToFit(work_area);
+     widget->SetBounds(bounds);
+@@ -242,17 +259,20 @@ void TouchSelectionMenuViews::ButtonPressed(int command,
+       (!owner_ || ui::TouchSelectionMenuRunner::IsPenHandleActive()))
+     return;
+   ui::RecordTouchSelectionMenuCommandAction(command);
++  auto client=client_;
++  const int flags=event.flags();
+   CloseMenu();
+-  if (client_) {
+-    client_->ExecuteCommand(command, event.flags());
++  if (client) {
++    client->ExecuteCommand(command,flags);
+   }
+ }
+ 
+ void TouchSelectionMenuViews::EllipsisPressed(const ui::Event& event) {
+   ui::RecordTouchSelectionMenuEllipsisAction();
++  auto client=client_;
+   CloseMenu();
+-  if (client_) {
+-    client_->RunContextMenu();
++  if (client) {
++    client->RunContextMenu();
+   }
+ }
+ 

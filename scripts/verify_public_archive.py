@@ -265,7 +265,7 @@ def inspect_archive(path):
             require(manifest.get('engine') == 'pen_browser' and
                     manifest.get('launcher') == 'native_supervisor',
                     'Public Chromium runtime must use the production native launcher')
-            for entry in ('pen_browser', 'browser-supervisor', 'libexec/browser-spawn'):
+            for entry in ('pen_browser', 'pen-update-verify', 'browser-supervisor', 'libexec/browser-spawn'):
                 require(PREFIX + entry in files, 'Missing production runtime entry: ' + entry)
             variant = manifest.get('distribution_variant')
             require(variant in ('gpu-private', 'cpu-clean'), 'Unknown runtime capabilities')

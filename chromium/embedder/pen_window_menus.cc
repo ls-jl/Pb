@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 #include "pen_browser/pen_window.h"
+#include "pen_browser/pen_internal_page.h"
 #include "ui/views/controls/progress_bar.h"
 #include "pen_browser/pen_audio_routes.h"
 #include "pen_browser/pen_web_dialog.h"
@@ -17,6 +18,7 @@
 #include "pen_browser/pen_overflow_paging.h"
 #include "pen_browser/pen_ui_geometry.h"
 #include "pen_browser/pen_exit.h"
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include "base/check_op.h"
@@ -34,6 +36,7 @@
 #include "gpu/config/gpu_info.h"
 #include "content/public/browser/host_zoom_map.h"
 #include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/storage_partition.h"
 #include "content/public/browser/dom_storage_context.h"
 #include "content/public/browser/storage_usage_info.h"
@@ -44,6 +47,7 @@
 #include "content/public/browser/render_process_host.h"
 #include "content/public/browser/site_instance.h"
 #include "content/public/browser/web_contents.h"
+#include "extensions/browser/extension_registry.h"
 #include "third_party/blink/public/common/page/page_zoom.h"
 #include "pen_browser/pen_page_canvas.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
@@ -67,6 +71,8 @@
 #include "ui/views/controls/button/toggle_button.h"
 #include "ui/views/controls/button/radio_button.h"
 #include "ui/views/controls/label.h"
+#include "ui/views/controls/slider.h"
+#include "ui/views/accessibility/view_accessibility.h"
 #include "ui/views/controls/scroll_view.h"
 #include "ui/views/controls/textfield/textfield.h"
 #include "ui/views/controls/webview/webview.h"
@@ -87,6 +93,158 @@ void FadePanelView(views::View* view, float opacity, int duration) {
 SkColor Foreground(bool dark) { return dark ? SkColorSetRGB(232,234,237) : SkColorSetRGB(32,33,36); }
 SkColor Background(bool dark) { return dark ? SkColorSetRGB(41,42,45) : SkColorSetRGB(241,243,244); }
 SkColor Card(bool dark) { return dark ? SkColorSetRGB(60,64,67) : SK_ColorWHITE; }
+constexpr std::pair<Panel,std::string_view> kInternalRoutes[] = {
+    {Panel::kSettings,"settings/"},{Panel::kAppearance,"settings/appearance"},
+    {Panel::kWeb,"settings/web"},{Panel::kStartup,"settings/startup"},
+    {Panel::kPrivacy,"settings/privacy"},{Panel::kAbout,"settings/about"},
+    {Panel::kLanguage,"settings/language"},{Panel::kAudioOutput,"settings/audio"},
+    {Panel::kDiagnostics,"settings/diagnostics"},{Panel::kUpdate,"settings/update"},
+    {Panel::kPermissions,"settings/permissions"},{Panel::kRotation,"settings/rotation"},
+    {Panel::kProfiles,"profiles/"},{Panel::kManageProfile,"profiles/manage"},
+    {Panel::kHistory,"history/"},{Panel::kBookmarks,"bookmarks/"},
+    {Panel::kExtensions,"extensions/"},{Panel::kInternalError,"error/"}};
+constexpr struct ChoiceRoute {
+  std::string_view key, path;
+  bool global;
+} kChoiceRoutes[] = {
+    {"ui_theme","settings/appearance/theme",true},
+    {"page_zoom","settings/appearance/page-zoom",false},
+    {"default_font_size","settings/appearance/font",false},
+    {"site_profile","settings/web/site-profile",false},
+    {"search_engine","settings/startup/search-engine",false},
+    {"cookie_policy","settings/privacy/cookies",false}};
+GURL InternalUrl(std::string_view path) {
+  return GURL(std::string("chromium://")+std::string(path));
+}
+GURL InternalRoute(Panel panel,std::string_view choice={},std::string_view extension={}) {
+  if (panel==Panel::kChoice) {
+    for (const auto& entry:kChoiceRoutes)
+      if (entry.key==choice) return InternalUrl(entry.path);
+  }
+  if (panel==Panel::kManageExtension && extension.size()==32 &&
+      std::ranges::all_of(extension,[](char c){return c>='a' && c<='p';}))
+    return InternalUrl(std::string("extensions/")+std::string(extension));
+  for(const auto& [entry,path]:kInternalRoutes)
+    if(entry==panel) return InternalUrl(path);
+  return {};
+}
+bool InternalModal(Panel panel) { return panel==Panel::kEdit || panel==Panel::kConfirm; }
+std::u16string OutputName(const BluetoothOutput& output,std::u16string fallback) {
+  auto label=base::UTF8ToUTF16(output.label);
+  for (char16_t& ch : label) {
+    if (ch<32 || (ch>=0x7f && ch<=0x9f) || (ch>=0x202a && ch<=0x202e) ||
+        (ch>=0x2066 && ch<=0x2069)) ch=u' ';
+  }
+  return label.empty()?std::move(fallback):std::move(label);
+}
+class PageZoomSlider final : public views::Slider {
+  METADATA_HEADER(PageZoomSlider,views::Slider)
+ public:
+  PageZoomSlider(views::SliderListener* listener,bool dark) : views::Slider(listener),dark_(dark) {
+    SetValueIndicatorRadius(kInset);
+  }
+
+ protected:
+  void OnPaint(gfx::Canvas* canvas) override {
+    const auto bounds=GetContentsBounds();
+    const float span=bounds.width()-2*kInset;
+    if(span<=0) return;
+    const float left=bounds.x()+kInset;
+    const float y=bounds.CenterPoint().y(),x=left+span*GetAnimatingValue();
+    const SkColor accent=dark_ ? SkColorSetRGB(138,180,248) : SkColorSetRGB(26,115,232);
+    cc::PaintFlags flags;
+    flags.setAntiAlias(true);
+    flags.setColor(dark_ ? SkColorSetRGB(134,147,163) : SkColorSetRGB(106,117,136));
+    canvas->DrawRoundRect(gfx::RectF(left,y-3,span,6),3,flags);
+    flags.setColor(accent);
+    if(x>left) canvas->DrawRoundRect(gfx::RectF(left,y-3,x-left,6),3,flags);
+    canvas->DrawCircle(gfx::PointF(x,y),9,flags);
+    if(HasFocus()) {
+      flags.setStyle(cc::PaintFlags::kStroke_Style);
+      flags.setStrokeWidth(1);
+      canvas->DrawCircle(gfx::PointF(x,y),11,flags);
+    }
+  }
+
+ private:
+  static constexpr float kInset=12;
+  const bool dark_;
+};
+BEGIN_METADATA(PageZoomSlider)
+END_METADATA
+
+class PercentSliderControls final : public views::View, public views::SliderListener {
+  METADATA_HEADER(PercentSliderControls,views::View)
+ public:
+  PercentSliderControls(int current,int reset_value,bool dark,std::u16string name,
+      std::u16string reset,base::RepeatingCallback<void(int)> request,
+      int min,int max,int step,int reset_command);
+  ~PercentSliderControls() override;
+  void SliderValueChanged(views::Slider*,float value,float,
+                          views::SliderChangeReason reason) override;
+
+ private:
+  void Preview(int percent);
+  void Reset();
+  float SliderValue(int percent) const;
+  const int reset_value_, min_, max_, step_, reset_command_;
+  base::RepeatingCallback<void(int)> request_;
+  raw_ptr<views::Slider> slider_;
+  raw_ptr<views::MdTextButton> value_;
+};
+PercentSliderControls::PercentSliderControls(int current,int reset_value,bool dark,std::u16string name,
+    std::u16string reset,base::RepeatingCallback<void(int)> request,
+    int min,int max,int step,int reset_command)
+    : reset_value_(reset_value),min_(min),max_(max),step_(step),reset_command_(reset_command),
+      request_(std::move(request)) {
+  SetPreferredSize(gfx::Size(1,kPageToolsButtonHeight));
+  auto* row=SetLayoutManager(std::make_unique<views::BoxLayout>(
+      views::BoxLayout::Orientation::kHorizontal,gfx::Insets(),8));
+  row->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kStretch);
+  slider_=AddChildView(std::make_unique<PageZoomSlider>(this,dark));
+  slider_->GetViewAccessibility().SetName(name);
+  slider_->SetTooltipText(name);
+  base::flat_set<float> steps;
+  for (int percent=min_;percent<=max_;percent+=step_)
+    steps.insert(SliderValue(percent));
+  slider_->SetAllowedValues(&steps);
+  slider_->SetValue(SliderValue(current));
+  row->SetFlexForView(slider_,1);
+  value_=AddChildView(std::make_unique<views::MdTextButton>(
+      base::BindRepeating(&PercentSliderControls::Reset,base::Unretained(this)),u""));
+  value_->SetPreferredSize(gfx::Size(62,kPageToolsButtonHeight));
+  value_->SetCustomPadding(gfx::Insets::VH(0,2));
+  value_->SetCornerRadius(8);
+  value_->SetBgColorOverrideDeprecated(Card(dark));
+  value_->SetEnabledTextColors(Foreground(dark));
+  value_->SetTooltipText(reset);
+  value_->SetAccessibleName(reset);
+  Preview(current);
+}
+PercentSliderControls::~PercentSliderControls()=default;
+float PercentSliderControls::SliderValue(int percent) const {
+  return static_cast<float>(std::clamp(percent,min_,max_)-min_)/(max_-min_);
+}
+void PercentSliderControls::Preview(int percent) {
+  const auto text=base::NumberToString16(percent)+u"%";
+  value_->SetText(text);
+  slider_->GetViewAccessibility().SetValue(text);
+}
+void PercentSliderControls::SliderValueChanged(views::Slider*,float value,float,
+    views::SliderChangeReason reason) {
+  if (reason!=views::SliderChangeReason::kByUser) return;
+  const int percent=min_+step_*std::lround(std::clamp(value,0.f,1.f)*(max_-min_)/step_);
+  Preview(percent);
+  request_.Run(percent);
+}
+void PercentSliderControls::Reset() {
+  slider_->SetValue(SliderValue(reset_value_));
+  Preview(reset_value_);
+  request_.Run(reset_command_);
+}
+BEGIN_METADATA(PercentSliderControls)
+END_METADATA
+
 const char* PanelName(Panel panel) {
   switch (panel) {
     case Panel::kSettings:return "settings";case Panel::kAppearance:return "appearance";case Panel::kWeb:return "web";
@@ -97,8 +255,8 @@ const char* PanelName(Panel panel) {
     case Panel::kUpdate:return "update";
     case Panel::kDiagnostics:return "diagnostics";
     case Panel::kAudioOutput:return "audio_output";
-    case Panel::kPageTools:return "page_tools";
     case Panel::kPermissions:return "site_permissions";
+    case Panel::kInternalError:return "internal_page_error";
     case Panel::kConfirm:return "confirm";default:return "menu";
   }
 }
@@ -129,7 +287,7 @@ END_METADATA
 class OverflowGrid final : public views::View {
   METADATA_HEADER(OverflowGrid, views::View)
  public:
-  OverflowGrid(bool dark,bool portrait,bool cache_pages);
+  OverflowGrid(bool dark,bool portrait,bool cache_pages,ScreenSafety screen,gfx::Point origin);
   ~OverflowGrid() override;
   void AddTile(size_t index,std::unique_ptr<MenuTile> tile);
  protected:
@@ -143,6 +301,8 @@ class OverflowGrid final : public views::View {
   bool portrait_;
   bool diagnostics_;
   bool cache_pages_;
+  ScreenSafety screen_;
+  gfx::Point origin_;
   std::array<raw_ptr<views::View>,2> pages_{};
   int indicator_page_=-1;
   OverflowPaging paging_;
@@ -150,8 +310,10 @@ class OverflowGrid final : public views::View {
   base::TimeTicks animation_started_;
   base::RepeatingTimer animation_;
 };
-OverflowGrid::OverflowGrid(bool dark,bool portrait,bool cache_pages) : dark_(dark),portrait_(portrait),
-    diagnostics_(base::CommandLine::ForCurrentProcess()->HasSwitch("pen-diagnostics")),cache_pages_(cache_pages) {
+OverflowGrid::OverflowGrid(bool dark,bool portrait,bool cache_pages,ScreenSafety screen,gfx::Point origin)
+    : dark_(dark),portrait_(portrait),
+      diagnostics_(base::CommandLine::ForCurrentProcess()->HasSwitch("pen-diagnostics")),
+      cache_pages_(cache_pages),screen_(screen),origin_(origin) {
   for(auto& page:pages_) {
     page=AddChildView(std::make_unique<views::View>());
     if(cache_pages_) {
@@ -176,7 +338,11 @@ void OverflowGrid::Layout(PassKey) {
     const auto& tiles=pages_[page]->children();
     for(size_t i=0;i<tiles.size();++i) {
       int column=static_cast<int>(i)%columns,row=static_cast<int>(i)/columns;
-      tiles[i]->SetBounds(column*width()/columns,row*cell_height,width()/columns,cell_height);
+      const int y=row*cell_height;
+      const auto safe=InsetPanelControl(screen_,{origin_.x(),origin_.y()+y,width(),cell_height},
+                                        origin_.y(),origin_.y()+height());
+      const int left=safe.width*column/columns,right=safe.width*(column+1)/columns;
+      tiles[i]->SetBounds(safe.x-origin_.x()+left,y,right-left,cell_height);
     }
   }
   Position();
@@ -241,20 +407,49 @@ BEGIN_METADATA(OverflowGrid)
 END_METADATA
 }  // namespace
 
+int PageToolsRightInset() {
+  static const int inset=[] {
+    const char* value=std::getenv(PEN_TOOLS_RIGHT_INSET_ENV);
+    int number=-1;
+    return value && *value>='0' && *value<='9' && base::StringToInt(value,&number) &&
+        number>=0 && number<=PEN_TOOLS_MAX_RIGHT_INSET ? number : -1;
+  }();
+  return inset;
+}
+
 std::string Window::Workdir() const {
   auto* command=base::CommandLine::ForCurrentProcess();
   auto directory=command->GetSwitchValuePath("pen-workdir");
   if (directory.empty()) directory=command->GetSwitchValuePath("user-data-dir").DirName();
   return directory.value();
 }
+SiteMode Window::EffectiveSiteMode() const {
+  const SiteMode profile=ProfileSiteMode(state_.profile.settings);
+  return active_tab_<state_.tabs.size() ?
+      tab_site_modes_.Resolve(state_.tabs[active_tab_].id,profile) : profile;
+}
+void Window::TogglePageSiteMode() {
+  if (panel_!=Panel::kPageTools || !CanToggleToolbar() || active_tab_>=state_.tabs.size()) return;
+  const auto next=EffectiveSiteMode()==SiteMode::kMobile ? SiteMode::kDesktop : SiteMode::kMobile;
+  tab_site_modes_.Set(state_.tabs[active_tab_].id,next);
+  auto weak=weak_factory_.GetWeakPtr();
+  ApplyPreferences(true);
+  if (weak && panel_==Panel::kPageTools) RebuildPanel();
+}
 void Window::ApplyPreferences(bool reload) {
   InstallRecoveryView();
   PublishGesturePolicy();
   static_cast<BrowserContext*>(context_.get())->SetPreferences(state_.profile.settings);
+  const SiteMode mode=EffectiveSiteMode();
+  // Stop in-flight loads before swapping the UA, which can itself reload them.
+  if (reload && contents_->IsLoading() && contents_->GetController().GetLastCommittedEntry() &&
+      WebContentsSiteMode(contents_.get())!=mode)
+    contents_->Stop();
+  SetWebContentsSiteMode(contents_.get(),mode);
   contents_->NotifyPreferencesChanged();
   contents_->GetMutableRendererPrefs()->accept_languages=AcceptLanguages(state_.profile.settings);
   contents_->SyncRendererPrefs();
-  bool mobile=Preference(state_.profile.settings,"site_profile")=="mobile";
+  const bool mobile=mode==SiteMode::kMobile;
   blink::UserAgentOverride agent=blink::UserAgentOverride::UserAgentOnly(mobile ?
       "Mozilla/5.0 (Linux; Android 10; Dictpen) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" PEN_BROWSER_VERSION " Mobile Safari/537.36" : embedder_support::GetUserAgent());
   agent.ua_metadata_override=embedder_support::GetUserAgentMetadata();
@@ -263,7 +458,13 @@ void Window::ApplyPreferences(bool reload) {
   if (mobile) { agent.ua_metadata_override->platform="Android";agent.ua_metadata_override->model="Dictpen"; }
   contents_->SetUserAgentOverride(agent,true);
   ApplyPageZoom();
-  if (reload) contents_->GetController().Reload(content::ReloadType::NORMAL,false);
+  if (reload) {
+    auto& controller=contents_->GetController();
+    if (auto* entry=controller.GetLastCommittedEntry()) {
+      entry->SetIsOverridingUserAgent(true);
+      controller.Reload(content::ReloadType::NORMAL,false);
+    }
+  }
 }
 void Window::ApplyPageZoom() {
   double zoom=1;
@@ -271,8 +472,9 @@ void Window::ApplyPageZoom() {
   if (temporary_page_zoom_) zoom=temporary_page_zoom_/100.;
   // Request-desktop layout is independent of DRM resolution. The native engine
   // zoom keeps a minimum 980 CSS-pixel desktop viewport usable on portrait SKUs.
-  if (Preference(state_.profile.settings,"site_profile") != "mobile")
-    zoom*=std::min(1.,PageCanvasBounds(root_->width(),root_->height(),page_ratio_,0).width/980.);
+  if (EffectiveSiteMode()==SiteMode::kDesktop)
+    zoom*=std::min(1.,PageCanvasBounds(root_->width(),root_->height(),page_ratio_,0,
+        page_canvas_fit_,PageToolsRightInset()).width/980.);
   auto* map=content::HostZoomMap::GetForWebContents(contents_.get());
   if ((temporary_page_zoom_ || page_ratio_) && contents_->GetPrimaryMainFrame()) {
     map->SetTemporaryZoomLevel(contents_->GetPrimaryMainFrame()->GetGlobalId(),
@@ -283,6 +485,26 @@ void Window::ApplyPageZoom() {
     content::HostZoomMap::SetZoomLevel(contents_.get(),blink::ZoomFactorToZoomLevel(zoom));
   }
   UpdatePermissionStatus();
+}
+void Window::RequestPageZoom(int percent) {
+  if (panel_!=Panel::kPageTools || !CanToggleToolbar()) return;
+  page_zoom_update_.Request(percent);
+  if (!page_zoom_timer_.IsRunning()) FlushPageZoom();
+}
+void Window::FlushPageZoom() {
+  if (closing_ || exiting_ || pending_restart_ || !contents_ || contents_->IsCrashed() ||
+      page_zoom_update_.pending<0) return;
+  const int64_t now=base::TimeTicks::Now().since_origin().InMilliseconds();
+  const auto delay=page_zoom_update_.delay(now);
+  if (delay) {
+    page_zoom_timer_.Start(FROM_HERE,base::Milliseconds(delay),this,&Window::FlushPageZoom);
+    return;
+  }
+  const int percent=page_zoom_update_.Take(now);
+  if (temporary_page_zoom_!=percent) {
+    temporary_page_zoom_=percent;
+    ApplyPageZoom();
+  }
 }
 void Window::ApplyTheme() {
   dark_=Preference(state_.global,"ui_theme")=="dark";
@@ -299,10 +521,14 @@ void Window::ApplyTheme() {
   tabs_scroll_->SetBorder(views::CreateRoundedRectBorder(1,10,ChromeOutlineColor(dark_)));
   dismiss_->SetBackground(views::CreateSolidBackground(SkColorSetARGB(37,0,0,0)));
   for (views::ImageButton* button:{back_.get(),forward_.get(),static_cast<views::ImageButton*>(tabs_button_.get()),
-      static_cast<views::ImageButton*>(action_.get()),static_cast<views::ImageButton*>(more_.get())})
-    StyleCapsuleSurface(button,dark_,button==back_ || button==forward_ || button==tabs_button_);
-  back_->SetImageModel(views::Button::STATE_NORMAL,ui::ImageModel::FromVectorIcon(vector_icons::kArrowBackIcon,Foreground(dark_),20));
-  forward_->SetImageModel(views::Button::STATE_NORMAL,ui::ImageModel::FromVectorIcon(vector_icons::kArrowForwardIcon,Foreground(dark_),20));
+      static_cast<views::ImageButton*>(action_.get()),static_cast<views::ImageButton*>(more_.get()),
+      static_cast<views::ImageButton*>(tabs_new_button_.get())})
+    StyleCapsuleSurface(button,dark_,button==back_ || button==forward_ || button==tabs_button_ || button==tabs_new_button_);
+  for (auto [button,icon] : {std::pair{back_.get(),&vector_icons::kArrowBackIcon},
+                            std::pair{forward_.get(),&vector_icons::kArrowForwardIcon}}) {
+    button->SetImageModel(views::Button::STATE_NORMAL,
+        ui::ImageModel::FromVectorIcon(*icon,Foreground(dark_),navigation_height_/2));
+  }
   InstallRecoveryView();
   UpdateToolbar();
   UpdatePermissionStatus();
@@ -315,11 +541,114 @@ std::u16string Window::ValueText(const std::string& key,bool global) const {
   if (key=="home_url" || key=="custom_search_template") return base::UTF8ToUTF16(value);
   return Text(value.c_str());
 }
+bool Window::InternalPageVisible() const {
+  return internal_view_ && internal_view_->GetVisible();
+}
+content::WebContents* Window::DisplayedContents() const {
+  return InternalPageVisible()?internal_contents_.get():contents_.get();
+}
+bool Window::DisplaysScrollablePage() const {
+  return !panel_closing_ && (panel_==Panel::kNone ||
+      (InternalPageVisible() && InternalRoute(panel_,choice_key_,selected_extension_).is_valid()));
+}
+void Window::OnInternalPageChanged() {
+  if (closing_ || exiting_ || !InternalPageVisible()) return;
+  RefreshToolbarInputWidgets();
+  UpdateToolbar();
+}
+bool Window::OpenInternalAddress(const GURL& url) {
+  if (!url.SchemeIs(kInternalScheme)) return false;
+  if (closing_ || exiting_ || pending_restart_) return true;
+  for (const auto& [panel,path] : kInternalRoutes) {
+    if (url==InternalUrl(path)) {
+      if (panel==Panel::kDiagnostics) OpenDiagnosticsPanel();
+      else if (panel==Panel::kUpdate) OpenUpdatePanel();
+      else ShowPanel(panel);
+      return true;
+    }
+  }
+  for (const auto& entry:kChoiceRoutes) {
+    if (url==InternalUrl(entry.path)) {
+      ShowChoice(std::string(entry.key),entry.global);
+      return true;
+    }
+  }
+  if (url.host()=="extensions" && url.path().starts_with("/")) {
+    const std::string id(url.path().substr(1));
+    auto* registry=::extensions::ExtensionRegistry::Get(context_.get());
+    if (url==InternalRoute(Panel::kManageExtension,{},id) && registry &&
+        registry->GetInstalledExtension(id)) {
+      OpenExtensionDetails(id);
+      return true;
+    }
+  }
+  ShowPanel(Panel::kInternalError);
+  return true;
+}
+void Window::LoadAddress(std::u16string text) {
+  const auto value=base::UTF16ToUTF8(text);
+  if (OpenInternalAddress(GURL(value))) return;
+  ClosePanel();
+  internal_entries_.clear();
+  Load(GURL(UserUrl(value,state_.profile.settings)));
+}
+void Window::SaveInternalEntry(Panel panel,bool returning) {
+  InternalEntry entry{panel,panel==Panel::kChoice?choice_key_:std::string(),
+      panel==Panel::kManageExtension?selected_extension_:std::string(),
+      panel==Panel::kChoice && choice_global_};
+  if (returning || (internal_index_>=0 && internal_entries_[internal_index_]==entry)) return;
+  internal_entries_.resize(static_cast<size_t>(internal_index_+1));
+  if (internal_entries_.size()>=32) internal_entries_.erase(internal_entries_.begin());
+  internal_entries_.push_back(std::move(entry));
+  internal_index_=static_cast<int>(internal_entries_.size())-1;
+}
+void Window::ClearInternalPage() {
+  const bool visible=InternalPageVisible();
+  auto* page=internal_contents_?InternalPage::FromWebContents(internal_contents_.get()):nullptr;
+  if (page) page->Deactivate();
+  if (internal_view_) internal_view_->SetVisible(false);
+  internal_route_={};
+  if (visible && contents_ && !address_->HasFocus())
+    address_->SetText(base::UTF8ToUTF16(contents_->GetLastCommittedURL().spec()));
+}
+bool Window::CanNavigateChrome(bool forward) const {
+  if (InternalPageVisible() && !DisplaysScrollablePage())
+    return !forward;
+  if (InternalPageVisible() || (forward && !internal_entries_.empty()))
+    return forward?internal_index_+1<static_cast<int>(internal_entries_.size()):true;
+  return forward?contents_->GetController().CanGoForward():contents_->GetController().CanGoBack();
+}
+void Window::NavigateChrome(bool forward) {
+  if (closing_ || exiting_ || pending_restart_ || !CanNavigateChrome(forward)) return;
+  if (InternalPageVisible() && !DisplaysScrollablePage()) {
+    DismissPanel();return;
+  }
+  if (InternalPageVisible() || (forward && !internal_entries_.empty() && panel_==Panel::kNone)) {
+    internal_index_+=forward?1:-1;
+    if (internal_index_<0) { ClosePanel();return; }
+    const auto entry=internal_entries_[internal_index_];
+    choice_key_=entry.choice;choice_global_=entry.global;selected_extension_=entry.extension;
+    auto* registry=::extensions::ExtensionRegistry::Get(context_.get());
+    const bool missing_extension=entry.panel==Panel::kManageExtension &&
+        (!registry || !registry->GetInstalledExtension(entry.extension));
+    ShowPanel(missing_extension?Panel::kInternalError:entry.panel,true);
+    return;
+  }
+  ClosePanel();
+  internal_entries_.clear();
+  if (forward) contents_->GetController().GoForward(); else contents_->GetController().GoBack();
+}
+
 void Window::ClosePanel() {
   if(exiting_ || pending_restart_) return;
+  CancelToolbarVisibility();
+  ClearInternalPage();
+  if (internal_index_>=0) {internal_entries_.clear();internal_index_=-1;}
+  ClosePageToolsAudio();
   if (keyboard_) keyboard_->ClearEditor();
   editor_=nullptr;
   panel_=Panel::kNone;tabs_open_=false;++panel_epoch_;
+  RefreshToolbarInputWidgets();
   tabs_scroll_->SetCanProcessEventsWithinSubtree(false);
   panel_header_->SetCanProcessEventsWithinSubtree(false);
   panel_stack_.clear();status_.clear();
@@ -344,6 +673,16 @@ void Window::ClosePanel() {
   UpdateToolbar();
   if(!panel_closing_)RestoreContentInputFocus();
 }
+void Window::DismissPanel() {
+  if (exiting_ || pending_restart_) return;
+  if (!InternalPageVisible() || DisplaysScrollablePage() || internal_index_<0) {
+    ClosePanel();return;
+  }
+  if (InternalModal(panel_)) { BackPanel();return; }
+  const auto entry=internal_entries_[internal_index_];
+  choice_key_=entry.choice;choice_global_=entry.global;selected_extension_=entry.extension;
+  ShowPanel(entry.panel,true);
+}
 void Window::ShowPanel(Panel panel,bool returning) {
   if (exiting_ || pending_restart_) return;
   panel_close_timer_.Stop();panel_closing_=false;
@@ -356,25 +695,37 @@ void Window::ShowPanel(Panel panel,bool returning) {
   editor_=nullptr;
   if (panel_!=Panel::kNone) panel_offsets_[panel_]=tabs_scroll_->GetVisibleRect().y();
   if (panel==Panel::kMenu || panel==Panel::kTabs) { panel_stack_.clear();page_offset_=0; }
-  if(!returning && (panel==Panel::kHistory || panel==Panel::kBookmarks)) {
+  if(panel_!=panel && (panel==Panel::kHistory || panel==Panel::kBookmarks)) {
     pages_.clear();page_offset_=0;pages_has_next_=false;
   }
   if (!returning && panel!=Panel::kMenu && panel!=Panel::kTabs &&
       panel_!=Panel::kNone && panel_!=panel) panel_stack_.push_back(panel_);
+  const bool resume_document=returning && InternalPageVisible() &&
+      !InternalRoute(panel_,choice_key_,selected_extension_).is_valid() &&
+      internal_route_==InternalRoute(panel,choice_key_,selected_extension_);
   panel_=panel;tabs_open_=panel==Panel::kTabs;++panel_epoch_;
+  const bool show_internal=InternalRoute(panel,choice_key_,selected_extension_).is_valid();
+  if (show_internal) SaveInternalEntry(panel,returning);
+  else if (InternalPageVisible())
+    InternalPage::FromWebContents(internal_contents_.get())->SetInteractive(false);
   status_.clear();
   // Full internal pages must not expose the webpage at their rounded corners.
   dismiss_->SetBackground(views::CreateSolidBackground(SkColorSetARGB(37,0,0,0)));
-  dismiss_->SetVisible(true);tabs_scroll_->SetVisible(true);panel_header_->SetVisible(PanelHeader(panel)||panel==Panel::kTabs);
+  dismiss_->SetVisible(!show_internal);tabs_scroll_->SetVisible(!show_internal);
+  panel_header_->SetVisible(!show_internal && PanelHeader(panel));
   tabs_scroll_->SetCanProcessEventsWithinSubtree(true);panel_header_->SetCanProcessEventsWithinSubtree(true);
   if (keyboard_) keyboard_->SetWebInputBlocked(true);
-  RebuildPanel(returning ? panel_offsets_[panel] : 0);UpdateToolbar();
+  if (!resume_document) RebuildPanel(returning ? panel_offsets_[panel] : 0);
+  RefreshToolbarInputWidgets();
+  UpdateToolbar();
+  if (show_internal) RestoreContentInputFocus();
   for(views::View* view:std::array<views::View*,3>{tabs_scroll_.get(),dismiss_.get(),panel_header_.get()})
     FadePanelView(view,1,gfx::Animation::ShouldRenderRichAnimation()?180:80);
   LOG(INFO)<<"Pen panel="<<static_cast<int>(panel_)<<" epoch="<<panel_epoch_;
   if (panel==Panel::kHistory || panel==Panel::kBookmarks) RefreshPages();
   if (panel==Panel::kProfiles) RefreshProfiles();
   if (panel==Panel::kExtensions) RefreshExtensions();
+  if (panel==Panel::kManageExtension && extension_entries_.empty()) RefreshExtensions();
   if (returning) {
     if(base::CommandLine::ForCurrentProcess()->HasSwitch("pen-diagnostics")) LOG(WARNING)<<"Pen panel return panel="<<static_cast<int>(panel)<<" requested="<<panel_offsets_[panel]
         <<" actual="<<tabs_scroll_->GetVisibleRect().y();
@@ -413,6 +764,7 @@ bool Window::AcceptPanelReply(uint64_t epoch) const {
   return !closing_ && !exiting_ && !pending_restart_ && panel_epoch_==epoch;
 }
 void Window::ApplyPreferenceEffects(const PreferenceEffects& effects) {
+  if(effects.audio_gain && audio_routes_) audio_routes_->SetGainPercent(AudioGainPercent(state_.global));
   if(effects.global_ui) {ApplyTheme();PublishGesturePolicy();}
   if(effects.page) ApplyPreferences(effects.reload);
   if(effects.toolbar && Preference(state_.global,"toolbar_auto_hide")=="0") CancelToolbarVisibility();
@@ -424,7 +776,7 @@ void Window::ChangePreference(std::string key,std::string value,bool global) {
   if(key=="gpu_acceleration" && !BeginRestart(73)) return;
   status_=Text("busy");RebuildPanel();
   auto before=Preference(global?state_.global:state_.profile.settings,key);
-  bool editing=!global && panel_==Panel::kEdit && edit_kind_==key;
+  bool editing=panel_==Panel::kEdit && edit_kind_==key;
   bool activate_custom=editing && key=="custom_search_template" && activate_custom_search_;
   auto epoch=panel_epoch_;
   io_->PostTaskAndReplyWithResult(FROM_HERE,base::BindOnce([](std::shared_ptr<BrowserStore> store,int64_t profile,
@@ -451,6 +803,7 @@ void Window::ChangePreference(std::string key,std::string value,bool global) {
       else if(window->AcceptPanelReply(epoch)) {window->status_=window->Text("failed");window->RebuildPanel();}
       return;
     }
+    const auto previous_mode=window->EffectiveSiteMode();
     (global?window->state_.global:window->state_.profile.settings)[key]=value;
     if(activate_custom) window->state_.profile.settings["search_engine"]="custom";
     LOG(INFO)<<"Pen preference profile="<<window->state_.profile.id<<" key="<<key;
@@ -461,45 +814,65 @@ void Window::ChangePreference(std::string key,std::string value,bool global) {
       window->deferred_preference_effects_.Add(key,global);
       return;
     }
-    PreferenceEffects effects;effects.Add(key,global);window->ApplyPreferenceEffects(effects);
+    PreferenceEffects effects;effects.Add(key,global);
+    if (!global && key=="site_profile" && previous_mode==window->EffectiveSiteMode())
+      effects.reload=false;
+    window->ApplyPreferenceEffects(effects);
     if(!window->AcceptPanelReply(epoch)) return;
     window->status_=window->Text("saved");
-    if(editing && window->panel_==Panel::kEdit && window->edit_kind_==key && window->panel_epoch_==epoch)
+    if(editing && window->panel_==Panel::kEdit && window->edit_kind_==key && window->panel_epoch_==epoch) {
       window->BackPanel();
-    else window->RebuildPanel();
+      if(key=="audio_gain" && window->panel_==Panel::kAudioOutput) window->RebuildPanel();
+    } else window->RebuildPanel();
   },weak_factory_.GetWeakPtr(),key,value,global,editing,activate_custom,epoch));
 }
 
 void Window::RebuildPanel(int scroll_offset) {
+  ClosePageToolsAudio();
+  page_audio_output_=nullptr;
+  page_audio_mute_=nullptr;
   if(panel_==Panel::kNone) return;
-  ResetUpdatePanelViews();
+  const auto route=InternalRoute(panel_,choice_key_,selected_extension_);
+  const bool internal=route.is_valid();
+  std::vector<InternalPageRow> internal_rows;
   if(panel_==Panel::kTabs) {RebuildTabs(true);return;}
   int restore=scroll_offset<0 ? tabs_scroll_->GetVisibleRect().y() : scroll_offset;
   if(keyboard_) keyboard_->ClearEditor();
   editor_=nullptr;
-  tabs_new_button_=nullptr;panel_header_->RemoveAllChildViews();
-  panel_header_->SetLayoutManager(std::make_unique<views::BoxLayout>(views::BoxLayout::Orientation::kHorizontal));
-  panel_header_->SetBackground(views::CreateSolidBackground(Background(dark_)));
-  auto* back=panel_header_->AddChildView(std::make_unique<views::ImageButton>(base::BindRepeating(&Window::BackPanel,base::Unretained(this))));
-  back->SetEnabled(!pending_restart_);
-  back->SetPreferredSize(gfx::Size(40,32));back->SetTooltipText(Text("back"));
-  back->SetImageModel(views::Button::STATE_NORMAL,ui::ImageModel::FromVectorIcon(vector_icons::kArrowBackIcon,Foreground(dark_),20));
-  auto caption=Text(panel_==Panel::kChoice?choice_key_.c_str():panel_==Panel::kEdit?edit_kind_.c_str():PanelName(panel_));
-  if(!status_.empty()) caption+=u"  "+status_;
-  auto* title=panel_header_->AddChildView(std::make_unique<views::Label>(caption));title->SetEnabledColor(Foreground(dark_));
-  if (panel_ == Panel::kUpdate || panel_ == Panel::kDiagnostics ||
-      (panel_ == Panel::kConfirm && confirmation_.starts_with("diagnostics_"))) {
-    tabs_scroll_->SetContents(panel_ == Panel::kUpdate ? BuildUpdatePanel() :
-        BuildDiagnosticsPanel(panel_ == Panel::kConfirm));
+  panel_header_->RemoveAllChildViews();
+  views::ImageButton* back=nullptr;
+  if (!internal && PanelHeader(panel_)) {
+    panel_header_->SetLayoutManager(
+        std::make_unique<views::BoxLayout>(views::BoxLayout::Orientation::kHorizontal));
+    panel_header_->SetBackground(views::CreateSolidBackground(Background(dark_)));
+    back=panel_header_->AddChildView(std::make_unique<views::ImageButton>(
+        base::BindRepeating(&Window::BackPanel,base::Unretained(this))));
+    back->SetEnabled(!pending_restart_);
+    back->SetPreferredSize(gfx::Size(40,32));back->SetTooltipText(Text("back"));
+    back->SetImageModel(views::Button::STATE_NORMAL,ui::ImageModel::FromVectorIcon(
+        vector_icons::kArrowBackIcon,Foreground(dark_),20));
+    auto caption=Text(panel_==Panel::kChoice?choice_key_.c_str():panel_==Panel::kEdit?edit_kind_.c_str():PanelName(panel_));
+    if(!status_.empty()) caption+=u"  "+status_;
+    auto* title=panel_header_->AddChildView(std::make_unique<views::Label>(caption));
+    title->SetEnabledColor(Foreground(dark_));
+  }
+  if (panel_ == Panel::kConfirm && confirmation_.starts_with("diagnostics_")) {
+    tabs_scroll_->SetContents(BuildDiagnosticsPanel(true));
     root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
     tabs_scroll_->ScrollToPosition(tabs_scroll_->vertical_scroll_bar(), restore);
     LogUpdateUi();
     return;
   }
   if(panel_==Panel::kMenu) {
+    auto geometry=Geometry(root_->width(),root_->height(),toolbar_->GetVisible());
+    geometry.rounded=base::CommandLine::ForCurrentProcess()->HasSwitch("pen-rounded-display");
+    geometry.toolbar_height=CurrentCapsuleGeometry().panel_top;
+    const auto grid_bounds=geometry.PanelContent(false);
     auto features=content::GetFeatureStatus();
     const auto* compositing=features.GetDict().FindString("gpu_compositing");
-    auto grid=std::make_unique<OverflowGrid>(dark_,root_->width()<root_->height(),compositing && *compositing=="enabled");
+    auto grid=std::make_unique<OverflowGrid>(dark_,geometry.portrait,compositing && *compositing=="enabled",
+        ScreenSafety{geometry.width,geometry.height,geometry.rounded},
+        gfx::Point(geometry.width-grid_bounds.x-grid_bounds.width,grid_bounds.y));
     const std::array<const gfx::VectorIcon*,10> icons={&vector_icons::kStarFilledIcon,&vector_icons::kHistoryIcon,&vector_icons::kStarOldIcon,
         &vector_icons::kAccountCircleIcon,&vector_icons::kCookieIcon,&vector_icons::kSettingsIcon,&vector_icons::kRefreshIcon,&vector_icons::kExtensionOldIcon,
         &vector_icons::kTuneIcon,&vector_icons::kCloseIcon};
@@ -509,111 +882,174 @@ void Window::RebuildPanel(int scroll_offset) {
       if(kMenuItems[i].action==MenuAction::kSettings)tile->SetID(kUpdateSettingsControlId);
       grid->AddTile(i,std::move(tile));
     }
-    auto geometry = Geometry(root_->width(), root_->height(), toolbar_->GetVisible());
-    geometry.rounded=base::CommandLine::ForCurrentProcess()->HasSwitch("pen-rounded-display");
-    geometry.toolbar_height = CurrentCapsuleGeometry().panel_top;
-    const auto grid_bounds = geometry.PanelContent(false);
     grid->SetPreferredSize(gfx::Size(grid_bounds.width, grid_bounds.height));
     tabs_scroll_->SetContents(std::move(grid));root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();LogUpdateUi();return;
   }
   auto list=std::make_unique<views::View>();
-  auto* layout=list->SetLayoutManager(std::make_unique<views::BoxLayout>(views::BoxLayout::Orientation::kVertical,gfx::Insets(8),8));
+  auto* layout=list->SetLayoutManager(std::make_unique<views::BoxLayout>(
+      views::BoxLayout::Orientation::kVertical,gfx::Insets(kPageToolsPadding),kPageToolsGap));
   layout->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kStretch);
-  auto row=[&](std::u16string text,base::RepeatingClosure callback,bool danger=false,bool enabled=true) {
+  std::optional<gfx::Size> contents_size;
+  auto row=[&](std::u16string text,base::RepeatingClosure callback,bool danger=false,bool enabled=true,GURL destination={})
+      ->views::MdTextButton* {
+    if (internal) {
+      internal_rows.push_back({std::move(text),std::move(callback),danger,enabled && !pending_restart_,std::move(destination)});
+      return nullptr;
+    }
     auto* button=list->AddChildView(std::make_unique<views::MdTextButton>(std::move(callback),text));
-    button->SetPreferredSize(gfx::Size(root_->width()-16,48));button->SetCornerRadius(8);
+    button->SetPreferredSize(gfx::Size(root_->width()-16,48));
+    button->SetCornerRadius(8);
     button->SetBgColorOverrideDeprecated(Card(dark_));button->SetStrokeColorOverrideDeprecated(danger?SkColorSetRGB(217,48,37):SK_ColorTRANSPARENT);
     button->SetEnabledTextColors(danger?SkColorSetRGB(217,48,37):Foreground(dark_));button->SetHorizontalAlignment(gfx::ALIGN_LEFT);button->SetEnabled(enabled && !pending_restart_);return button;
   };
+  auto link=[&](std::u16string label,GURL target,bool enabled=true) {
+    auto callback=base::BindRepeating([](Window* window,const GURL& url) {
+      window->OpenInternalAddress(url);
+    },base::Unretained(this),target);
+    return row(std::move(label),std::move(callback),false,enabled,std::move(target));
+  };
   auto navigate=[&](const char* label,Panel pane){
-    auto* button=row(Text(label),base::BindRepeating(&Window::ShowPanel,base::Unretained(this),pane,false));
-    if(pane==Panel::kAbout)button->SetID(kUpdateAboutControlId);
+    auto* button=link(Text(label),InternalRoute(pane));
+    if(button && pane==Panel::kAbout)button->SetID(kUpdateAboutControlId);
   };
   auto info=[&](const char* label,std::u16string value) {
+    if (internal) {internal_rows.push_back({Text(label)+u"\n"+value,{},false,true});return;}
     auto* text=list->AddChildView(std::make_unique<views::Label>(Text(label)+u"\n"+value));
     text->SetMultiLine(true);text->SetMaxLines(2);text->SetHorizontalAlignment(gfx::ALIGN_LEFT);
     text->SetEnabledColor(Foreground(dark_));text->SetPreferredSize(gfx::Size(root_->width()-16,48));
     text->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(4,12)));
     text->SetBackground(views::CreateRoundedRectBackground(Card(dark_),8));
   };
-  auto choice=[&](const char* key,bool global=false){row(Text(key)+u"  "+ValueText(key,global),base::BindRepeating(&Window::ShowChoice,base::Unretained(this),std::string(key),global));};
+  auto choice=[&](const char* key,bool global=false){
+    link(Text(key)+u"  "+ValueText(key,global),InternalRoute(Panel::kChoice,key));
+  };
   auto edit=[&](const char* key){row(Text(key)+u"  "+ValueText(key,false),base::BindRepeating(&Window::BeginEdit,base::Unretained(this),std::string(key),Preference(state_.profile.settings,key),false));};
   auto toggle=[&](const char* key,bool global=false) {
+    bool checked=PreferenceEnabled(global?state_.global:state_.profile.settings,key);
+    auto callback=base::BindRepeating(&Window::ChangePreference,base::Unretained(this),
+        std::string(key),std::string(checked?"0":"1"),global);
+    if (internal) {row(Text(key)+u"  "+Text(checked?"on":"off"),std::move(callback));return;}
     auto* card=list->AddChildView(std::make_unique<views::View>());card->SetPreferredSize(gfx::Size(root_->width()-16,48));
     card->SetBackground(views::CreateRoundedRectBackground(Card(dark_),8));
     auto* horizontal=card->SetLayoutManager(std::make_unique<views::BoxLayout>(views::BoxLayout::Orientation::kHorizontal,gfx::Insets::VH(0,12)));
     auto* label=card->AddChildView(std::make_unique<views::Label>(Text(key)));label->SetHorizontalAlignment(gfx::ALIGN_LEFT);label->SetEnabledColor(Foreground(dark_));horizontal->SetFlexForView(label,1);
     if (std::string(key) == "keyboard_landscape_in_portrait") { label->SetMultiLine(true); label->SetMaxLines(2); }
-    bool checked=PreferenceEnabled(global?state_.global:state_.profile.settings,key);
-    auto* control=card->AddChildView(std::make_unique<views::ToggleButton>(base::BindRepeating(&Window::ChangePreference,
-        base::Unretained(this),std::string(key),checked?std::string("0"):std::string("1"),global)));
+    auto* control=card->AddChildView(std::make_unique<views::ToggleButton>(std::move(callback)));
     control->SetIsOn(checked);control->SetAccessibleName(Text(key));control->SetEnabled(!pending_restart_);
   };
   switch(panel_) {
     case Panel::kPageTools: {
-      row(Text(toolbar_->GetVisible()?"page_tools_hide":"page_tools_show"),
-          base::BindRepeating([](Window* w) {
-            if (w->panel_!=Panel::kPageTools || !w->CanToggleToolbar()) return;
-            w->CancelToolbarVisibility();
-            w->toolbar_presentation_.Toggle(w->fullscreen_);
-            w->SyncToolbarPresentation();
-            w->RebuildPanel();
-          },base::Unretained(this)));
-      double default_zoom=1;
-      base::StringToDouble(Preference(state_.profile.settings,"page_zoom"),&default_zoom);
-      const int current=temporary_page_zoom_?temporary_page_zoom_:std::lround(default_zoom*100);
-      auto* zoom=list->AddChildView(std::make_unique<views::View>());
-      auto* zoom_layout=zoom->SetLayoutManager(std::make_unique<views::BoxLayout>(
-          views::BoxLayout::Orientation::kHorizontal,gfx::Insets(),4));
-      const auto lower=std::lower_bound(kPageZoomSteps.begin(),kPageZoomSteps.end(),current);
-      const auto upper=std::upper_bound(kPageZoomSteps.begin(),kPageZoomSteps.end(),current);
+      const auto bounds=PageToolsBounds({root_->width(),root_->height(),
+          base::CommandLine::ForCurrentProcess()->HasSwitch("pen-rounded-display")},
+          base::CommandLine::ForCurrentProcess()->HasSwitch("pen-tall-display-ui"),navigation_height_);
+      contents_size.emplace(PageToolsContentWidth(bounds.width),
+                            PageToolsContentHeight(bounds.width));
+      auto form_row=[&](int height) {
+        auto* view=list->AddChildView(std::make_unique<views::View>());
+        view->SetPreferredSize(gfx::Size(1,height));
+        auto* box=view->SetLayoutManager(std::make_unique<views::BoxLayout>(
+            views::BoxLayout::Orientation::kHorizontal,gfx::Insets(),kPageToolsColumnGap));
+        box->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kStretch);
+        return std::pair{view,box};
+      };
       auto button=[&](views::View* parent,views::BoxLayout* box,std::u16string label,
-                      std::u16string name,base::RepeatingClosure callback,bool enabled,bool selected) {
+                      std::u16string name,base::RepeatingClosure callback,bool enabled,bool selected,
+                      int width=0) {
         auto* control=parent->AddChildView(std::make_unique<views::MdTextButton>(
             std::move(callback),label));
         control->SetMinSize(gfx::Size());
         control->SetCustomPadding(gfx::Insets::VH(0,2));
-        control->SetPreferredSize(gfx::Size(0,44));
+        control->SetPreferredSize(gfx::Size(width,kPageToolsButtonHeight));
         control->SetTooltipText(name);
         control->SetAccessibleName(name);
         control->SetCornerRadius(8);
         control->SetBgColorOverrideDeprecated(selected?ChromeOutlineColor(dark_):Card(dark_));
         control->SetEnabledTextColors(Foreground(dark_));
         control->SetEnabled(enabled);
-        box->SetFlexForView(control,1);
+        if (!width) box->SetFlexForView(control,1);
       };
-      const auto change_zoom=[](Window* w,int percentage) {
-        if (w->panel_!=Panel::kPageTools) return;
-        w->temporary_page_zoom_=percentage;
-        w->ApplyPageZoom();
+      auto [actions,actions_layout]=form_row(kPageToolsAddressRowHeight);
+      const auto address_action=Text(toolbar_->GetVisible()?"page_tools_hide":"page_tools_show");
+      button(actions,actions_layout,address_action,address_action,base::BindRepeating([](Window* w) {
+        if (w->panel_!=Panel::kPageTools || !w->CanToggleToolbar()) return;
+        w->CancelToolbarVisibility();
+        w->toolbar_presentation_.Toggle(w->fullscreen_);
+        w->SyncToolbarPresentation();
         w->RebuildPanel();
-      };
-      button(zoom,zoom_layout,u"\u2212",Text("page_tools_zoom_out"),base::BindRepeating(
-          change_zoom,base::Unretained(this),lower==kPageZoomSteps.begin()?current:*std::prev(lower)),
-          lower!=kPageZoomSteps.begin(),false);
-      button(zoom,zoom_layout,base::NumberToString16(current)+u"%",Text("page_tools_reset_zoom"),
-          base::BindRepeating(change_zoom,base::Unretained(this),0),true,false);
-      button(zoom,zoom_layout,u"+",Text("page_tools_zoom_in"),base::BindRepeating(
-          change_zoom,base::Unretained(this),upper==kPageZoomSteps.end()?current:*upper),
-          upper!=kPageZoomSteps.end(),false);
-      auto* ratios=list->AddChildView(std::make_unique<views::View>());
-      auto* ratio_layout=ratios->SetLayoutManager(std::make_unique<views::BoxLayout>(
-          views::BoxLayout::Orientation::kHorizontal,gfx::Insets(),4));
-      for (size_t i=0;i<kPageRatios.size();++i) {
-        const auto label=i?std::u16string(kPageRatios[i]):Text("page_tools_native");
-        button(ratios,ratio_layout,label,label,base::BindRepeating([](Window* w,int ratio) {
-          if (w->panel_!=Panel::kPageTools) return;
-          w->SetPageCanvasRatio(ratio);
-          w->RebuildPanel();
-        },base::Unretained(this),static_cast<int>(i)),true,page_ratio_==static_cast<int>(i));
+      },base::Unretained(this)),true,false);
+      const auto site_action=Text(EffectiveSiteMode()==SiteMode::kMobile ?
+          "page_tools_desktop" : "page_tools_mobile");
+      button(actions,actions_layout,site_action,site_action,
+          base::BindRepeating(&Window::TogglePageSiteMode,weak_factory_.GetWeakPtr()),true,false);
+      double default_zoom=1;
+      base::StringToDouble(Preference(state_.profile.settings,"page_zoom"),&default_zoom);
+      const int profile=std::lround(default_zoom*100);
+      const int selected=page_zoom_update_.pending>=0?page_zoom_update_.pending:temporary_page_zoom_;
+      list->AddChildView(std::make_unique<PercentSliderControls>(selected?selected:profile,profile,
+          dark_,Text("page_tools_zoom"),Text("page_tools_reset_zoom"),
+          base::BindRepeating(&Window::RequestPageZoom,weak_factory_.GetWeakPtr()),
+          kPageZoomMin,kPageZoomMax,kPageZoomStep,0));
+      const size_t columns=PageToolsRatioColumns(bounds.width);
+      for (size_t start=0;start<kPageToolsRatioCells;start+=columns) {
+        auto [ratios,ratio_layout]=form_row(kPageToolsButtonHeight);
+        for (size_t i=start;i<std::min(start+columns,kPageToolsRatioCells);++i) {
+          const int width=PageToolsCellWidth(bounds.width,static_cast<int>(i-start));
+          if (i==kPageRatios.size()) {
+            auto* cell=ratios->AddChildView(std::make_unique<views::View>());
+            cell->SetPreferredSize(gfx::Size(width,kPageToolsButtonHeight));
+            auto* column=cell->SetLayoutManager(std::make_unique<views::BoxLayout>(
+                views::BoxLayout::Orientation::kVertical));
+            column->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kCenter);
+            column->set_main_axis_alignment(views::BoxLayout::MainAxisAlignment::kCenter);
+            const auto name=Text("page_tools_fit");
+            auto* label=cell->AddChildView(std::make_unique<views::Label>(name));
+            label->SetFontList(label->font_list().DeriveWithSizeDelta(-2));
+            label->SetEnabledColor(Foreground(dark_));
+            auto* control=cell->AddChildView(std::make_unique<views::ToggleButton>(
+                base::BindRepeating([](Window* w) {
+                  if (w->panel_!=Panel::kPageTools) return;
+                  w->SetPageCanvasFit(!w->page_canvas_fit_);
+                },base::Unretained(this))));
+            control->SetAccessibleName(name);
+            control->SetTooltipText(name);
+            control->SetIsOn(page_canvas_fit_);
+            continue;
+          }
+          const auto label=i?std::u16string(kPageRatios[i]):Text("page_tools_native");
+          button(ratios,ratio_layout,label,label,base::BindRepeating([](Window* w,int ratio) {
+            if (w->panel_!=Panel::kPageTools) return;
+            w->SetPageCanvasRatio(ratio);
+            w->RebuildPanel();
+          },base::Unretained(this),static_cast<int>(i)),true,page_ratio_==static_cast<int>(i),width);
+        }
       }
+      auto* audio=form_row(kPageToolsButtonHeight).first;
+      page_audio_output_=audio->AddChildView(std::make_unique<views::MdTextButton>(
+          base::BindRepeating(&Window::ShowPageToolsAudio,weak_factory_.GetWeakPtr()),Text("audio_output")));
+      page_audio_output_->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+      page_audio_output_->SetCornerRadius(8);
+      page_audio_output_->SetMinSize(gfx::Size());
+      page_audio_output_->SetBgColorOverrideDeprecated(Card(dark_));
+      page_audio_output_->SetEnabledTextColors(Foreground(dark_));
+      page_audio_output_->SetPreferredSize(gfx::Size(
+          PageToolsCellWidth(bounds.width,0,static_cast<int>(columns)-1),kPageToolsButtonHeight));
+      page_audio_mute_=audio->AddChildView(std::make_unique<views::ImageButton>(
+          base::BindRepeating([](Window* window) {
+            if(window->audio_routes_ && window->panel_==Panel::kPageTools)
+              window->audio_routes_->MuteOrRestore();
+          },base::Unretained(this))));
+      page_audio_mute_->SetImageHorizontalAlignment(views::ImageButton::ALIGN_CENTER);
+      page_audio_mute_->SetImageVerticalAlignment(views::ImageButton::ALIGN_MIDDLE);
+      page_audio_mute_->SetPreferredSize(gfx::Size(
+          PageToolsCellWidth(bounds.width,static_cast<int>(columns)-1),kPageToolsButtonHeight));
+      page_audio_mute_->SetBackground(views::CreateRoundedRectBackground(Card(dark_),8));
+      RefreshPageToolsAudio();
       break;
     }
     case Panel::kExtensions:
       for (const auto& extension : extension_entries_)
-        row(base::UTF8ToUTF16(extension.name) + u"  " + Text(extension.enabled ? "on" : "off"),
-            base::BindRepeating(&Window::OpenExtensionDetails, base::Unretained(this), extension.id),
-            false, !extension_operation_pending_);
+        link(base::UTF8ToUTF16(extension.name) + u"  " + Text(extension.enabled ? "on" : "off"),
+            InternalRoute(Panel::kManageExtension,{},extension.id), !extension_operation_pending_);
       if (extension_entries_.empty()) row(Text("empty"), {}, false, false);
       break;
     case Panel::kManageExtension: {
@@ -649,18 +1085,16 @@ void Window::RebuildPanel(int scroll_offset) {
                          audio.target().empty() ? "audio_speaker" : "audio_bluetooth");
       if (audio.muted()) output += u" · " + Text("audio_muted");
       info("audio_output", std::move(output));
+      const auto gain=Preference(state_.global,"audio_gain");
+      row(Text("audio_gain")+u"  "+base::UTF8ToUTF16(gain)+u"%",
+          base::BindRepeating(&Window::BeginEdit,weak_factory_.GetWeakPtr(),
+                              std::string("audio_gain"),gain,false));
       row(Text("audio_follow"), base::BindRepeating(&AudioRoutes::Follow,
                                                    base::Unretained(audio_routes_.get())));
       row(Text("audio_speaker"), base::BindRepeating(&AudioRoutes::Select,
            base::Unretained(audio_routes_.get()), std::string()));
       for (const auto& device : audio_routes_->outputs()) {
-        auto name = base::UTF8ToUTF16(device.label);
-        for (auto& ch : name) {
-          if (ch < 32 || (ch >= 0x7f && ch <= 0x9f) ||
-              (ch >= 0x202a && ch <= 0x202e) || (ch >= 0x2066 && ch <= 0x2069))
-            ch = u' ';
-        }
-        auto label = name.empty() ? Text("audio_bluetooth") : std::move(name);
+        auto label=OutputName(device,Text("audio_bluetooth"));
         if (audio.ready() && device.address == audio.target()) label = u"✓ " + label;
         row(std::move(label), base::BindRepeating(&AudioRoutes::Select,
             base::Unretained(audio_routes_.get()), device.address));
@@ -675,7 +1109,8 @@ void Window::RebuildPanel(int scroll_offset) {
     }
     case Panel::kAppearance: {
       choice("ui_theme",true);toggle("toolbar_auto_hide",true);toggle("toolbar_gesture_in_immersive",true);
-      toggle("keyboard_landscape_in_portrait",true);
+      if (!keyboard_ || !keyboard_->UsesDockedLayout())
+        toggle("keyboard_landscape_in_portrait",true);
       toggle("gpu_acceleration",true);info("renderer",Text(Renderer().c_str()));
       choice("page_zoom");choice("default_font_size");
       toggle("prefer_60hz",true);
@@ -698,14 +1133,14 @@ void Window::RebuildPanel(int scroll_offset) {
       choice("cookie_policy");
       for(const char* action:{"clear_site","clear_cache","clear_history"}) row(Text(action),base::BindRepeating(&Window::ConfirmAction,base::Unretained(this),std::string(action),int64_t(0)),true);
       if(panel_==Panel::kPrivacy) navigate("site_permissions",Panel::kPermissions);
-      if(panel_==Panel::kPrivacy) row(Text("diagnostics"),base::BindRepeating(
-          &Window::OpenDiagnosticsPanel,base::Unretained(this)));
+      if(panel_==Panel::kPrivacy) navigate("diagnostics",Panel::kDiagnostics);
       if(panel_==Panel::kManageProfile) row(Text("delete_profile"),base::BindRepeating(&Window::ConfirmAction,base::Unretained(this),std::string("delete_profile"),state_.profile.id),true,!state_.profile.is_default && state_.profile.id!=0);
       break;
     case Panel::kPermissions: {
       auto& permissions = static_cast<BrowserContext*>(context_.get())->capture_permissions();
       auto* main = contents_->GetPrimaryMainFrame();
       auto details = [&](const char* label, const std::u16string& value) {
+        if (internal) {info(label,value);return;}
         auto* text = list->AddChildView(std::make_unique<views::Label>(Text(label) + u"\n" + value));
         text->SetMultiLine(true);text->SetAllowCharacterBreak(true);
         text->SetHorizontalAlignment(gfx::ALIGN_LEFT);text->SetEnabledColor(Foreground(dark_));
@@ -765,21 +1200,22 @@ void Window::RebuildPanel(int scroll_offset) {
       auto selected=Preference(choice_global_?state_.global:state_.profile.settings,key);
       for(const auto& value:values) {
         std::u16string label=key=="page_zoom"||key=="default_font_size"?base::UTF8ToUTF16(value):key=="cookie_policy"?Text(value=="0"?"cookies_all":value=="1"?"cookies_third_party":"cookies_never"):Text(value.c_str());
-        auto* radio=list->AddChildView(std::make_unique<views::RadioButton>(label,1));radio->SetChecked(value==selected);radio->SetPreferredSize(gfx::Size(root_->width()-16,48));
-        radio->SetEnabled(!pending_restart_);
-        radio->SetCallback(base::BindRepeating([](Window* window,std::string key,std::string value) {
+        auto callback=base::BindRepeating([](Window* window,std::string key,std::string value) {
           if(key=="search_engine" && value=="custom" && !ValidSearchTemplate(Preference(window->state_.profile.settings,"custom_search_template"))) {
             window->BeginEdit("custom_search_template","",true);return;
           }
           window->ChangePreference(key,value,window->choice_global_);
-        },base::Unretained(this),key,value));
+        },base::Unretained(this),key,value);
+        if (value==selected) label=u"\u2713  "+label;
+        row(std::move(label),std::move(callback));
       }
       break;
     }
     case Panel::kProfiles:
       for(const auto& profile:state_.profiles) {
-        auto* item=row(base::UTF8ToUTF16(profile.name),base::BindRepeating(&Window::SwitchProfile,base::Unretained(this),profile.id,false));
-        if(profile.id==state_.profile.id) item->SetImageModel(views::Button::STATE_NORMAL,ui::ImageModel::FromVectorIcon(vector_icons::kCheckCircleFilledIcon,Foreground(dark_),18));
+        auto label=base::UTF8ToUTF16(profile.name);
+        if (profile.id==state_.profile.id) label=u"\u2713  "+label;
+        row(std::move(label),base::BindRepeating(&Window::SwitchProfile,base::Unretained(this),profile.id,false));
       }
       row(Text("guest"),base::BindRepeating(&Window::SwitchProfile,base::Unretained(this),int64_t(0),true));
       row(Text("new_profile"),base::BindRepeating(&Window::BeginEdit,base::Unretained(this),std::string("new_profile"),std::string(),false),false,state_.profiles.size()<8);
@@ -787,6 +1223,14 @@ void Window::RebuildPanel(int scroll_offset) {
     case Panel::kHistory:
     case Panel::kBookmarks:
       for(const auto& page:pages_) {
+        if (internal) {
+          auto title=base::UTF8ToUTF16(page.title.empty()?page.url:page.title);
+          row(title,base::BindRepeating([](Window* w,std::string url){w->ClosePanel();w->Load(GURL(url));},
+              base::Unretained(this),page.url));
+          row(Text("delete")+u"  "+title,base::BindRepeating(&Window::ConfirmAction,base::Unretained(this),
+              std::string(panel_==Panel::kBookmarks?"delete_bookmark":"delete_visit"),page.id),true);
+          continue;
+        }
         auto* card=list->AddChildView(std::make_unique<views::View>());card->SetPreferredSize(gfx::Size(root_->width()-16,48));
         auto* horizontal=card->SetLayoutManager(std::make_unique<views::BoxLayout>(views::BoxLayout::Orientation::kHorizontal));
         auto* open=card->AddChildView(std::make_unique<views::MdTextButton>(base::BindRepeating([](Window* window,std::string url){window->ClosePanel();window->Load(GURL(url));},base::Unretained(this),page.url),base::UTF8ToUTF16(page.title.empty()?page.url:page.title)));
@@ -802,8 +1246,9 @@ void Window::RebuildPanel(int scroll_offset) {
     case Panel::kRotation: {
       auto mode=base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII("pen-browser-mode");
       for(const char* value:{"native","rotate90","rotate180","rotate270"}) {
-        auto* item=row(Text(value),base::BindRepeating(&Window::Rotate,base::Unretained(this),std::string(value)));
-        if(mode==value) item->SetImageModel(views::Button::STATE_NORMAL,ui::ImageModel::FromVectorIcon(vector_icons::kCheckCircleFilledIcon,Foreground(dark_),18));
+        auto label=Text(value);
+        if(mode==value) label=u"\u2713  "+label;
+        row(std::move(label),base::BindRepeating(&Window::Rotate,base::Unretained(this),std::string(value)));
       }
       break;
     }
@@ -816,13 +1261,38 @@ void Window::RebuildPanel(int scroll_offset) {
     case Panel::kAbout:
       info("app_version",CurrentApplicationVersion());
       info("engine_version",u"Chromium " +base::UTF8ToUTF16(std::string(PEN_BROWSER_VERSION)));
-      row(Text("update_check"),base::BindRepeating(&Window::OpenUpdatePanel,base::Unretained(this)),
-          false,update_controller_ && !updates_stopped_)->SetID(kUpdateCheckControlId);
+      if (auto* check=link(Text("update_check"),InternalRoute(Panel::kUpdate),
+          update_controller_ && !updates_stopped_)) check->SetID(kUpdateCheckControlId);
       info("profiles",base::UTF8ToUTF16(state_.profile.name));
       info("renderer",Text(Renderer().c_str()));
       info("display",base::NumberToString16(root_->width())+u"×"+base::NumberToString16(root_->height())+u"  "+base::UTF8ToUTF16(base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII("pen-browser-mode")));
       break;
+    case Panel::kUpdate:
+      internal_rows=BuildUpdateRows();
+      break;
+    case Panel::kDiagnostics:
+      internal_rows=BuildDiagnosticsRows();
+      break;
+    case Panel::kInternalError:
+      row(Text("internal_page_missing"),{},false,false);
+      break;
     case Panel::kEdit:
+      if (edit_kind_=="audio_gain") {
+        const bool enabled=status_!=Text("busy");
+        const int current=AudioGainPercent(Preferences{{"audio_gain",edit_value_}});
+        auto* slider=list->AddChildView(std::make_unique<PercentSliderControls>(
+            current,kAudioGainDefault,dark_,Text("audio_gain"),Text("audio_gain_reset"),
+            base::BindRepeating([](base::WeakPtr<Window> window,int value) {
+              if(window && window->panel_==Panel::kEdit && window->edit_kind_=="audio_gain")
+                window->edit_value_=std::to_string(value);
+            },weak_factory_.GetWeakPtr()),kAudioGainMin,kAudioGainMax,kAudioGainStep,kAudioGainDefault));
+        slider->SetCanProcessEventsWithinSubtree(enabled);
+        row(Text("confirm"),base::BindRepeating([](base::WeakPtr<Window> window) {
+          if(window && window->panel_==Panel::kEdit && window->edit_kind_=="audio_gain")
+            window->ChangePreference("audio_gain",window->edit_value_,true);
+        },weak_factory_.GetWeakPtr()),false,enabled);
+        break;
+      }
       editor_=list->AddChildView(std::make_unique<views::Textfield>());editor_->SetPreferredSize(gfx::Size(root_->width()-16,48));
       StyleChromeTextfield(editor_,dark_);
       editor_->SetText(base::UTF8ToUTF16(edit_value_));
@@ -832,17 +1302,45 @@ void Window::RebuildPanel(int scroll_offset) {
       break;
     default:break;
   }
+  if (internal) {
+    if (!internal_contents_) {
+      internal_contents_=content::WebContents::Create(content::WebContents::CreateParams(context_.get()));
+      InternalPage::CreateForWebContents(internal_contents_.get());
+      internal_view_->SetWebContents(internal_contents_.get());
+      InternalPage::FromWebContents(internal_contents_.get())->SetChangedCallback(
+          base::BindRepeating(&Window::OnInternalPageChanged,weak_factory_.GetWeakPtr()));
+    }
+    auto title=Text(panel_==Panel::kChoice?choice_key_.c_str():PanelName(panel_));
+    if (!status_.empty()) title+=u"  "+status_;
+    internal_route_=route;
+    CancelToolbarVisibility();
+    internal_view_->SetVisible(true);
+    const bool rounded=base::CommandLine::ForCurrentProcess()->HasSwitch("pen-rounded-display");
+    const bool tall_display=base::CommandLine::ForCurrentProcess()->HasSwitch("pen-tall-display-ui");
+    const ScreenSafety safe{root_->width(),root_->height(),rounded};
+    const auto expanded=CapsuleBounds(safe.width,safe.height,0,0,0,0,false,true,rounded,false,
+        UsesLargeNavigation(safe.width,safe.height,tall_display),navigation_height_,-1,portrait_navigation_);
+    internal_view_->SetBackground(views::CreateSolidBackground(Background(dark_)));
+    internal_contents_->SetPageBaseBackgroundColor(Background(dark_));
+    InternalPage::FromWebContents(internal_contents_.get())->Present(route,std::move(title),
+        std::move(internal_rows),dark_,expanded.panel_top+12,14+safe.corner_inset());
+    root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
+    return;
+  }
   int rows=static_cast<int>(list->children().size());
-  int list_height=8;
-  for(const auto& child:list->children())list_height+=child->GetPreferredSize().height()+8;
-  list->SetPreferredSize(gfx::Size(root_->width()-16,list_height));
+  if (!contents_size) {
+    int list_height=8;
+    for(const auto& child:list->children())list_height+=child->GetPreferredSize().height()+8;
+    contents_size.emplace(root_->width()-16,list_height);
+  }
+  list->SetPreferredSize(*contents_size);
   tabs_scroll_->SetContents(std::move(list));root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
   panel_header_->DeprecatedLayoutImmediately();
   tabs_scroll_->ScrollToPosition(tabs_scroll_->vertical_scroll_bar(),restore);
   LogUpdateUi();
   if(base::CommandLine::ForCurrentProcess()->HasSwitch("pen-diagnostics")) LOG(WARNING)<<"Pen list panel="<<static_cast<int>(panel_)<<" page="<<page_offset_
       <<" scroll="<<tabs_scroll_->GetVisibleRect().y()<<" rows="<<rows;
-  LOG(INFO)<<"Pen header panel="<<static_cast<int>(panel_)<<" bounds="<<panel_header_->bounds().ToString()
+  if (back) LOG(INFO)<<"Pen header panel="<<static_cast<int>(panel_)<<" bounds="<<panel_header_->bounds().ToString()
       <<" back="<<back->bounds().ToString()<<" visible="<<panel_header_->GetVisible();
   if(editor_) editor_->RequestFocus();
 }
@@ -1024,6 +1522,7 @@ void Window::CancelRestart() {
 void Window::Exit(int code) {
   if(exiting_) return;
   exiting_=true;
+  page_zoom_timer_.Stop();
   StopUpdates();
   if (extension_surface_) extension_surface_->Close();
   if (extension_permission_prompt_) extension_permission_prompt_->Close();
@@ -1078,10 +1577,11 @@ void Window::FinishShutdown(int code,bool completed) {
 void Window::ShutdownFromHost() { Exit(0); }
 bool Window::CanEnterFullscreenModeForTab(content::RenderFrameHost*) {return true;}
 void Window::EnterFullscreenModeForTab(content::RenderFrameHost*,const blink::mojom::FullscreenOptions&) {
+  fullscreen_=true;
   ResetPageTools();
   ApplyPageZoom();
   CancelToolbarVisibility();
-  fullscreen_=true;toolbar_presentation_.fullscreen_reveal=false;ClosePanel();SyncToolbarPresentation();
+  toolbar_presentation_.fullscreen_reveal=false;ClosePanel();SyncToolbarPresentation();
   PublishGesturePolicy();
 }
 void Window::ExitFullscreenModeForTab(content::WebContents*) {
@@ -1117,13 +1617,14 @@ content::WebContents* Window::CreateCustomWebContents(content::RenderFrameHost* 
   // popup widget, or destroy the opener from inside its CreateNewWindow stack.
   ++pending_popups_;
   base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE,base::BindOnce(
-      [](base::WeakPtr<Window> window,base::WeakPtr<content::WebContents> source,uint64_t epoch,content::OpenURLParams params) {
+      [](base::WeakPtr<Window> window,base::WeakPtr<content::WebContents> source,uint64_t epoch,
+          content::OpenURLParams params,SiteMode inherited_mode) {
         if(!window) return;
         --window->pending_popups_;
         if(window->closing_ || window->exiting_ || !source || source.get()!=window->contents_.get() ||
             epoch!=window->navigation_epoch_) return;
-        window->OpenURLFromTab(source.get(),params,{});
-      },weak_factory_.GetWeakPtr(),contents_->GetWeakPtr(),navigation_epoch_,std::move(params)));
+        window->OpenURLWithSiteMode(source.get(),params,{},inherited_mode);
+      },weak_factory_.GetWeakPtr(),contents_->GetWeakPtr(),navigation_epoch_,std::move(params),EffectiveSiteMode()));
   return nullptr;
 }
 void Window::SetToolbarVisible(bool visible) {
@@ -1137,13 +1638,14 @@ void Window::SyncToolbarPresentation() {
   const auto next=toolbar_presentation_.Mode(fullscreen_);
   toolbar_->SetVisible(next!=ToolbarMode::kHidden);
   if(next!=ToolbarMode::kHidden)AnimateCapsule(next==ToolbarMode::kExpanded);
-  progress_->SetVisible(next!=ToolbarMode::kHidden && contents_ && contents_->IsLoading() && progress_->GetValue()<1);
+  progress_->SetVisible(next!=ToolbarMode::kHidden && DisplayedContents() &&
+      DisplayedContents()->IsLoading() && progress_->GetValue()<1);
   root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
 }
 bool Window::CanToggleToolbar() const {
   return contents_ && !closing_ && !exiting_ && !pending_restart_ && !tab_departure_.busy() &&
       !(keyboard_ && (keyboard_->IsLocalOpen() || keyboard_->IsSystemOpen() || keyboard_->IsAddressEditing())) &&
-      !dialogs_->GetVisible() && !capture_prompt_->GetVisible() && !audio_notice_->GetVisible();
+      !dialogs_->GetVisible() && !capture_prompt_->GetVisible();
 }
 void Window::ToggleToolbarManually() {
   if(!CanToggleToolbar())return;
@@ -1153,16 +1655,14 @@ void Window::ToggleToolbarManually() {
   SyncToolbarPresentation();
 }
 bool Window::CanSwipeBack() const {
-  return contents_ && !closing_ && !exiting_ && !pending_restart_ && !tab_departure_.busy() &&
-      panel_==Panel::kNone && !panel_closing_ && !fullscreen_ && !recovery_needed_ && !contents_->IsCrashed() &&
-      !(keyboard_ && (keyboard_->IsLocalOpen() || keyboard_->IsSystemOpen())) &&
-      !dialogs_->GetVisible() && !capture_prompt_->GetVisible() && !audio_notice_->GetVisible() &&
-      contents_->GetController().CanGoBack();
+  return CanToggleToolbar() && DisplaysScrollablePage() && !fullscreen_ &&
+      (InternalPageVisible() || !recovery_needed_) && !DisplayedContents()->IsCrashed() &&
+      CanNavigateChrome(false);
 }
 bool Window::CanOpenPageTools() const {
   return contents_ && widget_ && widget_->IsActive() && CanToggleToolbar() &&
       !fullscreen_ && !recovery_needed_ && !contents_->IsCrashed() && !panel_closing_ &&
-      panel_==Panel::kNone && root_->width()>=200 && root_->height()>=180 &&
+      panel_==Panel::kNone && root_->width()>=200 && root_->height()>=180 && PageToolsRightInset()>=0 &&
       (!audio_routes_ || audio_routes_->host_accepts_input());
 }
 void Window::PublishGesturePolicy() {
@@ -1198,7 +1698,7 @@ void Window::OnKeyEvent(ui::KeyEvent* event) {
     event->StopPropagation();
     if(event->type()==ui::EventType::kKeyPressed && CanSwipeBack()) {
       CancelToolbarVisibility();
-      contents_->GetController().GoBack();
+      NavigateChrome(false);
     }
     return;
   }
@@ -1208,11 +1708,11 @@ void Window::OnKeyEvent(ui::KeyEvent* event) {
   }
   if(capture_prompt_->GetVisible()){capture_prompt_->HandleKey(event);return;}
   if(dialogs_->GetVisible()){dialogs_->HandleKey(event);return;}
-  if (audio_notice_->GetVisible()) {
+  if (page_audio_popup_->GetVisible()) {
     if (event->key_code() == ui::VKEY_ESCAPE || event->key_code() == ui::VKEY_BROWSER_BACK) {
       event->StopPropagation();
       if (event->type() == ui::EventType::kKeyPressed)
-        audio_routes_->Answer(audio_notice_loss_, AudioRoutes::NoticeAction::kDismiss);
+        ClosePageToolsAudio();
     }
     return;
   }
@@ -1231,68 +1731,111 @@ void Window::AudioRoutesChanged(bool refresh_panel) {
   if (!audio_routes_->host_accepts_input() && panel_==Panel::kPageTools) ClosePanel();
   PublishGesturePolicy();
   if (refresh_panel && panel_ == Panel::kAudioOutput) RebuildPanel();
-  const auto& route = audio_routes_->state();
-  const bool show = route.notice() && audio_routes_->host_accepts_input() &&
-      widget_->IsVisible() && widget_->IsActive() && !pending_restart_ &&
-      !capture_prompt_->GetVisible() && !dialogs_->GetVisible() &&
-      root_->width() >= 200 && root_->height() >= 180 &&
-      !(keyboard_ && (keyboard_->IsLocalOpen() || keyboard_->IsSystemOpen()));
-  if (!show) {
-    if (audio_notice_->GetVisible()) {
-      audio_notice_->SetVisible(false);
-      PublishGesturePolicy();
-    }
-    return;
+  if (panel_==Panel::kPageTools && refresh_panel) {
+    RefreshPageToolsAudio();
+    if (page_audio_popup_->GetVisible()) LayoutPageToolsAudioDevices();
   }
-  const bool speaker_ready = route.ready() && route.target().empty();
-  const bool speaker_failed = route.unavailable() && route.target().empty();
-  if (audio_notice_->GetVisible() && audio_notice_loss_ == route.loss() &&
-      audio_notice_can_restore_ == speaker_ready &&
-      audio_notice_output_error_ == speaker_failed) return;
-  audio_notice_loss_ = route.loss();
-  audio_notice_can_restore_ = speaker_ready;
-  audio_notice_output_error_ = speaker_failed;
-  audio_notice_->RemoveAllChildViews();
-  auto* center = audio_notice_->SetLayoutManager(std::make_unique<views::BoxLayout>(
+}
+
+void Window::RefreshPageToolsAudio() {
+  if (!page_audio_output_ || !page_audio_mute_) return;
+  page_audio_output_->SetEnabled(bool(audio_routes_));
+  page_audio_mute_->SetEnabled(false);
+  if (!audio_routes_) return;
+  const auto& route=audio_routes_->state();
+  auto output=Text(route.target().empty()?"audio_speaker":"audio_bluetooth");
+  for (const auto& device : audio_routes_->outputs())
+    if (device.address==route.target()) output=OutputName(device,std::move(output));
+  if (route.unavailable()) output+=u" / "+Text("audio_not_ready");
+  else if (!route.ready()) output+=u" / "+Text("audio_switching");
+  else if (route.protected_mute()) output+=u" / "+Text("audio_protected_mute");
+  page_audio_output_->SetText(output);
+  page_audio_output_->SetElideBehavior(gfx::ELIDE_TAIL);
+  page_audio_output_->SetTooltipText(output);
+  page_audio_output_->SetAccessibleName(Text("audio_output")+u": "+output);
+  const auto action=Text(route.muted()?"audio_restore":"audio_mute");
+  page_audio_mute_->SetTooltipText(action);
+  page_audio_mute_->SetAccessibleName(action);
+  const auto& icon=route.muted()?vector_icons::kVolumeOffIcon:vector_icons::kVolumeUpIcon;
+  page_audio_mute_->SetImageModel(views::Button::STATE_NORMAL,
+      ui::ImageModel::FromVectorIcon(icon,Foreground(dark_),22));
+  page_audio_mute_->SetEnabled(route.ready() || !route.muted());
+}
+
+void Window::ClosePageToolsAudio() {
+  if (page_audio_popup_) page_audio_popup_->SetVisible(false);
+}
+
+void Window::ShowPageToolsAudio() {
+  if (!audio_routes_ || panel_!=Panel::kPageTools || !CanToggleToolbar()) return;
+  if (page_audio_popup_->GetVisible()) { ClosePageToolsAudio();return; }
+  LayoutPageToolsAudioDevices();
+}
+
+void Window::LayoutPageToolsAudioDevices() {
+  if (!page_audio_output_ || !audio_routes_ || panel_!=Panel::kPageTools) {
+    ClosePageToolsAudio();return;
+  }
+  auto anchor=page_audio_output_->GetBoundsInScreen();
+  const auto origin=root_->GetBoundsInScreen().origin();
+  anchor.Offset(-origin.x(),-origin.y());
+  const auto& devices=audio_routes_->outputs();
+  const ScreenSafety safety{root_->width(),root_->height(),
+      base::CommandLine::ForCurrentProcess()->HasSwitch("pen-rounded-display")};
+  const auto bounds=PageToolsAudioBounds(safety,
+      {anchor.x(),anchor.y(),anchor.width(),anchor.height()},static_cast<int>(devices.size())+1);
+  if (bounds.height<=0 || bounds.width<=0) { ClosePageToolsAudio();return; }
+  auto contents=std::make_unique<views::View>();
+  auto* list=contents->SetLayoutManager(std::make_unique<views::BoxLayout>(
       views::BoxLayout::Orientation::kVertical));
-  center->set_main_axis_alignment(views::BoxLayout::MainAxisAlignment::kCenter);
-  center->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kCenter);
-  auto* card = audio_notice_->AddChildView(std::make_unique<views::View>());
-  card->SetPreferredSize(gfx::Size(std::min(420, root_->width() - 24), 170));
-  card->SetBackground(views::CreateRoundedRectBackground(Card(dark_), 8));
-  auto* layout = card->SetLayoutManager(std::make_unique<views::BoxLayout>(
-      views::BoxLayout::Orientation::kVertical, gfx::Insets(12), 10));
-  layout->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kStretch);
-  auto* label = card->AddChildView(std::make_unique<views::Label>(Text("audio_lost")));
-  label->SetEnabledColor(Foreground(dark_));
-  label->SetMultiLine(true);
-  label->SetHorizontalAlignment(gfx::ALIGN_LEFT);
-  layout->SetFlexForView(label, 1);
-  auto action = [this, card](const char* text, AudioRoutes::NoticeAction choice) {
-    return card->AddChildView(std::make_unique<views::MdTextButton>(
-        base::BindRepeating(&AudioRoutes::Answer, base::Unretained(audio_routes_.get()),
-                            audio_notice_loss_, choice), Text(text)));
+  list->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kStretch);
+  auto add=[&](std::string address,std::u16string name) {
+    const bool selected=address==audio_routes_->state().target();
+    auto* row=contents->AddChildView(std::make_unique<views::MdTextButton>(
+        base::BindRepeating([](base::WeakPtr<Window> w,const std::string& id) {
+          if (!w || w->panel_!=Panel::kPageTools || !w->page_audio_popup_->GetVisible()) return;
+          w->ClosePageToolsAudio();
+          if (w->audio_routes_) w->audio_routes_->Select(id);
+        },weak_factory_.GetWeakPtr(),std::move(address)),selected?u"\u2713  "+name:name));
+    row->SetPreferredSize(gfx::Size(std::max(1,bounds.width-2),kPageToolsButtonHeight));
+    row->SetElideBehavior(gfx::ELIDE_TAIL);
+    row->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+    row->SetTooltipText(name);
+    row->SetEnabledTextColors(Foreground(dark_));
+    row->SetBgColorOverrideDeprecated(Card(dark_));
   };
-  auto* restore = action(speaker_ready ? "audio_restore_speaker" :
-                         speaker_failed ? "audio_speaker_unavailable" : "audio_switching",
-                         AudioRoutes::NoticeAction::kRestoreSpeaker);
-  restore->SetEnabled(speaker_ready);
-  auto* keep = action("audio_keep", AudioRoutes::NoticeAction::kKeepMuted);
-  audio_notice_->SetVisible(true);
-  PublishGesturePolicy();
-  widget_->LayoutRootViewIfNecessary();
-  keep->RequestFocus();
+  add({},Text("audio_speaker"));
+  for (const auto& output : devices) add(output.address,OutputName(output,Text("audio_bluetooth")));
+  page_audio_devices_->SetContents(std::move(contents));
+  page_audio_devices_->SetBorder(views::CreateRoundedRectBorder(1,8,ChromeOutlineColor(dark_)));
+  page_audio_devices_->SetBackgroundColor(Card(dark_));
+  page_audio_devices_->SetBounds(bounds.x,bounds.y,bounds.width,bounds.height);
+  page_audio_popup_->SetVisible(true);
 }
 void Window::OnTouchEvent(ui::TouchEvent* event) {
   if (keyboard_ && keyboard_->IsLocalOpen()) return;
   if(event->type()==ui::EventType::kTouchPressed) {
+    if (contacts_.empty() && capsule_web_gesture_) CancelToolbarVisibility();
+    if (contacts_.empty() && capsule_animation_.IsRunning() && DisplaysScrollablePage()) {
+      const auto point = event->root_location();
+      auto hit = [&](views::View* view) { return view->GetVisible() && view->bounds().Contains(point); };
+      if (hit(toolbar_) || hit(back_) || hit(forward_) || hit(tabs_button_) || hit(tabs_new_button_)) {
+        // Keep moving hit targets under the finger until the tap resolves.
+        capsule_animation_.Stop();
+        capsule_controls_held_ = true;
+      }
+    }
     contacts_.insert(event->pointer_details().id);
-    toolbar_timer_.Stop();++toolbar_visibility_epoch_;
+    if (contacts_.size()>1) capsule_top_swipe_allowed_=false;
   }
   if(event->type()==ui::EventType::kTouchReleased || event->type()==ui::EventType::kTouchCancelled) contacts_.erase(event->pointer_details().id);
   if(event->type()==ui::EventType::kTouchCancelled) {
-    CancelToolbarVisibility();capsule_.SetProgress(capsule_.expanded()?0:1);RefreshCapsule();
-  } else if(event->type()==ui::EventType::kTouchReleased && contacts_.empty()) QueueCapsuleSettle();
+    ResetToolbarTouchTracking();
+  } else if(event->type()==ui::EventType::kTouchReleased && contacts_.empty()) {
+    const bool held = std::exchange(capsule_controls_held_, false);
+    if (capsule_web_gesture_) QueueCapsuleSettle(event->time_stamp());
+    else if (held) AnimateCapsule(capsule_.expanded());
+  }
   if (capture_sessions_) capture_sessions_->Touch(event, CaptureWebPoint(event->root_location()), contacts_.size());
 }
 void Window::OnMouseEvent(ui::MouseEvent* event) {
@@ -1300,8 +1843,16 @@ void Window::OnMouseEvent(ui::MouseEvent* event) {
   if (capture_sessions_) capture_sessions_->Mouse(event, CaptureWebPoint(event->root_location()));
 }
 void Window::RefreshToolbarInputWidgets() {
-  if (!contents_) return;
-  contents_->ForEachRenderFrameHost([this](content::RenderFrameHost* frame) {
+  auto* displayed=DisplayedContents();
+  if (toolbar_observed_page_!=displayed) {
+    CancelToolbarVisibility();
+    capsule_metadata_.Reset();capsule_metadata_widget_=nullptr;
+    toolbar_input_.RemoveAllObservations();toolbar_widget_lifetime_.RemoveAllObservations();
+    toolbar_observed_page_=displayed;
+    page_at_top_=true;
+  }
+  if (!displayed) return;
+  displayed->ForEachRenderFrameHost([this](content::RenderFrameHost* frame) {
     if (!frame->IsRenderFrameLive()) return;
     auto* widget = frame->GetRenderWidgetHost();
     if (widget && !toolbar_input_.IsObservingSource(widget)) {
@@ -1309,9 +1860,10 @@ void Window::RefreshToolbarInputWidgets() {
       toolbar_input_.AddObservation(widget);
     }
   });
-  auto* primary = contents_->GetPrimaryMainFrame();
+  auto* primary = displayed->GetPrimaryMainFrame();
   auto* widget = primary ? primary->GetRenderWidgetHost() : nullptr;
   if (widget != capsule_metadata_widget_) {
+    CancelToolbarVisibility();
     capsule_metadata_.Reset();capsule_metadata_widget_=widget;
     if (widget) {
       // Even an initial, not-yet-live primary widget owns a metadata provider.
@@ -1319,25 +1871,30 @@ void Window::RefreshToolbarInputWidgets() {
       if(!toolbar_input_.IsObservingSource(widget))toolbar_input_.AddObservation(widget);
       capsule_metadata_.Observe(static_cast<content::RenderWidgetHostImpl*>(widget)->render_frame_metadata_provider());
     }
-    page_at_top_=true;
+    page_at_top_=!widget || capsule_metadata_.GetSource()->LastRenderFrameMetadata().is_scroll_offset_at_top;
+    if (displayed==contents_.get()) UpdatePageTopClearance(page_at_top_,false);
   }
 }
 void Window::RenderFrameCreated(content::RenderFrameHost*) {
   RefreshToolbarInputWidgets();
 }
 void Window::RenderWidgetHostDestroyed(content::RenderWidgetHost* widget) {
+  if (widget==capsule_scroll_widget_) CancelToolbarVisibility();
   if(widget==capsule_metadata_widget_) {
     capsule_metadata_.Reset();capsule_metadata_widget_=nullptr;
     CancelToolbarVisibility();capsule_.SetProgress(capsule_.expanded()?0:1);RefreshCapsule();
   }
-  toolbar_input_.RemoveObservation(widget);
-  toolbar_widget_lifetime_.RemoveObservation(widget);
+  if (toolbar_input_.IsObservingSource(widget)) toolbar_input_.RemoveObservation(widget);
+  if (toolbar_widget_lifetime_.IsObservingSource(widget)) toolbar_widget_lifetime_.RemoveObservation(widget);
 }
 CapsuleGeometry Window::CurrentCapsuleGeometry() const {
   const auto metrics=address_->MeasureAddress();
   return CapsuleBounds(root_->width(),root_->height(),capsule_.progress(),metrics.domain,
       metrics.body,metrics.scheme,capsule_forward_,toolbar_->GetVisible(),
-      base::CommandLine::ForCurrentProcess()->HasSwitch("pen-rounded-display"));
+      base::CommandLine::ForCurrentProcess()->HasSwitch("pen-rounded-display"),panel_==Panel::kTabs,
+      UsesLargeNavigation(root_->width(),root_->height(),
+          base::CommandLine::ForCurrentProcess()->HasSwitch("pen-tall-display-ui")),
+      navigation_height_,metrics.compact_domain,portrait_navigation_);
 }
 void Window::RefreshCapsule() {
   if(closing_ || !root_ || !widget_)return;
@@ -1345,11 +1902,13 @@ void Window::RefreshCapsule() {
 }
 void Window::AnimateCapsule(bool expanded) {
   if(closing_ || exiting_ || pending_restart_ || !toolbar_->GetVisible())return;
+  if (portrait_navigation_) expanded=true;
+  if(capsule_animation_.IsRunning() && capsule_animation_to_==(expanded?0:1))return;
   toolbar_timer_.Stop();capsule_animation_.Stop();
   capsule_.SetExpanded(expanded);
   toolbar_presentation_.style=expanded?ToolbarMode::kExpanded:ToolbarMode::kCapsule;
   capsule_animation_from_=capsule_.progress();capsule_animation_to_=expanded?0:1;
-  if(!gfx::Animation::ShouldRenderRichAnimation() ||
+  if(portrait_navigation_ || !gfx::Animation::ShouldRenderRichAnimation() ||
       std::abs(capsule_animation_from_-capsule_animation_to_)<.001) {
     capsule_.SetProgress(capsule_animation_to_);RefreshCapsule();return;
   }
@@ -1359,56 +1918,100 @@ void Window::AnimateCapsule(bool expanded) {
 void Window::TickCapsule() {
   if(closing_ || exiting_ || pending_restart_ || !toolbar_->GetVisible()) {CancelToolbarVisibility();return;}
   const double time=(base::TimeTicks::Now()-capsule_animation_started_).InMillisecondsF()/300.;
-  capsule_.SetProgress(capsule_animation_from_+
+  capsule_.SetProgress(time>=1 ? capsule_animation_to_ : capsule_animation_from_+
       (capsule_animation_to_-capsule_animation_from_)*CapsuleState::Ease(time));
   if(time>=1)capsule_animation_.Stop();
   RefreshCapsule();
 }
-void Window::QueueCapsuleSettle() {
-  if (closing_ || exiting_ || pending_restart_) return;
-  if(!capsule_.dragging())return;
-  const auto epoch = ++toolbar_visibility_epoch_;
+void Window::QueueCapsuleSettle(base::TimeTicks released) {
+  if (!capsule_web_gesture_ || !capsule_release_.is_null()) return;
+  capsule_release_=released;
+  const auto epoch = toolbar_visibility_epoch_;
   toolbar_timer_.Start(FROM_HERE, base::Milliseconds(140), base::BindOnce(
       [](base::WeakPtr<Window> window, uint64_t epoch) {
-        if (!window || epoch != window->toolbar_visibility_epoch_ || window->closing_ ||
-            window->exiting_ || window->pending_restart_ || !window->contacts_.empty() ||
-            window->panel_!=Panel::kNone) return;
-        if(window->capsule_.End())window->AnimateCapsule(window->capsule_.expanded());
+        if (!window || epoch!=window->toolbar_visibility_epoch_) return;
+        window->capsule_web_gesture_=false;
+        window->capsule_scroll_widget_=nullptr;
+        if (!window->CanDragCapsule()) { window->CancelToolbarVisibility(); return; }
+        if (window->capsule_.End()) window->AnimateCapsule(window->capsule_.expanded());
       }, weak_factory_.GetWeakPtr(), epoch));
 }
 void Window::CancelToolbarVisibility() {
-  toolbar_timer_.Stop();
-  capsule_animation_.Stop();capsule_.CancelDrag();capsule_web_gesture_=false;
+  toolbar_timer_.Stop();capsule_animation_.Stop();
+  const double progress=capsule_.progress();
+  const bool editable=capsule_.CanEditAddress();
+  capsule_.SnapToTarget();capsule_web_gesture_=false;
+  capsule_controls_held_ = false;
+  if (root_ && !closing_ && !exiting_ &&
+      (progress!=capsule_.progress() || editable!=capsule_.CanEditAddress())) root_->InvalidateLayout();
+  capsule_scroll_widget_=nullptr;
+  capsule_scroll_begin_={};capsule_scroll_sent_={};capsule_scroll_ack_={};capsule_release_={};
   ++toolbar_visibility_epoch_;
 }
-void Window::DeferToolbarVisibility(const blink::WebInputEvent& event) {
-  if (!capsule_.dragging()) return;
-  using Type = blink::WebInputEvent::Type;
-  switch (event.GetType()) {
-    case Type::kGestureScrollEnd:
-    case Type::kGestureFlingStart:
-      QueueCapsuleSettle();
-      break;
-    default: break;
+void Window::ResetToolbarTouchTracking() {
+  contacts_.clear();
+  CancelToolbarVisibility();
+  RefreshCapsule();
+}
+bool Window::CanDragCapsule() const {
+  return !portrait_navigation_ && CanToggleToolbar() && DisplaysScrollablePage() && widget_->IsActive() &&
+      toolbar_->GetVisible() && !address_->HasFocus() &&
+      PreferenceEnabled(state_.global,"toolbar_auto_hide");
+}
+void Window::OnInputEvent(const content::RenderWidgetHost& widget,
+    const blink::WebInputEvent& event, InputEventSource) {
+  using Type=blink::WebInputEvent::Type;
+  const auto type=event.GetType();
+  if (type!=Type::kGestureScrollBegin && type!=Type::kGestureScrollUpdate &&
+      type!=Type::kGestureScrollEnd && type!=Type::kGestureFlingStart) return;
+  const auto& gesture=static_cast<const blink::WebGestureEvent&>(event);
+  if (gesture.SourceDevice()!=blink::WebGestureDevice::kTouchscreen || !CanDragCapsule()) return;
+  if (type==Type::kGestureScrollBegin && !contacts_.empty() && !capsule_controls_held_) {
+    CancelToolbarVisibility();
+    capsule_web_gesture_=true;
+    capsule_top_swipe_allowed_=contacts_.size()==1;
+    capsule_scroll_widget_=&widget;
+    capsule_scroll_begin_=event.TimeStamp();
+    capsule_.Begin();
+  } else if (capsule_web_gesture_ && capsule_scroll_widget_==&widget &&
+             event.TimeStamp()>=capsule_scroll_begin_) {
+    if (type==Type::kGestureScrollUpdate && capsule_release_.is_null() &&
+        gesture.data.scroll_update.inertial_phase!=blink::WebGestureEvent::InertialPhaseState::kMomentum)
+      capsule_scroll_sent_=std::max(capsule_scroll_sent_,event.TimeStamp());
+    if (type==Type::kGestureScrollEnd || type==Type::kGestureFlingStart)
+      QueueCapsuleSettle(event.TimeStamp());
   }
 }
-void Window::OnInputEvent(const content::RenderWidgetHost&,
-    const blink::WebInputEvent& event, InputEventSource) {
-  if(event.GetType()==blink::WebInputEvent::Type::kMouseWheel && !closing_ && !exiting_ &&
-      CanToggleToolbar() && !pending_restart_ && !panel_closing_ && panel_==Panel::kNone && toolbar_->GetVisible() &&
-      !address_->HasFocus() && (!keyboard_ || !keyboard_->IsLocalOpen()) &&
-      PreferenceEnabled(state_.global,"toolbar_auto_hide") && capsule_.expanded() && !page_at_top_) {
-    const auto& wheel=static_cast<const blink::WebMouseWheelEvent&>(event);
-    if(std::isfinite(wheel.delta_y) && wheel.delta_y!=0) {
-      if(!capsule_.dragging()) {capsule_animation_.Stop();capsule_.Begin();}
-      if(capsule_.Move(wheel.delta_y)) {RefreshCapsule();QueueCapsuleSettle();}
+void Window::OnInputEventAck(const content::RenderWidgetHost& widget,
+    blink::mojom::InputEventResultSource source, blink::mojom::InputEventResultState ack,
+    const blink::WebInputEvent& event) {
+  if (event.GetType()==blink::WebInputEvent::Type::kGestureScrollUpdate &&
+      capsule_web_gesture_ && capsule_scroll_widget_==&widget && capsule_.expanded() &&
+      event.TimeStamp()>=capsule_scroll_begin_ && event.TimeStamp()>=capsule_scroll_ack_ &&
+      !capsule_scroll_sent_.is_null() && event.TimeStamp()<=capsule_scroll_sent_ &&
+      (capsule_release_.is_null() || event.TimeStamp()<=capsule_release_) && CanDragCapsule()) {
+    const auto& gesture=static_cast<const blink::WebGestureEvent&>(event);
+    const auto& update=gesture.data.scroll_update;
+    if (gesture.SourceDevice()==blink::WebGestureDevice::kTouchscreen &&
+        update.inertial_phase!=blink::WebGestureEvent::InertialPhaseState::kMomentum) {
+      capsule_scroll_ack_=event.TimeStamp();
+      // A compositor-consumed gesture scroll moves a real scroller, including
+      // nested frames. Unconsumed reverse motion can only undo a prior drag.
+      const bool applied=source==blink::mojom::InputEventResultSource::kCompositorThread &&
+          ack==blink::mojom::InputEventResultState::kConsumed;
+      const bool vertical=std::abs(update.delta_y)>std::abs(update.delta_x);
+      const bool top_swipe=capsule_top_swipe_allowed_ && page_at_top_ && !InternalPageVisible() && !fullscreen_ &&
+          &widget==capsule_metadata_widget_ && vertical && update.delta_y<0 &&
+          ((source==blink::mojom::InputEventResultSource::kCompositorThread &&
+            ack==blink::mojom::InputEventResultState::kNoConsumerExists) ||
+           ((source==blink::mojom::InputEventResultSource::kMainThread ||
+             source==blink::mojom::InputEventResultSource::kCompositorThread) &&
+            ack==blink::mojom::InputEventResultState::kNotConsumed));
+      if ((applied || top_swipe || (vertical && capsule_.ReversesDrag(update.delta_y))) &&
+          capsule_.Move(update.delta_y))
+        RefreshCapsule();
     }
   }
-  DeferToolbarVisibility(event);
-}
-void Window::OnInputEventAck(const content::RenderWidgetHost&,
-    blink::mojom::InputEventResultSource, blink::mojom::InputEventResultState ack,
-    const blink::WebInputEvent& event) {
   if(inertia_ack_pending_ && event.GetType()==blink::WebInputEvent::Type::kGestureScrollUpdate &&
       static_cast<const blink::WebGestureEvent&>(event).data.scroll_update.inertial_phase==
           blink::WebGestureEvent::InertialPhaseState::kMomentum) {
@@ -1416,7 +2019,6 @@ void Window::OnInputEventAck(const content::RenderWidgetHost&,
     LOG(WARNING)<<"Pen local: event=browser stage=11 result="<<static_cast<int>(ack)
         <<" generation="<<tab_document_epoch_<<" count="<<inertia_trace_count_;
   }
-  DeferToolbarVisibility(event);
 }
 bool Window::PreHandleGestureEvent(content::WebContents* source,const blink::WebGestureEvent& event) {
   if(source==contents_.get() && !closing_ && !exiting_ && inertia_trace_count_<8 &&
@@ -1453,34 +2055,19 @@ void Window::TraceGestureRoute(const ui::GestureEvent& event) {
 }
 void Window::OnGestureEvent(ui::GestureEvent* event) {
   TraceGestureRoute(*event);
-  if(!CanToggleToolbar())return;
-  if (keyboard_ && keyboard_->IsLocalOpen()) return;
-  if(closing_ || exiting_ || pending_restart_) return;
-  if(dialogs_->GetVisible()||capture_prompt_->GetVisible()||audio_notice_->GetVisible())return;
-  if(!toolbar_->GetVisible() || panel_closing_ || panel_!=Panel::kNone || address_->HasFocus() ||
-      !PreferenceEnabled(state_.global,"toolbar_auto_hide")) return;
-  if(event->type()==ui::EventType::kGestureScrollBegin) {
-    const bool web=CaptureWebPoint(event->root_location());
-    if(!web)return;
-    CancelToolbarVisibility();capsule_web_gesture_=web;capsule_top_pull_=0;
-    if(web)capsule_.Begin();
-  }
-  if(event->type()==ui::EventType::kGestureScrollUpdate && capsule_web_gesture_) {
-    if(page_at_top_ && !capsule_.expanded()) {
-      capsule_top_pull_=std::max(0.,capsule_top_pull_+event->details().scroll_y());
-      if(capsule_top_pull_>=48) {capsule_web_gesture_=false;AnimateCapsule(true);}
-    } else if(!page_at_top_ && capsule_.Move(event->details().scroll_y())) RefreshCapsule();
-  }
-  if(event->type()==ui::EventType::kGestureScrollEnd || event->type()==ui::EventType::kScrollFlingStart) {
-    capsule_web_gesture_=false;QueueCapsuleSettle();
-  }
 }
 void Window::OnRenderFrameMetadataChangedAfterActivation(base::TimeTicks) {
   if(!capsule_metadata_.IsObserving())return;
-  const bool at_top=capsule_metadata_.GetSource()->LastRenderFrameMetadata().is_scroll_offset_at_top;
+  const auto& metadata=capsule_metadata_.GetSource()->LastRenderFrameMetadata();
+  const bool at_top=metadata.is_scroll_offset_at_top;
+  if (!InternalPageVisible()) UpdatePageTopClearance(at_top,true);
+  if (!InternalPageVisible() && keyboard_ && metadata.local_surface_id)
+    keyboard_->OnViewportPresented(*metadata.local_surface_id,
+        std::max(0,CurrentCapsuleGeometry().panel_top-CommittedPageTop()));
   const bool reached=at_top && !page_at_top_;page_at_top_=at_top;
-  if(reached && CanToggleToolbar() && !closing_ && !exiting_ && !pending_restart_ && panel_==Panel::kNone &&
-      toolbar_->GetVisible() && !address_->HasFocus() && (!keyboard_ || !keyboard_->IsLocalOpen()) &&
-      PreferenceEnabled(state_.global,"toolbar_auto_hide")) AnimateCapsule(true);
+  if (reached && CanDragCapsule()) {
+    CancelToolbarVisibility();
+    AnimateCapsule(true);
+  }
 }
 }  // namespace pen

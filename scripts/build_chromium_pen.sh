@@ -16,7 +16,7 @@ case "$ENGINE" in
   content_shell) ;;
   pen_browser)
     ROOT_TARGET=//pen_browser
-    TARGETS=(pen_browser pen_state)
+    TARGETS=(pen_browser pen_state pen-update-verify)
     python3 "$PROJECT/chromium/stage_embedder.py" "$SOURCE" > "$ROOT/embedder-inputs.json"
     ;;
   *) echo 'Invalid CHROMIUM_ENGINE' >&2; exit 2 ;;

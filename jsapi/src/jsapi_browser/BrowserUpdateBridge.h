@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
+#pragma once
+#include "jqutil_v2/jqutil.h"
+#include "../../../chromium/shared/pen-update-bridge.h"
+#include <atomic>
+#include <memory>
+#include <mutex>
+#include <string>
+
+namespace browser {
+// Constructed only from Falcon application context, never renderer/JS paths.
+class UpdateBridge : public std::enable_shared_from_this<UpdateBridge> {
+ public:
+  using Schedule=std::function<bool(std::function<void()>)>;
+  UpdateBridge(std::string appid,std::string data,std::string workspace,Schedule schedule);
+  ~UpdateBridge();
+  void Invoke(JQUTIL_NS::JQAsyncInfo);
+  bool available() const { return available_.load(); }
+  std::string CapabilityNote() const;
+  const std::string& workdir() const { return workdir_; }
+  bool OwnsWorkdir(const std::string&) const;
+ private:
+  JQUTIL_NS::Bson Status();
+  bool Helper(const std::string& mode,const std::string& operation,bool saved);
+  void Prepare(const std::string& operation);
+  void Submit(JQUTIL_NS::JQAsyncInfo,const std::string& operation);
+  void Reconcile(const std::string& operation);
+  void CopyVerifier(const std::string& operation);
+  std::string appid_,data_,workdir_,workspace_,runtime_,current_version_;
+  Schedule schedule_;
+  bool trial_=false;
+  void* library_pin_=nullptr;
+  std::atomic<bool> available_{false};
+  std::atomic<int> capability_probe_{-1};
+  bool capability_checked_=false;
+  std::mutex capability_mutex_;
+};
+}

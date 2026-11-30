@@ -2,6 +2,11 @@
   <div class="frame-page">
     <hole ref="browserHole" class="browser-hole" @touchstart="observeHole('holeStart')"
       @touchend="observeHole('holeEnd')" @touchcancel="observeHole('holeCancel')"></hole>
+    <div v-if="updateInstallBusy" class="update-install-status">
+      <text>{{ updateInstallMessage }}</text>
+      <text class="update-install-action" @click="reconcileUpdate">核对更新结果</text>
+      <text class="update-install-action" @click="cancelUpdateInstall">取消并返回启动页</text>
+    </div>
     <textarea
       v-if="systemKeyboardEnabled && keyboard.textareaVisible"
       :key="keyboard.activeRequest && keyboard.activeRequest.id"
@@ -34,6 +39,8 @@
 <script>
 import { browserPlayer } from 'browser'
 import am from '$am'
+import pm from 'pm'
+import { UpdateInstallCoordinator } from '../../utils/update-install'
 import { BrowserLifecycle, createBrowserLifecycleState } from '../../utils/browser-lifecycle'
 import { browserSessionDataPath } from '../../utils/display-resolver'
 import { KeyboardBridge, createKeyboardBridgeState } from '../../utils/keyboard-bridge'
@@ -54,6 +61,12 @@ export default {
       pageVisible: true,
       keyboardHideTimer: null,
       keyboardReturnPending: false,
+      updateInstallBusy: false,
+      updateInitializing: true,
+      frameDisposed: false,
+      updateRestoreOperation: '',
+      updateInstallMessage: '正在保存并退出浏览器…',
+      updateDisplayKey: '',
     }
   },
   mounted() {
@@ -68,12 +81,70 @@ export default {
         this.keyboard.profileSource = 'app_override'
       }
     }
-    this.browserLifecycle.start()
+    const start = () => {
+      this.updateInitializing = false
+      if (!this.frameDisposed && this.pageVisible && !this.updateInstallBusy) this.browserLifecycle.start()
+    }
+    if (typeof browserPlayer.updateInstall === 'function') {
+      const pending = this.initializeUpdateCoordinator()
+      const owner = this.updateCoordinator
+      pending.then(() => { if (this.updateCoordinator === owner) start() })
+    } else start()
   },
   beforeDestroy() {
     this.teardownControllers()
   },
   methods: {
+    async initializeUpdateCoordinator() {
+      if (typeof browserPlayer.updateInstall !== 'function') return
+      const coordinator = new UpdateInstallCoordinator({
+        appid: '8001237796221269',
+        session: () => this.browser.session,
+        native: request => browserPlayer.updateInstall(request),
+        packageInfo: () => pm.getPackageInfo('8001237796221269'),
+        setTimeout, clearTimeout, setInterval, clearInterval,
+        changed: status => {
+          const wasBusy = this.updateInstallBusy
+          const key = `${status.operation}:${status.stage}`
+          if (key !== this.updateDisplayKey) {
+            this.updateDisplayKey = key
+            this.updateInstallMessage = coordinator.describe() || this.updateInstallMessage
+          }
+          const restoring = status.stage === 'installed' && status.target === status.current
+          this.updateInstallBusy = coordinator.owns() && !restoring
+          if (restoring) this.updateRestoreOperation = status.operation
+          if (wasBusy && ['failed', 'cancelled'].includes(status.stage) && this.pageVisible) {
+            this.browserLifecycle.leaveFrame('更新未完成，安装包和浏览数据已保留')
+          }
+        },
+        pause: () => {
+          this.updateInstallBusy = true
+          this.browserLifecycle.publishVisibility(false)
+          this.browserLifecycle.stopWatchdog()
+          this.browserLifecycle.cancelPendingStart()
+          this.clearKeyboardHideTimer()
+          this.keyboardBridge.teardown()
+        },
+        message: text => { this.updateInstallBusy = true; this.updateInstallMessage = text },
+      })
+      Object.defineProperty(this, 'updateCoordinator', { value: coordinator, configurable: true })
+      await coordinator.initialize()
+      coordinator.start()
+    },
+    onNativeUpdateExit() {
+      this.updateInstallBusy = true
+      this.browserLifecycle.stopWatchdog()
+      if (this.updateCoordinator) this.updateCoordinator.poll()
+    },
+    reconcileUpdate() {
+      if (this.updateCoordinator) this.updateCoordinator.reconcile(undefined, true, true)
+    },
+    async cancelUpdateInstall() {
+      if (this.updateCoordinator) {
+        try { await this.updateCoordinator.call('cancel') } catch (_) { return }
+      }
+      this.browserLifecycle.leaveFrame('更新已取消或暂停，安装结果可在启动页核对')
+    },
     hostWindowManager() { return am },
     observeHole(operation) {
       // Observation only: never synthesise a Wayland event or claim ownership.
@@ -100,6 +171,8 @@ export default {
       }
     },
     teardownControllers() {
+      this.frameDisposed = true
+      if (this.updateCoordinator) this.updateCoordinator.dispose()
       this.clearKeyboardHideTimer()
       if (this.browserLifecycle) {
         this.browserLifecycle.stop()
@@ -122,13 +195,16 @@ export default {
         webglSyncTiming: props.browser_webgl_sync_timing === true,
         webglSyncExperiment: props.browser_webgl_sync_experiment || '',
         updateDownloadTrial: props.browser_diagnostics === true ? props.browser_update_download_trial : '',
+        updateInstallTrial: props.browser_diagnostics === true ? props.browser_update_install_trial : '',
         updateConnections: props.browser_update_connections,
         diagnosticTimeoutSeconds: props.browser_diagnostic_timeout_seconds,
         inputEnabled: props.browser_input_enabled === true,
-        url: options.url || props.browser_test_url || '',
+        url: props.browser_test_url && (!options.url || options.url === 'about:blank')
+          ? props.browser_test_url : options.url || '',
         gpuMode: options.gpuMode || props.browser_gpu_mode || 'auto',
         gpuStartupOverride: props.browser_gpu_startup_override || '',
         workdir: options.workdir || browserSessionDataPath(props),
+        resumeSession: !!this.updateRestoreOperation || options.resumeSession === true,
       })
     },
     browserWorkdir() {
@@ -201,7 +277,21 @@ export default {
     onShow() {
       this.ensureControllers()
       this.pageVisible = true
-      this.browserLifecycle.acceptLaunchIntent()
+      const newLaunch = this.browserLifecycle.acceptLaunchIntent()
+      if (newLaunch && this.updateCoordinator && this.updateCoordinator.disposed) {
+        this.frameDisposed = false
+        this.updateInitializing = true
+        const pending = this.initializeUpdateCoordinator()
+        const owner = this.updateCoordinator
+        pending.then(() => {
+          if (this.updateCoordinator !== owner || this.frameDisposed) return
+          this.updateInitializing = false
+          if (this.pageVisible && !this.updateInstallBusy) this.browserLifecycle.start()
+        })
+        return
+      }
+      if (this.updateCoordinator) this.updateCoordinator.show()
+      if (this.updateInstallBusy || (this.updateInitializing && !this.browser.session)) return
       this.keyboardReturnPending = false
       this.clearKeyboardHideTimer()
       this.keyboardBridge.onPageShow()
@@ -219,6 +309,13 @@ export default {
       console.warn('chromium frame onHide')
       this.ensureControllers()
       this.pageVisible = false
+      if (this.updateCoordinator) this.updateCoordinator.hide()
+      if (this.updateInstallBusy) {
+        if ((!this.updateCoordinator || !this.updateCoordinator.reopening) && this.browser.session) {
+          this.browserLifecycle.stop()
+        }
+        return
+      }
       const retain = this.browser.running && !this.browser.starting &&
         !this.browser.awaitingReady && !this.browser.leaving && !!this.browser.session
       this.browserLifecycle.publishVisibility(false)
@@ -256,6 +353,18 @@ export default {
   width: 100vw;
   height: 100vh;
 }
+.update-install-status {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100vw;
+  height: 100vh;
+  padding: 20px;
+  background-color: #0c1014;
+  color: #f5f7fa;
+  flex-direction: column;
+}
+.update-install-action { margin-top: 16px; padding: 10px; background-color: #26323d; }
 
 .keyboard-bridge-textarea {
   position: absolute;

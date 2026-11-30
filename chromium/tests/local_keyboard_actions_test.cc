@@ -339,7 +339,7 @@ struct WebContents {
 struct LocalKeyboardState {
   bool dark=false,english_ui=false,shift=false,shift_locked=false,parked_composition=false;
   bool password=false,busy=false,can_paste=false,can_undo=false;
-  bool rounded_display=false,can_emoji=false;
+  bool rounded_display=false,can_emoji=false,phone=false,tall_display_ui=false;
   uint64_t revision=0;
   int layout=0,page=0;
   std::u16string text,preedit,fixed,status;
@@ -368,6 +368,15 @@ class NativeKeyboard {
   void LocalSelect(gfx::Range);
   void DoneLocal();
   void LocalAction(std::string);
+  bool WriteLocalClipboard(const std::u16string& text) {
+    return web_contents()->GetBrowserContext()->keyboard_clipboard().Copy(text);
+  }
+  void ReadLocalClipboard(bool show_history,bool paste) {
+    const auto& entries=web_contents()->GetBrowserContext()->keyboard_clipboard().entries();
+    if (show_history && local_view_) local_view_->ShowClipboard(entries);
+    if (paste && !entries.empty() && CanInsertLocalWhole(entries.front().size()))
+      InsertLocal(entries.front());
+  }
 
   // Focus, surrounding-text reads, view rendering and terminal notification
   // belong to Chromium; record calls here without a replacement controller.
@@ -387,6 +396,11 @@ class NativeKeyboard {
   // Handoff lifecycle belongs to the native session fixture, not this action
   // fixture. Record the production LocalAction dispatch without simulating it.
   void SuspendLocal() { ++suspends; }
+  void SchedulePhoneFocusCheck() { ++phone_focus_checks; }
+  void CloseLocal(const char* status, const char* detail) {
+    local_open_=false;
+    Finish(status,detail);
+  }
   void Finish(const char* status, const char* detail) {
     finishes.emplace_back(status, detail);
   }
@@ -402,6 +416,8 @@ class NativeKeyboard {
   bool local_composing_ = false, local_query_busy_ = false;
   bool local_query_pending_=false,local_refreshing_=false,local_text_dirty_=true,local_candidates_dirty_=true;
   bool local_dark_=false;
+  bool phone_=false;
+  int phone_focus_checks=0;
   std::shared_ptr<LocalKeyboardState> local_state_;
   base::TimeTicks local_text_read_at_;
   mutable size_t text_reads=0;

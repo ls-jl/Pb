@@ -20,7 +20,7 @@ try {
   const admission = block('void NativeKeyboard::TryOpen()', '  const auto backend =') + '  ++admitted;\n}\n'
   fs.writeFileSync(path.join(directory, 'keyboard-trigger-impl.inc'), methods + admission)
   const binary = path.join(directory, 'trigger-test')
-  execFileSync('c++', ['-std=c++17', '-Wall', '-Wextra', '-Werror', '-O1',
+  execFileSync('c++', ['-std=c++20', '-Wall', '-Wextra', '-Werror', '-O1',
     '-fsanitize=address,undefined', '-fno-pie', '-no-pie', '-I' + directory,
     'jsapi/tests/browser-keyboard-trigger-test.cpp', '-o', binary], { stdio: 'inherit' })
   execFileSync(binary, [], { stdio: 'inherit', env: { ...process.env,

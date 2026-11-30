@@ -13,10 +13,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, sentinel
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import mali_inputs
+import emoji_font
 from gpu_helper_fixture import AVAILABLE, create_helper_fixture
 
 PROJECT = Path(__file__).resolve().parents[2]
@@ -88,10 +89,13 @@ class GpuStageTests(unittest.TestCase):
 
     def test_cpu_without_stage_does_no_gpu_io_and_binds_none(self):
         with patch.object(mali_inputs, 'collect_mali_inputs') as collect, \
+                patch.object(emoji_font,'read_package',return_value=sentinel.emoji_payload) as font, \
                 patch.object(subprocess, 'run') as run:
             namespace = self.preflight_namespace('--variant', 'cpu-clean',
                 '--engine', 'pen_browser', '--platform', 'cooperative')
             collect.assert_not_called();run.assert_not_called()
+            font.assert_called_once()
+        self.assertIs(namespace['emoji_payload'], sentinel.emoji_payload)
         self.assertIsNone(namespace['gpu_stage'])
         self.assertIsNone(namespace['gpu_stage_inputs'])
         self.assert_stage_bindings(namespace)

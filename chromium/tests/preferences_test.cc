@@ -10,6 +10,38 @@
 #include <unistd.h>
 #include <glib.h>
 int main() {
+  assert(pen::AudioGainPercent({})==100);
+  assert(pen::Preference({},"audio_gain")=="100");
+  for (const auto* value : {"25","50","100","175","200"}) {
+    assert(pen::ValidPreference("audio_gain",value));
+    assert(pen::AudioGainPercent({{"audio_gain",value}})==std::stoi(value));
+  }
+  for (const auto* value : {"24","201","-25","0","050"," 50","50%","2e2"}) {
+    assert(!pen::ValidPreference("audio_gain",value));
+    assert(pen::AudioGainPercent({{"audio_gain",value}})==100);
+  }
+  {
+    pen::PreferenceEffects effects;
+    effects.Add("audio_gain",true);
+    assert(effects.audio_gain && !effects.global_ui && !effects.page && !effects.reload);
+    assert(effects.Take().audio_gain && !effects.audio_gain);
+  }
+  using pen::SiteMode;
+  pen::TabSiteModes modes;
+  assert(pen::ProfileSiteMode({})==SiteMode::kMobile);
+  const auto desktop=pen::ProfileSiteMode({{"site_profile","desktop"}});
+  assert(desktop==SiteMode::kDesktop);
+  assert(modes.Resolve(1,SiteMode::kMobile)==SiteMode::kMobile);
+  modes.Set(1,desktop);
+  const auto child_mode=modes.Resolve(1,SiteMode::kMobile);
+  modes.Set(1,SiteMode::kMobile);
+  modes.Set(2,child_mode);
+  assert(modes.Resolve(1,desktop)==SiteMode::kMobile);
+  assert(modes.Resolve(2,SiteMode::kMobile)==desktop);
+  assert(modes.Resolve(3,SiteMode::kMobile)==SiteMode::kMobile);
+  assert(modes.Resolve(3,desktop)==desktop);
+  modes.Remove(2);
+  assert(modes.Resolve(2,SiteMode::kMobile)==SiteMode::kMobile);
   auto renderer=[](bool disabled,const char* reason,bool essential,bool hardware,const char* composition,const char* driver){
     return std::string(pen::RendererStatus(disabled,reason,essential,hardware,composition,driver));};
   assert(renderer(true,"",true,true,"enabled","Mali-G52")=="cpu-off");
@@ -88,6 +120,7 @@ int main() {
     assert(pen::Localized(item.label,false)!=u"?");assert(pen::Localized(item.label,true)!=u"?");
   }
   assert(pen::PanelHeader(pen::Panel::kSettings) && !pen::PanelHeader(pen::Panel::kMenu));
+  assert(!pen::PanelHeader(pen::Panel::kPageTools));
   assert(pen::OverflowStack(pen::Panel::kPrivacy) && !pen::OverflowStack(pen::Panel::kTabs));
   char pattern[]="/tmp/pen-preferences-test-XXXXXX";
   auto* directory=mkdtemp(pattern);assert(directory);

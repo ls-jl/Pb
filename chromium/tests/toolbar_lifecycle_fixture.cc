@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
 // Actual Window methods; Content/Views, clock and task dispatch are test seams.
 #include <algorithm>
+#include <compare>
 #include <cstdlib>
 #include <cstdint>
 #include <functional>
 #include <iostream>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -17,7 +19,11 @@
 namespace base {
 template<class T> using WeakPtr=T*;
 struct Delta { double ms;double InSecondsF() const {return ms/1000;} };
-struct TimeTicks {double ms=0;static double clock;static TimeTicks Now(){return {clock};}};
+struct TimeTicks {
+  double ms=0;static double clock;static TimeTicks Now(){return {clock};}
+  auto operator<=>(const TimeTicks&)const=default;
+  bool is_null()const{return ms==0;}
+};
 double TimeTicks::clock=1000;
 Delta operator-(TimeTicks a,TimeTicks b){return {a.ms-b.ms};}
 int Milliseconds(int n){return n;}
@@ -28,16 +34,61 @@ template<class F,class... Args> auto BindOnce(F function,Args... args) {
 }
 }
 namespace ui {
-enum class EventType {kGestureScrollBegin,kGestureScrollUpdate,kGestureScrollEnd,kScrollFlingStart};
+enum class EventType {kGestureScrollBegin,kGestureScrollUpdate,kGestureScrollEnd,kScrollFlingStart,
+                      kTouchPressed,kTouchReleased,kTouchCancelled};
 struct GestureEvent {
   EventType value;double scroll;
   EventType type() const {return value;}
   const GestureEvent& details() const {return *this;}
   double scroll_y() const {return scroll;}
   int root_location() const {return 0;}
+  base::TimeTicks time_stamp() const {return base::TimeTicks::Now();}
+};
+struct TouchEvent {
+  EventType value;
+  int id=1;
+  EventType type() const {return value;}
+  const TouchEvent& pointer_details() const {return *this;}
+  int root_location() const {return 0;}
+  base::TimeTicks time_stamp() const {return base::TimeTicks::Now();}
 };
 }
 namespace content {struct RenderWidgetHost {};}
+using InputEventSource=int;
+namespace blink {
+enum class WebGestureDevice {kTouchscreen,kTouchpad};
+struct WebInputEvent {
+  enum class Type {kGestureScrollBegin,kGestureScrollUpdate,kGestureScrollEnd,kGestureFlingStart};
+  Type type;
+  base::TimeTicks timestamp;
+  Type GetType()const{return type;}
+  base::TimeTicks TimeStamp()const{return timestamp;}
+};
+struct WebGestureEvent:WebInputEvent {
+  enum class InertialPhaseState {kNonMomentum,kMomentum};
+  struct Data {
+    struct Update {double delta_y=0;InertialPhaseState inertial_phase=InertialPhaseState::kNonMomentum;double delta_x=0;} scroll_update;
+  } data{};
+  WebGestureDevice device=WebGestureDevice::kTouchscreen;
+  WebGestureDevice SourceDevice()const{return device;}
+};
+namespace mojom {
+enum class InputEventResultSource {kCompositorThread,kMainThread};
+enum class InputEventResultState {kConsumed,kNotConsumed,kNoConsumerExists};
+}
+}
+namespace views {
+struct View {
+  bool visible=true;unsigned changes=0;
+  bool GetVisible()const{return visible;}
+  bool HasFocus()const{return false;}
+  void SetVisible(bool v){visible=v;++changes;}
+  void Cancel(){}
+  void Close(){}
+  struct Rect {bool Contains(int point)const{return point==0;}};
+  Rect bounds()const{return {};}
+};
+}
 namespace pen {
 enum class UpdateStage {kIdle,kInstalling};
 struct UpdateControllerBoundary {
@@ -46,17 +97,16 @@ struct UpdateControllerBoundary {
   void Cancel(){}
 };
 enum class Panel {kNone,kSettings};
-struct Surface {
-  bool visible=true;unsigned changes=0;
-  bool GetVisible()const{return visible;}
-  bool HasFocus()const{return false;}
-  void SetVisible(bool v){visible=v;++changes;}
-  void Cancel(){}
-  void Close(){}
+using Surface=views::View;
+struct Layout {
+  unsigned layouts=0;
+  void InvalidateLayout(){++layouts;}
+  void LayoutRootViewIfNecessary(){++layouts;}
+  bool IsActive()const{return true;}
 };
-struct Layout {unsigned layouts=0;void InvalidateLayout(){++layouts;}void LayoutRootViewIfNecessary(){++layouts;}};
 struct Timer {
   unsigned starts=0,stops=0;std::function<void()> callback;
+  bool IsRunning()const{return bool(callback);}
   void Stop(){++stops;callback={};}
   template<class F> void Start(int,int,F f){++starts;callback=std::move(f);}
   void Fire(){auto f=std::move(callback);callback={};if(f)f();}
@@ -80,6 +130,7 @@ struct Window {
   bool updates_stopped_=false;
   Panel panel_=Panel::kNone;
   Surface surface,dialog,prompt;Surface* toolbar_=&surface;Surface* dialogs_=&dialog;Surface* capture_prompt_=&prompt;
+  Surface* back_=&surface;Surface* forward_=&surface;Surface* tabs_button_=&surface;Surface* tabs_new_button_=&surface;
   Surface audio{false};Surface* audio_notice_=&audio;
   Layout layout;Layout* root_=&layout;Layout* widget_=&layout;
   struct {BrowserContext value;BrowserContext* get(){return &value;}} context_;
@@ -90,31 +141,50 @@ struct Window {
   Timer toolbar_timer_,capsule_animation_;
   CapsuleState capsule_;
   bool capsule_web_gesture_=false;
-  bool page_at_top_=false;
+  bool capsule_top_swipe_allowed_=false;
+  bool capsule_controls_held_=false;
+  base::TimeTicks capsule_scroll_begin_,capsule_scroll_sent_,capsule_scroll_ack_,capsule_release_;
+  const content::RenderWidgetHost* capsule_scroll_widget_=nullptr;
+  bool internal_=false;
+  bool portrait_navigation_=false;
+  bool page_at_top_=true;
   bool panel_closing_=false;
   ToolbarPresentation toolbar_presentation_;
-  double capsule_top_pull_=0;
   Surface* address_=&surface;
   unsigned animations=0;
   content::RenderWidgetHost* capsule_metadata_widget_=nullptr;
   struct Metadata {int resets=0;void Reset(){++resets;}}capsule_metadata_;
-  struct Observation {int removed=0;void RemoveObservation(content::RenderWidgetHost*){++removed;}}
+  struct Observation {
+    int removed=0;
+    bool IsObservingSource(content::RenderWidgetHost*) const{return true;}
+    void RemoveObservation(content::RenderWidgetHost*){++removed;}
+  }
       toolbar_input_,toolbar_widget_lifetime_;
   uint64_t toolbar_visibility_epoch_=0;
-  struct {bool contact=false;bool empty()const{return !contact;}} contacts_;
+  std::set<int> contacts_;
+  struct Capture {void Touch(ui::TouchEvent*,bool,size_t){}} *capture_sessions_=nullptr;
   struct {std::map<std::string,std::string> global;} state_;
   std::string status_;std::string Text(const char* s){return s;}
   struct WeakFactory {Window* owner;Window* GetWeakPtr(){return owner;}} weak_factory_{this};
   void RebuildPanel(){}void UpdateToolbar(){}
   void SetToolbarVisible(bool);
-  void QueueCapsuleSettle();
+  void QueueCapsuleSettle(base::TimeTicks);
   void RefreshCapsule(){root_->InvalidateLayout();}
   bool CaptureWebPoint(int)const{return true;}
-  bool CanToggleToolbar()const{return !closing_&&!exiting_&&!pending_restart_&&!dialog.visible&&!prompt.visible;}
+  bool CanToggleToolbar()const{return !closing_&&!exiting_&&!pending_restart_&&
+      !dialog.visible&&!prompt.visible&&(!keyboard_||!keyboard_->IsLocalOpen());}
+  bool DisplaysScrollablePage()const{return !panel_closing_&&(panel_==Panel::kNone||internal_);}
+  bool InternalPageVisible()const{return internal_;}
+  bool CanDragCapsule()const;
   void AnimateCapsule(bool expanded){++animations;capsule_.SetExpanded(expanded);capsule_.SetProgress(expanded?0:1);}
   void CancelToolbarVisibility();
-  void OnGestureEvent(ui::GestureEvent*);
-  void TraceGestureRoute(const ui::GestureEvent&) {}  // Diagnostic-only boundary.
+  void ResetToolbarTouchTracking();
+  void OnInputEvent(const content::RenderWidgetHost&,const blink::WebInputEvent&,InputEventSource);
+  void OnInputEventAck(const content::RenderWidgetHost&,blink::mojom::InputEventResultSource,
+      blink::mojom::InputEventResultState,const blink::WebInputEvent&);
+  void OnTouchEvent(ui::TouchEvent*);
+  bool inertia_ack_pending_=false;
+  unsigned tab_document_epoch_=1,inertia_trace_count_=0;
   bool BeginRestart(int);
   void RenderWidgetHostDestroyed(content::RenderWidgetHost*);
   void StopUpdates() {}  // UpdateController is a boundary in this toolbar fixture.
@@ -125,14 +195,31 @@ PRODUCTION_METHODS
 static void require(bool value,const char* detail) {
   if(!value){std::cerr<<"TOOLBAR_LIFECYCLE_FAILURE "<<detail<<'\n';std::exit(5);}
 }
-static void arm(pen::Window& window) {
+using Type=blink::WebInputEvent::Type;
+using Ack=blink::mojom::InputEventResultState;
+using Source=blink::mojom::InputEventResultSource;
+static content::RenderWidgetHost page_widget;
+static blink::WebGestureEvent event(Type type,double delta=0) {
+  base::TimeTicks::clock+=10;
+  return {{type,base::TimeTicks::Now()},{{delta}}};
+}
+static void begin(pen::Window& window) {
   window.dialog.visible=window.prompt.visible=false;
   window.surface.visible=true;
   window.capsule_.SetExpanded(true);window.capsule_.SetProgress(0);
-  for(auto type:{ui::EventType::kGestureScrollBegin,ui::EventType::kGestureScrollUpdate,ui::EventType::kGestureScrollEnd}) {
-    if(type==ui::EventType::kGestureScrollEnd)base::TimeTicks::clock+=100;
-    ui::GestureEvent event{type,-80.0};window.OnGestureEvent(&event);
-  }
+  ui::TouchEvent press{ui::EventType::kTouchPressed};window.OnTouchEvent(&press);
+  window.OnInputEvent(page_widget,event(Type::kGestureScrollBegin),0);
+}
+static void release(pen::Window& window) {
+  base::TimeTicks::clock+=10;
+  ui::TouchEvent up{ui::EventType::kTouchReleased};window.OnTouchEvent(&up);
+}
+static void arm(pen::Window& window) {
+  begin(window);
+  auto update=event(Type::kGestureScrollUpdate,-80);
+  window.OnInputEvent(page_widget,update,0);
+  release(window);
+  window.OnInputEventAck(page_widget,Source::kCompositorThread,Ack::kConsumed,update);
 }
 int main(){
   unsigned cases=0;
@@ -184,10 +271,30 @@ int main(){
   }
   for(int condition:{0,1,2}) {
     pen::Window window;arm(window);
-    if(condition==0)window.contacts_.contact=true;
+    if(condition==0){ui::TouchEvent press{ui::EventType::kTouchPressed,70};window.OnTouchEvent(&press);}
     if(condition==1)window.exiting_=true;
     if(condition==2)window.panel_=pen::Panel::kSettings;
     window.toolbar_timer_.Fire();require(window.animations==0,"existing contact/exit/panel guard regressed");++cases;
+  }
+  {
+    pen::Window window;
+    window.capsule_.SetExpanded(false);window.capsule_.SetProgress(.6);
+    window.capsule_animation_.Start(0,16,[]{});
+    ui::TouchEvent press{ui::EventType::kTouchPressed};window.OnTouchEvent(&press);
+    require(window.capsule_controls_held_&&!window.capsule_animation_.IsRunning(),
+        "a moving button did not hold its hit target during a tap");
+    ui::TouchEvent release{ui::EventType::kTouchReleased};window.OnTouchEvent(&release);
+    require(!window.capsule_controls_held_&&window.capsule_.progress()==1&&window.animations==1,
+        "release stranded the animated capsule between endpoints");
+    ++cases;
+  }
+  {
+    pen::Window window;
+    window.contacts_.insert(12);window.capsule_.SetExpanded(true);window.capsule_.SetProgress(.6);
+    window.capsule_controls_held_=true;window.ResetToolbarTouchTracking();
+    require(window.contacts_.empty()&&!window.capsule_controls_held_&&window.capsule_.CanEditAddress(),
+        "modal transition retained a partial capsule or old contact");
+    ++cases;
   }
   {
     pen::Window window;content::RenderWidgetHost primary,iframe;
@@ -202,17 +309,62 @@ int main(){
     late();require(window.animations==0,"destroyed primary revived old animation");++cases;
   }
   {
-    pen::Window window;window.dialog.visible=window.prompt.visible=false;
-    window.surface.visible=true;window.capsule_.SetExpanded(true);window.capsule_.SetProgress(0);
-    window.page_at_top_=true;
-    ui::GestureEvent begin{ui::EventType::kGestureScrollBegin,0};window.OnGestureEvent(&begin);
+    pen::Window window;begin(window);
     for(double delta:{-96.,96.,-200.}){
-      ui::GestureEvent move{ui::EventType::kGestureScrollUpdate,delta};window.OnGestureEvent(&move);
+      auto move=event(Type::kGestureScrollUpdate,delta);
+      window.OnInputEvent(page_widget,move,0);
+      window.OnInputEventAck(page_widget,Source::kCompositorThread,Ack::kNotConsumed,move);
       require(window.capsule_.progress()==0,"top-edge overscroll collapsed expanded capsule");
     }
-    window.page_at_top_=false;
-    ui::GestureEvent move{ui::EventType::kGestureScrollUpdate,-48};window.OnGestureEvent(&move);
-    require(window.capsule_.progress()==.5,"leaving page top did not restore normal shrink");++cases;
+    auto move=event(Type::kGestureScrollUpdate,-48);
+    window.OnInputEvent(page_widget,move,0);
+    release(window);
+    const content::RenderWidgetHost background_widget;
+    window.OnInputEventAck(background_widget,Source::kCompositorThread,Ack::kConsumed,move);
+    require(window.capsule_.progress()==0,"background widget drove current capsule");
+    window.OnInputEventAck(page_widget,Source::kCompositorThread,Ack::kConsumed,move);
+    require(window.capsule_.progress()==.5,"pre-release scroll acknowledgement lost");
+    auto late=event(Type::kGestureScrollUpdate,96);
+    window.OnInputEvent(page_widget,late,0);
+    window.OnInputEventAck(page_widget,Source::kCompositorThread,Ack::kConsumed,late);
+    require(window.capsule_.progress()==.5,"post-release scroll acknowledgement reversed drag");
+    window.toolbar_timer_.Fire();
+    require(window.capsule_.progress()==1,"late acknowledgement left an intermediate capsule");
+    ++cases;
+  }
+  {
+    pen::Window window;window.internal_=true;window.panel_=pen::Panel::kSettings;
+    arm(window);window.toolbar_timer_.Fire();
+    require(window.capsule_.progress()==1,"internal scrolling did not use normal capsule settle");
+    ++cases;
+  }
+  for (int variant=0;variant<10;++variant) {
+    pen::Window window;
+    content::RenderWidgetHost child;
+    window.capsule_metadata_widget_=variant==1?&child:&page_widget;
+    window.page_at_top_=variant!=2;
+    window.portrait_navigation_=variant==9;
+    begin(window);
+    auto swipe=event(Type::kGestureScrollUpdate,variant==3?80:variant==7?-12:-80);
+    if (variant==4) swipe.data.scroll_update.delta_x=96;
+    if (variant==5) swipe.data.scroll_update.inertial_phase=
+        blink::WebGestureEvent::InertialPhaseState::kMomentum;
+    window.OnInputEvent(page_widget,swipe,0);
+    if (variant==8) {
+      ui::TouchEvent second_finger{ui::EventType::kTouchPressed,2};window.OnTouchEvent(&second_finger);
+      ui::TouchEvent second_up{ui::EventType::kTouchReleased,2};window.OnTouchEvent(&second_up);
+    }
+    if (variant==6) {
+      ui::TouchEvent cancel{ui::EventType::kTouchCancelled};window.OnTouchEvent(&cancel);
+    } else {
+      release(window);
+    }
+    window.OnInputEventAck(page_widget,Source::kCompositorThread,Ack::kNoConsumerExists,swipe);
+    window.toolbar_timer_.Fire();
+    require(window.capsule_.expanded()==(variant!=0),"top-edge swipe eligibility or settle");
+    require(window.surface.visible && !window.toolbar_presentation_.hidden,
+        "top-edge swipe hid the toolbar");
+    ++cases;
   }
   std::cout<<"Actual toolbar lifecycle: "<<cases<<" timer/late callback/gesture/restart/control cases passed\n";
 }

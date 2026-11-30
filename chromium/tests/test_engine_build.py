@@ -26,12 +26,13 @@ class EngineBuildTests(unittest.TestCase):
         program=root/'main.c';program.write_text('int main(void) { return 0; }\n')
         subprocess.run(['cc',str(program),'-o',str(self.output/'pen_browser')],check=True,capture_output=True)
         (self.output/'pen_state').write_bytes((self.output/'pen_browser').read_bytes())
+        (self.output/'pen-update-verify').write_bytes((self.output/'pen_browser').read_bytes())
         self.write_status('ninja')
 
     def write_status(self,name,**changes):
         path=self.logs/(name+'.json')
         path.write_text(json.dumps(dict(state='completed',exit_code=0,
-            cwd=str(self.source),command=['ninja','pen_browser','pen_state'],**changes)))
+            cwd=str(self.source),command=['ninja','pen_browser','pen_state','pen-update-verify'],**changes)))
         # Own the fixture timeline; filesystem mtime can lag the realtime clock.
         timestamp=max(self.started+1,time.time_ns())
         os.utime(path,ns=(timestamp,timestamp))
@@ -50,7 +51,7 @@ class EngineBuildTests(unittest.TestCase):
             self.assertEqual(receipt['outputs']['pen_browser'],digest(self.output/'pen_browser'))
 
     def test_changed_source_config_graph_stage_or_output_cannot_validate(self):
-        for file in ('source-inputs.json','args.gn','build.ninja','ninja.json','pen_browser','pen_state','embedder-inputs.json','pen-browser-deps.json'):
+        for file in ('source-inputs.json','args.gn','build.ninja','ninja.json','pen_browser','pen_state','pen-update-verify','embedder-inputs.json','pen-browser-deps.json'):
             with self.subTest(file=file),tempfile.TemporaryDirectory() as directory:
                 self.fixture(Path(directory));self.seal()
                 path=(self.root if file=='embedder-inputs.json' else self.logs if file in ('source-inputs.json','ninja.json','pen-browser-deps.json') else self.output)/file

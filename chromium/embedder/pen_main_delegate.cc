@@ -27,17 +27,55 @@
 #include "pen_browser/pen_browser_client.h"
 #include "pen_browser/pen_extensions_clients.h"
 #include "pen_browser/pen_extensions_browser_client.h"
+#include "pen_browser/pen_internal_page.h"
+#include "pen_browser/pen_centered_ime.mojom.h"
+#include "content/public/renderer/render_frame.h"
+#include "content/public/renderer/render_frame_observer.h"
+#include "mojo/public/cpp/bindings/associated_receiver_set.h"
+#include "third_party/blink/public/common/associated_interfaces/associated_interface_registry.h"
+#include "third_party/blink/public/platform/web_common.h"
 #include "mojo/public/cpp/bindings/binder_map.h"
 #include "base/task/single_thread_task_runner.h"
 #include "third_party/blink/public/platform/web_runtime_features.h"
 #include "ui/base/l10n/l10n_util.h"
 #include "ui/base/resource/resource_bundle.h"
 
+namespace blink {
+BLINK_EXPORT void CenterPenFocusedEditable(WebLocalFrame*,int32_t,int32_t);
+BLINK_EXPORT void SetPenDocumentScrollMargins(WebLocalFrame*,int32_t,int32_t);
+}
+
 namespace pen {
 namespace {
+class CenteredImeFrame final : public content::RenderFrameObserver, public mojom::CenteredIme {
+ public:
+  explicit CenteredImeFrame(content::RenderFrame* frame):content::RenderFrameObserver(frame) {
+    frame->GetAssociatedInterfaceRegistry()->AddInterface<mojom::CenteredIme>(
+        base::BindRepeating(&CenteredImeFrame::Bind,weak_.GetWeakPtr()));
+  }
+  void OnDestruct() override { delete this; }
+  void Center(int32_t node,int32_t top) override {
+    blink::CenterPenFocusedEditable(render_frame()->GetWebFrame(),node,top);
+  }
+  void SetScrollMargins(int32_t top,int32_t bottom) override {
+    blink::SetPenDocumentScrollMargins(render_frame()->GetWebFrame(),top,bottom);
+  }
+  void DidCreateNewDocument() override { SetScrollMargins(0,0); }
+ private:
+  void Bind(mojo::PendingAssociatedReceiver<mojom::CenteredIme> receiver) {
+    receivers_.Add(this,std::move(receiver));
+  }
+  mojo::AssociatedReceiverSet<mojom::CenteredIme> receivers_;
+  base::WeakPtrFactory<CenteredImeFrame> weak_{this};
+};
+
 class ResourceClient final : public content::ContentClient {
  public:
-  void AddAdditionalSchemes(Schemes* schemes) override { AddPenExtensionSchemes(schemes); }
+  void AddAdditionalSchemes(Schemes* schemes) override {
+    AddPenExtensionSchemes(schemes);
+    schemes->standard_schemes.push_back(kInternalScheme);
+    schemes->no_access_schemes.push_back(kInternalScheme);
+  }
   std::u16string GetLocalizedString(int id) override {
     return l10n_util::GetStringUTF16(id);
   }
@@ -68,6 +106,10 @@ class RendererClient final : public PenExtensionsRendererHooks {
   void RenderThreadStarted() override {
     PenExtensionsRendererHooks::RenderThreadStarted();
     cache_ = std::make_unique<web_cache::WebCacheImpl>();
+  }
+  void RenderFrameCreated(content::RenderFrame* frame) override {
+    PenExtensionsRendererHooks::RenderFrameCreated(frame);
+    new CenteredImeFrame(frame);
   }
   void ExposeInterfacesToBrowser(mojo::BinderMap* binders) override {
     binders->Add<web_cache::mojom::WebCache>(

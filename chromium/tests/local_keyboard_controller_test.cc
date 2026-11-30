@@ -1,19 +1,24 @@
 // Exercise the extracted production reply/privacy branches with fake platform
 // objects. The ARM64 engine build separately checks Chromium's actual APIs.
 #include "pen_pinyin_engine.h"
+#include "pen_keyboard_emoji.h"
 #include <cassert>
 #include <cstdint>
 #include <string>
 #include <utility>
 
 namespace ui {
-enum { TEXT_INPUT_TYPE_TEXT, TEXT_INPUT_TYPE_PASSWORD };
+enum { TEXT_INPUT_TYPE_TEXT, TEXT_INPUT_TYPE_PASSWORD, TEXT_INPUT_TYPE_NUMBER,
+       TEXT_INPUT_TYPE_TELEPHONE };
+enum { TEXT_INPUT_MODE_DEFAULT, TEXT_INPUT_MODE_NUMERIC, TEXT_INPUT_MODE_DECIMAL,
+       TEXT_INPUT_MODE_TEL };
 enum { TEXT_INPUT_FLAG_HAS_BEEN_PASSWORD = 1 << 12,
        TEXT_INPUT_FLAG_HAS_BEEN_CUSTOM_PASSWORD = 1 << 14 };
 struct TextInputClient {
-  int type = TEXT_INPUT_TYPE_TEXT, flags = 0;
+  int type = TEXT_INPUT_TYPE_TEXT, flags = 0, mode = TEXT_INPUT_MODE_DEFAULT;
   int GetTextInputType() const { return type; }
   int GetTextInputFlags() const { return flags; }
+  int GetTextInputMode() const { return mode; }
 };
 }  // namespace ui
 
@@ -39,6 +44,7 @@ class NativeKeyboard {
 int main() {
   ui::TextInputClient client;
   assert(!pen::Sensitive(&client));
+  assert(pen::EmojiAllowed(&client));
   client.type = ui::TEXT_INPUT_TYPE_PASSWORD;
   assert(pen::Sensitive(&client));
   client.type = ui::TEXT_INPUT_TYPE_TEXT;
@@ -46,6 +52,19 @@ int main() {
                    ui::TEXT_INPUT_FLAG_HAS_BEEN_CUSTOM_PASSWORD}) {
     client.flags = flag;
     assert(pen::Sensitive(&client)); // Revealed/custom password stays private.
+    assert(!pen::EmojiAllowed(&client));
+  }
+  client.flags = pen::kPenOneTimeCodeFlag;
+  assert(!pen::EmojiAllowed(&client));
+  client.flags = 0;
+  for (int mode:{ui::TEXT_INPUT_MODE_NUMERIC, ui::TEXT_INPUT_MODE_DECIMAL, ui::TEXT_INPUT_MODE_TEL}) {
+    client.mode=mode;
+    assert(!pen::EmojiAllowed(&client));
+  }
+  client.mode=ui::TEXT_INPUT_MODE_DEFAULT;
+  for (int type:{ui::TEXT_INPUT_TYPE_NUMBER, ui::TEXT_INPUT_TYPE_TELEPHONE}) {
+    client.type=type;
+    assert(!pen::EmojiAllowed(&client));
   }
   pen::PinyinEngine::Result result;
   result.ok = true;

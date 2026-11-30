@@ -73,8 +73,8 @@ extern "C" int __wrap_open(const char* path,int flags,...) {
         CHROMIUM_DIAGNOSTIC_NO_SANDBOX='1',CHROMIUM_PANEL_WIDTH='960',CHROMIUM_PANEL_HEIGHT='266',
         CHROMIUM_PANEL_ROTATION='270',CHROMIUM_SCANOUT_X='107',CHROMIUM_SCANOUT_Y='0',
         ASAN_OPTIONS='abort_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1')
-    for name,available,swap,trip in [('sustained',40000,10000,True),('immediate',20000,10000,True),
-                                     ('flush-failure',40000,10000,True),
+    for name,available,swap,trip in [('sustained',4096,0,True),('old-immediate',20000,10000,False),
+                                     ('flush-failure',1024,0,True),('ram-headroom',20000,0,False),
                                      ('swap-headroom',20000,200000,False),('invalid',None,None,False)]:
         var=root/name;var.mkdir(mode=0o700)
         session='a'*32
@@ -94,7 +94,7 @@ extern "C" int __wrap_open(const char* path,int flags,...) {
                 assert (var/'holding').exists() and child.poll() is None
                 time.sleep(.7);assert child.poll() is None
                 child.terminate()
-            _,error=child.communicate(timeout=10)
+            _,error=child.communicate(timeout=22)
             expected=76 if name=='flush-failure' else 137 if trip else 143
             assert child.returncode==expected,(name,child.returncode,error)
             receipt=json.loads((var/'browser-exit.json').read_text())
@@ -102,7 +102,7 @@ extern "C" int __wrap_open(const char* path,int flags,...) {
             assert receipt['shutdown']==('exited_with_error' if name=='flush-failure' else 'orderly'),receipt
             assert (var/'drained').read_text()=='1'
             assert not list(root.glob('ipc-*'))
-            if name=='sustained':assert 2<=time.monotonic()-began<8
+            if name=='sustained':assert time.monotonic()-began>=10
             assert 'retrying CPU' not in error and 'retrying firmware' not in error
             assert 'AddressSanitizer' not in error and 'runtime error:' not in error
         finally:

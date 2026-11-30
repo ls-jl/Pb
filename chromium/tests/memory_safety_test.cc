@@ -27,14 +27,20 @@ int main() {
   assert(!guard.Observe(low, at(0)));
   assert(!guard.Observe(low, at(500)));
   assert(!guard.Observe(low, at(1500)));
-  assert(guard.Observe(low, at(2000)));
-  assert(guard.Observe(memory, at(3000)));  // Cannot restart/rearm this session.
+  assert(!guard.Observe(low, at(2000)));
+  low.available_kib = 3 * 1024;
+  low.swap_free_kib = 4;
+  for (int i = 0; i < 15; ++i) assert(!guard.Observe(low, at(2500+i*500)));
+  low.swap_free_kib = 0;
+  for (int i = 0; i < 20; ++i) assert(!guard.Observe(low, at(10000+i*500)));
+  assert(guard.Observe(low, at(20000)));
+  assert(guard.Observe(memory, at(20500)));  // Cannot restart/rearm this session.
   for (int reset : {0, 1, 2}) {
     pen::MemoryEmergency interrupted;
-    assert(!interrupted.Observe(low, at(0)));
-    if (reset == 0) assert(!interrupted.Observe(std::nullopt, at(500)));
-    if (reset == 1) assert(!interrupted.Observe(memory, at(500)));
-    assert(!interrupted.Observe(low, at(2000)));  // Missing/stale/recovered sample breaks continuity.
+    for (int i = 0; i <= 9; ++i) assert(!interrupted.Observe(low, at(i*1000)));
+    if (reset == 0) assert(!interrupted.Observe(std::nullopt, at(9500)));
+    if (reset == 1) assert(!interrupted.Observe(memory, at(9500)));
+    assert(!interrupted.Observe(low, at(11000)));
   }
   pen::MemoryEmergency clock_jump;
   assert(!clock_jump.Observe(low, at(1000)));
@@ -42,7 +48,7 @@ int main() {
   assert(!clock_jump.Observe(low, at(1000)));
   pen::MemoryEmergency immediate;
   low.available_kib = 23 * 1024;
-  assert(immediate.Observe(low, at(0)));
+  for (int i = 0; i < 16; ++i) assert(!immediate.Observe(low, at(i*1000)));
   pen::MemoryEmergency reclaimable;
   low.swap_free_kib = 128 * 1024;
   for (int i = 0; i < 10; ++i) assert(!reclaimable.Observe(low, at(i * 1000)));

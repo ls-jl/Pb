@@ -2,16 +2,23 @@
 
 ## Production Behavior
 
+Current source (2026-11-30): eight tasks per server and twelve tasks total.
+The diagnostic `--update-connections 8|12` is a TOTAL limit, default twelve;
+it cannot raise the eight-per-server cap. Counts are asynchronous HTTP tasks,
+including checkpoint-pending streams, not OS threads or TCP connections.
+The historical 2026-11-04 measurements below used the former twelve-per-server,
+twenty-four-total trial and do not describe the current dispatch limit.
+
 The updater retains its hostname/TLS/Host/SNI and independent network context.
 It still probes at most two DNS-provided nodes and normally uses the faster
 successful node first. Two low-bandwidth windows permit the second node only
 when both prove the same strong ETag, identity encoding and total size.
 
 `UpdateDownload` now uses 512 KiB chunks. Ranged concurrency ramps from one,
-with a default ceiling of 12 requests per eligible node, 24 total. A failed
+with a ceiling of 8 requests per eligible node, 12 total. A failed
 primary can fail over to the already validated secondary; secondary failure
 does not corrupt healthy primary transfers. Counts denote asynchronous HTTP
-requests, not 24 blocking threads or necessarily 24 TCP connections.
+requests, not twelve blocking threads or necessarily twelve TCP connections.
 
 429/503 honor bounded `Retry-After` and exponential delay before new requests.
 Per-chunk attempts remain bounded; a server asking for more than five minutes
@@ -52,7 +59,7 @@ work does not claim that download success implements or qualifies self-install.
 permits a same-origin real AMR transport/verification trial without changing the
 application version, fabricating a catalog or providing an installer callback.
 It forces already validated dual sources and immediate full concurrency solely
-to exercise the caps. `--update-connections 8|12` chooses the trial cap per node.
+to exercise the caps. `--update-connections 8|12` chooses the trial total cap.
 Ordinary packages retain latency/bandwidth selection and progressive ramp.
 
 Diagnostic metrics distinguish dispatched loaders from accepted, still-live
@@ -112,7 +119,8 @@ phases, not proved simultaneous. Owned IPv4 TLS socket peaks were1 toward
 31.57.172.10 and2 toward69.8.136.166; asynchronous requests are not independent
 TCP connections. PC curl's independent-TLS concurrency tests are not equivalent.
 
-Keep the12-per-node/24-task ceiling for this Y02 cohort. No predeclared memory,
+The historical run retained its12-per-node/24-task ceiling for this Y02 cohort;
+the current source uses the8-per-node/12-total limit documented above. No predeclared memory,
 repeated slow-click or RAF threshold fired, so8+8 was not hardware-tested or
 silently substituted. Final seven end-to-end touch observations ranged129.7 to
 418.7ms, including332.8/346.2ms; these fluctuations are not hidden. The one

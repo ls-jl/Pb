@@ -27,6 +27,15 @@ int main() {
   assert(V("1.10.0") > V("1.9.100"));
   const std::string root = "https://updates.example/chromium/";
   const std::string listing = root + "1.2.3/";
+  const std::string test = "https://updates.example/chromium-test/";
+  const auto test_release=test+"1.2.3/";
+  assert(ClassifyHref(test,test,"1.2.3/").url==test_release);
+  assert(ClassifyHref(test,test,"/chromium-test/1.2.3/").url==test_release);
+  assert(ClassifyHref(test,test_release,"/chromium-test/1.2.3/a.amr").url==test_release+"a.amr");
+  assert(ClassifyHref(test,test_release,"/chromium-test/1.2.3/release_note.md").kind==LinkKind::kReleaseNote);
+  assert(ClassifyHref(test,test_release,"a.amr").url==test_release+"a.amr");
+  assert(ClassifyHref(test,test_release,listing+"a.amr").kind==LinkKind::kRejected);
+  assert(ClassifyHref(root,listing,test_release+"a.amr").kind==LinkKind::kRejected);
   assert(ClassifyHref(root, root, "1.2.3/").kind == LinkKind::kVersionDirectory);
   assert(ClassifyHref(root, root, "/chromium/1.2.3/").url == listing);
   assert(ClassifyHref(root, listing, "a.amr").url == listing + "a.amr");

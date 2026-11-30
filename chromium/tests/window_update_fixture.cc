@@ -23,6 +23,13 @@
 #define PEN_UPDATE_TEST_FILE_PATH_H_
 struct GURL { explicit GURL(const std::string&) {} };
 namespace base {
+struct TimeTicks {
+  int64_t value=0;
+  inline static int64_t now=1;
+  static TimeTicks Now(){return {now};}
+};
+int64_t operator-(TimeTicks a,TimeTicks b){return a.value-b.value;}
+int64_t Seconds(int64_t n){return n;}
 using RepeatingClosure = std::function<void()>;
 struct CommandLine {
   static CommandLine* ForCurrentProcess() {static CommandLine value; return &value;}
@@ -145,6 +152,11 @@ struct ToolButton:views::View {
 };
 class UpdateController {
  public:
+  using Install=std::function<void(base::FilePath,update::ArchiveResult)>;
+  uint64_t revision=1;
+  uint64_t generation() const { return revision; }
+  const char* CatalogRoot() const { return state.test_channel ?
+      "https://cdn.ls-jl.cn/chromium-test/" : "https://cdn.ls-jl.cn/chromium/"; }
   UpdateSnapshot state;
   DiagnosticsStatus diagnostic;
   unsigned sends=0,retries=0,clears=0,refreshes=0;
@@ -155,10 +167,12 @@ class UpdateController {
   void SendDiagnostics(){++sends;}
   void ClearDiagnostics(){++clears;}
   unsigned checks=0,downloads=0,cancels=0,laters=0,shutdowns=0,ready=0;
+  void ToggleTestChannel(){state.test_channel=!state.test_channel;if(changed)changed();}
   std::function<void()> changed;
   std::function<void(base::FilePath,update::ArchiveResult)> install;
   const UpdateSnapshot& snapshot()const{return state;}
   bool PrepareTransportTrial(const GURL&) {return false;}
+  bool PrepareInstallTrial(std::string,Install) {return false;}
   void BrowserReady(){++ready;}
   void Check(){++checks;state.stage=UpdateStage::kChecking;if(changed)changed();}
   void Download(std::function<void(base::FilePath,update::ArchiveResult)> callback){++downloads;install=std::move(callback);state.stage=UpdateStage::kDownloading;if(changed)changed();}
@@ -176,6 +190,11 @@ struct BrowserContext {
   Permissions& capture_permissions(){return permissions;}
   Extensions* extensions(){return &extension;}
 };
+struct InternalPageRow {
+  std::u16string text;
+  base::RepeatingClosure action;
+  bool danger=false,enabled=true;
+};
 class Window {
  public:
   Window(){
@@ -187,11 +206,17 @@ class Window {
   bool closing_=false,exiting_=false,updates_stopped_=false,update_ready_notified_=false,update_notice_dismissed_=false,dark_=false;
   int pending_restart_=0;Panel panel_=Panel::kNone;
   std::optional<UpdateStage> update_panel_stage_;
+  base::TimeTicks update_panel_refresh_,capsule_scroll_begin_;
+  base::TimeTicks capsule_scroll_sent_,capsule_scroll_ack_,capsule_release_;
+  const void* capsule_scroll_widget_=nullptr;
+  bool capsule_controls_held_=false;
   std::string update_ui_geometry_;
   std::unique_ptr<UpdateController> update_controller_;
+  PRODUCTION_UPDATE_CONSENT
+  std::optional<UpdateConsent> update_consent_;
+  uint64_t update_consent_serial_=0,panel_epoch_=0;
   views::View root_storage;views::View* root_=&root_storage;
   ToolButton* more_=nullptr;views::View* update_notice_dot_=nullptr;
-  views::Label* update_progress_text_=nullptr;views::ProgressBar* update_progress_bar_=nullptr;
   views::View* panel_view=nullptr;
   unsigned rebuilds=0,shows=0;
   std::u16string status_;
@@ -210,9 +235,23 @@ class Window {
   bool english=true;
   base::WeakFactory<Window> weak_factory_{this};
   std::u16string Text(const char* id)const{return Localized(id,english);}
-  void ShowPanel(Panel panel){++shows;panel_=panel;RebuildPanel();}
-  void ClosePanel(){panel_=Panel::kNone;RefreshUpdateNotice();}
-  void RebuildPanel(){++rebuilds;ResetUpdatePanelViews();if(panel_!=Panel::kUpdate&&panel_!=Panel::kDiagnostics&&panel_!=Panel::kConfirm)return;if(root_->children.size()>1)root_->children.pop_back();panel_view=root_->AddChildView(panel_==Panel::kUpdate?BuildUpdatePanel():BuildDiagnosticsPanel(panel_==Panel::kConfirm));}
+  void ShowPanel(Panel panel){++shows;++panel_epoch_;panel_=panel;RebuildPanel();}
+  void ClosePanel(){++panel_epoch_;panel_=Panel::kNone;RefreshUpdateNotice();}
+  void RebuildPanel(int = -1){
+    ++rebuilds;
+    if(panel_!=Panel::kUpdate&&panel_!=Panel::kDiagnostics&&panel_!=Panel::kConfirm)return;
+    if(root_->children.size()>1)root_->children.pop_back();
+    if(panel_==Panel::kConfirm){panel_view=root_->AddChildView(BuildDiagnosticsPanel(true));return;}
+    panel_view=root_->AddChildView(std::make_unique<views::View>());
+    for(auto& row:panel_==Panel::kUpdate?BuildUpdateRows():BuildDiagnosticsRows()) {
+      if(row.action){
+        auto* item=panel_view->AddChildView(std::make_unique<views::MdTextButton>(std::move(row.action),row.text));
+        item->SetEnabled(row.enabled);
+      } else {
+        panel_view->AddChildView(std::make_unique<views::Label>(row.text));
+      }
+    }
+  }
   void ConfirmAction(std::string action,int64_t){confirmation_=std::move(action);ShowPanel(Panel::kConfirm);}
   void BackPanel(){ShowPanel(Panel::kDiagnostics);}
   void PerformConfirmedAction(){if(confirmation_=="diagnostics_send")update_controller_->SendDiagnostics();else update_controller_->ClearDiagnostics();BackPanel();}
@@ -221,11 +260,16 @@ class Window {
   bool BeginRestart(int);
   void CancelToolbarVisibility();
   void CancelRestart();
-  void OpenUpdatePanel();void CheckForUpdate();void DownloadUpdate();void CancelUpdate();void LaterUpdate();
+  void OpenUpdatePanel();void CheckForUpdate();void PromptUpdateDownload();void CancelUpdate();void LaterUpdate();
+  void ResolveUpdateConsent(uint64_t,bool);bool UpdateConsentMatches()const;
+  void ToggleUpdateTestChannel();
   void BeginUpdateInstall(base::FilePath,update::ArchiveResult);void StopUpdates();void NotifyUpdateBrowserReady();
-  void OnUpdateChanged();void RefreshUpdateNotice();void LogUpdateUi();void RefreshUpdateProgress();void ResetUpdatePanelViews();
+  // Native journal/IO preparation is exercised by the bridge tests.
+  void PrepareUpdateInstall(base::FilePath,update::ArchiveResult) { update_controller_->InstallFailed("update_install_unavailable"); }
+  void OnUpdateChanged();void RefreshUpdateNotice();void LogUpdateUi();
   std::u16string CurrentApplicationVersion()const;
-  std::unique_ptr<views::View> BuildUpdatePanel();
+  std::vector<InternalPageRow> BuildUpdateRows();
+  std::vector<InternalPageRow> BuildDiagnosticsRows();
   void OpenDiagnosticsPanel();void ToggleDiagnosticsConsent();void RetryDiagnostics();
   std::unique_ptr<views::View> BuildDiagnosticsPanel(bool);
 };
@@ -265,7 +309,6 @@ int main() {
       assert(contains(window.panel_view,u"2.0.1") && contains(window.panel_view,u"2.0.3"));
       assert(contains(window.panel_view,u"<script>PRIVATE_NOTE</script>") && contains(window.panel_view,u"END_NOTE"));
       assert(contains(window.panel_view,u"earlier cumulative note"));
-      for(auto* row:labels(window.panel_view))assert(row->multiline && row->max_lines==0 && row->character_break && row->elide==gfx::NO_ELIDE);
       if(stage==UpdateStage::kAvailable){
         assert(!state.install_available);
         assert(button(window.panel_view,window.Text("update_download_verify")));
@@ -285,10 +328,11 @@ int main() {
     auto* cancel=button(window.panel_view,window.Text("cancel"));const auto rebuilds=window.rebuilds;
     state.progress={4096,8192,4,false,2048,2,true};window.OnUpdateChanged();
     assert(window.rebuilds==rebuilds && cancel==button(window.panel_view,window.Text("cancel")));
-    assert(window.update_progress_bar_->value==.5 && window.update_progress_text_->text.find(u"4.0 KiB")!=std::u16string::npos);
-    state.progress.total=0;state.progress.bytes_per_second=std::nan("");window.OnUpdateChanged();
-    assert(window.update_progress_bar_->value==-1 && window.update_progress_text_->text.find(u"--/s")!=std::u16string::npos);
-    state.progress.total=1;window.OnUpdateChanged();assert(window.update_progress_bar_->value==1);
+    ++base::TimeTicks::now;window.OnUpdateChanged();
+    assert(window.rebuilds==rebuilds+1 && contains(window.panel_view,u"4.0 KiB"));
+    state.progress.total=0;state.progress.bytes_per_second=std::nan("");
+    ++base::TimeTicks::now;window.OnUpdateChanged();
+    assert(contains(window.panel_view,u"--/s"));
   }
   Window window;auto* controller=window.update_controller_.get();
   for(int width:{280,936})for(bool english:{false,true}) {
@@ -316,7 +360,52 @@ int main() {
   controller->state.notice=true;window.OnUpdateChanged();assert(!window.update_notice_dot_->visible && window.shows==0);
   window.NotifyUpdateBrowserReady();window.NotifyUpdateBrowserReady();assert(controller->ready==1);
   window.OpenUpdatePanel();assert(window.shows==1 && controller->checks==0);
-  window.DownloadUpdate();assert(controller->downloads==1 && controller->install);
+  assert(contains(window.panel_view,window.Text("update_channel_stable")));
+  assert(button(window.panel_view,window.Text("update_channel_enable")));
+  window.ToggleUpdateTestChannel();
+  assert(controller->state.test_channel);
+  const auto channel_rows=window.BuildUpdateRows();
+  assert(std::ranges::any_of(channel_rows,[&](const auto& row) {
+    return row.text==window.Text("update_channel_disable") && row.enabled;
+  }));
+  auto click=[&](const char* id) {
+    auto* control=button(window.panel_view,window.Text(id));assert(control && control->enabled);
+    return control->callback;
+  };
+  click("update_download_verify")();
+  assert(controller->downloads==0 && contains(window.panel_view,window.Text("update_consent_download_only")));
+  assert(contains(window.panel_view,u"https://cdn.ls-jl.cn/chromium-test/") && contains(window.panel_view,u"2.0.3"));
+  auto stale=click("update_confirm_download");
+  click("cancel")();stale();assert(controller->downloads==0);
+  click("update_download_verify")();stale();assert(controller->downloads==0);
+  auto old_channel=click("update_confirm_download");
+  window.ToggleUpdateTestChannel();old_channel();assert(controller->downloads==0);
+  for(int cause=0;cause<5;++cause) {
+    click("update_download_verify")();
+    auto late=click("update_confirm_download");
+    switch(cause) {
+      case 0:controller->state.target="2.0.4";break;
+      case 1:++controller->revision;break;
+      case 2:controller->state.channel_pending=true;break;
+      case 3:window.ClosePanel();window.OpenUpdatePanel();break;
+      case 4:controller->state.install_available=true;break;
+    }
+    late();assert(controller->downloads==0);
+    window.OnUpdateChanged();
+    controller->state.channel_pending=false;controller->state.install_available=false;
+    window.RebuildPanel();
+  }
+  click("update_download_verify")();
+  auto verified_only=click("update_confirm_download");verified_only();verified_only();
+  assert(controller->downloads==1 && !controller->install);
+  controller->state.stage=UpdateStage::kAvailable;controller->state.install_available=true;
+  window.RebuildPanel();click("update_download_install")();
+  assert(contains(window.panel_view,window.Text("update_consent_falcon")) &&
+         contains(window.panel_view,u"https://cdn.ls-jl.cn/chromium/"));
+  assert(!button(window.panel_view,window.Text("update_confirm_download")));
+  assert(controller->downloads==1);
+  auto install=click("update_confirm_install");install();install();
+  assert(controller->downloads==2 && controller->install);
   update::ArchiveResult archive;archive.error=update::ArchiveError::kNone;
   auto completed=std::move(controller->install);completed(base::FilePath("/PRIVATE_PATH/package.amr"),archive);
   assert(controller->state.stage==UpdateStage::kVerified && controller->state.message=="update_install_unavailable");
@@ -324,16 +413,24 @@ int main() {
   window.CheckForUpdate();assert(controller->checks==1);
   window.CancelUpdate();assert(controller->cancels==1);
   window.StopUpdates();window.StopUpdates();assert(controller->shutdowns==1);
-  window.CheckForUpdate();window.DownloadUpdate();window.CancelUpdate();window.NotifyUpdateBrowserReady();
-  assert(controller->checks==1 && controller->downloads==1 && controller->cancels==1 && controller->ready==1);
+  window.CheckForUpdate();window.PromptUpdateDownload();window.CancelUpdate();window.NotifyUpdateBrowserReady();
+  assert(controller->checks==1 && controller->downloads==2 && controller->cancels==1 && controller->ready==1);
   Window restarting;
   auto* resumed=restarting.update_controller_.get();resumed->state.stage=UpdateStage::kAvailable;
-  restarting.DownloadUpdate();assert(resumed->downloads==1);
+  resumed->state.target="2.0.4";restarting.OpenUpdatePanel();restarting.PromptUpdateDownload();
+  auto begin=button(restarting.panel_view,restarting.Text("update_confirm_download"))->callback;
+  begin();assert(resumed->downloads==1);
   restarting.capsule_web_gesture_=true;
+  restarting.capsule_scroll_widget_=&restarting;
+  restarting.capsule_scroll_begin_=restarting.capsule_scroll_sent_=
+      restarting.capsule_scroll_ack_=restarting.capsule_release_=base::TimeTicks::Now();
   restarting.toolbar_visibility_epoch_=4;
   assert(restarting.BeginRestart(72) && restarting.pending_restart_==72);
   assert(!restarting.capsule_web_gesture_ && restarting.capsule_animation_.stops==1 && restarting.toolbar_visibility_epoch_==5);
   assert(restarting.toolbar_timer_.stops==1);
+  assert(!restarting.capsule_scroll_widget_ && !restarting.capsule_scroll_begin_.value &&
+         !restarting.capsule_scroll_sent_.value && !restarting.capsule_scroll_ack_.value &&
+         !restarting.capsule_release_.value);
   assert(resumed->cancels==1 && resumed->shutdowns==0 && !restarting.updates_stopped_);
   assert(restarting.context_->extension.suspended);
   restarting.CancelRestart();

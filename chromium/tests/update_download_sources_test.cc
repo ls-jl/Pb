@@ -400,6 +400,32 @@ void ThrottleBackoff() {
   owner.streams_.begin()->second->Response(GURL(),response);
   assert(owner.finishing_ && owner.reason_=="download_server_busy");
 }
+void DualCapsAndRefill(bool trial,size_t limit) {
+  pen::ServiceNetwork network;pen::UpdateDownload owner(&network);
+  owner.sources_=std::make_unique<pen::update::SourcePolicy>(kUrl,std::vector<std::string>{kPrimary,kSecondary});
+  for(auto e:{Probe(kPrimary,100),Probe(kSecondary,200)}) {
+    e.total_bytes=100;owner.probe_evidence_[e.ip]=e;assert(owner.sources_->ObserveProbe(e));
+  }
+  assert(owner.sources_->FinishProbe());owner.sources_->BeginPrimary(0);
+  owner.sources_->SetTotalLimit(limit);owner.trial_full_concurrency_=trial;
+  if(trial)assert(owner.sources_->EnableSecondaryForTrial());
+  owner.Poll();const auto first=owner.streams_.begin()->first;
+  auto response=Headers(owner.streams_.begin()->second->request_);
+  response.headers->fields["content-range"]="bytes 0-3/100";
+  owner.streams_.begin()->second->Response(GURL(),response);
+  for(int second=0;second<=12;++second) {
+    owner.now_ms_=second*1000;
+    if(second==3||second==6)owner.sources_->ObservePrimaryBytes(second*1000000,1);
+    owner.Poll();size_t primary=0,secondary=0;
+    for(const auto& [id,stream]:owner.streams_)if(stream->secondary())++secondary;else++primary;
+    assert(primary<=8 && secondary<=8 && primary+secondary<=limit);
+  }
+  assert(owner.streams_.size()==limit);
+  const auto sequence=network.factories.size();owner.Poll();
+  assert(network.factories.size()==sequence); // A full pool cannot dispatch more.
+  owner.Complete(first,true,4);
+  assert(!owner.streams_.contains(first)&&owner.streams_.size()==limit);
+}
 void ForcedDualInitialEntity() {
   pen::ServiceNetwork network; pen::UpdateDownload owner(&network);
   EnableSources(owner);owner.trial_full_concurrency_=true;
@@ -439,6 +465,7 @@ int main() {
   DelayedWriter(false,false);
   TerminalBatchCannotStartMoreRequests();
   ActualRamp();
+  DualCapsAndRefill(false,12);DualCapsAndRefill(true,12);DualCapsAndRefill(true,8);
   ThrottleBackoff();
   ForcedDualInitialEntity();
   InitialNetworkFailureUsesValidatedBackup();

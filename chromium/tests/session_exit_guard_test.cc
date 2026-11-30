@@ -69,6 +69,7 @@ struct BrowserContext {
 struct Surface { void Cancel() {} void ClearEditor() {} void Close() {} template<class T> void CancelDialogs(T*, bool) {} };
 struct Contents { void Stop() {} void SetPageFrozen(bool frozen) { assert(frozen); } };
 struct Timer { unsigned stops=0;void Stop() {++stops;} template<class F> void Start(int, int, F) {} };
+struct Layout { void InvalidateLayout() {} };
 struct Runner {
   template<class F, class R> void PostTaskAndReplyWithResult(int, F task, R reply) { reply(task()); }
 };
@@ -84,8 +85,12 @@ struct Window {
   Surface* extension_permission_prompt_ = nullptr;
   Surface* dialogs_ = &surface;
   Surface* keyboard_ = &surface;
-  Timer save_timer_, shutdown_timer_, toolbar_timer_;
+  Timer save_timer_, shutdown_timer_, toolbar_timer_, page_zoom_timer_;
   CapsuleState capsule_;bool capsule_web_gesture_=true;Timer capsule_animation_;
+  bool capsule_controls_held_=true;
+  const void* capsule_scroll_widget_=this;
+  int capsule_scroll_begin_=1,capsule_scroll_sent_=2,capsule_scroll_ack_=2,capsule_release_=3;
+  Layout layout;Layout* root_=&layout;
   uint64_t toolbar_visibility_epoch_=0;
   std::unique_ptr<Contents> contents_ = std::make_unique<Contents>();
   Runner runner;
@@ -134,6 +139,9 @@ int main(int argc, char** argv) {
     window.Exit(code);
     assert(window.context_->extension_boundary.shutdowns == 1);
     assert(window.toolbar_timer_.stops==1);
+    assert(window.page_zoom_timer_.stops==1 && !window.capsule_controls_held_ &&
+           !window.capsule_scroll_widget_ && !window.capsule_scroll_begin_ &&
+           !window.capsule_scroll_sent_ && !window.capsule_scroll_ack_ && !window.capsule_release_);
     assert(!window.capsule_web_gesture_ && window.capsule_animation_.stops==1 && window.toolbar_visibility_epoch_==1);
     pen::BrowserSnapshot saved;
     assert(window.store_->Load(false, &saved));

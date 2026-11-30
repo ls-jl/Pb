@@ -31,6 +31,6 @@ with tempfile.TemporaryDirectory(prefix='pen-download-io-test-') as temporary:
         '-I' + str(ROOT / 'chromium/embedder'), str(source),
         str(ROOT / 'chromium/embedder/pen_update_model.cc'),
         str(ROOT / 'chromium/embedder/pen_update_sources.cc'),
-        str(ROOT / 'chromium/embedder/pen_update_resume.cc'), '-o', str(binary)], check=True, timeout=90)
+        str(ROOT / 'chromium/embedder/pen_update_resume.cc'), '-lcrypto', '-o', str(binary)], check=True, timeout=90)
     subprocess.run([str(binary)], check=True, timeout=20, env=dict(os.environ,
         ASAN_OPTIONS='halt_on_error=1:detect_leaks=1', UBSAN_OPTIONS='halt_on_error=1'))

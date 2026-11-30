@@ -14,24 +14,28 @@ void StyleAddressCapsule(views::View* surface, bool dark);
 void StyleChromeAction(views::MdTextButton* button);
 void StylePageProgress(views::ProgressBar* progress);
 void StyleCapsuleSurface(views::View* view, bool dark, bool glass = true);
-struct CapsuleAddressMetrics { int domain, body, scheme; };
+struct CapsuleAddressMetrics { int domain, body, scheme, compact_domain; };
 class CapsuleAddressField final : public views::Textfield {
   METADATA_HEADER(CapsuleAddressField, views::Textfield)
  public:
-  explicit CapsuleAddressField(base::RepeatingClosure expand);
+  explicit CapsuleAddressField(base::RepeatingClosure expand,int navigation_height=40);
   ~CapsuleAddressField() override;
   CapsuleAddressMetrics MeasureAddress();
-  void SetPresentation(bool dark, double progress, double optional, bool scheme);
+  void SetPresentation(bool dark, double progress, double optional, bool scheme, bool editable);
   void SetSecurityWarning(bool value) { warning_=value;SchedulePaint(); }
   bool OnMousePressed(const ui::MouseEvent&) override;
+  bool OnMouseDragged(const ui::MouseEvent&) override;
   void OnMouseReleased(const ui::MouseEvent&) override;
+  void OnMouseCaptureLost() override;
   void OnGestureEvent(ui::GestureEvent*) override;
   void OnFocus() override;
   void OnPaint(gfx::Canvas*) override;
  private:
   base::RepeatingClosure expand_;
+  const int navigation_height_;
   std::u16string measured_, domain_, scheme_, path_;
-  bool dark_ = false, scheme_allowed_ = true, compact_press_ = false, warning_ = false;
+  bool dark_ = false, scheme_allowed_ = true, warning_ = false;
+  bool editable_ = false, mouse_expand_only_ = false, gesture_expand_only_ = false;
   double progress_ = 1, optional_ = 0;
 };
 class PermissionStatusButton final : public views::Button {
@@ -52,7 +56,7 @@ class ToolButton final : public views::ImageButton {
   METADATA_HEADER(ToolButton, views::ImageButton)
  public:
   enum Shape { kImage, kMore, kPower, kCount };
-  explicit ToolButton(PressedCallback);
+  ToolButton(PressedCallback, int navigation_height);
   ~ToolButton() override;
   void SetShape(Shape shape, SkColor color, int count = 0);
   void SetPermissionStatus(bool visible, bool active, bool alert);
@@ -64,6 +68,7 @@ class ToolButton final : public views::ImageButton {
   SkColor color_ = SK_ColorBLACK;
   int count_ = 0;
   SkColor permission_color_ = SK_ColorTRANSPARENT;
+  const float chrome_scale_;
 };
 class RecoveryView final : public views::View {
   METADATA_HEADER(RecoveryView, views::View)

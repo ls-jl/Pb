@@ -65,9 +65,12 @@ int main() {
 
     def test_actual_menu_preferred_size_fits_visible_panel_under_sanitizers(self):
         source = (ROOT/'embedder/pen_window_menus.cc').read_text()
-        start = source.index('    auto geometry = Geometry(root_->width()')
-        end = source.index('\n    tabs_scroll_->SetContents', start)
-        preferred = source[start:end]
+        branch = source.index('  if(panel_==Panel::kMenu) {',
+                              source.index('void Window::RebuildPanel('))
+        start = source.index('    auto geometry=Geometry(root_->width()', branch)
+        end = source.index('\n    auto features=', start)
+        size = source.index('    grid->SetPreferredSize(', end)
+        preferred = source[start:end] + '\n' + source[size:source.index('\n', size)]
         program = r'''
 #include "pen_capsule.h"
 #include <cassert>
@@ -77,16 +80,19 @@ struct Grid { gfx::Size size{0,0}; void SetPreferredSize(gfx::Size s){size=s;} }
 using pen::Geometry;
 namespace base { struct CommandLine {
   static CommandLine* ForCurrentProcess(){static CommandLine command;return &command;}
-  bool HasSwitch(const char*) const {return false;}
+  bool rounded = false;
+  bool HasSwitch(const char*) const {return rounded;}
 }; }
-void check(int width,int height,bool visible) {
+void check(int width,int height,bool visible,bool rounded=false) {
+  base::CommandLine::ForCurrentProcess()->rounded=rounded;
   Root root{width,height}; Root* root_=&root;
   struct Toolbar {bool visible;bool GetVisible()const{return visible;}} toolbar{visible};
   auto* toolbar_=&toolbar;
   Grid contents; Grid* grid=&contents;
-  auto CurrentCapsuleGeometry = [&] {return pen::CapsuleBounds(width,height,0,90,140,45,false,visible);};
+  auto CurrentCapsuleGeometry = [&] {return pen::CapsuleBounds(width,height,0,90,140,45,false,visible,rounded);};
 ''' + preferred + r'''
   auto expected=Geometry(width,height,visible);expected.toolbar_height=CurrentCapsuleGeometry().panel_top;
+  expected.rounded=rounded;
   const auto panel=expected.Panel(false);
   assert(contents.size.width==panel.width-2 && contents.size.height==panel.height-2);
 }
@@ -94,6 +100,7 @@ int main() {
   for(bool visible:{false,true}) {
     check(280,936,visible);check(568,1210,visible);check(266,960,visible);
     check(936,280,visible);check(960,266,visible);
+    check(568,1210,visible,true);check(1210,568,visible,true);
   }
 }
 '''

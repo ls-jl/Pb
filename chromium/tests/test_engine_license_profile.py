@@ -130,6 +130,19 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual([key for key in old['source_files'] if old['source_files'][key]!=new['source_files'][key]],
                          ['pen_browser/BUILD.gn'])
         self.assertEqual(new['source_files']['pen_browser/BUILD.gn'],
+                         '77462e1f2ea776f74fd95372c34565ec6164539d333baadbf2c96b5c666bc71b')
+
+    def test_current_keyboard_profile_binds_build_without_notice_exemptions(self):
+        root=Path(__file__).resolve().parents[1]
+        old=json.loads((root/'licenses/engine-metadata-d309-gpu-upload-reclaim.json').read_text())
+        new=json.loads((root/'licenses/engine-metadata-d309-penchat-keyboard.json').read_text())
+        self.assertEqual(set(old),set(new))
+        for key in old.keys()-{'source_files'}:
+            self.assertEqual(old[key],new[key],key)
+        a,b=old['source_files'],new['source_files']
+        self.assertEqual(set(a),set(b))
+        self.assertEqual([key for key in a if a[key]!=b[key]],['pen_browser/BUILD.gn'])
+        self.assertEqual(b['pen_browser/BUILD.gn'],
                          hashlib.sha256((root/'embedder/BUILD.gn').read_bytes()).hexdigest())
 
     def setUp(self):

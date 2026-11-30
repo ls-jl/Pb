@@ -117,15 +117,33 @@ static void shifted_edge_scroll_timing(void)
     assert(sampled && !backs && !toggles);pen_gesture_destroy(g);
 }
 static void right_edge_cases(void) {
+    assert(pen_tools_host_right_inset(270,270,280,20)==0);
+    assert(pen_tools_host_right_inset(270,180,280,20)==21);
+    assert(pen_tools_host_right_inset(270,0,280,32)==33);
+    assert(pen_tools_host_right_inset(270,0,280,0)==65);
+    assert(pen_tools_host_right_inset(-1,180,280,20)<0);
+    assert(pen_tools_parse_right_inset(NULL)<0 && pen_tools_parse_right_inset("21x")<0);
+    assert(pen_tools_parse_right_inset("65")==65 && pen_tools_parse_right_inset("66")<0);
     for (int rotation=0;rotation<4;++rotation) {
         int w=rotation%2?280:936,h=rotation%2?936:280;
-        for (int scenario=0;scenario<8;++scenario) {
+        int inset=pen_tools_host_right_inset(270,(270+90*rotation)%360,280,20);
+        if (rotation%2) {
+            const int marker=pen_tools_edge_marker(w,h,inset);
+            assert(marker+5==w-inset);
+            for (int dx=0;dx<3;++dx)
+                assert(pen_tools_edge_contains(w,h,inset,marker+dx,pen_tools_edge_top(w,h)));
+        }
+        for (int scenario=0;scenario<10;++scenario) {
+            if(scenario==8 && !inset)continue;
             count=tools_opened=0;
             struct pen_gesture *g=pen_gesture_create(receive,toggle,NULL);assert(g);
             pen_gesture_set_tools_handler(g,tools);
             pen_gesture_back_policy(g,280,true);
-            pen_gesture_tools_policy(g,w,h,scenario!=5);
-            const int x=w-4,y=scenario==6?h-10:pen_tools_edge_top(w,h)+16;
+            pen_gesture_tools_policy(g,w,h,scenario==9?-1:inset,scenario!=5);
+            const int x=scenario==8?w-4:pen_tools_edge_marker(w,h,inset)+1;
+            const int y=scenario==6?h-10:pen_tools_edge_top(w,h)+16;
+            if(scenario==8)assert(pen_tools_system_owns_right(w,inset,x));
+            else assert(!pen_tools_system_owns_right(w,inset,x));
             feed(g,PEN_TOUCH_DOWN,1,x,y,1000000,false);frame(g,1000000,false);
             if(scenario==7) {
                 feed(g,PEN_TOUCH_DOWN,2,x-20,y,1020000,false);frame(g,1020000,false);

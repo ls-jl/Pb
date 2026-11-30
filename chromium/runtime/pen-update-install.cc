@@ -866,7 +866,8 @@ bool ExecuteCliFd(int executable_fd, const std::vector<std::string>& args,
   // Keep the child unreaped until after signalling, pinning its group identity
   // against PID reuse. Cleanup descendants even on successful CLI exit.
   kill(-child, SIGKILL);
-  while (waitpid(child, &status, 0) < 0 && errno == EINTR) {}
+  pid_t reaped;
+  do { reaped = waitpid(child, &status, 0); } while (reaped < 0 && errno == EINTR);
   int descendant;
   while (waitpid(-child, &descendant, 0) > 0 || errno == EINTR) { errno = 0; }
   // Drain bytes written immediately before exit.
@@ -874,8 +875,17 @@ bool ExecuteCliFd(int executable_fd, const std::vector<std::string>& args,
   while ((n = read(read_end.n, data, sizeof(data))) > 0) {
     if (output.size() + n <= 65536) output.append(data, n); else overflow = true;
   }
-  if (timed_out || overflow || !WIFEXITED(status) || WEXITSTATUS(status) != 0) return false;
+  if (!done || reaped != child || timed_out || overflow ||
+      !WIFEXITED(status) || WEXITSTATUS(status) != 0) return false;
   try {
+    // Falcon CLI can prepend one command label. Do not scan arbitrary output
+    // for JSON or accept a label belonging to another command.
+    if (args[0] == "install" || args[0] == "start") {
+      const auto lf = args[0] + ":\n";
+      const auto crlf = args[0] + ":\r\n";
+      if (output.compare(0, lf.size(), lf) == 0) output.erase(0, lf.size());
+      else if (output.compare(0, crlf.size(), crlf) == 0) output.erase(0, crlf.size());
+    }
     Json::Value reply = Parse(output);
     return reply["ret"].isInt() && reply["ret"].asInt() == 0;
   } catch (...) { return false; }

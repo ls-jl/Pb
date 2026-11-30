@@ -4,6 +4,11 @@
 import("//tools/grit/repack.gni")
 import("//build/config/clang/clang.gni")
 import("//build/config/linux/pkg_config.gni")
+import("//mojo/public/tools/bindings/mojom.gni")
+
+mojom("centered_ime") {
+  sources = [ "pen_centered_ime.mojom" ]
+}
 
 pkg_config("pen_gio") {
   packages = [ "gio-2.0" ]
@@ -131,6 +136,8 @@ executable("pen_browser") {
     "pen_chrome_controls.h",
     "pen_ui_model.h",
     "pen_window_menus.cc",
+    "pen_internal_page.cc",
+    "pen_internal_page.h",
     "pen_window_extensions.cc",
     "pen_service_network.cc",
     "pen_service_network.h",
@@ -149,6 +156,7 @@ executable("pen_browser") {
     "pen_update_catalog_parser.cc",
     "pen_update_catalog_parser.h",
     "pen_window_update.cc",
+    "pen_window_update_install.cc",
     "pen_diagnostics.cc",
     "pen_diagnostics.h",
   ]
@@ -192,6 +200,7 @@ executable("pen_browser") {
     "//content/public/renderer",
     "//content/public/utility",
     "//net",
+    ":centered_ime",
     "//services/network/public/cpp",
     "//services/audio/public/mojom",
     "//services/data_decoder/public/cpp",
@@ -262,6 +271,13 @@ repack("pak") {
 
 executable("pen_state") {
   sources = [ "pen_state_main.cc", "pen_exit.cc", "pen_exit.h" ]
+}
+
+executable("pen-update-verify") {
+  sources = [ "pen_update_verify_main.cc", "pen_update_archive.cc", "pen_update_model.cc" ]
+  deps = [ "//base", "//crypto", "//third_party/zlib", "//third_party/zlib/google:zip" ]
+  configs -= [ "//build/config/compiler:no_exceptions" ]
+  configs += [ "//build/config/compiler:exceptions" ]
 }
 
 executable("pen_session_restore_test") {

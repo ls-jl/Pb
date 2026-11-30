@@ -273,9 +273,20 @@ static void foreground_lease(void)
         i->decoder.config.rotation=90*turn;
         raw(&f,EV_ABS,ABS_MT_TRACKING_ID,6+turn);
         raw(&f,EV_ABS,ABS_MT_POSITION_X,xy[turn][0]);raw(&f,EV_ABS,ABS_MT_POSITION_Y,xy[turn][1]);
-        raw(&f,EV_SYN,SYN_REPORT,0);assert(i->top_owned && !f.state.num_tp);
+        raw(&f,EV_SYN,SYN_REPORT,0);assert(i->system_owned && !f.state.num_tp);
         contact(&f,-1);contact(&f,16+turn);assert(f.state.num_tp==1);contact(&f,-1);
     }
+    // A host-edge group stays outside Weston even when it moves into the
+    // browser's inner tool strip. It cannot generate a late browser DOWN.
+    i->decoder.config.rotation=180;
+    i->tools_right_inset=pen_tools_host_right_inset(270,180,266,20);
+    raw(&f,EV_ABS,ABS_MT_TRACKING_ID,24);
+    raw(&f,EV_ABS,ABS_MT_POSITION_X,113);raw(&f,EV_ABS,ABS_MT_POSITION_Y,400);
+    raw(&f,EV_SYN,SYN_REPORT,0);assert(i->system_owned && !f.state.num_tp);
+    raw(&f,EV_ABS,ABS_MT_POSITION_X,145);raw(&f,EV_SYN,SYN_REPORT,0);
+    assert(i->system_owned && !f.state.num_tp);
+    contact(&f,-1);assert(!i->system_owned);
+    contact(&f,25);assert(f.state.num_tp==1);contact(&f,-1);
     fixture_now_us+=300000;assert(!read_gate(i,PEN_GATE_EVDEV) && i->gate_reason==PEN_LEASE_EXPIRED);
     finish(&f);
 }

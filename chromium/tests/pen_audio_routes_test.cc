@@ -2,107 +2,77 @@
 #include "pen_audio_route_state.h"
 
 #include <cassert>
-
-constexpr const char* kHeadset = "AA:00:11:22:33:44";
-constexpr const char* kOther = "BB:00:11:22:33:44";
+#include <iostream>
 
 int main() {
   pen::AudioRouteState state;
-  state.Result(state.generation(), true);
-  assert(state.target().empty() && !state.muted() && !state.notice());
-  state.SetEndpoints({kHeadset, kOther});
-  assert(state.target().empty());
-  state.SetEndpoints({kHeadset});
-  assert(state.target() == kHeadset && !state.ready());
-  state.Result(state.generation(), true);
-  state.SetEndpoints({kHeadset, kOther});
-  assert(state.target() == kHeadset && state.ready());
-
-  // Physical write failure must not authorize fallback audio.
-  const auto headset_generation = state.generation();
-  state.PlaybackFailed(headset_generation);
-  assert(state.target().empty() && state.notice() && state.muted());
-  state.Result(headset_generation, true);
+  state.Result(state.generation(),true);
+  assert(state.target().empty() && state.ready() && !state.muted());
+  state.SetEndpoints({"earlier","newer","last"});
+  state.Select("newer");
+  const auto old=state.generation();
+  state.Result(old,true);
+  state.SetEndpoints({"earlier","last"});
+  const auto fallback=state.generation();
+  assert(state.target()=="last" && state.protected_mute() && !state.ready());
+  state.Result(old,true);
   assert(!state.ready());
-  state.Result(state.generation(), true);
-  state.DismissNotice();
-  assert(!state.notice() && state.muted());
-
-  state.SetEndpoints({kOther});
-  assert(state.target() == kOther && state.muted());
-  state.Result(state.generation(), true);
-  assert(state.ready() && state.muted());
-  state.SetEndpoints({kHeadset});
-  assert(state.target() == kHeadset && state.muted());
-  state.Result(state.generation(), true);
-  assert(!state.muted() && !state.ready());
-  state.Result(state.generation(), true);
-  assert(state.ready());
-
-  // An explicit mute is independent of the temporary guard.
-  state.SetEndpoints({});
-  assert(state.notice() && state.muted());
-  state.KeepMuted();
-  state.SetEndpoints({kHeadset});
-  state.Result(state.generation(), true);
-  state.Result(state.generation(), true);
-  assert(state.muted() && !state.notice());
-  state.ReconnectService();
-  assert(!state.ready() && state.muted());
-  state.Result(state.generation(), true);
-  state.Restore();
+  state.ToggleMute();
+  assert(state.generation()==fallback && state.muted());
+  state.Result(fallback,true);
+  state.SetEndpoints({"earlier","last","newer"});
+  assert(state.target()=="last" && state.protected_mute());
+  state.ToggleMute();
   assert(!state.muted());
-  state.Result(state.generation(), true);
+  state.Result(state.generation(),true);
 
-  state.SetEndpoints({});
-  state.Result(state.generation(), false);
-  state.Restore();
-  assert(state.muted() && state.notice());
-  state.ReconnectService();
-  state.Result(state.generation(), true);
-  state.Restore();
-  assert(state.target().empty() && !state.muted() && !state.notice());
-  state.SetEndpoints({kOther});
-  assert(state.target() == kOther);  // Restoring speaker did not pin it.
+  // A remove/re-add which reached the same snapshot still counts as a loss.
+  state.SetEndpoints({"earlier","newer","last"},{"last"});
+  assert(state.target()=="newer" && state.protected_mute());
+  const auto failed=state.generation();
+  state.Result(failed,false);
+  assert(state.target()=="last" && state.muted());
+  state.PlaybackFailed(state.generation());
+  assert(state.target()=="earlier");
+  state.Result(state.generation(),false);
+  assert(state.target().empty() && state.muted());
+  const auto speaker=state.generation();
+  state.Result(speaker,false);
+  assert(state.generation()==speaker && state.unavailable() && state.muted());
 
-  pen::AudioRouteState failed_first_open;
-  failed_first_open.SetEndpoints({kHeadset});
-  failed_first_open.Result(failed_first_open.generation(), false);
-  assert(failed_first_open.target().empty() && !failed_first_open.notice());
-  failed_first_open.SetEndpoints({kHeadset});
-  assert(failed_first_open.target().empty());  // Don't retry a failing PCM in a loop.
+  state.SetEndpoints({"earlier","last","newer"});
+  state.Select("missing");
+  assert(state.generation()==speaker);
+  state.Select("earlier");
+  state.Result(state.generation(),true);
+  assert(state.muted());
+  state.ServiceLost();
+  const auto restarted=state.generation();
+  state.Result(restarted,true);
+  assert(state.target()=="earlier" && state.muted());
+  state.ToggleMute();assert(!state.muted());
 
-  pen::AudioRouteState lost_before_reply;
-  lost_before_reply.SetEndpoints({kHeadset});
-  const auto pending = lost_before_reply.generation();
-  lost_before_reply.SetEndpoints({});
-  lost_before_reply.Result(pending, true);
-  assert(lost_before_reply.target().empty() && lost_before_reply.muted());
+  pen::AudioRouteState manual;
+  manual.Result(manual.generation(),true);
+  manual.ToggleMute();
+  manual.Result(manual.generation(),true);
+  manual.SetEndpoints({"bluetooth"});
+  assert(manual.target()=="bluetooth" && manual.muted());
+  manual.Result(manual.generation(),true);
+  manual.Select({});
+  manual.Result(manual.generation(),true);
+  assert(manual.target().empty() && manual.muted());
 
-  pen::AudioRouteState crashed_before_reply;
-  crashed_before_reply.SetEndpoints({kHeadset});
-  crashed_before_reply.ServiceLost();
-  crashed_before_reply.Result(crashed_before_reply.generation(), false);
-  assert(crashed_before_reply.target().empty() && crashed_before_reply.muted());
-
-  pen::AudioRouteState restarted_muted;
-  restarted_muted.SetEndpoints({kHeadset});
-  restarted_muted.Result(restarted_muted.generation(), true);
-  restarted_muted.ToggleMute();
-  const auto obsolete = restarted_muted.generation();
-  restarted_muted.ServiceLost();
-  restarted_muted.Result(obsolete, true);
-  restarted_muted.PlaybackFailed(obsolete);
-  assert(restarted_muted.target() == kHeadset && restarted_muted.muted() &&
-         !restarted_muted.ready());
-  restarted_muted.Result(restarted_muted.generation(), true);
-  restarted_muted.Result(restarted_muted.generation(), true);
-  assert(restarted_muted.muted() && restarted_muted.ready() && !restarted_muted.notice());
-
-  pen::AudioRouteState drained_before_reply;
-  drained_before_reply.SetEndpoints({kHeadset});
-  const auto early = drained_before_reply.generation();
-  drained_before_reply.PlaybackFailed(early);
-  drained_before_reply.Result(early, true);
-  assert(drained_before_reply.target().empty() && drained_before_reply.muted());
+  pen::AudioRouteState reconnect;
+  reconnect.SetEndpoints({"current","failed"});
+  reconnect.Select("failed");
+  reconnect.Result(reconnect.generation(),false);
+  assert(reconnect.target()=="current" && reconnect.muted());
+  const auto active=reconnect.generation();
+  reconnect.Result(active,true);
+  reconnect.SetEndpoints({"current","failed"},{"failed"});
+  assert(reconnect.target()=="current" && reconnect.generation()==active && reconnect.muted());
+  reconnect.SetEndpoints({"failed"});
+  assert(reconnect.target()=="failed" && reconnect.protected_mute());
+  std::cout<<"Audio route order, protected failover and explicit restoration passed\n";
 }

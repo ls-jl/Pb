@@ -70,11 +70,10 @@ struct UiGeometry {
   UiRect Panel(bool tabs) const {
     if (portrait) {
       int available = std::max(0, height - toolbar_height);
-      return ScreenSafety{width,height,rounded}.Fit(UiRect{0, toolbar_height, width, available - std::min(available, height / 5)});
+      return {0,toolbar_height,width,available-std::min(available,height/5)};
     }
     int panel_width = tabs ? width / 2 : width * 2 / 3;
-    const auto safe=Content();
-    return ScreenSafety{width,height,rounded}.Fit(UiRect{width-panel_width,safe.y,panel_width,safe.height});
+    return {width-panel_width,toolbar_height,panel_width,std::max(0,height-toolbar_height)};
   }
   UiRect PanelContent(bool tabs) const {
     // The native ScrollView has a one-pixel border on each edge.
@@ -83,6 +82,14 @@ struct UiGeometry {
             std::max(0, panel.height - 2)};
   }
 };
+inline UiRect InsetPanelControl(ScreenSafety screen,UiRect control,int visible_top,int visible_bottom) {
+  const int top=std::clamp(control.y,visible_top,visible_bottom);
+  const int bottom=std::clamp(control.y+control.height,top,visible_bottom);
+  const int inset=screen.side_inset(top,bottom-top);
+  const int left=std::max(control.x,inset);
+  const int right=std::min(control.x+control.width,screen.width-inset);
+  return {left,control.y,std::max(0,right-left),control.height};
+}
 inline UiGeometry Geometry(int width, int height, ToolbarMode mode, int buttons = 5) {
   bool portrait = width < height;
   int top = std::max(8, std::min(width, height) / 25);

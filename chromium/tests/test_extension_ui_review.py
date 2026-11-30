@@ -29,6 +29,7 @@ def extract(source, signature):
 
 CPP = r'''
 #include "pen_extensions.h"
+#include "pen_ui_model.h"
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
@@ -112,7 +113,12 @@ struct Widget {
 namespace pen {
 PRODUCTION_WARNINGS
 PRODUCTION_BOUNDS
-enum class Panel {kNone,kExtensions,kManageExtension,kConfirm};
+struct GURL {
+  std::string value;
+  GURL()=default;
+  explicit GURL(std::string input):value(std::move(input)){}
+};
+PRODUCTION_ROUTES
 const std::string kId(32,'a');
 extensions::ExtensionInfo Info() {
   extensions::ExtensionInfo info;
@@ -177,7 +183,7 @@ struct BrowserContext {
   extensions::ExtensionService* extensions() {return &service;}
 };
 void* GetActiveExtensionTab(BrowserContext* context) {return context->registered_contents;}
-struct Control {std::u16string label;std::function<void()> callback;bool enabled;};
+struct Control {std::u16string label;std::function<void()> callback;bool enabled;std::string route;};
 class Window {
  public:
   explicit Window(std::unique_ptr<Runtime> runtime)
@@ -218,7 +224,10 @@ class Window {
     ++rebuilds;controls.clear();
     auto info=[](const char*,std::u16string) {};
     auto row=[this](std::u16string text,std::function<void()> callback,
-        bool=false,bool enabled=true) {controls.push_back({std::move(text),std::move(callback),enabled});};
+        bool=false,bool enabled=true) {controls.push_back({std::move(text),std::move(callback),enabled,{}});};
+    auto link=[this](std::u16string text,GURL target,bool enabled){
+      controls.push_back({std::move(text),{},enabled,std::move(target.value)});
+    };
     switch(panel_) {
       PRODUCTION_LIST
       PRODUCTION_MANAGE
@@ -309,6 +318,7 @@ int main(int argc,char** argv) {
     auto adapter=std::make_unique<Runtime>();auto* runtime=adapter.get();runtime->defer_list=true;
     Window window(std::move(adapter));window.panel_=Panel::kExtensions;window.RebuildPanel();
     assert(window.controls.size()==1 && window.controls[0].enabled);
+    assert(window.controls[0].route=="chromium://extensions/"+kId);
     runtime->on_execute=[&](const auto&) {
       assert(window.controls.size()==1 && !window.controls[0].enabled && window.extension_operation_pending_);
     };
@@ -366,6 +376,8 @@ class ExtensionUIReview(unittest.TestCase):
         window = (EMBEDDER / 'pen_window_extensions.cc').read_text()
         prompt = (EMBEDDER / 'pen_extension_permission_prompt.cc').read_text()
         code = CPP
+        route_start = menus.index('constexpr std::pair<Panel,std::string_view> kInternalRoutes[]')
+        code = code.replace('PRODUCTION_ROUTES',menus[route_start:menus.index('bool InternalModal(',route_start)])
         rebuild = extract(menus, 'void Window::RebuildPanel(')
         code = code.replace('PRODUCTION_LIST', rebuild[
             rebuild.index('case Panel::kExtensions:'):rebuild.index('case Panel::kManageExtension:')])

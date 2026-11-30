@@ -1,0 +1,109 @@
+diff --git a/ui/views/touchui/touch_selection_menu_views.cc b/ui/views/touchui/touch_selection_menu_views.cc
+--- a/ui/views/touchui/touch_selection_menu_views.cc
++++ b/ui/views/touchui/touch_selection_menu_views.cc
+@@ -9,6 +9,7 @@
+ #include <utility>
+ 
+ #include "base/check.h"
++#include "base/command_line.h"
+ #include "base/feature_list.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "ui/aura/window.h"
+@@ -16,6 +17,7 @@
+ #include "ui/base/metadata/metadata_impl_macros.h"
+ #include "ui/base/mojom/dialog_button.mojom.h"
+ #include "ui/base/ui_base_features.h"
++#include "ui/color/color_id.h"
+ #include "ui/display/display.h"
+ #include "ui/display/screen.h"
+ #include "ui/gfx/geometry/insets.h"
+@@ -58,6 +60,10 @@
+ // Padding to apply horizontally around button labels.
+ constexpr int kButtonHorizontalPadding = 16;
+ constexpr int kButtonMinHeight = 40;
++
++bool UsePenVerticalSelectionMenu() {
++  return base::CommandLine::ForCurrentProcess()->HasSwitch("pen-tall-display-ui");
++}
+ 
+ }  // namespace
+ 
+@@ -82,6 +88,13 @@
+   set_adjust_if_offscreen(true);
+   SetFlipCanvasOnPaintForRTLUI(true);
+ 
+-  SetLayoutManager(std::make_unique<BoxLayout>());
++  if (UsePenVerticalSelectionMenu()) {
++    SetBackgroundColor(ui::kColorSysSurface3);
++    auto layout = std::make_unique<BoxLayout>(BoxLayout::Orientation::kVertical);
++    layout->set_cross_axis_alignment(BoxLayout::CrossAxisAlignment::kStretch);
++    SetLayoutManager(std::move(layout));
++  } else {
++    SetLayoutManager(std::make_unique<BoxLayout>());
++  }
+ }
+ 
+@@ -131,6 +144,7 @@
+   };
+   bool is_available = std::ranges::any_of(kMenuCommands, is_enabled);
+-  is_available |= ::features::IsTouchTextEditingRedesignEnabled() &&
++  is_available |= (UsePenVerticalSelectionMenu() ||
++                   ::features::IsTouchTextEditingRedesignEnabled()) &&
+                   std::ranges::any_of(kMenuSelectCommands, is_enabled);
+   return is_available;
+ }
+@@ -151,32 +165,38 @@
+ void TouchSelectionMenuViews::CreateButtons() {
+   DCHECK(client_);
++  const bool vertical = UsePenVerticalSelectionMenu();
+   for (const auto& command : kMenuCommands) {
+     if (!client_->IsCommandIdEnabled(command.command_id, can_paste_)) {
+       continue;
+     }
+     CreateButton(
+         l10n_util::GetStringUTF16(command.message_id),
+         base::BindRepeating(&TouchSelectionMenuViews::ButtonPressed,
+                             base::Unretained(this), command.command_id));
+-    CreateSeparator();
++    if (!vertical) {
++      CreateSeparator();
++    }
+   }
+ 
+-  if (::features::IsTouchTextEditingRedesignEnabled()) {
++  if (vertical || ::features::IsTouchTextEditingRedesignEnabled()) {
+     for (const auto& command : kMenuSelectCommands) {
+       if (!client_->IsCommandIdEnabled(command.command_id, can_paste_)) {
+         continue;
+       }
+       CreateButton(
+           l10n_util::GetStringUTF16(command.message_id),
+           base::BindRepeating(&TouchSelectionMenuViews::ButtonPressed,
+                               base::Unretained(this), command.command_id));
+-      CreateSeparator();
++      if (!vertical) {
++        CreateSeparator();
++      }
+     }
+   }
+ 
+-  // Finally, add ellipsis button.
+-  CreateButton(u"...",
+-               base::BindRepeating(&TouchSelectionMenuViews::EllipsisPressed,
+-                                   base::Unretained(this)))
+-      ->SetID(ButtonViewId::kEllipsisButton);
++  if (!vertical) {
++    CreateButton(u"...",
++                 base::BindRepeating(&TouchSelectionMenuViews::EllipsisPressed,
++                                     base::Unretained(this)))
++        ->SetID(ButtonViewId::kEllipsisButton);
++  }
+   InvalidateLayout();
+@@ -191,5 +211,6 @@
+   button->SetBorder(
+       CreateEmptyBorder(gfx::Insets::VH(0, kButtonHorizontalPadding)));
+-  button->SetMinSize(gfx::Size(0, kButtonMinHeight));
++  button->SetMinSize(UsePenVerticalSelectionMenu() ? gfx::Size(176, 52)
++                                                  : gfx::Size(0, kButtonMinHeight));
+   button->SetHorizontalAlignment(gfx::ALIGN_CENTER);
+   return button;

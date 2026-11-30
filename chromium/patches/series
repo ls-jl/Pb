@@ -70,3 +70,12 @@ upstream/0018-media-gpu-sandbox-Fix-compile-error.patch
 0680-pen-native-address-scroll-feedback.patch
 0690-opt-in-unused-gpu-upload-reclamation.patch
 0700-pen-one-time-code-input-hint.patch
+0710-pen-docked-keyboard-center.patch
+0720-pen-tall-display-selection-menu.patch
+0730-pen-audio-output-gain.patch
+0740-pen-page-safe-area-and-handle-drag.patch
+0750-optional-capsule-scroll-clearance.patch
+0760-native-gesture-tap-ime-evidence.patch
+0770-pen-renderer-cache-pressure.patch
+0780-pen-capsule-and-touch-regressions.patch
+0790-pen-in-process-clipboard-and-selection-menu.patch

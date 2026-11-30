@@ -278,6 +278,13 @@ for (const key of ['diagnostics', 'diagnosticCapture', 'developmentNoSandbox', '
   assert.equal(untrustedOptions[key], false, `page options cannot grant app-owned policy ${key}`)
 }
 assert.equal(untrustedOptions.updateDownloadTrial, '', 'ordinary sessions cannot enable diagnostic update trials')
+context.appConfig.props = { browser_test_url: 'http://192.168.100.121:19382/update-bridge' }
+assert.equal(frameFor({ url: 'about:blank' }).pageOptions().url,
+  context.appConfig.props.browser_test_url, 'default launcher URL must not mask an explicit test fixture')
+assert.equal(frameFor({ url: 'https://example.com/' }).pageOptions().url,
+  'https://example.com/', 'an explicit launch URL retains precedence')
+context.appConfig.props = {}
+assert.equal(frameFor({ url: 'about:blank' }).pageOptions().url, 'about:blank')
 
 const preparedBeforeRejection = prepared.length
 for (const engine of ['wpe', '', null, 'other', 'undefined']) {
@@ -295,6 +302,22 @@ for (const engine of ['wpe', '', null, 'other', 'undefined']) {
 assert.equal(prepared.length, preparedBeforeRejection, 'rejected engines cannot prepare or fall back to a runtime')
 context.appConfig.props = { browser_engine: 'chromium' }
 console.log('Frame launch options passed: actual resolver, concrete engine rejection and lifecycle/diagnostic policy forwarding')
+{
+  let stops = 0
+  const hidden = {
+    ensureControllers() {}, pageVisible: true, updateInstallBusy: true,
+    updateCoordinator: { reopening: false, hide() {} },
+    browser: { session: 'a'.repeat(32) }, browserLifecycle: { stop() { stops++ } },
+  }
+  context.Frame.methods.onHide.call(hidden)
+  assert.equal(stops,1,'Home during preparation must stop its still-owned browser session')
+  hidden.updateCoordinator.reopening = true
+  context.Frame.methods.onHide.call(hidden)
+  assert.equal(stops,1,'Expected Page replacement must not stop the new launch')
+  hidden.updateCoordinator.reopening = false;hidden.browser.session = ''
+  context.Frame.methods.onHide.call(hidden)
+  assert.equal(stops,1,'A recovery Page must not stop by workdir without a session')
+}
 
 const keyboardActions=[]
 const editorFrame={ensureControllers(){keyboardActions.push('ensure')},keyboardBridge:{

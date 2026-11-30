@@ -86,11 +86,11 @@ class MemoryEmergency {
     }
     last_ = now;
     if (!sample) return false;
-    if (sample->available_kib < 24 * 1024 && sample->swap_free_kib < 64 * 1024)
-      return tripped_ = true;
-    if (sample->available_kib < 48 * 1024 && sample->swap_free_kib < 64 * 1024) {
+    // Leave warning/critical pressure to the cache owners. MemAvailable
+    // already includes reclaimable pages; SwapCached is not free swap space.
+    if (sample->available_kib <= 4 * 1024 && sample->swap_free_kib == 0) {
       if (!low_since_) low_since_ = now;
-      if (now - *low_since_ >= std::chrono::seconds(2)) return tripped_ = true;
+      if (now - *low_since_ >= std::chrono::seconds(10)) return tripped_ = true;
     } else low_since_.reset();
     return false;
   }

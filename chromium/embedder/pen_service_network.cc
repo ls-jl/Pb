@@ -107,7 +107,8 @@ bool ServiceNetwork::Allowed(const GURL& url, std::string_view method) {
       url.EffectiveIntPort() != 443 || url.has_username() || url.has_password() ||
       url.has_ref() || url.has_query()) return false;
   return method == "POST" ? url.path() == "/api/logs" :
-      method == "GET" && url.path().starts_with("/chromium/");
+      method == "GET" && (url.path().starts_with("/chromium/") ||
+                          url.path().starts_with("/chromium-test/"));
 }
 bool ServiceNetwork::DirectProxy() const {
   net::ProxyConfigWithAnnotation proxy;

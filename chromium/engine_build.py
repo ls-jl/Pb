@@ -23,7 +23,7 @@ def snapshot(root,source,engine):
         assert value['state']=='completed' and value['exit_code']==0,'Engine build stage is incomplete: '+name
         assert Path(value['cwd']).resolve()==source.resolve(),'Engine build belongs to another source tree'
         if name=='ninja':assert engine in value['command'],'Engine build targets differ'
-    names=(engine,'pen_state') if engine=='pen_browser' else (engine,)
+    names=(engine,'pen_state','pen-update-verify') if engine=='pen_browser' else (engine,)
     assert all((output/name).is_file() and not (output/name).is_symlink() for name in names), 'Missing engine output or linked replacement'
     inputs={name:digest(path) for name,path in (
         ('source_inputs',logs/'source-inputs.json'),('args_gn',output/'args.gn'),('build_ninja',output/'build.ninja'))}

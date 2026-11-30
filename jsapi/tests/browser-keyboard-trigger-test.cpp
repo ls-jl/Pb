@@ -24,6 +24,15 @@ struct Point {
 };
 inline Point operator+(Point a, Point b) { return {a.x + b.x, a.y + b.y}; }
 inline Point operator-(Point a, Point b) { return {a.x - b.x, a.y - b.y}; }
+struct Rect {
+    int x, y, width, height;
+    bool Contains(Point p) const {
+        return p.x >= x && p.x < x + width && p.y >= y && p.y < y + height;
+    }
+};
+}
+namespace content {
+using FrameTreeNodeId = int;
 }
 namespace ui {
 enum { EF_IS_SYNTHESIZED = 1 };
@@ -70,7 +79,9 @@ struct Timer {
 };
 #define FROM_HERE 0
 struct LocalView {
-    bool HandleTouch(ui::TouchEvent*) { return false; }
+    int handled = 0;
+    gfx::Rect GetBoundsInScreen() const { return {150, 0, 100, 100}; }
+    bool HandleTouch(ui::TouchEvent*) { ++handled; return true; }
     void SetTouchBlocked(bool) {}
     void CancelHeldKeys() {}
 };
@@ -83,22 +94,28 @@ public:
     ui::InputMethod* input_method_ = &input;
     std::string session_ = std::string(32, 'a'), id_;
     base::TimeTicks activated_;
-    base::TimeTicks activation_started_;
+    int64_t activation_release_us_ = 0;
+    int evidence_retries_ = 0;
     int64_t activation_event_time_us_ = 0;
     gfx::Point activation_point_;
     unsigned activation_ = 0, consumed_activation_ = 0;
     bool activation_pending_ = false;
     bool local_open_ = false;
+    bool phone_ = false;
+    bool key_contact_phone_ = false;
     LocalView* local_view_ = nullptr;
     std::set<int> activation_contacts_;
+    std::set<content::FrameTreeNodeId> retired_tap_frames_;
     Timer activation_timer_;
     int admitted = 0;
     void Activate(gfx::Point, base::TimeTicks);
-    void CompleteTap();
+    void CompleteTap(base::TimeTicks);
     void CancelTap();
+    void RetireTapFrame(content::FrameTreeNodeId);
     void OnTouchEvent(ui::TouchEvent*);
     void OnMouseEvent(ui::MouseEvent*);
     void TryOpen();
+    bool IsDockedOpen() const { return phone_ && local_open_; }
 };
 
 // Extracted production methods; TryOpen stops at backend dispatch.
@@ -167,6 +184,24 @@ int main()
     local.OnMouseEvent(&down); local.OnMouseEvent(&up);
     settle(local);
     assert(local.activation_ == 0 && local.admitted == 0);
+
+    LocalView keys;
+    NativeKeyboard docked;
+    docked.phone_ = true;
+    docked.local_open_ = true;
+    docked.local_view_ = &keys;
+    docked.id_ = "previous-field";
+    touch(docked, EventType::kTouchPressed, 150);
+    touch(docked, EventType::kTouchMoved, 0);
+    touch(docked, EventType::kTouchReleased);
+    settle(docked);
+    assert(keys.handled == 3 && !docked.key_contact_phone_);
+    assert(docked.activation_ == 0 && docked.admitted == 0);
+    touch(docked, EventType::kTouchPressed);
+    touch(docked, EventType::kTouchReleased);
+    settle(docked);
+    assert(keys.handled == 3 && docked.admitted == 1);
+
     assert(!Numeric(&mouse.client));
     for (auto mode : {ui::TEXT_INPUT_MODE_NUMERIC, ui::TEXT_INPUT_MODE_DECIMAL}) {
         mouse.client.mode = mode; assert(Numeric(&mouse.client));

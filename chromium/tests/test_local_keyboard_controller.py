@@ -20,6 +20,7 @@ with tempfile.TemporaryDirectory(prefix='pen-local-controller-') as temporary:
     subprocess.run(['c++', '-std=c++17', '-O1', '-g', '-Wall', '-Wextra', '-Werror',
         '-fsanitize=address,undefined', '-fno-pie', '-no-pie', '-I'+str(root),
         '-I'+str(ROOT/'chromium/input-method'),
+        '-I'+str(ROOT/'chromium/embedder'),
         str(ROOT/'chromium/tests/local_keyboard_controller_test.cc'), '-o', str(binary)],
         check=True, timeout=60)
     subprocess.run([str(binary)], check=True, timeout=15,

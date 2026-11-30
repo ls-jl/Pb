@@ -41,6 +41,9 @@ def main():
         'pen_update_controller.h', 'pen_update_controller.cc', 'pen_update_catalog_parser.h',
         'pen_update_model.h', 'pen_update_model.cc', 'pen_update_archive.h',
         'pen_diagnostics.h', 'pen_diagnostics.cc')]
+    shared = ('pen-launch-budget.h', 'pen-device-consent.h', 'pen-run-log.h',
+              'pen-private-state.h')
+    inputs.extend(project / 'chromium/shared' / name for name in shared)
     fingerprints = {path: hashlib.sha256(path.read_bytes()).hexdigest() for path in inputs}
     with tempfile.TemporaryDirectory(prefix='pen-controller-') as scratch:
         temporary = Path(scratch)
@@ -50,6 +53,8 @@ def main():
                      'pen_update_model.h', 'pen_diagnostics.h',
                      'pen_update_catalog_parser.h'):
             (include / name).symlink_to(project / 'chromium/embedder' / name)
+        for name in shared:
+            (include / name).symlink_to(project / 'chromium/shared' / name)
         boundary = project / 'chromium/tests/update_controller_boundaries.h'
         for name in ('pen_service_network.h', 'pen_update_download.h'):
             (include / name).symlink_to(boundary)

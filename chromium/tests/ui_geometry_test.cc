@@ -123,8 +123,13 @@ int main() {
       }
       auto tabs = geometry.Panel(true);
       auto menu = geometry.Panel(false);
+      auto rounded=geometry;
+      rounded.rounded=true;
       for (bool is_tabs : {false, true}) {
         auto outer = geometry.Panel(is_tabs);
+        auto rounded_outer=rounded.Panel(is_tabs);
+        assert(rounded_outer.x==outer.x && rounded_outer.y==outer.y &&
+               rounded_outer.width==outer.width && rounded_outer.height==outer.height);
         auto inside = geometry.PanelContent(is_tabs);
         assert(inside.x == outer.x + 1 && inside.y == outer.y + 1);
         assert(inside.width == outer.width - 2 && inside.height == outer.height - 2);
@@ -149,5 +154,9 @@ int main() {
       }
     }
   }
+  const pen::ScreenSafety rounded_phone{568,1210,true};
+  const auto lower=pen::InsetPanelControl(rounded_phone,{8,1146,552,56},80,1210);
+  const auto middle=pen::InsetPanelControl(rounded_phone,{8,600,552,56},80,1210);
+  assert(lower.x>middle.x && lower.width<middle.width && lower.height==middle.height);
   assert(pen::RecoveryBounds(0,0).retry.width==0);
 }

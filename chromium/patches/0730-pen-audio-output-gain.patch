@@ -1,0 +1,188 @@
+diff --git a/media/audio/alsa/alsa_output.cc b/media/audio/alsa/alsa_output.cc
+index b8e8c53..1510bbc 100644
+--- a/media/audio/alsa/alsa_output.cc
++++ b/media/audio/alsa/alsa_output.cc
+@@ -285,6 +285,11 @@ void AlsaPcmOutputStream::SetPenFailureHandler(base::RepeatingClosure handler) {
+   pen_failure_ = std::move(handler);
+ }
+ 
++void AlsaPcmOutputStream::SetPenGain(float gain) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  pen_gain_ = gain;
++}
++
+ bool AlsaPcmOutputStream::SetPenDevice(const std::string& device, bool muted) {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+   pen_muted_ = true;
+@@ -517,7 +522,7 @@ void AlsaPcmOutputStream::BufferPacket(bool* source_exhausted) {
+     // and sanitized since it may come from an untrusted source such as NaCl.
+     // Note: Use the "partial" variant, in case `frames_filled` is less than
+     // `output_bus->frames()`
+-    output_bus->Scale(volume_);
++    output_bus->Scale(volume_ * pen_gain_);
+     output_bus->ToInterleavedBytesPartial<SignedInt16SampleTypeTraits>(
+         /*read_offset=*/0u, packet->writable_data().first(packet_size));
+ 
+diff --git a/media/audio/alsa/alsa_output.h b/media/audio/alsa/alsa_output.h
+index 27730da..3afeb86 100644
+--- a/media/audio/alsa/alsa_output.h
++++ b/media/audio/alsa/alsa_output.h
+@@ -85,6 +85,7 @@ class MEDIA_EXPORT AlsaPcmOutputStream : public AudioOutputStream {
+   // Implementation of AudioOutputStream.
+   bool Open() override;
+   bool SetPenDevice(const std::string& device, bool muted);
++  void SetPenGain(float gain);
+   void SetPenFailureHandler(base::RepeatingClosure handler);
+   void Close() override;
+   void Start(AudioSourceCallback* callback) override;
+@@ -217,6 +218,7 @@ class MEDIA_EXPORT AlsaPcmOutputStream : public AudioOutputStream {
+ 
+   InternalState state_ = kCreated;
+   float volume_ = 1.0f;  // Volume level from 0.0 to 1.0.
++  float pen_gain_ = 1.0f;  // Independent of the stream volume and route.
+ 
+   raw_ptr<AudioSourceCallback> source_callback_ = nullptr;
+ 
+diff --git a/media/audio/alsa/audio_manager_alsa.cc b/media/audio/alsa/audio_manager_alsa.cc
+index 35727aa..232c60b 100644
+--- a/media/audio/alsa/audio_manager_alsa.cc
++++ b/media/audio/alsa/audio_manager_alsa.cc
+@@ -38,11 +38,16 @@ static const int kMaxOutputStreams = 50;
+ static const int kDefaultSampleRate = 48000;
+ 
+ namespace {
+-bool UsesPenOutputControl() {
++bool UsesPenAudioService() {
+   const auto& command = *base::CommandLine::ForCurrentProcess();
+   return command.HasSwitch("pen-runtime") &&
+          command.GetSwitchValueASCII("utility-sub-type") ==
+-             "audio.mojom.AudioService" &&
++             "audio.mojom.AudioService";
++}
++
++bool UsesPenOutputControl() {
++  const auto& command = *base::CommandLine::ForCurrentProcess();
++  return UsesPenAudioService() &&
+          command.GetSwitchValueASCII("pen-audio-library") == "firmware" &&
+          command.GetSwitchValueASCII("alsa-output-device") == "default";
+ }
+@@ -390,8 +395,11 @@ AudioOutputStream* AudioManagerAlsa::MakeOutputStream(
+         switches::kAlsaOutputDevice);
+   }
+   auto* output = new AlsaPcmOutputStream(device_name, params, wrapper_.get(), this);
+-  if (UsesPenOutputControl()) {
++  if (UsesPenAudioService()) {
+     pen_streams_.insert(output);
++    output->SetPenGain(pen_gain_);
++  }
++  if (UsesPenOutputControl()) {
+     output->SetPenFailureHandler(base::BindRepeating(
+         &AudioManagerAlsa::PenOutputFailed, base::Unretained(this)));
+     output->SetPenDevice(pen_pcm_, pen_muted_);
+@@ -404,6 +412,15 @@ void AudioManagerAlsa::ReleaseOutputStream(AudioOutputStream* stream) {
+   AudioManagerBase::ReleaseOutputStream(stream);
+ }
+ 
++void AudioManagerAlsa::SetPenOutputGain(uint32_t percent) {
++  DCHECK(GetTaskRunner()->BelongsToCurrentThread());
++  if (!UsesPenAudioService() || percent < 25 || percent > 200)
++    return;
++  pen_gain_ = percent / 200.0f;  // 100% is half the unscaled output.
++  for (auto* stream : pen_streams_)
++    static_cast<AlsaPcmOutputStream*>(stream)->SetPenGain(pen_gain_);
++}
++
+ bool AudioManagerAlsa::ConfigurePenOutput(
+     uint64_t generation, const std::string& address, bool muted,
+     base::RepeatingCallback<void(uint64_t)> failed) {
+diff --git a/media/audio/alsa/audio_manager_alsa.h b/media/audio/alsa/audio_manager_alsa.h
+index 0c4d569..930d37a 100644
+--- a/media/audio/alsa/audio_manager_alsa.h
++++ b/media/audio/alsa/audio_manager_alsa.h
+@@ -39,6 +39,7 @@ class MEDIA_EXPORT AudioManagerAlsa : public AudioManagerBase {
+   bool ConfigurePenOutput(
+       uint64_t generation, const std::string& address, bool muted,
+       base::RepeatingCallback<void(uint64_t)> failed) override;
++  void SetPenOutputGain(uint32_t percent) override;
+   void ReleaseOutputStream(AudioOutputStream* stream) override;
+ 
+   // Implementation of AudioManagerBase.
+@@ -104,6 +105,7 @@ class MEDIA_EXPORT AudioManagerAlsa : public AudioManagerBase {
+   std::unique_ptr<AlsaWrapper> wrapper_;
+   std::set<AudioOutputStream*> pen_streams_;
+   std::string pen_pcm_;
++  float pen_gain_ = 0.5f;
+   bool pen_muted_ = true;
+   uint64_t pen_generation_ = 0;
+   base::RepeatingCallback<void(uint64_t)> pen_failed_;
+diff --git a/media/audio/audio_manager.cc b/media/audio/audio_manager.cc
+index 27d0eac..5972295 100644
+--- a/media/audio/audio_manager.cc
++++ b/media/audio/audio_manager.cc
+@@ -143,6 +143,8 @@ bool AudioManager::ConfigurePenOutput(
+   return false;
+ }
+ 
++void AudioManager::SetPenOutputGain(uint32_t) {}
++
+ bool AudioManager::Shutdown() {
+   DCHECK_CALLED_ON_VALID_THREAD(thread_checker_);
+ 
+diff --git a/media/audio/audio_manager.h b/media/audio/audio_manager.h
+index 140b220..c8c654b 100644
+--- a/media/audio/audio_manager.h
++++ b/media/audio/audio_manager.h
+@@ -48,6 +48,7 @@ class MEDIA_EXPORT AudioManager {
+   virtual bool ConfigurePenOutput(
+       uint64_t, const std::string&, bool,
+       base::RepeatingCallback<void(uint64_t)>);
++  virtual void SetPenOutputGain(uint32_t percent);
+ 
+   // Construct the audio manager; only one instance is allowed.
+   //
+diff --git a/services/audio/public/mojom/audio_service.mojom b/services/audio/public/mojom/audio_service.mojom
+index 0168216..5f961e5 100644
+--- a/services/audio/public/mojom/audio_service.mojom
++++ b/services/audio/public/mojom/audio_service.mojom
+@@ -21,6 +21,8 @@ interface PenOutputClient {
+ interface PenOutputControl {
+   // Empty address requests the qualified firmware speaker, not an ALSA name.
+   Select(uint64 generation, string address, bool muted) => (bool ready);
++  // Playback-only software gain. Changing it never selects or unmutes a route.
++  SetGainPercent(uint32 percent);
+ };
+ 
+ // The main interface to the Audio service. This is a privileged interface and
+diff --git a/services/audio/service.cc b/services/audio/service.cc
+index 686443c..31bc23e 100644
+--- a/services/audio/service.cc
++++ b/services/audio/service.cc
+@@ -148,6 +148,16 @@ void Service::Select(uint64_t generation, const std::string& address,
+   ApplyPenOutput(generation, address, muted, std::move(callback));
+ }
+ 
++void Service::SetGainPercent(uint32_t percent) {
++  DCHECK_CALLED_ON_VALID_THREAD(thread_checker_);
++  auto* manager = audio_manager_accessor_->GetAudioManager();
++  // Like route selection, this task precedes AudioManager cleanup on the
++  // audio runner. No PCM device is opened or closed by a gain update.
++  manager->GetTaskRunner()->PostTask(
++      FROM_HERE, base::BindOnce(&media::AudioManager::SetPenOutputGain,
++                               base::Unretained(manager), percent));
++}
++
+ void Service::ApplyPenOutput(uint64_t generation, const std::string& address,
+                              bool muted, SelectCallback callback) {
+   auto* manager = audio_manager_accessor_->GetAudioManager();
+diff --git a/services/audio/service.h b/services/audio/service.h
+index 590af49..8ecefde 100644
+--- a/services/audio/service.h
++++ b/services/audio/service.h
+@@ -98,6 +98,7 @@ class Service final : public mojom::AudioService, public mojom::PenOutputControl
+                      mojo::PendingRemote<mojom::PenOutputClient> client) override;
+   void Select(uint64_t generation, const std::string& address, bool muted,
+               SelectCallback callback) override;
++  void SetGainPercent(uint32_t percent) override;
+   void PenOutputDisconnected();
+   void PenOutputFailed(uint64_t generation);
+   void ApplyPenOutput(uint64_t generation, const std::string& address,

@@ -49,10 +49,19 @@ int main(int argc,char**argv) {
         }
       }
     for(bool forward:{false,true})for(int i=0;i<=100;++i) {
-      const auto g=pen::CapsuleBounds(size.first,size.second,i/100.,80,200,50,forward,true,true);
-      for(auto r:{g.capsule,g.address,g.back,g.forward,g.tabs,g.reload,g.menu,g.progress})Check(safety,r);
+      const auto g=pen::CapsuleBounds(size.first,size.second,i/100.,80,200,50,forward,true,true,false,true);
+      for(auto r:{g.capsule,g.address,g.back,g.forward,g.tabs,g.new_tab,g.reload,g.menu,g.progress})Check(safety,r);
       auto ui=pen::Geometry(size.first,size.second,true);ui.rounded=true;ui.toolbar_height=g.panel_top;
-      Check(safety,ui.Content());Check(safety,ui.Panel(true));Check(safety,ui.Panel(false));
+      Check(safety,ui.Content());
+      for (bool tabs:{false,true}) {
+        const auto panel=ui.Panel(tabs);
+        Check(pen::ScreenSafety{size.first,size.second,false},panel);
+        if (ui.portrait) assert(panel.x==0 && panel.width==size.first);
+        for (int y:{panel.y,panel.y+panel.height-56}) {
+          const pen::UiRect row{panel.x+8,y,panel.width-16,56};
+          Check(safety,pen::InsetPanelControl(safety,row,panel.y,panel.y+panel.height));
+        }
+      }
     }
     const auto original=pen::LocalKeyboardBounds(size.first,size.second,0,0);
     assert(!original.safety.enabled());

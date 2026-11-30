@@ -151,7 +151,7 @@ def synthetic_build(runtime, entries, project):
     args = inputs.read(project, 'chromium/args.gn').decode()
     args = ''.join(line for line in args.splitlines(keepends=True) if not line.startswith(
         ('content_shell_product_name = ', 'content_shell_version = ', 'content_shell_major_version = ')))
-    names = ('pen_browser', 'pen_state', 'browser-supervisor', 'libexec/browser-spawn', 'libexec/pen-launch-diag')
+    names = ('pen_browser', 'pen_state', 'pen-update-verify', 'browser-supervisor', 'libexec/browser-spawn', 'libexec/pen-launch-diag')
     for name in names:
         entries.setdefault('assets/browser-runtime/'+name, ('synthetic completed output: '+name).encode())
     for target, source_name in pinyin.payload_sources().items():
@@ -166,7 +166,7 @@ def synthetic_build(runtime, entries, project):
             source_inputs=inputs.sha(json.dumps(source, indent=2).encode()),
             args_gn=inputs.sha((args+'\npen_production_embedder = true\n').encode()),
             production_dependencies=inputs.sha((json.dumps(dependencies, indent=2)+'\n').encode())),
-        outputs={name:inputs.sha(entries['assets/browser-runtime/'+name]) for name in ('pen_browser', 'pen_state')},
+        outputs={name:inputs.sha(entries['assets/browser-runtime/'+name]) for name in ('pen_browser', 'pen_state', 'pen-update-verify')},
         producer_inputs={name:inputs.sha(inputs.read(project, name)) for name in
             ('chromium/engine_build.py', 'scripts/build_chromium_pen.sh',
              'chromium/verify_source.py', 'chromium/source_patches.py')})

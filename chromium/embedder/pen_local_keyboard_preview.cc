@@ -207,6 +207,7 @@ void LocalKeyboardPreview::Update(const LocalKeyboardState& state) {
     CancelInteraction();
   dark_ = state.dark; english_ = state.english_ui; password_ = state.password;
   rounded_ = state.rounded_display;
+  vertical_menu_ = state.tall_display_ui;
   busy_ = state.busy; can_paste_ = state.can_paste; can_undo_ = state.can_undo;
   if (content_changed) text_->SetText(state.text);
   text_->SetObscured(password_);
@@ -574,12 +575,16 @@ gfx::Rect LocalKeyboardPreview::MenuBounds() const {
     auto* const host = parent();
     auto point = down_;
     views::View::ConvertPointToTarget(this,host,&point);
-    const int w = std::max(0,std::min(host->width()-16,text_->selection().is_empty()?188:360));
-    const int h = 48;
+    const int count=text_->selection().is_empty()?2:static_cast<int>(kCommands.size());
+    const int width=vertical_menu_?200:(count==2?188:360);
+    const int w=std::clamp(host->width()-16,0,width);
+    const int h=vertical_menu_?count*52:48;
+    const int above=bounds().y()-8-h;
+    const int below=bounds().bottom()+8;
+    if (above<4 && below+h>host->height()-4) return {};
     const auto fit = ScreenSafety{host->width(),host->height(),rounded_}.Fit(ScreenRect{
         std::clamp(point.x()-w/2,8,std::max(8,host->width()-w-8)),
-        std::clamp(point.y()>=h+12?point.y()-h-8:point.y()+16, 4,
-                   std::max(4,host->height()-h-4)),w,h});
+        above>=4?above:below,w,h});
     gfx::Point local(fit.x, fit.y);
     views::View::ConvertPointToTarget(host,this,&local);
     return {local.x(),local.y(),fit.width,fit.height};
@@ -597,6 +602,11 @@ gfx::Rect LocalKeyboardPreview::MenuItem(int index) const {
       ++count;
     }
     if (text_->selection().is_empty() && index<3) return {};
+    if (vertical_menu_) {
+      const int top=panel.y()+panel.height()*rank/count;
+      const int bottom=panel.y()+panel.height()*(rank+1)/count;
+      return {panel.x(),top,panel.width(),bottom-top};
+    }
     const int x=panel.x()+panel.width()*rank/count;
     return {x,panel.y(),panel.x()+panel.width()*(rank+1)/count-x,panel.height()};
   }
@@ -620,16 +630,19 @@ bool LocalKeyboardPreview::MenuEnabled(int index) const {
 void LocalKeyboardPreview::DrawMenu(gfx::Canvas* canvas) {
   const auto palette = LocalKeyboardPalette(dark_);
   cc::PaintFlags flags;
-  flags.setAntiAlias(true); flags.setColor(palette.canvas);
+  flags.setAntiAlias(true); flags.setColor(LocalKeyboardEditMenuBackground(dark_));
   canvas->DrawRoundRect(MenuBounds(), 8, flags);
   for (int i = 0; i < 5; ++i) {
     if (edit_menu_ && text_->selection().is_empty() && i<3) continue;
-    if (drag_ == Drag::kMenu && pressed_menu_ == i && MenuEnabled(i)) {
+    const bool enabled=MenuEnabled(i);
+    const bool pressed=drag_==Drag::kMenu && pressed_menu_==i && enabled;
+    if (pressed) {
       flags.setColor(palette.selection_background);
       canvas->DrawRoundRect(MenuItem(i), 6, flags);
     }
     canvas->DrawStringRectWithFlags((english_ ? kEnglish : kChinese)[i],
-        gfx::FontList("sans-serif, 14px"), MenuEnabled(i) ? palette.foreground : palette.muted,
+        gfx::FontList(vertical_menu_?"sans-serif, 18px":"sans-serif, 14px"),
+        pressed?palette.selection_foreground:enabled?palette.foreground:palette.muted,
         MenuItem(i), gfx::Canvas::TEXT_ALIGN_CENTER);
   }
 }

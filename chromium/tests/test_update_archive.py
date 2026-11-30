@@ -44,7 +44,7 @@ def elf(machine=183, elf_type=3):
 
 
 def fixture():
-    entries = {PREFIX+name: elf() for name in ('pen_browser', 'pen_state', 'browser-supervisor', 'libexec/browser-spawn')}
+    entries = {PREFIX+name: elf() for name in ('pen_browser', 'pen_state', 'pen-update-verify', 'browser-supervisor', 'libexec/browser-spawn')}
     entries.update({JSAPI: elf(), 'assets/text.txt': b'CRC fixture payload',
         APP: raw(dict(schema_version=1, appid='8001237796221269', version='1.2.3')),
         'manifest.json': raw(dict(appid='8001237796221269', version='1.2.3', props=dict(
@@ -54,7 +54,7 @@ def fixture():
         BUILD: raw(dict(schema=2, sha256=sha(elf()), source_inputs={'jsapi/source.cc': 'a'*64}))})
     runtime = dict(engine='pen_browser', launcher='native_supervisor',
         unstripped_content_sha256='b'*64, engine_build=dict(kind='completed_engine_build_v1',
-            engine='pen_browser', outputs=dict(pen_browser='b'*64, pen_state='c'*64)))
+            engine='pen_browser', outputs={'pen_browser':'b'*64, 'pen_state':'c'*64, 'pen-update-verify':'d'*64}))
     return seal(entries, runtime)
 
 
@@ -177,7 +177,7 @@ def run():
         for name, value in [('browser_input_enabled', False), ('browser_diagnostics', True),
                 ('browser_diagnostic_capture', True), ('browser_diagnostic_timeout_seconds', False),
                 ('browser_diagnostic_timeout_seconds', 30), ('browser_test_url', 'https://secret.invalid'),
-                ('browser_gpu_startup_override', 'off')]:
+                ('browser_gpu_startup_override', 'off'), ('browser_update_install_trial', '1.2.4')]:
             entries = fixture(); change(entries, 'manifest.json', lambda v: v['props'].update({name: value})); check(entries, 10)
         for name in [CONTRACT, RUNTIME, BUILD, APP]:
             entries = fixture(); del entries[name]; check(entries, 8)

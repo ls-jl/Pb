@@ -157,9 +157,10 @@ struct Window {
   std::u16string rebuilt_detail;
   Window() {
     widget.layout = [this] {
-      address.bounds_.rect = geometry.AddressWithPermission(button.expanded());
-      button.bounds_.rect = geometry.Permission(button.expanded());
+      address.bounds_.rect = geometry.Address();
+      button.bounds_.rect = {0,0,0,0};
     };
+    widget.layout();
   }
   void RebuildPanel() { ++rebuilds; rebuilt_detail = button.accessible; }
   std::u16string Text(const char*) const;
@@ -177,9 +178,8 @@ bool Contains(const std::u16string& text, const std::u16string& part) {
 }
 void CheckLayout(const Window& window) {
   auto button = window.button.bounds_.rect, address = window.address.bounds_.rect;
-  assert(button.width > 0 && address.width > 0);
-  assert(button.x + button.width + 4 == address.x);
-  assert(address.x + address.width == window.geometry.Address().x + window.geometry.Address().width);
+  assert(button.width==0 && address.x==window.geometry.Address().x);
+  assert(address.width==window.geometry.Address().width);
   assert(window.geometry.toolbar_height == (window.geometry.portrait ? 80 : 44));
 }
 void Refresh(Window& window) {
@@ -193,10 +193,12 @@ void Refresh(Window& window) {
   const bool visual_change = origin != window.button.origin_ || summary != window.button.summary_ ||
       dark != window.button.dark_ || active != window.button.active_ || alert != window.button.alert_;
   assert(window.button.paints == paints + static_cast<unsigned>(visual_change));
-  assert(window.widget.layouts == layouts + 1);
+  assert(window.widget.layouts == layouts);
   assert(window.root.invalidations == window.widget.layouts);
   assert(window.button.accessible == window.button.tooltip);
   assert(window.button.dark_ == window.dark_);
+  assert(window.tool.visible==!window.button.origin_.empty() &&
+         window.tool.active==window.button.active_ && window.tool.alert==window.button.alert_);
   assert(permissions.current == current && permissions.events.size() == events.size());
   for (size_t i = 0; i < events.size(); ++i) {
     assert(permissions.events[i].mask == events[i].mask);
@@ -223,7 +225,7 @@ void Default(Window& window) {
   assert(!window.button.expanded() && window.button.origin_.empty());
   assert(!window.button.active_ && !window.button.alert_);
   assert(window.button.accessible == window.Text("site_permissions"));
-  assert(window.button.bounds().width() == 28);
+  assert(window.button.bounds().width() == 0);
 }
 void StateTransitions(bool english, bool dark) {
   Window window;

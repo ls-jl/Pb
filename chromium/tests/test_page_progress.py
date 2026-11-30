@@ -48,7 +48,8 @@ class PageProgress(unittest.TestCase):
             source.write_text(code)
             subprocess.run(['c++','-std=c++20','-O1','-g','-Wall','-Wextra','-Werror',
                 '-fsanitize=address,undefined','-fno-pie','-no-pie',
-                '-I'+str(ROOT/'chromium/embedder'),str(source),'-o',str(binary)],check=True,timeout=60)
+                '-I'+str(ROOT/'chromium/embedder'),'-I'+str(ROOT/'chromium/shared'),
+                str(source),'-o',str(binary)],check=True,timeout=60)
             result=subprocess.run([str(binary)],capture_output=True,text=True,timeout=10,
                 env=dict(os.environ,ASAN_OPTIONS='abort_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1'))
             self.assertEqual(result.returncode,-signal.SIGABRT if mutation else 0,result.stdout+result.stderr)

@@ -401,6 +401,7 @@ ArchiveResult VerifyUpdateArchive(const base::FilePath& path, Version expected_v
   if (app.size() != 3 || app.FindInt("schema_version") != 1 || !StringIs(app, "appid", kUpdateAppId) ||
       !StringIs(app, "version", *version)) return fail(ArchiveError::kAppIdentity);
   const auto* props = manifest.FindDict("props");
+  if (props && props->Find("browser_update_install_trial")) return fail(ArchiveError::kStartup);
   if (!props || !StringIs(*props, "browser_engine", "chromium") ||
       !StringIs(*props, "browser_keyboard_renderer", "chromium") ||
       props->FindBool("browser_input_enabled") != true ||
@@ -484,7 +485,7 @@ ArchiveResult VerifyUpdateArchive(const base::FilePath& path, Version expected_v
       return fail(ArchiveError::kRuntime);
   }
   if (engines != 1) return fail(ArchiveError::kRuntime);
-  for (auto required : {"pen_browser", "pen_state", "browser-supervisor", "libexec/browser-spawn"}) {
+  for (auto required : {"pen_browser", "pen_state", "pen-update-verify", "browser-supervisor", "libexec/browser-spawn"}) {
     auto it = heads.find(std::string(kRuntime) + required);
     if (it == heads.end() || !inventory.contains(required) || !Arm64(it->second))
       return fail(ArchiveError::kRuntime);
@@ -496,7 +497,7 @@ ArchiveResult VerifyUpdateArchive(const base::FilePath& path, Version expected_v
     return fail(ArchiveError::kBinding);
   // Assembly strips the shipped binaries: build outputs describe unstripped
   // files, while the runtime inventory binds the actual shipped bytes.
-  for (auto name : {"pen_browser", "pen_state"}) {
+  for (auto name : {"pen_browser", "pen_state", "pen-update-verify"}) {
     auto* hash = outputs->FindString(name);
     if (!hash || !HexHash(*hash))
       return fail(ArchiveError::kBinding);

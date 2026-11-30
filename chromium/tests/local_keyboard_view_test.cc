@@ -1,6 +1,8 @@
 // Production methods with explicit Views/callback/paint boundary mocks.
 #include "pen_local_keyboard_layout.h"
+#include "pen_local_keyboard_surface.h"
 #include "pen_keyboard_emoji.h"
+#include "pen_local_keyboard_theme.h"
 #include <cassert>
 #include <cstdlib>
 #include <deque>
@@ -164,11 +166,10 @@ class LocalKeyboardPreview;
 class LocalKeyboardCandidates;
 #include "keyboard-view-declarations.inc"
 #undef METADATA_HEADER
-struct TestPalette { int canvas = 0, muted = 0; };
-TestPalette LocalKeyboardPalette(bool) { return {}; }
 int Foreground(bool) { return 0; }
 int Surface(bool) { return 0; }
 int KeyboardSurface(bool) { return 0; }
+int PageToolsRightInset() { return 0; }
 void StyleChromeAction(views::MdTextButton*) {}
 const int* ActionIcon(const std::string& action) {
   static const int icon = 1;
@@ -188,10 +189,11 @@ class LocalKeyboardButton : public views::MdTextButton {
         long_press(std::move(long_press)), repeat(std::move(repeat)), key_(key) { ++created; }
   ~LocalKeyboardButton() override { ++destroyed; }
   void FitText();
-  void UseEmojiFont() {}
+  void UseEmojiFont() { emoji_font_=true; }
   void CancelPendingPress() { ++cancelled; }
   base::RepeatingClosure long_press, repeat;
   bool key_;
+  bool emoji_font_=false;
   int cancelled = 0;
   static inline int created = 0, destroyed = 0;
 };
@@ -545,10 +547,17 @@ void PenChatPortraitSharedStripAndExpansion() {
 void FloatingPreeditAndEmojiPages() {
   std::string dispatched;
   LocalKeyboardView view([&](std::string action){dispatched=std::move(action);},{});
-  for (auto [w,h]:std::array<std::pair<int,int>,3>{{{960,266},{640,260},{568,1210}}}) {
-    view.SetBoundsRect({0,0,w,h});
+  struct Host { int width,height; bool docked; };
+  for (const auto [w,h,docked]:std::array<Host,6>{{
+      {960,266,false},{640,260,false},{280,936,false},{568,1210,false},
+      {568,1210,true},{1210,568,true}}}) {
+    const bool rounded=w==568 || docked;
+    const auto surface=pen::LocalKeyboardPresentation(w,h,false,docked,rounded);
+    view.SetBoundsRect({0,surface.y,surface.width,surface.height});
     auto state=view.state_;
-    state.rounded_display=w==568;
+    state.rounded_display=rounded;
+    state.phone=docked;
+    view.SetDockTop(surface.y);
     state.can_emoji=true;
     state.preedit.clear();
     view.Update(state);view.Layout(0);
@@ -558,24 +567,90 @@ void FloatingPreeditAndEmojiPages() {
     view.Update(state);view.Layout(0);
     assert(view.preview_->bounds()==preview);
     assert(view.preedit_->GetVisible());
-    if (w>h) assert(view.preedit_->bounds().y>=preview.y &&
+    if (docked) {
+      assert(!view.preview_->GetVisible() && view.scroll_->bounds().y==1);
+      assert(view.preedit_->bounds().y>=0 && view.finish_buttons_[0]->bounds().y>=0);
+      const auto legacy=pen::LocalKeyboardBounds(w,h,0,0,true,false,false,rounded,surface.y);
+      assert(surface.y==legacy.candidates.y && surface.y>0 && surface.y+surface.height==h);
+      size_t i=0;
+      for (auto key:legacy.keys) {
+        auto bounds=pen::Rect(key,legacy.key_inset);
+        bounds.Offset(-legacy.keyboard.x,-legacy.keyboard.y);
+        assert(view.key_buttons_[i++]->bounds()==bounds);
+      }
+      if (w>h) {
+        const auto keyboard=view.keys_->bounds();
+        assert(keyboard.w==legacy.overlay.width && keyboard.y>0);
+        const auto globe=Index(view,"language");
+        assert(view.key_buttons_[globe]->bounds().y==view.key_buttons_.back()->bounds().y);
+        for (auto* control : {view.finish_buttons_[0].get(),view.official_.get(),
+             view.clipboard_.get(),view.finish_buttons_[1].get()}) {
+          assert(control->GetVisible() && control->bounds().y+control->height()<=keyboard.y);
+        }
+        view.official_->pressed.Run();assert(dispatched=="official");
+        view.clipboard_->pressed.Run();assert(dispatched=="clipboard");
+        view.Dispatch("candidates-expand");view.Layout(0);
+        assert(view.scroll_->bounds().y>=keyboard.y && !view.key_buttons_[globe]->GetVisible());
+        assert(view.clipboard_->GetVisible() && view.finish_buttons_[1]->GetVisible());
+        view.Dispatch("candidates-expand");view.Layout(0);
+        assert(view.key_buttons_[globe]->GetVisible() && view.keys_->bounds()==keyboard);
+      }
+    }
+    if (w>h && !docked) assert(view.preedit_->bounds().y>=preview.y &&
                     view.preedit_->bounds().y<preview.y+preview.h);
     view.Dispatch("layout");view.Layout(0);
     assert(view.popup_actions_.size()==4 && view.popup_actions_.back()=="emoji-open");
     view.Dispatch("emoji-open");view.Layout(0);
-    assert(view.popup_actions_.size()==18 && view.popup_actions_[5]=="emoji:0");
-    view.Dispatch("emoji-category:3");view.Layout(0);
-    assert(view.popup_actions_.size()==18 && view.popup_actions_[5]=="emoji:36");
-    view.Dispatch("emoji:42");
-    assert(dispatched=="emoji:42" && view.popup_->GetVisible());
+    assert(!view.popup_->GetVisible() && view.emoji_category_==0);
+    assert(view.key_actions_.size()==18 && view.key_actions_.front()=="emoji:0");
+    assert(!view.exact_scroll_->GetVisible() && !view.candidate_expand_->GetVisible());
+    for (size_t i=0;i<12;++i) {
+      const auto* item=static_cast<pen::LocalKeyboardButton*>(view.key_buttons_[i].get());
+      const auto bounds=item->bounds();
+      assert(item->emoji_font_ && bounds.w>0 && bounds.h>0);
+      assert(bounds.y+bounds.h<=view.key_buttons_[Index(view,"emoji-category:0")]->bounds().y);
+    }
+    const auto footer=view.key_buttons_[Index(view,"emoji-back")]->bounds();
+    for (size_t i=12;i<view.key_buttons_.size();++i) {
+      const auto bounds=view.key_buttons_[i]->bounds();
+      assert(bounds.y==footer.y && bounds.h==footer.h);
+      assert(bounds.x+bounds.w<=view.keys_->width() && bounds.y+bounds.h<=view.keys_->height());
+    }
+    const int created=pen::LocalKeyboardButton::created;
+    view.key_buttons_[Index(view,"emoji-category:3")]->pressed.Run();view.Layout(0);
+    assert(view.key_actions_.front()=="emoji:36" && pen::LocalKeyboardButton::created==created);
+    assert(view.key_buttons_[Index(view,"emoji-back")]->bounds()==footer);
+    auto flag=view.key_buttons_[Index(view,"emoji:42")].get();
+    assert(flag->GetText()==pen::KeyboardEmoji(42));
+    flag->pressed.Run();
+    assert(dispatched=="emoji:42" && view.emoji_category_==3);
     view.SetTouchBlocked(true);
-    assert(!view.popup_->GetVisible());
+    flag->pressed.Run();
+    assert(!view.popup_->GetVisible() && view.emoji_category_==3);
     view.SetTouchBlocked(false);
+    view.Dispatch("emoji-category:9");
+    assert(view.emoji_category_==3);
+    view.Dispatch("emoji-back");view.Layout(0);
+    assert(!view.emoji_category_ && view.key_actions_.front()=="text:q");
+    assert(view.preview_->bounds()==preview);
+    // A normal target update leaves the emoji page active, but a privacy/type
+    // change must restore the previous keys and deny stale emoji actions.
+    state.layout=2; state.page=1; view.Update(state);view.Layout(0);
+    view.Dispatch("layout");view.Dispatch("emoji-open");view.Layout(0);
+    assert(view.emoji_category_==0 && view.state_.layout==2 && view.state_.page==1);
+    state.text=u"abcd";view.Update(state);
+    assert(view.emoji_category_==0);
+    view.Dispatch("emoji-back");view.Layout(0);
+    assert(!view.emoji_category_ && view.key_actions_.front()=="text:1");
+    view.Dispatch("layout");view.Dispatch("emoji-open");
     state.can_emoji=false;
-    view.Update(state);
+    view.Update(state);view.Layout(0);
+    assert(!view.emoji_category_ && view.key_actions_.front()=="text:1");
+    dispatched.clear();view.Dispatch("emoji:42");assert(dispatched.empty());
     view.Dispatch("layout");view.Layout(0);
     assert(view.popup_actions_.size()==3);
     view.Dispatch("popup-close");
+    state.layout=0;state.page=0;view.Update(state);view.Layout(0);
   }
   std::cout<<"PASS floating preedit and lazily built protected emoji pages\n";
 }

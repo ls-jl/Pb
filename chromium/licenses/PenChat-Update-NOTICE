@@ -1,0 +1,10 @@
+Chromium native self-update bridge
+
+The Falcon package-manager invocation and Page installation coordination are
+adapted from PenChat native/launcher/src/Launcher.cpp and
+src/launcher/update.js. The Chromium adaptation adds its own process/resource
+release fence, archive revalidation and persistent operation state machine.
+
+PenChat is licensed under the Apache License, Version 2.0. The complete license
+text is retained verbatim at chromium/input-method/licenses/PenChat-LICENSE in
+source and share/licenses/pen-pinyin/PenChat-LICENSE in the runtime.

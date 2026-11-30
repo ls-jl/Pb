@@ -49,7 +49,7 @@ void CannotMix(const EndpointEvidence& secondary) {
 int main() {
   static_assert(kSourceLowBytesPerSecond == 250000);
   static_assert(kSourceSampleWindowUs == 3000000 && kSourceRequiredLowSamples == 2);
-  static_assert(kSourceRouteLimit == 24 && kSourceCandidateLimit == 2);
+  static_assert(kSourceRouteLimit == 12 && kSourcePerServerLimit == 8 && kSourceCandidateLimit == 2);
   SourcePolicy empty(kUrl, {});
   assert(!empty.FinishProbe() && !empty.primary() && !empty.SourceForNextRequest(0));
   SourcePolicy invalid(kUrl, {"", "host.example", "127.1", "192.0.2.1:443", "01.2.3.4",
@@ -139,16 +139,18 @@ int main() {
   SourcePolicy low(kUrl, {kFirst, kSecond}); Probes(low);
   for (size_t cap:{8u,12u}) {
     SourcePolicy capped(kUrl,{kFirst,kSecond}); Probes(capped);
-    capped.SetPerServerLimit(cap); assert(capped.EnableSecondaryForTrial());
+    capped.SetTotalLimit(cap); assert(capped.EnableSecondaryForTrial());
     size_t primary=0,secondary=0;
-    for (size_t active=0;active<2*cap;++active) {
+    for (size_t active=0;active<cap;++active) {
       auto route=capped.SourceForNextRequest(active,primary,secondary); assert(route);
       if (route->secondary) ++secondary; else ++primary;
-      assert(primary<=cap && secondary<=cap);
+      assert(primary<=8 && secondary<=8);
     }
-    assert(primary==cap && secondary==cap);
-    assert(!capped.SourceForNextRequest(2*cap,primary,secondary));
-    capped.PrimaryFailed(); assert(capped.routing_limit()==cap);
+    assert(primary+secondary==cap);
+    assert(!capped.SourceForNextRequest(cap,primary,secondary));
+    assert(capped.SourceForNextRequest(cap-1,primary-1,secondary));
+    if(cap==12) assert(capped.SourceForNextRequest(8,8,0)->secondary);
+    capped.PrimaryFailed(); assert(capped.routing_limit()==8);
     assert(capped.SourceForNextRequest(0,0,0)->secondary);
     capped.DisableSecondary(); assert(!capped.routing_limit());
   }
@@ -165,7 +167,7 @@ int main() {
   assert(low.SourceForNextRequest(5)->secondary);
   assert(!low.SourceForNextRequest(6)->secondary);
   assert(low.SourceForNextRequest(7)->secondary);
-  assert(!low.SourceForNextRequest(24) && !low.SourceForNextRequest(100));
+  assert(!low.SourceForNextRequest(12) && !low.SourceForNextRequest(100));
   auto preconditions = *low.probe_evidence(active_secondary.endpoint);
   low.DisableSecondary();
   assert(!low.secondary_enabled() && !low.secondary_eligible());

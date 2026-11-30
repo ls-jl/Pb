@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "base/check.h"
+#include "base/command_line.h"
 #include "base/files/file_util.h"
 #include "base/files/scoped_temp_dir.h"
 #include "base/functional/bind.h"
@@ -52,7 +53,8 @@ ArchiveResult VerifyUpdateArchive(const base::FilePath& path, Version version,
   result.target_version = version;
   result.app_id = kUpdateAppId;
   result.archive_size = 7;
-  result.archive_sha256 = "host-verifier-fact-not-a-real-sha256";
+  result.archive_sha256 = std::string(64,'a');
+  result.launch_contract_sha256 = std::string(64,'b');
   return result;
 }
 }  // namespace update
@@ -229,6 +231,39 @@ struct Harness {
   }
 };
 
+void TestChannelIsolation() {
+  Harness h;
+  h.Ready();h.Check();
+  CHECK(!h.controller->snapshot().test_channel && h.Pending("/chromium-test/").empty());
+  auto stale=h.Network().Take(h.Only("/chromium/"));
+  h.controller->ToggleTestChannel();
+  CHECK(h.controller->snapshot().channel_pending);
+  std::move(stale).Run(Response(200,"root"));
+  h.Pump();
+  CHECK(h.controller->snapshot().test_channel && h.Pending("/chromium/").empty());
+  CHECK(base::PathExists(h.work.AppendASCII("updates").AppendASCII("channel")));
+  h.Reply("/chromium-test/",Response(200,"root"));
+  h.Reply("/2.0.0/",Response(200,"release"));
+  h.Reply("release_note.md",Response(200,"test release"));
+  auto job=h.Download();
+  h.controller->ToggleTestChannel();
+  h.Pump();
+  CHECK(job->cancelled && !h.controller->snapshot().test_channel && h.installs==0);
+  CHECK(h.Pending("/chromium-test/").empty() && h.Pending("/chromium/").size()==1);
+}
+void TestPersistedChannel() {
+  for (const std::string_view value : {"test", "invalid", "stable"}) {
+    Harness h;
+    const auto root=h.work.AppendASCII("updates");
+    CHECK(base::CreateDirectory(root)); CHECK(chmod(root.value().c_str(),0700)==0);
+    Harness::Write(root.AppendASCII("channel"),std::string(value));
+    h.Ready();h.Check();
+    const bool test=value=="test";
+    CHECK(h.controller->snapshot().test_channel==test);
+    CHECK(h.Pending(test?"/chromium-test/":"/chromium/").size()==1);
+    CHECK(h.Pending(test?"/chromium/":"/chromium-test/").empty());
+  }
+}
 void DeferredManualCheck() {
   Harness h;
   h.controller->BrowserReady(); h.controller->Check(); h.controller->Check();
@@ -457,6 +492,53 @@ void FailedHandoffRetainsArchive() {
   h.controller->Cancel(); h.Pump(); CHECK(base::PathExists(job->path));
   h.controller->Shutdown(); h.Pump(); CHECK(base::PathExists(job->path));
 }
+void VerifiedReceipt(bool test_channel,bool fail_storage,bool cancel,bool download_only=false) {
+  auto* command=base::CommandLine::ForCurrentProcess();
+  command->AppendSwitch("pen-runtime");
+  command->AppendSwitchASCII("pen-session",std::string(32,'c'));
+  command->AppendSwitchASCII("pen-control-generation","7");
+  Harness h;
+  if (test_channel) {
+    h.Ready();h.controller->ToggleTestChannel();h.Pump();
+    h.Reply("/chromium-test/",Response(200,"root"));
+    h.Reply("/2.0.0/",Response(200,"release"));
+    h.Reply("release_note.md",Response(200,"release two"));
+  } else h.Available();
+  auto job=h.Download();
+  if (download_only) {
+    h.controller->Cancel();h.Available();h.controller->Download({});h.Pump();
+    job=pen::UpdateDownload::jobs.back();Harness::Write(job->path,"archive");
+  }
+  const auto path=job->path.DirName().AppendASCII("verified.v1.json");
+  if (fail_storage) CHECK(base::CreateDirectory(path));
+  std::move(job->completion).Run(true,{});
+  if (cancel) h.controller->Cancel();
+  h.Pump();
+  CHECK(base::PathExists(job->path));
+  if (fail_storage || cancel) {
+    CHECK(h.installs==0);
+    if (fail_storage) CHECK(h.controller->snapshot().message=="update_storage_failed");
+    else CHECK(!base::PathExists(path));
+  } else {
+    struct stat st{};
+    CHECK(!lstat(path.value().c_str(),&st) && S_ISREG(st.st_mode) && (st.st_mode&0777)==0600);
+    std::string bytes;
+    CHECK(base::ReadFileToString(path,&bytes));
+    auto receipt=base::JSONReader::ReadDict(bytes,base::JSON_PARSE_RFC);
+    CHECK(receipt && !receipt->FindString("path"));
+    auto field=[&](std::string_view key) {const auto* value=receipt->FindString(key);CHECK(value);return *value;};
+    CHECK(field("kind")=="pen-update-verified-v1" && field("stage")=="verified");
+    CHECK(field("appId")==pen::update::kUpdateAppId && field("session")==std::string(32,'c'));
+    CHECK(field("generation")=="7" && field("channel")== (test_channel?"test":"stable"));
+    CHECK(field("current")=="1.0.0" && field("target")=="2.0.0" && field("bytes")=="7");
+    CHECK(field("sha256")==std::string(64,'a') && field("launchContractSha256")==std::string(64,'b'));
+    CHECK(field("id").size()==32 && h.installs==(download_only?0:1));
+    if(download_only) CHECK(h.controller->snapshot().stage==UpdateStage::kVerified);
+  }
+  command->RemoveSwitch("pen-control-generation");
+  command->RemoveSwitch("pen-session");
+  command->RemoveSwitch("pen-runtime");
+}
 void InvalidArchiveNeverInstalls() {
   Harness h; h.Available(); auto job = h.Download();
   pen::update::verify_error = pen::update::ArchiveError::kBinding;
@@ -472,6 +554,7 @@ void UnavailableInstallerRetainsArchive() {
   std::move(job->completion).Run(true, {}); h.Pump();
   CHECK(h.controller->snapshot().stage == UpdateStage::kVerified);
   CHECK(h.controller->snapshot().message == "update_install_unavailable");
+  for (const auto& state : h.history) CHECK(state.stage != UpdateStage::kInstalling);
   CHECK(base::PathExists(job->path)); CHECK(h.installs == 0);
 }
 void ShutdownDuringVerification() {
@@ -882,6 +965,8 @@ void IssuesBoundedTo16() {
 
 struct Case { const char* name; void (*run)(); };
 const Case cases[] = {
+  {"test_channel_isolation", TestChannelIsolation},
+  {"test_persisted_channel", TestPersistedChannel},
   {"deferred_manual_check", DeferredManualCheck},
   {"ready_delay_manual_bypass", ReadyDelayAndManualBypass},
   {"daily_throttle_recent", [] { DailyThrottle(-23); }},
@@ -914,6 +999,11 @@ const Case cases[] = {
   {"cancel_before_verification_worker", [] { VerifyCancelled(false); }},
   {"cancel_after_verification_worker", [] { VerifyCancelled(true); }},
   {"failed_handoff_retains_archive", FailedHandoffRetainsArchive},
+  {"verified_receipt_stable", [] { VerifiedReceipt(false,false,false); }},
+  {"verified_receipt_test", [] { VerifiedReceipt(true,false,false); }},
+  {"verified_receipt_storage_error", [] { VerifiedReceipt(false,true,false); }},
+  {"verified_receipt_cancelled", [] { VerifiedReceipt(false,false,true); }},
+  {"verified_receipt_without_installer", [] { VerifiedReceipt(false,false,false,true); }},
   {"invalid_archive_never_installs", InvalidArchiveNeverInstalls},
   {"unavailable_installer_retains_archive", UnavailableInstallerRetainsArchive},
   {"shutdown_during_verification", ShutdownDuringVerification},
@@ -973,6 +1063,7 @@ const Case cases[] = {
 
 int main(int argc, char** argv) {
   CHECK(argc == 2);
+  base::CommandLine::Init(argc,argv);
   if (std::string_view(argv[1]) == "--list") {
     for (const auto& test : cases) std::puts(test.name);
     return 0;

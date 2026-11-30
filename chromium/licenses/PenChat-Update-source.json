@@ -1,0 +1,11 @@
+{
+  "project": "PenChat",
+  "base_revision": "409c23e2acc3c8750254d46ba0099ef58983d17c",
+  "snapshot": "Reviewed working-tree files supplied for Chromium native update adaptation",
+  "license": "Apache-2.0",
+  "license_path": "chromium/input-method/licenses/PenChat-LICENSE",
+  "inputs": {
+    "native/launcher/src/Launcher.cpp": "ea483cfa81ecc522098eda11e68a568b429a844fe867c7aceeeca48af481a104",
+    "src/launcher/update.js": "c95f4fc6b741c25ebabd7560650c757e4f8f1dcee03bb21516f963b18c32a1b0"
+  }
+}

@@ -73,7 +73,9 @@ parser.add_argument('--diagnostic-timeout-seconds', type=int, help='0 disables t
 parser.add_argument('--mali-experiment',action='store_true',help='Explicit fixed g29 diagnostic package; never ordinary')
 parser.add_argument('--test-url', default='', help='Temporary LAN fixture; no diagnostic HTML is packaged')
 parser.add_argument('--update-download-trial', default='', help='Diagnostics only: same-origin AMR transport/verifier trial; never installs')
-parser.add_argument('--update-connections', type=int, choices=(8,12), default=12)
+parser.add_argument('--update-connections', type=int, choices=(8,12), default=12,
+                    help='Diagnostic total asynchronous HTTP task cap; at most 8 per server and 12 overall')
+parser.add_argument('--update-install-trial', default='', help='Diagnostics only: verify a local private trial/candidate.amr and exercise native self-install to this target version')
 parser.add_argument('--keyboard-backend', choices=('auto','textarea','global'), default='auto', help='Legacy data compatibility only; renderer is always Chromium Views')
 upload_group = parser.add_mutually_exclusive_group()
 upload_group.add_argument('--log-upload-token-file', type=Path,
@@ -98,6 +100,10 @@ generated_assets = package_assets(upload_token, beta_auto_upload=args.beta_auto_
 if args.without_log_upload:
     print('WARNING: OFFLINE PACKAGE: diagnostic upload is disabled; do not distribute as a log-collecting beta.', file=sys.stderr)
 instrumented = args.capture or args.diagnostics
+if args.update_install_trial:
+    import re
+    if not args.diagnostics or not re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)',args.update_install_trial) or args.update_download_trial:
+        parser.error('Native update trial requires diagnostics, one canonical target version and no transport trial')
 if args.update_download_trial:
     from urllib.parse import urlsplit
     trial = urlsplit(args.update_download_trial)
@@ -245,6 +251,8 @@ config['props']['browser_diagnostic_data_tag'] = args.diagnostic_data_tag
 if args.update_download_trial:
     config['props']['browser_update_download_trial'] = args.update_download_trial
     config['props']['browser_update_connections'] = args.update_connections
+if args.update_install_trial:
+    config['props']['browser_update_install_trial'] = args.update_install_trial
 config_path.write_text(json.dumps(config, indent=2) + '\n')
 launch_contract = make_launch_contract(jsapi_sha256,
     runtime_binding['packaged_manifest_sha256'], runtime=manifest, jsapi_build_text=jsapi_build_text,

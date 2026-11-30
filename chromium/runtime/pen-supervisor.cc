@@ -13,6 +13,7 @@
 #include "../shared/pen-code-cache-policy.h"
 #include "../shared/pen-gpu-upload-reclaim-policy.h"
 #include "../shared/pen-run-evidence.h"
+#include "../shared/pen-update-bridge.h"
 #include "pen-shared-memory.h"
 #include "pen-memory-safety.h"
 #include "pen-system-heap-profile.h"
@@ -598,7 +599,7 @@ bool clearIpcDirectory(const std::string& path, int fd) {
       if (entry.st_uid != geteuid() || (!S_ISREG(entry.st_mode) && !S_ISSOCK(entry.st_mode)) || unlinkat(fd, name, 0)) return false;
     } else if (errno != ENOENT) return false;
   }
-  for (const char* name : {"browser-ready", "prefer-60hz", "display-rate-millihz"}) {
+  for (const char* name : {"browser-ready", "prefer-60hz", "display-rate-millihz", "navigation-dpi", "plane-release"}) {
     struct stat receipt;
     if (!fstatat(fd, name, &receipt, AT_SYMLINK_NOFOLLOW)) {
       if (!S_ISREG(receipt.st_mode) || receipt.st_uid != geteuid() ||
@@ -1029,6 +1030,7 @@ int main(int argc, char** argv) {
     int ipcFd = open(ipc.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
     if (ipcFd < 0) { result = 93; break; }
     common["XDG_RUNTIME_DIR"] = ipc;
+    common["CHROMIUM_PLATFORM_GENERATION"] = std::to_string(epoch);
     if (!env("CHROMIUM_CAPTURE_SOCKET").empty()) {
       common["CHROMIUM_CAPTURE_DIRECTORY"] = ipc;
       common["CHROMIUM_CAPTURE_SOCKET"] = ipc + "/capture.sock";
@@ -1185,7 +1187,14 @@ int main(int argc, char** argv) {
           "--enable-logging=stderr", "--log-level=1", "--alsa-output-device=default",
           "--pen-audio-library=firmware"};
       if (audioBufferFrames) args.push_back("--audio-buffer-size=" + std::to_string(audioBufferFrames));
-      if (pen::platform::ReadRoundedDisplay()) args.push_back("--pen-rounded-display");
+      const auto ui_profile=pen::platform::ReadDisplayUiProfile();
+      if (ui_profile.rounded) args.push_back("--pen-rounded-display");
+      if (ui_profile.tall_display) args.push_back("--pen-tall-display-ui");
+      const auto dpi=readPrivate(ipc,"navigation-dpi");
+      if (dpi.size()==3 && dpi.find_first_not_of("0123456789")==std::string::npos) {
+        const int value=std::stoi(dpi);
+        if (value>=100 && value<=650) args.push_back("--pen-navigation-dpi="+dpi);
+      }
       if(generatedCodeCacheTrial) {
         args.push_back("--pen-generated-code-cache=profile-v1");
         std::fprintf(stderr,"Pen generated code cache: policy=profile-v1 baseline_memory=1\n");
@@ -1212,12 +1221,14 @@ int main(int argc, char** argv) {
       if (restoreTabs) args.push_back("--pen-resume-session");
       if (env("CHROMIUM_PEN_DIAGNOSTICS") == "1") {
         args.push_back("--pen-diagnostics"); args.push_back("--remote-debugging-port=9222");
+        const auto installTrial=env("CHROMIUM_PEN_UPDATE_INSTALL_TRIAL");
+        if (pen_update_bridge::Version(installTrial)) args.push_back("--pen-update-install-trial="+installTrial);
         const auto updateTrial=env("CHROMIUM_PEN_UPDATE_DOWNLOAD_TRIAL");
         if (!updateTrial.empty() && updateTrial.size()<=2048) {
           args.push_back("--pen-update-download-trial="+updateTrial);
           const auto connections=env("CHROMIUM_PEN_UPDATE_CONNECTIONS");
           if (connections=="8" || connections=="12")
-            args.push_back("--pen-update-connections-per-server="+connections);
+            args.push_back("--pen-update-connections-total="+connections);
         }
       }
       if (captureProbe) args.push_back("--pen-capture-consent-probe");
@@ -1296,7 +1307,7 @@ int main(int argc, char** argv) {
       // retry on CPU once the current child has actually presented a frame.
       if (!platform.presented() && !stopping) observePresentation();
       if (!result && browser.code >= 0) result = browser.code;
-      if (!platform.presented() && !stopping && result && (result < 72 || result > 75) &&
+      if (!platform.presented() && !stopping && result && (result < 71 || result > 75) &&
           platform.first_failure() != PEN_GPU_FIRST_FRAME) {
         platform.Fail(PEN_GPU_FIRST_FRAME, result);
         gpuTrace.Event(PEN_GPU_FIRST_FRAME, PEN_GPU_FAILED, PEN_GPU_EXIT, result);
@@ -1316,7 +1327,10 @@ int main(int argc, char** argv) {
     const bool routeGone = captureAudio.empty() || (browserGone && captureRoute.Recover());
     if (!captureAudio.empty()) std::fprintf(stderr, "Pen capture route cleanup: cleared=%d generation=%u\n", routeGone, epoch);
     if (!routeGone) { fail("Capture route cleanup unproven; retaining recovery journal"); result = 93; }
+    const pid_t compositorLeader=compositor.pid;
     const bool compositorGone = finishConsumer(compositor, "compositor", session, epoch);
+    const bool planesReleased = compositorGone && compositorLeader>1 &&
+        readPrivate(ipc,"plane-release")==gpuOwnerAck(session,epoch,compositorLeader,"released");
     if (decoder >= 0) {
       struct stat owned, current;
       if (!fstat(decoder, &owned) && !lstat("/dev/video-dec0", &current) && owned.st_dev == current.st_dev && owned.st_ino == current.st_ino)
@@ -1359,7 +1373,31 @@ int main(int argc, char** argv) {
     }
     const bool presented = platform.presented();
     const bool released = pmReturned && browserGone && routeGone && compositorGone && gpuGone && ipcCleared;
-    if (result && !stopping && (result < 72 || result > 75))
+    if (stopping) {
+      try {
+        pen_update_bridge::Journal journal(var,true);
+        journal.CancelSession(session);
+      } catch (...) { /* No release/installation is admitted after Home. */ }
+    }
+    if (result == pen_update::kInstallExitCode) {
+      try {
+        pen_update_bridge::Need(!stopping && released && planesReleased && browser.code == 71 &&
+            WIFEXITED(browser.waitStatus), "update_teardown_incomplete");
+        pen_update_bridge::Journal journal(var,true);
+        stopRequested();
+        if(stopping)journal.CancelSession(session);
+        pen_update_bridge::Need(!stopping,"update_cancelled_before_release");
+        const auto job = journal.Load(journal.Active());
+        pen_update_bridge::Need(job.at("stage") == "prepared" && job.at("session") == session &&
+            job.at("generation") == std::to_string(epoch) &&
+            job.at("supervisor") == std::to_string(getpid()) &&
+            job.at("birth") == std::to_string(pen_update_bridge::Birth(getpid())), "update_handoff_mismatch");
+        journal.Released(job);
+      } catch (...) {
+        fail("Update exit without a matching released native handoff"); result = 76;
+      }
+    }
+    if (result && !stopping && (result < 71 || result > 75))
       platform.Fail(presented ? PEN_GPU_GENERATION_END : PEN_GPU_FIRST_FRAME, result);
     std::fprintf(stderr, "Pen platform startup: generation=%u profile=%s route=%u weston=%d first_failure=%u\n",
         epoch, profile.empty()?"unselected":profile.c_str(), static_cast<unsigned>(gpuTrace.value.record.route),
@@ -1395,10 +1433,10 @@ int main(int argc, char** argv) {
       if (result == 73) forceCpu = false;
     }
     gpuTrace.Event(PEN_GPU_GENERATION_END,stopping?PEN_GPU_CANCELLED:
-        (presented && result==0)?PEN_GPU_OK:PEN_GPU_FAILED,PEN_GPU_EXIT,result);
+        (presented && (result==0 || result==71))?PEN_GPU_OK:PEN_GPU_FAILED,PEN_GPU_EXIT,result);
   } while (resume || retryStartup);
   const std::string reason = memoryStopped && result == 137 ? "memory_pressure" :
-      result == 74 || (result == 0 && everReady) ? "user_shutdown" : result == 72 ? "rotation_change" :
+      result == 71 ? "update_install" : result == 74 || (result == 0 && everReady) ? "user_shutdown" : result == 72 ? "rotation_change" :
       result == 143 ? "host_stop" : result == 124 ? "diagnostic_timeout" :
       !everReady ? "start_failed" : "crash";
   std::string mode = readPrivate(var, "display-mode");

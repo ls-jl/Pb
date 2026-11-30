@@ -2,6 +2,7 @@
 #pragma once
 
 #include "../shared/pen-gpu-diagnostics.h"
+#include "../shared/pen-update-job.h"
 #include "pen_exit.h"
 #include <string_view>
 #include <vector>
@@ -112,7 +113,7 @@ class Startup {
   bool RetryOnCpu(int exit, bool stopping, bool released) const {
     return !stopping && released && (accelerated() || probe_timed_out_) && !presented_ &&
         !retrying_cpu_ && !require_diagnostic_gpu_ && mode_ == PEN_GPU_MODE_AUTO &&
-        (exit < 72 || exit > 76);
+        (exit < pen_update::kInstallExitCode || exit > 76);
   }
 
  private:

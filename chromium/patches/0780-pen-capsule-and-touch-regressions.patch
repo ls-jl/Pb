@@ -1,0 +1,55 @@
+diff --git a/third_party/blink/renderer/core/frame/web_frame_widget_test.cc b/third_party/blink/renderer/core/frame/web_frame_widget_test.cc
+index d02e6fc..92efa69 100644
+--- a/third_party/blink/renderer/core/frame/web_frame_widget_test.cc
++++ b/third_party/blink/renderer/core/frame/web_frame_widget_test.cc
+@@ -97,6 +97,50 @@ class TouchMoveEventListener final : public NativeEventListener {
+ 
+ class WebFrameWidgetSimTest : public SimTest {};
+ 
++TEST_F(WebFrameWidgetSimTest, PenCapsuleHeadroomLeavesOriginalPositionVisible) {
++  SimRequest request("https://example.com/feed", "text/html");
++  LoadURL("https://example.com/feed");
++  request.Complete("<!doctype html><body style='height:4000px;margin:0'>feed</body>");
++  Compositor().BeginFrame();
++  auto* view = GetDocument().View();
++  auto* area = view->LayoutViewport();
++  ASSERT_TRUE(area);
++  const auto size = view->GetLayoutSize();
++  const auto bottom = area->MaximumScrollOffsetInt().y();
++  view->SetPenScrollMargins(64, 0);
++  Compositor().BeginFrame();
++  EXPECT_EQ(size, view->GetLayoutSize());
++  EXPECT_EQ(ScrollOffset(), area->GetScrollOffset());
++  EXPECT_EQ(-64, area->MinimumScrollOffsetInt().y());
++  EXPECT_EQ(bottom, area->MaximumScrollOffsetInt().y());
++  area->SetScrollOffset(ScrollOffset(0, -64), mojom::blink::ScrollType::kUser,
++                        cc::ScrollSourceType::kRelativeScroll);
++  EXPECT_EQ(ScrollOffset(0, -64), area->GetScrollOffset());
++  view->SetPenScrollMargins(0, 0);
++  Compositor().BeginFrame();
++  EXPECT_EQ(ScrollOffset(), area->GetScrollOffset());
++}
++
++TEST_F(WebFrameWidgetSimTest, PenKeyboardGestureWithoutPointerDown) {
++  SimRequest request("https://example.com/search", "text/html");
++  LoadURL("https://example.com/search");
++  request.Complete(R"HTML(<!doctype html><input id="q"
++      style="position:absolute;left:0;top:0;width:160px;height:44px">)HTML");
++  Compositor().BeginFrame();
++  auto* editor = GetDocument().getElementById(AtomicString("q"));
++  ASSERT_TRUE(editor);
++  editor->Focus();
++  auto* widget = WebView().MainFrameViewWidget();
++  WebGestureEvent tap(WebInputEvent::Type::kGestureTap, WebInputEvent::kNoModifiers,
++                      base::TimeTicks::Now(), WebGestureDevice::kTouchscreen);
++  tap.data.tap.tap_count = 1;
++  tap.SetPositionInWidget(gfx::PointF(30, 20));
++  widget->HandleInputEvent(WebCoalescedInputEvent(tap, ui::LatencyInfo()));
++  auto info = widget->TextInputInfo();
++  EXPECT_EQ(info.pen_pointer_time_us, tap.TimeStamp().since_origin().InMicroseconds());
++  EXPECT_TRUE(info.pen_pointer_hit);
++}
++
+ TEST_F(WebFrameWidgetSimTest, PenKeyboardNativeHitAndRetainedFocus) {
+   SimRequest request("https://example.com/pen-keyboard.html", "text/html");
+   LoadURL("https://example.com/pen-keyboard.html");

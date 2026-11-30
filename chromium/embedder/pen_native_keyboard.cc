@@ -4,6 +4,7 @@
 #include "pen_browser/pen_native_keyboard.h"
 #include "pen_browser/pen_keyboard_edit.h"
 #include "pen_browser/pen_keyboard_session.h"
+#include "pen_browser/pen_local_keyboard_layout.h"
 #include "pen_browser/pen_local_keyboard_view.h"
 
 #include "base/command_line.h"
@@ -55,6 +56,10 @@ NativeKeyboard::NativeKeyboard(views::Widget* widget, views::Textfield* address,
            base::TaskShutdownBehavior::BLOCK_SHUTDOWN})),
       address_confirm_(std::move(address_confirm)) {
   const auto* command = base::CommandLine::ForCurrentProcess();
+  const auto bounds=widget_->GetWindowBoundsInScreen();
+  phone_=command->HasSwitch("pen-tall-display-ui") ||
+      LocalKeyboardUsesWideDock(bounds.width(),bounds.height()) ||
+      (bounds.height()>bounds.width() && LocalKeyboardUsesPenChat(bounds.width(),bounds.height()));
   bool required = command->HasSwitch("pen-runtime") || command->HasSwitch("pen-session");
   session_ = ResolveKeyboardSession(command->GetSwitchValueASCII("pen-session"), required,
       required ? std::string() : base::Uuid::GenerateRandomV4().AsLowercaseString());
@@ -77,6 +82,7 @@ void NativeKeyboard::OnBlur() {
   CancelTap();
   if (local_open_ && local_view_) {
     activation_contacts_.clear();
+    key_contact_phone_=false;
     local_view_->CancelHeldKeys();
     local_view_->SetTouchBlocked(false);
   }
@@ -86,7 +92,10 @@ void NativeKeyboard::OnInputMethodDestroyed(const ui::InputMethod*) {
   input_method_ = nullptr;
 }
 void NativeKeyboard::OnCaretBoundsChanged(const ui::TextInputClient*) {
-  if (!id_.empty() && !CurrentTarget()) Finish("superseded", "focus_changed");
+  if (!id_.empty() && !CurrentTarget()) {
+    if (IsDockedOpen()) { SchedulePhoneFocusCheck();return; }
+    Finish("superseded", "focus_changed");
+  }
   if (local_open_) { ScheduleLocalRefresh(); return; }
   if (id_.empty()) TryOpen();
 }
@@ -112,18 +121,20 @@ void NativeKeyboard::ClearEditor() {
   editor_kind_.clear();
 }
 void NativeKeyboard::Activate(gfx::Point point, base::TimeTicks event_time) {
-  if (!id_.empty()) return;
+  if (!id_.empty() && !IsDockedOpen()) return;
   activated_ = base::TimeTicks::Now();
-  activation_started_ = activated_;
   activation_event_time_us_ = event_time.since_origin().InMicroseconds();
+  activation_release_us_ = 0;
   activation_point_ = point + widget_->GetWindowBoundsInScreen().OffsetFromOrigin();
   retired_tap_frames_.clear();
   ++activation_;
   activation_pending_ = true;
 }
-void NativeKeyboard::CompleteTap() {
+void NativeKeyboard::CompleteTap(base::TimeTicks release) {
   if (!activation_pending_) return;
   activation_pending_ = false;
+  activation_release_us_ = release.since_origin().InMicroseconds();
+  evidence_retries_ = 3;
   activated_ = base::TimeTicks::Now();
   // Focus/text settle on release. DOWN alone cannot activate the keyboard.
   activation_timer_.Start(FROM_HERE, base::Milliseconds(80), this, &NativeKeyboard::TryOpen);
@@ -151,16 +162,21 @@ void NativeKeyboard::OnTouchEvent(ui::TouchEvent* event) {
   const int id = event->pointer_details().id;
   if ((event->type() == ui::EventType::kTouchReleased ||
        event->type() == ui::EventType::kTouchCancelled) && !activation_contacts_.count(id)) {
-    if (local_open_) event->StopPropagation();
+    if (local_open_ && !phone_) event->StopPropagation();
     return;  // A late terminal cannot cancel or complete a newer contact.
   }
-  if (local_open_) {
+  gfx::Point screen=event->root_location()+widget_->GetWindowBoundsInScreen().OffsetFromOrigin();
+  const bool over_keys=local_view_ && local_view_->GetBoundsInScreen().Contains(screen);
+  if (local_open_ && (!phone_ || key_contact_phone_ ||
+      (over_keys && event->type()==ui::EventType::kTouchPressed && activation_contacts_.empty()))) {
     if (event->type() == ui::EventType::kTouchPressed) {
+      if (phone_) key_contact_phone_=true;
       activation_contacts_.insert(id);
       if (activation_contacts_.size() > 1 && local_view_) local_view_->SetTouchBlocked(true);
     } else if (event->type() == ui::EventType::kTouchReleased ||
                event->type() == ui::EventType::kTouchCancelled) {
       activation_contacts_.erase(id);
+      if (activation_contacts_.empty()) key_contact_phone_=false;
       if (activation_contacts_.empty() && local_view_) local_view_->SetTouchBlocked(false);
       if (event->type() == ui::EventType::kTouchCancelled && local_view_)
         local_view_->CancelHeldKeys();
@@ -176,22 +192,24 @@ void NativeKeyboard::OnTouchEvent(ui::TouchEvent* event) {
     if ((point - activation_point_).LengthSquared() > 64) CancelTap();
   } else if (event->type() == ui::EventType::kTouchReleased) {
     activation_contacts_.erase(id);
-    if (activation_contacts_.empty()) CompleteTap();
+    if (activation_contacts_.empty()) CompleteTap(event->time_stamp());
   } else if (event->type() == ui::EventType::kTouchCancelled) {
     activation_contacts_.erase(id); CancelTap();
   }
 }
 void NativeKeyboard::OnMouseEvent(ui::MouseEvent* event) {
-  if (local_open_) return;
+  if (local_open_ && (!phone_ || (local_view_ && local_view_->GetBoundsInScreen().Contains(
+      event->root_location()+widget_->GetWindowBoundsInScreen().OffsetFromOrigin())))) return;
   if (event->flags() & ui::EF_IS_SYNTHESIZED) return;
   if (event->type() == ui::EventType::kMousePressed) Activate(event->root_location(), event->time_stamp());
-  else if (event->type() == ui::EventType::kMouseReleased) CompleteTap();
+  else if (event->type() == ui::EventType::kMouseReleased) CompleteTap(event->time_stamp());
   else if (event->type() == ui::EventType::kMouseDragged) {
     const gfx::Point point = event->root_location() + widget_->GetWindowBoundsInScreen().OffsetFromOrigin();
     if ((point - activation_point_).LengthSquared() > 64) CancelTap();
   }
 }
 void NativeKeyboard::OnFocusChangedInPage(const content::FocusedNodeDetails&) {
+  if (IsDockedOpen()) { SchedulePhoneFocusCheck();return; }
   if (!id_.empty() && !address_target_ && !editor_target_) Finish("superseded", "editable_node_changed");
   TryOpen();
 }
@@ -217,7 +235,8 @@ void NativeKeyboard::PrimaryMainFrameRenderProcessGone(base::TerminationStatus) 
   if(!id_.empty() && !address_target_ && !editor_target_) Finish("superseded","renderer_gone");
 }
 void NativeKeyboard::TryOpen() {
-  if (session_.empty() || !id_.empty() || activation_pending_ || !input_method_ || activation_ == consumed_activation_ ||
+  const bool replacing=IsDockedOpen();
+  if (session_.empty() || (!id_.empty() && !replacing) || activation_pending_ || !input_method_ || activation_ == consumed_activation_ ||
       activated_.is_null() || base::TimeTicks::Now() - activated_ < base::Milliseconds(80) ||
       base::TimeTicks::Now() - activated_ > base::Milliseconds(1500)) return;
   auto* client = input_method_->GetTextInputClient();
@@ -226,43 +245,61 @@ void NativeKeyboard::TryOpen() {
   if (!backend.empty() && backend != "local" && backend != "system") return;
   const bool local = backend != "system";
   auto* frame = web_contents()->GetFocusedFrame();
-  address_target_ = client == static_cast<ui::TextInputClient*>(address_.get());
-  editor_target_ = client == editor_.get();
-  if (address_target_ && !address_->GetBoundsInScreen().Contains(activation_point_)) return;
-  if (web_input_blocked_ && !address_target_ && !editor_target_) return;
-  if (!address_target_ && !editor_target_ && (!frame || !frame->IsRenderFrameLive())) return;
-  web_node_id_ = 0;
-  if (!address_target_ && !editor_target_) {
+  const bool address = client == static_cast<ui::TextInputClient*>(address_.get());
+  const bool editor = client == editor_.get();
+  if (address && !address_->GetBoundsInScreen().Contains(activation_point_)) return;
+  if (web_input_blocked_ && !address && !editor) return;
+  if (!address && !editor && (!frame || !frame->IsRenderFrameLive())) return;
+  int node = 0;
+  if (!address && !editor) {
     for (auto* ancestor = frame; ancestor; ancestor = ancestor->GetParentOrOuterDocument()) {
       if (retired_tap_frames_.contains(ancestor->GetFrameTreeNodeId())) return;
     }
     auto constraint = content::GetPenTextInputConstraint(web_contents());
-    if (!constraint || constraint->frame != frame->GetGlobalId()) return;
-    // The focused node alone is not tap evidence: a page can retain its old
-    // input focus after an unrelated, prevented touch. Require the same native
-    // press in its routed widget, then a native hit or a fresh focus request.
-    if (activation_event_time_us_ <= 0 ||
-        constraint->pointer_time_us != activation_event_time_us_) return;
-    const bool focused_after_press = constraint->focus_time_us >=
-        activation_started_.since_origin().InMicroseconds() &&
+    const bool routed = constraint && constraint->frame == frame->GetGlobalId() &&
+        activation_event_time_us_ > 0 && constraint->pointer_time_us > 0 &&
+        (constraint->pointer_time_us == activation_event_time_us_ ||
+         constraint->pointer_time_us == activation_release_us_);
+    const bool focused_after_press = routed &&
+        constraint->focus_time_us >= activation_event_time_us_ &&
         constraint->focus_time_us <= base::TimeTicks::Now().since_origin().InMicroseconds();
-    if (!constraint->pointer_hit && !focused_after_press) return;
-    web_node_id_ = constraint->node_id;
+    if (!routed || (!constraint->pointer_hit && !focused_after_press)) {
+      // TextInputState and the focus notification may arrive in either order.
+      if (evidence_retries_ > 0 && !activation_timer_.IsRunning()) {
+        --evidence_retries_;
+        activation_timer_.Start(FROM_HERE, base::Milliseconds(180), this, &NativeKeyboard::TryOpen);
+      }
+      return;
+    }
+    node = constraint->node_id;
   }
-  target_ = client->AsWeakPtr();
-  frame_ = address_target_ || editor_target_ ? content::GlobalRenderFrameHostId() : frame->GetGlobalId();
+  const auto next_frame=address || editor?content::GlobalRenderFrameHostId():frame->GetGlobalId();
   consumed_activation_ = activation_;
+  if (replacing && client==target_.get() && frame_==next_frame && web_node_id_==node) return;
+  address_target_=address;editor_target_=editor;web_node_id_=node;
+  target_ = client->AsWeakPtr();
+  frame_ = next_frame;
   id_ = base::Uuid::GenerateRandomV4().AsLowercaseString();
   const bool latin = address_target_ || client->GetTextInputType() == ui::TEXT_INPUT_TYPE_URL ||
       client->GetTextInputType() == ui::TEXT_INPUT_TYPE_EMAIL;
   if (local) {
     // These handles belong to the covered editor, not the keyboard preview.
-    if (address_target_ || editor_target_)
+    if (!phone_ && (address_target_ || editor_target_))
       static_cast<views::Textfield*>(client)->DestroyTouchSelection();
-    OpenLocal(latin, Numeric(client));
+    OpenLocal(latin, Numeric(client),replacing);
     return;
   }
   OpenSystem();
+}
+void NativeKeyboard::SchedulePhoneFocusCheck() {
+  if (!phone_focus_timer_.IsRunning())
+    phone_focus_timer_.Start(FROM_HERE,base::Milliseconds(250),this,&NativeKeyboard::CheckPhoneFocus);
+}
+void NativeKeyboard::CheckPhoneFocus() {
+  if (!IsDockedOpen()) return;
+  if (activation_pending_) return;
+  TryOpen();
+  if (!CurrentTarget()) Finish("superseded", "docked_focus_changed");
 }
 void NativeKeyboard::OpenSystem() {
   if (id_.empty() || !system_id_.empty()) return;

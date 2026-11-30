@@ -15,7 +15,9 @@ def run(source=None,output=None):
     source=source or ROOT/'chromium/embedder/pen_window_menus.cc'
     raw=source.read_bytes();text=raw.decode()
     signatures=('void Window::SetToolbarVisible(', 'void Window::QueueCapsuleSettle(',
-        'void Window::CancelToolbarVisibility(', 'void Window::OnGestureEvent(',
+        'void Window::CancelToolbarVisibility(', 'void Window::ResetToolbarTouchTracking(',
+        'bool Window::CanDragCapsule(', 'void Window::OnInputEvent(',
+        'void Window::OnInputEventAck(', 'void Window::OnTouchEvent(',
         'void Window::RenderWidgetHostDestroyed(', 'bool Window::BeginRestart(')
     methods='\n'.join(method(text,signature) for signature in signatures)
     template=Path(__file__).with_name('toolbar_lifecycle_fixture.cc').read_text()

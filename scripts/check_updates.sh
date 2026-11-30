@@ -2,6 +2,12 @@
 set -eu
 cd "$(dirname "$0")/.."
 python3 chromium/tests/test_update_model.py
+python3 chromium/tests/test_update_bridge.py
+python3 chromium/tests/test_update_result.py
+python3 chromium/tests/test_update_submit.py
+python3 chromium/tests/test_update_elf.py
+python3 chromium/tests/test_update_plane_release.py
+node scripts/test_update_install.mjs
 python3 chromium/tests/test_update_resume.py
 python3 chromium/tests/test_update_body_window.py
 python3 chromium/tests/test_update_sources.py

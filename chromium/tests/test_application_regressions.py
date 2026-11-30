@@ -42,9 +42,15 @@ counter.write_text(str(attempt))
 (var / 'arguments').write_text(json.dumps(sys.argv[1:]))
 case = os.environ['APP_TEST_CASE']
 if case in ('ready-exit', 'ready-restart-fail') and attempt == 1:
+    generation = next(arg.split('=', 1)[1] for arg in sys.argv
+                      if arg.startswith('--pen-control-generation='))
+    receipt = Path(os.environ['XDG_RUNTIME_DIR']) / 'browser-ready'
+    receipt.write_text('\\n'.join((os.environ['CHROMIUM_SESSION_ID'], generation, str(os.getpid()))))
+    receipt.chmod(0o600)
+if case == 'stale-ready-marker':
     (var / 'browser-ready').write_text(os.environ['CHROMIUM_SESSION_ID'])
 if case == 'ready-restart-fail' and attempt == 1: raise SystemExit(73)
-raise SystemExit(0 if case in ('exit-zero', 'ready-exit') else 42)
+raise SystemExit(0 if case in ('exit-zero', 'ready-exit', 'stale-ready-marker') else 42)
 '''
 
 
@@ -62,8 +68,10 @@ class ApplicationRegressions(unittest.TestCase):
 
     def test_panel_stack_executes_actual_show_back_and_close(self):
         source = (PROJECT / 'chromium/embedder/pen_window_menus.cc').read_text()
-        methods = '\n'.join(method(source, 'void Window::' + name + '(')
-                            for name in ('CancelToolbarVisibility', 'ShowPanel', 'BackPanel', 'ClosePanel'))
+        methods = '\n'.join(method(source, result + ' Window::' + name + '(')
+            for result, name in (('void', 'CancelToolbarVisibility'), ('void', 'ShowPanel'),
+                ('void', 'BackPanel'), ('void', 'ClosePanel'), ('void', 'DismissPanel'),
+                ('bool', 'CanNavigateChrome'), ('void', 'NavigateChrome'), ('bool', 'CanSwipeBack')))
         with tempfile.TemporaryDirectory(prefix='app-panels-') as temporary:
             root = Path(temporary)
             path = root / 'panel.cc'
@@ -162,6 +170,7 @@ class ApplicationRegressions(unittest.TestCase):
                 self.assertFalse(receipt['everReady'])
                 self.assertIn(url, json.loads((var / 'arguments').read_text()))
             for case, reason, ready in [('exit-zero', 'start_failed', False),
+                    ('stale-ready-marker', 'start_failed', False),
                     ('ready-exit', 'user_shutdown', True), ('ready-restart-fail', 'crash', True)]:
                 result, receipt, var = run(APP_TEST_CASE=case)
                 self.assertEqual(receipt['reason'], reason, result.stderr)

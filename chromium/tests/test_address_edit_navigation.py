@@ -47,6 +47,7 @@ struct Contents {std::u16string GetTitle(){return u"Title";}
  Controller controller;Controller& GetController(){return controller;}};
 struct Departure {int calls=0;void Cancel(){++calls;}};
 struct Timer {int stops=0;void Stop(){++stops;}};
+struct LayoutRoot {void InvalidateLayout(){}};
 #define FROM_HERE 0
 namespace pen {
 struct Window {
@@ -56,6 +57,14 @@ struct Window {
  std::optional<std::pair<bool,bool>> navigation_buttons_;
  Timer toolbar_timer_;
  pen::CapsuleState capsule_;bool capsule_web_gesture_=true;Timer capsule_animation_;
+ bool capsule_controls_held_=false;
+ LayoutRoot root; LayoutRoot* root_=&root;
+ const void* capsule_scroll_widget_=nullptr;
+ int capsule_scroll_begin_=0,capsule_scroll_sent_=0,capsule_scroll_ack_=0,capsule_release_=0;
+ bool internal_visible=false;
+ int internal_index_=-1;
+ std::vector<int> internal_entries_;
+ std::optional<int> sent_scroll_tail_=46;
  uint64_t toolbar_visibility_epoch_=9;
  struct Tab {std::string url="https://old.test/",title="old";};
  struct {struct {int id=1;}profile;std::vector<Tab> tabs{Tab{}};}state_;
@@ -65,13 +74,16 @@ struct Window {
  Tasks tasks;Tasks* io_=&tasks;Contents contents;Contents* contents_=&contents;
  BrowserStore* store_=nullptr;
  struct Factory {base::WeakPtr<Window>GetWeakPtr(){return {};}}weak_factory_;
- int captured=0,persisted=0,toolbar=0,extension_events=0,permission_updates=0;
+ int captured=0,persisted=0,toolbar=0,extension_events=0,permission_updates=0,input_widget_refreshes=0;
  void InstallRecoveryView(){}void ApplyPageZoom(){}void PublishGesturePolicy(){}
  void CaptureTab(){++captured;}void Persist(const char*){++persisted;}
  void SchedulePersist(){++persisted;}void QueueVisit(bool){++tasks.calls;}
  void UpdateToolbar(){++toolbar;}void TitleWasSet(void*){}
  void NotifyExtensionTabsChanged(){++extension_events;}
  void UpdatePermissionStatus(){++permission_updates;}
+ bool InternalPageVisible()const{return internal_visible;}
+ void ResetPageTools(){}
+ void RefreshToolbarInputWidgets(){++input_widget_refreshes;}
  void DidFinishNavigation(content::NavigationHandle*);
  void CancelToolbarVisibility();
 };
@@ -90,6 +102,7 @@ int main(){
   assert(w.captured==0&&w.persisted==1&&w.toolbar==1&&w.tasks.calls==1);
   assert(w.extension_events==1);
   assert(w.permission_updates==1);
+  assert(w.input_widget_refreshes==1);
   assert(!w.capsule_web_gesture_ && w.capsule_animation_.stops==1 && w.toolbar_visibility_epoch_==10 && w.toolbar_timer_.stops==1);
  }
  for(int mode=0;mode<3;++mode){
@@ -99,11 +112,19 @@ int main(){
   if(mode==2)nav.committed=false;
   w.DidFinishNavigation(&nav);assert(w.field.writes==0&&w.captured==0&&w.tasks.calls==0&&w.extension_events==0);
   assert(w.permission_updates==(mode==1?1:0));
+  assert(w.input_widget_refreshes==0);
   assert(w.capsule_web_gesture_ && w.capsule_animation_.stops==0 && w.toolbar_visibility_epoch_==9 && w.toolbar_timer_.stops==0);
  }
  pen::Window same;content::NavigationHandle nav;nav.same=true;
  same.DidFinishNavigation(&nav);
  assert(same.capsule_web_gesture_ && same.capsule_animation_.stops==0 && same.toolbar_visibility_epoch_==9 && same.toolbar_timer_.stops==0);
+ assert(same.sent_scroll_tail_==46);
+ assert(!same.input_widget_refreshes);
+ pen::Window internal;
+ internal.internal_visible=true;internal.internal_index_=0;internal.internal_entries_={7};
+ nav.same=false;internal.DidFinishNavigation(&nav);
+ assert(internal.field.writes==0 && internal.capsule_web_gesture_ && internal.internal_entries_.size()==1);
+ assert(!internal.sent_scroll_tail_ && internal.persisted==1);
 }
 '''
 

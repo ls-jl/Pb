@@ -1,0 +1,65 @@
+// Copyright 2026 The Chromium Authors
+// Use of this source code is governed by a BSD-style license in LICENSE.
+#ifndef PEN_BROWSER_INTERNAL_PAGE_H_
+#define PEN_BROWSER_INTERNAL_PAGE_H_
+
+#include <string>
+#include <vector>
+
+#include "base/functional/callback.h"
+#include "base/memory/weak_ptr.h"
+#include "content/public/browser/frame_tree_node_id.h"
+#include "content/public/browser/navigation_throttle.h"
+#include "content/public/browser/weak_document_ptr.h"
+#include "content/public/browser/web_contents_observer.h"
+#include "content/public/browser/web_contents_user_data.h"
+#include "services/network/public/mojom/url_loader_factory.mojom-forward.h"
+#include "url/gurl.h"
+
+namespace pen {
+
+inline constexpr char kInternalScheme[]="chromium";
+struct InternalPageRow {
+  std::u16string text;
+  base::RepeatingClosure action;
+  bool danger=false;
+  bool enabled=true;
+  GURL destination={};
+};
+
+class InternalPage final : public content::WebContentsUserData<InternalPage>,
+                           public content::WebContentsObserver {
+ public:
+  ~InternalPage() override;
+  void Present(const GURL& route,std::u16string title,std::vector<InternalPageRow> rows,
+               bool dark,int top_padding,int edge_padding);
+  void SetInteractive(bool interactive);
+  void SetChangedCallback(base::RepeatingClosure changed);
+  void Deactivate();
+  content::NavigationThrottle::ThrottleCheckResult Navigate(content::NavigationHandle&);
+  static mojo::PendingRemote<network::mojom::URLLoaderFactory> Factory(content::FrameTreeNodeId id);
+
+ private:
+  friend class content::WebContentsUserData<InternalPage>;
+  explicit InternalPage(content::WebContents* contents);
+  void Dispatch(content::WeakDocumentPtr document,size_t index);
+  void RenderFrameCreated(content::RenderFrameHost*) override;
+  void DidFinishNavigation(content::NavigationHandle*) override;
+  void LoadProgressChanged(double) override;
+  void DidStartLoading() override;
+  void DidStopLoading() override;
+  void PrimaryMainFrameRenderProcessGone(base::TerminationStatus) override;
+  void Changed();
+  GURL route_;
+  content::WeakDocumentPtr committed_document_;
+  std::string nonce_,html_;
+  std::vector<InternalPageRow> rows_;
+  bool interactive_=false;
+  base::RepeatingClosure changed_;
+  base::WeakPtrFactory<InternalPage> actions_{this};
+  base::WeakPtrFactory<InternalPage> weak_{this};
+  WEB_CONTENTS_USER_DATA_KEY_DECL();
+};
+
+}  // namespace pen
+#endif

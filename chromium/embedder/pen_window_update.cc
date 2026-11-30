@@ -1,6 +1,7 @@
 // Copyright 2026 The Chromium Authors
 // Use of this source code is governed by a BSD-style license in LICENSE.
 #include "pen_browser/pen_window.h"
+#include "pen_browser/pen_internal_page.h"
 
 #include <algorithm>
 #include <array>
@@ -95,12 +96,16 @@ void Window::NotifyUpdateBrowserReady() {
   const auto trial=command->GetSwitchValueASCII("pen-update-download-trial");
   if (command->HasSwitch("pen-diagnostics") && !trial.empty())
     update_controller_->PrepareTransportTrial(GURL(trial));
+  const auto install_trial=command->GetSwitchValueASCII("pen-update-install-trial");
+  if (command->HasSwitch("pen-diagnostics") && !install_trial.empty())
+    update_controller_->PrepareInstallTrial(install_trial,base::BindOnce(&Window::BeginUpdateInstall,weak_factory_.GetWeakPtr()));
   update_controller_->BrowserReady();
 }
 
 void Window::StopUpdates() {
   if (updates_stopped_) return;
   updates_stopped_ = true;
+  update_consent_.reset();
   update_notice_dismissed_ = true;
   if (update_controller_) update_controller_->Shutdown();
 }
@@ -123,24 +128,57 @@ void Window::CheckForUpdate() {
   update_controller_->Check();
 }
 
-void Window::DownloadUpdate() {
+void Window::PromptUpdateDownload() {
   if (closing_ || exiting_ || pending_restart_ || updates_stopped_ || !update_controller_ ||
-      update_controller_->snapshot().stage != UpdateStage::kAvailable) return;
+      panel_ != Panel::kUpdate || UpdateConsentMatches()) return;
+  const auto& state = update_controller_->snapshot();
+  if (state.stage != UpdateStage::kAvailable || state.channel_pending || state.target.empty()) return;
+  update_consent_ = UpdateConsent{panel_epoch_, update_controller_->generation(),
+                                  state.target, state.test_channel, state.install_available};
+  ++update_consent_serial_;
+  RebuildPanel(0);
+}
+
+bool Window::UpdateConsentMatches() const {
+  if (!update_consent_ || !update_controller_ || updates_stopped_ || closing_ ||
+      exiting_ || pending_restart_ || panel_ != Panel::kUpdate) return false;
+  const auto& offer = *update_consent_;
+  const auto& state = update_controller_->snapshot();
+  return state.stage == UpdateStage::kAvailable && !state.channel_pending &&
+      offer.panel_epoch == panel_epoch_ && offer.generation == update_controller_->generation() &&
+      offer.target == state.target && offer.test_channel == state.test_channel &&
+      offer.install == state.install_available;
+}
+
+void Window::ResolveUpdateConsent(uint64_t serial, bool accept) {
+  if (serial != update_consent_serial_ || !UpdateConsentMatches()) return;
+  const bool install = update_consent_->install;
+  update_consent_.reset();
+  if (!accept) {
+    RebuildPanel(0);
+    return;
+  }
   update_notice_dismissed_ = true;
-  update_controller_->Download(base::BindOnce(&Window::BeginUpdateInstall, weak_factory_.GetWeakPtr()));
+  UpdateController::Install handoff;
+  if (install)
+    handoff = base::BindOnce(&Window::BeginUpdateInstall, weak_factory_.GetWeakPtr());
+  update_controller_->Download(std::move(handoff));
 }
 
 void Window::BeginUpdateInstall(base::FilePath path, update::ArchiveResult archive) {
   if (closing_ || exiting_ || pending_restart_ || updates_stopped_ || !update_controller_) return;
-  // No native install handoff is connected yet. Keep the controller's verified
-  // archive on disk; never claim installation, delete it, or restart the app.
-  update_controller_->InstallFailed(path.empty() || !archive.ok() ?
-      "update_invalid_archive" : "update_install_unavailable");
+  if (path.empty() || !archive.ok()) { update_controller_->InstallFailed("update_invalid_archive"); return; }
+  PrepareUpdateInstall(std::move(path),std::move(archive));
 }
 
 void Window::CancelUpdate() {
   if (closing_ || exiting_ || pending_restart_ || updates_stopped_ || !update_controller_) return;
   update_controller_->Cancel();
+}
+void Window::ToggleUpdateTestChannel() {
+  if (closing_ || exiting_ || pending_restart_ || updates_stopped_ || !update_controller_) return;
+  update_notice_dismissed_=false;
+  update_controller_->ToggleTestChannel();
 }
 
 void Window::LaterUpdate() {
@@ -200,41 +238,17 @@ void Window::LogUpdateUi() {
   LOG(WARNING) << "Pen update geometry " << record;
 }
 
-void Window::ResetUpdatePanelViews() {
-  update_panel_stage_.reset();
-  update_progress_text_ = nullptr;
-  update_progress_bar_ = nullptr;
-}
-
-void Window::RefreshUpdateProgress() {
-  if (!update_controller_ || !update_progress_text_ || !update_progress_bar_) return;
-  const auto& progress = update_controller_->snapshot().progress;
-  auto text = UpdateBytes(static_cast<double>(progress.received)) + u" / " +
-      (progress.total ? UpdateBytes(static_cast<double>(progress.total)) : Text("update_size_unknown"));
-  text += u"\n" + UpdateBytes(progress.bytes_per_second) + u"/s  " + Text("update_connections") + u": " +
-      base::NumberToString16(progress.concurrent) + u"  " + Text("update_servers") + u": " +
-      base::NumberToString16(progress.active_servers);
-  if (progress.single_connection) text += u"\n" + Text("update_single_connection");
-  if (progress.comparing_servers) text += u"\n" + Text("update_comparing_servers");
-  update_progress_text_->SetText(text);
-  update_progress_text_->SizeToFit(std::max(1, root_->width() - 40));
-  update_progress_bar_->SetValue(progress.total ? std::clamp(
-      static_cast<double>(progress.received) / static_cast<double>(progress.total), 0.0, 1.0) : -1.0);
-  root_->InvalidateLayout();
-}
-
 void Window::OnUpdateChanged() {
   if (closing_ || exiting_ || pending_restart_ || updates_stopped_ || !update_controller_) return;
   RefreshUpdateNotice();
   if (panel_ == Panel::kUpdate) {
-    if (update_panel_stage_ == UpdateStage::kDownloading &&
-        update_controller_->snapshot().stage == UpdateStage::kDownloading) RefreshUpdateProgress();
-    else RebuildPanel();
+    if (UpdateConsentMatches()) return;
+    if (update_consent_ || update_panel_stage_ != update_controller_->snapshot().stage ||
+        base::TimeTicks::Now()-update_panel_refresh_>=base::Seconds(1)) RebuildPanel();
   } else if (panel_ == Panel::kAbout || panel_ == Panel::kDiagnostics ||
       (panel_ == Panel::kConfirm && confirmation_.starts_with("diagnostics_"))) RebuildPanel();
   LogUpdateUi();
 }
-
 void Window::ConfigureDiagnostics() {
   if (!update_controller_) return;
   DiagnosticsInputs inputs;
@@ -330,74 +344,104 @@ std::unique_ptr<views::View> Window::BuildDiagnosticsPanel(bool confirmation) {
   return list;
 }
 
-std::unique_ptr<views::View> Window::BuildUpdatePanel() {
-  auto list = std::make_unique<views::View>();
-  auto* layout = list->SetLayoutManager(std::make_unique<views::BoxLayout>(
-      views::BoxLayout::Orientation::kVertical, gfx::Insets(12), 12));
-  layout->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kStretch);
-  const int width = std::max(1, root_->width() - 40);
-  auto paragraph = [&](std::u16string text) { return UpdateParagraph(list.get(), std::move(text), width, dark_); };
-  auto command = [&](const char* id, auto method, bool primary = false) {
-    auto* button = list->AddChildView(std::make_unique<views::MdTextButton>(
-        base::BindRepeating(method, weak_factory_.GetWeakPtr()), Text(id)));
-    StyleChromeAction(button);
-    button->SetCornerRadius(8);
-    button->SetPreferredSize(gfx::Size(width, 48));
-    button->SetEnabledTextColors(primary ? SK_ColorWHITE :
-        dark_ ? SkColorSetRGB(232,234,237) : SkColorSetRGB(32,33,36));
-    button->SetBgColorOverrideDeprecated(primary ? SkColorSetRGB(26,115,232) :
-        dark_ ? SkColorSetRGB(60,64,67) : SK_ColorWHITE);
-    if (std::string_view(id) == "update_check" || std::string_view(id) == "retry")
-      button->SetID(kUpdateCheckControlId);
+std::vector<InternalPageRow> Window::BuildDiagnosticsRows() {
+  std::vector<InternalPageRow> rows;
+  auto paragraph=[&](std::u16string value) { rows.push_back({std::move(value),{},false,true}); };
+  auto add=[&](const char* name,base::RepeatingClosure action,bool enabled) {
+    rows.push_back({Text(name),std::move(action),false,enabled && !pending_restart_});
   };
-  paragraph(Text("app_version") + u": " + CurrentApplicationVersion());
+  paragraph(Text("diagnostics_explanation"));
+  paragraph(Text("diagnostics_no_server_delete"));
+  if (!update_controller_ || updates_stopped_) {paragraph(Text("diagnostics_storage_failed"));return rows;}
+  const auto& status=update_controller_->diagnostics();
+  rows.push_back({Text("diagnostics_auto")+u"  "+Text(status.enabled?"on":"off"),
+      base::BindRepeating(&Window::ToggleDiagnosticsConsent,weak_factory_.GetWeakPtr()),
+      false,status.loaded && state_.profile.id!=0 && !pending_restart_});
+  if (state_.profile.id==0) paragraph(Text("diagnostics_guest"));
+  if (!status.loaded) paragraph(Text("diagnostics_storage_failed"));
+  if (status.busy) paragraph(Text("busy"));
+  if (!status.upload_configured) paragraph(Text("diagnostics_no_token"));
+  paragraph(Text("diagnostics_pending")+u": "+base::NumberToString16(status.pending));
+  if (status.attempts) paragraph(Text("diagnostics_attempts")+u": "+base::NumberToString16(status.attempts)+
+      u"  HTTP "+base::NumberToString16(status.last_http_status));
+  if (!status.message.empty()) paragraph(Text(status.message.c_str()));
+  add("diagnostics_send",base::BindRepeating(&Window::ConfirmAction,weak_factory_.GetWeakPtr(),
+      std::string("diagnostics_send"),int64_t(0)),status.loaded && !status.busy && update_ready_notified_);
+  add("diagnostics_retry",base::BindRepeating(&Window::RetryDiagnostics,weak_factory_.GetWeakPtr()),
+      status.loaded && !status.busy && status.pending!=0);
+  add("diagnostics_clear",base::BindRepeating(&Window::ConfirmAction,weak_factory_.GetWeakPtr(),
+      std::string("diagnostics_clear"),int64_t(0)),status.loaded && !status.busy && status.pending!=0);
+  return rows;
+}
+
+std::vector<InternalPageRow> Window::BuildUpdateRows() {
+  std::vector<InternalPageRow> rows;
+  auto paragraph=[&](std::u16string text) {rows.push_back({std::move(text),{},false,true});};
+  auto command=[&](const char* id,auto method) {
+    rows.push_back({Text(id),base::BindRepeating(method,weak_factory_.GetWeakPtr()),false,!pending_restart_});
+  };
+  paragraph(Text("app_version")+u": "+CurrentApplicationVersion());
   if (!update_controller_ || updates_stopped_) {
-    paragraph(Text("update_unavailable"));
-    command("update_later", &Window::LaterUpdate);
-    return list;
+    paragraph(Text("update_unavailable"));command("update_later",&Window::LaterUpdate);return rows;
   }
-  const auto& state = update_controller_->snapshot();
-  update_panel_stage_ = state.stage;
+  const auto& state=update_controller_->snapshot();
+  update_panel_stage_=state.stage;update_panel_refresh_=base::TimeTicks::Now();
+  paragraph(Text(state.test_channel?"update_channel_test":"update_channel_stable"));
+  if (UpdateConsentMatches()) {
+    paragraph(Text("update_target")+u": "+base::UTF8ToUTF16(state.target));
+    paragraph(Text("update_source")+u": "+base::UTF8ToUTF16(update_controller_->CatalogRoot()));
+    paragraph(Text(state.install_available?"update_consent_falcon":"update_consent_download_only"));
+    for (bool accept : {false, true}) {
+      const char* label = !accept ? "cancel" : state.install_available ?
+          "update_confirm_install" : "update_confirm_download";
+      rows.push_back({Text(label),base::BindRepeating(&Window::ResolveUpdateConsent,
+          weak_factory_.GetWeakPtr(),update_consent_serial_,accept),false,true});
+    }
+    return rows;
+  }
+  update_consent_.reset();
+  if (state.channel_pending) {
+    paragraph(Text("update_channel_changing"));
+    return rows;
+  }
+  if (state.stage!=UpdateStage::kInstalling && !state.current.empty())
+    command(state.test_channel?"update_channel_disable":"update_channel_enable",
+        &Window::ToggleUpdateTestChannel);
   paragraph(Text(UpdateStageMessage(state.stage)));
-  if (!state.target.empty()) paragraph(Text("update_target") + u": " + base::UTF8ToUTF16(state.target));
-  if ((state.stage == UpdateStage::kFailed || state.stage == UpdateStage::kVerified) && !state.message.empty()) {
-    auto message = Text(state.message.c_str());
-    paragraph(message == u"?" ? Text("update_failed") : std::move(message));
+  if (!state.target.empty()) paragraph(Text("update_target")+u": "+base::UTF8ToUTF16(state.target));
+  if ((state.stage==UpdateStage::kFailed || state.stage==UpdateStage::kVerified) && !state.message.empty()) {
+    auto message=Text(state.message.c_str());
+    paragraph(message==u"?"?Text("update_failed"):std::move(message));
   }
   switch (state.stage) {
-    case UpdateStage::kDownloading:
-      update_progress_text_ = paragraph(u"");
-      update_progress_bar_ = list->AddChildView(std::make_unique<views::ProgressBar>());
-      update_progress_bar_->SetForegroundColor(SkColorSetRGB(26,115,232));
-      update_progress_bar_->SetPreferredHeight(4);
-      RefreshUpdateProgress();
-      command("cancel", &Window::CancelUpdate);
-      break;
+    case UpdateStage::kDownloading: {
+      const auto& p=state.progress;
+      auto text=UpdateBytes(static_cast<double>(p.received))+u" / "+
+          (p.total?UpdateBytes(static_cast<double>(p.total)):Text("update_size_unknown"));
+      text+=u"\n"+UpdateBytes(p.bytes_per_second)+u"/s  "+Text("update_connections")+u": "+
+          base::NumberToString16(p.concurrent)+u"  "+Text("update_servers")+u": "+base::NumberToString16(p.active_servers);
+      if (p.single_connection) text+=u"\n"+Text("update_single_connection");
+      if (p.comparing_servers) text+=u"\n"+Text("update_comparing_servers");
+      paragraph(std::move(text));
+      command("cancel",&Window::CancelUpdate);break;
+    }
     case UpdateStage::kChecking: case UpdateStage::kVerifying:
-      command("cancel", &Window::CancelUpdate);
-      break;
-    case UpdateStage::kInstalling:
-      break;
+      command("cancel",&Window::CancelUpdate);break;
+    case UpdateStage::kInstalling: break;
     case UpdateStage::kAvailable:
-      paragraph(Text(state.install_available ? "update_auto_install" : "update_download_only"));
-      command(state.install_available ? "update_download_install" : "update_download_verify",
-          &Window::DownloadUpdate, true);
-      command("update_later", &Window::LaterUpdate);
-      break;
+      paragraph(Text(state.install_available?"update_auto_install":"update_download_only"));
+      command(state.install_available?"update_download_install":"update_download_verify",&Window::PromptUpdateDownload);
+      command("update_later",&Window::LaterUpdate);break;
     case UpdateStage::kVerified: case UpdateStage::kFailed: case UpdateStage::kCancelled:
-      command("retry", &Window::CheckForUpdate, true);
-      command("update_later", &Window::LaterUpdate);
-      break;
+      command("retry",&Window::CheckForUpdate);command("update_later",&Window::LaterUpdate);break;
     case UpdateStage::kIdle: case UpdateStage::kCurrent:
-      command("update_check", &Window::CheckForUpdate, true);
-      command("update_later", &Window::LaterUpdate);
-      break;
+      command("update_check",&Window::CheckForUpdate);command("update_later",&Window::LaterUpdate);break;
   }
   if (!state.notes.empty()) {
     paragraph(Text("update_notes"));
     for (const auto& note : state.notes)
-      paragraph(base::UTF8ToUTF16(note.version.ToString()) + u"\n" + UpdatePlainText(note.text));
+      paragraph(base::UTF8ToUTF16(note.version.ToString())+u"\n"+UpdatePlainText(note.text));
   }
-  return list;
+  return rows;
 }
 }  // namespace pen

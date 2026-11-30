@@ -13,6 +13,7 @@
 #include "pen_browser/pen_local_keyboard_layout.h"
 #include "pen_browser/pen_local_keyboard_preview.h"
 #include "pen_browser/pen_local_keyboard_theme.h"
+#include "pen_browser/pen_page_canvas.h"
 #include "pen_browser/pen_keyboard_emoji.h"
 #include "base/functional/bind.h"
 #include "base/logging.h"
@@ -122,14 +123,18 @@ class KeyboardRootTargeter final : public views::RootViewTargeter {
 class LocalKeyboardButton final : public views::MdTextButton {
   METADATA_HEADER(LocalKeyboardButton, views::MdTextButton)
  public:
-  void UseEmojiFont() { label()->SetFontList(gfx::FontList("Noto Color Emoji, 21px")); }
+  void UseEmojiFont() {
+    emoji_font_=true;
+    label()->SetFontList(gfx::FontList("Noto Color Emoji, 21px"));
+  }
   LocalKeyboardButton(PressedCallback callback, const std::u16string& text, bool key,
                       base::RepeatingClosure long_press, base::RepeatingClosure repeat)
       : MdTextButton(std::move(callback), text), key_(key),
         long_press_(std::move(long_press)), repeat_(std::move(repeat)) {}
   base::WeakPtr<LocalKeyboardButton> GetWeakPtr() { return weak_factory_.GetWeakPtr(); }
-  void ConfigureColors(bool dark, bool selected, bool primary) {
-    if (dark_ == dark && selected_ == selected && primary_ == primary) return;
+  void ConfigureColors(bool dark, bool selected, bool primary,bool bare=false) {
+    if (dark_ == dark && selected_ == selected && primary_ == primary && bare_==bare) return;
+    bare_=bare;
     dark_ = dark; selected_ = selected; primary_ = primary;
     if (dark_) {
       SetTextColor(STATE_DISABLED, ui::kColorLabelForegroundDisabled);
@@ -153,8 +158,9 @@ class LocalKeyboardButton final : public views::MdTextButton {
     // Long captions (notably English) must fit the real content box, not just
     // a minimum 14px font. Refit after styling too, which can change captions.
     const auto content = GetContentsBounds();
-    for (int size = key_ ? 24 : 16; size >= 8; --size) {
-      gfx::FontList font("sans-serif, " + std::to_string(size) + "px");
+    for (int size = emoji_font_ ? 21 : key_ ? 24 : 16; size >= 8; --size) {
+      gfx::FontList font((emoji_font_ ? "Noto Color Emoji, " : "sans-serif, ") +
+                         std::to_string(size) + "px");
       if (gfx::GetStringWidth(GetText(), font) <= content.width() &&
           font.GetHeight() <= content.height()) {
         if (label()->font_list().GetFontSize() != size) label()->SetFontList(font);
@@ -193,6 +199,7 @@ class LocalKeyboardButton final : public views::MdTextButton {
  protected:
   void UpdateColors() override {
     MdTextButton::UpdateColors();
+    if (bare_) { SetBackground(nullptr);return; }
     if (dark_ || !GetWidget()) return;
     const auto state = GetVisualState() == STATE_DISABLED ? KeyboardVisualState::kDisabled :
         GetVisualState() == STATE_PRESSED ? KeyboardVisualState::kPressed :
@@ -329,12 +336,14 @@ class LocalKeyboardButton final : public views::MdTextButton {
         owner.get(), &LocalKeyboardButton::RepeatKey);
   }
   bool key_;
+  bool emoji_font_=false;
   bool raw_touch_ = false;
   std::optional<int> touch_id_;
   base::OneShotTimer touch_hold_timer_;
   bool dark_ = true, selected_ = false, primary_ = false;
   bool long_pressed_ = false;
   bool repeat_active_ = false, repeat_cancelled_ = false;
+  bool bare_ = false;
   int repeat_count_ = 0;
   base::RepeatingClosure long_press_, repeat_;
   base::OneShotTimer repeat_timer_;
@@ -412,6 +421,7 @@ std::u16string ActionLabel(const std::string& action, std::u16string fallback,
   if (action == "copy") return en ? u"Copy" : u"\u590d\u5236";
   if (action == "clipboard") return en ? u"Clipboard" : u"\u526a\u8d34\u677f";
   if (action == "emoji-open") return en ? u"Emoji" : u"\u8868\u60c5";
+  if (action == "emoji-back") return en ? u"Return to keyboard" : u"\u8fd4\u56de\u952e\u76d8";
   if (action == "emoji-delete") return en ? u"Backspace" : u"\u9000\u683c";
   if (action == "paste") return en ? u"Paste" : u"\u7c98\u8d34";
   if (action == "cut") return en ? u"Cut" : u"\u526a\u5207";
@@ -434,7 +444,7 @@ const gfx::VectorIcon* ActionIcon(const std::string& action) {
   if (action == "paste" || action == "clipboard") return &vector_icons::kContentPasteIcon;
   if (action == "emoji-open") return &kEmojiIcon;
   if (action == "emoji-delete") return &kDeleteIcon;
-  if (action == "popup-close") return &vector_icons::kArrowBackIcon;
+  if (action == "popup-close" || action == "emoji-back") return &vector_icons::kArrowBackIcon;
   if (action == "undo") return &vector_icons::kUndoIcon;
   if (action == "candidates-expand") return &vector_icons::kExpandMoreOldIcon;
   return nullptr;
@@ -749,6 +759,7 @@ void LocalKeyboardView::ResetTransientUi() {
   preview_->SetInteractionBlocked(false);
   candidates_expanded_ = false;
   ShowPopup(LocalKeyboardPopup::kNone);
+  SetEmojiPage(std::nullopt);
   InvalidateLayout();
 }
 
@@ -774,6 +785,7 @@ views::MdTextButton* LocalKeyboardView::AddAction(
   button->SetCornerRadius(8);
   button->SetCustomPadding(gfx::Insets::VH(0, 2));
   button->SetMinSize(gfx::Size());
+  if (action.starts_with("emoji:")) button->UseEmojiFont();
   StyleChromeAction(button);
   StyleAction(button, action);
   return button;
@@ -784,8 +796,8 @@ void LocalKeyboardView::DispatchKey(size_t index) {
 }
 
 bool LocalKeyboardView::UpdateKeys() {
-  auto rows = LocalKeyboardKeys(state_.layout, state_.page,
-                               state_.shift, state_.password);
+  auto rows = emoji_category_ ? LocalKeyboardEmojiKeys(*emoji_category_,state_.english_ui)
+      : LocalKeyboardKeys(state_.layout,state_.page,state_.shift,state_.password);
   const bool rebuild = !LocalKeyboardSameTopology(key_rows_, rows);
   if (rebuild) {
     key_buttons_.clear();
@@ -818,29 +830,35 @@ bool LocalKeyboardView::UpdateKeys() {
 
 void LocalKeyboardView::StyleAction(views::MdTextButton* button,
                                     const std::string& action) {
-  const auto name = ActionLabel(action, std::u16string(button->GetText()), state_);
+  const bool hide=state_.phone && action=="done";
+  const bool bare=state_.phone && (action=="done" || action=="language");
+  const auto name = hide?(state_.english_ui?u"Hide keyboard":u"\u6536\u8d77\u952e\u76d8"):
+      ActionLabel(action, std::u16string(button->GetText()), state_);
   button->SetTooltipText(name);
   button->GetViewAccessibility().SetName(name);
   if (action == "cut") button->SetText(name);
-  const bool portrait=height()>width() && LocalKeyboardUsesPenChat(width(),height());
+  const int layout_height=height()+dock_top_;
+  const bool portrait=layout_height>width() && LocalKeyboardUsesPenChat(width(),layout_height);
   if (action == "done" || action == "cancel" || action == "official") button->SetText(
-      action=="done" && portrait?std::u16string():action=="official" && portrait?
+      action=="done" && (portrait||hide)?std::u16string():action=="official" && portrait?
       (state_.english_ui?u"System":u"\u5b98\u65b9"):name);
   if (action == "candidates-expand") button->SetText(std::u16string());
   if (action == "layout") button->SetText(state_.layout == 1 ? u"EN" : state_.layout == 2 ? u"9" : u"26");
   if (action == "symbols") button->SetText(state_.page == 1 ? u"#+=" : u"123");
   if (action == "space") button->SetText(state_.layout == 1 ? u"English"
       : u"\u62fc\u97f3");
+  const bool primary=action=="done" && !bare;
   const bool active = (action == "shift" && (state_.shift || state_.shift_locked)) ||
+      (emoji_category_ && emoji_category_==LocalKeyboardEmojiCategory(action)) ||
       (action == "candidates-expand" && candidates_expanded_) ||
       action == "layout:" + std::to_string(state_.layout) ||
       (action == "numbers" && state_.page == 1) ||
-      (action == "symbols" && state_.page == 2) || action == "done";
-  const auto colors = LocalKeyboardKeyColors(state_.dark, active, action == "done",
+      (action == "symbols" && state_.page == 2) || primary;
+  const auto colors = LocalKeyboardKeyColors(state_.dark, active, primary,
                                              KeyboardVisualState::kNormal);
-  button->SetBgColorOverrideDeprecated(colors.background);
+  button->SetBgColorOverrideDeprecated(bare?SK_ColorTRANSPARENT:colors.background);
   button->SetEnabledTextColors(colors.foreground);
-  if (const auto* icon = action=="done" && portrait? &vector_icons::kKeyboardArrowDownIcon : action == "shift" && state_.shift_locked
+  if (const auto* icon = action=="done" && (portrait||hide)? &vector_icons::kKeyboardArrowDownIcon : action == "shift" && state_.shift_locked
                             ? &kShiftLockIcon : action == "candidates-expand" && candidates_expanded_
                             ? &vector_icons::kKeyboardArrowUpIcon : ActionIcon(action)) {
     button->SetImageModel(views::Button::STATE_NORMAL,
@@ -852,13 +870,13 @@ void LocalKeyboardView::StyleAction(views::MdTextButton* button,
              std::pair{views::Button::STATE_DISABLED, KeyboardVisualState::kDisabled}}) {
       if (state_.dark) button->SetImageModel(native, std::nullopt);
       else button->SetImageModel(native, ui::ImageModel::FromVectorIcon(*icon,
-          LocalKeyboardKeyColors(false, active, action == "done", visual).foreground,
+          LocalKeyboardKeyColors(false, active, primary, visual).foreground,
           button->width() ? std::clamp(button->width() - 4, 14, 24) : 24));
     }
   }
   button->SetEnabled(LocalKeyboardActionAllowed(action, state_.busy, state_.password));
   // All action buttons are created by AddAction as LocalKeyboardButton.
-  static_cast<LocalKeyboardButton*>(button)->ConfigureColors(state_.dark, active, action == "done");
+  static_cast<LocalKeyboardButton*>(button)->ConfigureColors(state_.dark, active, primary,bare);
   static_cast<LocalKeyboardButton*>(button)->FitText();
 }
 
@@ -881,16 +899,23 @@ void LocalKeyboardView::UpdateEnabledActions() {
 void LocalKeyboardView::Update(const LocalKeyboardState& state) {
   if (!key_buttons_.empty() && state == state_) return;
   const bool initial = key_buttons_.empty();
-  const bool keys_changed = initial || state.layout != state_.layout ||
+  const bool leave_emoji=emoji_category_ && (!state.can_emoji || state.password ||
+      state.layout!=state_.layout || state.page!=state_.page || state.english_ui!=state_.english_ui);
+  if (leave_emoji) {
+    CancelHeldKeys();
+    emoji_category_.reset();
+  }
+  const bool keys_changed = initial || leave_emoji || state.layout != state_.layout ||
       state.page != state_.page || state.shift != state_.shift ||
       state.english_ui != state_.english_ui || state.password != state_.password;
   const bool preview_changed = initial || state.dark != state_.dark ||
       state.rounded_display != state_.rounded_display ||
+      state.tall_display_ui != state_.tall_display_ui ||
       state.english_ui != state_.english_ui || state.text != state_.text ||
       state.selection != state_.selection || state.password != state_.password ||
       state.can_paste != state_.can_paste || state.can_undo != state_.can_undo ||
       state.busy != state_.busy;
-  const bool style_changed = initial || state.dark != state_.dark ||
+  const bool style_changed = initial || state.dark != state_.dark || state.phone != state_.phone ||
       state.english_ui != state_.english_ui || state.password != state_.password ||
       state.layout != state_.layout || state.page != state_.page;
   const bool shift_style_changed = state.shift_locked != state_.shift_locked;
@@ -918,13 +943,13 @@ void LocalKeyboardView::Update(const LocalKeyboardState& state) {
   if (background_changed)
     SetBackground(views::CreateSolidBackground(
         LocalKeyboardPalette(state_.dark).canvas));
-  if (preview_changed) preview_->Update(state_);
+  if (preview_changed && !state_.phone) preview_->Update(state_);
   preedit_->SetText(state_.password ? std::u16string() : state_.preedit);
   const bool show_status = state_.password || state_.preedit.empty();
   preedit_->SetVisible(!show_status);
   status_->SetText(LocalKeyboardStatus(state_.status, state_.busy, state_.english_ui,
       state_.layout, state_.parked_composition, state_.password));
-  status_->SetVisible(show_status && (height() >= width() || !state_.status.empty()));
+  status_->SetVisible(show_status && (height()+dock_top_>=width() || !state_.status.empty()));
   if (background_changed) {
     preedit_->SetEnabledColor(Foreground(state_.dark));
     status_->SetEnabledColor(state_.dark ? Foreground(true) : LocalKeyboardPalette(false).muted);
@@ -935,7 +960,7 @@ void LocalKeyboardView::Update(const LocalKeyboardState& state) {
     scroll_->ScrollToPosition(scroll_->vertical_scroll_bar(), 0);
     scroll_->ScrollToPosition(scroll_->horizontal_scroll_bar(), 0);
   }
-  exact_scroll_->SetVisible(state_.layout == 2 && state_.page == 0 &&
+  exact_scroll_->SetVisible(!emoji_category_ && state_.layout == 2 && state_.page == 0 &&
                            !state_.password);
   if (exact_->Update(state_))
     exact_scroll_->ScrollToPosition(exact_scroll_->vertical_scroll_bar(), 0);
@@ -953,7 +978,11 @@ void LocalKeyboardView::Update(const LocalKeyboardState& state) {
     StyleAction(official_, "official");
     StyleAction(clipboard_, "clipboard");
     StyleAction(candidate_expand_, "candidates-expand");
-    if (popup_panel_) popup_panel_->SetBackground(KeyboardSurface(state_.dark));
+    if (popup_panel_) {
+      if (clipboard_open_) popup_panel_->SetBackground(views::CreateRoundedRectBackground(
+          LocalKeyboardEditMenuBackground(state_.dark),8));
+      else popup_panel_->SetBackground(KeyboardSurface(state_.dark));
+    }
     for (size_t i = 0; i < popup_buttons_.size(); ++i)
       StyleAction(popup_buttons_[i], popup_actions_[i]);
   }
@@ -967,14 +996,22 @@ void LocalKeyboardView::Update(const LocalKeyboardState& state) {
 void LocalKeyboardView::Dispatch(std::string action) {
   if (touch_blocked_) { CancelHeldKeys(); return; }
   if (!LocalKeyboardActionAllowed(action, state_.busy, state_.password)) return;
-  if (action=="emoji-open" || action.starts_with("emoji-category:")) {
-    if (!state_.can_emoji) return;
-    emoji_category_=action=="emoji-open"?0:static_cast<size_t>(action.back()-'0');
-    if (emoji_category_<kKeyboardEmoji.size()) ShowPopup(LocalKeyboardPopup::kEmoji);
+  if (action=="emoji-open") {
+    if (popup_kind_==LocalKeyboardPopup::kLayout) SetEmojiPage(0);
+    return;
+  }
+  if (action=="emoji-back") {
+    SetEmojiPage(std::nullopt);
+    return;
+  }
+  if (action.starts_with("emoji-category:")) {
+    if (emoji_category_) {
+      if (const auto category=LocalKeyboardEmojiCategory(action)) SetEmojiPage(category);
+    }
     return;
   }
   if (action.starts_with("emoji:") || action=="emoji-delete") {
-    if (!state_.can_emoji || popup_kind_!=LocalKeyboardPopup::kEmoji) return;
+    if (!state_.can_emoji || !emoji_category_) return;
     preview_->CancelInteraction();
     auto callback=action_;
     if (callback) callback.Run(std::move(action));
@@ -991,7 +1028,7 @@ void LocalKeyboardView::Dispatch(std::string action) {
   }
   preview_->CancelInteraction();
   if (action == "candidates-expand") {
-    if (!LocalKeyboardCanExpand(state_.layout, state_.page, state_.password,
+    if (emoji_category_ || !LocalKeyboardCanExpand(state_.layout, state_.page, state_.password,
                                 state_.preedit, state_.candidates.size())) return;
     candidates_expanded_ = !candidates_expanded_;
     StyleAction(candidate_expand_, action);
@@ -1004,6 +1041,20 @@ void LocalKeyboardView::Dispatch(std::string action) {
   auto callback = action_;
   if (callback) callback.Run(std::move(action));
 }
+void LocalKeyboardView::SetEmojiPage(std::optional<size_t> category) {
+  if (category==emoji_category_ || (category &&
+      (!state_.can_emoji || state_.password || *category>=kKeyboardEmoji.size()))) return;
+  CancelHeldKeys();
+  ShowPopup(LocalKeyboardPopup::kNone);
+  emoji_category_=category;
+  candidates_expanded_=false;
+  StyleAction(candidate_expand_,"candidates-expand");
+  UpdateKeys();
+  for (size_t i=0;i<key_buttons_.size();++i)
+    if (LocalKeyboardEmojiCategory(key_actions_[i])) StyleAction(key_buttons_[i],key_actions_[i]);
+  InvalidateLayout();
+}
+
 void LocalKeyboardView::ShowPopup(LocalKeyboardPopup popup) {
   if (clipboard_open_) {
     clipboard_open_ = false;
@@ -1022,23 +1073,8 @@ void LocalKeyboardView::ShowPopup(LocalKeyboardPopup popup) {
   popup_panel_ = popup_->AddChildView(std::make_unique<views::View>());
   popup_panel_->SetFocusBehavior(FocusBehavior::NEVER);
   popup_panel_->SetBackground(KeyboardSurface(state_.dark));
-  auto keys=LocalKeyboardPopupKeys(popup,state_.english_ui,state_.can_emoji);
-  if (popup==LocalKeyboardPopup::kEmoji) {
-    keys.push_back({"popup-close",state_.english_ui?u"Back":u"\u8fd4\u56de"});
-    const std::array<std::u16string,4> names=state_.english_ui
-        ? std::array<std::u16string,4>{u"Faces",u"People",u"Things",u"Nature"}
-        : std::array<std::u16string,4>{u"\u7b11\u8138",u"\u4eba\u7269",u"\u7269\u4ef6",u"\u81ea\u7136"};
-    for (size_t i=0;i<names.size();++i)
-      keys.push_back({"emoji-category:"+std::to_string(i),names[i]});
-    const auto& page=kKeyboardEmoji[emoji_category_];
-    for (size_t i=0;i<page.size();++i)
-      keys.push_back({"emoji:"+std::to_string(emoji_category_*page.size()+i),std::u16string(page[i])});
-    keys.push_back({"emoji-delete",u""});
-  }
-  for (const auto& key : keys) {
+  for (const auto& key : LocalKeyboardPopupKeys(popup,state_.english_ui,state_.can_emoji)) {
     popup_buttons_.push_back(AddAction(popup_panel_, key.action, key.label));
-    if (key.action.starts_with("emoji:"))
-      static_cast<LocalKeyboardButton*>(popup_buttons_.back().get())->UseEmojiFont();
     popup_actions_.push_back(key.action);
   }
   InvalidateLayout();
@@ -1051,7 +1087,8 @@ void LocalKeyboardView::ShowClipboard(const std::deque<std::u16string>& entries)
   popup_actions_.clear();
   popup_->RemoveAllChildViews();
   popup_panel_ = popup_->AddChildView(std::make_unique<views::View>());
-  popup_panel_->SetBackground(KeyboardSurface(state_.dark));
+  popup_panel_->SetBackground(views::CreateRoundedRectBackground(
+      LocalKeyboardEditMenuBackground(state_.dark),8));
   popup_panel_->SetLayoutManager(std::make_unique<views::FillLayout>());
   auto* scroll = popup_panel_->AddChildView(std::make_unique<views::ScrollView>());
   scroll->SetHorizontalScrollBarMode(views::ScrollView::ScrollBarMode::kDisabled);
@@ -1095,32 +1132,54 @@ void LocalKeyboardView::SelectExact(uint64_t revision, size_t index) {
       index ? std::optional<size_t>(index - 1) : std::nullopt));
 }
 
+void LocalKeyboardView::SetDockTop(int top) {
+  if (top==dock_top_) return;
+  dock_top_=top;
+  key_bounds_dirty_=true;
+  InvalidateLayout();
+}
+
 void LocalKeyboardView::Layout(PassKey) {
-  const auto g = LocalKeyboardBounds(width(), height(), state_.layout, state_.page,
-      LocalKeyboardCanExpand(state_.layout, state_.page, state_.password,
+  auto g = LocalKeyboardBounds(width(), height()+dock_top_, state_.layout, state_.page,
+      !emoji_category_ && LocalKeyboardCanExpand(state_.layout, state_.page, state_.password,
                              state_.preedit, state_.candidates.size()),
-      state_.password, candidates_expanded_, state_.rounded_display);
+      state_.password, candidates_expanded_, state_.rounded_display,dock_top_,PageToolsRightInset());
+  const auto place=[this](LocalKeyboardRect rect,int inset=0) {
+    auto bounds=Rect(rect,inset);
+    bounds.Offset(0,-dock_top_);
+    return bounds;
+  };
   const bool composing=LocalKeyboardHasComposition(state_.layout,state_.page,state_.password,state_.preedit);
   const bool expanded=candidates_expanded_ && LocalKeyboardCanExpand(state_.layout,
       state_.page,state_.password,state_.preedit,state_.candidates.size());
-  preview_->SetBoundsRect(Rect(g.preview, 1));
-  preview_->SetVisible(g.preview.height > 0);
-  preedit_->SetBoundsRect(Rect(g.preedit));
-  status_->SetBoundsRect(Rect(g.status));
-  if (g.landscape && !expanded) {
-    status_->SetBounds(g.candidates.x,g.candidates.y,g.candidates.width,
-                       std::min(44,g.candidates.height));
+  // Legacy portrait drew the raw phonetic hint just above the candidate strip,
+  // which now belongs to the real editor. Keep the hint inside its own strip.
+  if (state_.phone && composing && g.preedit.y<dock_top_) {
+    const int hint=std::min(112,g.candidates.width/3);
+    g.preedit={g.candidates.x,dock_top_,hint,kLocalKeyboardCandidateHeight};
+    if (g.candidates.y==dock_top_) {
+      g.candidates.x+=hint;
+      g.candidates.width-=hint;
+    }
+  }
+  preview_->SetBoundsRect(state_.phone?gfx::Rect():place(g.preview,1));
+  preview_->SetVisible(!state_.phone && g.preview.height>0);
+  preedit_->SetBoundsRect(place(g.preedit));
+  status_->SetBoundsRect(place(g.status));
+  if (g.landscape && !g.wide_dock && !expanded) {
+    status_->SetBoundsRect(place({g.candidates.x,g.candidates.y,g.candidates.width,
+                                  std::min(44,g.candidates.height)}));
     status_->SetVisible(state_.preedit.empty() && !state_.status.empty());
     const int bubble_width = std::min(g.preedit.width,
         std::max(28, preedit_->GetPreferredSize({}).width() + 8));
-    preedit_->SetBounds(g.preedit.x+2, g.preedit.y+2,
-        std::max(0, bubble_width-4), std::min(24, g.preedit.height));
+    preedit_->SetBoundsRect(place({g.preedit.x+2,g.preedit.y+2,
+        std::max(0,bubble_width-4),std::min(24,g.preedit.height)}));
     preedit_->SetBackground(views::CreateRoundedRectBackground(
         LocalKeyboardPalette(state_.dark).canvas, 6));
   } else {
     preedit_->SetBackground(nullptr);
   }
-  scroll_->SetBoundsRect(Rect(g.candidates, 1));
+  scroll_->SetBoundsRect(place(g.candidates,1));
   scroll_->SetVisible(g.candidates.height > 0 && (!g.penchat || composing));
   scroll_->SetHorizontalScrollBarMode(candidates_expanded_
       ? views::ScrollView::ScrollBarMode::kDisabled
@@ -1129,14 +1188,17 @@ void LocalKeyboardView::Layout(PassKey) {
       ? views::ScrollView::ScrollBarMode::kHiddenButEnabled
       : views::ScrollView::ScrollBarMode::kDisabled);
   candidates_->SetViewport(std::max(0, g.candidates.width - 2), candidates_expanded_);
-  exact_scroll_->SetBoundsRect(Rect(g.exact, 1));
-  exact_scroll_->SetVisible(state_.layout==2 && state_.page==0 && !state_.password &&
-      !(g.shared_candidate_actions && expanded));
+  exact_scroll_->SetBoundsRect(place(g.exact,1));
+  const bool candidates_over_keys=expanded && (g.shared_candidate_actions || g.wide_dock);
+  exact_scroll_->SetVisible(!emoji_category_ && state_.layout==2 && state_.page==0 && !state_.password &&
+      !candidates_over_keys);
   exact_->SetViewport(std::max(0, g.exact.width - 2), false);
-  if (key_bounds_dirty_ || keys_->bounds() != Rect(g.keyboard)) {
-    keys_->SetBoundsRect(Rect(g.keyboard));
+  if (key_bounds_dirty_ || keys_->bounds()!=place(g.keyboard)) {
+    keys_->SetBoundsRect(place(g.keyboard));
+    const auto emoji_bounds=emoji_category_?LocalKeyboardEmojiKeyBounds(g):std::vector<LocalKeyboardRect>{};
+    const auto& bounds_for_keys=emoji_category_?emoji_bounds:g.keys;
     for (size_t i = 0; i < key_buttons_.size(); ++i) {
-      auto bounds = Rect(g.keys[i], g.key_inset);
+      auto bounds = Rect(bounds_for_keys[i],emoji_category_?2:g.key_inset);
       bounds.Offset(-g.keyboard.x, -g.keyboard.y);
       const bool width_changed = key_buttons_[i]->width() != bounds.width();
       key_buttons_[i]->SetBoundsRect(bounds);
@@ -1145,45 +1207,38 @@ void LocalKeyboardView::Layout(PassKey) {
     key_bounds_dirty_ = false;
   }
   for(size_t i=0;i<key_buttons_.size();++i)
-    key_buttons_[i]->SetVisible(!g.shared_candidate_actions || !expanded || key_actions_[i]=="language");
+    key_buttons_[i]->SetVisible(!candidates_over_keys ||
+        (g.shared_candidate_actions && key_actions_[i]=="language"));
   for (size_t i = 0; i < finish_buttons_.size(); ++i)
-    finish_buttons_[i]->SetBoundsRect(Rect(g.finish[i], 1));
-  official_->SetBoundsRect(Rect(g.official, 1));
-  clipboard_->SetBoundsRect(Rect(g.clipboard, 1));
+    finish_buttons_[i]->SetBoundsRect(place(g.finish[i],1));
+  official_->SetBoundsRect(place(g.official,1));
+  clipboard_->SetBoundsRect(place(g.clipboard,1));
   finish_buttons_[0]->SetVisible(!g.shared_candidate_actions || !composing);
   official_->SetVisible(!g.shared_candidate_actions || !composing);
   clipboard_->SetVisible(!g.shared_candidate_actions || !composing);
   candidate_expand_->SetVisible(g.candidate_expand.width > 0);
-  const auto expand_bounds = Rect(g.candidate_expand, 2);
+  const auto expand_bounds = place(g.candidate_expand,2);
   const bool expand_width_changed = candidate_expand_->width() != expand_bounds.width();
   candidate_expand_->SetBoundsRect(expand_bounds);
   if (expand_width_changed) StyleAction(candidate_expand_, "candidates-expand");
   if (clipboard_open_) {
-    popup_->SetBoundsRect(GetLocalBounds());
+    popup_->SetBounds(0,0,g.overlay.width,height());
     const auto a = g.clipboard;
-    const int w = std::max(0,std::min(width()-16, 336));
-    const int h = std::min(240, std::max(0, a.y-12));
-    const auto fit = g.safety.Fit(ScreenRect{
-        std::clamp(a.x+a.width-w, 8, std::max(8, width()-w-8)), a.y-h-4, w, h});
-    popup_panel_->SetBounds(fit.x, fit.y, fit.width, fit.height);
+    const int w = std::max(0,std::min(g.overlay.width-16, 336));
+    const int above=std::max(0,a.y-dock_top_-12);
+    const int below=std::max(0,g.overlay.height-a.y-a.height-12);
+    const bool open_below=state_.phone && above<240 && above<below;
+    const int h=std::min(240,open_below?below:above);
+    const auto fit=g.FitControl(LocalKeyboardRect{
+        std::clamp(a.x+a.width-w,8,std::max(8,g.overlay.width-w-8)),
+        open_below?a.y+a.height+4:a.y-h-4,w,h});
+    popup_panel_->SetBoundsRect(place(fit));
   } else if (popup_kind_ != LocalKeyboardPopup::kNone) {
-    auto popup = LocalKeyboardPopupBounds(g, popup_kind_,state_.can_emoji);
-    if (popup_kind_==LocalKeyboardPopup::kEmoji) {
-      const auto fit=g.safety.Fit(LocalKeyboardInset(g.keyboard,6));
-      popup.panel=fit;
-      popup.items.clear();
-      const int heading=std::min(44,fit.height/3);
-      for (int i=0;i<5;++i)
-        popup.items.push_back(LocalKeyboardCell({fit.x,fit.y,fit.width,heading},i,5,true));
-      const int columns=fit.width<380?4:7;
-      const int rows=(13+columns-1)/columns;
-      for (int i=0;i<13;++i)
-        popup.items.push_back(LocalKeyboardCell(LocalKeyboardCell(
-            {fit.x,fit.y+heading,fit.width,fit.height-heading},i/columns,rows,false),
-            i%columns,columns,true));
-    }
-    popup_->SetBoundsRect(GetLocalBounds());
-    popup_panel_->SetBoundsRect(Rect(popup.panel));
+    g.overlay.y=dock_top_;
+    g.overlay.height=height();
+    const auto popup = LocalKeyboardPopupBounds(g, popup_kind_,state_.can_emoji);
+    popup_->SetBounds(0,0,g.overlay.width,height());
+    popup_panel_->SetBoundsRect(place(popup.panel));
     for (size_t i = 0; i < popup_buttons_.size(); ++i) {
       auto bounds = Rect(popup.items[i], 2);
       bounds.Offset(-popup.panel.x, -popup.panel.y);

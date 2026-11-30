@@ -3,21 +3,45 @@
 // found in the LICENSE file.
 #ifndef PEN_BROWSER_PREFERENCES_H_
 #define PEN_BROWSER_PREFERENCES_H_
+#include <cstdint>
 #include <map>
 #include <string>
 
 namespace pen {
 using Preferences = std::map<std::string, std::string>;
+inline constexpr int kAudioGainMin=25,kAudioGainMax=200,kAudioGainDefault=100;
+inline constexpr int kAudioGainStep=5;
+enum class SiteMode { kMobile, kDesktop };
+class TabSiteModes {
+ public:
+  TabSiteModes();
+  ~TabSiteModes();
+  SiteMode Resolve(int64_t id, SiteMode profile_default) const {
+    const auto found = modes_.find(id);
+    return found == modes_.end() ? profile_default : found->second;
+  }
+  void Set(int64_t id, SiteMode mode) { modes_.insert_or_assign(id, mode); }
+  void Remove(int64_t id) { modes_.erase(id); }
+
+ private:
+  std::map<int64_t, SiteMode> modes_;
+};
 struct PreferenceEffects {
   bool global_ui = false;
   bool page = false;
   bool reload = false;
   bool toolbar = false;
+  bool audio_gain = false;
   void Add(const std::string& key, bool global);
   PreferenceEffects Take();
 };
 std::string Preference(const Preferences&, const std::string& key);
 bool PreferenceEnabled(const Preferences&, const std::string& key);
+int AudioGainPercent(const Preferences&);
+inline SiteMode ProfileSiteMode(const Preferences& preferences) {
+  return Preference(preferences, "site_profile") == "desktop" ?
+      SiteMode::kDesktop : SiteMode::kMobile;
+}
 bool ValidPreference(const std::string& key, const std::string& value);
 std::string AcceptLanguages(const Preferences&);
 bool ValidSearchTemplate(const std::string&);

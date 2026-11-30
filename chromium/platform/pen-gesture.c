@@ -22,7 +22,7 @@ struct pen_gesture {
     pen_swipe_back back, tools;
     bool back_enabled;
     bool tools_enabled, from_right;
-    int panel_width, panel_height;
+    int panel_width, panel_height, right_inset;
     int back_side, back_id;
     enum back_phase back_phase;
     double back_x, back_y, back_dy;
@@ -161,11 +161,10 @@ static void touch_frame(struct pen_gesture *g,const BrowserTouchFrame *frame,int
         if((p->active || p->just_up) && p->tracking_id==g->back_id)point=p;
     }
     if(g->back_phase==BACK_IDLE && contacts) {
-        int strip=CLAMP(g->back_side/18,12,24);
-        const int top=pen_tools_edge_top(g->panel_width,g->panel_height);
+        const int strip=pen_tools_edge_strip(g->back_side);
         const bool left=g->back_enabled && first && first->x<strip;
-        const bool right=g->tools_enabled && first && first->x>=g->panel_width-strip &&
-            first->y>=top && first->y<top+pen_tools_edge_height(g->panel_width,g->panel_height);
+        const bool right=g->tools_enabled && first && pen_tools_edge_contains(g->panel_width,
+            g->panel_height,g->right_inset,first->x,first->y);
         if((left || right) && contacts==1 && starts==1 && first->active &&
             g_queue_is_empty(&g->replay) &&
             !browser_toolbar_gesture_buffered_count(g->core)) {
@@ -240,11 +239,12 @@ void pen_gesture_set_tools_handler(struct pen_gesture *g,pen_swipe_back tools)
     g->tools=tools;
     if (!tools) g->tools_enabled=false;
 }
-void pen_gesture_tools_policy(struct pen_gesture *g,int width,int height,bool enabled)
+void pen_gesture_tools_policy(struct pen_gesture *g,int width,int height,int right_inset,bool enabled)
 {
     g->panel_width=width;
     g->panel_height=height;
-    g->tools_enabled=g->tools && enabled && width>=120 && height>=120;
+    g->right_inset=right_inset;
+    g->tools_enabled=g->tools && enabled && width>=120 && height>=120 && right_inset>=0;
 }
 int64_t pen_gesture_tick_at(struct pen_gesture *g,int64_t horizon,int64_t now,bool enabled) {
     if(!g)return 0;

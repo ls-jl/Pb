@@ -262,7 +262,7 @@ class PackageLaunchTests(unittest.TestCase):
             path.write_bytes(entries['assets/browser-runtime/'+row['path']])
             path.chmod(0o644)
         self.assertTrue(pinyin.verify_runtime(root, runtime))
-        self.assertEqual(set(runtime['engine_build']['outputs']), {'pen_browser', 'pen_state'})
+        self.assertEqual(set(runtime['engine_build']['outputs']), {'pen_browser', 'pen_state', 'pen-update-verify'})
         del entries['assets/browser-runtime/share/pinyin/dictionary.data']
         self.rehash_archive(entries)
         with self.assertRaisesRegex(ValueError, 'invalid or incomplete package metadata'):

@@ -41,6 +41,15 @@ bool InSet(std::string_view value, std::string_view choices) {
   }
   return false;
 }
+int ParseAudioGain(std::string_view value) {
+  if (value.size()<2 || value.size()>3 || value.front()=='0') return 0;
+  int percent=0;
+  for (const char digit:value) {
+    if (digit<'0' || digit>'9') return 0;
+    percent=percent*10+(digit-'0');
+  }
+  return percent>=kAudioGainMin && percent<=kAudioGainMax ? percent : 0;
+}
 bool BrowserScheme(const char* scheme) {
   return scheme && (g_ascii_strcasecmp(scheme,"https") == 0 || g_ascii_strcasecmp(scheme,"http") == 0 ||
                     g_ascii_strcasecmp(scheme,"about") == 0 || g_ascii_strcasecmp(scheme,"file") == 0);
@@ -83,7 +92,11 @@ bool ValidUrl(const std::string& value) {
 #endif
 }
 }  // namespace
+TabSiteModes::TabSiteModes() = default;
+TabSiteModes::~TabSiteModes() = default;
+
 void PreferenceEffects::Add(const std::string& key, bool global) {
+  if (global && key=="audio_gain") { audio_gain=true; return; }
   global_ui |= global;
   page |= !global;
   reload |= !global && key != "home_url" && key != "search_engine" &&
@@ -115,6 +128,7 @@ bool ValidSearchTemplate(const std::string& value) {
 #endif
 }
 bool ValidPreference(const std::string& key, const std::string& value) {
+  if (key=="audio_gain") return ParseAudioGain(value)!=0;
   for (const auto& setting : kSettings) {
     if (key != setting.key) continue;
     if (setting.allowed) return InSet(value, setting.allowed);
@@ -124,6 +138,7 @@ bool ValidPreference(const std::string& key, const std::string& value) {
   return false;
 }
 std::string Preference(const Preferences& preferences, const std::string& key) {
+  if (key=="audio_gain") return std::to_string(AudioGainPercent(preferences));
   auto found = preferences.find(key);
   if (found != preferences.end() && key == "page_zoom" && found->second.size() <= 64 &&
       found->second.find('\0') == std::string::npos) {
@@ -141,6 +156,11 @@ std::string Preference(const Preferences& preferences, const std::string& key) {
 }
 bool PreferenceEnabled(const Preferences& preferences, const std::string& key) {
   return Preference(preferences, key) == "1";
+}
+int AudioGainPercent(const Preferences& preferences) {
+  const auto found=preferences.find("audio_gain");
+  const int value=found==preferences.end()?0:ParseAudioGain(found->second);
+  return value?value:kAudioGainDefault;
 }
 std::string AcceptLanguages(const Preferences& preferences) {
   return Preference(preferences, "language") == "en-US" ? "en-US,en" : "zh-CN,zh,en-US,en";

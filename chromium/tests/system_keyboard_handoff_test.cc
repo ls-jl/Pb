@@ -215,6 +215,7 @@ class NativeKeyboard {
   bool LocalSnapshotCurrent() const;
   void ResumeLocal();
   void CloseLocal(const char*, const char*);
+  void ApplyPhoneInsets(bool visible) { phone_inset_visible=visible; }
   void OnOpened(std::string, bool);
   void Poll();
   void OnReply(std::string, KeyboardMailbox::Reply);
@@ -247,6 +248,7 @@ class NativeKeyboard {
   bool address_target_ = false, editor_target_ = false, opening_ = false, poll_inflight_ = false;
   bool rejected_session_logged_ = false, limited_ = false, system_clearing_composition_ = false;
   bool local_open_ = true, local_composing_ = false, local_query_busy_ = false;
+  bool key_contact_phone_=false,phone_inset_visible=true;
   bool local_query_pending_ = false, local_text_dirty_ = true, local_candidates_dirty_ = true;
   std::shared_ptr<int> local_state_;
   KeyboardQueue queue_;
@@ -256,6 +258,7 @@ class NativeKeyboard {
   std::u16string expected_, system_text_, local_text_, local_status_;
   base::TimeTicks expires_, verify_deadline_, verified_since_;
   base::Timer poll_timer_, verify_timer_, local_timer_, local_query_timer_, activation_timer_, local_refresh_timer_;
+  base::Timer phone_focus_timer_;
   uint64_t local_query_job_ = 0, local_revision_ = 0;
   std::set<int> activation_contacts_;
   std::string local_preedit_, local_fixed_;

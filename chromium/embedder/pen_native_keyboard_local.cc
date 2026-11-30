@@ -24,7 +24,16 @@
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/thread_pool.h"
 #include "content/public/browser/browser_context.h"
+#include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
+#include "content/browser/renderer_host/render_widget_host_view_base.h"
+#include "pen_browser/pen_centered_ime.mojom.h"
+#include "mojo/public/cpp/bindings/associated_remote.h"
+#include "third_party/blink/public/common/associated_interfaces/associated_interface_provider.h"
+#include "ui/aura/window.h"
+#include "ui/base/clipboard/clipboard.h"
+#include "ui/base/clipboard/scoped_clipboard_writer.h"
+#include "ui/gfx/geometry/insets.h"
 #include "ui/base/ime/composition_text.h"
 #include "ui/base/ime/constants.h"
 #include "ui/base/ime/input_method.h"
@@ -37,6 +46,10 @@
 #include "ui/views/controls/textfield/textfield.h"
 #include "ui/views/view.h"
 #include "ui/views/widget/widget.h"
+
+namespace content {
+CONTENT_EXPORT void SetPenDockedKeyboardInsets(RenderWidgetHostView*,const gfx::Insets&);
+}
 
 namespace pen {
 namespace {
@@ -69,6 +82,7 @@ void NativeKeyboard::SetLocalChinesePreference(int layout,
 }
 
 void NativeKeyboard::SetLocalLandscape(bool enabled) {
+  if (phone_) return;
   if (local_landscape_in_portrait_ == enabled) return;
   local_landscape_in_portrait_ = enabled;
   LayoutLocal();
@@ -77,13 +91,58 @@ void NativeKeyboard::SetLocalLandscape(bool enabled) {
 void NativeKeyboard::LayoutLocal() {
   if (!local_view_) return;
   const auto size = widget_->GetContentsView()->GetLocalBounds().size();
-  const auto surface = LocalKeyboardPresentation(size.width(), size.height(),
-                                                 local_landscape_in_portrait_);
-  local_view_->SetBoundsRect(gfx::Rect(0, 0, surface.width, surface.height));
+  const bool rounded=base::CommandLine::ForCurrentProcess()->HasSwitch("pen-rounded-display");
+  const auto surface = LocalKeyboardPresentation(size.width(),size.height(),
+      local_landscape_in_portrait_,phone_,rounded);
+  local_view_->SetDockTop(surface.y);
+  local_view_->SetBoundsRect(gfx::Rect(0, surface.y, surface.width, surface.height));
   const auto& m = surface.affine;
   // SetTransform drives both Views painting and event-target inverse mapping.
   // Do not rotate WebContents, the widget, DRM or raw touch a second time.
   local_view_->SetTransform(gfx::Transform::Affine(m[0], m[1], m[2], m[3], m[4], m[5]));
+}
+
+void NativeKeyboard::ApplyPhoneInsets(bool visible) {
+  if (!phone_) return;
+  auto* view=web_contents()?web_contents()->GetRenderWidgetHostView():nullptr;
+  if (!visible || !view || !local_view_) {
+    if (phone_inset_view_ && phone_bottom_inset_)
+      content::SetPenDockedKeyboardInsets(phone_inset_view_.get(),gfx::Insets());
+    phone_inset_view_.reset();phone_inset_surface_={};center_on_present_=false;
+    phone_bottom_inset_=0;
+    return;
+  }
+  UpdateDockedInsets(view->GetViewBounds());
+}
+
+void NativeKeyboard::UpdateDockedInsets(const gfx::Rect& page_bounds) {
+  if (!IsDockedOpen() || !local_view_ || page_bounds.IsEmpty() || !web_contents()) return;
+  auto* view=static_cast<content::RenderWidgetHostViewBase*>(
+      web_contents()->GetRenderWidgetHostView());
+  if (!view) return;
+  const auto panel=local_view_->GetBoundsInScreen();
+  const int bottom=std::clamp(page_bounds.bottom()-panel.y(),0,page_bounds.height()-1);
+  if (phone_inset_view_.get()==view && phone_bottom_inset_==bottom) return;
+  if (phone_inset_view_ && phone_inset_view_.get()!=view && phone_bottom_inset_)
+    content::SetPenDockedKeyboardInsets(phone_inset_view_.get(),gfx::Insets());
+  phone_inset_view_=view->GetWeakPtr();
+  phone_bottom_inset_=bottom;
+  content::SetPenDockedKeyboardInsets(view,gfx::Insets::TLBR(0,0,bottom,0));
+  auto* native=view->GetNativeView();
+  phone_inset_surface_=native?native->GetLocalSurfaceId():viz::LocalSurfaceId();
+}
+
+void NativeKeyboard::OnViewportPresented(const viz::LocalSurfaceId& surface,int top_inset) {
+  if (!center_on_present_ || !IsDockedOpen() || !phone_inset_surface_.is_valid() ||
+      !surface.IsSameOrNewerThan(phone_inset_surface_)) return;
+  center_on_present_=false;
+  if (!CurrentTarget() || address_target_ || editor_target_) return;
+  auto* frame=content::RenderFrameHost::FromID(frame_);
+  if (frame && frame==web_contents()->GetFocusedFrame()) {
+    mojo::AssociatedRemote<mojom::CenteredIme> input;
+    frame->GetRemoteAssociatedInterfaces()->GetInterface(&input);
+    if (input.is_bound()) input->Center(web_node_id_,top_inset);
+  }
 }
 
 void NativeKeyboard::RememberLocalChinese() {
@@ -107,10 +166,13 @@ void NativeKeyboard::SwitchLocalLayout(int layout, bool globe) {
   if (owner && owner->id_ == request && owner->CurrentTarget()) UpdateLocalComposition();
 }
 
-void NativeKeyboard::OpenLocal(bool latin, bool numeric) {
+void NativeKeyboard::OpenLocal(bool latin, bool numeric,bool replacing) {
   if (!CurrentTarget()) { Finish("superseded", "local_target_unavailable"); return; }
   activation_contacts_.clear();
   local_open_ = true;
+  key_contact_phone_=false;
+  phone_focus_timer_.Stop();
+  center_on_present_=phone_ && !replacing && !address_target_ && !editor_target_;
   local_password_ = Sensitive(target_.get());
   local_learning_ = !local_password_ && !web_contents()->GetBrowserContext()->IsOffTheRecord() &&
       target_->ShouldDoLearning();
@@ -145,11 +207,17 @@ void NativeKeyboard::OpenLocal(bool latin, bool numeric) {
   local_view_->ResetTransientUi();
   LayoutLocal();
   local_view_->SetVisible(true);
+  ApplyPhoneInsets(true);
   local_timer_.Start(FROM_HERE, base::Milliseconds(100), this, &NativeKeyboard::PollLocal);
   LOG(INFO) << "Pen keyboard open backend=local id=" << id_
             << " kind=" << (address_target_ ? "address" : editor_target_ ? editor_kind_ : "web_input");
+  auto owner = weak_factory_.GetWeakPtr();
+  const auto request = id_;
   RefreshLocal();
-  if (local_changed_) local_changed_.Run();
+  if (!owner || owner->id_ != request || !owner->local_open_) return;
+  owner->ReadLocalClipboard(false,false);
+  if (owner && owner->id_ == request && owner->local_open_ && owner->local_changed_)
+    owner->local_changed_.Run();
 }
 
 void NativeKeyboard::CloseLocal(const char* status, const char* detail) {
@@ -163,6 +231,8 @@ void NativeKeyboard::CloseLocal(const char* status, const char* detail) {
   local_handoff_.reset();
   activation_contacts_.clear();
   local_timer_.Stop(); local_query_timer_.Stop(); activation_timer_.Stop();
+  phone_focus_timer_.Stop();key_contact_phone_=false;
+  ApplyPhoneInsets(false);
   local_refresh_timer_.Stop();
   target_.reset(); local_preedit_.clear(); local_fixed_.clear(); local_learned_.clear();
   local_state_.reset(); local_text_dirty_ = local_candidates_dirty_ = true;
@@ -204,6 +274,7 @@ void NativeKeyboard::SuspendLocal() {
   // layout, candidates, learning and selection stay frozen in this controller.
   local_handoff_ = std::move(snapshot);
   local_open_ = false;
+  ApplyPhoneInsets(false);
   CancelTap(); activation_contacts_.clear();
   local_timer_.Stop(); local_query_timer_.Stop();
   local_refresh_timer_.Stop();
@@ -241,10 +312,13 @@ void NativeKeyboard::ResumeLocal() {
   local_view_->ResetTransientUi();
   LayoutLocal();
   local_view_->SetVisible(true);
+  ApplyPhoneInsets(true);
   local_timer_.Start(FROM_HERE, base::Milliseconds(100), this, &NativeKeyboard::PollLocal);
   QueryLocal();
   auto owner = weak_factory_.GetWeakPtr(); const auto request = id_;
   RefreshLocal();
+  if (!owner || owner->id_ != request || !owner->local_open_) return;
+  owner->ReadLocalClipboard(false,false);
   if (owner && owner->id_ == request && owner->local_open_ && owner->local_changed_)
     owner->local_changed_.Run();
 }
@@ -252,6 +326,37 @@ void NativeKeyboard::ResumeLocal() {
 void NativeKeyboard::RefreshLocal() {
   local_text_dirty_ = true;
   RefreshLocalState(true);
+}
+
+void NativeKeyboard::ReadLocalClipboard(bool show_history,bool paste) {
+  if (!local_open_ || local_password_ || !CurrentTarget()) return;
+  const auto epoch=++clipboard_read_epoch_;
+  ui::Clipboard::GetForCurrentThread()->ReadText(ui::ClipboardBuffer::kCopyPaste,
+      std::nullopt,base::BindOnce([](base::WeakPtr<NativeKeyboard> owner,std::string request,
+          uint64_t epoch,bool show_history,bool paste,std::u16string text) {
+        if (!owner || owner->clipboard_read_epoch_!=epoch || owner->id_!=request ||
+            !owner->local_open_ || owner->local_password_ || !owner->CurrentTarget()) return;
+        auto& history=static_cast<BrowserContext*>(owner->web_contents()->GetBrowserContext())
+            ->keyboard_clipboard();
+        history.Copy(text);
+        if (paste && !text.empty() && owner->local_preedit_.empty() &&
+            owner->CanInsertLocalWhole(text.size())) {
+          owner->InsertLocal(text);
+          return;
+        }
+        if (show_history && owner->local_view_) owner->local_view_->ShowClipboard(history.entries());
+        owner->RefreshLocalState(false);
+      },weak_factory_.GetWeakPtr(),id_,epoch,show_history,paste));
+}
+
+bool NativeKeyboard::WriteLocalClipboard(const std::u16string& text) {
+  auto& history=static_cast<BrowserContext*>(web_contents()->GetBrowserContext())
+      ->keyboard_clipboard();
+  if (!history.Copy(text)) return false;
+  ++clipboard_read_epoch_;
+  ui::ScopedClipboardWriter writer(ui::ClipboardBuffer::kCopyPaste);
+  writer.WriteText(text);
+  return true;
 }
 
 void NativeKeyboard::ScheduleLocalRefresh() {
@@ -274,7 +379,10 @@ void NativeKeyboard::RefreshLocalState(bool read_text) {
   if (!local_open_) return;
   if (local_refreshing_) { if (read_text) local_text_dirty_ = true; return; }
   local_refresh_timer_.Stop();
-  if (!CurrentTarget()) { Finish("superseded", "local_focus_changed"); return; }
+  if (!CurrentTarget()) {
+    if (phone_) { SchedulePhoneFocusCheck();return; }
+    Finish("superseded", "local_focus_changed");return;
+  }
   if (!RefreshLocalPrivacy()) return;
   local_refreshing_ = true;
   auto owner = weak_factory_.GetWeakPtr(); const auto request = id_;
@@ -293,7 +401,10 @@ void NativeKeyboard::RefreshLocalState(bool read_text) {
   };
   const bool revised = state.revision != local_revision_;
   state.dark = local_dark_; state.layout = local_layout_; state.page = local_page_;
-  state.rounded_display=base::CommandLine::ForCurrentProcess()->HasSwitch("pen-rounded-display");
+  state.phone=phone_;
+  const auto* command=base::CommandLine::ForCurrentProcess();
+  state.tall_display_ui=command->HasSwitch("pen-tall-display-ui");
+  state.rounded_display=command->HasSwitch("pen-rounded-display");
   state.english_ui = Preference(static_cast<BrowserContext*>(web_contents()->GetBrowserContext())->preferences(),
                                 "language") == "en-US";
   state.shift = local_modes_.shift != 0;
@@ -371,6 +482,7 @@ bool NativeKeyboard::RefreshLocalPrivacy() {
 
 void NativeKeyboard::OnWidgetBoundsChanged(views::Widget*, const gfx::Rect&) {
   LayoutLocal();
+  if (IsDockedOpen()) ApplyPhoneInsets(true);
 }
 
 void NativeKeyboard::OnKeyEvent(ui::KeyEvent* event) {
@@ -640,7 +752,7 @@ void NativeKeyboard::LocalAction(std::string action) {
     const auto& entries = static_cast<BrowserContext*>(
         web_contents()->GetBrowserContext())->keyboard_clipboard().entries();
     if (action == "clipboard") {
-      if (local_view_) local_view_->ShowClipboard(entries);
+      ReadLocalClipboard(true,false);
     } else {
       size_t index = 0;
       if (base::StringToSizeT(action.substr(10), &index) && index < entries.size() &&
@@ -651,7 +763,10 @@ void NativeKeyboard::LocalAction(std::string action) {
   }
   if (action == "undo" && !target_->IsTextEditCommandEnabled(ui::TextEditCommand::UNDO)) return;
   if (action == "cancel") { Finish("cancelled", "local_cancel"); return; }
-  if (action == "done") { DoneLocal(); return; }
+  if (action == "done") {
+    if (phone_) CloseLocal("cancelled","docked_hide"); else DoneLocal();
+    return;
+  }
   if (action == "language") {
     if (!local_password_)
       SwitchLocalLayout(local_modes_.GlobeTarget(local_layout_,
@@ -766,18 +881,20 @@ void NativeKeyboard::LocalAction(std::string action) {
     std::u16string value; gfx::Range selection;
     if (ReadText(&value) && target_->GetEditableSelectionRange(&selection) &&
         selection.IsValid() && selection.GetMax() <= value.size() && !selection.is_empty()) {
-      const bool copied = static_cast<BrowserContext*>(web_contents()->GetBrowserContext())
-          ->keyboard_clipboard().Copy(value.substr(selection.GetMin(), selection.length()));
-      if (copied && action == "cut") {
-        local_modes_.ContentChanged();
-        target_->ExtendSelectionAndDelete(0, 0);
+      const bool copied=WriteLocalClipboard(value.substr(selection.GetMin(),selection.length()));
+      if (copied && action=="cut" && owner && owner->id_==request && owner->CurrentTarget()) {
+        gfx::Range current;
+        std::u16string current_text;
+        if (owner->target_->GetEditableSelectionRange(&current) && current==selection &&
+            owner->ReadText(&current_text) && value==current_text) {
+          owner->local_modes_.ContentChanged();
+          owner->target_->ExtendSelectionAndDelete(0,0);
+        }
       }
     }
   } else if (action == "paste") {
-    const auto& clipboard = static_cast<BrowserContext*>(web_contents()->GetBrowserContext())
-        ->keyboard_clipboard().entries();
-    if (!clipboard.empty() && CanInsertLocalWhole(clipboard.front().size()))
-      InsertLocal(clipboard.front());
+    ReadLocalClipboard(false,true);
+    return;
   } else if (action == "numbers") local_page_ = local_page_ ? 0 : 1;
   else if (action == "symbols") local_page_ = local_page_ == 1 ? 2 : 1;
   if (owner && owner->id_ == request) owner->RefreshLocal();
