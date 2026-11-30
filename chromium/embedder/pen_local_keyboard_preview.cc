@@ -114,6 +114,8 @@ class LocalKeyboardHandle final : public views::View {
     target.drag_=end_?LocalKeyboardPreview::Drag::kEnd:LocalKeyboardPreview::Drag::kStart;
     const auto selection=target.text_->selection();
     target.anchor_=end_?selection.start():selection.end();
+    const auto caret=target.Caret(end_?selection.end():selection.start());
+    target.handle_to_text_={caret.x()-p.x(),caret.CenterPoint().y()-p.y()};
   }
   base::WeakPtr<LocalKeyboardPreview> owner_;
   const bool end_;
@@ -358,6 +360,8 @@ void LocalKeyboardPreview::Begin(gfx::Point point) {
           std::abs(point.x() - Handle(range.end()).x()));
       drag_ = first ? Drag::kStart : Drag::kEnd;
       anchor_ = first ? range.end() : range.start();
+      const auto grip=Handle(first?range.start():range.end());
+      handle_to_text_={grip.x()-point.x(),grip.y()-8-point.y()};
       return;
     }
   }
@@ -399,9 +403,9 @@ void LocalKeyboardPreview::Move(gfx::Point point) {
   }
   if (drag_ != Drag::kCaret && drag_ != Drag::kStart && drag_ != Drag::kEnd) return;
   magnifier_ = true;
-  // A dragged handle sits below the baseline; don't move the hit-test onto a
-  // different line merely because the finger is holding its circular grip.
-  if (drag_ == Drag::kStart || drag_ == Drag::kEnd) point.Offset(0, -8);
+  // Keep the offset measured on DOWN even as the captured View moves.
+  if (drag_ == Drag::kStart || drag_ == Drag::kEnd)
+    point.Offset(handle_to_text_.x(),handle_to_text_.y());
   const auto viewport = text_->display_rect();
   if (point.y() < viewport.y() || point.y() >= viewport.bottom()) {
     auto offset = text_->GetUpdatedDisplayOffset();

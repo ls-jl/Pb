@@ -84,6 +84,7 @@ class LocalKeyboardPreview final : public views::View {
   Drag drag_ = Drag::kNone;
   gfx::Point down_, point_, menu_anchor_;
   gfx::Vector2d scroll_origin_;
+  gfx::Vector2d handle_to_text_{0,-8};
   std::optional<gfx::Range> pending_selection_;
   gfx::Range native_selection_ = gfx::Range::InvalidRange();
   base::WeakPtr<LocalKeyboardMagnifier> magnifier_view_;

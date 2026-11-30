@@ -934,6 +934,33 @@ void ActiveSiblingHandleSurvivesCrossing() {
   CHECK(!first->GetVisible() && !last->GetVisible());
 }
 
+void CapturedGripKeepsFingerOffset() {
+  for (bool end:{false,true}) for (bool reversed:{false,true}) {
+    Harness h;
+    views::View* handles[]={h.host.AddChildView(h.preview.CreateHandle(false)),
+                            h.host.AddChildView(h.preview.CreateHandle(true))};
+    h.Range(reversed?10:3,reversed?3:10);
+    h.preview.handles_=true;h.preview.SyncHandles();
+    auto* captured=handles[end];
+    const auto original=h.preview.text_->selection();
+    const auto caret=h.preview.Caret(end?original.end():original.start());
+    const auto finger=captured->bounds().CenterPoint();
+    auto send=[&](EventType type,int dx,int dy) {
+      auto local=finger;
+      local.Offset(10+dx-captured->bounds().x(),9+dy-captured->bounds().y());
+      ui::GestureEvent event(type,local);captured->OnGestureEvent(&event);
+    };
+    send(EventType::kGestureTapDown,0,0);
+    for (int dx:{0,30,-20,0}) {
+      send(EventType::kGestureScrollUpdate,dx,0);
+      CHECK(h.preview.text_->hits.back()==gfx::Point(caret.x()+dx,caret.CenterPoint().y()));
+      CHECK(!h.preview.menu_);
+    }
+    send(EventType::kGestureEnd,0,0);
+    CHECK(h.actions.empty() && !h.preview.menu_ && !h.preview.magnifier_);
+  }
+}
+
 void GraphemeValidationUsesRenderTextBoundary() {
   Harness h;
   h.state.text = u"Ae\u0301\U0001f600Z";
@@ -1688,6 +1715,7 @@ int main(int argc, char** argv) {
       {"tall-display-edit-menu-uses-direct-rows", fixture::TallDisplayMenuUsesSeparateRows},
       {"explicit-rendertext-grapheme-and-word-boundaries", fixture::GraphemeValidationUsesRenderTextBoundary},
       {"sibling-handle-survives-zero-width-crossing", fixture::ActiveSiblingHandleSurvivesCrossing},
+      {"captured-grip-keeps-finger-offset", fixture::CapturedGripKeepsFingerOffset},
       {"sibling-menu-keeps-anchor-during-command", fixture::SiblingMenuKeepsAnchorDuringCommand},
       {"password-no-word-copy-cut-or-plaintext-preview-magnifier", fixture::PasswordNeverSelectsWordOrPaintsPlaintext},
       {"gesture-multitouch-cancel-blocked-busy-and-recovery", fixture::GestureCancellationAndBlockedRecovery},
