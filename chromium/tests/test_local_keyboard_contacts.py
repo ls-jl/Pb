@@ -16,7 +16,8 @@ import tempfile
 
 METHODS = ("OnTouchEvent", "OnMouseEvent", "OnBlur", "Activate", "CompleteTap", "CancelTap",
            "RetireTapFrame", "TryOpen", "DidStartNavigation", "RenderFrameDeleted",
-           "PrimaryMainFrameRenderProcessGone")
+           "PrimaryMainFrameRenderProcessGone", "SchedulePhoneFocusCheck", "CheckPhoneFocus",
+           "CurrentTarget")
 
 
 def block_end(source, opening):
@@ -41,7 +42,7 @@ def extract_methods(source):
         opening = source.index("{", start)
         methods.append(source[start:block_end(source, opening)])
     for name in METHODS:
-        matches = list(re.finditer(r"^void NativeKeyboard::" + name + r"\(",
+        matches = list(re.finditer(r"^(?:bool|void) NativeKeyboard::" + name + r"\(",
                                    source, re.MULTILINE))
         if len(matches) != 1:
             raise ValueError(f"Expected one production {name}, got {len(matches)}")

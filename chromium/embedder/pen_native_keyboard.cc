@@ -251,7 +251,8 @@ void NativeKeyboard::TryOpen() {
   auto* frame = web_contents()->GetFocusedFrame();
   const bool address = client == static_cast<ui::TextInputClient*>(address_.get());
   const bool editor = client == editor_.get();
-  if (address && !address_->GetBoundsInScreen().Contains(activation_point_)) return;
+  if ((address || editor) &&
+      !static_cast<views::Textfield*>(client)->GetBoundsInScreen().Contains(activation_point_)) return;
   if (web_input_blocked_ && !address && !editor) return;
   if (!address && !editor && (!frame || !frame->IsRenderFrameLive())) return;
   int node = 0;
@@ -302,8 +303,17 @@ void NativeKeyboard::SchedulePhoneFocusCheck() {
 void NativeKeyboard::CheckPhoneFocus() {
   if (!IsDockedOpen()) return;
   if (activation_pending_) return;
+  auto self=weak_factory_.GetWeakPtr();
+  const auto request=id_;
   TryOpen();
-  if (!CurrentTarget()) Finish("superseded", "docked_focus_changed");
+  if (!self || id_!=request || !IsDockedOpen() || CurrentTarget()) return;
+  // The renderer may publish the newly focused node before its matching tap.
+  // Finish cancels activation_timer_, so let the existing bounded retry finish.
+  if (activation_!=consumed_activation_ && activation_timer_.IsRunning()) {
+    SchedulePhoneFocusCheck();
+    return;
+  }
+  Finish("superseded", "docked_focus_changed");
 }
 void NativeKeyboard::OpenSystem() {
   if (id_.empty() || !system_id_.empty()) return;

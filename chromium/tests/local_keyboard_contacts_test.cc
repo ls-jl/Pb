@@ -57,6 +57,11 @@ template <class T> struct Pointer {
   Pointer& operator=(T* pointer) { value = pointer; return *this; }
   T* get() const { return value; }
   T* operator->() const { return value; }
+  explicit operator bool() const {return value!=nullptr;}
+};
+template<class T> struct WeakFactory {
+  T* owner;
+  T* GetWeakPtr() const {return owner;}
 };
 struct CommandLine {
   static CommandLine* ForCurrentProcess() { static CommandLine command; return &command; }
@@ -171,8 +176,9 @@ struct WebContents {
   RenderFrameHost frame;
   std::optional<PenTextInputConstraint> constraint = PenTextInputConstraint{};
   RenderFrameHost* GetFocusedFrame() { return &frame; }
+  const RenderFrameHost* GetFocusedFrame() const { return &frame; }
 };
-std::optional<PenTextInputConstraint> GetPenTextInputConstraint(WebContents* contents) {
+std::optional<PenTextInputConstraint> GetPenTextInputConstraint(const WebContents* contents) {
   return contents->constraint;
 }
 struct NavigationHandle {
@@ -215,13 +221,19 @@ class NativeKeyboard {
   void RenderFrameDeleted(content::RenderFrameHost*);
   void PrimaryMainFrameRenderProcessGone(base::TerminationStatus);
   content::WebContents* web_contents() { return &contents_; }
+  const content::WebContents* web_contents() const { return &contents_; }
+  void SchedulePhoneFocusCheck();
+  void CheckPhoneFocus();
+  bool CurrentTarget() const;
   void OpenLocal(bool, bool, bool replacing) {
     ++local_opens;
     if (replacing) ++local_replacements;
   }
   bool IsDockedOpen() const { return phone_ && local_open_; }
   void OpenSystem() { ++system_opens; }
-  void Finish(const char*, const char*) { id_.clear(); }
+  void Finish(const char*, const char*) {
+    CancelTap();phone_focus_timer_.Stop();id_.clear();local_open_=false;
+  }
 
   content::WebContents contents_;
   ui::InputMethod* input_method_ = nullptr;
@@ -250,6 +262,8 @@ class NativeKeyboard {
   uint64_t activation_ = 0, consumed_activation_ = 0;
   bool activation_pending_ = false;
   base::OneShotTimer activation_timer_;
+  base::OneShotTimer phone_focus_timer_;
+  base::WeakFactory<NativeKeyboard> weak_factory_{this};
   int open_attempts = 0;
 };
 #include "keyboard-contacts-production.inc"
@@ -536,6 +550,41 @@ void AdjustedGestureTapAndDelayedState() {
   CHECK(h.keyboard.local_opens == 1);
 }
 
+void DockedRetargetWaitsForEvidence() {
+  for (bool arrives:{false,true}) for (bool iframe:{false,true}) {
+    WebHarness h;
+    auto& k=h.keyboard;
+    k.phone_=true;
+    h.Down();h.Routed(true);h.Up();
+    base::TimeTicks::now+=80;k.activation_timer_.Fire();
+    CHECK(k.local_opens==1);
+    k.local_open_=true; // OpenLocal is a Views/IME effect sink in this fixture.
+    const auto previous=k.web_node_id_;
+    h.Down();
+    if (iframe) ++k.contents_.frame.id;
+    h.State().frame=k.contents_.frame.id;
+    ++h.State().node_id;h.State().pointer_hit=false;
+    k.SchedulePhoneFocusCheck();
+    h.Up();
+    base::TimeTicks::now+=80;k.activation_timer_.Fire();
+    CHECK(k.activation_timer_.running && !k.CurrentTarget());
+    base::TimeTicks::now+=160;k.phone_focus_timer_.Fire();
+    CHECK(k.IsDockedOpen() && k.web_node_id_==previous && k.activation_timer_.running);
+    if (arrives) h.Routed(true);
+    for (int i=0;i<4 && k.activation_timer_.running;++i) {
+      base::TimeTicks::now+=k.activation_timer_.delay_ms;
+      k.activation_timer_.Fire();
+    }
+    if (k.phone_focus_timer_.running) k.phone_focus_timer_.Fire();
+    if (arrives) {
+      CHECK(k.local_replacements==1 && k.local_opens==2 && k.CurrentTarget() &&
+            k.web_node_id_==h.State().node_id);
+    } else {
+      CHECK(k.local_replacements==0 && !k.IsDockedOpen() && k.id_.empty());
+    }
+  }
+}
+
 void StaleWrongFrameMissingAndUnroutedEvidence() {
   for (int which = 0; which < 6; ++which) {
     WebHarness h;
@@ -669,6 +718,14 @@ void MouseAndNativeAddressKeepPhysicalGate() {
   address.Touch(EventType::kTouchPressed, 2, 0, {500, 20});
   address.Up(2); address.Settle();
   CHECK(address.keyboard.local_opens == 1);  // Native address path needs no web IPC.
+  WebHarness editor;
+  views::Textfield field;
+  editor.ime.client=&field;editor.keyboard.editor_=&field;
+  editor.keyboard.web_input_blocked_=true;
+  editor.Down();editor.Up();editor.Settle();
+  CHECK(editor.keyboard.local_opens==0);  // Unrelated panel action, retained editor focus.
+  editor.Touch(EventType::kTouchPressed,2,0,{500,20});editor.Up(2);editor.Settle();
+  CHECK(editor.keyboard.local_opens==1 && editor.keyboard.editor_target_);
 }
 }  // namespace fixture
 
@@ -688,6 +745,7 @@ int main() {
       {"direct-and-repeat-tap-open-local-and-system", fixture::DirectAndRepeatTapOpen},
       {"wrapper-focus-down-up-and-async-open", fixture::WrapperAndAsyncFocusOpen},
       {"adjusted-tap-delayed-state", fixture::AdjustedGestureTapAndDelayedState},
+      {"docked-retarget-waits-for-evidence",fixture::DockedRetargetWaitsForEvidence},
       {"stale-wrong-frame-missing-unrouted-evidence", fixture::StaleWrongFrameMissingAndUnroutedEvidence},
       {"cancel-drag-multitouch-nav-frame-blur-retire", fixture::CancelledDraggedMultitouchAndRetiredCallbacks},
       {"expiry-session-and-superseded-press", fixture::ExpiredNoSessionAndSupersededPress},
