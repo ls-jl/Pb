@@ -20,7 +20,8 @@ import tempfile
 
 METHODS = (
     "RememberLocalChinese", "SwitchLocalLayout", "RefreshLocalPrivacy",
-    "RefreshLocal", "ReadLocalClipboard", "WriteLocalClipboard", "ScheduleLocalRefresh", "PollLocal", "RefreshLocalState",
+    "RefreshLocal", "ProbeLocalClipboard", "ReadLocalClipboard", "WriteLocalClipboard", "PasteLocalText",
+    "ScheduleLocalRefresh", "PollLocal", "RefreshLocalState",
     "UpdateLocalComposition", "QueryLocal", "RunLocalQuery", "LocalQueryReady",
     "InsertLocal", "CommitLocalCandidate", "LocalKey", "LocalSelect", "AcceptLocalDefault",
     "ConsumeLocalDefault", "DoneLocal", "DeleteLocalEmoji", "LocalAction",

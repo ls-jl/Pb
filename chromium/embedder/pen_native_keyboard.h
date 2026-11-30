@@ -25,6 +25,7 @@
 #include "pen_browser/pen_keyboard_edit.h"
 #include "pen_browser/pen_local_keyboard_modes.h"
 #include "ui/base/ime/input_method_observer.h"
+#include "ui/base/clipboard/clipboard_sequence_number_token.h"
 #include "ui/events/event_handler.h"
 #include "ui/gfx/geometry/point.h"
 #include "ui/gfx/range/range.h"
@@ -119,7 +120,9 @@ class NativeKeyboard final : public ui::InputMethodObserver,
   void SwitchLocalLayout(int layout, bool globe);
   void RememberLocalChinese();
   void LayoutLocal();
-  void ReadLocalClipboard(bool show_history,bool paste);
+  void ProbeLocalClipboard(bool force);
+  void ReadLocalClipboard(bool show_history);
+  void PasteLocalText(std::u16string text);
   bool WriteLocalClipboard(const std::u16string& text);
   void ApplyPhoneInsets(bool visible);
   raw_ptr<views::Widget> widget_;
@@ -176,6 +179,7 @@ class NativeKeyboard final : public ui::InputMethodObserver,
   base::WeakPtr<content::RenderWidgetHostViewBase> phone_inset_view_;
   int phone_bottom_inset_ = 0;
   uint64_t clipboard_read_epoch_ = 0;
+  std::optional<ui::ClipboardSequenceNumberToken> clipboard_formats_sequence_;
   uint64_t local_default_revision_ = 0;
   gfx::Range local_default_selection_ = gfx::Range::InvalidRange();
   bool clipboard_has_text_ = false;

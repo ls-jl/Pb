@@ -32,6 +32,7 @@
 #include "third_party/blink/public/common/associated_interfaces/associated_interface_provider.h"
 #include "ui/aura/window.h"
 #include "ui/base/clipboard/clipboard.h"
+#include "ui/base/clipboard/clipboard_constants.h"
 #include "ui/base/clipboard/scoped_clipboard_writer.h"
 #include "ui/gfx/geometry/insets.h"
 #include "ui/base/ime/composition_text.h"
@@ -215,7 +216,7 @@ void NativeKeyboard::OpenLocal(bool latin, bool numeric,bool replacing) {
   const auto request = id_;
   RefreshLocal();
   if (!owner || owner->id_ != request || !owner->local_open_) return;
-  owner->ReadLocalClipboard(false,false);
+  owner->ProbeLocalClipboard(true);
   if (owner && owner->id_ == request && owner->local_open_ && owner->local_changed_)
     owner->local_changed_.Run();
 }
@@ -319,7 +320,7 @@ void NativeKeyboard::ResumeLocal() {
   auto owner = weak_factory_.GetWeakPtr(); const auto request = id_;
   RefreshLocal();
   if (!owner || owner->id_ != request || !owner->local_open_) return;
-  owner->ReadLocalClipboard(false,false);
+  owner->ProbeLocalClipboard(true);
   if (owner && owner->id_ == request && owner->local_open_ && owner->local_changed_)
     owner->local_changed_.Run();
 }
@@ -329,34 +330,67 @@ void NativeKeyboard::RefreshLocal() {
   RefreshLocalState(true);
 }
 
-void NativeKeyboard::ReadLocalClipboard(bool show_history,bool paste) {
-  if (!show_history && !paste) clipboard_has_text_=false;
-  if (!local_open_ || local_password_ || !CurrentTarget()) return;
+void NativeKeyboard::ProbeLocalClipboard(bool force) {
+  if (!local_open_ || !widget_->IsActive() || local_password_) {
+    clipboard_has_text_=false;
+    clipboard_formats_sequence_.reset();
+    return;
+  }
+  constexpr auto buffer=ui::ClipboardBuffer::kCopyPaste;
+  auto* board=ui::Clipboard::GetForCurrentThread();
+  const auto sequence=board->GetSequenceNumber(buffer);
+  if (!force && clipboard_formats_sequence_==sequence) return;
+  if (!CurrentTarget() || Sensitive(target_.get())) {
+    clipboard_has_text_=false;
+    clipboard_formats_sequence_.reset();
+    return;
+  }
+  clipboard_formats_sequence_=sequence;
+  clipboard_has_text_=false;
+  board->GetStandardFormats(buffer,std::nullopt,base::BindOnce(
+      [](base::WeakPtr<NativeKeyboard> owner,std::string request,
+         ui::ClipboardSequenceNumberToken sequence,std::vector<std::u16string> formats) {
+        if (!owner || !owner->local_open_ || owner->id_!=request ||
+            owner->clipboard_formats_sequence_!=sequence) return;
+        if (owner->local_password_ ||
+            !owner->widget_->IsActive() || !owner->CurrentTarget() || Sensitive(owner->target_.get()) ||
+            ui::Clipboard::GetForCurrentThread()->GetSequenceNumber(ui::ClipboardBuffer::kCopyPaste)!=sequence) {
+          owner->clipboard_formats_sequence_.reset();
+          return;
+        }
+        owner->clipboard_has_text_=std::ranges::find(formats,ui::kMimeTypePlainText16)!=formats.end();
+      },weak_factory_.GetWeakPtr(),id_,sequence));
+}
+
+void NativeKeyboard::ReadLocalClipboard(bool show_history) {
+  if (!local_open_ || !widget_->IsActive() || local_password_ || !CurrentTarget()) return;
   gfx::Range selection;
-  if (paste && (!target_->GetEditableSelectionRange(&selection) || !selection.IsValid())) return;
+  if (!show_history && (!target_->GetEditableSelectionRange(&selection) || !selection.IsValid())) return;
   const auto epoch=++clipboard_read_epoch_;
-  ui::Clipboard::GetForCurrentThread()->ReadText(ui::ClipboardBuffer::kCopyPaste,
+  auto* board=ui::Clipboard::GetForCurrentThread();
+  const auto sequence=board->GetSequenceNumber(ui::ClipboardBuffer::kCopyPaste);
+  board->ReadText(ui::ClipboardBuffer::kCopyPaste,
       std::nullopt,base::BindOnce([](base::WeakPtr<NativeKeyboard> owner,std::string request,
-          uint64_t epoch,bool show_history,bool paste,gfx::Range selection,std::u16string text) {
+          uint64_t epoch,ui::ClipboardSequenceNumberToken sequence,bool show_history,
+          gfx::Range selection,std::u16string text) {
         if (!owner || owner->clipboard_read_epoch_!=epoch || owner->id_!=request ||
             !owner->widget_->IsActive() || !owner->RefreshLocalPrivacy() || owner->local_password_) return;
+        auto* board=ui::Clipboard::GetForCurrentThread();
+        if (board->GetSequenceNumber(ui::ClipboardBuffer::kCopyPaste)!=sequence) return;
         gfx::Range current;
-        if (paste && (!owner->target_->GetEditableSelectionRange(&current) || current!=selection)) return;
+        if (!show_history && (!owner->target_->GetEditableSelectionRange(&current) || current!=selection)) return;
         auto& history=static_cast<BrowserContext*>(owner->web_contents()->GetBrowserContext())
             ->keyboard_clipboard();
         owner->clipboard_has_text_=!text.empty() && text.size()<=32768;
-        // Opening the keyboard checks availability; only an explicit clipboard
-        // operation imports the current text into this profile's history.
-        if (show_history || paste) history.Copy(text);
-        if (paste && !text.empty() && owner->local_preedit_.empty() &&
-            owner->CanInsertLocalWhole(text.size())) {
-          owner->InsertLocal(text);
+        if (!board->IsMarkedByOriginatorAsConfidential()) history.Copy(text);
+        if (!show_history && !text.empty() && owner->local_preedit_.empty()) {
+          owner->PasteLocalText(std::move(text));
           return;
         }
         if (show_history && owner->local_view_)
           owner->local_view_->ShowClipboard(history.entries(),history.revision());
         owner->RefreshLocalState(false);
-      },weak_factory_.GetWeakPtr(),id_,epoch,show_history,paste,selection));
+      },weak_factory_.GetWeakPtr(),id_,epoch,sequence,show_history,selection));
 }
 
 bool NativeKeyboard::WriteLocalClipboard(const std::u16string& text) {
@@ -368,6 +402,27 @@ bool NativeKeyboard::WriteLocalClipboard(const std::u16string& text) {
   ui::ScopedClipboardWriter writer(ui::ClipboardBuffer::kCopyPaste);
   writer.WriteText(text);
   return true;
+}
+
+void NativeKeyboard::PasteLocalText(std::u16string text) {
+  const auto owner=weak_factory_.GetWeakPtr();
+  const auto request=id_;
+  const auto epoch=clipboard_read_epoch_;
+  const auto active=[&] {
+    return owner && owner->id_==request && owner->clipboard_read_epoch_==epoch &&
+        owner->local_open_ && owner->widget_->IsActive() && owner->CurrentTarget() &&
+        !owner->local_password_ && !Sensitive(owner->target_.get());
+  };
+  gfx::Range intended,check;
+  if (!active() || !target_->GetEditableSelectionRange(&intended) || !intended.IsValid() || !active()) return;
+  const bool fits=CanInsertLocalWhole(text.size());
+  if (!active() || !target_->GetEditableSelectionRange(&check) || intended!=check || !active()) return;
+  if (fits) InsertLocal(std::move(text));
+  else {
+    local_status_=Preference(static_cast<BrowserContext*>(web_contents()->GetBrowserContext())->preferences(),
+        "language")=="en-US"?u"Text does not fit in this field":u"输入框放不下这段文字";
+    RefreshLocalState(false);
+  }
 }
 
 void NativeKeyboard::ScheduleLocalRefresh() {
@@ -384,7 +439,10 @@ void NativeKeyboard::ScheduleLocalRefresh() {
                                 &NativeKeyboard::RefreshLocal);
 }
 
-void NativeKeyboard::PollLocal() { RefreshLocalState(false); }
+void NativeKeyboard::PollLocal() {
+  ProbeLocalClipboard(false);
+  RefreshLocalState(false);
+}
 
 void NativeKeyboard::RefreshLocalState(bool read_text) {
   if (!local_open_) return;
@@ -846,15 +904,15 @@ void NativeKeyboard::LocalAction(std::string action) {
     return;
   }
   if (action == "official") { SuspendLocal(); return; }
-  if ((action == "paste" || action == "undo" || action == "clipboard" ||
-       action.starts_with("clipboard:")) &&
+  if ((action == "paste" || action == "undo") &&
       (local_password_ || !local_preedit_.empty() || local_query_busy_ ||
        local_query_timer_.IsRunning())) return;
   if (action == "clipboard" || action.starts_with("clipboard:")) {
+    if (local_password_ || !widget_->IsActive()) return;
     const auto& history = static_cast<BrowserContext*>(
         web_contents()->GetBrowserContext())->keyboard_clipboard();
     if (action == "clipboard") {
-      ReadLocalClipboard(true,false);
+      ReadLocalClipboard(true);
     } else {
       const auto separator=action.find(':',10);
       uint64_t revision;
@@ -863,8 +921,8 @@ void NativeKeyboard::LocalAction(std::string action) {
           base::StringToUint64(action.substr(10,separator-10),&revision) &&
           revision==history.revision() && base::StringToSizeT(action.substr(separator+1),&index) &&
           index<history.entries().size()) {
-        auto text=history.entries()[index];
-        if (CanInsertLocalWhole(text.size())) InsertLocal(std::move(text));
+        // Merely opening or dismissing history must never commit the preedit.
+        PasteLocalText(base::UTF8ToUTF16(local_preedit_)+history.entries()[index]);
       }
     }
     return;
@@ -1008,7 +1066,7 @@ void NativeKeyboard::LocalAction(std::string action) {
       }
     }
   } else if (action == "paste") {
-    ReadLocalClipboard(false,true);
+    ReadLocalClipboard(false);
     return;
   } else if (action == "numbers") local_page_ = local_page_ ? 0 : 1;
   else if (action == "symbols") local_page_ = local_page_ == 1 ? 2 : 1;

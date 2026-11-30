@@ -203,13 +203,30 @@ struct Range {
 
 namespace ui {
 enum class ClipboardBuffer { kCopyPaste };
+using ClipboardSequenceNumberToken=uint64_t;
+inline constexpr char16_t kMimeTypePlainText16[]=u"text/plain";
 struct Clipboard {
   std::u16string text;
+  uint64_t sequence=1;
+  int probes=0,reads=0;
+  bool delay_formats=false;
+  std::vector<std::function<void(std::vector<std::u16string>)>> format_replies;
+  bool confidential=false;
+  const uint64_t& GetSequenceNumber(ClipboardBuffer) const {return sequence;}
+  bool IsMarkedByOriginatorAsConfidential() const {return confidential;}
+  template<class Callback> void GetStandardFormats(ClipboardBuffer,std::nullopt_t,Callback callback) {
+    ++probes;
+    if (delay_formats) {format_replies.emplace_back(std::move(callback));return;}
+    std::vector<std::u16string> formats;
+    if (!text.empty()) formats.emplace_back(kMimeTypePlainText16);
+    callback(std::move(formats));
+  }
   bool delayed=false;
   std::function<void(std::u16string)> reply;
   std::function<void()> on_write;
   static Clipboard* GetForCurrentThread() {static Clipboard c;return &c;}
   template<class Callback> void ReadText(ClipboardBuffer,std::nullopt_t,Callback callback) {
+    ++reads;
     if (delayed) reply=std::move(callback); else callback(text);
   }
 };
@@ -218,6 +235,7 @@ struct ScopedClipboardWriter {
   void WriteText(const std::u16string& value) {
     auto* clipboard=Clipboard::GetForCurrentThread();
     clipboard->text=value;
+    ++clipboard->sequence;
     if (clipboard->on_write) clipboard->on_write();
   }
 };
@@ -454,8 +472,11 @@ class NativeKeyboard {
   gfx::Range local_default_selection_=gfx::Range::InvalidRange();
   void LocalAction(std::string);
   bool WriteLocalClipboard(const std::u16string& text);
-  void ReadLocalClipboard(bool show_history,bool paste);
+  void ProbeLocalClipboard(bool force);
+  void ReadLocalClipboard(bool show_history);
+  void PasteLocalText(std::u16string);
   uint64_t clipboard_read_epoch_=0;
+  std::optional<ui::ClipboardSequenceNumberToken> clipboard_formats_sequence_;
   bool clipboard_has_text_=false;
 
   // Focus, surrounding-text reads, view rendering and terminal notification
@@ -798,10 +819,9 @@ void ClipboardSelectionAndLateReplies() {
 
   board->delayed=true;
   auto reply=[&](std::u16string text){auto cb=std::move(board->reply);assert(cb);cb(text);};
-  k.ReadLocalClipboard(false,false);
-  reply(u"not a history entry");
+  k.ProbeLocalClipboard(true);
   assert(k.clipboard_has_text_ && history.entries().front()==u"different");
-  k.ReadLocalClipboard(false,false);reply(u"");
+  board->text.clear();++board->sequence;k.PollLocal();
   assert(!k.clipboard_has_text_ && !history.empty());
   k.LocalAction("paste");
   k.target_->selected=gfx::Range(1);
@@ -816,6 +836,69 @@ void ClipboardSelectionAndLateReplies() {
   reply(u"sensitive");
   assert(k.target_->inserts.empty() && history.entries().front()==u"different");
   *board={};
+}
+
+void ClipboardFormatChangesWithoutReading() {
+  NativeKeyboard k;
+  auto& history=k.web_.context.clipboard;
+  auto* board=ui::Clipboard::GetForCurrentThread();
+  board->text=u"new from page";
+  for (int i=0;i<50;++i) k.PollLocal();
+  assert(board->probes==1 && board->reads==0 && k.view.state.can_paste && history.empty());
+  board->text.clear();++board->sequence;
+  k.PollLocal();assert(!k.view.state.can_paste && board->probes==2 && board->reads==0);
+  board->delay_formats=true;board->text=u"sensitive";++board->sequence;
+  k.PollLocal();
+  ++board->sequence;k.PollLocal();
+  assert(board->format_replies.size()==2);
+  board->format_replies.back()({ui::kMimeTypePlainText16});board->format_replies.front()({});
+  k.PollLocal();assert(k.view.state.can_paste && board->reads==0);
+  board->confidential=true;
+  k.LocalAction("clipboard");assert(k.view.history_shown==1 && history.empty());
+  k.LocalAction("paste");assert(k.target_->committed==u"seedsensitive" && history.empty());
+  board->delayed=true;
+  k.LocalAction("paste");
+  ++board->sequence;board->reply(u"stale");
+  assert(k.target_->inserts.size()==1 && history.empty());
+  *board={};
+  for (bool replace_target:{false,true}) {
+    NativeKeyboard changed;
+    changed.web_.constraint.max_length=32;
+    changed.target_->on_get_range=[&] {
+      if (replace_target) changed.id_="next";
+      else changed.target_->selected=gfx::Range(0);
+    };
+    board->text=u"stale";
+    changed.LocalAction("paste");
+    assert(changed.target_->inserts.empty());
+  }
+  *board={};
+}
+
+void ClipboardHistoryDuringComposition() {
+  for (int layout:{0,2}) for (bool fits:{false,true}) {
+    NativeKeyboard k;k.local_layout_=layout;
+    auto* board=ui::Clipboard::GetForCurrentThread();
+    board->text=u"abc";
+    const std::string raw=layout==0?"ni":"64";
+    Type(k,raw);
+    k.local_query_timer_.Fire();
+    k.LocalAction("clipboard");
+    assert(k.view.history_shown==1 && k.local_preedit_==raw && k.target_->inserts.empty());
+    k.web_.constraint.max_length=fits?9:8;
+    k.target_->surrounding_includes_composition=true;
+    auto& history=k.web_.context.clipboard;
+    k.LocalAction("clipboard:"+std::to_string(history.revision())+":0");
+    k.pinyin_.Reply(0,Candidate("late",2));
+    if (fits) {
+      assert(k.target_->inserts==std::vector<std::u16string>{base::UTF8ToUTF16(raw)+u"abc"} &&
+             k.local_preedit_.empty() && k.view.state.candidates.empty());
+    } else {
+      assert(k.target_->inserts.empty() && k.local_preedit_==raw && !k.view.state.candidates.empty());
+    }
+    assert(k.finishes.empty() && k.local_learned_.empty());
+    *board={};
+  }
 }
 
 void NativeKeysRestoreOnlyRealFieldFocusAndSelection() {
@@ -1674,6 +1757,8 @@ int main(int argc, char** argv) {
       {"clipboard-undo-composition-guards", ClipboardAndUndoDoNotConsumeComposition},
       {"clipboard-history-and-emoji-sequences", ClipboardHistoryAndEmojiSequences},
       {"clipboard-selection-and-late-replies", ClipboardSelectionAndLateReplies},
+      {"clipboard-format-changes-without-reading",ClipboardFormatChangesWithoutReading},
+      {"clipboard-history-during-composition",ClipboardHistoryDuringComposition},
       {"native-focus-selection-key-route", NativeKeysRestoreOnlyRealFieldFocusAndSelection},
       {"native-key-capture-inactive-guard", CaptureTracePrecedesInactiveWidgetGuard},
       {"native-focus-owner-guards", NativeFocusRepairCannotActivateOrUseInvalidOwner},

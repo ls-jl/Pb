@@ -234,8 +234,8 @@ class NativeKeyboard {
   void CancelTap() { activation_timer_.Stop(); }
   void RefreshLocal() { ++refreshes; }
   int clipboard_probes = 0;
-  void ReadLocalClipboard(bool history,bool paste) {
-    assert(local_open_ && !history && !paste);
+  void ProbeLocalClipboard(bool force) {
+    assert(local_open_ && force);
     ++clipboard_probes;
   }
   void PollLocal() { ++refreshes; }
