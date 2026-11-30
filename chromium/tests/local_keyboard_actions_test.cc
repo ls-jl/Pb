@@ -263,6 +263,11 @@ struct TextInputClient {
     *range = {0, committed.size()+(surrounding_includes_composition?composition.size():0)};
     return range_readable;
   }
+  bool HasCompositionText() const { return !composition.empty(); }
+  bool GetCompositionTextRange(gfx::Range* range) const {
+    *range={committed.size(),committed.size()+composition.size()};
+    return HasCompositionText();
+  }
   bool SetEditableSelectionRange(gfx::Range range) {
     events.push_back("select");
     selections.push_back(range);
@@ -357,8 +362,14 @@ struct BrowserContext {
 inline std::string Preference(int,std::string_view){return "en-US";}
 struct WebContents {
   BrowserContext context;
+  struct Constraint { int frame=1,node_id=2,max_length=-1; } constraint;
   BrowserContext* GetBrowserContext() { return &context; }
 };
+}  // namespace pen
+namespace content {
+inline const auto* GetPenTextInputConstraint(const pen::WebContents* web) {return &web->constraint;}
+}  // namespace content
+namespace pen {
 
 struct LocalKeyboardState {
   bool dark=false,english_ui=false,shift=false,shift_locked=false,parked_composition=false;
@@ -412,7 +423,8 @@ class NativeKeyboard {
     if (target_->surrounding_includes_composition) *value += target_->composition;
     return true;
   }
-  bool CanInsertLocalWhole(size_t units) const { return units<=32768; }
+  int frame_=1,web_node_id_=2;
+  bool CanInsertLocalWhole(size_t units) const;
   void RefreshLocal();
   void ScheduleLocalRefresh();
   void PollLocal();
@@ -429,6 +441,7 @@ class NativeKeyboard {
     finishes.emplace_back(status, detail);
   }
   WebContents* web_contents() { return &web_; }
+  const WebContents* web_contents() const { return &web_; }
 
   std::shared_ptr<ui::TextInputClient> target_ = std::make_shared<views::Textfield>();
   views::Widget widget;
@@ -1034,6 +1047,22 @@ void AcceptBeforeCandidateReply() {
 }
 
 void CandidateConsumptionAndGuards() {
+  for (bool deferred : {false,true}) {
+    NativeKeyboard limited;
+    limited.web_.constraint.max_length=5; // Four committed UTF-16 units, one free.
+    limited.target_->surrounding_includes_composition=true;
+    Type(limited,"nihao");
+    if (deferred) limited.LocalAction("space"); else limited.local_query_timer_.Fire();
+    auto result=Candidate("你好",5);
+    result.candidates.push_back({"你","ni",2,false});
+    limited.pinyin_.Reply(0,std::move(result));
+    if (!deferred) limited.LocalAction(CandidateAction(limited));
+    assert(limited.local_preedit_=="nihao" && !limited.local_status_.empty() &&
+        limited.target_->inserts.empty() && limited.local_learned_.empty());
+    limited.LocalAction(CandidateAction(limited,1));
+    assert(limited.target_->inserts==std::vector<std::u16string>{u"你"} &&
+        limited.local_preedit_=="hao" && limited.local_learned_.size()==1);
+  }
   for (const std::string action : {"candidate", "done", "space"}) {
     NativeKeyboard k;
     Type(k, "nihaoma");

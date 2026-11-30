@@ -944,8 +944,11 @@ void LocalKeyboardView::Update(const LocalKeyboardState& state) {
     SetBackground(views::CreateSolidBackground(
         LocalKeyboardPalette(state_.dark).canvas));
   if (preview_changed && !state_.phone) preview_->Update(state_);
-  preedit_->SetText(state_.password ? std::u16string() : state_.preedit);
   const bool show_status = state_.password || state_.preedit.empty();
+  // While composing, the candidate strip must stay interactive. Put an
+  // actionable error in the phonetic hint, not underneath the candidates.
+  preedit_->SetText(show_status ? std::u16string() :
+      state_.status.empty() ? state_.preedit : state_.status);
   preedit_->SetVisible(!show_status);
   status_->SetText(LocalKeyboardStatus(state_.status, state_.busy, state_.english_ui,
       state_.layout, state_.parked_composition, state_.password));

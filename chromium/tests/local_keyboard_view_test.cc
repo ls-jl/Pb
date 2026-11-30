@@ -142,7 +142,8 @@ class MdTextButton : public View {
 class Label : public View {
  public:
   gfx::Size GetPreferredSize(gfx::Size) const { return {}; }
-  void SetText(std::u16string) {}
+  void SetText(std::u16string value) { text=std::move(value); }
+  std::u16string text;
   void SetEnabledColor(int) { ++color_changes; }
   int color_changes = 0;
 };
@@ -567,6 +568,12 @@ void FloatingPreeditAndEmojiPages() {
     view.Update(state);view.Layout(0);
     assert(view.preview_->bounds()==preview);
     assert(view.preedit_->GetVisible());
+    const auto strip=view.scroll_->bounds(),keys=view.keys_->bounds();
+    state.status=u"Field limit";view.Update(state);view.Layout(0);
+    assert(view.preedit_->GetVisible() && view.preedit_->text==state.status &&
+           view.scroll_->GetVisible() && view.scroll_->bounds()==strip && view.keys_->bounds()==keys);
+    state.status.clear();view.Update(state);view.Layout(0);
+    assert(view.preedit_->text==state.preedit);
     if (docked) {
       assert(!view.preview_->GetVisible() && view.scroll_->bounds().y==1);
       assert(view.preedit_->bounds().y>=0 && view.finish_buttons_[0]->bounds().y>=0);

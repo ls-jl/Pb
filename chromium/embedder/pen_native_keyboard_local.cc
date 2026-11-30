@@ -585,6 +585,14 @@ void NativeKeyboard::CommitLocalCandidate(size_t index) {
       index >= local_candidates_.candidates.size()) return;
   const auto candidate = local_candidates_.candidates[index];
   if (!candidate.consumed || candidate.consumed > local_preedit_.size()) return;
+  auto text=base::UTF8ToUTF16(candidate.text);
+  if (text.empty()) return;
+  if (!CanInsertLocalWhole(text.size())) {
+    local_status_=Preference(static_cast<BrowserContext*>(web_contents()->GetBrowserContext())->preferences(),
+        "language")=="en-US" ? u"Candidate does not fit in this field" : u"输入框放不下这个候选词";
+    RefreshLocalState(false);
+    return;
+  }
   const auto remaining = local_preedit_.substr(candidate.consumed);
   std::string fixed = local_fixed_;
   size_t used = 0, offset = 0;
@@ -594,7 +602,7 @@ void NativeKeyboard::CommitLocalCandidate(size_t index) {
   while (offset < fixed.size() && fixed[offset] == '\'') ++offset;
   fixed = used == candidate.consumed ? fixed.substr(offset) : std::string();
   auto owner = weak_factory_.GetWeakPtr(); const auto request = id_;
-  InsertLocal(base::UTF8ToUTF16(candidate.text));
+  InsertLocal(std::move(text));
   if (!owner || owner->id_ != request || !CurrentTarget()) return;
   if (local_learning_ && local_learned_.size() < 256) local_learned_.push_back(candidate);
   RememberLocalChinese();

@@ -44,9 +44,12 @@ def extract_methods(source):
 def main():
     project = Path(__file__).resolve().parents[2]
     source = (project / "chromium/embedder/pen_native_keyboard_local.cc").read_text()
+    native = (project / "chromium/embedder/pen_native_keyboard.cc").read_text()
+    capacity = native[native.index("bool NativeKeyboard::CanInsertLocalWhole("):
+                      native.index("void NativeKeyboard::OnOpened(")]
     with tempfile.TemporaryDirectory(prefix="pen-local-keyboard-actions-") as directory:
         root = Path(directory)
-        (root / "local-keyboard-actions.inc").write_text(extract_methods(source))
+        (root / "local-keyboard-actions.inc").write_text(capacity + extract_methods(source))
         binary = root / "actions-test"
         compiler = shlex.split(os.environ.get("CXX", "c++"))
         subprocess.run([
