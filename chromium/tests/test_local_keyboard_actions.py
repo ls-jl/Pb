@@ -9,6 +9,7 @@ dictionary correctness, handoff lifecycle, Chromium ABI/lifetime and device beha
 The real LocalKeyboardModes header and production method bodies run unchanged.
 """
 
+import argparse
 import os
 from pathlib import Path
 import re
@@ -22,7 +23,7 @@ METHODS = (
     "RefreshLocal", "ReadLocalClipboard", "WriteLocalClipboard", "ScheduleLocalRefresh", "PollLocal", "RefreshLocalState",
     "UpdateLocalComposition", "QueryLocal", "RunLocalQuery", "LocalQueryReady",
     "InsertLocal", "CommitLocalCandidate", "LocalKey", "LocalSelect", "AcceptLocalDefault",
-    "ConsumeLocalDefault", "DoneLocal", "LocalAction",
+    "ConsumeLocalDefault", "DoneLocal", "DeleteLocalEmoji", "LocalAction",
 )
 
 
@@ -42,6 +43,10 @@ def extract_methods(source):
 
 
 def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--chromium-icu',type=Path,metavar='CHECKOUT',
+        help='Run with the pinned Chromium host ICU and its actual character-break data')
+    args=parser.parse_args()
     project = Path(__file__).resolve().parents[2]
     source = (project / "chromium/embedder/pen_native_keyboard_local.cc").read_text()
     native = (project / "chromium/embedder/pen_native_keyboard.cc").read_text()
@@ -52,8 +57,26 @@ def main():
         (root / "local-keyboard-actions.inc").write_text(capacity + extract_methods(source))
         binary = root / "actions-test"
         compiler = shlex.split(os.environ.get("CXX", "c++"))
+        flags,libs=[],[]
+        if args.chromium_icu:
+            checkout=args.chromium_icu.resolve(strict=True)
+            host=checkout/'out/dictpen-arm64/clang_x64'
+            sdk=checkout/'third_party/llvm-build/Release+Asserts/bin'
+            exports=root/'icu.exports'
+            exports.write_text('{global: PenTest*; local: *;};\n')
+            subprocess.run([str(sdk/'clang++'),'-std=c++20','-shared','-fPIC','-fuse-ld=lld',
+                  '-nostdlib++','-DU_STATIC_IMPLEMENTATION','-I'+str(checkout/'third_party/icu/source/common'),
+                  str(project/'chromium/tests/keyboard_icu_boundary.cc'),
+                  '-Wl,-Bsymbolic,-z,defs,--version-script='+str(exports),
+                  '-Wl,--gc-sections,--start-group',str(host/'obj/third_party/icu/libicuuc.a'),
+                  str(host/'obj/buildtools/third_party/libc++/libc++.a'),
+                  str(host/'obj/buildtools/third_party/libc++abi/libc++abi.a'),
+                  '-Wl,--end-group','-ldl','-pthread','-o',str(root/'libkeyboard_icu_test.so')],
+                  check=True, timeout=60)
+            flags=['-DPEN_TEST_REAL_ICU']
+            libs=['-L'+str(root),'-Wl,-rpath,$ORIGIN','-lkeyboard_icu_test']
         subprocess.run([
-            *compiler, "-std=c++20", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
+            *compiler, *flags, "-std=c++20", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
             "-UNDEBUG", "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
             "-fno-sanitize-recover=all", "-fno-pie", "-no-pie",
             "-I" + str(root), "-I" + str(project / "chromium/embedder"),
@@ -61,10 +84,12 @@ def main():
             str(project / "chromium/tests/local_keyboard_actions_test.cc"),
             str(project / "chromium/embedder/pen_local_keyboard_modes.cc"),
             str(project / "chromium/embedder/pen_keyboard_clipboard.cc"),
-            "-o", str(binary),
+            *libs, "-o", str(binary),
         ], check=True, timeout=90)
         environment = dict(os.environ, ASAN_OPTIONS="detect_leaks=1:halt_on_error=1",
                            UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1")
+        if args.chromium_icu:
+            environment['PEN_TEST_ICU_DATA']=str((host/'icudtl.dat').resolve(strict=True))
         cases = subprocess.run([str(binary), "--list"], check=True, timeout=10,
                                env=environment, capture_output=True, text=True).stdout.splitlines()
         assert cases, "No controller action cases registered"

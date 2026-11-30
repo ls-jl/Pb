@@ -741,6 +741,80 @@ void NativeKeyboard::DoneLocal() {
   else if (callback) callback.Run(std::move(value));
 }
 
+void NativeKeyboard::DeleteLocalEmoji() {
+  auto owner=weak_factory_.GetWeakPtr();
+  const auto request=id_;
+  const auto client=target_;
+  const auto current=[&] {
+    return owner && owner->id_==request && owner->local_open_ && owner->widget_->IsActive() &&
+        owner->CurrentTarget() && owner->target_.get()==client.get() && EmojiAllowed(client.get());
+  };
+  gfx::Range document,selection;
+  if (!current() || !client->GetTextRange(&document) || !current() ||
+      !client->GetEditableSelectionRange(&selection) || !selection.IsValid() ||
+      !document.IsValid() || selection.GetMin()<document.GetMin() ||
+      selection.GetMax()>document.GetMax() || selection.GetMax()==document.GetMin()) return;
+
+  constexpr size_t context=1024;
+  const size_t low=selection.GetMin(), high=selection.GetMax();
+  if (low==document.GetMin() && high==document.GetMax()) {
+    // Both ends are already known boundaries, regardless of document size.
+    gfx::Range check;
+    if (current() && client->GetEditableSelectionRange(&check) && check==selection && current()) {
+      client->ExtendSelectionAndDelete(0,0);
+      if (current()) owner->RefreshLocalState(false);
+    }
+    return;
+  }
+  if (high-low>32768) return;
+  size_t start=low-std::min<size_t>(context,low-document.GetMin());
+  const size_t end=high+std::min<size_t>(context,document.GetMax()-high);
+  std::u16string text;
+  if (!current() || !client->GetTextFromRange(gfx::Range(start,end),&text) ||
+      text.size()!=end-start) return;
+  if (start!=document.GetMin()) {
+    // Do not treat the clipped edge as a grapheme boundary (notably for
+    // regional indicators). Restart after LF or between two simple base letters.
+    auto plain=[](char16_t c) { return (c>=0x20 && c<=0x7e) || (c>=0x4e00 && c<=0x9fff); };
+    size_t i=1;
+    for (;i<low-start;++i)
+      if (text[i-1]==u'\n' || (plain(text[i-1]) && plain(text[i]))) break;
+    if (i<low-start) {
+      text.erase(0,i);
+      start+=i;
+    } else {
+      // Preserve support for short documents made entirely of emoji or marks.
+      if (end-document.GetMin()>32768 || !current() ||
+          !client->GetTextFromRange(gfx::Range(document.GetMin(),end),&text) ||
+          text.size()!=end-document.GetMin()) return;
+      start=document.GetMin();
+    }
+  }
+  // A dangling high surrogate at a clipped right edge is not valid context.
+  if (end!=document.GetMax() && !text.empty() && text.back()>=0xd800 && text.back()<=0xdbff)
+    text.pop_back();
+  base::i18n::BreakIterator iter(text,base::i18n::BreakIterator::BREAK_CHARACTER);
+  if (!iter.Init()) return;
+  size_t left=start,right=start;
+  while (iter.Advance()) {
+    const size_t next=start+iter.pos();
+    if (next<low || (next==low && low!=high)) left=next;
+    if (next>=high) {right=next;break;}
+  }
+  if (right<high || (right==start+text.size() && end!=document.GetMax())) return;
+  gfx::Range check;
+  if (!current() || !client->GetEditableSelectionRange(&check) || check!=selection || !current()) return;
+  if (right!=high || (!selection.is_empty() && left!=low)) {
+    // Script-set selections can split a flag, ZWJ sequence or even a
+    // surrogate pair. Show what would be removed; do not delete extra text.
+    client->SetEditableSelectionRange(selection.start()>selection.end()
+        ? gfx::Range(right,left) : gfx::Range(left,right));
+  } else {
+    client->ExtendSelectionAndDelete(selection.is_empty()?low-left:0,0);
+  }
+  if (current()) owner->RefreshLocalState(false);
+}
+
 void NativeKeyboard::LocalAction(std::string action) {
   constexpr std::array<std::string_view, 18> commands = {
       "cancel", "done", "language", "shift", "backspace", "space", "enter",
@@ -767,23 +841,7 @@ void NativeKeyboard::LocalAction(std::string action) {
     } else if (!local_preedit_.empty()) {
       LocalAction("backspace");
     } else {
-      std::u16string text;
-      gfx::Range selection;
-      if (!ReadText(&text) || !target_->GetEditableSelectionRange(&selection) ||
-          !selection.IsValid() || selection.GetMax()>text.size()) return;
-      base::i18n::BreakIterator iterator(text,base::i18n::BreakIterator::BREAK_CHARACTER);
-      if (!iterator.Init() || !selection.GetMax()) return;
-      bool lower_boundary=selection.GetMin()==0;
-      while (iterator.Advance()) {
-        if (iterator.pos()==selection.GetMin()) lower_boundary=true;
-        if (iterator.pos()>=selection.GetMax()) break;
-      }
-      if (!lower_boundary || iterator.pos()!=selection.GetMax()) return;
-      const size_t before=selection.is_empty()?selection.start()-iterator.prev():0;
-      auto owner=weak_factory_.GetWeakPtr();
-      const auto request=id_;
-      target_->ExtendSelectionAndDelete(before,0);
-      if (owner && owner->id_==request) owner->RefreshLocal();
+      DeleteLocalEmoji();
     }
     return;
   }

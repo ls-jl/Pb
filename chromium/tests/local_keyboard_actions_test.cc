@@ -28,6 +28,13 @@
 #include <tuple>
 #include <utility>
 #include <vector>
+#ifdef PEN_TEST_REAL_ICU
+#include <fstream>
+extern "C" bool PenTestInstallIcuData(const void*);
+extern "C" void* PenTestOpenGraphemes(const char16_t*,int32_t);
+extern "C" void PenTestCloseGraphemes(void*);
+extern "C" int32_t PenTestNextGrapheme(void*);
+#endif
 
 #define FROM_HERE 0
 static std::vector<std::string> capture_logs;
@@ -44,6 +51,34 @@ struct CommandLine {
   bool HasSwitch(const char*) const { return false; }
 };
 namespace i18n {
+#ifdef PEN_TEST_REAL_ICU
+// Same character-break API and pinned data as Chromium's BreakIterator.
+class BreakIterator {
+ public:
+  enum { BREAK_CHARACTER };
+  BreakIterator(const std::u16string& text,int):text_(text) {}
+  ~BreakIterator(){if (iter_) PenTestCloseGraphemes(iter_);}
+  bool Init() {
+    static const std::string data=[] {
+      std::ifstream input(std::getenv("PEN_TEST_ICU_DATA"),std::ios::binary);
+      return std::string(std::istreambuf_iterator<char>(input),{});
+    }();
+    static const bool initialized=[] {
+      assert(!data.empty());
+      return PenTestInstallIcuData(data.data());
+    }();
+    assert(initialized);
+    iter_=PenTestOpenGraphemes(text_.data(),text_.size());
+    return iter_!=nullptr;
+  }
+  bool Advance(){ position_=PenTestNextGrapheme(iter_);return position_>=0; }
+  size_t pos() const {return position_;}
+ private:
+  const std::u16string& text_;
+  void* iter_=nullptr;
+  int32_t position_=0;
+};
+#else
 inline std::vector<size_t> grapheme_boundaries;
 class BreakIterator {
  public:
@@ -63,6 +98,7 @@ class BreakIterator {
   const std::u16string& text_;
   size_t previous_=0,position_=0;
 };
+#endif
 }
 // The fixture owns objects for its entire scope; this is not a Chromium
 // WeakPtr invalidation/lifetime test. Reentrant session changes use real ids.
@@ -276,7 +312,15 @@ struct TextInputClient {
     if (on_select) on_select();
     return true;
   }
-  void ExtendSelectionAndDelete(int before, int) { deleted_before=before;events.push_back("delete_selection"); }
+  void ExtendSelectionAndDelete(int before,int after) {
+    const auto range=selected.value_or(gfx::Range(committed.size()));
+    assert(before>=0 && size_t(before)<=range.GetMin());
+    assert(after>=0 && range.GetMax()+after<=committed.size());
+    const size_t begin=range.GetMin()-before;
+    committed.erase(begin,range.GetMax()+after-begin);
+    selected=gfx::Range(begin);
+    deleted_before=before;events.push_back("delete_selection");
+  }
 };
 struct InputMethod {
   struct Details { bool dispatcher_destroyed = false, target_destroyed = false; };
@@ -403,6 +447,7 @@ class NativeKeyboard {
   void LocalKey(int key, int flags = 0);
   void LocalSelect(gfx::Range);
   void DoneLocal();
+  void DeleteLocalEmoji();
   void AcceptLocalDefault();
   bool ConsumeLocalDefault(uint64_t);
   uint64_t local_default_revision_=0;
@@ -631,7 +676,9 @@ void ClipboardHistoryAndEmojiSequences() {
     emoji.LocalAction("emoji:"+std::to_string(i));
     auto value=std::u16string(pen::KeyboardEmoji(i));
     assert(!value.empty() && emoji.target_->inserts==std::vector<std::u16string>{value});
+#ifndef PEN_TEST_REAL_ICU
     base::i18n::grapheme_boundaries={1,2,3,4,4+value.size()};
+#endif
     emoji.LocalAction("emoji-delete");
     assert(emoji.target_->deleted_before==static_cast<int>(value.size()));
     emoji.target_->mode=ui::TEXT_INPUT_MODE_NUMERIC;
@@ -642,8 +689,50 @@ void ClipboardHistoryAndEmojiSequences() {
     emoji.LocalAction("emoji:0");
     assert(emoji.target_->inserts.size()==1);
   }
+#ifndef PEN_TEST_REAL_ICU
   base::i18n::grapheme_boundaries.clear();
+#endif
 }
+
+#ifdef PEN_TEST_REAL_ICU
+void RealIcuEmojiEdits() {
+  std::vector<std::u16string> clusters={u"e\u0301",u"1\ufe0f\u20e3",u"\r\n"};
+  for (auto& page:pen::kKeyboardEmoji) for (auto item:page) clusters.emplace_back(item);
+  for (auto& cluster:clusters) {
+    NativeKeyboard k;
+    const size_t start=40000,end=start+cluster.size();
+    const auto prefix=std::u16string(start,u'x');
+    const auto original=prefix+cluster+u"!";
+    k.target_->committed=original;
+    k.target_->selected=gfx::Range(end);
+    k.LocalAction("emoji-delete");
+    assert(k.target_->deleted_before==static_cast<int>(cluster.size()) &&
+           k.target_->committed==prefix+u"!");
+    for (size_t i=start+1;i<end;++i) {
+      for (auto range:{gfx::Range(i),gfx::Range(start,i),gfx::Range(i,start)}) {
+        k.target_->committed=original;k.target_->selected=range;k.target_->deleted_before=-1;
+        k.LocalAction("emoji-delete");
+        assert(k.target_->deleted_before==-1 && k.target_->committed==original);
+        assert(k.target_->selected==(range.start()>range.end()?gfx::Range(end,start):gfx::Range(start,end)));
+        k.LocalAction("emoji-delete");assert(k.target_->deleted_before==0 && k.target_->committed==prefix+u"!");
+      }
+    }
+  }
+  NativeKeyboard flags;
+  flags.target_->committed=u"🇨🇳🇺🇸🇯🇵";
+  for (size_t end : {12,8,4}) {
+    flags.target_->selected=gfx::Range(end);flags.LocalAction("emoji-delete");
+    assert(flags.target_->deleted_before==4 && flags.target_->committed.size()==end-4);
+  }
+  NativeKeyboard huge;
+  huge.target_->committed=std::u16string(40000,u'\u0301');
+  huge.target_->selected=gfx::Range(39000);
+  huge.LocalAction("emoji-delete");
+  assert(huge.target_->deleted_before==-1 && huge.target_->committed.size()==40000);
+  huge.target_->selected=gfx::Range(40000,0);
+  huge.LocalAction("emoji-delete");assert(huge.target_->committed.empty());
+}
+#endif
 
 void ClipboardAndUndoDoNotConsumeComposition() {
   for (const std::string action : {"paste", "undo"}) {
@@ -1576,6 +1665,9 @@ void NotificationsCoalesceWithoutDelayingNativeEdits() {
 
 int main(int argc, char** argv) {
   const std::pair<const char*, void (*)()> cases[] = {
+#ifdef PEN_TEST_REAL_ICU
+      {"real-icu-all-emoji-long-field-caret-and-partial-selection",RealIcuEmojiEdits},
+#endif
       {"ime-notifications-coalesce-native-edit-immediate", NotificationsCoalesceWithoutDelayingNativeEdits},
       {"park-restore-slots", ParkRestoreAndSeparateSlots},
       {"official-dispatch-preserves-composition", OfficialDispatchDoesNotConsumeComposition},
