@@ -1,0 +1,47 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>Keyboard history fixture</title>
+<style>
+body { font: 16px sans-serif; margin: 8px; }
+label { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+input { flex: 1; min-width: 0; height: 40px; font: inherit; }
+</style>
+<label>A <input id="a" autocomplete="off" spellcheck="false"></label>
+<label>B <input id="b" autocomplete="off" spellcheck="false"></label>
+<label>C <input id="c" autocomplete="off" spellcheck="false"></label>
+<output id="result"></output>
+<script>
+'use strict';
+(() => {
+  const session = location.hash.slice(1);
+  if (!/^[0-9a-f]{32}$/.test(session)) throw Error('Missing isolated trial ID');
+  const a = document.querySelector('#a'), b = document.querySelector('#b'), c = document.querySelector('#c');
+  const first = 'alpha-' + session.slice(0, 8), second = 'beta-' + session.slice(8, 16);
+  const original = 'left:X:right', expected = 'left:' + first + ':right';
+  a.value = first; b.value = second; c.value = original;
+  let edits = 0, sourceChanged = false, trusted = true, replacing = false;
+  function publish() {
+    const caret = c.selectionStart === c.selectionEnd && c.selectionEnd === 5 + first.length;
+    const ok = !sourceChanged && edits === 1 && trusted && replacing && c.value === expected && caret;
+    document.querySelector('#result').textContent = ok ? 'OK' : edits ? 'Changed' : 'Ready';
+    document.title = 'PENCLIP1:' + JSON.stringify({session, edits, sourceChanged, trusted, replacing,
+      unchanged: c.value === original, exact: c.value === expected, caret, ok});
+  }
+  for (const src of [a,b]) src.addEventListener('input', () => { sourceChanged = true; publish(); });
+  c.addEventListener('beforeinput', e => {
+    trusted &&= e.isTrusted;
+    if (!edits) replacing = document.activeElement === c && c.value === original &&
+        c.selectionStart === 5 && c.selectionEnd === 6;
+  });
+  c.addEventListener('input', e => {
+    trusted &&= e.isTrusted;
+    edits = Math.min(edits + 1, 99);
+    publish();
+  });
+  c.addEventListener('selectionchange', publish);
+  publish();
+})();
+</script>

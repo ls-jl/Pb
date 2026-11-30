@@ -29,11 +29,25 @@ Host tests live in `chromium/tests/test_local_keyboard_*.py`,
 `test_system_keyboard_handoff.py`, and `test_pen_pinyin_engine.py --sanitizers`.
 No release or device acceptance is implied by these tests.
 
-The legacy multiline device script taps the clipboard toolbar button twice
-after copying. This no longer selects a history entry. Its planned growth
-count is not paste evidence. A new trial must tap an actual displayed row and
-check the resulting canary text (including selection replacement), separately
-from scrolling or closing the history without insertion.
+On the native 936x280 and 960x266 split layouts, the full selection menu did
+not fit above or below the editor. A regression using actual preview bounds
+now checks all five commands beside the editor. The split multiline actor
+uses the production geometry for its anchored menu and opens history before
+tapping the first row on each paste. Its growth count is a plan, not proof of
+an exact paste. The split actor must not be used for docked fields.
+
+For exact clipboard readback, serve the test-only `fixtures/keyboard-history.html`
+from an isolated local origin. Open it with a fresh 32-digit lowercase hex
+run ID as the URL fragment. Copy all of A, then all of B via real edit menus;
+select just X in C. Open history, scroll and dismiss: C must still be
+`left:X:right` with zero input events. Open history again and select A, not the
+newest B. Require `PENCLIP1:` title metadata for the same run with
+`ok=true`, AND separately retain evidence of the actual row gesture.
+The page does not read the clipboard, move focus, write storage or send
+reports. The title contains neither clipboard text nor input text.
+`test_keyboard_history_page.py` verifies this readback in a private desktop
+Blink process with a native text edit and negative controls; that process is
+not a dictionary pen. Address-bar transfers and OOPIF remain separate trials.
 
 For real grapheme boundaries, run `test_local_keyboard_actions.py --chromium-icu <checkout>`
 with its pinned host archives already built. This runs the production editing methods
