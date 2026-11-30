@@ -1079,7 +1079,7 @@ void LocalKeyboardView::ShowPopup(LocalKeyboardPopup popup) {
   }
   InvalidateLayout();
 }
-void LocalKeyboardView::ShowClipboard(const std::deque<std::u16string>& entries) {
+void LocalKeyboardView::ShowClipboard(const std::deque<std::u16string>& entries,uint64_t revision) {
   ShowPopup(LocalKeyboardPopup::kNone);
   clipboard_open_ = true;
   popup_->SetVisible(true);
@@ -1104,7 +1104,8 @@ void LocalKeyboardView::ShowClipboard(const std::deque<std::u16string>& entries)
       caption += u"\u2026";
     }
     std::replace(caption.begin(), caption.end(), u'\n', u' ');
-    auto* button = AddAction(list, "clipboard:" + std::to_string(i), std::move(caption));
+    auto* button = AddAction(list, "clipboard:" + std::to_string(revision) + ":" +
+        std::to_string(i), std::move(caption));
     button->SetPreferredSize(gfx::Size(0, 44));
   }
   if (entries.empty()) {

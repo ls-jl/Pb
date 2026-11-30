@@ -3,6 +3,7 @@
 #ifndef PEN_BROWSER_KEYBOARD_CLIPBOARD_H_
 #define PEN_BROWSER_KEYBOARD_CLIPBOARD_H_
 
+#include <cstdint>
 #include <deque>
 #include <string>
 
@@ -13,12 +14,14 @@ class KeyboardClipboard {
  public:
   KeyboardClipboard();
   ~KeyboardClipboard();
-  bool Copy(std::u16string value);
+  bool Copy(const std::u16string& value);
+  uint64_t revision() const { return revision_; }
   bool empty() const { return entries_.empty(); }
   const auto& entries() const { return entries_; }
  private:
   static constexpr size_t kMaxUnits = 512 * 1024 / sizeof(char16_t);
   std::deque<std::u16string> entries_;
+  uint64_t revision_ = 0;
 };
 }  // namespace pen
 #endif

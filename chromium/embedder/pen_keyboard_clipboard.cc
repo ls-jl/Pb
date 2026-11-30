@@ -9,10 +9,13 @@ namespace pen {
 KeyboardClipboard::KeyboardClipboard()=default;
 KeyboardClipboard::~KeyboardClipboard()=default;
 
-bool KeyboardClipboard::Copy(std::u16string value) {
+bool KeyboardClipboard::Copy(const std::u16string& value) {
   if (value.empty() || value.size()>kMaxUnits) return false;
-  std::erase(entries_,value);
-  entries_.push_front(std::move(value));
+  if (!empty() && entries_.front()==value) return true;
+  auto copy=value;
+  std::erase(entries_,copy);
+  entries_.push_front(std::move(copy));
+  ++revision_;
   size_t total=0;
   for (const auto& entry:entries_) total+=entry.size();
   while (entries_.size()>20 || total>kMaxUnits) {

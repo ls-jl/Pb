@@ -64,7 +64,7 @@ class LocalKeyboardView final : public views::View {
   void Update(const LocalKeyboardState& state);
   void SetDockTop(int top);
   void ResetTransientUi();
-  void ShowClipboard(const std::deque<std::u16string>& entries);
+  void ShowClipboard(const std::deque<std::u16string>& entries,uint64_t revision);
   void CancelHeldKeys();
   void SetTouchBlocked(bool blocked);
   bool HandleTouch(ui::TouchEvent* event);

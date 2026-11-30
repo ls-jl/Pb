@@ -173,6 +173,7 @@ class NativeKeyboard final : public ui::InputMethodObserver,
   base::WeakPtr<content::RenderWidgetHostViewBase> phone_inset_view_;
   int phone_bottom_inset_ = 0;
   uint64_t clipboard_read_epoch_ = 0;
+  bool clipboard_has_text_ = false;
   base::OneShotTimer phone_focus_timer_;
   struct LocalHandoff {
     std::u16string text;
