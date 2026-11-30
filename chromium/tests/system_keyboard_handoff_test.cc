@@ -231,6 +231,11 @@ class NativeKeyboard {
   }
   void CancelTap() { activation_timer_.Stop(); }
   void RefreshLocal() { ++refreshes; }
+  int clipboard_probes = 0;
+  void ReadLocalClipboard(bool history,bool paste) {
+    assert(local_open_ && !history && !paste);
+    ++clipboard_probes;
+  }
   void PollLocal() { ++refreshes; }
   void RefreshLocalState(bool) { ++refreshes; }
   bool RefreshLocalPrivacy() { return CurrentTarget(); }
@@ -339,6 +344,7 @@ void RestoreFailures() {
       k.io_->Drain();
     }
     assert(k.local_open_ && k.view.visible && !k.local_handoff_ && k.system_id_.empty());
+    assert(k.clipboard_probes==1);
     assert(k.id_ == "local-session" && k.target_->text == text && k.target_->selection == selection);
     assert(k.target_->writes == 0 && k.target_->clears == 0 && k.target_->selects == 0);
     assert(k.local_modes_.shift == 2 && k.local_preedit_ == (active ? "zhong" : ""));
