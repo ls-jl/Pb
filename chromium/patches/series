@@ -79,3 +79,4 @@ upstream/0018-media-gpu-sandbox-Fix-compile-error.patch
 0770-pen-renderer-cache-pressure.patch
 0780-pen-capsule-and-touch-regressions.patch
 0790-pen-in-process-clipboard-and-selection-menu.patch
+0800-preserve-backward-ime-selection.patch

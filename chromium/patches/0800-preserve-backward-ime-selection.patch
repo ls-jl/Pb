@@ -1,0 +1,58 @@
+diff --git a/third_party/blink/renderer/core/frame/web_local_frame_impl.cc b/third_party/blink/renderer/core/frame/web_local_frame_impl.cc
+--- a/third_party/blink/renderer/core/frame/web_local_frame_impl.cc
++++ b/third_party/blink/renderer/core/frame/web_local_frame_impl.cc
+@@ -1706,6 +1706,25 @@ bool WebLocalFrameImpl::SetEditableSelectionOffsets(int start, int end) {
+   GetFrame()->GetDocument()->UpdateStyleAndLayout(
+       DocumentUpdateReason::kSelection);
+ 
++  // TextInputClient passes anchor and focus. PlainTextRange needs ordered
++  // offsets; keep the active end separately when an IME handle crosses over.
++  if (start > end) {
++    if (end < 0 || !GetFrame()->GetEditor().CanEdit())
++      return false;
++    FrameSelection& selection = GetFrame()->Selection();
++    Element* root = selection.ComputeVisibleSelectionInDOMTree().RootEditableElement();
++    if (!root)
++      return false;
++    const EphemeralRange range = PlainTextRange(end, start).CreateRange(*root);
++    if (range.IsNull())
++      return false;
++    selection.SetSelection(SelectionInDOMTree::Builder()
++                               .SetBaseAndExtent(range.EndPosition(), range.StartPosition())
++                               .Build(),
++                           SetSelectionOptions::Builder().SetShouldCloseTyping(true)
++                               .SetIsDirectional(true).Build());
++    return true;
++  }
+   return GetFrame()->GetInputMethodController().SetEditableSelectionOffsets(
+       PlainTextRange(start, end));
+ }
+diff --git a/third_party/blink/renderer/core/exported/web_view_test.cc b/third_party/blink/renderer/core/exported/web_view_test.cc
+--- a/third_party/blink/renderer/core/exported/web_view_test.cc
++++ b/third_party/blink/renderer/core/exported/web_view_test.cc
+@@ -1972,6 +1972,25 @@
+   EXPECT_EQ(11, info.composition_end);
+ }
+ 
++TEST_F(WebViewTest, BackwardEditableSelectionOffsets) {
++  RegisterMockedHttpURLLoad("input_field_populated.html");
++  auto* frame = web_view_helper_.InitializeAndLoad(
++      base_url_ + "input_field_populated.html")->MainFrameImpl();
++  frame->GetFrame()->SetInitialFocus(false);
++  auto* field = DynamicTo<HTMLInputElement>(
++      frame->GetFrame()->GetDocument()->FocusedElement());
++  ASSERT_TRUE(field);
++  ASSERT_TRUE(frame->SetEditableSelectionOffsets(10, 4));
++  EXPECT_EQ(4u, field->selectionStart());
++  EXPECT_EQ(10u, field->selectionEnd());
++  EXPECT_EQ(AtomicString("backward"), field->selectionDirection());
++  EXPECT_FALSE(frame->IsSelectionAnchorFirst());
++  ASSERT_TRUE(frame->SetEditableSelectionOffsets(10, 12));
++  EXPECT_EQ(10u, field->selectionStart());
++  EXPECT_EQ(12u, field->selectionEnd());
++  EXPECT_TRUE(frame->IsSelectionAnchorFirst());
++}
++
+ TEST_F(WebViewTest, IsSelectionAnchorFirst) {
+   // TODO(xidachen): crbug.com/1150389, Make this test work with the feature.
+   if (RuntimeEnabledFeatures::FractionalScrollOffsetsEnabled())

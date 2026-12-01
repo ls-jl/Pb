@@ -9,7 +9,7 @@ page, synthetic clipboard contents, and an isolated test profile.
 | Clipboard and history | Actual Y02 split Copy, Y07 web Copy/Cut/Paste and bidirectional web/address transfer. Both keyboards scroll history without pasting and replace a selection from it. Native tests cover bounded reads, stale rows, passwords and delayed replies. | Privacy and external clipboard replacement during an open list |
 | Caret, selection, edit menu | Y07 web handle drag, release without a menu command, then explicit re-open and edit. Host preview tests cover crossing, multiline, grip offset, magnifier and cancellation. | Crossing and reversal in all three controllers (split preview, docked address field and webpage) |
 | English, Shift, symbols, repeat | Real typing, repeat release, locked Shift and sliding off a key in both layouts; native action/press tests cover punctuation and cancellation. | Stress sequences and rotation while a key is held |
-| Pinyin 26 and T9 | Both devices committed real decoder candidates to Blink. Native action tests cover pending lookup, obsolete results, partial candidates, filters and field limits. | Mid-string composition, very fast acceptance, partial candidates and field-length boundaries |
+| Pinyin 26 and T9 | Both devices replaced a middle selection at the field limit in both layouts. Picking a partial 26-key candidate retained the suffix and correct caret. Native actions cover pending lookup, obsolete results and T9 filters. | On-device T9 exact-filter navigation and latency under rapid bursts |
 | Emoji | Host ICU and pinned font checked all 48 sequences. Both devices inserted and deleted four exact sequences (face, skin tone, ZWJ family and flag). | Long selected text, rapid repeated deletion and native address-field grapheme boundaries |
 | Focus and official IME | Changed-draft Confirm/Cancel on Y02 global and Y07 textarea, plus Y07 owned Done to empty. Both devices switched between an actual OOPIF and its parent, and retired an official handoff belonging to a removed child. | Home during a pending edit, natural system Confirm with uncommitted composition |
 
@@ -223,6 +223,42 @@ For repeatable desktop fixture checks run `chromium/tests/test_keyboard_focus_pa
 with the project Python environment. It starts an ephemeral loopback server
 and private browser, verifies actual OOPIF targets and trusted renderer edits;
 it does not instantiate the keyboard or exercise the official IME.
+
+**Candidate, field-limit and privacy checks (same candidate).** In a field
+limited to three UTF-16 units, select X in LXR. On both native keyboards,
+typing ni with 26 keys, or 64 with T9, then Space replaced only X with a
+single Han character. The caret was [2,2] and the other renderer did not
+receive input. In a fresh ordinary field, selecting 你好 from the expanded
+nihaoq list retained q as composition; Backspace removed only q, leaving
+L你好R with caret [3,3]. A password field typed a literal, non-composing q
+after Chinese input. Reusing that same field with its password type removed
+is **not** an ordinary-field candidate test: Blink correctly retains the
+previous-password flag and this keyboard does not enable Pinyin on it.
+
+On Y07, with the public textarea system editor visible, the native web-input
+request still current and browser input withheld, an evdev Home event on the
+configured gpio-keys device retired the request, stopped the browser and
+released its DRM plane. Input remained withheld and no owned browser
+reappeared in the four-second post-exit observation window. This used no
+fabricated terminal and no second Home request.
+
+**Backward web selection from the split preview.** On Y02, dragging the
+right handle of “middle” across its left handle in a 91-line textarea made
+Blink report selectionStart=6 and selectionEnd=2. This was not merely a
+swapped handle drawing. The native IME supplies anchor and focus; passing
+them directly into an ordered PlainTextRange lost the DOM selection contract.
+Patch 0800 constructs an ordered text range but applies its positions in
+backward order, with a directional selection, in the DOM editor. The existing
+forward, collapsed and EditContext paths are unchanged.
+
+AMR `f926fcfe43f968ef1cd1a9b74e3db6de5c1594ef9ac614ba507c0a88b10a6b01`
+repeated the same drag: [6,12] → [2,6] backward → [6,16] forward. The
+opposite endpoint remained 6; no input events or text changes occurred.
+Dragging the multiline preview body changed the text pixels without changing
+its collapsed selection. Patch replay and the ARM64 engine link passed;
+`check_keyboard_blink_syntax.py --selection-only` compiled both the Blink
+implementation and the added WebViewTest source in syntax-check mode. It
+did not run the complete upstream Blink test binary.
 
 For real grapheme boundaries, run `test_local_keyboard_actions.py --chromium-icu <checkout>`
 with its pinned host archives already built. This runs the production editing methods

@@ -26,6 +26,7 @@ HEADERS = (
 )
 UNITS = (
     'exported/web_input_method_controller_impl.cc',
+    'frame/web_local_frame_impl.cc',
     'frame/web_frame_widget_impl.cc', 'paint/paint_layer_scrollable_area.cc',
     'dom/document.cc', 'dom/element.cc',
     'editing/ime/input_method_controller.cc',
@@ -38,6 +39,8 @@ def main():
     parser.add_argument('--source', type=Path, default=Path(
         '/srv/chromium-build/research/chromium/chromium-150'))
     parser.add_argument('--out', default='out/dictpen-arm64')
+    parser.add_argument('--selection-only', action='store_true',
+        help='Check the IME selection implementation and its WebView regression only')
     args = parser.parse_args()
     source = args.source.resolve(strict=True)
     output = source / args.out
@@ -58,14 +61,17 @@ def main():
         subprocess.run(['git', '-C', str(source), 'read-tree', revision], env=env, check=True)
         for path in patches:
             subprocess.run(['git', '-C', str(source), 'apply', '--cached', str(path)], env=env, check=True)
-        names = (*HEADERS, *(PREFIX + name for name in UNITS), PREFIX + 'frame/web_frame_widget_test.cc')
+        producers = ('frame/web_local_frame_impl.cc',) if args.selection_only else UNITS
+        tests = ('exported/web_view_test.cc',) if args.selection_only else (
+            'frame/web_frame_widget_test.cc','exported/web_view_test.cc')
+        names = (*HEADERS, *(PREFIX + name for name in (*producers, *tests)))
         for name in names:
             path = root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(subprocess.check_output(
                 ['git', '-C', str(source), 'show', ':' + name], env=env))
         compiler = source / 'third_party/llvm-build/Release+Asserts/bin/clang++'
-        for target, units in (('core', UNITS), ('unit_tests', ('frame/web_frame_widget_test.cc',))):
+        for target, units in (('core', producers), ('unit_tests', tests)):
             values = flags(output / 'obj/third_party/blink/renderer/core' / (target + '.ninja'))
             arguments = ['-I' + temporary]
             for key in ('defines', 'include_dirs', 'cflags', 'cflags_cc', 'module_deps'):
