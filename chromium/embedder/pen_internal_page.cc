@@ -4,6 +4,7 @@
 
 #include <optional>
 #include <algorithm>
+#include <set>
 #include <string_view>
 #include <utility>
 
@@ -153,7 +154,10 @@ void InternalPage::DidFinishNavigation(content::NavigationHandle* nav) {
         nav->GetRenderFrameHost()->GetWeakDocumentPtr() : content::WeakDocumentPtr();
     if (auto* entry=GetWebContents().GetController().GetLastCommittedEntry();
         committed_document_.AsRenderFrameHostIfValid() && entry) {
-      if (history_.size()>=64) history_.erase(history_.begin());
+      std::set<int> retained;
+      auto& controller=GetWebContents().GetController();
+      for (int i=0;i<controller.GetEntryCount();++i)retained.insert(controller.GetEntryAtIndex(i)->GetUniqueID());
+      std::erase_if(history_,[&](const auto& item){return !retained.contains(item.second.navigation_id);});
       history_[entry_key_]={entry->GetUniqueID(),nonce_};
     }
   }
