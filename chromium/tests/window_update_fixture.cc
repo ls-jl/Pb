@@ -166,7 +166,7 @@ class UpdateController {
   void RetryDiagnostics(){++retries;}
   void SendDiagnostics(){++sends;}
   void ClearDiagnostics(){++clears;}
-  unsigned checks=0,downloads=0,cancels=0,laters=0,shutdowns=0,ready=0;
+  unsigned checks=0,downloads=0,cancels=0,laters=0,shutdowns=0,ready=0,capabilities=0,verified_installs=0;
   void ToggleTestChannel(){state.test_channel=!state.test_channel;if(changed)changed();}
   std::function<void()> changed;
   std::function<void(base::FilePath,update::ArchiveResult)> install;
@@ -175,6 +175,8 @@ class UpdateController {
   bool PrepareInstallTrial(std::string,Install) {return false;}
   void BrowserReady(){++ready;}
   void Check(){++checks;state.stage=UpdateStage::kChecking;if(changed)changed();}
+  void RefreshInstallCapability(){++capabilities;}
+  void InstallVerified(Install callback){++verified_installs;install=std::move(callback);state.stage=UpdateStage::kVerifying;if(changed)changed();}
   void Download(std::function<void(base::FilePath,update::ArchiveResult)> callback){++downloads;install=std::move(callback);state.stage=UpdateStage::kDownloading;if(changed)changed();}
   void Cancel(){++cancels;install={};state.stage=UpdateStage::kCancelled;if(changed)changed();}
   void Later(){++laters;state.notice=false;if(changed)changed();}
@@ -206,6 +208,8 @@ class Window {
   bool closing_=false,exiting_=false,updates_stopped_=false,update_ready_notified_=false,update_notice_dismissed_=false,dark_=false;
   int pending_restart_=0;Panel panel_=Panel::kNone;
   std::optional<UpdateStage> update_panel_stage_;
+  bool update_panel_install_available_=false;
+  std::string update_panel_install_reason_;
   base::TimeTicks update_panel_refresh_,capsule_scroll_begin_;
   base::TimeTicks capsule_scroll_sent_,capsule_scroll_ack_,capsule_release_;
   const void* capsule_scroll_widget_=nullptr;
@@ -335,6 +339,16 @@ int main() {
     assert(contains(window.panel_view,u"--/s"));
   }
   Window window;auto* controller=window.update_controller_.get();
+  {
+    Window pending;pending.panel_=Panel::kUpdate;
+    auto& state=pending.update_controller_->state;state.stage=UpdateStage::kVerified;state.target="2.0.3";
+    pending.RebuildPanel();const auto before=pending.rebuilds;
+    state.install_available=true;pending.OnUpdateChanged();
+    assert(pending.rebuilds==before+1 && button(pending.panel_view,pending.Text("update_install_verified")));
+    state.install_available=false;state.install_reason="update_install_pending";pending.OnUpdateChanged();
+    assert(pending.rebuilds==before+2 && contains(pending.panel_view,pending.Text("update_install_pending")));
+    assert(!button(pending.panel_view,pending.Text("update_install_verified")));
+  }
   for(int width:{280,936})for(bool english:{false,true}) {
     Window diagnostic;diagnostic.root_->width_=width;diagnostic.english=english;
     diagnostic.update_ready_notified_=true;
@@ -410,6 +424,9 @@ int main() {
   auto completed=std::move(controller->install);completed(base::FilePath("/PRIVATE_PATH/package.amr"),archive);
   assert(controller->state.stage==UpdateStage::kVerified && controller->state.message=="update_install_unavailable");
   assert(contains(window.panel_view,window.Text("update_install_unavailable")));
+  window.RebuildPanel();click("update_install_verified")();
+  auto verified_install=click("update_confirm_install");verified_install();verified_install();
+  assert(controller->verified_installs==1 && controller->downloads==2 && controller->install);
   window.CheckForUpdate();assert(controller->checks==1);
   window.CancelUpdate();assert(controller->cancels==1);
   window.StopUpdates();window.StopUpdates();assert(controller->shutdowns==1);

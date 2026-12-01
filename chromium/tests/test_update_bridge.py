@@ -112,3 +112,57 @@ int main(int n,char**v){if(n!=2)return 2;try{return Metadata(v[1])["appid"].stri
     record.unlink();record.symlink_to(metadata)
     assert subprocess.run([str(reader),str(record)],timeout=20).returncode == 1
     print('Actual Falcon metadata reader and SDK JSON parser: >64KiB manifests accepted; >4MiB, malformed, FIFO and symlink rejected')
+    status = Path(scratch)/'status.cc'
+    status.write_text('''#include "pen-update-bridge.h"
+#include "jqutil_v2/jqbson.h"
+#include <atomic>
+#include <cassert>
+#include <chrono>
+#include <filesystem>
+#include <mutex>
+extern "C" int32_t jquick_atomic_inc(volatile int32_t* p){return __atomic_fetch_add(p,1,__ATOMIC_SEQ_CST);}
+extern "C" int32_t jquick_atomic_dec(volatile int32_t* p){return __atomic_fetch_sub(p,1,__ATOMIC_SEQ_CST);}
+using namespace JQUTIL_NS;
+namespace ub=pen_update_bridge;
+Bson Metadata(const std::string&){return Bson::object{{"version","1.1.2"},{"props",Bson::object{}}};}
+bool Symbols(){return true;}
+class UpdateBridge {
+ public:
+  std::string current_version_,workspace_,workdir_;
+  bool trial_=false,capability_checked_=false,probe_result=false;
+  std::atomic<bool> available_{false};std::atomic<int> capability_probe_{-1};
+  std::mutex capability_mutex_;
+  std::chrono::steady_clock::time_point capability_retry_{};
+  unsigned probes=0;
+  bool Helper(const std::string&,const std::string&,bool){++probes;return probe_result;}
+  Bson Status();std::string CapabilityNote()const;
+};
+''' + method(native,'std::string UpdateBridge::CapabilityNote(') + '\n' +
+        method(native,'Bson UpdateBridge::Status(') + '''
+int main(){
+  char path[]="/tmp/pen-capability-XXXXXX";assert(mkdtemp(path));
+  UpdateBridge bridge;bridge.workdir_=path;ub::Fd root(ub::Directory(path));
+  const std::string session(32,'a');ub::Atomic(root.value,"browser-session",session+"\\n");
+  auto note=[&]{return ub::Read(root.value,"update-bridge-capability",128);};
+  assert(!bridge.Status()["available"].bool_value());assert(bridge.probes==1);
+  assert(note()==session+"\\nunavailable\\nverification_failed_ordinary\\n");
+  bridge.probe_result=true;bridge.Status();assert(bridge.probes==1&&!bridge.available_);
+  bridge.capability_retry_={};assert(bridge.Status()["available"].bool_value());
+  assert(bridge.probes==2&&note()==session+"\\nfalcon-v1\\n");
+  struct stat before{},after{};assert(!fstatat(root.value,"update-bridge-capability",&before,0));
+  bridge.Status();assert(!fstatat(root.value,"update-bridge-capability",&after,0));
+  assert(before.st_ino==after.st_ino&&bridge.probes==2);
+  const std::string next(32,'b');ub::Atomic(root.value,"browser-session",next+"\\n");
+  bridge.Status();assert(note()==next+"\\nfalcon-v1\\n");
+  ub::Atomic(root.value,"browser-session","invalid");bridge.Status();
+  assert(note()==next+"\\nfalcon-v1\\n");
+  std::filesystem::remove_all(path);
+}
+''')
+    capability = Path(scratch)/'status'
+    subprocess.run(['c++','-std=c++20','-O1','-g','-Wall','-Wextra',
+                    '-fsanitize=address,undefined','-fno-pie','-no-pie',
+                    '-I'+str(ROOT/'chromium/shared'),'-I'+str(sdk/'include'),
+                    str(status),str(sdk/'src/jqutil_v2/jqbson.cpp'),'-o',str(capability)],check=True,timeout=90)
+    subprocess.run([str(capability)],check=True,timeout=20)
+    print('Actual Falcon capability status: bounded retry, late-session publication, unchanged marker not rewritten, invalid session ignored')

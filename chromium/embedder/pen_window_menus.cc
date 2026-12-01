@@ -1074,6 +1074,7 @@ void Window::RebuildPanel(int scroll_offset) {
       break;
     }
     case Panel::kSettings:
+      navigate("update",Panel::kUpdate);
       navigate("appearance",Panel::kAppearance);navigate("web",Panel::kWeb);navigate("startup",Panel::kStartup);
       if (audio_routes_) navigate("audio_output", Panel::kAudioOutput);
       navigate("privacy",Panel::kPrivacy);navigate("language",Panel::kLanguage);navigate("about",Panel::kAbout);break;
@@ -1261,8 +1262,6 @@ void Window::RebuildPanel(int scroll_offset) {
     case Panel::kAbout:
       info("app_version",CurrentApplicationVersion());
       info("engine_version",u"Chromium " +base::UTF8ToUTF16(std::string(PEN_BROWSER_VERSION)));
-      if (auto* check=link(Text("update_check"),InternalRoute(Panel::kUpdate),
-          update_controller_ && !updates_stopped_)) check->SetID(kUpdateCheckControlId);
       info("profiles",base::UTF8ToUTF16(state_.profile.name));
       info("renderer",Text(Renderer().c_str()));
       info("display",base::NumberToString16(root_->width())+u"×"+base::NumberToString16(root_->height())+u"  "+base::UTF8ToUTF16(base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII("pen-browser-mode")));

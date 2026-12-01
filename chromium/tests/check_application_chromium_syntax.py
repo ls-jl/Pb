@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import shlex
 import subprocess
+import sys
 import tempfile
 
 PROJECT = Path(__file__).resolve().parents[2]
@@ -42,6 +43,19 @@ def main():
                 path = include / destination
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.symlink_to(prefix / original)
+        if any(name in args.only for name in ('pen_internal_page.cc', 'pen_main_delegate.cc')):
+            generated = include / 'gen'
+            mojom = include / 'pen_browser/pen_centered_ime.mojom'
+            subprocess.run([sys.executable, str(source / 'mojo/public/tools/mojom/mojom_parser.py'),
+                            '--input-root', temporary, '--output-root', str(generated),
+                            '--mojoms', str(mojom)], check=True, timeout=60)
+            generator = [sys.executable, str(source / 'mojo/public/tools/bindings/mojom_bindings_generator.py'),
+                         '--use_bundled_pylibs', '-o', str(generated), 'generate', '-d', temporary,
+                         '-I', temporary, '--bytecode_path', str(output / 'gen/mojo/public/tools/bindings'),
+                         '-g', 'c++', str(mojom)]
+            for extra in ([], ['--generate_non_variant_code'],
+                          ['--generate_non_variant_code', '--generate_message_ids']):
+                subprocess.run(generator + extra, check=True, timeout=60)
         for target, names in [
             ('pen_session_restore_test', ['pen_preferences.cc', 'tests/pen_session_restore_test.cc']),
             ('pen_browser', ['pen_window.cc', 'pen_window_menus.cc', 'pen_tab_lifecycle.cc',
@@ -60,6 +74,8 @@ def main():
                 continue
             values = flags(output / 'obj/pen_browser' / (target + '.ninja'))
             arguments = ['-I' + temporary, '-I' + str(include / 'pen_browser')]
+            if (include / 'gen').exists():
+                arguments.insert(0, '-I' + str(include / 'gen'))
             for key in ['defines', 'include_dirs', 'cflags', 'cflags_cc', 'module_deps']:
                 arguments.extend(shlex.split(values.get(key, '')))
             arguments = [arg for arg in arguments if not arg.startswith('-fcrash-diagnostics-dir=')]

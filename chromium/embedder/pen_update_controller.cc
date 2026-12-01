@@ -160,6 +160,17 @@ struct UpdateController::Storage {
     return queue_.get();
   }
   struct Initial { bool ok = false; std::string version; base::Time checked; bool test_channel=false; bool install_available=false; };
+  std::pair<bool,std::string> InstallCapability() {
+    const auto session=base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII("pen-session");
+    if (!IsLowerHex(session,32)) return {false,"update_install_unavailable"};
+    const auto note=ReadRegular(workdir.AppendASCII("update-bridge-capability"),128,true).value_or("");
+    if (note==session+"\nfalcon-v1\n") return {true,{}};
+    if (note==session+"\nunavailable\npackage_api_unavailable\n")
+      return {false,"update_install_api_unavailable"};
+    if (note==session+"\nunavailable\nverification_failed_ordinary\n")
+      return {false,"update_install_firmware_unverified"};
+    return {false,"update_install_pending"};
+  }
   Initial Initialize() {
     Initial result;
     if (!OpenDirectory(workdir).is_valid() || !PrivateChild(workdir, "updates")) return result;
@@ -686,6 +697,35 @@ void UpdateController::Download(Install install) {
   if (!selected.target || selected.target->version.ToString() != state_.target) return;
   StartDownload(GURL(*selected.target->amr_urls.begin()),std::move(install));
 }
+void UpdateController::RefreshInstallCapability() {
+  if (stopped_) return;
+  capability_retries_=0;capability_timer_.Stop();
+  ReadInstallCapability();
+}
+void UpdateController::ReadInstallCapability() {
+  if (stopped_ || capability_pending_) return;
+  capability_pending_=true;
+  io_->PostTaskAndReplyWithResult(FROM_HERE,base::BindOnce(
+      [](std::shared_ptr<Storage> storage){return storage->InstallCapability();},storage_),
+      base::BindOnce([](base::WeakPtr<UpdateController> self,std::pair<bool,std::string> value){
+        if (!self || self->stopped_) return;
+        self->capability_pending_=false;
+        if (!value.first && value.second=="update_install_pending" && self->capability_retries_++<15)
+          self->capability_timer_.Start(FROM_HERE,base::Seconds(1),base::BindOnce(
+              &UpdateController::ReadInstallCapability,self));
+        if (self->state_.install_available==value.first && self->state_.install_reason==value.second) return;
+        self->state_.install_available=value.first;self->state_.install_reason=std::move(value.second);
+        self->Notify();
+      },weak_factory_.GetWeakPtr()));
+}
+void UpdateController::InstallVerified(Install install) {
+  if (stopped_ || state_.stage!=UpdateStage::kVerified || !state_.install_available ||
+      download_path_.empty() || !install) return;
+  // Re-run the real archive and binding checks; a stored path is not approval.
+  ++generation_;cancelled_=std::make_shared<std::atomic_bool>(false);
+  install_=std::move(install);
+  DownloadFinished(generation_,true,{});
+}
 bool UpdateController::PrepareTransportTrial(const GURL& url) {
   if (stopped_ || state_.stage!=UpdateStage::kIdle ||
       !base::CommandLine::ForCurrentProcess()->HasSwitch("pen-diagnostics")) return false;
@@ -813,6 +853,7 @@ void UpdateController::Cancel() {
 }
 void UpdateController::Shutdown() {
   if (stopped_) return;
+  capability_timer_.Stop();
   // Cancellation is silent during teardown; observers may themselves own us.
   changed_.Reset();
   // Even installation's Cancel guard must not retain diagnostic collection or

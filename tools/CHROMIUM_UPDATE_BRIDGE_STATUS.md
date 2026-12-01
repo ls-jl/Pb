@@ -8,6 +8,31 @@ below. Other firmware retains download/verification. PenChat evidence establishe
 the original SDK invocation and Page reopen mechanism; Chromium's cleanup,
 installed module and recovery evidence is independent.
 
+## Settings and late capability fix (source-only)
+
+Updates now has its own Settings entry instead of being embedded in About.
+Progress and diagnostics text updates preserve the current internal document,
+scroll position and action tokens; they do not reload it every second. Labels
+are changed through a top-frame, route/nonce-bound native DOM interface, without
+enabling scripts or adding network access to internal pages. Updates arriving
+while the document loads are coalesced and applied after loading.
+
+Native capability status republishes its settled result for the current browser
+session and retries failed probes at most once per ten seconds. The browser can
+refresh that capability without restarting or downloading again; a pending
+initial result has a bounded fifteen-second background retry window. A retained
+verified package has an explicit Install action, which re-runs archive and
+session binding checks before the existing save/exit/native-install handoff.
+The firmware pairs above and resource-release checks are unchanged.
+
+Focused checks: 98 real UpdateController cases; update UI, internal presentation
+and native bridge tests (ASan/UBSan with explicit platform boundaries); native
+Page coordinator; ARM64 object code generation for affected embedder units;
+host C++11 native bridge syntax. These are not new AMR/device OTA acceptance.
+The new source profile is `engine-metadata-d309-internal-update.json`; the old
+keyboard profile and packaged artifacts remain unchanged. No version bump,
+package, device installation or publication was performed for these fixes.
+
 ## Ownership and persistence
 
 The actual native UpdateController verifies the AMR and always retains a

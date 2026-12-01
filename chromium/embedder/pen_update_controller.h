@@ -34,9 +34,9 @@ struct UpdateSnapshot {
   bool notice = false;
   bool test_channel = false;
   bool channel_pending = false;
-  // No firmware installer is source-qualified in this build. Do not promise
-  // automatic installation until the native handoff and its cohort are admitted.
+  // Session-bound native Falcon installer capability, separate from download.
   bool install_available = false;
+  std::string install_reason;
 };
 struct DiagnosticsStatus {
   bool loaded = false;
@@ -62,6 +62,8 @@ class UpdateController final {
   const char* CatalogRoot() const;
   void BrowserReady();
   void Check();
+  void RefreshInstallCapability();
+  void InstallVerified(Install);
   void ToggleTestChannel();
   void Download(Install);
   // Explicit native diagnostics only; the same downloader/verifier, but never
@@ -83,6 +85,7 @@ class UpdateController final {
  private:
   struct Storage;
   void Initialize();
+  void ReadInstallCapability();
   void StartDownload(const GURL&, Install);
   void StartCheck(bool automatic);
   void ScheduleAutomaticCheck();
@@ -125,6 +128,8 @@ class UpdateController final {
   uint64_t generation_ = 0;
   uint64_t upload_generation_ = 0;
   bool initialized_ = false;
+  bool capability_pending_ = false;
+  unsigned capability_retries_ = 0;
   bool ready_ = false;
   bool manual_pending_ = false;
   bool stopped_ = false;
@@ -143,6 +148,7 @@ class UpdateController final {
   base::OneShotTimer auto_timer_;
   base::OneShotTimer check_timer_;
   base::OneShotTimer retry_timer_;
+  base::OneShotTimer capability_timer_;
   base::WeakPtrFactory<UpdateController> weak_factory_{this};
 };
 }  // namespace pen

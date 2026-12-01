@@ -50,10 +50,14 @@ class InternalPage final : public content::WebContentsUserData<InternalPage>,
   void DidStopLoading() override;
   void PrimaryMainFrameRenderProcessGone(base::TerminationStatus) override;
   void Changed();
+  void UpdateRows();
   GURL route_;
   content::WeakDocumentPtr committed_document_;
   std::string nonce_,html_;
   std::vector<InternalPageRow> rows_;
+  std::u16string title_;
+  bool dark_=false;
+  int top_padding_=-1, edge_padding_=-1;
   bool interactive_=false;
   base::RepeatingClosure changed_;
   base::WeakPtrFactory<InternalPage> actions_{this};

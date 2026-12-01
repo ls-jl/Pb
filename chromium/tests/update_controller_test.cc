@@ -557,6 +557,65 @@ void UnavailableInstallerRetainsArchive() {
   for (const auto& state : h.history) CHECK(state.stage != UpdateStage::kInstalling);
   CHECK(base::PathExists(job->path)); CHECK(h.installs == 0);
 }
+void LateInstallCapability() {
+  auto* command=base::CommandLine::ForCurrentProcess();
+  const std::string session(32,'c');command->AppendSwitchASCII("pen-session",session);
+  Harness h;h.Ready();
+  h.controller->RefreshInstallCapability();h.controller->RefreshInstallCapability();h.Pump();
+  CHECK(!h.controller->snapshot().install_available);
+  CHECK(h.controller->snapshot().install_reason=="update_install_pending");
+  const auto before=h.history.size();
+  h.controller->RefreshInstallCapability();h.Pump();CHECK(h.history.size()==before);
+  Harness::Write(h.work.AppendASCII("update-bridge-capability"),std::string(32,'d')+"\nfalcon-v1\n");
+  h.controller->RefreshInstallCapability();h.Pump();CHECK(!h.controller->snapshot().install_available);
+  Harness::Write(h.work.AppendASCII("update-bridge-capability"),session+"\nunavailable\nverification_failed_ordinary\n");
+  h.controller->RefreshInstallCapability();h.Pump();
+  CHECK(h.controller->snapshot().install_reason=="update_install_firmware_unverified");
+  Harness::Write(h.work.AppendASCII("update-bridge-capability"),session+"\nfalcon-v1\n");
+  h.controller->RefreshInstallCapability();h.Pump();
+  CHECK(h.controller->snapshot().install_available && h.controller->snapshot().install_reason.empty());
+  h.controller->RefreshInstallCapability();h.controller->Shutdown();h.Pump();
+  command->RemoveSwitch("pen-session");
+}
+void RetryVerifiedInstall(bool invalid,bool cancel) {
+  auto* command=base::CommandLine::ForCurrentProcess();
+  const std::string session(32,'c');command->AppendSwitchASCII("pen-session",session);
+  Harness h;h.Available();h.controller->Download({});h.Pump();
+  auto job=pen::UpdateDownload::jobs.back();Harness::Write(job->path,"archive");
+  std::move(job->completion).Run(true,{});h.Pump();
+  CHECK(h.controller->snapshot().stage==UpdateStage::kVerified);
+  h.controller->InstallVerified(h.Installer());h.Pump();CHECK(h.installs==0);
+  Harness::Write(h.work.AppendASCII("update-bridge-capability"),session+"\nfalcon-v1\n");
+  h.controller->RefreshInstallCapability();h.Pump();
+  const auto verified=pen::update::verify_calls;
+  if (invalid) pen::update::verify_error=pen::update::ArchiveError::kBinding;
+  h.controller->InstallVerified(h.Installer());
+  if (cancel) h.controller->Cancel();
+  h.Pump();
+  CHECK(pen::UpdateDownload::jobs.size()==1 && pen::update::verify_calls==verified+1);
+  CHECK(h.installs==(!invalid && !cancel?1:0));
+  CHECK(h.controller->snapshot().stage==(cancel?UpdateStage::kCancelled:
+      invalid?UpdateStage::kFailed:UpdateStage::kInstalling));
+  h.controller->InstallVerified(h.Installer());h.Pump();
+  CHECK(pen::update::verify_calls==verified+1);
+  command->RemoveSwitch("pen-session");
+}
+void PendingInstallCapability() {
+  auto* command=base::CommandLine::ForCurrentProcess();
+  const std::string session(32,'c');command->AppendSwitchASCII("pen-session",session);
+  Harness h;h.Ready();h.controller->RefreshInstallCapability();h.Pump();
+  CHECK(!h.controller->snapshot().install_available);
+  Harness::Write(h.work.AppendASCII("update-bridge-capability"),session+"\nfalcon-v1\n");
+  h.Advance(base::Seconds(1));
+  CHECK(h.controller->snapshot().install_available);
+  CHECK(base::DeleteFile(h.work.AppendASCII("update-bridge-capability")));
+  h.controller->RefreshInstallCapability();h.Pump();
+  for(int i=0;i<16;++i)h.Advance(base::Seconds(1));
+  Harness::Write(h.work.AppendASCII("update-bridge-capability"),session+"\nfalcon-v1\n");
+  h.Advance(base::Seconds(1));CHECK(!h.controller->snapshot().install_available);
+  h.controller->RefreshInstallCapability();h.Pump();CHECK(h.controller->snapshot().install_available);
+  command->RemoveSwitch("pen-session");
+}
 void ShutdownDuringVerification() {
   Harness h; h.Available(); auto job = h.Download();
   std::move(job->completion).Run(true, {});
@@ -1006,6 +1065,11 @@ const Case cases[] = {
   {"verified_receipt_without_installer", [] { VerifiedReceipt(false,false,false,true); }},
   {"invalid_archive_never_installs", InvalidArchiveNeverInstalls},
   {"unavailable_installer_retains_archive", UnavailableInstallerRetainsArchive},
+  {"late_install_capability", LateInstallCapability},
+  {"pending_install_capability_bounded_retry", PendingInstallCapability},
+  {"retry_verified_install", [] { RetryVerifiedInstall(false,false); }},
+  {"retry_verified_install_rechecks_archive", [] { RetryVerifiedInstall(true,false); }},
+  {"retry_verified_install_cancelled", [] { RetryVerifiedInstall(false,true); }},
   {"shutdown_during_verification", ShutdownDuringVerification},
   {"later_and_failure_notices", LaterAndFailureNotices},
   {"shutdown_old_replies", ShutdownOldReplies},

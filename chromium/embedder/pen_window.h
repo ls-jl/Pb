@@ -429,6 +429,8 @@ class Window final : public content::WebContentsDelegate,
   bool update_ready_notified_ = false;
   bool update_notice_dismissed_ = false;
   std::optional<UpdateStage> update_panel_stage_;
+  bool update_panel_install_available_=false;
+  std::string update_panel_install_reason_;
   base::TimeTicks update_panel_refresh_;
   raw_ptr<views::View> update_notice_dot_ = nullptr;
   std::string update_ui_geometry_;

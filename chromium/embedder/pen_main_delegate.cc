@@ -70,6 +70,31 @@ class CenteredImeFrame final : public content::RenderFrameObserver, public mojom
   void SetScrollMargins(int32_t top,int32_t bottom) override {
     blink::SetPenDocumentScrollMargins(render_frame()->GetWebFrame(),top,bottom);
   }
+  void UpdateInternalRows(const std::string& route,const std::string& owner,
+                          const std::vector<std::string>& labels) override {
+    auto* frame=render_frame()->GetWebFrame();
+    if (!frame || frame->Parent() || owner.empty() || labels.size()>4096) return;
+    auto doc=frame->GetDocument();
+    const GURL url(doc.Url());
+    if (!url.SchemeIs("chromium") || url.spec()!=route) return;
+    auto main=doc.QuerySelector("main");
+    if (main.IsNull() || main.GetAttribute("data-pen-owner").Utf8()!=owner) return;
+    const auto rows=main.QuerySelectorAll("[data-pen-row]");
+    if (rows.size()!=labels.size()) return;
+    size_t total=0;
+    for (const auto& label:labels) {
+      if (label.size()>512*1024-total) return;
+      total+=label.size();
+    }
+    for (size_t i=0;i<rows.size();++i) {
+      auto row=rows[i];
+      const auto label=blink::WebString::FromUtf8(labels[i]);
+      if (!row.GetAttribute("data-label").Equals(label)) {
+        row.SetAttribute("data-label",label);
+        row.SetAttribute("aria-label",label);
+      }
+    }
+  }
   void DeleteEmoji(int32_t node, int64_t focus_time) override {
     auto* frame=render_frame()->GetWebFrame();
     if (!frame || node<=0 || focus_time<=0 || !frame->View() || frame->View()->FocusedFrame()!=frame)

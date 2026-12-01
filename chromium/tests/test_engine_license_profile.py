@@ -25,6 +25,20 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(set(after)-set(before),{'pen_browser/pen_keyboard_grapheme.h',
                                                 'pen_browser/pen_centered_ime.mojom'})
         self.assertEqual({k for k in before if before[k]!=after[k]}, {'pen_browser/BUILD.gn'})
+        self.assertEqual(after['pen_browser/pen_centered_ime.mojom'],
+                         '1b5d2451f7162470d9742fe54b30ca37ac03f529daeb1de9cbd451ea23e3970b')
+        for name in ('BUILD.gn','pen_keyboard_grapheme.h'):
+            self.assertEqual(after['pen_browser/'+name],
+                             hashlib.sha256((root/'embedder'/name).read_bytes()).hexdigest())
+    def test_internal_update_profile_only_binds_the_reviewed_native_row_interface(self):
+        root=Path(__file__).resolve().parents[1]
+        old=json.loads((root/'licenses/engine-metadata-d309-keyboard-edit.json').read_text())
+        new=json.loads((root/'licenses/engine-metadata-d309-internal-update.json').read_text())
+        before,after=old.pop('source_files'),new.pop('source_files')
+        self.assertEqual(old,new)
+        self.assertEqual(set(before),set(after))
+        self.assertEqual({name for name in before if before[name]!=after[name]},
+                         {'pen_browser/pen_centered_ime.mojom'})
         for name in ('BUILD.gn','pen_keyboard_grapheme.h','pen_centered_ime.mojom'):
             self.assertEqual(after['pen_browser/'+name],
                              hashlib.sha256((root/'embedder'/name).read_bytes()).hexdigest())

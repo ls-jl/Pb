@@ -67,6 +67,7 @@ python3 chromium/tests/run_pen_diagnostics_tests.py
 python3 chromium/tests/test_update_archive.py
 python3 chromium/tests/test_update_download_io.py
 python3 chromium/tests/test_window_update.py
+python3 chromium/tests/test_internal_page.py
 python3 chromium/tests/test_installed_update_checks.py
 python3 chromium/tests/test_gpu_stage.py
 python3 chromium/tests/test_gpu_helper_inputs.py

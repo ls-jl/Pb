@@ -258,21 +258,38 @@ void UpdateBridge::Reconcile(const std::string& operation) {
 Bson UpdateBridge::Status() {
   {
     std::lock_guard<std::mutex> lock(capability_mutex_);
-    if(!capability_checked_) {
+    const auto now=std::chrono::steady_clock::now();
+    if(!capability_checked_ || (!available_ && now>=capability_retry_)) {
       // Capture the original Page's identity on the background status worker,
       // before it can prepare or submit an update. Never reread a retired slot.
-      current_version_=Metadata(workspace_+"/assets/browser-app.json")["version"].string_value();
-      ub::Need(ub::Version(current_version_),"update_context_version");
-      const auto props=Metadata(workspace_+"/manifest.json")["props"];
-      trial_=props["browser_diagnostics"].bool_value()&&ub::Version(props["browser_update_install_trial"].string_value());
+      if(!capability_checked_) {
+        current_version_=Metadata(workspace_+"/assets/browser-app.json")["version"].string_value();
+        ub::Need(ub::Version(current_version_),"update_context_version");
+        const auto props=Metadata(workspace_+"/manifest.json")["props"];
+        trial_=props["browser_diagnostics"].bool_value()&&ub::Version(props["browser_update_install_trial"].string_value());
+      }
       const bool sdk=Symbols();available_=sdk&&Helper("capability","",false);
       capability_probe_=!sdk?1:available_?0:2;capability_checked_=true;
+      capability_retry_=now+std::chrono::seconds(10);
     }
   }
   Bson::object result{{"available",bool(available_)},{"stage","idle"},{"operation",""},
       {"current",current_version_},{"capabilityReason",CapabilityNote()}};
   struct stat st{};if(lstat(workdir_.c_str(),&st))return result;
-  ub::Journal journal(workdir_,true);const auto id=journal.Active();if(id.empty())return result;
+  ub::Journal journal(workdir_,true);
+  // The browser can start while the asynchronous native capability probe is
+  // pending. Publish its settled result for that live session as well.
+  ub::Fd root(ub::Directory(workdir_));
+  std::string session;
+  try {session=ub::Read(root.value,"browser-session",64);} catch(...) {}
+  if(!session.empty()&&session.back()=='\n')session.pop_back();
+  if(ub::Hex(session,32)) {
+    const auto note=session+(available_?"\nfalcon-v1\n":"\nunavailable\n"+CapabilityNote()+"\n");
+    std::string previous;
+    try {previous=ub::Read(root.value,"update-bridge-capability",128);}catch(...) {}
+    if(previous!=note)ub::Atomic(root.value,"update-bridge-capability",note);
+  }
+  const auto id=journal.Active();if(id.empty())return result;
   const auto job=journal.Load(id);result["operation"]=id;result["stage"]=job.at("stage");
   result["target"]=job.at("target");result["session"]=job.at("session");
   result["generation"]=job.at("generation");result["reopen"]=job.at("reopen")=="1";

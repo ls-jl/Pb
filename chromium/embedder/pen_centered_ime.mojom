@@ -7,4 +7,5 @@ interface CenteredIme {
   Center(int32 node_id, int32 top_inset_dips);
   SetScrollMargins(int32 top_dips, int32 bottom_dips);
   DeleteEmoji(int32 node_id, int64 focus_time_us);
+  UpdateInternalRows(string route, string owner, array<string> labels);
 };

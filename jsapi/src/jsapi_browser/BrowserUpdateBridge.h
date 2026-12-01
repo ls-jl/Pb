@@ -3,6 +3,7 @@
 #include "jqutil_v2/jqutil.h"
 #include "../../../chromium/shared/pen-update-bridge.h"
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -33,6 +34,7 @@ class UpdateBridge : public std::enable_shared_from_this<UpdateBridge> {
   std::atomic<bool> available_{false};
   std::atomic<int> capability_probe_{-1};
   bool capability_checked_=false;
+  std::chrono::steady_clock::time_point capability_retry_{};
   std::mutex capability_mutex_;
 };
 }

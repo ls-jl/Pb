@@ -119,12 +119,14 @@ void Window::OpenUpdatePanel() {
        update_controller_->snapshot().stage == UpdateStage::kFailed);
   auto self = weak_factory_.GetWeakPtr();
   ShowPanel(Panel::kUpdate);
+  if (self && update_controller_) update_controller_->RefreshInstallCapability();
   if (self && check) self->CheckForUpdate();
 }
 
 void Window::CheckForUpdate() {
   if (closing_ || exiting_ || pending_restart_ || updates_stopped_ || !update_controller_) return;
   LOG(WARNING) << "Pen update action=check";
+  update_controller_->RefreshInstallCapability();
   update_controller_->Check();
 }
 
@@ -132,7 +134,9 @@ void Window::PromptUpdateDownload() {
   if (closing_ || exiting_ || pending_restart_ || updates_stopped_ || !update_controller_ ||
       panel_ != Panel::kUpdate || UpdateConsentMatches()) return;
   const auto& state = update_controller_->snapshot();
-  if (state.stage != UpdateStage::kAvailable || state.channel_pending || state.target.empty()) return;
+  if ((state.stage != UpdateStage::kAvailable && state.stage != UpdateStage::kVerified) ||
+      state.channel_pending || state.target.empty() ||
+      (state.stage==UpdateStage::kVerified && !state.install_available)) return;
   update_consent_ = UpdateConsent{panel_epoch_, update_controller_->generation(),
                                   state.target, state.test_channel, state.install_available};
   ++update_consent_serial_;
@@ -144,7 +148,7 @@ bool Window::UpdateConsentMatches() const {
       exiting_ || pending_restart_ || panel_ != Panel::kUpdate) return false;
   const auto& offer = *update_consent_;
   const auto& state = update_controller_->snapshot();
-  return state.stage == UpdateStage::kAvailable && !state.channel_pending &&
+  return (state.stage == UpdateStage::kAvailable || state.stage == UpdateStage::kVerified) && !state.channel_pending &&
       offer.panel_epoch == panel_epoch_ && offer.generation == update_controller_->generation() &&
       offer.target == state.target && offer.test_channel == state.test_channel &&
       offer.install == state.install_available;
@@ -162,7 +166,10 @@ void Window::ResolveUpdateConsent(uint64_t serial, bool accept) {
   UpdateController::Install handoff;
   if (install)
     handoff = base::BindOnce(&Window::BeginUpdateInstall, weak_factory_.GetWeakPtr());
-  update_controller_->Download(std::move(handoff));
+  if (update_controller_->snapshot().stage==UpdateStage::kVerified)
+    update_controller_->InstallVerified(std::move(handoff));
+  else
+    update_controller_->Download(std::move(handoff));
 }
 
 void Window::BeginUpdateInstall(base::FilePath path, update::ArchiveResult archive) {
@@ -243,7 +250,10 @@ void Window::OnUpdateChanged() {
   RefreshUpdateNotice();
   if (panel_ == Panel::kUpdate) {
     if (UpdateConsentMatches()) return;
-    if (update_consent_ || update_panel_stage_ != update_controller_->snapshot().stage ||
+    const auto& state=update_controller_->snapshot();
+    if (update_consent_ || update_panel_stage_ != state.stage ||
+        update_panel_install_available_!=state.install_available ||
+        update_panel_install_reason_!=state.install_reason ||
         base::TimeTicks::Now()-update_panel_refresh_>=base::Seconds(1)) RebuildPanel();
   } else if (panel_ == Panel::kAbout || panel_ == Panel::kDiagnostics ||
       (panel_ == Panel::kConfirm && confirmation_.starts_with("diagnostics_"))) RebuildPanel();
@@ -386,6 +396,7 @@ std::vector<InternalPageRow> Window::BuildUpdateRows() {
   }
   const auto& state=update_controller_->snapshot();
   update_panel_stage_=state.stage;update_panel_refresh_=base::TimeTicks::Now();
+  update_panel_install_available_=state.install_available;update_panel_install_reason_=state.install_reason;
   paragraph(Text(state.test_channel?"update_channel_test":"update_channel_stable"));
   if (UpdateConsentMatches()) {
     paragraph(Text("update_target")+u": "+base::UTF8ToUTF16(state.target));
@@ -408,6 +419,8 @@ std::vector<InternalPageRow> Window::BuildUpdateRows() {
     command(state.test_channel?"update_channel_disable":"update_channel_enable",
         &Window::ToggleUpdateTestChannel);
   paragraph(Text(UpdateStageMessage(state.stage)));
+  if (!state.install_available && !state.install_reason.empty())
+    paragraph(Text(state.install_reason.c_str()));
   if (!state.target.empty()) paragraph(Text("update_target")+u": "+base::UTF8ToUTF16(state.target));
   if ((state.stage==UpdateStage::kFailed || state.stage==UpdateStage::kVerified) && !state.message.empty()) {
     auto message=Text(state.message.c_str());
@@ -432,7 +445,10 @@ std::vector<InternalPageRow> Window::BuildUpdateRows() {
       paragraph(Text(state.install_available?"update_auto_install":"update_download_only"));
       command(state.install_available?"update_download_install":"update_download_verify",&Window::PromptUpdateDownload);
       command("update_later",&Window::LaterUpdate);break;
-    case UpdateStage::kVerified: case UpdateStage::kFailed: case UpdateStage::kCancelled:
+    case UpdateStage::kVerified:
+      if (state.install_available) command("update_install_verified",&Window::PromptUpdateDownload);
+      command("retry",&Window::CheckForUpdate);command("update_later",&Window::LaterUpdate);break;
+    case UpdateStage::kFailed: case UpdateStage::kCancelled:
       command("retry",&Window::CheckForUpdate);command("update_later",&Window::LaterUpdate);break;
     case UpdateStage::kIdle: case UpdateStage::kCurrent:
       command("update_check",&Window::CheckForUpdate);command("update_later",&Window::LaterUpdate);break;
