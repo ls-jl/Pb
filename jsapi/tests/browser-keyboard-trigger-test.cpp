@@ -97,6 +97,7 @@ public:
     int64_t activation_release_us_ = 0;
     int evidence_retries_ = 0;
     int64_t activation_event_time_us_ = 0;
+    uint64_t local_default_revision_ = 0, clipboard_read_epoch_ = 0;
     gfx::Point activation_point_;
     unsigned activation_ = 0, consumed_activation_ = 0;
     bool activation_pending_ = false;
@@ -138,7 +139,9 @@ int main()
     NativeKeyboard keyboard;
     keyboard.TryOpen();
     assert(keyboard.admitted == 0); // Script focus without a physical activation.
+    keyboard.local_default_revision_ = 7;
     touch(keyboard, EventType::kTouchPressed);
+    assert(keyboard.local_default_revision_ == 0 && keyboard.clipboard_read_epoch_ == 1);
     base::now += 100;
     keyboard.TryOpen();
     assert(keyboard.admitted == 0); // DOWN is not an activation.
