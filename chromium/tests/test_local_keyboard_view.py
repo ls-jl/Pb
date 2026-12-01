@@ -48,6 +48,7 @@ def main():
         "void LocalKeyboardView::SetEmojiPage(",
         "void LocalKeyboardView::SetDockTop(",
         "void LocalKeyboardView::ShowPopup(",
+        "void LocalKeyboardView::ShowClipboard(",
         "void LocalKeyboardView::Layout(",
     ):
         start = source.index(signature)

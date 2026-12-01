@@ -1093,12 +1093,22 @@ void LocalKeyboardView::ShowClipboard(const std::deque<std::u16string>& entries,
   popup_panel_->SetBackground(views::CreateRoundedRectBackground(
       LocalKeyboardEditMenuBackground(state_.dark),8));
   popup_panel_->SetLayoutManager(std::make_unique<views::FillLayout>());
-  auto* scroll = popup_panel_->AddChildView(std::make_unique<views::ScrollView>());
+  auto* scroll = popup_panel_->AddChildView(std::make_unique<views::ScrollView>(
+      views::ScrollView::ScrollWithLayers::kEnabled));
   scroll->SetHorizontalScrollBarMode(views::ScrollView::ScrollBarMode::kDisabled);
+  scroll->SetVerticalScrollBarMode(views::ScrollView::ScrollBarMode::kHiddenButEnabled);
   scroll->SetUseContentsPreferredSize(true);
   auto* list = scroll->SetContents(std::make_unique<views::View>());
-  list->SetLayoutManager(std::make_unique<views::BoxLayout>(
+  auto* layout=list->SetLayoutManager(std::make_unique<views::BoxLayout>(
       views::BoxLayout::Orientation::kVertical, gfx::Insets(4), 4));
+  layout->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kStretch);
+  // A preferred-size ScrollView cannot obtain its list width from zero-width
+  // rows. Give it the same content extent used to place and hit the popup.
+  const auto geometry=LocalKeyboardBounds(width(),height()+dock_top_,state_.layout,state_.page,
+      false,state_.password,false,state_.rounded_display,dock_top_,PageToolsRightInset());
+  const int list_width=LocalKeyboardClipboardBounds(geometry,dock_top_).width;
+  const int rows=std::max(1,static_cast<int>(entries.size()));
+  list->SetPreferredSize(gfx::Size(list_width,4+48*rows));
   for (size_t i = 0; i < entries.size(); ++i) {
     auto caption = entries[i].substr(0, 80);
     if (caption.size() < entries[i].size()) {
@@ -1109,12 +1119,12 @@ void LocalKeyboardView::ShowClipboard(const std::deque<std::u16string>& entries,
     std::replace(caption.begin(), caption.end(), u'\n', u' ');
     auto* button = AddAction(list, "clipboard:" + std::to_string(revision) + ":" +
         std::to_string(i), std::move(caption));
-    button->SetPreferredSize(gfx::Size(0, 44));
+    button->SetPreferredSize(gfx::Size(std::max(1,list_width-8), 44));
   }
   if (entries.empty()) {
     auto* empty = list->AddChildView(std::make_unique<views::Label>(
         state_.english_ui ? u"Clipboard empty" : u"\u526a\u8d34\u677f\u4e3a\u7a7a"));
-    empty->SetPreferredSize(gfx::Size(0, 44));
+    empty->SetPreferredSize(gfx::Size(std::max(1,list_width-8), 44));
   }
   InvalidateLayout();
 }

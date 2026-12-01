@@ -61,8 +61,8 @@ int GetStringWidth(const std::u16string& text, FontList font) {
   return width;
 }
 struct Range { size_t start = 0, end = 0; bool operator==(const Range&) const = default; };
-struct Size { int width() const { return 24; } };
-struct Insets { static Insets VH(int, int) { return {}; } };
+struct Size { int w=24, h=0; int width() const { return w; } };
+struct Insets { int inset=0; static Insets VH(int, int) { return {}; } };
 struct Rect {
   int x = 0, y = 0, w = 0, h = 0;
   int width() const { return w; }
@@ -73,6 +73,14 @@ struct Rect {
 }
 namespace ui { struct MouseEvent {}; struct GestureEvent {}; struct TouchEvent; }
 namespace views {
+struct LayoutManager { virtual ~LayoutManager() = default; };
+struct FillLayout : LayoutManager {};
+struct BoxLayout : LayoutManager {
+  enum class Orientation { kVertical };
+  enum class CrossAxisAlignment { kStretch };
+  BoxLayout(Orientation, gfx::Insets, int) {}
+  void set_cross_axis_alignment(CrossAxisAlignment) {}
+};
 struct Accessibility { void SetName(const std::u16string&) {} };
 class View {
  public:
@@ -84,6 +92,12 @@ class View {
   }
   void RemoveAllChildViews() { ++removals; children_.clear(); }
   void SetFocusBehavior(FocusBehavior) {}
+  void SetPreferredSize(gfx::Size size) { preferred = size; }
+  template<class T> T* SetLayoutManager(std::unique_ptr<T> manager) {
+    auto* p=manager.get(); manager_=std::move(manager); return p;
+  }
+  const auto& children() const { return children_; }
+  gfx::Size preferred{0,0};
   void SetBackground(int) { ++backgrounds; }
   void SetBackground(std::nullptr_t) { ++backgrounds; }
   void SetBoundsRect(gfx::Rect bounds) { ++bounds_calls; bounds_ = bounds; }
@@ -106,6 +120,7 @@ class View {
   int layout_calls = 0;
   int removals = 0, backgrounds = 0, bounds_calls = 0, invalidations = 0;
  private:
+  std::unique_ptr<LayoutManager> manager_;
   std::vector<std::unique_ptr<View>> children_;
   gfx::Rect bounds_;
   bool visible_ = true;
@@ -141,6 +156,7 @@ class MdTextButton : public View {
 };
 class Label : public View {
  public:
+  explicit Label(std::u16string initial={}) : text(std::move(initial)) {}
   gfx::Size GetPreferredSize(gfx::Size) const { return {}; }
   void SetText(std::u16string value) { text=std::move(value); }
   std::u16string text;
@@ -149,6 +165,11 @@ class Label : public View {
 };
 class ScrollView : public View {
  public:
+  enum class ScrollWithLayers { kEnabled };
+  ScrollView() = default;
+  explicit ScrollView(ScrollWithLayers) {}
+  View* SetContents(std::unique_ptr<View> contents) { return AddChildView(std::move(contents)); }
+  void SetUseContentsPreferredSize(bool) {}
   enum class ScrollBarMode { kDisabled, kHiddenButEnabled };
   void SetBackgroundColor(int) { ++background_changes; }
   void ScrollToPosition(int*, int) { ++resets; }
@@ -661,7 +682,29 @@ void FloatingPreeditAndEmojiPages() {
   }
   std::cout<<"PASS floating preedit and lazily built protected emoji pages\n";
 }
+void HistoryHasReadableRows() {
+  for (const auto& [w,h] : {std::pair{936,280},std::pair{568,1210}}) {
+    LocalKeyboardView view({}, {});
+    auto surface=pen::LocalKeyboardPresentation(w,h,false,h>w,h>w);
+    view.SetDockTop(surface.y);
+    view.SetBounds(0,surface.y,w,h-surface.y);
+    for (const auto& entries : {std::deque<std::u16string>{},
+                                std::deque<std::u16string>{u"new",u"older"}}) {
+      view.ShowClipboard(entries,8);
+      view.Layout(0);
+      auto* panel=view.popup_panel_.get();
+      const auto& list=panel->children().at(0)->children().at(0);
+      assert(panel->width()>100 && list->preferred.w==panel->width());
+      assert(list->children().size()==std::max(size_t{1},entries.size()));
+      for (const auto& row : list->children()) {
+        assert(row->preferred.w==panel->width()-8 && row->preferred.h==44);
+      }
+    }
+  }
+}
+
 int main() {
+  HistoryHasReadableRows();
   ReuseShiftAndCallbacks();
   CandidatesDoNotRebuildOrRestyle();
   TopologyThemeResizeAndPopup();

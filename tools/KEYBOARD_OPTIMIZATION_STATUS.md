@@ -49,6 +49,31 @@ reports. The title contains neither clipboard text nor input text.
 Blink process with a native text edit and negative controls; that process is
 not a dictionary pen. Address-bar transfers and OOPIF remain separate trials.
 
+### December 1: two-device history regression
+
+The old Y07 docked keyboard painted a blank history panel: A and B were copied
+on the controlled page but tapping the older row produced no input. Its Views
+scroll container used preferred-size layout with zero-width buttons. Giving
+the list the real panel width and sizing each row fixes the blank panel. The
+host View regression checks the empty label and populated rows in split and
+docked geometry; only hardware evidence below verifies painting and hit testing.
+
+The same offline diagnostic AMR (SHA256
+`edce07215a402f71e96f0336efb3509f2b5db744966655acc2bbd3a9d46bf486`)
+presented with the hardware renderer on ordinary Y02 (936x280) and Y07
+(568x1210). On Y02 the actor used the split preview's double-tap, long press,
+Select All and Copy on two different fields. On Y07 the controlled page copied
+the synthetic selections and the actor opened history through the native
+keyboard. The latter does **not** establish that Y07's native Copy menu works.
+
+Both panels displayed two distinct rows. Dismissing without choosing caused
+zero edits. A native tap on the older row replaced just the selected character
+in the third field, producing exactly one trusted input event, with the exact
+result and expected caret. A following Latin key and Backspace restored that
+text on both devices. The test installed neither package on any other SKU;
+the original packages and data digests were restored. These are development
+results, not a test-channel release.
+
 For real grapheme boundaries, run `test_local_keyboard_actions.py --chromium-icu <checkout>`
 with its pinned host archives already built. This runs the production editing methods
 with actual ICU segmentation and a controlled text client, not a live renderer.
