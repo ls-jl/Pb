@@ -167,8 +167,12 @@ struct UpdateController::Storage {
     if (note==session+"\nfalcon-v1\n") return {true,{}};
     if (note==session+"\nunavailable\npackage_api_unavailable\n")
       return {false,"update_install_api_unavailable"};
-    if (note==session+"\nunavailable\nverification_failed_ordinary\n")
-      return {false,"update_install_firmware_unverified"};
+    if (note==session+"\nunavailable\npackage_manager_unavailable\n")
+      return {false,"update_install_manager_unavailable"};
+    if (note==session+"\nunavailable\nverifier_unavailable\n")
+      return {false,"update_install_verifier_unavailable"};
+    if (note==session+"\nunavailable\ncontext_invalid\n")
+      return {false,"update_install_context_invalid"};
     return {false,"update_install_pending"};
   }
   Initial Initialize() {

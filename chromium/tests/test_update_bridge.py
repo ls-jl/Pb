@@ -124,12 +124,13 @@ extern "C" int32_t jquick_atomic_inc(volatile int32_t* p){return __atomic_fetch_
 extern "C" int32_t jquick_atomic_dec(volatile int32_t* p){return __atomic_fetch_sub(p,1,__ATOMIC_SEQ_CST);}
 using namespace JQUTIL_NS;
 namespace ub=pen_update_bridge;
-Bson Metadata(const std::string&){return Bson::object{{"version","1.1.2"},{"props",Bson::object{}}};}
-bool Symbols(){return true;}
+bool metadata_valid=true;int api_capability=0;
+Bson Metadata(const std::string&){return Bson::object{{"version","1.1.2"},{"appid",metadata_valid?ub::kAppId:"foreign"}};}
+int ApiCapability(){return api_capability;}
 class UpdateBridge {
  public:
-  std::string current_version_,workspace_,workdir_;
-  bool trial_=false,capability_checked_=false,probe_result=false;
+  std::string current_version_,workspace_,workdir_,appid_=ub::kAppId;
+  bool capability_checked_=false,probe_result=false;
   std::atomic<bool> available_{false};std::atomic<int> capability_probe_{-1};
   std::mutex capability_mutex_;
   std::chrono::steady_clock::time_point capability_retry_{};
@@ -145,7 +146,7 @@ int main(){
   const std::string session(32,'a');ub::Atomic(root.value,"browser-session",session+"\\n");
   auto note=[&]{return ub::Read(root.value,"update-bridge-capability",128);};
   assert(!bridge.Status()["available"].bool_value());assert(bridge.probes==1);
-  assert(note()==session+"\\nunavailable\\nverification_failed_ordinary\\n");
+  assert(note()==session+"\\nunavailable\\nverifier_unavailable\\n");
   bridge.probe_result=true;bridge.Status();assert(bridge.probes==1&&!bridge.available_);
   bridge.capability_retry_={};assert(bridge.Status()["available"].bool_value());
   assert(bridge.probes==2&&note()==session+"\\nfalcon-v1\\n");
@@ -156,6 +157,15 @@ int main(){
   bridge.Status();assert(note()==next+"\\nfalcon-v1\\n");
   ub::Atomic(root.value,"browser-session","invalid");bridge.Status();
   assert(note()==next+"\\nfalcon-v1\\n");
+  for(int failure:{1,2}) {
+    UpdateBridge missing;missing.workdir_=path;api_capability=failure;
+    assert(!missing.Status()["available"].bool_value()&&missing.probes==0);
+    assert(missing.capability_probe_==failure);
+  }
+  api_capability=0;metadata_valid=false;
+  UpdateBridge foreign;foreign.workdir_=path;
+  assert(!foreign.Status()["available"].bool_value()&&foreign.capability_probe_==4&&foreign.probes==0);
+  metadata_valid=true;
   std::filesystem::remove_all(path);
 }
 ''')
@@ -166,3 +176,30 @@ int main(){
                     str(status),str(sdk/'src/jqutil_v2/jqbson.cpp'),'-o',str(capability)],check=True,timeout=90)
     subprocess.run([str(capability)],check=True,timeout=20)
     print('Actual Falcon capability status: bounded retry, late-session publication, unchanged marker not rewritten, invalid session ignored')
+    api = Path(scratch)/'api.cc'
+    api.write_text('''#include <cassert>
+#include <cstring>
+constexpr const char* kInstance="instance";constexpr const char* kInstall="install";
+bool instance_symbol=true,install_symbol=true,manager=true;int installations=0;
+void* Instance(){return manager?reinterpret_cast<void*>(1):nullptr;}
+void Install(){++installations;}
+void* PackageSymbol(const char* name){
+  if(!std::strcmp(name,kInstance))return instance_symbol?reinterpret_cast<void*>(&Instance):nullptr;
+  return install_symbol?reinterpret_cast<void*>(&Install):nullptr;
+}
+''' + method(native,'int ApiCapability(') + '''
+int main(){
+  assert(ApiCapability()==0);instance_symbol=false;assert(ApiCapability()==1);
+  instance_symbol=true;install_symbol=false;assert(ApiCapability()==1);
+  install_symbol=true;manager=false;assert(ApiCapability()==2);
+  manager=true;assert(ApiCapability()==0&&installations==0);
+}
+''')
+    probe=Path(scratch)/'api'
+    subprocess.run(['c++','-std=c++11','-fsanitize=address,undefined','-fno-pie','-no-pie',
+                    str(api),'-o',str(probe)],check=True,timeout=60)
+    subprocess.run([str(probe)],check=True,timeout=10)
+    capability_body=method((ROOT/'chromium/embedder/pen_update_verify_main.cc').read_text(), 'int RunRequest(')
+    selftest=capability_body.split('if (mode=="capability") {',1)[1].split('if (mode=="prepare")',1)[0]
+    assert 'Hash(' not in selftest and 'qualified' not in selftest and 'trial' not in selftest
+    print('Actual API probe: missing symbols/null instance rejected; unknown firmware is not consulted; no install side effect')

@@ -29,7 +29,6 @@ class UpdateBridge : public std::enable_shared_from_this<UpdateBridge> {
   void CopyVerifier(const std::string& operation);
   std::string appid_,data_,workdir_,workspace_,runtime_,current_version_;
   Schedule schedule_;
-  bool trial_=false;
   void* library_pin_=nullptr;
   std::atomic<bool> available_{false};
   std::atomic<int> capability_probe_{-1};

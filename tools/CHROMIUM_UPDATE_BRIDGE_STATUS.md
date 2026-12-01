@@ -1,10 +1,11 @@
 # Native Falcon Update Bridge
 
-Current source, 2026-12-01. Chromium's in-process package-manager backend is
+Current source, 2026-12-02. Chromium's in-process package-manager backend is
 independent of the legacy CLI/memfd helper and its empty qualification cohorts.
-Ordinary native admission is restricted to the two exact framework/Falcon hash
-pairs in `pen_update_verify_main.cc`, following Chromium-specific acceptance
-below. Other firmware retains download/verification. PenChat evidence establishes
+Native capability resolves the loaded Falcon package-manager symbols and checks
+its instance, current application context and the bundled verifier. No firmware
+hash or model name admits or denies installation. The two-pair acceptance below
+records the earlier implementation only. PenChat evidence establishes
 the original SDK invocation and Page reopen mechanism; Chromium's cleanup,
 installed module and recovery evidence is independent.
 
@@ -23,7 +24,8 @@ refresh that capability without restarting or downloading again; a pending
 initial result has a bounded fifteen-second background retry window. A retained
 verified package has an explicit Install action, which re-runs archive and
 session binding checks before the existing save/exit/native-install handoff.
-The firmware pairs above and resource-release checks are unchanged.
+The resource-release checks remain unchanged; firmware-pair admission has since
+been replaced by the actual-interface capability check described above.
 
 Focused checks: 98 real UpdateController cases; update UI, internal presentation
 and native bridge tests (ASan/UBSan with explicit platform boundaries); native

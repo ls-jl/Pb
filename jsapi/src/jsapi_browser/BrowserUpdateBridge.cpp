@@ -47,7 +47,12 @@ void* PackageSymbol(const char* name) {
   if(!core)return nullptr;
   void* symbol=dlsym(core,name);dlclose(core);return symbol;
 }
-bool Symbols() { return PackageSymbol(kInstance)&&PackageSymbol(kInstall); }
+int ApiCapability() {
+  using Instance=void*(*)();
+  auto instance=reinterpret_cast<Instance>(PackageSymbol(kInstance));
+  if(!instance || !PackageSymbol(kInstall))return 1;
+  return instance()?0:2;
+}
 void ReapSupervisor(const ub::Fields& job) {
   const int pid=int(ub::Integer(job.at("supervisor")));
   for (;;) {
@@ -74,7 +79,7 @@ UpdateBridge::UpdateBridge(std::string appid,std::string data,std::string worksp
   data_=Canonical(data);workdir_=data_+"/browser/chromium";
   workspace_=Canonical(workspace); runtime_=workspace_+"/assets/browser-runtime";
   Dl_info library{};
-  ub::Need(dladdr(reinterpret_cast<void*>(&Symbols),&library)&&library.dli_fname,"update_bridge_library");
+  ub::Need(dladdr(reinterpret_cast<void*>(&ApiCapability),&library)&&library.dli_fname,"update_bridge_library");
   library_pin_=dlopen(library.dli_fname,RTLD_NOW|RTLD_NODELETE);
   ub::Need(library_pin_!=nullptr,"update_bridge_library");
 }
@@ -83,7 +88,9 @@ std::string UpdateBridge::CapabilityNote() const {
   switch(capability_probe_.load()) {
     case 0:return "ready";
     case 1:return "package_api_unavailable";
-    case 2:return trial_?"verification_failed_trial":"verification_failed_ordinary";
+    case 2:return "package_manager_unavailable";
+    case 3:return "verifier_unavailable";
+    case 4:return "context_invalid";
     default:return "pending";
   }
 }
@@ -99,7 +106,6 @@ bool UpdateBridge::Helper(const std::string& mode,const std::string& operation,b
   // fixed verifier path can have its execute permission restored here.
   if(!saved&&access(executable.c_str(),X_OK)&&chmod(executable.c_str(),0755))return false;
   std::string context=workdir_;
-  if(mode=="capability")context=trial_?"trial":"qualified";
   std::string nonce;if(!process::newSessionId(nonce))return false;
   int channel[2];if(pipe2(channel,O_CLOEXEC|O_NONBLOCK))return false;
   ub::Fd reply(channel[0]),writer(channel[1]);
@@ -109,23 +115,9 @@ bool UpdateBridge::Helper(const std::string& mode,const std::string& operation,b
   char* environment[]={const_cast<char*>("PATH=/usr/bin:/bin"),const_cast<char*>("HOME=/"),
       const_cast<char*>("LANG=C"),const_cast<char*>("LC_ALL=C"),nullptr};
   posix_spawn_file_actions_t actions; if(posix_spawn_file_actions_init(&actions))return false;
-  std::unique_ptr<ub::Fd> probe;
-  if(mode=="capability"&&trial_) {
-    try {
-      ub::Fd file(open((data_+"/.browser-update-capability").c_str(),
-          O_WRONLY|O_CREAT|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK,0600));
-      ub::Private(file.value,false);ub::Need(!ftruncate(file.value,0),"update_probe_write");
-      probe.reset(new ub::Fd(fcntl(file.value,F_DUPFD_CLOEXEC,10)));
-    }catch(...){posix_spawn_file_actions_destroy(&actions);return false;}
-  }
   posix_spawn_file_actions_addopen(&actions,0,"/dev/null",O_RDONLY,0);
-  if(probe) {
-    posix_spawn_file_actions_adddup2(&actions,probe->value,1);
-    posix_spawn_file_actions_adddup2(&actions,probe->value,2);
-  } else {
-    posix_spawn_file_actions_addopen(&actions,1,"/dev/null",O_WRONLY,0);
-    posix_spawn_file_actions_addopen(&actions,2,"/dev/null",O_WRONLY,0);
-  }
+  posix_spawn_file_actions_addopen(&actions,1,"/dev/null",O_WRONLY,0);
+  posix_spawn_file_actions_addopen(&actions,2,"/dev/null",O_WRONLY,0);
   posix_spawn_file_actions_adddup2(&actions,safe_writer.value,3);
   pid_t pid=-1;const int error=posix_spawn(&pid,executable.c_str(),&actions,nullptr,argv.data(),environment);
   posix_spawn_file_actions_destroy(&actions); if(error)return false;
@@ -262,14 +254,20 @@ Bson UpdateBridge::Status() {
     if(!capability_checked_ || (!available_ && now>=capability_retry_)) {
       // Capture the original Page's identity on the background status worker,
       // before it can prepare or submit an update. Never reread a retired slot.
-      if(!capability_checked_) {
-        current_version_=Metadata(workspace_+"/assets/browser-app.json")["version"].string_value();
-        ub::Need(ub::Version(current_version_),"update_context_version");
-        const auto props=Metadata(workspace_+"/manifest.json")["props"];
-        trial_=props["browser_diagnostics"].bool_value()&&ub::Version(props["browser_update_install_trial"].string_value());
-      }
-      const bool sdk=Symbols();available_=sdk&&Helper("capability","",false);
-      capability_probe_=!sdk?1:available_?0:2;capability_checked_=true;
+      int capability=4;
+      try {
+        if(current_version_.empty()) {
+          const auto app=Metadata(workspace_+"/assets/browser-app.json");
+          const auto manifest=Metadata(workspace_+"/manifest.json");
+          const auto version=app["version"].string_value();
+          ub::Need(app["appid"].string_value()==appid_ && manifest["appid"].string_value()==appid_ &&
+              manifest["version"].string_value()==version && ub::Version(version),"update_context_identity");
+          current_version_=version;
+        }
+        capability=ApiCapability();
+        if(!capability && !Helper("capability","",false))capability=3;
+      }catch(...){capability=4;}
+      available_=capability==0;capability_probe_=capability;capability_checked_=true;
       capability_retry_=now+std::chrono::seconds(10);
     }
   }

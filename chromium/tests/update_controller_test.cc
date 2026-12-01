@@ -568,9 +568,9 @@ void LateInstallCapability() {
   h.controller->RefreshInstallCapability();h.Pump();CHECK(h.history.size()==before);
   Harness::Write(h.work.AppendASCII("update-bridge-capability"),std::string(32,'d')+"\nfalcon-v1\n");
   h.controller->RefreshInstallCapability();h.Pump();CHECK(!h.controller->snapshot().install_available);
-  Harness::Write(h.work.AppendASCII("update-bridge-capability"),session+"\nunavailable\nverification_failed_ordinary\n");
+  Harness::Write(h.work.AppendASCII("update-bridge-capability"),session+"\nunavailable\nverifier_unavailable\n");
   h.controller->RefreshInstallCapability();h.Pump();
-  CHECK(h.controller->snapshot().install_reason=="update_install_firmware_unverified");
+  CHECK(h.controller->snapshot().install_reason=="update_install_verifier_unavailable");
   Harness::Write(h.work.AppendASCII("update-bridge-capability"),session+"\nfalcon-v1\n");
   h.controller->RefreshInstallCapability();h.Pump();
   CHECK(h.controller->snapshot().install_available && h.controller->snapshot().install_reason.empty());

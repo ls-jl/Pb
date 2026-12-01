@@ -155,21 +155,10 @@ int RunRequest(int argc,char** argv,int result_fd) {
     if (!CloseInherited(result_fd) || chdir("/")) return 1;
     const std::string mode=args[1],work=args[2],id=args[3];
     if (mode=="capability") {
-      const auto framework=Hash("/proc/"+std::to_string(getppid())+"/exe");
-      const auto falcon=Hash("/usr/lib/libfalcon.so");
-      const bool known=(framework=="2bb8b85ada7f84c1279be0f4d7edfdbc936d9130528bc3658f2c6430765ad6bb" &&
-          falcon=="91e23dcef405d849e17757656cd2603ecc21cc9d20437bf38937c6b13b664a58") ||
-          (framework=="676e7fdf580d919f0f49a7eae813cc9c51f884b80cf458a04632d2116da954ed" &&
-          falcon=="5a1017889987de01315d685b28fb832e197359aad48b2e7b9b585eb8f3995e26");
-      // Diagnostic callers can retain this bounded software-only observation.
-      // It is never an installation or resource-release authorization ticket.
-      std::printf("parent=%d\nframework=%s\nfalcon=%s\nknown=%d\n",
-          int(getppid()),framework.c_str(),falcon.c_str(),known);
-      // Only the two exact firmware pairs above passed this backend's native
-      // install/reopen/restore and owned-resource acceptance on 2026-12-01.
-      // See tools/CHROMIUM_UPDATE_BRIDGE_STATUS.md; legacy CLI cohorts stay shut.
-      constexpr bool qualified=true;
-      return known && (work=="trial" || (work=="qualified" && qualified)) ? 0 : 1;
+      // Execution/result-pipe self-test only. Native Falcon interfaces are
+      // resolved by the owning host; no firmware hash grants installation.
+      pen_update_bridge::Need(!work.empty() && work.front()=='/' && id.empty(),"update_probe_context");
+      return 0;
     }
     if (mode=="prepare") {
       pen_update_bridge::Need(pen_update_bridge::Uuid(id),"update_operation_identity");
