@@ -46,7 +46,7 @@ std::u16string Localized(std::string_view id, bool english) {
     {"extension_action",u"打开扩展",u"Open extension"},{"extension_options",u"扩展选项",u"Extension options"},
     {"extension_unavailable",u"扩展服务不可用",u"Extension service unavailable"},
     {"app_version",u"应用版本",u"Application version"},{"engine_version",u"内核版本",u"Engine version"},
-    {"update",u"应用更新",u"Application update"},{"update_check",u"检查更新",u"Check for updates"},
+    {"update",u"更新",u"Update"},{"update_check",u"检查更新",u"Check for updates"},
     {"update_idle",u"尚未检查更新",u"Updates have not been checked"},
     {"update_checking",u"正在检查更新…",u"Checking for updates..."},
     {"update_current",u"当前无可用更新",u"No update is currently available"},
