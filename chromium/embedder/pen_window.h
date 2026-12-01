@@ -403,10 +403,14 @@ class Window final : public content::WebContentsDelegate,
     Panel panel;
     std::string choice,extension;
     bool global;
-    bool operator==(const InternalEntry&) const = default;
+    uint64_t key=0;
+    bool operator==(const InternalEntry& value) const {
+      return panel==value.panel && choice==value.choice && extension==value.extension && global==value.global;
+    }
   };
   std::vector<InternalEntry> internal_entries_;
   int internal_index_=-1;
+  uint64_t next_internal_entry_=0;
   GURL internal_route_;
   std::unique_ptr<content::PenMemoryActivityObserver> memory_activity_;
   std::unique_ptr<NativeKeyboard> keyboard_;

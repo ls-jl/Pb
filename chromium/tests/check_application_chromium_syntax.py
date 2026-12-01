@@ -43,7 +43,10 @@ def main():
                 path = include / destination
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.symlink_to(prefix / original)
-        if any(name in args.only for name in ('pen_internal_page.cc', 'pen_main_delegate.cc')):
+        if (include / 'pen_browser/pen_centered_ime.mojom').is_file():
+            subprocess.run(['git', 'apply', '--include=third_party/blink/public/web/web_pen_internal_page.h',
+                            str(PROJECT / 'chromium/patches/0820-native-internal-page-presentation.patch')],
+                           cwd=include, check=True, timeout=30)
             generated = include / 'gen'
             mojom = include / 'pen_browser/pen_centered_ime.mojom'
             subprocess.run([sys.executable, str(source / 'mojo/public/tools/mojom/mojom_parser.py'),

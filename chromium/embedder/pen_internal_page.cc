@@ -3,6 +3,7 @@
 #include "pen_browser/pen_internal_page.h"
 
 #include <optional>
+#include <algorithm>
 #include <string_view>
 #include <utility>
 
@@ -15,6 +16,7 @@
 #include "base/uuid.h"
 #include "pen_browser/pen_centered_ime.mojom.h"
 #include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/render_process_host.h"
@@ -25,6 +27,7 @@
 #include "mojo/public/cpp/system/data_pipe.h"
 #include "net/base/net_errors.h"
 #include "net/http/http_response_headers.h"
+#include "crypto/hash.h"
 #include "services/network/public/cpp/resource_request.h"
 #include "services/network/public/cpp/single_request_url_loader_factory.h"
 #include "services/network/public/cpp/url_loader_completion_status.h"
@@ -39,60 +42,90 @@ InternalPage::InternalPage(content::WebContents* contents)
 InternalPage::~InternalPage()=default;
 
 void InternalPage::Present(const GURL& route,std::u16string title,std::vector<InternalPageRow> rows,
-                           bool dark,int top_padding,int edge_padding) {
-  const bool same_style=route==route_ && title==title_ && dark==dark_ &&
-      top_padding==top_padding_ && edge_padding==edge_padding_;
-  bool same_structure=same_style && rows.size()==rows_.size();
-  bool same_text=same_structure;
-  for (size_t i=0;same_structure && i<rows.size();++i) {
-    const auto& a=rows[i];const auto& b=rows_[i];
-    same_structure=bool(a.action)==bool(b.action) && a.destination==b.destination &&
-        a.enabled==b.enabled && a.danger==b.danger;
-    same_text= same_text && a.text==b.text;
+                           bool dark,int top_padding,int edge_padding,std::string entry_key) {
+  if (rows.size()>4096) return;
+  if (entry_key.empty()) entry_key=route.spec();
+  const bool same_page=route==route_ && entry_key==entry_key_;
+  std::map<std::string,size_t> occurrences;
+  std::map<std::string,std::string> next_tokens;
+  std::map<std::string,size_t> next_actions;
+  for (size_t i=0;i<rows.size();++i) {
+    auto& row=rows[i];
+    const auto identity=row.id.empty()?(row.destination.is_valid()?row.destination.spec():base::UTF16ToUTF8(row.text)):row.id;
+    const auto serial=occurrences[identity]++;
+    row.id=base::HexEncodeLower(crypto::hash::Sha256(route.spec()+"\n"+identity+"\n"+base::NumberToString(serial)));
+    if (!row.action || !row.enabled) continue;
+    const auto old=std::find_if(rows_.begin(),rows_.end(),[&](const auto& value){return value.id==row.id;});
+    const auto previous=tokens_by_id_.find(row.id);
+    const bool reuse=same_page && old!=rows_.end() && old->enabled && old->action &&
+        old->destination==row.destination && old->action_key==row.action_key && previous!=tokens_by_id_.end();
+    const auto token=reuse?previous->second:base::Uuid::GenerateRandomV4().AsLowercaseString();
+    next_tokens[row.id]=token;next_actions[token]=i;
   }
   auto* frame=GetWebContents().GetPrimaryMainFrame();
-  if (same_structure && (GetWebContents().IsLoading() ||
-      (frame && committed_document_.AsRenderFrameHostIfValid()==frame))) {
-    rows_=std::move(rows);
-    if (!same_text && !GetWebContents().IsLoading()) UpdateRows();
+  const bool update=same_page && (GetWebContents().IsLoading() ||
+      (frame && committed_document_.AsRenderFrameHostIfValid()==frame));
+  const bool changed=!same_page || title!=title_ || dark!=dark_ || top_padding!=top_padding_ ||
+      edge_padding!=edge_padding_ || rows.size()!=rows_.size() ||
+      !std::equal(rows.begin(),rows.end(),rows_.begin(),rows_.end(),[](const auto& a,const auto& b){
+        return a.id==b.id && a.text==b.text && a.enabled==b.enabled && a.danger==b.danger &&
+            bool(a.action)==bool(b.action) && a.action_key==b.action_key && a.destination==b.destination;
+      });
+  rows_=std::move(rows);tokens_by_id_=std::move(next_tokens);actions_by_token_=std::move(next_actions);
+  title_=title;dark_=dark;top_padding_=top_padding;edge_padding_=edge_padding;
+  if (update) {
+    if (changed && !GetWebContents().IsLoading()) UpdateRows();
     return;
   }
   actions_.InvalidateWeakPtrs();
   committed_document_={};
   route_=route;
-  title_=title;dark_=dark;top_padding_=top_padding;edge_padding_=edge_padding;
-  rows_=std::move(rows);
+  entry_key_=std::move(entry_key);
   nonce_=base::Uuid::GenerateRandomV4().AsLowercaseString();
+  auto& controller=GetWebContents().GetController();
+  int restore=-1;
+  if (const auto old=history_.find(entry_key_);old!=history_.end()) {
+    for (int i=0;i<controller.GetEntryCount();++i)
+      if (controller.GetEntryAtIndex(i)->GetUniqueID()==old->second.navigation_id) {
+        restore=i;nonce_=old->second.owner;break;
+      }
+  }
   const auto heading=base::EscapeForHTML(base::UTF16ToUTF8(title));
-  html_="<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
+  html_="<!doctype html><html data-theme="+std::string(dark?"dark":"light")+"><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
         "<title>"+heading+"</title><style>"
         "html{font:16px sans-serif}body{margin:0;overflow-wrap:anywhere;padding:"+
         base::NumberToString(top_padding)+"px "+base::NumberToString(edge_padding)+"px "+
         base::NumberToString(edge_padding+12)+"px}"
         "main{max-width:680px;margin:auto}h1{font-size:22px;margin:6px 0 14px}"
-        "a,p{display:block;margin:0 0 5px;padding:12px;min-height:24px;line-height:24px;"
+        "a{display:block;margin:0 0 5px;padding:12px;min-height:24px;line-height:24px;"
         "border-radius:8px;white-space:pre-wrap}a{text-decoration:none;color:inherit;background:var(--row)}"
-        "a:active,a:focus-visible{outline:2px solid #4285f4;outline-offset:-2px}p{margin-bottom:6px}"
-        "[data-pen-row]::before{content:attr(data-label)}"
+        "a[data-command=false]{background:transparent;cursor:default}"
+        "a[href]:active,a[href]:focus-visible{outline:2px solid #4285f4;outline-offset:-2px}"
+        "@keyframes pen-enter{from{opacity:0}to{opacity:1}}main{animation:pen-enter 120ms ease-out}"
+        "@media(prefers-reduced-motion:reduce){main{animation:none}}"
         "[aria-disabled=true]{opacity:.6}.danger{color:var(--danger)}";
-  html_+=dark?"html{color-scheme:dark;background:#292a2d;color:#e8eaed;--row:#3c4043;--danger:#f28b82}":
-              "html{color-scheme:light;background:#f1f3f4;color:#202124;--row:#fff;--danger:#a52119}";
-  html_+="</style><main data-pen-owner='"+nonce_+"'><h1>"+heading+"</h1>";
+  html_+="html[data-theme=dark]{color-scheme:dark;background:#292a2d;color:#e8eaed;--row:#3c4043;--danger:#f28b82}"
+         "html[data-theme=light]{color-scheme:light;background:#f1f3f4;color:#202124;--row:#fff;--danger:#a52119}";
+  html_+="</style><main data-pen-owner='"+nonce_+"'><h1 id=pen-heading>"+heading+"</h1><section id=pen-rows>";
   for (size_t i=0;i<rows_.size();++i) {
     const auto& row=rows_[i];
     const auto label=base::EscapeForHTML(base::UTF16ToUTF8(row.text));
     const std::string attrs=(row.danger?std::string(" class='danger'"):std::string())+
-        " data-pen-row data-label=\""+label+"\" aria-label=\""+label+"\"";
+        " id=pen-row-"+row.id+" data-command="+(row.action?"true":"false")+
+        " aria-disabled="+(row.enabled?"false":"true");
     if (row.action && row.enabled) {
-      const auto href=row.destination.is_valid()?row.destination.spec():("/.action/"+nonce_+"/"+base::NumberToString(i));
-      html_+="<a"+attrs+" href=\""+base::EscapeForHTML(href)+"\"></a>";
+      const auto href=row.destination.is_valid()?row.destination.spec():("/.action/"+nonce_+"/"+tokens_by_id_.at(row.id));
+      html_+="<a"+attrs+" href=\""+base::EscapeForHTML(href)+"\">"+label+"</a>";
     }
     else
-      html_+="<p"+attrs+(row.enabled?"":" aria-disabled='true'")+"></p>";
+      html_+="<a"+attrs+">"+label+"</a>";
   }
-  html_+="</main>";
-  auto& controller=GetWebContents().GetController();
-  if (GetWebContents().GetLastCommittedURL()==route_)
+  html_+="</section></main>";
+  if (restore==controller.GetCurrentEntryIndex() && restore>=0 && frame &&
+      !GetWebContents().IsCrashed() && frame->GetLastCommittedURL()==route_) {
+    committed_document_=frame->GetWeakDocumentPtr();UpdateRows();
+  } else if (restore>=0) controller.GoToIndex(restore);
+  else if (GetWebContents().GetLastCommittedURL()==route_ && same_page)
     controller.Reload(content::ReloadType::NORMAL,false);
   else
     controller.LoadURLWithParams(content::NavigationController::LoadURLParams(route_));
@@ -118,6 +151,11 @@ void InternalPage::DidFinishNavigation(content::NavigationHandle* nav) {
     actions_.InvalidateWeakPtrs();
     committed_document_=!nav->IsErrorPage() && nav->GetURL()==route_ ?
         nav->GetRenderFrameHost()->GetWeakDocumentPtr() : content::WeakDocumentPtr();
+    if (auto* entry=GetWebContents().GetController().GetLastCommittedEntry();
+        committed_document_.AsRenderFrameHostIfValid() && entry) {
+      if (history_.size()>=64) history_.erase(history_.begin());
+      history_[entry_key_]={entry->GetUniqueID(),nonce_};
+    }
   }
   Changed();
 }
@@ -126,11 +164,16 @@ void InternalPage::DidStartLoading() { Changed(); }
 void InternalPage::UpdateRows() {
   auto* frame=GetWebContents().GetPrimaryMainFrame();
   if (!frame || committed_document_.AsRenderFrameHostIfValid()!=frame) return;
-  std::vector<std::string> labels;
-  for (const auto& row:rows_) labels.push_back(base::UTF16ToUTF8(row.text));
+  std::vector<mojom::InternalRowPtr> rows;
+  for (const auto& row:rows_) {
+    const bool command=bool(row.action);
+    const auto href=command && row.enabled?(row.destination.is_valid()?row.destination.spec():
+        route_.Resolve("/.action/"+nonce_+"/"+tokens_by_id_.at(row.id)).spec()):std::string();
+    rows.push_back(mojom::InternalRow::New(row.id,base::UTF16ToUTF8(row.text),href,command,row.enabled,row.danger));
+  }
   mojo::AssociatedRemote<mojom::CenteredIme> presentation;
   frame->GetRemoteAssociatedInterfaces()->GetInterface(&presentation);
-  presentation->UpdateInternalRows(route_.spec(),nonce_,labels);
+  presentation->UpdateInternalPage(route_.spec(),nonce_,base::UTF16ToUTF8(title_),std::move(rows),dark_,top_padding_,edge_padding_);
 }
 void InternalPage::DidStopLoading() { UpdateRows(); Changed(); }
 void InternalPage::PrimaryMainFrameRenderProcessGone(base::TerminationStatus) {
@@ -155,27 +198,28 @@ content::NavigationThrottle::ThrottleCheckResult InternalPage::Navigate(content:
   const std::string prefix="/.action/"+nonce_+"/";
   size_t index=rows_.size();
   if (url.host()==route_.host() && path.starts_with(prefix)) {
-    size_t action_index;
-    if (base::StringToSizeT(path.substr(prefix.size()),&action_index) &&
-        action_index<rows_.size() && !rows_[action_index].destination.is_valid())
-      index=action_index;
+    const auto action=actions_by_token_.find(std::string(path.substr(prefix.size())));
+    if (action!=actions_by_token_.end() && !rows_[action->second].destination.is_valid())index=action->second;
   } else {
     for (size_t i=0;i<rows_.size();++i)
       if (rows_[i].destination==url && rows_[i].enabled) { index=i; break; }
   }
   if (index<rows_.size() && rows_[index].action && rows_[index].enabled) {
     base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE,
-        base::BindOnce(&InternalPage::Dispatch,actions_.GetWeakPtr(),frame->GetWeakDocumentPtr(),index));
+        base::BindOnce(&InternalPage::Dispatch,actions_.GetWeakPtr(),frame->GetWeakDocumentPtr(),tokens_by_id_.at(rows_[index].id)));
   }
   return Throttle::CANCEL_AND_IGNORE;
 }
 
-void InternalPage::Dispatch(content::WeakDocumentPtr document,size_t index) {
+void InternalPage::Dispatch(content::WeakDocumentPtr document,std::string token) {
   auto* host=GetWebContents().GetPrimaryMainFrame();
+  const auto action=actions_by_token_.find(token);
+  if (action==actions_by_token_.end())return;
+  const auto index=action->second;
   if (!interactive_ || !host || document.AsRenderFrameHostIfValid()!=host || host->GetLastCommittedURL()!=route_ ||
       index>=rows_.size() || !rows_[index].enabled) return;
-  auto action=rows_[index].action;
-  if (action) action.Run();
+  auto callback=rows_[index].action;
+  if (callback) callback.Run();
 }
 
 mojo::PendingRemote<network::mojom::URLLoaderFactory> InternalPage::Factory(content::FrameTreeNodeId id) {

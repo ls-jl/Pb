@@ -2,10 +2,20 @@
 // Use of this source code is governed by a BSD-style license in LICENSE.
 module pen.mojom;
 
+struct InternalRow {
+  string id;
+  string label;
+  string href;
+  bool command;
+  bool enabled;
+  bool danger;
+};
+
 // Browser-authorized keyboard actions in the owning document.
 interface CenteredIme {
   Center(int32 node_id, int32 top_inset_dips);
   SetScrollMargins(int32 top_dips, int32 bottom_dips);
   DeleteEmoji(int32 node_id, int64 focus_time_us);
-  UpdateInternalRows(string route, string owner, array<string> labels);
+  UpdateInternalPage(string route, string owner, string title,
+      array<InternalRow> rows, bool dark, int32 top, int32 side);
 };

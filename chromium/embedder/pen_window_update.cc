@@ -356,9 +356,9 @@ std::unique_ptr<views::View> Window::BuildDiagnosticsPanel(bool confirmation) {
 
 std::vector<InternalPageRow> Window::BuildDiagnosticsRows() {
   std::vector<InternalPageRow> rows;
-  auto paragraph=[&](std::u16string value) { rows.push_back({std::move(value),{},false,true}); };
+  auto paragraph=[&](std::u16string value,std::string id={}) { rows.push_back({std::move(value),{},false,true,{},std::move(id)}); };
   auto add=[&](const char* name,base::RepeatingClosure action,bool enabled) {
-    rows.push_back({Text(name),std::move(action),false,enabled && !pending_restart_});
+    rows.push_back({Text(name),std::move(action),false,enabled && !pending_restart_,{},name});
   };
   paragraph(Text("diagnostics_explanation"));
   paragraph(Text("diagnostics_no_server_delete"));
@@ -366,15 +366,15 @@ std::vector<InternalPageRow> Window::BuildDiagnosticsRows() {
   const auto& status=update_controller_->diagnostics();
   rows.push_back({Text("diagnostics_auto")+u"  "+Text(status.enabled?"on":"off"),
       base::BindRepeating(&Window::ToggleDiagnosticsConsent,weak_factory_.GetWeakPtr()),
-      false,status.loaded && state_.profile.id!=0 && !pending_restart_});
+      false,status.loaded && state_.profile.id!=0 && !pending_restart_,{},"diagnostics_auto",status.enabled?"on":"off"});
   if (state_.profile.id==0) paragraph(Text("diagnostics_guest"));
   if (!status.loaded) paragraph(Text("diagnostics_storage_failed"));
   if (status.busy) paragraph(Text("busy"));
   if (!status.upload_configured) paragraph(Text("diagnostics_no_token"));
-  paragraph(Text("diagnostics_pending")+u": "+base::NumberToString16(status.pending));
+  paragraph(Text("diagnostics_pending")+u": "+base::NumberToString16(status.pending),"pending");
   if (status.attempts) paragraph(Text("diagnostics_attempts")+u": "+base::NumberToString16(status.attempts)+
-      u"  HTTP "+base::NumberToString16(status.last_http_status));
-  if (!status.message.empty()) paragraph(Text(status.message.c_str()));
+      u"  HTTP "+base::NumberToString16(status.last_http_status),"attempts");
+  if (!status.message.empty()) paragraph(Text(status.message.c_str()),"message");
   add("diagnostics_send",base::BindRepeating(&Window::ConfirmAction,weak_factory_.GetWeakPtr(),
       std::string("diagnostics_send"),int64_t(0)),status.loaded && !status.busy && update_ready_notified_);
   add("diagnostics_retry",base::BindRepeating(&Window::RetryDiagnostics,weak_factory_.GetWeakPtr()),
@@ -386,18 +386,20 @@ std::vector<InternalPageRow> Window::BuildDiagnosticsRows() {
 
 std::vector<InternalPageRow> Window::BuildUpdateRows() {
   std::vector<InternalPageRow> rows;
-  auto paragraph=[&](std::u16string text) {rows.push_back({std::move(text),{},false,true});};
+  auto paragraph=[&](std::u16string text,std::string id={}) {rows.push_back({std::move(text),{},false,true,{},std::move(id)});};
   auto command=[&](const char* id,auto method) {
-    rows.push_back({Text(id),base::BindRepeating(method,weak_factory_.GetWeakPtr()),false,!pending_restart_});
+    const auto action_key=update_controller_?base::NumberToString(update_controller_->generation())+":"+
+        update_controller_->snapshot().target+":"+(update_controller_->snapshot().test_channel?"test":"stable"):std::string();
+    rows.push_back({Text(id),base::BindRepeating(method,weak_factory_.GetWeakPtr()),false,!pending_restart_,{},id,action_key});
   };
-  paragraph(Text("app_version")+u": "+CurrentApplicationVersion());
+  paragraph(Text("app_version")+u": "+CurrentApplicationVersion(),"app-version");
   if (!update_controller_ || updates_stopped_) {
     paragraph(Text("update_unavailable"));command("update_later",&Window::LaterUpdate);return rows;
   }
   const auto& state=update_controller_->snapshot();
   update_panel_stage_=state.stage;update_panel_refresh_=base::TimeTicks::Now();
   update_panel_install_available_=state.install_available;update_panel_install_reason_=state.install_reason;
-  paragraph(Text(state.test_channel?"update_channel_test":"update_channel_stable"));
+  paragraph(Text(state.test_channel?"update_channel_test":"update_channel_stable"),"channel");
   if (UpdateConsentMatches()) {
     paragraph(Text("update_target")+u": "+base::UTF8ToUTF16(state.target));
     paragraph(Text("update_source")+u": "+base::UTF8ToUTF16(update_controller_->CatalogRoot()));
@@ -406,7 +408,7 @@ std::vector<InternalPageRow> Window::BuildUpdateRows() {
       const char* label = !accept ? "cancel" : state.install_available ?
           "update_confirm_install" : "update_confirm_download";
       rows.push_back({Text(label),base::BindRepeating(&Window::ResolveUpdateConsent,
-          weak_factory_.GetWeakPtr(),update_consent_serial_,accept),false,true});
+          weak_factory_.GetWeakPtr(),update_consent_serial_,accept),false,true,{},label,base::NumberToString(update_consent_serial_)});
     }
     return rows;
   }
@@ -418,13 +420,13 @@ std::vector<InternalPageRow> Window::BuildUpdateRows() {
   if (state.stage!=UpdateStage::kInstalling && !state.current.empty())
     command(state.test_channel?"update_channel_disable":"update_channel_enable",
         &Window::ToggleUpdateTestChannel);
-  paragraph(Text(UpdateStageMessage(state.stage)));
+  paragraph(Text(UpdateStageMessage(state.stage)),"stage");
   if (!state.install_available && !state.install_reason.empty())
-    paragraph(Text(state.install_reason.c_str()));
-  if (!state.target.empty()) paragraph(Text("update_target")+u": "+base::UTF8ToUTF16(state.target));
+    paragraph(Text(state.install_reason.c_str()),"install-reason");
+  if (!state.target.empty()) paragraph(Text("update_target")+u": "+base::UTF8ToUTF16(state.target),"target");
   if ((state.stage==UpdateStage::kFailed || state.stage==UpdateStage::kVerified) && !state.message.empty()) {
     auto message=Text(state.message.c_str());
-    paragraph(message==u"?"?Text("update_failed"):std::move(message));
+    paragraph(message==u"?"?Text("update_failed"):std::move(message),"message");
   }
   switch (state.stage) {
     case UpdateStage::kDownloading: {
@@ -435,7 +437,7 @@ std::vector<InternalPageRow> Window::BuildUpdateRows() {
           base::NumberToString16(p.concurrent)+u"  "+Text("update_servers")+u": "+base::NumberToString16(p.active_servers);
       if (p.single_connection) text+=u"\n"+Text("update_single_connection");
       if (p.comparing_servers) text+=u"\n"+Text("update_comparing_servers");
-      paragraph(std::move(text));
+      paragraph(std::move(text),"progress");
       command("cancel",&Window::CancelUpdate);break;
     }
     case UpdateStage::kChecking: case UpdateStage::kVerifying:
@@ -456,7 +458,7 @@ std::vector<InternalPageRow> Window::BuildUpdateRows() {
   if (!state.notes.empty()) {
     paragraph(Text("update_notes"));
     for (const auto& note : state.notes)
-      paragraph(base::UTF8ToUTF16(note.version.ToString())+u"\n"+UpdatePlainText(note.text));
+      paragraph(base::UTF8ToUTF16(note.version.ToString())+u"\n"+UpdatePlainText(note.text),"release-"+note.version.ToString());
   }
   return rows;
 }

@@ -4,6 +4,7 @@
 #define PEN_BROWSER_INTERNAL_PAGE_H_
 
 #include <string>
+#include <map>
 #include <vector>
 
 #include "base/functional/callback.h"
@@ -25,6 +26,8 @@ struct InternalPageRow {
   bool danger=false;
   bool enabled=true;
   GURL destination={};
+  std::string id={};
+  std::string action_key={};
 };
 
 class InternalPage final : public content::WebContentsUserData<InternalPage>,
@@ -32,7 +35,7 @@ class InternalPage final : public content::WebContentsUserData<InternalPage>,
  public:
   ~InternalPage() override;
   void Present(const GURL& route,std::u16string title,std::vector<InternalPageRow> rows,
-               bool dark,int top_padding,int edge_padding);
+               bool dark,int top_padding,int edge_padding,std::string entry_key={});
   void SetInteractive(bool interactive);
   void SetChangedCallback(base::RepeatingClosure changed);
   void Deactivate();
@@ -42,7 +45,7 @@ class InternalPage final : public content::WebContentsUserData<InternalPage>,
  private:
   friend class content::WebContentsUserData<InternalPage>;
   explicit InternalPage(content::WebContents* contents);
-  void Dispatch(content::WeakDocumentPtr document,size_t index);
+  void Dispatch(content::WeakDocumentPtr document,std::string token);
   void RenderFrameCreated(content::RenderFrameHost*) override;
   void DidFinishNavigation(content::NavigationHandle*) override;
   void LoadProgressChanged(double) override;
@@ -55,6 +58,11 @@ class InternalPage final : public content::WebContentsUserData<InternalPage>,
   content::WeakDocumentPtr committed_document_;
   std::string nonce_,html_;
   std::vector<InternalPageRow> rows_;
+  std::map<std::string,size_t> actions_by_token_;
+  std::map<std::string,std::string> tokens_by_id_;
+  struct HistoryEntry {int navigation_id=0;std::string owner;};
+  std::map<std::string,HistoryEntry> history_;
+  std::string entry_key_;
   std::u16string title_;
   bool dark_=false;
   int top_padding_=-1, edge_padding_=-1;

@@ -39,9 +39,27 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(set(before),set(after))
         self.assertEqual({name for name in before if before[name]!=after[name]},
                          {'pen_browser/pen_centered_ime.mojom'})
-        for name in ('BUILD.gn','pen_keyboard_grapheme.h','pen_centered_ime.mojom'):
+        self.assertEqual(after['pen_browser/pen_centered_ime.mojom'],
+                         '35f44c19dd8df8021a34336f39425f8af86ef1836db6b24acae94a6863c41ed0')
+        for name in ('BUILD.gn','pen_keyboard_grapheme.h'):
             self.assertEqual(after['pen_browser/'+name],
                              hashlib.sha256((root/'embedder'/name).read_bytes()).hexdigest())
+    def test_native_ota_ui_profile_only_adds_the_owned_dom_interface(self):
+        root=Path(__file__).resolve().parents[1]
+        old=json.loads((root/'licenses/engine-metadata-d309-internal-update.json').read_text())
+        new=json.loads((root/'licenses/engine-metadata-d309-native-ota-ui.json').read_text())
+        before,after=old.pop('source_files'),new.pop('source_files')
+        self.assertEqual(old,new)
+        self.assertEqual(set(after)-set(before),{'third_party/blink/public/web/web_pen_internal_page.h'})
+        self.assertEqual({name for name in before if before[name]!=after[name]},
+                         {'pen_browser/pen_centered_ime.mojom'})
+        self.assertEqual(after['pen_browser/pen_centered_ime.mojom'],
+                         hashlib.sha256((root/'embedder/pen_centered_ime.mojom').read_bytes()).hexdigest())
+        patch=(root/'patches/0820-native-internal-page-presentation.patch').read_text()
+        header=patch.split('@@ -0,0 +1,',1)[1].split(' @@\n',1)[1].split('diff --git ',1)[0]
+        text='\n'.join(line[1:] for line in header.splitlines() if line.startswith('+'))+'\n'
+        self.assertEqual(after['third_party/blink/public/web/web_pen_internal_page.h'],
+                         hashlib.sha256(text.encode()).hexdigest())
     def test_tab_navigation_profile_only_rebinds_the_reviewed_local_gn_source(self):
         root=Path(__file__).resolve().parents[1]
         old=json.loads((root/'licenses/engine-metadata-d309-memory-system.json').read_text())

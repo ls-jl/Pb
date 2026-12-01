@@ -389,7 +389,7 @@ Y07 screen loses throughput; ordinary GPU tiles remain default. See the
 [source-bound result and limits](../tools/CHROMIUM_TILE_RASTER_STATUS.md).
 
 For a source/build-bound engine notice bundle, first run
-`python3 engine_license_audit.py --metadata-profile licenses/engine-metadata-d309-internal-update.json`
+`python3 engine_license_audit.py --metadata-profile licenses/engine-metadata-d309-native-ota-ui.json`
 from this directory with fresh `--output` and `--report` destinations. Pass that
 output to assembly as `--engine-notices <bundle-directory>`. Assembly validates
 before staging and again before publishing; runtime and AMR checks bind the

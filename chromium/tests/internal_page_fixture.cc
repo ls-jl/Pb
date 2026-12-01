@@ -1,6 +1,7 @@
 // Copyright 2026 The Chromium Authors
 // Use of this source code is governed by a BSD-style license in LICENSE.
-// Production presentation/receiver methods; explicit DOM/navigation boundaries.
+// Production presentation/dispatch/receiver; navigation, DOM and crypto boundaries.
+#include <algorithm>
 #include <cassert>
 #include <functional>
 #include <map>
@@ -8,181 +9,171 @@
 #include <string>
 #include <utility>
 #include <vector>
-
 struct GURL {
   std::string value;
-  GURL()=default;
-  GURL(std::string text):value(std::move(text)){}
-  bool operator==(const GURL&) const=default;
+  GURL()=default;GURL(std::string text):value(std::move(text)){}
+  bool operator==(const GURL&)const=default;
   bool is_valid()const{return !value.empty();}
   const std::string& spec()const{return value;}
   bool SchemeIs(const char* scheme)const{return value.starts_with(std::string(scheme)+"://");}
+  GURL Resolve(const std::string& path)const{return GURL(value.substr(0,value.find('/',value.find("://")+3))+path);}
 };
 namespace base {
+struct RepeatingClosure:std::function<void()> {using std::function<void()>::function;void Run(){(*this)();}};
 std::string UTF16ToUTF8(const std::u16string& value){return {value.begin(),value.end()};}
 std::string EscapeForHTML(const std::string& value){return value;}
-std::string NumberToString(int value){return std::to_string(value);}
-struct Uuid {
-  static Uuid GenerateRandomV4(){return {};}
-  std::string AsLowercaseString(){static int next=0;return std::to_string(++next);}
+template<class T>std::string NumberToString(T value){return std::to_string(value);}
+std::string HexEncodeLower(const std::string& value){return value;}
+struct Uuid {static Uuid GenerateRandomV4(){return {};}std::string AsLowercaseString(){static int next=0;return std::to_string(++next);}};
+}
+namespace crypto::hash {std::string Sha256(const std::string& s){return std::to_string(std::hash<std::string>{}(s));}}
+namespace mojom {
+struct InternalRow {
+  std::string id,label,href;bool command,enabled,danger;
+  static std::unique_ptr<InternalRow> New(std::string id,std::string label,std::string href,bool command,bool enabled,bool danger){
+    return std::make_unique<InternalRow>(InternalRow{std::move(id),std::move(label),std::move(href),command,enabled,danger});
+  }
 };
+using InternalRowPtr=std::unique_ptr<InternalRow>;
 }
 namespace blink {
 struct WebString {
   std::string value;
-  WebString()=default;
-  WebString(const char* text):value(text){}
-  WebString(std::string text):value(std::move(text)){}
-  static WebString FromUtf8(const std::string& text){return WebString(text);}
+  WebString()=default;WebString(const char* s):value(s){}WebString(std::string s):value(std::move(s)){}
+  static WebString FromUtf8(const std::string& s){return WebString(s);}
   std::string Utf8()const{return value;}
-  bool Equals(const WebString& other)const{return value==other.value;}
 };
-struct Node {
-  std::map<std::string,std::string> attributes;
-  std::vector<std::shared_ptr<Node>> children;
-  unsigned writes=0;
-};
+struct WebPenInternalRow {WebString id,label,href;bool command,enabled,danger;};
+struct Node {std::map<std::string,std::string> attributes;};
 struct WebElement {
   std::shared_ptr<Node> node;
   bool IsNull()const{return !node;}
-  WebString GetAttribute(const WebString& key)const{
-    const auto at=node->attributes.find(key.value);
-    return at==node->attributes.end()?WebString():WebString(at->second);
-  }
-  void SetAttribute(const WebString& key,const WebString& value){node->attributes[key.value]=value.value;++node->writes;}
-  std::vector<WebElement> QuerySelectorAll(const char*)const{
-    std::vector<WebElement> result;for(auto& child:node->children)result.push_back({child});return result;
-  }
+  WebString GetAttribute(const char* name)const{return WebString(node->attributes[name]);}
 };
-struct WebDocument {
-  GURL url;
-  WebElement main;
-  GURL Url()const{return url;}
-  WebElement QuerySelector(const char*)const{return main;}
-};
+struct WebDocument {GURL url;WebElement main;GURL Url()const{return url;}WebElement QuerySelector(const char*)const{return main;}};
 struct WebLocalFrame {
-  WebDocument document;
-  WebLocalFrame* parent=nullptr;
-  WebLocalFrame* Parent(){return parent;}
-  WebDocument GetDocument(){return document;}
+  WebDocument document;WebLocalFrame* parent=nullptr;
+  WebLocalFrame* Parent(){return parent;}WebDocument GetDocument(){return document;}
 };
+unsigned dom_calls=0;
+bool PresentPenInternalPage(const WebElement&,const WebString&,const WebString&,const std::vector<WebPenInternalRow>&,bool,int,int){++dom_calls;return true;}
 }
-struct RendererBoundary {
-  blink::WebLocalFrame* frame=nullptr;
-  blink::WebLocalFrame* GetWebFrame(){return frame;}
-};
+struct RendererBoundary {blink::WebLocalFrame* frame=nullptr;auto* GetWebFrame(){return frame;}};
 struct Receiver {
-  RendererBoundary renderer;
-  RendererBoundary* render_frame(){return &renderer;}
-  virtual void UpdateInternalRows(const std::string&,const std::string&,const std::vector<std::string>&)=0;
+  RendererBoundary renderer;auto* render_frame(){return &renderer;}
+  virtual void UpdateInternalPage(const std::string&,const std::string&,const std::string&,std::vector<mojom::InternalRowPtr>,bool,int32_t,int32_t)=0;
 };
-struct RowReceiver:Receiver {
-  PRODUCTION_RECEIVER
-};
+struct RowReceiver:Receiver {PRODUCTION_RECEIVER};
 struct Presentation {
-  unsigned calls=0;
-  std::string route,owner;
-  std::vector<std::string> labels;
-  void UpdateInternalRows(const std::string& url,const std::string& token,const std::vector<std::string>& rows){
-    ++calls;route=url;owner=token;labels=rows;
+  unsigned calls=0;std::vector<mojom::InternalRowPtr> rows;
+  void UpdateInternalPage(const std::string&,const std::string&,const std::string&,std::vector<mojom::InternalRowPtr> value,bool,int32_t,int32_t){++calls;rows=std::move(value);}
+};
+namespace mojom {using CenteredIme=Presentation;}
+namespace mojo {template<class T>struct AssociatedRemote {T* remote=nullptr;T* operator->(){return remote;}};}
+struct Provider {Presentation presentation;template<class T>void GetInterface(mojo::AssociatedRemote<T>* out){out->remote=&presentation;}};
+struct Frame;
+namespace content {
+struct WeakDocumentPtr {Frame* frame=nullptr;Frame* AsRenderFrameHostIfValid()const{return frame;}};
+enum class ReloadType {NORMAL};
+struct NavigationEntry {int id=0;GURL url;int GetUniqueID()const{return id;}};
+struct NavigationController {
+  struct LoadURLParams {GURL url;explicit LoadURLParams(const GURL& value):url(value){}};
+  unsigned loads=0,reloads=0,restores=0;int current=-1;
+  std::vector<NavigationEntry> entries;
+  void LoadURLWithParams(const LoadURLParams& params){
+    entries.resize(static_cast<size_t>(current+1));entries.push_back({static_cast<int>(++loads),params.url});++current;
   }
+  void Reload(ReloadType,bool){++reloads;}
+  int GetEntryCount(){return static_cast<int>(entries.size());}
+  int GetCurrentEntryIndex(){return current;}
+  auto* GetEntryAtIndex(int i){return &entries.at(i);}
+  auto* GetLastCommittedEntry(){return current<0?nullptr:&entries[current];}
+  void GoToIndex(int i){current=i;++restores;}
 };
-namespace mojom { using CenteredIme=Presentation; }
-namespace mojo {
-template<class T> struct AssociatedRemote {T* remote=nullptr;T* operator->(){return remote;}};
 }
-struct Provider {
-  Presentation presentation;
-  template<class T>void GetInterface(mojo::AssociatedRemote<T>* result){result->remote=&presentation;}
-};
 struct Frame {
-  Provider provider;
-  Provider* GetRemoteAssociatedInterfaces(){return &provider;}
-};
-struct WeakDocument {
-  Frame* frame=nullptr;
-  Frame* AsRenderFrameHostIfValid()const{return frame;}
+  Provider provider;GURL url;
+  auto* GetRemoteAssociatedInterfaces(){return &provider;}
+  const GURL& GetLastCommittedURL()const{return url;}
+  content::WeakDocumentPtr GetWeakDocumentPtr(){return {this};}
 };
 namespace content {
-enum class ReloadType {NORMAL};
-struct NavigationController {
-  struct LoadURLParams {explicit LoadURLParams(const GURL&) {}};
-  unsigned loads=0,reloads=0;
-  void LoadURLWithParams(const LoadURLParams&){++loads;}
-  void Reload(ReloadType,bool){++reloads;}
+struct NavigationHandle {
+  Frame* frame;
+  bool IsInPrimaryMainFrame()const{return true;}bool HasCommitted()const{return true;}
+  bool IsErrorPage()const{return false;}GURL GetURL()const{return frame->url;}Frame* GetRenderFrameHost(){return frame;}
 };
 }
 struct Contents {
-  Frame frame;
-  GURL committed;
-  bool loading=false;
-  content::NavigationController controller;
-  Frame* GetPrimaryMainFrame(){return &frame;}
-  bool IsLoading()const{return loading;}
-  const GURL& GetLastCommittedURL()const{return committed;}
-  content::NavigationController& GetController(){return controller;}
+  Frame frame;bool loading=false,crashed=false;content::NavigationController controller;
+  Frame* GetPrimaryMainFrame(){return &frame;}bool IsLoading()const{return loading;}bool IsCrashed()const{return crashed;}
+  const GURL& GetLastCommittedURL()const{return frame.url;}
+  auto& GetController(){return controller;}
 };
-struct InternalPageRow {
-  std::u16string text;
-  std::function<void()> action;
-  bool danger=false,enabled=true;
-  GURL destination={};
-};
+PRODUCTION_ROW;
 struct InternalPage {
-  Contents contents;
-  Contents& GetWebContents(){return contents;}
-  GURL route_;
-  WeakDocument committed_document_;
-  std::string nonce_,html_;
+  Contents contents;auto& GetWebContents(){return contents;}
+  GURL route_;content::WeakDocumentPtr committed_document_;
+  std::string nonce_,html_,entry_key_;
   std::vector<InternalPageRow> rows_;
-  std::u16string title_;
-  bool dark_=false;
-  int top_padding_=-1,edge_padding_=-1;
+  std::map<std::string,size_t> actions_by_token_;
+  std::map<std::string,std::string> tokens_by_id_;
+  struct HistoryEntry {int navigation_id=0;std::string owner;};
+  std::map<std::string,HistoryEntry> history_;
+  std::u16string title_;bool dark_=false,interactive_=true;int top_padding_=-1,edge_padding_=-1;
   struct Actions {unsigned invalidations=0;void InvalidateWeakPtrs(){++invalidations;}} actions_;
   void Changed(){}
-  void Present(const GURL&,std::u16string,std::vector<InternalPageRow>,bool,int,int);
-  void UpdateRows();
-  void DidStopLoading();
+  void Present(const GURL&,std::u16string,std::vector<InternalPageRow>,bool,int,int,std::string={});
+  void UpdateRows();void DidStopLoading();void DidFinishNavigation(content::NavigationHandle*);
+  void Dispatch(content::WeakDocumentPtr,std::string);
 };
 PRODUCTION_PRESENT
 PRODUCTION_UPDATE
 PRODUCTION_LOADED
-
+PRODUCTION_COMMITTED
+PRODUCTION_DISPATCH
+void commit(InternalPage& page){
+  page.contents.frame.url=page.route_;page.contents.loading=false;
+  content::NavigationHandle nav{&page.contents.frame};page.DidFinishNavigation(&nav);page.DidStopLoading();
+}
 int main(){
-  InternalPage page;const GURL route("chromium://settings/update");
-  unsigned invoked=0;
-  std::vector<InternalPageRow> rows{{u"0%",{}},{u"Cancel",[&]{invoked=1;}}};
-  auto present=[&]{page.Present(route,u"Updates",rows,false,60,8);};
-  present();assert(page.contents.controller.loads==1);
-  page.contents.loading=true;
-  for(unsigned i=0;i<40;++i){rows[0].text=u"loading";present();}
-  assert(page.contents.controller.loads==1 && page.contents.controller.reloads==0);
-  page.contents.loading=false;page.contents.committed=route;
-  page.committed_document_.frame=&page.contents.frame;page.DidStopLoading();
+  InternalPage page;const GURL route("chromium://settings/update");unsigned invoked=0;
+  std::vector<InternalPageRow> rows{{u"0%",{},false,true,{},"progress"},{u"Cancel",[&]{invoked=1;},false,true,{},"cancel","one"}};
+  auto present=[&]{page.Present(route,u"Updates",rows,false,60,8,"entry-one");};
+  present();assert(page.contents.controller.loads==1);page.contents.loading=true;
+  for(int i=0;i<40;++i){rows[0].text=u"loading";present();}
+  assert(page.contents.controller.loads==1&&!page.contents.controller.reloads);commit(page);
   auto& sent=page.contents.frame.provider.presentation;
-  assert(sent.calls==1 && sent.labels[0]=="loading");
-  const auto nonce=page.nonce_;const auto invalidations=page.actions_.invalidations;
-  present();assert(sent.calls==1);
-  for(unsigned i=0;i<100;++i){rows[0].text=std::u16string(i+1,u'x');present();}
-  assert(page.contents.controller.reloads==0 && sent.calls==101 && page.nonce_==nonce);
-  assert(page.actions_.invalidations==invalidations);
-  rows[1].action=[&]{invoked=2;};present();page.rows_[1].action();assert(invoked==2);
-  rows[1].enabled=false;present();assert(page.contents.controller.reloads==1 && page.nonce_!=nonce);
-  page.committed_document_={};present();assert(page.contents.controller.reloads==2);
-
+  assert(sent.calls==1&&sent.rows[0]->label=="loading");
+  const auto nonce=page.nonce_;const auto token=page.tokens_by_id_.at(page.rows_[1].id);
+  const auto calls=sent.calls;present();assert(sent.calls==calls);
+  for(int i=0;i<100;++i){rows[0].text=std::u16string(i+1,u'x');present();}
+  assert(!page.contents.controller.reloads&&page.nonce_==nonce);
+  assert(page.tokens_by_id_.at(page.rows_[1].id)==token);
+  page.Dispatch(page.committed_document_,token);assert(invoked==1);
+  rows[1].enabled=false;present();invoked=0;
+  page.Dispatch(page.committed_document_,token);assert(!invoked&&!page.contents.controller.reloads);
+  rows[1].enabled=true;rows[1].action_key="two";rows[1].action=[&]{invoked=2;};present();
+  page.Dispatch(page.committed_document_,token);assert(!invoked);
+  const auto current=page.tokens_by_id_.at(page.rows_[1].id);
+  page.Dispatch(page.committed_document_,current);assert(invoked==2);
+  rows.insert(rows.begin(),{u"New status",{},false,true,{},"new"});present();
+  assert(sent.rows.size()==3&&!page.contents.controller.reloads);
+  rows.erase(rows.begin());present();assert(sent.rows.size()==2);
+  page.Present(GURL("chromium://settings"),u"Settings",{},true,60,8,"entry-two");commit(page);
+  assert(page.contents.controller.loads==2);
+  present();assert(page.contents.controller.restores==1);commit(page);
+  assert(page.nonce_==nonce&&page.contents.controller.loads==2);
+  page.Dispatch(content::WeakDocumentPtr{},current);assert(invoked==2);
   RowReceiver receiver;blink::WebLocalFrame frame;receiver.renderer.frame=&frame;
   frame.document.url=route;frame.document.main.node=std::make_shared<blink::Node>();
   frame.document.main.node->attributes["data-pen-owner"]="current";
-  auto label=std::make_shared<blink::Node>();frame.document.main.node->children.push_back(label);
-  auto send=[&](const std::string& text){receiver.UpdateInternalRows(route.spec(),"current",{text});};
-  send("50%");assert(label->attributes["data-label"]=="50%" && label->writes==2);
-  send("50%");assert(label->writes==2);
-  send("<script>text only</script>");assert(label->writes==4);
-  receiver.UpdateInternalRows(route.spec(),"old",{"stale"});assert(label->writes==4);
-  receiver.UpdateInternalRows(route.spec(),"current",{"wrong","count"});assert(label->writes==4);
-  frame.parent=&frame;send("subframe");assert(label->writes==4);frame.parent=nullptr;
-  frame.document.url=GURL("https://example.test/");send("web");assert(label->writes==4);
-  frame.document.url=GURL("chromium://settings/privacy");send("old page");assert(label->writes==4);
-  frame.document.url=route;send(std::string(512*1024+1,'x'));assert(label->writes==4);
-  send("100%");assert(label->attributes["data-label"]=="100%" && label->writes==6);
+  auto send=[&](const std::string& url,const std::string& owner){
+    std::vector<mojom::InternalRowPtr> value;value.push_back(mojom::InternalRow::New("id","label","",false,true,false));
+    receiver.UpdateInternalPage(url,owner,"title",std::move(value),false,0,0);
+  };
+  send(route.spec(),"current");assert(blink::dom_calls==1);
+  send(route.spec(),"old");frame.parent=&frame;send(route.spec(),"current");
+  frame.parent=nullptr;send("https://example.test/","current");
+  assert(blink::dom_calls==1);
 }

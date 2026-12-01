@@ -21,7 +21,7 @@
 #include "pen_strings.h"
 #define LOG(level) std::clog
 #define PEN_UPDATE_TEST_FILE_PATH_H_
-struct GURL { explicit GURL(const std::string&) {} };
+struct GURL { GURL()=default;explicit GURL(const std::string&) {} };
 namespace base {
 struct TimeTicks {
   int64_t value=0;
@@ -47,6 +47,7 @@ std::u16string UTF8ToUTF16(const std::string& value) {
   return std::wstring_convert<std::codecvt_utf8_utf16<char16_t>,char16_t>().from_bytes(value);
 }
 template<class T> std::u16string NumberToString16(T value) {return UTF8ToUTF16(std::to_string(value));}
+template<class T> std::string NumberToString(T value) {return std::to_string(value);}
 std::string StringPrintf(const char* format,...) {
   char buffer[2048];va_list args;va_start(args,format);
   const int size=vsnprintf(buffer,sizeof(buffer),format,args);va_end(args);
@@ -196,6 +197,8 @@ struct InternalPageRow {
   std::u16string text;
   base::RepeatingClosure action;
   bool danger=false,enabled=true;
+  GURL destination={};
+  std::string id={},action_key={};
 };
 class Window {
  public:

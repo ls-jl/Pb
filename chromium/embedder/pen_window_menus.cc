@@ -597,6 +597,7 @@ void Window::SaveInternalEntry(Panel panel,bool returning) {
       panel==Panel::kManageExtension?selected_extension_:std::string(),
       panel==Panel::kChoice && choice_global_};
   if (returning || (internal_index_>=0 && internal_entries_[internal_index_]==entry)) return;
+  entry.key=++next_internal_entry_;
   internal_entries_.resize(static_cast<size_t>(internal_index_+1));
   if (internal_entries_.size()>=32) internal_entries_.erase(internal_entries_.begin());
   internal_entries_.push_back(std::move(entry));
@@ -837,8 +838,10 @@ void Window::RebuildPanel(int scroll_offset) {
   std::vector<InternalPageRow> internal_rows;
   if(panel_==Panel::kTabs) {RebuildTabs(true);return;}
   int restore=scroll_offset<0 ? tabs_scroll_->GetVisibleRect().y() : scroll_offset;
-  if(keyboard_) keyboard_->ClearEditor();
-  editor_=nullptr;
+  if (!internal) {
+    if(keyboard_) keyboard_->ClearEditor();
+    editor_=nullptr;
+  }
   panel_header_->RemoveAllChildViews();
   views::ImageButton* back=nullptr;
   if (!internal && PanelHeader(panel_)) {
@@ -913,7 +916,7 @@ void Window::RebuildPanel(int scroll_offset) {
     if(button && pane==Panel::kAbout)button->SetID(kUpdateAboutControlId);
   };
   auto info=[&](const char* label,std::u16string value) {
-    if (internal) {internal_rows.push_back({Text(label)+u"\n"+value,{},false,true});return;}
+    if (internal) {internal_rows.push_back({Text(label)+u"\n"+value,{},false,true,{},label});return;}
     auto* text=list->AddChildView(std::make_unique<views::Label>(Text(label)+u"\n"+value));
     text->SetMultiLine(true);text->SetMaxLines(2);text->SetHorizontalAlignment(gfx::ALIGN_LEFT);
     text->SetEnabledColor(Foreground(dark_));text->SetPreferredSize(gfx::Size(root_->width()-16,48));
@@ -1074,7 +1077,6 @@ void Window::RebuildPanel(int scroll_offset) {
       break;
     }
     case Panel::kSettings:
-      navigate("update",Panel::kUpdate);
       navigate("appearance",Panel::kAppearance);navigate("web",Panel::kWeb);navigate("startup",Panel::kStartup);
       if (audio_routes_) navigate("audio_output", Panel::kAudioOutput);
       navigate("privacy",Panel::kPrivacy);navigate("language",Panel::kLanguage);navigate("about",Panel::kAbout);break;
@@ -1261,6 +1263,7 @@ void Window::RebuildPanel(int scroll_offset) {
     }
     case Panel::kAbout:
       info("app_version",CurrentApplicationVersion());
+      navigate("update",Panel::kUpdate);
       info("engine_version",u"Chromium " +base::UTF8ToUTF16(std::string(PEN_BROWSER_VERSION)));
       info("profiles",base::UTF8ToUTF16(state_.profile.name));
       info("renderer",Text(Renderer().c_str()));
@@ -1322,7 +1325,8 @@ void Window::RebuildPanel(int scroll_offset) {
     internal_view_->SetBackground(views::CreateSolidBackground(Background(dark_)));
     internal_contents_->SetPageBaseBackgroundColor(Background(dark_));
     InternalPage::FromWebContents(internal_contents_.get())->Present(route,std::move(title),
-        std::move(internal_rows),dark_,expanded.panel_top+12,14+safe.corner_inset());
+        std::move(internal_rows),dark_,expanded.panel_top+12,14+safe.corner_inset(),
+        internal_index_>=0?base::NumberToString(internal_entries_[internal_index_].key):route.spec());
     root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
     return;
   }

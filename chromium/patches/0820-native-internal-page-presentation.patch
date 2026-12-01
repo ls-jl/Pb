@@ -1,0 +1,150 @@
+diff --git a/third_party/blink/public/web/web_pen_internal_page.h b/third_party/blink/public/web/web_pen_internal_page.h
+new file mode 100644
+--- /dev/null
++++ b/third_party/blink/public/web/web_pen_internal_page.h
+@@ -0,0 +1,19 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license in LICENSE.
++#ifndef THIRD_PARTY_BLINK_PUBLIC_WEB_WEB_PEN_INTERNAL_PAGE_H_
++#define THIRD_PARTY_BLINK_PUBLIC_WEB_WEB_PEN_INTERNAL_PAGE_H_
++#include <vector>
++#include "third_party/blink/public/platform/web_common.h"
++#include "third_party/blink/public/platform/web_string.h"
++#include "third_party/blink/public/web/web_element.h"
++namespace blink {
++struct WebPenInternalRow {
++  WebString id, label, href;
++  bool command = false, enabled = true, danger = false;
++};
++// Only the browser-owned, script-disabled internal document can be updated.
++BLINK_EXPORT bool PresentPenInternalPage(
++    const WebElement& main, const WebString& owner, const WebString& title,
++    const std::vector<WebPenInternalRow>& rows, bool dark, int top, int side);
++}  // namespace blink
++#endif
+diff --git a/third_party/blink/renderer/core/exported/web_element.cc b/third_party/blink/renderer/core/exported/web_element.cc
+--- a/third_party/blink/renderer/core/exported/web_element.cc
++++ b/third_party/blink/renderer/core/exported/web_element.cc
+@@ -30,3 +30,5 @@
+ 
+ #include "third_party/blink/public/web/web_element.h"
++#include "third_party/blink/public/web/web_pen_internal_page.h"
++#include "third_party/blink/renderer/core/geometry/dom_rect.h"
+ 
+@@ -559,3 +561,116 @@
+ }
+ 
++
++bool PresentPenInternalPage(const WebElement& web_main,
++                            const WebString& owner,
++                            const WebString& title,
++                            const std::vector<WebPenInternalRow>& rows,
++                            bool dark, int top, int side) {
++  Element* main = web_main;
++  if (!main || !main->GetDocument().Url().ProtocolIs("chromium") ||
++      !main->GetDocument().GetFrame() ||
++      !main->GetDocument().GetFrame()->IsOutermostMainFrame() ||
++      owner.IsEmpty() || rows.size() > 4096 ||
++      main->getAttribute(AtomicString("data-pen-owner")) != AtomicString(owner))
++    return false;
++  auto& doc = main->GetDocument();
++  auto* list = doc.getElementById(AtomicString("pen-rows"));
++  if (!list || !main->contains(list))
++    return false;
++  HashSet<AtomicString> ids;
++  size_t total = 0;
++  for (const auto& row : rows) {
++    auto id = row.id.Utf8();
++    const auto label = row.label.Utf8();
++    const auto href = row.href.Utf8();
++    if (id.empty() || id.size() > 96 ||
++        id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-") != std::string::npos ||
++        !ids.insert(AtomicString(row.id)).is_new_entry ||
++        label.size() + href.size() > 512 * 1024 - total ||
++        (!href.empty() && !KURL(row.href).ProtocolIs("chromium")))
++      return false;
++    total += label.size() + href.size();
++  }
++  struct Position { AtomicString id; double top; };
++  std::vector<Position> previous;
++  size_t anchor = 0;
++  bool found = false;
++  for (Node* child = list->firstChild(); child; child = child->nextSibling()) {
++    if (auto* element = DynamicTo<Element>(child)) {
++      auto* rect = element->GetBoundingClientRect();
++      if (!found && rect->bottom() > 0) {
++        anchor = previous.size();
++        found = true;
++      }
++      previous.push_back({element->GetIdAttribute(), rect->top()});
++    }
++  }
++  auto* scrolling = doc.scrollingElement();
++  const double scroll = scrolling ? scrolling->scrollTop() : 0;
++  Node* cursor = list->firstChild();
++  for (const auto& row : rows) {
++    const AtomicString id("pen-row-" + String(row.id));
++    auto* element = doc.getElementById(id);
++    if (!element || element->parentNode() != list) {
++      element = doc.CreateRawElement(html_names::kATag);
++      element->setAttribute(html_names::kIdAttr, id);
++    }
++    if (element != cursor)
++      list->InsertBefore(element, cursor);
++    cursor = element->nextSibling();
++    auto set = [&](const auto& name, const AtomicString& value) {
++      if (element->getAttribute(name) != value)
++        element->setAttribute(name, value);
++    };
++    set(AtomicString("data-command"), AtomicString(row.command ? "true" : "false"));
++    set(AtomicString("aria-disabled"), AtomicString(row.enabled ? "false" : "true"));
++    set(html_names::kClassAttr, AtomicString(row.danger ? "danger" : ""));
++    if (row.command && row.enabled && !row.href.IsEmpty())
++      set(html_names::kHrefAttr, AtomicString(row.href));
++    else
++      element->removeAttribute(html_names::kHrefAttr);
++    if (element->textContent() != String(row.label))
++      element->setTextContent(row.label);
++  }
++  while (cursor) {
++    Node* next = cursor->nextSibling();
++    list->RemoveChild(cursor);
++    cursor = next;
++  }
++  if (auto* heading = doc.getElementById(AtomicString("pen-heading")))
++    if (heading->textContent() != String(title))
++      heading->setTextContent(title);
++  doc.setTitle(title);
++  if (auto* html = doc.documentElement())
++    html->setAttribute(AtomicString("data-theme"), AtomicString(dark ? "dark" : "light"));
++  if (auto* body = doc.body())
++    body->setAttribute(html_names::kStyleAttr, AtomicString(
++        "padding:" + String::Number(std::clamp(top, 0, 4096)) + "px " +
++        String::Number(std::clamp(side, 0, 4096)) + "px " +
++        String::Number(std::clamp(side + 12, 0, 4096)) + "px"));
++  if (scrolling) {
++    bool restored = false;
++    if (scroll > 0 && found) {
++      for (size_t distance = 0; distance < previous.size() && !restored; ++distance) {
++        for (int direction : {1, -1}) {
++          const auto index = static_cast<int64_t>(anchor) +
++              static_cast<int64_t>(distance) * direction;
++          if (index < 0 || static_cast<size_t>(index) >= previous.size())
++            continue;
++          const auto& position = previous[static_cast<size_t>(index)];
++          auto* element = doc.getElementById(position.id);
++          if (element && element->parentNode() == list) {
++            const double shift = element->GetBoundingClientRect()->top() - position.top;
++            scrolling->setScrollTop(scroll + shift);
++            restored = true;
++            break;
++          }
++        }
++      }
++    }
++    if (!restored)
++      scrolling->setScrollTop(scroll);
++  }
++  return true;
++}
+ }  // namespace blink

@@ -40,6 +40,7 @@
 #include "third_party/blink/public/platform/web_text_input_info.h"
 #include "third_party/blink/public/web/web_document.h"
 #include "third_party/blink/public/web/web_element.h"
+#include "third_party/blink/public/web/web_pen_internal_page.h"
 #include "third_party/blink/public/web/web_frame_widget.h"
 #include "third_party/blink/public/web/web_input_method_controller.h"
 #include "third_party/blink/public/web/web_local_frame.h"
@@ -70,30 +71,21 @@ class CenteredImeFrame final : public content::RenderFrameObserver, public mojom
   void SetScrollMargins(int32_t top,int32_t bottom) override {
     blink::SetPenDocumentScrollMargins(render_frame()->GetWebFrame(),top,bottom);
   }
-  void UpdateInternalRows(const std::string& route,const std::string& owner,
-                          const std::vector<std::string>& labels) override {
+  void UpdateInternalPage(const std::string& route,const std::string& owner,const std::string& title,
+                          std::vector<mojom::InternalRowPtr> rows,bool dark,int32_t top,int32_t side) override {
     auto* frame=render_frame()->GetWebFrame();
-    if (!frame || frame->Parent() || owner.empty() || labels.size()>4096) return;
+    if (!frame || frame->Parent() || owner.empty() || rows.size()>4096 || title.size()>65536) return;
     auto doc=frame->GetDocument();
     const GURL url(doc.Url());
     if (!url.SchemeIs("chromium") || url.spec()!=route) return;
     auto main=doc.QuerySelector("main");
     if (main.IsNull() || main.GetAttribute("data-pen-owner").Utf8()!=owner) return;
-    const auto rows=main.QuerySelectorAll("[data-pen-row]");
-    if (rows.size()!=labels.size()) return;
-    size_t total=0;
-    for (const auto& label:labels) {
-      if (label.size()>512*1024-total) return;
-      total+=label.size();
-    }
-    for (size_t i=0;i<rows.size();++i) {
-      auto row=rows[i];
-      const auto label=blink::WebString::FromUtf8(labels[i]);
-      if (!row.GetAttribute("data-label").Equals(label)) {
-        row.SetAttribute("data-label",label);
-        row.SetAttribute("aria-label",label);
-      }
-    }
+    std::vector<blink::WebPenInternalRow> model;
+    for (const auto& row:rows)
+      model.push_back({blink::WebString::FromUtf8(row->id),blink::WebString::FromUtf8(row->label),
+          blink::WebString::FromUtf8(row->href),row->command,row->enabled,row->danger});
+    blink::PresentPenInternalPage(main,blink::WebString::FromUtf8(owner),
+        blink::WebString::FromUtf8(title),model,dark,top,side);
   }
   void DeleteEmoji(int32_t node, int64_t focus_time) override {
     auto* frame=render_frame()->GetWebFrame();

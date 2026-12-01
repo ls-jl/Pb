@@ -18,9 +18,12 @@ for placeholder, signature in (
     ('PRODUCTION_PRESENT', 'void InternalPage::Present('),
     ('PRODUCTION_UPDATE', 'void InternalPage::UpdateRows('),
     ('PRODUCTION_LOADED', 'void InternalPage::DidStopLoading('),
+    ('PRODUCTION_COMMITTED', 'void InternalPage::DidFinishNavigation('),
+    ('PRODUCTION_DISPATCH', 'void InternalPage::Dispatch('),
 ):
     fixture = fixture.replace(placeholder, method(source, signature))
-receiver = method((embedder / 'pen_main_delegate.cc').read_text(), 'void UpdateInternalRows(')
+fixture = fixture.replace('PRODUCTION_ROW', method((embedder / 'pen_internal_page.h').read_text(), 'struct InternalPageRow'))
+receiver = method((embedder / 'pen_main_delegate.cc').read_text(), 'void UpdateInternalPage(')
 fixture = fixture.replace('PRODUCTION_RECEIVER', receiver)
 with tempfile.TemporaryDirectory(prefix='pen-internal-page-') as temporary:
     path = Path(temporary) / 'fixture.cc'
@@ -31,5 +34,5 @@ with tempfile.TemporaryDirectory(prefix='pen-internal-page-') as temporary:
                     '-o', str(binary)], check=True, timeout=60)
     subprocess.run([str(binary)], check=True, timeout=15, env=dict(os.environ,
                    ASAN_OPTIONS='halt_on_error=1:detect_leaks=1', UBSAN_OPTIONS='halt_on_error=1'))
-print('Actual internal presentation: loading/progress updates do not navigate; '
-      'structural changes reload, action callbacks refresh, stale/non-internal documents rejected')
+print('Actual internal presentation: text/structure/style updates do not navigate; '
+      'native history restored, action tokens versioned, stale/non-internal documents rejected')
