@@ -6,12 +6,12 @@ page, synthetic clipboard contents, and an isolated test profile.
 
 | Interaction | Evidence on this branch | Still needs a device |
 | --- | --- | --- |
-| Clipboard and history | Actual Y02 split Copy, Y07 web Copy/Cut/Paste and bidirectional web/address transfer. Both keyboards scroll history without pasting and replace a selection from it. Native tests cover bounded reads, stale rows, passwords and delayed replies. | Privacy and external clipboard replacement during an open list |
-| Caret, selection, edit menu | Y07 web handle drag, release without a menu command, then explicit re-open and edit. Host preview tests cover crossing, multiline, grip offset, magnifier and cancellation. | Crossing and reversal in all three controllers (split preview, docked address field and webpage) |
+| Clipboard and history | Y02 split Copy, Y07 web Copy/Cut/Paste and bidirectional web/address transfer. Both keyboards scroll history without pasting. Y07 verified sensitive-field suppression and external replacement while history is open. | Cross-Profile clipboard isolation on hardware |
+| Caret, selection, edit menu | Y07 native web handle drag without accidental menu execution; Y02 split handles cross and return in 91 lines with correct DOM direction, and the preview scrolls without changing selection. | Docked address-field handle crossing and magnifier under a held contact |
 | English, Shift, symbols, repeat | Real typing, repeat release, locked Shift and sliding off a key in both layouts; native action/press tests cover punctuation and cancellation. | Stress sequences and rotation while a key is held |
 | Pinyin 26 and T9 | Both devices replaced a middle selection at the field limit in both layouts. Picking a partial 26-key candidate retained the suffix and correct caret. Native actions cover pending lookup, obsolete results and T9 filters. | On-device T9 exact-filter navigation and latency under rapid bursts |
-| Emoji | Host ICU and pinned font checked all 48 sequences. Both devices inserted and deleted four exact sequences (face, skin tone, ZWJ family and flag). | Long selected text, rapid repeated deletion and native address-field grapheme boundaries |
-| Focus and official IME | Changed-draft Confirm/Cancel on Y02 global and Y07 textarea, plus Y07 owned Done to empty. Both devices switched between an actual OOPIF and its parent, and retired an official handoff belonging to a removed child. | Home during a pending edit, natural system Confirm with uncommitted composition |
+| Emoji | Host ICU and pinned font checked all 48 sequences. Both devices inserted and deleted four exact sequences. Y07 deleted the entire ZWJ family from a partial backward selection after 40k units without changing neighboring text. | Rapid repeated deletion and native address-field grapheme boundaries |
+| Focus and official IME | Changed-draft Confirm/Cancel on Y02 global and Y07 textarea, plus Y07 owned Done to empty. Both retired requests after OOPIF replacement and Home. Y07 delivered the real pending word via system Confirm then owned Done. | Y07 system Confirm alone was not observed to finish a composed-word request; do not present it as a completed one-tap submission |
 
 The docked focus fixture now races the actual focus cleanup timer against the
 tap-evidence retry. The old code dismissed the keyboard with a retry pending;
@@ -259,6 +259,26 @@ its collapsed selection. Patch replay and the ARM64 engine link passed;
 `check_keyboard_blink_syntax.py --selection-only` compiled both the Blink
 implementation and the added WebViewTest source in syntax-check mode. It
 did not run the complete upstream Blink test binary.
+
+On the same package, Y02's configured evdev Home key while the global system
+keyboard was visible also retired the request, stopped the owned processes and
+released the plane; no restart in the four-second observation. On Y07, repeat
+web selection/Cut/Paste passed. A backward partial selection inside a family
+ZWJ emoji after 40,000 ASCII units deleted the whole sequence in one trusted
+edit; length 40,001, caret 40,000, final X preserved. Replacing the clipboard
+from the controlled page while history was open left the displayed row bound
+to the original entry. Reopening imported the new entry. A dynamically
+sensitive field neither opened history on tap nor replaced the previous
+clipboard entry with typed text.
+
+For the Y07 system textarea, actual Q and A keypresses left `qa` visible in
+the IME suggestion strip without prematurely changing the webpage. Pressing
+the system's blue Confirm (a bounded second press only while the same request
+and visible control remained) did **not** yield a terminal. Pressing the
+app-owned Done afterwards returned exactly `abcqa` to the original field.
+Do not conflate committing a suggestion with finishing the handoff, or assume
+that Done before accepting the suggestion can read uncommitted IME contents.
+Both devices were restored to their original packages and data.
 
 For real grapheme boundaries, run `test_local_keyboard_actions.py --chromium-icu <checkout>`
 with its pinned host archives already built. This runs the production editing methods
