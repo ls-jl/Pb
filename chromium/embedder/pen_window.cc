@@ -1258,6 +1258,9 @@ void Window::UpdateCapsuleAddress() {
     return;
   }
   const GURL& url = contents_->GetLastCommittedURL();
+  if ((!keyboard_ || !keyboard_->IsAddressEditing()) &&
+      address_->GetText() != base::UTF8ToUTF16(url.spec()))
+    address_->SetText(base::UTF8ToUTF16(url.spec()));
   auto* entry = contents_->GetController().GetLastCommittedEntry();
   const bool bad_cert = entry && net::IsCertStatusError(entry->GetSSL().cert_status);
   const bool warning = bad_cert || url.SchemeIs("http");

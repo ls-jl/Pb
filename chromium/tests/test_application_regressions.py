@@ -55,6 +55,17 @@ raise SystemExit(0 if case in ('exit-zero', 'ready-exit', 'stale-ready-marker') 
 
 
 class ApplicationRegressions(unittest.TestCase):
+    def test_capsule_address_returns_to_the_displayed_page(self):
+        source = (PROJECT / 'chromium/embedder/pen_window.cc').read_text()
+        fixture = Path(__file__).with_name('capsule_address_fixture.cc').read_text()
+        code = fixture.replace('PRODUCTION_METHODS', method(source, 'void Window::UpdateCapsuleAddress('))
+        with tempfile.TemporaryDirectory(prefix='app-capsule-address-') as temporary:
+            path = Path(temporary) / 'address.cc'
+            path.write_text(code)
+            binary = path.with_suffix('')
+            subprocess.run(['c++', *FLAGS, str(path), '-o', str(binary)], check=True, timeout=45)
+            subprocess.run([str(binary)], env=ENV, check=True, timeout=10)
+
     def test_content_focus_handoff_executes_actual_guards(self):
         source = (PROJECT / 'chromium/embedder/pen_window.cc').read_text()
         implementation = method(source, 'void Window::RestoreContentInputFocus(')
