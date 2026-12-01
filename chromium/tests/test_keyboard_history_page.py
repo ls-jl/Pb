@@ -62,7 +62,18 @@ def check(client):
         assert observed['ok'] == (mode == 'older'), (mode, observed)
         assert observed['wordPaste'] == (mode == 'word'), (mode, observed)
         assert observed['edits'] == (2 if mode == 'duplicate' else 1)
-    print('PASS desktop Blink fixture: exact older entry, wrong entry, append, duplicate, untrusted and source edit')
+    for overdelete in (False, True):
+        js('c.focus();armEmojiBurst()')
+        for index, units in enumerate((11, 4, 4, 2)):
+            units += int(overdelete and index == 3)
+            js(f'c.setSelectionRange(c.selectionEnd-{units},c.selectionEnd)')
+            client.call('Input.dispatchKeyEvent', {'type':'rawKeyDown','key':'Backspace','code':'Backspace',
+                                                  'windowsVirtualKeyCode':8})
+            client.call('Input.dispatchKeyEvent', {'type':'keyUp','key':'Backspace','code':'Backspace',
+                                                  'windowsVirtualKeyCode':8})
+        observed = js('readEmojiBurst()')
+        assert observed['count'] == 4 and observed['ok'] == (not overdelete), observed
+    print('PASS desktop Blink fixture: word/history replacement and mixed-width deletion with over-delete control')
 
 
 def with_private_chrome(chrome, run):

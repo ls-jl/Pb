@@ -2,8 +2,9 @@
 // Use of this source code is governed by a BSD-style license in LICENSE.
 module pen.mojom;
 
-// Browser-authorized presentation changes in the owning document.
+// Browser-authorized keyboard actions in the owning document.
 interface CenteredIme {
   Center(int32 node_id, int32 top_inset_dips);
   SetScrollMargins(int32 top_dips, int32 bottom_dips);
+  DeleteEmoji(int32 node_id, int64 focus_time_us);
 };

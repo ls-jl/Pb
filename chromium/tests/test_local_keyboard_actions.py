@@ -16,6 +16,7 @@ import re
 import shlex
 import subprocess
 import tempfile
+from test_local_keyboard_press import block_end
 
 
 METHODS = (
@@ -56,6 +57,9 @@ def main():
     with tempfile.TemporaryDirectory(prefix="pen-local-keyboard-actions-") as directory:
         root = Path(directory)
         (root / "local-keyboard-actions.inc").write_text(capacity + extract_methods(source))
+        renderer=(project/"chromium/embedder/pen_main_delegate.cc").read_text()
+        start=renderer.index("void DeleteEmoji(int32_t node, int64_t focus_time) override")
+        (root/"renderer-delete-emoji.inc").write_text(renderer[start:block_end(renderer,renderer.index("{",start))])
         binary = root / "actions-test"
         compiler = shlex.split(os.environ.get("CXX", "c++"))
         flags,libs=[],[]

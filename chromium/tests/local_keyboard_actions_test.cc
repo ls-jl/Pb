@@ -7,6 +7,7 @@
 #include "pen_keyboard_edit.h"
 #include "pen_keyboard_clipboard.h"
 #include "pen_keyboard_emoji.h"
+#include "pen_keyboard_grapheme.h"
 
 #include <algorithm>
 #include <array>
@@ -466,6 +467,8 @@ class NativeKeyboard {
   void LocalSelect(gfx::Range);
   void DoneLocal();
   void DeleteLocalEmoji();
+  void DeleteWebEmoji() { ++renderer_deletes; }
+  int renderer_deletes = 0;
   void AcceptLocalDefault();
   bool ConsumeLocalDefault(uint64_t);
   uint64_t local_default_revision_=0;
@@ -546,6 +549,8 @@ class NativeKeyboard {
 
 #include "local-keyboard-actions.inc"
 }  // namespace pen
+
+#include "renderer_keyboard_edit_fixture.h"
 
 namespace {
 using pen::NativeKeyboard;
@@ -677,6 +682,8 @@ void OfficialDispatchDoesNotConsumeComposition() {
 
 void ClipboardHistoryAndEmojiSequences() {
   NativeKeyboard k;
+  k.LocalAction("emoji-delete"); k.LocalAction("emoji-delete");
+  assert(k.renderer_deletes==2 && k.target_->deleted_before==-1);
   auto& clipboard=k.web_.context.clipboard;
   for (int i=0;i<22;++i) assert(clipboard.Copy(std::u16string(1,u'a'+i)));
   assert(clipboard.entries().size()==20 && clipboard.entries().back()==u"c");
@@ -694,6 +701,7 @@ void ClipboardHistoryAndEmojiSequences() {
   assert(clipboard.entries().size()==1);
   for (size_t i:{size_t{0},size_t{13},size_t{20},size_t{24},size_t{42}}) {
     NativeKeyboard emoji;
+    emoji.editor_target_=true;
     emoji.LocalAction("emoji:"+std::to_string(i));
     auto value=std::u16string(pen::KeyboardEmoji(i));
     assert(!value.empty() && emoji.target_->inserts==std::vector<std::u16string>{value});
@@ -717,10 +725,25 @@ void ClipboardHistoryAndEmojiSequences() {
 
 #ifdef PEN_TEST_REAL_ICU
 void RealIcuEmojiEdits() {
+  // Adjacent clusters have different UTF-16 widths. Using the previous
+  // deletion's width on the final face would also remove the left sentinel.
+  NativeKeyboard mixed;
+  mixed.editor_target_=true;
+  std::u16string sequence = u"L";
+  for (size_t i : {0, 13, 42, 20}) sequence += pen::KeyboardEmoji(i);
+  mixed.target_->committed = sequence + u"R";
+  mixed.target_->selected = gfx::Range(sequence.size());
+  for (size_t i : {20, 42, 13, 0}) {
+    mixed.LocalAction("emoji-delete");
+    sequence.resize(sequence.size() - pen::KeyboardEmoji(i).size());
+    assert(mixed.target_->committed == sequence + u"R");
+    assert(mixed.target_->selected == gfx::Range(sequence.size()));
+  }
   std::vector<std::u16string> clusters={u"e\u0301",u"1\ufe0f\u20e3",u"\r\n"};
   for (auto& page:pen::kKeyboardEmoji) for (auto item:page) clusters.emplace_back(item);
   for (auto& cluster:clusters) {
     NativeKeyboard k;
+    k.editor_target_=true;
     const size_t start=40000,end=start+cluster.size();
     const auto prefix=std::u16string(start,u'x');
     const auto original=prefix+cluster+u"!";
@@ -740,12 +763,14 @@ void RealIcuEmojiEdits() {
     }
   }
   NativeKeyboard flags;
+  flags.editor_target_=true;
   flags.target_->committed=u"🇨🇳🇺🇸🇯🇵";
   for (size_t end : {12,8,4}) {
     flags.target_->selected=gfx::Range(end);flags.LocalAction("emoji-delete");
     assert(flags.target_->deleted_before==4 && flags.target_->committed.size()==end-4);
   }
   NativeKeyboard huge;
+  huge.editor_target_=true;
   huge.target_->committed=std::u16string(40000,u'\u0301');
   huge.target_->selected=gfx::Range(39000);
   huge.LocalAction("emoji-delete");
@@ -1780,6 +1805,7 @@ void NotificationsCoalesceWithoutDelayingNativeEdits() {
 
 int main(int argc, char** argv) {
   const std::pair<const char*, void (*)()> cases[] = {
+      {"renderer-emoji-backspace-live-owner-and-focus",renderer_test::LiveEmojiBackspace},
 #ifdef PEN_TEST_REAL_ICU
       {"real-icu-all-emoji-long-field-caret-and-partial-selection",RealIcuEmojiEdits},
 #endif

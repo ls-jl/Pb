@@ -46,6 +46,25 @@ input { flex: 1; min-width: 0; height: 40px; font: inherit; }
     publish();
   });
   c.addEventListener('selectionchange', publish);
+  // Opt-in mixed-width backspace probe. Report no input or clipboard contents.
+  const clusters = ['😀', '👍🏽', '🇨🇳', '👨‍👩‍👧‍👦'];
+  let burst = null;
+  window.armEmojiBurst = () => {
+    if (document.activeElement !== c) throw Error('Focus the recipient first');
+    c.value = 'L' + clusters.join('') + 'R';
+    c.setSelectionRange(c.value.length - 1, c.value.length - 1);
+    burst = {count: 0, exact: true, lengths: []};
+  };
+  c.addEventListener('input', e => {
+    if (!burst) return;
+    const n = ++burst.count;
+    burst.exact &&= n <= 4 && e.isTrusted && document.activeElement === c &&
+        c.value === 'L' + clusters.slice(0, 4-n).join('') + 'R' &&
+        c.selectionStart === c.value.length - 1 && c.selectionEnd === c.selectionStart;
+    if (n <= 5) burst.lengths.push(c.value.length);
+  });
+  window.readEmojiBurst = () => burst && ({session, count: burst.count, lengths: burst.lengths.slice(),
+      ok: burst.count === 4 && burst.exact && c.value === 'LR'});
   publish();
 })();
 </script>

@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 #include "pen_browser/pen_main_delegate.h"
+#include "pen_browser/pen_keyboard_grapheme.h"
+#include "base/i18n/break_iterator.h"
 #include "base/command_line.h"
 #include "base/files/file_path.h"
 #include "base/logging.h"
@@ -12,6 +14,7 @@
 #include "base/strings/string_number_conversions.h"
 #include <fcntl.h>
 #include <cstdlib>
+#include <limits>
 #include <sys/stat.h>
 #include <unistd.h>
 #include "base/logging/logging_settings.h"
@@ -34,6 +37,13 @@
 #include "mojo/public/cpp/bindings/associated_receiver_set.h"
 #include "third_party/blink/public/common/associated_interfaces/associated_interface_registry.h"
 #include "third_party/blink/public/platform/web_common.h"
+#include "third_party/blink/public/platform/web_text_input_info.h"
+#include "third_party/blink/public/web/web_document.h"
+#include "third_party/blink/public/web/web_element.h"
+#include "third_party/blink/public/web/web_frame_widget.h"
+#include "third_party/blink/public/web/web_input_method_controller.h"
+#include "third_party/blink/public/web/web_local_frame.h"
+#include "third_party/blink/public/web/web_view.h"
 #include "mojo/public/cpp/bindings/binder_map.h"
 #include "base/task/single_thread_task_runner.h"
 #include "third_party/blink/public/platform/web_runtime_features.h"
@@ -59,6 +69,44 @@ class CenteredImeFrame final : public content::RenderFrameObserver, public mojom
   }
   void SetScrollMargins(int32_t top,int32_t bottom) override {
     blink::SetPenDocumentScrollMargins(render_frame()->GetWebFrame(),top,bottom);
+  }
+  void DeleteEmoji(int32_t node, int64_t focus_time) override {
+    auto* frame=render_frame()->GetWebFrame();
+    if (!frame || node<=0 || focus_time<=0 || !frame->View() || frame->View()->FocusedFrame()!=frame)
+      return;
+    auto* widget=frame->LocalRoot()->FrameWidget();
+    auto* ime=frame->GetInputMethodController();
+    if (!widget || !ime || !widget->HasFocus() || widget->GetActiveWebInputMethodController()!=ime)
+      return;
+    const auto alive=weak_.GetWeakPtr();
+    const auto info=ime->TextInputInfo();
+    if (!alive || render_frame()->GetWebFrame()!=frame || !frame->View() ||
+        frame->View()->FocusedFrame()!=frame) return;
+    const auto field=frame->GetDocument().FocusedElement();
+    if (field.IsNull() || field.GetDomNodeId()!=node || !field.IsEditable() ||
+        info.node_id!=node || info.pen_focus_time_us!=focus_time ||
+        info.type==blink::kWebTextInputTypeNone || info.type==blink::kWebTextInputTypePassword ||
+        info.type==blink::kWebTextInputTypeNumber || info.type==blink::kWebTextInputTypeTelephone ||
+        info.input_mode==blink::kWebTextInputModeNumeric || info.input_mode==blink::kWebTextInputModeDecimal ||
+        info.input_mode==blink::kWebTextInputModeTel || info.composition_start>=0 ||
+        (info.flags & (blink::kWebTextInputFlagHasBeenPasswordField |
+                       blink::kWebTextInputFlagHasBeenCustomPassword | blink::kWebTextInputFlagPenOneTimeCode)) ||
+        info.selection_start<0 || info.selection_end<0 ||
+        info.value.length()>static_cast<size_t>(std::numeric_limits<int>::max())) return;
+    const auto edit=PlanEmojiBackspace<base::i18n::BreakIterator>(
+        0,info.value.length(),info.selection_start,info.selection_end,
+        [&](size_t first,size_t last,std::u16string& out) {
+          out=info.value.Substring(first,last-first).Utf16();
+          return true;
+        });
+    if (!edit) return;
+    if (edit->expand_selection) {
+      const bool reverse=info.selection_start!=info.selection_end && !frame->IsSelectionAnchorFirst();
+      frame->SetEditableSelectionOffsets(reverse?edit->right:edit->left,reverse?edit->left:edit->right);
+    } else {
+      frame->ExtendSelectionAndDelete(info.selection_start==info.selection_end ?
+          static_cast<size_t>(info.selection_start)-edit->left : 0,0);
+    }
   }
   void DidCreateNewDocument() override { SetScrollMargins(0,0); }
  private:

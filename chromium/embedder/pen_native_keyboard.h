@@ -116,6 +116,7 @@ class NativeKeyboard final : public ui::InputMethodObserver,
   void DoneLocal();
   void AcceptLocalDefault();
   void DeleteLocalEmoji();
+  void DeleteWebEmoji();
   bool ConsumeLocalDefault(uint64_t revision);
   void SwitchLocalLayout(int layout, bool globe);
   void RememberLocalChinese();

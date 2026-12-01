@@ -16,6 +16,18 @@ from engine_license_profile import COUNTERPARTS, prepare_profile, relative_path,
 
 
 class ProfileTests(unittest.TestCase):
+    def test_keyboard_edit_profile_does_not_change_upstream_notice_decisions(self):
+        root=Path(__file__).resolve().parents[1]
+        old=json.loads((root/'licenses/engine-metadata-d309-update-bridge.json').read_text())
+        new=json.loads((root/'licenses/engine-metadata-d309-keyboard-edit.json').read_text())
+        before,after=old.pop('source_files'),new.pop('source_files')
+        self.assertEqual(old,new)
+        self.assertEqual(set(after)-set(before),{'pen_browser/pen_keyboard_grapheme.h',
+                                                'pen_browser/pen_centered_ime.mojom'})
+        self.assertEqual({k for k in before if before[k]!=after[k]}, {'pen_browser/BUILD.gn'})
+        for name in ('BUILD.gn','pen_keyboard_grapheme.h','pen_centered_ime.mojom'):
+            self.assertEqual(after['pen_browser/'+name],
+                             hashlib.sha256((root/'embedder'/name).read_bytes()).hexdigest())
     def test_tab_navigation_profile_only_rebinds_the_reviewed_local_gn_source(self):
         root=Path(__file__).resolve().parents[1]
         old=json.loads((root/'licenses/engine-metadata-d309-memory-system.json').read_text())
@@ -132,7 +144,7 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(new['source_files']['pen_browser/BUILD.gn'],
                          '77462e1f2ea776f74fd95372c34565ec6164539d333baadbf2c96b5c666bc71b')
 
-    def test_current_keyboard_profile_binds_build_without_notice_exemptions(self):
+    def test_historical_penchat_keyboard_profile_keeps_its_reviewed_gn(self):
         root=Path(__file__).resolve().parents[1]
         old=json.loads((root/'licenses/engine-metadata-d309-gpu-upload-reclaim.json').read_text())
         new=json.loads((root/'licenses/engine-metadata-d309-penchat-keyboard.json').read_text())
@@ -143,7 +155,7 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(set(a),set(b))
         self.assertEqual([key for key in a if a[key]!=b[key]],['pen_browser/BUILD.gn'])
         self.assertEqual(b['pen_browser/BUILD.gn'],
-                         hashlib.sha256((root/'embedder/BUILD.gn').read_bytes()).hexdigest())
+                         '42d957dc8cd822a6f6520221dde4a2b80c53f0279357de6dbd27a889105e8339')
 
     def setUp(self):
         self.routes = {

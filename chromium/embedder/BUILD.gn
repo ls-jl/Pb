@@ -23,6 +23,7 @@ executable("pen_browser") {
     "pen_main.cc",
     "pen_main_delegate.cc",
     "pen_main_delegate.h",
+    "pen_keyboard_grapheme.h",
     "pen_browser_client.cc",
     "pen_browser_client.h",
     "pen_camera_orientation.h",

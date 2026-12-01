@@ -118,6 +118,7 @@
   "pen_internal_page.cc": "pen_browser/pen_internal_page.cc",
   "pen_internal_page.h": "pen_browser/pen_internal_page.h",
   "pen_centered_ime.mojom": "pen_browser/pen_centered_ime.mojom",
+  "pen_keyboard_grapheme.h": "pen_browser/pen_keyboard_grapheme.h",
   "pen_window_extensions.cc": "pen_browser/pen_window_extensions.cc",
   "pen_service_network.cc": "pen_browser/pen_service_network.cc",
   "pen_service_network.h": "pen_browser/pen_service_network.h",
