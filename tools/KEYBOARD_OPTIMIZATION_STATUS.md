@@ -6,12 +6,12 @@ page, synthetic clipboard contents, and an isolated test profile.
 
 | Interaction | Evidence on this branch | Still needs a device |
 | --- | --- | --- |
-| Clipboard and history | Actual Y02 split Copy, Y07 web Copy/Cut/Paste and address-to-web transfer. Both keyboards scroll history without pasting and replace a selection from it. Native tests cover bounded reads, stale rows, passwords and delayed replies. | Web-to-address transfer; privacy and external clipboard replacement during an open list |
+| Clipboard and history | Actual Y02 split Copy, Y07 web Copy/Cut/Paste and bidirectional web/address transfer. Both keyboards scroll history without pasting and replace a selection from it. Native tests cover bounded reads, stale rows, passwords and delayed replies. | Privacy and external clipboard replacement during an open list |
 | Caret, selection, edit menu | Y07 web handle drag, release without a menu command, then explicit re-open and edit. Host preview tests cover crossing, multiline, grip offset, magnifier and cancellation. | Crossing and reversal in all three controllers (split preview, docked address field and webpage) |
 | English, Shift, symbols, repeat | Real typing, repeat release, locked Shift and sliding off a key in both layouts; native action/press tests cover punctuation and cancellation. | Stress sequences and rotation while a key is held |
 | Pinyin 26 and T9 | Both devices committed real decoder candidates to Blink. Native action tests cover pending lookup, obsolete results, partial candidates, filters and field limits. | Mid-string composition, very fast acceptance, partial candidates and field-length boundaries |
 | Emoji | Host ICU and pinned font checked all 48 sequences. Both devices inserted and deleted four exact sequences (face, skin tone, ZWJ family and flag). | Long selected text, rapid repeated deletion and native address-field grapheme boundaries |
-| Focus and official IME | Real changed-draft Confirm/Cancel on ordinary Y02 global and Y07 textarea, plus Y07 owned Done to empty. Native fixtures cover stale focus and asynchronous ownership. | OOPIF transfers, Home during a pending edit, natural system Confirm with uncommitted composition |
+| Focus and official IME | Changed-draft Confirm/Cancel on Y02 global and Y07 textarea, plus Y07 owned Done to empty. Both devices switched between an actual OOPIF and its parent, and retired an official handoff belonging to a removed child. | Home during a pending edit, natural system Confirm with uncommitted composition |
 
 The docked focus fixture now races the actual focus cleanup timer against the
 tap-evidence retry. The old code dismissed the keyboard with a retry pending;
@@ -184,6 +184,35 @@ address editing, then picking the new history entry in the webpage replaced
 the selection with that exact fragment without navigating. The reverse
 web-to-address transfer is a separate gate. Both original AMRs and profile
 data were restored after the trials.
+
+The reverse direction also passed on Y07: the native webpage menu copied a
+unique synthetic word. After Select all in the address field, the history row
+replaced the address and a native English key appended a suffix. The official
+IME request reported exactly those 10 UTF-16 units and selection [10,10] for
+the address target. Cancelling that request returned input without navigating.
+
+### December 1: frame ownership during keyboard input
+
+On the same `2fdf6493` diagnostic AMR, the loopback main document (127.0.0.1)
+and child (localhost) were separate Chromium targets. The actor checked the
+child's exact URL and type `iframe`, not just an iframe element in the DOM.
+Native keys produced one trusted edit per key: parent P to Pq, child 测试 to
+测试w, then parent Pq to Pqe. Y07 tapped from one field to the other with the
+dock open; Y02 dismissed its full-screen split keyboard between fields. The
+trial selected English explicitly for each field; it does not prove language
+choice persistence.
+
+With the child editor holding the official IME request, the fixture removed
+that frame and inserted a fresh one. On both SKUs the new target ID differed,
+the old mailbox request retired, the browser regained input and the new child
+received no stale edit. A fresh tap and R key changed only the replacement
+child. One earlier Y02 launch did not yield a browser first frame and is not
+an input-test result. The valid trials restored both original installations.
+
+For repeatable desktop fixture checks run `chromium/tests/test_keyboard_focus_page.py`
+with the project Python environment. It starts an ephemeral loopback server
+and private browser, verifies actual OOPIF targets and trusted renderer edits;
+it does not instantiate the keyboard or exercise the official IME.
 
 For real grapheme boundaries, run `test_local_keyboard_actions.py --chromium-icu <checkout>`
 with its pinned host archives already built. This runs the production editing methods

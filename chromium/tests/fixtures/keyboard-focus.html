@@ -1,0 +1,49 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-src http://localhost:*; form-action 'none'; base-uri 'none'">
+<title>Keyboard focus fixture</title>
+<style>
+body { margin: 6px; font: 16px sans-serif }
+label, iframe { display: block; margin: 2px 0 }
+input, iframe { box-sizing: border-box; width: 230px; max-width: 100%; }
+input { height: 42px; background: #2cb481; font: inherit; }
+iframe { height: 72px; border: 4px solid #8959bb; }
+</style>
+<label>Main <input id="main" value="P" autocomplete="off" spellcheck="false"></label>
+<div id="holder"></div>
+<script>
+'use strict';
+(() => {
+  const childOrigin = 'http://localhost:' + location.port;
+  const session = location.hash.slice(1);
+  if (location.protocol !== 'http:' || location.hostname !== '127.0.0.1' ||
+      !location.port || !/^[a-f0-9]{32}$/.test(session))
+    throw Error('Expected private loopback fixture');
+  const main = document.querySelector('#main'), holder = document.querySelector('#holder');
+  let child, report = null, generation = 0, edits = 0, trusted = true;
+  main.addEventListener('input', e => { ++edits; trusted &&= e.isTrusted; });
+  addEventListener('message', e => {
+    if (e.source !== child.contentWindow || e.origin !== childOrigin ||
+        e.data?.kind !== 'ime-fixture') return;
+    const {focused, value, input, trusted} = e.data;
+    report = {focused, value, edits: input, trusted};
+  });
+  function replace() {
+    report = null;
+    child = document.createElement('iframe');
+    const src = new URL('/native-ime-seat-frame.html', childOrigin);
+    src.searchParams.set('parent', location.origin);
+    src.searchParams.set('generation', String(++generation));
+    child.src = src.href;
+    holder.replaceChildren(child);
+  }
+  window.keyboardFocusProbe = () => ({
+    generation, child: report, childUrl: child.src, inFrame: document.activeElement === child,
+    main: {focused: document.activeElement === main, value: main.value, edits, trusted},
+  });
+  window.replaceKeyboardFrame = replace;
+  replace();
+  document.title = 'PENFOCUS1:' + session;
+})();
+</script>

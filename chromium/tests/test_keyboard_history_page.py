@@ -65,12 +65,9 @@ def check(client):
     print('PASS desktop Blink fixture: exact older entry, wrong entry, append, duplicate, untrusted and source edit')
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--chrome', default='google-chrome')
-    args = parser.parse_args()
+def with_private_chrome(chrome, run):
     with tempfile.TemporaryDirectory(prefix='pen-clipboard-page-') as tmp:
-        proc = subprocess.Popen([args.chrome, '--headless=new', '--no-first-run', '--no-default-browser-check',
+        proc = subprocess.Popen([chrome, '--headless=new', '--no-first-run', '--no-default-browser-check',
             '--disable-background-networking', '--disable-component-update', '--disable-extensions',
             '--disable-gpu', '--no-proxy-server', '--remote-debugging-address=127.0.0.1',
             '--remote-debugging-port=0', '--user-data-dir='+tmp, 'about:blank'],
@@ -86,7 +83,7 @@ def main():
             port = int(active.read_text().splitlines()[0])
             page, = [p for p in get_json(f'http://127.0.0.1:{port}/json/list') if p['type']=='page']
             client = Client(page['webSocketDebuggerUrl'])
-            check(client)
+            run(client)
         finally:
             if client:
                 client.close()
@@ -96,6 +93,13 @@ def main():
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--chrome', default='google-chrome')
+    args = parser.parse_args()
+    with_private_chrome(args.chrome, check)
 
 
 if __name__ == '__main__':
