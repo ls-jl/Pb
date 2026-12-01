@@ -1,0 +1,49 @@
+diff --git a/ui/views/touchui/touch_selection_controller_impl.cc b/ui/views/touchui/touch_selection_controller_impl.cc
+--- a/ui/views/touchui/touch_selection_controller_impl.cc
++++ b/ui/views/touchui/touch_selection_controller_impl.cc
+@@ -865,7 +865,8 @@
+ 
+ void TouchSelectionControllerImpl::ShowMagnifier(
+     const gfx::SelectionBound& focus_bound_in_screen) {
+-  if (!::features::IsTouchTextEditingRedesignEnabled()) {
++  if (!::features::IsTouchTextEditingRedesignEnabled() &&
++      !ui::TouchSelectionMenuRunner::UsePenHandlePolicy()) {
+     return;
+   }
+ 
+diff --git a/content/browser/renderer_host/input/touch_selection_controller_client_aura.cc b/content/browser/renderer_host/input/touch_selection_controller_client_aura.cc
+--- a/content/browser/renderer_host/input/touch_selection_controller_client_aura.cc
++++ b/content/browser/renderer_host/input/touch_selection_controller_client_aura.cc
+@@ -372,7 +372,8 @@
+ }
+ 
+ void TouchSelectionControllerClientAura::ShowMagnifier() {
+-  if (!::features::IsTouchTextEditingRedesignEnabled()) {
++  if (!::features::IsTouchTextEditingRedesignEnabled() &&
++      !ui::TouchSelectionMenuRunner::UsePenHandlePolicy()) {
+     return;
+   }
+ 
+diff --git a/ui/touch_selection/touch_selection_magnifier_aura.cc b/ui/touch_selection/touch_selection_magnifier_aura.cc
+--- a/ui/touch_selection/touch_selection_magnifier_aura.cc
++++ b/ui/touch_selection/touch_selection_magnifier_aura.cc
+@@ -5,6 +5,8 @@
+ #include "ui/touch_selection/touch_selection_magnifier_aura.h"
+ 
++#include "ui/touch_selection/touch_selection_menu_runner.h"
++
+ #include "cc/paint/paint_flags.h"
+ #include "third_party/skia/include/core/SkColor.h"
+ #include "ui/color/color_id.h"
+ #include "ui/color/color_provider.h"
+@@ -211,8 +213,8 @@
+ 
+   // Set up the animation for updating the magnifier bounds.
+   ScopedLayerAnimationSettings settings(magnifier_layer_->GetAnimator());
+-  if (!magnifier_layer_->IsVisible()) {
+-    // Set the magnifier to appear immediately once its bounds are set.
++  if (!magnifier_layer_->IsVisible() || TouchSelectionMenuRunner::UsePenHandlePolicy()) {
++    // Pen handles should track the finger without a second interpolation.
+     settings.SetTransitionDuration(base::Milliseconds(0));
+     settings.SetTweenType(gfx::Tween::ZERO);
+     settings.SetPreemptionStrategy(LayerAnimator::IMMEDIATELY_SET_NEW_TARGET);

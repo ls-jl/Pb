@@ -7,7 +7,7 @@ page, synthetic clipboard contents, and an isolated test profile.
 | Interaction | Evidence on this branch | Still needs a device |
 | --- | --- | --- |
 | Clipboard and history | Y02 split Copy, Y07 web Copy/Cut/Paste and bidirectional web/address transfer. Both keyboards scroll history without pasting. Y07 verified sensitive-field suppression and external replacement while history is open. | Cross-Profile clipboard isolation on hardware |
-| Caret, selection, edit menu | Y07 native web handle drag without accidental menu execution; Y02 split handles cross and return in 91 lines with correct DOM direction, and the preview scrolls without changing selection. | Docked address-field handle crossing and magnifier under a held contact |
+| Caret, selection, edit menu | Y07 native web handle drag without accidental menu execution; Y02 split handles cross and return in 91 lines with correct DOM direction. Both the Y02 split preview and Y07 address field showed live magnification during an owned drag and cleared it on release. | Broader rotated layouts and other display sizes |
 | English, Shift, symbols, repeat | Real typing, repeat release, locked Shift and sliding off a key in both layouts; native action/press tests cover punctuation and cancellation. | Stress sequences and rotation while a key is held |
 | Pinyin 26 and T9 | Both devices replaced a middle selection at the field limit in both layouts. Picking a partial 26-key candidate retained the suffix and correct caret. Native actions cover pending lookup, obsolete results and T9 filters. | On-device T9 exact-filter navigation and latency under rapid bursts |
 | Emoji | Host ICU and pinned font checked all 48 sequences. Both devices inserted and deleted four exact sequences. Y07 deleted the entire ZWJ family from a partial backward selection after 40k units without changing neighboring text. | Rapid repeated deletion and native address-field grapheme boundaries |
@@ -279,6 +279,56 @@ app-owned Done afterwards returned exactly `abcqa` to the original field.
 Do not conflate committing a suggestion with finishing the handoff, or assume
 that Done before accepting the suggestion can read uncommitted IME contents.
 Both devices were restored to their original packages and data.
+
+### December 1: repeated emoji deletion and exact T9 filter
+
+An ordinary Y02 run exposed data loss that the single-emoji tests missed.
+With four mixed-width clusters between L and R, four presses on the picker
+Delete key yielded UTF-16 lengths 12, 8, 4, **1**: the final R survived but L
+was lost. The native browser controller had used a relative length computed
+from a renderer snapshot, not necessarily the selection being edited.
+
+The webpage route now sends an edit command to the owning renderer with the
+node and exact focus epoch, not a browser-computed relative count. The
+renderer checks the live focused widget, privacy and composition state and
+calculates the operation against the current editable. Native Views clients
+use the same bounded ICU segmentation synchronously. The standalone tests
+exercise the actual receiver body (with frame/IME boundaries mocked), including
+old nodes/epochs, focus loss, sensitive fields and mixed-width consecutive
+edits. No webpage API or log of surrounding text was added.
+
+On diagnostic AMR
+`d154e092e65ec4bc8706fb16c9169d72abba558746e8fb4ab3aaee1b3341d917`
+both Y02 and Y07 produced lengths **12, 8, 4, 2** in four trials per SKU:
+each tap was one trusted edit and left exactly the expected sequence, caret,
+and both neighbors. Y07 also repeated the partial ZWJ selection after 40k
+units. In the T9 rail, tapping mi for raw 64 changed the candidate list while
+keeping the digits; choosing 米 yielded L米R and caret [2,2] on both devices.
+Y07's native address handle crossed the opposite endpoint with [4,0] reported
+in the real address handoff and the text unchanged. Its held-contact scanout
+did not show a magnifier on this AMR.
+
+### December 1: magnifier on a live handle drag
+
+Enable the existing Aura magnifier only for the docked Pen handle policy,
+independent of the wider upstream touch editing redesign. Move it immediately
+with the active caret rather than starting a second 50 ms interpolation.
+In diagnostic AMR
+`5e0d60c904a64edcbfb119d21c90af3cdaeb0f6a21a636d2e8d71c688427283a`:
+
+* Ordinary Y02: the split preview retained two separate scanouts with one
+  contact held, showing enlarged current text at different positions.
+  Releasing removed the bubble (zero changed pixels in that area) and
+  Blink reported [2,6] backward with no input or text change.
+* Y07: the docked address field showed enlarged address text in both held
+  scanouts during the drag. The bubble area matched before/after release.
+  The address handoff still reported [4,0], with the exact text unchanged
+  and no navigation.
+
+The receipt covers those two physical layouts, not every orientation or a
+touch-to-photon benchmark. The original runtime and data were retained on
+both devices. This only qualifies the keyboard cases above; the existing
+public-delivery and sandbox flags are not changed by the keyboard build.
 
 For real grapheme boundaries, run `test_local_keyboard_actions.py --chromium-icu <checkout>`
 with its pinned host archives already built. This runs the production editing methods

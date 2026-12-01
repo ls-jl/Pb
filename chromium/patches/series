@@ -80,3 +80,4 @@ upstream/0018-media-gpu-sandbox-Fix-compile-error.patch
 0780-pen-capsule-and-touch-regressions.patch
 0790-pen-in-process-clipboard-and-selection-menu.patch
 0800-preserve-backward-ime-selection.patch
+0810-enable-docked-handle-magnifier.patch
