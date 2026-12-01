@@ -22,7 +22,7 @@ def check(client):
         assert 'exceptionDetails' not in reply
         return reply['result'].get('value')
 
-    for mode in ('older', 'latest', 'append', 'duplicate', 'untrusted', 'source-edit'):
+    for mode in ('older', 'word', 'latest', 'append', 'duplicate', 'untrusted', 'source-edit'):
         session = uuid.uuid4().hex
         # Reload the document, not just its fragment.
         url = page.as_uri() + '?' + mode + '#' + session
@@ -51,6 +51,8 @@ def check(client):
         if mode == 'append':
             js('field.setSelectionRange(field.value.length,field.value.length)')
         text = ('beta-' + session[8:16]) if mode == 'latest' else ('alpha-' + session[:8])
+        if mode == 'word':
+            text = 'alpha'
         if mode == 'untrusted':
             js('field.dispatchEvent(new InputEvent("beforeinput",{bubbles:true}))')
         insert(text)
@@ -58,6 +60,7 @@ def check(client):
             insert(text)
         observed = report()
         assert observed['ok'] == (mode == 'older'), (mode, observed)
+        assert observed['wordPaste'] == (mode == 'word'), (mode, observed)
         assert observed['edits'] == (2 if mode == 'duplicate' else 1)
     print('PASS desktop Blink fixture: exact older entry, wrong entry, append, duplicate, untrusted and source edit')
 

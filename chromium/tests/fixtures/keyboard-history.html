@@ -26,9 +26,13 @@ input { flex: 1; min-width: 0; height: 40px; font: inherit; }
   function publish() {
     const caret = c.selectionStart === c.selectionEnd && c.selectionEnd === 5 + first.length;
     const ok = !sourceChanged && edits === 1 && trusted && replacing && c.value === expected && caret;
+    // The native-menu trial copies the selected word, not the whole history entry.
+    const word = first.split('-')[0];
+    const wordPaste = edits === 1 && trusted && replacing && c.value === 'left:' + word + ':right' &&
+        c.selectionStart === 5 + word.length && c.selectionEnd === c.selectionStart;
     document.querySelector('#result').textContent = ok ? 'OK' : edits ? 'Changed' : 'Ready';
     document.title = 'PENCLIP1:' + JSON.stringify({session, edits, sourceChanged, trusted, replacing,
-      unchanged: c.value === original, exact: c.value === expected, caret, ok});
+      unchanged: c.value === original, exact: c.value === expected, caret, ok, wordPaste});
   }
   for (const src of [a,b]) src.addEventListener('input', () => { sourceChanged = true; publish(); });
   c.addEventListener('beforeinput', e => {

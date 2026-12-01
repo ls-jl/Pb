@@ -8,6 +8,7 @@
 #include "base/rand_util.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/task/thread_pool.h"
+#include "base/trace_event/trace_event.h"
 #include "base/logging.h"
 #include "components/memory_pressure/multi_source_memory_pressure_monitor.h"
 #include "components/memory_pressure/pen_memory_pressure_evaluator.h"
@@ -30,8 +31,11 @@
 #include "ui/display/screen.h"
 #include "ui/views/views_delegate.h"
 #include "ui/views/layout/layout_provider.h"
+#include "ui/views/touchui/touch_selection_menu_views.h"
+#include "ui/views/view_utils.h"
 #include "ui/views/widget/desktop_aura/desktop_native_widget_aura.h"
 #include "ui/views/widget/desktop_aura/desktop_screen.h"
+#include "ui/views/widget/native_widget_aura.h"
 #include "ui/wm/core/wm_state.h"
 #include "url/gurl.h"
 
@@ -58,8 +62,17 @@ class DesktopViewsDelegate final : public views::ViewsDelegate {
  public:
   void OnBeforeWidgetInit(views::Widget::InitParams* params,
       views::internal::NativeWidgetDelegate* delegate) override {
-    if (!params->native_widget)
-      params->native_widget = new views::DesktopNativeWidgetAura(delegate);
+    if (params->native_widget) return;
+    if (params->type == views::Widget::InitParams::TYPE_BUBBLE && params->parent &&
+        params->delegate && views::IsViewClass<views::TouchSelectionMenuViews>(
+            params->delegate->GetContentsView())) {
+      // This nonactivating edit menu belongs to the editor's Aura tree.
+      // A second desktop host cannot position it inside our fullscreen shell.
+      TRACE_EVENT_INSTANT("ui", "PenSelectionMenuChildWidget");
+      params->native_widget = new views::NativeWidgetAura(delegate);
+      return;
+    }
+    params->native_widget = new views::DesktopNativeWidgetAura(delegate);
   }
 };
 }  // namespace

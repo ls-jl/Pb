@@ -127,6 +127,35 @@ return of browser input and DOM readback were checked separately.
   page-hide. This tests the app-owned controls, not the keyboard IME's own
   blue confirmation key or the transfer of an uncommitted Pinyin composition.
 
+### December 1: webpage selection menu on Y07
+
+The Pen Views delegate previously constructed a separate desktop native widget
+even for the parented, nonactivating touch selection bubble. With the same
+local document, coordinates, GPU path and long press, the previous build drew
+the word selection and both handles but no menu. Only this bubble now uses a
+child Aura widget in its editor's existing window. Other popups, top-level
+windows, the keyboard layout and Weston are unchanged.
+
+With diagnostic AMR
+`5f547a1a9ec626f837dd7583069f3f46e6298e8c888383f95f5d24449639646a`:
+
+* One child-menu creation trace and a retained frame show Cut, Copy and Select
+  all below the selected first word. Pressing Copy and choosing the entry in
+  keyboard history replaced one selected character in another field with
+  exactly the copied word, via a single trusted edit.
+* Dragging the right handle changed the selected UTF-16 range from [0,5] to
+  [0,12]. The source field did not change, and the menu stayed closed after
+  release. A new long press reopened it. Pressing Cut removed just the selected
+  word; pressing Paste **in the native webpage menu** replaced just the selected
+  destination character, once. The dock remained available.
+
+This supersedes the missing-menu observation for the measured webpage field.
+It is not evidence for a password input, address field, iframe, reversed handle
+drag, or every selection geometry. The fixture's `wordPaste` bit checks text,
+caret, selection replacement and trusted edit count independently of its
+whole-history-entry `ok` bit. Neither bit proves which native button was used;
+keep the menu and gesture observations.
+
 For real grapheme boundaries, run `test_local_keyboard_actions.py --chromium-icu <checkout>`
 with its pinned host archives already built. This runs the production editing methods
 with actual ICU segmentation and a controlled text client, not a live renderer.
