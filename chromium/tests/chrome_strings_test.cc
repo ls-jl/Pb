@@ -6,6 +6,9 @@
 #include <iostream>
 
 int main() {
+  assert(pen::Localized("update",false)==u"更新");
+  assert(pen::Localized("update",true)==u"Update");
+  for(bool english:{false,true}) assert(pen::Localized("update_notes",english)!=u"?");
   for(const auto& setting:pen::kSettings) {
     for(bool english:{false,true}) {
       const auto text=pen::Localized(setting.key,english);

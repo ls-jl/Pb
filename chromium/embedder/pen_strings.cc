@@ -52,6 +52,7 @@ std::u16string Localized(std::string_view id, bool english) {
     {"update_current",u"当前无可用更新",u"No update is currently available"},
     {"update_available",u"有可用更新",u"An update is available"},
     {"update_target",u"目标应用版本",u"Target application version"},
+    {"update_notes",u"更新内容",u"What's new"},
     {"update_notice",u"有应用更新",u"Application update available"},
     {"update_downloading",u"正在下载安装包",u"Downloading update"},
     {"update_verifying",u"正在校验安装包",u"Verifying update"},
