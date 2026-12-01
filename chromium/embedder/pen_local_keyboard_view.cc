@@ -695,6 +695,9 @@ LocalKeyboardView::LocalKeyboardView(
 LocalKeyboardView::~LocalKeyboardView() = default;
 
 void LocalKeyboardView::CancelHeldKeys() {
+  if (history_press_ && key_touch_target_)
+    static_cast<LocalKeyboardButton*>(key_touch_target_.get())->CancelPendingPress();
+  history_press_.reset();
   key_touch_target_.reset();
   key_touch_contacts_.clear();
   preview_->CancelInteraction();
@@ -715,19 +718,39 @@ bool LocalKeyboardView::HandleTouch(ui::TouchEvent* event) {
   views::View::ConvertPointFromScreen(this, &point);
   if (event->type() == ui::EventType::kTouchPressed) {
     auto* handler = GetEventHandlerForPoint(point);
-    // Let the history ScrollView receive the full gesture stream, including
-    // drags that start on a clipboard item.
-    if (clipboard_open_ && popup_panel_ && handler && popup_panel_->Contains(handler))
-      return false;
+    const bool history = history_scroll_ && handler && history_scroll_->Contains(handler);
     while (handler && handler != this && !views::AsViewClass<LocalKeyboardButton>(handler))
       handler = handler->parent();
     auto* button = views::AsViewClass<LocalKeyboardButton>(handler);
-    if (!button) return false;  // Preview and candidates keep native gestures.
+    if (!button && !history) return false;  // Preview and candidates keep native gestures.
     key_touch_contacts_.insert(id);
-    if (!touch_blocked_ && key_touch_contacts_.size() == 1)
-      key_touch_target_ = button->GetWeakPtr();
+    if (!touch_blocked_ && key_touch_contacts_.size() == 1) {
+      if (history)
+        history_press_ = HistoryPress{id, point.x(), point.y(), history_scroll_->GetVisibleRect().y()};
+      if (button) key_touch_target_ = button->GetWeakPtr();
+    }
   }
   if (!key_touch_contacts_.contains(id)) return false;
+  if (history_press_ && history_press_->id == id) {
+    const auto type = event->type();
+    if (type == ui::EventType::kTouchMoved || type == ui::EventType::kTouchReleased) {
+      const int dy = point.y() - history_press_->y;
+      if (!history_press_->dragging &&
+          std::max(std::abs(point.x() - history_press_->x), std::abs(dy)) > 8) {
+        history_press_->dragging = true;
+        if (key_touch_target_) {
+          static_cast<LocalKeyboardButton*>(key_touch_target_.get())->CancelPendingPress();
+          key_touch_target_.reset();
+        }
+      }
+      // Anchor to DOWN, not the last row hit. Reversing direction or reaching
+      // the edge of a short list must never turn an established drag into Paste.
+      if (history_press_->dragging && history_scroll_)
+        history_scroll_->ScrollToPosition(history_scroll_->vertical_scroll_bar(), history_press_->offset - dy);
+    }
+    if (type == ui::EventType::kTouchReleased || type == ui::EventType::kTouchCancelled)
+      history_press_.reset();
+  }
   const auto target = key_touch_target_;
   if (event->type() == ui::EventType::kTouchReleased ||
       event->type() == ui::EventType::kTouchCancelled) {
@@ -1060,6 +1083,8 @@ void LocalKeyboardView::SetEmojiPage(std::optional<size_t> category) {
 
 void LocalKeyboardView::ShowPopup(LocalKeyboardPopup popup) {
   if (clipboard_open_) {
+    history_press_.reset();
+    history_scroll_ = nullptr;
     clipboard_open_ = false;
     popup_buttons_.clear();
     popup_actions_.clear();
@@ -1095,6 +1120,7 @@ void LocalKeyboardView::ShowClipboard(const std::deque<std::u16string>& entries,
   popup_panel_->SetLayoutManager(std::make_unique<views::FillLayout>());
   auto* scroll = popup_panel_->AddChildView(std::make_unique<views::ScrollView>(
       views::ScrollView::ScrollWithLayers::kEnabled));
+  history_scroll_ = scroll;
   scroll->SetHorizontalScrollBarMode(views::ScrollView::ScrollBarMode::kDisabled);
   scroll->SetVerticalScrollBarMode(views::ScrollView::ScrollBarMode::kHiddenButEnabled);
   scroll->SetUseContentsPreferredSize(true);

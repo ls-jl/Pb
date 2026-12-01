@@ -6,12 +6,12 @@ page, synthetic clipboard contents, and an isolated test profile.
 
 | Interaction | Evidence on this branch | Still needs a device |
 | --- | --- | --- |
-| Clipboard and history | Production actions: bounded selection read in a 40k-unit field, reverse selection, cut after selection changes, stale history row, late paste and password transition. A clipboard change refreshes format availability without importing its body; an explicit history pick during composition preserves the raw prefix and field limit. | Copy in the address bar, paste into a webpage and back; scroll a long history without pasting; clear or replace the clipboard |
-| Caret, selection, edit menu | Preview regressions reproduce a menu that moved on press, a swapped moving handle and an off-centre grip that moved the text hit on the first drag event. All three fixed. Includes multiline, cross-handle drag, magnifier, cancellation and late selection replies | Physical dragging and menu taps in split preview, docked address field and webpage (three different controllers) |
-| English, Shift, symbols, repeat | Action, press and Views fixtures exercise one-shot and locked Shift, punctuation, press/release, cancellation and held backspace | Rapid typing, thumb drift across key boundaries, and release after repeat in both orientations |
-| Pinyin 26 and T9 | Real decoder plus production action tests: first-candidate acceptance during debounce or lookup, old reply, cancellation, partial candidate, T9 filters and field length | Fast space after typing, mid-string composition, real renderer selection acknowledgement and field limits |
-| Emoji | Actions with the pinned host ICU and its break data exercise all 48 picker sequences after 40k characters, including interior caret and both selection directions. Partial clusters are selected before deletion. The pinned font shapes all 48 to non-missing glyphs | Actual glyph painting, native select-then-delete acknowledgement in both Views and Blink, and rapid repeated backspace |
-| Focus and official IME | Native contact and handoff fixtures cover focus evidence, old replies, cancel/failure restoration, final-only commit and empty confirmation | Redirected focus, cross-origin iframe, Home and real textarea/global callbacks without closing the browser |
+| Clipboard and history | Actual Y02 split Copy, Y07 web Copy/Cut/Paste and address-to-web transfer. Both keyboards scroll history without pasting and replace a selection from it. Native tests cover bounded reads, stale rows, passwords and delayed replies. | Web-to-address transfer; privacy and external clipboard replacement during an open list |
+| Caret, selection, edit menu | Y07 web handle drag, release without a menu command, then explicit re-open and edit. Host preview tests cover crossing, multiline, grip offset, magnifier and cancellation. | Crossing and reversal in all three controllers (split preview, docked address field and webpage) |
+| English, Shift, symbols, repeat | Real typing, repeat release, locked Shift and sliding off a key in both layouts; native action/press tests cover punctuation and cancellation. | Stress sequences and rotation while a key is held |
+| Pinyin 26 and T9 | Both devices committed real decoder candidates to Blink. Native action tests cover pending lookup, obsolete results, partial candidates, filters and field limits. | Mid-string composition, very fast acceptance, partial candidates and field-length boundaries |
+| Emoji | Host ICU and pinned font checked all 48 sequences. Both devices inserted and deleted four exact sequences (face, skin tone, ZWJ family and flag). | Long selected text, rapid repeated deletion and native address-field grapheme boundaries |
+| Focus and official IME | Real changed-draft Confirm/Cancel on ordinary Y02 global and Y07 textarea, plus Y07 owned Done to empty. Native fixtures cover stale focus and asynchronous ownership. | OOPIF transfers, Home during a pending edit, natural system Confirm with uncommitted composition |
 
 The docked focus fixture now races the actual focus cleanup timer against the
 tap-evidence retry. The old code dismissed the keyboard with a retry pending;
@@ -155,6 +155,35 @@ drag, or every selection geometry. The fixture's `wordPaste` bit checks text,
 caret, selection replacement and trusted edit count independently of its
 whole-history-entry `ok` bit. Neither bit proves which native button was used;
 keep the menu and gesture observations.
+
+### December 1: history that exceeds the popup height
+
+The two-row paste test missed a separate failure. In the split keyboard a
+ten-entry history showed only its first rows. Four physical upward drags left
+the popup pixels identical and the oldest entry unreachable. The popup now
+captures the finger and initial scroll offset on DOWN. Beyond the movement
+threshold it cancels the row press and moves the existing ScrollView relative
+to that offset; reversal never re-arms Paste. A tap still dispatches to the
+original revision-bound row; teardown and multitouch clear capture.
+
+On ordinary Y02, diagnostic AMR
+`2fdf64936431a0820c707353db500fc65497ec6f964330a1eb261b0a6a1cddca`
+exposed the oldest entry after two drags from the same point. No scroll
+changed the recipient; tapping the earlier entry's observed pixels inserted
+its exact text once. Holding Backspace for 850 ms deleted three characters
+in this run and no more after release. Two Shift taps locked capitals; one
+unlocked. Drifting from Q towards E produced no extra letter. These are
+interaction checks, not an end-to-end latency or repeat-rate benchmark.
+
+Y07 repeated the same ten-entry test on the same binary. Two drags exposed
+the oldest entry; the scroll caused no edits and a subsequent tap pasted it
+once. Held Backspace, locked/unlocked Shift and drift cancellation also
+passed. In the docked native address editor a long press displayed the
+vertical menu. Copying the URL's synthetic 32-digit fragment, cancelling
+address editing, then picking the new history entry in the webpage replaced
+the selection with that exact fragment without navigating. The reverse
+web-to-address transfer is a separate gate. Both original AMRs and profile
+data were restored after the trials.
 
 For real grapheme boundaries, run `test_local_keyboard_actions.py --chromium-icu <checkout>`
 with its pinned host archives already built. This runs the production editing methods

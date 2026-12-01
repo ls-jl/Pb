@@ -25,6 +25,8 @@ template <class T> class raw_ptr {
 namespace base {
 template <class T> struct WeakPtr {
   T* pointer = nullptr;
+  T* get() const { return pointer; }
+  explicit operator bool() const { return pointer; }
   void reset() { pointer = nullptr; }
 };
 template <class Signature> class RepeatingCallback;
@@ -703,6 +705,9 @@ void HistoryHasReadableRows() {
       for (const auto& row : list->children()) {
         assert(row->preferred.w==panel->width()-8 && row->preferred.h==44);
       }
+      view.history_press_ = LocalKeyboardView::HistoryPress{1,10,20,0};
+      view.ShowPopup(pen::LocalKeyboardPopup::kNone);
+      assert(!view.history_press_ && !view.history_scroll_.get());
     }
   }
 }

@@ -109,6 +109,12 @@ class LocalKeyboardView final : public views::View {
   std::vector<std::string> popup_actions_;
   bool candidates_expanded_ = false;
   bool clipboard_open_ = false;
+  raw_ptr<views::ScrollView> history_scroll_ = nullptr;
+  struct HistoryPress {
+    int id, x, y, offset;
+    bool dragging = false;
+  };
+  std::optional<HistoryPress> history_press_;
   std::optional<size_t> emoji_category_;
   bool touch_blocked_ = false;
   std::set<int> key_touch_contacts_;
