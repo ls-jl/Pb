@@ -177,8 +177,18 @@ void NativeKeyboard::OpenLocal(bool latin, bool numeric,bool replacing) {
   local_password_ = Sensitive(target_.get());
   local_learning_ = !local_password_ && !web_contents()->GetBrowserContext()->IsOffTheRecord() &&
       target_->ShouldDoLearning();
-  local_modes_.ResetSession();
-  local_layout_ = (latin || numeric || local_password_) ? 1 : local_modes_.preferred_chinese;
+  using Field = LocalKeyboardModes::Field;
+  const auto type = target_->GetTextInputType();
+  const auto mode = target_->GetTextInputMode();
+  const bool web_text = !address_target_ && !editor_target_ &&
+      !(target_->GetTextInputFlags() & kPenOneTimeCodeFlag) &&
+      (type == ui::TEXT_INPUT_TYPE_TEXT || type == ui::TEXT_INPUT_TYPE_SEARCH ||
+       type == ui::TEXT_INPUT_TYPE_TEXT_AREA || type == ui::TEXT_INPUT_TYPE_CONTENT_EDITABLE) &&
+      (mode == ui::TEXT_INPUT_MODE_DEFAULT || mode == ui::TEXT_INPUT_MODE_TEXT ||
+       mode == ui::TEXT_INPUT_MODE_SEARCH);
+  const auto field = latin || numeric || local_password_ ? Field::kForceLatin :
+                     web_text ? Field::kWebText : Field::kDefault;
+  local_layout_ = local_modes_.BeginField(field, phone_ && replacing, local_layout_);
   local_page_ = numeric ? 1 : 0;
   local_composing_ = false;
   local_state_.reset(); local_text_dirty_ = local_candidates_dirty_ = true;

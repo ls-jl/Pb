@@ -248,6 +248,27 @@ void ChinesePreference() {
   assert(!modes.RememberChinese(0));
 }
 
+void DockedFieldTransition() {
+  using Field = LocalKeyboardModes::Field;
+  LocalKeyboardModes modes;
+  modes.RememberChinese(2);
+  int layout = modes.BeginField(Field::kWebText, false, 1), page = 0;
+  assert(layout == 2);
+  std::string raw = "64", fixed;
+  modes.Switch(layout, page, raw, fixed, 1);
+  modes.PressShift(1500);
+  assert(modes.HasParked() && modes.shift == 1);
+  assert(modes.BeginField(Field::kWebText, true, layout) == 1);
+  assert(!modes.HasParked() && modes.shift == 0 && modes.preferred_chinese == 2);
+  for (auto boundary : {Field::kDefault, Field::kForceLatin}) {
+    assert(modes.BeginField(boundary, true, 1) == (boundary == Field::kForceLatin ? 1 : 2));
+    assert(modes.BeginField(Field::kWebText, true, 1) == 2);
+  }
+  assert(modes.BeginField(Field::kWebText, false, 1) == 2);
+  modes.ResetSession();
+  assert(modes.BeginField(Field::kWebText, true, 1) == 2);
+}
+
 void Punctuation() {
   const char* keys[] = {",", ".", "?", "!", ":", ";", "(", ")", "[", "]"};
   const char* chinese[] = {
@@ -283,6 +304,7 @@ int main() {
   SessionAndPasswordReset();
   ShiftThresholds();
   ChinesePreference();
+  DockedFieldTransition();
   Punctuation();
   std::cout << "LocalKeyboardModes: globe, clocks, parking, reset, shift, "
                "preference and punctuation passed\n";

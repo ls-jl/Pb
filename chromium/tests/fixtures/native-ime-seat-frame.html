@@ -16,6 +16,8 @@ function report(){parent.postMessage({...result},parentOrigin);}
 textInput.addEventListener('input',event=>{
   result.input++;
   result.trusted&&=event.isTrusted;
+  result.lastInputType=event.inputType;
+  result.composing=event.isComposing;
   result.value=textInput.value;
   report();
 });

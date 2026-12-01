@@ -40,10 +40,22 @@ class LocalKeyboardModes {
   int preferred_chinese = 0;
   int shift = 0;
 
+  enum class Field { kWebText, kForceLatin, kDefault };
+
+  // Only the alphabet/layout survives a direct transition between two text
+  // fields in one visible dock. Never carry composition or key state across.
+  int BeginField(Field field, bool continuing_dock, int last_layout) {
+    const bool keep = continuing_dock && ordinary_field_ && field == Field::kWebText;
+    ResetSession();
+    ordinary_field_ = field == Field::kWebText;
+    return keep ? last_layout : field == Field::kForceLatin ? 1 : preferred_chinese;
+  }
+
   // Also use at password/session boundaries. The caller must discard its active
   // raw/fixed separately, and enforce password layout/preference policy itself.
   void ResetSession() {
     parked_ = {};
+    ordinary_field_ = false;
     globe_chain_ = false;
     last_globe_ = 0;
     last_shift_ = 0;
@@ -122,6 +134,7 @@ class LocalKeyboardModes {
     std::string fixed;
   };
   std::array<Composition, 2> parked_;
+  bool ordinary_field_ = false;
   bool globe_chain_ = false;
   uint64_t last_globe_ = 0;
   uint64_t last_shift_ = 0;

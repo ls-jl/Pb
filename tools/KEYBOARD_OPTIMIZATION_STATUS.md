@@ -202,6 +202,16 @@ dock open; Y02 dismissed its full-screen split keyboard between fields. The
 trial selected English explicitly for each field; it does not prove language
 choice persistence.
 
+A follow-up exposed a separate usability regression on Y07: choosing English
+then tapping another ordinary field without closing the dock turned the first
+W into a trusted `insertCompositionText`. In the candidate `cd3dc886`,
+the visible dock retains only the previous layout across ordinary web text
+fields. The same cross-site parent/child/parent sequence with a **single**
+initial layout choice produced direct, non-composing `insertText` in both
+renderers. Shift and parked Pinyin are still target-local. Fresh keyboard
+opens, URL/numeric/password fields and private input constraints keep their
+existing initialization rules.
+
 With the child editor holding the official IME request, the fixture removed
 that frame and inserted a fresh one. On both SKUs the new target ID differed,
 the old mailbox request retired, the browser regained input and the new child

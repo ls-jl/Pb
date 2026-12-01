@@ -70,7 +70,9 @@ def check(client, port):
             s = snapshot()
             return (s.get('child') and s['main']['value'] == parent and s['child']['value'] == child and
                     s['main']['edits'] == p_count and s['child']['edits'] == c_count and
-                    s['main']['trusted'] and s['child']['trusted'])
+                    s['main']['trusted'] and s['child']['trusted'] and
+                    all(not f['edits'] or (f.get('lastInputType') == 'insertText' and f.get('composing') is False)
+                        for f in (s['main'], s['child'])))
         wait(matches)
 
     client.call('Page.navigate', {'url':f'http://127.0.0.1:{port}/ime-controls.html#'+uuid.uuid4().hex})
