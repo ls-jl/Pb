@@ -96,6 +96,18 @@ handles, but no actionable Copy item was identified in the captured frames,
 including after pressing the selected text again. Native web-menu copy
 remains unaccepted; the history-paste result does not supersede this finding.
 
+On that last AMR, ordinary Y02 repeated both Pinyin and all four emoji cases.
+Requesting the official keyboard from the webpage fell back from the textarea
+probe to a visible global IME. A tap on its top-left collapse control did not
+satisfy both completion conditions (request retired and native input returned)
+within 15 seconds. This does not by itself identify which condition failed or
+establish that the firmware sent a cancel callback. On Y07 the web request
+was published and browser input revoked; the trial did not establish matching
+system editor display evidence before its deadline. Neither run certifies
+successful official confirmation or cancellation. Next capture request-scoped
+page visibility, editor terminal and browser input lease independently at
+dismissal; do not synthesize a terminal or restart the browser as a fix.
+
 For real grapheme boundaries, run `test_local_keyboard_actions.py --chromium-icu <checkout>`
 with its pinned host archives already built. This runs the production editing methods
 with actual ICU segmentation and a controlled text client, not a live renderer.
