@@ -339,6 +339,10 @@ inline std::vector<LocalKeyboardRect> LocalKeyboardEmojiKeyBounds(const LocalKey
     area.x+=std::min(side,area.width/2);
     area.width=std::max(0,area.width-2*side);
     area.height=std::max(0,area.height-bottom);
+    // The docked portrait hide button remains a live sibling of the emoji
+    // page. Keep the entire picker (including Delete) above its hit region.
+    if (!g.landscape && g.finish[1].height>0)
+      area.height=std::clamp(g.finish[1].y-4-area.y,0,area.height);
   }
   const int footer_height=std::min(48,area.height/4);
   const LocalKeyboardRect grid={area.x,area.y,area.width,area.height-footer_height};

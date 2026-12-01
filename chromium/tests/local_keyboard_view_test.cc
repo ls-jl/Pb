@@ -570,10 +570,10 @@ void FloatingPreeditAndEmojiPages() {
   std::string dispatched;
   LocalKeyboardView view([&](std::string action){dispatched=std::move(action);},{});
   struct Host { int width,height; bool docked; };
-  for (const auto [w,h,docked]:std::array<Host,6>{{
+  for (const auto [w,h,docked]:std::array<Host,7>{{
       {960,266,false},{640,260,false},{280,936,false},{568,1210,false},
-      {568,1210,true},{1210,568,true}}}) {
-    const bool rounded=w==568 || docked;
+      {280,936,true},{568,1210,true},{1210,568,true}}}) {
+    const bool rounded=w==568 || h==568;
     const auto surface=pen::LocalKeyboardPresentation(w,h,false,docked,rounded);
     view.SetBoundsRect({0,surface.y,surface.width,surface.height});
     auto state=view.state_;
@@ -643,6 +643,10 @@ void FloatingPreeditAndEmojiPages() {
       const auto bounds=view.key_buttons_[i]->bounds();
       assert(bounds.y==footer.y && bounds.h==footer.h);
       assert(bounds.x+bounds.w<=view.keys_->width() && bounds.y+bounds.h<=view.keys_->height());
+      if (docked && h>w) {
+        const int bottom=view.keys_->bounds().y+bounds.y+bounds.h;
+        assert(bottom<=view.finish_buttons_[1]->bounds().y);
+      }
     }
     const int created=pen::LocalKeyboardButton::created;
     view.key_buttons_[Index(view,"emoji-category:3")]->pressed.Run();view.Layout(0);

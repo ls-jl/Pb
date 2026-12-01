@@ -74,6 +74,28 @@ text on both devices. The test installed neither package on any other SKU;
 the original packages and data digests were restored. These are development
 results, not a test-channel release.
 
+### December 1: native typing and emoji deletion
+
+On Y02 split and Y07 docked, hardware touch input on an isolated webpage
+produced one uppercase letter followed by a lowercase letter after a single
+Shift, and Space committed a Han candidate from both 26-key and T9 Pinyin.
+Y02 also inserted and deleted the exact UTF-16 sequences for the plain face,
+medium-skin-tone thumbs-up, family ZWJ sequence and Chinese flag. On the same
+AMR Y07 inserted the first face, but tapping the emoji Delete target hid the
+keyboard and left the face in the field. Retained pixels and independent key
+geometry showed its footer overlapped the still-active docked Hide button.
+
+Reserve the actual Hide target before dividing the portrait emoji page into
+its grid and footer. The native View regression covers 280x936 and 568x1210
+docks. With offline diagnostic AMR
+`3a806a465da74cdd9d5d50f0800c1ae1b99138fe21e236f321ee7c6a3652a7b0`,
+Y07 repeated all four exact insert/delete pairs successfully without leaving
+the keyboard. This is not a claim about all 48 glyphs on either device.
+On Y07 a long press in a webpage field selected the expected word and drew
+handles, but no actionable Copy item was identified in the captured frames,
+including after pressing the selected text again. Native web-menu copy
+remains unaccepted; the history-paste result does not supersede this finding.
+
 For real grapheme boundaries, run `test_local_keyboard_actions.py --chromium-icu <checkout>`
 with its pinned host archives already built. This runs the production editing methods
 with actual ICU segmentation and a controlled text client, not a live renderer.
