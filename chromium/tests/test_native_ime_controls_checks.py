@@ -6,11 +6,29 @@ import subprocess
 import sys
 import tempfile
 from native_ime_controls_checks import validate_control, validate_cancel, has_keyboard_hide_evidence
+from native_ime_controls_checks import official_handoff_observation, official_handoff_finished
 from native_ime_home_checks import arm_home_keyboard, check_home_keyboard
 from native_ime_literal_checks import CASES as LITERALS, verify_unchanged
 
 
 class ImeControlTests(unittest.TestCase):
+    def test_official_same_page_terminal_and_release_are_independent(self):
+        request = 'owned'
+        panel = 'keyboard textarea panel observed id=owned'
+        response = 'keyboard confirmed id=owned backend=textarea kind=web_input sequence=1'
+        ack = 'keyboard completion id=owned status=confirmed detail=verified'
+        rows = '\n'.join((panel, response, ack))
+        sample = lambda log, current='', gate='1': official_handoff_observation(log, request, current, gate)
+        visible = sample(panel, request, '0')
+        self.assertTrue(visible['panel_seen'])
+        self.assertIsNone(visible['page_hide'])
+        self.assertTrue(official_handoff_finished(sample(rows), 'confirmed'))
+        for invalid in (sample(panel), sample(response), sample(ack), sample(rows, 'next'),
+                        sample(rows, None), sample(rows, request), sample(rows, '', '0'),
+                        sample(rows, '', ''), sample(rows.replace('status=confirmed','status=cancelled')),
+                        sample(rows.replace('id=owned','id=owned-next'))):
+            self.assertFalse(official_handoff_finished(invalid, 'confirmed'), invalid)
+
     def test_literal_mode_rejects_incompatible_trials_before_touching_adb(self):
         actor=Path(__file__).with_name('miniapp_session_trial.py')
         with tempfile.TemporaryDirectory() as directory:

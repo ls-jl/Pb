@@ -12,6 +12,31 @@ def has_keyboard_hide_evidence(log,request_id,backend):
         r' evidence=page_hide id='+re.escape(request_id)+r'(?:\s|$)',log))
 
 
+def official_handoff_observation(rows, request_id, current_id, input_enabled):
+    """Report independent sides of one native handoff without retaining editor text."""
+    owner = re.escape(request_id) + r'(?=\s|$)'
+    def last(pattern):
+        matches = re.findall(pattern, rows)
+        return matches[-1] if matches else None
+    return {
+        'mailbox': 'unknown' if current_id is None else 'retired' if current_id == '' else
+                   'pending' if current_id == request_id else 'replaced',
+        'input': {'1': 'browser', '0': 'withheld'}.get(input_enabled, 'unknown'),
+        'panel_seen': bool(re.search(r'keyboard textarea panel observed id=' + owner, rows)),
+        'page_hide': last(r'keyboard backend ready backend=(textarea|global) evidence=page_hide id=' + owner),
+        'response': last(r'keyboard (confirmed|cancelled) id=' + owner +
+                         r' backend=(?:textarea|global) kind=\w+ sequence=\d+'),
+        'completion': last(r'keyboard completion id=' + owner +
+                           r' status=(confirmed|cancelled|failed|superseded)(?=\s|$)'),
+    }
+
+
+def official_handoff_finished(observation, expected):
+    return (expected in ('confirmed', 'cancelled') and observation['response'] == expected and
+            observation['completion'] == expected and observation['mailbox'] == 'retired' and
+            observation['input'] == 'browser')
+
+
 def validate_control(value, kind, original):
     assert value['kind'] == kind and value['value'] == original+'q', value
     assert value['trusted'] and value['inputs'] > 0, 'No trusted native edit'

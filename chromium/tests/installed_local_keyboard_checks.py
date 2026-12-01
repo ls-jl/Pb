@@ -17,6 +17,7 @@ import time
 from PIL import Image
 from miniapp_rotation_trial import raw_point
 from native_session_readiness import scoped_identity
+from native_ime_controls_checks import official_handoff_finished, official_handoff_observation
 from installed_keyboard_evidence import (capture_receipt, carets, crop, growth_rounds,
     logical_image, magnifier_evidence, popup_evidence, scroll_evidence)
 
@@ -408,16 +409,23 @@ def run(adb, shell, read, profile, touch, runtime, work, remote, output, rendere
         # The operator reads actual primary pixels and physically presses the
         # public editor button. No forged response or private IM_PANEL event.
         def terminal():
-            log = read(work+'/chromium.log')
-            rows = re.findall(r'Pen keyboard completion id='+re.escape(request['id'])+
-                r' status=(\w+) reason=(\w+)',log)
-            return rows[-1] if rows else None
-        status = await_value(terminal,'No natural official terminal',90)
-        state.update(phase='completed', observed=list(status))
+            raw = read(work+'/keyboard/requests/current.json')
+            other = json.loads(raw) if raw else None
+            current_id = (other.get('id') if other and other.get('session') == renderer['session']
+                          else None if raw else '')
+            # Today's normal runtime rotates and sanitizes its native log.
+            # The bridge logs the response separately from reading native completion.
+            rows = shell('grep -F '+shlex.quote(request['id'])+
+                         ' /userdata/applog/YD_PEN_APP.log | tail -n 60')
+            observed = official_handoff_observation(rows, request['id'], current_id,
+                                                     read(work+'/input-enabled').strip())
+            if observed != state.get('observed'):
+                state['observed'] = observed
+                gate.write_text(json.dumps(state,indent=2)+'\n')
+            return observed if official_handoff_finished(observed, wanted) else None
+        status = await_value(terminal,'No matching terminal, native completion and input return',90)
+        state.update(phase='completed', observed=status)
         gate.write_text(json.dumps(state,indent=2)+'\n')
-        assert status[0] == wanted,status
-        await_value(lambda:read(work+'/input-enabled').strip() == '1',
-                    'Official editor did not return input ownership',30)
         owner.check()
         results.setdefault('official',[]).append(dict(id=request['id'],terminal=status,
             physical_primary_observation=True,browser_survived=True))

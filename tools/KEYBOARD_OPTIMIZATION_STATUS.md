@@ -108,6 +108,25 @@ successful official confirmation or cancellation. Next capture request-scoped
 page visibility, editor terminal and browser input lease independently at
 dismissal; do not synthesize a terminal or restart the browser as a fix.
 
+Follow-up on the same AMR: matched the visible public controls in the MiniApp
+primary plane twice before tapping, with the original session and request
+still current and browser input withheld. Neither an unreadable frame nor
+the absence of a page-hide callback is an editor terminal. The request-specific
+framework response, native completion read by the bridge, mailbox retirement,
+return of browser input and DOM readback were checked separately.
+
+* Ordinary Y02, global editor: Backspace stayed in the system draft until
+  Confirm, then the expected 11-character webpage value was read back.
+  Another Backspace followed by the collapse control cancelled without
+  changing the webpage. Both matching completions and the original browser
+  process were observed. The earlier timeout did not reproduce in this trial.
+* Y07, textarea editor: the app-owned Done/Collapse controls above the real
+  system keyboard completed the same edit and cancel tests. In a separate
+  initially one-character field, Backspace followed by Done really produced
+  the empty string. The native panel was observed without a corresponding
+  page-hide. This tests the app-owned controls, not the keyboard IME's own
+  blue confirmation key or the transfer of an uncommitted Pinyin composition.
+
 For real grapheme boundaries, run `test_local_keyboard_actions.py --chromium-icu <checkout>`
 with its pinned host archives already built. This runs the production editing methods
 with actual ICU segmentation and a controlled text client, not a live renderer.
