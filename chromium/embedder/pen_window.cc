@@ -209,7 +209,7 @@ class PageCanvasView final : public views::View, private gfx::AnimationDelegate 
   PageCanvasView(content::BrowserContext* context,
       base::RepeatingCallback<void(const gfx::Rect&)> docked_bounds_changed,bool fixed_top)
       : fixed_top_(fixed_top),docked_bounds_changed_(std::move(docked_bounds_changed)) {
-    top_clearance_.Reset(1);
+    top_clearance_.Reset(0);
     top_clearance_.SetSlideDuration(base::Milliseconds(160));
     clip_=AddChildView(std::make_unique<views::View>());
     web_=clip_->AddChildView(std::make_unique<views::WebView>(context));
@@ -244,14 +244,14 @@ class PageCanvasView final : public views::View, private gfx::AnimationDelegate 
   int page_origin_y() const {
     return ratio_ ? viewport_top() : static_cast<int>(std::lround(top_*top_clearance_.GetCurrentValue()));
   }
-  void SetPageAtTop(bool at_top, bool animate) {
+  void SetHeadRevealed(bool revealed, bool animate) {
     if (fixed_top_) return;
-    if (animate && at_top==page_at_top_) return;
-    page_at_top_=at_top;
+    if (animate && revealed==head_revealed_) return;
+    head_revealed_=revealed;
     if (!animate || keyboard_docked_ || ratio_ || !top_ || !gfx::Animation::ShouldRenderRichAnimation()) {
-      top_clearance_.Reset(at_top?1:0);
+      top_clearance_.Reset(revealed?1:0);
       ApplyTopClearance();
-    } else if (at_top) {
+    } else if (revealed) {
       top_clearance_.Show();
     } else {
       top_clearance_.Hide();
@@ -260,7 +260,7 @@ class PageCanvasView final : public views::View, private gfx::AnimationDelegate 
   void SetKeyboardDocked(bool docked) {
     if (keyboard_docked_==docked) return;
     keyboard_docked_=docked;
-    if (docked) SetPageAtTop(page_at_top_,false);
+    if (docked) SetHeadRevealed(head_revealed_,false);
   }
   void SetRailPresentation(bool enabled,bool dark,const std::u16string& label) {
     if (!enabled) rail_->EndDrag();
@@ -328,7 +328,7 @@ class PageCanvasView final : public views::View, private gfx::AnimationDelegate 
   raw_ptr<views::View> marker_;
   int ratio_=0,pan_=0,top_=0;
   bool fit_=false;
-  bool page_at_top_=true;
+  bool head_revealed_=false;
   bool keyboard_docked_=false;
   const bool fixed_top_;
   base::RepeatingCallback<void(const gfx::Rect&)> docked_bounds_changed_;
@@ -562,7 +562,7 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
     capsule_.SnapToTarget();
   }
   address_ = root->AddChildView(std::make_unique<CapsuleAddressField>(base::BindRepeating(
-      &Window::AnimateCapsule,base::Unretained(this),true),navigation_height_));
+      &Window::ExpandCapsuleManually,base::Unretained(this)),navigation_height_));
   address_->SetController(this);
   address_->SetAccessibleName(Text("address"));
   address_->SetTextInputType(ui::TEXT_INPUT_TYPE_URL);
@@ -805,6 +805,7 @@ void Window::CreateContents(std::unique_ptr<content::WebContents> replacement) {
   progress_->SetValue(0);
   tab_departure_.Cancel();
   ++tab_document_epoch_;
+  page_document_started_=base::TimeTicks::Now();
   inertia_trace_count_=inertia_route_count_=0;inertia_ack_pending_=inertia_route_pending_=false;
   dialogs_->SetContents(nullptr);
   static_cast<BrowserContext*>(context_.get())->capture_permissions().RevokeAll();
@@ -1043,6 +1044,7 @@ void Window::DidFinishNavigation(content::NavigationHandle* navigation) {
   ++navigation_epoch_;
   if (!same_document) {
     sent_scroll_tail_.reset();
+    page_document_started_=base::TimeTicks::Now();
     if (internal_index_<0) internal_entries_.clear();
     ResetPageTools();
     if (!InternalPageVisible()) CancelToolbarVisibility();
@@ -1395,15 +1397,16 @@ void Window::ResetPageTools() {
   page_ratio_=0;
   page_canvas_fit_=false;
   page_canvas_->SetCanvasLayout(0,false);
-  UpdatePageTopClearance(true,false);
+  SetPageHeadRevealed(false,false);
   SyncPageScrollTail();
   if (panel_==Panel::kPageTools) ClosePanel();
 }
 int Window::CommittedPageTop() const {
   return page_canvas_?page_canvas_->viewport_top()+(page_ratio_?0:web_view_->y()):0;
 }
-void Window::UpdatePageTopClearance(bool at_top,bool animate) {
-  if (page_canvas_) page_canvas_->SetPageAtTop(at_top,animate);
+void Window::SetPageHeadRevealed(bool revealed,bool animate) {
+  page_head_revealed_=revealed;
+  if (page_canvas_) page_canvas_->SetHeadRevealed(revealed,animate);
 }
 void Window::SelectionHandleChanged() {
   if (views::IsPenSelectionHandleActive()) {

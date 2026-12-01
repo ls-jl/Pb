@@ -53,7 +53,12 @@ struct TouchEvent {
   base::TimeTicks time_stamp() const {return base::TimeTicks::Now();}
 };
 }
-namespace content {struct RenderWidgetHost {};}
+namespace content {
+struct RenderWidgetHost {};struct RenderWidgetHostView {};
+inline bool root_top=true;
+std::optional<bool> PenRootScrollAtTop(RenderWidgetHostView*,base::TimeTicks){return root_top;}
+bool PenRootTopOverscrollSince(RenderWidgetHostView*,base::TimeTicks){return false;}
+}
 using InputEventSource=int;
 namespace blink {
 enum class WebGestureDevice {kTouchscreen,kTouchpad};
@@ -140,6 +145,16 @@ struct Window {
   Surface* extension_permission_prompt_=nullptr;
   Timer toolbar_timer_,capsule_animation_;
   CapsuleState capsule_;
+  PageHeadPull page_head_pull_;
+  bool page_head_at_down_=false,page_head_revealed_=false;
+  int page_ratio_=0;
+  base::TimeTicks page_document_started_;
+  struct Contents {
+    content::RenderWidgetHostView view;
+    auto* GetRenderWidgetHostView(){return &view;}
+  } contents_storage;
+  Contents* contents_=&contents_storage;
+  void SetPageHeadRevealed(bool value,bool){page_head_revealed_=value;}
   bool capsule_web_gesture_=false;
   bool capsule_top_swipe_allowed_=false;
   bool capsule_controls_held_=false;
@@ -364,6 +379,25 @@ int main(){
     require(window.capsule_.expanded()==(variant!=0),"top-edge swipe eligibility or settle");
     require(window.surface.visible && !window.toolbar_presentation_.hidden,
         "top-edge swipe hid the toolbar");
+    ++cases;
+  }
+  for (int variant=0;variant<6;++variant) {
+    pen::Window window;window.capsule_metadata_widget_=&page_widget;
+    content::root_top=variant!=1;
+    begin(window);
+    window.page_at_top_=true;content::root_top=true;
+    auto pull=event(Type::kGestureScrollUpdate,variant==4?12:40);
+    window.OnInputEvent(page_widget,pull,0);
+    window.OnInputEventAck(page_widget,Source::kCompositorThread,
+        variant==2?Ack::kConsumed:Ack::kNotConsumed,pull);
+    if (variant==3) {
+      ui::TouchEvent second{ui::EventType::kTouchPressed,2};window.OnTouchEvent(&second);
+      ui::TouchEvent up{ui::EventType::kTouchReleased,2};window.OnTouchEvent(&up);
+    }
+    if (variant==5)window.CancelToolbarVisibility();
+    require(!window.page_head_revealed_,"buffer moved before release");
+    release(window);window.toolbar_timer_.Fire();
+    require(window.page_head_revealed_==(variant==0),"fresh root pull eligibility");
     ++cases;
   }
   std::cout<<"Actual toolbar lifecycle: "<<cases<<" timer/late callback/gesture/restart/control cases passed\n";

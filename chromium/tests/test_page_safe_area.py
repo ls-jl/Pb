@@ -40,7 +40,7 @@ with tempfile.TemporaryDirectory(prefix='pen-safe-area-') as path:
     canvas = (PROJECT/'chromium/embedder/pen_window.cc').read_text()
     canvas_methods = []
     for signature in ('void SetCapsuleClearance(', 'int capsule_clearance()', 'int viewport_top()',
-                      'int page_origin_y()', 'void SetPageAtTop(', 'void SetKeyboardDocked(',
+                      'int page_origin_y()', 'void SetHeadRevealed(', 'void SetKeyboardDocked(',
                       'void ApplyTopClearance('):
         pos = canvas.index(signature)
         canvas_methods.append(canvas[pos:block_end(canvas, canvas.index('{', pos))])

@@ -231,6 +231,7 @@ class Window {
   std::string confirmation_;
   UpdateLifecycleTimer toolbar_timer_;
   CapsuleState capsule_;bool capsule_web_gesture_=true;UpdateLifecycleTimer capsule_animation_;
+  PageHeadPull page_head_pull_;bool page_head_at_down_=false;
   uint64_t toolbar_visibility_epoch_=0;
   UpdateLifecycleDeparture tab_departure_;
   UpdateLifecycleSurface prompt;

@@ -6,6 +6,17 @@
 #include <cassert>
 #include <limits>
 
+static void FreshTopPullOnly() {
+  pen::PageHeadPull pull;
+  pull.Begin(false);pull.Move(0,80,true);assert(!pull.End());
+  pull.Begin(true);pull.Move(1,12,true);pull.Move(0,12,true);assert(pull.End());
+  pull.Begin(true);pull.Move(0,25,true);pull.Move(0,-20,true);assert(!pull.End());
+  pull.Begin(true);pull.Move(0,80,false);assert(!pull.End());
+  pull.Begin(true);pull.Move(16,25,true);assert(!pull.End());
+  pull.Begin(true);pull.Move(0,40,true);pull.Cancel();assert(!pull.End());
+  pull.Begin(true);pull.Move(0,std::numeric_limits<double>::quiet_NaN(),true);assert(!pull.End());
+}
+
 static void PageViewportCommitsOnlyAtEndpoints() {
   for (const auto [w,h]:std::array<std::array<int,2>,8>{{
       {266,960},{960,266},{280,936},{936,280},{568,1210},{1210,568},{280,936},{936,280}}}) {
@@ -34,6 +45,7 @@ static void PageViewportCommitsOnlyAtEndpoints() {
 }
 
 int main() {
+  FreshTopPullOnly();
   PageViewportCommitsOnlyAtEndpoints();
   pen::CapsuleState state;
   assert(!state.expanded() && state.progress()==1 && !state.CanEditAddress());

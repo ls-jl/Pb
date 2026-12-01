@@ -113,6 +113,8 @@ struct Window {
   std::string status_;
   Timer toolbar_timer_,capsule_animation_,panel_close_timer_;
   CapsuleState capsule_;
+  PageHeadPull page_head_pull_;
+  bool page_head_at_down_=false;
   bool capsule_controls_held_=false;
   base::TimeTicks capsule_scroll_begin_,capsule_scroll_sent_,capsule_scroll_ack_,capsule_release_;
   const void* capsule_scroll_widget_=nullptr;

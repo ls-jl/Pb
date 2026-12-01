@@ -141,13 +141,13 @@ bool IsPenSelectionHandleActive() { return selection_active; }
 }
 struct Canvas {
   int ratio_=0,top_=0,layouts=0;
-  bool page_at_top_=true;
+  bool head_revealed_=false;
   bool keyboard_docked_=false;
   bool fixed_top_=false;
   int notifications=0;
   struct Slide {
-    double value=1;
-    double target=1;
+    double value=0;
+    double target=0;
     double GetCurrentValue() const { return value; }
     void Reset(double v) { value=target=v; }
     void Show() { target=1; }
@@ -238,7 +238,7 @@ int main() {
   Canvas portrait;
   portrait.fixed_top_=true;
   portrait.SetCapsuleClearance(49);
-  portrait.SetPageAtTop(false,true);
+  portrait.SetHeadRevealed(false,true);
   assert(portrait.viewport_top()==49 && portrait.layouts==1 && portrait.page.origin.y==0);
   portrait.SetCapsuleClearance(0);
   assert(portrait.viewport_top()==0 && portrait.layouts==2);
@@ -262,13 +262,16 @@ int main() {
   assert(keyboard.host.bottom==0 && !keyboard.phone_inset_surface_.is_valid());
 
   Canvas canvas;
+  canvas.SetCapsuleClearance(64);
+  assert(canvas.page.origin.y==0);
+  canvas.SetHeadRevealed(true,false);
   for (int top : {64,24,0}) {
     canvas.SetCapsuleClearance(top);
     assert(canvas.viewport_top()==0 && canvas.capsule_clearance()==top && !canvas.layouts);
     assert(canvas.page.origin.y==top);
   }
   canvas.SetCapsuleClearance(64);
-  canvas.SetPageAtTop(false,true);
+  canvas.SetHeadRevealed(false,true);
   assert(canvas.top_clearance_.target==0 && canvas.page.origin.y==64);
   canvas.top_clearance_.value=.5;
   canvas.ApplyTopClearance();
@@ -280,15 +283,15 @@ int main() {
   views::selection_active=false;
   canvas.ApplyTopClearance();
   assert(canvas.page.origin.y==0 && canvas.viewport_top()==0 && !canvas.layouts);
-  canvas.SetPageAtTop(true,true);
+  canvas.SetHeadRevealed(true,true);
   assert(canvas.top_clearance_.target==1);
-  canvas.SetPageAtTop(true,false);
+  canvas.SetHeadRevealed(true,false);
   assert(canvas.page.origin.y==64);
-  canvas.SetPageAtTop(false,true);
+  canvas.SetHeadRevealed(false,true);
   canvas.SetKeyboardDocked(true);
   assert(canvas.page.origin.y==0 && canvas.notifications==1);
   views::selection_active=true;
-  canvas.SetPageAtTop(true,true);
+  canvas.SetHeadRevealed(true,true);
   assert(canvas.page.origin.y==0 && canvas.notifications==1);
   views::selection_active=false;
   canvas.ApplyTopClearance();

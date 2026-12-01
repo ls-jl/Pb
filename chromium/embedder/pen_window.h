@@ -244,7 +244,7 @@ class Window final : public content::WebContentsDelegate,
   void SetPageCanvasFit(bool fit);
   void ResetPageTools();
   void SyncPageScrollTail();
-  void UpdatePageTopClearance(bool at_top,bool animate);
+  void SetPageHeadRevealed(bool revealed,bool animate);
   void SelectionHandleChanged();
   int CommittedPageTop() const;
   SiteMode EffectiveSiteMode() const;
@@ -263,6 +263,7 @@ class Window final : public content::WebContentsDelegate,
   void FlushPageZoom();
   void RefreshToolbarInputWidgets();
   void AnimateCapsule(bool expanded);
+  void ExpandCapsuleManually();
   void TickCapsule();
   void QueueCapsuleSettle(base::TimeTicks);
   void RefreshCapsule();
@@ -369,6 +370,9 @@ class Window final : public content::WebContentsDelegate,
   std::optional<char> gesture_policy_;
   uint64_t toolbar_visibility_epoch_ = 0;
   CapsuleState capsule_;
+  PageHeadPull page_head_pull_;
+  bool page_head_revealed_=false, page_head_at_down_=false;
+  base::TimeTicks page_document_started_;
   ToolbarPresentation toolbar_presentation_;
   bool portrait_navigation_ = false;
   int navigation_height_ = 40;

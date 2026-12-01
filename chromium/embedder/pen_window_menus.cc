@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 #include "pen_browser/pen_window.h"
 #include "pen_browser/pen_internal_page.h"
+#include "content/public/browser/pen_root_scroll_feedback.h"
 #include "ui/views/controls/progress_bar.h"
 #include "pen_browser/pen_audio_routes.h"
 #include "pen_browser/pen_web_dialog.h"
@@ -1819,6 +1820,11 @@ void Window::OnTouchEvent(ui::TouchEvent* event) {
   if (keyboard_ && keyboard_->IsLocalOpen()) return;
   if(event->type()==ui::EventType::kTouchPressed) {
     if (contacts_.empty() && capsule_web_gesture_) CancelToolbarVisibility();
+    if (contacts_.empty()) {
+      auto* view=contents_?contents_->GetRenderWidgetHostView():nullptr;
+      page_head_at_down_=CanDragCapsule() && !InternalPageVisible() && !fullscreen_ && !page_ratio_ &&
+          content::PenRootScrollAtTop(view,page_document_started_)==true;
+    }
     if (contacts_.empty() && capsule_animation_.IsRunning() && DisplaysScrollablePage()) {
       const auto point = event->root_location();
       auto hit = [&](views::View* view) { return view->GetVisible() && view->bounds().Contains(point); };
@@ -1829,13 +1835,16 @@ void Window::OnTouchEvent(ui::TouchEvent* event) {
       }
     }
     contacts_.insert(event->pointer_details().id);
-    if (contacts_.size()>1) capsule_top_swipe_allowed_=false;
+    if (contacts_.size()>1) {
+      capsule_top_swipe_allowed_=false;page_head_at_down_=false;page_head_pull_.Cancel();
+    }
   }
   if(event->type()==ui::EventType::kTouchReleased || event->type()==ui::EventType::kTouchCancelled) contacts_.erase(event->pointer_details().id);
   if(event->type()==ui::EventType::kTouchCancelled) {
     ResetToolbarTouchTracking();
   } else if(event->type()==ui::EventType::kTouchReleased && contacts_.empty()) {
     const bool held = std::exchange(capsule_controls_held_, false);
+    if (!page_at_top_ && page_head_revealed_)SetPageHeadRevealed(false,true);
     if (capsule_web_gesture_) QueueCapsuleSettle(event->time_stamp());
     else if (held) AnimateCapsule(capsule_.expanded());
   }
@@ -1875,7 +1884,7 @@ void Window::RefreshToolbarInputWidgets() {
       capsule_metadata_.Observe(static_cast<content::RenderWidgetHostImpl*>(widget)->render_frame_metadata_provider());
     }
     page_at_top_=!widget || capsule_metadata_.GetSource()->LastRenderFrameMetadata().is_scroll_offset_at_top;
-    if (displayed==contents_.get()) UpdatePageTopClearance(page_at_top_,false);
+    if (displayed==contents_.get() && !page_at_top_) SetPageHeadRevealed(false,false);
   }
 }
 void Window::RenderFrameCreated(content::RenderFrameHost*) {
@@ -1902,6 +1911,11 @@ CapsuleGeometry Window::CurrentCapsuleGeometry() const {
 void Window::RefreshCapsule() {
   if(closing_ || !root_ || !widget_)return;
   root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
+}
+void Window::ExpandCapsuleManually() {
+  if (CanToggleToolbar() && !portrait_navigation_ && !InternalPageVisible() && !fullscreen_ && !page_ratio_)
+    SetPageHeadRevealed(page_at_top_,true);
+  AnimateCapsule(true);
 }
 void Window::AnimateCapsule(bool expanded) {
   if(closing_ || exiting_ || pending_restart_ || !toolbar_->GetVisible())return;
@@ -1936,7 +1950,12 @@ void Window::QueueCapsuleSettle(base::TimeTicks released) {
         window->capsule_web_gesture_=false;
         window->capsule_scroll_widget_=nullptr;
         if (!window->CanDragCapsule()) { window->CancelToolbarVisibility(); return; }
-        if (window->capsule_.End()) window->AnimateCapsule(window->capsule_.expanded());
+        const bool reveal=window->page_head_pull_.End();
+        const bool moved=window->capsule_.End();
+        if (reveal && window->page_at_top_ && !window->InternalPageVisible() &&
+            !window->fullscreen_ && !window->page_ratio_) {
+          window->SetPageHeadRevealed(true,true);window->AnimateCapsule(true);
+        } else if (moved) window->AnimateCapsule(window->capsule_.expanded());
       }, weak_factory_.GetWeakPtr(), epoch));
 }
 void Window::CancelToolbarVisibility() {
@@ -1944,6 +1963,7 @@ void Window::CancelToolbarVisibility() {
   const double progress=capsule_.progress();
   const bool editable=capsule_.CanEditAddress();
   capsule_.SnapToTarget();capsule_web_gesture_=false;
+  page_head_pull_.Cancel();page_head_at_down_=false;
   capsule_controls_held_ = false;
   if (root_ && !closing_ && !exiting_ &&
       (progress!=capsule_.progress() || editable!=capsule_.CanEditAddress())) root_->InvalidateLayout();
@@ -1970,7 +1990,9 @@ void Window::OnInputEvent(const content::RenderWidgetHost& widget,
   const auto& gesture=static_cast<const blink::WebGestureEvent&>(event);
   if (gesture.SourceDevice()!=blink::WebGestureDevice::kTouchscreen || !CanDragCapsule()) return;
   if (type==Type::kGestureScrollBegin && !contacts_.empty() && !capsule_controls_held_) {
+    const bool head=page_head_at_down_;
     CancelToolbarVisibility();
+    page_head_pull_.Begin(head && contacts_.size()==1);
     capsule_web_gesture_=true;
     capsule_top_swipe_allowed_=contacts_.size()==1;
     capsule_scroll_widget_=&widget;
@@ -1989,7 +2011,7 @@ void Window::OnInputEventAck(const content::RenderWidgetHost& widget,
     blink::mojom::InputEventResultSource source, blink::mojom::InputEventResultState ack,
     const blink::WebInputEvent& event) {
   if (event.GetType()==blink::WebInputEvent::Type::kGestureScrollUpdate &&
-      capsule_web_gesture_ && capsule_scroll_widget_==&widget && capsule_.expanded() &&
+      capsule_web_gesture_ && capsule_scroll_widget_==&widget &&
       event.TimeStamp()>=capsule_scroll_begin_ && event.TimeStamp()>=capsule_scroll_ack_ &&
       !capsule_scroll_sent_.is_null() && event.TimeStamp()<=capsule_scroll_sent_ &&
       (capsule_release_.is_null() || event.TimeStamp()<=capsule_release_) && CanDragCapsule()) {
@@ -2003,6 +2025,14 @@ void Window::OnInputEventAck(const content::RenderWidgetHost& widget,
       const bool applied=source==blink::mojom::InputEventResultSource::kCompositorThread &&
           ack==blink::mojom::InputEventResultState::kConsumed;
       const bool vertical=std::abs(update.delta_y)>std::abs(update.delta_x);
+      const bool head_unconsumed=&widget==capsule_metadata_widget_ && !InternalPageVisible() &&
+          ((source==blink::mojom::InputEventResultSource::kCompositorThread &&
+            ack==blink::mojom::InputEventResultState::kNoConsumerExists) ||
+           ((source==blink::mojom::InputEventResultSource::kMainThread ||
+             source==blink::mojom::InputEventResultSource::kCompositorThread) &&
+            ack==blink::mojom::InputEventResultState::kNotConsumed) ||
+           content::PenRootTopOverscrollSince(contents_->GetRenderWidgetHostView(),event.TimeStamp()));
+      page_head_pull_.Move(update.delta_x,update.delta_y,head_unconsumed);
       const bool top_swipe=capsule_top_swipe_allowed_ && page_at_top_ && !InternalPageVisible() && !fullscreen_ &&
           &widget==capsule_metadata_widget_ && vertical && update.delta_y<0 &&
           ((source==blink::mojom::InputEventResultSource::kCompositorThread &&
@@ -2063,14 +2093,10 @@ void Window::OnRenderFrameMetadataChangedAfterActivation(base::TimeTicks) {
   if(!capsule_metadata_.IsObserving())return;
   const auto& metadata=capsule_metadata_.GetSource()->LastRenderFrameMetadata();
   const bool at_top=metadata.is_scroll_offset_at_top;
-  if (!InternalPageVisible()) UpdatePageTopClearance(at_top,true);
+  if (!InternalPageVisible() && !at_top && contacts_.empty()) SetPageHeadRevealed(false,true);
   if (!InternalPageVisible() && keyboard_ && metadata.local_surface_id)
     keyboard_->OnViewportPresented(*metadata.local_surface_id,
         std::max(0,CurrentCapsuleGeometry().panel_top-CommittedPageTop()));
-  const bool reached=at_top && !page_at_top_;page_at_top_=at_top;
-  if (reached && CanDragCapsule()) {
-    CancelToolbarVisibility();
-    AnimateCapsule(true);
-  }
+  page_at_top_=at_top;
 }
 }  // namespace pen

@@ -8,6 +8,24 @@
 #include "pen_ui_geometry.h"
 
 namespace pen {
+class PageHeadPull {
+ public:
+  void Begin(bool eligible) { active_=eligible;x_=y_=0; }
+  void Cancel() { Begin(false); }
+  void Move(double x,double y,bool unconsumed) {
+    if (!active_)return;
+    if (!unconsumed || !std::isfinite(x) || !std::isfinite(y)) {Cancel();return;}
+    x_+=x;y_+=y;
+    if (y_<0 || (std::abs(x_)>=12 && std::abs(x_)*2>std::abs(y_)))Cancel();
+  }
+  bool End() {
+    const bool reveal=active_ && y_>=24 && y_>=2*std::abs(x_);
+    Cancel();return reveal;
+  }
+ private:
+  bool active_=false;
+  double x_=0,y_=0;
+};
 // The viewport never participates in a capsule animation. Input and painting
 // share this state; inertial updates cannot restart a released gesture.
 class CapsuleState {
