@@ -35,8 +35,8 @@ DIAGNOSTIC_OWNER_MANIFEST_SHA = '953790d3876e46b84cf4483f515f6a8908d0acc2ac4fe8e
 DIAGNOSTIC_OWNER_BINARY_SHA = '3879820347f18f40b752fa4d1e7088cde6bf4a4780863aed60adbf9c65c0ccb0'
 DIAGNOSTIC_BUILD_GLUE_SHA = '6b56393eb2f76e78648ba3cc6336a32d10cb41e044a72876952f6b5a2e914504'
 
-# Exact project inputs in the normal source kit's sealed original link receipt
-# (8f700387f821eb659f9f6db04df33415dd2974366a788dbd449a36769f197bcc).
+# Exact project inputs in the normal source kit's sealed Pb-root link receipt
+# (130e076282297d08c91e67c36acbba57d18c8da3a03fcd96f9d3c982f84d04a5).
 # These are dictionary keys, never a prefix-replacement rule or a relocation API.
 # Keep the retired project identifier in receipt data, not as a source dependency.
 STOCK_SOURCE_PROJECT_SHA = '284eb74a9e789fb867e056a1daf8da65c7ff43e5f9bca394888617d4fa26cf89'

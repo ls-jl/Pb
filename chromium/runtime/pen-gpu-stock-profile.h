@@ -15,9 +15,9 @@ inline constexpr ModulePin kModules[] = {
 };
 // Fresh independent-root rebuild: all three module bytes match the pins above.
 // Source/receipt qualification does not grant hardware or public-release approval.
-inline constexpr char kSourceManifestSha[] = "4bbc3233a40d8aa6ed23976e1231d2c12fd59d8cd758f6c21f1cfd00de17930c";
-inline constexpr char kSourceArchiveSha[] = "16eb8163e68bdf285e4140992843a59f57f9374acd0a71b24d99288bd9a0cac2";
-inline constexpr char kSourceProjectSha[] = "7b1922db39ad3062378aaaffde6bae0a1598af0bca5a1ae78d961dd364b5f36f";
+inline constexpr char kSourceManifestSha[] = "c05227fd209db5c794f98cfa93355035f62c601dbfb059f972e65a0e9358828a";
+inline constexpr char kSourceArchiveSha[] = "5de13b4a842d132fd2a1ab32ab6f2f52cb466213eaed6df2c4738a7489309281";
+inline constexpr char kSourceProjectSha[] = "4352eb68fae067a65bcac711bf2a75b0d7f54dbd2d19ea4bc7c7781b0df5852a";
 struct StockTarget { const char* compatible; const char* boot; bool enabled; };
 inline constexpr StockTarget kTargets[] = {
   {"rockchip,rk3562-orange-v10","7a18773f0b319a9d67a5768ec04607b5d52976c27f6ad3b102a6fde8989c63c9",false},
