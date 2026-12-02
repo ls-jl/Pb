@@ -95,6 +95,7 @@ struct View {
 };
 }
 namespace pen {
+void TraceCanvasPull(int,int,int,int,int=0){}
 enum class UpdateStage {kIdle,kInstalling};
 struct UpdateControllerBoundary {
   struct State {UpdateStage stage=UpdateStage::kIdle;} state;
