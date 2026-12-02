@@ -535,6 +535,7 @@ bash chromium/tests/test_pen_shell.sh
 python3 chromium/tests/test_pin_mapping.py
 bash chromium/tests/test_evdev_seat.sh
 bash chromium/tests/test_page_canvas.sh
+python3 chromium/tests/test_page_canvas_view.py
 python3 chromium/tests/test_page_safe_area.py
 bash chromium/tests/test_evdev_resync.sh
 python3 chromium/tests/test_cooperative_output.py

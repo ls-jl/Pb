@@ -41,7 +41,7 @@ with tempfile.TemporaryDirectory(prefix='pen-safe-area-') as path:
     canvas_methods = []
     for signature in ('void SetCapsuleClearance(', 'int capsule_clearance()', 'int viewport_top()',
                       'int page_origin_y()', 'void SetHeadRevealed(', 'void SetKeyboardDocked(',
-                      'void ApplyTopClearance('):
+                      'void CommitHeadClearance(', 'void ApplyTopClearance('):
         pos = canvas.index(signature)
         canvas_methods.append(canvas[pos:block_end(canvas, canvas.index('{', pos))])
     (root/'page-canvas-clearance.inc').write_text('\n'.join(canvas_methods))

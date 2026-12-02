@@ -140,7 +140,7 @@ bool selection_active=false;
 bool IsPenSelectionHandleActive() { return selection_active; }
 }
 struct Canvas {
-  int ratio_=0,top_=0,layouts=0;
+  int ratio_=0,top_=0,layouts=0,canvas_origin_y_=0,head_viewport_top_=0;
   bool head_revealed_=false;
   bool keyboard_docked_=false;
   bool fixed_top_=false;
@@ -148,10 +148,12 @@ struct Canvas {
   struct Slide {
     double value=0;
     double target=0;
+    bool running=false;
+    bool is_animating() const { return running; }
     double GetCurrentValue() const { return value; }
-    void Reset(double v) { value=target=v; }
-    void Show() { target=1; }
-    void Hide() { target=0; }
+    void Reset(double v) { value=target=v;running=false; }
+    void Show() { target=1;running=true; }
+    void Hide() { target=0;running=true; }
   } top_clearance_;
   struct Web {
     gfx::Point origin{};

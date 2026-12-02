@@ -231,25 +231,32 @@ class PageCanvasView final : public views::View, private gfx::AnimationDelegate 
     ratio_=ratio;
     fit_=fit;
     pan_=0;
+    if (!ratio_ || !top_clearance_.is_animating()) CommitHeadClearance();
     InvalidateLayout();
   }
   void SetCapsuleClearance(int top) {
     if (top_==top) return;
     top_=top;
-    if (ratio_ || fixed_top_) InvalidateLayout();
-    else ApplyTopClearance();
+    if (fixed_top_) InvalidateLayout();
+    else {
+      if (!top_ || !top_clearance_.is_animating()) CommitHeadClearance();
+      ApplyTopClearance();
+    }
   }
   int capsule_clearance() const { return top_; }
-  int viewport_top() const { return ratio_ || fixed_top_ ? top_ : 0; }
+  int viewport_top() const { return fixed_top_ ? top_ : ratio_ ? head_viewport_top_ : 0; }
+  bool at_top() const { return pan_==0; }
   int page_origin_y() const {
-    return ratio_ ? viewport_top() : static_cast<int>(std::lround(top_*top_clearance_.GetCurrentValue()));
+    return canvas_origin_y_+(fixed_top_?0:
+        static_cast<int>(std::lround(top_*top_clearance_.GetCurrentValue())));
   }
   void SetHeadRevealed(bool revealed, bool animate) {
     if (fixed_top_) return;
     if (animate && revealed==head_revealed_) return;
     head_revealed_=revealed;
-    if (!animate || keyboard_docked_ || ratio_ || !top_ || !gfx::Animation::ShouldRenderRichAnimation()) {
+    if (!animate || keyboard_docked_ || !top_ || !gfx::Animation::ShouldRenderRichAnimation()) {
       top_clearance_.Reset(revealed?1:0);
+      CommitHeadClearance();
       ApplyTopClearance();
     } else if (revealed) {
       top_clearance_.Show();
@@ -275,15 +282,21 @@ class PageCanvasView final : public views::View, private gfx::AnimationDelegate 
   }
  protected:
   void Layout(PassKey) override {
+    // A ratio viewport is committed once at the animation endpoint. Until then
+    // only the native origin moves, sharing the ordinary page's hit mapping.
+    if (!top_clearance_.is_animating() && !views::IsPenSelectionHandleActive())
+      head_viewport_top_=ratio_ && !fixed_top_ && head_revealed_ ? top_ : 0;
     const int right_inset=PageToolsRightInset();
     const int visible_height=std::max(0,height()-viewport_top());
     const auto g=PageCanvasBounds(width(),visible_height,ratio_,pan_,fit_,right_inset);
     pan_=std::clamp(pan_,0,g.max_pan);
-    clip_->SetBounds(0,viewport_top(),g.clip_width,visible_height);
+    canvas_origin_y_=g.y;
+    const int clip_top=fixed_top_?viewport_top():0;
+    clip_->SetBounds(0,clip_top,g.clip_width,std::max(0,height()-clip_top));
     // NativeViewHost derives its Aura clip from the parent Views bounds. A
     // pan changes only the native origin, not the renderer's viewport size.
     const int origin=views::IsPenSelectionHandleActive()?web_->y():page_origin_y();
-    web_->SetBounds(g.x,(ratio_ || fixed_top_) ? g.y : origin,g.width,g.height);
+    web_->SetBounds(g.x,origin,g.width,g.height);
     const int edge_top=pen_tools_edge_top(width(),height());
     const int edge_height=pen_tools_edge_height(width(),height());
     const ScreenSafety safety{width(),height(),
@@ -301,8 +314,15 @@ class PageCanvasView final : public views::View, private gfx::AnimationDelegate 
     NotifyDockedBounds();
   }
  private:
+  void CommitHeadClearance() {
+    if (views::IsPenSelectionHandleActive()) return;
+    const int top=ratio_ && !fixed_top_ && head_revealed_ ? top_ : 0;
+    if (head_viewport_top_==top) return;
+    head_viewport_top_=top;
+    InvalidateLayout();
+  }
   void ApplyTopClearance() {
-    if (!ratio_ && !fixed_top_ && !views::IsPenSelectionHandleActive()) {
+    if (!fixed_top_ && !views::IsPenSelectionHandleActive()) {
       web_->SetPosition(gfx::Point(web_->x(),page_origin_y()));
       NotifyDockedBounds();
     }
@@ -311,15 +331,20 @@ class PageCanvasView final : public views::View, private gfx::AnimationDelegate 
     if (keyboard_docked_) docked_bounds_changed_.Run(web_->GetBoundsInScreen());
   }
   void AnimationProgressed(const gfx::Animation*) override { ApplyTopClearance(); }
-  void AnimationEnded(const gfx::Animation*) override { ApplyTopClearance(); }
+  void AnimationEnded(const gfx::Animation*) override {
+    CommitHeadClearance();
+    ApplyTopClearance();
+  }
 
   void SetPan(int offset) {
+    if (views::IsPenSelectionHandleActive()) return;
     const int visible_height=std::max(0,height()-viewport_top());
     const auto g=PageCanvasBounds(width(),visible_height,ratio_,offset,fit_,PageToolsRightInset());
     offset=std::clamp(offset,0,g.max_pan);
     if (pan_==offset) return;
     pan_=offset;
-    web_->SetPosition(gfx::Point(g.x,g.y));
+    canvas_origin_y_=g.y;
+    web_->SetPosition(gfx::Point(g.x,page_origin_y()));
     rail_->Update(visible_height,g.max_pan,pan_);
   }
   raw_ptr<views::View> clip_;
@@ -327,6 +352,7 @@ class PageCanvasView final : public views::View, private gfx::AnimationDelegate 
   raw_ptr<PageCanvasRail> rail_;
   raw_ptr<views::View> marker_;
   int ratio_=0,pan_=0,top_=0;
+  int canvas_origin_y_=0,head_viewport_top_=0;
   bool fit_=false;
   bool head_revealed_=false;
   bool keyboard_docked_=false;
@@ -1405,8 +1431,9 @@ void Window::ResetPageTools() {
   if (panel_==Panel::kPageTools) ClosePanel();
 }
 int Window::CommittedPageTop() const {
-  return page_canvas_?page_canvas_->viewport_top()+(page_ratio_?0:web_view_->y()):0;
+  return page_canvas_?web_view_->GetBoundsInScreen().y()-root_->GetBoundsInScreen().y():0;
 }
+bool Window::PageCanvasAtTop() const { return page_canvas_ && page_canvas_->at_top(); }
 void Window::SetPageHeadRevealed(bool revealed,bool animate) {
   page_head_revealed_=revealed;
   if (page_canvas_) page_canvas_->SetHeadRevealed(revealed,animate);

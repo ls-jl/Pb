@@ -18,7 +18,8 @@ def run(source=None,output=None):
         'void Window::CancelToolbarVisibility(', 'void Window::ResetToolbarTouchTracking(',
         'bool Window::CanDragCapsule(', 'void Window::OnInputEvent(',
         'void Window::OnInputEventAck(', 'void Window::OnTouchEvent(',
-        'void Window::RenderWidgetHostDestroyed(', 'bool Window::BeginRestart(')
+        'void Window::RenderWidgetHostDestroyed(', 'bool Window::BeginRestart(',
+        'void Window::ExpandCapsuleManually(')
     methods='\n'.join(method(text,signature) for signature in signatures)
     template=Path(__file__).with_name('toolbar_lifecycle_fixture.cc').read_text()
     with tempfile.TemporaryDirectory(prefix='pen-toolbar-lifecycle-') as directory:

@@ -150,6 +150,8 @@ struct Window {
   PageHeadPull page_head_pull_;
   bool page_head_at_down_=false,page_head_revealed_=false;
   int page_ratio_=0;
+  bool canvas_at_top_=true;
+  bool PageCanvasAtTop()const{return canvas_at_top_;}
   base::TimeTicks page_document_started_;
   struct Contents {
     content::RenderWidgetHostView view;
@@ -185,6 +187,7 @@ struct Window {
   struct WeakFactory {Window* owner;Window* GetWeakPtr(){return owner;}} weak_factory_{this};
   void RebuildPanel(){}void UpdateToolbar(){}
   void SetToolbarVisible(bool);
+  void ExpandCapsuleManually();
   void QueueCapsuleSettle(base::TimeTicks);
   void RefreshCapsule(){root_->InvalidateLayout();}
   bool CaptureWebPoint(int)const{return true;}
@@ -388,8 +391,9 @@ int main(){
         "top-edge swipe hid the toolbar");
     ++cases;
   }
-  for (int variant=0;variant<6;++variant) {
+  for (int ratio : {0,1,2,3}) for (int variant=0;variant<7;++variant) {
     pen::Window window;window.capsule_metadata_widget_=&page_widget;
+    window.page_ratio_=ratio;window.canvas_at_top_=variant!=6;
     content::root_top=variant!=1;
     begin(window);
     window.page_at_top_=true;content::root_top=true;
@@ -406,6 +410,13 @@ int main(){
     release(window);window.toolbar_timer_.Fire();
     require(window.page_head_revealed_==(variant==0),"fresh root pull eligibility");
     ++cases;
+  }
+  for (int ratio : {0,1,2,3}) for (bool canvas_top : {false,true}) {
+    pen::Window window;window.dialog.visible=window.prompt.visible=false;
+    window.page_ratio_=ratio;window.canvas_at_top_=canvas_top;
+    window.ExpandCapsuleManually();
+    require(window.page_head_revealed_==canvas_top,"manual expansion ignored canvas position");
+    require(window.capsule_.expanded(),"manual expansion did not expand capsule");++cases;
   }
   std::cout<<"Actual toolbar lifecycle: "<<cases<<" timer/late callback/gesture/restart/control cases passed\n";
 }

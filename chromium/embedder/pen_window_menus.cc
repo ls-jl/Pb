@@ -1875,7 +1875,7 @@ void Window::OnTouchEvent(ui::TouchEvent* event) {
     if (contacts_.empty() && capsule_web_gesture_) CancelToolbarVisibility();
     if (contacts_.empty()) {
       auto* view=contents_?contents_->GetRenderWidgetHostView():nullptr;
-      page_head_at_down_=CanDragCapsule() && !InternalPageVisible() && !fullscreen_ && !page_ratio_ &&
+      page_head_at_down_=CanDragCapsule() && !InternalPageVisible() && !fullscreen_ && PageCanvasAtTop() &&
           content::PenRootScrollAtTop(view,page_document_started_)==true;
     }
     if (contacts_.empty() && capsule_animation_.IsRunning() && DisplaysScrollablePage()) {
@@ -1966,8 +1966,8 @@ void Window::RefreshCapsule() {
   root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
 }
 void Window::ExpandCapsuleManually() {
-  if (CanToggleToolbar() && !portrait_navigation_ && !InternalPageVisible() && !fullscreen_ && !page_ratio_)
-    SetPageHeadRevealed(page_at_top_,true);
+  if (CanToggleToolbar() && !portrait_navigation_ && !InternalPageVisible() && !fullscreen_)
+    SetPageHeadRevealed(page_at_top_ && PageCanvasAtTop(),true);
   AnimateCapsule(true);
 }
 void Window::AnimateCapsule(bool expanded) {
@@ -2006,7 +2006,7 @@ void Window::QueueCapsuleSettle(base::TimeTicks released) {
         const bool reveal=window->page_head_pull_.End();
         const bool moved=window->capsule_.End();
         if (reveal && window->page_at_top_ && !window->InternalPageVisible() &&
-            !window->fullscreen_ && !window->page_ratio_) {
+            !window->fullscreen_ && window->PageCanvasAtTop()) {
           window->SetPageHeadRevealed(true,true);window->AnimateCapsule(true);
         } else if (moved) window->AnimateCapsule(window->capsule_.expanded());
       }, weak_factory_.GetWeakPtr(), epoch));

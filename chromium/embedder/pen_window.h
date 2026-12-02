@@ -252,6 +252,7 @@ class Window final : public content::WebContentsDelegate,
   void SetPageHeadRevealed(bool revealed,bool animate);
   void SelectionHandleChanged();
   int CommittedPageTop() const;
+  bool PageCanvasAtTop() const;
   SiteMode EffectiveSiteMode() const;
   void TogglePageSiteMode();
   void BackPanel();
