@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 #include "pen_browser/pen_main_delegate.h"
+#include "pen_browser/pen-process-identity.h"
 #include "pen_browser/pen_keyboard_grapheme.h"
 #include "base/i18n/break_iterator.h"
 #include "base/command_line.h"
@@ -13,6 +14,7 @@
 #include "pen_browser/pen-code-cache-policy.h"
 #include "base/strings/string_number_conversions.h"
 #include <fcntl.h>
+#include <cstdio>
 #include <cstdlib>
 #include <limits>
 #include <sys/stat.h>
@@ -189,6 +191,17 @@ class RendererClient final : public PenExtensionsRendererHooks {
 MainDelegate::MainDelegate() = default;
 MainDelegate::~MainDelegate() = default;
 std::optional<int> MainDelegate::BasicStartupComplete() {
+  const auto* identity_command=base::CommandLine::ForCurrentProcess();
+  if(identity_command->HasSwitch("pen-process-uid")) {
+    unsigned uid=0;
+    if(!identity_command->HasSwitch("pen-runtime") ||
+        (identity_command->GetSwitchValueASCII("type").empty() && !identity_command->HasSwitch("pen-diagnostics")) ||
+        !base::StringToUint(identity_command->GetSwitchValueASCII("pen-process-uid"),&uid))return 2;
+    const auto result=security::DropIdentity(uid);
+    std::fprintf(stderr,"Pen process identity: stage=%s errno=%d uid=%u\n",result.stage,result.error,
+        static_cast<unsigned>(geteuid()));
+    if(!result.ok)return 78;
+  }
   InitializePenExtensionsClient();
   logging::LoggingSettings settings;
   settings.logging_dest = logging::LOG_TO_STDERR;

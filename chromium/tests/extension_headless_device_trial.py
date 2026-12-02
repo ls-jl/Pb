@@ -61,7 +61,7 @@ from native_session_readiness import scoped_identity, terminate_scoped_superviso
 from remote_shell import checked_shell
 
 ROOT = Path(__file__).resolve().parents[2]
-SERIALS = frozenset(('7G12000010905426', 'MEB0400008900794', 'MEA2300009007113'))
+SERIALS = frozenset(('7G12000010905426', 'MEB0400008900794', 'MEA2300009007113', 'MFB0500010603813'))
 REMOTE_PARENT = '/userdisk/secondary'
 MIN_AVAILABLE_KIB = 192 * 1024
 MAX_OWNED_KIB = 640 * 1024
@@ -251,7 +251,7 @@ def sample_rows(raw, pgid, enforce_limits=True):
     return rows
 
 
-def launch_command(remote, nonce, cdp_port, guest):
+def launch_command(remote, nonce, cdp_port, guest, process_uid=None):
     require(re.fullmatch(r'[0-9a-f]{32}', nonce) and
             remote == REMOTE_PARENT + '/chromium-extension-trial-' + nonce, 'Invalid owned root')
     engine = remote + '/runtime/pen_browser'
@@ -262,6 +262,12 @@ def launch_command(remote, nonce, cdp_port, guest):
             '--disable-dev-shm-usage', '--no-first-run', 'about:blank']
     if guest:
         args.insert(-1, '--guest')
+    identity_setup=''
+    if process_uid is not None:
+        require(type(process_uid) is int and 50000 <= process_uid < 60000, 'Invalid process identity')
+        args[1:1]=['--pen-runtime','--pen-process-uid='+str(process_uid)]
+        identity_setup=(f'chown -R {process_uid}:{process_uid} work tmp\n'
+                        'chmod 711 .\nchmod -R a+rX runtime fixtures\n')
     script = f'''set -eu
 ulimit -c 0
 cd {q(remote)}
@@ -272,13 +278,30 @@ umask 077
 printf 'version=1\npid=%s\npgid=%s\nstarttime=%s\nruntime=%s\nworkdir=%s\n' \
  "$pid" "$group" "$birth" {q(remote + '/runtime')} {q(remote + '/work')} > identity.pending
 mv identity.pending identity
-exec env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME={q(remote + '/work')} \
+{identity_setup}exec env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME={q(remote + '/work')} \
  LD_LIBRARY_PATH={q(remote + '/runtime/lib')} FONTCONFIG_FILE={q(remote + '/runtime/fonts.conf')} \
  FONTCONFIG_PATH={q(remote + '/runtime')} TMPDIR={q(remote + '/tmp')} \
  XDG_RUNTIME_DIR={q(remote + '/tmp')} {shlex.join(args)}'''
     return ('setsid sh -c ' + q(script) + ' </dev/null >' + q(remote + '/browser.log') + ' 2>&1 &\n'
             'i=0; while [ ! -f ' + q(remote + '/identity') + ' ]; do '
             'i=$((i+1)); [ "$i" -lt 50 ] || exit 73; sleep .1; done\ncat ' + q(remote + '/identity'))
+
+
+def inspect_process_identity(raw, uid):
+    fields={}
+    for line in raw.splitlines():
+        key,separator,value=line.partition(':')
+        if key in ('Uid','Gid','Groups','CapInh','CapPrm','CapEff','CapBnd','CapAmb','NoNewPrivs'):
+            require(separator and key not in fields, 'Ambiguous process security status')
+            fields[key]=value.split()
+    require(set(fields)=={'Uid','Gid','Groups','CapInh','CapPrm','CapEff','CapBnd','CapAmb','NoNewPrivs'},
+            'Incomplete process security status')
+    require(fields['Uid']==[str(uid)]*4 and fields['Gid']==[str(uid)]*4 and not fields['Groups'],
+            'Process retained privileged credentials')
+    require(fields['NoNewPrivs']==['1'] and all(len(fields[name])==1 and
+        int(fields[name][0],16)==0 for name in ('CapInh','CapPrm','CapEff','CapBnd','CapAmb')),
+        'Process retained capabilities or can gain privileges')
+    return dict(uid=uid,gid=uid,supplementary_groups=[],capabilities='empty',no_new_privileges=True)
 
 
 class Device:
@@ -666,6 +689,12 @@ def operate(args, report, payload):
         native_http = args.http_transport == 'native'
         report['http_transport'] = args.http_transport
         report['device'] = device.preflight(ports, sum(path.stat().st_size for path in payload['stage'].rglob('*') if path.is_file()), native_http)
+        process_uid=getattr(args,'process_uid',None)
+        if process_uid is not None:
+            require(not device.sh("awk -F: '$3=="+str(process_uid)+" {print $1}' /etc/passwd"),
+                    'Requested test UID belongs to a system account')
+            used=device.sh("awk '$1==\"Uid:\" {print $2}' /proc/[0-9]*/status 2>/dev/null || true").splitlines()
+            require(used and str(process_uid) not in used,'Requested test UID is active or unobservable')
         runtime_trial.FIXTURES = payload['stage'] / 'fixtures'
         ledger = fixture_bridge.DeviceLedger(device) if native_http else runtime_trial.Ledger()
         if not native_http:
@@ -701,7 +730,7 @@ def operate(args, report, payload):
                   'test "$(' + browser_count_command() + ')" -lt 2')
         require(payload['evidence']['source_inputs'] == launch.current_source_inputs(), 'Sources changed before engine launch')
         device.launch_attempted = True
-        identity = device.sh(launch_command(remote, nonce, ports['device'], args.guest))
+        identity = device.sh(launch_command(remote, nonce, ports['device'], args.guest,process_uid))
         device.owner = scoped_identity(identity, remote + '/runtime', remote + '/work')
         require(device.owner is not None, 'Native process-birth identity unavailable')
         report['owner'] = dict(device.owner)
@@ -713,6 +742,13 @@ def operate(args, report, payload):
         runtime_trial.wait_for('CDP not listening', lambda: cdp_listening(device, ports['device']), 10)
         guard.check()
         cdp = runtime_trial.CDP(endpoint, 5)
+        if process_uid is not None:
+            report['process_identity']=[]
+            for row in device.sample():
+                if device.fixture_owner and row['pid']==int(device.fixture_owner['pid']):continue
+                security=inspect_process_identity(device.sh('cat /proc/'+str(int(row['pid']))+'/status'),process_uid)
+                report['process_identity'].append(dict(pid=row['pid'],birth=row['birth'],**security))
+            require(report['process_identity'],'No nonroot browser process observed')
         api_events = native_api_probe.EventSocket(cdp.socket)
         cdp.socket = api_events
         original_call = cdp.call
@@ -833,9 +869,11 @@ def main(argv=None):
     parser.add_argument('--timeout', type=int, default=120)
     parser.add_argument('--http-transport', choices=('native', 'reverse'), default='native')
     parser.add_argument('--guest', action='store_true')
+    parser.add_argument('--process-uid',type=int,help='Explicit nonroot UID experiment; fresh owned test data only')
     parser.add_argument('--ack-no-sandbox', action='store_true')
     args = parser.parse_args(argv)
     require(args.ack_no_sandbox, 'Explicit development-only no-sandbox acknowledgment required')
+    require(args.process_uid is None or 50000 <= args.process_uid < 60000,'Invalid process identity')
     require(20 <= args.timeout <= 120, 'Timeout must be 20..120 seconds')
     require(all(1024 <= port <= 65535 for port in
         (args.http_device_port, args.cdp_device_port, args.cdp_host_port)) and

@@ -124,3 +124,38 @@ pyelftools, not the system Python. The resumed run then found the update-window
 fixture missing the newly added install-cancel boundary; that fixture now passes
 ASan/UBSan and asserts cancellation on restart. Remaining suite execution and
 new engine/runtime device acceptance are not reported as passed.
+
+## Continuation: Cache Retirement And UID Experiment
+
+Confirmed unused retired compiler products and byte-identical generated copies
+were removed from the old migration output, with per-file hashes and retained
+counterparts recorded outside Git. Actual free-space gain was 3,348,176,896
+bytes. All AMRs, rollback packages, canonical sources, active overlay layers and
+test records were preserved. Cleanup indexes are in the preceding native-check
+directory (`cache-cleanup-applied.json` and `retired-duplicates.json`).
+
+An explicit diagnostics-only `--pen-process-uid` path now performs an irreversible
+credential drop before browser initialization. It requires a single thread,
+clears supplementary groups, effective/permitted/inheritable/ambient/bounding
+capabilities, locks out new privileges and preserves an existing parent-death
+guard. Failures terminate initialization instead of continuing privileged.
+Descendant processes inherit the UID. The host and privileged supervisor are
+not changed by this mechanism; it is not namespace/seccomp sandbox acceptance.
+
+All four pens pass the source-built identity probe, including inability to
+recover root and inability to enter a root-private directory. The parent stays
+root, no account database is changed, and temporary helpers are removed. The
+checks and binary fingerprints are in
+`/srv/Pb-build/Pb/builds/security-extensions-20261203/identity-device-checks.json`.
+
+The headless extension operator has a separate opt-in nonroot experiment using
+only fresh owned test directories, with real `/proc` UID/GID/capability evidence
+required for browser processes. This experiment is not enabled by the ordinary
+supervisor. Existing Profile ownership, host/IME messages, audio/capture device
+access and OTA authorization still require production broker integration;
+ordinary applications must not be described as nonroot yet. Real browser and
+extension observations remain pending until the rebuilt candidate is exercised.
+
+The incremental engine build uses an isolated source overlay and detached
+project snapshot under the same new build directory. A later snapshot update
+must wait for the current Ninja to stop. No old build receipt is rewritten.

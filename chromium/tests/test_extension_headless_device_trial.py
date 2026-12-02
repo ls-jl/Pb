@@ -422,6 +422,29 @@ class OperatorSafetyTests(unittest.TestCase):
         self.assertNotIn('sysctl', command)
         subprocess.run(['sh', '-n'], input=command, text=True, check=True, timeout=3)
 
+    def test_nonroot_launch_only_changes_fresh_owned_directories(self):
+        command=trial.launch_command(REMOTE,NONCE,PORTS['device'],False,58973)
+        script=shlex.split(command.split(' </dev/null',1)[0])[3]
+        self.assertIn('chown -R 58973:58973 work tmp',script)
+        self.assertIn('--pen-runtime',script)
+        self.assertIn('--pen-process-uid=58973',script)
+        self.assertNotIn('chown -R 58973:58973 /',script)
+        subprocess.run(['sh','-n'],input=command,text=True,check=True,timeout=3)
+        for uid in (0,1000,49999,60000,'58973',True):
+            with self.subTest(uid=uid),self.assertRaises(ValueError):
+                trial.launch_command(REMOTE,NONCE,PORTS['device'],False,uid)
+
+    def test_nonroot_observation_requires_all_uid_gid_and_capability_facts(self):
+        raw='Uid:\t58973 58973 58973 58973\nGid:\t58973 58973 58973 58973\nGroups:\n'
+        raw+=''.join(key+':\t0000000000000000\n' for key in ('CapInh','CapPrm','CapEff','CapBnd','CapAmb'))
+        raw+='NoNewPrivs:\t1\n'
+        self.assertTrue(trial.inspect_process_identity(raw,58973)['no_new_privileges'])
+        for broken in (raw.replace('58973 58973 58973 58973','58973 0 58973 58973',1),
+                       raw.replace('Groups:\n','Groups:\t0\n'),
+                       raw.replace('NoNewPrivs:\t1','NoNewPrivs:\t0'),
+                       raw.replace('CapEff:\t0000000000000000','CapEff:\t0000000000000001'),
+                       raw+'Uid:\t58973 58973 58973 58973\n'):
+            with self.assertRaises(ValueError):trial.inspect_process_identity(broken,58973)
     def test_constructor_rejects_unknown_device_or_unowned_root_without_adb(self):
         with patch.object(trial.subprocess, 'check_output') as adb:
             for serial, root, nonce in (('unknown', REMOTE, NONCE),
