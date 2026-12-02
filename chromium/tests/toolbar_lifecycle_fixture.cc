@@ -133,6 +133,8 @@ struct Window {
   bool closing_=false,exiting_=false,fullscreen_=false;int pending_restart_=0;
   UpdateControllerBoundary* update_controller_=nullptr;
   bool updates_stopped_=false;
+  unsigned local_install_cancellations=0;
+  void CancelLocalExtensionInstall(){++local_install_cancellations;}
   Panel panel_=Panel::kNone;
   Surface surface,dialog,prompt;Surface* toolbar_=&surface;Surface* dialogs_=&dialog;Surface* capture_prompt_=&prompt;
   Surface* back_=&surface;Surface* forward_=&surface;Surface* tabs_button_=&surface;Surface* tabs_new_button_=&surface;
@@ -259,7 +261,11 @@ int main(){
   for(int code:{72,73,75}) {
     pen::Window window;arm(window);auto late=window.toolbar_timer_.callback;
     const auto stops=window.toolbar_timer_.stops;
+    window.context_.value.extension_boundary.on_suspend=[&] {
+      require(window.local_install_cancellations==1,"extension suspension preceded local install cancellation");
+    };
     require(window.BeginRestart(code),"valid restart refused");
+    require(window.local_install_cancellations==1,"restart did not cancel local extension installation exactly once");
     require(window.context_.value.extension_boundary.suspended,"restart kept extension management admitted");
     require(!window.toolbar_timer_.callback && window.toolbar_timer_.stops==stops+1,"restart did not cancel timer");
     late();require(window.animations==0 && window.surface.changes==0,"already-dispatched callback escaped restart gate");++cases;
@@ -276,6 +282,7 @@ int main(){
   }
   {
     pen::Window window;arm(window);require(!window.BeginRestart(99),"invalid restart accepted");
+    require(window.local_install_cancellations==0,"invalid restart cancelled local extension installation");
     require(!window.context_.value.extension_boundary.suspended,"rejected restart suspended extension management");
     require(bool(window.toolbar_timer_.callback),"invalid restart changed pending timer");
     window.toolbar_timer_.Fire();require(window.animations==1,"normal snap lost after rejected restart");++cases;

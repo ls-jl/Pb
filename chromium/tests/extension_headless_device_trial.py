@@ -424,7 +424,7 @@ class Device:
  [ "$group" = "$expected_group" ] || exit 76
  owned_birth=$birth; owned_group=$group
  file="$p/smaps_rollup"; [ -r "$file" ] || file="$p/smaps"
- memory=$(awk '$1=="Pss:" {p+=$2; a=1} $1=="SwapPss:" {s+=$2; b=1} END {if(!a || !b) exit 76; printf "%d|%d",p,s}' "$file") || {
+ memory=$(awk '$1=="Pss:" {p+=$2; a=1} $1=="SwapPss:" {s+=$2; b=1} END {if(!a || !b) exit 76; printf "%d|%d",p,s}' "$file" 2>/dev/null) || {
   [ ! -d "$p" ] && continue
   if pen_read_stat "$p/stat" && [ "$birth" != "$owned_birth" ]; then continue; fi
   exit 76
@@ -839,6 +839,13 @@ def operate(args, report, payload):
         native_api_probe.probe_native_extended_apis(connection, ledger, device.deadline,
                                                    report['native_extended_apis'])
         guard.check()
+        if process_uid is not None:
+            report['process_identity_after_extensions']=[]
+            for row in device.sample():
+                if device.fixture_owner and row['pid']==int(device.fixture_owner['pid']):continue
+                security=inspect_process_identity(device.sh('cat /proc/'+str(int(row['pid']))+'/status'),process_uid)
+                report['process_identity_after_extensions'].append(dict(pid=row['pid'],birth=row['birth'],**security))
+            require(report['process_identity_after_extensions'],'No browser process after extension execution')
     finally:
         if device.fixture_launch_attempted:
             try:
