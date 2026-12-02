@@ -14,7 +14,6 @@
 #include "pen_browser/pen-code-cache-policy.h"
 #include "base/strings/string_number_conversions.h"
 #include <fcntl.h>
-#include <cstdio>
 #include <cstdlib>
 #include <limits>
 #include <sys/stat.h>
@@ -191,6 +190,10 @@ class RendererClient final : public PenExtensionsRendererHooks {
 MainDelegate::MainDelegate() = default;
 MainDelegate::~MainDelegate() = default;
 std::optional<int> MainDelegate::BasicStartupComplete() {
+  logging::LoggingSettings settings;
+  settings.logging_dest = logging::LOG_TO_STDERR;
+  logging::InitLogging(settings);
+  logging::SetLogItems(true, true, true, false);
   const auto* identity_command=base::CommandLine::ForCurrentProcess();
   if(identity_command->HasSwitch("pen-process-uid")) {
     unsigned uid=0;
@@ -198,15 +201,10 @@ std::optional<int> MainDelegate::BasicStartupComplete() {
         (identity_command->GetSwitchValueASCII("type").empty() && !identity_command->HasSwitch("pen-diagnostics")) ||
         !base::StringToUint(identity_command->GetSwitchValueASCII("pen-process-uid"),&uid))return 2;
     const auto result=security::DropIdentity(uid);
-    std::fprintf(stderr,"Pen process identity: stage=%s errno=%d uid=%u\n",result.stage,result.error,
-        static_cast<unsigned>(geteuid()));
+    LOG(WARNING)<<"Pen process identity: stage="<<result.stage<<" errno="<<result.error<<" uid="<<geteuid();
     if(!result.ok)return 78;
   }
   InitializePenExtensionsClient();
-  logging::LoggingSettings settings;
-  settings.logging_dest = logging::LOG_TO_STDERR;
-  logging::InitLogging(settings);
-  logging::SetLogItems(true, true, true, false);
   auto* command = base::CommandLine::ForCurrentProcess();
   if (!GeneratedCodeCacheCommandAllowed(command->HasSwitch("pen-generated-code-cache"),
           command->GetSwitchValueASCII("pen-generated-code-cache"),command->HasSwitch("pen-diagnostics"),
