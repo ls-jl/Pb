@@ -84,13 +84,6 @@
 
 namespace pen {
 namespace {
-void TraceCanvasPull(int stage,int ratio,int flags,int result,int delta=0) {
-  static unsigned count=0;
-  if (count>=128 || !base::CommandLine::ForCurrentProcess()->HasSwitch("pen-diagnostics")) return;
-  ++count;
-  LOG(WARNING)<<"Pen canvas pull stage="<<stage<<" ratio="<<ratio<<" flags="<<flags
-      <<" result="<<result<<" delta="<<delta;
-}
 void FadePanelView(views::View* view, float opacity, int duration) {
   if (!view->layer()) return;
   ui::ScopedLayerAnimationSettings settings(view->layer()->GetAnimator());
@@ -1884,9 +1877,6 @@ void Window::OnTouchEvent(ui::TouchEvent* event) {
       auto* view=contents_?contents_->GetRenderWidgetHostView():nullptr;
       page_head_at_down_=CanDragCapsule() && !InternalPageVisible() && !fullscreen_ && PageCanvasAtTop() &&
           content::PenRootScrollAtTop(view,page_document_started_)==true;
-      const auto root_top=content::PenRootScrollAtTop(view,page_document_started_);
-      TraceCanvasPull(20,page_ratio_,CanDragCapsule()+2*PageCanvasAtTop()+4*page_head_at_down_,
-          root_top.has_value()?(*root_top?2:1):0);
     }
     if (contacts_.empty() && capsule_animation_.IsRunning() && DisplaysScrollablePage()) {
       const auto point = event->root_location();
@@ -2015,7 +2005,6 @@ void Window::QueueCapsuleSettle(base::TimeTicks released) {
         if (!window->CanDragCapsule()) { window->CancelToolbarVisibility(); return; }
         const bool reveal=window->page_head_pull_.End();
         const bool moved=window->capsule_.End();
-        TraceCanvasPull(22,window->page_ratio_,reveal+2*window->page_at_top_+4*window->PageCanvasAtTop(),moved);
         if (reveal && window->page_at_top_ && !window->InternalPageVisible() &&
             !window->fullscreen_ && window->PageCanvasAtTop()) {
           window->SetPageHeadRevealed(true,true);window->AnimateCapsule(true);
@@ -2055,7 +2044,6 @@ void Window::OnInputEvent(const content::RenderWidgetHost& widget,
   if (gesture.SourceDevice()!=blink::WebGestureDevice::kTouchscreen || !CanDragCapsule()) return;
   if (type==Type::kGestureScrollBegin && !contacts_.empty() && !capsule_controls_held_) {
     const bool head=page_head_at_down_;
-    TraceCanvasPull(21,page_ratio_,head+2*(contacts_.size()==1),0);
     CancelToolbarVisibility();
     page_head_pull_.Begin(head && contacts_.size()==1);
     capsule_web_gesture_=true;
@@ -2098,8 +2086,6 @@ void Window::OnInputEventAck(const content::RenderWidgetHost& widget,
             ack==blink::mojom::InputEventResultState::kNotConsumed) ||
            content::PenRootTopOverscrollSince(contents_->GetRenderWidgetHostView(),event.TimeStamp()));
       page_head_pull_.Move(update.delta_x,update.delta_y,head_unconsumed);
-      TraceCanvasPull(23,page_ratio_,head_unconsumed+2*applied,
-          static_cast<int>(source)*16+static_cast<int>(ack),static_cast<int>(update.delta_y));
       const bool top_swipe=capsule_top_swipe_allowed_ && page_at_top_ && !InternalPageVisible() && !fullscreen_ &&
           &widget==capsule_metadata_widget_ && vertical && update.delta_y<0 &&
           ((source==blink::mojom::InputEventResultSource::kCompositorThread &&
