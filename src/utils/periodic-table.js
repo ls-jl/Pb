@@ -1,9 +1,53 @@
-export const CELL_WIDTH = 66
-export const CELL_HEIGHT = 78
-export const TABLE_WIDTH = 18 * CELL_WIDTH + 28
-export const TABLE_HEIGHT = 10 * CELL_HEIGHT + 30
-export const MIN_ZOOM = 0.35
-export const MAX_ZOOM = 3
+import layout from '../data/periodic-layout.json'
+
+export const CELL_WIDTH = layout.cellWidth
+export const CELL_HEIGHT = layout.cellHeight
+export const TABLE_WIDTH = layout.columns * CELL_WIDTH + layout.left
+export const TABLE_HEIGHT = layout.rows * CELL_HEIGHT + layout.top + layout.bottom
+export const MIN_ZOOM = layout.minZoom
+export const MAX_ZOOM = layout.maxZoom
+
+export function elementBounds(element) {
+  return { x: layout.left + (element.column - 1) * CELL_WIDTH,
+    y: layout.top + (element.row - 1) * CELL_HEIGHT,
+    width: CELL_WIDTH - layout.gap, height: CELL_HEIGHT - layout.gap }
+}
+
+export function periodicHitIndex(elements) {
+  const cells = new Map(elements.map(element => [(element.row - 1) * layout.columns + element.column - 1, element]))
+  return (x, y) => {
+    const column = Math.floor((x - layout.left) / CELL_WIDTH), row = Math.floor((y - layout.top) / CELL_HEIGHT)
+    if (column < 0 || column >= layout.columns || row < 0 || row >= layout.rows) return null
+    if (x - layout.left - column * CELL_WIDTH >= CELL_WIDTH - layout.gap ||
+        y - layout.top - row * CELL_HEIGHT >= CELL_HEIGHT - layout.gap) return null
+    return cells.get(row * layout.columns + column) || null
+  }
+}
+
+export class PeriodicPresentation {
+  constructor(tiles) { this.catalog = tiles; this.reset() }
+  reset() { this.key = ''; this.zoom = -1; this.tiles = Object.freeze([]) }
+  present(view) {
+    const s = view.zoom, size = layout.tileSize
+    const left = Math.max(0, Math.floor(-view.x / s / size))
+    const top = Math.max(0, Math.floor(-view.y / s / size))
+    const right = Math.min(Math.ceil(TABLE_WIDTH / size), Math.ceil((view.width - view.x) / s / size))
+    const bottom = Math.min(Math.ceil(TABLE_HEIGHT / size), Math.ceil((view.height - view.y) / s / size))
+    let visible = s > layout.detailThreshold ? this.catalog.filter(tile =>
+      tile.column >= left && tile.column < right && tile.row >= top && tile.row < bottom) : []
+    if (visible.reduce((bytes, tile) => bytes + tile.width * tile.height * 4 * layout.detailScale ** 2, 0) > layout.detailBudgetBytes) visible = []
+    const key = visible.map(tile => tile.key).join(',')
+    if (key !== this.key || s !== this.zoom) {
+      this.tiles = Object.freeze(visible.map(tile => Object.freeze({ key: tile.key, src: tile.src,
+        style: Object.freeze({ left: tile.column * size * s + 'px', top: tile.row * size * s + 'px',
+          width: tile.width * s + 'px', height: tile.height * s + 'px' }) })))
+      this.key = key; this.zoom = s
+    }
+    return { tiles: this.tiles, world: { left: view.x + 'px', top: view.y + 'px',
+      width: TABLE_WIDTH * s + 'px', height: TABLE_HEIGHT * s + 'px' },
+    overview: { width: TABLE_WIDTH * s + 'px', height: TABLE_HEIGHT * s + 'px' } }
+  }
+}
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value))
 
@@ -24,15 +68,19 @@ export class PeriodicViewport {
   constructor(width, height) {
     this.width = width
     this.height = height
-    this.zoom = Math.max(0.7, Math.min(1, width / TABLE_WIDTH))
+    this.resetView()
+  }
+  resetView() {
+    this.zoom = 1
     this.x = 0
     this.y = 0
     this.resetGesture()
     this.constrain()
   }
   constrain() {
-    this.x = clamp(this.x, Math.min(0, this.width - TABLE_WIDTH * this.zoom), 0)
-    this.y = clamp(this.y, Math.min(0, this.height - TABLE_HEIGHT * this.zoom), 0)
+    const bound = (value, viewport, content) => content <= viewport ? (viewport - content) / 2 : clamp(value, viewport - content, 0)
+    this.x = bound(this.x, this.width, TABLE_WIDTH * this.zoom)
+    this.y = bound(this.y, this.height, TABLE_HEIGHT * this.zoom)
   }
   resize(width, height) {
     this.width = width
@@ -49,7 +97,7 @@ export class PeriodicViewport {
     this.constrain()
   }
   fit() {
-    this.zoom = Math.max(MIN_ZOOM, Math.min(1, this.width / TABLE_WIDTH))
+    this.zoom = Math.max(MIN_ZOOM, Math.min(1, this.width / TABLE_WIDTH, this.height / TABLE_HEIGHT))
     this.x = this.y = 0
     this.resetGesture()
     this.constrain()
@@ -70,9 +118,9 @@ export class PeriodicViewport {
     this.move(points)
   }
   move(points) {
-    if (points.length > 2) { this.waitForRelease = this.blockTap = true; return }
-    if (this.waitForRelease) return
-    if (!this.first) return
+    if (points.length > 2) { this.waitForRelease = this.blockTap = true; return false }
+    if (this.waitForRelease || !this.first) return false
+    const previousX = this.x, previousY = this.y, previousZoom = this.zoom
     if (points.length >= 2) {
       this.blockTap = true
       const pair = points.slice(0, 2)
@@ -96,6 +144,7 @@ export class PeriodicViewport {
         this.constrain()
       }
     }
+    return this.x !== previousX || this.y !== previousY || this.zoom !== previousZoom
   }
   end(points, remaining, now) {
     const first = this.first
@@ -109,14 +158,15 @@ export class PeriodicViewport {
   }
 }
 
-export class PbEntry {
+export class PeriodicEntry {
   constructor() { this.reset() }
-  reset() { this.count = 0; this.last = -1; this.entered = false }
+  reset() { this.count = 0; this.last = -1; this.target = null; this.entered = false }
   tap(number, now) {
     if (this.entered) return false
-    if (number !== 82) { this.reset(); return false }
+    if (number !== 24 && number !== 82) { this.reset(); return false }
     if (!Number.isFinite(now)) { this.reset(); return false }
-    this.count = this.last >= 0 && now >= this.last && now - this.last <= 800 ? this.count + 1 : 1
+    this.count = this.target === number && this.last >= 0 && now >= this.last && now - this.last <= 800 ? this.count + 1 : 1
+    this.target = number
     this.last = now
     if (this.count !== 5) return false
     this.entered = true

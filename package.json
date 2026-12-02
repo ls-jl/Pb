@@ -1,7 +1,7 @@
 {
   "name": "pb",
   "projectName": "Pb",
-  "appName": "元素周期表Pro",
+  "appName": "元素周期表",
   "appid": "8001237796221269",
   "version": "1.1.2",
   "description": "Offline Falcon periodic table with the Pb browser for ARM64 HaasUI dictionary pens",

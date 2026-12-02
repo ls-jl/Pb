@@ -9,9 +9,9 @@ compile to Falcon widgets; the periodic table does not use a WebView or Chromium
 
 ## Product Purpose
 
-The installed name is 元素周期表Pro. Its first page is an offline, readable
+The installed name is 元素周期表. Its first page is a fullscreen, offline
 periodic table of all 118 elements with native two-finger zoom and panning.
-Five consecutive taps on the Pb element open the existing Falcon browser launcher.
+Five consecutive taps on either Cr or Pb open the existing Falcon browser launcher.
 
 ## Capabilities and Constraints
 
@@ -26,7 +26,7 @@ Five consecutive taps on the Pb element open the existing Falcon browser launche
 
 ## Brand Commitments
 
-Project and GitHub repository: Pb. Installed name: 元素周期表Pro. Chromium remains
+Project and GitHub repository: Pb. Installed name: 元素周期表. Chromium remains
 the engine name and its attribution, API names and compatibility protocols remain.
 
 ## Evidence on Hand

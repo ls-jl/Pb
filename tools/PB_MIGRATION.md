@@ -3,7 +3,7 @@
 ## Identity and Compatibility
 
 - Project and private GitHub repository: `Pb`, <https://github.com/ls-jl/Pb>.
-- Installed application name: `元素周期表Pro`.
+- Installed application name: `元素周期表` (initial rename builds used `元素周期表Pro`).
 - Branch: `feat/branding-launch`, based on `efe5cf5`.
 - Version remains `1.1.2`; App ID remains `8001237796221269`.
 - Browser data, Profile IDs, Cookie storage, JSAPI contracts, `chromium://`,
@@ -19,8 +19,16 @@ start Chromium, Weston or a GPU session. The 118-element dataset preserves
 CIAAW 2024 full and abridged standard atomic weights, including intervals and
 uncertainties. Elements without a standard atomic weight are explicitly marked.
 
+The table fills the page without fixed title, legend or detail bands. It starts
+at readable 100% scale for panning; tapping the zoom percentage fits all 118
+elements. Zoom and element details use small floating controls. A data-bound
+overview and visible detail tiles replace per-move
+rebuilding of all element widgets. Drawing and hit testing share
+`src/data/periodic-layout.json`; the tile budget is bounded, and paint timers
+and gesture controllers are not reactive Vue state.
+
 Pan and two-finger zoom use a bounded viewport model. Tap an element to inspect
-its exact standard atomic weight. Tap Pb five times, with no intervening pan,
+its exact standard atomic weight. Tap either Cr or Pb five times, with no intervening pan,
 zoom or other element selection, to enter `browser`. This is the original
 Falcon browser launcher; `frame` remains the native browser hole page.
 An already submitted self-update may resume the existing launcher only when
@@ -30,6 +38,11 @@ Chinese element-name images and the 240x240 Pb icon are generated from the
 pinned official Noto CJK source. See `assets/licenses/pb-icon/README.md` and
 `src/assets/periodic/provenance.json`; no installed firmware font is assumed to
 contain the newest element names.
+The full chart and detail-tile hashes are in
+`src/assets/periodic-chart/provenance.json`, including their dataset, geometry,
+generator and pinned-font inputs. These source checks do not certify native
+frame rate; existing installed packages retain their original identity until
+the next explicitly requested build and install.
 
 ## Directory Mapping
 
@@ -83,5 +96,15 @@ Their hashes and upstream notices must not be rewritten for branding.
   environment overrides without modifying unrelated SDKs or user data.
 - Falcon Web preview is a UI check only. It is not evidence of physical
   touchscreen pinch behavior or native GPU/browser acceptance.
+
+The fullscreen-table follow-up passed the production Falcon page compilation,
+native asset plugin checks, gesture/lifecycle tests, and the existing launcher
+and application-lifecycle regressions. `npm run build:web` also passed. SDK Web
+preview checks covered 936x280, 960x266, 280x936, 266x960, 568x1210 and 1210x568:
+the table viewport starts at (0,0), defaults to 100% scale, and the zoom controls
+and element detail card remain inside the screen. These are source/preview
+results, not a measured native frame-rate improvement. Panning tests verify
+reuse of tile styles, coalescing of 300 input updates into one pending paint,
+and cancellation on release or page hide.
 
 No AMR packaging, device install, code push or release is part of this rename.

@@ -1,14 +1,19 @@
 <template>
   <div ref="periodicRoot" class="periodic-page">
-    <div class="table-toolbar">
-      <text class="table-title">{{ title }}</text>
-      <div class="zoom-tools">
-        <text class="zoom-button" @click="changeZoom(-0.15)">−</text>
-        <text class="zoom-value" @click="fitTable">{{ zoomLabel }}</text>
-        <text class="zoom-button" @click="changeZoom(0.15)">+</text>
+    <div class="table-viewport" :style="viewportStyle" @touchstart="touchStart"
+      @touchmove="touchMove" @touchend="touchEnd" @touchcancel="touchCancel">
+      <div v-if="shown" class="table-world" :style="worldStyle">
+        <image class="chart-image" :style="overviewStyle" :src="chart.overview" resize="stretch"></image>
+        <image v-for="tile in tiles" :key="tile.key" class="chart-image" :style="tile.style" :src="tile.src" resize="stretch"></image>
+        <div v-if="selected" class="selected-cell" :style="selectionStyle"></div>
       </div>
     </div>
-    <div class="selection-band">
+    <div v-if="shown && !selected" class="zoom-tools" :style="zoomStyle">
+      <text class="zoom-button" @click="changeZoom(-0.15)">−</text>
+      <text class="zoom-value" @click="fitTable">{{ zoomLabel }}</text>
+      <text class="zoom-button" @click="changeZoom(0.15)">+</text>
+    </div>
+    <div v-if="shown && selected" class="element-details" :style="detailsStyle">
       <div class="selection-symbol" @click="tapSelection">
         <text class="selected-symbol">{{ selected.symbol }}</text>
         <image class="selected-name" :src="glyphs[selected.symbol]" resize="contain"></image>
@@ -18,131 +23,94 @@
         <text class="selected-weight">{{ selected.standard ? 'Ar = ' + selected.standard : '无标准原子量' }}</text>
         <text class="selected-position">{{ positionLabel }}</text>
       </div>
-      <text v-if="width >= 500" class="data-edition">CIAAW
-2024</text>
-    </div>
-    <div class="table-legend">
-      <text class="legend legend-main">主族</text><text class="legend legend-transition">过渡区</text>
-      <text class="legend legend-lanthanoids">镧系</text><text class="legend legend-actinoids">锕系</text>
-    </div>
-    <div class="table-viewport" :style="viewportStyle" @touchstart="touchStart"
-      @touchmove="touchMove" @touchend="touchEnd" @touchcancel="touchCancel">
-      <text v-for="label in labels" :key="label.key" class="table-axis" :style="label.style">{{ label.text }}</text>
-      <div v-for="cell in cells" :key="cell.element.number" class="element-cell" :style="cell.style">
-        <text class="element-number" :style="cell.numberStyle">{{ cell.element.number }}</text>
-        <text class="element-symbol" :style="cell.symbolStyle">{{ cell.element.symbol }}</text>
-        <image v-if="view.zoom >= 0.6" :style="cell.nameStyle" :src="glyphs[cell.element.symbol]" resize="contain"></image>
-        <text v-if="view.zoom >= 0.85" class="element-weight" :style="cell.weightStyle">{{ cell.element.displayWeight }}</text>
-      </div>
-      <div v-for="series in seriesCells" :key="series.label" class="series-cell" :style="series.style">
-        <text :style="series.textStyle">{{ series.range }}</text><text :style="series.textStyle">{{ series.label }}</text>
-      </div>
+      <text class="details-close" @click="closeDetails">×</text>
     </div>
   </div>
 </template>
 
 <script>
 import { browserPlayer } from 'browser'
-import appMetadata from '../../../package.json'
 import dataset from '../../data/periodic-elements.json'
 import glyphs from '../../data/periodic-glyphs'
-import { PeriodicViewport, PbEntry, touchPoints, resumeInstalledUpdate, CELL_WIDTH, CELL_HEIGHT } from '../../utils/periodic-table'
+import chart from '../../data/periodic-chart'
+import { PeriodicViewport, PeriodicEntry, PeriodicPresentation, elementBounds, periodicHitIndex, touchPoints, resumeInstalledUpdate } from '../../utils/periodic-table'
 
-const COLORS = { main: '#e0eee5', 'transition-region': '#dfebf5', halogens: '#f6e1e3',
-  noble: '#ece4f4', lanthanoids: '#dcefed', actinoids: '#f7e8d7' }
 const ELEMENTS = Object.freeze(dataset.elements.map(element => Object.freeze(element)))
-const box = element => ({ x: 28 + (element.column - 1) * CELL_WIDTH, y: 26 + (element.row - 1) * CELL_HEIGHT })
+const hitElement = periodicHitIndex(ELEMENTS)
 
 export default {
   name: 'periodic-table',
   data() {
-    return { title: appMetadata.appName, glyphs, selected: ELEMENTS[81], width: 936, height: 280,
-      view: { zoom: 0.75, x: 0, y: 0 }, shown: false, epoch: 0, navigating: false, paintTimer: null }
+    return { glyphs, chart, selected: null, width: 936, height: 280, shown: false,
+      worldStyle: {}, overviewStyle: {}, tiles: [], zoomLabel: '', selectionStyle: {}, detailsStyle: {} }
   },
   computed: {
-    boardTop() { return 118 },
-    boardHeight() { return Math.max(64, this.height - this.boardTop) },
-    viewportStyle() { return { width: this.width + 'px', height: this.boardHeight + 'px' } },
-    zoomLabel() { return Math.round(this.view.zoom * 100) + '%' },
-    positionLabel() { return '第 ' + this.selected.period + ' 周期 · ' + (this.selected.group ?
+    viewportStyle() { return { width: this.width + 'px', height: this.height + 'px' } },
+    zoomStyle() { return { left: Math.round((this.width - 112) / 2) + 'px' } },
+    positionLabel() { return !this.selected ? '' : '第 ' + this.selected.period + ' 周期 · ' + (this.selected.group ?
       '第 ' + this.selected.group + ' 族' : this.selected.region === 'lanthanoids' ? '镧系' : '锕系') },
-    cells() {
-      const s = this.view.zoom
-      return ELEMENTS.map(element => {
-        const p = box(element), x = p.x * s + this.view.x, y = p.y * s + this.view.y
-        return { element, x, y, style: { left: x + 'px', top: y + 'px', width: (CELL_WIDTH - 3) * s + 'px',
-          height: (CELL_HEIGHT - 3) * s + 'px', backgroundColor: COLORS[element.region],
-          borderColor: element.number === this.selected.number ? '#186447' : '#b9c9cf',
-          borderWidth: element.number === this.selected.number ? '2px' : '1px' },
-          numberStyle: this.textStyle(3, 2, Math.max(7, 11 * s), 15 * s),
-          symbolStyle: this.textStyle(3, 16, Math.max(10, 25 * s), 30 * s),
-          nameStyle: { position: 'absolute', left: 3 * s + 'px', top: 46 * s + 'px', width: 16 * s + 'px', height: 16 * s + 'px' },
-          weightStyle: this.textStyle(3, 63, 11 * s, 13 * s) }
-      }).filter(cell => cell.x + CELL_WIDTH * s >= 0 && cell.x <= this.width && cell.y + CELL_HEIGHT * s >= 0 && cell.y <= this.boardHeight)
-    },
-    labels() {
-      const s = this.view.zoom, result = []
-      for (let column = 1; column <= 18; column += 1) result.push({ key: 'g' + column, text: String(column),
-        style: { left: (28 + (column - 1) * CELL_WIDTH) * s + this.view.x + 'px', top: this.view.y + 'px',
-          width: CELL_WIDTH * s + 'px', height: 24 * s + 'px', fontSize: Math.max(8, 12 * s) + 'px' } })
-      for (let row = 1; row <= 10; row += 1) if (row !== 8) result.push({ key: 'p' + row, text: row < 8 ? String(row) : row === 9 ? '镧' : '锕',
-        style: { left: this.view.x + 'px', top: (26 + (row - 1) * CELL_HEIGHT + 22) * s + this.view.y + 'px',
-          width: 25 * s + 'px', height: 24 * s + 'px', fontSize: Math.max(8, 12 * s) + 'px' } })
-      return result
-    },
-    seriesCells() {
-      const s = this.view.zoom
-      return [{ row: 6, range: '57–71', label: '镧系' }, { row: 7, range: '89–103', label: '锕系' }].map(value => ({ ...value,
-        style: { left: (28 + 2 * CELL_WIDTH) * s + this.view.x + 'px', top: (26 + (value.row - 1) * CELL_HEIGHT) * s + this.view.y + 'px',
-          width: (CELL_WIDTH - 3) * s + 'px', height: (CELL_HEIGHT - 3) * s + 'px' },
-        textStyle: { fontSize: Math.max(8, 11 * s) + 'px', color: '#344b56' } }))
-    },
   },
   mounted() {
-    Object.defineProperty(this, 'entry', { value: new PbEntry() })
-    Object.defineProperty(this, 'model', { value: new PeriodicViewport(this.width, this.boardHeight), writable: true })
+    for (const [name, value] of Object.entries({ entry: new PeriodicEntry(), model: new PeriodicViewport(this.width, this.height),
+      painter: new PeriodicPresentation(chart.tiles), paintTimer: null, measureRequest: null,
+      epoch: 0, navigating: false, interacted: false, pendingSize: null, painted: null, selectionY: 0 })) {
+      Object.defineProperty(this, name, { value, writable: true })
+    }
     this.onShow()
   },
   methods: {
-    textStyle(left, top, size, height) { return { position: 'absolute', left: left * this.view.zoom + 'px', top: top * this.view.zoom + 'px', fontSize: size + 'px', height: height + 'px' } },
     onShow() {
-      this.shown = true; this.navigating = false; this.epoch += 1
       if (!this.model) return
+      this.shown = true; this.navigating = false; this.epoch += 1
+      this.model.resetGesture(); this.pendingSize = null
       this.entry.reset()
       try {
         const raw = browserPlayer.getSystemDisplayConfig(), config = typeof raw === 'string' ? JSON.parse(raw) : raw
-        if (config && Number.isInteger(config.width) && Number.isInteger(config.height) &&
-            config.width >= 64 && config.width <= 4096 && config.height >= 160 && config.height <= 4096) {
-          this.width = config.width; this.height = config.height
-        }
-      } catch (_) { /* The table stays usable without a native display query. */ }
-      this.model.resize(this.width, this.boardHeight)
+        if (config) this.resize(config.width, config.height)
+      } catch (_) { /* Keep the last verified viewport when native configuration is unavailable. */ }
       this.present()
-      if (this.$nextTick) this.$nextTick(() => this.measureViewport(this.epoch))
+      if (this.$nextTick) { const epoch = this.epoch; this.$nextTick(() => this.measureViewport(epoch)) }
       this.recoverUpdate(this.epoch)
     },
+    resize(width, height) {
+      if (!Number.isFinite(width) || !Number.isFinite(height) || width < 64 || width > 4096 || height < 160 || height > 4096) return
+      if (width === this.width && height === this.height) { this.pendingSize = null; return }
+      if (this.model.first) { this.pendingSize = { width, height }; return }
+      this.pendingSize = null
+      this.width = width; this.height = height
+      this.model.resize(width, height)
+      if (!this.interacted) this.model.resetView()
+      this.entry.reset()
+      this.present()
+    },
     async measureViewport(epoch) {
+      if (!this.shown || epoch !== this.epoch) return
+      const ticket = { timer: null, cancel: null }
       try {
         const dom = this.$page && this.$page.$dom
         if (!dom || !dom.getComponentRect) return
+        if (this.measureRequest) this.measureRequest.cancel()
+        this.measureRequest = ticket
         const result = await Promise.race([Promise.resolve(dom.getComponentRect(this.$refs.periodicRoot)),
-          new Promise(resolve => setTimeout(() => resolve(null), 300))])
+          new Promise(resolve => { ticket.cancel = () => resolve(null); ticket.timer = setTimeout(ticket.cancel, 300) })])
         const size = result && (result.size || result)
-        if (!this.shown || epoch !== this.epoch || !size || !Number.isFinite(size.width) || !Number.isFinite(size.height) ||
-            size.width < 64 || size.width > 4096 || size.height < 160 || size.height > 4096) return
-        this.width = size.width; this.height = size.height
-        this.model.resize(this.width, this.boardHeight)
-        this.present()
-      } catch (_) { /* Retain the configured Falcon geometry on measurement failure. */ }
+        if (this.shown && epoch === this.epoch && this.measureRequest === ticket && size) this.resize(size.width, size.height)
+      } catch (_) { /* Native configuration remains the geometry fallback. */ }
+      finally { if (ticket.timer !== null) clearTimeout(ticket.timer); if (this.measureRequest === ticket) this.measureRequest = null }
     },
     onHide() { this.leave() },
     onUnload() { this.leave() },
     leave() {
-      this.shown = false; this.epoch += 1
-      if (this.model) this.model.resetGesture()
+      this.shown = false
+      if (!this.model) return
+      this.epoch += 1
+      this.model.resetGesture()
       if (this.entry) this.entry.reset()
       if (this.paintTimer !== null) clearTimeout(this.paintTimer)
       this.paintTimer = null
+      if (this.measureRequest) { this.measureRequest.cancel(); if (this.measureRequest.timer !== null) clearTimeout(this.measureRequest.timer) }
+      this.measureRequest = null; this.pendingSize = null; this.tiles = []; this.painted = null
+      if (this.painter) this.painter.reset()
     },
     async recoverUpdate(epoch) {
       try {
@@ -151,31 +119,67 @@ export default {
         if (this.shown && epoch === this.epoch && resumeInstalledUpdate(status)) this.openBrowser(true)
       } catch (_) { /* Missing updater support does not block the table. */ }
     },
-    present() { this.view = { zoom: this.model.zoom, x: this.model.x, y: this.model.y } },
+    present() {
+      const model = this.model, previous = this.painted
+      if (previous && previous.x === model.x && previous.y === model.y && previous.zoom === model.zoom &&
+          previous.width === model.width && previous.height === model.height && previous.selected === this.selected) return
+      const next = this.painter.present(model)
+      this.worldStyle = next.world
+      if (!previous || previous.zoom !== model.zoom) { this.overviewStyle = next.overview; this.zoomLabel = Math.round(model.zoom * 100) + '%' }
+      if (this.tiles !== next.tiles) this.tiles = next.tiles
+      if (this.selected) {
+        const box = elementBounds(this.selected), s = model.zoom, height = Math.min(84, Math.floor((this.height - 24) / 2)), width = Math.min(420, this.width - 16)
+        this.selectionStyle = { left: box.x * s + 'px', top: box.y * s + 'px', width: box.width * s + 'px', height: box.height * s + 'px' }
+        this.detailsStyle = { left: Math.round((this.width - width) / 2) + 'px', top: (this.selectionY < this.height / 2 ? this.height - height - 8 : 8) + 'px', width: width + 'px', height: height + 'px' }
+      }
+      this.painted = { x: model.x, y: model.y, zoom: model.zoom, width: model.width, height: model.height, selected: this.selected }
+    },
     queuePresent() {
       if (this.paintTimer !== null || !this.shown) return
       const epoch = this.epoch
-      this.paintTimer = setTimeout(() => { this.paintTimer = null; if (this.shown && epoch === this.epoch) this.present() }, 24)
+      this.paintTimer = setTimeout(() => { this.paintTimer = null; if (this.shown && epoch === this.epoch) this.present() }, 16)
     },
-    localPoints(event, ending = false) { return touchPoints(event, ending).map(point => ({ ...point, y: point.y - this.boardTop })) },
-    touchStart(event) { const points = this.localPoints(event); if (points.length > 1) this.entry.reset(); this.model.begin(points, Date.now()) },
+    flushPresent() {
+      if (this.paintTimer !== null) clearTimeout(this.paintTimer)
+      this.paintTimer = null
+      this.present()
+    },
+    touchStart(event) {
+      if (!this.shown || this.navigating) return
+      this.interacted = true
+      const points = touchPoints(event)
+      if (points.length > 1) this.entry.reset()
+      this.model.begin(points, Date.now())
+    },
     touchMove(event) {
-      this.model.move(this.localPoints(event))
-      if (this.model.moved || this.model.blockTap) this.entry.reset()
-      this.queuePresent()
+      if (!this.shown || this.navigating) return
+      const changed = this.model.move(touchPoints(event))
+      if (this.model.moved || this.model.blockTap) { this.entry.reset(); if (this.selected) this.selected = null }
+      if (changed) this.queuePresent()
     },
     touchEnd(event) {
+      if (!this.shown || this.navigating) return
       const active = event.touches || (event.detail && event.detail.touches) || []
-      const point = this.model.end(this.localPoints(event, true), active.length, Date.now())
-      this.present()
-      if (!point) return
-      const element = ELEMENTS.find(value => { const p = box(value); return point.x >= p.x && point.x < p.x + CELL_WIDTH - 3 && point.y >= p.y && point.y < p.y + CELL_HEIGHT - 3 })
-      if (element) this.select(element)
-      else this.entry.reset()
+      const point = this.model.end(touchPoints(event, true), active.length, Date.now())
+      if (!active.length && this.pendingSize) { const size = this.pendingSize; this.resize(size.width, size.height); this.flushPresent(); return }
+      if (point) { const element = hitElement(point.x, point.y); if (element) this.select(element); else this.closeDetails() }
+      this.flushPresent()
     },
-    touchCancel() { this.model.resetGesture(); this.entry.reset(); this.present() },
-    select(element) { this.selected = element; if (this.entry.tap(element.number, Date.now())) this.openBrowser(false) },
-    tapSelection() { this.select(this.selected) },
+    touchCancel() {
+      if (!this.shown || this.navigating) return
+      this.model.resetGesture(); this.entry.reset()
+      if (this.pendingSize) { const size = this.pendingSize; this.resize(size.width, size.height) }
+      this.flushPresent()
+    },
+    select(element) {
+      this.selected = element
+      const box = elementBounds(element)
+      this.selectionY = (box.y + box.height / 2) * this.model.zoom + this.model.y
+      if (this.entry.tap(element.number, Date.now())) this.openBrowser(false)
+      else this.present()
+    },
+    tapSelection() { if (this.selected) this.select(this.selected) },
+    closeDetails() { this.selected = null; this.entry.reset(); this.present() },
     openBrowser(recoverUpdate) {
       if (!this.shown || this.navigating) return
       this.navigating = true
@@ -185,35 +189,28 @@ export default {
       try { $falcon.navTo('browser', options) }
       catch (_) { this.navigating = false; this.entry.reset() }
     },
-    changeZoom(delta) { this.entry.reset(); this.model.setZoom(this.model.zoom + delta); this.present() },
-    fitTable() { this.entry.reset(); this.model.fit(); this.present() },
+    changeZoom(delta) { this.interacted = true; this.entry.reset(); this.selected = null; this.model.setZoom(this.model.zoom + delta); this.flushPresent() },
+    fitTable() { this.interacted = true; this.entry.reset(); this.selected = null; this.model.fit(); this.flushPresent() },
   },
 }
 </script>
 
 <style lang="less" scoped>
-.periodic-page { width: 100vw; height: 100vh; background-color: #f7f9fb; overflow: hidden; flex-direction: column; }
-.table-toolbar { height: 36px; padding-left: 10px; padding-right: 8px; flex-direction: row; align-items: center; justify-content: space-between; }
-.table-title { color: #16232a; font-size: 19px; }
-.zoom-tools { flex-direction: row; align-items: center; height: 30px; }
-.zoom-button { width: 28px; height: 28px; color: #234d42; font-size: 22px; text-align: center; }
-.zoom-value { width: 43px; height: 26px; font-size: 12px; color: #334e59; text-align: center; padding-top: 5px; }
-.selection-band { height: 64px; padding-left: 10px; padding-right: 10px; flex-direction: row; align-items: center; background-color: #ffffff; }
+.periodic-page { width: 100vw; height: 100vh; background-color: #f7f9fb; overflow: hidden; }
+.table-viewport { position: absolute; left: 0; top: 0; overflow: hidden; }
+.table-world { position: absolute; }
+.chart-image { position: absolute; left: 0; top: 0; }
+.selected-cell { position: absolute; border-width: 2px; border-color: #186447; border-style: solid; border-radius: 3px; }
+.zoom-tools { position: absolute; top: 8px; width: 112px; height: 34px; flex-direction: row; align-items: center; background-color: #ffffff; border-width: 1px; border-color: #c5d0d5; border-radius: 6px; }
+.zoom-button { width: 34px; height: 32px; color: #234d42; font-size: 22px; text-align: center; padding-top: 2px; }
+.zoom-value { width: 42px; height: 32px; font-size: 11px; color: #234d42; text-align: center; padding-top: 8px; }
+.element-details { position: absolute; flex-direction: row; align-items: center; background-color: #ffffff; border-width: 1px; border-color: #b9c9cf; border-radius: 6px; }
 .selection-symbol { width: 52px; height: 58px; align-items: center; justify-content: center; }
 .selected-symbol { height: 32px; font-size: 27px; color: #186447; }
 .selected-name { width: 19px; height: 19px; }
-.selection-data { flex: 1; padding-left: 8px; }
+.selection-data { flex: 1; padding-left: 4px; }
 .selected-heading { color: #263b45; font-size: 14px; height: 18px; }
 .selected-weight { color: #16232a; font-size: 12px; height: 18px; }
 .selected-position { color: #455d68; font-size: 11px; height: 16px; }
-.data-edition { font-size: 11px; color: #52636b; width: 50px; text-align: right; }
-.table-legend { height: 18px; flex-direction: row; align-items: center; padding-left: 8px; }
-.legend { font-size: 10px; padding-left: 5px; padding-right: 7px; color: #263b45; }
-.legend-main { background-color: #e0eee5; }.legend-transition { background-color: #dfebf5; }
-.legend-lanthanoids { background-color: #dcefed; }.legend-actinoids { background-color: #f7e8d7; }
-.table-viewport { position: relative; overflow: hidden; }
-.table-axis { position: absolute; color: #536673; text-align: center; }
-.element-cell { position: absolute; border-style: solid; border-radius: 3px; overflow: hidden; }
-.element-number { color: #3d515b; }.element-symbol { color: #16232a; }.element-weight { color: #344b56; }
-.series-cell { position: absolute; background-color: #edf1f3; border-width: 1px; border-color: #c5d0d5; border-radius: 3px; align-items: center; justify-content: center; }
+.details-close { width: 32px; height: 40px; color: #234d42; font-size: 24px; text-align: center; padding-top: 4px; }
 </style>

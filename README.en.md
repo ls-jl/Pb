@@ -1,7 +1,7 @@
 # Pb
 
-The installed name is **元素周期表Pro**. The default page is an offline Falcon
-periodic table with pinch zoom and panning. Tap Pb five times consecutively to
+The installed name is **元素周期表**. The default page is a fullscreen offline Falcon
+periodic table with pinch zoom and panning. Tap either Cr or Pb five times consecutively to
 open the original browser launcher. The table does not start Chromium.
 Application identity, browser data paths and update protocol URLs are preserved.
 

@@ -1,0 +1,16 @@
+{
+  "cellWidth": 66,
+  "cellHeight": 78,
+  "gap": 3,
+  "left": 28,
+  "top": 26,
+  "columns": 18,
+  "rows": 10,
+  "bottom": 4,
+  "minZoom": 0.15,
+  "maxZoom": 3,
+  "tileSize": 192,
+  "detailScale": 2,
+  "detailThreshold": 1.25,
+  "detailBudgetBytes": 12582912
+}
