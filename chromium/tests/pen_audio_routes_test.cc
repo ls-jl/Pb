@@ -74,5 +74,54 @@ int main() {
   assert(reconnect.target()=="current" && reconnect.generation()==active && reconnect.muted());
   reconnect.SetEndpoints({"failed"});
   assert(reconnect.target()=="failed" && reconnect.protected_mute());
+
+  pen::AudioRouteState transient;
+  transient.Result(transient.generation(),true);
+  for (int delay : {250,1000,3000}) {
+    const auto previous=transient.generation();
+    transient.PlaybackFailed(previous);
+    const auto generation=transient.generation();
+    transient.Result(previous,true);
+    assert(!transient.ready() && transient.unavailable());
+    assert(transient.TakeSpeakerRetryDelay()==delay);
+    assert(transient.TakeSpeakerRetryDelay()==0);
+    assert(!transient.RetrySpeaker(generation-1));
+    assert(transient.RetrySpeaker(generation));
+    assert(!transient.RetrySpeaker(generation));
+  }
+  transient.PlaybackFailed(transient.generation());
+  assert(transient.TakeSpeakerRetryDelay()==0);
+  transient.Retry();
+  transient.Result(transient.generation(),true);
+  transient.PlaybackFailed(transient.generation());
+  assert(transient.TakeSpeakerRetryDelay()==250);
+  const auto pending=transient.generation();
+  transient.ToggleMute();
+  assert(!transient.RetrySpeaker(pending) && transient.TakeSpeakerRetryDelay()==0);
+  transient.Result(transient.generation(),true);
+  transient.ToggleMute();
+  transient.Result(transient.generation(),true);
+  transient.PlaybackFailed(transient.generation());
+  assert(transient.TakeSpeakerRetryDelay()==250);
+  const auto stale_service=transient.generation();
+  transient.ServiceLost();
+  assert(!transient.RetrySpeaker(stale_service));
+
+  pen::AudioRouteState bluetooth_loss;
+  bluetooth_loss.SetEndpoints({"headphones"});
+  bluetooth_loss.Result(bluetooth_loss.generation(),true);
+  bluetooth_loss.PlaybackFailed(bluetooth_loss.generation());
+  assert(bluetooth_loss.target().empty() && bluetooth_loss.protected_mute());
+  assert(bluetooth_loss.TakeSpeakerRetryDelay()==0);
+
+  pen::AudioRouteState covered;
+  covered.Result(covered.generation(),true);
+  covered.PlaybackFailed(covered.generation());
+  const auto covered_generation=covered.generation();
+  assert(covered.TakeSpeakerRetryDelay()==250);
+  covered.CancelSpeakerRetry();
+  assert(!covered.RetrySpeaker(covered_generation));
+  assert(covered.TakeSpeakerRetryDelay()==1000);
+  assert(covered.RetrySpeaker(covered_generation));
   std::cout<<"Audio route order, protected failover and explicit restoration passed\n";
 }

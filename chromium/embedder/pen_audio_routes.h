@@ -36,6 +36,8 @@ class AudioRoutes final : public audio::mojom::PenOutputClient {
   void Apply();
   void Applied(uint64_t generation, bool success);
   void ServiceDisconnected();
+  void ScheduleSpeakerRetry();
+  void RetrySpeaker(uint64_t generation);
 
   AudioRouteState state_;
   std::vector<BluetoothOutput> outputs_;
@@ -45,6 +47,7 @@ class AudioRoutes final : public audio::mojom::PenOutputClient {
   mojo::Receiver<audio::mojom::PenOutputClient> client_{this};
   base::RepeatingTimer poll_timer_;
   base::OneShotTimer reconnect_timer_;
+  base::OneShotTimer speaker_retry_timer_;
   uint64_t sent_generation_ = 0;
   int gain_percent_;
   bool poll_pending_ = false, host_accepts_input_ = false;

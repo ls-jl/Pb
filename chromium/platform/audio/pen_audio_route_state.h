@@ -37,11 +37,13 @@ class AudioRouteState {
     if (!address.empty() && !Contains(address))
       return;
     speaker_only_ = address.empty();
+    ResetSpeakerRetry();
     failed_.clear();
     Change(std::move(address));
   }
 
   void FollowAutomatically() {
+    ResetSpeakerRetry();
     speaker_only_ = false;
     failed_.clear();
     if (target_.empty())
@@ -55,11 +57,13 @@ class AudioRouteState {
   }
 
   void Retry() {
+    ResetSpeakerRetry();
     failed_.clear();
     ReconnectService();
   }
 
   void ServiceLost() {
+    ResetSpeakerRetry();
     // The PCM might already be playing even if its open reply was still in IPC.
     if (!target_.empty())
       guard_ = true;
@@ -74,6 +78,9 @@ class AudioRouteState {
     if (!target_.empty()) {
       failed_.insert(target_);
       LostBluetooth(target_);
+    } else {
+      // An earlier successful open reply cannot revive a failed physical PCM.
+      ++generation_;
     }
   }
 
@@ -93,7 +100,28 @@ class AudioRouteState {
     }
     ready_ = true;
     unavailable_ = false;
+    ResetSpeakerRetry();
   }
+
+  int TakeSpeakerRetryDelay() {
+    if (!CanRetrySpeaker() || speaker_retry_generation_ == generation_ ||
+        speaker_retry_attempts_ >= 3)
+      return 0;
+    constexpr int delays[] = {250, 1000, 3000};
+    speaker_retry_generation_ = generation_;
+    return delays[speaker_retry_attempts_++];
+  }
+
+  bool RetrySpeaker(uint64_t generation) {
+    if (generation != generation_ || speaker_retry_generation_ != generation ||
+        !CanRetrySpeaker())
+      return false;
+    speaker_retry_generation_ = 0;
+    ReconnectService();
+    return true;
+  }
+
+  void CancelSpeakerRetry() { speaker_retry_generation_ = 0; }
 
   void Restore() {
     if (!ready_)
@@ -104,6 +132,7 @@ class AudioRouteState {
   }
 
   void ToggleMute() {
+    ResetSpeakerRetry();
     if (muted()) {
       Restore();
     } else {
@@ -120,6 +149,15 @@ class AudioRouteState {
   bool protected_mute() const { return guard_; }
 
  private:
+  bool CanRetrySpeaker() const {
+    return target_.empty() && unavailable_ && !ready_ && !muted();
+  }
+
+  void ResetSpeakerRetry() {
+    speaker_retry_attempts_ = 0;
+    speaker_retry_generation_ = 0;
+  }
+
   bool Contains(const std::string& address) const {
     return std::ranges::find(endpoints_, address) != endpoints_.end();
   }
@@ -151,6 +189,8 @@ class AudioRouteState {
   std::string target_;
   std::set<std::string> failed_;
   uint64_t generation_ = 1;
+  uint64_t speaker_retry_generation_ = 0;
+  unsigned speaker_retry_attempts_ = 0;
   bool ready_ = false, unavailable_ = false, guard_ = false, user_muted_ = false;
   bool speaker_only_ = false;
 };
