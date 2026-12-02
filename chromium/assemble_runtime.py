@@ -315,6 +315,7 @@ if encoder_inputs:
 if engine == 'pen_browser':
     launcher_inputs['shared-memory-policy'] = digest(project / 'chromium/runtime/pen-shared-memory.h')
     launcher_inputs['memory-safety'] = digest(project / 'chromium/runtime/pen-memory-safety.h')
+    launcher_inputs['session-swap'] = digest(project / 'chromium/runtime/pen-session-swap.h')
     launcher_inputs['gpu-upload-reclaim-native'] = digest(project / 'chromium/shared/pen-gpu-upload-reclaim-policy.h')
     launcher_inputs['diagnostic-profile'] = digest(project / 'chromium/shared/pen-diagnostic-profile.h')
     launcher_inputs['code-cache-native'] = digest(project / 'chromium/shared/pen-code-cache-policy.h')
@@ -388,7 +389,7 @@ if engine == 'pen_browser':
         'chromium/shared/pen-gpu-diagnostics.h','chromium/runtime/pen-boot-readback.h',
         'chromium/shared/pen-launch-budget.h','chromium/shared/pen-renderer-state.h',
         'chromium/shared/pen-drm-device.h','chromium/shared/pen-update-job.h','chromium/shared/pen-update-bridge.h',
-        'chromium/runtime/pen-supervisor.cc','chromium/runtime/pen-memory-safety.h','chromium/runtime/pen-platform-startup.h','chromium/runtime/pen-firmware-mali.h',
+        'chromium/runtime/pen-supervisor.cc','chromium/runtime/pen-memory-safety.h','chromium/runtime/pen-session-swap.h','chromium/runtime/pen-platform-startup.h','chromium/runtime/pen-firmware-mali.h',
         'chromium/platform/media/pen-capture-discovery.h','chromium/platform/media/pen-media-launch.h',
         'chromium/platform/pen-display-profile.h',
         'chromium/licenses/PenChat-UI-NOTICE','chromium/licenses/PenChat-UI-source.json',
@@ -634,6 +635,7 @@ mali_redistribution = None if cpu_clean else collect_runtime_mali(temporary)
 (temporary/'runtime-capabilities').write_text(args.variant+'\n')
 if engine == 'pen_browser':
     (temporary/'session-policy').write_text('lifetime-v1\n')
+    (temporary/'session-swap-policy').write_text('private-1g-v1\n')
 if capture_policy == 'system-ask':
     (temporary/'capture-policy').write_text('system-ask-v1\n')
     (temporary/'capture-policy').chmod(0o644)

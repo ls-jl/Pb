@@ -16,6 +16,7 @@
 #include "../shared/pen-update-bridge.h"
 #include "pen-shared-memory.h"
 #include "pen-memory-safety.h"
+#include "pen-session-swap.h"
 #include "pen-system-heap-profile.h"
 #include "pen-elf-page.h"
 #include "pen-firmware-mali.h"
@@ -653,6 +654,10 @@ int main(int argc, char** argv) {
   bool cpuOnly=false;
   if(!runtimeCpuOnly(root,cpuOnly)) {fail("invalid runtime capability file");return 2;}
   bool nativeGpuOwner=false;
+  bool sessionSwapEnabled=false;
+  if (!runtimeMarker(root,"session-swap-policy","private-1g-v1\n",sessionSwapEnabled)) {
+    fail("invalid session swap capability");return 2;
+  }
   if (!runtimeMarker(root, "gpu-owner-protocol", "native-v1\n", nativeGpuOwner) || (nativeGpuOwner && cpuOnly)) {
     fail("invalid native GPU owner capability"); return 2;
   }
@@ -977,6 +982,9 @@ int main(int argc, char** argv) {
   const bool restoreLaunch = restoration == "1";
   int gpuControl = -1, decoder = -1;
   const pen::BrowserSessionLifetime lifetime(timeout, Clock::now());
+  pen::memory::NativeSwapOperations swapOperations;
+  pen::memory::SessionSwap sessionSwap(var,swapOperations);
+  if(sessionSwapEnabled)sessionSwap.Start();
   bool timedOut = false;
   auto nextStopCheck = Clock::time_point::min();
   const auto stopRequested = [&]() {
@@ -1381,6 +1389,8 @@ int main(int argc, char** argv) {
     }
     if (result == pen_update::kInstallExitCode) {
       try {
+        const bool swapReleased=sessionSwap.Finish();
+        pen_update_bridge::Need(swapReleased,"update_session_swap_cleanup_pending");
         pen_update_bridge::Need(!stopping && released && planesReleased && browser.code == 71 &&
             WIFEXITED(browser.waitStatus), "update_teardown_incomplete");
         pen_update_bridge::Journal journal(var,true);
@@ -1435,6 +1445,7 @@ int main(int argc, char** argv) {
     gpuTrace.Event(PEN_GPU_GENERATION_END,stopping?PEN_GPU_CANCELLED:
         (presented && (result==0 || result==71))?PEN_GPU_OK:PEN_GPU_FAILED,PEN_GPU_EXIT,result);
   } while (resume || retryStartup);
+  if(!sessionSwap.Finish())fail("session swap cleanup pending; retained for next startup");
   const std::string reason = memoryStopped && result == 137 ? "memory_pressure" :
       result == 71 ? "update_install" : result == 74 || (result == 0 && everReady) ? "user_shutdown" : result == 72 ? "rotation_change" :
       result == 143 ? "host_stop" : result == 124 ? "diagnostic_timeout" :

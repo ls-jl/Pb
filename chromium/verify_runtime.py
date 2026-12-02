@@ -128,6 +128,8 @@ if engine == 'pen_browser':
     assert manifest.get('launcher') == 'native_supervisor', 'Pen Browser requires the native supervisor'
     if 'session_policy' in manifest:
         assert manifest['session_policy'] == 'lifetime-v1' and (runtime/'session-policy').read_text() == 'lifetime-v1\n', 'Invalid native session policy'
+    if 'session-swap' in manifest.get('launcher_inputs', {}):
+        assert (runtime/'session-swap-policy').read_text() == 'private-1g-v1\n', 'Invalid private session swap policy'
     assert {'browser-supervisor', 'libexec/browser-spawn', 'libexec/pen-launch-diag', 'pen-update-verify'} <= set(entries), \
         'Native supervisor, spawn helper and host diagnostics ELFs are required'
     assert not (runtime / 'run.sh').exists(), 'Native MiniApp runtime must not use run.sh'
