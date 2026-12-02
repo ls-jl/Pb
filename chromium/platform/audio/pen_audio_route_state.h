@@ -3,6 +3,7 @@
 #define PEN_BROWSER_PLATFORM_PEN_AUDIO_ROUTE_STATE_H_
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <set>
 #include <string>
@@ -107,9 +108,9 @@ class AudioRouteState {
     if (!CanRetrySpeaker() || speaker_retry_generation_ == generation_ ||
         speaker_retry_attempts_ >= 3)
       return 0;
-    constexpr int delays[] = {250, 1000, 3000};
+    constexpr std::array delays = {250, 1000, 3000};
     speaker_retry_generation_ = generation_;
-    return delays[speaker_retry_attempts_++];
+    return delays.at(speaker_retry_attempts_++);
   }
 
   bool RetrySpeaker(uint64_t generation) {
