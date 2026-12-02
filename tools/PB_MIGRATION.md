@@ -34,8 +34,9 @@ Falcon browser launcher; `frame` remains the native browser hole page.
 An already submitted self-update may resume the existing launcher only when
 the native operation, target/current version and reopen status agree.
 
-Chinese element-name images and the 240x240 Pb icon are generated from the
-pinned official Noto CJK source. See `assets/licenses/pb-icon/README.md` and
+Chinese element-name images are generated from the pinned official Noto CJK
+source. The 240x240 launcher icon is a letter-free periodic-table grid with
+56px transparent rounded corners. See `assets/licenses/pb-icon/README.md` and
 `src/assets/periodic/provenance.json`; no installed firmware font is assumed to
 contain the newest element names.
 The full chart and detail-tile hashes are in
