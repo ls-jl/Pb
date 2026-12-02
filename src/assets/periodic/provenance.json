@@ -3,16 +3,20 @@
   "revision": "f8d157532fbfaeda587e826d4cd5b21a49186f7c",
   "font_sha256": "2c76254f6fc379fddfce0a7e84fb5385bb135d3e399294f6eeb6680d0365b74b",
   "generator": "scripts/generate_periodic_glyphs.py",
-  "generator_sha256": "5c8b50a75897eb770711ca3f6cf59a7c9f00a8619e4a06822c5fdbadc323e54b",
+  "generator_sha256": "67ee830dff11c2f943cc2d9398d1dcbe49c31006ee9732848815ad24f912840e",
   "icon_design": {
-    "motif": "periodic-grid",
-    "elements": 118,
+    "motif": "lead-element",
+    "labels": [
+      "82",
+      "Pb",
+      "207.2"
+    ],
     "size": 240,
     "corner_radius": 56,
     "transparent_corners": true,
-    "lettering": false
+    "chinese_name": false
   },
-  "icon_sha256": "cbca27434eac2d5257e6181b46fe3355ef08759c36d8e35fdda4b75ef5509f0d",
+  "icon_sha256": "de8d3be2f564e107ef7ee645ef2a4ae4da603b19cc1fa118f76593a2ac5e0b1b",
   "glyphs": {
     "Ac.png": "19c52a9aa7d631b938396ba497bf12d6f9cf3f311083a758aaf7e093dc8dadd9",
     "Ag.png": "4f0e1e5b0b1e9234b9c32571580efc28ab3d2b9b1e4e902601021cc941cfe542",

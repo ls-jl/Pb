@@ -28,7 +28,7 @@ Five consecutive taps on either Cr or Pb open the existing Falcon browser launch
 
 Project and GitHub repository: Pb. Installed name: 元素周期表. Chromium remains
 the engine name and its attribution, API names and compatibility protocols remain.
-The launcher icon is a rounded periodic-table grid without element lettering.
+The launcher icon is a rounded lead-element tile showing only 82, Pb and 207.2.
 
 ## Evidence on Hand
 

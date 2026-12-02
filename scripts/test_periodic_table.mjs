@@ -57,8 +57,9 @@ assert.equal(icon.readUInt32BE(20), 240)
 assert.equal(icon[25], 6, 'launcher icon keeps RGBA transparency for its rounded corners')
 assert.ok(JSON.stringify(provenance).includes(sha(icon)))
 assert.equal(provenance.generator_sha256, sha(read('scripts/generate_periodic_glyphs.py')))
-assert.deepEqual(provenance.icon_design, { motif: 'periodic-grid', elements: 118, size: 240,
-  corner_radius: 56, transparent_corners: true, lettering: false })
+assert.deepEqual(provenance.icon_design, { motif: 'lead-element', labels: ['82', 'Pb', '207.2'],
+  size: 240, corner_radius: 56, transparent_corners: true, chinese_name: false })
+assert.equal(provenance.icon_design.labels[2], data.elements[81].displayWeight)
 assert.equal(chartProvenance.dataset_sha256, sha(read('src/data/periodic-elements.json')))
 assert.equal(chartProvenance.layout_sha256, sha(read('src/data/periodic-layout.json')))
 assert.equal(chartProvenance.generator_sha256, sha(read('scripts/generate_periodic_chart.py')))

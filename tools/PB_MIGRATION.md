@@ -35,8 +35,8 @@ An already submitted self-update may resume the existing launcher only when
 the native operation, target/current version and reopen status agree.
 
 Chinese element-name images are generated from the pinned official Noto CJK
-source. The 240x240 launcher icon is a letter-free periodic-table grid with
-56px transparent rounded corners. See `assets/licenses/pb-icon/README.md` and
+source. The 240x240 launcher icon shows only `82`, `Pb` and `207.2`, with
+56px transparent rounded corners and no Chinese name. See `assets/licenses/pb-icon/README.md` and
 `src/assets/periodic/provenance.json`; no installed firmware font is assumed to
 contain the newest element names.
 The full chart and detail-tile hashes are in
