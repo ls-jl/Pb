@@ -6,7 +6,7 @@ version, existing data and firmware unchanged. This is not release acceptance.
 ## Batches
 
 - [x] Recheck four-device namespace/seccomp prerequisites.
-- [ ] Introduce per-process security-mode evidence and compatible UID isolation.
+- [x] Implement opt-in diagnostic UID isolation and actual process evidence.
 - [ ] Separate privileged host ownership from nonroot browser ownership without
       weakening existing private-file and peer-credential checks.
 - [x] Implement an application-private 1 GiB swap owner and wire normal supervisor
@@ -14,6 +14,8 @@ version, existing data and firmware unchanged. This is not release acceptance.
 - [ ] Qualify the assembled ordinary runtime's swap UI/status and restart matrix.
 - [x] Implement managed local CRX3/ZIP/directory preparation, permission
       confirmation, stable identity, upgrades and native uninstall.
+- [x] Exercise core MV3 and nonroot browser processes on all four pens in CPU
+      headless mode, with fresh disposable data and verified cleanup.
 - [ ] Validate extension runtime/UI/Profile/Guest behavior and ordinary CPU/GPU,
       media, keyboard, Home and update handoff on all four devices.
 
@@ -110,12 +112,12 @@ Full upstream sandbox and nonroot broker separation are still pending. The
 four-device kernel result above is a hard prerequisite failure, not a completed
 sandbox. Keep development risk labels and existing publication checks intact.
 
-## Build And Repository Validation Status
+## Build And Repository Status Before Cache Retirement
 
-No new engine link, runtime or AMR has been produced. The build filesystem has
-about 20.04 GiB available, leaving only roughly 35 MiB above the existing 20 GiB
-reserve; a complete new link needs additional working space. Do not lower the
-guard, overwrite old receipts or relabel an installed binary as new code.
+At this checkpoint no new engine link, runtime or AMR had been produced. The
+build filesystem had about 20.04 GiB available, only roughly 35 MiB above the
+existing 20 GiB reserve. Later rebuilt candidates are recorded below. The guard
+was not lowered and old receipts were not relabeled as new builds.
 
 `npm test` has not completed end to end. It first exposed two stale boundary
 fixtures (promise registration and the mandatory update verifier), now fixed
@@ -159,3 +161,107 @@ extension observations remain pending until the rebuilt candidate is exercised.
 The incremental engine build uses an isolated source overlay and detached
 project snapshot under the same new build directory. A later snapshot update
 must wait for the current Ninja to stop. No old build receipt is rewritten.
+
+## Rebuilt UID Candidate And Device Continuation
+
+The rebuilt engine at `dev@adb9377` passes the 87-patch replay, the production
+dependency gate (12267 targets), AArch64 checks and actual glibc 2.31 provider
+resolution. Unstripped engine SHA256:
+`b8d1ec2c024b33f41651bab09b8809e8ece89e5ddb7e82527b3c55a11dc9d9b2`.
+The notices audit covers 280 components and 288 notice files; no test library
+dependency was added. JSAPI, helpers and the source-bound runtime were rebuilt
+or revalidated without relaxing their input checks.
+
+The firmware restricts `/dev/null` and usually `/dev/urandom` to root. UID-only
+probe success did not expose these browser startup failures. The new runtime
+reuses only an inherited readable character device `(1,3)` for null stdin and
+delegates a read-only kernel urandom `(1,9)` descriptor through Content's child
+mapping. It does not chmod system nodes, retain group zero, substitute entropy
+or fall back to root after a failed credential drop. Zygote mapping applies the
+normal embedder descriptor offset without changing the native sandbox socket.
+The actual patched FD selection, one-time entropy adoption, duplicate rejection
+and zygote mapping blocks pass ASan/UBSan. Native browser failures from preceding
+candidates are retained separately; they are not counted as successful runs.
+
+The private offline diagnostic archive is
+`/home/ls-jl/.cache/Pb-trials/nonroot-extensions-20261203/miniapp-95140jhy/8001237796221269.1_1_2.amr`.
+SHA256: `558223d2d57a3c44cd40d4cba81f12992529cf648561c2b62f6ae3b4db5ae2c6`.
+This is a bounded diagnostic artifact, not a user release or an ordinary
+nonroot package. Its actual device checks use CPU headless Chromium and a native
+loopback HTTP fixture, with no installation or original Profile modification.
+
+Y02 completes the single-context MV3 trial with seven observed browser
+processes running as UID/GID 58973, no supplementary groups, empty capability
+sets and `NoNewPrivs=1`, before and after extension execution. Real content
+scripts and workers exchange two origin-checked challenge proofs. Permission
+denial without a gesture, local/sync storage separation, tab/window metadata,
+isolated scripting, badge restoration and DNR block/unblock requests pass.
+Its maximum sampled owned PSS plus SwapPss is 211702 KiB; this short CPU fixture
+is not a normal-browser or game memory benchmark. Processes, mappings and the
+owned test directory are cleaned up. The serial four-device matrix is complete
+against the same archive:
+
+| Device | Browser UID and core MV3 | Observed browser processes | Test storage access | Cleanup |
+| --- | --- | --- | --- | --- |
+| Y02 | Passed, single context only | 7 before and after | Direct | Passed |
+| Y02-1 | Passed, single context only | 7 before and after | Direct | Passed |
+| Orange | Passed, single context only | 7 before and after | Owned session bind | Passed |
+| Y07 | Passed, single context only | 7 before and after | Owned session bind | Passed |
+
+Orange and Y07 have `0700` storage ancestors, unlike the other two devices'
+`0755`. Orange's initial UID trial could not read ICU data through that path.
+The diagnostic parent now grants access only to its fresh owned payload through
+a temporary `/run` bind, selected by actual ancestor permissions rather than
+model. This changes neither the ancestor modes nor the original data tree.
+Non-lazy unmount follows proven consumer retirement; failure retains the source
+and reports cleanup pending. This mechanism is test-parent scaffolding, not yet
+the ordinary supervisor's production data/IPC integration.
+
+`extension-device-matrix-final.json` records the four successful single-context
+runs; `device-cleanup-final.json` independently rechecks AArch64, unchanged boot
+identities and ancestor modes, absence of test UID processes, source/alias
+directories and mounts, and removal of the test forward. No existing application
+was installed, stopped or given a different Profile. No original kernel, boot,
+device tree, system library, device-node permission or user data was changed.
+
+Current device and build receipts are under
+`/srv/Pb-build/Pb/builds/security-nonroot-20261203`.
+`focused-tests-entropy.json` records ten passing targeted runners; the later
+two-case entropy/zygote regression is in `entropy-offset-tests.log`. A stale
+toolbar fixture was corrected to assert local-install cancellation before
+extension suspension; its 44 lifecycle cases and the 23-case embedder runner
+pass. The 56-case operator/cleanup suite also passes, including private-ancestor
+access, lost mount acknowledgement and busy-unmount retention. The full
+`npm test` run stopped at that stale fixture before correction;
+the remaining whole suite is not reported as completed.
+
+Two superseded lab runtimes and four Falcon staging copies had engines exactly
+matching retained AMR bytes. Only those duplicate engines were retired after
+hash, ownership and active-file checks; their manifests, sources, notices,
+receipts and AMRs remain. Retired runtime directories were moved out of the
+candidate store rather than left as apparently runnable entries. This releases
+another 373440512 bytes on the build filesystem and 746876928 bytes on /home.
+The original cache retirement above remains a separate record.
+
+## Remaining Production Ownership Work
+
+The ordinary supervisor still launches the browser as root. The diagnostic UID
+path is not default-enabled and does not prove native Views installation UI,
+multiple-Profile/Guest isolation, hardware GPU/media, IME or OTA under that UID.
+In particular, existing strict owner/peer checks have not been globally relaxed.
+
+Production separation still requires these explicit ownership boundaries:
+
+| Boundary | Remaining integration |
+| --- | --- |
+| Existing Profile and Cookie data | Controlled UID ownership migration or delegated storage, preserving the existing key and database on failure. |
+| Host, Wayland and keyboard exchange | Separate root authority records from browser-writable state; authenticate the selected session/UID instead of treating shared ownership as authorization. |
+| ALSA, BlueZ, camera, MPP and Mali | Grant only the required device capabilities through subsystem adapters, not a root D-Bus connection, group zero or globally writable nodes. |
+| Readiness, shutdown and OTA | Bind browser-origin reports to the current child identity while keeping root release/install authority separate. |
+
+Do not recursively chown a work directory containing root authority records.
+Swap leases, module ownership and install authorization must remain outside any
+browser-writable parent, even when their files are individually mode `0600`.
+
+The original kernels' missing namespace/seccomp support remains unchanged.
+Successful UID isolation must not be described as full Chromium sandboxing.
