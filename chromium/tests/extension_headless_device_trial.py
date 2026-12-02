@@ -13,6 +13,9 @@ Copies only verified runtime bytes and frozen fixtures to a fresh owned
 changes modules/planes, or reuses user Profile data. Default deadline is 120s,
 followed by bounded identity-checked TERM/cleanup. An offline device after
 mutation or a live owned process leaves cleanup pending, never a pass.
+For the explicit UID experiment, inaccessible storage ancestors may require a
+temporary bind of ONLY this fresh owned tree under /run. Parent permissions are
+unchanged; non-lazy unmount must succeed after all consumers exit, before removal.
 
 This bounded operator runs ONE persistent or explicit --guest context, two
 challenge phases. Repeat invocations produce separate one-context receipts;
@@ -253,8 +256,9 @@ def sample_rows(raw, pgid, enforce_limits=True):
 
 
 def launch_command(remote, nonce, cdp_port, guest, process_uid=None):
-    require(re.fullmatch(r'[0-9a-f]{32}', nonce) and
-            remote == REMOTE_PARENT + '/chromium-extension-trial-' + nonce, 'Invalid owned root')
+    require(re.fullmatch(r'[0-9a-f]{32}', nonce) and remote in (
+        REMOTE_PARENT + '/chromium-extension-trial-' + nonce,
+        '/run/pen-extension-trial-'+nonce+'/payload'), 'Invalid owned root')
     engine = remote + '/runtime/pen_browser'
     args = [engine, '--ozone-platform=headless', '--disable-gpu', '--no-sandbox',
             '--pen-diagnostics', '--remote-debugging-port=' + str(cdp_port),
@@ -335,6 +339,9 @@ class Device:
         require(re.fullmatch(r'[0-9a-f]{32}', nonce) and
                 remote == REMOTE_PARENT + '/chromium-extension-trial-' + nonce, 'Invalid owned root')
         self.serial, self.remote, self.nonce, self.deadline = serial, remote, nonce, deadline
+        self.storage=remote
+        self.mount_directory='/run/pen-extension-trial-'+nonce
+        self.mount_attempted=False
         self.boot = None
         self.owner = None
         self.fixture_owner = None
@@ -397,10 +404,50 @@ class Device:
         require(int(self.sh(browser_count_command())) < 2, 'Two browsers already running on pen')
         return dict(architecture=fields[0], boot_id=self.boot, mem_available_kib=int(fields[2]))
 
-    def owned_root(self):
+    def owned_storage(self):
         return (f'test ! -L /userdisk && test ! -L /userdisk/secondary && '
-                f'test -d {q(self.remote)} && test ! -L {q(self.remote)} && '
-                f'test "$(cat {q(self.remote + "/.owner")})" = {q(self.nonce)}')
+                f'test -d {q(self.storage)} && test ! -L {q(self.storage)} && '
+                f'test "$(cat {q(self.storage + "/.owner")})" = {q(self.nonce)}')
+
+    def owned_root(self):
+        check=self.owned_storage()
+        if self.remote!=self.storage:
+            check+=(f' && test ! -L {q(self.mount_directory)} && test ! -L {q(self.remote)}'
+                    f' && test "$(cat {q(self.mount_directory+"/.owner")})" = {q(self.nonce)}'
+                    f' && test {q(self.remote)} -ef {q(self.storage)}')
+        return check
+
+    def expose_for_uid(self):
+        modes=self.sh('stat -c %a /userdisk /userdisk/secondary').splitlines()
+        require(len(modes)==2 and all(re.fullmatch('[0-7]{3,4}',mode) for mode in modes),
+                'Storage ancestor permissions unavailable')
+        if all(int(mode,8)&1 for mode in modes):return dict(kind='direct',ancestor_modes=modes)
+        self.sh('set -eu\ncommand -v mount; command -v umount; command -v mountpoint\n'
+                'test -d /run && test ! -L /run')
+        parent=self.mount_directory;alias=parent+'/payload'
+        self.mount_attempted=True
+        self.sh('set -eu\n'+self.owned_storage()+' || exit 75\numask 077\nmkdir '+q(parent)+'\n'
+                'printf %s '+q(self.nonce)+' > '+q(parent+'/.owner')+'\nmkdir '+q(alias)+'\n'
+                'chmod 711 '+q(parent)+'\nmount --bind '+q(self.storage)+' '+q(alias)+'\n'
+                'mountpoint -q '+q(alias)+'\ntest '+q(alias)+' -ef '+q(self.storage),budget=20)
+        self.remote=alias
+        return dict(kind='owned-session-bind',ancestor_modes=modes,storage=self.storage,
+                    accessible_root=alias,changes_parent_permissions=False)
+
+    def release_exposure(self):
+        if not self.mount_attempted:return
+        parent=self.mount_directory;alias=parent+'/payload'
+        # Also handle lost mount ACKs. A foreign/missing marker remains pending;
+        # never use lazy unmount or delete through a still-mounted target.
+        self.sh('set -eu\n'+self.owned_storage()+' || exit 75\nif [ -e '+q(parent)+' ]; then\n'
+            'test ! -L '+q(parent)+' && test "$(cat '+q(parent+'/.owner')+')" = '+q(self.nonce)+'\n'
+            'if [ -e '+q(alias)+' ] || [ -L '+q(alias)+' ]; then\n'
+            ' test -d '+q(alias)+' && test ! -L '+q(alias)+'\n'
+            ' if mountpoint -q '+q(alias)+'; then\n'
+            '  test '+q(alias)+' -ef '+q(self.storage)+'\n  umount '+q(alias)+'\n fi\n'
+            ' ! mountpoint -q '+q(alias)+'\n rmdir '+q(alias)+'\nfi\nrm '+q(parent+'/.owner')+'\n'
+            'rmdir '+q(parent)+'\nfi',cleanup=True)
+        self.remote=self.storage;self.mount_attempted=False
 
     def sample(self, cleanup=False, fixture=False):
         owner = self.fixture_owner if fixture else self.owner
@@ -651,6 +698,12 @@ def cleanup(device, ports, host_port, report):
         except Exception as error:
             errors.append(kind + ' cleanup: ' + str(error))
     removed = False
+    if device.mount_attempted and retired:
+        try:
+            device.release_exposure()
+        except Exception as error:
+            retired=False
+            errors.append('owned mount cleanup: '+str(error))
     if device.created and retired:
         try:
             device.sh(device.owned_root() + ' || exit 75\nrm -rf -- ' + q(device.remote), cleanup=True)
@@ -658,7 +711,8 @@ def cleanup(device, ports, host_port, report):
         except Exception as error:
             errors.append('candidate cleanup: ' + str(error))
     report.update(cleanup_complete=not errors, cleanup_errors=errors,
-                  owned_processes_retired=retired, candidate_retained=device.created and not removed)
+                  owned_processes_retired=retired, candidate_retained=device.created and not removed,
+                  storage_exposure_released=not device.mount_attempted)
     return not errors
 
 
@@ -749,6 +803,10 @@ def operate(args, report, payload):
                   'test "$(uname -m)" = aarch64\n'
                   f'test "$(awk \'$1=="MemAvailable:" {{print $2}}\' /proc/meminfo)" -ge {MIN_AVAILABLE_KIB}\n'
                   'test "$(' + browser_count_command() + ')" -lt 2',budget=60)
+        if process_uid is not None:
+            report['storage_exposure']=device.expose_for_uid()
+            remote=device.remote
+            report.update(remote=remote,storage_root=device.storage)
         report['setup_seconds']=round(time.monotonic()-setup_started,3)
         # Renew once, before any owned browser/helper starts. Transfer time is
         # not an active runtime window; runtime and helper limits stay finite.

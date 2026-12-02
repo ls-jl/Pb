@@ -390,6 +390,49 @@ class SocketInventoryTests(unittest.TestCase):
 
 
 class OperatorSafetyTests(unittest.TestCase):
+    def test_uid_exposure_keeps_public_ancestors_and_direct_paths_unchanged(self):
+        device=trial.Device(SERIAL,REMOTE,NONCE,time.monotonic()+120)
+        device.sh=Mock(return_value='755\n755')
+        self.assertEqual('direct',device.expose_for_uid()['kind'])
+        self.assertEqual(REMOTE,device.remote)
+        self.assertFalse(device.mount_attempted)
+        self.assertEqual(1,device.sh.call_count)
+
+    def test_uid_exposure_binds_only_owned_tree_and_unmounts_without_force(self):
+        device=trial.Device(SERIAL,REMOTE,NONCE,time.monotonic()+120)
+        device.sh=Mock(side_effect=['700\n700','','',''])
+        result=device.expose_for_uid()
+        alias='/run/pen-extension-trial-'+NONCE+'/payload'
+        self.assertEqual('owned-session-bind',result['kind'])
+        self.assertEqual(alias,device.remote)
+        self.assertEqual(REMOTE,device.storage)
+        self.assertIn('mount --bind '+REMOTE+' '+alias,device.sh.call_args.args[0])
+        self.assertNotIn('chmod 711 /userdisk',device.sh.call_args.args[0])
+        self.assertIn(' -ef '+REMOTE,device.owned_root())
+        trial.launch_command(alias,NONCE,PORTS['device'],False,58973)
+        device.release_exposure()
+        command=device.sh.call_args.args[0]
+        self.assertIn('umount '+alias,command)
+        self.assertNotIn('umount -',command)
+        self.assertIn('rmdir '+alias,command)
+        self.assertEqual(REMOTE,device.remote)
+        self.assertFalse(device.mount_attempted)
+        subprocess.run(['sh','-n'],input=command,text=True,check=True,timeout=3)
+
+    def test_mount_failure_keeps_intent_and_cleanup_failure_preserves_source(self):
+        device=trial.Device(SERIAL,REMOTE,NONCE,time.monotonic()+120)
+        device.sh=Mock(side_effect=['700\n700','',RuntimeError('mount failed')])
+        with self.assertRaises(RuntimeError):device.expose_for_uid()
+        self.assertTrue(device.mount_attempted)
+        self.assertEqual(REMOTE,device.remote)
+        device.created=True
+        device.sh=Mock(side_effect=RuntimeError('busy'))
+        report={};trial.cleanup(device,PORTS,None,report)
+        self.assertFalse(report['cleanup_complete'])
+        self.assertFalse(report['storage_exposure_released'])
+        self.assertTrue(report['candidate_retained'])
+        self.assertTrue(all('rm -rf' not in call.args[0] for call in device.sh.call_args_list))
+
     def test_bounded_browser_log_redacts_nonfixture_urls_and_secrets(self):
         ledger = trial.runtime_trial.Ledger()
         nonce = ledger.issue('persistent', None, 'marker', 1)
