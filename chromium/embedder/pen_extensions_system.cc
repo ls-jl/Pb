@@ -361,13 +361,15 @@ pen::extensions::ExtensionInfo Describe(const ext::Extension& extension, ext::Ex
   result.has_options = ext::OptionsPageInfo::HasOptionsPage(&extension);
   return result;
 }
-pen::extensions::Permissions DescribePermissions(const ext::Extension& extension) {
+pen::extensions::Permissions DescribePermissions(const ext::PermissionSet& permissions) {
   pen::extensions::Permissions result;
-  const auto& permissions = extension.permissions_data()->active_permissions();
   const auto apis = permissions.GetAPIsAsStrings();
   result.api_permissions.assign(apis.begin(), apis.end());
-  for (const auto& pattern : permissions.explicit_hosts()) result.host_permissions.push_back(pattern.GetAsString());
+  for (const auto& pattern : permissions.effective_hosts()) result.host_permissions.push_back(pattern.GetAsString());
   return result;
+}
+pen::extensions::Permissions DescribePermissions(const ext::Extension& extension) {
+  return DescribePermissions(extension.permissions_data()->active_permissions());
 }
 std::unique_ptr<ext::PermissionSet> ParsePermissions(const pen::extensions::Permissions& requested) {
   base::ListValue names;
@@ -612,7 +614,8 @@ class NativeRuntime final : public pen::extensions::ExtensionsRuntime {
     const auto token=base::HexEncodeLower(base::as_byte_span(random));
     NativeResult result;result.status=NativeStatus::kOk;
     result.info=Describe(*job->loaded.extension,registry);result.info->loaded=false;result.info->enabled=false;
-    result.permissions=DescribePermissions(*job->loaded.extension);result.install_token=token;
+    result.permissions=DescribePermissions(ext::PermissionsParser::GetRequiredPermissions(job->loaded.extension.get()));
+    result.install_token=token;
     prepared_.emplace(token,std::move(job));done(std::move(result));
   }
   void Committed(uint64_t request,std::unique_ptr<LocalInstall> job) {

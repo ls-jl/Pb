@@ -94,6 +94,9 @@ Validation so far:
   A sanitizer-compatible host dependency build is still needed for that check.
 - Actual Chromium ARM64 code generation passes for the package preparer,
   extension system and both changed UI translation units.
+- Permission confirmation reads the complete required permission set, including
+  content-script hosts, not just active explicit hosts. The real PermissionSet
+  regression and existing optional-grant tests pass (seven cases).
 - Guest retirement and extension startup-order regressions pass. A complete
   new browser link, device extension activation, persistence and screenshots
   remain pending; these source tests do not certify them.

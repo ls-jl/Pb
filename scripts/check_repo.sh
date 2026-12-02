@@ -499,6 +499,7 @@ python3 chromium/tests/test_audio_output_physical.py
 python3 chromium/tests/test_mixer_open_retry.py
 python3 chromium/tests/test_extensions.py
 python3 chromium/tests/test_extension_package.py
+python3 chromium/tests/test_extension_permission_grant.py
 python3 chromium/tests/test_extension_frame_identity.py
 python3 chromium/tests/test_extension_network_trial.py
 python3 chromium/tests/fixtures/extensions/test_tab_query.py

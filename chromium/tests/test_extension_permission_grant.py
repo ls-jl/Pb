@@ -29,6 +29,7 @@ OUTPUT = CHROMIUM / 'out/dictpen-arm64'
 HOST = OUTPUT / 'clang_x64'
 
 HARNESS = r'''
+#include "pen_extensions.h"
 #include "base/at_exit.h"
 #include "base/command_line.h"
 #include "base/functional/bind.h"
@@ -55,6 +56,7 @@ HARNESS = r'''
 #include "mojo/public/cpp/bindings/callback_helpers.h"
 #include "ui/base/l10n/l10n_util.h"
 #include "url/url_constants.h"
+#include <algorithm>
 #include <deque>
 #include <iostream>
 #include <map>
@@ -374,11 +376,21 @@ void Expect(const ExtensionFunction& fn, std::optional<bool> value, const char* 
   Require(fn.replies == 1 && fn.response.value == value, "incorrect actual handler reply");
   Require(fn.response.error.find(error) != std::string::npos, "incorrect actual handler error");
 }
+ACTUAL_INSTALL_PERMISSIONS
 int main(int argc, char** argv) {
   base::AtExitManager at_exit;
   base::CommandLine::Init(argc, argv);
   Require(argc == 2, "one case required");
   RegisterPermissionDescriptors();
+  if(std::string(argv[1])=="install-permissions") {
+    auto required=Set({"storage"},{"https://explicit.test/*"},{"https://scripts.test/*"});
+    const auto shown=DescribePermissions(*required);
+    Require(shown.api_permissions==std::vector<std::string>({"storage"}),"required API permission omitted");
+    Require(shown.host_permissions.size()==2,"content-script permission omitted");
+    Require(std::ranges::find(shown.host_permissions,"https://explicit.test/*")!=shown.host_permissions.end(),"explicit host omitted");
+    Require(std::ranges::find(shown.host_permissions,"https://scripts.test/*")!=shown.host_permissions.end(),"scriptable host omitted");
+    return 0;
+  }
   boundary::queue = base::MakeRefCounted<boundary::Queue>();
   base::SingleThreadTaskRunner::CurrentDefaultHandle default_runner(boundary::queue);
   content::BrowserContext context;
@@ -549,6 +561,9 @@ class ExtensionPermissionGrantTest(unittest.TestCase):
             source, 'class PenPermissionsFunction final') + ';'
         unit = HARNESS.replace('ACTUAL_PACK_PARSE_CONTAINS', bodies).replace('ACTUAL_FUNCTION_CLASSES', classes)
         unit = unit.replace('ACTUAL_PROVIDER_METHODS', methods).replace('ACTUAL_USB_FROM_VALUE', usb_method)
+        system = (ROOT / 'chromium/embedder/pen_extensions_system.cc').read_text()
+        unit = unit.replace('ACTUAL_INSTALL_PERMISSIONS', extract_method(system,
+            'pen::extensions::Permissions DescribePermissions(const ext::PermissionSet&'))
         cls.scratch = tempfile.TemporaryDirectory(prefix='pen-extension-permission-grant-')
         cls.addClassCleanup(cls.scratch.cleanup)
         scratch = Path(cls.scratch.name)
@@ -561,7 +576,7 @@ class ExtensionPermissionGrantTest(unittest.TestCase):
         values = flags(HOST / 'obj/base/base.ninja')
         arguments = [arg for key in ('defines', 'include_dirs', 'cflags', 'cflags_cc', 'module_deps')
                      for arg in shlex.split(values.get(key, '')) if not arg.startswith('-fcrash-diagnostics-dir=')]
-        arguments += ['-I' + str(OUTPUT / 'gen'), '-fcrash-diagnostics-dir=' + str(scratch),
+        arguments += ['-I' + str(ROOT / 'chromium/embedder'), '-I' + str(OUTPUT / 'gen'), '-fcrash-diagnostics-dir=' + str(scratch),
                       '-fmodule-name=' + values['cc_module_name'] + '_Private',
                       '-Wno-global-constructors', '-Wno-exit-time-destructors',
                       '-Wno-sign-conversion', '-Wno-shorten-64-to-32']
@@ -617,6 +632,9 @@ class ExtensionPermissionGrantTest(unittest.TestCase):
     def test_warningless_uses_updater_without_ui(self):
         self.run_cases(('warningless', 'already-active', 'warningless-policy-recheck',
                         'warningless-approved-recheck', 'updater-noop'))
+
+    def test_local_install_discloses_explicit_and_scriptable_hosts(self):
+        self.run_cases(('install-permissions',))
 
     def test_warning_needs_ui_and_explicit_acceptance(self):
         self.run_cases(('warning-no-ui', 'prompt-deny', 'prompt-accept', 'withheld'))
