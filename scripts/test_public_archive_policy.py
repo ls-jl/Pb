@@ -22,7 +22,7 @@ PROJECT = Path(__file__).resolve().parents[1]
 
 def runtime_fixture(mali=None):
     payload = {name: b'policy fixture, not a browser executable'
-               for name in ('pen_browser', 'browser-supervisor', 'libexec/browser-spawn')}
+               for name in ('pen_browser', 'pen-update-verify', 'browser-supervisor', 'libexec/browser-spawn')}
     payload['runtime-capabilities'] = b'gpu-private\n' if mali else b'cpu-clean\n'
     manifest = dict(engine='pen_browser', launcher='native_supervisor',
                     distribution_variant='gpu-private' if mali else 'cpu-clean',
@@ -83,6 +83,13 @@ class ArchiveTestCase(unittest.TestCase):
 
 
 class PublicArchivePolicyTests(ArchiveTestCase):
+    def test_missing_update_verifier_is_rejected(self):
+        payload, manifest = runtime_fixture()
+        del payload['pen-update-verify']
+        write_runtime(self.archive, payload, manifest)
+        with self.assertRaisesRegex(ValueError, 'Missing production runtime entry: pen-update-verify'):
+            policy.inspect_archive(self.archive)
+
     def test_cpu_policy_fixture_passes_but_no_flag_is_forged_for_real_artifacts(self):
         payload, manifest = runtime_fixture()
         write_runtime(self.archive, payload, manifest)
