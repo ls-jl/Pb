@@ -172,8 +172,8 @@ integration is not device acceptance; see `tools/CHROMIUM_LOCAL_KEYBOARD_STATUS.
 Run from any directory:
 
 ```sh
-python3 /path/to/chromium_ydp/chromium/tests/test_pen_pinyin_engine.py
-python3 /path/to/chromium_ydp/chromium/tests/test_pen_pinyin_engine.py --sanitizers
+python3 /path/to/Pb/chromium/tests/test_pen_pinyin_engine.py
+python3 /path/to/Pb/chromium/tests/test_pen_pinyin_engine.py --sanitizers
 ```
 
 The runner verifies all imported hashes and builds/runs the real vendored engine

@@ -27,7 +27,7 @@ namespace {
 constexpr net::NetworkTrafficAnnotationTag kServiceTraffic =
     net::DefineNetworkTrafficAnnotation("pen_diagnostics_and_updates", R"(
       semantics {
-        sender: "Chromium YDP native maintenance"
+        sender: "Pb native maintenance"
         description: "Checks application releases and sends consented bug reports or device-free release-server errors."
         trigger: "Daily browser startup, explicit update/feedback action, or consented error queue."
         data: "Release index, application package, or bounded sanitized diagnostic JSON; never browsing cookies."

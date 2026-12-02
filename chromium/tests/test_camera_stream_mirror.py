@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-PINNED = Path(os.environ.get('CHROMIUM_SOURCE', '/srv/chromium-build/research/chromium/chromium-150'))
+PINNED = Path(os.environ.get('CHROMIUM_SOURCE', '/srv/Pb-build/research/chromium/chromium-150'))
 DECLARATION = '''#pragma once
 #include <cstdint>
 namespace libyuv { int NV12Mirror(const uint8_t*,int,const uint8_t*,int,

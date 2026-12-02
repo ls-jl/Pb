@@ -34,7 +34,7 @@ if __name__ == '__main__':
         root = Path(directory)
         (root/'backend-acquire-callbacks.inc').write_text(callbacks(source))
         binary = root/'test'
-        sdk = Path(os.environ.get('CHROMIUM_SDK_ROOT','/srv/chromium-build/sdk'))/'debian12-arm64'
+        sdk = Path(os.environ.get('CHROMIUM_SDK_ROOT','/srv/Pb-build/sdk'))/'debian12-arm64'
         collector = 'static int collect_acquire_fences(' in source
         if collector:
             start = source.index('static int collect_acquire_fences(')

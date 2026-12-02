@@ -43,7 +43,7 @@ def analyze_phases(receipt_path,processor):
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--receipt',type=Path,required=True)
-    parser.add_argument('--processor',type=Path,default=Path('/srv/chromium-build/sdk/host/bin/trace_processor_shell-v55.3'))
+    parser.add_argument('--processor',type=Path,default=Path('/srv/Pb-build/sdk/host/bin/trace_processor_shell-v55.3'))
     parser.add_argument('--output',type=Path,required=True)
     args=parser.parse_args();report=analyze_phases(args.receipt,args.processor)
     with args.output.open('x') as f:json.dump(report,f,indent=2);f.write('\n')

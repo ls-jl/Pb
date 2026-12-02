@@ -239,7 +239,7 @@ def main():
         if read(power) == '4':
             reply = json.loads(shell(q(remote+'/wake')+' /dev/input/by-path/rk805-pwrkey '+q(power)))
             assert reply.get('awake') or reply.get('already_awake')
-        shell('miniapp_cli start '+APP+' index')
+        shell('miniapp_cli start '+APP+' browser')
         time.sleep(.6)
         touch = cfg['device']['tp']
         consent = decline_consent_point(snapshot(name+'-consent'))
@@ -322,7 +322,7 @@ def main():
         result['data_manifest_sha256'] = sha(args.output/'data-before.sha256')
         saved_data = True
         shell('mv '+q(PKG+'/data')+' '+q(remote+'/data-original')+' && mkdir -m 700 '+q(PKG+'/data'))
-        sdk = '/srv/chromium-build/sdk/debian12-arm64'
+        sdk = '/srv/Pb-build/sdk/debian12-arm64'
         for name, source, extra in [('touch','evdev_touch_injector.c',[]),
             ('snapshot','pen_primary_snapshot.c',['-I'+sdk+'/usr/include/libdrm','-ldrm']),
             ('wake','evdev_wake_key.c',[])]:

@@ -18,7 +18,7 @@ PROJECT = Path(__file__).resolve().parents[2]
 def work_root():
     # Keep exported source kits self-contained: these controllers only need an
     # output root, not the browser's SDK-selection module.
-    root = Path(os.environ.get('CHROMIUM_WORK_ROOT') or '/srv/chromium-build').resolve()
+    root = Path(os.environ.get('CHROMIUM_WORK_ROOT') or '/srv/Pb-build').resolve()
     forbidden = (Path('/srv')/'wpe-build', PROJECT.parent/'web_browser')
     if any(root == path or path in root.parents for path in forbidden):
         raise ValueError('Legacy WPE paths are not Chromium work roots')

@@ -12,7 +12,7 @@ import tempfile
 from check_application_chromium_syntax import flags
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = Path('/srv/chromium-build/research/chromium/chromium-150')
+SOURCE = Path('/srv/Pb-build/research/chromium/chromium-150')
 OUTPUT = SOURCE/'out/dictpen-arm64'
 values = flags(OUTPUT/'obj/pen_browser/pen-update-verify.ninja')
 arguments = []

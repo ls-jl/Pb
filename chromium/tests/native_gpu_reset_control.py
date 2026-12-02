@@ -90,7 +90,7 @@ def validate_tool(binary, kit=None):
 def build(output, kit=None):
     output = Path(output).resolve()
     assert not output.exists(), 'Use a new build directory; preserve earlier receipts'
-    assert output.is_relative_to(Path('/srv/chromium-build')) and output.parent.is_dir()
+    assert output.is_relative_to(Path('/srv/Pb-build')) and output.parent.is_dir()
     assert shutil.disk_usage(output.parent).free >= 20 * 1024**3 + 16 * 1024**2, 'Preserve20GiB disk reserve'
     frozen = {str(path): digest(path) for path in (Path(__file__),
         PROJECT / 'chromium/runtime/pen-gpu-stock-profile.h', PROJECT / 'scripts/verify_elf_abi.mjs')}
@@ -114,7 +114,7 @@ def build(output, kit=None):
         path.write_bytes(data)
         headers[name] = hashlib.sha256(data).hexdigest()
     binary = output / 'gpu-reset-control'
-    command = ['clang-18', '--target=aarch64-linux-gnu', '--sysroot=/srv/chromium-build/sdk/debian12-arm64',
+    command = ['clang-18', '--target=aarch64-linux-gnu', '--sysroot=/srv/Pb-build/sdk/debian12-arm64',
                '-fuse-ld=lld-18', '-O2', '-std=c11', '-Wall', '-Wextra', '-Werror',
                '-DMALI_USE_CSF=0', '-I' + str(uapi), str(staged), '-o', str(binary)]
     environment = dict(os.environ)

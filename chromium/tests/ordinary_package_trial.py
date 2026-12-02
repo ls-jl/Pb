@@ -488,14 +488,14 @@ def main():
         assert '"ret": 0' in shell('miniapp_cli install '+q(remote+'/test.amr'),timeout=180)
         evidence['install_response_confirmed']=True
         binary=args.output/'touch'
-        subprocess.run(['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/chromium-build/sdk/debian12-arm64',
+        subprocess.run(['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/Pb-build/sdk/debian12-arm64',
             '-fuse-ld=lld-18','-O2','-std=c11','-Wall','-Wextra','-Werror',
             str(PROJECT/'tools/diagnostics/evdev_touch_injector.c'),'-o',str(binary)],check=True,timeout=30)
         subprocess.run(['node',str(PROJECT/'scripts/verify_elf_abi.mjs'),str(binary)],check=True,timeout=30)
         adb('push',binary,remote+'/touch');shell('chmod 700 '+q(remote+'/touch'))
-        fixture=args.output/'fixture';sdk='/srv/chromium-build/sdk/debian12-arm64'
+        fixture=args.output/'fixture';sdk='/srv/Pb-build/sdk/debian12-arm64'
         subprocess.run(['clang++-18','--target=aarch64-buildroot-linux-gnu',
-            '--gcc-toolchain=/srv/chromium-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1','--sysroot='+sdk,
+            '--gcc-toolchain=/srv/Pb-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1','--sysroot='+sdk,
             '-fuse-ld=lld-18','-std=c++17','-O2','-Wall','-Wextra','-Werror',
             '-I'+str(PROJECT/'chromium/embedder'),'-I'+sdk+'/usr/include/glib-2.0',
             '-I'+sdk+'/usr/lib/aarch64-linux-gnu/glib-2.0/include',
@@ -510,7 +510,7 @@ def main():
             for name in ('touch','fixture')+(('proc-fds',) if args.capture_send_actions else ())}
         adb('push',fixture,remote+'/fixture');shell('chmod 700 '+q(remote+'/fixture'))
         launched=True
-        shell('miniapp_cli start '+APP+' index');time.sleep(1)
+        shell('miniapp_cli start '+APP+' browser');time.sleep(1)
         assert stopped(),'Launcher auto-started browser'
         shell('mkdir -p '+q(WORK)+'; chmod 700 '+q(WORK))
         if args.ime_long_text_actions:

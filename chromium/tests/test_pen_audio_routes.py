@@ -7,7 +7,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path(os.environ.get(
-    'CHROMIUM_SOURCE', '/srv/chromium-build/research/chromium/chromium-150'))
+    'CHROMIUM_SOURCE', '/srv/Pb-build/research/chromium/chromium-150'))
 ENGINE_METHODS = {
     'media/audio/alsa/alsa_output.cc': (
         'void AlsaPcmOutputStream::SetPenGain(',

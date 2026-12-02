@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CLIENT = ROOT / 'chromium/embedder/pen_extensions_browser_client.cc'
 SYSTEM = ROOT / 'chromium/embedder/pen_extensions_system.cc'
 CHROMIUM = Path(os.environ.get('CHROMIUM_SOURCE',
-    '/srv/chromium-build/research/chromium/chromium-150'))
+    '/srv/Pb-build/research/chromium/chromium-150'))
 
 HARNESS = r'''
 #include <algorithm>

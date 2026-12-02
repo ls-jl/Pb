@@ -31,7 +31,7 @@ def definition(text, signature):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', type=Path, default=Path(os.environ.get(
-        'CHROMIUM_SOURCE', '/srv/chromium-build/research/chromium/chromium-150')))
+        'CHROMIUM_SOURCE', '/srv/Pb-build/research/chromium/chromium-150')))
     parser.add_argument('--out', default='out/dictpen-arm64')
     parser.add_argument('--sanitizers', action='store_true')
     parser.add_argument('--report', type=Path)

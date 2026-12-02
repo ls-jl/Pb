@@ -170,7 +170,7 @@ def run(adb, shell, read, profile, touch, runtime, work, remote, output, rendere
     owner = KeyboardOwner(shell, read, runtime, work, tool, renderer)
     owner.check()
     initial_state = logical_state_snapshot(adb, shell, work)
-    sdk = '/srv/chromium-build/sdk/debian12-arm64'
+    sdk = '/srv/Pb-build/sdk/debian12-arm64'
     capture = output/'drm-capture'
     subprocess.run(['clang-18', '--target=aarch64-linux-gnu', '--sysroot='+sdk,
         '-fuse-ld=lld-18', '-O2', '-std=c11', '-Wall', '-Wextra', '-Werror',

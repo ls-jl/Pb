@@ -36,7 +36,7 @@ def arguments(values, scratch, language='cc'):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', type=Path, default=Path(
-        '/srv/chromium-build/research/chromium/chromium-150'))
+        '/srv/Pb-build/research/chromium/chromium-150'))
     parser.add_argument('--out', default='out/dictpen-arm64')
     parser.add_argument('--syntax-only', action='store_true')
     parser.add_argument('--repeat', type=int, default=1)

@@ -8,8 +8,8 @@ import tempfile
 import unittest
 
 PROJECT=Path(__file__).resolve().parents[2]
-SOURCE=Path(os.environ.get('CHROMIUM_SOURCE','/srv/chromium-build/research/chromium/chromium-150'))
-SDK=Path(os.environ.get('CHROMIUM_SDK_ROOT','/srv/chromium-build/sdk'))/'debian12-arm64'
+SOURCE=Path(os.environ.get('CHROMIUM_SOURCE','/srv/Pb-build/research/chromium/chromium-150'))
+SDK=Path(os.environ.get('CHROMIUM_SDK_ROOT','/srv/Pb-build/sdk'))/'debian12-arm64'
 BASE='d3091a1912a6669eb7bf4afac17352c9c314b04d'
 UNIT='ui/gfx/linux/gbm_wrapper.cc'
 ORIGINAL='982cadbf770a4149c6f54746e85cc2c44c0aad60e3aa059e6ee90adcebfd6a54'

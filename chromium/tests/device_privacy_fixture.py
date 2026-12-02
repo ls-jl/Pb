@@ -58,7 +58,7 @@ class DevicePrivacyFixture:
         binary=self.output/'privacy-http'
         source=Path(__file__).with_name('privacy_http.c')
         source_hash=hashlib.sha256(source.read_bytes()).hexdigest()
-        subprocess.run(['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/chromium-build/sdk/debian12-arm64',
+        subprocess.run(['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/Pb-build/sdk/debian12-arm64',
             '-fuse-ld=lld-18','-O2','-std=c11','-Wall','-Wextra','-Werror',
             str(source),'-o',str(binary)],check=True)
         assert hashlib.sha256(source.read_bytes()).hexdigest()==source_hash, 'Fixture source changed during compile'

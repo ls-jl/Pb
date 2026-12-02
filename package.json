@@ -1,9 +1,10 @@
 {
-  "name": "chromium_ydp",
-  "appName": "Chromium",
+  "name": "pb",
+  "projectName": "Pb",
+  "appName": "元素周期表Pro",
   "appid": "8001237796221269",
   "version": "1.1.2",
-  "description": "Chromium browser for ARM64 HaasUI dictionary pens",
+  "description": "Offline Falcon periodic table with the Pb browser for ARM64 HaasUI dictionary pens",
   "icon": "icon.png",
   "quickjs": {
     "version": "20200705",

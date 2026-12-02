@@ -157,8 +157,8 @@ def main():
         sources=[Path(__file__).with_name(name) for name in ('gpu_reset_test.cc','gpu_reset_sequence.h','gpu_bound_identity.h')]
         if args.gpu_fault_test:sources.append(Path(__file__).with_name('gpu_fault_sequence.h'))
         inputs={str(path):sha(path) for path in sources}
-        sdk='/srv/chromium-build/sdk/debian12-arm64'
-        gcc='/srv/chromium-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1'
+        sdk='/srv/Pb-build/sdk/debian12-arm64'
+        gcc='/srv/Pb-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1'
         binary=args.output/'gpu-reset-test'
         compiler=Path(shutil.which('clang++-18')).absolute()
         linker=Path(shutil.which('ld.lld-18')).absolute()

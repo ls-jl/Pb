@@ -77,7 +77,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urllib.parse.urlsplit(self.path)
         if parsed.path=='/test-720p30.mp4':
-            data=Path('/srv/chromium-build/chromium-pen/fixtures/test-720p30.mp4').read_bytes()
+            data=Path('/srv/Pb-build/Pb/fixtures/test-720p30.mp4').read_bytes()
             content_type='video/mp4'
         elif parsed.path == '/payload.js':
             try:

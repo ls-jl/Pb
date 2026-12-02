@@ -98,7 +98,7 @@ def analyze(receipt_path,processor,phase='initial'):
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--receipt',type=Path,required=True)
-    parser.add_argument('--processor',type=Path,default=Path('/srv/chromium-build/sdk/host/bin/trace_processor_shell-v55.3'))
+    parser.add_argument('--processor',type=Path,default=Path('/srv/Pb-build/sdk/host/bin/trace_processor_shell-v55.3'))
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--warm-shader-restart',action='store_true',help='Analyze the explicitly verified warm restart window')
     args=parser.parse_args();result=analyze(args.receipt,args.processor,'warm-restart' if args.warm_shader_restart else 'initial')

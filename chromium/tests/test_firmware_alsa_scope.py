@@ -13,7 +13,7 @@ from test_audio_output_physical import method
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path(os.environ.get('CHROMIUM_SOURCE',
-    '/srv/chromium-build/research/chromium/chromium-150'))
+    '/srv/Pb-build/research/chromium/chromium-150'))
 DELEGATE = 'content/browser/service_host/utility_sandbox_delegate.cc'
 
 

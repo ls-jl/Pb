@@ -4,7 +4,7 @@ import tempfile
 from pathlib import Path
 
 watch = Path(__file__).resolve().parents[1] / 'runtime/watch-session.sh'
-with tempfile.TemporaryDirectory(dir='/srv/chromium-build/chromium-pen/build') as temp:
+with tempfile.TemporaryDirectory(dir='/srv/Pb-build/Pb/build') as temp:
     for case in ('timeout', 'stale_parent', 'host_changed'):
         parent = subprocess.Popen(['sleep', '10'], start_new_session=True)
         try:

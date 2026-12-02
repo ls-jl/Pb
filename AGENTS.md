@@ -29,8 +29,8 @@ belong in `assets/certs/`. Do not restore WPE binaries or old repository history
 - `npm run build -- --runtime /absolute/runtime --jsapi /absolute/libjsapi_browser.so --package-root /absolute/output --without-log-upload`: package an offline test app. For an upload-capable package, replace `--without-log-upload` with `--log-upload-token-file /absolute/private-token`.
 
 Prepare the SDK and fixed upstream worktree separately. Work root is
-`/srv/chromium-build`; `CHROMIUM_SDK_ROOT` defaults to `/srv/chromium-build/sdk` and
-`CHROMIUM_PEN_ROOT` to `/srv/chromium-build/chromium-pen`. GPU assembly requires
+`/srv/Pb-build`; `CHROMIUM_SDK_ROOT` defaults to `/srv/Pb-build/sdk` and
+`CHROMIUM_PEN_ROOT` to `/srv/Pb-build/Pb`. GPU assembly requires
 explicit `--gpu-stage`, with `libpen-mali-gbm-compat.so` and `pen-gpu-probe`.
 Use six compile jobs and one linker unless explicitly changed.
 Never start a second Ninja against an active build directory.

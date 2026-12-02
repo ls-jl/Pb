@@ -4,9 +4,9 @@ set -euo pipefail
 PROJECT=$(cd -- "$(dirname "$0")/../.." && pwd)
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
-SDK=${CHROMIUM_SDK_ROOT:-/srv/chromium-build/sdk}/debian12-arm64
-SOURCE=${WESTON_SOURCE:-/srv/chromium-build/chromium-pen/sources/weston-10.0.1}
-HEADERS=/srv/chromium-build/chromium-build/weston-root/usr/include/libweston-10
+SDK=${CHROMIUM_SDK_ROOT:-/srv/Pb-build/sdk}/debian12-arm64
+SOURCE=${WESTON_SOURCE:-/srv/Pb-build/Pb/sources/weston-10.0.1}
+HEADERS=/srv/Pb-build/host/weston-root/usr/include/libweston-10
 cc -std=c11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-pie -no-pie \
     -ffunction-sections -fdata-sections -idirafter "$SDK/usr/include" \
     -I"$SDK/usr/include/pixman-1" -I"$SDK/usr/include/libdrm" -I"$HEADERS" -I"$SOURCE/libweston" \

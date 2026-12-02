@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = Path(os.environ.get('CHROMIUM_SOURCE', '/srv/chromium-build/research/chromium/chromium-150'))
+SOURCE = Path(os.environ.get('CHROMIUM_SOURCE', '/srv/Pb-build/research/chromium/chromium-150'))
 FILE = 'media/audio/audio_output_resampler.cc'
 PATCH = ROOT / 'chromium/patches/0580-pen-no-silent-fake-output-fallback.patch'
 

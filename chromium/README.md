@@ -532,9 +532,9 @@ Prepare a new external directory before passing `--fixture-directory`:
 
 ```sh
 python3 chromium/tests/generate_cpu_vpu_fixture.py \
-  --output /srv/chromium-build/chromium-pen/fixtures-local-new
+  --output /srv/Pb-build/Pb/fixtures-local-new
 cp chromium/tests/fixtures/rotation-seat.html chromium/tests/fixtures/rotation-webgl.js \
-  /srv/chromium-build/chromium-pen/fixtures-local-new/
+  /srv/Pb-build/Pb/fixtures-local-new/
 ```
 
 Use the newly generated manifest and actual served-file hashes; do not copy an
@@ -689,7 +689,7 @@ bash scripts/build_chromium_platform.sh
 bash scripts/build_jsapi_remote.sh
 python3 chromium/assemble_runtime.py --private --engine pen_browser --platform cooperative \
   --gpu-stage /absolute/path/to/qualified-gpu-stage
-python3 chromium/build_miniapp.py --runtime '/srv/chromium-build/chromium-pen/runtimes/<version>' \
+python3 chromium/build_miniapp.py --runtime '/srv/Pb-build/Pb/runtimes/<version>' \
   --capture --without-log-upload
 ```
 
@@ -733,7 +733,7 @@ not by a diagnostic executable or a user-data device-path file. See
 
 Use the Python environment containing `pyelftools`. The package builder verifies
 all archived runtime hashes and writes appId **8001237796221269** into an isolated
-stage under `/srv/chromium-build/chromium-pen/packages/`; it never replaces another app's outputs.
+stage under `/srv/Pb-build/Pb/packages/`; it never replaces another app's outputs.
 Saved database GPU preference now takes precedence over the launch default and
 repairs `gpu-mode`. For an explicit CPU-only diagnostic run,
 use `--diagnostics --gpu-startup-override off`; the override is not persisted and
@@ -787,11 +787,11 @@ data-isolation requirements are unchanged. See `PRODUCTION_ROLLOUT.md`.
   it in a separate index and checks the working tree before building.
 - `dependency-patches/` adds libv4l plugin mmap support and a bundle-owned plugin
   directory. No `/usr/lib64/libv4l2.so` runtime fallback is used.
-- Build data stays in `/srv/chromium-build/chromium-pen`, not the nearly full `/home`.
-- Work root is `/srv/chromium-build`. The external SDK is selected by
-  `CHROMIUM_SDK_ROOT` (default `/srv/chromium-build/sdk`); generated outputs by
-  `CHROMIUM_PEN_ROOT` (default `/srv/chromium-build/chromium-pen`).
-- `CHROMIUM_BUILD_ROOT` defaults to `/srv/chromium-build/chromium-build` for host
+- Build data stays in `/srv/Pb-build/Pb`, not the nearly full `/home`.
+- Work root is `/srv/Pb-build`. The external SDK is selected by
+  `CHROMIUM_SDK_ROOT` (default `/srv/Pb-build/sdk`); generated outputs by
+  `CHROMIUM_PEN_ROOT` (default `/srv/Pb-build/Pb`).
+- `CHROMIUM_BUILD_ROOT` defaults to `/srv/Pb-build/host` for host
   tools/caches; `CHROMIUM_DEPS_MANIFEST` selects the gclient revision receipt.
   `CHROMIUM_NATIVE_BUILD_ROOT` separately defaults to `$CHROMIUM_PEN_ROOT/build`
   for native JSAPI/GPU helpers; it does not redirect the host tool cache.
@@ -807,10 +807,10 @@ data-isolation requirements are unchanged. See `PRODUCTION_ROLLOUT.md`.
 
 ```sh
 # Use an isolated Python environment; do not replace host Python packages.
-export CHROMIUM_SDK_ROOT=/srv/chromium-build/sdk
-export CHROMIUM_PEN_ROOT=/srv/chromium-build/chromium-pen
-python3 -m venv /srv/chromium-build/chromium-build/venv
-. /srv/chromium-build/chromium-build/venv/bin/activate
+export CHROMIUM_SDK_ROOT=/srv/Pb-build/sdk
+export CHROMIUM_PEN_ROOT=/srv/Pb-build/Pb
+python3 -m venv /srv/Pb-build/host/venv
+. /srv/Pb-build/host/venv/bin/activate
 pip install -r chromium/requirements.txt
 python3 chromium/import_patches.py  # once, on the clean pinned source
 python3 chromium/export_local_patch.py  # maintainers only, after reviewed edits
@@ -823,7 +823,7 @@ python3 chromium/tests/test_gbm_link_scope.py
 python3 chromium/tests/test_watch_session.py
 python3 chromium/tests/test_stop_group.py
 python3 chromium/assemble_runtime.py --private --engine pen_browser --platform cooperative --variant cpu-clean
-python3 chromium/verify_runtime.py /srv/chromium-build/chromium-pen/runtimes/<version>
+python3 chromium/verify_runtime.py /srv/Pb-build/Pb/runtimes/<version>
 ```
 
 GPU assembly instead requires `--gpu-stage /absolute/path/to/qualified-gpu-stage`
@@ -944,7 +944,7 @@ the source-heavy fixture saves about 13% stable PSS without swap, but live Douyi
 does not establish the 10% heavy-page goal. Compiler caps remain 4/2 and auto
 remains baseline. `--workload webrtc` uses an owned canvas loopback (no device
 capture); `--workload media` uses the local four-second H264 fixture under
-`/srv/chromium-build/chromium-pen/fixtures`. These bounded regressions are not external
+`/srv/Pb-build/Pb/fixtures`. These bounded regressions are not external
 WebRTC/cloud-game or uninterrupted media-performance acceptance.
 
 ## Independent Pen Browser Bring-Up
@@ -1101,8 +1101,8 @@ copies. Use an absolute stage path and a new receipt filename:
 
 ```sh
 python3 chromium/prune_package_staging.py \
-  --package /srv/chromium-build/chromium-pen/packages/miniapp-ID \
-  --receipt /srv/chromium-build/chromium-pen/diagnostics/cache-new.json
+  --package /srv/Pb-build/Pb/packages/miniapp-ID \
+  --receipt /srv/Pb-build/Pb/diagnostics/cache-new.json
 ```
 
 This is a dry run; add `--apply` only to remove expanded
@@ -1153,7 +1153,7 @@ it does not authorize stock-kernel loading or public binary release. See
 Pen Browser CPU and GPU runtime assembly both require the pinned Debian
 `fonts-noto-color-emoji_2.042-1_all.deb`. Place the unmodified package from a
 trusted signed APT repository in `CHROMIUM_DOWNLOADS_ROOT` (default:
-`/srv/chromium-build/downloads`), or pass its absolute path via
+`/srv/Pb-build/downloads`), or pass its absolute path via
 `--emoji-font-deb`. Assembly verifies the package, font, and upstream
 copyright notice hashes; it never uses an arbitrary host font. The runtime
 includes the original SIL OFL notice. Verify the entire picker repertoire with

@@ -20,10 +20,10 @@ class SDKConfig:
                 raise ValueError('Legacy WPE build/source paths are not Chromium inputs: ' + names[0])
             return selected
 
-        self.work = path('CHROMIUM_WORK_ROOT', default='/srv/chromium-build')
-        self.root = path('CHROMIUM_PEN_ROOT', default=self.work/'chromium-pen')
+        self.work = path('CHROMIUM_WORK_ROOT', default='/srv/Pb-build')
+        self.root = path('CHROMIUM_PEN_ROOT', default=self.work/'Pb')
         self.sdk = path('CHROMIUM_SDK_ROOT', default=self.work/'sdk')
-        self.host = path('CHROMIUM_BUILD_ROOT', default=self.work/'chromium-build')
+        self.host = path('CHROMIUM_BUILD_ROOT', default=self.work/'host')
         self.downloads = path('CHROMIUM_DOWNLOADS_ROOT', default=self.work/'downloads')
         self.sysroot = path(*(['CHROMIUM_MEDIA_SYSROOT'] if media else []),
             'DEB_SYSROOT', default=self.sdk/'debian12-arm64')

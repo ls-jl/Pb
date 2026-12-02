@@ -6,7 +6,7 @@ trap 'rm -rf "$WORK"' EXIT
 if pkg-config --exists libdrm; then
     read -r -a flags <<< "$(pkg-config --cflags libdrm)"
 else
-    SDK=${CHROMIUM_SDK_ROOT:-/srv/chromium-build/sdk}/debian12-arm64
+    SDK=${CHROMIUM_SDK_ROOT:-/srv/Pb-build/sdk}/debian12-arm64
     flags=(-idirafter "$SDK/usr/include" -I"$SDK/usr/include/libdrm")
 fi
 cc -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-pie -no-pie \

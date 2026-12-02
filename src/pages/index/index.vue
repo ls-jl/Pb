@@ -1,439 +1,219 @@
 <template>
-  <div class="launcher-page">
-    <div class="launcher-shell">
-      <div class="topbar">
-        <text class="title">{{ titleText }}</text>
-        <text class="status">{{ statusText }}</text>
+  <div ref="periodicRoot" class="periodic-page">
+    <div class="table-toolbar">
+      <text class="table-title">{{ title }}</text>
+      <div class="zoom-tools">
+        <text class="zoom-button" @click="changeZoom(-0.15)">−</text>
+        <text class="zoom-value" @click="fitTable">{{ zoomLabel }}</text>
+        <text class="zoom-button" @click="changeZoom(0.15)">+</text>
       </div>
-
-      <scroller class="content">
-        <div v-if="diagInfo" class="consent-panel">
-          <text class="consent-purpose">是否允许上传匿名诊断数据？</text>
-          <text class="section-label">默认关闭。开启有助于开发者定位黑屏、无声、触摸和 GPU 故障；仅自动发送启动诊断及严重异常，不持续上传浏览过程。设置中可随时关闭。</text>
-          <text class="section-label">本地始终保留最近 2 MiB 运行日志，关闭自动上传仍可手动发送。不含设备唯一标识、输入、触摸轨迹、网址、Cookie 或音视频；摄像头和麦克风只查能力，必要时只读检查 boot 固件摘要，不上传分区内容。服务器可见来源 IP，已发送报告无法撤回。</text>
-          <text class="section-label">更新服务器异常报告不含设备信息，仍会独立发送。</text>
-          <div class="button-row">
-            <text v-if="diagConsent !== 'on'" class="consent-button consent-accept" @click="chooseDiagnostics(true)">开启</text>
-            <text class="consent-button" @click="chooseDiagnostics(false)">{{ diagConsent === 'on' ? '关闭自动上传' : '暂不开启' }}</text>
-          </div>
-        </div>
-        <div v-if="uploadConfirm" class="consent-panel">
-          <text class="consent-purpose">上传本次运行日志？</text>
-          <text class="section-label">发送最近最多 2 MiB 经脱敏的运行记录及设备能力摘要，帮助开发者定位故障。不包含网址、输入、Cookie 或音视频。仅授权本次，不开启自动上传；服务器可见来源 IP，已发送内容无法撤回。</text>
-          <div class="button-row">
-            <text class="consent-button consent-accept" @click="confirmLogUpload()">确认上传</text>
-            <text class="consent-button" @click="uploadConfirm = false">取消</text>
-          </div>
-        </div>
-        <text class="message">{{ messageText }}</text>
-        <text v-if="detailText" class="detail">{{ detailText }}</text>
-        <text v-if="diagUploadConfigured === false" class="detail">此安装包未配置有效的日志上传凭据，无法向开发者上报，请勿将其作为诊断包使用。</text>
-
-        <div v-if="!diagInfo" class="mode-block">
-          <text class="section-label">显示模式</text>
-          <div class="mode-row">
-            <text :class="selectedMode === 'last' ? 'mode-option mode-option-active mode-option-last' : 'mode-option mode-option-last'" @click="setMode('last')">沿用上次</text>
-            <text :class="selectedMode === 'native' ? 'mode-option mode-option-active' : 'mode-option'" @click="setMode('native')">原生</text>
-            <text :class="selectedMode === 'rotate90' ? 'mode-option mode-option-active' : 'mode-option'" @click="setMode('rotate90')">90°</text>
-            <text :class="selectedMode === 'rotate180' ? 'mode-option mode-option-active' : 'mode-option'" @click="setMode('rotate180')">180°</text>
-            <text :class="selectedMode === 'rotate270' ? 'mode-option mode-option-active' : 'mode-option'" @click="setMode('rotate270')">270°</text>
-          </div>
-        </div>
-
-        <div v-if="updatePending" class="button-row">
-          <text class="consent-button" @click="reconcileUpdate">核对更新结果</text>
-          <text v-if="updateStatus.stage === 'prepared' || updateStatus.stage === 'stopping'" class="consent-button" @click="continueUpdate">继续更新</text>
-        </div>
-        <div v-if="!updatePending" class="button-row">
-          <text class="primary-button" @click="launchBrowser()">{{ busy ? '启动中' : '启动浏览器' }}</text>
-          <text class="mode-option diag-button" @click="diagInfo = !diagInfo">启动诊断</text>
-        </div>
-        <div class="button-row">
-          <text class="consent-button" @click="requestLogUpload()">上传运行日志</text>
-          <text v-if="manualBusy" class="consent-button" @click="diagnostics('cancelManual')">取消上传</text>
-        </div>
-        <text class="section-label">本地 {{ logSizeText }} / 2 MiB</text>
-        <text v-if="logStorageError" class="detail">日志保存异常；已有完整记录会保留，请检查存储空间。</text>
-        <text v-if="consentStorageError" class="detail">授权未能保存，自动上传保持关闭，请重试。</text>
-        <text v-if="manualMessage" class="section-label">{{ manualMessage }}</text>
-        <text v-if="feedback" class="section-label">{{ feedback }}</text>
-      </scroller>
+    </div>
+    <div class="selection-band">
+      <div class="selection-symbol" @click="tapSelection">
+        <text class="selected-symbol">{{ selected.symbol }}</text>
+        <image class="selected-name" :src="glyphs[selected.symbol]" resize="contain"></image>
+      </div>
+      <div class="selection-data">
+        <text class="selected-heading">{{ selected.name }} · {{ selected.number }}</text>
+        <text class="selected-weight">{{ selected.standard ? 'Ar = ' + selected.standard : '无标准原子量' }}</text>
+        <text class="selected-position">{{ positionLabel }}</text>
+      </div>
+      <text v-if="width >= 500" class="data-edition">CIAAW
+2024</text>
+    </div>
+    <div class="table-legend">
+      <text class="legend legend-main">主族</text><text class="legend legend-transition">过渡区</text>
+      <text class="legend legend-lanthanoids">镧系</text><text class="legend legend-actinoids">锕系</text>
+    </div>
+    <div class="table-viewport" :style="viewportStyle" @touchstart="touchStart"
+      @touchmove="touchMove" @touchend="touchEnd" @touchcancel="touchCancel">
+      <text v-for="label in labels" :key="label.key" class="table-axis" :style="label.style">{{ label.text }}</text>
+      <div v-for="cell in cells" :key="cell.element.number" class="element-cell" :style="cell.style">
+        <text class="element-number" :style="cell.numberStyle">{{ cell.element.number }}</text>
+        <text class="element-symbol" :style="cell.symbolStyle">{{ cell.element.symbol }}</text>
+        <image v-if="view.zoom >= 0.6" :style="cell.nameStyle" :src="glyphs[cell.element.symbol]" resize="contain"></image>
+        <text v-if="view.zoom >= 0.85" class="element-weight" :style="cell.weightStyle">{{ cell.element.displayWeight }}</text>
+      </div>
+      <div v-for="series in seriesCells" :key="series.label" class="series-cell" :style="series.style">
+        <text :style="series.textStyle">{{ series.range }}</text><text :style="series.textStyle">{{ series.label }}</text>
+      </div>
     </div>
   </div>
 </template>
 
 <script>
-import { normalizeLaunchUrl } from '../../utils/navigation'
-import { normalizeBrowserLaunchMode } from '../../utils/display-resolver'
 import { browserPlayer } from 'browser'
-import pm from 'pm'
-import { UpdateInstallCoordinator } from '../../utils/update-install'
+import appMetadata from '../../../package.json'
+import dataset from '../../data/periodic-elements.json'
+import glyphs from '../../data/periodic-glyphs'
+import { PeriodicViewport, PbEntry, touchPoints, resumeInstalledUpdate, CELL_WIDTH, CELL_HEIGHT } from '../../utils/periodic-table'
 
-const DEFAULT_BROWSER_MODE = 'last'
-const READY_MESSAGE = '准备启动 Chromium'
-let launchSequence = 0
+const COLORS = { main: '#e0eee5', 'transition-region': '#dfebf5', halogens: '#f6e1e3',
+  noble: '#ece4f4', lanthanoids: '#dcefed', actinoids: '#f7e8d7' }
+const ELEMENTS = Object.freeze(dataset.elements.map(element => Object.freeze(element)))
+const box = element => ({ x: 28 + (element.column - 1) * CELL_WIDTH, y: 26 + (element.row - 1) * CELL_HEIGHT })
 
 export default {
-  name: 'index',
+  name: 'periodic-table',
   data() {
-    return {
-      busy: false,
-      titleText: 'Chromium',
-      statusText: 'Ready',
-      messageText: READY_MESSAGE,
-      detailText: '',
-      selectedMode: DEFAULT_BROWSER_MODE,
-      diagConsent: 'unset',
-      diagUploadConfigured: null,
-      diagInfo: false,
-      feedback: '',
-      diagOwner: '',
-      logSizeText: '0 KiB',
-      logStorageError: false,
-      consentStorageError: false,
-      uploadConfirm: false,
-      manualBusy: false,
-      manualMessage: '',
-      diagTimer: null,
-      diagVisible: true,
-      updatePending: false,
-      updateStatus: {},
-      updateResume: false,
-      updateTransition: false,
-      updateRefreshing: false,
-    }
+    return { title: appMetadata.appName, glyphs, selected: ELEMENTS[81], width: 936, height: 280,
+      view: { zoom: 0.75, x: 0, y: 0 }, shown: false, epoch: 0, navigating: false, paintTimer: null }
+  },
+  computed: {
+    boardTop() { return 118 },
+    boardHeight() { return Math.max(64, this.height - this.boardTop) },
+    viewportStyle() { return { width: this.width + 'px', height: this.boardHeight + 'px' } },
+    zoomLabel() { return Math.round(this.view.zoom * 100) + '%' },
+    positionLabel() { return '第 ' + this.selected.period + ' 周期 · ' + (this.selected.group ?
+      '第 ' + this.selected.group + ' 族' : this.selected.region === 'lanthanoids' ? '镧系' : '锕系') },
+    cells() {
+      const s = this.view.zoom
+      return ELEMENTS.map(element => {
+        const p = box(element), x = p.x * s + this.view.x, y = p.y * s + this.view.y
+        return { element, x, y, style: { left: x + 'px', top: y + 'px', width: (CELL_WIDTH - 3) * s + 'px',
+          height: (CELL_HEIGHT - 3) * s + 'px', backgroundColor: COLORS[element.region],
+          borderColor: element.number === this.selected.number ? '#186447' : '#b9c9cf',
+          borderWidth: element.number === this.selected.number ? '2px' : '1px' },
+          numberStyle: this.textStyle(3, 2, Math.max(7, 11 * s), 15 * s),
+          symbolStyle: this.textStyle(3, 16, Math.max(10, 25 * s), 30 * s),
+          nameStyle: { position: 'absolute', left: 3 * s + 'px', top: 46 * s + 'px', width: 16 * s + 'px', height: 16 * s + 'px' },
+          weightStyle: this.textStyle(3, 63, 11 * s, 13 * s) }
+      }).filter(cell => cell.x + CELL_WIDTH * s >= 0 && cell.x <= this.width && cell.y + CELL_HEIGHT * s >= 0 && cell.y <= this.boardHeight)
+    },
+    labels() {
+      const s = this.view.zoom, result = []
+      for (let column = 1; column <= 18; column += 1) result.push({ key: 'g' + column, text: String(column),
+        style: { left: (28 + (column - 1) * CELL_WIDTH) * s + this.view.x + 'px', top: this.view.y + 'px',
+          width: CELL_WIDTH * s + 'px', height: 24 * s + 'px', fontSize: Math.max(8, 12 * s) + 'px' } })
+      for (let row = 1; row <= 10; row += 1) if (row !== 8) result.push({ key: 'p' + row, text: row < 8 ? String(row) : row === 9 ? '镧' : '锕',
+        style: { left: this.view.x + 'px', top: (26 + (row - 1) * CELL_HEIGHT + 22) * s + this.view.y + 'px',
+          width: 25 * s + 'px', height: 24 * s + 'px', fontSize: Math.max(8, 12 * s) + 'px' } })
+      return result
+    },
+    seriesCells() {
+      const s = this.view.zoom
+      return [{ row: 6, range: '57–71', label: '镧系' }, { row: 7, range: '89–103', label: '锕系' }].map(value => ({ ...value,
+        style: { left: (28 + 2 * CELL_WIDTH) * s + this.view.x + 'px', top: (26 + (value.row - 1) * CELL_HEIGHT) * s + this.view.y + 'px',
+          width: (CELL_WIDTH - 3) * s + 'px', height: (CELL_HEIGHT - 3) * s + 'px' },
+        textStyle: { fontSize: Math.max(8, 11 * s) + 'px', color: '#344b56' } }))
+    },
   },
   mounted() {
-    if (this.$page && this.$page.traceLifecycle) this.$page.traceLifecycle('root_mounted')
-    this.applyPageOptions(this.pageOptions(), true)
-    this.diagnostics('open')
-    this.refreshUpdate()
+    Object.defineProperty(this, 'entry', { value: new PbEntry() })
+    Object.defineProperty(this, 'model', { value: new PeriodicViewport(this.width, this.boardHeight), writable: true })
+    this.onShow()
   },
   methods: {
+    textStyle(left, top, size, height) { return { position: 'absolute', left: left * this.view.zoom + 'px', top: top * this.view.zoom + 'px', fontSize: size + 'px', height: height + 'px' } },
     onShow() {
-      this.diagVisible = true
-      this.updateTransition = false
-      this.updateResume = false
-      this.applyPageOptions(this.pageOptions(), true)
-      this.diagnostics('open')
-      this.refreshUpdate()
-    },
-    onHide() {
-      if (this.updateCoordinator) {
-        if (this.updateTransition) this.updateCoordinator.visible = false
-        else this.updateCoordinator.hide()
-      }
-      this.diagVisible = false
-      this.stopDiagnosticPoll()
-      if (!this.busy) this.diagnostics('end')
-    },
-    onUnload() {
-      if (this.updateCoordinator) this.updateCoordinator.dispose()
-      this.diagVisible = false
-      this.stopDiagnosticPoll()
-      if (!this.busy) this.diagnostics('end')
-    },
-    diagnostics(operation, confirmed = false) {
+      this.shown = true; this.navigating = false; this.epoch += 1
+      if (!this.model) return
+      this.entry.reset()
       try {
-        if (typeof browserPlayer === 'undefined' || !browserPlayer.launchDiagnostics) return
-        const raw = browserPlayer.launchDiagnostics({ operation, owner: this.diagOwner, confirmed })
-        if (!raw) return
-        const result = JSON.parse(raw)
-        this.diagConsent = result.consent
-        this.diagUploadConfigured = result.uploadConfigured === true
-        this.diagOwner = result.owner || ''
-        if (operation === 'open' && result.consent === 'unset') this.diagInfo = true
-        this.logStorageError = result.logStorageError === true
-        this.consentStorageError = result.consentStorageError === true
-        const bytes = Number(result.logBytes)
-        this.logSizeText = Number.isFinite(bytes) && bytes >= 0 ? Math.ceil(bytes / 1024) + ' KiB' : '未知'
-        const manual = /^([0-9a-f]{8}):(waiting|uploading|success|failed|storage|unconfigured|empty|cancelled|busy):([0-9]{1,8}):([0-9]{1,3})$/.exec(result.manualStatus || '')
-        this.manualBusy = !!manual && (manual[2] === 'waiting' || manual[2] === 'uploading')
-        const labels = { waiting: '等待上传', uploading: '正在上传', success: '上传成功', failed: '上传失败，可重新确认后重试', storage: '报告保存失败', unconfigured: '此包未配置上传凭据', empty: '暂无可上传日志', cancelled: '已取消上传', busy: '上次任务仍在结束，请稍后重试' }
-        if (manual) this.manualMessage = labels[manual[2]] + ' · 反馈码 ' + manual[1] + (manual[4] !== '0' ? ' · HTTP ' + manual[4] : '')
-        if (this.manualBusy && this.diagVisible && this.diagTimer === null) this.diagTimer = setInterval(() => this.diagnostics('status'), 500)
-        if (!this.manualBusy) this.stopDiagnosticPoll()
-        const match = /^([0-9a-f]{8}):([0-6]):([0-6]):([0-9]{1,2}):(active|storage|unconfigured)$/.exec(result.status)
-        const confirmedSegments = match ? Number(match[4]).toString(2).replace(/0/g, '').length : 0
-        this.feedback = result.cleanupPending ? '诊断已关闭，待传报告尚未清理，重新打开后会重试' :
-          match ? '反馈码 ' + match[1] + ' · 已生成 ' + match[2] + ' / 已入队 ' + match[3] +
-            ' · 已确认 ' + confirmedSegments + ' 段' +
-            (match[5] === 'storage' ? ' · 保存失败' : match[5] === 'unconfigured' ? ' · 未配置上传' : '') : ''
-        if (operation === 'manualUpload' && result.manualRequestError) this.manualMessage = '无法创建上传任务，请重试；现有日志仍保留'
-        return true
-      } catch (_) { /* Diagnostics must never prevent navigation. */ }
-      return false
-    },
-    async refreshUpdate() {
-      if (typeof browserPlayer === 'undefined' || typeof browserPlayer.updateInstall !== 'function') return
-      if (this.updateRefreshing) return
-      this.updateRefreshing = true
-      try {
-        if (!this.updateCoordinator || this.updateCoordinator.disposed) {
-          const coordinator = new UpdateInstallCoordinator({
-            appid: '8001237796221269', native: request => browserPlayer.updateInstall(request),
-            packageInfo: () => pm.getPackageInfo('8001237796221269'),
-            setTimeout, clearTimeout, setInterval, clearInterval,
-            pause: () => { this.updatePending = true },
-            message: text => { this.detailText = text },
-            changed: status => {
-              this.updateStatus = status
-              this.updatePending = coordinator.owns()
-              if (coordinator.describe()) this.detailText = coordinator.describe()
-            },
-          })
-          Object.defineProperty(this, 'updateCoordinator', { value: coordinator, configurable: true })
+        const raw = browserPlayer.getSystemDisplayConfig(), config = typeof raw === 'string' ? JSON.parse(raw) : raw
+        if (config && Number.isInteger(config.width) && Number.isInteger(config.height) &&
+            config.width >= 64 && config.width <= 4096 && config.height >= 160 && config.height <= 4096) {
+          this.width = config.width; this.height = config.height
         }
-        this.updateCoordinator.show()
-        await this.updateCoordinator.initialize()
-        if (this.updateStatus.stage === 'installed' && this.updateStatus.target === this.updateStatus.current) {
-          this.updatePending = false
-          this.updateResume = true
-          if (this.updateStatus.reopen === true && this.diagVisible) this.launchBrowser()
-        } else if (this.updatePending) this.detailText = this.updateCoordinator.describe() || '更新任务尚未完成，请核对结果后继续。'
-      } finally { this.updateRefreshing = false }
+      } catch (_) { /* The table stays usable without a native display query. */ }
+      this.model.resize(this.width, this.boardHeight)
+      this.present()
+      if (this.$nextTick) this.$nextTick(() => this.measureViewport(this.epoch))
+      this.recoverUpdate(this.epoch)
     },
-    reconcileUpdate() {
-      if (this.updateCoordinator) this.updateCoordinator.reconcile(undefined, true, true)
-    },
-    continueUpdate() {
-      if (!this.updatePending) return
-      this.updateTransition = true
-      $falcon.navTo('frame', { returnPage: 'index', browserMode: 'last', recoverUpdate: true })
-    },
-    chooseDiagnostics(enable) {
-      if (this.diagnostics(enable ? 'enable' : 'disable') !== true) this.consentStorageError = true
-      this.diagInfo = this.consentStorageError
-    },
-    stopDiagnosticPoll() {
-      if (this.diagTimer !== null) clearInterval(this.diagTimer)
-      this.diagTimer = null
-    },
-    requestLogUpload() {
-      if (this.manualBusy) return
-      if (this.diagUploadConfigured !== true) {
-        this.manualMessage = '此安装包未配置上传凭据，无法上传日志'
-        return
-      }
-      this.diagInfo = false
-      this.uploadConfirm = true
-    },
-    confirmLogUpload() {
-      if (!this.uploadConfirm || this.manualBusy) return
-      this.uploadConfirm = false
-      if (this.diagnostics('manualUpload', true) !== true) this.manualMessage = '无法创建上传任务，请重试；现有日志仍保留'
-    },
-    onNewOptions(options) {
-      this.applyPageOptions(options || {}, true)
-    },
-    pageOptions() {
-      return this.$page && this.$page.options ? this.$page.options : {}
-    },
-    applyPageOptions(options, resetTransient) {
-      const pageOptions = options || {}
-      const wasLaunching = this.busy || this.messageText === '正在进入浏览器'
-      this.selectedMode = normalizeBrowserLaunchMode(pageOptions.browserMode || this.selectedMode)
-      if (resetTransient || this.busy) {
-        this.busy = false
-        this.statusText = 'Ready'
-        this.messageText = READY_MESSAGE
-      }
-      if (pageOptions.browserStatus) {
-        this.detailText = `${pageOptions.browserStatus}`
-      } else if (resetTransient && wasLaunching) {
-        this.detailText = ''
-      }
-    },
-    setMode(mode) {
-      this.selectedMode = normalizeBrowserLaunchMode(mode)
-      this.detailText = ''
-    },
-    readInitialUrl() {
-      const page = this.$page || {}
-      const app = typeof $falcon !== 'undefined' && $falcon.$app
-      const candidates = [
-        page.loadOptions,
-        page.newOptions,
-        page.options,
-        app && app.launchOptions,
-      ]
-      for (let i = 0; i < candidates.length; i += 1) {
-        const options = candidates[i] || {}
-        const raw = options.url || options.href || options.u
-        if (raw) {
-          return normalizeLaunchUrl(raw)
-        }
-      }
-      return 'about:blank'
-    },
-    launchBrowser() {
-      if (this.$page && this.$page.traceLifecycle) this.$page.traceLifecycle('user_launch')
-      if (this.busy || this.updatePending) return
-      this.busy = true
-      this.updateTransition = this.updateResume
-      this.diagnostics('start')
-      this.statusText = 'Starting'
-      this.messageText = '正在进入浏览器'
-      this.detailText = ''
-
+    async measureViewport(epoch) {
       try {
-        $falcon.navTo('frame', {
-          engine: this.pageOptions().engine === undefined ? 'chromium' : this.pageOptions().engine,
-          url: this.readInitialUrl(),
-          browserMode: this.selectedMode,
-          observeLaunch: this.diagOwner,
-          returnPage: 'index',
-          launchIntent: `launch-${Date.now()}-${++launchSequence}`,
-          resumeSession: this.updateResume,
-        })
-      } catch (err) {
-        this.diagnostics('end')
-        const message = err && err.message ? err.message : `${err}`
-        this.statusText = 'Error'
-        this.messageText = '浏览器启动失败'
-        this.detailText = message
-        console.warn(`launch browser nav failed ${message}`)
-        this.busy = false
-      }
+        const dom = this.$page && this.$page.$dom
+        if (!dom || !dom.getComponentRect) return
+        const result = await Promise.race([Promise.resolve(dom.getComponentRect(this.$refs.periodicRoot)),
+          new Promise(resolve => setTimeout(() => resolve(null), 300))])
+        const size = result && (result.size || result)
+        if (!this.shown || epoch !== this.epoch || !size || !Number.isFinite(size.width) || !Number.isFinite(size.height) ||
+            size.width < 64 || size.width > 4096 || size.height < 160 || size.height > 4096) return
+        this.width = size.width; this.height = size.height
+        this.model.resize(this.width, this.boardHeight)
+        this.present()
+      } catch (_) { /* Retain the configured Falcon geometry on measurement failure. */ }
     },
+    onHide() { this.leave() },
+    onUnload() { this.leave() },
+    leave() {
+      this.shown = false; this.epoch += 1
+      if (this.model) this.model.resetGesture()
+      if (this.entry) this.entry.reset()
+      if (this.paintTimer !== null) clearTimeout(this.paintTimer)
+      this.paintTimer = null
+    },
+    async recoverUpdate(epoch) {
+      try {
+        if (typeof browserPlayer.updateInstall !== 'function') return
+        const raw = await browserPlayer.updateInstall({ action: 'status' }), status = typeof raw === 'string' ? JSON.parse(raw) : raw
+        if (this.shown && epoch === this.epoch && resumeInstalledUpdate(status)) this.openBrowser(true)
+      } catch (_) { /* Missing updater support does not block the table. */ }
+    },
+    present() { this.view = { zoom: this.model.zoom, x: this.model.x, y: this.model.y } },
+    queuePresent() {
+      if (this.paintTimer !== null || !this.shown) return
+      const epoch = this.epoch
+      this.paintTimer = setTimeout(() => { this.paintTimer = null; if (this.shown && epoch === this.epoch) this.present() }, 24)
+    },
+    localPoints(event, ending = false) { return touchPoints(event, ending).map(point => ({ ...point, y: point.y - this.boardTop })) },
+    touchStart(event) { const points = this.localPoints(event); if (points.length > 1) this.entry.reset(); this.model.begin(points, Date.now()) },
+    touchMove(event) {
+      this.model.move(this.localPoints(event))
+      if (this.model.moved || this.model.blockTap) this.entry.reset()
+      this.queuePresent()
+    },
+    touchEnd(event) {
+      const active = event.touches || (event.detail && event.detail.touches) || []
+      const point = this.model.end(this.localPoints(event, true), active.length, Date.now())
+      this.present()
+      if (!point) return
+      const element = ELEMENTS.find(value => { const p = box(value); return point.x >= p.x && point.x < p.x + CELL_WIDTH - 3 && point.y >= p.y && point.y < p.y + CELL_HEIGHT - 3 })
+      if (element) this.select(element)
+      else this.entry.reset()
+    },
+    touchCancel() { this.model.resetGesture(); this.entry.reset(); this.present() },
+    select(element) { this.selected = element; if (this.entry.tap(element.number, Date.now())) this.openBrowser(false) },
+    tapSelection() { this.select(this.selected) },
+    openBrowser(recoverUpdate) {
+      if (!this.shown || this.navigating) return
+      this.navigating = true
+      const source = this.$page && this.$page.options ? this.$page.options : {}
+      const options = { recoverUpdate: recoverUpdate === true }
+      for (const key of ['url', 'href', 'u', 'browserMode', 'engine']) if (source[key] !== undefined) options[key] = source[key]
+      try { $falcon.navTo('browser', options) }
+      catch (_) { this.navigating = false; this.entry.reset() }
+    },
+    changeZoom(delta) { this.entry.reset(); this.model.setZoom(this.model.zoom + delta); this.present() },
+    fitTable() { this.entry.reset(); this.model.fit(); this.present() },
   },
 }
 </script>
 
 <style lang="less" scoped>
-.launcher-page {
-  width: 100vw;
-  height: 100vh;
-  background-color: #0c1014;
-  color: #f5f7fa;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-}
-
-.launcher-shell {
-  background-color: #0c1014;
-  color: #f5f7fa;
-  width: 100vw;
-  height: 100vh;
-}
-
-.topbar {
-  height: 38px;
-  padding-left: 12px;
-  padding-right: 12px;
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  background-color: #151b22;
-}
-
-.title {
-  font-size: 18px;
-  color: #ffffff;
-}
-
-.status {
-  font-size: 14px;
-  color: #8fd0ff;
-}
-
-.content {
-  flex: 1;
-  padding-left: 10px;
-  padding-right: 10px;
-  padding-top: 8px;
-}
-
-.message {
-  font-size: 18px;
-  color: #ffffff;
-}
-
-.detail {
-  margin-top: 8px;
-  font-size: 15px;
-  color: #ffb4a8;
-}
-
-.mode-block {
-  margin-top: 8px;
-}
-
-.section-label {
-  font-size: 13px;
-  color: #9fb1c0;
-}
-
-.mode-row,
-.button-row {
-  flex-direction: row;
-  align-items: center;
-}
-
-.mode-row {
-  margin-top: 5px;
-}
-
-.mode-option {
-  margin-right: 6px;
-  width: 60px;
-  height: 30px;
-  line-height: 30px;
-  text-align: center;
-  border-radius: 6px;
-  font-size: 14px;
-  color: #d9e6f2;
-  background-color: #26323d;
-}
-
-.mode-option-last {
-  width: 88px;
-}
-
-.mode-option-active {
-  color: #081018;
-  background-color: #8fd0ff;
-}
-
-.primary-button {
-  margin-top: 10px;
-  margin-right: 8px;
-  width: 112px;
-  height: 36px;
-  line-height: 36px;
-  text-align: center;
-  border-radius: 6px;
-  font-size: 15px;
-  color: #081018;
-  background-color: #79d66b;
-}
-.diag-button { width: 88px; margin-top: 10px; }
-.consent-panel {
-  margin-top: 6px;
-  margin-right: 8px;
-  background-color: #151b22;
-  padding: 10px;
-}
-.consent-purpose {
-  color: #f5f7fa;
-  font-size: 16px;
-  margin-bottom: 3px;
-}
-.consent-button {
-  width: 106px;
-  height: 44px;
-  line-height: 44px;
-  margin-top: 5px;
-  margin-right: 8px;
-  border-radius: 6px;
-  text-align: center;
-  font-size: 16px;
-  color: #f5f7fa;
-  background-color: #26323d;
-}
-.consent-accept {
-  color: #081018;
-  background-color: #8fd0ff;
-}
+.periodic-page { width: 100vw; height: 100vh; background-color: #f7f9fb; overflow: hidden; flex-direction: column; }
+.table-toolbar { height: 36px; padding-left: 10px; padding-right: 8px; flex-direction: row; align-items: center; justify-content: space-between; }
+.table-title { color: #16232a; font-size: 19px; }
+.zoom-tools { flex-direction: row; align-items: center; height: 30px; }
+.zoom-button { width: 28px; height: 28px; color: #234d42; font-size: 22px; text-align: center; }
+.zoom-value { width: 43px; height: 26px; font-size: 12px; color: #334e59; text-align: center; padding-top: 5px; }
+.selection-band { height: 64px; padding-left: 10px; padding-right: 10px; flex-direction: row; align-items: center; background-color: #ffffff; }
+.selection-symbol { width: 52px; height: 58px; align-items: center; justify-content: center; }
+.selected-symbol { height: 32px; font-size: 27px; color: #186447; }
+.selected-name { width: 19px; height: 19px; }
+.selection-data { flex: 1; padding-left: 8px; }
+.selected-heading { color: #263b45; font-size: 14px; height: 18px; }
+.selected-weight { color: #16232a; font-size: 12px; height: 18px; }
+.selected-position { color: #455d68; font-size: 11px; height: 16px; }
+.data-edition { font-size: 11px; color: #52636b; width: 50px; text-align: right; }
+.table-legend { height: 18px; flex-direction: row; align-items: center; padding-left: 8px; }
+.legend { font-size: 10px; padding-left: 5px; padding-right: 7px; color: #263b45; }
+.legend-main { background-color: #e0eee5; }.legend-transition { background-color: #dfebf5; }
+.legend-lanthanoids { background-color: #dcefed; }.legend-actinoids { background-color: #f7e8d7; }
+.table-viewport { position: relative; overflow: hidden; }
+.table-axis { position: absolute; color: #536673; text-align: center; }
+.element-cell { position: absolute; border-style: solid; border-radius: 3px; overflow: hidden; }
+.element-number { color: #3d515b; }.element-symbol { color: #16232a; }.element-weight { color: #344b56; }
+.series-cell { position: absolute; background-color: #edf1f3; border-width: 1px; border-color: #c5d0d5; border-radius: 3px; align-items: center; justify-content: center; }
 </style>

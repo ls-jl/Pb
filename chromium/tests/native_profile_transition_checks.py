@@ -13,9 +13,9 @@ from miniapp_rotation_trial import raw_point
 
 
 def prepare_writer_helper(project,output,remote,adb,shell,evidence):
-    helper=output/'profile-transition-fixture';sdk=Path('/srv/chromium-build/sdk/debian12-arm64')
+    helper=output/'profile-transition-fixture';sdk=Path('/srv/Pb-build/sdk/debian12-arm64')
     subprocess.run(['clang++-18','--target=aarch64-buildroot-linux-gnu',
-        '--gcc-toolchain=/srv/chromium-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1',
+        '--gcc-toolchain=/srv/Pb-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1',
         '--sysroot='+str(sdk),'-fuse-ld=lld-18','-std=c++17','-O2','-Wall','-Wextra','-Werror',
         '-I'+str(project/'chromium/embedder'),'-I'+str(sdk/'usr/include/glib-2.0'),
         '-I'+str(sdk/'usr/lib/aarch64-linux-gnu/glib-2.0/include'),

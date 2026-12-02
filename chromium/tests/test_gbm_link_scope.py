@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 project = Path(__file__).resolve().parents[2]
-with tempfile.TemporaryDirectory(dir='/srv/chromium-build/chromium-pen/build', prefix='gbm-scope-test-') as temp:
+with tempfile.TemporaryDirectory(dir='/srv/Pb-build/Pb/build', prefix='gbm-scope-test-') as temp:
     root = Path(temp)
     (root / 'vendor.c').write_text('''#include <unistd.h>
 static int device;

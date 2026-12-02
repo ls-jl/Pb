@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 
 PROJECT=Path(__file__).resolve().parents[2]
-SOURCE=Path(os.environ.get('CHROMIUM_SOURCE','/srv/chromium-build/research/chromium/chromium-150'))
+SOURCE=Path(os.environ.get('CHROMIUM_SOURCE','/srv/Pb-build/research/chromium/chromium-150'))
 BASE='d3091a1912a6669eb7bf4afac17352c9c314b04d'
 UNIT='third_party/blink/renderer/core/paint/paint_layer_painter.cc'
 PHASE_UNIT='third_party/blink/renderer/core/paint/paint_phase.h'

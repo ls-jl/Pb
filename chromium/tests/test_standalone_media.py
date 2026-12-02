@@ -70,7 +70,7 @@ class MediaStageTests(unittest.TestCase):
         verify_loader_path('pen_browser', 'PT_INTERP', '/lib/ld-linux-aarch64.so.1')
         for name, tag, value in (
             ('lib.so', 'DT_RUNPATH', RETIRED + '/lib'),
-            ('lib.so', 'DT_RPATH', '/srv/chromium-build/tmp/lib'),
+            ('lib.so', 'DT_RPATH', '/srv/Pb-build/tmp/lib'),
             ('fake-weston', 'DT_RUNPATH', '/usr/lib/aarch64-linux-gnu/weston'),
             ('weston', 'DT_RUNPATH', '/usr/lib/aarch64-linux-gnu/weston'),
             ('lib.so', 'DT_RUNPATH', '$ORIGIN:'),

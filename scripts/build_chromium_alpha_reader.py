@@ -11,8 +11,8 @@ import subprocess
 import tempfile
 
 PROJECT=Path(__file__).resolve().parents[1]
-ROOT=Path(os.environ.get('CHROMIUM_PEN_ROOT','/srv/chromium-build/chromium-pen'))
-SDK=Path(os.environ.get('CHROMIUM_SDK_ROOT','/srv/chromium-build/sdk'))/'debian12-arm64'
+ROOT=Path(os.environ.get('CHROMIUM_PEN_ROOT','/srv/Pb-build/Pb'))
+SDK=Path(os.environ.get('CHROMIUM_SDK_ROOT','/srv/Pb-build/sdk'))/'debian12-arm64'
 
 
 def digest(path):

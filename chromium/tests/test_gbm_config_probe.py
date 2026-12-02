@@ -11,7 +11,7 @@ class GbmConfigProbe(unittest.TestCase):
     def test_actual_probe_flags_results_errno_and_owned_resources(self):
         source = Path(__file__).with_name('pen-gbm-config-probe.c')
         fixture = source.with_name('gbm_config_probe_fixture.c')
-        sdk = Path(os.environ.get('CHROMIUM_SDK_ROOT','/srv/chromium-build/sdk'))/'debian12-arm64'
+        sdk = Path(os.environ.get('CHROMIUM_SDK_ROOT','/srv/Pb-build/sdk'))/'debian12-arm64'
         with tempfile.TemporaryDirectory(prefix='pen-gbm-config-') as directory:
             root = Path(directory)
             flags = ['-std=c11','-O1','-g','-Wall','-Wextra','-Werror',

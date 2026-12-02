@@ -6,8 +6,8 @@ source "$PROJECT/scripts/build-env.sh"
 ROOT=$CHROMIUM_PEN_ROOT
 SOURCE=${WESTON_SOURCE:-$ROOT/sources/weston-10.0.1}
 SDK=$DEB_SYSROOT
-BASELINE=${CHROMIUM_WESTON_RUNTIME:-${CHROMIUM_BUILD_ROOT:-$CHROMIUM_WORK_ROOT/chromium-build}/device-stage}
-HEADERS=${CHROMIUM_WESTON_HEADERS:-${CHROMIUM_BUILD_ROOT:-$CHROMIUM_WORK_ROOT/chromium-build}/weston-root/usr/include/libweston-10}
+BASELINE=${CHROMIUM_WESTON_RUNTIME:-${CHROMIUM_BUILD_ROOT:-$CHROMIUM_WORK_ROOT/host}/device-stage}
+HEADERS=${CHROMIUM_WESTON_HEADERS:-${CHROMIUM_BUILD_ROOT:-$CHROMIUM_WORK_ROOT/host}/weston-root/usr/include/libweston-10}
 OUTPUT=${CHROMIUM_PLATFORM_OUTPUT:-$ROOT/platform-stage}
 trial_flags=()
 rga_sources=()

@@ -14,7 +14,7 @@ class DamageOwnershipTest(unittest.TestCase):
         start = source.index('static int repaint(struct weston_output *base,')
         end = source.index('\nstatic int disable(', start)
         actual = source[start:end]
-        headers = Path(os.environ.get('CHROMIUM_SDK_ROOT', '/srv/chromium-build/sdk')) / 'debian12-arm64/usr/include/pixman-1'
+        headers = Path(os.environ.get('CHROMIUM_SDK_ROOT', '/srv/Pb-build/sdk')) / 'debian12-arm64/usr/include/pixman-1'
         if not headers.is_dir():
             self.skipTest('Actual pixman headers unavailable')
         with tempfile.TemporaryDirectory(prefix='pen-damage-ownership-') as temporary:

@@ -589,12 +589,12 @@ export class BrowserLifecycle {
       this.state.navigationTimer = null
       if (token !== this.state.startToken || this.component.pageVisible === false) return
       try {
-        $falcon.navTo(options.returnPage || 'index', {
+        $falcon.navTo(options.returnPage || 'browser', {
           browserStatus: this.state.exitMessage,
           browserMode: LAST_BROWSER_MODE,
         })
       } catch (err) {
-        console.warn(`nav index failed ${err}`)
+        console.warn(`nav browser failed ${err}`)
       }
     }, 100)
   }

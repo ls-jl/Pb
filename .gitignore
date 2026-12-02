@@ -11,6 +11,7 @@
 node_modules/
 .falcon_/
 .falcon_tmp/
+.temp/
 .cache/
 .rollback/
 .playwright-cli/

@@ -364,7 +364,7 @@ def main():
         raise AssertionError('No stable MiniApp primary snapshot')
 
     try:
-        sdk = '/srv/chromium-build/sdk/debian12-arm64'
+        sdk = '/srv/Pb-build/sdk/debian12-arm64'
         common = ['clang-18', '--target=aarch64-linux-gnu', '--sysroot=' + sdk,
             '-fuse-ld=lld-18', '-O2', '-std=c11', '-Wall', '-Wextra', '-Werror']
         for name, source, extra in (
@@ -446,7 +446,7 @@ def main():
             woke = True
         preceding_log_status = read(WORK + '/diagnostics/launch-status') if args.production_log_smoke else ''
         diagnostic_opened = args.production_log_smoke
-        raw = shell('miniapp_cli start ' + APP_ID + ' index')
+        raw = shell('miniapp_cli start ' + APP_ID + ' browser')
         assert re.search(r'"ret"\s*:\s*0\b', raw), raw
         time.sleep(.8)
         assert stopped(), 'Index must not start Chromium automatically'
@@ -677,7 +677,7 @@ def main():
                 lambda: not diagnostic_worker(), 'Home did not stop the diagnostic worker', 20)
             diagnostic_opened = False
         else:
-            shell('miniapp_cli start ' + APP_ID + ' index')
+            shell('miniapp_cli start ' + APP_ID + ' browser')
             time.sleep(.6)
             wait(lambda:launcher_ready('launcher-after'), 'No launcher after orderly Home return', 15)
         verify_host()

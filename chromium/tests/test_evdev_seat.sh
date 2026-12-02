@@ -30,9 +30,9 @@ cc -std=c11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-pie -
     $(pkg-config --cflags glib-2.0) "$PROJECT/chromium/platform/pen-admission.c" \
     "$PROJECT/chromium/tests/pen-admission-test.c" $(pkg-config --libs glib-2.0) -o "$WORK/admission"
 ASAN_OPTIONS=detect_leaks=1 "$WORK/admission"
-SDK=${CHROMIUM_SDK_ROOT:-/srv/chromium-build/sdk}/debian12-arm64
-SOURCE=${WESTON_SOURCE:-/srv/chromium-build/chromium-pen/sources/weston-10.0.1}
-HEADERS=/srv/chromium-build/chromium-build/weston-root/usr/include/libweston-10
+SDK=${CHROMIUM_SDK_ROOT:-/srv/Pb-build/sdk}/debian12-arm64
+SOURCE=${WESTON_SOURCE:-/srv/Pb-build/Pb/sources/weston-10.0.1}
+HEADERS=/srv/Pb-build/host/weston-root/usr/include/libweston-10
 build_seat() {
     local source=$1 output=$2
     shift 2

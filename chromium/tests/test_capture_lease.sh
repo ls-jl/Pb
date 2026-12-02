@@ -2,14 +2,14 @@
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
 set -euo pipefail
 PROJECT=$(cd -- "$(dirname "$0")/../.." && pwd)
-ROOT=${CHROMIUM_PEN_ROOT:-/srv/chromium-build/chromium-pen}
-SDK=${CHROMIUM_SDK_ROOT:-/srv/chromium-build/sdk}/debian12-arm64
-HEADERS=/srv/chromium-build/chromium-build/weston-root/usr/include/libweston-10
+ROOT=${CHROMIUM_PEN_ROOT:-/srv/Pb-build/Pb}
+SDK=${CHROMIUM_SDK_ROOT:-/srv/Pb-build/sdk}/debian12-arm64
+HEADERS=/srv/Pb-build/host/weston-root/usr/include/libweston-10
 SOURCE=${WESTON_SOURCE:-$ROOT/sources/weston-10.0.1}
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 python3 "$PROJECT/chromium/platform/protocol_inputs.py" --output "$WORK/protocol" \
-    --scanner "${WAYLAND_SCANNER:-${CHROMIUM_SDK_ROOT:-/srv/chromium-build/sdk}/host/packages/usr/bin/wayland-scanner}" \
+    --scanner "${WAYLAND_SCANNER:-${CHROMIUM_SDK_ROOT:-/srv/Pb-build/sdk}/host/packages/usr/bin/wayland-scanner}" \
     --xml "$SDK/usr/share/wayland-protocols/unstable/linux-dmabuf/linux-dmabuf-unstable-v1.xml" >/dev/null
 cc -std=c11 -g -O1 -Wall -Wextra -Werror -ffunction-sections -fdata-sections \
     -fsanitize=address,undefined -fno-pie -no-pie \

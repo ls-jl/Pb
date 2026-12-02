@@ -220,10 +220,10 @@ def main():
     try:
         evidence['host_resources'].append(sample_host(shell, miniapp, birth, PKG))
         helper = args.output / 'lifecycle-fixture'
-        sdk = Path('/srv/chromium-build/sdk/debian12-arm64')
+        sdk = Path('/srv/Pb-build/sdk/debian12-arm64')
         source = PROJECT / 'chromium/tests/rotation_chrome_fixture.cc'
         subprocess.run(['clang++-18', '--target=aarch64-buildroot-linux-gnu',
-            '--gcc-toolchain=/srv/chromium-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1', '--sysroot=' + str(sdk),
+            '--gcc-toolchain=/srv/Pb-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1', '--sysroot=' + str(sdk),
             '-fuse-ld=lld-18', '-std=c++17', '-O2', '-Wall', '-Wextra', '-Werror',
             '-I' + str(PROJECT / 'chromium/embedder'), '-I' + str(sdk / 'usr/include/glib-2.0'),
             '-I' + str(sdk / 'usr/lib/aarch64-linux-gnu/glib-2.0/include'), str(source),
@@ -248,7 +248,7 @@ def main():
                 'Installed process observer differs from its build'
         if args.wake_display:
             wake=args.output/'wake';source=PROJECT/'tools/diagnostics/evdev_wake_key.c'
-            subprocess.run(['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/chromium-build/sdk/debian12-arm64',
+            subprocess.run(['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/Pb-build/sdk/debian12-arm64',
                 '-fuse-ld=lld-18','-std=c11','-O2','-Wall','-Wextra','-Werror',str(source),'-o',str(wake)],check=True,timeout=30)
             subprocess.run(['node',str(PROJECT/'scripts/verify_elf_abi.mjs'),str(wake)],check=True,timeout=30)
             adb('push',wake,remote+'/wake');shell('chmod 700 '+q(remote+'/wake'))
@@ -262,7 +262,7 @@ def main():
         assert '"ret": 0' in shell('miniapp_cli install ' + q(remote + '/test.amr'), timeout=180)
         evidence['install_response_confirmed'] = True
         adb('push', helper, remote + '/fixture'); shell('chmod 700 ' + q(remote + '/fixture'))
-        shell('miniapp_cli start ' + APP + ' index'); assert stopped(), 'Launcher auto-started browser'
+        shell('miniapp_cli start ' + APP + ' browser'); assert stopped(), 'Launcher auto-started browser'
         shell('mkdir -p ' + q(WORK) + '; chmod 700 ' + q(WORK))
         seeded = shell('LD_LIBRARY_PATH=' + q(RUNTIME + '/lib') + ' ' + q(remote + '/fixture') + ' ' + q(WORK + '/chromium') + ' --lifecycle; echo SEED_STATUS:$?')
         assert seeded == 'LIFECYCLE_FIXTURE_READY\nSEED_STATUS:0', seeded

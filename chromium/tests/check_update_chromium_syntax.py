@@ -6,7 +6,7 @@ import tempfile
 from check_diagnostics_chromium_syntax import flags
 
 root=Path(__file__).resolve().parents[2]
-source=Path('/srv/chromium-build/research/chromium/chromium-150')
+source=Path('/srv/Pb-build/research/chromium/chromium-150')
 output=source/'out/dictpen-arm64'
 values=flags(output/'obj/pen_browser/pen_browser.ninja')
 with tempfile.TemporaryDirectory(prefix='pen-update-syntax-') as directory:

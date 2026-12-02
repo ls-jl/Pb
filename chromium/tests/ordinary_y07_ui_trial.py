@@ -290,7 +290,7 @@ def main():
         assert 'storage callbacks completed' in log()
 
     def compile_helpers():
-        sdk = '/srv/chromium-build/sdk/debian12-arm64'
+        sdk = '/srv/Pb-build/sdk/debian12-arm64'
         common = ['--target=aarch64-linux-gnu', '--sysroot=' + sdk, '-fuse-ld=lld-18', '-O2', '-std=c11', '-Wall', '-Wextra', '-Werror']
         for name, source, extra in [('touch', 'tools/diagnostics/evdev_touch_injector.c', []),
                 ('snapshot', 'tools/diagnostics/pen_primary_snapshot.c', ['-I'+sdk+'/usr/include/libdrm', '-ldrm'])]:
@@ -300,7 +300,7 @@ def main():
             result['wake_source_sha256']=hashlib.sha256(source.read_bytes()).hexdigest()
             subprocess.run(['clang-18',*common,str(source),'-o',str(args.output/'wake')],check=True,timeout=60)
         subprocess.run(['clang++-18', '--target=aarch64-buildroot-linux-gnu',
-            '--gcc-toolchain=/srv/chromium-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1', '--sysroot='+sdk,
+            '--gcc-toolchain=/srv/Pb-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1', '--sysroot='+sdk,
             '-fuse-ld=lld-18', '-std=c++17', '-O2', '-Wall', '-Wextra', '-Werror',
             '-I'+str(PROJECT/'chromium/embedder'), '-I'+sdk+'/usr/include/glib-2.0',
             '-I'+sdk+'/usr/lib/aarch64-linux-gnu/glib-2.0/include',
@@ -351,7 +351,7 @@ def main():
         result['install_response_confirmed'] = True
         for name in helper_names:
             adb('push', args.output/name, remote+'/'+name); shell('chmod 700 ' + q(remote+'/'+name))
-        shell('miniapp_cli start ' + APP + ' index'); time.sleep(1)
+        shell('miniapp_cli start ' + APP + ' browser'); time.sleep(1)
         assert stopped(), 'Launcher started browser automatically'
         shell('mkdir -p ' + q(WORK) + '; chmod 700 ' + q(WORK))
         if args.ime_long_text_actions:
@@ -380,7 +380,7 @@ def main():
         if args.wake_display:
             verify_host()
             result['display_setup']['wake']=wake_for_launcher(shell,remote)
-            shell('miniapp_cli start '+APP+' index');time.sleep(1)
+            shell('miniapp_cli start '+APP+' browser');time.sleep(1)
             assert stopped(),'Wake setup started a browser without the physical launcher tap'
         result['display_setup']['launcher']=display_state(shell)
         points = chrome_points(panel_width,panel_height,80 if panel_width<panel_height else 44)

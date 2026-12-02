@@ -5,7 +5,8 @@ versioned evidence below are historical, not current deployment targets; see the
 [identity change](../tools/CHROMIUM_APP_ID_CHANGE.md). Do not relabel old artifacts.
 
 Host-path note (2026-11-04): the records below retain their original paths and
-claims. Current builds use `/srv/chromium-build`; see the
+claims. Current builds use `/srv/Pb-build`; see the
+[Pb rename index](../tools/PB_MIGRATION.md) and the historical
 [directory migration index](../tools/CHROMIUM_DIRECTORY_SEPARATION_STATUS.md).
 Do not reuse a historical receipt as evidence of a rebuild at the new root.
 

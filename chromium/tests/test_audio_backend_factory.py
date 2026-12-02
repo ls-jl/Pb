@@ -32,7 +32,7 @@ def main():
     if not compiler:
         raise RuntimeError('A host C++ compiler is required')
     source = Path(os.environ.get('CHROMIUM_SOURCE',
-        '/srv/chromium-build/research/chromium/chromium-150'))
+        '/srv/Pb-build/research/chromium/chromium-150'))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     environment = dict(os.environ, GIT_NO_LAZY_FETCH='1',
         ASAN_OPTIONS='abort_on_error=1:detect_leaks=1',

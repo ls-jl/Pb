@@ -8,7 +8,7 @@ from check_application_chromium_syntax import flags
 
 ROOT = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--source', type=Path, default=Path('/srv/chromium-build/research/chromium/chromium-150'))
+parser.add_argument('--source', type=Path, default=Path('/srv/Pb-build/research/chromium/chromium-150'))
 parser.add_argument('--out', default='out/dictpen-arm64')
 args = parser.parse_args()
 source = args.source.resolve()

@@ -1,4 +1,8 @@
-# Chromium_YDP
+# Pb
+
+安装名称为 **元素周期表Pro**。默认首屏是离线 Falcon 元素周期表，支持双指缩放
+与平移；连续点击 Pb 五次进入原浏览器启动页。首屏不启动 Chromium 引擎。
+浏览器 appId、用户数据路径及正式／测试更新地址保持兼容。
 
 当前独立化改动与验证边界见 [独立化状态](tools/CHROMIUM_STANDALONE_STATUS.md)。
 设备测试工具只启动带有 `chromium-standalone-v3` 内容绑定合同的新包；合同核对
@@ -84,8 +88,8 @@ npm run test:updates
 npm run build:platform
 ```
 
-工作根为 `/srv/chromium-build`，外部 SDK 由 `CHROMIUM_SDK_ROOT` 指定，默认
-`/srv/chromium-build/sdk`；`CHROMIUM_PEN_ROOT` 输出默认 `/srv/chromium-build/chromium-pen`。
+工作根为 `/srv/Pb-build`，外部 SDK 由 `CHROMIUM_SDK_ROOT` 指定，默认
+`/srv/Pb-build/sdk`；`CHROMIUM_PEN_ROOT` 输出默认 `/srv/Pb-build/Pb`。
 本地适配源码根由脚本所在仓库确定；终端若继承了其他项目的 `PROJECT_ROOT`，
 先执行 `unset PROJECT_ROOT`，避免构建误用旧源码。SDK 与输出路径仍可独立配置。
 并发 6、链接并发 1。可设置 `CHROMIUM_SOURCE` 和 `JOBS`；新构建应使用

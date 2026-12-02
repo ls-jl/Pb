@@ -453,8 +453,8 @@ class BrowserPMTests(unittest.TestCase):
                 self.assertEqual(json.loads(archive.read('manifest.json'))['props']['browser_keyboard_renderer'], 'chromium')
                 for name in manifest['local_keyboard']['payload']:
                     self.assertEqual(archive.read('assets/browser-runtime/'+name), (root/name).read_bytes())
-                for name in ('icon.png', 'assets/licenses/chromium-icon/LICENSE',
-                        'assets/licenses/chromium-icon/README.md'):
+                for name in ('icon.png', 'assets/licenses/pb-icon/LICENSE',
+                        'assets/licenses/pb-icon/README.md'):
                     self.assertEqual((stage/name).read_bytes(), (project/name).read_bytes())
                     self.assertEqual(archive.read(name), (stage/name).read_bytes())
                     self.assertEqual(receipt['source_inputs'][name], pm.sha(project/name))

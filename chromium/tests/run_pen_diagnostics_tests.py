@@ -17,7 +17,7 @@ from check_diagnostics_chromium_syntax import flags
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', type=Path, default=Path(
-        '/srv/chromium-build/research/chromium/chromium-150'))
+        '/srv/Pb-build/research/chromium/chromium-150'))
     parser.add_argument('--out', default='out/dictpen-arm64')
     parser.add_argument('--filter', default='DiagnosticsTest.*')
     args = parser.parse_args()

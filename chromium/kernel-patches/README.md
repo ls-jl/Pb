@@ -1,6 +1,6 @@
 # Matched Linux Kernel Integration Candidates
 
-Current Chromium builds use `/srv/chromium-build`. Paths in dated evidence below
+Current Chromium builds use `/srv/Pb-build`. Paths in dated evidence below
 are historical; consult the [migration index](../../tools/CHROMIUM_DIRECTORY_SEPARATION_STATUS.md)
 before replaying an example. Never redirect a sealed receipt to another build.
 

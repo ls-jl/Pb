@@ -1,6 +1,6 @@
 # Isolated Stock-Kernel MPP Encoder Candidate
 
-Current Chromium builds use `/srv/chromium-build`. Dated output paths below
+Current Chromium builds use `/srv/Pb-build`. Dated output paths below
 remain historical evidence; see the [migration index](../../tools/CHROMIUM_DIRECTORY_SEPARATION_STATUS.md).
 Generate new receipts for a new build instead of editing the old paths.
 

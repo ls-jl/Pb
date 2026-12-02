@@ -15,7 +15,7 @@ PIN = 'bad2d7da013177e1ef19675ea123f26e0041db3a'
 GL = 'src/libANGLE/renderer/gl/'
 UTILS = 'src/libANGLE/renderer/renderer_utils.'
 SOURCE = Path(os.environ.get('ANGLE_SOURCE_ROOT',
-    '/srv/chromium-build/research/chromium/chromium-150/third_party/angle'))
+    '/srv/Pb-build/research/chromium/chromium-150/third_party/angle'))
 
 
 def run(*args, cwd=None):

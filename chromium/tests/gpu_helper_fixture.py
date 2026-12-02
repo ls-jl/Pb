@@ -9,7 +9,7 @@ from unittest.mock import patch
 import mali_inputs
 
 PROJECT = Path(__file__).resolve().parents[2]
-SDK = Path('/srv/chromium-build/sdk')
+SDK = Path('/srv/Pb-build/sdk')
 SYSROOT = SDK / 'debian12-arm64'
 TOOLCHAIN = SDK / 'toolchains/aarch64--glibc--stable-2018.11-1'
 AVAILABLE = (SYSROOT.is_dir() and TOOLCHAIN.is_dir() and

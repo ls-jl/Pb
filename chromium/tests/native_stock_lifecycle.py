@@ -148,7 +148,7 @@ def run_checks(shell, work, current, evidence, *, guard, tool, profile, home,
             terminal(record, before_log)
             sleep(.5)
             assert not processes(shell) and guard.snapshot() == guard.before, 'Home followed by residual GPU/browser work'
-            assert parse_start_reply(shell('miniapp_cli start '+APP+' index'))['ret'] == 0, 'Framework rejected launcher'
+            assert parse_start_reply(shell('miniapp_cli start '+APP+' browser'))['ret'] == 0, 'Framework rejected launcher'
             assert not processes(shell), 'Launcher automatically started a browser'
             assert parse_start_reply(shell('miniapp_cli start '+APP+' frame'))['ret'] == 0, 'Framework rejected frame'
             await_next(record, 'home-restart-'+str(index))

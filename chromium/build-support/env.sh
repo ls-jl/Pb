@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Source in the owned build process; do not modify the user's login environment.
 source "$(dirname -- "${BASH_SOURCE[0]}")/../../scripts/build-env.sh"
-export CHROMIUM_WORK_ROOT=${CHROMIUM_WORK_ROOT:-/srv/chromium-build}
-export CHROMIUM_BUILD_ROOT=${CHROMIUM_BUILD_ROOT:-$CHROMIUM_WORK_ROOT/chromium-build}
+export CHROMIUM_WORK_ROOT=${CHROMIUM_WORK_ROOT:-/srv/Pb-build}
+export CHROMIUM_BUILD_ROOT=${CHROMIUM_BUILD_ROOT:-$CHROMIUM_WORK_ROOT/host}
 export GIT_CONFIG_GLOBAL=${GIT_CONFIG_GLOBAL:-$HOME/.gitconfig}
 export HOME="$CHROMIUM_BUILD_ROOT/home"
 export TMPDIR="$CHROMIUM_BUILD_ROOT/tmp"

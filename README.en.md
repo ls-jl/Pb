@@ -1,4 +1,9 @@
-# Chromium_YDP
+# Pb
+
+The installed name is **元素周期表Pro**. The default page is an offline Falcon
+periodic table with pinch zoom and panning. Tap Pb five times consecutively to
+open the original browser launcher. The table does not start Chromium.
+Application identity, browser data paths and update protocol URLs are preserved.
 
 See [standalone status and limits](tools/CHROMIUM_STANDALONE_STATUS.md).
 Device trials require a package with the content-bound `chromium-standalone-v3`
@@ -101,12 +106,12 @@ Before distribution, verify consent and actual server receipt using the final
 installed AMR.
 
 Prepare the host tools and ARM64 SDK first; see [build and assembly details](chromium/README.md).
-The work root is `/srv/chromium-build`. See the
+The work root is `/srv/Pb-build`. See the
 [work-root migration status](tools/CHROMIUM_DIRECTORY_SEPARATION_STATUS.md)
 for this host's prerequisites and outstanding build acceptance.
 `CHROMIUM_SDK_ROOT` selects the external SDK
-(default `/srv/chromium-build/sdk`); `CHROMIUM_PEN_ROOT` selects outputs (default
-`/srv/chromium-build/chromium-pen`). Use six compile jobs and one link job.
+(default `/srv/Pb-build/sdk`); `CHROMIUM_PEN_ROOT` selects outputs (default
+`/srv/Pb-build/Pb`). Use six compile jobs and one link job.
 Adaptation sources are bound to the scripts' checkout. Run `unset PROJECT_ROOT`
 if your shell inherited another project's root; SDK and output paths remain configurable.
 Override `CHROMIUM_SOURCE` and `JOBS` as needed. Use an

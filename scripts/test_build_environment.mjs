@@ -50,17 +50,17 @@ try {
   const originalTree = snapshot(temporary)
   const script = path.join(root, 'scripts/build-env.sh')
   const resolved = resolveEnvironment(script, {}, unrelated)
-  const sdkRoot = '/srv/chromium-build/sdk'
+  const sdkRoot = '/srv/Pb-build/sdk'
   const toolchain = `${sdkRoot}/toolchains/aarch64--glibc--stable-2018.11-1`
   assert.deepEqual(resolved, {
     PROJECT_ROOT: fs.realpathSync(root),
-    CHROMIUM_WORK_ROOT: '/srv/chromium-build',
-    CHROMIUM_PEN_ROOT: '/srv/chromium-build/chromium-pen',
+    CHROMIUM_WORK_ROOT: '/srv/Pb-build',
+    CHROMIUM_PEN_ROOT: '/srv/Pb-build/Pb',
     CHROMIUM_SDK_ROOT: sdkRoot,
     CHROMIUM_BUILD_ROOT: '',
-    CHROMIUM_NATIVE_BUILD_ROOT: '/srv/chromium-build/chromium-pen/build',
-    CHROMIUM_DOWNLOADS_ROOT: '/srv/chromium-build/downloads',
-    JSAPI_BUILD_ROOT: '/srv/chromium-build/chromium-pen/build/jsapi',
+    CHROMIUM_NATIVE_BUILD_ROOT: '/srv/Pb-build/Pb/build',
+    CHROMIUM_DOWNLOADS_ROOT: '/srv/Pb-build/downloads',
+    JSAPI_BUILD_ROOT: '/srv/Pb-build/Pb/build/jsapi',
     JSAPI_TOOLCHAIN_ROOT: toolchain,
     BR_TOOLCHAIN: toolchain,
     BR_SYSROOT: `${toolchain}/aarch64-buildroot-linux-gnu/sysroot`,
@@ -89,11 +89,11 @@ try {
   const work = path.join(temporary, 'external work')
   const relocated = resolveEnvironment(relocatedScript, { CHROMIUM_WORK_ROOT: work }, unrelated)
   assert.equal(relocated.PROJECT_ROOT, fs.realpathSync(relocatedProject))
-  assert.equal(relocated.CHROMIUM_PEN_ROOT, `${work}/chromium-pen`)
+  assert.equal(relocated.CHROMIUM_PEN_ROOT, `${work}/Pb`)
   assert.equal(relocated.CHROMIUM_SDK_ROOT, `${work}/sdk`)
   assert.equal(relocated.CHROMIUM_BUILD_ROOT, '', 'native environment must leave host-tools selection unset')
-  assert.equal(relocated.CHROMIUM_NATIVE_BUILD_ROOT, `${work}/chromium-pen/build`)
-  assert.equal(relocated.JSAPI_BUILD_ROOT, `${work}/chromium-pen/build/jsapi`)
+  assert.equal(relocated.CHROMIUM_NATIVE_BUILD_ROOT, `${work}/Pb/build`)
+  assert.equal(relocated.JSAPI_BUILD_ROOT, `${work}/Pb/build/jsapi`)
   assert.equal(relocated.CHROMIUM_DOWNLOADS_ROOT, `${work}/downloads`)
   assert.ok(!fs.existsSync(work), 'sourcing the environment must not create output/SDK directories')
 

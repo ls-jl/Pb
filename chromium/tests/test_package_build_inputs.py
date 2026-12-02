@@ -20,7 +20,7 @@ from launch_archive_fixture import (snapshot_project, synthetic_mpp_receipts, se
     archive_entries, write_entries)
 
 PROJECT = Path(__file__).resolve().parents[2]
-RUNTIME = Path('/srv/chromium-build/chromium-pen/runtimes/pen-m150-c075c7b7a414-8e98b050c7085efb')
+RUNTIME = Path('/srv/Pb-build/Pb/runtimes/pen-m150-c075c7b7a414-8e98b050c7085efb')
 
 
 @unittest.skipUnless((RUNTIME/'runtime-manifest.json').is_file(), 'audit historical runtime not available')
@@ -32,7 +32,7 @@ class HistoricalBuildTests(unittest.TestCase):
         self.assertTrue(pinyin.verify_runtime(RUNTIME, manifest))
         with self.assertRaisesRegex(AssertionError, 'stale engine source/overlay'):
             pinyin.verify_package(RUNTIME, manifest)
-        jsapi = Path('/srv/chromium-build/chromium-pen/stage/jsapi/libjsapi_browser.so')
+        jsapi = Path('/srv/Pb-build/Pb/stage/jsapi/libjsapi_browser.so')
         self.assertNotIn('helper_build', manifest.get('mali_redistribution') or {})
         with self.assertRaisesRegex(ValueError, 'Current GPU package requires helper_build'):
             launch.make_launch_contract(hashlib.sha256(jsapi.read_bytes()).hexdigest(),

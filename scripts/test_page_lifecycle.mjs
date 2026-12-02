@@ -3,6 +3,7 @@ import vm from 'node:vm'
 import assert from 'node:assert/strict'
 
 const calls = []
+const appMetadata = JSON.parse(fs.readFileSync('package.json', 'utf8'))
 class Page {
   constructor(marker) { this.marker = marker }
   onLoad() {}
@@ -11,7 +12,7 @@ class Page {
   onHide() { calls.push('baseHide') }
   onUnload() { calls.push('baseUnload') }
 }
-const context = vm.createContext({ $falcon: { Page } })
+const context = vm.createContext({ $falcon: { Page }, appMetadata })
 vm.runInContext(fs.readFileSync('src/base-page.js', 'utf8').replace(/^import .*$/gm, '').replace('export class BasePage', 'class BasePage') + '\nthis.BasePage = BasePage', context)
 const page = new context.BasePage('inherited argument')
 assert.equal(page.marker, 'inherited argument')
@@ -68,7 +69,7 @@ Object.assign(context, {
 const navigations = []
 context.appConfig = { props: {} }
 context.$falcon.navTo = (...args) => navigations.push(args)
-const launcherScript = fs.readFileSync('src/pages/index/index.vue', 'utf8')
+const launcherScript = fs.readFileSync('src/pages/browser/browser.vue', 'utf8')
   .match(/<script>([\s\S]*?)<\/script>/)[1]
   .replace(/^import .*$/gm, '')
   .replace('export default', 'this.Launcher =')
@@ -78,7 +79,7 @@ const root = Object.assign(context.Launcher.data(), { $page: launcherPage })
 for (const [name, method] of Object.entries(context.Launcher.methods)) root[name] = method.bind(root)
 launcherPage.$root = root
 context.Launcher.mounted.call(root)
-assert.equal(root.messageText, '准备启动 Chromium')
+assert.equal(root.messageText, `准备启动 ${appMetadata.projectName}`)
 root.launchBrowser()
 assert.equal(root.busy, true)
 assert.equal(navigations.length, 1)
@@ -87,11 +88,11 @@ assert.equal(String(navigations[0][1].engine), 'chromium', 'native navigation st
 launcherPage.onNewOptions({ browserStatus: '浏览器已关闭', browserMode: 'last' })
 assert.equal(root.busy, false, 'cached launcher must reset via actual page onNewOptions forwarding')
 assert.equal(root.statusText, 'Ready')
-assert.equal(root.messageText, '准备启动 Chromium')
+assert.equal(root.messageText, `准备启动 ${appMetadata.projectName}`)
 assert.equal(root.detailText, '浏览器已关闭')
 root.launchBrowser()
 launcherPage.onShow()
-assert.equal(root.messageText, '准备启动 Chromium')
+assert.equal(root.messageText, `准备启动 ${appMetadata.projectName}`)
 assert.equal(root.busy, false, 'cached launcher must reset via actual page onShow forwarding')
 assert.equal(root.statusText, 'Ready')
 assert.equal(navigations.length, 2, 'return hooks must not restart the browser')
@@ -201,8 +202,7 @@ assertFrameWorkdir(frame, ordinaryWorkdir)
 context.appConfig.props = {}
 console.log('Frame data paths passed: real resolver, private default, explicit override and diagnostic tag isolation/rejection')
 
-assert.equal(root.titleText, 'Chromium')
-assert.equal(JSON.parse(fs.readFileSync('package.json', 'utf8')).appName, root.titleText)
+assert.equal(root.titleText, appMetadata.projectName)
 assert.equal(navigations[0][1].url, 'about:blank')
 const nativeOptions = Object.fromEntries(Object.entries(navigations[0][1]).map(([key, value]) => [key, String(value)]))
 assert.equal(context.Frame.methods.pageOptions.call({ $page: { options: nativeOptions } }).engine, 'chromium', 'launcher-to-frame route survives native string conversion')
@@ -211,7 +211,7 @@ assertFrameWorkdir(routedFrame, ordinaryWorkdir)
 for (const key of ['engine', 'browserMode', 'returnPage', 'launchIntent', 'url']) {
   assert.equal(routedFrame.pageOptions()[key], nativeOptions[key], `frame preserves routed lifecycle option ${key}`)
 }
-assert.equal(routedFrame.pageOptions().returnPage, 'index')
+assert.equal(routedFrame.pageOptions().returnPage, 'browser')
 assert.equal(routedFrame.pageOptions().browserMode, 'last', 'cached launcher mode reaches the frame unchanged')
 assert.match(routedFrame.pageOptions().launchIntent, /^launch-[0-9]{1,16}-[1-9][0-9]{0,9}$/)
 context.appConfig.props = { browser_engine: 'chromium', browser_diagnostic_timeout_seconds: 0 }

@@ -9,7 +9,7 @@ from test_local_keyboard_press import block_end
 
 PROJECT = Path(__file__).resolve().parents[2]
 SOURCE = Path(os.environ.get(
-    'CHROMIUM_SOURCE', '/srv/chromium-build/research/chromium/chromium-150'))
+    'CHROMIUM_SOURCE', '/srv/Pb-build/research/chromium/chromium-150'))
 TARGETS = {
     'third_party/blink/renderer/core/paint/paint_layer_scrollable_area.cc':
         'void PaintLayerScrollableArea::UpdateScrollDimensions()',

@@ -27,7 +27,7 @@ parser.add_argument('--serial', required=True)
 parser.add_argument('--archive', type=Path, required=True)
 parser.add_argument('--output', type=Path, required=True)
 parser.add_argument('--capture-tool',type=Path,
-    default=Path('/srv/chromium-build/chromium-pen/platform-stage/pen-drm-capture'),
+    default=Path('/srv/Pb-build/Pb/platform-stage/pen-drm-capture'),
     help='Capture ELF must match this AMR platform manifest before device mutation')
 parser.add_argument('--touch-actions', action='store_true', help='Read-only CDP plus physical evdev trials on the first SKU')
 parser.add_argument('--fresh-keyboard-probe', action='store_true', help='Temporarily move only this test app capability record; restore after trial')
@@ -1055,7 +1055,7 @@ try:
         adb('forward','tcp:19381','tcp:9222'); forwarded=True
         project=PROJECT
         injector=args.output/'touch-injector'
-        subprocess.run(['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/chromium-build/sdk/debian12-arm64',
+        subprocess.run(['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/Pb-build/sdk/debian12-arm64',
             '-fuse-ld=lld-18','-O2','-std=c11','-Wall','-Wextra','-Werror',
             str(project/'tools/diagnostics/evdev_touch_injector.c'),'-o',str(injector)],check=True)
         subprocess.run(['node',str(project/'scripts/verify_elf_abi.mjs'),str(injector)],cwd=project,check=True)
@@ -1070,7 +1070,7 @@ try:
     assert shell('sha256sum '+q(remote+'/capture')).split()[0]==capture_tool_evidence['sha256'], \
         'Capture helper transport differs from the sealed platform build'
     shell(f'chmod 755 {q(remote + "/capture")}')
-    shell(f'miniapp_cli start {APP} index')
+    shell(f'miniapp_cli start {APP} browser')
     time.sleep(1)
     assert stopped(), 'Launcher must not start browser'
     if args.capture_consent_actions:
@@ -1087,9 +1087,9 @@ try:
         transition_helper=prepare_transition_fixture(project,args.output,remote,WORK,PKG+'/a/assets/browser-runtime',fixture_url,adb,shell,evidence,args.profile_mode_failure_actions)
     if args.startup_actions or args.library_actions or args.tab_departure_actions or args.renderer_crash_actions:
         helper=args.output/'startup-fixture'
-        sdk=Path('/srv/chromium-build/sdk/debian12-arm64')
+        sdk=Path('/srv/Pb-build/sdk/debian12-arm64')
         subprocess.run(['clang++-18','--target=aarch64-buildroot-linux-gnu',
-            '--gcc-toolchain=/srv/chromium-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1',
+            '--gcc-toolchain=/srv/Pb-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1',
             '--sysroot='+str(sdk),'-fuse-ld=lld-18','-std=c++17','-O2','-Wall','-Wextra','-Werror',
             '-I'+str(project/'chromium/embedder'),'-I'+str(sdk/'usr/include/glib-2.0'),
             '-I'+str(sdk/'usr/lib/aarch64-linux-gnu/glib-2.0/include'),
@@ -1109,7 +1109,7 @@ try:
     for round_number in range(args.rounds):
         previous_session=evidence['rounds'][-1]['session'] if evidence['rounds'] else ''
         if args.ime_home_actions and round_number:
-            shell(f'miniapp_cli start {APP} index')
+            shell(f'miniapp_cli start {APP} browser')
             time.sleep(.5)
             assert stopped(),'Launcher must not restart the preceding Home session'
         started = time.monotonic()

@@ -318,11 +318,11 @@ class Trace(unittest.TestCase):
                 self.assertFalse(path.exists());self.assertIsNone(trace.receipt)
             finally:trace.close()
 
-    @unittest.skipUnless((Path(os.environ.get('CHROMIUM_SOURCE','/srv/chromium-build/research/chromium/chromium-150'))/
+    @unittest.skipUnless((Path(os.environ.get('CHROMIUM_SOURCE','/srv/Pb-build/research/chromium/chromium-150'))/
         'third_party/skia/src/utils/SkEventTracer.cpp').is_file(),'Pinned Skia source unavailable; actual macro not verified')
     def test_actual_upstream_shader_macro_category_under_sanitizers(self):
         from pipeline_trace import SHADER_TRACE_CATEGORY
-        source=Path(os.environ.get('CHROMIUM_SOURCE','/srv/chromium-build/research/chromium/chromium-150'))/'third_party/skia'
+        source=Path(os.environ.get('CHROMIUM_SOURCE','/srv/Pb-build/research/chromium/chromium-150'))/'third_party/skia'
         with tempfile.TemporaryDirectory() as temporary:
             binary=Path(temporary)/'skia-category'
             subprocess.run(['c++','-std=c++20','-O1','-Wall','-Wextra','-Werror','-Wno-unused-parameter',

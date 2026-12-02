@@ -79,7 +79,7 @@ class PenExtensionsClient final : public ::extensions::ExtensionsClient {
     return permission_message_provider_;
   }
 
-  const std::string GetProductName() override { return "Pen Browser"; }
+  const std::string GetProductName() override { return "Pb"; }
 
   void FilterHostPermissions(
       const ::extensions::URLPatternSet& hosts,

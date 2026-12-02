@@ -6,7 +6,7 @@ import tempfile
 from check_application_chromium_syntax import flags
 
 project = Path(__file__).resolve().parents[2]
-source = Path('/srv/chromium-build/research/chromium/chromium-150')
+source = Path('/srv/Pb-build/research/chromium/chromium-150')
 output = source / 'out/dictpen-arm64'
 name = Path('third_party/blink/renderer/core/exported/web_element.cc')
 patch = project / 'chromium/patches/0820-native-internal-page-presentation.patch'

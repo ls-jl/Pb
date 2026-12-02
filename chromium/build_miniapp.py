@@ -229,7 +229,7 @@ for name, raw in generated_assets.items():
         stream.write(raw)
 (stage / 'libs/libjsapi_browser_12345.so').chmod(0o755)
 shutil.copy2(PROJECT / 'icon.png', stage / 'icon.png')
-icon_notices = Path('assets/licenses/chromium-icon')
+icon_notices = Path('assets/licenses/pb-icon')
 shutil.copytree(PROJECT / icon_notices, stage / icon_notices)
 shutil.copy2(PROJECT / 'LICENSE', stage / 'LICENSE')
 (stage / 'node_modules').symlink_to(PROJECT / 'node_modules', target_is_directory=True)

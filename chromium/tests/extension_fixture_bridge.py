@@ -17,7 +17,7 @@ def build_helper(destination):
     source = SOURCE.read_bytes()
     binary = Path(destination) / 'extension-fixture-http'
     command = ['clang-18', '--target=aarch64-linux-gnu',
-        '--sysroot=/srv/chromium-build/sdk/debian12-arm64', '-fuse-ld=lld-18',
+        '--sysroot=/srv/Pb-build/sdk/debian12-arm64', '-fuse-ld=lld-18',
         '-O2', '-std=c11', '-Wall', '-Wextra', '-Werror', str(SOURCE), '-o', str(binary)]
     subprocess.run(command, check=True, timeout=30, stdin=subprocess.DEVNULL, capture_output=True)
     oracle.require(SOURCE.read_bytes() == source, 'Native fixture source changed during compile')

@@ -15,7 +15,7 @@ try {
   fs.writeFileSync(foreign, wrong)
   assert.equal(spawnSync(process.execPath, [verifier, foreign]).status, 1)
   fs.unlinkSync(foreign)
-  const toolchain = process.env.JSAPI_TOOLCHAIN_ROOT || '/srv/chromium-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1'
+  const toolchain = process.env.JSAPI_TOOLCHAIN_ROOT || '/srv/Pb-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1'
   const cc = path.join(toolchain, 'bin/aarch64-buildroot-linux-gnu-gcc')
   if (fs.existsSync(cc)) {
     fs.writeFileSync(path.join(temporary, 'provider.c'), 'int provider(void) { return 7; }\n')

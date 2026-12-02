@@ -18,7 +18,7 @@ import warnings
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = Path(os.environ.get('CHROMIUM_UPDATE_TEST_SOURCE', '/srv/chromium-build/research/chromium/chromium-150'))
+SOURCE = Path(os.environ.get('CHROMIUM_UPDATE_TEST_SOURCE', '/srv/Pb-build/research/chromium/chromium-150'))
 PREFIX = 'assets/browser-runtime/'
 RUNTIME = PREFIX+'runtime-manifest.json'
 CONTRACT = 'assets/browser-launch-contract.json'

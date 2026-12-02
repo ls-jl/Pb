@@ -16,8 +16,8 @@ class VblankProbeTests(unittest.TestCase):
             program=Path(temporary)/'probe-test'
             subprocess.run(['cc','-std=c11','-O1','-g','-Wall','-Wextra','-Werror',
                 '-fsanitize=address,undefined','-fno-pie','-no-pie',
-                '-idirafter','/srv/chromium-build/sdk/debian12-arm64/usr/include',
-                '-I/srv/chromium-build/sdk/debian12-arm64/usr/include/libdrm',
+                '-idirafter','/srv/Pb-build/sdk/debian12-arm64/usr/include',
+                '-I/srv/Pb-build/sdk/debian12-arm64/usr/include/libdrm',
                 str(ROOT/'chromium/tests/pen-vblank-probe-test.c'),'-o',str(program)],check=True,timeout=30)
             environment=dict(os.environ,LC_ALL='C',ASAN_OPTIONS='abort_on_error=1:handle_segv=0:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1')
             for scenario in ('good','wrap','later','unsupported','future','mismatch','backwards','zero','query-failed','denied'):
@@ -47,8 +47,8 @@ class VblankProbeTests(unittest.TestCase):
             program=Path(temporary)/'probe'
             subprocess.run(['cc','-std=c11','-O1','-g','-Wall','-Wextra','-Werror',
                 '-fsanitize=address,undefined','-fno-pie','-no-pie',
-                '-idirafter','/srv/chromium-build/sdk/debian12-arm64/usr/include',
-                '-I/srv/chromium-build/sdk/debian12-arm64/usr/include/libdrm',
+                '-idirafter','/srv/Pb-build/sdk/debian12-arm64/usr/include',
+                '-I/srv/Pb-build/sdk/debian12-arm64/usr/include/libdrm',
                 str(ROOT/'tools/diagnostics/pen_vblank_probe.c'),'-l:libdrm.so.2','-o',str(program)],check=True,timeout=30)
             environment=dict(os.environ,ASAN_OPTIONS='abort_on_error=1:handle_segv=0:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1')
             for arguments in ([],['/dev/dri/card0'],['/tmp/not-drm','120'],['/dev/dri/card','120'],

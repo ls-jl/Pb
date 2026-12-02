@@ -661,7 +661,7 @@ class ArchiveAdmissionTests(unittest.TestCase):
         device.assert_not_called()
 
     @unittest.skipUnless(shutil.which('clang-18') and shutil.which('ld.lld-18') and
-        Path('/srv/chromium-build/sdk/debian12-arm64').is_dir(), 'ARM64 host SDK unavailable')
+        Path('/srv/Pb-build/sdk/debian12-arm64').is_dir(), 'ARM64 host SDK unavailable')
     def test_post_admission_arm64_helper_compile_and_abi(self):
         stage = self.directory / 'arm64-stage'
         stage.mkdir()

@@ -94,8 +94,8 @@ def main():
                   runtime_manifest_sha256=digest(args.runtime / 'runtime-manifest.json'))
     (args.output / 'kernel-before.log').write_text(kernel + '\n')
     source = PROJECT / 'tools/diagnostics/pen_egl_age_probe.c'
-    sdk = Path('/srv/chromium-build/sdk/debian12-arm64')
-    baseline = Path('/srv/chromium-build/chromium-build/device-stage/lib')
+    sdk = Path('/srv/Pb-build/sdk/debian12-arm64')
+    baseline = Path('/srv/Pb-build/host/device-stage/lib')
     probe = args.output / 'pen-egl-age-probe'
     command = ['clang-18', '--target=aarch64-linux-gnu', '--sysroot=' + str(sdk), '-fuse-ld=lld-18',
         '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-I' + str(sdk / 'usr/include/libdrm'),

@@ -16,7 +16,7 @@ import tempfile
 
 from test_local_keyboard_theme import PROJECT, compiler, print_result, run_probe, source_hashes
 
-DEFAULT_OUTPUT = Path("/srv/chromium-build/chromium-pen/acceptance/keyboard-light-theme-20261101")
+DEFAULT_OUTPUT = Path("/srv/Pb-build/Pb/acceptance/keyboard-light-theme-20261101")
 GEOMETRY = PROJECT / "chromium/tests/local_keyboard_geometry_dump.cc"
 SOURCES = [PROJECT / "chromium/embedder" / name for name in (
     "pen_local_keyboard_theme.h", "pen_local_keyboard_layout.h",

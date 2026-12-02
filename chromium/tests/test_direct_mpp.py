@@ -12,7 +12,7 @@ from media_source import verify_checkout
 
 
 def pinned_source():
-    source = Path(os.environ.get('CHROMIUM_PEN_ROOT', '/srv/chromium-build/chromium-pen')) / 'sources/mpp'
+    source = Path(os.environ.get('CHROMIUM_PEN_ROOT', '/srv/Pb-build/Pb')) / 'sources/mpp'
     verify_checkout('mpp', source)
     return source
 

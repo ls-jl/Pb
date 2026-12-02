@@ -311,7 +311,7 @@ class CandidateTests(unittest.TestCase):
 
 class SealedArtifactTests(unittest.TestCase):
     def test_retired_cohort_cannot_impersonate_the_fresh_source_binding(self):
-        base = Path('/srv/chromium-build/research/mali-g17')
+        base = Path('/srv/Pb-build/research/mali-g17')
         link = base/'stock-mali-module-xyyb55he'
         helper = base/'helper-module-whrng2ov'
         source = base/'normal-retired-off-source-kit-20261030-a/source-kit'

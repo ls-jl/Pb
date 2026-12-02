@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 
 PROJECT = Path(__file__).resolve().parents[2]
-SOURCE = Path(os.environ.get('CHROMIUM_SOURCE', '/srv/chromium-build/research/chromium/chromium-150'))
+SOURCE = Path(os.environ.get('CHROMIUM_SOURCE', '/srv/Pb-build/research/chromium/chromium-150'))
 BASE = 'd3091a1912a6669eb7bf4afac17352c9c314b04d'
 UNIT = 'third_party/blink/renderer/platform/graphics/compositing/paint_artifact_compositor.cc'
 ORIGINAL_SHA = '7ec2ad537e5671d7e67ef5c7f5476e02951c6963898af1a201fc99a8bf29f509'

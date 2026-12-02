@@ -6,6 +6,7 @@ cd "$ROOT"
 
 echo '[1/4] Chromium and MiniApp source regressions'
 node scripts/test_app_identity.mjs
+node scripts/test_periodic_table.mjs
 node scripts/test_keyboard_event.mjs
 node scripts/test_keyboard_state.mjs
 node scripts/test_keyboard_maxlength.mjs

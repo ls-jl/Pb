@@ -23,7 +23,7 @@ from test_guest_extension_retirement import extract_method
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / 'chromium/embedder/pen_extensions_system.cc'
 CHROMIUM = Path(os.environ.get('CHROMIUM_SOURCE',
-    '/srv/chromium-build/research/chromium/chromium-150'))
+    '/srv/Pb-build/research/chromium/chromium-150'))
 OUTPUT = CHROMIUM / 'out/dictpen-arm64'
 HOST = OUTPUT / 'clang_x64'
 

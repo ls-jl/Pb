@@ -846,7 +846,7 @@ def main():
     if args.stats_iterator_kind:
         from native_rtc_stats_iterator_checks import verify_archive
         stats_archive=verify_archive(args.archive,receipt)
-    capture_tool=args.capture_tool or Path('/srv/chromium-build/chromium-pen/platform-stage/pen-drm-capture')
+    capture_tool=args.capture_tool or Path('/srv/Pb-build/Pb/platform-stage/pen-drm-capture')
     capture_tool_evidence=verify_capture_tool(args.archive,receipt,capture_tool) if args.capture_tool else None
     if args.hevc_mse_actions:
         validate_hevc_media_package(receipt,args.gpu_actions)
@@ -1929,9 +1929,9 @@ def main():
                 ('rotation-seat.html','rotation-webgl.js'))
             evidence['device_fixture']=device_fixture.start()
             source=PROJECT/'tools/diagnostics/pen_primary_snapshot.c';primary=args.output/'primary-snapshot'
-            subprocess.run(['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/chromium-build/sdk/debian12-arm64',
+            subprocess.run(['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/Pb-build/sdk/debian12-arm64',
                 '-fuse-ld=lld-18','-O2','-std=c11','-Wall','-Wextra','-Werror',
-                '-I/srv/chromium-build/sdk/debian12-arm64/usr/include/libdrm',str(source),'-ldrm','-o',str(primary)],check=True,timeout=60)
+                '-I/srv/Pb-build/sdk/debian12-arm64/usr/include/libdrm',str(source),'-ldrm','-o',str(primary)],check=True,timeout=60)
             subprocess.run(['node',str(PROJECT/'scripts/verify_elf_abi.mjs'),str(primary)],check=True,timeout=30)
             evidence['primary_helper']={'source_sha256':hashlib.sha256(source.read_bytes()).hexdigest(),
                 'binary_sha256':hashlib.sha256(primary.read_bytes()).hexdigest()}
@@ -1950,7 +1950,7 @@ def main():
         else:adb('forward','tcp:19381','tcp:9222')
         forwarded=True
         injector=args.output/'touch-injector'
-        subprocess.run(['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/chromium-build/sdk/debian12-arm64',
+        subprocess.run(['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/Pb-build/sdk/debian12-arm64',
             '-fuse-ld=lld-18','-O2','-std=c11','-Wall','-Wextra','-Werror',str(PROJECT/'tools/diagnostics/evdev_touch_injector.c'),'-o',str(injector)],check=True)
         adb('push',injector,remote+'/touch-injector')
         adb('push',capture_tool,remote+'/capture')
@@ -1967,7 +1967,7 @@ def main():
         if args.gpu_process_loss_actions:
             source=PROJECT/'tools/diagnostics/pen_renderer_watch.c';binary=args.output/'renderer-watch'
             source_hash=hashlib.sha256(source.read_bytes()).hexdigest()
-            subprocess.run(['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/chromium-build/sdk/debian12-arm64',
+            subprocess.run(['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/Pb-build/sdk/debian12-arm64',
                 '-fuse-ld=lld-18','-O2','-std=c11','-Wall','-Wextra','-Werror','-I'+str(PROJECT/'chromium/shared'),
                 str(source),'-o',str(binary)],check=True,timeout=60)
             assert hashlib.sha256(source.read_bytes()).hexdigest()==source_hash
@@ -1980,8 +1980,8 @@ def main():
         if args.input_resync_actions:
             helper=args.output/'touch-overrun'
             subprocess.run(['clang++-18','--target=aarch64-buildroot-linux-gnu',
-                '--gcc-toolchain=/srv/chromium-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1',
-                '--sysroot=/srv/chromium-build/sdk/debian12-arm64','-fuse-ld=lld-18','-std=c++20','-O2','-Wall','-Wextra','-Werror',
+                '--gcc-toolchain=/srv/Pb-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1',
+                '--sysroot=/srv/Pb-build/sdk/debian12-arm64','-fuse-ld=lld-18','-std=c++20','-O2','-Wall','-Wextra','-Werror',
                 str(PROJECT/'tools/diagnostics/pen_touch_overrun.cc'),'-o',str(helper)],check=True,timeout=60)
             subprocess.run(['node',str(PROJECT/'scripts/verify_elf_abi.mjs'),str(helper)],check=True,timeout=30)
             evidence['input_resync_binary_sha256']=hashlib.sha256(helper.read_bytes()).hexdigest()
@@ -1989,7 +1989,7 @@ def main():
             assert shell('sha256sum '+q(remote+'/touch-overrun')).split()[0]==evidence['input_resync_binary_sha256']
         if args.display_power_actions or args.stock_gpu_owner or native_owned:
             power_tool=args.output/'display-key'
-            subprocess.run(['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/chromium-build/sdk/debian12-arm64',
+            subprocess.run(['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/Pb-build/sdk/debian12-arm64',
                 '-fuse-ld=lld-18','-O2','-std=c11','-Wall','-Wextra','-Werror',
                 str(PROJECT/'tools/diagnostics/evdev_wake_key.c'),'-o',str(power_tool)],check=True)
             subprocess.run(['node',str(PROJECT/'scripts/verify_elf_abi.mjs'),str(power_tool)],check=True)
@@ -1999,7 +1999,7 @@ def main():
         if args.native_stock_power_rounds:
             activity_tool=args.output/'input-activity'
             activity_source=PROJECT/'tools/diagnostics/pen_evdev_activity.c'
-            command=['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/chromium-build/sdk/debian12-arm64',
+            command=['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/Pb-build/sdk/debian12-arm64',
                 '-fuse-ld=lld-18','-std=c11','-O2','-Wall','-Wextra','-Werror',str(activity_source),'-o',str(activity_tool)]
             subprocess.run(command,check=True)
             subprocess.run(['node',str(PROJECT/'scripts/verify_elf_abi.mjs'),str(activity_tool)],check=True)
@@ -2012,11 +2012,11 @@ def main():
             assert tuple(touch[key] for key in ('x_min','x_max','y_min','y_max','slots','active_contacts'))==(0,568,0,1210,5,0)
             evidence['touch']=touch
         shell('miniapp_cli start '+home+' index')
-        shell(f'miniapp_cli start {APP} index');assert stopped(),'Launcher auto-started browser'
+        shell(f'miniapp_cli start {APP} browser');assert stopped(),'Launcher auto-started browser'
         if args.chrome_actions or args.tab_departure_actions or args.menu_performance_actions or args.shader_cache_actions:
-            helper=args.output/'rotation-chrome-fixture';sdk=Path('/srv/chromium-build/sdk/debian12-arm64')
+            helper=args.output/'rotation-chrome-fixture';sdk=Path('/srv/Pb-build/sdk/debian12-arm64')
             subprocess.run(['clang++-18','--target=aarch64-buildroot-linux-gnu',
-                '--gcc-toolchain=/srv/chromium-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1','--sysroot='+str(sdk),
+                '--gcc-toolchain=/srv/Pb-build/sdk/toolchains/aarch64--glibc--stable-2018.11-1','--sysroot='+str(sdk),
                 '-fuse-ld=lld-18','-std=c++17','-O2','-Wall','-Wextra','-Werror','-I'+str(PROJECT/'chromium/embedder'),
                 '-I'+str(sdk/'usr/include/glib-2.0'),'-I'+str(sdk/'usr/lib/aarch64-linux-gnu/glib-2.0/include'),
                 str(PROJECT/'chromium/tests/rotation_chrome_fixture.cc'),str(PROJECT/'chromium/embedder/pen_browser_store.cc'),
@@ -2120,7 +2120,7 @@ def main():
             (args.output/'initial-home-chromium.log').write_text(text)
             record['home_exit']=orderly_home_receipt(text,initial['session'])
             record['stopped_before_restart']=True
-            shell(f'miniapp_cli start {APP} index');assert stopped(),'Shader restart launcher auto-started Browser'
+            shell(f'miniapp_cli start {APP} browser');assert stopped(),'Shader restart launcher auto-started Browser'
             shell(f'miniapp_cli start {APP} frame')
             ready=wait_ready('native',initial['session'])
             check('native',ready,'warm-restart')

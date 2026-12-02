@@ -28,7 +28,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--control-only', action='store_true')
     args = parser.parse_args()
-    source = Path(os.environ.get('CHROMIUM_SOURCE', '/srv/chromium-build/research/chromium/chromium-150'))
+    source = Path(os.environ.get('CHROMIUM_SOURCE', '/srv/Pb-build/research/chromium/chromium-150'))
     if not source.is_dir():
         if args.control_only:
             raise ValueError('Explicit reproduction requires the pinned Chromium checkout')

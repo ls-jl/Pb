@@ -11,8 +11,8 @@ import subprocess
 import tempfile
 
 PROJECT=Path(__file__).resolve().parents[1]
-ROOT=Path(os.environ.get('CHROMIUM_PEN_ROOT','/srv/chromium-build/chromium-pen'))
-SDK=Path(os.environ.get('CHROMIUM_SDK_ROOT','/srv/chromium-build/sdk'))/'debian12-arm64'
+ROOT=Path(os.environ.get('CHROMIUM_PEN_ROOT','/srv/Pb-build/Pb'))
+SDK=Path(os.environ.get('CHROMIUM_SDK_ROOT','/srv/Pb-build/sdk'))/'debian12-arm64'
 HEADERS=Path(os.environ.get('RGA_HEADERS_ROOT',str(ROOT/'sources/librga-headers')))
 REVISION='97bff5e9c49d6ec2edfb245993cc77425db85bea'
 LIBRARY_SHA='8935a536e27ec6a88b258a7886ab656076317d5aedfa9edd9aa0019a752ebc3c'

@@ -53,7 +53,7 @@ class DeviceIO:
         if command == 'cat /work/chromium.log':return self.log
         if command == 'cat /work/browser-session':return self.session
         if command == 'miniapp_cli start 8080222437664451 index':self.stop();return '{"ret":0}'
-        if command == 'miniapp_cli start '+APP+' index':return '{"ret":0}'
+        if command == 'miniapp_cli start '+APP+' browser':return '{"ret":0}'
         if command == 'miniapp_cli start '+APP+' frame':self.start();return '{"ret":0}'
         raise AssertionError('Unexpected IO: '+command)
 

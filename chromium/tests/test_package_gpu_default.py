@@ -63,7 +63,7 @@ class PackageGpuDefaultTests(unittest.TestCase):
 
     def test_output_root_defaults_to_existing_build_disk(self):
         self.assertEqual(self.invoke('gpu-private').package_root,
-            Path('/srv/chromium-build/chromium-pen/packages'))
+            Path('/srv/Pb-build/Pb/packages'))
 
     def test_explicit_absolute_output_root_preserves_gpu_and_validation(self):
         args = self.invoke('gpu-private', ['--package-root', '/tmp/pen-package-fixture'])

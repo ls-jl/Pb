@@ -55,7 +55,7 @@ def track_methods(source):
 
 def main():
     source = Path(os.environ.get('CHROMIUM_SOURCE',
-        '/srv/chromium-build/research/chromium/chromium-150'))
+        '/srv/Pb-build/research/chromium/chromium-150'))
     if not source.is_dir():
         print('SKIP actual mixer methods: provide CHROMIUM_SOURCE; no download')
         return

@@ -1,7 +1,7 @@
 # Mali Source-Only Rebuild Candidates
 
 The dated results below keep their original paths. Chromium-owned host inputs
-have moved to `/srv/chromium-build`; use the
+have moved to `/srv/Pb-build`; use the
 [migration index](../../tools/CHROMIUM_DIRECTORY_SEPARATION_STATUS.md) for new
 builds, not a compatibility link or an edited historical receipt.
 
@@ -408,10 +408,10 @@ inputs. Canonical macro-prefix mapping keeps the copied source paths reproducibl
 Use the existing pyelftools Python environment for the read-only ELF comparison:
 
 ```sh
-/srv/wpe-build/chromium-build/venv/bin/python chromium/scripts/compare_g17_objects.py \
+/srv/Pb-build/host/venv/bin/python chromium/scripts/compare_g17_objects.py \
   --original /home/ls-jl/Documents/ChatGPT/词典笔内核驱动/gpu-modules-5.10.160/bifrost_kbase.ko \
   --candidate /srv/wpe-build/research/mali-g17/compile-only-qng6mnfx/module/drivers/gpu/arm/bifrost/bifrost_kbase.o
-/srv/wpe-build/chromium-build/venv/bin/python chromium/tests/test_g17_object_comparison.py
+/srv/Pb-build/host/venv/bin/python chromium/tests/test_g17_object_comparison.py
 ```
 
 Six real ELF fixture tests cover duplicate local names, instruction and

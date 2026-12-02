@@ -1,6 +1,7 @@
 {
   "pages": {
     "index": "pages/index/index.js",
+    "browser": "pages/browser/browser.js",
     "frame": "pages/frame/frame.js"
   },
   "props": {

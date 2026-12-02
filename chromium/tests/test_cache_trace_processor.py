@@ -10,8 +10,8 @@ import tempfile
 
 import analyze_main_frame_trace as reader
 
-SOURCE=Path(os.environ.get('CHROMIUM_SOURCE','/srv/chromium-build/research/chromium/chromium-150'))
-PROCESSOR=Path('/srv/chromium-build/sdk/host/bin/trace_processor_shell-v55.3')
+SOURCE=Path(os.environ.get('CHROMIUM_SOURCE','/srv/Pb-build/research/chromium/chromium-150'))
+PROCESSOR=Path('/srv/Pb-build/sdk/host/bin/trace_processor_shell-v55.3')
 PROTO=SOURCE/'third_party/protobuf/python'
 GENERATED=SOURCE/'out/dictpen-arm64/gen/third_party/perfetto/protos'
 DESCRIPTORS=[GENERATED/'perfetto/trace/trace.descriptor',GENERATED/'third_party/chromium/chrome_track_event.descriptor']

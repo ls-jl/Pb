@@ -35,7 +35,7 @@ class SDKInputsTests(unittest.TestCase):
     def test_default_and_empty_values_select_independent_layout(self):
         for env in ({}, {'CHROMIUM_WORK_ROOT':'', 'CHROMIUM_SDK_ROOT':'', 'CHROMIUM_CLANGXX':''}):
             config = SDKConfig(environ=env)
-            self.assertEqual(config.sdk, Path('/srv/chromium-build/sdk'))
+            self.assertEqual(config.sdk, Path('/srv/Pb-build/sdk'))
             self.assertEqual(config.sysroot, config.sdk/'debian12-arm64')
             self.assertEqual(config.clangxx, 'clang++-18')
 
@@ -45,7 +45,7 @@ class SDKInputsTests(unittest.TestCase):
         alias.symlink_to(old, target_is_directory=True)
         for name, value in [('CHROMIUM_WORK_ROOT', old), ('CHROMIUM_SDK_ROOT', old/'sdk'),
                 ('CHROMIUM_SOURCE', old/'research/chromium/chromium-150'),
-                ('CHROMIUM_BUILD_ROOT', old/'chromium-build'), ('CHROMIUM_SDK_ROOT', alias/'sdk'),
+                ('CHROMIUM_BUILD_ROOT', old/'host'), ('CHROMIUM_SDK_ROOT', alias/'sdk'),
                 ('CHROMIUM_SOURCE', PROJECT.parent/'web_browser/chromium')]:
             with self.subTest(name=name, value=str(value)), self.assertRaisesRegex(ValueError, 'Legacy WPE'):
                 SDKConfig(environ={name:str(value)})
@@ -59,9 +59,9 @@ class SDKInputsTests(unittest.TestCase):
     def test_work_root_relocates_all_defaults_without_writes(self):
         config = SDKConfig(environ={'CHROMIUM_WORK_ROOT':str(self.root/'unused')})
         self.assertEqual(config.sdk, config.work/'sdk')
-        self.assertEqual(config.root, config.work/'chromium-pen')
-        self.assertEqual(config.weston_runtime, config.work/'chromium-build/device-stage')
-        self.assertEqual(config.weston_headers, config.work/'chromium-build/weston-root/usr/include/libweston-10')
+        self.assertEqual(config.root, config.work/'Pb')
+        self.assertEqual(config.weston_runtime, config.work/'host/device-stage')
+        self.assertEqual(config.weston_headers, config.work/'host/weston-root/usr/include/libweston-10')
         self.assertFalse(config.work.exists())
 
     def test_media_overrides_base_and_base_overrides_sdk_root(self):

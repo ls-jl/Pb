@@ -2,7 +2,7 @@
 set -euo pipefail
 HERE=$(cd -- "$(dirname "$0")" && pwd)
 source "$HERE/../../scripts/build-env.sh"
-ROOT=${CHROMIUM_PEN_ROOT:-/srv/chromium-build/chromium-pen}
+ROOT=${CHROMIUM_PEN_ROOT:-/srv/Pb-build/Pb}
 OUTPUT="$ROOT/platform-preflight"
 mkdir -p "$OUTPUT"
 CC=("$CHROMIUM_CLANG" --target=aarch64-buildroot-linux-gnu

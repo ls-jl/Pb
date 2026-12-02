@@ -6,9 +6,9 @@ import tempfile
 import unittest
 
 ROOT=Path(__file__).resolve().parents[2]
-SOURCE=Path(os.environ.get('CHROMIUM_SOURCE','/srv/chromium-build/research/chromium/chromium-150'))
-SDK=Path('/srv/chromium-build/sdk/debian12-arm64')
-SCANNER=Path('/srv/chromium-build/sdk/host/packages/usr/bin/wayland-scanner')
+SOURCE=Path(os.environ.get('CHROMIUM_SOURCE','/srv/Pb-build/research/chromium/chromium-150'))
+SDK=Path('/srv/Pb-build/sdk/debian12-arm64')
+SCANNER=Path('/srv/Pb-build/sdk/host/packages/usr/bin/wayland-scanner')
 
 class SyncFilePeer(unittest.TestCase):
     def test_assembly_opt_in_rejects_cpu_or_non_native_profiles_before_staging(self):

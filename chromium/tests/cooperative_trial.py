@@ -113,7 +113,7 @@ def main():
     assert engine_hash in shell(f'sha256sum {q(args.baseline)}/pen_browser')
     installed = '/userdisk/secondary/miniapp/data/mini_app/pkg/' + PROBE_APP
     assert shell(f'if [ -e {q(installed)} ]; then echo occupied; else echo free; fi').strip() == 'free', 'Probe appId occupied'
-    backend = Path('/srv/chromium-build/chromium-pen/platform-stage/pen-backend.so')
+    backend = Path('/srv/Pb-build/Pb/platform-stage/pen-backend.so')
     tag = digest(backend)[:12] + '-' + str(int(time.time()))
     remote = '/userdisk/pen-cooperative-' + tag
     work = remote + '/var'
@@ -187,7 +187,7 @@ def main():
         if args.touch_bringup:
             injector = args.output / 'touch-injector'
             subprocess.run(['clang-18', '--target=aarch64-linux-gnu',
-                '--sysroot=/srv/chromium-build/sdk/debian12-arm64', '-fuse-ld=lld-18',
+                '--sysroot=/srv/Pb-build/sdk/debian12-arm64', '-fuse-ld=lld-18',
                 '-O2', '-std=c11', '-Wall', '-Wextra', '-Werror',
                 str(PROJECT / 'tools/diagnostics/evdev_touch_injector.c'), '-o', str(injector)], check=True)
             command('push', injector, remote + '/touch-injector')

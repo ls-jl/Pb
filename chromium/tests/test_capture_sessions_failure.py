@@ -13,7 +13,7 @@ import unittest
 from test_mpp_video_encoder_rates import method
 
 ROOT = Path(__file__).resolve().parents[1]
-PINNED = Path('/srv/chromium-build/research/chromium/chromium-150')
+PINNED = Path('/srv/Pb-build/research/chromium/chromium-150')
 
 
 class CaptureSessionsFailureTests(unittest.TestCase):

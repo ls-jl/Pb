@@ -135,7 +135,7 @@ def build_probe(project, output):
     assert not binary.exists() and not binary.is_symlink()
     digest = lambda p: hashlib.sha256(Path(p).read_bytes()).hexdigest()
     before = digest(source)
-    args = ['clang-18', '--target=aarch64-linux-gnu', '--sysroot=/srv/chromium-build/sdk/debian12-arm64',
+    args = ['clang-18', '--target=aarch64-linux-gnu', '--sysroot=/srv/Pb-build/sdk/debian12-arm64',
         '-fuse-ld=lld-18', '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', str(source), '-o', str(binary)]
     subprocess.run(args, check=True, timeout=60)
     subprocess.run(['node', str(Path(project)/'scripts/verify_elf_abi.mjs'), str(binary)], check=True, timeout=30)

@@ -138,7 +138,7 @@ def run(receipt_path,archive,processor,*,paint_tree=False):
 if __name__=='__main__':
     parser=argparse.ArgumentParser();parser.add_argument('--receipt',type=Path,required=True)
     parser.add_argument('--archive',type=Path,required=True);parser.add_argument('--output',type=Path,required=True)
-    parser.add_argument('--processor',type=Path,default=Path('/srv/chromium-build/sdk/host/bin/trace_processor_shell-v55.3'))
+    parser.add_argument('--processor',type=Path,default=Path('/srv/Pb-build/sdk/host/bin/trace_processor_shell-v55.3'))
     parser.add_argument('--paint-tree',action='store_true',help='Attribute layer and fragment scopes in one exclusive ancestry tree; no new capture')
     args=parser.parse_args();result=run(args.receipt,args.archive,args.processor,paint_tree=args.paint_tree)
     with args.output.open('x') as out:json.dump(result,out,indent=2);out.write('\n')

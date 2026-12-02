@@ -77,7 +77,7 @@ try:
     installed=True
     project=Path(__file__).resolve().parents[2]
     injector=args.output/'injector'
-    subprocess.run(['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/chromium-build/sdk/debian12-arm64',
+    subprocess.run(['clang-18','--target=aarch64-linux-gnu','--sysroot=/srv/Pb-build/sdk/debian12-arm64',
         '-fuse-ld=lld-18','-O2','-std=c11','-Wall','-Wextra','-Werror',
         str(project/'tools/diagnostics/evdev_touch_injector.c'),'-o',str(injector)],check=True)
     subprocess.run(['node',str(project/'scripts/verify_elf_abi.mjs'),str(injector)],cwd=project,check=True)
