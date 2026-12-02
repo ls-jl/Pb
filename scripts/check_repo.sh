@@ -89,6 +89,7 @@ c++ -std=c++11 -Wall -Wextra -Werror \
 python3 chromium/tests/test_platform_gates.py
 python3 chromium/tests/test_comparison_metrics.py
 python3 chromium/tests/test_pen_memory_policy.py
+python3 chromium/tests/test_pressure_recovery.py
 python3 chromium/tests/test_generated_code_cache_policy.py
 python3 chromium/tests/test_code_cache_fixture.py
 python3 chromium/tests/test_memory_trace.py

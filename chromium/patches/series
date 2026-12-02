@@ -82,3 +82,4 @@ upstream/0018-media-gpu-sandbox-Fix-compile-error.patch
 0800-preserve-backward-ime-selection.patch
 0810-enable-docked-handle-magnifier.patch
 0820-native-internal-page-presentation.patch
+0830-restore-pressure-budgets-and-native-caches.patch

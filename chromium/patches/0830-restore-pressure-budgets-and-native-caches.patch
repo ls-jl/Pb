@@ -1,0 +1,96 @@
+diff --git a/components/memory_pressure/pen_memory_pressure_evaluator.cc b/components/memory_pressure/pen_memory_pressure_evaluator.cc
+--- a/components/memory_pressure/pen_memory_pressure_evaluator.cc
++++ b/components/memory_pressure/pen_memory_pressure_evaluator.cc
+@@ -60,7 +60,10 @@ void PenMemoryPressureEvaluator::OnSample(Sample sample) {
+       level = base::MEMORY_PRESSURE_LEVEL_CRITICAL;
+     SetCurrentVote(level);
+     const bool notify = level != base::MEMORY_PRESSURE_LEVEL_NONE;
+-    SendCurrentVote(notify);
++    // Cache owners also need the recovery transition to restore their budgets.
++    // Go through the aggregator so another source's pressure remains effective.
++    // Unchanged critical samples still never enter this block.
++    SendCurrentVote(true);
+     if (notify) ++notifications_;
+   }
+   if (changed || last_summary_.is_null() || now-last_summary_ >= base::Seconds(30)) {
+diff --git a/components/memory_pressure/pen_memory_pressure_evaluator_unittest.cc b/components/memory_pressure/pen_memory_pressure_evaluator_unittest.cc
+--- a/components/memory_pressure/pen_memory_pressure_evaluator_unittest.cc
++++ b/components/memory_pressure/pen_memory_pressure_evaluator_unittest.cc
+@@ -50,7 +50,11 @@ TEST_F(PenMemoryPressureEvaluatorTest, HysteresisAndNoCriticalStorm) {
+   EXPECT_EQ(notifications_.size(),2u);
+   for(int i=0;i<6;++i) { Advance(); Deliver(*evaluator,300*1024); }
+   EXPECT_EQ(evaluator->current_vote(),base::MEMORY_PRESSURE_LEVEL_NONE);
+-  EXPECT_EQ(notifications_.size(),2u);
++  ASSERT_EQ(notifications_.size(),3u);
++  EXPECT_EQ(notifications_.back(),base::MEMORY_PRESSURE_LEVEL_NONE);
++  Advance(); Deliver(*evaluator,63*1024);
++  ASSERT_EQ(notifications_.size(),4u);
++  EXPECT_EQ(notifications_.back(),base::MEMORY_PRESSURE_LEVEL_CRITICAL);
+ }
+ 
+ TEST_F(PenMemoryPressureEvaluatorTest, MissingStaleAndInterruptedRecovery) {
+@@ -64,7 +68,8 @@ TEST_F(PenMemoryPressureEvaluatorTest, MissingStaleAndInterruptedRecovery) {
+   Advance(); Deliver(*evaluator,300*1024);
+   EXPECT_EQ(evaluator->current_vote(),base::MEMORY_PRESSURE_LEVEL_NONE);
+   Advance(); Deliver(*evaluator,0,base::Seconds(10));
+-  EXPECT_EQ(notifications_.size(),1u);
++  ASSERT_EQ(notifications_.size(),2u);
++  EXPECT_EQ(notifications_.back(),base::MEMORY_PRESSURE_LEVEL_NONE);
+   EXPECT_EQ(evaluator->current_vote(),base::MEMORY_PRESSURE_LEVEL_NONE);
+ }
+ 
+diff --git a/content/common/memory_coordinator/memory_pressure_listener_policy.cc b/content/common/memory_coordinator/memory_pressure_listener_policy.cc
+--- a/content/common/memory_coordinator/memory_pressure_listener_policy.cc
++++ b/content/common/memory_coordinator/memory_pressure_listener_policy.cc
+@@ -28,7 +28,7 @@ MemoryPressureListenerPolicy::MemoryPressureListenerPolicy(
+              manager,
+              base::BindRepeating(
+                  [](bool reclaim_web_caches, uint32_t consumer_id,
+-                    std::optional<base::MemoryConsumerTraits> traits,
++                    std::optional<base::MemoryConsumerTraits>,
+                     ProcessType process_type,
+                     ChildProcessId child_process_id) {
+                    if (child_process_id.is_null())
+@@ -42,7 +42,11 @@ MemoryPressureListenerPolicy::MemoryPressureListenerPolicy(
+                      static const auto resource = base::PersistentHash("Resource");
+                      static const auto cache = base::PersistentHash("MemoryCache");
+                      static const auto fonts = base::PersistentHash("FontGlobalContext");
+-                     if (consumer_id == resource || consumer_id == cache || consumer_id == fonts)
++                     static const auto skia = base::PersistentHash("SkiaGraphics");
++                     static const auto allocator = base::PersistentHash("MemoryReclaimerPressureListener");
++                     if (consumer_id == resource || consumer_id == cache ||
++                         consumer_id == fonts || consumer_id == skia ||
++                         consumer_id == allocator)
+                        return true;
+                    }
+                    return consumer_id == base::PersistentHash("PenUnusedUploadMemory") &&
+diff --git a/content/common/memory_coordinator/memory_pressure_listener_policy_unittest.cc b/content/common/memory_coordinator/memory_pressure_listener_policy_unittest.cc
+--- a/content/common/memory_coordinator/memory_pressure_listener_policy_unittest.cc
++++ b/content/common/memory_coordinator/memory_pressure_listener_policy_unittest.cc
+@@ -162,7 +162,8 @@ TEST_F(MemoryPressureListenerPolicyTest, PenPressureReclaimsOnlyRendererCaches) {
+   MockMemoryConsumerGroupHost host;
+   const ChildProcessId child(1);
+   policy_manager().AddMemoryConsumerGroupHost(child, &host);
+-  for (const char* name : {"MemoryCache", "Resource", "FontGlobalContext", "V8"})
++  for (const char* name : {"MemoryCache", "Resource", "FontGlobalContext",
++                           "SkiaGraphics", "MemoryReclaimerPressureListener", "V8"})
+     policy_manager().OnConsumerGroupAdded(base::PersistentHash(name), name, {},
+                                           PROCESS_TYPE_RENDERER, child);
+   MemoryPressureListenerPolicy policy(policy_manager());
+@@ -170,11 +171,14 @@ TEST_F(MemoryPressureListenerPolicyTest, PenPressureReclaimsOnlyRendererCaches) {
+   EXPECT_CALL(host, UpdateConsumers(UnorderedElementsAre(
+       MemoryConsumerUpdate{base::PersistentHash("MemoryCache"), 0, true},
+       MemoryConsumerUpdate{base::PersistentHash("Resource"), 0, true},
+-      MemoryConsumerUpdate{base::PersistentHash("FontGlobalContext"), 0, true})));
++      MemoryConsumerUpdate{base::PersistentHash("FontGlobalContext"), 0, true},
++      MemoryConsumerUpdate{base::PersistentHash("SkiaGraphics"), 0, true},
++      MemoryConsumerUpdate{base::PersistentHash("MemoryReclaimerPressureListener"), 0, true})));
+   base::MemoryPressureListener::SimulatePressureNotification(
+       base::MEMORY_PRESSURE_LEVEL_CRITICAL);
+   Mock::VerifyAndClearExpectations(&host);
+-  for (const char* name : {"MemoryCache", "Resource", "FontGlobalContext", "V8"})
++  for (const char* name : {"MemoryCache", "Resource", "FontGlobalContext",
++                           "SkiaGraphics", "MemoryReclaimerPressureListener", "V8"})
+     policy_manager().OnConsumerGroupRemoved(base::PersistentHash(name), child);
+   policy_manager().RemovePolicy(&policy);
+   policy_manager().RemoveMemoryConsumerGroupHost(child);
