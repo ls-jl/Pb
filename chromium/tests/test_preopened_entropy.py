@@ -10,6 +10,56 @@ ROOT=Path(__file__).resolve().parents[2]
 
 
 class EntropyTests(unittest.TestCase):
+    def test_actual_zygote_mapping_adjusts_embedder_keys_not_native_sandbox_fd(self):
+        patch=(ROOT/'chromium/patches/0850-delegate-preopened-kernel-entropy.patch').read_text()
+        tail=patch.split('@@ -327,10 +327,14 @@',1)[1]
+        body='\n'.join(line[1:] for line in tail.splitlines() if line.startswith((' ','+')))
+        body=body[body.index('  std::unique_ptr'):]
+        program=r'''
+#include <cassert>
+#include <memory>
+#include <utility>
+#include <vector>
+namespace base {struct GlobalDescriptors {static constexpr int kBaseDescriptor=3;};}
+struct Command{};
+struct PosixFileDescriptorInfo {
+  std::vector<std::pair<int,int>> pairs;
+  void Share(int key,int fd){pairs.emplace_back(fd,key);}
+  auto GetMappingWithIDAdjustment(int n){auto result=pairs;for(auto& p:result)p.second+=n;return result;}
+};
+struct PosixFileDescriptorInfoImpl {static auto* Create(){return new PosixFileDescriptorInfo;}};
+struct Browser {
+  void GetAdditionalMappedFilesForChildProcess(const Command&,int id,PosixFileDescriptorInfo* f){
+    assert(id==-1);f->Share(200,99);
+  }
+};
+struct Client {Browser b;Browser* browser(){return &b;}} client;
+auto* GetContentClient(){return &client;}
+struct SandboxHostLinux {
+  static SandboxHostLinux* GetInstance(){static SandboxHostLinux s;return &s;}
+  int GetChildSocket(){return 45;}
+};
+int GetSandboxFD(){return 5;}
+struct ZygoteHostImpl {
+  static ZygoteHostImpl* GetInstance(){static ZygoteHostImpl z;return &z;}
+  int LaunchZygote(Command*,int*,std::vector<std::pair<int,int>> mappings){
+    assert(mappings.size()==2);
+    assert(mappings[0]==std::make_pair(99,203));
+    assert(mappings[1]==std::make_pair(45,5));return 7;
+  }
+};
+int Launch(Command* cmd_line,int* control_fd){
+BODY
+int main(){Command command;int fd=0;assert(Launch(&command,&fd)==7);}
+'''.replace('BODY',body)
+        with tempfile.TemporaryDirectory(prefix='pb-zygote-entropy-') as temporary:
+            source=Path(temporary)/'test.cc';binary=source.with_suffix('')
+            source.write_text(program)
+            subprocess.run(['c++','-std=c++17','-Wall','-Wextra','-Werror',
+                '-fsanitize=address,undefined','-fno-pie','-no-pie',str(source),'-o',str(binary)],
+                check=True,timeout=45)
+            subprocess.run([str(binary)],check=True,timeout=10)
+
     def test_kernel_source_validation_copy_ownership_and_one_time_init(self):
         patch=(ROOT/'chromium/patches/0850-delegate-preopened-kernel-entropy.patch').read_text()
         text='\n'.join(line[1:] for line in patch.splitlines()

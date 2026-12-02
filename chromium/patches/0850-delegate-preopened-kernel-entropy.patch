@@ -100,12 +100,21 @@ diff --git a/base/rand_util_posix.cc b/base/rand_util_posix.cc
 diff --git a/content/app/content_main_runner_impl.cc b/content/app/content_main_runner_impl.cc
 --- a/content/app/content_main_runner_impl.cc
 +++ b/content/app/content_main_runner_impl.cc
-@@ -327,6 +327,8 @@
+@@ -327,10 +327,14 @@
    // sandboxed processes to talk to it.
    std::unique_ptr<PosixFileDescriptorInfo> additional_remapped_fds(
        PosixFileDescriptorInfoImpl::Create());
 +  GetContentClient()->browser()->GetAdditionalMappedFilesForChildProcess(
 +      *cmd_line, -1, additional_remapped_fds.get());
-   additional_remapped_fds->Share(
-       GetSandboxFD(), SandboxHostLinux::GetInstance()->GetChildSocket());
+-  additional_remapped_fds->Share(
+-      GetSandboxFD(), SandboxHostLinux::GetInstance()->GetChildSocket());
++  auto mappings = additional_remapped_fds->GetMappingWithIDAdjustment(
++      base::GlobalDescriptors::kBaseDescriptor);
++  mappings.emplace_back(SandboxHostLinux::GetInstance()->GetChildSocket(),
++                        GetSandboxFD());
+ 
+   return ZygoteHostImpl::GetInstance()->LaunchZygote(
+-      cmd_line, control_fd, additional_remapped_fds->GetMapping());
++      cmd_line, control_fd, std::move(mappings));
+ }
  
