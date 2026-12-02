@@ -265,6 +265,8 @@ class Window {
   void PerformConfirmedAction(){if(confirmation_=="diagnostics_send")update_controller_->SendDiagnostics();else update_controller_->ClearDiagnostics();BackPanel();}
   void UpdateToolbar(){RefreshUpdateNotice();}
   void ApplyPreferenceEffects(int){}
+  unsigned local_install_cancels=0;
+  void CancelLocalExtensionInstall(){++local_install_cancels;}
   bool BeginRestart(int);
   void CancelToolbarVisibility();
   void CancelRestart();
@@ -447,6 +449,7 @@ int main() {
       restarting.capsule_scroll_ack_=restarting.capsule_release_=base::TimeTicks::Now();
   restarting.toolbar_visibility_epoch_=4;
   assert(restarting.BeginRestart(72) && restarting.pending_restart_==72);
+  assert(restarting.local_install_cancels==1);
   assert(!restarting.capsule_web_gesture_ && restarting.capsule_animation_.stops==1 && restarting.toolbar_visibility_epoch_==5);
   assert(restarting.toolbar_timer_.stops==1);
   assert(!restarting.capsule_scroll_widget_ && !restarting.capsule_scroll_begin_.value &&

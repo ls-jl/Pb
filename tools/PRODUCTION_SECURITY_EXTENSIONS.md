@@ -109,3 +109,18 @@ Validation so far:
 Full upstream sandbox and nonroot broker separation are still pending. The
 four-device kernel result above is a hard prerequisite failure, not a completed
 sandbox. Keep development risk labels and existing publication checks intact.
+
+## Build And Repository Validation Status
+
+No new engine link, runtime or AMR has been produced. The build filesystem has
+about 20.04 GiB available, leaving only roughly 35 MiB above the existing 20 GiB
+reserve; a complete new link needs additional working space. Do not lower the
+guard, overwrite old receipts or relabel an installed binary as new code.
+
+`npm test` has not completed end to end. It first exposed two stale boundary
+fixtures (promise registration and the mandatory update verifier), now fixed
+with targeted passing tests. Use the existing build virtual environment for
+pyelftools, not the system Python. The resumed run then found the update-window
+fixture missing the newly added install-cancel boundary; that fixture now passes
+ASan/UBSan and asserts cancellation on restart. Remaining suite execution and
+new engine/runtime device acceptance are not reported as passed.
