@@ -39,6 +39,7 @@ struct Template {
     Template* InstanceTemplate(){return this;}
     void setObjectCreator(std::function<JSBrowserPlayer*()> fn){creator=std::move(fn);}
     template<class Method>void SetProtoMethod(const char*,Method){}
+    template<class Method>void SetProtoMethodPromise(const char*,Method){}
     JSValue CallConstructor(){
         auto* instance=creator();
         // The SDK normally establishes ownership in NewObject/JQRefCppSimple.
