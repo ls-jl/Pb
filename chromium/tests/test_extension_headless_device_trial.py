@@ -285,6 +285,46 @@ class OwnedSampleTests(unittest.TestCase):
 
 
 class SocketInventoryTests(unittest.TestCase):
+    def test_transport_checks_each_stage_before_deleting_archive(self):
+        with tempfile.TemporaryDirectory(prefix='pb-extension-unpack-') as temporary:
+            root=Path(temporary);stage=root/'stage';stage.mkdir()
+            (stage/'leaf').write_bytes(b'checked bytes')
+            (stage/'payload.sha256').write_text(trial.digest(stage/'leaf')+'  leaf\n')
+            target=root/'payload.tar.gz';record=trial.pack_transport(stage,target)
+            device=Mock(remote=str(root));device.owned_root.return_value='true'
+            command=trial.unpack_transport_command(device,record['sha256'])
+            self.assertNotIn('-z',command)
+            result=subprocess.run(['sh','-c',command],capture_output=True,timeout=3)
+            self.assertEqual(0,result.returncode,result.stderr)
+            self.assertEqual(b'checked bytes',(root/'leaf').read_bytes())
+            self.assertFalse(target.exists())
+            target.write_bytes(b'corrupt gzip')
+            command=trial.unpack_transport_command(device,trial.digest(target))
+            result=subprocess.run(['sh','-c',command],capture_output=True,timeout=3)
+            self.assertNotEqual(0,result.returncode)
+            self.assertTrue(target.exists())
+            record=trial.pack_transport(stage,target)
+            result=subprocess.run(['sh','-c',trial.unpack_transport_command(device,'0'*64)],
+                                  capture_output=True,timeout=3)
+            self.assertNotEqual(0,result.returncode)
+            self.assertTrue(target.exists())
+
+    def test_real_transport_preserves_bytes_modes_and_rejects_links(self):
+        with tempfile.TemporaryDirectory(prefix='pb-extension-transport-') as temporary:
+            root=Path(temporary);stage=root/'stage';(stage/'runtime').mkdir(parents=True)
+            (stage/'runtime/engine').write_bytes(b'host transport fixture, not an executable')
+            (stage/'runtime/engine').chmod(0o755)
+            (stage/'payload.sha256').write_text('fixture inventory')
+            target=root/'payload.tar.gz';record=trial.pack_transport(stage,target)
+            self.assertEqual(record['sha256'],trial.digest(target))
+            with trial.tarfile.open(target) as archive:
+                self.assertEqual({m.name for m in archive.getmembers()}, {'runtime','runtime/engine','payload.sha256'})
+                self.assertTrue(all(m.uid==0 and m.gid==0 for m in archive.getmembers()))
+                self.assertEqual(archive.getmember('runtime/engine').mode,0o755)
+                self.assertEqual(archive.extractfile('runtime/engine').read(),(stage/'runtime/engine').read_bytes())
+            (stage/'escape').symlink_to('/etc/passwd')
+            with self.assertRaises(ValueError):trial.pack_transport(stage,target)
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix='pen-socket-inventory-host-')
         self.addCleanup(temporary.cleanup)
@@ -501,17 +541,26 @@ class OperatorSafetyTests(unittest.TestCase):
         self.assertEqual([('tcp:49231', 'tcp:12345')],
             trial.mapping_rows('UsbFfs tcp:49231 tcp:12345\n'))
 
-    def test_push_timeout_is_60_seconds_or_remaining_deadline_only(self):
+    def test_transfer_and_explicit_io_budgets_still_respect_deadline(self):
         device = trial.Device(SERIAL, REMOTE, NONCE, 200)
         with patch.object(trial.time, 'monotonic', return_value=100), \
              patch.object(trial.subprocess, 'check_output', return_value='') as run:
             device.adb('push', '/host/runtime', REMOTE + '/runtime')
-            self.assertEqual(60, run.call_args.kwargs['timeout'])
+            self.assertEqual(100, run.call_args.kwargs['timeout'])
             device.adb('shell', 'true')
             self.assertEqual(8, run.call_args.kwargs['timeout'])
+            device.deadline=500
+            device.adb('push','/host/payload.tar.gz',REMOTE+'/payload.tar.gz')
+            self.assertEqual(180,run.call_args.kwargs['timeout'])
+            device.adb('shell','true',budget=120)
+            self.assertEqual(120,run.call_args.kwargs['timeout'])
+            device.adb('shell','true',budget=120,cleanup=True)
+            self.assertEqual(8,run.call_args.kwargs['timeout'])
             device.deadline = 103
             device.adb('push', '/host/runtime', REMOTE + '/runtime')
             self.assertEqual(3, run.call_args.kwargs['timeout'])
+            for budget in (0,181,True,'120'):
+                with self.subTest(budget=budget),self.assertRaises(ValueError):device.adb('shell','true',budget=budget)
 
     def test_reverse_unsupported_is_pending_before_mutation(self):
         device = trial.Device(SERIAL, REMOTE, NONCE, time.monotonic() + 120)

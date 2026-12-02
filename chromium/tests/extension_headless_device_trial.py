@@ -47,6 +47,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import tarfile
 import threading
 import time
 import zipfile
@@ -304,6 +305,30 @@ def inspect_process_identity(raw, uid):
     return dict(uid=uid,gid=uid,supplementary_groups=[],capabilities='empty',no_new_privileges=True)
 
 
+def pack_transport(stage, target):
+    with tarfile.open(target,'w:gz',compresslevel=1) as archive:
+        for path in sorted(stage.rglob('*')):
+            require(not path.is_symlink(),'Transport cannot include a symlink')
+            name=str(relative(path.relative_to(stage).as_posix()))
+            info=archive.gettarinfo(str(path),arcname=name)
+            info.uid=info.gid=0;info.uname=info.gname=''
+            require(info.isfile() or info.isdir(),'Transport cannot include a special file')
+            if info.isfile():
+                with path.open('rb') as stream:archive.addfile(info,stream)
+            else:archive.addfile(info)
+    return dict(kind='gzip-tar',bytes=target.stat().st_size,sha256=digest(target))
+
+
+def unpack_transport_command(device, transport_hash):
+    require(re.fullmatch(r'[a-f0-9]{64}',transport_hash),'Invalid transport digest')
+    # Firmware BusyBox tar need not include its optional gzip (-z) support.
+    # Separate finite commands also expose inflate failures without pipefail.
+    return ('set -eu\n'+device.owned_root()+' || exit 75\ncd '+q(device.remote)+'\n'
+            'test "$(sha256sum payload.tar.gz | cut -d\' \' -f1)" = '+q(transport_hash)+'\n'
+            'gzip -dc payload.tar.gz > payload.tar\ntar -xf payload.tar\n'
+            'sha256sum -c payload.sha256 >/dev/null\nrm payload.tar payload.tar.gz')
+
+
 class Device:
     def __init__(self, serial, remote, nonce, deadline):
         require(serial in SERIALS, 'Unknown pen serial')
@@ -319,18 +344,21 @@ class Device:
         self.forward_owned = self.reverse_owned = False
         self.lock = threading.RLock()
 
-    def adb(self, *args, cleanup=False):
-        timeout = 8 if cleanup else min(60 if args and args[0] == 'push' else 8,
+    def adb(self, *args, cleanup=False, budget=None):
+        require(budget is None or type(budget) is int and 1<=budget<=180,'Invalid ADB operation budget')
+        cap=budget if budget is not None else 180 if args and args[0]=='push' else 8
+        timeout = 8 if cleanup else min(cap,
                                         self.deadline - time.monotonic())
         require(timeout > 0, 'Trial deadline reached')
         with self.lock:
             return subprocess.check_output(['adb', '-s', self.serial, *map(str, args)],
                 stdin=subprocess.DEVNULL, text=True, errors='strict', timeout=timeout).replace('\r', '')
 
-    def sh(self, command, cleanup=False):
+    def sh(self, command, cleanup=False, budget=None):
         if self.boot:
             command = 'test "$(cat /proc/sys/kernel/random/boot_id)" = ' + q(self.boot) + ' || exit 74\n' + command
-        return checked_shell(command, lambda wrapped: self.adb('shell', wrapped, cleanup=cleanup)).strip()
+        return checked_shell(command, lambda wrapped: self.adb('shell', wrapped, cleanup=cleanup,
+            **({'budget':budget} if budget is not None else {}))).strip()
 
     def preflight(self, ports, payload_bytes, native_http=False):
         try:
@@ -346,11 +374,11 @@ class Device:
                 re.fullmatch(r'[a-f0-9-]{36}', fields[1]) and fields[2].isdigit(), 'Pen identity unavailable')
         require(int(fields[2]) >= MIN_AVAILABLE_KIB, 'MemAvailable below 192 MiB')
         self.boot = fields[1]
-        self.sh('test -d /userdisk/secondary && test ! -L /userdisk && test ! -L /userdisk/secondary\n'
+        self.sh('set -eu\ntest -d /userdisk/secondary && test ! -L /userdisk && test ! -L /userdisk/secondary\n'
                 'command -v setsid; command -v sha256sum; command -v awk; command -v readlink; '
-                'command -v wc; command -v head; command -v base64')
+                'command -v wc; command -v head; command -v base64; command -v gzip; command -v tar')
         available = self.sh("df -Pk /userdisk/secondary | tail -n 1 | awk '{print $4}'")
-        require(available.isdigit() and int(available) * 1024 >= payload_bytes + 64 * 1024**2,
+        require(available.isdigit() and int(available) * 1024 >= 3 * payload_bytes + 64 * 1024**2,
                 'Insufficient candidate disk space')
         require(not any(row[0] == 'tcp:' + str(ports['host']) for row in
                 mapping_rows(self.adb('forward', '--list'))), 'Host forward port is occupied')
@@ -674,10 +702,11 @@ def probe_native_core_apis(connection, ledger):
 
 
 def operate(args, report, payload):
+    setup_started=time.monotonic()
     nonce = secrets.token_hex(32 // 2)
     remote = REMOTE_PARENT + '/chromium-extension-trial-' + nonce
     ports = dict(http=args.http_device_port, device=args.cdp_device_port, host=args.cdp_host_port)
-    device = Device(args.serial, remote, nonce, time.monotonic() + args.timeout)
+    device = Device(args.serial, remote, nonce, time.monotonic() + getattr(args,'setup_timeout',240))
     report.update(remote=remote, nonce=nonce, milestone='core_mv3_single_context',
                   cross_profile_isolation_accepted=False, four_contexts_accepted=False,
                   normal_guest_cleanup_accepted=False,
@@ -686,6 +715,7 @@ def operate(args, report, payload):
     host_port = None
     original_fixtures = runtime_trial.FIXTURES
     try:
+        report['stage']='preflight'
         native_http = args.http_transport == 'native'
         report['http_transport'] = args.http_transport
         report['device'] = device.preflight(ports, sum(path.stat().st_size for path in payload['stage'].rglob('*') if path.is_file()), native_http)
@@ -693,6 +723,8 @@ def operate(args, report, payload):
         if process_uid is not None:
             require(not device.sh("awk -F: '$3=="+str(process_uid)+" {print $1}' /etc/passwd"),
                     'Requested test UID belongs to a system account')
+            require(not device.sh("awk -F: '$3=="+str(process_uid)+" {print $1}' /etc/group"),
+                    'Requested test GID belongs to a system group')
             used=device.sh("awk '$1==\"Uid:\" {print $2}' /proc/[0-9]*/status 2>/dev/null || true").splitlines()
             require(used and str(process_uid) not in used,'Requested test UID is active or unobservable')
         runtime_trial.FIXTURES = payload['stage'] / 'fixtures'
@@ -706,13 +738,22 @@ def operate(args, report, payload):
         device.created = True
         device.sh('umask 077\nmkdir ' + q(remote) + '\nprintf %s ' + q(nonce) + ' > ' + q(remote + '/.owner'))
         # Each copied leaf is inventory-hashed, including fixtures; no install API.
-        for name in ('runtime', 'fixtures', 'payload.sha256') + (('extension-fixture-http',) if native_http else ()):
-            device.adb('push', payload['stage'] / name, remote + '/' + name)
-        device.sh(device.owned_root() + ' || exit 75\ncd ' + q(remote) + '\nsha256sum -c payload.sha256 >/dev/null\n'
+        report['stage']='transfer'
+        transport=payload['stage'].parent/'payload.tar.gz'
+        report['transport']=pack_transport(payload['stage'],transport)
+        transport_hash=report['transport']['sha256']
+        device.adb('push',transport,remote+'/payload.tar.gz')
+        device.sh(unpack_transport_command(device,transport_hash),budget=120)
+        device.sh('set -eu\n'+device.owned_root() + ' || exit 75\ncd ' + q(remote) + '\nsha256sum -c payload.sha256 >/dev/null\n'
                   'mkdir work tmp bridge\nchmod 700 work tmp bridge\n'
                   'test "$(uname -m)" = aarch64\n'
                   f'test "$(awk \'$1=="MemAvailable:" {{print $2}}\' /proc/meminfo)" -ge {MIN_AVAILABLE_KIB}\n'
-                  'test "$(' + browser_count_command() + ')" -lt 2')
+                  'test "$(' + browser_count_command() + ')" -lt 2',budget=60)
+        report['setup_seconds']=round(time.monotonic()-setup_started,3)
+        # Renew once, before any owned browser/helper starts. Transfer time is
+        # not an active runtime window; runtime and helper limits stay finite.
+        device.deadline=time.monotonic()+args.timeout
+        report['stage']='native-http-start'
         require(payload['evidence']['source_inputs'] == launch.current_source_inputs(), 'Sources changed before launch')
         if native_http:
             report['native_http_helper'] = dict(payload['helper'])
@@ -730,6 +771,7 @@ def operate(args, report, payload):
                   'test "$(' + browser_count_command() + ')" -lt 2')
         require(payload['evidence']['source_inputs'] == launch.current_source_inputs(), 'Sources changed before engine launch')
         device.launch_attempted = True
+        report['stage']='browser-launch'
         identity = device.sh(launch_command(remote, nonce, ports['device'], args.guest,process_uid))
         device.owner = scoped_identity(identity, remote + '/runtime', remote + '/work')
         require(device.owner is not None, 'Native process-birth identity unavailable')
@@ -742,6 +784,7 @@ def operate(args, report, payload):
         runtime_trial.wait_for('CDP not listening', lambda: cdp_listening(device, ports['device']), 10)
         guard.check()
         cdp = runtime_trial.CDP(endpoint, 5)
+        report['stage']='runtime-probes'
         if process_uid is not None:
             report['process_identity']=[]
             for row in device.sample():
@@ -797,6 +840,11 @@ def operate(args, report, payload):
                                                    report['native_extended_apis'])
         guard.check()
     finally:
+        if device.fixture_launch_attempted:
+            try:
+                report['native_http_log']=device.sh(device.owned_root()+' || exit 75\nhead -c 4096 '+
+                    q(device.remote+'/fixture.log'),cleanup=True)
+            except Exception as error:report['native_http_log_error']=str(error)
         if guard:
             guard.stop.set()
             guard.thread.join(timeout=20)
@@ -867,6 +915,7 @@ def main(argv=None):
     parser.add_argument('--cdp-device-port', type=int, required=True)
     parser.add_argument('--cdp-host-port', type=int, required=True)
     parser.add_argument('--timeout', type=int, default=120)
+    parser.add_argument('--setup-timeout',type=int,default=240,help='Bounded preparation/transfer budget before the active trial')
     parser.add_argument('--http-transport', choices=('native', 'reverse'), default='native')
     parser.add_argument('--guest', action='store_true')
     parser.add_argument('--process-uid',type=int,help='Explicit nonroot UID experiment; fresh owned test data only')
@@ -875,6 +924,7 @@ def main(argv=None):
     require(args.ack_no_sandbox, 'Explicit development-only no-sandbox acknowledgment required')
     require(args.process_uid is None or 50000 <= args.process_uid < 60000,'Invalid process identity')
     require(20 <= args.timeout <= 120, 'Timeout must be 20..120 seconds')
+    require(60 <= args.setup_timeout <= 600,'Preparation timeout must be 60..600 seconds')
     require(all(1024 <= port <= 65535 for port in
         (args.http_device_port, args.cdp_device_port, args.cdp_host_port)) and
         args.http_device_port != args.cdp_device_port, 'Invalid or overlapping device ports')
