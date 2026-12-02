@@ -43,12 +43,28 @@ contain the newest element names.
 | Build root `chromium-build/` | Build root `host/` |
 | Build root `chromium-pen/` | Build root `Pb/` |
 
-The repository defaults now use `/srv/Pb-build`. The actual `/srv` root move
-requires an administrator because `/srv` is root-owned. No compatibility link
-or automatic old-root fallback is provided. Before moving it, stop builds and
-servers using it. After the root move, rename its two internal directories,
-recreate `host/venv`, and regenerate SDK cross files and build configurations
-from the new defaults. Do not edit old receipts to pretend a rebuild occurred.
+The filesystem move completed on 2026-12-02, with no active Ninja or compiler.
+The build root and its two internal directories were renamed on the same
+filesystem, not copied. The old root no longer exists; there is no compatibility
+link or automatic old-root fallback.
+
+`host/venv` was recreated at its final path with the existing pins:
+Pillow 11.3.0, pyelftools 0.32 and websocket-client 1.8.0. Its obsolete predecessor
+was removed after import/version checks. SDK path relocation updated 306 mutable
+pkg-config/CMake/libtool metadata files. The Meson cross file and its inputs
+record were regenerated with `sdk_config.py`; the default JSAPI CMake directory
+was regenerated with `cmake --fresh`. Upstream Git worktree registration was
+repaired without changing its patched source content.
+
+Build-environment regression and 17 SDK-input tests passed at the new paths.
+Target pkg-config queries resolve to the new SDK. Full build preflight found
+all prerequisites but stopped at the unchanged 20 GiB free-space gate. No GN
+regeneration, Ninja build or completed-engine receipt was produced in this
+follow-up; the normal engine entry regenerates GN before its next build.
+Do not edit old receipts to pretend a rebuild occurred.
+
+The machine-local SDK metadata change inventory is stored outside Git at
+`/srv/Pb-build/Pb/observations/pb-path-migration-20261202/sdk-metadata.json`.
 
 Historical AMRs, runtime manifests, test records, source snapshots and older
 branches can contain old paths. They remain evidence, not active build defaults.
