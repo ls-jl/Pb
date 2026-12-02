@@ -33,7 +33,7 @@ def main():
     metadata = PngImagePlugin.PngInfo()
     metadata.add_text('Source', SOURCE)
     metadata.add_text('Generator', 'scripts/generate_periodic_glyphs.py; scientific labels, not an illustration')
-    imports = []
+    imports, bindings = [], []
     for element in data['elements']:
         name = element['nameZh']
         assert bytes(font.getmask(name)) != missing, 'Missing exact glyph: ' + name
@@ -41,8 +41,10 @@ def main():
         centered(ImageDraw.Draw(image), name, font, (8, 8, 144, 144), '#16232a')
         assert image.getbbox(), 'Blank element glyph'
         image.save(output/(element['symbol']+'.png'), pnginfo=metadata, optimize=True)
-        imports.append('  '+element['symbol']+": require('../assets/periodic/"+element['symbol']+".png'),")
-    (ROOT/'src/data/periodic-glyphs.js').write_text('export default {\n'+'\n'.join(imports)+'\n}\n')
+        symbol = element['symbol']
+        imports.append('import glyph'+symbol+" from '../assets/periodic/"+symbol+".png'")
+        bindings.append('  '+symbol+': glyph'+symbol+',')
+    (ROOT/'src/data/periodic-glyphs.js').write_text('\n'.join(imports)+'\n\nexport default {\n'+'\n'.join(bindings)+'\n}\n')
     icon = Image.new('RGB', (240, 240), '#e5f2eb')
     draw = ImageDraw.Draw(icon)
     draw.rounded_rectangle((5, 5, 234, 234), radius=16, outline='#186447', width=5)

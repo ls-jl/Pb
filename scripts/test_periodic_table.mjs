@@ -3,6 +3,9 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const read = name => fs.readFileSync(new URL(`../${name}`, import.meta.url), 'utf8')
 const model = await import(`data:text/javascript;base64,${Buffer.from(read('src/utils/periodic-table.js')).toString('base64')}`)
@@ -174,4 +177,33 @@ for (const name of ['index/index', 'browser/browser']) {
     assert.deepEqual(styles.log, [], 'native periodic-table styles have no unsupported declarations')
   }
 }
-console.log('Pb periodic table: 118 data/glyphs, layout, pan/pinch/cancel, five taps, lifecycle, OTA recovery and native templates passed')
+// Exercise the native asset plugins without CommonJS globals in Falcon.
+const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'pb-native-glyphs-'))
+const appInfo = require('../node_modules/aiot-vue-cli/src/libs/appinfo')
+const originalRoot = appInfo.getAppRoot, originalOutput = appInfo.getFalconBuildDir
+try {
+  const project = fileURLToPath(new URL('../', import.meta.url))
+  appInfo.getAppRoot = () => project
+  appInfo.getFalconBuildDir = () => temporary
+  const { rollup } = require('rollup')
+  const { nodeResolve } = require('@rollup/plugin-node-resolve')
+  const commonjs = require('@rollup/plugin-commonjs')
+  const image = require('../node_modules/aiot-vue-cli/src/rollup-plugins/image')
+  const bundle = await rollup({ input: path.join(project, 'src/data/periodic-glyphs.js'),
+    plugins: [nodeResolve(), commonjs(), image()] })
+  try {
+    const { output } = await bundle.generate({ format: 'iife', name: 'Glyphs' })
+    const native = vm.createContext({})
+    vm.runInContext(output[0].code, native)
+    assert.equal(Object.keys(native.Glyphs).length, 118)
+    for (const element of data.elements) {
+      const asset = native.Glyphs[element.symbol]
+      assert.match(asset, /^images\/[a-f0-9]+\.png$/)
+      assert.equal(sha(fs.readFileSync(path.join(temporary, asset))), provenance.glyphs[`${element.symbol}.png`])
+    }
+  } finally { await bundle.close() }
+} finally {
+  appInfo.getAppRoot = originalRoot; appInfo.getFalconBuildDir = originalOutput
+  fs.rmSync(temporary, { recursive: true, force: true })
+}
+console.log('Pb periodic table: data, gestures, lifecycle, native templates and all 118 bundled assets passed without require')

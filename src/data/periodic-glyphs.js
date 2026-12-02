@@ -1,120 +1,239 @@
+import glyphH from '../assets/periodic/H.png'
+import glyphHe from '../assets/periodic/He.png'
+import glyphLi from '../assets/periodic/Li.png'
+import glyphBe from '../assets/periodic/Be.png'
+import glyphB from '../assets/periodic/B.png'
+import glyphC from '../assets/periodic/C.png'
+import glyphN from '../assets/periodic/N.png'
+import glyphO from '../assets/periodic/O.png'
+import glyphF from '../assets/periodic/F.png'
+import glyphNe from '../assets/periodic/Ne.png'
+import glyphNa from '../assets/periodic/Na.png'
+import glyphMg from '../assets/periodic/Mg.png'
+import glyphAl from '../assets/periodic/Al.png'
+import glyphSi from '../assets/periodic/Si.png'
+import glyphP from '../assets/periodic/P.png'
+import glyphS from '../assets/periodic/S.png'
+import glyphCl from '../assets/periodic/Cl.png'
+import glyphAr from '../assets/periodic/Ar.png'
+import glyphK from '../assets/periodic/K.png'
+import glyphCa from '../assets/periodic/Ca.png'
+import glyphSc from '../assets/periodic/Sc.png'
+import glyphTi from '../assets/periodic/Ti.png'
+import glyphV from '../assets/periodic/V.png'
+import glyphCr from '../assets/periodic/Cr.png'
+import glyphMn from '../assets/periodic/Mn.png'
+import glyphFe from '../assets/periodic/Fe.png'
+import glyphCo from '../assets/periodic/Co.png'
+import glyphNi from '../assets/periodic/Ni.png'
+import glyphCu from '../assets/periodic/Cu.png'
+import glyphZn from '../assets/periodic/Zn.png'
+import glyphGa from '../assets/periodic/Ga.png'
+import glyphGe from '../assets/periodic/Ge.png'
+import glyphAs from '../assets/periodic/As.png'
+import glyphSe from '../assets/periodic/Se.png'
+import glyphBr from '../assets/periodic/Br.png'
+import glyphKr from '../assets/periodic/Kr.png'
+import glyphRb from '../assets/periodic/Rb.png'
+import glyphSr from '../assets/periodic/Sr.png'
+import glyphY from '../assets/periodic/Y.png'
+import glyphZr from '../assets/periodic/Zr.png'
+import glyphNb from '../assets/periodic/Nb.png'
+import glyphMo from '../assets/periodic/Mo.png'
+import glyphTc from '../assets/periodic/Tc.png'
+import glyphRu from '../assets/periodic/Ru.png'
+import glyphRh from '../assets/periodic/Rh.png'
+import glyphPd from '../assets/periodic/Pd.png'
+import glyphAg from '../assets/periodic/Ag.png'
+import glyphCd from '../assets/periodic/Cd.png'
+import glyphIn from '../assets/periodic/In.png'
+import glyphSn from '../assets/periodic/Sn.png'
+import glyphSb from '../assets/periodic/Sb.png'
+import glyphTe from '../assets/periodic/Te.png'
+import glyphI from '../assets/periodic/I.png'
+import glyphXe from '../assets/periodic/Xe.png'
+import glyphCs from '../assets/periodic/Cs.png'
+import glyphBa from '../assets/periodic/Ba.png'
+import glyphLa from '../assets/periodic/La.png'
+import glyphCe from '../assets/periodic/Ce.png'
+import glyphPr from '../assets/periodic/Pr.png'
+import glyphNd from '../assets/periodic/Nd.png'
+import glyphPm from '../assets/periodic/Pm.png'
+import glyphSm from '../assets/periodic/Sm.png'
+import glyphEu from '../assets/periodic/Eu.png'
+import glyphGd from '../assets/periodic/Gd.png'
+import glyphTb from '../assets/periodic/Tb.png'
+import glyphDy from '../assets/periodic/Dy.png'
+import glyphHo from '../assets/periodic/Ho.png'
+import glyphEr from '../assets/periodic/Er.png'
+import glyphTm from '../assets/periodic/Tm.png'
+import glyphYb from '../assets/periodic/Yb.png'
+import glyphLu from '../assets/periodic/Lu.png'
+import glyphHf from '../assets/periodic/Hf.png'
+import glyphTa from '../assets/periodic/Ta.png'
+import glyphW from '../assets/periodic/W.png'
+import glyphRe from '../assets/periodic/Re.png'
+import glyphOs from '../assets/periodic/Os.png'
+import glyphIr from '../assets/periodic/Ir.png'
+import glyphPt from '../assets/periodic/Pt.png'
+import glyphAu from '../assets/periodic/Au.png'
+import glyphHg from '../assets/periodic/Hg.png'
+import glyphTl from '../assets/periodic/Tl.png'
+import glyphPb from '../assets/periodic/Pb.png'
+import glyphBi from '../assets/periodic/Bi.png'
+import glyphPo from '../assets/periodic/Po.png'
+import glyphAt from '../assets/periodic/At.png'
+import glyphRn from '../assets/periodic/Rn.png'
+import glyphFr from '../assets/periodic/Fr.png'
+import glyphRa from '../assets/periodic/Ra.png'
+import glyphAc from '../assets/periodic/Ac.png'
+import glyphTh from '../assets/periodic/Th.png'
+import glyphPa from '../assets/periodic/Pa.png'
+import glyphU from '../assets/periodic/U.png'
+import glyphNp from '../assets/periodic/Np.png'
+import glyphPu from '../assets/periodic/Pu.png'
+import glyphAm from '../assets/periodic/Am.png'
+import glyphCm from '../assets/periodic/Cm.png'
+import glyphBk from '../assets/periodic/Bk.png'
+import glyphCf from '../assets/periodic/Cf.png'
+import glyphEs from '../assets/periodic/Es.png'
+import glyphFm from '../assets/periodic/Fm.png'
+import glyphMd from '../assets/periodic/Md.png'
+import glyphNo from '../assets/periodic/No.png'
+import glyphLr from '../assets/periodic/Lr.png'
+import glyphRf from '../assets/periodic/Rf.png'
+import glyphDb from '../assets/periodic/Db.png'
+import glyphSg from '../assets/periodic/Sg.png'
+import glyphBh from '../assets/periodic/Bh.png'
+import glyphHs from '../assets/periodic/Hs.png'
+import glyphMt from '../assets/periodic/Mt.png'
+import glyphDs from '../assets/periodic/Ds.png'
+import glyphRg from '../assets/periodic/Rg.png'
+import glyphCn from '../assets/periodic/Cn.png'
+import glyphNh from '../assets/periodic/Nh.png'
+import glyphFl from '../assets/periodic/Fl.png'
+import glyphMc from '../assets/periodic/Mc.png'
+import glyphLv from '../assets/periodic/Lv.png'
+import glyphTs from '../assets/periodic/Ts.png'
+import glyphOg from '../assets/periodic/Og.png'
+
 export default {
-  H: require('../assets/periodic/H.png'),
-  He: require('../assets/periodic/He.png'),
-  Li: require('../assets/periodic/Li.png'),
-  Be: require('../assets/periodic/Be.png'),
-  B: require('../assets/periodic/B.png'),
-  C: require('../assets/periodic/C.png'),
-  N: require('../assets/periodic/N.png'),
-  O: require('../assets/periodic/O.png'),
-  F: require('../assets/periodic/F.png'),
-  Ne: require('../assets/periodic/Ne.png'),
-  Na: require('../assets/periodic/Na.png'),
-  Mg: require('../assets/periodic/Mg.png'),
-  Al: require('../assets/periodic/Al.png'),
-  Si: require('../assets/periodic/Si.png'),
-  P: require('../assets/periodic/P.png'),
-  S: require('../assets/periodic/S.png'),
-  Cl: require('../assets/periodic/Cl.png'),
-  Ar: require('../assets/periodic/Ar.png'),
-  K: require('../assets/periodic/K.png'),
-  Ca: require('../assets/periodic/Ca.png'),
-  Sc: require('../assets/periodic/Sc.png'),
-  Ti: require('../assets/periodic/Ti.png'),
-  V: require('../assets/periodic/V.png'),
-  Cr: require('../assets/periodic/Cr.png'),
-  Mn: require('../assets/periodic/Mn.png'),
-  Fe: require('../assets/periodic/Fe.png'),
-  Co: require('../assets/periodic/Co.png'),
-  Ni: require('../assets/periodic/Ni.png'),
-  Cu: require('../assets/periodic/Cu.png'),
-  Zn: require('../assets/periodic/Zn.png'),
-  Ga: require('../assets/periodic/Ga.png'),
-  Ge: require('../assets/periodic/Ge.png'),
-  As: require('../assets/periodic/As.png'),
-  Se: require('../assets/periodic/Se.png'),
-  Br: require('../assets/periodic/Br.png'),
-  Kr: require('../assets/periodic/Kr.png'),
-  Rb: require('../assets/periodic/Rb.png'),
-  Sr: require('../assets/periodic/Sr.png'),
-  Y: require('../assets/periodic/Y.png'),
-  Zr: require('../assets/periodic/Zr.png'),
-  Nb: require('../assets/periodic/Nb.png'),
-  Mo: require('../assets/periodic/Mo.png'),
-  Tc: require('../assets/periodic/Tc.png'),
-  Ru: require('../assets/periodic/Ru.png'),
-  Rh: require('../assets/periodic/Rh.png'),
-  Pd: require('../assets/periodic/Pd.png'),
-  Ag: require('../assets/periodic/Ag.png'),
-  Cd: require('../assets/periodic/Cd.png'),
-  In: require('../assets/periodic/In.png'),
-  Sn: require('../assets/periodic/Sn.png'),
-  Sb: require('../assets/periodic/Sb.png'),
-  Te: require('../assets/periodic/Te.png'),
-  I: require('../assets/periodic/I.png'),
-  Xe: require('../assets/periodic/Xe.png'),
-  Cs: require('../assets/periodic/Cs.png'),
-  Ba: require('../assets/periodic/Ba.png'),
-  La: require('../assets/periodic/La.png'),
-  Ce: require('../assets/periodic/Ce.png'),
-  Pr: require('../assets/periodic/Pr.png'),
-  Nd: require('../assets/periodic/Nd.png'),
-  Pm: require('../assets/periodic/Pm.png'),
-  Sm: require('../assets/periodic/Sm.png'),
-  Eu: require('../assets/periodic/Eu.png'),
-  Gd: require('../assets/periodic/Gd.png'),
-  Tb: require('../assets/periodic/Tb.png'),
-  Dy: require('../assets/periodic/Dy.png'),
-  Ho: require('../assets/periodic/Ho.png'),
-  Er: require('../assets/periodic/Er.png'),
-  Tm: require('../assets/periodic/Tm.png'),
-  Yb: require('../assets/periodic/Yb.png'),
-  Lu: require('../assets/periodic/Lu.png'),
-  Hf: require('../assets/periodic/Hf.png'),
-  Ta: require('../assets/periodic/Ta.png'),
-  W: require('../assets/periodic/W.png'),
-  Re: require('../assets/periodic/Re.png'),
-  Os: require('../assets/periodic/Os.png'),
-  Ir: require('../assets/periodic/Ir.png'),
-  Pt: require('../assets/periodic/Pt.png'),
-  Au: require('../assets/periodic/Au.png'),
-  Hg: require('../assets/periodic/Hg.png'),
-  Tl: require('../assets/periodic/Tl.png'),
-  Pb: require('../assets/periodic/Pb.png'),
-  Bi: require('../assets/periodic/Bi.png'),
-  Po: require('../assets/periodic/Po.png'),
-  At: require('../assets/periodic/At.png'),
-  Rn: require('../assets/periodic/Rn.png'),
-  Fr: require('../assets/periodic/Fr.png'),
-  Ra: require('../assets/periodic/Ra.png'),
-  Ac: require('../assets/periodic/Ac.png'),
-  Th: require('../assets/periodic/Th.png'),
-  Pa: require('../assets/periodic/Pa.png'),
-  U: require('../assets/periodic/U.png'),
-  Np: require('../assets/periodic/Np.png'),
-  Pu: require('../assets/periodic/Pu.png'),
-  Am: require('../assets/periodic/Am.png'),
-  Cm: require('../assets/periodic/Cm.png'),
-  Bk: require('../assets/periodic/Bk.png'),
-  Cf: require('../assets/periodic/Cf.png'),
-  Es: require('../assets/periodic/Es.png'),
-  Fm: require('../assets/periodic/Fm.png'),
-  Md: require('../assets/periodic/Md.png'),
-  No: require('../assets/periodic/No.png'),
-  Lr: require('../assets/periodic/Lr.png'),
-  Rf: require('../assets/periodic/Rf.png'),
-  Db: require('../assets/periodic/Db.png'),
-  Sg: require('../assets/periodic/Sg.png'),
-  Bh: require('../assets/periodic/Bh.png'),
-  Hs: require('../assets/periodic/Hs.png'),
-  Mt: require('../assets/periodic/Mt.png'),
-  Ds: require('../assets/periodic/Ds.png'),
-  Rg: require('../assets/periodic/Rg.png'),
-  Cn: require('../assets/periodic/Cn.png'),
-  Nh: require('../assets/periodic/Nh.png'),
-  Fl: require('../assets/periodic/Fl.png'),
-  Mc: require('../assets/periodic/Mc.png'),
-  Lv: require('../assets/periodic/Lv.png'),
-  Ts: require('../assets/periodic/Ts.png'),
-  Og: require('../assets/periodic/Og.png'),
+  H: glyphH,
+  He: glyphHe,
+  Li: glyphLi,
+  Be: glyphBe,
+  B: glyphB,
+  C: glyphC,
+  N: glyphN,
+  O: glyphO,
+  F: glyphF,
+  Ne: glyphNe,
+  Na: glyphNa,
+  Mg: glyphMg,
+  Al: glyphAl,
+  Si: glyphSi,
+  P: glyphP,
+  S: glyphS,
+  Cl: glyphCl,
+  Ar: glyphAr,
+  K: glyphK,
+  Ca: glyphCa,
+  Sc: glyphSc,
+  Ti: glyphTi,
+  V: glyphV,
+  Cr: glyphCr,
+  Mn: glyphMn,
+  Fe: glyphFe,
+  Co: glyphCo,
+  Ni: glyphNi,
+  Cu: glyphCu,
+  Zn: glyphZn,
+  Ga: glyphGa,
+  Ge: glyphGe,
+  As: glyphAs,
+  Se: glyphSe,
+  Br: glyphBr,
+  Kr: glyphKr,
+  Rb: glyphRb,
+  Sr: glyphSr,
+  Y: glyphY,
+  Zr: glyphZr,
+  Nb: glyphNb,
+  Mo: glyphMo,
+  Tc: glyphTc,
+  Ru: glyphRu,
+  Rh: glyphRh,
+  Pd: glyphPd,
+  Ag: glyphAg,
+  Cd: glyphCd,
+  In: glyphIn,
+  Sn: glyphSn,
+  Sb: glyphSb,
+  Te: glyphTe,
+  I: glyphI,
+  Xe: glyphXe,
+  Cs: glyphCs,
+  Ba: glyphBa,
+  La: glyphLa,
+  Ce: glyphCe,
+  Pr: glyphPr,
+  Nd: glyphNd,
+  Pm: glyphPm,
+  Sm: glyphSm,
+  Eu: glyphEu,
+  Gd: glyphGd,
+  Tb: glyphTb,
+  Dy: glyphDy,
+  Ho: glyphHo,
+  Er: glyphEr,
+  Tm: glyphTm,
+  Yb: glyphYb,
+  Lu: glyphLu,
+  Hf: glyphHf,
+  Ta: glyphTa,
+  W: glyphW,
+  Re: glyphRe,
+  Os: glyphOs,
+  Ir: glyphIr,
+  Pt: glyphPt,
+  Au: glyphAu,
+  Hg: glyphHg,
+  Tl: glyphTl,
+  Pb: glyphPb,
+  Bi: glyphBi,
+  Po: glyphPo,
+  At: glyphAt,
+  Rn: glyphRn,
+  Fr: glyphFr,
+  Ra: glyphRa,
+  Ac: glyphAc,
+  Th: glyphTh,
+  Pa: glyphPa,
+  U: glyphU,
+  Np: glyphNp,
+  Pu: glyphPu,
+  Am: glyphAm,
+  Cm: glyphCm,
+  Bk: glyphBk,
+  Cf: glyphCf,
+  Es: glyphEs,
+  Fm: glyphFm,
+  Md: glyphMd,
+  No: glyphNo,
+  Lr: glyphLr,
+  Rf: glyphRf,
+  Db: glyphDb,
+  Sg: glyphSg,
+  Bh: glyphBh,
+  Hs: glyphHs,
+  Mt: glyphMt,
+  Ds: glyphDs,
+  Rg: glyphRg,
+  Cn: glyphCn,
+  Nh: glyphNh,
+  Fl: glyphFl,
+  Mc: glyphMc,
+  Lv: glyphLv,
+  Ts: glyphTs,
+  Og: glyphOg,
 }
