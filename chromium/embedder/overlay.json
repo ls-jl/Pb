@@ -143,5 +143,7 @@
   "pen_mpp_work.h": "pen_browser/pen_mpp_work.h",
   "pen_mpp_output.h": "pen_browser/pen_mpp_output.h",
   "pen_vpu_factory_policy.h": "pen_browser/pen_vpu_factory_policy.h",
-  "pen_mpp_cpu_copy.h": "pen_browser/pen_mpp_cpu_copy.h"
+  "pen_mpp_cpu_copy.h": "pen_browser/pen_mpp_cpu_copy.h",
+  "pen_extension_package.cc": "pen_browser/pen_extension_package.cc",
+  "pen_extension_package.h": "pen_browser/pen_extension_package.h"
 }

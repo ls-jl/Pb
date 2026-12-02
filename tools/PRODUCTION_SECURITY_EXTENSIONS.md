@@ -12,8 +12,8 @@ version, existing data and firmware unchanged. This is not release acceptance.
 - [x] Implement an application-private 1 GiB swap owner and wire normal supervisor
       exit and update-release checks; validate the native owner on all four pens.
 - [ ] Qualify the assembled ordinary runtime's swap UI/status and restart matrix.
-- [ ] Add managed local CRX3/ZIP/directory installation, permission confirmation,
-      stable identity, transactional upgrades and complete uninstall.
+- [x] Implement managed local CRX3/ZIP/directory preparation, permission
+      confirmation, stable identity, upgrades and native uninstall.
 - [ ] Validate extension runtime/UI/Profile/Guest behavior and ordinary CPU/GPU,
       media, keyboard, Home and update handoff on all four devices.
 
@@ -63,3 +63,41 @@ Production ownership/recovery tests and actual-supervisor startup and memory
 containment tests pass ASan/UBSan. Device observations and source/binary receipts
 remain outside Git under `/srv/Pb-build/Pb/builds/security-swap-20261203`.
 The normal browser binary and installed AMRs are unchanged by these probe runs.
+
+## Local Extension Implementation
+
+Managed installation now uses preparation and explicit confirmation before
+activation. The native implementation uses upstream CRX3 signature verification,
+streamed bounded ZIP extraction, a private Profile snapshot and a one-use token.
+Limits are 4096 entries and 64 MiB expanded content; links, special files,
+duplicate paths and traversal are rejected. Confirmation rehashes the snapshot.
+Updates retain the installed identity and require a newer version; old code is
+kept until the next Profile startup for safe retirement. Startup cleanup keeps
+all registered paths, including disabled extensions and invalid manifests.
+
+The internal Extensions page includes local file/folder selection, permission
+confirmation, update and cancel. Leaving the page, switching Profile, Home or
+shutdown invalidates pending work. Uninstall uses the upstream registrar and
+storage deletion, then removes owned managed code; developer source folders are
+not deleted. Stores, account integration and online extension updates are not
+implemented. Existing supported MV3 APIs remain unchanged.
+
+Validation so far:
+
+- Actual facade and extracted production menu controls pass ASan/UBSan,
+  including targeted cancellation, malformed tokens, late replies and teardown.
+- The actual package preparer with real pinned Chromium ZIP, CRX3 and crypto
+  passes seven host cases and UBSan, including valid signatures, corruption,
+  limits, traversal, source links, staging aliases and retired-code cleanup.
+- Package ASan is **not passed**: the available prebuilt host dependency set's
+  PartitionAlloc reservations conflict with ASan shadow memory before main.
+  A sanitizer-compatible host dependency build is still needed for that check.
+- Actual Chromium ARM64 code generation passes for the package preparer,
+  extension system and both changed UI translation units.
+- Guest retirement and extension startup-order regressions pass. A complete
+  new browser link, device extension activation, persistence and screenshots
+  remain pending; these source tests do not certify them.
+
+Full upstream sandbox and nonroot broker separation are still pending. The
+four-device kernel result above is a hard prerequisite failure, not a completed
+sandbox. Keep development risk labels and existing publication checks intact.

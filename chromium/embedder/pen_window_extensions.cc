@@ -8,6 +8,10 @@
 #include <limits>
 
 #include "base/logging.h"
+#include "base/files/file_enumerator.h"
+#include "base/files/file_util.h"
+#include "base/strings/utf_string_conversions.h"
+#include "extensions/browser/extension_file_task_runner.h"
 #include "extensions/browser/extension_action.h"
 #include "extensions/browser/extension_action_manager.h"
 #include "extensions/browser/extension_registry.h"
@@ -15,6 +19,135 @@
 #include "pen_browser/pen_extensions_browser_client.h"
 
 namespace pen {
+namespace {
+struct LocalExtensionListing {
+  std::vector<std::pair<std::string,bool>> entries;
+  bool valid=false,installable=false;
+};
+LocalExtensionListing ListLocalExtensions(const std::string& name) {
+  const base::FilePath root("/userdisk"),path(name);
+  base::FilePath canonical;
+  if((path!=root && !root.IsParent(path)) || !base::NormalizeFilePath(path,&canonical) ||
+      canonical!=path || base::IsLink(path) ||
+      base::FilePath("/userdisk/secondary")==path || base::FilePath("/userdisk/secondary").IsParent(path) ||
+      base::FilePath("/userdisk/miniapp")==path || base::FilePath("/userdisk/miniapp").IsParent(path))return {};
+  LocalExtensionListing result;
+  const auto manifest=path.AppendASCII("manifest.json");
+  result.installable=base::PathIsReadable(manifest) && !base::IsLink(manifest);
+  base::FileEnumerator files(path,false,base::FileEnumerator::FILES |
+      base::FileEnumerator::DIRECTORIES | base::FileEnumerator::SHOW_SYM_LINKS);
+  size_t count=0;
+  for(auto item=files.Next();!item.empty();item=files.Next()) {
+    if(++count>4096)return {};
+    if(base::IsLink(item) || item.BaseName().value().starts_with('.'))continue;
+    if(item==base::FilePath("/userdisk/secondary") || item==base::FilePath("/userdisk/miniapp"))continue;
+    const bool directory=files.GetInfo().IsDirectory();
+    if(directory || item.MatchesExtension(FILE_PATH_LITERAL(".crx")) || item.MatchesExtension(FILE_PATH_LITERAL(".zip")))
+      result.entries.emplace_back(item.value(),directory);
+  }
+  result.valid=files.GetError()==base::File::FILE_OK;
+  std::ranges::sort(result.entries,[](const auto& a,const auto& b) {
+    return a.second!=b.second?a.second>b.second:a.first<b.first;
+  });
+  return result;
+}
+} // namespace
+
+void Window::CancelLocalExtensionInstall() {
+  ++extension_install_epoch_;
+  const auto request=std::exchange(extension_install_request_,0);
+  const auto token=std::exchange(extension_install_token_,{});
+  const auto info=std::move(extension_install_info_);extension_install_info_.reset();
+  extension_install_permissions_={};extension_local_entries_.clear();extension_directory_installable_=false;
+  if(request)extension_operation_pending_=false;
+  extension_install_stage_=LocalInstallStage::Selecting;
+  if(!context_)return;
+  auto* service=static_cast<BrowserContext*>(context_.get())->extensions();
+  if(!service)return;
+  const auto weak=weak_factory_.GetWeakPtr();
+  if(request)service->Cancel(request);
+  if(!weak || token.empty() || !info)return;
+  extensions::Request cancel;cancel.request_id=++extension_request_id_;cancel.context=service->context();
+  cancel.operation=extensions::Operation::kCancelInstall;cancel.install_token=token;cancel.extension_id=info->id;
+  service->Execute(std::move(cancel),[](extensions::Result){});
+}
+
+void Window::BeginLocalExtensionInstall(std::string update_id) {
+  if(closing_ || exiting_ || pending_restart_ || extension_operation_pending_)return;
+  CancelLocalExtensionInstall();extension_update_target_=std::move(update_id);
+  ShowPanel(Panel::kExtensionInstall);
+  BrowseLocalExtensionDirectory("/userdisk");
+}
+
+void Window::BrowseLocalExtensionDirectory(std::string path) {
+  if(panel_!=Panel::kExtensionInstall || closing_ || exiting_ || pending_restart_ || extension_operation_pending_)return;
+  CancelLocalExtensionInstall();extension_directory_=std::move(path);
+  extension_install_stage_=LocalInstallStage::Reading;status_.clear();
+  const auto epoch=extension_install_epoch_;
+  RebuildPanel();
+  ::extensions::GetExtensionFileTaskRunner()->PostTaskAndReplyWithResult(FROM_HERE,
+      base::BindOnce(&ListLocalExtensions,extension_directory_),
+      base::BindOnce([](base::WeakPtr<Window> window,uint64_t epoch,LocalExtensionListing listing) {
+        if(!window || window->closing_ || window->exiting_ || window->pending_restart_ ||
+            window->panel_!=Panel::kExtensionInstall || window->extension_install_epoch_!=epoch)return;
+        window->extension_install_stage_=LocalInstallStage::Selecting;
+        window->extension_local_entries_=std::move(listing.entries);
+        window->extension_directory_installable_=listing.installable && listing.valid;
+        if(!listing.valid)window->status_=window->Text("extension_folder_unavailable");
+        window->RebuildPanel();
+      },weak_factory_.GetWeakPtr(),epoch));
+}
+
+void Window::PrepareLocalExtensionInstall(std::string path) {
+  if(panel_!=Panel::kExtensionInstall || closing_ || exiting_ || pending_restart_ || extension_operation_pending_)return;
+  auto* service=static_cast<BrowserContext*>(context_.get())->extensions();
+  if(!service || !service->capabilities().operations.contains(extensions::Operation::kPrepareInstall))return;
+  CancelLocalExtensionInstall();
+  const auto epoch=extension_install_epoch_;
+  extensions::Request request;request.request_id=++extension_request_id_;request.context=service->context();
+  request.operation=extensions::Operation::kPrepareInstall;request.unpacked_path=std::move(path);
+  request.extension_id=extension_update_target_;extension_install_request_=request.request_id;
+  extension_install_stage_=LocalInstallStage::Preparing;extension_operation_pending_=true;status_.clear();RebuildPanel();
+  service->Execute(std::move(request),[weak=weak_factory_.GetWeakPtr(),epoch](extensions::Result result) {
+    if(!weak || weak->extension_install_epoch_!=epoch)return;
+    weak->extension_install_request_=0;weak->extension_operation_pending_=false;
+    if(weak->closing_ || weak->exiting_ || weak->pending_restart_ || weak->panel_!=Panel::kExtensionInstall)return;
+    if(result.status==extensions::Status::kOk && result.info && result.permissions) {
+      weak->extension_install_info_=std::move(result.info);
+      weak->extension_install_token_=std::move(result.install_token);
+      weak->extension_install_permissions_=std::move(*result.permissions);
+      weak->extension_install_stage_=LocalInstallStage::Confirming;
+    } else {
+      weak->extension_install_stage_=LocalInstallStage::Selecting;
+      weak->status_=result.message.empty()?weak->Text("failed"):base::UTF8ToUTF16(result.message);
+    }
+    weak->RebuildPanel();
+  });
+}
+
+void Window::CommitLocalExtensionInstall() {
+  if(panel_!=Panel::kExtensionInstall || closing_ || exiting_ || pending_restart_ || extension_operation_pending_ ||
+      extension_install_stage_!=LocalInstallStage::Confirming || extension_install_token_.empty() || !extension_install_info_)return;
+  auto* service=static_cast<BrowserContext*>(context_.get())->extensions();if(!service)return;
+  extensions::Request request;request.request_id=++extension_request_id_;request.context=service->context();
+  request.operation=extensions::Operation::kCommitInstall;request.extension_id=extension_install_info_->id;
+  request.install_token=std::exchange(extension_install_token_,{});extension_install_request_=request.request_id;
+  extension_operation_pending_=true;extension_install_stage_=LocalInstallStage::Committing;
+  const auto epoch=extension_install_epoch_;RebuildPanel();
+  service->Execute(std::move(request),[weak=weak_factory_.GetWeakPtr(),epoch](extensions::Result result) {
+    if(!weak || weak->extension_install_epoch_!=epoch)return;
+    weak->extension_install_request_=0;weak->extension_operation_pending_=false;
+    if(weak->closing_ || weak->exiting_ || weak->pending_restart_)return;
+    if(result.status==extensions::Status::kOk) {
+      weak->CancelLocalExtensionInstall();weak->ShowPanel(Panel::kExtensions);weak->status_=weak->Text("saved");
+    } else {
+      weak->extension_install_stage_=LocalInstallStage::Selecting;
+      weak->extension_install_info_.reset();
+      weak->status_=result.message.empty()?weak->Text("failed"):base::UTF8ToUTF16(result.message);
+      weak->RebuildPanel();
+    }
+  });
+}
 
 bool Window::IsValidTabId(int id) const {
   return !closing_ && !exiting_ && !pending_restart_ && id > 0 &&
@@ -113,7 +246,7 @@ void Window::RunExtensionOperation(extensions::Operation operation) {
       !CanInvokeExtensionAction(selected_extension_)) return;
   const bool surface = operation == extensions::Operation::kInvokeAction ||
       operation == extensions::Operation::kOpenOptions;
-  const bool remove = operation == extensions::Operation::kUnload;
+  const bool remove = operation == extensions::Operation::kUnload || operation == extensions::Operation::kUninstall;
   if (remove && (panel_ != Panel::kConfirm || confirmation_ != "extension_remove"))
     return;
   extensions::Request request;

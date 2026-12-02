@@ -16,7 +16,8 @@ const std::vector<Operation> kOperations = {
     Operation::kList, Operation::kGetInfo, Operation::kLoadUnpacked,
     Operation::kEnable, Operation::kDisable, Operation::kUnload,
     Operation::kReload, Operation::kGetPermissions, Operation::kGrantPermissions,
-    Operation::kRevokePermissions, Operation::kInvokeAction, Operation::kOpenOptions};
+    Operation::kRevokePermissions, Operation::kInvokeAction, Operation::kOpenOptions,
+    Operation::kPrepareInstall, Operation::kCommitInstall, Operation::kCancelInstall, Operation::kUninstall};
 
 Context Token(char nonce = 'b', bool guest = false) {
   return {std::string(32, 'a'), 7, std::string(32, nonce), guest};
@@ -40,12 +41,14 @@ Request MakeRequest(uint64_t id, Operation operation = Operation::kList,
   request.request_id = id;
   request.context = std::move(context);
   request.operation = operation;
-  if (operation == Operation::kLoadUnpacked) request.unpacked_path = "/host/packages/example";
+  if (operation == Operation::kLoadUnpacked || operation == Operation::kPrepareInstall) request.unpacked_path = "/host/packages/example";
   else if (operation != Operation::kList) request.extension_id = std::string(32, 'a');
   if (operation == Operation::kGrantPermissions || operation == Operation::kRevokePermissions)
     request.permissions = {{"storage"}, {"https://example.test/*"}};
   if (operation == Operation::kInvokeAction || operation == Operation::kOpenOptions)
     request.tab_id = 42;
+  if (operation == Operation::kCommitInstall || operation == Operation::kCancelInstall)
+    request.install_token = std::string(32,'c');
   return request;
 }
 Result Success(const Request& request) {
@@ -55,20 +58,25 @@ Result Success(const Request& request) {
     case Operation::kList: break;
     case Operation::kGetInfo: case Operation::kLoadUnpacked:
     case Operation::kEnable: case Operation::kDisable:
-    case Operation::kUnload: case Operation::kReload: {
+    case Operation::kUnload: case Operation::kReload: case Operation::kCommitInstall:
+    case Operation::kPrepareInstall: case Operation::kUninstall: {
       ExtensionInfo info;
       info.id = request.extension_id.empty() ? std::string(32, 'b') : request.extension_id;
       info.name = "Native test adapter";
       info.version = "1.0";
       info.unpacked_path = "/host/packages/example";
-      info.loaded = request.operation != Operation::kUnload;
+      info.loaded = request.operation != Operation::kUnload && request.operation != Operation::kUninstall &&
+          request.operation != Operation::kPrepareInstall;
       info.enabled = info.loaded && request.operation != Operation::kDisable;
       result.info = std::move(info);
+      if (request.operation == Operation::kPrepareInstall) {
+        result.install_token=std::string(32,'c');result.permissions=Permissions{};
+      }
       break;
     }
     case Operation::kGetPermissions: case Operation::kGrantPermissions:
     case Operation::kRevokePermissions: result.permissions = request.permissions; break;
-    case Operation::kInvokeAction: case Operation::kOpenOptions: break;
+    case Operation::kInvokeAction: case Operation::kOpenOptions: case Operation::kCancelInstall: break;
   }
   return result;
 }
@@ -380,6 +388,46 @@ void BoundsAndReplay() {
   Expect(service, MakeRequest(18), Status::kDuplicateRequest);
 }
 
+void LocalInstallValidationAndTargetedCancel() {
+  auto probe=ReadyProbe();
+  ExtensionService service(Token(),std::make_unique<FakeRuntime>(probe));
+  for(auto operation:{Operation::kCommitInstall,Operation::kCancelInstall}) {
+    for(const auto& token:{std::string(),std::string(31,'a'),std::string(32,'G'),std::string(33,'b')}) {
+      auto request=MakeRequest(1,operation);request.install_token=token;
+      Expect(service,std::move(request),Status::kInvalidRequest);
+    }
+  }
+  auto invalid=MakeRequest(1,Operation::kList);invalid.install_token=std::string(32,'a');
+  Expect(service,std::move(invalid),Status::kInvalidRequest);
+  assert(probe->calls.empty());
+  unsigned cancelled=0,completed=0;
+  auto request=MakeRequest(1,Operation::kPrepareInstall);
+  service.Execute(request,[&](Result result) {
+    assert(result.status==Status::kCancelled && result.install_token.empty());++cancelled;
+  });
+  service.Execute(MakeRequest(2),[&](Result result){assert(result.status==Status::kOk);++completed;});
+  probe->complete_on_cancel=true;
+  service.Cancel(1);service.Cancel(1);service.Cancel(999);
+  assert(cancelled==1 && completed==0 && service.pending_count()==1);
+  assert(probe->cancelled==std::vector<uint64_t>({1}));
+  probe->calls.front().complete(Success(request));
+  assert(cancelled==1);
+  probe->calls.back().complete(Success(probe->calls.back().request));
+  assert(completed==1 && service.pending_count()==0);
+  Expect(service,request,Status::kDuplicateRequest);
+  for(int fault=0;fault<3;++fault) {
+    request=MakeRequest(3+fault,Operation::kPrepareInstall);
+    service.Execute(request,[](Result result) {
+      assert(result.status==Status::kInvalidBackendResult && result.install_token.empty());
+    });
+    auto result=Success(request);
+    if(fault==0)result.install_token.clear();
+    if(fault==1)result.info->loaded=true;
+    if(fault==2)result.permissions.reset();
+    probe->calls.back().complete(std::move(result));
+  }
+}
+
 void SuspensionAndTeardown() {
   auto probe = ReadyProbe();
   probe->complete_on_cancel = true;
@@ -616,6 +664,7 @@ int main() {
   Validation();
   DispatchAndResults();
   BoundsAndReplay();
+  LocalInstallValidationAndTargetedCancel();
   SuspensionAndTeardown();
   Reentrancy();
   ContextDestructionOrder();

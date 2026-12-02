@@ -19,7 +19,9 @@ bool Known(Operation operation) {
     case Operation::kDisable: case Operation::kUnload: case Operation::kReload:
     case Operation::kGetPermissions: case Operation::kGrantPermissions:
     case Operation::kRevokePermissions: case Operation::kInvokeAction:
-    case Operation::kOpenOptions: return true;
+    case Operation::kOpenOptions: case Operation::kPrepareInstall:
+    case Operation::kCommitInstall: case Operation::kCancelInstall:
+    case Operation::kUninstall: return true;
   }
   return false;
 }
@@ -73,9 +75,13 @@ bool Empty(const Permissions& permissions) {
 }
 bool ValidRequest(const Request& request) {
   if (!Known(request.operation) || !request.request_id) return false;
-  const bool load = request.operation == Operation::kLoadUnpacked;
+  const bool prepare = request.operation == Operation::kPrepareInstall;
+  const bool commit = request.operation == Operation::kCommitInstall || request.operation == Operation::kCancelInstall;
+  const bool load = request.operation == Operation::kLoadUnpacked || prepare;
   const bool id = !load && request.operation != Operation::kList;
-  if (id ? !ExtensionId(request.extension_id) : !request.extension_id.empty()) return false;
+  if (id ? !ExtensionId(request.extension_id) : (!request.extension_id.empty() &&
+      !(prepare && ExtensionId(request.extension_id)))) return false;
+  if (commit ? !HexNonce(request.install_token) : !request.install_token.empty()) return false;
   if (load ? !LocalPath(request.unpacked_path) : !request.unpacked_path.empty()) return false;
   const bool permissions = request.operation == Operation::kGrantPermissions ||
       request.operation == Operation::kRevokePermissions;
@@ -102,10 +108,12 @@ Result CheckedResult(const Request& request, Result result) {
     result.extensions.clear();
     result.info.reset();
     result.permissions.reset();
+    result.install_token.clear();
     if (!Text(result.message, 4096)) result.message.clear();
     return result;
   }
-  bool valid = Text(result.message, 4096);
+  bool valid = Text(result.message, 4096) &&
+      (request.operation == Operation::kPrepareInstall ? HexNonce(result.install_token) : result.install_token.empty());
   switch (request.operation) {
     case Operation::kList: {
       valid &= !result.info && !result.permissions &&
@@ -117,7 +125,7 @@ Result CheckedResult(const Request& request, Result result) {
     }
     case Operation::kGetInfo: case Operation::kLoadUnpacked:
     case Operation::kEnable: case Operation::kDisable:
-    case Operation::kUnload: case Operation::kReload:
+    case Operation::kUnload: case Operation::kReload: case Operation::kUninstall: case Operation::kCommitInstall:
       valid &= result.extensions.empty() && !result.permissions &&
           result.info && ValidInfo(*result.info);
       if (result.info) {
@@ -128,7 +136,9 @@ Result CheckedResult(const Request& request, Result result) {
           valid &= info.loaded;
         if (request.operation == Operation::kEnable) valid &= info.enabled;
         if (request.operation == Operation::kDisable) valid &= info.loaded && !info.enabled;
-        if (request.operation == Operation::kUnload) valid &= !info.loaded && !info.enabled;
+        if (request.operation == Operation::kUnload || request.operation == Operation::kUninstall)
+          valid &= !info.loaded && !info.enabled;
+        if (request.operation == Operation::kCommitInstall) valid &= info.loaded;
       }
       break;
     case Operation::kGetPermissions: case Operation::kGrantPermissions:
@@ -136,7 +146,12 @@ Result CheckedResult(const Request& request, Result result) {
       valid &= result.extensions.empty() && !result.info && result.permissions &&
           ValidPermissions(*result.permissions);
       break;
-    case Operation::kInvokeAction: case Operation::kOpenOptions:
+    case Operation::kPrepareInstall:
+      valid &= result.extensions.empty() && result.info && ValidInfo(*result.info) &&
+          !result.info->loaded && !result.info->enabled && result.permissions && ValidPermissions(*result.permissions);
+      if (result.info && !request.extension_id.empty())valid &= result.info->id == request.extension_id;
+      break;
+    case Operation::kInvokeAction: case Operation::kOpenOptions: case Operation::kCancelInstall:
       valid &= result.extensions.empty() && !result.info && !result.permissions;
       break;
   }
@@ -282,6 +297,19 @@ void ExtensionService::Execute(Request request, Callback callback) {
   state->runtime->Execute(context, entry->request,
       [weak, operation](Result result) { State::Complete(weak, operation, std::move(result)); });
   --state->runtime_depth;
+  state->Drain();
+}
+void ExtensionService::Cancel(uint64_t request_id) {
+  auto state=state_;state->CheckThread();
+  const auto found=state->pending.find(request_id);
+  if(state->closed || found==state->pending.end())return;
+  auto entry=found->second;
+  const bool cancel_runtime=!entry->result;
+  if(cancel_runtime)state->Queue(entry,Error(Status::kCancelled));
+  else entry->result=Error(Status::kCancelled);
+  if(cancel_runtime && state->runtime && !state->runtime_stopped) {
+    ++state->runtime_depth;state->runtime->Cancel(request_id);--state->runtime_depth;
+  }
   state->Drain();
 }
 void ExtensionService::SetSuspended(bool suspended) {

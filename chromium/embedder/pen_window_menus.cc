@@ -103,7 +103,7 @@ constexpr std::pair<Panel,std::string_view> kInternalRoutes[] = {
     {Panel::kPermissions,"settings/permissions"},{Panel::kRotation,"settings/rotation"},
     {Panel::kProfiles,"profiles/"},{Panel::kManageProfile,"profiles/manage"},
     {Panel::kHistory,"history/"},{Panel::kBookmarks,"bookmarks/"},
-    {Panel::kExtensions,"extensions/"},{Panel::kInternalError,"error/"}};
+    {Panel::kExtensions,"extensions/"},{Panel::kExtensionInstall,"extensions/install"},{Panel::kInternalError,"error/"}};
 constexpr struct ChoiceRoute {
   std::string_view key, path;
   bool global;
@@ -252,7 +252,7 @@ const char* PanelName(Panel panel) {
     case Panel::kStartup:return "startup";case Panel::kPrivacy:return "privacy";case Panel::kAbout:return "about";
     case Panel::kLanguage:return "language";case Panel::kProfiles:return "profiles";case Panel::kManageProfile:return "manage_profile";
     case Panel::kHistory:return "history";case Panel::kBookmarks:return "bookmarks";case Panel::kRotation:return "rotation";
-    case Panel::kExtensions:case Panel::kManageExtension:return "extensions";
+    case Panel::kExtensions:case Panel::kManageExtension:case Panel::kExtensionInstall:return "extensions";
     case Panel::kUpdate:return "update";
     case Panel::kDiagnostics:return "diagnostics";
     case Panel::kAudioOutput:return "audio_output";
@@ -564,6 +564,7 @@ bool Window::OpenInternalAddress(const GURL& url) {
     if (url==InternalUrl(path)) {
       if (panel==Panel::kDiagnostics) OpenDiagnosticsPanel();
       else if (panel==Panel::kUpdate) OpenUpdatePanel();
+      else if (panel==Panel::kExtensionInstall) BeginLocalExtensionInstall();
       else ShowPanel(panel);
       return true;
     }
@@ -643,6 +644,7 @@ void Window::NavigateChrome(bool forward) {
 
 void Window::ClosePanel() {
   if(exiting_ || pending_restart_) return;
+  CancelLocalExtensionInstall();
   CancelToolbarVisibility();
   ClearInternalPage();
   if (internal_index_>=0) {internal_entries_.clear();internal_index_=-1;}
@@ -834,6 +836,9 @@ void Window::RebuildPanel(int scroll_offset) {
   page_audio_output_=nullptr;
   page_audio_mute_=nullptr;
   if(panel_==Panel::kNone) return;
+  if(panel_!=Panel::kExtensionInstall &&
+      (extension_install_request_ || !extension_install_token_.empty() ||
+       extension_install_stage_==LocalInstallStage::Reading))CancelLocalExtensionInstall();
   const auto route=InternalRoute(panel_,choice_key_,selected_extension_);
   const bool internal=route.is_valid();
   std::vector<InternalPageRow> internal_rows;
@@ -1051,17 +1056,63 @@ void Window::RebuildPanel(int scroll_offset) {
       break;
     }
     case Panel::kExtensions:
+      row(Text("extension_install_local"),base::BindRepeating(&Window::BeginLocalExtensionInstall,
+          base::Unretained(this),std::string()),false,!extension_operation_pending_);
       for (const auto& extension : extension_entries_)
         link(base::UTF8ToUTF16(extension.name) + u"  " + Text(extension.enabled ? "on" : "off"),
             InternalRoute(Panel::kManageExtension,{},extension.id), !extension_operation_pending_);
       if (extension_entries_.empty()) row(Text("empty"), {}, false, false);
       break;
+    case Panel::kExtensionInstall: {
+      const bool busy=extension_install_stage_==LocalInstallStage::Reading ||
+          extension_install_stage_==LocalInstallStage::Preparing || extension_install_stage_==LocalInstallStage::Committing;
+      if(busy)row(Text("busy"),{},false,false);
+      else if(extension_install_stage_==LocalInstallStage::Confirming && extension_install_info_) {
+        info("extensions",base::UTF8ToUTF16(extension_install_info_->name));
+        info("version",base::UTF8ToUTF16(extension_install_info_->version));
+        row(Text("extension_local_source"),{},false,false);
+        for(const auto& permission:extension_install_permissions_.api_permissions)
+          row(u"API: "+base::UTF8ToUTF16(permission),{},false,false);
+        for(const auto& permission:extension_install_permissions_.host_permissions)
+          row(Text("extension_site_access")+u"  "+base::UTF8ToUTF16(permission),{},false,false);
+        if(extension_install_permissions_.api_permissions.empty() && extension_install_permissions_.host_permissions.empty())
+          row(Text("extension_no_permissions"),{},false,false);
+        row(Text(extension_update_target_.empty()?"extension_install_local":"extension_update_local"),
+            base::BindRepeating(&Window::CommitLocalExtensionInstall,weak_factory_.GetWeakPtr()));
+      } else {
+        row(base::UTF8ToUTF16(extension_directory_),{},false,false);
+        row(Text("reload"),base::BindRepeating(&Window::BrowseLocalExtensionDirectory,
+            weak_factory_.GetWeakPtr(),extension_directory_));
+        if(extension_directory_!="/userdisk")
+          row(Text("extension_parent_folder"),base::BindRepeating(&Window::BrowseLocalExtensionDirectory,
+              weak_factory_.GetWeakPtr(),base::FilePath(extension_directory_).DirName().value()));
+        if(extension_directory_installable_)
+          row(Text("extension_install_folder"),base::BindRepeating(&Window::PrepareLocalExtensionInstall,
+              weak_factory_.GetWeakPtr(),extension_directory_));
+        for(const auto& [path,directory]:extension_local_entries_) {
+          auto label=base::UTF8ToUTF16(base::FilePath(path).BaseName().value());
+          if(directory)label+=u"/";
+          row(std::move(label),directory?base::BindRepeating(&Window::BrowseLocalExtensionDirectory,
+              weak_factory_.GetWeakPtr(),path):base::BindRepeating(&Window::PrepareLocalExtensionInstall,
+              weak_factory_.GetWeakPtr(),path));
+        }
+        if(extension_local_entries_.empty())row(Text("empty"),{},false,false);
+      }
+      row(Text("cancel"),base::BindRepeating([](base::WeakPtr<Window> window) {
+        if(!window)return;
+        window->CancelLocalExtensionInstall();
+        window->BackPanel();
+      },weak_factory_.GetWeakPtr()));
+      break;
+    }
     case Panel::kManageExtension: {
       const auto found = std::find_if(extension_entries_.begin(), extension_entries_.end(),
           [this](const auto& entry) { return entry.id == selected_extension_; });
       if (found == extension_entries_.end()) { row(Text("empty"), {}, false, false); break; }
       info("extensions", base::UTF8ToUTF16(found->name));
       info("version", base::UTF8ToUTF16(found->version));
+      row(Text("extension_update_local"),base::BindRepeating(&Window::BeginLocalExtensionInstall,
+          base::Unretained(this),found->id),false,!extension_operation_pending_);
       row(Text(found->enabled ? "extension_disable" : "extension_enable"),
           base::BindRepeating(&Window::RunExtensionOperation, base::Unretained(this),
               found->enabled ? extensions::Operation::kDisable : extensions::Operation::kEnable),
@@ -1414,7 +1465,7 @@ void Window::PerformConfirmedAction() {
     else update_controller_->ClearDiagnostics();
     return;
   }
-  if (confirmation_=="extension_remove") { RunExtensionOperation(extensions::Operation::kUnload); return; }
+  if (confirmation_=="extension_remove") { RunExtensionOperation(extensions::Operation::kUninstall); return; }
   if(confirmation_=="clear_site") {
     RemoveBrowsingData(content::BrowsingDataRemover::DATA_TYPE_DOM_STORAGE|content::BrowsingDataRemover::DATA_TYPE_COOKIES|
         content::BrowsingDataRemover::DATA_TYPE_CACHE|content::BrowsingDataRemover::DATA_TYPE_MEDIA_LICENSES);return;
@@ -1503,6 +1554,7 @@ bool Window::BeginRestart(int code) {
   if(update_controller_ && !updates_stopped_)update_controller_->Cancel();
   if (extension_surface_) extension_surface_->Close();
   if (extension_permission_prompt_) extension_permission_prompt_->Close();
+  CancelLocalExtensionInstall();
   auto extension_window = weak_factory_.GetWeakPtr();
   if (auto* extensions = static_cast<BrowserContext*>(context_.get())->extensions())
     extensions->SetSuspended(true);
@@ -1530,6 +1582,7 @@ void Window::Exit(int code) {
   StopUpdates();
   if (extension_surface_) extension_surface_->Close();
   if (extension_permission_prompt_) extension_permission_prompt_->Close();
+  CancelLocalExtensionInstall();
   auto extension_window = weak_factory_.GetWeakPtr();
   if (auto* extensions = static_cast<BrowserContext*>(context_.get())->extensions())
     extensions->Shutdown();

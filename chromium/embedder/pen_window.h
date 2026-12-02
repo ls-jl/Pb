@@ -189,6 +189,11 @@ class Window final : public content::WebContentsDelegate,
   void RefreshExtensions();
   void OpenExtensionDetails(std::string);
   void RunExtensionOperation(extensions::Operation);
+  void BeginLocalExtensionInstall(std::string update_id = {});
+  void BrowseLocalExtensionDirectory(std::string path);
+  void PrepareLocalExtensionInstall(std::string path);
+  void CommitLocalExtensionInstall();
+  void CancelLocalExtensionInstall();
   bool CanInvokeExtensionAction(const ::extensions::ExtensionId&) const;
   bool IsValidTabId(int) const override;
   std::optional<int> GetActiveTabId(std::optional<int>) const override;
@@ -344,6 +349,14 @@ class Window final : public content::WebContentsDelegate,
   std::string selected_extension_;
   uint64_t extension_request_id_ = 0;
   bool extension_operation_pending_ = false;
+  enum class LocalInstallStage { Selecting, Reading, Preparing, Confirming, Committing };
+  LocalInstallStage extension_install_stage_=LocalInstallStage::Selecting;
+  uint64_t extension_install_epoch_=0,extension_install_request_=0;
+  std::string extension_install_token_,extension_update_target_,extension_directory_="/userdisk";
+  std::vector<std::pair<std::string,bool>> extension_local_entries_;
+  bool extension_directory_installable_=false;
+  std::optional<extensions::ExtensionInfo> extension_install_info_;
+  extensions::Permissions extension_install_permissions_;
   std::u16string status_;
   bool removing_data_ = false;
   bool marking_shader_clear_ = false;

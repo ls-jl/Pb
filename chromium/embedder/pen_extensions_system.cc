@@ -8,6 +8,7 @@
 #include <utility>
 #include <sys/stat.h>
 #include "base/command_line.h"
+#include "base/barrier_closure.h"
 #include "base/files/file_enumerator.h"
 #include "base/files/file_util.h"
 #include "base/functional/bind.h"
@@ -15,6 +16,8 @@
 #include "base/logging.h"
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
+#include "base/rand_util.h"
+#include "base/strings/string_number_conversions.h"
 #include "base/one_shot_event.h"
 #include "base/run_loop.h"
 #include "base/strings/string_split.h"
@@ -31,9 +34,11 @@
 #include "components/value_store/value_store_factory_impl.h"
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/browser_thread.h"
+#include "content/public/browser/storage_partition.h"
 #include "extensions/browser/browser_context_keyed_service_factories.h"
 #include "extensions/browser/api/audio/audio_api.h"
 #include "extensions/browser/api/runtime/runtime_api.h"
+#include "extensions/browser/api/storage/storage_frontend.h"
 #include "extensions/browser/api/declarative_net_request/install_index_helper.h"
 #include "extensions/browser/install_flag.h"
 #include "extensions/browser/disable_reason.h"
@@ -61,6 +66,7 @@
 #include "extensions/browser/service_worker_manager.h"
 #include "extensions/browser/state_store.h"
 #include "extensions/browser/unloaded_extension_reason.h"
+#include "extensions/browser/uninstall_reason.h"
 #include "extensions/browser/user_script_manager.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/extension_l10n_util.h"
@@ -77,6 +83,7 @@
 #include "pen_browser/pen_extensions_browser_client.h"
 #include "pen_browser/pen_extensions_content.h"
 #include "pen_browser/pen_guest_directory.h"
+#include "pen_browser/pen_extension_package.h"
 
 namespace pen {
 namespace {
@@ -89,7 +96,13 @@ struct LoadedPackage {
   std::string error;
   base::DictValue rules = {};
 };
-LoadedPackage ReadPackage(base::FilePath path, const std::string& expected_id) {
+bool ManagedPath(const base::FilePath& profile,const std::string& id,const base::FilePath& path) {
+  return path.BaseName().value()=="content" &&
+      path.DirName().DirName()==profile.AppendASCII("ManagedExtensions").AppendASCII(id) &&
+      base::Uuid::ParseLowercase(path.DirName().BaseName().value()).is_valid();
+}
+LoadedPackage ReadPackage(base::FilePath path, const std::string& expected_id,
+    bool managed=false,bool index=true) {
   // Unpacked packages are explicitly host-authorized developer inputs. Refuse
   // symlinks and unbounded trees before invoking the upstream manifest parser.
   base::FilePath canonical;
@@ -116,8 +129,9 @@ LoadedPackage ReadPackage(base::FilePath path, const std::string& expected_id) {
   if (!manifest_size || *manifest_size > 1024 * 1024)
     return {nullptr, "Missing or oversized manifest"};
   std::u16string error;
-  auto extension = ext::file_util::LoadExtension(path,
-      ext::mojom::ManifestLocation::kUnpacked, ext::Extension::NO_FLAGS, &error);
+  auto extension = ext::file_util::LoadExtension(path,managed?expected_id:std::string(),
+      managed?ext::mojom::ManifestLocation::kInternal:ext::mojom::ManifestLocation::kUnpacked,
+      ext::Extension::NO_FLAGS, &error);
   if (!extension) return {nullptr, base::UTF16ToUTF8(error)};
   if (extension->manifest_version() != 3 || !extension->is_extension())
     return {nullptr, "Only Manifest V3 extensions are supported"};
@@ -129,9 +143,67 @@ LoadedPackage ReadPackage(base::FilePath path, const std::string& expected_id) {
     return {nullptr, base::UTF16ToUTF8(error)};
   if (!extension_l10n_util::ValidateExtensionLocales(path, *extension->manifest()->value(), &error))
     return {nullptr, base::UTF16ToUTF8(error)};
+  if(!index)return {std::move(extension),{}, {}};
   auto indexed = ext::declarative_net_request::InstallIndexHelper::IndexAndPersistRulesOnInstall(*extension);
   if (!indexed.has_value()) return {nullptr, std::move(indexed.error())};
   return {std::move(extension), {}, std::move(indexed.value())};
+}
+
+struct LocalInstall {
+  std::optional<LocalExtensionPackage> package;
+  LoadedPackage loaded;
+  scoped_refptr<const ext::Extension> previous;
+  LoadedPackage rollback;
+};
+
+std::unique_ptr<LocalInstall> PrepareInstall(base::FilePath source,base::FilePath profile,
+    scoped_refptr<const ext::Extension> previous) {
+  auto result=std::make_unique<LocalInstall>();
+  result->previous=std::move(previous);
+  auto prepared=PrepareLocalExtensionPackage(source,profile);
+  if(!prepared.has_value()){result->loaded.error=prepared.error();return result;}
+  result->package.emplace(std::move(prepared.value()));
+  const auto root=result->package->directory->GetPath().AppendASCII("content");
+  auto parsed=ReadPackage(root,{},false,false);
+  if(!parsed.extension){result->loaded=std::move(parsed);return result;}
+  std::string id=result->package->signed_id;
+  if(id.empty())id=result->previous?result->previous->id():parsed.extension->id();
+  if((result->previous && result->previous->id()!=id) ||
+      (parsed.extension->manifest()->value()->contains("key") && parsed.extension->id()!=id)) {
+    result->loaded.error="Extension identity does not match";return result;
+  }
+  result->loaded=ReadPackage(root,id,true,false);
+  if(result->loaded.extension && result->previous &&
+      result->loaded.extension->version().CompareTo(result->previous->version())<=0) {
+    result->loaded.extension=nullptr;result->loaded.error="Choose a newer extension version";
+  }
+  return result;
+}
+
+std::unique_ptr<LocalInstall> CommitInstall(std::unique_ptr<LocalInstall> job,base::FilePath profile) {
+  if(!job->package || !job->loaded.extension || !VerifyLocalExtensionPackage(*job->package)) {
+    job->loaded={nullptr,"Prepared extension package changed",{}};return job;
+  }
+  if(job->previous) {
+    job->rollback=ReadPackage(job->previous->path(),job->previous->id(),
+        ManagedPath(profile,job->previous->id(),job->previous->path()));
+    if(!job->rollback.extension){job->loaded={nullptr,"Previous extension cannot be restored",{}};return job;}
+  }
+  const auto id=job->loaded.extension->id();
+  const auto parent=profile.AppendASCII("ManagedExtensions").AppendASCII(id);
+  const auto target=parent.AppendASCII(base::Uuid::GenerateRandomV4().AsLowercaseString());
+  const auto staged=job->package->directory->GetPath();
+  base::FilePath canonical;
+  if(!base::CreateDirectory(parent) || base::IsLink(parent) ||
+      !base::NormalizeFilePath(parent,&canonical) || canonical!=parent || !base::Move(staged,target)) {
+    job->loaded={nullptr,"Cannot publish extension files",{}};return job;
+  }
+  job->package->directory->Take();
+  if(!job->package->directory->Set(target)) {
+    job->loaded={nullptr,"Cannot retain extension file ownership",{}};return job;
+  }
+  job->loaded=ReadPackage(target.AppendASCII("content"),id,true);
+  return job;
 }
 
 class PenExtensionSystem final : public ext::ExtensionSystem,
@@ -194,13 +266,16 @@ class PenExtensionSystem final : public ext::ExtensionSystem,
   void PostActivateExtension(scoped_refptr<const ext::Extension>) override {}
   void PostDeactivateExtension(scoped_refptr<const ext::Extension>) override {}
   void PreUninstallExtension(scoped_refptr<const ext::Extension>) override {}
-  void PostUninstallExtension(scoped_refptr<const ext::Extension>, base::OnceClosure done) override {
-    std::move(done).Run();
+  void PostUninstallExtension(scoped_refptr<const ext::Extension> extension, base::OnceClosure done) override {
+    auto barrier=base::BarrierClosure(2,std::move(done));
+    ext::StorageFrontend::Get(context_)->DeleteStorageSoon(extension->id(),base::BindOnce(barrier));
+    context_->GetDefaultStoragePartition()->ClearDataForOrigin(
+        content::StoragePartition::REMOVE_DATA_MASK_ALL,extension->url(),base::BindOnce(barrier));
   }
   void LoadExtensionForReload(const ext::ExtensionId& id, const base::FilePath& path) override {
     const auto sequence = ++reload_sequence_[id];
     ext::GetExtensionFileTaskRunner()->PostTaskAndReplyWithResult(FROM_HERE,
-        base::BindOnce(&ReadPackage, path, id),
+        base::BindOnce(&ReadPackage, path, id,ManagedPath(context_->GetPath(),id,path),true),
         base::BindOnce(&PenExtensionSystem::Reloaded, weak_factory_.GetWeakPtr(), id, sequence));
   }
   void LoadExtensionForReloadWithQuietFailure(const ext::ExtensionId& id, const base::FilePath& path) override {
@@ -327,7 +402,8 @@ class NativeRuntime final : public pen::extensions::ExtensionsRuntime {
     using Op = pen::extensions::Operation;
     result.operations = {Op::kList, Op::kGetInfo, Op::kLoadUnpacked, Op::kEnable,
         Op::kDisable, Op::kUnload, Op::kReload, Op::kGetPermissions,
-        Op::kGrantPermissions, Op::kRevokePermissions, Op::kInvokeAction, Op::kOpenOptions};
+        Op::kGrantPermissions, Op::kRevokePermissions, Op::kInvokeAction, Op::kOpenOptions,
+        Op::kPrepareInstall,Op::kCommitInstall,Op::kCancelInstall,Op::kUninstall};
     return result;
   }
   void Execute(const pen::extensions::Context&, const pen::extensions::Request& request,
@@ -338,6 +414,40 @@ class NativeRuntime final : public pen::extensions::ExtensionsRuntime {
         request.operation == Op::kGetPermissions;
     if (!read_only && !pending_.empty()) { callback(Failure(NativeStatus::kBusy)); return; }
     auto* registry = ext::ExtensionRegistry::Get(context_);
+    if(request.operation==Op::kPrepareInstall) {
+      scoped_refptr<const ext::Extension> previous;
+      if(!request.extension_id.empty()) {
+        previous=registry->GetInstalledExtension(request.extension_id);
+        if(!previous){callback(Failure(NativeStatus::kNotFound));return;}
+      }
+      prepared_.clear();
+      pending_.emplace(request.request_id,std::move(callback));
+      const bool posted=ext::GetExtensionFileTaskRunner()->PostTaskAndReplyWithResult(FROM_HERE,
+          base::BindOnce(&PrepareInstall,base::FilePath(request.unpacked_path),context_->GetPath(),std::move(previous)),
+          base::BindOnce(&NativeRuntime::Prepared,weak_factory_.GetWeakPtr(),request.request_id));
+      if(!posted)FileTaskRejected(request.request_id);
+      return;
+    }
+    if(request.operation==Op::kCommitInstall || request.operation==Op::kCancelInstall) {
+      auto found=prepared_.find(request.install_token);
+      if(found==prepared_.end() || !found->second->loaded.extension ||
+          found->second->loaded.extension->id()!=request.extension_id) {
+        callback(Failure(NativeStatus::kInvalidRequest,"Installation expired"));return;
+      }
+      auto job=std::move(found->second);prepared_.erase(found);
+      if(request.operation==Op::kCancelInstall) {
+        NativeResult result;result.status=NativeStatus::kOk;callback(std::move(result));return;
+      }
+      if(registry->GetInstalledExtension(request.extension_id)!=job->previous.get()) {
+        callback(Failure(NativeStatus::kCancelled,"Extension registration changed"));return;
+      }
+      pending_.emplace(request.request_id,std::move(callback));
+      const bool posted=ext::GetExtensionFileTaskRunner()->PostTaskAndReplyWithResult(FROM_HERE,
+          base::BindOnce(&CommitInstall,std::move(job),context_->GetPath()),
+          base::BindOnce(&NativeRuntime::Committed,weak_factory_.GetWeakPtr(),request.request_id));
+      if(!posted)FileTaskRejected(request.request_id);
+      return;
+    }
     if (request.operation == Op::kLoadUnpacked || request.operation == Op::kReload) {
       base::FilePath path(request.unpacked_path);
       if (request.operation == Op::kReload) {
@@ -348,7 +458,8 @@ class NativeRuntime final : public pen::extensions::ExtensionsRuntime {
       }
       pending_.emplace(request.request_id, std::move(callback));
       ext::GetExtensionFileTaskRunner()->PostTaskAndReplyWithResult(FROM_HERE,
-          base::BindOnce(&ReadPackage, path, request.extension_id),
+          base::BindOnce(&ReadPackage, path, request.extension_id,
+              ManagedPath(context_->GetPath(),request.extension_id,path),true),
           base::BindOnce(&NativeRuntime::Loaded, weak_factory_.GetWeakPtr(), request.request_id));
       return;
     }
@@ -362,6 +473,23 @@ class NativeRuntime final : public pen::extensions::ExtensionsRuntime {
     if (!extension) { callback(Failure(NativeStatus::kNotFound)); return; }
     auto* registrar = ext::ExtensionRegistrar::Get(context_);
     switch (request.operation) {
+      case Op::kUninstall: {
+        auto info=Describe(*extension,registry);info.loaded=info.enabled=false;
+        pending_.emplace(request.request_id,std::move(callback));
+        const auto owned=ManagedPath(context_->GetPath(),extension->id(),extension->path()) ?
+            extension->path().DirName().DirName():base::FilePath();
+        std::u16string error;
+        const bool accepted=registrar->UninstallExtension(extension->id(),ext::UNINSTALL_REASON_USER_INITIATED,&error,
+            base::BindOnce(&NativeRuntime::Uninstalled,weak_factory_.GetWeakPtr(),request.request_id,std::move(info),owned));
+        if(!accepted) {
+          auto found=pending_.find(request.request_id);
+          if(found!=pending_.end()) {
+            auto done=std::move(found->second);pending_.erase(found);
+            done(Failure(NativeStatus::kPermissionDenied,base::UTF16ToUTF8(error)));
+          }
+        }
+        return;
+      }
       case Op::kEnable:
         registrar->EnableExtension(extension->id());
         if (!registry->enabled_extensions().Contains(extension->id())) {
@@ -445,9 +573,69 @@ class NativeRuntime final : public pen::extensions::ExtensionsRuntime {
   }
   void Cancel(uint64_t id) override { pending_.erase(id); reload_targets_.erase(id); }
   void Shutdown() override {
-    weak_factory_.InvalidateWeakPtrs(); pending_.clear(); reload_targets_.clear(); context_ = nullptr;
+    weak_factory_.InvalidateWeakPtrs(); pending_.clear(); reload_targets_.clear(); prepared_.clear(); context_ = nullptr;
   }
  private:
+  void FileTaskRejected(uint64_t request) {
+    const auto found=pending_.find(request);if(found==pending_.end())return;
+    auto done=std::move(found->second);pending_.erase(found);
+    done(Failure(NativeStatus::kBackendFailure,"Extension file worker unavailable"));
+  }
+  void Uninstalled(uint64_t request,pen::extensions::ExtensionInfo info,base::FilePath owned) {
+    ext::GetExtensionFileTaskRunner()->PostTaskAndReplyWithResult(FROM_HERE,
+        base::BindOnce([](base::FilePath path) {
+          if(path.empty() || !base::PathExists(path))return true;
+          base::FilePath canonical;
+          return !base::IsLink(path) && base::NormalizeFilePath(path,&canonical) && canonical==path &&
+              base::DeletePathRecursively(path);
+        },std::move(owned)),
+        base::BindOnce(&NativeRuntime::UninstallFinished,weak_factory_.GetWeakPtr(),request,std::move(info)));
+  }
+  void UninstallFinished(uint64_t request,pen::extensions::ExtensionInfo info,bool removed) {
+    const auto found=pending_.find(request);if(found==pending_.end() || !context_)return;
+    auto done=std::move(found->second);pending_.erase(found);
+    if(!removed){done(Failure(NativeStatus::kBackendFailure,"Extension removed; file cleanup failed"));return;}
+    NativeResult result;result.status=NativeStatus::kOk;result.info=std::move(info);done(std::move(result));
+  }
+  void Prepared(uint64_t request,std::unique_ptr<LocalInstall> job) {
+    auto found=pending_.find(request);if(found==pending_.end() || !context_)return;
+    auto done=std::move(found->second);pending_.erase(found);
+    if(!job->loaded.extension){done(Failure(NativeStatus::kInvalidRequest,std::move(job->loaded.error)));return;}
+    if(context_->IsOffTheRecord() && !ext::util::CanBeIncognitoEnabled(job->loaded.extension.get())) {
+      done(Failure(NativeStatus::kPermissionDenied,"Extension disallows Guest execution"));return;
+    }
+    auto* registry=ext::ExtensionRegistry::Get(context_);
+    if(registry->GetInstalledExtension(job->loaded.extension->id())!=job->previous.get()) {
+      done(Failure(NativeStatus::kCancelled,"Extension registration changed"));return;
+    }
+    const auto random=base::RandBytesAsString(16);
+    const auto token=base::HexEncodeLower(base::as_byte_span(random));
+    NativeResult result;result.status=NativeStatus::kOk;
+    result.info=Describe(*job->loaded.extension,registry);result.info->loaded=false;result.info->enabled=false;
+    result.permissions=DescribePermissions(*job->loaded.extension);result.install_token=token;
+    prepared_.emplace(token,std::move(job));done(std::move(result));
+  }
+  void Committed(uint64_t request,std::unique_ptr<LocalInstall> job) {
+    auto found=pending_.find(request);if(found==pending_.end() || !context_)return;
+    auto done=std::move(found->second);pending_.erase(found);
+    if(!job->loaded.extension){done(Failure(NativeStatus::kBackendFailure,std::move(job->loaded.error)));return;}
+    auto* registry=ext::ExtensionRegistry::Get(context_);
+    const auto id=job->loaded.extension->id();
+    if(registry->GetInstalledExtension(id)!=job->previous.get()) {
+      done(Failure(NativeStatus::kCancelled,"Extension registration changed"));return;
+    }
+    auto* registrar=ext::ExtensionRegistrar::Get(context_);
+    registrar->OnExtensionInstalled(job->loaded.extension.get(),syncer::StringOrdinal(),
+        ext::kInstallFlagInstallImmediately,std::move(job->loaded.rules));
+    const auto* actual=registry->GetInstalledExtension(id);
+    if(actual!=job->loaded.extension.get()) {
+      if(job->rollback.extension)registrar->OnExtensionInstalled(job->rollback.extension.get(),syncer::StringOrdinal(),
+          ext::kInstallFlagInstallImmediately,std::move(job->rollback.rules));
+      done(Failure(NativeStatus::kBackendFailure,"Extension activation failed"));return;
+    }
+    job->package->directory->Take();
+    NativeResult result;result.status=NativeStatus::kOk;result.info=Describe(*actual,registry);done(std::move(result));
+  }
   void PermissionsChanged(uint64_t id, scoped_refptr<const ext::Extension> extension) {
     const auto found = pending_.find(id);
     if (found == pending_.end() || !context_) return;
@@ -492,6 +680,7 @@ class NativeRuntime final : public pen::extensions::ExtensionsRuntime {
   raw_ptr<content::BrowserContext> context_;
   std::map<uint64_t, pen::extensions::Callback> pending_;
   std::map<uint64_t, scoped_refptr<const ext::Extension>> reload_targets_;
+  std::map<std::string,std::unique_ptr<LocalInstall>> prepared_;
   base::WeakPtrFactory<NativeRuntime> weak_factory_{this};
 };
 }  // namespace
@@ -559,20 +748,29 @@ class ExtensionContextServices::Impl {
     auto* system = static_cast<PenExtensionSystem*>(::extensions::ExtensionSystem::Get(context_));
     system->InitForRegularProfile(!base::CommandLine::ForCurrentProcess()->HasSwitch("disable-extensions"));
     std::vector<std::pair<base::FilePath, std::string>> paths;
-    if (!context_->IsOffTheRecord() && system->enabled()) {
-      for (const auto& info : ::extensions::ExtensionPrefs::Get(context_)->GetInstalledExtensionsInfo())
-        if (info.extension_location == ::extensions::mojom::ManifestLocation::kUnpacked)
+    std::vector<base::FilePath> registered;
+    if (!context_->IsOffTheRecord()) {
+      for (const auto& info : ::extensions::ExtensionPrefs::Get(context_)->GetInstalledExtensionsInfo()) {
+        registered.push_back(info.extension_path);
+        if (system->enabled() && (info.extension_location == ::extensions::mojom::ManifestLocation::kUnpacked ||
+            (info.extension_location == ::extensions::mojom::ManifestLocation::kInternal &&
+             ManagedPath(context_->GetPath(),info.extension_id,info.extension_path))))
           paths.emplace_back(info.extension_path, info.extension_id);
+      }
     }
     if (system->enabled()) for (const auto& path : base::SplitString(
         base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII("load-extension"), ",",
         base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY)) paths.emplace_back(base::FilePath(path), std::string());
     ext::GetExtensionFileTaskRunner()->PostTaskAndReplyWithResult(FROM_HERE, base::BindOnce(
-        [](std::vector<std::pair<base::FilePath, std::string>> paths) {
+        [](base::FilePath profile,std::vector<base::FilePath> registered,
+            std::vector<std::pair<base::FilePath, std::string>> paths) {
           std::vector<LoadedPackage> packages;
-          for (const auto& path : paths) packages.push_back(ReadPackage(path.first, path.second));
+          if(!CleanupLocalExtensionPackages(profile,registered))
+            LOG(WARNING)<<"Pen extension retired-file cleanup incomplete";
+          for (const auto& path : paths) packages.push_back(ReadPackage(path.first,path.second,
+              ManagedPath(profile,path.second,path.first)));
           return packages;
-        }, std::move(paths)), base::BindOnce(&Impl::Restore, weak_factory_.GetWeakPtr(), std::move(done)));
+        },context_->GetPath(),std::move(registered),std::move(paths)), base::BindOnce(&Impl::Restore, weak_factory_.GetWeakPtr(), std::move(done)));
   }
   void Restore(base::OnceCallback<void(bool)> done, std::vector<LoadedPackage> packages) {
     if (stopped_) { std::move(done).Run(false); return; }

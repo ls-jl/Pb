@@ -18,7 +18,7 @@ namespace pen::extensions {
 enum class Operation {
   kList, kGetInfo, kLoadUnpacked, kEnable, kDisable, kUnload, kReload,
   kGetPermissions, kGrantPermissions, kRevokePermissions, kInvokeAction,
-  kOpenOptions
+  kOpenOptions, kPrepareInstall, kCommitInstall, kCancelInstall, kUninstall
 };
 
 struct Context {
@@ -65,10 +65,12 @@ struct Request {
   uint64_t request_id = 0;  // Nonzero; accepted IDs strictly increase per service.
   ContextToken context;
   Operation operation = Operation::kList;
-  std::string extension_id;  // 32 [a-p] characters; absent for List/LoadUnpacked.
-  // LoadUnpacked only: absolute local POSIX path, no root/dot/empty components.
+  std::string extension_id;  // 32 [a-p]; optional update target for PrepareInstall.
+  // LoadUnpacked/PrepareInstall: absolute path, no root/dot/empty components.
   // Lexical validation is NOT filesystem canonicalization or package validation.
   std::string unpacked_path;
+  // Only a prepared, context-bound token can commit a local installation.
+  std::string install_token;
   Permissions permissions;  // GrantPermissions/RevokePermissions only.
   std::optional<int64_t> tab_id;  // InvokeAction/OpenOptions only; context-local.
 };
@@ -86,6 +88,7 @@ struct Result {
   std::optional<ExtensionInfo> info;
   // Successful Get/Grant/RevokePermissions require the resulting permissions.
   std::optional<Permissions> permissions;
+  std::string install_token;
 };
 using Callback = std::function<void(Result)>;
 
@@ -134,6 +137,7 @@ class ExtensionService {
   // Accepted IDs strictly increase over the lifetime;
   // completed/cancelled IDs cannot be reused, including across suspension.
   void Execute(Request request, Callback callback);
+  void Cancel(uint64_t request_id);
   // Reversible restart gate. Suspending cancels pending callbacks; resuming
   // retains the runtime but never revives cancelled requests. No-op if closed.
   void SetSuspended(bool suspended);

@@ -34,6 +34,7 @@ CPP = r'''
 #include <cassert>
 #include <cstdint>
 #include <functional>
+#include <filesystem>
 #include <iostream>
 #include <limits>
 #include <map>
@@ -76,6 +77,13 @@ struct ExtensionActionManager {
 }
 namespace base {
 std::u16string UTF8ToUTF16(const std::string& s) { return {s.begin(), s.end()}; }
+struct FilePath {
+  std::filesystem::path path;
+  explicit FilePath(const std::string& value):path(value){}
+  FilePath BaseName() const {return FilePath(path.filename().string());}
+  FilePath DirName() const {return FilePath(path.parent_path().string());}
+  std::string value() const {return path.string();}
+};
 template<class T> struct WeakPtr {
   T* pointer;
   std::weak_ptr<int> alive;
@@ -91,6 +99,13 @@ template<class T> struct WeakFactory {
 template<class T> T* Unretained(T* value) { return value; }
 template<class M,class T,class... A> auto BindRepeating(M method,T* owner,A... args) {
   return [method,owner,args...] { std::invoke(method,owner,args...); };
+}
+template<class F,class T,class... A> std::function<void()> BindRepeating(F method,WeakPtr<T> owner,A... args) {
+  return [method,owner,args...] {
+    if(!owner)return;
+    if constexpr(std::is_member_function_pointer_v<F>)std::invoke(method,owner.pointer,args...);
+    else std::invoke(method,owner,args...);
+  };
 }
 }
 namespace gfx {
@@ -138,7 +153,7 @@ class Runtime final : public extensions::ExtensionsRuntime {
     extensions::Capabilities caps;
     caps.runtime=caps.action=caps.options=true;
     using Op=extensions::Operation;
-    caps.operations={Op::kList,Op::kReload,Op::kEnable,Op::kDisable,Op::kUnload,
+    caps.operations={Op::kList,Op::kReload,Op::kEnable,Op::kDisable,Op::kUnload,Op::kUninstall,
         Op::kInvokeAction,Op::kOpenOptions};
     return caps;
   }
@@ -147,7 +162,7 @@ class Runtime final : public extensions::ExtensionsRuntime {
     ++executions;
     if(on_execute)on_execute(request);
     using Op=extensions::Operation;
-    if(request.operation==Op::kReload || request.operation==Op::kUnload ||
+    if(request.operation==Op::kReload || request.operation==Op::kUnload || request.operation==Op::kUninstall ||
         (request.operation==Op::kList && defer_list)) {
       pending_operation=request.operation;pending=std::move(callback);return;
     }
@@ -165,7 +180,8 @@ class Runtime final : public extensions::ExtensionsRuntime {
     if(*pending_operation==extensions::Operation::kList)result.extensions.push_back(Info());
     else {
       result.info=Info();
-      if(*pending_operation==extensions::Operation::kUnload)result.info->loaded=result.info->enabled=false;
+      if(*pending_operation==extensions::Operation::kUnload || *pending_operation==extensions::Operation::kUninstall)
+        result.info->loaded=result.info->enabled=false;
     }
     pending_operation.reset();
     auto callback=std::move(pending);callback(std::move(result));
@@ -204,6 +220,19 @@ class Window {
   std::string selected_extension_=kId,confirmation_;
   std::u16string status_;
   std::vector<extensions::ExtensionInfo> extension_entries_{Info()};
+  enum class LocalInstallStage {Selecting,Reading,Preparing,Confirming,Committing};
+  LocalInstallStage extension_install_stage_=LocalInstallStage::Selecting;
+  std::optional<extensions::ExtensionInfo> extension_install_info_;
+  extensions::Permissions extension_install_permissions_;
+  std::string extension_directory_="/userdisk",extension_update_target_;
+  bool extension_directory_installable_=false;
+  std::vector<std::pair<std::string,bool>> extension_local_entries_;
+  unsigned install_begins=0,install_commits=0,install_cancels=0;
+  void BeginLocalExtensionInstall(std::string id) {++install_begins;extension_update_target_=std::move(id);}
+  void BrowseLocalExtensionDirectory(std::string path) {extension_directory_=std::move(path);}
+  void PrepareLocalExtensionInstall(std::string) {}
+  void CommitLocalExtensionInstall() {++install_commits;}
+  void CancelLocalExtensionInstall() {++install_cancels;}
   std::vector<Control> controls;
   std::function<void()> on_rebuild;
   base::WeakFactory<Window> weak_factory_;
@@ -211,7 +240,7 @@ class Window {
   void ClosePanel() {panel_=Panel::kNone;++panel_epoch_;status_.clear();panel_stack_.clear();}
   void ShowPanel(Panel panel) {panel_=panel;++panel_epoch_;status_.clear();RebuildPanel();}
   void ConfirmAction(std::string kind,int64_t) {confirmation_=std::move(kind);panel_=Panel::kConfirm;}
-  void PerformConfirmedAction() {RunExtensionOperation(extensions::Operation::kUnload);}
+  void PerformConfirmedAction() {RunExtensionOperation(extensions::Operation::kUninstall);}
   void BackPanel() {ClosePanel();}
   std::optional<int> GetActiveTabId(std::optional<int>) const;
   bool CanInvokeExtensionAction(const ::extensions::ExtensionId&) const;
@@ -317,15 +346,15 @@ int main(int argc,char** argv) {
   } else if(scenario=="list") {
     auto adapter=std::make_unique<Runtime>();auto* runtime=adapter.get();runtime->defer_list=true;
     Window window(std::move(adapter));window.panel_=Panel::kExtensions;window.RebuildPanel();
-    assert(window.controls.size()==1 && window.controls[0].enabled);
-    assert(window.controls[0].route=="chromium://extensions/"+kId);
+    assert(window.controls.size()==2 && window.controls.back().enabled);
+    assert(window.controls.back().route=="chromium://extensions/"+kId);
     runtime->on_execute=[&](const auto&) {
-      assert(window.controls.size()==1 && !window.controls[0].enabled && window.extension_operation_pending_);
+      assert(window.controls.size()==2 && !window.controls[0].enabled && !window.controls.back().enabled && window.extension_operation_pending_);
     };
     window.RefreshExtensions();
-    assert(window.extension_operation_pending_ && window.controls.size()==1 && !window.controls[0].enabled);
+    assert(window.extension_operation_pending_ && window.controls.size()==2 && !window.controls.back().enabled);
     runtime->CompletePending();
-    assert(!window.extension_operation_pending_ && window.controls.size()==1 && window.controls[0].enabled);
+    assert(!window.extension_operation_pending_ && window.controls.size()==2 && window.controls.back().enabled);
     std::cout<<"{\"list_busy_restored\":true}\n";
   } else if(scenario=="confirm") {
     auto adapter=std::make_unique<Runtime>();auto* runtime=adapter.get();
@@ -334,13 +363,29 @@ int main(int argc,char** argv) {
     runtime->on_execute=[&](const auto&) {
       assert(window.extension_operation_pending_ && !window.Enabled("confirm") && !window.Enabled("cancel"));
     };
-    window.RunExtensionOperation(pen::extensions::Operation::kUnload);
+    window.RunExtensionOperation(pen::extensions::Operation::kUninstall);
     assert(!window.Enabled("confirm") && !window.Enabled("cancel"));
     runtime->CompletePending();
     assert(!window.extension_operation_pending_ && window.selected_extension_.empty() && window.panel_==Panel::kExtensions);
     window.panel_=Panel::kConfirm;window.confirmation_="delete_history";window.extension_operation_pending_=true;
     window.RebuildPanel();assert(window.Enabled("confirm") && window.Enabled("cancel"));
     std::cout<<"{\"remove_busy_scoped\":true}\n";
+  } else if(scenario=="install") {
+    Window window(std::make_unique<Runtime>());window.panel_=Panel::kExtensions;window.RebuildPanel();
+    window.controls.front().callback();assert(window.install_begins==1 && window.extension_update_target_.empty());
+    window.panel_=Panel::kManageExtension;window.RebuildPanel();
+    window.controls.front().callback();assert(window.install_begins==2 && window.extension_update_target_==kId);
+    window.panel_=Panel::kExtensionInstall;window.extension_install_info_=Info();
+    window.extension_install_stage_=Window::LocalInstallStage::Confirming;
+    window.extension_install_permissions_.api_permissions={"storage"};
+    window.extension_install_permissions_.host_permissions={"https://example.test/*"};
+    window.RebuildPanel();assert(window.install_commits==0 && window.Enabled("extension_update_local"));
+    auto confirm=std::find_if(window.controls.begin(),window.controls.end(),[&](const auto& c){return c.label==window.Text("extension_update_local");});
+    assert(confirm!=window.controls.end());confirm->callback();assert(window.install_commits==1);
+    window.extension_install_stage_=Window::LocalInstallStage::Committing;window.RebuildPanel();
+    assert(window.controls.size()==2 && !window.controls.front().enabled && window.controls.back().enabled);
+    window.controls.back().callback();assert(window.install_cancels==1 && window.panel_==Panel::kNone);
+    std::cout<<"{\"explicit_install_confirmation\":true}\n";
   } else if(scenario=="reentrant") {
     for(bool refresh:{false,true}) {
       auto window=std::make_unique<Window>(std::make_unique<Runtime>());
@@ -435,6 +480,9 @@ class ExtensionUIReview(unittest.TestCase):
 
     def test_pending_rebuild_can_destroy_window(self):
         self.assertEqual(self.observe('reentrant'), dict(reentrant_teardown=True))
+
+    def test_local_install_requires_explicit_confirmation_and_keeps_cancel(self):
+        self.assertEqual(self.observe('install'), dict(explicit_install_confirmation=True))
 
     def test_actual_prompt_warning_and_viewport_fail_closed_guards(self):
         self.assertEqual(self.observe('prompt'), dict(prompt_guards=True, empty_warnings_rejected=True))
