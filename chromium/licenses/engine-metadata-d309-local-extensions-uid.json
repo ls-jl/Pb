@@ -18,7 +18,7 @@
     "extensions/renderer/resources/extensions_renderer_resources.grd": "1b89428b3ed62c07de2d7f3f9343267c7b8f66cb87d442c433d63535a7c8ff2d",
     "LICENSE": "368cca1106be99d39ecd32a38d8305585d802a475effb66380b91ffc9bcf709b",
     "mojo/public/js/mojo_bindings_resources.grd": "dd253694d7e593d1e139cf6b4da4279573a79c3b7e6d03bcfa7409a4393fc93e",
-    "pen_browser/BUILD.gn": "164502c5fc7ff43080de5e6bc924537c063214ae315728a4f7f8b2a5c3df4a62",
+    "pen_browser/BUILD.gn": "b6e973dc4611da4d5bf423e05dfe91918feed706f85a8a3f1a5312d6fbc444da",
     "third_party/catapult/LICENSE": "f0df289ba9d03d857ad1c2f5918861376b1510b71588ffc60eff5c7a7bfedb09",
     "third_party/catapult/tracing/BUILD.gn": "abc894beb965d4ad1ebbbdb29a07589d5ca5f4df1422a66abe82b683c53b804c",
     "third_party/crashpad/crashpad/third_party/lss/BUILD.gn": "280bcc1d292ee649dbaa2d365ebd795b0cef3bc09965f657dec3abf313186de1",
@@ -48,7 +48,8 @@
     "pen_browser/pen_keyboard_grapheme.h": "8333ab3f7f731d061400ec1693549a9b274f601edc32366a3f522476dc959f09",
     "pen_browser/pen_centered_ime.mojom": "35a3c81f6fdc6e740d1d03818bd87aff932067efd2b3e0b9752ac073501511a3",
     "third_party/blink/public/web/web_pen_internal_page.h": "a33611533962960dca258bf5dada4c58bc1896ffe675f11a8d84256b9035bfb1",
-    "pen_browser/pen-process-identity.h": "178014a58b4176c2948d22f81f0ef9a62fa3de238dbf15713d5a667483f35fd3"
+    "pen_browser/pen-process-identity.h": "178014a58b4176c2948d22f81f0ef9a62fa3de238dbf15713d5a667483f35fd3",
+    "pen_browser/pen_process_resources.h": "f70fe0faed95c2dcfd9363d2c413fe2c1f1e9fc3b36b4821e39691f444e3ec46"
   },
   "resolutions": {
     "third_party/catapult": {

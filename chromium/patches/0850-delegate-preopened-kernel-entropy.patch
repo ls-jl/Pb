@@ -1,0 +1,111 @@
+diff --git a/base/BUILD.gn b/base/BUILD.gn
+--- a/base/BUILD.gn
++++ b/base/BUILD.gn
+@@ -644,6 +644,7 @@
+     "profiler/unwinder.h",
+     "rand_util.cc",
+     "rand_util.h",
++    "posix/pen_urandom_fd.h",
+     "run_loop.cc",
+     "run_loop.h",
+     "sampling_heap_profiler/lock_free_address_hash_set.cc",
+diff --git a/base/posix/pen_urandom_fd.h b/base/posix/pen_urandom_fd.h
+new file mode 100644
+--- /dev/null
++++ b/base/posix/pen_urandom_fd.h
+@@ -0,0 +1,13 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++#ifndef BASE_POSIX_PEN_URANDOM_FD_H_
++#define BASE_POSIX_PEN_URANDOM_FD_H_
++#include "base/base_export.h"
++namespace base {
++// Before first GetUrandomFD(), copy a readable kernel urandom capability.
++// Does not replace an initialized source; the caller retains its descriptor.
++BASE_EXPORT bool SetUrandomFDForSandbox(int fd);
++}  // namespace base
++#endif
++
+diff --git a/base/rand_util_posix.cc b/base/rand_util_posix.cc
+--- a/base/rand_util_posix.cc
++++ b/base/rand_util_posix.cc
+@@ -5,6 +5,7 @@
+ #include "base/rand_util.h"
+ 
++#include <atomic>
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <stddef.h>
+ #include <stdint.h>
+@@ -25,6 +26,9 @@
+ #include "third_party/boringssl/src/include/openssl/rand.h"
+ 
+ #if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS)
++#include <sys/stat.h>
++#include <sys/sysmacros.h>
++#include "base/posix/pen_urandom_fd.h"
+ #include "third_party/lss/linux_syscall_support.h"
+ #elif BUILDFLAG(IS_MAC)
+ // TODO(crbug.com/40641285): Waiting for this header to appear in the iOS SDK.
+@@ -43,6 +46,14 @@
+ static constexpr int kOpenFlags = O_RDONLY | O_CLOEXEC;
+ #endif
+ 
++// -1: not initialized; -2: first access has consumed the installation slot.
++std::atomic<int> g_preopened_urandom{-1};
++int OpenURandom() {
++  const int inherited = g_preopened_urandom.exchange(-2);
++  if (inherited >= 0) return inherited;
++  return HANDLE_EINTR(open("/dev/urandom", kOpenFlags));
++}
++
+ // We keep the file descriptor for /dev/urandom around so we don't need to
+ // reopen it (which is expensive), and since we may not even be able to reopen
+ // it if we are later put in a sandbox. This class wraps the file descriptor so
+@@ -49,6 +60,6 @@
+ class URandomFd {
+  public:
+-  URandomFd() : fd_(HANDLE_EINTR(open("/dev/urandom", kOpenFlags))) {
++  URandomFd() : fd_(OpenURandom()) {
+     CHECK(fd_ >= 0) << "Cannot open /dev/urandom";
+   }
+ 
+@@ -164,5 +175,25 @@
+ }
+ 
++#if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS)
++bool SetUrandomFDForSandbox(int fd) {
++  struct stat info;
++  const int flags = fcntl(fd, F_GETFL);
++  if (flags < 0 || (flags & O_ACCMODE) != O_RDONLY || fstat(fd, &info) ||
++      !S_ISCHR(info.st_mode) || major(info.st_rdev) != 1 ||
++      minor(info.st_rdev) != 9) {
++    return false;
++  }
++  const int copy = HANDLE_EINTR(fcntl(fd, F_DUPFD_CLOEXEC, 3));
++  if (copy < 0) return false;
++  int empty = -1;
++  if (!g_preopened_urandom.compare_exchange_strong(empty, copy)) {
++    close(copy);
++    return false;
++  }
++  return true;
++}
++#endif
++
+ int GetUrandomFD() {
+   static NoDestructor<URandomFd> urandom_fd;
+   return urandom_fd->fd();
+diff --git a/content/app/content_main_runner_impl.cc b/content/app/content_main_runner_impl.cc
+--- a/content/app/content_main_runner_impl.cc
++++ b/content/app/content_main_runner_impl.cc
+@@ -327,6 +327,8 @@
+   // sandboxed processes to talk to it.
+   std::unique_ptr<PosixFileDescriptorInfo> additional_remapped_fds(
+       PosixFileDescriptorInfoImpl::Create());
++  GetContentClient()->browser()->GetAdditionalMappedFilesForChildProcess(
++      *cmd_line, -1, additional_remapped_fds.get());
+   additional_remapped_fds->Share(
+       GetSandboxFD(), SandboxHostLinux::GetInstance()->GetChildSocket());
+ 

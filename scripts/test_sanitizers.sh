@@ -27,6 +27,7 @@ run_test shared-native bash scripts/test_shared_native.sh
 run_test session-swap python3 chromium/tests/test_session_swap.py
 run_test process-identity python3 chromium/tests/test_process_identity.py
 run_test inherited-null python3 chromium/tests/test_inherited_null.py
+run_test preopened-entropy python3 chromium/tests/test_preopened_entropy.py
 run_test extension-package env PB_EXTENSION_PACKAGE_SANITIZERS=undefined python3 chromium/tests/test_extension_package.py
 run_test local-pinyin python3 chromium/tests/test_pen_pinyin_engine.py --sanitizers
 run_test local-keyboard-layout python3 chromium/tests/test_local_keyboard_layout.py

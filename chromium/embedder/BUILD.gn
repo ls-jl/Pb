@@ -24,6 +24,7 @@ executable("pen_browser") {
     "pen_main_delegate.cc",
     "pen_main_delegate.h",
     "pen-process-identity.h",
+    "pen_process_resources.h",
     "pen_keyboard_grapheme.h",
     "pen_browser_client.cc",
     "pen_browser_client.h",

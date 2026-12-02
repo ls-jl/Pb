@@ -38,6 +38,8 @@ class BrowserClient final : public content::ContentBrowserClient, public content
   base::FilePath GetGraphiteDawnDiskCacheDirectory() override;
   base::FilePath GetGPUPersistentCacheDirectory() override;
   void AppendExtraCommandLineSwitches(base::CommandLine*, int) override;
+  void GetAdditionalMappedFilesForChildProcess(const base::CommandLine&,int,
+      content::PosixFileDescriptorInfo*) override;
   void OverrideWebPreferences(content::WebContents*, content::SiteInstance&,
       blink::web_pref::WebPreferences*) override;
   void CreateThrottlesForNavigation(content::NavigationThrottleRegistry&) override;

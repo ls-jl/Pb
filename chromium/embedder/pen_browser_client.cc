@@ -4,6 +4,9 @@
 #include "pen_browser/pen_browser_client.h"
 #include "pen_browser/pen_internal_page.h"
 #include "base/command_line.h"
+#include "base/rand_util.h"
+#include "content/public/browser/posix_file_descriptor_info.h"
+#include "pen_browser/pen_process_resources.h"
 #include "base/files/file_util.h"
 #include "base/json/json_reader.h"
 #include "pen_browser/pen_camera_orientation.h"
@@ -198,6 +201,11 @@ base::FilePath BrowserClient::GetGraphiteDawnDiskCacheDirectory() {
 }
 base::FilePath BrowserClient::GetGPUPersistentCacheDirectory() {
   return ShaderCacheDirectory(ShaderCacheKind::kPersistent);
+}
+void BrowserClient::GetAdditionalMappedFilesForChildProcess(const base::CommandLine& command,int,
+    content::PosixFileDescriptorInfo* mappings) {
+  if(command.HasSwitch("pen-process-uid"))
+    mappings->Share(security::kEntropyDescriptor,base::GetUrandomFD());
 }
 void BrowserClient::AppendExtraCommandLineSwitches(base::CommandLine* command, int child) {
   extensions_content::AppendExtraCommandLineSwitches(command, child);

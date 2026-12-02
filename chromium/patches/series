@@ -84,3 +84,4 @@ upstream/0018-media-gpu-sandbox-Fix-compile-error.patch
 0820-native-internal-page-presentation.patch
 0830-restore-pressure-budgets-and-native-caches.patch
 0840-inherited-null-for-nonroot-child-launch.patch
+0850-delegate-preopened-kernel-entropy.patch

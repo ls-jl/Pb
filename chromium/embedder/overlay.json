@@ -13,6 +13,7 @@
   "pen_main.cc": "pen_browser/pen_main.cc",
   "pen_main_delegate.cc": "pen_browser/pen_main_delegate.cc",
   "pen_main_delegate.h": "pen_browser/pen_main_delegate.h",
+  "pen_process_resources.h": "pen_browser/pen_process_resources.h",
   "pen_browser_client.cc": "pen_browser/pen_browser_client.cc",
   "pen_browser_client.h": "pen_browser/pen_browser_client.h",
   "pen_camera_orientation.h": "pen_browser/pen_camera_orientation.h",
