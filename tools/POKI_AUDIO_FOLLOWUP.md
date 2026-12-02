@@ -69,3 +69,22 @@ fullscreen audio recovery or loudness comparison has yet accepted this candidate
 Y01's firmware default also contains an effects stage; its presence alone is
 not a diagnosis, and the fix does not bypass it or alter global mixer settings.
 No new package/install, main merge, push or release follows from source tests.
+
+## Candidate Build
+
+The engine-only build completed after `fac5c3a`. The first attempt exposed a
+Chromium unsafe-buffer diagnostic in the new retry-delay table; it was fixed
+with bounds-checked `std::array` access rather than disabling the diagnostic.
+All 85 engine patches and both pinned dependency patch series replayed; the
+production dependency gate passed. The completed engine receipt matches actual
+source/overlay and output hashes. All three executables are AArch64 and their
+versioned imports/dependency providers pass the Bullseye glibc 2.31 comparison.
+
+Engine SHA256:
+`4e7fabf67fd801d2f66095acbd25a210e353a273d8d92928da910ab8d9024cf9`.
+Private build and validation receipts are under
+`/srv/Pb-build/Pb/builds/pb-1.1.2-20261202`.
+This is not an assembled AMR and was not installed on any device. In particular,
+the less-slow second menu observation was still running the old package, not
+this candidate. Game/menu and fullscreen-audio hardware A/B remain pending;
+the reported Y01 loudness fluctuation is not claimed resolved.
