@@ -26,6 +26,12 @@ inline std::string Sanitize(std::string line) {
     if(line.find("Failure clearing playback device (")==0)return "Pen audio output: drop_failed";
     if(line.find("Failed to write to pcm device: ")==0)return "Pen audio output: write_failed";
   }
+  const bool audio_route=line.compare(0,10,"Pen audio ")==0 &&
+      (line.compare(10,6,"route ")==0 || line.compare(10,9,"playback ")==0 ||
+       line.compare(10,8,"speaker ")==0 || line.compare(10,6,"gain: ")==0 ||
+       line.compare(10,9,"service: ")==0);
+  // Journal and upload paths also validate already-canonical records.
+  if(audio_route && !source.empty() && source.find("pen_audio_routes.cc")==std::string::npos)return {};
   std::string producer;
   for(const auto* prefix:{"Pen local: ","Pen native supervisor: ","Pen platform startup: ",
       "Pen GPU ","Pen KMS failure: ","Pen process group blocked: ","Pen consumer finished: ",
@@ -33,7 +39,9 @@ inline std::string Sanitize(std::string line) {
       "Pen distribution: ","Pen display route: ","Pen supervisor: ",
       "Pen GPU owner command: ","Pen GPU owner: ","Pen GPU ownership pending: ",
       "Pen GPU removal check: ","Pen GPU kernel features: ","Pen GPU unavailable: ",
-      "Pen GPU probe failed: ","Pen GPU preference: ","Pen GPU admission: "})
+      "Pen GPU probe failed: ","Pen GPU preference: ","Pen GPU admission: ",
+      "Pen audio route result: ","Pen audio playback failure: ",
+      "Pen audio speaker recovery: ","Pen audio gain: "})
     if(line.compare(0,std::string(prefix).size(),prefix)==0 && std::string(prefix).size()>producer.size())producer=prefix;
   for(const auto* fixed:{"Pen local: application-open","Pen local: start-requested",
       "Pen local: supervisor-start-failed","Pen local: recorder-start-failed",
@@ -45,6 +53,7 @@ inline std::string Sanitize(std::string line) {
       "Pen audio backend: firmware ALSA binding unavailable",
       "Pen audio output: physical_open_failed fake_fallback=disabled",
       "Pen audio output: prepare_failed","Pen audio output: drop_failed","Pen audio output: write_failed",
+      "Pen audio speaker recovery: retry","Pen audio service: disconnected",
       "EGL_NOT_INITIALIZED","ALSA lib: underrun occurred"})if(line==fixed)return line;
   if(producer.empty())return {};
   std::string lower=line;
@@ -66,7 +75,8 @@ inline std::string Sanitize(std::string line) {
         "expected_crtc","observed","observed_fb","observed_crtc","errno","audio","camera","ambiguous_audio",
         "ambiguous_camera","presented","released","browser_code","result","source","requested","startup_override",
         "profile","security","alsa_device","shared_memory","path","driver_search","firmware_plugins","policy",
-        "variant","hardware_video","role","reason","stage","op","module","device","connector"})if(key==known)allowed=true;
+        "variant","hardware_video","role","reason","stage","op","module","device","connector",
+        "ready","muted","percent","delay_ms"})if(key==known)allowed=true;
     if(!allowed)return {};
     const auto numeric=value.size()<=20 && !value.empty() && value!="-" &&
         value.find_first_not_of("0123456789",value[0]=='-'?1:0)==std::string::npos;
@@ -76,6 +86,7 @@ inline std::string Sanitize(std::string line) {
         "probe","browser","weston","remove","stop","release","prepare","keep","borrowed","owned","none",
         "default","clear","unknown","unclassified","development-no-sandbox","explicit-scoped","tmpfs",
         "lifetime-v1","setting","environment","unset","normal","direct","present","disable","plane-read",
+        "speaker","bluetooth","scheduled",
         "atomic-present","atomic-disable","stock-boot-mismatch","probe-gbm-device","probe-egl-context",
         "probe-dmabuf-scanout","heap-unmeasured-board","/dev/shm","DSI-1","eDP-1","bifrost_kbase"})
       if(value==label)known=true;

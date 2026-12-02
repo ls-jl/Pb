@@ -160,7 +160,7 @@ void AudioRoutes::ScheduleSpeakerRetry() {
     return;
   const int delay = state_.TakeSpeakerRetryDelay();
   if (!delay) return;
-  LOG(WARNING) << "Pen audio speaker recovery: scheduled delay_ms=" << delay;
+  LOG(WARNING) << "Pen audio speaker recovery: event=scheduled delay_ms=" << delay;
   speaker_retry_timer_.Start(FROM_HERE, base::Milliseconds(delay),
       base::BindOnce(&AudioRoutes::RetrySpeaker, weak_.GetWeakPtr(), state_.generation()));
 }
