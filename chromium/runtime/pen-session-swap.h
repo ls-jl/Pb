@@ -150,6 +150,11 @@ class SessionSwap {
     std::fprintf(stderr,"Pen session swap: phase=%s errno=%d bytes=%lld\n",phase,error,static_cast<long long>(kBytes));
     if(error && first_failure_.empty()){first_failure_=phase;first_error_=error;}
     if(dir_<0 || !owned_)return;
+    struct stat stale{};
+    if(!fstatat(dir_,"status.new",&stale,AT_SYMLINK_NOFOLLOW)) {
+      if(!S_ISREG(stale.st_mode) || stale.st_uid!=geteuid() ||
+          (stale.st_mode&0777)!=0600 || stale.st_nlink!=1 || unlinkat(dir_,"status.new",0))return;
+    } else if(errno!=ENOENT)return;
     int file=openat(dir_,"status.new",O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600);
     if(file<0)return;
     const auto text=std::string("{\"version\":1,\"phase\":\"")+phase+"\",\"errno\":"+std::to_string(error)+

@@ -100,6 +100,15 @@ int main(int argc,char** argv) {
     assert(read(base/"platform-memory/status").find("activation-failed")!=std::string::npos);
   }
   {
+    auto base=make("torn-status");auto dir=base/"platform-memory";assert(mkdir(dir.c_str(),0700)==0);
+    {std::ofstream out(dir/"status.new");out<<"partial write from previous process";}
+    chmod((dir/"status.new").c_str(),0600);
+    Fake ops;SessionSwap owner(base,ops);owner.Start();
+    wait([&]{return read(dir/"status").find("\"phase\":\"active\"")!=std::string::npos;});
+    assert(owner.Finish() && !fs::exists(dir/"status.new"));
+    assert(read(dir/"status").find("\"phase\":\"removed\"")!=std::string::npos);
+  }
+  {
     auto base=make("stopped-before-start");Fake ops;SessionSwap owner(base,ops);
     assert(owner.Finish());owner.Start();assert(ops.initialize==0 && !fs::exists(base/"platform-memory"));
   }

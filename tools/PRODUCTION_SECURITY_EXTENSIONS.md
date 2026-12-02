@@ -59,6 +59,11 @@ reuses it across in-process restart generations, and refuses OTA release when
 cleanup fails. Exit-72 host restarts currently clean and recreate the swap;
 cross-supervisor lease reuse remains part of the pending lifecycle integration.
 
+A matching private torn `status.new` is recovered under the owner lock rather
+than permanently suppressing later status updates. The recovery regression
+passes ASan/UBSan; the changed supervisor also compiles for ARM64 and its actual
+imports resolve against the glibc 2.31 target providers.
+
 Production ownership/recovery tests and actual-supervisor startup and memory
 containment tests pass ASan/UBSan. Device observations and source/binary receipts
 remain outside Git under `/srv/Pb-build/Pb/builds/security-swap-20261203`.
