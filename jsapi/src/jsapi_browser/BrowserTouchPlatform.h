@@ -3,6 +3,7 @@
 
 #include "BrowserDisplayConfig.h"
 #include "../../../chromium/shared/pen-touch-lease.h"
+#include "../../../chromium/shared/pen-display-lease.h"
 #include <dlfcn.h>
 #include <string>
 
@@ -53,6 +54,7 @@ public:
         if (page != lease_.page || visible != sceneVisible_) ++sceneEpoch_;
         sceneVisible_ = visible;
         lease_ = next;
+        ime_=ime;focus_=focus;panel_=panel;blocked_=blocked;
         if (write(lease_)) return true;
         // The publisher must remove the failed lease. Don't reuse its previous
         // grant timestamp and accidentally admit DOWNs from the revoked span.
@@ -62,12 +64,21 @@ public:
 
     unsigned reason() const { return lease_.reason; }
     uint64_t sceneEpoch() const { return sceneEpoch_; }
+    pen_display_lease displayLease(uint32_t generation,bool visible) const {
+        pen_display_lease result{};
+        result.focus=lease_;result.generation=generation;
+        result.focus.reason=pen_focus_reason_for(visible,ime_,focus_,panel_,blocked_);
+        result.focus.grant_ns=result.focus.reason==PEN_FOCUS_CLEAR?lease_.observed_ns:0;
+        return result;
+    }
 
 private:
     pen_touch_lease lease_{};
     uint64_t sceneEpoch_ = 0;
     bool sceneVisible_ = false;
     bool powerAvailable_ = false;
+    bool ime_=false,blocked_=true;
+    int focus_=-1,panel_=-1;
 };
 }  // namespace hostinput
 }  // namespace browser

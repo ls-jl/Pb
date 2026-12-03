@@ -918,6 +918,13 @@ int main(int argc, char** argv) {
     return 2;
   }
   Environment common = inherited();
+  std::string displayPreset;
+  if(env("CHROMIUM_PEN_DIAGNOSTICS")=="1" && timeout>0)displayPreset=readPrivate(var,"display-preset");
+  if(displayPreset.empty())displayPreset="auto";
+  if(displayPreset!="auto" && displayPreset!="upper-atomic" && displayPreset!="upper-legacy") {
+    fail("Invalid diagnostic display preset");return 2;
+  }
+  common["CHROMIUM_DISPLAY_PRESET"]=displayPreset;
   const auto drmDevice=env("CHROMIUM_DRM_DEVICE");
   if (!pen_drm_device_valid(drmDevice.c_str())) {
     fail("missing or invalid selected primary DRM device"); return 2;
@@ -1044,6 +1051,10 @@ int main(int argc, char** argv) {
     if (ipcFd < 0) { result = 93; break; }
     common["XDG_RUNTIME_DIR"] = ipc;
     common["CHROMIUM_PLATFORM_GENERATION"] = std::to_string(epoch);
+    int displayDirectory=pen::private_state::Directory(var);
+    if(displayDirectory<0 || !pen::private_state::Atomic(displayDirectory,"display-generation",
+        session+":"+std::to_string(epoch)))result=76;
+    if(displayDirectory>=0)close(displayDirectory);
     if (!env("CHROMIUM_CAPTURE_SOCKET").empty()) {
       common["CHROMIUM_CAPTURE_DIRECTORY"] = ipc;
       common["CHROMIUM_CAPTURE_SOCKET"] = ipc + "/capture.sock";

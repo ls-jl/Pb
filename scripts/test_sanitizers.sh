@@ -24,6 +24,8 @@ run_test() {
 
 cd "$PROJECT_ROOT"
 run_test shared-native bash scripts/test_shared_native.sh
+run_test platform-compat bash chromium/tests/test_platform_compat.sh
+run_test display-backend python3 chromium/tests/test_display_backend.py
 run_test session-swap python3 chromium/tests/test_session_swap.py
 run_test process-identity python3 chromium/tests/test_process_identity.py
 run_test inherited-null python3 chromium/tests/test_inherited_null.py

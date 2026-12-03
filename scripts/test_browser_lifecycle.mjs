@@ -499,28 +499,35 @@ console.log('Production Home shutdown: existing owned stop path, no MiniApp clos
     instance.browserPlayer.refreshHostScene = value => calls.push(value)
     instance.startHostSceneObserver()
     assert.equal(calls.length, 1)
-    assert.deepEqual(calls[0], { session: '1'.repeat(32), workdir: '/tmp/host-scene', visible: true,
+    assert.deepEqual(calls[0], { session: '1'.repeat(32), workdir: '/tmp/host-scene', visible: true, displayVisible: true,
       focus: -1, ime: false, page: instance.hostPlatform.page, sequence: 1 })
     assert.equal(timers.at(-1).milliseconds, 100)
     instance.startHostSceneObserver()
     assert.equal(calls.length, 1, 'same owner must not create another heartbeat')
+    component.browser.running = false
+    component.browser.awaitingReady = true
+    timers.at(-1).callback()
+    assert.equal(calls.at(-1).visible, false, 'bootstrap must not grant input')
+    assert.equal(calls.at(-1).displayVisible, true, 'bootstrap display cannot wait for first presentation')
+    component.browser.running = true
+    component.browser.awaitingReady = false
     instance.keyboardBridge = { isActive: () => true }
     timers.at(-1).callback()
     assert.equal(calls.at(-1).visible, false)
     const stale = timers.at(-1)
     component.browser.session = '2'.repeat(32)
     stale.callback()
-    assert.equal(calls.length, 2, 'old-session callback must not refresh the new owner')
+    assert.equal(calls.length, 3, 'old-session callback must not refresh the new owner')
     instance.startHostSceneObserver()
     assert.equal(calls.at(-1).session, '2'.repeat(32))
     const late = timers.at(-1)
     instance.stopHostSceneObserver()
     assert.ok(late.cancelled)
     late.callback()
-    assert.equal(calls.length, 3)
+    assert.equal(calls.length, 4)
     component.pageOptions = () => ({})
     instance.startHostSceneObserver()
-    assert.equal(calls.length, 4, 'missing engine still samples the Chromium scene')
+    assert.equal(calls.length, 5, 'missing engine still samples the Chromium scene')
   } finally {
     instance.stopHostSceneObserver()
     globalThis.setTimeout = realSet; globalThis.clearTimeout = realClear

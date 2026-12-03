@@ -17,6 +17,9 @@ export class BrowserHostPlatform {
     const ime = !!(this.keyboardActive())
     const visible = override !== false && !this.getState().leaving && this.getState().running &&
       this.component.pageVisible === true && !ime
+    const displayVisible = override !== false && !this.getState().leaving &&
+      (this.getState().running || this.getState().awaitingReady || this.getState().starting) &&
+      this.component.pageVisible === true && !ime
     let focus = -1
     try {
       const value = this.component.hostWindowManager().hasWindowFocus()
@@ -24,7 +27,7 @@ export class BrowserHostPlatform {
     } catch (_) {}
     if (sequence !== this.sequence || session !== this.getState().session) return
     try {
-      this.browserPlayer.refreshHostScene({ workdir: this.workdir(), session, visible, ime,
+      this.browserPlayer.refreshHostScene({ workdir: this.workdir(), session, visible, displayVisible, ime,
         focus, page: this.page, sequence })
     } catch (error) {
       // Native evidence expires independently. A failed heartbeat cannot keep

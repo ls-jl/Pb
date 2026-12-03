@@ -6,6 +6,7 @@
 #include "pen-kms.h"
 #include "../shared/pen-drm-device.h"
 #include "../shared/pen-plane-release.h"
+#include "../shared/pen-display-lease.h"
 #include "pen-fence.h"
 #include "pen-acquire-fences.h"
 #include "pen-source-sync-trace.h"
@@ -68,6 +69,12 @@ struct pen_backend {
     bool use_gl, output_created, retain_scanout, kernel_clock, sequence_disabled;
     struct pen_input *input;
     struct pen_output *output;
+    int display_dir;
+    uint32_t generation;
+    struct pen_touch_lease display_lease;
+    struct wl_event_source *display_timer;
+    bool display_allowed;
+    unsigned display_reason;
 #ifdef PEN_RGA_OUTPUT_TRIAL
     bool rga_enabled;
     struct pen_rga_output rga;
@@ -82,6 +89,10 @@ struct pen_output {
     struct wl_event_source *finish_timer, *finish_idle, *refresh_source;
     int refresh_dir, refresh_watch;
     bool prefer_60hz;
+    bool frame_invalid;
+    struct wl_event_source *kms_source,*kms_timer;
+    struct pen_frame *kms_frame;
+    uint64_t kms_started;
     struct wl_event_source *fence_source, *fence_timer;
     int fence_fd;
     struct pen_acquire_fences acquire_fences;
@@ -102,6 +113,7 @@ struct pen_output {
 };
 
 static void capture_close(struct pen_output *output);
+static int display_refresh(void *data);
 
 static uint64_t monotonic_ns(void)
 {
@@ -283,7 +295,8 @@ static int finish_frame(void *data)
 {
     struct pen_output *output = data;
     if (pen_trace_current(output->trace)) pen_trace_finish(output->trace, monotonic_ns());
-    weston_output_finish_frame(&output->base, &output->presented, 0);
+    weston_output_finish_frame(&output->base, &output->presented,
+        output->frame_invalid?WP_PRESENTATION_FEEDBACK_INVALID:0);
     return 1;
 }
 
@@ -404,26 +417,27 @@ static void log_kms_failure(const struct pen_kms *kms, const char *operation)
     errno = error;
 }
 
-static int present(struct pen_output *output, struct pen_frame *frame)
+static int complete_present(struct pen_output *output, struct pen_frame *frame,uint64_t commit_started,bool visible)
 {
     struct weston_output *base = &output->base;
     struct pen_backend *b = backend(base->compositor);
-    uint64_t commit_started = monotonic_ns();
     struct pen_frame_timing *timing = pen_trace_current(output->trace);
-    if (timing) timing->atomic_begin_ns = commit_started;
-    if (pen_kms_present(&b->kms, frame->fb, -1)) {
-        log_kms_failure(&b->kms, "present");
-        presentation_failed(output); return -1;
-    }
+    output->frame_invalid=!visible;
     uint64_t committed = monotonic_ns();
     if (timing) timing->atomic_done_ns = committed;
-    pen_frame_record(&output->metrics, commit_started, committed);
+    if(visible)pen_frame_record(&output->metrics, commit_started, committed);
     if (b->use_gl) {
         frame_free(output, &output->gpu);
         if (frame->bo) {
             output->gpu = *frame;
             memset(frame, 0, sizeof(*frame));
         }
+    }
+    if(!visible) {
+        weston_compositor_read_presentation_clock(base->compositor,&output->presented);
+        int delay=(1000000+output->mode.refresh-1)/output->mode.refresh;
+        wl_event_source_timer_update(output->finish_timer,delay);
+        return 0;
     }
 #ifdef PEN_RGA_OUTPUT_TRIAL
     uint64_t total=output->rga_frames+output->gl_frames;
@@ -435,7 +449,7 @@ static int present(struct pen_output *output, struct pen_frame *frame)
 #endif
     uint64_t sequence = 0, timestamp = 0, selected = 0;
     bool queried = false;
-    if (b->kernel_clock && !b->sequence_disabled) {
+    if (visible && b->kernel_clock && !b->sequence_disabled) {
         queried = !drmCrtcGetSequence(b->kms.fd, b->kms.crtc, &sequence, &timestamp);
         if (!queried) {
             ++output->presentation.query_errors;
@@ -468,6 +482,95 @@ static int present(struct pen_output *output, struct pen_frame *frame)
         output->finish_idle=wl_event_loop_add_idle(
             wl_display_get_event_loop(base->compositor->wl_display),finish_frame_idle,output);
     if (!output->finish_idle) wl_event_source_timer_update(output->finish_timer, 1);
+    return 0;
+}
+
+static void cancel_kms_sources(struct pen_output *output)
+{
+    if(output->kms_source){wl_event_source_remove(output->kms_source);output->kms_source=NULL;}
+    if(output->kms_timer){wl_event_source_remove(output->kms_timer);output->kms_timer=NULL;}
+}
+static int kms_ready(int fd,uint32_t mask,void *data)
+{
+    (void)fd;
+    struct pen_output *output=data;
+    struct pen_backend *b=backend(output->base.compositor);
+    int status=(mask&(WL_EVENT_ERROR|WL_EVENT_HANGUP))?-1:pen_kms_dispatch(&b->kms);
+    if(status<0){cancel_kms_sources(output);presentation_failed(output);return 0;}
+    if(status && output->kms_frame) {
+        struct pen_frame *frame=output->kms_frame;
+        output->kms_frame=NULL;cancel_kms_sources(output);
+        complete_present(output,frame,output->kms_started,true);
+    }
+    return 0;
+}
+static int kms_timeout(void *data)
+{
+    struct pen_output *output=data;
+    cancel_kms_sources(output);errno=ETIMEDOUT;presentation_failed(output);return 0;
+}
+static bool display_current(struct pen_backend *b,uint64_t now)
+{
+    return b->kms.placement==PEN_UNDERLAY ||
+        (b->display_allowed && pen_touch_fresh(b->display_lease.observed_ns,now));
+}
+static int present(struct pen_output *output,struct pen_frame *frame)
+{
+    struct pen_backend *b=backend(output->base.compositor);
+    uint64_t start=monotonic_ns();
+    if(output->kms_frame){errno=EBUSY;presentation_failed(output);return -1;}
+    if(!display_current(b,start)) {
+        if(display_refresh(b)<0)return -1;
+        if(!display_current(b,monotonic_ns()))return complete_present(output,frame,start,false);
+    }
+    struct pen_frame_timing *timing=pen_trace_current(output->trace);
+    if(timing)timing->atomic_begin_ns=start;
+    int result=pen_kms_present(&b->kms,frame->fb,-1);
+    if(result<0){log_kms_failure(&b->kms,"present");presentation_failed(output);return -1;}
+    if(!result)return complete_present(output,frame,start,true);
+    output->kms_frame=frame;output->kms_started=start;
+    struct wl_event_loop *loop=wl_display_get_event_loop(output->base.compositor->wl_display);
+    output->kms_source=wl_event_loop_add_fd(loop,b->kms.fd,WL_EVENT_READABLE,kms_ready,output);
+    output->kms_timer=wl_event_loop_add_timer(loop,kms_timeout,output);
+    if(!output->kms_source || !output->kms_timer || wl_event_source_timer_update(output->kms_timer,100)) {
+        cancel_kms_sources(output);presentation_failed(output);return -1;
+    }
+    return 0;
+}
+
+static int display_refresh(void *data)
+{
+    struct pen_backend *b=data;
+    struct pen_display_lease lease={0};uint64_t now=monotonic_ns();
+    const char *session=getenv("CHROMIUM_SESSION_ID");
+    bool valid=b->display_dir>=0 && now && pen_display_read(b->display_dir,&lease) &&
+        pen_display_accept(&lease,&b->display_lease,session,b->generation,now);
+    if(valid)b->display_lease=lease.focus;
+    bool allowed=valid && pen_display_granted(&lease);
+    if(!allowed)pen_input_set_display_visible(b->input,false);
+    if(!allowed && b->kms.current_fb) {
+        if(pen_kms_disable(&b->kms)) {
+            log_kms_failure(&b->kms,"withdraw");
+            b->retain_scanout=true;
+            if(b->output)presentation_failed(b->output);
+            return -1;
+        }
+        if(b->output && b->output->kms_frame) {
+            struct pen_frame *frame=b->output->kms_frame;
+            b->output->kms_frame=NULL;cancel_kms_sources(b->output);
+            complete_present(b->output,frame,b->output->kms_started,false);
+        }
+    }
+    unsigned reason=valid?lease.focus.reason:0;
+    if(allowed!=b->display_allowed || reason!=b->display_reason) {
+        weston_log("Pen display lease: allowed=%d reason=%u generation=%u\n",allowed,
+            reason,b->generation);
+        b->display_reason=reason;
+        b->display_allowed=allowed;
+        pen_input_set_display_visible(b->input,allowed);
+        if(allowed && b->output && b->output->renderer_initialized)weston_output_damage(&b->output->base);
+    }
+    if(b->display_timer)wl_event_source_timer_update(b->display_timer,50);
     return 0;
 }
 
@@ -706,6 +809,7 @@ static int disable(struct weston_output *base)
     struct pen_output *output = container_of(base, struct pen_output, base);
     struct pen_backend *b = backend(base->compositor);
     if (!output->renderer_initialized) return 0;
+    cancel_kms_sources(output);
     capture_close(output);
     /* Failed disable retains storage, not callbacks into a dying compositor. */
     if (output->finish_timer) { wl_event_source_remove(output->finish_timer); output->finish_timer = NULL; }
@@ -719,6 +823,11 @@ static int disable(struct weston_output *base)
         b->retain_scanout = true;
         weston_log("Pen plane disable failed; retaining live buffers until process exit\n");
         return -1;
+    }
+    if(output->kms_frame) {
+        output->kms_frame=NULL;
+        /* Its rendering fences were already checked before KMS submission. */
+        frame_free(output,&output->pending);
     }
     if (output->pending.bo || output->gpu_fault
 #ifdef PEN_RGA_OUTPUT_TRIAL
@@ -1063,6 +1172,8 @@ static int create_head(struct weston_compositor *c, const char *name)
 static void destroy_backend(struct weston_compositor *c)
 {
     struct pen_backend *b = backend(c);
+    if(b->display_timer){wl_event_source_remove(b->display_timer);b->display_timer=NULL;}
+    if(b->display_dir>=0){close(b->display_dir);b->display_dir=-1;}
     pen_input_destroy(b->input);
     b->input = NULL;
     weston_compositor_shutdown(c);
@@ -1088,6 +1199,8 @@ WL_EXPORT int weston_backend_init(struct weston_compositor *c, struct weston_bac
     struct pen_backend *b = calloc(1, sizeof(*b));
     if (!b) return -1;
     b->kms.fd = -1;
+    b->display_dir=-1;
+    b->display_reason=UINT_MAX;
 #ifdef PEN_REPAINT_WINDOW_TRIAL
     if(!pen_repaint_trial_authorized(getenv("CHROMIUM_PEN_DIAGNOSTICS"),getenv("CHROMIUM_TEST_TIMEOUT"))) {
         errno=EPERM;goto fail;
@@ -1109,7 +1222,38 @@ WL_EXPORT int weston_backend_init(struct weston_compositor *c, struct weston_bac
         crtc_hint=pen_kms_connector_crtc(b->kms.fd,connector,&panel);
         if (!crtc_hint) goto fail;
     }
-    if (pen_kms_open(&b->kms, b->kms.fd, crtc_hint, width, height, x, y)) goto fail;
+    enum pen_display_preset preset=PEN_DISPLAY_AUTO;
+    const char *requested=getenv("CHROMIUM_DISPLAY_PRESET");
+    if(requested && strcmp(requested,"auto")) {
+        int timeout;
+        if(!getenv("CHROMIUM_PEN_DIAGNOSTICS") || strcmp(getenv("CHROMIUM_PEN_DIAGNOSTICS"),"1") ||
+            env_number("CHROMIUM_TEST_TIMEOUT",1,3600,&timeout))goto fail;
+        if(!strcmp(requested,"upper-atomic"))preset=PEN_DISPLAY_UPPER_ATOMIC;
+        else if(!strcmp(requested,"upper-legacy"))preset=PEN_DISPLAY_UPPER_LEGACY;
+        else goto fail;
+    }
+    uint64_t probe_start=monotonic_ns();
+    const char *first_stage=NULL;int first_error=0;
+    while(pen_kms_open_mode(&b->kms,b->kms.fd,crtc_hint,width,height,x,y,preset)) {
+        int error=errno;uint64_t now=monotonic_ns();
+        if(!first_stage) {
+            first_stage=b->kms.first_failure_stage?b->kms.first_failure_stage:b->kms.failure_stage;
+            first_error=b->kms.first_failure_stage?b->kms.first_error:error;
+        }
+        if(!probe_start || !now || now<probe_start || now-probe_start>=1500000000ULL ||
+            b->kms.pending || (error!=EAGAIN && error!=EBUSY && error!=EACCES && error!=EPERM)) {
+            weston_log("Pen display capability: stage=%s errno=%d reason=%s first_errno=%d\n",
+                b->kms.failure_stage?b->kms.failure_stage:"selection",error,
+                b->kms.first_failure_stage?b->kms.first_failure_stage:"none",b->kms.first_error);
+            goto fail;
+        }
+        usleep(50000);
+    }
+    if(first_stage){b->kms.first_failure_stage=first_stage;b->kms.first_error=first_error;}
+    weston_log("Pen display capability: placement=%s submission=%s primary_format=%u completion=%s reason=%s first_errno=%d\n",
+        b->kms.placement==PEN_UNDERLAY?"underlay":"upper",b->kms.submission==PEN_ATOMIC?"atomic":"legacy",
+        b->kms.primary_format,b->kms.submission==PEN_ATOMIC?"blocking-commit":"crtc-vblank",
+        b->kms.first_failure_stage?b->kms.first_failure_stage:"none",b->kms.first_error);
     const unsigned dpi=pen_kms_navigation_dpi(&b->kms.mode,panel);
     const char *ipc=getenv("XDG_RUNTIME_DIR");
     if (dpi && ipc && ipc[0]=='/') {
@@ -1169,6 +1313,20 @@ WL_EXPORT int weston_backend_init(struct weston_compositor *c, struct weston_bac
     };
     if (weston_plugin_api_register(c, PEN_FRAME_TRACE_API, &trace_api, sizeof(trace_api))) goto fail_renderer;
     if (pen_input_create(c, &b->kms, &b->input)) goto fail_renderer;
+    if(b->kms.placement==PEN_UPPER_OVERLAY) {
+        const char *var=getenv("CHROMIUM_VAR_DIR"),*gen=getenv("CHROMIUM_PLATFORM_GENERATION");
+        char identity[64];
+        if(!var || !gen || !getenv("CHROMIUM_SESSION_ID") ||
+            snprintf(identity,sizeof(identity),"%s:%s",getenv("CHROMIUM_SESSION_ID"),gen)>=(int)sizeof(identity))goto fail_renderer;
+        b->generation=pen_display_generation(identity,getenv("CHROMIUM_SESSION_ID"));
+        if(!b->generation)goto fail_renderer;
+        b->display_dir=open(var,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+        struct stat st;
+        if(b->display_dir<0 || fstat(b->display_dir,&st) || st.st_uid!=geteuid() || (st.st_mode&0022))goto fail_renderer;
+        pen_input_set_display_visible(b->input,false);
+        b->display_timer=wl_event_loop_add_timer(wl_display_get_event_loop(c->wl_display),display_refresh,b);
+        if(!b->display_timer || wl_event_source_timer_update(b->display_timer,1))goto fail_renderer;
+    }
     weston_log("Pen cooperative backend: crtc=%u plane=%u zpos=%llu scanout=%dx%d+%d+%d renderer=%s input=%s; foreground arbitration not yet accepted\n",
         b->kms.crtc, b->kms.plane, (unsigned long long)b->kms.zpos, width, height, x, y,
         b->use_gl ? "gpu" : "cpu", b->input ? "diagnostic" : "off");
@@ -1183,6 +1341,8 @@ fail_renderer:
     c->backend = NULL;
 fail:
     weston_log("Pen cooperative backend unavailable: %s\n", strerror(errno));
+    if(b->display_timer)wl_event_source_remove(b->display_timer);
+    if(b->display_dir>=0)close(b->display_dir);
     if (b->kms.fd >= 0) close(b->kms.fd);
     free(b);
     return -1;

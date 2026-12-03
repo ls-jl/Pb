@@ -37,6 +37,7 @@ inline std::string Sanitize(std::string line) {
       "Pen GPU ","Pen KMS failure: ","Pen process group blocked: ","Pen consumer finished: ",
       "Pen generation completed: ","Pen memory safety: ","Pen shutdown:","Pen capture discovery: ",
       "Pen distribution: ","Pen display route: ","Pen supervisor: ",
+      "Pen display capability: ","Pen display lease: ","Pen hardware identity: ",
       "Pen GPU owner command: ","Pen GPU owner: ","Pen GPU ownership pending: ",
       "Pen GPU removal check: ","Pen GPU kernel features: ","Pen GPU unavailable: ",
       "Pen GPU probe failed: ","Pen GPU preference: ","Pen GPU admission: ",
@@ -76,7 +77,8 @@ inline std::string Sanitize(std::string line) {
         "ambiguous_camera","presented","released","browser_code","result","source","requested","startup_override",
         "profile","security","alsa_device","shared_memory","path","driver_search","firmware_plugins","policy",
         "variant","hardware_video","role","reason","stage","op","module","device","connector",
-        "ready","muted","percent","delay_ms"})if(key==known)allowed=true;
+        "ready","muted","percent","delay_ms","placement","submission","completion","primary_format",
+        "first_errno","allowed","family","soc","proc","sysfs"})if(key==known)allowed=true;
     if(!allowed)return {};
     const auto numeric=value.size()<=20 && !value.empty() && value!="-" &&
         value.find_first_not_of("0123456789",value[0]=='-'?1:0)==std::string::npos;
@@ -86,7 +88,9 @@ inline std::string Sanitize(std::string line) {
         "probe","browser","weston","remove","stop","release","prepare","keep","borrowed","owned","none",
         "default","clear","unknown","unclassified","development-no-sandbox","explicit-scoped","tmpfs",
         "lifetime-v1","setting","environment","unset","normal","direct","present","disable","plane-read",
-        "speaker","bluetooth","scheduled",
+        "speaker","bluetooth","scheduled","underlay","upper","atomic","legacy","blocking-commit","crtc-vblank",
+        "rockchip","cvi","conflict","proc","sysfs","read","open_failed","empty","too_large","not_regular",
+        "selection","primary-query","primary-format","plane-order","atomic-client","atomic-probe","vblank-proof",
         "atomic-present","atomic-disable","stock-boot-mismatch","probe-gbm-device","probe-egl-context",
         "probe-dmabuf-scanout","heap-unmeasured-board","/dev/shm","DSI-1","eDP-1","bifrost_kbase"})
       if(value==label)known=true;

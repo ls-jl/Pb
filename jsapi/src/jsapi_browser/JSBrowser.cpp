@@ -1115,6 +1115,14 @@ public:
         }
         if(pen_launch_active(publication->meter,ns))
             __atomic_store_n(&publication->meter->host_reason,publication->touch.reason(),__ATOMIC_RELAXED);
+        const auto generation=process::readSessionValue(workdir,"display-generation");
+        const auto displayLease=publication->touch.displayLease(
+            pen_display_generation(generation.c_str(),session.c_str()),
+            getBoolProperty(ctx,options,"displayVisible",visible));
+        const auto displayPath=joinPath(workdir,"display-lease");
+        if(!displayLease.generation || !writeFileAtomic(displayPath,
+                std::string(reinterpret_cast<const char*>(&displayLease),sizeof(displayLease)),0600,false))
+            unlink(displayPath.c_str());
         // Strict host evidence below is for media/keyboard lifecycle only.
         // This native call is executing on the JS caller's looper. Use the
         // exported Looper API rather than an optional context-helper overload.

@@ -33,6 +33,7 @@
 #define MAX_VISIBILITY_CHAIN_NS 100000000u
 
 struct pen_input {
+    bool display_visible;
     struct weston_seat seat;
     struct weston_touch_device *device;
     struct pen_evdev decoder;
@@ -85,10 +86,17 @@ static bool read_gate(struct pen_input *, enum pen_gate_source);
 static bool gesture_enabled(struct pen_input *);
 static bool input_clock(struct pen_input *,struct timespec *);
 static void clock_failure(struct pen_input *);
+static void revoke_input(struct pen_input *);
 static bool arm_visibility(struct pen_input *);
 static void arm_admission_timer(struct pen_input *);
 bool pen_input_prepare_gpu(struct pen_input *input)
 {return !input || input->lease_path || pen_visibility_prepare_gpu(input->visibility);}
+void pen_input_set_display_visible(struct pen_input *input,bool visible)
+{
+    if(!input || input->display_visible==visible)return;
+    input->display_visible=visible;
+    if(!visible)revoke_input(input);
+}
 static int receive_events(struct pen_input *,uint32_t,enum pen_gate_source);
 static int drain_events(struct pen_input *,uint32_t,bool);
 static int receive(int fd,uint32_t mask,void *data);
@@ -517,6 +525,7 @@ static bool finish_gate(struct pen_input *input,struct pen_visibility_result vis
 }
 static bool read_gate(struct pen_input *input, enum pen_gate_source source)
 {
+    if(!input->display_visible){if(input->allowed)revoke_input(input);return false;}
     if(input->lease_path){
         struct pen_touch_lease lease={0};
         struct stat st;
@@ -953,6 +962,7 @@ int pen_input_create(struct weston_compositor *c, const struct pen_kms *kms, str
         strncmp(path, "/dev/input/", 11) || !directory || directory[0] != '/') return -1;
     struct pen_input *input = calloc(1, sizeof(*input));
     if (!input) return -1;
+    input->display_visible=true;
     input->fd = input->request_permission_fd = -1;
     input->tools_right_inset=pen_tools_parse_right_inset(getenv(PEN_TOOLS_RIGHT_INSET_ENV));
     input->kms = kms;

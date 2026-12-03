@@ -233,6 +233,7 @@ sys.exit(74)
     assert result.returncode == 74, (result.returncode, result.stderr)
     observed = [json.loads(line) for line in (var / 'observed').read_text().splitlines()]
     assert len(observed) == 3 and len({item['parent'] for item in observed}) == 1
+    assert (var/'display-generation').read_text()==session+':3'
     assert all(item['prefer60']=='1' for item in observed)
     prior = json.loads((var/'browser.previous-run.json').read_text())
     assert bytes.fromhex(prior['receipt']).decode() == ' {"reason":"controlled_restart", "code":75, "original":"second"}\n'
