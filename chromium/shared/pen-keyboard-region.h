@@ -6,6 +6,14 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef __cplusplus
+#include <algorithm>
+#include <span>
+#include <string_view>
+using pen_keyboard_session = std::string_view;
+#else
+typedef const char *pen_keyboard_session;
+#endif
 
 #define PEN_KEYBOARD_REGION_FILE "keyboard-input-region"
 #define PEN_KEYBOARD_REGION_MAGIC 0x504b5231u
@@ -18,11 +26,16 @@ struct pen_keyboard_region {
 };
 
 static inline int pen_keyboard_region_valid(const struct pen_keyboard_region *r,
-    const char *session,uint64_t generation,int width,int height)
+    pen_keyboard_session session,uint64_t generation,int width,int height)
 {
-    if(!r || !session || strlen(session)!=32)return 0;
+    if(!r)return 0;
+#ifdef __cplusplus
+    if(session.size()!=32 || !std::ranges::equal(std::span(r->session),session))return 0;
+#else
+    if(!session || strlen(session)!=32)return 0;
     /* Both identity extents are known here: fixed record and checked input. */
     for(unsigned i=0;i<sizeof(r->session);++i)if(r->session[i]!=session[i])return 0;
+#endif
     return generation &&
         r->magic==PEN_KEYBOARD_REGION_MAGIC && r->version==1 &&
         r->generation==generation &&
@@ -32,7 +45,7 @@ static inline int pen_keyboard_region_valid(const struct pen_keyboard_region *r,
 }
 
 static inline int pen_keyboard_region_read(const char *path,struct pen_keyboard_region *r,
-    const char *session,uint64_t generation,int width,int height)
+    pen_keyboard_session session,uint64_t generation,int width,int height)
 {
     if(!path || !r)return 0;
     int fd=open(path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);
