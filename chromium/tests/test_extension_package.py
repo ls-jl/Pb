@@ -5,6 +5,7 @@ Existing pinned host archives are required. These tests do not certify browser
 extension activation, Profile persistence or device rendering.
 """
 import hashlib
+import json
 import os
 from pathlib import Path
 import resource
@@ -19,7 +20,7 @@ import zipfile
 from check_application_chromium_syntax import flags
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = Path('/srv/Pb-build/research/chromium/chromium-150')
+SOURCE = Path(os.environ.get('CHROMIUM_SOURCE', '/srv/Pb-build/research/chromium/chromium-150'))
 OUTPUT = SOURCE / 'out/dictpen-arm64'
 HOST = OUTPUT / 'clang_x64'
 
@@ -34,17 +35,20 @@ class ExtensionPackageTest(unittest.TestCase):
         include = scratch / 'pen_browser'
         include.mkdir()
         (include / 'pen_extension_package.h').symlink_to(ROOT / 'chromium/embedder/pen_extension_package.h')
+        (include / 'pen_extension_catalog.h').symlink_to(ROOT / 'chromium/embedder/pen_extension_catalog.h')
         compiler = SOURCE / 'third_party/llvm-build/Release+Asserts/bin/clang++'
         values = flags(HOST / 'obj/base/base.ninja')
         arguments = [arg for key in ('defines', 'include_dirs', 'cflags', 'cflags_cc', 'module_deps')
                      for arg in shlex.split(values.get(key, '')) if not arg.startswith('-fcrash-diagnostics-dir=')]
-        arguments += ['-I' + str(scratch), '-I' + str(OUTPUT / 'gen'),
+        arguments = ['-I' + str(scratch), *arguments]
+        arguments += ['-I' + str(OUTPUT / 'gen'),
                       '-I' + str(SOURCE / 'third_party/protobuf/src'),
                       '-fcrash-diagnostics-dir=' + str(scratch),
                       '-fmodule-name=' + values['cc_module_name'] + '_Private',
                       '-Wno-global-constructors', '-Wno-exit-time-destructors']
         sources = [ROOT / 'chromium/tests/extension_package_probe.cc',
                    ROOT / 'chromium/embedder/pen_extension_package.cc']
+        sources.append(ROOT / 'chromium/embedder/pen_extension_catalog.cc')
         sources += [SOURCE / name for name in (
             'components/crx_file/crx_verifier.cc', 'components/crx_file/crx_creator.cc',
             'components/crx_file/id_util.cc', 'third_party/zlib/google/zip_reader.cc',
@@ -61,7 +65,7 @@ class ExtensionPackageTest(unittest.TestCase):
             # libbase's stricter numeric warnings are not enabled by these
             # upstream dependency targets. Keep our preparer at full warnings.
             upstream = ['-Wno-sign-conversion', '-Wno-shorten-64-to-32',
-                        '-Wno-implicit-int-conversion'] if index >= 2 else []
+                        '-Wno-implicit-int-conversion'] if index >= 3 else []
             if source.name == 'simdutf.cpp':
                 upstream += ['-Wno-unused-const-variable', '-Wno-unused-function',
                              '-Wno-array-bounds', '-Wno-extra-semi', '-DSIMDUTF_IMPLEMENTATION_ICELAKE=0']
@@ -133,6 +137,34 @@ class ExtensionPackageTest(unittest.TestCase):
         path = self.archive()
         self.invoke(path)
         self.invoke(path, 'tamper')
+
+    def test_production_source_parser(self):
+        entry = dict(id='a'*32, name='Reader', summary='A test', version='1.2.0.4',
+                     icon='extensions/a/icon.png', detail='extensions/a/detail.json')
+        index = dict(schema_version=1, name='Test source', extensions=[entry])
+        detail = dict(schema_version=1, id='a'*32, version='1.2.0.4', description='Plain text\nOnly text',
+                      screenshots=[dict(path='extensions/a/screen.webp', description='Screen')],
+                      package=dict(path='extensions/a/package.zip', format='zip', size=100, sha256='0'*64))
+        def check(catalog=index, data=detail, root='https://example.test/source/', accept=True):
+            file=self.root/'catalog.json'
+            file.write_text(json.dumps(dict(index=json.dumps(catalog), detail=json.dumps(data))))
+            result=subprocess.run([str(self.binary), root, str(file), 'catalog-accept' if accept else 'catalog-reject'],
+                                  capture_output=True,text=True,timeout=15)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        check();check(root='http://127.0.0.1:8080/source/')
+        for root in ('file:///source/', 'https://a:b@example.test/source/', 'https://example.test/source/?x=1',
+                     'https://example.test/source/../outside/', 'https://example.test/source/%2e%2e/'):
+            check(root=root,accept=False)
+        for path in ('../a', '/a', 'https://example.test/source/a', 'a/%2e%2e/b', 'a//b', 'a\\b', 'a?b'):
+            check(catalog={**index,'extensions':[{**entry,'icon':path}]},accept=False)
+        for value in ('0','0.0.0','1.2.3.4.5','65536','01','v1','1.2-beta'):
+            check(catalog={**index,'extensions':[{**entry,'version':value}]},accept=False)
+        check(catalog={**index,'extensions':[entry,entry]},accept=False)
+        check(data={**detail,'id':'b'*32},accept=False)
+        check(data={**detail,'version':'1.2'},accept=False)
+        check(data={**detail,'package':{**detail['package'],'size':67108865}},accept=False)
+        check(data={**detail,'screenshots':detail['screenshots']*7},accept=False)
+        check(data={**detail,'description':'<script>not executed</script>'})
 
     def test_real_crx3_signature_and_changed_archive(self):
         path = self.archive()

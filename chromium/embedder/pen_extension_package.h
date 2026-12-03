@@ -23,6 +23,8 @@ struct LocalExtensionPackage {
   LocalExtensionPackage& operator=(LocalExtensionPackage&&);
   std::unique_ptr<base::ScopedTempDir,base::OnTaskRunnerDeleter> directory;
   std::string signed_id;
+  std::string archive_sha256;
+  int64_t archive_size=0;
   std::map<base::FilePath,std::string> fingerprints;
 };
 base::expected<LocalExtensionPackage,std::string> PrepareLocalExtensionPackage(

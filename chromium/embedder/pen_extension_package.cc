@@ -147,6 +147,12 @@ base::expected<LocalExtensionPackage,std::string> PrepareLocalExtensionPackage(
     if(!crx && !source.MatchesExtension(FILE_PATH_LITERAL(".zip")))return base::unexpected("Use a CRX3 or ZIP package");
     const auto snapshot=result.directory->GetPath().AppendASCII("package");
     if(!CopyBounded(source,snapshot))return base::unexpected("Cannot copy extension archive");
+    base::File archive(snapshot,base::File::FLAG_OPEN|base::File::FLAG_READ);
+    std::array<uint8_t,crypto::hash::kSha256Size> digest{};
+    if(!archive.IsValid() || !crypto::hash::HashFile(crypto::hash::kSha256,&archive,digest))
+      return base::unexpected("Cannot verify extension archive");
+    result.archive_sha256=base::HexEncodeLower(digest);result.archive_size=archive.GetLength();
+    archive.Close();
     if(crx) {
       std::string key;
       if(crx_file::Verify(snapshot,crx_file::VerifierFormat::CRX3,{}, {},&key,&result.signed_id,nullptr)

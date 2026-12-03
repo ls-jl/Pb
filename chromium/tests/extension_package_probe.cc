@@ -2,6 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 #include "pen_browser/pen_extension_package.h"
+#include "pen_browser/pen_extension_catalog.h"
+#include "base/json/json_reader.h"
+#include "base/values.h"
 #include <cstdio>
 #include "base/at_exit.h"
 #include "base/command_line.h"
@@ -18,6 +21,16 @@ int main(int argc,char** argv) {
   const auto arguments=base::CommandLine::ForCurrentProcess()->GetArgs();
   if(arguments.size()!=3)return 2;
   const base::FilePath source(arguments[0]),profile(arguments[1]);
+  if(arguments[2].starts_with("catalog-")) {
+    std::string bytes;if(!base::ReadFileToString(profile,&bytes))return 10;
+    const auto model=base::JSONReader::ReadDict(bytes,base::JSON_PARSE_RFC);if(!model)return 11;
+    const auto* index=model->FindString("index");const auto* detail=model->FindString("detail");
+    const auto root=pen::catalog::SourceRoot(arguments[0]);
+    auto parsed=index?pen::catalog::ParseIndex(root,*index):std::nullopt;
+    bool accepted=parsed.has_value();
+    if(accepted && detail)accepted=!parsed->entries.empty() && pen::catalog::ParseDetail(root,parsed->entries[0],*detail).has_value();
+    return accepted==(arguments[2]=="catalog-accept")?0:12;
+  }
   if(arguments[2]=="sign") {
     const auto key=crypto::keypair::PrivateKey::GenerateRsa2048();
     return crx_file::Create(profile,source,key)==crx_file::CreatorResult::OK?0:3;
@@ -35,6 +48,7 @@ int main(int argc,char** argv) {
     if(arguments[2]=="reject" || !pen::VerifyLocalExtensionPackage(*package))return 5;
     retired=package->directory->GetPath();
     if(arguments[2]=="signed" && package->signed_id.size()!=32)return 6;
+    if(!base::DirectoryExists(source) && (package->archive_size<=0 || package->archive_sha256.size()!=64))return 13;
     if(arguments[2]=="tamper") {
       if(!base::WriteFile(retired.AppendASCII("content").AppendASCII("manifest.json"),"{}") ||
           pen::VerifyLocalExtensionPackage(*package))return 7;

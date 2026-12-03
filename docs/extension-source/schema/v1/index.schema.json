@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cdn.ls-jl.cn/pb-extensions/schema/v1/index.schema.json",
+  "title": "Pb extension source index v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "name", "extensions"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "name": {"type": "string", "minLength": 1, "maxLength": 128},
+    "extensions": {
+      "type": "array", "maxItems": 1000,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "name", "summary", "version", "icon", "detail"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-p]{32}$"},
+          "name": {"type": "string", "minLength": 1, "maxLength": 256},
+          "summary": {"type": "string", "minLength": 1, "maxLength": 512},
+          "version": {"$ref": "#/$defs/version"},
+          "icon": {"$ref": "#/$defs/path"},
+          "detail": {"$ref": "#/$defs/path"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "version": {"type": "string", "maxLength": 23, "pattern": "^(0|[1-9][0-9]{0,4})(\\.(0|[1-9][0-9]{0,4})){0,3}$"},
+    "path": {"type": "string", "maxLength": 2048, "pattern": "^(?!.*(?:^|/)(?:\\.|\\.\\.)(?:/|$))[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*$"}
+  }
+}
