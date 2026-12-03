@@ -1093,7 +1093,7 @@ void Window::RebuildPanel(int scroll_offset) {
         row(base::UTF8ToUTF16(extension_directory_),{},false,false);
         row(Text("reload"),base::BindRepeating(&Window::BrowseLocalExtensionDirectory,
             weak_factory_.GetWeakPtr(),extension_directory_));
-        if(extension_directory_!="/userdisk")
+        if(extensions::InstallPickerPathAllowed(extension_directory_) && extension_directory_!=extensions::kInstallPickerRoot)
           row(Text("extension_parent_folder"),base::BindRepeating(&Window::BrowseLocalExtensionDirectory,
               weak_factory_.GetWeakPtr(),base::FilePath(extension_directory_).DirName().value()));
         if(extension_directory_installable_)

@@ -660,6 +660,15 @@ void IndependentContexts() {
 }  // namespace
 
 int main() {
+  for(const auto* path:{"/userdisk/Favorite","/userdisk/Favorite/addon.zip",
+                       "/userdisk/Favorite/nested/addon/manifest.json"})
+    assert(pen::extensions::InstallPickerPathAllowed(path));
+  for(const auto* path:{"/userdisk","/userdisk/Favorite-other/addon.zip",
+                       "/userdisk/Favorite/../secondary/addon.zip","/userdisk/Favorite/./addon",
+                       "/userdisk/Favorite//addon","/userdisk/favorite/addon.zip",
+                       "/userdisk/secondary/addon.zip","/tmp/addon.zip","Favorite/addon.zip",""})
+    assert(!pen::extensions::InstallPickerPathAllowed(path));
+  assert(!pen::extensions::InstallPickerPathAllowed(std::string("/userdisk/Favorite/a")+std::string(1,'\0')+"b"));
   NoBackendAndCapabilities();
   Validation();
   DispatchAndResults();

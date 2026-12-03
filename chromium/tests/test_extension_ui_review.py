@@ -154,7 +154,7 @@ class Runtime final : public extensions::ExtensionsRuntime {
     caps.runtime=caps.action=caps.options=true;
     using Op=extensions::Operation;
     caps.operations={Op::kList,Op::kReload,Op::kEnable,Op::kDisable,Op::kUnload,Op::kUninstall,
-        Op::kInvokeAction,Op::kOpenOptions};
+        Op::kInvokeAction,Op::kOpenOptions,Op::kPrepareInstall};
     return caps;
   }
   void Execute(const extensions::Context&,const extensions::Request& request,
@@ -169,6 +169,10 @@ class Runtime final : public extensions::ExtensionsRuntime {
     extensions::Result result;
     result.status=extensions::Status::kOk;
     if(request.operation==Op::kList)result.extensions.push_back(Info());
+    else if(request.operation==Op::kPrepareInstall) {
+      result.info=Info();result.info->loaded=result.info->enabled=false;
+      result.permissions=extensions::Permissions{};result.install_token=std::string(32,'c');
+    }
     else if(request.operation==Op::kInvokeAction && !visible)
       result.status=extensions::Status::kPermissionDenied;
     callback(std::move(result));
@@ -215,6 +219,8 @@ class Window {
   int pending_restart_=0;
   unsigned rebuilds=0;
   uint64_t extension_request_id_=0,panel_epoch_=0;
+  uint64_t extension_install_epoch_=0,extension_install_request_=0;
+  std::string extension_install_token_;
   Panel panel_=Panel::kManageExtension;
   std::vector<Panel> panel_stack_;
   std::string selected_extension_=kId,confirmation_;
@@ -224,15 +230,19 @@ class Window {
   LocalInstallStage extension_install_stage_=LocalInstallStage::Selecting;
   std::optional<extensions::ExtensionInfo> extension_install_info_;
   extensions::Permissions extension_install_permissions_;
-  std::string extension_directory_="/userdisk",extension_update_target_;
+  std::string extension_directory_=extensions::kInstallPickerRoot,extension_update_target_;
   bool extension_directory_installable_=false;
   std::vector<std::pair<std::string,bool>> extension_local_entries_;
   unsigned install_begins=0,install_commits=0,install_cancels=0;
   void BeginLocalExtensionInstall(std::string id) {++install_begins;extension_update_target_=std::move(id);}
   void BrowseLocalExtensionDirectory(std::string path) {extension_directory_=std::move(path);}
-  void PrepareLocalExtensionInstall(std::string) {}
+  void PrepareLocalExtensionInstall(std::string);
   void CommitLocalExtensionInstall() {++install_commits;}
-  void CancelLocalExtensionInstall() {++install_cancels;}
+  void CancelLocalExtensionInstall() {
+    ++install_cancels;++extension_install_epoch_;
+    extension_install_info_.reset();extension_install_token_.clear();
+    extension_install_stage_=LocalInstallStage::Selecting;
+  }
   std::vector<Control> controls;
   std::function<void()> on_rebuild;
   base::WeakFactory<Window> weak_factory_;
@@ -269,6 +279,9 @@ class Window {
     auto found=std::find_if(controls.begin(),controls.end(),[this,label](const auto& control){return control.label==Text(label);});
     assert(found!=controls.end());return found->enabled;
   }
+  bool Has(const char* label) const {
+    return std::ranges::any_of(controls,[&](const auto& control){return control.label==Text(label);});
+  }
 };
 PRODUCTION_ACCEPT
 PRODUCTION_ACTIVE_TAB
@@ -277,6 +290,7 @@ PRODUCTION_REFRESH
 PRODUCTION_DETAILS
 PRODUCTION_RUN
 PRODUCTION_ACTION_CHANGED
+PRODUCTION_PREPARE
 }
 int main(int argc,char** argv) {
   using namespace pen;
@@ -376,6 +390,14 @@ int main(int argc,char** argv) {
     window.panel_=Panel::kManageExtension;window.RebuildPanel();
     window.controls.front().callback();assert(window.install_begins==2 && window.extension_update_target_==kId);
     window.panel_=Panel::kExtensionInstall;window.extension_install_info_=Info();
+    window.RebuildPanel();
+    assert(!window.Has("extension_parent_folder"));
+    window.extension_directory_="/userdisk/Favorite/nested";window.RebuildPanel();
+    auto parent=std::find_if(window.controls.begin(),window.controls.end(),[&](const auto& c){
+      return c.label==window.Text("extension_parent_folder");});
+    assert(parent!=window.controls.end() && parent->enabled);parent->callback();
+    assert(window.extension_directory_==pen::extensions::kInstallPickerRoot);
+    window.RebuildPanel();assert(!window.Has("extension_parent_folder"));
     window.extension_install_stage_=Window::LocalInstallStage::Confirming;
     window.extension_install_permissions_.api_permissions={"storage"};
     window.extension_install_permissions_.host_permissions={"https://example.test/*"};
@@ -386,6 +408,20 @@ int main(int argc,char** argv) {
     assert(window.controls.size()==2 && !window.controls.front().enabled && window.controls.back().enabled);
     window.controls.back().callback();assert(window.install_cancels==1 && window.panel_==Panel::kNone);
     std::cout<<"{\"explicit_install_confirmation\":true}\n";
+  } else if(scenario=="picker") {
+    auto adapter=std::make_unique<Runtime>();auto* runtime=adapter.get();
+    Window window(std::move(adapter));window.panel_=Panel::kExtensionInstall;
+    for(const auto* path:{"/userdisk","/tmp/addon.zip","/userdisk/Favorite-other/a.zip",
+                         "/userdisk/Favorite/../secondary/a.zip"}) {
+      window.PrepareLocalExtensionInstall(path);
+      assert(!runtime->executions && !window.extension_operation_pending_ &&
+             !window.extension_install_info_ && window.extension_install_token_.empty());
+    }
+    window.PrepareLocalExtensionInstall("/userdisk/Favorite/nested/addon.zip");
+    assert(runtime->executions==1 && window.extension_install_stage_==Window::LocalInstallStage::Confirming);
+    window.PrepareLocalExtensionInstall("/userdisk/secondary/addon.zip");
+    assert(runtime->executions==1 && !window.extension_install_info_ && window.extension_install_token_.empty());
+    std::cout<<"{\"picker_root_enforced\":true}\n";
   } else if(scenario=="reentrant") {
     for(bool refresh:{false,true}) {
       auto window=std::make_unique<Window>(std::make_unique<Runtime>());
@@ -438,6 +474,7 @@ class ExtensionUIReview(unittest.TestCase):
             ('DETAILS', window, 'void Window::OpenExtensionDetails('),
             ('RUN', window, 'void Window::RunExtensionOperation('),
             ('ACTION_CHANGED', window, 'void Window::OnActionChanged('),
+            ('PREPARE', window, 'void Window::PrepareLocalExtensionInstall('),
         ]:
             code = code.replace('PRODUCTION_' + name, extract(source, signature))
         cls.temporary = tempfile.TemporaryDirectory(prefix='pen-extension-ui-review-')
@@ -477,6 +514,9 @@ class ExtensionUIReview(unittest.TestCase):
 
     def test_remove_confirmation_busy_does_not_disable_other_confirmations(self):
         self.assertEqual(self.observe('confirm'), dict(remove_busy_scoped=True))
+
+    def test_picker_root_and_invalid_source_never_dispatch_install(self):
+        self.assertEqual(self.observe('picker'), dict(picker_root_enforced=True))
 
     def test_pending_rebuild_can_destroy_window(self):
         self.assertEqual(self.observe('reentrant'), dict(reentrant_teardown=True))

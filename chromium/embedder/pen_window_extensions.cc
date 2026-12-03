@@ -25,12 +25,10 @@ struct LocalExtensionListing {
   bool valid=false,installable=false;
 };
 LocalExtensionListing ListLocalExtensions(const std::string& name) {
-  const base::FilePath root("/userdisk"),path(name);
+  const base::FilePath path(name);
   base::FilePath canonical;
-  if((path!=root && !root.IsParent(path)) || !base::NormalizeFilePath(path,&canonical) ||
-      canonical!=path || base::IsLink(path) ||
-      base::FilePath("/userdisk/secondary")==path || base::FilePath("/userdisk/secondary").IsParent(path) ||
-      base::FilePath("/userdisk/miniapp")==path || base::FilePath("/userdisk/miniapp").IsParent(path))return {};
+  if(!extensions::InstallPickerPathAllowed(name) || !base::NormalizeFilePath(path,&canonical) ||
+      canonical!=path || base::IsLink(path))return {};
   LocalExtensionListing result;
   const auto manifest=path.AppendASCII("manifest.json");
   result.installable=base::PathIsReadable(manifest) && !base::IsLink(manifest);
@@ -40,7 +38,6 @@ LocalExtensionListing ListLocalExtensions(const std::string& name) {
   for(auto item=files.Next();!item.empty();item=files.Next()) {
     if(++count>4096)return {};
     if(base::IsLink(item) || item.BaseName().value().starts_with('.'))continue;
-    if(item==base::FilePath("/userdisk/secondary") || item==base::FilePath("/userdisk/miniapp"))continue;
     const bool directory=files.GetInfo().IsDirectory();
     if(directory || item.MatchesExtension(FILE_PATH_LITERAL(".crx")) || item.MatchesExtension(FILE_PATH_LITERAL(".zip")))
       result.entries.emplace_back(item.value(),directory);
@@ -76,11 +73,14 @@ void Window::BeginLocalExtensionInstall(std::string update_id) {
   if(closing_ || exiting_ || pending_restart_ || extension_operation_pending_)return;
   CancelLocalExtensionInstall();extension_update_target_=std::move(update_id);
   ShowPanel(Panel::kExtensionInstall);
-  BrowseLocalExtensionDirectory("/userdisk");
+  BrowseLocalExtensionDirectory(extensions::kInstallPickerRoot);
 }
 
 void Window::BrowseLocalExtensionDirectory(std::string path) {
   if(panel_!=Panel::kExtensionInstall || closing_ || exiting_ || pending_restart_ || extension_operation_pending_)return;
+  if(!extensions::InstallPickerPathAllowed(path)) {
+    CancelLocalExtensionInstall();status_=Text("extension_folder_unavailable");RebuildPanel();return;
+  }
   CancelLocalExtensionInstall();extension_directory_=std::move(path);
   extension_install_stage_=LocalInstallStage::Reading;status_.clear();
   const auto epoch=extension_install_epoch_;
@@ -100,6 +100,9 @@ void Window::BrowseLocalExtensionDirectory(std::string path) {
 
 void Window::PrepareLocalExtensionInstall(std::string path) {
   if(panel_!=Panel::kExtensionInstall || closing_ || exiting_ || pending_restart_ || extension_operation_pending_)return;
+  if(!extensions::InstallPickerPathAllowed(path)) {
+    CancelLocalExtensionInstall();status_=Text("extension_folder_unavailable");RebuildPanel();return;
+  }
   auto* service=static_cast<BrowserContext*>(context_.get())->extensions();
   if(!service || !service->capabilities().operations.contains(extensions::Operation::kPrepareInstall))return;
   CancelLocalExtensionInstall();

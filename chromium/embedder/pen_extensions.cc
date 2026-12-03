@@ -159,6 +159,12 @@ Result CheckedResult(const Request& request, Result result) {
 }
 }  // namespace
 
+bool InstallPickerPathAllowed(const std::string& path) {
+  const std::string_view root(kInstallPickerRoot);
+  return LocalPath(path) && (path==root ||
+      (path.size()>root.size() && std::string_view(path).substr(0,root.size())==root && path[root.size()]=='/'));
+}
+
 ExtensionsRuntime::~ExtensionsRuntime() = default;
 Capabilities ExtensionsRuntime::capabilities() const { return {}; }
 void ExtensionsRuntime::Shutdown() {}

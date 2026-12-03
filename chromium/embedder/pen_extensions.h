@@ -15,6 +15,11 @@
 
 namespace pen::extensions {
 
+inline constexpr char kInstallPickerRoot[]="/userdisk/Favorite";
+// Picker confinement only; package preparation separately checks the real
+// canonical file tree before staging. Managed Profile storage is unaffected.
+bool InstallPickerPathAllowed(const std::string& path);
+
 enum class Operation {
   kList, kGetInfo, kLoadUnpacked, kEnable, kDisable, kUnload, kReload,
   kGetPermissions, kGrantPermissions, kRevokePermissions, kInvokeAction,

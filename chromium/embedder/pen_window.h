@@ -354,7 +354,7 @@ class Window final : public content::WebContentsDelegate,
   enum class LocalInstallStage { Selecting, Reading, Preparing, Confirming, Committing };
   LocalInstallStage extension_install_stage_=LocalInstallStage::Selecting;
   uint64_t extension_install_epoch_=0,extension_install_request_=0;
-  std::string extension_install_token_,extension_update_target_,extension_directory_="/userdisk";
+  std::string extension_install_token_,extension_update_target_,extension_directory_=extensions::kInstallPickerRoot;
   std::vector<std::pair<std::string,bool>> extension_local_entries_;
   bool extension_directory_installable_=false;
   std::optional<extensions::ExtensionInfo> extension_install_info_;
