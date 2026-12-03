@@ -320,6 +320,17 @@ inline int LocalKeyboardSafeMargin(int width, int height) {
   return width >= 240 && width < 400 && width < height ? 32 : 4;
 }
 
+inline bool LocalKeyboardStripPanel(int width,int height) {
+  const int short_side=std::min(width,height),long_side=std::max(width,height);
+  return short_side>=240 && int64_t{long_side}*100>int64_t{short_side}*274;
+}
+
+inline bool LocalKeyboardLandscapePreference(int width,int height,std::string_view saved) {
+  if(saved=="0")return false;
+  if(saved=="1")return true;
+  return LocalKeyboardStripPanel(width,height);
+}
+
 inline LocalKeyboardRect LocalKeyboardClipboardBounds(const LocalKeyboardGeometry& g,int dock_top) {
   const auto a=g.clipboard;
   const int w=std::clamp(g.overlay.width-16,0,336);
@@ -334,7 +345,8 @@ inline LocalKeyboardRect LocalKeyboardClipboardBounds(const LocalKeyboardGeometr
 inline std::vector<LocalKeyboardRect> LocalKeyboardEmojiKeyBounds(const LocalKeyboardGeometry& g) {
   auto area=g.keyboard;
   if (g.penchat) {
-    const int side=LocalKeyboardSafeMargin(g.overlay.width,g.overlay.height);
+    const int side=!g.landscape && g.overlay.width<400?0:
+        LocalKeyboardSafeMargin(g.overlay.width,g.overlay.height);
     const int bottom=g.landscape?6:std::max(side,g.safety.corner_inset());
     area.x+=std::min(side,area.width/2);
     area.width=std::max(0,area.width-2*side);
@@ -483,7 +495,7 @@ inline LocalKeyboardGeometry LocalKeyboardPenChatBounds(int width,int height,
     row_height=std::lround((key_height-bottom_height-18)/3.);
     bottom_y=height-bottom-lift-bottom_height;
     key_top=bottom_y-3*(row_height+6);
-    detail_x=width<400 && landscape_top>0 ? 0 : safe_side;detail_width=usable-2*detail_x;
+    detail_x=width<400?0:safe_side;detail_width=usable-2*detail_x;
     actions_y=key_top-52;
     g.preedit={detail_x,actions_y-36,detail_width,32};
     g.preview={detail_x,top,detail_width,std::max(0,g.preedit.y-top-8)};
@@ -495,7 +507,7 @@ inline LocalKeyboardGeometry LocalKeyboardPenChatBounds(int width,int height,
   }
   g.status=g.preedit;
   g.keyboard={0,key_top,split,height-key_top};
-  const int margin=!g.landscape && width<400?(landscape_top>0?0:32):4;
+  const int margin=!g.landscape && width<400?0:4;
   const double equal=(split-2*margin-36)/10.;
   const int rail=nine?std::min(88,(split-2*margin)/4):0;
   g.exact={margin,key_top,rail,nine?3*row_height+12:0};
@@ -545,7 +557,7 @@ inline LocalKeyboardGeometry LocalKeyboardPenChatBounds(int width,int height,
     const int center=8+std::lround(equal+14)+static_cast<int>(std::lround(equal+10))/2;
     globe=g.safety.Fit(LocalKeyboardRect{center-38,(bottom_y+bottom_height-1+height-1)/2-27,48,48});
     globe.x=std::clamp(globe.x,margin,usable-margin-globe.width);
-    globe.y=std::min(globe.y,height-margin-globe.height);
+    globe.y=std::min(globe.y,height-LocalKeyboardSafeMargin(width,height)-globe.height);
     g.finish[1]=g.safety.Fit(LocalKeyboardRect{usable-globe.x-56,globe.y+2,64,44});
     g.finish[1].x=std::clamp(g.finish[1].x,margin,usable-margin-g.finish[1].width);
   }

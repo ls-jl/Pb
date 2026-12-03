@@ -891,7 +891,7 @@ void Window::CreateContents(std::unique_ptr<content::WebContents> replacement) {
     }, weak_factory_.GetWeakPtr()));
     keyboard_->SetLocalChinesePreference(Preference(state_.global, "pinyin_chinese_layout") == "zh9" ? 2 : 0,
         base::BindRepeating(&Window::RememberKeyboardChinese, weak_factory_.GetWeakPtr()));
-    keyboard_->SetLocalLandscape(PreferenceEnabled(state_.global, "keyboard_landscape_in_portrait"));
+    keyboard_->SetLocalLandscape(KeyboardLandscapeInPortrait());
   }
   dialogs_->SetContents(contents_.get());
   capture_prompt_->SetContents(contents_.get());

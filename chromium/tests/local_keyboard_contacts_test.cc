@@ -138,6 +138,11 @@ class TouchEvent {
   base::TimeTicks stamp_ = base::TimeTicks::Now();
 };
 using MouseEvent = TouchEvent;
+struct TouchSelectionMenuRunner {
+  static inline bool running=false;
+  static TouchSelectionMenuRunner* GetInstance(){static TouchSelectionMenuRunner runner;return &runner;}
+  bool IsRunning()const{return running;}
+};
 }  // namespace ui
 
 namespace views {
@@ -252,6 +257,8 @@ class NativeKeyboard {
   LocalKeyboardView* local_view_ = nullptr;
   views::Widget* widget_ = nullptr;
   std::set<int> activation_contacts_;
+  std::set<int> menu_contacts_;
+  bool menu_mouse_contact_=false;
   std::set<content::FrameTreeNodeId> retired_tap_frames_;
   std::string id_;
   base::TimeTicks activated_;
@@ -727,6 +734,37 @@ void MouseAndNativeAddressKeepPhysicalGate() {
   editor.Touch(EventType::kTouchPressed,2,0,{500,20});editor.Up(2);editor.Settle();
   CHECK(editor.keyboard.local_opens==1 && editor.keyboard.editor_target_);
 }
+
+void MenuContactDoesNotReopenEditor() {
+  for(bool docked : {false,true}) for(bool cancelled : {false,true}) {
+    WebHarness h;
+    h.keyboard.local_open_=true;h.keyboard.phone_=docked;
+    ui::TouchSelectionMenuRunner::running=true;
+    ui::TouchEvent down(EventType::kTouchPressed,5,0,{10,20});
+    h.keyboard.OnTouchEvent(&down);
+    CHECK(!down.stopped && !h.keyboard.activation_pending_ && h.keyboard.activation_contacts_.empty());
+    CHECK(h.keyboard.menu_contacts_.contains(5));
+    // Closing the menu during its command must not send this UP through the
+    // full-keyboard modal path or turn it into a fresh text-field activation.
+    ui::TouchSelectionMenuRunner::running=false;
+    ui::TouchEvent up(cancelled?EventType::kTouchCancelled:EventType::kTouchReleased,5,0,{10,20});
+    h.keyboard.OnTouchEvent(&up);
+    CHECK(!up.stopped && h.keyboard.menu_contacts_.empty());
+    h.Settle();CHECK(h.keyboard.local_opens==0);
+    h.keyboard.local_open_=false;
+    h.Down();h.Routed(true);h.Up();h.Settle();
+    CHECK(h.keyboard.local_opens==1);
+  }
+  WebHarness h;
+  ui::TouchSelectionMenuRunner::running=true;
+  ui::MouseEvent down(EventType::kMousePressed,0,0,{10,20});
+  h.keyboard.OnMouseEvent(&down);
+  CHECK(h.keyboard.menu_mouse_contact_ && !h.keyboard.activation_pending_);
+  ui::TouchSelectionMenuRunner::running=false;
+  ui::MouseEvent up(EventType::kMouseReleased,0,0,{10,20});
+  h.keyboard.OnMouseEvent(&up);h.Settle();
+  CHECK(!h.keyboard.menu_mouse_contact_ && h.keyboard.local_opens==0);
+}
 }  // namespace fixture
 
 int main() {
@@ -752,6 +790,7 @@ int main() {
       {"subframe-churn-only-invalidates-its-own-targets", fixture::SubframeChurnOnlyInvalidatesItsOwnTargets},
       {"excessive-subframe-churn-fails-closed", fixture::ExcessiveSubframeChurnFailsClosed},
       {"mouse-drag-and-native-address-gates", fixture::MouseAndNativeAddressKeepPhysicalGate},
+      {"menu-contact-keeps-native-target-and-no-editor-reopen", fixture::MenuContactDoesNotReopenEditor},
   };
   int failures = 0;
   for (const auto& test : cases) {

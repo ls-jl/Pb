@@ -15,6 +15,7 @@
 #include "pen_browser/pen_extension_permission_prompt.h"
 #include "pen_browser/pen_chrome_controls.h"
 #include "pen_browser/pen_preferences.h"
+#include "pen_browser/pen_local_keyboard_layout.h"
 #include "pen_browser/pen_renderer_status.h"
 #include "pen_browser/pen_overflow_paging.h"
 #include "pen_browser/pen_ui_geometry.h"
@@ -507,10 +508,16 @@ void Window::FlushPageZoom() {
     ApplyPageZoom();
   }
 }
+bool Window::KeyboardLandscapeInPortrait() const {
+  const auto bounds=widget_->GetWindowBoundsInScreen();
+  const auto saved=state_.global.find("keyboard_landscape_in_portrait");
+  return LocalKeyboardLandscapePreference(bounds.width(),bounds.height(),
+      saved==state_.global.end()?std::string_view():std::string_view(saved->second));
+}
 void Window::ApplyTheme() {
   dark_=Preference(state_.global,"ui_theme")=="dark";
   if (keyboard_) keyboard_->SetLocalUi(dark_, {});
-  if (keyboard_) keyboard_->SetLocalLandscape(PreferenceEnabled(state_.global, "keyboard_landscape_in_portrait"));
+  if (keyboard_) keyboard_->SetLocalLandscape(KeyboardLandscapeInPortrait());
   widget_->SetColorModeOverride(dark_?ui::ColorProviderKey::ColorMode::kDark:ui::ColorProviderKey::ColorMode::kLight);
   root_->SetBackground(views::CreateSolidBackground(Background(dark_)));
   StyleCapsuleSurface(toolbar_,dark_);
@@ -935,6 +942,7 @@ void Window::RebuildPanel(int scroll_offset) {
   auto edit=[&](const char* key){row(Text(key)+u"  "+ValueText(key,false),base::BindRepeating(&Window::BeginEdit,base::Unretained(this),std::string(key),Preference(state_.profile.settings,key),false));};
   auto toggle=[&](const char* key,bool global=false) {
     bool checked=PreferenceEnabled(global?state_.global:state_.profile.settings,key);
+    if(global && std::string_view(key)=="keyboard_landscape_in_portrait")checked=KeyboardLandscapeInPortrait();
     auto callback=base::BindRepeating(&Window::ChangePreference,base::Unretained(this),
         std::string(key),std::string(checked?"0":"1"),global);
     if (internal) {row(Text(key)+u"  "+Text(checked?"on":"off"),std::move(callback));return;}
@@ -1164,7 +1172,7 @@ void Window::RebuildPanel(int scroll_offset) {
     }
     case Panel::kAppearance: {
       choice("ui_theme",true);toggle("toolbar_auto_hide",true);toggle("toolbar_gesture_in_immersive",true);
-      if (!keyboard_ || !keyboard_->UsesDockedLayout())
+      if (LocalKeyboardStripPanel(root_->width(),root_->height()))
         toggle("keyboard_landscape_in_portrait",true);
       toggle("gpu_acceleration",true);info("renderer",Text(Renderer().c_str()));
       choice("page_zoom");choice("default_font_size");

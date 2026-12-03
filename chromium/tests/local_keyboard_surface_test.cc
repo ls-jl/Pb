@@ -45,9 +45,13 @@ struct NativeKeyboard {
   views::View* local_view_ = nullptr;
   bool local_landscape_in_portrait_ = false;
   bool phone_=false;
+  bool local_open_=false;
+  struct Callback {explicit operator bool()const{return false;}void Run(){}} local_changed_{};
+  struct WeakFactory {bool GetWeakPtr()const{return true;}} weak_factory_{};
+  void RefreshLocalState(bool) {}
   int inset_updates=0;
-  bool IsDockedOpen() const { return phone_; }
-  void ApplyPhoneInsets(bool visible) { assert(visible);++inset_updates; }
+  bool IsDockedOpen() const { return phone_&&local_open_; }
+  void ApplyPhoneInsets(bool visible) { if(visible)++inset_updates; }
   void SetLocalLandscape(bool);
   void LayoutLocal();
   void OnWidgetBoundsChanged(views::Widget*,const gfx::Rect&);
@@ -55,6 +59,20 @@ struct NativeKeyboard {
 #include "keyboard-surface-methods.inc"
 }
 int main() {
+  for (auto size : {gfx::Size{266,960},{280,936},{320,1024},{360,1280}}) {
+    for(auto dimensions : {size,gfx::Size{size.h,size.w}}) {
+      assert(pen::LocalKeyboardStripPanel(dimensions.w,dimensions.h));
+      assert(pen::LocalKeyboardLandscapePreference(dimensions.w,dimensions.h,""));
+      assert(!pen::LocalKeyboardLandscapePreference(dimensions.w,dimensions.h,"0"));
+      assert(pen::LocalKeyboardLandscapePreference(dimensions.w,dimensions.h,"1"));
+    }
+  }
+  for(auto size : {gfx::Size{568,1210},{600,1280},{800,1280},{1096,400}}) {
+    assert(!pen::LocalKeyboardStripPanel(size.w,size.h));
+    assert(!pen::LocalKeyboardLandscapePreference(size.w,size.h,""));
+    assert(!pen::LocalKeyboardLandscapePreference(size.h,size.w,"invalid"));
+  }
+  assert(!pen::LocalKeyboardStripPanel(0,936));
   assert(pen::LocalKeyboardUsesWideDock(1210,568));
   assert(!pen::LocalKeyboardUsesWideDock(936,280));
   assert(pen::LocalKeyboardUsesWideDock(1096,400));
@@ -98,6 +116,7 @@ int main() {
     views::View view;
     pen::NativeKeyboard keyboard{&widget,&view};
     keyboard.phone_=true;
+    keyboard.local_open_=true;
     keyboard.OnWidgetBoundsChanged(&widget,{});
     const auto surface=pen::LocalKeyboardPresentation(w,h,false,true,true);
     assert(view.dock_top==surface.y && view.bounds.y==surface.y && view.bounds.h==surface.height);
@@ -138,22 +157,27 @@ int main() {
     keyboard.SetLocalLandscape(true); // Preference may arrive before view creation.
     keyboard.local_view_=&keyboard_view;
     keyboard.LayoutLocal();
-    const auto initial=pen::LocalKeyboardPresentation(dimensions.w,dimensions.h,true);
+    const bool prefer=pen::LocalKeyboardStripPanel(dimensions.w,dimensions.h);
+    const bool docked=pen::LocalKeyboardDockedLayout(dimensions.w,dimensions.h,prefer);
+    const auto initial=pen::LocalKeyboardPresentation(dimensions.w,dimensions.h,prefer,docked,true);
     assert(keyboard_view.bounds.w==initial.width && keyboard_view.bounds.h==initial.height);
     for(bool enabled : {false,true,false,true}) {
       keyboard.SetLocalLandscape(enabled);
       keyboard.OnWidgetBoundsChanged(&widget,{});
-      const auto surface=pen::LocalKeyboardPresentation(dimensions.w,dimensions.h,enabled);
+      const bool wanted=enabled&&pen::LocalKeyboardStripPanel(dimensions.w,dimensions.h);
+      const bool dock=pen::LocalKeyboardDockedLayout(dimensions.w,dimensions.h,wanted);
+      const auto surface=pen::LocalKeyboardPresentation(dimensions.w,dimensions.h,wanted,dock,true);
       assert(keyboard_view.bounds.w==surface.width && keyboard_view.bounds.h==surface.height);
       assert(widget.root.bounds.w==dimensions.w && widget.root.bounds.h==dimensions.h);
       assert(keyboard_view.transform.m==surface.affine);
-      assert(surface.rotated==(enabled && dimensions.w>0 && dimensions.h>dimensions.w));
+      assert(surface.rotated==(wanted && dimensions.h>dimensions.w));
       if(!surface.width || !surface.height)continue;
       const auto& m=keyboard_view.transform.m;
       const double determinant=m[0]*m[3]-m[1]*m[2];
       assert(determinant==1);
       for(int layout=0;layout<3;++layout) for(int page=0;page<3;++page) {
-        const auto geometry=pen::LocalKeyboardBounds(surface.width,surface.height,layout,page);
+        const auto geometry=pen::LocalKeyboardBounds(surface.width,surface.height+surface.y,layout,page,
+            false,false,false,true,surface.y);
         std::vector<pen::LocalKeyboardRect> targets=geometry.keys;
         targets.push_back(geometry.preview);
         targets.insert(targets.end(),geometry.finish.begin(),geometry.finish.end());

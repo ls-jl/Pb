@@ -85,10 +85,22 @@ void NativeKeyboard::SetLocalChinesePreference(int layout,
 }
 
 void NativeKeyboard::SetLocalLandscape(bool enabled) {
-  if (phone_) return;
-  if (local_landscape_in_portrait_ == enabled) return;
+  const auto size=widget_->GetContentsView()->GetLocalBounds().size();
+  enabled=enabled && LocalKeyboardStripPanel(size.width(),size.height());
+  const bool docked=LocalKeyboardDockedLayout(size.width(),size.height(),enabled,
+      base::CommandLine::ForCurrentProcess()->HasSwitch("pen-tall-display-ui"));
+  if (local_landscape_in_portrait_ == enabled && phone_==docked) return;
+  if(local_open_ && phone_)ApplyPhoneInsets(false);
   local_landscape_in_portrait_ = enabled;
+  phone_=docked;
   LayoutLocal();
+  if(local_open_) {
+    const auto owner=weak_factory_.GetWeakPtr();
+    RefreshLocalState(true);
+    if(!owner)return;
+    if(local_open_)ApplyPhoneInsets(true);
+    if(local_changed_)local_changed_.Run();
+  }
 }
 
 void NativeKeyboard::LayoutLocal() {

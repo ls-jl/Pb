@@ -1,0 +1,189 @@
+diff --git a/ui/views/touchui/touch_selection_menu_views.cc b/ui/views/touchui/touch_selection_menu_views.cc
+index c63383f..84760d7 100644
+--- a/ui/views/touchui/touch_selection_menu_views.cc
++++ b/ui/views/touchui/touch_selection_menu_views.cc
+@@ -88,7 +88,8 @@ TouchSelectionMenuViews::TouchSelectionMenuViews(
+   set_adjust_if_offscreen(true);
+   SetFlipCanvasOnPaintForRTLUI(true);
+ 
+-  if (UsePenVerticalSelectionMenu()) {
++  vertical_ = UsePenVerticalSelectionMenu();
++  if (vertical_) {
+     SetBackgroundColor(ui::kColorSysSurface3);
+     auto layout = std::make_unique<BoxLayout>(BoxLayout::Orientation::kVertical);
+     layout->set_cross_axis_alignment(BoxLayout::CrossAxisAlignment::kStretch);
+@@ -100,35 +101,46 @@ TouchSelectionMenuViews::TouchSelectionMenuViews(
+ 
+ void TouchSelectionMenuViews::ShowMenu(const gfx::Rect& anchor_rect,
+                                        const gfx::Size& handle_image_size) {
++  menu_anchor_rect_ = anchor_rect;
++  menu_handle_size_ = handle_image_size;
+   CreateButtons();
++  UpdateAnchorRect();
++  BubbleDialogDelegateView::CreateBubble(this);
++  if (!FitMenuToWorkArea())
++    return;
++  GetWidget()->SetZOrderLevel(ui::ZOrderLevel::kFloatingWindow);
++  GetWidget()->Show();
++}
+ 
++void TouchSelectionMenuViews::UpdateAnchorRect() {
+   // After buttons are created, check if there is enough room between handles to
+   // show the menu and adjust anchor rect properly if needed, just in case the
+   // menu is needed to be shown under the selection.
+-  gfx::Rect adjusted_anchor_rect(anchor_rect);
++  gfx::Rect adjusted_anchor_rect(menu_anchor_rect_);
+   int menu_width = GetPreferredSize({}).width();
+   // TODO(mfomitchev): This assumes that the handles are center-aligned to the
+   // |achor_rect| edges, which is not true. We should fix this, perhaps by
+   // passing down the cumulative width occupied by the handles within
+   // |anchor_rect| plus the handle image height instead of |handle_image_size|.
+   // Perhaps we should also allow for some minimum padding.
+-  if (menu_width > anchor_rect.width() - handle_image_size.width()) {
++  if (menu_width > menu_anchor_rect_.width() - menu_handle_size_.width()) {
+     adjusted_anchor_rect.Inset(
+-        gfx::Insets::TLBR(0, 0, -handle_image_size.height(), 0));
++        gfx::Insets::TLBR(0, 0, -menu_handle_size_.height(), 0));
+   }
+   adjusted_anchor_rect.Outset(kMenuAnchorRectPadding);
+   SetAnchorRect(adjusted_anchor_rect);
++}
+ 
+-  BubbleDialogDelegateView::CreateBubble(this);
++bool TouchSelectionMenuViews::FitMenuToWorkArea() {
+   Widget* widget = GetWidget();
+   gfx::Rect bounds = widget->GetWindowBoundsInScreen();
+   gfx::Rect work_area = display::Screen::Get()
+                             ->GetDisplayNearestPoint(bounds.origin())
+                             .work_area();
+   if (base::CommandLine::ForCurrentProcess()->HasSwitch("pen-runtime")) {
+-    gfx::Rect protected_bounds(anchor_rect);
++    gfx::Rect protected_bounds(menu_anchor_rect_);
+     protected_bounds.Outset(kMenuAnchorRectPadding);
+-    protected_bounds.Inset(gfx::Insets::TLBR(0,0,-handle_image_size.height(),0));
++    protected_bounds.Inset(gfx::Insets::TLBR(0,0,-menu_handle_size_.height(),0));
+     const int above=std::clamp(protected_bounds.y()-work_area.y(),0,work_area.height());
+     const int end=std::clamp(protected_bounds.bottom(),work_area.y(),work_area.bottom());
+     const gfx::Rect upper(work_area.x(),work_area.y(),work_area.width(),above);
+@@ -138,7 +150,7 @@ void TouchSelectionMenuViews::ShowMenu(const gfx::Rect& anchor_rect,
+     };
+     if (!fits(upper) && !fits(lower)) {
+       CloseMenu();
+-      return;
++      return false;
+     }
+     work_area=fits(upper)?upper:lower;
+   }
+@@ -147,8 +159,7 @@ void TouchSelectionMenuViews::ShowMenu(const gfx::Rect& anchor_rect,
+     widget->SetBounds(bounds);
+   }
+ 
+-  widget->SetZOrderLevel(ui::ZOrderLevel::kFloatingWindow);
+-  widget->Show();
++  return true;
+ }
+ 
+ bool TouchSelectionMenuViews::IsMenuAvailable(
+@@ -183,7 +194,7 @@ TouchSelectionMenuViews::~TouchSelectionMenuViews() = default;
+ 
+ void TouchSelectionMenuViews::CreateButtons() {
+   DCHECK(client_);
+-  const bool vertical = UsePenVerticalSelectionMenu();
++  const bool vertical = vertical_;
+   for (const auto& command : kMenuCommands) {
+     if (!client_->IsCommandIdEnabled(command.command_id, can_paste_)) {
+       continue;
+@@ -197,7 +208,7 @@ void TouchSelectionMenuViews::CreateButtons() {
+     }
+   }
+ 
+-  if (vertical || ::features::IsTouchTextEditingRedesignEnabled()) {
++  if (vertical || expanded_ || ::features::IsTouchTextEditingRedesignEnabled()) {
+     for (const auto& command : kMenuSelectCommands) {
+       if (!client_->IsCommandIdEnabled(command.command_id, can_paste_)) {
+         continue;
+@@ -212,7 +223,7 @@ void TouchSelectionMenuViews::CreateButtons() {
+     }
+   }
+ 
+-  if (!vertical) {
++  if (!vertical && !expanded_) {
+     CreateButton(u"...",
+                  base::BindRepeating(&TouchSelectionMenuViews::EllipsisPressed,
+                                      base::Unretained(this)))
+@@ -229,7 +240,7 @@ LabelButton* TouchSelectionMenuViews::CreateButton(
+       std::move(callback), label, style::CONTEXT_TOUCH_MENU));
+   button->SetBorder(
+       CreateEmptyBorder(gfx::Insets::VH(0, kButtonHorizontalPadding)));
+-  button->SetMinSize(UsePenVerticalSelectionMenu() ? gfx::Size(176, 52)
++  button->SetMinSize(vertical_ ? gfx::Size(176, 52)
+                                                   : gfx::Size(0, kButtonMinHeight));
+   button->SetHorizontalAlignment(gfx::ALIGN_CENTER);
+   return button;
+@@ -255,8 +266,7 @@ void TouchSelectionMenuViews::WindowClosing() {
+ 
+ void TouchSelectionMenuViews::ButtonPressed(int command,
+                                             const ui::Event& event) {
+-  if (UsePenVerticalSelectionMenu() &&
+-      (!owner_ || ui::TouchSelectionMenuRunner::IsPenHandleActive()))
++  if (!owner_ || ui::TouchSelectionMenuRunner::IsPenHandleActive())
+     return;
+   ui::RecordTouchSelectionMenuCommandAction(command);
+   auto client=client_;
+@@ -267,8 +277,31 @@ void TouchSelectionMenuViews::ButtonPressed(int command,
+   }
+ }
+ 
+-void TouchSelectionMenuViews::EllipsisPressed(const ui::Event& event) {
++void TouchSelectionMenuViews::EllipsisPressed(const ui::Event&) {
+   ui::RecordTouchSelectionMenuEllipsisAction();
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch("pen-runtime")) {
++    if (!owner_ || !client_ || expanded_ ||
++        ui::TouchSelectionMenuRunner::IsPenHandleActive())
++      return;
++    // Keep the same native widget, input region and selection client. A new
++    // context-menu popup can lose the touch grab and enter a nested menu loop.
++    expanded_ = true;
++    const auto area = display::Screen::Get()
++                          ->GetDisplayNearestPoint(menu_anchor_rect_.origin())
++                          .work_area();
++    vertical_ = vertical_ || area.width() < 480;
++    auto layout = std::make_unique<BoxLayout>(vertical_
++        ? BoxLayout::Orientation::kVertical : BoxLayout::Orientation::kHorizontal);
++    if (vertical_)
++      layout->set_cross_axis_alignment(BoxLayout::CrossAxisAlignment::kStretch);
++    SetLayoutManager(std::move(layout));
++    RemoveAllChildViews();
++    CreateButtons();
++    UpdateAnchorRect();
++    SizeToContents();
++    FitMenuToWorkArea();
++    return;
++  }
+   auto client=client_;
+   CloseMenu();
+   if (client) {
+diff --git a/ui/views/touchui/touch_selection_menu_views.h b/ui/views/touchui/touch_selection_menu_views.h
+index 22f1ab6..54a30fa 100644
+--- a/ui/views/touchui/touch_selection_menu_views.h
++++ b/ui/views/touchui/touch_selection_menu_views.h
+@@ -61,6 +61,8 @@ class VIEWS_EXPORT TouchSelectionMenuViews : public BubbleDialogDelegateView {
+   void ButtonPressed(int command, const ui::Event& event);
+ 
+   void EllipsisPressed(const ui::Event& event);
++  void UpdateAnchorRect();
++  bool FitMenuToWorkArea();
+ 
+   // Helper to disconnect this menu object from its owning menu runner.
+   void DisconnectOwner();
+@@ -71,6 +73,10 @@ class VIEWS_EXPORT TouchSelectionMenuViews : public BubbleDialogDelegateView {
+   raw_ptr<TouchSelectionMenuRunnerViews> owner_;
+   const base::WeakPtr<ui::TouchSelectionMenuClient> client_;
+   const bool can_paste_;
++  bool expanded_ = false;
++  bool vertical_ = false;
++  gfx::Rect menu_anchor_rect_;
++  gfx::Size menu_handle_size_;
+ };
+ 
+ }  // namespace views

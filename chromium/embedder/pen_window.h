@@ -261,6 +261,7 @@ class Window final : public content::WebContentsDelegate,
   void ShowChoice(std::string key, bool global);
   void ChangePreference(std::string key, std::string value, bool global);
   void RememberKeyboardChinese(int layout);
+  bool KeyboardLandscapeInPortrait() const;
   void ApplyPreferences(bool reload);
   void ApplyPreferenceEffects(const PreferenceEffects&);
   bool AcceptPanelReply(uint64_t epoch) const;

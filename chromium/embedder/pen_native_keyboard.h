@@ -167,6 +167,8 @@ class NativeKeyboard final : public ui::InputMethodObserver,
   gfx::Point activation_point_;
   bool activation_pending_ = false;
   std::set<int> activation_contacts_;
+  std::set<int> menu_contacts_;
+  bool menu_mouse_contact_ = false;
   std::set<content::FrameTreeNodeId> retired_tap_frames_;
   base::OneShotTimer activation_timer_;
   base::RepeatingTimer poll_timer_;

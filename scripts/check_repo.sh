@@ -104,6 +104,7 @@ python3 chromium/tests/test_local_keyboard_controller.py
 python3 chromium/tests/test_local_keyboard_modes.py
 python3 chromium/tests/test_local_keyboard_actions.py
 python3 chromium/tests/test_local_keyboard_surface.py
+python3 chromium/tests/test_selection_menu_expansion.py
 python3 chromium/tests/test_local_keyboard_theme.py
 python3 chromium/tests/test_local_keyboard_theme_view.py
 python3 chromium/tests/test_local_keyboard_press.py

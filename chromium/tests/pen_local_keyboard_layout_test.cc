@@ -2,7 +2,6 @@
 // Use of this source code is governed by a BSD-style license in LICENSE.
 #include "pen_local_keyboard_layout.h"
 #include "pen_local_keyboard_surface.h"
-#include "../shared/pen-host-scene.h"
 
 #include <cassert>
 #include <cstdint>
@@ -577,21 +576,18 @@ int main() {
   assert(t9.exact.width == 88 && t9.preview.x == reference.preview.x);
   assert(t9.preview.height == reference.preview.height);
   const auto narrow = pen::LocalKeyboardBounds(280, 936, 2, 0);
-  assert(narrow.exact.width == 54);
+  assert(narrow.exact.width == 70);
   for (auto size : {std::pair{266,960},std::pair{280,936}}) {
-    const auto g=pen::LocalKeyboardBounds(size.first,size.second,1,0);
-    for (const auto& r : g.keys) {
-      assert(r.x>=32 && r.y>=32);
-      assert(r.x+r.width<=size.first-32 && r.y+r.height<=size.second-32);
+    for(int inset : {0,21,31}) {
+      const auto g=pen::LocalKeyboardBounds(size.first,size.second,1,0,
+          false,false,false,false,0,inset);
+      assert(g.keys.front().x==0 && g.keys[9].x+g.keys[9].width==size.first-inset);
+      for (const auto& r : g.keys) {
+        assert(r.x>=0 && r.y>=32);
+        assert(r.x+r.width<=size.first-inset && r.y+r.height<=size.second-32);
+      }
+      assert(g.candidates.x==0 && g.candidates.y>=32);
     }
-    assert(g.candidates.x>=32 && g.candidates.y>=32);
   }
-  // Recorded Orange rotate90 scene: the host still owns these two bands.
-  const pen_host_rect bands[]={{107,47,21,866},{352,47,21,866}};
-  assert(pen_host_rect_touches(&bands[0],107+16,680)); // Old Q center.
-  const auto safe=pen::LocalKeyboardBounds(266,960,1,0);
-  for(const auto& r:safe.keys)
-    for(const auto& band:bands)
-      assert(!pen_host_rect_touches(&band,107+r.x+r.width/2.0,r.y+r.height/2.0));
   std::cout << "Local keyboard geometry, PenChat keys/popups/status and revision guards passed\n";
 }

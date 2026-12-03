@@ -5,6 +5,7 @@
 #include "pen_browser/pen_keyboard_edit.h"
 #include "pen_browser/pen_keyboard_session.h"
 #include "pen_browser/pen_local_keyboard_layout.h"
+#include "pen_browser/pen_local_keyboard_surface.h"
 #include "pen_browser/pen_local_keyboard_view.h"
 
 #include "base/command_line.h"
@@ -23,6 +24,7 @@
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "ui/aura/window.h"
+#include "ui/touch_selection/touch_selection_menu_runner.h"
 #include "ui/base/ime/input_method.h"
 #include "ui/base/ime/text_input_client.h"
 #include "ui/events/event.h"
@@ -57,9 +59,8 @@ NativeKeyboard::NativeKeyboard(views::Widget* widget, views::Textfield* address,
       address_confirm_(std::move(address_confirm)) {
   const auto* command = base::CommandLine::ForCurrentProcess();
   const auto bounds=widget_->GetWindowBoundsInScreen();
-  phone_=command->HasSwitch("pen-tall-display-ui") ||
-      LocalKeyboardUsesWideDock(bounds.width(),bounds.height()) ||
-      (bounds.height()>bounds.width() && LocalKeyboardUsesPenChat(bounds.width(),bounds.height()));
+  phone_=LocalKeyboardDockedLayout(bounds.width(),bounds.height(),false,
+      command->HasSwitch("pen-tall-display-ui"));
   bool required = command->HasSwitch("pen-runtime") || command->HasSwitch("pen-session");
   session_ = ResolveKeyboardSession(command->GetSwitchValueASCII("pen-session"), required,
       required ? std::string() : base::Uuid::GenerateRandomV4().AsLowercaseString());
@@ -164,6 +165,19 @@ void NativeKeyboard::OnTouchEvent(ui::TouchEvent* event) {
   if ((event->flags() & ui::EF_IS_SYNTHESIZED) &&
       event->type() != ui::EventType::kTouchCancelled) return;
   const int id = event->pointer_details().id;
+  if(event->type()==ui::EventType::kTouchPressed) {
+    menu_contacts_.erase(id);
+    auto* menu=ui::TouchSelectionMenuRunner::GetInstance();
+    if(menu && menu->IsRunning()) {
+      menu_contacts_.insert(id);
+      CancelTap();
+      return;
+    }
+  } else if(menu_contacts_.contains(id)) {
+    if(event->type()==ui::EventType::kTouchReleased ||
+       event->type()==ui::EventType::kTouchCancelled)menu_contacts_.erase(id);
+    return;
+  }
   if ((event->type() == ui::EventType::kTouchReleased ||
        event->type() == ui::EventType::kTouchCancelled) && !activation_contacts_.count(id)) {
     if (local_open_ && !phone_) event->StopPropagation();
@@ -202,6 +216,18 @@ void NativeKeyboard::OnTouchEvent(ui::TouchEvent* event) {
   }
 }
 void NativeKeyboard::OnMouseEvent(ui::MouseEvent* event) {
+  if(event->type()==ui::EventType::kMousePressed) {
+    menu_mouse_contact_=false;
+    auto* menu=ui::TouchSelectionMenuRunner::GetInstance();
+    if(menu && menu->IsRunning()) {
+      menu_mouse_contact_=true;
+      CancelTap();
+      return;
+    }
+  } else if(menu_mouse_contact_) {
+    if(event->type()==ui::EventType::kMouseReleased)menu_mouse_contact_=false;
+    return;
+  }
   if (local_open_ && (!phone_ || (local_view_ && local_view_->GetBoundsInScreen().Contains(
       event->root_location()+widget_->GetWindowBoundsInScreen().OffsetFromOrigin())))) return;
   if (event->flags() & ui::EF_IS_SYNTHESIZED) return;

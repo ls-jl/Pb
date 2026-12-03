@@ -7,6 +7,12 @@
 #include "pen_local_keyboard_layout.h"
 
 namespace pen {
+inline bool LocalKeyboardDockedLayout(int width,int height,bool landscape_in_portrait,
+                                     bool calibrated_tall=false) {
+  if(height>width && landscape_in_portrait && LocalKeyboardStripPanel(width,height))return false;
+  return calibrated_tall || LocalKeyboardUsesWideDock(width,height) ||
+      (height>width && LocalKeyboardUsesPenChat(width,height));
+}
 struct LocalKeyboardSurface {
   int width, height;
   bool rotated;
