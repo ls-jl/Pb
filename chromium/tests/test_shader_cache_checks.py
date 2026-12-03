@@ -54,7 +54,7 @@ class ShaderCacheChecksTests(unittest.TestCase):
                     self.assertTrue(evidence['shader_restart']['verified'])
                     self.assertEqual(calls,[('native',.2,'warm-restart')])
                     self.assertEqual(commands,['miniapp_cli start home index','cat /owned/chromium.log',
-                        'miniapp_cli start 8001237796221269 index','miniapp_cli start 8001237796221269 frame'])
+                        'miniapp_cli start 8001237796221269 browser','miniapp_cli start 8001237796221269 frame'])
                 else:
                     with self.assertRaises(AssertionError):exec(code,namespace)
                     self.assertNotIn('verified',evidence['shader_restart'])
