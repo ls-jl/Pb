@@ -23,6 +23,7 @@
 #include "pen_browser/pen_keyboard_mailbox.h"
 #include "pen_browser/pen_keyboard_queue.h"
 #include "pen_browser/pen_keyboard_edit.h"
+#include "pen_browser/pen_keyboard_edge_contacts.h"
 #include "pen_browser/pen_local_keyboard_modes.h"
 #include "ui/base/ime/input_method_observer.h"
 #include "ui/base/clipboard/clipboard_sequence_number_token.h"
@@ -53,6 +54,8 @@ class NativeKeyboard final : public ui::InputMethodObserver,
   bool IsLocalOpen() const;
   bool UsesDockedLayout() const { return phone_; }
   bool IsDockedOpen() const { return phone_ && local_open_; }
+  gfx::Rect DockedInputBounds() const;
+  void SetProtectedEdgeReady(bool);
   void UpdateDockedInsets(const gfx::Rect& page_bounds);
   void OnViewportPresented(const viz::LocalSurfaceId&,int top_inset);
   void CancelPendingCenter() { center_on_present_=false; }
@@ -167,6 +170,7 @@ class NativeKeyboard final : public ui::InputMethodObserver,
   gfx::Point activation_point_;
   bool activation_pending_ = false;
   std::set<int> activation_contacts_;
+  KeyboardEdgeContacts edge_contacts_;
   std::set<int> menu_contacts_;
   bool menu_mouse_contact_ = false;
   std::set<content::FrameTreeNodeId> retired_tap_frames_;

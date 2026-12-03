@@ -107,6 +107,8 @@ executable("pen_browser") {
     "pen_keyboard_emoji.h",
     "pen_page_canvas.h",
     "pen-page-tools-edge.h",
+    "pen-keyboard-region.h",
+    "pen_keyboard_edge_contacts.h",
     "pen_keyboard_queue.cc",
     "pen_keyboard_mailbox.cc",
     "pen_keyboard_mailbox.h",

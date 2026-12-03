@@ -168,7 +168,7 @@ class LocalKeyboardButton final : public views::MdTextButton {
       }
     }
   }
-  void HandleTouch(ui::TouchEvent* event) {
+  void HandleTouch(ui::TouchEvent* event,bool tap_only=false) {
     // Buttons are discrete controls, not double-tap/scroll targets. Commit on
     // raw UP; swallow any recognizer/synthetic mouse echo of the same touch.
     raw_touch_ = true;
@@ -180,8 +180,8 @@ class LocalKeyboardButton final : public views::MdTextButton {
       touch_id_ = id;
       long_pressed_ = false;
       SetState(STATE_PRESSED);
-      BeginRepeat();
-      if (long_press_)
+      BeginRepeat(!tap_only);
+      if (long_press_ && !tap_only)
         touch_hold_timer_.Start(FROM_HERE, base::Milliseconds(500), this,
                                 &LocalKeyboardButton::TouchLongPress);
     } else if (event->type() == ui::EventType::kTouchCancelled) {
@@ -308,12 +308,12 @@ class LocalKeyboardButton final : public views::MdTextButton {
     auto callback = long_press_;
     callback.Run();
   }
-  void BeginRepeat() {
+  void BeginRepeat(bool allowed=true) {
     repeat_timer_.Stop();
     repeat_active_ = false;
     repeat_cancelled_ = false;
     repeat_count_ = 0;
-    if (!repeat_ || !GetEnabled() || !IsDrawn()) return;
+    if (!allowed || !repeat_ || !GetEnabled() || !IsDrawn()) return;
     repeat_active_ = true;
     repeat_timer_.Start(FROM_HERE, base::Milliseconds(450), this,
                         &LocalKeyboardButton::RepeatKey);
@@ -761,7 +761,7 @@ bool LocalKeyboardView::HandleTouch(ui::TouchEvent* event) {
     views::View::ConvertPointToTarget(this, target.get(), &point);
     ui::TouchEvent forwarded(*event);
     forwarded.set_location(point);
-    static_cast<LocalKeyboardButton*>(target.get())->HandleTouch(&forwarded);
+    static_cast<LocalKeyboardButton*>(target.get())->HandleTouch(&forwarded,edge_tap_only_);
   }
   return true;
 }
@@ -1179,11 +1179,20 @@ void LocalKeyboardView::SetDockTop(int top) {
   InvalidateLayout();
 }
 
+void LocalKeyboardView::SetProtectedEdgeReady(bool ready) {
+  if(protected_edge_ready_==ready)return;
+  protected_edge_ready_=ready;
+  key_bounds_dirty_=true;
+  InvalidateLayout();
+}
+
 void LocalKeyboardView::Layout(PassKey) {
   auto g = LocalKeyboardBounds(width(), height()+dock_top_, state_.layout, state_.page,
       !emoji_category_ && LocalKeyboardCanExpand(state_.layout, state_.page, state_.password,
                              state_.preedit, state_.candidates.size()),
-      state_.password, candidates_expanded_, state_.rounded_display,dock_top_,PageToolsRightInset());
+      state_.password, candidates_expanded_, state_.rounded_display,dock_top_,
+      LocalKeyboardContentRightInset(width(),height()+dock_top_,state_.phone,
+                                    protected_edge_ready_,PageToolsRightInset()));
   const auto place=[this](LocalKeyboardRect rect,int inset=0) {
     auto bounds=Rect(rect,inset);
     bounds.Offset(0,-dock_top_);

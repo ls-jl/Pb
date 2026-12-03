@@ -14,6 +14,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include "pen_keyboard_edge_contacts.h"
 
 #define FROM_HERE 0
 
@@ -31,9 +32,11 @@ struct Vector2d {
   int LengthSquared() const { return x * x + y * y; }
 };
 struct Point {
-  int x = 0, y = 0;
-  Point operator+(Vector2d offset) const { return {x + offset.x, y + offset.y}; }
-  Vector2d operator-(Point other) const { return {x - other.x, y - other.y}; }
+  int px = 0, py = 0;
+  int x() const { return px; }
+  int y() const { return py; }
+  Point operator+(Vector2d offset) const { return {px + offset.x, py + offset.y}; }
+  Vector2d operator-(Point other) const { return {px - other.px, py - other.py}; }
   bool operator==(const Point&) const = default;
 };
 }  // namespace gfx
@@ -147,11 +150,13 @@ struct TouchSelectionMenuRunner {
 
 namespace views {
 struct TouchSelectionMenuRunnerViews {
-  static bool IsPointInRunningMenu(gfx::Point p){return ui::TouchSelectionMenuRunner::running && p.x<400;}
+  static bool IsPointInRunningMenu(gfx::Point p){return ui::TouchSelectionMenuRunner::running && p.x()<400;}
 };
 struct Bounds {
+  bool enabled=true;
   gfx::Vector2d OffsetFromOrigin() const { return {100, 200}; }
-  bool Contains(gfx::Point point) const { return point.x >= 500 && point.y >= 200; }
+  bool Contains(gfx::Point point) const { return enabled && point.x() >= 500 && point.y() >= 200; }
+  int width() const { return 936; }
 };
 struct Textfield : ui::TextInputClient {
   Bounds GetBoundsInScreen() const { return {}; }
@@ -199,10 +204,14 @@ struct NavigationHandle {
 }  // namespace content
 
 namespace pen {
+int test_edge_inset=0;
+int PageToolsRightInset() { return test_edge_inset; }
 // This is an effect sink, not the production Views press state machine.
 struct LocalKeyboardView {
-  bool HandleTouch(ui::TouchEvent*) { return false; }
+  bool HandleTouch(ui::TouchEvent*) { ++touches;return handle; }
   views::Bounds GetBoundsInScreen() const { return {}; }
+  bool ProtectedEdgeReady() const { return edge_ready; }
+  void SetEdgeTapOnly(bool) {}
   void CancelHeldKeys() { held = false; ++cancellations; }
   void SetTouchBlocked(bool value) {
     blocked = value;
@@ -210,6 +219,8 @@ struct LocalKeyboardView {
     if (value) CancelHeldKeys();
   }
   bool blocked = false, held = false;
+  bool edge_ready=false,handle=false;
+  int touches=0;
   int cancellations = 0;
   std::vector<bool> blocking_calls;
 };
@@ -217,6 +228,7 @@ struct LocalKeyboardView {
 class NativeKeyboard {
  public:
   void OnTouchEvent(ui::TouchEvent* event);
+  views::Bounds DockedInputBounds() const { return {phone_ && local_open_}; }
   void OnMouseEvent(ui::MouseEvent* event);
   void OnBlur();
   void Activate(gfx::Point point, base::TimeTicks event_time);
@@ -260,6 +272,7 @@ class NativeKeyboard {
   LocalKeyboardView* local_view_ = nullptr;
   views::Widget* widget_ = nullptr;
   std::set<int> activation_contacts_;
+  KeyboardEdgeContacts edge_contacts_;
   std::set<int> menu_contacts_;
   bool menu_mouse_contact_=false;
   std::set<content::FrameTreeNodeId> retired_tap_frames_;
@@ -775,11 +788,36 @@ void MenuContactDoesNotReopenEditor() {
   CHECK(outside.keyboard.local_opens==1 && outside.keyboard.menu_contacts_.empty());
   ui::TouchSelectionMenuRunner::running=false;
 }
+void ProtectedEdgeNeverReachesPage() {
+  Harness h;
+  h.keyboard.phone_=true;h.keyboard.id_="edge-target";
+  h.view.edge_ready=true;h.view.handle=true;
+  pen::test_edge_inset=21;
+  ui::TouchEvent down(EventType::kTouchPressed,21,0,{930,400});
+  h.keyboard.OnTouchEvent(&down);
+  CHECK(down.stopped && h.view.touches==1);
+  ui::TouchEvent move(EventType::kTouchMoved,21,0,{900,400});
+  h.keyboard.OnTouchEvent(&move);
+  CHECK(move.stopped && h.view.touches==1 && h.view.cancellations>0);
+  ui::TouchEvent up(EventType::kTouchReleased,21,0,{900,400});
+  h.keyboard.OnTouchEvent(&up);
+  CHECK(up.stopped && h.keyboard.activation_contacts_.empty() && !h.view.blocked);
+  // A stale compositor region must not reopen an editor or reach the page.
+  h.keyboard.local_open_=false;
+  const auto activation=h.keyboard.activation_;
+  ui::TouchEvent stale(EventType::kTouchPressed,22,0,{930,400});
+  h.keyboard.OnTouchEvent(&stale);
+  CHECK(stale.stopped && h.keyboard.activation_==activation && h.keyboard.activation_contacts_.empty());
+  ui::TouchEvent stale_up(EventType::kTouchReleased,22,0,{930,400});
+  h.keyboard.OnTouchEvent(&stale_up);CHECK(stale_up.stopped);
+  pen::test_edge_inset=0;
+}
 }  // namespace fixture
 
 int main() {
   struct Case { const char* name; void (*run)(); };
   const Case cases[] = {
+      {"protected-edge-swipe-and-stale-region-never-reach-page",fixture::ProtectedEdgeNeverReachesPage},
       {"stale-terminal-preserves-new-contact", fixture::StaleTerminalPreservesNewContact},
       {"synthetic-cancel-removes-contacts-and-unblocks", [] { fixture::CancelContacts(true); }},
       {"physical-cancel-removes-contacts-and-unblocks", [] { fixture::CancelContacts(false); }},

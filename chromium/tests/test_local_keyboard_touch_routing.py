@@ -61,7 +61,7 @@ struct LocalKeyboardButton:views::View{
  base::WeakPtr<views::View>GetWeakPtr(){return AsWeakPtr();}
  int calls=0,cancels=0;gfx::Point last;
  void CancelPendingPress(){++cancels;}
- void HandleTouch(ui::TouchEvent*e){++calls;last=e->local;}
+ void HandleTouch(ui::TouchEvent*e,bool=false){++calls;last=e->local;}
 };
 struct LocalKeyboardView:views::View{
  bool HandleTouch(ui::TouchEvent*);
@@ -69,7 +69,7 @@ struct LocalKeyboardView:views::View{
  views::ScrollView*history_scroll_=nullptr;
  struct HistoryPress{int id,x,y,offset;bool dragging=false;};
  std::optional<HistoryPress> history_press_;
- bool touch_blocked_=false;std::set<int>key_touch_contacts_;
+ bool touch_blocked_=false,edge_tap_only_=false;std::set<int>key_touch_contacts_;
  base::WeakPtr<views::View>key_touch_target_;views::Widget widget;
  views::View*hit=nullptr;gfx::Point queried;
  views::Widget*GetWidget(){return&widget;}

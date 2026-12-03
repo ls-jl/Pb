@@ -11,6 +11,7 @@
 #include "pen-gesture.h"
 #include "pen-admission.h"
 #include "pen-system-edge.h"
+#include "../shared/pen-keyboard-region.h"
 #include "pen-gate-trace.h"
 #include "pen-time.h"
 #include "pen-touch-ids.h"
@@ -62,6 +63,9 @@ struct pen_input {
     struct pen_touch_lease lease;
     unsigned group_size;
     bool system_owned;
+    bool keyboard_group;
+    char *keyboard_path;
+    uint64_t keyboard_generation;
     int tools_right_inset;
     const char *session;
     int output_rotation;
@@ -277,7 +281,7 @@ static int gesture_policy(void)
 static bool gesture_enabled(struct pen_input *input)
 {
     // Bit 0 is the toolbar, bit 1 is Back, and bit 2 is right-edge tools.
-    int policy=gesture_policy();
+    int policy=input->keyboard_group ? 0 : gesture_policy();
     const struct pen_touch_config *config=&input->decoder.config;
     pen_gesture_back_policy(input->gesture,config->width<config->height?config->width:config->height,policy&2);
     pen_gesture_tools_policy(input->gesture,config->width,config->height,input->tools_right_inset,policy&4);
@@ -373,20 +377,24 @@ static void emit(void *data,enum pen_touch_event event,int id,double x,double y,
     struct pen_input *input=data;
     if(input->decoder.clock_failed) {clock_failure(input);return;}
     if(input->lease_path){
-        if(event==PEN_TOUCH_CANCEL){input->group_size=0;input->system_owned=false;}
+        if(event==PEN_TOUCH_CANCEL){input->group_size=0;input->system_owned=false;input->keyboard_group=false;}
         if(event==PEN_TOUCH_DOWN && !input->group_size++){
             // The decoder already produced rotated logical Weston coordinates.
             int shortest=input->decoder.config.width<input->decoder.config.height?
                 input->decoder.config.width:input->decoder.config.height;
             int strip=shortest/25;
+            struct pen_keyboard_region keyboard={0};
+            input->keyboard_group=pen_keyboard_region_read(input->keyboard_path,&keyboard,
+                input->session,input->keyboard_generation,input->decoder.config.width,input->decoder.config.height) &&
+                pen_keyboard_region_contains(&keyboard,x,y);
             input->system_owned=y<(strip>8?strip:8) ||
-                pen_tools_system_owns_right(input->decoder.config.width,input->tools_right_inset,x);
+                (pen_tools_system_owns_right(input->decoder.config.width,input->tools_right_inset,x) && !input->keyboard_group);
             if(input->system_owned)pen_launch_count(input->evidence,input->last_clock_ns,PEN_EDGE_CONTACT);
         }
         if(event==PEN_TOUCH_UP && input->group_size)--input->group_size;
         if(!input->system_owned)emit_admitted(data,event,id,x,y,time);
         if(event==PEN_TOUCH_FRAME){
-            if(!input->group_size)input->system_owned=false;
+            if(!input->group_size){input->system_owned=false;input->keyboard_group=false;}
             arm_gesture(input);
         }
         return;
@@ -993,6 +1001,14 @@ int pen_input_create(struct weston_compositor *c, const struct pen_kms *kms, str
         if(!input->edge)goto fail;
     } else if (!input->session || strlen(input->session) != 32 ||
                asprintf(&input->lease_path,"%s/touch-lease",directory)<0)goto fail;
+    if(input->lease_path && input->tools_right_inset>0) {
+        const char *ipc=getenv("XDG_RUNTIME_DIR");
+        int generation=0;
+        if(ipc && ipc[0]=='/' && !number("CHROMIUM_PLATFORM_GENERATION",1,INT32_MAX,&generation)) {
+            input->keyboard_generation=(uint64_t)generation;
+            if(asprintf(&input->keyboard_path,"%s/%s",ipc,PEN_KEYBOARD_REGION_FILE)<0)goto fail;
+        }
+    }
     input->gesture=pen_gesture_create(deliver,toggle,input);
     if(!input->gesture)goto fail;
     pen_gesture_set_back_handler(input->gesture,swipe_back);
@@ -1047,7 +1063,7 @@ fail:
     pen_gesture_destroy(input->gesture);
     pen_admission_destroy(input->admission);
     pen_system_edge_destroy(input->edge);
-    free(input->lease_path); free(input->device_path); free(input->scene_path); free(input->gate); free(input);
+    free(input->keyboard_path); free(input->lease_path); free(input->device_path); free(input->scene_path); free(input->gate); free(input);
     return -1;
 }
 
@@ -1070,7 +1086,7 @@ void pen_input_destroy(struct pen_input *input)
     pen_admission_destroy(input->admission);
     pen_system_edge_destroy(input->edge);
     free(input->trace);
-    free(input->lease_path); free(input->device_path); free(input->scene_path); free(input->gate); free(input);
+    free(input->keyboard_path); free(input->lease_path); free(input->device_path); free(input->scene_path); free(input->gate); free(input);
 }
 
 bool pen_input_trace_start(struct pen_input *input, uint64_t now)

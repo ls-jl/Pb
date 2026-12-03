@@ -67,6 +67,9 @@ class LocalKeyboardView final : public views::View {
   void ShowClipboard(const std::deque<std::u16string>& entries,uint64_t revision);
   void CancelHeldKeys();
   void SetTouchBlocked(bool blocked);
+  void SetProtectedEdgeReady(bool ready);
+  bool ProtectedEdgeReady() const { return protected_edge_ready_; }
+  void SetEdgeTapOnly(bool enabled) { edge_tap_only_=enabled; }
   bool HandleTouch(ui::TouchEvent* event);
 
  protected:
@@ -92,6 +95,7 @@ class LocalKeyboardView final : public views::View {
 
   LocalKeyboardState state_;
   int dock_top_ = 0;
+  bool protected_edge_ready_ = false,edge_tap_only_ = false;
   base::RepeatingCallback<void(std::string)> action_;
   base::RepeatingCallback<void(gfx::Range)> select_;
   raw_ptr<LocalKeyboardPreview> preview_ = nullptr;

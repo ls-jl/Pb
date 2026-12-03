@@ -315,9 +315,9 @@ struct Harness {
     return event.handled;
   }
   void Down() { Gesture(EventType::kGestureTapDown); }
-  void Raw(EventType type, int id = 1, gfx::Point point = {}) {
+  void Raw(EventType type, int id = 1, gfx::Point point = {},bool tap_only=false) {
     ui::TouchEvent event(type, id, point);
-    button->HandleTouch(&event);
+    button->HandleTouch(&event,tap_only);
     CHECK(event.handled);
   }
   void Tap() { Gesture(EventType::kGestureTap); Gesture(EventType::kGestureEnd); }
@@ -342,6 +342,19 @@ void ShortTouch() {
   h.Tap(); CHECK(h.clicks == std::vector<int64_t>{449});
   Clock::Advance(2000); CHECK(h.clicks.size() == 1 && h.repeats.empty());
   h.NextTouchWorks();
+}
+
+void EdgeTapHasNoHoldOrRepeat() {
+  Harness h;
+  for(int i=0;i<2;++i) {
+    const auto clicks=h.clicks.size();
+    h.Raw(EventType::kTouchPressed,1,{},true);
+    CHECK(Clock::Pending()==0);
+    Clock::Advance(600);
+    CHECK(h.repeats.empty() && h.long_presses.empty());
+    h.Raw(EventType::kTouchReleased,1,{},true);
+    CHECK(h.clicks.size()==clicks+1);
+  }
 }
 void ShortMouse() {
   Harness h;
@@ -638,6 +651,7 @@ void RawTouchIgnoresMouseCaptureLoss() {
 std::vector<Case> Cases() {
   return {
       {"raw-rapid-keys-no-gesture-delay-or-echo", RawRapidKeys},
+      {"edge-tap-has-no-repeat-or-long-press", EdgeTapHasNoHoldOrRepeat},
       {"raw-cancel-recovery", RawCancelAndRecovery},
       {"raw-long-press-and-repeat", RawLongPressAndRepeat},
       {"raw-click-deletes-button", RawDestructiveClick},

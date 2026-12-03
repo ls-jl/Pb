@@ -85,6 +85,11 @@ struct LocalKeyboardChoicePress {
 inline constexpr int kLocalKeyboardCandidateHeight = 44;
 inline constexpr int kLocalKeyboardPortraitPreeditHeight = 24;
 
+inline int LocalKeyboardContentRightInset(int width,int height,bool docked,
+                                          bool protected_edge_ready,int system_inset) {
+  return docked && height>width && protected_edge_ready ? 0 : system_inset;
+}
+
 inline std::vector<LocalKeyboardRect> LocalKeyboardCandidateCells(
     int width, const std::vector<int>& measured, bool expanded, bool exact = false) {
   std::vector<LocalKeyboardRect> cells;

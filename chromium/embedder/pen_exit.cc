@@ -18,7 +18,7 @@ int RequestedExitCode() { return exit_code.load(); }
 bool WriteSessionFile(const std::string& workdir, const std::string& name, const std::string& value) {
   if (name != "gpu-mode" && name != "profile-mode" && name != "display-mode" && name != "browser-exit.json"
       && name != "browser-ready" && name != "browser-renderer" && name != "gpu-profile" && name != "capture-endpoint"
-      && name != "toolbar-gesture.enabled" && name != "prefer-60hz") return false;
+      && name != "toolbar-gesture.enabled" && name != "prefer-60hz" && name != "keyboard-input-region") return false;
   if (value.size() > 4096) return false;
   int directory = open(workdir.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
   struct stat st;

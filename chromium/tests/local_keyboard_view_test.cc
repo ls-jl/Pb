@@ -193,7 +193,8 @@ class LocalKeyboardCandidates;
 int Foreground(bool) { return 0; }
 int Surface(bool) { return 0; }
 int KeyboardSurface(bool) { return 0; }
-int PageToolsRightInset() { return 0; }
+int test_right_inset=0;
+int PageToolsRightInset() { return test_right_inset; }
 void StyleChromeAction(views::MdTextButton*) {}
 const int* ActionIcon(const std::string& action) {
   static const int icon = 1;
@@ -723,7 +724,32 @@ void HistoryHasReadableRows() {
   }
 }
 
+void ProtectedPortraitWidth() {
+  for(int w:{266,280}) {
+    const int h=w==266?960:936;
+    pen::test_right_inset=21;
+    pen::LocalKeyboardView view({},{});
+    const auto surface=pen::LocalKeyboardPresentation(w,h,false,true,false);
+    view.SetDockTop(surface.y);view.SetBoundsRect({0,surface.y,w,surface.height});
+    auto state=view.state_;state.phone=true;state.preedit=u"ni";state.candidates={u"\u4f60"};
+    view.Update(state);view.Layout(0);
+    assert(view.keys_->width()==w-21);
+    const int key_top=view.keys_->bounds().y;
+    view.SetProtectedEdgeReady(true);view.Layout(0);
+    assert(view.keys_->width()==w && view.keys_->bounds().y==key_top);
+    assert(view.scroll_->bounds().x==1 && view.preedit_->bounds().x==0);
+    const auto g=pen::LocalKeyboardBounds(w,h,0,0,true,false,false,false,surface.y,0);
+    auto expected=pen::Rect(g.candidates,1);expected.Offset(0,-surface.y);
+    assert(view.scroll_->bounds()==expected);
+    view.SetProtectedEdgeReady(false);view.Layout(0);
+    assert(view.keys_->width()==w-21 && view.keys_->bounds().y==key_top);
+  }
+  pen::test_right_inset=0;
+  std::cout<<"PASS portrait full-width readiness/failure fallback and unchanged key origin\n";
+}
+
 int main() {
+  ProtectedPortraitWidth();
   HistoryHasReadableRows();
   ReuseShiftAndCallbacks();
   CandidatesDoNotRebuildOrRestyle();

@@ -99,6 +99,7 @@ python3 chromium/tests/test_production_embedder.py
 python3 chromium/tests/test_invisible_ime_scroll.py
 python3 chromium/tests/test_pen_pinyin_engine.py --sanitizers
 python3 chromium/tests/test_local_keyboard_layout.py
+python3 chromium/tests/test_keyboard_edge_input.py
 python3 chromium/tests/test_screen_safety.py
 python3 chromium/tests/test_local_keyboard_controller.py
 python3 chromium/tests/test_local_keyboard_modes.py

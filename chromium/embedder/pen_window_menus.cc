@@ -20,9 +20,11 @@
 #include "pen_browser/pen_overflow_paging.h"
 #include "pen_browser/pen_ui_geometry.h"
 #include "pen_browser/pen_exit.h"
+#include "pen_browser/pen-keyboard-region.h"
 #include <algorithm>
 #include <array>
 #include <cstdlib>
+#include <cstring>
 #include "base/check_op.h"
 #include "base/command_line.h"
 #include "base/functional/bind.h"
@@ -1733,6 +1735,30 @@ bool Window::CanOpenPageTools() const {
 void Window::PublishGesturePolicy() {
   const auto workdir=base::CommandLine::ForCurrentProcess()->GetSwitchValuePath("pen-workdir");
   if(workdir.empty())return;
+  const auto keyboard_region=keyboard_?keyboard_->DockedInputBounds():gfx::Rect();
+  if(PageToolsRightInset()>0 && keyboard_input_region_!=keyboard_region) {
+    keyboard_input_region_=keyboard_region;
+    const auto* command=base::CommandLine::ForCurrentProcess();
+    const auto session=command->GetSwitchValueASCII("pen-session");
+    const char* ipc=std::getenv("XDG_RUNTIME_DIR");
+    unsigned generation=0;
+    bool written=false;
+    if(ipc && ipc[0]=='/' && session.size()==32 &&
+        base::StringToUint(command->GetSwitchValueASCII("pen-control-generation"),&generation) && generation) {
+      pen_keyboard_region region={};
+      region.magic=PEN_KEYBOARD_REGION_MAGIC;region.version=1;
+      region.width=root_->width();region.height=root_->height();
+      region.top=keyboard_region.y();region.bottom=keyboard_region.bottom();
+      region.generation=generation;std::memcpy(region.session,session.data(),32);
+      // One small /run tmpfs publication per transition, before painting the
+      // full-width keys. Failure retains the existing tappable-width layout.
+      written=WriteSessionFile(ipc,PEN_KEYBOARD_REGION_FILE,
+          std::string(reinterpret_cast<const char*>(&region),sizeof(region)));
+    }
+    keyboard_input_region_written_=written;
+    if(!written && !keyboard_region.IsEmpty())LOG(WARNING)<<"Pen keyboard edge region publication failed";
+  }
+  if(keyboard_)keyboard_->SetProtectedEdgeReady(keyboard_input_region_written_ && !keyboard_region.IsEmpty());
   const GURL& url=contents_->GetLastCommittedURL();
   bool immersive=fullscreen_ || url.DomainIs("yunys.mihoyo.com") || url.DomainIs("ys.mihoyo.com");
   bool enabled=CanToggleToolbar() &&

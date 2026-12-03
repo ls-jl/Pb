@@ -383,6 +383,8 @@ class Window final : public content::WebContentsDelegate,
   base::OneShotTimer toolbar_timer_;
   int display_refresh_millihz_=0;
   std::optional<char> gesture_policy_;
+  std::optional<gfx::Rect> keyboard_input_region_;
+  bool keyboard_input_region_written_=false;
   uint64_t toolbar_visibility_epoch_ = 0;
   CapsuleState capsule_;
   PageHeadPull page_head_pull_;

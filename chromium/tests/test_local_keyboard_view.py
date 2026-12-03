@@ -47,6 +47,7 @@ def main():
         "void LocalKeyboardView::Update(",
         "void LocalKeyboardView::SetEmojiPage(",
         "void LocalKeyboardView::SetDockTop(",
+        "void LocalKeyboardView::SetProtectedEdgeReady(",
         "void LocalKeyboardView::ShowPopup(",
         "void LocalKeyboardView::ShowClipboard(",
         "void LocalKeyboardView::Layout(",

@@ -117,6 +117,18 @@ void NativeKeyboard::LayoutLocal() {
   local_view_->SetTransform(gfx::Transform::Affine(m[0], m[1], m[2], m[3], m[4], m[5]));
 }
 
+gfx::Rect NativeKeyboard::DockedInputBounds() const {
+  if(!IsDockedOpen() || !local_view_ || !local_view_->IsDrawn() || !CurrentTarget() ||
+      !widget_->IsActive())return {};
+  const auto size=widget_->GetContentsView()->GetLocalBounds().size();
+  if(size.width()>=size.height())return {};
+  return local_view_->bounds();
+}
+
+void NativeKeyboard::SetProtectedEdgeReady(bool ready) {
+  if(local_view_)local_view_->SetProtectedEdgeReady(ready);
+}
+
 void NativeKeyboard::ApplyPhoneInsets(bool visible) {
   if (!phone_) return;
   auto* view=web_contents()?web_contents()->GetRenderWidgetHostView():nullptr;
@@ -264,7 +276,10 @@ void NativeKeyboard::CloseLocal(const char* status, const char* detail) {
   local_query_pending_ = false;
   local_candidates_ = {}; local_text_.clear(); local_status_.clear(); ++local_revision_;
   local_modes_.ResetSession();
-  if (local_view_) local_view_->SetVisible(false);
+  if (local_view_) {
+    local_view_->SetProtectedEdgeReady(false);
+    local_view_->SetVisible(false);
+  }
   if (clear && client && client->HasCompositionText()) client->ClearCompositionText();
   if (owner && owner->local_changed_) owner->local_changed_.Run();
 }
@@ -308,6 +323,7 @@ void NativeKeyboard::SuspendLocal() {
   // not allow another job to accumulate behind it on the engine sequence.
   local_query_pending_ = false;
   local_view_->CancelHeldKeys();
+  local_view_->SetProtectedEdgeReady(false);
   local_view_->SetVisible(false);
   OpenSystem();
 }

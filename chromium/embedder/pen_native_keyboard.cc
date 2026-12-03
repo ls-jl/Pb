@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 #include "pen_browser/pen_native_keyboard.h"
+#include "pen_browser/pen_page_canvas.h"
+#include "ui/events/event_target.h"
 #include "pen_browser/pen_keyboard_edit.h"
 #include "pen_browser/pen_keyboard_session.h"
 #include "pen_browser/pen_local_keyboard_layout.h"
@@ -67,7 +69,7 @@ NativeKeyboard::NativeKeyboard(views::Widget* widget, views::Textfield* address,
   if (session_.empty()) LOG(ERROR) << "Pen keyboard disabled: invalid host session";
   input_method_ = widget_->GetInputMethod();
   if (input_method_) input_method_->AddObserver(this);
-  widget_->GetNativeWindow()->AddPreTargetHandler(this);
+  widget_->GetNativeWindow()->AddPreTargetHandler(this,ui::EventTarget::Priority::kSystem);
   widget_->AddObserver(this);
 }
 NativeKeyboard::~NativeKeyboard() {
@@ -166,6 +168,24 @@ void NativeKeyboard::OnTouchEvent(ui::TouchEvent* event) {
       event->type() != ui::EventType::kTouchCancelled) return;
   const int id = event->pointer_details().id;
   const gfx::Point screen=event->root_location()+widget_->GetWindowBoundsInScreen().OffsetFromOrigin();
+  const auto type=event->type();
+  const auto edge_event=type==ui::EventType::kTouchPressed?KeyboardEdgeContacts::Event::kDown:
+      type==ui::EventType::kTouchReleased?KeyboardEdgeContacts::Event::kUp:
+      type==ui::EventType::kTouchCancelled?KeyboardEdgeContacts::Event::kCancel:KeyboardEdgeContacts::Event::kMove;
+  const bool over_keyboard=local_view_ && local_view_->ProtectedEdgeReady() &&
+      DockedInputBounds().Contains(event->root_location());
+  const bool consume_edge=edge_contacts_.Feed(edge_event,id,event->root_location().x(),
+      event->root_location().y(),widget_->GetWindowBoundsInScreen().width(),PageToolsRightInset(),id_,over_keyboard);
+  if(local_view_)local_view_->SetEdgeTapOnly(edge_contacts_.protected_group());
+  if(consume_edge) {
+    CancelTap();activation_contacts_.clear();key_contact_phone_=false;
+    if(local_view_) {
+      local_view_->CancelHeldKeys();
+      local_view_->SetTouchBlocked(edge_contacts_.active());
+    }
+    event->StopPropagation();
+    return;
+  }
   if(event->type()==ui::EventType::kTouchPressed) {
     menu_contacts_.erase(id);
     if(views::TouchSelectionMenuRunnerViews::IsPointInRunningMenu(screen)) {

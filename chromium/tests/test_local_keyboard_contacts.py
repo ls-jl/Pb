@@ -68,7 +68,8 @@ def main():
             "-Wall", "-Wextra", "-Werror", "-UNDEBUG",
             "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
             "-fno-sanitize-recover=all", "-fno-pie", "-no-pie",
-            "-I" + str(root), str(project / "chromium/tests/local_keyboard_contacts_test.cc"),
+            "-I" + str(root), "-I" + str(project / "chromium/embedder"),
+            str(project / "chromium/tests/local_keyboard_contacts_test.cc"),
             "-o", str(binary),
         ], check=True, timeout=60)
         subprocess.run([str(binary)], check=True, timeout=15,
