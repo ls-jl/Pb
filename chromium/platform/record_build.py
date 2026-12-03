@@ -54,7 +54,9 @@ if __name__ == '__main__':
     sys.path.insert(0,str(project/'chromium'))
     from repaint_policy import command_window
     from protocol_inputs import verify as verify_protocol
+    from feedback_inputs import verify as verify_feedback
     protocol = verify_protocol(output / 'protocol')
+    feedback = verify_feedback(output / 'feedback')
     arguments=sys.argv[6:]
     separator=arguments.index('--gpu-command')
     command,gpu_command=arguments[:separator],arguments[separator+1:]
@@ -93,6 +95,7 @@ if __name__ == '__main__':
         'compile_command': command,
         'backend_dependency_inputs': backend_inputs,
         'protocol_generation': protocol,
+        'feedback_generation': feedback,
         'gpu_reader': {'version':'gpu-v1','sha256':digest(output/'pen-gpu-reader.so'),
                        'compile_command':gpu_command,'dependency_inputs':sdk_inputs},
         'repaint_window_trial_ms': command_window(command),

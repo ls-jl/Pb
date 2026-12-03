@@ -52,10 +52,15 @@ fi
 python3 "$PROJECT/chromium/platform/protocol_inputs.py" --output "$OUTPUT/protocol" \
     --scanner "${WAYLAND_SCANNER:-$CHROMIUM_SDK_ROOT/host/packages/usr/bin/wayland-scanner}" \
     --xml "$protocols/unstable/linux-dmabuf/linux-dmabuf-unstable-v1.xml"
+python3 "$PROJECT/chromium/platform/feedback_inputs.py" --output "$OUTPUT/feedback" \
+    --source "$SOURCE/libweston/compositor.c" \
+    --scanner "${WAYLAND_SCANNER:-$CHROMIUM_SDK_ROOT/host/packages/usr/bin/wayland-scanner}" \
+    --xml "$protocols/stable/presentation-time/presentation-time.xml"
 command=(clang-18 --target=aarch64-linux-gnu --sysroot="$SDK" -fuse-ld=lld-18 \
     "${trial_flags[@]}" \
     -std=c11 -O2 -fPIC -shared -Wall -Wextra -Werror \
     -I"$PROJECT/chromium/platform/weston-config" -I"$HEADERS" -I"$OUTPUT/protocol" \
+    -I"$OUTPUT/feedback" \
     -I"$SOURCE/libweston" -I"$SDK/usr/include/pixman-1" -I"$SDK/usr/include/libdrm" \
     -I"$PROJECT/chromium/platform" -I"$SDK/usr/include/glib-2.0" -I"$SDK/usr/lib/aarch64-linux-gnu/glib-2.0/include" \
     "$PROJECT/chromium/platform/pen-kms.c" "$PROJECT/chromium/platform/pen-backend.c" \

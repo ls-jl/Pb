@@ -42,6 +42,7 @@
 #include "pixman-renderer.h"
 #include "renderer-gl/gl-renderer.h"
 #include "linux-dmabuf.h"
+#include "pen-weston-feedback.h"
 
 /* Protocol setup is exported by the pinned libweston-10. */
 int linux_dmabuf_setup(struct weston_compositor *compositor);
@@ -295,6 +296,8 @@ static int finish_frame(void *data)
 {
     struct pen_output *output = data;
     if (pen_trace_current(output->trace)) pen_trace_finish(output->trace, monotonic_ns());
+    if(output->frame_invalid)
+        weston_presentation_feedback_discard_list(&output->base.feedback_list);
     weston_output_finish_frame(&output->base, &output->presented,
         output->frame_invalid?WP_PRESENTATION_FEEDBACK_INVALID:0);
     return 1;

@@ -19,7 +19,7 @@
 struct wl_event_source {int milliseconds;};
 struct wl_event_loop {int unused;};
 struct weston_compositor {void *wl_display;};
-struct weston_output {struct weston_compositor *compositor;};
+struct weston_output {struct weston_compositor *compositor;unsigned feedback_list;};
 struct pen_frame {uint32_t fb;void *bo;};
 struct pen_frame_timing {uint64_t atomic_begin_ns,atomic_done_ns;};
 struct pen_frame_metrics {unsigned frames;};
@@ -53,6 +53,10 @@ static uint32_t physical_fb;
 static int submit_result=1,failures,freed,damage;
 static bool disable_failure,irq_ready;
 static struct pen_frame_timing *pen_trace_current(struct pen_frame_timing *t){return t;}
+static void pen_trace_finish(struct pen_frame_timing *t,uint64_t ns){(void)t;(void)ns;}
+static void weston_presentation_feedback_discard_list(unsigned *feedback){*feedback=0;}
+static void weston_output_finish_frame(struct weston_output *o,const struct timespec *t,uint32_t flags)
+{assert(t&&(!(flags&WP_PRESENTATION_FEEDBACK_INVALID)||!o->feedback_list));o->feedback_list=0;}
 static uint64_t monotonic_ns(void){return clock_ns;}
 static struct pen_backend *backend(struct weston_compositor *c){(void)c;return &b;}
 static void pen_frame_record(struct pen_frame_metrics *m,uint64_t a,uint64_t z){assert(z>=a);++m->frames;}
@@ -126,6 +130,8 @@ int main(void)
     ++clock_ns;publish(b.display_dir,session,2,PEN_FOCUS_PANEL);
     assert(!display_refresh(&b)&&!b.kms.current_fb&&!physical_fb&&!b.display_allowed&&!input.permitted);
     assert(freed==2&&output.gpu.fb==102&&!output.kms_frame&&output.frame_invalid);
+    output.base.feedback_list=3;
+    assert(finish_frame(&output)==1&&!output.base.feedback_list);
     assert(output.metrics.frames==1&&input.cancellations==1);
     publish(b.display_dir,session,1,PEN_FOCUS_CLEAR);
     assert(!display_refresh(&b)&&!b.display_allowed);

@@ -7,7 +7,7 @@ from test_mpp_video_encoder_rates import method
 
 root=Path(__file__).resolve().parents[2]
 source=(root/'chromium/platform/pen-backend.c').read_text()
-signatures=('static int complete_present(', 'static void cancel_kms_sources(',
+signatures=('static int finish_frame(void *data)', 'static int complete_present(', 'static void cancel_kms_sources(',
     'static int kms_ready(', 'static int kms_timeout(', 'static bool display_current(',
     'static int present(', 'static int display_refresh(void *data)\n{')
 actual='\n'.join(method(source,s) for s in signatures)
