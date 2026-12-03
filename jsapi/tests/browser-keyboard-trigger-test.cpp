@@ -64,6 +64,11 @@ struct TouchEvent {
     void StopPropagation() {}
 };
 using MouseEvent = TouchEvent;
+struct TouchSelectionMenuRunner {
+    static inline bool running = false;
+    static TouchSelectionMenuRunner* GetInstance() { static TouchSelectionMenuRunner value; return &value; }
+    bool IsRunning() const { return running; }
+};
 }
 struct Widget {
     gfx::Point GetWindowBoundsInScreen() { return {20, 30}; }
@@ -106,6 +111,8 @@ public:
     bool key_contact_phone_ = false;
     LocalView* local_view_ = nullptr;
     std::set<int> activation_contacts_;
+    std::set<int> menu_contacts_;
+    bool menu_mouse_contact_ = false;
     std::set<content::FrameTreeNodeId> retired_tap_frames_;
     Timer activation_timer_;
     int admitted = 0;
