@@ -59,9 +59,28 @@ memory policy, JIT, site-isolation or GPU-driver change was made.
   Weston, owned plane, tracing/fixture processes and temporary tools were cleaned
   up; MiniApp host and boot identity were unchanged, with no newly retained KO.
 
-The focused installation/test was on ordinary Y02 only. Orange, Y02-1 and Y07
-were inspected read-only, not upgraded or counted as hardware acceptance for
-this package. The fix is not conditioned on a model or hostname.
+The initial focused installation/test was on ordinary Y02. After the user
+identified Y02-1 as the affected device, its installed engine was checked and
+was still the pre-fix binary. The same ordinary AMR was installed there without
+changing its version or browser database.
+
+On Y02-1, the restored real Kimi tab loaded successfully. Four untraced
+checkpoints spanning 105 seconds retained the same renderer PID and birth
+identity, with GPU presentation reported for the session. The homepage remained
+visible and its input opened the built-in keyboard; no login or text submission
+was performed. The first input tap did not show the keyboard, while a later tap
+after expanding the capsule did. This verifies keyboard availability, not
+single-tap timing or focus reliability. It does not constitute a separate
+pre-fix bad-message trace on Y02-1 or acceptance of authenticated Kimi features.
+
+Y02-1's existing four tab IDs, Profile and settings were preserved. Normal Home
+shutdown released the browser processes and owned plane; no new module remained,
+and the MiniApp host/boot identities were unchanged. The bounded wake helper and
+temporary capture/input tools were removed. Private evidence is under the
+`devices/Y02-1/` subdirectory of the observation root below.
+
+Orange and Y07 were inspected read-only, not upgraded or counted as hardware
+acceptance for this package. The fix is not conditioned on a model or hostname.
 
 ## Candidate
 
