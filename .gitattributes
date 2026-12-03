@@ -11,3 +11,5 @@ chromium/kernel-patches/*.patch whitespace=-blank-at-eol,-blank-at-eof,-space-be
 chromium/mpp-driver-patches/*.patch whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab
 # Keep the upstream license/exception texts byte-identical, including final blanks.
 chromium/driver-patches/LICENSES/* -text whitespace=-blank-at-eof
+# Locked vendor source retains upstream bytes; hashes are checked by test_rga_source.py.
+chromium/third_party/librga/** -text -whitespace

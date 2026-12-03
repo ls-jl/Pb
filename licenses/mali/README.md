@@ -34,9 +34,13 @@ alone does not satisfy kernel source obligations. GPU-primary development and
 conditionally redistributable GPU delivery are now the target; GPU is not
 inherently private. For any distributed kernel/module, provide matching source,
 patches, configuration and relevant build/install scripts under the applicable
-GPLv2 distribution requirements. The separate source-bundle/offline-rebuild
-evidence does not yet establish public source availability or stock-device ABI
-compatibility.
+GPLv2 distribution requirements. Source-bundle/offline-rebuild evidence and
+stock-device ABI checks remain separate. Matching sources for the 1.1.3 modules
+are now public; see the
+[versioned source-delivery entry](../../chromium/source-delivery/README.md)
+for actual module hashes, complete source downloads and the allocator materials
+embedded in the AMR. Older managed-kernel source companions are not substitutes
+for that release's stock-target sources.
 
 The public Chromium archive hook now verifies actual Mali inputs instead of a
 blanket GPU ban. This is not release approval: development assembly still needs
@@ -51,13 +55,15 @@ unreviewed KO inputs are not cleared merely by the userspace grant.
 `dev` selects g29 through the canonical pin, not a timed diagnostic override.
 `mali-driver-profile` binds staging, manifests and native launch to that pin.
 There is no automatic g13 fallback; its old pin and attribution remain under
-`retired/g13p0/` for explicit historical rollback only. This does not change
-`main`, approve a public release, or certify every firmware.
+`retired/g13p0/` for explicit historical rollback only. The 1.1.3 sources have
+also been integrated into `main`; this does not certify every firmware or
+turn the development test package into a sandbox-qualified production release.
 
 The Y02 build additionally supplies `--native-system-heap` and the existing
 matched stock link/helper/source inputs when assembling the runtime. The heap
-remains restricted to its exact reviewed board/boot/module/source pins, with
-owned-resource teardown. Ordinary development sessions need neither diagnostic
+uses its reviewed kernel-feature, module and source checks, with owned-resource
+teardown. Device discovery alone does not authorize module loading.
+Ordinary development sessions need neither diagnostic
 capture nor a test timeout. Other models' existing real system heaps are not
 replaced. Missing hardware support can take the existing auto CPU startup
 fallback; it cannot select g13 implicitly.

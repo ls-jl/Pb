@@ -174,6 +174,10 @@ Helper 必须通过 `scripts/build_gpu_helpers.sh` 在新的 `GPU_BUILD_SOURCE`
 
 ## 设备与许可
 
+内核模块源码、补丁、配置、构建方法和逐版本对应关系统一见
+[对应源码交付入口](chromium/source-delivery/README.md)。其中列出了 1.1.3 实际分发的
+四个 KO、完整 GPU 源码下载及 AMR 内分配器源码的提取和核对方法。
+
 每次用 `adb -s <serial>` 明确设备，按 [设备矩阵](tools/ADB_DEVICE_MATRIX.md)
 核对架构和 SKU；不得向手机或 ARMv7 安装 ARM64 产物。测试使用独立数据
 目录，结束清理本次进程、plane、转发和模块，不清用户数据。

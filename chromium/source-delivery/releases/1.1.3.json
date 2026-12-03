@@ -1,0 +1,36 @@
+{
+  "schema": "pb-development-test-source-index-v1",
+  "version": "1.1.3",
+  "amr_sha256": "a76a5d3eb4039b33431922cf1e980fe26bca7c8224c406291da4daa799fa78fc",
+  "modules": {
+    "bifrost_kbase.ko": "f7c960b7c201be3b7c84389dc63e3e16d40f8db50a765521d164c2400d169670",
+    "pen_gpu_platform.ko": "f0b1d53bb1fffc14ba80dc3e8c860f8a84ead7ee2bbc5a2c94d39387e0d7562a",
+    "pen_gpu_power.ko": "fca8cae862dc1992a3b9e9dd4102f6210bc87283ef71ddd63b8157d22f8fdd31",
+    "pen_system_heap.ko": "50ca842ae3bf6e6512609af47d92c4133e4a17e1af7eae384afe63d6e139c22f"
+  },
+  "kernel_upstream": {
+    "revision": "acdf68dc443a7c9a68be769abc6cf4d85617f283",
+    "tree": "b43acf827e54177453b8097668356a9ae4fa2c03"
+  },
+  "stock_source": {
+    "file": "stock-gpu-source.tar.gz",
+    "sha256": "5de13b4a842d132fd2a1ab32ab6f2f52cb466213eaed6df2c4738a7489309281",
+    "bytes": 253391074,
+    "source_manifest_sha256": "c05227fd209db5c794f98cfa93355035f62c601dbfb059f972e65a0e9358828a",
+    "scope": [
+      "bifrost_kbase.ko",
+      "pen_gpu_platform.ko",
+      "pen_gpu_power.ko"
+    ]
+  },
+  "allocator": {
+    "source_path_in_amr": "assets/browser-runtime/share/licenses/pen-system-heap/SOURCE.tar.gz",
+    "sha256": "fa91e8f5a647dfe12ece0049c1a074c36dee60f01d38a7dad865c602108f6249",
+    "kernel_reference": "stock-gpu-source.tar.gz/reference.git",
+    "build_instructions": "SOURCE.tar.gz/README.md"
+  },
+  "limits": [
+    "Matching preferred sources and build inputs; not formal security, patent or whole-product legal approval.",
+    "Original AMR development/sandbox acceptance fields remain unchanged."
+  ]
+}

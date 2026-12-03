@@ -207,6 +207,7 @@ python3 chromium/tests/test_stock_sync_abi.py
 python3 chromium/tests/test_g17_source_bundle.py
 python3 chromium/tests/test_g17_source_companion.py
 python3 chromium/tests/test_g17_stock_source.py
+python3 chromium/tests/test_source_delivery_index.py
 python3 chromium/tests/test_remote_shell.py
 python3 chromium/tests/test_browser_spawn.py
 python3 chromium/tests/test_native_supervisor.py

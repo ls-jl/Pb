@@ -194,6 +194,11 @@ pass; see [source boundaries](tools/REPOSITORY_SNAPSHOT.md).
 
 ## Devices And Licensing
 
+See the [corresponding-source entry](chromium/source-delivery/README.md) for the
+four kernel modules actually shipped in 1.1.3, their source/patch locations,
+configuration and build inputs, public GPU source kit and embedded allocator
+source. The version index and offline checker bind these materials to the AMR.
+
 Use explicit `adb -s <serial>` and the [device matrix](tools/ADB_DEVICE_MATRIX.md).
 Install only on verified ARM64 pens, never phones or ARMv7 devices. The test
 appId is `8001237796221269`; retain WPE appId `8001779591038449` and user data.

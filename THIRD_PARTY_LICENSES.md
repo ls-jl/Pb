@@ -14,6 +14,12 @@ The removed whole-WPE runtime is not part of this standalone package; its old
 binary inventory and WebKit packaging obligations are not this package's bill
 of materials. Historical Chromium reports retain their original artifact scope.
 
+The current release-specific source entry is
+[`chromium/source-delivery/README.md`](chromium/source-delivery/README.md).
+It maps every shipped 1.1.3 KO to its matching source, build inputs, notices and
+public download. Old experimental/source-only reports are not the current bill
+of materials.
+
 ## Chromium And Its Dependencies
 
 Chromium-derived embedder files retain their BSD notices and
@@ -29,13 +35,14 @@ license for a different binary. Preserve the original
 Weston, Wayland, Mesa, fonts and other assembled dependencies retain their own
 licenses and must appear in the matching runtime notice bundle.
 
-## Chromium Application Icon
+## Pb Application Icon
 
-The root `icon.png` is the unmodified official Chromium 256x256 image.
-Its pinned source, SHA256 and upstream BSD-3-Clause notice are included in
-[`assets/licenses/chromium-icon/`](assets/licenses/chromium-icon/README.md)
-and travel with the MiniApp package. It is not relicensed under this project's
-MIT license and does not imply upstream endorsement.
+The current root `icon.png` is the project's 240x240 Pb element tile, not the
+Chromium logo. Generation, fixed Noto font source, asset hashes and the unchanged
+SIL Open Font License are recorded in
+[`assets/licenses/pb-icon/`](assets/licenses/pb-icon/README.md).
+Retained historical Chromium-logo notices under `assets/licenses/chromium-icon/`
+apply to that older asset, not to the current icon.
 
 ## Shared Adaptation Code Provenance
 
@@ -90,11 +97,12 @@ public binary release, dependency-license or sandbox acceptance.
 Pinned MPP inputs retain their [Apache-2.0](chromium/licenses/mpp-Apache-2.0.txt)
 and [MIT](chromium/licenses/mpp-MIT.txt) texts. libv4l-utils retains its
 [LGPL notice](chromium/licenses/v4l-utils-COPYING.libv4l.txt).
-libv4l-rkmpp's [COPYING](chromium/licenses/libv4l-rkmpp-COPYING.txt) says
-LGPL-2.1 while some source headers say GPL-2.0-or-later. Preserve both; public
-binary delivery remains blocked until that discrepancy is clarified. A build
-recipe's label does not override source headers. A library's presence is not
-hardware-codec acceptance.
+The historical libv4l-rkmpp candidate's
+[COPYING](chromium/licenses/libv4l-rkmpp-COPYING.txt) says LGPL-2.1 while some
+source headers say GPL-2.0-or-later. Preserve both; distribution of that plugin
+remains blocked until the discrepancy is clarified. It is not shipped in the
+1.1.3 direct-MPP package. A build recipe's label does not override source
+headers. A library's presence is not hardware-codec acceptance.
 
 ## Source-Built Rockchip RGA
 
@@ -105,12 +113,16 @@ not by the removed WPE binary. It retains the original
 per-file copyright headers in the delivered source kit.
 See [source and reproduction scope](licenses/rga/README.md) and
 [Chromium source-copy evidence](tools/CHROMIUM_SOURCE_COPY_WORKER_STATUS.md).
+The complete 52-file locked source is now included at
+[`chromium/third_party/librga/`](chromium/third_party/librga/), including
+`im2d_api/im2d.h` and its companion headers; original file bytes and grants are
+preserved. This optional userspace library is not carried in normal 1.1.3.
 Older binary/header experiments remain historical evidence; their hashes do
 not prove a source-built candidate's provenance or approve a runtime dependency.
 
 ## Mali G52 Userspace Driver
 
-The explicit GPU stage uses the unmodified G52 g13p0 GBM driver pinned in
+The explicit GPU stage uses the unmodified G52 g29p1 GLES driver pinned in
 [`licenses/mali/source.json`](licenses/mali/source.json), under the
 [ARM Mali Driver EULA](licenses/mali/END_USER_LICENCE_AGREEMENT.txt).
 Sections 1.1(ii) and 1.2 grant conditional redistribution rights, not an
@@ -125,47 +137,45 @@ GPU delivery, not blanket approval of existing private artifacts. Distributed
 kernel/modules require matching GPL source delivery and artifact-specific
 checks. The root project license does not relicense third-party components.
 
-## Source-Only Mali Kernel Patch Candidates
+## Distributed Mali Kernel Modules And Allocator
 
-`chromium/driver-patches/0001-g17-balance-opp-helper-reference.patch` and
-`0002-g17-unwind-platform-power-on-failures.patch`, together with
-`0003-g17-own-opp-regulator-enables.patch` and
-`0004-g17-unwind-prepared-clock-references.patch` and
-`0005-g17-drain-platform-power-before-detach.patch` and
-`0006-g17-track-runtime-pm-and-drain-suspend-work.patch` and
-`0007-g17-drain-and-unregister-per-device-monitor.patch` and
-`0008-g17-account-platform-regulator-enables.patch`, modify pinned Rockchip
-g17 source. Core/definitions declare `GPL-2.0 WITH Linux-syscall-note`;
-devfreq declares `GPL-2.0`, and the Rockchip platform file declares GPL version 2
-without that exception. The syscall note is not extended to other files.
-Original ARM/Rockchip notices remain when applying each patch. Unmodified
-upstream license and exception texts are in
-`chromium/driver-patches/LICENSES/`; the exact source revision and test boundary
-are documented in that directory's README.
+The 1.1.3 public test AMR carries `bifrost_kbase.ko`, `pen_gpu_power.ko`,
+`pen_gpu_platform.ko` and `pen_system_heap.ko`. The first three have a complete
+[matching GPU source kit](https://cdn.ls-jl.cn/chromium-source/1.1.3/stock-gpu-source.tar.gz)
+with an offline Git snapshot of the fixed non-Android Rockchip kernel,
+patches/overlays, interfaces, configurations, build/link scripts and notices.
+The [immutable version index](chromium/source-delivery/releases/1.1.3.json)
+binds those materials and all four module hashes to the actual AMR.
 
-These candidates are applied only in explicit isolated source tests/compiles,
-never by runtime builders. They are not distributed KOs or userspace drivers.
-They do not establish ABI compatibility, hardware acceptance or
-corresponding-source compliance for any existing private kernel binary.
+Preferred sources remain in `chromium/driver-patches/`, `driver-overlays/`,
+`driver-module/` and `kernel-compat/`; do not duplicate them in another tree.
+The published kit records the exact normal `g17-reset-refs` patch order.
+Original ARM/Rockchip notices are retained. New kernel/helper files are
+GPL-2.0-only; upstream files retain their individual grants. Where declared,
+`Linux-syscall-note` is retained, not extended to other files. The differing
+retained SPDX lines in `mali_kbase_devfreq.c` do not establish a new exception
+for that file. Full upstream texts are in `chromium/driver-patches/LICENSES/`
+and the source kit. The root project license does not relicense them.
 
-The later [public source-only companion](https://github.com/ls-jl/WPE4YDPv2/tree/source/g17-managed-20261020)
-publishes all eleven driver/four kernel patches, exact configs, original build
-scripts and notices against the fixed public Rockchip base. It retains the
-per-file grants; `mali_kbase_devfreq.c` has differing retained SPDX lines and
-this delivery conservatively relies on GPLv2 without asserting an exception for
-that file. No binary is published or newly approved. See the
-[publication and reproduction evidence](tools/CHROMIUM_G17_PUBLIC_SOURCE_STATUS.md)
-for limits, including complete-source duties for future binary distribution.
+The cached allocator in `chromium/kernel-experiments/dma-heap/` follows the
+matching kernel system heap and allocation UAPI. Its Google, Linaro and TI
+notice blocks remain verbatim, and new code is GPL-2.0-only. Despite the
+historical directory name, this module is now present in the normal development
+package. Its exact preferred source, Makefile, upstream notices, build receipt
+and GPL texts accompany the AMR in
+`assets/browser-runtime/share/licenses/pen-system-heap/`. Its kernel baseline
+and config/reference linking inputs are in the matching GPU source kit.
+The repository also contains `chromium/scripts/build_system_heap.py` and the
+native owner/installation source under `chromium/runtime/`.
+
+The earlier managed-kernel source companion and diagnostic cohorts are
+different artifacts. They cannot replace corresponding source for this stock
+cohort. No MPP or Panfrost KO is shipped in 1.1.3. Borrowing an existing firmware
+driver at runtime is distinct from distributing that driver in this AMR.
+Source correspondence does not certify stock ABI, independent bit-for-bit
+rebuilds, every device or whole-product binary-release acceptance.
 
 ## Summary
-
-The source-only cached DMA-heap experiment in
-`chromium/kernel-experiments/dma-heap/` follows the matching kernel system heap
-and allocation UAPI. Its Google, Linaro and TI notices are retained, including
-verbatim upstream notice blocks. New code is GPL-2.0-only, not project MIT;
-no syscall exception is asserted. It is excluded from the normal runtime and
-provides no general KO, driver or browser release approval. Its README records
-the fixed base, compile prerequisites and limited native qualification.
 
 | Material | License / Boundary |
 | --- | --- |
@@ -173,9 +183,11 @@ the fixed base, compile prerequisites and limited native qualification.
 | Relocated DMA-BUF, gesture and Mali helpers | Project license; preserve original attribution |
 | Views pinyin decoder and resources | Upstream MIT, PenChat Apache-2.0, Rime Apache-2.0; retained origin caveats above |
 | Optional source-built Linux RGA | Apache-2.0 and retained permissive header notices |
-| MPP / libv4l-utils / libv4l-rkmpp | Original notices above; disputed plugin blocks public delivery |
+| MPP / libv4l-utils | Original Apache/MIT and LGPL notices above |
+| Historical libv4l-rkmpp candidate | Disputed plugin not in 1.1.3; its own distribution remains blocked |
 | Optional `gpu/mali/lib/libmali.so.1` | ARM Mali Driver EULA; userspace binary only |
 | Mali/kernel patches | GPL-2.0; Linux-syscall-note only where declared upstream |
+| Shipped stock GPU helpers and cached system-heap module | GPLv2/per-file upstream terms; exact sources, configs and build inputs indexed per release |
 | Original project code | AGPL-3.0-only or separate written author authorization; excludes third-party material |
 
 Bundled libraries, fonts and other assets retain their own licenses. This table

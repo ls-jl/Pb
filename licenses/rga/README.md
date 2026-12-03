@@ -12,6 +12,13 @@ locks the 52 files needed by the original Linux/Meson build. The API reports
 `1.9.3_[2]`; Meson's library version is `2.1.0`, with SONAME `librga.so.2`.
 They are different version fields, not a claim that the old WPE binary matches.
 
+All 52 locked files are now included at
+[`chromium/third_party/librga/`](../../chromium/third_party/librga/), including
+`im2d_api/im2d.h` and its full companion-header set. They retain the original
+bytes, notices and line endings; this is not a header-only ABI approximation.
+The current 1.1.3 normal package does not carry the optional RGA userspace
+library. Its inclusion in this source tree does not change that runtime choice.
+
 The original source declares Apache-2.0. Its complete `COPYING` and the three
 permissive DRM header notices are copied verbatim into each candidate. Original
 copyright headers, including the Google synchronization code, remain in the
@@ -29,7 +36,7 @@ patent, security or complete browser-release approval.
 With the project's local ARM64 SDK and Meson/Clang18 installed:
 
 ```sh
-JOBS=6 python3 scripts/build_chromium_rga.py --source /path/to/librga
+JOBS=6 python3 scripts/build_chromium_rga.py --source chromium/third_party/librga
 ```
 
 The source may be the supplied component or the verified extracted source kit;
@@ -37,7 +44,8 @@ routine builds do not need the whole SDK Git repository. Inputs must match the
 committed lock. The one-time `rga_source.py --import-from-sdk` path only accepts
 the exact reviewed SDK tree and refuses to overwrite an existing lock.
 
-Candidates live under `/srv/wpe-build/chromium-pen/build/rga-source-<hash>/candidate`.
+With the default work root, candidates live under
+`/srv/Pb-build/Pb/build/rga-source-<hash>/candidate`.
 They contain the library, matching developer headers, original notices and
 `share/sources/librga-source.tar.gz`. The manifest binds actual C++ dependencies,
 compiler-resolved link candidates, compiler/linker tools, generated options,

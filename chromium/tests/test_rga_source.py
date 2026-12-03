@@ -26,6 +26,20 @@ spec.loader.exec_module(builder)
 
 
 class RgaSource(unittest.TestCase):
+    def test_vendored_source_and_real_public_headers(self):
+        source = PROJECT / 'chromium/third_party/librga'
+        files = verify_source(source)
+        self.assertEqual(len(files), 52)
+        self.assertIn('im2d_api/im2d.h', files)
+        for compiler, language, standard in (('cc', 'c', 'c11'), ('c++', 'c++', 'c++14')):
+            executable = shutil.which(compiler)
+            self.assertIsNotNone(executable, 'Missing host header-check compiler: ' + compiler)
+            result = subprocess.run([executable, '-std=' + standard, '-fsyntax-only', '-x', language,
+                                     '-I' + str(source / 'im2d_api'), '-I' + str(source / 'include'), '-'],
+                                    input='#include <stddef.h>\n#include <im2d.h>\n',
+                                    text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
     def fixture(self, root):
         (root / 'core').mkdir()
         (root / 'COPYING').write_text('verbatim fixture license\n')

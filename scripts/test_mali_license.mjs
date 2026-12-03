@@ -15,6 +15,7 @@ try {
   const notices = join(tmp, 'share/licenses/mali')
   mkdirSync(lib, { recursive: true })
   cpSync(join(runtime, 'share/licenses/mali'), notices, { recursive: true })
+  cpSync(join(runtime, 'mali-driver-profile'), join(tmp, 'mali-driver-profile'))
   for (const name of ['libmali.so.1', 'libEGL.so.1', 'libGLESv2.so.2', 'libgbm.so.1', 'libpen-mali-gbm-compat.so'])
     symlinkSync(join(runtime, 'gpu/mali/lib', name), join(lib, name))
   const record = verifyMaliRuntime(tmp)
