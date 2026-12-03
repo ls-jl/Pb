@@ -62,7 +62,10 @@ bool WebDialogView::ShowNative(const std::u16string& title,const std::u16string&
       window_->capture_prompt_->GetVisible() || !web_contents() || !window_->widget_->IsActive()) {
     std::move(done).Run(false);return false;
   }
-  Show(web_contents()->GetPrimaryMainFrame(),content::JAVASCRIPT_DIALOG_TYPE_CONFIRM,message,{},
+  auto* owner=window_->DisplayedContents();
+  if(!owner){std::move(done).Run(false);return false;}
+  Observe(owner);pending_navigation_.clear();
+  Show(owner->GetPrimaryMainFrame(),content::JAVASCRIPT_DIALOG_TYPE_CONFIRM,message,{},
        base::BindOnce([](base::OnceCallback<void(bool)> done,bool accept,const std::u16string&){std::move(done).Run(accept);},std::move(done)),false,true);
   if(title_)title_->SetText(title);
   if(origin_)origin_->SetText(u"Pb");
@@ -145,6 +148,10 @@ void WebDialogView::CloseSurface() {
   if(window_&&window_->keyboard_)window_->keyboard_->ClearEditor();
   prompt_=nullptr;accept_=cancel_=nullptr;message_=origin_=title_=nullptr;scroll_=nullptr;card_=nullptr;
   SetVisible(false);RemoveAllChildViews();
+  if(native_) {
+    Observe(window_?window_->contents_.get():nullptr);
+    pending_navigation_.clear();
+  }
   native_=false;
   if(window_&&!window_->closing_&&!window_->exiting_)window_->PublishGesturePolicy();
   if(window_&&window_->keyboard_)window_->keyboard_->SetWebInputBlocked(window_->panel_!=Panel::kNone||window_->tab_departure_.busy());

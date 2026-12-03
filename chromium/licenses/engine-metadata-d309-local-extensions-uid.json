@@ -49,8 +49,8 @@
     "tools/grit/grit/format/data_pack.py": "ad0ecd576e127b5a07d0ee49741aa1c4d4050c246e7c12b6a00f05f73aa2f914",
     "tools/licenses/licenses.py": "58bc26357ddf8036b81ac1224075325d76d44c599910563c41670e44560eea68",
     "pen_browser/pen_keyboard_grapheme.h": "8333ab3f7f731d061400ec1693549a9b274f601edc32366a3f522476dc959f09",
-    "pen_browser/pen_centered_ime.mojom": "35a3c81f6fdc6e740d1d03818bd87aff932067efd2b3e0b9752ac073501511a3",
-    "third_party/blink/public/web/web_pen_internal_page.h": "a33611533962960dca258bf5dada4c58bc1896ffe675f11a8d84256b9035bfb1",
+    "pen_browser/pen_centered_ime.mojom": "5169ea94a2f5026150e40e8d24f44dcf946c29c117b0d2e62663785cb3036fb4",
+    "third_party/blink/public/web/web_pen_internal_page.h": "d8761bb62d360bc1e1d92b0ffcbdf40da30a6b055e9cbaa17e3db9e432128e7f",
     "pen_browser/pen-process-identity.h": "178014a58b4176c2948d22f81f0ef9a62fa3de238dbf15713d5a667483f35fd3",
     "pen_browser/pen_process_resources.h": "f70fe0faed95c2dcfd9363d2c413fe2c1f1e9fc3b36b4821e39691f444e3ec46"
   },
