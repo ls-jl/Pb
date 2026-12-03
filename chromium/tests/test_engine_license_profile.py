@@ -27,9 +27,10 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual({k for k in before if before[k]!=after[k]}, {'pen_browser/BUILD.gn'})
         self.assertEqual(after['pen_browser/pen_centered_ime.mojom'],
                          '1b5d2451f7162470d9742fe54b30ca37ac03f529daeb1de9cbd451ea23e3970b')
-        for name in ('BUILD.gn','pen_keyboard_grapheme.h'):
-            self.assertEqual(after['pen_browser/'+name],
-                             hashlib.sha256((root/'embedder'/name).read_bytes()).hexdigest())
+        self.assertEqual(after['pen_browser/BUILD.gn'],
+                         'f66527dfed17c4d7028b4bf82e02d3f6bcbcb12f6b08dd969a4d8caa6a00dadf')
+        self.assertEqual(after['pen_browser/pen_keyboard_grapheme.h'],
+                         '8333ab3f7f731d061400ec1693549a9b274f601edc32366a3f522476dc959f09')
     def test_internal_update_profile_only_binds_the_reviewed_native_row_interface(self):
         root=Path(__file__).resolve().parents[1]
         old=json.loads((root/'licenses/engine-metadata-d309-keyboard-edit.json').read_text())
@@ -41,9 +42,25 @@ class ProfileTests(unittest.TestCase):
                          {'pen_browser/pen_centered_ime.mojom'})
         self.assertEqual(after['pen_browser/pen_centered_ime.mojom'],
                          '35f44c19dd8df8021a34336f39425f8af86ef1836db6b24acae94a6863c41ed0')
-        for name in ('BUILD.gn','pen_keyboard_grapheme.h'):
-            self.assertEqual(after['pen_browser/'+name],
-                             hashlib.sha256((root/'embedder'/name).read_bytes()).hexdigest())
+        self.assertEqual(after['pen_browser/BUILD.gn'],
+                         'f66527dfed17c4d7028b4bf82e02d3f6bcbcb12f6b08dd969a4d8caa6a00dadf')
+        self.assertEqual(after['pen_browser/pen_keyboard_grapheme.h'],
+                         '8333ab3f7f731d061400ec1693549a9b274f601edc32366a3f522476dc959f09')
+    def test_active_uid_profile_binds_current_local_sources_without_rewriting_notice_routes(self):
+        root=Path(__file__).resolve().parents[1]
+        old=json.loads((root/'licenses/engine-metadata-d309-native-ota-ui.json').read_text())
+        new=json.loads((root/'licenses/engine-metadata-d309-local-extensions-uid.json').read_text())
+        before,after=old.pop('source_files'),new.pop('source_files')
+        self.assertEqual(old,new)
+        self.assertEqual(set(after)-set(before),{'pen_browser/pen_process_resources.h',
+                                                'pen_browser/pen-process-identity.h'})
+        self.assertEqual({name for name in before if before[name]!=after[name]},
+                         {'pen_browser/BUILD.gn'})
+        for name,path in {'BUILD.gn':'embedder/BUILD.gn',
+                          'pen_process_resources.h':'embedder/pen_process_resources.h',
+                          'pen-process-identity.h':'shared/pen-process-identity.h',
+                          'pen_keyboard_grapheme.h':'embedder/pen_keyboard_grapheme.h'}.items():
+            self.assertEqual(after['pen_browser/'+name],hashlib.sha256((root/path).read_bytes()).hexdigest())
     def test_native_ota_ui_profile_only_adds_the_owned_dom_interface(self):
         root=Path(__file__).resolve().parents[1]
         old=json.loads((root/'licenses/engine-metadata-d309-internal-update.json').read_text())
