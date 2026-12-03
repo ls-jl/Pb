@@ -117,7 +117,7 @@ void WebDialogView::Show(content::RenderFrameHost* frame,content::JavaScriptDial
   if(cancel_)StyleChromeAction(cancel_);
   if(window->keyboard_)window->keyboard_->SetWebInputBlocked(true);
   SetVisible(true);
-  window->PublishGesturePolicy();
+  window->UpdateToolbar();
   window->root_->InvalidateLayout();window->widget_->LayoutRootViewIfNecessary();
   (prompt_?static_cast<views::View*>(prompt_.get()):accept_.get())->RequestFocus();
   LOG(INFO)<<"Pen web dialog open id="<<serial_<<" type="<<static_cast<int>(type)<<" before_unload="<<before;
@@ -153,9 +153,10 @@ void WebDialogView::CloseSurface() {
     pending_navigation_.clear();
   }
   native_=false;
-  if(window_&&!window_->closing_&&!window_->exiting_)window_->PublishGesturePolicy();
-  if(window_&&window_->keyboard_)window_->keyboard_->SetWebInputBlocked(window_->panel_!=Panel::kNone||window_->tab_departure_.busy());
-  if(window_&&!window_->closing_&&!window_->exiting_)window_->RestoreContentInputFocus();
+  if(window_&&!window_->closing_&&!window_->exiting_) {
+    window_->UpdateToolbar();
+    window_->RestoreContentInputFocus();
+  }
 }
 bool WebDialogView::HandleJavaScriptDialog(content::WebContents* source,bool accept,const std::u16string* text) {
   if(native_||source!=web_contents()||!callback_)return false;
