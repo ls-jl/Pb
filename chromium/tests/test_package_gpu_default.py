@@ -62,8 +62,15 @@ class PackageGpuDefaultTests(unittest.TestCase):
         self.assertEqual(args.gpu_mode_source, 'runtime-default')
 
     def test_output_root_defaults_to_existing_build_disk(self):
-        self.assertEqual(self.invoke('gpu-private').package_root,
-            Path('/srv/Pb-build/Pb/packages'))
+        clean={name:value for name,value in os.environ.items() if not name.startswith('CHROMIUM_')}
+        with patch.dict(os.environ,clean,clear=True):
+            self.assertEqual(self.invoke('gpu-private').package_root,
+                Path('/srv/Pb-build/Pb/packages'))
+
+    def test_configured_output_root_is_not_replaced_by_the_default(self):
+        with patch.dict(os.environ,{'CHROMIUM_PEN_ROOT':'/tmp/pen-configured-package-root'}):
+            self.assertEqual(self.invoke('gpu-private').package_root,
+                Path('/tmp/pen-configured-package-root/packages'))
 
     def test_explicit_absolute_output_root_preserves_gpu_and_validation(self):
         args = self.invoke('gpu-private', ['--package-root', '/tmp/pen-package-fixture'])
