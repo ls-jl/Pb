@@ -1,21 +1,25 @@
 """Compile the native DOM patch against pinned ARM64 Blink flags; no Ninja."""
 from pathlib import Path
+import argparse
 import shlex
 import subprocess
 import tempfile
 from check_application_chromium_syntax import flags
 
 project = Path(__file__).resolve().parents[2]
-source = Path('/srv/Pb-build/research/chromium/chromium-150')
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--source',type=Path,default=Path('/srv/Pb-build/research/chromium/chromium-150'))
+source = parser.parse_args().source.resolve()
 output = source / 'out/dictpen-arm64'
 name = Path('third_party/blink/renderer/core/exported/web_element.cc')
-patch = project / 'chromium/patches/0820-native-internal-page-presentation.patch'
 with tempfile.TemporaryDirectory(prefix='pen-native-internal-') as temporary:
     root = Path(temporary)
     path = root / name
     path.parent.mkdir(parents=True)
-    path.write_bytes((source / name).read_bytes())
-    subprocess.run(['git', 'apply', str(patch)], cwd=root, check=True)
+    path.write_bytes(subprocess.check_output(['git','-C',str(source),'show','HEAD:'+name.as_posix()]))
+    for patch in ('0820-native-internal-page-presentation.patch',
+                  '0870-preserve-internal-page-scroll-position.patch'):
+        subprocess.run(['git', 'apply', str(project / 'chromium/patches' / patch)], cwd=root, check=True)
     values = flags(output / 'obj/third_party/blink/renderer/core/core.ninja')
     arguments = ['-I' + temporary]
     for key in ('defines', 'include_dirs', 'cflags', 'cflags_cc', 'module_deps'):

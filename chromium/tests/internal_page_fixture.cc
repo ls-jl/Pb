@@ -161,11 +161,17 @@ int main(){
   rows.insert(rows.begin(),{u"New status",{},false,true,{},"new"});present();
   assert(sent.rows.size()==3&&!page.contents.controller.reloads);
   rows.erase(rows.begin());present();assert(sent.rows.size()==2);
+  rows={{u"Enabled",[&]{invoked=3;},false,true,{},"preference","0"}};present();
+  const auto stable=page.rows_[0].id;const auto old_action=page.tokens_by_id_.at(stable);
+  rows[0].text=u"Disabled";rows[0].action_key="1";present();
+  assert(page.rows_[0].id==stable && !page.contents.controller.reloads);
+  page.Dispatch(page.committed_document_,old_action);assert(invoked==2);
+  page.Dispatch(page.committed_document_,page.tokens_by_id_.at(stable));assert(invoked==3);
   page.Present(GURL("chromium://settings"),u"Settings",{},true,60,8,"entry-two");commit(page);
   assert(page.contents.controller.loads==2);
   present();assert(page.contents.controller.restores==1);commit(page);
   assert(page.nonce_==nonce&&page.contents.controller.loads==2);
-  page.Dispatch(content::WeakDocumentPtr{},current);assert(invoked==2);
+  page.Dispatch(content::WeakDocumentPtr{},current);assert(invoked==3);
   RowReceiver receiver;blink::WebLocalFrame frame;receiver.renderer.frame=&frame;
   frame.document.url=route;frame.document.main.node=std::make_shared<blink::Node>();
   frame.document.main.node->attributes["data-pen-owner"]="current";

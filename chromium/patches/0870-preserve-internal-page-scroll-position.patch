@@ -1,0 +1,15 @@
+diff --git a/third_party/blink/renderer/core/exported/web_element.cc b/third_party/blink/renderer/core/exported/web_element.cc
+--- a/third_party/blink/renderer/core/exported/web_element.cc
++++ b/third_party/blink/renderer/core/exported/web_element.cc
+@@ -664,7 +664,10 @@ bool PresentPenInternalPage(const WebElement& web_main,
+           auto* element = doc.getElementById(position.id);
+           if (element && element->parentNode() == list) {
+             const double shift = element->GetBoundingClientRect()->top() - position.top;
+-            scrolling->setScrollTop(scroll + shift);
++            // Layout may already have anchored or clamped the scroll offset.
++            // The measured rectangle uses that current offset, not the one
++            // captured before updating the rows.
++            scrolling->setScrollTop(scrolling->scrollTop() + shift);
+             restored = true;
+             break;
+           }

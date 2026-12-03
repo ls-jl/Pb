@@ -941,13 +941,20 @@ void Window::RebuildPanel(int scroll_offset) {
   auto choice=[&](const char* key,bool global=false){
     link(Text(key)+u"  "+ValueText(key,global),InternalRoute(Panel::kChoice,key));
   };
-  auto edit=[&](const char* key){row(Text(key)+u"  "+ValueText(key,false),base::BindRepeating(&Window::BeginEdit,base::Unretained(this),std::string(key),Preference(state_.profile.settings,key),false));};
+  auto edit=[&](const char* key){
+    row(Text(key)+u"  "+ValueText(key,false),base::BindRepeating(&Window::BeginEdit,base::Unretained(this),std::string(key),Preference(state_.profile.settings,key),false));
+    if(internal) {internal_rows.back().id=key;internal_rows.back().action_key=Preference(state_.profile.settings,key);}
+  };
   auto toggle=[&](const char* key,bool global=false) {
     bool checked=PreferenceEnabled(global?state_.global:state_.profile.settings,key);
     if(global && std::string_view(key)=="keyboard_landscape_in_portrait")checked=KeyboardLandscapeInPortrait();
     auto callback=base::BindRepeating(&Window::ChangePreference,base::Unretained(this),
         std::string(key),std::string(checked?"0":"1"),global);
-    if (internal) {row(Text(key)+u"  "+Text(checked?"on":"off"),std::move(callback));return;}
+    if (internal) {
+      row(Text(key)+u"  "+Text(checked?"on":"off"),std::move(callback));
+      internal_rows.back().id=key;internal_rows.back().action_key=checked?"0":"1";
+      return;
+    }
     auto* card=list->AddChildView(std::make_unique<views::View>());card->SetPreferredSize(gfx::Size(root_->width()-16,48));
     card->SetBackground(views::CreateRoundedRectBackground(Card(dark_),8));
     auto* horizontal=card->SetLayoutManager(std::make_unique<views::BoxLayout>(views::BoxLayout::Orientation::kHorizontal,gfx::Insets::VH(0,12)));
@@ -1273,6 +1280,7 @@ void Window::RebuildPanel(int scroll_offset) {
         },base::Unretained(this),key,value);
         if (value==selected) label=u"\u2713  "+label;
         row(std::move(label),std::move(callback));
+        if(internal) {internal_rows.back().id=key+":"+value;internal_rows.back().action_key=value;}
       }
       break;
     }
