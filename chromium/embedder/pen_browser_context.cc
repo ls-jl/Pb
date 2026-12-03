@@ -17,6 +17,7 @@
 #include "components/os_crypt/async/common/algorithm.mojom.h"
 #include "pen_browser/pen_cookie_key.h"
 #include "pen_browser/pen_guest_directory.h"
+#include "pen_browser/pen_profile_path.h"
 #include "content/public/browser/zoom_level_delegate.h"
 #include "content/public/browser/storage_partition.h"
 #include "content/public/browser/web_contents.h"
@@ -72,7 +73,9 @@ class ProfileKeyProvider final : public os_crypt_async::KeyProvider {
 };
 }
 std::unique_ptr<BrowserContext> BrowserContext::Create(base::FilePath path, bool guest, Preferences preferences) {
-  if (path.empty()) return nullptr;
+  const auto normalized = ProfileDirectory(path.value());
+  if (!normalized) return nullptr;
+  path = base::FilePath(*normalized);
   CookieKey generated, key;
   base::RandBytes(generated);
   std::unique_ptr<GuestDirectory> temporary;

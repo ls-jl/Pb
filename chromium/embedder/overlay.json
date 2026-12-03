@@ -9,6 +9,7 @@
   "pen_window_update.cc": "pen_browser/pen_window_update.cc",
   "pen_window_update_install.cc": "pen_browser/pen_window_update_install.cc",
   "pen_cookie_key.h": "pen_browser/pen_cookie_key.h",
+  "pen_profile_path.h": "pen_browser/pen_profile_path.h",
   "pen_shader_cache.h": "pen_browser/pen_shader_cache.h",
   "pen_main.cc": "pen_browser/pen_main.cc",
   "pen_main_delegate.cc": "pen_browser/pen_main_delegate.cc",

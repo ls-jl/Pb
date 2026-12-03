@@ -9,6 +9,7 @@ std::u16string Localized(std::string_view id, bool english) {
     {"extension_store",u"扩展商店",u"Extension store"},
     {"store_sources",u"管理来源",u"Manage sources"},
     {"store_add_source",u"添加来源",u"Add source"},
+    {"edit",u"编辑",u"Edit"},
     {"store_source",u"来源根地址",u"Source root URL"},
     {"store_invalid_source",u"请输入不含账号或参数的 HTTP/HTTPS 根地址，来源不可重复。",u"Enter an HTTP/HTTPS root without credentials or parameters. Duplicate sources are not allowed."},
     {"store_http_title",u"添加明文来源？",u"Add an unencrypted source?"},

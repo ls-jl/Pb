@@ -98,6 +98,7 @@ executable("pen_browser") {
     "pen_web_dialog.h",
     "pen_web_dialog_state.h",
     "pen_cookie_key.h",
+    "pen_profile_path.h",
     "pen_shader_cache.h",
     "pen_keyboard_queue.h",
     "pen_keyboard_session.h",
