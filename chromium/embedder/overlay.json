@@ -87,6 +87,7 @@
   "pen_native_keyboard.cc": "pen_browser/pen_native_keyboard.cc",
   "pen_native_keyboard.h": "pen_browser/pen_native_keyboard.h",
   "pen_keyboard_edge_contacts.h": "pen_browser/pen_keyboard_edge_contacts.h",
+  "pen_keyboard_edge_contacts.cc": "pen_browser/pen_keyboard_edge_contacts.cc",
   "pen_native_keyboard_local.cc": "pen_browser/pen_native_keyboard_local.cc",
   "pen_local_keyboard_view.cc": "pen_browser/pen_local_keyboard_view.cc",
   "pen_local_keyboard_view.h": "pen_browser/pen_local_keyboard_view.h",

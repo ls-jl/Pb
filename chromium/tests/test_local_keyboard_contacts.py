@@ -70,6 +70,7 @@ def main():
             "-fno-sanitize-recover=all", "-fno-pie", "-no-pie",
             "-I" + str(root), "-I" + str(project / "chromium/embedder"),
             str(project / "chromium/tests/local_keyboard_contacts_test.cc"),
+            str(project / "chromium/embedder/pen_keyboard_edge_contacts.cc"),
             "-o", str(binary),
         ], check=True, timeout=60)
         subprocess.run([str(binary)], check=True, timeout=15,

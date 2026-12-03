@@ -12,6 +12,8 @@ namespace pen {
 // A swipe, second finger or target change consumes the remainder of the group.
 class KeyboardEdgeContacts {
  public:
+  KeyboardEdgeContacts();
+  ~KeyboardEdgeContacts();
   enum class Event { kDown,kMove,kUp,kCancel };
   bool Feed(Event event,int id,int x,int y,int width,int inset,
             std::string_view target,bool over_keyboard) {
