@@ -26,3 +26,12 @@ with tempfile.TemporaryDirectory(prefix='pb-display-backend-') as directory:
         str(root/'chromium/tests/display_backend_fixture.c'),'-l:libdrm.so.2','-o',str(binary)],check=True)
     subprocess.run([str(binary)],check=True,timeout=15,env=dict(os.environ,
         ASAN_OPTIONS='halt_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1'))
+    input_source=(root/'chromium/platform/pen-input.c').read_text()
+    (temporary/'display-input.inc').write_text('\n'.join(method(input_source,s) for s in
+        ('void pen_input_set_display_visible(', 'static bool event_after_grant(')))
+    subprocess.run(['cc','-std=c11','-O1','-g','-Wall','-Wextra','-Werror',
+        '-fsanitize=address,undefined','-fno-pie','-no-pie',
+        '-I'+str(temporary),'-I'+str(root/'chromium/platform'),
+        str(root/'chromium/tests/display_input_fixture.c'),'-o',str(binary)],check=True)
+    subprocess.run([str(binary)],check=True,timeout=15,env=dict(os.environ,
+        ASAN_OPTIONS='halt_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1'))

@@ -576,6 +576,7 @@ static int display_refresh(void *data)
         pen_input_set_display_visible(b->input,allowed);
         if(allowed && b->output && b->output->renderer_initialized)weston_output_damage(&b->output->base);
     }
+    pen_input_set_display_visible(b->input,allowed);
     if(b->display_timer)wl_event_source_timer_update(b->display_timer,50);
     return 0;
 }

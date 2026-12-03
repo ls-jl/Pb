@@ -34,6 +34,7 @@
 
 struct pen_input {
     bool display_visible;
+    uint64_t display_grant_ns;
     struct weston_seat seat;
     struct weston_touch_device *device;
     struct pen_evdev decoder;
@@ -94,8 +95,22 @@ bool pen_input_prepare_gpu(struct pen_input *input)
 void pen_input_set_display_visible(struct pen_input *input,bool visible)
 {
     if(!input || input->display_visible==visible)return;
+    if(visible) {
+        struct timespec now;
+        if(!input_clock(input,&now))return;
+        input->display_grant_ns=input->last_clock_ns;
+    } else input->display_grant_ns=0;
     input->display_visible=visible;
     if(!visible)revoke_input(input);
+}
+static bool event_after_grant(const struct pen_input *input,const struct input_event *event)
+{
+    if(!input->display_visible)return false;
+    if(!input->lease_path || !input->decoder.monotonic)return true;
+    if(event->time.tv_usec<0 || event->time.tv_usec>=1000000)return false;
+    struct timespec time={event->time.tv_sec,event->time.tv_usec*1000L};
+    uint64_t ns;
+    return pen_time_to_ns(&time,&ns) && ns>=input->lease.grant_ns && ns>=input->display_grant_ns;
 }
 static int receive_events(struct pen_input *,uint32_t,enum pen_gate_source);
 static int drain_events(struct pen_input *,uint32_t,bool);
@@ -860,8 +875,7 @@ static int drain_events(struct pen_input *input,uint32_t mask,bool allowed)
                     weston_log("Pen configured touch stream gap: SYN_DROPPED count=%u\n",input->debug_gaps);
             }
             const struct input_event *e=&events[i];
-            bool after_grant=!input->lease_path || !input->decoder.monotonic ||
-                (uint64_t)e->time.tv_sec*1000000000+(uint64_t)e->time.tv_usec*1000>=input->lease.grant_ns;
+            bool after_grant=event_after_grant(input,e);
             bool resync=pen_evdev_feed(&input->decoder,e,after_grant && allowed && (input->allowed || input->pending));
             if(input->decoder.clock_failed)clock_failure(input);
             if(resync) {
