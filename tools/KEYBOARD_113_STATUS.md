@@ -69,8 +69,19 @@ admission and release gates are not relaxed. The final coverage record is
 
 Current state: device, targeted sanitizer and all configured source-check
 commands passed. Optional checks skipped by their existing source prerequisites
-remain recorded as skipped, not hardware acceptance. Publication handoff is
-pending; the server publication receipt is separate from this source record.
+remain recorded as skipped, not hardware acceptance.
+
+Public development-test publication completed on both origins on 2026-12-03:
+`https://cdn.ls-jl.cn/chromium-test/1.1.3/`.
+The exact GPU source archive was published first. Both origins pass full-byte
+SHA256, HTTPS, matching strong ETag and first/middle/end Range checks. Existing
+1.1.2 and formal-channel hashes/metadata remain unchanged. No AMR rewriting,
+main merge, Git push or Git release is performed.
+
+The separate server receipt is
+`/home/ls-jl/Documents/ChatGPT/土豆器配置喵/release-records/chromium-test/1.1.3-public-pb-20261203T084236Z/publication.json`.
+Only AMR, notes, source index and their checksum files are in the test version
+directory. Private device QA and diagnostic archives are not publication inputs.
 
 ## Delivery Limits
 
