@@ -106,3 +106,7 @@ with tempfile.TemporaryDirectory(prefix='pb-download-reply-') as folder:
     subprocess.run([str(binary)],check=True,timeout=15,env=dict(os.environ,
         ASAN_OPTIONS='halt_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1'))
 print('Production resume reply: stale/cancelled/shutdown/invalid-FD cases cannot restart a transfer; transport mocked')
+
+# Keep the scheduler regression on the same existing download-test entry point.
+import runpy
+runpy.run_path(str(Path(__file__).with_name('test_download_queue.py')), run_name='__main__')
