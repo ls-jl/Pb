@@ -1,0 +1,42 @@
+#include "pen_download_files.h"
+#include <cassert>
+#include <filesystem>
+#include <fstream>
+#include <fcntl.h>
+#include <unistd.h>
+
+int main() {
+  namespace fs=std::filesystem;using namespace pen::downloads;
+  char pattern[]="/tmp/pb-download-files-XXXXXX";const char* temp=mkdtemp(pattern);assert(temp);
+  const fs::path base(temp),root=base/"downloads";
+  Directory directory(root.string());assert(directory.Open());
+  assert(SafeFilename("../../outside.txt")=="outside.txt");
+  assert(SafeFilename(".hidden")=="hidden" && SafeFilename("..")=="download");
+  assert(!Leaf("../outside") && !Leaf("/tmp/a") && !Leaf(std::string("a\0b",3)));
+  FileIdentity a,b,published;int fd=directory.CreatePartial(std::string(32,'a'),&a);assert(fd>=0);
+  assert(write(fd,"abc",3)==3);
+  assert(directory.ReopenPartial(a)<0);
+  assert(directory.CreatePartial(std::string(32,'a'),&b)<0);
+  std::ofstream(root/"name.zip")<<"original";
+  assert(directory.Publish(a,fd,"../name.zip",&published));
+  assert(published.name=="name (1).zip" && published.inode==a.inode);close(fd);
+  assert(fs::file_size(root/"name.zip")==8);
+  int reader=directory.OpenRead(published);assert(reader>=0);
+  char bytes[3];assert(read(reader,bytes,3)==3 && std::string(bytes,3)=="abc");close(reader);
+  fs::create_symlink(base/"outside",root/"escape.zip");
+  fs::create_directory(root/"folder");std::ofstream(base/"outside")<<"keep";
+  std::vector<FileIdentity> files;assert(directory.List(&files) && files.size()==2);
+  FileIdentity bad;assert(!directory.Inspect("escape.zip",&bad));assert(!directory.Inspect("folder",&bad));
+  bad=published;bad.name="../outside";assert(!directory.Delete(bad));
+  bad=published;++bad.inode;assert(!directory.Delete(bad));
+  assert(directory.Delete(published));assert(!directory.Delete(published));
+  fd=directory.CreatePartial(std::string(32,'b'),&b);assert(fd>=0);close(fd);
+  fd=directory.ReopenPartial(b);assert(fd>=0);close(fd);
+  fs::rename(root,base/"moved");fs::create_directory(root);
+  assert(!directory.Valid() && !directory.Delete(b) && directory.ReopenPartial(b)<0);
+  Directory replacement(root.string());assert(replacement.Open());
+  fs::create_symlink(base/"moved",base/"linked");
+  Directory linked((base/"linked"/"downloads").string());assert(!linked.Open());
+  assert(fs::file_size(base/"outside")==4);
+  fs::remove_all(base);
+}
