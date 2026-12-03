@@ -99,6 +99,12 @@ void pen_input_trace_stop(struct pen_input *input, uint64_t now)
 
 /* ASan retains the backend's static output API table. These entries are not
  * part of capture transport and must never execute in this harness. */
+int pen_kms_dispatch(struct pen_kms *kms)
+{ (void)kms; assert(false); return -1; }
+int pen_kms_resume(struct pen_kms *kms)
+{ (void)kms; assert(false); return -1; }
+void pen_input_set_display_visible(struct pen_input *input, bool visible)
+{ (void)input; (void)visible; assert(false); }
 int wl_list_empty(const struct wl_list *list) { return list->next == list; }
 void wl_list_insert(struct wl_list *list, struct wl_list *element)
 {
