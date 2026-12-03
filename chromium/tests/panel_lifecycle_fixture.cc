@@ -126,6 +126,8 @@ struct Window {
   }
   void UpdateToolbar(){++updates;keyboard.blocked=panel_closing_ || panel_!=Panel::kNone;}
   unsigned focus_requests=0;
+  unsigned extension_install_cancels=0;
+  void CancelLocalExtensionInstall(){++extension_install_cancels;}
   void RestoreContentInputFocus(){if(!closing_ && !exiting_ && !pending_restart_ && panel_==Panel::kNone && !panel_closing_)++focus_requests;}
   void AnimateCapsule(bool expanded){capsule_.SetExpanded(expanded);capsule_.SetProgress(expanded?0:1);}
   void RefreshPages(){++refreshes;}void RefreshProfiles(){}void RefreshExtensions(){}
@@ -169,6 +171,7 @@ int main() {
   for(bool reduced:{false,true}) {
     gfx::Animation::rich=!reduced;
     Window w;w.ShowPanel(Panel::kMenu);w.ClosePanel();
+    assert(w.extension_install_cancels==1);
     assert(w.panel_close_timer_.duration==(reduced?60:120));
     auto late=w.panel_close_timer_.callback;
     w.ShowPanel(Panel::kTabs);late();
