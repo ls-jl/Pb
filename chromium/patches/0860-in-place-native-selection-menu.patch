@@ -1,3 +1,72 @@
+diff --git a/ui/views/touchui/touch_selection_menu_runner_views.cc b/ui/views/touchui/touch_selection_menu_runner_views.cc
+index ea2e92b..215ec80 100644
+--- a/ui/views/touchui/touch_selection_menu_runner_views.cc
++++ b/ui/views/touchui/touch_selection_menu_runner_views.cc
+@@ -14,6 +14,9 @@
+ #include "ui/views/touchui/touch_selection_menu_views.h"
+ 
+ namespace views {
++namespace {
++TouchSelectionMenuRunnerViews* g_running_views_runner = nullptr;
++}
+ 
+ TouchSelectionMenuRunnerViews::TestApi::TestApi(
+     TouchSelectionMenuRunnerViews* menu_runner)
+@@ -50,12 +53,28 @@ void TouchSelectionMenuRunnerViews::TestApi::ShowMenu(
+   menu_runner_->ShowMenu(menu, anchor_rect, handle_image_size);
+ }
+ 
+-TouchSelectionMenuRunnerViews::TouchSelectionMenuRunnerViews() = default;
++TouchSelectionMenuRunnerViews::TouchSelectionMenuRunnerViews() {
++  DCHECK(!g_running_views_runner);
++  g_running_views_runner = this;
++}
+ 
+ TouchSelectionMenuRunnerViews::~TouchSelectionMenuRunnerViews() {
++  if (g_running_views_runner == this)
++    g_running_views_runner = nullptr;
+   CloseMenu();
+ }
+ 
++bool TouchSelectionMenuRunnerViews::IsPointInRunningMenu(
++    const gfx::Point& screen_point) {
++  const auto* runner = g_running_views_runner;
++  if (!runner || ui::TouchSelectionMenuRunner::GetInstance() != runner ||
++      !runner->menu_)
++    return false;
++  auto* widget = runner->menu_->GetWidget();
++  return widget && !widget->IsClosed() && widget->IsVisible() &&
++         widget->GetWindowBoundsInScreen().Contains(screen_point);
++}
++
+ void TouchSelectionMenuRunnerViews::ShowMenu(
+     TouchSelectionMenuViews* menu,
+     const gfx::Rect& anchor_rect,
+diff --git a/ui/views/touchui/touch_selection_menu_runner_views.h b/ui/views/touchui/touch_selection_menu_runner_views.h
+index 6885286..46d068c 100644
+--- a/ui/views/touchui/touch_selection_menu_runner_views.h
++++ b/ui/views/touchui/touch_selection_menu_runner_views.h
+@@ -11,6 +11,10 @@
+ #include "ui/views/controls/button/button.h"
+ #include "ui/views/views_export.h"
+ 
++namespace gfx {
++class Point;
++}
++
+ namespace views {
+ class LabelButton;
+ class TouchSelectionMenuViews;
+@@ -50,6 +54,9 @@ class VIEWS_EXPORT TouchSelectionMenuRunnerViews
+ 
+   ~TouchSelectionMenuRunnerViews() override;
+ 
++  // Screen-space hit testing without moving focus or taking an input grab.
++  static bool IsPointInRunningMenu(const gfx::Point& screen_point);
++
+  protected:
+   // Sets the menu as the currently runner menu and shows it.
+   void ShowMenu(TouchSelectionMenuViews* menu,
 diff --git a/ui/views/touchui/touch_selection_menu_views.cc b/ui/views/touchui/touch_selection_menu_views.cc
 index c63383f..84760d7 100644
 --- a/ui/views/touchui/touch_selection_menu_views.cc

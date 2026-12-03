@@ -146,6 +146,9 @@ struct TouchSelectionMenuRunner {
 }  // namespace ui
 
 namespace views {
+struct TouchSelectionMenuRunnerViews {
+  static bool IsPointInRunningMenu(gfx::Point p){return ui::TouchSelectionMenuRunner::running && p.x<400;}
+};
 struct Bounds {
   gfx::Vector2d OffsetFromOrigin() const { return {100, 200}; }
   bool Contains(gfx::Point point) const { return point.x >= 500 && point.y >= 200; }
@@ -764,6 +767,13 @@ void MenuContactDoesNotReopenEditor() {
   ui::MouseEvent up(EventType::kMouseReleased,0,0,{10,20});
   h.keyboard.OnMouseEvent(&up);h.Settle();
   CHECK(!h.keyboard.menu_mouse_contact_ && h.keyboard.local_opens==0);
+  WebHarness outside;
+  outside.ime.client=&outside.address;
+  ui::TouchSelectionMenuRunner::running=true;
+  outside.Touch(EventType::kTouchPressed,2,0,{500,20});
+  outside.Up(2);outside.Settle();
+  CHECK(outside.keyboard.local_opens==1 && outside.keyboard.menu_contacts_.empty());
+  ui::TouchSelectionMenuRunner::running=false;
 }
 }  // namespace fixture
 

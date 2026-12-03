@@ -24,7 +24,7 @@
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "ui/aura/window.h"
-#include "ui/touch_selection/touch_selection_menu_runner.h"
+#include "ui/views/touchui/touch_selection_menu_runner_views.h"
 #include "ui/base/ime/input_method.h"
 #include "ui/base/ime/text_input_client.h"
 #include "ui/events/event.h"
@@ -165,10 +165,10 @@ void NativeKeyboard::OnTouchEvent(ui::TouchEvent* event) {
   if ((event->flags() & ui::EF_IS_SYNTHESIZED) &&
       event->type() != ui::EventType::kTouchCancelled) return;
   const int id = event->pointer_details().id;
+  const gfx::Point screen=event->root_location()+widget_->GetWindowBoundsInScreen().OffsetFromOrigin();
   if(event->type()==ui::EventType::kTouchPressed) {
     menu_contacts_.erase(id);
-    auto* menu=ui::TouchSelectionMenuRunner::GetInstance();
-    if(menu && menu->IsRunning()) {
+    if(views::TouchSelectionMenuRunnerViews::IsPointInRunningMenu(screen)) {
       menu_contacts_.insert(id);
       CancelTap();
       return;
@@ -183,7 +183,6 @@ void NativeKeyboard::OnTouchEvent(ui::TouchEvent* event) {
     if (local_open_ && !phone_) event->StopPropagation();
     return;  // A late terminal cannot cancel or complete a newer contact.
   }
-  gfx::Point screen=event->root_location()+widget_->GetWindowBoundsInScreen().OffsetFromOrigin();
   const bool over_keys=local_view_ && local_view_->GetBoundsInScreen().Contains(screen);
   if (local_open_ && (!phone_ || key_contact_phone_ ||
       (over_keys && event->type()==ui::EventType::kTouchPressed && activation_contacts_.empty()))) {
@@ -218,8 +217,8 @@ void NativeKeyboard::OnTouchEvent(ui::TouchEvent* event) {
 void NativeKeyboard::OnMouseEvent(ui::MouseEvent* event) {
   if(event->type()==ui::EventType::kMousePressed) {
     menu_mouse_contact_=false;
-    auto* menu=ui::TouchSelectionMenuRunner::GetInstance();
-    if(menu && menu->IsRunning()) {
+    const auto screen=event->root_location()+widget_->GetWindowBoundsInScreen().OffsetFromOrigin();
+    if(views::TouchSelectionMenuRunnerViews::IsPointInRunningMenu(screen)) {
       menu_mouse_contact_=true;
       CancelTap();
       return;

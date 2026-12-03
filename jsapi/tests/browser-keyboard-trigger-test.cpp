@@ -70,6 +70,13 @@ struct TouchSelectionMenuRunner {
     bool IsRunning() const { return running; }
 };
 }
+namespace views {
+struct TouchSelectionMenuRunnerViews {
+    static bool IsPointInRunningMenu(gfx::Point point) {
+        return ui::TouchSelectionMenuRunner::running && point.x < 400;
+    }
+};
+}
 struct Widget {
     gfx::Point GetWindowBoundsInScreen() { return {20, 30}; }
 };
