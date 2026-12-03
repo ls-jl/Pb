@@ -1,0 +1,6 @@
+<!doctype html><meta charset="utf-8"><title>Badge frame</title><p id="status">Frame starting</p>
+<script>
+(async()=>{let ok=true;try{for(let i=0;i<8;i++){await navigator.setAppBadge(i+1);await navigator.clearAppBadge()}}
+catch(e){ok=false}status.textContent=ok?'Frame pass':'Frame failed';
+parent.postMessage({kind:location.search.slice(1),ok},'http://127.0.0.1:18794')})();
+</script>

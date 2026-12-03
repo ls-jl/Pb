@@ -17,6 +17,8 @@
   "pen_process_resources.h": "pen_browser/pen_process_resources.h",
   "pen_browser_client.cc": "pen_browser/pen_browser_client.cc",
   "pen_browser_client.h": "pen_browser/pen_browser_client.h",
+  "pen_badging.cc": "pen_browser/pen_badging.cc",
+  "pen_badging.h": "pen_browser/pen_badging.h",
   "pen_camera_orientation.h": "pen_browser/pen_camera_orientation.h",
   "pen_browser_context.cc": "pen_browser/pen_browser_context.cc",
   "pen_browser_context.h": "pen_browser/pen_browser_context.h",

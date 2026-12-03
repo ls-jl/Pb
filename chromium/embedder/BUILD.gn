@@ -50,6 +50,8 @@ executable("pen_browser") {
     "pen_extensions_content.cc",
     "pen_extensions_content.h",
     "pen_browser_client_extensions.cc",
+    "pen_badging.cc",
+    "pen_badging.h",
     "pen_extensions_system.cc",
     "pen_extensions_system.h",
     "pen_extension_package.cc",

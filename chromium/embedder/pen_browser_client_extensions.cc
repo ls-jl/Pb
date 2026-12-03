@@ -2,6 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 #include "pen_browser/pen_browser_client.h"
+#include "pen_browser/pen_badging.h"
+#include "base/functional/bind.h"
+#include "mojo/public/cpp/bindings/binder_map.h"
 #include "pen_browser/pen_internal_page.h"
 #include "pen_browser/pen_extensions_content.h"
 #include "content/public/browser/allow_service_worker_result.h"
@@ -133,11 +136,13 @@ void BrowserClient::ExposeInterfacesToRenderer(service_manager::BinderRegistry* 
 void BrowserClient::RegisterBrowserInterfaceBindersForFrame(content::RenderFrameHost* frame,
     mojo::BinderMapWithContext<content::RenderFrameHost*>* map) {
   extensions_content::RegisterBrowserInterfaceBindersForFrame(frame, map);
+  map->Add<blink::mojom::BadgeService>(base::BindRepeating(&BindFrameBadgeService));
 }
 void BrowserClient::RegisterBrowserInterfaceBindersForServiceWorker(content::BrowserContext* context,
     const content::ServiceWorkerVersionBaseInfo& info,
     mojo::BinderMapWithContext<const content::ServiceWorkerVersionBaseInfo&>* map) {
   extensions_content::RegisterBrowserInterfaceBindersForServiceWorker(context, info, map);
+  map->Add<blink::mojom::BadgeService>(base::BindRepeating(&BindWorkerBadgeService));
 }
 void BrowserClient::RegisterAssociatedInterfaceBindersForRenderFrameHost(content::RenderFrameHost& frame,
     blink::AssociatedInterfaceRegistry& registry) {

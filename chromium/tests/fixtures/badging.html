@@ -1,0 +1,32 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Badging scope regression</title>
+<style>body{padding:76px 16px 16px;font:18px sans-serif;background:#edf2f1;color:#132820}pre{white-space:pre-wrap}iframe{width:100%;height:70px;border:0}</style>
+<h2>Badging scope regression</h2><pre id="result">Starting</pre><div id="frames"></div>
+<script>
+const results={secure:isSecureContext,window:'pending',same:'pending',cross:'pending',worker:'pending',heartbeat:0};
+function show(){result.textContent=JSON.stringify(results,null,2)}
+function report(kind,ok){fetch('/report?kind='+kind+'&ok='+(ok?1:0),{cache:'no-store'}).catch(()=>{})}
+async function exercise(target){
+  for(let i=0;i<8;i++){await target.setAppBadge();await target.setAppBadge(i+1);await target.setAppBadge(0);await target.clearAppBadge()}
+  let rejected=false;try{await target.setAppBadge(-1)}catch(e){rejected=e instanceof TypeError}
+  if(!rejected)throw Error('negative count accepted');
+}
+window.addEventListener('message',e=>{
+  if(!['http://127.0.0.1:18794','http://127.0.0.2:18794'].includes(e.origin))return;
+  if(!e.data || !['same','cross'].includes(e.data.kind))return;
+  results[e.data.kind]=e.data.ok?'pass':'failed';report(e.data.kind,e.data.ok);show();
+});
+navigator.serviceWorker.addEventListener('message',e=>{
+  if(e.data?.kind==='worker'){results.worker=e.data.ok?'pass':'failed';report('worker',e.data.ok);show()}
+});
+(async()=>{
+  try{await exercise(navigator);results.window='pass';report('window',true)}catch(e){results.window=e.name;report('window',false)}
+  for(const kind of ['same','cross']){
+    const frame=document.createElement('iframe');frame.src='http://'+(kind==='same'?'127.0.0.1':'127.0.0.2')+':18794/frame?'+kind;frames.append(frame);
+  }
+  try{await navigator.serviceWorker.register('/worker.js');const registration=await navigator.serviceWorker.ready;registration.active.postMessage('exercise')}
+  catch(e){results.worker=e.name;report('worker',false)}
+  show();
+})();
+setInterval(()=>{results.heartbeat++;show();report('heartbeat',true)},1000);
+</script>
