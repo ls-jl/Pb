@@ -3,7 +3,7 @@
 #include "pen_browser/pen_badging.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/service_worker_version_base_info.h"
-#include "mojo/public/cpp/bindings/lib/report_bad_message.h"
+#include "mojo/public/cpp/bindings/message.h"
 
 namespace pen {
 void BindFrameBadgeService(content::RenderFrameHost* frame,

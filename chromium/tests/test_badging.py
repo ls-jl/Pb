@@ -85,7 +85,10 @@ with tempfile.TemporaryDirectory(prefix='pb-badging-') as folder:
                  'third_party/blink/public/mojom/badging/badging.mojom.h',
                  'content/public/browser/render_frame_host.h',
                  'content/public/browser/service_worker_version_base_info.h',
-                 'mojo/public/cpp/bindings/lib/report_bad_message.h'):
+                 'mojo/public/cpp/bindings/message.h'):
+        upstream=Path(os.environ.get('CHROMIUM_SOURCE','/srv/Pb-build/research/chromium/chromium-150'))
+        declaration=name[:-2] if name.endswith('.mojom.h') else name
+        assert (upstream/declaration).is_file(), 'Missing real Chromium declaration: '+declaration
         path=root/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_text('#include "stubs.h"\n')
     (root/'pen_browser').mkdir();(root/'pen_browser/pen_badging.h').symlink_to(ROOT/'chromium/embedder/pen_badging.h')
     cpp=root/'test.cc';binary=root/'test'
