@@ -4,7 +4,7 @@
 <h2>Badging scope regression</h2><pre id="result">Starting</pre><div id="frames"></div>
 <script>
 const results={secure:isSecureContext,window:'pending',same:'pending',cross:'pending',worker:'pending',heartbeat:0};
-function show(){result.textContent=JSON.stringify(results,null,2)}
+function show(){document.getElementById('result').textContent=JSON.stringify(results,null,2)}
 function report(kind,ok){fetch('/report?kind='+kind+'&ok='+(ok?1:0),{cache:'no-store'}).catch(()=>{})}
 async function exercise(target){
   for(let i=0;i<8;i++){await target.setAppBadge();await target.setAppBadge(i+1);await target.setAppBadge(0);await target.clearAppBadge()}
@@ -22,7 +22,7 @@ navigator.serviceWorker.addEventListener('message',e=>{
 (async()=>{
   try{await exercise(navigator);results.window='pass';report('window',true)}catch(e){results.window=e.name;report('window',false)}
   for(const kind of ['same','cross']){
-    const frame=document.createElement('iframe');frame.src='http://'+(kind==='same'?'127.0.0.1':'127.0.0.2')+':18794/frame?'+kind;frames.append(frame);
+    const frame=document.createElement('iframe');frame.src='http://'+(kind==='same'?'127.0.0.1':'127.0.0.2')+':18794/frame?'+kind;document.getElementById('frames').append(frame);
   }
   try{await navigator.serviceWorker.register('/worker.js');const registration=await navigator.serviceWorker.ready;registration.active.postMessage('exercise')}
   catch(e){results.worker=e.name;report('worker',false)}
