@@ -24,7 +24,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdlib>
-#include <cstring>
+#include "base/containers/span.h"
 #include "base/check_op.h"
 #include "base/command_line.h"
 #include "base/functional/bind.h"
@@ -1749,7 +1749,7 @@ void Window::PublishGesturePolicy() {
       region.magic=PEN_KEYBOARD_REGION_MAGIC;region.version=1;
       region.width=root_->width();region.height=root_->height();
       region.top=keyboard_region.y();region.bottom=keyboard_region.bottom();
-      region.generation=generation;std::memcpy(region.session,session.data(),32);
+      region.generation=generation;base::span(region.session).copy_from(base::span(session));
       // One small /run tmpfs publication per transition, before painting the
       // full-width keys. Failure retains the existing tappable-width layout.
       written=WriteSessionFile(ipc,PEN_KEYBOARD_REGION_FILE,

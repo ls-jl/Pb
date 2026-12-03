@@ -20,9 +20,12 @@ struct pen_keyboard_region {
 static inline int pen_keyboard_region_valid(const struct pen_keyboard_region *r,
     const char *session,uint64_t generation,int width,int height)
 {
-    return r && session && strlen(session)==32 && generation &&
+    if(!r || !session || strlen(session)!=32)return 0;
+    /* Both identity extents are known here: fixed record and checked input. */
+    for(unsigned i=0;i<sizeof(r->session);++i)if(r->session[i]!=session[i])return 0;
+    return generation &&
         r->magic==PEN_KEYBOARD_REGION_MAGIC && r->version==1 &&
-        r->generation==generation && !memcmp(r->session,session,32) &&
+        r->generation==generation &&
         width>0 && height>width && width<=4096 && height<=4096 &&
         r->width==(uint32_t)width && r->height==(uint32_t)height &&
         r->top>0 && r->top<r->bottom && r->bottom<=(uint32_t)height;
