@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative */
+#define _POSIX_C_SOURCE 200809L
 #include "pen-kms.h"
 
 #include <errno.h>
@@ -6,6 +7,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
+#include <poll.h>
+#include <time.h>
 #include <drm_fourcc.h>
 #include <xf86drm.h>
 
@@ -20,6 +24,92 @@ struct plane_info {
     uint64_t zpos, min_zpos, max_zpos;
     bool has_zpos, mutable_zpos, xrgb, argb;
 };
+
+static drmModeAtomicReq *present_request(struct pen_kms *, uint32_t, int);
+static _Thread_local struct pen_kms *dispatching;
+static uintptr_t next_cookie;
+
+static void vblank_complete(int fd, unsigned sequence, unsigned sec, unsigned usec, void *cookie)
+{
+    (void)sequence; (void)sec; (void)usec;
+    if (dispatching && dispatching->fd==fd && dispatching->pending &&
+        dispatching->completion_cookie==(uintptr_t)cookie) dispatching->pending=false;
+}
+
+int pen_kms_dispatch(struct pen_kms *kms)
+{
+    if (dispatching) { errno=EBUSY; return -1; }
+    drmEventContext events={0};
+    events.version=2;events.vblank_handler=vblank_complete;
+    bool waiting=kms->pending;
+    dispatching=kms;
+    int result=drmHandleEvent(kms->fd,&events);
+    dispatching=NULL;
+    return result<0?-1:waiting && !kms->pending;
+}
+
+static int queue_completion(struct pen_kms *kms)
+{
+    if (next_cookie==UINTPTR_MAX) { errno=EOVERFLOW; return -1; }
+    drmVBlank request={0};
+    request.request.type=(drmVBlankSeqType)(_DRM_VBLANK_RELATIVE|_DRM_VBLANK_EVENT|
+        ((kms->pipe<<_DRM_VBLANK_HIGH_CRTC_SHIFT)&_DRM_VBLANK_HIGH_CRTC_MASK));
+    request.request.sequence=1;
+    request.request.signal=++next_cookie;
+    kms->completion_cookie=next_cookie;
+    kms->pending=true;
+    if (drmWaitVBlank(kms->fd,&request)) { kms->pending=false; return -1; }
+    return 0;
+}
+
+static uint64_t now_ms(void)
+{
+    struct timespec now;
+    return clock_gettime(CLOCK_MONOTONIC,&now)?0:(uint64_t)now.tv_sec*1000+now.tv_nsec/1000000;
+}
+
+/* Used only for initialization and withdrawal, never the normal repaint path. */
+static int wait_completion(struct pen_kms *kms)
+{
+    uint64_t start=now_ms();
+    if (!start) { errno=EIO; return -1; }
+    while (kms->pending) {
+        uint64_t now=now_ms();
+        if (!now || now<start || now-start>=100) { errno=ETIMEDOUT; return -1; }
+        struct pollfd fd={.fd=kms->fd,.events=POLLIN};
+        int result=poll(&fd,1,(int)(100-(now-start)));
+        if (result<0 && errno==EINTR) continue;
+        if (result<0) return -1;
+        if (!result) { errno=ETIMEDOUT; return -1; }
+        if (!(fd.revents&POLLIN) || pen_kms_dispatch(kms)<0) { errno=EIO; return -1; }
+    }
+    return 0;
+}
+
+static int test_candidate(struct pen_kms *kms)
+{
+    if (kms->submission==PEN_LEGACY) {
+        kms->failure_stage="vblank-proof";
+        return queue_completion(kms) || wait_completion(kms) ? -1:0;
+    }
+    struct drm_mode_create_dumb buffer={.width=(uint32_t)kms->width,.height=(uint32_t)kms->height,.bpp=32};
+    kms->failure_stage="probe-allocation";
+    if (ioctl(kms->fd,DRM_IOCTL_MODE_CREATE_DUMB,&buffer)) return -1;
+    uint32_t fb=0,handles[4]={buffer.handle},pitches[4]={buffer.pitch},offsets[4]={0};
+    int result=drmModeAddFB2(kms->fd,kms->width,kms->height,kms->format,handles,pitches,offsets,&fb,0);
+    if (!result) {
+        drmModeAtomicReq *req=present_request(kms,fb,-1);
+        kms->failure_stage="atomic-probe";
+        result=req?drmModeAtomicCommit(kms->fd,req,DRM_MODE_ATOMIC_TEST_ONLY,NULL):-1;
+        if (req) drmModeAtomicFree(req);
+    }
+    int error=errno;
+    if (fb && drmModeRmFB(kms->fd,fb) && !result) {result=-1;error=errno;}
+    struct drm_mode_destroy_dumb destroy={.handle=buffer.handle};
+    if (ioctl(kms->fd,DRM_IOCTL_MODE_DESTROY_DUMB,&destroy) && !result) {result=-1;error=errno;}
+    errno=error;
+    return result;
+}
 
 static const char *connector_type_name(uint32_t type)
 {
@@ -133,8 +223,8 @@ unsigned pen_kms_navigation_dpi(const drmModeModeInfo *mode, struct pen_panel_mm
     return (unsigned)((x+y)/2+0.5);
 }
 
-int pen_kms_open(struct pen_kms *kms, int fd, uint32_t hint,
-                 int width, int height, int x, int y)
+int pen_kms_open_mode(struct pen_kms *kms, int fd, uint32_t hint,
+                 int width, int height, int x, int y, enum pen_display_preset preset)
 {
     memset(kms, 0, sizeof(*kms));
     kms->fd = fd;
@@ -142,8 +232,13 @@ int pen_kms_open(struct pen_kms *kms, int fd, uint32_t hint,
         errno = EINVAL;
         return -1;
     }
-    if (drmSetClientCap(fd, DRM_CLIENT_CAP_UNIVERSAL_PLANES, 1) ||
-        drmSetClientCap(fd, DRM_CLIENT_CAP_ATOMIC, 1)) return -1;
+    kms->failure_stage="universal-planes";
+    if (drmSetClientCap(fd, DRM_CLIENT_CAP_UNIVERSAL_PLANES, 1)) return -1;
+    errno=0;
+    bool atomic=drmSetClientCap(fd, DRM_CLIENT_CAP_ATOMIC, 1)==0;
+    if(!atomic){kms->first_failure_stage="atomic-client";kms->first_error=errno;}
+    if (preset>PEN_DISPLAY_UPPER_LEGACY) {errno=EINVAL;return -1;}
+    kms->failure_stage="crtc-query";
     drmModeRes *res = drmModeGetResources(fd);
     if (!res) return -1;
     int pipe = -1, active_count = 0;
@@ -172,6 +267,7 @@ int pen_kms_open(struct pen_kms *kms, int fd, uint32_t hint,
         goto fail_planes;
     }
     struct plane_info entries[128];
+    int primary=-1;
     uint64_t min_occupied_z = UINT64_MAX;
     bool occupied = false;
     for (uint32_t i = 0; i < planes->count_planes; ++i) {
@@ -181,26 +277,71 @@ int pen_kms_open(struct pen_kms *kms, int fd, uint32_t hint,
         /* Missing zpos cannot prove that we are below MiniApp. */
         if (!entry->has_zpos) { errno = ENOTSUP; goto fail_planes; }
         occupied = true;
+        if (entry->type==DRM_PLANE_TYPE_PRIMARY) {
+            if (primary>=0) {errno=EPROTO;goto fail_planes;}
+            primary=(int)i;
+        }
         if (entry->zpos < min_occupied_z) min_occupied_z = entry->zpos;
     }
-    if (!occupied) { errno = ENODEV; goto fail_planes; }
-    for (uint32_t i = 0; i < planes->count_planes; ++i) {
+    if (!occupied || primary<0) { errno = EAGAIN; goto fail_planes; }
+    kms->primary=entries[primary].id;kms->pipe=(uint32_t)pipe;
+    struct drm_mode_fb_cmd2 host={.fb_id=entries[primary].fb};
+    kms->failure_stage="primary-query";
+    errno=0;
+    bool alpha=ioctl(fd,DRM_IOCTL_MODE_GETFB2,&host)==0;
+    if(!alpha && !kms->first_failure_stage){kms->first_failure_stage="primary-query";kms->first_error=errno;}
+    if (alpha) {
+        kms->primary_format=host.pixel_format;
+        for (unsigned i=0;i<4;++i) if (host.handles[i]) {
+            bool seen=false;for(unsigned j=0;j<i;++j)seen|=host.handles[j]==host.handles[i];
+            if (!seen) {struct drm_gem_close release={.handle=host.handles[i]};ioctl(fd,DRM_IOCTL_GEM_CLOSE,&release);}
+        }
+        alpha=host.pixel_format==DRM_FORMAT_ARGB8888;
+        if(!alpha && !kms->first_failure_stage){kms->first_failure_stage="primary-format";kms->first_error=ENOTSUP;}
+    }
+    drmModePlane *check=drmModeGetPlane(fd,kms->primary);
+    bool consistent=check && check->fb_id==host.fb_id && check->crtc_id==kms->crtc;
+    drmModeFreePlane(check);
+    if (!consistent) {errno=EAGAIN;goto fail_planes;}
+    const bool host_order=entries[primary].has_zpos;
+    uint64_t host_z=entries[primary].zpos;
+    kms->failure_stage="plane-order";
+    for (int path=0;path<3;++path) {
+      bool upper=path!=0,legacy=path==2;
+      if ((!upper&&!alpha) || (!legacy&&!atomic) || !host_order ||
+          (preset==PEN_DISPLAY_UPPER_ATOMIC && path!=1) ||
+          (preset==PEN_DISPLAY_UPPER_LEGACY && path!=2))continue;
+      for (uint32_t i = 0; i < planes->count_planes; ++i) {
         struct plane_info *entry = &entries[i];
         if (entry->type != DRM_PLANE_TYPE_OVERLAY || entry->crtc || entry->fb ||
             !(entry->possible_crtcs & (1u << pipe)) || !entry->has_zpos ||
-            entry->min_zpos >= min_occupied_z || (!entry->xrgb && !entry->argb)) continue;
+            (!entry->xrgb && !entry->argb)) continue;
+        uint64_t z=entry->min_zpos;
+        if (upper) {
+            if(host_z==UINT64_MAX || entry->max_zpos<=host_z)continue;
+            if(z<=host_z)z=host_z+1;
+        } else if(z>=min_occupied_z)continue;
         bool complete = true;
-        for (int j = PEN_FB; j <= PEN_DST_H; ++j) complete &= entry->properties[j] != 0;
+        for (int j = PEN_FB; j <= (legacy?PEN_CRTC:PEN_DST_H); ++j) complete &= entry->properties[j] != 0;
         if (!complete) continue;
         kms->plane = entry->id;
         kms->format = entry->xrgb ? DRM_FORMAT_XRGB8888 : DRM_FORMAT_ARGB8888;
         kms->mutable_zpos = entry->mutable_zpos;
-        kms->zpos = entry->min_zpos;
+        kms->zpos = z;kms->original_zpos=entry->zpos;
+        kms->placement=upper?PEN_UPPER_OVERLAY:PEN_UNDERLAY;
+        kms->submission=legacy?PEN_LEGACY:PEN_ATOMIC;
         memcpy(kms->properties, entry->properties, sizeof(kms->properties));
         kms->width = width; kms->height = height; kms->x = x; kms->y = y;
+        if (test_candidate(kms)) {
+            if(!kms->first_failure_stage){kms->first_failure_stage=kms->failure_stage;kms->first_error=errno;}
+            if (kms->pending || errno==EBUSY || errno==EAGAIN || errno==EACCES || errno==EPERM) goto fail_planes;
+            continue;
+        }
+        kms->failure_stage=NULL;
         drmModeFreePlaneResources(planes);
         drmModeFreeResources(res);
         return 0;
+      }
     }
     errno = ENOSPC;
 fail_planes:
@@ -209,6 +350,9 @@ fail_res:
     drmModeFreeResources(res);
     return -1;
 }
+
+int pen_kms_open(struct pen_kms *kms,int fd,uint32_t hint,int width,int height,int x,int y)
+{ return pen_kms_open_mode(kms,fd,hint,width,height,x,y,PEN_DISPLAY_AUTO); }
 
 static int still_owned(struct pen_kms *kms)
 {
@@ -282,6 +426,21 @@ static drmModeAtomicReq *present_request(struct pen_kms *kms, uint32_t fb, int f
 int pen_kms_present(struct pen_kms *kms, uint32_t fb, int fence)
 {
     kms->failure_stage = NULL; kms->observed_plane = false;
+    if(kms->pending || kms->completion_failed){errno=EBUSY;return -1;}
+    if(kms->submission==PEN_LEGACY) {
+        if(!fb || fence>=0){errno=EINVAL;return -1;}
+        if(still_owned(kms))return -1;
+        kms->failure_stage="legacy-order";
+        if(kms->mutable_zpos && drmModeObjectSetProperty(kms->fd,kms->plane,DRM_MODE_OBJECT_PLANE,
+            kms->properties[PEN_ZPOS],kms->zpos))return -1;
+        kms->failure_stage="legacy-present";
+        if(drmModeSetPlane(kms->fd,kms->plane,kms->crtc,fb,0,kms->x,kms->y,kms->width,kms->height,
+            0,0,(uint32_t)kms->width<<16,(uint32_t)kms->height<<16))return -1;
+        kms->current_fb=fb;
+        kms->failure_stage="legacy-completion";
+        if(queue_completion(kms)){kms->completion_failed=true;return -1;}
+        return 1;
+    }
     drmModeAtomicReq *req = present_request(kms, fb, fence);
     if (!req) return -1;
     int ret = 0;
@@ -306,11 +465,22 @@ int pen_kms_disable(struct pen_kms *kms)
     kms->failure_stage = NULL; kms->observed_plane = false;
     if (!kms->current_fb) return 0;
     if (still_owned(kms)) return -1;
+    if(kms->submission==PEN_LEGACY) {
+        kms->failure_stage="legacy-disable";
+        if(drmModeSetPlane(kms->fd,kms->plane,0,0,0,0,0,0,0,0,0,0,0))return -1;
+        /* Supersede the old event, but retain current_fb until off is proven. */
+        if(queue_completion(kms) || wait_completion(kms)){kms->completion_failed=true;return -1;}
+        kms->current_fb=0;kms->completion_failed=false;
+        if(kms->mutable_zpos && drmModeObjectSetProperty(kms->fd,kms->plane,DRM_MODE_OBJECT_PLANE,
+            kms->properties[PEN_ZPOS],kms->original_zpos))return -1;
+        kms->failure_stage=NULL;return 0;
+    }
     kms->failure_stage = "request-allocate";
     drmModeAtomicReq *req = drmModeAtomicAlloc();
     if (!req) return -1;
     kms->failure_stage = "request-properties";
     int ret = add(req, kms, PEN_FB, 0) | add(req, kms, PEN_CRTC, 0);
+    if(kms->mutable_zpos)ret|=add(req,kms,PEN_ZPOS,kms->original_zpos);
     if (!ret) {
         kms->failure_stage = "atomic-disable";
         ret = drmModeAtomicCommit(kms->fd, req, 0, NULL);

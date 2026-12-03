@@ -9,6 +9,9 @@
 #include <string.h>
 #include <drm_fourcc.h>
 #include <xf86drm.h>
+#include <stdarg.h>
+#include <sys/ioctl.h>
+#include <poll.h>
 
 struct _drmModeAtomicReq { int count; uint32_t property[16]; uint64_t value[16]; };
 static uint32_t occupied_fb, occupied_crtc;
@@ -18,6 +21,12 @@ static int commit_count, test_count;
 static int metadata_queries, plane_queries;
 static bool property_read_failure, missing_fb, missing_crtc, duplicate_fb, wide_fb, wide_crtc, excessive_properties;
 static uint64_t primary_zpos;
+static uint32_t primary_format=DRM_FORMAT_ARGB8888;
+static bool atomic_caps_failure, query_failure, reject_underlay, reject_atomic, vblank_failure;
+static uintptr_t event_cookie;
+static int probe_test_count, legacy_count;
+static bool poll_timeout;
+static int gem_closes;
 static const char *names[] = { "FB_ID", "CRTC_ID", "SRC_X", "SRC_Y", "SRC_W", "SRC_H",
     "CRTC_X", "CRTC_Y", "CRTC_W", "CRTC_H", "zpos", "IN_FENCE_FD", "type" };
 
@@ -25,7 +34,7 @@ int drmSetClientCap(int fd, uint64_t cap, uint64_t value)
 {
     assert(fd == 7 && value == 1);
     assert(cap == DRM_CLIENT_CAP_ATOMIC || cap == DRM_CLIENT_CAP_UNIVERSAL_PLANES);
-    return caps_failure ? -1 : 0;
+    return caps_failure || (atomic_caps_failure && cap==DRM_CLIENT_CAP_ATOMIC) ? -1 : 0;
 }
 drmModeRes *drmModeGetResources(int fd)
 {
@@ -82,6 +91,8 @@ drmModePlane *drmModeGetPlane(int fd, uint32_t plane)
     assert(fd == 7 && (plane == 1 || plane == 2));
     drmModePlane *res = calloc(1, sizeof(*res));
     res->plane_id = plane; res->possible_crtcs = 1;
+    res->fb_id=plane==1?100:occupied_fb;
+    res->crtc_id=plane==1?50:occupied_crtc;
     res->count_formats = 1; res->formats = malloc(sizeof(uint32_t));
     res->formats[0] = DRM_FORMAT_XRGB8888;
     return res;
@@ -143,7 +154,16 @@ int drmModeAtomicCommit(int fd, drmModeAtomicReq *req, uint32_t flags, void *dat
 {
     assert(fd == 7 && !data);
     assert(flags == 0 || flags == DRM_MODE_ATOMIC_TEST_ONLY);
-    if (flags) { ++test_count; if (test_failure) { errno = EBUSY; return -1; } return 0; }
+    if (flags) {
+        bool probe=false;uint64_t z=0;
+        for(int i=0;i<req->count;++i){
+            if(req->property[i]==PEN_FB+10 && req->value[i]==5000)probe=true;
+            if(req->property[i]==PEN_ZPOS+10)z=req->value[i];
+        }
+        if(probe){++probe_test_count;if(reject_atomic || (reject_underlay && !z)){errno=EINVAL;return -1;}}
+        else {++test_count;if(test_failure){errno=EBUSY;return -1;}}
+        return 0;
+    }
     ++commit_count;
     if (commit_failure) { errno = EBUSY; return -1; }
     for (int i = 0; i < req->count; ++i) {
@@ -153,6 +173,37 @@ int drmModeAtomicCommit(int fd, drmModeAtomicReq *req, uint32_t flags, void *dat
     return 0;
 }
 
+int ioctl(int fd,unsigned long op,...)
+{
+    assert(fd==7);va_list args;va_start(args,op);void *argument=va_arg(args,void*);va_end(args);
+    if(op==DRM_IOCTL_MODE_GETFB2) {
+        if(query_failure){errno=ENOTTY;return -1;}
+        struct drm_mode_fb_cmd2 *fb=argument;assert(fb->fb_id==100);fb->pixel_format=primary_format;
+        fb->handles[0]=fb->handles[1]=90;return 0;
+    }
+    if(op==DRM_IOCTL_MODE_CREATE_DUMB) {
+        struct drm_mode_create_dumb *b=argument;b->handle=77;b->pitch=b->width*4;b->size=b->pitch*b->height;return 0;
+    }
+    if(op==DRM_IOCTL_GEM_CLOSE){assert(((struct drm_gem_close*)argument)->handle==90);++gem_closes;return 0;}
+    assert(op==DRM_IOCTL_MODE_DESTROY_DUMB);return 0;
+}
+int drmModeAddFB2(int fd,uint32_t w,uint32_t h,uint32_t format,const uint32_t handles[4],
+    const uint32_t pitches[4],const uint32_t offsets[4],uint32_t *fb,uint32_t flags)
+{assert(fd==7&&w&&h&&format&&handles[0]==77&&pitches[0]==w*4&&!offsets[0]&&!flags);*fb=5000;return 0;}
+int drmModeRmFB(int fd,uint32_t fb){assert(fd==7&&fb==5000);return 0;}
+int drmModeObjectSetProperty(int fd,uint32_t plane,uint32_t type,uint32_t prop,uint64_t value)
+{assert(fd==7&&plane==2&&type==DRM_MODE_OBJECT_PLANE&&prop==PEN_ZPOS+10&&value<=3);return 0;}
+int drmModeSetPlane(int fd,uint32_t plane,uint32_t crtc,uint32_t fb,uint32_t flags,
+    int32_t x,int32_t y,uint32_t w,uint32_t h,uint32_t sx,uint32_t sy,uint32_t sw,uint32_t sh)
+{assert(fd==7&&plane==2&&!flags&&!sx&&!sy);if(fb)assert(crtc==50&&x==107&&!y&&w==266&&h==960&&sw==(w<<16)&&sh==(h<<16));
+ ++legacy_count;occupied_fb=fb;occupied_crtc=crtc;return 0;}
+int drmWaitVBlank(int fd,drmVBlankPtr request)
+{assert(fd==7&&request->request.sequence==1);if(vblank_failure){errno=ENOTTY;return -1;}event_cookie=request->request.signal;return 0;}
+int poll(struct pollfd *fds,nfds_t count,int timeout)
+{assert(count==1&&timeout>0);if(poll_timeout)return 0;fds[0].revents=POLLIN;return 1;}
+int drmHandleEvent(int fd,drmEventContextPtr events)
+{assert(fd==7&&events->vblank_handler);events->vblank_handler(fd,10,0,0,(void*)event_cookie);return 0;}
+
 static void reset(void)
 {
     occupied_fb = occupied_crtc = 0;
@@ -160,6 +211,9 @@ static void reset(void)
     occupied_overlay = caps_failure = false; primary_zpos = 1;
     property_read_failure = missing_fb = missing_crtc = duplicate_fb = wide_fb = wide_crtc = excessive_properties = false;
     commit_count = test_count = 0;
+    primary_format=DRM_FORMAT_ARGB8888;atomic_caps_failure=query_failure=reject_underlay=reject_atomic=vblank_failure=false;
+    probe_test_count=legacy_count=0;event_cookie=0;
+    poll_timeout=false;gem_closes=0;
 }
 
 int main(void)
@@ -179,6 +233,7 @@ int main(void)
     reset();
     assert(!pen_kms_open(&kms, 7, 0, 266, 960, 107, 0));
     assert(kms.plane == 2 && kms.crtc == 50 && kms.zpos == 0);
+    assert(gem_closes==1&&probe_test_count==1);
     const int initial_metadata = metadata_queries, initial_planes = plane_queries;
     assert(!pen_kms_present(&kms, 200, 8));
     assert(metadata_queries == initial_metadata && plane_queries == initial_planes);
@@ -220,8 +275,9 @@ int main(void)
     changed_mode = true;
     assert(pen_kms_present(&kms, 200, 8) < 0 && errno == ESTALE && !commit_count);
     assert(!strcmp(kms.failure_stage, "crtc-mode"));
-    reset(); test_failure = true;
+    reset();
     assert(!pen_kms_open(&kms, 7, 0, 266, 960, 107, 0));
+    test_failure = true;
     assert(pen_kms_present(&kms, 200, 8) < 0 && !kms.current_fb && !commit_count);
     assert(errno == EBUSY && !strcmp(kms.failure_stage, "atomic-test"));
     reset(); occupied_overlay = true;
@@ -229,9 +285,9 @@ int main(void)
     reset(); missing_zpos = true;
     assert(pen_kms_open(&kms, 7, 0, 266, 960, 107, 0) < 0);
     reset(); missing_property = true;
-    assert(pen_kms_open(&kms, 7, 0, 266, 960, 107, 0) < 0);
+    assert(!pen_kms_open(&kms, 7, 0, 266, 960, 107, 0) && kms.submission==PEN_LEGACY);
     reset(); primary_zpos = 0;
-    assert(pen_kms_open(&kms, 7, 0, 266, 960, 107, 0) < 0);
+    assert(!pen_kms_open(&kms, 7, 0, 266, 960, 107, 0) && kms.placement==PEN_UPPER_OVERLAY);
     reset(); caps_failure = true;
     assert(pen_kms_open(&kms, 7, 0, 266, 960, 107, 0) < 0);
     reset();
@@ -239,6 +295,43 @@ int main(void)
     assert(pen_kms_open(&kms, 7, 0, 266, 960, 215, 0) < 0);
     assert(pen_kms_open(&kms, 7, 0, 266, 960, -1, 0) < 0);
     assert(pen_kms_open(&kms, 7, 99, 266, 960, 107, 0) < 0);
-    puts("pen-kms: production selection, atomic ownership and retained-failure tests passed");
+    for(int mode=0;mode<4;++mode){
+        reset();
+        if(mode==0)primary_format=DRM_FORMAT_XRGB8888;
+        if(mode==1)query_failure=true;
+        if(mode==2)reject_underlay=true;
+        if(mode==3)atomic_caps_failure=true;
+        assert(!pen_kms_open(&kms,7,0,266,960,107,0)&&kms.placement==PEN_UPPER_OVERLAY);
+        assert(kms.submission==(mode==3?PEN_LEGACY:PEN_ATOMIC));
+    }
+    reset();reject_atomic=true;
+    assert(!pen_kms_open(&kms,7,0,266,960,107,0)&&kms.submission==PEN_LEGACY);
+    assert(pen_kms_present(&kms,200,-1)==1&&kms.pending);
+    uintptr_t first=event_cookie;
+    assert(pen_kms_present(&kms,201,-1)<0&&errno==EBUSY);
+    assert(pen_kms_dispatch(&kms)==1&&!kms.pending);
+    assert(pen_kms_present(&kms,201,-1)==1);
+    uintptr_t second=event_cookie;event_cookie=first;
+    assert(!pen_kms_dispatch(&kms)&&kms.pending);
+    event_cookie=second;assert(pen_kms_dispatch(&kms)==1);
+    assert(!pen_kms_dispatch(&kms));
+    assert(!pen_kms_disable(&kms)&&!kms.current_fb&&!kms.pending&&!occupied_fb);
+    reset();atomic_caps_failure=vblank_failure=true;
+    assert(pen_kms_open(&kms,7,0,266,960,107,0)<0);
+    reset();assert(!pen_kms_open_mode(&kms,7,0,266,960,107,0,PEN_DISPLAY_UPPER_ATOMIC));
+    assert(kms.placement==PEN_UPPER_OVERLAY&&kms.submission==PEN_ATOMIC);
+    reset();assert(!pen_kms_open_mode(&kms,7,0,266,960,107,0,PEN_DISPLAY_UPPER_LEGACY));
+    assert(kms.submission==PEN_LEGACY);
+    reset();atomic_caps_failure=true;
+    assert(!pen_kms_open(&kms,7,0,266,960,107,0));
+    vblank_failure=true;
+    assert(pen_kms_present(&kms,202,-1)<0&&kms.current_fb==202&&kms.completion_failed);
+    assert(pen_kms_present(&kms,203,-1)<0&&legacy_count==1);
+    vblank_failure=false;assert(!pen_kms_disable(&kms)&&!kms.current_fb);
+    reset();atomic_caps_failure=poll_timeout=true;
+    assert(pen_kms_open(&kms,7,0,266,960,107,0)<0&&kms.pending);
+    reset();atomic_caps_failure=true;
+    assert(pen_kms_open_mode(&kms,7,0,266,960,107,0,PEN_DISPLAY_UPPER_ATOMIC)<0);
+    puts("pen-kms: capability fallback, atomic ownership, legacy retirement and stale-event tests passed");
     return 0;
 }

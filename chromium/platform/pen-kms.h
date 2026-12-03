@@ -11,6 +11,9 @@ enum pen_plane_property {
     PEN_DST_X, PEN_DST_Y, PEN_DST_W, PEN_DST_H, PEN_ZPOS, PEN_FENCE,
     PEN_PROPERTY_COUNT
 };
+enum pen_display_preset { PEN_DISPLAY_AUTO, PEN_DISPLAY_UPPER_ATOMIC, PEN_DISPLAY_UPPER_LEGACY };
+enum pen_placement { PEN_UNDERLAY, PEN_UPPER_OVERLAY };
+enum pen_submission { PEN_ATOMIC, PEN_LEGACY };
 
 struct pen_kms {
     int fd;
@@ -18,10 +21,17 @@ struct pen_kms {
     uint32_t properties[PEN_PROPERTY_COUNT];
     drmModeModeInfo mode;
     int width, height, x, y;
-    uint64_t zpos;
+    uint64_t zpos, original_zpos;
     bool mutable_zpos, tested;
+    enum pen_placement placement;
+    enum pen_submission submission;
+    uint32_t primary, primary_format, pipe;
+    bool pending, completion_failed;
+    uintptr_t completion_cookie;
     /* Last operation only; readback is diagnostic, never an ownership grant. */
     const char *failure_stage;
+    const char *first_failure_stage;
+    int first_error;
     uint64_t observed_fb, observed_crtc;
     bool observed_plane;
 };
@@ -32,7 +42,10 @@ uint32_t pen_kms_connector_crtc(int fd, const char *name, struct pen_panel_mm *p
 unsigned pen_kms_navigation_dpi(const drmModeModeInfo *mode, struct pen_panel_mm panel);
 int pen_kms_open(struct pen_kms *kms, int fd, uint32_t crtc_hint,
                  int width, int height, int x, int y);
+int pen_kms_open_mode(struct pen_kms *, int, uint32_t, int, int, int, int, enum pen_display_preset);
+/* 0 is retired; 1 is submitted and must be completed before retiring frames. */
 int pen_kms_present(struct pen_kms *kms, uint32_t fb, int fence);
+int pen_kms_dispatch(struct pen_kms *);
 /* A failure retains current_fb; its backing storage must remain alive. */
 int pen_kms_disable(struct pen_kms *kms);
 
