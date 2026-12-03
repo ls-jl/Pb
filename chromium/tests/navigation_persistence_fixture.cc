@@ -16,6 +16,7 @@
 static std::ostringstream logs;
 #define LOG(level) logs
 namespace base {
+struct TimeTicks {static TimeTicks Now(){return {};}};
 std::u16string UTF8ToUTF16(const std::string& value) { return {value.begin(), value.end()}; }
 std::string UTF16ToUTF8(const std::u16string& value) { return {value.begin(), value.end()}; }
 int Milliseconds(int value) { return value; }
@@ -177,6 +178,7 @@ struct Window {
   int internal_index_=-1;
   std::vector<int> internal_entries_;
   base::Timer save_timer_;
+  base::TimeTicks page_document_started_;
   base::WeakFactory<Window> weak_factory_{this};
   unsigned toolbar = 0, permissions = 0, extensions = 0, document_work = 0, rebuilt = 0, refreshed_rows = 0;
   void CancelToolbarVisibility() { ++document_work; }
