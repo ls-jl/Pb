@@ -85,7 +85,8 @@ def main():
                 if title != 'portrait-toggle-ON': screenshot_height += height + 80
                 arguments = [width, height, layout, page_id]
                 if name == 'after': arguments += [composing, popup, password, toggle,
-                                                    int(title.endswith('candidates-all')), count]
+                                                    int(title.endswith('candidates-all')), count,0,0,
+                                                    'rotate90' if height>width else 'native']
                 geometry = (previous['layouts'][args.previous_evidence_key] if name == 'before' and previous
                     else json.loads(subprocess.check_output([str(binary), *map(str, arguments)])))
                 evidence['layouts'][f'{name}-{title}-{width}x{height}'] = geometry

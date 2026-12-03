@@ -4,6 +4,7 @@
 #define PEN_BROWSER_LOCAL_KEYBOARD_SURFACE_H_
 #include <algorithm>
 #include <array>
+#include <string_view>
 #include "pen_local_keyboard_layout.h"
 
 namespace pen {
@@ -21,7 +22,8 @@ struct LocalKeyboardSurface {
   int y = 0;
 };
 inline LocalKeyboardSurface LocalKeyboardPresentation(int width, int height,
-    bool landscape_in_portrait,bool docked=false,bool rounded=false) {
+    bool landscape_in_portrait,bool docked=false,bool rounded=false,
+    std::string_view browser_mode="native") {
   width = std::max(0, width);
   height = std::max(0, height);
   if (docked) {
@@ -33,8 +35,15 @@ inline LocalKeyboardSurface LocalKeyboardPresentation(int width, int height,
     const int top=std::clamp(legacy.candidates.y,0,height);
     return {width,height-top,false,{1,0,0,1,0,0},top};
   }
-  if (landscape_in_portrait && width > 0 && height > width)
-    return {height, width, true, {0, 1, -1, 0, static_cast<double>(width), 0}};
+  if (landscape_in_portrait && width > 0 && height > width) {
+    // Counter the browser's relative rotation, so the keyboard keeps the
+    // firmware's native orientation in either portrait mode. Views uses this
+    // same transform for painting and inverse event targeting.
+    if(browser_mode=="rotate90")
+      return {height,width,true,{0,-1,1,0,0,static_cast<double>(height)}};
+    if(browser_mode=="rotate270")
+      return {height,width,true,{0,1,-1,0,static_cast<double>(width),0}};
+  }
   return {width, height, false, {1, 0, 0, 1, 0, 0}};
 }
 }  // namespace pen

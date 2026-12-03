@@ -36,7 +36,7 @@ def check_exporter(project, directory, compiler):
                             outputs = []
                             for expanded in (False, True):
                                 arguments = [280, 936, layout, page, int(composing), 0,
-                                             int(password), int(portrait), int(expanded), count]
+                                             int(password), int(portrait), int(expanded), count, 0, 0, 'rotate90']
                                 g = json.loads(subprocess.check_output(
                                     [str(binary), *map(str, arguments)], text=True, timeout=10))
                                 eligible = layout != 1 and page == 0 and not password and composing and count > 0
@@ -56,6 +56,7 @@ def check_exporter(project, directory, compiler):
                                 assert g["preview"][3] >= 48 or (portrait and eligible and expanded and g["preview"][3]==0)
                                 assert not {"edit", "expand", "auxiliary"}.intersection(g)
                                 assert g["logical_size"] == ([936, 280] if portrait else [280, 936])
+                                assert g['affine'] == ([0,-1,1,0,0,936] if portrait else [1,0,0,1,0,0])
                                 outputs.append(g)
                             compact, full = outputs
                             for field in ("keys", "keyboard", "exact", "finish", "official", "clipboard"):

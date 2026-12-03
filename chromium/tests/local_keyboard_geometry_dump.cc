@@ -14,7 +14,7 @@ void Rect(pen::LocalKeyboardRect r) {
   std::cout << '[' << r.x << ',' << r.y << ',' << r.width << ',' << r.height << ']';
 }
 int main(int argc, char** argv) {
-  if (argc < 3 || argc > 13) return 2;
+  if (argc < 3 || argc > 14) return 2;
   const int width = std::atoi(argv[1]), height = std::atoi(argv[2]);
   if (width < 1 || height < 1 || width > 2000 || height > 2000) return 2;
   const int layout = argc > 3 ? std::atoi(argv[3]) : 0;
@@ -31,11 +31,12 @@ int main(int argc, char** argv) {
   const int candidate_count = argc > 10 ? std::atoi(argv[10]) : 10;
   const bool rounded=argc>11 && std::atoi(argv[11]);
   const bool emoji=argc>12 && std::atoi(argv[12]) && !password;
+  const std::string browser_mode=argc>13?argv[13]:"native";
   if (candidate_count < 0 || candidate_count > 10) return 2;
   const bool can_expand = pen::LocalKeyboardCanExpand(layout, page, password,
       composing ? u"ni" : u"", static_cast<size_t>(candidate_count));
   const bool candidates_expanded = can_expand && requested_expansion;
-  const auto surface = pen::LocalKeyboardPresentation(width, height, portrait_toggle);
+  const auto surface = pen::LocalKeyboardPresentation(width,height,portrait_toggle,false,false,browser_mode);
   if (popup < 0 || popup > 2) return 2;
   const auto g = pen::LocalKeyboardBounds(surface.width, surface.height, layout, page,
                                          can_expand, password, candidates_expanded, rounded);
@@ -63,6 +64,7 @@ int main(int argc, char** argv) {
   std::cout << ",\"physical_size\":[" << width << ',' << height << ']';
   std::cout << ",\"logical_size\":[" << surface.width << ',' << surface.height << ']';
   std::cout << ",\"portrait_toggle\":" << (portrait_toggle ? "true" : "false");
+  std::cout << ",\"browser_mode\":" << std::quoted(browser_mode);
   std::cout << ",\"rotated\":" << (surface.rotated ? "true" : "false");
   std::cout << ",\"affine\":[";
   for (size_t j = 0; j < surface.affine.size(); ++j) {

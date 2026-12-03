@@ -465,13 +465,14 @@ void ReferenceKeys() {
 void PresentationGeometry() {
   // Exercise the mainline's actual presentation model; the layout itself only
   // sees local dimensions. This does not simulate Views event hit testing.
-  for (bool enabled : {false, true}) {
-    const auto surface = pen::LocalKeyboardPresentation(280, 936, enabled);
+  for (const auto mode:{"rotate90","rotate270"})for (bool enabled : {false, true}) {
+    const auto surface = pen::LocalKeyboardPresentation(280, 936, enabled,false,false,mode);
     assert(surface.width == (enabled ? 936 : 280));
     assert(surface.height == (enabled ? 280 : 936));
     assert(surface.rotated == enabled);
     const std::array<double, 6> expected = enabled
-        ? std::array<double, 6>{0, 1, -1, 0, 280, 0}
+        ? (std::string_view(mode)=="rotate90"?std::array<double,6>{0,-1,1,0,0,936}:
+                                            std::array<double,6>{0,1,-1,0,280,0})
         : std::array<double, 6>{1, 0, 0, 1, 0, 0};
     assert(surface.affine == expected);
     for (int layout = 0; layout < 3; ++layout)

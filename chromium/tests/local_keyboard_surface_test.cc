@@ -6,11 +6,14 @@
 #include <cmath>
 #include <vector>
 #include <string_view>
+#include <string>
 
 namespace base {
 struct CommandLine {
+  static inline std::string mode="native";
   static const CommandLine* ForCurrentProcess() { static CommandLine value; return &value; }
   bool HasSwitch(std::string_view name) const { return name=="pen-rounded-display"; }
+  std::string GetSwitchValueASCII(std::string_view name) const {return name=="pen-browser-mode"?mode:std::string();}
 };
 }
 
@@ -169,7 +172,9 @@ int main() {
     assert(popup.panel.y>=surface.y && popup.panel.y+popup.panel.height<=g.language.y);
   }
   for (const auto dimensions : {gfx::Size{280,936}, {266,960}, {568,1210},
-                                {936,280}, {960,266}, {300,300}, {1,900}, {0,0}}) {
+                                {936,280}, {960,266}, {300,300}, {1,900}, {0,0}})
+    for(const auto mode:{"native","rotate90","rotate180","rotate270","","invalid"}) {
+    base::CommandLine::mode=mode;
     views::Widget widget;
     widget.root.bounds={0,0,dimensions.w,dimensions.h};
     views::View keyboard_view;
@@ -179,18 +184,19 @@ int main() {
     keyboard.LayoutLocal();
     const bool prefer=pen::LocalKeyboardStripPanel(dimensions.w,dimensions.h);
     const bool docked=pen::LocalKeyboardDockedLayout(dimensions.w,dimensions.h,prefer);
-    const auto initial=pen::LocalKeyboardPresentation(dimensions.w,dimensions.h,prefer,docked,true);
+    const auto initial=pen::LocalKeyboardPresentation(dimensions.w,dimensions.h,prefer,docked,true,mode);
     assert(keyboard_view.bounds.w==initial.width && keyboard_view.bounds.h==initial.height);
     for(bool enabled : {false,true,false,true}) {
       keyboard.SetLocalLandscape(enabled);
       keyboard.OnWidgetBoundsChanged(&widget,{});
       const bool wanted=enabled&&pen::LocalKeyboardStripPanel(dimensions.w,dimensions.h);
       const bool dock=pen::LocalKeyboardDockedLayout(dimensions.w,dimensions.h,wanted);
-      const auto surface=pen::LocalKeyboardPresentation(dimensions.w,dimensions.h,wanted,dock,true);
+      const auto surface=pen::LocalKeyboardPresentation(dimensions.w,dimensions.h,wanted,dock,true,mode);
       assert(keyboard_view.bounds.w==surface.width && keyboard_view.bounds.h==surface.height);
       assert(widget.root.bounds.w==dimensions.w && widget.root.bounds.h==dimensions.h);
       assert(keyboard_view.transform.m==surface.affine);
-      assert(surface.rotated==(wanted && dimensions.h>dimensions.w));
+      const bool quarter=std::string_view(mode)=="rotate90" || std::string_view(mode)=="rotate270";
+      assert(surface.rotated==(wanted && dimensions.h>dimensions.w && quarter));
       if(!surface.width || !surface.height)continue;
       const auto& m=keyboard_view.transform.m;
       const double determinant=m[0]*m[3]-m[1]*m[2];
@@ -224,4 +230,37 @@ int main() {
       }
     }
   }
+  // Compare actual keyboard output with an unrotated native keyboard on the
+  // same panel. Absolute firmware rotation must not change the result.
+  const auto scanout=[](double x,double y,int w,int h,int rotation) -> std::array<double,2> {
+    if(rotation==90)return {h-y,x};
+    if(rotation==180)return {w-x,h-y};
+    if(rotation==270)return {y,w-x};
+    return {x,y};
+  };
+  for(const auto size:{gfx::Size{266,960},{280,936},{320,1024},{360,1280}})
+    for(const auto delta:{90,270}) {
+      base::CommandLine::mode=delta==90?"rotate90":"rotate270";
+      views::Widget widget;widget.root.bounds={0,0,size.w,size.h};
+      views::View view;pen::NativeKeyboard keyboard{&widget,&view};
+      keyboard.SetLocalLandscape(true);keyboard.LayoutLocal();
+      assert(view.bounds.w==size.h && view.bounds.h==size.w);
+      const auto& m=view.transform.m;
+      for(const auto native_rotation:{0,90,180,270})for(int layout=0;layout<3;++layout)
+        for(int page=0;page<3;++page) {
+          const auto g=pen::LocalKeyboardBounds(size.h,size.w,layout,page);
+          auto targets=g.keys;
+          targets.push_back(g.preview);targets.push_back(g.candidates);
+          targets.insert(targets.end(),g.finish.begin(),g.finish.end());
+          targets.push_back(g.language);targets.push_back(g.clipboard);targets.push_back(g.official);
+          for(const auto r:targets) {
+            if(!r.width || !r.height)continue;
+            const double x=r.x+r.width/2.,y=r.y+r.height/2.;
+            const auto host=std::array<double,2>{m[0]*x+m[2]*y+m[4],m[1]*x+m[3]*y+m[5]};
+            const auto actual=scanout(host[0],host[1],size.w,size.h,(native_rotation+delta)%360);
+            const auto expected=scanout(x,y,size.h,size.w,native_rotation);
+            assert(std::abs(actual[0]-expected[0])<1e-9 && std::abs(actual[1]-expected[1])<1e-9);
+          }
+        }
+    }
 }

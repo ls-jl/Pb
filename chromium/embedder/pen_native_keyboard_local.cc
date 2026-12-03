@@ -108,7 +108,8 @@ void NativeKeyboard::LayoutLocal() {
   const auto size = widget_->GetContentsView()->GetLocalBounds().size();
   const bool rounded=base::CommandLine::ForCurrentProcess()->HasSwitch("pen-rounded-display");
   const auto surface = LocalKeyboardPresentation(size.width(),size.height(),
-      local_landscape_in_portrait_,phone_,rounded);
+      local_landscape_in_portrait_,phone_,rounded,
+      base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII("pen-browser-mode"));
   local_view_->SetDockTop(surface.y);
   local_view_->SetBoundsRect(gfx::Rect(0, surface.y, surface.width, surface.height));
   const auto& m = surface.affine;
