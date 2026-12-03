@@ -1,8 +1,40 @@
 # Pb
 
-安装名称为 **元素周期表**。默认首屏是全屏离线 Falcon 元素周期表，支持双指缩放
-与平移；连续点击 Cr 或 Pb 中的同一个元素五次进入原浏览器启动页。首屏不启动 Chromium 引擎。
-浏览器 appId、用户数据路径及正式／测试更新地址保持兼容。
+面向 **Linux / AArch64 HaasUI 词典笔**的 Chromium 浏览器适配工程，安装后显示为
+**元素周期表**。默认首屏是全屏离线 Falcon 元素周期表，支持双指缩放与平移；
+连续点击同一个 **Cr 或 Pb 五次**进入浏览器启动页，再点击启动浏览器。
+元素周期表本身不启动 Chromium 引擎。现有 appId、浏览数据和更新协议路径保持兼容。
+
+[English](README.en.md)
+
+## 当前版本：1.1.3 公开测试版
+
+- [下载 AMR](https://cdn.ls-jl.cn/chromium-test/1.1.3/8001237796221269.1_1_3.amr)
+  · [SHA256](https://cdn.ls-jl.cn/chromium-test/1.1.3/8001237796221269.1_1_3.amr.sha256)
+  · [更新说明](https://cdn.ls-jl.cn/chromium-test/1.1.3/release_note.md)
+- 安装包为 AArch64，appId 为 `8001237796221269`，约 137 MB。
+- 本版主要修复文本菜单点按穿透、选区误退出及相关短暂停顿，并完善按屏幕比例选择的
+  键盘默认布局和窄竖屏按键宽度。已有手动选择保留。
+- 本批在普通 Y02、Y07 验证四方向、CPU/GPU、键盘、重复复制粘贴、媒体与退出清理。
+  其他机型的历史结果和本批范围分别记录，见 [1.1.3 验证记录](tools/KEYBOARD_113_STATUS.md)。
+
+> 本包仍是**开发期无沙箱测试版**，不是正式安全版本。请避免用于敏感账号或不受信任的页面。
+> 公开测试通道与正式通道独立，测试通道默认关闭；进入“设置 → 关于 → 更新”可主动开启。
+
+## 浏览器能力
+
+- **原生浏览界面**：Views/Skia 胶囊地址栏、圆形导航按钮、Tabs、菜单、中英文与主题。
+- **标签和数据**：标签无固定数量上限，只保留一个活动网页；支持 Profile、历史、书签和独立站点数据。
+  实际标签数量受设备资源限制，Profile 数量限制保持不变。
+- **输入**：原生多点触摸、四方向映射、26 键／九宫格拼音、英文、Unicode 表情、选区和剪贴板。
+  细长屏与宽屏按几何选择键盘布局，不按产品名称硬套。
+- **网页工具**：临时缩放、虚拟画布比例与拖动窗口、地址栏显隐、静音和输出设备选择。
+- **媒体和权限**：Mali 合成、MPP 视频适配、WebRTC 及摄像头／麦克风授权与状态管理。
+  实际硬件能力取决于固件和驱动，不承诺所有 AArch64 设备均可硬件加速。
+- **扩展**：原生 MV3 运行与管理、本地安装入口；不承诺任意 Chrome／Edge 扩展或厂商商店功能兼容。
+- **更新与反馈**：正式／测试双通道、原生安装交接、默认关闭的诊断上传及启动页手动反馈。
+
+## 实现与边界
 
 当前独立化改动与验证边界见 [独立化状态](tools/CHROMIUM_STANDALONE_STATUS.md)。
 设备测试工具只启动带有 `chromium-standalone-v3` 内容绑定合同的新包；合同核对
@@ -10,14 +42,8 @@
 仍可离线查看，但不能补写标记后冒充新构建。关键源码、JSAPI 或 runtime
 变更后需重新构建匹配的安装包。
 
-[English](README.en.md)
-
-面向 ARM64 词典笔的 Chromium 浏览器适配工程：独立 `pen_browser`
-Content/Views 壳、HaasUI MiniApp 全屏 `<hole>`、合作式 Weston、原生本地键盘、
-多机型旋转，以及 Mali/MPP 适配。
-
-标签页不设固定数量上限；继续只保留一个活动网页，其余标签保存网址和导航栈。
-实际可用数量取决于设备资源，Profile 数量限制保持不变。
+浏览器使用独立 `pen_browser` Content/Views 壳、HaasUI MiniApp 全屏 `<hole>`
+和合作式 Weston，保留 `evdev → Weston → Wayland → Chromium` 原生多点链路。
 
 本仓库以当前 Chromium 工作文件建立全新历史，不包含旧 WPE 仓库提交。
 它是独立开发仓库，使用独立数据目录，不提供 WPE 用户数据导入。
@@ -41,20 +67,23 @@ GPU 修复内容、具体源码路径、默认/实验功能及机型验收边界
 生产启动只使用原生 `browser-supervisor`，没有 shell 启动回退。
 Content Shell 仅保留为显式诊断目标，不进入 MiniApp 包。
 
-键盘与候选由 Chromium Views/Skia 绘制，不引入 LVGL，不使用 Falcon
-textarea 或 Falcon 触摸映射。输入通过原生 `TextInputClient` 写入真实编辑目标，
-包括跨域 iframe；MiniApp 只承担 hole 和宿主生命周期。
+内置键盘与候选由 Chromium Views/Skia 绘制，不引入 LVGL，不通过 Falcon 转发网页触摸坐标。
+输入通过原生 `TextInputClient` 写入真实编辑目标，包括跨域 iframe；用户主动切换到官方输入法时，
+沿用系统键盘桥。MiniApp 承担 hole、宿主生命周期及原生更新安装交接。
 实现与验证边界见 [本地键盘说明](tools/CHROMIUM_LOCAL_KEYBOARD_STATUS.md)。
 
 扩展的原生管理接口、能力查询及运行时接入边界见
 [Chromium 扩展](tools/CHROMIUM_EXTENSIONS.md)。源码已接入原生 MV3 运行链路，
-提供已加载扩展的管理入口；不包含安装界面。新引擎及实机验收状态单独记录，
+提供启用、禁用、重载、权限及移除管理。当前源码还提供本地目录、ZIP／CRX 包的选择和权限确认流程；
+这些入口不等于 Chrome Web Store／Edge 商店集成，也不包含账号同步或扩展自动更新。
+最新本地安装与安全边界见 [生产化进度](tools/PRODUCTION_SECURITY_EXTENSIONS.md)，
 不将源码测试视为任意 Chrome 扩展兼容性认证。
 
 开发源码的地址栏已迁移为原生半透明浮动胶囊：左侧菜单、右侧刷新／停止，
 外侧为后退／前进及 Tabs 圆按钮；小胶囊只显示完整域名。菜单从左侧展开，
 不再显示标题和上箭头行。详细交互及验证边界见
-[胶囊地址栏迁移](tools/CHROMIUM_CAPSULE_TOOLBAR.md)。本次尚未打包或实机验收。
+[胶囊地址栏迁移](tools/CHROMIUM_CAPSULE_TOOLBAR.md)。胶囊界面已经进入安装包；
+最新包的实机结果以对应版本的验证记录为准，不用历史迁移说明代替。
 
 菜单提供网站权限入口及状态提示点，可查看网站及摄像头/麦克风的请求、
 使用、拒绝或设备错误状态，停止并阻止使用，或重置后重新请求。
@@ -64,14 +93,18 @@ textarea 或 Falcon 触摸映射。输入通过原生 `TextInputClient` 写入�
 及设备错误；HTTPS、iframe 权限策略和系统输入接管限制不会被绕过。
 实现和实机验证边界见 [网站权限状态](tools/CHROMIUM_SITE_PERMISSIONS_STATUS.md)。
 
-更新入口为“菜单 → 设置 → 关于 → 检查更新”。应用版本来自
+更新入口为“菜单 → 设置 → 关于 → 更新”。应用版本来自
 `package.json`，与 Chromium 内核版本分开显示。更新从
-`https://cdn.ls-jl.cn/chromium/` 的三段版本目录读取，累计展示纯文本更新说明，
+`https://cdn.ls-jl.cn/chromium/` 的三段版本目录读取；主动开启测试通道后，改从
+`https://cdn.ls-jl.cn/chromium-test/` 检查。累计展示纯文本更新说明，
 多 AMR 版本跳过；说明缺失不妨碍选择有效安装包。下载可取消，使用有界渐增
 并发及校验后的同文件多源，随后验证包内容与 ARM64 架构。
-本版尚未开放自动安装，须先通过固件安装/库映射安全门禁；当前明确提示并保留已验证包，
-不会覆盖运行库或自动重启。实现、测试和实机边界见
-[更新与诊断状态](tools/CHROMIUM_UPDATE_DIAGNOSTICS_STATUS.md)。
+原生安装桥按当前 Falcon 接口、实例、应用身份和验证程序的实际能力判断，
+不使用机型名或固件 SHA256 白名单放行。可安装时，下载和校验后保存数据、退出 Chromium
+并释放资源，由启动页交给 Falcon 安装，再回读版本和安装结果后重开。
+只更新本应用；接口缺失、拒绝、释放失败或结果未知时显示原因并保留已验证包，不冒充安装成功。
+当前实现与实机边界见 [原生更新桥](tools/CHROMIUM_UPDATE_BRIDGE_STATUS.md)；
+诊断协议见 [更新与诊断状态](tools/CHROMIUM_UPDATE_DIAGNOSTICS_STATUS.md)。
 
 ## 构建与测试
 
@@ -100,6 +133,9 @@ npm run build:platform
 首次运行完整回归前需构建宿主逻辑测试依赖；`build:test-host` 与引擎共用构建锁，
 不会把这些宿主库放进 runtime，也不能与同目录 Ninja 同时运行。
 完整步骤及所需输入见 [Chromium 构建与组装说明](chromium/README.md)。
+自定义输出根时也要准备并校验固定版 MPP、Weston 等依赖源码；输出目录存在不代表依赖齐备。
+1.1.3 的 glibc 2.31 结论来自目标 sysroot 和实际符号提供者校验，不来自构建电脑的 glibc 版本；
+它也不等于已在所有 glibc 2.31 固件上实测。
 本机目录迁移的完成状态、权限前提和待验收项见
 [独立工作根迁移记录](tools/CHROMIUM_DIRECTORY_SEPARATION_STATUS.md)。
 
@@ -145,4 +181,11 @@ Helper 必须通过 `scripts/build_gpu_helpers.sh` 在新的 `GPU_BUILD_SOURCE`
 原有许可原文和 notices 保留。项目原创代码见 [LICENSE](LICENSE)，
 Chromium、第三方依赖、内核及驱动代码分别遵守其上游许可，详见
 [第三方许可](THIRD_PARTY_LICENSES.md) 和 `licenses/`。
-私有仓库不等于公开发布批准，也不改变开发期沙箱例外和 GPU 包的现有门禁。
+1.1.3 的 [GPU 对应源码与构建材料](https://cdn.ls-jl.cn/chromium-source/1.1.3/stock-gpu-source.tar.gz)
+已经公开；[源码绑定索引](https://cdn.ls-jl.cn/chromium-test/1.1.3/source-index.json)
+将实际 AMR、模块和源码哈希对应起来。独立分配器的源码、构建回执和许可同时内嵌在 AMR 的
+`assets/browser-runtime/share/licenses/pen-system-heap/` 中。
+这些材料不取代整个产品的安全、专利、许可范围或跨机型验收，也不改写既有发布门禁。
+
+日常开发在 `dev`，经确认的版本合入 `main`。合并源码与公开测试包不代表已创建正式 GitHub Release；
+SDK、产物和用户日志始终留在仓库外。

@@ -1,9 +1,52 @@
 # Pb
 
-The installed name is **元素周期表**. The default page is a fullscreen offline Falcon
-periodic table with pinch zoom and panning. Tap either Cr or Pb five times consecutively to
-open the original browser launcher. The table does not start Chromium.
-Application identity, browser data paths and update protocol URLs are preserved.
+Chromium integration for **Linux / AArch64 HaasUI dictionary pens**, installed as
+**元素周期表**. The initial page is a fullscreen offline Falcon periodic table with
+pinch zoom and panning. Tap the same **Cr or Pb five times** to open the browser
+launcher, then start the browser. The periodic table does not start Chromium.
+Application identity, browser data and update protocol URLs are preserved.
+
+[简体中文](README.md)
+
+## Current Version: 1.1.3 Public Test
+
+- [Download AMR](https://cdn.ls-jl.cn/chromium-test/1.1.3/8001237796221269.1_1_3.amr)
+  · [SHA256](https://cdn.ls-jl.cn/chromium-test/1.1.3/8001237796221269.1_1_3.amr.sha256)
+  · [Release notes](https://cdn.ls-jl.cn/chromium-test/1.1.3/release_note.md)
+- AArch64 package, appId `8001237796221269`, approximately 137 MB.
+- This version fixes selection-menu tap-through, accidental selection dismissal
+  and a related brief-stall path. It also improves geometry-based keyboard
+  defaults and narrow-portrait key widths, preserving saved user preferences.
+- This batch covers ordinary Y02 and Y07: four orientations, CPU/GPU, keyboards,
+  repeated copy/paste, media and cleanup. Historical results do not qualify every
+  model for this build; see [1.1.3 validation](tools/KEYBOARD_113_STATUS.md).
+
+> This remains a **development no-sandbox test build**, not a security-qualified
+> production release. Avoid sensitive accounts and untrusted pages. The test
+> update channel is separate from the standard channel and off by default;
+> enable it explicitly under **Settings → About → Update**.
+
+## Browser Capabilities
+
+- **Native UI:** Views/Skia capsule address bar, circular navigation controls,
+  Tabs, menus, Chinese/English UI and themes.
+- **Tabs and data:** no fixed logical-tab cap, one active webpage, Profiles,
+  history, bookmarks and isolated site data. Resources remain the practical tab
+  limit; the Profile count limit is unchanged.
+- **Input:** native multitouch, four-way rotation, 26-key/T9 pinyin, English,
+  Unicode emoji, selections and clipboard. Keyboard defaults follow panel
+  geometry rather than product-name whitelists.
+- **Page tools:** temporary zoom, virtual-canvas ratios and panning, toolbar
+  visibility, mute and audio-output selection.
+- **Media and permissions:** Mali composition, MPP integration, WebRTC, and
+  camera/microphone permission and status controls. Hardware acceleration
+  depends on the actual firmware and drivers, not merely an AArch64 CPU.
+- **Extensions:** native MV3 execution/management and local installation;
+  arbitrary Chrome/Edge extensions and vendor-store integration are not promised.
+- **Updates and feedback:** standard/test channels, native installation handoff,
+  opt-in diagnostics and manual reports from the launcher.
+
+## Architecture And Boundaries
 
 See [standalone status and limits](tools/CHROMIUM_STANDALONE_STATUS.md).
 Device trials require a package with the content-bound `chromium-standalone-v3`
@@ -11,15 +54,9 @@ launch contract. Historical packages remain inspectable, not launchable as new
 builds. Rebuild matching artifacts after critical source/JSAPI/runtime changes;
 never retrofit old manifests or markers.
 
-[简体中文](README.md)
-
-Chromium integration for ARM64 dictionary pens: an independent Content/Views
-`pen_browser`, a HaasUI MiniApp fullscreen `<hole>`, cooperative Weston,
-native local keyboard integration, rotation, and Mali/MPP support.
-
-Logical tabs have no fixed count cap. Only one page stays active; inactive tabs
-retain URLs and navigation stacks. Available resources remain the practical
-limit, and the Profile count limit is unchanged.
+The independent Content/Views `pen_browser` uses a HaasUI MiniApp fullscreen
+`<hole>` and cooperative Weston. Input remains the native
+`evdev → Weston → Wayland → Chromium` multitouch pipeline.
 
 This repository starts with a fresh source snapshot, without the old WPE Git
 history. It uses independent browser data and provides no WPE data import.
@@ -41,21 +78,27 @@ and remaining limitations; historical reports are not universal acceptance.
 Production launches only through the native `browser-supervisor`, with no shell
 fallback. Content Shell remains an explicit diagnostic target, not a MiniApp engine.
 
-Chromium Views/Skia renders the keyboard and candidates, without LVGL, Falcon
-textarea or Falcon touch mapping. Native `TextInputClient` editing targets the
-actual focused editor, including cross-origin frames. The MiniApp remains a hole
-and lifecycle host. See [local keyboard status](tools/CHROMIUM_LOCAL_KEYBOARD_STATUS.md).
+Chromium Views/Skia renders the built-in keyboard and candidates without LVGL or
+Falcon forwarding webpage touch coordinates. Native `TextInputClient` editing
+targets the actual editor, including cross-origin frames. Explicitly switching
+to the system IME uses the existing keyboard bridge. The MiniApp supplies the
+hole, host lifecycle and native update handoff. See
+[local keyboard status](tools/CHROMIUM_LOCAL_KEYBOARD_STATUS.md).
 
 See [extension interfaces](tools/CHROMIUM_EXTENSIONS.md) for the native management
 contract and runtime integration boundaries. The source now integrates native
-MV3 execution and management of loaded extensions; no installation UI is included.
-Engine builds and device acceptance are tracked separately and do not certify
-arbitrary Chrome extension compatibility.
+MV3 execution, enable/disable, reload, permissions and removal. Current sources
+also provide local-directory and ZIP/CRX selection with permission confirmation.
+This is not Chrome Web Store/Edge store integration, account synchronization or
+automatic extension updates. See [productionization status](tools/PRODUCTION_SECURITY_EXTENSIONS.md)
+for current local-installation and safety boundaries. Source tests do not certify
+arbitrary extension compatibility.
 
 Development sources now use a translucent native capsule with left menu and
 right refresh/stop controls, flanked by circular history and Tabs buttons.
 The compact capsule retains the complete domain. See [capsule migration](tools/CHROMIUM_CAPSULE_TOOLBAR.md)
-for interaction rules and validation limits; this change has not been packaged or device-accepted.
+for interaction rules and historical limits. The capsule UI is now packaged;
+use the matching version's evidence for current device acceptance.
 
 Camera/microphone controls are under **Menu → Site permissions**, also available
 through **Settings → Privacy & cookies**. A menu status dot summarizes live
@@ -65,14 +108,20 @@ an extra short-lived tap token. Decisions are document-scoped and can be blocked
 or reset there. Permission, foreground-authority and device errors are distinct;
 HTTPS and iframe policy remain enforced. See [permission evidence and limits](tools/CHROMIUM_SITE_PERMISSIONS_STATUS.md).
 
-Updates are under **Menu → Settings → About → Check for updates**. Application
+Updates are under **Menu → Settings → About → Update**. Application
 and Chromium engine versions are shown separately. The native updater reads
 stable three-part release directories, cumulative plain-text notes and a single
-AMR from `https://cdn.ls-jl.cn/chromium/`. Downloads are cancellable, bounded and
-validated before handoff. Automatic installation is not enabled in this build;
-it requires a qualified firmware installer/library-mapping contract. The verified
-archive is retained and the limitation is shown, without overwriting live libraries.
-See [update acceptance and limits](tools/CHROMIUM_UPDATE_DIAGNOSTICS_STATUS.md).
+AMR from `https://cdn.ls-jl.cn/chromium/`. Explicitly enabling the test channel
+switches checks to `https://cdn.ls-jl.cn/chromium-test/`. Downloads are cancellable,
+bounded and validated before handoff. Native installation capability checks the
+actual Falcon interface, instance, application context and verifier, not model
+names or firmware-hash whitelists. When available, the browser saves data and
+exits; after resource cleanup, the launcher submits installation to Falcon and
+reads back the installed version/result before reopening. Only this application
+can be updated. Missing/rejected interfaces, failed cleanup and unknown results
+retain the verified archive and report the actual stage instead of claiming
+success. See [native update bridge](tools/CHROMIUM_UPDATE_BRIDGE_STATUS.md)
+and [update/diagnostic protocol](tools/CHROMIUM_UPDATE_DIAGNOSTICS_STATUS.md).
 
 ## Build And Test
 
@@ -123,6 +172,10 @@ receipt. These SDK/checkout inputs are prepared separately, not committed.
 The full regression suite needs the pinned host logic archives on a clean
 checkout. `build:test-host` shares the engine lock; never run it alongside the
 same output's Ninja. Host test archives are not runtime payloads.
+Custom output roots also need the verified, pinned MPP/Weston dependency
+checkouts; an output directory alone is not a complete build environment.
+The 1.1.3 glibc 2.31 result comes from target-sysroot and actual symbol-provider
+checks, not the host's glibc version or acceptance on every 2.31 firmware.
 
 `npm test` runs source regressions, not runtime/hardware acceptance. Runtime
 assembly and packaging still enforce binary, ABI, dependency and source-input
@@ -151,5 +204,13 @@ Clean up owned processes, planes, forwards and modules after testing.
 Original project code uses [LICENSE](LICENSE). Upstream Chromium, dependencies,
 kernel and driver code retains its own licensing; see
 [third-party notices](THIRD_PARTY_LICENSES.md) and `licenses/`.
-Private hosting is not public-release approval and does not bypass sandbox
-or GPU-package release gates.
+The exact [1.1.3 GPU source/build kit](https://cdn.ls-jl.cn/chromium-source/1.1.3/stock-gpu-source.tar.gz)
+is public. The [source index](https://cdn.ls-jl.cn/chromium-test/1.1.3/source-index.json)
+binds the AMR, modules and sources by hash. Allocator sources, build receipt and
+notices are embedded under `assets/browser-runtime/share/licenses/pen-system-heap/`
+in the AMR. These materials do not replace whole-product security, patent,
+license-scope or cross-device acceptance, or rewrite existing release gates.
+
+Routine development stays on `dev`; confirmed versions are integrated into
+`main`. Source integration and public testing do not automatically create a
+formal GitHub Release. SDKs, artifacts and user logs remain outside Git.
