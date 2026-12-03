@@ -128,7 +128,7 @@ std::vector<InternalPageRow> Window::BuildStoreRows() {
   row("source",base::UTF8ToUTF16(catalog_->source().root.spec()));
   row("refresh",Text("reload"),base::BindRepeating([](base::WeakPtr<Window> w){
     if(!w || !w->catalog_)return;
-    if(w->panel_==Panel::kStoreDetail)w->catalog_->Open(w->catalog_->selected());else w->OpenExtensionStore(true);
+    if(w->panel_==Panel::kStoreDetail)w->catalog_->Select(w->catalog_->source(),true);else w->OpenExtensionStore(true);
   },weak),{},!catalog_->busy());
   if(catalog_->busy())row("loading",Text("busy"));
   if(!catalog_->error().empty())row("error",Text(catalog_->error().c_str()));
@@ -149,7 +149,8 @@ std::vector<InternalPageRow> Window::BuildStoreRows() {
     const bool bound=!exists || installed->store_source==catalog_->source().root.spec();
     const bool newer=!exists || base::Version(detail.version)>base::Version(installed->version);
     row("install",Text(!bound?"store_source_conflict":!newer?"store_installed":exists?"store_update":"store_install"),
-        base::BindRepeating(&Window::DownloadStorePackage,weak),{},bound && newer && !extension_operation_pending_);
+        base::BindRepeating(&Window::DownloadStorePackage,weak),{},bound && newer && !extension_operation_pending_ &&
+        !catalog_->busy() && catalog_->error().empty());
     rows.back().action_key=catalog_->source().id+":"+detail.id+":"+detail.version+":"+detail.sha256;
     row("size",base::NumberToString16(detail.size)+u" B");
     size_t index=0;for(const auto& image:detail.screenshots) {row("screenshot:"+base::NumberToString(index++),base::UTF8ToUTF16(image.description));art(image.url,true);}
@@ -184,7 +185,8 @@ std::vector<InternalPageRow> Window::BuildStoreRows() {
   return rows;
 }
 void Window::DownloadStorePackage() {
-  if(!catalog_ || !catalog_->detail() || panel_!=Panel::kStoreDetail || closing_ || exiting_ || extension_operation_pending_)return;
+  if(!catalog_ || !catalog_->detail() || catalog_->busy() || !catalog_->error().empty() ||
+      panel_!=Panel::kStoreDetail || closing_ || exiting_ || extension_operation_pending_)return;
   const auto package=*catalog_->detail();const auto root=catalog_->source().root;
   const auto epoch=panel_epoch_;const auto document=internal_contents_->GetPrimaryMainFrame()->GetWeakDocumentPtr();
   auto* downloads=static_cast<BrowserContext*>(context_.get())->downloads();

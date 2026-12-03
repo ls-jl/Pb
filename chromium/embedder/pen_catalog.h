@@ -54,6 +54,7 @@ class Catalog {
   size_t image_bytes_=0;
   bool loading_=false,image_busy_=false,stopped_=false;
   bool notification_pending_=false;
+  bool index_loading_=false;
   uint64_t detail_generation_=0;
   base::WeakPtrFactory<Catalog> weak_{this};
 };

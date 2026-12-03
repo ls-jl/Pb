@@ -13,6 +13,7 @@
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/strings/string_number_conversions.h"
+#include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/uuid.h"
 #include "base/values.h"
@@ -204,7 +205,9 @@ void Downloads::PrepareDownloadFile(std::unique_ptr<Info> info,Ready done) {
   }
   auto job=std::make_unique<Job>();const auto id=NewId();job->row.id=id;
   job->guid=base::Uuid::GenerateRandomV4().AsLowercaseString();info->guid=job->guid;
-  job->url=info->url().SchemeIsHTTPOrHTTPS()?info->url().spec():std::string();job->method=info->method;job->etag=info->etag;
+  job->url=info->url().SchemeIsHTTPOrHTTPS() && info->url().spec().size()<=8192?info->url().spec():std::string();
+  job->method=info->method;
+  if(info->etag.size()<=4096 && base::IsStringUTF8(info->etag))job->etag=info->etag;
   job->row.name=downloads::SafeFilename(net::GenerateFileName(info->url(),info->content_disposition,"",
       base::UTF16ToUTF8(info->save_info->suggested_name),info->mime_type,"download").value());
   job->row.origin=frame->GetLastCommittedOrigin().Serialize();job->row.total=std::max<int64_t>(0,info->total_bytes);

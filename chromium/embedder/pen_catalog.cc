@@ -48,31 +48,44 @@ void Catalog::Changed() {
 void Catalog::Stop(){stopped_=true;weak_.InvalidateWeakPtrs();network_.Cancel();image_queue_.clear();images_.clear();}
 void Catalog::Select(Source source,bool reload) {
   if(stopped_ || (!reload && source_.id==source.id && (index_ || loading_)))return;
+  const bool same=source_.id==source.id;
   weak_.InvalidateWeakPtrs();notification_pending_=false;network_.Cancel();++detail_generation_;
-  source_=std::move(source);index_.reset();detail_.reset();selected_.clear();error_.clear();
-  images_.clear();image_lru_.clear();image_failed_.clear();image_queue_.clear();image_bytes_=0;image_busy_=false;
-  loading_=true;Changed();
+  source_=std::move(source);error_.clear();
+  if(!same) {
+    index_.reset();detail_.reset();selected_.clear();
+    images_.clear();image_lru_.clear();image_bytes_=0;
+  }
+  image_failed_.clear();image_queue_.clear();image_busy_=false;
+  loading_=true;index_loading_=true;Changed();
   network_.Fetch(source_.root,Resource(source_.root,"index.json"),kJsonLimit,
       base::BindOnce([](base::WeakPtr<Catalog> self,int code,std::optional<std::string> body) {
-        if(!self)return;self->loading_=false;
-        if(code==net::OK && body)self->index_=ParseIndex(self->source_.root,*body);
-        if(!self->index_)self->error_=code==net::OK?"store_invalid_catalog":"store_network_error";
+        if(!self)return;
+        self->loading_=false;self->index_loading_=false;
+        auto parsed=code==net::OK && body?ParseIndex(self->source_.root,*body):std::nullopt;
+        const bool fresh=parsed.has_value();
+        if(fresh)self->index_=std::move(parsed);
+        else self->error_=code==net::OK?"store_invalid_catalog":"store_network_error";
         const auto target=self->selected_;self->Changed();
-        if(self && self->index_ && !target.empty())self->Open(target);
+        if(self && fresh && !target.empty())self->Open(target);
       },weak_.GetWeakPtr()));
 }
 void Catalog::Open(std::string id) {
   if(stopped_)return;
-  selected_=std::move(id);detail_.reset();error_.clear();
-  if(!index_){Changed();return;}
+  const auto generation=++detail_generation_;
+  if(selected_!=id)detail_.reset();
+  selected_=std::move(id);error_.clear();
+  if(!index_ || index_loading_){Changed();return;}
+  loading_=false;
   const auto found=std::find_if(index_->entries.begin(),index_->entries.end(),[&](const Entry& item){return item.id==selected_;});
-  if(found==index_->entries.end()){error_="store_not_found";Changed();return;}
-  const auto generation=++detail_generation_;loading_=true;Changed();
+  if(found==index_->entries.end()){detail_.reset();error_="store_not_found";Changed();return;}
+  loading_=true;Changed();
   network_.Fetch(source_.root,found->detail,kJsonLimit,
       base::BindOnce([](base::WeakPtr<Catalog> self,uint64_t generation,Entry entry,int code,std::optional<std::string> body){
-        if(!self || generation!=self->detail_generation_)return;self->loading_=false;
-        if(code==net::OK && body)self->detail_=ParseDetail(self->source_.root,entry,*body);
-        if(!self->detail_)self->error_=code==net::OK?"store_invalid_catalog":"store_network_error";
+        if(!self || generation!=self->detail_generation_)return;
+        self->loading_=false;
+        auto parsed=code==net::OK && body?ParseDetail(self->source_.root,entry,*body):std::nullopt;
+        if(parsed)self->detail_=std::move(parsed);
+        else self->error_=code==net::OK?"store_invalid_catalog":"store_network_error";
         self->Changed();
       },weak_.GetWeakPtr(),generation,*found));
 }
