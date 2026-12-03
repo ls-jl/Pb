@@ -602,6 +602,17 @@ void FloatingPreeditAndEmojiPages() {
       assert(view.preedit_->bounds().y>=0 && view.finish_buttons_[0]->bounds().y>=0);
       const auto legacy=pen::LocalKeyboardBounds(w,h,0,0,true,false,false,rounded,surface.y);
       assert(surface.y==legacy.candidates.y && surface.y>0 && surface.y+surface.height==h);
+      auto expected_candidates=pen::Rect(legacy.candidates,1);
+      expected_candidates.Offset(0,-surface.y);
+      auto expected_preedit=pen::Rect(legacy.preedit);
+      expected_preedit.Offset(0,-surface.y);
+      assert(view.scroll_->bounds()==expected_candidates);
+      assert(view.preedit_->bounds()==expected_preedit);
+      if(h>w) {
+        assert(view.preedit_->bounds().y==pen::kLocalKeyboardCandidateHeight);
+        assert(view.preedit_->height()==pen::kLocalKeyboardPortraitPreeditHeight);
+        assert(view.preedit_->bounds().y+view.preedit_->height()<=keys.y);
+      }
       size_t i=0;
       for (auto key:legacy.keys) {
         auto bounds=pen::Rect(key,legacy.key_inset);

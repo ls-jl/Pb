@@ -103,6 +103,10 @@ int main() {
           return rect.x>=0 && rect.width>0 && rect.x+rect.width<=w-inset;
         };
         assert(safe.candidates.y==dock.y);
+        assert(safe.preedit.y==safe.candidates.y+pen::kLocalKeyboardCandidateHeight);
+        assert(safe.preedit.height==pen::kLocalKeyboardPortraitPreeditHeight);
+        assert(safe.preedit.x==safe.candidates.x && safe.preedit.width==safe.overlay.width);
+        assert(safe.preedit.y+safe.preedit.height==safe.keyboard.y-8);
         for (auto rect : {safe.finish[0],safe.finish[1],safe.official,safe.clipboard,safe.candidates})
           assert(usable(rect));
         for (const auto popup : {pen::LocalKeyboardPopup::kLayout,pen::LocalKeyboardPopup::kPunctuation}) {
@@ -136,6 +140,11 @@ int main() {
     assert(geometry.penchat && geometry.landscape==(w>h));
     assert(geometry.wide_dock==(w>h) && geometry.shared_candidate_actions==(h>w));
     assert(geometry.candidates.y==surface.y);
+    if(h>w) {
+      assert(geometry.preedit.y==surface.y+pen::kLocalKeyboardCandidateHeight);
+      assert(geometry.preedit.height==pen::kLocalKeyboardPortraitPreeditHeight);
+      assert(geometry.preedit.y+geometry.preedit.height==geometry.keyboard.y-8);
+    }
     for(const auto& key:geometry.keys)
       assert(key.y>=surface.y && key.y+key.height<=h);
   }

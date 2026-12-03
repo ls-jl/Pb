@@ -43,7 +43,11 @@ def check_exporter(project, directory, compiler):
                                 assert g["can_expand"] == eligible
                                 assert g["candidates_expanded"] == (eligible and expanded)
                                 assert len(g["candidate_cells"]) == (count if eligible else 0)
-                                assert g["preedit"] == g["status"] and g["preedit"][3] == 32
+                                assert g["preedit"] == g["status"]
+                                assert g["preedit"][3] == (32 if portrait else 24)
+                                if not portrait:
+                                    assert g["preedit"][1] == g["candidate_expand"][1] + 44
+                                    assert g["preedit"][1] + 24 == g["keyboard"][1] - 8
                                 assert all(cell[3] == 44 for cell in g["candidate_cells"])
                                 if not expanded:
                                     assert all(cell[1] == 0 and cell[3] <= g["candidates"][3]

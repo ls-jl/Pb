@@ -1192,16 +1192,6 @@ void LocalKeyboardView::Layout(PassKey) {
   const bool composing=LocalKeyboardHasComposition(state_.layout,state_.page,state_.password,state_.preedit);
   const bool expanded=candidates_expanded_ && LocalKeyboardCanExpand(state_.layout,
       state_.page,state_.password,state_.preedit,state_.candidates.size());
-  // Legacy portrait drew the raw phonetic hint just above the candidate strip,
-  // which now belongs to the real editor. Keep the hint inside its own strip.
-  if (state_.phone && composing && g.preedit.y<dock_top_) {
-    const int hint=std::min(112,g.candidates.width/3);
-    g.preedit={g.candidates.x,dock_top_,hint,kLocalKeyboardCandidateHeight};
-    if (g.candidates.y==dock_top_) {
-      g.candidates.x+=hint;
-      g.candidates.width-=hint;
-    }
-  }
   preview_->SetBoundsRect(state_.phone?gfx::Rect():place(g.preview,1));
   preview_->SetVisible(!state_.phone && g.preview.height>0);
   preedit_->SetBoundsRect(place(g.preedit));

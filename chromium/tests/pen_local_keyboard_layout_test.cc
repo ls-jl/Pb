@@ -133,7 +133,8 @@ void CheckPenChat(const pen::LocalKeyboardGeometry& g,int layout,int page,bool p
     }
   }
   assert(Inside(g.candidates,g.overlay));
-  assert(g.preedit.height==32 && g.finish[0].height==44 && g.finish[1].height==44);
+  assert(g.preedit.height==(g.landscape?32:pen::kLocalKeyboardPortraitPreeditHeight));
+  assert(g.finish[0].height==44 && g.finish[1].height==44);
   size_t index=0;
   for(const auto& row:pen::LocalKeyboardKeys(layout,page,false,password))
     for(const auto& key:row) {
@@ -149,7 +150,8 @@ void CheckPenChat(const pen::LocalKeyboardGeometry& g,int layout,int page,bool p
     if(expanded)assert(g.preview.height==0);
   } else {
     assert(g.preview.y+g.preview.height<g.preedit.y);
-    assert(g.preedit.y+g.preedit.height<g.candidate_expand.y || !g.candidate_expand.width);
+    assert(g.preedit.y==g.candidate_expand.y+pen::kLocalKeyboardCandidateHeight);
+    assert(g.preedit.y+g.preedit.height==g.keyboard.y-8);
     assert(g.finish[1].y>g.keys.front().y && g.language.y>g.keys.front().y);
     assert(g.keys.front().height>=78);
   }

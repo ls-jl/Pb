@@ -83,6 +83,7 @@ struct LocalKeyboardChoicePress {
 // Measurements come from the same native font used for painting. Compact
 // candidates form one horizontal strip; expanded candidates wrap into rows.
 inline constexpr int kLocalKeyboardCandidateHeight = 44;
+inline constexpr int kLocalKeyboardPortraitPreeditHeight = 24;
 
 inline std::vector<LocalKeyboardRect> LocalKeyboardCandidateCells(
     int width, const std::vector<int>& measured, bool expanded, bool exact = false) {
@@ -496,9 +497,12 @@ inline LocalKeyboardGeometry LocalKeyboardPenChatBounds(int width,int height,
     bottom_y=height-bottom-lift-bottom_height;
     key_top=bottom_y-3*(row_height+6);
     detail_x=width<400?0:safe_side;detail_width=usable-2*detail_x;
-    actions_y=key_top-52;
-    g.preedit={detail_x,actions_y-36,detail_width,32};
-    g.preview={detail_x,top,detail_width,std::max(0,g.preedit.y-top-8)};
+    // Lift the candidate row, not the keys; phonetic text gets a full-width
+    // compact row underneath instead of consuming candidate-strip width.
+    actions_y=key_top-52-kLocalKeyboardPortraitPreeditHeight;
+    g.preedit={detail_x,actions_y+kLocalKeyboardCandidateHeight,
+               detail_width,kLocalKeyboardPortraitPreeditHeight};
+    g.preview={detail_x,top,detail_width,std::max(0,actions_y-top-8)};
     g.candidates={detail_x,actions_y,detail_width,44};
     const int cancel=std::min(84,detail_width/4),official=std::min(64,detail_width/3);
     g.finish[0]={detail_x,actions_y,cancel,44};
