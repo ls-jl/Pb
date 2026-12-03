@@ -50,6 +50,7 @@ struct Downloads::Job {
   raw_ptr<Item> item=nullptr;
   bool accepted=false,resuming=false,resume_queued=false;
   uint64_t operation=0;
+  std::shared_ptr<std::atomic_bool> resume_read;
   GURL store_root;
   std::optional<catalog::Detail> package;
   std::unique_ptr<catalog::Transfer> transfer;
@@ -351,6 +352,7 @@ void Downloads::Cancel(const std::string& id) {
   auto* job=Find(id);if(!job || job->row.state=="complete")return;
   ++job->operation;
   job->transfer.reset();job->store_done.Reset();
+  if(job->resume_read)*job->resume_read=false;
   if(job->item)job->item->Cancel(true);else Reject(id,"download_cancelled");
   const auto file=job->file;const auto disk=disk_;
   io_->PostTask(FROM_HERE,base::BindOnce([](std::shared_ptr<Disk> disk,downloads::FileIdentity file){if(!file.name.empty())disk->directory->Delete(file);},disk,file));
@@ -389,6 +391,7 @@ void Downloads::DeleteFile(downloads::FileIdentity file) {
 void Downloads::Resume(const std::string& id) {
   auto* job=Find(id);if(!job || stopping_ || !manager_ || (job->row.state!="paused" && job->row.state!="failed"))return;
   const auto operation=++job->operation;
+  if(job->resume_read)*job->resume_read=false;
   size_t active=0;for(const auto& [key,value]:jobs_)if(Active(value->row.state))++active;
   if(active>=2){job->resume_queued=true;job->row.state="queued";start_queue_.push_back(id);Notify();return;}
   if(job->item && job->item->GetState()==Item::IN_PROGRESS && job->item->IsPaused()) {
@@ -401,23 +404,31 @@ void Downloads::Resume(const std::string& id) {
   if(job->item){job->item->RemoveObserver(this);job->item->Remove();job->item=nullptr;}
   leases_->erase(disk_->directory->Path(job->file.name));
   job->row.state="starting";
-  io_->PostTaskAndReplyWithResult(FROM_HERE,base::BindOnce([](std::shared_ptr<Disk> disk,downloads::FileIdentity file,std::string name,std::string expected) {
+  job->resume_read=std::make_shared<std::atomic_bool>(true);
+  io_->PostTaskAndReplyWithResult(FROM_HERE,base::BindOnce([](std::shared_ptr<Disk> disk,downloads::FileIdentity file,std::string name,std::string expected,
+      std::shared_ptr<std::atomic_bool> reading) {
     auto lease=std::make_shared<downloads::Lease>();lease->directory=disk->directory;lease->identity=file;lease->suggested=std::move(name);
     lease->fd.reset(disk->directory->ReopenPartial(file));
     std::array<uint8_t,crypto::hash::kSha256Size> hash{};
     base::File input(lease->fd.is_valid()?dup(lease->fd.get()):-1);
     struct stat st{};
-    if(!input.IsValid() || fstat(input.GetPlatformFile(),&st) || !crypto::hash::HashFile(crypto::hash::kSha256,&input,hash) ||
-        base::HexEncodeLower(hash)!=expected)return std::tuple(std::shared_ptr<downloads::Lease>(),int64_t{0},std::string());
+    if(!input.IsValid() || fstat(input.GetPlatformFile(),&st) || st.st_size<=0)
+      return std::tuple(std::shared_ptr<downloads::Lease>(),int64_t{0},std::string());
     lease->hash=crypto::SecureHash::Create(crypto::SecureHash::SHA256);
     std::array<uint8_t,65536> block{};
     while(lease->bytes<st.st_size) {
-      const auto count=input.Read(lease->bytes,block);
+      if(!reading->load())return std::tuple(std::shared_ptr<downloads::Lease>(),int64_t{0},std::string());
+      const auto count=input.Read(lease->bytes,base::span(block).first(std::min(block.size(),static_cast<size_t>(st.st_size-lease->bytes))));
       if(!count || !*count)return std::tuple(std::shared_ptr<downloads::Lease>(),int64_t{0},std::string());
       lease->hash->Update(base::span(block).first(*count));lease->bytes+=static_cast<int64_t>(*count);
     }
+    downloads::FileIdentity after;
+    lease->hash->Clone()->Finish(hash);
+    if(!reading->load() || base::HexEncodeLower(hash)!=expected || !disk->directory->Inspect(file.name,&after) ||
+        after.device!=file.device || after.inode!=file.inode || after.size!=st.st_size)
+      return std::tuple(std::shared_ptr<downloads::Lease>(),int64_t{0},std::string());
     return std::tuple(lease,static_cast<int64_t>(st.st_size),std::string(reinterpret_cast<const char*>(hash.data()),hash.size()));
-  },disk_,job->file,job->row.name,job->hash),base::BindOnce(&Downloads::ResumePrepared,weak_.GetWeakPtr(),id,operation));
+  },disk_,job->file,job->row.name,job->hash,job->resume_read),base::BindOnce(&Downloads::ResumePrepared,weak_.GetWeakPtr(),id,operation));
 }
 void Downloads::ResumePrepared(std::string id,uint64_t operation,std::shared_ptr<downloads::Lease> lease,int64_t bytes,std::string hash) {
   auto* job=Find(id);if(!job || stopping_ || !manager_ || job->operation!=operation || job->row.state!="starting")return;
@@ -430,6 +441,7 @@ void Downloads::ResumePrepared(std::string id,uint64_t operation,std::shared_ptr
   auto request=std::make_unique<download::DownloadUrlParameters>(GURL(job->url),kDownloadTraffic);
   request->set_guid(job->guid);request->set_method("GET");request->set_etag(job->etag);request->set_use_if_range(true);
   request->set_offset(bytes);request->set_hash_of_partial_file(hash);request->set_file_path(base::FilePath(path));
+  request->set_hash_state(lease->hash->Clone());
   request->set_file(std::move(file));request->set_content_initiated(false);
   manager_->DownloadUrl(std::move(request));Notify();
 }
@@ -440,6 +452,7 @@ void Downloads::Stop(base::OnceCallback<void(bool)> done) {
   while(!pending_.empty())Reject(pending_.begin()->first,"download_cancelled");
   std::vector<std::tuple<std::string,base::DictValue,std::shared_ptr<downloads::Lease>>> snapshots;
   for(auto& [id,job]:jobs_) {
+    if(job->resume_read)*job->resume_read=false;
     job->transfer.reset();job->store_done.Reset();
     if(job->row.state=="downloading" && job->package)job->row.state="paused";
     if(job->item && job->item->GetState()==Item::IN_PROGRESS) {

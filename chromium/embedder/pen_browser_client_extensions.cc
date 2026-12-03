@@ -5,6 +5,7 @@
 #include "pen_browser/pen_internal_page.h"
 #include "pen_browser/pen_extensions_content.h"
 #include "content/public/browser/allow_service_worker_result.h"
+#include "content/public/browser/render_frame_host.h"
 #include "extensions/common/constants.h"
 #include "services/network/public/mojom/ip_address_space.mojom.h"
 #include "services/network/public/mojom/url_loader_factory.mojom.h"
@@ -72,6 +73,10 @@ void BrowserClient::RegisterNonNetworkServiceWorkerUpdateURLLoaderFactories(cont
 void BrowserClient::RegisterNonNetworkSubresourceURLLoaderFactories(int process, int frame,
     const std::optional<url::Origin>& initiator, NonNetworkURLLoaderFactoryMap* factories) {
   extensions_content::RegisterNonNetworkSubresourceURLLoaderFactories(process, frame, initiator, factories);
+  if(auto* host=content::RenderFrameHost::FromID(process,frame)) {
+    auto factory=InternalPage::Factory(host->GetFrameTreeNodeId(),true,host->GetGlobalId());
+    if(factory)factories->emplace(kInternalScheme,std::move(factory));
+  }
 }
 void BrowserClient::OverrideURLLoaderFactoryParams(content::BrowserContext* context, const url::Origin& origin,
     bool isolated, bool worker, network::mojom::URLLoaderFactoryParams* params) {

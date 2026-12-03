@@ -42,6 +42,7 @@ struct DownloadUrlParameters {
   void set_offset(int64_t v){offset=v;}void set_hash_of_partial_file(std::string v){hash=std::move(v);}
   void set_file_path(base::FilePath v){path=std::move(v.value);}void set_file(base::File v){file=std::move(v);}
   void set_content_initiated(bool v){initiated=v;}
+  template<class T>void set_hash_state(T state){assert(state);}
 };
 }
 namespace pen {
@@ -50,7 +51,9 @@ namespace downloads {
 struct Directory {std::string Path(const std::string& leaf){return "/owned/"+leaf;}};
 struct Identity {std::string name="part";};
 struct Descriptor {int value=-1;int get()const{return value;}};
-struct Lease {std::shared_ptr<Directory> directory=std::make_shared<Directory>();Identity identity;Descriptor fd;};
+struct Hash {std::unique_ptr<Hash> Clone(){return std::make_unique<Hash>();}};
+struct Lease {std::shared_ptr<Directory> directory=std::make_shared<Directory>();Identity identity;Descriptor fd;
+  std::unique_ptr<Hash> hash=std::make_unique<Hash>();};
 }
 struct Row {std::string state="starting",error;int64_t received=0;};
 struct Job {Row row;uint64_t operation=9;bool package=false,resuming=false;std::string guid,url="https://example.test/file",etag="\"v1\"";};

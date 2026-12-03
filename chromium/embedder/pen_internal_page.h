@@ -11,6 +11,7 @@
 #include "base/memory/weak_ptr.h"
 #include "base/memory/ref_counted_memory.h"
 #include "content/public/browser/frame_tree_node_id.h"
+#include "content/public/browser/global_routing_id.h"
 #include "content/public/browser/navigation_throttle.h"
 #include "content/public/browser/weak_document_ptr.h"
 #include "content/public/browser/web_contents_observer.h"
@@ -45,7 +46,8 @@ class InternalPage final : public content::WebContentsUserData<InternalPage>,
   void SetChangedCallback(base::RepeatingClosure changed);
   void Deactivate();
   content::NavigationThrottle::ThrottleCheckResult Navigate(content::NavigationHandle&);
-  static mojo::PendingRemote<network::mojom::URLLoaderFactory> Factory(content::FrameTreeNodeId id);
+  static mojo::PendingRemote<network::mojom::URLLoaderFactory> Factory(content::FrameTreeNodeId id,
+      bool images_only=false,content::GlobalRenderFrameHostId frame={});
 
  private:
   friend class content::WebContentsUserData<InternalPage>;

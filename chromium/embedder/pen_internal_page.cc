@@ -30,12 +30,34 @@
 #include "net/http/http_response_headers.h"
 #include "crypto/hash.h"
 #include "services/network/public/cpp/resource_request.h"
-#include "services/network/public/cpp/single_request_url_loader_factory.h"
+#include "services/network/public/cpp/self_deleting_url_loader_factory.h"
 #include "services/network/public/cpp/url_loader_completion_status.h"
 #include "services/network/public/mojom/url_loader.mojom.h"
 #include "services/network/public/mojom/url_response_head.mojom.h"
 
 namespace pen {
+namespace {
+class InternalLoaderFactory final : public network::SelfDeletingURLLoaderFactory {
+ public:
+  using Handler=base::RepeatingCallback<void(const network::ResourceRequest&,
+      mojo::PendingReceiver<network::mojom::URLLoader>,mojo::PendingRemote<network::mojom::URLLoaderClient>)>;
+  InternalLoaderFactory(mojo::PendingReceiver<network::mojom::URLLoaderFactory>,Handler);
+  ~InternalLoaderFactory() override;
+  void CreateLoaderAndStart(mojo::PendingReceiver<network::mojom::URLLoader>,int32_t,uint32_t,
+      const network::ResourceRequest&,mojo::PendingRemote<network::mojom::URLLoaderClient>,
+      const net::MutableNetworkTrafficAnnotationTag&) override;
+ private:
+  Handler handler_;
+};
+InternalLoaderFactory::InternalLoaderFactory(mojo::PendingReceiver<network::mojom::URLLoaderFactory> receiver,Handler handler)
+    :SelfDeletingURLLoaderFactory(std::move(receiver)),handler_(std::move(handler)){}
+InternalLoaderFactory::~InternalLoaderFactory()=default;
+void InternalLoaderFactory::CreateLoaderAndStart(mojo::PendingReceiver<network::mojom::URLLoader> receiver,int32_t,uint32_t,
+    const network::ResourceRequest& request,mojo::PendingRemote<network::mojom::URLLoaderClient> client,
+    const net::MutableNetworkTrafficAnnotationTag&) {
+  handler_.Run(request,std::move(receiver),std::move(client));
+}
+} // namespace
 WEB_CONTENTS_USER_DATA_KEY_IMPL(InternalPage);
 
 InternalPage::InternalPage(content::WebContents* contents)
@@ -239,23 +261,24 @@ std::string InternalPage::ImageUrl(const InternalPageRow& row) const {
       (row.image_mime!="image/png" && row.image_mime!="image/jpeg" && row.image_mime!="image/webp"))return {};
   return route_.Resolve("/.image/"+nonce_+"/"+row.id+"/"+row.image_key).spec();
 }
-mojo::PendingRemote<network::mojom::URLLoaderFactory> InternalPage::Factory(content::FrameTreeNodeId id) {
+mojo::PendingRemote<network::mojom::URLLoaderFactory> InternalPage::Factory(content::FrameTreeNodeId id,
+    bool images_only,content::GlobalRenderFrameHostId expected_frame) {
   auto* contents=content::WebContents::FromFrameTreeNodeId(id);
   auto* page=contents?FromWebContents(contents):nullptr;
   if (!page || contents->GetPrimaryMainFrame()->GetFrameTreeNodeId()!=id) return {};
-  auto factory=base::MakeRefCounted<network::SingleRequestURLLoaderFactory>(
-      base::BindOnce([](base::WeakPtr<InternalPage> internal,const network::ResourceRequest& request,
+  auto handler=base::BindRepeating([](base::WeakPtr<InternalPage> internal,std::string nonce,
+                         bool images_only,content::GlobalRenderFrameHostId expected_frame,const network::ResourceRequest& request,
                          mojo::PendingReceiver<network::mojom::URLLoader>,
                          mojo::PendingRemote<network::mojom::URLLoaderClient> client) {
         mojo::Remote<network::mojom::URLLoaderClient> remote(std::move(client));
-        if (!internal || !internal->route_.is_valid() || request.method!="GET") {
+        if (!internal || !internal->route_.is_valid() || internal->nonce_!=nonce || request.method!="GET") {
           remote->OnComplete(network::URLLoaderCompletionStatus(net::ERR_ACCESS_DENIED));return;
         }
         std::string_view body=internal->html_;
         std::string mime="text/html";
-        if(request.url!=internal->route_) {
+        if(images_only) {
           auto* frame=internal->GetWebContents().GetPrimaryMainFrame();
-          if(!frame || internal->committed_document_.AsRenderFrameHostIfValid()!=frame ||
+          if(!frame || frame->GetGlobalId()!=expected_frame || internal->committed_document_.AsRenderFrameHostIfValid()!=frame ||
               request.destination!=network::mojom::RequestDestination::kImage) {
             remote->OnComplete(network::URLLoaderCompletionStatus(net::ERR_ACCESS_DENIED));return;
           }
@@ -264,8 +287,8 @@ mojo::PendingRemote<network::mojom::URLLoaderFactory> InternalPage::Factory(cont
             remote->OnComplete(network::URLLoaderCompletionStatus(net::ERR_ACCESS_DENIED));return;
           }
           body=found->image->as_string();mime=found->image_mime;
-        } else if(body.size()>512*1024) {
-          remote->OnComplete(network::URLLoaderCompletionStatus(net::ERR_INSUFFICIENT_RESOURCES));return;
+        } else if(request.url!=internal->route_ || body.size()>512*1024) {
+          remote->OnComplete(network::URLLoaderCompletionStatus(net::ERR_ACCESS_DENIED));return;
         }
         auto response=network::mojom::URLResponseHead::New();
         response->headers=net::HttpResponseHeaders::TryToCreate(
@@ -284,9 +307,9 @@ mojo::PendingRemote<network::mojom::URLLoaderFactory> InternalPage::Factory(cont
         producer.reset();
         remote->OnReceiveResponse(std::move(response),std::move(consumer),std::nullopt);
         remote->OnComplete(network::URLLoaderCompletionStatus(net::OK));
-      },page->weak_.GetWeakPtr()));
+      },page->weak_.GetWeakPtr(),page->nonce_,images_only,expected_frame);
   mojo::PendingRemote<network::mojom::URLLoaderFactory> result;
-  factory->Clone(result.InitWithNewPipeAndPassReceiver());
+  new InternalLoaderFactory(result.InitWithNewPipeAndPassReceiver(),std::move(handler));
   return result;
 }
 

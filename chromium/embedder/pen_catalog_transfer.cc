@@ -53,7 +53,8 @@ void Transfer::OnDataReceived(std::string_view bytes,base::OnceClosure resume) {
         !lease->directory->HasSpace(bytes.size()))return std::pair(false,lease->bytes);
     size_t wrote=0;
     while(wrote<bytes.size()) {
-      const auto n=pwrite(lease->fd.get(),bytes.data()+wrote,bytes.size()-wrote,lease->bytes);
+      const auto remaining=base::as_byte_span(bytes).subspan(wrote);
+      const auto n=pwrite(lease->fd.get(),remaining.data(),remaining.size(),lease->bytes);
       if(n<0 && errno==EINTR)continue;
       if(n<=0)return std::pair(false,lease->bytes);
       lease->hash->Update(base::as_byte_span(bytes).subspan(wrote,static_cast<size_t>(n)));
