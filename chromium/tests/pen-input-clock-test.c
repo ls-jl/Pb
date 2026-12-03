@@ -44,6 +44,7 @@ static void setup(struct harness *h,bool gestures)
     memset(h,0,sizeof(*h));fault=GOOD;now_ns=10000000000u;fail_at=calls=0;
     h->compositor.idle_inhibit=3;
     struct pen_input *input=&h->input;input->device=(void *)(uintptr_t)1;
+    input->display_visible=true; /* This fixture starts with a presented output. */
     input->seat.compositor=&h->compositor;input->seat.touch_state=&h->state;
     input->seat.keyboard_state=(void *)(uintptr_t)1;
     h->state.seat=&input->seat;touch=&h->state;

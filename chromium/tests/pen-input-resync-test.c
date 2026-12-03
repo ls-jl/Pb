@@ -99,7 +99,7 @@ static void setup_reader(struct pen_input *input)
     active=maximum=downs=ups=cancels=raw_cancels=0;kernel_slot=1;kernel_tracking[0]=kernel_tracking[1]=-1;
     now_ns=20000000000u;event_ns=10000000000u;
     last_published_ns=0;
-    *input=(struct pen_input){.fd=1234,.allowed=true};
+    *input=(struct pen_input){.fd=1234,.allowed=true,.display_visible=true};
     struct pen_touch_config cfg={.slots=2,.width=100,.height=100,.xmin=0,.xmax=99,.ymin=0,.ymax=99};
     assert(pen_evdev_init(&input->decoder,&cfg,gesture_contact,NULL));input->decoder.monotonic=true;
     gesture=pen_gesture_create(delivered_contact,forbidden_toggle,NULL);assert(gesture);

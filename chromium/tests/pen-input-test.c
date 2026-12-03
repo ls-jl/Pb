@@ -230,6 +230,10 @@ int main(void)
     input.lease_path=NULL;
     assert(!unlink(policy) && !unsetenv("CHROMIUM_VAR_DIR") && !rmdir(policy_dir));
     input.kms=NULL;input.scene_loaded=false;input.allowed=false;
+    unsigned hidden_reads=visibility_reads;
+    assert(!read_gate(&input,PEN_GATE_TIMER) && !input.pending && visibility_reads==hidden_reads);
+    pen_input_set_display_visible(&input,true);
+    assert(input.display_visible && input.display_grant_ns);
     assert(pen_input_trace_start(&input, gate_clock_ns()));
     assert(!read_gate(&input, PEN_GATE_TIMER) && input.pending);
     /* This independent tap follows the completed two-second edge scenarios. */

@@ -50,6 +50,7 @@ static void setup(struct fixture *f)
     memset(f,0,sizeof(*f));fixture_now_us=10000000;visible=PEN_VISIBLE_CLEAR;visibility_hook=NULL;after_clock_sample=NULL;
     f->compositor.idle_inhibit=3;
     struct pen_input *i=&f->input;i->device=(void *)(uintptr_t)1;i->seat.compositor=&f->compositor;
+    i->display_visible=true; /* Display presentation is an explicit test boundary. */
     i->seat.touch_state=&f->state;i->seat.keyboard_state=(void *)(uintptr_t)1;
     f->state.seat=&i->seat;touch=&f->state;f->view.surface=&focused_surface;f->state.focus=&f->view;
     f->state.focus_resource_list.next=f->state.focus_resource_list.prev=&f->resource;

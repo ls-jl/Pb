@@ -131,6 +131,7 @@ static void setup(struct fixture *f)
     struct wl_event_loop *loop=wl_display_get_event_loop(f->compositor.wl_display);
     int events[2];assert(!pipe2(events,O_CLOEXEC|O_NONBLOCK) && !pipe2(f->visibility.pipe,O_CLOEXEC|O_NONBLOCK));
     struct pen_input *i=f->input;i->request_permission_fd=-1;i->fd=events[0];f->writer=events[1];i->visibility=&f->visibility;
+    i->display_visible=true; /* The loop models an already presented output. */
     i->seat.compositor=&f->compositor;i->seat.touch_state=&f->touch;i->device=(void *)1;
     f->touch.seat=&i->seat;f->view.surface=&f->surface;f->touch.focus=&f->view;wl_list_init(&f->touch.focus_resource_list);
     struct pen_touch_config cfg={.slots=2,.width=960,.height=266,.rotation=270,.xmin=113,.xmax=378,.ymin=0,.ymax=960};
