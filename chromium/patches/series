@@ -91,3 +91,4 @@ upstream/0018-media-gpu-sandbox-Fix-compile-error.patch
 0890-document-bound-internal-images.patch
 0900-embedder-download-file-ownership.patch
 0910-embedder-download-resume-admission.patch
+0920-adopt-owned-download-publication-name.patch

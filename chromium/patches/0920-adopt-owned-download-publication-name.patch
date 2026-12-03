@@ -1,0 +1,24 @@
+diff --git a/components/download/internal/common/download_item_impl.cc b/components/download/internal/common/download_item_impl.cc
+--- a/components/download/internal/common/download_item_impl.cc
++++ b/components/download/internal/common/download_item_impl.cc
+@@ -2065,6 +2065,20 @@ void DownloadItemImpl::OnDownloadRenamedToFinalName(
+     return;
+   }
+ 
++  // A directory-FD owner publishes with NOREPLACE and may need a collision
++  // suffix at commit time. Keep the native target and user-visible name in
++  // agreement with the file which that owner actually published.
++  if (delegate_->OwnsDownloadFileOperations()) {
++    if (full_path.empty() || full_path.ReferencesParent() ||
++        full_path.DirName() != GetTargetFilePath().DirName()) {
++      InterruptAndDiscardPartialState(DOWNLOAD_INTERRUPT_REASON_FILE_ACCESS_DENIED);
++      UpdateObservers();
++      return;
++    }
++    destination_info_.target_path = full_path;
++    SetDisplayName(full_path.BaseName());
++  }
++
+   DCHECK_EQ(GetTargetFilePath(), full_path);
+ 
+   if (full_path != GetFullPath()) {
