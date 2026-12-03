@@ -84,6 +84,7 @@ int pen_kms_disable(struct pen_kms *k)
 {if(disable_failure){errno=EIO;return -1;}k->current_fb=0;k->pending=false;physical_fb=0;return 0;}
 int pen_kms_dispatch(struct pen_kms *k)
 {if(irq_ready&&k->pending){k->pending=false;physical_fb=k->current_fb;return 1;}return 0;}
+int pen_kms_resume(struct pen_kms *k){assert(!k->current_fb);return 0;}
 static int display_refresh(void *);
 #include "display-callbacks.inc"
 

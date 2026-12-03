@@ -320,6 +320,8 @@ int main(void)
     assert(pen_kms_open(&kms,7,0,266,960,107,0)<0);
     reset();assert(!pen_kms_open_mode(&kms,7,0,266,960,107,0,PEN_DISPLAY_UPPER_ATOMIC));
     assert(kms.placement==PEN_UPPER_OVERLAY&&kms.submission==PEN_ATOMIC);
+    assert(!pen_kms_resume(&kms));
+    primary_zpos=3;assert(pen_kms_resume(&kms)<0&&errno==ESTALE);
     reset();assert(!pen_kms_open_mode(&kms,7,0,266,960,107,0,PEN_DISPLAY_UPPER_LEGACY));
     assert(kms.submission==PEN_LEGACY);
     reset();atomic_caps_failure=true;

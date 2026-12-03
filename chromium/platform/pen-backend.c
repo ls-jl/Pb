@@ -547,6 +547,12 @@ static int display_refresh(void *data)
         pen_display_accept(&lease,&b->display_lease,session,b->generation,now);
     if(valid)b->display_lease=lease.focus;
     bool allowed=valid && pen_display_granted(&lease);
+    if(allowed && !b->display_allowed && pen_kms_resume(&b->kms)) {
+        log_kms_failure(&b->kms,"resume");
+        pen_input_set_display_visible(b->input,false);
+        if(b->output)presentation_failed(b->output);
+        return -1;
+    }
     if(!allowed)pen_input_set_display_visible(b->input,false);
     if(!allowed && b->kms.current_fb) {
         if(pen_kms_disable(&b->kms)) {
@@ -1256,6 +1262,23 @@ WL_EXPORT int weston_backend_init(struct weston_compositor *c, struct weston_bac
         b->kms.first_failure_stage?b->kms.first_failure_stage:"none",b->kms.first_error);
     const unsigned dpi=pen_kms_navigation_dpi(&b->kms.mode,panel);
     const char *ipc=getenv("XDG_RUNTIME_DIR");
+    if(ipc && ipc[0]=='/' && getenv("CHROMIUM_SESSION_ID") && getenv("CHROMIUM_PLATFORM_GENERATION")) {
+        int dir=open(ipc,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+        struct stat st;
+        if(dir>=0 && !fstat(dir,&st) && st.st_uid==geteuid() && (st.st_mode&0777)==0700) {
+            int fd=openat(dir,"display-capability",O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600);
+            if(fd>=0) {
+                char value[256];
+                int size=snprintf(value,sizeof(value),"%s %s %u %u %u %u %u\n",getenv("CHROMIUM_SESSION_ID"),
+                    getenv("CHROMIUM_PLATFORM_GENERATION"),b->kms.plane,b->kms.crtc,
+                    b->kms.placement,b->kms.submission,b->kms.format);
+                if(size<1 || size>=(int)sizeof(value) || write(fd,value,(size_t)size)!=size)
+                    unlinkat(dir,"display-capability",0);
+                close(fd);
+            }
+        }
+        if(dir>=0)close(dir);
+    }
     if (dpi && ipc && ipc[0]=='/') {
         int dir=open(ipc,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
         struct stat st;

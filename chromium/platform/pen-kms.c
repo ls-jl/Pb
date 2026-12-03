@@ -404,6 +404,20 @@ static int add(drmModeAtomicReq *req, struct pen_kms *kms, int property, uint64_
     return drmModeAtomicAddProperty(req, kms->plane, kms->properties[property], value) < 0 ? -1 : 0;
 }
 
+int pen_kms_resume(struct pen_kms *kms)
+{
+    if(still_owned(kms))return -1;
+    kms->failure_stage="resume-order";
+    struct plane_info host,own;
+    if(inspect_plane(kms->fd,kms->primary,&host) || inspect_plane(kms->fd,kms->plane,&own))return -1;
+    if(!host.has_zpos || !own.has_zpos || host.crtc!=kms->crtc || !host.fb || own.fb || own.crtc ||
+        (own.zpos!=kms->original_zpos && own.zpos!=kms->zpos) ||
+        (kms->placement==PEN_UPPER_OVERLAY?kms->zpos<=host.zpos:kms->zpos>=host.zpos)) {
+        errno=ESTALE;return -1;
+    }
+    kms->failure_stage=NULL;return 0;
+}
+
 static drmModeAtomicReq *present_request(struct pen_kms *kms, uint32_t fb, int fence)
 {
     if (!fb) { kms->failure_stage = "framebuffer"; errno = EINVAL; return NULL; }
