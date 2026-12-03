@@ -16,6 +16,7 @@ FIXTURE = r'''
 #include <utility>
 #include <vector>
 namespace base {
+struct TimeTicks {static TimeTicks Now(){return {};}};
 std::u16string UTF8ToUTF16(const std::string& s) { return {s.begin(),s.end()}; }
 std::string UTF16ToUTF8(const std::u16string& s) { return {s.begin(),s.end()}; }
 template<class T> struct WeakPtr {
@@ -56,6 +57,8 @@ struct Window {
  std::shared_ptr<int> visit_;
  std::optional<std::pair<bool,bool>> navigation_buttons_;
  Timer toolbar_timer_;
+ pen::PageHeadPull page_head_pull_;bool page_head_at_down_=false;
+ base::TimeTicks page_document_started_;
  pen::CapsuleState capsule_;bool capsule_web_gesture_=true;Timer capsule_animation_;
  bool capsule_controls_held_=false;
  LayoutRoot root; LayoutRoot* root_=&root;
