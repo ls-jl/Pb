@@ -104,6 +104,7 @@ struct Window {
   struct Observations {int removed=0;void RemoveAllObservations(){++removed;}}
       toolbar_input_,toolbar_widget_lifetime_;
   CapsuleState capsule_;bool capsule_web_gesture_=true;Timer capsule_animation_;
+  PageHeadPull page_head_pull_;bool page_head_at_down_=false;
   bool capsule_controls_held_=false;
   const void* capsule_scroll_widget_=nullptr;
   int capsule_scroll_begin_=0,capsule_scroll_sent_=0,capsule_scroll_ack_=0,capsule_release_=0;

@@ -87,6 +87,7 @@ struct Window {
   Surface* keyboard_ = &surface;
   Timer save_timer_, shutdown_timer_, toolbar_timer_, page_zoom_timer_;
   CapsuleState capsule_;bool capsule_web_gesture_=true;Timer capsule_animation_;
+  PageHeadPull page_head_pull_;bool page_head_at_down_=false;
   bool capsule_controls_held_=true;
   const void* capsule_scroll_widget_=this;
   int capsule_scroll_begin_=1,capsule_scroll_sent_=2,capsule_scroll_ack_=2,capsule_release_=3;
@@ -96,7 +97,7 @@ struct Window {
   Runner runner;
   Runner* io_ = &runner;
   struct WeakFactory { Window* pointer; Window* GetWeakPtr() { return pointer; } } weak_factory_{this};
-  int capture_count = 0, finish_count = 0, result = -1;
+  int capture_count = 0, finish_count = 0, result = -1, extension_install_cancels=0;
   bool flushed = false;
   void CaptureTab() {
     ++capture_count;
@@ -113,6 +114,7 @@ struct Window {
   void Exit(int);
   void CancelToolbarVisibility();
   void StopUpdates() {}  // Actual update shutdown is covered by test_window_update.py.
+  void CancelLocalExtensionInstall(){++extension_install_cancels;}
 };
 #include "session_exit.inc"
 }
@@ -137,6 +139,7 @@ int main(int argc, char** argv) {
     window.restoration_valid_ = valid;
     window.context_->partitions.resize(partitions);
     window.Exit(code);
+    assert(window.extension_install_cancels==1);
     assert(window.context_->extension_boundary.shutdowns == 1);
     assert(window.toolbar_timer_.stops==1);
     assert(window.page_zoom_timer_.stops==1 && !window.capsule_controls_held_ &&
@@ -155,6 +158,7 @@ int main(int argc, char** argv) {
     assert(window.capture_count == int(valid));
     if (valid) assert(saved.tabs.front().url == "https://example.test/replacement");
     window.Exit(74);
+    assert(window.extension_install_cancels==1);
     assert(window.context_->extension_boundary.shutdowns == 1);
     assert(window.finish_count == 1 && window.capture_count == int(valid));
     assert(window.toolbar_timer_.stops==1);
