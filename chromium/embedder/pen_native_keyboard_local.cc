@@ -85,7 +85,7 @@ void NativeKeyboard::SetLocalChinesePreference(int layout,
 }
 
 void NativeKeyboard::SetLocalLandscape(bool enabled) {
-  const auto size=widget_->GetContentsView()->GetLocalBounds().size();
+  const auto size=widget_->GetWindowBoundsInScreen().size();
   enabled=enabled && LocalKeyboardStripPanel(size.width(),size.height());
   const bool docked=LocalKeyboardDockedLayout(size.width(),size.height(),enabled,
       base::CommandLine::ForCurrentProcess()->HasSwitch("pen-tall-display-ui"));

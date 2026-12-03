@@ -37,7 +37,11 @@ struct View {
   void SetDockTop(int top) { dock_top=top; }
   void SetTransform(gfx::Transform t) { transform=t; }
 };
-struct Widget { View root; View* GetContentsView() { return &root; } };
+struct Widget {
+  View root;gfx::Rect screen_bounds;
+  View* GetContentsView() { return &root; }
+  gfx::Rect GetWindowBoundsInScreen()const{return screen_bounds.w>0?screen_bounds:root.bounds;}
+};
 }
 namespace pen {
 struct NativeKeyboard {
@@ -59,6 +63,13 @@ struct NativeKeyboard {
 #include "keyboard-surface-methods.inc"
 }
 int main() {
+  {
+    views::Widget unlaid;
+    unlaid.screen_bounds={0,0,280,936};
+    pen::NativeKeyboard keyboard{&unlaid};
+    keyboard.SetLocalLandscape(true);
+    assert(keyboard.local_landscape_in_portrait_&&!keyboard.phone_);
+  }
   for (auto size : {gfx::Size{266,960},{280,936},{320,1024},{360,1280}}) {
     for(auto dimensions : {size,gfx::Size{size.h,size.w}}) {
       assert(pen::LocalKeyboardStripPanel(dimensions.w,dimensions.h));
