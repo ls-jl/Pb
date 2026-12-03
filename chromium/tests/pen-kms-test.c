@@ -26,6 +26,7 @@ static bool atomic_caps_failure, query_failure, reject_underlay, reject_atomic, 
 static uintptr_t event_cookie;
 static int probe_test_count, legacy_count;
 static bool poll_timeout;
+static bool inactive_crtc,probe_io_error;
 static int gem_closes;
 static const char *names[] = { "FB_ID", "CRTC_ID", "SRC_X", "SRC_Y", "SRC_W", "SRC_H",
     "CRTC_X", "CRTC_Y", "CRTC_W", "CRTC_H", "zpos", "IN_FENCE_FD", "type" };
@@ -70,7 +71,7 @@ drmModeCrtc *drmModeGetCrtc(int fd, uint32_t crtc)
 {
     assert(fd == 7 && crtc == 50);
     drmModeCrtc *res = calloc(1, sizeof(*res));
-    res->crtc_id = crtc; res->mode_valid = true;
+    res->crtc_id = crtc; res->mode_valid = !inactive_crtc;
     res->mode.hdisplay = changed_mode ? 481 : 480;
     res->mode.vdisplay = 960; res->mode.vrefresh = 60;
     return res;
@@ -160,7 +161,7 @@ int drmModeAtomicCommit(int fd, drmModeAtomicReq *req, uint32_t flags, void *dat
             if(req->property[i]==PEN_FB+10 && req->value[i]==5000)probe=true;
             if(req->property[i]==PEN_ZPOS+10)z=req->value[i];
         }
-        if(probe){++probe_test_count;if(reject_atomic || (reject_underlay && !z)){errno=EINVAL;return -1;}}
+        if(probe){++probe_test_count;if(probe_io_error){errno=EIO;return -1;}if(reject_atomic || (reject_underlay && !z)){errno=EINVAL;return -1;}}
         else {++test_count;if(test_failure){errno=EBUSY;return -1;}}
         return 0;
     }
@@ -214,6 +215,7 @@ static void reset(void)
     primary_format=DRM_FORMAT_ARGB8888;atomic_caps_failure=query_failure=reject_underlay=reject_atomic=vblank_failure=false;
     probe_test_count=legacy_count=0;event_cookie=0;
     poll_timeout=false;gem_closes=0;
+    inactive_crtc=probe_io_error=false;
 }
 
 int main(void)
@@ -334,6 +336,10 @@ int main(void)
     assert(pen_kms_open(&kms,7,0,266,960,107,0)<0&&kms.pending);
     reset();atomic_caps_failure=true;
     assert(pen_kms_open_mode(&kms,7,0,266,960,107,0,PEN_DISPLAY_UPPER_ATOMIC)<0);
+    reset();inactive_crtc=true;
+    assert(pen_kms_open(&kms,7,0,266,960,107,0)<0&&errno==EAGAIN);
+    reset();probe_io_error=true;
+    assert(pen_kms_open(&kms,7,0,266,960,107,0)<0&&errno==EIO&&probe_test_count==1&&!legacy_count);
     puts("pen-kms: capability fallback, atomic ownership, legacy retirement and stale-event tests passed");
     return 0;
 }

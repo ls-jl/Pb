@@ -13,6 +13,12 @@ namespace hostinput {
 // Operates on the host looper. The browser never sees symbols or device paths.
 // PenChat dev 746f1ee: use the existing Falcon SettingPanel without loading
 // another Falcon instance or inferring visibility from a firmware name.
+using PanelShowing = bool (*)(const void*);
+inline int systemPanelState(void *const *slot,PanelShowing showing) {
+    // A readable, unconstructed singleton has no window to display. Missing
+    // symbols remain unknown. This runs on the owning Falcon looper.
+    return slot && showing ? (*slot?int(showing(*slot)):0) : -1;
+}
 inline int systemPanelVisible() {
     using Showing = bool (*)(const void*);
     static void* module = dlopen("libfalcon.so", RTLD_LAZY | RTLD_NOLOAD);
@@ -20,7 +26,7 @@ inline int systemPanelVisible() {
         dlsym(module ? module : RTLD_DEFAULT, "_ZN6falcon14_setting_panelE"));
     static auto showing = reinterpret_cast<Showing>(
         dlsym(module ? module : RTLD_DEFAULT, "_ZNK7greenui7NWindow9isShowingEv"));
-    return panel && *panel && showing ? int(showing(*panel)) : -1;
+    return systemPanelState(panel,showing);
 }
 
 class TouchPlatform {

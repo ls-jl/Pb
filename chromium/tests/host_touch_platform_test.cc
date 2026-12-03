@@ -5,6 +5,14 @@
 #include <sys/stat.h>
 
 int main() {
+    void *panel=nullptr;
+    auto showing=[](const void* value){return *static_cast<const bool*>(value);};
+    assert(browser::hostinput::systemPanelState(nullptr,showing)==-1);
+    assert(browser::hostinput::systemPanelState(&panel,nullptr)==-1);
+    assert(browser::hostinput::systemPanelState(&panel,showing)==0);
+    bool visible=true;panel=&visible;
+    assert(browser::hostinput::systemPanelState(&panel,showing)==1);
+    visible=false;assert(browser::hostinput::systemPanelState(&panel,showing)==0);
     browser::hostinput::TouchPlatform platform;
     const std::string session(32, 'a'), old(32, 'b');
     pen_touch_lease observed{};

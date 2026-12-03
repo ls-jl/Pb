@@ -253,6 +253,7 @@ int pen_kms_open_mode(struct pen_kms *kms, int fd, uint32_t hint,
         }
         drmModeFreeCrtc(crtc);
     }
+    if(!active_count){errno=EAGAIN;goto fail_res;}
     if (active_count != 1 || pipe < 0 || pipe >= 32 ||
         width > kms->mode.hdisplay || height > kms->mode.vdisplay ||
         x > kms->mode.hdisplay - width || y > kms->mode.vdisplay - height) {
@@ -299,7 +300,9 @@ int pen_kms_open_mode(struct pen_kms *kms, int fd, uint32_t hint,
         alpha=host.pixel_format==DRM_FORMAT_ARGB8888;
         if(!alpha && !kms->first_failure_stage){kms->first_failure_stage="primary-format";kms->first_error=ENOTSUP;}
     }
+    errno=0;
     drmModePlane *check=drmModeGetPlane(fd,kms->primary);
+    if(!check)goto fail_planes;
     bool consistent=check && check->fb_id==host.fb_id && check->crtc_id==kms->crtc;
     drmModeFreePlane(check);
     if (!consistent) {errno=EAGAIN;goto fail_planes;}
@@ -334,7 +337,8 @@ int pen_kms_open_mode(struct pen_kms *kms, int fd, uint32_t hint,
         kms->width = width; kms->height = height; kms->x = x; kms->y = y;
         if (test_candidate(kms)) {
             if(!kms->first_failure_stage){kms->first_failure_stage=kms->failure_stage;kms->first_error=errno;}
-            if (kms->pending || errno==EBUSY || errno==EAGAIN || errno==EACCES || errno==EPERM) goto fail_planes;
+            if (kms->pending || (errno!=EINVAL && errno!=ENOSYS && errno!=ENOTSUP &&
+                errno!=EOPNOTSUPP && errno!=ENOTTY)) goto fail_planes;
             continue;
         }
         kms->failure_stage=NULL;
