@@ -1,0 +1,9 @@
+{
+  "project": "PenChat",
+  "revision": "3a286eeebc2a92762ebf208d97a75a5f05506eaf",
+  "license": "Apache-2.0",
+  "inputs": {
+    "native/platform/device_tree.hpp": "87f1d8a1ff22c72f7fc05f4971e9740ac7732be024cae6d1d0b011641df80905",
+    "native/platform/identity.hpp": "04fe3216ba13b97c93b62395d957c0a5ad0435cbb0121c74f72732ee99ea79b1"
+  }
+}

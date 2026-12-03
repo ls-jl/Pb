@@ -1,0 +1,11 @@
+PenChat platform identification
+
+The bounded device-tree reader and hardware-family parsing in
+chromium/shared/pen-device-tree.h are adapted from PenChat revision
+3a286eeebc2a92762ebf208d97a75a5f05506eaf, native/platform/device_tree.hpp
+and native/platform/identity.hpp, licensed under Apache-2.0.
+The unmodified license is retained at
+chromium/input-method/licenses/PenChat-LICENSE.
+
+Pb keeps CPU display capability independent from a precise model name.
+No LVGL renderer, camera profile, GPIO or model-based driver admission is copied.

@@ -393,6 +393,8 @@ if engine == 'pen_browser':
         'chromium/platform/media/pen-capture-discovery.h','chromium/platform/media/pen-media-launch.h',
         'chromium/platform/pen-display-profile.h',
         'chromium/licenses/PenChat-UI-NOTICE','chromium/licenses/PenChat-UI-source.json',
+        'chromium/licenses/PenChat-platform-NOTICE','chromium/licenses/PenChat-platform-source.json',
+        'chromium/shared/pen-device-tree.h',
         'chromium/licenses/PenChat-Update-NOTICE',
         'chromium/licenses/PenChat-Update-source.json',
         'chromium/shared/pen-run-evidence.h',

@@ -2,6 +2,7 @@
 // Single-threaded native owner of the Chromium/Weston session. No run.sh.
 #include "pen_exit.h"
 #include "../shared/pen-drm-device.h"
+#include "../shared/pen-device-tree.h"
 #include "../shared/pen-gpu-diagnostics.h"
 #include "pen_control.h"
 #include "pen_capture_audio_config.h"
@@ -641,6 +642,10 @@ int main(int argc, char** argv) {
 #ifndef PEN_SUPERVISOR_HOST_TEST
   if (std::strcmp(system.machine, "aarch64")) return 2;
 #endif
+  const auto hardware=pen::hardware::probe();
+  std::fprintf(stderr,"Pen hardware identity: family=%s soc=%s source=%s proc=%s sysfs=%s\n",
+      hardware.identity.name(),hardware.identity.soc.empty()?"unknown":hardware.identity.soc.c_str(),
+      hardware.source,hardware.proc.compatible.status,hardware.sysfs.compatible.status);
   if (env("CHROMIUM_DIAGNOSTIC_NO_SANDBOX") != "1" || env("CHROMIUM_OUTPUT_MODE") != "cooperative"
       || env("CHROMIUM_PAUSE_MINIAPP", "0") != "0" || env("CHROMIUM_PEN_GPU_LIBRARY_SCOPE") != "scoped") {
     fail("development-only cooperative/scoped launch required"); return 2;

@@ -6,6 +6,7 @@
 #include "../shared/pen-device-consent.h"
 #include "../shared/pen-run-log.h"
 #include "../shared/pen-gpu-diagnostics.h"
+#include "../shared/pen-device-tree.h"
 #include "pen-boot-readback.h"
 #include <curl/curl.h>
 #include <dlfcn.h>
@@ -223,9 +224,13 @@ S gpuIdentity(DB& db,const S& assets){
     S build=db.field("select json_extract(?1,'$.runtime_manifest_sha256')",{contract});
     if(build.size()!=64 || build.find_first_not_of(hex)!=S::npos)build="unknown";
     else build.resize(16);
-    const S board=hardwareLabel(readSmall("/sys/firmware/devicetree/base/model",256));
+    const auto tree=pen::hardware::probe();
+    const S board=hardwareLabel(tree.model().substr(0,256));
     return "\"app_version\":"+bracket(ver)+",\"build\":"+bracket(build)+
-        ",\"observed_board\":"+bracket(board)+",\"diagnostic_schema\":2";
+        ",\"observed_board\":"+bracket(board)+",\"hardware_family\":"+bracket(tree.identity.name())+
+        ",\"soc\":"+bracket(tree.identity.soc)+",\"device_tree_source\":"+bracket(tree.source)+
+        ",\"device_tree_proc\":"+bracket(tree.proc.compatible.status)+
+        ",\"device_tree_sysfs\":"+bracket(tree.sysfs.compatible.status)+",\"diagnostic_schema\":2";
 }
 bool characterDevice(const S& path){
     struct stat st{};
