@@ -29,7 +29,7 @@ detach.onclick=()=>{let a=document.createElement('a');a.href='/file';a.download=
 setInterval(()=>{if(document.documentElement.dataset.pbStoreFixture==='active'&&!window.sent){window.sent=true;proof.textContent='Extension active';proof.style.background='#b5dfbf';fetch('/event',{method:'POST',body:'extension-active'})}},250);</script>'''
 
 
-def build_source(root, public_key):
+def build_source(root, public_key, host='127.0.0.1'):
     from PIL import Image, ImageDraw
     identity = hashlib.sha256(public_key).hexdigest()[:32].translate(str.maketrans('0123456789abcdef', 'abcdefghijklmnop'))
     source = root / 'source'; assets = source / 'extensions' / identity / 'assets' / '1.0'
@@ -42,7 +42,7 @@ def build_source(root, public_key):
     package.parent.mkdir(parents=True, exist_ok=True)
     manifest = dict(manifest_version=3, name='Pb Store Fixture', version='1.0',
                     key=base64.b64encode(public_key).decode(), permissions=['storage'],
-                    content_scripts=[dict(matches=['http://127.0.0.1/*'], js=['content.js'], run_at='document_end')])
+                    content_scripts=[dict(matches=[f'http://{host}/'], js=['content.js'], run_at='document_end')])
     with zipfile.ZipFile(package, 'w', zipfile.ZIP_DEFLATED) as archive:
         archive.writestr('manifest.json', json.dumps(manifest))
         archive.writestr('content.js', "document.documentElement.dataset.pbStoreFixture='active';")
@@ -113,7 +113,8 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/cookie-file' and 'pb_fixture=yes' not in self.headers.get('Cookie',''):
             self.respond(b'',status=403);return
         total=16*1024*1024 if path=='/slow' else 512*1024
-        tag='"pb-deterministic-v1"';start=0
+        changed=(self.server.root/'entity-v2').exists()
+        tag='"pb-deterministic-v2"' if changed else '"pb-deterministic-v1"';start=0
         wanted=self.headers.get('Range','')
         match=re.fullmatch(r'bytes=(\d+)-',wanted)
         if match and self.headers.get('If-Range',tag)==tag:start=int(match[1])
@@ -128,7 +129,8 @@ class Handler(BaseHTTPRequestHandler):
             at=start
             while at<total:
                 count=min(len(BLOCK)-at%len(BLOCK),total-at)
-                self.wfile.write(BLOCK[at%len(BLOCK):at%len(BLOCK)+count]);self.wfile.flush();at+=count
+                block=BLOCK[::-1] if changed else BLOCK
+                self.wfile.write(block[at%len(BLOCK):at%len(BLOCK)+count]);self.wfile.flush();at+=count
                 if path=='/slow':time.sleep(.1)
             self.record(path, transfer_complete=True, bytes=total-start)
         except (BrokenPipeError,ConnectionResetError):self.record(path, transfer_stopped=True, bytes=at-start)
@@ -138,9 +140,10 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root',type=Path,required=True);parser.add_argument('--public-key',type=Path,required=True)
     parser.add_argument('--port',type=int,default=18781)
+    parser.add_argument('--bind',default='127.0.0.1')
     args=parser.parse_args();args.root.mkdir(parents=True,exist_ok=True,mode=0o700)
-    identity=build_source(args.root,args.public_key.read_bytes())
-    server=ThreadingHTTPServer(('127.0.0.1',args.port),Handler);server.root=args.root;server.lock=threading.Lock()
+    identity=build_source(args.root,args.public_key.read_bytes(),args.bind)
+    server=ThreadingHTTPServer((args.bind,args.port),Handler);server.root=args.root;server.lock=threading.Lock()
     print(json.dumps(dict(port=server.server_port,extension_id=identity,source='/source/',root=str(args.root))),flush=True)
     try:server.serve_forever()
     except KeyboardInterrupt:pass
