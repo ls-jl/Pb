@@ -87,3 +87,7 @@ upstream/0018-media-gpu-sandbox-Fix-compile-error.patch
 0850-delegate-preopened-kernel-entropy.patch
 0860-in-place-native-selection-menu.patch
 0870-preserve-internal-page-scroll-position.patch
+0880-download-consent-before-file-creation.patch
+0890-document-bound-internal-images.patch
+0900-embedder-download-file-ownership.patch
+0910-embedder-download-resume-admission.patch

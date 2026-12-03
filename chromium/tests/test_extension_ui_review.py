@@ -236,7 +236,7 @@ class Window {
   unsigned install_begins=0,install_commits=0,install_cancels=0;
   void BeginLocalExtensionInstall(std::string id) {++install_begins;extension_update_target_=std::move(id);}
   void BrowseLocalExtensionDirectory(std::string path) {extension_directory_=std::move(path);}
-  void PrepareLocalExtensionInstall(std::string);
+  void PrepareLocalExtensionInstall(std::string,std::optional<extensions::StorePackageIdentity> = {});
   void CommitLocalExtensionInstall() {++install_commits;}
   void CancelLocalExtensionInstall() {
     ++install_cancels;++extension_install_epoch_;
@@ -259,12 +259,15 @@ class Window {
   void OpenExtensionDetails(std::string id);
   void RunExtensionOperation(extensions::Operation);
   void OnActionChanged(const ::extensions::ExtensionId&,int);
+  // Store rendering has its own tests; this fixture exercises local install.
+  std::vector<int> BuildStoreRows(){return {};}
   void RebuildPanel() {
     ++rebuilds;controls.clear();
+    std::vector<int> internal_rows;
     auto info=[](const char*,std::u16string) {};
     auto row=[this](std::u16string text,std::function<void()> callback,
         bool=false,bool enabled=true) {controls.push_back({std::move(text),std::move(callback),enabled,{}});};
-    auto link=[this](std::u16string text,GURL target,bool enabled){
+    auto link=[this](std::u16string text,GURL target,bool enabled=true){
       controls.push_back({std::move(text),{},enabled,std::move(target.value)});
     };
     switch(panel_) {
@@ -360,15 +363,15 @@ int main(int argc,char** argv) {
   } else if(scenario=="list") {
     auto adapter=std::make_unique<Runtime>();auto* runtime=adapter.get();runtime->defer_list=true;
     Window window(std::move(adapter));window.panel_=Panel::kExtensions;window.RebuildPanel();
-    assert(window.controls.size()==2 && window.controls.back().enabled);
+    assert(window.controls.size()==4 && window.controls.back().enabled);
     assert(window.controls.back().route=="chromium://extensions/"+kId);
     runtime->on_execute=[&](const auto&) {
-      assert(window.controls.size()==2 && !window.controls[0].enabled && !window.controls.back().enabled && window.extension_operation_pending_);
+      assert(window.controls.size()==4 && !window.controls[0].enabled && !window.controls.back().enabled && window.extension_operation_pending_);
     };
     window.RefreshExtensions();
-    assert(window.extension_operation_pending_ && window.controls.size()==2 && !window.controls.back().enabled);
+    assert(window.extension_operation_pending_ && window.controls.size()==4 && !window.controls.back().enabled);
     runtime->CompletePending();
-    assert(!window.extension_operation_pending_ && window.controls.size()==2 && window.controls.back().enabled);
+    assert(!window.extension_operation_pending_ && window.controls.size()==4 && window.controls.back().enabled);
     std::cout<<"{\"list_busy_restored\":true}\n";
   } else if(scenario=="confirm") {
     auto adapter=std::make_unique<Runtime>();auto* runtime=adapter.get();
@@ -386,7 +389,8 @@ int main(int argc,char** argv) {
     std::cout<<"{\"remove_busy_scoped\":true}\n";
   } else if(scenario=="install") {
     Window window(std::make_unique<Runtime>());window.panel_=Panel::kExtensions;window.RebuildPanel();
-    window.controls.front().callback();assert(window.install_begins==1 && window.extension_update_target_.empty());
+    auto local=std::find_if(window.controls.begin(),window.controls.end(),[&](const auto& item){return item.label==window.Text("extension_install_local");});
+    assert(local!=window.controls.end() && local->enabled);local->callback();assert(window.install_begins==1 && window.extension_update_target_.empty());
     window.panel_=Panel::kManageExtension;window.RebuildPanel();
     window.controls.front().callback();assert(window.install_begins==2 && window.extension_update_target_==kId);
     window.panel_=Panel::kExtensionInstall;window.extension_install_info_=Info();
@@ -488,9 +492,10 @@ class ExtensionUIReview(unittest.TestCase):
                        check=True, timeout=60)
 
     def observe(self, scenario):
-        result = subprocess.run([str(self.binary), scenario], check=True, timeout=10,
+        result = subprocess.run([str(self.binary), scenario], timeout=10,
             text=True, capture_output=True, env=dict(os.environ,
                 ASAN_OPTIONS='abort_on_error=1:detect_leaks=1', UBSAN_OPTIONS='halt_on_error=1'))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return json.loads(result.stdout)
 
     def test_busy_reload_control_must_be_disabled_immediately(self):

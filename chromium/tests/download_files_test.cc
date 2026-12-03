@@ -1,4 +1,5 @@
 #include "pen_download_files.h"
+#include "pen_download_policy.h"
 #include <cassert>
 #include <filesystem>
 #include <fstream>
@@ -7,6 +8,16 @@
 
 int main() {
   namespace fs=std::filesystem;using namespace pen::downloads;
+  assert(StrongEtag("\"\"") && StrongEtag("\"v1\""));
+  for(const auto* tag:{"","v1","W/\"v1\"","\"a b\"","\"a\r\n\"","\"a\"b\""})assert(!StrongEtag(tag));
+  assert(ResumeEntity("\"v1\"","\"v1\"",206,50,50,99,100,100));
+  assert(ResumeEntity("\"v1\"","\"v1\"",206,50,50,99,100,0));
+  assert(!ResumeEntity("\"v1\"","\"v2\"",206,50,50,99,100,100));
+  assert(!ResumeEntity("\"v1\"","\"v1\"",200,50,50,99,100,100));
+  assert(!ResumeEntity("\"v1\"","\"v1\"",206,50,49,99,100,100));
+  assert(!ResumeEntity("\"v1\"","\"v1\"",206,50,50,98,100,100));
+  assert(!ResumeEntity("\"v1\"","\"v1\"",206,50,50,100,101,100));
+  assert(!ResumeEntity("W/\"v1\"","W/\"v1\"",206,50,50,99,100,100));
   char pattern[]="/tmp/pb-download-files-XXXXXX";const char* temp=mkdtemp(pattern);assert(temp);
   const fs::path base(temp),root=base/"downloads";
   Directory directory(root.string());assert(directory.Open());

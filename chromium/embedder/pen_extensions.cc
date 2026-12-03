@@ -76,6 +76,13 @@ bool Empty(const Permissions& permissions) {
 bool ValidRequest(const Request& request) {
   if (!Known(request.operation) || !request.request_id) return false;
   const bool prepare = request.operation == Operation::kPrepareInstall;
+  if(request.store_package) {
+    const auto& package=*request.store_package;
+    if(!prepare || !Text(package.source,2048,true) ||
+        !(package.source.rfind("https://",0)==0 || package.source.rfind("http://",0)==0) ||
+        !ExtensionId(package.id) || !Text(package.version,64,true) || package.size<=0 || package.size>64*1024*1024 ||
+        package.sha256.size()!=64 || package.sha256.find_first_not_of("0123456789abcdef")!=std::string::npos)return false;
+  }
   const bool commit = request.operation == Operation::kCommitInstall || request.operation == Operation::kCancelInstall;
   const bool load = request.operation == Operation::kLoadUnpacked || prepare;
   const bool id = !load && request.operation != Operation::kList;
@@ -95,7 +102,7 @@ bool ValidInfo(const ExtensionInfo& info) {
   return ExtensionId(info.id) && Text(info.name, 1024) &&
       Text(info.version, 256) && Text(info.description, 16384) &&
       (info.unpacked_path.empty() || LocalPath(info.unpacked_path)) &&
-      (!info.enabled || info.loaded);
+      (!info.enabled || info.loaded) && Text(info.store_source,2048);
 }
 Result Error(Status status) {
   Result result;

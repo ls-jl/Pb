@@ -21,6 +21,7 @@
 #include "base/timer/timer.h"
 #include "pen_browser/pen_browser_store.h"
 #include "pen_browser/pen_extensions.h"
+#include "pen_browser/pen_catalog.h"
 #include "pen_browser/pen_extensions_api.h"
 #include "pen_browser/pen_preferences.h"
 #include "pen_browser/pen_renderer_status.h"
@@ -187,11 +188,27 @@ class Window final : public content::WebContentsDelegate,
   std::unique_ptr<views::View> BuildDiagnosticsPanel(bool confirmation);
   bool OpenExtensionURL(const GURL&);
   void RefreshExtensions();
+  void ConfigureDownloads();
+  std::vector<InternalPageRow> BuildDownloadRows();
+  bool downloads_stopped_=false;
+  void OpenExtensionStore(bool reload=false);
+  bool OpenStoreAddress(const GURL&);
+  void OpenStoreDetail(std::string source,std::string id);
+  std::vector<InternalPageRow> BuildStoreRows();
+  void EditStoreSource(std::string old_root={});
+  void ConfirmStoreSource(std::string);
+  void SaveStoreSources(std::vector<catalog::Source>);
+  void DownloadStorePackage();
+  std::unique_ptr<catalog::Catalog> catalog_;
+  std::vector<catalog::Source> catalog_sources_;
+  std::string catalog_query_,catalog_edit_root_;
+  size_t catalog_page_=0,downloads_page_=0;
+  bool catalog_sources_saving_=false;
   void OpenExtensionDetails(std::string);
   void RunExtensionOperation(extensions::Operation);
   void BeginLocalExtensionInstall(std::string update_id = {});
   void BrowseLocalExtensionDirectory(std::string path);
-  void PrepareLocalExtensionInstall(std::string path);
+  void PrepareLocalExtensionInstall(std::string path,std::optional<extensions::StorePackageIdentity> store={});
   void CommitLocalExtensionInstall();
   void CancelLocalExtensionInstall();
   bool CanInvokeExtensionAction(const ::extensions::ExtensionId&) const;

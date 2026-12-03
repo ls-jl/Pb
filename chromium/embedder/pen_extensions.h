@@ -65,6 +65,11 @@ struct ExtensionInfo {
   bool enabled = false;
   bool has_action = false;
   bool has_options = false;
+  std::string store_source;
+};
+struct StorePackageIdentity {
+  std::string source,id,version,sha256;
+  int64_t size=0;
 };
 struct Request {
   uint64_t request_id = 0;  // Nonzero; accepted IDs strictly increase per service.
@@ -76,6 +81,7 @@ struct Request {
   std::string unpacked_path;
   // Only a prepared, context-bound token can commit a local installation.
   std::string install_token;
+  std::optional<StorePackageIdentity> store_package;
   Permissions permissions;  // GrantPermissions/RevokePermissions only.
   std::optional<int64_t> tab_id;  // InvokeAction/OpenOptions only; context-local.
 };

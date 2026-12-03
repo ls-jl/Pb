@@ -10,6 +10,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+template<class T>using scoped_refptr=std::shared_ptr<T>;
 struct GURL {
   std::string value;
   GURL()=default;GURL(std::string text):value(std::move(text)){}
@@ -20,6 +21,7 @@ struct GURL {
   GURL Resolve(const std::string& path)const{return GURL(value.substr(0,value.find('/',value.find("://")+3))+path);}
 };
 namespace base {
+struct RefCountedString {std::string data;size_t size()const{return data.size();}const auto& as_string()const{return data;}};
 struct RepeatingClosure:std::function<void()> {using std::function<void()>::function;void Run(){(*this)();}};
 std::string UTF16ToUTF8(const std::u16string& value){return {value.begin(),value.end()};}
 std::string EscapeForHTML(const std::string& value){return value;}
@@ -30,9 +32,9 @@ struct Uuid {static Uuid GenerateRandomV4(){return {};}std::string AsLowercaseSt
 namespace crypto::hash {std::string Sha256(const std::string& s){return std::to_string(std::hash<std::string>{}(s));}}
 namespace mojom {
 struct InternalRow {
-  std::string id,label,href;bool command,enabled,danger;
-  static std::unique_ptr<InternalRow> New(std::string id,std::string label,std::string href,bool command,bool enabled,bool danger){
-    return std::make_unique<InternalRow>(InternalRow{std::move(id),std::move(label),std::move(href),command,enabled,danger});
+  std::string id,label,href;bool command,enabled,danger;std::string image;bool gallery;
+  static std::unique_ptr<InternalRow> New(std::string id,std::string label,std::string href,bool command,bool enabled,bool danger,std::string image={},bool gallery=false){
+    return std::make_unique<InternalRow>(InternalRow{std::move(id),std::move(label),std::move(href),command,enabled,danger,std::move(image),gallery});
   }
 };
 using InternalRowPtr=std::unique_ptr<InternalRow>;
@@ -44,7 +46,7 @@ struct WebString {
   static WebString FromUtf8(const std::string& s){return WebString(s);}
   std::string Utf8()const{return value;}
 };
-struct WebPenInternalRow {WebString id,label,href;bool command,enabled,danger;};
+struct WebPenInternalRow {WebString id,label,href;bool command,enabled,danger;WebString image;bool gallery;};
 struct Node {std::map<std::string,std::string> attributes;};
 struct WebElement {
   std::shared_ptr<Node> node;
@@ -127,12 +129,14 @@ struct InternalPage {
   void Present(const GURL&,std::u16string,std::vector<InternalPageRow>,bool,int,int,std::string={});
   void UpdateRows();void DidStopLoading();void DidFinishNavigation(content::NavigationHandle*);
   void Dispatch(content::WeakDocumentPtr,std::string);
+  std::string ImageUrl(const InternalPageRow&) const;
 };
 PRODUCTION_PRESENT
 PRODUCTION_UPDATE
 PRODUCTION_LOADED
 PRODUCTION_COMMITTED
 PRODUCTION_DISPATCH
+PRODUCTION_IMAGE
 void commit(InternalPage& page){
   page.contents.frame.url=page.route_;page.contents.loading=false;
   content::NavigationHandle nav{&page.contents.frame};page.DidFinishNavigation(&nav);page.DidStopLoading();
@@ -148,6 +152,13 @@ int main(){
   assert(sent.calls==1&&sent.rows[0]->label=="loading");
   const auto nonce=page.nonce_;const auto token=page.tokens_by_id_.at(page.rows_[1].id);
   const auto calls=sent.calls;present();assert(sent.calls==calls);
+  rows[0].image=std::make_shared<base::RefCountedString>();rows[0].image->data="decoded fixture";
+  rows[0].image_mime="image/png";rows[0].image_key=std::string(64,'a');rows[0].gallery=true;
+  present();assert(sent.rows[0]->image.starts_with("chromium://settings/.image/"+nonce+"/") && sent.rows[0]->gallery);
+  assert(!page.contents.controller.reloads);
+  rows[0].image_mime="image/svg+xml";present();assert(sent.rows[0]->image.empty());
+  rows[0].image_mime="image/png";rows[0].image_key="../outside";present();assert(sent.rows[0]->image.empty());
+  rows[0].image.reset();rows[0].image_key.clear();rows[0].gallery=false;present();
   for(int i=0;i<100;++i){rows[0].text=std::u16string(i+1,u'x');present();}
   assert(!page.contents.controller.reloads&&page.nonce_==nonce);
   assert(page.tokens_by_id_.at(page.rows_[1].id)==token);

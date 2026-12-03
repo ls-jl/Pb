@@ -70,7 +70,8 @@ void InternalPage::Present(const GURL& route,std::u16string title,std::vector<In
       edge_padding!=edge_padding_ || rows.size()!=rows_.size() ||
       !std::equal(rows.begin(),rows.end(),rows_.begin(),rows_.end(),[](const auto& a,const auto& b){
         return a.id==b.id && a.text==b.text && a.enabled==b.enabled && a.danger==b.danger &&
-            bool(a.action)==bool(b.action) && a.action_key==b.action_key && a.destination==b.destination;
+            bool(a.action)==bool(b.action) && a.action_key==b.action_key && a.destination==b.destination &&
+            a.image==b.image && a.image_mime==b.image_mime && a.gallery==b.gallery && a.image_key==b.image_key;
       });
   rows_=std::move(rows);tokens_by_id_=std::move(next_tokens);actions_by_token_=std::move(next_actions);
   title_=title;dark_=dark;top_padding_=top_padding;edge_padding_=edge_padding;
@@ -101,6 +102,9 @@ void InternalPage::Present(const GURL& route,std::u16string title,std::vector<In
         "a{display:block;margin:0 0 5px;padding:12px;min-height:24px;line-height:24px;"
         "border-radius:8px;white-space:pre-wrap}a{text-decoration:none;color:inherit;background:var(--row)}"
         "a[data-command=false]{background:transparent;cursor:default}"
+        "a img{width:40px;height:40px;object-fit:contain;float:left;margin:0 12px 0 0}"
+        "a[data-gallery=true] img{float:none;display:block;width:100%;height:180px;margin:0 0 8px}"
+        "a:has(img){min-height:40px}a{overflow:hidden}"
         "a[href]:active,a[href]:focus-visible{outline:2px solid #4285f4;outline-offset:-2px}"
         "@keyframes pen-enter{from{opacity:0}to{opacity:1}}main{animation:pen-enter 120ms ease-out}"
         "@media(prefers-reduced-motion:reduce){main{animation:none}}"
@@ -110,10 +114,12 @@ void InternalPage::Present(const GURL& route,std::u16string title,std::vector<In
   html_+="</style><main data-pen-owner='"+nonce_+"'><h1 id=pen-heading>"+heading+"</h1><section id=pen-rows>";
   for (size_t i=0;i<rows_.size();++i) {
     const auto& row=rows_[i];
-    const auto label=base::EscapeForHTML(base::UTF16ToUTF8(row.text));
+    auto label=base::EscapeForHTML(base::UTF16ToUTF8(row.text));
+    if(const auto url=ImageUrl(row);!url.empty())label="<img loading=lazy decoding=async alt=\"\" src=\""+
+        base::EscapeForHTML(url)+"\">"+label;
     const std::string attrs=(row.danger?std::string(" class='danger'"):std::string())+
         " id=pen-row-"+row.id+" data-command="+(row.action?"true":"false")+
-        " aria-disabled="+(row.enabled?"false":"true");
+        " aria-disabled="+(row.enabled?"false":"true")+" data-gallery="+(row.gallery?"true":"false");
     if (row.action && row.enabled) {
       const auto href=row.destination.is_valid()?row.destination.spec():("/.action/"+nonce_+"/"+tokens_by_id_.at(row.id));
       html_+="<a"+attrs+" href=\""+base::EscapeForHTML(href)+"\">"+label+"</a>";
@@ -173,7 +179,8 @@ void InternalPage::UpdateRows() {
     const bool command=bool(row.action);
     const auto href=command && row.enabled?(row.destination.is_valid()?row.destination.spec():
         route_.Resolve("/.action/"+nonce_+"/"+tokens_by_id_.at(row.id)).spec()):std::string();
-    rows.push_back(mojom::InternalRow::New(row.id,base::UTF16ToUTF8(row.text),href,command,row.enabled,row.danger));
+    rows.push_back(mojom::InternalRow::New(row.id,base::UTF16ToUTF8(row.text),href,command,row.enabled,row.danger,
+        ImageUrl(row),row.gallery));
   }
   mojo::AssociatedRemote<mojom::CenteredIme> presentation;
   frame->GetRemoteAssociatedInterfaces()->GetInterface(&presentation);
@@ -226,6 +233,12 @@ void InternalPage::Dispatch(content::WeakDocumentPtr document,std::string token)
   if (callback) callback.Run();
 }
 
+std::string InternalPage::ImageUrl(const InternalPageRow& row) const {
+  if(!row.image || row.image->size()>2*1024*1024 || row.image_key.size()!=64 ||
+      row.image_key.find_first_not_of("0123456789abcdef")!=std::string::npos ||
+      (row.image_mime!="image/png" && row.image_mime!="image/jpeg" && row.image_mime!="image/webp"))return {};
+  return route_.Resolve("/.image/"+nonce_+"/"+row.id+"/"+row.image_key).spec();
+}
 mojo::PendingRemote<network::mojom::URLLoaderFactory> InternalPage::Factory(content::FrameTreeNodeId id) {
   auto* contents=content::WebContents::FromFrameTreeNodeId(id);
   auto* page=contents?FromWebContents(contents):nullptr;
@@ -235,22 +248,37 @@ mojo::PendingRemote<network::mojom::URLLoaderFactory> InternalPage::Factory(cont
                          mojo::PendingReceiver<network::mojom::URLLoader>,
                          mojo::PendingRemote<network::mojom::URLLoaderClient> client) {
         mojo::Remote<network::mojom::URLLoaderClient> remote(std::move(client));
-        if (!internal || !internal->route_.is_valid() || request.url!=internal->route_ ||
-            request.method!="GET" || internal->html_.size()>512*1024) {
+        if (!internal || !internal->route_.is_valid() || request.method!="GET") {
           remote->OnComplete(network::URLLoaderCompletionStatus(net::ERR_ACCESS_DENIED));return;
+        }
+        std::string_view body=internal->html_;
+        std::string mime="text/html";
+        if(request.url!=internal->route_) {
+          auto* frame=internal->GetWebContents().GetPrimaryMainFrame();
+          if(!frame || internal->committed_document_.AsRenderFrameHostIfValid()!=frame ||
+              request.destination!=network::mojom::RequestDestination::kImage) {
+            remote->OnComplete(network::URLLoaderCompletionStatus(net::ERR_ACCESS_DENIED));return;
+          }
+          const auto found=std::find_if(internal->rows_.begin(),internal->rows_.end(),[&](const auto& row){return internal->ImageUrl(row)==request.url.spec();});
+          if(found==internal->rows_.end() || !found->image) {
+            remote->OnComplete(network::URLLoaderCompletionStatus(net::ERR_ACCESS_DENIED));return;
+          }
+          body=found->image->as_string();mime=found->image_mime;
+        } else if(body.size()>512*1024) {
+          remote->OnComplete(network::URLLoaderCompletionStatus(net::ERR_INSUFFICIENT_RESOURCES));return;
         }
         auto response=network::mojom::URLResponseHead::New();
         response->headers=net::HttpResponseHeaders::TryToCreate(
-            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\n"
-            "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; "
+            "HTTP/1.1 200 OK\r\nContent-Type: "+mime+"\r\nCache-Control: no-store\r\n"
+            "Content-Security-Policy: default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; "
             "base-uri 'none'; form-action 'none'; frame-ancestors 'none'; sandbox allow-same-origin\r\n"
             "X-Content-Type-Options: nosniff\r\n\r\n");
-        response->mime_type="text/html";response->charset="utf-8";
-        response->content_length=static_cast<int64_t>(internal->html_.size());
+        response->mime_type=mime;response->charset="utf-8";
+        response->content_length=static_cast<int64_t>(body.size());
         mojo::ScopedDataPipeProducerHandle producer;
         mojo::ScopedDataPipeConsumerHandle consumer;
-        if (mojo::CreateDataPipe(static_cast<uint32_t>(internal->html_.size()),producer,consumer)!=MOJO_RESULT_OK ||
-            producer->WriteAllData(base::as_byte_span(internal->html_))!=MOJO_RESULT_OK) {
+        if (mojo::CreateDataPipe(static_cast<uint32_t>(body.size()),producer,consumer)!=MOJO_RESULT_OK ||
+            producer->WriteAllData(base::as_byte_span(body))!=MOJO_RESULT_OK) {
           remote->OnComplete(network::URLLoaderCompletionStatus(net::ERR_INSUFFICIENT_RESOURCES));return;
         }
         producer.reset();

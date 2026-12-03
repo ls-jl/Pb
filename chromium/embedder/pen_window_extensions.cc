@@ -98,7 +98,7 @@ void Window::BrowseLocalExtensionDirectory(std::string path) {
       },weak_factory_.GetWeakPtr(),epoch));
 }
 
-void Window::PrepareLocalExtensionInstall(std::string path) {
+void Window::PrepareLocalExtensionInstall(std::string path,std::optional<extensions::StorePackageIdentity> store) {
   if(panel_!=Panel::kExtensionInstall || closing_ || exiting_ || pending_restart_ || extension_operation_pending_)return;
   if(!extensions::InstallPickerPathAllowed(path)) {
     CancelLocalExtensionInstall();status_=Text("extension_folder_unavailable");RebuildPanel();return;
@@ -109,6 +109,7 @@ void Window::PrepareLocalExtensionInstall(std::string path) {
   const auto epoch=extension_install_epoch_;
   extensions::Request request;request.request_id=++extension_request_id_;request.context=service->context();
   request.operation=extensions::Operation::kPrepareInstall;request.unpacked_path=std::move(path);
+  request.store_package=std::move(store);
   request.extension_id=extension_update_target_;extension_install_request_=request.request_id;
   extension_install_stage_=LocalInstallStage::Preparing;extension_operation_pending_=true;status_.clear();RebuildPanel();
   service->Execute(std::move(request),[weak=weak_factory_.GetWeakPtr(),epoch](extensions::Result result) {
@@ -228,7 +229,8 @@ void Window::RefreshExtensions() {
     if (result.status == extensions::Status::kOk)
       weak->extension_entries_ = std::move(result.extensions);
     else weak->status_ = weak->Text("failed");
-    if (weak->panel_ == Panel::kExtensions || weak->panel_ == Panel::kManageExtension)
+    if (weak->panel_ == Panel::kExtensions || weak->panel_ == Panel::kManageExtension ||
+        weak->panel_==Panel::kExtensionStore || weak->panel_==Panel::kStoreDetail)
       weak->RebuildPanel();
   });
 }

@@ -57,10 +57,23 @@ void WebDialogView::RunBeforeUnloadDialog(content::WebContents* source,content::
   if(callback_||window_->capture_prompt_->GetVisible()||source!=web_contents()){std::move(callback).Run(false,{});return;}
   Show(frame,content::JAVASCRIPT_DIALOG_TYPE_CONFIRM,window_->Text("dialog_unsaved"),{},std::move(callback),true);
 }
+bool WebDialogView::ShowNative(const std::u16string& title,const std::u16string& message,base::OnceCallback<void(bool)> done) {
+  if(!window_ || window_->closing_ || window_->exiting_ || callback_ || transitioning_ ||
+      window_->capture_prompt_->GetVisible() || !web_contents() || !window_->widget_->IsActive()) {
+    std::move(done).Run(false);return false;
+  }
+  Show(web_contents()->GetPrimaryMainFrame(),content::JAVASCRIPT_DIALOG_TYPE_CONFIRM,message,{},
+       base::BindOnce([](base::OnceCallback<void(bool)> done,bool accept,const std::u16string&){std::move(done).Run(accept);},std::move(done)),false,true);
+  if(title_)title_->SetText(title);
+  if(origin_)origin_->SetText(u"Pb");
+  return true;
+}
+void WebDialogView::DismissNative(){if(native_ && callback_)Complete(serial_,false);}
 void WebDialogView::Show(content::RenderFrameHost* frame,content::JavaScriptDialogType type,
-    const std::u16string& message,const std::u16string& initial,DialogClosedCallback callback,bool before) {
+    const std::u16string& message,const std::u16string& initial,DialogClosedCallback callback,bool before,bool native) {
   auto window=window_;
-  window->ClosePanel();window->toolbar_timer_.Stop();
+  if(!native)window->ClosePanel();
+  native_=native;window->toolbar_timer_.Stop();
   before_unload_=before;prompt_kind_=type==content::JAVASCRIPT_DIALOG_TYPE_PROMPT;
   frame_=frame->GetGlobalId();callback_=std::move(callback);++serial_;layout_logged_=false;
   const auto serial=serial_;
@@ -132,12 +145,13 @@ void WebDialogView::CloseSurface() {
   if(window_&&window_->keyboard_)window_->keyboard_->ClearEditor();
   prompt_=nullptr;accept_=cancel_=nullptr;message_=origin_=title_=nullptr;scroll_=nullptr;card_=nullptr;
   SetVisible(false);RemoveAllChildViews();
+  native_=false;
   if(window_&&!window_->closing_&&!window_->exiting_)window_->PublishGesturePolicy();
   if(window_&&window_->keyboard_)window_->keyboard_->SetWebInputBlocked(window_->panel_!=Panel::kNone||window_->tab_departure_.busy());
-  if(window_&&!window_->closing_&&!window_->exiting_)window_->web_view_->RequestFocus();
+  if(window_&&!window_->closing_&&!window_->exiting_)window_->RestoreContentInputFocus();
 }
 bool WebDialogView::HandleJavaScriptDialog(content::WebContents* source,bool accept,const std::u16string* text) {
-  if(source!=web_contents()||!callback_)return false;
+  if(native_||source!=web_contents()||!callback_)return false;
   if(text&&prompt_){if(text->size()>32768)return false;prompt_->SetText(*text);}
   return Complete(serial_,accept);
 }

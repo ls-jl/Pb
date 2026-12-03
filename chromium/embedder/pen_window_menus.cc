@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 #include "pen_browser/pen_window.h"
 #include "pen_browser/pen_internal_page.h"
+#include "pen_browser/pen_downloads.h"
 #include "content/public/browser/pen_root_scroll_feedback.h"
 #include "ui/views/controls/progress_bar.h"
 #include "pen_browser/pen_audio_routes.h"
@@ -105,8 +106,10 @@ constexpr std::pair<Panel,std::string_view> kInternalRoutes[] = {
     {Panel::kDiagnostics,"settings/diagnostics"},{Panel::kUpdate,"settings/update"},
     {Panel::kPermissions,"settings/permissions"},{Panel::kRotation,"settings/rotation"},
     {Panel::kProfiles,"profiles/"},{Panel::kManageProfile,"profiles/manage"},
-    {Panel::kHistory,"history/"},{Panel::kBookmarks,"bookmarks/"},
-    {Panel::kExtensions,"extensions/"},{Panel::kExtensionInstall,"extensions/install"},{Panel::kInternalError,"error/"}};
+    {Panel::kHistory,"history/"},{Panel::kBookmarks,"bookmarks/"},{Panel::kDownloads,"downloads/"},
+    {Panel::kExtensions,"extensions/"},{Panel::kExtensionInstall,"extensions/install"},
+    {Panel::kExtensionStore,"extensions/store/"},{Panel::kStoreSources,"extensions/store/sources"},
+    {Panel::kInternalError,"error/"}};
 constexpr struct ChoiceRoute {
   std::string_view key, path;
   bool global;
@@ -121,6 +124,10 @@ GURL InternalUrl(std::string_view path) {
   return GURL(std::string("chromium://")+std::string(path));
 }
 GURL InternalRoute(Panel panel,std::string_view choice={},std::string_view extension={}) {
+  if(panel==Panel::kStoreDetail && extension.size()==97 && extension[64]=='/' &&
+      extension.substr(0,64).find_first_not_of("0123456789abcdef")==std::string_view::npos &&
+      extension.substr(65).find_first_not_of("abcdefghijklmnop")==std::string_view::npos)
+    return InternalUrl("extensions/store/"+std::string(extension));
   if (panel==Panel::kChoice) {
     for (const auto& entry:kChoiceRoutes)
       if (entry.key==choice) return InternalUrl(entry.path);
@@ -256,7 +263,10 @@ const char* PanelName(Panel panel) {
     case Panel::kLanguage:return "language";case Panel::kProfiles:return "profiles";case Panel::kManageProfile:return "manage_profile";
     case Panel::kHistory:return "history";case Panel::kBookmarks:return "bookmarks";case Panel::kRotation:return "rotation";
     case Panel::kExtensions:case Panel::kManageExtension:case Panel::kExtensionInstall:return "extensions";
+    case Panel::kExtensionStore:case Panel::kStoreDetail:return "extension_store";
+    case Panel::kStoreSources:return "store_sources";
     case Panel::kUpdate:return "update";
+    case Panel::kDownloads:return "downloads";
     case Panel::kDiagnostics:return "diagnostics";
     case Panel::kAudioOutput:return "audio_output";
     case Panel::kPermissions:return "site_permissions";
@@ -569,6 +579,7 @@ void Window::OnInternalPageChanged() {
 bool Window::OpenInternalAddress(const GURL& url) {
   if (!url.SchemeIs(kInternalScheme)) return false;
   if (closing_ || exiting_ || pending_restart_) return true;
+  if(OpenStoreAddress(url))return true;
   for (const auto& [panel,path] : kInternalRoutes) {
     if (url==InternalUrl(path)) {
       if (panel==Panel::kDiagnostics) OpenDiagnosticsPanel();
@@ -605,7 +616,7 @@ void Window::LoadAddress(std::u16string text) {
 }
 void Window::SaveInternalEntry(Panel panel,bool returning) {
   InternalEntry entry{panel,panel==Panel::kChoice?choice_key_:std::string(),
-      panel==Panel::kManageExtension?selected_extension_:std::string(),
+      (panel==Panel::kManageExtension || panel==Panel::kStoreDetail)?selected_extension_:std::string(),
       panel==Panel::kChoice && choice_global_};
   if (returning || (internal_index_>=0 && internal_entries_[internal_index_]==entry)) return;
   entry.key=++next_internal_entry_;
@@ -759,6 +770,7 @@ void Window::SelectMenu(MenuAction action) {
     case MenuAction::kSettings:ShowPanel(Panel::kSettings);break;
     case MenuAction::kRotation:ShowPanel(Panel::kRotation);break;
     case MenuAction::kExtensions:ShowPanel(Panel::kExtensions);break;
+    case MenuAction::kDownloads:ShowPanel(Panel::kDownloads);static_cast<BrowserContext*>(context_.get())->downloads()->RefreshFiles();break;
     case MenuAction::kPermissions:OpenPermissions();break;
     case MenuAction::kShutdown:Exit(74);break;
     case MenuAction::kBookmark: {
@@ -891,9 +903,9 @@ void Window::RebuildPanel(int scroll_offset) {
     auto grid=std::make_unique<OverflowGrid>(dark_,geometry.portrait,compositing && *compositing=="enabled",
         ScreenSafety{geometry.width,geometry.height,geometry.rounded},
         gfx::Point(geometry.width-grid_bounds.x-grid_bounds.width,grid_bounds.y));
-    const std::array<const gfx::VectorIcon*,10> icons={&vector_icons::kStarFilledIcon,&vector_icons::kHistoryIcon,&vector_icons::kStarOldIcon,
+    const std::array<const gfx::VectorIcon*,11> icons={&vector_icons::kStarFilledIcon,&vector_icons::kHistoryIcon,&vector_icons::kStarOldIcon,
         &vector_icons::kAccountCircleIcon,&vector_icons::kCookieIcon,&vector_icons::kSettingsIcon,&vector_icons::kRefreshIcon,&vector_icons::kExtensionOldIcon,
-        &vector_icons::kTuneIcon,&vector_icons::kCloseIcon};
+        &vector_icons::kDownloadIcon,&vector_icons::kTuneIcon,&vector_icons::kCloseIcon};
     for(size_t i=0;i<kMenuItems.size();++i) {
       auto tile=std::make_unique<MenuTile>(
           base::BindRepeating(&Window::SelectMenu,base::Unretained(this),kMenuItems[i].action),Text(kMenuItems[i].label),*icons[i],dark_);
@@ -964,6 +976,7 @@ void Window::RebuildPanel(int scroll_offset) {
     control->SetIsOn(checked);control->SetAccessibleName(Text(key));control->SetEnabled(!pending_restart_);
   };
   switch(panel_) {
+    case Panel::kDownloads:internal_rows=BuildDownloadRows();break;
     case Panel::kPageTools: {
       const auto bounds=PageToolsBounds({root_->width(),root_->height(),
           base::CommandLine::ForCurrentProcess()->HasSwitch("pen-rounded-display")},
@@ -1073,12 +1086,17 @@ void Window::RebuildPanel(int scroll_offset) {
       break;
     }
     case Panel::kExtensions:
+      link(Text("extension_store"),InternalRoute(Panel::kExtensionStore),!extension_operation_pending_);
+      link(Text("store_sources"),InternalRoute(Panel::kStoreSources),!extension_operation_pending_);
       row(Text("extension_install_local"),base::BindRepeating(&Window::BeginLocalExtensionInstall,
           base::Unretained(this),std::string()),false,!extension_operation_pending_);
       for (const auto& extension : extension_entries_)
         link(base::UTF8ToUTF16(extension.name) + u"  " + Text(extension.enabled ? "on" : "off"),
             InternalRoute(Panel::kManageExtension,{},extension.id), !extension_operation_pending_);
       if (extension_entries_.empty()) row(Text("empty"), {}, false, false);
+      break;
+    case Panel::kExtensionStore:case Panel::kStoreSources:case Panel::kStoreDetail:
+      internal_rows=BuildStoreRows();
       break;
     case Panel::kExtensionInstall: {
       const bool busy=extension_install_stage_==LocalInstallStage::Reading ||
@@ -1087,7 +1105,8 @@ void Window::RebuildPanel(int scroll_offset) {
       else if(extension_install_stage_==LocalInstallStage::Confirming && extension_install_info_) {
         info("extensions",base::UTF8ToUTF16(extension_install_info_->name));
         info("version",base::UTF8ToUTF16(extension_install_info_->version));
-        row(Text("extension_local_source"),{},false,false);
+        row(extension_install_info_->store_source.empty()?Text("extension_local_source"):
+            base::UTF8ToUTF16(extension_install_info_->store_source),{},false,false);
         for(const auto& permission:extension_install_permissions_.api_permissions)
           row(u"API: "+base::UTF8ToUTF16(permission),{},false,false);
         for(const auto& permission:extension_install_permissions_.host_permissions)
@@ -1105,13 +1124,13 @@ void Window::RebuildPanel(int scroll_offset) {
               weak_factory_.GetWeakPtr(),base::FilePath(extension_directory_).DirName().value()));
         if(extension_directory_installable_)
           row(Text("extension_install_folder"),base::BindRepeating(&Window::PrepareLocalExtensionInstall,
-              weak_factory_.GetWeakPtr(),extension_directory_));
+              weak_factory_.GetWeakPtr(),extension_directory_,std::nullopt));
         for(const auto& [path,directory]:extension_local_entries_) {
           auto label=base::UTF8ToUTF16(base::FilePath(path).BaseName().value());
           if(directory)label+=u"/";
           row(std::move(label),directory?base::BindRepeating(&Window::BrowseLocalExtensionDirectory,
               weak_factory_.GetWeakPtr(),path):base::BindRepeating(&Window::PrepareLocalExtensionInstall,
-              weak_factory_.GetWeakPtr(),path));
+              weak_factory_.GetWeakPtr(),path,std::nullopt));
         }
         if(extension_local_entries_.empty())row(Text("empty"),{},false,false);
       }
@@ -1368,7 +1387,7 @@ void Window::RebuildPanel(int scroll_offset) {
       editor_=list->AddChildView(std::make_unique<views::Textfield>());editor_->SetPreferredSize(gfx::Size(root_->width()-16,48));
       StyleChromeTextfield(editor_,dark_);
       editor_->SetText(base::UTF8ToUTF16(edit_value_));
-      editor_->SetTextInputType(edit_kind_=="home_url"||edit_kind_=="custom_search_template"?ui::TEXT_INPUT_TYPE_URL:ui::TEXT_INPUT_TYPE_TEXT);
+      editor_->SetTextInputType(edit_kind_=="home_url"||edit_kind_=="custom_search_template"||edit_kind_=="store_source"?ui::TEXT_INPUT_TYPE_URL:ui::TEXT_INPUT_TYPE_TEXT);
       editor_->SetAccessibleName(Text(edit_kind_.c_str()));
       if(keyboard_) keyboard_->RegisterEditor(editor_,edit_kind_,base::BindRepeating(&Window::ConfirmEdit,base::Unretained(this),edit_kind_));
       break;
@@ -1454,6 +1473,11 @@ void Window::BeginEdit(std::string kind,std::string value,bool activate_custom_s
 void Window::ConfirmEdit(std::string kind,std::u16string text) {
   if(exiting_ || pending_restart_ || panel_!=Panel::kEdit || kind!=edit_kind_) return;
   std::string value=base::UTF16ToUTF8(text);edit_value_=value;
+  if(kind=="store_search") {
+    if(value.size()>256){status_=Text("invalid");RebuildPanel();return;}
+    catalog_query_=value;catalog_page_=0;BackPanel();RebuildPanel();return;
+  }
+  if(kind=="store_source") {ConfirmStoreSource(std::move(value));return;}
   if(kind=="home_url") value=UserUrl(value,state_.profile.settings);
   if(kind=="home_url" || kind=="custom_search_template") {
     if(!ValidPreference(kind,value)) {status_=Text("invalid");RebuildPanel();return;}
@@ -1595,6 +1619,18 @@ void Window::CancelRestart() {
 }
 void Window::Exit(int code) {
   if(exiting_) return;
+  if(!downloads_stopped_) {
+    if(catalog_)catalog_->Stop();
+    downloads_stopped_=true;exiting_=true;
+    shutdown_timer_.Start(FROM_HERE,base::Seconds(2),base::BindOnce(
+        &Window::FinishShutdown,weak_factory_.GetWeakPtr(),76,false));
+    static_cast<BrowserContext*>(context_.get())->downloads()->Stop(base::BindOnce(
+        [](base::WeakPtr<Window> window,int code,bool saved) {
+          if(!window || window->shutdown_finished_)return;
+          window->shutdown_timer_.Stop();window->exiting_=false;window->Exit(saved?code:76);
+        },weak_factory_.GetWeakPtr(),code));
+    return;
+  }
   exiting_=true;
   page_zoom_timer_.Stop();
   StopUpdates();

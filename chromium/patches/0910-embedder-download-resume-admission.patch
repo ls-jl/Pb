@@ -1,0 +1,23 @@
+diff --git a/components/download/internal/common/download_item_impl.cc b/components/download/internal/common/download_item_impl.cc
+--- a/components/download/internal/common/download_item_impl.cc
++++ b/components/download/internal/common/download_item_impl.cc
+@@ -2547,6 +2547,10 @@ void DownloadItemImpl::AutoResumeIfValid() {
+   DVLOG(20) << __func__ << "() " << DebugString(true);
+   DCHECK_CALLED_ON_VALID_THREAD(thread_checker_);
+ 
++  // The embedder validates the retained file and server entity before
++  // issuing a new user-requested GET. Never replay a form submission here.
++  if (delegate_->OwnsDownloadFileOperations())
++    return;
+   ResumeMode mode = GetResumeMode();
+   if (mode != ResumeMode::IMMEDIATE_RESTART &&
+       mode != ResumeMode::IMMEDIATE_CONTINUE) {
+@@ -2561,6 +2565,8 @@ void DownloadItemImpl::ResumeInterruptedDownload(
+   // If we're not interrupted, ignore the request; our caller is drunk.
+   if (state_ != INTERRUPTED_INTERNAL)
+     return;
++  if (delegate_->OwnsDownloadFileOperations())
++    return;
+ 
+   // We are starting a new request. Shake off all pending operations.
+   CHECK(!download_file_);

@@ -21,6 +21,8 @@ class WebDialogView final : public views::View,
   explicit WebDialogView(Window*);
   ~WebDialogView() override;
   void SetContents(content::WebContents*);
+  bool ShowNative(const std::u16string& title,const std::u16string& message,base::OnceCallback<void(bool)>);
+  void DismissNative();
   void HandleKey(ui::KeyEvent*);
   void RunJavaScriptDialog(content::WebContents*,content::RenderFrameHost*,content::JavaScriptDialogType,
       const std::u16string&,const std::u16string&,DialogClosedCallback,bool*) override;
@@ -37,7 +39,7 @@ class WebDialogView final : public views::View,
   void OnGestureEvent(ui::GestureEvent*) override;
  private:
   void Show(content::RenderFrameHost*,content::JavaScriptDialogType,const std::u16string&,
-      const std::u16string&,DialogClosedCallback,bool before_unload=false);
+      const std::u16string&,DialogClosedCallback,bool before_unload=false,bool native=false);
   bool Complete(uint64_t,bool);
   void CloseSurface();
   base::WeakPtr<Window> window_;
@@ -46,6 +48,7 @@ class WebDialogView final : public views::View,
   uint64_t serial_=0;
   bool prompt_kind_=false,before_unload_=false,layout_logged_=false;
   bool transitioning_=false;
+  bool native_=false;
   std::set<int64_t> pending_navigation_;
   raw_ptr<views::View> card_=nullptr;
   raw_ptr<views::Label> title_=nullptr,origin_=nullptr,message_=nullptr;

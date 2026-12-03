@@ -9,6 +9,8 @@ struct InternalRow {
   bool command;
   bool enabled;
   bool danger;
+  string image;
+  bool gallery;
 };
 
 // Browser-authorized keyboard actions in the owning document.

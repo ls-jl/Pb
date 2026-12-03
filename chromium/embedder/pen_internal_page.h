@@ -9,6 +9,7 @@
 
 #include "base/functional/callback.h"
 #include "base/memory/weak_ptr.h"
+#include "base/memory/ref_counted_memory.h"
 #include "content/public/browser/frame_tree_node_id.h"
 #include "content/public/browser/navigation_throttle.h"
 #include "content/public/browser/weak_document_ptr.h"
@@ -28,6 +29,10 @@ struct InternalPageRow {
   GURL destination={};
   std::string id={};
   std::string action_key={};
+  scoped_refptr<base::RefCountedString> image={};
+  std::string image_mime={};
+  bool gallery=false;
+  std::string image_key={};
 };
 
 class InternalPage final : public content::WebContentsUserData<InternalPage>,
@@ -54,6 +59,7 @@ class InternalPage final : public content::WebContentsUserData<InternalPage>,
   void PrimaryMainFrameRenderProcessGone(base::TerminationStatus) override;
   void Changed();
   void UpdateRows();
+  std::string ImageUrl(const InternalPageRow&) const;
   GURL route_;
   content::WeakDocumentPtr committed_document_;
   std::string nonce_,html_;

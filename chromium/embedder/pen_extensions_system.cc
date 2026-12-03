@@ -84,6 +84,7 @@
 #include "pen_browser/pen_extensions_content.h"
 #include "pen_browser/pen_guest_directory.h"
 #include "pen_browser/pen_extension_package.h"
+#include "pen_browser/pen_extension_catalog.h"
 
 namespace pen {
 namespace {
@@ -154,19 +155,30 @@ struct LocalInstall {
   LoadedPackage loaded;
   scoped_refptr<const ext::Extension> previous;
   LoadedPackage rollback;
+  std::optional<pen::extensions::StorePackageIdentity> store;
 };
 
 std::unique_ptr<LocalInstall> PrepareInstall(base::FilePath source,base::FilePath profile,
-    scoped_refptr<const ext::Extension> previous) {
+    scoped_refptr<const ext::Extension> previous,std::optional<pen::extensions::StorePackageIdentity> store) {
   auto result=std::make_unique<LocalInstall>();
   result->previous=std::move(previous);
+  result->store=std::move(store);
   auto prepared=PrepareLocalExtensionPackage(source,profile);
   if(!prepared.has_value()){result->loaded.error=prepared.error();return result;}
   result->package.emplace(std::move(prepared.value()));
+  if(result->store && (result->package->archive_size!=result->store->size ||
+      result->package->archive_sha256!=result->store->sha256)) {
+    result->loaded.error="Store package size or SHA256 does not match";return result;
+  }
   const auto root=result->package->directory->GetPath().AppendASCII("content");
   auto parsed=ReadPackage(root,{},false,false);
   if(!parsed.extension){result->loaded=std::move(parsed);return result;}
   std::string id=result->package->signed_id;
+  if(result->store && ((id.empty() && !parsed.extension->manifest()->value()->contains("key")) ||
+      (!id.empty() && id!=result->store->id) || (id.empty() && parsed.extension->id()!=result->store->id) ||
+      parsed.extension->version().GetString()!=result->store->version)) {
+    result->loaded.error="Store package requires a matching stable identity and version";return result;
+  }
   if(id.empty())id=result->previous?result->previous->id():parsed.extension->id();
   if((result->previous && result->previous->id()!=id) ||
       (parsed.extension->manifest()->value()->contains("key") && parsed.extension->id()!=id)) {
@@ -359,6 +371,7 @@ pen::extensions::ExtensionInfo Describe(const ext::Extension& extension, ext::Ex
   result.enabled = registry->enabled_extensions().Contains(extension.id());
   result.has_action = ext::ActionInfo::GetExtensionActionInfo(&extension) != nullptr;
   result.has_options = ext::OptionsPageInfo::HasOptionsPage(&extension);
+  ext::ExtensionPrefs::Get(registry->browser_context())->ReadPrefAsString(extension.id(),"pen_store_source",&result.store_source);
   return result;
 }
 pen::extensions::Permissions DescribePermissions(const ext::PermissionSet& permissions) {
@@ -422,10 +435,22 @@ class NativeRuntime final : public pen::extensions::ExtensionsRuntime {
         previous=registry->GetInstalledExtension(request.extension_id);
         if(!previous){callback(Failure(NativeStatus::kNotFound));return;}
       }
+      if(request.store_package) {
+        const auto& expected=*request.store_package;
+        std::string bound;
+        if(pen::catalog::SourceRoot(expected.source).spec()!=expected.source || !pen::catalog::Version(expected.version)) {
+          callback(Failure(NativeStatus::kInvalidRequest,"Invalid store source"));return;
+        }
+        const auto* installed=registry->GetInstalledExtension(expected.id);
+        if(installed && (!previous || previous.get()!=installed ||
+            !ext::ExtensionPrefs::Get(context_)->ReadPrefAsString(expected.id,"pen_store_source",&bound) || bound!=expected.source)) {
+          callback(Failure(NativeStatus::kPermissionDenied,"Extension belongs to another source"));return;
+        }
+      }
       prepared_.clear();
       pending_.emplace(request.request_id,std::move(callback));
       const bool posted=ext::GetExtensionFileTaskRunner()->PostTaskAndReplyWithResult(FROM_HERE,
-          base::BindOnce(&PrepareInstall,base::FilePath(request.unpacked_path),context_->GetPath(),std::move(previous)),
+          base::BindOnce(&PrepareInstall,base::FilePath(request.unpacked_path),context_->GetPath(),std::move(previous),request.store_package),
           base::BindOnce(&NativeRuntime::Prepared,weak_factory_.GetWeakPtr(),request.request_id));
       if(!posted)FileTaskRejected(request.request_id);
       return;
@@ -614,6 +639,7 @@ class NativeRuntime final : public pen::extensions::ExtensionsRuntime {
     const auto token=base::HexEncodeLower(base::as_byte_span(random));
     NativeResult result;result.status=NativeStatus::kOk;
     result.info=Describe(*job->loaded.extension,registry);result.info->loaded=false;result.info->enabled=false;
+    if(job->store)result.info->store_source=job->store->source;
     result.permissions=DescribePermissions(ext::PermissionsParser::GetRequiredPermissions(job->loaded.extension.get()));
     result.install_token=token;
     prepared_.emplace(token,std::move(job));done(std::move(result));
@@ -637,6 +663,7 @@ class NativeRuntime final : public pen::extensions::ExtensionsRuntime {
       done(Failure(NativeStatus::kBackendFailure,"Extension activation failed"));return;
     }
     job->package->directory->Take();
+    if(job->store)ext::ExtensionPrefs::Get(context_)->UpdateExtensionPref(id,"pen_store_source",base::Value(job->store->source));
     NativeResult result;result.status=NativeStatus::kOk;result.info=Describe(*actual,registry);done(std::move(result));
   }
   void PermissionsChanged(uint64_t id, scoped_refptr<const ext::Extension> extension) {

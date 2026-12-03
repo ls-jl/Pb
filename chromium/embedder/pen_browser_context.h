@@ -21,6 +21,7 @@ SiteMode WebContentsSiteMode(content::WebContents*);
 class CapturePermissions;
 class ExtensionContextServices;
 class GuestDirectory;
+class Downloads;
 class BrowserContext final : public content::BrowserContext,
                              public network::mojom::CookieEncryptionProvider {
  public:
@@ -55,9 +56,11 @@ class BrowserContext final : public content::BrowserContext,
   // Memory-only clipboard survives logical tab/WebContents replacement, not
   // Profile/Guest context destruction. Secret fields never populate it.
   KeyboardClipboard& keyboard_clipboard() { return keyboard_clipboard_; }
+  Downloads* downloads() { return downloads_.get(); }
  private:
   BrowserContext(base::FilePath path, bool guest, Preferences preferences, const CookieKey& key);
   std::unique_ptr<GuestDirectory> guest_directory_;
+  std::unique_ptr<Downloads> downloads_;
   base::FilePath path_;
   bool guest_;
   Preferences preferences_;

@@ -760,6 +760,7 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
   // Restore navigation entries without fetching the old active URL when the
   // caller supplied an explicit destination. MainParts loads that URL next.
   RestoreTab(base::CommandLine::ForCurrentProcess()->GetArgs().empty());
+  ConfigureDownloads();
   UpdateToolbar();
   UpdatePermissionStatus();
   if (const char* ipc=std::getenv("XDG_RUNTIME_DIR");ipc && ipc[0]=='/') {

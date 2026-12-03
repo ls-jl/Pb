@@ -1,0 +1,103 @@
+diff --git a/content/browser/download/download_manager_impl.cc b/content/browser/download/download_manager_impl.cc
+--- a/content/browser/download/download_manager_impl.cc
++++ b/content/browser/download/download_manager_impl.cc
+@@ -705,6 +705,10 @@ bool DownloadManagerImpl::ShouldOpenDownload(
+ 
+ void DownloadManagerImpl::SetDelegate(DownloadManagerDelegate* delegate) {
+   delegate_ = delegate;
++  if (delegate_ && in_progress_manager_) {
++    if (auto factory = delegate_->CreateDownloadFileFactory())
++      in_progress_manager_->set_file_factory(std::move(factory));
++  }
+ }
+ 
+ DownloadManagerDelegate* DownloadManagerImpl::GetDelegate() {
+@@ -862,6 +866,25 @@ void DownloadManagerImpl::StartDownloadItem(
+     download::InProgressDownloadManager::StartDownloadItemCallback callback) {
+   DCHECK_CURRENTLY_ON(BrowserThread::UI);
+ 
++  auto ready = base::BindOnce(&DownloadManagerImpl::StartPreparedDownloadItem,
++                             weak_factory_.GetWeakPtr(), std::move(on_started),
++                             std::move(callback));
++  if (delegate_)
++    delegate_->PrepareDownloadFile(std::move(info), std::move(ready));
++  else
++    std::move(ready).Run(std::move(info));
++}
++
++void DownloadManagerImpl::StartPreparedDownloadItem(
++    download::DownloadUrlParameters::OnStartedCallback on_started,
++    download::InProgressDownloadManager::StartDownloadItemCallback callback,
++    std::unique_ptr<download::DownloadCreateInfo> info) {
++  DCHECK_CURRENTLY_ON(BrowserThread::UI);
++  if (!shutdown_needed_ || info->result == download::DOWNLOAD_INTERRUPT_REASON_USER_CANCELED) {
++    std::move(callback).Run(std::move(info), nullptr, base::FilePath(), false);
++    OnDownloadStarted(nullptr, std::move(on_started));
++    return;
++  }
+   download::DownloadItemImpl* download =
+       static_cast<download::DownloadItemImpl*>(GetDownloadByGuid(info->guid));
+   if (!info->is_new_download) {
+diff --git a/content/browser/download/download_manager_impl.h b/content/browser/download/download_manager_impl.h
+--- a/content/browser/download/download_manager_impl.h
++++ b/content/browser/download/download_manager_impl.h
+@@ -233,6 +233,11 @@ class CONTENT_EXPORT DownloadManagerImpl
+       override;
+ 
+   // Creates a new download item and call |callback|.
++  void StartPreparedDownloadItem(
++      download::DownloadUrlParameters::OnStartedCallback on_started,
++      download::InProgressDownloadManager::StartDownloadItemCallback callback,
++      std::unique_ptr<download::DownloadCreateInfo> info);
++
+   void CreateNewDownloadItemToStart(
+       std::unique_ptr<download::DownloadCreateInfo> info,
+       download::DownloadUrlParameters::OnStartedCallback on_started,
+diff --git a/content/public/browser/download_manager_delegate.h b/content/public/browser/download_manager_delegate.h
+--- a/content/public/browser/download_manager_delegate.h
++++ b/content/public/browser/download_manager_delegate.h
+@@ -8,6 +8,9 @@
+ #include <stdint.h>
+ 
+ #include <optional>
++#include <utility>
++#include "components/download/public/common/download_create_info.h"
++#include "components/download/public/common/download_file_factory.h"
+ 
+ #include "base/files/file_path.h"
+ #include "base/functional/callback.h"
+@@ -78,6 +81,14 @@ using SavePackageAllowedCallback = base::OnceCallback<void(bool /*allow*/)>;
+ // Browser's download manager: manages all downloads and destination view.
+ class CONTENT_EXPORT DownloadManagerDelegate {
+  public:
++  // Called before a DownloadFile exists or any response bytes reach disk.
++  // The embedder may hold the callback for explicit consent and bounded
++  // scheduling. Reject by returning USER_CANCELED in the retained info.
++  virtual void PrepareDownloadFile(
++      std::unique_ptr<download::DownloadCreateInfo> info,
++      base::OnceCallback<void(std::unique_ptr<download::DownloadCreateInfo>)> done);
++  virtual std::unique_ptr<download::DownloadFileFactory> CreateDownloadFileFactory();
++
+   // Lets the delegate know that the download manager is shutting down.
+   virtual void Shutdown() {}
+ 
+diff --git a/content/public/browser/download_manager_delegate.cc b/content/public/browser/download_manager_delegate.cc
+--- a/content/public/browser/download_manager_delegate.cc
++++ b/content/public/browser/download_manager_delegate.cc
+@@ -13,6 +13,16 @@
+ 
+ namespace content {
+ 
++void DownloadManagerDelegate::PrepareDownloadFile(
++    std::unique_ptr<download::DownloadCreateInfo> info,
++    base::OnceCallback<void(std::unique_ptr<download::DownloadCreateInfo>)> done) {
++  std::move(done).Run(std::move(info));
++}
++
++std::unique_ptr<download::DownloadFileFactory>
++DownloadManagerDelegate::CreateDownloadFileFactory() {
++  return nullptr;
++}
+ SavePackagePathPickedParams::SavePackagePathPickedParams() = default;
+ SavePackagePathPickedParams::~SavePackagePathPickedParams() = default;
+ 

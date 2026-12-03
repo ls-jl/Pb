@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 #include "pen_browser/pen_browser_context.h"
+#include "pen_browser/pen_downloads.h"
 #include "pen_browser/pen_capture_permissions.h"
 #include "base/files/file_util.h"
 #include "base/functional/bind.h"
@@ -94,8 +95,10 @@ BrowserContext::BrowserContext(base::FilePath path, bool guest, Preferences pref
   providers.emplace_back(1, std::make_unique<ProfileKeyProvider>(key));
   crypto_ = std::make_unique<os_crypt_async::OSCryptAsync>(std::move(providers));
   capture_permissions_ = std::make_unique<CapturePermissions>();
+  downloads_=std::make_unique<Downloads>(this,path_,guest_);
 }
 BrowserContext::~BrowserContext() {
+  downloads_->Shutdown();
   if (extensions_) extensions_->Shutdown();
   extensions_.reset();
   NotifyWillBeDestroyed();
@@ -131,7 +134,10 @@ bool BrowserContext::InitializeExtensions(std::string session, uint32_t generati
 base::FilePath BrowserContext::GetPath() const { return path_; }
 bool BrowserContext::IsOffTheRecord() { return guest_; }
 std::unique_ptr<content::ZoomLevelDelegate> BrowserContext::CreateZoomLevelDelegate(const base::FilePath&) { return nullptr; }
-content::DownloadManagerDelegate* BrowserContext::GetDownloadManagerDelegate() { return nullptr; }
+content::DownloadManagerDelegate* BrowserContext::GetDownloadManagerDelegate() {
+  downloads_->BindManager(GetDownloadManager());
+  return downloads_.get();
+}
 content::BrowserPluginGuestManager* BrowserContext::GetGuestManager() { return nullptr; }
 storage::SpecialStoragePolicy* BrowserContext::GetSpecialStoragePolicy() { return nullptr; }
 content::PlatformNotificationService* BrowserContext::GetPlatformNotificationService() { return nullptr; }

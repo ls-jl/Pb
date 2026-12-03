@@ -20,6 +20,7 @@ for placeholder, signature in (
     ('PRODUCTION_LOADED', 'void InternalPage::DidStopLoading('),
     ('PRODUCTION_COMMITTED', 'void InternalPage::DidFinishNavigation('),
     ('PRODUCTION_DISPATCH', 'void InternalPage::Dispatch('),
+    ('PRODUCTION_IMAGE', 'std::string InternalPage::ImageUrl('),
 ):
     fixture = fixture.replace(placeholder, method(source, signature))
 fixture = fixture.replace('PRODUCTION_ROW', method((embedder / 'pen_internal_page.h').read_text(), 'struct InternalPageRow'))
