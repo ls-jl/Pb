@@ -268,28 +268,37 @@ fail:
     return -1;
 }
 
+static int gpu_prepare_failed(unsigned stage)
+{
+    int error = errno;
+    weston_log("Pen GPU op=prepare stage=%u errno=%d\n", stage, error);
+    errno = error;
+    return -1;
+}
+
 static int frame_from_gbm(struct pen_output *output, struct pen_frame *frame)
 {
     struct pen_backend *b = backend(output->base.compositor);
+    errno = 0;
     frame->bo = gbm_surface_lock_front_buffer(output->surface);
-    if (!frame->bo) return -1;
+    if (!frame->bo) return gpu_prepare_failed(1);
     if (gbm_bo_get_width(frame->bo) != (uint32_t)b->kms.width ||
         gbm_bo_get_height(frame->bo) != (uint32_t)b->kms.height ||
-        gbm_bo_get_format(frame->bo) != b->kms.format || gbm_bo_get_plane_count(frame->bo) != 1) goto fail;
+        gbm_bo_get_format(frame->bo) != b->kms.format || gbm_bo_get_plane_count(frame->bo) != 1) {
+        errno = EPROTO;
+        return gpu_prepare_failed(2);
+    }
     uint32_t handles[4] = { gbm_bo_get_handle(frame->bo).u32 };
     uint32_t pitches[4] = { gbm_bo_get_stride_for_plane(frame->bo, 0) };
     uint32_t offsets[4] = { gbm_bo_get_offset(frame->bo, 0) };
     uint64_t modifier = gbm_bo_get_modifier(frame->bo);
     if (modifier != DRM_FORMAT_MOD_INVALID && modifier != DRM_FORMAT_MOD_LINEAR) {
         errno = ENOTSUP;
-        goto fail;
+        return gpu_prepare_failed(3);
     }
     if (drmModeAddFB2(b->kms.fd, b->kms.width, b->kms.height, b->kms.format,
-                      handles, pitches, offsets, &frame->fb, 0)) goto fail;
+                      handles, pitches, offsets, &frame->fb, 0)) return gpu_prepare_failed(4);
     return 0;
-fail:
-    /* Import rejection does not prove completion of rendering into this BO. */
-    return -1;
 }
 
 static int finish_frame(void *data)
@@ -404,9 +413,12 @@ static void cancel_fence_sources(struct pen_output *output)
 
 static void presentation_failed(struct pen_output *output)
 {
+    int error = errno;
     output->gpu_fault = backend(output->base.compositor)->use_gl;
     cancel_fence_sources(output);
-    weston_log("Pen cooperative presentation failed; retaining owned FB until shutdown: %s\n", strerror(errno));
+    weston_log("Pen GPU op=present stage=0 errno=%d\n", error);
+    weston_log("Pen cooperative presentation failed; retaining owned FB until shutdown: %s\n", strerror(error));
+    errno = error;
     weston_compositor_exit_with_code(output->base.compositor, 93);
 }
 
@@ -715,7 +727,7 @@ static int paint_gl_frame(struct pen_output *output, pixman_region32_t *damage)
     struct weston_output *base=&output->base;
     struct pen_backend *b=backend(base->compositor);
     if(output->pending.bo || output->gpu_fault || output->acquire_fences.count){errno=EBUSY;return -1;}
-    if(collect_acquire_fences(output))return -1;
+    if(collect_acquire_fences(output))return gpu_prepare_failed(5);
     pixman_region32_t region;
     pixman_region32_init_rect(&region,base->x,base->y,base->width,base->height);
     pixman_box32_t bounds={base->x,base->y,base->x+base->width,base->y+base->height};
@@ -740,8 +752,8 @@ static int paint_gl_frame(struct pen_output *output, pixman_region32_t *damage)
     if(timing)timing->render_done_ns=monotonic_ns();
     if(frame_from_gbm(output,&output->pending))return -1;
     output->fence_fd=b->gl->create_fence_fd(base);
-    if(output->fence_fd<0){errno=ENOTSUP;return -1;}
-    if(watch_fence(output))return -1;
+    if(output->fence_fd<0){errno=ENOTSUP;return gpu_prepare_failed(6);}
+    if(watch_fence(output))return gpu_prepare_failed(7);
     output->gl_damage_initialized=true;
     if(partial)++output->gl_damage_frames;else ++output->gl_full_frames;
     uint64_t prepared=output->gl_full_frames+output->gl_damage_frames;
