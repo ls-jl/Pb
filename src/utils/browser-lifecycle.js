@@ -151,6 +151,7 @@ export class BrowserLifecycle {
       throw new Error('浏览器会话已被替换')
     }
     if (!this.state.session && status.session) this.state.session = status.session
+    this.hostPlatform.observeProvider(status)
     this.updateRendererStatus(status)
     if (status.state === 'starting' && this.state.running) {
       this.state.readyDeadline = Date.now() + CHROMIUM_PRESENTATION_TIMEOUT_MS

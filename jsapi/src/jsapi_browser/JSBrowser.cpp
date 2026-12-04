@@ -969,6 +969,7 @@ public:
             browserPid_ = identity.pid; pidFile_ = pidFile; workdir_ = workdir; runtimePath_ = runtime;
             hostFrameworkRotation_ = frameworkRotation; hostGestureEdge_ = gestureEdge;
             hostDrmWidth_ = drmWidth; hostDrmHeight_ = drmHeight; hostOffsetX_ = x; hostOffsetY_ = y;
+            hostPublication_->focusRequests.cancel();
             hostDiagnostics_ = diagnostics; hostPublication_ = std::make_shared<HostScenePublication>();
             if(!launchCode_.empty())hostPublication_->meter=pen_launch_map((workdir+"/launch-input.v1").c_str());
         }
@@ -1016,6 +1017,7 @@ public:
             }
             hostInputState_->cancelSession(session);
             hostScene_->cancelSession(session);
+            hostPublication_->focusRequests.cancel();
             // Keep PID identity until the supervisor finishes child/module
             // cleanup. A new start must not race that asynchronous teardown.
             publishState("stopping", "chromium");
@@ -1063,6 +1065,13 @@ public:
             reason = parseJsonStringField(readFile(browserExitStatusPath(workdir)), "reason");
         }
         std::string host = "null";
+        std::string platformFocus="null";
+        if(running && JQuick::getAppid(ctx)=="8001237796221269") {
+            std::lock_guard<std::mutex> lock(processMutex_);
+            if(!workdir.empty() && workdir==workdir_)
+                platformFocus=std::string("{\"provider\":\"")+(hostPublication_->focus->available()?"native-root":"legacy-am")+
+                    "\",\"state\":\""+jsonEscape(hostPublication_->focusState)+"\"}";
+        }
         if (state == "ready" && JQuick::getAppid(ctx) == "8001237796221269") {
             bool bound;
             {
@@ -1078,7 +1087,7 @@ public:
         value << "{\"session\":\"" << (validSessionId(session) ? session : "")
               << "\",\"state\":\"" << state << "\",\"reason\":\"" << jsonEscape(reason)
               << "\",\"pid\":" << (running ? static_cast<long>(identity.pid) : -1)
-              << ",\"host\":" << host << ",\"renderer\":"
+              << ",\"host\":" << host << ",\"platformFocus\":" << platformFocus << ",\"renderer\":"
               << process::rendererEvidenceJson(identity, session, state) << "}";
         info.GetReturnValue().Set(value.str());
     }

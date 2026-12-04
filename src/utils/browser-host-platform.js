@@ -21,10 +21,12 @@ export class BrowserHostPlatform {
       (this.getState().running || this.getState().awaitingReady || this.getState().starting) &&
       this.component.pageVisible === true && !ime
     let focus = -1
-    try {
-      const value = this.component.hostWindowManager().hasWindowFocus()
-      focus = value === true ? 1 : value === false ? 0 : -1
-    } catch (_) {}
+    if (!this.nativeFocus) {
+      try {
+        const value = this.component.hostWindowManager().hasWindowFocus()
+        focus = value === true ? 1 : value === false ? 0 : -1
+      } catch (_) {}
+    }
     if (sequence !== this.sequence || session !== this.getState().session) return
     try {
       this.browserPlayer.refreshHostScene({ workdir: this.workdir(), session, visible, displayVisible, ime,
@@ -33,6 +35,21 @@ export class BrowserHostPlatform {
       // Native evidence expires independently. A failed heartbeat cannot keep
       // a stale exception to the upper-plane transparency check alive.
       console.warn('browser host scene refresh unavailable')
+    }
+  }
+
+  observeProvider(status) {
+    if (this.providerSession !== status.session) {
+      this.providerSession = status.session
+      this.nativeFocus = false
+      this.focusState = ''
+    }
+    const value = status.platformFocus
+    if (!value || !['native-root', 'legacy-am'].includes(value.provider)) return
+    this.nativeFocus = value.provider === 'native-root'
+    if (value.state && value.state !== this.focusState) {
+      this.focusState = value.state
+      console.warn(`browser platform focus provider=${value.provider} state=${value.state}`)
     }
   }
 

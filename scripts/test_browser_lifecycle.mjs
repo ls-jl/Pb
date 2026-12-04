@@ -485,6 +485,30 @@ async function homeController(nativeDeparture = false, completedKeyboard = false
 console.log('Production Home shutdown: existing owned stop path, no MiniApp closure or extra polling loop passed')
 
 {
+  const { instance, component } = controller()
+  const calls = []
+  let legacyReads = 0
+  component.browser.session = 'e'.repeat(32)
+  component.browser.running = true
+  component.$refs = { browserRoot: {} }
+  component.hostWindowManager = () => ({ hasWindowFocus: () => { legacyReads++; return true } })
+  instance.browserPlayer.refreshHostScene = value => calls.push(value)
+  instance.hostPlatform.observeProvider({session: component.browser.session,
+    platformFocus: {provider: 'native-root', state: 'native-root:focused'}})
+  instance.hostPlatform.refreshHostScene()
+  assert.equal(legacyReads, 0, 'native capability must stop redundant legacy focus polling')
+  assert.equal(calls.at(-1).element, component.$refs.browserRoot)
+  assert.equal(calls.at(-1).focus, -1)
+  instance.hostPlatform.observeProvider({session: component.browser.session,
+    platformFocus: {provider: 'legacy-am', state: 'legacy-am:api-unavailable'}})
+  instance.hostPlatform.refreshHostScene()
+  assert.equal(legacyReads, 1)
+  assert.equal(calls.at(-1).focus, 1)
+  instance.hostPlatform.observeProvider({session: 'f'.repeat(32)})
+  assert.equal(instance.hostPlatform.nativeFocus, false, 'a replacement session cannot inherit the old provider')
+}
+
+{
   const realSet = globalThis.setTimeout, realClear = globalThis.clearTimeout
   const timers = [], calls = []
   globalThis.setTimeout = (callback, milliseconds) => {
