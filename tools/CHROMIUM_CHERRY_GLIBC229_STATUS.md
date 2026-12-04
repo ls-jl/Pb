@@ -208,3 +208,59 @@ and ordinary Y02 retained the original host identities; Y07's earlier host
 crash is the explicit exception. Idle timeouts were restored to 60, 600 and
 7200 seconds respectively; Y02's saved `rotate90` preference was restored.
 No original firmware libraries, kernel, boot or device tree were modified.
+
+## Display-Off Failure Follow-Up, 2026-12-05
+
+The user reported that CHERRY still failed. A live ordinary session using
+the previous final AMR had valid native-root input permission and a presented
+CPU first frame, then exited with code 93 when the stock 60-second idle
+policy disabled the host CRTC. The inactive CRTC has no valid mode; the old
+ownership check classified this as an unexpected mode change (ESTALE/116).
+The earlier extended-idle tests did not cover this ordinary usage scenario.
+Their basic input results do not constitute display sleep/wake acceptance.
+
+Implementation `27545a45795250ed301c458fcaef1727564ed51e` distinguishes a host
+powered-off CRTC from a changed active mode. During display-off it revokes
+input and withdraws only the browser-owned plane. Fresh zero FB/CRTC values
+also prove host retirement without another commit. Withdrawal still rejects
+foreign ownership, missing properties and failed readback. It never changes
+the CRTC, connector or primary plane. Wake requires the original active mode,
+an unoccupied owned plane and valid primary/order checks before presenting;
+a temporarily absent host primary is retried by the existing display timer.
+The present-versus-power-off race follows the same withdrawal path. Unexpected
+active mode changes and ownership conflicts still fail rather than being
+silently ignored.
+
+Production KMS and extracted backend callbacks passed focused ASan/UBSan
+tests, including inactive CRTC, host-retired plane, host-primary restoration,
+foreign takeover, the present race, failed withdrawal and stale completion.
+Only the affected platform and JSAPI were rebuilt; the Chromium engine was
+revalidated and reused. ABI/provider, dependency, provenance and normal AMR
+checks passed for the glibc 2.29 runtime.
+
+Same-version preserving-data CHERRY installation:
+
+```
+/srv/Pb-build/Pb/builds/cherry-dpms-20261204.V3OxyN/packages/miniapp-s0j5ydgl/8001237796221269.1_1_3.amr
+SHA256 cddc357675deb38c328b81cab25bd241e1d307ecceb12dc1c70a392c8cdfa4d7
+```
+
+Actual CHERRY checks, with the original idle timeout unchanged at 60 seconds:
+
+- Natural idle disabled the CRTC; browser, supervisor and MiniApp remained
+  alive. Wake restored real DRM scanout in the same browser session.
+- Two additional `hal-screen off/on` cycles restored scanout without process
+  replacement or code 93. These use the device power API, not direct modesets.
+- After wake, native touch expanded the capsule and opened the address
+  keyboard; cancel worked. DRM frames are retained before idle, after natural
+  wake, after three wakes and with the post-wake keyboard visible.
+- Normal Home shutdown then completed with `host_stop`, code 143 and orderly
+  storage shutdown. Owned runtime mappings, overlay plane and helper files
+  were released; module set, host birth identity and boot ID matched.
+
+Private evidence:
+`/srv/Pb-build/Pb/observations/cherry-black-20261204.PACrig/`.
+The prior failure receipt is retained separately from the new pass samples.
+No GPU support was added: CHERRY still uses its existing CPU fallback. This
+follow-up was installed/tested only on CHERRY, not the other devices, and is
+not a release, long-duration soak, legacy-vblank-backend or full media test.
