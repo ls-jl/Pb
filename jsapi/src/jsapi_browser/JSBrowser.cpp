@@ -10,6 +10,7 @@
 #include "BrowserHostInputState.h"
 #include "BrowserHostScene.h"
 #include "BrowserTouchPlatform.h"
+#include "BrowserElementFocus.h"
 #include "BrowserTouchDevice.h"
 #include "BrowserLaunchDiagnostics.h"
 #include "../../../chromium/shared/pen-launch-budget.h"
@@ -435,9 +436,38 @@ static bool validSessionId(const std::string& id)
 struct HostScenePublication {
     std::string scene, diagnostic;
     hostinput::TouchPlatform touch;
+    std::shared_ptr<hostinput::ElementFocus> focus=std::make_shared<hostinput::ElementFocus>();
+    hostinput::FocusRequestQueue focusRequests;
+    std::string focusState;
     pen_launch_input* meter=nullptr;
     ~HostScenePublication(){if(meter)munmap(meter,sizeof(*meter));}
 };
+
+static bool publishHostPermission(const std::string& workdir,const hostinput::FocusRequest& request,
+    const hostinput::FocusFacts& facts,const std::shared_ptr<HostScenePublication>& publication,const char* source)
+{
+    timespec now{};
+    const auto generation=process::readSessionValue(workdir,"display-generation");
+    if(process::readSessionValue(workdir,"browser-session")!=request.session ||
+       process::readSessionValue(workdir,"browser-stop.request")==request.session ||
+       !request.generation || pen_display_generation(generation.c_str(),request.session.c_str())!=request.generation ||
+       clock_gettime(CLOCK_MONOTONIC,&now) || !pen_touch_fresh(facts.observedNs,uint64_t(now.tv_sec)*1000000000+now.tv_nsec) ||
+       !publication->touch.accepts(request.page,request.sequence))return false;
+    const auto path=joinPath(workdir,"touch-lease");
+    if(!publication->touch.publishObserved(request.session,request.page,request.sequence,request.visible,request.ime,
+        facts.focus,facts.panel,facts.observedNs,[&](const pen_touch_lease& lease){
+            if(writeFileAtomic(path,std::string(reinterpret_cast<const char*>(&lease),sizeof(lease)),0600,false))return true;
+            unlink(path.c_str());return false;
+        }))return false;
+    if(pen_launch_active(publication->meter,facts.observedNs))
+        __atomic_store_n(&publication->meter->host_reason,publication->touch.reason(),__ATOMIC_RELAXED);
+    const auto lease=publication->touch.displayLease(request.generation,request.displayVisible);
+    const auto displayPath=joinPath(workdir,"display-lease");
+    if(!writeFileAtomic(displayPath,std::string(reinterpret_cast<const char*>(&lease),sizeof(lease)),0600,false))unlink(displayPath.c_str());
+    const auto state=std::string(source)+":"+facts.phase;
+    if(state!=publication->focusState){publication->focusState=state;LOGI("Pen browser focus: source=%s phase=%s",source,facts.phase);}
+    return true;
+}
 
 static bool publishHostScene(const std::string& workdir, const std::string& session,
     const hostinput::Observation& observation, bool visible, const hostinput::SceneConfig& config,
@@ -1117,31 +1147,44 @@ public:
             info.GetReturnValue().Set(false);return;
         }
         const uint64_t ns=uint64_t(now.tv_sec)*1000000000+now.tv_nsec;
-        const std::string path = joinPath(workdir,"touch-lease");
-        if (!publication->touch.publish(session,page,seq,visible,ime,getIntProperty(ctx,options,"focus",-1),
-                ns,[&](const pen_touch_lease& lease) {
-                    if (writeFileAtomic(path,std::string(reinterpret_cast<const char*>(&lease),sizeof(lease)),0600,false))
-                        return true;
-                    unlink(path.c_str());
-                    return false;
-                })) {
-            info.GetReturnValue().Set(false);return;
-        }
-        if(pen_launch_active(publication->meter,ns))
-            __atomic_store_n(&publication->meter->host_reason,publication->touch.reason(),__ATOMIC_RELAXED);
-        const auto generation=process::readSessionValue(workdir,"display-generation");
-        const auto displayLease=publication->touch.displayLease(
-            pen_display_generation(generation.c_str(),session.c_str()),
-            getBoolProperty(ctx,options,"displayVisible",visible));
-        const auto displayPath=joinPath(workdir,"display-lease");
-        if(!displayLease.generation || !writeFileAtomic(displayPath,
-                std::string(reinterpret_cast<const char*>(&displayLease),sizeof(displayLease)),0600,false))
-            unlink(displayPath.c_str());
         // Strict host evidence below is for media/keyboard lifecycle only.
         // This native call is executing on the JS caller's looper. Use the
         // exported Looper API rather than an optional context-helper overload.
         auto looper = JQuick::Looper::myLooper();
         if (!looper.get()) { info.GetReturnValue().Set(false); return; }
+        hostinput::FocusRequest request;
+        request.session=session;request.page=page;request.sequence=seq;request.visible=visible;request.ime=ime;
+        request.displayVisible=getBoolProperty(ctx,options,"displayVisible",visible);
+        request.generation=pen_display_generation(process::readSessionValue(workdir,"display-generation").c_str(),session.c_str());
+        request.legacy=getIntProperty(ctx,options,"focus",-1);
+        if(ime || (!request.visible && !request.displayVisible)) {
+            publication->focusRequests.cancel();
+            hostinput::FocusFacts denied;denied.observedNs=ns;denied.phase="host-revoked";
+            publishHostPermission(workdir,request,denied,publication,"host");
+        } else if(publication->focus->available()) {
+            JSValue element=JS_GetPropertyStr(ctx,options,"element");
+            const auto target=publication->focus->bind(element);JS_FreeValue(ctx,element);
+            const auto main=JQuick::Looper::getMainLooper();
+            if(!main.get()){info.GetReturnValue().Set(false);return;}
+            auto post=[](JQuick::sp<JQuick::Looper> queue,hostinput::FocusRequestQueue::Task task){
+                JQuick::sp<JQuick::Handler> handler=new JQuick::Handler(queue);
+                return handler->post(new JQuick::std::FunctionalTask(std::move(task)));
+            };
+            std::weak_ptr<HostScenePublication> weak=publication;
+            const auto backend=publication->focus;
+            publication->focusRequests.request(request,target,
+                [main,post](hostinput::FocusRequestQueue::Task task){return post(main,std::move(task));},
+                [looper,post](hostinput::FocusRequestQueue::Task task){return post(looper,std::move(task));},
+                [backend,app](const hostinput::FocusElement& element){return backend->observe(element,app);},
+                [weak,workdir](const hostinput::FocusRequest& current,const hostinput::FocusFacts& facts){
+                    if(auto publication=weak.lock())publishHostPermission(workdir,current,facts,publication,"native-root");
+                });
+        } else {
+            publication->focusRequests.cancel();
+            hostinput::FocusFacts legacy;legacy.focus=request.legacy;legacy.panel=hostinput::systemPanelVisible();
+            legacy.observedNs=ns;legacy.phase="api-unavailable";
+            publishHostPermission(workdir,request,legacy,publication,"legacy-am");
+        }
         hostinput::SceneConfig config;
         config.rotation = hostFrameworkRotation_; config.edge = hostGestureEdge_;
         config.width = hostDrmWidth_; config.height = hostDrmHeight_;

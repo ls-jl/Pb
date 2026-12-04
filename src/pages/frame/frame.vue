@@ -1,5 +1,5 @@
 <template>
-  <div class="frame-page">
+  <div ref="browserRoot" class="frame-page">
     <hole ref="browserHole" class="browser-hole" @touchstart="observeHole('holeStart')"
       @touchend="observeHole('holeEnd')" @touchcancel="observeHole('holeCancel')"></hole>
     <div v-if="updateInstallBusy" class="update-install-status">

@@ -28,7 +28,7 @@ export class BrowserHostPlatform {
     if (sequence !== this.sequence || session !== this.getState().session) return
     try {
       this.browserPlayer.refreshHostScene({ workdir: this.workdir(), session, visible, displayVisible, ime,
-        focus, page: this.page, sequence })
+        focus, element: this.component.$refs && this.component.$refs.browserRoot, page: this.page, sequence })
     } catch (error) {
       // Native evidence expires independently. A failed heartbeat cannot keep
       // a stale exception to the upper-plane transparency check alive.

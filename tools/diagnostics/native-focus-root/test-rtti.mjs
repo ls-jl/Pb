@@ -3,9 +3,9 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {execFileSync} from 'node:child_process'
-const source=readFileSync(fileURLToPath(new URL('./focus.cpp',import.meta.url)),'utf8')
+const source=readFileSync(fileURLToPath(new URL('../../../jsapi/src/jsapi_browser/BrowserElementFocus.cpp',import.meta.url)),'utf8')
 const begin=source.indexOf('using Type=')
-const end=source.indexOf('struct Api {',begin)
+const end=source.indexOf('struct ElementFocus::Api {',begin)
 if(begin<0||end<=begin)throw Error('RTTI implementation boundary changed')
 const root=mkdtempSync(join(tmpdir(),'pb-focus-rtti-'))
 try {
@@ -22,15 +22,15 @@ int main(){
   auto type=[](const std::type_info& t){return dynamic_cast<const Type*>(&t);};
   const auto target=type(typeid(Root));
   Plain p;Mixed m;
-  assert(base_offset(type(typeid(p)),target)==0);
+  assert(publicBase(type(typeid(p)),target)==0);
   const auto offset=reinterpret_cast<char*>(static_cast<Root*>(&m))-reinterpret_cast<char*>(&m);
-  assert(offset>0 && base_offset(type(typeid(m)),target)==offset);
-  assert(base_offset(type(typeid(Ambiguous)),target)==-1);
-  assert(base_offset(type(typeid(Virtual)),target)==-1);
-  assert(base_offset(type(typeid(Private)),target)==-1);
-  assert(base_offset(type(typeid(Other)),target)==-1);
-  assert(base_offset(nullptr,target)==-1);
-  assert(base_offset(target,target,0,13)==-1);
+  assert(offset>0 && publicBase(type(typeid(m)),target)==offset);
+  assert(publicBase(type(typeid(Ambiguous)),target)==-1);
+  assert(publicBase(type(typeid(Virtual)),target)==-1);
+  assert(publicBase(type(typeid(Private)),target)==-1);
+  assert(publicBase(type(typeid(Other)),target)==-1);
+  assert(publicBase(nullptr,target)==-1);
+  assert(publicBase(target,target,0,13)==-1);
 }
 `
   writeFileSync(join(root,'test.cc'),test)

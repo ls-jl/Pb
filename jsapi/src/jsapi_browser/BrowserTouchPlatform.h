@@ -38,11 +38,17 @@ public:
     template<class Write>
     bool publish(const std::string& session, uint32_t page, uint32_t sequence, bool visible,
                  bool ime, int focus, uint64_t now, Write write) {
+        return publishObserved(session,page,sequence,visible,ime,focus,systemPanelVisible(),now,write);
+    }
+
+    template<class Write>
+    bool publishObserved(const std::string& session,uint32_t page,uint32_t sequence,bool visible,
+                         bool ime,int focus,int panel,uint64_t now,Write write) {
         if (!accepts(page, sequence)) return false;
         bool available = false;
         const auto power = display::currentDisplayPower("/sys/class/backlight", &available);
         powerAvailable_ |= available;
-        return publishFacts(session, page, sequence, visible, ime, focus, systemPanelVisible(),
+        return publishFacts(session, page, sequence, visible, ime, focus, panel,
                             powerAvailable_ && power != 0, now, write);
     }
 

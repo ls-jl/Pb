@@ -496,11 +496,12 @@ console.log('Production Home shutdown: existing owned stop path, no MiniApp clos
     component.pageOptions = () => ({ engine: 'chromium', workdir: '/tmp/host-scene' })
     component.browser.session = '1'.repeat(32)
     component.browser.running = true
+    component.$refs = { browserRoot: { nativeElement: true } }
     instance.browserPlayer.refreshHostScene = value => calls.push(value)
     instance.startHostSceneObserver()
     assert.equal(calls.length, 1)
     assert.deepEqual(calls[0], { session: '1'.repeat(32), workdir: '/tmp/host-scene', visible: true, displayVisible: true,
-      focus: -1, ime: false, page: instance.hostPlatform.page, sequence: 1 })
+      focus: -1, element: component.$refs.browserRoot, ime: false, page: instance.hostPlatform.page, sequence: 1 })
     assert.equal(timers.at(-1).milliseconds, 100)
     instance.startHostSceneObserver()
     assert.equal(calls.length, 1, 'same owner must not create another heartbeat')

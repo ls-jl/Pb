@@ -586,6 +586,7 @@ done
 echo '[3/4] Shared synchronization and gesture regressions'
 bash scripts/test_shared_native.sh
 bash scripts/test_touch_device.sh
+bash scripts/test_browser_element_focus.sh
 c++ -std=c++11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-pie -no-pie \
     -Ijsapi/src/jsapi_browser \
     jsapi/src/jsapi_browser/BrowserDisplayConfig.cpp jsapi/tests/browser_display_config_test.cpp \
