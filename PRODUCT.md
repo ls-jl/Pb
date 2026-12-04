@@ -12,6 +12,10 @@ compile to Falcon widgets; the periodic table does not use a WebView or Chromium
 The installed name is 元素周期表. Its first page is a fullscreen, offline
 periodic table of all 118 elements with native two-finger zoom and panning.
 Five consecutive taps on either Cr or Pb open the existing Falcon browser launcher.
+An optional, app-wide "Open browser directly" setting skips both pages on the
+next application entry and restores the last display direction. It is off by
+default. Failed sessions return to the launcher for recovery and log upload;
+intentional exits from direct mode return to the system Home.
 
 ## Capabilities and Constraints
 

@@ -211,6 +211,9 @@ export default {
       const options = this.pageOptions()
       return options.workdir || browserSessionDataPath(appConfig.props || {})
     },
+    closeBrowserApplication() {
+      if (am.closeApp('8001237796221269', false) === false) throw new Error('返回系统桌面失败')
+    },
     onKeyboardTextareaInput(value) {
       this.ensureControllers()
       this.keyboardBridge.onTextareaInput(value)

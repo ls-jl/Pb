@@ -69,10 +69,10 @@ import { browserPlayer } from 'browser'
 import pm from 'pm'
 import { UpdateInstallCoordinator } from '../../utils/update-install'
 import appMetadata from '../../../package.json'
+import { browserLaunchOptions } from '../../utils/browser-entry'
 
 const DEFAULT_BROWSER_MODE = 'last'
 const READY_MESSAGE = `准备启动 ${appMetadata.projectName}`
-let launchSequence = 0
 
 export default {
   name: 'browser',
@@ -272,21 +272,17 @@ export default {
       if (this.busy || this.updatePending) return
       this.busy = true
       this.updateTransition = this.updateResume
-      this.diagnostics('start')
       this.statusText = 'Starting'
       this.messageText = '正在进入浏览器'
       this.detailText = ''
 
       try {
-        $falcon.navTo('frame', {
+        $falcon.navTo('frame', browserLaunchOptions(browserPlayer, {
           engine: this.pageOptions().engine === undefined ? 'chromium' : this.pageOptions().engine,
           url: this.readInitialUrl(),
           browserMode: this.selectedMode,
-          observeLaunch: this.diagOwner,
-          returnPage: 'browser',
-          launchIntent: `launch-${Date.now()}-${++launchSequence}`,
           resumeSession: this.updateResume,
-        })
+        }, this.diagOwner))
       } catch (err) {
         this.diagnostics('end')
         const message = err && err.message ? err.message : `${err}`

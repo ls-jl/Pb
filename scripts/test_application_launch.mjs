@@ -6,7 +6,8 @@ const read = path => fs.readFileSync(new URL(`../${path}`, import.meta.url), 'ut
 const moduleUrl = source => `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`
 const navigation = await import(moduleUrl(read('src/utils/navigation.js')))
 const display = await import(moduleUrl(read('src/utils/display-resolver.js')))
-const context = vm.createContext({ ...navigation, ...display, console, $falcon: {},
+const entry = await import(moduleUrl(read('src/utils/browser-entry.js')))
+const context = vm.createContext({ ...navigation, ...display, ...entry, console, $falcon: {},
   appMetadata: JSON.parse(read('package.json')) })
 const script = read('src/pages/browser/browser.vue').match(/<script>([\s\S]*?)<\/script>/)[1]
   .replace(/^import .*$/gm, '').replace('export default', 'this.Launcher =')
