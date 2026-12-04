@@ -30,9 +30,9 @@ node scripts/test_build_environment.mjs
 python3 chromium/tests/test_sdk_inputs.py
 python3 chromium/tests/test_standalone_media.py
 python3 chromium/tests/test_glibc231_abi.py
+python3 chromium/tests/test_glibc229_libraries.py
 node scripts/test_soname_normalization.mjs
 node scripts/test_elf_abi.mjs
-python3 chromium/tests/test_glibc229_libraries.py
 node scripts/test_frame_integrity.mjs
 node chromium/tests/test_compare_fixture.mjs
 node chromium/tests/test_webgl_fixture.mjs
@@ -585,9 +585,9 @@ done
 
 echo '[3/4] Shared synchronization and gesture regressions'
 bash scripts/test_shared_native.sh
+bash scripts/test_touch_device.sh
 c++ -std=c++11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-pie -no-pie \
     -Ijsapi/src/jsapi_browser \
-bash scripts/test_touch_device.sh
     jsapi/src/jsapi_browser/BrowserDisplayConfig.cpp jsapi/tests/browser_display_config_test.cpp \
     -o /tmp/pen-browser-display-power-test
 ASAN_OPTIONS=abort_on_error=1:handle_segv=0:detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 \
