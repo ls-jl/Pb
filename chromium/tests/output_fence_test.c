@@ -1,0 +1,77 @@
+/* SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative */
+#define _GNU_SOURCE
+#include "../platform/pen-output-fence.h"
+#include <assert.h>
+#include <stdarg.h>
+#include <stdlib.h>
+
+static int scenario,base,created,destroyed,exported,flushed;
+static const EGLDisplay display=(EGLDisplay)(uintptr_t)0x1234;
+static const EGLContext context=(EGLContext)(uintptr_t)0x5678;
+EGLDisplay eglGetCurrentDisplay(void) { return display; }
+EGLContext eglGetCurrentContext(void) { return scenario==1?EGL_NO_CONTEXT:context; }
+const char* eglQueryString(EGLDisplay d,EGLint name)
+{
+    assert(d==display&&name==EGL_EXTENSIONS);
+    if(scenario==2)return "EGL_KHR_fence_sync EGL_ANDROID_native_fence_sync";
+    if(scenario==3)return "EGL_KHR_fence_sync2";
+    return "EGL_KHR_fence_sync EGL_ANDROID_native_fence_sync2";
+}
+EGLint eglGetError(void) { return scenario==4?EGL_BAD_ALLOC:EGL_SUCCESS; }
+GLenum glGetError(void) { return scenario==5?GL_INVALID_OPERATION:GL_NO_ERROR; }
+void glFlush(void) { ++flushed; }
+static EGLSyncKHR create(EGLDisplay d,EGLenum type,const EGLint* attributes)
+{
+    assert(d==display&&type==EGL_SYNC_NATIVE_FENCE_ANDROID);
+    assert(attributes[0]==EGL_SYNC_NATIVE_FENCE_FD_ANDROID&&attributes[1]==EGL_NO_NATIVE_FENCE_FD_ANDROID&&attributes[2]==EGL_NONE);
+    ++created;return scenario==7?EGL_NO_SYNC_KHR:(EGLSyncKHR)(uintptr_t)0x9876;
+}
+static EGLBoolean destroy(EGLDisplay d,EGLSyncKHR sync)
+{ assert(d==display&&sync==(EGLSyncKHR)(uintptr_t)0x9876);++destroyed;return scenario==9?EGL_FALSE:EGL_TRUE; }
+static EGLint duplicate(EGLDisplay d,EGLSyncKHR sync)
+{
+    assert(d==display&&sync==(EGLSyncKHR)(uintptr_t)0x9876);
+    if(scenario==8)return -1;
+    exported=dup(base);assert(exported>=0);return exported;
+}
+__eglMustCastToProperFunctionPointerType eglGetProcAddress(const char* name)
+{
+    if(scenario==6)return NULL;
+    if(!strcmp(name,"eglCreateSyncKHR"))return (__eglMustCastToProperFunctionPointerType)create;
+    if(!strcmp(name,"eglDestroySyncKHR"))return (__eglMustCastToProperFunctionPointerType)destroy;
+    assert(!strcmp(name,"eglDupNativeFenceFDANDROID"));
+    return (__eglMustCastToProperFunctionPointerType)duplicate;
+}
+int __wrap_ioctl(int fd,unsigned long request,...)
+{
+    assert(fd==exported&&request==SYNC_IOC_FILE_INFO);
+    va_list arguments;va_start(arguments,request);
+    struct sync_file_info* info=va_arg(arguments,struct sync_file_info*);va_end(arguments);
+    if(scenario==10){errno=EINVAL;return -1;}
+    info->status=scenario==11?-5:scenario==12?2:scenario==13?0:1;
+    return 0;
+}
+int main(void)
+{
+    base=open("/dev/null",O_RDONLY|O_CLOEXEC);assert(base>=0);
+    assert(pen_output_fence(EGL_NO_DISPLAY,context)==-1);
+    assert(pen_output_fence(display,EGL_NO_CONTEXT)==-1);
+    const int errors[]={0,ENOTSUP,ENOTSUP,ENOTSUP,ENOTSUP,ENOTSUP,ENOSYS,ENOTSUP,
+                        ENOTSUP,EIO,EINVAL,EIO,EPROTO,0};
+    for(scenario=0;scenario<14;++scenario){
+        created=destroyed=flushed=0;exported=-1;
+        int fd=pen_output_fence(display,context);
+        if(scenario==0||scenario==13){
+            assert(fd==exported&&(fcntl(fd,F_GETFD)&FD_CLOEXEC));close(fd);
+            assert(created==1&&destroyed==1&&flushed==1);
+        }else{
+            assert(fd==-1&&errno==errors[scenario]);
+            if(exported>=0)assert(fcntl(exported,F_GETFD)==-1&&errno==EBADF);
+            if(scenario<7)assert(!created&&!destroyed&&!flushed);
+            else if(scenario==7)assert(created==1&&!destroyed&&!flushed);
+            else assert(created==1&&destroyed==1&&flushed==1);
+        }
+        assert(fcntl(base,F_GETFD)>=0);
+    }
+    close(base);
+}

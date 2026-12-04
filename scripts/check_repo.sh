@@ -534,6 +534,7 @@ bash chromium/tests/test_platform_compat.sh
 python3 chromium/tests/test_display_backend.py
 python3 chromium/tests/test_backend_acquire_fences.py
 python3 chromium/tests/test_backend_gbm_failure.py
+python3 chromium/tests/test_output_fence.py
 bash chromium/tests/test_capture_lease.sh
 python3 chromium/tests/test_protocol_inputs.py
 python3 chromium/tests/test_feedback_inputs.py
