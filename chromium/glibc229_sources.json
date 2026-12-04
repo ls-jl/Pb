@@ -1,0 +1,21 @@
+{
+  "sources": {
+    "nspr_4.29.orig.tar.gz": "22286bdb8059d74632cc7c2865c139e63953ecfb33bf4362ab58827e86e92582",
+    "nspr_4.29-1.debian.tar.xz": "e0fca57a014d1996d768dfb532e88fdd429e59d5536bc08750df896c1895da5b",
+    "systemd_247.3.orig.tar.gz": "2869986e219a8dfc96cc0dffac66e0c13bb70a89e16b85a3948876c146cfa3e0",
+    "systemd_247.3-7+deb11u5.debian.tar.xz": "8b1b2960e1714249255a84141832b6b41a40e42cf63c3ba876688e2cf2bc2269"
+  },
+  "development_archives": {
+    "libcap-dev_1%3a2.44-1_arm64.deb": "0797e39cea3e67085b7ca31718856c55c6afa828f852b71b1c74e26ec6ec98d2",
+    "libcap2_1%3a2.44-1_arm64.deb": "7c5729a1cfd14876685217c5f0545301e7ff1b839262fb487d6a778e8cd8c05a",
+    "libgcrypt20-dev_1.8.7-6_arm64.deb": "44e6e6455b4ca7127762a6837e834ae2d42ae4b78bec364987a473aa2602ea65",
+    "libgpg-error-dev_1.38-2_arm64.deb": "50d0b346dde329c3238e629ad733f9bf1aab63f49e101222c1bad774d3353b93",
+    "liblz4-dev_1.9.3-2_arm64.deb": "7f0b839b8bd1ba7060400432c3a1de99587d7321c8bb33016a8641d20412d9e7",
+    "liblzma-dev_5.2.5-2.1~deb11u1_arm64.deb": "ce9178d9a005f902297cc9a8d30dc50ffb931e6ec5fc20e7c53b335bbd41c61a",
+    "libzstd-dev_1.4.8+dfsg-2.1_arm64.deb": "518ac362ce66e842281e0bf2565715cedff1d1047a0970dae6f09bfde51594a7"
+  },
+  "source_roots": {
+    "nspr": "https://deb.debian.org/debian/pool/main/n/nspr/",
+    "systemd": "https://deb.debian.org/debian/pool/main/s/systemd/"
+  }
+}

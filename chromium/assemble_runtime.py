@@ -20,6 +20,8 @@ parser.add_argument('--variant', choices=('gpu-private','cpu-clean'), default='g
 parser.add_argument('--engine', choices=('content_shell', 'pen_browser'), default='content_shell')
 parser.add_argument('--platform', choices=('exclusive', 'cooperative'), default='exclusive')
 parser.add_argument('--gpu-stage', type=Path, help='Explicit verified standalone Mali staging root; required for GPU, forbidden for CPU')
+parser.add_argument('--glibc229-libraries',type=Path,help='Verified source-built packaged-library compatibility stage')
+parser.add_argument('--firmware-abi-sysroot',type=Path,help='Read-only actual target providers for the glibc 2.29 compatibility check')
 parser.add_argument('--mali-experiment',action='store_true',help='Explicit fixed g29 browser experiment; bounded diagnostic packaging only')
 parser.add_argument('--native-system-heap',type=Path,help='Explicit reviewed Y02 allocator build for source-bound g29 native ownership')
 parser.add_argument('--direct-mpp', type=Path, help='Explicit isolated official-API adapter candidate; private native tests only')
@@ -187,11 +189,18 @@ except BlockingIOError:
 source = sdk_config.source
 baseline = sdk_config.weston_runtime
 glibc231 = None
+glibc229 = None
 if (baseline.parent/'weston-glibc231.json').is_file():
     from glibc231_weston import verify as verify_bullseye_weston
     assert baseline == baseline.parent/'runtime' and sdk_config.sysroot == baseline.parent.parent/'sysroot'
     assert sdk_config.weston_headers == baseline.parent/'headers'
     glibc231 = verify_bullseye_weston(baseline.parent)
+if args.glibc229_libraries:
+    from glibc229_libraries import verify as verify_compat_libraries
+    assert glibc231 and args.firmware_abi_sysroot, 'Compatibility libraries need the sealed baseline and actual ABI providers'
+    glibc229 = verify_compat_libraries(args.glibc229_libraries)
+elif args.firmware_abi_sysroot:
+    raise ValueError('Target ABI providers require the explicit compatibility stage')
 for path in baseline.rglob('*'):
     if path.is_symlink():
         resolved = isolated_path(path)
@@ -255,6 +264,9 @@ if args.wayland_frame_clock:
 launcher_names = ('run.sh','watch-session.sh','keep-screen.sh','gpu-launcher.sh','cooperative-output.sh')
 if engine == 'pen_browser': launcher_names = ('pen-supervisor.cc', 'gpu-launcher.sh')
 launcher_inputs = {name:digest(project/'chromium/runtime'/name) for name in launcher_names}
+if glibc229:
+    from glibc229_libraries import RECEIPT as compatibility_receipt
+    launcher_inputs['glibc229_libraries']=digest(args.glibc229_libraries/compatibility_receipt)
 launcher_inputs['distribution_variant'] = args.variant
 launcher_inputs['assembly_source'] = digest(Path(__file__))
 launcher_inputs['content_policy'] = digest(project / 'chromium/runtime_cache.py')
@@ -372,6 +384,9 @@ helper_sources = ['chromium/runtime/pen-shell.c','chromium/runtime_policy.py','c
     'chromium/engine_build.py','chromium/verify_source.py','chromium/source_patches.py','chromium/sdk_config.py',
     'assets/certs/ca-certificates.crt']
 helper_sources += ['chromium/mali_experiment.py']
+if glibc229:
+    from glibc229_libraries import INPUTS as compatibility_sources
+    helper_sources += list(compatibility_sources)
 helper_sources += ['chromium/gpu_upload_reclaim_policy.py']
 helper_sources += ['chromium/system_heap_inputs.py','chromium/runtime/pen-system-heap-profile.h','chromium/runtime/pen-mali-profile.h']
 if heap_inputs:helper_sources += list(heap_inputs['descriptor']['sources'])
@@ -425,6 +440,12 @@ assert not temporary.exists(), f'Inspect incomplete stage first: {temporary}'
 temporary.mkdir(mode=0o700)
 for name in ('lib', 'fonts', 'etc', 'share', 'licenses'):
     shutil.copytree(baseline / name, temporary / name)
+if glibc229:
+    from glibc229_libraries import LIBRARIES as compatibility_libraries
+    for name in compatibility_libraries:
+        shutil.copy2(args.glibc229_libraries/'lib'/name,temporary/'lib'/name)
+    shutil.copytree(args.glibc229_libraries/'share/licenses/glibc229-libraries',
+                    temporary/'share/licenses/glibc229-libraries')
 if emoji_payload:
     emoji_font.install(temporary, emoji_payload)
 if local_keyboard:
@@ -648,6 +669,7 @@ for path in sorted(temporary.rglob('*')):
         files.append({'path': path.relative_to(temporary).as_posix(),
                       'sha256': digest(path), 'bytes': path.stat().st_size})
 manifest = {'kind': 'private_experimental_runtime', 'build': status,
+    'glibc229_libraries':glibc229,
     'assembly_stage': str(temporary.resolve()),
     'engine_notices': engine_notices,
     'mali_redistribution': mali_redistribution,
@@ -726,6 +748,17 @@ if glibc231:
     manifest['firmware_abi'] = {'minimum_glibc': '2.31', 'architecture': 'aarch64',
         'test_kind': 'version-nodes-and-symbols', 'sdk_packages_sha256': glibc231['sdk_archive_list_sha256'],
         'weston_receipt_sha256': digest(baseline.parent/'weston-glibc231.json')}
+    if glibc229:
+        providers=firmware_dirs(isolated_path(args.firmware_abi_sysroot))
+        from check_firmware_abi import interface
+        libc=next((p/'libc.so.6' for p in providers if (p/'libc.so.6').is_file()),None)
+        if libc is None or 'GLIBC_2.29' not in interface(libc).versions or 'GLIBC_2.30' in interface(libc).versions:
+            raise ValueError('Need actual glibc 2.29 target providers, not newer SDK substitutes')
+        problems=compare([(row['path'],temporary/row['path']) for row in files],providers,runtime=temporary)
+        if problems:raise ValueError('Target 2.29 dependency or ABI mismatch: '+json.dumps(problems,sort_keys=True))
+        manifest['firmware_abi'].update(minimum_glibc='2.29',
+            target_providers={path.name:digest(path) for folder in providers if folder.is_dir()
+                for path in sorted(folder.iterdir()) if path.is_file()})
 verify_provenance(manifest)
 (temporary / 'runtime-manifest.json').write_text(json.dumps(manifest, indent=2))
 verify_distribution(temporary,manifest,diagnostic_gpu=bool(diagnostic_owner_inputs),mali_experiment=args.mali_experiment)

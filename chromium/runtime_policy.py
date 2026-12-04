@@ -38,6 +38,8 @@ def features(variant, mpp_backend='legacy',encoder=False,hevc=False,capture=Fals
 
 
 def verify_distribution(root, manifest, *, diagnostic_gpu=False, mali_experiment=False):
+    from glibc229_libraries import verify_runtime as verify_compat_libraries
+    verify_compat_libraries(root,manifest)
     assert type(diagnostic_gpu) is bool, 'Diagnostic GPU admission must be explicit'
     from system_heap_inputs import verify_runtime as verify_heap
     verify_heap(root,manifest)

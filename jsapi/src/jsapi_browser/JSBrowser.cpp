@@ -10,6 +10,7 @@
 #include "BrowserHostInputState.h"
 #include "BrowserHostScene.h"
 #include "BrowserTouchPlatform.h"
+#include "BrowserTouchDevice.h"
 #include "BrowserLaunchDiagnostics.h"
 #include "../../../chromium/shared/pen-launch-budget.h"
 #include "../../../chromium/shared/pen-device-consent.h"
@@ -813,10 +814,14 @@ public:
             JS_FreeValue(ctx, screen); JS_FreeValue(ctx, vue);
         } else if (JS_IsException(cfgRoot)) {
             JSValue exception = JS_GetException(ctx); JS_FreeValue(ctx, exception);
+        std::string configuredTouchDevice;
         }
         JS_FreeValue(ctx, cfgRoot);
         const std::string drmMode = getStringProperty(ctx, options, "drmMode", "");
         const auto output=display::currentDrmOutput();
+            JSValue device = JS_GetPropertyStr(ctx, cfgRoot, "device");
+            configuredTouchDevice = getStringObjectProperty(ctx, device, "tp");
+            JS_FreeValue(ctx, device);
         if (!output.error.empty()) {
             throwError(info,"Chromium DRM discovery failed: "+output.error); return;
         }
@@ -847,6 +852,15 @@ public:
             if(!operation.empty()) {
                 const auto job=journal.Load(operation);const auto stage=job.at("stage");
                 if(stage!="cancelled" && stage!="failed" && stage!="complete") {
+        if (inputEnabled) {
+            display::TouchCalibration calibration;
+            calibration.width=width;calibration.height=height;calibration.rotation=touchRotation;
+            calibration.x=touchX;calibration.y=touchY;
+            const auto selected=display::resolveTouchDevice(configuredTouchDevice,calibration,output.device);
+            if (selected.path.empty() || selected.path!=touchDevice) {
+                throwError(info,"Chromium touch discovery failed or changed: "+selected.error); return;
+            }
+        }
                     const auto app=readFile(joinPath(JQuick::getWorkspace(ctx),"assets/browser-app.json"));
                     if(stage!="installed" || parseJsonStringField(app,"version")!=job.at("target")) {
                         close(lockFd);throwError(info,"An update is pending; reconcile it before starting Chromium");return;
@@ -1487,7 +1501,8 @@ public:
 
         if (videoDirection < 0) videoDirection = direction;
         if (touchDirection < 0) touchDirection = videoDirection;
-        const std::string drmMode = currentDrmModeSpec();
+        const auto drmOutput = display::currentDrmOutput();
+        const std::string drmMode = drmOutput.mode;
         const int displayPower = browser::display::currentDisplayPower();
         int panelWidth = width;
         int panelHeight = height;
@@ -1514,11 +1529,20 @@ public:
         ss << "\"displayPowerKnown\":" << (displayPower >= 0 ? "true" : "false") << ",";
         ss << "\"displayPower\":" << displayPower << ",";
         ss << "\"drmMode\":\"" << jsonEscape(drmMode) << "\",";
-        ss << "\"touchDevice\":\"" << jsonEscape(touchDevice) << "\"";
+        ss << "\"touchDevice\":\"" << jsonEscape(touchDevice) << "\",";
+        ss << "\"configuredTouchDevice\":\"" << jsonEscape(configuredTouchDevice) << "\",";
+        ss << "\"touchSource\":\"" << jsonEscape(selectedTouch.source) << "\",";
+        ss << "\"touchError\":\"" << jsonEscape(selectedTouch.error) << "\"";
         ss << "}";
         info.GetReturnValue().Set(ss.str());
     }
 
+        const std::string configuredTouchDevice=touchDevice;
+        display::TouchCalibration calibration;
+        calibration.width=panelWidth;calibration.height=panelHeight;calibration.rotation=touchDirection;
+        calibration.x=touchOffsetX;calibration.y=touchOffsetY;
+        const auto selectedTouch=display::resolveTouchDevice(touchDevice,calibration,drmOutput.device);
+        touchDevice=selectedTouch.path;
     void getDrmScreenSize(JQFunctionInfo& info)
     {
         info.GetReturnValue().Set(currentDrmModeSpec());

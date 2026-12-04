@@ -1,0 +1,15 @@
+diff --git a/meson.build b/meson.build
+--- a/meson.build
++++ b/meson.build
+@@ -537,7 +537,10 @@ foreach ident : [
+         ['close_range',       '''#include <unistd.h>'''],
+ ]
+ 
+-        have = cc.has_function(ident[0], prefix : ident[1], args : '-D_GNU_SOURCE')
++        # The target libc may be older than the build sysroot. Keep the
++        # existing syscall(__NR_gettid) fallback instead of glibc 2.30's wrapper.
++        have = ident[0] != 'gettid' and cc.has_function(
++                ident[0], prefix : ident[1], args : '-D_GNU_SOURCE')
+         conf.set10('HAVE_' + ident[0].to_upper(), have)
+ endforeach
+ 

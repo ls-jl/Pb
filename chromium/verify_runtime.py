@@ -29,10 +29,12 @@ encoder_library=runtime_encoder_library(manifest,current=not args.read_only)
 limits = {'GLIBC_': (2, 36), 'GLIBCXX_': (3, 4, 29), 'CXXABI_': (1, 3, 13)}
 if 'firmware_abi' in manifest:
     profile = manifest['firmware_abi']
-    if (profile.get('minimum_glibc'), profile.get('architecture'), profile.get('test_kind')) != (
-            '2.31', 'aarch64', 'version-nodes-and-symbols'):
+    floor=profile.get('minimum_glibc')
+    if (floor not in ('2.29','2.31') or profile.get('architecture')!='aarch64' or
+            profile.get('test_kind')!='version-nodes-and-symbols' or
+            (floor=='2.29' and not manifest.get('glibc229_libraries'))):
         raise ValueError('Unknown firmware ABI profile')
-    limits['GLIBC_'] = (2, 31)
+    limits['GLIBC_'] = tuple(map(int,floor.split('.')))
 firmware = {'libc.so.6', 'libm.so.6', 'libpthread.so.0', 'libdl.so.2', 'librt.so.1',
             'libresolv.so.2', 'ld-linux-aarch64.so.1', 'libstdc++.so.6'}
 entries = {}
