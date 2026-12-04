@@ -791,10 +791,14 @@ public:
         const std::string mode = requestedMode == "last" ? readDisplayMode(workdir) : normalizeDisplayMode(requestedMode);
         if (mode.empty()) { throwError(info, "invalid browser mode"); return; }
         int frameworkRotation = -1, nativeTouchRotation = -1, nativeHeight = 0;
+        std::string configuredTouchDevice;
         int gestureEdge = hostinput::SceneConfig().edge, drmWidth = 0, drmHeight = 0;
         const std::string cfg = readFile("/etc/miniapp/resources/cfg.json");
         JSValue cfgRoot = JS_ParseJSON(ctx, cfg.c_str(), cfg.size(), "host-scene-config");
         if (!JS_IsException(cfgRoot) && JS_IsObject(cfgRoot)) {
+            JSValue device = JS_GetPropertyStr(ctx, cfgRoot, "device");
+            configuredTouchDevice = getStringObjectProperty(ctx, device, "tp");
+            JS_FreeValue(ctx, device);
             JSValue screen = JS_GetPropertyStr(ctx, cfgRoot, "screen");
             JSValue vue = JS_GetPropertyStr(ctx, cfgRoot, "vue");
             frameworkRotation = configuredRotation(ctx, screen, "direction");
@@ -814,20 +818,25 @@ public:
             JS_FreeValue(ctx, screen); JS_FreeValue(ctx, vue);
         } else if (JS_IsException(cfgRoot)) {
             JSValue exception = JS_GetException(ctx); JS_FreeValue(ctx, exception);
-        std::string configuredTouchDevice;
         }
         JS_FreeValue(ctx, cfgRoot);
         const std::string drmMode = getStringProperty(ctx, options, "drmMode", "");
         const auto output=display::currentDrmOutput();
-            JSValue device = JS_GetPropertyStr(ctx, cfgRoot, "device");
-            configuredTouchDevice = getStringObjectProperty(ctx, device, "tp");
-            JS_FreeValue(ctx, device);
         if (!output.error.empty()) {
             throwError(info,"Chromium DRM discovery failed: "+output.error); return;
         }
         const auto requested=getStringProperty(ctx,options,"drm","");
         if ((!requested.empty() && requested!=output.device) || drmMode!=output.mode) {
             throwError(info,"Chromium DRM output changed or conflicts with the launch geometry"); return;
+        }
+        if (inputEnabled) {
+            display::TouchCalibration calibration;
+            calibration.width=width;calibration.height=height;calibration.rotation=touchRotation;
+            calibration.x=touchX;calibration.y=touchY;
+            const auto selected=display::resolveTouchDevice(configuredTouchDevice,calibration,output.device);
+            if (selected.path.empty() || selected.path!=touchDevice) {
+                throwError(info,"Chromium touch discovery failed or changed: "+selected.error); return;
+            }
         }
         if (std::sscanf(drmMode.c_str(), "%dx%d%c", &drmWidth, &drmHeight, &extra) != 2 ||
             drmWidth < 64 || drmWidth > 4096 || drmHeight < 64 || drmHeight > 4096) {
@@ -852,15 +861,6 @@ public:
             if(!operation.empty()) {
                 const auto job=journal.Load(operation);const auto stage=job.at("stage");
                 if(stage!="cancelled" && stage!="failed" && stage!="complete") {
-        if (inputEnabled) {
-            display::TouchCalibration calibration;
-            calibration.width=width;calibration.height=height;calibration.rotation=touchRotation;
-            calibration.x=touchX;calibration.y=touchY;
-            const auto selected=display::resolveTouchDevice(configuredTouchDevice,calibration,output.device);
-            if (selected.path.empty() || selected.path!=touchDevice) {
-                throwError(info,"Chromium touch discovery failed or changed: "+selected.error); return;
-            }
-        }
                     const auto app=readFile(joinPath(JQuick::getWorkspace(ctx),"assets/browser-app.json"));
                     if(stage!="installed" || parseJsonStringField(app,"version")!=job.at("target")) {
                         close(lockFd);throwError(info,"An update is pending; reconcile it before starting Chromium");return;
@@ -1511,6 +1511,12 @@ public:
         const std::string panelSize = panelWidth > 0 && panelHeight > 0
             ? std::to_string(panelWidth) + "x" + std::to_string(panelHeight)
             : "";
+        const std::string configuredTouchDevice=touchDevice;
+        display::TouchCalibration calibration;
+        calibration.width=panelWidth;calibration.height=panelHeight;calibration.rotation=touchDirection;
+        calibration.x=touchOffsetX;calibration.y=touchOffsetY;
+        const auto selectedTouch=display::resolveTouchDevice(touchDevice,calibration,drmOutput.device);
+        touchDevice=selectedTouch.path;
 
         std::ostringstream ss;
         ss << "{";
@@ -1537,12 +1543,6 @@ public:
         info.GetReturnValue().Set(ss.str());
     }
 
-        const std::string configuredTouchDevice=touchDevice;
-        display::TouchCalibration calibration;
-        calibration.width=panelWidth;calibration.height=panelHeight;calibration.rotation=touchDirection;
-        calibration.x=touchOffsetX;calibration.y=touchOffsetY;
-        const auto selectedTouch=display::resolveTouchDevice(touchDevice,calibration,drmOutput.device);
-        touchDevice=selectedTouch.path;
     void getDrmScreenSize(JQFunctionInfo& info)
     {
         info.GetReturnValue().Set(currentDrmModeSpec());
