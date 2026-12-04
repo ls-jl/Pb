@@ -4,6 +4,7 @@
 #include "update_controller_boundaries.h"
 #include "pen_browser/pen_update_controller.h"
 #include "pen_browser/pen_diagnostics.h"
+#include "pen_browser/pen-launch-ui.h"
 
 #include <sys/stat.h>
 #include <unistd.h>
@@ -894,6 +895,58 @@ void DiagnosticsWithoutTokenDoesNotDisableUpdates() {
   h.Check(); h.Reply("/chromium/", Response(200, "empty"));
   CHECK(h.controller->snapshot().stage == UpdateStage::kCurrent);
 }
+void LauncherDiagnosticsShareManualTask() {
+  const std::string session(32,'a');
+  base::CommandLine::ForCurrentProcess()->AppendSwitchASCII("pen-session",session);
+  Harness h;h.Ready();
+  auto host=[&](std::string request,std::string manual,std::string owner=std::string()) {
+    if(owner.empty())owner=session;
+    Harness::Write(h.work.AppendASCII("launcher-diagnostics-status"),owner+"\n"+
+      "{\"request\":\""+request+"\",\"consent\":\"off\",\"uploadConfigured\":true,"
+      "\"logStorageError\":false,\"consentStorageError\":false,\"logBytes\":12345,"
+      "\"manualStatus\":\""+manual+"\"}");
+  };
+  host("","1234abcd:uploading:1:0");
+  ConfigureDeviceDiagnostics(h);
+  CHECK(h.controller->diagnostics().launcher_loaded);
+  CHECK(h.controller->diagnostics().log_bytes==12345);
+  CHECK(h.controller->diagnostics().manual_status=="1234abcd:uploading:1:0");
+  h.controller->CancelManualDiagnostics();h.Pump();
+  std::string request;
+  CHECK(base::ReadFileToString(h.work.AppendASCII("launcher-diagnostics-request"),&request));
+  pen::launch_ui::Request decoded;CHECK(pen::launch_ui::Decode(request,decoded));
+  CHECK(decoded.session==session && decoded.action=="cancelManual");
+  CHECK(h.controller->diagnostics().busy);
+  h.controller->SendRuntimeLogs();h.Pump();
+  std::string duplicate;CHECK(base::ReadFileToString(h.work.AppendASCII("launcher-diagnostics-request"),&duplicate));
+  CHECK(request==duplicate);
+  host(decoded.id,"1234abcd:cancelled:1:0");
+  h.controller->RefreshDiagnostics();h.Pump();
+  CHECK(!h.controller->diagnostics().busy);
+  h.controller->SendRuntimeLogs();h.Pump();
+  CHECK(base::ReadFileToString(h.work.AppendASCII("launcher-diagnostics-request"),&request));
+  CHECK(pen::launch_ui::Decode(request,decoded) && decoded.action=="manualUpload");
+  CHECK(h.Pending("/api/logs").empty() && h.Queue().empty()); // Only the existing host worker performs the upload.
+  host(decoded.id,"1234abcd:success:1:201",std::string(32,'b'));
+  h.controller->RefreshDiagnostics();h.Pump();
+  CHECK(!h.controller->diagnostics().launcher_loaded); // A foreign session cannot acknowledge the command.
+}
+void LauncherDiagnosticsGuestCannotEnable() {
+  base::CommandLine::ForCurrentProcess()->AppendSwitchASCII("pen-session",std::string(32,'a'));
+  Harness h;h.Ready();ConfigureDeviceDiagnostics(h,true);
+  h.controller->SetLauncherDiagnosticsConsent(true);h.Pump();
+  CHECK(!base::PathExists(h.work.AppendASCII("launcher-diagnostics-request")));
+}
+void LauncherDiagnosticsShutdownBeforeDisk() {
+  const std::string session(32,'a');
+  base::CommandLine::ForCurrentProcess()->AppendSwitchASCII("pen-session",session);
+  Harness h;h.Ready();
+  Harness::Write(h.work.AppendASCII("launcher-diagnostics-status"),session+"\n{\"consent\":\"off\"}");
+  ConfigureDeviceDiagnostics(h);
+  h.controller->SendRuntimeLogs();
+  h.controller->Shutdown();h.Pump();
+  CHECK(!base::PathExists(h.work.AppendASCII("launcher-diagnostics-request")));
+}
 void DiagnosticsNotificationTeardown(bool automatic, bool destroy) {
   Harness h; h.Ready(); h.Token(); ConfigureDeviceDiagnostics(h);
   if (!automatic) { h.controller->BrowserReady(); h.Pump(); }
@@ -1024,6 +1077,9 @@ void IssuesBoundedTo16() {
 
 struct Case { const char* name; void (*run)(); };
 const Case cases[] = {
+  {"launcher_diagnostics_shared_manual_task", LauncherDiagnosticsShareManualTask},
+  {"launcher_diagnostics_guest_cannot_enable", LauncherDiagnosticsGuestCannotEnable},
+  {"launcher_diagnostics_shutdown_before_disk", LauncherDiagnosticsShutdownBeforeDisk},
   {"test_channel_isolation", TestChannelIsolation},
   {"test_persisted_channel", TestPersistedChannel},
   {"deferred_manual_check", DeferredManualCheck},

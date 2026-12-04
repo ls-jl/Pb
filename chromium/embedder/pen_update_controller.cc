@@ -4,6 +4,7 @@
 #include "pen_browser/pen_update_catalog_parser.h"
 #include "pen_browser/pen_service_network.h"
 #include "pen_browser/pen_diagnostics.h"
+#include "pen_browser/pen-launch-ui.h"
 #include <fcntl.h>
 #include <cerrno>
 #include <sys/stat.h>
@@ -152,6 +153,7 @@ struct UpdateController::Storage {
   base::FilePath assets;
   base::FilePath root;
   std::unique_ptr<DiagnosticsQueue> queue_;
+  std::string launcher_request;
   DiagnosticsQueue* Queue() {
     if (queue_) return queue_.get();
     auto candidate = std::make_unique<DiagnosticsQueue>();
@@ -222,7 +224,38 @@ struct UpdateController::Storage {
       status.last_http_status = std::max(status.last_http_status, item.last_http_status);
       status.attempts = std::max(status.attempts, item.attempts);
     }
+    const auto session=base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII("pen-session");
+    const auto raw=ReadRegular(workdir.AppendASCII("launcher-diagnostics-status"),4096,true);
+    if(IsLowerHex(session,32) && raw && raw->starts_with(session+"\n")) {
+      const auto host=base::JSONReader::ReadDict(raw->substr(33),base::JSON_PARSE_RFC);
+      const auto* choice=host?host->FindString("consent"):nullptr;
+      if(choice && (*choice=="unset" || *choice=="on" || *choice=="off")) {
+        status.launcher_loaded=true;
+        status.enabled=*choice=="on";
+        status.upload_configured=host->FindBool("uploadConfigured").value_or(false);
+        status.log_storage_error=host->FindBool("logStorageError").value_or(true);
+        status.consent_storage_error=host->FindBool("consentStorageError").value_or(true);
+        status.cleanup_pending=host->FindBool("cleanupPending").value_or(false);
+        status.log_bytes=static_cast<uint64_t>(std::clamp(host->FindInt("logBytes").value_or(0),0,2*1024*1024));
+        const auto* manual=host->FindString("manualStatus");
+        const auto* launch=host->FindString("status");
+        if(manual && manual->size()<=128 && manual->find_first_not_of("0123456789abcdefghijklmnopqrstuvwxyz:")==manual->npos)
+          status.manual_status=*manual;
+        if(launch && launch->size()<=64 && launch->find_first_not_of("0123456789abcdefghijklmnopqrstuvwxyz:")==launch->npos)
+          status.launch_status=*launch;
+        const auto* acknowledged=host->FindString("request");
+        if(acknowledged && *acknowledged==launcher_request)launcher_request.clear();
+        status.busy=!launcher_request.empty();
+      }
+    }
     return status;
+  }
+  bool RequestLauncher(const std::string& action) {
+    const auto session=base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII("pen-session");
+    if(!IsLowerHex(session,32) || !launch_ui::Action(action) || !launcher_request.empty())return false;
+    const auto id=base::HexEncodeLower(base::RandBytesAsVector(16));
+    if(!WriteUpdateState(workdir,"launcher-diagnostics-request",launch_ui::Encode({session,id,action})))return false;
+    launcher_request=id;return true;
   }
   struct Upload { std::string id; std::string gzip; std::string bearer; base::Time retry; bool device = false; };
   Upload NextReport(bool allow_device, bool guest) {
@@ -607,9 +640,34 @@ void UpdateController::ConfigureDiagnostics(DiagnosticsInputs inputs, bool guest
   diagnostics_guest_ = guest;
   diagnostics_configured_ = true;
   RefreshDiagnostics();
+  diagnostics_timer_.Start(FROM_HERE,base::Seconds(1),this,&UpdateController::RefreshDiagnostics);
 }
+void UpdateController::RequestLauncherDiagnostics(std::string action) {
+  if(stopped_ || (action=="enable" && diagnostics_guest_) || diagnostics_.busy)return;
+  CancelDeviceDiagnostics();
+  diagnostics_.busy=true;
+  const auto generation=diagnostics_generation_->load();
+  io_->PostTaskAndReplyWithResult(FROM_HERE,base::BindOnce(
+      [](std::shared_ptr<Storage> storage,std::string action,
+          std::shared_ptr<std::atomic<uint64_t>> gate,uint64_t expected) {
+        if(gate->load()!=expected)return DiagnosticsStatus{};
+        auto status=storage->Status();
+        if(!status.launcher_loaded || !storage->RequestLauncher(action))status.message="diagnostics_host_unavailable";
+        else {status=storage->Status();status.busy=true;}
+        return status;
+      },storage_,std::move(action),diagnostics_generation_,generation),base::BindOnce(
+      [](base::WeakPtr<UpdateController> self,uint64_t generation,DiagnosticsStatus status) {
+        if(!self || self->stopped_ || self->diagnostics_generation_->load()!=generation)return;
+        self->diagnostics_=std::move(status);self->Notify();
+      },weak_factory_.GetWeakPtr(),generation));
+  Notify();
+}
+void UpdateController::SendRuntimeLogs() { RequestLauncherDiagnostics("manualUpload"); }
+void UpdateController::CancelManualDiagnostics() { RequestLauncherDiagnostics("cancelManual"); }
+void UpdateController::SetLauncherDiagnosticsConsent(bool enabled) { RequestLauncherDiagnostics(enabled?"enable":"disable"); }
 void UpdateController::CancelDeviceDiagnostics() {
   ++*diagnostics_generation_;
+  diagnostics_collecting_=false;
   // A prepared disk reply has no request ID yet. Retire that reply as well as
   // live device uploads, without cancelling an independent server upload/GET.
   if (upload_active_ && (upload_is_device_ || !upload_request_)) {
@@ -632,6 +690,8 @@ void UpdateController::RetryDiagnostics() { DiagnosticsAction(3); }
 void UpdateController::ClearDiagnostics() { DiagnosticsAction(4); }
 void UpdateController::DiagnosticsAction(int action) {
   if (stopped_) return;
+  if(!action && (diagnostics_refresh_pending_ || diagnostics_collecting_))return;
+  if(!action)diagnostics_refresh_pending_=true;
   if (action) CancelDeviceDiagnostics();
   if (action == 4 && upload_request_) {
     network_->Cancel(upload_request_); requests_.erase(upload_request_);
@@ -655,13 +715,15 @@ void UpdateController::DiagnosticsAction(int action) {
         return status;
       }, storage_, action, diagnostics_generation_, generation), base::BindOnce(
       [](base::WeakPtr<UpdateController> self, uint64_t generation, int action, DiagnosticsStatus status) {
-        if (!self || self->stopped_ || generation != self->diagnostics_generation_->load()) return;
-        if (!action && self->diagnostics_.busy) return;
+        if (!self || self->stopped_)return;
+        if(!action)self->diagnostics_refresh_pending_=false;
+        if(generation != self->diagnostics_generation_->load())return;
         if (!action && status.message.empty()) status.message = self->diagnostics_.message;
+        const bool changed=self->diagnostics_!=status;
         self->diagnostics_ = std::move(status);
         const bool collect = action == 1 && self->diagnostics_.enabled && self->ready_ && !self->diagnostics_guest_;
         auto alive = self;
-        self->Notify();
+        if(changed)self->Notify();
         if (!alive || self->stopped_) return;
         if (collect) self->CollectDiagnostics(true);
         if (!alive || self->stopped_) return;
@@ -674,6 +736,7 @@ void UpdateController::CollectDiagnostics(bool automatic) {
   if (stopped_ || !ready_ || !diagnostics_configured_ || diagnostics_.busy ||
       (automatic && diagnostics_guest_)) return;
   diagnostics_.busy = true;
+  diagnostics_collecting_ = true;
   const auto generation = diagnostics_generation_->load();
   DeviceReportOptions options;
   options.trigger = automatic ? DeviceReportTrigger::kAutomatic : DeviceReportTrigger::kManual;
@@ -686,6 +749,7 @@ void UpdateController::CollectDiagnostics(bool automatic) {
       }, storage_, diagnostics_inputs_, options, diagnostics_generation_, generation), base::BindOnce(
       [](base::WeakPtr<UpdateController> self, uint64_t generation, bool automatic, DiagnosticsEnqueueResult result) {
         if (!self || self->stopped_ || generation != self->diagnostics_generation_->load()) return;
+        self->diagnostics_collecting_ = false;
         self->diagnostics_.busy = false;
         if (result == DiagnosticsEnqueueResult::kQueued) self->diagnostics_.message = "diagnostics_queued";
         else if (!automatic) self->diagnostics_.message = "diagnostics_collect_failed";
@@ -858,6 +922,7 @@ void UpdateController::Cancel() {
 void UpdateController::Shutdown() {
   if (stopped_) return;
   capability_timer_.Stop();
+  diagnostics_timer_.Stop();
   // Cancellation is silent during teardown; observers may themselves own us.
   changed_.Reset();
   // Even installation's Cancel guard must not retain diagnostic collection or

@@ -1508,7 +1508,7 @@ void Window::PerformConfirmedAction() {
     if (!update_controller_ || updates_stopped_ || update_controller_->diagnostics().busy) return;
     const bool send = confirmation_ == "diagnostics_send";
     BackPanel();
-    if (send) update_controller_->SendDiagnostics();
+    if (send) update_controller_->SendRuntimeLogs();
     else update_controller_->ClearDiagnostics();
     return;
   }

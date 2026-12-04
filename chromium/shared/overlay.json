@@ -1,4 +1,5 @@
 {
+  "chromium/shared/pen-launch-ui.h": "pen_browser/pen-launch-ui.h",
   "chromium/shared/pen-process-identity.h": "pen_browser/pen-process-identity.h",
   "chromium/shared/pen-private-state.h": "pen_browser/pen-private-state.h",
   "chromium/shared/pen-device-consent.h": "pen_browser/pen-device-consent.h",

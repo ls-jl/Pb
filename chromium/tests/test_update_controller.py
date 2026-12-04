@@ -42,7 +42,7 @@ def main():
         'pen_update_model.h', 'pen_update_model.cc', 'pen_update_archive.h',
         'pen_diagnostics.h', 'pen_diagnostics.cc')]
     shared = ('pen-launch-budget.h', 'pen-device-consent.h', 'pen-run-log.h',
-              'pen-private-state.h')
+              'pen-private-state.h', 'pen-launch-ui.h')
     inputs.extend(project / 'chromium/shared' / name for name in shared)
     fingerprints = {path: hashlib.sha256(path.read_bytes()).hexdigest() for path in inputs}
     with tempfile.TemporaryDirectory(prefix='pen-controller-') as scratch:

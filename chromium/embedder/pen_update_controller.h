@@ -47,6 +47,14 @@ struct DiagnosticsStatus {
   int last_http_status = 0;
   int attempts = 0;
   std::string message;
+  bool launcher_loaded = false;
+  bool log_storage_error = false;
+  bool consent_storage_error = false;
+  bool cleanup_pending = false;
+  uint64_t log_bytes = 0;
+  std::string manual_status;
+  std::string launch_status;
+  bool operator==(const DiagnosticsStatus&) const = default;
 };
 // One browser session, UI sequence. Blocking filesystem work belongs to io.
 // Only native callbacks receive a verified archive; no renderer/JS installer API.
@@ -82,6 +90,9 @@ class UpdateController final {
   void SendDiagnostics();
   void RetryDiagnostics();
   void ClearDiagnostics();
+  void CancelManualDiagnostics();
+  void SendRuntimeLogs();
+  void SetLauncherDiagnosticsConsent(bool enabled);
  private:
   struct Storage;
   void Initialize();
@@ -102,6 +113,7 @@ class UpdateController final {
   void UploadComplete(uint64_t, std::string, ServiceResponse);
   void CollectDiagnostics(bool automatic);
   void DiagnosticsAction(int action);
+  void RequestLauncherDiagnostics(std::string action);
   void CancelDeviceDiagnostics();
   void DownloadFinished(uint64_t, bool, std::string);
   void Verified(uint64_t, std::pair<update::ArchiveResult,bool>);
@@ -140,6 +152,9 @@ class UpdateController final {
   bool diagnostics_configured_ = false;
   bool diagnostics_guest_ = false;
   bool diagnostics_automatic_started_ = false;
+  bool diagnostics_refresh_pending_ = false;
+  bool diagnostics_collecting_ = false;
+  base::RepeatingTimer diagnostics_timer_;
   DiagnosticsInputs diagnostics_inputs_;
   DiagnosticsStatus diagnostics_;
   std::shared_ptr<std::atomic<uint64_t>> diagnostics_generation_ =

@@ -1,6 +1,7 @@
 // Host boundaries only. Production UI bodies are inserted unchanged below.
 #include <algorithm>
 #include <cassert>
+#include <charconv>
 #include <cmath>
 #include <codecvt>
 #include <cstdio>
@@ -48,6 +49,10 @@ std::u16string UTF8ToUTF16(const std::string& value) {
 }
 template<class T> std::u16string NumberToString16(T value) {return UTF8ToUTF16(std::to_string(value));}
 template<class T> std::string NumberToString(T value) {return std::to_string(value);}
+bool StringToInt(const std::string& text,int* out) {
+  const auto result=std::from_chars(text.data(),text.data()+text.size(),*out);
+  return result.ec==std::errc{} && result.ptr==text.data()+text.size();
+}
 std::string StringPrintf(const char* format,...) {
   char buffer[2048];va_list args;va_start(args,format);
   const int size=vsnprintf(buffer,sizeof(buffer),format,args);va_end(args);
@@ -164,8 +169,11 @@ class UpdateController {
   const DiagnosticsStatus& diagnostics()const{return diagnostic;}
   void RefreshDiagnostics(){++refreshes;}
   void SetDiagnosticsConsent(bool enabled){diagnostic.enabled=enabled;}
+  void SetLauncherDiagnosticsConsent(bool enabled){diagnostic.enabled=enabled;}
+  void CancelManualDiagnostics(){}
   void RetryDiagnostics(){++retries;}
   void SendDiagnostics(){++sends;}
+  void SendRuntimeLogs(){++sends;}
   void ClearDiagnostics(){++clears;}
   unsigned checks=0,downloads=0,cancels=0,laters=0,shutdowns=0,ready=0,capabilities=0,verified_installs=0;
   void ToggleTestChannel(){state.test_channel=!state.test_channel;if(changed)changed();}
@@ -236,6 +244,7 @@ class Window {
   UpdateLifecycleDeparture tab_departure_;
   UpdateLifecycleSurface prompt;
   UpdateLifecycleSurface* capture_prompt_=&prompt;
+  UpdateLifecycleSurface* file_chooser_=&prompt;
   UpdateLifecycleSurface* extension_surface_=nullptr;
   UpdateLifecycleSurface* extension_permission_prompt_=nullptr;
   struct Effects {int Take(){return 0;}} deferred_preference_effects_;
@@ -262,7 +271,7 @@ class Window {
   }
   void ConfirmAction(std::string action,int64_t){confirmation_=std::move(action);ShowPanel(Panel::kConfirm);}
   void BackPanel(){ShowPanel(Panel::kDiagnostics);}
-  void PerformConfirmedAction(){if(confirmation_=="diagnostics_send")update_controller_->SendDiagnostics();else update_controller_->ClearDiagnostics();BackPanel();}
+  void PerformConfirmedAction(){if(confirmation_=="diagnostics_send")update_controller_->SendRuntimeLogs();else update_controller_->ClearDiagnostics();BackPanel();}
   void UpdateToolbar(){RefreshUpdateNotice();}
   void ApplyPreferenceEffects(int){}
   unsigned local_install_cancels=0;
@@ -271,6 +280,7 @@ class Window {
   void CancelToolbarVisibility();
   void CancelRestart();
   void OpenUpdatePanel();void CheckForUpdate();void PromptUpdateDownload();void CancelUpdate();void LaterUpdate();
+  void CancelManualDiagnostics();
   void ResolveUpdateConsent(uint64_t,bool);bool UpdateConsentMatches()const;
   void ToggleUpdateTestChannel();
   void BeginUpdateInstall(base::FilePath,update::ArchiveResult);void StopUpdates();void NotifyUpdateBrowserReady();
@@ -363,6 +373,14 @@ int main() {
     assert(contains(diagnostic.panel_view,diagnostic.Text("diagnostics_explanation")));
     assert(contains(diagnostic.panel_view,diagnostic.Text("diagnostics_no_server_delete")));
     assert(contains(diagnostic.panel_view,diagnostic.Text("diagnostics_no_token")));
+    assert(!button(diagnostic.panel_view,diagnostic.Text("diagnostics_send"))->enabled);
+    service->diagnostic.launcher_loaded=true;service->diagnostic.upload_configured=true;
+    service->diagnostic.log_bytes=65536;service->diagnostic.manual_status="1234abcd:uploading:1:0";
+    diagnostic.OnUpdateChanged();
+    assert(button(diagnostic.panel_view,diagnostic.Text("diagnostics_cancel_manual"))->enabled);
+    assert(!button(diagnostic.panel_view,diagnostic.Text("diagnostics_send"))->enabled);
+    service->diagnostic.manual_status="1234abcd:success:1:201";diagnostic.OnUpdateChanged();
+    assert(button(diagnostic.panel_view,diagnostic.Text("diagnostics_send"))->enabled);
     auto send=button(diagnostic.panel_view,diagnostic.Text("diagnostics_send"))->callback;
     send();assert(diagnostic.panel_==Panel::kConfirm && service->sends==0);
     assert(contains(diagnostic.panel_view,diagnostic.Text("diagnostics_send_confirm")));

@@ -14,6 +14,7 @@
 #include "BrowserLaunchDiagnostics.h"
 #include "../../../chromium/shared/pen-launch-budget.h"
 #include "../../../chromium/shared/pen-device-consent.h"
+#include "../../../chromium/shared/pen-launch-ui.h"
 #include "../../../chromium/shared/pen-run-log.h"
 #include "../../../chromium/shared/pen-launch-input.h"
 #include "../../../chromium/shared/pen-page-tools-edge.h"
@@ -564,8 +565,18 @@ public:
         const std::string data=JQuick::getDataDir(ctx), workspace=JQuick::getWorkspace(ctx);
         if(data.empty()||data.front()!='/'||workspace.empty()||workspace.front()!='/'){info.GetReturnValue().Set("");return;}
         const std::string work=data+"/browser/chromium",dir=work+"/diagnostics";
-        const std::string op=getStringProperty(ctx,info.Length()?info[0]:JS_UNDEFINED,"operation","");
+        std::string op=getStringProperty(ctx,info.Length()?info[0]:JS_UNDEFINED,"operation","");
         const auto owner=getStringProperty(ctx,info.Length()?info[0]:JS_UNDEFINED,"owner","");
+        bool uiConfirmed=false;
+        if(op=="poll") {
+            if(owner.empty() || owner!=launchCode_){info.GetReturnValue().Set("");return;}
+            pen::launch_ui::Request request;
+            const auto session=process::readSessionValue(work,"browser-session");
+            if(pen::launch_ui::Accept(process::readSessionValue(work,"launcher-diagnostics-request"),session,
+                process::readSessionValue(work,"browser-stop.request"),launchUiRequest_,request)) {
+                launchUiRequest_=request.id;op=request.action;uiConfirmed=true;
+            } else op="status";
+        }
         if(op=="holeStart"||op=="holeEnd"||op=="holeCancel"){
             auto pub=hostPublication_;
             timespec t{};
@@ -647,7 +658,7 @@ public:
         }
         bool manualRequestError=false;
         if(op=="manualUpload" && owner==launchCode_ && !owner.empty() && uploadConfigured &&
-            getBoolProperty(ctx,info[0],"confirmed",false) && !manualDiag_.active()){
+            (uiConfirmed || getBoolProperty(ctx,info[0],"confirmed",false)) && !manualDiag_.active()){
             launchDiag_.stop();manualDiag_.stop();
             if(process::newSessionId(manualCode_) && process::newSessionId(manualEpoch_) && consentDir>=0 &&
                 pen::private_state::Atomic(consentDir,"manual-job",manualCode_) &&
@@ -678,7 +689,7 @@ public:
         }
         const auto logState=process::readSessionValue(work,"run-log-status");
         if(consentDir>=0)close(consentDir);
-        info.GetReturnValue().Set(std::string("{\"consent\":\"")+(consentOk?consent.choice:"unset")+
+        const auto reply=std::string("{\"request\":\"")+launchUiRequest_+"\",\"consent\":\""+(consentOk?consent.choice:"unset")+
             "\",\"owner\":\""+launchCode_+"\",\"status\":\""+status+
             "\",\"startupPolicy\":\"consent-v2"+
             "\",\"uploadConfigured\":"+(uploadConfigured?"true":"false")+
@@ -687,7 +698,12 @@ public:
                 logState=="storage" || logState=="starting")?"true":"false")+
             ",\"consentStorageError\":"+(consentOk?"false":"true")+
             ",\"manualRequestError\":"+(manualRequestError?"true":"false")+
-            ",\"cleanupPending\":"+(cleanupPending?"true":"false")+"}");
+            ",\"cleanupPending\":"+(cleanupPending?"true":"false")+"}";
+        const auto session=process::readSessionValue(work,"browser-session");
+        const auto published=session+"\n"+reply;
+        if(pen::launch_ui::Id(session) && published!=launchUiStatus_ &&
+            process::writeSessionValue(work,"launcher-diagnostics-status",published))launchUiStatus_=published;
+        info.GetReturnValue().Set(reply);
     }
 
     void prepareRuntime(JQFunctionInfo& info)
@@ -1605,6 +1621,8 @@ private:
     LaunchDiagnostics manualDiag_;
     std::string manualCode_,manualEpoch_;
     std::string launchCode_;
+    std::string launchUiRequest_;
+    std::string launchUiStatus_;
     std::unique_ptr<hostinput::Observer> hostInputState_;
     std::unique_ptr<hostinput::Observer> hostScene_;
     bool hostDiagnostics_ = false;

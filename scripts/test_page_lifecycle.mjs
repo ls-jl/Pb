@@ -309,6 +309,7 @@ console.log('Frame launch options passed: actual resolver, concrete engine rejec
 {
   let stops = 0
   const hidden = {
+    stopDiagnosticPoll() {},
     ensureControllers() {}, pageVisible: true, updateInstallBusy: true,
     updateCoordinator: { reopening: false, hide() {} },
     browser: { session: 'a'.repeat(32) }, browserLifecycle: { stop() { stops++ } },
