@@ -4,6 +4,10 @@ Date: 2026-12-04. Development only; application version stays 1.1.3.
 No firmware/library/kernel/boot/device-tree replacement, new GPU/KO
 admission, main merge, push or release was performed.
 
+Latest physical-display result: see "Independent Window Follow-Up" below.
+Earlier owned-framebuffer snapshots alone did not prove physical scanout;
+the user subsequently reported that those packages still displayed black.
+
 ## Compatibility Build And Installation
 
 The target identifies as an AArch64 Rockchip RK3566 CHERRY board, kernel
@@ -264,3 +268,105 @@ The prior failure receipt is retained separately from the new pass samples.
 No GPU support was added: CHERRY still uses its existing CPU fallback. This
 follow-up was installed/tested only on CHERRY, not the other devices, and is
 not a release, long-duration soak, legacy-vblank-backend or full media test.
+
+## Independent Window Follow-Up, 2026-12-05
+
+The user reported black again, then clarified that the MiniApp launcher was
+visible and only the browser was black. The new live session had valid input
+permission, an active CRTC and a submitted browser FB, without error 93. Thus
+the display-off fix addressed a real, separate failure but was not sufficient
+to fix this black screen. Previous framebuffer-only scanout conclusions are
+withdrawn as physical-display acceptance.
+
+### Actual Failure And Bounded Comparisons
+
+- The selected Cluster0 window accepted linear XRGB buffers and atomic tests,
+  but the VOP reported a sustained `POST_BUF_EMPTY` storm. Removing the owned
+  browser window stopped the new underflows.
+- The local Rockchip RK356x driver sources document Cluster's AFBC-only
+  limitation and RK3566's mirrored second window set. Old DRM exports did not
+  express these restrictions adequately. A Smart1 test was accepted and
+  reported ACTIVE, yet the user still saw black. Read-only register observations
+  also disagreed with its cached buffer address, consistent with mirror use.
+- The unbound, independent Smart0 window is labelled PRIMARY by this firmware,
+  advertises the active CRTC in its mask, and supports linear RGB. A bounded
+  native test used only this unused window; the active Esmart0 system primary
+  remained unchanged. The user confirmed seeing its RGB bars and white border.
+  The test then withdrew its FB and restored the window's original order.
+- Hardware writeback's test-only request returned EINVAL; no capture or
+  modeset was submitted. Its connector FB/CRTC were reread as zero. This failed
+  route is not hardware-composite proof.
+- Old primary-plane CPU readback also appeared black. Adding proper DMA-BUF
+  CPU READ synchronization produced the real system UI from the same output.
+  This was a diagnostic observation error, not evidence that the system UI
+  itself was black. The private capture tools are outside the delivered AMR.
+
+### Production Window Selection
+
+Implementation `e4f2962f87cfbc1abc9003141b885daee1aa83cb` adds a small platform
+capability policy. It matches the Rockchip DRM driver and exact generic SoC
+compatible (`rockchip,rk3566` / `rockchip,rk3568`), not a commercial board name,
+firmware hash or function fingerprint. The exported immutable window NAME
+identifies hardware blocks. RK356x Cluster linear scanout is rejected; RK3566
+mirror windows and unidentified windows are rejected. Ordinary overlay
+candidates remain preferred within the existing placement/submission order.
+
+If no suitable overlay remains on RK3566, an independent Smart0/Esmart0
+labelled PRIMARY may be selected only when unbound (FB=0, CRTC=0), compatible
+with the active CRTC, and accepted by the normal test-only submission. The
+currently occupied system primary, occupied windows and cursors are never
+candidates. Existing present/resume/withdrawal ownership checks still apply.
+No CRTC, connector, system-primary state or DRM-master ownership is changed.
+This is a SoC hardware restriction adapter, not a new GPU/KO allowlist.
+
+Production KMS source tests, ASan/UBSan and backend callback tests cover mirror
+and AFBC rejection, board-name-only non-matches, inactive-primary selection,
+occupied-primary refusal, generic-policy refusal of primary fallback, mode
+changes, sleep/wake, stale events and failed withdrawal. The actual source is
+compiled into these tests, not copied into a test-only reimplementation.
+
+### Final Browser Package And Physical Feedback
+
+Version/appId remain 1.1.3 / 8001237796221269. Same-version preserving-data
+installation was performed only on CHERRY:
+
+```
+/srv/Pb-build/Pb/builds/cherry-window-20261205.KL237c/packages/miniapp-_9om1p39/8001237796221269.1_1_3.amr
+SHA256 33ca5c1f6b2074c8110aa392ff92649d3da791693f168ee52ad43887ede24011
+```
+
+The final package passed AArch64, actual glibc 2.29 provider/dependency,
+license, source binding and ordinary launch-contract checks. The affected
+platform and JSAPI were rebuilt; the qualified engine was revalidated and
+reused, without another Ninja. It automatically selected Smart0/plane 66,
+while Esmart0/plane 51 remained the system primary. CHERRY still uses CPU
+fallback; no Mali/allocator/KO admission or GPU-support claim was added.
+
+The user confirmed the actual browser webpage and capsule were visible, then
+confirmed that the keyboard remained visible after the scrolling check.
+There were no new `POST_BUF_EMPTY` lines after the corrected browser start;
+old kernel errors were retained rather than cleared.
+
+A subsequent fresh browser session was exercised without any browser-FB
+readback: keyboard draft edit/cancel, control-panel withdrawal/restoration and
+one display-off/on cycle completed with the same browser/supervisor identity.
+The original 60-second idle setting was restored. Physical confirmation of
+that final no-readback round was requested separately; software state alone
+is not counted as its physical confirmation.
+
+Private evidence and diagnostic sources:
+`/srv/Pb-build/Pb/observations/cherry-scanout-20261205.rdkEGW/`.
+The `browser/` subdirectory contains final-package receipts, scanout metadata,
+images and the no-readback trial. Other devices were not reinstalled or
+functionally accepted for this window-selection change.
+
+### Final Cleanup
+
+Normal Home shutdown of the final session completed with `host_stop`, code
+143, `shutdown=orderly` and `everReady=true`. Runtime mappings and the owned
+window were released; the occupied system primary was untouched. The original
+module set, MiniApp host birth identity and boot ID matched the pre-install
+record. The idle timeout was confirmed at 60 seconds. Both temporary native
+probe directories were removed and their absence was independently reread.
+The installed package and user data were retained. No other device was
+installed or operated in this display-window investigation.
