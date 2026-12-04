@@ -33,6 +33,28 @@ def digest(path):
 
 def inputs():return {name:digest(HERE.parent/name) for name in INPUTS}
 
+def loader_paths(path):
+    with Path(path).open('rb') as stream:
+        dynamic=ELFFile(stream).get_section_by_name('.dynamic')
+        return [value for tag in dynamic.iter_tags() if tag.entry.d_tag in ('DT_RPATH','DT_RUNPATH')
+                for value in (tag.rpath if tag.entry.d_tag=='DT_RPATH' else tag.runpath).split(':') if value] if dynamic else []
+
+def install_library(binary,target,root,meson):
+    paths=loader_paths(binary)
+    if any(not Path(value).is_absolute() or not Path(value).is_relative_to(root) for value in paths):
+        raise ValueError('Unexpected build-library search path')
+    shutil.copy2(binary,target)
+    # Apply the same build-RPATH removal as Meson's installer to this subset
+    # of its targets; never ship the uninstalled development-library paths.
+    if paths:
+        subprocess.run([sys.executable,'-c',
+            'import sys; from mesonbuild.scripts.depfixer import fix_elf; '
+            'fix_elf(sys.argv[1], [p.encode() for p in sys.argv[2:]], b"", False)',
+            str(target),*paths],env=dict(os.environ,PYTHONPATH=str(meson)),check=True)
+    if loader_paths(target) or interface(binary)!=interface(target):
+        raise ValueError('Library installation changed its interface or retained build RPATH')
+    subprocess.run(['llvm-strip-18','--strip-unneeded',target],check=True)
+
 def exports(path):
     with Path(path).open('rb') as stream:
         elf=ELFFile(stream);symbols=elf.get_section_by_name('.dynsym')
@@ -52,6 +74,7 @@ def verify(stage):
         raise ValueError('Incomplete or modified compatibility-library stage')
     for name in LIBRARIES:
         obj=interface(stage/'lib'/name)
+        if loader_paths(stage/'lib'/name):raise ValueError('Build RPATH retained in '+name)
         for _,version in obj.required_versions:
             if version.startswith('GLIBC_') and version!='GLIBC_PRIVATE' and tuple(map(int,version[6:].split('.')))>(2,29):
                 raise ValueError('New libc dependency in '+name+': '+version)
@@ -147,8 +170,7 @@ def build(root,sources,development,sdk,meson,jobs):
         if (before is None or exports(baseline)-exports(binary) or
                 before.versions-after.versions or versioned-after.exports):
             raise ValueError('Public symbol/version regression: '+name)
-        shutil.copy2(binary,stage/'lib'/name)
-        subprocess.run(['llvm-strip-18','--strip-unneeded',stage/'lib'/name],check=True)
+        install_library(binary,stage/'lib'/name,root,meson)
     notice=stage/'share/licenses/glibc229-libraries';notice.mkdir(parents=True)
     for name,source in source_paths.items():
         shutil.copy2(source/'debian/copyright',notice/(name+'-copyright'))

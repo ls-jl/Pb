@@ -16,7 +16,7 @@ class LibrariesTest(unittest.TestCase):
     def test_exact_payload_and_recipe(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);data=self.make(root)
-            with patch.object(compat,'interface',return_value=Interface()):
+            with patch.object(compat,'interface',return_value=Interface()), patch.object(compat,'loader_paths',return_value=[]):
                 self.assertEqual(data,compat.verify(root))
                 compat.verify_runtime(root,dict(glibc229_libraries=data))
                 (root/'lib/libnspr4.so').write_text('changed')
@@ -25,7 +25,12 @@ class LibrariesTest(unittest.TestCase):
     def test_new_libc_requirement_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);self.make(root)
-            with patch.object(compat,'interface',return_value=Interface(required_versions=(('libc.so.6','GLIBC_2.30'),))):
+            with patch.object(compat,'interface',return_value=Interface(required_versions=(('libc.so.6','GLIBC_2.30'),))), patch.object(compat,'loader_paths',return_value=[]):
+                with self.assertRaises(ValueError):compat.verify(root)
+    def test_build_rpath_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);self.make(root)
+            with patch.object(compat,'interface',return_value=Interface()), patch.object(compat,'loader_paths',return_value=['/build/devel/lib']):
                 with self.assertRaises(ValueError):compat.verify(root)
     def test_paths_and_old_recipe_rejected_before_reading(self):
         for value in (dict(kind='other'),dict(kind='packaged-glibc229-gettid-v1',inputs={}),
