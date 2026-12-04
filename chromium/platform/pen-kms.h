@@ -25,7 +25,7 @@ struct pen_kms {
     bool mutable_zpos, tested;
     enum pen_placement placement;
     enum pen_submission submission;
-    uint32_t primary, primary_format, pipe;
+    uint32_t primary, primary_format, pipe, selected_type;
     bool pending, completion_failed;
     uintptr_t completion_cookie;
     /* Last operation only; readback is diagnostic, never an ownership grant. */

@@ -1288,6 +1288,7 @@ WL_EXPORT int weston_backend_init(struct weston_compositor *c, struct weston_bac
         b->kms.placement==PEN_UNDERLAY?"underlay":"upper",b->kms.submission==PEN_ATOMIC?"atomic":"legacy",
         b->kms.primary_format,b->kms.submission==PEN_ATOMIC?"blocking-commit":"crtc-vblank",
         b->kms.first_failure_stage?b->kms.first_failure_stage:"none",b->kms.first_error);
+    weston_log("Pen display capability: plane=%u role=%u\n",b->kms.plane,b->kms.selected_type);
     const unsigned dpi=pen_kms_navigation_dpi(&b->kms.mode,panel);
     const char *ipc=getenv("XDG_RUNTIME_DIR");
     if(ipc && ipc[0]=='/' && getenv("CHROMIUM_SESSION_ID") && getenv("CHROMIUM_PLATFORM_GENERATION")) {

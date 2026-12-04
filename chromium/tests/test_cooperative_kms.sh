@@ -14,12 +14,12 @@ else
     flags=(-idirafter "$SDK/usr/include" -I"$SDK/usr/include/libdrm")
 fi
 cc -std=c11 -Wall -Wextra -Werror "${flags[@]}" -I"$PROJECT/chromium/platform" \
-    "$PROJECT/chromium/platform/pen-kms.c" "$PROJECT/chromium/tests/pen-kms-test.c" \
+    "$PROJECT/chromium/tests/pen-kms-test.c" \
     -o "$WORK/test"
 "$WORK/test"
 cc -std=c11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-pie -no-pie \
     -fno-omit-frame-pointer "${flags[@]}" -I"$PROJECT/chromium/platform" \
-    "$PROJECT/chromium/platform/pen-kms.c" "$PROJECT/chromium/tests/pen-kms-test.c" \
+    "$PROJECT/chromium/tests/pen-kms-test.c" \
     -o "$WORK/test-sanitized"
 ASAN_OPTIONS=detect_leaks=1 "$WORK/test-sanitized"
 cc -std=c11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-pie -no-pie \

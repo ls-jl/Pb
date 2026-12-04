@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
  * Links the production KMS implementation to a fake libdrm transport.
  */
+#define _GNU_SOURCE
 #include "pen-kms.h"
 #include <assert.h>
 #include <errno.h>
@@ -28,8 +29,13 @@ static int probe_test_count, legacy_count;
 static bool poll_timeout;
 static bool inactive_crtc,probe_io_error,host_missing;
 static int gem_closes;
+static const char *window_name;
+static bool candidate_primary;
 static const char *names[] = { "FB_ID", "CRTC_ID", "SRC_X", "SRC_Y", "SRC_W", "SRC_H",
-    "CRTC_X", "CRTC_Y", "CRTC_W", "CRTC_H", "zpos", "IN_FENCE_FD", "type" };
+    "CRTC_X", "CRTC_Y", "CRTC_W", "CRTC_H", "zpos", "IN_FENCE_FD", "type", "NAME" };
+drmVersionPtr drmGetVersion(int fd)
+{assert(fd==7);drmVersionPtr v=calloc(1,sizeof(*v));v->name=strdup("mock");v->name_len=4;return v;}
+void drmFreeVersion(drmVersionPtr v){free(v->name);free(v);}
 
 int drmSetClientCap(int fd, uint64_t cap, uint64_t value)
 {
@@ -104,7 +110,7 @@ drmModeObjectProperties *drmModeObjectGetProperties(int fd, uint32_t plane, uint
     assert(fd == 7 && type == DRM_MODE_OBJECT_PLANE && (plane == 1 || plane == 2));
     if (plane == 2 && property_read_failure) { errno = EIO; return NULL; }
     drmModeObjectProperties *res = calloc(1, sizeof(*res));
-    res->props = calloc(14, sizeof(uint32_t)); res->prop_values = calloc(14, sizeof(uint64_t));
+    res->props = calloc(16, sizeof(uint32_t)); res->prop_values = calloc(16, sizeof(uint64_t));
     for (int i = 0; i < 13; ++i) {
         if ((missing_zpos && i == PEN_ZPOS) || (missing_property && i == PEN_DST_W)) continue;
         if (plane == 2 && ((missing_fb && i == PEN_FB) || (missing_crtc && i == PEN_CRTC))) continue;
@@ -114,9 +120,10 @@ drmModeObjectProperties *drmModeObjectGetProperties(int fd, uint32_t plane, uint
         if (i == PEN_CRTC) value = plane == 1 ? (host_missing?0:50) : occupied_overlay ? 50 : occupied_crtc;
         if (plane == 2 && ((wide_fb && i == PEN_FB) || (wide_crtc && i == PEN_CRTC))) value |= UINT64_C(1) << 32;
         if (i == PEN_ZPOS) value = plane == 1 ? primary_zpos : 0;
-        if (i == 12) value = plane == 1 ? DRM_PLANE_TYPE_PRIMARY : DRM_PLANE_TYPE_OVERLAY;
+        if (i == 12) value = plane == 1 || candidate_primary ? DRM_PLANE_TYPE_PRIMARY : DRM_PLANE_TYPE_OVERLAY;
         res->prop_values[res->count_props++] = value;
     }
+    if(plane==2 && window_name){res->props[res->count_props]=23;res->prop_values[res->count_props++]=1;}
     if (plane == 2 && duplicate_fb) {
         res->props[res->count_props] = 10 + PEN_FB;
         res->prop_values[res->count_props++] = occupied_fb;
@@ -131,16 +138,18 @@ void drmModeFreeObjectProperties(drmModeObjectProperties *res)
 drmModePropertyRes *drmModeGetProperty(int fd, uint32_t id)
 {
     ++metadata_queries;
-    assert(fd == 7 && id >= 10 && id <= 22);
+    assert(fd == 7 && id >= 10 && id <= 23);
     drmModePropertyRes *res = calloc(1, sizeof(*res));
     res->prop_id = id; strcpy(res->name, names[id - 10]);
     if (id == PEN_ZPOS + 10) {
         res->flags = DRM_MODE_PROP_RANGE;
         res->count_values = 2; res->values = calloc(2, sizeof(uint64_t)); res->values[1] = 3;
     }
+    if(id==23){res->flags=DRM_MODE_PROP_BITMASK;res->count_enums=1;
+        res->enums=calloc(1,sizeof(*res->enums));snprintf(res->enums[0].name,sizeof(res->enums[0].name),"%s",window_name);}
     return res;
 }
-void drmModeFreeProperty(drmModePropertyRes *prop) { free(prop->values); free(prop); }
+void drmModeFreeProperty(drmModePropertyRes *prop) { free(prop->enums);free(prop->values); free(prop); }
 drmModeAtomicReq *drmModeAtomicAlloc(void) { return calloc(1, sizeof(drmModeAtomicReq)); }
 void drmModeAtomicFree(drmModeAtomicReq *req) { free(req); }
 int drmModeAtomicAddProperty(drmModeAtomicReq *req, uint32_t object, uint32_t prop, uint64_t value)
@@ -216,10 +225,21 @@ static void reset(void)
     probe_test_count=legacy_count=0;event_cookie=0;
     poll_timeout=false;gem_closes=0;
     inactive_crtc=probe_io_error=host_missing=false;
+    window_name=NULL;candidate_primary=false;
 }
+
+#include "../platform/pen-kms.c"
 
 int main(void)
 {
+    const char compatible[]="rockchip,rk3566-cherry\0rockchip,rk3566\0";
+    assert(pen_plane_soc("rockchip",compatible,sizeof(compatible)-1)==PEN_PLANE_RK3566);
+    assert(pen_plane_soc("rknpu",compatible,sizeof(compatible)-1)==PEN_PLANE_GENERIC);
+    assert(pen_plane_soc("rockchip","rockchip,rk3566-cherry",22)==PEN_PLANE_GENERIC);
+    assert(!pen_plane_linear(PEN_PLANE_RK3566,"Smart1-win0"));
+    assert(!pen_plane_linear(PEN_PLANE_RK3566,"Esmart1-win0"));
+    assert(!pen_plane_linear(PEN_PLANE_RK3566,"Cluster0-win0"));
+    assert(pen_plane_linear(PEN_PLANE_RK3568,"Smart1-win0"));
     struct pen_panel_mm mm={0};
     assert(pen_kms_connector_crtc(7,"DSI-1",&mm)==50 && mm.width==50 && mm.height==100);
     drmModeModeInfo native={.hdisplay=480,.vdisplay=960};
@@ -362,6 +382,19 @@ int main(void)
     assert(!pen_kms_disable(&kms));
     reset();probe_io_error=true;
     assert(pen_kms_open(&kms,7,0,266,960,107,0)<0&&errno==EIO&&probe_test_count==1&&!legacy_count);
-    puts("pen-kms: capability fallback, atomic ownership, legacy retirement and stale-event tests passed");
+    reset();candidate_primary=true;window_name="Smart0-win0";
+    assert(!open_mode_policy(&kms,7,0,266,960,107,0,PEN_DISPLAY_AUTO,PEN_PLANE_RK3566));
+    assert(kms.plane==2&&kms.primary==1&&kms.selected_type==DRM_PLANE_TYPE_PRIMARY);
+    assert(!pen_kms_present(&kms,201,-1));assert(!pen_kms_disable(&kms));
+    reset();candidate_primary=true;window_name="Smart0-win0";
+    assert(open_mode_policy(&kms,7,0,266,960,107,0,PEN_DISPLAY_AUTO,PEN_PLANE_GENERIC)<0&&!commit_count);
+    reset();candidate_primary=true;window_name="Smart0-win0";occupied_overlay=true;
+    assert(open_mode_policy(&kms,7,0,266,960,107,0,PEN_DISPLAY_AUTO,PEN_PLANE_RK3566)<0&&!commit_count);
+    const char *bad_windows[]={"Smart1-win0","Esmart1-win0","Cluster0-win0","Cluster1-win0",""};
+    for(unsigned i=0;i<sizeof(bad_windows)/sizeof(*bad_windows);++i){
+        reset();window_name=bad_windows[i];
+        assert(open_mode_policy(&kms,7,0,266,960,107,0,PEN_DISPLAY_AUTO,PEN_PLANE_RK3566)<0&&!commit_count);
+    }
+    puts("pen-kms: capability selection, inactive-primary ownership, mirror/AFBC rejection, sleep and retirement passed");
     return 0;
 }

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative */
 #define _POSIX_C_SOURCE 200809L
 #include "pen-kms.h"
+#include "pen-plane-capabilities.h"
 
 #include <errno.h>
 #include <limits.h>
@@ -12,6 +13,8 @@
 #include <time.h>
 #include <drm_fourcc.h>
 #include <xf86drm.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 static const char *const property_names[PEN_PROPERTY_COUNT] = {
     "FB_ID", "CRTC_ID", "SRC_X", "SRC_Y", "SRC_W", "SRC_H",
@@ -23,7 +26,25 @@ struct plane_info {
     uint32_t properties[PEN_PROPERTY_COUNT];
     uint64_t zpos, min_zpos, max_zpos;
     bool has_zpos, mutable_zpos, xrgb, argb;
+    char name[DRM_PROP_NAME_LEN];
 };
+
+static enum pen_plane_soc plane_soc(int fd)
+{
+    drmVersionPtr version=drmGetVersion(fd);
+    if(!version)return PEN_PLANE_GENERIC;
+    enum pen_plane_soc soc=PEN_PLANE_GENERIC;
+    if(version->name && version->name_len==8 && !memcmp(version->name,"rockchip",8)) {
+        int compatible=open("/sys/firmware/devicetree/base/compatible",O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
+        if(compatible>=0) {
+            char bytes[513];ssize_t count;
+            do{count=read(compatible,bytes,sizeof(bytes));}while(count<0 && errno==EINTR);
+            if(count>0)soc=pen_plane_soc("rockchip",bytes,(size_t)count);
+            close(compatible);
+        }
+    }
+    drmFreeVersion(version);return soc;
+}
 
 static drmModeAtomicReq *present_request(struct pen_kms *, uint32_t, int);
 static _Thread_local struct pen_kms *dispatching;
@@ -153,6 +174,13 @@ static int inspect_plane(int fd, uint32_t id, struct plane_info *info)
         if (!prop) goto fail;
         uint64_t value = props->prop_values[i];
         if (!strcmp(prop->name, "type")) info->type = (uint32_t)value;
+        if(!strcmp(prop->name,"NAME") && (prop->flags&DRM_MODE_PROP_BITMASK) && prop->count_enums<=64) {
+            for(int j=0;j<prop->count_enums;++j)if(prop->enums[j].value<64 &&
+                value&(UINT64_C(1)<<prop->enums[j].value)) {
+                if(info->name[0]){drmModeFreeProperty(prop);errno=EPROTO;goto fail;}
+                snprintf(info->name,sizeof(info->name),"%s",prop->enums[j].name);
+            }
+        }
         for (int j = 0; j < PEN_PROPERTY_COUNT; ++j) {
             if (strcmp(prop->name, property_names[j])) continue;
             info->properties[j] = prop->prop_id;
@@ -223,8 +251,8 @@ unsigned pen_kms_navigation_dpi(const drmModeModeInfo *mode, struct pen_panel_mm
     return (unsigned)((x+y)/2+0.5);
 }
 
-int pen_kms_open_mode(struct pen_kms *kms, int fd, uint32_t hint,
-                 int width, int height, int x, int y, enum pen_display_preset preset)
+static int open_mode_policy(struct pen_kms *kms, int fd, uint32_t hint,
+                 int width, int height, int x, int y, enum pen_display_preset preset,enum pen_plane_soc soc)
 {
     memset(kms, 0, sizeof(*kms));
     kms->fd = fd;
@@ -314,9 +342,12 @@ int pen_kms_open_mode(struct pen_kms *kms, int fd, uint32_t hint,
       if ((!upper&&!alpha) || (!legacy&&!atomic) || !host_order ||
           (preset==PEN_DISPLAY_UPPER_ATOMIC && path!=1) ||
           (preset==PEN_DISPLAY_UPPER_LEGACY && path!=2))continue;
+      for(int kind=0;kind<2;++kind) {
       for (uint32_t i = 0; i < planes->count_planes; ++i) {
         struct plane_info *entry = &entries[i];
-        if (entry->type != DRM_PLANE_TYPE_OVERLAY || entry->crtc || entry->fb ||
+        bool candidate=kind==0?entry->type==DRM_PLANE_TYPE_OVERLAY:
+            entry->type==DRM_PLANE_TYPE_PRIMARY && pen_plane_unused_primary(soc,entry->name);
+        if (!candidate || !pen_plane_linear(soc,entry->name) || entry->crtc || entry->fb ||
             !(entry->possible_crtcs & (1u << pipe)) || !entry->has_zpos ||
             (!entry->xrgb && !entry->argb)) continue;
         uint64_t z=entry->min_zpos;
@@ -328,6 +359,7 @@ int pen_kms_open_mode(struct pen_kms *kms, int fd, uint32_t hint,
         for (int j = PEN_FB; j <= (legacy?PEN_CRTC:PEN_DST_H); ++j) complete &= entry->properties[j] != 0;
         if (!complete) continue;
         kms->plane = entry->id;
+        kms->selected_type=entry->type;
         kms->format = entry->xrgb ? DRM_FORMAT_XRGB8888 : DRM_FORMAT_ARGB8888;
         kms->mutable_zpos = entry->mutable_zpos;
         kms->zpos = z;kms->original_zpos=entry->zpos;
@@ -346,6 +378,7 @@ int pen_kms_open_mode(struct pen_kms *kms, int fd, uint32_t hint,
         drmModeFreeResources(res);
         return 0;
       }
+      }
     }
     errno = ENOSPC;
 fail_planes:
@@ -354,6 +387,10 @@ fail_res:
     drmModeFreeResources(res);
     return -1;
 }
+
+int pen_kms_open_mode(struct pen_kms *kms,int fd,uint32_t hint,int width,int height,int x,int y,
+    enum pen_display_preset preset)
+{ return open_mode_policy(kms,fd,hint,width,height,x,y,preset,plane_soc(fd)); }
 
 int pen_kms_open(struct pen_kms *kms,int fd,uint32_t hint,int width,int height,int x,int y)
 { return pen_kms_open_mode(kms,fd,hint,width,height,x,y,PEN_DISPLAY_AUTO); }

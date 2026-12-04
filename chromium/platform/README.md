@@ -141,11 +141,23 @@ active mode is unreadable. Requested launch geometry must still agree.
 
 The host passes `CHROMIUM_DRM_DEVICE` and `CHROMIUM_DRM_CONNECTOR` to the
 native session. Weston rechecks the live connector/encoder on that card
-before it selects a CRTC and a free overlay. The Mali GBM probe, browser
+before it selects a CRTC and an unused independent scanout plane. The Mali GBM probe, browser
 render-node override and Rockchip GEM fallback use the same primary device.
 This targets the existing Mali-on-display-GBM pipeline, not a generic
 cross-GPU buffer importer. Standalone diagnostic actors may select their
 known test card explicitly.
+
+RK356x Cluster windows require AFBC; RK3566's second window set mirrors the
+first and cannot fetch independent buffers. Some older drivers advertise
+linear formats and accept test-only commits for these unsupported paths.
+The platform corrects those capabilities using the Rockchip DRM driver,
+device-tree SoC compatible, and exported window names, not product names or
+firmware fingerprints. Normal overlay candidates remain first choice. On
+RK3566, an unbound independent Smart0/Esmart0 marked PRIMARY may be used when
+no suitable overlay remains, provided its CRTC mask and test-only submission
+pass. The currently bound system primary, occupied planes and cursors are
+never candidates. Resume and withdrawal retain the same ownership checks;
+this does not grant permission to modeset or acquire DRM master.
 
 An existing Mali driver stays system-owned. In the normal g29 profile a
 missing `/dev/dma_heap/system` is not evidence that a borrowed driver's
