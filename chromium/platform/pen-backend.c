@@ -517,6 +517,17 @@ static bool display_current(struct pen_backend *b,uint64_t now)
     return b->kms.placement==PEN_UNDERLAY ||
         (b->display_allowed && pen_touch_fresh(b->display_lease.observed_ns,now));
 }
+static int withdraw_scanout(struct pen_backend *b)
+{
+    pen_input_set_display_visible(b->input,false);
+    if(b->kms.current_fb && pen_kms_disable(&b->kms))return -1;
+    if(b->output && b->output->kms_frame) {
+        struct pen_frame *frame=b->output->kms_frame;
+        b->output->kms_frame=NULL;cancel_kms_sources(b->output);
+        complete_present(b->output,frame,b->output->kms_started,false);
+    }
+    return 0;
+}
 static int present(struct pen_output *output,struct pen_frame *frame)
 {
     struct pen_backend *b=backend(output->base.compositor);
@@ -529,7 +540,15 @@ static int present(struct pen_output *output,struct pen_frame *frame)
     struct pen_frame_timing *timing=pen_trace_current(output->trace);
     if(timing)timing->atomic_begin_ns=start;
     int result=pen_kms_present(&b->kms,frame->fb,-1);
-    if(result<0){log_kms_failure(&b->kms,"present");presentation_failed(output);return -1;}
+    if(result<0){
+        if(errno==EAGAIN && b->kms.failure_stage && !strcmp(b->kms.failure_stage,"crtc-inactive")) {
+            if(withdraw_scanout(b)){log_kms_failure(&b->kms,"withdraw");presentation_failed(output);return -1;}
+            b->display_allowed=false;
+            return complete_present(output,frame,start,false);
+        }
+        log_kms_failure(&b->kms,"present");presentation_failed(output);return -1;
+    }
+    if(b->kms.placement==PEN_UNDERLAY)pen_input_set_display_visible(b->input,true);
     if(!result)return complete_present(output,frame,start,true);
     output->kms_frame=frame;output->kms_started=start;
     struct wl_event_loop *loop=wl_display_get_event_loop(output->base.compositor->wl_display);
@@ -550,27 +569,32 @@ static int display_refresh(void *data)
         pen_display_accept(&lease,&b->display_lease,session,b->generation,now);
     if(valid)b->display_lease=lease.focus;
     bool allowed=valid && pen_display_granted(&lease);
-    if(allowed && !b->display_allowed && pen_kms_resume(&b->kms)) {
-        log_kms_failure(&b->kms,"resume");
-        pen_input_set_display_visible(b->input,false);
-        if(b->output)presentation_failed(b->output);
-        return -1;
+    unsigned reason=valid?lease.focus.reason:0;
+    if(allowed) {
+        int active=pen_kms_display_active(&b->kms);
+        if(active<0){log_kms_failure(&b->kms,"monitor");pen_input_set_display_visible(b->input,false);
+            if(b->output)presentation_failed(b->output);
+            return -1;}
+        if(!active){allowed=false;reason=PEN_FOCUS_POWER;}
     }
-    if(!allowed)pen_input_set_display_visible(b->input,false);
-    if(!allowed && b->kms.current_fb) {
-        if(pen_kms_disable(&b->kms)) {
+    if(allowed && !b->display_allowed && pen_kms_resume(&b->kms)) {
+        if(errno==EAGAIN && b->kms.failure_stage &&
+            (!strcmp(b->kms.failure_stage,"crtc-inactive") || !strcmp(b->kms.failure_stage,"resume-host-pending"))) {
+            allowed=false;reason=PEN_FOCUS_POWER;
+        } else {
+            log_kms_failure(&b->kms,"resume");pen_input_set_display_visible(b->input,false);
+            if(b->output)presentation_failed(b->output);
+            return -1;
+        }
+    }
+    if(!allowed) {
+        if(withdraw_scanout(b)) {
             log_kms_failure(&b->kms,"withdraw");
             b->retain_scanout=true;
             if(b->output)presentation_failed(b->output);
             return -1;
         }
-        if(b->output && b->output->kms_frame) {
-            struct pen_frame *frame=b->output->kms_frame;
-            b->output->kms_frame=NULL;cancel_kms_sources(b->output);
-            complete_present(b->output,frame,b->output->kms_started,false);
-        }
     }
-    unsigned reason=valid?lease.focus.reason:0;
     if(allowed!=b->display_allowed || reason!=b->display_reason) {
         weston_log("Pen display lease: allowed=%d reason=%u generation=%u\n",allowed,
             reason,b->generation);

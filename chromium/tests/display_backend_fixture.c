@@ -51,7 +51,7 @@ static struct pen_backend b;
 static uint64_t clock_ns=1000000000;
 static uint32_t physical_fb;
 static int submit_result=1,failures,freed,damage;
-static bool disable_failure,irq_ready;
+static bool disable_failure,irq_ready,display_off,host_pending,present_off_race;
 static struct pen_frame_timing *pen_trace_current(struct pen_frame_timing *t){return t;}
 static void pen_trace_finish(struct pen_frame_timing *t,uint64_t ns){(void)t;(void)ns;}
 static void weston_presentation_feedback_discard_list(unsigned *feedback){*feedback=0;}
@@ -83,12 +83,17 @@ static void frame_free(struct pen_output *o,struct pen_frame *f)
 static void log_kms_failure(const struct pen_kms *k,const char *operation){(void)k;(void)operation;}
 static void presentation_failed(struct pen_output *o){(void)o;++failures;}
 int pen_kms_present(struct pen_kms *k,uint32_t fb,int fence)
-{assert(!k->pending&&fence==-1);k->current_fb=fb;k->pending=submit_result==1;if(!k->pending)physical_fb=fb;return submit_result;}
+{assert(!k->pending&&fence==-1);
+ if(present_off_race){k->failure_stage="crtc-inactive";errno=EAGAIN;return -1;}
+ k->current_fb=fb;k->pending=submit_result==1;if(!k->pending)physical_fb=fb;return submit_result;}
 int pen_kms_disable(struct pen_kms *k)
 {if(disable_failure){errno=EIO;return -1;}k->current_fb=0;k->pending=false;physical_fb=0;return 0;}
 int pen_kms_dispatch(struct pen_kms *k)
 {if(irq_ready&&k->pending){k->pending=false;physical_fb=k->current_fb;return 1;}return 0;}
-int pen_kms_resume(struct pen_kms *k){assert(!k->current_fb);return 0;}
+int pen_kms_display_active(struct pen_kms *k)
+{if(display_off){k->failure_stage="crtc-inactive";errno=EAGAIN;return 0;}return 1;}
+int pen_kms_resume(struct pen_kms *k){assert(!k->current_fb);
+ if(host_pending){k->failure_stage="resume-host-pending";errno=EAGAIN;return -1;}return 0;}
 static int display_refresh(void *);
 #include "display-callbacks.inc"
 
@@ -133,22 +138,38 @@ int main(void)
     output.base.feedback_list=3;
     assert(finish_frame(&output)==1&&!output.base.feedback_list);
     assert(output.metrics.frames==1&&input.cancellations==1);
+    ++clock_ns;publish(b.display_dir,session,3,PEN_FOCUS_CLEAR);
+    assert(!display_refresh(&b)&&b.display_allowed);
+    output.pending=(struct pen_frame){.fb=109,.bo=&b};submit_result=0;
+    assert(!present(&output,&output.pending)&&physical_fb==109);
+    display_off=true;
+    assert(!display_refresh(&b)&&!b.display_allowed&&!input.permitted&&!physical_fb&&!b.kms.current_fb);
+    for(int i=0;i<20;++i)assert(!display_refresh(&b)&&!failures);
+    display_off=false;host_pending=true;
+    assert(!display_refresh(&b)&&!b.display_allowed&&!input.permitted);
+    host_pending=false;
+    assert(!display_refresh(&b)&&b.display_allowed&&input.permitted);
+    present_off_race=true;output.pending=(struct pen_frame){.fb=110,.bo=&b};
+    assert(!present(&output,&output.pending)&&!failures&&!b.kms.current_fb&&!b.display_allowed);
+    present_off_race=false;
+    assert(!display_refresh(&b)&&b.display_allowed);
+    submit_result=1;
     publish(b.display_dir,session,1,PEN_FOCUS_CLEAR);
     assert(!display_refresh(&b)&&!b.display_allowed);
-    ++clock_ns;publish(b.display_dir,session,3,PEN_FOCUS_CLEAR);
+    ++clock_ns;publish(b.display_dir,session,4,PEN_FOCUS_CLEAR);
     assert(!display_refresh(&b)&&b.display_allowed);
     clock_ns+=PEN_TOUCH_LEASE_NS;
     assert(!display_refresh(&b)&&!b.display_allowed);
-    ++clock_ns;publish(b.display_dir,session,4,PEN_FOCUS_CLEAR);
+    ++clock_ns;publish(b.display_dir,session,5,PEN_FOCUS_CLEAR);
     assert(!display_refresh(&b)&&b.display_allowed);
     /* A late renewed lease must not retire a frame still in physical scanout. */
     output.pending=(struct pen_frame){.fb=103,.bo=&b};submit_result=0;
     assert(!present(&output,&output.pending)&&physical_fb==103);
     clock_ns+=PEN_TOUCH_LEASE_NS;
-    publish(b.display_dir,session,5,PEN_FOCUS_CLEAR);
+    publish(b.display_dir,session,6,PEN_FOCUS_CLEAR);
     output.pending=(struct pen_frame){.fb=104,.bo=&b};submit_result=1;
     assert(!present(&output,&output.pending)&&physical_fb==103&&output.kms_frame);
-    disable_failure=true;++clock_ns;publish(b.display_dir,session,6,PEN_FOCUS_IME);
+    disable_failure=true;++clock_ns;publish(b.display_dir,session,7,PEN_FOCUS_IME);
     int before=freed;
     assert(display_refresh(&b)<0&&failures==1&&b.retain_scanout&&freed==before);
     assert(output.gpu.fb==103&&output.pending.fb==104);

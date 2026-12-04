@@ -9,7 +9,7 @@ root=Path(__file__).resolve().parents[2]
 source=(root/'chromium/platform/pen-backend.c').read_text()
 signatures=('static int finish_frame(void *data)', 'static int complete_present(', 'static void cancel_kms_sources(',
     'static int kms_ready(', 'static int kms_timeout(', 'static bool display_current(',
-    'static int present(', 'static int display_refresh(void *data)\n{')
+    'static int withdraw_scanout(', 'static int present(', 'static int display_refresh(void *data)\n{')
 actual='\n'.join(method(source,s) for s in signatures)
 if subprocess.run(['pkg-config','--exists','libdrm']).returncode==0:
     flags=subprocess.check_output(['pkg-config','--cflags','libdrm'],text=True).split()

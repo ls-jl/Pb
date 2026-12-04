@@ -358,7 +358,20 @@ fail_res:
 int pen_kms_open(struct pen_kms *kms,int fd,uint32_t hint,int width,int height,int x,int y)
 { return pen_kms_open_mode(kms,fd,hint,width,height,x,y,PEN_DISPLAY_AUTO); }
 
-static int still_owned(struct pen_kms *kms)
+int pen_kms_display_active(struct pen_kms *kms)
+{
+    kms->failure_stage="crtc-read";
+    drmModeCrtc *crtc=drmModeGetCrtc(kms->fd,kms->crtc);
+    if(!crtc)return -1;
+    bool active=crtc->mode_valid;
+    bool unchanged=active && !memcmp(&crtc->mode,&kms->mode,sizeof(kms->mode));
+    drmModeFreeCrtc(crtc);
+    if(!active){kms->failure_stage="crtc-inactive";errno=EAGAIN;return 0;}
+    if(!unchanged){kms->failure_stage="crtc-mode";errno=ESTALE;return -1;}
+    kms->failure_stage=NULL;return 1;
+}
+
+static int still_owned(struct pen_kms *kms,bool require_active)
 {
     /* Property IDs are immutable for this open DRM object. Read fresh values,
      * not their names/format metadata, on every present and disable. */
@@ -390,12 +403,7 @@ static int still_owned(struct pen_kms *kms)
         errno = EBUSY;
         return -1;
     }
-    kms->failure_stage = "crtc-read";
-    drmModeCrtc *crtc = drmModeGetCrtc(kms->fd, kms->crtc);
-    if (!crtc) return -1;
-    bool unchanged = crtc->mode_valid && !memcmp(&crtc->mode, &kms->mode, sizeof(kms->mode));
-    drmModeFreeCrtc(crtc);
-    if (!unchanged) { kms->failure_stage = "crtc-mode"; errno = ESTALE; return -1; }
+    if(require_active && pen_kms_display_active(kms)!=1)return -1;
     return 0;
 invalid:
     drmModeFreeObjectProperties(props);
@@ -410,10 +418,11 @@ static int add(drmModeAtomicReq *req, struct pen_kms *kms, int property, uint64_
 
 int pen_kms_resume(struct pen_kms *kms)
 {
-    if(still_owned(kms))return -1;
+    if(still_owned(kms,true))return -1;
     kms->failure_stage="resume-order";
     struct plane_info host,own;
     if(inspect_plane(kms->fd,kms->primary,&host) || inspect_plane(kms->fd,kms->plane,&own))return -1;
+    if(!host.fb && !host.crtc){kms->failure_stage="resume-host-pending";errno=EAGAIN;return -1;}
     if(!host.has_zpos || !own.has_zpos || host.crtc!=kms->crtc || !host.fb || own.fb || own.crtc ||
         (own.zpos!=kms->original_zpos && own.zpos!=kms->zpos) ||
         (kms->placement==PEN_UPPER_OVERLAY?kms->zpos<=host.zpos:kms->zpos>=host.zpos)) {
@@ -425,7 +434,7 @@ int pen_kms_resume(struct pen_kms *kms)
 static drmModeAtomicReq *present_request(struct pen_kms *kms, uint32_t fb, int fence)
 {
     if (!fb) { kms->failure_stage = "framebuffer"; errno = EINVAL; return NULL; }
-    if (still_owned(kms)) return NULL;
+    if (still_owned(kms,true)) return NULL;
     kms->failure_stage = "request-allocate";
     drmModeAtomicReq *req = drmModeAtomicAlloc();
     if (!req) return NULL;
@@ -447,7 +456,7 @@ int pen_kms_present(struct pen_kms *kms, uint32_t fb, int fence)
     if(kms->pending || kms->completion_failed){errno=EBUSY;return -1;}
     if(kms->submission==PEN_LEGACY) {
         if(!fb || fence>=0){errno=EINVAL;return -1;}
-        if(still_owned(kms))return -1;
+        if(still_owned(kms,true))return -1;
         kms->failure_stage="legacy-order";
         if(kms->mutable_zpos && drmModeObjectSetProperty(kms->fd,kms->plane,DRM_MODE_OBJECT_PLANE,
             kms->properties[PEN_ZPOS],kms->zpos))return -1;
@@ -482,7 +491,14 @@ int pen_kms_disable(struct pen_kms *kms)
 {
     kms->failure_stage = NULL; kms->observed_plane = false;
     if (!kms->current_fb) return 0;
-    if (still_owned(kms)) return -1;
+    /* Withdrawal changes only our plane, even if the host powered its CRTC
+     * off first. A fresh zero/zero read also proves that the host retired it. */
+    if (still_owned(kms,false)) {
+        if(!kms->observed_plane || strcmp(kms->failure_stage,"plane-ownership") ||
+            kms->observed_fb || kms->observed_crtc)return -1;
+        kms->current_fb=0;kms->pending=false;kms->completion_failed=false;
+        kms->completion_cookie=0;kms->tested=false;kms->failure_stage=NULL;return 0;
+    }
     if(kms->submission==PEN_LEGACY) {
         kms->failure_stage="legacy-disable";
         if(drmModeSetPlane(kms->fd,kms->plane,0,0,0,0,0,0,0,0,0,0,0))return -1;

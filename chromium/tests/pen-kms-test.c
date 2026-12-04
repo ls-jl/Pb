@@ -26,7 +26,7 @@ static bool atomic_caps_failure, query_failure, reject_underlay, reject_atomic, 
 static uintptr_t event_cookie;
 static int probe_test_count, legacy_count;
 static bool poll_timeout;
-static bool inactive_crtc,probe_io_error;
+static bool inactive_crtc,probe_io_error,host_missing;
 static int gem_closes;
 static const char *names[] = { "FB_ID", "CRTC_ID", "SRC_X", "SRC_Y", "SRC_W", "SRC_H",
     "CRTC_X", "CRTC_Y", "CRTC_W", "CRTC_H", "zpos", "IN_FENCE_FD", "type" };
@@ -92,8 +92,8 @@ drmModePlane *drmModeGetPlane(int fd, uint32_t plane)
     assert(fd == 7 && (plane == 1 || plane == 2));
     drmModePlane *res = calloc(1, sizeof(*res));
     res->plane_id = plane; res->possible_crtcs = 1;
-    res->fb_id=plane==1?100:occupied_fb;
-    res->crtc_id=plane==1?50:occupied_crtc;
+    res->fb_id=plane==1?(host_missing?0:100):occupied_fb;
+    res->crtc_id=plane==1?(host_missing?0:50):occupied_crtc;
     res->count_formats = 1; res->formats = malloc(sizeof(uint32_t));
     res->formats[0] = DRM_FORMAT_XRGB8888;
     return res;
@@ -110,8 +110,8 @@ drmModeObjectProperties *drmModeObjectGetProperties(int fd, uint32_t plane, uint
         if (plane == 2 && ((missing_fb && i == PEN_FB) || (missing_crtc && i == PEN_CRTC))) continue;
         res->props[res->count_props] = 10 + i;
         uint64_t value = 0;
-        if (i == PEN_FB) value = plane == 1 ? 100 : occupied_overlay ? 99 : occupied_fb;
-        if (i == PEN_CRTC) value = plane == 1 || occupied_overlay ? 50 : occupied_crtc;
+        if (i == PEN_FB) value = plane == 1 ? (host_missing?0:100) : occupied_overlay ? 99 : occupied_fb;
+        if (i == PEN_CRTC) value = plane == 1 ? (host_missing?0:50) : occupied_overlay ? 50 : occupied_crtc;
         if (plane == 2 && ((wide_fb && i == PEN_FB) || (wide_crtc && i == PEN_CRTC))) value |= UINT64_C(1) << 32;
         if (i == PEN_ZPOS) value = plane == 1 ? primary_zpos : 0;
         if (i == 12) value = plane == 1 ? DRM_PLANE_TYPE_PRIMARY : DRM_PLANE_TYPE_OVERLAY;
@@ -215,7 +215,7 @@ static void reset(void)
     primary_format=DRM_FORMAT_ARGB8888;atomic_caps_failure=query_failure=reject_underlay=reject_atomic=vblank_failure=false;
     probe_test_count=legacy_count=0;event_cookie=0;
     poll_timeout=false;gem_closes=0;
-    inactive_crtc=probe_io_error=false;
+    inactive_crtc=probe_io_error=host_missing=false;
 }
 
 int main(void)
@@ -338,6 +338,28 @@ int main(void)
     assert(pen_kms_open_mode(&kms,7,0,266,960,107,0,PEN_DISPLAY_UPPER_ATOMIC)<0);
     reset();inactive_crtc=true;
     assert(pen_kms_open(&kms,7,0,266,960,107,0)<0&&errno==EAGAIN);
+    reset();assert(!pen_kms_open_mode(&kms,7,0,266,960,107,0,PEN_DISPLAY_UPPER_ATOMIC));
+    assert(!pen_kms_present(&kms,201,-1));
+    inactive_crtc=true;
+    int asleep_commits=commit_count;
+    assert(!pen_kms_display_active(&kms)&&errno==EAGAIN&&!strcmp(kms.failure_stage,"crtc-inactive"));
+    assert(pen_kms_present(&kms,202,-1)<0&&errno==EAGAIN&&commit_count==asleep_commits);
+    assert(!pen_kms_disable(&kms)&&!kms.current_fb&&!occupied_fb);
+    assert(pen_kms_resume(&kms)<0&&errno==EAGAIN);
+    inactive_crtc=false;host_missing=true;
+    assert(pen_kms_resume(&kms)<0&&errno==EAGAIN&&!strcmp(kms.failure_stage,"resume-host-pending"));
+    host_missing=false;assert(!pen_kms_resume(&kms));
+    assert(!pen_kms_present(&kms,202,-1));
+    inactive_crtc=true;occupied_fb=occupied_crtc=0;asleep_commits=commit_count;
+    assert(!pen_kms_disable(&kms)&&!kms.current_fb&&commit_count==asleep_commits);
+    inactive_crtc=false;assert(!pen_kms_resume(&kms));
+    assert(!pen_kms_present(&kms,203,-1));
+    inactive_crtc=true;occupied_overlay=true;asleep_commits=commit_count;
+    assert(pen_kms_disable(&kms)<0&&errno==EBUSY&&kms.current_fb==203&&commit_count==asleep_commits);
+    occupied_overlay=false;inactive_crtc=false;changed_mode=true;
+    assert(pen_kms_display_active(&kms)<0&&errno==ESTALE);
+    assert(pen_kms_present(&kms,204,-1)<0&&errno==ESTALE);
+    assert(!pen_kms_disable(&kms));
     reset();probe_io_error=true;
     assert(pen_kms_open(&kms,7,0,266,960,107,0)<0&&errno==EIO&&probe_test_count==1&&!legacy_count);
     puts("pen-kms: capability fallback, atomic ownership, legacy retirement and stale-event tests passed");
