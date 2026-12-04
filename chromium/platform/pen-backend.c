@@ -103,6 +103,8 @@ struct pen_output {
     struct pen_frame_metrics metrics;
     struct pen_frame_trace *trace;
     bool renderer_initialized, gpu_fault, gl_damage_initialized, output_fence_fallback;
+    bool output_fence_checked, output_fence_eligible;
+    struct pen_output_fence_api output_fence_api;
     uint64_t gl_full_frames, gl_damage_frames;
     int capture_server, capture_client;
     uint32_t capture_serial;
@@ -749,20 +751,25 @@ static int paint_gl_frame(struct pen_output *output, pixman_region32_t *damage)
     }
     base->compositor->renderer->repaint_output(base,&region);
     pixman_region32_fini(&region);
-    EGLDisplay display=eglGetCurrentDisplay();
-    EGLContext context=eglGetCurrentContext();
+    if(!output->output_fence_checked) {
+        output->output_fence_checked=true;
+        output->output_fence_eligible=pen_output_fence_api_load(&output->output_fence_api) &&
+            pen_output_fence_candidate(&output->output_fence_api);
+    }
+    EGLDisplay display=output->output_fence_eligible?output->output_fence_api.display():EGL_NO_DISPLAY;
+    EGLContext context=output->output_fence_eligible?output->output_fence_api.context():EGL_NO_CONTEXT;
     struct pen_frame_timing *timing=pen_trace_current(output->trace);
     if(timing)timing->render_done_ns=monotonic_ns();
     if(frame_from_gbm(output,&output->pending))return -1;
     output->fence_fd=b->gl->create_fence_fd(base);
-    if(output->fence_fd<0) {
-        output->fence_fd=pen_output_fence(display,context);
+    if(output->fence_fd<0 && output->output_fence_eligible) {
+        output->fence_fd=pen_output_fence(&output->output_fence_api,display,context);
         if(output->fence_fd>=0 && !output->output_fence_fallback) {
             output->output_fence_fallback=true;
             weston_log("Pen GPU op=prepare stage=8 result=1\n");
         }
     }
-    if(output->fence_fd<0){errno=ENOTSUP;return gpu_prepare_failed(6);}
+    if(output->fence_fd<0){if(!output->output_fence_eligible)errno=ENOTSUP;return gpu_prepare_failed(6);}
     if(watch_fence(output))return gpu_prepare_failed(7);
     output->gl_damage_initialized=true;
     if(partial)++output->gl_damage_frames;else ++output->gl_full_frames;

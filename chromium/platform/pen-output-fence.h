@@ -4,6 +4,7 @@
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES2/gl2.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/sync_file.h>
@@ -11,6 +12,34 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
+
+struct pen_output_fence_api {
+    EGLDisplay (*display)(void);
+    EGLContext (*context)(void);
+    const char *(*query)(EGLDisplay, EGLint);
+    EGLint (*error)(void);
+    GLenum (*gl_error)(void);
+    void (*flush)(void);
+    __eglMustCastToProperFunctionPointerType (*address)(const char *);
+};
+
+static inline bool pen_output_fence_api_load(struct pen_output_fence_api *api)
+{
+    /* No new GL dependency or driver loading in the CPU backend. The scoped
+     * GPU owner already selected and preloaded this exact vendor object. */
+    void *library = dlopen("libmali.so.1", RTLD_NOW | RTLD_NOLOAD | RTLD_LOCAL);
+    if (!library) return false;
+    api->display = (void *)dlsym(library, "eglGetCurrentDisplay");
+    api->context = (void *)dlsym(library, "eglGetCurrentContext");
+    api->query = (void *)dlsym(library, "eglQueryString");
+    api->error = (void *)dlsym(library, "eglGetError");
+    api->gl_error = (void *)dlsym(library, "glGetError");
+    api->flush = (void *)dlsym(library, "glFlush");
+    api->address = (void *)dlsym(library, "eglGetProcAddress");
+    dlclose(library);
+    return api->display && api->context && api->query && api->error &&
+        api->gl_error && api->flush && api->address;
+}
 
 static inline bool pen_output_extension(const char *extensions, const char *name)
 {
@@ -24,30 +53,40 @@ static inline bool pen_output_extension(const char *extensions, const char *name
 /* Some measured legacy drivers export real native sync files without listing
  * the extension. Do not alter EGL's advertised capabilities or enable client
  * explicit-sync. This fence covers only this current output context's work. */
-static inline int pen_output_fence(EGLDisplay display, EGLContext context)
+static inline bool pen_output_fence_candidate(const struct pen_output_fence_api *api)
+{
+    EGLDisplay display = api->display();
+    if (display == EGL_NO_DISPLAY) return false;
+    const char *extensions = api->query(display, EGL_EXTENSIONS);
+    return pen_output_extension(extensions, "EGL_KHR_fence_sync") &&
+        !pen_output_extension(extensions, "EGL_ANDROID_native_fence_sync");
+}
+
+static inline int pen_output_fence(const struct pen_output_fence_api *api,
+                                   EGLDisplay display, EGLContext context)
 {
     if (display == EGL_NO_DISPLAY || context == EGL_NO_CONTEXT ||
-        eglGetCurrentDisplay() != display || eglGetCurrentContext() != context) {
+        api->display() != display || api->context() != context) {
         errno = ENOTSUP;
         return -1;
     }
-    const char *extensions = eglQueryString(display, EGL_EXTENSIONS);
+    const char *extensions = api->query(display, EGL_EXTENSIONS);
     if (!pen_output_extension(extensions, "EGL_KHR_fence_sync") ||
         pen_output_extension(extensions, "EGL_ANDROID_native_fence_sync") ||
-        eglGetError() != EGL_SUCCESS || glGetError() != GL_NO_ERROR) {
+        api->error() != EGL_SUCCESS || api->gl_error() != GL_NO_ERROR) {
         errno = ENOTSUP;
         return -1;
     }
-    PFNEGLCREATESYNCKHRPROC create = (void *)eglGetProcAddress("eglCreateSyncKHR");
-    PFNEGLDESTROYSYNCKHRPROC destroy = (void *)eglGetProcAddress("eglDestroySyncKHR");
-    PFNEGLDUPNATIVEFENCEFDANDROIDPROC duplicate = (void *)eglGetProcAddress("eglDupNativeFenceFDANDROID");
+    PFNEGLCREATESYNCKHRPROC create = (void *)api->address("eglCreateSyncKHR");
+    PFNEGLDESTROYSYNCKHRPROC destroy = (void *)api->address("eglDestroySyncKHR");
+    PFNEGLDUPNATIVEFENCEFDANDROIDPROC duplicate = (void *)api->address("eglDupNativeFenceFDANDROID");
     if (!create || !destroy || !duplicate) { errno = ENOSYS; return -1; }
     const EGLint attributes[] = {
         EGL_SYNC_NATIVE_FENCE_FD_ANDROID, EGL_NO_NATIVE_FENCE_FD_ANDROID, EGL_NONE
     };
     EGLSyncKHR sync = create(display, EGL_SYNC_NATIVE_FENCE_ANDROID, attributes);
     if (sync == EGL_NO_SYNC_KHR) { errno = ENOTSUP; return -1; }
-    glFlush();
+    api->flush();
     int fd = duplicate(display, sync);
     if (!destroy(display, sync)) {
         if (fd >= 0) close(fd);

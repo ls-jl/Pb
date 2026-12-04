@@ -6,6 +6,7 @@
 #include <stdlib.h>
 
 static int scenario,base,created,destroyed,exported,flushed;
+static int loader_case,lookups,unloads;
 static const EGLDisplay display=(EGLDisplay)(uintptr_t)0x1234;
 static const EGLContext context=(EGLContext)(uintptr_t)0x5678;
 EGLDisplay eglGetCurrentDisplay(void) { return display; }
@@ -42,6 +43,24 @@ __eglMustCastToProperFunctionPointerType eglGetProcAddress(const char* name)
     assert(!strcmp(name,"eglDupNativeFenceFDANDROID"));
     return (__eglMustCastToProperFunctionPointerType)duplicate;
 }
+void* __wrap_dlopen(const char* name,int flags)
+{
+    assert(!strcmp(name,"libmali.so.1")&&(flags&RTLD_NOLOAD)&&(flags&RTLD_NOW));
+    return loader_case==1?NULL:(void*)(uintptr_t)42;
+}
+void* __wrap_dlsym(void* library,const char* name)
+{
+    assert(library==(void*)(uintptr_t)42);++lookups;
+    if(!strcmp(name,"eglGetCurrentDisplay"))return (void*)eglGetCurrentDisplay;
+    if(!strcmp(name,"eglGetCurrentContext"))return (void*)eglGetCurrentContext;
+    if(!strcmp(name,"eglQueryString"))return (void*)eglQueryString;
+    if(!strcmp(name,"eglGetError"))return (void*)eglGetError;
+    if(!strcmp(name,"glGetError"))return (void*)glGetError;
+    if(!strcmp(name,"glFlush"))return loader_case==2?NULL:(void*)glFlush;
+    assert(!strcmp(name,"eglGetProcAddress"));return (void*)eglGetProcAddress;
+}
+int __wrap_dlclose(void* library)
+{ assert(library==(void*)(uintptr_t)42);++unloads;return 0; }
 int __wrap_ioctl(int fd,unsigned long request,...)
 {
     assert(fd==exported&&request==SYNC_IOC_FILE_INFO);
@@ -54,13 +73,22 @@ int __wrap_ioctl(int fd,unsigned long request,...)
 int main(void)
 {
     base=open("/dev/null",O_RDONLY|O_CLOEXEC);assert(base>=0);
-    assert(pen_output_fence(EGL_NO_DISPLAY,context)==-1);
-    assert(pen_output_fence(display,EGL_NO_CONTEXT)==-1);
+    const struct pen_output_fence_api api={eglGetCurrentDisplay,eglGetCurrentContext,eglQueryString,
+        eglGetError,glGetError,glFlush,eglGetProcAddress};
+    for(loader_case=0;loader_case<3;++loader_case){
+        struct pen_output_fence_api loaded={0};lookups=unloads=0;
+        assert(pen_output_fence_api_load(&loaded)==(loader_case==0));
+        assert(lookups==(loader_case==1?0:7)&&unloads==(loader_case==1?0:1));
+        if(!loader_case)assert(loaded.display==api.display&&loaded.address==api.address);
+    }
+    assert(pen_output_fence(&api,EGL_NO_DISPLAY,context)==-1);
+    assert(pen_output_fence(&api,display,EGL_NO_CONTEXT)==-1);
     const int errors[]={0,ENOTSUP,ENOTSUP,ENOTSUP,ENOTSUP,ENOTSUP,ENOSYS,ENOTSUP,
                         ENOTSUP,EIO,EINVAL,EIO,EPROTO,0};
     for(scenario=0;scenario<14;++scenario){
         created=destroyed=flushed=0;exported=-1;
-        int fd=pen_output_fence(display,context);
+        assert(pen_output_fence_candidate(&api)==(scenario!=2&&scenario!=3));
+        int fd=pen_output_fence(&api,display,context);
         if(scenario==0||scenario==13){
             assert(fd==exported&&(fcntl(fd,F_GETFD)&FD_CLOEXEC));close(fd);
             assert(created==1&&destroyed==1&&flushed==1);
