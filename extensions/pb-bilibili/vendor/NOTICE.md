@@ -8,6 +8,8 @@
   ISC and included Feather MIT notices in `LUCIDE-LICENSE.txt`.
   The original SVG files are packaged under `icons/`.
 
-No dependency is fetched at extension runtime. The manifest public key provides
+Bundled addon dependencies are never fetched at runtime. The original Bilibili
+site and player continue to load their normal site resources.
+The manifest public key provides
 stable ZIP identity, not a release signature. This extension is independent
 from Bilibili; video, image and account data remain provided by their sites.

@@ -4,18 +4,27 @@ const core = globalThis.PbBiliCore
 let enabled = true, signing = null
 const running = new Map()
 const cancelledBefore = new Map()
-const ua = core.desktopUA(navigator.userAgent)
+const ua = core.desktopUA(navigator.userAgent, navigator.platform)
 async function configure() {
   enabled = (await chrome.storage.local.get('enabled')).enabled !== false
   if (!enabled) { for (const job of running.values()) job.abort(); running.clear() }
   const headers = [{ header: 'User-Agent', operation: 'set', value: ua },
     { header: 'Sec-CH-UA-Mobile', operation: 'set', value: '?0' },
     { header: 'Sec-CH-UA-Platform', operation: 'set', value: '"Linux"' }]
-  await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [1, 2], addRules: !enabled ? [] : [
+  await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [1, 2, 3, 4, 5], addRules: !enabled ? [] : [
     { id: 1, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
-      regexFilter: '^https://((www|m)\\.bilibili\\.com/(\\?|$|video/|search)|search\\.bilibili\\.com/(all|video|\\?|$))', resourceTypes: ['main_frame'] } },
+      regexFilter: '^https://(www|m|search)\\.bilibili\\.com/(\\?|$)', resourceTypes: ['main_frame'] } },
     { id: 2, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
       requestDomains: ['api.bilibili.com'], initiatorDomains: ['www.bilibili.com', 'm.bilibili.com', 'search.bilibili.com'], resourceTypes: ['xmlhttprequest'] } },
+    { id: 3, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
+      regexFilter: '^https://(www|m)\\.bilibili\\.com/video/BV[^/?]+/?(\\?|$)', resourceTypes: ['main_frame'] } },
+    { id: 4, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
+      regexFilter: '^https://(m\\.bilibili\\.com/search/?|search\\.bilibili\\.com/(all|video))(\\?|$)', resourceTypes: ['main_frame'] } },
+    // MSE CDN requests must use the same identity as the page and play API.
+    // Only Bilibili-initiated media requests to its video CDN are affected.
+    { id: 5, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
+      requestDomains: ['bilivideo.com', 'bilivideo.cn'], initiatorDomains: ['www.bilibili.com', 'm.bilibili.com', 'search.bilibili.com'],
+      resourceTypes: ['media', 'xmlhttprequest'] } },
   ] })
   return enabled
 }
@@ -126,7 +135,8 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     try { return await execute(message, sender, controller.signal) }
     finally { clearTimeout(timer); if (running.get(key) === controller) running.delete(key) }
   })().then(data => respond({ ok: true, data }), error => respond({ ok: false,
-    error: error.name === 'AbortError' ? '请求已停止或超时' : core.text(error.message, 180) }))
+    error: error.name === 'AbortError' ? '请求已停止或超时' : error.name === 'TypeError' ? '网络连接不可用，请检查连接后重试' :
+      error.name === 'SyntaxError' ? '站点数据暂时无法解析，可稍后重试或返回原版' : core.text(error.message, 180) }))
   return true
 })
 chrome.tabs.onRemoved.addListener(tab => {

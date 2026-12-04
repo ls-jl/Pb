@@ -12,7 +12,10 @@
     if ((u.hostname === 'search.bilibili.com' && ['/all', '/video', '/'].includes(u.pathname)) ||
         (u.hostname === 'm.bilibili.com' && /^\/search\/?$/.test(u.pathname)))
       return { kind: 'search', keyword: (u.searchParams.get('keyword') || '').slice(0, 100), order: u.searchParams.get('order') || 'totalrank' }
-    if (u.pathname === '/') return { kind: u.hash === '#pb/me' ? 'me' : u.hash === '#pb/settings' ? 'settings' : 'home' }
+    if (u.pathname === '/') {
+      const view = u.searchParams.get('pb_bili_view')
+      return { kind: view === 'me' || u.hash === '#pb/me' ? 'me' : view === 'settings' || u.hash === '#pb/settings' ? 'settings' : 'home' }
+    }
     return null
   }
   function canonical(address) {
@@ -20,12 +23,13 @@
     if (!r) return null
     if (r.kind === 'video') return 'https://www.bilibili.com/video/' + r.bvid + '/' + (r.part > 1 ? '?p=' + r.part : '')
     if (r.kind === 'search') return 'https://search.bilibili.com/all?keyword=' + encodeURIComponent(r.keyword) + '&order=' + encodeURIComponent(r.order)
-    return 'https://www.bilibili.com/' + (r.kind === 'me' ? '#pb/me' : r.kind === 'settings' ? '#pb/settings' : '')
+    return 'https://www.bilibili.com/' + (r.kind === 'me' ? '?pb_bili_view=me' : r.kind === 'settings' ? '?pb_bili_view=settings' : '')
   }
-  function desktopUA(source) {
+  function desktopUA(source, platform = 'Linux aarch64') {
     const version = /(?:Chrome|Chromium)\/([0-9]+(?:\.[0-9]+){0,3})/.exec(source || '')
     if (!version) throw new Error('无法识别 Chromium 版本')
-    return 'Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/' + version[1] + ' Safari/537.36'
+    const architecture = /arm|aarch64/i.test(platform) ? 'aarch64' : 'x86_64'
+    return 'Mozilla/5.0 (X11; Linux ' + architecture + ') AppleWebKit/537.36 (KHTML, like Gecko) Chrome/' + version[1].split('.')[0] + '.0.0.0 Safari/537.36'
   }
   function text(value, limit = 500) {
     return String(value ?? '').replace(/<\/?em\b[^>]*>/gi, '')

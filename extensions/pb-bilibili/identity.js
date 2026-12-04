@@ -19,11 +19,12 @@
   try {
     const version = /(?:Chrome|Chromium)\/([0-9]+(?:\.[0-9]+){0,3})/.exec(navigator.userAgent)
     if (!version) return
-    const ua = 'Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/' + version[1] + ' Safari/537.36'
+    const platform = /arm|aarch64/i.test(navigator.platform) ? 'Linux aarch64' : 'Linux x86_64'
+    const ua = 'Mozilla/5.0 (X11; ' + platform + ') AppleWebKit/537.36 (KHTML, like Gecko) Chrome/' + version[1].split('.')[0] + '.0.0.0 Safari/537.36'
     const native = navigator.userAgentData
     override(Navigator.prototype, 'userAgent', ua)
     override(Navigator.prototype, 'appVersion', ua.replace(/^Mozilla\//, ''))
-    override(Navigator.prototype, 'platform', 'Linux aarch64')
+    override(Navigator.prototype, 'platform', platform)
     if (native) {
       const hints = { brands: native.brands.map(b => ({ brand: b.brand, version: b.version })), mobile: false, platform: 'Linux' }
       override(Navigator.prototype, 'userAgentData', Object.freeze({ ...hints,
