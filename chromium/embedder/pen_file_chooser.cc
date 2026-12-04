@@ -84,7 +84,7 @@ bool FileChooserView::Matches(const uploads::Entry& entry) const {
   const base::FilePath path(entry.path);
   auto extension = base::ToLowerASCII(path.Extension());
   std::string mime;
-  if (!extension.empty()) net::GetMimeTypeFromExtension(extension.substr(1), &mime);
+  if (!extension.empty()) net::GetWellKnownMimeTypeFromExtension(extension.substr(1), &mime);
   for (const auto& value : accepts_) {
     const auto accept = base::ToLowerASCII(base::UTF16ToUTF8(value));
     if ((!accept.empty() && accept.front() == '.' && path.MatchesExtension(accept)) ||
