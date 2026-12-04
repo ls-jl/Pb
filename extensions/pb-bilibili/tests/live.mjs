@@ -1,0 +1,91 @@
+// Real extension loading in an isolated Chromium profile. No injected addon
+// implementation, no fake chrome APIs and no request interception.
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import assert from 'node:assert/strict'
+import { sourceHashes } from './source.mjs'
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const { chromium } = await import(process.env.PB_PLAYWRIGHT_MODULE || 'playwright-core')
+const out = path.resolve(process.env.PB_BILI_EVIDENCE || '/srv/Pb-build/Pb/extensions/bilibili-live')
+await mkdir(out, { recursive: true })
+const profile = await mkdtemp(path.join(out, 'profile-'))
+const inputs = await sourceHashes(root)
+const context = await chromium.launchPersistentContext(profile, { executablePath: process.env.PB_CHROME || '/usr/bin/google-chrome',
+  headless: true, viewport: { width: 960, height: 266 }, hasTouch: true,
+  ignoreDefaultArgs: ['--disable-extensions'],
+  args: ['--enable-unsafe-extension-debugging'], acceptDownloads: false })
+const records = [], failures = []
+try {
+  const cdp = await context.browser().newBrowserCDPSession()
+  const loaded = await cdp.send('Extensions.loadUnpacked', { path: root })
+  records.push({ kind: 'native-extension-load', ...loaded })
+  context.on('serviceworker', worker => {
+    worker.on('console', entry => failures.push('worker: ' + entry.text().slice(0, 500)))
+  })
+  const page = await context.newPage()
+  page.on('pageerror', error => failures.push(error.message))
+  const headers = []
+  page.on('request', r => { if (r.isNavigationRequest()) headers.push({ url: new URL(r.url()).origin + new URL(r.url()).pathname,
+    ua: r.headers()['user-agent'], mobile: r.headers()['sec-ch-ua-mobile'], platform: r.headers()['sec-ch-ua-platform'] }) })
+  for (const [name, url] of [['home', 'https://www.bilibili.com/'], ['search', 'https://search.bilibili.com/all?keyword=Chromium'],
+    ['video', 'https://www.bilibili.com/video/BV1FR1azREux/']]) {
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 })
+    try { await page.waitForFunction(() => document.documentElement.hasAttribute('data-pb-bili-active') || document.querySelector('#pb-bili-recovery'), null, { timeout: 35000 }) }
+    catch (error) {
+      records.push({ kind: 'startup-failure', name, error: error.message,
+        worker: context.serviceWorkers().map(w => w.url()),
+        observed: await page.evaluate(() => ({ title: document.title, host: !!document.getElementById('pb-bili-host'),
+          ua: navigator.userAgent, text: document.body.innerText.slice(0, 250) })) })
+    }
+    if (name === 'video') await page.waitForTimeout(5000)
+    for (const [w, h] of [[960,266],[936,280],[568,1210],[1210,568],[266,960],[280,936]]) {
+      await page.setViewportSize({ width: w, height: h }); await page.waitForTimeout(350)
+      await page.waitForFunction(() => {
+        const root = document.querySelector('#pb-bili-host')?.shadowRoot
+        return !root || [...root.querySelectorAll('.cover img')].slice(0, 2).every(img => img.complete)
+      }, null, { timeout: 8000 }).catch(() => {})
+      const result = await page.evaluate(() => {
+        const root = document.querySelector('#pb-bili-host')?.shadowRoot
+        const box = node => node?.getBoundingClientRect().toJSON()
+        return { active: document.documentElement.hasAttribute('data-pb-bili-active'), viewport: [innerWidth, innerHeight],
+          identity: { ua: navigator.userAgent, mobile: navigator.userAgentData?.mobile },
+          recovery: document.querySelector('#pb-bili-recovery')?.textContent,
+          images: root && [...root.querySelectorAll('.cover img')].slice(0, 2).map(img => ({ complete: img.complete, width: img.naturalWidth })),
+          text: root?.textContent.slice(0, 2500), cards: root?.querySelectorAll('.card').length,
+          nav: box(root?.querySelector('.nav')), main: box(root?.querySelector('main')), grid: box(root?.querySelector('.grid')),
+          gridColumns: root?.querySelector('.grid') && getComputedStyle(root.querySelector('.grid')).gridTemplateColumns,
+          watch: box(root?.querySelector('.watch')), details: box(root?.querySelector('.details')), comments: box(root?.querySelector('.comments')),
+          slot: box(root?.querySelector('.player-slot')), player: box(document.querySelector('[data-pb-bili-player]')),
+          videos: [...document.querySelectorAll('video')].map(v => ({ ready: v.readyState, paused: v.paused, currentTime: v.currentTime, muted: v.muted, error: v.error?.code || null, rect: box(v) })),
+        }
+      })
+      records.push({ kind: 'page', name, width: w, height: h, ...result })
+      await page.screenshot({ path: path.join(out, name + '-' + w + 'x' + h + '.png') })
+    }
+  }
+  records.push({ kind: 'headers', values: headers }, { kind: 'page-errors', values: failures })
+  await writeFile(path.join(out, 'results.json'), JSON.stringify(records, null, 2) + '\n')
+  console.log(JSON.stringify({ extension: loaded.id, pages: records.filter(r => r.kind === 'page').map(r => ({ page: r.name, size: [r.width, r.height], active: r.active, cards: r.cards,
+    images: r.images, recovery: r.recovery, main: r.main, player: r.player })), errors: failures }, null, 2))
+  assert.ok(records.filter(r => r.kind === 'page').every(r => r.active), 'Some pages did not activate; see real-site errors in evidence')
+  assert.deepEqual(await sourceHashes(root), inputs, 'Source changed during the native run')
+  for (const r of records.filter(r => r.kind === 'page')) {
+    assert.ok(r.main && r.main.x >= 0 && r.main.right <= r.width + 1 && r.main.bottom <= r.height + 1, 'Main content escaped the viewport')
+    if (r.name !== 'video') {
+      const columns = r.gridColumns.trim().split(/\s+/).length
+      assert.equal(columns, r.height > r.width && r.width <= 420 ? 1 : 2, 'Wrong feed column count')
+      assert.ok(r.cards > 0 && r.images.every(img => img.complete && img.width > 0), 'Real video thumbnails did not load')
+    }
+    if (r.width > r.height && r.name === 'video') assert.ok(Math.abs(r.details.width - r.comments.width) <= 1, 'Watch columns are not equal')
+  }
+  for (const r of records.filter(r => r.kind === 'page' && r.name === 'video')) {
+    const v = r.videos[0]?.rect, slot = r.slot
+    assert.ok(v && slot && v.width > 0 && v.height > 0 && v.x >= slot.x - 1 && v.y >= slot.y - 1 && v.right <= slot.right + 1 && v.bottom <= slot.bottom + 1,
+      'Official video escaped its slot at ' + r.width + 'x' + r.height)
+  }
+} finally {
+  await writeFile(path.join(out, 'source.sha256.json'), JSON.stringify(inputs, null, 2) + '\n')
+  await writeFile(path.join(out, 'results.json'), JSON.stringify([...records, { kind: 'errors', values: failures }], null, 2) + '\n')
+  await context.close(); await rm(profile, { recursive: true, force: true })
+}

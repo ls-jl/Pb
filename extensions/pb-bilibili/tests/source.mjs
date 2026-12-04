@@ -1,0 +1,9 @@
+import { readFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import path from 'node:path'
+
+export async function sourceHashes(root) {
+  const files = ['manifest.json', 'background.js', 'core.js', 'identity.js', 'content.js', 'native.css', 'ui.css']
+  return Object.fromEntries(await Promise.all(files.map(async file =>
+    [file, createHash('sha256').update(await readFile(path.join(root, file))).digest('hex') ])))
+}

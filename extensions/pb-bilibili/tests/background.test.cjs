@@ -23,7 +23,12 @@ test('worker scopes native document IDs, rejects fetch proxies and retires cance
   context.importScripts = (...names) => names.forEach(name => vm.runInContext(fs.readFileSync(path.join(root, name), 'utf8'), context))
   vm.runInContext(fs.readFileSync(path.join(root, 'background.js'), 'utf8'), context)
   await vm.runInContext('ready', context)
-  assert.equal(rules[0].addRules.length, 2)
+  assert.equal(rules[0].addRules.length, 5)
+  const documentRules = rules[0].addRules.filter(r => r.condition.resourceTypes.includes('main_frame')).map(r => new RegExp(r.condition.regexFilter))
+  for (const url of ['https://www.bilibili.com/', 'https://m.bilibili.com/search?keyword=a',
+    'https://www.bilibili.com/video/BV1FR1azREux/?p=2', 'https://search.bilibili.com/all?keyword=b']) assert.ok(documentRules.some(r => r.test(url)))
+  for (const url of ['https://www.bilibili.com/bangumi/play/ep1', 'https://www.bilibili.com/video/av123',
+    'https://space.bilibili.com/', 'https://search.bilibili.com/all-else', 'https://www.bilibili.com.evil.test/']) assert.ok(!documentRules.some(r => r.test(url)))
   const sender = { id: 'test-extension', tab: { id: 1 }, documentId: 'ABCDEFAB-1234-ABCD-1234-ABCDEF123456', url: 'https://www.bilibili.com/' }
   const call = message => new Promise(resolve => listeners.message(message, sender, resolve))
   const bootstrap = await call({ op: 'bootstrap' })
