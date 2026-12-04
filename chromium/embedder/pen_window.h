@@ -58,6 +58,7 @@ class ExtensionPermissionPrompt;
 class WebDialogView;
 class CapturePrompt;
 class CaptureSessions;
+class FileChooserView;
 class PageCanvasView;
 class ToolButton;
 class PermissionStatusButton;
@@ -85,6 +86,8 @@ class Window final : public content::WebContentsDelegate,
   void RunExtensionTabCommand(ExtensionTabCommand, ExtensionTabCallback);
   void NotifyExtensionTabsChanged();
   content::JavaScriptDialogManager* GetJavaScriptDialogManager(content::WebContents*) override;
+  void RunFileChooser(content::RenderFrameHost*, scoped_refptr<content::FileSelectListener>,
+      const blink::mojom::FileChooserParams&) override;
   void RequestMediaAccessPermission(content::WebContents*, const content::MediaStreamRequest&,
       content::MediaResponseCallback) override;
   bool CheckMediaAccessPermission(content::RenderFrameHost*, const url::Origin&,
@@ -140,6 +143,7 @@ class Window final : public content::WebContentsDelegate,
  private:
   friend class WebDialogView;
   friend class CapturePrompt;
+  friend class FileChooserView;
   friend class ExtensionTabChangeCompletion;
   ExtensionTabResult ExtensionTabsSnapshot(const ExtensionTabCaller&,
       std::optional<int> result_tab_id = std::nullopt);
@@ -496,6 +500,7 @@ class Window final : public content::WebContentsDelegate,
   raw_ptr<views::WebView> internal_view_ = nullptr;
   raw_ptr<WebDialogView> dialogs_ = nullptr;
   raw_ptr<CapturePrompt> capture_prompt_ = nullptr;
+  raw_ptr<FileChooserView> file_chooser_ = nullptr;
   raw_ptr<views::MdTextButton> capture_indicator_ = nullptr;
   raw_ptr<PermissionStatusButton> permission_button_ = nullptr;
   raw_ptr<views::ImageButton> back_ = nullptr;

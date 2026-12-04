@@ -16,6 +16,7 @@
 #include "pen_browser/pen_web_dialog.h"
 #include "pen_browser/pen_capture_permissions.h"
 #include "pen_browser/pen_capture_prompt.h"
+#include "pen_browser/pen_file_chooser.h"
 #include "pen_browser/pen_capture_sessions.h"
 #include "content/public/browser/gpu_data_manager.h"
 #include "pen_browser/pen_ui_geometry.h"
@@ -381,7 +382,7 @@ class ChromeLayout final : public views::LayoutManager {
   ChromeLayout(views::View* toolbar, CapsuleAddressField* address, PermissionStatusButton* permission,
       const std::array<raw_ptr<views::View>, 6>& buttons, PageCanvasView* web,
       views::ProgressBar* progress, views::Button* dismiss, views::ScrollView* tabs,views::View* internal,
-      views::View* header, views::View* dialog, views::View* capture, views::View* indicator, views::View* recovery, views::View* audio_notice, const Panel* panel,
+      views::View* header, views::View* dialog, views::View* capture, views::View* chooser, views::View* indicator, views::View* recovery, views::View* audio_notice, const Panel* panel,
       const CapsuleState* capsule, const bool* can_forward, const bool* dark,
       const bool* fullscreen,int navigation_height,base::RepeatingClosure sync_scroll_tail);
   ~ChromeLayout() override;
@@ -453,6 +454,7 @@ class ChromeLayout final : public views::LayoutManager {
     }
     dialog_->SetBounds(0,0,host->width(),host->height());
     capture_->SetBounds(0,0,host->width(),host->height());
+    chooser_->SetBoundsRect(host->GetLocalBounds());
     audio_notice_->SetBounds(0, 0, host->width(), host->height());
     int badge_width = std::max(0, std::min(280, host->width() - 16));
     indicator_->SetBoundsRect(Rect(ScreenSafety{host->width(),host->height(),rounded_}.Fit(UiRect{
@@ -473,6 +475,7 @@ class ChromeLayout final : public views::LayoutManager {
   raw_ptr<views::View> header_;
   raw_ptr<views::View> dialog_;
   raw_ptr<views::View> capture_;
+  raw_ptr<views::View> chooser_;
   raw_ptr<views::View> audio_notice_;
   raw_ptr<views::View> indicator_;
   raw_ptr<views::View> recovery_;
@@ -489,11 +492,11 @@ class ChromeLayout final : public views::LayoutManager {
 ChromeLayout::ChromeLayout(views::View* toolbar, CapsuleAddressField* address, PermissionStatusButton* permission,
     const std::array<raw_ptr<views::View>, 6>& buttons, PageCanvasView* web,
     views::ProgressBar* progress, views::Button* dismiss, views::ScrollView* tabs,views::View* internal,
-    views::View* header, views::View* dialog, views::View* capture, views::View* indicator, views::View* recovery, views::View* audio_notice, const Panel* panel,
+    views::View* header, views::View* dialog, views::View* capture, views::View* chooser, views::View* indicator, views::View* recovery, views::View* audio_notice, const Panel* panel,
     const CapsuleState* capsule, const bool* can_forward, const bool* dark,
     const bool* fullscreen,int navigation_height,base::RepeatingClosure sync_scroll_tail)
     : toolbar_(toolbar), address_(address), permission_(permission), buttons_(buttons), web_(web),
-      progress_(progress), dismiss_(dismiss), tabs_(tabs), internal_(internal), header_(header), dialog_(dialog), capture_(capture), audio_notice_(audio_notice), indicator_(indicator), recovery_(recovery), panel_(panel),capsule_(capsule),can_forward_(can_forward),dark_(dark),fullscreen_(fullscreen),
+      progress_(progress), dismiss_(dismiss), tabs_(tabs), internal_(internal), header_(header), dialog_(dialog), capture_(capture), chooser_(chooser), audio_notice_(audio_notice), indicator_(indicator), recovery_(recovery), panel_(panel),capsule_(capsule),can_forward_(can_forward),dark_(dark),fullscreen_(fullscreen),
       sync_scroll_tail_(std::move(sync_scroll_tail)),navigation_height_(navigation_height) {}
 ChromeLayout::~ChromeLayout() = default;
 void Icon(views::ImageButton* button, const gfx::VectorIcon& icon, SkColor color,
@@ -702,8 +705,9 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
   page_audio_devices_->SetUseContentsPreferredSize(true);
   dialogs_=root->AddChildView(std::make_unique<WebDialogView>(this));
   capture_prompt_=root->AddChildView(std::make_unique<CapturePrompt>(this));
+  file_chooser_=root->AddChildView(std::make_unique<FileChooserView>(this));
   root->SetLayoutManager(std::make_unique<ChromeLayout>(toolbar, address_, permission_button_,
-      std::array<raw_ptr<views::View>,6>{back_, forward_, tabs_button_, tabs_new_button_, action_, more_}, page_canvas_, progress_, dismiss_, tabs_scroll_, internal_view_, panel_header_, dialogs_, capture_prompt_, capture_indicator_, recovery_host_, page_audio_popup_, &panel_, &capsule_, &capsule_forward_, &dark_,&fullscreen_,
+      std::array<raw_ptr<views::View>,6>{back_, forward_, tabs_button_, tabs_new_button_, action_, more_}, page_canvas_, progress_, dismiss_, tabs_scroll_, internal_view_, panel_header_, dialogs_, capture_prompt_, file_chooser_, capture_indicator_, recovery_host_, page_audio_popup_, &panel_, &capsule_, &capsule_forward_, &dark_,&fullscreen_,
       navigation_height_,base::BindRepeating(&Window::SyncPageScrollTail,weak_factory_.GetWeakPtr())));
   // Layered chrome is above the embedded native WebView, but the shared scrim
   // stays below it so it never paints an opaque strip behind the capsule.
@@ -814,7 +818,7 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
 void Window::RestoreContentInputFocus() {
   if(closing_ || exiting_ || pending_restart_ || !widget_ || !widget_->IsActive() ||
       !DisplaysScrollablePage() || !DisplayedContents() || DisplayedContents()->IsCrashed() ||
-      dialogs_->GetVisible() || capture_prompt_->GetVisible() ||
+      dialogs_->GetVisible() || capture_prompt_->GetVisible() || file_chooser_->GetVisible() ||
       (keyboard_ && (keyboard_->IsLocalOpen() || keyboard_->IsSystemOpen())))return;
   // NativeViewHost attachment does not itself transfer Views/content focus.
   // Keep the WebView selected even before the new render frame becomes live.
@@ -822,6 +826,7 @@ void Window::RestoreContentInputFocus() {
   if (view->GetVisible() && view->GetWebContents()==DisplayedContents()) view->RequestFocus();
 }
 void Window::CreateContents(std::unique_ptr<content::WebContents> replacement) {
+  file_chooser_->Cancel();
   CancelDeferredPopup();
   CancelToolbarVisibility();
   capsule_metadata_.Reset();capsule_metadata_widget_=nullptr;
@@ -902,6 +907,7 @@ void Window::CreateContents(std::unique_ptr<content::WebContents> replacement) {
 }
 Window::~Window() {
   exiting_ = true;
+  file_chooser_->Cancel();
   CancelDeferredPopup();
   audio_routes_.reset();
   CancelToolbarVisibility();
@@ -1353,14 +1359,15 @@ void Window::UpdateToolbar() {
   }
   UpdateCapsuleAddress();PublishGesturePolicy();
   bool blocked = panel_ != Panel::kNone || panel_closing_ || pending_restart_ || tab_departure_.busy() ||
-      (dialogs_&&dialogs_->GetVisible()) || (capture_prompt_&&capture_prompt_->GetVisible());
+      (dialogs_&&dialogs_->GetVisible()) || (capture_prompt_&&capture_prompt_->GetVisible()) ||
+      (file_chooser_&&file_chooser_->GetVisible());
   if(keyboard_)keyboard_->SetWebInputBlocked(blocked||recovery_needed_||contents_->IsCrashed());
   const bool local_keyboard = keyboard_ && keyboard_->IsLocalOpen();
   const bool keyboard_covers_page=local_keyboard && !keyboard_->IsDockedOpen();
   const bool internal_input=InternalPageVisible() && DisplaysScrollablePage() && !exiting_ &&
       !pending_restart_ && !keyboard_covers_page &&
       !(keyboard_ && keyboard_->IsSystemOpen()) &&
-      !dialogs_->GetVisible() && !capture_prompt_->GetVisible();
+      !dialogs_->GetVisible() && !capture_prompt_->GetVisible() && !file_chooser_->GetVisible();
   if (internal_contents_) {
     InternalPage::FromWebContents(internal_contents_.get())->SetInteractive(internal_input);
     internal_view_->SetCanProcessEventsWithinSubtree(internal_input);
@@ -1377,7 +1384,7 @@ void Window::UpdateToolbar() {
     view->GetNativeView()->SetEventTargetingPolicy(blocked||keyboard_covers_page||recovery_needed_||contents_->IsCrashed() ?
         aura::EventTargetingPolicy::kNone : aura::EventTargetingPolicy::kTargetAndDescendants);
   bool interactive=!pending_restart_ && !exiting_ && !tab_departure_.busy() &&
-      !(capture_prompt_&&capture_prompt_->GetVisible());
+      !(capture_prompt_&&capture_prompt_->GetVisible()) && !file_chooser_->GetVisible();
   back_->SetEnabled(interactive && CanNavigateChrome(false));
   forward_->SetEnabled(interactive && CanNavigateChrome(true));
   capsule_forward_ = CanNavigateChrome(true);
@@ -1471,6 +1478,7 @@ void Window::SyncPageScrollTail() {
 void Window::OnWidgetActivationChanged(views::Widget*,bool active) {
   if (closing_ || exiting_ || !contents_) return;
   if (!active) ResetToolbarTouchTracking();
+  if (!active) file_chooser_->Cancel();
   if (!active && panel_==Panel::kPageTools) ClosePanel();
   PublishGesturePolicy();
 }

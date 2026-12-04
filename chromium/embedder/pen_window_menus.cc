@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 #include "pen_browser/pen_window.h"
+#include "pen_browser/pen_file_chooser.h"
 #include "pen_browser/pen_internal_page.h"
 #include "pen_browser/pen_downloads.h"
 #include "content/public/browser/pen_root_scroll_feedback.h"
@@ -1593,6 +1594,7 @@ bool Window::BeginRestart(int code) {
   if(update_controller_ && update_controller_->snapshot().stage==UpdateStage::kInstalling)return false;
   CancelToolbarVisibility();
   pending_restart_=code;status_=Text("busy");
+  file_chooser_->Cancel();
   if(update_controller_ && !updates_stopped_)update_controller_->Cancel();
   if (extension_surface_) extension_surface_->Close();
   if (extension_permission_prompt_) extension_permission_prompt_->Close();
@@ -1619,6 +1621,7 @@ void Window::CancelRestart() {
 }
 void Window::Exit(int code) {
   if(exiting_) return;
+  file_chooser_->Cancel();
   if(!downloads_stopped_) {
     if(catalog_)catalog_->Stop();
     downloads_stopped_=true;exiting_=true;
@@ -1756,7 +1759,7 @@ void Window::SyncToolbarPresentation() {
 bool Window::CanToggleToolbar() const {
   return contents_ && !closing_ && !exiting_ && !pending_restart_ && !tab_departure_.busy() &&
       !(keyboard_ && (keyboard_->IsLocalOpen() || keyboard_->IsSystemOpen() || keyboard_->IsAddressEditing())) &&
-      !dialogs_->GetVisible() && !capture_prompt_->GetVisible();
+      !dialogs_->GetVisible() && !capture_prompt_->GetVisible() && !file_chooser_->GetVisible();
 }
 void Window::ToggleToolbarManually() {
   if(!CanToggleToolbar())return;
@@ -1822,6 +1825,7 @@ void Window::PublishGesturePolicy() {
   },weak_factory_.GetWeakPtr(),policy));
 }
 void Window::OnKeyEvent(ui::KeyEvent* event) {
+  if (file_chooser_->GetVisible()) { file_chooser_->HandleKey(event); return; }
   if(event->key_code()==ui::VKEY_F8) {
     event->StopPropagation();
     if(event->type()==ui::EventType::kKeyPressed && CanOpenPageTools())
@@ -1863,6 +1867,7 @@ void Window::OnKeyEvent(ui::KeyEvent* event) {
 
 void Window::AudioRoutesChanged(bool refresh_panel) {
   if (closing_ || exiting_ || !audio_routes_) return;
+  if (!audio_routes_->host_accepts_input()) file_chooser_->Cancel();
   if (!audio_routes_->host_accepts_input() && panel_==Panel::kPageTools) ClosePanel();
   PublishGesturePolicy();
   if (refresh_panel && panel_ == Panel::kAudioOutput) RebuildPanel();
