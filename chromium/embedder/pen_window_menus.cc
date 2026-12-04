@@ -798,6 +798,7 @@ void Window::ApplyPreferenceEffects(const PreferenceEffects& effects) {
 void Window::ShowChoice(std::string key,bool global) { choice_key_=std::move(key);choice_global_=global;ShowPanel(Panel::kChoice); }
 void Window::ChangePreference(std::string key,std::string value,bool global) {
   if(closing_ || exiting_ || pending_restart_) return;
+  if(key=="direct_browser" && (!global || state_.profile.id==0))return;
   if (!ValidPreference(key,value)) { status_=Text("invalid");RebuildPanel();return; }
   if(key=="gpu_acceleration" && !BeginRestart(73)) return;
   status_=Text("busy");RebuildPanel();
@@ -958,13 +959,13 @@ void Window::RebuildPanel(int scroll_offset) {
     row(Text(key)+u"  "+ValueText(key,false),base::BindRepeating(&Window::BeginEdit,base::Unretained(this),std::string(key),Preference(state_.profile.settings,key),false));
     if(internal) {internal_rows.back().id=key;internal_rows.back().action_key=Preference(state_.profile.settings,key);}
   };
-  auto toggle=[&](const char* key,bool global=false) {
+  auto toggle=[&](const char* key,bool global=false,bool enabled=true) {
     bool checked=PreferenceEnabled(global?state_.global:state_.profile.settings,key);
     if(global && std::string_view(key)=="keyboard_landscape_in_portrait")checked=KeyboardLandscapeInPortrait();
     auto callback=base::BindRepeating(&Window::ChangePreference,base::Unretained(this),
         std::string(key),std::string(checked?"0":"1"),global);
     if (internal) {
-      row(Text(key)+u"  "+Text(checked?"on":"off"),std::move(callback));
+      row(Text(key)+u"  "+Text(checked?"on":"off"),std::move(callback),false,enabled);
       internal_rows.back().id=key;internal_rows.back().action_key=checked?"0":"1";
       return;
     }
@@ -974,7 +975,7 @@ void Window::RebuildPanel(int scroll_offset) {
     auto* label=card->AddChildView(std::make_unique<views::Label>(Text(key)));label->SetHorizontalAlignment(gfx::ALIGN_LEFT);label->SetEnabledColor(Foreground(dark_));horizontal->SetFlexForView(label,1);
     if (std::string(key) == "keyboard_landscape_in_portrait") { label->SetMultiLine(true); label->SetMaxLines(2); }
     auto* control=card->AddChildView(std::make_unique<views::ToggleButton>(std::move(callback)));
-    control->SetIsOn(checked);control->SetAccessibleName(Text(key));control->SetEnabled(!pending_restart_);
+    control->SetIsOn(checked);control->SetAccessibleName(Text(key));control->SetEnabled(enabled && !pending_restart_);
   };
   switch(panel_) {
     case Panel::kDownloads:internal_rows=BuildDownloadRows();break;
@@ -1218,6 +1219,9 @@ void Window::RebuildPanel(int scroll_offset) {
     case Panel::kWeb:
       choice("site_profile");toggle("javascript_enabled");toggle("autoplay_requires_gesture");toggle("smooth_scrolling");toggle("block_popups");break;
     case Panel::kStartup:
+      toggle("direct_browser",true,state_.profile.id!=0);
+      navigate("rotation",Panel::kRotation);
+      info("last_rotation",Text(base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII("pen-browser-mode").c_str()));
       choice("search_engine");edit("custom_search_template");edit("home_url");toggle("restore_tabs");break;
     case Panel::kPrivacy:
     case Panel::kManageProfile:

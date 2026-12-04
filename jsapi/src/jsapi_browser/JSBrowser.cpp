@@ -551,6 +551,12 @@ public:
         updateBridge_->Invoke(info);
     }
 
+    void getStartupPreference(JQAsyncInfo& info)
+    {
+        if(!updateBridge_) {info.postError("startup_context_unavailable");return;}
+        updateBridge_->ReadStartupPreference(info);
+    }
+
     void launchDiagnostics(JQFunctionInfo& info)
     {
         JSContext* ctx=info.GetContext();
@@ -1621,6 +1627,7 @@ static JSValue createBrowserPlayer(JQModuleEnv* env)
     tpl->SetProtoMethod("startBrowser", &JSBrowserPlayer::startBrowser);
     tpl->SetProtoMethod("stopBrowser", &JSBrowserPlayer::stopBrowser);
     tpl->SetProtoMethodPromise("updateInstall", &JSBrowserPlayer::updateInstall);
+    tpl->SetProtoMethodPromise("getStartupPreference", &JSBrowserPlayer::getStartupPreference);
     tpl->SetProtoMethod("isBrowserRunning", &JSBrowserPlayer::isBrowserRunning);
     tpl->SetProtoMethod("getBrowserStatus", &JSBrowserPlayer::getBrowserStatus);
     tpl->SetProtoMethod("setBrowserVisible", &JSBrowserPlayer::setBrowserVisible);

@@ -97,7 +97,7 @@ std::string UpdateBridge::CapabilityNote() const {
 bool UpdateBridge::OwnsWorkdir(const std::string& path) const {
   try {return Canonical(path)==workdir_;}catch(...){return false;}
 }
-bool UpdateBridge::Helper(const std::string& mode,const std::string& operation,bool saved) {
+bool UpdateBridge::Helper(const std::string& mode,const std::string& operation,bool saved,int* startup_result) {
   const std::string executable=saved?workdir_+"/updates/operations/"+operation+"/verify":runtime_+"/pen-update-verify";
   struct stat binary{};
   if(lstat(executable.c_str(),&binary)||!S_ISREG(binary.st_mode)||binary.st_nlink!=1||
@@ -125,7 +125,7 @@ bool UpdateBridge::Helper(const std::string& mode,const std::string& operation,b
   close(writer.value);writer.value=-1;close(safe_writer.value);safe_writer.value=-1;
   uint64_t birth=0;try{birth=ub::Birth(pid);}catch(...){}
   std::string bytes;bool eof=false,dead=false;int exit_code=-1;
-  const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(120);
+  const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(startup_result?5:120);
   for(;;) {
     struct stat live{};
     if(!dead) {
@@ -145,7 +145,15 @@ bool UpdateBridge::Helper(const std::string& mode,const std::string& operation,b
       }
     }
     if(!pen_update_result::Drain(reply.value,bytes,eof))return false;
-    if(dead&&eof)return (exit_code<0||exit_code==0)&&pen_update_result::Success(bytes,eof,nonce,pid);
+    if(dead&&eof) {
+      if(startup_result) {
+        for(int result:{0,2})if((exit_code<0||exit_code==result)&&bytes==pen_update_result::Frame(nonce,pid,result)) {
+          *startup_result=result;return true;
+        }
+        return false;
+      }
+      return (exit_code<0||exit_code==0)&&pen_update_result::Success(bytes,eof,nonce,pid);
+    }
     if(std::chrono::steady_clock::now()>=deadline) {
       try {if(birth&&ub::Birth(pid)==birth)kill(pid,SIGKILL);}catch(...){}
       const auto reap_until=std::chrono::steady_clock::now()+std::chrono::seconds(5);
@@ -159,6 +167,14 @@ bool UpdateBridge::Helper(const std::string& mode,const std::string& operation,b
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(25));
   }
+}
+void UpdateBridge::ReadStartupPreference(JQAsyncInfo info) {
+  auto self=shared_from_this();
+  std::thread([self,info] {
+    int result=1;
+    if(!self->Helper("startup-preference","",false,&result)) {info.postError("startup_preference_unavailable");return;}
+    info.post(Bson::object{{"directBrowser",result==2}});
+  }).detach();
 }
 void UpdateBridge::CopyVerifier(const std::string& operation) {
   ub::Journal journal(workdir_);auto job=journal.Load(operation);

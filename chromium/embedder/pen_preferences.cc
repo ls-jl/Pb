@@ -29,6 +29,7 @@ constexpr Setting kSettings[] = {
   {"ui_theme","light","light|dark"},{"toolbar_auto_hide","1","0|1"},
   {"toolbar_gesture_in_immersive","1","0|1"},{"gpu_acceleration","1","0|1"},
   {"prefer_60hz","1","0|1"},
+  {"direct_browser","0","0|1"},
   {"keyboard_landscape_in_portrait","0","0|1"},{"pinyin_chinese_layout","zh26","zh26|zh9"},
   {"home_url","https://m.baidu.com/",nullptr},{"custom_search_template","",nullptr}
 };
@@ -96,6 +97,7 @@ TabSiteModes::TabSiteModes() = default;
 TabSiteModes::~TabSiteModes() = default;
 
 void PreferenceEffects::Add(const std::string& key, bool global) {
+  if(global && key=="direct_browser")return;
   if (global && key=="audio_gain") { audio_gain=true; return; }
   global_ui |= global;
   page |= !global;

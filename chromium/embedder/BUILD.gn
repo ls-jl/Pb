@@ -312,8 +312,9 @@ executable("pen_state") {
 }
 
 executable("pen-update-verify") {
-  sources = [ "pen_update_verify_main.cc", "pen_update_archive.cc", "pen_update_model.cc" ]
-  deps = [ "//base", "//crypto", "//third_party/zlib", "//third_party/zlib/google:zip" ]
+  sources = [ "pen_update_verify_main.cc", "pen_update_archive.cc", "pen_update_model.cc", "pen_startup_preference.h" ]
+  defines = [ "PEN_CHROMIUM_SQLITE" ]
+  deps = [ "//base", "//crypto", "//third_party/sqlite", "//third_party/zlib", "//third_party/zlib/google:zip" ]
   configs -= [ "//build/config/compiler:no_exceptions" ]
   configs += [ "//build/config/compiler:exceptions" ]
 }

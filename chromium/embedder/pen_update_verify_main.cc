@@ -5,6 +5,7 @@
 #include "pen-update-bridge.h"
 #include "pen-update-elf.h"
 #include "pen-update-result.h"
+#include "pen_startup_preference.h"
 #include "base/files/file.h"
 #include "base/files/file_util.h"
 #include "base/containers/span.h"
@@ -154,6 +155,10 @@ int RunRequest(int argc,char** argv,int result_fd) {
   try {
     if (!CloseInherited(result_fd) || chdir("/")) return 1;
     const std::string mode=args[1],work=args[2],id=args[3];
+    if(mode=="startup-preference") {
+      pen_update_bridge::Need(!work.empty() && work.front()=='/' && id.empty(),"startup_context");
+      return pen::ReadDirectBrowserPreference(work);
+    }
     if (mode=="capability") {
       // Execution/result-pipe self-test only. Native Falcon interfaces are
       // resolved by the owning host; no firmware hash grants installation.

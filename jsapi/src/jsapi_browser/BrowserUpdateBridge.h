@@ -16,13 +16,14 @@ class UpdateBridge : public std::enable_shared_from_this<UpdateBridge> {
   UpdateBridge(std::string appid,std::string data,std::string workspace,Schedule schedule);
   ~UpdateBridge();
   void Invoke(JQUTIL_NS::JQAsyncInfo);
+  void ReadStartupPreference(JQUTIL_NS::JQAsyncInfo);
   bool available() const { return available_.load(); }
   std::string CapabilityNote() const;
   const std::string& workdir() const { return workdir_; }
   bool OwnsWorkdir(const std::string&) const;
  private:
   JQUTIL_NS::Bson Status();
-  bool Helper(const std::string& mode,const std::string& operation,bool saved);
+  bool Helper(const std::string& mode,const std::string& operation,bool saved,int* startup_result=nullptr);
   void Prepare(const std::string& operation);
   void Submit(JQUTIL_NS::JQAsyncInfo,const std::string& operation);
   void Reconcile(const std::string& operation);

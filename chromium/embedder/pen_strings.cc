@@ -178,6 +178,8 @@ std::u16string Localized(std::string_view id, bool english) {
     {"search_engine",u"搜索引擎",u"Search engine"},{"baidu",u"百度",u"Baidu"},{"bing",u"Bing",u"Bing"},
     {"google",u"Google",u"Google"},{"custom",u"自定义",u"Custom"},{"custom_search_template",u"自定义 HTTPS 搜索模板",u"Custom HTTPS search template"},
     {"home_url",u"主页",u"Home page"},{"restore_tabs",u"启动时恢复标签页",u"Restore tabs on startup"},
+    {"direct_browser",u"直接进入浏览器",u"Open browser directly"},
+    {"last_rotation",u"沿用上次的方向",u"Last display orientation"},
     {"cookie_policy",u"Cookie 策略",u"Cookie policy"},{"cookies_all",u"接受全部",u"Accept all"},
     {"cookies_third_party",u"拒绝第三方",u"No third party"},{"cookies_never",u"拒绝全部",u"Accept never"},
     {"clear_site",u"清除 Cookie 与站点数据",u"Clear cookies & site data"},{"clear_cache",u"清缓存",u"Clear cache"},
