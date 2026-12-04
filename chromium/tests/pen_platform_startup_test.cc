@@ -35,6 +35,25 @@ int main() {
   assert(!FirmwareMaliReceipt(identity + "gpu", identity));
   assert(!FirmwareMaliReceipt(session + "\n1\n123\n" + kFirmwareMaliReady, identity));
   assert(!FirmwareMaliReceipt(identity + kFirmwareMaliReady + "\n", identity));
+  const auto r25match = [](const FirmwareLibrary& library) {
+    for(const auto& candidate:kFirmwareMaliR25)
+      if(std::string_view(library.soname)==candidate.soname &&
+          std::string_view(library.sha256)==candidate.sha256)return true;
+    return false;
+  };
+  const auto* r25=SelectFirmwareMali(4096,r25match);
+  assert(r25==&kFirmwareMaliStacks[1]);
+  assert(!SelectFirmwareMali(65536,r25match));
+  assert(FirmwareMaliFromReceipt(identity+r25->ready,identity)==r25);
+  assert(!FirmwareMaliFromReceipt(identity+r25->ready+"\n",identity));
+  assert(!FirmwareMaliFromReceipt(identity+"gpu-firmware-mali-r26",identity));
+  assert(!FirmwareMaliFromReceipt(session+"\n1\n123\n"+r25->ready,identity));
+  assert(FirmwareMaliPreload("/runtime",*r25)==
+      "/runtime/gpu/mali/lib/libpen-mali-gbm-compat.so:/usr/lib/libmali.so.1:"
+      "/usr/lib/libgbm.so.1:/usr/lib/libEGL.so.1:/usr/lib/libGLESv2.so.2");
+  assert(!SelectFirmwareMali(4096,[&](const FirmwareLibrary& library) {
+    return r25match(library) && std::string_view(library.soname)!="/usr/lib/libGLESv2.so.2";
+  }));
 
   Startup gpu(session, 2, "auto", capable);
   assert(gpu.needs_owner() && !gpu.presented());

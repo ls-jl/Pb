@@ -2,11 +2,11 @@
 # Chromium prepends this wrapper only to the GPU process command.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-firmware=0
-if [ "${1:-}" = --firmware-mali-g13 ]; then
-    firmware=1
-    shift
-fi
+firmware=
+case "${1:-}" in
+    --firmware-mali-g13) firmware=g13; shift ;;
+    --firmware-mali-r25) firmware=r25; shift ;;
+esac
 [ "$#" -gt 1 ] || exit 2
 case "$1" in "$ROOT/pen_browser"|"$ROOT/content_shell") ;; *) exit 2 ;; esac
 gpu=0
@@ -20,11 +20,13 @@ done
 [ -f "$ROOT/gpu/mali/lib/libmali.so.1" ] || exit 2
 export LD_LIBRARY_PATH="$ROOT:$ROOT/gpu/mali/lib:$ROOT/lib"
 export LD_PRELOAD="$ROOT/gpu/mali/lib/libpen-mali-gbm-compat.so"
-if [ "$firmware" = 1 ]; then
+if [ -n "$firmware" ]; then
     # Order must match pen-firmware-mali.h. Keep ANGLE in the package and
     # preload only the exact firmware GBM/EGL/GLES providers the owner probed.
     export LD_LIBRARY_PATH="$ROOT:$ROOT/lib"
-    for library in libmali_hook.so.1 libmali.so.1 libgbm.so.1 libEGL.so.1 libGLESv2.so.2; do
+    libraries="libmali.so.1 libgbm.so.1 libEGL.so.1 libGLESv2.so.2"
+    if [ "$firmware" = g13 ]; then libraries="libmali_hook.so.1 $libraries"; fi
+    for library in $libraries; do
         [ -r "/usr/lib/$library" ] || exit 2
         LD_PRELOAD="$LD_PRELOAD:/usr/lib/$library"
     done

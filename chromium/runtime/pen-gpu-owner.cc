@@ -531,7 +531,7 @@ class LinuxOperations final : public Operations {
     return session_+"\n"+std::to_string(generation_)+"\n"+std::to_string(getpid())+"\n"+result;
   }
   const char* Route() const { return borrowed_ ? "borrowed" : "owned"; }
-  bool FirmwareMali() const { return firmwareMali_; }
+  const FirmwareMaliStack* FirmwareMali() const { return firmwareMali_; }
   bool Journal(const Snapshot& state) override {
     return Store("gpu-owner-state",ownerJournal(state,boot_,session_,generation_,token_,reason_,kModules));
   }
@@ -686,40 +686,40 @@ class LinuxOperations final : public Operations {
   }
   ProbeResult Probe() override {
 #ifdef PEN_GPU_DIAGNOSTIC_OWNER
-    return ProbeUserland(false);
+    return ProbeUserland(nullptr);
 #else
     const char* choice=getenv("CHROMIUM_GPU_USERLAND");
     if(choice && std::strcmp(choice,"packaged") && std::strcmp(choice,"firmware"))
       return ProbeFailed("invalid-userland-selection");
     if(!choice || !std::strcmp(choice,"packaged")) {
-      auto result=ProbeUserland(false);
+      auto result=ProbeUserland(nullptr);
       if(result!=ProbeResult::Failed || Cancelled())return result;
       if(nativeHeap_ && absent("/dev/dma_heap") && absent("/sys/class/dma_heap")) {
         auto heap=StartHeap();
         if(heap==Profile::Error)return ProbeResult::Unknown;
         if(heap==Profile::Gpu) {
-          result=ProbeUserland(false);
+          result=ProbeUserland(nullptr);
           if(result!=ProbeResult::Failed || Cancelled())return result;
         }
       }
     }
     if(!StopHeap())return ProbeResult::Unknown;
-    if(readFile(root_+"/mali-driver-profile")!=kMaliDevelopmentProfile ||
-        !FirmwareMaliCompatible(sysconf(_SC_PAGESIZE),matchFirmwareMali))return ProbeResult::Failed;
-    return ProbeUserland(true);
+    if(readFile(root_+"/mali-driver-profile")!=kMaliDevelopmentProfile)return ProbeResult::Failed;
+    const auto* firmware=SelectFirmwareMali(sysconf(_SC_PAGESIZE),matchFirmwareMali);
+    return firmware?ProbeUserland(firmware):ProbeResult::Failed;
 #endif
   }
   void ReleaseKernelEvidence(){kernelAdmission_.Release();}
-  ProbeResult ProbeUserland(bool firmware) {
+  ProbeResult ProbeUserland(const FirmwareMaliStack* firmware) {
     if(probeBudget_==Clock::time_point::max())probeBudget_=Clock::now()+std::chrono::seconds(15);
     if(Clock::now()>=probeBudget_)return ProbeFailed("probe-budget-exhausted",0,0,PEN_GPU_PROBE_RESULT,PEN_GPU_TIMEOUT);
     const std::string executable=root_+"/libexec/pen-gpu-probe";
     firmwareMali_=firmware;
     pen_gpu_trace_event(&trace_,firmware?PEN_GPU_FIRMWARE_USERLAND:PEN_GPU_PACKAGED_USERLAND,PEN_GPU_OK,0,0);
-    if (firmwareMali_) std::fprintf(stderr,"Pen GPU owner: probing measured firmware Mali userland\n");
+    if (firmwareMali_) std::fprintf(stderr,"Pen GPU owner: probing measured firmware Mali userland profile=%s\n",firmwareMali_->ready);
     std::vector<std::string> entries={"PATH=/usr/bin:/bin","LANG=C","HOME="+work_,"TMPDIR="+work_,
       "LD_LIBRARY_PATH="+(firmwareMali_?root_+"/lib":root_+"/gpu/mali/lib:"+root_+"/lib"),
-      "LD_PRELOAD="+(firmwareMali_?FirmwareMaliPreload(root_):root_+"/gpu/mali/lib/libpen-mali-gbm-compat.so")};
+      "LD_PRELOAD="+(firmwareMali_?FirmwareMaliPreload(root_,*firmwareMali_):root_+"/gpu/mali/lib/libpen-mali-gbm-compat.so")};
     if(trace_.meter) {
       entries.push_back("PEN_GPU_PROBE_WORK="+work_);
       entries.push_back("PEN_GPU_PROBE_SESSION="+session_);
@@ -892,7 +892,8 @@ class LinuxOperations final : public Operations {
   const StockTarget* target_=nullptr;
   StockTarget selectedTarget_{};
   bool borrowed_=false,mutated_=false,retain_=false,beforePlatform_=false,controlError_=false,releaseRequested_=false;
-  bool nativeHeap_=false,heapStarted_=false,firmwareMali_=false;
+  bool nativeHeap_=false,heapStarted_=false;
+  const FirmwareMaliStack* firmwareMali_=nullptr;
   bool candidateRelease_=false;
   kernel::Admission kernelAdmission_;
   Clock::time_point probeBudget_=Clock::time_point::max();
@@ -975,7 +976,7 @@ int main(int argc,char** argv) {
   // Evidence only. Release still requires the owner's independent cleanup ACK.
   if(!operations.Store("gpu-owner-route",operations.Ack(operations.Route())))
     std::fprintf(stderr,"Pen GPU owner: route evidence unavailable\n");
-  const char* ready=profile==Profile::Gpu && operations.FirmwareMali()?kFirmwareMaliReady:value.c_str();
+  const char* ready=profile==Profile::Gpu && operations.FirmwareMali()?operations.FirmwareMali()->ready:value.c_str();
   if(!pen::WriteSessionFile(work,"gpu-profile",value) || !operations.Store("gpu-owner-ready",operations.Ack(ready))) {
     owner.Stop(false);return 93;
   }

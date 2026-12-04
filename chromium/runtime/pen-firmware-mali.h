@@ -2,6 +2,7 @@
 #ifndef PEN_RUNTIME_FIRMWARE_MALI_H_
 #define PEN_RUNTIME_FIRMWARE_MALI_H_
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 
@@ -12,7 +13,7 @@ struct FirmwareLibrary {
   const char* sha256;
 };
 
-// A measured Wayland/GBM stack, not a board allowlist. No firmware binary
+// Measured Wayland/GBM stacks, not a board allowlist. No firmware binary
 // is included in the runtime, and this does not permit loading a module.
 inline constexpr FirmwareLibrary kFirmwareMali[] = {
     {"/usr/lib/libmali_hook.so.1", "/usr/lib/libmali_hook.so.1.9.0",
@@ -27,23 +28,60 @@ inline constexpr FirmwareLibrary kFirmwareMali[] = {
      "67ff688cc4f941a32d9067400fde9b4e520d66e921b657adefe7d8304a02b474"},
 };
 inline constexpr char kFirmwareMaliReady[] = "gpu-firmware-mali-g13";
+inline constexpr FirmwareLibrary kFirmwareMaliR25[] = {
+    {"/usr/lib/libmali.so.1", "/usr/lib/libmali.so.1.9.0",
+     "bb63705fb873644dff634685b5495498eddd11461624e0bbdb50850d9a4f40e1"},
+    {"/usr/lib/libgbm.so.1", "/usr/lib/libgbm.so.1",
+     "070a61fbc9cc30e3938aaa4735fa889c5f73712e2d36562dfe9cb442cc503d4a"},
+    {"/usr/lib/libEGL.so.1", "/usr/lib/libEGL.so.1",
+     "59e4936428dc37ddfaaa68648adbcef77f49baf9fb92338a9c1a3a58596e9b54"},
+    {"/usr/lib/libGLESv2.so.2", "/usr/lib/libGLESv2.so.2",
+     "f38ece7ab0446d205b2424e10773d53a9c72ab8e78f94abaa42659206e70be57"},
+};
+struct FirmwareMaliStack {
+  const char* ready;
+  const char* launcher;
+  const FirmwareLibrary* libraries;
+  size_t count;
+};
+inline constexpr FirmwareMaliStack kFirmwareMaliStacks[] = {
+    {kFirmwareMaliReady, "--firmware-mali-g13", kFirmwareMali,
+     sizeof(kFirmwareMali) / sizeof(*kFirmwareMali)},
+    {"gpu-firmware-mali-r25", "--firmware-mali-r25", kFirmwareMaliR25,
+     sizeof(kFirmwareMaliR25) / sizeof(*kFirmwareMaliR25)},
+};
 
+inline const FirmwareMaliStack* FirmwareMaliFromReceipt(std::string_view receipt,
+                                                       std::string_view identity) {
+  if(identity.empty() || receipt.substr(0,identity.size())!=identity)return nullptr;
+  for(const auto& stack:kFirmwareMaliStacks)
+    if(receipt.substr(identity.size())==stack.ready)return &stack;
+  return nullptr;
+}
 inline bool FirmwareMaliReceipt(std::string_view receipt, std::string_view identity) {
-  return !identity.empty() && receipt.substr(0, identity.size()) == identity &&
-      receipt.substr(identity.size()) == kFirmwareMaliReady;
+  return FirmwareMaliFromReceipt(receipt,identity)!=nullptr;
 }
 
 template <class Match>
+const FirmwareMaliStack* SelectFirmwareMali(long pageSize,Match match) {
+  if(pageSize!=4096)return nullptr;
+  for(const auto& stack:kFirmwareMaliStacks) {
+    bool compatible=true;
+    for(size_t i=0;i<stack.count;++i)if(!match(stack.libraries[i])){compatible=false;break;}
+    if(compatible)return &stack;
+  }
+  return nullptr;
+}
+template <class Match>
 bool FirmwareMaliCompatible(long pageSize,Match match) {
-  if(pageSize!=4096)return false;
-  for(const auto& library:kFirmwareMali)if(!match(library))return false;
-  return true;
+  return SelectFirmwareMali(pageSize,match)!=nullptr;
 }
 
-inline std::string FirmwareMaliPreload(const std::string& root) {
+inline std::string FirmwareMaliPreload(const std::string& root,
+                                      const FirmwareMaliStack& stack=kFirmwareMaliStacks[0]) {
   std::string result = root + "/gpu/mali/lib/libpen-mali-gbm-compat.so";
-  for (const auto& library : kFirmwareMali)
-    result += std::string(":") + library.soname;
+  for (size_t i=0;i<stack.count;++i)
+    result += std::string(":") + stack.libraries[i].soname;
   return result;
 }
 }  // namespace pen::gpu

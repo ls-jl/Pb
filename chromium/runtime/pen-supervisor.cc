@@ -1098,7 +1098,7 @@ int main(int argc, char** argv) {
       fail(cpuOnly ? "GPU required but not packaged" : "GPU required but no page-compatible runtime");
     }
     std::string ownerProfile;
-    bool firmwareMali = false;
+    const pen::gpu::FirmwareMaliStack* firmwareMali = nullptr;
     if (!result && platform.needs_owner()) {
       int control[2];
       if (pipe2(control, O_CLOEXEC)) { clearIpcDirectory(ipc, ipcFd); close(ipcFd); result = 91; break; }
@@ -1125,9 +1125,9 @@ int main(int argc, char** argv) {
           if (!ack.empty()) {
             ownerProfile = readPrivate(var, "gpu-profile");
             const auto identity = gpuOwnerAck(session, epoch, gpu.pid, "");
-            firmwareMali = ownerProfile == "gpu" && pen::gpu::FirmwareMaliReceipt(ack, identity) &&
-                pen::platform::OwnerRoute(readPrivate(var, "gpu-owner-route"), identity) !=
-                    pen::platform::Ownership::Unknown;
+            if (ownerProfile == "gpu" && pen::platform::OwnerRoute(readPrivate(var, "gpu-owner-route"), identity) !=
+                pen::platform::Ownership::Unknown)
+              firmwareMali = pen::gpu::FirmwareMaliFromReceipt(ack, identity);
             if (ownerProfile.empty() || (!firmwareMali && ack != identity + ownerProfile) ||
                 (ownerProfile=="gpu" && gpuUserland=="firmware" && !firmwareMali)) {
               fail("Native GPU ready ACK mismatch"); result = 91;
@@ -1142,7 +1142,7 @@ int main(int argc, char** argv) {
       }
       const bool ready = !ownerProfile.empty() && (!nativeGpuOwner ||
           readPrivate(var, "gpu-owner-ready") == gpuOwnerAck(session, epoch, gpu.pid,
-              firmwareMali ? pen::gpu::kFirmwareMaliReady : ownerProfile));
+              firmwareMali ? firmwareMali->ready : ownerProfile));
       const bool gpuProbeTimedOut = !stopRequested() && !gpu.exited() &&
           !ready && Clock::now() >= deadline;
       if (gpuProbeTimedOut) fail(nativeGpuOwner ? "GPU probe timed out; requesting native owned cleanup" :
@@ -1182,7 +1182,7 @@ int main(int argc, char** argv) {
       if(visibilityGpu && accelerated)westonEnv["CHROMIUM_VISIBILITY_GPU_ROOT"]=root;
       if (accelerated) {
         westonEnv["LD_LIBRARY_PATH"] = firmwareMali ? root + "/lib" : root + "/gpu/mali/lib:" + root + "/lib";
-        westonEnv["LD_PRELOAD"] = firmwareMali ? pen::gpu::FirmwareMaliPreload(root) :
+        westonEnv["LD_PRELOAD"] = firmwareMali ? pen::gpu::FirmwareMaliPreload(root,*firmwareMali) :
             root + "/gpu/mali/lib/libpen-mali-gbm-compat.so:" + root + "/gpu/mali/lib/libmali.so.1";
       }
       if (!spawn(compositor, root + "/weston", platform.WestonArguments(root, var,
@@ -1261,7 +1261,7 @@ int main(int argc, char** argv) {
         args.push_back(cpuTileRaster ? "--disable-gpu-rasterization" : "--enable-gpu-rasterization");
         if (cpuTileRaster) std::fprintf(stderr,"Pen tile raster trial: mode=cpu-tiles compositor=gpu\n");
         args.insert(args.end(), {"--gpu-launcher=/bin/sh " + root + "/runtime/gpu-launcher.sh" +
-              (firmwareMali ? " --firmware-mali-g13" : ""),
+              (firmwareMali ? " " + std::string(firmwareMali->launcher) : ""),
             "--double-buffer-compositing",
             "--disable-gpu-sandbox", "--pen-gpu-library-scope=scoped", "--use-gl=angle", "--use-angle=gles",
             "--ignore-gpu-blocklist", "--render-node-override="+drmDevice, "--disable-features=Vulkan"});
