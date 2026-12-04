@@ -95,3 +95,116 @@ All browser-owned processes/planes exited after Home on CHERRY; system
 Weston, MiniApp birth identity, boot ID and module set were preserved.
 Y02 and Y07 comparison applications were removed after their trials.
 No claim is made for Orange, which was not in the online comparison set.
+
+## Production Integration Follow-Up
+
+The sections above describe the earlier investigation and its then-current
+blocker. The following results supersede its production-touch pending items;
+they do not change the earlier receipts or claim new GPU support.
+
+Production implementation commits:
+
+- `c67dc11544c6d43950798d3ace06075b718da9ab`: integrate the native element-root
+  provider with the existing platform touch/display leases.
+- `5828ee7f1451216d4f95d602ba68927e4fefadb3`: report the selected provider and
+  stop redundant JS focus polling on native-capable sessions.
+
+The frame passes its mounted native element to the platform adapter. A single
+UI-looper observation can be pending; its result is fenced by browser session,
+page, element identity and generation. Publication returns to the caller
+looper and verifies the current on-disk owner, stop marker and monotonic age.
+Hidden pages and official IME revoke permission immediately. Native false or
+unknown results cannot be overridden by the old JS answer. No model, firmware
+hash, function-byte fingerprint or private object-field offset was added.
+
+The native root is the primary source, not a fallback after the JS API fails.
+`legacy-am` remains only when the required native ABI is unavailable. The
+three tested devices all reported `native-root:focused`; their normal touch
+path does not depend on the old full-scene fingerprint or per-touch DRM pixel
+inspection. Strict scene observations still have independent capture/official
+IME consumers and were not deleted as if they were unused touch code.
+
+### Final Ordinary Package
+
+Version/appId remain 1.1.3 / 8001237796221269. The same preserving-data AMR
+was installed on the three targets. No release, push or main merge occurred.
+
+```
+/srv/Pb-build/Pb/builds/native-root-integration-20261204.dC1LFv/packages/miniapp-xy9_t1nu/8001237796221269.1_1_3.amr
+SHA256 f688a9995b204b3383afc0999194cbeecabe0fbc14a1728ace9c85d10a7bf8bb
+```
+
+The package was built from `5828ee7` with a newly compiled JSAPI and the
+fingerprint-validated glibc-2.29-compatible engine/runtime. Normal launch
+contract, AArch64, ELF/provider closure and package-source checks passed.
+This was not a diagnostic timeout/remote-debugging package. Existing
+development sandbox limitations were not changed.
+
+| Target | Actual scanout | Native web input | Built-in keyboard | System panel |
+| --- | --- | --- | --- | --- |
+| CHERRY | CPU fallback, real owned-plane DRM frame | click, two contacts, scroll passed | address entry, web confirm, clear-to-empty, cancel passed | no page events under cover; first new tap passed; same browser/supervisor |
+| ordinary Y02 | GPU, real owned-plane DRM frame | click, two contacts, scroll passed | address entry, web confirm, clear-to-empty, cancel passed | no page events under cover; first new tap passed; same browser/supervisor |
+| Y07 | GPU, real owned-plane DRM frame | click, two contacts, visual-viewport scroll passed | address entry and live web editing/clear passed; cancel closes without undoing live text | three clean open/close cycles passed, including white-bar close and blank-area dismissal |
+
+CHERRY's final package was independently rerun after the earlier `c67dc11`
+integration candidate had passed. Its CPU fallback is a distinct, remaining
+GPU issue, not a failure of the new focus or touchscreen path.
+
+### Observation Corrections And Outstanding Fault
+
+- An initial idle keeper used `hal-screen keep`, which synthesizes touches on
+  this firmware. It was stopped, its mixed samples retained separately, and
+  clean acceptance runs used only a temporary idle timeout. It was not part
+  of the production implementation.
+- The HTML fixture now observes the visual viewport as well as `scrollY`.
+  It disables HTTP caching and uses a fresh document identifier/sequence so
+  a cached reload cannot make old counters appear newer than the current run.
+  These are fixture corrections, not browser scrolling fixes.
+- Native capture can return before PNG writing completes. Host screenshots
+  are validated after writing; actual browser frames use a bounded DRM
+  capture of the owned plane. No synthetic screenshot counts as acceptance.
+- Y07 dismisses its panel when the blank area is tapped. Sending another
+  close swipe after that dismissal legitimately reaches the page. Separating
+  these actions yielded three rounds with unchanged page contact/click counts
+  during cover and an effective first fresh tap after return. Long bottom
+  swipes can also trigger system Home; those interrupted runs were excluded.
+- One Y07 shared-host crash occurred during the earlier panel/capture trial.
+  Its private minidump reports SIGSEGV in Falcon `SkBlitter::Choose`, through
+  `SkCanvas::drawPath`, rounded-rectangle drawing and DRM window traversal.
+  The observed stack does not contain the new focus adapter, but this alone
+  does not prove causation or absolve it. The host restarted under firmware
+  control; no intentional host restart was issued. Three later controlled
+  panel cycles kept the same new host and browser identities, with no new
+  dump. This fault remains unassigned and is not reported as fixed.
+
+### Focused Checks And Cleanup
+
+Passed production-focused checks:
+
+```
+bash scripts/test_browser_element_focus.sh
+node scripts/test_browser_lifecycle.mjs
+node scripts/test_frame_hidden_return.mjs
+python3 chromium/tests/test_platform_startup.py
+```
+
+The actual focus queue and RTTI walker passed ASan/UBSan checks for ordering,
+one pending task, failed posting, stale page/target/session, destruction and
+public/multiple/ambiguous inheritance. The hidden-return suite passed 35
+cases. This is not a release, four-direction, official-keyboard, media or
+input-to-presentation performance acceptance.
+
+Private evidence root:
+`/srv/Pb-build/Pb/observations/native-root-20261204.amwb2o/`.
+Final CHERRY records use `final-*`; Y02/Y07 have their own subdirectories.
+Raw firmware libraries and the crash minidump remain outside Git and are
+not diagnostic upload payloads.
+
+The local fixture and temporary helpers were stopped/removed. Test tabs were
+closed; existing profiles, cookies and other tabs were not cleared. Owned
+browser runtime mappings, overlay planes and temporary GPU modules were
+released on all targets. Original module sets and boot IDs matched. CHERRY
+and ordinary Y02 retained the original host identities; Y07's earlier host
+crash is the explicit exception. Idle timeouts were restored to 60, 600 and
+7200 seconds respectively; Y02's saved `rotate90` preference was restored.
+No original firmware libraries, kernel, boot or device tree were modified.
