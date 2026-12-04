@@ -370,3 +370,12 @@ record. The idle timeout was confirmed at 60 seconds. Both temporary native
 probe directories were removed and their absence was independently reread.
 The installed package and user data were retained. No other device was
 installed or operated in this display-window investigation.
+
+## Subsequent GPU Investigation
+
+The later [CHERRY GPU investigation](CHROMIUM_CHERRY_GPU_STATUS.md) adds an
+explicitly approved measured r25 userspace fallback and output-fence support.
+It records actual ordinary GPU first presentation and an isolated Chromium
+WebGL2/scanout sample. The earlier CPU-only receipts above keep their original
+scope. The follow-up also records a normal-profile memory-pressure/host-exit
+problem that remains unresolved; it is not full CHERRY stability acceptance.
