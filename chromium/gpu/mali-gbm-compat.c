@@ -19,6 +19,7 @@ typedef struct gbm_bo *(*CreateWithModifiers2Fn)(struct gbm_device *, uint32_t,
                                                 uint32_t, uint32_t,
                                                 const uint64_t *, unsigned int, uint32_t);
 typedef int (*GetFdPerPlaneFn)(struct gbm_bo *, int);
+typedef int (*GetBoIntFn)(struct gbm_bo *);
 typedef struct gbm_device *(*CreateDeviceFn)(int);
 typedef void (*DestroyDeviceFn)(struct gbm_device *);
 typedef int (*DeviceGetFdFn)(struct gbm_device *);
@@ -172,6 +173,7 @@ void gbm_device_destroy(struct gbm_device *device)
 static CreateWithModifiers2Fn native_create_with_modifiers2;
 static CreateWithModifiersFn legacy_create_with_modifiers;
 static GetFdPerPlaneFn native_get_fd_for_plane, legacy_get_fd_per_plane;
+static GetBoIntFn single_get_fd, single_plane_count;
 static pthread_once_t modifiers_once = PTHREAD_ONCE_INIT;
 static pthread_once_t plane_fd_once = PTHREAD_ONCE_INIT;
 
@@ -202,6 +204,10 @@ static void resolve_plane_fd(void)
     if (!native_get_fd_for_plane)
         legacy_get_fd_per_plane = (GetFdPerPlaneFn)vendor_symbol(
             "gbm_bo_get_fd_per_plane");
+    if (!native_get_fd_for_plane && !legacy_get_fd_per_plane) {
+        single_get_fd = (GetBoIntFn)vendor_symbol("gbm_bo_get_fd");
+        single_plane_count = (GetBoIntFn)vendor_symbol("gbm_bo_get_plane_count");
+    }
 }
 
 struct gbm_bo *gbm_bo_create_with_modifiers2(struct gbm_device *device,
@@ -228,10 +234,22 @@ int gbm_bo_get_fd_for_plane(struct gbm_bo *bo, int plane)
     pthread_once(&plane_fd_once, resolve_plane_fd);
     if (native_get_fd_for_plane)
         return native_get_fd_for_plane(bo, plane);
-    if (!legacy_get_fd_per_plane) {
-        fprintf(stderr, "mali-gbm-compat: gbm_bo_get_fd_per_plane missing\n");
+    if (legacy_get_fd_per_plane)
+        return legacy_get_fd_per_plane(bo, plane);
+    if (!single_get_fd || !single_plane_count) {
+        fprintf(stderr, "mali-gbm-compat: GBM plane export API missing\n");
         errno = ENOSYS;
         return -1;
     }
-    return legacy_get_fd_per_plane(bo, plane);
+    if (!bo || plane != 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    /* Old Wayland Mali exports only the whole BO. It is equivalent to plane
+     * zero only after the same vendor confirms a single-plane allocation. */
+    if (single_plane_count(bo) != 1) {
+        errno = ENOTSUP;
+        return -1;
+    }
+    return single_get_fd(bo);
 }

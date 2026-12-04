@@ -42,7 +42,7 @@ class NativeGBMTests(unittest.TestCase):
                     '-ldl','-lpthread','-o',str(root/'libshim.so')],check=True,timeout=30)
                 subprocess.run([*common,'-shared','-fPIC','-DFAKE_GBM_FOREIGN',str(FIXTURE),
                     '-o',str(root/'libforeign.so')],check=True,timeout=30)
-                for variant in range(4):
+                for variant in range(9):
                     subprocess.run([*common,'-shared','-fPIC',f'-DFAKE_GBM_VENDOR={variant}',str(FIXTURE),
                         '-Wl,-soname,libmali.so.1','-o',str(root/'libmali.so.1')],check=True,timeout=30)
                     subprocess.run([*common,'-fno-pie','-no-pie',str(FIXTURE),'-L'+str(root),
