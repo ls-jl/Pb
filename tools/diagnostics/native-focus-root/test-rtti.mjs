@@ -1,0 +1,41 @@
+import {readFileSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {fileURLToPath} from 'node:url'
+import {execFileSync} from 'node:child_process'
+const source=readFileSync(fileURLToPath(new URL('./focus.cpp',import.meta.url)),'utf8')
+const begin=source.indexOf('using Type=')
+const end=source.indexOf('struct Api {',begin)
+if(begin<0||end<=begin)throw Error('RTTI implementation boundary changed')
+const root=mkdtempSync(join(tmpdir(),'pb-focus-rtti-'))
+try {
+  const test=`#include <cxxabi.h>
+#include <cassert>
+${source.slice(begin,end)}
+struct Root {virtual ~Root()=default;};
+struct Other {virtual ~Other()=default; long padding[3];};
+struct Plain:Root {};
+struct Mixed:Other,Root {};
+struct Left:Root {}; struct Right:Root {}; struct Ambiguous:Left,Right {};
+struct Virtual:virtual Root {}; struct Private:private Root {};
+int main(){
+  auto type=[](const std::type_info& t){return dynamic_cast<const Type*>(&t);};
+  const auto target=type(typeid(Root));
+  Plain p;Mixed m;
+  assert(base_offset(type(typeid(p)),target)==0);
+  const auto offset=reinterpret_cast<char*>(static_cast<Root*>(&m))-reinterpret_cast<char*>(&m);
+  assert(offset>0 && base_offset(type(typeid(m)),target)==offset);
+  assert(base_offset(type(typeid(Ambiguous)),target)==-1);
+  assert(base_offset(type(typeid(Virtual)),target)==-1);
+  assert(base_offset(type(typeid(Private)),target)==-1);
+  assert(base_offset(type(typeid(Other)),target)==-1);
+  assert(base_offset(nullptr,target)==-1);
+  assert(base_offset(target,target,0,13)==-1);
+}
+`
+  writeFileSync(join(root,'test.cc'),test)
+  execFileSync(process.env.PEN_HOST_CXX||'c++',['-std=c++17','-O1','-g','-Wall','-Wextra','-Werror','-fsanitize=address,undefined','-fno-pie','-no-pie',
+    '-fno-omit-frame-pointer',join(root,'test.cc'),'-o',join(root,'test')],{stdio:'inherit'})
+  execFileSync(join(root,'test'),[],{stdio:'inherit',env:{...process.env,ASAN_OPTIONS:'detect_leaks=1:abort_on_error=1'}})
+  console.log('Actual RTTI walker: single/multiple, nonzero base, private/virtual/ambiguous and bounds passed under ASan/UBSan')
+} finally {rmSync(root,{recursive:true,force:true})}
