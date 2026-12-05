@@ -1,5 +1,47 @@
 # Chromium Rotation, Session Restoration And Keyboard Identity
 
+## 2026-12-05 Normal Package And Preserving Installations
+
+The user subsequently requested packaging and installation. Normal app version
+`1.1.3`, ID `8001237796221269`, was built from `dev@35f84fc`, including the rotation
+animation and committed plugin integration described below. Runtime assembly's
+separate shell link command needed the same `-lm` as the platform build; that
+omission was fixed before successful assembly. The engine did not require another
+rebuild. Source binding, replay, target-provider ABI, dependency, license and
+archive launch-contract checks passed without disabling their gates.
+
+Normal AMR: `rotation-animation-20261205.OryLKp/packages/miniapp-cr2tj3yu/8001237796221269.1_1_3.amr`
+under `/srv/Pb-build/Pb/builds/`. Size: `138147729` bytes. SHA256:
+`0be71d881f32c9994599216bb9fe471399d6a70f6c9904288a6d08af41e34135`.
+Diagnostics/capture are off, timeout is zero, native touch is on, and startup
+diagnostics retain explicit consent. Standalone plugin prototypes are not
+automatically installed or enabled in user Profiles.
+
+| Device | Installation/readback | New app launched |
+| --- | --- | --- |
+| CHERRY | Passed | No |
+| Ordinary Y02 | Passed | No |
+| Orange/Y01 | Passed | No |
+| Y02-1 | Passed | No |
+| Y07 | Offline; pending installation | No |
+
+Each online device was verified as AArch64, received the same AMR using on-disk
+private staging, and returned installer success. Readback verified all 1,042
+runtime/entry files and the existing strict installed-JSAPI verifier: Falcon's
+SONAME/RUNPATH rewrite is allowed, while code, data and symbols must match.
+The first private readback script incorrectly expected the unrenamed JSAPI path;
+the corrected read-only verification did not reinstall the devices. All selected
+existing browser database/Cookie/key/LocalStorage hashes, MiniApp host PIDs and
+boot IDs remained unchanged. No browser was started and no functional/visual
+acceptance is claimed. Per-device results are in the build's `install-results.json`.
+
+To retain the unchanged assembly disk reserve, 770,277,264 bytes of obsolete
+duplicate runtime ELFs were retired with a path/hash index. Current build inputs,
+the canonical rollback runtime, all four actual original normal AMRs, source and
+test records were retained. Old manifests are evidence, not claims that these
+retired expanded runtimes remain launchable. No main merge, push or publication
+was performed.
+
 ## 2026-12-05 Follow-up: Animation And Plugin Integration
 
 `dev` merges the committed interaction/extension branch through `5409249`:
