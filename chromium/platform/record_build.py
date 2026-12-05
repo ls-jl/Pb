@@ -78,6 +78,7 @@ if __name__ == '__main__':
     inputs['chromium/shared/pen-host-scene-wire.h'] = digest(project / 'chromium/shared/pen-host-scene-wire.h')
     inputs['chromium/runtime/pen-shell.c'] = digest(project / 'chromium/runtime/pen-shell.c')
     for name in ('chromium/shared/pen-orientation.h','chromium/shared/pen-orientation-io.h',
+                 'chromium/shared/pen-orientation-sensor-protocol.h',
                  'chromium/runtime/pen-orientation-sensor.c'):
         inputs[name] = digest(project / name)
     for name in ('chromium/platform/browser-touch-gesture.c', 'chromium/platform/browser-touch-gesture.h'):

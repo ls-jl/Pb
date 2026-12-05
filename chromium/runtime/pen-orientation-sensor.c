@@ -4,6 +4,7 @@
  */
 #define _GNU_SOURCE
 #include "../shared/pen-orientation.h"
+#include "../shared/pen-orientation-sensor-protocol.h"
 #include <errno.h>
 #include <dirent.h>
 #include <fcntl.h>
@@ -45,6 +46,13 @@ static bool sample_read(const char *path,struct pen_orientation_sample *sample)
     *sample=(struct pen_orientation_sample){x,y,z,1,(uint64_t)now.tv_sec*1000000000u+now.tv_nsec};
     return true;
 }
+static int report_error(int result)
+{
+    struct pen_orientation_sample sample={0};
+    sample.valid=PEN_ORIENTATION_SAMPLE_ERROR|pen_orientation_sensor_for_exit(result);
+    (void)send(STDOUT_FILENO,&sample,sizeof(sample),MSG_NOSIGNAL|MSG_DONTWAIT);
+    return result;
+}
 int main(int argc,char **argv)
 {
     const char *report="/sys/kernel/gsensor/report_active",*axis="/sys/kernel/gsensor/axis_data";
@@ -65,12 +73,12 @@ int main(int argc,char **argv)
     int lock=open(lock_path,O_CREAT|O_RDWR|O_NOFOLLOW|O_CLOEXEC,0600);
     struct stat st;
     if(lock<0 || fstat(lock,&st) || !S_ISREG(st.st_mode) || st.st_uid!=geteuid() || st.st_nlink!=1 ||
-       flock(lock,LOCK_EX|LOCK_NB)) {if(lock>=0)close(lock);return 3;}
+        flock(lock,LOCK_EX|LOCK_NB)) {if(lock>=0)close(lock);return report_error(3);}
     int original=report_state(report);
     bool owned=original==0;
     if(original<0 || (owned && !report_set(report,1)) || report_state(report)!=1){
         if(owned)report_set(report,0);
-        close(lock);return 4;
+        close(lock);return report_error(4);
     }
     unsigned failures=0;int result=0;
     for(;;) {
@@ -90,5 +98,5 @@ int main(int argc,char **argv)
         if((rc<0 && errno!=EINTR) || control.revents)break;
     }
     if(owned && report_state(report)==1 && !report_set(report,0))result=6;
-    close(lock);return result;
+    close(lock);return result?report_error(result):0;
 }

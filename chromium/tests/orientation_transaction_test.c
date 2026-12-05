@@ -76,6 +76,14 @@ int main(void)
     sensor_exited(r,5<<8);assert(r->state.sensor==PEN_SENSOR_READ_FAILED);
     sensor_exited(r,6<<8);assert(r->state.sensor==PEN_SENSOR_RESTORE_FAILED);
     sensor_exited(r,SIGKILL);assert(r->state.sensor==PEN_SENSOR_HELPER_FAILED);
+    /* The compositor can reap the guard first: READABLE+HUP must still drain
+     * its structured error instead of discarding it or requiring waitpid. */
+    int samples[2];assert(!socketpair(AF_UNIX,SOCK_SEQPACKET|SOCK_NONBLOCK,0,samples));
+    struct pen_orientation_sample packet={.valid=PEN_ORIENTATION_SAMPLE_ERROR|PEN_SENSOR_BUSY};
+    assert(send(samples[1],&packet,sizeof(packet),0)==sizeof(packet));close(samples[1]);
+    r->sensor_fd=samples[0];r->sensor_pid=-1;
+    sensor_ready(r->sensor_fd,WL_EVENT_READABLE|WL_EVENT_HANGUP,r);
+    assert(r->state.sensor==PEN_SENSOR_BUSY && r->sensor_fd==-1);
     r->prefs.automatic=0;
     request(r,PEN_ORIENT_LOCK,0);
     assert(!r->state.automatic && !r->prefs.calibrated && r->state.reason==PEN_ORIENT_OK);

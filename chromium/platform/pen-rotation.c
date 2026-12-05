@@ -7,6 +7,7 @@
 #include "pen-input.h"
 #include "../shared/pen-orientation.h"
 #include "../shared/pen-orientation-io.h"
+#include "../shared/pen-orientation-sensor-protocol.h"
 #include <libweston/libweston.h>
 #include <libweston/plugin-registry.h>
 #include "backend.h"
@@ -59,8 +60,9 @@ static void sensor_exited(struct pen_rotation *r,int status)
 {
     if(WIFEXITED(status) && WEXITSTATUS(status)==0)return;
     int code=WIFEXITED(status)?WEXITSTATUS(status):-1;
-    r->state.sensor=code==3?PEN_SENSOR_BUSY:code==4?PEN_SENSOR_CONTROL_FAILED:
-        code==5?PEN_SENSOR_READ_FAILED:code==6?PEN_SENSOR_RESTORE_FAILED:PEN_SENSOR_HELPER_FAILED;
+    unsigned sensor=pen_orientation_sensor_for_exit(code);
+    if(r->state.sensor==sensor)return;
+    r->state.sensor=sensor;
     weston_log("Pen orientation sensor: status=%u\n",r->state.sensor);
 }
 static void stop_sensor(struct pen_rotation *r)
@@ -93,14 +95,19 @@ static void flush_output_geometry(struct weston_output *output)
 static int sensor_ready(int fd,uint32_t mask,void *data)
 {
     struct pen_rotation *r=data;
-    if(mask&(WL_EVENT_ERROR|WL_EVENT_HANGUP)) {
-        r->state.sensor=PEN_ORIENT_UNAVAILABLE;stop_sensor(r);publish(r);return 0;
-    }
+    bool ended=(mask&WL_EVENT_ERROR)!=0,reported=false;
     struct pen_orientation_sample sample;
     for(unsigned i=0;i<8;++i) {
         ssize_t bytes=recv(fd,&sample,sizeof(sample),MSG_DONTWAIT|MSG_TRUNC);
-        if(bytes<0 && (errno==EAGAIN || errno==EINTR))break;
-        if(bytes!=(ssize_t)sizeof(sample))break;
+        if(bytes<0 && errno==EINTR)break;
+        if(bytes<0 && errno==EAGAIN){ended=ended || (mask&WL_EVENT_HANGUP)!=0;break;}
+        if(bytes!=(ssize_t)sizeof(sample)){ended=true;break;}
+        unsigned error=pen_orientation_sample_error(&sample);
+        if(error){
+            r->state.sensor=error;reported=ended=true;
+            weston_log("Pen orientation sensor: status=%u\n",error);break;
+        }
+        if(sample.valid!=1){ended=true;break;}
         r->state.sensor=PEN_ORIENT_OK;
         int q=pen_orientation_filter_update(&r->filter,&sample,now_ns());
         r->stable_quadrant=q;
@@ -127,6 +134,7 @@ static int sensor_ready(int fd,uint32_t mask,void *data)
             if(mode!=r->rejected_mode){r->rejected_mode=-1;r->pending_mode=mode;}
         }
     }
+    if(ended){if(!reported)r->state.sensor=PEN_SENSOR_HELPER_FAILED;stop_sensor(r);}
     publish(r);return 0;
 }
 static void start_sensor(struct pen_rotation *r)
