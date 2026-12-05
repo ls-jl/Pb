@@ -6,6 +6,22 @@ namespace pen {
 std::u16string Localized(std::string_view id, bool english) {
   struct Message { const char* id; const char16_t* zh; const char16_t* en; };
   static constexpr Message messages[] = {
+    {"proxy",u"网络与代理",u"Network and proxy"},
+    {"proxy_mode",u"连接方式",u"Connection mode"},
+    {"proxy_system",u"跟随系统",u"System"},
+    {"proxy_direct",u"直接连接",u"Direct"},
+    {"proxy_manual",u"手动代理",u"Manual proxy"},
+    {"proxy_server",u"代理服务器",u"Proxy server"},
+    {"proxy_format",u"服务器地址格式",u"Server address format"},
+    {"proxy_format_help",u"http://localhost:7890、https://proxy.example:443 或 socks5://192.168.1.2:1080。支持本机、局域网、公网 IP 和域名；不支持账号密码、PAC 或多个服务器。",u"Use http://localhost:7890, https://proxy.example:443 or socks5://192.168.1.2:1080. Local, LAN, public IPs and domain names are supported. No credentials, PAC or server lists."},
+    {"proxy_invalid",u"请先填写有效的 HTTP、HTTPS 或 SOCKS5 服务器与端口，不能包含账号、密码或路径。此次修改未保存。",u"Enter a valid HTTP, HTTPS or SOCKS5 server and port, without credentials or paths. The change was not applied."},
+    {"proxy_confirm",u"使用远程代理？",u"Use this remote proxy?"},
+    {"proxy_security",u"连接安全",u"Connection security"},
+    {"proxy_plain_warning",u"警告：此代理不是 localhost，HTTP／SOCKS5 代理链路没有加密措施，网络中的其他人可能看到或篡改明文流量。HTTPS 网站内容仍受网站 TLS 保护，但目标地址可能暴露。请仅使用你信任的代理。",u"Warning: this is not localhost. The HTTP/SOCKS5 proxy connection is unencrypted; others on the network may read or modify plaintext traffic. HTTPS site content retains its TLS protection, but destinations may be exposed. Use only a trusted proxy."},
+    {"proxy_tls_warning",u"此代理不是 localhost。HTTPS 代理链路使用 TLS 加密并校验证书，但代理运营者仍可看到目标地址和 HTTP 明文内容，请仅使用你信任的代理。",u"This is not localhost. The HTTPS proxy connection uses TLS with certificate validation, but its operator can still see destinations and plaintext HTTP content. Use only a trusted proxy."},
+    {"proxy_error",u"代理配置异常",u"Proxy configuration error"},
+    {"proxy_scope",u"生效范围",u"Routing scope"},
+    {"proxy_scope_help",u"仅当前 Profile：网页、下载、浏览器内扩展商店、更新及反馈。保存后用于新请求，不重载页面；代理失败不自动直连。本机目标仍按 Chromium 规则绕过代理。SOCKS5 仅 TCP，WebRTC／UDP 和启动页网络不在此范围内，不是系统 VPN。访客配置退出即清除。",u"Current Profile only: sites, downloads, in-browser store, updates and feedback. New requests use saved settings without reloading. Proxy failures do not fall back to direct. Local destinations retain Chromium's implicit bypass. SOCKS5 is TCP-only; WebRTC/UDP and launcher traffic are outside this scope. Not a system VPN. Guest settings are temporary."},
     {"extension_store",u"扩展商店",u"Extension store"},
     {"store_sources",u"管理来源",u"Manage sources"},
     {"store_add_source",u"添加来源",u"Add source"},

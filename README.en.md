@@ -8,6 +8,10 @@ Application identity, browser data and update protocol URLs are preserved.
 
 [简体中文](README.md)
 
+The current dev source adds per-Profile HTTP, HTTPS and SOCKS5 proxy settings;
+see [configuration and scope](tools/PROXY_SUPPORT.md). This is not part of the
+previously published package until a matching build is delivered.
+
 ## Current Version: 1.1.3 Public Test
 
 - [Download AMR](https://cdn.ls-jl.cn/chromium-test/1.1.3/8001237796221269.1_1_3.amr)

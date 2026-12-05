@@ -24,7 +24,7 @@ void Window::OpenExtensionStore(bool reload) {
     catalog_sources_=catalog::Sources(value==state_.profile.settings.end()?std::string():value->second);
     catalog_=std::make_unique<catalog::Catalog>(base::BindRepeating([](base::WeakPtr<Window> w){
       if(w && !w->closing_ && !w->exiting_ && StorePanel(w->panel_))w->RebuildPanel();
-    },weak_factory_.GetWeakPtr()));
+    },weak_factory_.GetWeakPtr()),static_cast<BrowserContext*>(context_.get())->proxy_config());
   }
   if(!catalog_sources_.empty())catalog_->Select(catalog_->source().root.is_valid()?catalog_->source():catalog_sources_.front(),reload);
   ShowPanel(Panel::kExtensionStore);

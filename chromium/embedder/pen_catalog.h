@@ -24,7 +24,8 @@ struct Artwork {
 };
 class Catalog {
  public:
-  explicit Catalog(base::RepeatingClosure changed);
+  explicit Catalog(base::RepeatingClosure changed,
+      std::shared_ptr<net::ProxyConfigService> proxy = nullptr);
   ~Catalog();
   void Select(Source,bool reload=false);
   void Open(std::string id);

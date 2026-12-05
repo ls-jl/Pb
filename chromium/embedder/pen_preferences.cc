@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 #include "pen_preferences.h"
+#include "pen_proxy_endpoint.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -26,6 +27,8 @@ constexpr Setting kSettings[] = {
   {"smooth_scrolling","0","0|1"},{"block_popups","1","0|1"},
   {"restore_tabs","1","0|1"},{"cookie_policy","0","0|1|2"},
   {"search_engine","baidu","baidu|bing|google|custom"},
+  {"proxy_mode","system","system|direct|manual"},
+  {"proxy_server","",nullptr},
   {"ui_theme","light","light|dark"},{"toolbar_auto_hide","1","0|1"},
   {"toolbar_gesture_in_immersive","1","0|1"},{"gpu_acceleration","1","0|1"},
   {"page_tools_in_fullscreen","1","0|1"},
@@ -98,6 +101,7 @@ TabSiteModes::TabSiteModes() = default;
 TabSiteModes::~TabSiteModes() = default;
 
 void PreferenceEffects::Add(const std::string& key, bool global) {
+  if (!global && (key=="proxy_mode" || key=="proxy_server")) { proxy=true; return; }
   if(global && key=="direct_browser")return;
   if (global && key=="audio_gain") { audio_gain=true; return; }
   global_ui |= global;
@@ -131,6 +135,7 @@ bool ValidSearchTemplate(const std::string& value) {
 #endif
 }
 bool ValidPreference(const std::string& key, const std::string& value) {
+  if (key=="proxy_server") return value.empty() || ParseProxyEndpoint(value).has_value();
   if (key=="audio_gain") return ParseAudioGain(value)!=0;
   for (const auto& setting : kSettings) {
     if (key != setting.key) continue;

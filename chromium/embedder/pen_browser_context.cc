@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 #include "pen_browser/pen_browser_context.h"
+#include "pen_browser/pen_proxy_config.h"
 #include "pen_browser/pen_downloads.h"
 #include "pen_browser/pen_capture_permissions.h"
 #include "base/files/file_util.h"
@@ -98,6 +99,7 @@ BrowserContext::BrowserContext(base::FilePath path, bool guest, Preferences pref
   providers.emplace_back(1, std::make_unique<ProfileKeyProvider>(key));
   crypto_ = std::make_unique<os_crypt_async::OSCryptAsync>(std::move(providers));
   capture_permissions_ = std::make_unique<CapturePermissions>();
+  proxy_config_ = std::make_shared<ProfileProxyConfig>(preferences_);
   downloads_=std::make_unique<Downloads>(this,path_,guest_);
 }
 BrowserContext::~BrowserContext() {
@@ -167,7 +169,14 @@ void BrowserContext::GetEncryptor(GetEncryptorCallback callback) {
 }
 void BrowserContext::SetPreferences(Preferences preferences) {
   preferences_ = std::move(preferences);
+  proxy_config_->SetPreferences(preferences_);
   ApplyNetworkPreferences();
+}
+void BrowserContext::ConfigureProxy(network::mojom::NetworkContextParams* params) {
+  proxy_config_->Bind(params);
+}
+std::shared_ptr<net::ProxyConfigService> BrowserContext::proxy_config() const {
+  return proxy_config_;
 }
 void BrowserContext::ApplyNetworkPreferences() {
   ForEachLoadedStoragePartition([&](content::StoragePartition* partition) {

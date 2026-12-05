@@ -292,6 +292,7 @@ class Window final : public content::WebContentsDelegate,
   void SelectMenu(MenuAction);
   void ShowChoice(std::string key, bool global);
   void ChangePreference(std::string key, std::string value, bool global);
+  void SavePreference(std::string key, std::string value, bool global);
   void RememberKeyboardChinese(int layout);
   bool KeyboardLandscapeInPortrait() const;
   void ApplyPreferences(bool reload);
@@ -402,6 +403,7 @@ class Window final : public content::WebContentsDelegate,
   bool exiting_ = false;
   int pending_restart_ = 0;
   PreferenceEffects deferred_preference_effects_;
+  bool proxy_saving_ = false;
   TabDeparture tab_departure_;
   std::map<int64_t, base::Time> extension_tab_last_accessed_;
   std::optional<ExtensionTabSnapshot> extension_tab_event_snapshot_;

@@ -22,7 +22,7 @@ namespace pen::catalog {
 class Network final : public net::ProxyConfigService::Observer {
  public:
   using Reply=base::OnceCallback<void(int,std::optional<std::string>)>;
-  Network();
+  explicit Network(std::shared_ptr<net::ProxyConfigService> proxy = nullptr);
   ~Network() override;
   void Fetch(const GURL& root,const GURL& url,size_t limit,Reply);
   std::unique_ptr<network::SimpleURLLoader> Loader(const GURL& root,const GURL& url,
@@ -33,7 +33,7 @@ class Network final : public net::ProxyConfigService::Observer {
       net::ProxyConfigService::ConfigAvailability) override;
  private:
   void Complete(uint64_t,Reply,std::optional<std::string>);
-  std::unique_ptr<net::ProxyConfigService> proxy_service_;
+  std::shared_ptr<net::ProxyConfigService> proxy_service_;
   mojo::Remote<network::mojom::ProxyConfigClient> proxy_;
   mojo::Remote<network::mojom::NetworkContext> context_;
   mojo::Remote<network::mojom::URLLoaderFactory> factory_;

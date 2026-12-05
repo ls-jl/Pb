@@ -1,6 +1,7 @@
 // Copyright 2026 The Chromium Authors
 // Use of this source code is governed by a BSD-style license in LICENSE.
 #include "pen_downloads.h"
+#include "pen_browser_context.h"
 #include "pen_download_database.h"
 #include "pen_download_policy.h"
 #include <algorithm>
@@ -93,7 +94,8 @@ Downloads::Disk::~Disk()=default;
 Downloads::Downloads(content::BrowserContext* context,base::FilePath directory,bool guest)
     :context_(context),guest_(guest),io_(content::DownloadManager::GetTaskRunner()),
      disk_(new Disk,[io=io_](Disk* disk){io->DeleteSoon(FROM_HERE,disk);}),
-     leases_(std::make_shared<downloads::Leases>()) {
+     leases_(std::make_shared<downloads::Leases>()),
+     catalog_network_(static_cast<BrowserContext*>(context)->proxy_config()) {
   io_->PostTaskAndReplyWithResult(FROM_HERE,base::BindOnce([](std::shared_ptr<Disk> disk,base::FilePath path,bool guest) {
     std::map<std::string,std::string> records;
     const bool ok=disk->directory->Open() && disk->database.Open(path.value(),guest) && disk->database.Read(&records);

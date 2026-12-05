@@ -18,6 +18,8 @@ struct ExtensionBoundary {
 struct BrowserContext {
   ExtensionBoundary extension;
   ExtensionBoundary* extensions() { return &extension; }
+  unsigned proxy_updates=0;
+  void SetPreferences(const Preferences&) { ++proxy_updates; }
 };
 struct AudioRoutes {
   void SetGainPercent(int value) { gain=value; }
@@ -27,6 +29,7 @@ struct Window {
   struct Profile { int64_t id=1;Preferences settings; };
   struct State { Preferences global;Profile profile; } state_;
   bool closing_=false,exiting_=false,editor_active=true;
+  bool proxy_saving_=false;
   int pending_restart_=0,exit_code=0;
   uint64_t panel_epoch_=7;
   Panel panel_=Panel::kChoice;
@@ -154,6 +157,20 @@ int main() {
     reply(&window,"page_zoom","0.9",false,false,false,7,true);
     window.Exit(72);window.CancelRestart();
     assert(!window.pages&&!window.reloads&&!window.rebuilds&&window.exit_code==72);++cases;
+  }
+  for(const char* key:{"proxy_mode","proxy_server"})
+      for(bool ok:{false,true}) for(bool changed:{false,true}) for(int pending:{0,72}) {
+    Window window;window.proxy_saving_=true;window.pending_restart_=pending;
+    if(changed)++window.panel_epoch_;
+    const std::string value=std::string(key)=="proxy_mode"?"manual":"http://localhost:7890";
+    reply(&window,key,value,false,false,false,7,ok);
+    assert(!window.proxy_saving_ && !window.pages && !window.reloads);
+    assert(window.context_.value.proxy_updates==unsigned(ok && !pending));
+    if(pending) {
+      window.CancelRestart();
+      assert(window.context_.value.proxy_updates==unsigned(ok));
+    }
+    assert(!window.pages && !window.reloads);++cases;
   }
   std::cout<<"Actual preference callback/methods: "<<cases<<" lifecycle/panel/defer/cancel/owner cases passed; Content/Views/WeakPtr boundaries mocked\n";
 }

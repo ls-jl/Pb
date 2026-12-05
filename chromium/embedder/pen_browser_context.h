@@ -14,6 +14,8 @@
 
 namespace os_crypt_async { class OSCryptAsync; }
 namespace content { class WebContents; }
+namespace net { class ProxyConfigService; }
+namespace network::mojom { class NetworkContextParams; }
 
 namespace pen {
 void SetWebContentsSiteMode(content::WebContents*, SiteMode);
@@ -22,6 +24,7 @@ class CapturePermissions;
 class ExtensionContextServices;
 class GuestDirectory;
 class Downloads;
+class ProfileProxyConfig;
 class BrowserContext final : public content::BrowserContext,
                              public network::mojom::CookieEncryptionProvider {
  public:
@@ -48,6 +51,8 @@ class BrowserContext final : public content::BrowserContext,
   const Preferences& preferences() const { return preferences_; }
   void SetPreferences(Preferences preferences);
   void ApplyNetworkPreferences();
+  void ConfigureProxy(network::mojom::NetworkContextParams*);
+  std::shared_ptr<net::ProxyConfigService> proxy_config() const;
   // Trusted browser-process API. No renderer/DOM/JSAPI management binding.
   bool InitializeExtensions(std::string session, uint32_t generation,
       std::unique_ptr<extensions::ExtensionsRuntime> runtime = nullptr);
@@ -60,6 +65,7 @@ class BrowserContext final : public content::BrowserContext,
  private:
   BrowserContext(base::FilePath path, bool guest, Preferences preferences, const CookieKey& key);
   std::unique_ptr<GuestDirectory> guest_directory_;
+  std::shared_ptr<ProfileProxyConfig> proxy_config_;
   std::unique_ptr<Downloads> downloads_;
   base::FilePath path_;
   bool guest_;

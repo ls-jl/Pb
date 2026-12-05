@@ -18,6 +18,7 @@
 #include "pen_browser/pen_update_model.h"
 #include "pen_browser/pen_diagnostics.h"
 
+namespace net { class ProxyConfigService; }
 namespace pen {
 class ServiceNetwork;
 struct ServiceResponse;
@@ -63,7 +64,8 @@ class UpdateController final {
   using Changed = base::RepeatingClosure;
   using Install = base::OnceCallback<void(base::FilePath, update::ArchiveResult)>;
   UpdateController(base::FilePath workdir, base::FilePath assets,
-      scoped_refptr<base::SequencedTaskRunner> io, Changed);
+      scoped_refptr<base::SequencedTaskRunner> io, Changed,
+      std::shared_ptr<net::ProxyConfigService> proxy = nullptr);
   ~UpdateController();
   const UpdateSnapshot& snapshot() const { return state_; }
   uint64_t generation() const { return generation_; }

@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 #include "pen_browser/pen_window.h"
+#include "pen_browser/pen_proxy_endpoint.h"
 #include "pen_browser/pen_file_chooser.h"
 #include "pen_browser/pen_internal_page.h"
 #include "pen_browser/pen_downloads.h"
@@ -104,6 +105,7 @@ constexpr std::pair<Panel,std::string_view> kInternalRoutes[] = {
     {Panel::kWeb,"settings/web"},{Panel::kStartup,"settings/startup"},
     {Panel::kPrivacy,"settings/privacy"},{Panel::kAbout,"settings/about"},
     {Panel::kLanguage,"settings/language"},{Panel::kAudioOutput,"settings/audio"},
+    {Panel::kProxy,"settings/proxy"},
     {Panel::kDiagnostics,"settings/diagnostics"},{Panel::kUpdate,"settings/update"},
     {Panel::kPermissions,"settings/permissions"},{Panel::kRotation,"settings/rotation"},
     {Panel::kProfiles,"profiles/"},{Panel::kManageProfile,"profiles/manage"},
@@ -120,6 +122,7 @@ constexpr struct ChoiceRoute {
     {"default_font_size","settings/appearance/font",false},
     {"site_profile","settings/web/site-profile",false},
     {"search_engine","settings/startup/search-engine",false},
+    {"proxy_mode","settings/proxy/mode",false},
     {"cookie_policy","settings/privacy/cookies",false}};
 GURL InternalUrl(std::string_view path) {
   return GURL(std::string("chromium://")+std::string(path));
@@ -270,6 +273,7 @@ const char* PanelName(Panel panel) {
     case Panel::kDownloads:return "downloads";
     case Panel::kDiagnostics:return "diagnostics";
     case Panel::kAudioOutput:return "audio_output";
+    case Panel::kProxy:return "proxy";
     case Panel::kPermissions:return "site_permissions";
     case Panel::kInternalError:return "internal_page_error";
     case Panel::kConfirm:return "confirm";default:return "menu";
@@ -553,7 +557,8 @@ std::u16string Window::ValueText(const std::string& key,bool global) const {
   if (key=="cookie_policy") return Text(value=="0"?"cookies_all":value=="1"?"cookies_third_party":"cookies_never");
   if (key=="page_zoom") { double zoom=1;base::StringToDouble(value,&zoom);return base::NumberToString16(static_cast<int>(zoom*100+.5))+u"%"; }
   if (key=="default_font_size") return base::UTF8ToUTF16(value)+u"px";
-  if (key=="home_url" || key=="custom_search_template") return base::UTF8ToUTF16(value);
+  if (key=="home_url" || key=="custom_search_template" || key=="proxy_server") return base::UTF8ToUTF16(value);
+  if (key=="proxy_mode") return Text(("proxy_"+value).c_str());
   return Text(value.c_str());
 }
 bool Window::InternalPageVisible() const {
@@ -788,6 +793,7 @@ bool Window::AcceptPanelReply(uint64_t epoch) const {
   return !closing_ && !exiting_ && !pending_restart_ && panel_epoch_==epoch;
 }
 void Window::ApplyPreferenceEffects(const PreferenceEffects& effects) {
+  if(effects.proxy) static_cast<BrowserContext*>(context_.get())->SetPreferences(state_.profile.settings);
   if(effects.audio_gain && audio_routes_) audio_routes_->SetGainPercent(AudioGainPercent(state_.global));
   if(effects.global_ui) {ApplyTheme();PublishGesturePolicy();}
   if(effects.page) ApplyPreferences(effects.reload);
@@ -795,6 +801,42 @@ void Window::ApplyPreferenceEffects(const PreferenceEffects& effects) {
 }
 void Window::ShowChoice(std::string key,bool global) { choice_key_=std::move(key);choice_global_=global;ShowPanel(Panel::kChoice); }
 void Window::ChangePreference(std::string key,std::string value,bool global) {
+  if(key!="proxy_mode" && key!="proxy_server") {
+    SavePreference(std::move(key),std::move(value),global);return;
+  }
+  if(closing_ || exiting_ || pending_restart_ || proxy_saving_ || global)return;
+  if(key=="proxy_server" && !value.empty()) {
+    auto endpoint=ParseProxyEndpoint(value);
+    if(!endpoint){status_=Text("proxy_invalid");RebuildPanel();return;}
+    value=endpoint->uri;
+  }
+  auto proposed=state_.profile.settings;
+  proposed[key]=value;
+  const bool manual=Preference(proposed,"proxy_mode")=="manual";
+  const auto endpoint=ParseProxyEndpoint(Preference(proposed,"proxy_server"));
+  if(!ValidPreference(key,value) || (manual && !endpoint)) {
+    status_=Text("proxy_invalid");RebuildPanel();return;
+  }
+  proxy_saving_=true;
+  if(manual && !endpoint->loopback) {
+    if(panel_==Panel::kEdit && edit_kind_==key)BackPanel();
+    const auto epoch=panel_epoch_;
+    dialogs_->ShowNative(Text("proxy_confirm"),Text(endpoint->encrypted?"proxy_tls_warning":"proxy_plain_warning")+
+        u"\n"+base::UTF8ToUTF16(endpoint->uri),base::BindOnce(
+        [](base::WeakPtr<Window> window,uint64_t epoch,std::string key,std::string value,bool yes) {
+          if(!window)return;
+          if(!yes || !window->AcceptPanelReply(epoch)) {
+            window->proxy_saving_=false;
+            if(window->AcceptPanelReply(epoch))window->RebuildPanel();
+            return;
+          }
+          window->SavePreference(std::move(key),std::move(value),false);
+        },weak_factory_.GetWeakPtr(),epoch,std::move(key),std::move(value)));
+    return;
+  }
+  SavePreference(std::move(key),std::move(value),false);
+}
+void Window::SavePreference(std::string key,std::string value,bool global) {
   if(closing_ || exiting_ || pending_restart_) return;
   if(key=="direct_browser" && (!global || state_.profile.id==0))return;
   if (!ValidPreference(key,value)) { status_=Text("invalid");RebuildPanel();return; }
@@ -821,6 +863,7 @@ void Window::ChangePreference(std::string key,std::string value,bool global) {
   },store_,state_.profile.id,Workdir(),key,value,before,global,activate_custom),
   base::BindOnce([](base::WeakPtr<Window> window,std::string key,std::string value,bool global,bool editing,
       bool activate_custom,uint64_t epoch,bool ok) {
+    if(window && (key=="proxy_mode" || key=="proxy_server"))window->proxy_saving_=false;
     if(!window || window->closing_ || window->exiting_) return;
     if(key=="gpu_acceleration" && window->pending_restart_!=73) return;
     if(!ok) {
@@ -1178,8 +1221,26 @@ void Window::RebuildPanel(int scroll_offset) {
     }
     case Panel::kSettings:
       navigate("appearance",Panel::kAppearance);navigate("web",Panel::kWeb);navigate("startup",Panel::kStartup);
+      navigate("proxy",Panel::kProxy);
       if (audio_routes_) navigate("audio_output", Panel::kAudioOutput);
       navigate("privacy",Panel::kPrivacy);navigate("language",Panel::kLanguage);navigate("about",Panel::kAbout);break;
+    case Panel::kProxy: {
+      link(Text("proxy_mode")+u"  "+ValueText("proxy_mode",false),
+          InternalRoute(Panel::kChoice,"proxy_mode"),!proxy_saving_);
+      row(Text("proxy_server")+u"  "+ValueText("proxy_server",false),
+          base::BindRepeating(&Window::BeginEdit,base::Unretained(this),std::string("proxy_server"),
+              Preference(state_.profile.settings,"proxy_server"),false),false,!proxy_saving_);
+      internal_rows.back().id="proxy_server";
+      internal_rows.back().action_key=Preference(state_.profile.settings,"proxy_server");
+      info("proxy_format",Text("proxy_format_help"));
+      const auto endpoint=ParseProxyEndpoint(Preference(state_.profile.settings,"proxy_server"));
+      if(endpoint && !endpoint->loopback)
+        info("proxy_security",Text(endpoint->encrypted?"proxy_tls_warning":"proxy_plain_warning"));
+      if(Preference(state_.profile.settings,"proxy_mode")=="manual" && !endpoint)
+        info("proxy_error",Text("proxy_invalid"));
+      info("proxy_scope",Text("proxy_scope_help"));
+      break;
+    }
     case Panel::kAudioOutput: {
       if (!audio_routes_) break;
       const auto& audio = audio_routes_->state();
@@ -1295,9 +1356,11 @@ void Window::RebuildPanel(int scroll_offset) {
       else if(key=="site_profile") values={"mobile","desktop"};else if(key=="cookie_policy") values={"0","1","2"};
       else if(key=="page_zoom") values={"0.75","0.9","1","1.1","1.25"};else if(key=="default_font_size") values={"14","16","20"};
       else if(key=="search_engine") values={"baidu","bing","google","custom"};
+      else if(key=="proxy_mode") values={"system","direct","manual"};
       auto selected=Preference(choice_global_?state_.global:state_.profile.settings,key);
       for(const auto& value:values) {
         std::u16string label=key=="page_zoom"||key=="default_font_size"?base::UTF8ToUTF16(value):key=="cookie_policy"?Text(value=="0"?"cookies_all":value=="1"?"cookies_third_party":"cookies_never"):Text(value.c_str());
+        if(key=="proxy_mode")label=Text(("proxy_"+value).c_str());
         auto callback=base::BindRepeating([](Window* window,std::string key,std::string value) {
           if(key=="search_engine" && value=="custom" && !ValidSearchTemplate(Preference(window->state_.profile.settings,"custom_search_template"))) {
             window->BeginEdit("custom_search_template","",true);return;
@@ -1305,7 +1368,7 @@ void Window::RebuildPanel(int scroll_offset) {
           window->ChangePreference(key,value,window->choice_global_);
         },base::Unretained(this),key,value);
         if (value==selected) label=u"\u2713  "+label;
-        row(std::move(label),std::move(callback));
+        row(std::move(label),std::move(callback),false,key!="proxy_mode" || !proxy_saving_);
         if(internal) {internal_rows.back().id=key+":"+value;internal_rows.back().action_key=value;}
       }
       break;
@@ -1429,7 +1492,7 @@ void Window::RebuildPanel(int scroll_offset) {
       editor_=list->AddChildView(std::make_unique<views::Textfield>());editor_->SetPreferredSize(gfx::Size(root_->width()-16,48));
       StyleChromeTextfield(editor_,dark_);
       editor_->SetText(base::UTF8ToUTF16(edit_value_));
-      editor_->SetTextInputType(edit_kind_=="home_url"||edit_kind_=="custom_search_template"||edit_kind_=="store_source"?ui::TEXT_INPUT_TYPE_URL:ui::TEXT_INPUT_TYPE_TEXT);
+      editor_->SetTextInputType(edit_kind_=="home_url"||edit_kind_=="custom_search_template"||edit_kind_=="store_source"||edit_kind_=="proxy_server"?ui::TEXT_INPUT_TYPE_URL:ui::TEXT_INPUT_TYPE_TEXT);
       editor_->SetAccessibleName(Text(edit_kind_.c_str()));
       if(keyboard_) keyboard_->RegisterEditor(editor_,edit_kind_,base::BindRepeating(&Window::ConfirmEdit,base::Unretained(this),edit_kind_));
       break;
@@ -1520,6 +1583,7 @@ void Window::ConfirmEdit(std::string kind,std::u16string text) {
     catalog_query_=value;catalog_page_=0;BackPanel();RebuildPanel();return;
   }
   if(kind=="store_source") {ConfirmStoreSource(std::move(value));return;}
+  if(kind=="proxy_server") {ChangePreference(kind,std::move(value),false);return;}
   if(kind=="home_url") value=UserUrl(value,state_.profile.settings);
   if(kind=="home_url" || kind=="custom_search_template") {
     if(!ValidPreference(kind,value)) {status_=Text("invalid");RebuildPanel();return;}

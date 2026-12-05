@@ -243,6 +243,7 @@ void BrowserClient::ConfigureNetworkContextParams(content::BrowserContext* conte
   params->user_agent = GetUserAgent();
   params->accept_language = GetAcceptLangs(context);
   params->enable_zstd = true;
+  static_cast<BrowserContext*>(context)->ConfigureProxy(params);
   const auto& preferences = static_cast<BrowserContext*>(context)->preferences();
   params->cookie_manager_params = network::mojom::CookieManagerParams::New();
   auto policy = Preference(preferences, "cookie_policy");

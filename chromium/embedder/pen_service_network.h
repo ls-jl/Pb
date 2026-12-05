@@ -35,12 +35,12 @@ struct ServiceResponse {
   base::TimeDelta headers_latency;
 };
 
-// Browser-sequence only. A memory-only context, independent of all Profiles.
+// Browser-sequence only. Isolated credentials/cache; routing may follow a Profile.
 class ServiceNetwork final : public net::ProxyConfigService::Observer {
  public:
   using Callback = base::OnceCallback<void(ServiceResponse)>;
   using ServersCallback = base::OnceCallback<void(std::vector<std::string>)>;
-  ServiceNetwork();
+  explicit ServiceNetwork(std::shared_ptr<net::ProxyConfigService> proxy = nullptr);
   ~ServiceNetwork() override;
   static bool Allowed(const GURL&, std::string_view method);
   std::unique_ptr<network::SimpleURLLoader> CreateLoader(const GURL&,
@@ -76,7 +76,7 @@ class ServiceNetwork final : public net::ProxyConfigService::Observer {
   uint64_t resolution_generation_ = 0;
   std::map<uint64_t, std::unique_ptr<network::SimpleURLLoader>> pending_;
   std::map<uint64_t, base::TimeDelta> response_latencies_;
-  std::unique_ptr<net::ProxyConfigService> proxy_service_;
+  std::shared_ptr<net::ProxyConfigService> proxy_service_;
   std::unique_ptr<Resolver> resolver_;
   std::map<std::string, std::unique_ptr<ServerRoute>> routes_;
   mojo::Remote<network::mojom::ProxyConfigClient> proxy_client_;

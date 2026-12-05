@@ -93,8 +93,9 @@ class ServiceNetwork::Resolver final : public network::ResolveHostClientBase {
   mojo::Receiver<network::mojom::ResolveHostClient> receiver_{this};
   base::OneShotTimer timeout_;
 };
-ServiceNetwork::ServiceNetwork() {
-  proxy_service_ = net::ProxyConfigService::CreateSystemProxyConfigService(
+ServiceNetwork::ServiceNetwork(std::shared_ptr<net::ProxyConfigService> proxy)
+    : proxy_service_(std::move(proxy)) {
+  if (!proxy_service_) proxy_service_ = net::ProxyConfigService::CreateSystemProxyConfigService(
       base::SequencedTaskRunner::GetCurrentDefault());
   proxy_service_->AddObserver(this);
 }

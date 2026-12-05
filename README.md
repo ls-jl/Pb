@@ -36,6 +36,9 @@
 
 ## 实现与边界
 
+dev 新增的按 Profile 代理设置与适用范围见 [代理支持](tools/PROXY_SUPPORT.md)。
+旧公开包不因源码更新自动获得此能力。
+
 当前独立化改动与验证边界见 [独立化状态](tools/CHROMIUM_STANDALONE_STATUS.md)。
 设备测试工具只启动带有 `chromium-standalone-v3` 内容绑定合同的新包；合同核对
 完整生产源码、引擎完成收据、JSAPI 构建收据及实际归档载荷。旧包

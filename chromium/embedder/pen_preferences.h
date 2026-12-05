@@ -32,6 +32,7 @@ struct PreferenceEffects {
   bool reload = false;
   bool toolbar = false;
   bool audio_gain = false;
+  bool proxy = false;
   void Add(const std::string& key, bool global);
   PreferenceEffects Take();
 };

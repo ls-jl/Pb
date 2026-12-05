@@ -60,14 +60,30 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual({name for name in before if before[name]!=after[name]},
                          {'pen_browser/BUILD.gn','pen_browser/pen_centered_ime.mojom',
                           'third_party/blink/public/web/web_pen_internal_page.h'})
-        for name,path in {'BUILD.gn':'embedder/BUILD.gn',
-                          'pen_process_resources.h':'embedder/pen_process_resources.h',
+        self.assertEqual(after['pen_browser/BUILD.gn'],
+                         '480d484cd887c7d7bb3892363083a2c4776e3957632c24d63834fb7c041a63f8')
+        for name,path in {'pen_process_resources.h':'embedder/pen_process_resources.h',
                           'pen-process-identity.h':'shared/pen-process-identity.h',
                           'pen-keyboard-region.h':'shared/pen-keyboard-region.h',
                           'pen_keyboard_edge_contacts.h':'embedder/pen_keyboard_edge_contacts.h',
                           'pen_keyboard_edge_contacts.cc':'embedder/pen_keyboard_edge_contacts.cc',
                           'pen_keyboard_grapheme.h':'embedder/pen_keyboard_grapheme.h'}.items():
             self.assertEqual(after['pen_browser/'+name],hashlib.sha256((root/path).read_bytes()).hexdigest())
+    def test_profile_proxy_only_adds_owned_network_policy_and_gn_sources(self):
+        root=Path(__file__).resolve().parents[1]
+        old=json.loads((root/'licenses/engine-metadata-d309-live-rotation.json').read_text())
+        new=json.loads((root/'licenses/engine-metadata-d309-profile-proxy.json').read_text())
+        before,after=old.pop('source_files'),new.pop('source_files')
+        self.assertEqual(old,new)
+        added={'pen_browser/pen_proxy_config.cc','pen_browser/pen_proxy_config.h',
+               'pen_browser/pen_proxy_endpoint.h'}
+        self.assertEqual(set(after)-set(before),added)
+        self.assertEqual({name for name in before if before[name]!=after[name]},
+                         {'pen_browser/BUILD.gn'})
+        for name in added|{'pen_browser/BUILD.gn'}:
+            self.assertEqual(after[name],hashlib.sha256(
+                (root/'embedder'/Path(name).name).read_bytes()).hexdigest())
+
     def test_native_ota_ui_profile_only_adds_the_owned_dom_interface(self):
         root=Path(__file__).resolve().parents[1]
         old=json.loads((root/'licenses/engine-metadata-d309-internal-update.json').read_text())

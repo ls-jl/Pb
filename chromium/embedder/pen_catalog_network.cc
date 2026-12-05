@@ -30,8 +30,8 @@ bool WithinRoot(const GURL& root,const GURL& url) {
       url.has_query() || url.has_ref())return false;
   return Resource(root,std::string(url.path().substr(root.path().size())))==url;
 }
-Network::Network() {
-  proxy_service_=net::ProxyConfigService::CreateSystemProxyConfigService(base::SequencedTaskRunner::GetCurrentDefault());
+Network::Network(std::shared_ptr<net::ProxyConfigService> proxy):proxy_service_(std::move(proxy)) {
+  if(!proxy_service_)proxy_service_=net::ProxyConfigService::CreateSystemProxyConfigService(base::SequencedTaskRunner::GetCurrentDefault());
   proxy_service_->AddObserver(this);
 }
 Network::~Network(){Cancel();proxy_service_->RemoveObserver(this);}

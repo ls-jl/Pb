@@ -306,11 +306,12 @@ struct UpdateController::Storage {
 };
 
 UpdateController::UpdateController(base::FilePath workdir, base::FilePath assets,
-    scoped_refptr<base::SequencedTaskRunner> io, Changed changed)
+    scoped_refptr<base::SequencedTaskRunner> io, Changed changed,
+    std::shared_ptr<net::ProxyConfigService> proxy)
     : io_(std::move(io)), storage_(new Storage(), [runner = io_](Storage* storage) {
         runner->DeleteSoon(FROM_HERE, storage);
       }),
-      network_(std::make_unique<ServiceNetwork>()), workdir_(std::move(workdir)),
+      network_(std::make_unique<ServiceNetwork>(std::move(proxy))), workdir_(std::move(workdir)),
       changed_(std::move(changed)) {
   storage_->workdir = workdir_; storage_->assets = std::move(assets);
   Initialize();

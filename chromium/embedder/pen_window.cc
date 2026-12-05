@@ -814,7 +814,8 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
     update_controller_ = std::make_unique<UpdateController>(
         base::CommandLine::ForCurrentProcess()->GetSwitchValuePath("pen-workdir"),
         executable.DirName().DirName(), io_,
-        base::BindRepeating(&Window::OnUpdateChanged, weak_factory_.GetWeakPtr()));
+        base::BindRepeating(&Window::OnUpdateChanged, weak_factory_.GetWeakPtr()),
+        static_cast<BrowserContext*>(context_.get())->proxy_config());
     ConfigureDiagnostics();
   }
   RequestRendererPresentation();

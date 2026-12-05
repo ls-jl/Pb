@@ -35,7 +35,8 @@ std::string EncodeSources(const std::vector<Source>& sources) {
   base::ListValue list;for(const auto& source:sources)list.Append(source.root.spec());
   return base::WriteJson(list).value_or(std::string());
 }
-Catalog::Catalog(base::RepeatingClosure changed):changed_(std::move(changed)){}
+Catalog::Catalog(base::RepeatingClosure changed,std::shared_ptr<net::ProxyConfigService> proxy)
+    :network_(std::move(proxy)),changed_(std::move(changed)){}
 Catalog::~Catalog(){Stop();}
 void Catalog::Changed() {
   if(stopped_ || !changed_ || notification_pending_)return;
