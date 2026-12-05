@@ -77,6 +77,8 @@ int main(void)
     sensor_exited(r,6<<8);assert(r->state.sensor==PEN_SENSOR_RESTORE_FAILED);
     sensor_exited(r,SIGKILL);assert(r->state.sensor==PEN_SENSOR_HELPER_FAILED);
     r->prefs.automatic=0;
+    request(r,PEN_ORIENT_LOCK,0);
+    assert(!r->state.automatic && !r->prefs.calibrated && r->state.reason==PEN_ORIENT_OK);
     request(r,PEN_ORIENT_MANUAL,1);
     assert(r->state.phase==PEN_ORIENT_PREPARING && r->state.mode==0 && blocked && !transforms);
     assert(!pen_rotation_repaint(r));

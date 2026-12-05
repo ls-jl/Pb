@@ -226,7 +226,8 @@ static void handle_request(struct pen_rotation *r)
         r->pending_mode=-1;r->pending_manual=false;r->prefs.automatic=0;r->prefs.locked_mode=r->state.mode;
         if(r->state.phase==PEN_ORIENT_PREPARING)rollback(r,PEN_ORIENT_INTERRUPTED,now_ns());
         r->state.calibration_step=0;r->calibration_armed=false;
-        save(r);break;
+        if(save(r))r->state.reason=PEN_ORIENT_OK;
+        break;
     case PEN_ORIENT_AUTO:
         r->rejected_mode=-1;
         r->pending_mode=-1;r->pending_manual=false;r->prefs.automatic=1;r->lock_after_present=false;
