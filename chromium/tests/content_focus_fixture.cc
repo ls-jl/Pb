@@ -24,7 +24,8 @@ struct Window {
   bool closing_=false,exiting_=false,pending_restart_=false,panel_closing_=false;
   Panel panel_=Panel::kNone;
   Widget widget;Widget* widget_=&widget;
-  View dialogs,capture,audio;
+  View dialogs,capture,audio,chooser;
+  View* file_chooser_=&chooser;
   View* dialogs_=&dialogs;View* capture_prompt_=&capture;View* audio_notice_=&audio;
   struct ViewRef {WebView* value;WebView* get()const{return value;}};
   WebView web,internal;
@@ -45,7 +46,7 @@ int main(){
   Window w;w.RestoreContentInputFocus();assert(w.web.requests==1);
   // Every modal/lifecycle guard must leave focus alone.
   for(bool* flag:{&w.closing_,&w.exiting_,&w.pending_restart_,&w.panel_closing_,
-      &w.dialogs.visible,&w.capture.visible,&w.keyboard.local,&w.keyboard.system,
+      &w.dialogs.visible,&w.capture.visible,&w.chooser.visible,&w.keyboard.local,&w.keyboard.system,
       &w.contents_->crashed}){
     *flag=true;w.RestoreContentInputFocus();assert(w.web.requests==1);*flag=false;
   }

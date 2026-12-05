@@ -2,6 +2,7 @@
 // Production panel methods, with Views/animation/timer boundary seams.
 #include "pen_ui_model.h"
 #include "pen_capsule.h"
+#include "../shared/pen-orientation.h"
 #include <array>
 #include <cassert>
 #include <cstdint>
@@ -76,6 +77,12 @@ struct InternalPage {
   bool interactive=true;
 };
 struct Window {
+  struct OrientationBoundary {
+    pen_orientation_state value{};
+    const pen_orientation_state* state()const{return &value;}
+    void Request(pen_orientation_action){}
+  };
+  OrientationBoundary* orientation_=nullptr;
   bool exiting_=false,closing_=false,pending_restart_=false,tabs_open_=false,pages_has_next_=true,dark_=false;
   bool panel_closing_=false,capsule_web_gesture_=true;
   bool fullscreen_=false,recovery_needed_=false;
