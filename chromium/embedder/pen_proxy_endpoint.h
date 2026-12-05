@@ -23,7 +23,7 @@ struct ProxyEndpoint {
 // GLib is already part of both the target and standalone preference tests.
 inline std::optional<ProxyEndpoint> ParseProxyEndpoint(const std::string& text) {
   if (text.empty() || text.size() > 2048 ||
-      !g_utf8_validate(text.data(), text.size(), nullptr) ||
+      !g_utf8_validate(text.data(), static_cast<gssize>(text.size()), nullptr) ||
       std::any_of(text.begin(), text.end(), [](unsigned char c) { return c <= 32 || c == 127; }))
     return std::nullopt;
   const auto split = text.find("://");
