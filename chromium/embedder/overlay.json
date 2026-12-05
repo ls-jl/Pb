@@ -177,5 +177,7 @@
   "pen_vpu_factory_policy.h": "pen_browser/pen_vpu_factory_policy.h",
   "pen_mpp_cpu_copy.h": "pen_browser/pen_mpp_cpu_copy.h",
   "pen_extension_package.cc": "pen_browser/pen_extension_package.cc",
-  "pen_extension_package.h": "pen_browser/pen_extension_package.h"
+  "pen_extension_package.h": "pen_browser/pen_extension_package.h",
+  "platform/sensors/pen_web_sensor_provider.h": "pen_browser/platform/sensors/pen_web_sensor_provider.h",
+  "platform/sensors/pen_web_sensor_provider.cc": "pen_browser/platform/sensors/pen_web_sensor_provider.cc"
 }

@@ -29,13 +29,18 @@
 #define PEN_ORIENTATION_ACK_VERSION 2u
 #define PEN_ORIENTATION_ANIMATION_MS 240u
 enum pen_orientation_action { PEN_ORIENT_MANUAL=1, PEN_ORIENT_AUTO, PEN_ORIENT_LOCK,
-    PEN_ORIENT_CALIBRATE, PEN_ORIENT_CALIBRATE_NEXT };
+    PEN_ORIENT_CALIBRATE, PEN_ORIENT_CALIBRATE_NEXT, PEN_ORIENT_CALIBRATE_CANCEL };
 enum pen_orientation_phase { PEN_ORIENT_IDLE, PEN_ORIENT_PREPARING, PEN_ORIENT_ROLLBACK };
 enum pen_orientation_reason { PEN_ORIENT_OK, PEN_ORIENT_UNAVAILABLE, PEN_ORIENT_BUSY,
     PEN_ORIENT_CALIBRATION_REQUIRED, PEN_ORIENT_INVALID_SAMPLE, PEN_ORIENT_TIMEOUT,
     PEN_ORIENT_INVALID_GEOMETRY, PEN_ORIENT_STORAGE, PEN_ORIENT_INTERRUPTED };
 enum pen_orientation_sensor { PEN_SENSOR_OK, PEN_SENSOR_UNAVAILABLE, PEN_SENSOR_BUSY,
     PEN_SENSOR_CONTROL_FAILED, PEN_SENSOR_READ_FAILED, PEN_SENSOR_RESTORE_FAILED, PEN_SENSOR_HELPER_FAILED };
+enum pen_orientation_calibration { PEN_CALIBRATION_NONE, PEN_CALIBRATION_UPRIGHT,
+    PEN_CALIBRATION_TURN, PEN_CALIBRATION_DONE, PEN_CALIBRATION_CAPTURE_FIRST, PEN_CALIBRATION_CAPTURE_SECOND };
+static inline bool pen_orientation_calibrating(unsigned step)
+{ return step==PEN_CALIBRATION_UPRIGHT || step==PEN_CALIBRATION_TURN ||
+         step==PEN_CALIBRATION_CAPTURE_FIRST || step==PEN_CALIBRATION_CAPTURE_SECOND; }
 struct pen_orientation_geometry {
     int32_t width,height,rotation,touch_rotation,right_inset;
 #if defined(__cplusplus) && __cplusplus >= 202002L
@@ -166,7 +171,7 @@ static inline bool pen_orientation_request_valid(const struct pen_orientation_re
 {
     return r && r->magic==PEN_ORIENTATION_MAGIC && r->version==1 &&
         r->generation==s->generation && r->sequence>s->sequence && r->mode<=3 &&
-        r->action>=PEN_ORIENT_MANUAL && r->action<=PEN_ORIENT_CALIBRATE_NEXT &&
+        r->action>=PEN_ORIENT_MANUAL && r->action<=PEN_ORIENT_CALIBRATE_CANCEL &&
         PEN_ORIENT_EQUAL(r->session,s->session);
 }
 static inline bool pen_orientation_begin(struct pen_orientation_state *s,unsigned target,uint64_t now)

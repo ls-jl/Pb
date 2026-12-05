@@ -34,6 +34,8 @@ struct InternalPageRow {
   std::string image_mime={};
   bool gallery=false;
   std::string image_key={};
+  int rotation_demo=0;
+  bool rotation_landscape=false;
 };
 
 class InternalPage final : public content::WebContentsUserData<InternalPage>,

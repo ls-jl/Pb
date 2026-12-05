@@ -92,3 +92,5 @@ upstream/0018-media-gpu-sandbox-Fix-compile-error.patch
 0900-embedder-download-file-ownership.patch
 0910-embedder-download-resume-admission.patch
 0920-adopt-owned-download-publication-name.patch
+0930-native-orientation-calibration-diagram.patch
+0940-platform-owned-web-accelerometer.patch

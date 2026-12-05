@@ -602,12 +602,37 @@ bool clearIpcDirectory(const std::string& path, int fd) {
     } else if (errno != ENOENT) return false;
   }
   for (const char* name : {"browser-ready", "prefer-60hz", "display-rate-millihz", "navigation-dpi", "plane-release", "display-capability", "keyboard-input-region",
-       "orientation-state.v1", "orientation-request.v1", "orientation-ui-ready.v1"}) {
+       "orientation-state.v1", "orientation-request.v1", "orientation-ui-ready.v1",
+       "web-sensor-demand.v1", "web-sensor-sample.v1"}) {
     struct stat receipt;
     if (!fstatat(fd, name, &receipt, AT_SYMLINK_NOFOLLOW)) {
       if (!S_ISREG(receipt.st_mode) || receipt.st_uid != geteuid() ||
           (receipt.st_mode & 0777) != 0600 || unlinkat(fd, name, 0)) return false;
     } else if (errno != ENOENT) return false;
+  }
+  // A killed sampler/service may leave its unfinished atomic write. Only the
+  // two fixed sensor records with a decimal writer PID belong to this path.
+  int inspection=openat(fd,".",O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+  DIR* temporary=inspection<0?nullptr:fdopendir(inspection);
+  if(!temporary){if(inspection>=0)close(inspection);return false;}
+  for(;;) {
+    errno=0;dirent* entry=readdir(temporary);
+    if(!entry){const bool ok=errno==0;closedir(temporary);if(!ok)return false;break;}
+    const std::string name(entry->d_name);
+    bool recognized=false;
+    for(const char* prefix:{".web-sensor-demand.v1.",".web-sensor-sample.v1."}) {
+      const size_t length=std::strlen(prefix);
+      if(name.compare(0,length,prefix) || name.size()<=length+4 || name.compare(name.size()-4,4,".tmp"))continue;
+      const auto pid=name.substr(length,name.size()-length-4);
+      recognized=pid.size()<=10 && pid.front()!='0' && pid.find_first_not_of("0123456789")==std::string::npos;
+      if(recognized)break;
+    }
+    if(!recognized)continue;
+    struct stat receipt;
+    if(fstatat(fd,name.c_str(),&receipt,AT_SYMLINK_NOFOLLOW) || !S_ISREG(receipt.st_mode) ||
+       receipt.st_uid!=geteuid() || receipt.st_nlink!=1 || (receipt.st_mode&0777)!=0600 || unlinkat(fd,name.c_str(),0)) {
+      closedir(temporary);return false;
+    }
   }
   // libpulse can create an empty private runtime directory before the ALSA
   // backend is selected. Never recurse into it or follow a substituted link.

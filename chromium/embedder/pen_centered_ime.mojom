@@ -11,6 +11,8 @@ struct InternalRow {
   bool danger;
   string image;
   bool gallery;
+  uint8 rotation_demo;
+  bool rotation_landscape;
 };
 
 // Browser-authorized keyboard actions in the owning document.

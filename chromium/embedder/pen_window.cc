@@ -849,6 +849,7 @@ bool Window::ApplyOrientation(const pen_orientation_state& state) {
     if(keyboard_)keyboard_->GeometryChanged();
     keyboard_input_region_=gfx::Rect(-1,-1,0,0);
     root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();UpdateToolbar();
+    ScheduleGeometryLayout();
   }
   if(panel_==Panel::kRotation || panel_==Panel::kPageTools)RebuildPanel();
   if(!orientation_calibration_prompted_ && state.automatic && state.sensor==PEN_ORIENT_OK &&
@@ -864,7 +865,27 @@ void Window::OnWidgetBoundsChanged(views::Widget*,const gfx::Rect&) {
   if(closing_ || exiting_ || !page_canvas_)return;
   if(keyboard_)keyboard_->SetLocalLandscape(KeyboardLandscapeInPortrait());
   root_->InvalidateLayout();
+  ScheduleGeometryLayout();
   PublishGesturePolicy();
+}
+void Window::ScheduleGeometryLayout() {
+  if(geometry_layout_pending_)return;
+  geometry_layout_pending_=true;
+  base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE,
+      base::BindOnce([](base::WeakPtr<Window> w) {
+        if(!w)return;
+        w->geometry_layout_pending_=false;
+        if(w->closing_ || w->exiting_ || !w->widget_)return;
+        w->root_->InvalidateLayout();w->widget_->LayoutRootViewIfNecessary();
+        if(w->keyboard_) {
+          w->keyboard_->SetLocalLandscape(w->KeyboardLandscapeInPortrait());
+          w->keyboard_->GeometryChanged();
+        }
+        // Rebuild cached grid/row widths after Aura has applied the new bounds,
+        // not while the orientation request still has the previous root size.
+        w->RelayoutOpenPanel();
+        w->UpdateToolbar();w->PublishGesturePolicy();
+      },weak_factory_.GetWeakPtr()));
 }
 void Window::ToggleOrientationLock() {
   if(!orientation_ || !orientation_->state())return;

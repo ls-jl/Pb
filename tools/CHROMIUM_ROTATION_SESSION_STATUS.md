@@ -1,5 +1,59 @@
 # Chromium Rotation, Session Restoration And Keyboard Identity
 
+## 2026-12-05 Follow-up: Busy Pages, Calibration And Web Sensors
+
+This follow-up changes source on `dev`, not the already installed normal AMR.
+No version bump, new AMR, device installation, main merge or publication is part
+of this change. Device acceptance of the behavior below remains pending.
+
+- A rotation request now enters PREPARING before waiting for GPU/KMS idleness.
+  This freezes new submissions and lets existing owners drain; it does not free
+  scanout/fence storage or change geometry early. Continuous video/WebGL must not
+  depend on a coincidental idle gap in the 50 ms control timer. Ordinary pages,
+  internal pages and fullscreen use the same transaction and two-second deadline.
+- The final Aura bounds schedule one coalesced re-layout. Cached overflow grids,
+  tab rows and page tools rebuild against the new size. Internal pages update
+  their padding in place. Native editors/confirmations resize without destroying
+  their widgets or clearing live IME composition; keyboard geometry updates do
+  not rerun first-open field centering.
+- Calibration detects the current committed mode, shows an upright device and
+  Ready, then a lightweight clockwise diagram and Done. Each click arms exactly
+  one stable measured pose; extra clicks cannot advance two stages. Invalid
+  poses are retryable, losing focus disarms the capture, and Cancel/leaving the
+  page preserves previous preferences. Success shows completion, saves the
+  mapping and immediately queues the measured target only if automatic mode is
+  still enabled. A locked calibration does not rotate or unlock the display.
+- Chromium's native generic SensorProvider now reads the platform's single
+  sampler through session/generation-bound, bounded IPC records. Web demand
+  expires after 750 ms; raw snapshots are published only while subscribed and
+  never logged or uploaded. Reads/writes run on one background sequence, are
+  capped at the actual 5 Hz sampling rate, and reject stale samples/replies.
+  Focus loss, system takeover and calibration pause delivery. Unfinished known
+  atomic-write files are removed only from the owned session directory.
+- Sensor access requires trustworthy contexts and Content/Blink's existing
+  document/iframe permissions policy. Camera/microphone consent is unchanged.
+  A measured two-pose mapping is required for natural-display axes and SI
+  acceleration units. The snapshot converts logical mode mappings through the
+  actual output table to Wayland/Blink screen-angle quadrants; mode zero is not
+  assumed to be the physical natural display. Missing hardware or calibration is not fabricated.
+  Accelerometer-backed gravity, linear acceleration and relative orientation use
+  upstream fusion. No gyro, magnetometer or absolute-heading capability is added.
+  A controlled `chromium/tests/fixtures/web-motion.html` covers future secure
+  localhost device checks; it is not a shipped page or live hardware evidence.
+
+Focused evidence: ASan/UBSan production transaction, 32 signed calibrated bases,
+authority/cleanup, actual panel callbacks and capture-consent tests; internal
+document no-reload/IPC tests; host-rendered production calibration HTML at
+936x280, 960x266, 280x936 and 568x1210, including reduced motion. The host images
+are not DRM screenshots. ARM64 browser/provider/Blink object checks, platform
+module and supervisor link checks, generic-sensor GN headers and the production
+no-test-dependency gate are recorded under
+`/srv/Pb-build/Pb/builds/orientation-web-20261205.fXEO0t/`.
+The extra unrestricted global GN include check finds existing Chrome test-target
+include errors; the ordinary production generation and focused sensor check pass.
+No full engine relink, physical gravity/foreground/media trial or public-release
+acceptance is claimed by these checks.
+
 ## 2026-12-05 Normal Package And Preserving Installations
 
 The user subsequently requested packaging and installation. Normal app version

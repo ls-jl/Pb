@@ -19,7 +19,8 @@ with tempfile.TemporaryDirectory(prefix='pen-native-internal-') as temporary:
     path.write_bytes(subprocess.check_output(['git','-C',str(source),'show','HEAD:'+name.as_posix()]))
     for patch in ('0820-native-internal-page-presentation.patch',
                   '0870-preserve-internal-page-scroll-position.patch',
-                  '0890-document-bound-internal-images.patch'):
+                  '0890-document-bound-internal-images.patch',
+                  '0930-native-orientation-calibration-diagram.patch'):
         subprocess.run(['git', 'apply', str(project / 'chromium/patches' / patch)], cwd=root, check=True)
     values = flags(output / 'obj/third_party/blink/renderer/core/core.ninja')
     arguments = ['-I' + temporary]

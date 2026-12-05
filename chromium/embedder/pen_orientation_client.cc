@@ -45,7 +45,7 @@ std::optional<pen_orientation_state> ReadState(const std::string& directory,
   bool valid=
       state.magic==PEN_ORIENTATION_MAGIC && state.version==1 && state.generation==generation &&
       generation && state.epoch && state.mode<4 && state.target<4 &&
-      state.phase<=PEN_ORIENT_ROLLBACK && state.automatic<=1 && state.calibration_step<=2 &&
+      state.phase<=PEN_ORIENT_ROLLBACK && state.automatic<=1 && state.calibration_step<=PEN_CALIBRATION_CAPTURE_SECOND &&
       state.sensor<=PEN_SENSOR_HELPER_FAILED && state.reason<=PEN_ORIENT_INTERRUPTED && session.size()==32 &&
       std::ranges::equal(base::span(state.session),session) && pen_orientation_geometry_valid(&state.geometry);
   return valid?std::optional(state):std::nullopt;

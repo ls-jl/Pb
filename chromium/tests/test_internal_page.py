@@ -4,6 +4,7 @@ Exercises navigation coalescing and document-bound text updates under ASan/UBSan
 Not a renderer, accessibility or device integration test.
 """
 import os
+import argparse
 from pathlib import Path
 import subprocess
 import tempfile
@@ -11,6 +12,10 @@ import tempfile
 from test_mpp_video_encoder_rates import method
 
 root = Path(__file__).resolve().parents[2]
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--render-dir',type=Path,help='Emit production HTML with mocked navigation, for host layout inspection')
+args=parser.parse_args()
+if args.render_dir:args.render_dir.mkdir(parents=True,exist_ok=True)
 embedder = root / 'chromium/embedder'
 source = (embedder / 'pen_internal_page.cc').read_text()
 fixture = Path(__file__).with_name('internal_page_fixture.cc').read_text()
@@ -33,7 +38,7 @@ with tempfile.TemporaryDirectory(prefix='pen-internal-page-') as temporary:
     subprocess.run(['c++', '-std=c++20', '-Wall', '-Wextra', '-Werror', '-O1', '-g',
                     '-fsanitize=address,undefined', '-fno-pie', '-no-pie', str(path),
                     '-o', str(binary)], check=True, timeout=60)
-    subprocess.run([str(binary)], check=True, timeout=15, env=dict(os.environ,
+    subprocess.run([str(binary),*([str(args.render_dir)] if args.render_dir else [])], check=True, timeout=15, env=dict(os.environ,
                    ASAN_OPTIONS='halt_on_error=1:detect_leaks=1', UBSAN_OPTIONS='halt_on_error=1'))
 print('Actual internal presentation: text/structure/style updates do not navigate; '
       'native history restored, action tokens versioned, stale/non-internal documents rejected')

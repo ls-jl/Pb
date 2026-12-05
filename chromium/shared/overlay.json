@@ -21,6 +21,7 @@
   "chromium/shared/pen-page-tools-edge.h": "pen_browser/pen-page-tools-edge.h",
   "chromium/shared/pen-orientation.h": "pen_browser/pen-orientation.h",
   "chromium/shared/pen-orientation-io.h": "pen_browser/pen-orientation-io.h",
+  "chromium/shared/pen-web-sensor.h": "pen_browser/pen-web-sensor.h",
   "chromium/shared/pen-keyboard-region.h": "pen_browser/pen-keyboard-region.h",
   "chromium/shared/pen-process-stamp.h": "pen_browser/pen-process-stamp.h",
   "chromium/shared/pen-webgl-sync-policy.h": "pen_browser/pen-webgl-sync-policy.h",

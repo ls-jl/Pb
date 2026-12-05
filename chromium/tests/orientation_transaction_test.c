@@ -60,6 +60,14 @@ static void remove_directory(const char *path)
     while((entry=readdir(dir)))if(entry->d_name[0]!='.')assert(!unlinkat(dirfd(dir),entry->d_name,0));
     closedir(dir);assert(!rmdir(path));
 }
+static void stable_pose(struct pen_rotation *r,int peer,int x,int y)
+{
+    uint64_t now=now_ns();
+    struct pen_orientation_sample sample={x,y,0,1,now-UINT64_C(800000000)};
+    assert(send(peer,&sample,sizeof(sample),0)==sizeof(sample));sensor_ready(r->sensor_fd,WL_EVENT_READABLE,r);
+    sample.observed_ns=now-UINT64_C(100000000);
+    assert(send(peer,&sample,sizeof(sample),0)==sizeof(sample));sensor_ready(r->sensor_fd,WL_EVENT_READABLE,r);
+}
 int main(void)
 {
     char private[]="/tmp/pen-orient-private-XXXXXX",ipc[]="/tmp/pen-orient-ipc-XXXXXX";
@@ -164,6 +172,59 @@ int main(void)
     assert(configured_delta==0);configuration_ready=true;
     assert(pen_rotation_repaint(r));pen_rotation_presented(r,r->state.epoch);
     assert(r->state.mode==0 && !blocked);
+    /* Busy video/WebGL cannot starve at the entry gate. No new repaint is
+     * submitted while the old fence/KMS owner drains; mutation waits for it. */
+    gpu_idle=false;unsigned before_transforms=transforms;
+    request(r,PEN_ORIENT_MANUAL,1);
+    assert(r->state.phase==PEN_ORIENT_PREPARING && blocked && !pen_rotation_repaint(r));
+    acknowledge(r,r->state.epoch);assert(!r->applied && transforms==before_transforms);
+    gpu_idle=true;tick(r);assert(r->applied && transforms==before_transforms+1);
+    configuration_ready=true;assert(pen_rotation_repaint(r));pen_rotation_presented(r,r->state.epoch);
+    assert(r->state.mode==1 && !blocked);
+    /* Ready/Done each arm one measured pose. An extra click cannot skip a
+     * pose, Home makes it retryable, and unlocked success queues its result. */
+    r->prefs.automatic=1;r->state.automatic=1;
+    request(r,PEN_ORIENT_CALIBRATE,0);
+    assert(r->state.calibration_step==PEN_CALIBRATION_UPRIGHT);
+    request(r,PEN_ORIENT_CALIBRATE_NEXT,0);
+    assert(r->state.calibration_step==PEN_CALIBRATION_CAPTURE_FIRST);
+    request(r,PEN_ORIENT_CALIBRATE_NEXT,0);
+    assert(r->state.calibration_step==PEN_CALIBRATION_CAPTURE_FIRST);
+    focus=false;tick(r);assert(r->state.calibration_step==PEN_CALIBRATION_UPRIGHT);
+    focus=true;
+    int gravity[2];assert(!socketpair(AF_UNIX,SOCK_SEQPACKET|SOCK_NONBLOCK,0,gravity));
+    r->sensor_fd=gravity[0];r->sensor_attempted=true;
+    request(r,PEN_ORIENT_CALIBRATE_NEXT,0);stable_pose(r,gravity[1],0,1024);
+    assert(r->state.calibration_step==PEN_CALIBRATION_TURN);
+    request(r,PEN_ORIENT_CALIBRATE_NEXT,0);stable_pose(r,gravity[1],-1024,0);
+    assert(r->prefs.calibrated && r->prefs.automatic && r->state.calibration_step==PEN_CALIBRATION_DONE);
+    assert(r->pending_mode==2);tick(r);assert(r->state.phase==PEN_ORIENT_PREPARING);
+    acknowledge(r,r->state.epoch);configuration_ready=true;
+    assert(pen_rotation_repaint(r));pen_rotation_presented(r,r->state.epoch);
+    assert(r->state.mode==2 && r->state.automatic);
+    close(gravity[1]);stop_sensor(r);
+    /* Calibrating in locked mode records mapping but never auto-rotates. */
+    request(r,PEN_ORIENT_LOCK,0);request(r,PEN_ORIENT_CALIBRATE,0);
+    assert(!socketpair(AF_UNIX,SOCK_SEQPACKET|SOCK_NONBLOCK,0,gravity));
+    r->sensor_fd=gravity[0];r->sensor_attempted=true;
+    request(r,PEN_ORIENT_CALIBRATE_NEXT,0);stable_pose(r,gravity[1],0,1024);
+    request(r,PEN_ORIENT_CALIBRATE_NEXT,0);stable_pose(r,gravity[1],1024,0);
+    assert(r->state.calibration_step==PEN_CALIBRATION_DONE && !r->prefs.automatic && r->pending_mode==-1);
+    struct pen_web_sensor_snapshot web;
+    assert(pen_orientation_read(r->ipc,"web-sensor-sample.v1",&web,sizeof(web)) && web.status==PEN_WEB_SENSOR_WAITING);
+    struct pen_web_sensor_request demand={0};demand.magic=PEN_WEB_SENSOR_MAGIC;demand.version=1;
+    demand.generation=r->state.generation;memcpy(demand.session,r->state.session,32);demand.observed_ns=now_ns();
+    assert(pen_orientation_write(r->ipc,"web-sensor-demand.v1",&demand,sizeof(demand),false));
+    tick(r);assert(r->sensor_fd>=0);
+    assert(pen_orientation_read(r->ipc,"web-sensor-sample.v1",&web,sizeof(web)) && web.status==PEN_WEB_SENSOR_OK);
+    demand.observed_ns=now_ns()-PEN_WEB_SENSOR_LEASE_NS-1;
+    assert(pen_orientation_write(r->ipc,"web-sensor-demand.v1",&demand,sizeof(demand),false));
+    tick(r);assert(r->sensor_fd==-1 && !r->sensor_attempted);
+    focus=false;tick(r);
+    assert(pen_orientation_read(r->ipc,"web-sensor-sample.v1",&web,sizeof(web)) && web.status==PEN_WEB_SENSOR_BLOCKED);
+    focus=true;request(r,PEN_ORIENT_CALIBRATE,0);focus=false;request(r,PEN_ORIENT_CALIBRATE_CANCEL,0);
+    assert(r->state.calibration_step==PEN_CALIBRATION_NONE && !r->prefs.automatic);
+    close(gravity[1]);
     pen_rotation_destroy(r);wl_display_destroy(display);
     remove_directory(private);remove_directory(ipc);
     return 0;

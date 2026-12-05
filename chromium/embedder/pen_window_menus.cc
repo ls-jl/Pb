@@ -659,6 +659,8 @@ void Window::NavigateChrome(bool forward) {
 
 void Window::ClosePanel() {
   if(exiting_ || pending_restart_) return;
+  if(panel_==Panel::kRotation && orientation_ && orientation_->state() &&
+     pen_orientation_calibrating(orientation_->state()->calibration_step))orientation_->Request(PEN_ORIENT_CALIBRATE_CANCEL);
   CancelLocalExtensionInstall();
   CancelToolbarVisibility();
   ClearInternalPage();
@@ -704,6 +706,8 @@ void Window::DismissPanel() {
 }
 void Window::ShowPanel(Panel panel,bool returning) {
   if (exiting_ || pending_restart_) return;
+  if(panel_==Panel::kRotation && panel!=panel_ && orientation_ && orientation_->state() &&
+     pen_orientation_calibrating(orientation_->state()->calibration_step))orientation_->Request(PEN_ORIENT_CALIBRATE_CANCEL);
   panel_close_timer_.Stop();panel_closing_=false;
   if(!tabs_scroll_->GetVisible()) {
     tabs_scroll_->layer()->SetOpacity(0);dismiss_->layer()->SetOpacity(0);panel_header_->layer()->SetOpacity(0);
@@ -848,6 +852,21 @@ void Window::ChangePreference(std::string key,std::string value,bool global) {
   },weak_factory_.GetWeakPtr(),key,value,global,editing,activate_custom,epoch));
 }
 
+void Window::RelayoutOpenPanel() {
+  if(panel_==Panel::kNone)return;
+  if(panel_==Panel::kMenu || panel_==Panel::kTabs || panel_==Panel::kPageTools ||
+     InternalRoute(panel_,choice_key_,selected_extension_).is_valid()) {
+    RebuildPanel();return;
+  }
+  // Preserve native editor/confirmation objects and their IME targets.
+  // RebuildPanel would ClearEditor and cancel a live composition.
+  if(auto* list=tabs_scroll_->contents()) {
+    list->SetPreferredSize(gfx::Size(std::max(0,tabs_scroll_->GetContentsBounds().width()),
+                                   list->GetPreferredSize().height()));
+    list->InvalidateLayout();tabs_scroll_->InvalidateLayout();
+    widget_->LayoutRootViewIfNecessary();
+  }
+}
 void Window::RebuildPanel(int scroll_offset) {
   ClosePageToolsAudio();
   page_audio_output_=nullptr;
@@ -1348,11 +1367,30 @@ void Window::RebuildPanel(int scroll_offset) {
     case Panel::kRotation: {
       const auto state=orientation_?orientation_->state():std::nullopt;
       auto mode=CurrentBrowserMode();
+      if(state && pen_orientation_calibrating(state->calibration_step)) {
+        const bool first=state->calibration_step==PEN_CALIBRATION_UPRIGHT ||
+            state->calibration_step==PEN_CALIBRATION_CAPTURE_FIRST;
+        const bool capturing=state->calibration_step==PEN_CALIBRATION_CAPTURE_FIRST ||
+            state->calibration_step==PEN_CALIBRATION_CAPTURE_SECOND;
+        row(Text(first?"rotation_calibration_first":"rotation_calibration_second"),{},false,false);
+        internal_rows.back().rotation_demo=first?1:2;
+        internal_rows.back().rotation_landscape=state->geometry.width>state->geometry.height;
+        info("rotation_current",Text(mode.c_str()));
+        if(state->reason==PEN_ORIENT_INVALID_SAMPLE || state->reason==PEN_ORIENT_STORAGE)
+          row(Text(state->reason==PEN_ORIENT_STORAGE?"rotation_storage":"rotation_calibration_invalid"),{},false,false);
+        row(Text(capturing?"rotation_calibration_sampling":first?"rotation_calibration_ready":"rotation_calibration_complete"),
+            base::BindRepeating([](Window* w){if(w->orientation_)w->orientation_->Request(PEN_ORIENT_CALIBRATE_NEXT);},
+              base::Unretained(this)),false,!capturing && state->sensor==PEN_SENSOR_OK);
+        row(Text("cancel"),base::BindRepeating([](Window* w){
+          if(w->orientation_)w->orientation_->Request(PEN_ORIENT_CALIBRATE_CANCEL);
+        },base::Unretained(this)));
+        break;
+      }
       row(Text(state && state->automatic?"rotation_lock":"auto_rotation"),
           base::BindRepeating(&Window::ToggleOrientationLock,weak_factory_.GetWeakPtr()),false,state.has_value());
       if(state) {
         const char* status=state->sensor==PEN_SENSOR_UNAVAILABLE?"rotation_sensor_unavailable":
-            state->sensor==PEN_SENSOR_BUSY && (state->automatic || state->calibration_step)?"rotation_sensor_busy":
+            state->sensor==PEN_SENSOR_BUSY && (state->automatic || pen_orientation_calibrating(state->calibration_step))?"rotation_sensor_busy":
             state->sensor==PEN_SENSOR_CONTROL_FAILED?"rotation_sensor_control_failed":
             state->sensor==PEN_SENSOR_READ_FAILED?"rotation_sensor_read_failed":
             state->sensor==PEN_SENSOR_RESTORE_FAILED?"rotation_sensor_restore_failed":
@@ -1365,14 +1403,10 @@ void Window::RebuildPanel(int scroll_offset) {
             state->reason==PEN_ORIENT_CALIBRATION_REQUIRED?"rotation_calibration_required":
             state->automatic?"auto_rotation":"rotation_locked";
         info("rotation_status",Text(status));
-        if(state->calibration_step) {
-          row(Text(state->calibration_step==1?"rotation_calibration_first":"rotation_calibration_second"),{},false,false);
-          row(Text("rotation_calibration_ready"),base::BindRepeating([](Window* w){
-            if(w->orientation_)w->orientation_->Request(PEN_ORIENT_CALIBRATE_NEXT);
-          },base::Unretained(this)));
-        } else row(Text("rotation_calibrate"),base::BindRepeating([](Window* w){
+        if(state->calibration_step==PEN_CALIBRATION_DONE)row(Text("rotation_calibration_done"),{},false,false);
+        row(Text("rotation_calibrate"),base::BindRepeating([](Window* w){
           if(w->orientation_)w->orientation_->Request(PEN_ORIENT_CALIBRATE);
-        },base::Unretained(this)),false,state->sensor!=PEN_ORIENT_UNAVAILABLE);
+        },base::Unretained(this)),false,state->sensor!=PEN_SENSOR_UNAVAILABLE);
       } else info("rotation_status",Text("rotation_interface_unavailable"));
       for(const char* value:{"native","rotate90","rotate180","rotate270"}) {
         auto label=Text(value);

@@ -88,7 +88,7 @@ class CenteredImeFrame final : public content::RenderFrameObserver, public mojom
     for (const auto& row:rows)
       model.push_back({blink::WebString::FromUtf8(row->id),blink::WebString::FromUtf8(row->label),
           blink::WebString::FromUtf8(row->href),row->command,row->enabled,row->danger,
-          blink::WebString::FromUtf8(row->image),row->gallery});
+          blink::WebString::FromUtf8(row->image),row->gallery,row->rotation_demo,row->rotation_landscape});
     blink::PresentPenInternalPage(main,blink::WebString::FromUtf8(owner),
         blink::WebString::FromUtf8(title),model,dark,top,side);
   }

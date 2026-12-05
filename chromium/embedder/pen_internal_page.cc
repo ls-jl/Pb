@@ -93,7 +93,8 @@ void InternalPage::Present(const GURL& route,std::u16string title,std::vector<In
       !std::equal(rows.begin(),rows.end(),rows_.begin(),rows_.end(),[](const auto& a,const auto& b){
         return a.id==b.id && a.text==b.text && a.enabled==b.enabled && a.danger==b.danger &&
             bool(a.action)==bool(b.action) && a.action_key==b.action_key && a.destination==b.destination &&
-            a.image==b.image && a.image_mime==b.image_mime && a.gallery==b.gallery && a.image_key==b.image_key;
+            a.image==b.image && a.image_mime==b.image_mime && a.gallery==b.gallery && a.image_key==b.image_key &&
+            a.rotation_demo==b.rotation_demo && a.rotation_landscape==b.rotation_landscape;
       });
   rows_=std::move(rows);tokens_by_id_=std::move(next_tokens);actions_by_token_=std::move(next_actions);
   title_=title;dark_=dark;top_padding_=top_padding;edge_padding_=edge_padding;
@@ -130,6 +131,24 @@ void InternalPage::Present(const GURL& route,std::u16string title,std::vector<In
         "a[href]:active,a[href]:focus-visible{outline:2px solid #4285f4;outline-offset:-2px}"
         "@keyframes pen-enter{from{opacity:0}to{opacity:1}}main{animation:pen-enter 120ms ease-out}"
         "@media(prefers-reduced-motion:reduce){main{animation:none}}"
+        "#pen-rows:has(a[data-rotation-demo='1'],a[data-rotation-demo='2']) a[data-command=false]{opacity:1}"
+        "a[data-rotation-demo]:not([data-rotation-demo='0']){position:relative;min-height:174px;"
+        "padding-top:156px;text-align:center;box-sizing:border-box;overflow:visible;opacity:1}"
+        "a[data-rotation-demo]:not([data-rotation-demo='0'])::before{content:'Aa';position:absolute;"
+        "box-sizing:border-box;left:calc(50% - 26px);top:14px;width:52px;height:128px;"
+        "border:3px solid currentColor;border-radius:7px;text-align:center;line-height:44px;"
+        "font-size:18px;background:var(--row);transform-origin:center}"
+        "a[data-rotation-landscape=true]:not([data-rotation-demo='0'])::before{"
+        "left:calc(50% - 64px);top:52px;width:128px;height:52px}"
+        "@keyframes pen-calibrate-turn{0%{transform:rotate(0);opacity:0}10%,18%{transform:rotate(0);opacity:1}"
+        "68%,86%{transform:rotate(90deg);opacity:1}96%,100%{transform:rotate(90deg);opacity:0}}"
+        "a[data-rotation-demo='2']::before{animation:pen-calibrate-turn 2600ms cubic-bezier(.16,1,.3,1) infinite}"
+        "@media(max-height:360px){main:has(a[data-rotation-demo='1'],a[data-rotation-demo='2']) h1{font-size:20px;margin:0 0 6px}"
+        "#pen-rows:has(a[data-rotation-demo='1'],a[data-rotation-demo='2']){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 10px;align-items:start}"
+        "a[data-rotation-demo]:not([data-rotation-demo='0']){grid-row:span 4;min-height:140px;padding-top:112px}"
+        "a[data-rotation-demo]:not([data-rotation-demo='0'])::before{left:calc(50% - 20px);top:10px;width:40px;height:96px;line-height:32px}"
+        "a[data-rotation-landscape=true]:not([data-rotation-demo='0'])::before{left:calc(50% - 48px);top:38px;width:96px;height:40px}}"
+        "@media(prefers-reduced-motion:reduce){a[data-rotation-demo='2']::before{animation:none;transform:rotate(90deg)}}"
         "[aria-disabled=true]{opacity:.6}.danger{color:var(--danger)}";
   html_+="html[data-theme=dark]{color-scheme:dark;background:#292a2d;color:#e8eaed;--row:#3c4043;--danger:#f28b82}"
          "html[data-theme=light]{color-scheme:light;background:#f1f3f4;color:#202124;--row:#fff;--danger:#a52119}";
@@ -141,7 +160,9 @@ void InternalPage::Present(const GURL& route,std::u16string title,std::vector<In
         base::EscapeForHTML(url)+"\">"+label;
     const std::string attrs=(row.danger?std::string(" class='danger'"):std::string())+
         " id=pen-row-"+row.id+" data-command="+(row.action?"true":"false")+
-        " aria-disabled="+(row.enabled?"false":"true")+" data-gallery="+(row.gallery?"true":"false");
+        " aria-disabled="+(row.enabled?"false":"true")+" data-gallery="+(row.gallery?"true":"false")+
+        " data-rotation-demo="+base::NumberToString(std::clamp(row.rotation_demo,0,3))+
+        " data-rotation-landscape="+(row.rotation_landscape?"true":"false");
     if (row.action && row.enabled) {
       const auto href=row.destination.is_valid()?row.destination.spec():("/.action/"+nonce_+"/"+tokens_by_id_.at(row.id));
       html_+="<a"+attrs+" href=\""+base::EscapeForHTML(href)+"\">"+label+"</a>";
@@ -202,7 +223,7 @@ void InternalPage::UpdateRows() {
     const auto href=command && row.enabled?(row.destination.is_valid()?row.destination.spec():
         route_.Resolve("/.action/"+nonce_+"/"+tokens_by_id_.at(row.id)).spec()):std::string();
     rows.push_back(mojom::InternalRow::New(row.id,base::UTF16ToUTF8(row.text),href,command,row.enabled,row.danger,
-        ImageUrl(row),row.gallery));
+        ImageUrl(row),row.gallery,static_cast<uint8_t>(std::clamp(row.rotation_demo,0,3)),row.rotation_landscape));
   }
   mojo::AssociatedRemote<mojom::CenteredIme> presentation;
   frame->GetRemoteAssociatedInterfaces()->GetInterface(&presentation);

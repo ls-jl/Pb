@@ -21,6 +21,9 @@
 namespace pen {
 namespace {
 using Status = blink::mojom::PermissionStatus;
+bool SensorPermission(const blink::mojom::PermissionDescriptorPtr& permission) {
+  return permission && permission->name==blink::mojom::PermissionName::SENSORS && !permission->extension;
+}
 unsigned Mask(const blink::mojom::PermissionDescriptorPtr& permission) {
   if (!permission) return 0;
   if (permission->extension &&
@@ -177,6 +180,12 @@ void CapturePermissions::RequestPermissionsFromCurrentDocument(
     content::RenderFrameHost* frame, const content::PermissionRequestDescription& request,
     base::OnceCallback<void(const std::vector<content::PermissionResult>&)> callback) {
   const size_t count = request.permissions.size();
+  if(count && std::ranges::all_of(request.permissions,SensorPermission)) {
+    const bool origin_matches=frame && (request.requesting_origin.is_empty() ||
+        url::Origin::Create(request.requesting_origin)==frame->GetLastCommittedOrigin());
+    std::move(callback).Run(Results(count,origin_matches && Eligible(frame)?Status::GRANTED:Status::DENIED));
+    return;
+  }
   unsigned mask = 0;
   for (const auto& permission : request.permissions) {
     if (!Mask(permission)) {
@@ -266,6 +275,8 @@ void CapturePermissions::Complete(content::WeakDocumentPtr document, uint64_t ep
 blink::mojom::PermissionStatus CapturePermissions::GetPermissionStatus(
     const blink::mojom::PermissionDescriptorPtr& permission, const GURL& requesting,
     const GURL& embedding) {
+  if(SensorPermission(permission))return network::IsUrlPotentiallyTrustworthy(requesting) &&
+      network::IsUrlPotentiallyTrustworthy(embedding)?Status::GRANTED:Status::DENIED;
   return Mask(permission) && !(Mask(permission) & ~allowed_mask_) && network::IsUrlPotentiallyTrustworthy(requesting) &&
       network::IsUrlPotentiallyTrustworthy(embedding) ? Status::ASK : Status::DENIED;
 }
@@ -276,6 +287,7 @@ content::PermissionResult CapturePermissions::GetPermissionResultForOriginWithou
 }
 content::PermissionResult CapturePermissions::GetPermissionResultForCurrentDocument(
     const blink::mojom::PermissionDescriptorPtr& permission, content::RenderFrameHost* frame, bool) {
+  if(SensorPermission(permission))return content::PermissionResult(Eligible(frame)?Status::GRANTED:Status::DENIED);
   const std::string_view reason = Reason(frame, Mask(permission));
   return content::PermissionResult(reason == "capture_allowed_page" ? Status::GRANTED :
       reason == "capture_ask" ? Status::ASK : Status::DENIED);

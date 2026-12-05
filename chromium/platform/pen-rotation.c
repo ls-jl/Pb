@@ -9,6 +9,7 @@
 #include "../shared/pen-orientation.h"
 #include "../shared/pen-orientation-io.h"
 #include "../shared/pen-orientation-sensor-protocol.h"
+#include "../shared/pen-web-sensor.h"
 #include <libweston/libweston.h>
 #include <libweston/plugin-registry.h>
 #include "backend.h"
@@ -39,10 +40,12 @@ struct pen_rotation {
     bool animation_final;
     bool applied,painted,sensor_attempted,calibration_armed,lock_after_present;
     bool pending_manual;
-    bool cancel_requested;
+    bool cancel_requested,web_active;
     unsigned cancel_reason;
     int calibration_first,stable_quadrant,pending_mode,rejected_mode;
     unsigned calibration_mode;
+    struct pen_orientation_sample sample;
+    struct pen_web_sensor_snapshot web_published;
 };
 static uint64_t now_ns(void)
 {
@@ -84,6 +87,29 @@ static void stop_sensor(struct pen_rotation *r)
 }
 static bool interactive(struct pen_rotation *r)
 { return pen_input_rotation_allowed(r->input); }
+static bool web_requested(struct pen_rotation *r,uint64_t now)
+{
+    struct pen_web_sensor_request request;
+    return pen_orientation_read(r->ipc,"web-sensor-demand.v1",&request,sizeof(request)) &&
+        pen_web_sensor_request_valid(&request,&r->state,now);
+}
+static void publish_web_sensor(struct pen_rotation *r,bool active)
+{
+    struct pen_web_sensor_snapshot value={0};
+    value.magic=PEN_WEB_SENSOR_MAGIC;value.version=1;value.generation=r->state.generation;
+    memcpy(value.session,r->state.session,32);
+    value.status=!active || pen_orientation_calibrating(r->state.calibration_step)?PEN_WEB_SENSOR_BLOCKED:
+        !r->web_active?PEN_WEB_SENSOR_WAITING:
+        r->state.sensor!=PEN_SENSOR_OK && r->state.sensor!=PEN_SENSOR_BUSY?PEN_WEB_SENSOR_UNAVAILABLE:
+        !r->prefs.calibrated?PEN_WEB_SENSOR_UNCALIBRATED:
+        !r->sample.valid?PEN_WEB_SENSOR_WAITING:PEN_WEB_SENSOR_OK;
+    if(value.status==PEN_WEB_SENSOR_OK) {
+        if(pen_web_sensor_screen_mapping(&r->prefs,&r->table,value.mapping))value.sample=r->sample;
+        else {value.status=PEN_WEB_SENSOR_UNAVAILABLE;memset(value.mapping,0,sizeof(value.mapping));}
+    }
+    if(memcmp(&value,&r->web_published,sizeof(value)) &&
+       pen_orientation_write(r->ipc,"web-sensor-sample.v1",&value,sizeof(value),false))r->web_published=value;
+}
 static void flush_output_geometry(struct weston_output *output)
 {
     struct weston_head *head;
@@ -112,6 +138,7 @@ static int sensor_ready(int fd,uint32_t mask,void *data)
             weston_log("Pen orientation sensor: status=%u\n",error);break;
         }
         if(sample.valid!=1){ended=true;break;}
+        r->sample=sample;
         r->state.sensor=PEN_ORIENT_OK;
         int q=pen_orientation_filter_update(&r->filter,&sample,now_ns());
         r->stable_quadrant=q;
@@ -121,25 +148,29 @@ static int sensor_ready(int fd,uint32_t mask,void *data)
             continue;
         }
         if(q<0)continue;
-        if(r->state.calibration_step && r->calibration_armed) {
-            if(r->state.calibration_step==1) {
+        if(pen_orientation_calibrating(r->state.calibration_step) && r->calibration_armed) {
+            if(r->state.calibration_step==PEN_CALIBRATION_CAPTURE_FIRST) {
                 r->calibration_first=q;r->calibration_mode=r->state.mode;
-                r->state.calibration_step=2;r->calibration_armed=false;
-            } else if(pen_orientation_calibrate(&r->prefs,r->calibration_first,q,r->calibration_mode)) {
-                r->state.calibration_step=0;r->calibration_armed=false;
-                r->state.reason=save(r)?PEN_ORIENT_OK:PEN_ORIENT_STORAGE;
+                r->state.calibration_step=PEN_CALIBRATION_TURN;r->calibration_armed=false;
             } else {
-                r->state.reason=PEN_ORIENT_INVALID_SAMPLE;r->calibration_armed=false;
+                struct pen_orientation_preferences previous=r->prefs;
+                r->calibration_armed=false;r->state.calibration_step=PEN_CALIBRATION_TURN;
+                if(pen_orientation_calibrate(&r->prefs,r->calibration_first,q,r->calibration_mode)) {
+                    if(save(r)) {
+                        r->state.calibration_step=PEN_CALIBRATION_DONE;r->state.reason=PEN_ORIENT_OK;
+                        if(r->prefs.automatic)r->pending_mode=r->prefs.mapping[q];
+                    } else r->prefs=previous;
+                } else r->state.reason=PEN_ORIENT_INVALID_SAMPLE;
             }
             pen_orientation_filter_reset(&r->filter);
-        } else if(r->prefs.automatic && r->prefs.calibrated && !r->state.calibration_step &&
+        } else if(r->prefs.automatic && r->prefs.calibrated && !pen_orientation_calibrating(r->state.calibration_step) &&
                   r->state.phase==PEN_ORIENT_IDLE && !r->pending_manual) {
             int mode=r->prefs.mapping[q];
             if(mode!=r->rejected_mode){r->rejected_mode=-1;r->pending_mode=mode;}
         }
     }
     if(ended){if(!reported)r->state.sensor=PEN_SENSOR_HELPER_FAILED;stop_sensor(r);}
-    publish(r);return 0;
+    publish_web_sensor(r,interactive(r));publish(r);return 0;
 }
 static void start_sensor(struct pen_rotation *r)
 {
@@ -227,7 +258,7 @@ static void handle_request(struct pen_rotation *r)
     if(!pen_orientation_read(r->ipc,"orientation-request.v1",&request,sizeof(request)) ||
        !pen_orientation_request_valid(&request,&r->state))return;
     r->state.sequence=request.sequence;
-    if(!interactive(r)){r->state.reason=PEN_ORIENT_INTERRUPTED;publish(r);return;}
+    if(!interactive(r) && request.action!=PEN_ORIENT_CALIBRATE_CANCEL){r->state.reason=PEN_ORIENT_INTERRUPTED;publish(r);return;}
     r->sensor_attempted=false;
     switch(request.action) {
     case PEN_ORIENT_MANUAL:
@@ -248,11 +279,22 @@ static void handle_request(struct pen_rotation *r)
         r->state.reason=r->prefs.calibrated?PEN_ORIENT_OK:PEN_ORIENT_CALIBRATION_REQUIRED;save(r);break;
     case PEN_ORIENT_CALIBRATE:
         if(r->state.phase!=PEN_ORIENT_IDLE){r->state.reason=PEN_ORIENT_BUSY;break;}
-        r->state.calibration_step=1;r->calibration_armed=false;r->pending_mode=-1;
+        r->state.calibration_step=PEN_CALIBRATION_UPRIGHT;r->calibration_armed=false;r->pending_mode=-1;
         r->pending_manual=false;
         r->state.reason=PEN_ORIENT_OK;break;
     case PEN_ORIENT_CALIBRATE_NEXT:
-        if(r->state.calibration_step){r->calibration_armed=true;pen_orientation_filter_reset(&r->filter);}
+        if(r->state.calibration_step==PEN_CALIBRATION_UPRIGHT || r->state.calibration_step==PEN_CALIBRATION_TURN){
+            r->state.calibration_step=r->state.calibration_step==PEN_CALIBRATION_UPRIGHT?
+                PEN_CALIBRATION_CAPTURE_FIRST:PEN_CALIBRATION_CAPTURE_SECOND;
+            r->calibration_armed=true;pen_orientation_filter_reset(&r->filter);
+        }
+        break;
+    case PEN_ORIENT_CALIBRATE_CANCEL:
+        if(pen_orientation_calibrating(r->state.calibration_step)) {
+            r->state.calibration_step=PEN_CALIBRATION_NONE;r->calibration_armed=false;
+            pen_orientation_filter_reset(&r->filter);
+            r->state.reason=r->prefs.calibrated?PEN_ORIENT_OK:PEN_ORIENT_CALIBRATION_REQUIRED;
+        }
         break;
     }
     r->state.automatic=r->prefs.automatic;publish(r);
@@ -268,8 +310,17 @@ static int tick(void *data)
     if(!r->shell)r->shell=weston_plugin_api_get(r->output->compositor,PEN_SHELL_GEOMETRY_API,sizeof(*r->shell));
     handle_request(r);
     bool active=interactive(r);
-    if(active && (r->prefs.automatic || r->state.calibration_step))start_sensor(r);
-    else {stop_sensor(r);if(!active){r->sensor_attempted=false;r->calibration_armed=false;}}
+    r->web_active=web_requested(r,now);
+    if(active && (r->prefs.automatic || pen_orientation_calibrating(r->state.calibration_step) || r->web_active))start_sensor(r);
+    else {
+        stop_sensor(r);r->sample.valid=0;r->sensor_attempted=false;
+        if(!active){
+            r->sensor_attempted=false;r->calibration_armed=false;
+            if(r->state.calibration_step==PEN_CALIBRATION_CAPTURE_FIRST)r->state.calibration_step=PEN_CALIBRATION_UPRIGHT;
+            if(r->state.calibration_step==PEN_CALIBRATION_CAPTURE_SECOND)r->state.calibration_step=PEN_CALIBRATION_TURN;
+        }
+    }
+    publish_web_sensor(r,active);
     if(r->state.phase!=PEN_ORIENT_IDLE) {
         if(r->cancel_requested) {
             if(r->idle(r->data))rollback(r,r->cancel_reason,now);
@@ -301,8 +352,11 @@ static int tick(void *data)
                 }
             }
         }
-    } else if(r->pending_mode>=0 && r->shell && r->idle(r->data) && r->shell->idle(r->output->compositor) &&
+    } else if(r->pending_mode>=0 && r->shell && r->shell->idle(r->output->compositor) &&
               active && !pen_input_has_contacts(r->input)) {
+        /* Accept first, then drain. Waiting for an idle gap before freezing
+         * new submissions can starve indefinitely on video/WebGL pages. The
+         * PREPARING branch still waits for every fence/KMS owner to drain. */
         unsigned target=(unsigned)r->pending_mode;r->pending_mode=-1;
         r->lock_after_present=r->pending_manual;r->pending_manual=false;
         if(target==r->state.mode) {

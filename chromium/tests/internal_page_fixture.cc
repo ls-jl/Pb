@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cassert>
 #include <functional>
+#include <fstream>
 #include <map>
 #include <set>
 #include <memory>
@@ -32,9 +33,9 @@ struct Uuid {static Uuid GenerateRandomV4(){return {};}std::string AsLowercaseSt
 namespace crypto::hash {std::string Sha256(const std::string& s){return std::to_string(std::hash<std::string>{}(s));}}
 namespace mojom {
 struct InternalRow {
-  std::string id,label,href;bool command,enabled,danger;std::string image;bool gallery;
-  static std::unique_ptr<InternalRow> New(std::string id,std::string label,std::string href,bool command,bool enabled,bool danger,std::string image={},bool gallery=false){
-    return std::make_unique<InternalRow>(InternalRow{std::move(id),std::move(label),std::move(href),command,enabled,danger,std::move(image),gallery});
+  std::string id,label,href;bool command,enabled,danger;std::string image;bool gallery;uint8_t rotation_demo=0;bool rotation_landscape=false;
+  static std::unique_ptr<InternalRow> New(std::string id,std::string label,std::string href,bool command,bool enabled,bool danger,std::string image={},bool gallery=false,uint8_t demo=0,bool landscape=false){
+    return std::make_unique<InternalRow>(InternalRow{std::move(id),std::move(label),std::move(href),command,enabled,danger,std::move(image),gallery,demo,landscape});
   }
 };
 using InternalRowPtr=std::unique_ptr<InternalRow>;
@@ -46,7 +47,7 @@ struct WebString {
   static WebString FromUtf8(const std::string& s){return WebString(s);}
   std::string Utf8()const{return value;}
 };
-struct WebPenInternalRow {WebString id,label,href;bool command,enabled,danger;WebString image;bool gallery;};
+struct WebPenInternalRow {WebString id,label,href;bool command,enabled,danger;WebString image;bool gallery;int rotation_demo=0;bool rotation_landscape=false;};
 struct Node {std::map<std::string,std::string> attributes;};
 struct WebElement {
   std::shared_ptr<Node> node;
@@ -141,7 +142,7 @@ void commit(InternalPage& page){
   page.contents.frame.url=page.route_;page.contents.loading=false;
   content::NavigationHandle nav{&page.contents.frame};page.DidFinishNavigation(&nav);page.DidStopLoading();
 }
-int main(){
+int main(int argc,char** argv){
   InternalPage page;const GURL route("chromium://settings/update");unsigned invoked=0;
   std::vector<InternalPageRow> rows{{u"0%",{},false,true,{},"progress"},{u"Cancel",[&]{invoked=1;},false,true,{},"cancel","one"}};
   auto present=[&]{page.Present(route,u"Updates",rows,false,60,8,"entry-one");};
@@ -159,6 +160,10 @@ int main(){
   rows[0].image_mime="image/svg+xml";present();assert(sent.rows[0]->image.empty());
   rows[0].image_mime="image/png";rows[0].image_key="../outside";present();assert(sent.rows[0]->image.empty());
   rows[0].image.reset();rows[0].image_key.clear();rows[0].gallery=false;present();
+  rows[0].rotation_demo=2;rows[0].rotation_landscape=true;present();
+  assert(sent.rows[0]->rotation_demo==2 && sent.rows[0]->rotation_landscape && !page.contents.controller.reloads);
+  assert(page.html_.find("pen-calibrate-turn")!=std::string::npos && page.html_.find("prefers-reduced-motion")!=std::string::npos);
+  rows[0].rotation_demo=0;present();assert(!sent.rows[0]->rotation_demo);
   for(int i=0;i<100;++i){rows[0].text=std::u16string(i+1,u'x');present();}
   assert(!page.contents.controller.reloads&&page.nonce_==nonce);
   assert(page.tokens_by_id_.at(page.rows_[1].id)==token);
@@ -194,4 +199,16 @@ int main(){
   send(route.spec(),"old");frame.parent=&frame;send(route.spec(),"current");
   frame.parent=nullptr;send("https://example.test/","current");
   assert(blink::dom_calls==1);
+  if(argc==2)for(bool landscape:{false,true})for(bool dark:{false,true})for(int step:{1,2}) {
+    InternalPage preview;
+    std::vector<InternalPageRow> model{
+      {step==1?u"Hold the display upright":u"Follow the animation",{},false,false},
+      {landscape?u"Current orientation: Landscape":u"Current orientation: Portrait",{},false,false},
+      {step==1?u"Ready":u"Done",[]{},false,true},{u"Cancel",[]{},false,true}};
+    model[0].rotation_demo=step;model[0].rotation_landscape=landscape;
+    preview.Present(GURL("chromium://settings/rotation"),u"Orientation",std::move(model),dark,60,12);
+    const auto name=std::string(argv[1])+"/calibration-"+(landscape?"wide":"tall")+
+        (dark?"-dark-":"-light-")+std::to_string(step)+".html";
+    std::ofstream(name)<<preview.html_;
+  }
 }

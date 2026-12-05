@@ -10,6 +10,9 @@ ASAN_OPTIONS=detect_leaks=1 "$WORK/test"
 cc -std=c11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined \
   -fno-omit-frame-pointer -fno-pie -no-pie "$PROJECT/chromium/tests/rotation_animation_test.c" -lm -o "$WORK/animation"
 ASAN_OPTIONS=detect_leaks=1 "$WORK/animation"
+cc -std=c11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined \
+  -fno-omit-frame-pointer -fno-pie -no-pie "$PROJECT/chromium/tests/web_sensor_test.c" -lm -o "$WORK/web-sensor"
+ASAN_OPTIONS=detect_leaks=1 "$WORK/web-sensor"
 SDK=${CHROMIUM_SDK_ROOT:-/srv/Pb-build/sdk}/debian12-arm64
 HEADERS=${CHROMIUM_WESTON_HEADERS:-/srv/Pb-build/host/weston-root/usr/include/libweston-10}
 SOURCE=${WESTON_SOURCE:-/srv/Pb-build/Pb/sources/weston-10.0.1}
@@ -26,3 +29,4 @@ python3 "$PROJECT/chromium/tests/test_orientation_sensor.py" "$WORK/sensor"
 python3 "$PROJECT/chromium/tests/test_orientation_authority.py"
 python3 "$PROJECT/chromium/tests/test_orientation_ipc_cleanup.py"
 python3 "$PROJECT/chromium/tests/test_orientation_output_metrics.py"
+python3 "$PROJECT/chromium/tests/test_orientation_layout.py"

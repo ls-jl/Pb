@@ -13,12 +13,16 @@ source=r'''
 #include <unistd.h>
 #include <sys/stat.h>
 #include <cerrno>
+#include <cstring>
+#include <dirent.h>
 #include <cassert>
 #include "cleanup.inc"
 int main(int argc,char **argv) {
   assert(argc==2);const std::string path=argv[1];
   assert(!mkdir(path.c_str(),0700));int fd=open(path.c_str(),O_DIRECTORY|O_CLOEXEC);assert(fd>=0);
-  for(auto name:{"orientation-state.v1","orientation-request.v1","orientation-ui-ready.v1"}) {
+  for(auto name:{"orientation-state.v1","orientation-request.v1","orientation-ui-ready.v1",
+                 "web-sensor-demand.v1","web-sensor-sample.v1",
+                 ".web-sensor-demand.v1.1234.tmp",".web-sensor-sample.v1.5678.tmp"}) {
     int f=openat(fd,name,O_CREAT|O_EXCL|O_WRONLY,0600);assert(f>=0);close(f);
   }
   assert(clearIpcDirectory(path,fd));close(fd);
@@ -26,6 +30,10 @@ int main(int argc,char **argv) {
   assert(!symlinkat("/dev/null",fd,"orientation-state.v1"));
   assert(!clearIpcDirectory(path,fd));
   assert(!unlinkat(fd,"orientation-state.v1",0));
+  assert(!symlinkat("/dev/null",fd,".web-sensor-demand.v1.999.tmp"));
+  assert(!clearIpcDirectory(path,fd));assert(!unlinkat(fd,".web-sensor-demand.v1.999.tmp",0));
+  int malformed=openat(fd,".web-sensor-demand.v1.user.tmp",O_CREAT|O_EXCL|O_WRONLY,0600);assert(malformed>=0);close(malformed);
+  assert(!clearIpcDirectory(path,fd));assert(!unlinkat(fd,".web-sensor-demand.v1.user.tmp",0));
   int f=openat(fd,"unknown-record",O_CREAT|O_EXCL|O_WRONLY,0600);assert(f>=0);close(f);
   assert(!clearIpcDirectory(path,fd));assert(!unlinkat(fd,"unknown-record",0));
   assert(clearIpcDirectory(path,fd));close(fd);

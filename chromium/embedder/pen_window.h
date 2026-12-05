@@ -148,6 +148,9 @@ class Window final : public content::WebContentsDelegate,
   std::unique_ptr<OrientationClient> orientation_;
   std::optional<pen_orientation_geometry> orientation_geometry_;
   bool orientation_calibration_prompted_=false;
+  bool geometry_layout_pending_=false;
+  void ScheduleGeometryLayout();
+  void RelayoutOpenPanel();
   friend class WebDialogView;
   friend class CapturePrompt;
   friend class FileChooserView;
