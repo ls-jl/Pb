@@ -22,3 +22,4 @@ cc -std=c11 -g -O1 -Wall -Wextra -Werror -DPEN_ORIENTATION_SENSOR_TEST \
 python3 "$PROJECT/chromium/tests/test_orientation_sensor.py" "$WORK/sensor"
 python3 "$PROJECT/chromium/tests/test_orientation_authority.py"
 python3 "$PROJECT/chromium/tests/test_orientation_ipc_cleanup.py"
+python3 "$PROJECT/chromium/tests/test_orientation_output_metrics.py"

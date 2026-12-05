@@ -69,6 +69,7 @@ int main(void)
     struct wl_display *display=wl_display_create();assert(display);
     struct weston_compositor compositor={.wl_display=display};
     struct weston_output output={.compositor=&compositor};
+    wl_list_init(&output.head_list);
     struct pen_rotation *r=pen_rotation_create(&output,NULL,output_idle,NULL);assert(r);
     r->prefs.automatic=0;
     request(r,PEN_ORIENT_MANUAL,1);

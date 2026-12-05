@@ -69,6 +69,18 @@ static void stop_sensor(struct pen_rotation *r)
 }
 static bool interactive(struct pen_rotation *r)
 { return pen_input_rotation_allowed(r->input); }
+static void flush_output_geometry(struct weston_output *output)
+{
+    struct weston_head *head;
+    struct wl_resource *resource;
+    /* Weston 10 sends wl_output.done before xdg-output v2 logical_size.
+     * Finish the complete batch as well: clients using wl_output.done as
+     * their atomic metrics boundary must not retain the previous size. */
+    wl_list_for_each(head,&output->head_list,output_link)
+        wl_resource_for_each(resource,&head->resource_list)
+            if(wl_resource_get_version(resource)>=WL_OUTPUT_DONE_SINCE_VERSION)
+                wl_output_send_done(resource);
+}
 static int sensor_ready(int fd,uint32_t mask,void *data)
 {
     struct pen_rotation *r=data;
@@ -253,6 +265,7 @@ static int tick(void *data)
                 else {
                     r->applied=true;
                     weston_output_set_transform(r->output,transforms[g->rotation/90]);
+                    flush_output_geometry(r->output);
                     if(r->shell->prepare(r->output->compositor,r->state.epoch,g->width,g->height)) {
                         weston_output_damage(r->output);
                     } else rollback(r,PEN_ORIENT_INVALID_GEOMETRY,now);
