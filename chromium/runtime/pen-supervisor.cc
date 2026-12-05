@@ -601,7 +601,8 @@ bool clearIpcDirectory(const std::string& path, int fd) {
       if (entry.st_uid != geteuid() || (!S_ISREG(entry.st_mode) && !S_ISSOCK(entry.st_mode)) || unlinkat(fd, name, 0)) return false;
     } else if (errno != ENOENT) return false;
   }
-  for (const char* name : {"browser-ready", "prefer-60hz", "display-rate-millihz", "navigation-dpi", "plane-release", "display-capability", "keyboard-input-region"}) {
+  for (const char* name : {"browser-ready", "prefer-60hz", "display-rate-millihz", "navigation-dpi", "plane-release", "display-capability", "keyboard-input-region",
+       "orientation-state.v1", "orientation-request.v1", "orientation-ui-ready.v1"}) {
     struct stat receipt;
     if (!fstatat(fd, name, &receipt, AT_SYMLINK_NOFOLLOW)) {
       if (!S_ISREG(receipt.st_mode) || receipt.st_uid != geteuid() ||
