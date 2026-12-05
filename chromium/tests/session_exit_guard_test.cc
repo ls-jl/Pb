@@ -56,10 +56,16 @@ struct StoragePartition {
 namespace pen {
 struct Permissions { void RevokeAll() {} };
 struct ExtensionBoundary { unsigned shutdowns = 0; void Shutdown() { ++shutdowns; } };
+struct DownloadsBoundary {
+  unsigned stops=0;
+  template<class F>void Stop(F done){++stops;done(true);}
+};
 struct BrowserContext {
   Permissions permissions;
   ExtensionBoundary extension_boundary;
   ExtensionBoundary* extensions() { return &extension_boundary; }
+  DownloadsBoundary download_boundary;
+  DownloadsBoundary* downloads(){return &download_boundary;}
   std::vector<content::StoragePartition> partitions;
   Permissions& capture_permissions() { return permissions; }
   template<class F> void ForEachLoadedStoragePartition(F callback) {
@@ -77,6 +83,8 @@ struct Window {
   BrowserSnapshot state_;
   std::shared_ptr<BrowserStore> store_;
   bool exiting_ = false, closing_ = false, shutdown_finished_ = false, restoration_valid_ = true;
+  bool downloads_stopped_=false;
+  struct CatalogBoundary {void Stop(){}};CatalogBoundary* catalog_=nullptr;
   uint64_t close_epoch_ = 0;
   std::unique_ptr<BrowserContext> context_ = std::make_unique<BrowserContext>();
   Surface surface, tab_departure_;
@@ -85,6 +93,7 @@ struct Window {
   Surface* extension_permission_prompt_ = nullptr;
   Surface* dialogs_ = &surface;
   Surface* keyboard_ = &surface;
+  Surface* file_chooser_ = &surface;
   Timer save_timer_, shutdown_timer_, toolbar_timer_, page_zoom_timer_;
   CapsuleState capsule_;bool capsule_web_gesture_=true;Timer capsule_animation_;
   PageHeadPull page_head_pull_;bool page_head_at_down_=false;
@@ -140,6 +149,7 @@ int main(int argc, char** argv) {
     window.context_->partitions.resize(partitions);
     window.Exit(code);
     assert(window.extension_install_cancels==1);
+    assert(window.context_->download_boundary.stops==1);
     assert(window.context_->extension_boundary.shutdowns == 1);
     assert(window.toolbar_timer_.stops==1);
     assert(window.page_zoom_timer_.stops==1 && !window.capsule_controls_held_ &&
