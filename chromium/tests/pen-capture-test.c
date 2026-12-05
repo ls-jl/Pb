@@ -29,6 +29,7 @@ static char metadata_log[2048];
 static struct linux_dmabuf_buffer source_dmabuf;
 static bool source_has_dmabuf;
 static unsigned dmabuf_queries;
+static bool input_visible;
 struct linux_dmabuf_buffer *linux_dmabuf_buffer_get(struct wl_resource *resource)
 {
     assert(resource); ++dmabuf_queries;
@@ -103,8 +104,16 @@ int pen_kms_dispatch(struct pen_kms *kms)
 { (void)kms; assert(false); return -1; }
 int pen_kms_resume(struct pen_kms *kms)
 { (void)kms; assert(false); return -1; }
+int pen_kms_display_active(struct pen_kms *kms)
+{ (void)kms; assert(false); return -1; }
+bool pen_rotation_can_present(const struct pen_rotation *rotation,uint32_t epoch)
+{ assert(!rotation && !epoch); return true; }
+void pen_rotation_presented(struct pen_rotation *rotation,uint32_t epoch)
+{ assert(!rotation && !epoch); }
+void pen_rotation_destroy(struct pen_rotation *rotation)
+{ assert(!rotation); }
 void pen_input_set_display_visible(struct pen_input *input, bool visible)
-{ (void)input; (void)visible; assert(false); }
+{ assert(!input); input_visible=visible; }
 int wl_list_empty(const struct wl_list *list) { return list->next == list; }
 void wl_list_insert(struct wl_list *list, struct wl_list *element)
 {
@@ -222,6 +231,7 @@ static void presentation_callbacks(void)
         .finish_timer = (struct wl_event_source *)(uintptr_t)1, .fence_fd = -1 };
     struct pen_frame frame = { .fb = 200 };
     assert(!present(&output, &frame));
+    assert(input_visible);
     assert(output.presentation.hardware_frames == 1 && output.presentation.reported_ns == last_kernel_timestamp);
     assert(backend.kms.current_fb == 200 && !presentation_exit);
     assert(output.finish_idle && pending_idle && idle_data==&output);
