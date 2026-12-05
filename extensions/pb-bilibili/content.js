@@ -7,6 +7,9 @@
   let request = 0, epoch = 1, disposed = false, host, shadow, main, app, bootstrap, player = null
   let resize, watcher, playerWatcher, frame = 0, pendingScan = 0, recovery
   let ownedOnce = false
+  let sheet, fullscreenTarget = null, closeFullscreen = null
+  let appGeometry = '', playerGeometry = '', fullState = false
+  let firstListing = null
   const tagged = new Set()
   const disposers = []
   const nativeDialogs = '.bili-mini-login, .bili-mini-mask, .bili-mini-login-wrapper, [role="dialog"][aria-modal="true"], iframe[src^="https://passport.bilibili.com/"]'
@@ -45,6 +48,7 @@
   function mark(element, attribute) { element.setAttribute(attribute, ''); tagged.add(element) }
   function hideOriginal() {
     if (!document.body || !host) return
+    for (const node of tagged) if (!node.isConnected) tagged.delete(node)
     const path = new Set()
     if (player?.isConnected) for (let node = player; node && node !== document.body; node = node.parentElement) path.add(node)
     let parent = document.body
@@ -66,23 +70,38 @@
     // Compensate only desktop shrink, never undo a user's magnifying zoom.
     const native = Number(window.outerWidth) || Number(bootstrap?.bounds?.width)
     const factor = native >= 200 && native <= 5000 ? Math.min(4, Math.max(1, innerWidth / native)) : 1
-    app.style.zoom = factor
     const height = (visualViewport?.height || innerHeight) / factor
-    app.style.height = height + 'px'; app.style.setProperty('--view-height', height + 'px')
+    const geometry = factor + ':' + height
+    if (appGeometry !== geometry) {
+      appGeometry = geometry; app.style.zoom = factor
+      app.style.height = height + 'px'; app.style.setProperty('--view-height', height + 'px')
+    }
     if (player && document.fullscreenElement == null && !player.matches('.bpx-state-web') && !player.querySelector('.bpx-state-web')) {
       const slot = shadow.querySelector('.player-slot')
       if (slot) {
         const box = slot.getBoundingClientRect(), style = document.documentElement.style
-        for (const [key, value] of Object.entries({ x: box.x, y: box.y, w: box.width, h: box.height }))
-          style.setProperty('--pb-player-' + key, value + 'px')
+        const geometry = [box.x, box.y, box.width, box.height].join(':')
+        if (playerGeometry !== geometry) {
+          playerGeometry = geometry
+          for (const [key, value] of Object.entries({ x: box.x, y: box.y, w: box.width, h: box.height }))
+            style.setProperty('--pb-player-' + key, value + 'px')
+        }
       }
     }
   }
   function scheduleViewport() { if (!frame && current()) frame = requestAnimationFrame(() => { frame = 0; viewport() }) }
   function nativeFullscreen() {
     const full = !!document.fullscreenElement || !!player?.matches('.bpx-state-web') || !!player?.querySelector('.bpx-state-web')
-    document.documentElement.toggleAttribute('data-pb-bili-fullscreen', full)
-    scheduleViewport()
+    if (fullState !== full) {
+      fullState = full; document.documentElement.toggleAttribute('data-pb-bili-fullscreen', full)
+      playerGeometry = ''; scheduleViewport()
+    }
+    const target = full ? document.fullscreenElement || player?.querySelector('.bpx-state-web') || player : null
+    if (target === fullscreenTarget) return
+    closeFullscreen?.(); closeFullscreen = null; fullscreenTarget = null
+    if (target && player && (target.contains(player) || player.contains(target)) && target.tagName !== 'VIDEO') {
+      fullscreenTarget = target; closeFullscreen = touchFullscreen(target)
+    }
   }
   function activate() {
     recovery?.remove(); recovery = null
@@ -126,6 +145,7 @@
     nav.append(h('div', { class: 'nav-spacer' }), h('a', { class: 'nav-link', href: 'https://www.bilibili.com/?pb_bili_view=settings', 'aria-current': kind === 'settings' ? 'page' : null }, [icon('settings'), h('span', { text: '设置' })]),
       h('a', { class: 'nav-link', href: '#', onclick: event => { event.preventDefault(); original() } }, [icon('external-link'), h('span', { text: '原版' })]))
     main = h('main', { class: 'main' }); app = h('div', { id: 'app' }, [nav, main]); shadow.append(app)
+    appGeometry = ''
     resize?.disconnect(); resize = new ResizeObserver(scheduleViewport); resize.observe(app)
     return main
   }
@@ -179,6 +199,7 @@
       scroll.append(form, filters)
     } else scroll.append(h('header', { class: 'topline' }, [h('h1', { text: '发现视频' }), button('换一批', () => load(true))]))
     scroll.append(grid, status, more)
+    if (r.kind !== 'home') activate()
     const nextBatch = new IntersectionObserver(entries => {
       if (entries.some(e => e.isIntersecting) && grid.children.length && !more.hidden && more.textContent !== '重试') load(false)
     }, { root: scroll, rootMargin: '100px' })
@@ -191,7 +212,13 @@
       loading = true; more.disabled = true; status.textContent = '正在加载'; status.className = 'status'
       if (reset) { page = 1; seen = new Set(); grid.replaceChildren(); scroll.scrollTop = 0 }
       try {
-        const data = await send(r.kind, { page, keyword, order })
+        let data
+        if (page === 1 && firstListing?.key === JSON.stringify([r.kind, keyword, order])) {
+          const pending = firstListing; firstListing = null
+          const result = await pending.promise
+          if (result.error) throw result.error
+          data = result.data
+        } else data = await send(r.kind, { page, keyword, order })
         if (!current() || token !== epoch || call !== serial) return
         const rows = core.cards(r.kind === 'home' ? data.item : data.result)
         let added = 0
@@ -213,7 +240,7 @@
         if (!seen.size) for (const row of originalCards()) { seen.add(row.bvid); grid.append(renderCard(row)) }
         status.textContent = error.message; status.className = 'status error'; more.textContent = '重试'; more.hidden = false
         if (seen.size) activate()
-        else { host.style.visibility = 'hidden'; notify(error.message, () => { host.style.visibility = ''; load(false) }) }
+        else { status.replaceChildren(document.createTextNode(error.message + ' '), button('返回原版', original)); activate() }
       } finally { if (call === serial) { loading = false; more.disabled = false } }
     }
     await load(false)
@@ -249,7 +276,7 @@
     } else article.append(actions)
     return article
   }
-  function mediaTools(root) {
+  function mediaTools(root, fullscreen = false) {
     const tool = h('div', { class: 'media-tools', 'aria-label': '视频控制' })
     let video, dragging = false, qualityTimer = 0, qualityKey = '', qualityNodes = []
     const valid = () => current() && root.isConnected && video?.isConnected && root.contains(video)
@@ -275,7 +302,7 @@
       if (native) { native.click(); return }
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
       else (root.querySelector('.bpx-player-container') || root).requestFullscreen().catch(error => notify('无法进入全屏：' + error.message))
-    }, { 'aria-label': '全屏', title: '全屏' }); full.append(icon('maximize'))
+    }, { 'aria-label': fullscreen ? '退出全屏' : '全屏', title: fullscreen ? '退出全屏' : '全屏' }); full.append(icon('maximize'))
     const mute = button('', () => { if (valid()) { video.muted = !video.muted; sync() } }, { 'aria-label': '静音', title: '静音／恢复声音' }); mute.append(muteIcon)
     const speed = h('select', { 'aria-label': '播放速度' }, [0.5, 0.75, 1, 1.25, 1.5, 2].map(value => h('option', { value, text: value + '×', selected: value === 1 })))
     speed.addEventListener('change', () => { if (valid()) video.playbackRate = Number(speed.value) })
@@ -303,10 +330,17 @@
       if (active >= 0) quality.value = String(active)
     }
     const events = ['timeupdate', 'durationchange', 'play', 'pause', 'volumechange', 'ratechange', 'loadedmetadata']
+    let lastPaused = null, lastMuted = null
     function sync() {
       if (!valid()) return
-      play.setAttribute('aria-label', video.paused ? '播放' : '暂停'); playIcon.src = chrome.runtime.getURL('icons/' + (video.paused ? 'play' : 'pause') + '.svg')
-      mute.setAttribute('aria-label', video.muted ? '恢复声音' : '静音'); muteIcon.src = chrome.runtime.getURL('icons/' + (video.muted ? 'volume-x' : 'volume-2') + '.svg')
+      if (lastPaused !== video.paused) {
+        lastPaused = video.paused; play.setAttribute('aria-label', video.paused ? '播放' : '暂停')
+        playIcon.src = chrome.runtime.getURL('icons/' + (video.paused ? 'play' : 'pause') + '.svg')
+      }
+      if (lastMuted !== video.muted) {
+        lastMuted = video.muted; mute.setAttribute('aria-label', video.muted ? '恢复声音' : '静音')
+        muteIcon.src = chrome.runtime.getURL('icons/' + (video.muted ? 'volume-x' : 'volume-2') + '.svg')
+      }
       const duration = Number.isFinite(video.duration) ? video.duration : 0
       seek.max = String(duration); seek.disabled = !duration
       if (!dragging) { seek.value = String(video.currentTime); time.textContent = core.duration(video.currentTime) }
@@ -322,15 +356,87 @@
       }
       if (!qualityTimer) qualityTimer = setTimeout(syncQuality, 200)
     }
-    const observer = new MutationObserver(bind); observer.observe(root, { childList: true, subtree: true,
+    const observer = new MutationObserver(records => {
+      if (records.some(record => record.type === 'childList' && [...record.addedNodes, ...record.removedNodes].some(node =>
+        node.nodeType === 1 && (node.matches('video, .bpx-player-ctrl-quality') || node.querySelector('video, .bpx-player-ctrl-quality'))) ||
+        record.target.nodeType === 1 && record.target.closest('.bpx-player-ctrl-quality'))) bind()
+    }); observer.observe(root, { childList: true, subtree: true,
       attributes: true, attributeFilter: ['class', 'aria-selected', 'aria-disabled'] })
     bind()
-    disposers.push(() => {
+    const dispose = () => {
       observer.disconnect(); clearTimeout(qualityTimer)
       if (video) for (const event of events) video.removeEventListener(event, sync)
-    })
+      video = null; qualityNodes = []
+    }
     tool.append(h('div', { class: 'media-progress' }, [play, seek, time, full]), h('div', { class: 'media-options' }, [mute, speed, quality]))
-    return tool
+    return { element: tool, dispose }
+  }
+  function touchFullscreen(target) {
+    const overlay = h('div', { id: 'pb-bili-full-controls' })
+    const root = overlay.attachShadow({ mode: 'open' }); root.adoptedStyleSheets = [sheet]
+    const surface = button('', null, { class: 'full-surface', 'aria-label': '显示或隐藏播放控件' })
+    const feedback = h('span', { class: 'full-feedback', role: 'status' })
+    const controls = mediaTools(player, true)
+    const group = h('div', { class: 'full-controls' }, [controls.element])
+    root.append(surface, feedback, group); target.append(overlay)
+    target.setAttribute('data-pb-bili-touch-fullscreen', '')
+    let timer = 0, feedbackTimer = 0, contact = null, previousTap = null, drag = false
+    const show = () => { overlay.removeAttribute('data-hidden'); arm() }
+    function arm() {
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        const focused = root.activeElement
+        if (!player?.querySelector('video')?.paused && !drag && focused?.tagName !== 'SELECT' && !focused?.matches(':focus-visible')) overlay.setAttribute('data-hidden', '')
+      }, 2800)
+    }
+    function cancel() { contact = null; previousTap = null; show() }
+    surface.addEventListener('pointerdown', event => {
+      event.stopPropagation()
+      if (!event.isPrimary || contact) { cancel(); return }
+      contact = { id: event.pointerId, x: event.clientX, y: event.clientY }
+      surface.setPointerCapture(event.pointerId)
+    })
+    surface.addEventListener('pointerup', event => {
+      event.stopPropagation()
+      const start = contact; contact = null
+      if (!start || start.id !== event.pointerId || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 12) { previousTap = null; return }
+      const now = performance.now(), rect = target.getBoundingClientRect()
+      const zone = event.clientX < rect.x + rect.width * .35 ? -1 : event.clientX > rect.x + rect.width * .65 ? 1 : 0
+      const double = previousTap && now - previousTap.at <= 300 && zone && previousTap.zone === zone &&
+        Math.hypot(event.clientX - previousTap.x, event.clientY - previousTap.y) <= 48
+      if (double) {
+        const video = player.querySelector('video')
+        if (video && Number.isFinite(video.duration)) {
+          video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + zone * 10))
+          feedback.textContent = zone < 0 ? '后退 10 秒' : '前进 10 秒'
+          clearTimeout(feedbackTimer); feedbackTimer = setTimeout(() => { feedback.textContent = '' }, 900)
+        }
+        previousTap = null; show()
+      } else {
+        previousTap = { at: now, x: event.clientX, y: event.clientY, zone }
+        overlay.toggleAttribute('data-hidden'); arm()
+      }
+    })
+    surface.addEventListener('pointercancel', cancel)
+    surface.addEventListener('click', event => {
+      event.stopPropagation(); event.preventDefault()
+      if (event.detail === 0) { overlay.toggleAttribute('data-hidden'); arm() }
+    })
+    root.addEventListener('dblclick', event => { event.stopPropagation(); event.preventDefault() })
+    for (const type of ['keydown', 'keyup', 'keypress']) root.addEventListener(type, event => event.stopPropagation())
+    group.addEventListener('pointerdown', event => { drag = true; event.stopPropagation(); show() })
+    root.addEventListener('pointerup', () => { drag = false; arm() })
+    root.addEventListener('pointercancel', () => { drag = false; arm() })
+    group.addEventListener('focusin', show); group.addEventListener('focusout', () => { drag = false; arm() })
+    group.addEventListener('click', event => event.stopPropagation())
+    const state = () => { if (player?.querySelector('video')?.paused) show(); else arm() }
+    player.addEventListener('play', state, true); player.addEventListener('pause', state, true)
+    arm()
+    return () => {
+      clearTimeout(timer); clearTimeout(feedbackTimer); controls.dispose(); contact = previousTap = null
+      player?.removeEventListener('play', state, true); player?.removeEventListener('pause', state, true)
+      target.removeAttribute('data-pb-bili-touch-fullscreen'); overlay.remove()
+    }
   }
   async function watch(r) {
     const token = epoch
@@ -362,7 +468,17 @@
         const response = await send('comments', { aid: String(data.aid), page, order: select.value })
         if (!current() || token !== epoch) return
         const rows = response.replies || []
-        for (const row of rows) commentRows.append(renderComment(row, String(data.aid)))
+        for (const row of rows.slice(0, 20)) commentRows.append(renderComment(row, String(data.aid)))
+        if (commentRows.children.length > 80) {
+          const top = commentList.getBoundingClientRect().top
+          const anchor = [...commentRows.children].find(node => node.getBoundingClientRect().bottom > top)
+          const old = [...commentRows.children].slice(0, 20)
+          const selection = shadow.getSelection?.() || document.getSelection()
+          if (anchor && !old.includes(anchor) && !old.some(node => node.contains(shadow.activeElement) || node.contains(selection?.anchorNode) || node.contains(selection?.focusNode))) {
+            const previous = anchor.getBoundingClientRect().top
+            old.forEach(node => node.remove()); commentList.scrollTop += anchor.getBoundingClientRect().top - previous
+          }
+        }
         status.textContent = rows.length ? '' : page === 1 ? '暂无评论，或需要在原版完成登录' : '已显示全部评论'
         status.className = 'status'; more.hidden = rows.length < 10; page++
       } catch (error) { status.textContent = error.message; status.className = 'status error'; more.textContent = '重试评论' }
@@ -377,9 +493,12 @@
         scheduleViewport()
       }, { 'aria-pressed': String(key === 'details') }); tabs.append(item)
     }
-    area.append(h('div', { class: 'watch' }, [h('div', { class: 'watch-left' }, [slot, mediaTools(player), tabs, details]), comments]))
+    const tools = mediaTools(player); disposers.push(tools.dispose)
+    area.append(h('div', { class: 'watch' }, [h('div', { class: 'watch-left' }, [slot, tools.element, tabs, details]), comments]))
     resize.observe(slot)
-    playerWatcher = new MutationObserver(nativeFullscreen); playerWatcher.observe(player, { attributes: true, subtree: true, attributeFilter: ['class'] })
+    playerWatcher = new MutationObserver(records => {
+      if (records.some(record => record.target === player || record.target.matches('.bpx-player-container'))) nativeFullscreen()
+    }); playerWatcher.observe(player, { attributes: true, subtree: true, attributeFilter: ['class'] })
     activate(); await load(false)
   }
   async function account(kind) {
@@ -408,6 +527,8 @@
   function cleanup() {
     if (disposed) return
     disposed = true; epoch++; abort()
+    firstListing = null; document.documentElement.removeAttribute('data-pb-bili-preparing')
+    closeFullscreen?.(); closeFullscreen = null; fullscreenTarget = null
     resize?.disconnect(); watcher?.disconnect(); playerWatcher?.disconnect()
     for (const dispose of disposers.splice(0)) dispose()
     cancelAnimationFrame(frame); clearTimeout(pendingScan)
@@ -420,8 +541,28 @@
     document.dispatchEvent(new CustomEvent('pb-bili-restore-identity'))
   }
   async function start() {
-    bootstrap = await send('bootstrap')
+    const documentReady = document.readyState === 'loading' ? new Promise(resolve => {
+      const ready = () => resolve()
+      document.addEventListener('DOMContentLoaded', ready, { once: true })
+      disposers.push(() => document.removeEventListener('DOMContentLoaded', ready))
+    }) : Promise.resolve()
+    const bodyReady = document.body ? Promise.resolve() : new Promise(resolve => {
+      const observer = new MutationObserver(() => { if (document.body) { observer.disconnect(); resolve() } })
+      observer.observe(document.documentElement, { childList: true })
+      disposers.push(() => observer.disconnect())
+    })
+    // Early home takeover grew the original homepage's retained DOM in A/B.
+    // Keep its published ordering; search/other routes can prepare in parallel.
+    const conservativeHome = ['home', 'me', 'settings'].includes(core.route(location.href)?.kind)
+    if (conservativeHome) { await documentReady; if (!current()) return }
+    const settingsReady = send('bootstrap')
+    const readCss = () => fetch(chrome.runtime.getURL('ui.css')).then(r => r.text())
+    const [settings, css] = await Promise.all([settingsReady, conservativeHome ? settingsReady.then(readCss) : readCss(), bodyReady])
+    if (!current()) return
+    bootstrap = settings
     if (!bootstrap.enabled) {
+      await documentReady
+      if (!current()) return
       document.dispatchEvent(new CustomEvent('pb-bili-restore-identity'))
       recovery = h('aside', { id: 'pb-bili-recovery' }, [button('启用 Pb Bilibili', async () => {
         await send('setEnabled', { enabled: true }); try { sessionStorage.removeItem('pb-bili-original') } catch (_) {}; location.reload()
@@ -444,11 +585,24 @@
       if (stamp - previous < 10000) throw new Error('站点重复切换桌面／移动版，已停止自动跳转')
       sessionStorage.setItem(key, String(stamp)); location.replace(target); return
     }
-    const css = await fetch(chrome.runtime.getURL('ui.css')).then(r => r.text())
     const r = core.route(location.href)
-    const sheet = new CSSStyleSheet(); sheet.replaceSync(css)
+    if (r.kind === 'search' && r.keyword) {
+      const keyword = r.keyword || '', order = r.order || 'totalrank'
+      firstListing = { key: JSON.stringify([r.kind, keyword, order]),
+        promise: send(r.kind, { page: 1, keyword, order }).then(data => ({ data }), error => ({ error })) }
+    }
+    if (!conservativeHome) document.documentElement.setAttribute('data-pb-bili-preparing', '')
+    // Keep the site's parser/hydration shape intact. Only data and addon CSS
+    // are prefetched early; the visible app is mounted at the document boundary.
+    await documentReady
+    if (!current()) return
+    sheet = new CSSStyleSheet(); sheet.replaceSync(css)
     // shell() may replace its content, but not this one per-document sheet.
     shell(r.kind); shadow.adoptedStyleSheets = [sheet]
+    if (!conservativeHome) host.style.visibility = ''
+    document.documentElement.removeAttribute('data-pb-bili-preparing')
+    main.append(message(r.kind === 'video' ? '正在准备官方播放器' : '正在加载'))
+    scheduleViewport()
     addEventListener('resize', scheduleViewport); visualViewport?.addEventListener('resize', scheduleViewport)
     document.addEventListener('fullscreenchange', nativeFullscreen)
     if (r.kind === 'home' || r.kind === 'search') await listing(r)
@@ -458,6 +612,5 @@
   addEventListener('pagehide', () => { if (player) player.querySelectorAll('video').forEach(v => v.pause()); cleanup() }, { once: true })
   addEventListener('pageshow', event => { if (event.persisted && ownedOnce) location.reload() })
   document.addEventListener('pb-bili-history', () => { if (current()) location.reload() })
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => start().catch(error => { cleanup(); notify(error.message) }), { once: true })
-  else start().catch(error => { cleanup(); notify(error.message) })
+  start().catch(error => { if (!current()) return; cleanup(); notify(error.message) })
 })()

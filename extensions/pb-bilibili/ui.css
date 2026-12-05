@@ -110,3 +110,22 @@ select { min-height: 38px; padding: 3px 7px; border: 1px solid var(--line); bord
   .player-slot { max-height: calc(var(--view-height, 100dvh) * .52); }
 }
 @media (prefers-reduced-motion: no-preference) { button, a { transition: background-color 120ms ease-out; } }
+.full-surface { position: absolute; inset: 0; width: 100%; height: 100%; background: transparent !important;
+  border: 0; border-radius: 0; padding: 0; touch-action: none; }
+.full-controls { position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 10px;
+  color: #fff; background: #111e; --surface: #252c31; --fg: #fff; --line: #687986; --accent: #78c9ef; }
+.full-controls .media-tools { flex-wrap: wrap; padding: 0; background: transparent; border: 0; }
+.full-controls .media-progress { flex-basis: 220px; }
+.full-controls .media-tools button { min-width: 44px; min-height: 44px; }
+.full-controls .media-tools select { min-height: 44px; width: 70px; }
+.full-controls .media-tools select[aria-label="清晰度"] { width: 94px; }
+.full-controls .icon { filter: invert(1); }
+.full-controls .media-seek { appearance: none; height: 44px; background: transparent; }
+.full-controls .media-seek::-webkit-slider-runnable-track { height: 5px; background: #91a2ae; border-radius: 2px; }
+.full-controls .media-seek::-webkit-slider-thumb { appearance: none; width: 24px; height: 24px; margin-top: -9.5px;
+  border-radius: 50%; background: #78c9ef; border: 2px solid #fff; }
+.full-feedback { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%);
+  background: #111d; color: #fff; padding: 8px 12px; border-radius: 6px; font-size: 18px; pointer-events: none; }
+.full-feedback:empty { display: none; }
+:host([data-hidden]) .full-controls { opacity: 0; visibility: hidden; pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) { .full-controls { transition: opacity 120ms ease-out, visibility 120ms; } }

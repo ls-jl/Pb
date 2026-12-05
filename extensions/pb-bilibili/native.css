@@ -1,4 +1,7 @@
 /* Extension-owned attributes only. Official player nodes are never reparented. */
+html[data-pb-bili-preparing]::after { content: 'Pb Bilibili'; position: fixed; inset: 0; display: grid; place-items: center;
+  z-index: 2147482999; background: #f4f7f9; color: #18242e; font: 16px sans-serif; }
+@media (prefers-color-scheme: dark) { html[data-pb-bili-preparing]::after { background: #161b20; color: #ecf1f4; } }
 html[data-pb-bili-active], html[data-pb-bili-active] body {
   min-width: 0 !important; width: 100% !important; height: 100% !important;
   margin: 0 !important; overflow: hidden !important;
@@ -24,6 +27,8 @@ html[data-pb-bili-active]:not([data-pb-bili-fullscreen]) [data-pb-bili-player] .
   right: auto !important; bottom: auto !important; transform: none !important;
 }
 html[data-pb-bili-fullscreen] #pb-bili-host { visibility: hidden !important; }
+#pb-bili-full-controls { position: absolute !important; inset: 0 !important; z-index: 2147483645 !important; display: block !important; }
+[data-pb-bili-touch-fullscreen] .bpx-player-control-wrap { visibility: hidden !important; pointer-events: none !important; }
 #pb-bili-host { position: fixed; inset: 0; z-index: 2147483000; display: block; }
 #pb-bili-recovery { position: fixed; z-index: 2147483646; right: 12px; bottom: 12px;
   max-width: min(460px, calc(100vw - 24px)); padding: 12px; color: #17232c;

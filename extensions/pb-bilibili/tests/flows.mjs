@@ -147,8 +147,9 @@ try {
       await page.screenshot({ path: path.join(out, 'official-fullscreen.png') })
       await page.keyboard.press('Escape'); await page.waitForTimeout(350)
       if (await page.evaluate(() => !!document.fullscreenElement)) {
-        await page.mouse.move(280, 400)
-        await page.locator('.bpx-player-ctrl-full').click({ timeout: 5000 })
+        const exit = page.locator('#pb-bili-full-controls').getByRole('button', { name: '退出全屏', exact: true })
+        if (await exit.count()) await exit.click({ timeout: 5000 })
+        else { await page.mouse.move(280, 400); await page.locator('.bpx-player-ctrl-full').click({ timeout: 5000 }) }
       }
       await page.waitForFunction(() => !document.fullscreenElement && !document.documentElement.hasAttribute('data-pb-bili-fullscreen'), null, { timeout: 5000 })
       await page.screenshot({ path: path.join(out, 'after-fullscreen.png') })

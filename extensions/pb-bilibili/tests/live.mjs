@@ -30,7 +30,7 @@ try {
     ua: r.headers()['user-agent'], mobile: r.headers()['sec-ch-ua-mobile'], platform: r.headers()['sec-ch-ua-platform'] }) })
   for (const [name, url] of [['home', 'https://www.bilibili.com/'], ['search', 'https://search.bilibili.com/all?keyword=Chromium'],
     ['video', 'https://www.bilibili.com/video/BV1FR1azREux/']]) {
-    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 })
+    await page.goto(url, { waitUntil: 'commit', timeout: 30000 })
     try { await page.waitForFunction(() => document.documentElement.hasAttribute('data-pb-bili-active') || document.querySelector('#pb-bili-recovery'), null, { timeout: 35000 }) }
     catch (error) {
       records.push({ kind: 'startup-failure', name, error: error.message,
@@ -39,6 +39,10 @@ try {
           ua: navigator.userAgent, text: document.body.innerText.slice(0, 250) })) })
     }
     if (name === 'video') await page.waitForTimeout(5000)
+    else await page.waitForFunction(() => {
+      const root = document.querySelector('#pb-bili-host')?.shadowRoot
+      return root?.querySelector('.card') || root?.querySelector('.status.error') || document.getElementById('pb-bili-recovery')
+    }, null, { timeout: 25000 })
     for (const [w, h] of [[960,266],[936,280],[568,1210],[1210,568],[266,960],[280,936]]) {
       await page.setViewportSize({ width: w, height: h }); await page.waitForTimeout(350)
       await page.waitForFunction(() => {
