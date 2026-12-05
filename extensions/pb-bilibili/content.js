@@ -2,7 +2,16 @@
 (() => {
   'use strict'
   const core = globalThis.PbBiliCore
-  if (!core?.route(location.href) || document.getElementById('pb-bili-host')) return
+  const appDocument = chrome.runtime.getURL('app.html')
+  const appMode = !!core?.appSource(location.href, appDocument)
+  const siteAddress = () => appMode ? core.appSource(location.href, appDocument) : location.href
+  const link = address => appMode ? core.lightURL(address, appDocument) : core.canonical(address) || address
+  const initialRoute = core?.route(siteAddress())
+  if (!initialRoute || document.getElementById('pb-bili-host') || appMode && window.top !== window) return
+  if (appMode) {
+    const canonical = core.lightURL(siteAddress(), appDocument)
+    if (canonical !== location.href) history.replaceState({}, '', canonical)
+  }
   const owner = Array.from(crypto.getRandomValues(new Uint8Array(8)), x => x.toString(16).padStart(2, '0')).join('')
   let request = 0, epoch = 1, disposed = false, host, shadow, main, app, bootstrap, player = null
   let resize, watcher, playerWatcher, frame = 0, pendingScan = 0, recovery
@@ -34,10 +43,13 @@
   }
   function abort() { chrome.runtime.sendMessage({ op: 'cancel', owner, id: String(request) }).catch(() => {}) }
   async function original() {
+    const address = core.canonical(siteAddress())
     try { await send('setEnabled', { enabled: false }) }
     catch (error) { notify(error.message); return }
     try { sessionStorage.setItem('pb-bili-original', '1') } catch (_) {}
-    cleanup(); location.reload()
+    cleanup()
+    if (appMode) location.replace(address)
+    else location.reload()
   }
   function notify(value, retry) {
     recovery?.remove()
@@ -109,6 +121,7 @@
     ownedOnce = true
     document.documentElement.setAttribute('data-pb-bili-active', '')
     hideOriginal(); scheduleViewport()
+    if (appMode) return
     if (!watcher) {
       watcher = new MutationObserver(records => {
         if (!current() || pendingScan || records.every(r => player?.contains(r.target))) return
@@ -141,8 +154,8 @@
       ['home', '主页', 'house', 'https://www.bilibili.com/'],
       ['search', '搜索', 'search', 'https://search.bilibili.com/all?keyword='],
       ['me', '我', 'user-round', 'https://www.bilibili.com/?pb_bili_view=me'],
-    ]) nav.append(h('a', { class: 'nav-link', href: url, 'aria-current': kind === key ? 'page' : null }, [icon(image), h('span', { text: label })]))
-    nav.append(h('div', { class: 'nav-spacer' }), h('a', { class: 'nav-link', href: 'https://www.bilibili.com/?pb_bili_view=settings', 'aria-current': kind === 'settings' ? 'page' : null }, [icon('settings'), h('span', { text: '设置' })]),
+    ]) nav.append(h('a', { class: 'nav-link', href: link(url), 'aria-current': kind === key ? 'page' : null }, [icon(image), h('span', { text: label })]))
+    nav.append(h('div', { class: 'nav-spacer' }), h('a', { class: 'nav-link', href: link('https://www.bilibili.com/?pb_bili_view=settings'), 'aria-current': kind === 'settings' ? 'page' : null }, [icon('settings'), h('span', { text: '设置' })]),
       h('a', { class: 'nav-link', href: '#', onclick: event => { event.preventDefault(); original() } }, [icon('external-link'), h('span', { text: '原版' })]))
     main = h('main', { class: 'main' }); app = h('div', { id: 'app' }, [nav, main]); shadow.append(app)
     appGeometry = ''
@@ -152,11 +165,12 @@
   function renderCard(data) {
     const cover = h('div', { class: 'cover' })
     if (data.picture) cover.append(h('img', { src: data.picture, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' }))
-    cover.append(h('span', { class: 'badge', text: data.duration }))
-    return h('a', { class: 'card', href: data.url, title: data.title }, [cover,
+    if (data.duration) cover.append(h('span', { class: 'badge', text: data.duration }))
+    return h('a', { class: 'card', href: link(data.url), title: data.title }, [cover,
       h('p', { class: 'card-title', text: data.title }), h('p', { class: 'card-meta', text: [data.owner, data.views && data.views + '播放'].filter(Boolean).join(' · ') })])
   }
   function originalCards() {
+    if (appMode) return []
     const result = [], seen = new Set()
     for (const a of document.querySelectorAll('a[href*="/video/BV"]')) {
       const r = core.route(new URL(a.href, location.href).href)
@@ -184,43 +198,69 @@
         event.preventDefault(); const value = input.value.trim()
         if (!value) { input.focus(); return }
         keyword = value; r.keyword = value
-        const url = new URL(location.href); url.searchParams.set('keyword', keyword); url.searchParams.set('order', order)
-        history.pushState({}, '', url); document.title = keyword + ' - Pb Bilibili'; input.blur(); load(true)
+        const url = new URL(siteAddress()); url.searchParams.set('keyword', keyword); url.searchParams.set('order', order)
+        history.pushState({}, '', appMode ? link(url.href) : url.href); document.title = keyword + ' - Pb Bilibili'; input.blur(); load(true)
       } }, [input, h('button', { type: 'submit', class: 'primary', text: '搜索' })])
       const filters = h('div', { class: 'filters', 'aria-label': '排序' })
       for (const [key, label] of [['totalrank', '综合'], ['click', '播放量'], ['pubdate', '最新']]) {
         const item = button(label, () => {
           order = key
           for (const child of filters.children) child.setAttribute('aria-pressed', String(child === item))
-          const url = new URL(location.href); url.searchParams.set('order', order); history.replaceState({}, '', url); load(true)
+          const url = new URL(siteAddress()); url.searchParams.set('order', order)
+          history.replaceState({}, '', appMode ? link(url.href) : url.href); load(true)
         }, { 'aria-pressed': String(key === order) })
         filters.append(item)
       }
       scroll.append(form, filters)
     } else scroll.append(h('header', { class: 'topline' }, [h('h1', { text: '发现视频' }), button('换一批', () => load(true))]))
     scroll.append(grid, status, more)
-    if (r.kind !== 'home') activate()
+    if (appMode || r.kind !== 'home') activate()
     const nextBatch = new IntersectionObserver(entries => {
       if (entries.some(e => e.isIntersecting) && grid.children.length && !more.hidden && more.textContent !== '重试') load(false)
     }, { root: scroll, rootMargin: '100px' })
     nextBatch.observe(more); disposers.push(() => nextBatch.disconnect())
+    let serverListing = false
     async function load(reset) {
       if ((loading && !reset) || !current() || token !== epoch) return
       const call = ++serial
       if (loading && reset) abort()
       if (r.kind === 'search' && !keyword) { status.textContent = '输入关键词开始搜索'; more.hidden = true; activate(); return }
       loading = true; more.disabled = true; status.textContent = '正在加载'; status.className = 'status'
-      if (reset) { page = 1; seen = new Set(); grid.replaceChildren(); scroll.scrollTop = 0 }
+      if (reset) { page = 1; serverListing = false; seen = new Set(); grid.replaceChildren(); scroll.scrollTop = 0 }
       try {
-        let data
-        if (page === 1 && firstListing?.key === JSON.stringify([r.kind, keyword, order])) {
-          const pending = firstListing; firstListing = null
-          const result = await pending.promise
-          if (result.error) throw result.error
-          data = result.data
-        } else data = await send(r.kind, { page, keyword, order })
+        let data, rows, apiError, dataSource = 'api'
+        if (!serverListing) {
+          try {
+            if (page === 1 && firstListing?.key === JSON.stringify([r.kind, keyword, order])) {
+              const pending = firstListing; firstListing = null
+              const result = await pending.promise
+              if (result.error) throw result.error
+              data = result.data
+            } else data = await send(r.kind, { page, keyword, order })
+            rows = core.cards(r.kind === 'home' ? data.item : data.result)
+          } catch (error) { apiError = error }
+        }
         if (!current() || token !== epoch || call !== serial) return
-        const rows = core.cards(r.kind === 'home' ? data.item : data.result)
+        if (appMode && (serverListing || page === 1 && apiError)) {
+          try {
+            const markup = await send('listingMarkup', { kind: r.kind, page, keyword, order })
+            if (!current() || token !== epoch || call !== serial) return
+            const listing = core.markupListing(markup.html, markup.source)
+            rows = listing.cards
+            dataSource = 'server-html'
+            if (r.kind === 'search') {
+              const parser = await import(chrome.runtime.getURL('state.mjs'))
+              if (!current() || token !== epoch || call !== serial) return
+              const result = parser.searchRows(listing.state, page)
+              if (result === null) throw new Error('B 站列表暂不可用，请重试或返回原版完成验证')
+              rows = core.cards(result); serverListing = true; dataSource = 'server-state'; apiError = null
+            }
+          } catch (error) { apiError ||= error }
+        }
+        if (apiError && !rows?.length) throw apiError
+        rows ||= []
+        if (!current() || token !== epoch || call !== serial) return
+        grid.dataset.source = dataSource
         let added = 0
         for (const row of rows) if (!seen.has(row.bvid)) { seen.add(row.bvid); grid.append(renderCard(row)); added++ }
         if (grid.children.length > 72) {
@@ -234,7 +274,7 @@
           }
         }
         status.textContent = added ? '' : seen.size ? '暂无更多视频' : '没有找到视频'
-        more.hidden = !added; page++; activate()
+        more.hidden = !added; more.textContent = '加载更多'; page++; activate()
       } catch (error) {
         if (!current() || token !== epoch || call !== serial) return
         if (!seen.size) for (const row of originalCards()) { seen.add(row.bvid); grid.append(renderCard(row)) }
@@ -541,6 +581,18 @@
     document.dispatchEvent(new CustomEvent('pb-bili-restore-identity'))
   }
   async function start() {
+    let earlySettings = null
+    // A cold rule installation can race the first navigation. Replace that
+    // document with our local page, never stop/rewrite the site's parser.
+    if (!appMode && initialRoute.kind !== 'video') {
+      earlySettings = await send('bootstrap')
+      if (!current()) return
+      if (earlySettings.enabled) {
+        const key = 'pb-bili-light-redirect', now = Date.now()
+        if (now - Number(sessionStorage.getItem(key) || 0) < 10000) throw new Error('独立页面重复跳转，已停止重试，可返回原版')
+        sessionStorage.setItem(key, String(now)); location.replace(core.canonical(siteAddress())); return
+      }
+    }
     const documentReady = document.readyState === 'loading' ? new Promise(resolve => {
       const ready = () => resolve()
       document.addEventListener('DOMContentLoaded', ready, { once: true })
@@ -553,9 +605,9 @@
     })
     // Early home takeover grew the original homepage's retained DOM in A/B.
     // Keep its published ordering; search/other routes can prepare in parallel.
-    const conservativeHome = ['home', 'me', 'settings'].includes(core.route(location.href)?.kind)
+    const conservativeHome = !appMode && ['home', 'me', 'settings'].includes(initialRoute.kind)
     if (conservativeHome) { await documentReady; if (!current()) return }
-    const settingsReady = send('bootstrap')
+    const settingsReady = earlySettings ? Promise.resolve(earlySettings) : send('bootstrap')
     const readCss = () => fetch(chrome.runtime.getURL('ui.css')).then(r => r.text())
     const [settings, css] = await Promise.all([settingsReady, conservativeHome ? settingsReady.then(readCss) : readCss(), bodyReady])
     if (!current()) return
@@ -564,29 +616,34 @@
       await documentReady
       if (!current()) return
       document.dispatchEvent(new CustomEvent('pb-bili-restore-identity'))
+      if (appMode) { location.replace(siteAddress()); return }
       recovery = h('aside', { id: 'pb-bili-recovery' }, [button('启用 Pb Bilibili', async () => {
         await send('setEnabled', { enabled: true }); try { sessionStorage.removeItem('pb-bili-original') } catch (_) {}; location.reload()
       })]); document.body.append(recovery); return
     }
-    try {
+    if (!appMode) try {
       if (sessionStorage.getItem('pb-bili-original') === '1') {
         sessionStorage.removeItem('pb-bili-original'); location.reload(); return
       }
     } catch (_) {}
-    let identity
-    const receive = event => { try { identity = JSON.parse(event.detail) } catch (_) {} }
-    document.addEventListener('pb-bili-identity', receive)
-    document.dispatchEvent(new CustomEvent('pb-bili-identity-request')); document.removeEventListener('pb-bili-identity', receive)
-    if (!identity?.desktop || identity.mobile !== false) throw new Error('本站桌面身份未生效，请刷新或返回原版')
-    const target = core.canonical(location.href)
-    if (target && new URL(target).hostname !== location.hostname) {
-      const stamp = Date.now(), key = 'pb-bili-route-at'
-      const previous = Number(sessionStorage.getItem(key) || 0)
-      if (stamp - previous < 10000) throw new Error('站点重复切换桌面／移动版，已停止自动跳转')
-      sessionStorage.setItem(key, String(stamp)); location.replace(target); return
+    if (!appMode) {
+      let identity
+      const receive = event => { try { identity = JSON.parse(event.detail) } catch (_) {} }
+      document.addEventListener('pb-bili-identity', receive)
+      document.dispatchEvent(new CustomEvent('pb-bili-identity-request')); document.removeEventListener('pb-bili-identity', receive)
+      if (!identity?.desktop || identity.mobile !== false) throw new Error('本站桌面身份未生效，请刷新或返回原版')
+      const target = core.canonical(location.href)
+      if (target && new URL(target).hostname !== location.hostname) {
+        const stamp = Date.now(), key = 'pb-bili-route-at'
+        const previous = Number(sessionStorage.getItem(key) || 0)
+        if (stamp - previous < 10000) throw new Error('站点重复切换桌面／移动版，已停止自动跳转')
+        sessionStorage.setItem(key, String(stamp)); location.replace(target); return
+      }
     }
-    const r = core.route(location.href)
-    if (r.kind === 'search' && r.keyword) {
+    const r = core.route(siteAddress())
+    if (appMode) document.title = (r.kind === 'search' ? core.text(r.keyword, 100).replace(/\s+/g, ' ').trim() || '搜索' :
+      { home: '主页', me: '我', settings: '插件设置' }[r.kind]) + ' - Pb Bilibili'
+    if (appMode && r.kind === 'home' || r.kind === 'search' && r.keyword) {
       const keyword = r.keyword || '', order = r.order || 'totalrank'
       firstListing = { key: JSON.stringify([r.kind, keyword, order]),
         promise: send(r.kind, { page: 1, keyword, order }).then(data => ({ data }), error => ({ error })) }
@@ -612,5 +669,9 @@
   addEventListener('pagehide', () => { if (player) player.querySelectorAll('video').forEach(v => v.pause()); cleanup() }, { once: true })
   addEventListener('pageshow', event => { if (event.persisted && ownedOnce) location.reload() })
   document.addEventListener('pb-bili-history', () => { if (current()) location.reload() })
+  if (appMode) {
+    const back = () => { if (current()) location.reload() }
+    addEventListener('popstate', back); disposers.push(() => removeEventListener('popstate', back))
+  }
   start().catch(error => { if (!current()) return; cleanup(); notify(error.message) })
 })()

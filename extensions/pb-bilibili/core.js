@@ -31,6 +31,30 @@
     const architecture = /arm|aarch64/i.test(platform) ? 'aarch64' : 'x86_64'
     return 'Mozilla/5.0 (X11; Linux ' + architecture + ') AppleWebKit/537.36 (KHTML, like Gecko) Chrome/' + version[1].split('.')[0] + '.0.0.0 Safari/537.36'
   }
+  function appSource(address, appDocument) {
+    try {
+      const url = new URL(address), expected = new URL(appDocument)
+      if (expected.protocol !== 'chrome-extension:' || url.protocol !== expected.protocol || url.host !== expected.host ||
+          url.pathname !== expected.pathname || url.username || url.password) return null
+      const kind = url.searchParams.get('route') || 'home'
+      if (kind === 'search') return canonical('https://search.bilibili.com/all?' + new URLSearchParams({
+        keyword: url.searchParams.get('keyword') || '', order: url.searchParams.get('order') || 'totalrank' }))
+      if (['home', 'me', 'settings'].includes(kind)) {
+        const view = kind === 'home' ? url.searchParams.get('pb_bili_view') || (url.hash === '#pb/me' ? 'me' : url.hash === '#pb/settings' ? 'settings' : '') : kind
+        return canonical('https://www.bilibili.com/?' + new URLSearchParams({ pb_bili_view: view }))
+      }
+      return null
+    } catch (_) { return null }
+  }
+  function lightURL(address, appDocument) {
+    const source = canonical(address), r = source && route(source)
+    // The official embed has not passed account/quality equivalence. Keep
+    // videos in the working original document, including the selected part.
+    if (!r || r.kind === 'video') return source || address
+    const url = new URL(appDocument); url.searchParams.set('route', r.kind)
+    if (r.kind === 'search') { url.searchParams.set('keyword', r.keyword); url.searchParams.set('order', r.order) }
+    return url.href
+  }
   function text(value, limit = 500) {
     return String(value ?? '').replace(/<\/?em\b[^>]*>/gi, '')
       .replace(/&(amp|quot|lt|gt|apos);/g, (_, key) => ({ amp: '&', quot: '"', lt: '<', gt: '>', apos: "'" })[key])
@@ -63,12 +87,45 @@
     const seen = new Set()
     return (Array.isArray(rows) ? rows : []).slice(0, 100).flatMap(row => {
       if (!row || !bvid(row.bvid) || seen.has(row.bvid) || (row.goto && row.goto !== 'av')) return []
+      const title = text(row.title).trim()
+      if (!title) return []
+      const seconds = Number(row.duration)
+      const recordedDuration = typeof row.duration === 'string' && /^\d{1,3}:\d{2}(?::\d{2})?$/.test(row.duration) ? row.duration :
+        Number.isFinite(seconds) && seconds > 0 ? duration(seconds) : ''
       seen.add(row.bvid)
-      return [{ bvid: row.bvid, title: text(row.title), picture: thumbnail(row.pic),
-        owner: text(row.owner?.name || row.author, 80), duration: duration(row.duration),
+      return [{ bvid: row.bvid, title, picture: thumbnail(row.pic),
+        owner: text(row.owner?.name || row.author, 80), duration: recordedDuration,
         views: count(row.stat?.view ?? row.play), url: 'https://www.bilibili.com/video/' + row.bvid + '/' }]
     })
   }
+  function markupListing(html, address) {
+    const source = canonical(address), r = source && route(source)
+    if (!r || !['home', 'search'].includes(r.kind) || typeof html !== 'string' || html.length > 2 * 1024 * 1024) return { cards: [], state: '' }
+    // Template content belongs to an inert document. Never insert its nodes,
+    // scripts, handlers or styles into the live extension document.
+    const template = document.createElement('template'); template.innerHTML = html
+    const rows = [], seen = new Set(), durations = new Map()
+    for (const anchor of template.content.querySelectorAll('a[href*="/video/BV"]')) {
+      let target
+      try { target = new URL(anchor.getAttribute('href'), source).href } catch (_) { continue }
+      const video = route(target)
+      if (!video?.bvid || seen.has(video.bvid)) continue
+      const parent = anchor.closest('.bili-video-card, .video-item, .video-list-item') || anchor.parentElement
+      const title = anchor.getAttribute('title') || parent?.querySelector('h3')?.textContent || (!anchor.querySelector('img') ? anchor.textContent : '')
+      if (!title?.trim()) continue
+      seen.add(video.bvid)
+      const duration = parent?.querySelector('.bili-video-card__stats__duration, .duration')?.textContent.trim()
+      if (duration && /^\d{1,3}:\d{2}(?::\d{2})?$/.test(duration)) durations.set(video.bvid, duration)
+      const image = parent?.querySelector('img')
+      rows.push({ bvid: video.bvid, title: title.trim(), pic: image?.getAttribute('data-src') || image?.getAttribute('src'),
+        author: parent?.querySelector('.bili-video-card__info--author, .up-name')?.textContent || '' })
+      if (rows.length >= 24) break
+    }
+    const state = [...template.content.querySelectorAll('script:not([src])')].map(node => node.textContent.trim())
+      .find(value => value.startsWith('window.__pinia=') || value.startsWith('window.__pinia =')) || ''
+    return { cards: cards(rows).map(row => ({ ...row, duration: durations.get(row.bvid) || '' })), state }
+  }
+  function markupCards(html, address) { return markupListing(html, address).cards }
   const mix = [46,47,18,2,53,8,23,32,15,50,10,31,58,3,45,35,27,43,5,49,33,9,42,19,29,28,14,39,12,38,41,13,37,48,7,16,24,55,40,61,26,17,0,1,60,51,30,4,22,25,54,21,56,59,6,63,57,62,11,36,20,34,44,52]
   function signedQuery(params, key, md5, timestamp = Math.floor(Date.now() / 1000)) {
     if (typeof key !== 'string' || key.length !== 64) throw new Error('站点请求签名不可用')
@@ -77,7 +134,7 @@
     const query = Object.keys(values).sort().map(k => encodeURIComponent(k) + '=' + encodeURIComponent(String(values[k]).replace(/[!'()*]/g, ''))).join('&')
     return query + '&w_rid=' + md5(query + salt)
   }
-  const api = { hosts, bvid, route, canonical, desktopUA, text, picture, thumbnail, count, duration, cards, signedQuery }
+  const api = { hosts, bvid, route, canonical, appSource, lightURL, desktopUA, text, picture, thumbnail, count, duration, cards, markupListing, markupCards, signedQuery }
   if (typeof module !== 'undefined' && module.exports) module.exports = api
   else Object.defineProperty(scope, 'PbBiliCore', { value: api, configurable: true })
 })(globalThis)

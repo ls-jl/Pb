@@ -5,6 +5,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { sourceHashes } from './source.mjs'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const { chromium } = await import(process.env.PB_PLAYWRIGHT_MODULE || 'playwright-core')
@@ -22,6 +23,17 @@ let page
 try {
   const browser = await context.browser().newBrowserCDPSession()
   const loaded = await browser.send('Extensions.loadUnpacked', { path: root }); add('native-load', loaded)
+  const marker = randomUUID()
+  await context.addCookies([{ name: 'pb_bili_storage_probe', value: marker, domain: '.bilibili.com', path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }])
+  let apiCookieObserved = null
+  context.on('request', async request => {
+    if (new URL(request.url()).hostname !== 'api.bilibili.com') return
+    try {
+      const headers = await request.allHeaders()
+      const present = (headers.cookie || '').split(';').some(row => row.trim().startsWith('pb_bili_storage_probe='))
+      apiCookieObserved = apiCookieObserved === true || present
+    } catch (_) {}
+  })
   page = await context.newPage()
   const host = page.locator('#pb-bili-host')
   const network = await context.newCDPSession(page)
@@ -48,11 +60,22 @@ try {
   }
   if (!process.env.PB_BILI_WATCH_ONLY) {
   await enter('https://m.bilibili.com/')
-  assert.equal(new URL(page.url()).hostname, 'www.bilibili.com')
+  assert.equal(new URL(page.url()).protocol, 'chrome-extension:')
+  assert.equal(new URL(page.url()).searchParams.get('route'), 'home')
   await host.locator('.card').first().waitFor()
-  const documents = wire.filter(h => requests.get(h.requestId)?.type === 'Document' && /^https:\/\/www\.bilibili\.com\/$/.test(requests.get(h.requestId)?.url))
-  assert.ok(documents.some(h => h.ua.includes('Chrome/') && !/Mobile|Android|Headless/.test(h.ua)), 'No post-DNR desktop document UA observed on the wire')
-  add('mobile-entry-and-wire-desktop-identity', { url: page.url(), headers: documents.map(({ requestId, ...h }) => h) })
+  const resourceRequests = []
+  const capture = request => resourceRequests.push(request.url())
+  page.on('request', capture)
+  const inert = await page.evaluate(() => {
+    const rows = PbBiliCore.markupCards('<script>globalThis.pbBiliUnsafe=true</script><img src="https://example.com/pb-bili-never-fetch"><iframe src="https://example.com/pb-bili-never-frame"></iframe><div class="video-item"><a href="https://www.bilibili.com/video/BV1FR1azREux/" title="Safe title"><img src="//i0.hdslb.com/test.jpg" onerror="globalThis.pbBiliUnsafe=true"></a></div>', 'https://www.bilibili.com/')
+    return { rows, executed: globalThis.pbBiliUnsafe === true }
+  })
+  await page.waitForTimeout(200); page.off('request', capture)
+  assert.equal(inert.executed, false); assert.equal(inert.rows[0].title, 'Safe title')
+  assert.ok(!resourceRequests.some(url => url.includes('pb-bili-never-') || url.includes('/test.jpg')))
+  add('server-markup-parser-is-inert')
+  assert.equal(await page.evaluate(() => performance.getEntriesByType('resource').filter(r => r.initiatorType === 'script' && !r.name.startsWith('chrome-extension://')).length), 0)
+  add('mobile-entry-to-light-document', { url: page.url() })
   const initialCards = await host.locator('.card').count()
   await host.getByRole('button', { name: '加载更多', exact: true }).scrollIntoViewIfNeeded()
   await page.waitForFunction(n => document.querySelector('#pb-bili-host').shadowRoot.querySelectorAll('.card').length > n, initialCards, { timeout: 20000 })
@@ -67,13 +90,35 @@ try {
   await page.waitForFunction(() => new URL(location.href).searchParams.get('order') === 'pubdate' && document.querySelector('#pb-bili-host').shadowRoot.querySelectorAll('.card').length > 0)
   assert.equal(await page.evaluate(() => performance.timeOrigin), initialDocument)
   add('search-and-sort-without-document-reload', { cards: await host.locator('.card').count() })
+  const serverPages = await page.evaluate(async () => {
+    const { searchRows } = await import(chrome.runtime.getURL('state.mjs'))
+    const pages = []
+    for (const page of [1, 2]) {
+      const response = await chrome.runtime.sendMessage({ op: 'listingMarkup', kind: 'search', keyword: '浏览器', order: 'pubdate', page, id: String(900000000 + page) })
+      if (!response.ok) throw Error(response.error)
+      const listing = PbBiliCore.markupListing(response.data.html, response.data.source)
+      const rows = searchRows(listing.state, page)
+      if (!rows) throw Error('No verified server video page')
+      pages.push(rows.map(row => ({ bvid: row.bvid, published: row.pubdate })))
+    }
+    return pages
+  })
+  assert.ok(serverPages.every(rows => rows.length > 0 && rows.every(row => Number.isFinite(row.published))))
+  assert.ok(serverPages.every(rows => rows.every((row, index) => !index || row.published <= rows[index - 1].published)), 'Server response did not use the requested publication sort')
+  assert.notEqual(serverPages[0][0].bvid, serverPages[1][0].bvid, 'Server pagination repeated the first page')
+  add('static-server-search-sort-and-pagination', { counts: serverPages.map(rows => rows.length) })
   await page.goBack({ waitUntil: 'domcontentloaded' })
   await page.waitForURL(url => url.searchParams.get('keyword') === 'Chromium', { timeout: 10000 })
   await page.waitForFunction(() => document.documentElement.hasAttribute('data-pb-bili-active'))
+  await page.waitForFunction(previous => performance.timeOrigin !== previous, initialDocument)
   assert.equal(new URL(page.url()).searchParams.get('keyword'), 'Chromium')
   add('browser-back-restores-search')
   }
   await enter('https://www.bilibili.com/video/BV1FR1azREux/')
+  assert.equal(new URL(page.url()).hostname, 'www.bilibili.com', 'Unaccepted embed must retain the original player context')
+  const documents = wire.filter(h => requests.get(h.requestId)?.type === 'Document' && requests.get(h.requestId)?.url.includes('/video/BV1FR1azREux/'))
+  assert.ok(documents.some(h => h.ua.includes('Chrome/') && !/Mobile|Android|Headless/.test(h.ua)), 'No post-DNR desktop video document UA observed')
+  add('original-player-fallback-and-wire-identity')
   await page.waitForFunction(() => document.querySelector('#pb-bili-host').shadowRoot.querySelectorAll('.comment').length > 0, null, { timeout: 20000 })
   // Retain actual ElementHandles to prove rotation does not replace the video.
   const video = await page.locator('video').elementHandle()
@@ -206,6 +251,8 @@ try {
   assert.equal(await page.locator('#pb-bili-host').count(), 0)
   assert.equal(await page.evaluate(() => typeof globalThis.PbBiliCore), 'undefined')
   add('unrelated-site-unchanged')
+  assert.equal((await context.cookies('https://api.bilibili.com/')).find(cookie => cookie.name === 'pb_bili_storage_probe')?.value, marker)
+  add('native-cookie-store-preserved', { apiCookieObserved, authenticatedAccount: 'not-tested' })
   assert.deepEqual(await sourceHashes(root), inputs, 'Source changed during the native run')
 } finally {
   if (page && !page.isClosed()) {

@@ -28,10 +28,12 @@ try {
       headless: true, viewport: { width: 960, height: 266 }, hasTouch: true,
       ignoreDefaultArgs: ['--disable-extensions'], args: ['--enable-unsafe-extension-debugging'] })
     const entry = { round, name, mode }
+    let page
     try {
       const browser = await context.browser().newBrowserCDPSession()
       await browser.send('Extensions.loadUnpacked', { path: mode === 'baseline' ? baseline : root })
-      const page = await context.newPage(), session = await context.newCDPSession(page)
+      page = await context.newPage()
+      const session = await context.newCDPSession(page)
       await session.send('Performance.enable')
       const at = performance.now()
       await page.goto(url, { waitUntil: 'commit', timeout: 30000 })
@@ -40,7 +42,8 @@ try {
         return host && getComputedStyle(host).visibility === 'visible'
       }, null, { timeout: 30000 })
       entry.shellMs = performance.now() - at
-      await page.locator('#pb-bili-host').locator('.card').first().waitFor({ timeout: 25000 })
+      // An API timeout followed by the bounded SSR fallback may take 30s.
+      await page.locator('#pb-bili-host').locator('.card').first().waitFor({ timeout: 40000 })
       entry.dataMs = performance.now() - at
       await page.waitForLoadState('domcontentloaded', { timeout: 30000 })
       entry.documentMilestoneMs = performance.now() - at
@@ -49,6 +52,7 @@ try {
         scripts: document.scripts.length, resources: performance.getEntriesByType('resource').length,
         scriptResources: performance.getEntriesByType('resource').filter(r => r.initiatorType === 'script').length,
         cards: document.querySelector('#pb-bili-host')?.shadowRoot.querySelectorAll('.card').length,
+        dataSource: document.querySelector('#pb-bili-host')?.shadowRoot.querySelector('.grid')?.dataset.source || 'unrecorded',
       }))
       entry.dom = await session.send('Memory.getDOMCounters')
       const metrics = (await session.send('Performance.getMetrics')).metrics
@@ -72,7 +76,15 @@ try {
       }
       await page.screenshot({ path: path.join(out, `${round}-${name}-${mode}.png`) })
       entry.status = 'measured'
-    } catch (error) { entry.status = 'failed'; entry.error = error.message.split('\n')[0] }
+    } catch (error) {
+      entry.status = 'failed'; entry.error = error.message.split('\n')[0]
+      if (page) {
+        entry.observed = await page.evaluate(() => ({ url: location.origin + location.pathname,
+          message: document.querySelector('#pb-bili-host')?.shadowRoot.querySelector('.status')?.textContent,
+          recovery: document.getElementById('pb-bili-recovery')?.textContent })).catch(() => null)
+        await page.screenshot({ path: path.join(out, `${round}-${name}-${mode}-failed.png`) }).catch(() => {})
+      }
+    }
     finally { await context.close(); await rm(profile, { recursive: true, force: true }) }
     records.push(entry)
     await writeFile(path.join(out, 'performance.json'), JSON.stringify({ baselineHash, inputs, records }, null, 2) + '\n')

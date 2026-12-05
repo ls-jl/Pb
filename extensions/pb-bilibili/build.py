@@ -15,9 +15,9 @@ manifest = json.loads((root / 'manifest.json').read_text())
 assert manifest['manifest_version'] == 3
 public = base64.b64decode(manifest['key'], validate=True)
 extension_id = ''.join(chr(97 + int(n, 16)) for n in hashlib.sha256(public).hexdigest()[:32])
-files = [root / name for name in ('manifest.json', 'core.js', 'identity.js', 'background.js', 'content.js', 'native.css', 'ui.css', 'LICENSE', 'README.md')]
+files = [root / name for name in ('manifest.json', 'app.html', 'state.mjs', 'core.js', 'identity.js', 'background.js', 'content.js', 'native.css', 'ui.css', 'LICENSE', 'README.md')]
 files += sorted((root / 'icons').glob('*.svg'))
-files += [root / 'vendor' / name for name in ('md5.min.js', 'md5.min.js.map', 'MD5-LICENSE.txt', 'LUCIDE-LICENSE.txt', 'NOTICE.md')]
+files += [root / 'vendor' / name for name in ('md5.min.js', 'md5.min.js.map', 'acorn.mjs', 'ACORN-LICENSE.txt', 'MD5-LICENSE.txt', 'LUCIDE-LICENSE.txt', 'NOTICE.md')]
 assert all(p.is_file() and not p.is_symlink() and p.stat().st_size < 1024 * 1024 for p in files)
 payload = {p.relative_to(root).as_posix(): p.read_bytes() for p in files}
 receipt = dict(schema=1, extension_id=extension_id, version=manifest['version'],

@@ -5,17 +5,18 @@ let enabled = true, signing = null
 const running = new Map()
 const cancelledBefore = new Map()
 const ua = core.desktopUA(navigator.userAgent, navigator.platform)
+const appDocument = chrome.runtime.getURL('app.html')
 async function configure() {
   enabled = (await chrome.storage.local.get('enabled')).enabled !== false
   if (!enabled) { for (const job of running.values()) job.abort(); running.clear() }
   const headers = [{ header: 'User-Agent', operation: 'set', value: ua },
     { header: 'Sec-CH-UA-Mobile', operation: 'set', value: '?0' },
     { header: 'Sec-CH-UA-Platform', operation: 'set', value: '"Linux"' }]
-  await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [1, 2, 3, 4, 5], addRules: !enabled ? [] : [
+  const planned = !enabled ? [] : [
     { id: 1, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
       regexFilter: '^https://(www|m|search)\\.bilibili\\.com/(\\?|$)', resourceTypes: ['main_frame'] } },
     { id: 2, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
-      requestDomains: ['api.bilibili.com'], initiatorDomains: ['www.bilibili.com', 'm.bilibili.com', 'search.bilibili.com'], resourceTypes: ['xmlhttprequest'] } },
+      requestDomains: ['api.bilibili.com'], initiatorDomains: ['www.bilibili.com', 'm.bilibili.com', 'search.bilibili.com', chrome.runtime.id], resourceTypes: ['xmlhttprequest'] } },
     { id: 3, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
       regexFilter: '^https://(www|m)\\.bilibili\\.com/video/BV[^/?]+/?(\\?|$)', resourceTypes: ['main_frame'] } },
     { id: 4, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
@@ -25,12 +26,31 @@ async function configure() {
     { id: 5, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
       requestDomains: ['bilivideo.com', 'bilivideo.cn'], initiatorDomains: ['www.bilibili.com', 'm.bilibili.com', 'search.bilibili.com'],
       resourceTypes: ['media', 'xmlhttprequest'] } },
-  ] })
+    { id: 6, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
+      requestDomains: ['www.bilibili.com', 'search.bilibili.com'], initiatorDomains: [chrome.runtime.id], resourceTypes: ['xmlhttprequest'] } },
+    { id: 10, priority: 2, action: { type: 'redirect', redirect: { regexSubstitution: appDocument + '?route=home&\\3' } }, condition: {
+      regexFilter: '^https://(www|m)\\.bilibili\\.com/(\\?(.*))?$', resourceTypes: ['main_frame'] } },
+    { id: 11, priority: 2, action: { type: 'redirect', redirect: { regexSubstitution: appDocument + '?route=search&\\2' } }, condition: {
+      regexFilter: '^https://search\\.bilibili\\.com/(all|video)?(?:\\?(.*))?$', resourceTypes: ['main_frame'] } },
+    { id: 12, priority: 2, action: { type: 'redirect', redirect: { regexSubstitution: appDocument + '?route=search&\\1' } }, condition: {
+      regexFilter: '^https://m\\.bilibili\\.com/search/?(?:\\?(.*))?$', resourceTypes: ['main_frame'] } },
+  ]
+  // Keep new redirects session-scoped: Chrome clears them on extension
+  // upgrades/downgrades, so rolling back to 0.1.0 cannot retain a missing app URL.
+  const session = { removeRuleIds: [6, 10, 11, 12], addRules: planned.filter(rule => rule.id >= 6) }
+  if (!enabled) await chrome.declarativeNetRequest.updateSessionRules(session)
+  await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [1, 2, 3, 4, 5, 6, 10, 11, 12], addRules: planned.filter(rule => rule.id < 6) })
+  if (enabled) await chrome.declarativeNetRequest.updateSessionRules(session)
   return enabled
 }
-let ready = configure()
-chrome.runtime.onInstalled.addListener(() => { ready = configure() })
-chrome.runtime.onStartup.addListener(() => { ready = configure() })
+let ready = Promise.resolve()
+function reconfigure() {
+  ready = ready.catch(() => {}).then(configure)
+  return ready
+}
+reconfigure()
+chrome.runtime.onInstalled.addListener(reconfigure)
+chrome.runtime.onStartup.addListener(reconfigure)
 function fail(code) {
   if ([-101, -111].includes(code)) return '需要登录，请使用官方登录入口'
   if ([-352, -412, -509].includes(code)) return 'B 站暂时限制了请求，请稍后重试或返回原版完成验证'
@@ -41,6 +61,15 @@ async function fetchData(path, params, signal, sign = false) {
   const url = new URL(path, 'https://api.bilibili.com')
   if (sign) url.search = core.signedQuery(params, await signingKey(signal), md5)
   else for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value))
+  const value = JSON.parse(await fetchText(url, signal))
+  if (value.code !== 0 && !(path === '/x/web-interface/nav' && value.code === -101 && value.data))
+    throw new Error(fail(Number(value.code)))
+  if (value.data?.v_voucher) throw new Error('B 站要求验证，请重试或返回原版完成验证')
+  if ((path.endsWith('/search/type') && !Array.isArray(value.data?.result)) ||
+      (path.endsWith('/feed/rcmd') && !Array.isArray(value.data?.item))) throw new Error('B 站列表数据暂不可用，请重试或返回原版')
+  return value.data
+}
+async function fetchText(url, signal) {
   const response = await fetch(url, { credentials: 'include', signal, redirect: 'error', cache: 'no-store' })
   if (!response.ok) throw new Error('B 站服务返回 HTTP ' + response.status)
   const size = Number(response.headers.get('content-length') || 0)
@@ -55,10 +84,7 @@ async function fetchData(path, params, signal, sign = false) {
   }
   const body = new Uint8Array(bytes); let offset = 0
   for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.length }
-  const value = JSON.parse(new TextDecoder().decode(body))
-  if (value.code !== 0 && !(path === '/x/web-interface/nav' && value.code === -101 && value.data))
-    throw new Error(fail(Number(value.code)))
-  return value.data
+  return new TextDecoder().decode(body)
 }
 async function signingKey(signal) {
   if (signing && Date.now() - signing.at < 20 * 60 * 1000) return signing.key
@@ -70,7 +96,19 @@ async function signingKey(signal) {
   signing = { at: Date.now(), key: names.join('') }; return signing.key
 }
 async function execute(message, sender, signal) {
-  const page = Math.max(1, Math.min(100, Number(message.page) || 1))
+  const page = Math.max(1, Math.min(100, Math.floor(Number(message.page) || 1)))
+  if (message.op === 'listingMarkup') {
+    if (!['home', 'search'].includes(message.kind) || (message.kind === 'home' && page !== 1)) throw new Error('不支持的列表回退')
+    const url = new URL(message.kind === 'home' ? 'https://www.bilibili.com/' : 'https://search.bilibili.com/video')
+    if (message.kind === 'search') {
+      const keyword = String(message.keyword || '').trim().slice(0, 100)
+      if (!keyword) throw new Error('请输入搜索内容')
+      url.searchParams.set('keyword', keyword)
+      url.searchParams.set('order', ['totalrank', 'click', 'pubdate'].includes(message.order) ? message.order : 'totalrank')
+      url.searchParams.set('page', String(page))
+    }
+    return { html: await fetchText(url, signal), source: url.href }
+  }
   if (message.op === 'home') return fetchData('/x/web-interface/wbi/index/top/feed/rcmd', {
     fresh_type: 3, ps: 12, fresh_idx: page, fresh_idx_1h: page, homepage_ver: 1, feed_version: 'V8', fetch_row: page, brush: page - 1,
   }, signal, true)
@@ -101,8 +139,10 @@ async function execute(message, sender, signal) {
   throw new Error('不支持的插件操作')
 }
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
-  if (sender.id !== chrome.runtime.id || !sender.tab || !core.route(sender.url || '') || !message || typeof message !== 'object') return false
-  const tab = sender.tab.id
+  const ownApp = core.appSource(sender.url || '', appDocument)
+  if (sender.id !== chrome.runtime.id || !message || typeof message !== 'object' ||
+      (ownApp ? sender.frameId != null && sender.frameId !== 0 : !sender.tab || !core.route(sender.url || ''))) return false
+  const tab = sender.tab?.id ?? 'app'
   const owner = (typeof sender.documentId === 'string' ? sender.documentId : String(message.owner || '')).toLowerCase()
   if (!/^[0-9a-f-]{16,40}$/.test(owner)) return false
   const prefix = tab + ':' + owner + ':'
@@ -121,7 +161,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       return { enabled, ua, bounds: { width: bounds.width, height: bounds.height } }
     }
     if (message.op === 'setEnabled' && typeof message.enabled === 'boolean') {
-      await chrome.storage.local.set({ enabled: message.enabled }); ready = configure(); await ready
+      await chrome.storage.local.set({ enabled: message.enabled }); await reconfigure()
       return { enabled }
     }
     if (!enabled) throw new Error('插件已关闭')

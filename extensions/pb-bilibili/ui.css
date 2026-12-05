@@ -42,6 +42,7 @@ p { margin: 0; }
 .card-meta { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .more { display: block; width: 100%; margin-top: 18px; }
 .search-form { display: flex; gap: 8px; margin-bottom: 12px; }
+.search-form button { flex: 0 0 auto; white-space: nowrap; }
 input[type="search"] { min-width: 0; width: 100%; min-height: 42px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px;
   color: var(--fg); background: var(--surface); caret-color: #188038; }
 input::placeholder { color: var(--muted); }

@@ -52,11 +52,14 @@ try {
       const result = await page.evaluate(() => {
         const root = document.querySelector('#pb-bili-host')?.shadowRoot
         const box = node => node?.getBoundingClientRect().toJSON()
-        return { active: document.documentElement.hasAttribute('data-pb-bili-active'), viewport: [innerWidth, innerHeight],
+        return { active: document.documentElement.hasAttribute('data-pb-bili-active'), viewport: [innerWidth, innerHeight], url: location.href,
+          scripts: [...document.scripts].map(script => script.src),
+          externalScriptResources: performance.getEntriesByType('resource').filter(r => r.initiatorType === 'script' && !r.name.startsWith('chrome-extension://')).length,
           identity: { ua: navigator.userAgent, mobile: navigator.userAgentData?.mobile },
           recovery: document.querySelector('#pb-bili-recovery')?.textContent,
           images: root && [...root.querySelectorAll('.cover img')].slice(0, 2).map(img => ({ complete: img.complete, width: img.naturalWidth })),
           text: root?.textContent.slice(0, 2500), cards: root?.querySelectorAll('.card').length,
+          emptyTitles: root && [...root.querySelectorAll('.card-title')].filter(node => !node.textContent.trim()).length,
           nav: box(root?.querySelector('.nav')), main: box(root?.querySelector('main')), grid: box(root?.querySelector('.grid')),
           gridColumns: root?.querySelector('.grid') && getComputedStyle(root.querySelector('.grid')).gridTemplateColumns,
           watch: box(root?.querySelector('.watch')), details: box(root?.querySelector('.details')), comments: box(root?.querySelector('.comments')),
@@ -77,9 +80,13 @@ try {
   for (const r of records.filter(r => r.kind === 'page')) {
     assert.ok(r.main && r.main.x >= 0 && r.main.right <= r.width + 1 && r.main.bottom <= r.height + 1, 'Main content escaped the viewport')
     if (r.name !== 'video') {
+      assert.equal(new URL(r.url).protocol, 'chrome-extension:', 'Listing still retained the original site document')
+      assert.equal(r.externalScriptResources, 0, 'Standalone listing loaded remote page scripts')
+      assert.ok(r.scripts.every(src => src.startsWith('chrome-extension://')))
       const columns = r.gridColumns.trim().split(/\s+/).length
       assert.equal(columns, r.height > r.width && r.width <= 420 ? 1 : 2, 'Wrong feed column count')
       assert.ok(r.cards > 0 && r.images.every(img => img.complete && img.width > 0), 'Real video thumbnails did not load')
+      assert.equal(r.emptyTitles, 0, 'A placeholder was shown as a video')
     }
     if (r.width > r.height && r.name === 'video') assert.ok(Math.abs(r.details.width - r.comments.width) <= 1, 'Watch columns are not equal')
   }

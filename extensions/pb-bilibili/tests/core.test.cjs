@@ -18,6 +18,16 @@ test('desktop identity uses the current engine version', () => {
   assert.ok(!core.desktopUA('Chrome/157.1.2.3 Mobile').includes('Mobile'))
   assert.throws(() => core.desktopUA('unknown'))
 })
+test('local routes preserve source intent but never accept other extension documents or schemes', () => {
+  const app = 'chrome-extension://abcdefghijklmnopabcdefghijklmnop/app.html'
+  assert.equal(core.appSource(app, app), 'https://www.bilibili.com/')
+  for (const url of ['https://www.bilibili.com/', 'https://www.bilibili.com/?pb_bili_view=settings',
+    'https://search.bilibili.com/all?keyword=%E4%B8%AD%E6%96%87%26%23&order=click'])
+    assert.equal(core.appSource(core.lightURL(url, app), app), core.canonical(url))
+  assert.equal(core.lightURL('https://www.bilibili.com/video/BV1FR1azREux/?p=2', app), 'https://www.bilibili.com/video/BV1FR1azREux/?p=2')
+  for (const value of ['pb://abcdefghijklmnopabcdefghijklmnop/app.html?route=home',
+    app.replace('app.html', 'other.html') + '?route=home', app + '?route=video', 'https://evil.test/app.html?route=home']) assert.equal(core.appSource(value, app), null)
+})
 test('cards are bounded, deduplicated and never turn a title into HTML', () => {
   const cards = core.cards([{ bvid: 'BV1FR1azREux', title: '<em>世界</em> &amp; test', pic: '//i0.hdslb.com/a.jpg', author: 'A', duration: '04:17', play: 12345 },
     { bvid: 'BV1FR1azREux' }, { bvid: 'javascript:evil' }, { bvid: 'BV1FR1azREuy', goto: 'live' }])
@@ -26,6 +36,12 @@ test('cards are bounded, deduplicated and never turn a title into HTML', () => {
   assert.equal(core.picture('javascript:alert(1)'), '')
   assert.equal(core.picture('http://i0.hdslb.com/a.jpg'), 'https://i0.hdslb.com/a.jpg')
   assert.equal(core.duration(257), '4:17'); assert.equal(core.duration(3601), '1:00:01')
+  const placeholders = core.cards([{ bvid: 'BV1FR1azREux', title: ' ' },
+    { bvid: 'BV1FR1azREux', title: 'Real result' }, { bvid: 'BV1FR1azREuy' }])
+  assert.equal(placeholders.length, 1)
+  assert.equal(placeholders[0].duration, '')
+  assert.equal(placeholders[0].title, 'Real result')
+  assert.equal(core.cards([{ bvid: 'BV1FR1azREux', title: 'Invalid duration', duration: 'invalid' }])[0].duration, '')
 })
 test('WBI checksum uses deterministic sorted input and the bundled MD5 implementation', () => {
   assert.equal(md5('hello'), createHash('md5').update('hello').digest('hex'))

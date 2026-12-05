@@ -1,17 +1,21 @@
 # Pb Bilibili 0.1.0
 
-独立 Manifest V3 扩展原型，非哔哩哔哩官方产品。不包含 Pb 引擎或固件修改。
+独立 Manifest V3 扩展原型，非哔哩哔哩官方产品。当前未发布源码包含
+独立轻量首页／搜索；与已发布 0.1.0 不同，部署前需要新版 Pb 的通用扩展页
+导航／会话恢复支持。不是单独替换已发布 ZIP 就算完成设备适配。
 
 ## 功能
 
 - 横屏左侧导航，首页和搜索结果两列；常规竖屏两列，窄竖屏单列。
+- 首页、搜索、我和插件设置使用本扩展自己的轻量页面，不保留隐藏的原站整页。
+  列表地址会显示为 `chrome-extension://…/app.html`，视频仍使用真实 B 站地址。
 - 横屏左侧官方播放器和可滚动详情，右侧只读评论；竖屏切换详情／评论。
 - 保留官方视频节点与父级，不复制播放器，不改变清晰度和账号播放限制。
 - 常用触控按钮操作同一个官方视频：播放／暂停、进度、静音、倍速、原站画质和全屏。
 - 搜索、排序、更多结果，视频分 P，评论排序／分页，前十条楼中楼回复。
 - 轻量账号状态及官方登录入口。不实现收藏、历史和关注列表。
 - 自动为接管页面提供桌面身份，不改变 Pb 的全局网页模式。
-- 插件设置中的“返回原版”关闭本插件并刷新；原版页面右下角可重新启用。
+- 插件设置中的“返回原版”关闭接管并进入对应原版地址；原版页面右下角可重新启用。
 
 ## 安装
 
@@ -28,7 +32,7 @@
 ## 构建与测试
 
 ```sh
-node --test extensions/pb-bilibili/tests/core.test.cjs extensions/pb-bilibili/tests/background.test.cjs
+node --test extensions/pb-bilibili/tests/core.test.cjs extensions/pb-bilibili/tests/background.test.cjs extensions/pb-bilibili/tests/state.test.mjs
 python3 extensions/pb-bilibili/build.py --output /absolute/output
 ```
 
@@ -53,7 +57,9 @@ PB_BILI_EVIDENCE=/absolute/evidence/flows node extensions/pb-bilibili/tests/flow
 
 B 站可能要求登录、验证码或限制接口；页面明确显示错误，可返回原版完成
 验证。不会绕过登录、试看或付费限制，不保证未公开接口永久兼容。
-保留官方运行环境意味着后台仍有原站脚本，不能据此宣称降低了内存或 CPU。
+播放页保留官方运行环境，后台仍有原站脚本；首页／搜索则只运行扩展本地代码。
+列表接口要求验证时，可静态读取官方 HTML 已包含的视频数据，不执行响应中的脚本。
+专门的视频列表、排序和分页必须匹配当前请求；失败提示返回原版，不拿其他推荐冒充。
 所有请求直接到 B 站；不使用第三方代理、不新增遥测、不上传账号数据。
 播放器质量选项直接来自原站，登录或会员条件不满足时仍由原站处理。
 评论暂不支持发布；楼中楼只展开前十条。匿名用户遇到时间排序无结果时
@@ -66,6 +72,7 @@ B 站可能要求登录、验证码或限制接口；页面明确显示错误，
 ## 未发布工作区
 
 后续搜索预取、全屏触控和资源生命周期改进见 `OPTIMIZATION_STATUS.md`。
-这些改动尚未成为新的商店包，不覆盖已发布的 0.1.0。基础内存问题仍未根治。
+本次独立页面、播放器取舍及验证结果见 `STANDALONE_STATUS.md`。
+这些改动尚未成为新的商店包，不覆盖已发布的 0.1.0。
 定向宿主测试可用相同 Playwright 环境运行 `tests/fullscreen.mjs`；
 `tests/performance.mjs` 与已发布 ZIP 作串行三轮对照，结果不外推为设备性能。
