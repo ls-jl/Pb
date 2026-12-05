@@ -31,6 +31,7 @@ class GURL {
 };
 
 namespace net {
+class ProxyConfigService;
 inline constexpr int OK = 0;
 // Only Retry-After's integer form is adapted. HTTP-date parsing is not tested.
 struct HttpUtil {
@@ -70,7 +71,7 @@ class ServiceNetwork {
     bool cancelled = false;
   };
   static ServiceNetwork* instance;
-  ServiceNetwork() { instance = this; }
+  explicit ServiceNetwork(std::shared_ptr<net::ProxyConfigService> = nullptr) { instance = this; }
   ~ServiceNetwork() { instance = nullptr; }
   uint64_t Fetch(const GURL& url, Callback callback, size_t limit) {
     return Add(url.spec(), {}, {}, limit, std::move(callback));
