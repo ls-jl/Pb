@@ -2,6 +2,7 @@
 // entropy and the constructed network/crypto context are explicit boundaries.
 #include "pen_cookie_key.h"
 #include "pen_guest_directory.h"
+#include "pen_profile_path.h"
 #include <cassert>
 #include <cstdio>
 #include <filesystem>
