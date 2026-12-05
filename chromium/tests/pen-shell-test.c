@@ -22,6 +22,7 @@ struct weston_desktop_surface {
     struct weston_view *root, *child;
     void *data;
     bool unlinked;
+    bool resizing,pending_resizing;
     int width, height;
     struct weston_geometry geometry;
 };
@@ -29,6 +30,7 @@ static struct weston_desktop *desktop;
 static int live_views, destroyed_views, no_memory, layer_finis, protocol_destroys;
 static bool fail_view, fail_desktop;
 static bool enable_trace;
+static const struct pen_shell_geometry_api *geometry_api;
 static unsigned client_commits, source_commits;
 static unsigned full_damages;
 static void client_commit(struct weston_compositor *c, int32_t width, int32_t height)
@@ -53,6 +55,13 @@ void weston_desktop_destroy(struct weston_desktop *d)
 { assert(d == desktop); ++protocol_destroys; free(d); desktop = NULL; }
 const void *weston_plugin_api_get(struct weston_compositor *c, const char *name, size_t bytes)
 { assert(c && !strcmp(name, "pen_frame_trace_v2") && bytes == sizeof(trace_api)); return enable_trace ? &trace_api : NULL; }
+int weston_plugin_api_register(struct weston_compositor *c,const char *name,const void *api,size_t bytes)
+{
+    assert(c && !strcmp(name,PEN_SHELL_GEOMETRY_API) && bytes==sizeof(*geometry_api));
+    geometry_api=api;return 0;
+}
+bool weston_desktop_surface_get_resizing(struct weston_desktop_surface *d) {return d->resizing;}
+void weston_desktop_surface_set_resizing(struct weston_desktop_surface *d,bool value) {d->pending_resizing=value;}
 void weston_layer_init(struct weston_layer *layer, struct weston_compositor *c)
 {
     layer->compositor = c; wl_list_init(&layer->link);
@@ -176,6 +185,26 @@ int main(void)
     shutdown_shell(&c);
     enable_trace = false;
 
+    init(&c);struct weston_desktop_surface rotate={0};surface(&c,&rotate,true,false);
+    assert(geometry_api && geometry_api->idle(&c));
+    assert(geometry_api->prepare(&c,7,960,266));
+    desktop->api.committed(&rotate,0,0,desktop->data);
+    assert(!geometry_api->ready(&c,7)); /* Old same-size commit is not an ack. */
+    rotate.resizing=rotate.pending_resizing;
+    desktop->api.committed(&rotate,0,0,desktop->data);
+    assert(geometry_api->ready(&c,7) && !geometry_api->ready(&c,6));
+    geometry_api->finish(&c,7);assert(!rotate.pending_resizing);
+    rotate.resizing=false;
+    assert(geometry_api->idle(&c));
+    assert(geometry_api->prepare(&c,8,266,960));
+    rotate.resizing=true;
+    desktop->api.committed(&rotate,0,0,desktop->data);
+    assert(!geometry_api->ready(&c,8)); /* An ack with the old buffer is insufficient. */
+    rotate.surface.width=266;rotate.surface.height=960;
+    desktop->api.committed(&rotate,0,0,desktop->data);
+    assert(geometry_api->ready(&c,8));
+    shutdown_shell(&c);
+
     init(&c); struct weston_desktop_surface partial = {0};
     unsigned before_damage = full_damages;
     surface(&c, &partial, true, false);
@@ -226,7 +255,7 @@ int main(void)
         unsetenv(names[i]); assert(wet_shell_init(&c, NULL, NULL) < 0 && !desktop);
         setenv(names[i], values[i], 1);
     }
-    assert(protocol_destroys == 4 && layer_finis == 5);
+    assert(protocol_destroys == 5 && layer_finis == 6);
     puts("Production shell: live/unmapped/child teardown, stale callbacks, allocation failures and explicit geometry passed");
     return 0;
 }

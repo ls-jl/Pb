@@ -517,8 +517,15 @@ export async function browserOptions(component, browserPlayer, options) {
       !Number.isFinite(display.scanoutOffsetX) || !Number.isFinite(display.scanoutOffsetY)) {
     throw new Error('Chromium 需要系统配置提供的显示尺寸与校准偏移')
   }
+  const displayVariants = []
+  for (const browserMode of ['native', 'rotate90', 'rotate180', 'rotate270']) {
+    displayVariants.push(await resolveDisplayConfig(component, browserPlayer,
+      Object.assign({}, resolvedOptions, { browserMode })))
+  }
   return {
     engine,
+    displayVariants,
+    lockOrientationOnLaunch: !!launchOptions.browserMode && launchOptions.browserMode !== LAST_BROWSER_MODE,
     resumeSession: resolvedOptions.resumeSession === true,
     developmentNoSandbox: resolvedOptions.developmentNoSandbox === true,
     diagnosticCapture: resolvedOptions.diagnosticCapture === true,

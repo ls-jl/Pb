@@ -400,6 +400,8 @@ if args.gbm_allocation_trace:
     helper_sources.append('chromium/runtime/pen-gbm-allocation-trace.c')
 if engine == 'pen_browser':
     helper_sources += ['jsapi/tools/browser-spawn.c','jsapi/src/jsapi_browser/BrowserSessionPolicy.h',
+        'chromium/runtime/pen-orientation-sensor.c','chromium/shared/pen-orientation.h',
+        'chromium/shared/pen-orientation-io.h',
         'chromium/runtime/pen-launch-diag.cc','chromium/shared/pen-launch-input.h',
         'chromium/shared/pen-gpu-diagnostics.h','chromium/runtime/pen-boot-readback.h',
         'chromium/shared/pen-launch-budget.h','chromium/shared/pen-renderer-state.h',
@@ -597,6 +599,10 @@ if args.rga_output:
     (temporary/'rga-output').write_text('rga-copy-v1\n');(temporary/'rga-output').chmod(0o644)
 if engine == 'pen_browser':
     curl_headers = source / 'build/linux/debian_bullseye_arm64-sysroot/usr/include/aarch64-linux-gnu'
+    run_helper([*cc, '-std=c11', '-Wall', '-Wextra', '-Werror',
+        str(project / 'chromium/runtime/pen-orientation-sensor.c'), '-lm',
+        '-o', str(temporary / 'pen-orientation-sensor')])
+    (temporary / 'pen-orientation-sensor').chmod(0o755)
     run_helper([clangxx, '--target=aarch64-buildroot-linux-gnu', '--gcc-toolchain=' + str(br),
         '--sysroot=' + str(sdk), '-idirafter', str(curl_headers), '-mcpu=cortex-a53', '-fuse-ld=lld-18',
         '-Os', '-std=c++17', '-Wall', '-Wextra', '-Werror', str(project/'chromium/runtime/pen-launch-diag.cc'),

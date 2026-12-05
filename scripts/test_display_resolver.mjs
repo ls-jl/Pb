@@ -195,6 +195,14 @@ const menuRestart = await display.browserOptions({ $workspace: '/pkg' }, player(
 for (const key of ['browserMode', 'panelSize', 'viewport', 'drmMode', 'layoutTemplate', 'layoutRotation', 'rotation', 'touchRotation']) {
   assert.equal(menuRestart[key], directStart[key], `launcher/menu restart must share ${key}`)
 }
+assert.equal(directStart.lockOrientationOnLaunch, true)
+assert.equal(menuRestart.lockOrientationOnLaunch, false)
+assert.equal(directStart.displayVariants.length, 4)
+for (const geometry of directStart.displayVariants) {
+  const panel=parseSize(geometry.panelSize)
+  const swapped=geometry.rotation%180!==0
+  assert.deepEqual(swapped?[panel.height,panel.width]:[panel.width,panel.height],[280,936])
+}
 
 console.log('display resolver fixtures passed: 3 devices x 4 modes, two locked layout templates')
 

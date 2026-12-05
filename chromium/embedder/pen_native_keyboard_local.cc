@@ -8,6 +8,7 @@
 #include "base/i18n/break_iterator.h"
 #include "pen_browser/pen_local_keyboard_view.h"
 #include "pen_browser/pen_local_keyboard_surface.h"
+#include "pen_browser/pen_orientation_client.h"
 #include "pen_browser/pen_browser_context.h"
 
 #include <algorithm>
@@ -109,7 +110,7 @@ void NativeKeyboard::LayoutLocal() {
   const bool rounded=base::CommandLine::ForCurrentProcess()->HasSwitch("pen-rounded-display");
   const auto surface = LocalKeyboardPresentation(size.width(),size.height(),
       local_landscape_in_portrait_,phone_,rounded,
-      base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII("pen-browser-mode"));
+      CurrentBrowserMode());
   local_view_->SetDockTop(surface.y);
   local_view_->SetBoundsRect(gfx::Rect(0, surface.y, surface.width, surface.height));
   const auto& m = surface.affine;
@@ -594,6 +595,10 @@ bool NativeKeyboard::RefreshLocalPrivacy() {
 void NativeKeyboard::OnWidgetBoundsChanged(views::Widget*, const gfx::Rect&) {
   LayoutLocal();
   if (IsDockedOpen()) ApplyPhoneInsets(true);
+}
+void NativeKeyboard::GeometryChanged() {
+  CancelPendingCenter();LayoutLocal();
+  if(IsDockedOpen())ApplyPhoneInsets(true);
 }
 
 void NativeKeyboard::OnKeyEvent(ui::KeyEvent* event) {

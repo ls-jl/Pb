@@ -3,6 +3,7 @@
 #include <libweston-desktop/libweston-desktop.h>
 #include <libweston/plugin-registry.h>
 #include "pen-frame-trace.h"
+#include "pen-rotation-plugin.h"
 #include <stdlib.h>
 #include <errno.h>
 #include <limits.h>
@@ -37,7 +38,45 @@ struct shell_surface {
     struct weston_view *view;
     struct weston_geometry geometry;
     int width, height;
+    uint32_t geometry_epoch,ready_epoch;
 };
+static struct shell *geometry_shell;
+
+static struct shell_surface *main_surface(void)
+{
+    if(!geometry_shell || wl_list_empty(&geometry_shell->surfaces))return NULL;
+    struct shell_surface *entry;
+    return wl_container_of(geometry_shell->surfaces.next,entry,link);
+}
+static bool geometry_idle(struct weston_compositor *compositor)
+{
+    (void)compositor;
+    struct shell_surface *entry=main_surface();
+    return entry && entry->view->is_mapped && !weston_desktop_surface_get_resizing(entry->desktop);
+}
+static bool geometry_prepare(struct weston_compositor *compositor,uint32_t epoch,int width,int height)
+{
+    (void)compositor;
+    struct shell_surface *entry=main_surface();
+    if(!entry || !epoch || width<64 || height<64)return false;
+    panel_width=width;panel_height=height;
+    entry->geometry_epoch=epoch;entry->ready_epoch=0;
+    /* A fresh xdg configure/ack/commit is required even for a 180-degree turn
+     * with unchanged dimensions. The committed resizing bit is not pending. */
+    weston_desktop_surface_set_resizing(entry->desktop,true);
+    weston_desktop_surface_set_size(entry->desktop,width,height);
+    return true;
+}
+static bool geometry_ready(struct weston_compositor *compositor,uint32_t epoch)
+{
+    (void)compositor;struct shell_surface *entry=main_surface();
+    return entry && epoch && entry->ready_epoch==epoch;
+}
+static void geometry_finish(struct weston_compositor *compositor,uint32_t epoch)
+{
+    (void)compositor;struct shell_surface *entry=main_surface();
+    if(entry && entry->geometry_epoch==epoch)weston_desktop_surface_set_resizing(entry->desktop,false);
+}
 
 static void surface_no_memory(struct weston_desktop_surface *surface)
 {
@@ -110,6 +149,9 @@ static void committed(struct weston_desktop_surface *desktop, int32_t sx, int32_
     entry->geometry = geometry;
     entry->width = surface->width;
     entry->height = surface->height;
+    if(entry->geometry_epoch && weston_desktop_surface_get_resizing(desktop) &&
+       surface->width==panel_width && surface->height==panel_height)
+        entry->ready_epoch=entry->geometry_epoch;
 }
 
 static void fullscreen(struct weston_desktop_surface *surface, bool enabled,
@@ -128,6 +170,7 @@ static void destroy(struct wl_listener *listener, void *data)
         removed(entry->desktop, shell);
     }
     weston_desktop_destroy(shell->desktop);
+    if(geometry_shell==shell)geometry_shell=NULL;
     weston_layer_fini(&shell->layer);
     free(shell);
 }
@@ -159,5 +202,11 @@ int wet_shell_init(struct weston_compositor *compositor, int *argc, char *argv[]
     }
     shell->destroy.notify = destroy;
     wl_signal_add(&compositor->destroy_signal, &shell->destroy);
+    static const struct pen_shell_geometry_api geometry_api={
+        geometry_idle,geometry_prepare,geometry_ready,geometry_finish};
+    if(weston_plugin_api_register(compositor,PEN_SHELL_GEOMETRY_API,&geometry_api,sizeof(geometry_api))) {
+        destroy(&shell->destroy,NULL);return -1;
+    }
+    geometry_shell=shell;
     return 0;
 }

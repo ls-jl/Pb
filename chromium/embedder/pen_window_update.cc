@@ -282,7 +282,11 @@ void Window::ConfigureDiagnostics() {
   geometry.output_y = native_number("CHROMIUM_SCANOUT_Y", -16385);
   // The launcher does not publish the resolved DRM envelope to this process.
   // Leave output extent/mode unknown rather than inventing it from the panel.
-  geometry.browser_mode = command->GetSwitchValueASCII("pen-browser-mode");
+  geometry.browser_mode = CurrentBrowserMode();
+  if(const auto current=CurrentOrientation()) {
+    geometry.panel_width=current->geometry.width;geometry.panel_height=current->geometry.height;
+    geometry.rotation=current->geometry.rotation;geometry.touch_rotation=current->geometry.touch_rotation;
+  }
   const auto gpu = content::GpuDataManager::GetInstance()->GetGPUInfo();
   inputs.gpu_renderer = gpu.gl_renderer; inputs.gpu_vendor = gpu.gl_vendor;
   // No WebContents/Profile data or media activation is passed to collection.

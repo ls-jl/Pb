@@ -16,6 +16,7 @@
 #include "pen-presentation.h"
 #include "pen-repaint-window.h"
 #include "pen-input.h"
+#include "pen-rotation.h"
 #ifdef PEN_RGA_OUTPUT_TRIAL
 #include "pen-rga-output.h"
 #include "libweston-internal.h"
@@ -87,6 +88,8 @@ struct pen_output {
     struct weston_output base;
     struct weston_mode mode;
     struct pen_frame cpu[2], gpu, pending;
+    struct pen_rotation *rotation;
+    uint32_t geometry_epoch;
     struct gbm_surface *surface;
     struct wl_event_source *finish_timer, *finish_idle, *refresh_source;
     int refresh_dir, refresh_watch;
@@ -457,6 +460,7 @@ static int complete_present(struct pen_output *output, struct pen_frame *frame,u
         wl_event_source_timer_update(output->finish_timer,delay);
         return 0;
     }
+    pen_rotation_presented(output->rotation,output->geometry_epoch);
 #ifdef PEN_RGA_OUTPUT_TRIAL
     uint64_t total=output->rga_frames+output->gl_frames;
     if(b->rga_enabled && (total<=2 || total%120==0))
@@ -546,6 +550,15 @@ static int withdraw_scanout(struct pen_backend *b)
 static int present(struct pen_output *output,struct pen_frame *frame)
 {
     struct pen_backend *b=backend(output->base.compositor);
+    if(!pen_rotation_can_present(output->rotation,output->geometry_epoch)) {
+        /* Called only after all source/output fences passed. Retain the old
+         * scanout; retire this cancelled candidate, never the live GPU BO. */
+        if(frame==&output->pending)frame_free(output,frame);
+        output->frame_invalid=true;
+        weston_compositor_read_presentation_clock(output->base.compositor,&output->presented);
+        wl_event_source_timer_update(output->finish_timer,1);
+        return 0;
+    }
     uint64_t start=monotonic_ns();
     if(output->kms_frame){errno=EBUSY;presentation_failed(output);return -1;}
     if(!display_current(b,start)) {
@@ -817,6 +830,15 @@ static int repaint(struct weston_output *base, pixman_region32_t *damage, void *
     struct pen_backend *b = backend(base->compositor);
     struct pen_frame *frame;
     if (output->capturing) { output->capture_deferred = true; return 0; }
+    if(!pen_rotation_repaint(output->rotation)) {
+        /* Keep current_fb scanning; do not swap a cleared or old-size frame. */
+        output->frame_invalid=true;
+        weston_compositor_read_presentation_clock(base->compositor,&output->presented);
+        wl_event_source_timer_update(output->finish_timer,16);
+        output->gl_damage_initialized=false;
+        return 0;
+    }
+    output->geometry_epoch=pen_rotation_frame_epoch(output->rotation);
     if (output->trace && output->trace->active) {
         uint64_t before = monotonic_ns();
         struct timespec native;
@@ -872,6 +894,7 @@ static int disable(struct weston_output *base)
     struct pen_output *output = container_of(base, struct pen_output, base);
     struct pen_backend *b = backend(base->compositor);
     if (!output->renderer_initialized) return 0;
+    pen_rotation_destroy(output->rotation);output->rotation=NULL;
     cancel_kms_sources(output);
     capture_close(output);
     /* Failed disable retains storage, not callbacks into a dying compositor. */
@@ -1126,6 +1149,12 @@ static void capture_close(struct pen_output *output)
     free(output->trace); output->trace = NULL;
 }
 
+static bool rotation_idle(void *data)
+{
+    struct pen_output *output=data;
+    return !output->capturing && !output->pending.bo && output->fence_fd<0 && !output->kms_frame &&
+        !backend(output->base.compositor)->kms.pending;
+}
 static int enable(struct weston_output *base)
 {
     struct pen_output *output = container_of(base, struct pen_output, base);
@@ -1178,6 +1207,7 @@ static int enable(struct weston_output *base)
     if (capture_open(output)) { disable(base); return -1; }
     base->start_repaint_loop = start_repaint;
     base->repaint = repaint;
+    output->rotation=pen_rotation_create(base,b->input,rotation_idle,output);
 #ifdef PEN_RGA_OUTPUT_TRIAL
     if(b->rga_enabled)base->assign_planes=assign_rga_planes;
 #endif

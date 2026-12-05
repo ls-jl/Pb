@@ -21,6 +21,7 @@ class CapsuleAddressField final : public views::Textfield {
   explicit CapsuleAddressField(base::RepeatingClosure expand,int navigation_height=40);
   ~CapsuleAddressField() override;
   CapsuleAddressMetrics MeasureAddress();
+  void SetNavigationHeight(int);
   void SetPresentation(bool dark, double progress, double optional, bool scheme, bool editable);
   void SetSecurityWarning(bool value) { warning_=value;SchedulePaint(); }
   bool OnMousePressed(const ui::MouseEvent&) override;
@@ -32,7 +33,7 @@ class CapsuleAddressField final : public views::Textfield {
   void OnPaint(gfx::Canvas*) override;
  private:
   base::RepeatingClosure expand_;
-  const int navigation_height_;
+  int navigation_height_;
   std::u16string measured_, domain_, scheme_, path_;
   bool dark_ = false, scheme_allowed_ = true, warning_ = false;
   bool editable_ = false, mouse_expand_only_ = false, gesture_expand_only_ = false;
@@ -59,6 +60,7 @@ class ToolButton final : public views::ImageButton {
   ToolButton(PressedCallback, int navigation_height);
   ~ToolButton() override;
   void SetShape(Shape shape, SkColor color, int count = 0);
+  void SetNavigationHeight(int height) { chrome_scale_=height/40.f;SchedulePaint(); }
   void SetPermissionStatus(bool visible, bool active, bool alert);
   void SetImageModel(ButtonState, const ui::ImageModel&) override;
  protected:
@@ -68,7 +70,7 @@ class ToolButton final : public views::ImageButton {
   SkColor color_ = SK_ColorBLACK;
   int count_ = 0;
   SkColor permission_color_ = SK_ColorTRANSPARENT;
-  const float chrome_scale_;
+  float chrome_scale_;
 };
 class RecoveryView final : public views::View {
   METADATA_HEADER(RecoveryView, views::View)

@@ -65,6 +65,7 @@ command=(clang-18 --target=aarch64-linux-gnu --sysroot="$SDK" -fuse-ld=lld-18 \
     -I"$PROJECT/chromium/platform" -I"$SDK/usr/include/glib-2.0" -I"$SDK/usr/lib/aarch64-linux-gnu/glib-2.0/include" \
     "$PROJECT/chromium/platform/pen-kms.c" "$PROJECT/chromium/platform/pen-backend.c" \
     "$PROJECT/chromium/platform/pen-evdev.c" "$PROJECT/chromium/platform/pen-input.c" \
+    "$PROJECT/chromium/platform/pen-rotation.c" \
     "$PROJECT/chromium/platform/pen-visibility.c" \
     "$PROJECT/chromium/platform/pen-visibility-copy.c" "$PROJECT/chromium/platform/pen-copy-client.c" \
     "$PROJECT/chromium/platform/pen-cached-gem.c" \

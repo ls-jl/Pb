@@ -1,0 +1,119 @@
+/* SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
+ * Execute the production transaction with instrumented Wayland/KMS boundaries.
+ */
+#define _GNU_SOURCE
+#include "../platform/pen-rotation.c"
+#include <assert.h>
+#include <dirent.h>
+
+static bool focus=true,contacts,blocked,configured,configuration_ready,gpu_idle=true;
+static unsigned transforms,finishes,prepares;
+static uint32_t configured_epoch;
+int weston_log(const char *format,...) {(void)format;return 0;}
+bool pen_input_rotation_allowed(struct pen_input *input) {(void)input;return focus;}
+bool pen_input_has_contacts(const struct pen_input *input) {(void)input;return contacts;}
+void pen_input_set_rotating(struct pen_input *input,bool value) {(void)input;blocked=value;}
+bool pen_input_apply_geometry(struct pen_input *input,const struct pen_orientation_geometry *g)
+{(void)input;assert(blocked);return pen_orientation_geometry_valid(g);}
+void weston_output_damage(struct weston_output *output) {(void)output;}
+void weston_output_set_transform(struct weston_output *output,uint32_t transform)
+{output->transform=transform;++transforms;}
+static bool shell_idle(struct weston_compositor *c) {(void)c;return !configured;}
+static bool shell_prepare(struct weston_compositor *c,uint32_t epoch,int width,int height)
+{
+    (void)c;assert(width>=64 && height>=64);configured=true;configuration_ready=false;
+    configured_epoch=epoch;++prepares;return true;
+}
+static bool shell_ready(struct weston_compositor *c,uint32_t epoch)
+{(void)c;return configuration_ready && epoch==configured_epoch;}
+static void shell_finish(struct weston_compositor *c,uint32_t epoch)
+{(void)c;(void)epoch;configured=false;++finishes;}
+static const struct pen_shell_geometry_api api={shell_idle,shell_prepare,shell_ready,shell_finish};
+const void *weston_plugin_api_get(struct weston_compositor *c,const char *name,size_t size)
+{(void)c;assert(!strcmp(name,PEN_SHELL_GEOMETRY_API) && size==sizeof(api));return &api;}
+static bool output_idle(void *data) {(void)data;return gpu_idle;}
+static unsigned sequence;
+static void request(struct pen_rotation *r,unsigned action,unsigned mode)
+{
+    struct pen_orientation_request value={0};value.magic=PEN_ORIENTATION_MAGIC;value.version=1;
+    value.generation=r->state.generation;value.sequence=++sequence;value.action=action;value.mode=mode;
+    memcpy(value.session,r->state.session,32);
+    assert(pen_orientation_write(r->ipc,"orientation-request.v1",&value,sizeof(value),false));tick(r);
+}
+static void acknowledge(struct pen_rotation *r,uint32_t epoch)
+{
+    struct pen_orientation_ack ack={0};ack.magic=PEN_ORIENTATION_MAGIC;ack.version=1;
+    ack.generation=r->state.generation;ack.epoch=epoch;memcpy(ack.session,r->state.session,32);
+    assert(pen_orientation_write(r->ipc,"orientation-ui-ready.v1",&ack,sizeof(ack),false));tick(r);
+}
+static void remove_directory(const char *path)
+{
+    DIR *dir=opendir(path);assert(dir);struct dirent *entry;
+    while((entry=readdir(dir)))if(entry->d_name[0]!='.')assert(!unlinkat(dirfd(dir),entry->d_name,0));
+    closedir(dir);assert(!rmdir(path));
+}
+int main(void)
+{
+    char private[]="/tmp/pen-orient-private-XXXXXX",ipc[]="/tmp/pen-orient-ipc-XXXXXX";
+    assert(mkdtemp(private) && mkdtemp(ipc));
+    const char* session="0123456789abcdef0123456789abcdef";
+    assert(!setenv("CHROMIUM_VAR_DIR",private,1) && !setenv("XDG_RUNTIME_DIR",ipc,1));
+    assert(!setenv("CHROMIUM_SESSION_ID",session,1) && !setenv("CHROMIUM_PLATFORM_GENERATION","2",1));
+    assert(!setenv("CHROMIUM_RUNTIME_ROOT","/nonexistent/pen-orientation-fixture",1));
+    struct pen_orientation_table table={0};table.magic=PEN_ORIENTATION_MAGIC;table.version=1;
+    memcpy(table.session,session,32);
+    for(unsigned i=0;i<4;++i)table.modes[i]=(struct pen_orientation_geometry){i%2?280:936,
+        i%2?936:280,(270+(int)i*90)%360,(270+(int)i*90)%360,0};
+    int fd=pen_orientation_directory(private);assert(fd>=0);
+    assert(pen_orientation_write(fd,"orientation-table.v1",&table,sizeof(table),false));close(fd);
+    struct wl_display *display=wl_display_create();assert(display);
+    struct weston_compositor compositor={.wl_display=display};
+    struct weston_output output={.compositor=&compositor};
+    struct pen_rotation *r=pen_rotation_create(&output,NULL,output_idle,NULL);assert(r);
+    r->prefs.automatic=0;
+    request(r,PEN_ORIENT_MANUAL,1);
+    assert(r->state.phase==PEN_ORIENT_PREPARING && r->state.mode==0 && blocked && !transforms);
+    assert(!pen_rotation_repaint(r));
+    acknowledge(r,r->state.epoch-1);assert(!transforms);
+    acknowledge(r,r->state.epoch);assert(transforms==1 && prepares==1);
+    assert(!pen_rotation_repaint(r));
+    pen_rotation_presented(r,r->state.epoch);assert(r->state.mode==0);
+    configuration_ready=true;assert(pen_rotation_repaint(r));
+    assert(r->state.mode==0);pen_rotation_presented(r,r->state.epoch-1);assert(r->state.mode==0);
+    pen_rotation_presented(r,r->state.epoch);
+    assert(r->state.mode==1 && !blocked && !r->state.automatic && finishes==1);
+    /* Same-size 180-degree turn still requires a new UI and xdg epoch. */
+    uint32_t old_epoch=r->state.epoch;
+    request(r,PEN_ORIENT_MANUAL,3);acknowledge(r,old_epoch);
+    assert(transforms==1 && !pen_rotation_repaint(r));
+    acknowledge(r,r->state.epoch);assert(transforms==2);
+    configuration_ready=true;assert(pen_rotation_repaint(r));pen_rotation_presented(r,r->state.epoch);
+    assert(r->state.mode==3);
+    /* Timeout before applying keeps the old scanout and old input mapping. */
+    request(r,PEN_ORIENT_MANUAL,0);r->started=now_ns()-PEN_ORIENTATION_DEADLINE_NS;tick(r);
+    assert(r->state.phase==PEN_ORIENT_IDLE && r->state.mode==3 && !blocked && transforms==2);
+    /* Timeout after preparing performs a separately acknowledged rollback. */
+    request(r,PEN_ORIENT_MANUAL,0);acknowledge(r,r->state.epoch);
+    assert(transforms==3);r->started=now_ns()-PEN_ORIENTATION_DEADLINE_NS;tick(r);
+    assert(r->state.phase==PEN_ORIENT_ROLLBACK && blocked && r->state.mode==3);
+    acknowledge(r,r->state.epoch);configuration_ready=true;
+    assert(pen_rotation_repaint(r));pen_rotation_presented(r,r->state.epoch);
+    assert(r->state.mode==3 && r->state.phase==PEN_ORIENT_IDLE && !blocked && transforms==4);
+    /* Do not repurpose an in-flight candidate when its deadline expires. */
+    request(r,PEN_ORIENT_MANUAL,0);acknowledge(r,r->state.epoch);
+    configuration_ready=true;assert(pen_rotation_repaint(r));gpu_idle=false;
+    uint32_t in_flight=r->state.epoch;r->started=now_ns()-PEN_ORIENTATION_DEADLINE_NS;tick(r);
+    assert(r->cancel_requested && r->state.epoch==in_flight && blocked);
+    assert(!pen_rotation_can_present(r,in_flight) && !pen_rotation_repaint(r));
+    gpu_idle=true;tick(r);assert(r->state.phase==PEN_ORIENT_ROLLBACK);
+    acknowledge(r,r->state.epoch);configuration_ready=true;
+    assert(pen_rotation_repaint(r));pen_rotation_presented(r,r->state.epoch);
+    assert(r->state.mode==3 && !blocked);
+    /* Contacts delay a manual transaction; losing focus invalidates it. */
+    contacts=true;request(r,PEN_ORIENT_MANUAL,2);assert(r->state.phase==PEN_ORIENT_IDLE);
+    contacts=false;tick(r);assert(r->state.phase==PEN_ORIENT_PREPARING);
+    focus=false;tick(r);assert(r->state.mode==3 && !blocked && r->state.reason==PEN_ORIENT_INTERRUPTED);
+    pen_rotation_destroy(r);wl_display_destroy(display);
+    remove_directory(private);remove_directory(ipc);
+    return 0;
+}

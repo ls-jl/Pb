@@ -27,6 +27,8 @@ struct pen_output {
     struct weston_output base;
     struct {int refresh;} mode;
     struct pen_frame gpu,pending;
+    void *rotation;
+    uint32_t geometry_epoch;
     struct pen_frame_timing *trace;
     struct pen_frame_metrics metrics;
     struct pen_presentation_clock presentation;
@@ -52,6 +54,10 @@ static uint64_t clock_ns=1000000000;
 static uint32_t physical_fb;
 static int submit_result=1,failures,freed,damage;
 static bool disable_failure,irq_ready,display_off,host_pending,present_off_race;
+static unsigned geometry_presentations;
+static bool geometry_allows=true;
+static void pen_rotation_presented(void *rotation,uint32_t epoch){(void)rotation;(void)epoch;++geometry_presentations;}
+static bool pen_rotation_can_present(void *rotation,uint32_t epoch){(void)rotation;(void)epoch;return geometry_allows;}
 static struct pen_frame_timing *pen_trace_current(struct pen_frame_timing *t){return t;}
 static void pen_trace_finish(struct pen_frame_timing *t,uint64_t ns){(void)t;(void)ns;}
 static void weston_presentation_feedback_discard_list(unsigned *feedback){*feedback=0;}
@@ -128,6 +134,7 @@ int main(void)
     assert(!kms_ready(7,WL_EVENT_READABLE,&output)&&freed==0);
     irq_ready=true;++clock_ns;
     assert(!kms_ready(7,WL_EVENT_READABLE,&output)&&freed==1&&output.gpu.fb==101&&!output.pending.bo);
+    assert(geometry_presentations==1);
     assert(!output.kms_frame&&!output.kms_source&&!output.kms_timer&&output.metrics.frames==1);
     assert(!kms_ready(7,WL_EVENT_READABLE,&output)&&freed==1);
     output.pending=(struct pen_frame){.fb=102,.bo=&b};
@@ -175,6 +182,14 @@ int main(void)
     assert(output.gpu.fb==103&&output.pending.fb==104);
     disable_failure=false;assert(!pen_kms_disable(&b.kms));cancel_kms_sources(&output);
     frame_free(&output,&output.gpu);frame_free(&output,&output.pending);
+    /* Cancellation after a completed render fence must retain the live FB. */
+    output.kms_frame=NULL;b.kms.current_fb=physical_fb=200;
+    output.gpu=(struct pen_frame){.fb=200,.bo=&b};
+    output.pending=(struct pen_frame){.fb=201,.bo=&b};geometry_allows=false;
+    unsigned presentations_before=geometry_presentations;
+    assert(!present(&output,&output.pending) && physical_fb==200 && output.gpu.fb==200 && !output.pending.bo);
+    assert(geometry_presentations==presentations_before && output.frame_invalid);
+    assert(!pen_kms_disable(&b.kms));frame_free(&output,&output.gpu);
     unlinkat(b.display_dir,"display-lease",0);close(b.display_dir);assert(!rmdir(directory));
     puts("Actual display callbacks: bootstrap, async retirement, revoke/restore, expiry and failed withdrawal passed");
     return 0;

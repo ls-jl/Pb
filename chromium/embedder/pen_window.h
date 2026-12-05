@@ -4,6 +4,7 @@
 #ifndef PEN_BROWSER_WINDOW_H_
 #define PEN_BROWSER_WINDOW_H_
 #include "pen_browser/pen_tab_departure.h"
+#include "pen_browser/pen_orientation_client.h"
 #include "pen_browser/pen_extensions_tab_api.h"
 #include <memory>
 #include <optional>
@@ -116,6 +117,7 @@ class Window final : public content::WebContentsDelegate,
   void PrimaryMainFrameRenderProcessGone(base::TerminationStatus) override;
   void OnWidgetClosing(views::Widget*) override;
   void OnWidgetActivationChanged(views::Widget*, bool active) override;
+  void OnWidgetBoundsChanged(views::Widget*,const gfx::Rect&) override;
   void OnBrowsingDataRemoverDone(uint64_t) override;
   bool CanEnterFullscreenModeForTab(content::RenderFrameHost*) override;
   void EnterFullscreenModeForTab(content::RenderFrameHost*, const blink::mojom::FullscreenOptions&) override;
@@ -141,6 +143,11 @@ class Window final : public content::WebContentsDelegate,
   void OnLocalSurfaceIdChanged(const cc::RenderFrameMetadata&) override {}
   void OnKeyEvent(ui::KeyEvent*) override;
  private:
+  bool ApplyOrientation(const pen_orientation_state&);
+  void ToggleOrientationLock();
+  std::unique_ptr<OrientationClient> orientation_;
+  std::optional<pen_orientation_geometry> orientation_geometry_;
+  bool orientation_calibration_prompted_=false;
   friend class WebDialogView;
   friend class CapturePrompt;
   friend class FileChooserView;

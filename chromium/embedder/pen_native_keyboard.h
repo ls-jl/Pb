@@ -59,6 +59,7 @@ class NativeKeyboard final : public ui::InputMethodObserver,
   void UpdateDockedInsets(const gfx::Rect& page_bounds);
   void OnViewportPresented(const viz::LocalSurfaceId&,int top_inset);
   void CancelPendingCenter() { center_on_present_=false; }
+  void GeometryChanged();
   bool IsSystemOpen() const { return !system_id_.empty(); }
   bool IsAddressEditing() const { return !id_.empty() && address_target_; }
   void SetLocalUi(bool dark, base::RepeatingClosure changed);

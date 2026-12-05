@@ -918,6 +918,7 @@ int main(int argc, char** argv) {
     return 2;
   }
   Environment common = inherited();
+  common["CHROMIUM_RUNTIME_ROOT"] = root;
   std::string displayPreset;
   if(env("CHROMIUM_PEN_DIAGNOSTICS")=="1" && timeout>0)displayPreset=readPrivate(var,"display-preset");
   if(displayPreset.empty())displayPreset="auto";

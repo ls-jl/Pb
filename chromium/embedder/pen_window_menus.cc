@@ -423,13 +423,7 @@ END_METADATA
 }  // namespace
 
 int PageToolsRightInset() {
-  static const int inset=[] {
-    const char* value=std::getenv(PEN_TOOLS_RIGHT_INSET_ENV);
-    int number=-1;
-    return value && *value>='0' && *value<='9' && base::StringToInt(value,&number) &&
-        number>=0 && number<=PEN_TOOLS_MAX_RIGHT_INSET ? number : -1;
-  }();
-  return inset;
+  return CurrentPageToolsInset();
 }
 
 std::string Window::Workdir() const {
@@ -1021,6 +1015,13 @@ void Window::RebuildPanel(int scroll_offset) {
           "page_tools_desktop" : "page_tools_mobile");
       button(actions,actions_layout,site_action,site_action,
           base::BindRepeating(&Window::TogglePageSiteMode,weak_factory_.GetWeakPtr()),true,false);
+      auto* rotation=form_row(kPageToolsButtonHeight).first;
+      const bool automatic=orientation_ && orientation_->state() && orientation_->state()->automatic;
+      auto* rotation_button=rotation->AddChildView(std::make_unique<views::MdTextButton>(
+          base::BindRepeating(&Window::ToggleOrientationLock,weak_factory_.GetWeakPtr()),
+          Text(automatic?"rotation_lock":"auto_rotation")));
+      rotation_button->SetEnabled(orientation_ && orientation_->state().has_value());
+      rotation_button->SetPreferredSize(gfx::Size(PageToolsContentWidth(bounds.width)-2*kPageToolsPadding,kPageToolsButtonHeight));
       double default_zoom=1;
       base::StringToDouble(Preference(state_.profile.settings,"page_zoom"),&default_zoom);
       const int profile=std::lround(default_zoom*100);
@@ -1201,6 +1202,7 @@ void Window::RebuildPanel(int scroll_offset) {
     }
     case Panel::kAppearance: {
       choice("ui_theme",true);toggle("toolbar_auto_hide",true);toggle("toolbar_gesture_in_immersive",true);
+      toggle("page_tools_in_fullscreen",true);
       if (LocalKeyboardStripPanel(root_->width(),root_->height()))
         toggle("keyboard_landscape_in_portrait",true);
       toggle("gpu_acceleration",true);info("renderer",Text(Renderer().c_str()));
@@ -1337,11 +1339,33 @@ void Window::RebuildPanel(int scroll_offset) {
       row(Text("previous"),base::BindRepeating([](Window* window){window->page_offset_=std::max(0,window->page_offset_-7);window->RefreshPages(true);},base::Unretained(this)),false,page_offset_>0);
       row(Text("next"),base::BindRepeating([](Window* window){window->page_offset_+=7;window->RefreshPages(true);},base::Unretained(this)),false,pages_has_next_);break;
     case Panel::kRotation: {
-      auto mode=base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII("pen-browser-mode");
+      const auto state=orientation_?orientation_->state():std::nullopt;
+      auto mode=CurrentBrowserMode();
+      row(Text(state && state->automatic?"rotation_lock":"auto_rotation"),
+          base::BindRepeating(&Window::ToggleOrientationLock,weak_factory_.GetWeakPtr()),false,state.has_value());
+      if(state) {
+        const char* status=state->sensor==PEN_ORIENT_UNAVAILABLE?"rotation_sensor_unavailable":
+            state->reason==PEN_ORIENT_TIMEOUT?"rotation_timeout":state->reason==PEN_ORIENT_STORAGE?"rotation_storage":
+            state->reason==PEN_ORIENT_INVALID_GEOMETRY?"rotation_invalid_geometry":
+            state->reason==PEN_ORIENT_INTERRUPTED?"rotation_interrupted":
+            state->reason==PEN_ORIENT_INVALID_SAMPLE?"rotation_calibration_invalid":
+            state->phase!=PEN_ORIENT_IDLE?"rotation_changing":
+            state->reason==PEN_ORIENT_CALIBRATION_REQUIRED?"rotation_calibration_required":
+            state->automatic?"auto_rotation":"rotation_locked";
+        info("rotation_status",Text(status));
+        if(state->calibration_step) {
+          row(Text(state->calibration_step==1?"rotation_calibration_first":"rotation_calibration_second"),{},false,false);
+          row(Text("rotation_calibration_ready"),base::BindRepeating([](Window* w){
+            if(w->orientation_)w->orientation_->Request(PEN_ORIENT_CALIBRATE_NEXT);
+          },base::Unretained(this)));
+        } else row(Text("rotation_calibrate"),base::BindRepeating([](Window* w){
+          if(w->orientation_)w->orientation_->Request(PEN_ORIENT_CALIBRATE);
+        },base::Unretained(this)),false,state->sensor!=PEN_ORIENT_UNAVAILABLE);
+      } else info("rotation_status",Text("rotation_interface_unavailable"));
       for(const char* value:{"native","rotate90","rotate180","rotate270"}) {
         auto label=Text(value);
         if(mode==value) label=u"\u2713  "+label;
-        row(std::move(label),base::BindRepeating(&Window::Rotate,base::Unretained(this),std::string(value)));
+        row(std::move(label),base::BindRepeating(&Window::Rotate,base::Unretained(this),std::string(value)),false,state.has_value());
       }
       break;
     }
@@ -1357,7 +1381,7 @@ void Window::RebuildPanel(int scroll_offset) {
       info("engine_version",u"Chromium " +base::UTF8ToUTF16(std::string(PEN_BROWSER_VERSION)));
       info("profiles",base::UTF8ToUTF16(state_.profile.name));
       info("renderer",Text(Renderer().c_str()));
-      info("display",base::NumberToString16(root_->width())+u"×"+base::NumberToString16(root_->height())+u"  "+base::UTF8ToUTF16(base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII("pen-browser-mode")));
+      info("display",base::NumberToString16(root_->width())+u"×"+base::NumberToString16(root_->height())+u"  "+base::UTF8ToUTF16(CurrentBrowserMode()));
       break;
     case Panel::kUpdate:
       internal_rows=BuildUpdateRows();
@@ -1583,11 +1607,11 @@ void Window::SwitchProfile(int64_t id,bool guest) {
 }
 void Window::Rotate(std::string mode) {
   if(exiting_ || pending_restart_) return;
-  if(mode==base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII("pen-browser-mode")) {ClosePanel();return;}
-  if(mode!="native" && mode!="rotate90" && mode!="rotate180" && mode!="rotate270") return;
-  if(!BeginRestart(72)) return;
-  io_->PostTaskAndReplyWithResult(FROM_HERE,base::BindOnce(&WriteSessionFile,Workdir(),std::string("display-mode"),mode),
-      base::BindOnce([](base::WeakPtr<Window> window,bool ok) {if(window && !window->closing_ && !window->exiting_ && window->pending_restart_==72) {if(ok) window->Exit(72);else window->CancelRestart();}},weak_factory_.GetWeakPtr()));
+  if(!orientation_)return;
+  const std::array<std::string_view,4> modes={"native","rotate90","rotate180","rotate270"};
+  for(unsigned index=0;index<modes.size();++index)if(mode==modes[index]) {
+    orientation_->Request(PEN_ORIENT_MANUAL,index);return;
+  }
 }
 bool Window::BeginRestart(int code) {
   if(exiting_ || pending_restart_ || tab_departure_.busy() || (code!=72 && code!=73 && code!=75)) return false;
@@ -1775,7 +1799,8 @@ bool Window::CanSwipeBack() const {
 }
 bool Window::CanOpenPageTools() const {
   return contents_ && widget_ && widget_->IsActive() && CanToggleToolbar() &&
-      !fullscreen_ && !recovery_needed_ && !contents_->IsCrashed() && !panel_closing_ &&
+      (!fullscreen_ || PreferenceEnabled(state_.global,"page_tools_in_fullscreen")) &&
+      !recovery_needed_ && !contents_->IsCrashed() && !panel_closing_ &&
       panel_==Panel::kNone && root_->width()>=200 && root_->height()>=180 && PageToolsRightInset()>=0 &&
       (!audio_routes_ || audio_routes_->host_accepts_input());
 }

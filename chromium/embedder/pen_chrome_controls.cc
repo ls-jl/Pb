@@ -71,6 +71,10 @@ CapsuleAddressField::CapsuleAddressField(base::RepeatingClosure expand,int navig
   SetFocusBehavior(FocusBehavior::NEVER);
 }
 CapsuleAddressField::~CapsuleAddressField() = default;
+void CapsuleAddressField::SetNavigationHeight(int height) {
+  if(navigation_height_==height)return;
+  navigation_height_=height;SetFontList(AddressFont(height,14));SchedulePaint();
+}
 CapsuleAddressMetrics CapsuleAddressField::MeasureAddress() {
   if ((!HasFocus() && measured_ != GetText()) || domain_.empty()) {
     measured_ = GetText();

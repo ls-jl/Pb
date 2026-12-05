@@ -7,7 +7,7 @@
 #include <stdio.h>
 struct pen_input {
     bool display_visible,allowed;
-    uint64_t display_grant_ns,last_clock_ns;
+    uint64_t display_grant_ns,last_clock_ns,geometry_grant_ns;
     const char *lease_path;
     struct {bool monotonic;}decoder;
     struct pen_touch_lease lease;
@@ -34,6 +34,8 @@ int main(void)
     event.time.tv_usec=4000;assert(event_after_grant(&input,&event));
     input.lease.grant_ns=5000000;assert(!event_after_grant(&input,&event));
     event.time.tv_usec=5000;assert(event_after_grant(&input,&event));
+    input.geometry_grant_ns=5500000;assert(!event_after_grant(&input,&event));
+    event.time.tv_usec=5500;assert(event_after_grant(&input,&event));
     event.time.tv_usec=1000000;assert(!event_after_grant(&input,&event));
     event.time.tv_usec=-1;assert(!event_after_grant(&input,&event));
     pen_input_set_display_visible(&input,false);clock_valid=false;

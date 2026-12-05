@@ -134,6 +134,8 @@ if engine == 'pen_browser':
         assert (runtime/'session-swap-policy').read_text() == 'private-1g-v1\n', 'Invalid private session swap policy'
     assert {'browser-supervisor', 'libexec/browser-spawn', 'libexec/pen-launch-diag', 'pen-update-verify'} <= set(entries), \
         'Native supervisor, spawn helper and host diagnostics ELFs are required'
+    if 'chromium/runtime/pen-orientation-sensor.c' in manifest.get('helper_inputs', {}):
+        assert 'pen-orientation-sensor' in entries, 'Missing source-bound orientation sensor guard'
     assert not (runtime / 'run.sh').exists(), 'Native MiniApp runtime must not use run.sh'
     assert not any((runtime / 'runtime' / name).exists() for name in
                    ('watch-session.sh', 'keep-screen.sh', 'cooperative-output.sh')), \

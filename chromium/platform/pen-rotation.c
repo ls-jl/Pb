@@ -1,0 +1,338 @@
+/* SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
+ * Live geometry transactions never disable the output or its KMS plane.
+ */
+#define _GNU_SOURCE
+#include "pen-rotation.h"
+#include "pen-rotation-plugin.h"
+#include "pen-input.h"
+#include "../shared/pen-orientation.h"
+#include "../shared/pen-orientation-io.h"
+#include <libweston/libweston.h>
+#include <libweston/plugin-registry.h>
+#include "backend.h"
+#include <errno.h>
+#include <signal.h>
+#include <spawn.h>
+#include <stdlib.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <time.h>
+
+struct pen_rotation {
+    struct weston_output *output;
+    struct pen_input *input;
+    const struct pen_shell_geometry_api *shell;
+    struct pen_orientation_table table;
+    struct pen_orientation_state state,published;
+    struct pen_orientation_preferences prefs;
+    struct pen_orientation_filter filter;
+    struct wl_event_source *timer,*sensor_source;
+    int directory,ipc,sensor_fd,sensor_control;
+    pid_t sensor_pid;
+    bool (*idle)(void *);
+    void *data;
+    uint64_t started;
+    bool applied,painted,sensor_attempted,calibration_armed,lock_after_present;
+    bool pending_manual;
+    bool cancel_requested;
+    unsigned cancel_reason;
+    int calibration_first,stable_quadrant,pending_mode,rejected_mode;
+    unsigned calibration_mode;
+};
+static uint64_t now_ns(void)
+{
+    struct timespec now;
+    return clock_gettime(CLOCK_MONOTONIC,&now)?0:(uint64_t)now.tv_sec*1000000000u+now.tv_nsec;
+}
+static void publish(struct pen_rotation *r)
+{
+    if(memcmp(&r->state,&r->published,sizeof(r->state)) &&
+       pen_orientation_write(r->ipc,"orientation-state.v1",&r->state,sizeof(r->state),false))
+        r->published=r->state;
+}
+static bool save(struct pen_rotation *r)
+{
+    if(pen_orientation_write(r->directory,"orientation-preferences.v1",&r->prefs,sizeof(r->prefs),true))return true;
+    r->state.reason=PEN_ORIENT_STORAGE;return false;
+}
+static void stop_sensor(struct pen_rotation *r)
+{
+    if(r->sensor_source){wl_event_source_remove(r->sensor_source);r->sensor_source=NULL;}
+    if(r->sensor_control>=0){close(r->sensor_control);r->sensor_control=-1;}
+    if(r->sensor_fd>=0){close(r->sensor_fd);r->sensor_fd=-1;}
+    pen_orientation_filter_reset(&r->filter);r->stable_quadrant=-1;
+    if(r->sensor_pid>0) {
+        int status;
+        pid_t done=waitpid(r->sensor_pid,&status,WNOHANG);
+        if(done==r->sensor_pid || (done<0 && errno==ECHILD))r->sensor_pid=-1;
+    }
+}
+static bool interactive(struct pen_rotation *r)
+{ return pen_input_rotation_allowed(r->input); }
+static int sensor_ready(int fd,uint32_t mask,void *data)
+{
+    struct pen_rotation *r=data;
+    if(mask&(WL_EVENT_ERROR|WL_EVENT_HANGUP)) {
+        r->state.sensor=PEN_ORIENT_UNAVAILABLE;stop_sensor(r);publish(r);return 0;
+    }
+    struct pen_orientation_sample sample;
+    for(unsigned i=0;i<8;++i) {
+        ssize_t bytes=recv(fd,&sample,sizeof(sample),MSG_DONTWAIT|MSG_TRUNC);
+        if(bytes<0 && (errno==EAGAIN || errno==EINTR))break;
+        if(bytes!=(ssize_t)sizeof(sample))break;
+        r->state.sensor=PEN_ORIENT_OK;
+        int q=pen_orientation_filter_update(&r->filter,&sample,now_ns());
+        r->stable_quadrant=q;
+        if(!interactive(r) || pen_input_has_contacts(r->input)) {
+            pen_orientation_filter_reset(&r->filter);r->stable_quadrant=-1;
+            if(!r->pending_manual)r->pending_mode=-1;
+            continue;
+        }
+        if(q<0)continue;
+        if(r->state.calibration_step && r->calibration_armed) {
+            if(r->state.calibration_step==1) {
+                r->calibration_first=q;r->calibration_mode=r->state.mode;
+                r->state.calibration_step=2;r->calibration_armed=false;
+            } else if(pen_orientation_calibrate(&r->prefs,r->calibration_first,q,r->calibration_mode)) {
+                r->state.calibration_step=0;r->calibration_armed=false;
+                r->state.reason=save(r)?PEN_ORIENT_OK:PEN_ORIENT_STORAGE;
+            } else {
+                r->state.reason=PEN_ORIENT_INVALID_SAMPLE;r->calibration_armed=false;
+            }
+            pen_orientation_filter_reset(&r->filter);
+        } else if(r->prefs.automatic && r->prefs.calibrated && !r->state.calibration_step &&
+                  r->state.phase==PEN_ORIENT_IDLE && !r->pending_manual) {
+            int mode=r->prefs.mapping[q];
+            if(mode!=r->rejected_mode){r->rejected_mode=-1;r->pending_mode=mode;}
+        }
+    }
+    publish(r);return 0;
+}
+static void start_sensor(struct pen_rotation *r)
+{
+    if(r->sensor_attempted || r->sensor_fd>=0 || r->sensor_pid>0)return;
+    r->sensor_attempted=true;
+    const char *root=getenv("CHROMIUM_RUNTIME_ROOT");
+    char helper[4096];
+    int n=root?snprintf(helper,sizeof(helper),"%s/pen-orientation-sensor",root):-1;
+    if(n<1 || n>=(int)sizeof(helper) || access(helper,X_OK) ||
+       access("/sys/kernel/gsensor/axis_data",R_OK)) {r->state.sensor=PEN_ORIENT_UNAVAILABLE;return;}
+    int control[2],samples[2];
+    if(pipe2(control,O_CLOEXEC)) {r->state.sensor=PEN_ORIENT_UNAVAILABLE;return;}
+    if(socketpair(AF_UNIX,SOCK_SEQPACKET|SOCK_NONBLOCK|SOCK_CLOEXEC,0,samples)) {
+        close(control[0]);close(control[1]);r->state.sensor=PEN_ORIENT_UNAVAILABLE;return;
+    }
+    posix_spawn_file_actions_t actions;posix_spawn_file_actions_init(&actions);
+    posix_spawn_file_actions_adddup2(&actions,control[0],STDIN_FILENO);
+    posix_spawn_file_actions_adddup2(&actions,samples[1],STDOUT_FILENO);
+    posix_spawn_file_actions_addclose(&actions,control[1]);
+    posix_spawn_file_actions_addclose(&actions,samples[0]);
+    posix_spawn_file_actions_addclose(&actions,control[0]);
+    posix_spawn_file_actions_addclose(&actions,samples[1]);
+    char *args[]={helper,NULL};
+    /* Do not load Mali into the sensor guard or inherit GPU search paths. */
+    char path[]="PATH=/usr/bin:/bin";char *environment[]={path,NULL};
+    posix_spawnattr_t attributes;posix_spawnattr_init(&attributes);
+    posix_spawnattr_setpgroup(&attributes,0);
+    posix_spawnattr_setflags(&attributes,POSIX_SPAWN_SETPGROUP);
+    pid_t pid=-1;int rc=posix_spawn(&pid,helper,&actions,&attributes,args,environment);
+    posix_spawnattr_destroy(&attributes);
+    posix_spawn_file_actions_destroy(&actions);close(control[0]);close(samples[1]);
+    if(rc){close(control[1]);close(samples[0]);r->state.sensor=PEN_ORIENT_UNAVAILABLE;return;}
+    r->sensor_pid=pid;r->sensor_control=control[1];r->sensor_fd=samples[0];
+    r->sensor_source=wl_event_loop_add_fd(wl_display_get_event_loop(r->output->compositor->wl_display),
+        r->sensor_fd,WL_EVENT_READABLE,sensor_ready,r);
+    if(!r->sensor_source){r->state.sensor=PEN_ORIENT_UNAVAILABLE;stop_sensor(r);}
+}
+static void finish(struct pen_rotation *r,bool success)
+{
+    r->shell->finish(r->output->compositor,r->state.epoch);
+    if(success && r->state.phase==PEN_ORIENT_PREPARING) {
+        r->state.mode=r->state.target;
+        if(r->lock_after_present){r->prefs.automatic=0;r->prefs.locked_mode=r->state.mode;}
+        const char *modes[]={"native","rotate90","rotate180","rotate270"};
+        if(!pen_orientation_write(r->directory,"display-mode",modes[r->state.mode],strlen(modes[r->state.mode]),true))
+            r->state.reason=PEN_ORIENT_STORAGE;
+        save(r);
+    }
+    r->state.phase=PEN_ORIENT_IDLE;r->state.target=r->state.mode;
+    r->state.geometry=r->table.modes[r->state.mode];r->state.automatic=r->prefs.automatic;
+    r->applied=r->painted=r->lock_after_present=false;
+    r->cancel_requested=false;
+    pen_input_set_rotating(r->input,false);
+    pen_orientation_filter_reset(&r->filter);
+    weston_log("Pen orientation: epoch=%u mode=%u phase=idle reason=%u\n",
+        r->state.epoch,r->state.mode,r->state.reason);
+    publish(r);
+}
+static void rollback(struct pen_rotation *r,unsigned reason,uint64_t now)
+{
+    if(reason==PEN_ORIENT_TIMEOUT || reason==PEN_ORIENT_INVALID_GEOMETRY)r->rejected_mode=(int)r->state.target;
+    if(!r->idle(r->data)) {
+        /* A fence or KMS submission owns its storage until completion. Stop
+         * new submissions now; drain it before changing this epoch. */
+        r->cancel_requested=true;r->cancel_reason=reason;r->state.reason=reason;publish(r);return;
+    }
+    r->cancel_requested=false;
+    if(!r->pending_manual || reason!=PEN_ORIENT_INTERRUPTED){r->pending_mode=-1;r->pending_manual=false;}
+    r->state.reason=reason;
+    if(!r->applied){finish(r,false);return;}
+    if(r->state.epoch==UINT32_MAX)return;
+    r->state.phase=PEN_ORIENT_ROLLBACK;r->state.target=r->state.mode;
+    r->state.geometry=r->table.modes[r->state.mode];++r->state.epoch;
+    weston_log("Pen orientation: epoch=%u mode=%u phase=rollback reason=%u\n",
+        r->state.epoch,r->state.mode,reason);
+    /* End the previous resize barrier before publishing the rollback epoch. */
+    r->shell->finish(r->output->compositor,r->state.epoch-1);
+    r->applied=r->painted=false;r->started=now;publish(r);
+}
+static void handle_request(struct pen_rotation *r)
+{
+    struct pen_orientation_request request;
+    if(!pen_orientation_read(r->ipc,"orientation-request.v1",&request,sizeof(request)) ||
+       !pen_orientation_request_valid(&request,&r->state))return;
+    r->state.sequence=request.sequence;
+    if(!interactive(r)){r->state.reason=PEN_ORIENT_INTERRUPTED;publish(r);return;}
+    r->sensor_attempted=false;
+    switch(request.action) {
+    case PEN_ORIENT_MANUAL:
+        r->rejected_mode=-1;
+        if(r->state.phase==PEN_ORIENT_PREPARING)rollback(r,PEN_ORIENT_INTERRUPTED,now_ns());
+        r->pending_mode=(int)request.mode;r->pending_manual=true;
+        r->state.calibration_step=0;r->calibration_armed=false;
+        break;
+    case PEN_ORIENT_LOCK:
+        r->pending_mode=-1;r->pending_manual=false;r->prefs.automatic=0;r->prefs.locked_mode=r->state.mode;
+        if(r->state.phase==PEN_ORIENT_PREPARING)rollback(r,PEN_ORIENT_INTERRUPTED,now_ns());
+        r->state.calibration_step=0;r->calibration_armed=false;
+        save(r);break;
+    case PEN_ORIENT_AUTO:
+        r->rejected_mode=-1;
+        r->pending_mode=-1;r->pending_manual=false;r->prefs.automatic=1;r->lock_after_present=false;
+        r->state.reason=r->prefs.calibrated?PEN_ORIENT_OK:PEN_ORIENT_CALIBRATION_REQUIRED;save(r);break;
+    case PEN_ORIENT_CALIBRATE:
+        if(r->state.phase!=PEN_ORIENT_IDLE){r->state.reason=PEN_ORIENT_BUSY;break;}
+        r->state.calibration_step=1;r->calibration_armed=false;r->pending_mode=-1;
+        r->pending_manual=false;
+        r->state.reason=PEN_ORIENT_OK;break;
+    case PEN_ORIENT_CALIBRATE_NEXT:
+        if(r->state.calibration_step){r->calibration_armed=true;pen_orientation_filter_reset(&r->filter);}
+        break;
+    }
+    r->state.automatic=r->prefs.automatic;publish(r);
+}
+static int tick(void *data)
+{
+    struct pen_rotation *r=data;uint64_t now=now_ns();
+    if(r->sensor_pid>0) {
+        int status;pid_t done=waitpid(r->sensor_pid,&status,WNOHANG);
+        if(done==r->sensor_pid || (done<0 && errno==ECHILD))r->sensor_pid=-1;
+    }
+    if(!r->shell)r->shell=weston_plugin_api_get(r->output->compositor,PEN_SHELL_GEOMETRY_API,sizeof(*r->shell));
+    handle_request(r);
+    bool active=interactive(r);
+    if(active && (r->prefs.automatic || r->state.calibration_step))start_sensor(r);
+    else {stop_sensor(r);if(!active){r->sensor_attempted=false;r->calibration_armed=false;}}
+    if(r->state.phase!=PEN_ORIENT_IDLE) {
+        if(r->cancel_requested) {
+            if(r->idle(r->data))rollback(r,r->cancel_reason,now);
+        } else if(!active && r->state.phase==PEN_ORIENT_PREPARING)rollback(r,PEN_ORIENT_INTERRUPTED,now);
+        else if(now && now-r->started>=PEN_ORIENTATION_DEADLINE_NS) {
+            if(r->state.phase==PEN_ORIENT_PREPARING)rollback(r,PEN_ORIENT_TIMEOUT,now);
+            else {r->state.reason=PEN_ORIENT_TIMEOUT;publish(r);}
+        } else if(!r->applied && r->shell && r->idle(r->data)) {
+            struct pen_orientation_ack ack;
+            bool accepted=pen_orientation_read(r->ipc,"orientation-ui-ready.v1",&ack,sizeof(ack)) &&
+                ack.magic==PEN_ORIENTATION_MAGIC && ack.version==1 && ack.generation==r->state.generation &&
+                ack.epoch==r->state.epoch && !memcmp(ack.session,r->state.session,32);
+            if(accepted && r->shell->idle(r->output->compositor)) {
+                const unsigned transforms[]={WL_OUTPUT_TRANSFORM_NORMAL,WL_OUTPUT_TRANSFORM_270,
+                    WL_OUTPUT_TRANSFORM_180,WL_OUTPUT_TRANSFORM_90};
+                const struct pen_orientation_geometry *g=&r->state.geometry;
+                if(!pen_input_apply_geometry(r->input,g))rollback(r,PEN_ORIENT_INVALID_GEOMETRY,now);
+                else {
+                    r->applied=true;
+                    weston_output_set_transform(r->output,transforms[g->rotation/90]);
+                    if(r->shell->prepare(r->output->compositor,r->state.epoch,g->width,g->height)) {
+                        weston_output_damage(r->output);
+                    } else rollback(r,PEN_ORIENT_INVALID_GEOMETRY,now);
+                }
+            }
+        }
+    } else if(r->pending_mode>=0 && r->shell && r->idle(r->data) && r->shell->idle(r->output->compositor) &&
+              active && !pen_input_has_contacts(r->input)) {
+        unsigned target=(unsigned)r->pending_mode;r->pending_mode=-1;
+        r->lock_after_present=r->pending_manual;r->pending_manual=false;
+        if(target==r->state.mode) {
+            if(r->lock_after_present){r->prefs.automatic=0;r->prefs.locked_mode=target;save(r);}
+            r->lock_after_present=false;r->state.automatic=r->prefs.automatic;r->state.reason=PEN_ORIENT_OK;publish(r);
+        } else if(pen_orientation_begin(&r->state,target,now)) {
+            r->state.geometry=r->table.modes[target];r->started=now;
+            weston_log("Pen orientation: epoch=%u mode=%u target=%u phase=prepare\n",
+                r->state.epoch,r->state.mode,target);
+            pen_input_set_rotating(r->input,true);publish(r);
+        }
+    }
+    publish(r);wl_event_source_timer_update(r->timer,50);return 0;
+}
+struct pen_rotation *pen_rotation_create(struct weston_output *output,struct pen_input *input,
+    bool (*idle)(void *),void *data)
+{
+    const char *session=getenv("CHROMIUM_SESSION_ID");
+    int directory=pen_orientation_directory(getenv("CHROMIUM_VAR_DIR"));
+    int ipc=pen_orientation_directory(getenv("XDG_RUNTIME_DIR"));
+    struct pen_orientation_table table;
+    if(directory<0 || ipc<0 || !pen_orientation_read(directory,"orientation-table.v1",&table,sizeof(table)) ||
+       !pen_orientation_table_valid(&table,session)) {
+        if(directory>=0)close(directory);
+        if(ipc>=0)close(ipc);
+        return NULL;
+    }
+    struct pen_rotation *r=calloc(1,sizeof(*r));
+    if(!r){close(directory);close(ipc);return NULL;}
+    r->output=output;r->input=input;r->idle=idle;r->data=data;r->table=table;
+    r->directory=directory;r->ipc=ipc;r->sensor_fd=r->sensor_control=-1;r->sensor_pid=-1;
+    r->pending_mode=r->calibration_first=r->stable_quadrant=r->rejected_mode=-1;
+    r->state.magic=PEN_ORIENTATION_MAGIC;r->state.version=1;
+    const char *generation=getenv("CHROMIUM_PLATFORM_GENERATION");char *end=NULL;
+    unsigned long number=generation?strtoul(generation,&end,10):0;
+    if(!number || number>UINT32_MAX || !end || *end){pen_rotation_destroy(r);return NULL;}
+    r->state.generation=(uint32_t)number;r->state.epoch=1;
+    memcpy(r->state.session,session,32);r->state.mode=r->state.target=table.initial;
+    r->state.geometry=table.modes[table.initial];
+    if(!pen_orientation_read(directory,"orientation-preferences.v1",&r->prefs,sizeof(r->prefs)) ||
+       !pen_orientation_preferences_valid(&r->prefs))pen_orientation_preferences_init(&r->prefs,table.initial);
+    r->state.automatic=r->prefs.automatic;
+    r->state.reason=r->prefs.calibrated?PEN_ORIENT_OK:PEN_ORIENT_CALIBRATION_REQUIRED;
+    r->state.sensor=PEN_ORIENT_BUSY;pen_orientation_filter_reset(&r->filter);
+    r->timer=wl_event_loop_add_timer(wl_display_get_event_loop(output->compositor->wl_display),tick,r);
+    if(!r->timer){pen_rotation_destroy(r);return NULL;}
+    publish(r);wl_event_source_timer_update(r->timer,50);return r;
+}
+bool pen_rotation_repaint(struct pen_rotation *r)
+{
+    if(r && r->cancel_requested)return false;
+    if(!r || r->state.phase==PEN_ORIENT_IDLE)return true;
+    if(!r->applied || !r->shell->ready(r->output->compositor,r->state.epoch))return false;
+    r->painted=true;return true;
+}
+uint32_t pen_rotation_frame_epoch(const struct pen_rotation *r) {return r?r->state.epoch:0;}
+bool pen_rotation_can_present(const struct pen_rotation *r,uint32_t epoch)
+{return !r || (!r->cancel_requested && epoch==r->state.epoch);}
+void pen_rotation_presented(struct pen_rotation *r,uint32_t epoch)
+{
+    if(!r || epoch!=r->state.epoch)return;
+    if(r->cancel_requested){rollback(r,r->cancel_reason,now_ns());return;}
+    if(r->state.phase!=PEN_ORIENT_IDLE && r->applied && r->painted)finish(r,true);
+}
+void pen_rotation_destroy(struct pen_rotation *r)
+{
+    if(!r)return;
+    if(r->timer)wl_event_source_remove(r->timer);
+    stop_sensor(r);
+    if(r->sensor_pid>0) {
+        /* EOF asks the guard to restore reporting. Do not SIGKILL restoration. */
+        for(unsigned i=0;i<60 && waitpid(r->sensor_pid,NULL,WNOHANG)==0;++i)usleep(10000);
+    }
+    close(r->directory);close(r->ipc);free(r);
+}

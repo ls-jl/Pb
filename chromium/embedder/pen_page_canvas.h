@@ -31,7 +31,7 @@ inline int PageToolsContentHeight(int panel_width) {
   const int columns=PageToolsRatioColumns(panel_width);
   const int ratio_rows=(static_cast<int>(kPageToolsRatioCells)+columns-1)/columns;
   return 2*kPageToolsPadding+kPageToolsAddressRowHeight+
-      (2+ratio_rows)*(kPageToolsGap+kPageToolsButtonHeight);
+      (3+ratio_rows)*(kPageToolsGap+kPageToolsButtonHeight);
 }
 inline int PageToolsContentWidth(int panel_width) {
   return std::max(0,panel_width-2*kPageToolsBorder);

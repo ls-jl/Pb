@@ -226,6 +226,10 @@ class PageCanvasView final : public views::View, private gfx::AnimationDelegate 
     marker_->SetVisible(false);
   }
   views::WebView* web() const { return web_; }
+  void SetPortraitNavigation(bool fixed) {
+    if(fixed_top_==fixed)return;
+    top_clearance_.Reset(0);fixed_top_=fixed;pan_=0;InvalidateLayout();
+  }
   void SetMarkerVisible(bool show) { marker_->SetVisible(show); }
   void SetCanvasLayout(int ratio,bool fit) {
     if (ratio_==ratio && fit_==fit) return;
@@ -357,7 +361,7 @@ class PageCanvasView final : public views::View, private gfx::AnimationDelegate 
   bool fit_=false;
   bool head_revealed_=false;
   bool keyboard_docked_=false;
-  const bool fixed_top_;
+  bool fixed_top_;
   base::RepeatingCallback<void(const gfx::Rect&)> docked_bounds_changed_;
   gfx::SlideAnimation top_clearance_{this};
 };
@@ -384,14 +388,14 @@ class ChromeLayout final : public views::LayoutManager {
       views::ProgressBar* progress, views::Button* dismiss, views::ScrollView* tabs,views::View* internal,
       views::View* header, views::View* dialog, views::View* capture, views::View* chooser, views::View* indicator, views::View* recovery, views::View* audio_notice, const Panel* panel,
       const CapsuleState* capsule, const bool* can_forward, const bool* dark,
-      const bool* fullscreen,int navigation_height,base::RepeatingClosure sync_scroll_tail);
+      const bool* fullscreen,const int* navigation_height,base::RepeatingClosure sync_scroll_tail);
   ~ChromeLayout() override;
   void Layout(views::View* host) override {
     const auto metrics = address_->MeasureAddress();
     const bool visible = toolbar_->GetVisible();
     const auto capsule = CapsuleBounds(host->width(),host->height(),capsule_->progress(),
         metrics.domain,metrics.body,metrics.scheme,*can_forward_,visible,rounded_,*panel_==Panel::kTabs,
-        UsesLargeNavigation(host->width(),host->height(),tall_display_),navigation_height_,
+        UsesLargeNavigation(host->width(),host->height(),tall_display_),*navigation_height_,
         metrics.compact_domain,host->height()>host->width());
     auto geometry = Geometry(host->width(),host->height(),visible);
     geometry.rounded=rounded_;
@@ -445,7 +449,7 @@ class ChromeLayout final : public views::LayoutManager {
       }
       if (*panel_ == Panel::kMenu) bounds.x = host->width()-bounds.x-bounds.width;
       if (*panel_ == Panel::kPageTools) {
-        const auto safe=PageToolsBounds({host->width(),host->height(),rounded_},tall_display_,navigation_height_);
+        const auto safe=PageToolsBounds({host->width(),host->height(),rounded_},tall_display_,*navigation_height_);
         bounds={safe.x,safe.y,safe.width,safe.height};
       }
       const int header_height=std::min(bounds.height, PanelHeader(*panel_) ? 32 : 0);
@@ -487,14 +491,14 @@ class ChromeLayout final : public views::LayoutManager {
   UiRect last_capsule_{};
   const bool rounded_=base::CommandLine::ForCurrentProcess()->HasSwitch("pen-rounded-display");
   const bool tall_display_=base::CommandLine::ForCurrentProcess()->HasSwitch("pen-tall-display-ui");
-  const int navigation_height_;
+  raw_ptr<const int> navigation_height_;
 };
 ChromeLayout::ChromeLayout(views::View* toolbar, CapsuleAddressField* address, PermissionStatusButton* permission,
     const std::array<raw_ptr<views::View>, 6>& buttons, PageCanvasView* web,
     views::ProgressBar* progress, views::Button* dismiss, views::ScrollView* tabs,views::View* internal,
     views::View* header, views::View* dialog, views::View* capture, views::View* chooser, views::View* indicator, views::View* recovery, views::View* audio_notice, const Panel* panel,
     const CapsuleState* capsule, const bool* can_forward, const bool* dark,
-    const bool* fullscreen,int navigation_height,base::RepeatingClosure sync_scroll_tail)
+    const bool* fullscreen,const int* navigation_height,base::RepeatingClosure sync_scroll_tail)
     : toolbar_(toolbar), address_(address), permission_(permission), buttons_(buttons), web_(web),
       progress_(progress), dismiss_(dismiss), tabs_(tabs), internal_(internal), header_(header), dialog_(dialog), capture_(capture), chooser_(chooser), audio_notice_(audio_notice), indicator_(indicator), recovery_(recovery), panel_(panel),capsule_(capsule),can_forward_(can_forward),dark_(dark),fullscreen_(fullscreen),
       sync_scroll_tail_(std::move(sync_scroll_tail)),navigation_height_(navigation_height) {}
@@ -708,7 +712,7 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
   file_chooser_=root->AddChildView(std::make_unique<FileChooserView>(this));
   root->SetLayoutManager(std::make_unique<ChromeLayout>(toolbar, address_, permission_button_,
       std::array<raw_ptr<views::View>,6>{back_, forward_, tabs_button_, tabs_new_button_, action_, more_}, page_canvas_, progress_, dismiss_, tabs_scroll_, internal_view_, panel_header_, dialogs_, capture_prompt_, file_chooser_, capture_indicator_, recovery_host_, page_audio_popup_, &panel_, &capsule_, &capsule_forward_, &dark_,&fullscreen_,
-      navigation_height_,base::BindRepeating(&Window::SyncPageScrollTail,weak_factory_.GetWeakPtr())));
+      &navigation_height_,base::BindRepeating(&Window::SyncPageScrollTail,weak_factory_.GetWeakPtr())));
   // Layered chrome is above the embedded native WebView, but the shared scrim
   // stays below it so it never paints an opaque strip behind the capsule.
   root->ReorderChildView(page_canvas_,0);
@@ -814,6 +818,57 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
     ConfigureDiagnostics();
   }
   RequestRendererPresentation();
+  orientation_=std::make_unique<OrientationClient>(io_,
+      base::BindRepeating([](base::WeakPtr<Window> window,const pen_orientation_state& state) {
+        return window && window->ApplyOrientation(state);
+      },weak_factory_.GetWeakPtr()));
+}
+bool Window::ApplyOrientation(const pen_orientation_state& state) {
+  if(closing_ || exiting_ || pending_restart_)return false;
+  const auto& geometry=state.geometry;
+  if(!orientation_geometry_ || *orientation_geometry_!=geometry) {
+    orientation_geometry_=geometry;
+    CancelToolbarVisibility();contacts_.clear();
+    portrait_navigation_=geometry.height>geometry.width;
+    int dpi=0;
+    base::StringToInt(base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII("pen-navigation-dpi"),&dpi);
+    navigation_height_=NavigationHeightForDpi(dpi,UsesLargeNavigation(geometry.width,geometry.height,
+        base::CommandLine::ForCurrentProcess()->HasSwitch("pen-tall-display-ui")));
+    address_->SetNavigationHeight(navigation_height_);
+    const SkColor foreground=dark_?SkColorSetRGB(232,234,237):SkColorSetRGB(32,33,36);
+    for(auto* button:std::array<views::View*,6>{back_.get(),forward_.get(),tabs_button_.get(),
+        tabs_new_button_.get(),action_.get(),more_.get()})
+      static_cast<ToolButton*>(button)->SetNavigationHeight(navigation_height_);
+    Icon(back_,vector_icons::kArrowBackIcon,foreground,navigation_height_/2);
+    Icon(forward_,vector_icons::kArrowForwardIcon,foreground,navigation_height_/2);
+    page_canvas_->SetPortraitNavigation(portrait_navigation_);
+    if(portrait_navigation_) {
+      capsule_.SetExpanded(true);capsule_.SetProgress(0);
+      toolbar_presentation_.style=ToolbarMode::kExpanded;
+    }
+    if(keyboard_)keyboard_->GeometryChanged();
+    keyboard_input_region_=gfx::Rect(-1,-1,0,0);
+    root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();UpdateToolbar();
+  }
+  if(panel_==Panel::kRotation || panel_==Panel::kPageTools)RebuildPanel();
+  if(!orientation_calibration_prompted_ && state.automatic && state.sensor==PEN_ORIENT_OK &&
+     state.reason==PEN_ORIENT_CALIBRATION_REQUIRED && state.phase==PEN_ORIENT_IDLE &&
+     panel_==Panel::kNone && !fullscreen_ && widget_->IsActive() &&
+     !(keyboard_ && (keyboard_->IsLocalOpen() || keyboard_->IsSystemOpen()))) {
+    orientation_calibration_prompted_=true;ShowPanel(Panel::kRotation);
+  }
+  PublishGesturePolicy();
+  return true;
+}
+void Window::OnWidgetBoundsChanged(views::Widget*,const gfx::Rect&) {
+  if(closing_ || exiting_ || !page_canvas_)return;
+  if(keyboard_)keyboard_->SetLocalLandscape(KeyboardLandscapeInPortrait());
+  root_->InvalidateLayout();
+  PublishGesturePolicy();
+}
+void Window::ToggleOrientationLock() {
+  if(!orientation_ || !orientation_->state())return;
+  orientation_->Request(orientation_->state()->automatic?PEN_ORIENT_LOCK:PEN_ORIENT_AUTO);
 }
 void Window::RestoreContentInputFocus() {
   if(closing_ || exiting_ || pending_restart_ || !widget_ || !widget_->IsActive() ||
@@ -907,6 +962,7 @@ void Window::CreateContents(std::unique_ptr<content::WebContents> replacement) {
 }
 Window::~Window() {
   exiting_ = true;
+  orientation_.reset();
   file_chooser_->Cancel();
   CancelDeferredPopup();
   audio_routes_.reset();

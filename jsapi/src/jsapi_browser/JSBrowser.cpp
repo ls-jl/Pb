@@ -18,6 +18,8 @@
 #include "../../../chromium/shared/pen-run-log.h"
 #include "../../../chromium/shared/pen-launch-input.h"
 #include "../../../chromium/shared/pen-page-tools-edge.h"
+#include "../../../chromium/shared/pen-orientation.h"
+#include "../../../chromium/shared/pen-orientation-io.h"
 #include "BrowserVisibilityCopy.h"
 #include "../../../chromium/shared/pen-webgl-sync-policy.h"
 #include "JQuickContext.h"
@@ -904,6 +906,52 @@ public:
             || !writeDisplayMode(workdir, mode, &error) || !prepareKeyboardDirs(workdir)) {
             close(lockFd); throwError(info, error.empty() ? "Chromium session preparation failed" : error); return;
         }
+        JSValue variants = getObjectProperty(ctx, options, "displayVariants");
+        if (!JS_IsUndefined(variants)) {
+            pen_orientation_table table{};
+            table.magic=PEN_ORIENTATION_MAGIC;table.version=1;
+            const char* modes[]={"native","rotate90","rotate180","rotate270"};
+            std::memcpy(table.session,session.data(),32);
+            bool valid=JS_IsArray(ctx,variants);
+            for(unsigned i=0;i<4;++i) {
+                JSValue item=JS_GetPropertyUint32(ctx,variants,i);
+                auto& geometry=table.modes[i];
+                const auto size=getStringProperty(ctx,item,"panelSize","");
+                geometry.rotation=getIntProperty(ctx,item,"rotation",-1);
+                geometry.touch_rotation=getIntProperty(ctx,item,"touchRotation",-1);
+                geometry.right_inset=pen_tools_host_right_inset(nativeTouchRotation,
+                    geometry.touch_rotation,nativeHeight,gestureEdge);
+                valid=valid && std::sscanf(size.c_str(),"%dx%d%c",&geometry.width,&geometry.height,&extra)==2 &&
+                    getStringProperty(ctx,item,"browserMode","")==modes[i] &&
+                    getIntProperty(ctx,item,"scanoutOffsetX",-1)==x &&
+                    getIntProperty(ctx,item,"scanoutOffsetY",-1)==y &&
+                    getStringProperty(ctx,item,"drmMode","")==drmMode &&
+                    getStringProperty(ctx,item,"touchDevice","")==touchDevice;
+                if(mode==modes[i])table.initial=i;
+                JS_FreeValue(ctx,item);
+            }
+            valid=valid && pen_orientation_table_valid(&table,session.c_str());
+            const auto& initial=table.modes[table.initial];
+            valid=valid && initial.width==width && initial.height==height &&
+                initial.rotation==rotation && initial.touch_rotation==touchRotation;
+            if(!valid || !writeFileAtomic(joinPath(workdir,"orientation-table.v1"),
+                    std::string(reinterpret_cast<const char*>(&table),sizeof(table)),0600,false)) {
+                JS_FreeValue(ctx,variants);close(lockFd);
+                throwError(info,"Chromium rotation geometry is invalid or unavailable");return;
+            }
+            if(getBoolProperty(ctx,options,"lockOrientationOnLaunch",false)) {
+                int directory=pen_orientation_directory(workdir.c_str());
+                pen_orientation_preferences preferences{};
+                if(directory<0){JS_FreeValue(ctx,variants);close(lockFd);throwError(info,"Cannot open orientation preferences");return;}
+                if(!pen_orientation_read(directory,"orientation-preferences.v1",&preferences,sizeof(preferences)) ||
+                   !pen_orientation_preferences_valid(&preferences))pen_orientation_preferences_init(&preferences,table.initial);
+                preferences.automatic=0;preferences.locked_mode=table.initial;
+                const bool saved=pen_orientation_write(directory,"orientation-preferences.v1",&preferences,sizeof(preferences),true);
+                close(directory);
+                if(!saved){JS_FreeValue(ctx,variants);close(lockFd);throwError(info,"Cannot save orientation lock");return;}
+            }
+        }
+        JS_FreeValue(ctx,variants);
         if(updateBridge_ && updateBridge_->OwnsWorkdir(workdir) &&
             !writeFileAtomic(joinPath(workdir,"update-bridge-capability"),
                 session+(updateBridge_->available()?"\nfalcon-v1\n":"\nunavailable\n"+updateBridge_->CapabilityNote()+"\n"),0600,false)) {

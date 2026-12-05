@@ -18,6 +18,7 @@
 #include "../shared/pen-launch-input.h"
 #include "../shared/pen-touch-lease.h"
 #include "../shared/pen-page-tools-edge.h"
+#include "../shared/pen-orientation.h"
 #include <libweston/libweston.h>
 #include "backend.h"
 #include "libweston-internal.h"
@@ -69,6 +70,9 @@ struct pen_input {
     int tools_right_inset;
     const char *session;
     int output_rotation;
+    bool rotating,live_geometry;
+    uint64_t geometry_grant_ns;
+    struct pen_orientation_geometry geometry;
     bool scene_required, scene_loaded;
     unsigned scene_log;
     struct pen_host_scene scene;
@@ -114,7 +118,8 @@ static bool event_after_grant(const struct pen_input *input,const struct input_e
     if(event->time.tv_usec<0 || event->time.tv_usec>=1000000)return false;
     struct timespec time={event->time.tv_sec,event->time.tv_usec*1000L};
     uint64_t ns;
-    return pen_time_to_ns(&time,&ns) && ns>=input->lease.grant_ns && ns>=input->display_grant_ns;
+    return pen_time_to_ns(&time,&ns) && ns>=input->lease.grant_ns && ns>=input->display_grant_ns &&
+        ns>=input->geometry_grant_ns;
 }
 static int receive_events(struct pen_input *,uint32_t,enum pen_gate_source);
 static int drain_events(struct pen_input *,uint32_t,bool);
@@ -562,7 +567,7 @@ static bool read_gate(struct pen_input *input, enum pen_gate_source source)
         input->clock_failed=false;
         bool valid=got && pen_touch_accept(&lease,&input->lease,input->session,input->last_clock_ns);
         bool allowed=valid && pen_focus_granted(lease.reason) && lease.grant_ns &&
-            lease.grant_ns<=lease.observed_ns && page_permitted(input);
+            lease.grant_ns<=lease.observed_ns && page_permitted(input) && !input->rotating;
         if(input->allowed && (!allowed || lease.page!=input->lease.page || lease.grant_ns!=input->lease.grant_ns))
             revoke_input(input);
         if(valid)input->lease=lease;
@@ -948,7 +953,10 @@ static bool configure_device(struct pen_input *input, struct pen_touch_config *c
 static bool open_configured_touch(struct pen_input *input, bool reopening)
 {
     struct pen_touch_config config={0};
-    if(number("CHROMIUM_PANEL_WIDTH",64,4096,&config.width) ||
+    if(input->live_geometry) {
+        config.width=input->geometry.width;config.height=input->geometry.height;
+        config.rotation=input->geometry.touch_rotation;
+    } else if(number("CHROMIUM_PANEL_WIDTH",64,4096,&config.width) ||
        number("CHROMIUM_PANEL_HEIGHT",64,4096,&config.height) ||
        number("CHROMIUM_TOUCH_ROTATION",0,270,&config.rotation))return false;
     input->fd=open(input->device_path,O_RDONLY|O_NONBLOCK|O_CLOEXEC);
@@ -971,6 +979,46 @@ fail:
     if(input->fd>=0)close(input->fd);
     input->fd=-1;
     return false;
+}
+
+bool pen_input_rotation_allowed(struct pen_input *input)
+{
+    uint64_t now=gate_clock_ns();
+    return input && input->display_visible && input->lease_path && now &&
+        pen_touch_fresh(input->lease.observed_ns,now) && pen_focus_granted(input->lease.reason) &&
+        input->lease.grant_ns && page_permitted(input);
+}
+bool pen_input_has_contacts(const struct pen_input *input)
+{
+    if(!input)return false;
+    for(int i=0;i<input->decoder.config.slots;++i)
+        if(input->decoder.current[i].tracking>=0)return true;
+    return false;
+}
+void pen_input_set_rotating(struct pen_input *input,bool rotating)
+{
+    if(!input || input->rotating==rotating)return;
+    input->rotating=rotating;
+    revoke_input(input);
+    if(!rotating)input->geometry_grant_ns=gate_clock_ns();
+}
+bool pen_input_apply_geometry(struct pen_input *input,const struct pen_orientation_geometry *geometry)
+{
+    if(!input)return true;
+    if(!pen_orientation_geometry_valid(geometry) || !input->rotating)return false;
+    struct pen_touch_config config=input->decoder.config;
+    config.width=geometry->width;config.height=geometry->height;config.rotation=geometry->touch_rotation;
+    if(!configure_device(input,&config))return false;
+    input->decoder.config=config;input->geometry=*geometry;input->live_geometry=true;
+    input->output_rotation=geometry->rotation;input->tools_right_inset=geometry->right_inset;
+    input->keyboard_group=false;
+    if(input->evidence) {
+        __atomic_store_n(&input->evidence->panel_width,config.width,__ATOMIC_RELAXED);
+        __atomic_store_n(&input->evidence->panel_height,config.height,__ATOMIC_RELAXED);
+        __atomic_store_n(&input->evidence->output_rotation,geometry->rotation,__ATOMIC_RELAXED);
+        __atomic_store_n(&input->evidence->touch_rotation,config.rotation,__ATOMIC_RELAXED);
+    }
+    return true;
 }
 
 int pen_input_create(struct weston_compositor *c, const struct pen_kms *kms, struct pen_input **result)
@@ -1001,7 +1049,7 @@ int pen_input_create(struct weston_compositor *c, const struct pen_kms *kms, str
         if(!input->edge)goto fail;
     } else if (!input->session || strlen(input->session) != 32 ||
                asprintf(&input->lease_path,"%s/touch-lease",directory)<0)goto fail;
-    if(input->lease_path && input->tools_right_inset>0) {
+    if(input->lease_path) {
         const char *ipc=getenv("XDG_RUNTIME_DIR");
         int generation=0;
         if(ipc && ipc[0]=='/' && !number("CHROMIUM_PLATFORM_GENERATION",1,INT32_MAX,&generation)) {

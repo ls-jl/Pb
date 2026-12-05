@@ -18,6 +18,8 @@
   "chromium/shared/pen-capture-route.h": "pen_browser/pen-capture-route.h",
   "chromium/shared/pen-renderer-state.h": "pen_browser/pen-renderer-state.h",
   "chromium/shared/pen-page-tools-edge.h": "pen_browser/pen-page-tools-edge.h",
+  "chromium/shared/pen-orientation.h": "pen_browser/pen-orientation.h",
+  "chromium/shared/pen-orientation-io.h": "pen_browser/pen-orientation-io.h",
   "chromium/shared/pen-keyboard-region.h": "pen_browser/pen-keyboard-region.h",
   "chromium/shared/pen-process-stamp.h": "pen_browser/pen-process-stamp.h",
   "chromium/shared/pen-webgl-sync-policy.h": "pen_browser/pen-webgl-sync-policy.h",
