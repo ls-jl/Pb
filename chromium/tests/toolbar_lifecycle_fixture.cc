@@ -118,6 +118,7 @@ struct Timer {
 };
 struct Departure {bool busy()const{return false;}};
 struct Keyboard {bool open=false;bool IsLocalOpen()const{return open;}};
+struct FileChooserBoundary {unsigned cancellations=0;void Cancel(){++cancellations;}};
 struct Permissions {void RevokeAll(){}};
 struct ExtensionBoundary {
   bool suspended=false;std::function<void()> on_suspend;
@@ -143,6 +144,7 @@ struct Window {
   struct {BrowserContext value;BrowserContext* get(){return &value;}} context_;
   Departure tab_departure_;
   Keyboard* keyboard_=nullptr;
+  FileChooserBoundary chooser;FileChooserBoundary* file_chooser_=&chooser;
   Surface* extension_surface_=nullptr;
   Surface* extension_permission_prompt_=nullptr;
   Timer toolbar_timer_,capsule_animation_;
