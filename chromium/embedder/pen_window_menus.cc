@@ -1021,6 +1021,9 @@ void Window::RebuildPanel(int scroll_offset) {
           base::BindRepeating(&Window::ToggleOrientationLock,weak_factory_.GetWeakPtr()),
           Text(automatic?"rotation_lock":"auto_rotation")));
       rotation_button->SetEnabled(orientation_ && orientation_->state().has_value());
+      rotation_button->SetImageModel(views::Button::STATE_NORMAL,ui::ImageModel::FromVectorIcon(
+          automatic?vector_icons::kLockIcon:vector_icons::kSyncIcon,Foreground(dark_),20));
+      rotation_button->SetTooltipText(Text(automatic?"rotation_lock":"auto_rotation"));
       rotation_button->SetPreferredSize(gfx::Size(PageToolsContentWidth(bounds.width)-2*kPageToolsPadding,kPageToolsButtonHeight));
       double default_zoom=1;
       base::StringToDouble(Preference(state_.profile.settings,"page_zoom"),&default_zoom);
@@ -1344,7 +1347,12 @@ void Window::RebuildPanel(int scroll_offset) {
       row(Text(state && state->automatic?"rotation_lock":"auto_rotation"),
           base::BindRepeating(&Window::ToggleOrientationLock,weak_factory_.GetWeakPtr()),false,state.has_value());
       if(state) {
-        const char* status=state->sensor==PEN_ORIENT_UNAVAILABLE?"rotation_sensor_unavailable":
+        const char* status=state->sensor==PEN_SENSOR_UNAVAILABLE?"rotation_sensor_unavailable":
+            state->sensor==PEN_SENSOR_BUSY && (state->automatic || state->calibration_step)?"rotation_sensor_busy":
+            state->sensor==PEN_SENSOR_CONTROL_FAILED?"rotation_sensor_control_failed":
+            state->sensor==PEN_SENSOR_READ_FAILED?"rotation_sensor_read_failed":
+            state->sensor==PEN_SENSOR_RESTORE_FAILED?"rotation_sensor_restore_failed":
+            state->sensor==PEN_SENSOR_HELPER_FAILED?"rotation_sensor_helper_failed":
             state->reason==PEN_ORIENT_TIMEOUT?"rotation_timeout":state->reason==PEN_ORIENT_STORAGE?"rotation_storage":
             state->reason==PEN_ORIENT_INVALID_GEOMETRY?"rotation_invalid_geometry":
             state->reason==PEN_ORIENT_INTERRUPTED?"rotation_interrupted":

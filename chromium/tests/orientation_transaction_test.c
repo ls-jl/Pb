@@ -71,6 +71,11 @@ int main(void)
     struct weston_output output={.compositor=&compositor};
     wl_list_init(&output.head_list);
     struct pen_rotation *r=pen_rotation_create(&output,NULL,output_idle,NULL);assert(r);
+    sensor_exited(r,3<<8);assert(r->state.sensor==PEN_SENSOR_BUSY);
+    sensor_exited(r,4<<8);assert(r->state.sensor==PEN_SENSOR_CONTROL_FAILED);
+    sensor_exited(r,5<<8);assert(r->state.sensor==PEN_SENSOR_READ_FAILED);
+    sensor_exited(r,6<<8);assert(r->state.sensor==PEN_SENSOR_RESTORE_FAILED);
+    sensor_exited(r,SIGKILL);assert(r->state.sensor==PEN_SENSOR_HELPER_FAILED);
     r->prefs.automatic=0;
     request(r,PEN_ORIENT_MANUAL,1);
     assert(r->state.phase==PEN_ORIENT_PREPARING && r->state.mode==0 && blocked && !transforms);

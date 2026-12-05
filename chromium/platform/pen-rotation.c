@@ -55,6 +55,14 @@ static bool save(struct pen_rotation *r)
     if(pen_orientation_write(r->directory,"orientation-preferences.v1",&r->prefs,sizeof(r->prefs),true))return true;
     r->state.reason=PEN_ORIENT_STORAGE;return false;
 }
+static void sensor_exited(struct pen_rotation *r,int status)
+{
+    if(WIFEXITED(status) && WEXITSTATUS(status)==0)return;
+    int code=WIFEXITED(status)?WEXITSTATUS(status):-1;
+    r->state.sensor=code==3?PEN_SENSOR_BUSY:code==4?PEN_SENSOR_CONTROL_FAILED:
+        code==5?PEN_SENSOR_READ_FAILED:code==6?PEN_SENSOR_RESTORE_FAILED:PEN_SENSOR_HELPER_FAILED;
+    weston_log("Pen orientation sensor: status=%u\n",r->state.sensor);
+}
 static void stop_sensor(struct pen_rotation *r)
 {
     if(r->sensor_source){wl_event_source_remove(r->sensor_source);r->sensor_source=NULL;}
@@ -64,7 +72,8 @@ static void stop_sensor(struct pen_rotation *r)
     if(r->sensor_pid>0) {
         int status;
         pid_t done=waitpid(r->sensor_pid,&status,WNOHANG);
-        if(done==r->sensor_pid || (done<0 && errno==ECHILD))r->sensor_pid=-1;
+        if(done==r->sensor_pid){sensor_exited(r,status);r->sensor_pid=-1;}
+        else if(done<0 && errno==ECHILD)r->sensor_pid=-1;
     }
 }
 static bool interactive(struct pen_rotation *r)
@@ -127,12 +136,12 @@ static void start_sensor(struct pen_rotation *r)
     const char *root=getenv("CHROMIUM_RUNTIME_ROOT");
     char helper[4096];
     int n=root?snprintf(helper,sizeof(helper),"%s/pen-orientation-sensor",root):-1;
-    if(n<1 || n>=(int)sizeof(helper) || access(helper,X_OK) ||
-       access("/sys/kernel/gsensor/axis_data",R_OK)) {r->state.sensor=PEN_ORIENT_UNAVAILABLE;return;}
+    if(access("/sys/kernel/gsensor/axis_data",R_OK)){r->state.sensor=PEN_SENSOR_UNAVAILABLE;return;}
+    if(n<1 || n>=(int)sizeof(helper) || access(helper,X_OK)){r->state.sensor=PEN_SENSOR_HELPER_FAILED;return;}
     int control[2],samples[2];
-    if(pipe2(control,O_CLOEXEC)) {r->state.sensor=PEN_ORIENT_UNAVAILABLE;return;}
+    if(pipe2(control,O_CLOEXEC)) {r->state.sensor=PEN_SENSOR_HELPER_FAILED;return;}
     if(socketpair(AF_UNIX,SOCK_SEQPACKET|SOCK_NONBLOCK|SOCK_CLOEXEC,0,samples)) {
-        close(control[0]);close(control[1]);r->state.sensor=PEN_ORIENT_UNAVAILABLE;return;
+        close(control[0]);close(control[1]);r->state.sensor=PEN_SENSOR_HELPER_FAILED;return;
     }
     posix_spawn_file_actions_t actions;posix_spawn_file_actions_init(&actions);
     posix_spawn_file_actions_adddup2(&actions,control[0],STDIN_FILENO);
@@ -150,11 +159,11 @@ static void start_sensor(struct pen_rotation *r)
     pid_t pid=-1;int rc=posix_spawn(&pid,helper,&actions,&attributes,args,environment);
     posix_spawnattr_destroy(&attributes);
     posix_spawn_file_actions_destroy(&actions);close(control[0]);close(samples[1]);
-    if(rc){close(control[1]);close(samples[0]);r->state.sensor=PEN_ORIENT_UNAVAILABLE;return;}
+    if(rc){close(control[1]);close(samples[0]);r->state.sensor=PEN_SENSOR_HELPER_FAILED;return;}
     r->sensor_pid=pid;r->sensor_control=control[1];r->sensor_fd=samples[0];
     r->sensor_source=wl_event_loop_add_fd(wl_display_get_event_loop(r->output->compositor->wl_display),
         r->sensor_fd,WL_EVENT_READABLE,sensor_ready,r);
-    if(!r->sensor_source){r->state.sensor=PEN_ORIENT_UNAVAILABLE;stop_sensor(r);}
+    if(!r->sensor_source){r->state.sensor=PEN_SENSOR_HELPER_FAILED;stop_sensor(r);}
 }
 static void finish(struct pen_rotation *r,bool success)
 {
@@ -238,7 +247,8 @@ static int tick(void *data)
     struct pen_rotation *r=data;uint64_t now=now_ns();
     if(r->sensor_pid>0) {
         int status;pid_t done=waitpid(r->sensor_pid,&status,WNOHANG);
-        if(done==r->sensor_pid || (done<0 && errno==ECHILD))r->sensor_pid=-1;
+        if(done==r->sensor_pid){sensor_exited(r,status);r->sensor_pid=-1;}
+        else if(done<0 && errno==ECHILD)r->sensor_pid=-1;
     }
     if(!r->shell)r->shell=weston_plugin_api_get(r->output->compositor,PEN_SHELL_GEOMETRY_API,sizeof(*r->shell));
     handle_request(r);
