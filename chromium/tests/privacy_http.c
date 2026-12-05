@@ -24,6 +24,7 @@ static bool allowed_fixture(const char* path) {
   static const char* const paths[]={
     "/data-seat.html","/privacy-frame.html","/privacy-sw.js","/ime-controls.html","/dialog-seat.html",
     "/input-seat.html","/native-ime-seat-frame.html",
+    "/live-orientation.html",
     "/capture-consent.html","/capture-audio.html","/capture-camera.html","/capture-av.html","/capture-encode.js","/capture-ordinary.html","/capture-frame.html","/remote-rtc-seat.html",
     "/rotation-seat.html","/rotation-webgl.js","/compare-scroll.html","/gpu-recovery.html","/gpu-kernel-reset.html","/gpu-frame-integrity.html","/gpu-recovery-rtc.js","/gpu-recovery-h264.mp4","/native-webgl-performance.html","/settings-seat.html",
     "/media-seat.html","/test-720p30.mp4","/mse-seat.html","/mse-720.mp4","/mse-360.mp4",

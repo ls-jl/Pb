@@ -1,5 +1,122 @@
 # Chromium Rotation, Session Restoration And Keyboard Identity
 
+## 2026-12-05: Live Rotation Replaces Ordinary Exit 72
+
+The sections below this update are historical restart-path evidence, not the
+current rotation implementation or a new fallback authorization.
+
+- `dev` adds a platform-owned orientation controller, four resolver-generated
+  geometries, and session/generation/geometry-epoch-bound requests and replies.
+  Ordinary manual selection does not emit 72, restart Weston, reload a document,
+  rebuild WebGL, change the DRM mode, or change the GPU provider. Exit 72 remains
+  understood for old clients only.
+- Scanout retains the old framebuffer while the native UI and xdg configure
+  barrier prepare the new geometry. New frames carry an epoch and use the
+  existing fence/KMS retirement rules. Deadline, rollback and stale-frame tests
+  exercise production callbacks; this is a hot cut, not a rotation animation.
+- Automatic mode defaults on but requires the two-pose mounting calibration
+  before its first sensor-driven change. Manual selection locks only after a
+  successful presentation. Preferences and calibration are device/app state,
+  independent of browser Profiles. The Camera-compatible guard samples at
+  200 ms, requires 600 ms of stable eligible gravity, and restores only reporting
+  that it enabled. No Camera runtime, frequency, wake or calibration writes are
+  used. Missing/busy/control/read/restore/helper failures remain distinguishable.
+- Fullscreen tools default on and expose an orientation lock action. Native
+  keyboard reflow preserves the actual editing target, text and selection.
+  Touch admission pauses for a transaction and still uses the configured
+  evdev/Wayland path, host focus lease and system-edge ownership.
+
+### Device Evidence
+
+Same private diagnostic AMR, version 1.1.3, SHA256:
+`2ed3483d8b60a500a4c36ad23619d21f992c92c28ba8d11ad545c982b282bcbe`.
+The test data directory and loopback fixtures are separate from normal browser
+data; the AMR is not a release or a user distribution package.
+
+Supplemental final engine/UI AMR SHA256:
+`fb7ed3294d2d1dc7d0912b0c5c1b984a29ceab82262d8d59f43e8ccd9fe0579f`.
+Ordinary Y02, Orange and Y02-1 each additionally passed four GPU and four CPU
+turns with that build, including the expected logical canvas quadrant for each
+trusted test touch. Their fullscreen side-tool screenshots show the new icon,
+retain fullscreen, and record no leaked webpage DOWN for the opening swipe.
+The final lock-warning reset followed these windows and has production-state
+ASan/UBSan, ARM64 and source-bound runtime qualification rather than another
+installation cycle.
+
+| Device | GPU Turns | CPU Turns | Observed GPU / CPU Duration | H.264 |
+| --- | --- | --- | --- | --- |
+| ordinary Y02 | 20 passed | 20 passed | 242-548 / 247-424 ms | Continuous MPP frames across four directions |
+| Orange / Y01 | 20 passed | 20 passed | 270-657 / 284-460 ms | Fullscreen MPP frames across four directions |
+| Y02-1 | 20 passed | 20 passed | 239-435 / 242-403 ms | Fullscreen MPP frames across four directions |
+| CHERRY | Not accepted | Not accepted | Installation/host control blocked | Not run |
+| Y07 | Offline | Offline | Unknown | Not run |
+
+Durations include ADB submission and polling, not isolated native presentation
+latency. Each backend window checks document identity, frame progress, screen
+geometry/orientation, and native DOWN after the first four geometry commits.
+The sequence includes same-size 180-degree changes. GPU windows verify four
+known RGBA values, zero context loss/errors, and owned-plane DRM captures.
+Sampled completed frames are correct; these captures do not certify every
+intermediate physical panel frame. Media properties identify
+`PenMppVideoDecoder`, and decoded frame counts increase throughout rotation.
+Physical audibility is not certified by decoder/PCM state.
+
+Ordinary Y02 additionally exercised the actual rotation menu through evdev,
+fullscreen WebGL/tools/lock, and an open native keyboard preserving controlled
+text and selection. These earlier checks preceded the final output-metrics fix.
+The final 20-turn windows include the output-metrics fix. Multitouch/system-panel,
+official IME, virtual-canvas and Profile-switch continuity still need their full
+device matrix; physical gravity calibration/tilt has not been performed.
+
+CHERRY's first installation hit a kernel OOM and restarted MiniApp before the
+test browser started. The original AMR/data were restored. A second attempt
+staged the AMR on private disk instead of tmpfs, but the firmware Home request
+timed out before candidate installation. No further retry, forced host restart
+or system change was made. Its original contract/data/boot remain intact;
+the first OOM means host-PID continuity cannot be claimed for CHERRY.
+
+### Qualification And Cleanup
+
+Device findings fixed before the completed three-device windows:
+
+1. HaasUI strips ZIP execute bits: explicitly restore the new guard executable.
+2. Idle seats do not poll admission: refresh the current lease for rotation
+   without weakening focus, freshness, system-panel or input ownership checks.
+3. Include rotation records in exact, non-recursive supervisor IPC cleanup.
+4. Complete the Wayland output-metrics batch after Weston 10's xdg logical-size
+   events; otherwise `screen` dimensions/type can lag one turn behind viewport.
+
+The final lock icon, sensor error categories and additional state validation
+were added after the 20-turn windows and are covered by the supplemental
+four-turn/device checks. Production state/guard tests run under ASan/UBSan,
+and the final engine/platform/JSAPI were rebuilt. Final engine
+SHA256 is `7030092a9ecbb18ba734b9eb46e1bffaa30f3d416665edd7796dd003e6f81746`.
+Final source-bound runtime, dependency/license replay and actual CHERRY 2.29
+provider checks pass. This does not constitute a real glibc 2.31-device test or
+physical exercise of every injected failure category.
+
+A supplemental capture initially stopped because the selected plane changed
+framebuffers during readback. This was an observer refusal, not a GPU crash.
+Correctness captures now hold only the controlled fixture's last drawn frame
+after resize, keep the context/document alive, and resume in `finally`; such
+windows are not used as performance measurements. GPU/CPU image names are
+distinct in the updated actor. The unpaused 20-turn records remain separate.
+
+All four original AMRs and normal database/Cookie/storage hashes were verified
+after restoration. Test processes, forwards, test directories and the three
+early stale IPC directories were removed. The three exercised owned planes are
+released; GPU module-name sets, reporting state, boot IDs and screen timeouts
+match their baselines. MiniApp stayed alive on the three completed devices;
+CHERRY's initial installation OOM is the exception. No version bump, release,
+push or change to another worktree was made.
+
+Private evidence and reproducible actors:
+`/srv/Pb-build/Pb/builds/orientation-20261205/`.
+Final runtime:
+`/srv/Pb-build/Pb/builds/orientation-20261205/pen/runtimes/pen-m150-7030092a9ecb-0e6903482a98cace`.
+Superseded private trial expansions/payloads were retired after sealed-AMR/hash
+checks; source, device original AMRs, final artifacts and test records remain.
+
 ## Fixes
 
 - MiniApp rotation exit 72 deliberately supplies `about:blank` as a restore
