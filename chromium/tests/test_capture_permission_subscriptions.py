@@ -19,7 +19,7 @@ def fixture_code(source):
     # private access are adapted to the host boundary stubs, not method bodies.
     header = re.sub(r'^#include[^\n]*', '', header, flags=re.MULTILINE)
     header = re.sub(r'\boverride\b', '', header).replace('private:', 'public:')
-    helpers = source[source.index('unsigned Mask('):source.index('class DocumentGrant final')]
+    helpers = source[source.index('bool SensorPermission('):source.index('class DocumentGrant final')]
     methods = source[source.index('CapturePermissions::CapturePermissions()'):]
     methods = methods[:methods.rindex('}  // namespace pen')]
     for name, body in {

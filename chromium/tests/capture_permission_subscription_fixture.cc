@@ -106,7 +106,7 @@ static bool IsUrlPotentiallyTrustworthy(const GURL& url) {
 namespace blink { enum class PermissionType { AUDIO_CAPTURE,VIDEO_CAPTURE }; }
 namespace blink::mojom {
 enum class PermissionStatus { ASK,GRANTED,DENIED };
-enum class PermissionName { AUDIO_CAPTURE,VIDEO_CAPTURE,OTHER };
+enum class PermissionName { AUDIO_CAPTURE,VIDEO_CAPTURE,OTHER,SENSORS };
 struct CameraDevice { bool panTiltZoom=false; };
 struct PermissionDescriptorExtension {
   bool camera=true;CameraDevice device;
