@@ -31,6 +31,9 @@ inline int ReadDirectBrowserPreference(const std::string& work) {
     if(!lstat((path+suffix).c_str(),&st)) {if(!S_ISREG(st.st_mode) || st.st_nlink!=1)return 1;}
     else if(errno!=ENOENT)return 1;
   }
+  // Chromium builds SQLite with SQLITE_OMIT_AUTOINIT. This helper is a fresh
+  // process, unlike BrowserStore; opening an existing database first crashes.
+  if(sqlite3_initialize()!=SQLITE_OK)return 1;
   sqlite3* raw=nullptr;
   const int opened=sqlite3_open_v2(path.c_str(),&raw,SQLITE_OPEN_READONLY|SQLITE_OPEN_NOFOLLOW,nullptr);
   std::unique_ptr<sqlite3,decltype(&sqlite3_close)> database(raw,&sqlite3_close);

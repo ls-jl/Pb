@@ -1,5 +1,31 @@
 # Chromium Rotation, Session Restoration And Keyboard Identity
 
+## 2026-12-06 Startup Preference Crash Found During Packaging
+
+The preceding normal package's `pen-update-verify startup-preference` exits with
+SIGSEGV (139) on both CHERRY and ordinary Y02 when their existing browser
+database is present. This was reproduced using its read-only mode; no Profile
+or preference was reset. Chromium's SQLite configuration explicitly enables
+`SQLITE_OMIT_AUTOINIT`, whereas the original host regression linked the system
+SQLite library and initialized it while constructing the fixture.
+
+`ReadDirectBrowserPreference` now explicitly checks `sqlite3_initialize()` before
+opening the existing database, just as BrowserStore already initializes SQLite.
+The regression shuts SQLite down after fixture creation and additionally links
+the actual Chromium amalgamation with its pinned configuration flags under
+ASan/UBSan. Initialization/read failures remain failures and never replace user
+data. The MiniApp entry now keeps the offline periodic table on an unavailable,
+throwing or invalid preference response, rather than navigating to an error
+launcher and unexpectedly skipping the default first page. Explicitly enabled
+direct-browser entry is unchanged.
+
+The periodic-table, actual Page entry and cold no-autoinit SQLite regressions
+pass. Rebuilt-helper device readback and the new ordinary package are still to
+be recorded. CHERRY flicker is a separate investigation: 100 read-only samples
+showed valid focus leases (maximum sampled age about 100 ms) and a continuously
+bound Smart0 framebuffer. A later withdrawn plane corresponded to actual screen
+power state 4, not evidence of flicker or a reason to relax the display lease.
+
 ## 2026-12-06 Follow-up: Static Pages Stall After One Rotation
 
 The installed normal AMR SHA256

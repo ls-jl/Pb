@@ -46,9 +46,16 @@ function fixture(reply) {
 for (const reply of [null, {}, { directBrowser: 'true' }, '{bad']) {
   const { entry, calls } = fixture(reply)
   await entry.show()
-  assert.equal(calls.length, 1)
-  assert.equal(calls[0][0], 'browser')
-  assert.equal(calls[0][1].autoLaunchBlocked, true)
+  await entry.show()
+  assert.deepEqual(calls, ['table'], 'unreadable preferences preserve the default periodic table')
+}
+for (const failure of ['missing', 'throw', 'reject']) {
+  const { entry, calls, native } = fixture(null)
+  if (failure === 'missing') delete native.getStartupPreference
+  if (failure === 'throw') native.getStartupPreference = () => { throw new Error('this object call is disabled') }
+  if (failure === 'reject') native.getStartupPreference = async () => { throw new Error('startup_preference_unavailable') }
+  await entry.show(); entry.hide(); await entry.show()
+  assert.deepEqual(calls, ['table'], 'native startup errors must not skip the table, launch, or start uploads')
 }
 {
   const { entry, calls, native } = fixture({ directBrowser: true })

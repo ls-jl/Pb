@@ -50,8 +50,9 @@ export class BrowserEntry {
     } catch (error) {
       if (!this.visible || epoch !== this.epoch) return
       this.finished = true
-      this.navigate('browser', { browserMode: 'last', autoLaunchBlocked: true,
-        browserStatus: error && error.message || '读取启动偏好失败，可手动启动浏览器' })
+      // Unknown preferences never authorize direct entry. The offline table
+      // remains usable even when the optional native preference reader fails.
+      if (!this.tableMounted) { this.tableMounted = true; this.table() }
     } finally { if (epoch === this.epoch) this.pending = false }
   }
   hide() {
