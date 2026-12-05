@@ -53,12 +53,19 @@ class ProfileTests(unittest.TestCase):
         before,after=old.pop('source_files'),new.pop('source_files')
         self.assertEqual(old,new)
         self.assertEqual(set(after)-set(before),{'pen_browser/pen_process_resources.h',
-                                                'pen_browser/pen-process-identity.h'})
+                                                'pen_browser/pen-process-identity.h',
+                                                'pen_browser/pen-keyboard-region.h',
+                                                'pen_browser/pen_keyboard_edge_contacts.h',
+                                                'pen_browser/pen_keyboard_edge_contacts.cc'})
         self.assertEqual({name for name in before if before[name]!=after[name]},
-                         {'pen_browser/BUILD.gn'})
+                         {'pen_browser/BUILD.gn','pen_browser/pen_centered_ime.mojom',
+                          'third_party/blink/public/web/web_pen_internal_page.h'})
         for name,path in {'BUILD.gn':'embedder/BUILD.gn',
                           'pen_process_resources.h':'embedder/pen_process_resources.h',
                           'pen-process-identity.h':'shared/pen-process-identity.h',
+                          'pen-keyboard-region.h':'shared/pen-keyboard-region.h',
+                          'pen_keyboard_edge_contacts.h':'embedder/pen_keyboard_edge_contacts.h',
+                          'pen_keyboard_edge_contacts.cc':'embedder/pen_keyboard_edge_contacts.cc',
                           'pen_keyboard_grapheme.h':'embedder/pen_keyboard_grapheme.h'}.items():
             self.assertEqual(after['pen_browser/'+name],hashlib.sha256((root/path).read_bytes()).hexdigest())
     def test_native_ota_ui_profile_only_adds_the_owned_dom_interface(self):
@@ -71,12 +78,31 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual({name for name in before if before[name]!=after[name]},
                          {'pen_browser/pen_centered_ime.mojom'})
         self.assertEqual(after['pen_browser/pen_centered_ime.mojom'],
-                         hashlib.sha256((root/'embedder/pen_centered_ime.mojom').read_bytes()).hexdigest())
-        patch=(root/'patches/0820-native-internal-page-presentation.patch').read_text()
-        header=patch.split('@@ -0,0 +1,',1)[1].split(' @@\n',1)[1].split('diff --git ',1)[0]
-        text='\n'.join(line[1:] for line in header.splitlines() if line.startswith('+'))+'\n'
+                         '35a3c81f6fdc6e740d1d03818bd87aff932067efd2b3e0b9752ac073501511a3')
         self.assertEqual(after['third_party/blink/public/web/web_pen_internal_page.h'],
-                         hashlib.sha256(text.encode()).hexdigest())
+                         'a33611533962960dca258bf5dada4c58bc1896ffe675f11a8d84256b9035bfb1')
+    def test_live_rotation_profile_only_rebinds_calibration_row_fields(self):
+        root=Path(__file__).resolve().parents[1]
+        old=json.loads((root/'licenses/engine-metadata-d309-local-extensions-uid.json').read_text())
+        new=json.loads((root/'licenses/engine-metadata-d309-live-rotation.json').read_text())
+        before,after=old.pop('source_files'),new.pop('source_files')
+        self.assertEqual(old,new)
+        self.assertEqual(set(before),set(after))
+        self.assertEqual({name for name in before if before[name]!=after[name]},
+                         {'pen_browser/pen_centered_ime.mojom',
+                          'third_party/blink/public/web/web_pen_internal_page.h'})
+        self.assertEqual(after['pen_browser/pen_centered_ime.mojom'],
+                         hashlib.sha256((root/'embedder/pen_centered_ime.mojom').read_bytes()).hexdigest())
+        with tempfile.TemporaryDirectory() as temporary:
+            for name in ('0820-native-internal-page-presentation.patch',
+                         '0890-document-bound-internal-images.patch',
+                         '0930-native-orientation-calibration-diagram.patch'):
+                subprocess.run(['git','apply',
+                    '--include=third_party/blink/public/web/web_pen_internal_page.h',
+                    str(root/'patches'/name)],cwd=temporary,check=True)
+            header=Path(temporary)/'third_party/blink/public/web/web_pen_internal_page.h'
+            self.assertEqual(after['third_party/blink/public/web/web_pen_internal_page.h'],
+                             hashlib.sha256(header.read_bytes()).hexdigest())
     def test_tab_navigation_profile_only_rebinds_the_reviewed_local_gn_source(self):
         root=Path(__file__).resolve().parents[1]
         old=json.loads((root/'licenses/engine-metadata-d309-memory-system.json').read_text())
