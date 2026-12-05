@@ -26,6 +26,27 @@ showed valid focus leases (maximum sampled age about 100 ms) and a continuously
 bound Smart0 framebuffer. A later withdrawn plane corresponded to actual screen
 power state 4, not evidence of flicker or a reason to relax the display lease.
 
+The cold reader then exposed a second production/default mismatch:
+`SQLITE_DEFAULT_LOCKING_MODE=1` caused a write-lock request on its O_RDONLY
+database FD (EBADF, extended code 3850 / SQLITE_IOERR_LOCK). Like BrowserStore,
+the helper now sets connection-local `PRAGMA locking_mode=NORMAL` before reading.
+The real-source regression includes both relevant Chromium configuration flags,
+not only OMIT_AUTOINIT. Structured fixed-stage/numeric errors contain no paths,
+SQL values or input content. Rebuilt read-only helper SHA256
+`4c99d525e6bb77c40e21bdc18217befd600dd02b153c7474f1e59f0ae3e7e46c`
+returns the expected default result 0 against existing CHERRY and ordinary Y02
+data. No preference was cleared or rewritten. A diagnostic using a noncanonical
+package/data alias initially failed; subsequent runs use the same native-context
+canonical data directory as UpdateBridge.
+
+Six actual CHERRY Smart0 scanout frames were captured via legacy GETFB/PRIME
+with DMA-BUF CPU read synchronization. GETFB2 is unavailable on this kernel;
+Falcon-only capture shows the hole rather than the browser. The six browser
+frames are byte-identical and show the current Baidu page and capsule, with no
+captured black frame. This does not establish the absence or cause of an
+intermittent/physical flicker. No speculative driver or permission relaxation
+was made. Private observations belong to the current build directory.
+
 ## 2026-12-06 Follow-up: Static Pages Stall After One Rotation
 
 The installed normal AMR SHA256

@@ -23,6 +23,10 @@ with tempfile.TemporaryDirectory(prefix='pen-startup-test-') as folder:
         assert '"SQLITE_OMIT_AUTOINIT"' in flags.read_text()
         defines=ast.literal_eval(flags.read_text().split('sqlite_chromium_configuration_flags =',1)[1].strip())
         assert isinstance(defines,list) and all(isinstance(flag,str) and flag.startswith('SQLITE_') for flag in defines)
+        common=ast.literal_eval((chromium/'third_party/sqlite/sqlite_common_configuration_flags.gni').read_text().split(
+            'sqlite_common_configuration_flags =',1)[1].strip())
+        assert 'SQLITE_DEFAULT_LOCKING_MODE=1' in common and 'SQLITE_THREADSAFE=1' in common
+        defines+=['SQLITE_DEFAULT_LOCKING_MODE=1','SQLITE_THREADSAFE=1']
         obj=Path(folder)/'sqlite.o'
         subprocess.run(['cc','-O1','-g',*['-D'+flag for flag in defines],'-DSQLITE_THREADSAFE=1',
             '-DSQLITE_OMIT_LOAD_EXTENSION','-fsanitize=address,undefined','-fno-pie',
@@ -35,7 +39,7 @@ with tempfile.TemporaryDirectory(prefix='pen-startup-test-') as folder:
             '-o',str(native)],check=True,timeout=60)
         subprocess.run([str(native)],check=True,timeout=20,env=dict(os.environ,
             ASAN_OPTIONS='halt_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1'))
-        print('Actual Chromium SQLite with OMIT_AUTOINIT: cold process read passed')
+        print('Actual Chromium SQLite with OMIT_AUTOINIT and EXCLUSIVE default: cold/WAL reads passed')
     else:
         print('SKIP no-autoinit source check: provide CHROMIUM_SOURCE')
 print('Startup preference: missing/default, Profile isolation, WAL, damaged database, invalid value/schema, symlinks and orphaned state passed')
