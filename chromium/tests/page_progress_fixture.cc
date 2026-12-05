@@ -62,7 +62,8 @@ struct ChromeLayout:views::LayoutManager {
     void SetCapsuleClearance(int y){top=y;}
     int capsule_clearance()const{return top;}
   } web;
-  views::View toolbar,recovery,dismiss,header,tabs,dialog,capture,indicator,internal;
+  views::View toolbar,recovery,dismiss,header,tabs,dialog,capture,indicator,internal,chooser;
+  views::View* chooser_=&chooser;
   views::View* internal_=&internal;
   views::View audio;views::View* audio_notice_=&audio;
   AddressView address;
@@ -78,7 +79,7 @@ struct ChromeLayout:views::LayoutManager {
   CapsuleState capsule;CapsuleState* capsule_=&capsule;
   bool dark=false,forward=false;bool* dark_=&dark;bool* can_forward_=&forward;
   bool rounded_=false,tall_display_=false,fullscreen=false;
-  int navigation_height_=0;
+  int navigation_height=0;const int* navigation_height_=&navigation_height;
   bool* fullscreen_=&fullscreen;
   struct SyncTail { void Run() {} } sync_scroll_tail_;
   UiRect last_capsule_{};
@@ -92,6 +93,8 @@ struct Root {
   views::ProgressBar* AddChildView(std::unique_ptr<views::ProgressBar> p){value=std::move(p);return value.get();}
 };
 struct Window {
+  struct FileChooserBoundary {unsigned cancellations=0;void Cancel(){++cancellations;}} chooser;
+  FileChooserBoundary* file_chooser_=&chooser;
   bool closing_=false,exiting_=false,recovery_needed_=false;
   Contents contents;Contents* contents_=&contents;Root owner;
   Root* root_=&owner;
@@ -170,6 +173,7 @@ static void LoadingLifecycle() {
   w.LoadProgressChanged(.2);assert(!p.GetVisible());
   w.contents.loading=true;w.DidStartLoading();w.LoadProgressChanged(.6);
   w.ResetContents();assert(!p.GetVisible()&&p.value==0);
+  assert(w.chooser.cancellations==1);
   assert(!w.capsule_web_gesture_ && w.capsule_animation_.stops==1 && w.toolbar_visibility_epoch_==1);
   assert(w.toolbar_input_.removed==1 && w.toolbar_widget_lifetime_.removed==1);
   w.DidStartLoading();w.LoadProgressChanged(1.1);assert(p.value==1&&!p.GetVisible());
