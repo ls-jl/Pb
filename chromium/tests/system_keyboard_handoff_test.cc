@@ -202,6 +202,8 @@ class KeyboardMailbox {
   }
 };
 struct View {
+  bool protected_edge_ready = false;
+  void SetProtectedEdgeReady(bool value) { protected_edge_ready = value; }
   bool visible = true;
   int cancels = 0;
   void CancelHeldKeys() { ++cancels; }
