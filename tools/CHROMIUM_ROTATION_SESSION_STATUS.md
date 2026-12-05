@@ -43,6 +43,16 @@ The final lock-warning reset followed these windows and has production-state
 ASan/UBSan, ARM64 and source-bound runtime qualification rather than another
 installation cycle.
 
+The compositor's actual `sigchld_handler` reaps all children with `waitpid(-1)`.
+Sensor errors therefore also travel as typed packets on the existing bounded
+sampling socket; READABLE+HUP drains the error before closing the channel.
+Production callback tests cover an already-reaped child, and real guard tests
+cover busy/read failures and borrowed reporting. A final native ARM64 probe on
+ordinary Y02, Orange and Y02-1 confirms reporting returns from enabled to its
+original 0 and a second guard reports busy over the socket even after its exit
+status has been consumed. This is lease/error-transport evidence, not gravity
+pose calibration. The test-only probe is not part of the runtime.
+
 | Device | GPU Turns | CPU Turns | Observed GPU / CPU Duration | H.264 |
 | --- | --- | --- | --- | --- |
 | ordinary Y02 | 20 passed | 20 passed | 242-548 / 247-424 ms | Continuous MPP frames across four directions |
@@ -113,7 +123,7 @@ push or change to another worktree was made.
 Private evidence and reproducible actors:
 `/srv/Pb-build/Pb/builds/orientation-20261205/`.
 Final runtime:
-`/srv/Pb-build/Pb/builds/orientation-20261205/pen/runtimes/pen-m150-7030092a9ecb-0e6903482a98cace`.
+`/srv/Pb-build/Pb/builds/orientation-20261205/pen/runtimes/pen-m150-7030092a9ecb-10503f003720a1a1`.
 Superseded private trial expansions/payloads were retired after sealed-AMR/hash
 checks; source, device original AMRs, final artifacts and test records remain.
 
