@@ -20,8 +20,8 @@ class GLDamageTest(unittest.TestCase):
             binary = directory / 'test'
             subprocess.run(['cc', '-std=c11', '-O1', '-g', '-Wall', '-Wextra', '-Werror',
                 '-fsanitize=address,undefined', '-fno-pie', '-no-pie', '-I' + str(directory),
-                '-I' + str(headers), str(PROJECT / 'chromium/tests' / harness),
-                '-l:libpixman-1.so.0', '-o', str(binary)], check=True, timeout=60)
+                '-I' + str(headers), '-I' + str(headers.parent), str(PROJECT / 'chromium/tests' / harness),
+                '-l:libpixman-1.so.0', '-ldl', '-o', str(binary)], check=True, timeout=60)
             subprocess.run([str(binary)], check=True, timeout=10,
                 env=dict(os.environ, ASAN_OPTIONS='detect_leaks=1:halt_on_error=1', UBSAN_OPTIONS='halt_on_error=1'))
 

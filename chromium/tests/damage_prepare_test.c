@@ -20,14 +20,24 @@ struct pen_output {
     bool capturing,capture_deferred;
     struct pen_frame_trace *trace;
     struct pen_frame cpu[2];
+    void *rotation, *finish_timer;
+    bool frame_invalid, gl_damage_initialized;
+    struct timespec presented;
+    uint32_t geometry_epoch;
 };
 struct pen_backend { bool use_gl; struct { uint32_t current_fb; } kms; };
 static struct pen_backend instance;
 static bool fail_prepare;
 static unsigned gl_prepares,cpu_prepares,commits,failures;
+static bool rotation_ready=true;
+static unsigned deferred;
+static bool pen_rotation_repaint(void *rotation) { assert(!rotation); return rotation_ready; }
+static uint32_t pen_rotation_frame_epoch(void *rotation) { assert(!rotation); return 7; }
+static int wl_event_source_timer_update(void *timer,int delay)
+{ assert(!timer && delay==16); ++deferred; return 0; }
 static struct pen_backend *backend(struct weston_compositor *c) { assert(c); return &instance; }
 static void weston_compositor_read_presentation_clock(struct weston_compositor *c,struct timespec *now)
-{ (void)c; (void)now; assert(false); }
+{ assert(c && now); *now=(struct timespec){1,0}; }
 static void trace_scene(struct pen_output *output) { (void)output; assert(false); }
 static uint64_t monotonic_ns(void) { return 1; }
 static int paint_gl_frame(struct pen_output *output,pixman_region32_t *damage)
@@ -78,6 +88,13 @@ int main(void)
         assert(pixman_region32_contains_point(&compositor.primary_plane.damage,6,51,NULL));
     }
     assert(gl_prepares == 2 && cpu_prepares == 1 && commits == 1 && failures == 1);
+    rotation_ready=false; output.capturing=false;
+    pixman_region32_copy(&compositor.primary_plane.damage,&snapshot);
+    assert(repaint(&output.base,&snapshot,NULL)==0);
+    assert(deferred==1 && output.frame_invalid && !output.gl_damage_initialized);
+    assert(pixman_region32_equal(&compositor.primary_plane.damage,&snapshot));
+    assert(gl_prepares==2 && cpu_prepares==1 && commits==1 && failures==1);
+    assert(output.geometry_epoch==7);
     pixman_region32_fini(&snapshot); pixman_region32_fini(&expected);
     pixman_region32_fini(&compositor.primary_plane.damage);
     return 0;

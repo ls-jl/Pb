@@ -7,6 +7,7 @@
 #include <stddef.h>
 #include <errno.h>
 #include <pixman.h>
+#include "../platform/pen-output-fence.h"
 
 struct weston_output;
 struct renderer { void (*repaint_output)(struct weston_output *, pixman_region32_t *); };
@@ -21,6 +22,8 @@ struct pen_output {
     void *trace;
     int fence_fd;
     struct { size_t count; } acquire_fences;
+    struct pen_output_fence_api output_fence_api;
+    bool output_fence_checked, output_fence_eligible, output_fence_fallback;
 };
 struct gl { int (*create_fence_fd)(struct weston_output *); };
 struct pen_backend { struct gl *gl; };
@@ -32,6 +35,8 @@ static bool import_error,fence_error,watch_error;
 static bool region_failure;
 static bool collector_error;
 static unsigned collectors;
+static int gpu_prepare_failed(unsigned stage)
+{ assert(stage>=5 && stage<=7); return -1; }
 /* Source collection/ownership has its own actual-callback/pixman test. This
  * boundary keeps this harness focused on damage handoff and paint ordering. */
 static int collect_acquire_fences(struct pen_output *output)
