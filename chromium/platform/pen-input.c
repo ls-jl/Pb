@@ -983,8 +983,12 @@ fail:
 
 bool pen_input_rotation_allowed(struct pen_input *input)
 {
+    if(!input || !input->lease_path)return false;
+    /* An idle seat intentionally does not poll its gate. Rotation still needs
+     * the current host lease, including while touch delivery is suspended. */
+    read_gate(input,PEN_GATE_TIMER);
     uint64_t now=gate_clock_ns();
-    return input && input->display_visible && input->lease_path && now &&
+    return input->display_visible && now &&
         pen_touch_fresh(input->lease.observed_ns,now) && pen_focus_granted(input->lease.reason) &&
         input->lease.grant_ns && page_permitted(input);
 }
