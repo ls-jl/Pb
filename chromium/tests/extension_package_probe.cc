@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 #include "pen_browser/pen_extension_package.h"
 #include "pen_browser/pen_extension_catalog.h"
+#include "pen_browser/pen_session_restore.h"
 #include "base/json/json_reader.h"
 #include "base/values.h"
 #include <cstdio>
@@ -13,6 +14,7 @@
 #include "base/task/single_thread_task_executor.h"
 #include "components/crx_file/crx_creator.h"
 #include "crypto/keypair.h"
+#include "url/url_util.h"
 
 int main(int argc,char** argv) {
   base::AtExitManager exit;
@@ -21,6 +23,17 @@ int main(int argc,char** argv) {
   const auto arguments=base::CommandLine::ForCurrentProcess()->GetArgs();
   if(arguments.size()!=3)return 2;
   const base::FilePath source(arguments[0]),profile(arguments[1]);
+  if(arguments[2].starts_with("navigation-")) {
+    url::ScopedSchemeRegistryForTests schemes;
+    url::AddStandardScheme("chrome-extension",url::SCHEME_WITH_HOST);
+    const GURL requested(arguments[0]);
+    const bool accepted=pen::RestorableExtensionNavigation(requested);
+    if(arguments[2]=="navigation-user")
+      return accepted && pen::UserUrl(arguments[0],{})==requested.spec()?0:15;
+    if(arguments[2]=="navigation-normalized")
+      return accepted && requested.spec()=="chrome-extension://"+std::string(requested.host())+"/app.html"?0:16;
+    return accepted==(arguments[2]=="navigation-accept")?0:14;
+  }
   if(arguments[2].starts_with("catalog-")) {
     std::string bytes;if(!base::ReadFileToString(profile,&bytes))return 10;
     const auto model=base::JSONReader::ReadDict(bytes,base::JSON_PARSE_RFC);if(!model)return 11;

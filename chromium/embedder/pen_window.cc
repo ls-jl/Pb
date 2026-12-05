@@ -967,7 +967,9 @@ bool Window::OpenExtensionURL(const GURL& url) {
   return true;
 }
 void Window::Load(const GURL& url) {
-  if (!url.is_valid() || !(url.SchemeIsHTTPOrHTTPS() || url.SchemeIs("about") || url.SchemeIsFile())) return;
+  const bool extension = RestorableExtensionNavigation(url) &&
+      extensions_content::IsEnabledExtensionURL(context_.get(), url);
+  if (!url.is_valid() || !(url.SchemeIsHTTPOrHTTPS() || url.SchemeIs("about") || url.SchemeIsFile() || extension)) return;
   content::NavigationController::LoadURLParams params(url);
   params.override_user_agent = content::NavigationController::UA_OVERRIDE_TRUE;
   contents_->GetController().LoadURLWithParams(params);
