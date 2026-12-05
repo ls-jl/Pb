@@ -12,7 +12,7 @@ NAMES=('qa','qw','qe','qr','qt','qy','qu')
 KEYS={letter:((index+.5)*568/10,778) for index,letter in enumerate('qwertyuiop')}
 KEYS['a']=(55,870)
 TWENTY='q'*20
-PROFILES_PANEL,MANAGE_PANEL,EDIT_PANEL=10,11,16
+PROFILES_PANEL,MANAGE_PANEL,EDIT_PANEL=11,12,17
 
 
 def profile_key_points(initial,text):
