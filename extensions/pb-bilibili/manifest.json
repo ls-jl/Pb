@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Pb Bilibili",
+  "version": "0.1.0",
+  "description": "为触摸屏重排哔哩哔哩首页、搜索和视频页面，保留官方播放器。非哔哩哔哩官方扩展。",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAnHYwL7cvUWvmeJG/vXJrvtmOrhPqF3baX5pT5hPk+vuq/gQ2IniLMTVaDgG781bLn6Rkm31BWB1tXzHoJcY5uyrRtRd8pp987uH7s5SlGk5A+96zt6vYC1UUfnwuG8oWnMtN4/8zBjBGvzK7a/UVDqgXK4F775sNgRQK/SfsaBIvfQtbWZy/8AwTdF2CxaHVhQKji4XFaDnSgGkYCeWAP2mT6vyLqhFy+G2/JuGNjYSgvYmFInB+sdUjhK0Gb2lyL2RxnxvlBFID7vMicebOoWv9ckKHt5hz3D3BxBBS1uc65VS3C0R+X2h9mMl30r0Z5bBvU5wWg4YwtKSArDqSsQIDAQAB",
+  "permissions": ["storage", "declarativeNetRequest"],
+  "host_permissions": ["https://www.bilibili.com/*", "https://m.bilibili.com/*", "https://search.bilibili.com/*", "https://api.bilibili.com/*", "https://*.bilivideo.com/*", "https://*.bilivideo.cn/*"],
+  "background": {"service_worker": "background.js"},
+  "content_security_policy": {"extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; frame-src https://player.bilibili.com; connect-src 'self' https://api.bilibili.com https://www.bilibili.com https://search.bilibili.com; img-src 'self' https://hdslb.com https://*.hdslb.com; style-src 'self' 'unsafe-inline'"},
+  "action": {"default_title": "Pb Bilibili：开关见页面左侧设置"},
+  "content_scripts": [
+    {"matches": ["https://www.bilibili.com/*", "https://m.bilibili.com/*", "https://search.bilibili.com/*"], "js": ["identity.js"], "run_at": "document_start", "world": "MAIN"},
+    {"matches": ["https://www.bilibili.com/*", "https://m.bilibili.com/*", "https://search.bilibili.com/*"], "css": ["native.css"], "js": ["core.js", "content.js"], "run_at": "document_start", "world": "ISOLATED"}
+  ],
+  "web_accessible_resources": [{"resources": ["app.html", "ui.css", "icons/*.svg"], "matches": ["https://www.bilibili.com/*", "https://m.bilibili.com/*", "https://search.bilibili.com/*"]}]
+}

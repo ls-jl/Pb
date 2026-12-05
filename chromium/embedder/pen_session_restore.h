@@ -5,13 +5,23 @@
 #include "pen_browser/pen_browser_store.h"
 #include "pen_browser/pen_preferences.h"
 #include "url/gurl.h"
+#include <algorithm>
 
 namespace pen {
 inline bool RestoreTabsRequested(const Preferences& settings, bool resume) {
   return resume || PreferenceEnabled(settings, "restore_tabs");
 }
+inline bool RestorableExtensionNavigation(const GURL& url) {
+  const auto id = url.host();
+  return url.is_valid() && url.SchemeIs("chrome-extension") && !url.has_username() &&
+      !url.has_password() && !url.has_port() && id.size() == 32 &&
+      std::all_of(id.begin(), id.end(), [](char c) { return c >= 'a' && c <= 'p'; });
+}
 inline bool RestorableNavigation(const GURL& url) {
-  return url.is_valid() && (url.SchemeIsHTTPOrHTTPS() || url.SchemeIsFile() || url.SchemeIs("about"));
+  // Persistence validates structure, not authority. Actual navigation still
+  // resolves the enabled extension in this BrowserContext.
+  return url.is_valid() && (url.SchemeIsHTTPOrHTTPS() || url.SchemeIsFile() || url.SchemeIs("about") ||
+                            RestorableExtensionNavigation(url));
 }
 inline bool CanRestoreSession(const BrowserSnapshot& snapshot, bool resume) {
   // Opening Home intentionally discards the old session; a controlled restart

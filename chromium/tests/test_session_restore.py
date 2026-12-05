@@ -12,15 +12,30 @@ import unittest
 PROJECT = Path(__file__).resolve().parents[2]
 URL_BOUNDARY = r'''
 #include <string>
+#include <string_view>
+#include <glib.h>
 class GURL {
  public:
-  explicit GURL(std::string value) : value_(std::move(value)) {}
+  explicit GURL(std::string value) : value_(std::move(value)) {
+    GUri* uri = g_uri_parse(value_.c_str(), G_URI_FLAGS_NONE, nullptr);
+    if (uri) {
+      if (const char* host = g_uri_get_host(uri)) host_ = host;
+      user_ = g_uri_get_userinfo(uri) != nullptr;
+      port_ = g_uri_get_port(uri) >= 0;
+      g_uri_unref(uri);
+    }
+  }
   bool is_valid() const { return !value_.empty() && value_ != "https:///"; }
   bool SchemeIs(const char* scheme) const { return value_.starts_with(std::string(scheme) + ":"); }
   bool SchemeIsHTTPOrHTTPS() const { return SchemeIs("http") || SchemeIs("https"); }
   bool SchemeIsFile() const { return SchemeIs("file"); }
+  std::string_view host() const { return host_; }
+  bool has_username() const { return user_; }
+  bool has_password() const { return user_; }
+  bool has_port() const { return port_; }
  private:
-  std::string value_;
+  std::string value_, host_;
+  bool user_ = false, port_ = false;
 };
 '''
 
@@ -44,7 +59,7 @@ class RestoreTests(unittest.TestCase):
                                     env=dict(os.environ, ASAN_OPTIONS='halt_on_error=1:detect_leaks=1', UBSAN_OPTIONS='halt_on_error=1'))
             self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
             self.assertFalse(result.stderr, result.stderr)
-            self.assertIn('127 checks', result.stdout)
+            self.assertIn('129 checks', result.stdout)
 
     def test_startup_gate_precedes_metadata_and_shader_cache(self):
         text = (PROJECT/'chromium/embedder/pen_browser_main_parts.cc').read_text()
@@ -55,6 +70,13 @@ class RestoreTests(unittest.TestCase):
             self.assertLess(gate, text.index(mutation))
         self.assertIn('command->HasSwitch("pen-resume-session")),', text)
         self.assertIn('if (!startup_state_) { LOG(ERROR) << "Pen startup state unavailable: " << startup_error_; return 76; }', text)
+
+    def test_extension_loading_still_requires_the_current_enabled_registry(self):
+        text = (PROJECT/'chromium/embedder/pen_window.cc').read_text()
+        load = text.split('void Window::Load(const GURL& url) {', 1)[1].split('\n}', 1)[0]
+        self.assertIn('RestorableExtensionNavigation(url)', load)
+        self.assertIn('extensions_content::IsEnabledExtensionURL(context_.get(), url)', load)
+        self.assertNotIn('bilibili', load)
 
     def test_diagnostic_target_is_not_a_production_dependency(self):
         text = (PROJECT/'chromium/embedder/BUILD.gn').read_text()

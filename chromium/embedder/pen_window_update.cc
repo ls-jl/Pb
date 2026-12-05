@@ -299,11 +299,15 @@ void Window::OpenDiagnosticsPanel() {
 }
 void Window::ToggleDiagnosticsConsent() {
   if (closing_ || exiting_ || pending_restart_ || updates_stopped_ || !update_controller_ || state_.profile.id == 0) return;
-  update_controller_->SetDiagnosticsConsent(!update_controller_->diagnostics().enabled);
+  update_controller_->SetLauncherDiagnosticsConsent(!update_controller_->diagnostics().enabled);
 }
 void Window::RetryDiagnostics() {
   if (closing_ || exiting_ || pending_restart_ || updates_stopped_ || !update_controller_) return;
   update_controller_->RetryDiagnostics();
+}
+void Window::CancelManualDiagnostics() {
+  if(closing_ || exiting_ || pending_restart_ || updates_stopped_ || !update_controller_)return;
+  update_controller_->CancelManualDiagnostics();
 }
 std::unique_ptr<views::View> Window::BuildDiagnosticsPanel(bool confirmation) {
   auto list = std::make_unique<views::View>();
@@ -340,7 +344,7 @@ std::unique_ptr<views::View> Window::BuildDiagnosticsPanel(bool confirmation) {
   auto* toggle = row->AddChildView(std::make_unique<views::ToggleButton>(
       base::BindRepeating(&Window::ToggleDiagnosticsConsent, weak_factory_.GetWeakPtr())));
   toggle->SetIsOn(status.enabled); toggle->SetAccessibleName(Text("diagnostics_auto"));
-  toggle->SetEnabled(status.loaded && state_.profile.id != 0 && !pending_restart_);
+  toggle->SetEnabled(status.loaded && status.launcher_loaded && !status.busy && state_.profile.id != 0 && !pending_restart_);
   if (state_.profile.id == 0) paragraph(Text("diagnostics_guest"));
   if (!status.loaded) paragraph(Text("diagnostics_storage_failed"));
   if (status.busy) paragraph(Text("busy"));
@@ -370,17 +374,39 @@ std::vector<InternalPageRow> Window::BuildDiagnosticsRows() {
   const auto& status=update_controller_->diagnostics();
   rows.push_back({Text("diagnostics_auto")+u"  "+Text(status.enabled?"on":"off"),
       base::BindRepeating(&Window::ToggleDiagnosticsConsent,weak_factory_.GetWeakPtr()),
-      false,status.loaded && state_.profile.id!=0 && !pending_restart_,{},"diagnostics_auto",status.enabled?"on":"off"});
+      false,status.loaded && status.launcher_loaded && !status.busy && state_.profile.id!=0 && !pending_restart_,{},"diagnostics_auto",status.enabled?"on":"off"});
   if (state_.profile.id==0) paragraph(Text("diagnostics_guest"));
   if (!status.loaded) paragraph(Text("diagnostics_storage_failed"));
   if (status.busy) paragraph(Text("busy"));
   if (!status.upload_configured) paragraph(Text("diagnostics_no_token"));
+  paragraph(Text("diagnostics_local_logs")+u": "+UpdateBytes(status.log_bytes)+u" / 2 MiB","local-logs");
+  if(status.log_storage_error)paragraph(Text("diagnostics_log_storage"),"log-error");
+  if(status.consent_storage_error || status.cleanup_pending)paragraph(Text("diagnostics_storage_failed"),"consent-error");
+  if(!status.manual_status.empty()) {
+    const auto a=status.manual_status.find(':'),b=status.manual_status.find(':',a+1);
+    if(a==8 && b!=std::string::npos) {
+      const auto phase=status.manual_status.substr(a+1,b-a-1);
+      auto text=Text(("diagnostics_manual_"+phase).c_str())+u" · "+Text("diagnostics_feedback")+u" "+
+          base::UTF8ToUTF16(status.manual_status.substr(0,8));
+      int http=0;
+      const auto last=status.manual_status.rfind(':');
+      if(last!=std::string::npos && base::StringToInt(status.manual_status.substr(last+1),&http) && http>0 && http<=599)
+        text+=u" · HTTP "+base::NumberToString16(http);
+      paragraph(std::move(text),"manual-status");
+      if(phase=="waiting" || phase=="uploading")add("diagnostics_cancel_manual",
+          base::BindRepeating(&Window::CancelManualDiagnostics,weak_factory_.GetWeakPtr()),!status.busy);
+    }
+  }
+  if(status.launch_status.size()>=8)paragraph(Text("diagnostics_feedback")+u" "+
+      base::UTF8ToUTF16(status.launch_status.substr(0,8)),"launch-feedback");
   paragraph(Text("diagnostics_pending")+u": "+base::NumberToString16(status.pending),"pending");
   if (status.attempts) paragraph(Text("diagnostics_attempts")+u": "+base::NumberToString16(status.attempts)+
       u"  HTTP "+base::NumberToString16(status.last_http_status),"attempts");
   if (!status.message.empty()) paragraph(Text(status.message.c_str()),"message");
   add("diagnostics_send",base::BindRepeating(&Window::ConfirmAction,weak_factory_.GetWeakPtr(),
-      std::string("diagnostics_send"),int64_t(0)),status.loaded && !status.busy && update_ready_notified_);
+      std::string("diagnostics_send"),int64_t(0)),status.loaded && status.launcher_loaded &&
+      status.upload_configured && !status.busy && update_ready_notified_ &&
+      status.manual_status.find(":waiting:")==std::string::npos && status.manual_status.find(":uploading:")==std::string::npos);
   add("diagnostics_retry",base::BindRepeating(&Window::RetryDiagnostics,weak_factory_.GetWeakPtr()),
       status.loaded && !status.busy && status.pending!=0);
   add("diagnostics_clear",base::BindRepeating(&Window::ConfirmAction,weak_factory_.GetWeakPtr(),

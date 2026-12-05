@@ -5,10 +5,15 @@
 #include <span>
 #include <string>
 #include <sys/stat.h>
+#ifdef PEN_CHROMIUM_SQLITE
+#include "url/url_util.h"
+#endif
 
 int main(int argc, char** argv) {
   if (argc != 2) return 2;
 #ifdef PEN_CHROMIUM_SQLITE
+  url::ScopedSchemeRegistryForTests schemes;
+  url::AddStandardScheme("chrome-extension", url::SCHEME_WITH_HOST);
   // These assertions require the real //url library, never a host GURL stand-in.
   for (const char* invalid : {"https://192.168.0.257/", "https://256.1.1.1/", "https://1.2.3.999/"}) {
     if (GURL(invalid).is_valid() || pen::ValidPreference("home_url", invalid) ||
@@ -45,6 +50,11 @@ int main(int argc, char** argv) {
   snapshot.tabs = {first, second}; snapshot.next_tab_id = 3;
   for (bool resume : {false, true}) if (!expect(pen::CanRestoreSession(snapshot, resume))) return 5;
   const auto good = snapshot;
+  snapshot.tabs[0].url = "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/app.html?route=home";
+  snapshot.tabs[0].back.push_back("chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/app.html?route=search&keyword=hello");
+  if (!expect(pen::CanRestoreSession(snapshot, false)) || !expect(pen::CanRestoreSession(snapshot, true))) return 16;
+  if (!store.SaveSession(1, snapshot.tabs, 3, 0) || !store.Load(false, &snapshot) ||
+      snapshot.tabs[0].url != "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/app.html?route=home") return 17;
   for (const char* invalid : {"", "https:///", "javascript:void(0)", "baiduboxapp://external", "data:text/html,bad"
 #ifdef PEN_CHROMIUM_SQLITE
       , "https://192.168.0.257/"

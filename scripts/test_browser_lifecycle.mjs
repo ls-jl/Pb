@@ -174,6 +174,41 @@ function controller() {
 console.log('browser lifecycle async fixtures passed: 4')
 
 {
+  const { instance, component } = controller()
+  component.pageOptions = () => ({ engine: 'chromium', workdir: '/tmp/lifecycle-fixture', directLaunch: true })
+  component.browser.session = 'a'.repeat(32)
+  const routes = []
+  let closed = 0, phase = 'stopping'
+  component.closeBrowserApplication = () => { closed++ }
+  instance.browserPlayer.getBrowserStatus = () => ({ state: phase, session: component.browser.session })
+  globalThis.$falcon = { navTo: (...args) => routes.push(args) }
+  instance.leaveFrame = lifecycle.BrowserLifecycle.prototype.leaveFrame.bind(instance)
+  instance.leaveFrame('浏览器已关闭', 'user_shutdown')
+  await delay(130)
+  assert.equal(closed, 0, 'cannot close the host app while supervisor resources are still held')
+  phase = 'exited'
+  await delay(130)
+  assert.equal(closed, 1)
+  assert.equal(routes.length, 0)
+  delete globalThis.$falcon
+}
+for (const reason of ['start_failed', 'crash', 'memory_pressure']) {
+  const { instance, component } = controller()
+  component.pageOptions = () => ({ engine: 'chromium', workdir: '/tmp/lifecycle-fixture', directLaunch: true })
+  const routes = []
+  globalThis.$falcon = { navTo: (...args) => routes.push(args) }
+  instance.leaveFrame = lifecycle.BrowserLifecycle.prototype.leaveFrame.bind(instance)
+  instance.leaveFrame(reason, reason)
+  await delay(130)
+  assert.equal(routes.length, 1)
+  assert.equal(routes[0][0], 'browser')
+  assert.equal(routes[0][1].autoLaunchBlocked, true)
+  instance.scheduleReturn = () => { throw new Error('must not restart') }
+  instance.leaveFrame('second failure')
+  delete globalThis.$falcon
+}
+
+{
   const { instance, component, calls } = controller()
   component.pageOptions = () => ({ engine: 'wpe', workdir: '/tmp/foreign-wpe' })
   instance.leaveFrame = lifecycle.BrowserLifecycle.prototype.leaveFrame.bind(instance)

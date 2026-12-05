@@ -59,7 +59,11 @@ return { normalizeBrowserLaunchMode, browserSessionDataPath, browserOptions }
 })()`, context)
 const navigationSource = fs.readFileSync('src/utils/navigation.js', 'utf8')
 const navigation = await import(`data:text/javascript;base64,${Buffer.from(navigationSource).toString('base64')}`)
+const entrySource = fs.readFileSync('src/utils/browser-entry.js', 'utf8')
+const entry = await import(`data:text/javascript;base64,${Buffer.from(entrySource).toString('base64')}`)
 Object.assign(context, {
+  browserLaunchOptions: entry.browserLaunchOptions,
+  browserPlayer: {},
   normalizeBrowserLaunchMode: display.normalizeBrowserLaunchMode,
   browserSessionDataPath: display.browserSessionDataPath,
   DEFAULT_BROWSER_URL: navigation.DEFAULT_BROWSER_URL,
@@ -305,6 +309,7 @@ console.log('Frame launch options passed: actual resolver, concrete engine rejec
 {
   let stops = 0
   const hidden = {
+    stopDiagnosticPoll() {},
     ensureControllers() {}, pageVisible: true, updateInstallBusy: true,
     updateCoordinator: { reopening: false, hide() {} },
     browser: { session: 'a'.repeat(32) }, browserLifecycle: { stop() { stops++ } },

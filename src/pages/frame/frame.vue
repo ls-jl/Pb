@@ -67,6 +67,7 @@ export default {
       updateRestoreOperation: '',
       updateInstallMessage: '正在保存并退出浏览器…',
       updateDisplayKey: '',
+      diagnosticPollTimer: null,
     }
   },
   mounted() {
@@ -83,7 +84,10 @@ export default {
     }
     const start = () => {
       this.updateInitializing = false
-      if (!this.frameDisposed && this.pageVisible && !this.updateInstallBusy) this.browserLifecycle.start()
+      if (!this.frameDisposed && this.pageVisible && !this.updateInstallBusy) {
+        this.startDiagnosticPoll()
+        this.browserLifecycle.start()
+      }
     }
     if (typeof browserPlayer.updateInstall === 'function') {
       const pending = this.initializeUpdateCoordinator()
@@ -152,6 +156,18 @@ export default {
       if ((this.pageVisible || operation === 'end') && owner && browserPlayer.launchDiagnostics)
         browserPlayer.launchDiagnostics({ operation, owner })
     },
+    startDiagnosticPoll() {
+      if (this.diagnosticPollTimer !== null || !this.pageVisible || this.frameDisposed) return
+      const poll = () => {
+        if (this.pageVisible && !this.frameDisposed) this.observeHole('poll')
+      }
+      poll()
+      this.diagnosticPollTimer = setInterval(poll, 500)
+    },
+    stopDiagnosticPoll() {
+      if (this.diagnosticPollTimer !== null) clearInterval(this.diagnosticPollTimer)
+      this.diagnosticPollTimer = null
+    },
     ensureControllers() {
       for (const name of ['keyboardBridge', 'browserLifecycle']) {
         if (!Object.prototype.hasOwnProperty.call(this, name)) {
@@ -172,6 +188,7 @@ export default {
     },
     teardownControllers() {
       this.frameDisposed = true
+      this.stopDiagnosticPoll()
       if (this.updateCoordinator) this.updateCoordinator.dispose()
       this.clearKeyboardHideTimer()
       if (this.browserLifecycle) {
@@ -210,6 +227,9 @@ export default {
     browserWorkdir() {
       const options = this.pageOptions()
       return options.workdir || browserSessionDataPath(appConfig.props || {})
+    },
+    closeBrowserApplication() {
+      if (am.closeApp('8001237796221269', false) === false) throw new Error('返回系统桌面失败')
     },
     onKeyboardTextareaInput(value) {
       this.ensureControllers()
@@ -277,6 +297,7 @@ export default {
     onShow() {
       this.ensureControllers()
       this.pageVisible = true
+      this.startDiagnosticPoll()
       const newLaunch = this.browserLifecycle.acceptLaunchIntent()
       if (newLaunch && this.updateCoordinator && this.updateCoordinator.disposed) {
         this.frameDisposed = false
@@ -286,7 +307,10 @@ export default {
         pending.then(() => {
           if (this.updateCoordinator !== owner || this.frameDisposed) return
           this.updateInitializing = false
-          if (this.pageVisible && !this.updateInstallBusy) this.browserLifecycle.start()
+          if (this.pageVisible && !this.updateInstallBusy) {
+            this.startDiagnosticPoll()
+            this.browserLifecycle.start()
+          }
         })
         return
       }
@@ -309,6 +333,7 @@ export default {
       console.warn('chromium frame onHide')
       this.ensureControllers()
       this.pageVisible = false
+      this.stopDiagnosticPoll()
       if (this.updateCoordinator) this.updateCoordinator.hide()
       if (this.updateInstallBusy) {
         if ((!this.updateCoordinator || !this.updateCoordinator.reopening) && this.browser.session) {

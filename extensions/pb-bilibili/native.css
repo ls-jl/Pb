@@ -1,0 +1,42 @@
+/* Extension-owned attributes only. Official player nodes are never reparented. */
+html[data-pb-bili-standalone], html[data-pb-bili-standalone] body { margin: 0; min-height: 100%; background: #f4f7f9; }
+@media (prefers-color-scheme: dark) {
+  html[data-pb-bili-standalone], html[data-pb-bili-standalone] body { background: #161b20; }
+}
+html[data-pb-bili-preparing]::after { content: 'Pb Bilibili'; position: fixed; inset: 0; display: grid; place-items: center;
+  z-index: 2147482999; background: #f4f7f9; color: #18242e; font: 16px sans-serif; }
+@media (prefers-color-scheme: dark) { html[data-pb-bili-preparing]::after { background: #161b20; color: #ecf1f4; } }
+html[data-pb-bili-active], html[data-pb-bili-active] body {
+  min-width: 0 !important; width: 100% !important; height: 100% !important;
+  margin: 0 !important; overflow: hidden !important;
+}
+html[data-pb-bili-active] [data-pb-bili-hidden] { display: none !important; }
+html[data-pb-bili-active]:not([data-pb-bili-fullscreen]) [data-pb-bili-ancestor] {
+  display: block !important; transform: none !important; filter: none !important;
+  contain: none !important; overflow: visible !important; position: fixed !important;
+  left: var(--pb-player-x) !important; top: var(--pb-player-y) !important;
+  width: var(--pb-player-w) !important; height: var(--pb-player-h) !important;
+  min-width: 0 !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important;
+  z-index: 2147483001 !important;
+}
+html[data-pb-bili-active]:not([data-pb-bili-fullscreen]) [data-pb-bili-player] {
+  position: fixed !important; left: var(--pb-player-x) !important; top: var(--pb-player-y) !important;
+  width: var(--pb-player-w) !important; height: var(--pb-player-h) !important;
+  min-width: 0 !important; min-height: 0 !important; margin: 0 !important;
+  z-index: 2147483001 !important; background: #000 !important; overflow: hidden !important;
+}
+html[data-pb-bili-active]:not([data-pb-bili-fullscreen]) [data-pb-bili-player] .bpx-player-container {
+  width: 100% !important; height: 100% !important; min-width: 0 !important;
+  position: relative !important; top: 0 !important; left: 0 !important;
+  right: auto !important; bottom: auto !important; transform: none !important;
+}
+html[data-pb-bili-fullscreen] #pb-bili-host { visibility: hidden !important; }
+#pb-bili-full-controls { position: absolute !important; inset: 0 !important; z-index: 2147483645 !important; display: block !important; }
+[data-pb-bili-touch-fullscreen] .bpx-player-control-wrap { visibility: hidden !important; pointer-events: none !important; }
+#pb-bili-host { position: fixed; inset: 0; z-index: 2147483000; display: block; }
+#pb-bili-recovery { position: fixed; z-index: 2147483646; right: 12px; bottom: 12px;
+  max-width: min(460px, calc(100vw - 24px)); padding: 12px; color: #17232c;
+  background: #fff; border: 1px solid #8d9ba8; border-radius: 8px;
+  font: 15px/1.5 sans-serif; box-shadow: 0 5px 24px #0003; }
+#pb-bili-recovery button { min-height: 40px; margin: 6px 8px 0 0; padding: 4px 12px;
+  color: #132c40; background: #e8f3fa; border: 1px solid #a8b9c6; border-radius: 6px; font: inherit; }

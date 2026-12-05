@@ -36,6 +36,8 @@ class ExtensionPackageTest(unittest.TestCase):
         include.mkdir()
         (include / 'pen_extension_package.h').symlink_to(ROOT / 'chromium/embedder/pen_extension_package.h')
         (include / 'pen_extension_catalog.h').symlink_to(ROOT / 'chromium/embedder/pen_extension_catalog.h')
+        for name in ('pen_session_restore.h', 'pen_browser_store.h', 'pen_preferences.h'):
+            (include / name).symlink_to(ROOT / 'chromium/embedder' / name)
         compiler = SOURCE / 'third_party/llvm-build/Release+Asserts/bin/clang++'
         values = flags(HOST / 'obj/base/base.ninja')
         arguments = [arg for key in ('defines', 'include_dirs', 'cflags', 'cflags_cc', 'module_deps')
@@ -49,6 +51,7 @@ class ExtensionPackageTest(unittest.TestCase):
         sources = [ROOT / 'chromium/tests/extension_package_probe.cc',
                    ROOT / 'chromium/embedder/pen_extension_package.cc']
         sources.append(ROOT / 'chromium/embedder/pen_extension_catalog.cc')
+        sources.append(ROOT / 'chromium/embedder/pen_preferences.cc')
         sources += [SOURCE / name for name in (
             'components/crx_file/crx_verifier.cc', 'components/crx_file/crx_creator.cc',
             'components/crx_file/id_util.cc', 'third_party/zlib/google/zip_reader.cc',
@@ -65,7 +68,9 @@ class ExtensionPackageTest(unittest.TestCase):
             # libbase's stricter numeric warnings are not enabled by these
             # upstream dependency targets. Keep our preparer at full warnings.
             upstream = ['-Wno-sign-conversion', '-Wno-shorten-64-to-32',
-                        '-Wno-implicit-int-conversion'] if index >= 3 else []
+                            '-Wno-implicit-int-conversion'] if index >= 4 else []
+            if source.name == 'pen_preferences.cc':
+                upstream += ['-DPEN_CHROMIUM_SQLITE']
             if source.name == 'simdutf.cpp':
                 upstream += ['-Wno-unused-const-variable', '-Wno-unused-function',
                              '-Wno-array-bounds', '-Wno-extra-semi', '-DSIMDUTF_IMPLEMENTATION_ICELAKE=0']
@@ -124,6 +129,22 @@ class ExtensionPackageTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         stage = self.profile / 'ExtensionStaging'
         self.assertFalse(stage.exists() and any(stage.iterdir()), 'Package cleanup must complete')
+
+    def test_real_extension_navigation_urls(self):
+        valid = 'chrome-extension://' + 'a'*32 + '/app.html?route=home'
+        for url in (valid, 'chrome-extension://'+'p'*32+'/options.html#view'):
+            self.invoke(url, 'navigation-accept')
+            self.invoke(url, 'navigation-user')
+        # SCHEME_WITH_HOST canonicalization discards userinfo/port before the
+        # production GURL policy sees it. Verify the safe loaded URL, not raw text.
+        for url in ('chrome-extension://user:password@'+'a'*32+'/app.html',
+                    'chrome-extension://'+'a'*32+':123/app.html'):
+            self.invoke(url, 'navigation-normalized')
+            self.invoke(url, 'navigation-user')
+        for url in ('chrome-extension://short/app.html', 'chrome-extension://'+'q'*32+'/app.html',
+                    'chrome-extension:///app.html', 'https://'+'a'*32+'/app.html', 'chrome://settings/'):
+            with self.subTest(url=url):
+                self.invoke(url, 'navigation-reject')
 
     def archive(self, entries=None):
         path = self.root / 'addon.zip'

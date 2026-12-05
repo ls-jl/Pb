@@ -10,6 +10,15 @@
 #include <unistd.h>
 #include <glib.h>
 int main() {
+  assert(pen::Preference({},"direct_browser")=="0");
+  assert(pen::ValidPreference("direct_browser","0"));
+  assert(pen::ValidPreference("direct_browser","1"));
+  assert(!pen::ValidPreference("direct_browser","true"));
+  {
+    pen::PreferenceEffects effects;
+    effects.Add("direct_browser",true);
+    assert(!effects.global_ui && !effects.page && !effects.reload);
+  }
   assert(pen::AudioGainPercent({})==100);
   assert(pen::Preference({},"audio_gain")=="100");
   for (const auto* value : {"25","50","100","175","200"}) {

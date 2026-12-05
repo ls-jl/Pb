@@ -196,6 +196,7 @@ class Window final : public content::WebContentsDelegate,
   void OpenDiagnosticsPanel();
   void ToggleDiagnosticsConsent();
   void RetryDiagnostics();
+  void CancelManualDiagnostics();
   std::unique_ptr<views::View> BuildDiagnosticsPanel(bool confirmation);
   bool OpenExtensionURL(const GURL&);
   void RefreshExtensions();

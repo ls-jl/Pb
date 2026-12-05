@@ -55,7 +55,7 @@ int main(int n,char**v){if(n!=5)return 2;std::string mode=v[1],nonce=v[4];
 if(mode=="missing")_exit(0);
 if(mode=="nonce")nonce=std::string(32,'b');
 if(mode=="pid"){auto text=pen_update_result::Frame(nonce,getpid()+1,0);write(3,text.data(),text.size());_exit(0);}
-int code=mode=="bad"?1:0;bool ok=pen_update_result::Send(3,nonce,code);close(3);_exit(ok?code:2);}
+int code=mode=="bad"?1:mode=="enabled"?2:0;bool ok=pen_update_result::Send(3,nonce,code);close(3);_exit(ok?code:2);}
 ''')
     verifier = Path(directory)/'pen-update-verify'
     includes = ['-I'+str(ROOT/'chromium/shared')]
@@ -83,13 +83,18 @@ namespace process {
 class UpdateBridge {
  public:
   std::string workdir_,runtime_,data_;bool trial_=false;
-  bool Helper(const std::string&,const std::string&,bool);
+  bool Helper(const std::string&,const std::string&,bool,int* = nullptr);
 };
 ''' + helper_body + '''
 int main(int n,char**v){assert(n==2);UpdateBridge bridge;bridge.workdir_=bridge.runtime_=bridge.data_=v[1];
 for(auto action:{SIG_DFL,SIG_IGN}) {
   struct sigaction sa{};sa.sa_handler=action;assert(!sigaction(SIGCHLD,&sa,nullptr));
   assert(bridge.Helper("good","",false));
+  int startup=-1;
+  assert(bridge.Helper("good","",false,&startup) && startup==0);
+  assert(bridge.Helper("enabled","",false,&startup) && startup==2);
+  assert(!bridge.Helper("enabled","",false)); // An enabled preference cannot grant update installation.
+  assert(!bridge.Helper("bad","",false,&startup));
   for(const char* mode:{"bad","missing","nonce","pid"})assert(!bridge.Helper(mode,"",false));
 }}
 ''')

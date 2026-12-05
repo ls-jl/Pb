@@ -75,6 +75,8 @@ export function createBrowserLifecycleState() {
     rotationTimer: null,
     navigationTimer: null,
     exitMessage: '',
+    exitReason: '',
+    returnDeadline: 0,
     browserModeOverride: '',
     rotationRestartCount: 0,
   }
@@ -129,6 +131,8 @@ export class BrowserLifecycle {
     this.state.everReady = false
     this.state.leaving = false
     this.state.exitMessage = ''
+    this.state.exitReason = ''
+    this.state.returnDeadline = 0
     this.state.rotationRestartCount = 0
     console.warn('browser accepted new launcher intent')
     return true
@@ -505,7 +509,7 @@ export class BrowserLifecycle {
       this.restartForRotation(status.browserMode)
       return
     }
-    this.leaveFrame(status.message)
+    this.leaveFrame(status.message, status.reason)
   }
 
   consumeExitStatus() {
@@ -572,10 +576,12 @@ export class BrowserLifecycle {
     request(0)
   }
 
-  leaveFrame(reason) {
+  leaveFrame(reason, exitReason = '') {
     if (this.state.leaving) return
     this.state.leaving = true
     this.state.exitMessage = reason || 'stopped'
+    this.state.exitReason = exitReason
+    this.state.returnDeadline = Date.now() + 15000
     console.warn(`chromium leave frame: ${reason}`)
     this.stop()
     this.scheduleReturn()
@@ -590,12 +596,34 @@ export class BrowserLifecycle {
       this.state.navigationTimer = null
       if (token !== this.state.startToken || this.component.pageVisible === false) return
       try {
+        if (options.directLaunch && this.state.exitReason === 'user_shutdown') {
+          const raw = this.browserPlayer.getBrowserStatus({ workdir: this.workdir() })
+          const status = typeof raw === 'string' ? JSON.parse(raw) : raw
+          if (!status || (this.state.session && status.session !== this.state.session))
+            throw new Error('退出会话已变化，未关闭应用')
+          if (['starting', 'ready', 'stopping'].includes(status.state)) {
+            if (Date.now() >= this.state.returnDeadline) throw new Error('浏览器资源仍在释放，请稍后重试')
+            this.scheduleReturn()
+            return
+          }
+          if (status.state !== 'exited') throw new Error('无法确认浏览器已退出')
+          if (this.component.closeBrowserApplication) {
+            this.component.closeBrowserApplication()
+            return
+          }
+          throw new Error('返回系统桌面接口不可用')
+        }
         $falcon.navTo(options.returnPage || 'browser', {
           browserStatus: this.state.exitMessage,
           browserMode: LAST_BROWSER_MODE,
+          autoLaunchBlocked: true,
         })
       } catch (err) {
         console.warn(`nav browser failed ${err}`)
+        if (options.directLaunch) $falcon.navTo('browser', {
+          browserStatus: err && err.message || this.state.exitMessage,
+          browserMode: LAST_BROWSER_MODE, autoLaunchBlocked: true,
+        })
       }
     }, 100)
   }

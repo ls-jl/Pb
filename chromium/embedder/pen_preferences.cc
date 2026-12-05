@@ -30,6 +30,7 @@ constexpr Setting kSettings[] = {
   {"toolbar_gesture_in_immersive","1","0|1"},{"gpu_acceleration","1","0|1"},
   {"page_tools_in_fullscreen","1","0|1"},
   {"prefer_60hz","1","0|1"},
+  {"direct_browser","0","0|1"},
   {"keyboard_landscape_in_portrait","0","0|1"},{"pinyin_chinese_layout","zh26","zh26|zh9"},
   {"home_url","https://m.baidu.com/",nullptr},{"custom_search_template","",nullptr}
 };
@@ -56,12 +57,12 @@ bool BrowserScheme(const char* scheme) {
                     g_ascii_strcasecmp(scheme,"about") == 0 || g_ascii_strcasecmp(scheme,"file") == 0);
 }
 std::string Trim(const std::string& input) {
-  if (input.size() > 65536 || !g_utf8_validate(input.c_str(), input.size(), nullptr)) return {};
+  if (input.size() > 65536 || !g_utf8_validate(input.c_str(), static_cast<gssize>(input.size()), nullptr)) return {};
   size_t begin = input.size(), end = 0;
   for (size_t offset = 0; offset < input.size();) {
     auto remaining = std::string_view(input).substr(offset);
     gunichar character = g_utf8_get_char(remaining.data());
-    size_t width = g_unichar_to_utf8(character, nullptr);
+    size_t width = static_cast<size_t>(g_unichar_to_utf8(character, nullptr));
     if (g_unichar_iscntrl(character) && !g_unichar_isspace(character)) return {};
     if (!g_unichar_isspace(character)) { begin = std::min(begin, offset); end = offset + width; }
     offset += width;
@@ -73,7 +74,7 @@ bool HasSpace(const std::string& value) {
     auto remaining = std::string_view(value).substr(offset);
     gunichar c = g_utf8_get_char(remaining.data());
     if (g_unichar_isspace(c)) return true;
-    offset += g_unichar_to_utf8(c, nullptr);
+    offset += static_cast<size_t>(g_unichar_to_utf8(c, nullptr));
   }
   return false;
 }
@@ -97,6 +98,7 @@ TabSiteModes::TabSiteModes() = default;
 TabSiteModes::~TabSiteModes() = default;
 
 void PreferenceEffects::Add(const std::string& key, bool global) {
+  if(global && key=="direct_browser")return;
   if (global && key=="audio_gain") { audio_gain=true; return; }
   global_ui |= global;
   page |= !global;
@@ -110,7 +112,7 @@ PreferenceEffects PreferenceEffects::Take() {
   return result;
 }
 bool ValidSearchTemplate(const std::string& value) {
-  if (value.size() > 4096 || !g_utf8_validate(value.c_str(), value.size(), nullptr)) return false;
+  if (value.size() > 4096 || !g_utf8_validate(value.c_str(), static_cast<gssize>(value.size()), nullptr)) return false;
   auto token = value.find("%s");
   if (token == std::string::npos || value.find("%s", token + 2) != std::string::npos) return false;
   std::string probe = value;
@@ -171,6 +173,12 @@ std::string UserUrl(const std::string& input, const Preferences& preferences) {
   if (value.empty()) return {};
   const char* scheme = g_uri_peek_scheme(value.c_str());
   if (scheme) {
+#ifdef PEN_CHROMIUM_SQLITE
+    if (g_ascii_strcasecmp(scheme, "chrome-extension") == 0) {
+      const GURL extension(value);
+      return RestorableExtensionNavigation(extension) ? extension.spec() : "";
+    }
+#endif
     if (BrowserScheme(scheme)) return ValidUrl(value) ? value : "";
     for(const char* blocked:{"baiduboxapp","intent","market","weixin","alipays","mailto","tel","javascript","data"})
       if(g_ascii_strcasecmp(scheme,blocked)==0) return {};
