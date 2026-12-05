@@ -62,7 +62,10 @@ assert 'StyleChromeTextfield(address_, dark_);' in window
 assert 'StyleChromeTextfield(address_,dark_);' in method(menus,'void Window::ApplyTheme(')
 assert 'StyleChromeTextfield(editor_,dark_);' in method(menus,'void Window::RebuildPanel(')
 assert 'StyleChromeTextfield(prompt_,dark);' in dialog
-assert 'StyleChromeAction(open);' in menus
+for filename, control in (('pen_file_chooser.cc','view'),
+                          ('pen_extension_permission_prompt.cc','button'),
+                          ('pen_window_update.cc','button')):
+    assert f'StyleChromeAction({control});' in (project/'chromium/embedder'/filename).read_text()
 assert 'StyleChromeAction(accept_);' in dialog and 'StyleChromeAction(cancel_);' in dialog
 assert 'ChromeOutlineColor(dark_)' in window
 assert 'ChromeOutlineColor(dark_)' in method(menus,'void Window::ApplyTheme(')
