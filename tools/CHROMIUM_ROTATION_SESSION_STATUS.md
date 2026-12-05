@@ -1,5 +1,59 @@
 # Chromium Rotation, Session Restoration And Keyboard Identity
 
+## 2026-12-05 Follow-up: Animation And Plugin Integration
+
+`dev` merges the committed interaction/extension branch through `5409249`:
+Bilibili and Douyin prototypes, enabled-extension page restoration, direct
+startup preference and shared launcher diagnostics. The plugin worktree's two
+uncommitted files are not transferred or edited. The startup settings' direction
+label uses live geometry instead of reintroducing the startup command-line cache.
+The combined GN license pin was updated after reviewing the merged build target;
+no licensing or dependency check was disabled.
+
+Rotation now adds a 240 ms, centered, shortest-path compositor transform with
+smooth easing and uniform cover scale. Narrow displays temporarily crop edges
+instead of distorting content or exposing uncovered corners; the final pose is
+exactly identity. This uses libweston's existing view matrices for both renderers,
+not webpage screenshots, CPU readback or a new per-frame viewport size.
+
+The new pose starts only after the fresh xdg configure/commit barrier. Animation
+steps are scheduled from completed presentations, not the 50 ms sensor/control
+timer. Mode persistence and input release wait for the final untransformed frame
+to be painted and presented. Cancellation, rollback and surface/output teardown
+unlink the transform. The existing total two-second transaction deadline remains.
+Reduced-motion preferences request zero visual duration while retaining the new
+frame/presentation barrier. UI acknowledgements have explicit version 2 and a
+bounded 0/240 ms field; the paired private shell API is `pen_shell_geometry_v2`.
+
+Validation for this follow-up:
+
+- Production animation math: 4,356 poses across normal, long and extreme aspect
+  ratios, inverse corner coverage, finite values and final identity; ASan/UBSan.
+- Actual shell callbacks and pinned Weston matrix implementation: fixed center,
+  coverage, monotonic steps, stale epochs and destruction during animation.
+- Production controller: final-frame gate, reduced/no-motion path, invalid motion
+  duration, old presentation, partial-animation Home/rollback and contact gating.
+- Bilibili 12 and Douyin 14 unit tests; source/bundle checks, actual extension ZIP
+  preparation test, SQLite restore and startup preference, launcher/lifecycle,
+  diagnostics UI and controller 101/101 cases. Existing compiler warnings in the
+  host controller harness remain visible; they are not new runtime certification.
+- ARM64 platform and JSAPI builds plus full engine compilation/link and production
+  dependency/replay checks. Engine SHA256:
+  `f100fd7b51d5a0d5abc31f06d6d3cd65d119fa34b67009307c0eb273030a8f73`.
+
+No device, packaging, install, release, main merge or push is part of this
+follow-up. The real-device hot-cut results below do not certify the new animation's
+appearance, CPU cost, media or extension operation. Native animation observations
+and extension activation remain pending. Private build/test evidence is at
+`/srv/Pb-build/Pb/builds/rotation-animation-20261205.OryLKp/`.
+
+The build initially stopped at the unchanged disk reserve. Inactive sealed
+Falcon expansion caches and the two retired, timed private rotation AMRs below
+were then removed after hash/marker checks. All four actual device originals,
+normal rollback AMRs, source, SDK and test evidence remain. Retirement indexes
+are in the follow-up evidence directory; the retired diagnostic AMR SHA256 values
+below are audit identifiers, not currently available download files.
+
 ## 2026-12-05: Live Rotation Replaces Ordinary Exit 72
 
 The sections below this update are historical restart-path evidence, not the
