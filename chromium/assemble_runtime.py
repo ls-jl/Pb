@@ -646,7 +646,7 @@ run_helper([clang, '--target=aarch64-buildroot-linux-gnu', '--sysroot=' + str(sd
     '-I' + str(weston_headers),
     '-I' + str(sdk / 'usr/include/pixman-1'), str(project / 'chromium/runtime/pen-shell.c'),
     '-L' + str(temporary / 'lib'), '-Wl,--no-undefined',
-    '-l:libweston-10.so.0', '-l:libweston-desktop-10.so.0', '-lwayland-server',
+    '-l:libweston-10.so.0', '-l:libweston-desktop-10.so.0', '-lwayland-server', '-lm',
     '-o', str(temporary / 'modules/pen-shell.so')])
 for name in ((engine,'weston') if cpu_clean else (engine,'weston','libexec/pen-gpu-probe')):
     (temporary / name).chmod(0o755)
