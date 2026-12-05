@@ -112,8 +112,9 @@ after resize, keep the context/document alive, and resume in `finally`; such
 windows are not used as performance measurements. GPU/CPU image names are
 distinct in the updated actor. The unpaused 20-turn records remain separate.
 
-All four original AMRs and normal database/Cookie/storage hashes were verified
-after restoration. Test processes, forwards, test directories and the three
+All four original AMRs and the selected normal SQLite/Cookie/key/LocalStorage
+hashes were verified after restoration; this is not a byte inventory of every
+site-storage format. Test processes, forwards, test directories and the three
 early stale IPC directories were removed. The three exercised owned planes are
 released; GPU module-name sets, reporting state, boot IDs and screen timeouts
 match their baselines. MiniApp stayed alive on the three completed devices;
