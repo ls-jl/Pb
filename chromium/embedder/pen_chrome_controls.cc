@@ -20,7 +20,6 @@
 #include "ui/gfx/paint_vector_icon.h"
 #include "ui/compositor/layer.h"
 #include "cc/paint/paint_flags.h"
-#include "third_party/skia/include/core/SkPathBuilder.h"
 #include "ui/views/background.h"
 #include "ui/views/border.h"
 #include "ui/views/controls/button/md_text_button.h"
@@ -75,7 +74,7 @@ void CapsuleAddressField::SetNavigationHeight(int height) {
   if(navigation_height_==height)return;
   navigation_height_=height;SetFontList(AddressFont(height,14));SchedulePaint();
 }
-CapsuleAddressMetrics CapsuleAddressField::MeasureAddress() {
+void CapsuleAddressField::RefreshAddressParts() {
   if ((!HasFocus() && measured_ != GetText()) || domain_.empty()) {
     measured_ = GetText();
     const GURL url(base::UTF16ToUTF8(measured_));
@@ -88,6 +87,9 @@ CapsuleAddressMetrics CapsuleAddressField::MeasureAddress() {
       if (url.has_ref()) path_ += u"#" + base::UTF8ToUTF16(url.ref());
     }
   }
+}
+CapsuleAddressMetrics CapsuleAddressField::MeasureAddress() {
+  RefreshAddressParts();
   const auto font=AddressFont(navigation_height_,14);
   return {gfx::GetStringWidth(domain_, font), gfx::GetStringWidth(domain_ + path_, font),
           gfx::GetStringWidth(scheme_, font),
@@ -95,6 +97,8 @@ CapsuleAddressMetrics CapsuleAddressField::MeasureAddress() {
 }
 void CapsuleAddressField::SetPresentation(bool dark, double progress, double optional, bool scheme,
     bool editable) {
+  if (dark_==dark && progress_==progress && optional_==optional &&
+      scheme_allowed_==scheme && editable_==editable) return;
   dark_ = dark; progress_ = progress; optional_ = optional; scheme_allowed_ = scheme;
   if (editable_ != editable) {
     editable_ = editable;
@@ -139,7 +143,7 @@ void CapsuleAddressField::OnFocus() {
 void CapsuleAddressField::OnPaint(gfx::Canvas* canvas) {
   canvas->DrawColor(SK_ColorTRANSPARENT,SkBlendMode::kSrc);
   if (HasFocus()) { views::Textfield::OnPaint(canvas); return; }
-  MeasureAddress();
+  RefreshAddressParts();
   const auto color = warning_ ? (dark_ ? SkColorSetRGB(255,180,170) : SkColorSetRGB(159,31,25)) :
       dark_ ? SkColorSetRGB(226,229,234) : SkColorSetRGB(37,41,48);
   auto fit_domain = [&](int size,int padding) {
@@ -159,11 +163,14 @@ void CapsuleAddressField::OnPaint(gfx::Canvas* canvas) {
   };
   const double t = std::clamp((progress_-.87)/.13, 0., 1.);
   const double compact = t*t*(3-2*t);
-  const auto small=fit_domain(AddressFont(navigation_height_,12).GetFontSize(),
-      2*std::lround(navigation_height_*8/40.));
+  if (compact>0) {
+    const auto small=fit_domain(AddressFont(navigation_height_,12).GetFontSize(),
+        2*std::lround(navigation_height_*8/40.));
+    const int sw=gfx::GetStringWidth(domain_,small);
+    draw(domain_,small,(width()-sw)/2,sw,sw,compact);
+    if (compact==1) return;
+  }
   const auto large=fit_domain(AddressFont(navigation_height_,14).GetFontSize(),20);
-  const int sw = gfx::GetStringWidth(domain_, small);
-  draw(domain_, small, (width()-sw)/2, sw, sw, compact);
   const int host = gfx::GetStringWidth(domain_, large);
   const int scheme = gfx::GetStringWidth(scheme_, large);
   const int visible_scheme = scheme_allowed_ ? std::lround(scheme*optional_) : 0;
@@ -179,12 +186,6 @@ END_METADATA
 SkColor ChromeOutlineColor(bool dark) {
   // Keep border insets stable without a light outline on dark surfaces.
   return dark ? SK_ColorTRANSPARENT : SkColorSetRGB(218,220,224);
-}
-void StyleAddressCapsule(views::View* surface, bool dark) {
-  surface->SetBackground(views::CreateRoundedRectBackground(
-      dark ? SkColorSetRGB(52,56,62) : SkColorSetRGB(255,255,255),14));
-  surface->SetBorder(views::CreateRoundedRectBorder(
-      1,14,dark ? SkColorSetRGB(73,78,86) : SkColorSetRGB(215,221,229)));
 }
 void StyleChromeTextfield(views::Textfield* field, bool dark) {
   field->SetBackgroundColor(dark ? SkColorSetRGB(60,64,67) : SK_ColorWHITE);
@@ -303,12 +304,6 @@ void ToolButton::PaintButtonContents(gfx::Canvas* canvas) {
     canvas->DrawStringRectWithFlags(label, font, flags.getColor(),
         gfx::Rect(static_cast<int>(x)-badge_width/2+2,static_cast<int>(y)-badge_height/2+1,
                   std::max(1,badge_width-4),std::max(1,badge_height-2)), gfx::Canvas::TEXT_ALIGN_CENTER);
-  } else {
-    flags.setStyle(cc::PaintFlags::kStroke_Style);
-    flags.setStrokeWidth(2.5f);
-    flags.setStrokeCap(cc::PaintFlags::kRound_Cap);
-    canvas->DrawPath(SkPathBuilder().addArc(SkRect::MakeXYWH(x-9,y-9,18,18), -50, 280).detach(), flags);
-    canvas->DrawLine(gfx::PointF(x,y-11), gfx::PointF(x,y-1), flags);
   }
 }
 BEGIN_METADATA(ToolButton)

@@ -258,7 +258,7 @@ class Window {
     ++rebuilds;
     if(panel_!=Panel::kUpdate&&panel_!=Panel::kDiagnostics&&panel_!=Panel::kConfirm)return;
     if(root_->children.size()>1)root_->children.pop_back();
-    if(panel_==Panel::kConfirm){panel_view=root_->AddChildView(BuildDiagnosticsPanel(true));return;}
+    if(panel_==Panel::kConfirm){panel_view=root_->AddChildView(BuildDiagnosticsConfirmation());return;}
     panel_view=root_->AddChildView(std::make_unique<views::View>());
     for(auto& row:panel_==Panel::kUpdate?BuildUpdateRows():BuildDiagnosticsRows()) {
       if(row.action){
@@ -291,7 +291,7 @@ class Window {
   std::vector<InternalPageRow> BuildUpdateRows();
   std::vector<InternalPageRow> BuildDiagnosticsRows();
   void OpenDiagnosticsPanel();void ToggleDiagnosticsConsent();void RetryDiagnostics();
-  std::unique_ptr<views::View> BuildDiagnosticsPanel(bool);
+  std::unique_ptr<views::View> BuildDiagnosticsConfirmation();
 };
 PRODUCTION_CANCEL_TOOLBAR
 PRODUCTION_BEGIN_RESTART
@@ -397,7 +397,9 @@ int main() {
   window.LaterUpdate();assert(controller->laters==1 && !window.update_notice_dot_->visible);
   controller->state.notice=true;window.OnUpdateChanged();assert(!window.update_notice_dot_->visible && window.shows==0);
   window.NotifyUpdateBrowserReady();window.NotifyUpdateBrowserReady();assert(controller->ready==1);
-  window.OpenUpdatePanel();assert(window.shows==1 && controller->checks==0);
+  window.OpenUpdatePanel();assert(window.shows==1 && controller->checks==0 && controller->capabilities==1);
+  { Window idle;idle.OpenUpdatePanel();
+    assert(idle.update_controller_->checks==1 && idle.update_controller_->capabilities==1); }
   assert(contains(window.panel_view,window.Text("update_channel_stable")));
   assert(button(window.panel_view,window.Text("update_channel_enable")));
   window.ToggleUpdateTestChannel();

@@ -22,7 +22,8 @@ try {
   const binary = path.join(directory, 'trigger-test')
   execFileSync('c++', ['-std=c++20', '-Wall', '-Wextra', '-Werror', '-O1',
     '-fsanitize=address,undefined', '-fno-pie', '-no-pie', '-I' + directory,
-    'jsapi/tests/browser-keyboard-trigger-test.cpp', '-o', binary], { stdio: 'inherit' })
+    '-Ichromium/embedder', 'jsapi/tests/browser-keyboard-trigger-test.cpp',
+    'chromium/embedder/pen_keyboard_edge_contacts.cc', '-o', binary], { stdio: 'inherit' })
   execFileSync(binary, [], { stdio: 'inherit', env: { ...process.env,
     ASAN_OPTIONS: 'abort_on_error=1:detect_leaks=1', UBSAN_OPTIONS: 'halt_on_error=1' } })
   console.log('Chromium keyboard trigger: production tap/focus admission, synthetic input, drag, multitouch, stale/active session and numeric hints passed')

@@ -315,6 +315,8 @@ bool BrowserStore::ReadTabs(int64_t profile, std::vector<StoredTab>* tabs) {
   tabs->clear();
   auto statement = Prepare(database_.get(), "SELECT id,logical_id,url,title,active,position FROM tabs WHERE profile_id=?1 ORDER BY position");
   if (!statement) return Fail("tabs_prepare", sqlite3_errcode(database_.get()));
+  auto nav = Prepare(database_.get(), "SELECT kind,url FROM tab_navigation WHERE tab_id=?1 AND kind IN (0,1) ORDER BY kind,position");
+  if (!nav) return Fail("navigation_prepare", sqlite3_errcode(database_.get()));
   sqlite3_bind_int64(statement.get(), 1, profile);
   std::set<int64_t> ids;
   int code;
@@ -329,19 +331,15 @@ bool BrowserStore::ReadTabs(int64_t profile, std::vector<StoredTab>* tabs) {
     tab.url = Text(statement.get(), 2);
     tab.title = Text(statement.get(), 3);
     tab.active = sqlite3_column_int(statement.get(), 4) != 0;
-    for (int kind : {0, 1}) {
-      auto nav = Prepare(database_.get(), "SELECT url FROM tab_navigation WHERE tab_id=?1 AND kind=?2 ORDER BY position");
-      if (!nav) return Fail("navigation_prepare", sqlite3_errcode(database_.get()));
-      sqlite3_bind_int64(nav.get(), 1, row);
-      sqlite3_bind_int(nav.get(), 2, kind);
-      int step;
-      auto& entries = kind == 0 ? tab.back : tab.forward;
-      while ((step = sqlite3_step(nav.get())) == SQLITE_ROW) {
-        if (entries.size() >= 256) return Fail("navigation_limit", SQLITE_CONSTRAINT);
-        entries.push_back(Text(nav.get(), 0));
-      }
-      if (step != SQLITE_DONE) return Fail("navigation_read", step);
+    int step = sqlite3_bind_int64(nav.get(), 1, row);
+    if (step != SQLITE_OK) return Fail("navigation_bind", step);
+    while ((step = sqlite3_step(nav.get())) == SQLITE_ROW) {
+      auto& entries = sqlite3_column_int(nav.get(), 0) == 0 ? tab.back : tab.forward;
+      if (entries.size() >= 256) return Fail("navigation_limit", SQLITE_CONSTRAINT);
+      entries.push_back(Text(nav.get(), 1));
     }
+    if (step != SQLITE_DONE) return Fail("navigation_read", step);
+    sqlite3_reset(nav.get());
     tabs->push_back(std::move(tab));
   }
   if (code != SQLITE_DONE) return Fail("tabs_read", code);
@@ -421,14 +419,13 @@ bool BrowserStore::SaveSession(int64_t profile, std::vector<StoredTab> tabs,
   if (tabs.empty() || tabs.size() > static_cast<size_t>(INT32_MAX) || next_id <= 0 || next_id >= INT32_MAX ||
       std::count_if(tabs.begin(), tabs.end(), [](const StoredTab& t) { return t.active; }) != 1)
     return Fail("invalid_session", SQLITE_CONSTRAINT);
-  std::set<int64_t> ids;
-  for (const auto& tab : tabs) {
+  std::map<int64_t, size_t> previous, wanted;
+  for (size_t index = 0; index < tabs.size(); ++index) {
+    const auto& tab = tabs[index];
     if (tab.id <= 0 || tab.id >= next_id || tab.url.empty() || tab.back.size() > 256 || tab.forward.size() > 256)
       return Fail("invalid_tab", SQLITE_CONSTRAINT);
-    if (!ids.insert(tab.id).second) return Fail("duplicate_tab", SQLITE_CONSTRAINT);
+    if (!wanted.emplace(tab.id, index).second) return Fail("duplicate_tab", SQLITE_CONSTRAINT);
   }
-  std::map<int64_t, size_t> previous, wanted;
-  for (size_t i = 0; i < tabs.size(); ++i) wanted.emplace(tabs[i].id, i);
   for (size_t i = 0; i < saved_tabs_.size(); ++i) {
     const auto id = saved_tabs_[i].id;
     previous.emplace(id, i);

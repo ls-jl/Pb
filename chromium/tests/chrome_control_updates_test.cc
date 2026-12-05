@@ -28,7 +28,7 @@ struct ImageButton {
 }
 namespace pen {
 struct ToolButton : views::ImageButton {
-  enum Shape { kImage, kMore, kPower, kCount };
+  enum Shape { kImage, kMore, kCount };
   Shape shape_ = kImage;
   SkColor color_ = 0;
   int count_ = 0;

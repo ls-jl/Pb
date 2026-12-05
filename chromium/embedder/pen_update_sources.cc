@@ -191,8 +191,8 @@ bool SourcePolicy::EnableSecondaryForTrial() {
 std::optional<RequestSource> SourcePolicy::SourceForNextRequest(size_t active_routes,
     size_t active_primary, size_t active_secondary) {
   if (cancelled_ || !primary_ || active_routes >= total_limit_) return std::nullopt;
-  const bool primary_available = !primary_failed_ && active_primary < per_server_limit_;
-  const bool secondary_available = secondary_enabled() && active_secondary < per_server_limit_;
+  const bool primary_available = !primary_failed_ && active_primary < kSourcePerServerLimit;
+  const bool secondary_available = secondary_enabled() && active_secondary < kSourcePerServerLimit;
   if (!primary_available && !secondary_available) return std::nullopt;
   size_t next = secondary_available && (next_secondary_ || !primary_available) ?
       *secondary_ : *primary_;

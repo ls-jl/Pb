@@ -1383,14 +1383,17 @@ public:
         info.GetReturnValue().Set(true);
     }
 
-    void respondKeyboardRequest(JQFunctionInfo& info)
+    void respondKeyboardRequest(JQFunctionInfo& info) { writeKeyboardReply(info, true); }
+    void updateKeyboardRequest(JQFunctionInfo& info) { writeKeyboardReply(info, false); }
+
+    void writeKeyboardReply(JQFunctionInfo& info, bool terminal)
     {
         JSContext* ctx = info.GetContext();
         JSValueConst options = info.Length() > 0 ? info[0] : JS_UNDEFINED;
         const std::string workdir = normalizeWorkdir(getStringProperty(ctx, options, "workdir", ""));
         const std::string id = getStringProperty(ctx, options, "id", "");
         const std::string session = getStringProperty(ctx, options, "session", "");
-        const bool confirmed = getBoolProperty(ctx, options, "confirmed", false);
+        const bool confirmed = terminal && getBoolProperty(ctx, options, "confirmed", false);
         const std::string text = getStringProperty(ctx, options, "text", "");
         const int sequence = std::max(0, getIntProperty(ctx, options, "sequence", 0));
 
@@ -1411,60 +1414,20 @@ public:
             return;
         }
 
-        const std::string keyboardDir = keyboardDirForWorkdir(workdir);
-        const std::string responsesDir = joinPath(keyboardDir, "responses");
-        const std::string responsePath = joinPath(responsesDir, id + (confirmed ? ".ok" : ".cancel"));
+        const char* suffix = !terminal ? ".update" : confirmed ? ".ok" : ".cancel";
+        const auto path = joinPath(joinPath(keyboardDirForWorkdir(workdir), "responses"), id + suffix);
         std::ostringstream payload;
         payload << "{\"sequence\":" << sequence;
         if (!session.empty()) payload << ",\"session\":\"" << session << "\"";
-        if (confirmed) payload << ",\"text\":\"" << jsonEscape(text) << "\"";
+        if (!terminal || confirmed) payload << ",\"text\":\"" << jsonEscape(text) << "\"";
         payload << "}";
-        if (!writeFileAtomic(responsePath, payload.str(), 0600, true)) {
-            throwError(info, std::string("keyboard response write failed: ") + responsePath + ": " + std::strerror(errno));
+        if (!writeFileAtomic(path, payload.str(), 0600, terminal)) {
+            throwError(info, std::string(terminal ? "keyboard response write failed: " : "keyboard update write failed: ") +
+                path + ": " + std::strerror(errno));
             return;
         }
-        publishState("keyboard_response", id + (confirmed ? ":ok" : ":cancel"));
-        info.GetReturnValue().Set(true);
-    }
-
-    void updateKeyboardRequest(JQFunctionInfo& info)
-    {
-        JSContext* ctx = info.GetContext();
-        JSValueConst options = info.Length() > 0 ? info[0] : JS_UNDEFINED;
-        const std::string workdir = normalizeWorkdir(getStringProperty(ctx, options, "workdir", ""));
-        const std::string id = getStringProperty(ctx, options, "id", "");
-        const std::string session = getStringProperty(ctx, options, "session", "");
-        const std::string text = getStringProperty(ctx, options, "text", "");
-        const int sequence = std::max(0, getIntProperty(ctx, options, "sequence", 0));
-
-        if (workdir.empty()) {
-            throwError(info, "workdir is empty");
-            return;
-        }
-        if (!isSafeKeyboardId(id)) {
-            throwError(info, "invalid keyboard request id");
-            return;
-        }
-        if (!process::keyboardResponseSessionMatches(workdir, session)) {
-            throwError(info, "stale keyboard browser session");
-            return;
-        }
-        if (!prepareKeyboardDirs(workdir)) {
-            throwError(info, std::string("keyboard dir mkdir failed: ") + keyboardDirForWorkdir(workdir));
-            return;
-        }
-
-        const std::string keyboardDir = keyboardDirForWorkdir(workdir);
-        const std::string updatePath = joinPath(joinPath(keyboardDir, "responses"), id + ".update");
-        std::ostringstream payload;
-        payload << "{\"sequence\":" << sequence;
-        if (!session.empty()) payload << ",\"session\":\"" << session << "\"";
-        payload << ",\"text\":\"" << jsonEscape(text) << "\"}";
-        if (!writeFileAtomic(updatePath, payload.str(), 0600, false)) {
-            throwError(info, std::string("keyboard update write failed: ") + updatePath + ": " + std::strerror(errno));
-            return;
-        }
-        publishState("keyboard_update", id);
+        if (terminal) publishState("keyboard_response", id + (confirmed ? ":ok" : ":cancel"));
+        else publishState("keyboard_update", id);
         info.GetReturnValue().Set(true);
     }
 

@@ -79,7 +79,8 @@ struct Textfield:View{
   void SetBackgroundColor(SkColor c){background=c;}
   void SetFontList(gfx::FontList){}
   void SetFocusBehavior(FocusBehavior v){focus=v;}
-  void SchedulePaint(){}
+  int repaints=0;
+  void SchedulePaint(){++repaints;}
   bool HitTestPoint(int where){return where==0;}
   bool OnMousePressed(const ui::MouseEvent&){++presses;return true;}
   bool OnMouseDragged(const ui::MouseEvent&){++drags;return true;}
@@ -125,6 +126,9 @@ int main(){
   assert(gesture(T::kGestureTapDown) && gesture(T::kGestureTap));
   assert(opens==1 && field.gestures==0);
   field.SetPresentation(false,.4,.6,true,false);
+  const int paints=field.repaints;
+  field.SetPresentation(false,.4,.6,true,false);
+  assert(field.repaints==paints);
   assert(gesture(T::kGestureTapDown));
   field.SetPresentation(false,0,1,true,true);
   assert(gesture(T::kGestureTap));

@@ -78,11 +78,19 @@ void InternalPage::Present(const GURL& route,std::u16string title,std::vector<In
     const auto serial=occurrences[identity]++;
     row.id=base::HexEncodeLower(crypto::hash::Sha256(route.spec()+"\n"+identity+"\n"+base::NumberToString(serial)));
     if (!row.action || !row.enabled) continue;
-    const auto old=std::find_if(rows_.begin(),rows_.end(),[&](const auto& value){return value.id==row.id;});
-    const auto previous=tokens_by_id_.find(row.id);
-    const bool reuse=same_page && old!=rows_.end() && old->enabled && old->action &&
-        old->destination==row.destination && old->action_key==row.action_key && previous!=tokens_by_id_.end();
-    const auto token=reuse?previous->second:base::Uuid::GenerateRandomV4().AsLowercaseString();
+    std::string token;
+    if (same_page) {
+      const auto previous=tokens_by_id_.find(row.id);
+      if (previous!=tokens_by_id_.end()) {
+        // These two indexes were published together with rows_. Look up the
+        // previous action by token, even if it moved within the document.
+        const auto& old=rows_[actions_by_token_.at(previous->second)];
+        if (old.destination==row.destination && old.action_key==row.action_key)
+          token=previous->second;
+      }
+    }
+    if (token.empty()) token=base::Uuid::GenerateRandomV4().AsLowercaseString();
+
     next_tokens[row.id]=token;next_actions[token]=i;
   }
   auto* frame=GetWebContents().GetPrimaryMainFrame();

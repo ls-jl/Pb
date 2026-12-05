@@ -902,7 +902,7 @@ void Window::RebuildPanel(int scroll_offset) {
     title->SetEnabledColor(Foreground(dark_));
   }
   if (panel_ == Panel::kConfirm && confirmation_.starts_with("diagnostics_")) {
-    tabs_scroll_->SetContents(BuildDiagnosticsPanel(true));
+    tabs_scroll_->SetContents(BuildDiagnosticsConfirmation());
     root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
     tabs_scroll_->ScrollToPosition(tabs_scroll_->vertical_scroll_bar(), restore);
     LogUpdateUi();
@@ -930,40 +930,37 @@ void Window::RebuildPanel(int scroll_offset) {
     grid->SetPreferredSize(gfx::Size(grid_bounds.width, grid_bounds.height));
     tabs_scroll_->SetContents(std::move(grid));root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();LogUpdateUi();return;
   }
-  auto list=std::make_unique<views::View>();
-  auto* layout=list->SetLayoutManager(std::make_unique<views::BoxLayout>(
-      views::BoxLayout::Orientation::kVertical,gfx::Insets(kPageToolsPadding),kPageToolsGap));
-  layout->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kStretch);
+  std::unique_ptr<views::View> list;
+  if (!internal) {
+    list=std::make_unique<views::View>();
+    auto* layout=list->SetLayoutManager(std::make_unique<views::BoxLayout>(
+        views::BoxLayout::Orientation::kVertical,gfx::Insets(kPageToolsPadding),kPageToolsGap));
+    layout->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kStretch);
+  }
+
   std::optional<gfx::Size> contents_size;
-  auto row=[&](std::u16string text,base::RepeatingClosure callback,bool danger=false,bool enabled=true,GURL destination={})
-      ->views::MdTextButton* {
+  auto row=[&](std::u16string text,base::RepeatingClosure callback,bool danger=false,bool enabled=true,GURL destination={}) {
     if (internal) {
       internal_rows.push_back({std::move(text),std::move(callback),danger,enabled && !pending_restart_,std::move(destination)});
-      return nullptr;
+      return;
     }
     auto* button=list->AddChildView(std::make_unique<views::MdTextButton>(std::move(callback),text));
     button->SetPreferredSize(gfx::Size(root_->width()-16,48));
     button->SetCornerRadius(8);
     button->SetBgColorOverrideDeprecated(Card(dark_));button->SetStrokeColorOverrideDeprecated(danger?SkColorSetRGB(217,48,37):SK_ColorTRANSPARENT);
-    button->SetEnabledTextColors(danger?SkColorSetRGB(217,48,37):Foreground(dark_));button->SetHorizontalAlignment(gfx::ALIGN_LEFT);button->SetEnabled(enabled && !pending_restart_);return button;
+    button->SetEnabledTextColors(danger?SkColorSetRGB(217,48,37):Foreground(dark_));button->SetHorizontalAlignment(gfx::ALIGN_LEFT);button->SetEnabled(enabled && !pending_restart_);
   };
   auto link=[&](std::u16string label,GURL target,bool enabled=true) {
     auto callback=base::BindRepeating([](Window* window,const GURL& url) {
       window->OpenInternalAddress(url);
     },base::Unretained(this),target);
-    return row(std::move(label),std::move(callback),false,enabled,std::move(target));
+    row(std::move(label),std::move(callback),false,enabled,std::move(target));
   };
   auto navigate=[&](const char* label,Panel pane){
-    auto* button=link(Text(label),InternalRoute(pane));
-    if(button && pane==Panel::kAbout)button->SetID(kUpdateAboutControlId);
+    link(Text(label),InternalRoute(pane));
   };
   auto info=[&](const char* label,std::u16string value) {
-    if (internal) {internal_rows.push_back({Text(label)+u"\n"+value,{},false,true,{},label});return;}
-    auto* text=list->AddChildView(std::make_unique<views::Label>(Text(label)+u"\n"+value));
-    text->SetMultiLine(true);text->SetMaxLines(2);text->SetHorizontalAlignment(gfx::ALIGN_LEFT);
-    text->SetEnabledColor(Foreground(dark_));text->SetPreferredSize(gfx::Size(root_->width()-16,48));
-    text->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(4,12)));
-    text->SetBackground(views::CreateRoundedRectBackground(Card(dark_),8));
+    internal_rows.push_back({Text(label)+u"\n"+value,{},false,true,{},label});
   };
   auto choice=[&](const char* key,bool global=false){
     link(Text(key)+u"  "+ValueText(key,global),InternalRoute(Panel::kChoice,key));
@@ -977,18 +974,8 @@ void Window::RebuildPanel(int scroll_offset) {
     if(global && std::string_view(key)=="keyboard_landscape_in_portrait")checked=KeyboardLandscapeInPortrait();
     auto callback=base::BindRepeating(&Window::ChangePreference,base::Unretained(this),
         std::string(key),std::string(checked?"0":"1"),global);
-    if (internal) {
-      row(Text(key)+u"  "+Text(checked?"on":"off"),std::move(callback),false,enabled);
-      internal_rows.back().id=key;internal_rows.back().action_key=checked?"0":"1";
-      return;
-    }
-    auto* card=list->AddChildView(std::make_unique<views::View>());card->SetPreferredSize(gfx::Size(root_->width()-16,48));
-    card->SetBackground(views::CreateRoundedRectBackground(Card(dark_),8));
-    auto* horizontal=card->SetLayoutManager(std::make_unique<views::BoxLayout>(views::BoxLayout::Orientation::kHorizontal,gfx::Insets::VH(0,12)));
-    auto* label=card->AddChildView(std::make_unique<views::Label>(Text(key)));label->SetHorizontalAlignment(gfx::ALIGN_LEFT);label->SetEnabledColor(Foreground(dark_));horizontal->SetFlexForView(label,1);
-    if (std::string(key) == "keyboard_landscape_in_portrait") { label->SetMultiLine(true); label->SetMaxLines(2); }
-    auto* control=card->AddChildView(std::make_unique<views::ToggleButton>(std::move(callback)));
-    control->SetIsOn(checked);control->SetAccessibleName(Text(key));control->SetEnabled(enabled && !pending_restart_);
+    row(Text(key)+u"  "+Text(checked?"on":"off"),std::move(callback),false,enabled);
+    internal_rows.back().id=key;internal_rows.back().action_key=checked?"0":"1";
   };
   switch(panel_) {
     case Panel::kDownloads:internal_rows=BuildDownloadRows();break;
@@ -1259,21 +1246,12 @@ void Window::RebuildPanel(int scroll_offset) {
     case Panel::kPermissions: {
       auto& permissions = static_cast<BrowserContext*>(context_.get())->capture_permissions();
       auto* main = contents_->GetPrimaryMainFrame();
-      auto details = [&](const char* label, const std::u16string& value) {
-        if (internal) {info(label,value);return;}
-        auto* text = list->AddChildView(std::make_unique<views::Label>(Text(label) + u"\n" + value));
-        text->SetMultiLine(true);text->SetAllowCharacterBreak(true);
-        text->SetHorizontalAlignment(gfx::ALIGN_LEFT);text->SetEnabledColor(Foreground(dark_));
-        text->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(6,12)));
-        text->SetBackground(views::CreateRoundedRectBackground(Card(dark_),8));
-        const int width = std::max(1,root_->width()-32);
-        text->SetPreferredSize(gfx::Size(width,std::max(48,text->GetHeightForWidth(width))));
-      };
-      details("capture_embedding",base::UTF8ToUTF16(main->GetLastCommittedOrigin().Serialize()));
-      details("capture_scope",Text("capture_scope_document"));
+      info("capture_embedding",base::UTF8ToUTF16(main->GetLastCommittedOrigin().Serialize()));
+      info("capture_scope",Text("capture_scope_document"));
+
       auto permission_row = [&](content::RenderFrameHost* target,unsigned mask,const char* event_reason) {
-        details("capture_requesting",base::UTF8ToUTF16(target->GetLastCommittedOrigin().Serialize()));
-        details(mask==1?"capture_mic":mask==2?"capture_camera":"capture_other",
+        info("capture_requesting",base::UTF8ToUTF16(target->GetLastCommittedOrigin().Serialize()));
+        info(mask==1?"capture_mic":mask==2?"capture_camera":"capture_other",
             Text(PermissionState(target,mask,event_reason))+u"\n"+Text(event_reason));
         if(!mask)return;
         const bool blocked = std::string_view(permissions.PeekReason(target,mask))=="capture_blocked_page";
@@ -1298,7 +1276,7 @@ void Window::RebuildPanel(int scroll_offset) {
         permission_row(frame,event->mask,event->reason);++displayed;
       }
       if(!displayed) {
-        details("capture_last_result",Text("capture_not_requested"));
+        info("capture_last_result",Text("capture_not_requested"));
         for(unsigned mask : {1u,2u})permission_row(main,mask,permissions.PeekReason(main,mask));
       }
       row(Text("capture_reset_page"),base::BindRepeating([](base::WeakPtr<Window> window) {
@@ -1344,22 +1322,15 @@ void Window::RebuildPanel(int scroll_offset) {
     case Panel::kHistory:
     case Panel::kBookmarks:
       for(const auto& page:pages_) {
-        if (internal) {
-          auto title=base::UTF8ToUTF16(page.title.empty()?page.url:page.title);
-          row(title,base::BindRepeating([](Window* w,std::string url){w->ClosePanel();w->Load(GURL(url));},
-              base::Unretained(this),page.url));
-          row(Text("delete")+u"  "+title,base::BindRepeating(&Window::ConfirmAction,base::Unretained(this),
-              std::string(panel_==Panel::kBookmarks?"delete_bookmark":"delete_visit"),page.id),true);
-          continue;
-        }
-        auto* card=list->AddChildView(std::make_unique<views::View>());card->SetPreferredSize(gfx::Size(root_->width()-16,48));
-        auto* horizontal=card->SetLayoutManager(std::make_unique<views::BoxLayout>(views::BoxLayout::Orientation::kHorizontal));
-        auto* open=card->AddChildView(std::make_unique<views::MdTextButton>(base::BindRepeating([](Window* window,std::string url){window->ClosePanel();window->Load(GURL(url));},base::Unretained(this),page.url),base::UTF8ToUTF16(page.title.empty()?page.url:page.title)));
-        open->SetBgColorOverrideDeprecated(Card(dark_));open->SetEnabledTextColors(Foreground(dark_));open->SetCornerRadius(8);horizontal->SetFlexForView(open,1);
-        StyleChromeAction(open);
-        auto* erase=card->AddChildView(std::make_unique<views::ImageButton>(base::BindRepeating(&Window::ConfirmAction,base::Unretained(this),
-            std::string(panel_==Panel::kBookmarks?"delete_bookmark":"delete_visit"),page.id)));
-        erase->SetImageModel(views::Button::STATE_NORMAL,ui::ImageModel::FromVectorIcon(vector_icons::kCloseIcon,SkColorSetRGB(217,48,37),20));erase->SetPreferredSize(gfx::Size(48,48));erase->SetTooltipText(Text("delete"));
+        auto title=base::UTF8ToUTF16(page.title.empty()?page.url:page.title);
+        const auto id=base::NumberToString(page.id);
+        row(title,base::BindRepeating([](Window* w,std::string url){w->ClosePanel();w->Load(GURL(url));},
+            base::Unretained(this),page.url));
+        internal_rows.back().id="open:"+id;
+        internal_rows.back().action_key=page.url;
+        row(Text("delete")+u"  "+title,base::BindRepeating(&Window::ConfirmAction,base::Unretained(this),
+            std::string(panel_==Panel::kBookmarks?"delete_bookmark":"delete_visit"),page.id),true);
+        internal_rows.back().id="delete:"+id;
       }
       if(pages_.empty()) row(Text("empty"),{},false,false);
       row(Text("previous"),base::BindRepeating([](Window* window){window->page_offset_=std::max(0,window->page_offset_-7);window->RefreshPages(true);},base::Unretained(this)),false,page_offset_>0);

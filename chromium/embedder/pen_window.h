@@ -200,7 +200,7 @@ class Window final : public content::WebContentsDelegate,
   void ToggleDiagnosticsConsent();
   void RetryDiagnostics();
   void CancelManualDiagnostics();
-  std::unique_ptr<views::View> BuildDiagnosticsPanel(bool confirmation);
+  std::unique_ptr<views::View> BuildDiagnosticsConfirmation();
   bool OpenExtensionURL(const GURL&);
   void RefreshExtensions();
   void ConfigureDownloads();

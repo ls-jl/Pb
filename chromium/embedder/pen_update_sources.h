@@ -87,9 +87,8 @@ class SourcePolicy {
   std::optional<RequestSource> SourceForNextRequest(size_t active_routes,
       size_t active_primary = 0, size_t active_secondary = 0);
   void SetTotalLimit(size_t limit);
-  size_t per_server_limit() const { return per_server_limit_; }
   size_t routing_limit() const {
-    return std::min(total_limit_, per_server_limit_ *
+    return std::min(total_limit_, kSourcePerServerLimit *
         ((primary_failed_ ? 0 : 1) + (secondary_enabled() ? 1 : 0)));
   }
   void PrimaryFailed();
@@ -134,7 +133,6 @@ class SourcePolicy {
   int64_t last_observation_us_ = 0;
   uint64_t window_bytes_ = 0;
   unsigned low_samples_ = 0;
-  size_t per_server_limit_ = kSourcePerServerLimit;
   size_t total_limit_ = kSourceRouteLimit;
   bool primary_failed_ = false;
   bool trial_dual_ = false;

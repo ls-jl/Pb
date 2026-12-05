@@ -199,6 +199,23 @@ int main(int argc,char** argv){
   send(route.spec(),"old");frame.parent=&frame;send(route.spec(),"current");
   frame.parent=nullptr;send("https://example.test/","current");
   assert(blink::dom_calls==1);
+  // Same-title history entries must keep independent actions after sorting,
+  // and a removed entry's old delete token must not address its replacement.
+  {
+    InternalPage history;
+    int selected=-1;
+    std::vector<InternalPageRow> entries;
+    for(int id=0;id<1024;++id)
+      entries.push_back({u"Delete · Example",[&,id]{selected=id;},true,true,{},"delete:"+std::to_string(id)});
+    auto refresh=[&]{history.Present(GURL("chromium://history/"),u"History",entries,false,60,8);};
+    refresh();commit(history);
+    auto token_for=[&](size_t i){return history.tokens_by_id_.at(history.rows_[i].id);};
+    const auto first=token_for(0),last=token_for(entries.size()-1);
+    std::reverse(entries.begin(),entries.end());entries.pop_back();refresh();
+    assert(token_for(0)==last && !history.contents.controller.reloads);
+    history.Dispatch(history.committed_document_,last);assert(selected==1023);
+    history.Dispatch(history.committed_document_,first);assert(selected==1023);
+  }
   if(argc==2)for(bool landscape:{false,true})for(bool dark:{false,true})for(int step:{1,2}) {
     InternalPage preview;
     std::vector<InternalPageRow> model{

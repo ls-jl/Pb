@@ -38,11 +38,11 @@ struct pen_rotation {
     uint64_t animation_started;
     unsigned animation_ms;
     bool animation_final;
-    bool applied,painted,sensor_attempted,calibration_armed,lock_after_present;
+    bool applied,painted,sensor_attempted,lock_after_present;
     bool pending_manual;
     bool cancel_requested,web_active;
     unsigned cancel_reason;
-    int calibration_first,stable_quadrant,pending_mode,rejected_mode;
+    int calibration_first,pending_mode,rejected_mode;
     unsigned calibration_mode;
     struct pen_orientation_sample sample;
     struct pen_web_sensor_snapshot web_published;
@@ -77,7 +77,7 @@ static void stop_sensor(struct pen_rotation *r)
     if(r->sensor_source){wl_event_source_remove(r->sensor_source);r->sensor_source=NULL;}
     if(r->sensor_control>=0){close(r->sensor_control);r->sensor_control=-1;}
     if(r->sensor_fd>=0){close(r->sensor_fd);r->sensor_fd=-1;}
-    pen_orientation_filter_reset(&r->filter);r->stable_quadrant=-1;
+    pen_orientation_filter_reset(&r->filter);
     if(r->sensor_pid>0) {
         int status;
         pid_t done=waitpid(r->sensor_pid,&status,WNOHANG);
@@ -140,21 +140,21 @@ static int sensor_ready(int fd,uint32_t mask,void *data)
         if(sample.valid!=1){ended=true;break;}
         r->sample=sample;
         r->state.sensor=PEN_ORIENT_OK;
-        int q=pen_orientation_filter_update(&r->filter,&sample,now_ns());
-        r->stable_quadrant=q;
         if(!interactive(r) || pen_input_has_contacts(r->input)) {
-            pen_orientation_filter_reset(&r->filter);r->stable_quadrant=-1;
+            pen_orientation_filter_reset(&r->filter);
             if(!r->pending_manual)r->pending_mode=-1;
             continue;
         }
+        int q=pen_orientation_filter_update(&r->filter,&sample,now_ns());
         if(q<0)continue;
-        if(pen_orientation_calibrating(r->state.calibration_step) && r->calibration_armed) {
+        if(r->state.calibration_step==PEN_CALIBRATION_CAPTURE_FIRST ||
+           r->state.calibration_step==PEN_CALIBRATION_CAPTURE_SECOND) {
             if(r->state.calibration_step==PEN_CALIBRATION_CAPTURE_FIRST) {
                 r->calibration_first=q;r->calibration_mode=r->state.mode;
-                r->state.calibration_step=PEN_CALIBRATION_TURN;r->calibration_armed=false;
+                r->state.calibration_step=PEN_CALIBRATION_TURN;
             } else {
                 struct pen_orientation_preferences previous=r->prefs;
-                r->calibration_armed=false;r->state.calibration_step=PEN_CALIBRATION_TURN;
+                r->state.calibration_step=PEN_CALIBRATION_TURN;
                 if(pen_orientation_calibrate(&r->prefs,r->calibration_first,q,r->calibration_mode)) {
                     if(save(r)) {
                         r->state.calibration_step=PEN_CALIBRATION_DONE;r->state.reason=PEN_ORIENT_OK;
@@ -265,12 +265,12 @@ static void handle_request(struct pen_rotation *r)
         r->rejected_mode=-1;
         if(r->state.phase==PEN_ORIENT_PREPARING)rollback(r,PEN_ORIENT_INTERRUPTED,now_ns());
         r->pending_mode=(int)request.mode;r->pending_manual=true;
-        r->state.calibration_step=0;r->calibration_armed=false;
+        r->state.calibration_step=PEN_CALIBRATION_NONE;
         break;
     case PEN_ORIENT_LOCK:
         r->pending_mode=-1;r->pending_manual=false;r->prefs.automatic=0;r->prefs.locked_mode=r->state.mode;
         if(r->state.phase==PEN_ORIENT_PREPARING)rollback(r,PEN_ORIENT_INTERRUPTED,now_ns());
-        r->state.calibration_step=0;r->calibration_armed=false;
+        r->state.calibration_step=PEN_CALIBRATION_NONE;
         if(save(r))r->state.reason=PEN_ORIENT_OK;
         break;
     case PEN_ORIENT_AUTO:
@@ -279,19 +279,19 @@ static void handle_request(struct pen_rotation *r)
         r->state.reason=r->prefs.calibrated?PEN_ORIENT_OK:PEN_ORIENT_CALIBRATION_REQUIRED;save(r);break;
     case PEN_ORIENT_CALIBRATE:
         if(r->state.phase!=PEN_ORIENT_IDLE){r->state.reason=PEN_ORIENT_BUSY;break;}
-        r->state.calibration_step=PEN_CALIBRATION_UPRIGHT;r->calibration_armed=false;r->pending_mode=-1;
+        r->state.calibration_step=PEN_CALIBRATION_UPRIGHT;r->pending_mode=-1;
         r->pending_manual=false;
         r->state.reason=PEN_ORIENT_OK;break;
     case PEN_ORIENT_CALIBRATE_NEXT:
         if(r->state.calibration_step==PEN_CALIBRATION_UPRIGHT || r->state.calibration_step==PEN_CALIBRATION_TURN){
             r->state.calibration_step=r->state.calibration_step==PEN_CALIBRATION_UPRIGHT?
                 PEN_CALIBRATION_CAPTURE_FIRST:PEN_CALIBRATION_CAPTURE_SECOND;
-            r->calibration_armed=true;pen_orientation_filter_reset(&r->filter);
+            pen_orientation_filter_reset(&r->filter);
         }
         break;
     case PEN_ORIENT_CALIBRATE_CANCEL:
         if(pen_orientation_calibrating(r->state.calibration_step)) {
-            r->state.calibration_step=PEN_CALIBRATION_NONE;r->calibration_armed=false;
+            r->state.calibration_step=PEN_CALIBRATION_NONE;
             pen_orientation_filter_reset(&r->filter);
             r->state.reason=r->prefs.calibrated?PEN_ORIENT_OK:PEN_ORIENT_CALIBRATION_REQUIRED;
         }
@@ -310,12 +310,11 @@ static int tick(void *data)
     if(!r->shell)r->shell=weston_plugin_api_get(r->output->compositor,PEN_SHELL_GEOMETRY_API,sizeof(*r->shell));
     handle_request(r);
     bool active=interactive(r);
-    r->web_active=web_requested(r,now);
+    r->web_active=active && web_requested(r,now);
     if(active && (r->prefs.automatic || pen_orientation_calibrating(r->state.calibration_step) || r->web_active))start_sensor(r);
     else {
         stop_sensor(r);r->sample.valid=0;r->sensor_attempted=false;
         if(!active){
-            r->sensor_attempted=false;r->calibration_armed=false;
             if(r->state.calibration_step==PEN_CALIBRATION_CAPTURE_FIRST)r->state.calibration_step=PEN_CALIBRATION_UPRIGHT;
             if(r->state.calibration_step==PEN_CALIBRATION_CAPTURE_SECOND)r->state.calibration_step=PEN_CALIBRATION_TURN;
         }
@@ -388,7 +387,7 @@ struct pen_rotation *pen_rotation_create(struct weston_output *output,struct pen
     if(!r){close(directory);close(ipc);return NULL;}
     r->output=output;r->input=input;r->idle=idle;r->data=data;r->table=table;
     r->directory=directory;r->ipc=ipc;r->sensor_fd=r->sensor_control=-1;r->sensor_pid=-1;
-    r->pending_mode=r->calibration_first=r->stable_quadrant=r->rejected_mode=-1;
+    r->pending_mode=r->calibration_first=r->rejected_mode=-1;
     r->state.magic=PEN_ORIENTATION_MAGIC;r->state.version=1;
     const char *generation=getenv("CHROMIUM_PLATFORM_GENERATION");char *end=NULL;
     unsigned long number=generation?strtoul(generation,&end,10):0;

@@ -3,6 +3,8 @@
 #include <functional>
 #include <set>
 #include <string>
+#include "pen_keyboard_edge_contacts.h"
+using pen::KeyboardEdgeContacts;
 
 namespace base {
 inline long now = 100;
@@ -18,16 +20,20 @@ inline long operator-(TimeTicks a, TimeTicks b) { return a.value - b.value; }
 }
 namespace gfx {
 struct Point {
-    int x = 0, y = 0;
+    int px = 0, py = 0;
+    int x() const { return px; }
+    int y() const { return py; }
     Point OffsetFromOrigin() const { return *this; }
-    int LengthSquared() const { return x * x + y * y; }
+    int LengthSquared() const { return px * px + py * py; }
 };
-inline Point operator+(Point a, Point b) { return {a.x + b.x, a.y + b.y}; }
-inline Point operator-(Point a, Point b) { return {a.x - b.x, a.y - b.y}; }
+inline Point operator+(Point a, Point b) { return {a.x() + b.x(), a.y() + b.y()}; }
+inline Point operator-(Point a, Point b) { return {a.x() - b.x(), a.y() - b.y()}; }
 struct Rect {
-    int x, y, width, height;
+    int x, y, w, h;
+    int width() const { return w; }
+    Point OffsetFromOrigin() const { return {x,y}; }
     bool Contains(Point p) const {
-        return p.x >= x && p.x < x + width && p.y >= y && p.y < y + height;
+        return p.x() >= x && p.x() < x + w && p.y() >= y && p.y() < y + h;
     }
 };
 }
@@ -73,12 +79,12 @@ struct TouchSelectionMenuRunner {
 namespace views {
 struct TouchSelectionMenuRunnerViews {
     static bool IsPointInRunningMenu(gfx::Point point) {
-        return ui::TouchSelectionMenuRunner::running && point.x < 400;
+        return ui::TouchSelectionMenuRunner::running && point.x() < 400;
     }
 };
 }
 struct Widget {
-    gfx::Point GetWindowBoundsInScreen() { return {20, 30}; }
+    gfx::Rect GetWindowBoundsInScreen() { return {20, 30, 230, 400}; }
 };
 struct Timer {
     std::function<void()> callback;
@@ -96,6 +102,9 @@ struct LocalView {
     bool HandleTouch(ui::TouchEvent*) { ++handled; return true; }
     void SetTouchBlocked(bool) {}
     void CancelHeldKeys() {}
+    bool ProtectedEdgeReady() const { return true; }
+    void SetEdgeTapOnly(bool only) { edge_only = only; }
+    bool edge_only = false;
 };
 class NativeKeyboard {
 public:
@@ -117,6 +126,9 @@ public:
     bool phone_ = false;
     bool key_contact_phone_ = false;
     LocalView* local_view_ = nullptr;
+    KeyboardEdgeContacts edge_contacts_;
+    gfx::Rect DockedInputBounds() const { return {130,-30,100,100}; }
+    int PageToolsRightInset() const { return 12; }
     std::set<int> activation_contacts_;
     std::set<int> menu_contacts_;
     bool menu_mouse_contact_ = false;
@@ -164,7 +176,7 @@ int main()
     assert(keyboard.admitted == 0);
     settle(keyboard);
     assert(keyboard.admitted == 1);
-    assert(keyboard.activation_point_.x == 20 && keyboard.activation_point_.y == 30);
+    assert(keyboard.activation_point_.x() == 20 && keyboard.activation_point_.y() == 30);
     keyboard.consumed_activation_ = keyboard.activation_;
     keyboard.TryOpen();
     assert(keyboard.admitted == 1);
@@ -218,6 +230,14 @@ int main()
     touch(docked, EventType::kTouchReleased);
     settle(docked);
     assert(keys.handled == 3 && docked.admitted == 1);
+    touch(docked, EventType::kTouchPressed, 222);
+    assert(keys.edge_only);
+    touch(docked, EventType::kTouchReleased, 222);
+    assert(!keys.edge_only && keys.handled == 5);
+    touch(docked, EventType::kTouchPressed, 222);
+    touch(docked, EventType::kTouchMoved, 190);
+    touch(docked, EventType::kTouchReleased, 190);
+    assert(!keys.edge_only && keys.handled == 6 && docked.admitted == 1);
 
     assert(!Numeric(&mouse.client));
     for (auto mode : {ui::TEXT_INPUT_MODE_NUMERIC, ui::TEXT_INPUT_MODE_DECIMAL}) {

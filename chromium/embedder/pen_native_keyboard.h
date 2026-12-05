@@ -52,7 +52,6 @@ class NativeKeyboard final : public ui::InputMethodObserver,
                       base::RepeatingCallback<void(std::u16string)> confirm);
   void ClearEditor();
   bool IsLocalOpen() const;
-  bool UsesDockedLayout() const { return phone_; }
   bool IsDockedOpen() const { return phone_ && local_open_; }
   gfx::Rect DockedInputBounds() const;
   void SetProtectedEdgeReady(bool);

@@ -43,6 +43,8 @@ static void TestManyTabs(const fs::path& directory, int count) {
     tab.title = "tab " + std::to_string(index);
     tab.back = {tab.url + "/back/2", tab.url + "/back/1"};
     tab.forward = {tab.url + "/forward/1", tab.url + "/forward/2"};
+    if (index % 3 == 0) tab.back.clear();
+    if (index % 5 == 0) tab.forward.clear();
     tabs.push_back(std::move(tab));
   }
   const int64_t next_id = count * 3 + 7;
@@ -94,6 +96,26 @@ static void TestManyTabs(const fs::path& directory, int count) {
       assert(sqlite3_exec(database, sql.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK);
     };
     execute("PRAGMA locking_mode=NORMAL");
+    // The two directions have independent limits even though one cursor reads both.
+    if (count == 8) {
+      auto full = tabs;
+      full.front().back.assign(256, "https://example.test/back");
+      full.front().forward.assign(256, "https://example.test/forward");
+      assert(store.SaveSession(1, full, next_id, 0) && store.Load(false, &state));
+      ExpectSession(state, full, next_id);
+      for (const auto kind : {0, 1}) {
+        const auto row = "(SELECT id FROM tabs WHERE profile_id=1 AND position=0)";
+        execute("INSERT INTO tab_navigation VALUES(" + std::string(row) + "," +
+                std::to_string(kind) + ",256,'excess')");
+        assert(!store.Load(false, &state) && store.error().find("navigation_limit") != std::string::npos);
+        assert(!store.SaveSession(1, tabs, next_id, 0));
+        execute("DELETE FROM tab_navigation WHERE tab_id=" + std::string(row) +
+                " AND kind=" + std::to_string(kind) + " AND position=256");
+        assert(store.Load(false, &state));
+        ExpectSession(state, full, next_id);
+      }
+      assert(store.SaveSession(1, tabs, next_id, 0));
+    }
     // A title-only save must not touch any navigation rows or other tabs.
     execute("CREATE TRIGGER reject_tab_delete BEFORE DELETE ON tabs "
             "BEGIN SELECT RAISE(ABORT,'full tab rewrite'); END");

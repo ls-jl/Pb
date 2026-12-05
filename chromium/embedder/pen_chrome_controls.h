@@ -10,7 +10,6 @@ namespace views { class Label; class MdTextButton; class ProgressBar; class Text
 namespace pen {
 SkColor ChromeOutlineColor(bool dark);
 void StyleChromeTextfield(views::Textfield* field, bool dark);
-void StyleAddressCapsule(views::View* surface, bool dark);
 void StyleChromeAction(views::MdTextButton* button);
 void StylePageProgress(views::ProgressBar* progress);
 void StyleCapsuleSurface(views::View* view, bool dark, bool glass = true);
@@ -23,7 +22,9 @@ class CapsuleAddressField final : public views::Textfield {
   CapsuleAddressMetrics MeasureAddress();
   void SetNavigationHeight(int);
   void SetPresentation(bool dark, double progress, double optional, bool scheme, bool editable);
-  void SetSecurityWarning(bool value) { warning_=value;SchedulePaint(); }
+  void SetSecurityWarning(bool value) {
+    if (warning_!=value) { warning_=value;SchedulePaint(); }
+  }
   bool OnMousePressed(const ui::MouseEvent&) override;
   bool OnMouseDragged(const ui::MouseEvent&) override;
   void OnMouseReleased(const ui::MouseEvent&) override;
@@ -32,6 +33,7 @@ class CapsuleAddressField final : public views::Textfield {
   void OnFocus() override;
   void OnPaint(gfx::Canvas*) override;
  private:
+  void RefreshAddressParts();
   base::RepeatingClosure expand_;
   int navigation_height_;
   std::u16string measured_, domain_, scheme_, path_;
@@ -56,7 +58,7 @@ class PermissionStatusButton final : public views::Button {
 class ToolButton final : public views::ImageButton {
   METADATA_HEADER(ToolButton, views::ImageButton)
  public:
-  enum Shape { kImage, kMore, kPower, kCount };
+  enum Shape { kImage, kMore, kCount };
   ToolButton(PressedCallback, int navigation_height);
   ~ToolButton() override;
   void SetShape(Shape shape, SkColor color, int count = 0);
