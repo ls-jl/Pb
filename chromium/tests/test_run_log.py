@@ -33,11 +33,12 @@ ACTUAL
 int main(int n,char**v){
   assert(n==2);std::string root=v[1],error;
   auto put=[&](const char* p,const char* text="fixture"){std::ofstream f(root+"/"+p);f<<text;f.close();assert(!chmod((root+"/"+p).c_str(),0600));};
-  for(const char* p:{"browser-supervisor","pen_browser","pen_state","pen-update-verify","weston","libexec/browser-spawn","libexec/pen-launch-diag","modules/pen-backend.so","modules/pen-shell.so","runtime-manifest.json","etc/ssl/certs/ca-certificates.crt","lib/ordinary.so"})put(p);
+  for(const char* p:{"browser-supervisor","pen_browser","pen_state","pen-update-verify","pen-orientation-sensor","weston","libexec/browser-spawn","libexec/pen-launch-diag","modules/pen-backend.so","modules/pen-shell.so","runtime-manifest.json","etc/ssl/certs/ca-certificates.crt","lib/ordinary.so"})put(p);
   put("runtime-capabilities","cpu-clean\n");put("session-policy","reviewed-session-policy");
   assert(ensureChromiumRuntimeReady(root,error));
   assert(!access((root+"/libexec/pen-launch-diag").c_str(),X_OK));
   assert(!access((root+"/pen-update-verify").c_str(),X_OK));
+  assert(!access((root+"/pen-orientation-sensor").c_str(),X_OK));
   assert(access((root+"/lib/ordinary.so").c_str(),X_OK));
   assert(!unlink((root+"/libexec/pen-launch-diag").c_str()));
   assert(!ensureChromiumRuntimeReady(root,error));
