@@ -7,6 +7,9 @@ trap 'rm -rf "$WORK"' EXIT
 cc -std=c11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined \
   -fno-omit-frame-pointer -fno-pie -no-pie "$PROJECT/chromium/tests/orientation_test.c" -lm -o "$WORK/test"
 ASAN_OPTIONS=detect_leaks=1 "$WORK/test"
+cc -std=c11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined \
+  -fno-omit-frame-pointer -fno-pie -no-pie "$PROJECT/chromium/tests/rotation_animation_test.c" -lm -o "$WORK/animation"
+ASAN_OPTIONS=detect_leaks=1 "$WORK/animation"
 SDK=${CHROMIUM_SDK_ROOT:-/srv/Pb-build/sdk}/debian12-arm64
 HEADERS=${CHROMIUM_WESTON_HEADERS:-/srv/Pb-build/host/weston-root/usr/include/libweston-10}
 SOURCE=${WESTON_SOURCE:-/srv/Pb-build/Pb/sources/weston-10.0.1}

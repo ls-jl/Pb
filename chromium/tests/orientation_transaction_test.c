@@ -9,6 +9,9 @@
 static bool focus=true,contacts,blocked,configured,configuration_ready,gpu_idle=true;
 static unsigned transforms,finishes,prepares;
 static uint32_t configured_epoch;
+static int configured_delta;
+static double animation_progress;
+static unsigned animation_steps;
 int weston_log(const char *format,...) {(void)format;return 0;}
 bool pen_input_rotation_allowed(struct pen_input *input) {(void)input;return focus;}
 bool pen_input_has_contacts(const struct pen_input *input) {(void)input;return contacts;}
@@ -19,16 +22,19 @@ void weston_output_damage(struct weston_output *output) {(void)output;}
 void weston_output_set_transform(struct weston_output *output,uint32_t transform)
 {output->transform=transform;++transforms;}
 static bool shell_idle(struct weston_compositor *c) {(void)c;return !configured;}
-static bool shell_prepare(struct weston_compositor *c,uint32_t epoch,int width,int height)
+static bool shell_prepare(struct weston_compositor *c,uint32_t epoch,int width,int height,int degrees)
 {
     (void)c;assert(width>=64 && height>=64);configured=true;configuration_ready=false;
-    configured_epoch=epoch;++prepares;return true;
+    configured_epoch=epoch;configured_delta=degrees;animation_progress=0;++prepares;return true;
 }
 static bool shell_ready(struct weston_compositor *c,uint32_t epoch)
 {(void)c;return configuration_ready && epoch==configured_epoch;}
 static void shell_finish(struct weston_compositor *c,uint32_t epoch)
 {(void)c;(void)epoch;configured=false;++finishes;}
-static const struct pen_shell_geometry_api api={shell_idle,shell_prepare,shell_ready,shell_finish};
+static bool shell_animate(struct weston_compositor *c,uint32_t epoch,double progress)
+{(void)c;assert(epoch==configured_epoch && progress>=animation_progress && progress<=1);
+ animation_progress=progress;++animation_steps;return true;}
+static const struct pen_shell_geometry_api api={shell_idle,shell_prepare,shell_ready,shell_finish,shell_animate};
 const void *weston_plugin_api_get(struct weston_compositor *c,const char *name,size_t size)
 {(void)c;assert(!strcmp(name,PEN_SHELL_GEOMETRY_API) && size==sizeof(api));return &api;}
 static bool output_idle(void *data) {(void)data;return gpu_idle;}
@@ -40,12 +46,14 @@ static void request(struct pen_rotation *r,unsigned action,unsigned mode)
     memcpy(value.session,r->state.session,32);
     assert(pen_orientation_write(r->ipc,"orientation-request.v1",&value,sizeof(value),false));tick(r);
 }
-static void acknowledge(struct pen_rotation *r,uint32_t epoch)
+static void acknowledge_motion(struct pen_rotation *r,uint32_t epoch,unsigned duration)
 {
-    struct pen_orientation_ack ack={0};ack.magic=PEN_ORIENTATION_MAGIC;ack.version=1;
+    struct pen_orientation_ack ack={0};ack.magic=PEN_ORIENTATION_MAGIC;ack.version=PEN_ORIENTATION_ACK_VERSION;
+    ack.animation_ms=duration;
     ack.generation=r->state.generation;ack.epoch=epoch;memcpy(ack.session,r->state.session,32);
     assert(pen_orientation_write(r->ipc,"orientation-ui-ready.v1",&ack,sizeof(ack),false));tick(r);
 }
+static void acknowledge(struct pen_rotation *r,uint32_t epoch) {acknowledge_motion(r,epoch,0);}
 static void remove_directory(const char *path)
 {
     DIR *dir=opendir(path);assert(dir);struct dirent *entry;
@@ -129,6 +137,33 @@ int main(void)
     contacts=true;request(r,PEN_ORIENT_MANUAL,2);assert(r->state.phase==PEN_ORIENT_IDLE);
     contacts=false;tick(r);assert(r->state.phase==PEN_ORIENT_PREPARING);
     focus=false;tick(r);assert(r->state.mode==3 && !blocked && r->state.reason==PEN_ORIENT_INTERRUPTED);
+    /* An animation advances on actual presentations, not UI ticks. Its final
+     * pose must be painted and presented before mode/lock/input can commit. */
+    focus=true;r->prefs.automatic=1;r->state.automatic=1;
+    request(r,PEN_ORIENT_MANUAL,0);
+    acknowledge_motion(r,r->state.epoch,99);assert(!r->applied);
+    acknowledge_motion(r,r->state.epoch,PEN_ORIENTATION_ANIMATION_MS);
+    assert(r->applied && configured_delta==-90);
+    configuration_ready=true;assert(pen_rotation_repaint(r));
+    pen_rotation_presented(r,r->state.epoch);
+    assert(animation_steps==1 && animation_progress>0 && animation_progress<1 && blocked && r->state.mode==3);
+    assert(r->prefs.automatic && !r->painted);
+    r->animation_started=now_ns()-PEN_ORIENTATION_ANIMATION_MS*UINT64_C(1000000);
+    pen_rotation_presented(r,r->state.epoch);assert(animation_steps==1);
+    assert(pen_rotation_repaint(r));pen_rotation_presented(r,r->state.epoch);
+    assert(animation_progress==1 && blocked && r->state.mode==3 && !r->painted);
+    assert(pen_rotation_repaint(r));pen_rotation_presented(r,r->state.epoch-1);assert(blocked);
+    pen_rotation_presented(r,r->state.epoch);
+    assert(r->state.phase==PEN_ORIENT_IDLE && r->state.mode==0 && !blocked && !r->prefs.automatic);
+    /* Home during a partial pose requests an unanimated, acknowledged rollback. */
+    request(r,PEN_ORIENT_MANUAL,2);acknowledge_motion(r,r->state.epoch,PEN_ORIENTATION_ANIMATION_MS);
+    assert(configured_delta==-180);configuration_ready=true;
+    assert(pen_rotation_repaint(r));pen_rotation_presented(r,r->state.epoch);assert(blocked);
+    focus=false;tick(r);assert(r->state.phase==PEN_ORIENT_ROLLBACK && !r->animation_ms);
+    focus=true;acknowledge_motion(r,r->state.epoch,PEN_ORIENTATION_ANIMATION_MS);
+    assert(configured_delta==0);configuration_ready=true;
+    assert(pen_rotation_repaint(r));pen_rotation_presented(r,r->state.epoch);
+    assert(r->state.mode==0 && !blocked);
     pen_rotation_destroy(r);wl_display_destroy(display);
     remove_directory(private);remove_directory(ipc);
     return 0;

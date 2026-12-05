@@ -4,6 +4,7 @@
 #define _GNU_SOURCE
 #include "pen-rotation.h"
 #include "pen-rotation-plugin.h"
+#include "pen-rotation-animation.h"
 #include "pen-input.h"
 #include "../shared/pen-orientation.h"
 #include "../shared/pen-orientation-io.h"
@@ -33,6 +34,9 @@ struct pen_rotation {
     bool (*idle)(void *);
     void *data;
     uint64_t started;
+    uint64_t animation_started;
+    unsigned animation_ms;
+    bool animation_final;
     bool applied,painted,sensor_attempted,calibration_armed,lock_after_present;
     bool pending_manual;
     bool cancel_requested;
@@ -187,6 +191,7 @@ static void finish(struct pen_rotation *r,bool success)
     r->state.phase=PEN_ORIENT_IDLE;r->state.target=r->state.mode;
     r->state.geometry=r->table.modes[r->state.mode];r->state.automatic=r->prefs.automatic;
     r->applied=r->painted=r->lock_after_present=false;
+    r->animation_started=0;r->animation_ms=0;r->animation_final=false;
     r->cancel_requested=false;
     pen_input_set_rotating(r->input,false);
     pen_orientation_filter_reset(&r->filter);
@@ -213,7 +218,8 @@ static void rollback(struct pen_rotation *r,unsigned reason,uint64_t now)
         r->state.epoch,r->state.mode,reason);
     /* End the previous resize barrier before publishing the rollback epoch. */
     r->shell->finish(r->output->compositor,r->state.epoch-1);
-    r->applied=r->painted=false;r->started=now;publish(r);
+    r->applied=r->painted=false;r->started=now;
+    r->animation_started=0;r->animation_ms=0;r->animation_final=false;publish(r);
 }
 static void handle_request(struct pen_rotation *r)
 {
@@ -274,18 +280,22 @@ static int tick(void *data)
         } else if(!r->applied && r->shell && r->idle(r->data)) {
             struct pen_orientation_ack ack;
             bool accepted=pen_orientation_read(r->ipc,"orientation-ui-ready.v1",&ack,sizeof(ack)) &&
-                ack.magic==PEN_ORIENTATION_MAGIC && ack.version==1 && ack.generation==r->state.generation &&
+                ack.magic==PEN_ORIENTATION_MAGIC && ack.version==PEN_ORIENTATION_ACK_VERSION &&
+                (ack.animation_ms==0 || ack.animation_ms==PEN_ORIENTATION_ANIMATION_MS) && ack.generation==r->state.generation &&
                 ack.epoch==r->state.epoch && !memcmp(ack.session,r->state.session,32);
             if(accepted && r->shell->idle(r->output->compositor)) {
                 const unsigned transforms[]={WL_OUTPUT_TRANSFORM_NORMAL,WL_OUTPUT_TRANSFORM_270,
                     WL_OUTPUT_TRANSFORM_180,WL_OUTPUT_TRANSFORM_90};
                 const struct pen_orientation_geometry *g=&r->state.geometry;
+                int delta=r->state.phase==PEN_ORIENT_PREPARING && ack.animation_ms?
+                    pen_rotation_delta(r->table.modes[r->state.mode].rotation,g->rotation):0;
+                r->animation_ms=delta?ack.animation_ms:0;
                 if(!pen_input_apply_geometry(r->input,g))rollback(r,PEN_ORIENT_INVALID_GEOMETRY,now);
                 else {
                     r->applied=true;
                     weston_output_set_transform(r->output,transforms[g->rotation/90]);
                     flush_output_geometry(r->output);
-                    if(r->shell->prepare(r->output->compositor,r->state.epoch,g->width,g->height)) {
+                    if(r->shell->prepare(r->output->compositor,r->state.epoch,g->width,g->height,delta)) {
                         weston_output_damage(r->output);
                     } else rollback(r,PEN_ORIENT_INVALID_GEOMETRY,now);
                 }
@@ -355,12 +365,30 @@ void pen_rotation_presented(struct pen_rotation *r,uint32_t epoch)
 {
     if(!r || epoch!=r->state.epoch)return;
     if(r->cancel_requested){rollback(r,r->cancel_reason,now_ns());return;}
-    if(r->state.phase!=PEN_ORIENT_IDLE && r->applied && r->painted)finish(r,true);
+    if(r->state.phase==PEN_ORIENT_IDLE || !r->applied || !r->painted)return;
+    if(r->state.phase==PEN_ORIENT_PREPARING && r->animation_ms && !r->animation_final){
+        uint64_t now=now_ns();
+        if(!now){rollback(r,PEN_ORIENT_INTERRUPTED,now);return;}
+        if(!r->animation_started){
+            int refresh=r->output->current_mode?r->output->current_mode->refresh:60000;
+            uint64_t period=UINT64_C(1000000000000)/(refresh>0?refresh:60000);
+            r->animation_started=now>period?now-period:now;
+        }
+        if(now<r->animation_started){rollback(r,PEN_ORIENT_INTERRUPTED,now);return;}
+        double progress=fmin(1.,(double)(now-r->animation_started)/(r->animation_ms*1000000.));
+        if(!r->shell->animate(r->output->compositor,r->state.epoch,progress)){
+            rollback(r,PEN_ORIENT_INVALID_GEOMETRY,now);return;
+        }
+        r->animation_final=progress==1;r->painted=false;
+        weston_output_damage(r->output);return;
+    }
+    finish(r,true);
 }
 void pen_rotation_destroy(struct pen_rotation *r)
 {
     if(!r)return;
     if(r->timer)wl_event_source_remove(r->timer);
+    if(r->shell && r->state.phase!=PEN_ORIENT_IDLE)r->shell->finish(r->output->compositor,r->state.epoch);
     stop_sensor(r);
     if(r->sensor_pid>0) {
         /* EOF asks the guard to restore reporting. Do not SIGKILL restoration. */

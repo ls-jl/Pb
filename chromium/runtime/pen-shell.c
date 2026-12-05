@@ -4,6 +4,7 @@
 #include <libweston/plugin-registry.h>
 #include "pen-frame-trace.h"
 #include "pen-rotation-plugin.h"
+#include "pen-rotation-animation.h"
 #include <stdlib.h>
 #include <errno.h>
 #include <limits.h>
@@ -39,6 +40,10 @@ struct shell_surface {
     struct weston_geometry geometry;
     int width, height;
     uint32_t geometry_epoch,ready_epoch;
+    struct weston_transform rotation;
+    int rotation_degrees;
+    double rotation_progress;
+    bool rotation_linked;
 };
 static struct shell *geometry_shell;
 
@@ -54,11 +59,37 @@ static bool geometry_idle(struct weston_compositor *compositor)
     struct shell_surface *entry=main_surface();
     return entry && entry->view->is_mapped && !weston_desktop_surface_get_resizing(entry->desktop);
 }
-static bool geometry_prepare(struct weston_compositor *compositor,uint32_t epoch,int width,int height)
+static void clear_rotation(struct shell_surface *entry)
+{
+    if(!entry->rotation_linked)return;
+    wl_list_remove(&entry->rotation.link);wl_list_init(&entry->rotation.link);
+    entry->rotation_linked=false;
+    weston_view_geometry_dirty(entry->view);
+}
+static bool apply_rotation(struct shell_surface *entry,double progress)
+{
+    struct pen_rotation_pose pose;
+    if(!pen_rotation_pose(panel_width,panel_height,entry->rotation_degrees,progress,&pose))return false;
+    if(progress==1 || !entry->rotation_degrees){clear_rotation(entry);return true;}
+    if(!entry->rotation_linked){
+        wl_list_insert(&entry->view->geometry.transformation_list,&entry->rotation.link);
+        entry->rotation_linked=true;
+    }
+    float x=entry->geometry.x+panel_width*.5f,y=entry->geometry.y+panel_height*.5f;
+    weston_matrix_init(&entry->rotation.matrix);
+    weston_matrix_translate(&entry->rotation.matrix,-x,-y,0);
+    weston_matrix_scale(&entry->rotation.matrix,(float)pose.scale,(float)pose.scale,1);
+    weston_matrix_rotate_xy(&entry->rotation.matrix,(float)cos(pose.radians),(float)sin(pose.radians));
+    weston_matrix_translate(&entry->rotation.matrix,x,y,0);
+    weston_view_geometry_dirty(entry->view);return true;
+}
+static bool geometry_prepare(struct weston_compositor *compositor,uint32_t epoch,int width,int height,int degrees)
 {
     (void)compositor;
     struct shell_surface *entry=main_surface();
-    if(!entry || !epoch || width<64 || height<64)return false;
+    struct pen_rotation_pose pose;
+    if(!entry || !epoch || !pen_rotation_pose(width,height,degrees,0,&pose))return false;
+    clear_rotation(entry);entry->rotation_degrees=degrees;entry->rotation_progress=0;
     panel_width=width;panel_height=height;
     entry->geometry_epoch=epoch;entry->ready_epoch=0;
     /* A fresh xdg configure/ack/commit is required even for a 180-degree turn
@@ -75,7 +106,19 @@ static bool geometry_ready(struct weston_compositor *compositor,uint32_t epoch)
 static void geometry_finish(struct weston_compositor *compositor,uint32_t epoch)
 {
     (void)compositor;struct shell_surface *entry=main_surface();
-    if(entry && entry->geometry_epoch==epoch)weston_desktop_surface_set_resizing(entry->desktop,false);
+    if(entry && entry->geometry_epoch==epoch){
+        clear_rotation(entry);entry->rotation_degrees=0;entry->rotation_progress=1;
+        weston_desktop_surface_set_resizing(entry->desktop,false);
+    }
+}
+static bool geometry_animate(struct weston_compositor *compositor,uint32_t epoch,double progress)
+{
+    (void)compositor;struct shell_surface *entry=main_surface();
+    if(!entry || !entry->view->is_mapped || entry->geometry_epoch!=epoch || entry->ready_epoch!=epoch ||
+       !isfinite(progress) || progress<entry->rotation_progress || progress>1)return false;
+    if(!apply_rotation(entry,progress))return false;
+    entry->rotation_progress=progress;
+    weston_view_schedule_repaint(entry->view);return true;
 }
 
 static void surface_no_memory(struct weston_desktop_surface *surface)
@@ -93,6 +136,7 @@ static void added(struct weston_desktop_surface *surface, void *data)
     entry->view = weston_desktop_surface_create_view(surface);
     if (!entry->view) { free(entry); surface_no_memory(surface); return; }
     entry->desktop = surface;
+    wl_list_init(&entry->rotation.link);
     wl_list_insert(shell->surfaces.prev, &entry->link);
     weston_desktop_surface_set_user_data(surface, entry);
     weston_desktop_surface_set_fullscreen(surface, true);
@@ -105,6 +149,7 @@ static void removed(struct weston_desktop_surface *surface, void *data)
     struct shell_surface *entry = weston_desktop_surface_get_user_data(surface);
     if (!entry) return;
     weston_desktop_surface_set_user_data(surface, NULL);
+    clear_rotation(entry);
     wl_list_remove(&entry->link);
     /* Unlink recursively retires libweston-desktop's child views, not the
      * shell-owned root. Clear ownership before emitting any destroy callbacks. */
@@ -129,6 +174,11 @@ static void committed(struct weston_desktop_surface *desktop, int32_t sx, int32_
         entry->geometry.width != geometry.width || entry->geometry.height != geometry.height ||
         view->geometry.x != content_x - geometry.x || view->geometry.y != content_y - geometry.y;
     weston_view_set_position(view, content_x - geometry.x, content_y - geometry.y);
+    if(entry->geometry_epoch && entry->ready_epoch!=entry->geometry_epoch &&
+       weston_desktop_surface_get_resizing(desktop) && surface->width==panel_width && surface->height==panel_height){
+        entry->geometry=geometry;
+        apply_rotation(entry,0);
+    }
     if (!view->is_mapped) {
         weston_layer_entry_insert(&shell->layer.view_list, &view->layer_link);
         view->is_mapped = true;
@@ -203,7 +253,7 @@ int wet_shell_init(struct weston_compositor *compositor, int *argc, char *argv[]
     shell->destroy.notify = destroy;
     wl_signal_add(&compositor->destroy_signal, &shell->destroy);
     static const struct pen_shell_geometry_api geometry_api={
-        geometry_idle,geometry_prepare,geometry_ready,geometry_finish};
+        geometry_idle,geometry_prepare,geometry_ready,geometry_finish,geometry_animate};
     if(weston_plugin_api_register(compositor,PEN_SHELL_GEOMETRY_API,&geometry_api,sizeof(geometry_api))) {
         destroy(&shell->destroy,NULL);return -1;
     }

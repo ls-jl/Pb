@@ -82,7 +82,7 @@ clang-18 --target=aarch64-linux-gnu --sysroot="$SDK" -fuse-ld=lld-18 \
     -std=c11 -O2 -fPIC -shared -Wall -Wextra -Werror -Wno-unused-parameter \
     -I"$PROJECT/chromium/platform" -I"$HEADERS" -I"$SDK/usr/include/pixman-1" "$PROJECT/chromium/runtime/pen-shell.c" \
     -L"$BASELINE/lib" -Wl,--no-undefined -l:libweston-10.so.0 \
-    -l:libweston-desktop-10.so.0 -l:libwayland-server.so.0 -o "$OUTPUT/pen-shell.so.tmp"
+    -l:libweston-desktop-10.so.0 -l:libwayland-server.so.0 -lm -o "$OUTPUT/pen-shell.so.tmp"
 mv "$OUTPUT/pen-shell.so.tmp" "$OUTPUT/pen-shell.so"
 clang-18 --target=aarch64-linux-gnu --sysroot="$SDK" -fuse-ld=lld-18 \
     -std=c11 -O2 -Wall -Wextra -Werror -I"$PROJECT/chromium/platform" \

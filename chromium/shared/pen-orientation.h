@@ -26,6 +26,8 @@
 #define PEN_ORIENTATION_MAGIC 0x504f5231u
 #define PEN_ORIENTATION_VERSION 1u
 #define PEN_ORIENTATION_DEADLINE_NS UINT64_C(2000000000)
+#define PEN_ORIENTATION_ACK_VERSION 2u
+#define PEN_ORIENTATION_ANIMATION_MS 240u
 enum pen_orientation_action { PEN_ORIENT_MANUAL=1, PEN_ORIENT_AUTO, PEN_ORIENT_LOCK,
     PEN_ORIENT_CALIBRATE, PEN_ORIENT_CALIBRATE_NEXT };
 enum pen_orientation_phase { PEN_ORIENT_IDLE, PEN_ORIENT_PREPARING, PEN_ORIENT_ROLLBACK };
@@ -52,6 +54,7 @@ struct pen_orientation_request {
 struct pen_orientation_ack {
     uint32_t magic,version,generation,epoch;
     char session[32];
+    uint32_t animation_ms;
 };
 struct pen_orientation_preferences {
     uint32_t magic,version,automatic,locked_mode,calibrated;

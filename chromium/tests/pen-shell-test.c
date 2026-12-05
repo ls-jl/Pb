@@ -80,6 +80,7 @@ static struct weston_view *new_view(struct weston_desktop_surface *d)
 {
     struct weston_view *view = calloc(1, sizeof(*view)); assert(view);
     view->surface = &d->surface; wl_list_init(&view->layer_link.link); ++live_views;
+    wl_list_init(&view->geometry.transformation_list);
     return view;
 }
 struct weston_view *weston_desktop_surface_create_view(struct weston_desktop_surface *d)
@@ -90,6 +91,7 @@ struct weston_view *weston_desktop_surface_create_view(struct weston_desktop_sur
 }
 void weston_view_destroy(struct weston_view *view)
 {
+    assert(wl_list_empty(&view->geometry.transformation_list));
     struct weston_desktop_surface *d = wl_container_of(view->surface, d, surface);
     if (view == d->root) { assert(d->unlinked && !d->child); d->root = NULL; }
     else { assert(view == d->child); d->child = NULL; }
@@ -120,6 +122,8 @@ void weston_view_set_position(struct weston_view *view, float x, float y)
     view->geometry.x = x; view->geometry.y = y;
 }
 void weston_view_update_transform(struct weston_view *view) { assert(view); }
+void weston_view_geometry_dirty(struct weston_view *view) { assert(view); }
+void weston_view_schedule_repaint(struct weston_view *view) { assert(view); }
 void weston_desktop_surface_propagate_layer(struct weston_desktop_surface *d) { assert(d->root); }
 void weston_surface_damage(struct weston_surface *surface) { assert(surface); ++full_damages; }
 struct weston_surface *weston_surface_get_main_surface(struct weston_surface *surface) { return surface; }
@@ -187,22 +191,42 @@ int main(void)
 
     init(&c);struct weston_desktop_surface rotate={0};surface(&c,&rotate,true,false);
     assert(geometry_api && geometry_api->idle(&c));
-    assert(geometry_api->prepare(&c,7,960,266));
+    assert(geometry_api->prepare(&c,7,960,266,-180));
     desktop->api.committed(&rotate,0,0,desktop->data);
     assert(!geometry_api->ready(&c,7)); /* Old same-size commit is not an ack. */
     rotate.resizing=rotate.pending_resizing;
     desktop->api.committed(&rotate,0,0,desktop->data);
     assert(geometry_api->ready(&c,7) && !geometry_api->ready(&c,6));
+    struct shell_surface *animated=rotate.data;
+    assert(animated->rotation_linked && animated->rotation_progress==0);
+    assert(!geometry_api->animate(&c,6,.5));
+    assert(geometry_api->animate(&c,7,.5));
+    assert(!geometry_api->animate(&c,7,.4) && !geometry_api->animate(&c,7,NAN));
+    struct weston_vector center={.f={483,138,0,1}};
+    weston_matrix_transform(&animated->rotation.matrix,&center);
+    assert(fabs(center.f[0]-483)<.001 && fabs(center.f[1]-138)<.001);
+    for(unsigned frame=51;frame<100;++frame){
+        assert(geometry_api->animate(&c,7,frame/100.));
+        struct weston_matrix inverse;
+        assert(!weston_matrix_invert(&inverse,&animated->rotation.matrix));
+        for(int x=0;x<2;++x)for(int y=0;y<2;++y){
+            struct weston_vector corner={.f={3+(x?959.5f:.5f),5+(y?265.5f:.5f),0,1}};
+            weston_matrix_transform(&inverse,&corner);
+            assert(corner.f[0]>=3 && corner.f[0]<=963 && corner.f[1]>=5 && corner.f[1]<=271);
+        }
+    }
+    assert(geometry_api->animate(&c,7,1) && !animated->rotation_linked);
     geometry_api->finish(&c,7);assert(!rotate.pending_resizing);
     rotate.resizing=false;
     assert(geometry_api->idle(&c));
-    assert(geometry_api->prepare(&c,8,266,960));
+    assert(geometry_api->prepare(&c,8,266,960,-90));
     rotate.resizing=true;
     desktop->api.committed(&rotate,0,0,desktop->data);
     assert(!geometry_api->ready(&c,8)); /* An ack with the old buffer is insufficient. */
     rotate.surface.width=266;rotate.surface.height=960;
     desktop->api.committed(&rotate,0,0,desktop->data);
     assert(geometry_api->ready(&c,8));
+    assert(animated->rotation_linked); /* Destroy in the middle of a rotation. */
     shutdown_shell(&c);
 
     init(&c); struct weston_desktop_surface partial = {0};

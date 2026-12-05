@@ -8,6 +8,7 @@
 #include "base/functional/bind.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_view_util.h"
+#include "ui/gfx/animation/animation.h"
 #include <cstdlib>
 #include <cstring>
 #include <algorithm>
@@ -91,7 +92,8 @@ void OrientationClient::Read(std::optional<pen_orientation_state> state) {
   if(!alive)return;
   if(!applied){state_=previous;current=previous;return;}
   if(state->phase!=PEN_ORIENT_IDLE) {
-    pen_orientation_ack ack{};ack.magic=PEN_ORIENTATION_MAGIC;ack.version=1;
+    pen_orientation_ack ack{};ack.magic=PEN_ORIENTATION_MAGIC;ack.version=PEN_ORIENTATION_ACK_VERSION;
+    ack.animation_ms=gfx::Animation::PrefersReducedMotion()?0:PEN_ORIENTATION_ANIMATION_MS;
     ack.generation=generation_;ack.epoch=state->epoch;base::span(ack.session).copy_from(base::span(session_));
     io_->PostTask(FROM_HERE,base::BindOnce([](std::string directory,pen_orientation_ack value) {
       WriteObject(directory,"orientation-ui-ready.v1",value);
