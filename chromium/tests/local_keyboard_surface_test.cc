@@ -57,6 +57,7 @@ struct NativeKeyboard {
   struct WeakFactory {bool GetWeakPtr()const{return true;}} weak_factory_{};
   void RefreshLocalState(bool) {}
   int inset_updates=0;
+  std::string CurrentBrowserMode() const { return base::CommandLine::mode; }
   bool IsDockedOpen() const { return phone_&&local_open_; }
   void ApplyPhoneInsets(bool visible) { if(visible)++inset_updates; }
   void SetLocalLandscape(bool);
