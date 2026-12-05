@@ -1,5 +1,37 @@
 # Chromium Rotation, Session Restoration And Keyboard Identity
 
+## 2026-12-06 Follow-up: Static Pages Stall After One Rotation
+
+The installed normal AMR SHA256
+`374b8f5f287e6811f666f2f74eabeda73446a1290bcfc572dbf8d3c725faf3b1`
+does not include this follow-up. No new AMR or device installation is performed
+for this source fix.
+
+After presentation, the shell clears the pending xdg resizing bit. Weston only
+updates the committed bit when a client buffer commits. Chromium can ACK an
+otherwise unchanged window state with `viz_seq == -1` and produce no new frame.
+The shell's idle check then still sees resizing, blocking the next transaction
+until unrelated input/page damage supplies a buffer. The old shell test manually
+cleared the committed bit, hiding this static-page case.
+
+Patch `0950-complete-state-only-wayland-configures.patch` requests one compositor
+redraw after such an ACK for a visible Pb session. Real frame-backed requests,
+client-only state changes, hidden/empty windows and non-Pb clients do not gain
+extra draws. ACK-time destruction and retirement of the request queue are handled
+without accessing stale state. No pending GPU surface state is committed early,
+no input is synthesized, and there is no timer-driven repaint loop. The existing
+configure/buffer/presentation and input-authority gates remain unchanged.
+
+The actual pinned upstream latch is replayed and executed under ASan/UBSan:
+the original fails the new expectation, while the fixed method completes 20
+no-input release cycles and passes bounded-redraw and lifetime checks. The
+production shell fixture now explicitly distinguishes ACK from buffer commit;
+the existing orientation transaction, animation, sensor lease, authority,
+cleanup, output-metrics and layout checks also pass. These host boundary tests
+are not physical continuous-rotation acceptance. Isolated ARM64 code generation
+and full replay evidence belong under
+`/srv/Pb-build/Pb/builds/orientation-repeat-20261206.igALMj/`.
+
 ## 2026-12-05 Follow-up: Busy Pages, Calibration And Web Sensors
 
 This follow-up changes source on `dev`, not the already installed normal AMR.

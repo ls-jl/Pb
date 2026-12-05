@@ -217,7 +217,10 @@ int main(void)
     }
     assert(geometry_api->animate(&c,7,1) && !animated->rotation_linked);
     geometry_api->finish(&c,7);assert(!rotate.pending_resizing);
-    rotate.resizing=false;
+    assert(!geometry_api->idle(&c)); /* ACK alone leaves the committed bit set. */
+    /* The no-op configure must request a real client frame without a click. */
+    rotate.resizing=rotate.pending_resizing;
+    desktop->api.committed(&rotate,0,0,desktop->data);
     assert(geometry_api->idle(&c));
     assert(geometry_api->prepare(&c,8,266,960,-90));
     rotate.resizing=true;

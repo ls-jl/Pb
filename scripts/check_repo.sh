@@ -555,6 +555,7 @@ python3 chromium/tests/test_gbm_layout_trial.py
 python3 chromium/tests/test_gbm_linear_fallback.py
 bash chromium/tests/test_pen_shell.sh
 bash chromium/tests/test_orientation.sh
+python3 chromium/tests/test_orientation_configure_redraw.py
 python3 chromium/tests/test_pin_mapping.py
 bash chromium/tests/test_evdev_seat.sh
 bash chromium/tests/test_page_canvas.sh

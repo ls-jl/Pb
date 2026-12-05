@@ -1,0 +1,44 @@
+diff --git a/ui/ozone/platform/wayland/host/wayland_window.cc b/ui/ozone/platform/wayland/host/wayland_window.cc
+--- a/ui/ozone/platform/wayland/host/wayland_window.cc
++++ b/ui/ozone/platform/wayland/host/wayland_window.cc
+@@ -14,6 +14,7 @@
+ #include <utility>
+ 
+ #include "base/auto_reset.h"
++#include "base/command_line.h"
+ #include "base/feature_list.h"
+ #include "base/functional/bind.h"
+ #include "base/logging.h"
+@@ -1579,19 +1580,32 @@
+ void WaylandWindow::LatchStateRequest(const StateRequest& req) {
+   // Latch the most up to date state we have a frame back for.
+   auto old_state = latched_state_;
+   latched_state_ = req.state;
+ 
+   // Update the geometry if:
+   // - either bounds, tiling or insets has changed since the latest latched
+   //   request.
+   if (req.state.bounds_dip.size() != old_state.bounds_dip.size() ||
+       req.state.tiled_edges != old_state.tiled_edges ||
+       delegate()->CalculateInsetsInDIP(req.state.window_state) !=
+           delegate()->CalculateInsetsInDIP(old_state.window_state)) {
+     SetWindowGeometry(req.state);
+   }
+   UpdateWindowMask();
+   if (req.serial != -1) {
++    // Weston applies the resizing bit on a buffer commit, not ack_configure.
++    // A no-op state request otherwise waits for unrelated page/input damage,
++    // leaving the next live rotation blocked on get_resizing(). Request one
++    // real frame after this ACK; never commit pending GPU surface state here.
++    const bool redraw =
++        req.viz_seq == -1 &&
++        base::CommandLine::ForCurrentProcess()->HasSwitch("pen-session");
++    const gfx::Rect damage(req.state.size_px);
++    auto alive = AsWeakPtr();
+     AckConfigure(req.serial);
++    // ACK may synchronously destroy the window or retire the request queue.
++    if (alive && redraw && !damage.IsEmpty() && IsVisible()) {
++      delegate()->OnDamageRect(damage);
++    }
+   }
+ }
