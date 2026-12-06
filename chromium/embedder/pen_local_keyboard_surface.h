@@ -4,10 +4,15 @@
 #define PEN_BROWSER_LOCAL_KEYBOARD_SURFACE_H_
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <string_view>
 #include "pen_local_keyboard_layout.h"
 
 namespace pen {
+inline int LocalKeyboardRefreshMilliseconds(double rate) {
+  if(!std::isfinite(rate) || rate<1 || rate>1000)rate=60;
+  return std::clamp(static_cast<int>(std::ceil(1000./rate)),1,1000);
+}
 inline bool LocalKeyboardDockedLayout(int width,int height,bool landscape_in_portrait,
                                      bool calibrated_tall=false) {
   if(height>width && landscape_in_portrait && LocalKeyboardStripPanel(width,height))return false;

@@ -227,24 +227,32 @@ void LocalKeyboardPreview::Update(const LocalKeyboardState& state) {
   const bool theme_changed = !styled_ || state.dark != dark_;
   const bool language_changed = !styled_ || state.english_ui != english_;
   const bool content_changed = state.text != text_->text() || state.password != password_;
+  const bool selection_changed=content_changed || state.selection!=native_selection_ || pending_selection_;
+  const bool decoration_changed=state.rounded_display!=rounded_ || state.tall_display_ui!=vertical_menu_ ||
+      state.busy!=busy_ || state.can_paste!=can_paste_ || state.can_undo!=can_undo_;
+  if(!content_changed && !selection_changed && !theme_changed && !language_changed && !decoration_changed)return;
   if ((!selecting_ && state.text != text_->text()) || state.password != password_)
     CancelInteraction();
   dark_ = state.dark; english_ = state.english_ui; password_ = state.password;
   rounded_ = state.rounded_display;
   vertical_menu_ = state.tall_display_ui;
   busy_ = state.busy; can_paste_ = state.can_paste; can_undo_ = state.can_undo;
-  if (content_changed) text_->SetText(state.text);
-  text_->SetObscured(password_);
-  text_->SetObscuredRevealIndex(std::nullopt);
+  if (content_changed) {
+    text_->SetText(state.text);
+    text_->SetObscured(password_);
+    text_->SetObscuredRevealIndex(std::nullopt);
+  }
   const auto palette = LocalKeyboardPalette(dark_);
-  text_->SetColor(palette.foreground);
-  text_->set_selection_color(palette.selection_foreground);
-  text_->set_selection_background_focused_color(palette.selection_background);
+  if(theme_changed) {
+    text_->SetColor(palette.foreground);
+    text_->set_selection_color(palette.selection_foreground);
+    text_->set_selection_background_focused_color(palette.selection_background);
+  }
   if (language_changed)
     GetViewAccessibility().SetName(english_ ? u"Text preview" : u"\u6587\u672c\u9884\u89c8");
   auto range = state.selection.IsValid() && state.selection.GetMax() <= state.text.size()
       ? state.selection : gfx::Range(state.text.size());
-  if (!text_->IsValidCursorIndex(range.start()) || !text_->IsValidCursorIndex(range.end()))
+  if (selection_changed && (!text_->IsValidCursorIndex(range.start()) || !text_->IsValidCursorIndex(range.end())))
     range = gfx::Range(state.text.size());
   native_selection_ = range;
   if (pending_selection_) {
@@ -257,6 +265,7 @@ void LocalKeyboardPreview::Update(const LocalKeyboardState& state) {
   if (theme_changed)
     SetBackground(views::CreateRoundedRectBackground(palette.surface, kKeyboardDesign.input_radius));
   styled_ = true;
+  if(content_changed || selection_changed)caret_visible_=true;
   UpdateBlink();
   SyncMagnifier();
   SyncMenu();
@@ -291,10 +300,11 @@ void LocalKeyboardPreview::UpdateBlink() {
   if (!IsDrawn() || blocked_ || !text_->selection().is_empty()) {
     blink_timer_.Stop(); return;
   }
-  caret_visible_ = true;
-  if (!blink_timer_.IsRunning())
+  if (!blink_timer_.IsRunning()) {
+    caret_visible_ = true;
     blink_timer_.Start(FROM_HERE, base::Milliseconds(kKeyboardDesign.caret_blink_ms), this,
                        &LocalKeyboardPreview::Blink);
+  }
 }
 void LocalKeyboardPreview::Blink() {
   if (magnifier_) return;

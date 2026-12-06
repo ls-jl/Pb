@@ -36,6 +36,7 @@
 #include "third_party/blink/public/common/associated_interfaces/associated_interface_provider.h"
 #include "ui/aura/window.h"
 #include "ui/compositor/layer.h"
+#include "ui/compositor/compositor.h"
 #include "ui/compositor/layer_animator.h"
 #include "ui/compositor/scoped_layer_animation_settings.h"
 #include "ui/gfx/animation/tween.h"
@@ -498,7 +499,7 @@ void NativeKeyboard::PasteLocalText(std::u16string text) {
   }
 }
 
-void NativeKeyboard::ScheduleLocalRefresh() {
+void NativeKeyboard::ScheduleLocalRefresh(bool read_text) {
   // InsertText may synchronously emit selection, caret and text notifications.
   // Never shape/read the whole mirror in the middle of that native edit.
   const bool was_password = local_password_;
@@ -506,15 +507,21 @@ void NativeKeyboard::ScheduleLocalRefresh() {
   // A field becoming sensitive must clear the old preview immediately, not
   // wait behind the coalesced text task.
   if (was_password != local_password_) { RefreshLocal(); return; }
-  local_text_dirty_ = true;
-  if (local_open_ && !local_refresh_timer_.IsRunning())
-    local_refresh_timer_.Start(FROM_HERE, base::Milliseconds(0), this,
+  local_text_dirty_ = local_text_dirty_ || read_text;
+  if (local_open_ && !local_refresh_timer_.IsRunning()) {
+    const auto* compositor=widget_->GetCompositor();
+    const int delay=LocalKeyboardRefreshMilliseconds(compositor?compositor->refresh_rate():60);
+    local_refresh_timer_.Start(FROM_HERE, base::Milliseconds(delay), this,
                                 &NativeKeyboard::RefreshLocal);
+  }
 }
 
 void NativeKeyboard::PollLocal() {
   ProbeLocalClipboard(false);
-  RefreshLocalState(false);
+  const bool secret=local_password_;
+  if(!RefreshLocalPrivacy())return;
+  if(secret!=local_password_)RefreshLocal();
+  else if(!local_refresh_timer_.IsRunning())RefreshLocalState(false);
   ReportLocalPerformance();
 }
 
@@ -536,7 +543,7 @@ void NativeKeyboard::RefreshLocalState(bool read_text) {
   KeyboardPerformance::Scope measure(performance_.get(),KeyboardPerformance::kState);
   if (!local_open_) return;
   if (local_refreshing_) { if (read_text) local_text_dirty_ = true; return; }
-  local_refresh_timer_.Stop();
+  if(read_text)local_refresh_timer_.Stop();
   if (!CurrentTarget()) {
     if (phone_) { SchedulePhoneFocusCheck();return; }
     Finish("superseded", "local_focus_changed");return;
@@ -590,8 +597,10 @@ void NativeKeyboard::RefreshLocalState(bool read_text) {
     const auto now = base::TimeTicks::Now();
     const bool changed = !have_range || !range.IsValid() || range.GetMin() != 0 ||
         range.length() != state.text.size() || (have_selection && selection != previous_selection);
-    if (read_text || local_text_dirty_ || changed || local_text_read_at_.is_null() ||
-        now - local_text_read_at_ >= base::Milliseconds(500)) {
+    const bool refresh=read_text || local_text_dirty_ || changed || local_text_read_at_.is_null() ||
+        now-local_text_read_at_>=base::Milliseconds(500);
+    if(refresh && !read_text)ScheduleLocalRefresh();
+    if (read_text) {
       local_text_dirty_ = false;
       std::u16string text;
       if (!ReadText(&text)) text.clear();
@@ -675,7 +684,7 @@ void NativeKeyboard::UpdateLocalComposition() {
   }
   if (!owner || owner->id_ != request) return;
   QueryLocal();
-  RefreshLocalState(false);
+  ScheduleLocalRefresh();
 }
 
 void NativeKeyboard::QueryLocal() {
@@ -736,7 +745,7 @@ void NativeKeyboard::InsertLocal(std::u16string text) {
     KeyboardPerformance::Scope measure(performance_.get(),KeyboardPerformance::kEdit);
     target_->InsertText(text, ui::TextInputClient::InsertTextCursorBehavior::kMoveCursorAfterText);
   }
-  if (owner && owner->id_ == request) RefreshLocalState(false);
+  if (owner && owner->id_ == request) ScheduleLocalRefresh();
 }
 
 void NativeKeyboard::CommitLocalCandidate(size_t index) {
@@ -825,7 +834,7 @@ void NativeKeyboard::LocalKey(int key, int flags) {
         owner->ReadText(&after) && before != after;
     if (!key_target()) return;
     if (changed) owner->local_modes_.ContentChanged();
-    owner->RefreshLocal();
+    owner->ScheduleLocalRefresh();
   }
 }
 

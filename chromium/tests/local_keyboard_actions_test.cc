@@ -9,6 +9,7 @@
 #include "pen_keyboard_emoji.h"
 #include "pen_keyboard_grapheme.h"
 #include "pen_keyboard_performance.h"
+#include "pen_local_keyboard_surface.h"
 
 #include <algorithm>
 #include <array>
@@ -357,8 +358,14 @@ struct InputMethod {
 }  // namespace ui
 
 namespace views {
+struct Compositor {
+  float rate=60;
+  float refresh_rate() const {return rate;}
+};
 struct Widget {
   bool active = true;
+  Compositor compositor;
+  Compositor* GetCompositor(){return &compositor;}
   bool IsActive() const { return active; }
 };
 struct Textfield : ui::TextInputClient {
@@ -496,7 +503,7 @@ class NativeKeyboard {
   int frame_=1,web_node_id_=2;
   bool CanInsertLocalWhole(size_t units) const;
   void RefreshLocal();
-  void ScheduleLocalRefresh();
+  void ScheduleLocalRefresh(bool read_text=true);
   void PollLocal();
   void ReportLocalPerformance();
   void RefreshLocalState(bool);
@@ -563,6 +570,7 @@ using pen::PinyinEngine;
 
 void Type(NativeKeyboard& keyboard, const std::string& text) {
   for (char c : text) keyboard.LocalAction(std::string("text:") + c);
+  if(keyboard.local_refresh_timer_.IsRunning())keyboard.local_refresh_timer_.Fire();
 }
 PinyinEngine::Result Candidate(std::string text, size_t consumed) {
   PinyinEngine::Result result;
@@ -874,9 +882,11 @@ void ClipboardFormatChangesWithoutReading() {
   auto* board=ui::Clipboard::GetForCurrentThread();
   board->text=u"new from page";
   for (int i=0;i<50;++i) k.PollLocal();
+  if(k.local_refresh_timer_.IsRunning())k.local_refresh_timer_.Fire();
   assert(board->probes==1 && board->reads==0 && k.view.state.can_paste && history.empty());
   board->text.clear();++board->sequence;
-  k.PollLocal();assert(!k.view.state.can_paste && board->probes==2 && board->reads==0);
+  k.PollLocal();if(k.local_refresh_timer_.IsRunning())k.local_refresh_timer_.Fire();
+  assert(!k.view.state.can_paste && board->probes==2 && board->reads==0);
   board->delay_formats=true;board->text=u"sensitive";++board->sequence;
   k.PollLocal();
   ++board->sequence;k.PollLocal();
@@ -946,7 +956,8 @@ void NativeKeysRestoreOnlyRealFieldFocusAndSelection() {
       };
       for (int i = 0; i < 4; ++i) k.LocalAction("backspace");
       assert(field->focus_requests == 1 && field->selection_restores == 1);
-      assert(k.input.events.size() == 8 && k.refreshes == 4);
+      assert(k.input.events.size() == 8 && k.refreshes == 0);
+      k.local_refresh_timer_.Fire();assert(k.refreshes==1);
       for (const auto& event : k.input.events) assert(event.code == ui::VKEY_BACK);
       assert(field->inserts.empty() && field->selections.empty());
       assert(field->committed == u"A\U0001f600BC");
@@ -1692,7 +1703,8 @@ void CapsBusyDoesNotReadTextOrQueueQueries() {
   assert(k.view.state.shift_locked && k.local_modes_.shift==2 && k.local_query_busy_);
   assert(k.text_reads==reads && k.pinyin_.jobs.size()==1 && k.local_query_timer_.starts==1);
   k.LocalAction("text:a");
-  assert(k.target_->committed==u"seedniA" && k.local_modes_.shift==2 && !k.view.state.busy);
+  assert(k.target_->committed==u"seedniA" && k.local_modes_.shift==2);
+  k.local_refresh_timer_.Fire();assert(!k.view.state.busy);
   k.pinyin_.Reply(0,Candidate("must-not-return",2));
   assert(k.local_candidates_.candidates.empty() && !k.local_query_busy_ && !k.local_query_pending_);
 }
@@ -1702,7 +1714,10 @@ void IdleRefreshReadAndConversionBudget() {
   for(int i=0;i<100;++i)k.local_candidates_.candidates.push_back({"candidate","ni",2,false});
   k.RefreshLocal();
   const auto initial_reads=k.text_reads,initial_conversions=base::utf16_conversions;
-  for(int tick=0;tick<100;++tick){base::now_ms+=100;k.PollLocal();}
+  for(int tick=0;tick<100;++tick){
+    base::now_ms+=100;k.PollLocal();
+    if(k.local_refresh_timer_.IsRunning())k.local_refresh_timer_.Fire();
+  }
   assert(k.text_reads-initial_reads==20);
   assert(base::utf16_conversions==initial_conversions);
   assert(k.view.state.candidates.size()==100 && k.view.state.text.size()==20000);
@@ -1727,6 +1742,7 @@ void DockedKeyboardDoesNotMirrorUnshownText() {
   k.LocalAction("layout:0");Type(k,"ni");
   assert(k.view.state.text==original && k.view.state.selection.IsValid());
   Resolve(k,Candidate("你",2));k.LocalAction("space");
+  if(k.local_refresh_timer_.IsRunning())k.local_refresh_timer_.Fire();
   assert(k.target_->committed==original+u"你" && k.view.state.text.empty());
   for (bool edit:{false,true}) {
     NativeKeyboard switching;switching.phone_=true;switching.LocalAction("language");
@@ -1751,6 +1767,8 @@ void RealNotificationsAndSelectionStayAuthoritative() {
   k.target_->selected=gfx::Range(3,1);base::now_ms+=10;k.PollLocal();
   assert(k.view.state.selection==gfx::Range(3,1));
   k.target_->committed=u"last";base::now_ms+=500;k.PollLocal();
+  assert(k.view.state.text!=u"last" && k.local_refresh_timer_.IsRunning());
+  k.local_refresh_timer_.Fire();
   assert(k.view.state.text==u"last");
   k.LocalSelect(gfx::Range(1,3));assert(k.target_->selections==std::vector<gfx::Range>{gfx::Range(1,3)});
 }
@@ -1774,7 +1792,9 @@ void ResultConversionAndRequestGates() {
   k.PollLocal();k.RefreshLocalState(false);
   assert(base::utf16_conversions==conversions);
   auto old=CandidateAction(k);k.LocalAction("backspace");
-  assert(k.view.state.candidates.empty());k.LocalAction(old);assert(k.target_->inserts.empty());
+  assert(k.local_candidates_.candidates.empty());
+  k.LocalAction(old);assert(k.target_->inserts.empty());
+  k.local_refresh_timer_.Fire();assert(k.view.state.candidates.empty());
 }
 void RefreshReentrancyDoesNotPublishAcrossRequests() {
   NativeKeyboard k;
@@ -1789,15 +1809,18 @@ void NotificationsCoalesceWithoutDelayingNativeEdits() {
   k.local_layout_=1;
   k.target_->committed.clear();
   for (int i=0;i<20;++i) k.ScheduleLocalRefresh();
-  assert(k.local_refresh_timer_.starts==1 && k.local_refresh_timer_.delay_ms==0);
+  assert(k.local_refresh_timer_.starts==1 && k.local_refresh_timer_.delay_ms==17);
   assert(k.text_reads==0 && k.refreshes==0);
   k.target_->on_insert=[&] { for (int i=0;i<10;++i) k.ScheduleLocalRefresh(); };
   k.LocalAction("text:a");
-  assert(k.target_->committed==u"a" && k.view.state.text==u"a");
-  assert(k.refreshes==1 && !k.local_refresh_timer_.IsRunning());
-  assert(k.text_reads==1);
+  assert(k.target_->committed==u"a" && k.view.state.text.empty());
+  assert(k.refreshes==0 && k.local_refresh_timer_.IsRunning() && k.text_reads==0);
+  for(int i=0;i<19;++i)k.LocalAction("text:a");
+  assert(k.target_->committed==std::u16string(20,u'a') && k.text_reads==0);
+  k.local_refresh_timer_.Fire();
+  assert(k.view.state.text==std::u16string(20,u'a') && k.text_reads==1 && k.refreshes==1);
   k.target_->committed=u"b";k.ScheduleLocalRefresh();
-  assert(k.view.state.text==u"a");
+  assert(k.view.state.text==std::u16string(20,u'a'));
   k.local_refresh_timer_.Fire();assert(k.view.state.text==u"b");
   k.ScheduleLocalRefresh();k.local_open_=false;k.local_refresh_timer_.Fire();
   assert(k.view.state.text==u"b");

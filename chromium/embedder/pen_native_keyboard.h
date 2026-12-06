@@ -104,7 +104,7 @@ class NativeKeyboard final : public ui::InputMethodObserver,
   void CloseLocal(const char* status, const char* detail);
   void RefreshLocal();
   void ReportLocalPerformance();
-  void ScheduleLocalRefresh();
+  void ScheduleLocalRefresh(bool read_text=true);
   void PollLocal();
   void RefreshLocalState(bool read_text);
   bool RefreshLocalPrivacy();
