@@ -2246,7 +2246,7 @@ void Window::OnTouchEvent(ui::TouchEvent* event) {
       capsule_direct_swipe_.Begin(event->pointer_details().id,event->root_location().x(),
           event->root_location().y(),navigation_height_,
           root_->width()>root_->height() && CanToggleToolbar() && widget_->IsActive() &&
-          panel_==Panel::kNone && toolbar_->GetVisible() && capsule_.CanEditAddress() &&
+          (panel_==Panel::kNone || InternalPageVisible()) && toolbar_->GetVisible() && capsule_.CanEditAddress() &&
           !address_->HasFocus() && toolbar_->bounds().Contains(event->root_location()));
       auto* view=contents_?contents_->GetRenderWidgetHostView():nullptr;
       page_head_at_down_=CanDragCapsule() && !InternalPageVisible() && !fullscreen_ && PageCanvasAtTop() &&
