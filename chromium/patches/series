@@ -97,6 +97,7 @@ upstream/0018-media-gpu-sandbox-Fix-compile-error.patch
 0950-complete-state-only-wayland-configures.patch
 0960-preserve-firmware-alsa-stdin.patch
 0970-penchat-touch-selection-style.patch
+0980-internal-page-structured-rows.patch
 0990-index-logical-text-runs.patch
 0991-defer-plain-text-run-positions.patch
 0992-reuse-confirmed-text-control-caret.patch

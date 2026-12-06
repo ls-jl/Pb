@@ -1,5 +1,9 @@
 #include "pen_ui_geometry.h"
 #include "pen_overflow_paging.h"
+#include "pen_capsule.h"
+#include <algorithm>
+#include <cstring>
+#include <vector>
 #include <array>
 #include <cassert>
 #include <limits>
@@ -159,4 +163,70 @@ int main() {
   const auto middle=pen::InsetPanelControl(rounded_phone,{8,600,552,56},80,1210);
   assert(lower.x>middle.x && lower.width<middle.width && lower.height==middle.height);
   assert(pen::RecoveryBounds(0,0).retry.width==0);
+  // Pen UI scale follows the navigation bar's physical size, never below a
+  // 320px-wide logical panel, and drives internal-page arrangement.
+  assert(pen::UiScale(40,936,280)==1 && pen::UiScale(0,936,280)==1);
+  assert(pen::UiScale(pen::NavigationHeightForDpi(244,false),936,280)==1.2);
+  assert(pen::UiScale(72,4096,4096)==1.8 && pen::UiScale(34,4096,4096)==.85);
+  assert(pen::UiScale(60,280,936)==.875 && pen::UiScale(60,568,1210)==1.5);
+  assert(pen::UiScale(72,936,280)<=280/220.);
+  assert(pen::UiTouch(.85)==44 && pen::UiTouch(1.5)==72 && pen::UiDp(13,1.5)==20);
+  assert(!std::strcmp(pen::InternalPageLayout(936,280,1),"compact"));
+  assert(!std::strcmp(pen::InternalPageLayout(1280,720,1),"wide"));
+  assert(!std::strcmp(pen::InternalPageLayout(568,1210,1.5),"single"));
+  assert(!std::strcmp(pen::InternalPageLayout(0,0,1),"single"));
+  // Overflow sheet: everything reachable without paging, at every density.
+  struct Case {int screen_w,screen_h;bool rounded;};
+  for (const auto& c:{Case{936,280,false},Case{960,266,true},Case{568,1210,false},Case{568,1210,true},
+                      Case{280,936,false}}) {
+    for (int navigation:{34,40,48,60,72}) {
+      const bool portrait=c.screen_w<c.screen_h;
+      const double scale=pen::UiScale(navigation,c.screen_w,c.screen_h);
+      const int top=navigation+8;
+      const auto panel=portrait ? pen::UiRect{0,top,c.screen_w,c.screen_h-top-(c.screen_h-top)/5}
+                                : pen::UiRect{0,top,c.screen_w*2/3,c.screen_h-top};
+      const pen::ScreenSafety screen{c.screen_w,c.screen_h,c.rounded};
+      const auto sheet=pen::LayoutMenuSheet(panel.width,panel.height,portrait,scale,screen,panel.x,panel.y);
+      std::vector<pen::UiRect> rects{sheet.card,sheet.power};
+      rects.insert(rects.end(),sheet.tiles.begin(),sheet.tiles.end());
+      for (const auto& r:rects) {
+        assert(r.x>=0 && r.y>=0 && r.width>0 && r.height>=44 && r.x+r.width<=panel.width);
+        assert(r.y+r.height<=sheet.content_height);
+        const auto safe=pen::InsetPanelControl(screen,{panel.x+r.x,panel.y+r.y,r.width,r.height},
+                                               panel.y,panel.y+sheet.content_height);
+        assert(safe.x==panel.x+r.x && safe.width==r.width);
+      }
+      for (size_t i=0;i<rects.size();++i)
+        for (size_t j=i+1;j<rects.size();++j) {
+          const auto& a=rects[i];const auto& b=rects[j];
+          assert(a.x+a.width<=b.x || b.x+b.width<=a.x || a.y+a.height<=b.y || b.y+b.height<=a.y);
+        }
+      for (const auto& chip:{sheet.bookmark,sheet.permissions}) {
+        assert(chip.height>=44 && chip.width>0);
+        assert(chip.x>=sheet.card.x && chip.x+chip.width<=sheet.card.x+sheet.card.width);
+        assert(chip.y>=sheet.card.y && chip.y+chip.height<=sheet.card.y+sheet.card.height);
+      }
+      assert(sheet.title.y+sheet.title.height<=sheet.bookmark.y);
+      if (!portrait) assert(sheet.content_height==panel.height);
+      {
+        // No grid has an empty cell: a 3x3 grid (landscape, narrow portrait)
+        // whose last cell is power, or 4x2 tiles over a full-width power row.
+        std::vector<int> xs,ys;
+        for (const auto& r:rects) if (&r!=&rects[0]) {xs.push_back(r.x);ys.push_back(r.y);}
+        std::sort(xs.begin(),xs.end());std::sort(ys.begin(),ys.end());
+        xs.erase(std::unique(xs.begin(),xs.end()),xs.end());ys.erase(std::unique(ys.begin(),ys.end()),ys.end());
+        assert(ys.size()==3 && (xs.size()==3 || (portrait && xs.size()==4)));
+        if (xs.size()==3) {
+          assert(sheet.power.y==sheet.tiles[6].y && sheet.power.height==sheet.tiles[6].height);
+        } else {
+          assert(sheet.power.x==sheet.tiles[0].x && sheet.power.y>sheet.tiles[7].y);
+          assert(sheet.power.x+sheet.power.width==sheet.tiles[3].x+sheet.tiles[3].width);
+        }
+        if (!portrait) assert(sheet.card.height==sheet.power.y+sheet.power.height-sheet.card.y);
+        // Portrait panels are sized to the content; nothing below power.
+        if (portrait) assert(sheet.content_height==sheet.power.y+sheet.power.height+pen::UiDp(12,scale) ||
+                             sheet.content_height==sheet.power.y+sheet.power.height+static_cast<int>(12*scale+.5));
+      }
+    }
+  }
 }

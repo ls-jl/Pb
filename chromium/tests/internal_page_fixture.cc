@@ -11,6 +11,12 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <iterator>
+#include <string_view>
+#include "pen_capsule.h"
+#include "pen_local_keyboard_theme.h"
+#include <tuple>
+using namespace pen;
 template<class T>using scoped_refptr=std::shared_ptr<T>;
 struct GURL {
   std::string value;
@@ -24,7 +30,15 @@ struct GURL {
 namespace base {
 struct RefCountedString {std::string data;size_t size()const{return data.size();}const auto& as_string()const{return data;}};
 struct RepeatingClosure:std::function<void()> {using std::function<void()>::function;void Run(){(*this)();}};
-std::string UTF16ToUTF8(const std::u16string& value){return {value.begin(),value.end()};}
+std::string UTF16ToUTF8(const std::u16string& value){
+  std::string out;
+  for(char16_t c:value){
+    if(c<0x80)out+=static_cast<char>(c);
+    else if(c<0x800){out+=static_cast<char>(0xc0|(c>>6));out+=static_cast<char>(0x80|(c&63));}
+    else{out+=static_cast<char>(0xe0|(c>>12));out+=static_cast<char>(0x80|((c>>6)&63));out+=static_cast<char>(0x80|(c&63));}
+  }
+  return out;
+}
 std::string EscapeForHTML(const std::string& value){return value;}
 template<class T>std::string NumberToString(T value){return std::to_string(value);}
 std::string HexEncodeLower(const std::string& value){return value;}
@@ -34,8 +48,11 @@ namespace crypto::hash {std::string Sha256(const std::string& s){return std::to_
 namespace mojom {
 struct InternalRow {
   std::string id,label,href;bool command,enabled,danger;std::string image;bool gallery;uint8_t rotation_demo=0;bool rotation_landscape=false;
-  static std::unique_ptr<InternalRow> New(std::string id,std::string label,std::string href,bool command,bool enabled,bool danger,std::string image={},bool gallery=false,uint8_t demo=0,bool landscape=false){
-    return std::make_unique<InternalRow>(InternalRow{std::move(id),std::move(label),std::move(href),command,enabled,danger,std::move(image),gallery,demo,landscape});
+  std::string kind,detail,value;bool checked=false;std::string edge;int32_t index=-1;bool column_break=false;
+  static std::unique_ptr<InternalRow> New(std::string id,std::string label,std::string href,bool command,bool enabled,bool danger,std::string image={},bool gallery=false,uint8_t demo=0,bool landscape=false,
+      std::string kind={},std::string detail={},std::string value={},bool checked=false,std::string edge={},int32_t index=-1,bool column_break=false){
+    return std::make_unique<InternalRow>(InternalRow{std::move(id),std::move(label),std::move(href),command,enabled,danger,std::move(image),gallery,demo,landscape,
+        std::move(kind),std::move(detail),std::move(value),checked,std::move(edge),index,column_break});
   }
 };
 using InternalRowPtr=std::unique_ptr<InternalRow>;
@@ -47,7 +64,7 @@ struct WebString {
   static WebString FromUtf8(const std::string& s){return WebString(s);}
   std::string Utf8()const{return value;}
 };
-struct WebPenInternalRow {WebString id,label,href;bool command,enabled,danger;WebString image;bool gallery;int rotation_demo=0;bool rotation_landscape=false;};
+struct WebPenInternalRow {WebString id,label,href;bool command,enabled,danger;WebString image;bool gallery;int rotation_demo=0;bool rotation_landscape=false;WebString kind,detail,value;bool checked=false;WebString edge;int index=-1;bool column_break=false;};
 struct Node {std::map<std::string,std::string> attributes;};
 struct WebElement {
   std::shared_ptr<Node> node;
@@ -59,18 +76,21 @@ struct WebLocalFrame {
   WebDocument document;WebLocalFrame* parent=nullptr;
   WebLocalFrame* Parent(){return parent;}WebDocument GetDocument(){return document;}
 };
-unsigned dom_calls=0;
-bool PresentPenInternalPage(const WebElement&,const WebString&,const WebString&,const std::vector<WebPenInternalRow>&,bool,int,int){++dom_calls;return true;}
+unsigned dom_calls=0;std::vector<WebPenInternalRow> dom_rows;double dom_scale=0;std::string dom_layout;
+bool PresentPenInternalPage(const WebElement&,const WebString&,const WebString&,const std::vector<WebPenInternalRow>& rows,bool,int,int,double scale,const WebString& layout){
+  ++dom_calls;dom_rows=rows;dom_scale=scale;dom_layout=layout.value;return true;}
 }
 struct RendererBoundary {blink::WebLocalFrame* frame=nullptr;auto* GetWebFrame(){return frame;}};
 struct Receiver {
   RendererBoundary renderer;auto* render_frame(){return &renderer;}
-  virtual void UpdateInternalPage(const std::string&,const std::string&,const std::string&,std::vector<mojom::InternalRowPtr>,bool,int32_t,int32_t)=0;
+  unsigned scheduled=0;void ScheduleVisibleRows(){++scheduled;}
+  virtual void UpdateInternalPage(const std::string&,const std::string&,const std::string&,std::vector<mojom::InternalRowPtr>,bool,int32_t,int32_t,float,const std::string&)=0;
 };
 struct RowReceiver:Receiver {PRODUCTION_RECEIVER};
 struct Presentation {
-  unsigned calls=0;std::vector<mojom::InternalRowPtr> rows;
-  void UpdateInternalPage(const std::string&,const std::string&,const std::string&,std::vector<mojom::InternalRowPtr> value,bool,int32_t,int32_t){++calls;rows=std::move(value);}
+  unsigned calls=0;std::vector<mojom::InternalRowPtr> rows;float scale=0;std::string layout;
+  void UpdateInternalPage(const std::string&,const std::string&,const std::string&,std::vector<mojom::InternalRowPtr> value,bool,int32_t,int32_t,float s,const std::string& l){
+    ++calls;rows=std::move(value);scale=s;layout=l;}
 };
 namespace mojom {using CenteredIme=Presentation;}
 namespace mojo {template<class T>struct AssociatedRemote {T* remote=nullptr;T* operator->(){return remote;}};}
@@ -125,9 +145,10 @@ struct InternalPage {
   struct HistoryEntry {int navigation_id=0;std::string owner;};
   std::map<std::string,HistoryEntry> history_;
   std::u16string title_;bool dark_=false,interactive_=true;int top_padding_=-1,edge_padding_=-1;
+  double scale_=1;std::string layout_="single";
   struct Actions {unsigned invalidations=0;void InvalidateWeakPtrs(){++invalidations;}} actions_;
   void Changed(){}
-  void Present(const GURL&,std::u16string,std::vector<InternalPageRow>,bool,int,int,std::string={});
+  void Present(const GURL&,std::u16string,std::vector<InternalPageRow>,bool,int,int,std::string={},double=1,std::string="single");
   void UpdateRows();void DidStopLoading();void DidFinishNavigation(content::NavigationHandle*);
   void Dispatch(content::WeakDocumentPtr,std::string);
   std::string ImageUrl(const InternalPageRow&) const;
@@ -193,9 +214,9 @@ int main(int argc,char** argv){
   frame.document.main.node->attributes["data-pen-owner"]="current";
   auto send=[&](const std::string& url,const std::string& owner){
     std::vector<mojom::InternalRowPtr> value;value.push_back(mojom::InternalRow::New("id","label","",false,true,false));
-    receiver.UpdateInternalPage(url,owner,"title",std::move(value),false,0,0);
+    receiver.UpdateInternalPage(url,owner,"title",std::move(value),false,0,0,1.f,"single");
   };
-  send(route.spec(),"current");assert(blink::dom_calls==1);
+  send(route.spec(),"current");assert(blink::dom_calls==1&&receiver.scheduled==1);
   send(route.spec(),"old");frame.parent=&frame;send(route.spec(),"current");
   frame.parent=nullptr;send("https://example.test/","current");
   assert(blink::dom_calls==1);
@@ -216,16 +237,206 @@ int main(int argc,char** argv){
     history.Dispatch(history.committed_document_,last);assert(selected==1023);
     history.Dispatch(history.committed_document_,first);assert(selected==1023);
   }
-  if(argc==2)for(bool landscape:{false,true})for(bool dark:{false,true})for(int step:{1,2}) {
-    InternalPage preview;
+  // Roles are normalized, grouped rows form cards, and scale/layout reach
+  // both the first document and the in-place renderer update.
+  {
+    InternalPage cards;
     std::vector<InternalPageRow> model{
-      {step==1?u"Hold the display upright":u"Follow the animation",{},false,false},
-      {landscape?u"Current orientation: Landscape":u"Current orientation: Portrait",{},false,false},
-      {step==1?u"Ready":u"Done",[]{},false,true},{u"Cancel",[]{},false,true}};
-    model[0].rotation_demo=step;model[0].rotation_landscape=landscape;
-    preview.Present(GURL("chromium://settings/rotation"),u"Orientation",std::move(model),dark,60,12);
-    const auto name=std::string(argv[1])+"/calibration-"+(landscape?"wide":"tall")+
-        (dark?"-dark-":"-light-")+std::to_string(step)+".html";
-    std::ofstream(name)<<preview.html_;
+      {u"Browse",{},false,true},{u"Web",[]{},false,true},{u"Startup",[]{},false,true},
+      {u"Proxy",[]{},false,true},{u"Device",{},false,true},{u"Sound",[]{},false,true},
+      {u"Status",{},false,true},{u"Go",[]{},false,true}};
+    model[0].kind="section";model[1].kind="link";model[2].kind="toggle";model[2].checked=true;
+    model[3].kind="choice";model[3].value=u"Off";model[4].kind="section";model[5].kind="link";
+    model[6].kind="bogus";model[7].kind="primary";
+    cards.Present(GURL("chromium://settings/"),u"Settings",model,false,60,8,{},1.5,"wide");
+    assert(cards.rows_[1].edge=="first"&&cards.rows_[2].edge=="middle"&&cards.rows_[3].edge=="last");
+    assert(cards.rows_[0].edge.empty()&&cards.rows_[5].edge=="first"&&cards.rows_[6].kind=="info");
+    assert(cards.rows_[6].edge=="last"&&cards.rows_[7].edge.empty());
+    // A remove control shares its row's card position; it does not split cards.
+    std::vector<InternalPageRow> list{{u"spacer",{},false,true}};
+    list[0].kind="spacer";list[0].index=40;
+    for(int i=0;i<3;++i){
+      list.push_back({u"Page",[]{},false,true});list.back().kind="action";list.back().index=40+i;
+      list.push_back({u"Delete",[]{},true,true});list.back().kind="remove";
+    }
+    // Two-column lists break between groups, balancing the columns; a single
+    // group splits into two cards; single layout and special pages never break.
+    {
+      auto grouped=[](const char* kind,bool detail=false){
+        InternalPageRow row{u"Row",[]{}};row.kind=kind;if(detail)row.detail=u"Detail";return row;};
+      auto heading=[](){InternalPageRow row{u"Group",{}};row.kind="section";return row;};
+      std::vector<InternalPageRow> groups{heading(),grouped("link",true),grouped("link"),grouped("link",true),
+          grouped("link"),grouped("choice"),heading(),grouped("link",true),grouped("link"),grouped("link",true),
+          heading(),grouped("link",true)};
+      InternalPage wide;wide.Present(GURL("chromium://settings/"),u"Settings",groups,false,60,8,{},1,"wide");
+      std::vector<size_t> breaks;
+      for(size_t i=0;i<wide.rows_.size();++i) if(wide.rows_[i].column_break) breaks.push_back(i);
+      assert(breaks==std::vector<size_t>{6}&&wide.html_.find("data-break=true")!=std::string::npos);
+      InternalPage narrow;narrow.Present(GURL("chromium://settings/"),u"Settings",groups,false,60,8,{},1,"single");
+      assert(std::none_of(narrow.rows_.begin(),narrow.rows_.end(),[](const auto& r){return r.column_break;}));
+      std::vector<InternalPageRow> single;
+      for(int i=0;i<5;++i) single.push_back(grouped("toggle"));
+      InternalPage split;split.Present(GURL("chromium://settings/web"),u"Web",single,false,60,8,{},1,"compact");
+      assert(split.rows_[3].column_break&&split.rows_[2].edge=="last"&&split.rows_[3].edge=="first");
+      assert(split.rows_[0].edge=="first"&&split.rows_[4].edge=="last");
+      // A long explanation after the card balances against the whole card.
+      std::vector<InternalPageRow> options{heading(),grouped("option"),grouped("option"),grouped("option")};
+      InternalPageRow note{std::u16string(180,u'x'),{}};note.kind="note";options.push_back(note);
+      InternalPage choice;choice.Present(GURL("chromium://settings/proxy"),u"Proxy",options,false,60,8,{},1,"wide");
+      assert(choice.rows_[4].column_break&&choice.rows_[3].edge=="last");
+      auto tiles=single;tiles[0].kind="tile";
+      InternalPage special;special.Present(GURL("chromium://settings/rotation"),u"Rotation",tiles,false,60,8,{},1,"wide");
+      assert(std::none_of(special.rows_.begin(),special.rows_.end(),[](const auto& r){return r.column_break;}));
+    }
+    InternalPage listing;
+    listing.Present(GURL("chromium://history/"),u"History",list,false,60,8);
+    assert(listing.rows_[0].edge.empty()&&listing.rows_[1].edge=="first"&&listing.rows_[2].edge=="first");
+    assert(listing.rows_[3].edge=="middle"&&listing.rows_[4].edge=="middle");
+    assert(listing.rows_[5].edge=="last"&&listing.rows_[6].edge=="last");
+    assert(listing.html_.find("data-kind=spacer")!=std::string::npos&&listing.html_.find("data-index=40")!=std::string::npos);
+    assert(cards.html_.find("font-size:24")!=std::string::npos&&cards.html_.find("data-layout=wide")!=std::string::npos);
+    assert(cards.html_.find("data-kind=toggle data-edge=middle data-checked=true")!=std::string::npos);
+    commit(cards);
+    auto& update=cards.contents.frame.provider.presentation;
+    assert(update.scale==1.5f&&update.layout=="wide"&&update.rows[3]->kind=="choice"&&update.rows[3]->value=="Off");
+    const auto loads=cards.contents.controller.loads;
+    cards.Present(GURL("chromium://settings/"),u"Settings",model,false,60,8,{},1.2,"bogus");
+    assert(update.scale==1.2f&&update.layout=="single"&&cards.contents.controller.loads==loads);
+    cards.Present(GURL("chromium://settings/"),u"Settings",model,false,60,8,{},9,"compact");
+    assert(update.scale==1.f&&update.layout=="compact");
+    // The capsule shows the title: the heading stays in the document but
+    // takes no line of its own.
+    assert(cards.html_.find("<h1 id=pen-heading>")!=std::string::npos&&
+           cards.html_.find("h1{position:absolute;width:1px;height:1px;")!=std::string::npos);
+    std::vector<mojom::InternalRowPtr> value;
+    value.push_back(mojom::InternalRow::New("id","label","",false,true,false,{},false,0,false,"toggle","d","v",true,"single"));
+    receiver.UpdateInternalPage(route.spec(),"current","title",std::move(value),false,0,0,1.25f,"compact");
+    assert(blink::dom_calls==2&&blink::dom_scale==1.25&&blink::dom_layout=="compact");
+    assert(blink::dom_rows[0].kind.value=="toggle"&&blink::dom_rows[0].checked&&blink::dom_rows[0].edge.value=="single");
+    for(const auto& [scale,layout]:std::vector<std::pair<float,std::string>>{{.2f,"single"},{1.f,"<b>"}}) {
+      std::vector<mojom::InternalRowPtr> rejected;
+      receiver.UpdateInternalPage(route.spec(),"current","title",std::move(rejected),false,0,0,scale,layout);
+    }
+    assert(blink::dom_calls==2);
   }
+  if(argc!=2) return 0;
+  // Production HTML for host screenshots: three panels x three densities.
+  struct Screen {int width,height;};
+  std::ofstream manifest(std::string(argv[1])+"/manifest.tsv");
+  auto row=[](const char* kind,std::u16string text,std::u16string detail={},std::u16string value={},
+              bool action=true,bool checked=false) {
+    InternalPageRow result{std::move(text),{}};
+    if(action)result.action=[]{};
+    result.kind=kind;result.detail=std::move(detail);result.value=std::move(value);result.checked=checked;
+    return result;
+  };
+  using Rows=std::vector<InternalPageRow>;
+  std::vector<std::tuple<std::string,std::u16string,std::string,std::function<Rows(bool)>>> pages{
+    {"settings",u"设置","settings/",[&](bool){return Rows{
+      row("section",u"浏览",{},{},false),
+      row("link",u"网页",u"JavaScript、弹窗、站点模式"),row("link",u"启动与主页",u"搜索引擎、主页、恢复标签页"),
+      row("choice",u"代理",{},u"不使用"),row("choice",u"语言",{},u"简体中文"),
+      row("section",u"设备",{},{},false),
+      row("link",u"外观与显示",u"主题、缩放、刷新率"),row("link",u"声音",u"扬声器 · 80%"),
+      row("link",u"屏幕旋转",u"自动旋转 · 竖屏"),
+      row("section",u"关于",{},{},false),row("link",u"关于与更新",u"版本 1.1.0 · 已是最新")};}},
+    {"appearance",u"外观与显示","settings/appearance",[&](bool){return Rows{
+      row("section",u"主题",{},{},false),row("choice",u"主题",{},u"跟随系统"),
+      row("section",u"工具栏",{},{},false),
+      row("toggle",u"自动隐藏工具栏",{},{},true,true),row("toggle",u"沉浸模式手势",u"在全屏页面下拉显示工具栏"),
+      row("toggle",u"全屏时显示页面工具",{},{},true,true),
+      row("section",u"显示",{},{},false),
+      row("toggle",u"GPU 加速",u"渲染器：GPU 合成（Mali-G52）",{},true,true),
+      row("choice",u"页面缩放",{},u"100%"),row("choice",u"默认字号",{},u"16"),
+      row("toggle",u"优先 60Hz",u"当前刷新率 60.00 Hz",{},true,true),
+      row("info",u"显示",{},u"936×280  native",false)};}},
+    {"proxy",u"网络与代理","settings/proxy",[&](bool){return Rows{
+      row("status",u"手动代理",u"经由代理服务器连接",{},false),
+      row("section",u"连接方式",{},{},false),
+      row("option",u"跟随系统"),row("option",u"直接连接"),row("option",u"手动代理",{},{},true,true),
+      row("section",u"代理服务器",{},{},false),
+      row("link",u"http://192.168.1.2:7890",u"例如 http://127.0.0.1:7890 或 socks5://主机:1080"),
+      row("alert",u"连接未加密，同一网络中的人可能看到或篡改明文流量",{},{},false,true),
+      row("note",u"生效范围：仅当前 Profile：网页、下载、浏览器内扩展商店、更新及反馈。保存后用于新请求，不重载页面；代理失败不自动直连。",{},{},false)};}},
+    {"proxy-saving",u"网络与代理","settings/proxy",[&](bool){
+      Rows result{row("status",u"直接连接",u"正在保存代理设置…",{},false),
+        row("section",u"连接方式",{},{},false)};
+      for(auto [label,checked]:std::vector<std::pair<std::u16string,bool>>{{u"跟随系统",false},{u"直接连接",true},{u"手动代理",false}}) {
+        result.push_back(row("option",label,{},{},true,checked));result.back().enabled=false;
+      }
+      result.push_back(row("note",u"生效范围：仅当前 Profile。",{},{},false));
+      return result;}},
+    {"proxy-invalid",u"网络与代理","settings/proxy",[&](bool){return Rows{
+      row("status",u"手动代理",u"请先填写有效的 HTTP、HTTPS 或 SOCKS5 服务器与端口。此次修改未保存。",{},false,true),
+      row("section",u"连接方式",{},{},false),
+      row("option",u"跟随系统"),row("option",u"直接连接"),row("option",u"手动代理",{},{},true,true),
+      row("section",u"代理服务器",{},{},false),
+      row("link",u"proxy.example",u"例如 http://127.0.0.1:7890 或 socks5://主机:1080"),
+      row("alert",u"地址无效：需要 HTTP、HTTPS 或 SOCKS5 地址和端口，不能含账号、密码或路径",{},{},false)};}},
+    {"history",u"历史记录","history/",[&](bool){
+      Rows result;
+      const std::vector<std::pair<std::u16string,std::u16string>> samples{
+          {u"Example Domain",u"example.com"},{u"维基百科，自由的百科全书 — 一个很长很长很长很长的页面标题会被截断",u"zh.wikipedia.org"},
+          {u"Chromium Blog",u"blog.chromium.org"},{u"百度一下，你就知道",u"www.baidu.com"},
+          {u"GitHub",u"github.com"},{u"有道词典",u"dict.youdao.com"}};
+      for(int i=0;i<18;++i) {
+        result.push_back(row("action",samples[i%6].first,samples[i%6].second));result.back().index=i;
+        auto remove=row("remove",u"删除");remove.danger=true;result.push_back(remove);
+      }
+      result.push_back(row("loading",u"正在加载…",{},{},false));
+      return result;}},
+    {"history-scrolled",u"历史记录","history/",[&](bool){
+      Rows result{row("spacer",u"",{},{},false)};result[0].index=25;
+      for(int i=25;i<35;++i) {
+        result.push_back(row("action",u"第 "+std::u16string(1,u'0'+i/10)+std::u16string(1,u'0'+i%10)+u" 条记录",u"example.com"));
+        result.back().index=i;result.push_back(row("remove",u"删除"));result.back().danger=true;
+      }
+      return result;}},
+    {"confirm",u"确认","settings/confirm",[&](bool){return Rows{
+      row("status",u"删除这条历史记录？",u"Example Domain · example.com",{},false),
+      row("danger",u"删除"),row("action",u"取消")};}},
+    {"rotation",u"屏幕旋转","settings/rotation",[&](bool){return Rows{
+      row("status",u"竖屏",u"自动旋转已开启",{},false),
+      row("toggle",u"自动旋转",{},{},true,true),row("link",u"重新校准",u"让自动旋转判断更准确"),
+      row("section",u"固定方向",{},{},false),
+      row("tile",u"竖屏",{},u"0",true,true),row("tile",u"横屏",{},u"90"),
+      row("tile",u"倒置",{},u"180"),row("tile",u"反向横屏",{},u"270")};}},
+    {"rotation-error",u"屏幕旋转","settings/rotation",[&](bool){return Rows{
+      row("status",u"横屏",u"传感器读取失败，已固定当前方向",{},false,true),
+      row("toggle",u"自动旋转",{},{},true,false),row("link",u"重新校准",u"让自动旋转判断更准确"),
+      row("section",u"固定方向",{},{},false),
+      row("tile",u"竖屏",{},u"0"),row("tile",u"横屏",{},u"90",true,true),
+      row("tile",u"倒置",{},u"180"),row("tile",u"反向横屏",{},u"270")};}},
+  };
+  for(int step:{1,2,3,4}) {
+    pages.emplace_back("calibration-"+std::to_string(step),u"校准自动旋转","settings/rotation",[step,row](bool landscape){
+      Rows result{row("steps",step==1||step==3?u"第 1 步，共 2 步":u"第 2 步，共 2 步",{},step==1||step==3?u"1/2":u"2/2",false)};
+      auto hero=row("hero",step==1||step==3?u"把词典笔拿正":u"跟随动画转动",{},{},false);
+      hero.rotation_demo=step==1||step==3?1:2;hero.rotation_landscape=landscape;
+      result.push_back(hero);
+      result.push_back(row("note",step==1||step==3?u"屏幕朝向你，保持静止，然后点“准备好了”":u"按动画把笔转 90°，停稳后点“完成”",{},{},false));
+      if(step==4)result.push_back(row("alert",u"方向不符合要求，请重试这一步",{},{},false));
+      auto primary=row("primary",step==3?u"正在确认姿态…":step==1?u"准备好了":u"完成");
+      if(step==3){primary.checked=true;primary.enabled=false;}
+      result.push_back(primary);
+      result.push_back(row("action",u"取消"));
+      return result;});
+  }
+  for(const auto& screen:{Screen{936,280},Screen{568,1210},Screen{280,936}})
+    for(int dpi:{0,244,400}) {
+      const bool large=pen::UsesLargeNavigation(screen.width,screen.height,false);
+      const int navigation=pen::NavigationHeightForDpi(dpi,large);
+      const double scale=pen::UiScale(navigation,screen.width,screen.height);
+      const std::string layout=pen::InternalPageLayout(screen.width,screen.height,scale);
+      for(const auto& [name,title,path,build]:pages)
+        for(bool dark:{false,true}) {
+          InternalPage preview;
+          preview.Present(GURL("chromium://"+path),title,build(screen.width>screen.height),dark,
+                          navigation+12,14,{},scale,layout);
+          const auto file=name+"-"+std::to_string(screen.width)+"x"+std::to_string(screen.height)+
+              "-dpi"+std::to_string(dpi)+(dark?"-dark":"-light")+".html";
+          std::ofstream(std::string(argv[1])+"/"+file)<<preview.html_;
+          manifest<<file<<'\t'<<screen.width<<'\t'<<screen.height<<'\t'<<scale<<'\t'<<layout<<'\n';
+        }
+    }
 }

@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 #include "pen_preferences.h"
 #include "pen_ui_model.h"
+#include <type_traits>
 #include <cassert>
 #include <cstdint>
 #include <iostream>
@@ -67,9 +68,17 @@ int main() {
   auto reply=
 #include "preference_reply.inc"
   ;
+  // Historical callbacks predate the manual-proxy flag; current ones take it.
+  constexpr bool kManualProxy=std::is_invocable_v<decltype(reply),pen::Window*,std::string,std::string,
+      bool,bool,bool,bool,uint64_t,bool>;
+  auto call=[&](auto window,std::string key,std::string value,bool global,bool editing,
+                bool custom,bool manual,uint64_t epoch,bool ok) {
+    if constexpr (kManualProxy) reply(window,std::move(key),std::move(value),global,editing,custom,manual,epoch,ok);
+    else reply(window,std::move(key),std::move(value),global,editing,custom,epoch,ok);
+  };
   {
     Window window;window.pending_restart_=72;
-    reply(&window,"javascript_enabled","0",false,false,false,7,true);
+    call(&window,"javascript_enabled","0",false,false,false,false,7,true);
     if(window.pages||window.reloads||window.rebuilds||window.status_!="current editor") {
       std::cout<<"PREFERENCE_APPLIED_DURING_RESTART reloads="<<window.reloads<<" rebuilds="<<window.rebuilds<<"\n";return 5;
     }
@@ -82,11 +91,11 @@ int main() {
   {
     Window window;
     window.pending_restart_=72;
-    reply(&window,"audio_gain","25",true,false,false,7,true);
+    call(&window,"audio_gain","25",true,false,false,false,7,true);
     assert(window.audio.gain==100 && window.state_.global["audio_gain"]=="25");
     window.CancelRestart();
     assert(window.audio.gain==25 && !window.themes && !window.pages && !window.reloads);
-    reply(&window,"audio_gain","200",true,false,false,7,true);
+    call(&window,"audio_gain","200",true,false,false,false,7,true);
     assert(window.audio.gain==200);
     ++cases;
   }
@@ -98,7 +107,7 @@ int main() {
     const std::string setting(key),value=setting=="home_url"?"https://example.test/":setting=="page_zoom"?"0.9":
         setting=="ui_theme"?"dark":setting=="custom_search_template"?"https://example.test/?q=%s":"0";
     const bool global=setting=="ui_theme"||setting=="toolbar_auto_hide"||setting=="gpu_acceleration";
-    reply(&window,setting,value,global,false,setting=="custom_search_template",7,ok);
+    call(&window,setting,value,global,false,setting=="custom_search_template",false,7,ok);
     const bool live=!closing&&!exiting,owner=setting!="gpu_acceleration"||pending==73;
     if(!live||!owner) {
       assert(window.state_.global.empty()&&window.state_.profile.settings.empty());
@@ -125,18 +134,25 @@ int main() {
       assert(window.themes==unsigned(ok&&global)&&window.policies==window.themes);
       assert(window.reveals==unsigned(ok&&setting=="toolbar_auto_hide"));
     }
-    reply(nullptr,setting,value,global,false,false,7,ok);++cases;
+    call(nullptr,setting,value,global,false,false,false,7,ok);++cases;
   }
   for(bool changed:{false,true}) {
     Window window;window.panel_=pen::Panel::kEdit;window.edit_kind_="home_url";
     if(changed){++window.panel_epoch_;window.edit_kind_="new_profile";}
-    reply(&window,"home_url","https://example.test/",false,true,false,7,true);
+    call(&window,"home_url","https://example.test/",false,true,false,false,7,true);
     assert(window.backs==unsigned(!changed)&&!window.rebuilds&&window.editor_active==changed);++cases;
   }
   for(bool overridden:{false,true}) {
     Window window;
     if (overridden) window.tab_modes.Set(1,pen::SiteMode::kMobile);
-    reply(&window,"site_profile","desktop",false,false,false,7,true);
+    call(&window,"site_profile","desktop",false,false,false,false,7,true);
+    // A server saved while enabling manual mode commits both values.
+    if constexpr (kManualProxy) {
+    window.state_.profile.settings["proxy_mode"]="direct";
+    call(&window,"proxy_server","http://127.0.0.1:7890",false,false,false,true,7,true);
+    assert(window.state_.profile.settings["proxy_mode"]=="manual" &&
+           window.state_.profile.settings["proxy_server"]=="http://127.0.0.1:7890");
+    }
     assert(pen::ProfileSiteMode(window.state_.profile.settings)==pen::SiteMode::kDesktop);
     assert(window.EffectiveSiteMode()==(overridden?pen::SiteMode::kMobile:pen::SiteMode::kDesktop));
     assert(window.pages==1 && window.reloads==unsigned(!overridden));
@@ -144,17 +160,17 @@ int main() {
   }
   for(int pending:{72,73,75}) {
     Window window;window.pending_restart_=pending;
-    reply(&window,"home_url","https://example.test/",false,false,false,7,true);
-    reply(&window,"javascript_enabled","0",false,false,false,7,true);
-    reply(&window,"ui_theme","dark",true,false,false,7,true);
-    reply(&window,"toolbar_auto_hide","0",true,false,false,7,true);
+    call(&window,"home_url","https://example.test/",false,false,false,false,7,true);
+    call(&window,"javascript_enabled","0",false,false,false,false,7,true);
+    call(&window,"ui_theme","dark",true,false,false,false,7,true);
+    call(&window,"toolbar_auto_hide","0",true,false,false,false,7,true);
     assert(!window.pages&&!window.rebuilds&&!window.themes);
     window.CancelRestart();assert(window.pages==1&&window.reloads==1&&window.themes==1&&window.reveals==1);
     window.CancelRestart();assert(window.pages==1&&window.rebuilds==1);++cases;
   }
   {
     Window window;window.pending_restart_=72;
-    reply(&window,"page_zoom","0.9",false,false,false,7,true);
+    call(&window,"page_zoom","0.9",false,false,false,false,7,true);
     window.Exit(72);window.CancelRestart();
     assert(!window.pages&&!window.reloads&&!window.rebuilds&&window.exit_code==72);++cases;
   }
@@ -163,7 +179,7 @@ int main() {
     Window window;window.proxy_saving_=true;window.pending_restart_=pending;
     if(changed)++window.panel_epoch_;
     const std::string value=std::string(key)=="proxy_mode"?"manual":"http://localhost:7890";
-    reply(&window,key,value,false,false,false,7,ok);
+    call(&window,key,value,false,false,false,false,7,ok);
     assert(!window.proxy_saving_ && !window.pages && !window.reloads);
     assert(window.context_.value.proxy_updates==unsigned(ok && !pending));
     if(pending) {

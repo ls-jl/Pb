@@ -4,6 +4,7 @@
 #ifndef PEN_BROWSER_UI_GEOMETRY_H_
 #define PEN_BROWSER_UI_GEOMETRY_H_
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -89,6 +90,93 @@ inline UiRect InsetPanelControl(ScreenSafety screen,UiRect control,int visible_t
   const int left=std::max(control.x,inset);
   const int right=std::min(control.x+control.width,screen.width-inset);
   return {left,control.y,std::max(0,right-left),control.height};
+}
+// The overflow menu sheet: a current-page card with two chips, eight
+// destinations and a separate power control. Rects are sheet-relative;
+// `origin` places the sheet on screen for rounded-corner avoidance. Landscape
+// puts the card beside a 3x3 grid whose last cell is power (never a 2x5
+// fallback, which would leave a hole); portrait stacks
+// the card over a 4x2 grid and a full-width power row, or on narrow sheets a
+// 3x3 grid whose last cell is power. The panel is sized to content_height.
+struct MenuSheetLayout {
+  UiRect card, title, bookmark, permissions;
+  std::array<UiRect,8> tiles;
+  UiRect power;
+  int content_height;
+};
+inline MenuSheetLayout LayoutMenuSheet(int width,int height,bool portrait,double scale,
+                                       ScreenSafety screen,int origin_x,int origin_y) {
+  const auto dp=[scale](int pixels){return static_cast<int>(pixels*scale+.5);};
+  const int pad=dp(12),gap=dp(8),touch=std::max(44,dp(48));
+  // Horizontal limits of a band after the rounded mask, in sheet coordinates.
+  const auto band=[&](int x,int y,int w,int h) {
+    const auto safe=InsetPanelControl(screen,{origin_x+x,origin_y+y,w,h},origin_y,
+                                      origin_y+std::max(height,y+h));
+    return UiRect{safe.x-origin_x,y,safe.width,h};
+  };
+  MenuSheetLayout out{};
+  if (!portrait) {
+    // Always 3x3 (eight destinations and power), so no cell is ever empty.
+    // Short screens shrink the vertical padding, then the rows, down to the
+    // 44 px touch minimum; tiles then lay out their icon beside the label.
+    const int pad_y=std::clamp((height-3*44-2*gap)/2,4,pad);
+    const int cell_h=std::max(44,(height-2*pad_y-2*gap)/3);
+    const int grid_h=3*cell_h+2*gap;
+    const int card_width=std::max(touch*2+gap*3,(width-3*pad)*38/100);
+    out.card=band(pad,pad_y,card_width,grid_h);
+    const int chips_y=out.card.y+out.card.height-gap-touch;
+    out.title={out.card.x+gap+dp(4),out.card.y+gap,std::max(1,out.card.width-2*gap-dp(8)),
+               std::max(1,chips_y-out.card.y-2*gap)};
+    const int chip=(out.card.width-3*gap)/2;
+    out.bookmark={out.card.x+gap,chips_y,chip,touch};
+    out.permissions={out.card.x+2*gap+chip,chips_y,out.card.width-3*gap-chip,touch};
+    const int grid_x=out.card.x+out.card.width+pad;
+    const int grid_w=std::max(1,width-pad-grid_x);
+    for (int i=0;i<9;++i) {
+      const int row=i/3,column=i%3;
+      const int y=pad_y+row*(cell_h+gap);
+      const auto safe=band(grid_x,y,grid_w,cell_h);
+      const int left=safe.x+(safe.width+gap)*column/3;
+      const int right=safe.x+(safe.width+gap)*(column+1)/3-gap;
+      const UiRect cell{left,y,std::max(1,right-left),cell_h};
+      if (i<8) out.tiles[i]=cell; else out.power=cell;
+    }
+    out.content_height=std::max(height,pad_y+grid_h+pad_y);
+    return out;
+  }
+  const int title_h=dp(56);
+  const int card_h=gap+title_h+gap+touch+gap;
+  out.card=band(pad,pad,std::max(1,width-2*pad),card_h);
+  out.title={out.card.x+gap+dp(4),out.card.y+gap,std::max(1,out.card.width-2*gap-dp(8)),title_h};
+  const int chip=(out.card.width-3*gap)/2;
+  const int chips_y=out.card.y+gap+title_h+gap;
+  out.bookmark={out.card.x+gap,chips_y,chip,touch};
+  out.permissions={out.card.x+2*gap+chip,chips_y,out.card.width-3*gap-chip,touch};
+  const int columns=width/scale<360 ? 3 : 4;
+  const int cell_h=std::max(touch,dp(84));
+  int y=out.card.y+out.card.height+pad;
+  for (int i=0;i<8;++i) {
+    const int row=i/columns,column=i%columns;
+    const int cell_y=y+row*(cell_h+gap);
+    const auto safe=band(pad,cell_y,std::max(1,width-2*pad),cell_h);
+    const int left=safe.x+(safe.width+gap)*column/columns;
+    const int right=safe.x+(safe.width+gap)*(column+1)/columns-gap;
+    out.tiles[i]={left,cell_y,std::max(1,right-left),cell_h};
+  }
+  if (columns==3) {
+    // Eight tiles leave the ninth cell of a 3x3 grid free: power takes it
+    // instead of an extra row, so the grid has no hole.
+    const int cell_y=y+2*(cell_h+gap);
+    const auto safe=band(pad,cell_y,std::max(1,width-2*pad),cell_h);
+    const int left=safe.x+(safe.width+gap)*2/3;
+    out.power={left,cell_y,std::max(1,safe.x+safe.width-left),cell_h};
+    out.content_height=cell_y+cell_h+pad;
+    return out;
+  }
+  y+=2*(cell_h+gap);
+  out.power=band(pad,y,std::max(1,width-2*pad),touch);
+  out.content_height=y+touch+pad;
+  return out;
 }
 inline UiGeometry Geometry(int width, int height, ToolbarMode mode, int buttons = 5) {
   bool portrait = width < height;

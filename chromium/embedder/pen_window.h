@@ -316,6 +316,7 @@ class Window final : public content::WebContentsDelegate,
   void PublishGesturePolicy();
   void ApplyTheme();
   void RefreshPages(bool reset_scroll = false);
+  void OnInternalRowsVisible(int first, int last);
   void RefreshProfiles();
   void BeginEdit(std::string kind, std::string value, bool activate_custom_search = false);
   void ConfirmEdit(std::string kind, std::u16string value);
@@ -378,6 +379,9 @@ class Window final : public content::WebContentsDelegate,
   int page_offset_ = 0;
   bool pages_has_next_ = false;
   uint64_t page_load_sequence_ = 0;
+  // Rows kept loaded around the visible part of history/bookmarks.
+  int page_limit_ = 40;
+  bool page_loading_ = false;
   uint64_t panel_epoch_ = 0;
   std::vector<StoredPage> pages_;
   std::vector<extensions::ExtensionInfo> extension_entries_;
@@ -404,6 +408,9 @@ class Window final : public content::WebContentsDelegate,
   int pending_restart_ = 0;
   PreferenceEffects deferred_preference_effects_;
   bool proxy_saving_ = false;
+  // Choosing manual mode without a valid server edits the server first; the
+  // server and mode are then saved together.
+  bool proxy_enable_manual_ = false;
   TabDeparture tab_departure_;
   std::map<int64_t, base::Time> extension_tab_last_accessed_;
   std::optional<ExtensionTabSnapshot> extension_tab_event_snapshot_;
@@ -469,6 +476,8 @@ class Window final : public content::WebContentsDelegate,
   int internal_index_=-1;
   uint64_t next_internal_entry_=0;
   GURL internal_route_;
+  // Shown in the navigation capsule instead of the chromium:// route.
+  std::u16string internal_title_;
   std::unique_ptr<content::PenMemoryActivityObserver> memory_activity_;
   std::unique_ptr<NativeKeyboard> keyboard_;
   std::unique_ptr<AudioRoutes> audio_routes_;

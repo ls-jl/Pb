@@ -9,6 +9,7 @@
 #include "pen_browser/pen_extensions_content.h"
 #include "content/public/browser/allow_service_worker_result.h"
 #include "content/public/browser/render_frame_host.h"
+#include "third_party/blink/public/common/associated_interfaces/associated_interface_registry.h"
 #include "extensions/common/constants.h"
 #include "services/network/public/mojom/ip_address_space.mojom.h"
 #include "services/network/public/mojom/url_loader_factory.mojom.h"
@@ -147,6 +148,11 @@ void BrowserClient::RegisterBrowserInterfaceBindersForServiceWorker(content::Bro
 void BrowserClient::RegisterAssociatedInterfaceBindersForRenderFrameHost(content::RenderFrameHost& frame,
     blink::AssociatedInterfaceRegistry& registry) {
   extensions_content::RegisterAssociatedInterfaceBindersForRenderFrameHost(frame, registry);
+  registry.AddInterface<mojom::InternalPageHost>(base::BindRepeating(
+      [](content::GlobalRenderFrameHostId id,
+         mojo::PendingAssociatedReceiver<mojom::InternalPageHost> receiver) {
+        InternalPage::BindHost(std::move(receiver),content::RenderFrameHost::FromID(id));
+      },frame.GetGlobalId()));
 }
 void BrowserClient::RegisterAssociatedInterfaceBindersForServiceWorker(const content::ServiceWorkerVersionBaseInfo& info,
     blink::AssociatedInterfaceRegistry& registry) {

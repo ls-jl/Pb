@@ -115,7 +115,8 @@ struct Window {
   std::string choice_key_,selected_extension_;
   std::vector<int> extension_entries_;
   bool choice_global_=false;
-  int page_offset_=99,last_offset=-1,refreshes=0,updates=0;
+  int page_offset_=99,page_limit_=7,last_offset=-1,refreshes=0,updates=0;
+  bool page_loading_=true;
   uint64_t panel_epoch_=0,toolbar_visibility_epoch_=0;
   std::string status_;
   Timer toolbar_timer_,capsule_animation_,panel_close_timer_;
@@ -162,6 +163,8 @@ int main() {
     w.ShowPanel(leaf);
     assert(w.panel_stack_==std::vector<Panel>{Panel::kMenu});
     assert(w.pages_.empty()&&w.page_offset_==0&&!w.pages_has_next_&&w.refreshes==1);
+    // A new list starts with a fresh scroll window.
+    assert(w.page_limit_==40&&!w.page_loading_);
     w.pages_={5};w.page_offset_=2;w.ShowPanel(Panel::kEdit);
     assert(w.panel_stack_==std::vector<Panel>({Panel::kMenu,leaf}));
     w.BackPanel();assert(w.panel_==leaf&&w.last_offset==37&&w.pages_.empty()&&w.page_offset_==0);

@@ -39,6 +39,9 @@
 #include "content/public/renderer/render_frame.h"
 #include "content/public/renderer/render_frame_observer.h"
 #include "mojo/public/cpp/bindings/associated_receiver_set.h"
+#include "mojo/public/cpp/bindings/associated_remote.h"
+#include "base/timer/timer.h"
+#include "third_party/blink/public/common/associated_interfaces/associated_interface_provider.h"
 #include "third_party/blink/public/common/associated_interfaces/associated_interface_registry.h"
 #include "third_party/blink/public/platform/web_common.h"
 #include "third_party/blink/public/platform/web_text_input_info.h"
@@ -76,9 +79,11 @@ class CenteredImeFrame final : public content::RenderFrameObserver, public mojom
     blink::SetPenDocumentScrollMargins(render_frame()->GetWebFrame(),top,bottom);
   }
   void UpdateInternalPage(const std::string& route,const std::string& owner,const std::string& title,
-                          std::vector<mojom::InternalRowPtr> rows,bool dark,int32_t top,int32_t side) override {
+                          std::vector<mojom::InternalRowPtr> rows,bool dark,int32_t top,int32_t side,
+                          float scale,const std::string& layout) override {
     auto* frame=render_frame()->GetWebFrame();
-    if (!frame || frame->Parent() || owner.empty() || rows.size()>4096 || title.size()>65536) return;
+    if (!frame || frame->Parent() || owner.empty() || rows.size()>4096 || title.size()>65536 ||
+        !(scale>=.5f && scale<=3.f) || (layout!="single" && layout!="wide" && layout!="compact")) return;
     auto doc=frame->GetDocument();
     const GURL url(doc.Url());
     if (!url.SchemeIs("chromium") || url.spec()!=route) return;
@@ -88,10 +93,17 @@ class CenteredImeFrame final : public content::RenderFrameObserver, public mojom
     for (const auto& row:rows)
       model.push_back({blink::WebString::FromUtf8(row->id),blink::WebString::FromUtf8(row->label),
           blink::WebString::FromUtf8(row->href),row->command,row->enabled,row->danger,
-          blink::WebString::FromUtf8(row->image),row->gallery,row->rotation_demo,row->rotation_landscape});
+          blink::WebString::FromUtf8(row->image),row->gallery,row->rotation_demo,row->rotation_landscape,
+          blink::WebString::FromUtf8(row->kind),blink::WebString::FromUtf8(row->detail),
+          blink::WebString::FromUtf8(row->value),row->checked,blink::WebString::FromUtf8(row->edge),row->index,
+          row->column_break});
     blink::PresentPenInternalPage(main,blink::WebString::FromUtf8(owner),
-        blink::WebString::FromUtf8(title),model,dark,top,side);
+        blink::WebString::FromUtf8(title),model,dark,top,side,scale,blink::WebString::FromUtf8(layout));
+    ScheduleVisibleRows();
   }
+  // Long internal lists are windowed by the browser; tell it which indexed
+  // rows are on screen, coalesced while a scroll is in progress.
+  void DidChangeScrollOffset() override { ScheduleVisibleRows(); }
   void DeleteEmoji(int32_t node, int64_t focus_time) override {
     auto* frame=render_frame()->GetWebFrame();
     if (!frame || node<=0 || focus_time<=0 || !frame->View() || frame->View()->FocusedFrame()!=frame)
@@ -135,7 +147,32 @@ class CenteredImeFrame final : public content::RenderFrameObserver, public mojom
   void Bind(mojo::PendingAssociatedReceiver<mojom::CenteredIme> receiver) {
     receivers_.Add(this,std::move(receiver));
   }
+  void ScheduleVisibleRows() {
+    if (!visible_rows_timer_.IsRunning())
+      visible_rows_timer_.Start(FROM_HERE,base::Milliseconds(100),this,&CenteredImeFrame::ReportVisibleRows);
+  }
+  void ReportVisibleRows() {
+    auto* frame=render_frame()->GetWebFrame();
+    if (!frame || frame->Parent()) return;
+    auto doc=frame->GetDocument();
+    const GURL url(doc.Url());
+    if (!url.SchemeIs(kInternalScheme)) return;
+    auto main=doc.QuerySelector("main");
+    if (main.IsNull()) return;
+    const auto owner=main.GetAttribute("data-pen-owner").Utf8();
+    int first=-1,last=-1;
+    if (owner.empty() || !blink::PenInternalPageVisibleRows(main,&first,&last) ||
+        (url.spec()==reported_route_ && owner==reported_owner_ && first==reported_first_ && last==reported_last_))
+      return;
+    reported_route_=url.spec();reported_owner_=owner;reported_first_=first;reported_last_=last;
+    if (!host_) render_frame()->GetRemoteAssociatedInterfaces()->GetInterface(&host_);
+    host_->ReportVisibleRows(reported_route_,owner,first,last);
+  }
   mojo::AssociatedReceiverSet<mojom::CenteredIme> receivers_;
+  mojo::AssociatedRemote<mojom::InternalPageHost> host_;
+  base::OneShotTimer visible_rows_timer_;
+  std::string reported_route_,reported_owner_;
+  int reported_first_=-1,reported_last_=-1;
   base::WeakPtrFactory<CenteredImeFrame> weak_{this};
 };
 

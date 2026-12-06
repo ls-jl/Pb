@@ -448,6 +448,10 @@ class ChromeLayout final : public views::LayoutManager {
         bounds={0,capsule.panel_top,host->width(),std::max(0,host->height()-capsule.panel_top)};
       }
       if (*panel_ == Panel::kMenu) bounds.x = host->width()-bounds.x-bounds.width;
+      // A portrait menu ends below its last control instead of leaving an
+      // empty band; the ScrollView border adds one pixel on each edge.
+      if (*panel_ == Panel::kMenu && geometry.portrait && tabs_->contents())
+        bounds.height=std::min(bounds.height,tabs_->contents()->GetPreferredSize().height()+2);
       if (*panel_ == Panel::kPageTools) {
         const auto safe=PageToolsBounds({host->width(),host->height(),rounded_},tall_display_,*navigation_height_);
         bounds={safe.x,safe.y,safe.width,safe.height};
@@ -852,7 +856,9 @@ bool Window::ApplyOrientation(const pen_orientation_state& state) {
     root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();UpdateToolbar();
     ScheduleGeometryLayout();
   }
-  if(panel_==Panel::kRotation || panel_==Panel::kPageTools)RebuildPanel();
+  // Menu sheet and internal pages are laid out from the screen size and UI scale.
+  if(panel_==Panel::kRotation || panel_==Panel::kPageTools || panel_==Panel::kMenu ||
+     (internal_view_ && internal_view_->GetVisible() && panel_!=Panel::kEdit && panel_!=Panel::kConfirm))RebuildPanel();
   if(!orientation_calibration_prompted_ && state.automatic && state.sensor==PEN_ORIENT_OK &&
      state.reason==PEN_ORIENT_CALIBRATION_REQUIRED && state.phase==PEN_ORIENT_IDLE &&
      panel_==Panel::kNone && !fullscreen_ && widget_->IsActive() &&
@@ -1363,6 +1369,7 @@ void Window::LoadProgressChanged(double progress) {
 void Window::DidChangeVisibleSecurityState() { UpdateCapsuleAddress(); }
 void Window::UpdateCapsuleAddress() {
   if (!contents_ || !address_) return;
+  address_->SetDisplayTitle(InternalPageVisible() ? internal_title_ : std::u16string());
   if (InternalPageVisible()) {
     address_->SetTooltipText(base::UTF8ToUTF16(internal_route_.spec()));
     address_->SetSecurityWarning(false);

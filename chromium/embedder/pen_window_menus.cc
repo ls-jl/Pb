@@ -20,12 +20,16 @@
 #include "pen_browser/pen_preferences.h"
 #include "pen_browser/pen_local_keyboard_layout.h"
 #include "pen_browser/pen_renderer_status.h"
-#include "pen_browser/pen_overflow_paging.h"
+#include "pen_browser/pen_capsule.h"
+#include "pen_browser/pen_local_keyboard_theme.h"
+#include "ui/views/animation/ink_drop.h"
+#include "ui/gfx/text_utils.h"
 #include "pen_browser/pen_ui_geometry.h"
 #include "pen_browser/pen_exit.h"
 #include "pen_browser/pen-keyboard-region.h"
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <cstdlib>
 #include "base/containers/span.h"
 #include "base/check_op.h"
@@ -98,9 +102,10 @@ void FadePanelView(views::View* view, float opacity, int duration) {
   settings.SetPreemptionStrategy(ui::LayerAnimator::IMMEDIATELY_ANIMATE_TO_NEW_TARGET);
   view->layer()->SetOpacity(opacity);
 }
-SkColor Foreground(bool dark) { return dark ? SkColorSetRGB(232,234,237) : SkColorSetRGB(32,33,36); }
-SkColor Background(bool dark) { return dark ? SkColorSetRGB(41,42,45) : SkColorSetRGB(241,243,244); }
-SkColor Card(bool dark) { return dark ? SkColorSetRGB(60,64,67) : SK_ColorWHITE; }
+// Native panels share the internal pages' palette (pen_local_keyboard_theme.h).
+SkColor Foreground(bool dark) { return ChromePalette(dark).text; }
+SkColor Background(bool dark) { return ChromePalette(dark).page; }
+SkColor Card(bool dark) { return ChromePalette(dark).card; }
 constexpr std::pair<Panel,std::string_view> kInternalRoutes[] = {
     {Panel::kSettings,"settings/"},{Panel::kAppearance,"settings/appearance"},
     {Panel::kWeb,"settings/web"},{Panel::kStartup,"settings/startup"},
@@ -441,150 +446,177 @@ const char* PanelName(Panel panel) {
     case Panel::kConfirm:return "confirm";default:return "menu";
   }
 }
+// Overflow menu controls. Colors come from the shared chrome palette; sizes
+// from the Pen UI scale, so the sheet keeps its physical size across panels.
 class MenuTile final : public views::Button {
   METADATA_HEADER(MenuTile, views::Button)
  public:
-  MenuTile(PressedCallback callback, std::u16string text, const gfx::VectorIcon& icon, bool dark);
+  enum class Role { kTile, kChip, kPower };
+  MenuTile(PressedCallback callback, std::u16string text, const gfx::VectorIcon& icon,
+           bool dark, double scale, Role role);
   ~MenuTile() override;
+  void SetText(std::u16string text);
+  void SetArmed(bool armed);
+  bool armed() const { return armed_; }
+  // Largest label size (px) that fits at the current bounds; a sheet gives
+  // all tiles the smallest of these so labels share one size.
+  int FittingFontSize() const;
+  void SetFontSize(int pixels) { font_size_=pixels;SchedulePaint(); }
  protected:
   void PaintButtonContents(gfx::Canvas* canvas) override;
+  void StateChanged(ButtonState) override { SchedulePaint(); }
  private:
   std::u16string text_;
-  gfx::ImageSkia image_;
+  raw_ref<const gfx::VectorIcon> icon_;
   bool dark_;
+  double scale_;
+  Role role_;
+  bool armed_=false;
+  int font_size_=0;
+  bool Stacked() const;
+  gfx::FontList Font(int pixels) const;
 };
-MenuTile::MenuTile(PressedCallback callback, std::u16string text, const gfx::VectorIcon& icon, bool dark)
-    : views::Button(std::move(callback)), text_(std::move(text)),
-      image_(gfx::CreateVectorIcon(icon,24,Foreground(dark))), dark_(dark) { SetAccessibleName(text_); }
+MenuTile::MenuTile(PressedCallback callback, std::u16string text, const gfx::VectorIcon& icon,
+                   bool dark, double scale, Role role)
+    : views::Button(std::move(callback)), text_(std::move(text)), icon_(icon), dark_(dark),
+      scale_(scale), role_(role) {
+  SetAccessibleName(text_);
+  views::InkDrop::Get(this)->SetMode(views::InkDropHost::InkDropMode::OFF);
+  SetHasInkDropActionOnClick(false);
+}
 MenuTile::~MenuTile() = default;
+void MenuTile::SetText(std::u16string text) {
+  text_=std::move(text);SetAccessibleName(text_);SchedulePaint();
+}
+void MenuTile::SetArmed(bool armed) { armed_=armed;SchedulePaint(); }
+bool MenuTile::Stacked() const { return role_!=Role::kChip && height()>=UiDp(72,scale_); }
+gfx::FontList MenuTile::Font(int pixels) const {
+  const gfx::FontList font(gfx::Font("Noto Sans SC",pixels));
+  return role_==Role::kTile?font:font.DeriveWithWeight(gfx::Font::Weight::SEMIBOLD);
+}
+int MenuTile::FittingFontSize() const {
+  const bool stacked=Stacked();
+  const int icon=UiDp(stacked?24:20,scale_);
+  const int room=std::max(1,stacked?width()-UiDp(8,scale_):width()-icon-UiDp(22,scale_));
+  int size=UiDp(role_==Role::kChip?15:14,scale_);
+  // Shrink a label that does not fit rather than clipping it.
+  while (size>UiDp(11,scale_) && gfx::GetStringWidth(text_,Font(size))>room) --size;
+  return size;
+}
 void MenuTile::PaintButtonContents(gfx::Canvas* canvas) {
-  if (GetState() == STATE_PRESSED) canvas->FillRect(GetLocalBounds(), dark_ ? SkColorSetRGB(74,79,84) : SkColorSetRGB(226,233,246));
-  canvas->DrawImageInt(image_, width()/2-12, height()/2-29);
-  canvas->DrawStringRectWithFlags(text_,gfx::FontList("sans-serif, 14px"),Foreground(dark_),
-      gfx::Rect(6,height()/2+3,width()-12,40),gfx::Canvas::TEXT_ALIGN_CENTER|gfx::Canvas::MULTI_LINE);
+  const auto c=ChromePalette(dark_);
+  const bool pressed=GetState()==STATE_PRESSED;
+  SkColor fill=c.card,ink=c.text;
+  if (role_==Role::kChip) { fill=pressed?c.pressed:c.accent_soft;ink=c.accent_text; }
+  else if (role_==Role::kPower) { fill=armed_?c.danger:pressed?c.pressed:c.danger_soft;ink=armed_?c.on_accent:c.danger; }
+  else if (pressed) fill=c.pressed;
+  cc::PaintFlags flags;flags.setAntiAlias(true);flags.setColor(fill);
+  const float radius=role_==Role::kChip?height()/2.f:UiDp(14,scale_);
+  canvas->DrawRoundRect(gfx::RectF(GetLocalBounds()),radius,flags);
+  // Tall cells stack icon over text; chips and short cells sit inline.
+  const bool stacked=Stacked();
+  const int icon=UiDp(stacked?24:20,scale_);
+  const auto image=gfx::CreateVectorIcon(*icon_,icon,ink);
+  const gfx::FontList label=Font(std::min(font_size_>0?font_size_:FittingFontSize(),FittingFontSize()));
+  if (stacked) {
+    const int gap=UiDp(6,scale_),text_h=label.GetHeight();
+    const int top=(height()-icon-gap-text_h)/2;
+    canvas->DrawImageInt(image,(width()-icon)/2,top);
+    canvas->DrawStringRectWithFlags(text_,label,ink,gfx::Rect(UiDp(4,scale_),top+icon+gap,
+        std::max(1,width()-UiDp(8,scale_)),text_h),gfx::Canvas::TEXT_ALIGN_CENTER);
+    return;
+  }
+  const int gap=UiDp(6,scale_);
+  const int text_w=std::min(gfx::GetStringWidth(text_,label),std::max(1,width()-icon-gap-UiDp(16,scale_)));
+  const int left=(width()-icon-gap-text_w)/2;
+  canvas->DrawImageInt(image,left,(height()-icon)/2);
+  canvas->DrawStringRectWithFlags(text_,label,ink,gfx::Rect(left+icon+gap,0,text_w,height()),
+      gfx::Canvas::TEXT_ALIGN_LEFT);
 }
 BEGIN_METADATA(MenuTile)
 END_METADATA
-class OverflowGrid final : public views::View {
-  METADATA_HEADER(OverflowGrid, views::View)
+
+// The whole overflow menu in one screen: current-page card with bookmark and
+// site-permission chips, eight destinations, and a power control that needs a
+// second tap within three seconds. Geometry is LayoutMenuSheet().
+class MenuSheet final : public views::View {
+  METADATA_HEADER(MenuSheet, views::View)
  public:
-  OverflowGrid(bool dark,bool portrait,bool cache_pages,ScreenSafety screen,gfx::Point origin);
-  ~OverflowGrid() override;
-  void AddTile(size_t index,std::unique_ptr<MenuTile> tile);
+  MenuSheet(bool dark,bool portrait,double scale,ScreenSafety screen,gfx::Point origin,
+            std::u16string title,std::u16string host);
+  ~MenuSheet() override;
+  MenuTile* AddControl(std::unique_ptr<MenuTile> control) { return AddChildView(std::move(control)); }
+  void SetControls(MenuTile* bookmark,MenuTile* permissions,std::array<MenuTile*,8> tiles,MenuTile* power) {
+    bookmark_=bookmark;permissions_=permissions;power_=power;
+    for (size_t i=0;i<tiles.size();++i) tiles_[i]=tiles[i];
+  }
+  // First tap arms power; the caller performs shutdown only when armed.
+  bool ArmPower(std::u16string armed_text,std::u16string idle_text);
+  int ContentHeight(int width,int height) const;
  protected:
   void Layout(PassKey) override;
-  void OnGestureEvent(ui::GestureEvent* event) override;
   void OnPaint(gfx::Canvas* canvas) override;
  private:
-  void Position();
-  void Animate();
-  bool dark_;
-  bool portrait_;
-  bool diagnostics_;
-  bool cache_pages_;
+  bool dark_,portrait_;
+  double scale_;
   ScreenSafety screen_;
   gfx::Point origin_;
-  std::array<raw_ptr<views::View>,2> pages_{};
-  int indicator_page_=-1;
-  OverflowPaging paging_;
-  base::TimeTicks gesture_started_;
-  base::TimeTicks animation_started_;
-  base::RepeatingTimer animation_;
+  std::u16string title_,host_;
+  raw_ptr<MenuTile> bookmark_=nullptr,permissions_=nullptr,power_=nullptr;
+  std::array<raw_ptr<MenuTile>,8> tiles_{};
+  base::OneShotTimer disarm_;
 };
-OverflowGrid::OverflowGrid(bool dark,bool portrait,bool cache_pages,ScreenSafety screen,gfx::Point origin)
-    : dark_(dark),portrait_(portrait),
-      diagnostics_(base::CommandLine::ForCurrentProcess()->HasSwitch("pen-diagnostics")),
-      cache_pages_(cache_pages),screen_(screen),origin_(origin) {
-  for(auto& page:pages_) {
-    page=AddChildView(std::make_unique<views::View>());
-    if(cache_pages_) {
-      page->SetPaintToLayer();
-      page->layer()->SetFillsBoundsOpaquely(true);
-      page->SetBackground(views::CreateSolidBackground(Background(dark_)));
-    }
+MenuSheet::MenuSheet(bool dark,bool portrait,double scale,ScreenSafety screen,gfx::Point origin,
+                     std::u16string title,std::u16string host)
+    : dark_(dark),portrait_(portrait),scale_(scale),screen_(screen),origin_(origin),
+      title_(std::move(title)),host_(std::move(host)) {
+  SetPaintToLayer();
+  layer()->SetFillsBoundsOpaquely(false);
+}
+MenuSheet::~MenuSheet() = default;
+int MenuSheet::ContentHeight(int width,int height) const {
+  return LayoutMenuSheet(width,height,portrait_,scale_,screen_,origin_.x(),origin_.y()).content_height;
+}
+bool MenuSheet::ArmPower(std::u16string armed_text,std::u16string idle_text) {
+  if (power_->armed()) { disarm_.Stop();return true; }
+  power_->SetArmed(true);power_->SetText(std::move(armed_text));
+  disarm_.Start(FROM_HERE,base::Seconds(3),base::BindOnce([](MenuTile* power,std::u16string text) {
+    power->SetArmed(false);power->SetText(std::move(text));
+  },power_.get(),std::move(idle_text)));
+  return false;
+}
+void MenuSheet::Layout(PassKey) {
+  if (!power_) return;
+  const auto sheet=LayoutMenuSheet(width(),height(),portrait_,scale_,screen_,origin_.x(),origin_.y());
+  const auto rect=[](UiRect r){return gfx::Rect(r.x,r.y,r.width,r.height);};
+  bookmark_->SetBoundsRect(rect(sheet.bookmark));permissions_->SetBoundsRect(rect(sheet.permissions));
+  int size=std::numeric_limits<int>::max();
+  for (size_t i=0;i<tiles_.size();++i) {
+    tiles_[i]->SetBoundsRect(rect(sheet.tiles[i]));
+    size=std::min(size,tiles_[i]->FittingFontSize());
   }
-  if(diagnostics_) LOG(WARNING)<<"Pen overflow composition="<<(cache_pages_?"layer-pages":"raster-bounds");
+  for (auto& tile:tiles_) tile->SetFontSize(size);
+  power_->SetBoundsRect(rect(sheet.power));
 }
-OverflowGrid::~OverflowGrid() = default;
-void OverflowGrid::AddTile(size_t index,std::unique_ptr<MenuTile> tile) {
-  CHECK_LT(index,pages_.size()*6);
-  pages_[index/6]->AddChildView(std::move(tile));
+void MenuSheet::OnPaint(gfx::Canvas* canvas) {
+  const auto c=ChromePalette(dark_);
+  canvas->DrawColor(c.page);
+  const auto sheet=LayoutMenuSheet(width(),height(),portrait_,scale_,screen_,origin_.x(),origin_.y());
+  cc::PaintFlags flags;flags.setAntiAlias(true);flags.setColor(c.card);
+  canvas->DrawRoundRect(gfx::RectF(sheet.card.x,sheet.card.y,sheet.card.width,sheet.card.height),
+                        UiDp(16,scale_),flags);
+  const gfx::FontList title(gfx::Font("Noto Sans SC",UiDp(17,scale_)));
+  const gfx::FontList host(gfx::Font("Noto Sans SC",UiDp(13,scale_)));
+  const auto bold=title.DeriveWithWeight(gfx::Font::Weight::SEMIBOLD);
+  const int host_h=host.GetHeight();
+  const int title_h=std::max(1,std::min(sheet.title.height-host_h,2*bold.GetHeight()));
+  canvas->DrawStringRectWithFlags(title_,bold,c.text,
+      gfx::Rect(sheet.title.x,sheet.title.y,sheet.title.width,title_h),
+      gfx::Canvas::MULTI_LINE|gfx::Canvas::TEXT_ALIGN_LEFT);
+  canvas->DrawStringRectWithFlags(host_,host,c.muted,
+      gfx::Rect(sheet.title.x,sheet.title.y+title_h,sheet.title.width,host_h),gfx::Canvas::TEXT_ALIGN_LEFT);
 }
-void OverflowGrid::Layout(PassKey) {
-  int columns = portrait_ ? 2 : 3;
-  int rows = 6 / columns;
-  int cell_height = std::max(1,(height()-20)/rows);
-  for(size_t page=0;page<pages_.size();++page) {
-    pages_[page]->SetBounds(static_cast<int>(page)*width(),0,width(),std::max(1,height()-20));
-    const auto& tiles=pages_[page]->children();
-    for(size_t i=0;i<tiles.size();++i) {
-      int column=static_cast<int>(i)%columns,row=static_cast<int>(i)/columns;
-      const int y=row*cell_height;
-      const auto safe=InsetPanelControl(screen_,{origin_.x(),origin_.y()+y,width(),cell_height},
-                                        origin_.y(),origin_.y()+height());
-      const int left=safe.width*column/columns,right=safe.width*(column+1)/columns;
-      tiles[i]->SetBounds(safe.x-origin_.x()+left,y,right-left,cell_height);
-    }
-  }
-  Position();
-}
-void OverflowGrid::Position() {
-  int x=-paging_.page()*width()+static_cast<int>(paging_.offset());
-  if(cache_pages_) {
-    // GPU translates cached page rasters; software compositing must not pay
-    // for extra textured layers merely to move the same native controls.
-    gfx::Transform transform;
-    transform.Translate(x,0);
-    for(const auto& page:pages_)page->SetTransform(transform);
-  } else {
-    for(size_t page=0;page<pages_.size();++page)
-      pages_[page]->SetBounds(static_cast<int>(page)*width()+x,0,width(),std::max(1,height()-20));
-    SchedulePaint();
-  }
-  if(indicator_page_!=paging_.page()) {
-    indicator_page_=paging_.page();
-    SchedulePaintInRect(gfx::Rect(0,std::max(0,height()-20),width(),20));
-  }
-}
-void OverflowGrid::OnGestureEvent(ui::GestureEvent* event) {
-  if (event->type()==ui::EventType::kGestureScrollBegin) {
-    bool interrupted=paging_.animating();
-    animation_.Stop(); gesture_started_=base::TimeTicks::Now(); paging_.Begin(); event->SetHandled();
-    int visible_x=pages_[0]->x();
-    if(cache_pages_)visible_x+=static_cast<int>(pages_[0]->GetTransform().To2dTranslation().x());
-    if(diagnostics_) LOG(WARNING)<<"Pen overflow begin page="<<paging_.page()<<" offset="<<paging_.offset()
-        <<" visible_x="<<visible_x
-        <<" model_x="<<-paging_.page()*width()+static_cast<int>(paging_.offset())<<" interrupted="<<interrupted;
-  } else if (event->type()==ui::EventType::kGestureScrollUpdate) {
-    paging_.Move(event->details().scroll_x(),width());
-    Position(); event->SetHandled();
-  } else if (event->type()==ui::EventType::kGestureScrollEnd || event->type()==ui::EventType::kScrollFlingStart) {
-    double elapsed=std::max(.001,(base::TimeTicks::Now()-gesture_started_).InSecondsF());
-    bool animate=paging_.End(width(),elapsed);
-    Position();
-    if(animate) {
-      animation_started_=base::TimeTicks::Now();
-      animation_.Start(FROM_HERE,base::Milliseconds(16),this,&OverflowGrid::Animate);
-    }
-    event->SetHandled();
-  }
-}
-void OverflowGrid::Animate() {
-  if(!paging_.animating()) { animation_.Stop(); return; }
-  double t=std::min(1.,(base::TimeTicks::Now()-animation_started_).InMillisecondsF()/120.);
-  paging_.Advance(t);
-  Position();
-  if (!paging_.animating()) animation_.Stop();
-}
-void OverflowGrid::OnPaint(gfx::Canvas* canvas) {
-  canvas->FillRect(GetLocalBounds(),Background(dark_));
-  cc::PaintFlags flags; flags.setAntiAlias(true);
-  for (int i=0;i<2;++i) {
-    flags.setColor(i==paging_.page()?SkColorSetRGB(26,115,232):Foreground(dark_));
-    canvas->DrawCircle(gfx::PointF(width()/2.f+(i==0?-7:7),height()-9.f),i==paging_.page()?3:2,flags);
-  }
-}
-BEGIN_METADATA(OverflowGrid)
+BEGIN_METADATA(MenuSheet)
 END_METADATA
 }  // namespace
 
@@ -810,7 +842,7 @@ void Window::ClearInternalPage() {
   auto* page=internal_contents_?InternalPage::FromWebContents(internal_contents_.get()):nullptr;
   if (page) page->Deactivate();
   if (internal_view_) internal_view_->SetVisible(false);
-  internal_route_={};
+  internal_route_={};internal_title_.clear();
   if (visible && contents_ && !address_->HasFocus())
     address_->SetText(base::UTF8ToUTF16(contents_->GetLastCommittedURL().spec()));
 }
@@ -904,7 +936,7 @@ void Window::ShowPanel(Panel panel,bool returning) {
   if (panel_!=Panel::kNone) panel_offsets_[panel_]=tabs_scroll_->GetVisibleRect().y();
   if (panel==Panel::kMenu || panel==Panel::kTabs) { panel_stack_.clear();page_offset_=0; }
   if(panel_!=panel && (panel==Panel::kHistory || panel==Panel::kBookmarks)) {
-    pages_.clear();page_offset_=0;pages_has_next_=false;
+    pages_.clear();page_offset_=0;pages_has_next_=false;page_limit_=40;page_loading_=false;
   }
   if (!returning && panel!=Panel::kMenu && panel!=Panel::kTabs &&
       panel_!=Panel::kNone && panel_!=panel) panel_stack_.push_back(panel_);
@@ -985,6 +1017,13 @@ void Window::ChangePreference(std::string key,std::string value,bool global) {
     SavePreference(std::move(key),std::move(value),global);return;
   }
   if(closing_ || exiting_ || pending_restart_ || proxy_saving_ || global)return;
+  if(key=="proxy_mode") {
+    proxy_enable_manual_=false;
+    const auto current=Preference(state_.profile.settings,"proxy_server");
+    if(value=="manual" && !ParseProxyEndpoint(current)) {
+      BeginEdit("proxy_server",current,false);proxy_enable_manual_=true;return;
+    }
+  }
   if(key=="proxy_server" && !value.empty()) {
     auto endpoint=ParseProxyEndpoint(value);
     if(!endpoint){status_=Text("proxy_invalid");RebuildPanel();return;}
@@ -992,6 +1031,7 @@ void Window::ChangePreference(std::string key,std::string value,bool global) {
   }
   auto proposed=state_.profile.settings;
   proposed[key]=value;
+  if(key=="proxy_server" && proxy_enable_manual_) proposed["proxy_mode"]="manual";
   const bool manual=Preference(proposed,"proxy_mode")=="manual";
   const auto endpoint=ParseProxyEndpoint(Preference(proposed,"proxy_server"));
   if(!ValidPreference(key,value) || (manual && !endpoint)) {
@@ -1006,7 +1046,7 @@ void Window::ChangePreference(std::string key,std::string value,bool global) {
         [](base::WeakPtr<Window> window,uint64_t epoch,std::string key,std::string value,bool yes) {
           if(!window)return;
           if(!yes || !window->AcceptPanelReply(epoch)) {
-            window->proxy_saving_=false;
+            window->proxy_saving_=false;window->proxy_enable_manual_=false;
             if(window->AcceptPanelReply(epoch))window->RebuildPanel();
             return;
           }
@@ -1025,10 +1065,13 @@ void Window::SavePreference(std::string key,std::string value,bool global) {
   auto before=Preference(global?state_.global:state_.profile.settings,key);
   bool editing=panel_==Panel::kEdit && edit_kind_==key;
   bool activate_custom=editing && key=="custom_search_template" && activate_custom_search_;
+  const bool enable_manual=!global && key=="proxy_server" && std::exchange(proxy_enable_manual_,false);
   auto epoch=panel_epoch_;
   io_->PostTaskAndReplyWithResult(FROM_HERE,base::BindOnce([](std::shared_ptr<BrowserStore> store,int64_t profile,
-      std::string directory,std::string key,std::string value,std::string before,bool global,bool activate_custom) {
+      std::string directory,std::string key,std::string value,std::string before,bool global,bool activate_custom,
+      bool enable_manual) {
     bool ok=activate_custom ? store->SetSettings(profile,{{key,value},{"search_engine","custom"}}) :
+        enable_manual ? store->SetSettings(profile,{{key,value},{"proxy_mode","manual"}}) :
         global?store->SetGlobal(key,value):store->SetSetting(profile,key,value);
     if (ok && key=="gpu_acceleration") {
       ok=WriteSessionFile(directory,"gpu-mode",value=="1"?"auto":"off");
@@ -1040,9 +1083,9 @@ void Window::SavePreference(std::string key,std::string value,bool global) {
       if(!ok)store->SetGlobal(key,before);
     }
     return ok;
-  },store_,state_.profile.id,Workdir(),key,value,before,global,activate_custom),
+  },store_,state_.profile.id,Workdir(),key,value,before,global,activate_custom,enable_manual),
   base::BindOnce([](base::WeakPtr<Window> window,std::string key,std::string value,bool global,bool editing,
-      bool activate_custom,uint64_t epoch,bool ok) {
+      bool activate_custom,bool enable_manual,uint64_t epoch,bool ok) {
     if(window && (key=="proxy_mode" || key=="proxy_server"))window->proxy_saving_=false;
     if(!window || window->closing_ || window->exiting_) return;
     if(key=="gpu_acceleration" && window->pending_restart_!=73) return;
@@ -1054,6 +1097,7 @@ void Window::SavePreference(std::string key,std::string value,bool global) {
     const auto previous_mode=window->EffectiveSiteMode();
     (global?window->state_.global:window->state_.profile.settings)[key]=value;
     if(activate_custom) window->state_.profile.settings["search_engine"]="custom";
+    if(enable_manual) window->state_.profile.settings["proxy_mode"]="manual";
     LOG(INFO)<<"Pen preference profile="<<window->state_.profile.id<<" key="<<key;
     if(key=="gpu_acceleration") {window->Exit(73);return;}
     if(window->pending_restart_) {
@@ -1072,7 +1116,7 @@ void Window::SavePreference(std::string key,std::string value,bool global) {
       window->BackPanel();
       if(key=="audio_gain" && window->panel_==Panel::kAudioOutput) window->RebuildPanel();
     } else window->RebuildPanel();
-  },weak_factory_.GetWeakPtr(),key,value,global,editing,activate_custom,epoch));
+  },weak_factory_.GetWeakPtr(),key,value,global,editing,activate_custom,enable_manual,epoch));
 }
 
 void Window::RelayoutOpenPanel() {
@@ -1135,23 +1179,41 @@ void Window::RebuildPanel(int scroll_offset) {
     auto geometry=Geometry(root_->width(),root_->height(),toolbar_->GetVisible());
     geometry.rounded=base::CommandLine::ForCurrentProcess()->HasSwitch("pen-rounded-display");
     geometry.toolbar_height=CurrentCapsuleGeometry().panel_top;
-    const auto grid_bounds=geometry.PanelContent(false);
-    auto features=content::GetFeatureStatus();
-    const auto* compositing=features.GetDict().FindString("gpu_compositing");
-    auto grid=std::make_unique<OverflowGrid>(dark_,geometry.portrait,compositing && *compositing=="enabled",
+    const auto bounds=geometry.PanelContent(false);
+    const double scale=UiScale(navigation_height_,root_->width(),root_->height());
+    const GURL page=contents_?contents_->GetLastCommittedURL():GURL();
+    auto title=contents_?contents_->GetTitle():std::u16string();
+    if(title.empty()) title=base::UTF8ToUTF16(page.spec());
+    auto sheet=std::make_unique<MenuSheet>(dark_,geometry.portrait,scale,
         ScreenSafety{geometry.width,geometry.height,geometry.rounded},
-        gfx::Point(geometry.width-grid_bounds.x-grid_bounds.width,grid_bounds.y));
-    const std::array<const gfx::VectorIcon*,11> icons={&vector_icons::kStarFilledIcon,&vector_icons::kHistoryIcon,&vector_icons::kStarOldIcon,
-        &vector_icons::kAccountCircleIcon,&vector_icons::kCookieIcon,&vector_icons::kSettingsIcon,&vector_icons::kRefreshIcon,&vector_icons::kExtensionOldIcon,
-        &vector_icons::kDownloadIcon,&vector_icons::kTuneIcon,&vector_icons::kCloseIcon};
-    for(size_t i=0;i<kMenuItems.size();++i) {
-      auto tile=std::make_unique<MenuTile>(
-          base::BindRepeating(&Window::SelectMenu,base::Unretained(this),kMenuItems[i].action),Text(kMenuItems[i].label),*icons[i],dark_);
-      if(kMenuItems[i].action==MenuAction::kSettings)tile->SetID(kUpdateSettingsControlId);
-      grid->AddTile(i,std::move(tile));
-    }
-    grid->SetPreferredSize(gfx::Size(grid_bounds.width, grid_bounds.height));
-    tabs_scroll_->SetContents(std::move(grid));root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();LogUpdateUi();return;
+        gfx::Point(geometry.width-bounds.x-bounds.width,bounds.y),std::move(title),
+        base::UTF8ToUTF16(page.has_host()?page.host():page.scheme()));
+    auto control=[&](MenuAction action,const char* label,const gfx::VectorIcon& icon,MenuTile::Role role) {
+      auto* tile=sheet->AddControl(std::make_unique<MenuTile>(
+          base::BindRepeating(&Window::SelectMenu,base::Unretained(this),action),Text(label),icon,dark_,scale,role));
+      if(action==MenuAction::kSettings)tile->SetID(kUpdateSettingsControlId);
+      return tile;
+    };
+    auto* bookmark=control(MenuAction::kBookmark,"menu_bookmark",vector_icons::kStarOldIcon,MenuTile::Role::kChip);
+    auto* permissions=control(MenuAction::kPermissions,"menu_permissions",vector_icons::kTuneIcon,MenuTile::Role::kChip);
+    const std::array<MenuTile*,8> tiles={
+        control(MenuAction::kHistory,"history",vector_icons::kHistoryIcon,MenuTile::Role::kTile),
+        control(MenuAction::kBookmarks,"bookmarks",vector_icons::kStarFilledIcon,MenuTile::Role::kTile),
+        control(MenuAction::kDownloads,"downloads",vector_icons::kDownloadIcon,MenuTile::Role::kTile),
+        control(MenuAction::kProfiles,"profiles",vector_icons::kAccountCircleIcon,MenuTile::Role::kTile),
+        control(MenuAction::kPrivacy,"menu_privacy",vector_icons::kCookieIcon,MenuTile::Role::kTile),
+        control(MenuAction::kExtensions,"extensions",vector_icons::kExtensionOldIcon,MenuTile::Role::kTile),
+        control(MenuAction::kRotation,"rotation",vector_icons::kRefreshIcon,MenuTile::Role::kTile),
+        control(MenuAction::kSettings,"settings",vector_icons::kSettingsIcon,MenuTile::Role::kTile)};
+    auto* raw=sheet.get();
+    auto* power=sheet->AddControl(std::make_unique<MenuTile>(base::BindRepeating(
+        [](Window* window,MenuSheet* menu) {
+          if(menu->ArmPower(window->Text("shutdown_confirm"),window->Text("shutdown")))
+            window->SelectMenu(MenuAction::kShutdown);
+        },base::Unretained(this),raw),Text("shutdown"),vector_icons::kCloseIcon,dark_,scale,MenuTile::Role::kPower));
+    sheet->SetControls(bookmark,permissions,tiles,power);
+    sheet->SetPreferredSize(gfx::Size(bounds.width,sheet->ContentHeight(bounds.width,bounds.height)));
+    tabs_scroll_->SetContents(std::move(sheet));root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();LogUpdateUi();return;
   }
   std::unique_ptr<views::View> list;
   if (!internal) {
@@ -1173,31 +1235,50 @@ void Window::RebuildPanel(int scroll_offset) {
     button->SetBgColorOverrideDeprecated(Card(dark_));button->SetStrokeColorOverrideDeprecated(danger?SkColorSetRGB(217,48,37):SK_ColorTRANSPARENT);
     button->SetEnabledTextColors(danger?SkColorSetRGB(217,48,37):Foreground(dark_));button->SetHorizontalAlignment(gfx::ALIGN_LEFT);button->SetEnabled(enabled && !pending_restart_);
   };
+  // Structured rows: the internal page draws the role (see InternalPageRow).
+  auto style=[&](const char* kind,std::u16string detail={},std::u16string value={},bool checked=false) {
+    if(!internal || internal_rows.empty()) return;
+    auto& last=internal_rows.back();
+    last.kind=kind;last.detail=std::move(detail);last.value=std::move(value);last.checked=checked;
+  };
+  auto section=[&](const char* label) {
+    if(!internal) return;
+    internal_rows.push_back({Text(label),{},false,true,{},std::string("section:")+label});
+    internal_rows.back().kind="section";
+  };
   auto link=[&](std::u16string label,GURL target,bool enabled=true) {
     auto callback=base::BindRepeating([](Window* window,const GURL& url) {
       window->OpenInternalAddress(url);
     },base::Unretained(this),target);
     row(std::move(label),std::move(callback),false,enabled,std::move(target));
+    style("link");
   };
-  auto navigate=[&](const char* label,Panel pane){
+  auto navigate=[&](const char* label,Panel pane,const char* hint=nullptr){
     link(Text(label),InternalRoute(pane));
+    if(hint) style("link",Text(hint));
   };
   auto info=[&](const char* label,std::u16string value) {
-    internal_rows.push_back({Text(label)+u"\n"+value,{},false,true,{},label});
+    internal_rows.push_back({Text(label),{},false,true,{},label});
+    // Short values trail the label; explanations read as a second line.
+    if(value.size()<=24) style("info",{},std::move(value));
+    else style("info",std::move(value));
   };
   auto choice=[&](const char* key,bool global=false){
-    link(Text(key)+u"  "+ValueText(key,global),InternalRoute(Panel::kChoice,key));
+    link(Text(key),InternalRoute(Panel::kChoice,key));
+    style("choice",{},ValueText(key,global));
   };
   auto edit=[&](const char* key){
-    row(Text(key)+u"  "+ValueText(key,false),base::BindRepeating(&Window::BeginEdit,base::Unretained(this),std::string(key),Preference(state_.profile.settings,key),false));
+    row(Text(key),base::BindRepeating(&Window::BeginEdit,base::Unretained(this),std::string(key),Preference(state_.profile.settings,key),false));
+    style("choice",{},ValueText(key,false));
     if(internal) {internal_rows.back().id=key;internal_rows.back().action_key=Preference(state_.profile.settings,key);}
   };
-  auto toggle=[&](const char* key,bool global=false,bool enabled=true) {
+  auto toggle=[&](const char* key,bool global=false,bool enabled=true,std::u16string hint={}) {
     bool checked=PreferenceEnabled(global?state_.global:state_.profile.settings,key);
     if(global && std::string_view(key)=="keyboard_landscape_in_portrait")checked=KeyboardLandscapeInPortrait();
     auto callback=base::BindRepeating(&Window::ChangePreference,base::Unretained(this),
         std::string(key),std::string(checked?"0":"1"),global);
-    row(Text(key)+u"  "+Text(checked?"on":"off"),std::move(callback),false,enabled);
+    row(Text(key),std::move(callback),false,enabled);
+    style("toggle",std::move(hint),{},checked);
     internal_rows.back().id=key;internal_rows.back().action_key=checked?"0":"1";
   };
   switch(panel_) {
@@ -1320,14 +1401,21 @@ void Window::RebuildPanel(int scroll_offset) {
       break;
     }
     case Panel::kExtensions:
+      // Getting extensions, then what is installed with its state; source
+      // management lives at the bottom of the store.
+      section("section_get_extensions");
       link(Text("extension_store"),InternalRoute(Panel::kExtensionStore),!extension_operation_pending_);
-      link(Text("store_sources"),InternalRoute(Panel::kStoreSources),!extension_operation_pending_);
+      style("link",Text("store_hint"));
       row(Text("extension_install_local"),base::BindRepeating(&Window::BeginLocalExtensionInstall,
           base::Unretained(this),std::string()),false,!extension_operation_pending_);
-      for (const auto& extension : extension_entries_)
-        link(base::UTF8ToUTF16(extension.name) + u"  " + Text(extension.enabled ? "on" : "off"),
+      style("link");
+      section("section_installed");
+      for (const auto& extension : extension_entries_) {
+        link(base::UTF8ToUTF16(extension.name),
             InternalRoute(Panel::kManageExtension,{},extension.id), !extension_operation_pending_);
-      if (extension_entries_.empty()) row(Text("empty"), {}, false, false);
+        style("choice",{},Text(extension.enabled ? "on" : "off"));
+      }
+      if (extension_entries_.empty()) {row(Text("empty"), {}, false, false);style("note");}
       break;
     case Panel::kExtensionStore:case Panel::kStoreSources:case Panel::kStoreDetail:
       internal_rows=BuildStoreRows();
@@ -1399,25 +1487,56 @@ void Window::RebuildPanel(int scroll_offset) {
       break;
     }
     case Panel::kSettings:
-      navigate("appearance",Panel::kAppearance);navigate("web",Panel::kWeb);navigate("startup",Panel::kStartup);
-      navigate("proxy",Panel::kProxy);
+      section("section_browse");
+      navigate("web",Panel::kWeb,"web_hint");navigate("startup",Panel::kStartup,"startup_hint");
+      navigate("proxy",Panel::kProxy);style("choice",{},ValueText("proxy_mode",false));
+      navigate("privacy",Panel::kPrivacy,"privacy_hint");
+      navigate("language",Panel::kLanguage);style("choice",{},ValueText("language",false));
+      section("section_device");
+      navigate("appearance",Panel::kAppearance,"appearance_hint");
       if (audio_routes_) navigate("audio_output", Panel::kAudioOutput);
-      navigate("privacy",Panel::kPrivacy);navigate("language",Panel::kLanguage);navigate("about",Panel::kAbout);break;
+      navigate("rotation",Panel::kRotation,"rotation_hint");
+      section("section_about");
+      navigate("about",Panel::kAbout,"about_hint");break;
     case Panel::kProxy: {
-      link(Text("proxy_mode")+u"  "+ValueText("proxy_mode",false),
-          InternalRoute(Panel::kChoice,"proxy_mode"),!proxy_saving_);
-      row(Text("proxy_server")+u"  "+ValueText("proxy_server",false),
-          base::BindRepeating(&Window::BeginEdit,base::Unretained(this),std::string("proxy_server"),
-              Preference(state_.profile.settings,"proxy_server"),false),false,!proxy_saving_);
-      internal_rows.back().id="proxy_server";
-      internal_rows.back().action_key=Preference(state_.profile.settings,"proxy_server");
-      info("proxy_format",Text("proxy_format_help"));
-      const auto endpoint=ParseProxyEndpoint(Preference(state_.profile.settings,"proxy_server"));
-      if(endpoint && !endpoint->loopback)
-        info("proxy_security",Text(endpoint->encrypted?"proxy_tls_warning":"proxy_plain_warning"));
-      if(Preference(state_.profile.settings,"proxy_mode")=="manual" && !endpoint)
-        info("proxy_error",Text("proxy_invalid"));
-      info("proxy_scope",Text("proxy_scope_help"));
+      // Inline mode choice (each option explains itself), the server group
+      // only for manual mode, and the routing scope as a footnote. Saving or
+      // a failure leads the page only while it applies. Saving and validation
+      // are unchanged (ChangePreference); this only arranges what they report.
+      const auto mode=Preference(state_.profile.settings,"proxy_mode");
+      const auto server=Preference(state_.profile.settings,"proxy_server");
+      const auto endpoint=ParseProxyEndpoint(server);
+      const bool saving=proxy_saving_ || status_==Text("busy");
+      const bool failed=!saving && !status_.empty();
+      if (saving || failed) {
+        internal_rows.push_back({saving?Text("proxy_saving"):status_,{},false,true,{},"proxy-status"});
+        style(saving?"note":"alert");
+      }
+      section("proxy_mode");
+      for(const char* value:{"system","direct","manual"}) {
+        row(Text((std::string("proxy_")+value).c_str()),base::BindRepeating(&Window::ChangePreference,
+            base::Unretained(this),std::string("proxy_mode"),std::string(value),false),false,!saving);
+        style("option",Text((std::string("proxy_status_")+value).c_str()),{},mode==value);
+        internal_rows.back().id=std::string("proxy-mode-")+value;internal_rows.back().action_key=value;
+      }
+      if(mode=="manual") {
+        section("proxy_server");
+        row(server.empty()?Text("proxy_server_unset"):base::UTF8ToUTF16(server),
+            base::BindRepeating(&Window::BeginEdit,base::Unretained(this),std::string("proxy_server"),
+                server,false),false,!saving);
+        style("link",Text("proxy_format_short"));
+        internal_rows.back().id="proxy_server";internal_rows.back().action_key=server;
+        if(!endpoint) {
+          internal_rows.push_back({Text("proxy_invalid_short"),{},false,true,{},"proxy-invalid"});
+          style("alert");
+        } else if(!endpoint->loopback) {
+          internal_rows.push_back({Text(endpoint->encrypted?"proxy_tls_short":"proxy_plain_short"),
+              {},false,true,{},"proxy-security"});
+          style("alert",{},{},true);
+        }
+      }
+      internal_rows.push_back({Text("proxy_scope")+u"："+Text("proxy_scope_help"),{},false,true,{},"proxy_scope"});
+      style("note");
       break;
     }
     case Panel::kAudioOutput: {
@@ -1429,18 +1548,18 @@ void Window::RebuildPanel(int scroll_offset) {
       if (audio.muted()) output += u" · " + Text("audio_muted");
       info("audio_output", std::move(output));
       const auto gain=Preference(state_.global,"audio_gain");
-      row(Text("audio_gain")+u"  "+base::UTF8ToUTF16(gain)+u"%",
+      row(Text("audio_gain"),
           base::BindRepeating(&Window::BeginEdit,weak_factory_.GetWeakPtr(),
                               std::string("audio_gain"),gain,false));
+      style("choice",{},base::UTF8ToUTF16(gain)+u"%");
       row(Text("audio_follow"), base::BindRepeating(&AudioRoutes::Follow,
                                                    base::Unretained(audio_routes_.get())));
       row(Text("audio_speaker"), base::BindRepeating(&AudioRoutes::Select,
            base::Unretained(audio_routes_.get()), std::string()));
       for (const auto& device : audio_routes_->outputs()) {
-        auto label=OutputName(device,Text("audio_bluetooth"));
-        if (audio.ready() && device.address == audio.target()) label = u"✓ " + label;
-        row(std::move(label), base::BindRepeating(&AudioRoutes::Select,
+        row(OutputName(device,Text("audio_bluetooth")), base::BindRepeating(&AudioRoutes::Select,
             base::Unretained(audio_routes_.get()), device.address));
+        style("option",{},{},audio.ready() && device.address == audio.target());
       }
       row(Text(audio.muted() ? "audio_restore" : "audio_mute"),
           base::BindRepeating(&AudioRoutes::MuteOrRestore,
@@ -1451,29 +1570,32 @@ void Window::RebuildPanel(int scroll_offset) {
       break;
     }
     case Panel::kAppearance: {
-      choice("ui_theme",true);toggle("toolbar_auto_hide",true);toggle("toolbar_gesture_in_immersive",true);
+      section("section_theme");
+      choice("ui_theme",true);
+      section("section_toolbar");
+      toggle("toolbar_auto_hide",true);toggle("toolbar_gesture_in_immersive",true);
       toggle("page_tools_in_fullscreen",true);
+      section("section_display");
       if (LocalKeyboardStripPanel(root_->width(),root_->height()))
         toggle("keyboard_landscape_in_portrait",true);
-      toggle("gpu_acceleration",true);info("renderer",Text(Renderer().c_str()));
-      choice("page_zoom");choice("default_font_size");
-      toggle("prefer_60hz",true);
       std::u16string rate=Text("screen_refresh_unknown");
       if(display_refresh_millihz_>0) {
         const int hundredths=(display_refresh_millihz_+5)/10;
         rate=base::NumberToString16(hundredths/100)+u"."+(hundredths%100<10 ? u"0" : u"")+
              base::NumberToString16(hundredths%100)+u" Hz";
       }
-      info("screen_refresh_rate",std::move(rate));
+      toggle("gpu_acceleration",true,true,Text("renderer")+u"："+Text(Renderer().c_str()));
+      choice("page_zoom");choice("default_font_size");
+      toggle("prefer_60hz",true,true,Text("screen_refresh_rate")+u" "+rate);
       break;
     }
     case Panel::kWeb:
       choice("site_profile");toggle("javascript_enabled");toggle("autoplay_requires_gesture");toggle("smooth_scrolling");toggle("block_popups");break;
     case Panel::kStartup:
-      toggle("direct_browser",true,state_.profile.id!=0);
-      navigate("rotation",Panel::kRotation);
-      info("last_rotation",Text(CurrentBrowserMode().c_str()));
-      choice("search_engine");edit("custom_search_template");edit("home_url");toggle("restore_tabs");break;
+      toggle("direct_browser",true,state_.profile.id!=0);toggle("restore_tabs");
+      navigate("rotation",Panel::kRotation);style("choice",{},Text(CurrentBrowserMode().c_str()));
+      section("section_search");
+      choice("search_engine");edit("custom_search_template");edit("home_url");break;
     case Panel::kPrivacy:
     case Panel::kManageProfile:
       if(panel_==Panel::kManageProfile) row(Text("rename_profile"),base::BindRepeating(&Window::BeginEdit,base::Unretained(this),std::string("rename_profile"),state_.profile.name,false),false,state_.profile.id!=0);
@@ -1546,63 +1668,89 @@ void Window::RebuildPanel(int scroll_offset) {
           }
           window->ChangePreference(key,value,window->choice_global_);
         },base::Unretained(this),key,value);
-        if (value==selected) label=u"\u2713  "+label;
         row(std::move(label),std::move(callback),false,key!="proxy_mode" || !proxy_saving_);
+        style("option",{},{},value==selected);
         if(internal) {internal_rows.back().id=key+":"+value;internal_rows.back().action_key=value;}
       }
       break;
     }
     case Panel::kProfiles:
       for(const auto& profile:state_.profiles) {
-        auto label=base::UTF8ToUTF16(profile.name);
-        if (profile.id==state_.profile.id) label=u"\u2713  "+label;
-        row(std::move(label),base::BindRepeating(&Window::SwitchProfile,base::Unretained(this),profile.id,false));
+        row(base::UTF8ToUTF16(profile.name),base::BindRepeating(&Window::SwitchProfile,base::Unretained(this),profile.id,false));
+        style("option",{},{},profile.id==state_.profile.id);
       }
       row(Text("guest"),base::BindRepeating(&Window::SwitchProfile,base::Unretained(this),int64_t(0),true));
       row(Text("new_profile"),base::BindRepeating(&Window::BeginEdit,base::Unretained(this),std::string("new_profile"),std::string(),false),false,state_.profiles.size()<8);
       navigate("manage_profile",Panel::kManageProfile);break;
     case Panel::kHistory:
-    case Panel::kBookmarks:
-      for(const auto& page:pages_) {
+    case Panel::kBookmarks: {
+      // One continuous list. The row opens the page; its trailing x asks to
+      // delete it through the existing confirmation.
+      if(page_offset_>0) {
+        internal_rows.push_back({u"",{},false,true,{},"spacer"});
+        internal_rows.back().kind="spacer";internal_rows.back().index=page_offset_;
+      }
+      for(size_t i=0;i<pages_.size();++i) {
+        const auto& page=pages_[i];
+        const GURL url(page.url);
         auto title=base::UTF8ToUTF16(page.title.empty()?page.url:page.title);
         const auto id=base::NumberToString(page.id);
         row(title,base::BindRepeating([](Window* w,std::string url){w->ClosePanel();w->Load(GURL(url));},
             base::Unretained(this),page.url));
-        internal_rows.back().id="open:"+id;
-        internal_rows.back().action_key=page.url;
-        row(Text("delete")+u"  "+title,base::BindRepeating(&Window::ConfirmAction,base::Unretained(this),
+        auto& entry=internal_rows.back();
+        entry.id="open:"+id;entry.action_key=page.url;entry.kind="action";
+        entry.detail=base::UTF8ToUTF16(url.has_host()?url.host():page.url);
+        entry.index=page_offset_+static_cast<int>(i);
+        row(Text("delete")+u" "+title,base::BindRepeating(&Window::ConfirmAction,base::Unretained(this),
             std::string(panel_==Panel::kBookmarks?"delete_bookmark":"delete_visit"),page.id),true);
-        internal_rows.back().id="delete:"+id;
+        internal_rows.back().id="delete:"+id;internal_rows.back().kind="remove";
       }
-      if(pages_.empty()) row(Text("empty"),{},false,false);
-      row(Text("previous"),base::BindRepeating([](Window* window){window->page_offset_=std::max(0,window->page_offset_-7);window->RefreshPages(true);},base::Unretained(this)),false,page_offset_>0);
-      row(Text("next"),base::BindRepeating([](Window* window){window->page_offset_+=7;window->RefreshPages(true);},base::Unretained(this)),false,pages_has_next_);break;
+      if(pages_.empty() && !page_loading_) {
+        row(Text("empty"),{},false,false);internal_rows.back().kind="note";
+      }
+      if(pages_has_next_ || page_loading_) {
+        internal_rows.push_back({Text("loading"),{},false,true,{},"loading"});
+        internal_rows.back().kind="loading";
+      }
+      break;
+    }
     case Panel::kRotation: {
       const auto state=orientation_?orientation_->state():std::nullopt;
       auto mode=CurrentBrowserMode();
       if(state && pen_orientation_calibrating(state->calibration_step)) {
+        // Two-step wizard: progress, illustration, instruction, then actions.
         const bool first=state->calibration_step==PEN_CALIBRATION_UPRIGHT ||
             state->calibration_step==PEN_CALIBRATION_CAPTURE_FIRST;
         const bool capturing=state->calibration_step==PEN_CALIBRATION_CAPTURE_FIRST ||
             state->calibration_step==PEN_CALIBRATION_CAPTURE_SECOND;
-        row(Text(first?"rotation_calibration_first":"rotation_calibration_second"),{},false,false);
+        internal_rows.push_back({Text(first?"rotation_step_1":"rotation_step_2"),{},false,true,{},"steps"});
+        style("steps",{},first?u"1/2":u"2/2");
+        internal_rows.push_back({Text(first?"rotation_calibration_first":"rotation_calibration_second"),{},false,true,{},"hero"});
+        style("hero");
         internal_rows.back().rotation_demo=first?1:2;
         internal_rows.back().rotation_landscape=state->geometry.width>state->geometry.height;
-        info("rotation_current",Text(mode.c_str()));
-        if(state->reason==PEN_ORIENT_INVALID_SAMPLE || state->reason==PEN_ORIENT_STORAGE)
-          row(Text(state->reason==PEN_ORIENT_STORAGE?"rotation_storage":"rotation_calibration_invalid"),{},false,false);
+        internal_rows.push_back({Text(first?"rotation_calibration_first_hint":"rotation_calibration_second_hint"),
+            {},false,true,{},"hint"});
+        style("note");
+        if(state->reason==PEN_ORIENT_INVALID_SAMPLE || state->reason==PEN_ORIENT_STORAGE) {
+          internal_rows.push_back({Text(state->reason==PEN_ORIENT_STORAGE?"rotation_storage":"rotation_calibration_invalid"),
+              {},false,true,{},"error"});
+          style("alert");
+        }
         row(Text(capturing?"rotation_calibration_sampling":first?"rotation_calibration_ready":"rotation_calibration_complete"),
             base::BindRepeating([](Window* w){if(w->orientation_)w->orientation_->Request(PEN_ORIENT_CALIBRATE_NEXT);},
               base::Unretained(this)),false,!capturing && state->sensor==PEN_SENSOR_OK);
+        style("primary",{},{},capturing);
         row(Text("cancel"),base::BindRepeating([](Window* w){
           if(w->orientation_)w->orientation_->Request(PEN_ORIENT_CALIBRATE_CANCEL);
         },base::Unretained(this)));
+        style("action");
         break;
       }
-      row(Text(state && state->automatic?"rotation_lock":"auto_rotation"),
-          base::BindRepeating(&Window::ToggleOrientationLock,weak_factory_.GetWeakPtr()),false,state.has_value());
+      const char* status="rotation_interface_unavailable";
+      bool failed=!state;
       if(state) {
-        const char* status=state->sensor==PEN_SENSOR_UNAVAILABLE?"rotation_sensor_unavailable":
+        status=state->sensor==PEN_SENSOR_UNAVAILABLE?"rotation_sensor_unavailable":
             state->sensor==PEN_SENSOR_BUSY && (state->automatic || pen_orientation_calibrating(state->calibration_step))?"rotation_sensor_busy":
             state->sensor==PEN_SENSOR_CONTROL_FAILED?"rotation_sensor_control_failed":
             state->sensor==PEN_SENSOR_READ_FAILED?"rotation_sensor_read_failed":
@@ -1614,25 +1762,49 @@ void Window::RebuildPanel(int scroll_offset) {
             state->reason==PEN_ORIENT_INVALID_SAMPLE?"rotation_calibration_invalid":
             state->phase!=PEN_ORIENT_IDLE?"rotation_changing":
             state->reason==PEN_ORIENT_CALIBRATION_REQUIRED?"rotation_calibration_required":
+            state->calibration_step==PEN_CALIBRATION_DONE?"rotation_calibration_done":
             state->automatic?"auto_rotation":"rotation_locked";
-        info("rotation_status",Text(status));
-        if(state->calibration_step==PEN_CALIBRATION_DONE)row(Text("rotation_calibration_done"),{},false,false);
+        const std::string_view name(status);
+        failed=name!="auto_rotation" && name!="rotation_locked" && name!="rotation_changing" &&
+            name!="rotation_calibration_done" && name!="rotation_calibration_required";
+      }
+      // No status card: the toggle and the selected tile already show the
+      // mode and orientation. Problems lead the page as an alert (red, or
+      // amber when calibration is only advised); transient progress is the
+      // toggle's second line.
+      const std::string_view name(status);
+      if (failed || name=="rotation_calibration_required") {
+        internal_rows.push_back({Text(status),{},false,true,{},"rotation-status"});
+        style("alert",{},{},!failed);
+      }
+      row(Text("auto_rotation"),base::BindRepeating(&Window::ToggleOrientationLock,weak_factory_.GetWeakPtr()),
+          false,state.has_value());
+      style("toggle",name=="rotation_changing" || name=="rotation_calibration_done"?Text(status):
+          std::u16string(),{},state && state->automatic);
+      if(state) {
         row(Text("rotation_calibrate"),base::BindRepeating([](Window* w){
           if(w->orientation_)w->orientation_->Request(PEN_ORIENT_CALIBRATE);
         },base::Unretained(this)),false,state->sensor!=PEN_SENSOR_UNAVAILABLE);
-      } else info("rotation_status",Text("rotation_interface_unavailable"));
-      for(const char* value:{"native","rotate90","rotate180","rotate270"}) {
-        auto label=Text(value);
-        if(mode==value) label=u"\u2713  "+label;
-        row(std::move(label),base::BindRepeating(&Window::Rotate,base::Unretained(this),std::string(value)),false,state.has_value());
+        style("link",Text("rotation_calibrate_hint"));
+      }
+      section("rotation_fixed");
+      constexpr std::pair<const char*,const char16_t*> kModes[]={
+          {"native",u"0"},{"rotate90",u"90"},{"rotate180",u"180"},{"rotate270",u"270"}};
+      for(const auto& [value,degrees]:kModes) {
+        row(Text(value),base::BindRepeating(&Window::Rotate,base::Unretained(this),std::string(value)),
+            false,state.has_value());
+        style("tile",{},degrees,mode==value);
       }
       break;
     }
     case Panel::kConfirm: {
       const bool enabled = confirmation_ != "extension_remove" || !extension_operation_pending_;
       row(Text(confirmation_.starts_with("delete_")?"delete":confirmation_.c_str()),{},true,false);
+      style("status");
       row(Text("confirm"),base::BindRepeating(&Window::PerformConfirmedAction,base::Unretained(this)),true,enabled);
-      row(Text("cancel"),base::BindRepeating(&Window::BackPanel,base::Unretained(this)),false,enabled);break;
+      style("danger");
+      row(Text("cancel"),base::BindRepeating(&Window::BackPanel,base::Unretained(this)),false,enabled);
+      style("action");break;
     }
     case Panel::kAbout:
       info("app_version",CurrentApplicationVersion());
@@ -1684,10 +1856,18 @@ void Window::RebuildPanel(int scroll_offset) {
       internal_view_->SetWebContents(internal_contents_.get());
       InternalPage::FromWebContents(internal_contents_.get())->SetChangedCallback(
           base::BindRepeating(&Window::OnInternalPageChanged,weak_factory_.GetWeakPtr()));
+      InternalPage::FromWebContents(internal_contents_.get())->SetVisibleRowsCallback(
+          base::BindRepeating(&Window::OnInternalRowsVisible,weak_factory_.GetWeakPtr()));
     }
     auto title=Text(panel_==Panel::kChoice?choice_key_.c_str():PanelName(panel_));
-    if (!status_.empty()) title+=u"  "+status_;
-    internal_route_=route;
+    // The title goes to the capsule; a pending status leads the page (the
+    // proxy page places its own).
+    if (!status_.empty() && panel_!=Panel::kProxy) {
+      InternalPageRow status{status_,{}};
+      status.id="page-status";status.kind="note";
+      internal_rows.insert(internal_rows.begin(),std::move(status));
+    }
+    internal_route_=route;internal_title_=title;
     CancelToolbarVisibility();
     internal_view_->SetVisible(true);
     const bool rounded=base::CommandLine::ForCurrentProcess()->HasSwitch("pen-rounded-display");
@@ -1695,11 +1875,14 @@ void Window::RebuildPanel(int scroll_offset) {
     const ScreenSafety safe{root_->width(),root_->height(),rounded};
     const auto expanded=CapsuleBounds(safe.width,safe.height,0,0,0,0,false,true,rounded,false,
         UsesLargeNavigation(safe.width,safe.height,tall_display),navigation_height_,-1,portrait_navigation_);
+    const double scale=UiScale(navigation_height_,safe.width,safe.height);
     internal_view_->SetBackground(views::CreateSolidBackground(Background(dark_)));
     internal_contents_->SetPageBaseBackgroundColor(Background(dark_));
     InternalPage::FromWebContents(internal_contents_.get())->Present(route,std::move(title),
         std::move(internal_rows),dark_,expanded.panel_top+12,14+safe.corner_inset(),
-        internal_index_>=0?base::NumberToString(internal_entries_[internal_index_].key):route.spec());
+        internal_index_>=0?base::NumberToString(internal_entries_[internal_index_].key):route.spec(),
+        scale,InternalPageLayout(safe.width,safe.height,scale));
+    UpdateCapsuleAddress();
     root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
     return;
   }
@@ -1723,19 +1906,37 @@ void Window::RebuildPanel(int scroll_offset) {
 void Window::RefreshPages(bool reset_scroll) {
   auto panel=panel_;auto epoch=panel_epoch_;
   auto sequence=++page_load_sequence_;
-  io_->PostTaskAndReplyWithResult(FROM_HERE,base::BindOnce([](std::shared_ptr<BrowserStore> store,int64_t profile,bool bookmarks,int offset) {
-    StoredPageWindow pages;bool ok=store->ReadPageWindow(profile,bookmarks,offset,7,&pages);
+  page_loading_=true;
+  io_->PostTaskAndReplyWithResult(FROM_HERE,base::BindOnce([](std::shared_ptr<BrowserStore> store,int64_t profile,bool bookmarks,int offset,int limit) {
+    StoredPageWindow pages;bool ok=store->ReadPageWindow(profile,bookmarks,offset,limit,&pages);
     return std::make_pair(ok,std::move(pages));
-  },store_,state_.profile.id,panel==Panel::kBookmarks,page_offset_),
+  },store_,state_.profile.id,panel==Panel::kBookmarks,page_offset_,page_limit_),
   base::BindOnce([](base::WeakPtr<Window> window,Panel panel,uint64_t epoch,uint64_t sequence,bool reset_scroll,
       std::pair<bool,StoredPageWindow> result) {
     if(!window || !window->AcceptPanelReply(epoch) || window->panel_!=panel || window->page_load_sequence_!=sequence) return;
+    window->page_loading_=false;
     if(result.first) {
       window->pages_=std::move(result.second.pages);window->pages_has_next_=result.second.has_next;
       window->page_offset_=result.second.offset;
     } else window->status_=window->Text("failed");
     window->RebuildPanel(reset_scroll?0:-1);
   },weak_factory_.GetWeakPtr(),panel,epoch,sequence,reset_scroll));
+}
+// History and bookmarks scroll as one list: keep about twenty rows loaded
+// above and below what is on screen, and move that window as the renderer
+// reports the visible rows. Rows above the window collapse into a spacer of
+// the same height, so moving the window does not move the content.
+void Window::OnInternalRowsVisible(int first,int last) {
+  if ((panel_!=Panel::kHistory && panel_!=Panel::kBookmarks) || page_loading_) return;
+  constexpr int kBuffer=20,kMargin=8,kMaxRows=120;
+  const int begin=page_offset_,end=page_offset_+static_cast<int>(pages_.size());
+  const bool above=begin>0 && first-begin<kMargin;
+  const bool below=pages_has_next_ && end-last<=kMargin;
+  const bool excess=end-begin>(last-first+1)+4*kBuffer;
+  if (!above && !below && !excess) return;
+  page_offset_=std::max(0,first-kBuffer);
+  page_limit_=std::clamp(last-first+1+2*kBuffer,40,kMaxRows);
+  RefreshPages();
 }
 void Window::RefreshProfiles() {
   auto epoch=panel_epoch_;
@@ -1751,7 +1952,7 @@ void Window::RefreshProfiles() {
 }
 void Window::BeginEdit(std::string kind,std::string value,bool activate_custom_search) {
   if(exiting_ || pending_restart_) return;
-  activate_custom_search_=activate_custom_search;
+  activate_custom_search_=activate_custom_search;proxy_enable_manual_=false;
   edit_kind_=std::move(kind);edit_value_=std::move(value);ShowPanel(Panel::kEdit);
 }
 void Window::ConfirmEdit(std::string kind,std::u16string text) {

@@ -13,6 +13,24 @@ struct InternalRow {
   bool gallery;
   uint8 rotation_demo;
   bool rotation_landscape;
+  // Presentation role and card position; the renderer accepts only the
+  // browser's fixed vocabulary (see kInternalRowKinds).
+  string kind;
+  string detail;
+  string value;
+  bool checked;
+  string edge;
+  // Position in a long list, or the rows a spacer stands for; -1 if unused.
+  int32 index;
+  // Starts the second column of a two-column list.
+  bool column_break;
+};
+
+// Renderer to browser: the long-list rows (data-index) intersecting the
+// viewport of the owning internal document, so the browser can load and
+// unload rows around them.
+interface InternalPageHost {
+  ReportVisibleRows(string route, string owner, int32 first, int32 last);
 };
 
 // Browser-authorized keyboard actions in the owning document.
@@ -21,5 +39,6 @@ interface CenteredIme {
   SetScrollMargins(int32 top_dips, int32 bottom_dips);
   DeleteEmoji(int32 node_id, int64 focus_time_us);
   UpdateInternalPage(string route, string owner, string title,
-      array<InternalRow> rows, bool dark, int32 top, int32 side);
+      array<InternalRow> rows, bool dark, int32 top, int32 side,
+      float scale, string layout);
 };

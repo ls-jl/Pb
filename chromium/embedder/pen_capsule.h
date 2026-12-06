@@ -109,6 +109,28 @@ inline int NavigationHeightForDpi(int dpi,bool large) {
   return dpi>=100 && dpi<=650 ? std::clamp(static_cast<int>(std::lround(dpi*5./25.4)),34,72)
                             : large?60:40;
 }
+// One logical unit for browser chrome, tied to the navigation bar's physical
+// height (40px is the 5mm reference). Chromium's DSF stays 1x: this scales only
+// Pen-owned Views and internal pages. Width keeps >=320 logical pixels so a
+// narrow 280px portrait panel is not enlarged into uselessness.
+inline double UiScale(int navigation_height,int width,int height) {
+  double scale=std::clamp((navigation_height>0?navigation_height:40)/40.,.85,1.8);
+  if (width>0) scale=std::min(scale,width/320.);
+  if (height>0) scale=std::min(scale,height/220.);
+  return std::clamp(scale,.75,1.8);
+}
+inline int UiDp(int pixels,double scale) {
+  return static_cast<int>(std::lround(pixels*scale));
+}
+inline int UiTouch(double scale) { return std::max(44,UiDp(48,scale)); }
+// Internal page arrangement from logical size. "compact" is the very short
+// landscape strip (two columns, illustration beside text).
+inline const char* InternalPageLayout(int width,int height,double scale) {
+  if (width<=0 || height<=0 || !(scale>0)) return "single";
+  const double w=width/scale,h=height/scale;
+  if (w<560) return "single";
+  return h<=360 ? "compact" : "wide";
+}
 inline constexpr int CapsuleFillAlpha(bool dark) { return dark?184:168; }
 inline double CapsuleBackplateOpacity(bool dark,double compact_blend) {
   return 1.+(89./CapsuleFillAlpha(dark)-1.)*compact_blend;

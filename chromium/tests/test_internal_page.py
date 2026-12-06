@@ -28,17 +28,21 @@ for placeholder, signature in (
     ('PRODUCTION_IMAGE', 'std::string InternalPage::ImageUrl('),
 ):
     fixture = fixture.replace(placeholder, method(source, signature))
-fixture = fixture.replace('PRODUCTION_ROW', method((embedder / 'pen_internal_page.h').read_text(), 'struct InternalPageRow'))
+header = (embedder / 'pen_internal_page.h').read_text()
+fixture = fixture.replace('PRODUCTION_ROW', method(header, 'struct InternalPageRow') + ';\n' +
+                          method(header, 'inline constexpr const char* kInternalRowKinds') + ';\n' +
+                          method(header, 'inline bool InternalRowGrouped('))
 receiver = method((embedder / 'pen_main_delegate.cc').read_text(), 'void UpdateInternalPage(')
 fixture = fixture.replace('PRODUCTION_RECEIVER', receiver)
 with tempfile.TemporaryDirectory(prefix='pen-internal-page-') as temporary:
     path = Path(temporary) / 'fixture.cc'
     binary = Path(temporary) / 'fixture'
     path.write_text(fixture)
-    subprocess.run(['c++', '-std=c++20', '-Wall', '-Wextra', '-Werror', '-O1', '-g',
+    subprocess.run(['c++', '-std=c++20', '-Wall', '-Wextra', '-Werror', '-O1', '-g', '-I', str(embedder),
                     '-fsanitize=address,undefined', '-fno-pie', '-no-pie', str(path),
-                    '-o', str(binary)], check=True, timeout=60)
+                    '-o', str(binary)], check=True, timeout=180)
     subprocess.run([str(binary),*([str(args.render_dir)] if args.render_dir else [])], check=True, timeout=15, env=dict(os.environ,
                    ASAN_OPTIONS='halt_on_error=1:detect_leaks=1', UBSAN_OPTIONS='halt_on_error=1'))
-print('Actual internal presentation: text/structure/style updates do not navigate; '
+print('Actual internal presentation: text/structure/style/scale updates do not navigate; '
+      'row roles normalized and joined into cards; '
       'native history restored, action tokens versioned, stale/non-internal documents rejected')
