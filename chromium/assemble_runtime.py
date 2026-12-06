@@ -358,6 +358,8 @@ if args.platform == 'cooperative':
     assert verify_protocol_inputs(stage / 'protocol') == platform['protocol_generation'], 'Protocol header provenance changed'
     from repaint_policy import platform_window
     assert platform_window(platform)==args.repaint_window_trial,'Explicit repaint request must match the backend build'
+    from kms_completion_policy import platform_enabled
+    platform_enabled(platform)
     assert digest(stage / 'pen-backend.so') == platform['backend_sha256']
     assert digest(baseline / 'lib/libweston-10.so.0') == platform['libweston_sha256']
     for name, expected in platform['inputs'].items():
@@ -375,7 +377,7 @@ if args.platform == 'cooperative':
         gpu_reader=verify_build(platform)
         assert digest(stage/'pen-gpu-reader.so')==gpu_reader['sha256']
         for name,value in gpu_reader['dependency_inputs'].items():assert digest(Path(name))==value,'Stale GPU reader compile input'
-helper_sources = ['chromium/runtime/pen-shell.c','chromium/runtime_policy.py','chromium/mali_inputs.py','chromium/frame_clock_policy.py','chromium/repaint_policy.py',
+helper_sources = ['chromium/runtime/pen-shell.c','chromium/runtime_policy.py','chromium/mali_inputs.py','chromium/frame_clock_policy.py','chromium/repaint_policy.py','chromium/kms_completion_policy.py',
     'chromium/rga_output_policy.py','chromium/rga_source.py','licenses/rga/source.json','licenses/rga/source-files.json',
     'chromium/gbm_allocation_trace.py',
     'chromium/visibility_copy_policy.py','chromium/visibility_reader_policy.py','chromium/visibility_gpu_policy.py','chromium/tile_raster_policy.py','chromium/runtime_cache.py','chromium/verify_runtime.py',

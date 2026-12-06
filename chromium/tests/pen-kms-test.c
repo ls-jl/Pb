@@ -27,6 +27,7 @@ static bool atomic_caps_failure, query_failure, reject_underlay, reject_atomic, 
 static uintptr_t event_cookie;
 static int probe_test_count, legacy_count;
 static bool poll_timeout;
+static bool flip_test,flip_event,missing_out_fence;
 static bool inactive_crtc,probe_io_error,host_missing;
 static int gem_closes;
 static const char *window_name;
@@ -107,6 +108,13 @@ drmModePlane *drmModeGetPlane(int fd, uint32_t plane)
 void drmModeFreePlane(drmModePlane *plane) { if (plane) { free(plane->formats); free(plane); } }
 drmModeObjectProperties *drmModeObjectGetProperties(int fd, uint32_t plane, uint32_t type)
 {
+    if(flip_test && type==DRM_MODE_OBJECT_CRTC) {
+        assert(fd==7&&plane==50);
+        drmModeObjectProperties *p=calloc(1,sizeof(*p));
+        p->count_props=missing_out_fence?0:1;
+        p->props=calloc(1,sizeof(uint32_t));p->prop_values=calloc(1,sizeof(uint64_t));
+        p->props[0]=40;return p;
+    }
     assert(fd == 7 && type == DRM_MODE_OBJECT_PLANE && (plane == 1 || plane == 2));
     if (plane == 2 && property_read_failure) { errno = EIO; return NULL; }
     drmModeObjectProperties *res = calloc(1, sizeof(*res));
@@ -138,6 +146,10 @@ void drmModeFreeObjectProperties(drmModeObjectProperties *res)
 drmModePropertyRes *drmModeGetProperty(int fd, uint32_t id)
 {
     ++metadata_queries;
+    if(flip_test && id==40) {
+        drmModePropertyRes *p=calloc(1,sizeof(*p));p->prop_id=40;
+        strcpy(p->name,"OUT_FENCE_PTR");return p;
+    }
     assert(fd == 7 && id >= 10 && id <= 23);
     drmModePropertyRes *res = calloc(1, sizeof(*res));
     res->prop_id = id; strcpy(res->name, names[id - 10]);
@@ -154,6 +166,9 @@ drmModeAtomicReq *drmModeAtomicAlloc(void) { return calloc(1, sizeof(drmModeAtom
 void drmModeAtomicFree(drmModeAtomicReq *req) { free(req); }
 int drmModeAtomicAddProperty(drmModeAtomicReq *req, uint32_t object, uint32_t prop, uint64_t value)
 {
+    if(flip_test && object==50) {
+        assert(prop==40 && !value);return req->count++;
+    }
     /* Reject anything involving primary, cursor, connector or CRTC objects. */
     assert(object == 2 && prop >= 10 && prop < 10 + PEN_PROPERTY_COUNT);
     assert(req->count < 16);
@@ -162,9 +177,10 @@ int drmModeAtomicAddProperty(drmModeAtomicReq *req, uint32_t object, uint32_t pr
 }
 int drmModeAtomicCommit(int fd, drmModeAtomicReq *req, uint32_t flags, void *data)
 {
-    assert(fd == 7 && !data);
-    assert(flags == 0 || flags == DRM_MODE_ATOMIC_TEST_ONLY);
-    if (flags) {
+    const bool event=flags==(DRM_MODE_ATOMIC_NONBLOCK|DRM_MODE_PAGE_FLIP_EVENT);
+    assert(fd==7 && (event?(flip_test&&data):!data));
+    assert(flags==0 || flags==DRM_MODE_ATOMIC_TEST_ONLY || event);
+    if (flags==DRM_MODE_ATOMIC_TEST_ONLY) {
         bool probe=false;uint64_t z=0;
         for(int i=0;i<req->count;++i){
             if(req->property[i]==PEN_FB+10 && req->value[i]==5000)probe=true;
@@ -176,6 +192,7 @@ int drmModeAtomicCommit(int fd, drmModeAtomicReq *req, uint32_t flags, void *dat
     }
     ++commit_count;
     if (commit_failure) { errno = EBUSY; return -1; }
+    if(event){event_cookie=(uintptr_t)data;flip_event=true;}
     for (int i = 0; i < req->count; ++i) {
         if (req->property[i] == PEN_FB + 10) occupied_fb = req->value[i];
         if (req->property[i] == PEN_CRTC + 10) occupied_crtc = req->value[i];
@@ -212,7 +229,10 @@ int drmWaitVBlank(int fd,drmVBlankPtr request)
 int poll(struct pollfd *fds,nfds_t count,int timeout)
 {assert(count==1&&timeout>0);if(poll_timeout)return 0;fds[0].revents=POLLIN;return 1;}
 int drmHandleEvent(int fd,drmEventContextPtr events)
-{assert(fd==7&&events->vblank_handler);events->vblank_handler(fd,10,0,0,(void*)event_cookie);return 0;}
+{assert(fd==7&&events->vblank_handler&&events->page_flip_handler);
+ if(flip_event)events->page_flip_handler(fd,10,0,0,(void*)event_cookie);
+ else events->vblank_handler(fd,10,0,0,(void*)event_cookie);
+ return 0;}
 
 static void reset(void)
 {
@@ -224,6 +244,7 @@ static void reset(void)
     primary_format=DRM_FORMAT_ARGB8888;atomic_caps_failure=query_failure=reject_underlay=reject_atomic=vblank_failure=false;
     probe_test_count=legacy_count=0;event_cookie=0;
     poll_timeout=false;gem_closes=0;
+    flip_test=flip_event=missing_out_fence=false;
     inactive_crtc=probe_io_error=host_missing=false;
     window_name=NULL;candidate_primary=false;
 }

@@ -496,6 +496,7 @@ python3 chromium/tests/test_native_resource_snapshot.py
 python3 chromium/tests/test_native_thread_stacks.py
 python3 chromium/tests/test_native_libc_stacks.py
 python3 chromium/tests/test_repaint_window.py
+python3 chromium/tests/test_kms_completion_policy.py
 python3 chromium/tests/test_damage_ownership.py
 python3 chromium/tests/test_gl_damage_handoff.py
 python3 chromium/tests/test_egl_age_probe.py

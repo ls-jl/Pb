@@ -28,6 +28,7 @@ struct pen_kms {
     uint32_t primary, primary_format, pipe, selected_type;
     bool pending, completion_failed;
     uintptr_t completion_cookie;
+    uint32_t flip_event_property;
     /* Last operation only; readback is diagnostic, never an ownership grant. */
     const char *failure_stage;
     const char *first_failure_stage;
@@ -46,6 +47,8 @@ int pen_kms_open_mode(struct pen_kms *, int, uint32_t, int, int, int, int, enum 
 /* 0 is retired; 1 is submitted and must be completed before retiring frames. */
 int pen_kms_present(struct pen_kms *kms, uint32_t fb, int fence);
 int pen_kms_dispatch(struct pen_kms *);
+/* Diagnostic opt-in before the first submission; mode/plane selection unchanged. */
+int pen_kms_enable_flip_events(struct pen_kms *);
 /* 1: original active mode; 0: host powered it off; -1: error or changed mode. */
 int pen_kms_display_active(struct pen_kms *);
 int pen_kms_resume(struct pen_kms *);

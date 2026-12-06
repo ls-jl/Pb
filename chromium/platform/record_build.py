@@ -53,6 +53,7 @@ if __name__ == '__main__':
     project = Path(__file__).resolve().parents[2]
     sys.path.insert(0,str(project/'chromium'))
     from repaint_policy import command_window
+    from kms_completion_policy import command_enabled
     from protocol_inputs import verify as verify_protocol
     from feedback_inputs import verify as verify_feedback
     protocol = verify_protocol(output / 'protocol')
@@ -68,6 +69,7 @@ if __name__ == '__main__':
             inputs[str(path.relative_to(project))] = digest(path)
     inputs['scripts/build_chromium_platform.sh'] = digest(project / 'scripts/build_chromium_platform.sh')
     inputs['chromium/repaint_policy.py'] = digest(project / 'chromium/repaint_policy.py')
+    inputs['chromium/kms_completion_policy.py'] = digest(project / 'chromium/kms_completion_policy.py')
     inputs['chromium/shared/pen-host-scene.h'] = digest(project / 'chromium/shared/pen-host-scene.h')
     inputs['chromium/shared/pen-launch-input.h'] = digest(project / 'chromium/shared/pen-launch-input.h')
     inputs['chromium/shared/pen-touch-lease.h'] = digest(project / 'chromium/shared/pen-touch-lease.h')
@@ -105,6 +107,7 @@ if __name__ == '__main__':
         'gpu_reader': {'version':'gpu-v1','sha256':digest(output/'pen-gpu-reader.so'),
                        'compile_command':gpu_command,'dependency_inputs':sdk_inputs},
         'repaint_window_trial_ms': command_window(command),
+        'kms_flip_completion_trial': command_enabled(command),
         'compiler_sha256': digest(Path(shutil.which('clang-18')).resolve()),
         'compiler': subprocess.check_output(['clang-18', '--version'], text=True),
         'limits': ['Configured touch is explicit file-gated diagnostics only; no IME or MiniApp arbitration acceptance.',

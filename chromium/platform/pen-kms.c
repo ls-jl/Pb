@@ -50,18 +50,24 @@ static drmModeAtomicReq *present_request(struct pen_kms *, uint32_t, int);
 static _Thread_local struct pen_kms *dispatching;
 static uintptr_t next_cookie;
 
-static void vblank_complete(int fd, unsigned sequence, unsigned sec, unsigned usec, void *cookie)
+static void pen_kms_completed(int fd, void *cookie, bool flip)
 {
-    (void)sequence; (void)sec; (void)usec;
     if (dispatching && dispatching->fd==fd && dispatching->pending &&
+        (dispatching->flip_event_property!=0)==flip &&
         dispatching->completion_cookie==(uintptr_t)cookie) dispatching->pending=false;
 }
+
+static void vblank_complete(int fd, unsigned sequence, unsigned sec, unsigned usec, void *cookie)
+{ (void)sequence;(void)sec;(void)usec;pen_kms_completed(fd,cookie,false); }
+
+static void pen_kms_flip_complete(int fd, unsigned sequence, unsigned sec, unsigned usec, void *cookie)
+{ (void)sequence;(void)sec;(void)usec;pen_kms_completed(fd,cookie,true); }
 
 int pen_kms_dispatch(struct pen_kms *kms)
 {
     if (dispatching) { errno=EBUSY; return -1; }
     drmEventContext events={0};
-    events.version=2;events.vblank_handler=vblank_complete;
+    events.version=2;events.vblank_handler=vblank_complete;events.page_flip_handler=pen_kms_flip_complete;
     bool waiting=kms->pending;
     dispatching=kms;
     int result=drmHandleEvent(kms->fd,&events);
@@ -105,6 +111,24 @@ static int wait_completion(struct pen_kms *kms)
         if (!(fd.revents&POLLIN) || pen_kms_dispatch(kms)<0) { errno=EIO; return -1; }
     }
     return 0;
+}
+
+int pen_kms_enable_flip_events(struct pen_kms *kms)
+{
+    kms->failure_stage="flip-capability";
+    if(kms->submission!=PEN_ATOMIC || kms->current_fb || kms->pending) {errno=EBUSY;return -1;}
+    drmModeObjectProperties *props=drmModeObjectGetProperties(kms->fd,kms->crtc,DRM_MODE_OBJECT_CRTC);
+    if(!props)return -1;
+    uint32_t property=0;unsigned found=0;
+    for(uint32_t i=0;i<props->count_props;++i) {
+        drmModePropertyRes *p=drmModeGetProperty(kms->fd,props->props[i]);
+        if(!p){int error=errno;drmModeFreeObjectProperties(props);errno=error;return -1;}
+        if(!strcmp(p->name,"OUT_FENCE_PTR")) {property=p->prop_id;++found;}
+        drmModeFreeProperty(p);
+    }
+    drmModeFreeObjectProperties(props);
+    if(found!=1){errno=ENOTSUP;return -1;}
+    kms->flip_event_property=property;kms->failure_stage=NULL;return 0;
 }
 
 static int test_candidate(struct pen_kms *kms)
@@ -483,6 +507,10 @@ static drmModeAtomicReq *present_request(struct pen_kms *kms, uint32_t fb, int f
     for (int i = PEN_SRC_X; i <= PEN_DST_H; ++i) ret |= add(req, kms, i, values[i - PEN_SRC_X]);
     if (kms->mutable_zpos) ret |= add(req, kms, PEN_ZPOS, kms->zpos);
     if (fence >= 0) ret |= add(req, kms, PEN_FENCE, (uint64_t)(int64_t)fence);
+    /* Include CRTC state for PAGE_FLIP_EVENT without requesting an output
+     * fence or altering ACTIVE, mode, primary or cursor state. */
+    if (kms->flip_event_property &&
+        drmModeAtomicAddProperty(req,kms->crtc,kms->flip_event_property,0)<0) ret=-1;
     if (ret) { int error = errno; drmModeAtomicFree(req); errno = error; return NULL; }
     return req;
 }
@@ -512,22 +540,33 @@ int pen_kms_present(struct pen_kms *kms, uint32_t fb, int fence)
         kms->failure_stage = "atomic-test";
         ret = drmModeAtomicCommit(kms->fd, req, DRM_MODE_ATOMIC_TEST_ONLY, NULL);
     }
-    /* Blocking commit confirms replacement before the previous FB is released. */
+    const bool flip=kms->flip_event_property!=0;
+    if(!ret && flip) {
+        if(next_cookie==UINTPTR_MAX){errno=EOVERFLOW;ret=-1;}
+        else {kms->completion_cookie=++next_cookie;kms->pending=true;}
+    }
     if (!ret) {
         kms->failure_stage = "atomic-present";
-        ret = drmModeAtomicCommit(kms->fd, req, 0, NULL);
+        ret = drmModeAtomicCommit(kms->fd, req,
+            flip?DRM_MODE_ATOMIC_NONBLOCK|DRM_MODE_PAGE_FLIP_EVENT:0,
+            flip?(void*)kms->completion_cookie:NULL);
     }
+    if(ret && flip){kms->pending=false;kms->completion_cookie=0;}
     if (!ret) { kms->tested = true; kms->current_fb = fb; kms->failure_stage = NULL; }
     int error = errno;
     drmModeAtomicFree(req);
     errno = error;
-    return ret;
+    return ret ? ret : flip ? 1 : 0;
 }
 
 int pen_kms_disable(struct pen_kms *kms)
 {
     kms->failure_stage = NULL; kms->observed_plane = false;
     if (!kms->current_fb) return 0;
+    if(kms->flip_event_property && kms->pending) {
+        kms->failure_stage="flip-retirement";
+        if(wait_completion(kms)){kms->completion_failed=true;return -1;}
+    }
     /* Withdrawal changes only our plane, even if the host powered its CRTC
      * off first. A fresh zero/zero read also proves that the host retired it. */
     if (still_owned(kms,false)) {

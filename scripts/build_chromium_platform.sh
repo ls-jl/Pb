@@ -11,6 +11,11 @@ HEADERS=${CHROMIUM_WESTON_HEADERS:-${CHROMIUM_BUILD_ROOT:-$CHROMIUM_WORK_ROOT/ho
 OUTPUT=${CHROMIUM_PLATFORM_OUTPUT:-$ROOT/platform-stage}
 trial_flags=()
 rga_sources=()
+case "${CHROMIUM_KMS_FLIP_COMPLETION_TRIAL:-}" in
+    '') ;;
+    1) trial_flags+=("-DPEN_KMS_FLIP_COMPLETION_TRIAL=1") ;;
+    *) echo 'KMS completion trial must be explicitly 1' >&2; exit 2 ;;
+esac
 case "${CHROMIUM_REPAINT_WINDOW_TRIAL:-}" in
     '') ;;
     7|11|13) trial_flags+=("-DPEN_REPAINT_WINDOW_TRIAL=$CHROMIUM_REPAINT_WINDOW_TRIAL") ;;

@@ -23,6 +23,10 @@ cc -std=c11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-pie -
     -o "$WORK/test-sanitized"
 ASAN_OPTIONS=detect_leaks=1 "$WORK/test-sanitized"
 cc -std=c11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-pie -no-pie \
+    -fno-omit-frame-pointer "${flags[@]}" -I"$PROJECT/chromium/platform" \
+    "$PROJECT/chromium/tests/pen-kms-flip-test.c" -o "$WORK/flip-test"
+ASAN_OPTIONS=detect_leaks=1 "$WORK/flip-test"
+cc -std=c11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-pie -no-pie \
     "${flags[@]}" -I"$PROJECT/chromium/platform" \
     "$PROJECT/chromium/tests/pen-presentation-test.c" -o "$WORK/presentation"
 ASAN_OPTIONS=detect_leaks=1 "$WORK/presentation"

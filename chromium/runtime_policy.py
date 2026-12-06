@@ -61,6 +61,8 @@ def verify_distribution(root, manifest, *, diagnostic_gpu=False, mali_experiment
     verify_allocation_trace(root, manifest)
     from repaint_policy import verify_repaint_manifest
     verify_repaint_manifest(manifest)
+    from kms_completion_policy import verify_manifest as verify_kms_completion
+    verify_kms_completion(manifest)
     from engine_notice_bundle import verify_runtime_notices
     verify_runtime_notices(root, manifest)
     from frame_clock_policy import verify_clock_manifest

@@ -1294,7 +1294,7 @@ WL_EXPORT int weston_backend_init(struct weston_compositor *c, struct weston_bac
     b->kms.fd = -1;
     b->display_dir=-1;
     b->display_reason=UINT_MAX;
-#ifdef PEN_REPAINT_WINDOW_TRIAL
+#if defined(PEN_REPAINT_WINDOW_TRIAL) || defined(PEN_KMS_FLIP_COMPLETION_TRIAL)
     if(!pen_repaint_trial_authorized(getenv("CHROMIUM_PEN_DIAGNOSTICS"),getenv("CHROMIUM_TEST_TIMEOUT"))) {
         errno=EPERM;goto fail;
     }
@@ -1343,9 +1343,13 @@ WL_EXPORT int weston_backend_init(struct weston_compositor *c, struct weston_bac
         usleep(50000);
     }
     if(first_stage){b->kms.first_failure_stage=first_stage;b->kms.first_error=first_error;}
+#ifdef PEN_KMS_FLIP_COMPLETION_TRIAL
+    if(pen_kms_enable_flip_events(&b->kms)){log_kms_failure(&b->kms,"flip-capability");goto fail;}
+#endif
     weston_log("Pen display capability: placement=%s submission=%s primary_format=%u completion=%s reason=%s first_errno=%d\n",
         b->kms.placement==PEN_UNDERLAY?"underlay":"upper",b->kms.submission==PEN_ATOMIC?"atomic":"legacy",
-        b->kms.primary_format,b->kms.submission==PEN_ATOMIC?"blocking-commit":"crtc-vblank",
+        b->kms.primary_format,b->kms.flip_event_property?"page-flip-event":
+            b->kms.submission==PEN_ATOMIC?"blocking-commit":"crtc-vblank",
         b->kms.first_failure_stage?b->kms.first_failure_stage:"none",b->kms.first_error);
     weston_log("Pen display capability: plane=%u role=%u\n",b->kms.plane,b->kms.selected_type);
     const unsigned dpi=pen_kms_navigation_dpi(&b->kms.mode,panel);
