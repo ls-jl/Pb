@@ -16,6 +16,7 @@
 #include "base/task/single_thread_task_runner.h"
 #include "base/uuid.h"
 #include "pen_browser/pen_centered_ime.mojom.h"
+#include "pen_browser/pen_local_keyboard_theme.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/navigation_handle.h"
@@ -61,13 +62,42 @@ void InternalLoaderFactory::CreateLoaderAndStart(mojo::PendingReceiver<network::
 WEB_CONTENTS_USER_DATA_KEY_IMPL(InternalPage);
 
 InternalPage::InternalPage(content::WebContents* contents)
-    :content::WebContentsUserData<InternalPage>(*contents),content::WebContentsObserver(contents) {}
+    :content::WebContentsUserData<InternalPage>(*contents),content::WebContentsObserver(contents),
+     host_receivers_(contents,this) {}
 InternalPage::~InternalPage()=default;
 
 void InternalPage::Present(const GURL& route,std::u16string title,std::vector<InternalPageRow> rows,
-                           bool dark,int top_padding,int edge_padding,std::string entry_key) {
+                           bool dark,int top_padding,int edge_padding,std::string entry_key,
+                           double scale,std::string layout) {
   if (rows.size()>4096) return;
   if (entry_key.empty()) entry_key=route.spec();
+  if (!(scale>=.5 && scale<=3)) scale=1;
+  if (layout!="wide" && layout!="compact") layout="single";
+  // Normalize roles, then join consecutive grouped rows into cards.
+  for (auto& row:rows) {
+    if (std::find(std::begin(kInternalRowKinds),std::end(kInternalRowKinds),row.kind)==
+        std::end(kInternalRowKinds)) row.kind=row.action?"action":"info";
+  }
+  const auto neighbour=[&](size_t i,int step) -> const InternalPageRow* {
+    for (auto j=static_cast<std::ptrdiff_t>(i)+step;j>=0 && j<static_cast<std::ptrdiff_t>(rows.size());j+=step)
+      if (rows[j].kind!="remove") return &rows[j];
+    return nullptr;
+  };
+  const InternalPageRow* owner=nullptr;
+  for (size_t i=0;i<rows.size();++i) {
+    auto& row=rows[i];
+    if (row.kind=="remove") {
+      row.edge=owner && !owner->edge.empty() ? owner->edge : "single";
+      continue;
+    }
+    const auto* previous=neighbour(i,-1);
+    const auto* next=neighbour(i,1);
+    const bool before=previous && InternalRowGrouped(previous->kind);
+    const bool after=next && InternalRowGrouped(next->kind);
+    row.edge=!InternalRowGrouped(row.kind)?"":before&&after?"middle":
+        before?"last":after?"first":"single";
+    owner=&row;
+  }
   const bool same_page=route==route_ && entry_key==entry_key_;
   std::map<std::string,size_t> occurrences;
   std::map<std::string,std::string> next_tokens;
@@ -97,15 +127,18 @@ void InternalPage::Present(const GURL& route,std::u16string title,std::vector<In
   const bool update=same_page && (GetWebContents().IsLoading() ||
       (frame && committed_document_.AsRenderFrameHostIfValid()==frame));
   const bool changed=!same_page || title!=title_ || dark!=dark_ || top_padding!=top_padding_ ||
-      edge_padding!=edge_padding_ || rows.size()!=rows_.size() ||
+      edge_padding!=edge_padding_ || scale!=scale_ || layout!=layout_ || rows.size()!=rows_.size() ||
       !std::equal(rows.begin(),rows.end(),rows_.begin(),rows_.end(),[](const auto& a,const auto& b){
         return a.id==b.id && a.text==b.text && a.enabled==b.enabled && a.danger==b.danger &&
             bool(a.action)==bool(b.action) && a.action_key==b.action_key && a.destination==b.destination &&
             a.image==b.image && a.image_mime==b.image_mime && a.gallery==b.gallery && a.image_key==b.image_key &&
-            a.rotation_demo==b.rotation_demo && a.rotation_landscape==b.rotation_landscape;
+            a.rotation_demo==b.rotation_demo && a.rotation_landscape==b.rotation_landscape &&
+            a.kind==b.kind && a.detail==b.detail && a.value==b.value && a.checked==b.checked &&
+            a.edge==b.edge && a.index==b.index;
       });
   rows_=std::move(rows);tokens_by_id_=std::move(next_tokens);actions_by_token_=std::move(next_actions);
   title_=title;dark_=dark;top_padding_=top_padding;edge_padding_=edge_padding;
+  scale_=scale;layout_=layout;
   if (update) {
     if (changed && !GetWebContents().IsLoading()) UpdateRows();
     return;
@@ -124,42 +157,217 @@ void InternalPage::Present(const GURL& route,std::u16string title,std::vector<In
       }
   }
   const auto heading=base::EscapeForHTML(base::UTF16ToUTF8(title));
-  html_="<!doctype html><html data-theme="+std::string(dark?"dark":"light")+"><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
+  const auto hex=[](uint32_t color) {
+    static constexpr char digits[]="0123456789abcdef";
+    std::string text="#";
+    for (int shift=20;shift>=0;shift-=4) text+=digits[(color>>shift)&15];
+    return text;
+  };
+  const auto variables=[&](bool theme_dark) {
+    const auto c=ChromePalette(theme_dark);
+    return std::string("color-scheme:")+(theme_dark?"dark":"light")+";--page:"+hex(c.page)+
+        ";--card:"+hex(c.card)+";--text:"+hex(c.text)+";--muted:"+hex(c.muted)+
+        ";--hairline:"+hex(c.hairline)+";--pressed:"+hex(c.pressed)+";--accent:"+hex(c.accent)+
+        ";--accent-text:"+hex(c.accent_text)+";--accent-soft:"+hex(c.accent_soft)+
+        ";--accent-pressed:"+hex(KeyboardBlend(c.accent,0xff000000,48))+
+        ";--on-accent:"+hex(c.on_accent)+";--danger:"+hex(c.danger)+";--danger-soft:"+hex(c.danger_soft)+
+        ";--switch-off:"+hex(KeyboardBlend(c.card,c.muted,theme_dark?120:110))+
+        // Caution (not failure): amber, mixed onto the card like danger-soft.
+        ";--warning:"+hex(theme_dark?0xfffdd663:0xff8a5300)+
+        ";--warning-soft:"+hex(KeyboardBlend(c.card,theme_dark?0xfffdd663:0xfff9ab00,theme_dark?36:40));
+  };
+  // Every length is in rem: the root size carries the Pen UI scale, so pages
+  // follow the panel's physical density while Chromium's DSF stays 1x.
+  html_="<!doctype html><html data-theme="+std::string(dark?"dark":"light")+" data-layout="+layout+
+        " style=\"font-size:"+base::NumberToString(16*scale)+"px\"><meta charset=utf-8>"
+        "<meta name=viewport content='width=device-width,initial-scale=1'>"
         "<title>"+heading+"</title><style>"
-        "html{font:16px sans-serif}body{margin:0;overflow-wrap:anywhere;padding:"+
+        "html{font-family:'Noto Sans SC',sans-serif;line-height:1.4;background:var(--page);color:var(--text);"
+        "-webkit-tap-highlight-color:transparent}"
+        "html[data-theme=dark]{"+variables(true)+"}html[data-theme=light]{"+variables(false)+"}"
+        "body{margin:0;overflow-wrap:anywhere;padding:"+
         base::NumberToString(top_padding)+"px "+base::NumberToString(edge_padding)+"px "+
         base::NumberToString(edge_padding+12)+"px}"
-        "main{max-width:680px;margin:auto}h1{font-size:22px;margin:6px 0 14px}"
-        "a{display:block;margin:0 0 5px;padding:12px;min-height:24px;line-height:24px;"
-        "border-radius:8px;white-space:pre-wrap}a{text-decoration:none;color:inherit;background:var(--row)}"
-        "a[data-command=false]{background:transparent;cursor:default}"
-        "a img{width:40px;height:40px;object-fit:contain;float:left;margin:0 12px 0 0}"
-        "a[data-gallery=true] img{float:none;display:block;width:100%;height:180px;margin:0 0 8px}"
-        "a:has(img){min-height:40px}a{overflow:hidden}"
-        "a[href]:active,a[href]:focus-visible{outline:2px solid #4285f4;outline-offset:-2px}"
-        "@keyframes pen-enter{from{opacity:0}to{opacity:1}}main{animation:pen-enter 120ms ease-out}"
-        "@media(prefers-reduced-motion:reduce){main{animation:none}}"
-        "#pen-rows:has(a[data-rotation-demo='1'],a[data-rotation-demo='2']) a[data-command=false]{opacity:1}"
-        "a[data-rotation-demo]:not([data-rotation-demo='0']){position:relative;min-height:174px;"
-        "padding-top:156px;text-align:center;box-sizing:border-box;overflow:visible;opacity:1}"
-        "a[data-rotation-demo]:not([data-rotation-demo='0'])::before{content:'Aa';position:absolute;"
-        "box-sizing:border-box;left:calc(50% - 26px);top:14px;width:52px;height:128px;"
-        "border:3px solid currentColor;border-radius:7px;text-align:center;line-height:44px;"
-        "font-size:18px;background:var(--row);transform-origin:center}"
-        "a[data-rotation-landscape=true]:not([data-rotation-demo='0'])::before{"
-        "left:calc(50% - 64px);top:52px;width:128px;height:52px}"
+        "main{max-width:42.5rem;margin:auto;animation:pen-enter 140ms ease-out}"
+        "html:not([data-layout=single]) main{max-width:none}"
+        "@keyframes pen-enter{from{opacity:0;transform:translateY(.25rem)}to{opacity:1;transform:none}}"
+        "@keyframes pen-spin{to{transform:rotate(1turn)}}"
+        "h1{font-size:1.5rem;font-weight:600;line-height:1.25;margin:.25rem .25rem .75rem}"
+        "html[data-layout=compact] h1{font-size:1.25rem;margin:0 .25rem .5rem}"
+        // The step label already names the wizard; a short strip needs the room.
+        "html[data-layout=compact] main:has(a[data-kind=hero]) h1{display:none}"
+        // Wizard buttons share one line in the short strip: Cancel, then the
+        // primary action at the trailing edge.
+        "html[data-layout=compact] #pen-rows:has(>a[data-kind=hero]){grid-auto-flow:row dense}"
+        "html[data-layout=compact] #pen-rows:has(>a[data-kind=hero])>a[data-kind=primary]{grid-column:4}"
+        "html[data-layout=compact] #pen-rows:has(>a[data-kind=hero])>a[data-kind=action]{grid-column:3}"
+        // Four tracks: ordinary rows span all (single) or half (two columns);
+        // orientation tiles take two or one track.
+        "#pen-rows{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));column-gap:.75rem;align-items:start}"
+        "#pen-rows>a{grid-column:1/-1}"
+        "html:not([data-layout=single]) #pen-rows>a{grid-column:span 2}"
+        "html #pen-rows>a[data-kind=section],html #pen-rows>a[data-kind=steps],html #pen-rows>a[data-kind=note],"
+        "html #pen-rows>a[data-kind=status],html #pen-rows>a[data-kind=alert]{grid-column:1/-1}"
+        "html:not([data-layout=single]) #pen-rows>a[data-kind=tile]{grid-column:span 1}"
+        "#pen-rows>a[data-kind=tile]{grid-column:span 2}"
+        "html[data-layout=compact] #pen-rows>a[data-kind=hero]{grid-column:1/span 2;grid-row:span 8}"
+        "html[data-layout=compact] #pen-rows:has(>a[data-kind=hero])>a[data-kind=steps],"
+        "html[data-layout=compact] #pen-rows:has(>a[data-kind=hero])>a[data-kind=note],"
+        "html[data-layout=compact] #pen-rows:has(>a[data-kind=hero])>a[data-kind=alert]{grid-column:3/-1}"
+        // Row anatomy: title (text), trailing control (::before), detail (::after).
+        "a{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:.75rem;align-items:center;align-content:center;"
+        "box-sizing:border-box;min-height:3rem;padding:.625rem 1rem;color:inherit;text-decoration:none;"
+        "font-size:1.125rem;white-space:pre-wrap;background:var(--card);position:relative;"
+        "transition:background-color 80ms,opacity 80ms}"
+        "a::before{grid-column:2;grid-row:1/span 2;color:var(--muted);font-size:1.0625rem;text-align:right}"
+        "a::after{content:attr(data-detail);grid-column:1;grid-row:2;font-size:.875rem;line-height:1.35;"
+        "color:var(--muted);white-space:pre-wrap}"
+        "a[data-detail='']::after{display:none}"
+        "a[data-edge=first]{border-radius:.875rem .875rem 0 0}"
+        "a[data-edge=last]{border-radius:0 0 .875rem .875rem}"
+        "a[data-edge=single]{border-radius:.875rem}"
+        "a[data-edge=middle],a[data-edge=last]{background:linear-gradient(var(--hairline),var(--hairline))"
+        " no-repeat 1rem 0/calc(100% - 1rem) 1px,var(--card)}"
+        "a[data-edge=last],a[data-edge=single]{margin-bottom:.5rem}"
+        "html:not([data-layout=single]) a[data-edge]{border-radius:.75rem;background:var(--card);margin-bottom:.375rem}"
+        "a[data-kind=link]::before{content:'\\203a';font-size:1.375rem;line-height:1}"
+        "a[data-kind=choice]::before{content:attr(data-value) '\\a0\\a0\\203a'}"
+        "a[data-kind=info]{grid-template-columns:auto minmax(0,1fr)}"
+        "a[data-kind=info]::before{content:attr(data-value)}"
+        "a[data-kind=toggle]::before{content:'';width:2.5rem;height:1.5rem;border-radius:.75rem;"
+        "background:radial-gradient(circle at .75rem 50%,#fff .5625rem,transparent .625rem),var(--switch-off);"
+        "transition:background 120ms}"
+        "a[data-kind=toggle][data-checked=true]::before{background:"
+        "radial-gradient(circle at 1.75rem 50%,#fff .5625rem,transparent .625rem),var(--accent)}"
+        "a[data-kind=option][data-checked=true]{color:var(--accent-text);font-weight:600}"
+        "a[data-kind=option][data-checked=true]::before{content:'\\2713';color:var(--accent-text)}"
+        "a[data-kind=section],a[data-kind=note],a[data-kind=steps],a[data-kind=hero]{background:none;min-height:0}"
+        "a[data-kind=section]{padding:1rem 1rem .375rem;font-size:.8125rem;font-weight:600;"
+        "letter-spacing:.04em;color:var(--muted)}"
+        "#pen-rows>a[data-kind=section]:first-child{padding-top:.25rem}"
+        "a[data-kind=note]{display:block;padding:.25rem 1rem .75rem;font-size:.875rem;color:var(--muted)}"
+        "a[data-kind=alert]{background:var(--danger-soft);color:var(--danger);border-radius:.75rem;"
+        "font-size:1rem;margin:.25rem 0 .5rem}"
+        // A checked alert is a caution rather than an error.
+        "a[data-kind=alert][data-checked=true]{background:var(--warning-soft);color:var(--warning)}"
+        "a[data-kind=alert]::after{color:inherit;opacity:.85;font-size:.875rem}"
+        "a[data-kind=status]{border-radius:.875rem;padding:1rem;font-size:1.375rem;font-weight:600;margin-bottom:.5rem}"
+        "a[data-kind=status]::after{font-size:.9375rem;font-weight:400;margin-top:.25rem}"
+        "a[data-kind=status][data-checked=true]::after{color:var(--danger)}"
+        "a[data-kind=primary],a[data-kind=danger]{display:flex;align-items:center;justify-content:center;gap:.625rem;"
+        "text-align:center;border-radius:1.5rem;margin:.5rem 0}"
+        "a[data-kind=primary]{background:var(--accent);color:var(--on-accent);font-weight:600}"
+        "a[data-kind=primary][href]:active{background:var(--accent-pressed)}"
+        "a[data-kind=primary][data-checked=true]::before{content:'';width:1rem;height:1rem;border-radius:50%;"
+        "border:2px solid currentColor;border-right-color:transparent;animation:pen-spin .8s linear infinite}"
+        "a[data-kind=danger]{color:var(--danger);background:var(--danger-soft);font-weight:600}"
+        // Beside a primary button, plain actions read as a quiet text button.
+        "#pen-rows:has(>a[data-kind=primary],>a[data-kind=danger])>a[data-kind=action]{background:none;justify-content:center;"
+        "grid-template-columns:auto;color:var(--muted);border-radius:1.5rem}"
+        "#pen-rows:has(>a[data-kind=hero])>a[data-kind=note]{text-align:center}"
+        "a[data-kind=primary]::after,a[data-kind=danger]::after{display:none}"
+        "a[data-kind=steps]{grid-template-columns:auto minmax(0,1fr);padding:.25rem .25rem .75rem;"
+        "font-size:.875rem;color:var(--muted)}"
+        "a[data-kind=steps]::before{content:'';grid-row:1;height:.375rem;border-radius:.1875rem;"
+        "background:linear-gradient(90deg,var(--accent) 50%,var(--hairline) 0)}"
+        "a[data-kind=steps][data-value='2/2']::before{background:var(--accent)}"
+        "a[data-kind=tile]{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.5rem;"
+        "min-height:6.25rem;border-radius:.875rem;margin-bottom:.75rem;font-size:1rem;text-align:center}"
+        "a[data-kind=tile]::before{content:'';width:1.375rem;height:2.25rem;box-sizing:border-box;"
+        "border:2px solid currentColor;border-top-width:.4375rem;border-radius:.375rem;color:var(--text)}"
+        "a[data-kind=tile][data-value='90']::before{transform:rotate(90deg)}"
+        "a[data-kind=tile][data-value='180']::before{transform:rotate(180deg)}"
+        "a[data-kind=tile][data-value='270']::before{transform:rotate(270deg)}"
+        "a[data-kind=tile][data-checked=true]{background:var(--accent-soft);color:var(--accent-text);"
+        "box-shadow:inset 0 0 0 2px var(--accent);font-weight:600}"
+        "a[data-kind=tile][data-checked=true]::before{color:var(--accent-text)}"
+        // Calibration illustration: a pen body with its display, turned 90deg
+        // in step two. Script-free; reduced motion shows the final pose.
+        "a[data-kind=hero]{display:flex;flex-direction:column;align-items:center;text-align:center;"
+        "padding:.75rem 1rem .25rem;font-size:1.25rem;font-weight:600;gap:1rem}"
+        "a[data-kind=hero]::before{content:'';box-sizing:border-box;width:3rem;height:8.5rem;margin:.5rem 0;"
+        "border:3px solid currentColor;border-radius:1.5rem;transform-origin:center;"
+        "background:linear-gradient(var(--accent-soft),var(--accent-soft)) 50% 1rem/1.5rem 3rem no-repeat,var(--card)}"
+        "a[data-kind=hero][data-rotation-landscape=true]::before{width:8.5rem;height:3rem;margin:3.25rem 0;"
+        "background-position:1rem 50%;background-size:3rem 1.5rem}"
+        "a[data-kind=hero]::after{display:none}"
+        "a[data-kind=hero][data-rotation-demo='2']::after{content:'';display:block;position:absolute;"
+        "top:.25rem;left:calc(50% - 5rem);width:10rem;height:10rem;box-sizing:border-box;border-radius:50%;"
+        "border:3px solid transparent;border-top-color:var(--accent);border-left-color:var(--accent);"
+        "animation:pen-calibrate-arc 2600ms ease-in-out infinite}"
         "@keyframes pen-calibrate-turn{0%{transform:rotate(0);opacity:0}10%,18%{transform:rotate(0);opacity:1}"
-        "68%,86%{transform:rotate(90deg);opacity:1}96%,100%{transform:rotate(90deg);opacity:0}}"
-        "a[data-rotation-demo='2']::before{animation:pen-calibrate-turn 2600ms cubic-bezier(.16,1,.3,1) infinite}"
-        "@media(max-height:360px){main:has(a[data-rotation-demo='1'],a[data-rotation-demo='2']) h1{font-size:20px;margin:0 0 6px}"
-        "#pen-rows:has(a[data-rotation-demo='1'],a[data-rotation-demo='2']){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 10px;align-items:start}"
-        "a[data-rotation-demo]:not([data-rotation-demo='0']){grid-row:span 4;min-height:140px;padding-top:112px}"
-        "a[data-rotation-demo]:not([data-rotation-demo='0'])::before{left:calc(50% - 20px);top:10px;width:40px;height:96px;line-height:32px}"
-        "a[data-rotation-landscape=true]:not([data-rotation-demo='0'])::before{left:calc(50% - 48px);top:38px;width:96px;height:40px}}"
-        "@media(prefers-reduced-motion:reduce){a[data-rotation-demo='2']::before{animation:none;transform:rotate(90deg)}}"
-        "[aria-disabled=true]{opacity:.6}.danger{color:var(--danger)}";
-  html_+="html[data-theme=dark]{color-scheme:dark;background:#292a2d;color:#e8eaed;--row:#3c4043;--danger:#f28b82}"
-         "html[data-theme=light]{color-scheme:light;background:#f1f3f4;color:#202124;--row:#fff;--danger:#a52119}";
+        "68%,86%{transform:rotate(-90deg);opacity:1}96%,100%{transform:rotate(-90deg);opacity:0}}"
+        "@keyframes pen-calibrate-arc{0%,12%{opacity:0}30%,70%{opacity:1}90%,100%{opacity:0}}"
+        "a[data-kind=hero][data-rotation-demo='2']::before{animation:pen-calibrate-turn 2600ms cubic-bezier(.16,1,.3,1) infinite}"
+        "html[data-layout=compact] a[data-kind=hero]{font-size:1.125rem;gap:.5rem;padding-top:.25rem}"
+        "html[data-layout=compact] a[data-kind=hero]::before{width:2.25rem;height:6rem;margin:.75rem 0 .25rem;"
+        "background-position:50% .75rem;background-size:1.125rem 2.25rem}"
+        "html[data-layout=compact] a[data-kind=hero][data-rotation-landscape=true]::before{width:6rem;height:2.25rem;"
+        "margin:1.875rem 0;background-position:.75rem 50%;background-size:2.25rem 1.125rem}"
+        "html[data-layout=compact] a[data-kind=hero][data-rotation-demo='2']::after{top:-.25rem;"
+        "left:calc(50% - 3.75rem);width:7.5rem;height:7.5rem}"
+        "a img{width:2.5rem;height:2.5rem;object-fit:contain;float:left;margin:0 .75rem 0 0}"
+        "a:has(img){display:block;min-height:3.5rem}a:has(img)::before{display:none}"
+        "a:has(img)::after{display:block}"
+        "a[data-gallery=true] img{float:none;display:block;width:100%;height:11.25rem;margin:0 0 .5rem}"
+        ".danger{color:var(--danger)}"
+        // A destructive follow-up inside a card belongs to the row above it.
+        "a.danger[data-kind=action]{grid-template-columns:1fr;text-align:right;min-height:2.25rem;"
+        "padding-top:0;font-size:.9375rem}"
+        "html[data-layout=single] a.danger[data-kind=action][data-edge]{background:var(--card)}"
+        "a[data-command=false]{cursor:default}"
+        "html a[href]:active{background:var(--pressed)}"
+        "a[href]:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}"
+        "[aria-disabled=true]{opacity:.45}"
+        // Long lists (history, bookmarks): one column on every screen, fixed
+        // two-line rows so an unloaded stretch is an exact spacer height, and
+        // a trailing x control in each row's card.
+        "main:has(>#pen-rows>a[data-kind=remove]),main:has(>#pen-rows>a[data-kind=spacer]){max-width:42.5rem}"
+        "#pen-rows:has(>a[data-kind=remove]){grid-template-columns:minmax(0,1fr) auto;column-gap:0}"
+        "html #pen-rows:has(>a[data-kind=remove])>a{grid-column:1/-1}"
+        "html #pen-rows:has(>a[data-kind=remove])>a:has(+a[data-kind=remove]){grid-column:1}"
+        "html #pen-rows:has(>a[data-kind=remove])>a[data-kind=remove]{grid-column:2}"
+        "html #pen-rows:has(>a[data-kind=remove])>a[data-edge]{height:4rem;min-height:0;margin-bottom:0;"
+        "border-radius:0;background:var(--card)}"
+        "html #pen-rows:has(>a[data-kind=remove])>a[data-edge=last],"
+        "html #pen-rows:has(>a[data-kind=remove])>a[data-edge=single]{margin-bottom:.5rem}"
+        "html #pen-rows:has(>a[data-kind=remove])>a[data-edge=middle]:not([data-kind=remove]),"
+        "html #pen-rows:has(>a[data-kind=remove])>a[data-edge=last]:not([data-kind=remove]){"
+        "background:linear-gradient(var(--hairline),var(--hairline)) no-repeat 1rem 0/calc(100% - 1rem) 1px,var(--card)}"
+        "html #pen-rows:has(>a[data-kind=remove])>a[data-kind=remove][data-edge=middle],html #pen-rows:has(>a[data-kind=remove])>a[data-kind=remove][data-edge=last]{"
+        "background:linear-gradient(var(--hairline),var(--hairline)) no-repeat 0 0/100% 1px,var(--card)}"
+        "html #pen-rows:has(>a[data-kind=remove])>a[data-edge=first]{border-top-left-radius:.875rem}"
+        "html #pen-rows:has(>a[data-kind=remove])>a[data-edge=last]{border-bottom-left-radius:.875rem}"
+        "html #pen-rows:has(>a[data-kind=remove])>a[data-edge=single]{border-radius:.875rem 0 0 .875rem}"
+        "html #pen-rows:has(>a[data-kind=remove])>a[data-kind=remove][data-edge=first]{border-radius:0 .875rem 0 0}"
+        "html #pen-rows:has(>a[data-kind=remove])>a[data-kind=remove][data-edge=last]{border-radius:0 0 .875rem 0}"
+        "html #pen-rows:has(>a[data-kind=remove])>a[data-kind=remove][data-edge=single]{border-radius:0 .875rem .875rem 0}"
+        "#pen-rows:has(>a[data-kind=remove])>a[data-index]:not([data-index='-1']){display:block;"
+        "white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.5rem;padding:.5rem 1rem}"
+        "#pen-rows:has(>a[data-kind=remove])>a[data-index]:not([data-index='-1'])::after{display:block;"
+        "overflow:hidden;text-overflow:ellipsis;line-height:1.25rem}"
+        "#pen-rows:has(>a[data-kind=remove])>a[data-index]:not([data-index='-1'])::before{display:none}"
+        "a[data-kind=remove]{display:flex;align-items:center;justify-content:center;width:3.5rem;"
+        "padding:0;font-size:0;color:var(--muted)}"
+        "a[data-kind=remove]::before{content:'\\00d7';font-size:1.625rem;line-height:1;color:var(--muted)}"
+        "a[data-kind=remove]::after{display:none}"
+        "html #pen-rows>a[data-kind=spacer],html #pen-rows>a[data-kind=loading]{grid-column:1/-1}"
+        // Unloaded rows above the window read as the same card: blank rows
+        // with their hairlines, continuing into the first loaded entry.
+        "html #pen-rows>a[data-kind=spacer]{display:block;padding:0;min-height:0;margin:0;"
+        "height:calc(attr(data-index type(<number>),0)*4rem);border-radius:.875rem .875rem 0 0;"
+        "background:repeating-linear-gradient(transparent 0 calc(4rem - 1px),var(--hairline) calc(4rem - 1px) 4rem) "
+        "no-repeat 1rem 0/calc(100% - 1rem) 100%,var(--card)}"
+        "html #pen-rows:has(>a[data-kind=remove])>a[data-kind=spacer]+a[data-edge],"
+        "html #pen-rows:has(>a[data-kind=remove])>a[data-kind=spacer]+a+a[data-kind=remove][data-edge]"
+        "{border-top-left-radius:0;border-top-right-radius:0}"
+        "a[data-kind=spacer]::before,a[data-kind=spacer]::after{display:none}"
+        "a[data-kind=loading]{display:flex;justify-content:center;gap:.5rem;background:none;min-height:3rem;"
+        "font-size:.875rem;color:var(--muted)}"
+        "a[data-kind=loading]::before{content:'';width:1rem;height:1rem;border-radius:50%;"
+        "border:2px solid currentColor;border-right-color:transparent;animation:pen-spin .8s linear infinite}"
+        "@media(prefers-reduced-motion:reduce){main,a::before,a::after{animation:none!important;transition:none}"
+        "a[data-kind=hero][data-rotation-demo='2']::before{transform:rotate(-90deg)}}";
   html_+="</style><main data-pen-owner='"+nonce_+"'><h1 id=pen-heading>"+heading+"</h1><section id=pen-rows>";
   for (size_t i=0;i<rows_.size();++i) {
     const auto& row=rows_[i];
@@ -170,7 +378,12 @@ void InternalPage::Present(const GURL& route,std::u16string title,std::vector<In
         " id=pen-row-"+row.id+" data-command="+(row.action?"true":"false")+
         " aria-disabled="+(row.enabled?"false":"true")+" data-gallery="+(row.gallery?"true":"false")+
         " data-rotation-demo="+base::NumberToString(std::clamp(row.rotation_demo,0,3))+
-        " data-rotation-landscape="+(row.rotation_landscape?"true":"false");
+        " data-rotation-landscape="+(row.rotation_landscape?"true":"false")+
+        " data-kind="+row.kind+(row.edge.empty()?std::string():" data-edge="+row.edge)+
+        " data-checked="+(row.checked?"true":"false")+
+        " data-detail=\""+base::EscapeForHTML(base::UTF16ToUTF8(row.detail))+"\""+
+        " data-value=\""+base::EscapeForHTML(base::UTF16ToUTF8(row.value))+"\""+
+        " data-index="+base::NumberToString(std::clamp(row.index,-1,1<<24));
     if (row.action && row.enabled) {
       const auto href=row.destination.is_valid()?row.destination.spec():("/.action/"+nonce_+"/"+tokens_by_id_.at(row.id));
       html_+="<a"+attrs+" href=\""+base::EscapeForHTML(href)+"\">"+label+"</a>";
@@ -202,6 +415,24 @@ void InternalPage::SetInteractive(bool interactive) {
 }
 
 void InternalPage::SetChangedCallback(base::RepeatingClosure changed) { changed_=std::move(changed); }
+void InternalPage::SetVisibleRowsCallback(base::RepeatingCallback<void(int,int)> visible) {
+  visible_rows_=std::move(visible);
+}
+void InternalPage::BindHost(mojo::PendingAssociatedReceiver<mojom::InternalPageHost> receiver,
+                            content::RenderFrameHost* frame) {
+  auto* contents=frame?content::WebContents::FromRenderFrameHost(frame):nullptr;
+  auto* page=contents?FromWebContents(contents):nullptr;
+  if (page && frame->IsInPrimaryMainFrame()) page->host_receivers_.Bind(frame,std::move(receiver));
+}
+void InternalPage::ReportVisibleRows(const std::string& route,const std::string& owner,int32_t first,int32_t last) {
+  // Only the committed, current owner document may steer list loading.
+  auto* sender=host_receivers_.GetCurrentTargetFrame();
+  auto* frame=GetWebContents().GetPrimaryMainFrame();
+  if (!sender || sender!=frame || committed_document_.AsRenderFrameHostIfValid()!=frame ||
+      route!=route_.spec() || owner!=nonce_ || first<0 || last<first || last>(1<<24) ||
+      visible_rows_.is_null()) return;
+  visible_rows_.Run(first,last);
+}
 void InternalPage::Changed() { if (!changed_.is_null()) changed_.Run(); }
 void InternalPage::RenderFrameCreated(content::RenderFrameHost*) { Changed(); }
 void InternalPage::DidFinishNavigation(content::NavigationHandle* nav) {
@@ -231,11 +462,14 @@ void InternalPage::UpdateRows() {
     const auto href=command && row.enabled?(row.destination.is_valid()?row.destination.spec():
         route_.Resolve("/.action/"+nonce_+"/"+tokens_by_id_.at(row.id)).spec()):std::string();
     rows.push_back(mojom::InternalRow::New(row.id,base::UTF16ToUTF8(row.text),href,command,row.enabled,row.danger,
-        ImageUrl(row),row.gallery,static_cast<uint8_t>(std::clamp(row.rotation_demo,0,3)),row.rotation_landscape));
+        ImageUrl(row),row.gallery,static_cast<uint8_t>(std::clamp(row.rotation_demo,0,3)),row.rotation_landscape,
+        row.kind,base::UTF16ToUTF8(row.detail),base::UTF16ToUTF8(row.value),row.checked,row.edge,
+        std::clamp(row.index,-1,1<<24)));
   }
   mojo::AssociatedRemote<mojom::CenteredIme> presentation;
   frame->GetRemoteAssociatedInterfaces()->GetInterface(&presentation);
-  presentation->UpdateInternalPage(route_.spec(),nonce_,base::UTF16ToUTF8(title_),std::move(rows),dark_,top_padding_,edge_padding_);
+  presentation->UpdateInternalPage(route_.spec(),nonce_,base::UTF16ToUTF8(title_),std::move(rows),dark_,top_padding_,edge_padding_,
+      static_cast<float>(scale_),layout_);
 }
 void InternalPage::DidStopLoading() { UpdateRows(); Changed(); }
 void InternalPage::PrimaryMainFrameRenderProcessGone(base::TerminationStatus) {

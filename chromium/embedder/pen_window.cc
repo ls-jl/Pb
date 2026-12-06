@@ -852,7 +852,9 @@ bool Window::ApplyOrientation(const pen_orientation_state& state) {
     root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();UpdateToolbar();
     ScheduleGeometryLayout();
   }
-  if(panel_==Panel::kRotation || panel_==Panel::kPageTools)RebuildPanel();
+  // Menu sheet and internal pages are laid out from the screen size and UI scale.
+  if(panel_==Panel::kRotation || panel_==Panel::kPageTools || panel_==Panel::kMenu ||
+     (internal_view_ && internal_view_->GetVisible() && panel_!=Panel::kEdit && panel_!=Panel::kConfirm))RebuildPanel();
   if(!orientation_calibration_prompted_ && state.automatic && state.sensor==PEN_ORIENT_OK &&
      state.reason==PEN_ORIENT_CALIBRATION_REQUIRED && state.phase==PEN_ORIENT_IDLE &&
      panel_==Panel::kNone && !fullscreen_ && widget_->IsActive() &&

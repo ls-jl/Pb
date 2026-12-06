@@ -1,0 +1,158 @@
+diff --git a/third_party/blink/public/web/web_pen_internal_page.h b/third_party/blink/public/web/web_pen_internal_page.h
+index 41d6fb0..fd6671f 100644
+--- a/third_party/blink/public/web/web_pen_internal_page.h
++++ b/third_party/blink/public/web/web_pen_internal_page.h
+@@ -14,10 +14,20 @@ struct WebPenInternalRow {
+   bool gallery = false;
+   int rotation_demo = 0;
+   bool rotation_landscape = false;
++  // Presentation role, second line, trailing value, toggle/selection state,
++  // card position and long-list position (or spacer row count).
++  WebString kind, detail, value;
++  bool checked = false;
++  WebString edge;
++  int index = -1;
+ };
+ // Only the browser-owned, script-disabled internal document can be updated.
+ BLINK_EXPORT bool PresentPenInternalPage(
+     const WebElement& main, const WebString& owner, const WebString& title,
+-    const std::vector<WebPenInternalRow>& rows, bool dark, int top, int side);
++    const std::vector<WebPenInternalRow>& rows, bool dark, int top, int side,
++    double scale, const WebString& layout);
++// First and last data-index of the long-list rows intersecting the viewport.
++BLINK_EXPORT bool PenInternalPageVisibleRows(const WebElement& main,
++                                             int* first, int* last);
+ }  // namespace blink
+ #endif
+diff --git a/third_party/blink/renderer/core/exported/web_element.cc b/third_party/blink/renderer/core/exported/web_element.cc
+index 38b45cf..a9ba126 100644
+--- a/third_party/blink/renderer/core/exported/web_element.cc
++++ b/third_party/blink/renderer/core/exported/web_element.cc
+@@ -29,6 +29,8 @@
+  */
+ 
+ #include "third_party/blink/public/web/web_element.h"
++
++#include <algorithm>
+ #include "third_party/blink/public/web/web_pen_internal_page.h"
+ #include "third_party/blink/renderer/core/geometry/dom_rect.h"
+ 
+@@ -565,12 +567,15 @@ bool PresentPenInternalPage(const WebElement& web_main,
+                             const WebString& owner,
+                             const WebString& title,
+                             const std::vector<WebPenInternalRow>& rows,
+-                            bool dark, int top, int side) {
++                            bool dark, int top, int side,
++                            double scale, const WebString& layout) {
+   Element* main = web_main;
++  const auto layout_name = layout.Utf8();
+   if (!main || !main->GetDocument().Url().ProtocolIs("chromium") ||
+       !main->GetDocument().GetFrame() ||
+       !main->GetDocument().GetFrame()->IsOutermostMainFrame() ||
+-      owner.IsEmpty() || rows.size() > 4096 ||
++      owner.IsEmpty() || rows.size() > 4096 || !(scale >= 0.5 && scale <= 3) ||
++      (layout_name != "single" && layout_name != "wide" && layout_name != "compact") ||
+       main->getAttribute(AtomicString("data-pen-owner")) != AtomicString(owner))
+     return false;
+   auto& doc = main->GetDocument();
+@@ -588,14 +593,26 @@ bool PresentPenInternalPage(const WebElement& web_main,
+         "/.image/" + owner.Utf8() + "/";
+     if (!image.empty() && (image.size() > 512 || !image.starts_with(image_prefix)))
+       return false;
++    static constexpr const char* kKinds[] = {
++        "section", "link", "toggle", "choice", "info", "action", "option",
++        "primary", "danger", "hero", "note", "alert", "status", "steps",
++        "tile", "remove", "spacer", "loading"};
++    const auto kind = row.kind.Utf8();
++    const auto edge = row.edge.Utf8();
++    const auto text = row.detail.Utf8().size() + row.value.Utf8().size();
++    if (std::ranges::find(kKinds, kind) == std::end(kKinds) ||
++        (!edge.empty() && edge != "first" && edge != "middle" &&
++         edge != "last" && edge != "single") ||
++        row.index < -1 || row.index > (1 << 24))
++      return false;
+     if (row.rotation_demo < 0 || row.rotation_demo > 3 ||
+         id.empty() || id.size() > 96 ||
+         id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-") != std::string::npos ||
+         !ids.insert(AtomicString(row.id)).is_new_entry ||
+-        label.size() + href.size() > 512 * 1024 - total ||
++        label.size() + href.size() + text > 512 * 1024 - total ||
+         (!href.empty() && !KURL(row.href).ProtocolIs("chromium")))
+       return false;
+-    total += label.size() + href.size();
++    total += label.size() + href.size() + text;
+   }
+   struct Position { AtomicString id; double top; };
+   std::vector<Position> previous;
+@@ -639,6 +656,16 @@ bool PresentPenInternalPage(const WebElement& web_main,
+     set(AtomicString("data-rotation-demo"), AtomicString(String::Number(row.rotation_demo)));
+     set(AtomicString("data-rotation-landscape"),
+         AtomicString(row.rotation_landscape ? "true" : "false"));
++    // Presentation attributes; the document's own stylesheet draws them.
++    set(AtomicString("data-kind"), AtomicString(row.kind));
++    if (row.edge.IsEmpty())
++      element->removeAttribute(AtomicString("data-edge"));
++    else
++      set(AtomicString("data-edge"), AtomicString(row.edge));
++    set(AtomicString("data-checked"), AtomicString(row.checked ? "true" : "false"));
++    set(AtomicString("data-detail"), AtomicString(row.detail));
++    set(AtomicString("data-value"), AtomicString(row.value));
++    set(AtomicString("data-index"), AtomicString(String::Number(row.index)));
+     // The script-disabled document supplies the bounded CSS animation.
+     auto* picture = DynamicTo<Element>(element->firstChild());
+     if (!row.image.IsEmpty()) {
+@@ -677,8 +704,13 @@ bool PresentPenInternalPage(const WebElement& web_main,
+     if (heading->textContent() != String(title))
+       heading->setTextContent(title);
+   doc.setTitle(title);
+-  if (auto* html = doc.documentElement())
++  if (auto* html = doc.documentElement()) {
+     html->setAttribute(AtomicString("data-theme"), AtomicString(dark ? "dark" : "light"));
++    // Pen UI scale: every internal-page length is in rem.
++    html->setAttribute(AtomicString("data-layout"), AtomicString(layout));
++    html->setAttribute(html_names::kStyleAttr, AtomicString(
++        "font-size:" + String::Number(16 * scale) + "px"));
++  }
+   if (auto* body = doc.body())
+     body->setAttribute(html_names::kStyleAttr, AtomicString(
+         "padding:" + String::Number(std::clamp(top, 0, 4096)) + "px " +
+@@ -712,4 +744,39 @@ bool PresentPenInternalPage(const WebElement& web_main,
+   }
+   return true;
+ }
++bool PenInternalPageVisibleRows(const WebElement& web_main, int* first,
++                                int* last) {
++  Element* main = web_main;
++  if (!main || !first || !last ||
++      !main->GetDocument().Url().ProtocolIs("chromium") ||
++      !main->GetDocument().GetFrame() ||
++      !main->GetDocument().GetFrame()->IsOutermostMainFrame() ||
++      !main->GetDocument().domWindow())
++    return false;
++  auto& doc = main->GetDocument();
++  auto* list = doc.getElementById(AtomicString("pen-rows"));
++  if (!list || !main->contains(list))
++    return false;
++  const double height = doc.domWindow()->innerHeight();
++  *first = *last = -1;
++  for (Node* child = list->firstChild(); child; child = child->nextSibling()) {
++    auto* element = DynamicTo<Element>(child);
++    if (!element || element->getAttribute(AtomicString("data-kind")) ==
++                        AtomicString("spacer"))
++      continue;
++    bool ok = false;
++    const int index = element->getAttribute(AtomicString("data-index"))
++                          .GetString().ToInt(&ok);
++    if (!ok || index < 0)
++      continue;
++    auto* rect = element->GetBoundingClientRect();
++    if (rect->bottom() <= 0 || rect->top() >= height)
++      continue;
++    if (*first < 0 || index < *first)
++      *first = index;
++    *last = std::max(*last, index);
++  }
++  return *first >= 0;
++}
++
+ }  // namespace blink

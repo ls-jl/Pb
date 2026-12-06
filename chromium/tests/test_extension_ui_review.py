@@ -265,6 +265,7 @@ class Window {
     ++rebuilds;controls.clear();
     std::vector<int> internal_rows;
     auto info=[](const char*,std::u16string) {};
+    auto style=[](const char*,std::u16string={},std::u16string={},bool=false) {};
     auto row=[this](std::u16string text,std::function<void()> callback,
         bool=false,bool enabled=true) {controls.push_back({std::move(text),std::move(callback),enabled,{}});};
     auto link=[this](std::u16string text,GURL target,bool enabled=true){

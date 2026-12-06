@@ -30,7 +30,7 @@ struct Dialogs {
 };
 struct Window {
   struct {struct {Preferences settings;}profile;}state_;
-  bool closing_=false,exiting_=false,pending_restart_=false,proxy_saving_=false;
+  bool closing_=false,exiting_=false,pending_restart_=false,proxy_saving_=false,proxy_enable_manual_=false;
   Panel panel_=Panel::kProxy;
   uint64_t panel_epoch_=1;
   std::string edit_kind_;
@@ -45,10 +45,18 @@ struct Window {
   bool AcceptPanelReply(uint64_t epoch)const {
     return !closing_ && !exiting_ && !pending_restart_ && epoch==panel_epoch_;
   }
+  unsigned edits=0;
+  void BeginEdit(std::string kind,std::string,bool){++edits;edit_kind_=std::move(kind);panel_=Panel::kEdit;proxy_enable_manual_=false;}
   void SavePreference(std::string key,std::string value,bool global) {
-    assert(!global);saves.emplace_back(std::move(key),std::move(value));
+    assert(!global);
+    // Production commits the mode with the server when enabling manual.
+    if(key=="proxy_server" && std::exchange(proxy_enable_manual_,false)) saves.emplace_back("proxy_mode","manual");
+    saves.emplace_back(std::move(key),std::move(value));
   }
-  void Complete(){auto [key,value]=saves.back();state_.profile.settings[key]=value;proxy_saving_=false;}
+  void Complete(){
+    for(const auto& [key,value]:saves)state_.profile.settings[key]=value;
+    proxy_saving_=false;
+  }
   void ChangePreference(std::string,std::string,bool);
 };
 #include "proxy_settings_method.inc"
@@ -56,8 +64,23 @@ struct Window {
 int main() {
   using pen::Window;using pen::Panel;
   Window w;
+  // Manual without a valid server edits the server first.
   w.ChangePreference("proxy_mode","manual",false);
   assert(w.saves.empty() && !w.proxy_saving_ && !w.dialogs_->reply);
+  assert(w.edits==1 && w.panel_==Panel::kEdit && w.edit_kind_=="proxy_server" && w.proxy_enable_manual_);
+  {
+    Window enable;enable.ChangePreference("proxy_mode","manual",false);
+    enable.ChangePreference("proxy_server","http://127.0.0.1:7890",false);
+    assert(enable.saves.size()==2 && enable.saves[0]==std::make_pair(std::string("proxy_mode"),std::string("manual")));
+    assert(!enable.dialogs_->reply && !enable.proxy_enable_manual_);
+    Window remote;remote.ChangePreference("proxy_mode","manual",false);
+    remote.ChangePreference("proxy_server","http://192.168.0.9:8080",false);
+    assert(remote.dialogs_->reply && remote.saves.empty());
+    remote.dialogs_->Answer(false);assert(!remote.proxy_enable_manual_ && remote.saves.empty());
+  }
+  // Any other mode cancels a pending manual activation.
+  w.ChangePreference("proxy_mode","direct",false);assert(!w.proxy_enable_manual_);w.Complete();
+  w.panel_=Panel::kProxy;w.saves.clear();
   w.ChangePreference("proxy_server","http://192.168.0.2:7890",false);
   assert(w.saves.size()==1 && w.proxy_saving_ && !w.dialogs_->reply);
   // Slow disk cannot race a remote endpoint change against enabling manual.

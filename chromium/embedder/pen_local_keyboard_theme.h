@@ -38,6 +38,24 @@ constexpr uint32_t KeyboardBlend(uint32_t under, uint32_t over, int alpha) {
       : 0xff000000u|mix(under,over,16,alpha)|mix(under,over,8,alpha)|mix(under,over,0,alpha);
 }
 
+// Browser chrome (panels, menu, internal pages). Same semantic colors as the
+// keyboard so the whole device reads as one system; card surfaces sit on a
+// slightly darker page so grouped rows need no borders.
+struct ChromeColors {
+  uint32_t page, card, text, muted, hairline, pressed, accent, accent_text;
+  uint32_t accent_soft, on_accent, danger, danger_soft, disabled_text;
+};
+constexpr ChromeColors ChromePalette(bool dark) {
+  const auto c=PenChatPalette(dark);
+  const uint32_t page=dark ? c.keyboard_background : c.keyboard_canvas;
+  const uint32_t card=dark ? c.keyboard_canvas : c.background;
+  const uint32_t danger=dark ? 0xfff28b82 : 0xffc5221f;
+  return {page,card,c.text,c.muted,KeyboardBlend(card,c.border,dark ? 160 : 200),
+          c.border,c.accent,dark ? 0xff8aa6ff : 0xff2457c5,
+          KeyboardBlend(card,c.accent,dark ? 56 : 30),0xffffffff,danger,
+          KeyboardBlend(card,danger,dark ? 40 : 26),c.disabled_text};
+}
+
 // PenChat KeyboardDesign values in browser pixels (fixed device scale 1).
 struct KeyboardDesignTokens {
   int key_radius=9, primary_radius=10, input_radius=8, candidate_radius=6;
