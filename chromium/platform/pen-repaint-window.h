@@ -7,10 +7,13 @@
 #if defined(PEN_REPAINT_WINDOW_TRIAL) && PEN_REPAINT_WINDOW_TRIAL != 7 && PEN_REPAINT_WINDOW_TRIAL != 11 && PEN_REPAINT_WINDOW_TRIAL != 13
 #error Only the isolated 7/11/13 millisecond repaint trial is supported
 #endif
+#if defined(PEN_KMS_FLIP_COMPLETION_TRIAL) && PEN_KMS_FLIP_COMPLETION_TRIAL != 1
+#error Only the explicit flip-event trial is supported
+#endif
 
 static inline bool pen_repaint_trial_authorized(const char *diagnostics,const char *lease)
 {
-#ifdef PEN_REPAINT_WINDOW_TRIAL
+#if defined(PEN_REPAINT_WINDOW_TRIAL) || defined(PEN_KMS_FLIP_COMPLETION_TRIAL)
     if(!diagnostics || strcmp(diagnostics,"1") || !lease || !*lease)return false;
     unsigned seconds=0,digits=0;
     for(const char *p=lease;*p;++p){

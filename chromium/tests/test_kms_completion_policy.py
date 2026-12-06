@@ -1,9 +1,23 @@
 from pathlib import Path
-import copy,sys,unittest
+import subprocess,sys,tempfile,unittest
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from kms_completion_policy import DEFINE,command_enabled,platform_enabled,verify_manifest,verify_launch
 
 class Policy(unittest.TestCase):
+    def test_backend_authorization(self):
+        root=Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory(prefix='pb-kms-auth-') as tmp:
+            src=Path(tmp)/'auth.c';binary=Path(tmp)/'auth'
+            src.write_text('#include <assert.h>\n#include "pen-repaint-window.h"\nint main(void){'
+                'assert(!pen_repaint_trial_authorized(0,"900"));'
+                'assert(!pen_repaint_trial_authorized("1","0"));'
+                'assert(!pen_repaint_trial_authorized("1","0900x"));'
+                'assert(pen_repaint_trial_authorized("1","900"));'
+                'assert(pen_repaint_window(9,true)==9);}\n')
+            subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror',
+                '-DPEN_KMS_FLIP_COMPLETION_TRIAL=1','-I'+str(root/'chromium/platform'),
+                str(src),'-o',str(binary)],check=True)
+            subprocess.run([str(binary)],check=True)
     def candidate(self):
         return dict(engine='pen_browser',distribution_variant='gpu-private',
             platform=dict(available='cooperative',build=dict(
