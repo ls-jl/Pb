@@ -52,6 +52,7 @@ python3 chromium/tests/test_heap_lease.py
 python3 chromium/tests/test_build_support.py
 python3 chromium/tests/test_source_builder_contract.py
 python3 chromium/tests/test_chrome_control_updates.py
+python3 chromium/tests/test_page_zoom_controls.py
 python3 scripts/test_standalone_policy.py
 python3 chromium/tests/test_package_launch.py
 python3 chromium/tests/test_package_build_inputs.py

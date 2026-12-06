@@ -298,7 +298,7 @@ class Window final : public content::WebContentsDelegate,
   void ApplyPreferences(bool reload);
   void ApplyPreferenceEffects(const PreferenceEffects&);
   bool AcceptPanelReply(uint64_t epoch) const;
-  void ApplyPageZoom();
+  bool ApplyPageZoom();
   void RequestPageZoom(int percent);
   void FlushPageZoom();
   void RefreshToolbarInputWidgets();
@@ -506,6 +506,7 @@ class Window final : public content::WebContentsDelegate,
   bool page_canvas_fit_ = false;
   int temporary_page_zoom_ = 0;
   PageZoomUpdate page_zoom_update_;
+  uint64_t page_zoom_epoch_ = 0;
   base::OneShotTimer page_zoom_timer_;
   raw_ptr<views::View> recovery_host_ = nullptr;
   raw_ptr<CapsuleAddressField> address_ = nullptr;

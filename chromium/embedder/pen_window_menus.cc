@@ -69,6 +69,7 @@
 #include "content/browser/renderer_host/render_widget_host_impl.h"
 #include "ui/gfx/geometry/transform.h"
 #include "ui/gfx/paint_vector_icon.h"
+#include "ui/gfx/vector_icon_types.h"
 #include "ui/compositor/layer.h"
 #include "ui/compositor/layer_animator.h"
 #include "ui/compositor/scoped_layer_animation_settings.h"
@@ -152,10 +153,10 @@ std::u16string OutputName(const BluetoothOutput& output,std::u16string fallback)
   }
   return label.empty()?std::move(fallback):std::move(label);
 }
-class PageZoomSlider final : public views::Slider {
-  METADATA_HEADER(PageZoomSlider,views::Slider)
+class PercentSlider final : public views::Slider {
+  METADATA_HEADER(PercentSlider,views::Slider)
  public:
-  PageZoomSlider(views::SliderListener* listener,bool dark) : views::Slider(listener),dark_(dark) {
+  PercentSlider(views::SliderListener* listener,bool dark) : views::Slider(listener),dark_(dark) {
     SetValueIndicatorRadius(kInset);
   }
 
@@ -185,7 +186,168 @@ class PageZoomSlider final : public views::Slider {
   static constexpr float kInset=12;
   const bool dark_;
 };
-BEGIN_METADATA(PageZoomSlider)
+BEGIN_METADATA(PercentSlider)
+END_METADATA
+
+// BSD glyph from //chrome/app/vector_icons/remove.icon, without a Chrome UI dependency.
+constexpr gfx::PathElement kZoomOutPath[] = {
+    gfx::CANVAS_DIMENSIONS,16,gfx::FILL_RULE_NONZERO,gfx::MOVE_TO,4.42f,8.69f,
+    gfx::R_ARC_TO,.67f,.67f,0,0,1,-.49f,-.2f,
+    gfx::R_ARC_TO,.66f,.66f,0,0,1,-.2f,-.49f,
+    gfx::R_CUBIC_TO,0,-.19f,.07f,-.36f,.2f,-.49f,
+    gfx::R_ARC_TO,.67f,.67f,0,0,1,.49f,-.2f,gfx::R_H_LINE_TO,7.16f,
+    gfx::R_CUBIC_TO,.19f,0,.35f,.07f,.49f,.2f,
+    gfx::R_ARC_TO,.66f,.66f,0,0,1,.2f,.49f,
+    gfx::R_ARC_TO,.68f,.68f,0,0,1,-.2f,.49f,
+    gfx::R_ARC_TO,.67f,.67f,0,0,1,-.49f,.2f,gfx::CLOSE};
+constexpr gfx::VectorIconRep kZoomOutReps[]={{kZoomOutPath}};
+constexpr gfx::VectorIcon kZoomOutIcon(kZoomOutReps,1,"pen-zoom-out");
+
+class PageZoomButton final : public views::ImageButton {
+  METADATA_HEADER(PageZoomButton,views::ImageButton)
+ public:
+  explicit PageZoomButton(base::RepeatingClosure action)
+      : ImageButton(action),action_(std::move(action)) {}
+  ~PageZoomButton() override=default;
+
+ protected:
+  void OnGestureEvent(ui::GestureEvent* event) override {
+    if (!CanRepeat() || event->details().touch_points()>1) {
+      cancelled_=true;CancelRepeat();event->SetHandled();return;
+    }
+    const auto type=event->type();
+    if (type==ui::EventType::kGestureTapDown) { CancelRepeat();repeated_=false;cancelled_=false; }
+    if (type==ui::EventType::kGestureLongPress) {
+      event->SetHandled();
+      if (!cancelled_ && !repeated_ && HitTestPoint(event->location())) Repeat();
+      return;
+    }
+    if (type==ui::EventType::kGestureTapCancel || type==ui::EventType::kGestureEnd ||
+        type==ui::EventType::kGestureLongTap || type==ui::EventType::kGestureScrollBegin ||
+        type==ui::EventType::kGesturePinchBegin) {
+      if (type!=ui::EventType::kGestureTapCancel) cancelled_=true;
+      CancelRepeat();event->SetHandled();return;
+    }
+    if (type==ui::EventType::kGestureTap && (repeated_ || cancelled_)) {
+      CancelRepeat();event->SetHandled();return;
+    }
+    ImageButton::OnGestureEvent(event);
+  }
+  bool OnMousePressed(const ui::MouseEvent& event) override {
+    if ((event.flags()&(ui::EF_FROM_TOUCH|ui::EF_IS_SYNTHESIZED)) ||
+        !event.IsOnlyLeftMouseButton() || !CanRepeat() || !HitTestPoint(event.location())) return false;
+    repeated_=false;cancelled_=false;
+    repeat_timer_.Start(FROM_HERE,base::Milliseconds(450),this,&PageZoomButton::Repeat);
+    return ImageButton::OnMousePressed(event);
+  }
+  bool OnMouseDragged(const ui::MouseEvent& event) override {
+    if (!HitTestPoint(event.location())) { cancelled_=true;CancelRepeat(); }
+    return ImageButton::OnMouseDragged(event);
+  }
+  void OnMouseReleased(const ui::MouseEvent& event) override {
+    if (event.flags()&(ui::EF_FROM_TOUCH|ui::EF_IS_SYNTHESIZED)) return;
+    const bool notify=!repeated_ && !cancelled_;
+    CancelRepeat();
+    if (notify) ImageButton::OnMouseReleased(event);
+    else ImageButton::OnMouseCaptureLost();
+  }
+  void OnMouseCaptureLost() override {
+    cancelled_=true;CancelRepeat();ImageButton::OnMouseCaptureLost();
+  }
+  void VisibilityChanged(views::View* from,bool visible) override {
+    if (!visible) { cancelled_=true;CancelRepeat(); }
+    ImageButton::VisibilityChanged(from,visible);
+  }
+  void OnEnabledChanged() override {
+    if (!GetEnabled()) { cancelled_=true;CancelRepeat(); }
+    ImageButton::OnEnabledChanged();
+  }
+
+ private:
+  bool CanRepeat() const {
+    if (!GetEnabled() || !IsDrawn()) return false;
+    for (const views::View* view=this;view;view=view->parent())
+      if (!view->GetCanProcessEventsWithinSubtree()) return false;
+    return true;
+  }
+  void CancelRepeat() {
+    repeat_timer_.Stop();
+    if (GetEnabled()) SetState(STATE_NORMAL);
+  }
+  void Repeat() {
+    if (!CanRepeat()) { CancelRepeat();return; }
+    repeated_=true;SetState(STATE_PRESSED);
+    repeat_timer_.Start(FROM_HERE,base::Milliseconds(kPageZoomCadenceMs),this,&PageZoomButton::Repeat);
+    // The callback may disable or destroy this button; schedule first, then stop touching it.
+    auto action=action_;
+    action.Run();
+  }
+  const base::RepeatingClosure action_;
+  base::OneShotTimer repeat_timer_;
+  bool repeated_=false,cancelled_=false;
+};
+BEGIN_METADATA(PageZoomButton)
+END_METADATA
+
+class PageZoomControls final : public views::View {
+  METADATA_HEADER(PageZoomControls,views::View)
+ public:
+  PageZoomControls(int current,int profile,bool dark,std::u16string name,std::u16string zoom_out,
+      std::u16string zoom_in,std::u16string reset,base::RepeatingCallback<void(int)> request)
+      : current_(std::clamp(current,kPageZoomMin,kPageZoomMax)),profile_(profile),request_(std::move(request)) {
+    SetPreferredSize(gfx::Size(1,kPageToolsButtonHeight));
+    GetViewAccessibility().SetName(name);
+    auto* row=SetLayoutManager(std::make_unique<views::BoxLayout>(
+        views::BoxLayout::Orientation::kHorizontal,gfx::Insets(),8));
+    row->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kStretch);
+    auto add=[&](const gfx::VectorIcon& icon,std::u16string name,int direction) {
+      auto* button=AddChildView(std::make_unique<PageZoomButton>(
+          base::BindRepeating(&PageZoomControls::Step,base::Unretained(this),direction)));
+      button->SetPreferredSize(gfx::Size(kPageToolsButtonHeight,kPageToolsButtonHeight));
+      button->SetBackground(views::CreateRoundedRectBackground(Card(dark),8));
+      button->SetImageHorizontalAlignment(views::ImageButton::ALIGN_CENTER);
+      button->SetImageVerticalAlignment(views::ImageButton::ALIGN_MIDDLE);
+      button->SetTooltipText(name);button->GetViewAccessibility().SetName(name);
+      button->SetImageModel(views::Button::STATE_NORMAL,
+          ui::ImageModel::FromVectorIcon(icon,Foreground(dark),20));
+      button->SetImageModel(views::Button::STATE_DISABLED,
+          ui::ImageModel::FromVectorIcon(icon,SkColorSetA(Foreground(dark),0x61),20));
+      return button;
+    };
+    minus_=add(kZoomOutIcon,std::move(zoom_out),-1);
+    value_=AddChildView(std::make_unique<views::MdTextButton>(
+        base::BindRepeating(&PageZoomControls::Reset,base::Unretained(this)),u""));
+    value_->SetPreferredSize(gfx::Size(62,kPageToolsButtonHeight));
+    value_->SetCustomPadding(gfx::Insets::VH(0,2));value_->SetCornerRadius(8);
+    value_->SetBgColorOverrideDeprecated(Card(dark));value_->SetEnabledTextColors(Foreground(dark));
+    value_->SetTooltipText(reset);value_->SetAccessibleName(reset);
+    row->SetFlexForView(value_,1);
+    plus_=add(vector_icons::kAdd2Icon,std::move(zoom_in),1);
+    Preview();
+  }
+ private:
+  void Preview() {
+    value_->SetText(base::NumberToString16(current_)+u"%");
+    minus_->SetEnabled(current_>kPageZoomMin);plus_->SetEnabled(current_<kPageZoomMax);
+  }
+  void Step(int direction) {
+    const int next=StepPageZoom(current_,direction);
+    if (next==current_) return;
+    current_=next;Preview();
+    request_.Run(current_);
+  }
+  void Reset() {
+    current_=std::clamp(profile_,kPageZoomMin,kPageZoomMax);Preview();
+    request_.Run(0);
+  }
+  int current_;
+  const int profile_;
+  const base::RepeatingCallback<void(int)> request_;
+  raw_ptr<PageZoomButton> minus_;
+  raw_ptr<PageZoomButton> plus_;
+  raw_ptr<views::MdTextButton> value_;
+};
+BEGIN_METADATA(PageZoomControls)
 END_METADATA
 
 class PercentSliderControls final : public views::View, public views::SliderListener {
@@ -216,7 +378,7 @@ PercentSliderControls::PercentSliderControls(int current,int reset_value,bool da
   auto* row=SetLayoutManager(std::make_unique<views::BoxLayout>(
       views::BoxLayout::Orientation::kHorizontal,gfx::Insets(),8));
   row->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kStretch);
-  slider_=AddChildView(std::make_unique<PageZoomSlider>(this,dark));
+  slider_=AddChildView(std::make_unique<PercentSlider>(this,dark));
   slider_->GetViewAccessibility().SetName(name);
   slider_->SetTooltipText(name);
   base::flat_set<float> steps;
@@ -471,6 +633,7 @@ void Window::ApplyPreferences(bool reload) {
   if (mobile) { agent.ua_metadata_override->platform="Android";agent.ua_metadata_override->model="Dictpen"; }
   contents_->SetUserAgentOverride(agent,true);
   ApplyPageZoom();
+  UpdatePermissionStatus();
   if (reload) {
     auto& controller=contents_->GetController();
     if (auto* entry=controller.GetLastCommittedEntry()) {
@@ -479,7 +642,7 @@ void Window::ApplyPreferences(bool reload) {
     }
   }
 }
-void Window::ApplyPageZoom() {
+bool Window::ApplyPageZoom() {
   double zoom=1;
   base::StringToDouble(Preference(state_.profile.settings,"page_zoom"),&zoom);
   if (temporary_page_zoom_) zoom=temporary_page_zoom_/100.;
@@ -489,15 +652,20 @@ void Window::ApplyPageZoom() {
     zoom*=std::min(1.,PageCanvasBounds(root_->width(),root_->height(),page_ratio_,0,
         page_canvas_fit_,PageToolsRightInset()).width/980.);
   auto* map=content::HostZoomMap::GetForWebContents(contents_.get());
+  const auto* frame=contents_->GetPrimaryMainFrame();
+  const double level=blink::ZoomFactorToZoomLevel(zoom);
+  const bool temporary=frame && map->UsesTemporaryZoomLevel(frame->GetGlobalId());
+  const bool same=blink::ZoomValuesEqual(content::HostZoomMap::GetZoomLevel(contents_.get()),level);
   if ((temporary_page_zoom_ || page_ratio_) && contents_->GetPrimaryMainFrame()) {
-    map->SetTemporaryZoomLevel(contents_->GetPrimaryMainFrame()->GetGlobalId(),
-                              blink::ZoomFactorToZoomLevel(zoom));
+    if (temporary && same) return false;
+    map->SetTemporaryZoomLevel(frame->GetGlobalId(),level);
   } else {
-    if (contents_->GetPrimaryMainFrame())
-      map->ClearTemporaryZoomLevel(contents_->GetPrimaryMainFrame()->GetGlobalId());
-    content::HostZoomMap::SetZoomLevel(contents_.get(),blink::ZoomFactorToZoomLevel(zoom));
+    if (!temporary && same) return false;
+    if (temporary) map->ClearTemporaryZoomLevel(frame->GetGlobalId());
+    if (!blink::ZoomValuesEqual(content::HostZoomMap::GetZoomLevel(contents_.get()),level))
+      content::HostZoomMap::SetZoomLevel(contents_.get(),level);
   }
-  UpdatePermissionStatus();
+  return true;
 }
 void Window::RequestPageZoom(int percent) {
   if (panel_!=Panel::kPageTools || !CanToggleToolbar()) return;
@@ -506,7 +674,7 @@ void Window::RequestPageZoom(int percent) {
 }
 void Window::FlushPageZoom() {
   if (closing_ || exiting_ || pending_restart_ || !contents_ || contents_->IsCrashed() ||
-      page_zoom_update_.pending<0) return;
+      page_zoom_update_.pending<0 || page_zoom_update_.in_flight) return;
   const int64_t now=base::TimeTicks::Now().since_origin().InMilliseconds();
   const auto delay=page_zoom_update_.delay(now);
   if (delay) {
@@ -516,7 +684,19 @@ void Window::FlushPageZoom() {
   const int percent=page_zoom_update_.Take(now);
   if (temporary_page_zoom_!=percent) {
     temporary_page_zoom_=percent;
-    ApplyPageZoom();
+    const auto weak=weak_factory_.GetWeakPtr();
+    if (!ApplyPageZoom() || !weak || closing_ || exiting_ || pending_restart_) return;
+    auto* frame=contents_->GetPrimaryMainFrame();
+    if (!frame || !frame->IsRenderFrameLive()) return;
+    page_zoom_update_.in_flight=true;
+    const uint64_t epoch=++page_zoom_epoch_;
+    frame->InsertVisualStateCallback(base::BindOnce([](base::WeakPtr<Window> window,
+        uint64_t epoch,bool success) {
+      if (!window || window->page_zoom_epoch_!=epoch || window->closing_ || window->exiting_) return;
+      window->page_zoom_update_.in_flight=false;
+      if (success) window->FlushPageZoom();
+      else window->page_zoom_update_.pending=-1;
+    },weak_factory_.GetWeakPtr(),epoch));
   }
 }
 bool Window::KeyboardLandscapeInPortrait() const {
@@ -1079,10 +1259,9 @@ void Window::RebuildPanel(int scroll_offset) {
       base::StringToDouble(Preference(state_.profile.settings,"page_zoom"),&default_zoom);
       const int profile=std::lround(default_zoom*100);
       const int selected=page_zoom_update_.pending>=0?page_zoom_update_.pending:temporary_page_zoom_;
-      list->AddChildView(std::make_unique<PercentSliderControls>(selected?selected:profile,profile,
-          dark_,Text("page_tools_zoom"),Text("page_tools_reset_zoom"),
-          base::BindRepeating(&Window::RequestPageZoom,weak_factory_.GetWeakPtr()),
-          kPageZoomMin,kPageZoomMax,kPageZoomStep,0));
+      list->AddChildView(std::make_unique<PageZoomControls>(selected?selected:profile,profile,
+          dark_,Text("page_tools_zoom"),Text("page_tools_zoom_out"),Text("page_tools_zoom_in"),Text("page_tools_reset_zoom"),
+          base::BindRepeating(&Window::RequestPageZoom,weak_factory_.GetWeakPtr())));
       const size_t columns=PageToolsRatioColumns(bounds.width);
       for (size_t start=0;start<kPageToolsRatioCells;start+=columns) {
         auto [ratios,ratio_layout]=form_row(kPageToolsButtonHeight);

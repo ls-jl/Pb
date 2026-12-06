@@ -135,23 +135,20 @@ inline PageCanvasGeometry PageCanvasBounds(int width,int height,int ratio,int pa
 }
 
 inline constexpr int kPageZoomMin=25,kPageZoomMax=175,kPageZoomStep=5;
-inline constexpr int kPageZoomIntervals=(kPageZoomMax-kPageZoomMin)/kPageZoomStep;
-inline constexpr int64_t kPageZoomCadenceMs=80;
-inline int PageZoomPercent(float value) {
-  return kPageZoomMin+kPageZoomStep*static_cast<int>(
-      std::lround(std::clamp(value,0.f,1.f)*kPageZoomIntervals));
-}
-inline float PageZoomSliderValue(int percent) {
-  return (std::clamp(percent,kPageZoomMin,kPageZoomMax)-kPageZoomMin)/
-      static_cast<float>(kPageZoomMax-kPageZoomMin);
+inline constexpr int64_t kPageZoomCadenceMs=200;
+inline int StepPageZoom(int percent,int direction) {
+  return std::clamp(std::clamp(percent,kPageZoomMin,kPageZoomMax)+
+                    (direction<0?-kPageZoomStep:direction>0?kPageZoomStep:0),
+                    kPageZoomMin,kPageZoomMax);
 }
 struct PageZoomUpdate {
   int pending=-1;
   int64_t next_allowed=0;
+  bool in_flight=false;
   int64_t delay(int64_t now) const { return std::max<int64_t>(0,next_allowed-now); }
   void Request(int value) { pending=value; }
   int Take(int64_t now) {
-    if (pending<0 || delay(now)) return -1;
+    if (pending<0 || in_flight || delay(now)) return -1;
     const int value=pending;
     pending=-1;
     next_allowed=now+kPageZoomCadenceMs;

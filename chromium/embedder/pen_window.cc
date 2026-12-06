@@ -1506,6 +1506,7 @@ void Window::SetPageCanvasFit(bool fit) {
 }
 void Window::ResetPageTools() {
   page_zoom_timer_.Stop();
+  ++page_zoom_epoch_;
   page_zoom_update_={};
   if ((temporary_page_zoom_ || page_ratio_) && contents_ && contents_->GetPrimaryMainFrame())
     content::HostZoomMap::GetForWebContents(contents_.get())->ClearTemporaryZoomLevel(

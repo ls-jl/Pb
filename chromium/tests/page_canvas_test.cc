@@ -5,20 +5,28 @@
 #include <string_view>
 
 int main() {
-  assert(pen::PageZoomPercent(0)==25 && pen::PageZoomPercent(1)==175);
-  for(int percent=25;percent<=175;percent+=5)
-    assert(pen::PageZoomPercent(pen::PageZoomSliderValue(percent))==percent);
+  assert(pen::StepPageZoom(100,-1)==95 && pen::StepPageZoom(100,1)==105);
+  for(int percent=25;percent<=175;percent+=5) {
+    assert(pen::StepPageZoom(percent,-1)==std::max(25,percent-5));
+    assert(pen::StepPageZoom(percent,1)==std::min(175,percent+5));
+    assert(pen::StepPageZoom(percent,0)==percent);
+  }
+  assert(pen::StepPageZoom(-100,-1)==25 && pen::StepPageZoom(1000,1)==175);
   pen::PageZoomUpdate zoom;
   zoom.Request(25);assert(zoom.Take(1000)==25);
-  for(int i=1;i<80;++i) {
+  for(int i=1;i<200;++i) {
     zoom.Request(25+5*(i%31));
-    assert(zoom.Take(1000+i)==-1 && zoom.delay(1000+i)==80-i);
+    assert(zoom.Take(1000+i)==-1 && zoom.delay(1000+i)==200-i);
   }
   zoom.Request(175);
-  assert(zoom.Take(1080)==175);  // Release follows the same rate limit.
-  zoom.Request(0);assert(zoom.Take(1159)==-1);
-  assert(zoom.Take(1160)==0);
-  zoom.Request(125);zoom={};assert(zoom.Take(1240)==-1);  // New document.
+  assert(zoom.Take(1200)==175);  // Release follows the same rate limit.
+  zoom.Request(0);assert(zoom.Take(1399)==-1);
+  assert(zoom.Take(1400)==0);
+  zoom.in_flight=true;
+  zoom.Request(105);zoom.Request(110);zoom.Request(125);
+  assert(zoom.Take(2000)==-1 && zoom.pending==125);
+  zoom.in_flight=false;assert(zoom.Take(2000)==125);
+  zoom.Request(125);zoom={};assert(zoom.Take(2240)==-1);  // New document.
   assert(pen::kPageRatios[3]==std::u16string_view(u"9:16"));
   assert(pen::kPageToolsRatioCells==5);
   for (const auto [w,h] : std::array<std::array<int,2>,8>{{

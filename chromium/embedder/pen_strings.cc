@@ -100,6 +100,8 @@ std::u16string Localized(std::string_view id, bool english) {
     {"page_tools_mobile",u"\u624b\u673a\u6a21\u5f0f",u"Mobile mode"},
     {"page_tools_fit",u"\u5b8c\u6574\u663e\u793a",u"Fit all"},
     {"page_tools_zoom",u"\u7f51\u9875\u7f29\u653e",u"Page zoom"},
+    {"page_tools_zoom_out",u"\u7f29\u5c0f\u7f51\u9875",u"Zoom out"},
+    {"page_tools_zoom_in",u"\u653e\u5927\u7f51\u9875",u"Zoom in"},
     {"page_tools_reset_zoom",u"\u6062\u590d\u9ed8\u8ba4\u7f29\u653e",u"Reset page zoom"},
     {"page_canvas_pan",u"\u79fb\u52a8\u7f51\u9875\u753b\u5e03",u"Pan webpage canvas"},
     {"diagnostics",u"诊断与反馈",u"Diagnostics & feedback"},
