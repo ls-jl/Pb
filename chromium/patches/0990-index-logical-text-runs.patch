@@ -1,0 +1,50 @@
+diff --git a/ui/gfx/render_text_harfbuzz.h b/ui/gfx/render_text_harfbuzz.h
+--- a/ui/gfx/render_text_harfbuzz.h
++++ b/ui/gfx/render_text_harfbuzz.h
+@@ -188,6 +188,8 @@
+   // Adds the new |run| to the run list.
+   void Add(std::unique_ptr<TextRunHarfBuzz> run) {
++    ranges_ordered_ = ranges_ordered_ && !run->range.is_reversed() &&
++        (runs_.empty() || runs_.back()->range.end() <= run->range.start());
+     runs_.push_back(std::move(run));
+   }
+ 
+   // Reset the run list.
+@@ -220,5 +222,6 @@
+ 
+  private:
++  bool ranges_ordered_ = true;
+   // Text runs in logical order.
+   std::vector<std::unique_ptr<TextRunHarfBuzz>> runs_;
+ 
+diff --git a/ui/gfx/render_text_harfbuzz.cc b/ui/gfx/render_text_harfbuzz.cc
+--- a/ui/gfx/render_text_harfbuzz.cc
++++ b/ui/gfx/render_text_harfbuzz.cc
+@@ -1281,6 +1281,7 @@
+ 
+ void TextRunList::Reset() {
+   runs_.clear();
++  ranges_ordered_ = true;
+   width_ = 0.0f;
+ }
+ 
+@@ -1313,7 +1314,19 @@
+ size_t TextRunList::GetRunIndexAt(size_t position) const {
++  // Multiline wrapping queries both ends of every word. Searching from the
++  // first run each time is quadratic for documents with many paragraphs or
++  // style/script runs. Visual bidi order is kept in a separate index map.
++  // Keep the original semantics for any non-ordered internal caller.
++  if (ranges_ordered_) {
++    const auto run = std::upper_bound(runs_.begin(), runs_.end(), position,
++        [](size_t at, const std::unique_ptr<TextRunHarfBuzz>& item) {
++          return at < item->range.end();
++        });
++    return run != runs_.end() && (*run)->range.start() <= position
++        ? static_cast<size_t>(run - runs_.begin()) : runs_.size();
++  }
+   for (size_t i = 0; i < runs_.size(); ++i) {
+     if (runs_[i]->range.start() <= position && runs_[i]->range.end() > position)
+       return i;
+   }
+   return runs_.size();
+ }

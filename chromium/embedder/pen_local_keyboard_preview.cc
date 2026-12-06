@@ -364,8 +364,15 @@ void LocalKeyboardPreview::OnPaint(gfx::Canvas* canvas) {
   UpdateDisplayRect();
   // Keep RenderText's cursor enabled for its correct pan-to-caret calculation,
   // but paint the visible cursor ourselves in the keyboard's green token.
-  const auto caret = text_->GetUpdatedCursorBounds();
-  text_->Draw(canvas, false);
+  gfx::Rect caret;
+  {
+    KeyboardPerformance::Scope caret_measure(performance_,KeyboardPerformance::kCaret);
+    caret = text_->GetUpdatedCursorBounds();
+  }
+  {
+    KeyboardPerformance::Scope glyph_measure(performance_,KeyboardPerformance::kGlyphs);
+    text_->Draw(canvas, false);
+  }
   if (text_->selection().is_empty() && (caret_visible_ || magnifier_)) {
     auto line = caret; line.set_width(kKeyboardDesign.caret_width);
     canvas->FillRect(line, CursorColor(dark_));

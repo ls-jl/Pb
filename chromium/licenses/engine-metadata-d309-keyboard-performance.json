@@ -56,7 +56,7 @@
     "pen_browser/pen_proxy_config.h": "281abfaf90e6d5a7e3a907d6afb1a2fb8a0877143e0e083b5c9c3bd16158e381",
     "pen_browser/pen_proxy_config.cc": "ed1be4e5123700235c475409520133b76d34f0973081bbcb2c92c1c8ce97e661",
     "pen_browser/pen_proxy_endpoint.h": "fb3848b14d1a467d188986c57bc15c2c83f4399db74c9de8085d2598220759f7",
-    "pen_browser/pen_keyboard_performance.h": "56812078117eea8f344289627267c052ef2475af8f88f1da21a5b286918b4c09"
+    "pen_browser/pen_keyboard_performance.h": "d5b23f33732e087d5819fdd877a62c09fe9c00ec323df32063c913a238046a2a"
   },
   "resolutions": {
     "third_party/catapult": {

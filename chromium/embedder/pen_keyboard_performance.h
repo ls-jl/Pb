@@ -14,7 +14,7 @@ namespace pen {
 // the key/paint path; no input text, allocations or file IO belong here.
 class KeyboardPerformance {
  public:
-  enum Stage { kEdit, kRead, kState, kPreview, kPaint, kLayout, kQuery, kStages };
+  enum Stage { kEdit, kRead, kState, kPreview, kPaint, kLayout, kQuery, kCaret, kGlyphs, kStages };
   struct Sample {
     uint64_t count=0,total_us=0,max_us=0;
     std::array<uint64_t,65> histogram{};
