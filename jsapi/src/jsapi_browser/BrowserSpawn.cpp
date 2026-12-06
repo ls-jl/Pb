@@ -29,7 +29,8 @@ bool privateName(const std::string& name)
 {
     return name == "browser-session" || name == "browser-ready"
         || name == "browser-stop.request" || name == "input-enabled"
-        || name == "launcher-diagnostics-request" || name == "launcher-diagnostics-status";
+        || name == "launcher-diagnostics-request" || name == "launcher-diagnostics-status"
+        || name == "parent-display-status";
 }
 
 int openDirectory(const std::string& path)

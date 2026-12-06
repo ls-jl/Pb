@@ -275,6 +275,21 @@ unsigned pen_kms_navigation_dpi(const drmModeModeInfo *mode, struct pen_panel_mm
     return (unsigned)((x+y)/2+0.5);
 }
 
+int pen_kms_parent_geometry(struct pen_kms *kms,int fd,uint32_t hint,int width,int height,int x,int y)
+{
+    memset(kms,0,sizeof(*kms));kms->fd=fd;
+    if(!hint || width<64 || height<64 || width>2048 || height>2048 || x<0 || y<0){errno=EINVAL;return -1;}
+    drmModeCrtc *crtc=drmModeGetCrtc(fd,hint);
+    if(!crtc)return -1;
+    bool valid=crtc->mode_valid && width<=crtc->mode.hdisplay && height<=crtc->mode.vdisplay &&
+        x<=crtc->mode.hdisplay-width && y<=crtc->mode.vdisplay-height;
+    if(valid){kms->crtc=hint;kms->mode=crtc->mode;kms->width=width;kms->height=height;
+        kms->x=x;kms->y=y;kms->format=DRM_FORMAT_XRGB8888;kms->placement=PEN_UPPER_OVERLAY;}
+    drmModeFreeCrtc(crtc);
+    if(!valid){errno=EINVAL;return -1;}
+    return 0;
+}
+
 static int open_mode_policy(struct pen_kms *kms, int fd, uint32_t hint,
                  int width, int height, int x, int y, enum pen_display_preset preset,enum pen_plane_soc soc)
 {

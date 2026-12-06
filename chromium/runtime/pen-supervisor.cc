@@ -944,6 +944,13 @@ int main(int argc, char** argv) {
     return 2;
   }
   Environment common = inherited();
+  const auto parentSocket=env("CHROMIUM_PARENT_SOCKET"),parentRotation=env("CHROMIUM_PARENT_ROTATION");
+  common.erase("CHROMIUM_PARENT_SOCKET");common.erase("CHROMIUM_PARENT_ROTATION");
+  bool parentTrial=false;
+  if(!runtimeMarker(root,"parent-surface-policy","trial-v1\n",parentTrial) || parentTrial!=!parentSocket.empty())return 2;
+  if(!parentSocket.empty() && (env("CHROMIUM_PEN_DIAGNOSTICS")!="1" || timeout<15 || timeout>3600 ||
+      parentSocket!="/run/pen-parent-"+session+"/display.sock" ||
+      (parentRotation!="0" && parentRotation!="90" && parentRotation!="180" && parentRotation!="270")))return 2;
   common["CHROMIUM_RUNTIME_ROOT"] = root;
   std::string displayPreset;
   if(env("CHROMIUM_PEN_DIAGNOSTICS")=="1" && timeout>0)displayPreset=readPrivate(var,"display-preset");
@@ -1203,6 +1210,7 @@ int main(int argc, char** argv) {
     }
     if (!result && !stopping) {
       Environment westonEnv = common;
+      if(!parentSocket.empty()) {westonEnv["CHROMIUM_PARENT_SOCKET"]=parentSocket;westonEnv["CHROMIUM_PARENT_ROTATION"]=parentRotation;}
       if(rgaOutput && accelerated)westonEnv["CHROMIUM_RGA_OUTPUT_ROOT"]=root;
       if(visibilityCopy && accelerated)westonEnv["CHROMIUM_VISIBILITY_COPY_ROOT"]=root;
       if(visibilityReader && accelerated)westonEnv["CHROMIUM_VISIBILITY_READER_ROOT"]=root;

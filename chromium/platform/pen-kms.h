@@ -44,6 +44,8 @@ unsigned pen_kms_navigation_dpi(const drmModeModeInfo *mode, struct pen_panel_mm
 int pen_kms_open(struct pen_kms *kms, int fd, uint32_t crtc_hint,
                  int width, int height, int x, int y);
 int pen_kms_open_mode(struct pen_kms *, int, uint32_t, int, int, int, int, enum pen_display_preset);
+/* Read-only geometry for a parent-compositor output. No plane is selected. */
+int pen_kms_parent_geometry(struct pen_kms *, int, uint32_t, int, int, int, int);
 /* 0 is retired; 1 is submitted and must be completed before retiring frames. */
 int pen_kms_present(struct pen_kms *kms, uint32_t fb, int fence);
 int pen_kms_dispatch(struct pen_kms *);

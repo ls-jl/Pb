@@ -32,6 +32,8 @@ add_library(jsapi_browser SHARED ${SDK_SOURCES} ${BROWSER_SOURCES})
 # browser's C++ helpers/statics without changing the vendor SDK's export or
 # unload policy. JQUICK_EXPORT keeps the explicit module entry visible.
 set_source_files_properties(${BROWSER_SOURCES} PROPERTIES COMPILE_FLAGS "-fvisibility=hidden -fvisibility-inlines-hidden")
+set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/jsapi_browser/BrowserParentSurface.cpp"
+    APPEND_STRING PROPERTY COMPILE_FLAGS " -std=c++17")
 add_executable(browser-spawn tools/browser-spawn.c)
 target_include_directories(jsapi_browser PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/jsapi_browser")
 

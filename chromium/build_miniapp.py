@@ -37,7 +37,7 @@ PROJECT = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(PROJECT/'chromium'))
 VALIDATION_SOURCES = ('chromium/build_miniapp.py','chromium/diagnostic_gpu_policy.py',
     'chromium/runtime_policy.py','chromium/gpu_owner_inputs.py','chromium/verify_runtime.py',
-    'chromium/frame_clock_policy.py','chromium/repaint_policy.py','chromium/kms_completion_policy.py','chromium/tile_raster_policy.py',
+    'chromium/frame_clock_policy.py','chromium/repaint_policy.py','chromium/kms_completion_policy.py','chromium/parent_surface_policy.py','chromium/tile_raster_policy.py',
     'chromium/gbm_allocation_trace.py','chromium/rga_output_policy.py','chromium/browser_pm_inputs.py',
     'chromium/package_launch.py','chromium/package_inputs.py','chromium/pinyin_inputs.py',
     'chromium/build_paths.py','chromium/media_inputs.py',
@@ -176,6 +176,8 @@ from repaint_policy import verify_repaint_launch
 verify_repaint_launch(manifest,args.gpu_mode,args.diagnostics,timeout,args.gpu_startup_override)
 from kms_completion_policy import verify_launch as verify_kms_completion_launch
 verify_kms_completion_launch(manifest,args.diagnostics,timeout,args.gpu_startup_override)
+from parent_surface_policy import verify_launch as verify_parent_launch
+verify_parent_launch(manifest,args.diagnostics,timeout)
 from tile_raster_policy import verify_launch as verify_tile_raster_launch
 verify_tile_raster_launch(manifest,args.gpu_mode,args.diagnostics,timeout,args.gpu_startup_override)
 from gbm_allocation_trace import verify_launch as verify_gbm_trace_launch

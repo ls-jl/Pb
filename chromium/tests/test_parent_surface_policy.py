@@ -1,0 +1,35 @@
+from pathlib import Path
+import os,subprocess,sys,tempfile,unittest
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from parent_surface_policy import DEFINE,platform_enabled,verify_launch,verify_runtime
+
+class Parent(unittest.TestCase):
+    def candidate(self):
+        return dict(engine='pen_browser',distribution_variant='gpu-private',
+            platform=dict(available='cooperative',build=dict(parent_surface_trial=True,compile_command=[DEFINE])))
+    def test_bound_marker_and_bounded_launch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);manifest=self.candidate()
+            with self.assertRaises(AssertionError):verify_runtime(root,manifest)
+            (root/'parent-surface-policy').write_text('trial-v1\n')
+            (root/'parent-surface-policy').chmod(0o644)
+            self.assertTrue(verify_runtime(root,manifest))
+            verify_launch(manifest,True,600)
+            for d,t in ((False,600),(True,0),(True,True),(True,3601)):
+                with self.assertRaises(AssertionError):verify_launch(manifest,d,t)
+    def test_no_unbound_define(self):
+        for value in (dict(parent_surface_trial=True,compile_command=[]),
+                      dict(parent_surface_trial=False,compile_command=[DEFINE]),
+                      dict(parent_surface_trial=True,compile_command=[DEFINE,DEFINE])):
+            with self.assertRaises(AssertionError):platform_enabled(value)
+    def test_wire_and_transform_sanitizers(self):
+        project=Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as tmp:
+            binary=Path(tmp)/'wire'
+            subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror',
+                '-fsanitize=address,undefined','-fno-omit-frame-pointer','-fno-pie','-no-pie',
+                str(project/'chromium/tests/pen-parent-wire-test.c'),'-o',str(binary)],check=True)
+            subprocess.run([str(binary)],check=True,timeout=10,
+                env=dict(os.environ,ASAN_OPTIONS='abort_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1'))
+
+if __name__=='__main__':unittest.main()

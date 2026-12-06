@@ -45,6 +45,7 @@
 #include "renderer-gl/gl-renderer.h"
 #include "linux-dmabuf.h"
 #include "pen-weston-feedback.h"
+#include "pen-parent.h"
 
 /* Protocol setup is exported by the pinned libweston-10. */
 int linux_dmabuf_setup(struct weston_compositor *compositor);
@@ -78,6 +79,9 @@ struct pen_backend {
     struct wl_event_source *display_timer;
     bool display_allowed;
     unsigned display_reason;
+    struct pen_parent *parent;
+    bool parent_mode;
+    uint32_t parent_last_fb;
 #ifdef PEN_RGA_OUTPUT_TRIAL
     bool rga_enabled;
     struct pen_rga_output rga;
@@ -98,6 +102,8 @@ struct pen_output {
     struct wl_event_source *kms_source,*kms_timer;
     struct pen_frame *kms_frame;
     uint64_t kms_started;
+    struct pen_frame *parent_frame;
+    uint64_t parent_started;
     struct wl_event_source *fence_source, *fence_timer;
     int fence_fd;
     struct pen_acquire_fences acquire_fences;
@@ -297,6 +303,7 @@ static int frame_from_gbm(struct pen_output *output, struct pen_frame *frame)
     uint32_t handles[4] = { gbm_bo_get_handle(frame->bo).u32 };
     uint32_t pitches[4] = { gbm_bo_get_stride_for_plane(frame->bo, 0) };
     uint32_t offsets[4] = { gbm_bo_get_offset(frame->bo, 0) };
+    frame->pitch=pitches[0];
     uint64_t modifier = gbm_bo_get_modifier(frame->bo);
     if (modifier != DRM_FORMAT_MOD_INVALID && modifier != DRM_FORMAT_MOD_LINEAR) {
         errno = ENOTSUP;
@@ -507,6 +514,27 @@ static int complete_present(struct pen_output *output, struct pen_frame *frame,u
     return 0;
 }
 
+static void parent_done(void *data,int result,int visible,uint64_t stamp)
+{
+    struct pen_backend *b=data;
+    struct pen_output *output=b->output;
+    if(!output)return;
+    if(result){presentation_failed(output);return;}
+    struct pen_frame *frame=output->parent_frame;
+    if(!frame){errno=EPROTO;presentation_failed(output);return;}
+    output->parent_frame=NULL;
+    if(!visible){complete_present(output,frame,output->parent_started,false);return;}
+    const uint64_t now=monotonic_ns();
+    if(!stamp || stamp>now || now-stamp>2000000000ULL){errno=EPROTO;presentation_failed(output);return;}
+    if(b->use_gl){frame_free(output,&output->gpu);output->gpu=*frame;memset(frame,0,sizeof(*frame));}
+    output->frame_invalid=false;
+    output->presented=(struct timespec){.tv_sec=stamp/1000000000ULL,.tv_nsec=stamp%1000000000ULL};
+    pen_rotation_presented(output->rotation,output->geometry_epoch);
+    pen_frame_record(&output->metrics,output->parent_started,stamp);
+    output->finish_idle=wl_event_loop_add_idle(wl_display_get_event_loop(b->compositor->wl_display),finish_frame_idle,output);
+    if(!output->finish_idle)wl_event_source_timer_update(output->finish_timer,1);
+}
+
 static void cancel_kms_sources(struct pen_output *output)
 {
     if(output->kms_source){wl_event_source_remove(output->kms_source);output->kms_source=NULL;}
@@ -539,6 +567,7 @@ static bool display_current(struct pen_backend *b,uint64_t now)
 static int withdraw_scanout(struct pen_backend *b)
 {
     pen_input_set_display_visible(b->input,false);
+    if(b->parent)return pen_parent_hide(b->parent);
     if(b->kms.current_fb && pen_kms_disable(&b->kms))return -1;
     if(b->output && b->output->kms_frame) {
         struct pen_frame *frame=b->output->kms_frame;
@@ -567,6 +596,18 @@ static int present(struct pen_output *output,struct pen_frame *frame)
     }
     struct pen_frame_timing *timing=pen_trace_current(output->trace);
     if(timing)timing->atomic_begin_ns=start;
+    if(b->parent) {
+        if(output->parent_frame){errno=EBUSY;presentation_failed(output);return -1;}
+        int fd=-1;unsigned offset=0;
+        if(frame->bo){fd=gbm_bo_get_fd(frame->bo);offset=gbm_bo_get_offset(frame->bo,0);}
+        else if(drmPrimeHandleToFD(b->kms.fd,frame->handle,DRM_CLOEXEC|DRM_RDWR,&fd))fd=-1;
+        output->parent_frame=frame;output->parent_started=start;
+        int result=fd<0?-1:pen_parent_submit(b->parent,fd,frame->pitch,offset,output->geometry_epoch);
+        if(fd>=0)close(fd);
+        if(result){output->parent_frame=NULL;presentation_failed(output);return -1;}
+        b->parent_last_fb=frame->fb;
+        return 0;
+    }
     int result=pen_kms_present(&b->kms,frame->fb,-1);
     if(result<0){
         if(errno==EAGAIN && b->kms.failure_stage && !strcmp(b->kms.failure_stage,"crtc-inactive")) {
@@ -605,7 +646,7 @@ static int display_refresh(void *data)
             return -1;}
         if(!active){allowed=false;reason=PEN_FOCUS_POWER;}
     }
-    if(allowed && !b->display_allowed && pen_kms_resume(&b->kms)) {
+    if(allowed && !b->display_allowed && !b->parent_mode && pen_kms_resume(&b->kms)) {
         if(errno==EAGAIN && b->kms.failure_stage &&
             (!strcmp(b->kms.failure_stage,"crtc-inactive") || !strcmp(b->kms.failure_stage,"resume-host-pending"))) {
             allowed=false;reason=PEN_FOCUS_POWER;
@@ -868,7 +909,7 @@ static int repaint(struct weston_output *base, pixman_region32_t *damage, void *
                                 &base->compositor->primary_plane.damage, damage);
         return 0;
     } else {
-        frame = output->cpu[0].fb == b->kms.current_fb ? &output->cpu[1] : &output->cpu[0];
+        frame = output->cpu[0].fb == (b->parent_mode?b->parent_last_fb:b->kms.current_fb) ? &output->cpu[1] : &output->cpu[0];
         pixman_renderer_output_set_buffer(base, frame->image);
     }
     /* Alternating targets never assume valid buffer-age damage history. */
@@ -904,7 +945,9 @@ static int disable(struct weston_output *base)
     if (output->refresh_watch>=0) {close(output->refresh_watch);output->refresh_watch=-1;}
     if (output->refresh_dir>=0) {close(output->refresh_dir);output->refresh_dir=-1;}
     cancel_fence_sources(output);
-    if (pen_kms_disable(&b->kms)) {
+    if(b->parent){pen_parent_close(b->parent);b->parent=NULL;output->parent_frame=NULL;
+        frame_free(output,&output->pending);}
+    if (!b->parent_mode && pen_kms_disable(&b->kms)) {
         log_kms_failure(&b->kms, "disable");
         b->retain_scanout = true;
         weston_log("Pen plane disable failed; retaining live buffers until process exit\n");
@@ -1152,7 +1195,7 @@ static void capture_close(struct pen_output *output)
 static bool rotation_idle(void *data)
 {
     struct pen_output *output=data;
-    return !output->capturing && !output->pending.bo && output->fence_fd<0 && !output->kms_frame &&
+    return !output->capturing && !output->pending.bo && output->fence_fd<0 && !output->kms_frame && !output->parent_frame &&
         !backend(output->base.compositor)->kms.pending;
 }
 static int enable(struct weston_output *base)
@@ -1294,7 +1337,7 @@ WL_EXPORT int weston_backend_init(struct weston_compositor *c, struct weston_bac
     b->kms.fd = -1;
     b->display_dir=-1;
     b->display_reason=UINT_MAX;
-#if defined(PEN_REPAINT_WINDOW_TRIAL) || defined(PEN_KMS_FLIP_COMPLETION_TRIAL)
+#if defined(PEN_REPAINT_WINDOW_TRIAL) || defined(PEN_KMS_FLIP_COMPLETION_TRIAL) || defined(PEN_PARENT_SURFACE_TRIAL)
     if(!pen_repaint_trial_authorized(getenv("CHROMIUM_PEN_DIAGNOSTICS"),getenv("CHROMIUM_TEST_TIMEOUT"))) {
         errno=EPERM;goto fail;
     }
@@ -1327,7 +1370,11 @@ WL_EXPORT int weston_backend_init(struct weston_compositor *c, struct weston_bac
     }
     uint64_t probe_start=monotonic_ns();
     const char *first_stage=NULL;int first_error=0;
-    while(pen_kms_open_mode(&b->kms,b->kms.fd,crtc_hint,width,height,x,y,preset)) {
+#ifdef PEN_PARENT_SURFACE_TRIAL
+    b->parent_mode=getenv("CHROMIUM_PARENT_SOCKET")!=NULL;
+#endif
+    if(b->parent_mode && pen_kms_parent_geometry(&b->kms,b->kms.fd,crtc_hint,width,height,x,y))goto fail;
+    while(!b->parent_mode && pen_kms_open_mode(&b->kms,b->kms.fd,crtc_hint,width,height,x,y,preset)) {
         int error=errno;uint64_t now=monotonic_ns();
         if(!first_stage) {
             first_stage=b->kms.first_failure_stage?b->kms.first_failure_stage:b->kms.failure_stage;
@@ -1442,11 +1489,20 @@ WL_EXPORT int weston_backend_init(struct weston_compositor *c, struct weston_bac
         b->display_timer=wl_event_loop_add_timer(wl_display_get_event_loop(c->wl_display),display_refresh,b);
         if(!b->display_timer || wl_event_source_timer_update(b->display_timer,1))goto fail_renderer;
     }
+    if(b->parent_mode) {
+        int rotation;
+        if(env_number("CHROMIUM_PARENT_ROTATION",0,270,&rotation) || rotation%90)goto fail_renderer;
+        b->parent=pen_parent_open(wl_display_get_event_loop(c->wl_display),getenv("CHROMIUM_PARENT_SOCKET"),
+            getenv("CHROMIUM_SESSION_ID"),b->generation,width,height,(unsigned)rotation,parent_done,b);
+        if(!b->parent)goto fail_renderer;
+        weston_log("Pen parent compositor ready: plane=none protocol=wl_shm+presentation slots=3\n");
+    }
     weston_log("Pen cooperative backend: crtc=%u plane=%u zpos=%llu scanout=%dx%d+%d+%d renderer=%s input=%s; foreground arbitration not yet accepted\n",
         b->kms.crtc, b->kms.plane, (unsigned long long)b->kms.zpos, width, height, x, y,
         b->use_gl ? "gpu" : "cpu", b->input ? "diagnostic" : "off");
     return 0;
 fail_renderer:
+    if(b->parent){pen_parent_close(b->parent);b->parent=NULL;}
 #ifdef PEN_RGA_OUTPUT_TRIAL
     if(b->rga_enabled && !pen_rga_output_close(&b->rga))b->retain_scanout=true;
 #endif

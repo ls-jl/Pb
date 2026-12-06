@@ -11,6 +11,11 @@ HEADERS=${CHROMIUM_WESTON_HEADERS:-${CHROMIUM_BUILD_ROOT:-$CHROMIUM_WORK_ROOT/ho
 OUTPUT=${CHROMIUM_PLATFORM_OUTPUT:-$ROOT/platform-stage}
 trial_flags=()
 rga_sources=()
+case "${CHROMIUM_PARENT_SURFACE_TRIAL:-}" in
+    '') ;;
+    1) trial_flags+=("-DPEN_PARENT_SURFACE_TRIAL=1") ;;
+    *) echo 'Parent compositor trial must be explicitly 1' >&2; exit 2 ;;
+esac
 case "${CHROMIUM_KMS_FLIP_COMPLETION_TRIAL:-}" in
     '') ;;
     1) trial_flags+=("-DPEN_KMS_FLIP_COMPLETION_TRIAL=1") ;;
@@ -69,6 +74,7 @@ command=(clang-18 --target=aarch64-linux-gnu --sysroot="$SDK" -fuse-ld=lld-18 \
     -I"$SOURCE/libweston" -I"$SDK/usr/include/pixman-1" -I"$SDK/usr/include/libdrm" \
     -I"$PROJECT/chromium/platform" -I"$SDK/usr/include/glib-2.0" -I"$SDK/usr/lib/aarch64-linux-gnu/glib-2.0/include" \
     "$PROJECT/chromium/platform/pen-kms.c" "$PROJECT/chromium/platform/pen-backend.c" \
+    "$PROJECT/chromium/platform/pen-parent.c" \
     "$PROJECT/chromium/platform/pen-evdev.c" "$PROJECT/chromium/platform/pen-input.c" \
     "$PROJECT/chromium/platform/pen-rotation.c" \
     "$PROJECT/chromium/platform/pen-visibility.c" \
@@ -80,7 +86,7 @@ command=(clang-18 --target=aarch64-linux-gnu --sysroot="$SDK" -fuse-ld=lld-18 \
     "${rga_sources[@]}" \
     -L"$BASELINE/lib" -Wl,--no-undefined \
     -l:libweston-10.so.0 -l:libwayland-server.so.0 -l:libpixman-1.so.0 \
-    -l:libdrm.so.2 -l:libgbm.so.1 -l:libglib-2.0.so.0 -ldl -lm -o "$OUTPUT/pen-backend.so.tmp")
+    -l:libdrm.so.2 -l:libgbm.so.1 -l:libglib-2.0.so.0 -ldl -lm -lpthread -o "$OUTPUT/pen-backend.so.tmp")
 "${command[@]}"
 mv "$OUTPUT/pen-backend.so.tmp" "$OUTPUT/pen-backend.so"
 clang-18 --target=aarch64-linux-gnu --sysroot="$SDK" -fuse-ld=lld-18 \

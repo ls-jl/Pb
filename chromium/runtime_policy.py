@@ -63,6 +63,8 @@ def verify_distribution(root, manifest, *, diagnostic_gpu=False, mali_experiment
     verify_repaint_manifest(manifest)
     from kms_completion_policy import verify_manifest as verify_kms_completion
     verify_kms_completion(manifest)
+    from parent_surface_policy import verify_runtime as verify_parent
+    verify_parent(root, manifest)
     from engine_notice_bundle import verify_runtime_notices
     verify_runtime_notices(root, manifest)
     from frame_clock_policy import verify_clock_manifest

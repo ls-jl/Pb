@@ -1,6 +1,7 @@
 #include "jqutil_v2/jqutil.h"
 #include "utils/log.h"
 #include "BrowserDisplayConfig.h"
+#include "BrowserParentSurface.h"
 #include "BrowserFilesystem.h"
 #include "BrowserProcessIdentity.h"
 #include "BrowserSpawn.h"
@@ -844,7 +845,7 @@ public:
         const std::string requestedMode = getStringProperty(ctx, options, "browserMode", "last");
         const std::string mode = requestedMode == "last" ? readDisplayMode(workdir) : normalizeDisplayMode(requestedMode);
         if (mode.empty()) { throwError(info, "invalid browser mode"); return; }
-        int frameworkRotation = -1, nativeTouchRotation = -1, nativeHeight = 0;
+        int frameworkRotation = -1, nativeTouchRotation = -1, nativeHeight = 0, nativeWidth = 0;
         std::string configuredTouchDevice;
         int gestureEdge = hostinput::SceneConfig().edge, drmWidth = 0, drmHeight = 0;
         const std::string cfg = readFile("/etc/miniapp/resources/cfg.json");
@@ -861,6 +862,7 @@ public:
                 nativeTouchRotation = configuredRotation(ctx, screen, "video_direction");
             if (nativeTouchRotation < 0) nativeTouchRotation = frameworkRotation;
             getBoundedIntProperty(ctx, screen, "height", 64, 4096, nativeHeight);
+            getBoundedIntProperty(ctx, screen, "width", 64, 4096, nativeWidth);
             if (JS_IsObject(vue)) {
                 JSValue edge = JS_GetPropertyStr(ctx, vue, "bottom_swipe_threshold");
                 if (!JS_IsUndefined(edge) && !JS_IsNull(edge)) {
@@ -1026,11 +1028,21 @@ public:
             }
         }
         if (!gpuStartupOverride.empty()) env["CHROMIUM_GPU_STARTUP_OVERRIDE"] = gpuStartupOverride;
+        if(readFile(joinPath(runtime,"parent-surface-policy"))=="trial-v1\n") {
+            std::string socket;
+            if(!diagnostics || timeout<15 || timeout>3600 ||
+                !parent_surface::start(workdir,runtime,session,nativeWidth,nativeHeight,frameworkRotation,socket,error)) {
+                close(lockFd);throwError(info,error.empty()?"Parent compositor trial requires bounded diagnostics":error);return;
+            }
+            env["CHROMIUM_PARENT_SOCKET"]=socket;
+            env["CHROMIUM_PARENT_ROTATION"]=std::to_string(frameworkRotation);
+        }
         process::Identity identity;
         const bool spawned = process::spawnSupervisor(runtime, workdir, log,
             getStringProperty(ctx, options, "url", "about:blank"), env, identity, error);
         if (!spawned || !writePidFile(pidFile, identity)) {
             if (spawned) process::requestSupervisorStop(identity);
+            parent_surface::stop(session);
             close(lockFd); throwError(info, spawned ? "Chromium identity publication failed" : error); return;
         }
         close(lockFd);
@@ -1086,6 +1098,7 @@ public:
                 return;
             }
             hostInputState_->cancelSession(session);
+            parent_surface::stop(session);
             hostScene_->cancelSession(session);
             hostPublication_->focusRequests.cancel();
             // Keep PID identity until the supervisor finishes child/module

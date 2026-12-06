@@ -268,6 +268,11 @@ def verify_launch_archive(archive, receipt):
             require(isinstance(runtime, dict) and runtime.get('engine') == 'pen_browser', 'not the standalone Chromium engine')
             verify_runtime_media(runtime)
             verify_memory_policy(runtime)
+            from parent_surface_policy import verify_launch as verify_parent_launch, verify_manifest as parent_enabled
+            verify_parent_launch(runtime,props.get('browser_diagnostics'),props.get('browser_diagnostic_timeout_seconds'))
+            parent_marker='assets/browser-runtime/parent-surface-policy'
+            require((parent_marker in package.namelist())==parent_enabled(runtime),'Parent compositor marker mismatch')
+            if parent_enabled(runtime):require(package.read(parent_marker)==b'trial-v1\n','Invalid parent compositor marker')
             from generated_code_cache_policy import verify_launch as verify_code_cache_launch,verify_archive_marker as verify_code_cache_marker
             verify_code_cache_launch(runtime,diagnostics=props.get('browser_diagnostics'),capture=props.get('browser_diagnostic_capture'),
                 touch=props.get('browser_input_enabled'),timeout=props.get('browser_diagnostic_timeout_seconds'),
