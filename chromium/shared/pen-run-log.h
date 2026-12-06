@@ -32,6 +32,8 @@ inline std::string Sanitize(std::string line) {
        line.compare(10,9,"service: ")==0);
   // Journal and upload paths also validate already-canonical records.
   if(audio_route && !source.empty() && source.find("pen_audio_routes.cc")==std::string::npos)return {};
+  if(line.compare(0,17,"Pen audio stdio: ")==0 && !source.empty() &&
+      source.find("audio_manager_alsa.cc")==std::string::npos)return {};
   std::string producer;
   for(const auto* prefix:{"Pen local: ","Pen native supervisor: ","Pen platform startup: ",
       "Pen GPU ","Pen KMS failure: ","Pen process group blocked: ","Pen consumer finished: ",
@@ -52,6 +54,7 @@ inline std::string Sanitize(std::string line) {
       "Pen plane disable failed; retaining live buffers until process exit",
       "Pen audio backend: firmware ALSA with firmware PCM plugins",
       "Pen audio backend: firmware ALSA binding unavailable",
+      "Pen audio stdio: null_stdin_preserved","Pen audio stdio: null_stdin_unavailable",
       "Pen audio output: physical_open_failed fake_fallback=disabled",
       "Pen audio output: prepare_failed","Pen audio output: drop_failed","Pen audio output: write_failed",
       "Pen audio speaker recovery: retry","Pen audio service: disconnected",

@@ -47,6 +47,13 @@ int main(int argc,char** argv) {
   assert(log.Append("[1:1:ERROR:alsa_output.cc:1] Failure preparing stream (private https://example.invalid)",true));
   assert(log.Snapshot().find("prepare_failed")!=std::string::npos);
   assert(log.Snapshot().find("example.invalid")==std::string::npos);
+  for(const auto* event:{"null_stdin_preserved","null_stdin_unavailable"}) {
+    const auto line=std::string("Pen audio stdio: ")+event;
+    assert(pen::run_log::Sanitize("[1:1:WARNING:audio_manager_alsa.cc:1] "+line)==line);
+    assert(pen::run_log::Sanitize(line)==line);
+    assert(pen::run_log::Sanitize("[1:1:WARNING:unrelated.cc:1] "+line).empty());
+    assert(pen::run_log::Sanitize(line+" private").empty());
+  }
   const std::string audio="[1:1:WARNING:pen_audio_routes.cc(128)] ";
   assert(log.Append(audio+"Pen audio route result: generation=4 ready=1 muted=0 route=speaker",true));
   assert(log.Append(audio+"Pen audio playback failure: generation=4 route=bluetooth muted=1",true));

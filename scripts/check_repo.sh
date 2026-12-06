@@ -514,6 +514,7 @@ node scripts/test_native_encoder_fixture.mjs
 python3 chromium/tests/test_audio_policy.py
 python3 chromium/tests/test_stock_development_timeout.py
 python3 chromium/tests/test_alsa_output_start.py
+python3 chromium/tests/test_audio_null_stdin.py
 python3 chromium/tests/test_audio_backend_factory.py
 python3 chromium/tests/test_firmware_alsa_scope.py
 python3 chromium/tests/test_audio_output_physical.py
