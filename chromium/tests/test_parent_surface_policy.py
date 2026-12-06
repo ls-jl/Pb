@@ -1,5 +1,5 @@
 from pathlib import Path
-import os,subprocess,sys,tempfile,unittest
+import os,shutil,subprocess,sys,tempfile,unittest
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from parent_surface_policy import DEFINE,platform_enabled,verify_launch,verify_runtime
 
@@ -29,6 +29,20 @@ class Parent(unittest.TestCase):
             subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror',
                 '-fsanitize=address,undefined','-fno-omit-frame-pointer','-fno-pie','-no-pie',
                 str(project/'chromium/tests/pen-parent-wire-test.c'),'-o',str(binary)],check=True)
+            subprocess.run([str(binary)],check=True,timeout=10,
+                env=dict(os.environ,ASAN_OPTIONS='abort_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1'))
+    @unittest.skipUnless(os.environ.get('PEN_TEST_WAYLAND_HEADERS'),'Set PEN_TEST_WAYLAND_HEADERS for actual producer state tests')
+    def test_producer_acknowledgement_lifecycle(self):
+        project=Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            for header in Path(os.environ['PEN_TEST_WAYLAND_HEADERS']).glob('wayland-*.h'):
+                shutil.copy2(header,root/header.name)
+            binary=root/'state'
+            subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror','-I'+str(root),
+                '-fsanitize=address,undefined','-fno-omit-frame-pointer','-fno-pie','-no-pie',
+                str(project/'chromium/tests/pen-parent-state-test.c'),
+                '-l:libwayland-server.so.0','-lpthread','-o',str(binary)],check=True)
             subprocess.run([str(binary)],check=True,timeout=10,
                 env=dict(os.environ,ASAN_OPTIONS='abort_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1'))
 
