@@ -1,0 +1,33 @@
+diff --git a/third_party/blink/renderer/core/editing/plain_text_range.cc b/third_party/blink/renderer/core/editing/plain_text_range.cc
+--- a/third_party/blink/renderer/core/editing/plain_text_range.cc
++++ b/third_party/blink/renderer/core/editing/plain_text_range.cc
+@@ -138,11 +138,6 @@ EphemeralRange PlainTextRange::CreateRangeFor(
+   for (; !it.AtEnd(); it.Advance()) {
+     const int len = it.length();
+ 
+-    text_run_start_position =
+-        it.StartPositionInCurrentContainer().ToOffsetInAnchor();
+-    text_run_end_position =
+-        it.EndPositionInCurrentContainer().ToOffsetInAnchor();
+-
+     const bool found_start =
+         Start() >= doc_text_position && Start() <= doc_text_position + len;
+     const bool found_end =
+@@ -150,5 +145,17 @@ EphemeralRange PlainTextRange::CreateRangeFor(
+         End() >= doc_text_position && End() <= doc_text_position + len;
+ 
++    // Resolving a non-text position can walk preceding siblings. Most runs
++    // preceding the requested selection need only contribute their length.
++    // Retain the last end after finding the start for an out-of-bounds end.
++    if (found_start || found_end) {
++      text_run_start_position =
++          it.StartPositionInCurrentContainer().ToOffsetInAnchor();
++    }
++    if (start_range_found || found_start || found_end) {
++      text_run_end_position =
++          it.EndPositionInCurrentContainer().ToOffsetInAnchor();
++    }
++
+     // Fix textRunRange->endPosition(), but only if foundStart || foundEnd,
+     // because it is only in those cases that textRunRange is used.
+     if (found_end) {
