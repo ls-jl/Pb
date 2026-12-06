@@ -229,6 +229,9 @@ class MdTextButton : public View {
   MdTextButton(PressedCallback callback, const std::u16string&) : callback_(std::move(callback)) {}
   void SetState(ButtonState state) { state_ = state; }
   ButtonState GetState() const { return state_; }
+  void SetHasInkDropActionOnClick(bool value) { ink_drop_on_click = value; }
+  virtual void UpdateColors() {}
+  bool ink_drop_on_click = true;
   Label label_;
   virtual void OnTouchEvent(ui::TouchEvent*) {}
   void NotifyClick(const ui::TouchEvent&) {
@@ -274,6 +277,15 @@ class MdTextButton : public View {
   PressedCallback callback_;
   ButtonState state_ = STATE_NORMAL;
   bool mouse_down_ = false, gesture_down_ = false;
+};
+// PenChat keys disable Material ink drops in the production constructor.
+struct InkDropHost {
+  enum class InkDropMode { OFF, ON };
+  void SetMode(InkDropMode value) { mode = value; }
+  InkDropMode mode = InkDropMode::ON;
+};
+struct InkDrop {
+  static InkDropHost* Get(View*) { static InkDropHost host; return &host; }
 };
 }  // namespace views
 

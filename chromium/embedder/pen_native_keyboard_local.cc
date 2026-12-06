@@ -8,6 +8,7 @@
 #include "base/i18n/break_iterator.h"
 #include "pen_browser/pen_local_keyboard_view.h"
 #include "pen_browser/pen_local_keyboard_surface.h"
+#include "pen_browser/pen_local_keyboard_theme.h"
 #include "pen_browser/pen_orientation_client.h"
 #include "pen_browser/pen_browser_context.h"
 
@@ -34,6 +35,10 @@
 #include "mojo/public/cpp/bindings/associated_remote.h"
 #include "third_party/blink/public/common/associated_interfaces/associated_interface_provider.h"
 #include "ui/aura/window.h"
+#include "ui/compositor/layer.h"
+#include "ui/compositor/layer_animator.h"
+#include "ui/compositor/scoped_layer_animation_settings.h"
+#include "ui/gfx/animation/tween.h"
 #include "ui/base/clipboard/clipboard.h"
 #include "ui/base/clipboard/clipboard_constants.h"
 #include "ui/base/clipboard/scoped_clipboard_writer.h"
@@ -117,6 +122,26 @@ void NativeKeyboard::LayoutLocal() {
   // SetTransform drives both Views painting and event-target inverse mapping.
   // Do not rotate WebContents, the widget, DRM or raw touch a second time.
   local_view_->SetTransform(gfx::Transform::Affine(m[0], m[1], m[2], m[3], m[4], m[5]));
+}
+
+// PenChat slides its keyboard up (120ms landscape, 180ms portrait, ease-out).
+// Only the compositor layer moves; the View transform used for event mapping
+// is already final, so keys are never mis-targeted after the slide.
+void NativeKeyboard::AnimateLocalIn() {
+  if (!local_view_ || !local_view_->layer() || local_view_->height() <= 0) return;
+  auto* layer = local_view_->layer();
+  const gfx::Transform target = layer->transform();
+  gfx::Transform start = target;
+  start.Translate(0, local_view_->height());
+  layer->GetAnimator()->StopAnimating();
+  layer->SetTransform(start);
+  ui::ScopedLayerAnimationSettings settings(layer->GetAnimator());
+  const auto size = widget_->GetContentsView()->GetLocalBounds().size();
+  settings.SetTransitionDuration(base::Milliseconds(size.height() > size.width()
+      ? kKeyboardDesign.portrait_keyboard_slide_ms : kKeyboardDesign.keyboard_slide_ms));
+  settings.SetTweenType(gfx::Tween::EASE_OUT);
+  settings.SetPreemptionStrategy(ui::LayerAnimator::IMMEDIATELY_SET_NEW_TARGET);
+  layer->SetTransform(target);
 }
 
 gfx::Rect NativeKeyboard::DockedInputBounds() const {
@@ -244,8 +269,10 @@ void NativeKeyboard::OpenLocal(bool latin, bool numeric,bool replacing) {
   auto* parent = widget_->GetContentsView();
   parent->ReorderChildView(local_view_, parent->children().size() - 1);
   local_view_->ResetTransientUi();
+  const bool was_visible = local_view_->GetVisible();
   LayoutLocal();
   local_view_->SetVisible(true);
+  if (!was_visible) AnimateLocalIn();
   ApplyPhoneInsets(true);
   local_timer_.Start(FROM_HERE, base::Milliseconds(100), this, &NativeKeyboard::PollLocal);
   LOG(INFO) << "Pen keyboard open backend=local id=" << id_

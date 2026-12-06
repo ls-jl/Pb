@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <iostream>
 #include <limits>
+#include <map>
 #include <set>
 #include <utility>
 
@@ -278,6 +279,22 @@ void CandidateGeometry() {
     assert(cell.y == 0 && cell.height == band.height);
     assert(cell.y + cell.height <= band.height);
   }
+  // PenChat candidateRows: each filled row/page spans the viewport exactly,
+  // cells abut (separators sit on shared edges) and order is preserved.
+  for (bool expanded : {false, true}) {
+    const auto rows = pen::LocalKeyboardCandidateCells(352, widths, expanded);
+    std::map<int, int> span;
+    for (size_t i = 0; i < rows.size(); ++i) {
+      const int key = expanded ? rows[i].y : rows[i].x / 352;
+      span[key] += rows[i].width;
+      if (i && (expanded ? rows[i].y == rows[i - 1].y : rows[i].x / 352 == rows[i - 1].x / 352))
+        assert(rows[i].x == rows[i - 1].x + rows[i - 1].width);
+      assert(rows[i].width >= std::min(352, 52));
+    }
+    for (const auto& [row, total] : span) assert(total == 352);
+  }
+  const auto natural = pen::LocalKeyboardCandidateCells(1000, {20, 100}, true);
+  assert(natural[0].width - 52 == natural[1].width - 124);
   const auto wrapped = pen::LocalKeyboardCandidateCells(52, {18, 18}, true);
   assert(wrapped[0].height == 44 && wrapped[1].height == 44);
   assert(wrapped[1].y - (wrapped[0].y + wrapped[0].height) == 4);

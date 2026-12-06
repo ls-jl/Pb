@@ -67,6 +67,8 @@ class LocalKeyboardPreview final : public views::View {
   gfx::Rect Caret(size_t index);
   bool VisibleHandle(size_t index);
   gfx::Point Handle(size_t index);
+  int GripDiameter(size_t index);
+  bool StartGrip(size_t index);
   bool InSelection(gfx::Point point);
   void DrawHandle(gfx::Canvas*, size_t index);
   void DrawMagnifier(gfx::Canvas*);

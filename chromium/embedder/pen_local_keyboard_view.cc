@@ -32,6 +32,7 @@
 #include "ui/gfx/text_utils.h"
 #include "ui/gfx/vector_icon_types.h"
 #include "ui/views/accessibility/view_accessibility.h"
+#include "ui/views/animation/ink_drop.h"
 #include "ui/views/background.h"
 #include "ui/views/border.h"
 #include "ui/views/painter.h"
@@ -130,20 +131,24 @@ class LocalKeyboardButton final : public views::MdTextButton {
   LocalKeyboardButton(PressedCallback callback, const std::u16string& text, bool key,
                       base::RepeatingClosure long_press, base::RepeatingClosure repeat)
       : MdTextButton(std::move(callback), text), key_(key),
-        long_press_(std::move(long_press)), repeat_(std::move(repeat)) {}
+        long_press_(std::move(long_press)), repeat_(std::move(repeat)) {
+    // PenChat keys swap their cap color on press; no Material ripple/flash.
+    views::InkDrop::Get(this)->SetMode(views::InkDropHost::InkDropMode::OFF);
+    SetHasInkDropActionOnClick(false);
+  }
   base::WeakPtr<LocalKeyboardButton> GetWeakPtr() { return weak_factory_.GetWeakPtr(); }
   void ConfigureColors(bool dark, bool selected, bool primary,bool bare=false) {
     if (dark_ == dark && selected_ == selected && primary_ == primary && bare_==bare) return;
     bare_=bare;
     dark_ = dark; selected_ = selected; primary_ = primary;
-    if (dark_) {
-      SetTextColor(STATE_DISABLED, ui::kColorLabelForegroundDisabled);
-      auto colors = explicitly_set_colors();
-      colors[STATE_DISABLED] = false;
-      set_explicitly_set_colors(colors);
-    } else {
-      SetTextColor(STATE_DISABLED, LocalKeyboardPalette(false).muted);
-    }
+    SetTextColor(STATE_DISABLED, LocalKeyboardKeyColors(dark_, selected_, primary_,
+                                                        KeyboardVisualState::kDisabled).foreground);
+    UpdateColors();
+  }
+  // Layout-menu and clipboard rows use PenChat's pill popup rows, not keycaps.
+  void SetPopupRow(bool popup_row) {
+    if (popup_row_ == popup_row) return;
+    popup_row_ = popup_row;
     UpdateColors();
   }
   void CancelPendingPress() {
@@ -158,7 +163,10 @@ class LocalKeyboardButton final : public views::MdTextButton {
     // Long captions (notably English) must fit the real content box, not just
     // a minimum 14px font. Refit after styling too, which can change captions.
     const auto content = GetContentsBounds();
-    for (int size = emoji_font_ ? 21 : key_ ? 24 : 16; size >= 8; --size) {
+    // PenChat Character/KeyFunction 23px and Function 17px, shrinking to fit.
+    for (int size = emoji_font_ ? 21 : key_ ? kKeyboardDesign.character_font
+                                            : kKeyboardDesign.function_font;
+         size >= kKeyboardDesign.minimum_font; --size) {
       gfx::FontList font((emoji_font_ ? "Noto Color Emoji, " : "sans-serif, ") +
                          std::to_string(size) + "px");
       if (gfx::GetStringWidth(GetText(), font) <= content.width() &&
@@ -200,16 +208,18 @@ class LocalKeyboardButton final : public views::MdTextButton {
   void UpdateColors() override {
     MdTextButton::UpdateColors();
     if (bare_) { SetBackground(nullptr);return; }
-    if (dark_ || !GetWidget()) return;
+    if (!GetWidget()) return;
     const auto state = GetVisualState() == STATE_DISABLED ? KeyboardVisualState::kDisabled :
         GetVisualState() == STATE_PRESSED ? KeyboardVisualState::kPressed :
         HasFocus() ? KeyboardVisualState::kFocused :
         GetVisualState() == STATE_HOVERED ? KeyboardVisualState::kHovered : KeyboardVisualState::kNormal;
-    const auto colors = LocalKeyboardKeyColors(false, selected_, primary_, state);
+    const auto colors = popup_row_ ? LocalKeyboardPopupRowColors(dark_, selected_, state)
+                                   : LocalKeyboardKeyColors(dark_, selected_, primary_, state);
     // Paint the state outline without adding border insets or changing hit boxes.
     SetBackground(views::CreateBackgroundFromPainter(
         views::Painter::CreateRoundRectWith1PxBorderPainter(colors.background,
-            colors.outline, GetCornerRadii(), SkBlendMode::kSrcOver, true, true)));
+            colors.outline, popup_row_ ? gfx::RoundedCornersF(height() / 2.f) : GetCornerRadii(),
+            SkBlendMode::kSrcOver, true, true)));
   }
   void OnGestureEvent(ui::GestureEvent* event) override {
     if (raw_touch_) { event->SetHandled(); return; }
@@ -298,6 +308,7 @@ class LocalKeyboardButton final : public views::MdTextButton {
   }
   void OnBoundsChanged(const gfx::Rect& previous) override {
     MdTextButton::OnBoundsChanged(previous);
+    if (popup_row_ && previous.height() != height()) UpdateColors();
     FitText();
   }
  private:
@@ -344,6 +355,7 @@ class LocalKeyboardButton final : public views::MdTextButton {
   bool long_pressed_ = false;
   bool repeat_active_ = false, repeat_cancelled_ = false;
   bool bare_ = false;
+  bool popup_row_ = false;
   int repeat_count_ = 0;
   base::RepeatingClosure long_press_, repeat_;
   base::OneShotTimer repeat_timer_;
@@ -382,17 +394,16 @@ END_METADATA
 SkColor Foreground(bool dark) {
   return LocalKeyboardPalette(dark).foreground;
 }
-SkColor Surface(bool dark) {
-  return LocalKeyboardPalette(dark).surface;
+SkColor Canvas(bool dark) {
+  return LocalKeyboardPalette(dark).canvas;
 }
-SkColor Accent(bool dark) {
-  return LocalKeyboardPalette(dark).accent;
-}
-std::unique_ptr<views::Background> KeyboardSurface(bool dark) {
-  if (dark) return views::CreateRoundedRectBackground(Surface(true), 8);
-  const auto p = LocalKeyboardPalette(false);
+// PenChat stylePopupPanel: popup fill, 1px border, 16px (24px portrait) radius.
+std::unique_ptr<views::Background> KeyboardSurface(bool dark, bool portrait = false) {
+  const auto p = LocalKeyboardPalette(dark);
   return views::CreateBackgroundFromPainter(views::Painter::CreateRoundRectWith1PxBorderPainter(
-      p.surface, p.outline, gfx::RoundedCornersF(8), SkBlendMode::kSrcOver, true, true));
+      p.popup, p.outline, gfx::RoundedCornersF(portrait ? kKeyboardDesign.portrait_menu_radius
+                                                        : kKeyboardDesign.menu_radius),
+      SkBlendMode::kSrcOver, true, true));
 }
 gfx::Rect Rect(LocalKeyboardRect r, int inset = 0) {
   r = LocalKeyboardInset(r, inset);
@@ -501,49 +512,61 @@ class LocalKeyboardCandidates final : public views::View {
     GetViewAccessibility().SetName(exact_mode_
         ? (state.english_ui ? u"Phonetic filter" : u"\u62fc\u97f3\u7b5b\u9009")
         : (state.english_ui ? u"Candidates" : u"\u5019\u9009\u8bcd"));
-    SetBackground(views::CreateSolidBackground(Surface(dark_)));
+    SetBackground(views::CreateSolidBackground(Canvas(dark_)));
     SchedulePaint();
     return changed;
   }
 
  protected:
+  // PenChat candidate cells: no resting fill, a 6px rounded cap only while
+  // pressed, 1x26px dividers on shared edges and a 5px accent correction dot.
   void OnPaint(gfx::Canvas* canvas) override {
     views::View::OnPaint(canvas);
     if (password_) return;
     gfx::Rect clip;
     if (!canvas->GetClipBounds(&clip)) return;
+    const auto palette = LocalKeyboardPalette(dark_);
+    const auto& design = kKeyboardDesign;
+    const gfx::FontList font(CandidateFont());
     for (size_t i = 0; i < cells_.size(); ++i) {
       const auto row = Rect(cells_[i]);
       if (!row.Intersects(clip)) continue;
       const bool corrected = i < corrected_.size() && corrected_[i];
-      const auto foreground = busy_
-          ? LocalKeyboardPalette(dark_).muted
-          : Foreground(dark_);
-      if (pressed_.index == i && !busy_)
-        canvas->FillRect(row,
-            dark_ ? SkColorSetRGB(95, 99, 104) :
-            LocalKeyboardKeyColors(false, false, false, KeyboardVisualState::kPressed).background);
-      else if (!dark_ && hovered_ == i && !busy_)
-        canvas->FillRect(row, LocalKeyboardPalette(false).canvas);
-      if (!dark_ && row.width() > 0) {
-        cc::PaintFlags outline;
-        outline.setAntiAlias(true);
-        outline.setColor(LocalKeyboardPalette(false).outline);
-        outline.setStyle(cc::PaintFlags::kStroke_Style);
-        outline.setStrokeWidth(1);
-        canvas->DrawRoundRect(gfx::RectF(row), 8, outline);
+      const auto foreground = busy_ ? palette.muted : palette.foreground;
+      if (pressed_.index == i && !busy_) {
+        cc::PaintFlags fill;
+        fill.setAntiAlias(true);
+        fill.setColor(palette.key);
+        canvas->DrawRoundRect(gfx::RectF(row), design.candidate_radius, fill);
+      } else if (hovered_ == i && !busy_) {
+        cc::PaintFlags fill;
+        fill.setAntiAlias(true);
+        fill.setColor(palette.popup_highlight);
+        canvas->DrawRoundRect(gfx::RectF(row), design.candidate_radius, fill);
       }
-      const int leading = corrected ? 28 : 8;
-      if (corrected && row.width() >= 28) {
-        canvas->DrawImageInt(gfx::CreateVectorIcon(
-            vector_icons::kCheckCircleFilledIcon, 18,
-            busy_ ? foreground : Accent(dark_)), row.x() + 5, row.y() + 13);
+      if (i + 1 < cells_.size() && cells_[i + 1].y == cells_[i].y &&
+          cells_[i + 1].x == cells_[i].x + cells_[i].width && row.width() > 1) {
+        canvas->FillRect(gfx::Rect(row.right() - 1, row.y() + design.candidate_separator_inset,
+            1, std::min(design.candidate_separator_height,
+                        std::max(0, row.height() - design.candidate_separator_inset))),
+            palette.divider);
       }
-      canvas->DrawStringRectWithFlags(values_[i],
-          gfx::FontList(exact_mode_ ? "sans-serif, 17px" : "sans-serif, 20px"),
-          foreground, gfx::Rect(row.x() + std::min(leading, row.width()), row.y(),
-              std::max(0, row.width() - leading - 6), row.height()),
-          gfx::Canvas::TEXT_ALIGN_LEFT);
+      if (corrected && row.width() >= design.correction_right) {
+        cc::PaintFlags dot;
+        dot.setAntiAlias(true);
+        dot.setColor(busy_ ? foreground : palette.accent);
+        const float radius = design.correction_size / 2.f;
+        canvas->DrawCircle(gfx::PointF(row.right() - design.correction_right + radius,
+                                       row.y() + design.correction_top + radius), radius, dot);
+      }
+      const int inset = corrected ? design.candidate_corrected_caption_inset
+                                  : design.candidate_caption_inset;
+      const int caption = std::max(0, row.width() - inset);
+      canvas->DrawStringRectWithFlags(values_[i], font, foreground,
+          gfx::Rect(row.x() + (corrected ? design.candidate_caption_inset / 2
+                                         : (row.width() - caption) / 2),
+                    row.y(), caption, row.height()),
+          gfx::Canvas::TEXT_ALIGN_CENTER);
     }
   }
   bool OnMousePressed(const ui::MouseEvent& event) override {
@@ -583,10 +606,13 @@ class LocalKeyboardCandidates final : public views::View {
  private:
   void RebuildCells() {
     std::vector<int> widths;
-    const gfx::FontList font(exact_mode_ ? "sans-serif, 17px" : "sans-serif, 20px");
+    const gfx::FontList font(CandidateFont());
+    // PenChat keyboardStyle::candidateWidth: corrected cells pad 38px, not 24px.
     if (!password_) for (size_t i = 0; i < values_.size(); ++i)
       widths.push_back(gfx::GetStringWidth(values_[i], font) +
-          (i < corrected_.size() && corrected_[i] ? 20 : 0));
+          (i < corrected_.size() && corrected_[i]
+               ? kKeyboardDesign.candidate_correction_padding - kKeyboardDesign.candidate_padding
+               : 0));
     cells_ = LocalKeyboardCandidateCells(viewport_width_, widths, expanded_, exact_mode_);
     int width = viewport_width_, height = 1;
     for (const auto& cell : cells_) {
@@ -595,6 +621,10 @@ class LocalKeyboardCandidates final : public views::View {
     }
     SetPreferredSize(gfx::Size(width, height));
     SchedulePaint();
+  }
+  std::string CandidateFont() const {
+    return "sans-serif, " + std::to_string(exact_mode_ ? kKeyboardDesign.filter_font
+                                                       : kKeyboardDesign.candidate_font) + "px";
   }
   std::optional<size_t> Hit(gfx::Point point) const {
     if (busy_ || password_ || !GetLocalBounds().Contains(point)) return std::nullopt;
@@ -648,7 +678,8 @@ LocalKeyboardView::LocalKeyboardView(
     label->SetFocusBehavior(FocusBehavior::NEVER);
     label->SetCanProcessEventsWithinSubtree(false);
     label->SetHorizontalAlignment(gfx::ALIGN_LEFT);
-    label->SetFontList(gfx::FontList("sans-serif, 16px"));
+    label->SetFontList(gfx::FontList("sans-serif, " +
+        std::to_string(kKeyboardDesign.composition_font) + "px"));
     label->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(0, 4)));
   }
   scroll_ = AddChildView(std::make_unique<views::ScrollView>(
@@ -879,6 +910,7 @@ void LocalKeyboardView::StyleAction(views::MdTextButton* button,
       (action == "symbols" && state_.page == 2) || primary;
   const auto colors = LocalKeyboardKeyColors(state_.dark, active, primary,
                                              KeyboardVisualState::kNormal);
+  button->SetCornerRadius(primary ? kKeyboardDesign.primary_radius : kKeyboardDesign.key_radius);
   button->SetBgColorOverrideDeprecated(bare?SK_ColorTRANSPARENT:colors.background);
   button->SetEnabledTextColors(colors.foreground);
   if (const auto* icon = action=="done" && (portrait||hide)? &vector_icons::kKeyboardArrowDownIcon : action == "shift" && state_.shift_locked
@@ -891,9 +923,8 @@ void LocalKeyboardView::StyleAction(views::MdTextButton* button,
              std::pair{views::Button::STATE_HOVERED, KeyboardVisualState::kHovered},
              std::pair{views::Button::STATE_PRESSED, KeyboardVisualState::kPressed},
              std::pair{views::Button::STATE_DISABLED, KeyboardVisualState::kDisabled}}) {
-      if (state_.dark) button->SetImageModel(native, std::nullopt);
-      else button->SetImageModel(native, ui::ImageModel::FromVectorIcon(*icon,
-          LocalKeyboardKeyColors(false, active, primary, visual).foreground,
+      button->SetImageModel(native, ui::ImageModel::FromVectorIcon(*icon,
+          LocalKeyboardKeyColors(state_.dark, active, primary, visual).foreground,
           button->width() ? std::clamp(button->width() - 4, 14, 24) : 24));
     }
   }
@@ -978,9 +1009,9 @@ void LocalKeyboardView::Update(const LocalKeyboardState& state) {
   status_->SetVisible(show_status && (height()+dock_top_>=width() || !state_.status.empty()));
   if (background_changed) {
     preedit_->SetEnabledColor(Foreground(state_.dark));
-    status_->SetEnabledColor(state_.dark ? Foreground(true) : LocalKeyboardPalette(false).muted);
-    scroll_->SetBackgroundColor(Surface(state_.dark));
-    exact_scroll_->SetBackgroundColor(Surface(state_.dark));
+    status_->SetEnabledColor(LocalKeyboardPalette(state_.dark).muted);
+    scroll_->SetBackgroundColor(Canvas(state_.dark));
+    exact_scroll_->SetBackgroundColor(Canvas(state_.dark));
   }
   if (candidates_->Update(state_)) {
     scroll_->ScrollToPosition(scroll_->vertical_scroll_bar(), 0);
@@ -1005,9 +1036,7 @@ void LocalKeyboardView::Update(const LocalKeyboardState& state) {
     StyleAction(clipboard_, "clipboard");
     StyleAction(candidate_expand_, "candidates-expand");
     if (popup_panel_) {
-      if (clipboard_open_) popup_panel_->SetBackground(views::CreateRoundedRectBackground(
-          LocalKeyboardEditMenuBackground(state_.dark),8));
-      else popup_panel_->SetBackground(KeyboardSurface(state_.dark));
+      popup_panel_->SetBackground(KeyboardSurface(state_.dark, height()+dock_top_>width()));
     }
     for (size_t i = 0; i < popup_buttons_.size(); ++i)
       StyleAction(popup_buttons_[i], popup_actions_[i]);
@@ -1100,10 +1129,12 @@ void LocalKeyboardView::ShowPopup(LocalKeyboardPopup popup) {
   popup_->RemoveAllChildViews();
   popup_panel_ = popup_->AddChildView(std::make_unique<views::View>());
   popup_panel_->SetFocusBehavior(FocusBehavior::NEVER);
-  popup_panel_->SetBackground(KeyboardSurface(state_.dark));
+  popup_panel_->SetBackground(KeyboardSurface(state_.dark, height()+dock_top_>width()));
   for (const auto& key : LocalKeyboardPopupKeys(popup,state_.english_ui,state_.can_emoji)) {
     popup_buttons_.push_back(AddAction(popup_panel_, key.action, key.label));
     popup_actions_.push_back(key.action);
+    if (popup == LocalKeyboardPopup::kLayout)
+      static_cast<LocalKeyboardButton*>(popup_buttons_.back().get())->SetPopupRow(true);
   }
   InvalidateLayout();
 }
@@ -1115,8 +1146,7 @@ void LocalKeyboardView::ShowClipboard(const std::deque<std::u16string>& entries,
   popup_actions_.clear();
   popup_->RemoveAllChildViews();
   popup_panel_ = popup_->AddChildView(std::make_unique<views::View>());
-  popup_panel_->SetBackground(views::CreateRoundedRectBackground(
-      LocalKeyboardEditMenuBackground(state_.dark),8));
+  popup_panel_->SetBackground(KeyboardSurface(state_.dark, height()+dock_top_>width()));
   popup_panel_->SetLayoutManager(std::make_unique<views::FillLayout>());
   auto* scroll = popup_panel_->AddChildView(std::make_unique<views::ScrollView>(
       views::ScrollView::ScrollWithLayers::kEnabled));
@@ -1146,6 +1176,7 @@ void LocalKeyboardView::ShowClipboard(const std::deque<std::u16string>& entries,
     auto* button = AddAction(list, "clipboard:" + std::to_string(revision) + ":" +
         std::to_string(i), std::move(caption));
     button->SetPreferredSize(gfx::Size(std::max(1,list_width-8), 44));
+    static_cast<LocalKeyboardButton*>(button)->SetPopupRow(true);
   }
   if (entries.empty()) {
     auto* empty = list->AddChildView(std::make_unique<views::Label>(
@@ -1213,8 +1244,10 @@ void LocalKeyboardView::Layout(PassKey) {
         std::max(28, preedit_->GetPreferredSize({}).width() + 8));
     preedit_->SetBoundsRect(place({g.preedit.x+2,g.preedit.y+2,
         std::max(0,bubble_width-4),std::min(24,g.preedit.height)}));
-    preedit_->SetBackground(views::CreateRoundedRectBackground(
-        LocalKeyboardPalette(state_.dark).canvas, 6));
+    // PenChat composition role: keyboard canvas at 20%, radius 8.
+    preedit_->SetBackground(views::CreateRoundedRectBackground(KeyboardBlend(
+        LocalKeyboardPalette(state_.dark).canvas,
+        PenChatPalette(state_.dark).keyboard_canvas, 51), kKeyboardDesign.input_radius));
   } else {
     preedit_->SetBackground(nullptr);
   }

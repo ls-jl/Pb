@@ -124,6 +124,7 @@ class NativeKeyboard final : public ui::InputMethodObserver,
   void SwitchLocalLayout(int layout, bool globe);
   void RememberLocalChinese();
   void LayoutLocal();
+  void AnimateLocalIn();
   void ProbeLocalClipboard(bool force);
   void ReadLocalClipboard(bool show_history);
   void PasteLocalText(std::u16string text);

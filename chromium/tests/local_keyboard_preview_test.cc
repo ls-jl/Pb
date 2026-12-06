@@ -144,6 +144,7 @@ struct SelectionModel {
 };
 struct FontList {
   explicit FontList(const char* value) : description(value) {}
+  explicit FontList(const std::string& value) : description(value) {}
   std::string description;
 };
 struct Canvas {
@@ -837,9 +838,12 @@ void TallDisplayMenuUsesSeparateRows() {
     h.state.dark=dark;h.preview.Update(h.state);
     gfx::Canvas canvas;h.preview.DrawMenu(&canvas);
     CHECK((canvas.labels==std::vector<std::u16string>{u"All",u"Copy",u"Cut",u"Paste",u"Undo"}));
-    CHECK(canvas.bubble_colors.front()==pen::LocalKeyboardEditMenuBackground(dark));
-    CHECK(canvas.bubble_colors.front()!=pen::LocalKeyboardPalette(dark).surface);
-    CHECK(canvas.bubble_colors.front()!=pen::LocalKeyboardPalette(dark).canvas);
+    // PenChat popup fill plus its 1px border, distinct from the keyboard canvas.
+    CHECK(canvas.bubble_colors.size()>=2);
+    CHECK(canvas.bubble_colors[0]==pen::LocalKeyboardEditMenuBackground(dark));
+    CHECK(canvas.bubble_colors[1]==pen::LocalKeyboardPalette(dark).outline);
+    CHECK(canvas.bubble_colors[0]!=pen::LocalKeyboardPalette(dark).canvas);
+    CHECK(canvas.bubbles[0]==panel && canvas.bubbles[1]==panel);
   }
 }
 
@@ -944,6 +948,14 @@ void ActiveSiblingHandleSurvivesCrossing() {
   h.preview.handles_=true;
   h.preview.SyncHandles();
   CHECK(first->GetVisible() && last->GetVisible());
+  // PenChat grips: >=44px targets; start grip left of its caret, end grip right,
+  // both below the caret foot with a one-line (18..40px) diameter.
+  CHECK(first->bounds().width()==44 && first->bounds().height()==44);
+  CHECK(h.preview.StartGrip(3) && !h.preview.StartGrip(7));
+  CHECK(h.preview.Handle(3).x()<h.preview.Caret(3).x());
+  CHECK(h.preview.Handle(7).x()>h.preview.Caret(7).x());
+  CHECK(h.preview.Handle(3).y()>h.preview.Caret(3).bottom());
+  CHECK(h.preview.GripDiameter(3)>=18 && h.preview.GripDiameter(3)<=40);
   h.preview.drag_=Drag::kStart;
   h.preview.anchor_=7;
   h.preview.Select(gfx::Range(7));
@@ -1562,7 +1574,8 @@ void OffscreenHandlesDoNotPaintOrCapture() {
         gfx::Canvas hidden_draw; h.preview.DrawHandle(&hidden_draw, hidden);
         CHECK(hidden_draw.lines.empty() && hidden_draw.circles.empty());
         gfx::Canvas preview_draw; h.preview.OnPaint(&preview_draw);
-        CHECK(preview_draw.lines.size() == 1 && preview_draw.circles.size() == 1);
+        // PenChat grip: a filled 2px stem (FillRect) plus one round grip.
+        CHECK(preview_draw.lines.empty() && preview_draw.circles.size() == 1);
         CHECK(preview_draw.circles.front().center == h.preview.Handle(visible));
         const auto selections = h.selections.size();
         h.preview.Begin(h.preview.Handle(hidden));
@@ -1604,8 +1617,9 @@ void SiblingMagnifierCoordinatesAndSharedShaping() {
   CHECK(h.magnifier->GetVisible());
   const auto bounds = h.magnifier->bounds();
   const gfx::Point finger(40 + h.At(4).x(), 200 + h.At(4).y());
-  CHECK(bounds == gfx::Rect(finger.x() - 60, finger.y() - 124, 120, 52));
-  CHECK(bounds.bottom() == finger.y() - 52 - 20);
+  // PenChat lens: 180x58, top 96px above the caret in landscape.
+  // Centered on the caret, clamped 2px inside the host's left edge.
+  CHECK(bounds == gfx::Rect(std::max(2, finger.x() - 90), finger.y() - 96, 180, 58));
   CHECK(bounds.bottom() < h.preview.bounds().y());
   const auto text_instance = h.preview.text_->instance;
   for (int frame = 0; frame < 100; ++frame) {
@@ -1616,12 +1630,12 @@ void SiblingMagnifierCoordinatesAndSharedShaping() {
     const auto& zoom = gfx::RenderText::draws[1];
     CHECK(normal.instance == text_instance && zoom.instance == text_instance);
     CHECK(normal.transform == gfx::Canvas::Transform{});
-    CHECK(zoom.transform.scale_x == 1.5 && zoom.transform.scale_y == 1.5);
+    CHECK(zoom.transform.scale_x == 1.75 && zoom.transform.scale_y == 1.75);
     const auto caret = h.preview.text_->GetUpdatedCursorBounds().CenterPoint();
-    CHECK(std::abs(caret.x() * 1.5 + zoom.transform.translate_x - 60) <= 0.5);
-    CHECK(std::abs(caret.y() * 1.5 + zoom.transform.translate_y - 26) <= 0.5);
+    CHECK(std::abs(caret.x() * 1.75 + zoom.transform.translate_x - 90) <= 0.5);
+    CHECK(std::abs(caret.y() * 1.75 + zoom.transform.translate_y - 29) <= 0.5);
     CHECK(canvas.stack.empty() && canvas.transform == gfx::Canvas::Transform{});
-    CHECK(canvas.clips.back() == gfx::Rect(4, 4, 112, 44));
+    CHECK(canvas.clips.back() == gfx::Rect(2, 2, 176, 54));
     CHECK(gfx::RenderText::created == created);
   }
 }
@@ -1633,15 +1647,15 @@ void ScrolledMultilineMagnifierUsesActualCaret() {
   h.preview.text_->hit_override = 12;
   h.preview.text_->SetDisplayOffset({0, -70});
   h.preview.Begin({210, 50}); h.preview.hold_timer_.Advance(450); h.Selection(12, 12);
-  CHECK(h.magnifier->bounds() == gfx::Rect(190, 126, 120, 52));
+  CHECK(h.magnifier->bounds() == gfx::Rect(160, 154, 180, 58));
   const auto created = gfx::RenderText::created;
   gfx::RenderText::draws.clear(); gfx::Canvas canvas; h.Paint(&canvas);
   CHECK(gfx::RenderText::draws.size() == 2);
   const auto& zoom = gfx::RenderText::draws.back();
   CHECK(zoom.instance == h.preview.text_->instance);
-  CHECK(zoom.transform.scale_x == 1.5 && zoom.transform.scale_y == 1.5);
-  CHECK(std::abs(86 * 1.5 + zoom.transform.translate_x - 60) <= 0.5);
-  CHECK(std::abs(65 * 1.5 + zoom.transform.translate_y - 26) <= 0.5);
+  CHECK(zoom.transform.scale_x == 1.75 && zoom.transform.scale_y == 1.75);
+  CHECK(std::abs(86 * 1.75 + zoom.transform.translate_x - 90) <= 0.5);
+  CHECK(std::abs(65 * 1.75 + zoom.transform.translate_y - 29) <= 0.5);
   CHECK(h.preview.text_->offset == gfx::Vector2d(0, -70));
   CHECK(gfx::RenderText::created == created);
 }

@@ -29,7 +29,20 @@ constexpr std::array<const char16_t*, 5> kEnglish = {
     u"All", u"Copy", u"Cut", u"Paste", u"Undo"};
 constexpr std::array<const char16_t*, 5> kChinese = {
     u"\u5168\u9009", u"\u590d\u5236", u"\u526a\u5207", u"\u7c98\u8d34", u"\u64a4\u9500"};
-SkColor CursorColor(bool dark) { return dark ? 0xff81c995 : 0xff188038; }
+// PenChat caret (green dark / blue light) and accent selection grips.
+SkColor CursorColor(bool dark) { return LocalKeyboardPalette(dark).caret; }
+SkColor GripColor(bool dark) { return LocalKeyboardPalette(dark).accent; }
+// PenChat selection-start/end: a filled circle whose quadrant facing the
+// caret is square, so the grip points at the selected text edge.
+void DrawGrip(gfx::Canvas* canvas, gfx::Point center, int diameter, bool start, SkColor color) {
+  const int radius = std::max(1, diameter / 2);
+  cc::PaintFlags flags;
+  flags.setAntiAlias(true);
+  flags.setColor(color);
+  canvas->DrawCircle(center, radius, flags);
+  canvas->FillRect(gfx::Rect(start ? center.x() : center.x() - radius,
+                             center.y() - radius, radius, radius), color);
+}
 bool Near(gfx::Point a, gfx::Point b, int radius) {
   return std::abs(a.x() - b.x()) <= radius && std::abs(a.y() - b.y()) <= radius;
 }
@@ -68,12 +81,17 @@ class LocalKeyboardHandle final : public views::View {
     SetVisible(false);
   }
   base::WeakPtr<LocalKeyboardHandle> GetWeakPtr() { return weak_factory_.GetWeakPtr(); }
+  void SetGrip(bool start, int diameter) {
+    if (start_shape_ == start && diameter_ == diameter) return;
+    start_shape_ = start; diameter_ = diameter;
+    SchedulePaint();
+  }
  protected:
   void OnPaint(gfx::Canvas* canvas) override {
     if (!owner_) return;
-    cc::PaintFlags flags;
-    flags.setAntiAlias(true);flags.setColor(CursorColor(owner_->dark_));
-    canvas->DrawCircle(gfx::Point(width()/2,height()/2),6,flags);
+    // The View is the >=44px touch target; the visible grip is centered in it.
+    DrawGrip(canvas, gfx::Point(width()/2,height()/2), diameter_, start_shape_,
+             GripColor(owner_->dark_));
   }
   void OnGestureEvent(ui::GestureEvent* event) override {
     event->SetHandled();
@@ -120,6 +138,8 @@ class LocalKeyboardHandle final : public views::View {
   }
   base::WeakPtr<LocalKeyboardPreview> owner_;
   const bool end_;
+  bool start_shape_ = true;
+  int diameter_ = kKeyboardDesign.handle_minimum;
   base::WeakPtrFactory<LocalKeyboardHandle> weak_factory_{this};
 };
 BEGIN_METADATA(LocalKeyboardHandle)
@@ -233,7 +253,8 @@ void LocalKeyboardPreview::Update(const LocalKeyboardState& state) {
   }
   if (range != text_->selection()) text_->SelectRange(range);
   if (range.is_empty()) { handles_ = false; menu_ = false; }
-  if (theme_changed) SetBackground(views::CreateRoundedRectBackground(palette.surface, 8));
+  if (theme_changed)
+    SetBackground(views::CreateRoundedRectBackground(palette.surface, kKeyboardDesign.input_radius));
   styled_ = true;
   UpdateBlink();
   SyncMagnifier();
@@ -271,7 +292,8 @@ void LocalKeyboardPreview::UpdateBlink() {
   }
   caret_visible_ = true;
   if (!blink_timer_.IsRunning())
-    blink_timer_.Start(FROM_HERE, base::Milliseconds(500), this, &LocalKeyboardPreview::Blink);
+    blink_timer_.Start(FROM_HERE, base::Milliseconds(kKeyboardDesign.caret_blink_ms), this,
+                       &LocalKeyboardPreview::Blink);
 }
 void LocalKeyboardPreview::Blink() {
   if (magnifier_) return;
@@ -294,11 +316,24 @@ gfx::Rect LocalKeyboardPreview::Caret(size_t index) {
   bounds.set_width(2);
   return bounds;
 }
+int LocalKeyboardPreview::GripDiameter(size_t index) {
+  // PenChat: about one line height, clamped to 18..40px.
+  return std::clamp(Caret(index).height(), kKeyboardDesign.handle_minimum,
+                    kKeyboardDesign.handle_maximum);
+}
+bool LocalKeyboardPreview::StartGrip(size_t index) {
+  const auto selection = text_->selection();
+  return !selection.is_empty() && index == selection.GetMin();
+}
 gfx::Point LocalKeyboardPreview::Handle(size_t index) {
   auto bounds = Caret(index);
-  if (handle_views_[0]) return gfx::Point(bounds.x(),bounds.bottom()+8);
-  return gfx::Point(std::clamp(bounds.x(), 7, std::max(7, width() - 7)),
-      std::clamp(bounds.bottom() + 8, 7, std::max(7, height() - 7)));
+  // The square corner touches the caret foot; the round side faces away.
+  const int radius = GripDiameter(index) / 2;
+  const int x = bounds.x() + (StartGrip(index) ? -radius : radius);
+  const int y = bounds.bottom() + radius;
+  if (handle_views_[0]) return gfx::Point(x, y);
+  return gfx::Point(std::clamp(x, 7, std::max(7, width() - 7)),
+      std::clamp(y, 7, std::max(7, height() - 7)));
 }
 bool LocalKeyboardPreview::VisibleHandle(size_t index) {
   return Caret(index).Intersects(text_->display_rect());
@@ -306,11 +341,11 @@ bool LocalKeyboardPreview::VisibleHandle(size_t index) {
 void LocalKeyboardPreview::DrawHandle(gfx::Canvas* canvas, size_t index) {
   if (!VisibleHandle(index)) return;
   const auto caret = Caret(index);
-  const auto handle = Handle(index);
-  cc::PaintFlags flags;
-  flags.setAntiAlias(true); flags.setColor(CursorColor(dark_));
-  canvas->DrawLine(gfx::Point(caret.x(), caret.y()), handle, flags);
-  if (!handle_views_[0]) canvas->DrawCircle(handle, 6, flags);
+  // PenChat: a 2px accent stem reaches the top of the selected line.
+  canvas->FillRect(gfx::Rect(caret.x() - kKeyboardDesign.caret_width / 2, caret.y(),
+                             kKeyboardDesign.caret_width, caret.height()), GripColor(dark_));
+  if (!handle_views_[0])
+    DrawGrip(canvas, Handle(index), GripDiameter(index), StartGrip(index), GripColor(dark_));
 }
 void LocalKeyboardPreview::OnPaint(gfx::Canvas* canvas) {
   views::View::OnPaint(canvas);
@@ -320,7 +355,7 @@ void LocalKeyboardPreview::OnPaint(gfx::Canvas* canvas) {
   const auto caret = text_->GetUpdatedCursorBounds();
   text_->Draw(canvas, false);
   if (text_->selection().is_empty() && (caret_visible_ || magnifier_)) {
-    auto line = caret; line.set_width(2);
+    auto line = caret; line.set_width(kKeyboardDesign.caret_width);
     canvas->FillRect(line, CursorColor(dark_));
   }
   if (handles_ && !text_->selection().is_empty()) {
@@ -626,22 +661,33 @@ bool LocalKeyboardPreview::MenuEnabled(int index) const {
   if (index == 1 || index == 2) return !password_ && !text_->selection().is_empty();
   return index == 3 ? can_paste_ : can_undo_;
 }
+// PenChat selection menu: popup panel with a 1px border and 10px corners;
+// pressed items take the border color, unavailable items are disabled text.
 void LocalKeyboardPreview::DrawMenu(gfx::Canvas* canvas) {
   const auto palette = LocalKeyboardPalette(dark_);
+  const auto& design = kKeyboardDesign;
+  const auto panel = MenuBounds();
   cc::PaintFlags flags;
   flags.setAntiAlias(true); flags.setColor(LocalKeyboardEditMenuBackground(dark_));
-  canvas->DrawRoundRect(MenuBounds(), 8, flags);
+  canvas->DrawRoundRect(panel, design.selection_menu_radius, flags);
+  cc::PaintFlags border;
+  border.setAntiAlias(true); border.setStyle(cc::PaintFlags::kStroke_Style);
+  border.setStrokeWidth(design.popup_border); border.setColor(palette.outline);
+  canvas->DrawRoundRect(panel, design.selection_menu_radius, border);
+  const std::string font = "sans-serif, " + std::to_string(vertical_menu_ ?
+      design.menu_font + 2 : design.menu_font) + "px";
   for (int i = 0; i < 5; ++i) {
     if (edit_menu_ && text_->selection().is_empty() && i<3) continue;
     const bool enabled=MenuEnabled(i);
     const bool pressed=drag_==Drag::kMenu && pressed_menu_==i && enabled;
     if (pressed) {
-      flags.setColor(palette.selection_background);
-      canvas->DrawRoundRect(MenuItem(i), 6, flags);
+      auto item = MenuItem(i);
+      item.Inset(design.selection_menu_gap / 2);
+      flags.setColor(palette.outline);
+      canvas->DrawRoundRect(item, design.selection_menu_radius - 2, flags);
     }
     canvas->DrawStringRectWithFlags((english_ ? kEnglish : kChinese)[i],
-        gfx::FontList(vertical_menu_?"sans-serif, 18px":"sans-serif, 14px"),
-        pressed?palette.selection_foreground:enabled?palette.foreground:palette.muted,
+        gfx::FontList(font), enabled ? palette.foreground : palette.disabled_text,
         MenuItem(i), gfx::Canvas::TEXT_ALIGN_CENTER);
   }
 }
@@ -671,10 +717,13 @@ void LocalKeyboardPreview::SyncHandles() {
     if (show) {
       auto point=Handle(index);
       views::View::ConvertPointToTarget(this,parent(),&point);
+      // PenChat grips keep a >=44px hit box centered on the visible grip.
+      const int target=kKeyboardDesign.handle_touch;
       const auto fit=ScreenSafety{parent()->width(),parent()->height(),rounded_}.Fit(ScreenRect{
-          std::clamp(point.x()-14,0,std::max(0,parent()->width()-28)),
-          std::clamp(point.y()-14,0,std::max(0,parent()->height()-28)),28,28});
+          std::clamp(point.x()-target/2,0,std::max(0,parent()->width()-target)),
+          std::clamp(point.y()-target/2,0,std::max(0,parent()->height()-target)),target,target});
       view->SetBoundsRect({fit.x,fit.y,fit.width,fit.height});
+      view->SetGrip(StartGrip(index),GripDiameter(index));
       view->SchedulePaint();
     }
     view->SetVisible(show);
@@ -705,12 +754,16 @@ void LocalKeyboardPreview::SyncMagnifier() {
   }
   auto point = point_;
   views::View::ConvertPointToTarget(this, parent(), &point);
-  const int w = std::min(120, parent()->width() - 4);
-  const int h = std::min(52, parent()->height() - 4);
+  const auto& design = kKeyboardDesign;
+  const int w = std::min(design.lens_width, parent()->width() - 4);
+  const int h = std::min(design.lens_height, parent()->height() - 4);
   if (w < 20 || h < 20) { magnifier_view_->SetVisible(false); return; }
+  // PenChat editor_layout: lens top sits 96px above the caret (+58px portrait).
+  const bool portrait = parent()->height() > parent()->width();
+  const int lift = design.lens_offset + (portrait ? design.portrait_lens_offset : 0);
   const auto fitted=ScreenSafety{parent()->width(),parent()->height(),rounded_}.Fit(ScreenRect{
       std::clamp(point.x() - w / 2, 2, std::max(2, parent()->width() - w - 2)),
-      std::clamp(point.y() - 2 * h - 20, 2, std::max(2, parent()->height() - h - 2)), w, h});
+      std::clamp(point.y() - lift, 2, std::max(2, parent()->height() - h - 2)), w, h});
   magnifier_view_->SetBoundsRect(gfx::Rect(fitted.x,fitted.y,fitted.width,fitted.height));
   magnifier_view_->SetVisible(true);
   magnifier_view_->SchedulePaint();
@@ -721,21 +774,26 @@ void LocalKeyboardPreview::DrawMagnifier(gfx::Canvas* canvas) {
   if (w < 20 || h < 20) return;
   const gfx::Rect bubble(0, 0, w, h);
   const auto palette = LocalKeyboardPalette(dark_);
+  const auto& design = kKeyboardDesign;
+  // PenChat lens: input surface, 12px corners, 1px border, 1.75x content.
   cc::PaintFlags flags;
-  flags.setAntiAlias(true); flags.setColor(palette.canvas);
-  canvas->DrawRoundRect(bubble, 8, flags);
-  flags.setStyle(cc::PaintFlags::kStroke_Style); flags.setStrokeWidth(1);
-  flags.setColor(CursorColor(dark_)); canvas->DrawRoundRect(bubble, 8, flags);
-  auto content = bubble; content.Inset(4);
+  flags.setAntiAlias(true); flags.setColor(palette.surface);
+  canvas->DrawRoundRect(bubble, design.lens_radius, flags);
+  flags.setStyle(cc::PaintFlags::kStroke_Style); flags.setStrokeWidth(design.popup_border);
+  flags.setColor(palette.outline); canvas->DrawRoundRect(bubble, design.lens_radius, flags);
+  auto content = bubble; content.Inset(2);
+  const float scale = static_cast<float>(design.lens_scale_numerator) /
+                      design.lens_scale_denominator;
   // Reuse the already shaped, scrolled preview, including selection/masking.
   // No framebuffer readback, new RenderText or deferred screenshot is involved.
   const auto caret = text_->GetUpdatedCursorBounds();
   canvas->Save(); canvas->ClipRect(content);
-  canvas->Translate(gfx::Vector2d(content.CenterPoint().x() - std::lround(caret.CenterPoint().x() * 1.5),
-      content.CenterPoint().y() - std::lround(caret.CenterPoint().y() * 1.5)));
-  canvas->Scale(1.5, 1.5);
+  canvas->Translate(gfx::Vector2d(content.CenterPoint().x() - std::lround(caret.CenterPoint().x() * scale),
+      content.CenterPoint().y() - std::lround(caret.CenterPoint().y() * scale)));
+  canvas->Scale(scale, scale);
   text_->Draw(canvas, false);
-  auto line = caret; line.set_width(2); canvas->FillRect(line, CursorColor(dark_));
+  auto line = caret; line.set_width(kKeyboardDesign.caret_width);
+  canvas->FillRect(line, CursorColor(dark_));
   canvas->Restore();
 }
 BEGIN_METADATA(LocalKeyboardPreview)

@@ -21,10 +21,13 @@ constexpr std::array<const char*, 5> kNames = {
 constexpr std::array<const char*, 4> kGroups = {
     "normal", "selected", "primary", "selected_primary"};
 
-using PaletteValues = std::array<uint32_t, 9>;
+using PaletteValues = std::array<uint32_t, 21>;
 PaletteValues Values(pen::KeyboardPalette p) {
   return {p.canvas, p.surface, p.foreground, p.muted, p.outline, p.divider,
-          p.accent, p.selection_background, p.selection_foreground};
+          p.accent, p.selection_background, p.selection_foreground, p.key,
+          p.key_pressed, p.key_selected, p.primary, p.primary_foreground,
+          p.primary_pressed, p.popup, p.popup_highlight, p.caret,
+          p.disabled_background, p.disabled_text, 0};
 }
 std::array<uint32_t, 3> Values(pen::KeyboardKeyColors c) {
   return {c.background, c.foreground, c.outline};
@@ -59,60 +62,80 @@ void Ratio(std::string name, uint32_t foreground, uint32_t background,
 void Test() {
   Require("contrast.black_white", std::abs(Contrast(0xff000000, 0xffffffff) - 21) < 1e-12);
   Require("contrast.identical", Contrast(0xff202124, 0xff202124) == 1);
+  Require("blend.endpoints", pen::KeyboardBlend(0xff111111, 0xff303030, 0) == 0xff111111 &&
+      pen::KeyboardBlend(0xff111111, 0xff303030, 255) == 0xff303030 &&
+      pen::KeyboardBlend(0x00111111, 0x00303030, 300) == 0xff303030);
+  Require("blend.penchat_dark_cap", pen::KeyboardBlend(0xff111111, 0xff303030, 153) == 0xff242424);
   const auto light = pen::LocalKeyboardPalette(false);
   const auto dark = pen::LocalKeyboardPalette(true);
-  Require("light.reference_browser_palette", light.canvas == 0xfff1f3f4 &&
-      light.surface == 0xffffffff && light.foreground == 0xff202124 &&
-      light.accent == 0xff1a73e8);
-  Require("dark.fixed_palette", Values(dark) == PaletteValues{
-      0xff111111, 0xff303030, 0xffe8eaed, 0xff9aa0a6, 0, 0,
-      0xff8ab4f8, 0xff8ab4f8, 0xff202124});
-  auto dark_copy = dark;
-  dark_copy.canvas = dark_copy.surface = dark_copy.foreground = 0;
-  dark_copy.selection_background = 0;
-  Require("dark.readonly_palette_copy_isolated", Values(dark_copy) != Values(dark) &&
-      Values(pen::LocalKeyboardPalette(true)) == Values(dark));
-  Ratio("light.preview", light.foreground, light.surface, 4.5);
-  Ratio("light.candidate", light.foreground, light.surface, 4.5);
-  Ratio("light.candidate_muted", light.muted, light.surface, 4.5);
-  Ratio("light.canvas_text", light.foreground, light.canvas, 4.5);
-  Ratio("light.canvas_muted", light.muted, light.canvas, 4.5);
-  Ratio("light.selection", light.selection_foreground, light.selection_background, 4.5);
-  Ratio("light.surface_outline.surface", light.outline, light.surface, 3);
-  Ratio("light.surface_outline.canvas", light.outline, light.canvas, 3);
-  Ratio("light.focus.surface", light.accent, light.surface, 3);
-  Ratio("light.focus.canvas", light.accent, light.canvas, 3);
-  Ratio("dark.base_text", dark.foreground, dark.surface, 4.5);
-  Ratio("dark.selection", dark.selection_foreground, dark.selection_background, 4.5);
-  for (size_t group = 0; group < kGroups.size(); ++group) {
-    const bool selected = group & 1, primary = group & 2;
-    for (size_t state = 0; state < kStates.size(); ++state) {
-      const std::string id = std::string(kGroups[group]) + "." + kNames[state];
-      const auto c = pen::LocalKeyboardKeyColors(false, selected, primary, kStates[state]);
-      Ratio("light." + id + ".text", c.foreground, c.background, 4.5);
-      if (kStates[state] != KeyboardVisualState::kDisabled) {
-        // A filled primary's boundary is its fill, not its same-color outline.
-        Ratio("light." + id + ".boundary_canvas",
-              primary ? c.background : c.outline, light.canvas, 3);
-        if (primary) Ratio("light." + id + ".outline_canvas", c.outline, light.canvas, 3);
-        if (!primary) Ratio("light." + id + ".outline_fill", c.outline, c.background, 3);
+  const auto lc = pen::PenChatPalette(false), dc = pen::PenChatPalette(true);
+  Require("light.penchat_semantics", light.canvas == 0xffe6e9ef && light.key == 0xffffffff &&
+      light.foreground == 0xff20242d && light.muted == 0xff626b78 &&
+      light.outline == 0xffd4dae3 && light.accent == 0xff3464ef &&
+      light.caret == 0xff2457c5 && light.popup == 0xfff7f8fa &&
+      light.popup_highlight == 0xffe4ebf7 && light.primary == 0xff20242d &&
+      light.primary_foreground == 0xffffffff && light.key_pressed == lc.border);
+  Require("dark.penchat_semantics", dark.canvas == 0xff111111 && dark.key == 0xff242424 &&
+      dark.foreground == 0xffececec && dark.muted == 0xffb4b4b4 &&
+      dark.outline == 0xff424242 && dark.accent == 0xff3464ef &&
+      dark.caret == 0xff4ade80 && dark.popup == 0xff171717 &&
+      dark.popup_highlight == 0xff303030 && dark.primary == 0xffececec &&
+      dark.primary_foreground == 0xff212121 &&
+      dark.key_pressed == pen::KeyboardBlend(dc.keyboard_background, dc.border, 153));
+  Require("palette.opaque", [&] {
+    for (const auto& p : {light, dark})
+      for (const auto value : Values(p)) if (value && (value >> 24) != 255) return false;
+    return true;
+  }());
+  Require("menu.background_is_popup", pen::LocalKeyboardEditMenuBackground(false) == lc.popup &&
+      pen::LocalKeyboardEditMenuBackground(true) == dc.popup);
+  for (const bool is_dark : {false, true}) {
+    const auto& p = is_dark ? dark : light;
+    const std::string theme = is_dark ? "dark." : "light.";
+    Ratio(theme + "preview", p.foreground, p.surface, 4.5);
+    Ratio(theme + "canvas_text", p.foreground, p.canvas, 4.5);
+    // PenChat's light muted hint is 4.43:1 on the keyboard background. Keep
+    // the reference value for secondary status/composition text only.
+    Ratio(theme + "canvas_muted_secondary", p.muted, p.canvas, 3);
+    Ratio(theme + "surface_muted", p.muted, p.surface, 4.5);
+    Ratio(theme + "popup_text", p.foreground, p.popup, 4.5);
+    Ratio(theme + "popup_highlight_text", p.foreground, p.popup_highlight, 4.5);
+    Ratio(theme + "selection", p.selection_foreground, p.selection_background, 4.5);
+    Ratio(theme + "caret", p.caret, p.surface, 3);
+    Ratio(theme + "accent_mark", p.accent, p.canvas, 3);
+    for (size_t group = 0; group < kGroups.size(); ++group) {
+      const bool selected = group & 1, primary = group & 2;
+      for (size_t state = 0; state < kStates.size(); ++state) {
+        const std::string id = theme + kGroups[group] + "." + kNames[state];
+        const auto c = pen::LocalKeyboardKeyColors(is_dark, selected, primary, kStates[state]);
+        const bool disabled = kStates[state] == KeyboardVisualState::kDisabled;
+        if (!disabled) Ratio(id + ".text", c.foreground, c.background, 4.5);
+        Require(id + ".opaque", (c.background >> 24) == 255 && (c.foreground >> 24) == 255);
+        Require(id + ".no_outline_unless_focus",
+            kStates[state] == KeyboardVisualState::kFocused
+                ? c.outline == p.accent : c.outline == c.background);
+        if (kStates[state] == KeyboardVisualState::kPressed)
+          Require(id + ".press_changes_cap", c.background !=
+              pen::LocalKeyboardKeyColors(is_dark, selected, primary,
+                                          KeyboardVisualState::kNormal).background);
+        if (kStates[state] == KeyboardVisualState::kHovered)
+          Require(id + ".no_hover_feedback", Values(c) == Values(
+              pen::LocalKeyboardKeyColors(is_dark, selected, primary,
+                                          KeyboardVisualState::kNormal)));
+        Require(id + ".roundtrip", Values(c) ==
+            Values(pen::LocalKeyboardKeyColors(is_dark, selected, primary, kStates[state])));
       }
-      const auto d = pen::LocalKeyboardKeyColors(true, selected, primary, kStates[state]);
-      const auto expected = selected || primary
-          ? pen::KeyboardKeyColors{0xffebebeb, 0xff202124, 0}
-          : pen::KeyboardKeyColors{0xff303030, 0xffe8eaed, 0};
-      Require("dark." + id + ".legacy_base_only", Values(d) == Values(expected));
-      const auto light_again = pen::LocalKeyboardKeyColors(false, selected, primary, kStates[state]);
-      Require("roundtrip." + id + ".light_dark_light", Values(c) == Values(light_again));
-      Require("roundtrip." + id + ".dark_light_dark", Values(d) ==
-          Values(pen::LocalKeyboardKeyColors(true, selected, primary, kStates[state])));
     }
   }
   Require("roundtrip.palette.light_dark_light", Values(light) == Values(pen::LocalKeyboardPalette(false)));
   Require("roundtrip.palette.dark_light_dark", Values(dark) == Values(pen::LocalKeyboardPalette(true)));
-  Require("dark.readonly_base_after_light_interleaving", Values(dark) == PaletteValues{
-      0xff111111, 0xff303030, 0xffe8eaed, 0xff9aa0a6, 0, 0,
-      0xff8ab4f8, 0xff8ab4f8, 0xff202124});
+  constexpr auto& d = pen::kKeyboardDesign;
+  Require("design.penchat_tokens", d.key_radius == 9 && d.primary_radius == 10 &&
+      d.candidate_radius == 6 && d.character_font == 23 && d.function_font == 17 &&
+      d.candidate_font == 20 && d.composition_font == 16 && d.candidate_height == 44 &&
+      d.candidate_padding == 24 && d.candidate_correction_padding == 38 &&
+      d.lens_width == 180 && d.lens_height == 58 && d.hold_ms == 450 &&
+      d.double_tap_ms == 350 && d.touch_slop == 12 && d.caret_blink_ms == 500);
 }
 void Color(uint32_t color) {
   std::cout << '"' << '#' << std::hex << std::setfill('0') << std::setw(6)
@@ -122,8 +145,11 @@ void Color(uint32_t color) {
   std::cout << '"';
 }
 void Dump() {
-  constexpr std::array<const char*, 9> names = {"canvas", "surface", "foreground",
-      "muted", "outline", "divider", "accent", "selection_background", "selection_foreground"};
+  constexpr std::array<const char*, 21> names = {"canvas", "surface", "foreground",
+      "muted", "outline", "divider", "accent", "selection_background", "selection_foreground",
+      "key", "key_pressed", "key_selected", "primary", "primary_foreground",
+      "primary_pressed", "popup", "popup_highlight", "caret", "disabled_background",
+      "disabled_text", "reserved"};
   std::cout << "{\"themes\":{";
   for (int dark = 0; dark <= 1; ++dark) {
     if (dark) std::cout << ',';

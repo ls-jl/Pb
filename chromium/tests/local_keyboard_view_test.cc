@@ -191,8 +191,8 @@ class LocalKeyboardCandidates;
 #include "keyboard-view-declarations.inc"
 #undef METADATA_HEADER
 int Foreground(bool) { return 0; }
-int Surface(bool) { return 0; }
-int KeyboardSurface(bool) { return 0; }
+int Canvas(bool) { return 0; }
+int KeyboardSurface(bool, bool = false) { return 0; }
 int test_right_inset=0;
 int PageToolsRightInset() { return test_right_inset; }
 void StyleChromeAction(views::MdTextButton*) {}
@@ -216,6 +216,8 @@ class LocalKeyboardButton : public views::MdTextButton {
   void FitText();
   void UseEmojiFont() { emoji_font_=true; }
   void CancelPendingPress() { ++cancelled; }
+  void SetPopupRow(bool value) { popup_row = value; }
+  bool popup_row = false;
   base::RepeatingClosure long_press, repeat;
   bool key_;
   bool emoji_font_=false;
@@ -423,14 +425,14 @@ void ReusedCaptionFits() {
   view.SetBoundsRect({0, 0, 280, 936}); view.Layout(0);
   auto state = view.state_;
   auto* w = static_cast<pen::LocalKeyboardButton*>(view.key_buttons_[Index(view, "text:w")].get());
-  w->FitText(); assert(w->label()->font_size == 24);
+  w->FitText(); assert(w->label()->font_size == pen::kKeyboardDesign.character_font);
   assert(view.layout_calls>0 && w->layout_calls>0);
   state.shift = true; view.Update(state);
-  assert(w->GetText() == u"W" && w->label()->font_size < 24);
+  assert(w->GetText() == u"W" && w->label()->font_size < pen::kKeyboardDesign.character_font);
   assert(gfx::GetStringWidth(w->GetText(),gfx::FontList("sans-serif, "+
       std::to_string(w->label()->font_size)+"px")) <= w->GetContentsBounds().width());
   state.shift = false; view.Update(state);
-  assert(w->GetText() == u"w" && w->label()->font_size == 24);
+  assert(w->GetText() == u"w" && w->label()->font_size == pen::kKeyboardDesign.character_font);
   auto* space_view=view.key_buttons_[Index(view,"space")].get();
   const auto space_bounds=space_view->bounds();
   const auto old_layouts=space_view->layout_calls;

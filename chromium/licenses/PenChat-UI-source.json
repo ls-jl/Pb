@@ -8,5 +8,17 @@
     "native/lvgl-app/src/editor_layout.hpp": "61d7fddc2969757db09c3d4e4a3418ee1497f505af2d0b08388268bb62c1c5ed",
     "native/lvgl-app/src/keyboard_keys.hpp": "d98d880c351254bcf249313b4e0b41a52e3ac5556d426b51b7277c9956b279e2",
     "native/lvgl-app/src/keyboard_design.hpp": "719728931c4d12aaca99d9706e709c90b768a046e59fbbe42e53f221937a5ab7"
+  },
+  "visual_adaptation": {
+    "revision": "477362f89ebc7f7c4628aaa8a67dfca8a7eb86e1",
+    "license": "Apache-2.0",
+    "inputs": {
+      "native/lvgl-app/src/theme.hpp": "83204b8de9bcd548f31db8789d77527569e8932cde23fe40822995e94c0a1a5c",
+      "native/lvgl-app/src/keyboard_design.hpp": "719728931c4d12aaca99d9706e709c90b768a046e59fbbe42e53f221937a5ab7",
+      "native/lvgl-app/src/candidate_rows.hpp": "4ea05a62a90f2e7966bb9d1f9c05b68f41b3d7dfb5303068ff5a44535076b8ce",
+      "native/lvgl-app/src/popup_style.hpp": "a5b23dedba043ee29657ff7d6a89d79a5974e26e6538218a3c1dc390de7aa96d",
+      "native/lvgl-app/src/editor_layout.hpp": "b8ad93e10cfa8f096f7cd19a923fd492df9dd8138b07392df3bd1bf26b61a1cd",
+      "native/lvgl-app/src/app_keyboard.cpp": "01928113b3de538cd1cdaafc49ca65b86de88596d94afc939c1ae86193502950"
+    }
   }
 }

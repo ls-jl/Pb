@@ -21,3 +21,23 @@ rounded-screen fitting. No LVGL or Falcon drawing implementation is included.
 The Y07 optical mask is a provisional upstream calibration, not proof of the
 physical panel radius on unmeasured devices. Unknown models do not acquire this
 capability from their resolution or aspect ratio.
+
+PenChat keyboard and text-selection visual design
+
+The keyboard palette, key/candidate/popup styling, selection grip shape,
+selection menu metrics and text lens geometry are adapted from PenChat
+revision 477362f89ebc7f7c4628aaa8a67dfca8a7eb86e1:
+  native/lvgl-app/src/theme.hpp
+  native/lvgl-app/src/keyboard_design.hpp
+  native/lvgl-app/src/candidate_rows.hpp
+  native/lvgl-app/src/popup_style.hpp
+  native/lvgl-app/src/editor_layout.hpp
+  native/lvgl-app/src/app_keyboard.cpp
+
+These portions are licensed under the Apache License, Version 2.0, under the
+same retained license text as above. Modifications for Chromium: translucent
+LVGL caps are precomposited into opaque Views colors; Material ink drops are
+disabled; drawing uses Views/Skia and Chromium's touch-selection handles,
+bubble menu and Aura magnifier (patch 0970, pen runtime only). PenChat's
+HarmonyOS system font, OCR controls, LVGL animation helpers and
+pull-to-dismiss gesture are not included; Noto Sans SC remains the UI font.

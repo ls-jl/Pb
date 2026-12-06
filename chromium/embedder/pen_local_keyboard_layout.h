@@ -90,18 +90,48 @@ inline int LocalKeyboardContentRightInset(int width,int height,bool docked,
   return docked && height>width && protected_edge_ready ? 0 : system_inset;
 }
 
+// PenChat candidateRows: keep order and measured widths, fill each row/page,
+// then share leftover width as caption padding so rows have no trailing gap.
+// `measured` is caption width plus any correction mark allowance; the natural
+// cell adds PenChat's 24px text padding and 52px natural minimum.
 inline std::vector<LocalKeyboardRect> LocalKeyboardCandidateCells(
     int width, const std::vector<int>& measured, bool expanded, bool exact = false) {
   std::vector<LocalKeyboardRect> cells;
   width = std::max(0, width);
   constexpr int row_step = kLocalKeyboardCandidateHeight + 4;
-  int x = 0, y = 0;
-  for (const int measurement : measured) {
-    const int w = exact ? width : std::min(width, std::max(52, measurement + 24));
-    if ((exact || expanded) && x && x + w > width) { x = 0; y += row_step; }
-    cells.push_back({x, y, w, kLocalKeyboardCandidateHeight});
-    if (exact) { y += row_step; x = 0; }
-    else x += w + 4;
+  if (exact) {
+    for (size_t i = 0; i < measured.size(); ++i)
+      cells.push_back({0, static_cast<int>(i) * row_step, width, kLocalKeyboardCandidateHeight});
+    return cells;
+  }
+  if (!width) {
+    for (size_t i = 0; i < measured.size(); ++i) cells.push_back({0, 0, 0, kLocalKeyboardCandidateHeight});
+    return cells;
+  }
+  const auto natural = [width](int m) {
+    return std::min(width, std::max(44, std::max(52, m + 24)));
+  };
+  size_t begin = 0;
+  int row = 0;
+  while (begin < measured.size()) {
+    size_t end = begin;
+    int used = 0;
+    while (end < measured.size()) {
+      const int w = natural(measured[end]);
+      if (end > begin && w > width - used) break;
+      used += w;
+      ++end;
+    }
+    const int count = static_cast<int>(end - begin), extra = width - used;
+    int x = expanded ? 0 : row * width;
+    for (size_t i = begin; i < end; ++i) {
+      const int w = natural(measured[i]) + extra / count +
+          (static_cast<int>(i - begin) < extra % count ? 1 : 0);
+      cells.push_back({x, expanded ? row * row_step : 0, w, kLocalKeyboardCandidateHeight});
+      x += w;
+    }
+    begin = end;
+    ++row;
   }
   return cells;
 }
@@ -143,7 +173,7 @@ inline std::vector<LocalKeyboardKey> LocalKeyboardPopupKeys(
   if (popup == LocalKeyboardPopup::kLayout) {
     std::vector<LocalKeyboardKey> keys={{"layout:0", english_ui ? u"26-key Pinyin" : u"26\u952e\u62fc\u97f3"},
             {"layout:1", u"English"},
-            {"layout:2", english_ui ? u"9-key Pinyin" : u"\u4e5d\u5bab\u683c\u62fc\u97f3"}};
+            {"layout:2", english_ui ? u"9-key Pinyin" : u"9\u952e\u62fc\u97f3"}};
     if (emoji) keys.push_back({"emoji-open",english_ui?u"Emoji":u"\u8868\u60c5"});
     return keys;
   }
@@ -246,7 +276,8 @@ inline LocalKeyboardRect LocalKeyboardInset(LocalKeyboardRect r, int inset) {
 
 inline LocalKeyboardRect LocalKeyboardEditMenuBounds(ScreenSafety host,LocalKeyboardRect preview,
     int anchor_x,int anchor_y,int commands,bool vertical) {
-  const int w=std::clamp(host.width-16,0,vertical?200:commands==2?188:360);
+  // PenChat selection buttons are at least 88px wide with 4px gaps.
+  const int w=std::clamp(host.width-16,0,vertical?200:commands*88+(commands-1)*4);
   const int h=vertical?commands*52:48;
   if (host.height<h+8 || w<=0) return {};
   const int x=std::clamp(anchor_x-w/2,8,std::max(8,host.width-w-8));
