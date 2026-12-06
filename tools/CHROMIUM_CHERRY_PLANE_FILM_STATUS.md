@@ -69,3 +69,57 @@ on the same colored scene. For a retirement A/B, vary just blocking commit vs
 explicit flip completion, retaining the old FB through the matching event;
 keep the same format, renderer, Smart0, geometry, display lease and page.
 Neither switching to a white theme nor weakening the lease diagnoses this.
+
+## Flip-completion comparison package
+
+On 2026-12-07, the user requested this isolated comparison. Implementation
+`efec590` / `be04d9f` adds a diagnostic-only platform build define, bound to
+the compile receipt. Ordinary builds keep blocking atomic completion. The
+comparison backend refuses startup without the existing bounded diagnostic
+lease; ordinary AMR packaging also rejects this trial.
+
+The candidate includes CRTC state through a zero OUT_FENCE_PTR and submits
+NONBLOCK | PAGE_FLIP_EVENT. It holds both prior and queued buffers until the
+matching event, rejects stale/wrong event cookies, and preserves buffers on
+timeout. Withdrawal waits for the pending flip before detaching its own plane.
+It changes neither system primary/cursor nor mode/ACTIVE properties.
+
+Only CHERRY received the comparison. Smart0/66, CRTC 65, XRGB8888, the
+254x800 scanout at +113+0, the display mode, and the GPU provider remain the
+same. Seventeen engine/GPU/EGL/GLES/GBM/Weston-renderer/KO archive members match
+the baseline byte-for-byte. The live GPU is ANGLE / Mali-G52, stock
+r25p0-01eac0; actual loaded backend bytes match the candidate build receipt.
+
+The same colored local page completed the following without framebuffer
+readback, animation pause, navigation or GPU fallback during these phases:
+
+| Phase | Seconds | Completed timing records | Incomplete | Clock errors |
+| --- | ---: | ---: | ---: | ---: |
+| Static | 12.19 | 3 | 0 | 0 |
+| First eight-swipe round | 10.20 | 282 | 0 | 0 |
+| Second eight-swipe round | 10.30 | 293 | 0 | 0 |
+| Static afterwards | 12.20 | 0 | 0 | 0 |
+
+The page really scrolled in both directions. Zero submissions on a genuinely
+idle page are valid retained scanout, not a failed event path. Earlier
+orchestration rejected an idle window and an in-flight final timing record;
+those attempts are retained separately, not relabeled. The complete final
+run has contiguous completed serials and no omitted timing rows.
+
+**Optical result remains pending:** the user was not beside CHERRY during
+the observation window. These native results do not establish that flashes
+disappeared. Source KMS regressions and ASan/UBSan cover matching/stale events,
+no early replacement, failed submission and bounded withdrawal. Platform,
+actual firmware ABI/provider, dependency, license and AMR binding gates pass.
+The qualified existing engine is reused without another Ninja.
+
+Private comparison archive (not a normal release):
+
+`/srv/Pb-build/Pb/builds/cherry-flip-events-20261207.44r9Qk/packages/miniapp-i0la4rpr/8001237796221269.1_1_3.amr`
+
+SHA256: `28a81d18d7b073b52d21c7336038f9e420e826a06233223f16379f75f2a456d8`.
+It is a bounded diagnostic, version 1.1.3, not for OTA/public distribution.
+The ordinary baseline archive 3059fea7... was restored preserving data.
+MiniApp/boot identity and original browser data hashes are unchanged; owned
+processes, Smart0, session IPC, forward and temporary tools were released.
+No other device was tested or installed in this comparison.
