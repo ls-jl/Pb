@@ -1,0 +1,39 @@
+diff --git a/third_party/blink/renderer/core/editing/ime/input_method_controller.cc b/third_party/blink/renderer/core/editing/ime/input_method_controller.cc
+--- a/third_party/blink/renderer/core/editing/ime/input_method_controller.cc
++++ b/third_party/blink/renderer/core/editing/ime/input_method_controller.cc
+@@ -66,6 +66,7 @@
+ #include "third_party/blink/renderer/core/html/canvas/html_canvas_element.h"
+ #include "third_party/blink/renderer/core/html/forms/html_input_element.h"
+ #include "third_party/blink/renderer/core/html/forms/html_text_area_element.h"
++#include "third_party/blink/renderer/core/html/forms/text_control_inner_elements.h"
+ #include "third_party/blink/renderer/core/input/context_menu_allowed_scope.h"
+ #include "third_party/blink/renderer/core/input/event_handler.h"
+ #include "third_party/blink/renderer/core/input_type_names.h"
+@@ -1327,6 +1327,27 @@ EphemeralRange InputMethodController::EphemeralRangeForOffsets(
+                                        .RootEditableElement();
+   if (!root_editable_element)
+     return EphemeralRange();
++
++  // InsertText already places a text-control caret after the inserted text.
++  // Reusing that exact position avoids walking all preceding lines again.
++  // Keep the normal range conversion for composition, selections, rich text
++  // and node boundaries where several DOM positions share a plain-text offset.
++  if (!HasComposition() && !offsets.length()) {
++    const EphemeralRange current = FirstEphemeralRangeOf(
++        GetFrame().Selection().ComputeVisibleSelectionInDOMTree());
++    if (current.IsNotNull() && current.IsCollapsed()) {
++      const Position& position = current.StartPosition();
++      const auto* text = DynamicTo<Text>(position.AnchorNode());
++      const auto* control = EnclosingTextControl(position);
++      if (text && control && position.IsOffsetInAnchor() &&
++          position.OffsetInContainerNode() > 0 &&
++          text->parentNode() == root_editable_element &&
++          control->InnerEditorElement() == root_editable_element &&
++          GetSelectionOffsets() == offsets) {
++        return current;
++      }
++    }
++  }
+ 
+   return offsets.CreateRange(*root_editable_element);
+ }

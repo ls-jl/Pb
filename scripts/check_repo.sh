@@ -121,6 +121,7 @@ python3 chromium/tests/test_local_keyboard_controller.py
 python3 chromium/tests/test_keyboard_performance.py
 python3 chromium/tests/test_logical_text_runs.py
 python3 chromium/tests/test_plain_text_run_positions.py
+python3 chromium/tests/test_text_control_caret_reuse.py
 python3 chromium/tests/test_local_keyboard_modes.py
 python3 chromium/tests/test_local_keyboard_actions.py
 python3 chromium/tests/test_local_keyboard_surface.py
