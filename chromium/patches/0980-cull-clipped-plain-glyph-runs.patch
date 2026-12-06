@@ -1,0 +1,56 @@
+diff --git a/ui/gfx/render_text.cc b/ui/gfx/render_text.cc
+--- a/ui/gfx/render_text.cc
++++ b/ui/gfx/render_text.cc
+@@ -8,6 +8,7 @@
+ 
+ #include <algorithm>
+ #include <climits>
++#include <cmath>
+ #include <utility>
+ 
+ #include "base/check_op.h"
+@@ -31,5 +32,6 @@
+ #include "third_party/icu/source/common/unicode/uchar.h"
+ #include "third_party/icu/source/common/unicode/utf16.h"
++#include "third_party/skia/include/core/SkFontMetrics.h"
+ #include "third_party/skia/include/core/SkFontStyle.h"
+ #include "third_party/skia/include/core/SkTextBlob.h"
+ #include "third_party/skia/include/core/SkTypeface.h"
+@@ -365,6 +367,37 @@
+ void SkiaTextRenderer::DrawPosText(const SkPoint* pos,
+                                    const uint16_t* glyphs,
+                                    size_t glyph_count) {
++  // The pen's multiline editor keeps the entire text shaped for native hit
++  // testing, but must not record a text blob for every invisible line. Font
++  // global ink bounds plus the actual shaped Y offsets conservatively contain
++  // even combining marks. Unknown bounds or expanding effects keep the normal
++  // drawing path. The canvas clip is queried in the same local coordinates.
++  static const bool pen_runtime = base::CommandLine::InitializedForCurrentProcess() &&
++      base::CommandLine::ForCurrentProcess()->HasSwitch("pen-runtime");
++  if (pen_runtime && glyph_count && flags_.getStyle() == cc::PaintFlags::kFill_Style &&
++      !flags_.getLooper() && !flags_.getImageFilter() && !flags_.getPathEffect()) {
++    SkFontMetrics metrics;
++    font_.getMetrics(&metrics);
++    SkRect clip;
++    if (metrics.hasBounds() && std::isfinite(metrics.fTop) &&
++        std::isfinite(metrics.fBottom) && metrics.fTop <= metrics.fBottom &&
++        canvas_skia_->getLocalClipBounds(&clip)) {
++      const auto points = UNSAFE_TODO(base::span(pos, glyph_count));
++      SkScalar top = points.front().y(), bottom = top;
++      bool finite = std::isfinite(top);
++      for (const auto& point : points) {
++        finite = finite && std::isfinite(point.y());
++        top = std::min(top, point.y());
++        bottom = std::max(bottom, point.y());
++      }
++      // One local pixel also covers antialiasing at the clip boundary.
++      top += metrics.fTop - 1;
++      bottom += metrics.fBottom + 1;
++      if (finite && std::isfinite(top) && std::isfinite(bottom) &&
++          (bottom < clip.top() || top > clip.bottom()))
++        return;
++    }
++  }
+   SkTextBlobBuilder builder;
+   const auto& run_buffer = builder.allocRunPos(font_, glyph_count);
+ 
