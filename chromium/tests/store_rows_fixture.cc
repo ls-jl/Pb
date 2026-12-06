@@ -10,6 +10,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace base {
@@ -42,9 +43,10 @@ struct GURL {
   GURL()=default;explicit GURL(std::string v):value(std::move(v)){}
   const std::string& spec()const{return value;}
   bool is_valid()const{return !value.empty();}
-  std::string host()const{auto s=value.substr(value.find("://")+3);s=s.substr(0,s.find('/'));return s.substr(0,s.find(':'));}
-  bool has_port()const{auto s=value.substr(value.find("://")+3);s=s.substr(0,s.find('/'));return s.find(':')!=std::string::npos;}
-  std::string port()const{auto s=value.substr(value.find("://")+3);s=s.substr(0,s.find('/'));return s.substr(s.find(':')+1);}
+  std::string_view authority()const{auto s=std::string_view(value).substr(value.find("://")+3);return s.substr(0,s.find('/'));}
+  std::string_view host()const{auto s=authority();return s.substr(0,s.find(':'));}
+  bool has_port()const{return authority().find(':')!=std::string_view::npos;}
+  std::string_view port()const{auto s=authority();return has_port()?s.substr(s.find(':')+1):std::string_view();}
   bool operator==(const GURL&)const=default;
 };
 
