@@ -115,18 +115,21 @@ struct Probe:public std::enable_shared_from_this<Probe> {
  struct pen_parent_packet hello{};
  struct pen_touch_lease acceptedLease{};uint32_t acceptedGeneration=0;
  uint64_t connection=0,lastSerial=0;
- bool clientReady=false,shown=false,clientBroken=false,ownerSeen=false,hiding=false;
+ bool clientReady=false,shown=false,clientBroken=false,ownerSeen=false,hiding=false,implicitBuffers=false;
  Wl api;void* host=nullptr;void* parent=nullptr;void* window=nullptr;
  int width=0,height=0,x=0,y=0;
  void (*requestRender)(void*)=nullptr;
  std::thread thread;std::atomic<bool> quit{false},needCommit{false},geometryReady{false};
  std::atomic<uint64_t> submitted{0},presented{0},released{0},discarded{0};
- std::mutex mutex,lifecycle;std::string phase="new";
+ std::mutex mutex,lifecycle;std::string phase="new";std::vector<std::string> phases;
  struct Slot {void *proxy=nullptr,*params=nullptr;bool busy=false;Probe* owner=nullptr;pen_parent_packet sent{};uint64_t connection=0;};
  Slot slots[PEN_PARENT_SLOTS];
  void status(const char* s){std::lock_guard<std::mutex> lock(mutex);if(phase==s)return;phase=s;
+  if(phases.size()==16)phases.erase(phases.begin());phases.push_back(phase);
   std::ostringstream out;out<<"{\"session\":\""<<session<<"\",\"phase\":\""<<phase
-   <<"\",\"submitted\":"<<submitted<<",\"presented\":"<<presented<<",\"released\":"<<released<<",\"discarded\":"<<discarded<<"}";
+   <<"\",\"submitted\":"<<submitted<<",\"presented\":"<<presented<<",\"released\":"<<released<<",\"discarded\":"<<discarded
+   <<",\"layout\":\""<<(implicitBuffers?"implicit":"linear")<<"\",\"stages\":[";
+  for(size_t i=0;i<phases.size();++i){if(i)out<<',';out<<'\"'<<phases[i]<<'\"';}out<<"]}";
   browser::process::writeSessionValue(workdir,"parent-display-status",out.str());}
  bool initialize() {
   std::lock_guard<std::mutex> lock(lifecycle);if(quit)return false;
@@ -181,7 +184,11 @@ struct Probe:public std::enable_shared_from_this<Probe> {
  }
  static void dmaFormat(void* data,void*,uint32_t format){if(format==PEN_PARENT_XRGB)static_cast<Bindings*>(data)->xrgb=true;}
  static void dmaModifier(void* data,void*,uint32_t format,uint32_t hi,uint32_t lo){
-  if(format==PEN_PARENT_XRGB&&!hi&&!lo)static_cast<Bindings*>(data)->linear=true;}
+  auto* b=static_cast<Bindings*>(data);if(format!=PEN_PARENT_XRGB)return;
+  b->xrgb=true;
+  if(!hi&&!lo)b->linear=true;
+  if(hi==0x00ffffff && lo==0xffffffff)b->implicit=true;
+ }
  static void format(void*,void*,uint32_t){}
  static void removed(void*,void*,uint32_t){}
  static void syncDone(void* data,void*,uint32_t){*static_cast<bool*>(data)=true;}
@@ -205,7 +212,7 @@ struct Probe:public std::enable_shared_from_this<Probe> {
   ++self->released;}
  static void clockId(void* data,void*,uint32_t clock){static_cast<Bindings*>(data)->clock=clock;}
  struct Bindings {Probe* self;void *queue=nullptr,*registry=nullptr,*compositor=nullptr,*subcompositor=nullptr,*shm=nullptr,*presentation=nullptr,*dmabuf=nullptr;
-  uint32_t clock=UINT32_MAX;bool xrgb=false,linear=false;};
+  uint32_t clock=UINT32_MAX;bool xrgb=false,linear=false,implicit=false;};
  bool pump(Bindings& b,int delay=2) {
   if(api.pending(host,b.queue)<0)return false;
   while(api.prepare(host,b.queue)!=0){if(api.pending(host,b.queue)<0)return false;}
@@ -321,7 +328,8 @@ struct Probe:public std::enable_shared_from_this<Probe> {
   static void(*listener[])(void)={reinterpret_cast<void(*)(void)>(imported),reinterpret_cast<void(*)(void)>(importFailed)};
   if(api.listen(slot.params,listener,&slot)){close(fd);return false;}
   args[0].h=fd;args[1].u=0;args[2].u=packet.source_offset;args[3].u=packet.source_pitch;
-  args[4].u=0;args[5].u=0;api.send(slot.params,1,args);close(fd);
+  args[4].u=implicitBuffers?0x00ffffff:0;args[5].u=implicitBuffers?0xffffffff:0;
+  api.send(slot.params,1,args);close(fd);
   args[0].i=packet.width;args[1].i=packet.height;args[2].u=packet.format;args[3].u=0;
   api.send(slot.params,2,args);return true;
  }
@@ -337,7 +345,8 @@ struct Probe:public std::enable_shared_from_this<Probe> {
    if(!b.registry){status("registry-failed");break;}
    static void(*registryListener[])(void)={reinterpret_cast<void(*)(void)>(global),reinterpret_cast<void(*)(void)>(removed)};
    api.listen(b.registry,registryListener,&b);
-   if(!sync(b,wrapped)||!sync(b,wrapped)||!b.compositor||!b.subcompositor||!b.presentation||!b.dmabuf||!b.xrgb||!b.linear||b.clock!=CLOCK_MONOTONIC){status("parent-capability-missing");break;}
+   if(!sync(b,wrapped)||!sync(b,wrapped)||!b.compositor||!b.subcompositor||!b.presentation||!b.dmabuf||!b.xrgb||(!b.linear&&!b.implicit)||b.clock!=CLOCK_MONOTONIC){status("parent-capability-missing");break;}
+   implicitBuffers=!b.linear;
    surface=api.make(b.compositor,0,args,api.surface,4);
    args[1].o=surface;args[2].o=parent;sub=api.make(b.subcompositor,1,args,api.subsurface,1);
    if(!surface||!sub){status("child-create-failed");break;}
