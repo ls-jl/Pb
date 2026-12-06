@@ -8,6 +8,30 @@
 #include "pen_ui_geometry.h"
 
 namespace pen {
+class CapsuleHorizontalSwipe {
+ public:
+  void Begin(int id,double x,double y,int navigation_height,bool eligible) {
+    active_=eligible;id_=id;x_=x;y_=y;dx_=dy_=0;
+    threshold_=std::ceil(24.*std::max(1,navigation_height)/40.);
+  }
+  void Move(int id,double x,double y) {
+    if (!active_ || id!=id_) return;
+    if (!std::isfinite(x) || !std::isfinite(y)) {Cancel();return;}
+    dx_=x-x_;dy_=y-y_;
+  }
+  bool End(int id,double x,double y) {
+    Move(id,x,y);
+    const bool collapse=active_ && id==id_ && std::abs(dx_)>=threshold_ &&
+        std::abs(dx_)>=2*std::abs(dy_);
+    Cancel();return collapse;
+  }
+  void Cancel() {active_=false;}
+  bool active() const {return active_;}
+ private:
+  bool active_=false;
+  int id_=0;
+  double x_=0,y_=0,dx_=0,dy_=0,threshold_=24;
+};
 class PageHeadPull {
  public:
   void Begin(bool eligible) { active_=eligible;x_=y_=0; }

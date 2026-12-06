@@ -35,21 +35,27 @@ template<class F,class... Args> auto BindOnce(F function,Args... args) {
 }
 namespace ui {
 enum class EventType {kGestureScrollBegin,kGestureScrollUpdate,kGestureScrollEnd,kScrollFlingStart,
-                      kTouchPressed,kTouchReleased,kTouchCancelled};
+                      kTouchPressed,kTouchMoved,kTouchReleased,kTouchCancelled,
+                      kGestureLongPress,kGestureLongTap,kGestureTapCancel,kGestureEnd,kGestureTap};
+struct Point {int px=0,py=0;int x()const{return px;}int y()const{return py;}};
 struct GestureEvent {
   EventType value;double scroll;
+  bool handled=false,stopped=false;
+  void SetHandled(){handled=true;}
+  void StopPropagation(){stopped=true;}
   EventType type() const {return value;}
   const GestureEvent& details() const {return *this;}
   double scroll_y() const {return scroll;}
-  int root_location() const {return 0;}
+  Point root_location() const {return {};}
   base::TimeTicks time_stamp() const {return base::TimeTicks::Now();}
 };
 struct TouchEvent {
   EventType value;
   int id=1;
+  Point point{};
   EventType type() const {return value;}
   const TouchEvent& pointer_details() const {return *this;}
-  int root_location() const {return 0;}
+  Point root_location() const {return point;}
   base::TimeTicks time_stamp() const {return base::TimeTicks::Now();}
 };
 }
@@ -90,7 +96,7 @@ struct View {
   void SetVisible(bool v){visible=v;++changes;}
   void Cancel(){}
   void Close(){}
-  struct Rect {bool Contains(int point)const{return point==0;}};
+  struct Rect {bool Contains(ui::Point point)const{return point.x()==0;}};
   Rect bounds()const{return {};}
 };
 }
@@ -108,6 +114,8 @@ struct Layout {
   void InvalidateLayout(){++layouts;}
   void LayoutRootViewIfNecessary(){++layouts;}
   bool IsActive()const{return true;}
+  int width()const{return 936;}
+  int height()const{return 280;}
 };
 struct Timer {
   unsigned starts=0,stops=0;std::function<void()> callback;
@@ -149,6 +157,9 @@ struct Window {
   Surface* extension_permission_prompt_=nullptr;
   Timer toolbar_timer_,capsule_animation_;
   CapsuleState capsule_;
+  CapsuleHorizontalSwipe capsule_direct_swipe_;
+  bool capsule_direct_block_=false;
+  int navigation_height_=40;
   PageHeadPull page_head_pull_;
   bool page_head_at_down_=false,page_head_revealed_=false;
   int page_ratio_=0;
@@ -192,7 +203,7 @@ struct Window {
   void ExpandCapsuleManually();
   void QueueCapsuleSettle(base::TimeTicks);
   void RefreshCapsule(){root_->InvalidateLayout();}
-  bool CaptureWebPoint(int)const{return true;}
+  bool CaptureWebPoint(ui::Point)const{return true;}
   bool CanToggleToolbar()const{return !closing_&&!exiting_&&!pending_restart_&&
       !dialog.visible&&!prompt.visible&&(!keyboard_||!keyboard_->IsLocalOpen());}
   bool DisplaysScrollablePage()const{return !panel_closing_&&(panel_==Panel::kNone||internal_);}
@@ -205,6 +216,8 @@ struct Window {
   void OnInputEventAck(const content::RenderWidgetHost&,blink::mojom::InputEventResultSource,
       blink::mojom::InputEventResultState,const blink::WebInputEvent&);
   void OnTouchEvent(ui::TouchEvent*);
+  void OnGestureEvent(ui::GestureEvent*);
+  void TraceGestureRoute(const ui::GestureEvent&){}
   bool inertia_ack_pending_=false;
   unsigned tab_document_epoch_=1,inertia_trace_count_=0;
   bool BeginRestart(int);
@@ -245,6 +258,18 @@ static void arm(pen::Window& window) {
 }
 int main(){
   unsigned cases=0;
+  {
+    pen::Window window;window.dialog.visible=window.prompt.visible=false;
+    window.capsule_.SetExpanded(true);window.capsule_.SetProgress(0);
+    ui::TouchEvent down{ui::EventType::kTouchPressed,1,{0,30}};
+    window.OnTouchEvent(&down);require(window.capsule_direct_swipe_.active(),"capsule down not armed");
+    ui::GestureEvent scroll{ui::EventType::kGestureScrollBegin,0};window.OnGestureEvent(&scroll);
+    require(scroll.stopped,"capsule swipe reached address editor");
+    ui::TouchEvent up{ui::EventType::kTouchReleased,1,{50,30}};
+    window.OnTouchEvent(&up);require(window.capsule_direct_block_,"capsule release not consumed");
+    ui::GestureEvent tap{ui::EventType::kGestureTap,0};window.OnGestureEvent(&tap);
+    require(tap.stopped,"successful swipe produced a late tap");++cases;
+  }
   {
     pen::Window window;pen::Keyboard keyboard;keyboard.open=true;window.keyboard_=&keyboard;
     arm(window);require(window.toolbar_timer_.starts==0,"keyboard touches scheduled toolbar resize");++cases;

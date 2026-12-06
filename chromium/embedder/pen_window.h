@@ -421,6 +421,8 @@ class Window final : public content::WebContentsDelegate,
   bool keyboard_input_region_written_=false;
   uint64_t toolbar_visibility_epoch_ = 0;
   CapsuleState capsule_;
+  CapsuleHorizontalSwipe capsule_direct_swipe_;
+  bool capsule_direct_block_=false;
   PageHeadPull page_head_pull_;
   bool page_head_revealed_=false, page_head_at_down_=false;
   base::TimeTicks page_document_started_;

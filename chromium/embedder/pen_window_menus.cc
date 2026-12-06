@@ -2242,6 +2242,12 @@ void Window::OnTouchEvent(ui::TouchEvent* event) {
   if(event->type()==ui::EventType::kTouchPressed) {
     if (contacts_.empty() && capsule_web_gesture_) CancelToolbarVisibility();
     if (contacts_.empty()) {
+      capsule_direct_block_=false;
+      capsule_direct_swipe_.Begin(event->pointer_details().id,event->root_location().x(),
+          event->root_location().y(),navigation_height_,
+          root_->width()>root_->height() && CanToggleToolbar() && widget_->IsActive() &&
+          panel_==Panel::kNone && toolbar_->GetVisible() && capsule_.CanEditAddress() &&
+          !address_->HasFocus() && toolbar_->bounds().Contains(event->root_location()));
       auto* view=contents_?contents_->GetRenderWidgetHostView():nullptr;
       page_head_at_down_=CanDragCapsule() && !InternalPageVisible() && !fullscreen_ && PageCanvasAtTop() &&
           content::PenRootScrollAtTop(view,page_document_started_)==true;
@@ -2257,13 +2263,22 @@ void Window::OnTouchEvent(ui::TouchEvent* event) {
     }
     contacts_.insert(event->pointer_details().id);
     if (contacts_.size()>1) {
+      capsule_direct_swipe_.Cancel();
       capsule_top_swipe_allowed_=false;page_head_at_down_=false;page_head_pull_.Cancel();
     }
   }
+  if(event->type()==ui::EventType::kTouchMoved)
+    capsule_direct_swipe_.Move(event->pointer_details().id,event->root_location().x(),event->root_location().y());
   if(event->type()==ui::EventType::kTouchReleased || event->type()==ui::EventType::kTouchCancelled) contacts_.erase(event->pointer_details().id);
   if(event->type()==ui::EventType::kTouchCancelled) {
     ResetToolbarTouchTracking();
   } else if(event->type()==ui::EventType::kTouchReleased && contacts_.empty()) {
+    if(capsule_direct_swipe_.End(event->pointer_details().id,event->root_location().x(),event->root_location().y()) &&
+        CanToggleToolbar() && widget_->IsActive() && !address_->HasFocus()) {
+      capsule_direct_block_=true;
+      capsule_controls_held_=false;
+      AnimateCapsule(false);
+    }
     const bool held = std::exchange(capsule_controls_held_, false);
     if (!page_at_top_ && page_head_revealed_)SetPageHeadRevealed(false,true);
     if (capsule_web_gesture_) QueueCapsuleSettle(event->time_stamp());
@@ -2380,6 +2395,7 @@ void Window::QueueCapsuleSettle(base::TimeTicks released) {
       }, weak_factory_.GetWeakPtr(), epoch));
 }
 void Window::CancelToolbarVisibility() {
+  capsule_direct_swipe_.Cancel();capsule_direct_block_=false;
   toolbar_timer_.Stop();capsule_animation_.Stop();
   const double progress=capsule_.progress();
   const bool editable=capsule_.CanEditAddress();
@@ -2508,6 +2524,18 @@ void Window::TraceGestureRoute(const ui::GestureEvent& event) {
       <<" generation="<<tab_document_epoch_<<" count="<<inertia_route_count_;
 }
 void Window::OnGestureEvent(ui::GestureEvent* event) {
+  const auto type=event->type();
+  if (type==ui::EventType::kGestureLongPress || type==ui::EventType::kGestureLongTap)
+    capsule_direct_swipe_.Cancel();
+  const bool scroll=type==ui::EventType::kGestureScrollBegin || type==ui::EventType::kGestureScrollUpdate ||
+      type==ui::EventType::kGestureScrollEnd || type==ui::EventType::kScrollFlingStart;
+  // Let TapCancel reach the original control to clear its pressed state. A
+  // successful swipe must not become a late Tap after the address shrinks.
+  if ((scroll && capsule_direct_swipe_.active()) ||
+      (capsule_direct_block_ && type!=ui::EventType::kGestureTapCancel)) {
+    if(type==ui::EventType::kGestureEnd)capsule_direct_block_=false;
+    event->SetHandled();event->StopPropagation();return;
+  }
   TraceGestureRoute(*event);
 }
 void Window::OnRenderFrameMetadataChangedAfterActivation(base::TimeTicks) {

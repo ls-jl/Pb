@@ -19,7 +19,7 @@ def run(source=None,output=None):
         'bool Window::CanDragCapsule(', 'void Window::OnInputEvent(',
         'void Window::OnInputEventAck(', 'void Window::OnTouchEvent(',
         'void Window::RenderWidgetHostDestroyed(', 'bool Window::BeginRestart(',
-        'void Window::ExpandCapsuleManually(')
+        'void Window::ExpandCapsuleManually(', 'void Window::OnGestureEvent(')
     methods='\n'.join(method(text,signature) for signature in signatures)
     template=Path(__file__).with_name('toolbar_lifecycle_fixture.cc').read_text()
     with tempfile.TemporaryDirectory(prefix='pen-toolbar-lifecycle-') as directory:

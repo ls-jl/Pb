@@ -17,6 +17,26 @@ static void FreshTopPullOnly() {
   pull.Begin(true);pull.Move(0,std::numeric_limits<double>::quiet_NaN(),true);assert(!pull.End());
 }
 
+static void DirectHorizontalSwipe() {
+  pen::CapsuleHorizontalSwipe swipe;
+  for(int height:{34,40,60,72})for(int direction:{-1,1}) {
+    const double threshold=std::ceil(24.*height/40.);
+    swipe.Begin(3,100,50,height,true);
+    assert(!swipe.End(3,100+direction*(threshold-.01),50));
+    swipe.Begin(3,100,50,height,true);
+    assert(swipe.End(3,100+direction*threshold,50+threshold/2));
+    swipe.Begin(3,100,50,height,true);
+    assert(!swipe.End(3,100+direction*threshold,50+threshold));
+    swipe.Begin(3,100,50,height,true);swipe.Move(3,100+direction*threshold*2,50);
+    assert(!swipe.End(3,100,50)); // Reversal before release.
+  }
+  swipe.Begin(3,100,50,40,false);assert(!swipe.End(3,200,50));
+  swipe.Begin(3,100,50,40,true);swipe.Cancel();assert(!swipe.End(3,200,50));
+  swipe.Begin(3,100,50,40,true);assert(!swipe.End(4,200,50));
+  swipe.Begin(3,100,50,40,true);
+  assert(!swipe.End(3,std::numeric_limits<double>::quiet_NaN(),50));
+}
+
 static void PageViewportCommitsOnlyAtEndpoints() {
   for (const auto [w,h]:std::array<std::array<int,2>,8>{{
       {266,960},{960,266},{280,936},{936,280},{568,1210},{1210,568},{280,936},{936,280}}}) {
@@ -46,6 +66,7 @@ static void PageViewportCommitsOnlyAtEndpoints() {
 
 int main() {
   FreshTopPullOnly();
+  DirectHorizontalSwipe();
   PageViewportCommitsOnlyAtEndpoints();
   pen::CapsuleState state;
   assert(!state.expanded() && state.progress()==1 && !state.CanEditAddress());
