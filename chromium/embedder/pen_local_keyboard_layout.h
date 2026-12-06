@@ -369,14 +369,16 @@ inline bool LocalKeyboardLandscapePreference(int width,int height,std::string_vi
 }
 
 inline LocalKeyboardRect LocalKeyboardClipboardBounds(const LocalKeyboardGeometry& g,int dock_top) {
-  const auto a=g.clipboard;
-  const int w=std::clamp(g.overlay.width-16,0,336);
-  const int above=std::max(0,a.y-dock_top-12);
-  const int below=std::max(0,g.overlay.height-a.y-a.height-12);
-  const bool open_below=dock_top>0 && above<240 && above<below;
-  const int h=std::min(240,open_below?below:above);
-  return g.FitControl({std::clamp(a.x+a.width-w,8,std::max(8,g.overlay.width-w-8)),
-      open_below?a.y+a.height+4:a.y-h-4,w,h});
+  (void)dock_top;
+  if(g.landscape && !g.wide_dock && g.preview.width>0) {
+    const int top=std::min(g.preview.y,g.candidates.y);
+    const int bottom=std::min(g.finish[0].y,g.clipboard.y);
+    return {g.preview.x,top,g.preview.width,std::max(0,bottom-top-4)};
+  }
+  auto result=g.keyboard;
+  if(!g.landscape && g.finish[1].height>0)
+    result.height=std::clamp(g.finish[1].y-4-result.y,0,result.height);
+  return result;
 }
 
 inline std::vector<LocalKeyboardRect> LocalKeyboardEmojiKeyBounds(const LocalKeyboardGeometry& g) {

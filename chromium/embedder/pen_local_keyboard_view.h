@@ -66,7 +66,9 @@ class LocalKeyboardView final : public views::View {
   void SetDockTop(int top);
   void SetPerformance(KeyboardPerformance*);
   void ResetTransientUi();
-  void ShowClipboard(const std::deque<std::u16string>& entries,uint64_t revision);
+  void ShowClipboard(const std::deque<std::u16string>& entries,uint64_t revision,uint64_t epoch=0);
+  void CloseClipboard();
+  bool ClipboardOpen() const {return clipboard_open_;}
   void CancelHeldKeys();
   void SetTouchBlocked(bool blocked);
   void SetProtectedEdgeReady(bool ready);
@@ -116,6 +118,11 @@ class LocalKeyboardView final : public views::View {
   std::vector<std::string> popup_actions_;
   bool candidates_expanded_ = false;
   bool clipboard_open_ = false;
+  raw_ptr<views::View> history_page_ = nullptr;
+  std::optional<uint64_t> history_revision_;
+  uint64_t history_epoch_ = 0;
+  std::vector<raw_ptr<views::MdTextButton>> history_buttons_;
+  std::vector<std::string> history_actions_;
   raw_ptr<views::ScrollView> history_scroll_ = nullptr;
   struct HistoryPress {
     int id, x, y, offset;

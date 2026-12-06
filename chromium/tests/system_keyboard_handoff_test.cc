@@ -258,6 +258,8 @@ class NativeKeyboard {
   bool address_target_ = false, editor_target_ = false, opening_ = false, poll_inflight_ = false;
   bool rejected_session_logged_ = false, limited_ = false, system_clearing_composition_ = false;
   bool local_open_ = true, local_composing_ = false, local_query_busy_ = false;
+  bool clipboard_page_open_=false;
+  uint64_t clipboard_page_epoch_=0,clipboard_read_epoch_=0;
   bool key_contact_phone_=false,phone_inset_visible=true;
   bool local_query_pending_ = false, local_text_dirty_ = true, local_candidates_dirty_ = true;
   std::shared_ptr<int> local_state_;

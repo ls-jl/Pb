@@ -454,10 +454,16 @@ struct LocalKeyboardState {
   std::vector<bool> corrected;
 };
 struct LocalKeyboardView {
-  void ShowClipboard(const std::deque<std::u16string>&,uint64_t) {++history_shown;}
+  void ShowClipboard(const std::deque<std::u16string>&,uint64_t revision,uint64_t epoch) {
+    if(!history_open || history_revision!=revision || history_epoch!=epoch)++history_shown;
+    history_open=true;history_revision=revision;history_epoch=epoch;
+  }
+  void CloseClipboard(){history_open=false;}
   int* refreshes;
   LocalKeyboardState state;
   int history_shown=0;
+  bool history_open=false;
+  uint64_t history_revision=0,history_epoch=0;
   void Update(const LocalKeyboardState& value){++*refreshes;state=value;}
 };
 class NativeKeyboard {
@@ -485,8 +491,10 @@ class NativeKeyboard {
   bool WriteLocalClipboard(const std::u16string& text);
   void ProbeLocalClipboard(bool force);
   void ReadLocalClipboard(bool show_history);
-  void PasteLocalText(std::u16string);
+  bool PasteLocalText(std::u16string);
   uint64_t clipboard_read_epoch_=0;
+  uint64_t clipboard_page_epoch_=0;
+  bool clipboard_page_open_=false;
   std::optional<ui::ClipboardSequenceNumberToken> clipboard_formats_sequence_;
   bool clipboard_has_text_=false;
 
@@ -707,8 +715,11 @@ void ClipboardHistoryAndEmojiSequences() {
   const auto before=k.target_->committed;
   k.LocalAction("clipboard");
   assert(k.target_->committed==before);
-  k.LocalAction("clipboard:"+std::to_string(clipboard.revision())+":1");
+  const auto paste="clipboard:"+std::to_string(k.clipboard_page_epoch_)+":"+std::to_string(clipboard.revision())+":1";
+  k.LocalAction(paste);
   assert(k.target_->committed==before+u"v");
+  k.LocalAction(paste);
+  assert(k.target_->committed==before+u"v" && !k.clipboard_page_open_);
   assert(!clipboard.Copy(std::u16string(262145,u'x')));
   assert(clipboard.Copy(std::u16string(262144,u'x')));
   assert(clipboard.entries().size()==1);
@@ -852,7 +863,7 @@ void ClipboardSelectionAndLateReplies() {
   k.LocalAction("clipboard");
   assert(k.view.history_shown==1 && history.revision()==shown_revision);
   history.Copy(u"different");
-  k.LocalAction("clipboard:"+std::to_string(shown_revision)+":0");
+  k.LocalAction("clipboard:"+std::to_string(k.clipboard_page_epoch_)+":"+std::to_string(shown_revision)+":0");
   assert(k.target_->inserts.empty());
 
   board->delayed=true;
@@ -865,10 +876,12 @@ void ClipboardSelectionAndLateReplies() {
   k.target_->selected=gfx::Range(1);
   reply(u"old caret");
   assert(k.target_->inserts.empty());
+  k.LocalAction("clipboard-close");
   k.LocalAction("clipboard");
-  k.LocalAction("shift");
+  k.LocalAction("clipboard-close");
+  const auto shown=k.view.history_shown;
   reply(u"old popup");
-  assert(k.view.history_shown==1);
+  assert(k.view.history_shown==shown && !k.clipboard_page_open_);
   k.LocalAction("paste");
   k.target_->type=ui::TEXT_INPUT_TYPE_PASSWORD;
   reply(u"sensitive");
@@ -924,11 +937,12 @@ void ClipboardHistoryDuringComposition() {
     Type(k,raw);
     k.local_query_timer_.Fire();
     k.LocalAction("clipboard");
-    assert(k.view.history_shown==1 && k.local_preedit_==raw && k.target_->inserts.empty());
+    assert(k.view.history_open && k.view.history_revision==k.web_.context.clipboard.revision() &&
+           k.local_preedit_==raw && k.target_->inserts.empty());
     k.web_.constraint.max_length=fits?9:8;
     k.target_->surrounding_includes_composition=true;
     auto& history=k.web_.context.clipboard;
-    k.LocalAction("clipboard:"+std::to_string(history.revision())+":0");
+    k.LocalAction("clipboard:"+std::to_string(k.clipboard_page_epoch_)+":"+std::to_string(history.revision())+":0");
     k.pinyin_.Reply(0,Candidate("late",2));
     if (fits) {
       assert(k.target_->inserts==std::vector<std::u16string>{base::UTF8ToUTF16(raw)+u"abc"} &&

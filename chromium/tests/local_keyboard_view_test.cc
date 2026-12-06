@@ -175,12 +175,14 @@ class ScrollView : public View {
   void SetUseContentsPreferredSize(bool) {}
   enum class ScrollBarMode { kDisabled, kHiddenButEnabled };
   void SetBackgroundColor(int) { ++background_changes; }
-  void ScrollToPosition(int*, int) { ++resets; }
+  struct VisibleRect {int top=0;int y() const {return top;}};
+  VisibleRect GetVisibleRect() const {return {offset};}
+  void ScrollToPosition(int*, int value) { ++resets;offset=value; }
   int* vertical_scroll_bar() { return nullptr; }
   int* horizontal_scroll_bar() { return nullptr; }
   void SetHorizontalScrollBarMode(ScrollBarMode) {}
   void SetVerticalScrollBarMode(ScrollBarMode) {}
-  int background_changes = 0, resets = 0;
+  int background_changes = 0, resets = 0,offset=0;
 };
 int CreateSolidBackground(int color) { return color; }
 int CreateRoundedRectBackground(int color,int) { return color; }
@@ -711,9 +713,9 @@ void HistoryHasReadableRows() {
     view.SetBounds(0,surface.y,w,h-surface.y);
     for (const auto& entries : {std::deque<std::u16string>{},
                                 std::deque<std::u16string>{u"new",u"older"}}) {
-      view.ShowClipboard(entries,8);
+      view.ShowClipboard(entries,entries.empty()?8:9,10);
       view.Layout(0);
-      auto* panel=view.popup_panel_.get();
+      auto* panel=view.history_page_.get();
       const auto& list=panel->children().at(0)->children().at(0);
       assert(panel->width()>100 && list->preferred.w==panel->width());
       assert(list->children().size()==std::max(size_t{1},entries.size()));
@@ -721,8 +723,17 @@ void HistoryHasReadableRows() {
         assert(row->preferred.w==panel->width()-8 && row->preferred.h==44);
       }
       view.history_press_ = LocalKeyboardView::HistoryPress{1,10,20,0};
-      view.ShowPopup(pen::LocalKeyboardPopup::kNone);
-      assert(!view.history_press_ && !view.history_scroll_.get());
+      view.history_scroll_->offset=30;
+      auto* same=view.history_scroll_.get();
+      view.ShowClipboard(entries,entries.empty()?8:9,10);
+      assert(view.history_scroll_.get()==same && same->offset==30);
+      assert(!view.popup_->GetVisible() && !view.preview_->GetVisible() && !view.scroll_->GetVisible());
+      const bool split=w>h && !pen::LocalKeyboardUsesWideDock(w,h);
+      assert(view.keys_->GetVisible()==split);
+      assert(view.finish_buttons_[1]->GetVisible()==!split);
+      assert(view.clipboard_->GetVisible() && view.official_->GetVisible() && view.finish_buttons_[0]->GetVisible());
+      view.CloseClipboard();view.Layout(0);
+      assert(!view.history_press_ && !view.history_page_->GetVisible() && view.keys_->GetVisible());
     }
   }
 }

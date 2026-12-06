@@ -292,6 +292,7 @@ void NativeKeyboard::OpenLocal(bool latin, bool numeric,bool replacing) {
 }
 
 void NativeKeyboard::CloseLocal(const char* status, const char* detail) {
+  clipboard_page_open_=false;++clipboard_page_epoch_;++clipboard_read_epoch_;
   auto owner = weak_factory_.GetWeakPtr();
   const auto client = CurrentTarget() ? target_ : base::WeakPtr<ui::TextInputClient>();
   const bool clear = local_composing_;
@@ -441,14 +442,16 @@ void NativeKeyboard::ReadLocalClipboard(bool show_history) {
   gfx::Range selection;
   if (!show_history && (!target_->GetEditableSelectionRange(&selection) || !selection.IsValid())) return;
   const auto epoch=++clipboard_read_epoch_;
+  const auto page_epoch=clipboard_page_epoch_;
   auto* board=ui::Clipboard::GetForCurrentThread();
   const auto sequence=board->GetSequenceNumber(ui::ClipboardBuffer::kCopyPaste);
   board->ReadText(ui::ClipboardBuffer::kCopyPaste,
       std::nullopt,base::BindOnce([](base::WeakPtr<NativeKeyboard> owner,std::string request,
           uint64_t epoch,ui::ClipboardSequenceNumberToken sequence,bool show_history,
-          gfx::Range selection,std::u16string text) {
-        if (!owner || owner->clipboard_read_epoch_!=epoch || owner->id_!=request ||
+          uint64_t page_epoch,gfx::Range selection,std::u16string text) {
+        if (!owner || (!show_history && owner->clipboard_read_epoch_!=epoch) || owner->id_!=request ||
             !owner->widget_->IsActive() || !owner->RefreshLocalPrivacy() || owner->local_password_) return;
+        if(show_history && (!owner->clipboard_page_open_ || owner->clipboard_page_epoch_!=page_epoch))return;
         auto* board=ui::Clipboard::GetForCurrentThread();
         if (board->GetSequenceNumber(ui::ClipboardBuffer::kCopyPaste)!=sequence) return;
         gfx::Range current;
@@ -462,9 +465,9 @@ void NativeKeyboard::ReadLocalClipboard(bool show_history) {
           return;
         }
         if (show_history && owner->local_view_)
-          owner->local_view_->ShowClipboard(history.entries(),history.revision());
+          owner->local_view_->ShowClipboard(history.entries(),history.revision(),page_epoch);
         owner->RefreshLocalState(false);
-      },weak_factory_.GetWeakPtr(),id_,epoch,sequence,show_history,selection));
+      },weak_factory_.GetWeakPtr(),id_,epoch,sequence,show_history,page_epoch,selection));
 }
 
 bool NativeKeyboard::WriteLocalClipboard(const std::u16string& text) {
@@ -478,7 +481,7 @@ bool NativeKeyboard::WriteLocalClipboard(const std::u16string& text) {
   return true;
 }
 
-void NativeKeyboard::PasteLocalText(std::u16string text) {
+bool NativeKeyboard::PasteLocalText(std::u16string text) {
   const auto owner=weak_factory_.GetWeakPtr();
   const auto request=id_;
   const auto epoch=clipboard_read_epoch_;
@@ -488,15 +491,16 @@ void NativeKeyboard::PasteLocalText(std::u16string text) {
         !owner->local_password_ && !Sensitive(owner->target_.get());
   };
   gfx::Range intended,check;
-  if (!active() || !target_->GetEditableSelectionRange(&intended) || !intended.IsValid() || !active()) return;
+  if (!active() || !target_->GetEditableSelectionRange(&intended) || !intended.IsValid() || !active()) return false;
   const bool fits=CanInsertLocalWhole(text.size());
-  if (!active() || !target_->GetEditableSelectionRange(&check) || intended!=check || !active()) return;
-  if (fits) InsertLocal(std::move(text));
+  if (!active() || !target_->GetEditableSelectionRange(&check) || intended!=check || !active()) return false;
+  if (fits) {InsertLocal(std::move(text));return bool(owner) && owner->id_==request;}
   else {
     local_status_=Preference(static_cast<BrowserContext*>(web_contents()->GetBrowserContext())->preferences(),
         "language")=="en-US"?u"Text does not fit in this field":u"输入框放不下这段文字";
     RefreshLocalState(false);
   }
+  return false;
 }
 
 void NativeKeyboard::ScheduleLocalRefresh(bool read_text) {
@@ -585,10 +589,10 @@ void NativeKeyboard::RefreshLocalState(bool read_text) {
   state.can_undo = edit_commands && target_->IsTextEditCommandEnabled(ui::TextEditCommand::UNDO);
   if (!current()) return;
   const auto previous_selection = state.selection;
-  state.selection = gfx::Range::InvalidRange();
+  if (!clipboard_page_open_) state.selection = gfx::Range::InvalidRange();
   // In docked mode the native field paints its own text and caret. Only an
   // active composition still needs the text snapshot to invalidate candidate presses.
-  if (!local_password_ && (!phone_ || !local_preedit_.empty())) {
+  if (!local_password_ && !clipboard_page_open_ && (!phone_ || !local_preedit_.empty())) {
     gfx::Range range, selection;
     const bool have_range = client->GetTextRange(&range);
     if (!current()) return;
@@ -612,7 +616,7 @@ void NativeKeyboard::RefreshLocalState(bool read_text) {
     if (have_selection && selection.IsValid() && selection.GetMax() <= state.text.size() &&
         KeyboardUtf16Boundary(state.text, selection.start()) && KeyboardUtf16Boundary(state.text, selection.end()))
       state.selection = selection;
-  } else {
+  } else if(!clipboard_page_open_) {
     state.text.clear(); local_text_.clear();
   }
   if (revised || local_candidates_dirty_) {
@@ -636,6 +640,7 @@ bool NativeKeyboard::RefreshLocalPrivacy() {
   if (local_password_ || !Sensitive(target_.get())) return true;
   auto owner = weak_factory_.GetWeakPtr(); const auto request = id_;
   local_password_ = true; local_learning_ = false;
+  clipboard_page_open_=false;++clipboard_page_epoch_;++clipboard_read_epoch_;
   local_modes_.ResetSession(); local_layout_ = 1; local_page_ = 0;
   local_query_timer_.Stop();
   local_query_pending_ = false;
@@ -958,6 +963,13 @@ void NativeKeyboard::DeleteLocalEmoji() {
 }
 
 void NativeKeyboard::LocalAction(std::string action) {
+  if(action=="clipboard-close") {
+    if(!clipboard_page_open_)return;
+    clipboard_page_open_=false;++clipboard_page_epoch_;++clipboard_read_epoch_;
+    if(local_open_ && CurrentTarget())RefreshLocal();
+    if(local_view_)local_view_->CloseClipboard();
+    return;
+  }
   constexpr std::array<std::string_view, 18> commands = {
       "cancel", "done", "language", "shift", "backspace", "space", "enter",
       "left", "right", "undo", "select_all", "copy", "cut", "paste", "clipboard",
@@ -998,17 +1010,24 @@ void NativeKeyboard::LocalAction(std::string action) {
     const auto& history = static_cast<BrowserContext*>(
         web_contents()->GetBrowserContext())->keyboard_clipboard();
     if (action == "clipboard") {
+      if(clipboard_page_open_){LocalAction("clipboard-close");return;}
+      clipboard_page_open_=true;++clipboard_page_epoch_;
+      if(local_view_)local_view_->ShowClipboard(history.entries(),history.revision(),clipboard_page_epoch_);
       ReadLocalClipboard(true);
     } else {
       const auto separator=action.find(':',10);
-      uint64_t revision;
+      const auto version_end=separator==std::string::npos?separator:action.find(':',separator+1);
+      uint64_t page_epoch,revision;
       size_t index;
-      if (separator!=std::string::npos &&
-          base::StringToUint64(action.substr(10,separator-10),&revision) &&
-          revision==history.revision() && base::StringToSizeT(action.substr(separator+1),&index) &&
+      if (clipboard_page_open_ && separator!=std::string::npos && version_end!=std::string::npos &&
+          base::StringToUint64(action.substr(10,separator-10),&page_epoch) && page_epoch==clipboard_page_epoch_ &&
+          base::StringToUint64(action.substr(separator+1,version_end-separator-1),&revision) &&
+          revision==history.revision() && base::StringToSizeT(action.substr(version_end+1),&index) &&
           index<history.entries().size()) {
         // Merely opening or dismissing history must never commit the preedit.
-        PasteLocalText(base::UTF8ToUTF16(local_preedit_)+history.entries()[index]);
+        const auto owner=weak_factory_.GetWeakPtr();const auto request=id_;
+        if(PasteLocalText(base::UTF8ToUTF16(local_preedit_)+history.entries()[index]) &&
+            owner && owner->id_==request)owner->LocalAction("clipboard-close");
       }
     }
     return;

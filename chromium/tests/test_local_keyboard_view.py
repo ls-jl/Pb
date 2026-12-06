@@ -50,6 +50,7 @@ def main():
         "void LocalKeyboardView::SetProtectedEdgeReady(",
         "void LocalKeyboardView::ShowPopup(",
         "void LocalKeyboardView::ShowClipboard(",
+        "void LocalKeyboardView::CloseClipboard(",
         "void LocalKeyboardView::Layout(",
     ):
         start = source.index(signature)

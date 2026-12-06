@@ -104,7 +104,7 @@ class NativeKeyboard final : public ui::InputMethodObserver,
   void CloseLocal(const char* status, const char* detail);
   void RefreshLocal();
   void ReportLocalPerformance();
-  void ScheduleLocalRefresh(bool read_text=true);
+  void ScheduleLocalRefresh(bool read_text = true);
   void PollLocal();
   void RefreshLocalState(bool read_text);
   bool RefreshLocalPrivacy();
@@ -129,7 +129,7 @@ class NativeKeyboard final : public ui::InputMethodObserver,
   void AnimateLocalIn();
   void ProbeLocalClipboard(bool force);
   void ReadLocalClipboard(bool show_history);
-  void PasteLocalText(std::u16string text);
+  bool PasteLocalText(std::u16string text);
   bool WriteLocalClipboard(const std::u16string& text);
   void ApplyPhoneInsets(bool visible);
   raw_ptr<views::Widget> widget_;
@@ -189,6 +189,8 @@ class NativeKeyboard final : public ui::InputMethodObserver,
   base::WeakPtr<content::RenderWidgetHostViewBase> phone_inset_view_;
   int phone_bottom_inset_ = 0;
   uint64_t clipboard_read_epoch_ = 0;
+  uint64_t clipboard_page_epoch_ = 0;
+  bool clipboard_page_open_ = false;
   std::optional<ui::ClipboardSequenceNumberToken> clipboard_formats_sequence_;
   uint64_t local_default_revision_ = 0;
   gfx::Range local_default_selection_ = gfx::Range::InvalidRange();
