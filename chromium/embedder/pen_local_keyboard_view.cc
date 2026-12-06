@@ -1015,10 +1015,10 @@ void LocalKeyboardView::Update(const LocalKeyboardState& state) {
   // actionable error in the phonetic hint, not underneath the candidates.
   preedit_->SetText(show_status ? std::u16string() :
       state_.status.empty() ? state_.preedit : state_.status);
-  preedit_->SetVisible(!show_status);
+  preedit_->SetVisible(!clipboard_open_ && !show_status);
   status_->SetText(LocalKeyboardStatus(state_.status, state_.busy, state_.english_ui,
       state_.layout, state_.parked_composition, state_.password));
-  status_->SetVisible(show_status && (height()+dock_top_>=width() || !state_.status.empty()));
+  status_->SetVisible(!clipboard_open_ && show_status && (height()+dock_top_>=width() || !state_.status.empty()));
   if (background_changed) {
     preedit_->SetEnabledColor(Foreground(state_.dark));
     status_->SetEnabledColor(LocalKeyboardPalette(state_.dark).muted);
@@ -1029,7 +1029,7 @@ void LocalKeyboardView::Update(const LocalKeyboardState& state) {
     scroll_->ScrollToPosition(scroll_->vertical_scroll_bar(), 0);
     scroll_->ScrollToPosition(scroll_->horizontal_scroll_bar(), 0);
   }
-  exact_scroll_->SetVisible(!emoji_category_ && state_.layout == 2 && state_.page == 0 &&
+  exact_scroll_->SetVisible(!clipboard_open_ && !emoji_category_ && state_.layout == 2 && state_.page == 0 &&
                            !state_.password);
   if (!clipboard_open_ && exact_->Update(state_))
     exact_scroll_->ScrollToPosition(exact_scroll_->vertical_scroll_bar(), 0);
@@ -1284,6 +1284,9 @@ void LocalKeyboardView::Layout(PassKey) {
   preview_->SetVisible(!clipboard_open_ && !state_.phone && g.preview.height>0);
   preedit_->SetBoundsRect(place(g.preedit));
   status_->SetBoundsRect(place(g.status));
+  const bool show_status=state_.password || state_.preedit.empty();
+  preedit_->SetVisible(!clipboard_open_ && !show_status);
+  status_->SetVisible(!clipboard_open_ && show_status && (height()+dock_top_>=width() || !state_.status.empty()));
   if (g.landscape && !g.wide_dock && !expanded) {
     status_->SetBoundsRect(place({g.candidates.x,g.candidates.y,g.candidates.width,
                                   std::min(44,g.candidates.height)}));

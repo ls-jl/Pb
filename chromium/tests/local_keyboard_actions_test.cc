@@ -882,6 +882,14 @@ void ClipboardSelectionAndLateReplies() {
   const auto shown=k.view.history_shown;
   reply(u"old popup");
   assert(k.view.history_shown==shown && !k.clipboard_page_open_);
+  k.LocalAction("clipboard");auto old_page=std::move(board->reply);
+  const auto old_epoch=k.clipboard_page_epoch_;
+  k.LocalAction("clipboard-close");k.LocalAction("clipboard");
+  const auto new_shown=k.view.history_shown;
+  assert(k.clipboard_page_epoch_>old_epoch);
+  old_page(u"closed page");
+  assert(k.view.history_shown==new_shown && history.entries().front()==u"different");
+  k.LocalAction("clipboard-close");
   k.LocalAction("paste");
   k.target_->type=ui::TEXT_INPUT_TYPE_PASSWORD;
   reply(u"sensitive");

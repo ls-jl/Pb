@@ -706,11 +706,13 @@ void FloatingPreeditAndEmojiPages() {
   std::cout<<"PASS floating preedit and lazily built protected emoji pages\n";
 }
 void HistoryHasReadableRows() {
-  for (const auto& [w,h] : {std::pair{936,280},std::pair{568,1210}}) {
+  for (const auto& [w,h] : {std::pair{936,280},std::pair{568,1210},std::pair{1210,568},std::pair{280,936}}) {
     LocalKeyboardView view({}, {});
     auto surface=pen::LocalKeyboardPresentation(w,h,false,h>w,h>w);
     view.SetDockTop(surface.y);
     view.SetBounds(0,surface.y,w,h-surface.y);
+    auto state=view.state_;state.phone=h>w || pen::LocalKeyboardUsesWideDock(w,h);
+    state.preedit=u"ni";state.candidates={u"\u4f60"};view.Update(state);
     for (const auto& entries : {std::deque<std::u16string>{},
                                 std::deque<std::u16string>{u"new",u"older"}}) {
       view.ShowClipboard(entries,entries.empty()?8:9,10);
@@ -734,6 +736,7 @@ void HistoryHasReadableRows() {
       assert(view.clipboard_->GetVisible() && view.official_->GetVisible() && view.finish_buttons_[0]->GetVisible());
       view.CloseClipboard();view.Layout(0);
       assert(!view.history_press_ && !view.history_page_->GetVisible() && view.keys_->GetVisible());
+      assert(view.preedit_->GetVisible() && view.state_.preedit==u"ni");
     }
   }
 }
