@@ -27,7 +27,9 @@ add_definitions(-D__DEBUG -DHAASUI_LOG_TO_SYSLOG)
 file(GLOB_RECURSE SDK_SOURCES "${IOT_UI_SDK_PATH}/src/*.cpp")
 file(GLOB_RECURSE BROWSER_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
 
-add_library(jsapi_browser SHARED ${SDK_SOURCES} ${BROWSER_SOURCES})
+set(PARENT_DRM_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/jsapi_browser/BrowserParentDrm.c")
+add_library(jsapi_browser SHARED ${SDK_SOURCES} ${BROWSER_SOURCES} ${PARENT_DRM_SOURCE})
+set_source_files_properties(${PARENT_DRM_SOURCE} PROPERTIES COMPILE_FLAGS "-std=c11 -fvisibility=hidden")
 # Old MiniApp-loaded copies can remain mapped after uninstall. Isolate the
 # browser's C++ helpers/statics without changing the vendor SDK's export or
 # unload policy. JQUICK_EXPORT keeps the explicit module entry visible.

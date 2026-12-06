@@ -4,6 +4,7 @@
 #define _GNU_SOURCE
 #endif
 #include "BrowserParentSurface.h"
+#include "BrowserParentDrm.h"
 #include "BrowserSpawn.h"
 #include "../../../chromium/shared/pen-parent-wire.h"
 #include "../../../chromium/shared/pen-display-lease.h"
@@ -30,14 +31,7 @@
 #include <vector>
 #include <fcntl.h>
 #include <sys/file.h>
-#include <sys/ioctl.h>
 #include <sys/sysmacros.h>
-#if __has_include(<drm/drm.h>)
-#include <drm/drm.h>
-#else
-#include <libdrm/drm.h>
-#endif
-static_assert(sizeof(drm_prime_handle)==12 && sizeof(drm_gem_close)==8,"DRM UAPI layout");
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -132,7 +126,8 @@ struct Probe:public std::enable_shared_from_this<Probe> {
  struct Slot {void *proxy=nullptr,*params=nullptr;bool busy=false;uint32_t handle=0;Probe* owner=nullptr;pen_parent_packet sent{};uint64_t connection=0;};
  Slot slots[PEN_PARENT_SLOTS];
  void status(const char* s){std::lock_guard<std::mutex> lock(mutex);if(phase==s)return;phase=s;
-  if(phases.size()==16)phases.erase(phases.begin());phases.push_back(phase);
+  if(phases.size()==16)phases.erase(phases.begin());
+  phases.push_back(phase);
   std::ostringstream out;out<<"{\"session\":\""<<session<<"\",\"phase\":\""<<phase
    <<"\",\"submitted\":"<<submitted<<",\"presented\":"<<presented<<",\"released\":"<<released<<",\"discarded\":"<<discarded
    <<",\"cache_hits\":"<<cacheHits<<",\"cache_misses\":"<<cacheMisses<<",\"gem_errno\":"<<gemError
@@ -233,7 +228,8 @@ struct Probe:public std::enable_shared_from_this<Probe> {
  }
  std::string readSmall(const char* name) {
   char data[128];int fd=openat(directory,name,O_RDONLY|O_NONBLOCK|O_CLOEXEC|O_NOFOLLOW);
-  if(fd<0)return {};struct stat st{};ssize_t n=-1;
+  if(fd<0)return {};
+  struct stat st{};ssize_t n=-1;
   if(!fstat(fd,&st)&&S_ISREG(st.st_mode)&&st.st_uid==geteuid()&&st.st_size>0&&st.st_size<=127)n=read(fd,data,127);
   close(fd);return n>0?std::string(data,size_t(n)):std::string();
  }
@@ -268,17 +264,17 @@ struct Probe:public std::enable_shared_from_this<Probe> {
  }
  bool closeGem(uint32_t handle){
   if(!handle)return true;
-  drm_gem_close value{};value.handle=handle;int result;
-  do{result=ioctl(drmFd,DRM_IOCTL_GEM_CLOSE,&value);}while(result<0&&errno==EINTR);
+  int result=pen_parent_drm_close(drmFd,handle);
   if(result){gemError=errno;status("gem-release-failed");return false;}return true;
  }
  bool clearSlots(){bool result=true;for(auto& slot:slots){api.dispose(slot.proxy);api.dispose(slot.params);
-  if(!closeGem(slot.handle))result=false;slot.handle=0;slot.busy=false;}return result;}
+  if(!closeGem(slot.handle))result=false;
+  slot.handle=0;slot.busy=false;}return result;}
  uint32_t importGem(int fd){
   if(drmFd<0)return 0;
-  drm_prime_handle value{};value.fd=fd;int result;
-  do{result=ioctl(drmFd,DRM_IOCTL_PRIME_FD_TO_HANDLE,&value);}while(result<0&&errno==EINTR);
-  if(result){gemError=errno;return 0;}return value.handle;
+  uint32_t handle=pen_parent_drm_import(drmFd,fd);
+  if(!handle)gemError=errno;
+  return handle;
  }
  bool configure(Bindings& b,const pen_parent_packet& packet,int* fds,unsigned count) {
   (void)b;
@@ -326,7 +322,8 @@ struct Probe:public std::enable_shared_from_this<Probe> {
   if(packet.kind==PEN_PARENT_HIDE && !count && packet.serial>lastHideSerial){
    lastHideSerial=hidingSerial=packet.serial;Arg args[3]{};api.send(surface,1,args);api.send(surface,6,nullptr);shown=false;hiding=true;return true;}
   if(packet.kind!=PEN_PARENT_FRAME || count!=1 || packet.serial<=lastSerial || !packet.epoch || slots[packet.slot].busy || feedbacks.size()>=8) {
-   for(unsigned i=0;i<count;++i)close(fds[i]);return false;}
+   for(unsigned i=0;i<count;++i)close(fds[i]);
+   return false;}
   const int fd=fds[0];struct stat st{};
   if(packet.source_pitch<packet.width*4 || fstat(fd,&st) || st.st_size<0 ||
      uint64_t(packet.source_pitch)*packet.height+packet.source_offset>uint64_t(st.st_size) ||
@@ -403,7 +400,8 @@ struct Probe:public std::enable_shared_from_this<Probe> {
      memset(args,0,sizeof(args));api.send(surface,1,args);api.send(surface,6,nullptr);shown=false;
      uint64_t end=now()+1500;
      while(now()<end && std::any_of(std::begin(slots),std::end(slots),[](const Slot& s){return s.params!=nullptr;}))if(!pump(b,10))break;
-     for(auto& f:feedbacks)api.destroy(f.proxy);feedbacks.clear();clearSlots();
+     for(auto& f:feedbacks)api.destroy(f.proxy);
+     feedbacks.clear();clearSlots();
     }
     if(!pump(b,feedbacks.empty()?10:2)){status("parent-disconnected");break;}
     for(auto it=feedbacks.begin();it!=feedbacks.end();) {
@@ -422,13 +420,16 @@ struct Probe:public std::enable_shared_from_this<Probe> {
   if(surface){Arg args[3]{};api.send(surface,1,args);api.send(surface,6,nullptr);api.flush(host);}
   hiding=true;
   {uint64_t end=now()+1500;while(now()<end&&std::any_of(std::begin(slots),std::end(slots),[](const Slot& s){return s.params!=nullptr;}))if(!pump(b,10))break;}
-  for(auto& f:feedbacks)api.destroy(f.proxy);clearSlots();
+  for(auto& f:feedbacks)api.destroy(f.proxy);
+  clearSlots();
   api.dispose(sub);api.dispose(surface);api.dispose(b.subcompositor);
   api.dispose(b.dmabuf);
   api.flush(host);
   if(b.compositor)api.destroy(b.compositor);
   api.dispose(b.presentation);
-  if(b.registry)api.destroy(b.registry);if(wrapped)api.wrapperDestroy(wrapped);if(b.queue)api.queueDestroy(b.queue);
+  if(b.registry)api.destroy(b.registry);
+  if(wrapped)api.wrapperDestroy(wrapped);
+  if(b.queue)api.queueDestroy(b.queue);
   if(client>=0){close(client);client=-1;}if(listener>=0){close(listener);listener=-1;}
   if(!path.empty()){unlink((path+"/display.sock").c_str());rmdir(path.c_str());}
   if(drmFd>=0){close(drmFd);drmFd=-1;}
@@ -470,7 +471,8 @@ bool start(const std::string& workdir,const std::string& runtime,const std::stri
  p->listener=::socket(AF_UNIX,SOCK_SEQPACKET|SOCK_NONBLOCK|SOCK_CLOEXEC,0);
  if(p->listener<0 || bind(p->listener,reinterpret_cast<sockaddr*>(&address),sizeof(address)) ||
     chmod(socket.c_str(),0600) || listen(p->listener,1)) {
-  if(p->listener>=0)close(p->listener);p->listener=-1;unlink(socket.c_str());rmdir(p->path.c_str());
+  if(p->listener>=0)close(p->listener);
+  p->listener=-1;unlink(socket.c_str());rmdir(p->path.c_str());
   error="parent surface listener failed";return false;
  }
  active=p;JQuick::sp<JQuick::Handler> handler=new JQuick::Handler(JQuick::Looper::getMainLooper());
