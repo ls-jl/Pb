@@ -53,4 +53,16 @@ presentation protocol; no runtime CPU fallback is introduced.
 - ARM64 JSAPI syntax check: passed.
 - Protocol/rotation tests with ASan/UBSan: passed (non-PIE host runner).
 - Real Chromium integration (v1 SHM): passed; physical flicker not confirmed.
-- v2 DMA-BUF integration and physical static/scroll flicker: pending.
+- v2 implicit-layout DMA-BUF integration: real Chromium, native scrolling and
+  keyboard passed with 1,843 presented/released frames, no discarded feedback.
+  System compositor is the sole active plane owner. Original data, host and
+  boot remained unchanged after restoring the ordinary package.
+- Final-plane sampling: 240/240 static and 231/240 scrolling samples qualified;
+  all 471 retained the known color references, with no all-white/all-black
+  samples. Nine unknown samples remain unknown. No optical acceptance follows.
+- This first DMA-BUF candidate had a 180-degree buffer-transform mismatch;
+  the source correction declares the native orientation instead of reversing
+  it twice. Its 26.7/28.8 fps (static/scroll) also trails the matched direct
+  baseline 45.7/37.3 fps. Nested rendering now reserves the parent repaint
+  budget without changing the refresh mode; corrected-path results pending.
+- Physical static/scroll flicker: still pending observation.

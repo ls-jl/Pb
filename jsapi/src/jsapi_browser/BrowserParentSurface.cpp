@@ -28,9 +28,7 @@
 #include <thread>
 #include <vector>
 #include <fcntl.h>
-#include <sys/mman.h>
 #include <sys/file.h>
-#include <sys/syscall.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -61,7 +59,7 @@ struct Wl {
  int (*read)(void*)=nullptr,(*flush)(void*)=nullptr;
  void (*cancel)(void*)=nullptr;
  const Interface *display=nullptr,*registry=nullptr,*surface=nullptr,*compositor=nullptr,
-   *subcompositor=nullptr,*subsurface=nullptr,*shm=nullptr,*pool=nullptr,*buffer=nullptr,*region=nullptr,*callback=nullptr;
+   *subcompositor=nullptr,*subsurface=nullptr,*buffer=nullptr,*region=nullptr,*callback=nullptr;
  Interface presentation{},feedback{};Message presentationMethods[2]{},presentationEvents[1]{},feedbackEvents[3]{};
  const Interface* feedbackTypes[2]{};const Interface* outputTypes[1]{};
  Interface dmabuf{},params{};Message dmaMethods[2]{},dmaEvents[2]{},paramMethods[4]{},paramEvents[2]{};
@@ -80,8 +78,8 @@ struct Wl {
   SYM(read,"wl_display_read_events");SYM(flush,"wl_display_flush");SYM(cancel,"wl_display_cancel_read");
 #define IFACE(member,name) SYM(member,"wl_" name "_interface")
   IFACE(display,"display");IFACE(registry,"registry");IFACE(surface,"surface");IFACE(compositor,"compositor");
-  IFACE(subcompositor,"subcompositor");IFACE(subsurface,"subsurface");IFACE(shm,"shm");
-  IFACE(pool,"shm_pool");IFACE(buffer,"buffer");IFACE(region,"region");IFACE(callback,"callback");
+  IFACE(subcompositor,"subcompositor");IFACE(subsurface,"subsurface");
+  IFACE(buffer,"buffer");IFACE(region,"region");IFACE(callback,"callback");
   IFACE(outputTypes[0],"output");
 #undef IFACE
 #undef SYM
@@ -163,16 +161,11 @@ struct Probe:public std::enable_shared_from_this<Probe> {
   const Interface* type=nullptr;void** target=nullptr;uint32_t requested=1;
   if(!strcmp(name,"wl_compositor")){type=a.compositor;target=&state->compositor;requested=4;}
   else if(!strcmp(name,"wl_subcompositor")){type=a.subcompositor;target=&state->subcompositor;}
-  else if(!strcmp(name,"wl_shm")){type=a.shm;target=&state->shm;}
   else if(!strcmp(name,"wp_presentation")){type=&a.presentation;target=&state->presentation;}
   else if(!strcmp(name,"zwp_linux_dmabuf_v1")){type=&a.dmabuf;target=&state->dmabuf;requested=3;}
   if(!target||*target||version<requested)return;
   Arg args[4]{};args[0].u=id;args[1].s=name;args[2].u=requested;
   *target=a.make(state->registry,0,args,type,requested);
-  if(target==&state->shm && *target) {
-   static void(*listener[])(void)={reinterpret_cast<void(*)(void)>(format)};
-   a.listen(*target,listener,nullptr);
-  }
   if(target==&state->presentation && *target){
    static void(*listener[])(void)={reinterpret_cast<void(*)(void)>(clockId)};
    a.listen(*target,listener,state);
@@ -189,7 +182,6 @@ struct Probe:public std::enable_shared_from_this<Probe> {
   if(!hi&&!lo)b->linear=true;
   if(hi==0x00ffffff && lo==0xffffffff)b->implicit=true;
  }
- static void format(void*,void*,uint32_t){}
  static void removed(void*,void*,uint32_t){}
  static void syncDone(void* data,void*,uint32_t){*static_cast<bool*>(data)=true;}
  struct Frame {Probe* owner;pen_parent_packet packet;uint64_t connection;bool done=false;};
@@ -211,7 +203,7 @@ struct Probe:public std::enable_shared_from_this<Probe> {
   self->api.dispose(slot->proxy);
   ++self->released;}
  static void clockId(void* data,void*,uint32_t clock){static_cast<Bindings*>(data)->clock=clock;}
- struct Bindings {Probe* self;void *queue=nullptr,*registry=nullptr,*compositor=nullptr,*subcompositor=nullptr,*shm=nullptr,*presentation=nullptr,*dmabuf=nullptr;
+ struct Bindings {Probe* self;void *queue=nullptr,*registry=nullptr,*compositor=nullptr,*subcompositor=nullptr,*presentation=nullptr,*dmabuf=nullptr;
   uint32_t clock=UINT32_MAX;bool xrgb=false,linear=false,implicit=false;};
  bool pump(Bindings& b,int delay=2) {
   if(api.pending(host,b.queue)<0)return false;
@@ -393,7 +385,7 @@ struct Probe:public std::enable_shared_from_this<Probe> {
   for(auto& f:feedbacks)api.destroy(f.proxy);clearSlots();
   api.dispose(sub);api.dispose(surface);api.dispose(b.subcompositor);
   api.dispose(b.dmabuf);
-  if(b.shm)api.destroy(b.shm);if(b.compositor)api.destroy(b.compositor);
+  if(b.compositor)api.destroy(b.compositor);
   api.dispose(b.presentation);
   if(b.registry)api.destroy(b.registry);if(wrapped)api.wrapperDestroy(wrapped);if(b.queue)api.queueDestroy(b.queue);
   if(client>=0){close(client);client=-1;}if(listener>=0){close(listener);listener=-1;}

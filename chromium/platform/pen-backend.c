@@ -46,6 +46,7 @@
 #include "linux-dmabuf.h"
 #include "pen-weston-feedback.h"
 #include "pen-parent.h"
+#include "../shared/pen-parent-wire.h"
 
 /* Protocol setup is exported by the pinned libweston-10. */
 int linux_dmabuf_setup(struct weston_compositor *compositor);
@@ -1470,6 +1471,7 @@ WL_EXPORT int weston_backend_init(struct weston_compositor *c, struct weston_bac
     b->compositor = c;
     b->use_gl = config->use_gl;
     c->repaint_msec=pen_repaint_window(c->repaint_msec,b->use_gl);
+    if(b->parent_mode)c->repaint_msec=pen_parent_repaint_window(c->repaint_msec,pen_mode_refresh_millihz(&b->kms.mode));
 #ifdef PEN_REPAINT_WINDOW_TRIAL
     weston_log("Pen repaint window trial: configured=%d effective=%d gpu=%d\n",
         PEN_REPAINT_WINDOW_TRIAL,c->repaint_msec,b->use_gl);

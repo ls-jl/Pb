@@ -10,10 +10,13 @@
 #if defined(PEN_KMS_FLIP_COMPLETION_TRIAL) && PEN_KMS_FLIP_COMPLETION_TRIAL != 1
 #error Only the explicit flip-event trial is supported
 #endif
+#if defined(PEN_PARENT_SURFACE_TRIAL) && PEN_PARENT_SURFACE_TRIAL != 1
+#error Only the explicit parent-compositor trial is supported
+#endif
 
 static inline bool pen_repaint_trial_authorized(const char *diagnostics,const char *lease)
 {
-#if defined(PEN_REPAINT_WINDOW_TRIAL) || defined(PEN_KMS_FLIP_COMPLETION_TRIAL)
+#if defined(PEN_REPAINT_WINDOW_TRIAL) || defined(PEN_KMS_FLIP_COMPLETION_TRIAL) || defined(PEN_PARENT_SURFACE_TRIAL)
     if(!diagnostics || strcmp(diagnostics,"1") || !lease || !*lease)return false;
     unsigned seconds=0,digits=0;
     for(const char *p=lease;*p;++p){

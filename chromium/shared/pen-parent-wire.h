@@ -81,9 +81,18 @@ static inline int pen_parent_receive(int fd,struct pen_parent_packet *p,int *fds
     for(unsigned i=0;i<*count;++i)close(fds[i]);
     *count=0;errno=EPROTO;return -1;
 }
-/* Buffer transform is the inverse of the native output transform. */
+/* Declare the buffer's native orientation; Wayland applies its inverse. */
 static inline int pen_parent_buffer_transform(unsigned rotation)
 {
-    return rotation>270 || rotation%90 ? -1 : (int)((4-rotation/90)%4);
+    return rotation>270 || rotation%90 ? -1 : (int)(rotation/90);
+}
+/* Leave the parent compositor time to render before the same vblank. */
+static inline int pen_parent_repaint_window(int upstream,int millihz)
+{
+    if(millihz<10000 || millihz>240000)return upstream;
+    int budget=1000000/millihz-2;
+    if(budget<1)budget=1;
+    if(budget>14)budget=14;
+    return budget>upstream?budget:upstream;
 }
 #endif

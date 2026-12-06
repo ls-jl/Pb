@@ -27,6 +27,7 @@ class Parent(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             binary=Path(tmp)/'wire'
             subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror',
+                '-DPEN_PARENT_SURFACE_TRIAL=1',
                 '-fsanitize=address,undefined','-fno-omit-frame-pointer','-fno-pie','-no-pie',
                 str(project/'chromium/tests/pen-parent-wire-test.c'),'-o',str(binary)],check=True)
             subprocess.run([str(binary)],check=True,timeout=10,

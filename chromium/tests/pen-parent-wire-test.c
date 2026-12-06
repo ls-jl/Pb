@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative */
 #define _GNU_SOURCE
 #include "../shared/pen-parent-wire.h"
+#include "../platform/pen-repaint-window.h"
 #include <assert.h>
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -16,11 +17,18 @@ static struct pen_parent_packet hello(void)
 static void rotations(void)
 {
     assert(pen_parent_buffer_transform(0)==0);
-    assert(pen_parent_buffer_transform(90)==3);
+    assert(pen_parent_buffer_transform(90)==1);
     assert(pen_parent_buffer_transform(180)==2);
-    assert(pen_parent_buffer_transform(270)==1);
+    assert(pen_parent_buffer_transform(270)==3);
     assert(pen_parent_buffer_transform(45)==-1);
     assert(pen_parent_buffer_transform(360)==-1);
+    assert(pen_parent_repaint_window(7,60662)==14);
+    assert(pen_parent_repaint_window(7,120000)==7);
+    assert(pen_parent_repaint_window(7,0)==7);
+    assert(pen_parent_repaint_window(17,60000)==17);
+    assert(!pen_repaint_trial_authorized(NULL,"900"));
+    assert(!pen_repaint_trial_authorized("1","0"));
+    assert(pen_repaint_trial_authorized("1","900"));
 }
 int main(void)
 {
