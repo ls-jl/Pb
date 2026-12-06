@@ -1401,14 +1401,21 @@ void Window::RebuildPanel(int scroll_offset) {
       break;
     }
     case Panel::kExtensions:
+      // Getting extensions, then what is installed with its state; source
+      // management lives at the bottom of the store.
+      section("section_get_extensions");
       link(Text("extension_store"),InternalRoute(Panel::kExtensionStore),!extension_operation_pending_);
-      link(Text("store_sources"),InternalRoute(Panel::kStoreSources),!extension_operation_pending_);
+      style("link",Text("store_hint"));
       row(Text("extension_install_local"),base::BindRepeating(&Window::BeginLocalExtensionInstall,
           base::Unretained(this),std::string()),false,!extension_operation_pending_);
-      for (const auto& extension : extension_entries_)
-        link(base::UTF8ToUTF16(extension.name) + u"  " + Text(extension.enabled ? "on" : "off"),
+      style("link");
+      section("section_installed");
+      for (const auto& extension : extension_entries_) {
+        link(base::UTF8ToUTF16(extension.name),
             InternalRoute(Panel::kManageExtension,{},extension.id), !extension_operation_pending_);
-      if (extension_entries_.empty()) row(Text("empty"), {}, false, false);
+        style("choice",{},Text(extension.enabled ? "on" : "off"));
+      }
+      if (extension_entries_.empty()) {row(Text("empty"), {}, false, false);style("note");}
       break;
     case Panel::kExtensionStore:case Panel::kStoreSources:case Panel::kStoreDetail:
       internal_rows=BuildStoreRows();

@@ -27,7 +27,7 @@ index 41d6fb0..a8b631e 100644
  }  // namespace blink
  #endif
 diff --git a/third_party/blink/renderer/core/exported/web_element.cc b/third_party/blink/renderer/core/exported/web_element.cc
-index 38b45cf..57472ad 100644
+index 38b45cf..4ca62d9 100644
 --- a/third_party/blink/renderer/core/exported/web_element.cc
 +++ b/third_party/blink/renderer/core/exported/web_element.cc
 @@ -29,6 +29,8 @@
@@ -57,14 +57,15 @@ index 38b45cf..57472ad 100644
        main->getAttribute(AtomicString("data-pen-owner")) != AtomicString(owner))
      return false;
    auto& doc = main->GetDocument();
-@@ -588,14 +593,26 @@ bool PresentPenInternalPage(const WebElement& web_main,
+@@ -588,14 +593,27 @@ bool PresentPenInternalPage(const WebElement& web_main,
          "/.image/" + owner.Utf8() + "/";
      if (!image.empty() && (image.size() > 512 || !image.starts_with(image_prefix)))
        return false;
 +    static constexpr const char* kKinds[] = {
 +        "section", "link", "toggle", "choice", "info", "action", "option",
 +        "primary", "danger", "hero", "note", "alert", "status", "steps",
-+        "tile", "remove", "spacer", "loading"};
++        "tile", "remove", "spacer", "loading", "search", "app", "pager",
++        "shot", "task"};
 +    const auto kind = row.kind.Utf8();
 +    const auto edge = row.edge.Utf8();
 +    const auto text = row.detail.Utf8().size() + row.value.Utf8().size();
@@ -86,7 +87,7 @@ index 38b45cf..57472ad 100644
    }
    struct Position { AtomicString id; double top; };
    std::vector<Position> previous;
-@@ -639,6 +656,20 @@ bool PresentPenInternalPage(const WebElement& web_main,
+@@ -639,6 +657,20 @@ bool PresentPenInternalPage(const WebElement& web_main,
      set(AtomicString("data-rotation-demo"), AtomicString(String::Number(row.rotation_demo)));
      set(AtomicString("data-rotation-landscape"),
          AtomicString(row.rotation_landscape ? "true" : "false"));
@@ -107,7 +108,7 @@ index 38b45cf..57472ad 100644
      // The script-disabled document supplies the bounded CSS animation.
      auto* picture = DynamicTo<Element>(element->firstChild());
      if (!row.image.IsEmpty()) {
-@@ -677,8 +708,13 @@ bool PresentPenInternalPage(const WebElement& web_main,
+@@ -677,8 +709,13 @@ bool PresentPenInternalPage(const WebElement& web_main,
      if (heading->textContent() != String(title))
        heading->setTextContent(title);
    doc.setTitle(title);
@@ -122,7 +123,7 @@ index 38b45cf..57472ad 100644
    if (auto* body = doc.body())
      body->setAttribute(html_names::kStyleAttr, AtomicString(
          "padding:" + String::Number(std::clamp(top, 0, 4096)) + "px " +
-@@ -712,4 +748,39 @@ bool PresentPenInternalPage(const WebElement& web_main,
+@@ -712,4 +749,39 @@ bool PresentPenInternalPage(const WebElement& web_main,
    }
    return true;
  }

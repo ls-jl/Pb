@@ -103,7 +103,7 @@ void InternalPage::Present(const GURL& route,std::u16string title,std::vector<In
   // with a single group is split between rows, as two cards.
   for (auto& row:rows) row.column_break=false;
   const bool listing=layout!="single" && std::none_of(rows.begin(),rows.end(),[](const auto& row) {
-    for (const char* kind:{"hero","tile","remove","spacer","loading","primary","danger"})
+    for (const char* kind:{"hero","tile","remove","spacer","loading","primary","danger","search","app","pager","shot","task"})
       if (row.kind==kind) return true;
     return !row.image_key.empty() || row.image!=nullptr;
   });
@@ -322,6 +322,9 @@ void InternalPage::Present(const GURL& route,std::u16string title,std::vector<In
         "a[data-kind=primary],a[data-kind=danger]{display:flex;align-items:center;justify-content:center;gap:.625rem;"
         "text-align:center;border-radius:1.5rem;margin:.5rem 0}"
         "a[data-kind=primary]{background:var(--accent);color:var(--on-accent);font-weight:600}"
+        // Unavailable (installed, waiting for a sensor): a neutral button
+        // rather than a faded accent one. Sampling keeps its spinner look.
+        "a[data-kind=primary][aria-disabled=true]:not([data-checked=true]){background:var(--card);color:var(--muted);opacity:1}"
         "a[data-kind=primary][href]:active{background:var(--accent-pressed)}"
         "a[data-kind=primary][data-checked=true]::before{content:'';width:1rem;height:1rem;border-radius:50%;"
         "border:2px solid currentColor;border-right-color:transparent;animation:pen-spin .8s linear infinite}"
@@ -411,6 +414,14 @@ void InternalPage::Present(const GURL& route,std::u16string title,std::vector<In
         "html #pen-rows:has(>a[data-kind=remove])>a[data-kind=remove][data-edge=first]{border-radius:0 .875rem 0 0}"
         "html #pen-rows:has(>a[data-kind=remove])>a[data-kind=remove][data-edge=last]{border-radius:0 0 .875rem 0}"
         "html #pen-rows:has(>a[data-kind=remove])>a[data-kind=remove][data-edge=single]{border-radius:0 .875rem .875rem 0}"
+        // Card rows without an x (a download page's "clear" or folder rows)
+        // span both tracks, so they round both of their outer corners.
+        "html #pen-rows:has(>a[data-kind=remove])>a[data-edge=first]:not([data-kind=remove]):not(:has(+a[data-kind=remove]))"
+        "{border-top-right-radius:.875rem}"
+        "html #pen-rows:has(>a[data-kind=remove])>a[data-edge=last]:not([data-kind=remove]):not(:has(+a[data-kind=remove]))"
+        "{border-bottom-right-radius:.875rem}"
+        "html #pen-rows:has(>a[data-kind=remove])>a[data-edge=single]:not([data-kind=remove]):not(:has(+a[data-kind=remove]))"
+        "{border-radius:.875rem}"
         "#pen-rows:has(>a[data-kind=remove])>a[data-index]:not([data-index='-1']){display:block;"
         "white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.5rem;padding:.5rem 1rem}"
         "#pen-rows:has(>a[data-kind=remove])>a[data-index]:not([data-index='-1'])::after{display:block;"
@@ -435,6 +446,78 @@ void InternalPage::Present(const GURL& route,std::u16string title,std::vector<In
         "font-size:.875rem;color:var(--muted)}"
         "a[data-kind=loading]::before{content:'';width:1rem;height:1rem;border-radius:50%;"
         "border:2px solid currentColor;border-right-color:transparent;animation:pen-spin .8s linear infinite}"
+        // Extension store. Search: a pill field with a magnifier; the query
+        // (data-checked) reads as text, the placeholder as muted.
+        "html #pen-rows>a[data-kind=search]{grid-column:1/-1}"
+        "a[data-kind=search]{display:flex;align-items:center;gap:.625rem;min-height:2.75rem;border-radius:1.375rem;"
+        "padding:.5rem 1rem;margin-bottom:.75rem;color:var(--muted);font-size:1rem}"
+        "a[data-kind=search][data-checked=true]{color:var(--text)}"
+        // Magnifier from two gradients (no image resources under the CSP):
+        // a ring at the top left and a diagonal handle at the bottom right.
+        "a[data-kind=search]::before{content:'';flex:none;width:1.125rem;height:1.125rem;background:"
+        "radial-gradient(circle at 42% 42%,transparent .3rem,var(--muted) calc(.3rem + .5px),var(--muted) .42rem,"
+        "transparent calc(.42rem + .5px)),linear-gradient(45deg,transparent 40%,var(--muted) 40%,var(--muted) 62%,"
+        "transparent 62%) no-repeat 100% 100%/.5rem .5rem}"
+        "a[data-kind=search]::after{display:none}"
+        // Catalogue entry: icon, name over a two-line summary, trailing badge
+        // (install state as an accent pill, else the version).
+        "a[data-kind=app]{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:.875rem;row-gap:.125rem;"
+        "min-height:4.5rem;font-size:1.0625rem;font-weight:600}"
+        "a[data-kind=app]:has(img){grid-template-columns:auto minmax(0,1fr) auto}"
+        "a[data-kind=app] img{grid-column:1;grid-row:1/span 2;float:none;margin:0;width:2.75rem;height:2.75rem;"
+        "border-radius:.625rem;object-fit:cover;background:var(--page)}"
+        "a[data-kind=app]::before{display:block;content:attr(data-value);grid-column:2;grid-row:1/span 2;"
+        "font-size:.8125rem;font-weight:400;color:var(--muted)}"
+        "a[data-kind=app]:has(img)::before{grid-column:3}"
+        "a[data-kind=app][data-checked=true]::before{background:var(--accent-soft);color:var(--accent-text);"
+        "border-radius:.75rem;padding:.125rem .625rem;font-weight:600}"
+        "a[data-kind=app]::after{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;"
+        "grid-column:1;grid-row:2;font-weight:400}"
+        "a[data-kind=app]:has(img)::after{grid-column:2}"
+        "a[data-kind=app][data-edge=middle],a[data-kind=app][data-edge=last]{background:linear-gradient(var(--hairline),"
+        "var(--hairline)) no-repeat 4.625rem 0/calc(100% - 4.625rem) 1px,var(--card)}"
+        "html:not([data-layout=single]) a[data-kind=app][data-edge]{background:var(--card)}"
+        // A package page's header: larger icon and name, no badge; the
+        // description below it is body text, not a footnote.
+        "a[data-kind=app]:not([data-command=true]){font-size:1.375rem;min-height:5rem}"
+        "a[data-kind=app]:not([data-command=true]) img{width:3.5rem;height:3.5rem;border-radius:.875rem}"
+        "a[data-kind=app]:not([data-command=true])::after{font-size:.9375rem;-webkit-line-clamp:1}"
+        "#pen-rows:has(>a[data-kind=app]:not([data-command=true]))>a[data-kind=primary]{align-self:center}"
+        "#pen-rows:has(>a[data-kind=app]:not([data-command=true]))>a[data-kind=note]{color:var(--text);"
+        "font-size:1rem;line-height:1.6;padding:.75rem .25rem}"
+        // Pager: previous, "1 / 3", next on one line in every layout.
+        "html #pen-rows>a[data-kind=pager]{grid-column:span 1;justify-content:center;text-align:center}"
+        "html #pen-rows>a[data-kind=pager]:not([data-command=true]){grid-column:span 2;background:none;color:var(--muted)}"
+        "a[data-kind=pager]{display:flex;align-items:center;border-radius:.75rem;margin:.25rem 0 .75rem;font-size:1rem}"
+        "a[data-kind=pager]::before,a[data-kind=pager]::after{display:none}"
+        // Screenshot: the picture with its caption, as a card.
+        "a[data-kind=shot]{display:block;border-radius:.875rem;padding:.5rem;margin-bottom:.75rem;font-size:.875rem;"
+        "color:var(--muted)}"
+        "a[data-kind=shot] img{border-radius:.5rem;object-fit:contain;background:var(--page)}"
+        "a[data-kind=shot]::before{display:none}"
+        // Download task: name, status line and a progress bar drawn under
+        // the status from data-value (percent; empty when the size is
+        // unknown). The trailing mark is the tap action: pause while
+        // running, resume (play) when paused or failed.
+        "a[data-kind=task]{--progress:attr(data-value type(<number>),0)}"
+        "a[data-kind=task]::after{padding-bottom:.625rem;background:linear-gradient(var(--accent),var(--accent))"
+        " no-repeat 0 100%/calc(var(--progress)*1%) .1875rem,linear-gradient(var(--hairline),var(--hairline))"
+        " no-repeat 0 100%/100% .1875rem}"
+        "a[data-kind=task][data-value='']::after{padding-bottom:0;background:none}"
+        "a[data-kind=task][href]::before{content:'';width:2rem;height:2rem;border-radius:50%;background:"
+        "linear-gradient(90deg,transparent 37%,var(--accent-text) 37% 45%,transparent 45% 55%,var(--accent-text) 55% 63%,"
+        "transparent 63%) center/100% 38% no-repeat,var(--accent-soft)}"
+        "a[data-kind=task][href][data-checked=true]::before{content:'\\25b6\\fe0e';display:flex;align-items:center;"
+        "justify-content:center;font-size:.75rem;color:var(--accent-text);background:var(--accent-soft);text-indent:.125rem}"
+        "html #pen-rows:has(>a[data-kind=remove])>a[data-kind=task][data-edge]{height:auto;min-height:4.5rem;"
+        "padding-top:.625rem;padding-bottom:.625rem}"
+        "html #pen-rows:has(>a[data-kind=remove])>a[data-kind=task]+a[data-kind=remove][data-edge]{height:auto;align-self:stretch}"
+        // Pager inside a list with trailing x buttons (two tracks): the page
+        // number on its own line, then previous at the start and next at the end.
+        "html #pen-rows:has(>a[data-kind=remove])>a[data-kind=pager]{grid-column:1;justify-self:start;padding:0 1.25rem}"
+        "html #pen-rows:has(>a[data-kind=remove])>a[data-kind=pager]:not([data-command=true]){grid-column:1/-1;"
+        "justify-self:stretch;margin-bottom:0}"
+        "html #pen-rows:has(>a[data-kind=remove])>a[data-kind=pager][data-command=true]+a[data-kind=pager]{grid-column:2}"
         "@media(prefers-reduced-motion:reduce){main,a::before,a::after{animation:none!important;transition:none}"
         "a[data-kind=hero][data-rotation-demo='2']::before{transform:rotate(-90deg)}}";
   html_+="</style><main data-pen-owner='"+nonce_+"'><h1 id=pen-heading>"+heading+"</h1><section id=pen-rows>";

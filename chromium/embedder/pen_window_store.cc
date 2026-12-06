@@ -88,23 +88,31 @@ void Window::SaveStoreSources(std::vector<catalog::Source> sources) {
   },weak_factory_.GetWeakPtr(),std::move(sources),encoded));
 }
 std::vector<InternalPageRow> Window::BuildStoreRows() {
+  // Store pages put what the user came for first: search and the catalogue
+  // (or the package and its install button); source, reload and retries
+  // follow at the bottom. Actions and their guards are unchanged.
   std::vector<InternalPageRow> rows;
   const auto weak=weak_factory_.GetWeakPtr();
   auto row=[&](std::string id,std::u16string label,base::RepeatingClosure action={},GURL destination={},bool enabled=true){
     rows.push_back({std::move(label),std::move(action),false,enabled,std::move(destination),std::move(id)});
   };
+  auto style=[&](const char* kind,std::u16string detail={},std::u16string value={},bool checked=false) {
+    auto& last=rows.back();last.kind=kind;last.detail=std::move(detail);last.value=std::move(value);last.checked=checked;
+  };
+  auto section=[&](const char* label) {
+    row(std::string("section:")+label,Text(label));style("section");
+  };
   auto link=[&](std::string id,std::u16string label,GURL url) {
     row(std::move(id),std::move(label),base::BindRepeating([](base::WeakPtr<Window> w,GURL url){if(w)w->OpenInternalAddress(url);},weak,url),url);
   };
+  auto host=[](const GURL& root) {
+    return base::UTF8ToUTF16(root.host()+(root.has_port()?":"+root.port():std::string()));
+  };
   if(panel_==Panel::kStoreSources) {
-    row("add",Text("store_add_source"),base::BindRepeating(&Window::EditStoreSource,weak,std::string()),{},!catalog_sources_saving_);
+    // One row per source (tap edits, x removes); switching happens in the store.
     for(const auto& source:catalog_sources_) {
-      row(source.id,base::UTF8ToUTF16(source.root.spec()),base::BindRepeating([](base::WeakPtr<Window> w,catalog::Source source){
-        if(!w || w->catalog_sources_saving_)return;
-        if(!w->catalog_)w->OpenExtensionStore();
-        w->catalog_page_=0;w->catalog_->Select(std::move(source));w->OpenExtensionStore();
-      },weak,source),{},!catalog_sources_saving_);
-      row(source.id+":edit",Text("edit"),base::BindRepeating(&Window::EditStoreSource,weak,source.root.spec()),{},!catalog_sources_saving_);
+      row(source.id,host(source.root),base::BindRepeating(&Window::EditStoreSource,weak,source.root.spec()),{},!catalog_sources_saving_);
+      style("link",base::UTF8ToUTF16(source.root.spec()));
       row(source.id+":delete",Text("delete"),base::BindRepeating([](base::WeakPtr<Window> w,std::string id){
         if(!w || w->catalog_sources_saving_)return;const auto epoch=w->panel_epoch_;
         w->dialogs_->ShowNative(w->Text("store_remove_source"),w->Text("store_remove_notice"),
@@ -113,75 +121,128 @@ std::vector<InternalPageRow> Window::BuildStoreRows() {
               auto next=owner->catalog_sources_;std::erase_if(next,[&](const auto& item){return item.id==id;});owner->SaveStoreSources(std::move(next));
             },w,epoch,id));
       },weak,source.id),{},!catalog_sources_saving_);
+      style("remove");
     }
-    if(catalog_sources_.empty())row("empty",Text("store_no_sources"));
+    if(catalog_sources_.empty()){row("empty",Text("store_no_sources"));style("note");}
+    row("add",Text("store_add_source"),base::BindRepeating(&Window::EditStoreSource,weak,std::string()),{},!catalog_sources_saving_);
+    style("primary",{},{},catalog_sources_saving_);
     return rows;
   }
-  link("sources",Text("store_sources"),GURL("chromium://extensions/store/sources"));
-  if(!catalog_){row("empty",Text("store_no_sources"));return rows;}
+  if(!catalog_) {
+    row("empty",Text("store_no_sources"));style("note");
+    link("sources",Text("store_add_source"),GURL("chromium://extensions/store/sources"));style("link");
+    return rows;
+  }
   if(panel_==Panel::kStoreDetail && selected_extension_.size()==97 &&
       (catalog_->source().id!=selected_extension_.substr(0,64) || catalog_->selected()!=selected_extension_.substr(65))) {
     const auto source=std::find_if(catalog_sources_.begin(),catalog_sources_.end(),[&](const auto& entry){return entry.id==selected_extension_.substr(0,64);});
-    if(source==catalog_sources_.end()){row("missing",Text("store_not_found"));return rows;}
+    if(source==catalog_sources_.end()){row("missing",Text("store_not_found"));style("alert");return rows;}
     catalog_->Select(*source);catalog_->Open(selected_extension_.substr(65));
   }
-  row("source",base::UTF8ToUTF16(catalog_->source().root.spec()));
-  row("refresh",Text("reload"),base::BindRepeating([](base::WeakPtr<Window> w){
-    if(!w || !w->catalog_)return;
-    if(w->panel_==Panel::kStoreDetail)w->catalog_->Select(w->catalog_->source(),true);else w->OpenExtensionStore(true);
-  },weak),{},!catalog_->busy());
-  if(catalog_->busy())row("loading",Text("busy"));
-  if(!catalog_->error().empty())row("error",Text(catalog_->error().c_str()));
   std::vector<GURL> pictures;
+  bool failed_pictures=false;
   auto art=[&](const GURL& url,bool gallery){
     pictures.push_back(url);auto image=catalog_->Image(url);
+    failed_pictures|=catalog_->ImageFailed(url);
     rows.back().image=std::move(image.bytes);rows.back().image_mime=std::move(image.mime);rows.back().gallery=gallery;
     rows.back().image_key=std::move(image.key);
   };
+  auto installed_state=[&](const std::string& id,const std::string& version) -> const char* {
+    const auto installed=std::find_if(extension_entries_.begin(),extension_entries_.end(),[&](const auto& e){return e.id==id;});
+    if(installed==extension_entries_.end())return nullptr;
+    return installed->store_source!=catalog_->source().root.spec()?"store_source_conflict":
+        base::Version(version)>base::Version(installed->version)?"store_update_available":"store_installed";
+  };
+  auto progress=[&]() {
+    if(catalog_->busy()){row("loading",Text("loading"));style("loading");}
+    if(!catalog_->error().empty()){row("error",Text(catalog_->error().c_str()));style("alert");}
+  };
   if(panel_==Panel::kStoreDetail) {
-    if(!catalog_->detail())return rows;
-    const auto& detail=*catalog_->detail();
-    auto entry=catalog_->index()?std::find_if(catalog_->index()->entries.begin(),catalog_->index()->entries.end(),[&](const auto& e){return e.id==detail.id;}):std::vector<catalog::Entry>::const_iterator();
-    if(catalog_->index() && entry!=catalog_->index()->entries.end()) {row("name",base::UTF8ToUTF16(entry->name)+u"  "+base::UTF8ToUTF16(detail.version));art(entry->icon,false);}
-    row("description",base::UTF8ToUTF16(detail.description));
-    const auto installed=std::find_if(extension_entries_.begin(),extension_entries_.end(),[&](const auto& e){return e.id==detail.id;});
-    const bool exists=installed!=extension_entries_.end();
-    const bool bound=!exists || installed->store_source==catalog_->source().root.spec();
-    const bool newer=!exists || base::Version(detail.version)>base::Version(installed->version);
-    row("install",Text(!bound?"store_source_conflict":!newer?"store_installed":exists?"store_update":"store_install"),
-        base::BindRepeating(&Window::DownloadStorePackage,weak),{},bound && newer && !extension_operation_pending_ &&
-        !catalog_->busy() && catalog_->error().empty());
-    rows.back().action_key=catalog_->source().id+":"+detail.id+":"+detail.version+":"+detail.sha256;
-    row("size",base::NumberToString16(detail.size)+u" B");
-    size_t index=0;for(const auto& image:detail.screenshots) {row("screenshot:"+base::NumberToString(index++),base::UTF8ToUTF16(image.description));art(image.url,true);}
+    progress();
+    if(catalog_->detail()) {
+      const auto& detail=*catalog_->detail();
+      auto entry=catalog_->index()?std::find_if(catalog_->index()->entries.begin(),catalog_->index()->entries.end(),[&](const auto& e){return e.id==detail.id;}):std::vector<catalog::Entry>::const_iterator();
+      const bool listed=catalog_->index() && entry!=catalog_->index()->entries.end();
+      // Size in the units people read: B, KB, or MB with one decimal.
+      const int64_t bytes=std::max<int64_t>(0,detail.size);
+      const int64_t tenths=(bytes*10+524288)/1048576;
+      const auto size=bytes<1024?base::NumberToString16(bytes)+u" B":bytes<1048576?
+          base::NumberToString16((bytes+512)/1024)+u" KB":
+          base::NumberToString16(tenths/10)+u"."+base::NumberToString16(tenths%10)+u" MB";
+      row("name",listed?base::UTF8ToUTF16(entry->name):base::UTF8ToUTF16(detail.id));
+      style("app",Text("version")+u" "+base::UTF8ToUTF16(detail.version)+u" · "+size);
+      if(listed)art(entry->icon,false);
+      const auto installed=std::find_if(extension_entries_.begin(),extension_entries_.end(),[&](const auto& e){return e.id==detail.id;});
+      const bool exists=installed!=extension_entries_.end();
+      const bool bound=!exists || installed->store_source==catalog_->source().root.spec();
+      const bool newer=!exists || base::Version(detail.version)>base::Version(installed->version);
+      row("install",Text(!bound?"store_source_conflict":!newer?"store_installed":exists?"store_update":"store_install"),
+          base::BindRepeating(&Window::DownloadStorePackage,weak),{},bound && newer && !extension_operation_pending_ &&
+          !catalog_->busy() && catalog_->error().empty());
+      style("primary",{},{},extension_operation_pending_);
+      rows.back().action_key=catalog_->source().id+":"+detail.id+":"+detail.version+":"+detail.sha256;
+      if(!detail.description.empty()){row("description",base::UTF8ToUTF16(detail.description));style("note");}
+      if(!detail.screenshots.empty())section("store_screenshots");
+      size_t index=0;
+      for(const auto& image:detail.screenshots) {
+        row("screenshot:"+base::NumberToString(index++),base::UTF8ToUTF16(image.description));style("shot");art(image.url,true);
+      }
+    }
   } else {
-    row("search",Text("store_search")+(catalog_query_.empty()?std::u16string():u": "+base::UTF8ToUTF16(catalog_query_)),
+    row("search",catalog_query_.empty()?Text("store_search"):base::UTF8ToUTF16(catalog_query_),
         base::BindRepeating([](base::WeakPtr<Window> w){if(w)w->BeginEdit("store_search",w->catalog_query_);},weak));
+    style("search",{},{},!catalog_query_.empty());
+    progress();
     if(catalog_->index()) {
       std::vector<const catalog::Entry*> filtered;const auto query=base::ToLowerASCII(catalog_query_);
       for(const auto& entry:catalog_->index()->entries)if(query.empty() || base::ToLowerASCII(entry.name).find(query)!=std::string::npos)filtered.push_back(&entry);
       const size_t pages=std::max<size_t>(1,(filtered.size()+7)/8);catalog_page_=std::min(catalog_page_,pages-1);
       for(size_t i=catalog_page_*8;i<std::min(filtered.size(),(catalog_page_+1)*8);++i) {
         const auto& entry=*filtered[i];
-        const auto installed=std::find_if(extension_entries_.begin(),extension_entries_.end(),[&](const auto& e){return e.id==entry.id;});
-        auto label=base::UTF8ToUTF16(entry.name)+u"  "+base::UTF8ToUTF16(entry.version)+u"\n"+base::UTF8ToUTF16(entry.summary);
-        if(installed!=extension_entries_.end())label+=u"\n"+Text(installed->store_source!=catalog_->source().root.spec()?"store_source_conflict":
-            base::Version(entry.version)>base::Version(installed->version)?"store_update_available":"store_installed");
-        link(entry.id,std::move(label),GURL("chromium://extensions/store/"+catalog_->source().id+"/"+entry.id));art(entry.icon,false);
+        link(entry.id,base::UTF8ToUTF16(entry.name),GURL("chromium://extensions/store/"+catalog_->source().id+"/"+entry.id));
+        // Trailing badge: the install state when there is one, else the version.
+        const char* state=installed_state(entry.id,entry.version);
+        style("app",base::UTF8ToUTF16(entry.summary),state?Text(state):base::UTF8ToUTF16(entry.version),state!=nullptr);
+        art(entry.icon,false);
       }
-      row("pagination",base::NumberToString16(catalog_page_+1)+u" / "+base::NumberToString16(pages));
-      for(int direction:{-1,1})row(direction<0?"previous":"next",Text(direction<0?"back":"forward"),
-          base::BindRepeating([](base::WeakPtr<Window> w,int direction){if(w){w->catalog_page_+=direction;w->RebuildPanel();}},weak,direction),{},
-          direction<0?catalog_page_>0:catalog_page_+1<pages);
-      if(filtered.empty())row("empty",Text("empty"));
+      if(filtered.empty()){row("empty",Text(query.empty()?"empty":"store_no_results"));style("note");}
+      if(pages>1) {
+        auto page=[&](int direction,bool enabled) {
+          row(direction<0?"previous":"next",Text(direction<0?"previous":"next"),
+              base::BindRepeating([](base::WeakPtr<Window> w,int direction){if(w){w->catalog_page_+=direction;w->RebuildPanel();}},weak,direction),{},enabled);
+          style("pager");
+        };
+        page(-1,catalog_page_>0);
+        row("pagination",base::NumberToString16(catalog_page_+1)+u" / "+base::NumberToString16(pages));style("pager");
+        page(1,catalog_page_+1<pages);
+      }
     }
   }
-  if(!pictures.empty()) {
+  if(failed_pictures) {
     row("retry-images",Text("store_retry_images"),base::BindRepeating([](base::WeakPtr<Window> w,std::vector<GURL> urls){
       if(w && w->catalog_)w->catalog_->Images(urls,true);
     },weak,pictures));
-    catalog_->Images(pictures);
+    style("action");
   }
+  if(!pictures.empty())catalog_->Images(pictures);
+  // Source: switch between sources (the catalogue) or name the one this
+  // package comes from (detail), manage them, reload.
+  section("store_source_section");
+  if(panel_==Panel::kStoreDetail){row("source",host(catalog_->source().root));style("info");}
+  else for(const auto& source:catalog_sources_) {
+    row("use:"+source.id,host(source.root),base::BindRepeating([](base::WeakPtr<Window> w,catalog::Source source){
+      if(!w || w->catalog_sources_saving_)return;
+      if(!w->catalog_)w->OpenExtensionStore();
+      w->catalog_page_=0;w->catalog_->Select(std::move(source));w->OpenExtensionStore();
+    },weak,source),{},!catalog_sources_saving_);
+    style("option",{},{},source.id==catalog_->source().id);
+  }
+  link("sources",Text("store_sources"),GURL("chromium://extensions/store/sources"));style("link");
+  row("refresh",Text("reload"),base::BindRepeating([](base::WeakPtr<Window> w){
+    if(!w || !w->catalog_)return;
+    if(w->panel_==Panel::kStoreDetail)w->catalog_->Select(w->catalog_->source(),true);else w->OpenExtensionStore(true);
+  },weak),{},!catalog_->busy());
+  style("action");
   return rows;
 }
 void Window::DownloadStorePackage() {

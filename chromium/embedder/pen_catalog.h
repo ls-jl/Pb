@@ -38,6 +38,8 @@ class Catalog {
   const std::string& error() const {return error_;}
   bool busy() const {return loading_;}
   Artwork Image(const GURL&) const;
+  // The image failed to load (until a retry clears it).
+  bool ImageFailed(const GURL& url) const {return image_failed_.contains(url.spec());}
  private:
   void PumpImage();
   void ImageDone(GURL,std::string,std::string,bool);

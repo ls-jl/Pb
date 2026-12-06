@@ -57,12 +57,12 @@ struct InternalPageRow {
 };
 inline constexpr const char* kInternalRowKinds[]={"section","link","toggle","choice","info",
     "action","option","primary","danger","hero","note","alert","status","steps","tile",
-    "remove","spacer","loading"};
+    "remove","spacer","loading","search","app","pager","shot","task"};
 // Kinds that join neighbouring rows into one card.
 // A "remove" row is the trailing delete control of the row before it and
 // shares that row's card position.
 inline bool InternalRowGrouped(std::string_view kind) {
-  for (const char* grouped:{"link","toggle","choice","info","action","option"})
+  for (const char* grouped:{"link","toggle","choice","info","action","option","app","task"})
     if (kind==grouped) return true;
   return false;
 }

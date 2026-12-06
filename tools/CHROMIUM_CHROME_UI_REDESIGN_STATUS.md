@@ -114,6 +114,50 @@ accepts it only from the committed primary main frame with the current route
 and owner nonce, then `Window::OnInternalRowsVisible` reloads with a 20-row
 buffer when the visible range comes within 8 rows of either loaded edge.
 
+### Extension Store
+
+New row kinds `search`, `app`, `pager` and `shot` (whitelisted in
+`kInternalRowKinds` and in patch 0980; excluded from the two-column flow).
+`BuildStoreRows` keeps its actions and guards and reorders the pages so the
+catalogue comes first:
+
+- Store: a search pill (query or placeholder), then entries as `app` cards:
+  icon, name, two-line summary and a trailing badge (installed / update /
+  conflict as an accent pill, otherwise the version). A `pager` line
+  (previous, "1 / 3", next) appears only across pages. Loading and errors sit
+  under the search. "Retry images" appears only when an image actually
+  failed (`Catalog::ImageFailed`). The bottom "Source" group switches between
+  sources (options), links to source management and reloads.
+- Package: an `app` header (no action: larger icon, name, "version · size"
+  in B/KB/MB) beside or above the primary download button (neutral when
+  unavailable, e.g. installed), the description as body text, screenshots as
+  `shot` cards, then the package's source, management and reload.
+- Sources: one row per source (host, full root below; tap edits, x removes
+  through the existing confirmation) and an "Add source" button.
+- Extensions page: "Get extensions" (store with a hint, local install) and
+  "Installed" (each extension with its on/off state).
+
+`test_store_rows.py` runs the production `BuildStoreRows` against mocks.
+
+### Downloads
+
+- Order: startup spinner or error alert, `下载任务`, `已下载的文件`, then
+  `下载位置` (folder and reload) at the bottom; previously the folder path and
+  reload came first.
+- Each task is one `task` card: name, a status line (state, bytes, speed,
+  error on its own line) and a progress bar drawn from `data-value` (percent;
+  no bar when the size is unknown). Tapping the card pauses a running task or
+  resumes a paused/failed one (disabled when not resumable); the trailing x
+  cancels. Separate pause/resume/cancel rows are gone.
+- `清除已结束的记录` appears only when a finished, cancelled or failed record
+  exists. Files are cards with their size and a trailing x that still asks
+  before deleting. Empty file list shows `还没有下载的文件`.
+- The pager appears only with more than one page (page number, then
+  previous/next). Pause/resume/cancel/delete/forget/refresh calls and their
+  panel/closing guards are unchanged.
+- `test_download_rows.py` runs the production builder (and its `Bytes`
+  helper) under ASan/UBSan with the service mocked.
+
 ## Engine Patch
 
 `chromium/patches/0980-internal-page-structured-rows.patch`:

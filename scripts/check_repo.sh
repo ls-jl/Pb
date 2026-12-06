@@ -84,6 +84,8 @@ python3 chromium/tests/test_native_dialog_input.py
 python3 chromium/tests/test_badging.py
 python3 chromium/tests/test_upload_files.py
 python3 chromium/tests/test_catalog_lifetime.py
+python3 chromium/tests/test_store_rows.py
+python3 chromium/tests/test_download_rows.py
 python3 chromium/tests/test_proxy.py
 python3 chromium/tests/test_installed_update_checks.py
 python3 chromium/tests/test_gpu_stage.py

@@ -266,6 +266,7 @@ class Window {
     std::vector<int> internal_rows;
     auto info=[](const char*,std::u16string) {};
     auto style=[](const char*,std::u16string={},std::u16string={},bool=false) {};
+    auto section=[](const char*) {};
     auto row=[this](std::u16string text,std::function<void()> callback,
         bool=false,bool enabled=true) {controls.push_back({std::move(text),std::move(callback),enabled,{}});};
     auto link=[this](std::u16string text,GURL target,bool enabled=true){
@@ -364,15 +365,16 @@ int main(int argc,char** argv) {
   } else if(scenario=="list") {
     auto adapter=std::make_unique<Runtime>();auto* runtime=adapter.get();runtime->defer_list=true;
     Window window(std::move(adapter));window.panel_=Panel::kExtensions;window.RebuildPanel();
-    assert(window.controls.size()==4 && window.controls.back().enabled);
+    // Store, local install, then the installed extension (sources moved into the store).
+    assert(window.controls.size()==3 && window.controls.back().enabled);
     assert(window.controls.back().route=="chromium://extensions/"+kId);
     runtime->on_execute=[&](const auto&) {
-      assert(window.controls.size()==4 && !window.controls[0].enabled && !window.controls.back().enabled && window.extension_operation_pending_);
+      assert(window.controls.size()==3 && !window.controls[0].enabled && !window.controls.back().enabled && window.extension_operation_pending_);
     };
     window.RefreshExtensions();
-    assert(window.extension_operation_pending_ && window.controls.size()==4 && !window.controls.back().enabled);
+    assert(window.extension_operation_pending_ && window.controls.size()==3 && !window.controls.back().enabled);
     runtime->CompletePending();
-    assert(!window.extension_operation_pending_ && window.controls.size()==4 && window.controls.back().enabled);
+    assert(!window.extension_operation_pending_ && window.controls.size()==3 && window.controls.back().enabled);
     std::cout<<"{\"list_busy_restored\":true}\n";
   } else if(scenario=="confirm") {
     auto adapter=std::make_unique<Runtime>();auto* runtime=adapter.get();
