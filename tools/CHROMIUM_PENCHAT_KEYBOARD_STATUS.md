@@ -127,3 +127,58 @@ ui/touch_selection and ui/views/touchui. No pen_browser/Chromium compile, AMR,
 install or device trial was performed; Views API use is unverified by build.
 `render_local_keyboard_theme.py` QA reports the pre-existing "Official IME"
 overflow and overlap issues, unchanged from the base commit.
+
+## Merged Build And Device Observation, 2026-12-06
+
+`feat/ui-enhancements@a8afa7f` was merged into `dev` as `ba67370`, retaining
+the independently verified ordinary-entry correction `d1bc768`. The app stays
+at version 1.1.3 with the existing App ID and data paths. No main merge, push,
+release or OTA publication was requested or performed.
+
+This supersedes the source-only build limit for that visual change, not the
+historical limitations above. All 99 engine patches replay, the 148-file
+embedder overlay and production dependency gate pass. The engine including
+the real Views selection/menu/magnifier changes compiles and links for ARM64.
+Platform/JSAPI builds, firmware ABI/provider closure, dependency, license and
+current-source archive checks pass. Fourteen focused production keyboard host
+suites pass, including applicable ASan/UBSan; browser entry, actual Falcon
+bundle, application launch and hidden-return tests also pass. The mechanical
+UI detector reports no findings, but is not a native visual acceptance oracle.
+
+Ordinary AMR, without CDP, diagnostic capture or timed exit:
+
+```text
+/srv/Pb-build/Pb/builds/ui-enhancements-20261206.av32l1/packages/miniapp-sdj61hsz/8001237796221269.1_1_3.amr
+SHA256 4531c65b04e2100b159ef741c8a8d7aef346028ee2ee727f8265527cd334fe33
+```
+
+The same archive is installed preserving data on Orange, ordinary Y02, Y02-1,
+Y07 and CHERRY. Each installation verifies the expected payload, measured
+Falcon JSAPI loader rewrite, unchanged critical data hashes and unchanged boot
+and shared MiniApp process. Actual periodic-table/Cr entry, browser first GPU
+presentation, keyboard opening, Home and warm entry pass on all five.
+
+DRM frames show the new white unoutlined keycaps, neutral keyboard background
+and inverse Done cap on the wide layouts. A native long press on Y02's preview
+shows the new popup treatment. Y07 has actual docked-landscape and full-width
+portrait keyboard frames, with the new opaque blue native cursor grip and
+selection popup. Portrait is a temporary normal hot-rotation transaction;
+the original presented direction and automatic/locked state are restored.
+The keyboard and its actual edit target survive that transition.
+
+One first-frame check incorrectly required white pixels on a dark loading
+page, and the first Y07 click used obsolete fixed-height test coordinates.
+Those attempts do not establish a rendering/keyboard failure or keyboard
+acceptance. The captures are retained; the corrected observation uses actual
+session/plane ownership, nonuniform frame content and current production
+capsule geometry. The later Y07 keyboard images, not the initial webpage
+capture, support the result above.
+
+Private scripts, images and exact receipts:
+`/srv/Pb-build/Pb/observations/ui-enhancements-20261206.tlFom2`.
+No account-page screenshot or raw device log is a repository payload.
+
+All test browser processes, owned planes and session IPC are released, and
+screen timeouts are restored. This is focused UI evidence, not exhaustive
+clipboard/edit-command correctness, every Chinese layout/theme, WebGL/media,
+performance or release-wide acceptance. No cloud game is started as a test.
