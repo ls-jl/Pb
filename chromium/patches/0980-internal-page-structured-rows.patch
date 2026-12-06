@@ -39,6 +39,14 @@ index 38b45cf..4ca62d9 100644
  #include "third_party/blink/public/web/web_pen_internal_page.h"
  #include "third_party/blink/renderer/core/geometry/dom_rect.h"
  
+@@ -69,6 +71,7 @@
+ #include "third_party/blink/renderer/platform/runtime_enabled_features.h"
+ #include "third_party/blink/renderer/platform/wtf/casting.h"
++#include "third_party/blink/renderer/platform/wtf/text/string_to_number.h"
+ #include "third_party/blink/renderer/platform/wtf/text/wtf_string.h"
+ #include "ui/gfx/geometry/rect_conversions.h"
+ #include "ui/gfx/geometry/size.h"
+ #include "ui/gfx/geometry/vector2d_f.h"
 @@ -565,12 +567,15 @@ bool PresentPenInternalPage(const WebElement& web_main,
                              const WebString& owner,
                              const WebString& title,
@@ -147,17 +155,17 @@ index 38b45cf..4ca62d9 100644
 +    if (!element || element->getAttribute(AtomicString("data-kind")) ==
 +                        AtomicString("spacer"))
 +      continue;
-+    bool ok = false;
-+    const int index = element->getAttribute(AtomicString("data-index"))
-+                          .GetString().ToInt(&ok);
-+    if (!ok || index < 0)
++    const auto index = StringToIntStrict(
++        element->getAttribute(AtomicString("data-index"))
++            .GetString());
++    if (!index || *index < 0)
 +      continue;
 +    auto* rect = element->GetBoundingClientRect();
 +    if (rect->bottom() <= 0 || rect->top() >= height)
 +      continue;
-+    if (*first < 0 || index < *first)
-+      *first = index;
-+    *last = std::max(*last, index);
++    if (*first < 0 || *index < *first)
++      *first = *index;
++    *last = std::max(*last, *index);
 +  }
 +  return *first >= 0;
 +}
