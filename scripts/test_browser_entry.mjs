@@ -63,19 +63,98 @@ for (const failure of ['missing', 'throw', 'reject']) {
   await entry.show()
   assert.equal(calls[0][0], 'frame', 'diagnostics failure does not break browsing')
 }
-{
-  const events = []
-  const context = vm.createContext({ BrowserEntry, browserPlayer: { getStartupPreference: async () => ({ directBrowser: true }) },
-    BasePage: class { onLoad() {} onShow() {} onHide() {} onUnload() {} setRootComponent(value) { events.push(value) } },
-    IndexComponent: 'table-widgets', $falcon: { navTo: (...args) => events.push(args) } })
+class Clock {
+  constructor() { this.tasks = new Map(); this.sequence = 0; this.now = 0 }
+  setTimeout = (callback, delay) => { const id = ++this.sequence; this.tasks.set(id, { callback, at: this.now + delay }); return id }
+  clearTimeout = id => this.tasks.delete(id)
+  advance(delay) {
+    this.now += delay
+    for (const [id, task] of [...this.tasks]) if (task.at <= this.now) { this.tasks.delete(id); task.callback() }
+  }
+}
+const flush = async () => { for (let i = 0; i < 12; i += 1) await Promise.resolve() }
+function entryPage(native) {
+  const clock = new Clock(), roots = [], routes = []
+  const lifecycle = { phase: 'created', tableMounts: 0 }
+  class TimedEntry extends BrowserEntry {
+    constructor(options) { super({ ...options, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout }) }
+  }
+  const context = vm.createContext({ BrowserEntry: TimedEntry, browserPlayer: native,
+    PeriodicTable: 'table-widgets', $falcon: { navTo: (...args) => routes.push(args) } })
+  vm.runInContext(read('src/pages/index/entry.vue').match(/<script>([\s\S]*?)<\/script>/)[1]
+    .replace(/^import .*$/gm, '').replace('export default', 'this.EntryComponent ='), context)
+  context.BasePage = class {
+    onLoad(options) { lifecycle.phase = 'loading'; this.options = options }
+    setRootComponent(component) {
+      assert.equal(lifecycle.phase, 'loading', 'Falcon root must be installed synchronously during onLoad')
+      roots.push(component)
+      const root = { ...component.data(), ...component.methods, $page: this }
+      let show = false
+      Object.defineProperty(root, 'showTable', { get: () => show, set: value => {
+        if (value && !show) lifecycle.tableMounts += 1
+        show = value
+      } })
+      this.$root = root
+    }
+    onShow() {
+      lifecycle.phase = 'shown'
+      if (!this.mounted) { this.mounted = true; context.EntryComponent.mounted.call(this.$root) }
+      this.$root.onShow()
+    }
+    onHide() { lifecycle.phase = 'hidden'; this.$root.onHide() }
+    onUnload() { this.$root.onUnload(); context.EntryComponent.beforeDestroy.call(this.$root) }
+  }
   vm.runInContext(read('src/pages/index/index.js').replace(/^import .*$/gm, '')
     .replace('export default PageIndex', 'this.PageIndex = PageIndex'), context)
   const page = new context.PageIndex()
-  page.onLoad({}); page.onShow()
-  await Promise.resolve(); await Promise.resolve()
-  assert.equal(events.length, 1)
-  assert.equal(events[0][0], 'frame')
-  assert.ok(!events.includes('table-widgets'), 'actual Page never mounts periodic widgets for direct launch')
+  page.onLoad({})
+  assert.equal(roots.length, 1, 'even a pending preference has a real native root')
+  return { page, roots, routes, lifecycle, clock }
+}
+for (const directBrowser of [false, true]) {
+  const test = entryPage({ getStartupPreference: async () => ({ directBrowser }) })
+  test.page.onShow(); test.page.onShow(); await flush()
+  assert.equal(test.roots.length, 1, 'async routing must never replace the Falcon root')
+  assert.equal(test.lifecycle.tableMounts, directBrowser ? 0 : 1)
+  assert.equal(test.routes.length, directBrowser ? 1 : 0)
+  if (directBrowser) assert.equal(test.routes[0][0], 'frame')
+  assert.equal(test.clock.tasks.size, 0)
+  test.page.onHide(); test.page.onUnload()
+}
+{
+  let resolve
+  const native = { getStartupPreference: () => new Promise(done => { resolve = done }) }
+  const test = entryPage(native)
+  test.page.onShow(); await flush()
+  assert.equal(test.lifecycle.tableMounts, 0)
+  test.clock.advance(999); await flush(); assert.equal(test.lifecycle.tableMounts, 0)
+  test.clock.advance(1); await flush(); assert.equal(test.lifecycle.tableMounts, 1)
+  resolve({ directBrowser: true }); await flush()
+  assert.equal(test.routes.length, 0, 'a late preference cannot steal a visible table')
+  assert.equal(test.clock.tasks.size, 0)
+  test.page.onHide(); test.page.onUnload()
+}
+{
+  let resolve
+  const native = { getStartupPreference: () => new Promise(done => { resolve = done }) }
+  const test = entryPage(native)
+  test.page.onShow(); await flush(); test.page.onHide()
+  assert.equal(test.clock.tasks.size, 0, 'Home cancels the pending timeout')
+  resolve({ directBrowser: true }); test.clock.advance(2000); await flush()
+  assert.equal(test.routes.length, 0); assert.equal(test.lifecycle.tableMounts, 0)
+  native.getStartupPreference = async () => ({ directBrowser: false })
+  test.page.onShow(); await flush(); assert.equal(test.lifecycle.tableMounts, 1)
+  test.page.onHide()
+  native.getStartupPreference = async () => ({ directBrowser: true })
+  test.page.onShow(); await flush()
+  assert.equal(test.routes.length, 1, 'cached entry reads the new preference on each application entry')
+  assert.equal(test.lifecycle.tableMounts, 1, 'direct re-entry does not mount another table')
+  test.page.onUnload()
+}
+for (const native of [{}, { getStartupPreference: async () => { throw Error('unavailable') } }]) {
+  const test = entryPage(native); test.page.onShow(); await flush()
+  assert.equal(test.lifecycle.tableMounts, 1); assert.equal(test.routes.length, 0)
+  assert.equal(test.clock.tasks.size, 0); test.page.onUnload()
 }
 const manual = browserLaunchOptions({}, { browserMode: 'rotate270', resumeSession: true }, 'existing')
 assert.equal(manual.browserMode, 'rotate270')

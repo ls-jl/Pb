@@ -58,6 +58,7 @@ export default {
     }
     this.onShow()
   },
+  beforeDestroy() { this.leave() },
   methods: {
     onShow() {
       if (!this.model) return

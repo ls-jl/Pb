@@ -297,12 +297,12 @@ const require = createRequire(import.meta.url)
 const compiler = require('../node_modules/aiot-vue-cli/cli-libs/vue/packages/weex-template-compiler')
 const parser = require('../node_modules/aiot-vue-cli/cli-libs/vue/packages/vue-template-compiler')
 const styler = require('../node_modules/aiot-vue-cli/cli-libs/falcon-styler')
-for (const name of ['index/index', 'browser/browser']) {
+for (const name of ['index/index', 'index/entry', 'browser/browser']) {
   const parsed = parser.parseComponent(read(`src/pages/${name}.vue`))
   const result = compiler.compile(parsed.template.content, { preserveWhitespace: false })
   assert.deepEqual(result.errors, [], `native Falcon template compiles: ${name}`)
   new Function(result.render)
-  if (name === 'index/index') {
+  if (name.startsWith('index/')) {
     const styles = await new Promise((resolve, reject) => styler.parse(parsed.styles[0].content,
       (error, value) => error ? reject(error) : resolve(value)))
     assert.deepEqual(styles.log, [], 'native periodic-table styles have no unsupported declarations')
@@ -341,12 +341,16 @@ try {
   await appInfo.init(project)
   const { generateCommonConfig } = require('../node_modules/aiot-vue-cli/src/libs/rollup.config')
   const config = generateCommonConfig({}, { mock: false })
-  const nativePage = await rollup({ ...config.input, input: path.join(project, 'src/pages/index/index.vue') })
-  try {
-    const { output } = await nativePage.generate(config.output)
-    assert.ok(output.some(chunk => chunk.type === 'chunk' && chunk.code.includes('class PeriodicPresentation')),
-      'complete production Falcon page compiles with shared JSON geometry and native asset plugins')
-  } finally { await nativePage.close() }
+  for (const file of ['src/pages/index/index.vue', 'src/pages/index/index.js']) {
+    const nativePage = await rollup({ ...config.input, input: path.join(project, file) })
+    try {
+      const { output } = await nativePage.generate(config.output)
+      assert.ok(output.some(chunk => chunk.type === 'chunk' && chunk.code.includes('class PeriodicPresentation')),
+        'complete production Falcon page compiles with shared JSON geometry and native asset plugins')
+      if (file.endsWith('.js')) assert.ok(output.some(chunk => chunk.type === 'chunk' && chunk.code.includes('class BrowserEntry')),
+        'the real default Page, synchronous gate and lazy table must be compiled together')
+    } finally { await nativePage.close() }
+  }
 } finally {
   appInfo.getAppRoot = originalRoot; appInfo.getFalconBuildDir = originalOutput
   fs.rmSync(temporary, { recursive: true, force: true })
