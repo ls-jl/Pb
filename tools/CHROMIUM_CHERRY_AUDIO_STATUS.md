@@ -34,9 +34,9 @@ also revokes preservation. The new declaration is in a small dedicated header,
 not the widely included ScopedFD header. No global audio config, EQ, volume,
 driver, sandbox, proxy, memory or rendering policy changes.
 
-The native guarded component probe completes32 PREPARE/write cycles with stable
+The native guarded component probe completes 32 PREPARE/write cycles with stable
 bounded descriptor counts. This is component evidence, not browser acceptance.
-The real-source host test covers13 cases under ASan/UBSan: repeated foreign
+The real-source host test covers 13 cases under ASan/UBSan: repeated foreign
 close, real closes, two mandatory owner-abort controls, unknown/writable stdin,
 replacement, fork reset, EINTR, permission failure and a concurrent-open oracle.
 The run journal admits only two fixed initialization outcomes from the audio
@@ -44,9 +44,25 @@ manager, rejecting console, unrelated producers and appended data.
 
 ## Acceptance
 
-Browser rebuild, CHERRY repeated video/fullscreen/download cases and final
-ownership cleanup remain pending the current candidate. A successful component
-probe or one replay after reload does not close the observed browser failure.
-Raw baseline traces, stderr, measured probes and immutable old AMRs are retained
-outside Git in the December6 audio/input trial directory. Version remains1.1.3;
-there is no release, main integration or push in this batch.
+The rebuilt production engine passes patch/overlay replay, production dependency,
+AArch64 and firmware-provider ABI checks. The ordinary 1.1.3 AMR SHA256 is
+`0c4b5f4fdb42c1cb4a253c175935d28ed012e91ec4f7791535bfdada256368ac`.
+The bounded observation AMR uses the same engine and a disposable Profile;
+the ordinary AMR has no observation port or timed exit.
+
+CHERRY completes six fresh local H.264/AAC players, twelve fullscreen entry/exit
+cycles and twelve hot orientation changes. Video frames advance in every case;
+the actual AudioService retains the same PID and birth, readable null stdin,
+firmware ALSA/effects mapping and 70 descriptors in all six playing samples.
+There is no AUDIO_RENDERER_ERROR. A native-confirmed 2 MiB download matches its
+expected SHA256 and its test file is removed. An actual owned-plane DRM image
+shows the advancing synthetic video, not a framebuffer readback substitute for
+playback. Physical loudspeaker audibility is not independently confirmed.
+
+An interrupted host test and a host stdout failure are kept as incomplete
+windows, not counted as browser crashes or acceptance. The complete six-case
+window above is separate. The ordinary corrected AMR is installed afterwards;
+data hashes, MiniApp PID and boot remain unchanged, and owned processes, added
+modules and scanout are released. Baseline traces, stderr, component probes and
+immutable old AMRs remain outside Git in the December 6 audio/input directory.
+There is no version bump, release, main integration or push in this batch.
