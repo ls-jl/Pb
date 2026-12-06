@@ -28,10 +28,17 @@ scales instead:
 `MenuSheet` replaces the paged `OverflowGrid`: one screen with a current-page
 card (title, host, bookmark and site-permission chips), eight destinations and
 a power control that needs a second tap within 3 s. Landscape: card at 38 %
-beside a 3x3 grid (2x5 when three rows cannot keep 44 px). Portrait: card on
-top, 4 columns (3 under 360 logical px), full-width power row. Every band is
-inset for rounded screens. `pen_overflow_paging.h` remains for its existing
-test and build list; the menu no longer uses it.
+beside a 3x3 grid (eight destinations and power). There is no 2x5 fallback,
+which left an empty cell: short screens shrink the vertical padding and then
+the rows down to 44 px. Tiles shorter than 72 dp put the icon beside the label;
+tiles share the largest label size that fits all of them (min 11 dp), and the
+chips and privacy tile use short labels. Portrait: card on top, then 4x2 tiles
+and a full-width power row, or under 360 logical px a 3x3 grid whose last cell
+is power. The portrait panel ends at the sheet's content height (bounded by
+the old 4/5 panel, which still scrolls if content is taller), so no empty band
+sits under the power control. Every band is inset for rounded
+screens. `pen_overflow_paging.h` remains for its existing test and build list;
+the menu no longer uses it.
 
 ## Internal Pages
 
@@ -41,10 +48,25 @@ spacer, loading), `detail`, `value`, `checked`, a computed card `edge` and a
 long-list `index`. Rows stay flat script-free `<a>` elements; CSS draws
 switches, chevrons, check marks, cards and the calibration illustration.
 
+- Title: the capsule's address field shows the page title
+  (`CapsuleAddressField::SetDisplayTitle`) instead of the `chromium://`
+  route, which stays the field's editable text. The page's own `<h1>` is
+  kept for the document outline but visually hidden, so content starts
+  right under the capsule. (A title beside the capsule was ruled out: the
+  expanded capsule spans from the back button at x=20-126 to the tab
+  buttons, leaving no room in most layouts.) A pending `status_` that used
+  to be appended to the title now leads the page as a note row.
+- No status cards that repeat the controls below them; problems lead the
+  page as an alert only while they apply.
 - Settings home is grouped (Browsing / Device / About) with a one-line hint
-  per entry; sub-pages use sections and trailing values.
-- Rotation: status card, auto-rotate switch, recalibrate link and four
-  orientation tiles. Calibration is a two-step wizard (progress, pen
+  per entry; sub-pages use sections and trailing values. In the `compact`
+  layout (short landscape strips) link hints are hidden and the column
+  balance ignores them.
+- Rotation: auto-rotate switch (its second line shows "changing" or
+  "calibration complete"), recalibrate link and four orientation tiles; the
+  selected tile is the current orientation. Sensor/storage failures show a
+  red alert, "calibrate before first use" an amber one. Compact tiles put
+  the icon beside the label, so the page fits 936x280 without scrolling. Calibration is a two-step wizard (progress, pen
   illustration, instruction, primary button with spinner while sampling).
   Step 2 now animates a 90 degree counter-clockwise turn, matching the
   direction the sensor calibration actually needs.
@@ -52,11 +74,22 @@ switches, chevrons, check marks, cards and the calibration illustration.
   deletes (through the existing confirm page). Landscape uses the same
   single-column list as portrait.
 
+### Two-Column Lists
+
+In `wide` and `compact` layouts, plain settings lists (no hero, tiles, long
+list, primary/danger actions or images) flow into two CSS columns instead of
+a two-column grid, so odd-sized groups and rows of different height leave no
+holes. `Present()` picks one break (`column_break`, `data-break`): between
+sections where the column weights come out most even, or, on a single-group
+page, between its rows or before a trailing note (the cut card becomes two
+cards). Ties keep the longer column first. Status and step rows span both
+columns. Blink syncs `data-break` in place (patch 0980).
+
 ### Proxy Page
 
-- A status card names the active mode; while saving it reads "saving", and a
-  failed or rejected change shows its reason there (not in the page title).
-- Mode is chosen inline (three options), not on a separate choice page.
+- Mode is chosen inline (three options, each with a one-line description),
+  not on a separate choice page. There is no status card: "saving" is a note
+  and a failed or rejected change an alert at the top, only while they apply.
 - The server group appears only in manual mode: the address with a short
   format example, then an error alert for an invalid address or an amber
   caution for a non-loopback proxy (`alert` with `checked`).

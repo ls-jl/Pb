@@ -75,6 +75,10 @@ void CapsuleAddressField::SetNavigationHeight(int height) {
   navigation_height_=height;SetFontList(AddressFont(height,14));SchedulePaint();
 }
 void CapsuleAddressField::RefreshAddressParts() {
+  if (!display_title_.empty()) {
+    measured_.clear();scheme_.clear();path_.clear();domain_=display_title_;
+    return;
+  }
   if ((!HasFocus() && measured_ != GetText()) || domain_.empty()) {
     measured_ = GetText();
     const GURL url(base::UTF16ToUTF8(measured_));

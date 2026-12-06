@@ -48,11 +48,11 @@ namespace crypto::hash {std::string Sha256(const std::string& s){return std::to_
 namespace mojom {
 struct InternalRow {
   std::string id,label,href;bool command,enabled,danger;std::string image;bool gallery;uint8_t rotation_demo=0;bool rotation_landscape=false;
-  std::string kind,detail,value;bool checked=false;std::string edge;int32_t index=-1;
+  std::string kind,detail,value;bool checked=false;std::string edge;int32_t index=-1;bool column_break=false;
   static std::unique_ptr<InternalRow> New(std::string id,std::string label,std::string href,bool command,bool enabled,bool danger,std::string image={},bool gallery=false,uint8_t demo=0,bool landscape=false,
-      std::string kind={},std::string detail={},std::string value={},bool checked=false,std::string edge={},int32_t index=-1){
+      std::string kind={},std::string detail={},std::string value={},bool checked=false,std::string edge={},int32_t index=-1,bool column_break=false){
     return std::make_unique<InternalRow>(InternalRow{std::move(id),std::move(label),std::move(href),command,enabled,danger,std::move(image),gallery,demo,landscape,
-        std::move(kind),std::move(detail),std::move(value),checked,std::move(edge),index});
+        std::move(kind),std::move(detail),std::move(value),checked,std::move(edge),index,column_break});
   }
 };
 using InternalRowPtr=std::unique_ptr<InternalRow>;
@@ -64,7 +64,7 @@ struct WebString {
   static WebString FromUtf8(const std::string& s){return WebString(s);}
   std::string Utf8()const{return value;}
 };
-struct WebPenInternalRow {WebString id,label,href;bool command,enabled,danger;WebString image;bool gallery;int rotation_demo=0;bool rotation_landscape=false;WebString kind,detail,value;bool checked=false;WebString edge;int index=-1;};
+struct WebPenInternalRow {WebString id,label,href;bool command,enabled,danger;WebString image;bool gallery;int rotation_demo=0;bool rotation_landscape=false;WebString kind,detail,value;bool checked=false;WebString edge;int index=-1;bool column_break=false;};
 struct Node {std::map<std::string,std::string> attributes;};
 struct WebElement {
   std::shared_ptr<Node> node;
@@ -259,6 +259,35 @@ int main(int argc,char** argv){
       list.push_back({u"Page",[]{},false,true});list.back().kind="action";list.back().index=40+i;
       list.push_back({u"Delete",[]{},true,true});list.back().kind="remove";
     }
+    // Two-column lists break between groups, balancing the columns; a single
+    // group splits into two cards; single layout and special pages never break.
+    {
+      auto grouped=[](const char* kind,bool detail=false){
+        InternalPageRow row{u"Row",[]{}};row.kind=kind;if(detail)row.detail=u"Detail";return row;};
+      auto heading=[](){InternalPageRow row{u"Group",{}};row.kind="section";return row;};
+      std::vector<InternalPageRow> groups{heading(),grouped("link",true),grouped("link"),grouped("link",true),
+          grouped("link"),grouped("choice"),heading(),grouped("link",true),grouped("link"),grouped("link",true),
+          heading(),grouped("link",true)};
+      InternalPage wide;wide.Present(GURL("chromium://settings/"),u"Settings",groups,false,60,8,{},1,"wide");
+      std::vector<size_t> breaks;
+      for(size_t i=0;i<wide.rows_.size();++i) if(wide.rows_[i].column_break) breaks.push_back(i);
+      assert(breaks==std::vector<size_t>{6}&&wide.html_.find("data-break=true")!=std::string::npos);
+      InternalPage narrow;narrow.Present(GURL("chromium://settings/"),u"Settings",groups,false,60,8,{},1,"single");
+      assert(std::none_of(narrow.rows_.begin(),narrow.rows_.end(),[](const auto& r){return r.column_break;}));
+      std::vector<InternalPageRow> single;
+      for(int i=0;i<5;++i) single.push_back(grouped("toggle"));
+      InternalPage split;split.Present(GURL("chromium://settings/web"),u"Web",single,false,60,8,{},1,"compact");
+      assert(split.rows_[3].column_break&&split.rows_[2].edge=="last"&&split.rows_[3].edge=="first");
+      assert(split.rows_[0].edge=="first"&&split.rows_[4].edge=="last");
+      // A long explanation after the card balances against the whole card.
+      std::vector<InternalPageRow> options{heading(),grouped("option"),grouped("option"),grouped("option")};
+      InternalPageRow note{std::u16string(180,u'x'),{}};note.kind="note";options.push_back(note);
+      InternalPage choice;choice.Present(GURL("chromium://settings/proxy"),u"Proxy",options,false,60,8,{},1,"wide");
+      assert(choice.rows_[4].column_break&&choice.rows_[3].edge=="last");
+      auto tiles=single;tiles[0].kind="tile";
+      InternalPage special;special.Present(GURL("chromium://settings/rotation"),u"Rotation",tiles,false,60,8,{},1,"wide");
+      assert(std::none_of(special.rows_.begin(),special.rows_.end(),[](const auto& r){return r.column_break;}));
+    }
     InternalPage listing;
     listing.Present(GURL("chromium://history/"),u"History",list,false,60,8);
     assert(listing.rows_[0].edge.empty()&&listing.rows_[1].edge=="first"&&listing.rows_[2].edge=="first");
@@ -275,6 +304,10 @@ int main(int argc,char** argv){
     assert(update.scale==1.2f&&update.layout=="single"&&cards.contents.controller.loads==loads);
     cards.Present(GURL("chromium://settings/"),u"Settings",model,false,60,8,{},9,"compact");
     assert(update.scale==1.f&&update.layout=="compact");
+    // The capsule shows the title: the heading stays in the document but
+    // takes no line of its own.
+    assert(cards.html_.find("<h1 id=pen-heading>")!=std::string::npos&&
+           cards.html_.find("h1{position:absolute;width:1px;height:1px;")!=std::string::npos);
     std::vector<mojom::InternalRowPtr> value;
     value.push_back(mojom::InternalRow::New("id","label","",false,true,false,{},false,0,false,"toggle","d","v",true,"single"));
     receiver.UpdateInternalPage(route.spec(),"current","title",std::move(value),false,0,0,1.25f,"compact");

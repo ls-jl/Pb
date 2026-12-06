@@ -25,6 +25,11 @@ class CapsuleAddressField final : public views::Textfield {
   void SetSecurityWarning(bool value) {
     if (warning_!=value) { warning_=value;SchedulePaint(); }
   }
+  // Internal pages: shown instead of the address while the field is not
+  // being edited (the text stays the chromium:// route). Empty for web pages.
+  void SetDisplayTitle(std::u16string title) {
+    if (display_title_!=title) { display_title_=std::move(title);domain_.clear();SchedulePaint(); }
+  }
   bool OnMousePressed(const ui::MouseEvent&) override;
   bool OnMouseDragged(const ui::MouseEvent&) override;
   void OnMouseReleased(const ui::MouseEvent&) override;
@@ -36,7 +41,7 @@ class CapsuleAddressField final : public views::Textfield {
   void RefreshAddressParts();
   base::RepeatingClosure expand_;
   int navigation_height_;
-  std::u16string measured_, domain_, scheme_, path_;
+  std::u16string measured_, domain_, scheme_, path_, display_title_;
   bool dark_ = false, scheme_allowed_ = true, warning_ = false;
   bool editable_ = false, mouse_expand_only_ = false, gesture_expand_only_ = false;
   double progress_ = 1, optional_ = 0;

@@ -51,6 +51,9 @@ struct InternalPageRow {
   // Position in a long scrolled list (history, bookmarks), or the number of
   // unloaded rows a "spacer" stands for. -1 when unused.
   int index=-1;
+  // Two-column layouts: this row starts the second column. Derived by
+  // Present() so whole groups stay together and the columns balance.
+  bool column_break=false;
 };
 inline constexpr const char* kInternalRowKinds[]={"section","link","toggle","choice","info",
     "action","option","primary","danger","hero","note","alert","status","steps","tile",

@@ -95,7 +95,8 @@ class CenteredImeFrame final : public content::RenderFrameObserver, public mojom
           blink::WebString::FromUtf8(row->href),row->command,row->enabled,row->danger,
           blink::WebString::FromUtf8(row->image),row->gallery,row->rotation_demo,row->rotation_landscape,
           blink::WebString::FromUtf8(row->kind),blink::WebString::FromUtf8(row->detail),
-          blink::WebString::FromUtf8(row->value),row->checked,blink::WebString::FromUtf8(row->edge),row->index});
+          blink::WebString::FromUtf8(row->value),row->checked,blink::WebString::FromUtf8(row->edge),row->index,
+          row->column_break});
     blink::PresentPenInternalPage(main,blink::WebString::FromUtf8(owner),
         blink::WebString::FromUtf8(title),model,dark,top,side,scale,blink::WebString::FromUtf8(layout));
     ScheduleVisibleRows();

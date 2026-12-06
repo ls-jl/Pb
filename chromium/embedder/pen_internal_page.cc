@@ -98,6 +98,52 @@ void InternalPage::Present(const GURL& route,std::u16string title,std::vector<In
         before?"last":after?"first":"single";
     owner=&row;
   }
+  // Wide and compact layouts flow plain settings lists into two columns. The
+  // break goes between groups where the columns come out most even; a page
+  // with a single group is split between rows, as two cards.
+  for (auto& row:rows) row.column_break=false;
+  const bool listing=layout!="single" && std::none_of(rows.begin(),rows.end(),[](const auto& row) {
+    for (const char* kind:{"hero","tile","remove","spacer","loading","primary","danger"})
+      if (row.kind==kind) return true;
+    return !row.image_key.empty() || row.image!=nullptr;
+  });
+  if (listing) {
+    // Compact pages hide link hints (see the stylesheet).
+    const bool hints=layout!="compact";
+    const auto weight=[hints](const InternalPageRow& row) {
+      if (row.kind=="section") return .6;
+      if (row.kind=="note") return .5+row.text.size()/60.;
+      if (row.kind=="status" || row.kind=="steps") return 0.;
+      const bool detail=!row.detail.empty() && (hints || row.kind!="link");
+      return 1.+(detail?.45:0.)+(row.kind=="alert"?.3:0.);
+    };
+    size_t begin=0;
+    while (begin<rows.size() && (rows[begin].kind=="status" || rows[begin].kind=="steps")) ++begin;
+    const bool sections=std::count_if(rows.begin()+begin,rows.end(),
+        [](const auto& row){return row.kind=="section";})>1;
+    double total=0;
+    for (size_t i=begin;i<rows.size();++i) total+=weight(rows[i]);
+    double before=0,best=total;size_t split=0;
+    for (size_t i=begin;i<rows.size();before+=weight(rows[i]),++i) {
+      if (i==begin) continue;
+      const auto& row=rows[i];
+      // Between groups only; on a single-group page also between its rows,
+      // or after the card when explanations follow it.
+      const bool after_card=InternalRowGrouped(rows[i-1].kind);
+      const bool candidate=sections ? row.kind=="section" :
+          after_card && (InternalRowGrouped(row.kind) || row.kind=="note" || row.kind=="alert");
+      // Ties keep the longer column first.
+      if (candidate && std::max(before,total-before)<=best) {best=std::max(before,total-before);split=i;}
+    }
+    if (split) {
+      rows[split].column_break=true;
+      // A card cut in two becomes two cards.
+      auto& last=rows[split-1];
+      if (last.edge=="first") last.edge="single"; else if (last.edge=="middle") last.edge="last";
+      auto& first=rows[split];
+      if (first.edge=="last") first.edge="single"; else if (first.edge=="middle") first.edge="first";
+    }
+  }
   const bool same_page=route==route_ && entry_key==entry_key_;
   std::map<std::string,size_t> occurrences;
   std::map<std::string,std::string> next_tokens;
@@ -134,7 +180,7 @@ void InternalPage::Present(const GURL& route,std::u16string title,std::vector<In
             a.image==b.image && a.image_mime==b.image_mime && a.gallery==b.gallery && a.image_key==b.image_key &&
             a.rotation_demo==b.rotation_demo && a.rotation_landscape==b.rotation_landscape &&
             a.kind==b.kind && a.detail==b.detail && a.value==b.value && a.checked==b.checked &&
-            a.edge==b.edge && a.index==b.index;
+            a.edge==b.edge && a.index==b.index && a.column_break==b.column_break;
       });
   rows_=std::move(rows);tokens_by_id_=std::move(next_tokens);actions_by_token_=std::move(next_actions);
   title_=title;dark_=dark;top_padding_=top_padding;edge_padding_=edge_padding;
@@ -192,10 +238,11 @@ void InternalPage::Present(const GURL& route,std::u16string title,std::vector<In
         "html:not([data-layout=single]) main{max-width:none}"
         "@keyframes pen-enter{from{opacity:0;transform:translateY(.25rem)}to{opacity:1;transform:none}}"
         "@keyframes pen-spin{to{transform:rotate(1turn)}}"
-        "h1{font-size:1.5rem;font-weight:600;line-height:1.25;margin:.25rem .25rem .75rem}"
-        "html[data-layout=compact] h1{font-size:1.25rem;margin:0 .25rem .5rem}"
-        // The step label already names the wizard; a short strip needs the room.
-        "html[data-layout=compact] main:has(a[data-kind=hero]) h1{display:none}"
+        // The browser shows the page title in the navigation capsule, so the
+        // heading is kept only for the document outline: content starts
+        // right under the capsule instead of after a title line.
+        "h1{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);"
+        "white-space:nowrap}"
         // Wizard buttons share one line in the short strip: Cancel, then the
         // primary action at the trailing edge.
         "html[data-layout=compact] #pen-rows:has(>a[data-kind=hero]){grid-auto-flow:row dense}"
@@ -223,6 +270,9 @@ void InternalPage::Present(const GURL& route,std::u16string title,std::vector<In
         "a::after{content:attr(data-detail);grid-column:1;grid-row:2;font-size:.875rem;line-height:1.35;"
         "color:var(--muted);white-space:pre-wrap}"
         "a[data-detail='']::after{display:none}"
+        // Short landscape strips: a link's hint only previews the page it
+        // opens, so drop it and fit more destinations without scrolling.
+        "html[data-layout=compact] a[data-kind=link]::after{display:none}"
         "a[data-edge=first]{border-radius:.875rem .875rem 0 0}"
         "a[data-edge=last]{border-radius:0 0 .875rem .875rem}"
         "a[data-edge=single]{border-radius:.875rem}"
@@ -230,6 +280,21 @@ void InternalPage::Present(const GURL& route,std::u16string title,std::vector<In
         " no-repeat 1rem 0/calc(100% - 1rem) 1px,var(--card)}"
         "a[data-edge=last],a[data-edge=single]{margin-bottom:.5rem}"
         "html:not([data-layout=single]) a[data-edge]{border-radius:.75rem;background:var(--card);margin-bottom:.375rem}"
+        // Two-column lists: whole cards flow top to bottom in each column, so
+        // odd-sized groups and taller rows leave no holes. The browser picks
+        // the break (data-break); cards keep the single-column look.
+        "html:not([data-layout=single]) #pen-rows:has(>a[data-break]){display:block;columns:2;column-gap:.75rem}"
+        "html:not([data-layout=single]) #pen-rows:has(>a[data-break])>a{break-inside:avoid}"
+        "html:not([data-layout=single]) #pen-rows:has(>a[data-break])>a[data-edge]{border-radius:0;margin-bottom:0;background:var(--card)}"
+        "html:not([data-layout=single]) #pen-rows:has(>a[data-break])>a[data-edge=first]{border-radius:.875rem .875rem 0 0}"
+        "html:not([data-layout=single]) #pen-rows:has(>a[data-break])>a[data-edge=last]{border-radius:0 0 .875rem .875rem;margin-bottom:.5rem}"
+        "html:not([data-layout=single]) #pen-rows:has(>a[data-break])>a[data-edge=single]{border-radius:.875rem;margin-bottom:.5rem}"
+        "html:not([data-layout=single]) #pen-rows:has(>a[data-break])>a[data-edge=middle],html:not([data-layout=single]) #pen-rows:has(>a[data-break])>a[data-edge=last]{"
+        "background:linear-gradient(var(--hairline),var(--hairline)) no-repeat 1rem 0/calc(100% - 1rem) 1px,var(--card)}"
+        "html:not([data-layout=single]) #pen-rows:has(>a[data-break])>a[data-kind=section]{break-after:avoid}"
+        "html:not([data-layout=single]) #pen-rows:has(>a[data-break])>a[data-break]{break-before:column}"
+        "html:not([data-layout=single]) #pen-rows:has(>a[data-break])>a[data-kind=section][data-break]{padding-top:.25rem}"
+        "html:not([data-layout=single]) #pen-rows:has(>a[data-break])>a[data-kind=status],html:not([data-layout=single]) #pen-rows:has(>a[data-break])>a[data-kind=steps]{column-span:all}"
         "a[data-kind=link]::before{content:'\\203a';font-size:1.375rem;line-height:1}"
         "a[data-kind=choice]::before{content:attr(data-value) '\\a0\\a0\\203a'}"
         "a[data-kind=info]{grid-template-columns:auto minmax(0,1fr)}"
@@ -281,6 +346,10 @@ void InternalPage::Present(const GURL& route,std::u16string title,std::vector<In
         "a[data-kind=tile][data-checked=true]{background:var(--accent-soft);color:var(--accent-text);"
         "box-shadow:inset 0 0 0 2px var(--accent);font-weight:600}"
         "a[data-kind=tile][data-checked=true]::before{color:var(--accent-text)}"
+        // Short strips: icon beside the label, one row tall.
+        "html[data-layout=compact] a[data-kind=tile]{flex-direction:row;min-height:3rem;gap:.75rem;margin-bottom:.5rem}"
+        "html[data-layout=compact] a[data-kind=tile]::before{width:1rem;height:1.625rem;border-top-width:.3125rem;"
+        "border-radius:.25rem}"
         // Calibration illustration: a pen body with its display, turned 90deg
         // in step two. Script-free; reduced motion shows the final pose.
         "a[data-kind=hero]{display:flex;flex-direction:column;align-items:center;text-align:center;"
@@ -383,7 +452,8 @@ void InternalPage::Present(const GURL& route,std::u16string title,std::vector<In
         " data-checked="+(row.checked?"true":"false")+
         " data-detail=\""+base::EscapeForHTML(base::UTF16ToUTF8(row.detail))+"\""+
         " data-value=\""+base::EscapeForHTML(base::UTF16ToUTF8(row.value))+"\""+
-        " data-index="+base::NumberToString(std::clamp(row.index,-1,1<<24));
+        " data-index="+base::NumberToString(std::clamp(row.index,-1,1<<24))+
+        (row.column_break?" data-break=true":"");
     if (row.action && row.enabled) {
       const auto href=row.destination.is_valid()?row.destination.spec():("/.action/"+nonce_+"/"+tokens_by_id_.at(row.id));
       html_+="<a"+attrs+" href=\""+base::EscapeForHTML(href)+"\">"+label+"</a>";
@@ -464,7 +534,7 @@ void InternalPage::UpdateRows() {
     rows.push_back(mojom::InternalRow::New(row.id,base::UTF16ToUTF8(row.text),href,command,row.enabled,row.danger,
         ImageUrl(row),row.gallery,static_cast<uint8_t>(std::clamp(row.rotation_demo,0,3)),row.rotation_landscape,
         row.kind,base::UTF16ToUTF8(row.detail),base::UTF16ToUTF8(row.value),row.checked,row.edge,
-        std::clamp(row.index,-1,1<<24)));
+        std::clamp(row.index,-1,1<<24),row.column_break));
   }
   mojo::AssociatedRemote<mojom::CenteredIme> presentation;
   frame->GetRemoteAssociatedInterfaces()->GetInterface(&presentation);

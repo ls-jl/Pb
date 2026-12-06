@@ -1,8 +1,8 @@
 diff --git a/third_party/blink/public/web/web_pen_internal_page.h b/third_party/blink/public/web/web_pen_internal_page.h
-index 41d6fb0..fd6671f 100644
+index 41d6fb0..a8b631e 100644
 --- a/third_party/blink/public/web/web_pen_internal_page.h
 +++ b/third_party/blink/public/web/web_pen_internal_page.h
-@@ -14,10 +14,20 @@ struct WebPenInternalRow {
+@@ -14,10 +14,22 @@ struct WebPenInternalRow {
    bool gallery = false;
    int rotation_demo = 0;
    bool rotation_landscape = false;
@@ -12,6 +12,8 @@ index 41d6fb0..fd6671f 100644
 +  bool checked = false;
 +  WebString edge;
 +  int index = -1;
++  // Starts the second column of a two-column list.
++  bool column_break = false;
  };
  // Only the browser-owned, script-disabled internal document can be updated.
  BLINK_EXPORT bool PresentPenInternalPage(
@@ -25,7 +27,7 @@ index 41d6fb0..fd6671f 100644
  }  // namespace blink
  #endif
 diff --git a/third_party/blink/renderer/core/exported/web_element.cc b/third_party/blink/renderer/core/exported/web_element.cc
-index 38b45cf..a9ba126 100644
+index 38b45cf..57472ad 100644
 --- a/third_party/blink/renderer/core/exported/web_element.cc
 +++ b/third_party/blink/renderer/core/exported/web_element.cc
 @@ -29,6 +29,8 @@
@@ -84,7 +86,7 @@ index 38b45cf..a9ba126 100644
    }
    struct Position { AtomicString id; double top; };
    std::vector<Position> previous;
-@@ -639,6 +656,16 @@ bool PresentPenInternalPage(const WebElement& web_main,
+@@ -639,6 +656,20 @@ bool PresentPenInternalPage(const WebElement& web_main,
      set(AtomicString("data-rotation-demo"), AtomicString(String::Number(row.rotation_demo)));
      set(AtomicString("data-rotation-landscape"),
          AtomicString(row.rotation_landscape ? "true" : "false"));
@@ -98,10 +100,14 @@ index 38b45cf..a9ba126 100644
 +    set(AtomicString("data-detail"), AtomicString(row.detail));
 +    set(AtomicString("data-value"), AtomicString(row.value));
 +    set(AtomicString("data-index"), AtomicString(String::Number(row.index)));
++    if (row.column_break)
++      set(AtomicString("data-break"), AtomicString("true"));
++    else
++      element->removeAttribute(AtomicString("data-break"));
      // The script-disabled document supplies the bounded CSS animation.
      auto* picture = DynamicTo<Element>(element->firstChild());
      if (!row.image.IsEmpty()) {
-@@ -677,8 +704,13 @@ bool PresentPenInternalPage(const WebElement& web_main,
+@@ -677,8 +708,13 @@ bool PresentPenInternalPage(const WebElement& web_main,
      if (heading->textContent() != String(title))
        heading->setTextContent(title);
    doc.setTitle(title);
@@ -116,7 +122,7 @@ index 38b45cf..a9ba126 100644
    if (auto* body = doc.body())
      body->setAttribute(html_names::kStyleAttr, AtomicString(
          "padding:" + String::Number(std::clamp(top, 0, 4096)) + "px " +
-@@ -712,4 +744,39 @@ bool PresentPenInternalPage(const WebElement& web_main,
+@@ -712,4 +748,39 @@ bool PresentPenInternalPage(const WebElement& web_main,
    }
    return true;
  }

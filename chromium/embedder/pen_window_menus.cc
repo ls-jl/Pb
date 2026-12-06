@@ -29,6 +29,7 @@
 #include "pen_browser/pen-keyboard-region.h"
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <cstdlib>
 #include "base/containers/span.h"
 #include "base/check_op.h"
@@ -457,6 +458,10 @@ class MenuTile final : public views::Button {
   void SetText(std::u16string text);
   void SetArmed(bool armed);
   bool armed() const { return armed_; }
+  // Largest label size (px) that fits at the current bounds; a sheet gives
+  // all tiles the smallest of these so labels share one size.
+  int FittingFontSize() const;
+  void SetFontSize(int pixels) { font_size_=pixels;SchedulePaint(); }
  protected:
   void PaintButtonContents(gfx::Canvas* canvas) override;
   void StateChanged(ButtonState) override { SchedulePaint(); }
@@ -467,6 +472,9 @@ class MenuTile final : public views::Button {
   double scale_;
   Role role_;
   bool armed_=false;
+  int font_size_=0;
+  bool Stacked() const;
+  gfx::FontList Font(int pixels) const;
 };
 MenuTile::MenuTile(PressedCallback callback, std::u16string text, const gfx::VectorIcon& icon,
                    bool dark, double scale, Role role)
@@ -481,6 +489,20 @@ void MenuTile::SetText(std::u16string text) {
   text_=std::move(text);SetAccessibleName(text_);SchedulePaint();
 }
 void MenuTile::SetArmed(bool armed) { armed_=armed;SchedulePaint(); }
+bool MenuTile::Stacked() const { return role_!=Role::kChip && height()>=UiDp(72,scale_); }
+gfx::FontList MenuTile::Font(int pixels) const {
+  const gfx::FontList font(gfx::Font("Noto Sans SC",pixels));
+  return role_==Role::kTile?font:font.DeriveWithWeight(gfx::Font::Weight::SEMIBOLD);
+}
+int MenuTile::FittingFontSize() const {
+  const bool stacked=Stacked();
+  const int icon=UiDp(stacked?24:20,scale_);
+  const int room=std::max(1,stacked?width()-UiDp(8,scale_):width()-icon-UiDp(22,scale_));
+  int size=UiDp(role_==Role::kChip?15:14,scale_);
+  // Shrink a label that does not fit rather than clipping it.
+  while (size>UiDp(11,scale_) && gfx::GetStringWidth(text_,Font(size))>room) --size;
+  return size;
+}
 void MenuTile::PaintButtonContents(gfx::Canvas* canvas) {
   const auto c=ChromePalette(dark_);
   const bool pressed=GetState()==STATE_PRESSED;
@@ -491,12 +513,12 @@ void MenuTile::PaintButtonContents(gfx::Canvas* canvas) {
   cc::PaintFlags flags;flags.setAntiAlias(true);flags.setColor(fill);
   const float radius=role_==Role::kChip?height()/2.f:UiDp(14,scale_);
   canvas->DrawRoundRect(gfx::RectF(GetLocalBounds()),radius,flags);
-  const int icon=UiDp(role_==Role::kTile?24:20,scale_);
+  // Tall cells stack icon over text; chips and short cells sit inline.
+  const bool stacked=Stacked();
+  const int icon=UiDp(stacked?24:20,scale_);
   const auto image=gfx::CreateVectorIcon(*icon_,icon,ink);
-  const gfx::FontList font(gfx::Font("Noto Sans SC",UiDp(role_==Role::kTile?14:15,scale_)));
-  const gfx::FontList label=role_==Role::kTile?font:font.DeriveWithWeight(gfx::Font::Weight::SEMIBOLD);
-  // Tall cells stack icon over text; chips and short power rows sit inline.
-  if (role_==Role::kTile || (role_==Role::kPower && height()>=UiDp(72,scale_))) {
+  const gfx::FontList label=Font(std::min(font_size_>0?font_size_:FittingFontSize(),FittingFontSize()));
+  if (stacked) {
     const int gap=UiDp(6,scale_),text_h=label.GetHeight();
     const int top=(height()-icon-gap-text_h)/2;
     canvas->DrawImageInt(image,(width()-icon)/2,top);
@@ -568,7 +590,12 @@ void MenuSheet::Layout(PassKey) {
   const auto sheet=LayoutMenuSheet(width(),height(),portrait_,scale_,screen_,origin_.x(),origin_.y());
   const auto rect=[](UiRect r){return gfx::Rect(r.x,r.y,r.width,r.height);};
   bookmark_->SetBoundsRect(rect(sheet.bookmark));permissions_->SetBoundsRect(rect(sheet.permissions));
-  for (size_t i=0;i<tiles_.size();++i) tiles_[i]->SetBoundsRect(rect(sheet.tiles[i]));
+  int size=std::numeric_limits<int>::max();
+  for (size_t i=0;i<tiles_.size();++i) {
+    tiles_[i]->SetBoundsRect(rect(sheet.tiles[i]));
+    size=std::min(size,tiles_[i]->FittingFontSize());
+  }
+  for (auto& tile:tiles_) tile->SetFontSize(size);
   power_->SetBoundsRect(rect(sheet.power));
 }
 void MenuSheet::OnPaint(gfx::Canvas* canvas) {
@@ -815,7 +842,7 @@ void Window::ClearInternalPage() {
   auto* page=internal_contents_?InternalPage::FromWebContents(internal_contents_.get()):nullptr;
   if (page) page->Deactivate();
   if (internal_view_) internal_view_->SetVisible(false);
-  internal_route_={};
+  internal_route_={};internal_title_.clear();
   if (visible && contents_ && !address_->HasFocus())
     address_->SetText(base::UTF8ToUTF16(contents_->GetLastCommittedURL().spec()));
 }
@@ -1167,14 +1194,14 @@ void Window::RebuildPanel(int scroll_offset) {
       if(action==MenuAction::kSettings)tile->SetID(kUpdateSettingsControlId);
       return tile;
     };
-    auto* bookmark=control(MenuAction::kBookmark,"bookmark_toggle",vector_icons::kStarOldIcon,MenuTile::Role::kChip);
-    auto* permissions=control(MenuAction::kPermissions,"site_permissions",vector_icons::kTuneIcon,MenuTile::Role::kChip);
+    auto* bookmark=control(MenuAction::kBookmark,"menu_bookmark",vector_icons::kStarOldIcon,MenuTile::Role::kChip);
+    auto* permissions=control(MenuAction::kPermissions,"menu_permissions",vector_icons::kTuneIcon,MenuTile::Role::kChip);
     const std::array<MenuTile*,8> tiles={
         control(MenuAction::kHistory,"history",vector_icons::kHistoryIcon,MenuTile::Role::kTile),
         control(MenuAction::kBookmarks,"bookmarks",vector_icons::kStarFilledIcon,MenuTile::Role::kTile),
         control(MenuAction::kDownloads,"downloads",vector_icons::kDownloadIcon,MenuTile::Role::kTile),
         control(MenuAction::kProfiles,"profiles",vector_icons::kAccountCircleIcon,MenuTile::Role::kTile),
-        control(MenuAction::kPrivacy,"privacy",vector_icons::kCookieIcon,MenuTile::Role::kTile),
+        control(MenuAction::kPrivacy,"menu_privacy",vector_icons::kCookieIcon,MenuTile::Role::kTile),
         control(MenuAction::kExtensions,"extensions",vector_icons::kExtensionOldIcon,MenuTile::Role::kTile),
         control(MenuAction::kRotation,"rotation",vector_icons::kRefreshIcon,MenuTile::Role::kTile),
         control(MenuAction::kSettings,"settings",vector_icons::kSettingsIcon,MenuTile::Role::kTile)};
@@ -1465,22 +1492,24 @@ void Window::RebuildPanel(int scroll_offset) {
       section("section_about");
       navigate("about",Panel::kAbout,"about_hint");break;
     case Panel::kProxy: {
-      // Status card, inline mode choice, the server group only for manual
-      // mode, and the routing scope as a footnote. Saving and validation are
-      // unchanged (ChangePreference); this only arranges what they report.
+      // Inline mode choice (each option explains itself), the server group
+      // only for manual mode, and the routing scope as a footnote. Saving or
+      // a failure leads the page only while it applies. Saving and validation
+      // are unchanged (ChangePreference); this only arranges what they report.
       const auto mode=Preference(state_.profile.settings,"proxy_mode");
       const auto server=Preference(state_.profile.settings,"proxy_server");
       const auto endpoint=ParseProxyEndpoint(server);
       const bool saving=proxy_saving_ || status_==Text("busy");
       const bool failed=!saving && !status_.empty();
-      internal_rows.push_back({ValueText("proxy_mode",false),{},false,true,{},"proxy-status"});
-      style("status",saving?Text("proxy_saving"):failed?status_:
-          Text(("proxy_status_"+mode).c_str()),{},failed);
+      if (saving || failed) {
+        internal_rows.push_back({saving?Text("proxy_saving"):status_,{},false,true,{},"proxy-status"});
+        style(saving?"note":"alert");
+      }
       section("proxy_mode");
       for(const char* value:{"system","direct","manual"}) {
         row(Text((std::string("proxy_")+value).c_str()),base::BindRepeating(&Window::ChangePreference,
             base::Unretained(this),std::string("proxy_mode"),std::string(value),false),false,!saving);
-        style("option",{},{},mode==value);
+        style("option",Text((std::string("proxy_status_")+value).c_str()),{},mode==value);
         internal_rows.back().id=std::string("proxy-mode-")+value;internal_rows.back().action_key=value;
       }
       if(mode=="manual") {
@@ -1732,12 +1761,19 @@ void Window::RebuildPanel(int scroll_offset) {
         failed=name!="auto_rotation" && name!="rotation_locked" && name!="rotation_changing" &&
             name!="rotation_calibration_done" && name!="rotation_calibration_required";
       }
-      // Status card: the current orientation, with any problem underneath.
-      internal_rows.push_back({Text(mode.c_str()),{},false,true,{},"status"});
-      style("status",Text(status),{},failed);
+      // No status card: the toggle and the selected tile already show the
+      // mode and orientation. Problems lead the page as an alert (red, or
+      // amber when calibration is only advised); transient progress is the
+      // toggle's second line.
+      const std::string_view name(status);
+      if (failed || name=="rotation_calibration_required") {
+        internal_rows.push_back({Text(status),{},false,true,{},"rotation-status"});
+        style("alert",{},{},!failed);
+      }
       row(Text("auto_rotation"),base::BindRepeating(&Window::ToggleOrientationLock,weak_factory_.GetWeakPtr()),
           false,state.has_value());
-      style("toggle",{},{},state && state->automatic);
+      style("toggle",name=="rotation_changing" || name=="rotation_calibration_done"?Text(status):
+          std::u16string(),{},state && state->automatic);
       if(state) {
         row(Text("rotation_calibrate"),base::BindRepeating([](Window* w){
           if(w->orientation_)w->orientation_->Request(PEN_ORIENT_CALIBRATE);
@@ -1817,9 +1853,14 @@ void Window::RebuildPanel(int scroll_offset) {
           base::BindRepeating(&Window::OnInternalRowsVisible,weak_factory_.GetWeakPtr()));
     }
     auto title=Text(panel_==Panel::kChoice?choice_key_.c_str():PanelName(panel_));
-    // The proxy page shows its status in its own card.
-    if (!status_.empty() && panel_!=Panel::kProxy) title+=u"  "+status_;
-    internal_route_=route;
+    // The title goes to the capsule; a pending status leads the page (the
+    // proxy page places its own).
+    if (!status_.empty() && panel_!=Panel::kProxy) {
+      InternalPageRow status{status_,{}};
+      status.id="page-status";status.kind="note";
+      internal_rows.insert(internal_rows.begin(),std::move(status));
+    }
+    internal_route_=route;internal_title_=title;
     CancelToolbarVisibility();
     internal_view_->SetVisible(true);
     const bool rounded=base::CommandLine::ForCurrentProcess()->HasSwitch("pen-rounded-display");
@@ -1834,6 +1875,7 @@ void Window::RebuildPanel(int scroll_offset) {
         std::move(internal_rows),dark_,expanded.panel_top+12,14+safe.corner_inset(),
         internal_index_>=0?base::NumberToString(internal_entries_[internal_index_].key):route.spec(),
         scale,InternalPageLayout(safe.width,safe.height,scale));
+    UpdateCapsuleAddress();
     root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
     return;
   }

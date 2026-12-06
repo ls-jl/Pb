@@ -22,6 +22,8 @@ struct InternalRow {
   string edge;
   // Position in a long list, or the rows a spacer stands for; -1 if unused.
   int32 index;
+  // Starts the second column of a two-column list.
+  bool column_break;
 };
 
 // Renderer to browser: the long-list rows (data-index) intersecting the

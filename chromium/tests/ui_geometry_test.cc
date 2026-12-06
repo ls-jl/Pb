@@ -1,6 +1,7 @@
 #include "pen_ui_geometry.h"
 #include "pen_overflow_paging.h"
 #include "pen_capsule.h"
+#include <algorithm>
 #include <cstring>
 #include <vector>
 #include <array>
@@ -207,6 +208,25 @@ int main() {
       }
       assert(sheet.title.y+sheet.title.height<=sheet.bookmark.y);
       if (!portrait) assert(sheet.content_height==panel.height);
+      {
+        // No grid has an empty cell: a 3x3 grid (landscape, narrow portrait)
+        // whose last cell is power, or 4x2 tiles over a full-width power row.
+        std::vector<int> xs,ys;
+        for (const auto& r:rects) if (&r!=&rects[0]) {xs.push_back(r.x);ys.push_back(r.y);}
+        std::sort(xs.begin(),xs.end());std::sort(ys.begin(),ys.end());
+        xs.erase(std::unique(xs.begin(),xs.end()),xs.end());ys.erase(std::unique(ys.begin(),ys.end()),ys.end());
+        assert(ys.size()==3 && (xs.size()==3 || (portrait && xs.size()==4)));
+        if (xs.size()==3) {
+          assert(sheet.power.y==sheet.tiles[6].y && sheet.power.height==sheet.tiles[6].height);
+        } else {
+          assert(sheet.power.x==sheet.tiles[0].x && sheet.power.y>sheet.tiles[7].y);
+          assert(sheet.power.x+sheet.power.width==sheet.tiles[3].x+sheet.tiles[3].width);
+        }
+        if (!portrait) assert(sheet.card.height==sheet.power.y+sheet.power.height-sheet.card.y);
+        // Portrait panels are sized to the content; nothing below power.
+        if (portrait) assert(sheet.content_height==sheet.power.y+sheet.power.height+pen::UiDp(12,scale) ||
+                             sheet.content_height==sheet.power.y+sheet.power.height+static_cast<int>(12*scale+.5));
+      }
     }
   }
 }

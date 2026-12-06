@@ -18,7 +18,8 @@ struct Controller {Entry entry;Entry* GetLastCommittedEntry(){return &entry;}};
 struct Contents {GURL url{"https://fixture.test/"};Controller controller;
   const GURL& GetLastCommittedURL()const{return url;}Controller& GetController(){return controller;}};
 struct Field {
-  std::u16string text,tooltip;bool focus=false,warning=false;
+  std::u16string text,tooltip,title;bool focus=false,warning=false;
+  void SetDisplayTitle(std::u16string s){title=s;}
   void SetText(std::u16string s){text=s;}const std::u16string& GetText()const{return text;}
   void SetTooltipText(std::u16string s){tooltip=s;}void SetSecurityWarning(bool v){warning=v;}
   bool HasFocus()const{return focus;}
@@ -27,7 +28,7 @@ struct Keyboard {bool editing=false;bool IsAddressEditing()const{return editing;
 struct Window {
   Contents content;Field field;Keyboard keyboard;
   Contents* contents_=&content;Field* address_=&field;Keyboard* keyboard_=&keyboard;
-  bool internal=false;GURL internal_route_{"chromium://settings/"};
+  bool internal=false;GURL internal_route_{"chromium://settings/"};std::u16string internal_title_=u"Settings";
   bool InternalPageVisible()const{return internal;}
   std::u16string Text(const char*)const{return u"warning";}
   void UpdateCapsuleAddress();
@@ -35,9 +36,10 @@ struct Window {
 PRODUCTION_METHODS
 int main(){
   Window w;w.internal=true;w.UpdateCapsuleAddress();
-  assert(w.field.text==u"chromium://settings/");
+  // Internal pages show their title; the editable text stays the route.
+  assert(w.field.text==u"chromium://settings/" && w.field.title==u"Settings");
   w.internal=false;w.field.focus=true;w.UpdateCapsuleAddress();
-  assert(w.field.text==u"https://fixture.test/");
+  assert(w.field.text==u"https://fixture.test/" && w.field.title.empty());
   w.keyboard.editing=true;w.field.text=u"unfinished address";
   w.content.url.value="http://fixture.test/next";w.UpdateCapsuleAddress();
   assert(w.field.text==u"unfinished address" && w.field.warning);

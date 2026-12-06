@@ -94,8 +94,10 @@ inline UiRect InsetPanelControl(ScreenSafety screen,UiRect control,int visible_t
 // The overflow menu sheet: a current-page card with two chips, eight
 // destinations and a separate power control. Rects are sheet-relative;
 // `origin` places the sheet on screen for rounded-corner avoidance. Landscape
-// puts the card beside a 3x3 grid whose last cell is power; portrait stacks
-// the card over a 4- (or narrow 3-) column grid and a full-width power row.
+// puts the card beside a 3x3 grid whose last cell is power (never a 2x5
+// fallback, which would leave a hole); portrait stacks
+// the card over a 4x2 grid and a full-width power row, or on narrow sheets a
+// 3x3 grid whose last cell is power. The panel is sized to content_height.
 struct MenuSheetLayout {
   UiRect card, title, bookmark, permissions;
   std::array<UiRect,8> tiles;
@@ -114,9 +116,14 @@ inline MenuSheetLayout LayoutMenuSheet(int width,int height,bool portrait,double
   };
   MenuSheetLayout out{};
   if (!portrait) {
-    const int inner=std::max(1,height-2*pad);
+    // Always 3x3 (eight destinations and power), so no cell is ever empty.
+    // Short screens shrink the vertical padding, then the rows, down to the
+    // 44 px touch minimum; tiles then lay out their icon beside the label.
+    const int pad_y=std::clamp((height-3*44-2*gap)/2,4,pad);
+    const int cell_h=std::max(44,(height-2*pad_y-2*gap)/3);
+    const int grid_h=3*cell_h+2*gap;
     const int card_width=std::max(touch*2+gap*3,(width-3*pad)*38/100);
-    out.card=band(pad,pad,card_width,inner);
+    out.card=band(pad,pad_y,card_width,grid_h);
     const int chips_y=out.card.y+out.card.height-gap-touch;
     out.title={out.card.x+gap+dp(4),out.card.y+gap,std::max(1,out.card.width-2*gap-dp(8)),
                std::max(1,chips_y-out.card.y-2*gap)};
@@ -125,20 +132,16 @@ inline MenuSheetLayout LayoutMenuSheet(int width,int height,bool portrait,double
     out.permissions={out.card.x+2*gap+chip,chips_y,out.card.width-3*gap-chip,touch};
     const int grid_x=out.card.x+out.card.width+pad;
     const int grid_w=std::max(1,width-pad-grid_x);
-    // Three rows when they keep a full touch height, else a wider 2x5 grid.
-    const int rows=inner>=3*touch+2*gap ? 3 : 2;
-    const int columns=(9+rows-1)/rows;
-    const int cell_h=std::max(touch,(inner-(rows-1)*gap)/rows);
     for (int i=0;i<9;++i) {
-      const int row=i/columns,column=i%columns;
-      const int y=pad+row*(cell_h+gap);
+      const int row=i/3,column=i%3;
+      const int y=pad_y+row*(cell_h+gap);
       const auto safe=band(grid_x,y,grid_w,cell_h);
-      const int left=safe.x+(safe.width+gap)*column/columns;
-      const int right=safe.x+(safe.width+gap)*(column+1)/columns-gap;
+      const int left=safe.x+(safe.width+gap)*column/3;
+      const int right=safe.x+(safe.width+gap)*(column+1)/3-gap;
       const UiRect cell{left,y,std::max(1,right-left),cell_h};
       if (i<8) out.tiles[i]=cell; else out.power=cell;
     }
-    out.content_height=std::max(height,pad+rows*cell_h+(rows-1)*gap+pad);
+    out.content_height=std::max(height,pad_y+grid_h+pad_y);
     return out;
   }
   const int title_h=dp(56);
@@ -160,7 +163,17 @@ inline MenuSheetLayout LayoutMenuSheet(int width,int height,bool portrait,double
     const int right=safe.x+(safe.width+gap)*(column+1)/columns-gap;
     out.tiles[i]={left,cell_y,std::max(1,right-left),cell_h};
   }
-  y+=((8+columns-1)/columns)*(cell_h+gap)+gap;
+  if (columns==3) {
+    // Eight tiles leave the ninth cell of a 3x3 grid free: power takes it
+    // instead of an extra row, so the grid has no hole.
+    const int cell_y=y+2*(cell_h+gap);
+    const auto safe=band(pad,cell_y,std::max(1,width-2*pad),cell_h);
+    const int left=safe.x+(safe.width+gap)*2/3;
+    out.power={left,cell_y,std::max(1,safe.x+safe.width-left),cell_h};
+    out.content_height=cell_y+cell_h+pad;
+    return out;
+  }
+  y+=2*(cell_h+gap);
   out.power=band(pad,y,std::max(1,width-2*pad),touch);
   out.content_height=y+touch+pad;
   return out;

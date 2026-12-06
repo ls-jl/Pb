@@ -474,6 +474,8 @@ class Window final : public content::WebContentsDelegate,
   int internal_index_=-1;
   uint64_t next_internal_entry_=0;
   GURL internal_route_;
+  // Shown in the navigation capsule instead of the chromium:// route.
+  std::u16string internal_title_;
   std::unique_ptr<content::PenMemoryActivityObserver> memory_activity_;
   std::unique_ptr<NativeKeyboard> keyboard_;
   std::unique_ptr<AudioRoutes> audio_routes_;
