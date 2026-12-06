@@ -25,6 +25,7 @@
 #include "pen_browser/pen_keyboard_edit.h"
 #include "pen_browser/pen_keyboard_edge_contacts.h"
 #include "pen_browser/pen_local_keyboard_modes.h"
+#include "pen_browser/pen_keyboard_performance.h"
 #include "ui/base/ime/input_method_observer.h"
 #include "ui/base/clipboard/clipboard_sequence_number_token.h"
 #include "ui/events/event_handler.h"
@@ -102,6 +103,7 @@ class NativeKeyboard final : public ui::InputMethodObserver,
   void OpenLocal(bool latin, bool numeric,bool replacing);
   void CloseLocal(const char* status, const char* detail);
   void RefreshLocal();
+  void ReportLocalPerformance();
   void ScheduleLocalRefresh();
   void PollLocal();
   void RefreshLocalState(bool read_text);
@@ -232,6 +234,8 @@ class NativeKeyboard final : public ui::InputMethodObserver,
   base::RepeatingTimer local_timer_;
   base::OneShotTimer local_refresh_timer_;
   base::OneShotTimer local_query_timer_;
+  std::unique_ptr<KeyboardPerformance> performance_;
+  uint64_t performance_report_at_ = 0,query_started_us_ = 0;
   base::WeakPtrFactory<NativeKeyboard> weak_factory_{this};
 };
 }  // namespace pen

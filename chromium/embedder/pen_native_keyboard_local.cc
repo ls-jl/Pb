@@ -260,12 +260,16 @@ void NativeKeyboard::OpenLocal(bool latin, bool numeric,bool replacing) {
     pinyin_ = base::SequenceBound<PinyinEngine>(pinyin_runner_,
         executable.AppendASCII("share").AppendASCII("pinyin").value(), data);
   }
+  if (std::getenv("CHROMIUM_CAPTURE_SOCKET") && !performance_)
+    performance_=std::make_unique<KeyboardPerformance>();
+  if(performance_){performance_->Take();performance_report_at_=KeyboardPerformance::Now();}
   if (!local_view_) {
     auto view = std::make_unique<LocalKeyboardView>(
         base::BindRepeating(&NativeKeyboard::LocalAction, weak_factory_.GetWeakPtr()),
         base::BindRepeating(&NativeKeyboard::LocalSelect, weak_factory_.GetWeakPtr()));
     local_view_ = widget_->GetContentsView()->AddChildView(std::move(view));
   }
+  local_view_->SetPerformance(performance_.get());
   auto* parent = widget_->GetContentsView();
   parent->ReorderChildView(local_view_, parent->children().size() - 1);
   local_view_->ResetTransientUi();
@@ -511,9 +515,25 @@ void NativeKeyboard::ScheduleLocalRefresh() {
 void NativeKeyboard::PollLocal() {
   ProbeLocalClipboard(false);
   RefreshLocalState(false);
+  ReportLocalPerformance();
+}
+
+void NativeKeyboard::ReportLocalPerformance() {
+  if(!performance_)return;
+  const auto now=KeyboardPerformance::Now();
+  if(now-performance_report_at_<2000000)return;
+  performance_report_at_=now;
+  const auto samples=performance_->Take();
+  for(size_t i=0;i<samples.size();++i) {
+    const auto& sample=samples[i];
+    if(sample.count)LOG(WARNING)<<"Pen local: event=browser session="<<session_<<" stage="<<(30+i)
+        <<" count="<<sample.count<<" total_us="<<sample.total_us
+        <<" max_us="<<sample.max_us<<" p95_us="<<sample.P95();
+  }
 }
 
 void NativeKeyboard::RefreshLocalState(bool read_text) {
+  KeyboardPerformance::Scope measure(performance_.get(),KeyboardPerformance::kState);
   if (!local_open_) return;
   if (local_refreshing_) { if (read_text) local_text_dirty_ = true; return; }
   local_refresh_timer_.Stop();
@@ -675,6 +695,7 @@ void NativeKeyboard::RunLocalQuery() {
   local_query_pending_ = false;
   local_query_busy_ = true;
   const auto job = ++local_query_job_;
+  query_started_us_=performance_?KeyboardPerformance::Now():0;
   pinyin_.AsyncCall(&PinyinEngine::Query)
       .WithArgs(local_preedit_, local_layout_ == 2, true, local_fixed_)
       .Then(base::BindOnce(&NativeKeyboard::LocalQueryReady, weak_factory_.GetWeakPtr(),
@@ -684,6 +705,8 @@ void NativeKeyboard::RunLocalQuery() {
 void NativeKeyboard::LocalQueryReady(uint64_t job, std::string request,
     uint64_t revision, PinyinEngine::Result result) {
   if (job != local_query_job_) return;
+  if(performance_ && query_started_us_)
+    performance_->Record(KeyboardPerformance::kQuery,KeyboardPerformance::Now()-query_started_us_);
   local_query_busy_ = false;
   if (!local_open_) { local_query_pending_ = false; return; }
   if (!RefreshLocalPrivacy()) { RefreshLocalState(false); return; }
@@ -709,7 +732,10 @@ void NativeKeyboard::InsertLocal(std::u16string text) {
   local_query_timer_.Stop(); local_status_.clear();
   local_query_pending_ = false; local_text_dirty_ = true;
   local_modes_.ContentChanged();
-  target_->InsertText(text, ui::TextInputClient::InsertTextCursorBehavior::kMoveCursorAfterText);
+  {
+    KeyboardPerformance::Scope measure(performance_.get(),KeyboardPerformance::kEdit);
+    target_->InsertText(text, ui::TextInputClient::InsertTextCursorBehavior::kMoveCursorAfterText);
+  }
   if (owner && owner->id_ == request) RefreshLocalState(false);
 }
 

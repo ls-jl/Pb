@@ -436,6 +436,7 @@ bool NativeKeyboard::CurrentTarget() const {
       constraint->frame == frame_ && constraint->node_id == web_node_id_;
 }
 bool NativeKeyboard::ReadText(std::u16string* text) const {
+  KeyboardPerformance::Scope measure(performance_.get(),KeyboardPerformance::kRead);
   gfx::Range range;
   return CurrentTarget() && target_->GetTextRange(&range) && range.IsValid() &&
       range.GetMin() == 0 && range.length() <= 32768 && target_->GetTextFromRange(range, text);

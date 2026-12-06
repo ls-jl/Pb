@@ -14,6 +14,7 @@
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "pen_browser/pen_local_keyboard_layout.h"
+#include "pen_browser/pen_keyboard_performance.h"
 #include "ui/gfx/range/range.h"
 #include "ui/views/view.h"
 
@@ -63,6 +64,7 @@ class LocalKeyboardView final : public views::View {
   ~LocalKeyboardView() override;
   void Update(const LocalKeyboardState& state);
   void SetDockTop(int top);
+  void SetPerformance(KeyboardPerformance*);
   void ResetTransientUi();
   void ShowClipboard(const std::deque<std::u16string>& entries,uint64_t revision);
   void CancelHeldKeys();
@@ -94,6 +96,7 @@ class LocalKeyboardView final : public views::View {
   void RaiseLayer();
 
   LocalKeyboardState state_;
+  raw_ptr<KeyboardPerformance> performance_ = nullptr;
   int dock_top_ = 0;
   bool protected_edge_ready_ = false,edge_tap_only_ = false;
   base::RepeatingCallback<void(std::string)> action_;

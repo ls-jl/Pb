@@ -724,6 +724,10 @@ LocalKeyboardView::LocalKeyboardView(
   Update(LocalKeyboardState());
 }
 LocalKeyboardView::~LocalKeyboardView() = default;
+void LocalKeyboardView::SetPerformance(KeyboardPerformance* value) {
+  performance_=value;
+  preview_->SetPerformance(value);
+}
 
 void LocalKeyboardView::CancelHeldKeys() {
   if (history_press_ && key_touch_target_)
@@ -1218,6 +1222,7 @@ void LocalKeyboardView::SetProtectedEdgeReady(bool ready) {
 }
 
 void LocalKeyboardView::Layout(PassKey) {
+  KeyboardPerformance::Scope measure(performance_,KeyboardPerformance::kLayout);
   auto g = LocalKeyboardBounds(width(), height()+dock_top_, state_.layout, state_.page,
       !emoji_category_ && LocalKeyboardCanExpand(state_.layout, state_.page, state_.password,
                              state_.preedit, state_.candidates.size()),

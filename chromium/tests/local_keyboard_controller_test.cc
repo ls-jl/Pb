@@ -2,6 +2,8 @@
 // objects. The ARM64 engine build separately checks Chromium's actual APIs.
 #include "pen_pinyin_engine.h"
 #include "pen_keyboard_emoji.h"
+#include "pen_keyboard_performance.h"
+#include <memory>
 #include <cassert>
 #include <cstdint>
 #include <string>
@@ -32,6 +34,8 @@ class NativeKeyboard {
   bool ConsumeLocalDefault(uint64_t) { return false; } // No accept action in this fixture.
   void RefreshLocalState(bool) { ++refreshes; }
   uint64_t local_query_job_ = 3, local_revision_ = 9;
+  std::unique_ptr<KeyboardPerformance> performance_;
+  uint64_t query_started_us_=0;
   bool local_query_busy_ = true, local_open_ = true;
   bool local_query_pending_ = true, local_candidates_dirty_ = false;
   std::string id_ = "current", local_preedit_ = "n";

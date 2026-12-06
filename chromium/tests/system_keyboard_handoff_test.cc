@@ -7,6 +7,7 @@
 #include "pen_keyboard_session.h"
 #include "pen_local_keyboard_modes.h"
 #include "pen_pinyin_engine.h"
+#include "pen_keyboard_performance.h"
 #include <cassert>
 #include <codecvt>
 #include <deque>
@@ -269,6 +270,8 @@ class NativeKeyboard {
   base::Timer poll_timer_, verify_timer_, local_timer_, local_query_timer_, activation_timer_, local_refresh_timer_;
   base::Timer phone_focus_timer_;
   uint64_t local_query_job_ = 0, local_revision_ = 0;
+  std::unique_ptr<KeyboardPerformance> performance_;
+  uint64_t query_started_us_=0;
   std::set<int> activation_contacts_;
   std::string local_preedit_, local_fixed_;
   LocalKeyboardModes local_modes_;

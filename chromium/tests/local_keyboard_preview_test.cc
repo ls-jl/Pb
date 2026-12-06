@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license in LICENSE.
 // Production class and methods are extracted unchanged by the Python runner.
 // These named boundary fakes do not implement Chromium shaping or event routing.
+#include "../embedder/pen_keyboard_performance.h"
+template<class T> using raw_ptr = T*;
 #include <algorithm>
 #include <array>
 #include <cmath>

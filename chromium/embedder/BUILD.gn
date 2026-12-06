@@ -136,6 +136,7 @@ executable("pen_browser") {
     "pen_local_keyboard_modes.cc",
     "pen_local_keyboard_surface.h",
     "pen_local_keyboard_theme.h",
+    "pen_keyboard_performance.h",
     "pen_browser_store.cc",
     "pen_browser_store.h",
     "pen_session_restore.h",

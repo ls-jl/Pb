@@ -223,6 +223,7 @@ LocalKeyboardPreview::~LocalKeyboardPreview() {
 }
 
 void LocalKeyboardPreview::Update(const LocalKeyboardState& state) {
+  KeyboardPerformance::Scope measure(performance_,KeyboardPerformance::kPreview);
   const bool theme_changed = !styled_ || state.dark != dark_;
   const bool language_changed = !styled_ || state.english_ui != english_;
   const bool content_changed = state.text != text_->text() || state.password != password_;
@@ -348,6 +349,7 @@ void LocalKeyboardPreview::DrawHandle(gfx::Canvas* canvas, size_t index) {
     DrawGrip(canvas, Handle(index), GripDiameter(index), StartGrip(index), GripColor(dark_));
 }
 void LocalKeyboardPreview::OnPaint(gfx::Canvas* canvas) {
+  KeyboardPerformance::Scope measure(performance_,KeyboardPerformance::kPaint);
   views::View::OnPaint(canvas);
   UpdateDisplayRect();
   // Keep RenderText's cursor enabled for its correct pan-to-caret calculation,

@@ -118,6 +118,7 @@ python3 chromium/tests/test_local_keyboard_layout.py
 python3 chromium/tests/test_keyboard_edge_input.py
 python3 chromium/tests/test_screen_safety.py
 python3 chromium/tests/test_local_keyboard_controller.py
+python3 chromium/tests/test_keyboard_performance.py
 python3 chromium/tests/test_local_keyboard_modes.py
 python3 chromium/tests/test_local_keyboard_actions.py
 python3 chromium/tests/test_local_keyboard_surface.py

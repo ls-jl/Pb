@@ -3,6 +3,7 @@
 #include "pen_local_keyboard_surface.h"
 #include "pen_keyboard_emoji.h"
 #include "pen_local_keyboard_theme.h"
+#include "pen_keyboard_performance.h"
 #include <cassert>
 #include <cstdlib>
 #include <deque>

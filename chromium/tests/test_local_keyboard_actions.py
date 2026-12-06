@@ -22,7 +22,7 @@ from test_local_keyboard_press import block_end
 METHODS = (
     "RememberLocalChinese", "SwitchLocalLayout", "RefreshLocalPrivacy",
     "RefreshLocal", "ProbeLocalClipboard", "ReadLocalClipboard", "WriteLocalClipboard", "PasteLocalText",
-    "ScheduleLocalRefresh", "PollLocal", "RefreshLocalState",
+    "ScheduleLocalRefresh", "PollLocal", "ReportLocalPerformance", "RefreshLocalState",
     "UpdateLocalComposition", "QueryLocal", "RunLocalQuery", "LocalQueryReady",
     "InsertLocal", "CommitLocalCandidate", "LocalKey", "LocalSelect", "AcceptLocalDefault",
     "ConsumeLocalDefault", "DoneLocal", "DeleteLocalEmoji", "LocalAction",

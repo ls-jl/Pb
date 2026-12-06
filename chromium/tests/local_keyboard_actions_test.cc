@@ -8,6 +8,7 @@
 #include "pen_keyboard_clipboard.h"
 #include "pen_keyboard_emoji.h"
 #include "pen_keyboard_grapheme.h"
+#include "pen_keyboard_performance.h"
 
 #include <algorithm>
 #include <array>
@@ -497,6 +498,7 @@ class NativeKeyboard {
   void RefreshLocal();
   void ScheduleLocalRefresh();
   void PollLocal();
+  void ReportLocalPerformance();
   void RefreshLocalState(bool);
   // Handoff lifecycle belongs to the native session fixture, not this action
   // fixture. Record the production LocalAction dispatch without simulating it.
@@ -522,6 +524,9 @@ class NativeKeyboard {
   bool local_composing_ = false, local_query_busy_ = false;
   bool local_query_pending_=false,local_refreshing_=false,local_text_dirty_=true,local_candidates_dirty_=true;
   bool local_dark_=false;
+  std::unique_ptr<KeyboardPerformance> performance_;
+  uint64_t performance_report_at_=0,query_started_us_=0;
+  std::string session_="0123456789abcdef0123456789abcdef";
   bool phone_=false;
   int phone_focus_checks=0;
   std::shared_ptr<LocalKeyboardState> local_state_;

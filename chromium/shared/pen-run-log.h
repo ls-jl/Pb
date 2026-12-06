@@ -74,7 +74,7 @@ inline std::string Sanitize(std::string line) {
     const auto key=token.substr(0,equal);auto value=token.substr(equal+1);bool allowed=false;
     for(const auto* known:{"browser-session","session","generation","pid","group","consumer","owner","action",
         "gone","code","wait_status","wait_errno","consumers_gone","count","omitted_records","event",
-        "elapsed_ms","references","stop_requested","page_size","audio_buffer_frames","session_timeout_seconds",
+        "elapsed_ms","total_us","max_us","p95_us","references","stop_requested","page_size","audio_buffer_frames","session_timeout_seconds",
         "route","weston","first_failure","available_kib","swap_free_kib","input","plane","expected_fb",
         "expected_crtc","observed","observed_fb","observed_crtc","errno","audio","camera","ambiguous_audio",
         "ambiguous_camera","presented","released","browser_code","result","source","requested","startup_override",

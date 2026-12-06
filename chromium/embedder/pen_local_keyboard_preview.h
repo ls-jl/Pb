@@ -7,8 +7,10 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include "pen_browser/pen_keyboard_performance.h"
 #include "base/functional/callback.h"
 #include "base/memory/weak_ptr.h"
+#include "base/memory/raw_ptr.h"
 #include "base/timer/timer.h"
 #include "ui/gfx/range/range.h"
 #include "ui/gfx/selection_model.h"
@@ -30,6 +32,7 @@ class LocalKeyboardPreview final : public views::View {
                        base::RepeatingCallback<void(std::string)> action);
   ~LocalKeyboardPreview() override;
   void Update(const LocalKeyboardState& state);
+  void SetPerformance(KeyboardPerformance* value) { performance_=value; }
   void CancelInteraction();
   void SetInteractionBlocked(bool blocked);
   std::unique_ptr<views::View> CreateMagnifier();
@@ -83,6 +86,7 @@ class LocalKeyboardPreview final : public views::View {
   base::RepeatingCallback<void(gfx::Range)> select_;
   base::RepeatingCallback<void(std::string)> action_;
   std::unique_ptr<gfx::RenderText> text_;
+  raw_ptr<KeyboardPerformance> performance_ = nullptr;
   Drag drag_ = Drag::kNone;
   gfx::Point down_, point_, menu_anchor_;
   gfx::Vector2d scroll_origin_;
