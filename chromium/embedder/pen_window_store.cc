@@ -106,7 +106,9 @@ std::vector<InternalPageRow> Window::BuildStoreRows() {
     row(std::move(id),std::move(label),base::BindRepeating([](base::WeakPtr<Window> w,GURL url){if(w)w->OpenInternalAddress(url);},weak,url),url);
   };
   auto host=[](const GURL& root) {
-    return base::UTF8ToUTF16(root.host()+(root.has_port()?":"+root.port():std::string()));
+    auto label = std::string(root.host());
+    if (root.has_port()) { label += ':'; label += root.port(); }
+    return base::UTF8ToUTF16(label);
   };
   if(panel_==Panel::kStoreSources) {
     // One row per source (tap edits, x removes); switching happens in the store.
