@@ -87,3 +87,47 @@ CPU composition reserves three buffers in this trial and never draws into one
 still leased to the parent. A drain ACK is bound to its hide sequence; a late
 ACK cannot cancel a resumed frame or authorize a later teardown. The final
 Wayland destruction requests are explicitly flushed. Runtime results pending.
+
+## Verified v3 run (2026-12-07)
+
+Tested source `98663bf`, ordinary engine/driver inputs unchanged (13 checked
+rendering payload members). ARM64, actual CHERRY firmware ABI/provider, license,
+dependency and archive/source binding gates passed. Focused parent/KMS/repaint
+tests passed, including ASan/UBSan on wire, transform and acknowledgement code.
+No full release regression was run.
+
+- GPU: 4,061 submitted, presented and released frames; zero discarded feedback;
+  4,059 verified cache hits, two imports, GEM error 0. Real Mali-G52 WebGL2
+  survived all four directions without document/context replacement or GL
+  error. Its moving shader produced 92 distinct qualified final-plane images,
+  ruling out a frozen cached buffer in that window.
+- Three final-plane capture windows: 701 qualified of 720 samples, zero missing
+  color references, all-white or all-black frames. Nineteen excluded samples
+  remain unknown. Captures are software scanout samples, not optical evidence.
+- Explicit CPU: real `cpu-off` owner, 1,117 submitted/presented/released frames;
+  1,115 cache hits, two imports, no discard or GEM error. Native scrolling and
+  screenshot are correct with the three-buffer ownership guard.
+- One matched page-rAF window (not physical FPS): original GPU 45.7/37.3 fps
+  static/scroll, parent GPU 38.4/32.5, parent CPU 51.2/44.0. CPU has no matched
+  direct-path baseline here. GPU still regresses; this is not performance
+  acceptance. Display refresh, resolution and provider were not reduced.
+- Home restored the qualified ordinary archive `5c70787527af...`, original
+  power timeout and user data. All owned processes stopped; host PID and boot
+  remained unchanged. No owned Smart plane remained. Temporary tools, forward
+  and local test servers were removed. No other device was installed.
+- Hardware CRC files exist but source activation returned ENODEV; no CRC was
+  enabled. The bounded helper was removed. This does not close the optical gap.
+
+The path remains explicitly diagnostic, not an ordinary default or a public
+release. Physical white/black flashes still require observation on this exact
+candidate. The restored ordinary package still uses the original display path;
+looking at it does not test the parent-compositor implementation.
+
+Private candidate archive:
+
+`/srv/Pb-build/Pb/builds/cherry-parent-cache-20261207.YAA39b/packages/miniapp-9we1qb2t/8001237796221269.1_1_3.amr`
+
+SHA256: `83f637d158fcf1c85e185739645c180ecc7412cb06bb1a922796b746677b54c8`.
+This is the bounded isolated-Profile comparison, not an OTA/ordinary package.
+Intermediate experiments were retired with indices in the owned build folders;
+source commits, test records, ordinary package and ordinary rollback remain.
