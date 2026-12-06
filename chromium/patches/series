@@ -96,3 +96,4 @@ upstream/0018-media-gpu-sandbox-Fix-compile-error.patch
 0940-platform-owned-web-accelerometer.patch
 0950-complete-state-only-wayland-configures.patch
 0960-preserve-firmware-alsa-stdin.patch
+0970-penchat-touch-selection-style.patch

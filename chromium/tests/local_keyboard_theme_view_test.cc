@@ -10,7 +10,8 @@
 using SkColor=uint32_t;
 constexpr SkColor SK_ColorTRANSPARENT=0;
 enum class SkBlendMode { kSrcOver };
-namespace gfx { struct VectorIcon {}; }
+namespace gfx { struct VectorIcon {};
+struct RoundedCornersF { float radius; RoundedCornersF(float value=0):radius(value){} }; }
 namespace vector_icons { const gfx::VectorIcon kKeyboardArrowUpIcon,kKeyboardArrowDownIcon; }
 namespace ui {
 constexpr uint32_t kColorLabelForegroundDisabled=1;
@@ -19,12 +20,12 @@ struct ImageModel {
   static ImageModel FromVectorIcon(const gfx::VectorIcon&,uint32_t color,int) { return {color}; }
 };
 }
-struct Paint { uint32_t background=0,outline=0; };
+struct Paint { uint32_t background=0,outline=0;float radius=0; };
 namespace views {
 struct Button { enum ButtonState { STATE_NORMAL,STATE_HOVERED,STATE_PRESSED,STATE_DISABLED,STATE_COUNT }; };
 struct Painter {
-  static Paint CreateRoundRectWith1PxBorderPainter(uint32_t bg,uint32_t stroke,int,
-      SkBlendMode,bool,bool) { return {bg,stroke}; }
+  static Paint CreateRoundRectWith1PxBorderPainter(uint32_t bg,uint32_t stroke,gfx::RoundedCornersF r,
+      SkBlendMode,bool,bool) { return {bg,stroke,r.radius}; }
 };
 inline Paint CreateBackgroundFromPainter(Paint p) { return p; }
 struct MdTextButton : Button {
@@ -45,8 +46,11 @@ struct MdTextButton : Button {
   bool GetWidget() { return attached; }
   int GetVisualState() { return visual; }
   bool HasFocus() { return focused; }
-  int GetCornerRadii() { return 8; }
+  int radius=8;
+  void SetCornerRadius(int value) { radius=value; }
+  gfx::RoundedCornersF GetCornerRadii() { return gfx::RoundedCornersF(radius); }
   int width() { return 48; }
+  int height() { return 44; }
   void SetBackground(Paint p) { paint=p; }
   void SetBackground(std::nullptr_t) { paint={}; }
   void SetBgColorOverrideDeprecated(uint32_t color) { base_background=color;UpdateColors(); }
@@ -73,7 +77,7 @@ std::u16string ActionLabel(const std::string&,std::u16string fallback,const Loca
 struct LocalKeyboardButton final : views::MdTextButton {
   void FitText() {}
   bool dark_=true,selected_=false,primary_=false;
-  bool bare_=false;
+  bool bare_=false,popup_row_=false;
   void ConfigureColors(bool,bool,bool,bool);
   void UpdateColors() override;
 };
@@ -90,11 +94,13 @@ struct LocalKeyboardView {
 }
 int main() {
   using pen::KeyboardVisualState;
+  const auto light=pen::LocalKeyboardPalette(false),dark=pen::LocalKeyboardPalette(true);
   pen::LocalKeyboardView view;
   pen::LocalKeyboardButton key;
   view.StyleAction(&key,"language");
-  assert(key.paint.background==0xffffffff && key.paint.outline==0xff80868b);
-  assert(key.text_colors[key.STATE_NORMAL]==0xff202124);
+  // PenChat caps: opaque white light cap, no outline, 9px radius.
+  assert(key.paint.background==0xffffffff && key.paint.outline==0xffffffff);
+  assert(key.paint.radius==9 && key.text_colors[key.STATE_NORMAL]==0xff20242d);
   for(auto [state,visual]:std::array{
       std::pair{key.STATE_HOVERED,KeyboardVisualState::kHovered},
       std::pair{key.STATE_PRESSED,KeyboardVisualState::kPressed},
@@ -104,16 +110,19 @@ int main() {
     assert(key.paint.background==expected.background && key.paint.outline==expected.outline);
     assert(key.icons[state] && key.icons[state]->color==expected.foreground);
   }
+  key.visual=key.STATE_PRESSED;key.UpdateColors();
+  assert(key.paint.background==light.key_pressed);
   key.visual=key.STATE_NORMAL;key.focused=true;key.UpdateColors();
-  assert(key.paint.outline==0xff1a73e8);
+  assert(key.paint.outline==0xff3464ef);
   key.focused=false;
   view.state_.shift=true;view.StyleAction(&key,"shift");
-  assert(key.paint.background==0xffd2e3fc && key.text_colors[key.STATE_NORMAL]==0xff174ea6);
+  assert(key.paint.background==light.key_selected && key.text_colors[key.STATE_NORMAL]==0xff20242d);
   view.StyleAction(&key,"done");
-  assert(key.paint.background==0xff1a73e8 && key.text_colors[key.STATE_NORMAL]==0xffffffff);
+  assert(key.paint.background==0xff20242d && key.text_colors[key.STATE_NORMAL]==0xffffffff);
+  assert(key.paint.radius==10);
   view.emoji_category_=2;
   view.StyleAction(&key,"emoji-category:2");
-  assert(key.paint.background==0xffd2e3fc);
+  assert(key.paint.background==light.key_selected && key.paint.radius==9);
   view.StyleAction(&key,"emoji-category:1");
   assert(key.paint.background==0xffffffff);
   view.state_.phone=true;
@@ -121,33 +130,50 @@ int main() {
     view.state_.tall_display_ui=tall;
     view.StyleAction(&key,"language");assert(key.paint.background==0 && key.bare_);
     view.StyleAction(&key,"done");assert(key.paint.background==0 && key.bare_);
-    view.StyleAction(&key,"shift");assert(key.paint.background==0xffd2e3fc && !key.bare_);
+    view.StyleAction(&key,"shift");assert(key.paint.background==light.key_selected && !key.bare_);
   }
   view.state_.phone=false;
   view.state_.tall_display_ui=false;
 
-  // Theme changes clear every light-only icon/disabled override. Dark states
-  // continue through the base painter; no light state color is reapplied.
-  for(bool dark:{true,false,true,false}) {
-    view.state_.dark=dark;view.state_.shift=false;
+  // Both themes paint PenChat state colors; theme changes leave no stale state.
+  for(bool is_dark:{true,false,true,false}) {
+    view.state_.dark=is_dark;view.state_.shift=false;
     view.StyleAction(&key,"language");
-    for(int state=key.STATE_NORMAL;state<key.STATE_COUNT;++state) {
+    for(auto [state,visual]:std::array{
+        std::pair{key.STATE_NORMAL,KeyboardVisualState::kNormal},
+        std::pair{key.STATE_HOVERED,KeyboardVisualState::kHovered},
+        std::pair{key.STATE_PRESSED,KeyboardVisualState::kPressed},
+        std::pair{key.STATE_DISABLED,KeyboardVisualState::kDisabled}}) {
       key.visual=state;key.UpdateColors();
-      if(dark) {
-        assert(key.paint.background==0xff303030 && key.paint.outline==0);
-        if(state!=key.STATE_NORMAL)assert(!key.icons[state]);
-        assert(!key.explicit_colors[key.STATE_DISABLED]);
-        assert(key.text_colors[key.STATE_DISABLED]==ui::kColorLabelForegroundDisabled);
-      } else {
-        assert(key.icons[state]);
-        assert(key.text_colors[key.STATE_DISABLED]==0xff5f6368);
-      }
+      const auto expected=pen::LocalKeyboardKeyColors(is_dark,false,false,visual);
+      assert(key.paint.background==expected.background && key.paint.outline==expected.outline);
+      assert(key.icons[state] && key.icons[state]->color==expected.foreground);
+      assert(key.text_colors[key.STATE_DISABLED]==(is_dark?dark:light).muted);
     }
     key.visual=key.STATE_NORMAL;
   }
+  view.state_.dark=true;view.StyleAction(&key,"language");
+  key.visual=key.STATE_NORMAL;key.UpdateColors();
+  assert(key.paint.background==0xff242424);
+  key.visual=key.STATE_PRESSED;key.UpdateColors();
+  assert(key.paint.background==dark.key_pressed && dark.key_pressed!=dark.key);
+  key.visual=key.STATE_NORMAL;
+  view.state_.dark=false;
   view.state_.password=true;view.StyleAction(&key,"language");
-  assert(!key.enabled && key.paint.background==0xffe8eaed);
-  assert(key.icons[key.STATE_DISABLED]->color==0xff5f6368);
+  assert(!key.enabled && key.paint.background==0xffffffff);
+  assert(key.icons[key.STATE_DISABLED]->color==0xff626b78);
+  view.state_.password=false;key.enabled=true;key.visual=key.STATE_NORMAL;
+
+  // Popup rows are PenChat pills: popup fill, highlight when checked.
+  view.StyleAction(&key,"layout:1");
+  key.popup_row_=true;key.UpdateColors();
+  assert(key.paint.background==light.popup && key.paint.radius==22);
+  view.state_.layout=1;view.StyleAction(&key,"layout:1");
+  assert(key.paint.background==light.popup_highlight);
+  key.visual=key.STATE_PRESSED;key.UpdateColors();
+  assert(key.paint.background==light.outline);
+  key.popup_row_=false;key.visual=key.STATE_NORMAL;
+
   key.attached=false;key.visual=key.STATE_NORMAL;key.UpdateColors();
   assert(key.paint.background==key.base_background); // Detached/native lifecycle stays guarded.
 }

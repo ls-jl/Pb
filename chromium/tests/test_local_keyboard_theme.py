@@ -1,7 +1,7 @@
 """Test production keyboard palette functions with host ASan/UBSan only.
 
 No external PenChat, SDK, engine build, device, install or push is required.
-Dark checks cover fixed base colors, NOT native hover/ink-drop behavior.
+Both themes use the PenChat palette; Views painting is checked separately.
 """
 import argparse
 import hashlib
@@ -51,8 +51,7 @@ def run_probe(directory):
                   sanitizer_environment={key: environment[key] for key in ("ASAN_OPTIONS", "UBSAN_OPTIONS")},
                   exit_code=result.returncode,
                   scope="Host production palette functions only; not Views/device acceptance. "
-                        "Dark base colors only; native feedback belongs to platform validation. "
-                        "Disabled/decorative divider outline is not a required enabled boundary.")
+                        "PenChat palette for both themes; disabled captions are exempt from text contrast.")
     return report
 
 

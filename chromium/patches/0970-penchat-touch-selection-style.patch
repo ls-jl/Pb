@@ -1,0 +1,305 @@
+diff --git a/ui/touch_selection/touch_handle_drawable_aura.cc b/ui/touch_selection/touch_handle_drawable_aura.cc
+index 872221d..f194a6d 100644
+--- a/ui/touch_selection/touch_handle_drawable_aura.cc
++++ b/ui/touch_selection/touch_handle_drawable_aura.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "ui/touch_selection/touch_handle_drawable_aura.h"
+ 
++#include "base/command_line.h"
++#include "third_party/skia/include/core/SkColor.h"
+ #include "ui/aura/window.h"
+ #include "ui/aura/window_targeter.h"
+ #include "ui/base/cursor/cursor.h"
+@@ -30,8 +32,17 @@ namespace {
+ // so that touch events near the handle image are targeted to the handle.
+ constexpr int kSelectionHandlePadding = 6;
+ 
++// Pen runtime: PenChat's opaque accent grip (#3464ef). The Chromium handle
++// icons already have PenChat's round-with-square-corner selection shape.
++bool UsePenChatHandles() {
++  return base::CommandLine::InitializedForCurrentProcess() &&
++         base::CommandLine::ForCurrentProcess()->HasSwitch("pen-runtime");
++}
++
+ // Max opacity of the selection handle image.
+-constexpr float kSelectionHandleMaxOpacity = 0.8f;
++float SelectionHandleMaxOpacity() {
++  return UsePenChatHandles() ? 1.f : 0.8f;
++}
+ 
+ // Epsilon value used to compare float values to zero.
+ constexpr float kEpsilon = 1e-8f;
+@@ -52,6 +63,9 @@ ImageModel GetHandleVectorIcon(TouchHandleOrientation orientation) {
+     case TouchHandleOrientation::UNDEFINED:
+       NOTREACHED() << "Invalid touch handle bound type.";
+   }
++  if (UsePenChatHandles()) {
++    return ImageModel::FromVectorIcon(*icon, SkColorSetRGB(0x34, 0x64, 0xef));
++  }
+   return ImageModel::FromVectorIcon(*icon,
+                                     /*color_id=*/kColorSysPrimary);
+ }
+@@ -129,7 +143,7 @@ void TouchHandleDrawableAura::SetAlpha(float alpha) {
+     return;
+ 
+   alpha_ = alpha;
+-  window_->layer()->SetOpacity(alpha_ * kSelectionHandleMaxOpacity);
++  window_->layer()->SetOpacity(alpha_ * SelectionHandleMaxOpacity());
+ 
+   if (IsVisible())
+     window_->Show();
+diff --git a/ui/touch_selection/touch_selection_magnifier_aura.cc b/ui/touch_selection/touch_selection_magnifier_aura.cc
+index 0b1f61e..9410656 100644
+--- a/ui/touch_selection/touch_selection_magnifier_aura.cc
++++ b/ui/touch_selection/touch_selection_magnifier_aura.cc
+@@ -6,6 +6,7 @@
+ 
+ #include "ui/touch_selection/touch_selection_menu_runner.h"
+ 
++#include "base/command_line.h"
+ #include "cc/paint/paint_flags.h"
+ #include "third_party/skia/include/core/SkColor.h"
+ #include "ui/color/color_id.h"
+@@ -34,26 +35,43 @@ namespace ui {
+ 
+ namespace {
+ 
+-constexpr float kMagnifierScale = 1.25f;
++// Pen runtime: PenChat's text lens (180x58, 12px corners, 448/256 zoom, top
++// 96px above the caret, opaque 1px border). Other builds keep Chromium's.
++bool UsePenChatMagnifier() {
++  return base::CommandLine::InitializedForCurrentProcess() &&
++         base::CommandLine::ForCurrentProcess()->HasSwitch("pen-runtime");
++}
++
++float MagnifierScale() {
++  return UsePenChatMagnifier() ? 448.f / 256.f : 1.25f;
++}
+ 
+-constexpr int kMagnifierRadius = 20;
++int MagnifierRadius() {
++  return UsePenChatMagnifier() ? 12 : 20;
++}
+ 
+ // Duration of the animation when updating magnifier bounds.
+ constexpr base::TimeDelta kMagnifierTransitionDuration = base::Milliseconds(50);
+ 
+ // Size of the zoomed contents, which excludes border and shadows.
+-constexpr gfx::Size kMagnifierSize{100, 40};
++gfx::Size MagnifierSize() {
++  return UsePenChatMagnifier() ? gfx::Size(180, 58) : gfx::Size(100, 40);
++}
+ 
+ // Offset to apply to the magnifier bounds so that the magnifier is shown
+ // vertically above the caret (or selection endpoint). The offset specifies
+ // vertical displacement from the the top of the caret to the bottom of the
+ // magnifier's zoomed contents. Note that it is negative since the bottom of the
+ // zoomed contents should be above the top of the caret.
+-constexpr int kMagnifierVerticalBoundsOffset = -8;
++int MagnifierVerticalBoundsOffset() {
++  return UsePenChatMagnifier() ? -(96 - 58) : -8;
++}
+ 
+ constexpr int kMagnifierBorderThickness = 1;
+ 
+-constexpr float kMagnifierBorderOpacity = 0.2f;
++float MagnifierBorderOpacity() {
++  return UsePenChatMagnifier() ? 1.f : 0.2f;
++}
+ 
+ // Shadows to draw around the zoomed contents.
+ // TODO(b/299966070): Try to unify this with how other shadows are handled.
+@@ -80,14 +98,14 @@ gfx::Outsets GetMagnifierShadowOutsets() {
+ gfx::Rect GetZoomLayerBounds() {
+   const gfx::Outsets magnifier_shadow_outsets = GetMagnifierShadowOutsets();
+   return gfx::Rect(magnifier_shadow_outsets.left(),
+-                   magnifier_shadow_outsets.top(), kMagnifierSize.width(),
+-                   kMagnifierSize.height());
++                   magnifier_shadow_outsets.top(), MagnifierSize().width(),
++                   MagnifierSize().height());
+ }
+ 
+ // Size of the border layer, which includes space for the zoom layer and
+ // surrounding border and shadows.
+ gfx::Size GetBorderLayerSize() {
+-  return kMagnifierSize + GetMagnifierShadowOutsets().size();
++  return MagnifierSize() + GetMagnifierShadowOutsets().size();
+ }
+ 
+ // Gets the bounds at which to show the magnifier layer. We try to horizontally
+@@ -98,10 +116,10 @@ gfx::Rect GetMagnifierLayerBounds(const gfx::Size& parent_container_size,
+                                   const gfx::Point& anchor_point) {
+   // Compute bounds for the magnifier zoomed contents, which we try to
+   // horizontally center above `anchor_point`.
+-  const gfx::Point origin(anchor_point.x() - kMagnifierSize.width() / 2,
+-                          anchor_point.y() - kMagnifierSize.height() +
+-                              kMagnifierVerticalBoundsOffset);
+-  gfx::Rect magnifier_layer_bounds(origin, kMagnifierSize);
++  const gfx::Point origin(anchor_point.x() - MagnifierSize().width() / 2,
++                          anchor_point.y() - MagnifierSize().height() +
++                              MagnifierVerticalBoundsOffset());
++  gfx::Rect magnifier_layer_bounds(origin, MagnifierSize());
+ 
+   // Outset the bounds to account for the magnifier border and shadows.
+   magnifier_layer_bounds.Outset(GetMagnifierShadowOutsets());
+@@ -118,8 +136,8 @@ gfx::Rect GetMagnifierLayerBounds(const gfx::Size& parent_container_size,
+ // center should be in coordinates of the magnifier's parent container.
+ gfx::Point GetMagnifierSourceCenter(const gfx::Size& parent_container_size,
+                                     const gfx::Point& focus_center) {
+-  const gfx::SizeF source_size(kMagnifierSize.width() / kMagnifierScale,
+-                               kMagnifierSize.height() / kMagnifierScale);
++  const gfx::SizeF source_size(MagnifierSize().width() / MagnifierScale(),
++                               MagnifierSize().height() / MagnifierScale());
+   const gfx::PointF source_origin(focus_center.x() - source_size.width() / 2,
+                                   focus_center.y() - source_size.height() / 2);
+   gfx::RectF source_bounds(source_origin, source_size);
+@@ -149,7 +167,7 @@ class TouchSelectionMagnifierAura::BorderRenderer : public LayerDelegate {
+     shadow_flags.setColor(SK_ColorTRANSPARENT);
+     shadow_flags.setLooper(gfx::CreateShadowDrawLooper(
+         GetMagnifierShadowValues(key_shadow_color_, ambient_shadow_color)));
+-    recorder.canvas()->DrawRoundRect(zoom_layer_bounds, kMagnifierRadius,
++    recorder.canvas()->DrawRoundRect(zoom_layer_bounds, MagnifierRadius(),
+                                      shadow_flags);
+ 
+     // Since the border layer is stacked above the zoom layer (to prevent the
+@@ -159,7 +177,7 @@ class TouchSelectionMagnifierAura::BorderRenderer : public LayerDelegate {
+     mask_flags.setAntiAlias(true);
+     mask_flags.setBlendMode(SkBlendMode::kClear);
+     mask_flags.setStyle(cc::PaintFlags::kFill_Style);
+-    recorder.canvas()->DrawRoundRect(zoom_layer_bounds, kMagnifierRadius,
++    recorder.canvas()->DrawRoundRect(zoom_layer_bounds, MagnifierRadius(),
+                                      mask_flags);
+ 
+     // Draw the magnifier border onto the border layer, using the zoom layer
+@@ -169,8 +187,8 @@ class TouchSelectionMagnifierAura::BorderRenderer : public LayerDelegate {
+     border_flags.setStyle(cc::PaintFlags::kStroke_Style);
+     border_flags.setStrokeWidth(kMagnifierBorderThickness);
+     border_flags.setColor(border_color_);
+-    border_flags.setAlphaf(kMagnifierBorderOpacity);
+-    recorder.canvas()->DrawRoundRect(zoom_layer_bounds, kMagnifierRadius,
++    border_flags.setAlphaf(MagnifierBorderOpacity());
++    recorder.canvas()->DrawRoundRect(zoom_layer_bounds, MagnifierRadius(),
+                                      border_flags);
+   }
+ 
+@@ -274,8 +292,8 @@ gfx::Rect TouchSelectionMagnifierAura::GetZoomedContentsBoundsForTesting()
+   // GetMagnifierSourceCenter()).
+   const gfx::RectF bounds{zoom_layer_->bounds()};
+   const gfx::PointF center = bounds.CenterPoint();
+-  const gfx::SizeF contents_size(bounds.width() / kMagnifierScale,
+-                                 bounds.height() / kMagnifierScale);
++  const gfx::SizeF contents_size(bounds.width() / MagnifierScale(),
++                                 bounds.height() / MagnifierScale());
+   const gfx::PointF contents_origin(center.x() - contents_size.width() / 2,
+                                     center.y() - contents_size.height() / 2);
+   gfx::Rect contents_bounds =
+@@ -303,7 +321,7 @@ void TouchSelectionMagnifierAura::CreateMagnifierLayer() {
+   // Create the zoom layer, which will show the zoomed contents.
+   zoom_layer_ = std::make_unique<Layer>(LAYER_SOLID_COLOR);
+   zoom_layer_->SetName("TouchSelectionMagnifierAura/ZoomLayer");
+-  zoom_layer_->SetBackgroundZoom(kMagnifierScale, 0);
++  zoom_layer_->SetBackgroundZoom(MagnifierScale(), 0);
+ 
+   // BackdropFilterBounds applies after the backdrop filter (the zoom effect)
+   // but before anything else, meaning its clipping effect is transformed by
+@@ -311,7 +329,8 @@ void TouchSelectionMagnifierAura::CreateMagnifierLayer() {
+   // late and is affected by the layer offset, so would incorrectly clip the
+   // zoomed contents.
+   zoom_layer_->SetBackdropFilterBounds(
+-      gfx::RRectF{gfx::RectF(kMagnifierSize), kMagnifierRadius});
++      gfx::RRectF{gfx::RectF(MagnifierSize()),
++                  static_cast<float>(MagnifierRadius())});
+   magnifier_layer_->Add(zoom_layer_.get());
+ 
+   // Create the border layer. This is stacked above the zoom layer so that the
+diff --git a/ui/views/touchui/touch_selection_controller_impl.cc b/ui/views/touchui/touch_selection_controller_impl.cc
+index 2cd3afb..1742b86 100644
+--- a/ui/views/touchui/touch_selection_controller_impl.cc
++++ b/ui/views/touchui/touch_selection_controller_impl.cc
+@@ -9,10 +9,12 @@
+ #include <utility>
+ 
+ #include "base/check_op.h"
++#include "base/command_line.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/memory/raw_ptr_exclusion.h"
+ #include "base/notreached.h"
+ #include "base/time/time.h"
++#include "third_party/skia/include/core/SkColor.h"
+ #include "ui/aura/client/cursor_client.h"
+ #include "ui/aura/env.h"
+ #include "ui/aura/window.h"
+@@ -76,8 +78,16 @@ constexpr int kSelectionHandleBarMinHeight = 5;
+ // boundaries.
+ constexpr int kSelectionHandleBarBottomAllowance = 3;
+ 
++// Pen runtime: PenChat's opaque accent grip (#3464ef), as in web content.
++bool UsePenChatHandles() {
++  return base::CommandLine::InitializedForCurrentProcess() &&
++         base::CommandLine::ForCurrentProcess()->HasSwitch("pen-runtime");
++}
++
+ // Opacity of the selection handle image.
+-constexpr float kSelectionHandleOpacity = 0.8f;
++float SelectionHandleOpacity() {
++  return UsePenChatHandles() ? 1.f : 0.8f;
++}
+ 
+ // Delay before showing the quick menu after it is requested, in milliseconds.
+ constexpr int kQuickMenuDelayInMs = 200;
+@@ -109,6 +119,9 @@ ui::ImageModel GetHandleVectorIcon(gfx::SelectionBound::Type bound_type) {
+     default:
+       NOTREACHED() << "Invalid touch handle bound type: " << bound_type;
+   }
++  if (UsePenChatHandles()) {
++    return ui::ImageModel::FromVectorIcon(*icon, SkColorSetRGB(0x34, 0x64, 0xef));
++  }
+   return ui::ImageModel::FromVectorIcon(*icon,
+                                         /*color_id=*/ui::kColorSysPrimary);
+ }
+@@ -192,7 +205,7 @@ std::unique_ptr<views::Widget> CreateHandleWidget(gfx::NativeView parent) {
+   // Disable visibility change animations so that the handle's opacity is not
+   // overridden by fade effects.
+   widget->SetVisibilityChangedAnimationsEnabled(false);
+-  widget->SetOpacity(kSelectionHandleOpacity);
++  widget->SetOpacity(SelectionHandleOpacity());
+   widget->SetZOrderLevel(ui::ZOrderLevel::kFloatingUIElement);
+ 
+   return widget;
+diff --git a/ui/views/touchui/touch_selection_menu_views.cc b/ui/views/touchui/touch_selection_menu_views.cc
+index 84760d7..00d170d 100644
+--- a/ui/views/touchui/touch_selection_menu_views.cc
++++ b/ui/views/touchui/touch_selection_menu_views.cc
+@@ -61,6 +61,12 @@ constexpr int kMenuAnchorRectPadding = 8;
+ constexpr int kButtonHorizontalPadding = 16;
+ constexpr int kButtonMinHeight = 40;
+ 
++// Pen runtime: PenChat selection menu metrics (10px corners, buttons at
++// least 88x44). Vertical tall-display rows keep their existing 176x52 size.
++bool UsePenChatMenu() {
++  return base::CommandLine::ForCurrentProcess()->HasSwitch("pen-runtime");
++}
++
+ bool UsePenVerticalSelectionMenu() {
+   return base::CommandLine::ForCurrentProcess()->HasSwitch("pen-tall-display-ui");
+ }
+@@ -83,7 +89,7 @@ TouchSelectionMenuViews::TouchSelectionMenuViews(
+   set_shadow(BubbleBorder::STANDARD_SHADOW);
+   set_parent_window(context);
+   set_margins(gfx::Insets());
+-  set_corner_radius(kMenuCornerRadius);
++  set_corner_radius(UsePenChatMenu() ? 10 : kMenuCornerRadius);
+   SetCanActivate(false);
+   set_adjust_if_offscreen(true);
+   SetFlipCanvasOnPaintForRTLUI(true);
+@@ -241,7 +247,8 @@ LabelButton* TouchSelectionMenuViews::CreateButton(
+   button->SetBorder(
+       CreateEmptyBorder(gfx::Insets::VH(0, kButtonHorizontalPadding)));
+   button->SetMinSize(vertical_ ? gfx::Size(176, 52)
+-                                                  : gfx::Size(0, kButtonMinHeight));
++                     : UsePenChatMenu() ? gfx::Size(88, 44)
++                                        : gfx::Size(0, kButtonMinHeight));
+   button->SetHorizontalAlignment(gfx::ALIGN_CENTER);
+   return button;
+ }
