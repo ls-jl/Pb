@@ -32,7 +32,12 @@
 #include <sys/file.h>
 #include <sys/ioctl.h>
 #include <sys/sysmacros.h>
+#if __has_include(<drm/drm.h>)
+#include <drm/drm.h>
+#else
 #include <libdrm/drm.h>
+#endif
+static_assert(sizeof(drm_prime_handle)==12 && sizeof(drm_gem_close)==8,"DRM UAPI layout");
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
