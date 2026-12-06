@@ -10,28 +10,30 @@
 
 #define PEN_PARENT_MAGIC UINT32_C(0x31534850)
 #define PEN_PARENT_SLOTS 3
-#define PEN_PARENT_ARGB UINT32_C(0x34325241)
+#define PEN_PARENT_XRGB UINT32_C(0x34325258)
 enum pen_parent_kind {PEN_PARENT_HELLO=1,PEN_PARENT_READY=2,PEN_PARENT_FRAME=3,
-    PEN_PARENT_PRESENTED=4,PEN_PARENT_RELEASE=5,PEN_PARENT_HIDE=6};
+    PEN_PARENT_PRESENTED=4,PEN_PARENT_RELEASE=5,PEN_PARENT_HIDE=6,PEN_PARENT_DRAINED=7};
 struct pen_parent_packet {
     uint32_t magic,version,size,kind,generation,epoch,slot,slots;
     uint32_t width,height,stride,format,rotation,visible;
+    uint32_t source_pitch,source_offset;
     uint64_t serial,presented_ns;
     char session[32];
 };
 #if defined(__cplusplus)
-static_assert(sizeof(pen_parent_packet)==104,"parent packet layout");
+static_assert(sizeof(pen_parent_packet)==112,"parent packet layout");
 #else
-_Static_assert(sizeof(struct pen_parent_packet)==104,"parent packet layout");
+_Static_assert(sizeof(struct pen_parent_packet)==112,"parent packet layout");
 #endif
 static inline int pen_parent_packet_valid(const struct pen_parent_packet *p)
 {
-    if(!p || p->magic!=PEN_PARENT_MAGIC || p->version!=1 || p->size!=sizeof(*p) ||
-       p->kind<PEN_PARENT_HELLO || p->kind>PEN_PARENT_HIDE || !p->generation ||
+    if(!p || p->magic!=PEN_PARENT_MAGIC || p->version!=2 || p->size!=sizeof(*p) ||
+       p->kind<PEN_PARENT_HELLO || p->kind>PEN_PARENT_DRAINED || !p->generation ||
        p->slots!=PEN_PARENT_SLOTS || p->slot>=PEN_PARENT_SLOTS || p->visible>1 ||
        p->width<64 || p->height<64 || p->width>2048 || p->height>2048 ||
        (uint64_t)p->width*p->height>2097152 || p->stride!=p->width*4 ||
-       p->format!=PEN_PARENT_ARGB || p->rotation>270 || p->rotation%90)return 0;
+       p->format!=PEN_PARENT_XRGB || p->rotation>270 || p->rotation%90 ||
+       p->source_pitch>16384 || p->source_offset>32*1024*1024)return 0;
     for(unsigned i=0;i<sizeof(p->session);++i)
         if(!((p->session[i]>='0'&&p->session[i]<='9') || (p->session[i]>='a'&&p->session[i]<='f')))return 0;
     return 1;
@@ -79,22 +81,9 @@ static inline int pen_parent_receive(int fd,struct pen_parent_packet *p,int *fds
     for(unsigned i=0;i<*count;++i)close(fds[i]);
     *count=0;errno=EPROTO;return -1;
 }
-/* A single blocked transpose keeps both source and destination cache-local. */
-static inline int pen_parent_copy(uint32_t *out,unsigned width,unsigned height,
-    const void *source,unsigned source_width,unsigned source_height,unsigned pitch,unsigned rotation)
+/* Buffer transform is the inverse of the native output transform. */
+static inline int pen_parent_buffer_transform(unsigned rotation)
 {
-    if(!out||!source||!width||!height||width>2048||height>2048||(uint64_t)width*height>2097152||rotation>270||rotation%90 ||
-       source_width!=(rotation%180?height:width) || source_height!=(rotation%180?width:height) ||
-       pitch<source_width*4 || pitch>16384)return 0;
-    for(unsigned y0=0;y0<height;y0+=16)for(unsigned x0=0;x0<width;x0+=16)
-        for(unsigned y=y0;y<height&&y<y0+16;++y)for(unsigned x=x0;x<width&&x<x0+16;++x) {
-            unsigned sx=x,sy=y;
-            if(rotation==90){sx=source_width-1-y;sy=x;}
-            else if(rotation==180){sx=source_width-1-x;sy=source_height-1-y;}
-            else if(rotation==270){sx=y;sy=source_height-1-x;}
-            uint32_t pixel;memcpy(&pixel,(const char*)source+(size_t)sy*pitch+sx*4,4);
-            out[(size_t)y*width+x]=pixel|UINT32_C(0xff000000);
-        }
-    return 1;
+    return rotation>270 || rotation%90 ? -1 : (int)((4-rotation/90)%4);
 }
 #endif

@@ -20,17 +20,27 @@ a physical plane in this mode.
 
 ## Presentation and ownership
 
-The private Weston waits its existing rendering fences, then a single worker
-copies/rotates the finished linear buffer into one of three size-sealed memfds.
-This adds a bounded final-frame CPU copy and must be measured. The host imports
-these as `wl_shm`, not GPU DMA-BUFs, so it cannot retain a Mali allocation past
-the producer lifetime. The empty input region leaves native input unchanged.
+The first version copied/rotated finished buffers into three sealed memfds and
+was tested with real Chromium: native scrolling and keyboard were visible,
+511 feedback completions and releases were received, and Home preserved data,
+host and boot. It is superseded rather than promoted: a full-frame CPU transfer
+adds unnecessary overhead.
+
+Protocol v2 instead imports the fenced linear XRGB DMA-BUF through the system
+compositor's advertised linux-dmabuf v3 interface. Import uses asynchronous
+`create`, not fatal `create_immed`; failure remains local to the experiment.
+The surface buffer transform replaces CPU rotation. Three explicit producer
+leases retain GBM buffers until both presentation/discard and buffer release.
+There is no CPU frame readback or added pixel copy in this version. The empty
+input region leaves native input unchanged.
 
 `wp_presentation.presented` advances the private compositor frame. A separate
 `wl_buffer.release` permits slot reuse. The protocol validates session,
 generation, geometry epoch and monotonically increasing frame serials. It fails
-after two seconds without completion, not by reusing a live buffer. Existing
-display leases still withdraw the child surface on system takeover.
+after two seconds without completion, not by reusing a live buffer. Teardown
+detaches and drains the host surface before acknowledging resource release.
+A failed drain retains producer buffers and withholds the release proof.
+Existing display leases still withdraw the child surface on system takeover.
 
 The build requires `CHROMIUM_PARENT_SURFACE_TRIAL=1`; manifest and marker bind
 the backend, and ordinary packages reject it. GPU, format, kernel, boot, device
@@ -42,4 +52,5 @@ presentation protocol; no runtime CPU fallback is introduced.
 - ARM64 backend compile with `-Wall -Wextra -Werror`: passed.
 - ARM64 JSAPI syntax check: passed.
 - Protocol/rotation tests with ASan/UBSan: passed (non-PIE host runner).
-- Real Chromium integration and physical static/scroll flicker: pending.
+- Real Chromium integration (v1 SHM): passed; physical flicker not confirmed.
+- v2 DMA-BUF integration and physical static/scroll flicker: pending.

@@ -11,7 +11,7 @@ class Parent(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);manifest=self.candidate()
             with self.assertRaises(AssertionError):verify_runtime(root,manifest)
-            (root/'parent-surface-policy').write_text('trial-v1\n')
+            (root/'parent-surface-policy').write_text('trial-v2\n')
             (root/'parent-surface-policy').chmod(0o644)
             self.assertTrue(verify_runtime(root,manifest))
             verify_launch(manifest,True,600)

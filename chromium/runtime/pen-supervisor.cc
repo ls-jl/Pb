@@ -947,7 +947,7 @@ int main(int argc, char** argv) {
   const auto parentSocket=env("CHROMIUM_PARENT_SOCKET"),parentRotation=env("CHROMIUM_PARENT_ROTATION");
   common.erase("CHROMIUM_PARENT_SOCKET");common.erase("CHROMIUM_PARENT_ROTATION");
   bool parentTrial=false;
-  if(!runtimeMarker(root,"parent-surface-policy","trial-v1\n",parentTrial) || parentTrial!=!parentSocket.empty())return 2;
+  if(!runtimeMarker(root,"parent-surface-policy","trial-v2\n",parentTrial) || parentTrial!=!parentSocket.empty())return 2;
   if(!parentSocket.empty() && (env("CHROMIUM_PEN_DIAGNOSTICS")!="1" || timeout<15 || timeout>3600 ||
       parentSocket!="/run/pen-parent-"+session+"/display.sock" ||
       (parentRotation!="0" && parentRotation!="90" && parentRotation!="180" && parentRotation!="270")))return 2;

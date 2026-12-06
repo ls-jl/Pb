@@ -63,6 +63,10 @@ struct pen_frame {
     pixman_image_t *image;
     struct gbm_bo *bo;
 };
+struct pen_parent_frame {
+    struct pen_frame frame;
+    bool used,presented,released,cpu;
+};
 
 struct pen_backend {
     struct weston_backend base;
@@ -103,6 +107,7 @@ struct pen_output {
     struct pen_frame *kms_frame;
     uint64_t kms_started;
     struct pen_frame *parent_frame;
+    struct pen_parent_frame parent_leases[3],*parent_active;
     uint64_t parent_started;
     struct wl_event_source *fence_source, *fence_timer;
     int fence_fd;
@@ -514,19 +519,29 @@ static int complete_present(struct pen_output *output, struct pen_frame *frame,u
     return 0;
 }
 
+static void parent_retire(void *data,void *token)
+{
+    struct pen_backend *b=data;
+    struct pen_parent_frame *lease=token;
+    if(!b->output || !lease || !lease->used)return;
+    lease->released=true;
+    if(lease->presented){if(!lease->cpu)frame_free(b->output,&lease->frame);memset(lease,0,sizeof(*lease));}
+}
 static void parent_done(void *data,int result,int visible,uint64_t stamp)
 {
     struct pen_backend *b=data;
     struct pen_output *output=b->output;
     if(!output)return;
     if(result){presentation_failed(output);return;}
-    struct pen_frame *frame=output->parent_frame;
-    if(!frame){errno=EPROTO;presentation_failed(output);return;}
-    output->parent_frame=NULL;
-    if(!visible){complete_present(output,frame,output->parent_started,false);return;}
+    struct pen_parent_frame *lease=output->parent_active;
+    if(!lease){errno=EPROTO;presentation_failed(output);return;}
+    output->parent_frame=NULL;output->parent_active=NULL;
+    lease->presented=true;if(lease->released)parent_retire(b,lease);
+    if(!visible){output->frame_invalid=true;
+        weston_compositor_read_presentation_clock(b->compositor,&output->presented);
+        wl_event_source_timer_update(output->finish_timer,17);return;}
     const uint64_t now=monotonic_ns();
     if(!stamp || stamp>now || now-stamp>2000000000ULL){errno=EPROTO;presentation_failed(output);return;}
-    if(b->use_gl){frame_free(output,&output->gpu);output->gpu=*frame;memset(frame,0,sizeof(*frame));}
     output->frame_invalid=false;
     output->presented=(struct timespec){.tv_sec=stamp/1000000000ULL,.tv_nsec=stamp%1000000000ULL};
     pen_rotation_presented(output->rotation,output->geometry_epoch);
@@ -592,20 +607,31 @@ static int present(struct pen_output *output,struct pen_frame *frame)
     if(output->kms_frame){errno=EBUSY;presentation_failed(output);return -1;}
     if(!display_current(b,start)) {
         if(display_refresh(b)<0)return -1;
-        if(!display_current(b,monotonic_ns()))return complete_present(output,frame,start,false);
+        if(!display_current(b,monotonic_ns())) {
+            if(!b->parent_mode)return complete_present(output,frame,start,false);
+            if(frame->bo)frame_free(output,frame);
+            output->frame_invalid=true;
+            weston_compositor_read_presentation_clock(b->compositor,&output->presented);
+            wl_event_source_timer_update(output->finish_timer,17);return 0;
+        }
     }
     struct pen_frame_timing *timing=pen_trace_current(output->trace);
     if(timing)timing->atomic_begin_ns=start;
     if(b->parent) {
         if(output->parent_frame){errno=EBUSY;presentation_failed(output);return -1;}
+        struct pen_parent_frame *lease=NULL;
+        for(unsigned i=0;i<3;++i)if(!output->parent_leases[i].used){lease=&output->parent_leases[i];break;}
+        if(!lease){errno=ENOBUFS;presentation_failed(output);return -1;}
         int fd=-1;unsigned offset=0;
         if(frame->bo){fd=gbm_bo_get_fd(frame->bo);offset=gbm_bo_get_offset(frame->bo,0);}
         else if(drmPrimeHandleToFD(b->kms.fd,frame->handle,DRM_CLOEXEC|DRM_RDWR,&fd))fd=-1;
-        output->parent_frame=frame;output->parent_started=start;
-        int result=fd<0?-1:pen_parent_submit(b->parent,fd,frame->pitch,offset,output->geometry_epoch);
+        lease->frame=*frame;lease->used=true;lease->cpu=!frame->bo;
+        output->parent_frame=&lease->frame;output->parent_active=lease;output->parent_started=start;
+        int result=fd<0?-1:pen_parent_submit(b->parent,fd,frame->pitch,offset,output->geometry_epoch,lease);
         if(fd>=0)close(fd);
-        if(result){output->parent_frame=NULL;presentation_failed(output);return -1;}
+        if(result){output->parent_frame=NULL;output->parent_active=NULL;memset(lease,0,sizeof(*lease));presentation_failed(output);return -1;}
         b->parent_last_fb=frame->fb;
+        if(frame->bo)memset(frame,0,sizeof(*frame));
         return 0;
     }
     int result=pen_kms_present(&b->kms,frame->fb,-1);
@@ -945,8 +971,16 @@ static int disable(struct weston_output *base)
     if (output->refresh_watch>=0) {close(output->refresh_watch);output->refresh_watch=-1;}
     if (output->refresh_dir>=0) {close(output->refresh_dir);output->refresh_dir=-1;}
     cancel_fence_sources(output);
-    if(b->parent){pen_parent_close(b->parent);b->parent=NULL;output->parent_frame=NULL;
-        frame_free(output,&output->pending);}
+    if(b->parent){
+        output->parent_frame=NULL;output->parent_active=NULL;
+        for(unsigned i=0;i<3;++i)if(output->parent_leases[i].used){
+            output->parent_leases[i].presented=true;
+            if(output->parent_leases[i].released)parent_retire(b,&output->parent_leases[i]);
+        }
+        int result=pen_parent_close(b->parent);b->parent=NULL;
+        if(result){b->retain_scanout=true;weston_log("Pen parent compositor drain failed; retaining frame leases\n");return -1;}
+        frame_free(output,&output->pending);
+    }
     if (!b->parent_mode && pen_kms_disable(&b->kms)) {
         log_kms_failure(&b->kms, "disable");
         b->retain_scanout = true;
@@ -1493,9 +1527,9 @@ WL_EXPORT int weston_backend_init(struct weston_compositor *c, struct weston_bac
         int rotation;
         if(env_number("CHROMIUM_PARENT_ROTATION",0,270,&rotation) || rotation%90)goto fail_renderer;
         b->parent=pen_parent_open(wl_display_get_event_loop(c->wl_display),getenv("CHROMIUM_PARENT_SOCKET"),
-            getenv("CHROMIUM_SESSION_ID"),b->generation,width,height,(unsigned)rotation,parent_done,b);
+            getenv("CHROMIUM_SESSION_ID"),b->generation,width,height,(unsigned)rotation,parent_done,parent_retire,b);
         if(!b->parent)goto fail_renderer;
-        weston_log("Pen parent compositor ready: plane=none protocol=wl_shm+presentation slots=3\n");
+        weston_log("Pen parent compositor ready: plane=none protocol=dmabuf+presentation slots=3\n");
     }
     weston_log("Pen cooperative backend: crtc=%u plane=%u zpos=%llu scanout=%dx%d+%d+%d renderer=%s input=%s; foreground arbitration not yet accepted\n",
         b->kms.crtc, b->kms.plane, (unsigned long long)b->kms.zpos, width, height, x, y,

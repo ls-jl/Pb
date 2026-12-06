@@ -64,6 +64,9 @@ struct Wl {
    *subcompositor=nullptr,*subsurface=nullptr,*shm=nullptr,*pool=nullptr,*buffer=nullptr,*region=nullptr,*callback=nullptr;
  Interface presentation{},feedback{};Message presentationMethods[2]{},presentationEvents[1]{},feedbackEvents[3]{};
  const Interface* feedbackTypes[2]{};const Interface* outputTypes[1]{};
+ Interface dmabuf{},params{};Message dmaMethods[2]{},dmaEvents[2]{},paramMethods[4]{},paramEvents[2]{};
+ const Interface* paramNewTypes[1]{};const Interface* bufferNewTypes[1]{};
+ const Interface* immediateTypes[5]{};
  template<class T> bool symbol(T& target,const char* name){target=reinterpret_cast<T>(dlsym(module,name));return target!=nullptr;}
  bool load() {
   module=dlopen("libwayland-client.so.0",RTLD_NOLOAD|RTLD_NOW);if(!module)return false;
@@ -90,6 +93,14 @@ struct Wl {
   feedbackEvents[0]={"sync_output","o",outputTypes};feedbackEvents[1]={"presented","uuuuuuu",nullptr};
   feedbackEvents[2]={"discarded","",nullptr};
   presentation={"wp_presentation",1,2,presentationMethods,1,presentationEvents};
+  paramNewTypes[0]=&params;bufferNewTypes[0]=buffer;immediateTypes[0]=buffer;
+  dmaMethods[0]={"destroy","",nullptr};dmaMethods[1]={"create_params","n",paramNewTypes};
+  dmaEvents[0]={"format","u",nullptr};dmaEvents[1]={"modifier","3uuu",nullptr};
+  paramMethods[0]={"destroy","",nullptr};paramMethods[1]={"add","huuuuu",nullptr};
+  paramMethods[2]={"create","iiuu",nullptr};paramMethods[3]={"create_immed","2niiuu",immediateTypes};
+  paramEvents[0]={"created","n",bufferNewTypes};paramEvents[1]={"failed","",nullptr};
+  params={"zwp_linux_buffer_params_v1",3,4,paramMethods,2,paramEvents};
+  dmabuf={"zwp_linux_dmabuf_v1",3,2,dmaMethods,2,dmaEvents};
   return ok;
  }
  bool is(void* proxy,const Interface* iface) {const Interface* value=nullptr;if(!readable(proxy,sizeof(value)))return false;memcpy(&value,proxy,sizeof(value));return value==iface;}
@@ -97,23 +108,25 @@ struct Wl {
  ~Wl(){if(module)dlclose(module);}
 };
 struct Probe:public std::enable_shared_from_this<Probe> {
+ struct Bindings;struct Feedback;
+ Bindings* bindings=nullptr;void* childSurface=nullptr;std::vector<Feedback>* feedbackList=nullptr;
  std::string workdir,runtime,session,path;
  int listener=-1,client=-1,directory=-1,nativeRotation=0,expectedWidth=0,expectedHeight=0;
  struct pen_parent_packet hello{};
  struct pen_touch_lease acceptedLease{};uint32_t acceptedGeneration=0;
  uint64_t connection=0,lastSerial=0;
- bool clientReady=false,shown=false,clientBroken=false,ownerSeen=false;
+ bool clientReady=false,shown=false,clientBroken=false,ownerSeen=false,hiding=false;
  Wl api;void* host=nullptr;void* parent=nullptr;void* window=nullptr;
  int width=0,height=0,x=0,y=0;
  void (*requestRender)(void*)=nullptr;
  std::thread thread;std::atomic<bool> quit{false},needCommit{false},geometryReady{false};
- std::atomic<uint64_t> submitted{0},presented{0},released{0};
+ std::atomic<uint64_t> submitted{0},presented{0},released{0},discarded{0};
  std::mutex mutex,lifecycle;std::string phase="new";
- struct Slot {void* proxy=nullptr;bool busy=false;Probe* owner=nullptr;pen_parent_packet sent{};uint64_t connection=0;};
+ struct Slot {void *proxy=nullptr,*params=nullptr;bool busy=false;Probe* owner=nullptr;pen_parent_packet sent{};uint64_t connection=0;};
  Slot slots[PEN_PARENT_SLOTS];
  void status(const char* s){std::lock_guard<std::mutex> lock(mutex);if(phase==s)return;phase=s;
   std::ostringstream out;out<<"{\"session\":\""<<session<<"\",\"phase\":\""<<phase
-   <<"\",\"submitted\":"<<submitted<<",\"presented\":"<<presented<<",\"released\":"<<released<<"}";
+   <<"\",\"submitted\":"<<submitted<<",\"presented\":"<<presented<<",\"released\":"<<released<<",\"discarded\":"<<discarded<<"}";
   browser::process::writeSessionValue(workdir,"parent-display-status",out.str());}
  bool initialize() {
   std::lock_guard<std::mutex> lock(lifecycle);if(quit)return false;
@@ -149,6 +162,7 @@ struct Probe:public std::enable_shared_from_this<Probe> {
   else if(!strcmp(name,"wl_subcompositor")){type=a.subcompositor;target=&state->subcompositor;}
   else if(!strcmp(name,"wl_shm")){type=a.shm;target=&state->shm;}
   else if(!strcmp(name,"wp_presentation")){type=&a.presentation;target=&state->presentation;}
+  else if(!strcmp(name,"zwp_linux_dmabuf_v1")){type=&a.dmabuf;target=&state->dmabuf;requested=3;}
   if(!target||*target||version<requested)return;
   Arg args[4]{};args[0].u=id;args[1].s=name;args[2].u=requested;
   *target=a.make(state->registry,0,args,type,requested);
@@ -160,7 +174,14 @@ struct Probe:public std::enable_shared_from_this<Probe> {
    static void(*listener[])(void)={reinterpret_cast<void(*)(void)>(clockId)};
    a.listen(*target,listener,state);
   }
+  if(target==&state->dmabuf && *target){
+   static void(*listener[])(void)={reinterpret_cast<void(*)(void)>(dmaFormat),reinterpret_cast<void(*)(void)>(dmaModifier)};
+   a.listen(*target,listener,state);
+  }
  }
+ static void dmaFormat(void* data,void*,uint32_t format){if(format==PEN_PARENT_XRGB)static_cast<Bindings*>(data)->xrgb=true;}
+ static void dmaModifier(void* data,void*,uint32_t format,uint32_t hi,uint32_t lo){
+  if(format==PEN_PARENT_XRGB&&!hi&&!lo)static_cast<Bindings*>(data)->linear=true;}
  static void format(void*,void*,uint32_t){}
  static void removed(void*,void*,uint32_t){}
  static void syncDone(void* data,void*,uint32_t){*static_cast<bool*>(data)=true;}
@@ -173,16 +194,18 @@ struct Probe:public std::enable_shared_from_this<Probe> {
  }
  static void discardedFrame(void* data,void*){finishFeedback(static_cast<Frame*>(data),0);}
  static void finishFeedback(Frame* f,uint64_t stamp){f->done=true;auto* self=f->owner;
+  if(!stamp)++self->discarded;
   if(self->client>=0 && self->connection==f->connection){
    auto reply=f->packet;reply.kind=PEN_PARENT_PRESENTED;reply.presented_ns=stamp;
    reply.visible=stamp!=0;if(pen_parent_send(self->client,&reply,nullptr,0))self->clientBroken=true;++self->presented;}}
  static void release(void* data,void* proxy){auto* slot=static_cast<Slot*>(data);if(slot->proxy!=proxy || !slot->busy)return;
   slot->busy=false;auto* self=slot->owner;
   if(self->client>=0&&slot->connection==self->connection){auto reply=slot->sent;reply.kind=PEN_PARENT_RELEASE;if(pen_parent_send(self->client,&reply,nullptr,0))self->clientBroken=true;}
+  self->api.dispose(slot->proxy);
   ++self->released;}
  static void clockId(void* data,void*,uint32_t clock){static_cast<Bindings*>(data)->clock=clock;}
- struct Bindings {Probe* self;void *queue=nullptr,*registry=nullptr,*compositor=nullptr,*subcompositor=nullptr,*shm=nullptr,*presentation=nullptr;
-  uint32_t clock=UINT32_MAX;};
+ struct Bindings {Probe* self;void *queue=nullptr,*registry=nullptr,*compositor=nullptr,*subcompositor=nullptr,*shm=nullptr,*presentation=nullptr,*dmabuf=nullptr;
+  uint32_t clock=UINT32_MAX;bool xrgb=false,linear=false;};
  bool pump(Bindings& b,int delay=2) {
   if(api.pending(host,b.queue)<0)return false;
   while(api.prepare(host,b.queue)!=0){if(api.pending(host,b.queue)<0)return false;}
@@ -206,6 +229,7 @@ struct Probe:public std::enable_shared_from_this<Probe> {
   close(fd);return n>0?std::string(data,size_t(n)):std::string();
  }
  bool allowed() {
+  if(readSmall("browser-stop.request")==session)return false;
   auto value=readSmall("display-generation");
   const auto generation=pen_display_generation(value.c_str(),session.c_str());
   struct pen_display_lease lease{};const uint64_t ns=now()*1000000;
@@ -233,55 +257,73 @@ struct Probe:public std::enable_shared_from_this<Probe> {
   if(valid&&!alive)flock(fd,LOCK_UN);
   close(fd);if(alive)ownerSeen=true;return alive||!ownerSeen;
  }
- void clearSlots(){for(auto& slot:slots){api.dispose(slot.proxy);slot.busy=false;}}
+ void clearSlots(){for(auto& slot:slots){api.dispose(slot.proxy);api.dispose(slot.params);slot.busy=false;}}
  bool configure(Bindings& b,const pen_parent_packet& packet,int* fds,unsigned count) {
-  bool valid=count==PEN_PARENT_SLOTS && packet.kind==PEN_PARENT_HELLO && !packet.serial &&
-   packet.width==unsigned(width)&&packet.height==unsigned(height)&&packet.rotation==unsigned(nativeRotation)&&
+  (void)b;
+  bool valid=count==0 && packet.kind==PEN_PARENT_HELLO && !packet.serial &&
+   packet.width==unsigned(nativeRotation%180?height:width)&&packet.height==unsigned(nativeRotation%180?width:height)&&packet.rotation==unsigned(nativeRotation)&&
    !memcmp(packet.session,session.data(),32)&&
    packet.generation==pen_display_generation(readSmall("display-generation").c_str(),session.c_str());
-  for(unsigned i=0;i<count;++i){struct stat st{};int seals=fcntl(fds[i],F_GET_SEALS);
-   valid=valid&&!fstat(fds[i],&st)&&S_ISREG(st.st_mode)&&st.st_uid==geteuid()&&
-    st.st_size==int64_t(packet.stride)*packet.height&&seals>=0&&(seals&(F_SEAL_GROW|F_SEAL_SHRINK))==(F_SEAL_GROW|F_SEAL_SHRINK);}
-  if(valid)for(unsigned i=0;i<count;++i){
-   auto& slot=slots[i];slot.owner=this;slot.connection=connection;
-   Arg args[6]{};args[1].h=fds[i];args[2].i=packet.stride*packet.height;
-   void* pool=api.make(b.shm,0,args,api.pool,1);
-   if(!pool){valid=false;break;}
-   memset(args,0,sizeof(args));args[2].i=width;args[3].i=height;args[4].i=packet.stride;
-   slot.proxy=api.make(pool,0,args,api.buffer,1);api.dispose(pool,1);
-   static void(*releaseListener[])(void)={reinterpret_cast<void(*)(void)>(release)};
-   if(!slot.proxy||api.listen(slot.proxy,releaseListener,&slot)){valid=false;break;}
-  }
   for(unsigned i=0;i<count;++i)close(fds[i]);
   if(!valid){clearSlots();return false;}
   hello=packet;auto reply=packet;reply.kind=PEN_PARENT_READY;
   clientReady=pen_parent_send(client,&reply,nullptr,0)==0;status(clientReady?"ready":"hello-reply-failed");return clientReady;
  }
  struct Feedback {void* proxy;std::unique_ptr<Frame> frame;};
+ static void imported(void* data,void*,void* buffer){
+  auto* slot=static_cast<Slot*>(data);auto* self=slot->owner;self->api.dispose(slot->params);
+  slot->proxy=buffer;
+  static void(*listener[])(void)={reinterpret_cast<void(*)(void)>(release)};
+  if(self->api.listen(buffer,listener,slot) || !self->attach(*slot)){self->clientBroken=true;}
+ }
+ static void importFailed(void* data,void*){
+  auto* slot=static_cast<Slot*>(data);slot->owner->api.dispose(slot->params);
+  slot->owner->status("dma-import-failed");slot->owner->clientBroken=true;
+ }
+ bool attach(Slot& slot) {
+  if(client<0 || slot.connection!=connection || hiding || !allowed()) {
+   auto reply=slot.sent;reply.kind=PEN_PARENT_PRESENTED;reply.visible=0;reply.presented_ns=0;
+   if(client>=0 && slot.connection==connection && pen_parent_send(client,&reply,nullptr,0))return false;
+   release(&slot,slot.proxy);return true;
+  }
+  Arg args[4]{};args[0].o=slot.proxy;api.send(childSurface,1,args);
+  args[0].i=0;args[1].i=0;args[2].i=width;args[3].i=height;api.send(childSurface,2,args);
+  memset(args,0,sizeof(args));args[0].o=childSurface;
+  Feedback f;f.frame.reset(new Frame{this,slot.sent,connection,false});
+  f.proxy=api.make(bindings->presentation,1,args,&api.feedback,1);
+  static void(*feedbackListener[])(void)={reinterpret_cast<void(*)(void)>(syncOutput),
+   reinterpret_cast<void(*)(void)>(presentedFrame),reinterpret_cast<void(*)(void)>(discardedFrame)};
+  if(!f.proxy||api.listen(f.proxy,feedbackListener,f.frame.get())){if(f.proxy)api.destroy(f.proxy);return false;}
+  feedbackList->push_back(std::move(f));api.send(childSurface,6,nullptr);shown=true;++submitted;return true;
+ }
  bool receive(Bindings& b,void* surface,std::vector<Feedback>& feedbacks) {
   pen_parent_packet packet{};int fds[PEN_PARENT_SLOTS];unsigned count=0;
   int n=pen_parent_receive(client,&packet,fds,&count);if(n==0)return true;if(n<0)return false;
   if(!clientReady)return configure(b,packet,fds,count);
-  for(unsigned i=0;i<count;++i)close(fds[i]);
-  if(count || !pen_parent_same(&packet,&hello))return false;
-  if(packet.kind==PEN_PARENT_HIDE){Arg args[3]{};api.send(surface,1,args);api.send(surface,6,nullptr);shown=false;return true;}
-  if(packet.kind!=PEN_PARENT_FRAME || packet.serial<=lastSerial || !packet.epoch || slots[packet.slot].busy || feedbacks.size()>=8)return false;
+  if(!pen_parent_same(&packet,&hello)){for(unsigned i=0;i<count;++i)close(fds[i]);return false;}
+  if(packet.kind==PEN_PARENT_HIDE && !count){Arg args[3]{};api.send(surface,1,args);api.send(surface,6,nullptr);shown=false;hiding=true;return true;}
+  if(packet.kind!=PEN_PARENT_FRAME || count!=1 || packet.serial<=lastSerial || !packet.epoch || slots[packet.slot].busy || feedbacks.size()>=8) {
+   for(unsigned i=0;i<count;++i)close(fds[i]);return false;}
+  const int fd=fds[0];struct stat st{};
+  if(packet.source_pitch<packet.width*4 || fstat(fd,&st) || st.st_size<0 ||
+     uint64_t(packet.source_pitch)*packet.height+packet.source_offset>uint64_t(st.st_size) ||
+     uint64_t(packet.source_pitch)*packet.height+packet.source_offset>32*1024*1024) {close(fd);return false;}
   lastSerial=packet.serial;
-  if(!allowed()) {
+  hiding=false;
+  if(!allowed()) {close(fd);
    auto reply=packet;reply.kind=PEN_PARENT_PRESENTED;reply.visible=0;reply.presented_ns=0;
    if(pen_parent_send(client,&reply,nullptr,0))return false;
    reply.kind=PEN_PARENT_RELEASE;return pen_parent_send(client,&reply,nullptr,0)==0;
   }
   auto& slot=slots[packet.slot];slot.busy=true;slot.sent=packet;slot.connection=connection;
-  Arg args[4]{};args[0].o=slot.proxy;api.send(surface,1,args);
-  args[0].i=0;args[1].i=0;args[2].i=width;args[3].i=height;api.send(surface,2,args);
-  memset(args,0,sizeof(args));args[0].o=surface;
-  Feedback f;f.frame.reset(new Frame{this,packet,connection,false});
-  f.proxy=api.make(b.presentation,1,args,&api.feedback,1);
-  static void(*feedbackListener[])(void)={reinterpret_cast<void(*)(void)>(syncOutput),
-   reinterpret_cast<void(*)(void)>(presentedFrame),reinterpret_cast<void(*)(void)>(discardedFrame)};
-  if(!f.proxy||api.listen(f.proxy,feedbackListener,f.frame.get())){if(f.proxy)api.destroy(f.proxy);return false;}
-  feedbacks.push_back(std::move(f));api.send(surface,6,nullptr);shown=true;++submitted;return true;
+  slot.owner=this;Arg args[6]{};slot.params=api.make(b.dmabuf,1,args,&api.params,3);
+  if(!slot.params){close(fd);return false;}
+  static void(*listener[])(void)={reinterpret_cast<void(*)(void)>(imported),reinterpret_cast<void(*)(void)>(importFailed)};
+  if(api.listen(slot.params,listener,&slot)){close(fd);return false;}
+  args[0].h=fd;args[1].u=0;args[2].u=packet.source_offset;args[3].u=packet.source_pitch;
+  args[4].u=0;args[5].u=0;api.send(slot.params,1,args);close(fd);
+  args[0].i=packet.width;args[1].i=packet.height;args[2].u=packet.format;args[3].u=0;
+  api.send(slot.params,2,args);return true;
  }
  void run() {
   Bindings b{this};void *wrapped=nullptr,*surface=nullptr,*sub=nullptr;
@@ -295,39 +337,53 @@ struct Probe:public std::enable_shared_from_this<Probe> {
    if(!b.registry){status("registry-failed");break;}
    static void(*registryListener[])(void)={reinterpret_cast<void(*)(void)>(global),reinterpret_cast<void(*)(void)>(removed)};
    api.listen(b.registry,registryListener,&b);
-   if(!sync(b,wrapped)||!sync(b,wrapped)||!b.compositor||!b.subcompositor||!b.shm||!b.presentation||b.clock!=CLOCK_MONOTONIC){status("parent-capability-missing");break;}
+   if(!sync(b,wrapped)||!sync(b,wrapped)||!b.compositor||!b.subcompositor||!b.presentation||!b.dmabuf||!b.xrgb||!b.linear||b.clock!=CLOCK_MONOTONIC){status("parent-capability-missing");break;}
    surface=api.make(b.compositor,0,args,api.surface,4);
    args[1].o=surface;args[2].o=parent;sub=api.make(b.subcompositor,1,args,api.subsurface,1);
    if(!surface||!sub){status("child-create-failed");break;}
    args[0].i=x;args[1].i=y;api.send(sub,1,args);
    args[0].o=parent;api.send(sub,3,args);api.send(sub,5,nullptr);
+   args[0].i=pen_parent_buffer_transform(nativeRotation);api.send(surface,7,args);
    memset(args,0,sizeof(args));void* region=api.make(b.compositor,1,args,api.region,1);
    args[0].o=region;api.send(surface,5,args);api.dispose(region);
+   bindings=&b;childSurface=surface;feedbackList=&feedbacks;
    needCommit=true;
    {auto self=shared_from_this();JQuick::sp<JQuick::Handler> h=new JQuick::Handler(JQuick::Looper::getMainLooper());
     h->post(new JQuick::std::FunctionalTask([self]{if(!self->quit&&self->needCommit.exchange(false))self->requestRender(self->window);}));}
    status("listening");uint64_t checked=0;
    while(!quit) {
     if(now()-checked>=50) {
-     checked=now();if(readSmall("browser-session")!=session || readSmall("browser-stop.request")==session || !ownerAlive())break;
+     checked=now();if(readSmall("browser-session")!=session || !ownerAlive())break;
      if(shown&&!allowed()) {memset(args,0,sizeof(args));api.send(surface,1,args);api.send(surface,6,nullptr);shown=false;}
     }
     if(!acceptClient()){status("accept-failed");break;}
     if(client>=0&&(clientBroken||!receive(b,surface,feedbacks))) {
      close(client);client=-1;clientReady=false;++connection;
      memset(args,0,sizeof(args));api.send(surface,1,args);api.send(surface,6,nullptr);shown=false;
+     uint64_t end=now()+1500;
+     while(now()<end && std::any_of(std::begin(slots),std::end(slots),[](const Slot& s){return s.params!=nullptr;}))if(!pump(b,10))break;
      for(auto& f:feedbacks)api.destroy(f.proxy);feedbacks.clear();clearSlots();
     }
     if(!pump(b,feedbacks.empty()?10:2)){status("parent-disconnected");break;}
     for(auto it=feedbacks.begin();it!=feedbacks.end();) {
      if(it->frame->done){api.destroy(it->proxy);it=feedbacks.erase(it);}else ++it;
     }
+    if(hiding && clientReady && feedbacks.empty() &&
+       std::none_of(std::begin(slots),std::end(slots),[](const Slot& s){return s.busy;})) {
+     if(!sync(b,wrapped))break;
+     auto reply=hello;reply.kind=PEN_PARENT_DRAINED;
+     if(pen_parent_send(client,&reply,nullptr,0))clientBroken=true;
+     hiding=false;
+    }
    }
   }while(false);
   } catch(...) {status("parent-worker-failed");}
   if(surface){Arg args[3]{};api.send(surface,1,args);api.send(surface,6,nullptr);api.flush(host);}
+  hiding=true;
+  {uint64_t end=now()+1500;while(now()<end&&std::any_of(std::begin(slots),std::end(slots),[](const Slot& s){return s.params!=nullptr;}))if(!pump(b,10))break;}
   for(auto& f:feedbacks)api.destroy(f.proxy);clearSlots();
   api.dispose(sub);api.dispose(surface);api.dispose(b.subcompositor);
+  api.dispose(b.dmabuf);
   if(b.shm)api.destroy(b.shm);if(b.compositor)api.destroy(b.compositor);
   api.dispose(b.presentation);
   if(b.registry)api.destroy(b.registry);if(wrapped)api.wrapperDestroy(wrapped);if(b.queue)api.queueDestroy(b.queue);

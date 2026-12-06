@@ -8,27 +8,19 @@
 
 static struct pen_parent_packet hello(void)
 {
-    struct pen_parent_packet p={.magic=PEN_PARENT_MAGIC,.version=1,.size=sizeof(p),
+    struct pen_parent_packet p={.magic=PEN_PARENT_MAGIC,.version=2,.size=sizeof(p),
         .kind=PEN_PARENT_HELLO,.generation=7,.slots=PEN_PARENT_SLOTS,
-        .width=80,.height=64,.stride=320,.format=PEN_PARENT_ARGB};
+        .width=80,.height=64,.stride=320,.format=PEN_PARENT_XRGB};
     memset(p.session,'a',sizeof(p.session));return p;
 }
 static void rotations(void)
 {
-    uint32_t src[80*64],out[80*64];
-    for(unsigned y=0;y<64;++y)for(unsigned x=0;x<80;++x)src[y*80+x]=(y<<8)|x;
-    for(unsigned angle=0;angle<360;angle+=90){
-        unsigned w=angle%180?64:80,h=angle%180?80:64;
-        assert(pen_parent_copy(out,w,h,src,80,64,320,angle));
-        for(unsigned y=0;y<h;++y)for(unsigned x=0;x<w;++x){
-            unsigned sx=x,sy=y;
-            switch(angle){case 90:sx=79-y;sy=x;break;case 180:sx=79-x;sy=63-y;break;case 270:sx=y;sy=63-x;break;}
-            assert(out[y*w+x]==(src[sy*80+sx]|0xff000000));
-        }
-    }
-    assert(!pen_parent_copy(out,80,64,src,80,64,319,0));
-    assert(!pen_parent_copy(out,80,64,src,80,64,320,45));
-    assert(!pen_parent_copy(out,2048,2048,src,2048,2048,8192,0));
+    assert(pen_parent_buffer_transform(0)==0);
+    assert(pen_parent_buffer_transform(90)==3);
+    assert(pen_parent_buffer_transform(180)==2);
+    assert(pen_parent_buffer_transform(270)==1);
+    assert(pen_parent_buffer_transform(45)==-1);
+    assert(pen_parent_buffer_transform(360)==-1);
 }
 int main(void)
 {

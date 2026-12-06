@@ -31,7 +31,7 @@ def verify_runtime(root, manifest):
     enabled = verify_manifest(manifest)
     assert not marker.is_symlink() and marker.exists() == enabled
     if enabled:
-        assert marker.read_bytes() == b'trial-v1\n' and not marker.stat().st_mode & 0o022
+        assert marker.read_bytes() == b'trial-v2\n' and not marker.stat().st_mode & 0o022
     return enabled
 
 

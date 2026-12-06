@@ -2,6 +2,7 @@
 #include "../platform/pen-parent.c"
 #include <assert.h>
 static unsigned callbacks,failures;
+static void retired(void *data,void *token){(void)data;(void)token;}
 static void done(void *data,int result,int visible,uint64_t ns)
 {
     (void)data;++callbacks;if(result)++failures;
@@ -11,11 +12,9 @@ static struct pen_parent *context(struct wl_event_loop *loop,int *peer)
 {
     int pair[2];assert(!socketpair(AF_UNIX,SOCK_SEQPACKET|SOCK_CLOEXEC|SOCK_NONBLOCK,0,pair));
     struct pen_parent *p=calloc(1,sizeof(*p));assert(p);
-    p->socket=pair[0];*peer=pair[1];p->event=p->job_fd=p->source_fd=-1;
-    p->copy_slot=0;p->inflight=true;p->done=done;
-    for(unsigned i=0;i<PEN_PARENT_SLOTS;++i)p->slots[i].fd=-1;
-    p->hello=(struct pen_parent_packet){.magic=PEN_PARENT_MAGIC,.version=1,.size=sizeof(p->hello),
-        .kind=PEN_PARENT_HELLO,.generation=1,.slots=3,.width=80,.height=64,.stride=320,.format=PEN_PARENT_ARGB};
+    p->socket=pair[0];*peer=pair[1];p->inflight=true;p->done=done;p->retire=retired;
+    p->hello=(struct pen_parent_packet){.magic=PEN_PARENT_MAGIC,.version=2,.size=sizeof(p->hello),
+        .kind=PEN_PARENT_HELLO,.generation=1,.slots=3,.width=80,.height=64,.stride=320,.format=PEN_PARENT_XRGB};
     memset(p->hello.session,'a',32);
     p->current=p->hello;p->current.kind=PEN_PARENT_FRAME;p->current.serial=1;p->current.epoch=7;
     p->slots[0].serial=1;p->slots[0].busy=true;

@@ -1028,7 +1028,7 @@ public:
             }
         }
         if (!gpuStartupOverride.empty()) env["CHROMIUM_GPU_STARTUP_OVERRIDE"] = gpuStartupOverride;
-        if(readFile(joinPath(runtime,"parent-surface-policy"))=="trial-v1\n") {
+        if(readFile(joinPath(runtime,"parent-surface-policy"))=="trial-v2\n") {
             std::string socket;
             if(!diagnostics || timeout<15 || timeout>3600 ||
                 !parent_surface::start(workdir,runtime,session,nativeWidth,nativeHeight,frameworkRotation,socket,error)) {
@@ -1098,7 +1098,6 @@ public:
                 return;
             }
             hostInputState_->cancelSession(session);
-            parent_surface::stop(session);
             hostScene_->cancelSession(session);
             hostPublication_->focusRequests.cancel();
             // Keep PID identity until the supervisor finishes child/module
