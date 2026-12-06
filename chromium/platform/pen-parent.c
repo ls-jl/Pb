@@ -12,14 +12,14 @@
 #include <sys/un.h>
 #include <time.h>
 
-struct parent_slot {uint64_t serial;void *token;bool busy;};
+struct parent_slot {uint64_t serial;void *token;uint32_t key;bool busy;};
 struct pen_parent {
     int socket;
     struct wl_event_source *socket_watch,*timer;
     struct parent_slot slots[PEN_PARENT_SLOTS];
     struct pen_parent_packet hello,current;
-    uint64_t serial;
-    bool inflight,frame_sent,failed,closing,drained;
+    uint64_t serial,hide_serial;
+    bool inflight,frame_sent,failed,closing,drained,hide_active;
     pen_parent_done done;pen_parent_retire retire;void *data;
 };
 static uint64_t parent_ms(void)
@@ -54,9 +54,10 @@ static int socket_ready(int fd,uint32_t mask,void *data)
             p->inflight=false;wl_event_source_timer_update(p->timer,0);
             if(!p->closing)p->done(p->data,0,reply.visible,reply.presented_ns);
         }else if(reply.kind==PEN_PARENT_DRAINED){
+            if(!p->hide_active || reply.serial!=p->hide_serial)continue;
             bool busy=false;for(unsigned j=0;j<PEN_PARENT_SLOTS;++j)busy|=p->slots[j].busy;
-            if(busy || reply.serial){errno=EPROTO;fail(p);break;}
-            p->drained=true;
+            if(busy){errno=EPROTO;fail(p);break;}
+            p->drained=true;p->hide_active=false;
         }else{errno=EPROTO;fail(p);break;}
     }
     return 0;
@@ -70,7 +71,7 @@ struct pen_parent *pen_parent_open(struct wl_event_loop *loop,const char *path,c
     if(length<1||length>=(int)sizeof(expected)||strcmp(path,expected)){errno=EPERM;return NULL;}
     struct pen_parent *p=calloc(1,sizeof(*p));if(!p)return NULL;
     p->socket=-1;p->done=done;p->retire=retire;p->data=data;
-    p->hello=(struct pen_parent_packet){.magic=PEN_PARENT_MAGIC,.version=2,.size=sizeof(p->hello),
+    p->hello=(struct pen_parent_packet){.magic=PEN_PARENT_MAGIC,.version=PEN_PARENT_VERSION,.size=sizeof(p->hello),
         .kind=PEN_PARENT_HELLO,.generation=generation,.slots=PEN_PARENT_SLOTS,
         .width=width,.height=height,.format=PEN_PARENT_XRGB,.rotation=rotation};
     p->hello.stride=width*4;memcpy(p->hello.session,session,32);
@@ -103,23 +104,30 @@ error: {
     free(p);errno=error?error:EPROTO;return NULL;
 }
 }
-int pen_parent_submit(struct pen_parent *p,int fd,unsigned pitch,unsigned offset,uint32_t epoch,void *token)
+int pen_parent_submit(struct pen_parent *p,int fd,unsigned pitch,unsigned offset,uint32_t epoch,uint32_t key,void *token)
 {
-    if(!p||p->failed||p->inflight||!epoch||!token||pitch<p->hello.width*4||pitch>16384||offset>32*1024*1024||p->serial==UINT64_MAX){errno=EBUSY;return -1;}
-    unsigned slot=0;while(slot<PEN_PARENT_SLOTS && p->slots[slot].busy)++slot;
+    if(!p||p->failed||p->inflight||!epoch||!key||!token||pitch<p->hello.width*4||pitch>16384||offset>32*1024*1024||p->serial==UINT64_MAX){errno=EBUSY;return -1;}
+    unsigned slot=PEN_PARENT_SLOTS;
+    for(unsigned i=0;i<PEN_PARENT_SLOTS;++i)if(p->slots[i].key==key){
+        if(p->slots[i].busy){errno=EBUSY;return -1;}
+        slot=i;break;
+    }
+    if(slot==PEN_PARENT_SLOTS){slot=0;while(slot<PEN_PARENT_SLOTS && p->slots[slot].busy)++slot;}
     if(slot==PEN_PARENT_SLOTS){errno=ENOBUFS;return -1;}
     p->current=p->hello;p->current.kind=PEN_PARENT_FRAME;p->current.serial=++p->serial;p->current.epoch=epoch;
     p->current.slot=slot;p->current.source_pitch=pitch;p->current.source_offset=offset;
     if(pen_parent_send(p->socket,&p->current,&fd,1))return -1;
-    p->slots[slot]=(struct parent_slot){.serial=p->serial,.token=token,.busy=true};
-    p->inflight=true;p->frame_sent=true;p->drained=false;
+    p->slots[slot]=(struct parent_slot){.serial=p->serial,.token=token,.key=key,.busy=true};
+    p->inflight=true;p->frame_sent=true;p->drained=false;p->hide_active=false;
     if(wl_event_source_timer_update(p->timer,2000)){fail(p);return -1;}
     return 0;
 }
 int pen_parent_hide(struct pen_parent *p)
 {
     if(!p||p->failed)return 0;
+    if(p->hide_serial==UINT64_MAX){errno=EOVERFLOW;return -1;}
     struct pen_parent_packet packet=p->hello;packet.kind=PEN_PARENT_HIDE;
+    packet.serial=++p->hide_serial;p->hide_active=true;p->drained=false;
     return pen_parent_send(p->socket,&packet,NULL,0);
 }
 int pen_parent_close(struct pen_parent *p)

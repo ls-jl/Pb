@@ -13,7 +13,7 @@ static struct pen_parent *context(struct wl_event_loop *loop,int *peer)
     int pair[2];assert(!socketpair(AF_UNIX,SOCK_SEQPACKET|SOCK_CLOEXEC|SOCK_NONBLOCK,0,pair));
     struct pen_parent *p=calloc(1,sizeof(*p));assert(p);
     p->socket=pair[0];*peer=pair[1];p->inflight=true;p->done=done;p->retire=retired;
-    p->hello=(struct pen_parent_packet){.magic=PEN_PARENT_MAGIC,.version=2,.size=sizeof(p->hello),
+    p->hello=(struct pen_parent_packet){.magic=PEN_PARENT_MAGIC,.version=PEN_PARENT_VERSION,.size=sizeof(p->hello),
         .kind=PEN_PARENT_HELLO,.generation=1,.slots=3,.width=80,.height=64,.stride=320,.format=PEN_PARENT_XRGB};
     memset(p->hello.session,'a',32);
     p->current=p->hello;p->current.kind=PEN_PARENT_FRAME;p->current.serial=1;p->current.epoch=7;
@@ -48,6 +48,21 @@ int main(void)
     assert(p->failed && p->slots[0].busy && callbacks==5 && failures==3);
     pen_parent_close(p);close(peer);
     p=context(loop,&peer);timeout(p);timeout(p);assert(callbacks==6 && failures==4);
-    pen_parent_close(p);close(peer);wl_event_loop_destroy(loop);
+    pen_parent_close(p);close(peer);
+    p=context(loop,&peer);p->inflight=false;p->slots[0].busy=false;
+    assert(!pen_parent_hide(p));
+    struct pen_parent_packet hide;int fds[3];unsigned count;
+    assert(pen_parent_receive(peer,&hide,fds,&count)==1 && !count && hide.serial==1);
+    hide.kind=PEN_PARENT_DRAINED;
+    assert(!pen_parent_send(peer,&hide,NULL,0));socket_ready(p->socket,WL_EVENT_READABLE,p);
+    assert(p->drained && !p->failed);
+    assert(!pen_parent_hide(p));assert(pen_parent_receive(peer,&hide,fds,&count)==1 && hide.serial==2);
+    int fd=open("/dev/null",O_RDONLY|O_CLOEXEC);assert(fd>=0);
+    assert(!pen_parent_submit(p,fd,320,0,8,99,p));close(fd);
+    struct pen_parent_packet frame;
+    assert(pen_parent_receive(peer,&frame,fds,&count)==1 && count==1);close(fds[0]);
+    hide.kind=PEN_PARENT_DRAINED;assert(!pen_parent_send(peer,&hide,NULL,0));
+    socket_ready(p->socket,WL_EVENT_READABLE,p);assert(!p->failed && p->inflight && !p->drained);
+    p->failed=true;pen_parent_close(p);close(peer);wl_event_loop_destroy(loop);
     return 0;
 }

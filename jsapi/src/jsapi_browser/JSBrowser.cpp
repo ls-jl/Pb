@@ -1028,10 +1028,10 @@ public:
             }
         }
         if (!gpuStartupOverride.empty()) env["CHROMIUM_GPU_STARTUP_OVERRIDE"] = gpuStartupOverride;
-        if(readFile(joinPath(runtime,"parent-surface-policy"))=="trial-v2\n") {
+        if(readFile(joinPath(runtime,"parent-surface-policy"))=="trial-v3\n") {
             std::string socket;
             if(!diagnostics || timeout<15 || timeout>3600 ||
-                !parent_surface::start(workdir,runtime,session,nativeWidth,nativeHeight,frameworkRotation,socket,error)) {
+                !parent_surface::start(workdir,runtime,session,output.device,nativeWidth,nativeHeight,frameworkRotation,socket,error)) {
                 close(lockFd);throwError(info,error.empty()?"Parent compositor trial requires bounded diagnostics":error);return;
             }
             env["CHROMIUM_PARENT_SOCKET"]=socket;

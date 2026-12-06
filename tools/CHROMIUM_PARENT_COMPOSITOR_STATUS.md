@@ -65,4 +65,25 @@ presentation protocol; no runtime CPU fallback is introduced.
   it twice. Its 26.7/28.8 fps (static/scroll) also trails the matched direct
   baseline 45.7/37.3 fps. Nested rendering now reserves the parent repaint
   budget without changing the refresh mode; corrected-path results pending.
+- Corrected transform/repaint candidate: static 36.5 fps and scroll 31.9 fps,
+  P95 33.1/49.5 ms in one matched window. Four-direction Mali-G52 WebGL2 kept
+  its document and context through 1,135 frames without GL errors. Native
+  keyboard and screenshots are correct. Final-plane sampling retained all
+  reference colors in 473 qualified frames (7 unknown); no white/black frame.
 - Physical static/scroll flicker: still pending observation.
+
+## Buffer-cache follow-up
+
+Protocol v3 preserves slots for recurring producer buffers and verifies host
+buffer identity with PRIME handles in one owned file on the already selected
+DRM device. The live imported handle prevents numeric handle reuse (ABA).
+Only released buffers with the same identity and layout reuse a Wayland
+buffer; unsupported PRIME identity falls back to uncached imports, not a fake
+cache hit. The bounded cache is destroyed and synchronized before drain ACK.
+This does not select a plane or alter KMS state. CHERRY lacks `kcmp` (ENOSYS),
+so process-file comparison cannot provide this identity.
+
+CPU composition reserves three buffers in this trial and never draws into one
+still leased to the parent. A drain ACK is bound to its hide sequence; a late
+ACK cannot cancel a resumed frame or authorize a later teardown. The final
+Wayland destruction requests are explicitly flushed. Runtime results pending.

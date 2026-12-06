@@ -9,6 +9,7 @@
 #include <errno.h>
 
 #define PEN_PARENT_MAGIC UINT32_C(0x31534850)
+#define PEN_PARENT_VERSION 3
 #define PEN_PARENT_SLOTS 3
 #define PEN_PARENT_XRGB UINT32_C(0x34325258)
 enum pen_parent_kind {PEN_PARENT_HELLO=1,PEN_PARENT_READY=2,PEN_PARENT_FRAME=3,
@@ -27,7 +28,7 @@ _Static_assert(sizeof(struct pen_parent_packet)==112,"parent packet layout");
 #endif
 static inline int pen_parent_packet_valid(const struct pen_parent_packet *p)
 {
-    if(!p || p->magic!=PEN_PARENT_MAGIC || p->version!=2 || p->size!=sizeof(*p) ||
+    if(!p || p->magic!=PEN_PARENT_MAGIC || p->version!=PEN_PARENT_VERSION || p->size!=sizeof(*p) ||
        p->kind<PEN_PARENT_HELLO || p->kind>PEN_PARENT_DRAINED || !p->generation ||
        p->slots!=PEN_PARENT_SLOTS || p->slot>=PEN_PARENT_SLOTS || p->visible>1 ||
        p->width<64 || p->height<64 || p->width>2048 || p->height>2048 ||

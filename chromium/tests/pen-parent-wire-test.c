@@ -9,7 +9,7 @@
 
 static struct pen_parent_packet hello(void)
 {
-    struct pen_parent_packet p={.magic=PEN_PARENT_MAGIC,.version=2,.size=sizeof(p),
+    struct pen_parent_packet p={.magic=PEN_PARENT_MAGIC,.version=PEN_PARENT_VERSION,.size=sizeof(p),
         .kind=PEN_PARENT_HELLO,.generation=7,.slots=PEN_PARENT_SLOTS,
         .width=80,.height=64,.stride=320,.format=PEN_PARENT_XRGB};
     memset(p.session,'a',sizeof(p.session));return p;

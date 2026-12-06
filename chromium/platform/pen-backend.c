@@ -96,7 +96,7 @@ struct pen_backend {
 struct pen_output {
     struct weston_output base;
     struct weston_mode mode;
-    struct pen_frame cpu[2], gpu, pending;
+    struct pen_frame cpu[3], gpu, pending;
     struct pen_rotation *rotation;
     uint32_t geometry_epoch;
     struct gbm_surface *surface;
@@ -628,7 +628,8 @@ static int present(struct pen_output *output,struct pen_frame *frame)
         else if(drmPrimeHandleToFD(b->kms.fd,frame->handle,DRM_CLOEXEC|DRM_RDWR,&fd))fd=-1;
         lease->frame=*frame;lease->used=true;lease->cpu=!frame->bo;
         output->parent_frame=&lease->frame;output->parent_active=lease;output->parent_started=start;
-        int result=fd<0?-1:pen_parent_submit(b->parent,fd,frame->pitch,offset,output->geometry_epoch,lease);
+        uint32_t key=frame->bo?gbm_bo_get_handle(frame->bo).u32:frame->handle;
+        int result=fd<0?-1:pen_parent_submit(b->parent,fd,frame->pitch,offset,output->geometry_epoch,key,lease);
         if(fd>=0)close(fd);
         if(result){output->parent_frame=NULL;output->parent_active=NULL;memset(lease,0,sizeof(*lease));presentation_failed(output);return -1;}
         b->parent_last_fb=frame->fb;
@@ -937,6 +938,16 @@ static int repaint(struct weston_output *base, pixman_region32_t *damage, void *
         return 0;
     } else {
         frame = output->cpu[0].fb == (b->parent_mode?b->parent_last_fb:b->kms.current_fb) ? &output->cpu[1] : &output->cpu[0];
+        if(b->parent_mode){
+            frame=NULL;
+            for(unsigned i=0;i<3;++i){
+                bool held=false;
+                for(unsigned j=0;j<3;++j)if(output->parent_leases[j].used && !output->parent_leases[j].released &&
+                    output->parent_leases[j].frame.fb==output->cpu[i].fb)held=true;
+                if(!held){frame=&output->cpu[i];break;}
+            }
+            if(!frame){errno=ENOBUFS;presentation_failed(output);return -1;}
+        }
         pixman_renderer_output_set_buffer(base, frame->image);
     }
     /* Alternating targets never assume valid buffer-age damage history. */
@@ -1012,7 +1023,7 @@ static int disable(struct weston_output *base)
 #endif
     } else {
         pixman_renderer_output_destroy(base);
-        for (int i = 0; i < 2; ++i) frame_free(output, &output->cpu[i]);
+        for (int i = 0; i < 3; ++i) frame_free(output, &output->cpu[i]);
     }
     output->renderer_initialized = false;
     return 0;
@@ -1264,13 +1275,14 @@ static int enable(struct weston_output *base)
         }
         output->gl_damage_initialized = false;
     } else {
-        if (frame_create(output, &output->cpu[0]) || frame_create(output, &output->cpu[1])) {
-            for (int i = 0; i < 2; ++i) frame_free(output, &output->cpu[i]);
+        if (frame_create(output, &output->cpu[0]) || frame_create(output, &output->cpu[1]) ||
+            (b->parent_mode && frame_create(output,&output->cpu[2]))) {
+            for (int i = 0; i < 3; ++i) frame_free(output, &output->cpu[i]);
             return -1;
         }
         const struct pixman_renderer_output_options options = { .use_shadow = false };
         if (pixman_renderer_output_create(base, &options)) {
-            for (int i = 0; i < 2; ++i) frame_free(output, &output->cpu[i]);
+            for (int i = 0; i < 3; ++i) frame_free(output, &output->cpu[i]);
             return -1;
         }
     }

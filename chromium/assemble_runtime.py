@@ -668,7 +668,7 @@ else:
 mali_redistribution = None if cpu_clean else collect_runtime_mali(temporary)
 (temporary/'runtime-capabilities').write_text(args.variant+'\n')
 if platform and parent_enabled(platform):
-    (temporary/'parent-surface-policy').write_text('trial-v2\n')
+    (temporary/'parent-surface-policy').write_text('trial-v3\n')
     (temporary/'parent-surface-policy').chmod(0o644)
 if engine == 'pen_browser':
     (temporary/'session-policy').write_text('lifetime-v1\n')

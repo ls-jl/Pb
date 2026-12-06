@@ -7,6 +7,7 @@
 #include "BrowserSpawn.h"
 #include "../../../chromium/shared/pen-parent-wire.h"
 #include "../../../chromium/shared/pen-display-lease.h"
+#include "../../../chromium/shared/pen-drm-device.h"
 #include "jqutil_v2/jqutil.h"
 #include "jsmodules/JSCModuleExtension.h"
 #include "JQuickContext.h"
@@ -29,6 +30,9 @@
 #include <vector>
 #include <fcntl.h>
 #include <sys/file.h>
+#include <sys/ioctl.h>
+#include <sys/sysmacros.h>
+#include <libdrm/drm.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -109,24 +113,25 @@ struct Probe:public std::enable_shared_from_this<Probe> {
  struct Bindings;struct Feedback;
  Bindings* bindings=nullptr;void* childSurface=nullptr;std::vector<Feedback>* feedbackList=nullptr;
  std::string workdir,runtime,session,path;
- int listener=-1,client=-1,directory=-1,nativeRotation=0,expectedWidth=0,expectedHeight=0;
+ int listener=-1,client=-1,directory=-1,drmFd=-1,nativeRotation=0,expectedWidth=0,expectedHeight=0,gemError=0;
  struct pen_parent_packet hello{};
  struct pen_touch_lease acceptedLease{};uint32_t acceptedGeneration=0;
- uint64_t connection=0,lastSerial=0;
- bool clientReady=false,shown=false,clientBroken=false,ownerSeen=false,hiding=false,implicitBuffers=false;
+ uint64_t connection=0,lastSerial=0,lastHideSerial=0,hidingSerial=0;
+ bool clientReady=false,shown=false,clientBroken=false,ownerSeen=false,hiding=false,implicitBuffers=false,layoutKnown=false;
  Wl api;void* host=nullptr;void* parent=nullptr;void* window=nullptr;
  int width=0,height=0,x=0,y=0;
  void (*requestRender)(void*)=nullptr;
  std::thread thread;std::atomic<bool> quit{false},needCommit{false},geometryReady{false};
- std::atomic<uint64_t> submitted{0},presented{0},released{0},discarded{0};
+ std::atomic<uint64_t> submitted{0},presented{0},released{0},discarded{0},cacheHits{0},cacheMisses{0};
  std::mutex mutex,lifecycle;std::string phase="new";std::vector<std::string> phases;
- struct Slot {void *proxy=nullptr,*params=nullptr;bool busy=false;Probe* owner=nullptr;pen_parent_packet sent{};uint64_t connection=0;};
+ struct Slot {void *proxy=nullptr,*params=nullptr;bool busy=false;uint32_t handle=0;Probe* owner=nullptr;pen_parent_packet sent{};uint64_t connection=0;};
  Slot slots[PEN_PARENT_SLOTS];
  void status(const char* s){std::lock_guard<std::mutex> lock(mutex);if(phase==s)return;phase=s;
   if(phases.size()==16)phases.erase(phases.begin());phases.push_back(phase);
   std::ostringstream out;out<<"{\"session\":\""<<session<<"\",\"phase\":\""<<phase
    <<"\",\"submitted\":"<<submitted<<",\"presented\":"<<presented<<",\"released\":"<<released<<",\"discarded\":"<<discarded
-   <<",\"layout\":\""<<(implicitBuffers?"implicit":"linear")<<"\",\"stages\":[";
+   <<",\"cache_hits\":"<<cacheHits<<",\"cache_misses\":"<<cacheMisses<<",\"gem_errno\":"<<gemError
+   <<",\"layout\":\""<<(!layoutKnown?"unknown":implicitBuffers?"implicit":"linear")<<"\",\"stages\":[";
   for(size_t i=0;i<phases.size();++i){if(i)out<<',';out<<'\"'<<phases[i]<<'\"';}out<<"]}";
   browser::process::writeSessionValue(workdir,"parent-display-status",out.str());}
  bool initialize() {
@@ -200,7 +205,7 @@ struct Probe:public std::enable_shared_from_this<Probe> {
  static void release(void* data,void* proxy){auto* slot=static_cast<Slot*>(data);if(slot->proxy!=proxy || !slot->busy)return;
   slot->busy=false;auto* self=slot->owner;
   if(self->client>=0&&slot->connection==self->connection){auto reply=slot->sent;reply.kind=PEN_PARENT_RELEASE;if(pen_parent_send(self->client,&reply,nullptr,0))self->clientBroken=true;}
-  self->api.dispose(slot->proxy);
+  if(!slot->handle)self->api.dispose(slot->proxy);
   ++self->released;}
  static void clockId(void* data,void*,uint32_t clock){static_cast<Bindings*>(data)->clock=clock;}
  struct Bindings {Probe* self;void *queue=nullptr,*registry=nullptr,*compositor=nullptr,*subcompositor=nullptr,*presentation=nullptr,*dmabuf=nullptr;
@@ -246,7 +251,7 @@ struct Probe:public std::enable_shared_from_this<Probe> {
   bool ok=!getsockopt(fd,SOL_SOCKET,SO_PEERCRED,&cred,&length)&&cred.uid==geteuid();
   snprintf(path,sizeof(path),"/proc/%d/exe",cred.pid);const auto n=ok?readlink(path,image,sizeof(image)):-1;
   if(n<=0||std::string(image,size_t(n))!=runtime+"/weston"){close(fd);return true;}
-  client=fd;++connection;clientReady=false;clientBroken=false;lastSerial=0;status("client-connected");return true;
+  client=fd;++connection;clientReady=false;clientBroken=false;lastSerial=lastHideSerial=hidingSerial=0;hiding=false;status("client-connected");return true;
  }
  bool ownerAlive() {
   int fd=openat(directory,"session.lock",O_RDWR|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);
@@ -256,7 +261,20 @@ struct Probe:public std::enable_shared_from_this<Probe> {
   if(valid&&!alive)flock(fd,LOCK_UN);
   close(fd);if(alive)ownerSeen=true;return alive||!ownerSeen;
  }
- void clearSlots(){for(auto& slot:slots){api.dispose(slot.proxy);api.dispose(slot.params);slot.busy=false;}}
+ bool closeGem(uint32_t handle){
+  if(!handle)return true;
+  drm_gem_close value{};value.handle=handle;int result;
+  do{result=ioctl(drmFd,DRM_IOCTL_GEM_CLOSE,&value);}while(result<0&&errno==EINTR);
+  if(result){gemError=errno;status("gem-release-failed");return false;}return true;
+ }
+ bool clearSlots(){bool result=true;for(auto& slot:slots){api.dispose(slot.proxy);api.dispose(slot.params);
+  if(!closeGem(slot.handle))result=false;slot.handle=0;slot.busy=false;}return result;}
+ uint32_t importGem(int fd){
+  if(drmFd<0)return 0;
+  drm_prime_handle value{};value.fd=fd;int result;
+  do{result=ioctl(drmFd,DRM_IOCTL_PRIME_FD_TO_HANDLE,&value);}while(result<0&&errno==EINTR);
+  if(result){gemError=errno;return 0;}return value.handle;
+ }
  bool configure(Bindings& b,const pen_parent_packet& packet,int* fds,unsigned count) {
   (void)b;
   bool valid=count==0 && packet.kind==PEN_PARENT_HELLO && !packet.serial &&
@@ -300,7 +318,8 @@ struct Probe:public std::enable_shared_from_this<Probe> {
   int n=pen_parent_receive(client,&packet,fds,&count);if(n==0)return true;if(n<0)return false;
   if(!clientReady)return configure(b,packet,fds,count);
   if(!pen_parent_same(&packet,&hello)){for(unsigned i=0;i<count;++i)close(fds[i]);return false;}
-  if(packet.kind==PEN_PARENT_HIDE && !count){Arg args[3]{};api.send(surface,1,args);api.send(surface,6,nullptr);shown=false;hiding=true;return true;}
+  if(packet.kind==PEN_PARENT_HIDE && !count && packet.serial>lastHideSerial){
+   lastHideSerial=hidingSerial=packet.serial;Arg args[3]{};api.send(surface,1,args);api.send(surface,6,nullptr);shown=false;hiding=true;return true;}
   if(packet.kind!=PEN_PARENT_FRAME || count!=1 || packet.serial<=lastSerial || !packet.epoch || slots[packet.slot].busy || feedbacks.size()>=8) {
    for(unsigned i=0;i<count;++i)close(fds[i]);return false;}
   const int fd=fds[0];struct stat st{};
@@ -314,7 +333,23 @@ struct Probe:public std::enable_shared_from_this<Probe> {
    if(pen_parent_send(client,&reply,nullptr,0))return false;
    reply.kind=PEN_PARENT_RELEASE;return pen_parent_send(client,&reply,nullptr,0)==0;
   }
-  auto& slot=slots[packet.slot];slot.busy=true;slot.sent=packet;slot.connection=connection;
+  auto& slot=slots[packet.slot];uint32_t handle=importGem(fd);
+  // GEM handles are identity keys in this one owned DRM file, not model pins.
+  // Keep the import alive until eviction so a recycled numeric handle cannot
+  // alias a different buffer. Repeated PRIME imports do not add handle refs.
+  if(handle)for(auto& other:slots)if(&other!=&slot && other.handle==handle){
+   if(other.busy || other.params){close(fd);return false;}
+   api.dispose(other.proxy);other.handle=0;
+  }
+  bool reuse=handle && slot.handle==handle && slot.proxy &&
+      slot.sent.source_pitch==packet.source_pitch && slot.sent.source_offset==packet.source_offset;
+  if(!reuse){
+   api.dispose(slot.proxy);api.dispose(slot.params);
+   if(slot.handle!=handle && !closeGem(slot.handle)){close(fd);return false;}
+   slot.handle=handle;++cacheMisses;
+  }else ++cacheHits;
+  slot.busy=true;slot.sent=packet;slot.connection=connection;
+  if(reuse){close(fd);return attach(slot);}
   slot.owner=this;Arg args[6]{};slot.params=api.make(b.dmabuf,1,args,&api.params,3);
   if(!slot.params){close(fd);return false;}
   static void(*listener[])(void)={reinterpret_cast<void(*)(void)>(imported),reinterpret_cast<void(*)(void)>(importFailed)};
@@ -338,7 +373,7 @@ struct Probe:public std::enable_shared_from_this<Probe> {
    static void(*registryListener[])(void)={reinterpret_cast<void(*)(void)>(global),reinterpret_cast<void(*)(void)>(removed)};
    api.listen(b.registry,registryListener,&b);
    if(!sync(b,wrapped)||!sync(b,wrapped)||!b.compositor||!b.subcompositor||!b.presentation||!b.dmabuf||!b.xrgb||(!b.linear&&!b.implicit)||b.clock!=CLOCK_MONOTONIC){status("parent-capability-missing");break;}
-   implicitBuffers=!b.linear;
+   implicitBuffers=!b.linear;layoutKnown=true;
    surface=api.make(b.compositor,0,args,api.surface,4);
    args[1].o=surface;args[2].o=parent;sub=api.make(b.subcompositor,1,args,api.subsurface,1);
    if(!surface||!sub){status("child-create-failed");break;}
@@ -371,8 +406,8 @@ struct Probe:public std::enable_shared_from_this<Probe> {
     }
     if(hiding && clientReady && feedbacks.empty() &&
        std::none_of(std::begin(slots),std::end(slots),[](const Slot& s){return s.busy;})) {
-     if(!sync(b,wrapped))break;
-     auto reply=hello;reply.kind=PEN_PARENT_DRAINED;
+     if(!clearSlots() || !sync(b,wrapped))break;
+     auto reply=hello;reply.kind=PEN_PARENT_DRAINED;reply.serial=hidingSerial;
      if(pen_parent_send(client,&reply,nullptr,0))clientBroken=true;
      hiding=false;
     }
@@ -385,23 +420,25 @@ struct Probe:public std::enable_shared_from_this<Probe> {
   for(auto& f:feedbacks)api.destroy(f.proxy);clearSlots();
   api.dispose(sub);api.dispose(surface);api.dispose(b.subcompositor);
   api.dispose(b.dmabuf);
+  api.flush(host);
   if(b.compositor)api.destroy(b.compositor);
   api.dispose(b.presentation);
   if(b.registry)api.destroy(b.registry);if(wrapped)api.wrapperDestroy(wrapped);if(b.queue)api.queueDestroy(b.queue);
   if(client>=0){close(client);client=-1;}if(listener>=0){close(listener);listener=-1;}
   if(!path.empty()){unlink((path+"/display.sock").c_str());rmdir(path.c_str());}
+  if(drmFd>=0){close(drmFd);drmFd=-1;}
   status("stopped");
  }
  void stop(){quit=true;std::lock_guard<std::mutex> lock(lifecycle);if(thread.joinable())thread.join();
   if(listener>=0){close(listener);listener=-1;}if(client>=0){close(client);client=-1;}
   if(!path.empty()){unlink((path+"/display.sock").c_str());rmdir(path.c_str());}}
- ~Probe(){stop();if(directory>=0)close(directory);}
+ ~Probe(){stop();if(directory>=0)close(directory);if(drmFd>=0)close(drmFd);}
 };
 std::mutex activeMutex;
 std::shared_ptr<Probe> active;
 }
 namespace browser {namespace parent_surface {
-bool start(const std::string& workdir,const std::string& runtime,const std::string& session,
+bool start(const std::string& workdir,const std::string& runtime,const std::string& session,const std::string& drmDevice,
            int nativeWidth,int nativeHeight,int rotation,std::string& socket,std::string& error) {
  std::lock_guard<std::mutex> lock(activeMutex);
  if(active){active->stop();active.reset();}
@@ -409,6 +446,13 @@ bool start(const std::string& workdir,const std::string& runtime,const std::stri
     rotation<0 || rotation>270 || rotation%90){error="invalid parent surface session";return false;}
  auto p=std::make_shared<Probe>();p->workdir=workdir;p->runtime=runtime;p->session=session;
  p->nativeRotation=rotation;p->expectedWidth=nativeWidth;p->expectedHeight=nativeHeight;
+ if(pen_drm_device_valid(drmDevice.c_str())) {
+  p->drmFd=open(drmDevice.c_str(),O_RDWR|O_CLOEXEC|O_NOFOLLOW);struct stat device{};
+  if(p->drmFd<0)p->gemError=errno;
+  if(p->drmFd>=0 && (fstat(p->drmFd,&device)||!S_ISCHR(device.st_mode)||major(device.st_rdev)!=226)) {
+   close(p->drmFd);p->drmFd=-1;p->gemError=ENODEV;
+  }
+ }
  p->directory=open(workdir.c_str(),O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);
  struct stat st{};
  if(p->directory<0 || fstat(p->directory,&st) || st.st_uid!=geteuid() || (st.st_mode&0777)!=0700){error="parent surface workdir is not private";return false;}
