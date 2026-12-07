@@ -356,7 +356,12 @@ int main(void)
 	vma.vm_pgoff = 1; vma.vm_flags = 0; assert(pen_mmap(installed_buf, &vma) == -EINVAL);
 	vma.vm_flags = VM_SHARED; remaps = 0; remap_failure = 2;
 	assert(pen_mmap(installed_buf, &vma) == -ENOMEM && remaps == 2);
-	vmap_failure = 1; assert(IS_ERR(pen_vmap(installed_buf)));
+	vmap_failure = 1;
+#ifdef PEN_LEGACY_HEAP419
+	assert(pen_vmap(installed_buf) == NULL);
+#else
+	assert(IS_ERR(pen_vmap(installed_buf)));
+#endif
 	vmap_failure = 0;
 	void *mapped = pen_vmap(installed_buf); assert(mapped && !IS_ERR(mapped));
 	assert(pen_vmap(installed_buf) == mapped);

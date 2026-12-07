@@ -24,7 +24,8 @@ kernel driver's Mali ABI is incompatible with g29. The immediate obstacle
 for this g29 build is its unavailable allocator interface. DMA heaps are an
 allocation interface, not the GPU itself; see the
 [Linux userspace interface documentation](https://docs.kernel.org/userspace-api/dma-buf-heaps.html).
-No 4.19 allocator port or g29-on-4.19 acceptance is claimed.
+At that initial investigation, no 4.19 allocator port or g29-on-4.19 acceptance
+was claimed. The later isolated port and its narrower evidence are below.
 
 ### Removable Allocator Follow-up (2026-12-08)
 
@@ -70,6 +71,122 @@ synchronization as the cause.
 This follow-up loaded no module, compiled no 4.19 candidate, changed no firmware,
 restarted no application and altered no GPU preference or user data. The current
 software-rendered user session was left intact.
+
+### Isolated 4.19 Port And Real Browser Trial (2026-12-08)
+
+After explicit user direction to proceed, an isolated 4.19 allocator was built
+and tested **only on CHERRY**. The existing 5.10 source, ordinary automatic load
+admission, g29 pin, stock-userland fallback and CPU fallback were not changed.
+No kernel image, boot, device tree or system library was written. The resident
+Mali driver remained `g2p0-01eac0 (UK version 11.29)`; the earlier r25 designation
+describes the stock userspace, not this kernel-driver version.
+
+Implementation lives in
+`chromium/kernel-experiments/dma-heap/legacy419/`. It supplies a real cached
+system heap, reference-counted legacy SG mappings and per-page map callbacks,
+while preserving bounded recovery and FD/VMA/module ownership. The port's
+README pins corresponding source, external-build header patches and config.
+The inspected stock Image contains no retrievable original config, so the
+reference config is not presented as the firmware's original build config.
+
+Before loading, the module scaffold, vermagic, 12 complete relevant resident
+DWARF layouts and measured DMA-BUF callback/field instructions were compared.
+The new explicit 8-byte PREL32 export reader found 8917 actual kernel exports,
+anchored by 8501 live functions; all 47 strong module imports were present.
+The ordinary 12-byte reader remains the default. Neither module metadata nor
+symbol CRCs were rewritten, and no force-load or force-unload was used.
+
+The tested module SHA256 is
+`3cc3318654141f5e12dffcc92f21c814fe392b2240edf26db7051a6ce7ec3c72`.
+The tested browser was the already source-bound `lease-snapshot-5` diagnostic
+AMR, SHA256
+`f61ee1dfa7fd3d79831c8e5524520ce8e63e41de90252af9aa447fd8a495fc81`,
+from browser source `244c62e`. This deliberately holds the browser/display
+implementation constant while adding the separately audited allocator and
+allowing the unchanged packaged g29 to succeed. It is not a newly promoted
+ordinary package or an automatic 4.19 load profile.
+
+#### Component Results
+
+- Three allocator-only cold loads passed, then another three after correcting
+  a test-runner timeout path. Each round covered eight zeroing/CPU-access and
+  mmap tests, 16 output-EFAULT allocations, DRM PRIME import/re-export and
+  framebuffer registration without a plane commit. Charges/references returned
+  to zero and ordinary unload succeeded. These are component repetitions,
+  not six browser or optical acceptance windows.
+- Unchanged packaged g29 passed EGL 1.5/GLES 3.2, known-color rendering, linear
+  DMA-BUF export/map and framebuffer registration using the retained stock
+  kernel driver. The missing `large_page_conf` warning remains; it was not
+  hidden or fabricated as a required capability.
+- Normal and ASan/UBSan host tests execute both allocation/ioctl variants and
+  the actual new map/unmap/page-map functions, including mapping references,
+  direction conflicts, overflow, failure and original SG-entry accounting.
+  Eleven export-reader tests pass. The header patch replays with fuzz zero
+  and produces the recorded header hash.
+
+#### Actual Browser, Not Only The Native Probe
+
+An isolated Profile was used, after atomically preserving the user's existing
+test Profile and GPU-off choice. Actual source/payload equivalence was checked
+against the loaded SDK-rewritten native library, not inferred from registration
+alone. The session-bound native renderer reported GPU first presentation in
+generation 1. Maps and actual file hashes established packaged g29 only in the
+owned GPU process and private Weston; the system Mali driver was retained.
+
+The ordinary-page window `ff9260d0ae9b7c080476b06a64d61615` showed the expected
+grid and capsule and completed 16 native alternating scroll gestures. The user
+reported **no flicker or twitch** during this bounded observation. The user
+then entered Appearance settings during the WebGL interval; its final screenshot
+was therefore not accepted as foreground WebGL evidence, even though the
+background WebGL Context continued rendering.
+
+A separate foreground-only WebGL window
+`3ea5fa79ce3be68772088c0f79ee2d72` then established:
+
+- Correct red/green/blue/yellow browser output in both start and end Wayland
+  composition captures, with the WebGL page visible and focused and no internal
+  settings target at the start.
+- 1376 rendered frames, zero recorded GL errors, zero Context losses and four
+  correct known-color pixel checks. Pixel readback happened after the 25-second
+  no-readback window, not in its render loop.
+- The parent presentation worker ended with 1426 submitted, 1426 presented,
+  1426 released, zero discarded, and zero GEM errno. The earlier ordinary-page
+  session ended with 1955/1955/1955 and zero discarded/GEM errno. The ready-phase
+  JSON is a transition snapshot, not a live zero-frame counter; final counts
+  are read from the stopped receipt.
+- Page-rAF P95 was 33ms in this diagnostic window. This is not a game benchmark,
+  a measured improvement over r25, or a promise of 60fps.
+- The user missed this second optical window. Its **physical WebGL flicker
+  acceptance remains pending**; correct internal captures and feedback receipts
+  are not relabelled as emitted-screen proof or endurance acceptance.
+
+Several prior browser runs ended on harness errors: a stale configured touch
+alias, path normalization, a cleared browser environment, unavailable log text,
+and non-UTF-8 anonymous VMA names. The runner now uses the real touch selector,
+normalized work paths, native session/generation IPC identity and filtered
+library-map rows. These runs are retained as harness failures, not g29 failures
+or completed foreground correctness windows. One early cleanup hit an already
+removed empty devtmpfs parent; the original user directory was explicitly
+restored before proceeding, and the cleanup now handles an absent parent.
+
+#### Restoration And Remaining Work
+
+Both completed windows restored the ordinary AMR byte-for-byte, preserved normal
+Profile/Cookie/site-data hashes, and atomically restored the same user test
+directory inode. Browser/compositor exit released every tested frame before
+the externally owned heap was removed. Its charge/refcount were zero before
+normal unload; no heap node/module, trial process, forward or temporary device
+tool remained. MiniApp, system Weston, boot, stock module inventory and taint
+were unchanged. The original screen timeout was restored.
+
+This establishes that packaged g29 can use the measured CHERRY stock kernel
+with a separately supplied cached heap, and that ordinary static/scrolling
+flicker was not reproduced in the user-observed candidate window. It does not
+prove that every earlier flicker was caused solely by r25, or that every website,
+rotation, media workload or long run is fixed. Other devices were not operated.
+Automatic integration of this 4.19 module into ordinary startup remains a
+separate, source-bound ownership/packaging change; no new default or release
+was silently enabled.
 
 ## Measured System Userland
 

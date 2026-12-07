@@ -1,0 +1,36 @@
+--- a/include/linux/dma-buf.h
++++ b/include/linux/dma-buf.h
+@@ -144,12 +144,6 @@ struct dma_buf_ops {
+ 	/* TODO: Add try_map_dma_buf version, to return immed with -EBUSY
+ 	 * if the call would block.
+ 	 */
+-#ifdef CONFIG_ARCH_ROCKCHIP
+-	int (*set_release_callback)(void (*release_callback)(void *data),
+-				    void *data);
+-	void *(*get_release_callback_data)(void *callback);
+-	/* after final dma_buf_put() */
+-#endif
+ 	/**
+ 	 * @release:
+ 	 *
+@@ -437,10 +431,6 @@ struct dma_buf {
+ 	size_t size;
+ 	struct file *file;
+ 	struct list_head attachments;
+-#ifdef CONFIG_ARCH_ROCKCHIP
+-	struct list_head release_callbacks;
+-	struct mutex release_lock;
+-#endif
+ 	const struct dma_buf_ops *ops;
+ 	struct mutex lock;
+ 	unsigned vmapping_counter;
+@@ -448,6 +438,9 @@ struct dma_buf {
+ 	const char *exp_name;
+ 	const char *name;
+ 	spinlock_t name_lock;
++#if defined(CONFIG_DEBUG_FS)
++	ktime_t ktime;
++#endif
+ 	struct module *owner;
+ 	struct list_head list_node;
+ 	void *priv;

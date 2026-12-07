@@ -28,6 +28,8 @@ run_test platform-compat bash chromium/tests/test_platform_compat.sh
 run_test display-backend python3 chromium/tests/test_display_backend.py
 run_test backend-gbm-failure python3 chromium/tests/test_backend_gbm_failure.py
 run_test output-fence python3 chromium/tests/test_output_fence.py
+run_test heap-ownership python3 chromium/tests/test_pen_heap_ownership.py
+run_test legacy-heap-mapping python3 chromium/tests/test_legacy419_heap.py
 run_test presentation-feedback python3 chromium/tests/test_feedback_inputs.py
 run_test selection-menu-expansion python3 chromium/tests/test_selection_menu_expansion.py
 run_test session-swap python3 chromium/tests/test_session_swap.py
