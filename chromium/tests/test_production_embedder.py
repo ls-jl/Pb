@@ -63,21 +63,30 @@ int main() {
                 '-', '-o', str(binary)], input=program, text=True, check=True, timeout=30)
             subprocess.run([str(binary)], check=True, timeout=10)
 
-    def test_actual_menu_preferred_size_fits_visible_panel_under_sanitizers(self):
+    def test_actual_menu_content_size_and_scroll_viewport_under_sanitizers(self):
+        from test_mpp_video_encoder_rates import method
         source = (ROOT/'embedder/pen_window_menus.cc').read_text()
         branch = source.index('  if(panel_==Panel::kMenu) {',
                               source.index('void Window::RebuildPanel('))
         start = source.index('    auto geometry=Geometry(root_->width()', branch)
-        end = source.index('\n    auto features=', start)
-        size = source.index('    grid->SetPreferredSize(', end)
-        preferred = source[start:end] + '\n' + source[size:source.index('\n', size)]
+        end = source.index('\n    const GURL page=', start)
+        size = source.index('    sheet->SetPreferredSize(', end)
+        preferred = source[size:source.index('\n', size)]
         program = r'''
 #include "pen_capsule.h"
 #include <cassert>
 namespace gfx { struct Size { int width,height; Size(int w,int h):width(w),height(h){} }; }
 struct Root { int w,h; int width(){return w;} int height(){return h;} };
-struct Grid { gfx::Size size{0,0}; void SetPreferredSize(gfx::Size s){size=s;} };
+namespace gfx { struct Point {int x_,y_;int x()const{return x_;}int y()const{return y_;}}; }
+struct MenuSheet {
+  bool portrait_;double scale_;pen::ScreenSafety screen_;gfx::Point origin_;
+  gfx::Size size{0,0};void SetPreferredSize(gfx::Size s){size=s;}
+  int ContentHeight(int width,int height) const;
+};
+''' + method(source,'int MenuSheet::ContentHeight(') + r'''
 using pen::Geometry;
+using pen::LayoutMenuSheet;
+using pen::UiScale;
 namespace base { struct CommandLine {
   static CommandLine* ForCurrentProcess(){static CommandLine command;return &command;}
   bool rounded = false;
@@ -88,13 +97,18 @@ void check(int width,int height,bool visible,bool rounded=false) {
   Root root{width,height}; Root* root_=&root;
   struct Toolbar {bool visible;bool GetVisible()const{return visible;}} toolbar{visible};
   auto* toolbar_=&toolbar;
-  Grid contents; Grid* grid=&contents;
+  const int navigation_height_=pen::NavigationHeightForDpi(0,height>width);
   auto CurrentCapsuleGeometry = [&] {return pen::CapsuleBounds(width,height,0,90,140,45,false,visible,rounded);};
+''' + source[start:end] + r'''
+  MenuSheet contents{geometry.portrait,scale,{width,height,rounded},{width-bounds.x-bounds.width,bounds.y}};
+  auto* sheet=&contents;
 ''' + preferred + r'''
   auto expected=Geometry(width,height,visible);expected.toolbar_height=CurrentCapsuleGeometry().panel_top;
   expected.rounded=rounded;
-  const auto panel=expected.Panel(false);
-  assert(contents.size.width==panel.width-2 && contents.size.height==panel.height-2);
+  const auto panel=expected.PanelContent(false);
+  assert(contents.size.width==panel.width && contents.size.height==contents.ContentHeight(panel.width,panel.height));
+  assert(contents.size.width>0 && contents.size.height>0);
+  assert(panel.x>=0 && panel.y>=0 && panel.x+panel.width<=width && panel.y+panel.height<=height);
 }
 int main() {
   for(bool visible:{false,true}) {

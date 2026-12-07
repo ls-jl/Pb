@@ -48,6 +48,7 @@ struct Contents {std::u16string GetTitle(){return u"Title";}
  Controller controller;Controller& GetController(){return controller;}};
 struct Departure {int calls=0;void Cancel(){++calls;}};
 struct Timer {int stops=0;void Stop(){++stops;}};
+struct Portal {int checks=0;void Check(){++checks;}};
 struct LayoutRoot {void InvalidateLayout(){}};
 #define FROM_HERE 0
 namespace pen {
@@ -60,6 +61,8 @@ struct Window {
  pen::PageHeadPull page_head_pull_;bool page_head_at_down_=false;
  base::TimeTicks page_document_started_;
  pen::CapsuleState capsule_;bool capsule_web_gesture_=true;Timer capsule_animation_;
+ pen::CapsuleHorizontalSwipe capsule_direct_swipe_;bool capsule_direct_block_=false;
+ Portal portal;Portal* portal_=&portal;
  bool capsule_controls_held_=false;
  LayoutRoot root; LayoutRoot* root_=&root;
  const void* capsule_scroll_widget_=nullptr;
@@ -106,6 +109,7 @@ int main(){
   assert(w.extension_events==1);
   assert(w.permission_updates==1);
   assert(w.input_widget_refreshes==1);
+  assert(w.portal.checks==0);
   assert(!w.capsule_web_gesture_ && w.capsule_animation_.stops==1 && w.toolbar_visibility_epoch_==10 && w.toolbar_timer_.stops==1);
  }
  for(int mode=0;mode<3;++mode){
@@ -128,6 +132,10 @@ int main(){
  nav.same=false;internal.DidFinishNavigation(&nav);
  assert(internal.field.writes==0 && internal.capsule_web_gesture_ && internal.internal_entries_.size()==1);
  assert(!internal.sent_scroll_tail_ && internal.persisted==1);
+ pen::Window failed;nav.error=true;failed.DidFinishNavigation(&nav);
+ assert(failed.portal.checks==1);
+ pen::Window child;nav.primary=false;child.DidFinishNavigation(&nav);
+ assert(child.portal.checks==0);
 }
 '''
 

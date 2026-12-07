@@ -18,6 +18,9 @@ NONCE = 'b' * 32
 PAGE = 'http://127.0.0.1:49231/__pen_extensions__/page/' + NONCE + '?run=' + RUN + '&nonce=' + NONCE + '&marker=' + RUN
 ID = 'lnlpffbmncmjcgjlabomammahcejddhg'
 BODY = (oracle.FIXTURES / 'site/page.js').read_text()
+# Retain the old untracked-fixture reference; it is not the worker imported
+# at a8fc051. Do not rewrite that historical digest or mutate fixture bytes.
+PRE_IMPORT_WORKER_SHA256 = 'be9e88a1d351faca804b56cbec06ba36461e2ff3e71df7098e97554e548d1db8'
 
 
 def config():
@@ -175,10 +178,10 @@ class NativeAPIOracleTests(unittest.TestCase):
 
 
 class FixtureAndCaptureTests(unittest.TestCase):
-    def test_original_key_content_worker_and_host_origins_remain_fixed(self):
+    def test_imported_key_content_worker_and_host_origins_remain_fixed(self):
         self.assertEqual(ID, oracle.fixture_id())
         expected = {
-            'mv3-runtime/background.js': 'be9e88a1d351faca804b56cbec06ba36461e2ff3e71df7098e97554e548d1db8',
+            'mv3-runtime/background.js': 'f60b8b137ae127580c4eb3328fd5be5281b5fb14bd1a47523c25a9288557642a',
             'mv3-runtime/content.js': '7f29b0aa5ee3372c60d7052ef72cdcff20cd501447b3bf530f824796d080b56f',
             'site/page.js': '115d79fb73be73fd89d2777b0701d0f9fe7b0e162d97154f8f5b5ab103d5db28',
         }

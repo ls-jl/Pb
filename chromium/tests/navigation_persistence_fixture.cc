@@ -97,6 +97,7 @@ struct Field {
 };
 struct Keyboard { bool IsAddressEditing() const { return false; } };
 struct Departure { void Cancel() {} };
+struct Portal {unsigned checks=0;void Check(){++checks;}};
 struct Tasks {
   std::deque<std::function<void()>> jobs, replies;
   template<class F> void PostTask(int, F fn) { jobs.emplace_back(std::move(fn)); }
@@ -158,6 +159,7 @@ ACTUAL_VISIT_CLASS
 ACTUAL_VISIT_QUEUE
 ACTUAL_VISIT_WRITE
 struct Window {
+  Portal portal;Portal* portal_=&portal;
   bool closing_ = false, exiting_ = false, restoration_valid_ = true, recovery_needed_ = false;
   bool tabs_open_ = false, session_save_in_flight_ = false, session_save_pending_ = false;
   bool tabs_refresh_pending_ = false;
@@ -352,5 +354,6 @@ int main() {
     if (mode == 2) nav.update = false;
     w.DidFinishNavigation(&nav); w.save_timer_.Fire(); w.io_->Drain();
     assert(w.store_->visits.empty());
+    assert(w.portal.checks==unsigned(mode==1));
   }
 }

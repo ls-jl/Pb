@@ -7,6 +7,7 @@
 #include <functional>
 #include <iostream>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -127,6 +128,7 @@ struct Timer {
 struct Departure {bool busy()const{return false;}};
 struct Keyboard {bool open=false;bool IsLocalOpen()const{return open;}};
 struct FileChooserBoundary {unsigned cancellations=0;void Cancel(){++cancellations;}};
+struct PortalBoundary {bool enabled=true;void SetEnabled(bool value){enabled=value;}};
 struct Permissions {void RevokeAll(){}};
 struct ExtensionBoundary {
   bool suspended=false;std::function<void()> on_suspend;
@@ -153,6 +155,8 @@ struct Window {
   Departure tab_departure_;
   Keyboard* keyboard_=nullptr;
   FileChooserBoundary chooser;FileChooserBoundary* file_chooser_=&chooser;
+  std::unique_ptr<int> proxy_test_,portal_login_;
+  PortalBoundary portal_state;PortalBoundary* portal_=&portal_state;
   Surface* extension_surface_=nullptr;
   Surface* extension_permission_prompt_=nullptr;
   Timer toolbar_timer_,capsule_animation_;
@@ -290,11 +294,14 @@ int main(){
   }
   for(int code:{72,73,75}) {
     pen::Window window;arm(window);auto late=window.toolbar_timer_.callback;
+    window.proxy_test_=std::make_unique<int>(1);window.portal_login_=std::make_unique<int>(1);
     const auto stops=window.toolbar_timer_.stops;
     window.context_.value.extension_boundary.on_suspend=[&] {
       require(window.local_install_cancellations==1,"extension suspension preceded local install cancellation");
     };
     require(window.BeginRestart(code),"valid restart refused");
+    require(!window.proxy_test_ && !window.portal_login_ && !window.portal_->enabled,
+            "restart retained proxy test or portal ownership");
     require(window.local_install_cancellations==1,"restart did not cancel local extension installation exactly once");
     require(window.context_.value.extension_boundary.suspended,"restart kept extension management admitted");
     require(!window.toolbar_timer_.callback && window.toolbar_timer_.stops==stops+1,"restart did not cancel timer");
