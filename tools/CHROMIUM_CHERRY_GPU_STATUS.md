@@ -26,6 +26,51 @@ allocation interface, not the GPU itself; see the
 [Linux userspace interface documentation](https://docs.kernel.org/userspace-api/dma-buf-heaps.html).
 No 4.19 allocator port or g29-on-4.19 acceptance is claimed.
 
+### Removable Allocator Follow-up (2026-12-08)
+
+The user proposed supplying a DMA heap so CHERRY can use packaged g29 instead
+of the measured stock r25 fallback. This is a distinct candidate from replacing
+the Mali kernel driver: retain the built-in system driver, add only a removable
+cached system DMA-BUF exporter, then test the unchanged packaged g29 stack.
+Existing Y02-1 allocator results support investigating this route, but do not
+qualify CHERRY's different kernel ABI or establish a flicker fix.
+
+A new read-only inspection confirmed Linux 4.19.161, the existing `/dev/mali0`,
+and no `/dev/dma_heap` directory. Live kallsyms contains `dma_buf_export`,
+`dma_buf_fd`, attach/map/unmap, CPU-access and partial CPU-access functions,
+`sg_alloc_table_from_pages`, and `vm_insert_page`. Function presence alone is
+not proof that a loadable module can import them or use matching structures.
+`/proc/config.gz` is unavailable. No original 4.19.161 build/config/export kit
+was identified in the local source materials inspected this round; a nearby
+4.19.164 tree is not treated as a matching CHERRY kernel.
+
+The current allocator is explicitly not a generic binary:
+
+- `system_heap_inputs.py` binds its source, compile receipt, 5.10.160 module
+  payload and corresponding-source kit.
+- `pen_system_heap.c` uses `cache_sgt_mapping`, DMA SG-table helpers, and
+  compile-time assertions for the measured 5.10 DMA-BUF callback/field offsets.
+- The native feature admission checks 5.10.160 before testing the relevant
+  module imports and kernel instruction/layout evidence.
+
+A 4.19 candidate therefore needs a separately verified DMA-BUF mapping and
+callback implementation plus matching module scaffold/config/export evidence;
+changing vermagic, loosening the existing version check, or creating a device
+node would not supply that implementation. Any new load-admission profile
+remains subject to the user's requirement to decide whitelist additions.
+
+After allocator-only zeroing, CPU/DMA synchronization, error and ownership tests,
+the acceptance sequence is unchanged g29 native RGBA/export/import, actual
+Chromium/WebGL presentation, static/scroll optical comparison, and bounded
+cleanup. A passed GBM probe alone is not enough, and no g29 performance gain on
+CHERRY is assumed. The user's GPU-off observation points toward the application
+GPU path, but does not isolate the allocator, driver, compositor or completion
+synchronization as the cause.
+
+This follow-up loaded no module, compiled no 4.19 candidate, changed no firmware,
+restarted no application and altered no GPU preference or user data. The current
+software-rendered user session was left intact.
+
 ## Measured System Userland
 
 CHERRY's original library reports OpenGL ES 3.2 and Mali-G52 with
