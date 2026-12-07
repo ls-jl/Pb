@@ -265,6 +265,35 @@ under the existing build root, plus `checks/sdk-module-equivalence.json`.
 
 ## Remaining Acceptance
 
+### User GPU-Off Cross-check, 2026-12-08
+
+The user reported that disabling browser GPU acceleration made the flashing
+and whole-picture twitching mostly disappear, with uneven frame intervals and
+some remaining sluggishness. A read-only, session/PID-birth-bound observation
+confirmed `cpu-off` (not GPU startup fallback), Chromium `--disable-gpu`, the
+software GPU process's `--use-gl=disabled`, and private Weston `--use-pixman`.
+Those processes had no Mali mappings. Stock Weston still mapped its GL renderer
+and Mali. Active-mode rate was 60,662 mHz and the 60 Hz preference remained on;
+this is not evidence that the webpage reaches 60 fps.
+
+This is the strongest current lead toward the application GPU branch, but the
+setting changes Chromium rendering, private Weston rendering and buffer
+allocation together. It does not isolate an ANGLE/Viz error from private
+Weston GL, GBM allocation, DMA-BUF reuse or acquire/release synchronization.
+The settings change also restarted the session; a matched restart control is
+still needed before attributing every improvement solely to the rendering mode.
+No mode was switched back, no input was injected and no package was installed
+for this observation. A stale GPU-owner-route file from an older session was
+excluded rather than attributed to the current software session.
+
+Software frame-time variation is a separate unmeasured issue. No CPU saturation,
+P95, fixed-30-fps or smoothness claim follows from this observation. The existing
+sync-file peer's actual FD-marshaling/order/cancel/limit/reentrancy/disconnect
+ASan/UBSan tests and assembly opt-in tests passed on the host; no CHERRY
+sync-file hardware trial has yet run. Preserve the user's current software
+setting and new browsing data. The older renamed trial Profile must not be
+silently restored over these newer user changes.
+
 ### Lease Snapshot Build And Internal Capture Follow-up
 
 Commit `244c62e` rebuilt both native readers, passed the eight parent/capability/
