@@ -35,6 +35,7 @@ struct pen_rotation {
     bool (*idle)(void *);
     void *data;
     uint64_t started;
+    uint64_t calibration_deadline;
     uint64_t animation_started;
     unsigned animation_ms;
     bool animation_final;
@@ -122,6 +123,24 @@ static void flush_output_geometry(struct weston_output *output)
             if(wl_resource_get_version(resource)>=WL_OUTPUT_DONE_SINCE_VERSION)
                 wl_output_send_done(resource);
 }
+static void capture_calibration_pose(struct pen_rotation *r,int q)
+{
+    if(q<0 || q>3)return;
+    if(r->state.calibration_step==PEN_CALIBRATION_CAPTURE_FIRST) {
+        r->calibration_first=q;r->state.calibration_step=PEN_CALIBRATION_TURN;
+    } else if(r->state.calibration_step==PEN_CALIBRATION_CAPTURE_SECOND) {
+        struct pen_orientation_preferences previous=r->prefs;
+        r->state.calibration_step=PEN_CALIBRATION_TURN;
+        if(pen_orientation_calibrate(&r->prefs,r->calibration_first,q,r->calibration_mode)) {
+            if(save(r)) {
+                r->state.calibration_step=PEN_CALIBRATION_DONE;r->state.reason=PEN_ORIENT_OK;
+                if(r->prefs.automatic)r->pending_mode=r->prefs.mapping[q];
+            } else r->prefs=previous;
+        } else r->state.reason=PEN_ORIENT_INVALID_SAMPLE;
+    } else return;
+    r->calibration_deadline=0;
+    pen_orientation_filter_reset(&r->filter);
+}
 static int sensor_ready(int fd,uint32_t mask,void *data)
 {
     struct pen_rotation *r=data;
@@ -140,7 +159,8 @@ static int sensor_ready(int fd,uint32_t mask,void *data)
         if(sample.valid!=1){ended=true;break;}
         r->sample=sample;
         r->state.sensor=PEN_ORIENT_OK;
-        if(!interactive(r) || pen_input_has_contacts(r->input)) {
+        const bool calibrating=pen_orientation_calibrating(r->state.calibration_step);
+        if(!interactive(r) || (pen_input_has_contacts(r->input) && !calibrating)) {
             pen_orientation_filter_reset(&r->filter);
             if(!r->pending_manual)r->pending_mode=-1;
             continue;
@@ -149,20 +169,7 @@ static int sensor_ready(int fd,uint32_t mask,void *data)
         if(q<0)continue;
         if(r->state.calibration_step==PEN_CALIBRATION_CAPTURE_FIRST ||
            r->state.calibration_step==PEN_CALIBRATION_CAPTURE_SECOND) {
-            if(r->state.calibration_step==PEN_CALIBRATION_CAPTURE_FIRST) {
-                r->calibration_first=q;r->calibration_mode=r->state.mode;
-                r->state.calibration_step=PEN_CALIBRATION_TURN;
-            } else {
-                struct pen_orientation_preferences previous=r->prefs;
-                r->state.calibration_step=PEN_CALIBRATION_TURN;
-                if(pen_orientation_calibrate(&r->prefs,r->calibration_first,q,r->calibration_mode)) {
-                    if(save(r)) {
-                        r->state.calibration_step=PEN_CALIBRATION_DONE;r->state.reason=PEN_ORIENT_OK;
-                        if(r->prefs.automatic)r->pending_mode=r->prefs.mapping[q];
-                    } else r->prefs=previous;
-                } else r->state.reason=PEN_ORIENT_INVALID_SAMPLE;
-            }
-            pen_orientation_filter_reset(&r->filter);
+            capture_calibration_pose(r,pen_orientation_filter_stable(&r->filter,&sample,now_ns()));
         } else if(r->prefs.automatic && r->prefs.calibrated && !pen_orientation_calibrating(r->state.calibration_step) &&
                   r->state.phase==PEN_ORIENT_IDLE && !r->pending_manual) {
             int mode=r->prefs.mapping[q];
@@ -280,13 +287,18 @@ static void handle_request(struct pen_rotation *r)
     case PEN_ORIENT_CALIBRATE:
         if(r->state.phase!=PEN_ORIENT_IDLE){r->state.reason=PEN_ORIENT_BUSY;break;}
         r->state.calibration_step=PEN_CALIBRATION_UPRIGHT;r->pending_mode=-1;
-        r->pending_manual=false;
+        r->pending_manual=false;r->calibration_first=-1;r->calibration_mode=0;
+        r->calibration_deadline=0;pen_orientation_filter_reset(&r->filter);
         r->state.reason=PEN_ORIENT_OK;break;
     case PEN_ORIENT_CALIBRATE_NEXT:
         if(r->state.calibration_step==PEN_CALIBRATION_UPRIGHT || r->state.calibration_step==PEN_CALIBRATION_TURN){
             r->state.calibration_step=r->state.calibration_step==PEN_CALIBRATION_UPRIGHT?
                 PEN_CALIBRATION_CAPTURE_FIRST:PEN_CALIBRATION_CAPTURE_SECOND;
-            pen_orientation_filter_reset(&r->filter);
+            /* Ready must not discard the pose measured while holding the pen.
+             * A stale/unstable pose instead gets a bounded fresh capture. */
+            r->state.reason=PEN_ORIENT_OK;
+            r->calibration_deadline=now_ns()+PEN_ORIENTATION_DEADLINE_NS;
+            capture_calibration_pose(r,pen_orientation_filter_stable(&r->filter,&r->sample,now_ns()));
         }
         break;
     case PEN_ORIENT_CALIBRATE_CANCEL:
@@ -297,6 +309,8 @@ static void handle_request(struct pen_rotation *r)
         }
         break;
     }
+    if(r->state.calibration_step!=PEN_CALIBRATION_CAPTURE_FIRST &&
+       r->state.calibration_step!=PEN_CALIBRATION_CAPTURE_SECOND)r->calibration_deadline=0;
     r->state.automatic=r->prefs.automatic;publish(r);
 }
 static int tick(void *data)
@@ -317,7 +331,14 @@ static int tick(void *data)
         if(!active){
             if(r->state.calibration_step==PEN_CALIBRATION_CAPTURE_FIRST)r->state.calibration_step=PEN_CALIBRATION_UPRIGHT;
             if(r->state.calibration_step==PEN_CALIBRATION_CAPTURE_SECOND)r->state.calibration_step=PEN_CALIBRATION_TURN;
+            r->calibration_deadline=0;
         }
+    }
+    if(r->calibration_deadline && now>=r->calibration_deadline) {
+        if(r->state.calibration_step==PEN_CALIBRATION_CAPTURE_FIRST)r->state.calibration_step=PEN_CALIBRATION_UPRIGHT;
+        if(r->state.calibration_step==PEN_CALIBRATION_CAPTURE_SECOND)r->state.calibration_step=PEN_CALIBRATION_TURN;
+        r->calibration_deadline=0;r->state.reason=PEN_ORIENT_INVALID_SAMPLE;
+        pen_orientation_filter_reset(&r->filter);
     }
     publish_web_sensor(r,active);
     if(r->state.phase!=PEN_ORIENT_IDLE) {

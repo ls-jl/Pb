@@ -15,6 +15,7 @@
 #include <string_view>
 #include "pen_capsule.h"
 #include "pen_local_keyboard_theme.h"
+#include "pen_strings.h"
 #include <tuple>
 using namespace pen;
 template<class T>using scoped_refptr=std::shared_ptr<T>;
@@ -357,6 +358,9 @@ int main(int argc,char** argv){
       row("section",u"代理服务器",{},{},false),
       row("link",u"http://192.168.1.2:7890",u"例如 http://127.0.0.1:7890 或 socks5://主机:1080"),
       row("alert",u"连接未加密，同一网络中的人可能看到或篡改明文流量",{},{},false,true),
+      row("action",pen::Localized("proxy_test",false)),
+      row("note",pen::Localized("proxy_test_success",false)+u"\n203.0.113.8",{},{},false),
+      row("note",pen::Localized("proxy_test_notice",false),{},{},false),
       row("note",u"生效范围：仅当前 Profile：网页、下载、浏览器内扩展商店、更新及反馈。保存后用于新请求，不重载页面；代理失败不自动直连。",{},{},false)};}},
     {"proxy-saving",u"网络与代理","settings/proxy",[&](bool){
       Rows result{row("status",u"直接连接",u"正在保存代理设置…",{},false),
@@ -408,14 +412,16 @@ int main(int argc,char** argv){
       row("tile",u"竖屏",{},u"0"),row("tile",u"横屏",{},u"90",true,true),
       row("tile",u"倒置",{},u"180"),row("tile",u"反向横屏",{},u"270")};}},
   };
-  for(int step:{1,2,3,4}) {
-    pages.emplace_back("calibration-"+std::to_string(step),u"校准自动旋转","settings/rotation",[step,row](bool landscape){
+  for(bool native_landscape:{true,false})for(int step:{1,2,3,4}) {
+    pages.emplace_back("calibration-"+std::to_string(step)+(native_landscape?"":"-native-portrait"),u"校准自动旋转","settings/rotation",[step,row,native_landscape](bool){
       Rows result{row("steps",step==1||step==3?u"第 1 步，共 2 步":u"第 2 步，共 2 步",{},step==1||step==3?u"1/2":u"2/2",false)};
       auto hero=row("hero",step==1||step==3?u"把词典笔拿正":u"跟随动画转动",{},{},false);
-      hero.rotation_demo=step==1||step==3?1:2;hero.rotation_landscape=landscape;
+      hero.rotation_demo=step==1||step==3?1:2;hero.rotation_landscape=native_landscape;
       result.push_back(hero);
-      result.push_back(row("note",step==1||step==3?u"屏幕朝向你，保持静止，然后点“准备好了”":u"按动画把笔转 90°，停稳后点“完成”",{},{},false));
-      if(step==4)result.push_back(row("alert",u"方向不符合要求，请重试这一步",{},{},false));
+      result.push_back(row("note",pen::Localized(step==1||step==3?
+          (native_landscape?"rotation_calibration_first_hint":"rotation_calibration_portrait_hint"):
+          "rotation_calibration_second_hint",false),{},{},false));
+      if(step==4)result.push_back(row("alert",pen::Localized("rotation_calibration_invalid",false),{},{},false));
       auto primary=row("primary",step==3?u"正在确认姿态…":step==1?u"准备好了":u"完成");
       if(step==3){primary.checked=true;primary.enabled=false;}
       result.push_back(primary);

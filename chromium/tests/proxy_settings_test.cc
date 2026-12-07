@@ -38,6 +38,7 @@ struct Window {
   unsigned rebuilds=0,backs=0;
   struct {Window* owner;Window* GetWeakPtr(){return owner;}}weak_factory_{this};
   std::unique_ptr<Dialogs> dialogs_=std::make_unique<Dialogs>();
+  std::unique_ptr<int> proxy_test_;
   std::vector<std::pair<std::string,std::string>> saves;
   std::u16string Text(const char* id){return base::UTF8ToUTF16(id);}
   void RebuildPanel(){++rebuilds;}

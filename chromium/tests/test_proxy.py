@@ -8,14 +8,43 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from test_mpp_video_encoder_rates import method
 
 ROOT=Path(__file__).resolve().parents[2]
 EMBEDDER=ROOT/'chromium/embedder'
 
 class ProxyTests(unittest.TestCase):
+    def test_production_probe_results_and_teardown_with_mocked_transport(self):
+        source=(EMBEDDER/'pen_proxy_test.cc').read_text()
+        fixture=(ROOT/'chromium/tests/proxy_test_result_test.cc').read_text()
+        fixture=fixture.replace('PRODUCTION_DOWNLOADED',method(source,'void ProxyTest::Downloaded('))
+        fixture=fixture.replace('PRODUCTION_FINISH',method(source,'void ProxyTest::Finish('))
+        with tempfile.TemporaryDirectory(prefix='pb-proxy-probe-') as folder:
+            unit=Path(folder)/'test.cc';unit.write_text(fixture);binary=Path(folder)/'test'
+            subprocess.run(['c++','-std=c++20','-O1','-g','-Wall','-Wextra','-Werror',
+                '-fsanitize=address,undefined','-fno-pie','-no-pie',str(unit),'-o',str(binary)],check=True,timeout=60)
+            subprocess.run([str(binary)],check=True,timeout=10,env=dict(os.environ,
+                ASAN_OPTIONS='halt_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1'))
+
+    def test_probe_is_explicit_bounded_and_cancelled_on_navigation(self):
+        source=(EMBEDDER/'pen_proxy_test.cc').read_text()
+        for required in ('https://ipinfo.io/json','base::Seconds(7)','base::Seconds(12)',
+                         'base::Seconds(10)','16*1024','kOmit','kError','do_not_prompt_for_login=true',
+                         'params->initial_proxy_config=net::ProxyConfigWithAnnotation(config,kTraffic)',
+                         'CreateTCPConnectedSocket','CreateTransient()'):
+            self.assertIn(required,source)
+        self.assertNotIn('CreateDirect',source)
+        self.assertNotIn('LOG(',source)
+        self.assertNotIn('WriteFile',source)
+        menus=(EMBEDDER/'pen_window_menus.cc').read_text()
+        for signature in ('void Window::ClosePanel(','void Window::ShowPanel(',
+                          'void Window::ChangePreference(','bool Window::BeginRestart(','void Window::Exit('):
+            self.assertIn('proxy_test_.reset()',method(menus,signature))
+        self.assertIn('AcceptPanelReply(epoch)',method(menus,'void Window::TestProxy('))
+
     def test_production_settings_confirmation_and_save_races(self):
         source=(EMBEDDER/'pen_window_menus.cc').read_text()
-        wrapper='void Window::ChangePreference('+source.split('void Window::ChangePreference(',1)[1].split('void Window::SavePreference(',1)[0]
+        wrapper='void Window::ChangePreference('+source.split('void Window::ChangePreference(',1)[1].split('void Window::TestProxy(',1)[0]
         with tempfile.TemporaryDirectory(prefix='pb-proxy-settings-') as folder:
             (Path(folder)/'proxy_settings_method.inc').write_text(wrapper)
             binary=Path(folder)/'test'

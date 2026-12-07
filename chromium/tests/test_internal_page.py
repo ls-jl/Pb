@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory(prefix='pen-internal-page-') as temporary:
     binary = Path(temporary) / 'fixture'
     path.write_text(fixture)
     subprocess.run(['c++', '-std=c++20', '-Wall', '-Wextra', '-Werror', '-O1', '-g', '-I', str(embedder),
-                    '-fsanitize=address,undefined', '-fno-pie', '-no-pie', str(path),
+                    '-fsanitize=address,undefined', '-fno-pie', '-no-pie', str(path), str(embedder/'pen_strings.cc'),
                     '-o', str(binary)], check=True, timeout=180)
     subprocess.run([str(binary),*([str(args.render_dir)] if args.render_dir else [])], check=True, timeout=15, env=dict(os.environ,
                    ASAN_OPTIONS='halt_on_error=1:detect_leaks=1', UBSAN_OPTIONS='halt_on_error=1'))

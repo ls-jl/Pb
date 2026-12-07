@@ -3,6 +3,8 @@
   "pen_proxy_endpoint.h": "pen_browser/pen_proxy_endpoint.h",
   "pen_proxy_config.cc": "pen_browser/pen_proxy_config.cc",
   "pen_proxy_config.h": "pen_browser/pen_proxy_config.h",
+  "pen_proxy_test.cc": "pen_browser/pen_proxy_test.cc",
+  "pen_proxy_test.h": "pen_browser/pen_proxy_test.h",
   "pen_startup_preference.h": "pen_browser/pen_startup_preference.h",
   "pen_audio_routes.cc": "pen_browser/pen_audio_routes.cc",
   "pen_audio_routes.h": "pen_browser/pen_audio_routes.h",

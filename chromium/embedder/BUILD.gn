@@ -149,6 +149,8 @@ executable("pen_browser") {
     "pen_proxy_endpoint.h",
     "pen_proxy_config.cc",
     "pen_proxy_config.h",
+    "pen_proxy_test.cc",
+    "pen_proxy_test.h",
     "pen_exit.cc",
     "pen_exit.h",
     "pen_control.h",

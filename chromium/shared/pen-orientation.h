@@ -95,6 +95,11 @@ static inline bool pen_orientation_geometry_valid(const struct pen_orientation_g
         pen_orientation_angle(g->rotation) && pen_orientation_angle(g->touch_rotation) &&
         g->right_inset>=0 && g->right_inset<=65;
 }
+static inline bool pen_orientation_native_landscape(const struct pen_orientation_state *s)
+{
+    if(!s || s->mode>3 || !pen_orientation_geometry_valid(&s->geometry))return false;
+    return s->mode%2?s->geometry.height>s->geometry.width:s->geometry.width>s->geometry.height;
+}
 static inline bool pen_orientation_table_valid(const struct pen_orientation_table *t,const char *session)
 {
     if(!t || !session || strlen(session)!=32 || t->magic!=PEN_ORIENTATION_MAGIC ||
@@ -139,6 +144,16 @@ static inline int pen_orientation_quadrant(double x,double y,double z)
 }
 static inline void pen_orientation_filter_reset(struct pen_orientation_filter *f)
 { PEN_ORIENT_CLEAR(f);f->candidate=-1; }
+static inline int pen_orientation_filter_stable(const struct pen_orientation_filter *f,
+    const struct pen_orientation_sample *s,uint64_t now)
+{
+    if(!f || !s || !s->valid || !f->initialized || f->candidate<0 || f->candidate>3 ||
+       !now || s->observed_ns>now || now-s->observed_ns>UINT64_C(400000000) ||
+       f->last_ns!=s->observed_ns || f->since_ns>f->last_ns ||
+       f->last_ns-f->since_ns<UINT64_C(600000000) ||
+       pen_orientation_quadrant(s->x,s->y,s->z)!=f->candidate)return -1;
+    return f->candidate;
+}
 static inline int pen_orientation_filter_update(struct pen_orientation_filter *f,
     const struct pen_orientation_sample *s,uint64_t now)
 {

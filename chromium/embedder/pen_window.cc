@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 #include "pen_browser/pen_window.h"
+#include "pen_browser/pen_proxy_test.h"
 #include "pen_browser/pen_internal_page.h"
 #include "pen_browser/pen_audio_routes.h"
 #include <limits>
@@ -990,6 +991,7 @@ void Window::CreateContents(std::unique_ptr<content::WebContents> replacement) {
 }
 Window::~Window() {
   exiting_ = true;
+  proxy_test_.reset();
   orientation_.reset();
   file_chooser_->Cancel();
   CancelDeferredPopup();

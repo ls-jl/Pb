@@ -25,6 +25,11 @@ int main(void)
         assert(q==(i==3?2:-1));sample.observed_ns+=200000000;
     }
     sample.observed_ns-=200000000;
+    assert(pen_orientation_filter_stable(&filter,&sample,sample.observed_ns+400000000)==2);
+    assert(pen_orientation_filter_stable(&filter,&sample,sample.observed_ns+400000001)==-1);
+    sample.y=1024;assert(pen_orientation_filter_stable(&filter,&sample,sample.observed_ns)==-1);
+    sample.y=-1024;sample.observed_ns+=200000000;
+    sample.observed_ns-=200000000;
     assert(pen_orientation_filter_update(&filter,&sample,sample.observed_ns)==-1);
     assert(!filter.initialized);
     sample.x=0;sample.y=0;sample.z=1024;sample.observed_ns+=200000000;
@@ -40,6 +45,13 @@ int main(void)
     ++table.modes[2].width;assert(!pen_orientation_table_valid(&table,session));
     --table.modes[2].width;table.reserved=1;assert(!pen_orientation_table_valid(&table,session));
     struct pen_orientation_state state={0};state.generation=3;memcpy(state.session,session,32);
+    for(unsigned i=0;i<4;++i) {
+        state.mode=i;state.geometry=table.modes[i];
+        assert(pen_orientation_native_landscape(&state));
+        int width=state.geometry.width;state.geometry.width=state.geometry.height;state.geometry.height=width;
+        assert(!pen_orientation_native_landscape(&state));
+    }
+    state.mode=4;assert(!pen_orientation_native_landscape(&state));state.mode=0;
     struct pen_orientation_request request={PEN_ORIENTATION_MAGIC,1,3,1,PEN_ORIENT_MANUAL,2,{0}};
     memcpy(request.session,session,32);
     assert(pen_orientation_request_valid(&request,&state));

@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 #include "pen_browser/pen_window.h"
 #include "pen_browser/pen_proxy_endpoint.h"
+#include "pen_browser/pen_proxy_test.h"
 #include "pen_browser/pen_file_chooser.h"
 #include "pen_browser/pen_internal_page.h"
 #include "pen_browser/pen_downloads.h"
@@ -38,6 +39,7 @@
 #include "base/logging.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/utf_string_conversions.h"
+#include "net/base/net_errors.h"
 #include "base/timer/timer.h"
 #include "base/task/single_thread_task_runner.h"
 #include "components/embedder_support/user_agent_utils.h"
@@ -876,6 +878,7 @@ void Window::NavigateChrome(bool forward) {
 
 void Window::ClosePanel() {
   if(exiting_ || pending_restart_) return;
+  proxy_test_.reset();
   if(panel_==Panel::kRotation && orientation_ && orientation_->state() &&
      pen_orientation_calibrating(orientation_->state()->calibration_step))orientation_->Request(PEN_ORIENT_CALIBRATE_CANCEL);
   CancelLocalExtensionInstall();
@@ -923,6 +926,7 @@ void Window::DismissPanel() {
 }
 void Window::ShowPanel(Panel panel,bool returning) {
   if (exiting_ || pending_restart_) return;
+  if(panel!=Panel::kProxy)proxy_test_.reset();
   if(panel_==Panel::kRotation && panel!=panel_ && orientation_ && orientation_->state() &&
      pen_orientation_calibrating(orientation_->state()->calibration_step))orientation_->Request(PEN_ORIENT_CALIBRATE_CANCEL);
   panel_close_timer_.Stop();panel_closing_=false;
@@ -1017,6 +1021,7 @@ void Window::ChangePreference(std::string key,std::string value,bool global) {
     SavePreference(std::move(key),std::move(value),global);return;
   }
   if(closing_ || exiting_ || pending_restart_ || proxy_saving_ || global)return;
+  proxy_test_.reset();
   if(key=="proxy_mode") {
     proxy_enable_manual_=false;
     const auto current=Preference(state_.profile.settings,"proxy_server");
@@ -1055,6 +1060,18 @@ void Window::ChangePreference(std::string key,std::string value,bool global) {
     return;
   }
   SavePreference(std::move(key),std::move(value),false);
+}
+void Window::TestProxy() {
+  if(closing_ || exiting_ || pending_restart_ || proxy_saving_ || panel_!=Panel::kProxy ||
+     Preference(state_.profile.settings,"proxy_mode")!="manual" ||
+     (proxy_test_ && proxy_test_->result().phase!=ProxyTest::Phase::kDone))return;
+  const auto server=Preference(state_.profile.settings,"proxy_server");
+  if(!ParseProxyEndpoint(server))return;
+  const auto epoch=panel_epoch_;
+  proxy_test_=std::make_unique<ProxyTest>();
+  proxy_test_->Start(server,base::BindRepeating([](base::WeakPtr<Window> window,uint64_t epoch) {
+    if(window && window->AcceptPanelReply(epoch))window->RebuildPanel();
+  },weak_factory_.GetWeakPtr(),epoch));
 }
 void Window::SavePreference(std::string key,std::string value,bool global) {
   if(closing_ || exiting_ || pending_restart_) return;
@@ -1534,6 +1551,24 @@ void Window::RebuildPanel(int scroll_offset) {
               {},false,true,{},"proxy-security"});
           style("alert",{},{},true);
         }
+        const auto* test=proxy_test_?&proxy_test_->result():nullptr;
+        const bool running=test && test->phase!=ProxyTest::Phase::kDone;
+        row(Text(running?"proxy_testing":"proxy_test"),base::BindRepeating(&Window::TestProxy,
+            base::Unretained(this)),false,!saving && endpoint.has_value() && !running);
+        style("action");internal_rows.back().id="proxy-test";
+        if(test) {
+          const char* label=test->phase==ProxyTest::Phase::kResolving?"proxy_test_dns":
+              test->phase==ProxyTest::Phase::kConnecting?"proxy_test_connect":
+              test->phase==ProxyTest::Phase::kFetching?"proxy_test_ip":
+              test->error==net::OK?"proxy_test_success":test->reachable?"proxy_test_lookup_failed":"proxy_test_unreachable";
+          std::u16string message=Text(label);
+          if(!test->ip.empty())message+=u"\n"+base::UTF8ToUTF16(test->ip);
+          if(test->error!=net::OK)message+=u"\n"+base::UTF8ToUTF16(net::ErrorToShortString(test->error));
+          if(test->http_status && test->http_status!=200)message+=u" (HTTP "+base::NumberToString16(test->http_status)+u")";
+          internal_rows.push_back({std::move(message),{},false,true,{},"proxy-test-result"});
+          style(test->error==net::OK?"note":"alert");
+        }
+        internal_rows.push_back({Text("proxy_test_notice"),{},false,true,{},"proxy-test-notice"});style("note");
       }
       internal_rows.push_back({Text("proxy_scope")+u"："+Text("proxy_scope_help"),{},false,true,{},"proxy_scope"});
       style("note");
@@ -1728,8 +1763,10 @@ void Window::RebuildPanel(int scroll_offset) {
         internal_rows.push_back({Text(first?"rotation_calibration_first":"rotation_calibration_second"),{},false,true,{},"hero"});
         style("hero");
         internal_rows.back().rotation_demo=first?1:2;
-        internal_rows.back().rotation_landscape=state->geometry.width>state->geometry.height;
-        internal_rows.push_back({Text(first?"rotation_calibration_first_hint":"rotation_calibration_second_hint"),
+        const bool native_landscape=pen_orientation_native_landscape(&*state);
+        internal_rows.back().rotation_landscape=native_landscape;
+        internal_rows.push_back({Text(first?(native_landscape?"rotation_calibration_first_hint":"rotation_calibration_portrait_hint"):
+            "rotation_calibration_second_hint"),
             {},false,true,{},"hint"});
         style("note");
         if(state->reason==PEN_ORIENT_INVALID_SAMPLE || state->reason==PEN_ORIENT_STORAGE) {
@@ -2077,6 +2114,7 @@ void Window::Rotate(std::string mode) {
 bool Window::BeginRestart(int code) {
   if(exiting_ || pending_restart_ || tab_departure_.busy() || (code!=72 && code!=73 && code!=75)) return false;
   if(update_controller_ && update_controller_->snapshot().stage==UpdateStage::kInstalling)return false;
+  proxy_test_.reset();
   CancelToolbarVisibility();
   pending_restart_=code;status_=Text("busy");
   file_chooser_->Cancel();
@@ -2106,6 +2144,7 @@ void Window::CancelRestart() {
 }
 void Window::Exit(int code) {
   if(exiting_) return;
+  proxy_test_.reset();
   file_chooser_->Cancel();
   if(!downloads_stopped_) {
     if(catalog_)catalog_->Stop();
