@@ -97,8 +97,37 @@ Private evidence roots:
 - `/srv/Pb-build/Pb/builds/cherry-display-stability-20261207`
 - `/srv/Pb-build/Pb/builds/cherry-display-regions-20261207`
 
-Remaining: obtain a synchronized physical observation; validate hot rotation,
-fullscreen, explicit CPU and system takeover on the selected path; address
-the nested-render scheduling cost; then integrate an accepted ordinary path
-by actual platform capability. The experimental backend remains gated and the
-other four devices retain their original ordinary output path.
+## Functional Follow-up On The Region Candidate
+
+The same sealed region-candidate archive (`3cdbf6960303ca5f50d2a4f90f6797f82eca515196baa8d9aa94a878f3440305`)
+completed separate GPU and explicit-CPU follow-ups. No engine, driver or display
+mode was changed between those tests.
+
+- GPU used the real stock r25 / ANGLE Mali-G52 renderer. Nine hot orientation
+  states (`0,1,2,3,0,3,2,1,0`) preserved the webpage document and WebGL2 context;
+  no GL error or context loss was reported. Fullscreen entered and exited on
+  that document. Native keyboard opening and local H.264 video frames passed.
+  All 873 submitted frames were presented and released; discarded feedback and
+  GEM errors were zero.
+- Explicit CPU reported `cpu-off`, not GPU fallback. The same nine directions,
+  real fullscreen transitions, native keyboard and local H.264 frames passed.
+  All 1,065 submitted frames were presented and released, with no discarded
+  feedback or GEM error. This is not a software-WebGL or audio acceptance.
+- The video fixture contained only video. Its short transition windows had
+  69 decoded / 21 dropped frames on GPU and 73 / 6 on CPU. Those include
+  fullscreen and capture transitions, so neither is a steady playback or
+  decoder-performance result. No acoustic or hardware-decoder claim follows.
+- Each follow-up restored the exact ordinary `0d6260b1bf...` AMR and original
+  power timeout, left critical user-data hashes, host PID and boot unchanged,
+  and removed its child surface, worker, IPC and temporary tools.
+
+Evidence is in `checks/functional-gpu/` and `checks/functional-cpu/` under the
+region-candidate build root. Software screenshots and completion feedback do
+not close the physical-panel observation gap. The synchronized observation
+request is awaiting a user-ready response; no missed window is counted.
+
+Remaining: obtain a synchronized physical observation; finish system takeover
+and recovery on the selected path; address the nested-render scheduling cost;
+then integrate an accepted ordinary path by actual platform capability. The
+experimental backend remains gated and the other four devices retain their
+original ordinary output path.
