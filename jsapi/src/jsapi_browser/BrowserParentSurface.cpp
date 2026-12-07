@@ -174,7 +174,7 @@ struct Probe:public std::enable_shared_from_this<Probe> {
  int width=0,height=0,x=0,y=0;
  void (*requestRender)(void*)=nullptr;
  std::thread thread;std::atomic<bool> quit{false},needCommit{false},geometryReady{false};
- std::atomic<uint64_t> submitted{0},presented{0},released{0},discarded{0},cacheHits{0},cacheMisses{0};
+ std::atomic<uint64_t> submitted{0},presented{0},released{0},discarded{0},cacheHits{0},cacheMisses{0},zeroCopyFrames{0};
  std::mutex mutex,lifecycle;std::string phase="new";std::vector<std::string> phases;
  struct Slot {void *proxy=nullptr,*params=nullptr;bool busy=false;uint32_t handle=0;Probe* owner=nullptr;pen_parent_packet sent{};uint64_t connection=0;};
  Slot slots[PEN_PARENT_SLOTS];
@@ -186,6 +186,7 @@ struct Probe:public std::enable_shared_from_this<Probe> {
   std::ostringstream out;out<<"{\"implementation\":\"renderer-guard-4\",\"session\":\""<<session<<"\",\"phase\":\""<<phase
    <<"\",\"submitted\":"<<submitted<<",\"presented\":"<<presented<<",\"released\":"<<released<<",\"discarded\":"<<discarded
    <<",\"cache_hits\":"<<cacheHits<<",\"cache_misses\":"<<cacheMisses<<",\"gem_errno\":"<<gemError
+   <<",\"zero_copy_frames\":"<<zeroCopyFrames
    <<",\"layout\":\""<<(!layoutKnown?"unknown":implicitBuffers?"implicit":"linear")<<"\",\"stages\":[";
   for(size_t i=0;i<phases.size();++i){if(i)out<<',';out<<'\"'<<phases[i]<<'\"';}out<<"]}";
   browser::process::writeSessionValue(workdir,"parent-display-status",out.str());}
@@ -252,8 +253,9 @@ struct Probe:public std::enable_shared_from_this<Probe> {
  static void syncDone(void* data,void*,uint32_t){*static_cast<bool*>(data)=true;}
  struct Frame {Probe* owner;pen_parent_packet packet;uint64_t connection;bool done=false;};
  static void syncOutput(void*,void*,void*){}
- static void presentedFrame(void* data,void*,uint32_t hi,uint32_t lo,uint32_t ns,uint32_t,uint32_t,uint32_t,uint32_t){
+ static void presentedFrame(void* data,void*,uint32_t hi,uint32_t lo,uint32_t ns,uint32_t,uint32_t,uint32_t,uint32_t flags){
   auto* f=static_cast<Frame*>(data);const uint64_t sec=(uint64_t(hi)<<32)|lo;
+  if(flags&8u)++f->owner->zeroCopyFrames; // wp_presentation_feedback.kind.zero_copy
   const uint64_t stamp=sec<=UINT64_MAX/1000000000 && ns<1000000000?sec*1000000000+ns:0;
   finishFeedback(f,stamp);
  }

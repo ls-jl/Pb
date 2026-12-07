@@ -7,11 +7,17 @@ from parent_surface_policy import DEFINE,platform_enabled,verify_launch,verify_r
 class Parent(unittest.TestCase):
     def test_readonly_cursor_capability_queries(self):
         project=Path(__file__).resolve().parents[2]
+        candidates=[Path(os.environ['PEN_TEST_DRM_HEADERS'])] if os.environ.get('PEN_TEST_DRM_HEADERS') else [Path('/usr/include/drm'),Path('/usr/include/libdrm')]
+        headers=next((path for path in candidates if (path/'drm.h').is_file()),None)
+        if headers is None:self.skipTest('Set PEN_TEST_DRM_HEADERS to the pinned DRM UAPI header directory')
         fixture=(project/'chromium/tests/parent_drm_caps_fixture.c').read_text()
         fixture=fixture.replace('PRODUCTION_DRM',(project/'jsapi/src/jsapi_browser/BrowserParentDrm.c').read_text())
         with tempfile.TemporaryDirectory() as tmp:
+            include=Path(tmp)/'drm';include.mkdir()
+            for header in headers.glob('*.h'):shutil.copy2(header,include/header.name)
             unit=Path(tmp)/'caps.c';unit.write_text(fixture);binary=Path(tmp)/'caps'
             subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror',
+                '-I'+tmp,
                 '-I'+str(project/'jsapi/src/jsapi_browser'),
                 '-fsanitize=address,undefined','-fno-omit-frame-pointer','-fno-pie','-no-pie',str(unit),'-o',str(binary)],check=True)
             subprocess.run([str(binary)],check=True,timeout=10,

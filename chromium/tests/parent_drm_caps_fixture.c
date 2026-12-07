@@ -4,7 +4,7 @@
 #include <stdarg.h>
 #include <stdint.h>
 #include <sys/ioctl.h>
-#include <libdrm/drm.h>
+#include <drm/drm.h>
 static int calls,interrupts,fail_height;
 static int fixture_ioctl(int fd,unsigned long request,...)
 {
