@@ -1,6 +1,6 @@
 # CHERRY Display Stability Work
 
-Status: active investigation, not a completed display fix.
+Status: candidate implemented; physical-panel acceptance remains unresolved.
 Branch: `fix/cherry-display-stability`, forked from `dev@1bc1606`.
 
 ## Rollback Baseline
@@ -145,8 +145,77 @@ rule was loosened. These failed/partial cases are retained in
 `checks/takeover*`; each restored the ordinary package and preserved data,
 host and boot. Do not infer that returning from the system panel has passed.
 
-Remaining: obtain a synchronized physical observation; finish system takeover
-and recovery on the selected path; address the nested-render scheduling cost;
-then integrate an accepted ordinary path by actual platform capability. The
-experimental backend remains gated and the other four devices retain their
-original ordinary output path.
+## Recovery Follow-up
+
+An explicit 180 ms bottom flick was subsequently tested on both the unchanged
+direct path and the region candidate. Both actually closed the panel, restored
+the clear lease and accepted the next native webpage button click. Trusted
+mouse/click counters did not advance during opening or closing. The earlier
+unsuccessful slow/tap attempts are retained, not relabelled as passing runs.
+
+A bounded read-only numeric probe verified native size 800x254, backing surface
+800x480 and position (0,113). The system panel changed from showing at y=0 to
+hidden at y=-254. No focus, panel or grant field was written by the probe. Its
+locally verified firmware offsets are not new production admission rules.
+The parent follow-up presented/released all 396 frames with zero discard or
+GEM error, including detach/recovery; its ordinary-package restore and actual
+orderly exit receipt passed. Evidence: `checks/takeover-inspection-parent-v3/`.
+
+The direct control's front-end recovery evidence passed, but its final exit
+receipt is unavailable: a prematurely started follow-up retired the disposable
+work directory during restore. That follow-up was cancelled before installer
+submission; its uploaded temporary AMR was later hash-checked and removed.
+It is not a completed test or installation. The final ordinary package,
+user-data hashes, process/IPC cleanup and original timeout were rechecked after
+the properly serialized parent follow-up. Future inspection actors share a
+device lock. No user Profile was retired.
+
+One inspection attempt started behind an already-open system panel and is
+invalid for startup/display acceptance. The firmware `send_event` route also
+did not establish panel dismissal and is not used as a replacement for native
+browser input. The accepted pair used the configured evdev injector.
+
+## Actual Atomic Arguments
+
+Commit `3f37c03` adds an optional, bounded DRM atomic decoder and actual-parser
+ASan/UBSan regression. It extends a private static ARM64 build of pinned strace
+4.20, preserves upstream licensing and never enters the browser runtime.
+Pinned-source patch replay and the executed tool's SHA256 were recorded.
+The real CHERRY negative-ioctl fixture verified decoding and object limits;
+it is explicitly not GPU/scanout evidence. Stock strace and system files were
+not replaced.
+
+An eight-second, separate direct-output diagnostic then attached to the stock
+and private Weston main threads. It forced one stock compositor capture to
+schedule a host repaint; those pixels were discarded. Ptrace and the capture
+make this unsuitable for timing or optical acceptance.
+
+| Submitter | Atomic calls | Successful | Objects |
+| --- | ---: | ---: | --- |
+| Stock Weston | 9 | 9 | Esmart0 51, CRTC 65, connector 173 |
+| Private Weston | 241 | 240 | Smart0 66 only |
+
+One private call had no observed return at trace end and remains unknown, not
+a fabricated success/error. Argument decoding had zero bounded-read failures.
+No stock atomic request in this window rewrote Smart0. Thus the simple claim
+that the system directly resets that plane every frame is **not supported**.
+The candidate still removes independent KMS writers, but this trace does not
+prove that shared-CRTC timing causes the user's physical flashes. Evidence:
+`checks/atomic-direct/` and `atomic-decoder/build-json.json` in the region root.
+Both traced processes were explicitly checked detached and running afterward;
+the ordinary package and original data/timeout were restored.
+
+## Remaining Acceptance
+
+The original run and subsequent goal continuations have not obtained a
+synchronized physical-panel observation. A user-ready request remains
+unanswered. Do not rerun unchanged observations and count missing feedback as
+success. The next decisive observation must identify the running candidate
+session before static/scroll windows, not the restored ordinary package.
+
+Remaining: establish whether this candidate actually eliminates emitted-light
+flashes, assess its measured nested-render cost, and only then integrate the
+selected ordinary path by actual platform capability. The experimental backend
+remains gated; other devices keep their existing defaults. The goal is not
+complete, and screenshots, KMS arguments or successful releases cannot close
+this physical observation gap.
