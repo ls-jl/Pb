@@ -47,6 +47,7 @@ def source_inputs(project=None):
     names={SOURCE_ROOT+n for n in SOURCE_NAMES}|{'chromium/system_heap_inputs.py',
         'chromium/runtime/pen-gpu-owner.cc','chromium/runtime/pen-gpu-owner-state.h',
         'chromium/runtime/pen-system-heap-profile.h','chromium/runtime/pen-mali-profile.h',
+        'chromium/runtime/pen-system-heap419-profile.h','chromium/runtime/pen-kernel-419-features.inc',
         'chromium/runtime/pen-gpu-stock-profile.h','chromium/runtime/pen-kernel-admission.h',
         'chromium/runtime/pen-kernel-features.h','chromium/runtime/pen-kernel-sync-features.inc',
         'chromium/scripts/build_system_heap.py'}
@@ -173,10 +174,13 @@ def verify_manifest(manifest,project=None):
 
 def verify_runtime(root,manifest):
     root=Path(root)
-    if not verify_manifest(manifest):
+    present=verify_manifest(manifest)
+    from legacy_heap_inputs import verify_runtime as verify_legacy
+    legacy_modules=verify_legacy(root,manifest)
+    if not present:
         require(not any((root/name).exists() or (root/name).is_symlink() for name in (MARKER,MODULE,LICENSE_ROOT)),
             'unmarked allocator payload')
-        return set()
+        return legacy_modules
     for name,digest in manifest['gpu_system_heap_owner']['files'].items():
         path=regular(root/name);info=path.stat()
         rows=[r for r in manifest['files'] if r.get('path')==name]
@@ -186,4 +190,4 @@ def verify_runtime(root,manifest):
     require({p.relative_to(root).as_posix() for p in (root/LICENSE_ROOT).rglob('*') if not p.is_dir()}==
         {name for name in manifest['gpu_system_heap_owner']['files'] if name.startswith(LICENSE_ROOT+'/')},
         'unexpected allocator source file')
-    return {MODULE}
+    return {MODULE}|legacy_modules

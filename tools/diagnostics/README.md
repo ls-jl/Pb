@@ -3,6 +3,31 @@
 These programs are optional field-diagnostics helpers. They are not part of the
 MiniApp or WPE runtime build.
 
+## Bounded KMS Argument Decoder
+
+`strace_drm_atomic.h` and `strace-4.20-drm-atomic.patch` extend a private build
+of [upstream strace 4.20](https://strace.io/files/4.20/strace-4.20.tar.xz), not
+the device's installed tool. The pinned archive SHA256 is
+`5bf3148dd17306a42566f7da17368fdd781afa147db05ea63a4ca2b50f58c523`.
+Keep its original `COPYING` with any diagnostic binary. Copy the header into
+the extracted source, apply the patch with `patch -p1 --fuzz=0`, configure with
+the explicit ARM64 cross compiler and `LDFLAGS=-static --without-libunwind`,
+and run the default `make -j6` target so generated headers exist. Neither
+`make install` nor replacing `/usr/bin/strace` is needed.
+
+The decoder reads the stopped caller's Linux DRM atomic UAPI arguments, capped
+at 64 objects and 512 properties. It reports unavailable/oversized data without
+changing requests, pointers, return values or buffers. It emits numerical KMS
+object/property values, not framebuffer contents, input text or credentials.
+It is never a runtime dependency or an automatic diagnostic uploader.
+
+Run `python3 chromium/tests/test_strace_drm_atomic.py` for the actual parser's
+ASan/UBSan bounds and read-only tests. First verify a newly built tool with an
+owned negative ioctl fixture; do not accidentally run an old binary after a
+failed build. Live attachment must be explicit, identity checked and time
+bounded, with detach and target process state verified afterward. Ptrace
+disturbs rendering timing: its samples are not optical or performance proof.
+
 Build host-native binaries with `make -C tools/diagnostics`. Cross-compile for
 the dictionary pen by overriding `CC`, for example:
 

@@ -425,6 +425,8 @@ python3 chromium/tests/test_mali_development.py
 python3 chromium/tests/test_gbm_native_api.py
 python3 chromium/tests/test_pen_heap_limits.py
 python3 chromium/tests/test_pen_heap_ownership.py
+python3 chromium/tests/test_legacy419_heap.py
+python3 chromium/tests/test_legacy_heap_inputs.py
 python3 chromium/tests/test_privacy_http.py
 python3 chromium/tests/test_device_privacy_fixture.py
 python3 chromium/tests/test_media_fixture_route.py
@@ -501,6 +503,7 @@ python3 chromium/tests/test_native_thread_stacks.py
 python3 chromium/tests/test_native_libc_stacks.py
 python3 chromium/tests/test_repaint_window.py
 python3 chromium/tests/test_kms_completion_policy.py
+python3 chromium/tests/test_strace_drm_atomic.py
 python3 chromium/tests/test_damage_ownership.py
 python3 chromium/tests/test_gl_damage_handoff.py
 python3 chromium/tests/test_egl_age_probe.py

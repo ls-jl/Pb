@@ -20,20 +20,22 @@ int main(int argc,char** argv) {
   }
   Evidence evidence;
   const auto notes=argc>=6?read(argv[5]):std::string();
-  if(!evidence.Parse(image,symbols,notes,reason) ||
-      !evidence.Check(std::string(argv[3])=="allocator"?Role::Allocator:Role::OwnedGpu,reason)) {
+  const std::string mode=argv[3];
+  const auto abi=mode.find("419")!=std::string::npos?Abi::V419:Abi::V510;
+  if(!evidence.Parse(image,symbols,notes,reason,abi) ||
+      !evidence.Check(mode.rfind("allocator",0)==0?Role::Allocator:Role::OwnedGpu,reason)) {
     std::cerr<<reason<<'\n';return 1;
   }
   if(argc>=5) {
     std::set<std::string> providers;
     for(int index=6;index<argc;++index) {
       const auto bytes=read(argv[index]);ModuleRequirements module;
-      if(!ReadModule({reinterpret_cast<const unsigned char*>(bytes.data()),bytes.size()},module,reason) ||
+      if(!ReadModule({reinterpret_cast<const unsigned char*>(bytes.data()),bytes.size()},module,reason,abi) ||
           !evidence.Imports(module,reason,providers)) {std::cerr<<reason<<'\n';return 1;}
       providers.insert(module.exports.begin(),module.exports.end());
     }
     const auto module=read(argv[4]);ModuleRequirements imports;
-    if(!ReadModule({reinterpret_cast<const unsigned char*>(module.data()),module.size()},imports,reason) ||
+    if(!ReadModule({reinterpret_cast<const unsigned char*>(module.data()),module.size()},imports,reason,abi) ||
         !evidence.Imports(imports,reason,providers)) {std::cerr<<reason<<'\n';return 1;}
   }
   std::cout<<"matched exports="<<evidence.ExportCount()<<'\n';

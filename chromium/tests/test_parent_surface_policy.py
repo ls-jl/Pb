@@ -1,9 +1,46 @@
 from pathlib import Path
 import os,shutil,subprocess,sys,tempfile,unittest
+from test_mpp_video_encoder_rates import method
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from parent_surface_policy import DEFINE,platform_enabled,verify_launch,verify_runtime
 
 class Parent(unittest.TestCase):
+    def test_native_lease_snapshot_clock_order(self):
+        project=Path(__file__).resolve().parents[2]
+        source=(project/'jsapi/src/jsapi_browser/BrowserParentSurface.cpp').read_text()
+        fixture=(project/'chromium/tests/parent_lease_snapshot_fixture.cc').read_text()
+        fixture=fixture.replace('PRODUCTION_ALLOWED',method(source,' bool allowed()'))
+        with tempfile.TemporaryDirectory() as tmp:
+            unit=Path(tmp)/'snapshot.cc';unit.write_text(fixture);binary=Path(tmp)/'snapshot'
+            subprocess.run(['c++','-std=c++20','-Wall','-Wextra','-Werror',
+                '-I'+str(project/'chromium/tests'),
+                '-fsanitize=address,undefined','-fno-omit-frame-pointer','-fno-pie','-no-pie',str(unit),'-o',str(binary)],check=True)
+            subprocess.run([str(binary)],check=True,timeout=10,
+                env=dict(os.environ,ASAN_OPTIONS='abort_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1'))
+    def test_retired_composition_workarounds_are_absent(self):
+        project=Path(__file__).resolve().parents[2]
+        source=(project/'jsapi/src/jsapi_browser/BrowserParentSurface.cpp').read_text()
+        drm=(project/'jsapi/src/jsapi_browser/BrowserParentDrm.c').read_text()
+        for retired in ('CompositionGuard','configureCompositionGuard','pen-parent-guard',
+                        'pen_parent_drm_cursor_limits','MFD_CLOEXEC','wl_shm','lease-snapshot-5'):
+            self.assertNotIn(retired,source+drm)
+    def test_native_surface_regions_and_allocation_failure(self):
+        project=Path(__file__).resolve().parents[2]
+        source=(project/'jsapi/src/jsapi_browser/BrowserParentSurface.cpp').read_text()
+        fixture=(project/'chromium/tests/parent_surface_regions_fixture.cc').read_text()
+        fixture=fixture.replace('PRODUCTION_REGIONS',method(source,'bool configureSurfaceRegions('))
+        fixture=fixture.replace('PRODUCTION_SUBSURFACE',method(source,'void configureSubsurface('))
+        self.assertIn('configureSubsurface(api,sub,parent,x,y)',source)
+        self.assertIn('configureSurfaceRegions(api,b.compositor,surface,width,height)',source)
+        self.assertLess(source.index('if(!surface){status("child-create-failed")'),
+                        source.index('sub=api.make(b.subcompositor'))
+        with tempfile.TemporaryDirectory() as tmp:
+            unit=Path(tmp)/'regions.cc';unit.write_text(fixture);binary=Path(tmp)/'regions'
+            subprocess.run(['c++','-std=c++20','-Wall','-Wextra','-Werror',
+                '-fsanitize=address,undefined','-fno-omit-frame-pointer','-fno-pie','-no-pie',
+                str(unit),'-o',str(binary)],check=True)
+            subprocess.run([str(binary)],check=True,timeout=10,
+                env=dict(os.environ,ASAN_OPTIONS='abort_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1'))
     def candidate(self):
         return dict(engine='pen_browser',distribution_variant='gpu-private',
             platform=dict(available='cooperative',build=dict(parent_surface_trial=True,compile_command=[DEFINE])))

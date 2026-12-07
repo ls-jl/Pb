@@ -1,0 +1,19 @@
+--- a/ioctl.c
++++ b/ioctl.c
+@@ -32,6 +32,7 @@
+ #include "defs.h"
+ #include <linux/ioctl.h>
+ #include "xlat/ioctl_dirs.h"
++#include "strace_drm_atomic.h"
+ 
+ #ifdef HAVE_LINUX_INPUT_H
+ # include <linux/input.h>
+@@ -258,6 +259,8 @@ ioctl_decode(struct tcb *tcp)
+ 	const kernel_ulong_t arg = tcp->u_arg[2];
+ 
+ 	switch (_IOC_TYPE(code)) {
++	case 'd':
++		return pb_drm_atomic_decode(tcp, code, arg);
+ #if defined(ALPHA) || defined(POWERPC)
+ 	case 'f': {
+ 		int ret = file_ioctl(tcp, code, arg);

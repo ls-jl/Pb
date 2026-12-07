@@ -19,7 +19,13 @@ def definition(source, name):
 
 class Ownership(unittest.TestCase):
     def test_actual_kernel_allocation_and_fd_transaction(self):
-        source=(PROJECT/'chromium/kernel-experiments/dma-heap/pen_system_heap.c').read_text()
+        for legacy in (False, True):
+            with self.subTest(legacy419=legacy):
+                self.check_source(legacy)
+
+    def check_source(self, legacy):
+        name = 'legacy419/pen_system_heap419.c' if legacy else 'pen_system_heap.c'
+        source=(PROJECT/'chromium/kernel-experiments/dma-heap'/name).read_text()
         struct=source[source.index('struct pen_heap_buffer {'):source.index('\n};')+3]
         actual='\n'.join([source[:source.index('#include')],struct,
             source[source.index('static atomic_long_t charged_bytes'):source.index('\nstatic int recovery_show')],
@@ -37,6 +43,7 @@ class Ownership(unittest.TestCase):
                     command=['cc','-std=c11','-Wall','-Wextra','-Werror','-Wno-unused-parameter',
                              '-O1','-fno-pie','-no-pie','-I'+str(root)]
                     if sanitized:command+=['-fsanitize=address,undefined','-fno-omit-frame-pointer']
+                    if legacy:command+=['-DPEN_LEGACY_HEAP419']
                     command += [str(Path(__file__).with_name('pen_heap_ownership_test.c')),'-pthread','-o',str(binary)]
                     subprocess.run(command,check=True,timeout=30)
                     subprocess.run([str(binary)],check=True,timeout=10,env={**os.environ,

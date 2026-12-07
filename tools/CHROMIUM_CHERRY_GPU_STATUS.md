@@ -24,7 +24,339 @@ kernel driver's Mali ABI is incompatible with g29. The immediate obstacle
 for this g29 build is its unavailable allocator interface. DMA heaps are an
 allocation interface, not the GPU itself; see the
 [Linux userspace interface documentation](https://docs.kernel.org/userspace-api/dma-buf-heaps.html).
-No 4.19 allocator port or g29-on-4.19 acceptance is claimed.
+At that initial investigation, no 4.19 allocator port or g29-on-4.19 acceptance
+was claimed. The later isolated port and its narrower evidence are below.
+
+### Removable Allocator Follow-up (2026-12-08)
+
+The user proposed supplying a DMA heap so CHERRY can use packaged g29 instead
+of the measured stock r25 fallback. This is a distinct candidate from replacing
+the Mali kernel driver: retain the built-in system driver, add only a removable
+cached system DMA-BUF exporter, then test the unchanged packaged g29 stack.
+Existing Y02-1 allocator results support investigating this route, but do not
+qualify CHERRY's different kernel ABI or establish a flicker fix.
+
+A new read-only inspection confirmed Linux 4.19.161, the existing `/dev/mali0`,
+and no `/dev/dma_heap` directory. Live kallsyms contains `dma_buf_export`,
+`dma_buf_fd`, attach/map/unmap, CPU-access and partial CPU-access functions,
+`sg_alloc_table_from_pages`, and `vm_insert_page`. Function presence alone is
+not proof that a loadable module can import them or use matching structures.
+`/proc/config.gz` is unavailable. No original 4.19.161 build/config/export kit
+was identified in the local source materials inspected this round; a nearby
+4.19.164 tree is not treated as a matching CHERRY kernel.
+
+The current allocator is explicitly not a generic binary:
+
+- `system_heap_inputs.py` binds its source, compile receipt, 5.10.160 module
+  payload and corresponding-source kit.
+- `pen_system_heap.c` uses `cache_sgt_mapping`, DMA SG-table helpers, and
+  compile-time assertions for the measured 5.10 DMA-BUF callback/field offsets.
+- The native feature admission checks 5.10.160 before testing the relevant
+  module imports and kernel instruction/layout evidence.
+
+A 4.19 candidate therefore needs a separately verified DMA-BUF mapping and
+callback implementation plus matching module scaffold/config/export evidence;
+changing vermagic, loosening the existing version check, or creating a device
+node would not supply that implementation. Any new load-admission profile
+remains subject to the user's requirement to decide whitelist additions.
+
+After allocator-only zeroing, CPU/DMA synchronization, error and ownership tests,
+the acceptance sequence is unchanged g29 native RGBA/export/import, actual
+Chromium/WebGL presentation, static/scroll optical comparison, and bounded
+cleanup. A passed GBM probe alone is not enough, and no g29 performance gain on
+CHERRY is assumed. The user's GPU-off observation points toward the application
+GPU path, but does not isolate the allocator, driver, compositor or completion
+synchronization as the cause.
+
+This follow-up loaded no module, compiled no 4.19 candidate, changed no firmware,
+restarted no application and altered no GPU preference or user data. The current
+software-rendered user session was left intact.
+
+### Isolated 4.19 Port And Real Browser Trial (2026-12-08)
+
+After explicit user direction to proceed, an isolated 4.19 allocator was built
+and tested **only on CHERRY**. The existing 5.10 source, ordinary automatic load
+admission, g29 pin, stock-userland fallback and CPU fallback were not changed.
+No kernel image, boot, device tree or system library was written. The resident
+Mali driver remained `g2p0-01eac0 (UK version 11.29)`; the earlier r25 designation
+describes the stock userspace, not this kernel-driver version.
+
+Implementation lives in
+`chromium/kernel-experiments/dma-heap/legacy419/`. It supplies a real cached
+system heap, reference-counted legacy SG mappings and per-page map callbacks,
+while preserving bounded recovery and FD/VMA/module ownership. The port's
+README pins corresponding source, external-build header patches and config.
+The inspected stock Image contains no retrievable original config, so the
+reference config is not presented as the firmware's original build config.
+
+Before loading, the module scaffold, vermagic, 12 complete relevant resident
+DWARF layouts and measured DMA-BUF callback/field instructions were compared.
+The new explicit 8-byte PREL32 export reader found 8917 actual kernel exports,
+anchored by 8501 live functions; all 47 strong module imports were present.
+The ordinary 12-byte reader remains the default. Neither module metadata nor
+symbol CRCs were rewritten, and no force-load or force-unload was used.
+
+The tested module SHA256 is
+`3cc3318654141f5e12dffcc92f21c814fe392b2240edf26db7051a6ce7ec3c72`.
+The tested browser was the already source-bound `lease-snapshot-5` diagnostic
+AMR, SHA256
+`f61ee1dfa7fd3d79831c8e5524520ce8e63e41de90252af9aa447fd8a495fc81`,
+from browser source `244c62e`. This deliberately holds the browser/display
+implementation constant while adding the separately audited allocator and
+allowing the unchanged packaged g29 to succeed. It is not a newly promoted
+ordinary package or an automatic 4.19 load profile.
+
+#### Component Results
+
+- Three allocator-only cold loads passed, then another three after correcting
+  a test-runner timeout path. Each round covered eight zeroing/CPU-access and
+  mmap tests, 16 output-EFAULT allocations, DRM PRIME import/re-export and
+  framebuffer registration without a plane commit. Charges/references returned
+  to zero and ordinary unload succeeded. These are component repetitions,
+  not six browser or optical acceptance windows.
+- Unchanged packaged g29 passed EGL 1.5/GLES 3.2, known-color rendering, linear
+  DMA-BUF export/map and framebuffer registration using the retained stock
+  kernel driver. The missing `large_page_conf` warning remains; it was not
+  hidden or fabricated as a required capability.
+- Normal and ASan/UBSan host tests execute both allocation/ioctl variants and
+  the actual new map/unmap/page-map functions, including mapping references,
+  direction conflicts, overflow, failure and original SG-entry accounting.
+  Eleven export-reader tests pass. The header patch replays with fuzz zero
+  and produces the recorded header hash.
+
+#### Actual Browser, Not Only The Native Probe
+
+An isolated Profile was used, after atomically preserving the user's existing
+test Profile and GPU-off choice. Actual source/payload equivalence was checked
+against the loaded SDK-rewritten native library, not inferred from registration
+alone. The session-bound native renderer reported GPU first presentation in
+generation 1. Maps and actual file hashes established packaged g29 only in the
+owned GPU process and private Weston; the system Mali driver was retained.
+
+The ordinary-page window `ff9260d0ae9b7c080476b06a64d61615` showed the expected
+grid and capsule and completed 16 native alternating scroll gestures. The user
+reported **no flicker or twitch** during this bounded observation. The user
+then entered Appearance settings during the WebGL interval; its final screenshot
+was therefore not accepted as foreground WebGL evidence, even though the
+background WebGL Context continued rendering.
+
+A separate foreground-only WebGL window
+`3ea5fa79ce3be68772088c0f79ee2d72` then established:
+
+- Correct red/green/blue/yellow browser output in both start and end Wayland
+  composition captures, with the WebGL page visible and focused and no internal
+  settings target at the start.
+- 1376 rendered frames, zero recorded GL errors, zero Context losses and four
+  correct known-color pixel checks. Pixel readback happened after the 25-second
+  no-readback window, not in its render loop.
+- The parent presentation worker ended with 1426 submitted, 1426 presented,
+  1426 released, zero discarded, and zero GEM errno. The earlier ordinary-page
+  session ended with 1955/1955/1955 and zero discarded/GEM errno. The ready-phase
+  JSON is a transition snapshot, not a live zero-frame counter; final counts
+  are read from the stopped receipt.
+- Page-rAF P95 was 33ms in this diagnostic window. This is not a game benchmark,
+  a measured improvement over r25, or a promise of 60fps.
+- The user missed this second optical window. Its **physical WebGL flicker
+  acceptance remains pending**; correct internal captures and feedback receipts
+  are not relabelled as emitted-screen proof or endurance acceptance.
+
+Several prior browser runs ended on harness errors: a stale configured touch
+alias, path normalization, a cleared browser environment, unavailable log text,
+and non-UTF-8 anonymous VMA names. The runner now uses the real touch selector,
+normalized work paths, native session/generation IPC identity and filtered
+library-map rows. These runs are retained as harness failures, not g29 failures
+or completed foreground correctness windows. One early cleanup hit an already
+removed empty devtmpfs parent; the original user directory was explicitly
+restored before proceeding, and the cleanup now handles an absent parent.
+
+#### Restoration And Remaining Work
+
+Both completed windows restored the ordinary AMR byte-for-byte, preserved normal
+Profile/Cookie/site-data hashes, and atomically restored the same user test
+directory inode. Browser/compositor exit released every tested frame before
+the externally owned heap was removed. Its charge/refcount were zero before
+normal unload; no heap node/module, trial process, forward or temporary device
+tool remained. MiniApp, system Weston, boot, stock module inventory and taint
+were unchanged. The original screen timeout was restored.
+
+This establishes that packaged g29 can use the measured CHERRY stock kernel
+with a separately supplied cached heap, and that ordinary static/scrolling
+flicker was not reproduced in the user-observed candidate window. It does not
+prove that every earlier flicker was caused solely by r25, or that every website,
+rotation, media workload or long run is fixed. Other devices were not operated.
+Automatic integration of this 4.19 module into ordinary startup remains a
+separate, source-bound ownership/packaging change; no new default or release
+was silently enabled.
+
+### Ordinary Automatic Heap Ownership (2026-12-08)
+
+The subsequent user request explicitly authorized integrating the removable
+heap into ordinary startup. Implementation commit `73a99de` remains on
+`fix/cherry-display-stability`; it has not been merged to `dev` or `main`.
+Version/appId remain **1.1.4 / 8001237796221269** for this later integration.
+
+#### Startup And Shutdown
+
+- The native GPU owner first tries unchanged packaged g29. If it fails and
+  there is no existing heap provider, it selects the packaged allocator by
+  kernel family, architecture and page size, verifies live kernel notes,
+  actual exports and measured ABI instructions, and loads the pinned module.
+  There is one g29 retry after loading, not an unlimited probe loop.
+- The 4.19 profile permits only the allocator, not an owned Mali replacement.
+  Existing system heaps and an explicit CPU selection do not load this KO.
+  Firmware userland and CPU fallback remain available after failed startup;
+  unresolved module ownership is not treated as a successful cleanup.
+- The heap belongs to the current session/generation. Identity, reference and
+  allocation checks precede ordinary removal after browser/compositor users
+  finish. Borrowed system Mali is never unloaded. An uncertain or still-used
+  module is retained and reported rather than force-unloaded.
+- Persistence means the verified KO and corresponding source/license bundle
+  are included in the AMR. No boot script, init service, kernel/boot/DT or
+  system-library change was made. Next browser startup repeats admission;
+  there is intentionally no idle heap module after a clean exit.
+
+Assembly uses the explicit `--native-system-heap419 BUILD_STAGE` input alongside
+the existing native heap-owner stage. The new manifest separately binds the
+4.19 module, original compile receipt, reference config, source archive,
+upstream kernel revision and licenses. The original sealed compile receipt
+is preserved byte-for-byte; it is not edited to pretend the owner was present
+when that KO was compiled.
+
+#### Ordinary Package Device Results
+
+Only CHERRY was operated. These are tests of the real ordinary package, with
+no diagnostic port, timed exit, external module loader or parent-surface
+experiment. A temporary local Profile was used and the original application
+data directory was atomically restored afterwards.
+
+- Three GPU startup/shutdown cycles completed in the accepted matrix. Native
+  receipts reported GPU first presentation in generation 1; the owner journal
+  identified the pinned, owned `pen_system_heap419`. Mappings and file hashes
+  showed packaged g29 in the private GPU process and Weston, not firmware r25.
+- A separate explicit-CPU cycle reported `cpu-off`, without a heap module or
+  Mali mappings. The following GPU cycle automatically loaded the heap again.
+- The two 20-second WebGL2 correctness windows ended with 1438 and 1429 frames,
+  four correct known-color checks each, zero GL errors and no Context loss.
+  Readback occurred after each rendering window; these counts are not a
+  workload-matched performance or game benchmark.
+- A final ordinary-package capture window ended with 1471 frames and the same
+  successful checks. Its actual owned Smart0 plane was 66 on CRTC 65, linear
+  XR24, 254x800 at physical x=113. The rotated framebuffer contains the local
+  test page, native capsule and correct red/green/blue/yellow quadrants.
+  System Esmart0 primary ownership was not changed.
+- Every accepted GPU shutdown retired the module and heap node through the
+  native owner. The scripts made no manual `insmod`/`rmmod` calls. Original
+  directory identity, MiniApp/system Weston PID, boot identity, stock modules,
+  Mali node identity and pre-existing kernel taint matched. Temporary tools,
+  helper app, fixture server and session IPC were cleaned up. The original
+  1800-second screen timeout was restored.
+
+The default GPU test succeeded, but the original user's GPU preference is
+preserved when restoring their data. Installing this package does not silently
+switch a user who explicitly selected CPU back to GPU.
+
+Harness-only failures were kept separate: an asleep compositor could not
+resolve the missing configured touch alias; a stale ready file was rejected
+after binding readiness to the new session and live PID birth; the first
+optional capture omitted this kernel's explicit legacy linear-framebuffer
+mode. The final capture uses that existing diagnostic mode only after checking
+the current owned plane's XR24/linear layout. No renderer or display behavior
+was changed to make the screenshot work.
+
+This screenshot establishes submitted output, not optical stability or a
+race-free read of a continuously changing frame. The test drawing was paused
+before capture and the plane binding was checked. Physical no-flicker
+acceptance of this ordinary direct-Smart0 package, extended use, media,
+rotation and other devices remain separate; earlier user feedback on the
+diagnostic parent-surface package is not relabelled as this package's evidence.
+
+#### Build And Retained Artifact
+
+Focused checks passed for the actual dual-ABI admission, native system-heap
+owner, source/payload staging, GPU ownership/diagnostics and platform startup;
+the applicable native tests ran ASan/UBSan. The engine's source/ELF receipts
+were revalidated and reused, with no new Ninja. Native/platform components,
+runtime and JSAPI were rebuilt. AArch64, actual CHERRY glibc 2.29 provider
+closure, license/source bundle, runtime and ordinary AMR launch gates passed.
+This was not a full release suite.
+
+The new ordinary AMR was left installed on CHERRY, preserving original data
+and without starting a new user session after cleanup:
+
+```text
+/srv/Pb-build/Pb/builds/cherry-heap-autoload-20261208/packages/miniapp-tet9nxwg/8001237796221269.1_1_4.amr
+SHA256 fa77e9b3d04ed782cd4bbc8e7a07872fd0a4b2159aa86832ab60afccbf38fc3e
+```
+
+The previous ordinary AMR `0d6260b1bf0205a328f561b4419ce34de7e353044ba9812cce7f72a0595f9cd0`
+remains available unchanged. Private receipts and device evidence are under
+`/srv/Pb-build/Pb/builds/cherry-heap-autoload-20261208/`, including the accepted
+`CHERRY-resume-1796666752325115282` matrix and
+`CHERRY-1796667463735966528` capture. They are not uploaded or committed.
+No other device, branch integration, push, version increase or release was
+performed.
+
+### Cleanup And Dev Integration Acceptance (2026-12-08)
+
+The user subsequently requested a complete automatic-owner check, removal of
+unnecessary attempted fixes, and integration into `dev`. A fresh ordinary-package
+GPU/CPU/GPU matrix passed before cleanup. Commit `02039a5` then removed the
+ineffective transparent SHM composition guard, its cursor-capability query,
+forced-above-parent placement and their dedicated fixtures (218 net lines).
+The bounded parent diagnostic backend remains available with its original
+below-parent placement; it is not an ordinary startup fallback. Empty input
+regions, allocation-failure handling, feedback/ownership checks and the proven
+display-lease read/clock-order fix remain. Historical failed-trial records and
+reusable diagnostic tools were preserved.
+
+The cleaned sources produced a new ordinary package, with no diagnostic port,
+timed exit or parent trial. The engine and owner ELF are unchanged; native
+platform and JSAPI outputs and all relevant source bindings were rebuilt.
+Actual CHERRY glibc 2.29 provider, AArch64, dependency, source/license, runtime
+and launch-contract checks passed. Original module and build-receipt bytes
+were retained, rather than repinning a cosmetically edited KO.
+
+Only CHERRY was operated for the final on-device matrix:
+
+| Check | Result |
+|---|---|
+| Three GPU startup/shutdown cycles | Automatic owned 4.19 heap, packaged g29, generation-1 GPU presentation; automatic unload after each exit |
+| Explicit CPU between GPU cycles | `cpu-off`; no heap module/node or Mali mapping; subsequent GPU startup succeeds |
+| Two foreground WebGL2 windows | 1464 / 1493 frames; four correct pixel checks per window; zero GL errors or Context losses |
+| Native scroll while WebGL renders | 16 guarded evdev gestures; 8 page DOWN events per window; 112 / 114 actual scroll notifications |
+| Heap sampling | Live allocation and module references observed during rendering; first window held 3268608 allocated bytes without recovery failures |
+| Actual submitted output | Both owned Smart0 captures contain the expected page, capsule and four WebGL colors |
+| Kernel diagnostics | No new matching GPU/MMU fault, kernel fault/panic or page-allocation-failure categories in the queried test interval |
+| Normal Home cleanup | Browser, supervisor, private Weston, owner, IPC, heap node/module and temporary helper/tools all released; Smart0 has no CRTC/FB |
+| User/system preservation | Same original user-directory inode, MiniApp/system Weston PID, boot identity, stock modules/Mali node and taint; 1800-second screen timeout restored |
+
+This is bounded functional acceptance for integration, not a game-performance
+or endurance benchmark. The drawing was paused for screenshots; submitted
+pixels are not substituted for a physical optical no-flicker observation.
+Other devices and the earlier unresolved heavy-profile memory behavior are
+not newly certified by these tests.
+
+Focused production tests passed for allocator transaction ownership, 4.19 SG
+mapping, dual-ABI admission, native owner fault paths, both reviewed staging
+profiles, stock export parsing, display/parent lifecycle, GPU probe policy,
+startup and DRM decoder bounds. Applicable native fixtures ran ASan/UBSan;
+the parent producer test used the actual pinned Wayland headers rather than
+being skipped. No full release suite or additional Ninja was started.
+
+Final ordinary AMR left installed, with original user data and GPU preference:
+
+```text
+/srv/Pb-build/Pb/builds/cherry-heap-final-20261208/packages/miniapp-380kh054/8001237796221269.1_1_4.amr
+SHA256 9ecfd0d9b0cfe02daad37b7252aa1e251b58878a661959f1113e19def30c23ce
+```
+
+Private evidence is in `cherry-heap-final-20261208/devices/CHERRY-1796668488995655329/`
+and `final-checks.json`. The prior AMR remains available unchanged. Its inactive,
+byte-archived expanded runtime and generated CMake objects were retired with
+hash/reference inventories to maintain build-disk reserve; source, original
+receipts, rollback AMRs and test evidence were not deleted. These accepted
+sources are ready for the requested local `dev` merge; `main`, version and
+remote/update channels remain untouched.
 
 ## Measured System Userland
 

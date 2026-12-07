@@ -14,6 +14,7 @@
 namespace pen::gpu::kernel {
 constexpr size_t kMaximumImage = 128 * 1024 * 1024;
 enum class Role { Allocator, OwnedGpu };
+enum class Abi { V510, V419 };
 struct Bytes {
   const unsigned char* data=nullptr;
   size_t size=0;
@@ -106,7 +107,7 @@ inline bool ExtractImage(Bytes boot,Bytes& image,std::string& why) {
 }
 
 struct ModuleRequirements {std::set<std::string> imports,exports;};
-inline bool ReadModule(Bytes file,ModuleRequirements& result,std::string& why) {
+inline bool ReadModule(Bytes file,ModuleRequirements& result,std::string& why,Abi abi=Abi::V510) {
   auto fail=[&](const char* reason){why=reason;return false;};
   Elf64_Ehdr eh{};
   if(!file.Range(0,sizeof(eh)))return fail("module-elf");
@@ -123,10 +124,11 @@ inline bool ReadModule(Bytes file,ModuleRequirements& result,std::string& why) {
   for(const auto& sh:sections) {
     const auto name=names.String(sh.sh_name);
     if(name=="__versions")return fail("module-versioned-abi-unsupported");
-    if(name==".gnu.linkonce.this_module")scaffold=sh.sh_size==640;
+    if(name==".gnu.linkonce.this_module")scaffold=sh.sh_size==(abi==Abi::V419?896:640);
     if(name==".modinfo") {
       const Bytes info=view(sh);
-      const std::string required="vermagic=5.10.160 SMP mod_unload aarch64";
+      const std::string required=abi==Abi::V419?"vermagic=4.19.161 SMP mod_unload aarch64":
+          "vermagic=5.10.160 SMP mod_unload aarch64";
       for(size_t at=0;at<info.size;) {
         auto entry=info.String(at,info.size-at);
         if(entry==required)metadata=true;
@@ -157,8 +159,10 @@ inline bool ReadModule(Bytes file,ModuleRequirements& result,std::string& why) {
 
 class Evidence {
  public:
-  bool Parse(Bytes image,const std::string& kallsyms,const std::string& notes,std::string& why) {
+  bool Parse(Bytes image,const std::string& kallsyms,const std::string& notes,std::string& why,Abi abi=Abi::V510) {
     image_=image;exports_.clear();symbols_.clear();
+    abi_=abi;
+    const size_t recordSize=abi==Abi::V419?8:12;
     auto fail=[&](const char* reason){why=reason;return false;};
     if(!image.Range(0,64) || image.U32(56)!=0x644d5241 || image.size>kMaximumImage ||
         image.U64(16)<image.size || image.U64(16)>kMaximumImage || (image.U64(24)&1))return fail("kernel-image-abi");
@@ -186,19 +190,23 @@ class Evidence {
     }
     struct Export {std::string name,space;uint64_t target;};
     const auto record=[&](size_t at,Export& out){
-      if(at<64 || at%4 || !image.Range(at,12))return false;
+      if(at<64 || at%4 || !image.Range(at,recordSize))return false;
       int64_t location=int64_t(at+4)+int32_t(image.U32(at+4));
       int64_t target=int64_t(at)+int32_t(image.U32(at));
-      int64_t space=int64_t(at+8)+int32_t(image.U32(at+8));
-      if(location<0 || target<64 || uint64_t(target)>=image.U64(16) ||
-          space<0 || uint64_t(space)>=image.size)return false;
+      if(location<0 || target<64 || uint64_t(target)>=image.U64(16))return false;
       auto name=image.String(static_cast<size_t>(location));
-      auto ns=image.String(static_cast<size_t>(space));
-      if(!Identifier(name) || !Identifier(ns,true) || (ns.empty() && image.data[space]))return false;
+      std::string ns;
+      if(recordSize==12) {
+        int64_t space=int64_t(at+8)+int32_t(image.U32(at+8));
+        if(space<0 || uint64_t(space)>=image.size)return false;
+        ns=image.String(static_cast<size_t>(space));
+        if(!Identifier(ns,true) || (ns.empty() && image.data[space]))return false;
+      }
+      if(!Identifier(name))return false;
       out={name,ns,uint64_t(target)};return true;
     };
     std::map<uint64_t,std::map<size_t,Export>> bases;
-    for(size_t at=64;image.Range(at,12);at+=4) {
+    for(size_t at=64;image.Range(at,recordSize);at+=4) {
       int64_t location=int64_t(at+4)+int32_t(image.U32(at+4));
       if(location<0)continue;
       auto name=strings.find(static_cast<size_t>(location));
@@ -224,12 +232,12 @@ class Evidence {
       if(seen.count(anchor.first))continue;
       size_t first=anchor.first;
       Export previous=anchor.second,candidate;
-      while(first>=76 && record(first-12,candidate) && candidate.name<previous.name) {
-        first-=12;previous=candidate;
+      while(first>=64+recordSize && record(first-recordSize,candidate) && candidate.name<previous.name) {
+        first-=recordSize;previous=candidate;
       }
       std::vector<std::pair<size_t,Export>> rows;
       std::string last;
-      for(size_t at=first;record(at,candidate) && (last.empty() || candidate.name>last);at+=12) {
+      for(size_t at=first;record(at,candidate) && (last.empty() || candidate.name>last);at+=recordSize) {
         auto live=symbols_.find(candidate.name);
         if(live!=symbols_.end() && live->second!=base_+candidate.target)return fail("kernel-export-address");
         rows.emplace_back(at,candidate);last=candidate.name;
@@ -242,6 +250,7 @@ class Evidence {
     }
     if(exports_.size()<64)return fail("kernel-export-table");
     for(const auto& anchor:bases.at(base_))if(!seen.count(anchor.first))return fail("kernel-export-anchor");
+    if(abi==Abi::V419 && notes.empty())return fail("kernel-note-missing");
     if(!notes.empty()) {
       if(notes.size()>4096)return fail("kernel-note-size");
       const auto* first=std::search(image.data,image.data+image.size,notes.begin(),notes.end(),
@@ -280,6 +289,7 @@ class Evidence {
   size_t ExportCount() const {return exports_.size();}
   bool Check(Role role,std::string& why) const;
  private:
+  Abi abi_=Abi::V510;
   Bytes image_{};
   uint64_t base_=0;
   std::map<std::string,uint64_t> symbols_;
@@ -289,6 +299,12 @@ class Evidence {
 // Field-access instructions from the reviewed vendor GPL kernel, not whole-Image pins.
 inline bool Evidence::Check(Role role,std::string& why) const {
   struct Check {const char* function;unsigned offset;uint32_t instruction;};
+  if(abi_==Abi::V419) {
+    if(role!=Role::Allocator){why="kernel-owned-gpu-abi-unsupported";return false;}
+    if(Has("dma_heap_add")){why="kernel-heap-core-present";return false;}
+#include "pen-kernel-419-features.inc"
+    return true;
+  }
   static constexpr Check common[]={{"__mutex_init",0,0xf900001f},{"__mutex_init",4,0x91004001},
     {"__mutex_init",8,0xf9000801},{"__mutex_init",12,0xb900081f},{"__mutex_init",16,0xb9000c1f},
     {"__mutex_init",20,0xf9000c01},{"__mutex_init",24,0xd65f03c0}};

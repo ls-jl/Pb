@@ -11,6 +11,7 @@
 
 namespace fs=std::filesystem;
 static std::string fixture;
+static std::string moduleName="pen_system_heap",miscName="pen-system-heap";
 static std::set<int> pins;
 static unsigned extraRefs=0,releaseAfterReads=0,loads=0,removes=0;
 static unsigned long long allocated=0;
@@ -20,8 +21,8 @@ static gid_t nodeGroup=0;
 static std::string mapped(const char* path) {
   if(fixture.empty())return path;
   const std::string value=path;
-  for(const char* prefix:{"/dev/dma_heap","/sys/module/pen_system_heap","/sys/class/misc/pen-system-heap"})
-    if(value==prefix || value.rfind(std::string(prefix)+"/",0)==0)return fixture+value;
+  for(const auto& prefix:std::vector<std::string>{"/dev/dma_heap","/sys/module/"+moduleName,"/sys/class/misc/"+miscName})
+    if(value==prefix || value.rfind(prefix+"/",0)==0)return fixture+value;
   if(value=="/proc/sys/kernel/tainted")return fixture+"/taint";
   if(value=="/proc/sys/kernel/random/boot_id")return fixture+"/boot";
   return path;
@@ -33,9 +34,9 @@ static void put(const std::string& path,const std::string& value) {
   assert(!rename(stage.c_str(),path.c_str()));
 }
 static void counters() {
-  if(!fixture.empty() && fs::is_directory(fixture+"/sys/module/pen_system_heap")) {
-    put(fixture+"/sys/module/pen_system_heap/refcnt",std::to_string(pins.size()+extraRefs)+"\n");
-    put(fixture+"/sys/module/pen_system_heap/parameters/allocated_bytes",std::to_string(allocated)+"\n");
+  if(!fixture.empty() && fs::is_directory(fixture+"/sys/module/"+moduleName)) {
+    put(fixture+"/sys/module/"+moduleName+"/refcnt",std::to_string(pins.size()+extraRefs)+"\n");
+    put(fixture+"/sys/module/"+moduleName+"/parameters/allocated_bytes",std::to_string(allocated)+"\n");
   }
 }
 extern "C" int __real_open(const char*,int,...);
@@ -47,7 +48,7 @@ extern "C" int __real_rmdir(const char*);
 extern "C" int __wrap_open(const char* path,int flags,...) {
   mode_t mode=0;if(flags&O_CREAT) {va_list args;va_start(args,flags);mode=va_arg(args,int);va_end(args);}
   const auto value=mapped(path);
-  if(!fixture.empty() && value==fixture+"/sys/module/pen_system_heap/refcnt" && releaseAfterReads && !--releaseAfterReads) {
+  if(!fixture.empty() && value==fixture+"/sys/module/"+moduleName+"/refcnt" && releaseAfterReads && !--releaseAfterReads) {
     extraRefs=0;counters();
   }
   if(!fixture.empty() && value==fixture+"/dev/dma_heap/system" && denyPin) {errno=EACCES;return -1;}
@@ -83,18 +84,18 @@ extern "C" long __wrap_syscall(long number,...) {
     int fd=va_arg(args,int);const char* options=va_arg(args,const char*);int flags=va_arg(args,int);va_end(args);
     assert(fd>=0 && !*options && !flags);++loads;
     if(rejectLoad) {errno=ENOEXEC;return -1;}
-    put(fixture+"/sys/module/pen_system_heap/initstate","live\n");
-    put(fixture+"/sys/module/pen_system_heap/notes/.note.gnu.build-id","heap-note");
-    put(fixture+"/sys/class/misc/pen-system-heap/dev","10:241\n");
+    put(fixture+"/sys/module/"+moduleName+"/initstate","live\n");
+    put(fixture+"/sys/module/"+moduleName+"/notes/.note.gnu.build-id","heap-note");
+    put(fixture+"/sys/class/misc/"+miscName+"/dev","10:241\n");
     put(fixture+"/dev/dma_heap/system","");assert(!chmod((fixture+"/dev/dma_heap/system").c_str(),0600));
     counters();if(unknownLoad) {errno=EINTR;return -1;}return 0;
   }
   assert(number==SYS_delete_module);
   const char* name=va_arg(args,const char*);int flags=va_arg(args,int);va_end(args);
-  assert(!std::strcmp(name,"pen_system_heap") && flags==O_NONBLOCK);
+  assert(!std::strcmp(name,moduleName.c_str()) && flags==O_NONBLOCK);
   assert(pins.empty() && !extraRefs && !allocated);++removes;
-  fs::remove_all(fixture+"/sys/module/pen_system_heap");
-  fs::remove_all(fixture+"/sys/class/misc/pen-system-heap");
+  fs::remove_all(fixture+"/sys/module/"+moduleName);
+  fs::remove_all(fixture+"/sys/class/misc/"+miscName);
   fs::remove(fixture+"/dev/dma_heap/system");
   if(devtmpfsParent)assert(fs::remove(fixture+"/dev/dma_heap"));
   return 0;
@@ -107,7 +108,16 @@ struct SystemHeapTestPeer {
 }
 
 int main(int argc,char** argv) {
-  assert(argc==3);fixture=argv[1];const std::string mode=argv[2];
+  assert(argc==3);fixture=argv[1];const std::string label=argv[2];
+  const bool legacy=label.rfind("legacy-",0)==0;
+  const std::string mode=legacy?label.substr(7):label;
+  if(legacy){moduleName="pen_system_heap419";miscName="pen-system-heap419";}
+  static_assert(SelectSystemHeap("4.19.161","aarch64",4096,true)==SystemHeapKind::V419);
+  static_assert(SelectSystemHeap("4.19.161","aarch64",4096,false)==SystemHeapKind::Unsupported);
+  static_assert(SelectSystemHeap("5.10.160","aarch64",4096,false)==SystemHeapKind::V510);
+  static_assert(SelectSystemHeap("4.19.161","aarch64",65536,true)==SystemHeapKind::Unsupported);
+  static_assert(SelectSystemHeap("4.19.161","x86_64",4096,true)==SystemHeapKind::Unsupported);
+  static_assert(SelectSystemHeap("4.19.162","aarch64",4096,true)==SystemHeapKind::Unsupported);
   const std::string boot="12345678-1234-1234-1234-123456789abc",session(32,'a'),token(16,'b');
   put(fixture+"/boot",boot+"\n");put(fixture+"/taint","4096\n");
   if(mode.rfind("entry-",0)==0) {
@@ -133,16 +143,17 @@ int main(int argc,char** argv) {
         const_cast<char*>(session.c_str()),generation,nullptr};
     assert(pen_gpu_owner_entry(5,arguments)==2 && !loads && !removes && pins.empty());
     assert(!fs::exists(work+"/gpu-owner-state") && !fs::exists(work+"/gpu-heap-state"));
-    std::printf("Actual system-heap owner: %s passed\n",mode.c_str());return 0;
+    std::printf("Actual system-heap owner: %s passed\n",label.c_str());return 0;
   }
-  const auto payload=fixture+"/gpu/modules/5.10.160/pen_system_heap.ko";
+  const auto payload=fixture+(legacy?"/gpu/modules/4.19.161/pen_system_heap419.ko":"/gpu/modules/5.10.160/pen_system_heap.ko");
   put(payload,"sealed-test-module");assert(!chmod(payload.c_str(),0600));
   const auto sha=digest("sealed-test-module"),note=digest("heap-note");
-  const ModulePin pin={"pen_system_heap",sha.c_str(),note.c_str()};
+  const ModulePin pin={moduleName.c_str(),sha.c_str(),note.c_str()};
   int directory=__real_open(fixture.c_str(),O_RDONLY|O_DIRECTORY|O_CLOEXEC);assert(directory>=0);
   bool allowWait=mode=="wait",cancelled=mode=="cancel";
   {
-    SystemHeapOperations ops(fixture,boot,session,1,token,directory,[&] {return cancelled;},[&] {return allowWait;});
+    SystemHeapOperations ops(fixture,boot,session,1,token,directory,[&] {return cancelled;},[&] {return allowWait;},
+        {},legacy?SystemHeapKind::V419:SystemHeapKind::V510);
     SystemHeapTestPeer::Pin(ops,&pin);ops.Allow(mode!="denied");
     if(mode=="features-denied")SystemHeapTestPeer::DenyFeatures(ops);
     ResourceOwner<1> owner(ops);
@@ -184,7 +195,7 @@ int main(int argc,char** argv) {
       assert(!fs::exists(fixture+"/dev/dma_heap"));
     } else if(mode=="unknown") {
       assert(start==Profile::Error && owner.state().uncertain && !owner.Stop(false) && !removes);
-      assert(fs::exists(fixture+"/sys/module/pen_system_heap"));
+      assert(fs::exists(fixture+"/sys/module/"+moduleName));
       assert(!priorClear(readFile(fixture+"/gpu-heap-state"),boot,1));
     } else if(mode=="probe") {
       assert(start==Profile::Fallback && loads==1 && removes==1 && pins.empty());
@@ -196,5 +207,5 @@ int main(int argc,char** argv) {
     }
   }
   assert(pins.empty());__real_close(directory);
-  std::printf("Actual system-heap owner: %s passed\n",mode.c_str());return 0;
+  std::printf("Actual system-heap owner: %s passed\n",label.c_str());return 0;
 }

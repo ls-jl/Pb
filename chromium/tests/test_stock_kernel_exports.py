@@ -14,16 +14,17 @@ READER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(READER)
 
 
-def fixture(base=0xffffffc008100000):
+def fixture(base=0xffffffc008100000, record_size=12):
     image = bytearray(4096)
     image[56:60] = b'ARM\x64'
     struct.pack_into('<Q', image, 16, len(image))
     symbols = {}
     for index, name in enumerate(('alpha', 'beta', 'gamma', 'omega')):
-        target, entry, string = 256 + index * 4, 1024 + index * 12, 2048 + index * 32
+        target, entry, string = 256 + index * 4, 1024 + index * record_size, 2048 + index * 32
         image[string:string + len(name) + 1] = name.encode() + b'\0'
-        struct.pack_into('<iii', image, entry, target - entry,
-                         string - entry - 4, 3000 - entry - 8)
+        struct.pack_into('<ii', image, entry, target - entry, string - entry - 4)
+        if record_size == 12:
+            struct.pack_into('<i', image, entry + 8, 3000 - entry - 8)
         symbols[name] = base + target
     # A real function name in a log message is not an export.
     image[3100:3110] = b'not_export'
@@ -43,6 +44,28 @@ class StockExportsTests(unittest.TestCase):
         self.assertNotIn('not_export', result['exports'])
         self.assertFalse(result['stock_module_abi_accepted'])
         self.assertEqual(result['anchor_count'], 4)
+
+    def test_pre_namespace_layout_requires_explicit_selection(self):
+        image, symbols = fixture(record_size=8)
+        with self.assertRaises(ValueError):
+            self.read(image, symbols)
+        result = READER.inspect_image(bytes(image), symbols, min_anchors=3,
+                                      min_records=4, record_size=8)
+        self.assertEqual(set(result['exports']), {'alpha', 'beta', 'gamma', 'omega'})
+        self.assertEqual(result['record_size'], 8)
+        self.assertTrue(all(row['namespace'] == '' for row in result['exports'].values()))
+        self.assertFalse(result['stock_module_abi_accepted'])
+
+    def test_pre_namespace_records_still_require_complete_consistent_table(self):
+        image, symbols = fixture(record_size=8)
+        struct.pack_into('<i', image, 1024 + 8 + 4, 0x7fffffff)
+        with self.assertRaises(ValueError):
+            READER.inspect_image(bytes(image), symbols, min_anchors=3,
+                                 min_records=4, record_size=8)
+        image, symbols = fixture(record_size=8)
+        with self.assertRaises(ValueError):
+            READER.inspect_image(bytes(image), symbols, min_anchors=3,
+                                 min_records=4, record_size=16)
 
     def test_invalid_image_and_missing_symbol_evidence_reject(self):
         image, symbols = fixture()

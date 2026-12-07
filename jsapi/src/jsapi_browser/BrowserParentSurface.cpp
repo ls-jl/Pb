@@ -38,7 +38,8 @@
 #include <unistd.h>
 using namespace JQUTIL_NS;
 namespace {
-uint64_t now() {timespec t{};clock_gettime(CLOCK_MONOTONIC,&t);return uint64_t(t.tv_sec)*1000+t.tv_nsec/1000000;}
+uint64_t nowNs() {timespec t{};if(clock_gettime(CLOCK_MONOTONIC,&t))return 0;return uint64_t(t.tv_sec)*1000000000+t.tv_nsec;}
+uint64_t now() {return nowNs()/1000000;}
 struct Interface {const char* name;int version,methods;const void* requests;int events;const void* messages;};
 struct Message {const char* name;const char* signature;const Interface** types;};
 union Arg {int32_t i;uint32_t u;const char* s;void* o;int32_t h;};
@@ -108,6 +109,25 @@ struct Wl {
  void dispose(void*& p,uint32_t opcode=0){if(p){send(p,opcode,nullptr);destroy(p);p=nullptr;}}
  ~Wl(){if(module)dlclose(module);}
 };
+bool configureSurfaceRegions(Wl& api,void* compositor,void* surface,int width,int height) {
+ if(!compositor || !surface || width<1 || height<1 || width>2048 || height>2048)return false;
+ Arg args[4]{};
+ void* input=api.make(compositor,1,args,api.region,1);
+ if(!input)return false;
+ void* opaque=api.make(compositor,1,args,api.region,1);
+ if(!opaque){api.dispose(input);return false;}
+ // XRGB is opaque in transformed surface coordinates. Keep a separate empty
+ // input region: failure must never turn the child into a host-input target.
+ args[2].i=width;args[3].i=height;api.send(opaque,1,args);
+ args[0].o=opaque;api.send(surface,4,args);
+ args[0].o=input;api.send(surface,5,args);
+ api.dispose(opaque);api.dispose(input);
+ return true;
+}
+void configureSubsurface(Wl& api,void* sub,void* parent,int x,int y) {
+ Arg args[2]{};args[0].i=x;args[1].i=y;api.send(sub,1,args);
+ args[0].o=parent;api.send(sub,3,args);api.send(sub,5,nullptr);
+}
 struct Probe:public std::enable_shared_from_this<Probe> {
  struct Bindings;struct Feedback;
  Bindings* bindings=nullptr;void* childSurface=nullptr;std::vector<Feedback>* feedbackList=nullptr;
@@ -121,16 +141,23 @@ struct Probe:public std::enable_shared_from_this<Probe> {
  int width=0,height=0,x=0,y=0;
  void (*requestRender)(void*)=nullptr;
  std::thread thread;std::atomic<bool> quit{false},needCommit{false},geometryReady{false};
- std::atomic<uint64_t> submitted{0},presented{0},released{0},discarded{0},cacheHits{0},cacheMisses{0};
+ std::atomic<uint64_t> submitted{0},presented{0},released{0},discarded{0},cacheHits{0},cacheMisses{0},zeroCopyFrames{0};
+ std::atomic<uint64_t> leaseChecks{0},leaseRejections{0},futureLeaseRejections{0},expiredLeaseRejections{0},leaseWithdrawals{0},backendHideRequests{0};
  std::mutex mutex,lifecycle;std::string phase="new";std::vector<std::string> phases;
  struct Slot {void *proxy=nullptr,*params=nullptr;bool busy=false;uint32_t handle=0;Probe* owner=nullptr;pen_parent_packet sent{};uint64_t connection=0;};
  Slot slots[PEN_PARENT_SLOTS];
  void status(const char* s){std::lock_guard<std::mutex> lock(mutex);if(phase==s)return;phase=s;
   if(phases.size()==16)phases.erase(phases.begin());
   phases.push_back(phase);
-  std::ostringstream out;out<<"{\"session\":\""<<session<<"\",\"phase\":\""<<phase
+  // Diagnostic implementation identity, not a device or permission pin. A
+  // cached native module must not be mistaken for a newly installed candidate.
+  std::ostringstream out;out<<"{\"implementation\":\"parent-dmabuf-v1\",\"session\":\""<<session<<"\",\"phase\":\""<<phase
    <<"\",\"submitted\":"<<submitted<<",\"presented\":"<<presented<<",\"released\":"<<released<<",\"discarded\":"<<discarded
    <<",\"cache_hits\":"<<cacheHits<<",\"cache_misses\":"<<cacheMisses<<",\"gem_errno\":"<<gemError
+   <<",\"zero_copy_frames\":"<<zeroCopyFrames
+   <<",\"lease_checks\":"<<leaseChecks<<",\"lease_rejections\":"<<leaseRejections
+   <<",\"future_lease_rejections\":"<<futureLeaseRejections<<",\"expired_lease_rejections\":"<<expiredLeaseRejections
+   <<",\"lease_withdrawals\":"<<leaseWithdrawals<<",\"backend_hide_requests\":"<<backendHideRequests
    <<",\"layout\":\""<<(!layoutKnown?"unknown":implicitBuffers?"implicit":"linear")<<"\",\"stages\":[";
   for(size_t i=0;i<phases.size();++i){if(i)out<<',';out<<'\"'<<phases[i]<<'\"';}out<<"]}";
   browser::process::writeSessionValue(workdir,"parent-display-status",out.str());}
@@ -191,8 +218,9 @@ struct Probe:public std::enable_shared_from_this<Probe> {
  static void syncDone(void* data,void*,uint32_t){*static_cast<bool*>(data)=true;}
  struct Frame {Probe* owner;pen_parent_packet packet;uint64_t connection;bool done=false;};
  static void syncOutput(void*,void*,void*){}
- static void presentedFrame(void* data,void*,uint32_t hi,uint32_t lo,uint32_t ns,uint32_t,uint32_t,uint32_t,uint32_t){
+ static void presentedFrame(void* data,void*,uint32_t hi,uint32_t lo,uint32_t ns,uint32_t,uint32_t,uint32_t,uint32_t flags){
   auto* f=static_cast<Frame*>(data);const uint64_t sec=(uint64_t(hi)<<32)|lo;
+  if(flags&8u)++f->owner->zeroCopyFrames; // wp_presentation_feedback.kind.zero_copy
   const uint64_t stamp=sec<=UINT64_MAX/1000000000 && ns<1000000000?sec*1000000000+ns:0;
   finishFeedback(f,stamp);
  }
@@ -234,15 +262,19 @@ struct Probe:public std::enable_shared_from_this<Probe> {
   close(fd);return n>0?std::string(data,size_t(n)):std::string();
  }
  bool allowed() {
-  if(readSmall("browser-stop.request")==session)return false;
+  ++leaseChecks;auto denied=[this]{++leaseRejections;return false;};
+  if(readSmall("browser-stop.request")==session)return denied();
   auto value=readSmall("display-generation");
   const auto generation=pen_display_generation(value.c_str(),session.c_str());
-  struct pen_display_lease lease{};const uint64_t ns=now()*1000000;
-  if(!generation || !pen_display_read(directory,&lease))return false;
-  if(generation!=hello.generation)return false;
+  struct pen_display_lease lease{};
+  if(!generation || !pen_display_read(directory,&lease))return denied();
+  const uint64_t ns=nowNs();
+  if(!ns || generation!=hello.generation)return denied();
   if(acceptedGeneration!=generation){memset(&acceptedLease,0,sizeof(acceptedLease));acceptedGeneration=generation;}
-  if(!pen_display_accept(&lease,&acceptedLease,session.c_str(),generation,ns))return false;
-  acceptedLease=lease.focus;return pen_display_granted(&lease);
+  if(lease.focus.observed_ns>ns)++futureLeaseRejections;
+  else if(ns-lease.focus.observed_ns>=PEN_TOUCH_LEASE_NS)++expiredLeaseRejections;
+  if(!pen_display_accept(&lease,&acceptedLease,session.c_str(),generation,ns))return denied();
+  acceptedLease=lease.focus;return pen_display_granted(&lease)?true:denied();
  }
  bool acceptClient() {
   if(client>=0)return true;
@@ -320,7 +352,7 @@ struct Probe:public std::enable_shared_from_this<Probe> {
   if(!clientReady)return configure(b,packet,fds,count);
   if(!pen_parent_same(&packet,&hello)){for(unsigned i=0;i<count;++i)close(fds[i]);return false;}
   if(packet.kind==PEN_PARENT_HIDE && !count && packet.serial>lastHideSerial){
-   lastHideSerial=hidingSerial=packet.serial;Arg args[3]{};api.send(surface,1,args);api.send(surface,6,nullptr);shown=false;hiding=true;return true;}
+   ++backendHideRequests;lastHideSerial=hidingSerial=packet.serial;Arg args[3]{};api.send(surface,1,args);api.send(surface,6,nullptr);shown=false;hiding=true;return true;}
   if(packet.kind!=PEN_PARENT_FRAME || count!=1 || packet.serial<=lastSerial || !packet.epoch || slots[packet.slot].busy || feedbacks.size()>=8) {
    for(unsigned i=0;i<count;++i)close(fds[i]);
    return false;}
@@ -377,13 +409,12 @@ struct Probe:public std::enable_shared_from_this<Probe> {
    if(!sync(b,wrapped)||!sync(b,wrapped)||!b.compositor||!b.subcompositor||!b.presentation||!b.dmabuf||!b.xrgb||(!b.linear&&!b.implicit)||b.clock!=CLOCK_MONOTONIC){status("parent-capability-missing");break;}
    implicitBuffers=!b.linear;layoutKnown=true;
    surface=api.make(b.compositor,0,args,api.surface,4);
+   if(!surface){status("child-create-failed");break;}
    args[1].o=surface;args[2].o=parent;sub=api.make(b.subcompositor,1,args,api.subsurface,1);
-   if(!surface||!sub){status("child-create-failed");break;}
-   args[0].i=x;args[1].i=y;api.send(sub,1,args);
-   args[0].o=parent;api.send(sub,3,args);api.send(sub,5,nullptr);
+   if(!sub){status("child-create-failed");break;}
+   configureSubsurface(api,sub,parent,x,y);
    args[0].i=pen_parent_buffer_transform(nativeRotation);api.send(surface,7,args);
-   memset(args,0,sizeof(args));void* region=api.make(b.compositor,1,args,api.region,1);
-   args[0].o=region;api.send(surface,5,args);api.dispose(region);
+   if(!configureSurfaceRegions(api,b.compositor,surface,width,height)){status("surface-region-failed");break;}
    bindings=&b;childSurface=surface;feedbackList=&feedbacks;
    needCommit=true;
    {auto self=shared_from_this();JQuick::sp<JQuick::Handler> h=new JQuick::Handler(JQuick::Looper::getMainLooper());
@@ -392,7 +423,7 @@ struct Probe:public std::enable_shared_from_this<Probe> {
    while(!quit) {
     if(now()-checked>=50) {
      checked=now();if(readSmall("browser-session")!=session || !ownerAlive())break;
-     if(shown&&!allowed()) {memset(args,0,sizeof(args));api.send(surface,1,args);api.send(surface,6,nullptr);shown=false;}
+     if(shown&&!allowed()) {++leaseWithdrawals;memset(args,0,sizeof(args));api.send(surface,1,args);api.send(surface,6,nullptr);shown=false;}
     }
     if(!acceptClient()){status("accept-failed");break;}
     if(client>=0&&(clientBroken||!receive(b,surface,feedbacks))) {
