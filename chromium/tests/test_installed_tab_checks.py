@@ -193,7 +193,8 @@ class CoordinateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='installed-tabs-asan-') as temporary:
             binary = Path(temporary)/'geometry'
             subprocess.run([compiler, '-std=c++17', '-fsanitize=address,undefined',
-                '-fno-omit-frame-pointer', '-I'+str(embedder), '-x', 'c++', '-', '-o', str(binary)],
+                '-fno-omit-frame-pointer', '-fno-pie', '-no-pie',
+                '-I'+str(embedder), '-x', 'c++', '-', '-o', str(binary)],
                 input=source, text=True, capture_output=True, check=True, timeout=30)
             subprocess.run([str(binary)], capture_output=True, check=True, timeout=10)
 
