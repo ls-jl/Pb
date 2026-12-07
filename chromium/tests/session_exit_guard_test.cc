@@ -58,8 +58,10 @@ struct Permissions { void RevokeAll() {} };
 struct ExtensionBoundary { unsigned shutdowns = 0; void Shutdown() { ++shutdowns; } };
 struct DownloadsBoundary {
   unsigned stops=0;
-  template<class F>void Stop(F done){++stops;done(true);}
+  std::function<void()> before_stop;
+  template<class F>void Stop(F done){++stops;if(before_stop)before_stop();done(true);}
 };
+struct PortalBoundary {bool stopped=false;void Stop(){stopped=true;}};
 struct BrowserContext {
   Permissions permissions;
   ExtensionBoundary extension_boundary;
@@ -96,6 +98,9 @@ struct Window {
   Surface* file_chooser_ = &surface;
   Timer save_timer_, shutdown_timer_, toolbar_timer_, page_zoom_timer_;
   CapsuleState capsule_;bool capsule_web_gesture_=true;Timer capsule_animation_;
+  CapsuleHorizontalSwipe capsule_direct_swipe_;bool capsule_direct_block_=false;
+  std::unique_ptr<int> proxy_test_,portal_login_;
+  PortalBoundary portal_state;PortalBoundary* portal_=&portal_state;
   PageHeadPull page_head_pull_;bool page_head_at_down_=false;
   bool capsule_controls_held_=true;
   const void* capsule_scroll_widget_=this;
@@ -132,7 +137,7 @@ int main(int argc, char** argv) {
   assert(argc == 2);
   umask(0077);
   int cases = 0;
-  for (bool valid : {false, true}) for (int code : {0, 72, 73, 74, 75}) for (size_t partitions : {0, 2}) {
+  for (bool valid : {false, true}) for (int code : {0, 71, 72, 73, 74, 75, 76}) for (size_t partitions : {0, 2}) {
     pen::Window window;
     const auto directory = std::string(argv[1]) + "/case-" + std::to_string(cases++);
     assert(std::filesystem::create_directories(directory));
@@ -147,7 +152,13 @@ int main(int argc, char** argv) {
     assert(window.store_->Load(false, &window.state_));
     window.restoration_valid_ = valid;
     window.context_->partitions.resize(partitions);
+    window.proxy_test_=std::make_unique<int>(1);window.portal_login_=std::make_unique<int>(1);
+    window.capsule_direct_swipe_.Begin(3,100,20,40,true);window.capsule_direct_block_=true;
+    window.context_->download_boundary.before_stop=[&]{
+      assert(!window.proxy_test_&&!window.portal_login_&&window.portal_->stopped);
+    };
     window.Exit(code);
+    assert(!window.capsule_direct_swipe_.active()&&!window.capsule_direct_block_);
     assert(window.extension_install_cancels==1);
     assert(window.context_->download_boundary.stops==1);
     assert(window.context_->extension_boundary.shutdowns == 1);

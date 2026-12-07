@@ -26,6 +26,10 @@ namespace views {
 bool IsPenSelectionHandleActive(){return false;}
 struct View {
   pen::UiRect bounds{0,0,0,0};bool visible=true;
+  View* content=nullptr;int preferred_height=0;
+  struct PreferredSize {int value;int height()const{return value;}};
+  View* contents(){return content;}
+  PreferredSize GetPreferredSize()const{return {preferred_height};}
   int width()const{return bounds.width;}int height()const{return bounds.height;}
   bool GetVisible()const{return visible;}void SetVisible(bool v){visible=v;}
   void SetBounds(int x,int y,int w,int h){bounds={x,y,w,h};}
@@ -107,6 +111,7 @@ struct Window {
   struct Observations {int removed=0;void RemoveAllObservations(){++removed;}}
       toolbar_input_,toolbar_widget_lifetime_;
   CapsuleState capsule_;bool capsule_web_gesture_=true;Timer capsule_animation_;
+  CapsuleHorizontalSwipe capsule_direct_swipe_;bool capsule_direct_block_=false;
   PageHeadPull page_head_pull_;bool page_head_at_down_=false;
   bool capsule_controls_held_=false;
   const void* capsule_scroll_widget_=nullptr;
@@ -150,6 +155,13 @@ static void GeometryAndLayer() {
         } else if(kind==Panel::kMenu)assert(r.x==0&&r.width==size[0]*2/3);
         else assert(r.x+r.width==size[0]&&r.width==size[0]/2);
       }
+      if(size[0]<size[1])for(int preferred:{32,2000}) {
+        views::View content;content.preferred_height=preferred;
+        layout.tabs.content=&content;layout.panel=Panel::kMenu;layout.Layout(&host);
+        auto panel=Geometry(size[0],size[1],visible);panel.toolbar_height=g.panel_top;
+        assert(layout.tabs.bounds.height==std::min(panel.Panel(false).height,preferred+2));
+        layout.tabs.content=nullptr;
+      }
     }
   Window w;w.Init();auto& p=*w.progress_;
   assert(p.layered&&!p.own_layer.opaque&&!p.events);
@@ -172,7 +184,9 @@ static void LoadingLifecycle() {
   w.LoadProgressChanged(.5);w.contents.loading=false;w.DidStopLoading();assert(!p.GetVisible());
   w.LoadProgressChanged(.2);assert(!p.GetVisible());
   w.contents.loading=true;w.DidStartLoading();w.LoadProgressChanged(.6);
+  w.capsule_direct_swipe_.Begin(3,100,20,40,true);w.capsule_direct_block_=true;
   w.ResetContents();assert(!p.GetVisible()&&p.value==0);
+  assert(!w.capsule_direct_swipe_.active()&&!w.capsule_direct_block_);
   assert(w.chooser.cancellations==1);
   assert(!w.capsule_web_gesture_ && w.capsule_animation_.stops==1 && w.toolbar_visibility_epoch_==1);
   assert(w.toolbar_input_.removed==1 && w.toolbar_widget_lifetime_.removed==1);
