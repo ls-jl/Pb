@@ -14,7 +14,11 @@ run_test() {
   local name=$1
   shift
   # Python runners also compile debug fixtures; the executable-only 8 MiB cap is too small.
-  if ! (ulimit -f 65536; timeout -k 5 300 "$@") > "$directory/$name.log" 2>&1; then
+  local file_limit=65536
+  # This ownership test creates a real 1 GiB file, but mocks all kernel swap calls.
+  # Give only that test a bounded 2 GiB file limit; keep the normal cap elsewhere.
+  [[ "$name" != session-swap ]] || file_limit=2097152
+  if ! (ulimit -f "$file_limit"; timeout -k 5 300 "$@") > "$directory/$name.log" 2>&1; then
     tail -60 "$directory/$name.log"
     printf 'Sanitizer test failed: %s (logs: %s)\n' "$name" "$directory" >&2
     exit 1
