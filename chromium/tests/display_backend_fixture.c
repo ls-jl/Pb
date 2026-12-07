@@ -20,7 +20,9 @@ struct wl_event_source {int milliseconds;};
 struct wl_event_loop {int unused;};
 struct weston_compositor {void *wl_display;};
 struct weston_output {struct weston_compositor *compositor;unsigned feedback_list;};
-struct pen_frame {uint32_t fb;void *bo;};
+struct pen_frame {uint32_t fb;void *bo;uint32_t handle,pitch;};
+struct pen_parent_frame {struct pen_frame frame;bool used,cpu;};
+struct pen_parent {unsigned hides;};
 struct pen_frame_timing {uint64_t atomic_begin_ns,atomic_done_ns;};
 struct pen_frame_metrics {unsigned frames;};
 struct pen_output {
@@ -35,6 +37,9 @@ struct pen_output {
     struct timespec presented;
     struct wl_event_source *finish_idle,*finish_timer,*kms_source,*kms_timer;
     struct pen_frame *kms_frame;
+    struct pen_frame *parent_frame;
+    struct pen_parent_frame parent_leases[3],*parent_active;
+    uint64_t parent_started;
     uint64_t kms_started;
     bool frame_invalid,renderer_initialized;
 };
@@ -43,6 +48,10 @@ struct pen_backend {
     struct pen_kms kms;
     struct pen_input *input;
     struct pen_output *output;
+    struct weston_compositor *compositor;
+    struct pen_parent *parent;
+    bool parent_mode;
+    uint32_t parent_last_fb;
     bool use_gl,kernel_clock,sequence_disabled,display_allowed,retain_scanout;
     int display_dir;uint32_t generation;
     struct pen_touch_lease display_lease;
@@ -65,6 +74,13 @@ static void weston_output_finish_frame(struct weston_output *o,const struct time
 {assert(t&&(!(flags&WP_PRESENTATION_FEEDBACK_INVALID)||!o->feedback_list));o->feedback_list=0;}
 static uint64_t monotonic_ns(void){return clock_ns;}
 static struct pen_backend *backend(struct weston_compositor *c){(void)c;return &b;}
+union fixture_bo_handle {uint32_t u32;};
+static int gbm_bo_get_fd(void *bo){(void)bo;abort();}
+static uint32_t gbm_bo_get_offset(void *bo,int plane){(void)bo;(void)plane;abort();}
+static union fixture_bo_handle gbm_bo_get_handle(void *bo){(void)bo;abort();}
+static int pen_parent_submit(struct pen_parent *p,int fd,uint32_t pitch,uint32_t offset,uint32_t epoch,uint32_t key,void *lease)
+{(void)p;(void)fd;(void)pitch;(void)offset;(void)epoch;(void)key;(void)lease;abort();}
+static int pen_parent_hide(struct pen_parent *p){++p->hides;return 0;}
 static void pen_frame_record(struct pen_frame_metrics *m,uint64_t a,uint64_t z){assert(z>=a);++m->frames;}
 static void weston_log(const char *format,...){(void)format;}
 static void weston_compositor_read_presentation_clock(struct weston_compositor *c,struct timespec *t)
@@ -101,7 +117,16 @@ int pen_kms_display_active(struct pen_kms *k)
 int pen_kms_resume(struct pen_kms *k){assert(!k->current_fb);
  if(host_pending){k->failure_stage="resume-host-pending";errno=EAGAIN;return -1;}return 0;}
 static int display_refresh(void *);
+static bool advance_on_read;
+static bool fixture_display_read(int dir,struct pen_display_lease *lease)
+{
+    bool got=pen_display_read(dir,lease);
+    if(got&&advance_on_read)clock_ns=lease->focus.observed_ns+1;
+    return got;
+}
+#define pen_display_read fixture_display_read
 #include "display-callbacks.inc"
+#undef pen_display_read
 
 static void publish(int dir,const char *session,uint32_t seq,unsigned reason)
 {
@@ -126,7 +151,10 @@ int main(void)
     assert(b.display_dir>=0);
     assert(!display_refresh(&b)&&!b.display_allowed&&!input.permitted);
     publish(b.display_dir,session,1,PEN_FOCUS_CLEAR);
+    /* Renewed after a legacy caller sampled time, but before it read the file. */
+    --clock_ns;advance_on_read=true;
     assert(!display_refresh(&b)&&b.display_allowed&&input.permitted&&damage==1);
+    advance_on_read=false;
     output.gpu=(struct pen_frame){.fb=100,.bo=&b};b.kms.current_fb=physical_fb=100;
     output.pending=(struct pen_frame){.fb=101,.bo=&b};
     assert(!present(&output,&output.pending)&&output.kms_frame&&freed==0&&!output.metrics.frames);
@@ -190,6 +218,14 @@ int main(void)
     assert(!present(&output,&output.pending) && physical_fb==200 && output.gpu.fb==200 && !output.pending.bo);
     assert(geometry_presentations==presentations_before && output.frame_invalid);
     assert(!pen_kms_disable(&b.kms));frame_free(&output,&output.gpu);
+    /* The parent path uses the same fresh snapshot, but never resumes KMS. */
+    struct pen_parent parent={0};b.parent=&parent;b.parent_mode=true;b.compositor=&compositor;
+    ++clock_ns;publish(b.display_dir,session,8,PEN_FOCUS_CLEAR);
+    assert(!display_refresh(&b)&&b.display_allowed&&input.permitted);
+    ++clock_ns;publish(b.display_dir,session,9,PEN_FOCUS_PANEL);
+    assert(!display_refresh(&b)&&!b.display_allowed&&!input.permitted&&parent.hides==1);
+    ++clock_ns;publish(b.display_dir,session,10,PEN_FOCUS_CLEAR);host_pending=true;
+    assert(!display_refresh(&b)&&b.display_allowed&&input.permitted);
     unlinkat(b.display_dir,"display-lease",0);close(b.display_dir);assert(!rmdir(directory));
     puts("Actual display callbacks: bootstrap, async retirement, revoke/restore, expiry and failed withdrawal passed");
     return 0;

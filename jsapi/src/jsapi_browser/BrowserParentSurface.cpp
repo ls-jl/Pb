@@ -40,7 +40,8 @@
 #include <unistd.h>
 using namespace JQUTIL_NS;
 namespace {
-uint64_t now() {timespec t{};clock_gettime(CLOCK_MONOTONIC,&t);return uint64_t(t.tv_sec)*1000+t.tv_nsec/1000000;}
+uint64_t nowNs() {timespec t{};if(clock_gettime(CLOCK_MONOTONIC,&t))return 0;return uint64_t(t.tv_sec)*1000000000+t.tv_nsec;}
+uint64_t now() {return nowNs()/1000000;}
 struct Interface {const char* name;int version,methods;const void* requests;int events;const void* messages;};
 struct Message {const char* name;const char* signature;const Interface** types;};
 union Arg {int32_t i;uint32_t u;const char* s;void* o;int32_t h;};
@@ -175,6 +176,7 @@ struct Probe:public std::enable_shared_from_this<Probe> {
  void (*requestRender)(void*)=nullptr;
  std::thread thread;std::atomic<bool> quit{false},needCommit{false},geometryReady{false};
  std::atomic<uint64_t> submitted{0},presented{0},released{0},discarded{0},cacheHits{0},cacheMisses{0},zeroCopyFrames{0};
+ std::atomic<uint64_t> leaseChecks{0},leaseRejections{0},futureLeaseRejections{0},expiredLeaseRejections{0},leaseWithdrawals{0},backendHideRequests{0};
  std::mutex mutex,lifecycle;std::string phase="new";std::vector<std::string> phases;
  struct Slot {void *proxy=nullptr,*params=nullptr;bool busy=false;uint32_t handle=0;Probe* owner=nullptr;pen_parent_packet sent{};uint64_t connection=0;};
  Slot slots[PEN_PARENT_SLOTS];
@@ -183,10 +185,13 @@ struct Probe:public std::enable_shared_from_this<Probe> {
   phases.push_back(phase);
   // Diagnostic implementation identity, not a device or permission pin. A
   // cached native module must not be mistaken for a newly installed candidate.
-  std::ostringstream out;out<<"{\"implementation\":\"renderer-guard-4\",\"session\":\""<<session<<"\",\"phase\":\""<<phase
+  std::ostringstream out;out<<"{\"implementation\":\"lease-snapshot-5\",\"session\":\""<<session<<"\",\"phase\":\""<<phase
    <<"\",\"submitted\":"<<submitted<<",\"presented\":"<<presented<<",\"released\":"<<released<<",\"discarded\":"<<discarded
    <<",\"cache_hits\":"<<cacheHits<<",\"cache_misses\":"<<cacheMisses<<",\"gem_errno\":"<<gemError
    <<",\"zero_copy_frames\":"<<zeroCopyFrames
+   <<",\"lease_checks\":"<<leaseChecks<<",\"lease_rejections\":"<<leaseRejections
+   <<",\"future_lease_rejections\":"<<futureLeaseRejections<<",\"expired_lease_rejections\":"<<expiredLeaseRejections
+   <<",\"lease_withdrawals\":"<<leaseWithdrawals<<",\"backend_hide_requests\":"<<backendHideRequests
    <<",\"layout\":\""<<(!layoutKnown?"unknown":implicitBuffers?"implicit":"linear")<<"\",\"stages\":[";
   for(size_t i=0;i<phases.size();++i){if(i)out<<',';out<<'\"'<<phases[i]<<'\"';}out<<"]}";
   browser::process::writeSessionValue(workdir,"parent-display-status",out.str());}
@@ -297,15 +302,19 @@ struct Probe:public std::enable_shared_from_this<Probe> {
   close(fd);return n>0?std::string(data,size_t(n)):std::string();
  }
  bool allowed() {
-  if(readSmall("browser-stop.request")==session)return false;
+  ++leaseChecks;auto denied=[this]{++leaseRejections;return false;};
+  if(readSmall("browser-stop.request")==session)return denied();
   auto value=readSmall("display-generation");
   const auto generation=pen_display_generation(value.c_str(),session.c_str());
-  struct pen_display_lease lease{};const uint64_t ns=now()*1000000;
-  if(!generation || !pen_display_read(directory,&lease))return false;
-  if(generation!=hello.generation)return false;
+  struct pen_display_lease lease{};
+  if(!generation || !pen_display_read(directory,&lease))return denied();
+  const uint64_t ns=nowNs();
+  if(!ns || generation!=hello.generation)return denied();
   if(acceptedGeneration!=generation){memset(&acceptedLease,0,sizeof(acceptedLease));acceptedGeneration=generation;}
-  if(!pen_display_accept(&lease,&acceptedLease,session.c_str(),generation,ns))return false;
-  acceptedLease=lease.focus;return pen_display_granted(&lease);
+  if(lease.focus.observed_ns>ns)++futureLeaseRejections;
+  else if(ns-lease.focus.observed_ns>=PEN_TOUCH_LEASE_NS)++expiredLeaseRejections;
+  if(!pen_display_accept(&lease,&acceptedLease,session.c_str(),generation,ns))return denied();
+  acceptedLease=lease.focus;return pen_display_granted(&lease)?true:denied();
  }
  bool acceptClient() {
   if(client>=0)return true;
@@ -383,7 +392,7 @@ struct Probe:public std::enable_shared_from_this<Probe> {
   if(!clientReady)return configure(b,packet,fds,count);
   if(!pen_parent_same(&packet,&hello)){for(unsigned i=0;i<count;++i)close(fds[i]);return false;}
   if(packet.kind==PEN_PARENT_HIDE && !count && packet.serial>lastHideSerial){
-   lastHideSerial=hidingSerial=packet.serial;Arg args[3]{};api.send(surface,1,args);api.send(surface,6,nullptr);shown=false;hiding=true;return true;}
+   ++backendHideRequests;lastHideSerial=hidingSerial=packet.serial;Arg args[3]{};api.send(surface,1,args);api.send(surface,6,nullptr);shown=false;hiding=true;return true;}
   if(packet.kind!=PEN_PARENT_FRAME || count!=1 || packet.serial<=lastSerial || !packet.epoch || slots[packet.slot].busy || feedbacks.size()>=8) {
    for(unsigned i=0;i<count;++i)close(fds[i]);
    return false;}
@@ -472,7 +481,7 @@ struct Probe:public std::enable_shared_from_this<Probe> {
    while(!quit) {
     if(now()-checked>=50) {
      checked=now();if(readSmall("browser-session")!=session || !ownerAlive())break;
-     if(shown&&!allowed()) {memset(args,0,sizeof(args));api.send(surface,1,args);api.send(surface,6,nullptr);shown=false;}
+     if(shown&&!allowed()) {++leaseWithdrawals;memset(args,0,sizeof(args));api.send(surface,1,args);api.send(surface,6,nullptr);shown=false;}
     }
     if(!acceptClient()){status("accept-failed");break;}
     if(client>=0&&(clientBroken||!receive(b,surface,feedbacks))) {

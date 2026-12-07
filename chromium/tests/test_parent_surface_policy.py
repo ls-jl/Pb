@@ -5,6 +5,18 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from parent_surface_policy import DEFINE,platform_enabled,verify_launch,verify_runtime
 
 class Parent(unittest.TestCase):
+    def test_native_lease_snapshot_clock_order(self):
+        project=Path(__file__).resolve().parents[2]
+        source=(project/'jsapi/src/jsapi_browser/BrowserParentSurface.cpp').read_text()
+        fixture=(project/'chromium/tests/parent_lease_snapshot_fixture.cc').read_text()
+        fixture=fixture.replace('PRODUCTION_ALLOWED',method(source,' bool allowed()'))
+        with tempfile.TemporaryDirectory() as tmp:
+            unit=Path(tmp)/'snapshot.cc';unit.write_text(fixture);binary=Path(tmp)/'snapshot'
+            subprocess.run(['c++','-std=c++20','-Wall','-Wextra','-Werror',
+                '-I'+str(project/'chromium/tests'),
+                '-fsanitize=address,undefined','-fno-omit-frame-pointer','-fno-pie','-no-pie',str(unit),'-o',str(binary)],check=True)
+            subprocess.run([str(binary)],check=True,timeout=10,
+                env=dict(os.environ,ASAN_OPTIONS='abort_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1'))
     def test_readonly_cursor_capability_queries(self):
         project=Path(__file__).resolve().parents[2]
         candidates=[Path(os.environ['PEN_TEST_DRM_HEADERS'])] if os.environ.get('PEN_TEST_DRM_HEADERS') else [Path('/usr/include/drm'),Path('/usr/include/libdrm')]

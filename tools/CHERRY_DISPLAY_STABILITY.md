@@ -265,6 +265,50 @@ under the existing build root, plus `checks/sdk-module-equivalence.json`.
 
 ## Remaining Acceptance
 
+### Renderer-Only Candidate Still Fails Physical Observation
+
+The user also reported flashing on `stack-above-3`, then reported both flashing
+and occasional picture twitching on `renderer-guard-4`. The latter reply was
+followed by verification of the same live browser PID/birth and native marker.
+These are physical failures, not missing feedback or accepted repairs.
+The user further clarified that the capsule and webpage move together, making
+whole-picture presentation/geometry or withdrawal/recovery the next focus,
+not an ordinary webpage-only scroll or layout change.
+
+For the guard candidate, sampled active planes stayed on Esmart0 through static
+and 50 native alternating swipes. Sampled IRQ rates peaked at about 61/s, with
+no new `POST_BUF_EMPTY` timestamp. All 4,053 submissions were presented/released;
+GEM errors, discards and zero-copy presentation feedback were zero. Therefore
+removing overlay promotion and the observed IRQ storm is **not sufficient** to
+explain or fix all physical flashes/twitches. Successful DMA-BUF retirement
+receipts still do not certify emitted pixels.
+
+The host observation actor ended with status 143 before its normal finally
+completed; its cause is unknown. Cleanup was resumed for its exact native
+session, restored the ordinary AMR and original trial directory, and checked
+ordinary data, native resources and forwards. A subsequently started PenChat
+owned an ARGB Smart0 view through stock Weston. It began after this observation
+window and was not stopped; that unrelated plane is not a Pb cleanup failure.
+
+An independent code audit found a real lease-snapshot race in both readers:
+`display_refresh()` sampled time before reading a newly published lease, and
+the native parent additionally rounded its validation clock to milliseconds.
+Both now validate with a clock sampled after the read; the parent retains full
+nanosecond precision. The 300 ms timeout and all session/order/foreground checks
+are unchanged. Deterministic tests execute the actual production callbacks;
+both compiled old versions fail the new renewal-during-read case, while the
+fixed implementations pass. Parent counters now distinguish checks, rejections,
+future/expired timestamps, actual lease withdrawals and backend hide requests,
+without per-frame file writes.
+
+A separate five-second read-only live comparison recorded 4,544 valid samples
+and **zero** old-clock false rejections. This short sample does not establish
+that the race caused the user's flashing. The fix is independently justified;
+the remaining physical failure still needs correlation with the new counters,
+buffer reuse and actual picture movement. The next fixed-grid observation must
+not confuse intentionally animated bars or scripted scroll reversal with an
+unexpected full-frame displacement.
+
 ### Hardware Overlay Promotion And Output Error
 
 The `stack-above-3` trial was source-verified on CHERRY and passed system-panel

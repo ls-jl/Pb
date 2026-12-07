@@ -660,9 +660,13 @@ static int present(struct pen_output *output,struct pen_frame *frame)
 static int display_refresh(void *data)
 {
     struct pen_backend *b=data;
-    struct pen_display_lease lease={0};uint64_t now=monotonic_ns();
+    struct pen_display_lease lease={0};
     const char *session=getenv("CHROMIUM_SESSION_ID");
-    bool valid=b->display_dir>=0 && now && pen_display_read(b->display_dir,&lease) &&
+    bool got=b->display_dir>=0 && pen_display_read(b->display_dir,&lease);
+    /* A renewal may arrive during the read. Validate against a later clock,
+     * not a timestamp captured before the newly published lease existed. */
+    uint64_t now=monotonic_ns();
+    bool valid=got && now &&
         pen_display_accept(&lease,&b->display_lease,session,b->generation,now);
     if(valid)b->display_lease=lease.focus;
     bool allowed=valid && pen_display_granted(&lease);
