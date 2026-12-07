@@ -43,3 +43,62 @@ Keep implementation and acceptance commits separate and individually
 revertible. Do not merge dev/main, push, publish or increase the version as a
 side effect of this goal. Restore the baseline ordinary package after an
 unaccepted comparison and remove only this task's processes/tools/resources.
+
+## First Comparison And Source Repair
+
+Goal remains active. No physical flicker acceptance or ordinary-path promotion
+has been recorded. Only CHERRY was installed or operated.
+
+Baseline 1.1.4 direct output and a source-bound parent v3 build used the same
+dark colored page. Each completed 30 seconds without page repaint, 15 seconds
+of animation and 30 seconds of real evdev scrolling before any frame readback.
+The direct path had system Esmart0 plus owned Smart0; the parent path had only
+system Esmart0. Neither modified the DRM mode or GPU provider.
+
+The parent baseline presented/released all 2,091 submissions, with zero
+discarded feedback. Page-RAF proxy rates were 44.9/34.6 fps animated/scrolling
+for direct output and 39.4/30.9 for parent output. Parent scroll P95 was 65.9 ms
+versus direct 49.5 ms. These are single provisional software windows, not
+optical FPS, input latency or a performance pass.
+
+Commit `8898e0e` adds a full XRGB opaque region and a separate empty input
+region to the experimental child surface. Missing surface/region allocations
+now stop setup before submitting invalid objects or an infinite input region.
+Five targeted policy, actual-region-function, wire and producer-lifecycle
+checks passed, including ASan/UBSan and the real host Wayland event boundary.
+The native module and runtime were rebuilt and passed ARM64, actual CHERRY
+provider ABI, notices, dependency and source-bound AMR checks. Engine/driver/
+renderer/KO bytes were independently compared with the parent baseline.
+
+The region candidate presented/released all 8,928 submissions with zero
+discarded feedback and two imports; the longer count includes an observation
+wait. System Esmart0 remained the sole active plane. Static animation stayed
+about 39.2 fps; no speed improvement is accepted. Its scroll callback sampler
+duplicated a pending RAF chain across measurement phases, so its apparent
+63 fps and P95 are invalid. The independent scene counter advanced 955 frames
+in 30.25 s (about 31.6/s). Historical samples remain unchanged; an appended
+validity report rejects the callback metrics. The harness now binds each
+measurement chain to an epoch, retains raw intervals and cross-checks scene
+frame counts; a deterministic stale-callback regression passed.
+
+One attempt had an unavailable host HTTP fixture and was excluded. Subsequent
+fixtures use an actor-owned child, ephemeral port and signal-sender records,
+not a shared long-lived port. The 180-second optical handoff received no
+confirmation. No sensor values, frame receipts or physical results were faked.
+
+Both completed variants restored the exact ordinary 1.1.4 rollback AMR.
+Critical user-data hashes, MiniApp host and boot stayed unchanged. Owned
+processes, child surface, session IPC, forward, temporary tools and fixtures
+were removed. Kernel tracing/instances were unavailable; none were enabled
+and no kernel, boot, DT or system-library change was made.
+
+Private evidence roots:
+
+- `/srv/Pb-build/Pb/builds/cherry-display-stability-20261207`
+- `/srv/Pb-build/Pb/builds/cherry-display-regions-20261207`
+
+Remaining: obtain a synchronized physical observation; validate hot rotation,
+fullscreen, explicit CPU and system takeover on the selected path; address
+the nested-render scheduling cost; then integrate an accepted ordinary path
+by actual platform capability. The experimental backend remains gated and the
+other four devices retain their original ordinary output path.
