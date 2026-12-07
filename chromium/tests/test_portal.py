@@ -5,12 +5,16 @@ from test_mpp_video_encoder_rates import method
 
 P=Path(__file__).resolve().parents[2]
 parser=argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--source',type=Path,default=Path('/srv/Pb-build/research/chromium/chromium-150'))
+parser.add_argument('--source',type=Path,default=os.environ.get('CHROMIUM_SOURCE'),
+                    help='Pinned Chromium checkout; optional for source-only policy checks')
 args=parser.parse_args()
-core=(args.source/'components/captive_portal/core/captive_portal_detector.cc').read_text()
 portal=(P/'chromium/embedder/pen_portal.cc').read_text()
 fixture=(P/'chromium/tests/portal_fixture.cc').read_text()
-fixture=fixture.replace('PRODUCTION_CLASSIFIER',method(core,'void CaptivePortalDetector::GetCaptivePortalResultFromResponse('))
+classifier=''
+if args.source:
+    core=(args.source/'components/captive_portal/core/captive_portal_detector.cc').read_text()
+    classifier='#define PEN_TEST_UPSTREAM_CLASSIFIER 1\n'+method(core,'void CaptivePortalDetector::GetCaptivePortalResultFromResponse(')
+fixture=fixture.replace('PRODUCTION_CLASSIFIER',classifier)
 fixture=fixture.replace('PRODUCTION_COMPLETE',method(portal,'void Portal::Complete('))
 fixture=fixture.replace('PRODUCTION_LOGIN_URL',method(portal,'bool PortalLoginUrl('))
 with tempfile.TemporaryDirectory(prefix='pb-portal-') as folder:
@@ -33,4 +37,6 @@ menus=(P/'chromium/embedder/pen_window_menus.cc').read_text()
 assert 'portal_->Stop()' in method(menus,'void Window::Exit(')
 assert 'portal_->SetEnabled(false)' in method(menus,'bool Window::BeginRestart(')
 assert 'portal_->SetEnabled(PreferenceEnabled' in method(menus,'void Window::CancelRestart(')
-print('Portal classifier, error distinction, stale callbacks, direct guest isolation and cleanup passed; transport is mocked')
+print('Portal policy, stale callbacks, direct guest isolation and cleanup passed; transport is mocked')
+print('Upstream classifier passed' if args.source else
+      'Upstream classifier NOT RUN: set CHROMIUM_SOURCE or pass --source with the pinned checkout')

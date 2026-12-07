@@ -66,6 +66,7 @@ PRODUCTION_COMPLETE
 }
 int main() {
   using namespace captive_portal;
+#ifdef PEN_TEST_UPSTREAM_CLASSIFIER
   CaptivePortalDetector core;net::HttpResponseHeaders headers;
   auto classify=[&](int error,int code,std::optional<size_t> bytes,const GURL& url=GURL("http://portal.test/login")) {
     CaptivePortalDetector::Results result;
@@ -81,16 +82,20 @@ int main() {
   assert(classify(-7,200,64).result==RESULT_NO_RESPONSE);
   headers.retry="5";assert(classify(0,503,64).retry_after_delta.seconds==5);
   headers.retry="invalid";assert(classify(0,503,64).retry_after_delta.seconds==0);
+#endif
+  auto outcome=[](CaptivePortalResult kind,const GURL& url=GURL("http://portal.test/login")) {
+    CaptivePortalDetector::Results result;result.result=kind;result.landing_url=url;return result;
+  };
   {
-    pen::Portal p;p.Complete(7,classify(0,204,0));
+    pen::Portal p;p.Complete(7,outcome(RESULT_INTERNET_CONNECTED));
     assert(p.state_==pen::Portal::State::kOnline && p.changes==1 && p.login_url_.spec().empty());
   }
   {
-    pen::Portal p;p.Complete(7,classify(0,302,64));
+    pen::Portal p;p.Complete(7,outcome(RESULT_BEHIND_CAPTIVE_PORTAL));
     assert(p.state_==pen::Portal::State::kLogin && p.changes==1 && p.scheduled==1);
   }
   for(const char* url:{"file:///etc/passwd","ftp://portal.test/login","http://user:pass@portal.test/"}) {
-    pen::Portal p;p.Complete(7,classify(0,302,64,GURL(url)));
+    pen::Portal p;p.Complete(7,outcome(RESULT_BEHIND_CAPTIVE_PORTAL,GURL(url)));
     assert(p.state_==pen::Portal::State::kUnknown && !p.scheduled && p.login_url_.spec().empty());
   }
   for(int stale=0;stale<4;++stale) {
@@ -99,6 +104,6 @@ int main() {
     if(stale==1)p.enabled_=false;
     if(stale==2)++p.epoch_;
     if(stale==3)p.state_=pen::Portal::State::kOnline;
-    p.Complete(7,classify(0,302,64));assert(!p.changes && !p.scheduled && p.login_url_.spec().empty());
+    p.Complete(7,outcome(RESULT_BEHIND_CAPTIVE_PORTAL));assert(!p.changes && !p.scheduled && p.login_url_.spec().empty());
   }
 }

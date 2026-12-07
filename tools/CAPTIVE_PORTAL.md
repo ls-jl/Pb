@@ -27,3 +27,8 @@ ASan/UBSan with explicit transport boundaries. These tests are not evidence of
 successful authentication on a physical captive Wi-Fi network. Device evidence,
 including unavailable physical calibration or captive-network confirmation, is
 recorded separately from source checks.
+
+Source-only runs execute the Pb policy without requiring a local SDK or checkout.
+Pass `--source /absolute/pinned/chromium` to `chromium/tests/test_portal.py`, or
+set `CHROMIUM_SOURCE`, to also execute the actual upstream classifier. Its absence
+is reported explicitly, not counted as a classifier pass.
