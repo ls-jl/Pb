@@ -10,6 +10,8 @@ class Parent(unittest.TestCase):
         source=(project/'jsapi/src/jsapi_browser/BrowserParentSurface.cpp').read_text()
         fixture=(project/'chromium/tests/parent_surface_regions_fixture.cc').read_text()
         fixture=fixture.replace('PRODUCTION_REGIONS',method(source,'bool configureSurfaceRegions('))
+        fixture=fixture.replace('PRODUCTION_SUBSURFACE',method(source,'void configureSubsurface('))
+        self.assertIn('configureSubsurface(api,sub,parent,x,y)',source)
         self.assertIn('configureSurfaceRegions(api,b.compositor,surface,width,height)',source)
         self.assertLess(source.index('if(!surface){status("child-create-failed")'),
                         source.index('sub=api.make(b.subcompositor'))

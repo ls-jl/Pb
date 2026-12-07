@@ -123,6 +123,12 @@ bool configureSurfaceRegions(Wl& api,void* compositor,void* surface,int width,in
  api.dispose(opaque);api.dispose(input);
  return true;
 }
+void configureSubsurface(Wl& api,void* sub,void* parent,int x,int y) {
+ Arg args[2]{};args[0].i=x;args[1].i=y;api.send(sub,1,args);
+ // Trial-only comparison: avoid depending on Falcon's hole alpha on every
+ // host repaint. Display leases still detach the child on system takeover.
+ args[0].o=parent;api.send(sub,2,args);api.send(sub,5,nullptr);
+}
 struct Probe:public std::enable_shared_from_this<Probe> {
  struct Bindings;struct Feedback;
  Bindings* bindings=nullptr;void* childSurface=nullptr;std::vector<Feedback>* feedbackList=nullptr;
@@ -145,7 +151,7 @@ struct Probe:public std::enable_shared_from_this<Probe> {
   phases.push_back(phase);
   // Diagnostic implementation identity, not a device or permission pin. A
   // cached native module must not be mistaken for a newly installed candidate.
-  std::ostringstream out;out<<"{\"implementation\":\"regions-2\",\"session\":\""<<session<<"\",\"phase\":\""<<phase
+  std::ostringstream out;out<<"{\"implementation\":\"stack-above-3\",\"session\":\""<<session<<"\",\"phase\":\""<<phase
    <<"\",\"submitted\":"<<submitted<<",\"presented\":"<<presented<<",\"released\":"<<released<<",\"discarded\":"<<discarded
    <<",\"cache_hits\":"<<cacheHits<<",\"cache_misses\":"<<cacheMisses<<",\"gem_errno\":"<<gemError
    <<",\"layout\":\""<<(!layoutKnown?"unknown":implicitBuffers?"implicit":"linear")<<"\",\"stages\":[";
@@ -397,8 +403,7 @@ struct Probe:public std::enable_shared_from_this<Probe> {
    if(!surface){status("child-create-failed");break;}
    args[1].o=surface;args[2].o=parent;sub=api.make(b.subcompositor,1,args,api.subsurface,1);
    if(!sub){status("child-create-failed");break;}
-   args[0].i=x;args[1].i=y;api.send(sub,1,args);
-   args[0].o=parent;api.send(sub,3,args);api.send(sub,5,nullptr);
+   configureSubsurface(api,sub,parent,x,y);
    args[0].i=pen_parent_buffer_transform(nativeRotation);api.send(surface,7,args);
    if(!configureSurfaceRegions(api,b.compositor,surface,width,height)){status("surface-region-failed");break;}
    bindings=&b;childSurface=surface;feedbackList=&feedbacks;

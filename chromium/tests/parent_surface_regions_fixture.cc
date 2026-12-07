@@ -7,17 +7,25 @@ union Arg {int32_t i;uint32_t u;const char* s;void* o;int32_t h;};
 struct Wl {
  struct Region {bool alive=false;std::vector<std::array<int,4>> rects;};
  Region regions[2];int creates=0,fail=0,destroys=0;
- int compositor=1,surface=2,interface=3;
+ int compositor=1,surface=2,interface=3,subsurface=4,parent=5;
  void* region=&interface;
  std::vector<std::array<int,4>> input{{1,2,3,4}},opaque;
  std::vector<unsigned> surface_requests;
+ std::vector<unsigned> subsurface_requests;
+ std::array<int,2> position{};
+ void* stacked_parent=nullptr;
  void* make(void* owner,uint32_t opcode,Arg*,void* type,uint32_t version) {
   assert(owner==&compositor && opcode==1 && type==region && version==1);
   if(++creates==fail)return nullptr;
   auto& value=regions[creates-1];value.alive=true;return &value;
  }
  void send(void* proxy,uint32_t opcode,Arg* args) {
-  if(proxy==&surface) {
+  if(proxy==&subsurface) {
+   subsurface_requests.push_back(opcode);
+   if(opcode==1)position={args[0].i,args[1].i};
+   else if(opcode==2)stacked_parent=args[0].o;
+   else assert(opcode==5 && !args);
+  } else if(proxy==&surface) {
    auto* value=static_cast<Region*>(args[0].o);assert(value && value->alive);
    assert(opcode==4 || opcode==5);surface_requests.push_back(opcode);
    (opcode==4?opaque:input)=value->rects;
@@ -32,7 +40,14 @@ struct Wl {
  }
 };
 PRODUCTION_REGIONS
+PRODUCTION_SUBSURFACE
 int main() {
+ {
+  Wl a;configureSubsurface(a,&a.subsurface,&a.parent,0,113);
+  assert((a.subsurface_requests==std::vector<unsigned>{1,2,5}));
+  assert((a.position==std::array<int,2>{0,113}));
+  assert(a.stacked_parent==&a.parent && a.surface_requests.empty());
+ }
  for(auto size:{std::array<int,2>{800,254},{254,800},{480,800},{2048,1},{1,2048}}) {
   Wl a;assert(configureSurfaceRegions(a,&a.compositor,&a.surface,size[0],size[1]));
   assert(a.input.empty() && a.opaque.size()==1);

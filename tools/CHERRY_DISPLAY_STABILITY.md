@@ -265,10 +265,25 @@ under the existing build root, plus `checks/sdk-module-equivalence.json`.
 
 ## Remaining Acceptance
 
-The parent candidate still has no synchronized physical-panel result. Do not
-rerun unchanged observations and count missing feedback as success. The next
-decisive observation must identify the actual running native implementation
-and session before static/scroll windows, not the restored ordinary package.
+The subsequent answer to that exact `regions-2` observation request was
+**still flashing**. It arrived after the bounded window and ordinary restore;
+retain it as the user's retrospective physical failure for that candidate,
+not as an observation with an independently measured timestamp. The previous
+no-response record remains unchanged. Parent composition alone has therefore
+not demonstrated a fix and must not be promoted on successful frame receipts.
+
+The next isolated trial changes only subsurface stacking: above the Falcon
+parent instead of below, with implementation identity `stack-above-3`.
+Geometry, GPU, pixel format, fences, ownership and display leases are unchanged.
+This tests whether a host repaint covers the child through the hole; it is a
+hypothesis, not an established cause. System-panel withdrawal/recovery must
+still pass before any ordinary-package integration.
+
+The user reports that the parent candidate still flashes. No no-flicker result
+is accepted. Do not rerun unchanged observations and count missing feedback as
+success. Further comparisons must identify the actual running native
+implementation and session before static/scroll windows, not the restored
+ordinary package.
 
 Remaining: establish whether this candidate actually eliminates emitted-light
 flashes, assess its measured nested-render cost, and only then integrate the
