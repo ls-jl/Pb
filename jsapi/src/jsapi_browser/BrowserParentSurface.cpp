@@ -108,6 +108,21 @@ struct Wl {
  void dispose(void*& p,uint32_t opcode=0){if(p){send(p,opcode,nullptr);destroy(p);p=nullptr;}}
  ~Wl(){if(module)dlclose(module);}
 };
+bool configureSurfaceRegions(Wl& api,void* compositor,void* surface,int width,int height) {
+ if(!compositor || !surface || width<1 || height<1 || width>2048 || height>2048)return false;
+ Arg args[4]{};
+ void* input=api.make(compositor,1,args,api.region,1);
+ if(!input)return false;
+ void* opaque=api.make(compositor,1,args,api.region,1);
+ if(!opaque){api.dispose(input);return false;}
+ // XRGB is opaque in transformed surface coordinates. Keep a separate empty
+ // input region: failure must never turn the child into a host-input target.
+ args[2].i=width;args[3].i=height;api.send(opaque,1,args);
+ args[0].o=opaque;api.send(surface,4,args);
+ args[0].o=input;api.send(surface,5,args);
+ api.dispose(opaque);api.dispose(input);
+ return true;
+}
 struct Probe:public std::enable_shared_from_this<Probe> {
  struct Bindings;struct Feedback;
  Bindings* bindings=nullptr;void* childSurface=nullptr;std::vector<Feedback>* feedbackList=nullptr;
@@ -377,13 +392,13 @@ struct Probe:public std::enable_shared_from_this<Probe> {
    if(!sync(b,wrapped)||!sync(b,wrapped)||!b.compositor||!b.subcompositor||!b.presentation||!b.dmabuf||!b.xrgb||(!b.linear&&!b.implicit)||b.clock!=CLOCK_MONOTONIC){status("parent-capability-missing");break;}
    implicitBuffers=!b.linear;layoutKnown=true;
    surface=api.make(b.compositor,0,args,api.surface,4);
+   if(!surface){status("child-create-failed");break;}
    args[1].o=surface;args[2].o=parent;sub=api.make(b.subcompositor,1,args,api.subsurface,1);
-   if(!surface||!sub){status("child-create-failed");break;}
+   if(!sub){status("child-create-failed");break;}
    args[0].i=x;args[1].i=y;api.send(sub,1,args);
    args[0].o=parent;api.send(sub,3,args);api.send(sub,5,nullptr);
    args[0].i=pen_parent_buffer_transform(nativeRotation);api.send(surface,7,args);
-   memset(args,0,sizeof(args));void* region=api.make(b.compositor,1,args,api.region,1);
-   args[0].o=region;api.send(surface,5,args);api.dispose(region);
+   if(!configureSurfaceRegions(api,b.compositor,surface,width,height)){status("surface-region-failed");break;}
    bindings=&b;childSurface=surface;feedbackList=&feedbacks;
    needCommit=true;
    {auto self=shared_from_this();JQuick::sp<JQuick::Handler> h=new JQuick::Handler(JQuick::Looper::getMainLooper());
