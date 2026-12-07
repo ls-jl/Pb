@@ -21,7 +21,7 @@ struct gbm_bo { int unused; };
 union gbm_bo_handle { uint32_t u32; };
 struct pen_backend { struct { int fd,width,height; uint32_t format; } kms; };
 struct pen_output { struct { void* compositor; } base; void* surface; };
-struct pen_frame { struct gbm_bo* bo; uint32_t fb; };
+struct pen_frame { struct gbm_bo* bo; uint32_t fb,pitch; };
 static struct pen_backend b={.kms={7,254,800,0x34325258}};
 static struct gbm_bo bo;
 static unsigned mode,logs,stage;
@@ -58,7 +58,7 @@ int main(void)
     for(mode=0;mode<5;++mode){
         struct pen_frame frame={0};logs=0;stage=99;errno=EPERM;
         int result=frame_from_gbm(&output,&frame);
-        if(!mode){assert(!result&&!logs&&frame.fb==789);}
+        if(!mode){assert(!result&&!logs&&frame.fb==789&&frame.pitch==1024);}
         else{assert(result==-1&&logs==1&&stage==mode&&reported_errno==errors[mode]&&errno==errors[mode]);}
         assert(frame.bo==(mode==1?NULL:&bo));
     }

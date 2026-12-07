@@ -100,6 +100,15 @@ void pen_input_trace_stop(struct pen_input *input, uint64_t now)
 
 /* ASan retains the backend's static output API table. These entries are not
  * part of capture transport and must never execute in this harness. */
+int pen_parent_hide(struct pen_parent *parent)
+{ (void)parent;assert(false);return -1; }
+int pen_parent_close(struct pen_parent *parent)
+{ (void)parent;assert(false);return -1; }
+int pen_parent_submit(struct pen_parent *parent,int fd,unsigned pitch,unsigned offset,
+                      uint32_t epoch,uint32_t key,void *token)
+{ (void)parent;(void)fd;(void)pitch;(void)offset;(void)epoch;(void)key;(void)token;assert(false);return -1; }
+union gbm_bo_handle gbm_bo_get_handle(struct gbm_bo *bo)
+{ (void)bo;assert(false);return (union gbm_bo_handle){.u32=0}; }
 int pen_kms_dispatch(struct pen_kms *kms)
 { (void)kms; assert(false); return -1; }
 int pen_kms_resume(struct pen_kms *kms)

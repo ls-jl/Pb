@@ -2,6 +2,7 @@
  * Real repaint body and pixman; renderer/fence/driver boundaries are mocked.
  */
 #include <assert.h>
+#include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
@@ -19,13 +20,14 @@ struct pen_output {
     struct weston_output base;
     bool capturing,capture_deferred;
     struct pen_frame_trace *trace;
-    struct pen_frame cpu[2];
+    struct pen_frame cpu[3];
+    struct {bool used,released;struct pen_frame frame;} parent_leases[3];
     void *rotation, *finish_timer;
     bool frame_invalid, gl_damage_initialized;
     struct timespec presented;
     uint32_t geometry_epoch;
 };
-struct pen_backend { bool use_gl; struct { uint32_t current_fb; } kms; };
+struct pen_backend { bool use_gl,parent_mode;uint32_t parent_last_fb;struct { uint32_t current_fb; } kms; };
 static struct pen_backend instance;
 static bool fail_prepare;
 static unsigned gl_prepares,cpu_prepares,commits,failures;
@@ -61,7 +63,7 @@ int main(void)
     struct weston_compositor compositor = { .renderer = &renderer };
     pixman_region32_init(&compositor.primary_plane.damage);
     struct pen_output output = { .base = { &compositor,0,0,100,80,{0} },
-        .cpu = { {1,(void *)(uintptr_t)1},{2,(void *)(uintptr_t)2} } };
+        .cpu = { {1,(void *)(uintptr_t)1},{2,(void *)(uintptr_t)2},{3,(void *)(uintptr_t)3} } };
     pixman_region32_t snapshot,expected;
     pixman_region32_init_rect(&snapshot,10,10,20,20);
     pixman_region32_init(&expected);
@@ -88,12 +90,34 @@ int main(void)
         assert(pixman_region32_contains_point(&compositor.primary_plane.damage,6,51,NULL));
     }
     assert(gl_prepares == 2 && cpu_prepares == 1 && commits == 1 && failures == 1);
+    instance.use_gl=false;instance.parent_mode=true;instance.parent_last_fb=1;
+    output.capturing=false;
+    for(unsigned state=0;state<3;++state) {
+        output.parent_leases[0].used=true;
+        output.parent_leases[0].released=false;
+        output.parent_leases[0].frame.fb=1;
+        output.parent_leases[1].used=state!=0;
+        output.parent_leases[1].released=state==2;
+        output.parent_leases[1].frame.fb=2;
+        output.parent_leases[2].used=state!=0;
+        output.parent_leases[2].released=false;
+        output.parent_leases[2].frame.fb=3;
+        pixman_region32_copy(&compositor.primary_plane.damage,&snapshot);
+        const unsigned before=commits;
+        const int result=repaint(&output.base,&snapshot,NULL);
+        assert(result==(state==1?-1:0));
+        assert(commits==before+(state!=1));
+        assert(pixman_region32_not_empty(&compositor.primary_plane.damage)==(state==1));
+        if(state==1)assert(errno==ENOBUFS);
+    }
+    assert(gl_prepares==2 && cpu_prepares==3 && commits==3 && failures==2);
+    instance.parent_mode=false;
     rotation_ready=false; output.capturing=false;
     pixman_region32_copy(&compositor.primary_plane.damage,&snapshot);
     assert(repaint(&output.base,&snapshot,NULL)==0);
     assert(deferred==1 && output.frame_invalid && !output.gl_damage_initialized);
     assert(pixman_region32_equal(&compositor.primary_plane.damage,&snapshot));
-    assert(gl_prepares==2 && cpu_prepares==1 && commits==1 && failures==1);
+    assert(gl_prepares==2 && cpu_prepares==3 && commits==3 && failures==2);
     assert(output.geometry_epoch==7);
     pixman_region32_fini(&snapshot); pixman_region32_fini(&expected);
     pixman_region32_fini(&compositor.primary_plane.damage);

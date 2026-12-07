@@ -80,9 +80,25 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(set(after)-set(before),added)
         self.assertEqual({name for name in before if before[name]!=after[name]},
                          {'pen_browser/BUILD.gn'})
-        for name in added|{'pen_browser/BUILD.gn'}:
-            self.assertEqual(after[name],hashlib.sha256(
-                (root/'embedder'/Path(name).name).read_bytes()).hexdigest())
+        # This reviewed historical profile must not track future local edits.
+        expected={
+            'pen_browser/BUILD.gn':'42e0fdd9ec3842bc04572e76cf9023f9dbc934ecfcf5f6b123cce0eaa837f9e6',
+            'pen_browser/pen_proxy_config.h':'281abfaf90e6d5a7e3a907d6afb1a2fb8a0877143e0e083b5c9c3bd16158e381',
+            'pen_browser/pen_proxy_config.cc':'ed1be4e5123700235c475409520133b76d34f0973081bbcb2c92c1c8ce97e661',
+            'pen_browser/pen_proxy_endpoint.h':'fb3848b14d1a467d188986c57bc15c2c83f4399db74c9de8085d2598220759f7',
+        }
+        self.assertEqual({name:after[name] for name in added|{'pen_browser/BUILD.gn'}},expected)
+
+    def test_current_network_profile_binds_every_declared_owned_overlay_source(self):
+        from stage_embedder import inputs
+        root=Path(__file__).resolve().parents[1]
+        profile=json.loads((root/'licenses/engine-metadata-d309-network114.json').read_text())
+        current=inputs()
+        owned={name:digest for name,digest in profile['source_files'].items() if name.startswith('pen_browser/')}
+        self.assertGreater(len(owned),10)
+        for name,digest in owned.items():
+            self.assertIn(name,current)
+            self.assertEqual(digest,current[name][1],name)
 
     def test_native_ota_ui_profile_only_adds_the_owned_dom_interface(self):
         root=Path(__file__).resolve().parents[1]
@@ -108,7 +124,7 @@ class ProfileTests(unittest.TestCase):
                          {'pen_browser/pen_centered_ime.mojom',
                           'third_party/blink/public/web/web_pen_internal_page.h'})
         self.assertEqual(after['pen_browser/pen_centered_ime.mojom'],
-                         hashlib.sha256((root/'embedder/pen_centered_ime.mojom').read_bytes()).hexdigest())
+                         '07acac64466ab9bef4b20e9cf6ef134992a5d430f143faad72fe97d3e61f576f')
         with tempfile.TemporaryDirectory() as temporary:
             for name in ('0820-native-internal-page-presentation.patch',
                          '0890-document-bound-internal-images.patch',
