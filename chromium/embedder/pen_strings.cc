@@ -6,6 +6,17 @@ namespace pen {
 std::u16string Localized(std::string_view id, bool english) {
   struct Message { const char* id; const char16_t* zh; const char16_t* en; };
   static constexpr Message messages[] = {
+    {"captive_portal_detection",u"检测需要登录的网络",u"Detect network sign-in"},
+    {"portal_login",u"登录网络",u"Sign in to network"},
+    {"portal_check",u"重新检测网络",u"Check network"},
+    {"portal_checking",u"正在检测网络连接…",u"Checking the network…"},
+    {"portal_online",u"网络探测已通过",u"Network connectivity check passed"},
+    {"portal_required",u"此网络可能需要网页登录",u"This network may require sign-in"},
+    {"portal_offline",u"设备未连接网络",u"The device is offline"},
+    {"portal_disabled",u"网络登录检测已关闭",u"Network sign-in detection is off"},
+    {"portal_unknown",u"未能确认网络状态，可稍后重试",u"Network status could not be confirmed. Try again later"},
+    {"portal_prompt",u"此 Wi-Fi 可能需要网页登录。是否打开临时直连登录页？不会修改现有代理设置或保存到浏览历史。",u"This Wi-Fi may require sign-in. Open a temporary direct login page? Your proxy settings and browsing history will not change."},
+    {"portal_scope",u"网络检测不经过浏览器代理，不发送 Cookie；登录页使用临时直连会话，关闭后清除。",u"Network checks bypass the browser proxy and omit cookies. Sign-in uses a temporary direct session that is cleared when closed."},
     {"dino",u"小恐龙",u"Dinosaur game"},
     {"proxy",u"网络与代理",u"Network and proxy"},
     {"proxy_mode",u"连接方式",u"Connection mode"},

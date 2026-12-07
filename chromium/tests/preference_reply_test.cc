@@ -39,6 +39,8 @@ struct Window {
   PreferenceEffects deferred_preference_effects_;
   AudioRoutes audio;
   AudioRoutes* audio_routes_=&audio;
+  struct Portal {void SetEnabled(bool){}}portal;
+  Portal* portal_=&portal;
   TabSiteModes tab_modes;
   struct { BrowserContext value; BrowserContext* get() { return &value; } } context_;
   struct Factory { Window* owner; Window* GetWeakPtr() { return owner; } } weak_factory_{this};

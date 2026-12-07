@@ -3,6 +3,8 @@
 // found in the LICENSE file.
 #include "pen_browser/pen_window.h"
 #include "pen_browser/pen_proxy_test.h"
+#include "pen_browser/pen_portal.h"
+#include "pen_browser/pen_portal_login.h"
 #include "pen_browser/pen_internal_page.h"
 #include "pen_browser/pen_audio_routes.h"
 #include <limits>
@@ -828,6 +830,8 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
       base::BindRepeating([](base::WeakPtr<Window> window,const pen_orientation_state& state) {
         return window && window->ApplyOrientation(state);
       },weak_factory_.GetWeakPtr()));
+  portal_=std::make_unique<Portal>(base::BindRepeating(&Window::PortalChanged,weak_factory_.GetWeakPtr()));
+  portal_->SetEnabled(PreferenceEnabled(state_.profile.settings,"captive_portal_detection"));
 }
 bool Window::ApplyOrientation(const pen_orientation_state& state) {
   if(closing_ || exiting_ || pending_restart_)return false;
@@ -992,6 +996,7 @@ void Window::CreateContents(std::unique_ptr<content::WebContents> replacement) {
 Window::~Window() {
   exiting_ = true;
   proxy_test_.reset();
+  portal_login_.reset();portal_.reset();
   orientation_.reset();
   file_chooser_->Cancel();
   CancelDeferredPopup();
@@ -1162,6 +1167,7 @@ void Window::DidFinishNavigation(content::NavigationHandle* navigation) {
   // Same-document commits cannot change document-scoped capture authority.
   if (!same_document) UpdatePermissionStatus();
   if (!navigation->IsInPrimaryMainFrame()) return;
+  if(navigation->IsErrorPage() && portal_)portal_->Check();
   ++navigation_epoch_;
   if (!same_document) {
     sent_scroll_tail_.reset();

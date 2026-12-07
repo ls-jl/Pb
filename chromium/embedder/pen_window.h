@@ -53,6 +53,8 @@ namespace pen {
 struct InternalPageRow;
 class AudioRoutes;
 class ProxyTest;
+class Portal;
+class PortalLogin;
 struct CaptureRequestKey;
 class NativeKeyboard;
 class ExtensionSurface;
@@ -294,6 +296,9 @@ class Window final : public content::WebContentsDelegate,
   void ShowChoice(std::string key, bool global);
   void ChangePreference(std::string key, std::string value, bool global);
   void TestProxy();
+  void CheckPortal();
+  void PortalChanged();
+  void OpenPortalLogin();
   void SavePreference(std::string key, std::string value, bool global);
   void RememberKeyboardChinese(int layout);
   bool KeyboardLandscapeInPortrait() const;
@@ -411,6 +416,9 @@ class Window final : public content::WebContentsDelegate,
   PreferenceEffects deferred_preference_effects_;
   bool proxy_saving_ = false;
   std::unique_ptr<ProxyTest> proxy_test_;
+  std::unique_ptr<Portal> portal_;
+  std::unique_ptr<PortalLogin> portal_login_;
+  uint64_t portal_prompt_epoch_=0;
   // Choosing manual mode without a valid server edits the server first; the
   // server and mode are then saved together.
   bool proxy_enable_manual_ = false;

@@ -4,6 +4,8 @@
 #include "pen_browser/pen_window.h"
 #include "pen_browser/pen_proxy_endpoint.h"
 #include "pen_browser/pen_proxy_test.h"
+#include "pen_browser/pen_portal.h"
+#include "pen_browser/pen_portal_login.h"
 #include "pen_browser/pen_file_chooser.h"
 #include "pen_browser/pen_internal_page.h"
 #include "pen_browser/pen_downloads.h"
@@ -1010,6 +1012,7 @@ bool Window::AcceptPanelReply(uint64_t epoch) const {
   return !closing_ && !exiting_ && !pending_restart_ && panel_epoch_==epoch;
 }
 void Window::ApplyPreferenceEffects(const PreferenceEffects& effects) {
+  if(effects.portal && portal_)portal_->SetEnabled(PreferenceEnabled(state_.profile.settings,"captive_portal_detection"));
   if(effects.proxy) static_cast<BrowserContext*>(context_.get())->SetPreferences(state_.profile.settings);
   if(effects.audio_gain && audio_routes_) audio_routes_->SetGainPercent(AudioGainPercent(state_.global));
   if(effects.global_ui) {ApplyTheme();PublishGesturePolicy();}
@@ -1073,6 +1076,30 @@ void Window::TestProxy() {
   proxy_test_->Start(server,base::BindRepeating([](base::WeakPtr<Window> window,uint64_t epoch) {
     if(window && window->AcceptPanelReply(epoch))window->RebuildPanel();
   },weak_factory_.GetWeakPtr(),epoch));
+}
+void Window::CheckPortal() {if(portal_ && !closing_ && !exiting_ && !pending_restart_)portal_->Check(true);}
+void Window::PortalChanged() {
+  if(closing_ || exiting_ || pending_restart_ || !portal_)return;
+  if(portal_->state()==Portal::State::kOnline && portal_login_ && portal_login_->IsOpen()) {
+    portal_login_->Close();RestoreContentInputFocus();
+  }
+  if(panel_==Panel::kProxy){RebuildPanel();return;}
+  if(portal_->state()!=Portal::State::kLogin || portal_prompt_epoch_==portal_->epoch() ||
+      !widget_->IsActive() || fullscreen_ || panel_!=Panel::kNone ||
+      (keyboard_ && (keyboard_->IsLocalOpen() || keyboard_->IsSystemOpen())))return;
+  portal_prompt_epoch_=portal_->epoch();
+  dialogs_->ShowNative(Text("portal_login"),Text("portal_prompt"),base::BindOnce(
+      [](base::WeakPtr<Window> w,uint64_t epoch,bool yes) {
+        if(w && yes && w->portal_ && w->portal_->epoch()==epoch)w->OpenPortalLogin();
+      },weak_factory_.GetWeakPtr(),portal_->epoch()));
+}
+void Window::OpenPortalLogin() {
+  if(closing_ || exiting_ || pending_restart_ || !portal_ || portal_->state()!=Portal::State::kLogin)return;
+  const auto url=portal_->login_url();
+  if(!PortalLoginUrl(url))return;
+  portal_login_=std::make_unique<PortalLogin>(widget_.get(),dark_,Preference(state_.global,"language")=="en",
+      base::BindRepeating(&Window::CheckPortal,weak_factory_.GetWeakPtr()));
+  if(!portal_login_->Show(url)){portal_login_.reset();status_=Text("failed");if(panel_==Panel::kProxy)RebuildPanel();}
 }
 void Window::SavePreference(std::string key,std::string value,bool global) {
   if(closing_ || exiting_ || pending_restart_) return;
@@ -1517,6 +1544,19 @@ void Window::RebuildPanel(int scroll_offset) {
       section("section_about");
       navigate("about",Panel::kAbout,"about_hint");break;
     case Panel::kProxy: {
+      toggle("captive_portal_detection");
+      const auto network=portal_?portal_->state():Portal::State::kUnknown;
+      const char* network_text=network==Portal::State::kChecking?"portal_checking":
+          network==Portal::State::kOnline?"portal_online":network==Portal::State::kLogin?"portal_required":
+          network==Portal::State::kOffline?"portal_offline":network==Portal::State::kDisabled?"portal_disabled":"portal_unknown";
+      internal_rows.push_back({Text(network_text),{},false,true,{},"portal-status"});
+      style(network==Portal::State::kLogin?"alert":"note");
+      row(Text("portal_check"),base::BindRepeating(&Window::CheckPortal,base::Unretained(this)),false,
+          network!=Portal::State::kChecking && network!=Portal::State::kDisabled);style("action");
+      if(network==Portal::State::kLogin) {
+        row(Text("portal_login"),base::BindRepeating(&Window::OpenPortalLogin,base::Unretained(this)));style("primary");
+      }
+      internal_rows.push_back({Text("portal_scope"),{},false,true,{},"portal-scope"});style("note");
       // Inline mode choice (each option explains itself), the server group
       // only for manual mode, and the routing scope as a footnote. Saving or
       // a failure leads the page only while it applies. Saving and validation
@@ -2118,6 +2158,7 @@ bool Window::BeginRestart(int code) {
   if(exiting_ || pending_restart_ || tab_departure_.busy() || (code!=72 && code!=73 && code!=75)) return false;
   if(update_controller_ && update_controller_->snapshot().stage==UpdateStage::kInstalling)return false;
   proxy_test_.reset();
+  portal_login_.reset();if(portal_)portal_->SetEnabled(false);
   CancelToolbarVisibility();
   pending_restart_=code;status_=Text("busy");
   file_chooser_->Cancel();
@@ -2138,6 +2179,7 @@ bool Window::BeginRestart(int code) {
 void Window::CancelRestart() {
   if(closing_ || exiting_ || !pending_restart_) return;
   pending_restart_=0;
+  if(portal_)portal_->SetEnabled(PreferenceEnabled(state_.profile.settings,"captive_portal_detection"));
   auto extension_window = weak_factory_.GetWeakPtr();
   if (auto* extensions = static_cast<BrowserContext*>(context_.get())->extensions())
     extensions->SetSuspended(false);
@@ -2148,6 +2190,7 @@ void Window::CancelRestart() {
 void Window::Exit(int code) {
   if(exiting_) return;
   proxy_test_.reset();
+  portal_login_.reset();if(portal_)portal_->Stop();
   file_chooser_->Cancel();
   if(!downloads_stopped_) {
     if(catalog_)catalog_->Stop();

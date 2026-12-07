@@ -1,0 +1,23 @@
+diff --git a/components/captive_portal/core/captive_portal_detector.cc b/components/captive_portal/core/captive_portal_detector.cc
+--- a/components/captive_portal/core/captive_portal_detector.cc
++++ b/components/captive_portal/core/captive_portal_detector.cc
+@@ -87,9 +87,10 @@ void CaptivePortalDetector::StartProbe(
+   simple_loader_ = network::SimpleURLLoader::Create(std::move(resource_request),
+                                                     traffic_annotation);
+   simple_loader_->SetAllowHttpErrorResults(true);
++  simple_loader_->SetTimeoutDuration(base::Seconds(8));
+   network::SimpleURLLoader::BodyAsStringCallback callback = base::BindOnce(
+       &CaptivePortalDetector::OnSimpleLoaderComplete, base::Unretained(this));
+   state_ = State::kProbe;
+-  simple_loader_->DownloadToStringOfUnboundedSizeUntilCrashAndDie(
+-      loader_factory_, std::move(callback));
++  simple_loader_->DownloadToString(
++      loader_factory_, std::move(callback), 256 * 1024);
+ }
+@@ -146,5 +147,4 @@ void CaptivePortalDetector::GetCaptivePortalResultFromResponse(
+   VLOG(1) << "Getting captive portal result"
+           << " response code: " << results->response_code
+-          << " content_length: " << results->content_length.value_or(-1)
+-          << " landing_url: " << results->landing_url;
++          << " content_length: " << results->content_length.value_or(-1);
+ 

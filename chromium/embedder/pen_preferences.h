@@ -33,6 +33,7 @@ struct PreferenceEffects {
   bool toolbar = false;
   bool audio_gain = false;
   bool proxy = false;
+  bool portal = false;
   void Add(const std::string& key, bool global);
   PreferenceEffects Take();
 };
