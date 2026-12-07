@@ -205,13 +205,70 @@ prove that shared-CRTC timing causes the user's physical flashes. Evidence:
 Both traced processes were explicitly checked detached and running afterward;
 the ordinary package and original data/timeout were restored.
 
+## Fresh Native Implementation Follow-up
+
+The next user report again confirmed physical flashing. Inspection of the
+then-running session found independent Smart0 output, not the parent trial:
+the actual executable came from slot `a`, while Falcon's registry selected
+the ordinary package in slot `b`. This is evidence of an unresolved direct-path
+failure, not a negative physical result for a different candidate. It also
+means that an installer success or registry entry alone cannot identify the
+code currently executing in a cached application container.
+
+Commit `6e4da37` adds the diagnostic native status identity `regions-2` without
+changing GPU provider, pixel format, placement or display-grant policy. The
+five targeted parent policy/region/wire/lifecycle tests passed, including the
+actual native-function ASan/UBSan tests. The source-bound native rebuild passed
+the actual CHERRY firmware-provider ABI check and packaging gates; the engine,
+driver and platform runtime were reused only after source/fingerprint checks.
+
+Fresh-container inspection exposed a second harness issue: Falcon rewrites
+installed ELF metadata. Its native module has a private RUNPATH, a generated
+SONAME and relocated dynamic tables, so whole-file SHA256 cannot equal the AMR
+payload. Two handoffs stopped at this overly strict observational comparison;
+they are failed handoffs, not candidate display failures. A separate bounded
+ELF comparison now verifies unchanged code/data/relocations and symbol semantics,
+with only the exact installed private library directory and generated SONAME
+allowed as metadata changes. Mutations to code, data, relocations, RUNPATH and
+SONAME were rejected. This comparison does not replace the AMR or source gates.
+Both original and installed hashes are retained rather than reported as equal.
+
+The completed fresh observation then established all of the following before
+requesting physical feedback:
+
+- The executing browser path matched the registered installation slot.
+- The newly mapped module's device/inode was different from previous images;
+  its compiled payload matched the sealed archive, and its live status reported
+  `regions-2` for the current session.
+- Parent output selected plane zero; system Esmart0 was the sole active KMS
+  plane. Stock Mali r25, GPU rendering and the physical mode were unchanged.
+- The window ran for about 602 seconds: 30 seconds initially static, 60 seconds
+  with 52 native alternating swipes, then a static hold. No framebuffer readback
+  was used in that window. All 1,982 submitted frames were presented and released;
+  discarded feedback and GEM errors were zero.
+
+No synchronized physical response arrived before the bounded window ended.
+Therefore **this is not a no-flicker pass**. A missed observation is not a new
+driver failure either; the original flashing report remains open.
+
+The previously used trial directory contained user browsing state and was
+preserved by atomic rename before this run, then restored to the same inode.
+The exact ordinary `0d6260b1bf...` AMR, ordinary engine and launch contract were
+restored. Critical ordinary data hashes, MiniApp PID, boot and power timeout
+were checked again. Owned processes, parent surface, forward and the temporary
+fixed-target container-close helper were removed. The helper only closed Pb
+after its browser processes had exited; it did not restart MiniApp or change
+firmware. Other devices were not operated.
+
+Private evidence: `cherry-display-identity-20261207/checks/physical-parent-sdk-verified/`
+under the existing build root, plus `checks/sdk-module-equivalence.json`.
+
 ## Remaining Acceptance
 
-The original run and subsequent goal continuations have not obtained a
-synchronized physical-panel observation. A user-ready request remains
-unanswered. Do not rerun unchanged observations and count missing feedback as
-success. The next decisive observation must identify the running candidate
-session before static/scroll windows, not the restored ordinary package.
+The parent candidate still has no synchronized physical-panel result. Do not
+rerun unchanged observations and count missing feedback as success. The next
+decisive observation must identify the actual running native implementation
+and session before static/scroll windows, not the restored ordinary package.
 
 Remaining: establish whether this candidate actually eliminates emitted-light
 flashes, assess its measured nested-render cost, and only then integrate the
