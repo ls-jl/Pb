@@ -188,6 +188,114 @@ Automatic integration of this 4.19 module into ordinary startup remains a
 separate, source-bound ownership/packaging change; no new default or release
 was silently enabled.
 
+### Ordinary Automatic Heap Ownership (2026-12-08)
+
+The subsequent user request explicitly authorized integrating the removable
+heap into ordinary startup. Implementation commit `73a99de` remains on
+`fix/cherry-display-stability`; it has not been merged to `dev` or `main`.
+Version/appId remain **1.1.4 / 8001237796221269** for this later integration.
+
+#### Startup And Shutdown
+
+- The native GPU owner first tries unchanged packaged g29. If it fails and
+  there is no existing heap provider, it selects the packaged allocator by
+  kernel family, architecture and page size, verifies live kernel notes,
+  actual exports and measured ABI instructions, and loads the pinned module.
+  There is one g29 retry after loading, not an unlimited probe loop.
+- The 4.19 profile permits only the allocator, not an owned Mali replacement.
+  Existing system heaps and an explicit CPU selection do not load this KO.
+  Firmware userland and CPU fallback remain available after failed startup;
+  unresolved module ownership is not treated as a successful cleanup.
+- The heap belongs to the current session/generation. Identity, reference and
+  allocation checks precede ordinary removal after browser/compositor users
+  finish. Borrowed system Mali is never unloaded. An uncertain or still-used
+  module is retained and reported rather than force-unloaded.
+- Persistence means the verified KO and corresponding source/license bundle
+  are included in the AMR. No boot script, init service, kernel/boot/DT or
+  system-library change was made. Next browser startup repeats admission;
+  there is intentionally no idle heap module after a clean exit.
+
+Assembly uses the explicit `--native-system-heap419 BUILD_STAGE` input alongside
+the existing native heap-owner stage. The new manifest separately binds the
+4.19 module, original compile receipt, reference config, source archive,
+upstream kernel revision and licenses. The original sealed compile receipt
+is preserved byte-for-byte; it is not edited to pretend the owner was present
+when that KO was compiled.
+
+#### Ordinary Package Device Results
+
+Only CHERRY was operated. These are tests of the real ordinary package, with
+no diagnostic port, timed exit, external module loader or parent-surface
+experiment. A temporary local Profile was used and the original application
+data directory was atomically restored afterwards.
+
+- Three GPU startup/shutdown cycles completed in the accepted matrix. Native
+  receipts reported GPU first presentation in generation 1; the owner journal
+  identified the pinned, owned `pen_system_heap419`. Mappings and file hashes
+  showed packaged g29 in the private GPU process and Weston, not firmware r25.
+- A separate explicit-CPU cycle reported `cpu-off`, without a heap module or
+  Mali mappings. The following GPU cycle automatically loaded the heap again.
+- The two 20-second WebGL2 correctness windows ended with 1438 and 1429 frames,
+  four correct known-color checks each, zero GL errors and no Context loss.
+  Readback occurred after each rendering window; these counts are not a
+  workload-matched performance or game benchmark.
+- A final ordinary-package capture window ended with 1471 frames and the same
+  successful checks. Its actual owned Smart0 plane was 66 on CRTC 65, linear
+  XR24, 254x800 at physical x=113. The rotated framebuffer contains the local
+  test page, native capsule and correct red/green/blue/yellow quadrants.
+  System Esmart0 primary ownership was not changed.
+- Every accepted GPU shutdown retired the module and heap node through the
+  native owner. The scripts made no manual `insmod`/`rmmod` calls. Original
+  directory identity, MiniApp/system Weston PID, boot identity, stock modules,
+  Mali node identity and pre-existing kernel taint matched. Temporary tools,
+  helper app, fixture server and session IPC were cleaned up. The original
+  1800-second screen timeout was restored.
+
+The default GPU test succeeded, but the original user's GPU preference is
+preserved when restoring their data. Installing this package does not silently
+switch a user who explicitly selected CPU back to GPU.
+
+Harness-only failures were kept separate: an asleep compositor could not
+resolve the missing configured touch alias; a stale ready file was rejected
+after binding readiness to the new session and live PID birth; the first
+optional capture omitted this kernel's explicit legacy linear-framebuffer
+mode. The final capture uses that existing diagnostic mode only after checking
+the current owned plane's XR24/linear layout. No renderer or display behavior
+was changed to make the screenshot work.
+
+This screenshot establishes submitted output, not optical stability or a
+race-free read of a continuously changing frame. The test drawing was paused
+before capture and the plane binding was checked. Physical no-flicker
+acceptance of this ordinary direct-Smart0 package, extended use, media,
+rotation and other devices remain separate; earlier user feedback on the
+diagnostic parent-surface package is not relabelled as this package's evidence.
+
+#### Build And Retained Artifact
+
+Focused checks passed for the actual dual-ABI admission, native system-heap
+owner, source/payload staging, GPU ownership/diagnostics and platform startup;
+the applicable native tests ran ASan/UBSan. The engine's source/ELF receipts
+were revalidated and reused, with no new Ninja. Native/platform components,
+runtime and JSAPI were rebuilt. AArch64, actual CHERRY glibc 2.29 provider
+closure, license/source bundle, runtime and ordinary AMR launch gates passed.
+This was not a full release suite.
+
+The new ordinary AMR was left installed on CHERRY, preserving original data
+and without starting a new user session after cleanup:
+
+```text
+/srv/Pb-build/Pb/builds/cherry-heap-autoload-20261208/packages/miniapp-tet9nxwg/8001237796221269.1_1_4.amr
+SHA256 fa77e9b3d04ed782cd4bbc8e7a07872fd0a4b2159aa86832ab60afccbf38fc3e
+```
+
+The previous ordinary AMR `0d6260b1bf0205a328f561b4419ce34de7e353044ba9812cce7f72a0595f9cd0`
+remains available unchanged. Private receipts and device evidence are under
+`/srv/Pb-build/Pb/builds/cherry-heap-autoload-20261208/`, including the accepted
+`CHERRY-resume-1796666752325115282` matrix and
+`CHERRY-1796667463735966528` capture. They are not uploaded or committed.
+No other device, branch integration, push, version increase or release was
+performed.
+
 ## Measured System Userland
 
 CHERRY's original library reports OpenGL ES 3.2 and Mali-G52 with
