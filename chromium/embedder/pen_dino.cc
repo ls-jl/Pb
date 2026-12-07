@@ -54,6 +54,7 @@ std::string DinoPage(bool english,bool offline,int top,int side,std::string_view
       ".arcade-mode .runner-container{top:var(--pb-top)}"+
       std::string(offline?"":"html,body{height:100%;margin:0;overflow:hidden}"
           "#main-content,#buttons{display:none}"
+          ".offline .runner-container{width:100%;z-index:2}"
           ".offline .interstitial-wrapper{max-width:none;height:100vh;padding-top:var(--pb-top)}")+
       "@media(prefers-reduced-motion:reduce){.runner-container{transition:none!important}}"
       "</style>");
