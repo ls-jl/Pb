@@ -23,7 +23,7 @@ struct Wl {
   if(proxy==&subsurface) {
    subsurface_requests.push_back(opcode);
    if(opcode==1)position={args[0].i,args[1].i};
-   else if(opcode==2)stacked_parent=args[0].o;
+   else if(opcode==3)stacked_parent=args[0].o;
    else assert(opcode==5 && !args);
   } else if(proxy==&surface) {
    auto* value=static_cast<Region*>(args[0].o);assert(value && value->alive);
@@ -44,7 +44,7 @@ PRODUCTION_SUBSURFACE
 int main() {
  {
   Wl a;configureSubsurface(a,&a.subsurface,&a.parent,0,113);
-  assert((a.subsurface_requests==std::vector<unsigned>{1,2,5}));
+  assert((a.subsurface_requests==std::vector<unsigned>{1,3,5}));
   assert((a.position==std::array<int,2>{0,113}));
   assert(a.stacked_parent==&a.parent && a.surface_requests.empty());
  }

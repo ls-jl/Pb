@@ -7,7 +7,6 @@ extern "C" {
 #endif
 uint32_t pen_parent_drm_import(int device,int buffer);
 int pen_parent_drm_close(int device,uint32_t handle);
-int pen_parent_drm_cursor_limits(int device,uint64_t* width,uint64_t* height);
 #ifdef __cplusplus
 }
 #endif

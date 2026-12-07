@@ -17,42 +17,13 @@ class Parent(unittest.TestCase):
                 '-fsanitize=address,undefined','-fno-omit-frame-pointer','-fno-pie','-no-pie',str(unit),'-o',str(binary)],check=True)
             subprocess.run([str(binary)],check=True,timeout=10,
                 env=dict(os.environ,ASAN_OPTIONS='abort_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1'))
-    def test_readonly_cursor_capability_queries(self):
-        project=Path(__file__).resolve().parents[2]
-        candidates=[Path(os.environ['PEN_TEST_DRM_HEADERS'])] if os.environ.get('PEN_TEST_DRM_HEADERS') else [Path('/usr/include/drm'),Path('/usr/include/libdrm')]
-        headers=next((path for path in candidates if (path/'drm.h').is_file()),None)
-        if headers is None:self.skipTest('Set PEN_TEST_DRM_HEADERS to the pinned DRM UAPI header directory')
-        fixture=(project/'chromium/tests/parent_drm_caps_fixture.c').read_text()
-        fixture=fixture.replace('PRODUCTION_DRM',(project/'jsapi/src/jsapi_browser/BrowserParentDrm.c').read_text())
-        with tempfile.TemporaryDirectory() as tmp:
-            include=Path(tmp)/'drm';include.mkdir()
-            for header in headers.glob('*.h'):shutil.copy2(header,include/header.name)
-            unit=Path(tmp)/'caps.c';unit.write_text(fixture);binary=Path(tmp)/'caps'
-            subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror',
-                '-I'+tmp,
-                '-I'+str(project/'jsapi/src/jsapi_browser'),
-                '-fsanitize=address,undefined','-fno-omit-frame-pointer','-fno-pie','-no-pie',str(unit),'-o',str(binary)],check=True)
-            subprocess.run([str(binary)],check=True,timeout=10,
-                env=dict(os.environ,ASAN_OPTIONS='abort_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1'))
-    def test_native_composition_guard_and_failed_allocations(self):
+    def test_retired_composition_workarounds_are_absent(self):
         project=Path(__file__).resolve().parents[2]
         source=(project/'jsapi/src/jsapi_browser/BrowserParentSurface.cpp').read_text()
-        fixture=(project/'chromium/tests/parent_composition_guard_fixture.cc').read_text()
-        for placeholder,signature in (
-            ('PRODUCTION_REGIONS','bool configureSurfaceRegions('),
-            ('PRODUCTION_SUBSURFACE','void configureSubsurface('),
-            ('PRODUCTION_GUARD','struct CompositionGuard {'),
-            ('PRODUCTION_RELEASE','void immutableReleased('),
-            ('PRODUCTION_CONFIGURE','bool configureCompositionGuard(')):
-            fixture=fixture.replace(placeholder,method(source,signature)+(';' if placeholder=='PRODUCTION_GUARD' else ''))
-        self.assertIn('guard.reset(api)',source)
-        self.assertIn('cursorLimit=std::max(cursorWidth,cursorHeight)',source)
-        with tempfile.TemporaryDirectory() as tmp:
-            unit=Path(tmp)/'guard.cc';unit.write_text(fixture);binary=Path(tmp)/'guard'
-            subprocess.run(['c++','-std=c++20','-Wall','-Wextra','-Werror',
-                '-fsanitize=address,undefined','-fno-omit-frame-pointer','-fno-pie','-no-pie',str(unit),'-o',str(binary)],check=True)
-            subprocess.run([str(binary)],check=True,timeout=10,
-                env=dict(os.environ,ASAN_OPTIONS='abort_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1'))
+        drm=(project/'jsapi/src/jsapi_browser/BrowserParentDrm.c').read_text()
+        for retired in ('CompositionGuard','configureCompositionGuard','pen-parent-guard',
+                        'pen_parent_drm_cursor_limits','MFD_CLOEXEC','wl_shm','lease-snapshot-5'):
+            self.assertNotIn(retired,source+drm)
     def test_native_surface_regions_and_allocation_failure(self):
         project=Path(__file__).resolve().parents[2]
         source=(project/'jsapi/src/jsapi_browser/BrowserParentSurface.cpp').read_text()
