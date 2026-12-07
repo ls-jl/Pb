@@ -139,6 +139,18 @@ catalogue comes first:
 
 `test_store_rows.py` runs the production `BuildStoreRows` against mocks.
 
+### Bookmarks
+
+- Same continuous list, scrolling window and trailing x (delete confirmation)
+  as history. Each bookmark is a `site` row: a rounded letter tile from
+  `pen::SiteMark` (first Han character or ASCII letter/digit of the title,
+  else of the host without `www.`, else a dot), the title, and host + path,
+  so two pages of one site are distinguishable. Hairlines start after the
+  tile, including in the unloaded spacer above.
+- Empty bookmarks show an `empty` card (star mark, `还没有书签`, and a hint
+  to use the menu's Bookmark action) instead of a muted "empty" line. History
+  rows are unchanged.
+
 ### Downloads
 
 - Order: startup spinner or error alert, `下载任务`, `已下载的文件`, then
@@ -157,6 +169,77 @@ catalogue comes first:
   panel/closing guards are unchanged.
 - `test_download_rows.py` runs the production builder (and its `Bytes`
   helper) under ASan/UBSan with the service mocked.
+
+### Remaining Internal Pages (2026-12-07)
+
+All internal pages now emit structured roles; no page relies on the
+"unstyled row becomes info/action" fallback for its layout. Callbacks, enable
+conditions, ids and action keys are unchanged unless noted.
+
+- Update: status card (stage, target version), progress as a `task` card
+  with a bar, the main command as `primary` and later/cancel as quiet text
+  buttons; then `版本` (app version, test channel as a toggle labelled
+  `测试通道` with the current channel below) and release notes as info rows.
+  Consent: question card, source, primary accept, cancel.
+- Diagnostics: problems (alerts) and the auto-upload toggle first, then
+  `本地日志` (sizes/counts as values), upload as `primary`, retry/clear as
+  quiet buttons (clear red); the two long explanations moved to `说明` notes
+  at the bottom. Guest is a note under the toggle.
+- Site permissions: `当前网页` origin, then one row per device (state on the
+  right, reason and a differing requesting origin below) with its control,
+  reset, and the scope text as a closing note. New colon-free labels; the
+  capture prompt keeps its own.
+- Manage extension: name/version card, `启用` toggle, `操作` group, remove as
+  a `danger` button. Local install: picker shows the path, parent/reload,
+  "choose this folder" as `primary` with cancel beside it, then folder
+  contents (folders as links, packages marked installable); confirmation
+  shows name/version, a caution for local packages, `将获得的权限`, install.
+- Audio output: current output (alert when unavailable), follow-headsets as
+  a toggle (off selects the speaker), outputs as options with the active one
+  checked (speaker included), then gain and a mute toggle.
+  `AudioRouteState::speaker_only()` is a new read-only accessor.
+- Profiles: `切换用户` (profiles and guest as options) and `管理`.
+  Privacy/manage profile: settings, `清除数据` as red rows, delete profile as
+  a `danger` button.
+- Confirm: a question naming the target (`ConfirmationSubject()`: page
+  title, profile or extension name) and its consequence.
+- Missing page: `empty` card with "!" (an `empty` row's value replaces the
+  star).
+- Shared CSS: danger rows in cards are ordinary red rows; disabled card rows
+  fade content, not the card; only the one or two actions right after a
+  primary/danger button become quiet text buttons; in two-column layouts a
+  main button starts a row on the left (not beside the calibration figure).
+
+### Native Surfaces (2026-12-07)
+
+The four Views surfaces that are not internal pages now use the chrome
+palette (`ChromePalette`) and the Pen UI scale (`UiScale`/`UiDp`) through
+shared helpers in `pen_chrome_controls`: `ChromeFont`, `StyleChromeButton`
+(roles row / primary / danger / quiet, one touch target tall, pill buttons,
+14dp cards) and `StyleChromeEditor` (card fill, accent outline).
+
+- Tabs: each tab is a palette card (radius 14, scaled 17dp title); the
+  current tab is accent-tinted with bold accent text and close icon. Row
+  geometry and virtualization are unchanged.
+- Panel header (edit/native panels): one touch target tall (ChromeLayout
+  and the back button agree), scaled back arrow, bold 18dp eliding title.
+- Edit panel: the text field is a 52dp card with an accent outline and
+  18dp text; audio gain's confirm is the primary button.
+- Web and native dialogs: page-colored scrim, 20dp-radius card, bold
+  title, muted origin, 16dp message; confirm is primary (leaving a page with
+  unsaved input: danger), cancel quiet. `WebDialogBounds` takes the UI scale
+  (default 1 keeps the reference geometry; full-size buttons stay >=44px).
+- Capture consent: the same card, title, muted device line and scaled
+  message as the dialogs. Allow and deny are equal-weight neutral pills
+  (`ChromeButtonRole::kChoice`) so consent is not nudged; deny keeps the
+  initial focus and the 30 s timeout still denies.
+- Diagnostics confirmation: question in bold, send as primary / clear as
+  danger, quiet cancel, the explanation below in muted small text. Enable
+  conditions are unchanged.
+
+Host coverage: `test_chrome_native_styles.py` runs the helpers at three
+scales in both themes; `web_dialog_state_test.cc` checks scaled dialog
+geometry. Views pixels still need device coverage.
 
 ## Engine Patch
 

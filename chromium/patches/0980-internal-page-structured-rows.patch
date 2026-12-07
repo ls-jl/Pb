@@ -27,7 +27,7 @@ index 41d6fb0..a8b631e 100644
  }  // namespace blink
  #endif
 diff --git a/third_party/blink/renderer/core/exported/web_element.cc b/third_party/blink/renderer/core/exported/web_element.cc
-index 38b45cf..4ca62d9 100644
+index 38b45cf..8e232b2 100644
 --- a/third_party/blink/renderer/core/exported/web_element.cc
 +++ b/third_party/blink/renderer/core/exported/web_element.cc
 @@ -29,6 +29,8 @@
@@ -73,7 +73,7 @@ index 38b45cf..4ca62d9 100644
 +        "section", "link", "toggle", "choice", "info", "action", "option",
 +        "primary", "danger", "hero", "note", "alert", "status", "steps",
 +        "tile", "remove", "spacer", "loading", "search", "app", "pager",
-+        "shot", "task"};
++        "shot", "task", "site", "empty"};
 +    const auto kind = row.kind.Utf8();
 +    const auto edge = row.edge.Utf8();
 +    const auto text = row.detail.Utf8().size() + row.value.Utf8().size();

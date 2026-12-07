@@ -105,7 +105,7 @@ void InternalPage::Present(const GURL& route,std::u16string title,std::vector<In
   // with a single group is split between rows, as two cards.
   for (auto& row:rows) row.column_break=false;
   const bool listing=layout!="single" && std::none_of(rows.begin(),rows.end(),[](const auto& row) {
-    for (const char* kind:{"hero","tile","remove","spacer","loading","primary","danger","search","app","pager","shot","task"})
+    for (const char* kind:{"hero","tile","remove","spacer","loading","primary","danger","search","app","pager","shot","task","empty"})
       if (row.kind==kind) return true;
     return !row.image_key.empty() || row.image!=nullptr;
   });
@@ -333,9 +333,23 @@ void InternalPage::Present(const GURL& route,std::u16string title,std::vector<In
         "a[data-kind=primary][data-checked=true]::before{content:'';width:1rem;height:1rem;border-radius:50%;"
         "border:2px solid currentColor;border-right-color:transparent;animation:pen-spin .8s linear infinite}"
         "a[data-kind=danger]{color:var(--danger);background:var(--danger-soft);font-weight:600}"
-        // Beside a primary button, plain actions read as a quiet text button.
-        "#pen-rows:has(>a[data-kind=primary],>a[data-kind=danger])>a[data-kind=action]{background:none;justify-content:center;"
-        "grid-template-columns:auto;color:var(--muted);border-radius:1.5rem}"
+        // Right after a primary/danger button, up to two plain actions read
+        // as quiet text buttons ("later", "cancel"); actions elsewhere on
+        // the page stay rows in their cards. Red (danger) text stays red.
+        // Two columns: a main button starts its own row on the left, so its
+        // quiet companion ("cancel", "later") sits beside it.
+        // (Not beside the calibration illustration, which places its own.)
+        "html:not([data-layout=single]) #pen-rows:not(:has(>a[data-kind=hero]))>a:is([data-kind=primary],[data-kind=danger])"
+        "{grid-column:1/span 2}"
+        "#pen-rows>:is(a[data-kind=primary],a[data-kind=danger])+a[data-kind=action],"
+        "#pen-rows>:is(a[data-kind=primary],a[data-kind=danger])+a[data-kind=action]+a[data-kind=action]"
+        "{background:none;justify-content:center;grid-template-columns:auto;color:var(--muted);border-radius:1.5rem}"
+        "#pen-rows>:is(a[data-kind=primary],a[data-kind=danger])+a[data-kind=action].danger,"
+        "#pen-rows>:is(a[data-kind=primary],a[data-kind=danger])+a[data-kind=action]+a[data-kind=action].danger"
+        "{color:var(--danger)}"
+        "#pen-rows>:is(a[data-kind=primary],a[data-kind=danger])+a[data-kind=action][aria-disabled=true],"
+        "#pen-rows>:is(a[data-kind=primary],a[data-kind=danger])+a[data-kind=action]+a[data-kind=action][aria-disabled=true]"
+        "{opacity:.45}"
         "#pen-rows:has(>a[data-kind=hero])>a[data-kind=note]{text-align:center}"
         "a[data-kind=primary]::after,a[data-kind=danger]::after{display:none}"
         "a[data-kind=steps]{grid-template-columns:auto minmax(0,1fr);padding:.25rem .25rem .75rem;"
@@ -388,14 +402,16 @@ void InternalPage::Present(const GURL& route,std::u16string title,std::vector<In
         "a:has(img)::after{display:block}"
         "a[data-gallery=true] img{float:none;display:block;width:100%;height:11.25rem;margin:0 0 .5rem}"
         ".danger{color:var(--danger)}"
-        // A destructive follow-up inside a card belongs to the row above it.
-        "a.danger[data-kind=action]{grid-template-columns:1fr;text-align:right;min-height:2.25rem;"
-        "padding-top:0;font-size:.9375rem}"
-        "html[data-layout=single] a.danger[data-kind=action][data-edge]{background:var(--card)}"
+        // A destructive row in a card is a full row with red text (lists
+        // use a trailing x "remove" row instead).
         "a[data-command=false]{cursor:default}"
         "html a[href]:active{background:var(--pressed)}"
         "a[href]:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}"
         "[aria-disabled=true]{opacity:.45}"
+        // Card rows keep their card: only the content fades, so a disabled
+        // row does not show the page through as a gray block.
+        "a[data-edge][aria-disabled=true]{opacity:1;color:var(--muted)}"
+        "a[data-edge][aria-disabled=true]::before,a[data-edge][aria-disabled=true]::after{opacity:.45}"
         // Long lists (history, bookmarks): one column on every screen, fixed
         // two-line rows so an unloaded stretch is an exact spacer height, and
         // a trailing x control in each row's card.
@@ -500,6 +516,30 @@ void InternalPage::Present(const GURL& route,std::u16string title,std::vector<In
         "color:var(--muted)}"
         "a[data-kind=shot] img{border-radius:.5rem;object-fit:contain;background:var(--page)}"
         "a[data-kind=shot]::before{display:none}"
+        // Saved page (bookmarks): a rounded letter tile from data-value
+        // before the title and host/path; hairlines start after the tile.
+        "html #pen-rows:has(>a[data-kind=remove])>a[data-kind=site][data-index]{padding-left:4.25rem}"
+        "html #pen-rows:has(>a[data-kind=remove])>a[data-kind=site][data-index]::before{display:flex;position:absolute;"
+        "left:1rem;top:50%;transform:translateY(-50%);width:2.5rem;height:2.5rem;border-radius:.75rem;"
+        "align-items:center;justify-content:center;content:attr(data-value);background:var(--accent-soft);"
+        "color:var(--accent-text);font-size:1.125rem;font-weight:600;line-height:1}"
+        "html #pen-rows:has(>a[data-kind=remove])>a[data-kind=site][data-edge=middle],"
+        "html #pen-rows:has(>a[data-kind=remove])>a[data-kind=site][data-edge=last]{"
+        "background:linear-gradient(var(--hairline),var(--hairline)) no-repeat 4.25rem 0/calc(100% - 4.25rem) 1px,var(--card)}"
+        "html #pen-rows>a[data-kind=spacer]:has(+a[data-kind=site]){background-position:4.25rem 0,0 0;"
+        "background-size:calc(100% - 4.25rem) 100%,auto}"
+        // Empty state: a centered mark, the message and a hint.
+        "a[data-kind=empty]{display:flex;flex-direction:column;align-items:center;justify-content:center;"
+        "gap:.5rem;text-align:center;padding:2.5rem 1.5rem;background:none;white-space:normal}"
+        "a[data-kind=empty][aria-disabled=true]{opacity:1}"
+        "html #pen-rows>a[data-kind=empty]{grid-column:1/-1}"
+        "html[data-layout=compact] a[data-kind=empty]{padding:1rem 1.5rem}"
+        "a[data-kind=empty]::before{content:'\\2606';display:flex;align-items:center;justify-content:center;"
+        "width:3.5rem;height:3.5rem;border-radius:50%;background:var(--accent-soft);color:var(--accent-text);"
+        "font-size:1.75rem;line-height:1}"
+        "a[data-kind=empty]::after{content:attr(data-detail);display:block;font-size:.875rem;color:var(--muted)}"
+        // A value replaces the star (the error page uses "!").
+        "a[data-kind=empty]:not([data-value=''])::before{content:attr(data-value);font-weight:700}"
         // Download task: name, status line and a progress bar drawn under
         // the status from data-value (percent; empty when the size is
         // unknown). The trailing mark is the tap action: pause while

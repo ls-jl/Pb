@@ -24,6 +24,7 @@
 #include "pen_browser/pen_page_canvas.h"
 #include "pen_browser/pen-page-tools-edge.h"
 #include "pen_browser/pen_chrome_controls.h"
+#include "pen_browser/pen_local_keyboard_theme.h"
 #include "pen_browser/pen_preferences.h"
 #include "pen_browser/pen_session_restore.h"
 #include "pen_browser/pen_strings.h"
@@ -457,7 +458,9 @@ class ChromeLayout final : public views::LayoutManager {
         const auto safe=PageToolsBounds({host->width(),host->height(),rounded_},tall_display_,*navigation_height_);
         bounds={safe.x,safe.y,safe.width,safe.height};
       }
-      const int header_height=std::min(bounds.height, PanelHeader(*panel_) ? 32 : 0);
+      // Matches the header's back button (one touch target, RebuildPanel).
+      const int header_height=std::min(bounds.height, PanelHeader(*panel_) ?
+          UiTouch(UiScale(*navigation_height_,host->width(),host->height())) : 0);
       header_->SetBounds(bounds.x,bounds.y,bounds.width,header_height);
       tabs_->SetBounds(bounds.x,bounds.y+header_height,bounds.width,bounds.height-header_height);
     }
@@ -531,23 +534,29 @@ class TabMenuRow : public views::View {
     close_->SetImageHorizontalAlignment(views::ImageButton::ALIGN_CENTER);
     close_->SetImageVerticalAlignment(views::ImageButton::ALIGN_MIDDLE);
   }
-  void Update(const StoredTab& tab, bool dark, const std::u16string& close_label) {
+  void Update(const StoredTab& tab, bool dark, const std::u16string& close_label, double scale) {
     const auto& title = tab.title.empty() ? tab.url : tab.title;
     if (title_ != title) {
       title_ = title;
       select_->SetText(base::UTF8ToUTF16(title));
     }
     if (close_->GetTooltipText() != close_label) close_->SetTooltipText(close_label);
-    if (dark_ == dark && active_ == tab.active) return;
+    if (dark_ == dark && active_ == tab.active && scale_ == scale) return;
     dark_ = dark;
     active_ = tab.active;
-    const SkColor color = tab.active ? (dark ? SkColorSetRGB(43,72,107) : SkColorSetRGB(232,240,254)) :
-        (dark ? SkColorSetRGB(60,64,67) : SK_ColorWHITE);
-    const SkColor text = dark ? SkColorSetRGB(232,234,237) : SkColorSetRGB(32,33,36);
-    SetBackground(views::CreateRoundedRectBackground(color, 8));
+    scale_ = scale;
+    // Chrome palette cards (as the internal pages); the current tab is the
+    // accent-tinted card with accent bold text, like a checked option.
+    const auto palette = ChromePalette(dark);
+    const SkColor color = tab.active ? palette.accent_soft : palette.card;
+    const SkColor text = tab.active ? palette.accent_text : palette.text;
+    SetBackground(views::CreateRoundedRectBackground(color, 14));
     select_->SetBgColorOverrideDeprecated(color);
     select_->SetEnabledTextColors(text);
-    Icon(close_, vector_icons::kCloseIcon, text);
+    select_->SetCornerRadius(14);
+    select_->SetCustomPadding(gfx::Insets::TLBR(0, 16, 0, 4));
+    select_->label()->SetFontList(ChromeFont(scale, 17, tab.active));
+    Icon(close_, vector_icons::kCloseIcon, tab.active ? palette.accent_text : palette.muted);
   }
   const int64_t id;
  private:
@@ -555,6 +564,7 @@ class TabMenuRow : public views::View {
   raw_ptr<views::ImageButton> close_ = nullptr;
   std::string title_;
   std::optional<bool> dark_, active_;
+  std::optional<double> scale_;
 };
 BEGIN_METADATA(TabMenuRow)
 END_METADATA
@@ -1627,7 +1637,7 @@ void Window::UpdateVisibleTabRows() {
     const auto safe=InsetPanelControl(screen,{origin.x()+8,origin.y()+y-visible.y(),
         std::max(0,list->width()-16),56},origin.y(),origin.y()+visible.height());
     row->SetBounds(safe.x-origin.x(),y,safe.width,56);
-    row->Update(tab, dark_, close_label);
+    row->Update(tab, dark_, close_label, UiScale(navigation_height_, root_->width(), root_->height()));
   }
   for (const auto& entry : existing) list->RemoveChildViewT(entry.second);
 }

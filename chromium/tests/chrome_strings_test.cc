@@ -6,6 +6,13 @@
 #include <iostream>
 
 int main() {
+  assert(pen::SiteMark(u"Example Domain","example.com")==u"E");
+  assert(pen::SiteMark(u"\u54d4\u54e9\u54d4\u54e9 (\u309c-\u309c)","www.bilibili.com")==u"\u54d4");
+  assert(pen::SiteMark(u"(github) x","github.com")==u"G");
+  assert(pen::SiteMark(u"\u2014 \u2026","www.zhihu.com")==u"Z");
+  assert(pen::SiteMark(u"","www.")==u"\u00b7" && pen::SiteMark(u"","8.8.8.8")==u"8");
+  for(const char* key:{"bookmarks_empty","bookmarks_empty_hint"})
+    for(bool english:{false,true}) assert(pen::Localized(key,english)!=u"?");
   assert(pen::Localized("update",false)==u"更新");
   assert(pen::Localized("update",true)==u"Update");
   for(bool english:{false,true}) assert(pen::Localized("update_notes",english)!=u"?");

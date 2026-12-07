@@ -4,6 +4,7 @@
 #include "pen_browser/pen_window.h"
 #include "pen_browser/pen_native_keyboard.h"
 #include "pen_browser/pen_chrome_controls.h"
+#include "pen_browser/pen_local_keyboard_theme.h"
 #include "pen_browser/pen_web_dialog.h"
 #include "pen_browser/pen_web_dialog_state.h"
 #include "pen_browser/pen_browser_context.h"
@@ -65,18 +66,23 @@ void CapturePrompt::Show(content::RenderFrameHost* frame, bool audio, bool video
   const auto serial = ++serial_;
   layout_logged_ = false;
   bool dark = window->dark_;
-  auto foreground = dark ? SkColorSetRGB(232,234,237) : SkColorSetRGB(32,33,36);
-  auto surface = dark ? SkColorSetRGB(60,64,67) : SK_ColorWHITE;
-  SetBackground(views::CreateSolidBackground(dark ? SkColorSetRGB(41,42,45) : SkColorSetRGB(241,243,244)));
+  // Same card as the web dialogs (palette, Pen UI scale). Allow and deny are
+  // equal-weight pills: consent must not be nudged toward either answer.
+  const double scale = UiScale(window->navigation_height_, window->root_->width(), window->root_->height());
+  const auto palette = ChromePalette(dark);
+  const SkColor foreground = palette.text, surface = palette.card;
+  SetBackground(views::CreateSolidBackground(palette.page));
   card_ = AddChildView(std::make_unique<views::View>());
-  card_->SetBackground(views::CreateRoundedRectBackground(surface, 8));
-  card_->SetBorder(views::CreateRoundedRectBorder(1, 8, ChromeOutlineColor(dark)));
+  card_->SetBackground(views::CreateRoundedRectBackground(surface, UiDp(20, scale)));
+  card_->SetBorder(views::CreateRoundedRectBorder(1, UiDp(20, scale), ChromeOutlineColor(dark)));
   title_ = AddChildView(std::make_unique<views::Label>(window->Text("capture_permission")));
   title_->SetEnabledColor(foreground);
+  title_->SetFontList(ChromeFont(scale, 16, true));
   title_->SetHorizontalAlignment(gfx::ALIGN_LEFT);
   origin_ = AddChildView(std::make_unique<views::Label>(window->Text(
       audio && video ? "capture_camera_mic" : audio ? "capture_mic" : "capture_camera")));
-  origin_->SetEnabledColor(foreground);
+  origin_->SetEnabledColor(palette.muted);
+  origin_->SetFontList(ChromeFont(scale, 13));
   origin_->SetHorizontalAlignment(gfx::ALIGN_LEFT);
   scroll_ = AddChildView(std::make_unique<views::ScrollView>(views::ScrollView::ScrollWithLayers::kEnabled));
   scroll_->SetBackgroundColor(surface);
@@ -91,6 +97,7 @@ void CapturePrompt::Show(content::RenderFrameHost* frame, bool audio, bool video
   auto message = std::make_unique<views::Label>(text);
   message_ = message.get();
   message->SetEnabledColor(foreground);
+  message->SetFontList(ChromeFont(scale, 15));
   message->SetMultiLine(true);
   message->SetAllowCharacterBreak(true);
   message->SetHorizontalAlignment(gfx::ALIGN_LEFT);
@@ -101,6 +108,10 @@ void CapturePrompt::Show(content::RenderFrameHost* frame, bool audio, bool video
       &CapturePrompt::Deny, weak_factory_.GetWeakPtr(), serial), window->Text("capture_deny")));
   StyleChromeAction(accept_);
   StyleChromeAction(cancel_);
+  for (views::MdTextButton* button : {accept_.get(), cancel_.get()}) {
+    StyleChromeButton(button, dark, scale, ChromeButtonRole::kChoice);
+    button->SetMinSize(gfx::Size());
+  }
   if (window->keyboard_) window->keyboard_->SetWebInputBlocked(true);
   SetVisible(true);
   window->UpdateToolbar();
@@ -148,7 +159,9 @@ void CapturePrompt::CloseSurface() {
 void CapturePrompt::Layout(PassKey) {
   LayoutSuperclass<views::View>(this);
   if (!callback_) return;
-  auto geometry = WebDialogBounds(width(), height(), false, true);
+  const double scale = window_ ? UiScale(window_->navigation_height_, window_->root_->width(),
+                                         window_->root_->height()) : 1;
+  auto geometry = WebDialogBounds(width(), height(), false, true, scale);
   card_->SetBoundsRect(Rect(geometry.card));
   title_->SetBoundsRect(Rect(geometry.title));
   origin_->SetBoundsRect(Rect(geometry.origin));
