@@ -48,7 +48,7 @@ def parse_imports(text):
     return imports
 
 
-def inspect_image(image, live_functions, *, min_anchors=16, min_records=64):
+def inspect_image(image, live_functions, *, min_anchors=16, min_records=64, record_size=12):
     if len(image) < 64 or image[56:60] != b'ARM\x64':
         raise ValueError('Requires an uncompressed little-endian ARM64 Image')
     image_size, flags = struct.unpack_from('<QQ', image, 16)
@@ -58,6 +58,8 @@ def inspect_image(image, live_functions, *, min_anchors=16, min_records=64):
         raise ValueError('Invalid Image size (file may be truncated or padded)')
     if min_anchors < 3 or min_records < min_anchors:
         raise ValueError('Insufficient independent export evidence requested')
+    if record_size not in (8, 12):
+        raise ValueError('Only PREL32 records with or without namespaces are supported')
 
     def string_at(offset, allow_empty=False):
         if not 0 <= offset < len(image):
@@ -71,14 +73,17 @@ def inspect_image(image, live_functions, *, min_anchors=16, min_records=64):
         return value.decode('ascii') if IDENTIFIER.fullmatch(value) else None
 
     def record_at(offset):
-        if offset < 64 or offset % 4 or offset + 12 > len(image):
+        if offset < 64 or offset % 4 or offset + record_size > len(image):
             return None
-        value, name, namespace = struct.unpack_from('<iii', image, offset)
+        value, name = struct.unpack_from('<ii', image, offset)
         target = offset + value
         if not 64 <= target < image_size:
             return None
         name = string_at(offset + 4 + name)
-        namespace = string_at(offset + 8 + namespace, allow_empty=True)
+        namespace = ''
+        if record_size == 12:
+            relative, = struct.unpack_from('<i', image, offset + 8)
+            namespace = string_at(offset + 8 + relative, allow_empty=True)
         if name is None or namespace is None:
             return None
         return dict(name=name, namespace=namespace, value_offset=target)
@@ -121,10 +126,10 @@ def inspect_image(image, live_functions, *, min_anchors=16, min_records=64):
             continue
         first, previous = anchor, records[anchor]
         while True:
-            candidate = record_at(first - 12)
+            candidate = record_at(first - record_size)
             if not candidate or candidate['name'] >= previous['name']:
                 break
-            first, previous = first - 12, candidate
+            first, previous = first - record_size, candidate
         offset, previous, rows = first, None, []
         while True:
             record = record_at(offset)
@@ -133,7 +138,7 @@ def inspect_image(image, live_functions, *, min_anchors=16, min_records=64):
             if record['name'] in live_functions and live_functions[record['name']] != base + record['value_offset']:
                 raise ValueError('Export record disagrees with live function address')
             rows.append((offset, record))
-            previous, offset = record['name'], offset + 12
+            previous, offset = record['name'], offset + record_size
         if len(rows) < min_records:
             continue
         tables.append(dict(offset=first, records=len(rows)))
@@ -147,6 +152,7 @@ def inspect_image(image, live_functions, *, min_anchors=16, min_records=64):
     return dict(image_sha256=hashlib.sha256(image).hexdigest(),
                 image_bytes=len(image), memory_image_bytes=image_size,
                 anchor_count=len({r['name'] for r in records.values()}),
+                record_size=record_size,
                 tables=tables, exports=exports,
                 export_license_classes_verified=False,
                 stock_module_abi_accepted=False, hardware_accepted=False)
@@ -158,10 +164,13 @@ def main():
     parser.add_argument('--kallsyms', type=Path, required=True)
     parser.add_argument('--module', type=Path)
     parser.add_argument('--readelf', default='readelf')
+    parser.add_argument('--record-size', type=int, choices=(8, 12), default=12,
+                        help='Explicit PREL32 layout: 8 for pre-namespace kernels, 12 otherwise')
     parser.add_argument('--output', type=Path, help='New private JSON receipt; never overwritten')
     args = parser.parse_args()
     image, symbols = args.image.read_bytes(), args.kallsyms.read_bytes()
-    result = inspect_image(image, parse_kallsyms(symbols.decode('ascii')))
+    result = inspect_image(image, parse_kallsyms(symbols.decode('ascii')),
+                           record_size=args.record_size)
     result['kallsyms_sha256'] = hashlib.sha256(symbols).hexdigest()
     result['reader_sha256'] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
     if args.module:
