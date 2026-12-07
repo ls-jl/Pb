@@ -154,6 +154,7 @@ python3 chromium/tests/test_gpu_session.py
 python3 chromium/tests/test_native_gpu_owner.py
 python3 chromium/tests/test_kernel_features.py
 python3 chromium/tests/test_native_system_heap_owner.py
+python3 chromium/tests/test_native_system_heap_guard.py
 python3 chromium/tests/test_system_heap_inputs.py
 python3 chromium/tests/test_system_heap_supervisor.py
 python3 chromium/tests/test_boot_readback.py
@@ -503,6 +504,7 @@ python3 chromium/tests/test_native_thread_stacks.py
 python3 chromium/tests/test_native_libc_stacks.py
 python3 chromium/tests/test_repaint_window.py
 python3 chromium/tests/test_kms_completion_policy.py
+python3 chromium/tests/test_parent_surface_policy.py
 python3 chromium/tests/test_strace_drm_atomic.py
 python3 chromium/tests/test_damage_ownership.py
 python3 chromium/tests/test_gl_damage_handoff.py

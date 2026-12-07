@@ -20,6 +20,7 @@
 #include "pen_update_model.h"
 #include "pen_ui_model.h"
 #include "pen_strings.h"
+#include "pen_preferences.h"
 #define LOG(level) std::clog
 #define PEN_UPDATE_TEST_FILE_PATH_H_
 struct GURL { GURL()=default;explicit GURL(const std::string&) {} };
@@ -195,6 +196,10 @@ class UpdateController {
 struct UpdateLifecycleSurface {void Close(){}void Cancel(){}};
 struct UpdateLifecycleTimer {unsigned stops=0;void Stop(){++stops;}};
 struct UpdateLifecycleDeparture {bool busy()const{return false;}};
+struct UpdateLifecyclePortal {
+  bool enabled=true;unsigned changes=0;
+  void SetEnabled(bool value){enabled=value;++changes;}
+};
 struct BrowserContext {
   struct Permissions {void RevokeAll(){}} permissions;
   struct Extensions {bool suspended=false;void SetSuspended(bool value){suspended=value;}} extension;
@@ -235,10 +240,13 @@ class Window {
   views::View* panel_view=nullptr;
   unsigned rebuilds=0,shows=0;
   std::u16string status_;
-  struct {struct {int id=1;}profile;}state_;
+  struct {struct {int id=1;Preferences settings;}profile;}state_;
   std::string confirmation_;
   UpdateLifecycleTimer toolbar_timer_;
   CapsuleState capsule_;bool capsule_web_gesture_=true;UpdateLifecycleTimer capsule_animation_;
+  CapsuleHorizontalSwipe capsule_direct_swipe_;bool capsule_direct_block_=false;
+  std::unique_ptr<int> proxy_test_,portal_login_;
+  std::unique_ptr<UpdateLifecyclePortal> portal_=std::make_unique<UpdateLifecyclePortal>();
   PageHeadPull page_head_pull_;bool page_head_at_down_=false;
   uint64_t toolbar_visibility_epoch_=0;
   UpdateLifecycleDeparture tab_departure_;
@@ -468,7 +476,13 @@ int main() {
   restarting.capsule_scroll_begin_=restarting.capsule_scroll_sent_=
       restarting.capsule_scroll_ack_=restarting.capsule_release_=base::TimeTicks::Now();
   restarting.toolbar_visibility_epoch_=4;
+  restarting.proxy_test_=std::make_unique<int>(1);
+  restarting.portal_login_=std::make_unique<int>(1);
+  restarting.capsule_direct_swipe_.Begin(7,100,20,40,true);
+  restarting.capsule_direct_block_=true;
   assert(restarting.BeginRestart(72) && restarting.pending_restart_==72);
+  assert(!restarting.proxy_test_ && !restarting.portal_login_ && !restarting.portal_->enabled);
+  assert(!restarting.capsule_direct_swipe_.active() && !restarting.capsule_direct_block_);
   assert(restarting.local_install_cancels==1);
   assert(!restarting.capsule_web_gesture_ && restarting.capsule_animation_.stops==1 && restarting.toolbar_visibility_epoch_==5);
   assert(restarting.toolbar_timer_.stops==1);
@@ -479,10 +493,18 @@ int main() {
   assert(restarting.context_->extension.suspended);
   restarting.CancelRestart();
   assert(restarting.pending_restart_==0 && !restarting.context_->extension.suspended);
+  assert(restarting.portal_->enabled && restarting.portal_->changes==2);
   restarting.CheckForUpdate();assert(resumed->checks==1 && resumed->state.stage==UpdateStage::kChecking);
   resumed->state.stage=UpdateStage::kInstalling;
   assert(!restarting.BeginRestart(75) && restarting.pending_restart_==0);
   assert(resumed->cancels==1 && resumed->shutdowns==0);
+  for(bool enabled:{false,true}) {
+    Window portal_case;
+    portal_case.state_.profile.settings["captive_portal_detection"]=enabled?"1":"0";
+    assert(portal_case.BeginRestart(73) && !portal_case.portal_->enabled);
+    portal_case.CancelRestart();
+    assert(portal_case.portal_->enabled==enabled && portal_case.portal_->changes==2);
+  }
   for(const char* message:{"update_storage_failed","update_check_failed","update_catalog_invalid","update_download_failed","update_invalid_archive","update_cancelled","update_install_unavailable"})
     for(bool english:{false,true})assert(Localized(message,english)!=u"?" && !Localized(message,english).empty());
   assert(Localized("update_current",true).find(u"up to date")==std::u16string::npos);

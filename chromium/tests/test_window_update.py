@@ -6,6 +6,7 @@ package installation, a rebuilt engine receipt, or device acceptance.
 """
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -43,8 +44,12 @@ class WindowUpdate(unittest.TestCase):
             path.write_text(code)
             subprocess.run(['c++', '-std=c++20', '-O1', '-g', '-Wall', '-Wextra', '-Werror',
                 '-fsanitize=address,undefined', '-fno-pie', '-no-pie',
+                *shlex.split(subprocess.check_output(['pkg-config','--cflags','glib-2.0'],text=True)),
                 '-I' + str(EMBEDDER), '-I' + str(ROOT / 'chromium/tests/update_host'), str(path),
-                str(EMBEDDER / 'pen_update_model.cc'), str(EMBEDDER / 'pen_strings.cc'), '-o', str(binary)],
+                str(EMBEDDER / 'pen_update_model.cc'), str(EMBEDDER / 'pen_strings.cc'),
+                str(EMBEDDER / 'pen_preferences.cc'),
+                *shlex.split(subprocess.check_output(['pkg-config','--libs','glib-2.0'],text=True)),
+                '-o', str(binary)],
                 check=True, timeout=60)
             subprocess.run([str(binary)], check=True, timeout=15, env=dict(os.environ,
                 ASAN_OPTIONS='abort_on_error=1:detect_leaks=1', UBSAN_OPTIONS='halt_on_error=1'))
