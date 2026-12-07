@@ -296,6 +296,68 @@ remains available unchanged. Private receipts and device evidence are under
 No other device, branch integration, push, version increase or release was
 performed.
 
+### Cleanup And Dev Integration Acceptance (2026-12-08)
+
+The user subsequently requested a complete automatic-owner check, removal of
+unnecessary attempted fixes, and integration into `dev`. A fresh ordinary-package
+GPU/CPU/GPU matrix passed before cleanup. Commit `02039a5` then removed the
+ineffective transparent SHM composition guard, its cursor-capability query,
+forced-above-parent placement and their dedicated fixtures (218 net lines).
+The bounded parent diagnostic backend remains available with its original
+below-parent placement; it is not an ordinary startup fallback. Empty input
+regions, allocation-failure handling, feedback/ownership checks and the proven
+display-lease read/clock-order fix remain. Historical failed-trial records and
+reusable diagnostic tools were preserved.
+
+The cleaned sources produced a new ordinary package, with no diagnostic port,
+timed exit or parent trial. The engine and owner ELF are unchanged; native
+platform and JSAPI outputs and all relevant source bindings were rebuilt.
+Actual CHERRY glibc 2.29 provider, AArch64, dependency, source/license, runtime
+and launch-contract checks passed. Original module and build-receipt bytes
+were retained, rather than repinning a cosmetically edited KO.
+
+Only CHERRY was operated for the final on-device matrix:
+
+| Check | Result |
+|---|---|
+| Three GPU startup/shutdown cycles | Automatic owned 4.19 heap, packaged g29, generation-1 GPU presentation; automatic unload after each exit |
+| Explicit CPU between GPU cycles | `cpu-off`; no heap module/node or Mali mapping; subsequent GPU startup succeeds |
+| Two foreground WebGL2 windows | 1464 / 1493 frames; four correct pixel checks per window; zero GL errors or Context losses |
+| Native scroll while WebGL renders | 16 guarded evdev gestures; 8 page DOWN events per window; 112 / 114 actual scroll notifications |
+| Heap sampling | Live allocation and module references observed during rendering; first window held 3268608 allocated bytes without recovery failures |
+| Actual submitted output | Both owned Smart0 captures contain the expected page, capsule and four WebGL colors |
+| Kernel diagnostics | No new matching GPU/MMU fault, kernel fault/panic or page-allocation-failure categories in the queried test interval |
+| Normal Home cleanup | Browser, supervisor, private Weston, owner, IPC, heap node/module and temporary helper/tools all released; Smart0 has no CRTC/FB |
+| User/system preservation | Same original user-directory inode, MiniApp/system Weston PID, boot identity, stock modules/Mali node and taint; 1800-second screen timeout restored |
+
+This is bounded functional acceptance for integration, not a game-performance
+or endurance benchmark. The drawing was paused for screenshots; submitted
+pixels are not substituted for a physical optical no-flicker observation.
+Other devices and the earlier unresolved heavy-profile memory behavior are
+not newly certified by these tests.
+
+Focused production tests passed for allocator transaction ownership, 4.19 SG
+mapping, dual-ABI admission, native owner fault paths, both reviewed staging
+profiles, stock export parsing, display/parent lifecycle, GPU probe policy,
+startup and DRM decoder bounds. Applicable native fixtures ran ASan/UBSan;
+the parent producer test used the actual pinned Wayland headers rather than
+being skipped. No full release suite or additional Ninja was started.
+
+Final ordinary AMR left installed, with original user data and GPU preference:
+
+```text
+/srv/Pb-build/Pb/builds/cherry-heap-final-20261208/packages/miniapp-380kh054/8001237796221269.1_1_4.amr
+SHA256 9ecfd0d9b0cfe02daad37b7252aa1e251b58878a661959f1113e19def30c23ce
+```
+
+Private evidence is in `cherry-heap-final-20261208/devices/CHERRY-1796668488995655329/`
+and `final-checks.json`. The prior AMR remains available unchanged. Its inactive,
+byte-archived expanded runtime and generated CMake objects were retired with
+hash/reference inventories to maintain build-disk reserve; source, original
+receipts, rollback AMRs and test evidence were not deleted. These accepted
+sources are ready for the requested local `dev` merge; `main`, version and
+remote/update channels remain untouched.
+
 ## Measured System Userland
 
 CHERRY's original library reports OpenGL ES 3.2 and Mali-G52 with

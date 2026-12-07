@@ -3,6 +3,16 @@
 Status: candidate implemented; physical-panel acceptance remains unresolved.
 Branch: `fix/cherry-display-stability`, forked from `dev@1bc1606`.
 
+Latest integration, 2026-12-08: the qualified 4.19 heap now enables unchanged
+packaged g29 with the stock Mali kernel driver in ordinary startup. The cleaned
+ordinary package passed the automated CHERRY GPU/CPU/GPU, native-scroll,
+WebGL and exit-ownership checks. Ineffective transparent composition-guard
+and forced-above stacking experiments were removed. See
+[the dated GPU integration results](CHROMIUM_CHERRY_GPU_STATUS.md#cleanup-and-dev-integration-acceptance-2026-12-08)
+for the retained AMR and evidence. This does not promote earlier parent/flip
+experiments or turn framebuffer captures into optical/endurance acceptance.
+The historical observations below remain unchanged.
+
 ## Rollback Baseline
 
 - App ID and version stay `8001237796221269` / `1.1.4`.
