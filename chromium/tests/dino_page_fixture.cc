@@ -96,6 +96,7 @@ int main(int argc,char** argv) {
   assert(game.find(pen::kDinoCsp)!=std::string::npos);
   assert(game.find("\"isOfflineError\":false")!=std::string::npos);
   assert(game.find("html,body{height:100%;margin:0;overflow:hidden}")!=std::string::npos);
+  assert(game.find("#main-content,#buttons{display:none}")!=std::string::npos);
   assert(std::string(pen::kDinoCsp).starts_with("default-src 'none';"));
   assert(std::string(pen::kDinoCsp).find("'unsafe-eval'")==std::string::npos);
   const auto escaped=pen::DinoPage(true,false,5000,-2,"\"<other>");
@@ -112,6 +113,7 @@ int main(int argc,char** argv) {
   assert(html.find("ERR_INTERNET_DISCONNECTED")!=std::string::npos);
   assert(html.find("\"isOfflineError\":true")!=std::string::npos);
   assert(html.find("html,body{height:100%;margin:0;overflow:hidden}")==std::string::npos);
+  assert(html.find("#main-content,#buttons{display:none}")==std::string::npos);
   if(argc>1) {
     std::ofstream(std::string(argv[1])+"/dino.html")<<game;
     std::ofstream(std::string(argv[1])+"/offline.html")<<html;
