@@ -265,6 +265,51 @@ under the existing build root, plus `checks/sdk-module-equivalence.json`.
 
 ## Remaining Acceptance
 
+### Lease Snapshot Build And Internal Capture Follow-up
+
+Commit `244c62e` rebuilt both native readers, passed the eight parent/capability/
+snapshot tests and actual backend/input callback ASan/UBSan regressions, and
+produced a source-bound diagnostic AMR after ARM64/actual CHERRY provider ABI,
+105 engine-patch replay, dependency and license checks. The engine and Mali
+provider were not rebuilt or changed. The ordinary package was not promoted.
+
+Its separate 180-second static-grid window had no animation or scripted scroll.
+It submitted/presented/released nine frames with no GEM error or discard. All
+3,739 native lease checks passed: no future/stale rejection or native lease
+withdrawal was counted. Zero-copy feedback was zero, and sampled output remained
+on Esmart0. The 306 backend hide requests are an aggregate that includes startup
+and shutdown; they must not be labelled 306 visible glitches. The backend log
+remained clear through the observation, then recorded Home withdrawal. No
+physical response for this exact static window has arrived yet.
+
+A separate, explicitly intrusive stock-compositor capture took 16 actual
+browser images of the same fixed document. Adjacent comparison found **three
+transitions**, not 15 independent faults: the page's cyan top border was at
+y=53, then y=35 for frames 6-10, then y=53 again. The capsule/address area also
+changed. This is an 18-pixel picture displacement in the captured composition,
+but input exclusivity is not established. It may represent logical toolbar/
+page-head changes, older-state frame replay or an intervention; no cause or
+physical no-flicker result is accepted from these PNGs. A clarification about
+concurrent operation is pending. The attempted numeric `/proc/pid/mem` sampler
+was unavailable and is recorded as unknown, not stable geometry.
+
+The capture session stopped its parent worker and released all 36 submissions.
+During restore, a different session appeared using the same trial directory;
+its source is unknown. Directory deletion failed with `Directory not empty`,
+and the original saved trial directory has **not** yet been renamed back. Both
+are retained; no live replacement is allowed. The ordinary AMR registration was
+restored and the ordinary-data hash check passed, but final cleanup is partial:
+the new session was not stopped and the fixed-target helper remains pending
+removal. The final old-session exit receipt is unavailable. Do not claim a full
+cleanup pass or interrupt the new session without resolving coordination.
+
+Evidence is under `cherry-display-lease-20261207/checks/physical-lease-snapshot/`
+and `checks/capture-fixed/`. Superseded expanded diagnostic cache bytes were
+checked against retained sealed AMRs before retirement; the original differing
+runtime manifest was preserved byte-for-byte in a separate retirement record.
+Source, ordinary rollback, notices and test evidence were retained. No old
+manifest was edited to impersonate a rebuild.
+
 ### Renderer-Only Candidate Still Fails Physical Observation
 
 The user also reported flashing on `stack-above-3`, then reported both flashing
