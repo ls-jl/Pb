@@ -5,6 +5,36 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from parent_surface_policy import DEFINE,platform_enabled,verify_launch,verify_runtime
 
 class Parent(unittest.TestCase):
+    def test_readonly_cursor_capability_queries(self):
+        project=Path(__file__).resolve().parents[2]
+        fixture=(project/'chromium/tests/parent_drm_caps_fixture.c').read_text()
+        fixture=fixture.replace('PRODUCTION_DRM',(project/'jsapi/src/jsapi_browser/BrowserParentDrm.c').read_text())
+        with tempfile.TemporaryDirectory() as tmp:
+            unit=Path(tmp)/'caps.c';unit.write_text(fixture);binary=Path(tmp)/'caps'
+            subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror',
+                '-I'+str(project/'jsapi/src/jsapi_browser'),
+                '-fsanitize=address,undefined','-fno-omit-frame-pointer','-fno-pie','-no-pie',str(unit),'-o',str(binary)],check=True)
+            subprocess.run([str(binary)],check=True,timeout=10,
+                env=dict(os.environ,ASAN_OPTIONS='abort_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1'))
+    def test_native_composition_guard_and_failed_allocations(self):
+        project=Path(__file__).resolve().parents[2]
+        source=(project/'jsapi/src/jsapi_browser/BrowserParentSurface.cpp').read_text()
+        fixture=(project/'chromium/tests/parent_composition_guard_fixture.cc').read_text()
+        for placeholder,signature in (
+            ('PRODUCTION_REGIONS','bool configureSurfaceRegions('),
+            ('PRODUCTION_SUBSURFACE','void configureSubsurface('),
+            ('PRODUCTION_GUARD','struct CompositionGuard {'),
+            ('PRODUCTION_RELEASE','void immutableReleased('),
+            ('PRODUCTION_CONFIGURE','bool configureCompositionGuard(')):
+            fixture=fixture.replace(placeholder,method(source,signature)+(';' if placeholder=='PRODUCTION_GUARD' else ''))
+        self.assertIn('guard.reset(api)',source)
+        self.assertIn('cursorLimit=std::max(cursorWidth,cursorHeight)',source)
+        with tempfile.TemporaryDirectory() as tmp:
+            unit=Path(tmp)/'guard.cc';unit.write_text(fixture);binary=Path(tmp)/'guard'
+            subprocess.run(['c++','-std=c++20','-Wall','-Wextra','-Werror',
+                '-fsanitize=address,undefined','-fno-omit-frame-pointer','-fno-pie','-no-pie',str(unit),'-o',str(binary)],check=True)
+            subprocess.run([str(binary)],check=True,timeout=10,
+                env=dict(os.environ,ASAN_OPTIONS='abort_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1'))
     def test_native_surface_regions_and_allocation_failure(self):
         project=Path(__file__).resolve().parents[2]
         source=(project/'jsapi/src/jsapi_browser/BrowserParentSurface.cpp').read_text()

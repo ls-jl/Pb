@@ -22,3 +22,14 @@ int pen_parent_drm_close(int device,uint32_t handle)
     do{result=ioctl(device,DRM_IOCTL_GEM_CLOSE,&value);}while(result<0&&errno==EINTR);
     return result;
 }
+int pen_parent_drm_cursor_limits(int device,uint64_t* width,uint64_t* height)
+{
+    struct drm_get_cap x={.capability=DRM_CAP_CURSOR_WIDTH};
+    struct drm_get_cap y={.capability=DRM_CAP_CURSOR_HEIGHT};int result;
+    if(!width||!height){errno=EINVAL;return -1;}
+    do{result=ioctl(device,DRM_IOCTL_GET_CAP,&x);}while(result<0&&errno==EINTR);
+    if(result)return result;
+    do{result=ioctl(device,DRM_IOCTL_GET_CAP,&y);}while(result<0&&errno==EINTR);
+    if(result)return result;
+    *width=x.value;*height=y.value;return 0;
+}

@@ -30,10 +30,12 @@
 #include <thread>
 #include <vector>
 #include <fcntl.h>
+#include <linux/memfd.h>
 #include <sys/file.h>
 #include <sys/sysmacros.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/un.h>
 #include <unistd.h>
 using namespace JQUTIL_NS;
@@ -62,7 +64,8 @@ struct Wl {
  int (*read)(void*)=nullptr,(*flush)(void*)=nullptr;
  void (*cancel)(void*)=nullptr;
  const Interface *display=nullptr,*registry=nullptr,*surface=nullptr,*compositor=nullptr,
-   *subcompositor=nullptr,*subsurface=nullptr,*buffer=nullptr,*region=nullptr,*callback=nullptr;
+   *subcompositor=nullptr,*subsurface=nullptr,*buffer=nullptr,*region=nullptr,*callback=nullptr,
+   *shm=nullptr,*shmPool=nullptr;
  Interface presentation{},feedback{};Message presentationMethods[2]{},presentationEvents[1]{},feedbackEvents[3]{};
  const Interface* feedbackTypes[2]{};const Interface* outputTypes[1]{};
  Interface dmabuf{},params{};Message dmaMethods[2]{},dmaEvents[2]{},paramMethods[4]{},paramEvents[2]{};
@@ -83,6 +86,7 @@ struct Wl {
   IFACE(display,"display");IFACE(registry,"registry");IFACE(surface,"surface");IFACE(compositor,"compositor");
   IFACE(subcompositor,"subcompositor");IFACE(subsurface,"subsurface");
   IFACE(buffer,"buffer");IFACE(region,"region");IFACE(callback,"callback");
+  IFACE(shm,"shm");IFACE(shmPool,"shm_pool");
   IFACE(outputTypes[0],"output");
 #undef IFACE
 #undef SYM
@@ -108,7 +112,7 @@ struct Wl {
  void dispose(void*& p,uint32_t opcode=0){if(p){send(p,opcode,nullptr);destroy(p);p=nullptr;}}
  ~Wl(){if(module)dlclose(module);}
 };
-bool configureSurfaceRegions(Wl& api,void* compositor,void* surface,int width,int height) {
+bool configureSurfaceRegions(Wl& api,void* compositor,void* surface,int width,int height,bool fillOpaque=true) {
  if(!compositor || !surface || width<1 || height<1 || width>2048 || height>2048)return false;
  Arg args[4]{};
  void* input=api.make(compositor,1,args,api.region,1);
@@ -117,7 +121,7 @@ bool configureSurfaceRegions(Wl& api,void* compositor,void* surface,int width,in
  if(!opaque){api.dispose(input);return false;}
  // XRGB is opaque in transformed surface coordinates. Keep a separate empty
  // input region: failure must never turn the child into a host-input target.
- args[2].i=width;args[3].i=height;api.send(opaque,1,args);
+ if(fillOpaque){args[2].i=width;args[3].i=height;api.send(opaque,1,args);}
  args[0].o=opaque;api.send(surface,4,args);
  args[0].o=input;api.send(surface,5,args);
  api.dispose(opaque);api.dispose(input);
@@ -128,6 +132,34 @@ void configureSubsurface(Wl& api,void* sub,void* parent,int x,int y) {
  // Trial-only comparison: avoid depending on Falcon's hole alpha on every
  // host repaint. Display leases still detach the child on system takeover.
  args[0].o=parent;api.send(sub,2,args);api.send(sub,5,nullptr);
+}
+struct CompositionGuard {
+ void *surface=nullptr,*sub=nullptr,*pool=nullptr,*buffer=nullptr;
+ void reset(Wl& api){api.dispose(sub);api.dispose(surface);api.dispose(buffer);api.dispose(pool,1);}
+};
+void immutableReleased(void*,void*){}
+bool configureCompositionGuard(Wl& api,void* compositor,void* subcompositor,void* shm,
+                              void* parent,int fd,int width,int height,int x,int y,
+                              CompositionGuard& guard) {
+ if(!compositor||!subcompositor||!shm||!parent||fd<0||width<1||height<1||
+    width>2048||height>2048||uint64_t(width)*height>2048)return false;
+ Arg args[6]{};guard.surface=api.make(compositor,0,args,api.surface,4);
+ if(!guard.surface)return false;
+ args[1].o=guard.surface;args[2].o=parent;
+ guard.sub=api.make(subcompositor,1,args,api.subsurface,1);if(!guard.sub)return false;
+ configureSubsurface(api,guard.sub,parent,x,y);
+ memset(args,0,sizeof(args));args[1].h=fd;args[2].i=width*height*4;
+ guard.pool=api.make(shm,0,args,api.shmPool,1);if(!guard.pool)return false;
+ memset(args,0,sizeof(args));args[2].i=width;args[3].i=height;args[4].i=width*4;
+ // WL_SHM_FORMAT_ARGB8888, initialized once to fully transparent pixels.
+ guard.buffer=api.make(guard.pool,0,args,api.buffer,1);if(!guard.buffer)return false;
+ api.dispose(guard.pool,1);
+ static void(*listener[])(void)={reinterpret_cast<void(*)(void)>(immutableReleased)};
+ if(api.listen(guard.buffer,listener,nullptr)||
+    !configureSurfaceRegions(api,compositor,guard.surface,width,height,false))return false;
+ memset(args,0,sizeof(args));args[0].o=guard.buffer;api.send(guard.surface,1,args);
+ args[0].i=0;args[1].i=0;args[2].i=width;args[3].i=height;
+ api.send(guard.surface,2,args);api.send(guard.surface,6,nullptr);return true;
 }
 struct Probe:public std::enable_shared_from_this<Probe> {
  struct Bindings;struct Feedback;
@@ -151,7 +183,7 @@ struct Probe:public std::enable_shared_from_this<Probe> {
   phases.push_back(phase);
   // Diagnostic implementation identity, not a device or permission pin. A
   // cached native module must not be mistaken for a newly installed candidate.
-  std::ostringstream out;out<<"{\"implementation\":\"stack-above-3\",\"session\":\""<<session<<"\",\"phase\":\""<<phase
+  std::ostringstream out;out<<"{\"implementation\":\"renderer-guard-4\",\"session\":\""<<session<<"\",\"phase\":\""<<phase
    <<"\",\"submitted\":"<<submitted<<",\"presented\":"<<presented<<",\"released\":"<<released<<",\"discarded\":"<<discarded
    <<",\"cache_hits\":"<<cacheHits<<",\"cache_misses\":"<<cacheMisses<<",\"gem_errno\":"<<gemError
    <<",\"layout\":\""<<(!layoutKnown?"unknown":implicitBuffers?"implicit":"linear")<<"\",\"stages\":[";
@@ -188,12 +220,17 @@ struct Probe:public std::enable_shared_from_this<Probe> {
   auto* state=static_cast<Bindings*>(data);auto& a=state->self->api;
   const Interface* type=nullptr;void** target=nullptr;uint32_t requested=1;
   if(!strcmp(name,"wl_compositor")){type=a.compositor;target=&state->compositor;requested=4;}
+  else if(!strcmp(name,"wl_shm")){type=a.shm;target=&state->shm;}
   else if(!strcmp(name,"wl_subcompositor")){type=a.subcompositor;target=&state->subcompositor;}
   else if(!strcmp(name,"wp_presentation")){type=&a.presentation;target=&state->presentation;}
   else if(!strcmp(name,"zwp_linux_dmabuf_v1")){type=&a.dmabuf;target=&state->dmabuf;requested=3;}
   if(!target||*target||version<requested)return;
   Arg args[4]{};args[0].u=id;args[1].s=name;args[2].u=requested;
   *target=a.make(state->registry,0,args,type,requested);
+  if(target==&state->shm && *target){
+   static void(*listener[])(void)={reinterpret_cast<void(*)(void)>(shmFormat)};
+   a.listen(*target,listener,state);
+  }
   if(target==&state->presentation && *target){
    static void(*listener[])(void)={reinterpret_cast<void(*)(void)>(clockId)};
    a.listen(*target,listener,state);
@@ -203,6 +240,7 @@ struct Probe:public std::enable_shared_from_this<Probe> {
    a.listen(*target,listener,state);
   }
  }
+ static void shmFormat(void*,void*,uint32_t){}
  static void dmaFormat(void* data,void*,uint32_t format){if(format==PEN_PARENT_XRGB)static_cast<Bindings*>(data)->xrgb=true;}
  static void dmaModifier(void* data,void*,uint32_t format,uint32_t hi,uint32_t lo){
   auto* b=static_cast<Bindings*>(data);if(format!=PEN_PARENT_XRGB)return;
@@ -231,7 +269,7 @@ struct Probe:public std::enable_shared_from_this<Probe> {
   if(!slot->handle)self->api.dispose(slot->proxy);
   ++self->released;}
  static void clockId(void* data,void*,uint32_t clock){static_cast<Bindings*>(data)->clock=clock;}
- struct Bindings {Probe* self;void *queue=nullptr,*registry=nullptr,*compositor=nullptr,*subcompositor=nullptr,*presentation=nullptr,*dmabuf=nullptr;
+ struct Bindings {Probe* self;void *queue=nullptr,*registry=nullptr,*compositor=nullptr,*subcompositor=nullptr,*presentation=nullptr,*dmabuf=nullptr,*shm=nullptr;
   uint32_t clock=UINT32_MAX;bool xrgb=false,linear=false,implicit=false;};
  bool pump(Bindings& b,int delay=2) {
   if(api.pending(host,b.queue)<0)return false;
@@ -387,6 +425,7 @@ struct Probe:public std::enable_shared_from_this<Probe> {
  }
  void run() {
   Bindings b{this};void *wrapped=nullptr,*surface=nullptr,*sub=nullptr;
+  CompositionGuard guard;
   std::vector<Feedback> feedbacks;
   try {
   feedbacks.reserve(8);
@@ -397,7 +436,7 @@ struct Probe:public std::enable_shared_from_this<Probe> {
    if(!b.registry){status("registry-failed");break;}
    static void(*registryListener[])(void)={reinterpret_cast<void(*)(void)>(global),reinterpret_cast<void(*)(void)>(removed)};
    api.listen(b.registry,registryListener,&b);
-   if(!sync(b,wrapped)||!sync(b,wrapped)||!b.compositor||!b.subcompositor||!b.presentation||!b.dmabuf||!b.xrgb||(!b.linear&&!b.implicit)||b.clock!=CLOCK_MONOTONIC){status("parent-capability-missing");break;}
+   if(!sync(b,wrapped)||!sync(b,wrapped)||!b.compositor||!b.subcompositor||!b.presentation||!b.dmabuf||!b.shm||!b.xrgb||(!b.linear&&!b.implicit)||b.clock!=CLOCK_MONOTONIC){status("parent-capability-missing");break;}
    implicitBuffers=!b.linear;layoutKnown=true;
    surface=api.make(b.compositor,0,args,api.surface,4);
    if(!surface){status("child-create-failed");break;}
@@ -406,6 +445,23 @@ struct Probe:public std::enable_shared_from_this<Probe> {
    configureSubsurface(api,sub,parent,x,y);
    args[0].i=pen_parent_buffer_transform(nativeRotation);api.send(surface,7,args);
    if(!configureSurfaceRegions(api,b.compositor,surface,width,height)){status("surface-region-failed");break;}
+   uint64_t cursorWidth=0,cursorHeight=0;
+   if(pen_parent_drm_cursor_limits(drmFd,&cursorWidth,&cursorHeight)||!cursorWidth||!cursorHeight){status("composition-guard-capability-missing");break;}
+   int guardWidth=1,guardHeight=1;
+   const uint64_t cursorLimit=std::max(cursorWidth,cursorHeight);
+   if(cursorLimit<unsigned(width))guardWidth=int(cursorLimit)+1;
+   else if(cursorLimit<unsigned(height))guardHeight=int(cursorLimit)+1;
+   else {status("composition-guard-cursor-limit");break;}
+   // A transparent immutable SHM child cannot use an overlay or cursor plane.
+   // Its overlap keeps this DMA-BUF view in Weston renderer composition. No
+   // browser pixel readback/copy or system-wide plane setting is involved.
+   int guardFd=int(syscall(SYS_memfd_create,"pen-parent-guard",MFD_CLOEXEC));
+   const size_t guardBytes=size_t(guardWidth)*guardHeight*4;
+   if(guardFd<0||ftruncate(guardFd,guardBytes)){if(guardFd>=0)close(guardFd);status("composition-guard-memory-failed");break;}
+   const bool guarded=configureCompositionGuard(api,b.compositor,b.subcompositor,b.shm,surface,
+     guardFd,guardWidth,guardHeight,(width-guardWidth)/2,(height-guardHeight)/2,guard);
+   close(guardFd);
+   if(!guarded){status("composition-guard-create-failed");break;}
    bindings=&b;childSurface=surface;feedbackList=&feedbacks;
    needCommit=true;
    {auto self=shared_from_this();JQuick::sp<JQuick::Handler> h=new JQuick::Handler(JQuick::Looper::getMainLooper());
@@ -444,10 +500,12 @@ struct Probe:public std::enable_shared_from_this<Probe> {
   {uint64_t end=now()+1500;while(now()<end&&std::any_of(std::begin(slots),std::end(slots),[](const Slot& s){return s.params!=nullptr;}))if(!pump(b,10))break;}
   for(auto& f:feedbacks)api.destroy(f.proxy);
   clearSlots();
+  guard.reset(api);
   api.dispose(sub);api.dispose(surface);api.dispose(b.subcompositor);
   api.dispose(b.dmabuf);
   api.flush(host);
   if(b.compositor)api.destroy(b.compositor);
+  if(b.shm)api.destroy(b.shm);
   api.dispose(b.presentation);
   if(b.registry)api.destroy(b.registry);
   if(wrapped)api.wrapperDestroy(wrapped);

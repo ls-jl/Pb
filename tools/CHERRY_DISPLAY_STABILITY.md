@@ -265,6 +265,47 @@ under the existing build root, plus `checks/sdk-module-equivalence.json`.
 
 ## Remaining Acceptance
 
+### Hardware Overlay Promotion And Output Error
+
+The `stack-above-3` trial was source-verified on CHERRY and passed system-panel
+withdrawal/recovery with no webpage input leak. All 2,091 submissions were
+presented and released, without discarded feedback or GEM error. Its optical
+request has no result yet; it is not a physical pass.
+
+A live DRM summary exposed an important limitation of the earlier reasoning:
+the stock compositor promoted the child to **Smart1**, alongside Esmart0.
+Thus a single KMS owner does not imply renderer-only composition. A startup
+snapshot showing only the primary plane cannot certify the entire window.
+The kernel also reported repeated `POST_BUF_EMPTY irq err at vp0`, with about
+800,000 callbacks suppressed in reported five-second periods. This is a real
+output-path error and a stronger lead than successful presentation receipts,
+but the causal connection to the physical flashes still needs a controlled
+comparison. No IRQ mask, clock, kernel or display-mode setting was changed.
+
+After the browser exited, two bounded samples with no browser process showed
+only Esmart0 and no new VOP interrupts; the last error timestamp stopped
+advancing. The attempted active-window lease helper ended without a usable
+summary, so it does not establish that display leases were uninterrupted.
+Its remaining binary caused the normal cleanup's empty-directory check to
+fail. Recovery first verified the exact stopped session and orderly receipt,
+removed that owned binary, restored the preserved user directory to the same
+inode, and removed the helper app. A fresh ordinary-package/data/host/boot/
+plane/forward audit passed. All failures and the recovery are retained under
+`cherry-display-stackabove-20261207/checks/physical-stackabove/`.
+
+The next diagnostic candidate adds a tiny, immutable transparent SHM child
+above the browser surface to require renderer composition. Its extent exceeds
+the device's queried cursor limits, avoiding a cursor-plane substitution.
+Weston 8's renderer-overlap rule supplies the rationale; firmware behavior must
+still be measured, not inferred from upstream source. Source reference:
+https://wayland.freedesktop.org/releases/weston-8.0.0.tar.xz
+This does not read or copy browser pixels, change GPU/format, or disable planes
+globally. The child has empty input/opaque regions, follows its parent's mapping
+and lease withdrawal, and is destroyed on exit. It remains trial-only.
+Acceptance must sample active planes throughout rendering and reject a new
+overlay promotion or output-error storm rather than accepting a startup-only
+snapshot. Physical and performance acceptance remain separate.
+
 The subsequent answer to that exact `regions-2` observation request was
 **still flashing**. It arrived after the bounded window and ordinary restore;
 retain it as the user's retrospective physical failure for that candidate,
