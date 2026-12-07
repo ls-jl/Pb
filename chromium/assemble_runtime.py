@@ -24,6 +24,7 @@ parser.add_argument('--glibc229-libraries',type=Path,help='Verified source-built
 parser.add_argument('--firmware-abi-sysroot',type=Path,help='Read-only actual target providers for the glibc 2.29 compatibility check')
 parser.add_argument('--mali-experiment',action='store_true',help='Explicit fixed g29 browser experiment; bounded diagnostic packaging only')
 parser.add_argument('--native-system-heap',type=Path,help='Explicit reviewed Y02 allocator build for source-bound g29 native ownership')
+parser.add_argument('--native-system-heap419',type=Path,help='Reviewed removable 4.19 allocator stage; requires normal native heap ownership')
 parser.add_argument('--direct-mpp', type=Path, help='Explicit isolated official-API adapter candidate; private native tests only')
 parser.add_argument('--media-stage', type=Path, help='Override the current sealed standalone media build')
 parser.add_argument('--mpp-encoder', type=Path, help='Explicit sealed official-API H264 encoder; requires direct MPP')
@@ -71,10 +72,13 @@ assert not args.gpu_upload_reclaim_trial or (not cpu_clean and args.engine=='pen
     args.gbm_allocation_trace,args.repaint_window_trial))), 'GPU upload reclamation trial must remain isolated'
 from system_heap_inputs import verify_assembly as verify_heap_assembly
 verify_heap_assembly(args)
+import legacy_heap_inputs as legacy_heap
+legacy_heap.verify_assembly(args)
 heap_inputs = None
 if args.native_system_heap is not None:
     from system_heap_inputs import candidate as heap_candidate
     heap_inputs = heap_candidate(args.native_system_heap)
+legacy_heap_inputs = legacy_heap.candidate(args.native_system_heap419) if args.native_system_heap419 else None
 assert not args.generated_code_cache_trial or (args.engine=='pen_browser' and args.platform=='cooperative' and not any((
     args.mali_experiment,args.diagnostic_gpu_owner,args.browser_pm_diagnostic,args.wayland_sync_file,
     args.wayland_frame_clock,args.rga_output,args.visibility_copy,args.visibility_reader,args.visibility_gpu,
@@ -278,6 +282,9 @@ launcher_inputs['stock_gpu_inputs'] = stock_gpu_inputs
 if heap_inputs:
     launcher_inputs['gpu_system_heap_owner']=heap_inputs['descriptor']
     launcher_inputs.update(heap_inputs['descriptor']['sources'])
+if legacy_heap_inputs:
+    launcher_inputs['gpu_system_heap_legacy419']=legacy_heap_inputs['descriptor']
+    launcher_inputs.update(legacy_heap_inputs['descriptor']['sources'])
 launcher_inputs['gpu_stage_inputs'] = gpu_stage_inputs
 if not cpu_clean and not args.mali_experiment:
     from mali_inputs import PROFILE
@@ -392,8 +399,11 @@ if glibc229:
     from glibc229_libraries import INPUTS as compatibility_sources
     helper_sources += list(compatibility_sources)
 helper_sources += ['chromium/gpu_upload_reclaim_policy.py']
-helper_sources += ['chromium/system_heap_inputs.py','chromium/runtime/pen-system-heap-profile.h','chromium/runtime/pen-mali-profile.h']
+helper_sources += ['chromium/system_heap_inputs.py','chromium/legacy_heap_inputs.py',
+    'chromium/runtime/pen-system-heap-profile.h','chromium/runtime/pen-system-heap419-profile.h',
+    'chromium/runtime/pen-kernel-419-features.inc','chromium/runtime/pen-mali-profile.h']
 if heap_inputs:helper_sources += list(heap_inputs['descriptor']['sources'])
+if legacy_heap_inputs:helper_sources += list(legacy_heap_inputs['descriptor']['sources'])
 if not cpu_clean:
     helper_sources += ['chromium/gpu/mali-gbm-compat.c','chromium/runtime/pen-gpu-probe.c',
         'chromium/shared/pen-gpu-diagnostics.h','chromium/shared/pen-launch-input.h',
@@ -525,6 +535,8 @@ if not cpu_clean:
     if heap_inputs:
         from system_heap_inputs import stage as stage_heap
         stage_heap(temporary,heap_inputs)
+    if legacy_heap_inputs:
+        legacy_heap.stage(temporary,legacy_heap_inputs)
 (temporary / 'libexec').mkdir()
 if reader_inputs:
     shutil.copy2(args.visibility_reader/'reader',temporary/'libexec/pen-alpha-reader')
@@ -736,6 +748,7 @@ elif not cpu_clean:
     from mali_inputs import PROFILE
     manifest['mali_driver_profile']=PROFILE
 if heap_inputs:manifest['gpu_system_heap_owner']=heap_inputs['descriptor']
+if legacy_heap_inputs:manifest['gpu_system_heap_legacy419']=legacy_heap_inputs['descriptor']
 if local_keyboard:manifest['local_keyboard'] = local_keyboard
 if diagnostic_owner_inputs:manifest['diagnostic_gpu_owner'] = diagnostic_owner_inputs
 if browser_pm_inputs:manifest['browser_pm_diagnostic'] = browser_pm_inputs

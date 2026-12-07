@@ -426,6 +426,7 @@ python3 chromium/tests/test_gbm_native_api.py
 python3 chromium/tests/test_pen_heap_limits.py
 python3 chromium/tests/test_pen_heap_ownership.py
 python3 chromium/tests/test_legacy419_heap.py
+python3 chromium/tests/test_legacy_heap_inputs.py
 python3 chromium/tests/test_privacy_http.py
 python3 chromium/tests/test_device_privacy_fixture.py
 python3 chromium/tests/test_media_fixture_route.py

@@ -11,14 +11,14 @@ PROJECT = Path(__file__).resolve().parents[2]
 BASE = 0xffff800010000000
 
 
-def module(imports=('export_000', 'data_export'), *, vermagic='5.10.160 SMP mod_unload aarch64', exports=()):
+def module(imports=('export_000', 'data_export'), *, vermagic='5.10.160 SMP mod_unload aarch64', exports=(), scaffold=640):
     names = bytearray(b'\0')
     sections = [(0, 0, b'', 0, 0)]
     for name, kind, data, link, entry in (
         ('.shstrtab', 3, b'', 0, 0), ('.strtab', 3, b'\0'+b'\0'.join(x.encode() for x in
             (*imports, *('__ksymtab_'+x for x in exports)))+b'\0', 0, 0),
         ('.symtab', 2, b'', 2, 24), ('.modinfo', 1, b'vermagic='+vermagic.encode()+b'\0', 0, 0),
-        ('.gnu.linkonce.this_module', 1, bytes(640), 0, 0),
+        ('.gnu.linkonce.this_module', 1, bytes(scaffold), 0, 0),
         ('__ksymtab_gpl', 1, bytes(len(exports)*12), 0, 0)):
         at = len(names)
         names += name.encode()+b'\0'
@@ -46,12 +46,15 @@ def module(imports=('export_000', 'data_export'), *, vermagic='5.10.160 SMP mod_
     return bytes(data)
 
 
-def image():
-    body = bytearray(512*1024)
+def image(legacy=False):
+    body = bytearray(2*1024*1024)
     struct.pack_into('<QQ', body, 16, len(body)+4096, 0)
     struct.pack_into('<I', body, 56, 0x644d5241)
-    source = (PROJECT/'chromium/runtime/pen-kernel-features.h').read_text()
-    source += (PROJECT/'chromium/runtime/pen-kernel-sync-features.inc').read_text()
+    if legacy:
+        source = (PROJECT/'chromium/runtime/pen-kernel-419-features.inc').read_text()
+    else:
+        source = (PROJECT/'chromium/runtime/pen-kernel-features.h').read_text()
+        source += (PROJECT/'chromium/runtime/pen-kernel-sync-features.inc').read_text()
     checks = re.findall(r'\{"([A-Za-z_0-9]+)",(0x[0-9a-f]+|[0-9]+),(0x[0-9a-f]+)\}', source)
     calls = re.findall(r'Call\("([A-Za-z_0-9]+)",([0-9]+),"([A-Za-z_0-9]+)"', source)
     functions = {row[0] for row in checks} | {x for row in calls for x in (row[0], row[2])}
@@ -62,18 +65,21 @@ def image():
     for name, relative, target in calls:
         at = offsets[name]+int(relative)
         struct.pack_into('<I', body, at, 0x94000000 | (((offsets[target]-at)//4) & 0x3ffffff))
-    strings, records = 0x40000, {}
+    strings, records = 0x180000, {}
     for index, name in enumerate(sorted(functions | {'data_export'})):
         name_at = strings
         encoded = name.encode()+b'\0'
         body[strings:strings+len(encoded)] = encoded
         strings += len(encoded)
-        at = 0x30000+index*12
+        stride = 8 if legacy else 12
+        at = 0x100000+index*stride
         target = offsets.get(name, len(body)+128)  # Exported BSS data, absent from kallsyms.
-        struct.pack_into('<iii', body, at, target-at, name_at-at-4, 0x3ffff-at-8)
+        struct.pack_into('<ii', body, at, target-at, name_at-at-4)
+        if not legacy:
+            struct.pack_into('<i', body, at+8, 0x17ffff-at-8)
         records[name] = at
     notes = b'production-admission-synthetic-build-id\0'
-    body[0x48000:0x48000+len(notes)] = notes
+    body[0x1c0000:0x1c0000+len(notes)] = notes
     symbols = ''.join(f'{BASE+at:016x} T {name}\n' for name, at in sorted(offsets.items()))
     return body, symbols, notes, offsets, records
 
@@ -156,7 +162,9 @@ class KernelFeatures(unittest.TestCase):
     def test_import_namespace_and_module_abi(self):
         body, symbols, notes, _, records = image()
         self.run_fixture(body, symbols, notes, payload=module(('unexported_function',)), error='kernel-missing-export:')
-        struct.pack_into('<i', body, records['data_export']+8, 0x40000-records['data_export']-8)
+        at=records['data_export']
+        name=at+4+struct.unpack_from('<i',body,at+4)[0]
+        struct.pack_into('<i', body, at+8, name-at-8)
         self.run_fixture(body, symbols, notes, error='kernel-export-namespace:')
         body, symbols, notes, _, _ = image()
         self.run_fixture(body, symbols, notes, payload=module(vermagic='5.10.160 SMP preempt aarch64'), error='module-abi')
@@ -182,6 +190,19 @@ class KernelFeatures(unittest.TestCase):
         broken = bytearray(fit(image()[0]))
         struct.pack_into('>I', broken, 4, len(broken)+1)
         self.run_fixture(broken, symbols, notes, error='kernel-fit-bounds')
+
+    def test_legacy_allocator_is_separate_from_owned_gpu_and_newer_abi(self):
+        body, symbols, notes, offsets, _ = image(legacy=True)
+        legacy = module(vermagic='4.19.161 SMP mod_unload aarch64', scaffold=896)
+        self.run_fixture(body, symbols, notes, role='allocator419', payload=legacy)
+        self.run_fixture(fit(body), symbols, notes, role='allocator419', payload=legacy)
+        self.run_fixture(body, symbols, notes, role='owned419', payload=legacy,
+                         error='kernel-owned-gpu-abi-unsupported')
+        self.run_fixture(body, symbols, notes, role='allocator419', payload=module(), error='module-abi')
+        self.run_fixture(body, symbols, b'', role='allocator419', payload=legacy, error='kernel-note-missing')
+        body[offsets['arch_setup_dma_ops']+0x24] ^= 1
+        self.run_fixture(body, symbols, notes, role='allocator419', payload=legacy,
+                         error='kernel-fragment:arch_setup_dma_ops')
 
 
 if __name__ == '__main__': unittest.main()

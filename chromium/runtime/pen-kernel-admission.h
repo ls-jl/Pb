@@ -19,6 +19,7 @@ class Admission {
   const std::string& reason() const {return why_;}
   bool Check(int module,Role role) {
     if(!Prepare())return false;
+    if(abi_==Abi::V419 && role!=Role::Allocator)return Fail("kernel-owned-gpu-abi-unsupported");
     struct stat st{};
     if(fstat(module,&st) || !S_ISREG(st.st_mode) || st.st_size<=0 || st.st_size>16*1024*1024)
       return Fail("module-feature-file");
@@ -31,7 +32,7 @@ class Admission {
       at+=static_cast<size_t>(count);
     }
     ModuleRequirements requirements;
-    if(!ReadModule({bytes.data(),bytes.size()},requirements,why_) ||
+    if(!ReadModule({bytes.data(),bytes.size()},requirements,why_,abi_) ||
         !evidence_.Imports(requirements,why_,role==Role::OwnedGpu?providers_:std::set<std::string>{}) ||
         !evidence_.Check(role,why_))return false;
     // Only preceding, sealed and fully qualified members of this load-order
@@ -67,8 +68,10 @@ class Admission {
     if(attempted_)return prepared_;
     attempted_=true;
     struct utsname info{};
-    if(uname(&info) || std::strcmp(info.machine,"aarch64") || std::strcmp(info.release,"5.10.160") ||
+    if(uname(&info) || std::strcmp(info.machine,"aarch64") ||
+        (std::strcmp(info.release,"5.10.160") && std::strcmp(info.release,"4.19.161")) ||
         sysconf(_SC_PAGESIZE)!=4096)return Fail("kernel-version-or-page");
+    abi_=!std::strcmp(info.release,"4.19.161")?Abi::V419:Abi::V510;
     const auto cmdline=Read("/proc/cmdline",65536);
     std::istringstream words(cmdline);std::string word,slot;
     while(words>>word)if(word.rfind("androidboot.slot_suffix=",0)==0) {
@@ -88,11 +91,12 @@ class Admission {
     if(!ExtractImage({static_cast<const unsigned char*>(mapping_),mappingSize_},image,why_))return false;
     const auto symbols=Read("/proc/kallsyms",8*1024*1024);
     const auto notes=Read("/sys/kernel/notes",4096);
-    if(!evidence_.Parse(image,symbols,notes,why_))return false;
+    if(!evidence_.Parse(image,symbols,notes,why_,abi_))return false;
     prepared_=true;
     return true;
   }
   std::string why_;
+  Abi abi_=Abi::V510;
   bool attempted_=false,prepared_=false;
   int fd_=-1;
   void* mapping_=MAP_FAILED;

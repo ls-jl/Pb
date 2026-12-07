@@ -11,6 +11,7 @@
 #include "pen-gpu-stock-profile.h"
 #endif
 #include "pen-system-heap-profile.h"
+#include "pen-system-heap419-profile.h"
 #include "pen_exit.h"
 #include <glib.h>
 #include <cerrno>
@@ -349,14 +350,22 @@ template<unsigned Count> std::string ownerJournal(const ResourceSnapshot<Count>&
 }
 
 constexpr ModulePin kHeapModule={kSystemHeapName,kSystemHeapSha,kSystemHeapNote};
+constexpr ModulePin kHeap419Module={kSystemHeap419Name,kSystemHeap419Sha,kSystemHeap419Note};
 class SystemHeapOperations final : public ResourceOperations<1> {
  public:
   SystemHeapOperations(std::string root,std::string boot,std::string session,unsigned generation,
       std::string token,int directory,std::function<bool()> cancelled,std::function<bool()> allowWait,
-      std::function<bool(int)> features={})
+      std::function<bool(int)> features={},SystemHeapKind kind=SystemHeapKind::V510)
       :root_(std::move(root)),boot_(std::move(boot)),session_(std::move(session)),token_(std::move(token)),
        generation_(generation),directory_(directory),cancelled_(std::move(cancelled)),allowWait_(std::move(allowWait)),
-       features_(std::move(features)) {}
+       features_(std::move(features)) {
+    kind_=kind;
+    if(kind==SystemHeapKind::V419) {
+      module_=&kHeap419Module;
+      modulePath_="/gpu/modules/4.19.161/pen_system_heap419.ko";
+      misc_="/sys/class/misc/pen-system-heap419";
+    }
+  }
   ~SystemHeapOperations() override {if(pinFd_>=0)close(pinFd_);if(moduleFd_>=0)close(moduleFd_);}
   void Allow(bool allowed) {allowed_=allowed;}
   bool Existing() override {return false;}
@@ -366,10 +375,11 @@ class SystemHeapOperations final : public ResourceOperations<1> {
         ownerJournal(state,boot_,session_,generation_,token_,reason_,module_));
   }
   bool Admit() override {
-    if(!allowed_ || !absent(Module()) || !absent("/dev/dma_heap") || !absent(kMisc))return Denied("admission-or-foreign-heap");
+    if(!allowed_ || kind_==SystemHeapKind::Unsupported || !absent(Module()) ||
+        !absent("/dev/dma_heap") || !absent(misc_))return Denied("admission-or-foreign-heap");
     if(!decimal(text("/proc/sys/kernel/tainted"),beforeTaint_))return Denied("taint-unreadable");
     if(beforeTaint_&~((1ULL<<12)|(1ULL<<13)))return Denied("kernel-taint-present");
-    const auto path=root_+"/gpu/modules/5.10.160/pen_system_heap.ko";
+    const auto path=root_+modulePath_;
     if(canonical(path)!=path)return Denied("linked-module");
     moduleFd_=open(path.c_str(),O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);
     if(moduleFd_<0 || fstat(moduleFd_,&file_) || !S_ISREG(file_.st_mode) ||
@@ -382,12 +392,12 @@ class SystemHeapOperations final : public ResourceOperations<1> {
     struct stat now;
     if(index || moduleFd_<0 || fstat(moduleFd_,&now) || !sameFile(now,file_) ||
         lseek(moduleFd_,0,SEEK_SET)<0 || text("/proc/sys/kernel/random/boot_id")!=boot_ ||
-        !absent(Module()) || !absent("/dev/dma_heap") || !absent(kMisc))return LoadResult::Rejected;
+        !absent(Module()) || !absent("/dev/dma_heap") || !absent(misc_))return LoadResult::Rejected;
     int result=static_cast<int>(syscall(SYS_finit_module,moduleFd_,"",0));
     auto observed=Inspect();unsigned long long taint=0;
     if(!decimal(text("/proc/sys/kernel/tainted"),taint) || ((taint&~beforeTaint_)&~((1ULL<<12)|(1ULL<<13))))
       return LoadResult::Unknown;
-    if(result)return !observed && absent(Module()) && absent(kMisc) && absent("/dev/dma_heap")?
+    if(result)return !observed && absent(Module()) && absent(misc_) && absent("/dev/dma_heap")?
         LoadResult::Rejected:LoadResult::Unknown;
     loaded_=true;
     if(!observed || observed->note!=module_->note || text(Module()+"/initstate")!="live")return LoadResult::Unknown;
@@ -396,7 +406,7 @@ class SystemHeapOperations final : public ResourceOperations<1> {
     parentSeen_=!lstat("/dev/dma_heap",&parent_);
     if((!nodeSeen_ && !absent(kNode)) || (!parentSeen_ && !absent("/dev/dma_heap")) ||
         (parentSeen_ && !S_ISDIR(parent_.st_mode)) || (nodeSeen_ && !ValidNode(node_)))return LoadResult::Unknown;
-    std::fprintf(stderr,"Pen system heap: loaded owned allocator\n");
+    std::fprintf(stderr,"Pen system heap: loaded owned allocator module=%s\n",module_->name);
     return LoadResult::Loaded;
   }
   ProbeResult Probe() override {
@@ -418,7 +428,7 @@ class SystemHeapOperations final : public ResourceOperations<1> {
     if(!Verify(index,identity))return false;
     if(pinFd_>=0) {int fd=pinFd_;pinFd_=-1;if(close(fd))return false;}
     if(Check(identity).status!=RemovalStatus::Ready)return false;
-    if(syscall(SYS_delete_module,module_->name,O_NONBLOCK) || !absent(Module()) || !absent(kMisc) || !absent(kNode))return false;
+    if(syscall(SYS_delete_module,module_->name,O_NONBLOCK) || !absent(Module()) || !absent(misc_) || !absent(kNode))return false;
     if(parentSeen_) {
       struct stat now;
       if(!lstat("/dev/dma_heap",&now)) {
@@ -430,14 +440,15 @@ class SystemHeapOperations final : public ResourceOperations<1> {
   }
   bool Returned() override {
     return !loaded_ || (text("/proc/sys/kernel/random/boot_id")==boot_ && absent(Module()) &&
-        absent(kMisc) && absent("/dev/dma_heap"));
+        absent(misc_) && absent("/dev/dma_heap"));
   }
  private:
 #ifdef PEN_GPU_OWNER_HOST_TEST
   friend struct SystemHeapTestPeer;
 #endif
   static constexpr const char* kNode="/dev/dma_heap/system";
-  static constexpr const char* kMisc="/sys/class/misc/pen-system-heap";
+  const char* misc_="/sys/class/misc/pen-system-heap";
+  const char* modulePath_="/gpu/modules/5.10.160/pen_system_heap.ko";
   std::string Module() const {return std::string("/sys/module/")+module_->name;}
   std::optional<Identity> Inspect() const {
     struct stat now;if(lstat(Module().c_str(),&now) || !S_ISDIR(now.st_mode))return {};
@@ -446,7 +457,7 @@ class SystemHeapOperations final : public ResourceOperations<1> {
     return Identity{static_cast<uint64_t>(now.st_dev),static_cast<uint64_t>(now.st_ino),digest(note)};
   }
   bool ValidNode(const struct stat& node) const {
-    const auto dev=text(std::string(kMisc)+"/dev");const auto colon=dev.find(':');
+    const auto dev=text(std::string(misc_)+"/dev");const auto colon=dev.find(':');
     unsigned long long majorValue=0,minorValue=0;
     const auto mode=node.st_mode&07777;
     // Measured Y02 hotplug changes the owned node from 0600 to root:root 0660.
@@ -483,6 +494,7 @@ class SystemHeapOperations final : public ResourceOperations<1> {
   unsigned long long beforeTaint_=0;
   struct stat file_{},node_{},parent_{};
   const ModulePin* module_=&kHeapModule;
+  SystemHeapKind kind_=SystemHeapKind::V510;
   std::function<bool()> cancelled_,allowWait_;
   std::function<bool(int)> features_;
 };
@@ -813,9 +825,14 @@ class LinuxOperations final : public Operations {
   }
   Profile StartHeap() {
     if(heapStarted_)return heapOwner_->state().phase==Phase::Ready?Profile::Gpu:Profile::Error;
+    struct utsname system{};
+    if(uname(&system)){reason_="heap-kernel-identity";return Profile::Unavailable;}
+    const auto kind=SelectSystemHeap(system.release,system.machine,sysconf(_SC_PAGESIZE),
+        readFile(root_+"/gpu-system-heap-legacy419")==kSystemHeap419Marker);
+    if(kind==SystemHeapKind::Unsupported){reason_="heap-kernel-profile-unavailable";return Profile::Unavailable;}
     heapOps_=std::make_unique<SystemHeapOperations>(root_,boot_,session_,generation_,token_,directory_,
         [this]{return Cancelled();},[this]{return (releaseRequested_ || candidateRelease_) && !retain_ && !controlError_;},
-        [this](int fd){return KernelFeatures(fd,kernel::Role::Allocator);});
+        [this](int fd){return KernelFeatures(fd,kernel::Role::Allocator);},kind);
     heapOwner_=std::make_unique<ResourceOwner<1>>(*heapOps_);
     heapOps_->Allow(true);heapStarted_=true;
     const auto result=heapOwner_->Start();
@@ -957,6 +974,13 @@ int main(int argc,char** argv) {
             readFile(root+"/mali-driver-experiment")=="g29p1-gles-browser-experiment-v1\n",
             readFile(root+"/gpu-kernel-policy")=="stock-owned-development-v1\n",
             diagnostic && !std::strcmp(diagnostic,"1"),timeout,false,developmentG29))return 2;
+  }
+  if(!absent(root+"/gpu-system-heap-legacy419")) {
+    struct stat info;
+    const auto marker=root+"/gpu-system-heap-legacy419";
+    if(!developmentG29 || readFile(root+"/gpu-system-heap-owner")!=kSystemHeapMarker ||
+        lstat(marker.c_str(),&info) || !S_ISREG(info.st_mode) || (info.st_mode&0022) ||
+        (info.st_uid!=0 && info.st_uid!=geteuid()) || readFile(marker)!=kSystemHeap419Marker)return 2;
   }
   struct sigaction action={};action.sa_handler=stopSignal;sigemptyset(&action.sa_mask);
   for(int signal:{SIGTERM,SIGINT,SIGHUP})if(sigaction(signal,&action,nullptr))return 2;

@@ -3,7 +3,9 @@
 This is a removable allocator experiment, not a replacement Mali driver or a
 generic permission to load on every kernel with the same release string. It
 does not change the existing 5.10 allocator, ordinary provider selection, CPU
-fallback or persistent firmware. Normal package assembly does not include it.
+fallback or persistent firmware. Normal package assembly can explicitly include
+the qualified stage with `--native-system-heap419`, alongside
+`--native-system-heap`; no kernel-version-only loading permission is implied.
 
 `pen_system_heap419.c` is a separate kernel-family port of the existing
 `../pen_system_heap.c` at Pb revision `1288ef2`. Both retain the upstream Google,
@@ -93,12 +95,29 @@ exports and DMA-BUF callback instructions. Preserve the built-in system Mali
 driver. No force-unload, module metadata rewrite, init script or autoload setup
 is provided.
 
-The development actor must own the new module and verify its identity through
-cleanup. Existing heaps/providers are not replaced. Heap and DMA-BUF FDs/VMAs
+The native GPU owner owns the new module and verifies its identity through
+cleanup. It first tries packaged g29 normally; only a failed attempt with no
+heap provider can trigger the selected allocator and one g29 retry. Version,
+page size, actual running Image exports/notes and measured ABI fragments select
+the kernel-family path, not a model name or whole-boot allowlist. This 4.19
+permission applies only to the allocator, never to replacing the stock GPU KO.
+Explicit CPU and working built-in heap paths do not load it. There is no boot
+autoload service: the module payload persists in the package, while its runtime
+instance belongs only to the browser session.
+
+Existing heaps/providers are not replaced. Heap and DMA-BUF FDs/VMAs
 pin the module; wait for consumers to finish before ordinary unload. Unknown
 references remain retained, not forcibly removed. The browser treats this
-externally owned experimental heap as borrowed, so the actor, not the browser,
-is responsible for final unload after browser/compositor exit.
+allocator as owned when it loaded it, and releases it after consumers finish.
+The original standalone experiment used an external actor; its receipts do not
+substitute for testing the integrated owner's automatic start/stop sequence.
+
+The input stage contains `module/pen_system_heap419.ko`, the original sealed
+`receipt.json`, `reference.config`, and unmodified `COPYING`, `GPL-2.0` and
+`Linux-syscall-note`. `legacy_heap_inputs.py` checks those bytes and preserves the
+old compile receipt verbatim. Current native-owner sources and distribution
+documentation are bound separately in the new runtime manifest; a new owner
+does not masquerade as a recompiled kernel module.
 
 Host tests execute the actual allocator/ioctl and legacy mapping functions under
 normal and ASan/UBSan builds. Device qualification is separate: zeroing, CPU
