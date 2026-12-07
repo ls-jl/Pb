@@ -126,6 +126,25 @@ region-candidate build root. Software screenshots and completion feedback do
 not close the physical-panel observation gap. The synchronized observation
 request is awaiting a user-ready response; no missed window is counted.
 
+## System-Panel Boundary
+
+The native opening gesture produced `PEN_FOCUS_PANEL` with a zero display
+grant. The webpage's trusted `mousedown` and `click` counters stayed at their
+positive-control values while the system panel was open. CHERRY delivered
+mouse events for this control; `touchstart` and `pointerdown` were zero, so
+the first touch-only harness attempt was invalid and is not a no-leak pass.
+The parent surface drained every submission on exit, with no discard or GEM
+release error, and the system Esmart0 remained the only active plane.
+
+Recovery is **not accepted**. Neither the attempted upward gesture nor the
+subsequent observed-bar tap produced the expected clear lease during that
+session. A later standalone bar-tap comparison was already on system Home
+before the tap; its identical before/after screenshots do not establish a
+panel-close method. No focus/visibility fact was fabricated and no permission
+rule was loosened. These failed/partial cases are retained in
+`checks/takeover*`; each restored the ordinary package and preserved data,
+host and boot. Do not infer that returning from the system panel has passed.
+
 Remaining: obtain a synchronized physical observation; finish system takeover
 and recovery on the selected path; address the nested-render scheduling cost;
 then integrate an accepted ordinary path by actual platform capability. The
