@@ -143,7 +143,9 @@ struct Probe:public std::enable_shared_from_this<Probe> {
  void status(const char* s){std::lock_guard<std::mutex> lock(mutex);if(phase==s)return;phase=s;
   if(phases.size()==16)phases.erase(phases.begin());
   phases.push_back(phase);
-  std::ostringstream out;out<<"{\"session\":\""<<session<<"\",\"phase\":\""<<phase
+  // Diagnostic implementation identity, not a device or permission pin. A
+  // cached native module must not be mistaken for a newly installed candidate.
+  std::ostringstream out;out<<"{\"implementation\":\"regions-2\",\"session\":\""<<session<<"\",\"phase\":\""<<phase
    <<"\",\"submitted\":"<<submitted<<",\"presented\":"<<presented<<",\"released\":"<<released<<",\"discarded\":"<<discarded
    <<",\"cache_hits\":"<<cacheHits<<",\"cache_misses\":"<<cacheMisses<<",\"gem_errno\":"<<gemError
    <<",\"layout\":\""<<(!layoutKnown?"unknown":implicitBuffers?"implicit":"linear")<<"\",\"stages\":[";
