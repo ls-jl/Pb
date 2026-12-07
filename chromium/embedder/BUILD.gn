@@ -5,6 +5,7 @@ import("//tools/grit/repack.gni")
 import("//build/config/clang/clang.gni")
 import("//build/config/linux/pkg_config.gni")
 import("//mojo/public/tools/bindings/mojom.gni")
+import("//ui/webui/webui_features.gni")
 
 mojom("centered_ime") {
   sources = [ "pen_centered_ime.mojom" ]
@@ -16,6 +17,21 @@ pkg_config("pen_gio") {
 
 declare_args() {
   pen_browser_version = "150.0.7871.256"
+}
+
+action("dino_resources") {
+  script = "build_dino_resources.py"
+  deps = [ "//components/neterror/resources:bundle_js" ]
+  inputs = [ "//components/neterror/resources/neterror.html" ]
+  outputs = [ "$target_gen_dir/pen_dino_resources.h" ]
+  depfile = "$target_gen_dir/dino_resources.d"
+  args = [
+    "--source", rebase_path("//", root_build_dir),
+    "--gen", rebase_path(root_gen_dir, root_build_dir),
+    "--optimize", "$optimize_webui",
+    "--output", rebase_path(outputs[0], root_build_dir),
+    "--depfile", rebase_path(depfile, root_build_dir),
+  ]
 }
 
 executable("pen_browser") {
@@ -163,6 +179,9 @@ executable("pen_browser") {
     "pen_window_menus.cc",
     "pen_internal_page.cc",
     "pen_internal_page.h",
+    "pen_internal_scheme.h",
+    "pen_dino.cc",
+    "pen_dino.h",
     "pen_download_files.h",
     "pen_download_policy.h",
     "pen_download_files.cc",
@@ -245,6 +264,7 @@ executable("pen_browser") {
     "//content/public/common",
     "//content/public/renderer",
     "//content/public/utility",
+    ":dino_resources",
     "//net",
     ":centered_ime",
     "//services/network/public/cpp",

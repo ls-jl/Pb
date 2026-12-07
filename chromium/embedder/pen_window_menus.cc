@@ -120,7 +120,7 @@ constexpr std::pair<Panel,std::string_view> kInternalRoutes[] = {
     {Panel::kHistory,"history/"},{Panel::kBookmarks,"bookmarks/"},{Panel::kDownloads,"downloads/"},
     {Panel::kExtensions,"extensions/"},{Panel::kExtensionInstall,"extensions/install"},
     {Panel::kExtensionStore,"extensions/store/"},{Panel::kStoreSources,"extensions/store/sources"},
-    {Panel::kInternalError,"error/"}};
+    {Panel::kDino,"dino/"},{Panel::kInternalError,"error/"}};
 constexpr struct ChoiceRoute {
   std::string_view key, path;
   bool global;
@@ -133,7 +133,7 @@ constexpr struct ChoiceRoute {
     {"proxy_mode","settings/proxy/mode",false},
     {"cookie_policy","settings/privacy/cookies",false}};
 GURL InternalUrl(std::string_view path) {
-  return GURL(std::string("chromium://")+std::string(path));
+  return GURL(std::string(kInternalUrlPrefix)+std::string(path));
 }
 GURL InternalRoute(Panel panel,std::string_view choice={},std::string_view extension={}) {
   if(panel==Panel::kStoreDetail && extension.size()==97 && extension[64]=='/' &&
@@ -445,6 +445,7 @@ const char* PanelName(Panel panel) {
     case Panel::kProxy:return "proxy";
     case Panel::kPermissions:return "site_permissions";
     case Panel::kInternalError:return "internal_page_error";
+    case Panel::kDino:return "dino";
     case Panel::kConfirm:return "confirm";default:return "menu";
   }
 }
@@ -1847,6 +1848,7 @@ void Window::RebuildPanel(int scroll_offset) {
       info("app_version",CurrentApplicationVersion());
       navigate("update",Panel::kUpdate);
       info("engine_version",u"Chromium " +base::UTF8ToUTF16(std::string(PEN_BROWSER_VERSION)));
+      navigate("dino",Panel::kDino);
       info("profiles",base::UTF8ToUTF16(state_.profile.name));
       info("renderer",Text(Renderer().c_str()));
       info("display",base::NumberToString16(root_->width())+u"×"+base::NumberToString16(root_->height())+u"  "+base::UTF8ToUTF16(CurrentBrowserMode()));
@@ -1857,6 +1859,7 @@ void Window::RebuildPanel(int scroll_offset) {
     case Panel::kDiagnostics:
       internal_rows=BuildDiagnosticsRows();
       break;
+    case Panel::kDino:break;
     case Panel::kInternalError:
       row(Text("internal_page_missing"),{},false,false);
       break;

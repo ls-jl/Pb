@@ -30,6 +30,7 @@ def extract(source, signature):
 CPP = r'''
 #include "pen_extensions.h"
 #include "pen_ui_model.h"
+#include "pen_internal_scheme.h"
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
@@ -367,7 +368,7 @@ int main(int argc,char** argv) {
     Window window(std::move(adapter));window.panel_=Panel::kExtensions;window.RebuildPanel();
     // Store, local install, then the installed extension (sources moved into the store).
     assert(window.controls.size()==3 && window.controls.back().enabled);
-    assert(window.controls.back().route=="chromium://extensions/"+kId);
+    assert(window.controls.back().route=="pb://extensions/"+kId);
     runtime->on_execute=[&](const auto&) {
       assert(window.controls.size()==3 && !window.controls[0].enabled && !window.controls.back().enabled && window.extension_operation_pending_);
     };

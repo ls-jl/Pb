@@ -31,8 +31,8 @@ void Window::OpenExtensionStore(bool reload) {
   RefreshExtensions();
 }
 bool Window::OpenStoreAddress(const GURL& url) {
-  if(url==GURL("chromium://extensions/store/")){OpenExtensionStore();return true;}
-  if(url==GURL("chromium://extensions/store/sources")) {
+  if(url==GURL("pb://extensions/store/")){OpenExtensionStore();return true;}
+  if(url==GURL("pb://extensions/store/sources")) {
     if(!catalog_)OpenExtensionStore();ShowPanel(Panel::kStoreSources);return true;
   }
   if(url.host()!="extensions" || !url.path().starts_with("/store/"))return false;
@@ -132,7 +132,7 @@ std::vector<InternalPageRow> Window::BuildStoreRows() {
   }
   if(!catalog_) {
     row("empty",Text("store_no_sources"));style("note");
-    link("sources",Text("store_add_source"),GURL("chromium://extensions/store/sources"));style("link");
+    link("sources",Text("store_add_source"),GURL("pb://extensions/store/sources"));style("link");
     return rows;
   }
   if(panel_==Panel::kStoreDetail && selected_extension_.size()==97 &&
@@ -201,7 +201,7 @@ std::vector<InternalPageRow> Window::BuildStoreRows() {
       const size_t pages=std::max<size_t>(1,(filtered.size()+7)/8);catalog_page_=std::min(catalog_page_,pages-1);
       for(size_t i=catalog_page_*8;i<std::min(filtered.size(),(catalog_page_+1)*8);++i) {
         const auto& entry=*filtered[i];
-        link(entry.id,base::UTF8ToUTF16(entry.name),GURL("chromium://extensions/store/"+catalog_->source().id+"/"+entry.id));
+        link(entry.id,base::UTF8ToUTF16(entry.name),GURL("pb://extensions/store/"+catalog_->source().id+"/"+entry.id));
         // Trailing badge: the install state when there is one, else the version.
         const char* state=installed_state(entry.id,entry.version);
         style("app",base::UTF8ToUTF16(entry.summary),state?Text(state):base::UTF8ToUTF16(entry.version),state!=nullptr);
@@ -239,7 +239,7 @@ std::vector<InternalPageRow> Window::BuildStoreRows() {
     },weak,source),{},!catalog_sources_saving_);
     style("option",{},{},source.id==catalog_->source().id);
   }
-  link("sources",Text("store_sources"),GURL("chromium://extensions/store/sources"));style("link");
+  link("sources",Text("store_sources"),GURL("pb://extensions/store/sources"));style("link");
   row("refresh",Text("reload"),base::BindRepeating([](base::WeakPtr<Window> w){
     if(!w || !w->catalog_)return;
     if(w->panel_==Panel::kStoreDetail)w->catalog_->Select(w->catalog_->source(),true);else w->OpenExtensionStore(true);

@@ -35,6 +35,9 @@
 #include "pen_browser/pen_extensions_clients.h"
 #include "pen_browser/pen_extensions_browser_client.h"
 #include "pen_browser/pen_internal_page.h"
+#include "pen_browser/pen_dino.h"
+#include "net/base/net_errors.h"
+#include "third_party/blink/public/platform/web_url_error.h"
 #include "pen_browser/pen_centered_ime.mojom.h"
 #include "content/public/renderer/render_frame.h"
 #include "content/public/renderer/render_frame_observer.h"
@@ -86,7 +89,14 @@ class CenteredImeFrame final : public content::RenderFrameObserver, public mojom
         !(scale>=.5f && scale<=3.f) || (layout!="single" && layout!="wide" && layout!="compact")) return;
     auto doc=frame->GetDocument();
     const GURL url(doc.Url());
-    if (!url.SchemeIs("chromium") || url.spec()!=route) return;
+    if (!url.SchemeIs(kInternalScheme) || url.spec()!=route) return;
+    if(url==GURL(kDinoUrl)) {
+      auto body=doc.QuerySelector("body");
+      if(body.IsNull() || body.GetAttribute("data-pen-owner").Utf8()!=owner || top<0 || top>4096 || side<0 || side>256)return;
+      body.SetAttribute("style",blink::WebString::FromUtf8("--pb-top:"+base::NumberToString(top)+
+          "px;--pb-side:"+base::NumberToString(side)+"px"));
+      return;
+    }
     auto main=doc.QuerySelector("main");
     if (main.IsNull() || main.GetAttribute("data-pen-owner").Utf8()!=owner) return;
     std::vector<blink::WebPenInternalRow> model;
@@ -203,6 +213,14 @@ class RendererClient final : public PenExtensionsRendererHooks {
  public:
   RendererClient() : PenExtensionsRendererHooks(
       base::CommandLine::ForCurrentProcess()->HasSwitch("pen-extension-guest-process")) {}
+  void PrepareErrorPage(content::RenderFrame* frame,const blink::WebURLError& error,
+      const std::string&,content::mojom::AlternativeErrorPageOverrideInfoPtr,
+      std::string* error_html) override {
+    if(!error_html || !frame || !frame->GetWebFrame() || frame->GetWebFrame()->Parent() ||
+       error.reason()!=net::ERR_INTERNET_DISCONNECTED || !GURL(error.url()).SchemeIsHTTPOrHTTPS())return;
+    const bool english=base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII("lang").starts_with("en");
+    *error_html=DinoPage(english,true,12,16);
+  }
   void SetRuntimeFeaturesDefaultsBeforeBlinkInitialization() override {
     PenExtensionsRendererHooks::SetRuntimeFeaturesDefaultsBeforeBlinkInitialization();
     // Mobile sites use this legacy API alongside screen.orientation. Blink

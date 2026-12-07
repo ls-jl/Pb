@@ -1,6 +1,8 @@
 // Copyright 2026 The Chromium Authors
 // Use of this source code is governed by a BSD-style license in LICENSE.
 #include "pen_browser/pen_internal_page.h"
+#include "pen_browser/pen_dino.h"
+#include "pen_browser/pen_strings.h"
 
 #include <optional>
 #include <algorithm>
@@ -191,7 +193,9 @@ void InternalPage::Present(const GURL& route,std::u16string title,std::vector<In
   }
   actions_.InvalidateWeakPtrs();
   committed_document_={};
+  const bool scripts_changed=(route_==GURL(kDinoUrl))!=(route==GURL(kDinoUrl));
   route_=route;
+  if(scripts_changed)GetWebContents().NotifyPreferencesChanged();
   entry_key_=std::move(entry_key);
   nonce_=base::Uuid::GenerateRandomV4().AsLowercaseString();
   auto& controller=GetWebContents().GetController();
@@ -546,6 +550,7 @@ void InternalPage::Present(const GURL& route,std::u16string title,std::vector<In
       html_+="<a"+attrs+">"+label+"</a>";
   }
   html_+="</section></main>";
+  if(route_==GURL(kDinoUrl))html_=DinoPage(title==Localized("dino",true),false,top_padding,edge_padding,nonce_);
   if (restore==controller.GetCurrentEntryIndex() && restore>=0 && frame &&
       !GetWebContents().IsCrashed() && frame->GetLastCommittedURL()==route_) {
     committed_document_=frame->GetWeakDocumentPtr();UpdateRows();
@@ -708,10 +713,13 @@ mojo::PendingRemote<network::mojom::URLLoaderFactory> InternalPage::Factory(cont
           remote->OnComplete(network::URLLoaderCompletionStatus(net::ERR_ACCESS_DENIED));return;
         }
         auto response=network::mojom::URLResponseHead::New();
+        const bool game=!images_only && internal->route_==GURL(kDinoUrl);
+        const std::string csp=game?std::string(kDinoCsp)+"; frame-ancestors 'none'; sandbox allow-scripts":
+            "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; "
+            "base-uri 'none'; form-action 'none'; frame-ancestors 'none'; sandbox allow-same-origin";
         response->headers=net::HttpResponseHeaders::TryToCreate(
             "HTTP/1.1 200 OK\r\nContent-Type: "+mime+"\r\nCache-Control: no-store\r\n"
-            "Content-Security-Policy: default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; "
-            "base-uri 'none'; form-action 'none'; frame-ancestors 'none'; sandbox allow-same-origin\r\n"
+            "Content-Security-Policy: "+csp+"\r\n"
             "X-Content-Type-Options: nosniff\r\n\r\n");
         response->mime_type=mime;response->charset="utf-8";
         response->content_length=static_cast<int64_t>(body.size());

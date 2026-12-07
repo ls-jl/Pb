@@ -151,7 +151,7 @@ int main(){
     assert(rows[2].value==u"store_update_available" && rows[2].checked);
     assert(rows[3].value==u"store_source_conflict" && rows[3].checked);
     assert(rows[4].value==u"1.2.0" && !rows[4].checked);
-    assert(rows[1].destination.spec()=="chromium://extensions/store/one/e0");
+    assert(rows[1].destination.spec()=="pb://extensions/store/one/e0");
     assert(!Find(rows,"previous")->enabled && Find(rows,"next")->enabled && Find(rows,"pagination")->text==u"1 / 2");
     assert(!Find(rows,"retry-images") && w.catalog_->image_requests==1);
     assert(Find(rows,"use:one")->checked && !Find(rows,"use:two")->checked && Find(rows,"use:two")->text==u"mirror.example.cn:8443");
@@ -225,7 +225,7 @@ int main(){
     // No catalogue yet: say so and offer to add a source.
     Window w;const auto rows=w.BuildStoreRows();
     assert(Kinds(rows)==(std::vector<std::string>{"note","link"}));
-    rows[1].action();assert(w.opened.spec()=="chromium://extensions/store/sources");
+    rows[1].action();assert(w.opened.spec()=="pb://extensions/store/sources");
   }
   std::cout<<"Store rows: catalogue, paging, retry, detail, sources and empty states use the production builder\n";
   return 0;

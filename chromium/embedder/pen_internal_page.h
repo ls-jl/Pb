@@ -21,10 +21,10 @@
 #include "services/network/public/mojom/url_loader_factory.mojom-forward.h"
 #include "url/gurl.h"
 #include "pen_browser/pen_centered_ime.mojom.h"
+#include "pen_browser/pen_internal_scheme.h"
 
 namespace pen {
 
-inline constexpr char kInternalScheme[]="chromium";
 struct InternalPageRow {
   std::u16string text;
   base::RepeatingClosure action;
@@ -76,6 +76,7 @@ class InternalPage final : public content::WebContentsUserData<InternalPage>,
                bool dark,int top_padding,int edge_padding,std::string entry_key={},
                double scale=1,std::string layout="single");
   void SetInteractive(bool interactive);
+  bool IsDino() const {return route_==GURL(kDinoUrl);}
   void SetChangedCallback(base::RepeatingClosure changed);
   // Visible long-list rows of the current document, reported while scrolling.
   void SetVisibleRowsCallback(base::RepeatingCallback<void(int,int)> visible);

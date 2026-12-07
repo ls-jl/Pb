@@ -85,6 +85,9 @@ struct Window {
   OrientationBoundary* orientation_=nullptr;
   bool exiting_=false,closing_=false,pending_restart_=false,tabs_open_=false,pages_has_next_=true,dark_=false;
   bool panel_closing_=false,capsule_web_gesture_=true;
+  CapsuleHorizontalSwipe capsule_direct_swipe_;
+  bool capsule_direct_block_=false;
+  std::unique_ptr<int> proxy_test_;
   bool fullscreen_=false,recovery_needed_=false;
   int* editor_=nullptr;
   views::View scroll,dismiss,header;

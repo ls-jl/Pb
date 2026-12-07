@@ -6,6 +6,7 @@ namespace pen {
 std::u16string Localized(std::string_view id, bool english) {
   struct Message { const char* id; const char16_t* zh; const char16_t* en; };
   static constexpr Message messages[] = {
+    {"dino",u"小恐龙",u"Dinosaur game"},
     {"proxy",u"网络与代理",u"Network and proxy"},
     {"proxy_mode",u"连接方式",u"Connection mode"},
     {"proxy_system",u"跟随系统",u"System"},

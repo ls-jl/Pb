@@ -28,7 +28,7 @@ struct Keyboard {bool editing=false;bool IsAddressEditing()const{return editing;
 struct Window {
   Contents content;Field field;Keyboard keyboard;
   Contents* contents_=&content;Field* address_=&field;Keyboard* keyboard_=&keyboard;
-  bool internal=false;GURL internal_route_{"chromium://settings/"};std::u16string internal_title_=u"Settings";
+  bool internal=false;GURL internal_route_{"pb://settings/"};std::u16string internal_title_=u"Settings";
   bool InternalPageVisible()const{return internal;}
   std::u16string Text(const char*)const{return u"warning";}
   void UpdateCapsuleAddress();
@@ -37,7 +37,7 @@ PRODUCTION_METHODS
 int main(){
   Window w;w.internal=true;w.UpdateCapsuleAddress();
   // Internal pages show their title; the editable text stays the route.
-  assert(w.field.text==u"chromium://settings/" && w.field.title==u"Settings");
+  assert(w.field.text==u"pb://settings/" && w.field.title==u"Settings");
   w.internal=false;w.field.focus=true;w.UpdateCapsuleAddress();
   assert(w.field.text==u"https://fixture.test/" && w.field.title.empty());
   w.keyboard.editing=true;w.field.text=u"unfinished address";

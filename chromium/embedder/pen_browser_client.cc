@@ -266,6 +266,7 @@ void BrowserClient::OverrideWebPreferences(content::WebContents* contents, conte
                                           blink::web_pref::WebPreferences* prefs) {
   const auto& settings = static_cast<BrowserContext*>(contents->GetBrowserContext())->preferences();
   prefs->javascript_enabled = PreferenceEnabled(settings, "javascript_enabled");
+  if(auto* internal=InternalPage::FromWebContents(contents))prefs->javascript_enabled=internal->IsDino();
   prefs->force_dark_mode_enabled = false;
   prefs->preferred_color_scheme = ui::NativeTheme::GetInstanceForWeb()->preferred_color_scheme() == ui::NativeTheme::PreferredColorScheme::kDark ?
       blink::mojom::PreferredColorScheme::kDark : blink::mojom::PreferredColorScheme::kLight;

@@ -16,6 +16,7 @@
 #include "pen_capsule.h"
 #include "pen_local_keyboard_theme.h"
 #include "pen_strings.h"
+#include "pen_internal_scheme.h"
 #include <tuple>
 using namespace pen;
 template<class T>using scoped_refptr=std::shared_ptr<T>;
@@ -71,6 +72,7 @@ struct WebElement {
   std::shared_ptr<Node> node;
   bool IsNull()const{return !node;}
   WebString GetAttribute(const char* name)const{return WebString(node->attributes[name]);}
+  void SetAttribute(const char* name,const WebString& value){node->attributes[name]=value.Utf8();}
 };
 struct WebDocument {GURL url;WebElement main;GURL Url()const{return url;}WebElement QuerySelector(const char*)const{return main;}};
 struct WebLocalFrame {
@@ -134,7 +136,9 @@ struct Contents {
   Frame* GetPrimaryMainFrame(){return &frame;}bool IsLoading()const{return loading;}bool IsCrashed()const{return crashed;}
   const GURL& GetLastCommittedURL()const{return frame.url;}
   auto& GetController(){return controller;}
+  unsigned preference_updates=0;void NotifyPreferencesChanged(){++preference_updates;}
 };
+std::string DinoPage(bool,bool,int,int,std::string_view){return "<!doctype html><title>fixture dino boundary</title>";}
 PRODUCTION_ROW;
 struct InternalPage {
   Contents contents;auto& GetWebContents(){return contents;}
@@ -165,7 +169,7 @@ void commit(InternalPage& page){
   content::NavigationHandle nav{&page.contents.frame};page.DidFinishNavigation(&nav);page.DidStopLoading();
 }
 int main(int argc,char** argv){
-  InternalPage page;const GURL route("chromium://settings/update");unsigned invoked=0;
+  InternalPage page;const GURL route("pb://settings/update");unsigned invoked=0;
   std::vector<InternalPageRow> rows{{u"0%",{},false,true,{},"progress"},{u"Cancel",[&]{invoked=1;},false,true,{},"cancel","one"}};
   auto present=[&]{page.Present(route,u"Updates",rows,false,60,8,"entry-one");};
   present();assert(page.contents.controller.loads==1);page.contents.loading=true;
@@ -177,7 +181,7 @@ int main(int argc,char** argv){
   const auto calls=sent.calls;present();assert(sent.calls==calls);
   rows[0].image=std::make_shared<base::RefCountedString>();rows[0].image->data="decoded fixture";
   rows[0].image_mime="image/png";rows[0].image_key=std::string(64,'a');rows[0].gallery=true;
-  present();assert(sent.rows[0]->image.starts_with("chromium://settings/.image/"+nonce+"/") && sent.rows[0]->gallery);
+  present();assert(sent.rows[0]->image.starts_with("pb://settings/.image/"+nonce+"/") && sent.rows[0]->gallery);
   assert(!page.contents.controller.reloads);
   rows[0].image_mime="image/svg+xml";present();assert(sent.rows[0]->image.empty());
   rows[0].image_mime="image/png";rows[0].image_key="../outside";present();assert(sent.rows[0]->image.empty());
@@ -205,7 +209,7 @@ int main(int argc,char** argv){
   assert(page.rows_[0].id==stable && !page.contents.controller.reloads);
   page.Dispatch(page.committed_document_,old_action);assert(invoked==2);
   page.Dispatch(page.committed_document_,page.tokens_by_id_.at(stable));assert(invoked==3);
-  page.Present(GURL("chromium://settings"),u"Settings",{},true,60,8,"entry-two");commit(page);
+  page.Present(GURL("pb://settings"),u"Settings",{},true,60,8,"entry-two");commit(page);
   assert(page.contents.controller.loads==2);
   present();assert(page.contents.controller.restores==1);commit(page);
   assert(page.nonce_==nonce&&page.contents.controller.loads==2);
@@ -221,6 +225,23 @@ int main(int argc,char** argv){
   send(route.spec(),"old");frame.parent=&frame;send(route.spec(),"current");
   frame.parent=nullptr;send("https://example.test/","current");
   assert(blink::dom_calls==1);
+  // An old scheme, even with a matching document URL, has no presentation authority.
+  frame.document.url=GURL("chromium://settings/update");send(frame.document.url.spec(),"current");
+  assert(blink::dom_calls==1);
+  frame.document.url=GURL(kDinoUrl);send(kDinoUrl,"current");
+  assert(blink::dom_calls==1 && frame.document.main.node->attributes["style"].find("--pb-top:0px")!=std::string::npos);
+  frame.document.main.node->attributes["style"]="unchanged";send(kDinoUrl,"old");
+  assert(frame.document.main.node->attributes["style"]=="unchanged");
+  {
+    InternalPage game;
+    game.Present(GURL(kDinoUrl),u"小恐龙",{},false,48,14);commit(game);
+    assert(game.contents.preference_updates==1 && game.contents.controller.loads==1);
+    game.Present(GURL(kDinoUrl),u"小恐龙",{},true,64,14);
+    assert(game.contents.preference_updates==1 && !game.contents.controller.reloads);
+    game.Present(GURL("pb://settings/"),u"设置",{},true,64,14);
+    assert(game.contents.preference_updates==2);
+  }
+  frame.document.url=route;
   // Same-title history entries must keep independent actions after sorting,
   // and a removed entry's old delete token must not address its replacement.
   {
@@ -229,7 +250,7 @@ int main(int argc,char** argv){
     std::vector<InternalPageRow> entries;
     for(int id=0;id<1024;++id)
       entries.push_back({u"Delete · Example",[&,id]{selected=id;},true,true,{},"delete:"+std::to_string(id)});
-    auto refresh=[&]{history.Present(GURL("chromium://history/"),u"History",entries,false,60,8);};
+    auto refresh=[&]{history.Present(GURL("pb://history/"),u"History",entries,false,60,8);};
     refresh();commit(history);
     auto token_for=[&](size_t i){return history.tokens_by_id_.at(history.rows_[i].id);};
     const auto first=token_for(0),last=token_for(entries.size()-1);
@@ -249,7 +270,7 @@ int main(int argc,char** argv){
     model[0].kind="section";model[1].kind="link";model[2].kind="toggle";model[2].checked=true;
     model[3].kind="choice";model[3].value=u"Off";model[4].kind="section";model[5].kind="link";
     model[6].kind="bogus";model[7].kind="primary";
-    cards.Present(GURL("chromium://settings/"),u"Settings",model,false,60,8,{},1.5,"wide");
+    cards.Present(GURL("pb://settings/"),u"Settings",model,false,60,8,{},1.5,"wide");
     assert(cards.rows_[1].edge=="first"&&cards.rows_[2].edge=="middle"&&cards.rows_[3].edge=="last");
     assert(cards.rows_[0].edge.empty()&&cards.rows_[5].edge=="first"&&cards.rows_[6].kind=="info");
     assert(cards.rows_[6].edge=="last"&&cards.rows_[7].edge.empty());
@@ -269,28 +290,28 @@ int main(int argc,char** argv){
       std::vector<InternalPageRow> groups{heading(),grouped("link",true),grouped("link"),grouped("link",true),
           grouped("link"),grouped("choice"),heading(),grouped("link",true),grouped("link"),grouped("link",true),
           heading(),grouped("link",true)};
-      InternalPage wide;wide.Present(GURL("chromium://settings/"),u"Settings",groups,false,60,8,{},1,"wide");
+      InternalPage wide;wide.Present(GURL("pb://settings/"),u"Settings",groups,false,60,8,{},1,"wide");
       std::vector<size_t> breaks;
       for(size_t i=0;i<wide.rows_.size();++i) if(wide.rows_[i].column_break) breaks.push_back(i);
       assert(breaks==std::vector<size_t>{6}&&wide.html_.find("data-break=true")!=std::string::npos);
-      InternalPage narrow;narrow.Present(GURL("chromium://settings/"),u"Settings",groups,false,60,8,{},1,"single");
+      InternalPage narrow;narrow.Present(GURL("pb://settings/"),u"Settings",groups,false,60,8,{},1,"single");
       assert(std::none_of(narrow.rows_.begin(),narrow.rows_.end(),[](const auto& r){return r.column_break;}));
       std::vector<InternalPageRow> single;
       for(int i=0;i<5;++i) single.push_back(grouped("toggle"));
-      InternalPage split;split.Present(GURL("chromium://settings/web"),u"Web",single,false,60,8,{},1,"compact");
+      InternalPage split;split.Present(GURL("pb://settings/web"),u"Web",single,false,60,8,{},1,"compact");
       assert(split.rows_[3].column_break&&split.rows_[2].edge=="last"&&split.rows_[3].edge=="first");
       assert(split.rows_[0].edge=="first"&&split.rows_[4].edge=="last");
       // A long explanation after the card balances against the whole card.
       std::vector<InternalPageRow> options{heading(),grouped("option"),grouped("option"),grouped("option")};
       InternalPageRow note{std::u16string(180,u'x'),{}};note.kind="note";options.push_back(note);
-      InternalPage choice;choice.Present(GURL("chromium://settings/proxy"),u"Proxy",options,false,60,8,{},1,"wide");
+      InternalPage choice;choice.Present(GURL("pb://settings/proxy"),u"Proxy",options,false,60,8,{},1,"wide");
       assert(choice.rows_[4].column_break&&choice.rows_[3].edge=="last");
       auto tiles=single;tiles[0].kind="tile";
-      InternalPage special;special.Present(GURL("chromium://settings/rotation"),u"Rotation",tiles,false,60,8,{},1,"wide");
+      InternalPage special;special.Present(GURL("pb://settings/rotation"),u"Rotation",tiles,false,60,8,{},1,"wide");
       assert(std::none_of(special.rows_.begin(),special.rows_.end(),[](const auto& r){return r.column_break;}));
     }
     InternalPage listing;
-    listing.Present(GURL("chromium://history/"),u"History",list,false,60,8);
+    listing.Present(GURL("pb://history/"),u"History",list,false,60,8);
     assert(listing.rows_[0].edge.empty()&&listing.rows_[1].edge=="first"&&listing.rows_[2].edge=="first");
     assert(listing.rows_[3].edge=="middle"&&listing.rows_[4].edge=="middle");
     assert(listing.rows_[5].edge=="last"&&listing.rows_[6].edge=="last");
@@ -301,9 +322,9 @@ int main(int argc,char** argv){
     auto& update=cards.contents.frame.provider.presentation;
     assert(update.scale==1.5f&&update.layout=="wide"&&update.rows[3]->kind=="choice"&&update.rows[3]->value=="Off");
     const auto loads=cards.contents.controller.loads;
-    cards.Present(GURL("chromium://settings/"),u"Settings",model,false,60,8,{},1.2,"bogus");
+    cards.Present(GURL("pb://settings/"),u"Settings",model,false,60,8,{},1.2,"bogus");
     assert(update.scale==1.2f&&update.layout=="single"&&cards.contents.controller.loads==loads);
-    cards.Present(GURL("chromium://settings/"),u"Settings",model,false,60,8,{},9,"compact");
+    cards.Present(GURL("pb://settings/"),u"Settings",model,false,60,8,{},9,"compact");
     assert(update.scale==1.f&&update.layout=="compact");
     // The capsule shows the title: the heading stays in the document but
     // takes no line of its own.
@@ -437,7 +458,7 @@ int main(int argc,char** argv){
       for(const auto& [name,title,path,build]:pages)
         for(bool dark:{false,true}) {
           InternalPage preview;
-          preview.Present(GURL("chromium://"+path),title,build(screen.width>screen.height),dark,
+          preview.Present(GURL("pb://"+path),title,build(screen.width>screen.height),dark,
                           navigation+12,14,{},scale,layout);
           const auto file=name+"-"+std::to_string(screen.width)+"x"+std::to_string(screen.height)+
               "-dpi"+std::to_string(dpi)+(dark?"-dark":"-light")+".html";

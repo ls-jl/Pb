@@ -1,0 +1,43 @@
+diff --git a/third_party/blink/renderer/core/exported/web_element.cc b/third_party/blink/renderer/core/exported/web_element.cc
+--- a/third_party/blink/renderer/core/exported/web_element.cc
++++ b/third_party/blink/renderer/core/exported/web_element.cc
+@@ -573,6 +573,6 @@
+   Element* main = web_main;
+   const auto layout_name = layout.Utf8();
+-  if (!main || !main->GetDocument().Url().ProtocolIs("chromium") ||
++  if (!main || !main->GetDocument().Url().ProtocolIs("pb") ||
+       !main->GetDocument().GetFrame() ||
+       !main->GetDocument().GetFrame()->IsOutermostMainFrame() ||
+       owner.IsEmpty() || rows.size() > 4096 || !(scale >= 0.5 && scale <= 3) ||
+@@ -590,5 +590,5 @@
+     const auto label = row.label.Utf8();
+     const auto href = row.href.Utf8();
+     const auto image = row.image.Utf8();
+-    const auto image_prefix = "chromium://" + doc.Url().Host().Utf8() +
++    const auto image_prefix = "pb://" + doc.Url().Host().Utf8() +
+         "/.image/" + owner.Utf8() + "/";
+@@ -612,7 +612,7 @@
+         id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-") != std::string::npos ||
+         !ids.insert(AtomicString(row.id)).is_new_entry ||
+         label.size() + href.size() + text > 512 * 1024 - total ||
+-        (!href.empty() && !KURL(row.href).ProtocolIs("chromium")))
++        (!href.empty() && !KURL(row.href).ProtocolIs("pb")))
+       return false;
+     total += label.size() + href.size() + text;
+   }
+@@ -755,6 +755,6 @@
+   Element* main = web_main;
+   if (!main || !first || !last ||
+-      !main->GetDocument().Url().ProtocolIs("chromium") ||
++      !main->GetDocument().Url().ProtocolIs("pb") ||
+       !main->GetDocument().GetFrame() ||
+       !main->GetDocument().GetFrame()->IsOutermostMainFrame() ||
+       !main->GetDocument().domWindow())
+diff --git a/components/neterror/resources/dino_game/offline.ts b/components/neterror/resources/dino_game/offline.ts
+--- a/components/neterror/resources/dino_game/offline.ts
++++ b/components/neterror/resources/dino_game/offline.ts
+@@ -139,3 +139,3 @@
+-const ARCADE_MODE_URL: string = 'chrome://dino/';
++const ARCADE_MODE_URL: string = 'pb://dino/';
+ 
+ const RESOURCE_POSTFIX: string = 'offline-resources-';

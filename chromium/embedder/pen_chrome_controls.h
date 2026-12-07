@@ -26,7 +26,7 @@ class CapsuleAddressField final : public views::Textfield {
     if (warning_!=value) { warning_=value;SchedulePaint(); }
   }
   // Internal pages: shown instead of the address while the field is not
-  // being edited (the text stays the chromium:// route). Empty for web pages.
+  // being edited (the text stays the pb:// route). Empty for web pages.
   void SetDisplayTitle(std::u16string title) {
     if (display_title_!=title) { display_title_=std::move(title);domain_.clear();SchedulePaint(); }
   }
