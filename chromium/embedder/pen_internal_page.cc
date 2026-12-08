@@ -523,6 +523,10 @@ void InternalPage::Present(const GURL& route,std::u16string title,std::vector<In
         "left:1rem;top:50%;transform:translateY(-50%);width:2.5rem;height:2.5rem;border-radius:.75rem;"
         "align-items:center;justify-content:center;content:attr(data-value);background:var(--accent-soft);"
         "color:var(--accent-text);font-size:1.125rem;font-weight:600;line-height:1}"
+        "html #pen-rows:has(>a[data-kind=remove])>a[data-kind=site][data-index]::after{white-space:nowrap}"
+        // A checked site is unencrypted (store sources): a warning-colored tile.
+        "html #pen-rows:has(>a[data-kind=remove])>a[data-kind=site][data-index][data-checked=true]::before{"
+        "background:var(--danger-soft);color:var(--danger)}"
         "html #pen-rows:has(>a[data-kind=remove])>a[data-kind=site][data-edge=middle],"
         "html #pen-rows:has(>a[data-kind=remove])>a[data-kind=site][data-edge=last]{"
         "background:linear-gradient(var(--hairline),var(--hairline)) no-repeat 4.25rem 0/calc(100% - 4.25rem) 1px,var(--card)}"

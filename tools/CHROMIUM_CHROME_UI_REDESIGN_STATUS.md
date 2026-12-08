@@ -210,6 +210,18 @@ conditions, ids and action keys are unchanged unless noted.
   primary/danger button become quiet text buttons; in two-column layouts a
   main button starts a row on the left (not beside the calibration figure).
 
+### Store Sources (2026-12-07)
+
+- Sources page: an explanation note, `已添加的来源 · N / 32`, one `site`
+  card per source (letter tile, full root; "in use" for the store's current
+  source, "unencrypted" with a red tile for HTTP) with its remove x, then
+  add as `primary` (disabled with a note at 32). No sources: `empty` with a
+  hint. Ids, edit/remove actions and the HTTP/remove confirmations are
+  unchanged. Site rows in remove lists keep their detail on one line.
+- Native edit panel (all text edits): errors appear in red under the field
+  instead of in the title, `store_source` shows what to enter, and a
+  primary Save button does what the keyboard's enter does.
+
 ### Native Surfaces (2026-12-07)
 
 The four Views surfaces that are not internal pages now use the chrome

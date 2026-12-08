@@ -111,10 +111,25 @@ std::vector<InternalPageRow> Window::BuildStoreRows() {
     return base::UTF8ToUTF16(label);
   };
   if(panel_==Panel::kStoreSources) {
-    // One row per source (tap edits, x removes); switching happens in the store.
+    // What a source is, then one site card per source (letter tile, full
+    // root, "in use" / "unencrypted" marks; tap edits, x removes), then add.
+    // Switching happens in the store. Ids and actions are unchanged.
+    row("about",Text("store_sources_hint"));style("note");
+    if(catalog_sources_saving_){row("saving",Text("busy"));style("loading");}
+    if(!catalog_sources_.empty()) {
+      row("section:list",Text("store_sources_section_list")+u" · "+
+          base::NumberToString16(catalog_sources_.size())+u" / 32");
+      style("section");
+    }
     for(const auto& source:catalog_sources_) {
-      row(source.id,host(source.root),base::BindRepeating(&Window::EditStoreSource,weak,source.root.spec()),{},!catalog_sources_saving_);
-      style("link",base::UTF8ToUTF16(source.root.spec()));
+      const auto name=host(source.root);
+      row(source.id,name,base::BindRepeating(&Window::EditStoreSource,weak,source.root.spec()),{},!catalog_sources_saving_);
+      std::u16string detail=base::UTF8ToUTF16(source.root.spec());
+      if(source.root.SchemeIs("http")) detail=Text("store_source_plain")+u" · "+detail;
+      if(catalog_ && catalog_->source().id==source.id) detail=Text("store_source_current")+u" · "+detail;
+      style("site",std::move(detail),SiteMark(name,source.root.host()),source.root.SchemeIs("http"));
+      // The list position draws the site card with its tile (as bookmarks).
+      rows.back().index=static_cast<int>(&source-catalog_sources_.data());
       row(source.id+":delete",Text("delete"),base::BindRepeating([](base::WeakPtr<Window> w,std::string id){
         if(!w || w->catalog_sources_saving_)return;const auto epoch=w->panel_epoch_;
         w->dialogs_->ShowNative(w->Text("store_remove_source"),w->Text("store_remove_notice"),
@@ -125,9 +140,12 @@ std::vector<InternalPageRow> Window::BuildStoreRows() {
       },weak,source.id),{},!catalog_sources_saving_);
       style("remove");
     }
-    if(catalog_sources_.empty()){row("empty",Text("store_no_sources"));style("note");}
-    row("add",Text("store_add_source"),base::BindRepeating(&Window::EditStoreSource,weak,std::string()),{},!catalog_sources_saving_);
+    if(catalog_sources_.empty()){row("empty",Text("store_no_sources"));style("empty",Text("store_sources_empty_hint"));}
+    const bool full=catalog_sources_.size()>=32;
+    row("add",Text("store_add_source"),base::BindRepeating(&Window::EditStoreSource,weak,std::string()),{},
+        !catalog_sources_saving_ && !full);
     style("primary",{},{},catalog_sources_saving_);
+    if(full){row("full",Text("store_sources_full"));style("note");}
     return rows;
   }
   if(!catalog_) {

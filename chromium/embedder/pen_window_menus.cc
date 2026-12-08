@@ -1187,7 +1187,8 @@ void Window::RebuildPanel(int scroll_offset) {
     back->SetImageModel(views::Button::STATE_NORMAL,ui::ImageModel::FromVectorIcon(
         vector_icons::kArrowBackIcon,Foreground(dark_),UiDp(22,native_scale)));
     auto caption=Text(panel_==Panel::kChoice?choice_key_.c_str():panel_==Panel::kEdit?edit_kind_.c_str():PanelName(panel_));
-    if(!status_.empty()) caption+=u"  "+status_;
+    // The edit panel shows its error under the field, not in the title.
+    if(!status_.empty() && panel_!=Panel::kEdit) caption+=u"  "+status_;
     auto* title=panel_header_->AddChildView(std::make_unique<views::Label>(caption));
     title->SetEnabledColor(Foreground(dark_));
     title->SetFontList(ChromeFont(native_scale,18,true));
@@ -1983,6 +1984,26 @@ void Window::RebuildPanel(int scroll_offset) {
       editor_->SetTextInputType(edit_kind_=="home_url"||edit_kind_=="custom_search_template"||edit_kind_=="store_source"||edit_kind_=="proxy_server"?ui::TEXT_INPUT_TYPE_URL:ui::TEXT_INPUT_TYPE_TEXT);
       editor_->SetAccessibleName(Text(edit_kind_.c_str()));
       if(keyboard_) keyboard_->RegisterEditor(editor_,edit_kind_,base::BindRepeating(&Window::ConfirmEdit,base::Unretained(this),edit_kind_));
+      {
+        // Below the field: the error (red), what to enter, and a save button
+        // doing what the keyboard's enter does.
+        auto paragraph=[&](std::u16string text,SkColor color) {
+          auto* label=list->AddChildView(std::make_unique<views::Label>(std::move(text)));
+          label->SetMultiLine(true);label->SetAllowCharacterBreak(true);
+          label->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+          label->SetFontList(ChromeFont(native_scale,14));label->SetEnabledColor(color);
+          label->SizeToFit(std::max(1,root_->width()-2*kPageToolsPadding));
+        };
+        const auto palette=ChromePalette(dark_);
+        if(!status_.empty()) paragraph(status_,palette.danger);
+        if(edit_kind_=="store_source") paragraph(Text("store_source_hint"),palette.muted);
+        row(Text("save"),base::BindRepeating([](base::WeakPtr<Window> window,std::string kind) {
+          if(window && window->panel_==Panel::kEdit && window->edit_kind_==kind && window->editor_)
+            window->ConfirmEdit(kind,std::u16string(window->editor_->GetText()));
+        },weak_factory_.GetWeakPtr(),edit_kind_));
+        StyleChromeButton(static_cast<views::MdTextButton*>(list->children().back()),dark_,native_scale,
+                          ChromeButtonRole::kPrimary);
+      }
       break;
     default:break;
   }
