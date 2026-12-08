@@ -1,0 +1,45 @@
+diff --git a/ui/gfx/render_text.cc b/ui/gfx/render_text.cc
+--- a/ui/gfx/render_text.cc
++++ b/ui/gfx/render_text.cc
+@@ -1645,3 +1645,41 @@
+   display_text_direction_ = base::i18n::UNKNOWN_DIRECTION;
+ 
++  // Plain ASCII with uniform attributes has an identity grapheme mapping.
++  // Avoid rebuilding every BreakList once per character on each key press.
++  // Keep controls, styled ranges, Unicode, elision and passwords on the
++  // general path below.
++  const auto uniform = [](const auto& list) {
++    return list.breaks().size() == 1;
++  };
++  if (!text_.empty() && !obscured_ && !composition_range_.IsValid() &&
++      uniform(elidings_) && !elidings_.breaks().front().second &&
++      uniform(colors_) && uniform(baselines_) && uniform(font_size_overrides_) &&
++      uniform(resolved_typefaces_) && uniform(fill_styles_) &&
++      uniform(stroke_widths_) && uniform(weights_) &&
++      std::all_of(styles_.begin(), styles_.end(), uniform) &&
++      std::all_of(text_.begin(), text_.end(), [this](char16_t c) {
++        return (c >= u' ' && c <= u'~') || (multiline_ && c == u'\n');
++      })) {
++    TRACE_EVENT0("ui", "RenderText::PlainAsciiLayout");
++    const size_t length = truncate_length_ && text_.size() > truncate_length_
++        ? truncate_length_ : text_.size();
++    layout_text_.assign(text_.data(), length);
++    if (length < text_.size())
++      layout_text_.back() = kEllipsisCodepoint;
++    text_to_display_indices_.reserve(length);
++    for (size_t index = 0; index < length; ++index)
++      text_to_display_indices_.push_back({index, index});
++    layout_colors_ = colors_;
++    layout_baselines_ = baselines_;
++    layout_font_size_overrides_ = font_size_overrides_;
++    layout_resolved_typefaces_ = resolved_typefaces_;
++    layout_fill_styles_ = fill_styles_;
++    layout_stroke_widths_ = stroke_widths_;
++    layout_weights_ = weights_;
++    layout_styles_ = styles_;
++    UpdateLayoutStyleLengths(length);
++    layout_text_up_to_date_ = true;
++    return;
++  }
++
+   // Reset the previous layout text attributes. Allocate enough space for
