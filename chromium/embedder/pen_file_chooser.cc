@@ -150,7 +150,7 @@ void FileChooserView::Rebuild() {
     summary_ = label(reviewing_folder_ && folder_ ? base::NumberToString16(folder_->files.size()) +
         (english ? u" files; skipped links/special files: " : u" \u4e2a\u6587\u4ef6\uff1b\u8df3\u8fc7\u94fe\u63a5\u6216\u7279\u6b8a\u6587\u4ef6\uff1a") +
         base::NumberToString16(folder_->skipped) : (english ? u"Including subfolders" : u"\u5305\u542b\u5b50\u6587\u4ef6\u5939"));
-    summary_->SetTooltipText(summary_->GetText());
+    summary_->SetTooltipText(std::u16string(summary_->GetText()));
   } else {
     filter_ = button(show_all_ ? (english ? u"All files" : u"\u5168\u90e8\u6587\u4ef6") :
                    (english ? u"Requested types" : u"\u6307\u5b9a\u7c7b\u578b"),
