@@ -68,6 +68,13 @@ static void stable_pose(struct pen_rotation *r,int peer,int x,int y)
     sample.observed_ns=now-UINT64_C(100000000);
     assert(send(peer,&sample,sizeof(sample),0)==sizeof(sample));sensor_ready(r->sensor_fd,WL_EVENT_READABLE,r);
 }
+static void ready_sensor(struct pen_rotation *r,int sockets[2])
+{
+    assert(r->sensor_fd==-1);
+    assert(!socketpair(AF_UNIX,SOCK_SEQPACKET|SOCK_NONBLOCK,0,sockets));
+    r->sensor_fd=sockets[0];r->sensor_attempted=true;
+    sensor_status(r,PEN_SENSOR_OK);
+}
 int main(void)
 {
     char private[]="/tmp/pen-orient-private-XXXXXX",ipc[]="/tmp/pen-orient-ipc-XXXXXX";
@@ -87,6 +94,7 @@ int main(void)
     struct weston_output output={.compositor=&compositor};
     wl_list_init(&output.head_list);
     struct pen_rotation *r=pen_rotation_create(&output,NULL,output_idle,NULL);assert(r);
+    assert(r->state.sensor==PEN_SENSOR_CHECKING && !r->state.automatic && r->sensor_probe);
     sensor_exited(r,3<<8);assert(r->state.sensor==PEN_SENSOR_BUSY);
     sensor_exited(r,4<<8);assert(r->state.sensor==PEN_SENSOR_CONTROL_FAILED);
     sensor_exited(r,5<<8);assert(r->state.sensor==PEN_SENSOR_READ_FAILED);
@@ -100,6 +108,10 @@ int main(void)
     r->sensor_fd=samples[0];r->sensor_pid=-1;
     sensor_ready(r->sensor_fd,WL_EVENT_READABLE|WL_EVENT_HANGUP,r);
     assert(r->state.sensor==PEN_SENSOR_BUSY && r->sensor_fd==-1);
+    request(r,PEN_ORIENT_AUTO,0);
+    assert(!r->prefs.automatic && !r->state.automatic && r->state.reason==PEN_ORIENT_UNAVAILABLE);
+    request(r,PEN_ORIENT_CALIBRATE,0);
+    assert(r->state.calibration_step==PEN_CALIBRATION_NONE && r->state.reason==PEN_ORIENT_UNAVAILABLE);
     r->prefs.automatic=0;
     request(r,PEN_ORIENT_LOCK,0);
     assert(!r->state.automatic && !r->prefs.calibrated && r->state.reason==PEN_ORIENT_OK);
@@ -128,7 +140,11 @@ int main(void)
     request(r,PEN_ORIENT_MANUAL,0);acknowledge(r,r->state.epoch);
     assert(transforms==3);r->started=now_ns()-PEN_ORIENTATION_DEADLINE_NS;tick(r);
     assert(r->state.phase==PEN_ORIENT_ROLLBACK && blocked && r->state.mode==3);
-    acknowledge(r,r->state.epoch);configuration_ready=true;
+    /* A delayed rollback ack must still restore the committed geometry. The
+     * timeout must not permanently shadow every subsequent valid UI reply. */
+    r->started=now_ns()-PEN_ORIENTATION_DEADLINE_NS;tick(r);
+    assert(r->state.phase==PEN_ORIENT_ROLLBACK && !r->applied);
+    acknowledge(r,r->state.epoch);assert(r->applied);configuration_ready=true;
     assert(pen_rotation_repaint(r));pen_rotation_presented(r,r->state.epoch);
     assert(r->state.mode==3 && r->state.phase==PEN_ORIENT_IDLE && !blocked && transforms==4);
     /* Do not repurpose an in-flight candidate when its deadline expires. */
@@ -147,6 +163,7 @@ int main(void)
     focus=false;tick(r);assert(r->state.mode==3 && !blocked && r->state.reason==PEN_ORIENT_INTERRUPTED);
     /* An animation advances on actual presentations, not UI ticks. Its final
      * pose must be painted and presented before mode/lock/input can commit. */
+    int manual_sensor[2];ready_sensor(r,manual_sensor);
     focus=true;r->prefs.automatic=1;r->state.automatic=1;
     request(r,PEN_ORIENT_MANUAL,0);
     acknowledge_motion(r,r->state.epoch,99);assert(!r->applied);
@@ -163,6 +180,7 @@ int main(void)
     assert(pen_rotation_repaint(r));pen_rotation_presented(r,r->state.epoch-1);assert(blocked);
     pen_rotation_presented(r,r->state.epoch);
     assert(r->state.phase==PEN_ORIENT_IDLE && r->state.mode==0 && !blocked && !r->prefs.automatic);
+    close(manual_sensor[1]);
     /* Home during a partial pose requests an unanimated, acknowledged rollback. */
     request(r,PEN_ORIENT_MANUAL,2);acknowledge_motion(r,r->state.epoch,PEN_ORIENTATION_ANIMATION_MS);
     assert(configured_delta==-180);configuration_ready=true;
@@ -184,6 +202,7 @@ int main(void)
     /* Ready/Done each arm one measured pose. An extra click cannot skip a
      * pose, Home makes it retryable, and unlocked success queues its result. */
     r->prefs.automatic=1;r->state.automatic=1;
+    int gravity[2];ready_sensor(r,gravity);
     request(r,PEN_ORIENT_CALIBRATE,0);
     assert(r->state.calibration_step==PEN_CALIBRATION_UPRIGHT);
     request(r,PEN_ORIENT_CALIBRATE_NEXT,0);
@@ -191,9 +210,9 @@ int main(void)
     request(r,PEN_ORIENT_CALIBRATE_NEXT,0);
     assert(r->state.calibration_step==PEN_CALIBRATION_CAPTURE_FIRST);
     focus=false;tick(r);assert(r->state.calibration_step==PEN_CALIBRATION_UPRIGHT);
+    close(gravity[1]);
     focus=true;
-    int gravity[2];assert(!socketpair(AF_UNIX,SOCK_SEQPACKET|SOCK_NONBLOCK,0,gravity));
-    r->sensor_fd=gravity[0];r->sensor_attempted=true;
+    ready_sensor(r,gravity);
     stable_pose(r,gravity[1],0,1024);
     r->sample.observed_ns-=UINT64_C(500000000);r->filter.last_ns=r->sample.observed_ns;
     request(r,PEN_ORIENT_CALIBRATE_NEXT,0);
@@ -214,9 +233,7 @@ int main(void)
     tick(r);assert(r->state.phase==PEN_ORIENT_IDLE && r->state.mode==1 && r->state.automatic);
     close(gravity[1]);stop_sensor(r);
     /* Calibrating in locked mode records mapping but never auto-rotates. */
-    request(r,PEN_ORIENT_LOCK,0);request(r,PEN_ORIENT_CALIBRATE,0);
-    assert(!socketpair(AF_UNIX,SOCK_SEQPACKET|SOCK_NONBLOCK,0,gravity));
-    r->sensor_fd=gravity[0];r->sensor_attempted=true;
+    request(r,PEN_ORIENT_LOCK,0);ready_sensor(r,gravity);request(r,PEN_ORIENT_CALIBRATE,0);
     /* Stable samples acquired before Ready (including the button's contact)
      * are reused without another 600 ms wait. Still no automatic rotation. */
     contacts=true;stable_pose(r,gravity[1],0,1024);
@@ -242,8 +259,35 @@ int main(void)
     tick(r);assert(r->sensor_fd==-1 && !r->sensor_attempted);
     focus=false;tick(r);
     assert(pen_orientation_read(r->ipc,"web-sensor-sample.v1",&web,sizeof(web)) && web.status==PEN_WEB_SENSOR_BLOCKED);
+    close(gravity[1]);ready_sensor(r,gravity);
     focus=true;request(r,PEN_ORIENT_CALIBRATE,0);focus=false;request(r,PEN_ORIENT_CALIBRATE_CANCEL,0);
     assert(r->state.calibration_step==PEN_CALIBRATION_NONE && !r->prefs.automatic);
+    close(gravity[1]);
+    pen_rotation_destroy(r);
+    /* A saved direction lock still probes once, without enabling automatic
+     * mode. A positive sample enables the control; a stalled probe is bounded. */
+    focus=true;r=pen_rotation_create(&output,NULL,output_idle,NULL);assert(r);
+    assert(r->sensor_probe && !r->state.automatic && r->state.sensor==PEN_SENSOR_CHECKING);
+    assert(!socketpair(AF_UNIX,SOCK_SEQPACKET|SOCK_NONBLOCK,0,gravity));
+    r->sensor_fd=gravity[0];r->sensor_attempted=true;
+    stable_pose(r,gravity[1],0,1024);
+    assert(pen_orientation_sensor_available(&r->state) && !r->state.automatic && !r->sensor_probe);
+    tick(r);assert(r->sensor_fd==-1);close(gravity[1]);
+    ready_sensor(r,gravity);request(r,PEN_ORIENT_AUTO,0);
+    assert(r->state.automatic && r->prefs.automatic);
+    sensor_status(r,PEN_SENSOR_READ_FAILED);tick(r);
+    assert(!r->state.automatic && !r->prefs.automatic && r->sensor_fd==-1);close(gravity[1]);
+    ready_sensor(r,gravity);r->sensor_probe=true;
+    r->sensor_probe_started=now_ns()-PEN_ORIENTATION_DEADLINE_NS;
+    tick(r);assert(r->state.sensor==PEN_SENSOR_READ_FAILED && !r->sensor_probe && r->sensor_fd==-1);
+    close(gravity[1]);
+    /* Returning from a competing application rechecks capability once, but
+     * never re-enables automatic mode without another user request. */
+    focus=false;tick(r);focus=true;
+    assert(!socketpair(AF_UNIX,SOCK_SEQPACKET|SOCK_NONBLOCK,0,gravity));r->sensor_fd=gravity[0];
+    tick(r);assert(r->sensor_probe && r->state.sensor==PEN_SENSOR_CHECKING && !r->state.automatic);
+    stable_pose(r,gravity[1],0,1024);tick(r);
+    assert(!r->sensor_probe && pen_orientation_sensor_available(&r->state) && !r->state.automatic);
     close(gravity[1]);
     pen_rotation_destroy(r);wl_display_destroy(display);
     remove_directory(private);remove_directory(ipc);

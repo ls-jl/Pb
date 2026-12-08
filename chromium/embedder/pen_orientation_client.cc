@@ -46,7 +46,7 @@ std::optional<pen_orientation_state> ReadState(const std::string& directory,
       state.magic==PEN_ORIENTATION_MAGIC && state.version==1 && state.generation==generation &&
       generation && state.epoch && state.mode<4 && state.target<4 &&
       state.phase<=PEN_ORIENT_ROLLBACK && state.automatic<=1 && state.calibration_step<=PEN_CALIBRATION_CAPTURE_SECOND &&
-      state.sensor<=PEN_SENSOR_HELPER_FAILED && state.reason<=PEN_ORIENT_INTERRUPTED && session.size()==32 &&
+      state.sensor<=PEN_SENSOR_CHECKING && state.reason<=PEN_ORIENT_INTERRUPTED && session.size()==32 &&
       std::ranges::equal(base::span(state.session),session) && pen_orientation_geometry_valid(&state.geometry);
   return valid?std::optional(state):std::nullopt;
 }
@@ -102,6 +102,8 @@ void OrientationClient::Read(std::optional<pen_orientation_state> state) {
 }
 void OrientationClient::Request(unsigned action,unsigned mode) {
   if(!state_ || sequence_==UINT32_MAX)return;
+  if((action==PEN_ORIENT_AUTO || action==PEN_ORIENT_CALIBRATE) &&
+     !pen_orientation_sensor_available(&*state_))return;
   pen_orientation_request request{};request.magic=PEN_ORIENTATION_MAGIC;request.version=1;
   request.generation=generation_;request.sequence=++sequence_;request.action=action;request.mode=mode;
   base::span(request.session).copy_from(base::span(session_));

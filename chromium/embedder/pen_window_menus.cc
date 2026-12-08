@@ -1376,7 +1376,8 @@ void Window::RebuildPanel(int scroll_offset) {
       auto* rotation_button=rotation->AddChildView(std::make_unique<views::MdTextButton>(
           base::BindRepeating(&Window::ToggleOrientationLock,weak_factory_.GetWeakPtr()),
           Text(automatic?"rotation_lock":"auto_rotation")));
-      rotation_button->SetEnabled(orientation_ && orientation_->state().has_value());
+      rotation_button->SetEnabled(orientation_ && orientation_->state() &&
+          (automatic || pen_orientation_sensor_available(&*orientation_->state())));
       rotation_button->SetImageModel(views::Button::STATE_NORMAL,ui::ImageModel::FromVectorIcon(
           automatic?vector_icons::kLockIcon:vector_icons::kSyncIcon,Foreground(dark_),20));
       rotation_button->SetTooltipText(Text(automatic?"rotation_lock":"auto_rotation"));
@@ -1829,7 +1830,8 @@ void Window::RebuildPanel(int scroll_offset) {
       bool failed=!state;
       if(state) {
         status=state->sensor==PEN_SENSOR_UNAVAILABLE?"rotation_sensor_unavailable":
-            state->sensor==PEN_SENSOR_BUSY && (state->automatic || pen_orientation_calibrating(state->calibration_step))?"rotation_sensor_busy":
+            state->sensor==PEN_SENSOR_CHECKING?"rotation_sensor_checking":
+            state->sensor==PEN_SENSOR_BUSY?"rotation_sensor_busy":
             state->sensor==PEN_SENSOR_CONTROL_FAILED?"rotation_sensor_control_failed":
             state->sensor==PEN_SENSOR_READ_FAILED?"rotation_sensor_read_failed":
             state->sensor==PEN_SENSOR_RESTORE_FAILED?"rotation_sensor_restore_failed":
@@ -1844,6 +1846,7 @@ void Window::RebuildPanel(int scroll_offset) {
             state->automatic?"auto_rotation":"rotation_locked";
         const std::string_view name(status);
         failed=name!="auto_rotation" && name!="rotation_locked" && name!="rotation_changing" &&
+            name!="rotation_sensor_checking" &&
             name!="rotation_calibration_done" && name!="rotation_calibration_required";
       }
       // No status card: the toggle and the selected tile already show the
@@ -1856,13 +1859,13 @@ void Window::RebuildPanel(int scroll_offset) {
         style("alert",{},{},!failed);
       }
       row(Text("auto_rotation"),base::BindRepeating(&Window::ToggleOrientationLock,weak_factory_.GetWeakPtr()),
-          false,state.has_value());
-      style("toggle",name=="rotation_changing" || name=="rotation_calibration_done"?Text(status):
+          false,state && (state->automatic || pen_orientation_sensor_available(&*state)));
+      style("toggle",name=="rotation_changing" || name=="rotation_calibration_done" || name=="rotation_sensor_checking"?Text(status):
           std::u16string(),{},state && state->automatic);
       if(state) {
         row(Text("rotation_calibrate"),base::BindRepeating([](Window* w){
           if(w->orientation_)w->orientation_->Request(PEN_ORIENT_CALIBRATE);
-        },base::Unretained(this)),false,state->sensor!=PEN_SENSOR_UNAVAILABLE);
+        },base::Unretained(this)),false,pen_orientation_sensor_available(&*state) && state->phase==PEN_ORIENT_IDLE);
         style("link",Text("rotation_calibrate_hint"));
       }
       section("rotation_fixed");

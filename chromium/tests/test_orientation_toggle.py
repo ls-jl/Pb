@@ -1,0 +1,48 @@
+"""Execute the production toggle handler with sensor/IPC boundaries mocked."""
+from pathlib import Path
+import os
+import subprocess
+import tempfile
+from test_mpp_video_encoder_rates import method
+
+root = Path(__file__).resolve().parents[2]
+actual = method((root / 'chromium/embedder/pen_window.cc').read_text(),
+                'void Window::ToggleOrientationLock(')
+fixture = r'''
+#include "pen-orientation.h"
+#include <cassert>
+#include <optional>
+struct Orientation {
+  std::optional<pen_orientation_state> value;
+  unsigned calls = 0, action = 0;
+  const std::optional<pen_orientation_state>& state() { return value; }
+  void Request(unsigned v) { ++calls; action = v; }
+};
+struct Window { Orientation* orientation_ = nullptr; void ToggleOrientationLock(); };
+PRODUCTION
+int main() {
+  Window window; window.ToggleOrientationLock();
+  Orientation client; window.orientation_ = &client;
+  window.ToggleOrientationLock(); assert(!client.calls);
+  client.value.emplace();
+  for (unsigned sensor = PEN_SENSOR_OK; sensor <= PEN_SENSOR_CHECKING; ++sensor) {
+    client.value->sensor = sensor; client.value->automatic = 0; client.calls = 0;
+    window.ToggleOrientationLock();
+    assert(client.calls == (sensor == PEN_SENSOR_OK ? 1u : 0u));
+    if (client.calls) assert(client.action == PEN_ORIENT_AUTO);
+    client.value->automatic = 1; client.calls = 0;
+    window.ToggleOrientationLock();
+    assert(client.calls == 1 && client.action == PEN_ORIENT_LOCK);
+  }
+}
+'''
+with tempfile.TemporaryDirectory(prefix='pb-orientation-toggle-') as temporary:
+    path = Path(temporary)
+    (path / 'test.cc').write_text(fixture.replace('PRODUCTION', actual))
+    subprocess.run(['c++', '-std=c++20', '-Wall', '-Wextra', '-Werror', '-O1', '-g',
+                    '-fsanitize=address,undefined', '-fno-pie', '-no-pie',
+                    '-I' + str(root / 'chromium/shared'), str(path / 'test.cc'),
+                    '-o', str(path / 'test')], check=True)
+    subprocess.run([str(path / 'test')], check=True, env=dict(os.environ,
+        ASAN_OPTIONS='detect_leaks=1:halt_on_error=1', UBSAN_OPTIONS='halt_on_error=1'))
+print('Production rotation toggle: unavailable/checking/error blocked, working sensor allowed, lock always allowed')

@@ -45,6 +45,11 @@ int main(void)
     ++table.modes[2].width;assert(!pen_orientation_table_valid(&table,session));
     --table.modes[2].width;table.reserved=1;assert(!pen_orientation_table_valid(&table,session));
     struct pen_orientation_state state={0};state.generation=3;memcpy(state.session,session,32);
+    assert(!pen_orientation_sensor_available(NULL));
+    for(unsigned sensor=PEN_SENSOR_OK;sensor<=PEN_SENSOR_CHECKING;++sensor) {
+        state.sensor=sensor;
+        assert(pen_orientation_sensor_available(&state)==(sensor==PEN_SENSOR_OK));
+    }
     for(unsigned i=0;i<4;++i) {
         state.mode=i;state.geometry=table.modes[i];
         assert(pen_orientation_native_landscape(&state));

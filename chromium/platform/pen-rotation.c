@@ -36,12 +36,13 @@ struct pen_rotation {
     void *data;
     uint64_t started;
     uint64_t calibration_deadline;
+    uint64_t sensor_probe_started;
     uint64_t animation_started;
     unsigned animation_ms;
     bool animation_final;
-    bool applied,painted,sensor_attempted,lock_after_present;
+    bool applied,painted,sensor_attempted,lock_after_present,sensor_probe;
     bool pending_manual;
-    bool cancel_requested,web_active;
+    bool cancel_requested,web_active,was_active;
     unsigned cancel_reason;
     int calibration_first,pending_mode,rejected_mode;
     unsigned calibration_mode;
@@ -55,6 +56,7 @@ static uint64_t now_ns(void)
 }
 static void publish(struct pen_rotation *r)
 {
+    r->state.automatic=r->prefs.automatic && pen_orientation_sensor_available(&r->state);
     if(memcmp(&r->state,&r->published,sizeof(r->state)) &&
        pen_orientation_write(r->ipc,"orientation-state.v1",&r->state,sizeof(r->state),false))
         r->published=r->state;
@@ -64,14 +66,22 @@ static bool save(struct pen_rotation *r)
     if(pen_orientation_write(r->directory,"orientation-preferences.v1",&r->prefs,sizeof(r->prefs),true))return true;
     r->state.reason=PEN_ORIENT_STORAGE;return false;
 }
+static void sensor_status(struct pen_rotation *r,unsigned status)
+{
+    if(r->state.sensor!=status)weston_log("Pen orientation sensor: status=%u\n",status);
+    r->state.sensor=status;r->sensor_probe=false;r->sensor_probe_started=0;
+    if(status==PEN_SENSOR_OK)return;
+    if(r->prefs.automatic){r->prefs.automatic=0;r->prefs.locked_mode=r->state.mode;save(r);}
+    if(!r->pending_manual)r->pending_mode=-1;
+    if(pen_orientation_calibrating(r->state.calibration_step))r->state.calibration_step=PEN_CALIBRATION_NONE;
+    r->calibration_deadline=0;
+}
 static void sensor_exited(struct pen_rotation *r,int status)
 {
     if(WIFEXITED(status) && WEXITSTATUS(status)==0)return;
     int code=WIFEXITED(status)?WEXITSTATUS(status):-1;
     unsigned sensor=pen_orientation_sensor_for_exit(code);
-    if(r->state.sensor==sensor)return;
-    r->state.sensor=sensor;
-    weston_log("Pen orientation sensor: status=%u\n",r->state.sensor);
+    sensor_status(r,sensor);
 }
 static void stop_sensor(struct pen_rotation *r)
 {
@@ -101,7 +111,8 @@ static void publish_web_sensor(struct pen_rotation *r,bool active)
     memcpy(value.session,r->state.session,32);
     value.status=!active || pen_orientation_calibrating(r->state.calibration_step)?PEN_WEB_SENSOR_BLOCKED:
         !r->web_active?PEN_WEB_SENSOR_WAITING:
-        r->state.sensor!=PEN_SENSOR_OK && r->state.sensor!=PEN_SENSOR_BUSY?PEN_WEB_SENSOR_UNAVAILABLE:
+        r->state.sensor==PEN_SENSOR_CHECKING?PEN_WEB_SENSOR_WAITING:
+        r->state.sensor!=PEN_SENSOR_OK?PEN_WEB_SENSOR_UNAVAILABLE:
         !r->prefs.calibrated?PEN_WEB_SENSOR_UNCALIBRATED:
         !r->sample.valid?PEN_WEB_SENSOR_WAITING:PEN_WEB_SENSOR_OK;
     if(value.status==PEN_WEB_SENSOR_OK) {
@@ -153,12 +164,11 @@ static int sensor_ready(int fd,uint32_t mask,void *data)
         if(bytes!=(ssize_t)sizeof(sample)){ended=true;break;}
         unsigned error=pen_orientation_sample_error(&sample);
         if(error){
-            r->state.sensor=error;reported=ended=true;
-            weston_log("Pen orientation sensor: status=%u\n",error);break;
+            sensor_status(r,error);reported=ended=true;break;
         }
         if(sample.valid!=1){ended=true;break;}
         r->sample=sample;
-        r->state.sensor=PEN_ORIENT_OK;
+        sensor_status(r,PEN_SENSOR_OK);
         const bool calibrating=pen_orientation_calibrating(r->state.calibration_step);
         if(!interactive(r) || (pen_input_has_contacts(r->input) && !calibrating)) {
             pen_orientation_filter_reset(&r->filter);
@@ -176,22 +186,23 @@ static int sensor_ready(int fd,uint32_t mask,void *data)
             if(mode!=r->rejected_mode){r->rejected_mode=-1;r->pending_mode=mode;}
         }
     }
-    if(ended){if(!reported)r->state.sensor=PEN_SENSOR_HELPER_FAILED;stop_sensor(r);}
+    if(ended){if(!reported)sensor_status(r,PEN_SENSOR_HELPER_FAILED);stop_sensor(r);}
     publish_web_sensor(r,interactive(r));publish(r);return 0;
 }
 static void start_sensor(struct pen_rotation *r)
 {
     if(r->sensor_attempted || r->sensor_fd>=0 || r->sensor_pid>0)return;
     r->sensor_attempted=true;
+    if(r->sensor_probe)r->sensor_probe_started=now_ns();
     const char *root=getenv("CHROMIUM_RUNTIME_ROOT");
     char helper[4096];
     int n=root?snprintf(helper,sizeof(helper),"%s/pen-orientation-sensor",root):-1;
-    if(access("/sys/kernel/gsensor/axis_data",R_OK)){r->state.sensor=PEN_SENSOR_UNAVAILABLE;return;}
-    if(n<1 || n>=(int)sizeof(helper) || access(helper,X_OK)){r->state.sensor=PEN_SENSOR_HELPER_FAILED;return;}
+    if(access("/sys/kernel/gsensor/axis_data",R_OK)){sensor_status(r,PEN_SENSOR_UNAVAILABLE);return;}
+    if(n<1 || n>=(int)sizeof(helper) || access(helper,X_OK)){sensor_status(r,PEN_SENSOR_HELPER_FAILED);return;}
     int control[2],samples[2];
-    if(pipe2(control,O_CLOEXEC)) {r->state.sensor=PEN_SENSOR_HELPER_FAILED;return;}
+    if(pipe2(control,O_CLOEXEC)) {sensor_status(r,PEN_SENSOR_HELPER_FAILED);return;}
     if(socketpair(AF_UNIX,SOCK_SEQPACKET|SOCK_NONBLOCK|SOCK_CLOEXEC,0,samples)) {
-        close(control[0]);close(control[1]);r->state.sensor=PEN_SENSOR_HELPER_FAILED;return;
+        close(control[0]);close(control[1]);sensor_status(r,PEN_SENSOR_HELPER_FAILED);return;
     }
     posix_spawn_file_actions_t actions;posix_spawn_file_actions_init(&actions);
     posix_spawn_file_actions_adddup2(&actions,control[0],STDIN_FILENO);
@@ -209,11 +220,11 @@ static void start_sensor(struct pen_rotation *r)
     pid_t pid=-1;int rc=posix_spawn(&pid,helper,&actions,&attributes,args,environment);
     posix_spawnattr_destroy(&attributes);
     posix_spawn_file_actions_destroy(&actions);close(control[0]);close(samples[1]);
-    if(rc){close(control[1]);close(samples[0]);r->state.sensor=PEN_SENSOR_HELPER_FAILED;return;}
+    if(rc){close(control[1]);close(samples[0]);sensor_status(r,PEN_SENSOR_HELPER_FAILED);return;}
     r->sensor_pid=pid;r->sensor_control=control[1];r->sensor_fd=samples[0];
     r->sensor_source=wl_event_loop_add_fd(wl_display_get_event_loop(r->output->compositor->wl_display),
         r->sensor_fd,WL_EVENT_READABLE,sensor_ready,r);
-    if(!r->sensor_source){r->state.sensor=PEN_SENSOR_HELPER_FAILED;stop_sensor(r);}
+    if(!r->sensor_source){sensor_status(r,PEN_SENSOR_HELPER_FAILED);stop_sensor(r);}
 }
 static void finish(struct pen_rotation *r,bool success)
 {
@@ -281,10 +292,12 @@ static void handle_request(struct pen_rotation *r)
         if(save(r))r->state.reason=PEN_ORIENT_OK;
         break;
     case PEN_ORIENT_AUTO:
+        if(!pen_orientation_sensor_available(&r->state)){r->state.reason=PEN_ORIENT_UNAVAILABLE;break;}
         r->rejected_mode=-1;
         r->pending_mode=-1;r->pending_manual=false;r->prefs.automatic=1;r->lock_after_present=false;
         r->state.reason=r->prefs.calibrated?PEN_ORIENT_OK:PEN_ORIENT_CALIBRATION_REQUIRED;save(r);break;
     case PEN_ORIENT_CALIBRATE:
+        if(!pen_orientation_sensor_available(&r->state)){r->state.reason=PEN_ORIENT_UNAVAILABLE;break;}
         if(r->state.phase!=PEN_ORIENT_IDLE){r->state.reason=PEN_ORIENT_BUSY;break;}
         r->state.calibration_step=PEN_CALIBRATION_UPRIGHT;r->pending_mode=-1;
         r->pending_manual=false;r->calibration_first=-1;r->calibration_mode=0;
@@ -322,17 +335,25 @@ static int tick(void *data)
         else if(done<0 && errno==ECHILD)r->sensor_pid=-1;
     }
     if(!r->shell)r->shell=weston_plugin_api_get(r->output->compositor,PEN_SHELL_GEOMETRY_API,sizeof(*r->shell));
-    handle_request(r);
     bool active=interactive(r);
+    if(active && !r->was_active && !r->sensor_probe && !pen_orientation_sensor_available(&r->state)) {
+        r->sensor_probe=true;r->sensor_attempted=false;r->state.sensor=PEN_SENSOR_CHECKING;
+    }
+    r->was_active=active;
+    handle_request(r);
     r->web_active=active && web_requested(r,now);
-    if(active && (r->prefs.automatic || pen_orientation_calibrating(r->state.calibration_step) || r->web_active))start_sensor(r);
+    if(active && (r->sensor_probe || r->prefs.automatic || pen_orientation_calibrating(r->state.calibration_step) || r->web_active))start_sensor(r);
     else {
-        stop_sensor(r);r->sample.valid=0;r->sensor_attempted=false;
+        stop_sensor(r);r->sample.valid=0;r->sensor_attempted=false;r->sensor_probe_started=0;
         if(!active){
             if(r->state.calibration_step==PEN_CALIBRATION_CAPTURE_FIRST)r->state.calibration_step=PEN_CALIBRATION_UPRIGHT;
             if(r->state.calibration_step==PEN_CALIBRATION_CAPTURE_SECOND)r->state.calibration_step=PEN_CALIBRATION_TURN;
             r->calibration_deadline=0;
         }
+    }
+    if(r->sensor_probe && r->sensor_probe_started && now>=r->sensor_probe_started &&
+       now-r->sensor_probe_started>=PEN_ORIENTATION_DEADLINE_NS) {
+        sensor_status(r,PEN_SENSOR_READ_FAILED);stop_sensor(r);
     }
     if(r->calibration_deadline && now>=r->calibration_deadline) {
         if(r->state.calibration_step==PEN_CALIBRATION_CAPTURE_FIRST)r->state.calibration_step=PEN_CALIBRATION_UPRIGHT;
@@ -342,13 +363,19 @@ static int tick(void *data)
     }
     publish_web_sensor(r,active);
     if(r->state.phase!=PEN_ORIENT_IDLE) {
+        /* A rollback keeps the last scanout while restoring its geometry.
+         * Record a late recovery, but still consume this epoch's valid ack;
+         * otherwise the deadline permanently blocks restoration. */
+        if(r->state.phase==PEN_ORIENT_ROLLBACK && now && now-r->started>=PEN_ORIENTATION_DEADLINE_NS)
+            r->state.reason=PEN_ORIENT_TIMEOUT;
         if(r->cancel_requested) {
             if(r->idle(r->data))rollback(r,r->cancel_reason,now);
         } else if(!active && r->state.phase==PEN_ORIENT_PREPARING)rollback(r,PEN_ORIENT_INTERRUPTED,now);
-        else if(now && now-r->started>=PEN_ORIENTATION_DEADLINE_NS) {
-            if(r->state.phase==PEN_ORIENT_PREPARING)rollback(r,PEN_ORIENT_TIMEOUT,now);
-            else {r->state.reason=PEN_ORIENT_TIMEOUT;publish(r);}
-        } else if(!r->applied && r->shell && r->idle(r->data)) {
+        else if(!r->prefs.automatic && !r->lock_after_present && r->state.phase==PEN_ORIENT_PREPARING)
+            rollback(r,PEN_ORIENT_UNAVAILABLE,now);
+        else if(r->state.phase==PEN_ORIENT_PREPARING && now && now-r->started>=PEN_ORIENTATION_DEADLINE_NS)
+            rollback(r,PEN_ORIENT_TIMEOUT,now);
+        else if(!r->applied && r->shell && r->idle(r->data)) {
             struct pen_orientation_ack ack;
             bool accepted=pen_orientation_read(r->ipc,"orientation-ui-ready.v1",&ack,sizeof(ack)) &&
                 ack.magic==PEN_ORIENTATION_MAGIC && ack.version==PEN_ORIENTATION_ACK_VERSION &&
@@ -418,9 +445,9 @@ struct pen_rotation *pen_rotation_create(struct weston_output *output,struct pen
     r->state.geometry=table.modes[table.initial];
     if(!pen_orientation_read(directory,"orientation-preferences.v1",&r->prefs,sizeof(r->prefs)) ||
        !pen_orientation_preferences_valid(&r->prefs))pen_orientation_preferences_init(&r->prefs,table.initial);
-    r->state.automatic=r->prefs.automatic;
+    r->state.automatic=0;r->sensor_probe=true;
     r->state.reason=r->prefs.calibrated?PEN_ORIENT_OK:PEN_ORIENT_CALIBRATION_REQUIRED;
-    r->state.sensor=PEN_ORIENT_BUSY;pen_orientation_filter_reset(&r->filter);
+    r->state.sensor=PEN_SENSOR_CHECKING;pen_orientation_filter_reset(&r->filter);
     r->timer=wl_event_loop_add_timer(wl_display_get_event_loop(output->compositor->wl_display),tick,r);
     if(!r->timer){pen_rotation_destroy(r);return NULL;}
     publish(r);wl_event_source_timer_update(r->timer,50);return r;

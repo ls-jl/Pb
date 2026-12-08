@@ -35,7 +35,8 @@ enum pen_orientation_reason { PEN_ORIENT_OK, PEN_ORIENT_UNAVAILABLE, PEN_ORIENT_
     PEN_ORIENT_CALIBRATION_REQUIRED, PEN_ORIENT_INVALID_SAMPLE, PEN_ORIENT_TIMEOUT,
     PEN_ORIENT_INVALID_GEOMETRY, PEN_ORIENT_STORAGE, PEN_ORIENT_INTERRUPTED };
 enum pen_orientation_sensor { PEN_SENSOR_OK, PEN_SENSOR_UNAVAILABLE, PEN_SENSOR_BUSY,
-    PEN_SENSOR_CONTROL_FAILED, PEN_SENSOR_READ_FAILED, PEN_SENSOR_RESTORE_FAILED, PEN_SENSOR_HELPER_FAILED };
+    PEN_SENSOR_CONTROL_FAILED, PEN_SENSOR_READ_FAILED, PEN_SENSOR_RESTORE_FAILED, PEN_SENSOR_HELPER_FAILED,
+    PEN_SENSOR_CHECKING };
 enum pen_orientation_calibration { PEN_CALIBRATION_NONE, PEN_CALIBRATION_UPRIGHT,
     PEN_CALIBRATION_TURN, PEN_CALIBRATION_DONE, PEN_CALIBRATION_CAPTURE_FIRST, PEN_CALIBRATION_CAPTURE_SECOND };
 static inline bool pen_orientation_calibrating(unsigned step)
@@ -81,6 +82,8 @@ struct pen_orientation_state {
 #endif
 };
 struct pen_orientation_sample { int32_t x,y,z; uint32_t valid; uint64_t observed_ns; };
+static inline bool pen_orientation_sensor_available(const struct pen_orientation_state *s)
+{ return s && s->sensor==PEN_SENSOR_OK; }
 struct pen_orientation_filter {
     double x,y,z;
     uint64_t last_ns,since_ns;

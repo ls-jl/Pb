@@ -901,6 +901,7 @@ void Window::ScheduleGeometryLayout() {
 }
 void Window::ToggleOrientationLock() {
   if(!orientation_ || !orientation_->state())return;
+  if(!orientation_->state()->automatic && !pen_orientation_sensor_available(&*orientation_->state()))return;
   orientation_->Request(orientation_->state()->automatic?PEN_ORIENT_LOCK:PEN_ORIENT_AUTO);
 }
 void Window::RestoreContentInputFocus() {

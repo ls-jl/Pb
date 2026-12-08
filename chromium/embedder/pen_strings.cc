@@ -120,6 +120,7 @@ std::u16string Localized(std::string_view id, bool english) {
     {"rotation_locked",u"方向已锁定",u"Orientation locked"},
     {"rotation_status",u"方向状态",u"Orientation status"},
     {"rotation_changing",u"正在切换方向",u"Changing orientation"},
+    {"rotation_sensor_checking",u"正在检测重力感应",u"Checking motion sensor"},
     {"rotation_sensor_unavailable",u"重力感应不可用，仍可手动旋转",u"Sensor unavailable; manual rotation is available"},
     {"rotation_sensor_busy",u"传感器采样被占用，仍可手动旋转",u"Sensor sampling is busy; manual rotation is available"},
     {"rotation_sensor_control_failed",u"无法启用传感器采样，仍可手动旋转",u"Cannot enable sensor sampling; manual rotation is available"},
