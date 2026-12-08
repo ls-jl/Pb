@@ -40,6 +40,8 @@ struct shell_surface {
     struct weston_geometry geometry;
     int width, height;
     uint32_t geometry_epoch,ready_epoch;
+    uint32_t reported_epoch;
+    bool reported_resizing;
     struct weston_transform rotation;
     int rotation_degrees;
     double rotation_progress;
@@ -168,6 +170,17 @@ static void committed(struct weston_desktop_surface *desktop, int32_t sx, int32_
         return;
     if (shell->trace) shell->trace->client_commit(surface->compositor, surface->width, surface->height);
     struct weston_geometry geometry = weston_desktop_surface_get_geometry(desktop);
+    if(entry->geometry_epoch && (entry->reported_epoch!=entry->geometry_epoch ||
+       entry->width!=surface->width || entry->height!=surface->height ||
+       entry->reported_resizing!=weston_desktop_surface_get_resizing(desktop))) {
+        entry->reported_epoch=entry->geometry_epoch;
+        entry->reported_resizing=weston_desktop_surface_get_resizing(desktop);
+        /* Pack only output dimensions, never client text or pointer positions. */
+        uint32_t expected=((uint32_t)panel_width<<16)|(uint32_t)panel_height;
+        uint32_t observed=((uint32_t)surface->width<<16)|(uint32_t)surface->height;
+        weston_log("Pen local: event=weston stage=41 count=%u requested=%u observed=%u result=%u\n",
+            entry->geometry_epoch,expected,observed,entry->reported_resizing);
+    }
     bool full_damage = !view->is_mapped || !surface->is_mapped ||
         entry->width != surface->width || entry->height != surface->height ||
         entry->geometry.x != geometry.x || entry->geometry.y != geometry.y ||

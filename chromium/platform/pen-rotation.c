@@ -373,8 +373,14 @@ static int tick(void *data)
         } else if(!active && r->state.phase==PEN_ORIENT_PREPARING)rollback(r,PEN_ORIENT_INTERRUPTED,now);
         else if(!r->prefs.automatic && !r->lock_after_present && r->state.phase==PEN_ORIENT_PREPARING)
             rollback(r,PEN_ORIENT_UNAVAILABLE,now);
-        else if(r->state.phase==PEN_ORIENT_PREPARING && now && now-r->started>=PEN_ORIENTATION_DEADLINE_NS)
+        else if(r->state.phase==PEN_ORIENT_PREPARING && now && now-r->started>=PEN_ORIENTATION_DEADLINE_NS) {
+            weston_log("Pen local: event=weston stage=40 count=%u requested=%u observed=%u input=%u ready=%u presented=%u released=%u allowed=%u references=%u total_us=%llu\n",
+                r->state.epoch,r->state.target,r->state.mode,r->applied,
+                r->shell && r->shell->ready(r->output->compositor,r->state.epoch),r->painted,
+                r->idle(r->data),r->shell && r->shell->idle(r->output->compositor),r->animation_ms,
+                (unsigned long long)(r->animation_started?(now-r->animation_started)/1000:0));
             rollback(r,PEN_ORIENT_TIMEOUT,now);
+        }
         else if(!r->applied && r->shell && r->idle(r->data)) {
             struct pen_orientation_ack ack;
             bool accepted=pen_orientation_read(r->ipc,"orientation-ui-ready.v1",&ack,sizeof(ack)) &&
