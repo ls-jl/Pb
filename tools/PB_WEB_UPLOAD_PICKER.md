@@ -2,7 +2,8 @@
 
 ## Scope
 
-Application 1.1.3 on dev, with the existing Kimi Badging API fix retained.
+Initial application 1.1.3 integration on dev, with the existing Kimi Badging API
+fix retained.
 No model, firmware fingerprint or website whitelist was added. Any proposal
 requiring a new whitelist must be presented to the user before implementation.
 
@@ -30,9 +31,12 @@ that case. Registering a website's click does not supply an upload picker.
   injecting page scripts. Only the explicit Open action returns selected paths
   to Content; the site's normal file-input/upload semantics remain in control.
 
-Folder upload, writable File System Access pickers and camera capture are not
-implemented by this picker. It does not grant arbitrary device filesystem access
-or implement a website-specific attachment menu.
+Folder upload was not implemented in this initial integration. The subsequent
+1.1.4 dev implementation adds reviewed `webkitdirectory` selection and repairs
+locale-dependent native filename conversion; see [Folder Upload And Download
+Validation](PB_FOLDER_UPLOAD_STATUS.md). Writable File System Access pickers and
+camera capture remain outside this picker. It does not grant arbitrary device
+filesystem access or implement a website-specific attachment menu.
 
 ## Verification
 
