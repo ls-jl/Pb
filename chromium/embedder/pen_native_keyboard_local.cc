@@ -261,7 +261,8 @@ void NativeKeyboard::OpenLocal(bool latin, bool numeric,bool replacing) {
     pinyin_ = base::SequenceBound<PinyinEngine>(pinyin_runner_,
         executable.AppendASCII("share").AppendASCII("pinyin").value(), data);
   }
-  if (std::getenv("CHROMIUM_CAPTURE_SOCKET") && !performance_)
+  if (base::CommandLine::ForCurrentProcess()->HasSwitch("pen-diagnostics") &&
+      !performance_)
     performance_=std::make_unique<KeyboardPerformance>();
   if(performance_){performance_->Take();performance_report_at_=KeyboardPerformance::Now();}
   if (!local_view_) {
