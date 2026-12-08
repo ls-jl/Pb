@@ -13,4 +13,4 @@ with tempfile.TemporaryDirectory(prefix='upload-files-test-') as folder:
         str(ROOT/'chromium/tests/upload_files_test.cc'), '-o', str(output)], check=True, timeout=60)
     subprocess.run([str(output)], check=True, timeout=20, env=dict(os.environ,
         ASAN_OPTIONS='halt_on_error=1:detect_leaks=1', UBSAN_OPTIONS='halt_on_error=1'))
-print('Upload picker filesystem: nested files, traversal, symlinks, special files, replacements and changes passed')
+print('Upload picker filesystem: single/multiple files, recursive folder identity, hidden/Unicode files, links, cancellation, depth/count bounds and replacements passed')

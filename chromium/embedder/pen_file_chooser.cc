@@ -46,7 +46,7 @@ void FileChooserView::Show(content::RenderFrameHost* frame,
       window_->DisplayedContents() != content::WebContents::FromRenderFrameHost(frame) ||
       window_->dialogs_->GetVisible() || window_->capture_prompt_->GetVisible() ||
       !window_->audio_routes_ || !window_->audio_routes_->host_accepts_input() ||
-      (params.mode != Mode::kOpen && params.mode != Mode::kOpenMultiple) || params.open_writable) {
+      (params.mode != Mode::kOpen && params.mode != Mode::kOpenMultiple && params.mode != Mode::kUploadFolder) || params.open_writable) {
     listener->FileSelectionCanceled(); return;
   }
   Observe(content::WebContents::FromRenderFrameHost(frame));
@@ -61,11 +61,14 @@ void FileChooserView::Show(content::RenderFrameHost* frame,
   SetVisible(true);
   window_->UpdateToolbar();
   window_->PublishGesturePolicy();
-  LOG(INFO) << "Pen upload chooser opened multiple=" << (mode_ == Mode::kOpenMultiple);
+  LOG(INFO) << "Pen upload chooser opened multiple=" << (mode_ == Mode::kOpenMultiple)
+            << " folder=" << (mode_ == Mode::kUploadFolder);
   Browse({});
 }
 void FileChooserView::Browse(std::string path) {
   if (!listener_) return;
+  if (scan_cancelled_) *scan_cancelled_ = true;
+  folder_.reset(); reviewing_folder_ = false; folder_error_ = uploads::FolderError::kNone;
   directory_ = std::move(path); loading_ = true; failed_ = false; page_ = 0;
   entries_.clear(); Rebuild();
   const auto epoch = ++epoch_;
@@ -79,7 +82,16 @@ void FileChooserView::Received(uint64_t epoch, uploads::Listing listing) {
   loading_ = false; failed_ = !listing.ok; entries_ = std::move(listing.entries);
   Rebuild();
 }
+void FileChooserView::ReceivedFolder(uint64_t epoch, uploads::Folder folder) {
+  if (!listener_ || epoch != epoch_) return;
+  if (!document_.AsRenderFrameHostIfValid()) { Cancel(); return; }
+  loading_ = false; failed_ = !folder.ok; folder_error_ = folder.error;
+  reviewing_folder_ = folder.ok;
+  if (folder.ok) folder_ = std::make_shared<uploads::Folder>(std::move(folder));
+  page_ = 0; Rebuild();
+}
 bool FileChooserView::Matches(const uploads::Entry& entry) const {
+  if (mode_ == Mode::kUploadFolder) return entry.directory;
   if (entry.directory || show_all_ || accepts_.empty()) return true;
   const base::FilePath path(entry.path);
   auto extension = base::ToLowerASCII(path.Extension());
@@ -94,10 +106,11 @@ bool FileChooserView::Matches(const uploads::Entry& entry) const {
 }
 void FileChooserView::Rebuild() {
   if (!window_ || !listener_) return;
-  title_ = location_ = nullptr; scroll_ = nullptr; rows_ = nullptr;
+  title_ = location_ = summary_ = nullptr; scroll_ = nullptr; rows_ = nullptr;
   up_ = cancel_ = accept_ = previous_ = next_ = filter_ = nullptr;
   RemoveAllChildViews();
   const bool english = Preference(window_->state_.global, "language") == "en-US";
+  const bool folder_mode = mode_ == Mode::kUploadFolder;
   const bool dark = window_->dark_;
   const auto foreground = dark ? SkColorSetRGB(232,234,237) : SkColorSetRGB(32,33,36);
   const auto surface = dark ? SkColorSetRGB(41,42,45) : SkColorSetRGB(248,249,250);
@@ -107,7 +120,8 @@ void FileChooserView::Rebuild() {
     view->SetEnabledColor(foreground); view->SetHorizontalAlignment(gfx::ALIGN_LEFT);
     view->SetElideBehavior(gfx::ELIDE_MIDDLE); return view;
   };
-  title_ = label((english ? u"Choose files - " : u"\u9009\u62e9\u6587\u4ef6 - ") +
+  title_ = label((folder_mode ? (english ? u"Upload folder - " : u"\u4e0a\u4f20\u6587\u4ef6\u5939 - ") :
+      (english ? u"Choose files - " : u"\u9009\u62e9\u6587\u4ef6 - ")) +
       base::UTF8ToUTF16(document_.AsRenderFrameHostIfValid() ?
           document_.AsRenderFrameHostIfValid()->GetLastCommittedOrigin().Serialize() : ""));
   location_ = label(base::UTF8ToUTF16(std::string(uploads::kRoot) + "/" + directory_));
@@ -117,24 +131,37 @@ void FileChooserView::Rebuild() {
     view->SetTooltipText(text); return view;
   };
   const auto weak = weak_factory_.GetWeakPtr();
-  up_ = button(english ? u"Up" : u"\u4e0a\u7ea7", base::BindRepeating([](base::WeakPtr<FileChooserView> self) {
+  up_ = button(reviewing_folder_ ? (english ? u"Back" : u"\u8fd4\u56de") :
+      (english ? u"Up" : u"\u4e0a\u7ea7"), base::BindRepeating([](base::WeakPtr<FileChooserView> self) {
     if (!self) return;
+    if (self->reviewing_folder_) { self->Browse(self->directory_); return; }
     const auto slash = self->directory_.find_last_of('/');
     self->Browse(slash == std::string::npos ? "" : self->directory_.substr(0,slash));
   }, weak));
-  up_->SetEnabled(!directory_.empty() && !loading_);
+  up_->SetEnabled((reviewing_folder_ || !directory_.empty()) && !loading_);
   cancel_ = button(window_->Text("cancel"), base::BindRepeating(&FileChooserView::Cancel, weak));
-  accept_ = button((english ? u"Open " : u"\u6253\u5f00 ") + base::NumberToString16(selected_.size()),
+  accept_ = button(folder_mode ? (reviewing_folder_ ? (english ? u"Upload" : u"\u4e0a\u4f20") :
+                       (english ? u"Select" : u"\u9009\u62e9")) :
+                       (english ? u"Open " : u"\u6253\u5f00 ") + base::NumberToString16(selected_.size()),
                    base::BindRepeating(&FileChooserView::Accept, weak));
-  accept_->SetEnabled(!selected_.empty() && !loading_);
-  filter_ = button(show_all_ ? (english ? u"All files" : u"\u5168\u90e8\u6587\u4ef6") :
+  accept_->SetEnabled(!loading_ && !failed_ && (folder_mode ?
+      (!reviewing_folder_ || (folder_ && !folder_->files.empty())) : !selected_.empty()));
+  if (folder_mode) {
+    summary_ = label(reviewing_folder_ && folder_ ? base::NumberToString16(folder_->files.size()) +
+        (english ? u" files; skipped links/special files: " : u" \u4e2a\u6587\u4ef6\uff1b\u8df3\u8fc7\u94fe\u63a5\u6216\u7279\u6b8a\u6587\u4ef6\uff1a") +
+        base::NumberToString16(folder_->skipped) : (english ? u"Including subfolders" : u"\u5305\u542b\u5b50\u6587\u4ef6\u5939"));
+    summary_->SetTooltipText(summary_->GetText());
+  } else {
+    filter_ = button(show_all_ ? (english ? u"All files" : u"\u5168\u90e8\u6587\u4ef6") :
                    (english ? u"Requested types" : u"\u6307\u5b9a\u7c7b\u578b"),
       base::BindRepeating([](base::WeakPtr<FileChooserView> self) {
         if (self) { self->show_all_ = !self->show_all_; self->page_ = 0; self->Rebuild(); }
       }, weak));
-  filter_->SetEnabled(!accepts_.empty() && !loading_);
-  std::vector<uploads::Entry> visible;
-  for (const auto& entry : entries_) if (Matches(entry)) visible.push_back(entry);
+    filter_->SetEnabled(!accepts_.empty() && !loading_);
+  }
+  std::vector<const uploads::Entry*> visible;
+  if (reviewing_folder_ && folder_) for (const auto& entry : folder_->files) visible.push_back(&entry);
+  else for (const auto& entry : entries_) if (Matches(entry)) visible.push_back(&entry);
   const auto pages = std::max<size_t>(1, (visible.size()+kPageSize-1)/kPageSize);
   page_ = std::min(page_, pages-1);
   previous_ = button(english ? u"Previous" : u"\u4e0a\u9875", base::BindRepeating([](base::WeakPtr<FileChooserView> self) {
@@ -153,14 +180,29 @@ void FileChooserView::Rebuild() {
   rows->SetLayoutManager(std::make_unique<views::BoxLayout>(views::BoxLayout::Orientation::kVertical,
                                                          gfx::Insets(), 4));
   if (loading_ || failed_ || visible.empty()) {
-    const auto text = loading_ ? window_->Text("busy") : failed_ ?
+    const auto text = loading_ ? window_->Text("busy") : folder_error_ == uploads::FolderError::kLimit ?
+        (english ? u"Folder exceeds the file or depth limit. Choose a smaller subfolder." :
+            u"\u6587\u4ef6\u5939\u9879\u76ee\u8fc7\u591a\u6216\u5c42\u7ea7\u8fc7\u6df1\uff0c\u8bf7\u9009\u62e9\u66f4\u5c0f\u7684\u5b50\u6587\u4ef6\u5939\u3002") :
+        folder_error_ == uploads::FolderError::kChanged ?
+        (english ? u"Folder changed. Go back and select it again." :
+            u"\u6587\u4ef6\u5939\u5df2\u53d8\u5316\uff0c\u8bf7\u8fd4\u56de\u91cd\u65b0\u9009\u62e9\u3002") : failed_ ?
         (english ? u"Folder unavailable. Try Up or cancel." : u"\u76ee\u5f55\u4e0d\u53ef\u8bfb\uff0c\u8bf7\u8fd4\u56de\u4e0a\u7ea7\u6216\u53d6\u6d88\u3002") :
         (english ? u"No matching files" : u"\u6ca1\u6709\u5339\u914d\u7684\u6587\u4ef6");
     auto* empty = rows->AddChildView(std::make_unique<views::Label>(text));
-    empty->SetEnabledColor(foreground); empty->SetPreferredSize(gfx::Size(0,44));
+    empty->SetEnabledColor(foreground); empty->SetMultiLine(true); empty->SetAllowCharacterBreak(true);
+    empty->SetPreferredSize(gfx::Size(0,44));
   }
   for (size_t i=page_*kPageSize; i<std::min(visible.size(),(page_+1)*kPageSize); ++i) {
-    const auto entry = visible[i];
+    const auto& entry = *visible[i];
+    if (reviewing_folder_) {
+      auto path = entry.path;
+      if (!directory_.empty()) path.erase(0, directory_.size() + 1);
+      const auto name = base::UTF8ToUTF16(path);
+      auto* row = rows->AddChildView(std::make_unique<views::Label>(name));
+      row->SetEnabledColor(foreground); row->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+      row->SetElideBehavior(gfx::ELIDE_MIDDLE); row->SetTooltipText(name); row->SetPreferredSize(gfx::Size(0,44));
+      continue;
+    }
     const bool selected = std::ranges::any_of(selected_, [&](const auto& other) { return other.path == entry.path; });
     auto name = base::UTF8ToUTF16(base::FilePath(entry.path).BaseName().value());
     if (entry.directory) name += u"/";
@@ -178,6 +220,7 @@ void FileChooserView::Rebuild() {
 void FileChooserView::Select(uploads::Entry entry) {
   if (!listener_ || loading_) return;
   if (entry.directory) { Browse(entry.path); return; }
+  if (mode_ == Mode::kUploadFolder) return;
   if (mode_ == Mode::kOpen) selected_ = {entry};
   else {
     const auto found = std::ranges::find(selected_,entry.path,&uploads::Entry::path);
@@ -187,7 +230,34 @@ void FileChooserView::Select(uploads::Entry entry) {
   Rebuild();
 }
 void FileChooserView::Accept() {
-  if (!listener_ || selected_.empty() || loading_) return;
+  if (!listener_ || loading_ || failed_) return;
+  if (mode_ == Mode::kUploadFolder) {
+    if (reviewing_folder_ && (!folder_ || folder_->files.empty())) return;
+    loading_ = true; Rebuild();
+    scan_cancelled_ = std::make_shared<std::atomic_bool>(false);
+    const auto cancelled = scan_cancelled_;
+    const auto epoch = ++epoch_;
+    if (!reviewing_folder_) {
+      base::ThreadPool::PostTaskAndReplyWithResult(FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
+          base::BindOnce([](std::string path, std::shared_ptr<std::atomic_bool> cancelled) {
+            return uploads::ScanFolder(path, cancelled.get());
+          }, directory_, cancelled), base::BindOnce(&FileChooserView::ReceivedFolder, weak_factory_.GetWeakPtr(), epoch));
+    } else {
+      const auto folder = folder_;
+      base::ThreadPool::PostTaskAndReplyWithResult(FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
+          base::BindOnce([](std::shared_ptr<uploads::Folder> folder, std::shared_ptr<std::atomic_bool> cancelled) {
+            return uploads::RevalidateFolder(*folder, cancelled.get());
+          }, folder, cancelled), base::BindOnce([](base::WeakPtr<FileChooserView> self, uint64_t epoch,
+                                                std::shared_ptr<uploads::Folder> folder, bool ok) {
+            if (!self || !self->listener_ || self->epoch_ != epoch || self->folder_ != folder) return;
+            if (ok) self->Complete(folder->files);
+            else { self->loading_ = false; self->failed_ = true;
+              self->folder_error_ = uploads::FolderError::kChanged; self->Rebuild(); }
+          }, weak_factory_.GetWeakPtr(), epoch, folder));
+    }
+    return;
+  }
+  if (selected_.empty()) return;
   loading_ = true; Rebuild();
   const auto epoch = ++epoch_;
   base::ThreadPool::PostTaskAndReplyWithResult(FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
@@ -202,10 +272,13 @@ void FileChooserView::Complete(std::vector<uploads::Entry> selected) {
   if (!listener_) return;
   auto listener = std::move(listener_);
   const auto mode = mode_;
+  const auto base_dir = mode == Mode::kUploadFolder && folder_ ?
+      base::FilePath(uploads::kRoot).Append(folder_->directory.path) : base::FilePath();
   const bool allowed = window_ && !window_->closing_ && !window_->exiting_ && !window_->pending_restart_ &&
       document_.AsRenderFrameHostIfValid() && web_contents() == window_->DisplayedContents() &&
       window_->widget_->IsActive() && window_->audio_routes_ && window_->audio_routes_->host_accepts_input();
-  ++epoch_; Observe(nullptr); document_ = {}; selected_.clear(); entries_.clear();
+  if (scan_cancelled_) *scan_cancelled_ = true;
+  ++epoch_; Observe(nullptr); document_ = {}; selected_.clear(); entries_.clear(); folder_.reset();
   SetVisible(false);
   // Do not destroy a pressed Views button in its callback stack.
   if (window_ && !window_->closing_ && !window_->exiting_) {
@@ -221,7 +294,7 @@ void FileChooserView::Complete(std::vector<uploads::Entry> selected) {
     files.push_back(blink::mojom::FileChooserFileInfo::NewNativeFile(std::move(info)));
   }
   LOG(INFO) << "Pen upload chooser selected count=" << files.size();
-  listener->FileSelected(std::move(files), base::FilePath(), mode);
+  listener->FileSelected(std::move(files), base_dir, mode);
 }
 void FileChooserView::Cancel() { Complete({}); }
 void FileChooserView::Layout(PassKey) {
@@ -231,7 +304,9 @@ void FileChooserView::Layout(PassKey) {
   const int x=safe.x, y=safe.y, w=safe.width, h=safe.height;
   title_->SetBounds(x,y,w,24); location_->SetBounds(x,y+26,w,24);
   const int slot=(w-12)/4, bottom=y+h-42;
-  up_->SetBounds(x,y+52,64,36); filter_->SetBounds(x+68,y+52,std::max(0,w-68),36);
+  up_->SetBounds(x,y+52,64,36);
+  if (filter_) filter_->SetBounds(x+68,y+52,std::max(0,w-68),36);
+  if (summary_) summary_->SetBounds(x+68,y+52,std::max(0,w-68),36);
   scroll_->SetBounds(x,y+92,w,std::max(0,h-142));
   rows_->SetPreferredSize(gfx::Size(w,static_cast<int>(rows_->children().size())*48));
   previous_->SetBounds(x,bottom,slot,40); next_->SetBounds(x+slot+4,bottom,slot,40);

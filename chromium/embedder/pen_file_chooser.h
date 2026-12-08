@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license in LICENSE.
 #ifndef PEN_BROWSER_FILE_CHOOSER_H_
 #define PEN_BROWSER_FILE_CHOOSER_H_
+#include <memory>
 #include "base/memory/weak_ptr.h"
 #include "content/public/browser/file_select_listener.h"
 #include "content/public/browser/weak_document_ptr.h"
@@ -24,6 +25,7 @@ class FileChooserView final : public views::View, public content::WebContentsObs
  private:
   void Browse(std::string);
   void Received(uint64_t, uploads::Listing);
+  void ReceivedFolder(uint64_t, uploads::Folder);
   void Rebuild();
   bool Matches(const uploads::Entry&) const;
   void Select(uploads::Entry);
@@ -47,8 +49,13 @@ class FileChooserView final : public views::View, public content::WebContentsObs
   uint64_t epoch_ = 0;
   size_t page_ = 0;
   bool loading_ = false, failed_ = false, show_all_ = false;
+  bool reviewing_folder_ = false;
+  uploads::FolderError folder_error_ = uploads::FolderError::kNone;
+  std::shared_ptr<std::atomic_bool> scan_cancelled_;
+  std::shared_ptr<uploads::Folder> folder_;
   raw_ptr<views::Label> title_ = nullptr;
   raw_ptr<views::Label> location_ = nullptr;
+  raw_ptr<views::Label> summary_ = nullptr;
   raw_ptr<views::ScrollView> scroll_ = nullptr;
   raw_ptr<views::View> rows_ = nullptr;
   raw_ptr<views::MdTextButton> up_ = nullptr, cancel_ = nullptr, accept_ = nullptr;
