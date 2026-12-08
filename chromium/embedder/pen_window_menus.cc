@@ -73,6 +73,7 @@
 #include "third_party/blink/public/common/user_agent/user_agent_metadata.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/gfx/canvas.h"
+#include "ui/gfx/image/canvas_image_source.h"
 #include "ui/gfx/animation/animation.h"
 #include "content/browser/renderer_host/render_widget_host_impl.h"
 #include "ui/gfx/geometry/transform.h"
@@ -99,6 +100,21 @@
 
 namespace pen {
 namespace {
+class RotationArrowSource final : public gfx::CanvasImageSource {
+ public:
+  RotationArrowSource(bool clockwise,SkColor color)
+      :gfx::CanvasImageSource(gfx::Size(22,22)),clockwise_(clockwise),color_(color) {}
+  void Draw(gfx::Canvas* canvas) override {
+    if(!clockwise_) {
+      canvas->Translate(gfx::Vector2d(size().width(),0));
+      canvas->Scale(-1,1);
+    }
+    gfx::PaintVectorIcon(canvas,vector_icons::kRefreshIcon,size().width(),color_);
+  }
+ private:
+  const bool clockwise_;
+  const SkColor color_;
+};
 void FadePanelView(views::View* view, float opacity, int duration) {
   if (!view->layer()) return;
   ui::ScopedLayerAnimationSettings settings(view->layer()->GetAnimator());
@@ -1381,13 +1397,15 @@ void Window::RebuildPanel(int scroll_offset) {
       button(actions,actions_layout,site_action,site_action,
           base::BindRepeating(&Window::TogglePageSiteMode,weak_factory_.GetWeakPtr()),true,false);
       auto [rotation,rotation_layout]=form_row(kPageToolsButtonHeight);
+      rotation_layout->set_main_axis_alignment(views::BoxLayout::MainAxisAlignment::kCenter);
       const bool automatic=orientation_ && orientation_->state() && orientation_->state()->automatic;
       const bool can_rotate=orientation_ && orientation_->state() &&
           orientation_->state()->phase==PEN_ORIENT_IDLE;
-      auto* left_rotation=button(rotation,rotation_layout,u"90°",Text("rotation_counterclockwise"),
-          base::BindRepeating(&Window::RotateOrientation,weak_factory_.GetWeakPtr(),-1),can_rotate,false);
-      left_rotation->SetImageModel(views::Button::STATE_NORMAL,ui::ImageModel::FromVectorIcon(
-          vector_icons::kUndoIcon,Foreground(dark_),18));
+      auto* left_rotation=button(rotation,rotation_layout,u"",Text("rotation_counterclockwise"),
+          base::BindRepeating(&Window::RotateOrientation,weak_factory_.GetWeakPtr(),-1),can_rotate,false,kPageToolsButtonHeight);
+      left_rotation->SetCornerRadius(kPageToolsButtonHeight/2);
+      left_rotation->SetImageModel(views::Button::STATE_NORMAL,ui::ImageModel::FromImageSkia(
+          gfx::CanvasImageSource::MakeImageSkia<RotationArrowSource>(false,Foreground(dark_))));
       const auto rotation_action=Text(automatic?"rotation_lock":"auto_rotation");
       auto* rotation_button=button(rotation,rotation_layout,u"",rotation_action,
           base::BindRepeating(&Window::ToggleOrientationLock,weak_factory_.GetWeakPtr()),
@@ -1395,11 +1413,12 @@ void Window::RebuildPanel(int scroll_offset) {
           (automatic || pen_orientation_sensor_available(&*orientation_->state())),false,kPageToolsButtonHeight);
       rotation_button->SetCornerRadius(kPageToolsButtonHeight/2);
       rotation_button->SetImageModel(views::Button::STATE_NORMAL,ui::ImageModel::FromVectorIcon(
-          automatic?vector_icons::kLockIcon:vector_icons::kSyncIcon,Foreground(dark_),20));
-      auto* right_rotation=button(rotation,rotation_layout,u"90°",Text("rotation_clockwise"),
-          base::BindRepeating(&Window::RotateOrientation,weak_factory_.GetWeakPtr(),1),can_rotate,false);
-      right_rotation->SetImageModel(views::Button::STATE_NORMAL,ui::ImageModel::FromVectorIcon(
-          vector_icons::kRefreshIcon,Foreground(dark_),18));
+          automatic?vector_icons::kLockIcon:vector_icons::kSyncIcon,Foreground(dark_),18));
+      auto* right_rotation=button(rotation,rotation_layout,u"",Text("rotation_clockwise"),
+          base::BindRepeating(&Window::RotateOrientation,weak_factory_.GetWeakPtr(),1),can_rotate,false,kPageToolsButtonHeight);
+      right_rotation->SetCornerRadius(kPageToolsButtonHeight/2);
+      right_rotation->SetImageModel(views::Button::STATE_NORMAL,ui::ImageModel::FromImageSkia(
+          gfx::CanvasImageSource::MakeImageSkia<RotationArrowSource>(true,Foreground(dark_))));
       double default_zoom=1;
       base::StringToDouble(Preference(state_.profile.settings,"page_zoom"),&default_zoom);
       const int profile=std::lround(default_zoom*100);
