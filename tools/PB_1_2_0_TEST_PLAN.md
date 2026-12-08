@@ -1,5 +1,16 @@
 # Pb 1.2.0 Release-Candidate Test Plan
 
+## Scope Amendment, 2026-12-09
+
+The subsequent user request adds Y07 to the device matrix and authorizes a
+1.2.0 release and main integration after repairs and acceptance. Ordinary Y02
+remains excluded while it is used for another operating-system test. Previous
+two-device evidence retains its original source/package bindings; it does not
+certify a later rebuilt candidate or an untested Y07 case. The existing
+security, licensing and source-delivery checks remain separate from functional
+device acceptance. Long-text preview stalls found during this run require
+repair and remeasurement before claiming that performance acceptance passed.
+
 ## Scope And Baseline
 
 - Requested on 2026-12-08, Asia/Shanghai. Execute after preparing this plan.

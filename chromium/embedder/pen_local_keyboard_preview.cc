@@ -12,6 +12,7 @@
 #include "pen_browser/pen_local_keyboard_theme.h"
 #include "base/functional/bind.h"
 #include "base/logging.h"
+#include "base/trace_event/trace_event.h"
 #include "ui/accessibility/ax_enums.mojom.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/gfx/canvas.h"
@@ -366,10 +367,12 @@ void LocalKeyboardPreview::OnPaint(gfx::Canvas* canvas) {
   // but paint the visible cursor ourselves in the keyboard's green token.
   gfx::Rect caret;
   {
+    TRACE_EVENT0("ui", "LocalKeyboardPreview::CaretLayout");
     KeyboardPerformance::Scope caret_measure(performance_,KeyboardPerformance::kCaret);
     caret = text_->GetUpdatedCursorBounds();
   }
   {
+    TRACE_EVENT0("ui", "LocalKeyboardPreview::GlyphPaint");
     KeyboardPerformance::Scope glyph_measure(performance_,KeyboardPerformance::kGlyphs);
     text_->Draw(canvas, false);
   }

@@ -59,3 +59,11 @@ int main() {
   ASAN_OPTIONS='detect_leaks=1:halt_on_error=1',UBSAN_OPTIONS='halt_on_error=1'))
 print('Production keyboard timing histogram/reset/disabled scope passed ASan/UBSan')
 print('Production keyboard timing activation follows admitted diagnostics, not inherited environment')
+paint=method((P/'chromium/embedder/pen_local_keyboard_preview.cc').read_text(),
+             'void LocalKeyboardPreview::OnPaint(')
+for name,operation in (('CaretLayout','text_->GetUpdatedCursorBounds()'),
+                       ('GlyphPaint','text_->Draw(canvas, false)')):
+ marker='TRACE_EVENT0("ui", "LocalKeyboardPreview::'+name+'")'
+ assert marker in paint and paint.index(marker)<paint.index(operation)
+assert 'TRACE_EVENT1' not in paint and 'TRACE_EVENT2' not in paint
+print('Preview trace separates layout and glyph paint without retaining input arguments')
