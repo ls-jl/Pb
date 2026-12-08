@@ -55,6 +55,62 @@ raise SystemExit(0 if case in ('exit-zero', 'ready-exit', 'stale-ready-marker') 
 
 
 class ApplicationRegressions(unittest.TestCase):
+    def test_keyboard_rotation_lease_uses_actual_writer(self):
+        code = r'''
+#include "pen_exit.h"
+#include "pen-orientation.h"
+#include <cassert>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <sys/stat.h>
+#include <unistd.h>
+int main(int argc,char** argv) {
+  assert(argc==2);
+  const std::string directory=argv[1],session(32,'a');
+  assert(!mkdir(directory.c_str(),0700));
+  const auto file=directory+"/orientation-keyboard.v1";
+  pen_orientation_keyboard value{};
+  value.magic=PEN_ORIENTATION_MAGIC;value.version=1;value.generation=7;
+  value.observed_ns=123456789;
+  std::memcpy(value.session,session.data(),session.size());
+  for(unsigned opened:{0u,1u,0u}) {
+    value.open=opened;
+    const std::string bytes(reinterpret_cast<const char*>(&value),sizeof(value));
+    assert(pen::WriteSessionFile(directory,PEN_ORIENTATION_KEYBOARD_FILE,bytes));
+    struct stat st{};assert(!lstat(file.c_str(),&st) && S_ISREG(st.st_mode));
+    assert((st.st_mode&0777)==0600 && st.st_uid==geteuid() && st.st_nlink==1);
+    std::ifstream input(file,std::ios::binary);
+    const std::string saved{std::istreambuf_iterator<char>(input),{}};
+    assert(saved==bytes && saved.size()==sizeof(value));
+    pen_orientation_keyboard read{};std::memcpy(&read,saved.data(),sizeof(read));
+    assert(pen_orientation_keyboard_valid(&read,std::span<const char,32>(session.data(),32),7,value.observed_ns+1));
+    assert(!pen_orientation_keyboard_valid(&read,std::span<const char,32>(session.data(),32),8,value.observed_ns+1));
+    assert(!pen_orientation_keyboard_valid(&read,std::span<const char,32>(session.data(),32),7,
+        value.observed_ns+PEN_ORIENTATION_KEYBOARD_LEASE_NS));
+  }
+  assert(!pen::WriteSessionFile(directory,"orientation-keyboard.v2","bad"));
+  assert(!pen::WriteSessionFile(directory,"../orientation-keyboard.v1","bad"));
+  assert(!pen::WriteSessionFile(directory,"arbitrary-file","bad"));
+  assert(!pen::WriteSessionFile(directory,PEN_ORIENTATION_KEYBOARD_FILE,std::string(4097,'a')));
+  assert(!chmod(directory.c_str(),0755));
+  assert(!pen::WriteSessionFile(directory,PEN_ORIENTATION_KEYBOARD_FILE,"bad"));
+  assert(!chmod(directory.c_str(),0700));
+  assert(std::filesystem::remove_all(directory)==2);
+}
+'''
+        with tempfile.TemporaryDirectory(prefix='app-keyboard-lease-') as temporary:
+            path = Path(temporary) / 'lease.cc'
+            path.write_text(code)
+            binary = path.with_suffix('')
+            subprocess.run(['c++', *FLAGS, '-I' + str(PROJECT / 'chromium/embedder'),
+                            '-I' + str(PROJECT / 'chromium/shared'), str(path),
+                            str(PROJECT / 'chromium/embedder/pen_exit.cc'), '-o', str(binary)],
+                           check=True, timeout=45)
+            subprocess.run([str(binary), str(Path(temporary) / 'ipc')], env=ENV, check=True, timeout=10)
+
     def test_capsule_address_returns_to_the_displayed_page(self):
         source = (PROJECT / 'chromium/embedder/pen_window.cc').read_text()
         fixture = Path(__file__).with_name('capsule_address_fixture.cc').read_text()
