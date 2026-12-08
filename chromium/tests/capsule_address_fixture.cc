@@ -38,11 +38,20 @@ int main(){
   Window w;w.internal=true;w.UpdateCapsuleAddress();
   // Internal pages show their title; the editable text stays the route.
   assert(w.field.text==u"pb://settings/" && w.field.title==u"Settings");
-  w.internal=false;w.field.focus=true;w.UpdateCapsuleAddress();
+  w.internal=false;w.field.focus=false;w.UpdateCapsuleAddress();
   assert(w.field.text==u"https://fixture.test/" && w.field.title.empty());
+  w.field.focus=true;w.field.text=u"focused native draft";
+  w.content.url.value="http://fixture.test/late";w.UpdateCapsuleAddress();
+  assert(w.field.text==u"focused native draft" && w.field.title.empty() && w.field.warning);
+  w.field.focus=false;w.UpdateCapsuleAddress();
+  assert(w.field.text==u"http://fixture.test/late");
   w.keyboard.editing=true;w.field.text=u"unfinished address";
   w.content.url.value="http://fixture.test/next";w.UpdateCapsuleAddress();
   assert(w.field.text==u"unfinished address" && w.field.warning);
   w.keyboard.editing=false;w.UpdateCapsuleAddress();
   assert(w.field.text==u"http://fixture.test/next");
+  w.internal=true;w.field.focus=true;w.field.text=u"new internal draft";w.UpdateCapsuleAddress();
+  assert(w.field.text==u"new internal draft" && w.field.title==u"Settings");
+  w.field.focus=false;w.UpdateCapsuleAddress();
+  assert(w.field.text==u"pb://settings/" && !w.field.warning);
 }

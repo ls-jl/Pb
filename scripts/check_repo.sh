@@ -7,6 +7,7 @@ cd "$ROOT"
 echo '[1/4] Chromium and MiniApp source regressions'
 node scripts/test_app_identity.mjs
 node scripts/test_periodic_table.mjs
+python3 scripts/test_periodic_vector.py
 node scripts/test_keyboard_event.mjs
 node scripts/test_keyboard_state.mjs
 node scripts/test_keyboard_maxlength.mjs
@@ -574,6 +575,8 @@ python3 chromium/tests/test_gbm_layout_trial.py
 python3 chromium/tests/test_gbm_linear_fallback.py
 bash chromium/tests/test_pen_shell.sh
 bash chromium/tests/test_orientation.sh
+python3 chromium/tests/test_orientation_toggle.py
+python3 chromium/tests/test_rotation_arrows.py
 python3 chromium/tests/test_orientation_configure_redraw.py
 python3 chromium/tests/test_pin_mapping.py
 bash chromium/tests/test_evdev_seat.sh
