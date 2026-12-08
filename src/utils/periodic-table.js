@@ -27,7 +27,7 @@ export function periodicHitIndex(elements) {
 export class PeriodicPresentation {
   constructor(tiles) { this.catalog = tiles; this.reset() }
   reset() { this.key = ''; this.zoom = -1; this.tiles = Object.freeze([]) }
-  present(view) {
+  present(view, dark = false) {
     const s = view.zoom, size = layout.tileSize
     const left = Math.max(0, Math.floor(-view.x / s / size))
     const top = Math.max(0, Math.floor(-view.y / s / size))
@@ -36,9 +36,9 @@ export class PeriodicPresentation {
     let visible = s > layout.detailThreshold ? this.catalog.filter(tile =>
       tile.column >= left && tile.column < right && tile.row >= top && tile.row < bottom) : []
     if (visible.reduce((bytes, tile) => bytes + tile.width * tile.height * 4 * layout.detailScale ** 2, 0) > layout.detailBudgetBytes) visible = []
-    const key = visible.map(tile => tile.key).join(',')
+    const key = (dark ? 'dark:' : 'light:') + visible.map(tile => tile.key).join(',')
     if (key !== this.key || s !== this.zoom) {
-      this.tiles = Object.freeze(visible.map(tile => Object.freeze({ key: tile.key, src: tile.src,
+      this.tiles = Object.freeze(visible.map(tile => Object.freeze({ key: tile.key, src: dark ? tile.darkSrc : tile.src,
         style: Object.freeze({ left: tile.column * size * s + 'px', top: tile.row * size * s + 'px',
           width: tile.width * s + 'px', height: tile.height * s + 'px' }) })))
       this.key = key; this.zoom = s

@@ -6,6 +6,7 @@ import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { execFileSync } from 'node:child_process'
 
 const read = name => fs.readFileSync(new URL(`../${name}`, import.meta.url), 'utf8')
 const loadModule = source => import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
@@ -17,11 +18,13 @@ const { PeriodicViewport, PeriodicEntry, PeriodicPresentation, elementBounds, pe
 const { default: chart } = await loadModule(read('src/data/periodic-chart.js').replace(
   /^import (\w+) from '([^']+)'$/gm, (_, name, file) => `const ${name} = ${JSON.stringify(file)}`))
 const data = JSON.parse(read('src/data/periodic-elements.json'))
+const themes = JSON.parse(read('src/data/periodic-theme.json'))
 const metadata = JSON.parse(read('package.json'))
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
 const provenance = JSON.parse(read('src/assets/periodic/provenance.json'))
 const chartProvenance = JSON.parse(read('src/assets/periodic-chart/provenance.json'))
 const points = (...pairs) => pairs.map(([x, y], id) => ({ id, x, y }))
+execFileSync('python3', [fileURLToPath(new URL('./test_periodic_vector.py', import.meta.url))], { stdio: 'inherit' })
 
 assert.equal(metadata.projectName, 'Pb')
 assert.equal(metadata.appName, '元素周期表')
@@ -63,6 +66,14 @@ assert.equal(provenance.icon_design.labels[2], data.elements[81].displayWeight)
 assert.equal(chartProvenance.dataset_sha256, sha(read('src/data/periodic-elements.json')))
 assert.equal(chartProvenance.layout_sha256, sha(read('src/data/periodic-layout.json')))
 assert.equal(chartProvenance.generator_sha256, sha(read('scripts/generate_periodic_chart.py')))
+assert.equal(chartProvenance.vector_generator_sha256, sha(read('scripts/periodic_vector.py')))
+assert.equal(chartProvenance.theme_sha256, sha(read('src/data/periodic-theme.json')))
+for (const [name, hash] of Object.entries(chartProvenance.vectors)) {
+  const body = read(`src/assets/periodic-chart/${name}`)
+  assert.equal(sha(body), hash)
+  assert.ok(body.startsWith('<svg ') && !/<(?:image|script|foreignObject|text)\b/.test(body), 'portable vector outlines, not embedded bitmaps or device fonts')
+  assert.equal((body.match(/id="element-\d+"/g) || []).length, 118)
+}
 assert.equal(chartProvenance.font_sha256, provenance.font_sha256)
 assert.equal(chartProvenance.width, TABLE_WIDTH)
 assert.equal(chartProvenance.height, TABLE_HEIGHT)
@@ -72,9 +83,10 @@ assert.ok(TABLE_WIDTH * TABLE_HEIGHT * 4 < 4 * 1024 ** 2, 'overview decoded pixe
 for (const [name, hash] of Object.entries(chartProvenance.files)) {
   const bytes = fs.readFileSync(new URL(`../src/assets/periodic-chart/${name}`, import.meta.url))
   assert.equal(sha(bytes), hash)
-  const tile = chart.tiles.find(value => `tile-${value.key}.png` === name)
-  assert.equal(bytes.readUInt32BE(16), tile ? tile.width * layout.detailScale : TABLE_WIDTH)
-  assert.equal(bytes.readUInt32BE(20), tile ? tile.height * layout.detailScale : TABLE_HEIGHT)
+  const tile = chart.tiles.find(value => `tile-${value.key}.png` === name || `tile-${value.key}-dark.png` === name)
+  const glyph = name.startsWith('name-')
+  assert.equal(bytes.readUInt32BE(16), glyph ? 160 : tile ? tile.width * layout.detailScale : TABLE_WIDTH)
+  assert.equal(bytes.readUInt32BE(20), glyph ? 160 : tile ? tile.height * layout.detailScale : TABLE_HEIGHT)
 }
 
 assert.deepEqual(touchPoints({ detail: { touches: [{ identifier: 2, pageX: 30, pageY: 40 },
@@ -171,6 +183,11 @@ for (const [width, height] of [[266, 960], [280, 936], [936, 280], [960, 266], [
   const next = renderer.present(view)
   assert.equal(first.tiles, next.tiles, 'panning inside the same tile range reuses all child styles')
   assert.equal(first.tiles[0].style, next.tiles[0].style)
+  const dark = renderer.present(view, true)
+  assert.notEqual(dark.tiles, next.tiles)
+  assert.equal(dark.tiles.length, next.tiles.length, 'dark mode adds no layers or decoded pixels')
+  assert.ok(dark.tiles.every(tile => tile.src.includes('-dark.png')))
+  assert.equal(renderer.present(view, true).tiles, dark.tiles, 'steady theme reuses tile widgets')
   for (const [width, height] of [[266, 960], [280, 936], [936, 280], [960, 266], [568, 1210], [1210, 568], [4096, 4096]]) {
     view.resize(width, height)
     for (const zoom of [0.15, 1, 1.3, 2, 3]) {
@@ -198,7 +215,7 @@ for (const change of [{ stage: 'complete' }, { stage: 'cancelled' }, { reopen: f
 // Run the real Falcon page methods, not a substitute controller.
 const navigations = [], timers = new Map()
 let timerId = 0
-const context = vm.createContext({ ...model, dataset: data, glyphs: {}, chart,
+const context = vm.createContext({ ...model, dataset: data, glyphs: {}, chart, themes,
   browserPlayer: { getSystemDisplayConfig: () => ({ width: 280, height: 936 }),
     updateInstall: async () => ({ stage: 'idle' }),
     startBrowser: () => assert.fail('periodic table must never start Chromium') },
@@ -229,6 +246,14 @@ page.present()
 const stableWorld = page.worldStyle
 page.present()
 assert.equal(page.worldStyle, stableWorld, 'unchanged viewport creates no new bridge style object')
+const beforeTheme = [page.model.x, page.model.y, page.model.zoom]
+page.toggleTheme()
+assert.equal(page.dark, true)
+assert.equal(page.pageStyle.backgroundColor, themes.dark.background)
+assert.deepEqual([page.model.x, page.model.y, page.model.zoom], beforeTheme)
+assert.ok(page.tiles.every(tile => tile.src.includes('-dark.png')))
+page.toggleTheme()
+assert.equal(page.dark, false)
 page.touchStart({ touches: [{ identifier: 0, x: 100, y: 100 }] })
 for (let i = 0; i < 300; i += 1) page.touchMove({ touches: [{ identifier: 0, x: 90 - i / 3, y: 100 }] })
 assert.equal(timers.size, 1, '300 input updates coalesce into one pending paint')
@@ -240,6 +265,9 @@ assert.equal(timers.size, 1)
 page.onHide()
 assert.equal(timers.size, 0, 'hide clears pending paints')
 assert.equal(page.tiles.length, 0, 'hidden table releases high-resolution image widgets')
+const hiddenTheme = page.dark
+page.toggleTheme()
+assert.equal(page.dark, hiddenTheme, 'hidden controls cannot change theme or revive tiles')
 page.touchCancel()
 assert.equal(page.tiles.length, 0, 'late cancel cannot restore hidden image widgets')
 await page.recoverUpdate(page.epoch - 1)
@@ -329,9 +357,13 @@ try {
       vm.runInContext(output[0].code, native)
       const assets = entry === 'periodic-glyphs' ? data.elements.map(element =>
         [native.Assets[element.symbol], provenance.glyphs[`${element.symbol}.png`]]) :
-        [[native.Assets.overview, chartProvenance.files['overview.png']], ...native.Assets.tiles.map(tile =>
-          [tile.src, chartProvenance.files[`tile-${tile.key}.png`]])]
-      assert.equal(assets.length, entry === 'periodic-glyphs' ? 118 : chart.tiles.length + 1)
+        [[native.Assets.overview, chartProvenance.files['overview.png']],
+          [native.Assets.darkOverview, chartProvenance.files['overview-dark.png']],
+          ...native.Assets.tiles.flatMap(tile => [
+            [tile.src, chartProvenance.files[`tile-${tile.key}.png`]],
+            [tile.darkSrc, chartProvenance.files[`tile-${tile.key}-dark.png`]]]),
+          ...data.elements.map(element => [native.Assets.darkNames[element.symbol], chartProvenance.files[`name-${element.symbol}-dark.png`]])]
+      assert.equal(assets.length, entry === 'periodic-glyphs' ? 118 : chart.tiles.length * 2 + 2 + 118)
       for (const [asset, hash] of assets) {
         assert.match(asset, /^images\/[a-f0-9]+\.png$/)
         assert.equal(sha(fs.readFileSync(path.join(temporary, asset))), hash)

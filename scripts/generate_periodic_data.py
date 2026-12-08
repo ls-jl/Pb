@@ -88,9 +88,17 @@ def collect():
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--output', type=Path, required=True)
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument('--output', type=Path)
+    target.add_argument('--check', type=Path, help='Compare every field without rewriting the offline dataset')
     args = parser.parse_args()
     result = collect()
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n')
-    print('Validated 118 elements from both primary tables')
+    if args.check:
+        current = json.loads(args.check.read_text())
+        assert current['edition'] == result['edition']
+        assert current['elements'] == result['elements'], 'Offline element records differ from the primary tables'
+        print('All fields of all 118 offline elements match both current CIAAW tables')
+    else:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n')
+        print('Validated 118 elements from both primary tables')

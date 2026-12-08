@@ -17,8 +17,13 @@ atomic mass `207.2`. It omits the Chinese element-name label, retaining a
 56-pixel outer corner radius and transparent corners. Its design parameters,
 generator hash and PNG hash are recorded in the same provenance file.
 
-`scripts/generate_periodic_chart.py` uses the same pinned font and factual
-dataset to generate the fullscreen chart overview and detail tiles. Their
+`scripts/periodic_vector.py` uses the same pinned font and factual dataset
+to author the light and dark SVG chart masters. All lettering is converted to
+glyph paths, including rare Chinese names: no font or embedded bitmap is needed
+to view the SVG. The same SIL OFL notice is retained for these outlined assets.
+`scripts/generate_periodic_chart.py` rasterizes those masters ahead of time
+for old Falcon image decoders, retaining the bounded overview/detail tile path.
+There is no SVG parser or Python dependency in the device runtime. Their
 inventory, hashes and input fingerprints are recorded in
 `src/assets/periodic-chart/provenance.json`. These are locally generated data
 visualizations, not copies of an upstream table's layout or styling.

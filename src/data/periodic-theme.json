@@ -1,0 +1,14 @@
+{
+  "light": {
+    "background": "#f7f9fb", "surface": "#ffffff", "border": "#b9c9cf",
+    "text": "#16232a", "muted": "#344b56", "number": "#3d515b", "axis": "#536673", "accent": "#186447",
+    "main": "#e0eee5", "transition-region": "#dfebf5", "halogens": "#f6e1e3",
+    "noble": "#ece4f4", "lanthanoids": "#dcefed", "actinoids": "#f7e8d7", "placeholder": "#edf1f3"
+  },
+  "dark": {
+    "background": "#171b20", "surface": "#252b32", "border": "#58636e",
+    "text": "#edf3f6", "muted": "#c2d0d8", "number": "#c2d0d8", "axis": "#b5c6d1", "accent": "#8ed5ad",
+    "main": "#243d32", "transition-region": "#293c4c", "halogens": "#493039",
+    "noble": "#3d334d", "lanthanoids": "#23403f", "actinoids": "#483a2b", "placeholder": "#303942"
+  }
+}
