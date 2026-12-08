@@ -8,17 +8,20 @@ from test_mpp_video_encoder_rates import method
 root = Path(__file__).resolve().parents[2]
 actual = method((root / 'chromium/embedder/pen_window.cc').read_text(),
                 'void Window::ToggleOrientationLock(')
+actual += '\n' + method((root / 'chromium/embedder/pen_window.cc').read_text(),
+                         'void Window::RotateOrientation(')
 fixture = r'''
 #include "pen-orientation.h"
 #include <cassert>
 #include <optional>
 struct Orientation {
   std::optional<pen_orientation_state> value;
-  unsigned calls = 0, action = 0;
+  unsigned calls = 0, action = 0,mode = 0;
   const std::optional<pen_orientation_state>& state() { return value; }
-  void Request(unsigned v) { ++calls; action = v; }
+  void Request(unsigned v,unsigned target=0) { ++calls; action = v;mode=target; }
 };
-struct Window { Orientation* orientation_ = nullptr; void ToggleOrientationLock(); };
+struct Window { Orientation* orientation_ = nullptr;bool closing_=false,exiting_=false;int pending_restart_=0;
+  void ToggleOrientationLock();void RotateOrientation(int); };
 PRODUCTION
 int main() {
   Window window; window.ToggleOrientationLock();
@@ -34,6 +37,25 @@ int main() {
     window.ToggleOrientationLock();
     assert(client.calls == 1 && client.action == PEN_ORIENT_LOCK);
   }
+  client.value->sensor=PEN_SENSOR_UNAVAILABLE;
+  for(unsigned mode=0;mode<4;++mode)for(int direction:{-1,1}) {
+    client.value->mode=mode;client.value->phase=PEN_ORIENT_IDLE;client.calls=0;
+    window.RotateOrientation(direction);
+    assert(client.calls==1 && client.action==PEN_ORIENT_MANUAL &&
+           client.mode==(mode+(direction>0?1:3))%4);
+  }
+  for(unsigned phase:{PEN_ORIENT_PREPARING,PEN_ORIENT_ROLLBACK}) {
+    client.value->phase=phase;client.calls=0;
+    window.RotateOrientation(1);assert(!client.calls);
+  }
+  client.value->phase=PEN_ORIENT_IDLE;
+  for(int invalid:{-4,0,2,4}){window.RotateOrientation(invalid);assert(!client.calls);}
+  window.closing_=true;window.RotateOrientation(1);assert(!client.calls);window.closing_=false;
+  window.exiting_=true;window.RotateOrientation(1);assert(!client.calls);window.exiting_=false;
+  window.pending_restart_=72;window.RotateOrientation(1);assert(!client.calls);window.pending_restart_=0;
+  client.value->mode=4;window.RotateOrientation(1);assert(!client.calls);
+  client.value.reset();window.RotateOrientation(1);assert(!client.calls);
+  window.orientation_=nullptr;window.RotateOrientation(-1);
 }
 '''
 with tempfile.TemporaryDirectory(prefix='pb-orientation-toggle-') as temporary:

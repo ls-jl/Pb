@@ -125,6 +125,8 @@ std::u16string Localized(std::string_view id, bool english) {
     {"rotation_calibration_portrait_hint",u"笔头朝下，屏幕朝向你；拿稳后点“准备好了”",u"Point the pen tip down with the display facing you; hold still, then tap Ready"},
     {"rotation_calibration_second_hint",u"按动画把笔逆时针转 90°，停稳后点“完成”",u"Turn the pen 90° counter-clockwise as shown, hold still, then tap Done"},
     {"rotation_lock",u"锁定当前方向",u"Lock orientation"},
+    {"rotation_counterclockwise",u"逆时针旋转 90°",u"Rotate 90° counterclockwise"},
+    {"rotation_clockwise",u"顺时针旋转 90°",u"Rotate 90° clockwise"},
     {"rotation_locked",u"方向已锁定",u"Orientation locked"},
     {"rotation_status",u"方向状态",u"Orientation status"},
     {"rotation_changing",u"正在切换方向",u"Changing orientation"},

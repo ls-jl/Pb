@@ -918,6 +918,13 @@ void Window::ToggleOrientationLock() {
   if(!orientation_->state()->automatic && !pen_orientation_sensor_available(&*orientation_->state()))return;
   orientation_->Request(orientation_->state()->automatic?PEN_ORIENT_LOCK:PEN_ORIENT_AUTO);
 }
+void Window::RotateOrientation(int quarter_turn) {
+  if(closing_ || exiting_ || pending_restart_ || !orientation_ || !orientation_->state() ||
+     (quarter_turn!=-1 && quarter_turn!=1))return;
+  const auto& state=*orientation_->state();
+  if(state.phase!=PEN_ORIENT_IDLE || state.mode>3)return;
+  orientation_->Request(PEN_ORIENT_MANUAL,(state.mode+(quarter_turn>0?1:3))%4);
+}
 void Window::RestoreContentInputFocus() {
   if(closing_ || exiting_ || pending_restart_ || !widget_ || !widget_->IsActive() ||
       !DisplaysScrollablePage() || !DisplayedContents() || DisplayedContents()->IsCrashed() ||

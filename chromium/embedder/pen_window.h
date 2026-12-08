@@ -148,6 +148,7 @@ class Window final : public content::WebContentsDelegate,
  private:
   bool ApplyOrientation(const pen_orientation_state&);
   void ToggleOrientationLock();
+  void RotateOrientation(int quarter_turn);
   std::unique_ptr<OrientationClient> orientation_;
   std::optional<pen_orientation_geometry> orientation_geometry_;
   bool orientation_calibration_prompted_=false;

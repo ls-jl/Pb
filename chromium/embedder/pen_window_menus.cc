@@ -1365,6 +1365,7 @@ void Window::RebuildPanel(int scroll_offset) {
         control->SetEnabledTextColors(Foreground(dark_));
         control->SetEnabled(enabled);
         if (!width) box->SetFlexForView(control,1);
+        return control;
       };
       auto [actions,actions_layout]=form_row(kPageToolsAddressRowHeight);
       const auto address_action=Text(toolbar_->GetVisible()?"page_tools_hide":"page_tools_show");
@@ -1379,17 +1380,26 @@ void Window::RebuildPanel(int scroll_offset) {
           "page_tools_desktop" : "page_tools_mobile");
       button(actions,actions_layout,site_action,site_action,
           base::BindRepeating(&Window::TogglePageSiteMode,weak_factory_.GetWeakPtr()),true,false);
-      auto* rotation=form_row(kPageToolsButtonHeight).first;
+      auto [rotation,rotation_layout]=form_row(kPageToolsButtonHeight);
       const bool automatic=orientation_ && orientation_->state() && orientation_->state()->automatic;
-      auto* rotation_button=rotation->AddChildView(std::make_unique<views::MdTextButton>(
+      const bool can_rotate=orientation_ && orientation_->state() &&
+          orientation_->state()->phase==PEN_ORIENT_IDLE;
+      auto* left_rotation=button(rotation,rotation_layout,u"90°",Text("rotation_counterclockwise"),
+          base::BindRepeating(&Window::RotateOrientation,weak_factory_.GetWeakPtr(),-1),can_rotate,false);
+      left_rotation->SetImageModel(views::Button::STATE_NORMAL,ui::ImageModel::FromVectorIcon(
+          vector_icons::kUndoIcon,Foreground(dark_),18));
+      const auto rotation_action=Text(automatic?"rotation_lock":"auto_rotation");
+      auto* rotation_button=button(rotation,rotation_layout,u"",rotation_action,
           base::BindRepeating(&Window::ToggleOrientationLock,weak_factory_.GetWeakPtr()),
-          Text(automatic?"rotation_lock":"auto_rotation")));
-      rotation_button->SetEnabled(orientation_ && orientation_->state() &&
-          (automatic || pen_orientation_sensor_available(&*orientation_->state())));
+          orientation_ && orientation_->state() &&
+          (automatic || pen_orientation_sensor_available(&*orientation_->state())),false,kPageToolsButtonHeight);
+      rotation_button->SetCornerRadius(kPageToolsButtonHeight/2);
       rotation_button->SetImageModel(views::Button::STATE_NORMAL,ui::ImageModel::FromVectorIcon(
           automatic?vector_icons::kLockIcon:vector_icons::kSyncIcon,Foreground(dark_),20));
-      rotation_button->SetTooltipText(Text(automatic?"rotation_lock":"auto_rotation"));
-      rotation_button->SetPreferredSize(gfx::Size(PageToolsContentWidth(bounds.width)-2*kPageToolsPadding,kPageToolsButtonHeight));
+      auto* right_rotation=button(rotation,rotation_layout,u"90°",Text("rotation_clockwise"),
+          base::BindRepeating(&Window::RotateOrientation,weak_factory_.GetWeakPtr(),1),can_rotate,false);
+      right_rotation->SetImageModel(views::Button::STATE_NORMAL,ui::ImageModel::FromVectorIcon(
+          vector_icons::kRefreshIcon,Foreground(dark_),18));
       double default_zoom=1;
       base::StringToDouble(Preference(state_.profile.settings,"page_zoom"),&default_zoom);
       const int profile=std::lround(default_zoom*100);
