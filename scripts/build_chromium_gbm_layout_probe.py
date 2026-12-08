@@ -18,10 +18,10 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--rga-source',type=Path,required=True,help='Explicit source-built Linux RGA candidate')
     args=parser.parse_args()
+    candidate=args.rga_source.resolve(strict=True)
     assert shutil.disk_usage(ROOT).free>=20*1024**3,'Preserve build-disk reserve'
     sys.path.insert(0,str(PROJECT/'chromium'))
     from rga_source import verify_candidate
-    candidate=args.rga_source.resolve(strict=True)
     report=verify_candidate(candidate)
     headers=candidate/'include/rga';rga=candidate/'lib/librga.so.2'
     copying=candidate/'licenses/rga/COPYING'

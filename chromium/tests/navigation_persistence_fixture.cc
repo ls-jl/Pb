@@ -92,10 +92,15 @@ struct Contents {
 struct Field {
   std::u16string text;
   unsigned writes = 0;
+  bool focused = false;
+  bool HasFocus() const { return focused; }
   const std::u16string& GetText() const { return text; }
   void SetText(std::u16string value) { text = std::move(value); ++writes; }
 };
-struct Keyboard { bool IsAddressEditing() const { return false; } };
+struct Keyboard {
+  bool editing = false;
+  bool IsAddressEditing() const { return editing; }
+};
 struct Departure { void Cancel() {} };
 struct Portal {unsigned checks=0;void Check(){++checks;}};
 struct Tasks {
@@ -226,6 +231,22 @@ ACTUAL_TITLE
 }
 int main() {
   using pen::Window;
+  for (bool focused : {false, true}) for (int keyboard = 0; keyboard < 3; ++keyboard) {
+    Window w;
+    Keyboard editor{keyboard == 2};
+    w.keyboard_ = keyboard ? &editor : nullptr;
+    w.field.focused = focused;
+    w.field.text = u"new address draft";
+    w.Push("https://site.test/late-commit");
+    const bool preserved = focused || editor.editing;
+    assert(w.field.text == (preserved ? u"new address draft" : u"https://site.test/late-commit"));
+    assert(w.field.writes == unsigned(!preserved));
+    w.save_timer_.Fire(); w.io_->Drain();
+    assert(w.store_->saved.tabs[0].url == "https://site.test/late-commit");
+    w.field.focused = false; editor.editing = false;
+    w.Commit();
+    assert(w.field.text == u"https://site.test/late-commit" && w.field.writes == 1);
+  }
   {
     Window w;
     auto& controller = w.contents.controller;
