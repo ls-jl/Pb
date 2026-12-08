@@ -323,6 +323,12 @@ static int frame_from_gbm(struct pen_output *output, struct pen_frame *frame)
 static int finish_frame(void *data)
 {
     struct pen_output *output = data;
+    struct pen_backend *b=backend(output->base.compositor);
+    /* A blocking CPU commit happens inside core's repaint callback. Advance
+     * rotation here, after core clears repaint_needed, so animation damage
+     * survives and schedules the next frame even for a static document. */
+    if(!b->use_gl && !b->parent_mode && !output->frame_invalid)
+        pen_rotation_presented(output->rotation,output->geometry_epoch);
     if (pen_trace_current(output->trace)) pen_trace_finish(output->trace, monotonic_ns());
     if(output->frame_invalid)
         weston_presentation_feedback_discard_list(&output->base.feedback_list);
@@ -473,7 +479,7 @@ static int complete_present(struct pen_output *output, struct pen_frame *frame,u
         wl_event_source_timer_update(output->finish_timer,delay);
         return 0;
     }
-    pen_rotation_presented(output->rotation,output->geometry_epoch);
+    if(b->use_gl)pen_rotation_presented(output->rotation,output->geometry_epoch);
 #ifdef PEN_RGA_OUTPUT_TRIAL
     uint64_t total=output->rga_frames+output->gl_frames;
     if(b->rga_enabled && (total<=2 || total%120==0))
