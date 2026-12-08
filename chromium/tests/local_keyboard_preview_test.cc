@@ -23,6 +23,7 @@ template<class T> using raw_ptr = T*;
 #include "../embedder/pen_local_keyboard_layout.h"
 
 #define FROM_HERE 0
+#define TRACE_EVENT0(category, name) ((void)(category), (void)(name))
 #define METADATA_HEADER(a, b)
 #define BEGIN_METADATA(...)
 #define END_METADATA
