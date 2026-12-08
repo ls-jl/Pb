@@ -328,6 +328,9 @@ class Window final : public content::WebContentsDelegate,
   void BeginEdit(std::string kind, std::string value, bool activate_custom_search = false);
   void ConfirmEdit(std::string kind, std::u16string value);
   void ConfirmAction(std::string action, int64_t target = 0);
+  // What a pending confirmation acts on (page title, profile or extension
+  // name), empty when it is not a single named item.
+  std::u16string ConfirmationSubject() const;
   void PerformConfirmedAction();
   void SwitchProfile(int64_t id, bool guest);
   void Rotate(std::string mode);

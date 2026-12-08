@@ -63,9 +63,12 @@ assert 'StyleChromeTextfield(address_,dark_);' in method(menus,'void Window::App
 assert 'StyleChromeTextfield(editor_,dark_);' in method(menus,'void Window::RebuildPanel(')
 assert 'StyleChromeTextfield(prompt_,dark);' in dialog
 for filename, control in (('pen_file_chooser.cc','view'),
-                          ('pen_extension_permission_prompt.cc','button'),
-                          ('pen_window_update.cc','button')):
+                          ('pen_extension_permission_prompt.cc','button')):
     assert f'StyleChromeAction({control});' in (project/'chromium/embedder'/filename).read_text()
+# Diagnostics confirm buttons use the role styler, which starts with
+# StyleChromeAction (run by test_chrome_native_styles.py).
+assert 'StyleChromeButton(button, dark_, scale, role);' in (project/'chromium/embedder/pen_window_update.cc').read_text()
+assert 'StyleChromeAction(button);' in method(source,'void StyleChromeButton(')
 assert 'StyleChromeAction(accept_);' in dialog and 'StyleChromeAction(cancel_);' in dialog
 assert 'ChromeOutlineColor(dark_)' in window
 assert 'ChromeOutlineColor(dark_)' in method(menus,'void Window::ApplyTheme(')

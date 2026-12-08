@@ -12,6 +12,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include "pen_ui_model.h"
+using pen::SiteMark;
 
 namespace base {
 template<class T>struct WeakPtr {
@@ -43,6 +45,7 @@ struct GURL {
   GURL()=default;explicit GURL(std::string v):value(std::move(v)){}
   const std::string& spec()const{return value;}
   bool is_valid()const{return !value.empty();}
+  bool SchemeIs(std::string_view scheme)const{return value.starts_with(std::string(scheme)+"://");}
   std::string_view authority()const{auto s=std::string_view(value).substr(value.find("://")+3);return s.substr(0,s.find('/'));}
   std::string_view host()const{auto s=authority();return s.substr(0,s.find(':'));}
   bool has_port()const{return authority().find(':')!=std::string_view::npos;}
@@ -54,7 +57,7 @@ struct InternalPageRow {
   std::u16string text;base::RepeatingClosure action;bool danger=false;bool enabled=true;
   GURL destination={};std::string id={};std::string action_key={};
   std::shared_ptr<std::string> image={};std::string image_mime={};bool gallery=false;std::string image_key={};
-  std::string kind={};std::u16string detail={};std::u16string value={};bool checked=false;
+  std::string kind={};std::u16string detail={};std::u16string value={};bool checked=false;int index=-1;
 };
 
 namespace catalog {
@@ -207,19 +210,29 @@ int main(){
     w.catalog_->detail_->size=4000;rows=w.BuildStoreRows();assert(rows[0].detail==u"version 1.3.0 · 4 KB");
   }
   {
-    // Sources: a row per source (tap edits, x confirms removal), add last.
+    // Sources: what a source is, the count, a site card per source (tile,
+    // in-use / unencrypted marks; tap edits, x confirms removal), add last.
     auto w=Store(0);w.panel_=Panel::kStoreSources;
+    w.catalog_sources_.push_back({"three",GURL("http://192.168.1.20:8080/pen/")});
     auto rows=w.BuildStoreRows();
-    const std::vector<std::string> expected{"link","remove","link","remove","primary"};
+    const std::vector<std::string> expected{"note","section","site","remove","site","remove","site","remove","primary"};
     assert(Kinds(rows)==expected);
-    assert(rows[0].text==u"ext.example.org" && rows[0].detail==u"https://ext.example.org/pen/");
-    rows[0].action();assert(w.edited=="source:https://ext.example.org/pen/");
-    rows[1].action();assert(w.dialog.shown==1);
-    rows[4].action();assert(w.edited=="source:");
+    assert(rows[0].text==u"store_sources_hint" && rows[1].text==u"store_sources_section_list · 3 / 32");
+    assert(rows[2].text==u"ext.example.org" && rows[2].value==u"E" && rows[2].index==0 && !rows[2].checked);
+    assert(rows[2].detail==u"store_source_current · https://ext.example.org/pen/");
+    assert(rows[4].text==u"mirror.example.cn:8443" && rows[4].detail==u"https://mirror.example.cn:8443/store/");
+    assert(rows[6].checked && rows[6].index==2 && rows[6].detail==u"store_source_plain · http://192.168.1.20:8080/pen/");
+    rows[2].action();assert(w.edited=="source:https://ext.example.org/pen/");
+    rows[3].action();assert(w.dialog.shown==1);
+    rows[8].action();assert(w.edited=="source:");
     w.catalog_sources_saving_=true;rows=w.BuildStoreRows();
-    assert(!rows[0].enabled && !rows[4].enabled && rows[4].checked);
-    w.catalog_sources_.clear();w.catalog_sources_saving_=false;rows=w.BuildStoreRows();
-    assert(Kinds(rows)==(std::vector<std::string>{"note","primary"}));
+    assert(rows[1].kind=="loading" && !rows[3].enabled && !rows[9].enabled && rows[9].checked);
+    // The 32nd source disables add and says why.
+    w.catalog_sources_saving_=false;
+    while(w.catalog_sources_.size()<32)w.catalog_sources_.push_back({"n"+std::to_string(w.catalog_sources_.size()),GURL("https://s"+std::to_string(w.catalog_sources_.size())+".example/")});
+    rows=w.BuildStoreRows();assert(rows[rows.size()-2].id=="add" && !rows[rows.size()-2].enabled && rows.back().id=="full");
+    w.catalog_sources_.clear();rows=w.BuildStoreRows();
+    assert(Kinds(rows)==(std::vector<std::string>{"note","empty","primary"}) && rows[1].detail==u"store_sources_empty_hint");
   }
   {
     // No catalogue yet: say so and offer to add a source.

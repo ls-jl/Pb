@@ -21,6 +21,7 @@
 #include "pen_ui_model.h"
 #include "pen_strings.h"
 #include "pen_preferences.h"
+#include "pen_local_keyboard_theme.h"
 #define LOG(level) std::clog
 #define PEN_UPDATE_TEST_FILE_PATH_H_
 struct GURL { GURL()=default;explicit GURL(const std::string&) {} };
@@ -82,6 +83,7 @@ constexpr SkColor SK_ColorWHITE=0xffffff;
 constexpr SkColor SkColorSetRGB(int r,int g,int b){return (r<<16)|(g<<8)|b;}
 namespace gfx {
 enum {NO_ELIDE,ALIGN_LEFT};
+struct FontList {explicit FontList(std::string){}};
 struct Point {int x_=0,y_=0;int x()const{return x_;}int y()const{return y_;}};
 struct Rect {
   int x_=0,y_=0,w_=0,h_=0;
@@ -106,7 +108,7 @@ struct View {
   std::unique_ptr<BoxLayout> layout;
   template<class T>T* AddChildView(std::unique_ptr<T> child){auto* raw=child.get();children.push_back(std::move(child));return raw;}
   BoxLayout* SetLayoutManager(std::unique_ptr<BoxLayout> value){layout=std::move(value);return layout.get();}
-  int width()const{return width_;}
+  int width()const{return width_;}int height()const{return height_;}
   void InvalidateLayout() {}
   void SetPreferredSize(gfx::Size size){width_=size.w;height_=size.h;}
   void SetID(int value){id=value;}
@@ -131,6 +133,7 @@ struct Label:View {
   void SetElideBehavior(int value){elide=value;}
   void SetHorizontalAlignment(int) {}
   void SetEnabledColor(SkColor) {}
+  void SetFontList(gfx::FontList) {}
   void SizeToFit(int width){width_=width;height_=20*(1+static_cast<int>(std::count(text.begin(),text.end(),u'\n'))+static_cast<int>(text.size())/std::max(1,width/8));}
 };
 struct MdTextButton:View {
@@ -152,6 +155,9 @@ PRODUCTION_PROGRESS
 PRODUCTION_SNAPSHOT
 PRODUCTION_DIAGNOSTICS_STATUS
 void StyleChromeAction(views::MdTextButton*) {}
+enum class ChromeButtonRole { kRow, kPrimary, kDanger, kQuiet };
+gfx::FontList ChromeFont(double,int,bool=false) {return gfx::FontList("");}
+void StyleChromeButton(views::MdTextButton* button,bool,double,ChromeButtonRole) {StyleChromeAction(button);}
 struct ToolButton:views::View {
   std::u16string tooltip,accessible;
   void SetTooltipText(const std::u16string& value){tooltip=value;}
@@ -212,6 +218,7 @@ struct InternalPageRow {
   bool danger=false,enabled=true;
   GURL destination={};
   std::string id={},action_key={};
+  std::string kind={};std::u16string detail={},value={};bool checked=false;
 };
 class Window {
  public:
@@ -235,7 +242,7 @@ class Window {
   PRODUCTION_UPDATE_CONSENT
   std::optional<UpdateConsent> update_consent_;
   uint64_t update_consent_serial_=0,panel_epoch_=0;
-  views::View root_storage;views::View* root_=&root_storage;
+  views::View root_storage;views::View* root_=&root_storage;int navigation_height_=40;
   ToolButton* more_=nullptr;views::View* update_notice_dot_=nullptr;
   views::View* panel_view=nullptr;
   unsigned rebuilds=0,shows=0;
@@ -273,7 +280,11 @@ class Window {
         auto* item=panel_view->AddChildView(std::make_unique<views::MdTextButton>(std::move(row.action),row.text));
         item->SetEnabled(row.enabled);
       } else {
-        panel_view->AddChildView(std::make_unique<views::Label>(row.text));
+        // The page shows the role's second line and value with the text.
+        auto text=row.text;
+        if(!row.detail.empty())text+=u"\n"+row.detail;
+        if(!row.value.empty())text+=u"\n"+row.value;
+        panel_view->AddChildView(std::make_unique<views::Label>(std::move(text)));
       }
     }
   }
@@ -408,13 +419,20 @@ int main() {
   window.OpenUpdatePanel();assert(window.shows==1 && controller->checks==0 && controller->capabilities==1);
   { Window idle;idle.OpenUpdatePanel();
     assert(idle.update_controller_->checks==1 && idle.update_controller_->capabilities==1); }
-  assert(contains(window.panel_view,window.Text("update_channel_stable")));
-  assert(button(window.panel_view,window.Text("update_channel_enable")));
+  assert(std::ranges::any_of(window.BuildUpdateRows(),[&](const auto& row) {
+    return row.id=="update_channel_enable" && row.detail==window.Text("update_channel_stable");
+  }));
+  // The channel is a switch labelled "test channel", off on stable.
+  assert(button(window.panel_view,window.Text("update_test_channel")));
+  assert(std::ranges::any_of(window.BuildUpdateRows(),[&](const auto& row) {
+    return row.id=="update_channel_enable" && row.kind=="toggle" && !row.checked;
+  }));
   window.ToggleUpdateTestChannel();
   assert(controller->state.test_channel);
   const auto channel_rows=window.BuildUpdateRows();
   assert(std::ranges::any_of(channel_rows,[&](const auto& row) {
-    return row.text==window.Text("update_channel_disable") && row.enabled;
+    return row.id=="update_channel_disable" && row.text==window.Text("update_test_channel") &&
+        row.kind=="toggle" && row.checked && row.enabled;
   }));
   auto click=[&](const char* id) {
     auto* control=button(window.panel_view,window.Text(id));assert(control && control->enabled);

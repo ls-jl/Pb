@@ -6,6 +6,7 @@
 #include "pen_browser/pen_window.h"
 #include "pen_browser/pen_native_keyboard.h"
 #include "pen_browser/pen_chrome_controls.h"
+#include "pen_browser/pen_local_keyboard_theme.h"
 #include "base/command_line.h"
 #include "base/functional/bind.h"
 #include "base/logging.h"
@@ -81,28 +82,35 @@ void WebDialogView::Show(content::RenderFrameHost* frame,content::JavaScriptDial
   frame_=frame->GetGlobalId();callback_=std::move(callback);++serial_;layout_logged_=false;
   const auto serial=serial_;
   bool dark=window->dark_;
-  auto background=dark?SkColorSetRGB(41,42,45):SkColorSetRGB(241,243,244);
-  auto foreground=dark?SkColorSetRGB(232,234,237):SkColorSetRGB(32,33,36);
+  // Chrome palette and Pen UI scale, like the internal confirm page: a card
+  // on the page color, bold title, muted origin, main button and a quiet
+  // cancel. Geometry: WebDialogBounds at the same scale (Layout).
+  const double scale=UiScale(window->navigation_height_,window->root_->width(),window->root_->height());
+  const auto palette=ChromePalette(dark);
+  const SkColor background=palette.page,foreground=palette.text;
   SetBackground(views::CreateSolidBackground(background));
   card_=AddChildView(std::make_unique<views::View>());
-  card_->SetBackground(views::CreateRoundedRectBackground(dark?SkColorSetRGB(60,64,67):SK_ColorWHITE,8));
-  card_->SetBorder(views::CreateRoundedRectBorder(1,8,ChromeOutlineColor(dark)));
+  card_->SetBackground(views::CreateRoundedRectBackground(palette.card,UiDp(20,scale)));
+  card_->SetBorder(views::CreateRoundedRectBorder(1,UiDp(20,scale),ChromeOutlineColor(dark)));
   const char* key=before?"dialog_leave":prompt_kind_?"dialog_prompt":type==content::JAVASCRIPT_DIALOG_TYPE_ALERT?"dialog_alert":"dialog_confirm";
   title_=AddChildView(std::make_unique<views::Label>(window->Text(key)));
   title_->SetEnabledColor(foreground);title_->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+  title_->SetFontList(ChromeFont(scale,16,true));
   auto origin=frame->GetLastCommittedOrigin();
   origin_=AddChildView(std::make_unique<views::Label>(origin.opaque()?window->Text("dialog_local"):base::UTF8ToUTF16(origin.Serialize())));
-  origin_->SetEnabledColor(foreground);origin_->SetHorizontalAlignment(gfx::ALIGN_LEFT);origin_->SetElideBehavior(gfx::ELIDE_MIDDLE);
+  origin_->SetEnabledColor(palette.muted);origin_->SetHorizontalAlignment(gfx::ALIGN_LEFT);origin_->SetElideBehavior(gfx::ELIDE_MIDDLE);
+  origin_->SetFontList(ChromeFont(scale,13));
   scroll_=AddChildView(std::make_unique<views::ScrollView>(views::ScrollView::ScrollWithLayers::kEnabled));
-  scroll_->SetBackgroundColor(dark?SkColorSetRGB(60,64,67):SK_ColorWHITE);
+  scroll_->SetBackgroundColor(palette.card);
   scroll_->SetHorizontalScrollBarMode(views::ScrollView::ScrollBarMode::kDisabled);
   scroll_->SetVerticalScrollBarMode(views::ScrollView::ScrollBarMode::kHiddenButEnabled);
   auto label=std::make_unique<views::Label>(WebDialogMessage(message));message_=label.get();
-  label->SetEnabledColor(foreground);label->SetMultiLine(true);label->SetAllowCharacterBreak(true);label->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+  label->SetEnabledColor(foreground);label->SetFontList(ChromeFont(scale,16));label->SetMultiLine(true);label->SetAllowCharacterBreak(true);label->SetHorizontalAlignment(gfx::ALIGN_LEFT);
   scroll_->SetContents(std::move(label));
   if(prompt_kind_) {
     prompt_=AddChildView(std::make_unique<views::Textfield>());prompt_->SetText(initial);
     StyleChromeTextfield(prompt_,dark);
+    StyleChromeEditor(prompt_,dark,scale);
     prompt_->SetAccessibleName(window->Text("dialog_prompt"));
     if(window->keyboard_)window->keyboard_->RegisterEditor(prompt_,"web_prompt",base::BindRepeating(
         [](base::WeakPtr<WebDialogView> view,uint64_t id,std::u16string){
@@ -115,6 +123,11 @@ void WebDialogView::Show(content::RenderFrameHost* frame,content::JavaScriptDial
       [](base::WeakPtr<WebDialogView> view,uint64_t id){if(view)view->Complete(id,false);},weak_factory_.GetWeakPtr(),serial),window->Text("cancel")));
   StyleChromeAction(accept_);
   if(cancel_)StyleChromeAction(cancel_);
+  // Leaving a page with unsaved input is the destructive choice.
+  StyleChromeButton(accept_,dark,scale,before?ChromeButtonRole::kDanger:ChromeButtonRole::kPrimary);
+  if(cancel_)StyleChromeButton(cancel_,dark,scale,ChromeButtonRole::kQuiet);
+  for(views::MdTextButton* button:{accept_.get(),cancel_.get()})
+    if(button)button->SetMinSize(gfx::Size());
   if(window->keyboard_)window->keyboard_->SetWebInputBlocked(true);
   SetVisible(true);
   window->UpdateToolbar();
@@ -125,7 +138,8 @@ void WebDialogView::Show(content::RenderFrameHost* frame,content::JavaScriptDial
 void WebDialogView::Layout(PassKey) {
   LayoutSuperclass<views::View>(this);
   if(!callback_)return;
-  auto g=WebDialogBounds(width(),height(),prompt_kind_,cancel_!=nullptr);
+  const double scale=window_?UiScale(window_->navigation_height_,window_->root_->width(),window_->root_->height()):1;
+  auto g=WebDialogBounds(width(),height(),prompt_kind_,cancel_!=nullptr,scale);
   card_->SetBoundsRect(Rect(g.card));title_->SetBoundsRect(Rect(g.title));origin_->SetBoundsRect(Rect(g.origin));
   scroll_->SetBoundsRect(Rect(g.message));message_->SizeToFit(g.message.width);
   if(prompt_)prompt_->SetBoundsRect(Rect(g.prompt));

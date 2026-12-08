@@ -18,6 +18,7 @@
 #include "base/strings/stringprintf.h"
 #include "base/strings/utf_string_conversions.h"
 #include "pen_browser/pen_chrome_controls.h"
+#include "pen_browser/pen_local_keyboard_theme.h"
 #include "content/public/browser/gpu_data_manager.h"
 #include "gpu/config/gpu_info.h"
 #include "ui/gfx/text_constants.h"
@@ -67,14 +68,16 @@ std::u16string UpdateBytes(double bytes) {
   return base::UTF8ToUTF16(base::StringPrintf("%.1f %s", bytes, units[unit]));
 }
 
-views::Label* UpdateParagraph(views::View* list, std::u16string text, int width, bool dark) {
+views::Label* UpdateParagraph(views::View* list, std::u16string text, int width, SkColor color,
+                              gfx::FontList font) {
   auto* label = list->AddChildView(std::make_unique<views::Label>(std::move(text)));
   label->SetMultiLine(true);
   label->SetMaxLines(0);
   label->SetAllowCharacterBreak(true);
   label->SetElideBehavior(gfx::NO_ELIDE);
   label->SetHorizontalAlignment(gfx::ALIGN_LEFT);
-  label->SetEnabledColor(dark ? SkColorSetRGB(232,234,237) : SkColorSetRGB(32,33,36));
+  label->SetFontList(std::move(font));
+  label->SetEnabledColor(color);
   label->SizeToFit(std::max(1, width));
   return label;
 }
@@ -311,157 +314,221 @@ void Window::CancelManualDiagnostics() {
   update_controller_->CancelManualDiagnostics();
 }
 std::unique_ptr<views::View> Window::BuildDiagnosticsConfirmation() {
+  // Same order and roles as the internal confirm page: the question, the
+  // main (send) or destructive (clear) button with a quiet cancel, then the
+  // explanation in small muted text. Enable conditions are unchanged.
+  const double scale = UiScale(navigation_height_, root_->width(), root_->height());
+  const auto palette = ChromePalette(dark_);
   auto list = std::make_unique<views::View>();
   auto* layout = list->SetLayoutManager(std::make_unique<views::BoxLayout>(
-      views::BoxLayout::Orientation::kVertical, gfx::Insets(12), 12));
+      views::BoxLayout::Orientation::kVertical, gfx::Insets(UiDp(16, scale)), UiDp(12, scale)));
   layout->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kStretch);
-  const int width = std::max(1, root_->width() - 40);
-  auto paragraph = [&](std::u16string text) { UpdateParagraph(list.get(), std::move(text), width, dark_); };
-  auto command = [&](const char* label, base::RepeatingClosure callback, bool enabled) {
-    auto* button = list->AddChildView(std::make_unique<views::MdTextButton>(std::move(callback), Text(label)));
-    StyleChromeAction(button); button->SetCornerRadius(8);
-    button->SetPreferredSize(gfx::Size(width, 48)); button->SetEnabled(enabled && !pending_restart_);
-    button->SetEnabledTextColors(dark_ ? SkColorSetRGB(232,234,237) : SkColorSetRGB(32,33,36));
-    button->SetBgColorOverrideDeprecated(dark_ ? SkColorSetRGB(60,64,67) : SK_ColorWHITE);
+  const int width = std::max(1, root_->width() - 2 * UiDp(16, scale));
+  auto paragraph = [&](std::u16string text, SkColor color, int pixels, bool bold = false) {
+    UpdateParagraph(list.get(), std::move(text), width, color, ChromeFont(scale, pixels, bold));
   };
-  paragraph(Text("diagnostics_explanation"));
-  paragraph(Text("diagnostics_no_server_delete"));
-  if (!update_controller_ || updates_stopped_) { paragraph(Text("diagnostics_storage_failed")); return list; }
+  auto command = [&](const char* label, base::RepeatingClosure callback, bool enabled, ChromeButtonRole role) {
+    auto* button = list->AddChildView(std::make_unique<views::MdTextButton>(std::move(callback), Text(label)));
+    StyleChromeButton(button, dark_, scale, role);
+    button->SetPreferredSize(gfx::Size(width, UiTouch(scale)));
+    button->SetEnabled(enabled && !pending_restart_);
+  };
+  auto explanation = [&] {
+    paragraph(Text("diagnostics_explanation"), palette.muted, 14);
+    paragraph(Text("diagnostics_no_server_delete"), palette.muted, 14);
+  };
+  if (!update_controller_ || updates_stopped_) {
+    paragraph(Text("diagnostics_storage_failed"), palette.danger, 17);
+    explanation();
+    return list;
+  }
   const auto& status = update_controller_->diagnostics();
-  paragraph(Text(confirmation_ == "diagnostics_send" ? "diagnostics_send_confirm" : "diagnostics_clear_confirm"));
+  const bool send = confirmation_ == "diagnostics_send";
+  paragraph(Text(send ? "diagnostics_send_confirm" : "diagnostics_clear_confirm"), palette.text, 17, true);
   command("confirm", base::BindRepeating(&Window::PerformConfirmedAction, weak_factory_.GetWeakPtr()),
-      status.loaded && !status.busy && update_ready_notified_);
-  command("cancel", base::BindRepeating(&Window::BackPanel, weak_factory_.GetWeakPtr()), true);
+      status.loaded && !status.busy && update_ready_notified_,
+      send ? ChromeButtonRole::kPrimary : ChromeButtonRole::kDanger);
+  command("cancel", base::BindRepeating(&Window::BackPanel, weak_factory_.GetWeakPtr()), true,
+      ChromeButtonRole::kQuiet);
+  explanation();
   return list;
 }
 
 std::vector<InternalPageRow> Window::BuildDiagnosticsRows() {
+  // The switch and anything wrong first, then the local logs with their
+  // actions; the long explanation sits at the bottom. Commands, ids and
+  // enable conditions are unchanged.
   std::vector<InternalPageRow> rows;
   auto paragraph=[&](std::u16string value,std::string id={}) { rows.push_back({std::move(value),{},false,true,{},std::move(id)}); };
-  auto add=[&](const char* name,base::RepeatingClosure action,bool enabled) {
-    rows.push_back({Text(name),std::move(action),false,enabled && !pending_restart_,{},name});
+  auto style=[&](const char* kind,std::u16string detail={},std::u16string value={},bool checked=false) {
+    auto& last=rows.back();last.kind=kind;last.detail=std::move(detail);last.value=std::move(value);last.checked=checked;
   };
-  paragraph(Text("diagnostics_explanation"));
-  paragraph(Text("diagnostics_no_server_delete"));
-  if (!update_controller_ || updates_stopped_) {paragraph(Text("diagnostics_storage_failed"));return rows;}
+  auto add=[&](const char* name,base::RepeatingClosure action,bool enabled,const char* kind="action",bool danger=false) {
+    rows.push_back({Text(name),std::move(action),danger,enabled && !pending_restart_,{},name});style(kind);
+  };
+  auto explanation=[&] {
+    rows.push_back({Text("diagnostics_section_about"),{},false,true,{},"section-about"});style("section");
+    paragraph(Text("diagnostics_explanation"),"explanation");style("note");
+    paragraph(Text("diagnostics_no_server_delete"),"no-server-delete");style("note");
+  };
+  if (!update_controller_ || updates_stopped_) {
+    paragraph(Text("diagnostics_storage_failed"),"storage-failed");style("alert");
+    explanation();return rows;
+  }
   const auto& status=update_controller_->diagnostics();
-  rows.push_back({Text("diagnostics_auto")+u"  "+Text(status.enabled?"on":"off"),
-      base::BindRepeating(&Window::ToggleDiagnosticsConsent,weak_factory_.GetWeakPtr()),
-      false,status.loaded && status.launcher_loaded && !status.busy && state_.profile.id!=0 && !pending_restart_,{},"diagnostics_auto",status.enabled?"on":"off"});
-  if (state_.profile.id==0) paragraph(Text("diagnostics_guest"));
-  if (!status.loaded) paragraph(Text("diagnostics_storage_failed"));
-  if (status.busy) paragraph(Text("busy"));
-  if (!status.upload_configured) paragraph(Text("diagnostics_no_token"));
-  paragraph(Text("diagnostics_local_logs")+u": "+UpdateBytes(status.log_bytes)+u" / 2 MiB","local-logs");
-  if(status.log_storage_error)paragraph(Text("diagnostics_log_storage"),"log-error");
-  if(status.consent_storage_error || status.cleanup_pending)paragraph(Text("diagnostics_storage_failed"),"consent-error");
+  if (!status.loaded) {paragraph(Text("diagnostics_storage_failed"),"storage-failed");style("alert");}
+  if(status.log_storage_error){paragraph(Text("diagnostics_log_storage"),"log-error");style("alert");}
+  if(status.consent_storage_error || status.cleanup_pending){paragraph(Text("diagnostics_storage_failed"),"consent-error");style("alert");}
+  if (!status.upload_configured) {paragraph(Text("diagnostics_no_token"),"no-token");style("alert",{},{},true);}
+  if (status.busy) {paragraph(Text("busy"),"busy");style("loading");}
+  rows.push_back({Text("diagnostics_auto"),base::BindRepeating(&Window::ToggleDiagnosticsConsent,weak_factory_.GetWeakPtr()),
+      false,status.loaded && status.launcher_loaded && !status.busy && state_.profile.id!=0 && !pending_restart_,{},
+      "diagnostics_auto",status.enabled?"on":"off"});
+  style("toggle",{},{},status.enabled);
+  if (state_.profile.id==0) {paragraph(Text("diagnostics_guest"),"guest");style("note");}
   if(!status.manual_status.empty()) {
     const auto a=status.manual_status.find(':'),b=status.manual_status.find(':',a+1);
     if(a==8 && b!=std::string::npos) {
       const auto phase=status.manual_status.substr(a+1,b-a-1);
-      auto text=Text(("diagnostics_manual_"+phase).c_str())+u" · "+Text("diagnostics_feedback")+u" "+
-          base::UTF8ToUTF16(status.manual_status.substr(0,8));
+      auto detail=Text("diagnostics_feedback")+u" "+base::UTF8ToUTF16(status.manual_status.substr(0,8));
       int http=0;
       const auto last=status.manual_status.rfind(':');
       if(last!=std::string::npos && base::StringToInt(status.manual_status.substr(last+1),&http) && http>0 && http<=599)
-        text+=u" · HTTP "+base::NumberToString16(http);
-      paragraph(std::move(text),"manual-status");
+        detail+=u" · HTTP "+base::NumberToString16(http);
+      paragraph(Text(("diagnostics_manual_"+phase).c_str()),"manual-status");style("status",std::move(detail));
       if(phase=="waiting" || phase=="uploading")add("diagnostics_cancel_manual",
           base::BindRepeating(&Window::CancelManualDiagnostics,weak_factory_.GetWeakPtr()),!status.busy);
     }
   }
-  if(status.launch_status.size()>=8)paragraph(Text("diagnostics_feedback")+u" "+
-      base::UTF8ToUTF16(status.launch_status.substr(0,8)),"launch-feedback");
-  paragraph(Text("diagnostics_pending")+u": "+base::NumberToString16(status.pending),"pending");
-  if (status.attempts) paragraph(Text("diagnostics_attempts")+u": "+base::NumberToString16(status.attempts)+
-      u"  HTTP "+base::NumberToString16(status.last_http_status),"attempts");
-  if (!status.message.empty()) paragraph(Text(status.message.c_str()),"message");
+  rows.push_back({Text("diagnostics_section_logs"),{},false,true,{},"section-logs"});style("section");
+  paragraph(Text("diagnostics_local_logs"),"local-logs");style("info",{},UpdateBytes(status.log_bytes)+u" / 2 MiB");
+  paragraph(Text("diagnostics_pending"),"pending");style("info",{},base::NumberToString16(status.pending));
+  if (status.attempts) {
+    paragraph(Text("diagnostics_attempts"),"attempts");
+    style("info",{},base::NumberToString16(status.attempts)+u" · HTTP "+base::NumberToString16(status.last_http_status));
+  }
+  if(status.launch_status.size()>=8) {
+    paragraph(Text("diagnostics_feedback"),"launch-feedback");style("info",{},base::UTF8ToUTF16(status.launch_status.substr(0,8)));
+  }
+  if (!status.message.empty()) {paragraph(Text(status.message.c_str()),"message");style("note");}
   add("diagnostics_send",base::BindRepeating(&Window::ConfirmAction,weak_factory_.GetWeakPtr(),
       std::string("diagnostics_send"),int64_t(0)),status.loaded && status.launcher_loaded &&
       status.upload_configured && !status.busy && update_ready_notified_ &&
-      status.manual_status.find(":waiting:")==std::string::npos && status.manual_status.find(":uploading:")==std::string::npos);
+      status.manual_status.find(":waiting:")==std::string::npos && status.manual_status.find(":uploading:")==std::string::npos,"primary");
   add("diagnostics_retry",base::BindRepeating(&Window::RetryDiagnostics,weak_factory_.GetWeakPtr()),
       status.loaded && !status.busy && status.pending!=0);
   add("diagnostics_clear",base::BindRepeating(&Window::ConfirmAction,weak_factory_.GetWeakPtr(),
-      std::string("diagnostics_clear"),int64_t(0)),status.loaded && !status.busy && status.pending!=0);
+      std::string("diagnostics_clear"),int64_t(0)),status.loaded && !status.busy && status.pending!=0,"action",true);
+  explanation();
   return rows;
 }
 
 std::vector<InternalPageRow> Window::BuildUpdateRows() {
+  // What is happening and what to do first (status, progress, the main
+  // action), then the versions and channel, then release notes. Commands,
+  // ids and action keys are unchanged; only roles and order are.
   std::vector<InternalPageRow> rows;
   auto paragraph=[&](std::u16string text,std::string id={}) {rows.push_back({std::move(text),{},false,true,{},std::move(id)});};
-  auto command=[&](const char* id,auto method) {
-    const auto action_key=update_controller_?base::NumberToString(update_controller_->generation())+":"+
-        update_controller_->snapshot().target+":"+(update_controller_->snapshot().test_channel?"test":"stable"):std::string();
-    rows.push_back({Text(id),base::BindRepeating(method,weak_factory_.GetWeakPtr()),false,!pending_restart_,{},id,action_key});
+  auto style=[&](const char* kind,std::u16string detail={},std::u16string value={},bool checked=false) {
+    auto& last=rows.back();last.kind=kind;last.detail=std::move(detail);last.value=std::move(value);last.checked=checked;
   };
-  paragraph(Text("app_version")+u": "+CurrentApplicationVersion(),"app-version");
+  auto action_key=[&] {
+    return update_controller_?base::NumberToString(update_controller_->generation())+":"+
+        update_controller_->snapshot().target+":"+(update_controller_->snapshot().test_channel?"test":"stable"):std::string();
+  };
+  auto command=[&](const char* id,auto method,const char* kind="action") {
+    rows.push_back({Text(id),base::BindRepeating(method,weak_factory_.GetWeakPtr()),false,!pending_restart_,{},id,action_key()});
+    style(kind);
+  };
+  auto version=[&] {paragraph(Text("app_version"),"app-version");style("info",{},CurrentApplicationVersion());};
   if (!update_controller_ || updates_stopped_) {
-    paragraph(Text("update_unavailable"));command("update_later",&Window::LaterUpdate);return rows;
+    paragraph(Text("update_unavailable"),"unavailable");style("alert");
+    version();command("update_later",&Window::LaterUpdate);return rows;
   }
   const auto& state=update_controller_->snapshot();
   update_panel_stage_=state.stage;update_panel_refresh_=base::TimeTicks::Now();
   update_panel_install_available_=state.install_available;update_panel_install_reason_=state.install_reason;
-  paragraph(Text(state.test_channel?"update_channel_test":"update_channel_stable"),"channel");
   if (UpdateConsentMatches()) {
-    paragraph(Text("update_target")+u": "+base::UTF8ToUTF16(state.target));
-    paragraph(Text("update_source")+u": "+base::UTF8ToUTF16(update_controller_->CatalogRoot()));
-    paragraph(Text(state.install_available?"update_consent_falcon":"update_consent_download_only"));
-    for (bool accept : {false, true}) {
+    paragraph(Text(state.install_available?"update_consent_falcon":"update_consent_download_only"),"consent");
+    style("status",Text("update_target")+u" "+base::UTF8ToUTF16(state.target));
+    paragraph(Text("update_source"),"source");style("info",base::UTF8ToUTF16(update_controller_->CatalogRoot()));
+    for (bool accept : {true, false}) {
       const char* label = !accept ? "cancel" : state.install_available ?
           "update_confirm_install" : "update_confirm_download";
       rows.push_back({Text(label),base::BindRepeating(&Window::ResolveUpdateConsent,
           weak_factory_.GetWeakPtr(),update_consent_serial_,accept),false,true,{},label,base::NumberToString(update_consent_serial_)});
+      style(accept?"primary":"action");
     }
     return rows;
   }
   update_consent_.reset();
   if (state.channel_pending) {
-    paragraph(Text("update_channel_changing"));
-    return rows;
+    paragraph(Text("update_channel_changing"),"channel-pending");style("loading");
+    version();return rows;
   }
-  if (state.stage!=UpdateStage::kInstalling && !state.current.empty())
-    command(state.test_channel?"update_channel_disable":"update_channel_enable",
-        &Window::ToggleUpdateTestChannel);
+  // Status card: the stage, with the target version underneath.
   paragraph(Text(UpdateStageMessage(state.stage)),"stage");
-  if (!state.install_available && !state.install_reason.empty())
-    paragraph(Text(state.install_reason.c_str()),"install-reason");
-  if (!state.target.empty()) paragraph(Text("update_target")+u": "+base::UTF8ToUTF16(state.target),"target");
+  style("status",state.target.empty()?std::u16string():Text("update_target")+u" "+base::UTF8ToUTF16(state.target),
+      {},state.stage==UpdateStage::kFailed);
+  if (!state.install_available && !state.install_reason.empty()) {
+    paragraph(Text(state.install_reason.c_str()),"install-reason");style("alert",{},{},true);
+  }
   if ((state.stage==UpdateStage::kFailed || state.stage==UpdateStage::kVerified) && !state.message.empty()) {
     auto message=Text(state.message.c_str());
     paragraph(message==u"?"?Text("update_failed"):std::move(message),"message");
+    style(state.stage==UpdateStage::kFailed?"alert":"note");
   }
   switch (state.stage) {
     case UpdateStage::kDownloading: {
+      // Progress card: bytes as the title, speed and connections below, a
+      // bar when the size is known.
       const auto& p=state.progress;
       auto text=UpdateBytes(static_cast<double>(p.received))+u" / "+
           (p.total?UpdateBytes(static_cast<double>(p.total)):Text("update_size_unknown"));
-      text+=u"\n"+UpdateBytes(p.bytes_per_second)+u"/s  "+Text("update_connections")+u": "+
-          base::NumberToString16(p.concurrent)+u"  "+Text("update_servers")+u": "+base::NumberToString16(p.active_servers);
-      if (p.single_connection) text+=u"\n"+Text("update_single_connection");
-      if (p.comparing_servers) text+=u"\n"+Text("update_comparing_servers");
+      auto detail=UpdateBytes(p.bytes_per_second)+u"/s · "+Text("update_connections")+u" "+
+          base::NumberToString16(p.concurrent)+u" · "+Text("update_servers")+u" "+base::NumberToString16(p.active_servers);
+      if (p.single_connection) detail+=u"\n"+Text("update_single_connection");
+      if (p.comparing_servers) detail+=u"\n"+Text("update_comparing_servers");
       paragraph(std::move(text),"progress");
+      style("task",std::move(detail),p.total>0?base::NumberToString16(
+          std::clamp<int64_t>(static_cast<int64_t>(p.received*100/p.total),0,100)):std::u16string());
       command("cancel",&Window::CancelUpdate);break;
     }
     case UpdateStage::kChecking: case UpdateStage::kVerifying:
+      paragraph(Text("busy"),"busy");style("loading");
       command("cancel",&Window::CancelUpdate);break;
-    case UpdateStage::kInstalling: break;
+    case UpdateStage::kInstalling:
+      paragraph(Text("busy"),"busy");style("loading");break;
     case UpdateStage::kAvailable:
-      paragraph(Text(state.install_available?"update_auto_install":"update_download_only"));
-      command(state.install_available?"update_download_install":"update_download_verify",&Window::PromptUpdateDownload);
+      paragraph(Text(state.install_available?"update_auto_install":"update_download_only"),"next-step");style("note");
+      command(state.install_available?"update_download_install":"update_download_verify",&Window::PromptUpdateDownload,"primary");
       command("update_later",&Window::LaterUpdate);break;
     case UpdateStage::kVerified:
-      if (state.install_available) command("update_install_verified",&Window::PromptUpdateDownload);
-      command("retry",&Window::CheckForUpdate);command("update_later",&Window::LaterUpdate);break;
+      if (state.install_available) command("update_install_verified",&Window::PromptUpdateDownload,"primary");
+      command("retry",&Window::CheckForUpdate,state.install_available?"action":"primary");
+      command("update_later",&Window::LaterUpdate);break;
     case UpdateStage::kFailed: case UpdateStage::kCancelled:
-      command("retry",&Window::CheckForUpdate);command("update_later",&Window::LaterUpdate);break;
+      command("retry",&Window::CheckForUpdate,"primary");command("update_later",&Window::LaterUpdate);break;
     case UpdateStage::kIdle: case UpdateStage::kCurrent:
-      command("update_check",&Window::CheckForUpdate);command("update_later",&Window::LaterUpdate);break;
+      command("update_check",&Window::CheckForUpdate,"primary");command("update_later",&Window::LaterUpdate);break;
+  }
+  // Versions and channel.
+  rows.push_back({Text("update_section_version"),{},false,true,{},"section-version"});style("section");
+  version();
+  if (state.stage!=UpdateStage::kInstalling && !state.current.empty()) {
+    rows.push_back({Text("update_test_channel"),base::BindRepeating(&Window::ToggleUpdateTestChannel,weak_factory_.GetWeakPtr()),
+        false,!pending_restart_,{},state.test_channel?"update_channel_disable":"update_channel_enable",action_key()});
+    style("toggle",Text(state.test_channel?"update_channel_test":"update_channel_stable"),{},state.test_channel);
+  } else {
+    paragraph(Text("update_test_channel"),"channel");
+    style("info",Text(state.test_channel?"update_channel_test":"update_channel_stable"));
   }
   if (!state.notes.empty()) {
-    paragraph(Text("update_notes"));
-    for (const auto& note : state.notes)
-      paragraph(base::UTF8ToUTF16(note.version.ToString())+u"\n"+UpdatePlainText(note.text),"release-"+note.version.ToString());
+    rows.push_back({Text("update_notes"),{},false,true,{},"section-notes"});style("section");
+    for (const auto& note : state.notes) {
+      paragraph(base::UTF8ToUTF16(note.version.ToString()),"release-"+note.version.ToString());
+      style("info",UpdatePlainText(note.text));
+    }
   }
   return rows;
 }

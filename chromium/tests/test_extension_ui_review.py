@@ -248,6 +248,7 @@ class Window {
   std::function<void()> on_rebuild;
   base::WeakFactory<Window> weak_factory_;
   std::u16string Text(const char* value) const {return base::UTF8ToUTF16(value);}
+  std::u16string ConfirmationSubject() const {return {};}
   void ClosePanel() {panel_=Panel::kNone;++panel_epoch_;status_.clear();panel_stack_.clear();}
   void ShowPanel(Panel panel) {panel_=panel;++panel_epoch_;status_.clear();RebuildPanel();}
   void ConfirmAction(std::string kind,int64_t) {confirmation_=std::move(kind);panel_=Panel::kConfirm;}
@@ -265,7 +266,7 @@ class Window {
   void RebuildPanel() {
     ++rebuilds;controls.clear();
     std::vector<int> internal_rows;
-    auto info=[](const char*,std::u16string) {};
+    [[maybe_unused]] auto info=[](const char*,std::u16string) {};
     auto style=[](const char*,std::u16string={},std::u16string={},bool=false) {};
     auto section=[](const char*) {};
     auto row=[this](std::u16string text,std::function<void()> callback,
@@ -396,7 +397,10 @@ int main(int argc,char** argv) {
     auto local=std::find_if(window.controls.begin(),window.controls.end(),[&](const auto& item){return item.label==window.Text("extension_install_local");});
     assert(local!=window.controls.end() && local->enabled);local->callback();assert(window.install_begins==1 && window.extension_update_target_.empty());
     window.panel_=Panel::kManageExtension;window.RebuildPanel();
-    window.controls.front().callback();assert(window.install_begins==2 && window.extension_update_target_==kId);
+    auto update=std::find_if(window.controls.begin(),window.controls.end(),[&](const auto& c){
+      return c.label==window.Text("extension_update_local");});
+    assert(update!=window.controls.end());
+    update->callback();assert(window.install_begins==2 && window.extension_update_target_==kId);
     window.panel_=Panel::kExtensionInstall;window.extension_install_info_=Info();
     window.RebuildPanel();
     assert(!window.Has("extension_parent_folder"));

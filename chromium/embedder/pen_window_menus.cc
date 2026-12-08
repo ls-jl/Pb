@@ -1198,20 +1198,29 @@ void Window::RebuildPanel(int scroll_offset) {
   }
   panel_header_->RemoveAllChildViews();
   views::ImageButton* back=nullptr;
+  const double native_scale=UiScale(navigation_height_,root_->width(),root_->height());
   if (!internal && PanelHeader(panel_)) {
-    panel_header_->SetLayoutManager(
-        std::make_unique<views::BoxLayout>(views::BoxLayout::Orientation::kHorizontal));
+    // One touch target tall (ChromeLayout uses the same height): back arrow
+    // and a bold title, like the internal pages' heading.
+    auto* header=panel_header_->SetLayoutManager(
+        std::make_unique<views::BoxLayout>(views::BoxLayout::Orientation::kHorizontal,
+            gfx::Insets::VH(0,UiDp(4,native_scale)),UiDp(4,native_scale)));
+    header->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kCenter);
     panel_header_->SetBackground(views::CreateSolidBackground(Background(dark_)));
     back=panel_header_->AddChildView(std::make_unique<views::ImageButton>(
         base::BindRepeating(&Window::BackPanel,base::Unretained(this))));
     back->SetEnabled(!pending_restart_);
-    back->SetPreferredSize(gfx::Size(40,32));back->SetTooltipText(Text("back"));
+    back->SetPreferredSize(gfx::Size(UiTouch(native_scale),UiTouch(native_scale)));back->SetTooltipText(Text("back"));
     back->SetImageModel(views::Button::STATE_NORMAL,ui::ImageModel::FromVectorIcon(
-        vector_icons::kArrowBackIcon,Foreground(dark_),20));
+        vector_icons::kArrowBackIcon,Foreground(dark_),UiDp(22,native_scale)));
     auto caption=Text(panel_==Panel::kChoice?choice_key_.c_str():panel_==Panel::kEdit?edit_kind_.c_str():PanelName(panel_));
-    if(!status_.empty()) caption+=u"  "+status_;
+    // The edit panel shows its error under the field, not in the title.
+    if(!status_.empty() && panel_!=Panel::kEdit) caption+=u"  "+status_;
     auto* title=panel_header_->AddChildView(std::make_unique<views::Label>(caption));
     title->SetEnabledColor(Foreground(dark_));
+    title->SetFontList(ChromeFont(native_scale,18,true));
+    title->SetElideBehavior(gfx::ELIDE_TAIL);
+    header->SetFlexForView(title,1);
   }
   if (panel_ == Panel::kConfirm && confirmation_.starts_with("diagnostics_")) {
     tabs_scroll_->SetContents(BuildDiagnosticsConfirmation());
@@ -1275,10 +1284,9 @@ void Window::RebuildPanel(int scroll_offset) {
       return;
     }
     auto* button=list->AddChildView(std::make_unique<views::MdTextButton>(std::move(callback),text));
-    button->SetPreferredSize(gfx::Size(root_->width()-16,48));
-    button->SetCornerRadius(8);
-    button->SetBgColorOverrideDeprecated(Card(dark_));button->SetStrokeColorOverrideDeprecated(danger?SkColorSetRGB(217,48,37):SK_ColorTRANSPARENT);
-    button->SetEnabledTextColors(danger?SkColorSetRGB(217,48,37):Foreground(dark_));button->SetHorizontalAlignment(gfx::ALIGN_LEFT);button->SetEnabled(enabled && !pending_restart_);
+    StyleChromeButton(button,dark_,native_scale,danger?ChromeButtonRole::kDanger:ChromeButtonRole::kRow);
+    button->SetPreferredSize(gfx::Size(root_->width()-2*kPageToolsPadding,UiTouch(native_scale)));
+    button->SetEnabled(enabled && !pending_restart_);
   };
   // Structured rows: the internal page draws the role (see InternalPageRow).
   auto style=[&](const char* kind,std::u16string detail={},std::u16string value={},bool checked=false) {
@@ -1467,69 +1475,101 @@ void Window::RebuildPanel(int scroll_offset) {
       internal_rows=BuildStoreRows();
       break;
     case Panel::kExtensionInstall: {
+      // Picker: where we are, the way up, the folder's contents (folders
+      // open, packages install), then "choose this folder" as the main
+      // action. Confirmation: the extension, its source and the permissions
+      // it receives, then install. Callbacks and conditions are unchanged.
+      // Cancel sits under the main button, or with the folder controls.
+      auto cancel=[&] {
+        row(Text("cancel"),base::BindRepeating([](base::WeakPtr<Window> window) {
+          if(!window)return;
+          window->CancelLocalExtensionInstall();
+          window->BackPanel();
+        },weak_factory_.GetWeakPtr()));
+        style("action");
+      };
       const bool busy=extension_install_stage_==LocalInstallStage::Reading ||
           extension_install_stage_==LocalInstallStage::Preparing || extension_install_stage_==LocalInstallStage::Committing;
-      if(busy)row(Text("busy"),{},false,false);
+      if(busy){row(Text("busy"),{},false,false);style("loading");cancel();}
       else if(extension_install_stage_==LocalInstallStage::Confirming && extension_install_info_) {
-        info("extensions",base::UTF8ToUTF16(extension_install_info_->name));
-        info("version",base::UTF8ToUTF16(extension_install_info_->version));
-        row(extension_install_info_->store_source.empty()?Text("extension_local_source"):
-            base::UTF8ToUTF16(extension_install_info_->store_source),{},false,false);
-        for(const auto& permission:extension_install_permissions_.api_permissions)
-          row(u"API: "+base::UTF8ToUTF16(permission),{},false,false);
-        for(const auto& permission:extension_install_permissions_.host_permissions)
-          row(Text("extension_site_access")+u"  "+base::UTF8ToUTF16(permission),{},false,false);
-        if(extension_install_permissions_.api_permissions.empty() && extension_install_permissions_.host_permissions.empty())
-          row(Text("extension_no_permissions"),{},false,false);
+        row(base::UTF8ToUTF16(extension_install_info_->name),{});
+        style("status",Text("version")+u" "+base::UTF8ToUTF16(extension_install_info_->version));
+        if(extension_install_info_->store_source.empty()){row(Text("extension_local_source"),{});style("alert",{},{},true);}
+        else {row(base::UTF8ToUTF16(extension_install_info_->store_source),{});style("note");}
+        section("extension_section_permissions");
+        for(const auto& permission:extension_install_permissions_.api_permissions) {
+          row(base::UTF8ToUTF16(permission),{});style("info",{},u"API");
+        }
+        for(const auto& permission:extension_install_permissions_.host_permissions) {
+          row(base::UTF8ToUTF16(permission),{});style("info",Text("extension_site_access"));
+        }
+        if(extension_install_permissions_.api_permissions.empty() && extension_install_permissions_.host_permissions.empty()) {
+          row(Text("extension_no_permissions"),{});style("note");
+        }
         row(Text(extension_update_target_.empty()?"extension_install_local":"extension_update_local"),
             base::BindRepeating(&Window::CommitLocalExtensionInstall,weak_factory_.GetWeakPtr()));
+        style("primary");
+        cancel();
       } else {
-        row(base::UTF8ToUTF16(extension_directory_),{},false,false);
-        row(Text("reload"),base::BindRepeating(&Window::BrowseLocalExtensionDirectory,
-            weak_factory_.GetWeakPtr(),extension_directory_));
-        if(extensions::InstallPickerPathAllowed(extension_directory_) && extension_directory_!=extensions::kInstallPickerRoot)
+        row(base::UTF8ToUTF16(extension_directory_),{});style("note");
+        if(extensions::InstallPickerPathAllowed(extension_directory_) && extension_directory_!=extensions::kInstallPickerRoot) {
           row(Text("extension_parent_folder"),base::BindRepeating(&Window::BrowseLocalExtensionDirectory,
               weak_factory_.GetWeakPtr(),base::FilePath(extension_directory_).DirName().value()));
-        if(extension_directory_installable_)
+          style("link");
+        }
+        row(Text("reload"),base::BindRepeating(&Window::BrowseLocalExtensionDirectory,
+            weak_factory_.GetWeakPtr(),extension_directory_));
+        style("action");
+        if(extension_directory_installable_) {
           row(Text("extension_install_folder"),base::BindRepeating(&Window::PrepareLocalExtensionInstall,
               weak_factory_.GetWeakPtr(),extension_directory_,std::nullopt));
+          style("primary",Text("extension_install_folder_hint"));
+        }
+        cancel();
+        section("extension_section_contents");
         for(const auto& [path,directory]:extension_local_entries_) {
-          auto label=base::UTF8ToUTF16(base::FilePath(path).BaseName().value());
-          if(directory)label+=u"/";
-          row(std::move(label),directory?base::BindRepeating(&Window::BrowseLocalExtensionDirectory,
+          row(base::UTF8ToUTF16(base::FilePath(path).BaseName().value()),directory?base::BindRepeating(&Window::BrowseLocalExtensionDirectory,
               weak_factory_.GetWeakPtr(),path):base::BindRepeating(&Window::PrepareLocalExtensionInstall,
               weak_factory_.GetWeakPtr(),path,std::nullopt));
+          if(directory)style("link");else style("action",Text("extension_package"));
         }
-        if(extension_local_entries_.empty())row(Text("empty"),{},false,false);
+        if(extension_local_entries_.empty()){row(Text("extension_folder_empty"),{},false,false);style("note");}
       }
-      row(Text("cancel"),base::BindRepeating([](base::WeakPtr<Window> window) {
-        if(!window)return;
-        window->CancelLocalExtensionInstall();
-        window->BackPanel();
-      },weak_factory_.GetWeakPtr()));
       break;
     }
     case Panel::kManageExtension: {
+      // The extension and its switch, then what it can do, then removal.
       const auto found = std::find_if(extension_entries_.begin(), extension_entries_.end(),
           [this](const auto& entry) { return entry.id == selected_extension_; });
-      if (found == extension_entries_.end()) { row(Text("empty"), {}, false, false); break; }
-      info("extensions", base::UTF8ToUTF16(found->name));
-      info("version", base::UTF8ToUTF16(found->version));
-      row(Text("extension_update_local"),base::BindRepeating(&Window::BeginLocalExtensionInstall,
-          base::Unretained(this),found->id),false,!extension_operation_pending_);
-      row(Text(found->enabled ? "extension_disable" : "extension_enable"),
+      if (found == extension_entries_.end()) { row(Text("empty"), {}, false, false); style("note"); break; }
+      row(base::UTF8ToUTF16(found->name), {});
+      style("status", Text("version") + u" " + base::UTF8ToUTF16(found->version));
+      row(Text("extension_enabled"),
           base::BindRepeating(&Window::RunExtensionOperation, base::Unretained(this),
               found->enabled ? extensions::Operation::kDisable : extensions::Operation::kEnable),
           false, !extension_operation_pending_);
+      style("toggle", {}, {}, found->enabled);
+      section("extension_section_actions");
+      if (found->has_action) {
+        row(Text("extension_action"), base::BindRepeating(&Window::RunExtensionOperation,
+            base::Unretained(this), extensions::Operation::kInvokeAction), false,
+            !extension_operation_pending_ && CanInvokeExtensionAction(found->id));
+        style("action");
+      }
+      if (found->has_options) {
+        row(Text("extension_options"), base::BindRepeating(&Window::RunExtensionOperation,
+            base::Unretained(this), extensions::Operation::kOpenOptions), false, found->enabled && !extension_operation_pending_);
+        style("link");
+      }
       row(Text("reload"), base::BindRepeating(&Window::RunExtensionOperation,
           base::Unretained(this), extensions::Operation::kReload), false, !extension_operation_pending_);
-      if (found->has_action) row(Text("extension_action"), base::BindRepeating(&Window::RunExtensionOperation,
-          base::Unretained(this), extensions::Operation::kInvokeAction), false,
-          !extension_operation_pending_ && CanInvokeExtensionAction(found->id));
-      if (found->has_options) row(Text("extension_options"), base::BindRepeating(&Window::RunExtensionOperation,
-          base::Unretained(this), extensions::Operation::kOpenOptions), false, found->enabled && !extension_operation_pending_);
+      style("action");
+      row(Text("extension_update_local"),base::BindRepeating(&Window::BeginLocalExtensionInstall,
+          base::Unretained(this),found->id),false,!extension_operation_pending_);
+      style("link",Text("extension_update_local_hint"));
       row(Text("extension_remove"), base::BindRepeating(&Window::ConfirmAction,
           base::Unretained(this), std::string("extension_remove"), int64_t(0)), true, !extension_operation_pending_);
+      style("danger");
       break;
     }
     case Panel::kSettings:
@@ -1617,33 +1657,45 @@ void Window::RebuildPanel(int scroll_offset) {
       break;
     }
     case Panel::kAudioOutput: {
+      // Where sound goes now, then the choice: follow headsets (switch) and
+      // the outputs with the current one checked; gain and mute last.
+      // AudioRoutes calls are unchanged; the switch's off is "speaker".
       if (!audio_routes_) break;
       const auto& audio = audio_routes_->state();
       auto output = Text(audio.unavailable() ? "audio_not_ready" :
                          !audio.ready() ? "audio_switching" :
                          audio.target().empty() ? "audio_speaker" : "audio_bluetooth");
       if (audio.muted()) output += u" · " + Text("audio_muted");
-      info("audio_output", std::move(output));
-      const auto gain=Preference(state_.global,"audio_gain");
-      row(Text("audio_gain"),
-          base::BindRepeating(&Window::BeginEdit,weak_factory_.GetWeakPtr(),
-                              std::string("audio_gain"),gain,false));
-      style("choice",{},base::UTF8ToUTF16(gain)+u"%");
-      row(Text("audio_follow"), base::BindRepeating(&AudioRoutes::Follow,
-                                                   base::Unretained(audio_routes_.get())));
+      if (audio.unavailable()) {row(std::move(output),{});style("alert");}
+      else info("audio_output", std::move(output));
+      if (!audio.ready()) {
+        row(Text("audio_retry"), base::BindRepeating(&AudioRoutes::Retry, base::Unretained(audio_routes_.get())));
+        style("action");
+      }
+      row(Text("audio_follow"), audio.speaker_only() ?
+          base::BindRepeating(&AudioRoutes::Follow, base::Unretained(audio_routes_.get())) :
+          base::BindRepeating(&AudioRoutes::Select, base::Unretained(audio_routes_.get()), std::string()));
+      style("toggle", {}, {}, !audio.speaker_only());
+      section("audio_section_output");
       row(Text("audio_speaker"), base::BindRepeating(&AudioRoutes::Select,
            base::Unretained(audio_routes_.get()), std::string()));
+      style("option", {}, {}, audio.ready() && audio.target().empty());
       for (const auto& device : audio_routes_->outputs()) {
         row(OutputName(device,Text("audio_bluetooth")), base::BindRepeating(&AudioRoutes::Select,
             base::Unretained(audio_routes_.get()), device.address));
         style("option",{},{},audio.ready() && device.address == audio.target());
       }
-      row(Text(audio.muted() ? "audio_restore" : "audio_mute"),
+      section("audio_section_volume");
+      const auto gain=Preference(state_.global,"audio_gain");
+      row(Text("audio_gain"),
+          base::BindRepeating(&Window::BeginEdit,weak_factory_.GetWeakPtr(),
+                              std::string("audio_gain"),gain,false));
+      style("choice",{},base::UTF8ToUTF16(gain)+u"%");
+      row(Text("audio_mute"),
           base::BindRepeating(&AudioRoutes::MuteOrRestore,
                               base::Unretained(audio_routes_.get())),
           false, audio.ready() || !audio.muted());
-      if (!audio.ready()) row(Text("audio_retry"), base::BindRepeating(
-          &AudioRoutes::Retry, base::Unretained(audio_routes_.get())));
+      style("toggle", audio.protected_mute() ? Text("audio_muted") : std::u16string(), {}, audio.muted());
       break;
     }
     case Panel::kAppearance: {
@@ -1675,23 +1727,43 @@ void Window::RebuildPanel(int scroll_offset) {
       choice("search_engine");edit("custom_search_template");edit("home_url");break;
     case Panel::kPrivacy:
     case Panel::kManageProfile:
-      if(panel_==Panel::kManageProfile) row(Text("rename_profile"),base::BindRepeating(&Window::BeginEdit,base::Unretained(this),std::string("rename_profile"),state_.profile.name,false),false,state_.profile.id!=0);
+      // Settings first, the clearing actions as their own group, and (for a
+      // profile) deletion as the last, separate button.
+      if(panel_==Panel::kManageProfile) {
+        row(Text("rename_profile"),base::BindRepeating(&Window::BeginEdit,base::Unretained(this),std::string("rename_profile"),state_.profile.name,false),false,state_.profile.id!=0);
+        style("choice",{},base::UTF8ToUTF16(state_.profile.name));
+      }
       choice("cookie_policy");
-      for(const char* action:{"clear_site","clear_cache","clear_history"}) row(Text(action),base::BindRepeating(&Window::ConfirmAction,base::Unretained(this),std::string(action),int64_t(0)),true);
       if(panel_==Panel::kPrivacy) navigate("site_permissions",Panel::kPermissions);
       if(panel_==Panel::kPrivacy) navigate("diagnostics",Panel::kDiagnostics);
-      if(panel_==Panel::kManageProfile) row(Text("delete_profile"),base::BindRepeating(&Window::ConfirmAction,base::Unretained(this),std::string("delete_profile"),state_.profile.id),true,!state_.profile.is_default && state_.profile.id!=0);
+      section("privacy_section_clear");
+      for(const char* action:{"clear_site","clear_cache","clear_history"}) {
+        row(Text(action),base::BindRepeating(&Window::ConfirmAction,base::Unretained(this),std::string(action),int64_t(0)),true);
+        style("action");
+      }
+      if(panel_==Panel::kManageProfile) {
+        row(Text("delete_profile"),base::BindRepeating(&Window::ConfirmAction,base::Unretained(this),std::string("delete_profile"),state_.profile.id),true,!state_.profile.is_default && state_.profile.id!=0);
+        style("danger");
+      }
       break;
     case Panel::kPermissions: {
       auto& permissions = static_cast<BrowserContext*>(context_.get())->capture_permissions();
       auto* main = contents_->GetPrimaryMainFrame();
-      info("capture_embedding",base::UTF8ToUTF16(main->GetLastCommittedOrigin().Serialize()));
-      info("capture_scope",Text("capture_scope_document"));
+      // The page, then one row per device: its state on the right, the
+      // reason (and a different requesting origin) below, and its control
+      // under it. Reset and the scope note close the page.
+      const auto embedding=base::UTF8ToUTF16(main->GetLastCommittedOrigin().Serialize());
+      info("capture_page",embedding);
+      section("capture_section_devices");
 
       auto permission_row = [&](content::RenderFrameHost* target,unsigned mask,const char* event_reason) {
-        info("capture_requesting",base::UTF8ToUTF16(target->GetLastCommittedOrigin().Serialize()));
-        info(mask==1?"capture_mic":mask==2?"capture_camera":"capture_other",
-            Text(PermissionState(target,mask,event_reason))+u"\n"+Text(event_reason));
+        const auto origin=base::UTF8ToUTF16(target->GetLastCommittedOrigin().Serialize());
+        const auto state=Text(PermissionState(target,mask,event_reason));
+        auto detail=Text(event_reason);
+        if(detail==state)detail.clear();
+        if(origin!=embedding)detail+=(detail.empty()?u"":u"\n")+Text("capture_from")+u" "+origin;
+        row(Text(mask==1?"capture_mic":mask==2?"capture_camera":"capture_other"),{});
+        style("info",std::move(detail),state);
         if(!mask)return;
         const bool blocked = std::string_view(permissions.PeekReason(target,mask))=="capture_blocked_page";
         const bool active = capture_sessions_->HasLease(target,mask,false);
@@ -1714,16 +1786,16 @@ void Window::RebuildPanel(int scroll_offset) {
         if(!frame || content::WebContents::FromRenderFrameHost(frame)!=contents_.get())continue;
         permission_row(frame,event->mask,event->reason);++displayed;
       }
-      if(!displayed) {
-        info("capture_last_result",Text("capture_not_requested"));
+      if(!displayed)
         for(unsigned mask : {1u,2u})permission_row(main,mask,permissions.PeekReason(main,mask));
-      }
       row(Text("capture_reset_page"),base::BindRepeating([](base::WeakPtr<Window> window) {
         if(!window || window->closing_ || window->exiting_)return;
         static_cast<BrowserContext*>(window->context_.get())->capture_permissions()
             .RevokeDocument(window->contents_->GetPrimaryMainFrame());
         if(window) {window->status_=window->Text("capture_ask");window->RebuildPanel();}
       },weak_factory_.GetWeakPtr()));
+      style("action");
+      internal_rows.push_back({Text("capture_scope_document"),{},false,true,{},"capture-scope"});style("note");
       break;
     }
     case Panel::kLanguage:choice_key_="language";choice_global_=false;[[fallthrough]];
@@ -1752,12 +1824,18 @@ void Window::RebuildPanel(int scroll_offset) {
       break;
     }
     case Panel::kProfiles:
+      // Who is browsing (profiles and guest, the current one checked), then
+      // adding and managing as a separate group.
+      section("profiles_section_switch");
       for(const auto& profile:state_.profiles) {
         row(base::UTF8ToUTF16(profile.name),base::BindRepeating(&Window::SwitchProfile,base::Unretained(this),profile.id,false));
         style("option",{},{},profile.id==state_.profile.id);
       }
       row(Text("guest"),base::BindRepeating(&Window::SwitchProfile,base::Unretained(this),int64_t(0),true));
+      style("option",{},{},state_.profile.id==0);
+      section("profiles_section_manage");
       row(Text("new_profile"),base::BindRepeating(&Window::BeginEdit,base::Unretained(this),std::string("new_profile"),std::string(),false),false,state_.profiles.size()<8);
+      style("link",state_.profiles.size()<8?std::u16string():Text("profiles_full"));
       navigate("manage_profile",Panel::kManageProfile);break;
     case Panel::kHistory:
     case Panel::kBookmarks: {
@@ -1777,13 +1855,20 @@ void Window::RebuildPanel(int scroll_offset) {
         auto& entry=internal_rows.back();
         entry.id="open:"+id;entry.action_key=page.url;entry.kind="action";
         entry.detail=base::UTF8ToUTF16(url.has_host()?url.host():page.url);
+        if(panel_==Panel::kBookmarks) {
+          // A letter tile and host + path, so two pages of one site differ.
+          entry.kind="site";entry.value=SiteMark(title,url.has_host()?url.host():std::string());
+          if(url.has_host() && url.path()!="/")entry.detail+=base::UTF8ToUTF16(url.path());
+        }
         entry.index=page_offset_+static_cast<int>(i);
         row(Text("delete")+u" "+title,base::BindRepeating(&Window::ConfirmAction,base::Unretained(this),
             std::string(panel_==Panel::kBookmarks?"delete_bookmark":"delete_visit"),page.id),true);
         internal_rows.back().id="delete:"+id;internal_rows.back().kind="remove";
       }
       if(pages_.empty() && !page_loading_) {
-        row(Text("empty"),{},false,false);internal_rows.back().kind="note";
+        const bool bookmarks=panel_==Panel::kBookmarks;
+        row(Text(bookmarks?"bookmarks_empty":"empty"),{},false,false);internal_rows.back().kind=bookmarks?"empty":"note";
+        if(bookmarks)internal_rows.back().detail=Text("bookmarks_empty_hint");
       }
       if(pages_has_next_ || page_loading_) {
         internal_rows.push_back({Text("loading"),{},false,true,{},"loading"});
@@ -1879,9 +1964,15 @@ void Window::RebuildPanel(int scroll_offset) {
       break;
     }
     case Panel::kConfirm: {
+      // A question naming what is affected, what follows from it, then the
+      // destructive button and cancel.
       const bool enabled = confirmation_ != "extension_remove" || !extension_operation_pending_;
-      row(Text(confirmation_.starts_with("delete_")?"delete":confirmation_.c_str()),{},true,false);
-      style("status");
+      const auto question=Text(("confirm_q_"+confirmation_).c_str());
+      const auto subject=ConfirmationSubject();
+      auto consequence=Text(("confirm_c_"+confirmation_).c_str());
+      if(consequence==u"?")consequence=Text("confirm_c_default");
+      row(question==u"?"?Text(confirmation_.starts_with("delete_")?"delete":confirmation_.c_str()):question,{},true,false);
+      style("status",subject.empty()?consequence:subject+u"\n"+consequence);
       row(Text("confirm"),base::BindRepeating(&Window::PerformConfirmedAction,base::Unretained(this)),true,enabled);
       style("danger");
       row(Text("cancel"),base::BindRepeating(&Window::BackPanel,base::Unretained(this)),false,enabled);
@@ -1894,7 +1985,7 @@ void Window::RebuildPanel(int scroll_offset) {
       navigate("dino",Panel::kDino);
       info("profiles",base::UTF8ToUTF16(state_.profile.name));
       info("renderer",Text(Renderer().c_str()));
-      info("display",base::NumberToString16(root_->width())+u"×"+base::NumberToString16(root_->height())+u"  "+base::UTF8ToUTF16(CurrentBrowserMode()));
+      info("display",base::NumberToString16(root_->width())+u"×"+base::NumberToString16(root_->height())+u"  "+Text(CurrentBrowserMode().c_str()));
       break;
     case Panel::kUpdate:
       internal_rows=BuildUpdateRows();
@@ -1904,7 +1995,10 @@ void Window::RebuildPanel(int scroll_offset) {
       break;
     case Panel::kDino:break;
     case Panel::kInternalError:
+      // Centered empty state with a mark from the value; the capsule's back
+      // button is the way out.
       row(Text("internal_page_missing"),{},false,false);
+      style("empty",Text("internal_page_missing_hint"),u"!");
       break;
     case Panel::kEdit:
       if (edit_kind_=="audio_gain") {
@@ -1921,14 +2015,38 @@ void Window::RebuildPanel(int scroll_offset) {
           if(window && window->panel_==Panel::kEdit && window->edit_kind_=="audio_gain")
             window->ChangePreference("audio_gain",window->edit_value_,true);
         },weak_factory_.GetWeakPtr()),false,enabled);
+        StyleChromeButton(static_cast<views::MdTextButton*>(list->children().back().get()),dark_,native_scale,
+                          ChromeButtonRole::kPrimary);
         break;
       }
-      editor_=list->AddChildView(std::make_unique<views::Textfield>());editor_->SetPreferredSize(gfx::Size(root_->width()-16,48));
+      editor_=list->AddChildView(std::make_unique<views::Textfield>());
+      editor_->SetPreferredSize(gfx::Size(root_->width()-2*kPageToolsPadding,UiDp(52,native_scale)));
       StyleChromeTextfield(editor_,dark_);
+      StyleChromeEditor(editor_,dark_,native_scale);
       editor_->SetText(base::UTF8ToUTF16(edit_value_));
       editor_->SetTextInputType(edit_kind_=="home_url"||edit_kind_=="custom_search_template"||edit_kind_=="store_source"||edit_kind_=="proxy_server"?ui::TEXT_INPUT_TYPE_URL:ui::TEXT_INPUT_TYPE_TEXT);
       editor_->SetAccessibleName(Text(edit_kind_.c_str()));
       if(keyboard_) keyboard_->RegisterEditor(editor_,edit_kind_,base::BindRepeating(&Window::ConfirmEdit,base::Unretained(this),edit_kind_));
+      {
+        // Below the field: the error (red), what to enter, and a save button
+        // doing what the keyboard's enter does.
+        auto paragraph=[&](std::u16string text,SkColor color) {
+          auto* label=list->AddChildView(std::make_unique<views::Label>(std::move(text)));
+          label->SetMultiLine(true);label->SetAllowCharacterBreak(true);
+          label->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+          label->SetFontList(ChromeFont(native_scale,14));label->SetEnabledColor(color);
+          label->SizeToFit(std::max(1,root_->width()-2*kPageToolsPadding));
+        };
+        const auto palette=ChromePalette(dark_);
+        if(!status_.empty()) paragraph(status_,palette.danger);
+        if(edit_kind_=="store_source") paragraph(Text("store_source_hint"),palette.muted);
+        row(Text("save"),base::BindRepeating([](base::WeakPtr<Window> window,std::string kind) {
+          if(window && window->panel_==Panel::kEdit && window->edit_kind_==kind && window->editor_)
+            window->ConfirmEdit(kind,std::u16string(window->editor_->GetText()));
+        },weak_factory_.GetWeakPtr(),edit_kind_));
+        StyleChromeButton(static_cast<views::MdTextButton*>(list->children().back().get()),dark_,native_scale,
+                          ChromeButtonRole::kPrimary);
+      }
       break;
     default:break;
   }
@@ -2061,6 +2179,18 @@ void Window::ConfirmEdit(std::string kind,std::u16string text) {
     if(kind=="rename_profile") window->state_.profile.name=value;
     window->BackPanel();window->RefreshProfiles();
   },weak_factory_.GetWeakPtr(),epoch,kind,value));
+}
+std::u16string Window::ConfirmationSubject() const {
+  if(confirmation_=="delete_bookmark" || confirmation_=="delete_visit") {
+    for(const auto& page:pages_)
+      if(page.id==confirmation_target_)return base::UTF8ToUTF16(page.title.empty()?page.url:page.title);
+  } else if(confirmation_=="delete_profile") {
+    return base::UTF8ToUTF16(state_.profile.name);
+  } else if(confirmation_=="extension_remove") {
+    for(const auto& entry:extension_entries_)
+      if(entry.id==selected_extension_)return base::UTF8ToUTF16(entry.name);
+  }
+  return {};
 }
 void Window::ConfirmAction(std::string action,int64_t target) {
   if(exiting_ || pending_restart_) return;

@@ -3,12 +3,14 @@
 // found in the LICENSE file.
 #include "pen_browser/pen_chrome_controls.h"
 #include <cmath>
+#include <string>
 #include <utility>
 #include "pen_browser/pen_ui_geometry.h"
 #include "base/logging.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/utf_string_conversions.h"
 #include "pen_browser/pen_capsule.h"
+#include "pen_browser/pen_local_keyboard_theme.h"
 #include "ui/events/event.h"
 #include "url/gurl.h"
 #include "components/vector_icons/vector_icons.h"
@@ -16,6 +18,7 @@
 #include "ui/gfx/canvas.h"
 #include "ui/gfx/font_list.h"
 #include "ui/gfx/text_utils.h"
+#include "ui/gfx/geometry/insets.h"
 #include "ui/gfx/geometry/vector2d.h"
 #include "ui/gfx/paint_vector_icon.h"
 #include "ui/compositor/layer.h"
@@ -26,6 +29,7 @@
 #include "ui/views/controls/label.h"
 #include "ui/views/controls/progress_bar.h"
 #include "ui/views/controls/textfield/textfield.h"
+#include "ui/views/view_utils.h"
 namespace pen {
 namespace {
 class CapsuleBackground final : public views::Background {
@@ -198,6 +202,49 @@ void StyleChromeTextfield(views::Textfield* field, bool dark) {
 void StyleChromeAction(views::MdTextButton* button) {
   // Cards and dialog containers own the outline, not the platform button theme.
   button->SetStrokeColorOverrideDeprecated(SK_ColorTRANSPARENT);
+}
+gfx::FontList ChromeFont(double scale, int pixels, bool bold) {
+  return gfx::FontList(std::string("sans-serif, ")+(bold ? "Bold " : "")+
+                       base::NumberToString(UiDp(pixels,scale))+"px");
+}
+void SetChromeButtonFont(views::MdTextButton* button, const gfx::FontList& font) {
+  // LabelButton's label accessor is protected; use the public child metadata.
+  for (const auto& child : button->children()) {
+    if (auto* label = views::AsViewClass<views::Label>(child.get())) {
+      label->SetFontList(font);
+      break;
+    }
+  }
+}
+void StyleChromeButton(views::MdTextButton* button, bool dark, double scale, ChromeButtonRole role) {
+  const auto c=ChromePalette(dark);
+  StyleChromeAction(button);
+  SkColor background=c.card, text=c.text;
+  switch (role) {
+    case ChromeButtonRole::kPrimary: background=c.accent;text=c.on_accent;break;
+    case ChromeButtonRole::kDanger: background=c.danger_soft;text=c.danger;break;
+    case ChromeButtonRole::kQuiet: background=SK_ColorTRANSPARENT;text=c.muted;break;
+    case ChromeButtonRole::kChoice: background=c.page;break;
+    case ChromeButtonRole::kRow: break;
+  }
+  const bool row=role==ChromeButtonRole::kRow;
+  button->SetBgColorOverrideDeprecated(background);
+  button->SetEnabledTextColors(text);
+  button->SetTextColor(views::Button::STATE_DISABLED, c.disabled_text);
+  // Rows are cards (radius like the internal pages); buttons are pills.
+  button->SetCornerRadius(row ? UiDp(14,scale) : UiTouch(scale)/2);
+  button->SetHorizontalAlignment(row ? gfx::ALIGN_LEFT : gfx::ALIGN_CENTER);
+  button->SetCustomPadding(gfx::Insets::VH(0,UiDp(16,scale)));
+  button->SetMinSize(gfx::Size(0,UiTouch(scale)));
+  SetChromeButtonFont(button,ChromeFont(scale,row ? 17 : 16,!row && role!=ChromeButtonRole::kQuiet));
+}
+void StyleChromeEditor(views::Textfield* field, bool dark, double scale) {
+  const auto c=ChromePalette(dark);
+  field->SetBackgroundColor(c.card);
+  field->SetColor(c.text);
+  field->SetFontList(ChromeFont(scale,18));
+  field->SetBorder(views::CreatePaddedBorder(
+      views::CreateRoundedRectBorder(2,UiDp(12,scale),c.accent),gfx::Insets::VH(0,UiDp(12,scale))));
 }
 void StylePageProgress(views::ProgressBar* progress) {
   // WebView owns a compositor layer; ordinary View painting stays behind it.

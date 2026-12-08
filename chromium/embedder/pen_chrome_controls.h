@@ -6,6 +6,7 @@
 #include "ui/views/controls/button/image_button.h"
 #include "base/functional/callback.h"
 #include "ui/views/controls/textfield/textfield.h"
+#include "ui/gfx/font_list.h"
 namespace views { class Label; class MdTextButton; class ProgressBar; class Textfield; }
 namespace pen {
 SkColor ChromeOutlineColor(bool dark);
@@ -13,6 +14,17 @@ void StyleChromeTextfield(views::Textfield* field, bool dark);
 void StyleChromeAction(views::MdTextButton* button);
 void StylePageProgress(views::ProgressBar* progress);
 void StyleCapsuleSurface(views::View* view, bool dark, bool glass = true);
+// Native panel controls (tabs, edit panel, dialogs, diagnostics confirm) in
+// the chrome palette at the Pen UI scale, with the internal pages' roles:
+// a card row, the main (accent) button, a destructive button and a quiet
+// text button. kChoice: a neutral pill of the same weight as its neighbor,
+// for decisions where neither answer should be favored (capture consent).
+enum class ChromeButtonRole { kRow, kPrimary, kDanger, kQuiet, kChoice };
+gfx::FontList ChromeFont(double scale, int pixels, bool bold = false);
+void SetChromeButtonFont(views::MdTextButton* button, const gfx::FontList& font);
+void StyleChromeButton(views::MdTextButton* button, bool dark, double scale, ChromeButtonRole role);
+// Panel/dialog text input: card fill, accent outline, scaled text and inset.
+void StyleChromeEditor(views::Textfield* field, bool dark, double scale);
 struct CapsuleAddressMetrics { int domain, body, scheme, compact_domain; };
 class CapsuleAddressField final : public views::Textfield {
   METADATA_HEADER(CapsuleAddressField, views::Textfield)

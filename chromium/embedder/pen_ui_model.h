@@ -7,6 +7,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <string>
+#include <string_view>
 namespace pen {
 // Logical tabs have no product count limit; reserve only representable IDs.
 inline bool CanCreateLogicalTab(int64_t next_id, size_t reserved = 0) {
@@ -32,6 +34,21 @@ inline bool OverflowStack(Panel panel) { return panel != Panel::kNone && panel !
 inline bool PanelHeader(Panel panel) {
   return panel != Panel::kNone && panel != Panel::kTabs &&
       panel != Panel::kMenu && panel != Panel::kPageTools;
+}
+// One-character mark for a saved page's tile: the first Han character or
+// ASCII letter/digit of the title (letters upper-cased), else of the host
+// (without "www."), else a dot.
+inline std::u16string SiteMark(std::u16string_view title, std::string_view host) {
+  auto pick = [](char16_t c) -> char16_t {
+    if (c >= u'a' && c <= u'z') return c - u'a' + u'A';
+    if ((c >= u'A' && c <= u'Z') || (c >= u'0' && c <= u'9') ||
+        (c >= 0x4E00 && c <= 0x9FFF)) return c;
+    return 0;
+  };
+  for (char16_t c : title) if (char16_t mark = pick(c)) return std::u16string(1, mark);
+  if (host.substr(0, 4) == "www.") host.remove_prefix(4);
+  for (char c : host) if (char16_t mark = pick(static_cast<unsigned char>(c))) return std::u16string(1, mark);
+  return u"\u00b7";
 }
 }  // namespace pen
 #endif

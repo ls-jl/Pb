@@ -3,6 +3,7 @@
 #ifndef PEN_BROWSER_WEB_DIALOG_STATE_H_
 #define PEN_BROWSER_WEB_DIALOG_STATE_H_
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -12,20 +13,23 @@ namespace pen {
 struct WebDialogGeometry {
   UiRect card, title, origin, message, prompt, accept, cancel;
 };
-inline WebDialogGeometry WebDialogBounds(int width,int height,bool prompt,bool cancel) {
-  int w=std::min(480,std::max(0,width-16)),h=std::min(prompt?240:204,std::max(0,height-16));
+// scale: the Pen UI scale (UiScale); 1 keeps the reference 5mm layout.
+inline WebDialogGeometry WebDialogBounds(int width,int height,bool prompt,bool cancel,double scale=1) {
+  const auto d=[scale](int pixels){return static_cast<int>(std::lround(pixels*scale));};
+  int w=std::min(d(480),std::max(0,width-d(16))),h=std::min(d(prompt?240:204),std::max(0,height-d(16)));
   int x=(width-w)/2,y=(height-h)/2;
-  bool compact=height<256;
-  int control=compact?36:44,header=compact?48:60;
-  int buttons=y+h-8-control,edit=buttons-8-control;
-  int body_end=(prompt?edit:buttons)-8;
-  int half=(w-32)/2;
-  return {{x,y,w,h},{x+12,y+8,w-24,compact?20:24},
-    {x+12,y+(compact?28:32),w-24,compact?16:20},
-    {x+12,y+header,w-24,std::max(0,body_end-y-header)},
-    {x+12,edit,w-24,control},
-    {cancel?x+w-12-half:x+12,buttons,cancel?half:w-24,control},
-    {x+12,buttons,half,control}};
+  bool compact=height<d(256);
+  // Full-size buttons never drop below the 44px touch minimum.
+  int control=compact?d(36):std::max(44,d(44)),header=d(compact?48:60),pad=d(12),gap=d(8);
+  int buttons=y+h-gap-control,edit=buttons-gap-control;
+  int body_end=(prompt?edit:buttons)-gap;
+  int half=(w-2*pad-gap)/2;
+  return {{x,y,w,h},{x+pad,y+gap,w-2*pad,d(compact?20:24)},
+    {x+pad,y+d(compact?28:32),w-2*pad,d(compact?16:20)},
+    {x+pad,y+header,w-2*pad,std::max(0,body_end-y-header)},
+    {x+pad,edit,w-2*pad,control},
+    {cancel?x+w-pad-half:x+pad,buttons,cancel?half:w-2*pad,control},
+    {x+pad,buttons,half,control}};
 }
 inline std::u16string WebDialogMessage(const std::u16string& text) {
   if(text.size()<=8192)return text;

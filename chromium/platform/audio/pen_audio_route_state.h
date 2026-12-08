@@ -148,6 +148,8 @@ class AudioRouteState {
   bool unavailable() const { return unavailable_; }
   bool muted() const { return guard_ || user_muted_; }
   bool protected_mute() const { return guard_; }
+  // False while the output follows connected headsets automatically.
+  bool speaker_only() const { return speaker_only_; }
 
  private:
   bool CanRetrySpeaker() const {

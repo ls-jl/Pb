@@ -1,4 +1,5 @@
 #include "pen_web_dialog_state.h"
+#include "pen_capsule.h"
 #include <array>
 #include <cassert>
 #include <functional>
@@ -6,14 +7,18 @@
 
 int main(){
   for(auto size:{std::array{960,266},std::array{266,960},std::array{568,1210},std::array{200,180}}){
+    // The reference layout and the Pen UI scale of a 5mm and a 9mm navigation bar.
+    for(double scale:{1.,pen::UiScale(40,size[0],size[1]),pen::UiScale(72,size[0],size[1])})
     for(bool prompt:{false,true})for(bool cancel:{false,true}){
-      auto g=pen::WebDialogBounds(size[0],size[1],prompt,cancel);
+      auto g=pen::WebDialogBounds(size[0],size[1],prompt,cancel,scale);
       auto inside=[&](pen::UiRect r){assert(r.width>0&&r.height>0&&r.x>=g.card.x&&r.y>=g.card.y);
         assert(r.x+r.width<=g.card.x+g.card.width&&r.y+r.height<=g.card.y+g.card.height);};
       inside(g.title);inside(g.origin);inside(g.message);inside(g.accept);
       if(cancel){inside(g.cancel);assert(g.cancel.x+g.cancel.width<=g.accept.x);}
       if(prompt){inside(g.prompt);assert(g.message.y+g.message.height<=g.prompt.y&&g.prompt.y+g.prompt.height<=g.accept.y);}
       else assert(g.message.y+g.message.height<=g.accept.y);
+      // Buttons stay touchable when the screen allows it.
+      if(size[1]>=256)assert(g.accept.height>=44);
     }
   }
   std::u16string long_text(8191,u'a');long_text+=u"\U0001f600tail";

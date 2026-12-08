@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
 // Actual Window methods; Content/Views, clock and task dispatch are test seams.
+#include <memory>
 #include <algorithm>
 #include <compare>
 #include <cstdlib>
@@ -185,6 +186,7 @@ struct Window {
   bool portrait_navigation_=false;
   bool page_at_top_=true;
   bool panel_closing_=false;
+  // ClosePanel drops a running proxy test (dev: proxy diagnostics).
   ToolbarPresentation toolbar_presentation_;
   Surface* address_=&surface;
   unsigned animations=0;
