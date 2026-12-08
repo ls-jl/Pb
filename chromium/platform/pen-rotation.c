@@ -37,12 +37,13 @@ struct pen_rotation {
     uint64_t started;
     uint64_t calibration_deadline;
     uint64_t sensor_probe_started;
+    uint64_t keyboard_released_ns;
     uint64_t animation_started;
     unsigned animation_ms;
     bool animation_final;
     bool applied,painted,sensor_attempted,lock_after_present,sensor_probe;
     bool pending_manual;
-    bool cancel_requested,web_active,was_active;
+    bool cancel_requested,web_active,was_active,keyboard_open;
     unsigned cancel_reason;
     int calibration_first,pending_mode,rejected_mode;
     unsigned calibration_mode;
@@ -98,6 +99,12 @@ static void stop_sensor(struct pen_rotation *r)
 }
 static bool interactive(struct pen_rotation *r)
 { return pen_input_rotation_allowed(r->input); }
+static bool keyboard_open(struct pen_rotation *r,uint64_t now)
+{
+    struct pen_orientation_keyboard value;
+    return !pen_orientation_read(r->ipc,PEN_ORIENTATION_KEYBOARD_FILE,&value,sizeof(value)) ||
+        !pen_orientation_keyboard_valid(&value,r->state.session,r->state.generation,now) || value.open;
+}
 static bool web_requested(struct pen_rotation *r,uint64_t now)
 {
     struct pen_web_sensor_request request;
@@ -170,7 +177,8 @@ static int sensor_ready(int fd,uint32_t mask,void *data)
         r->sample=sample;
         sensor_status(r,PEN_SENSOR_OK);
         const bool calibrating=pen_orientation_calibrating(r->state.calibration_step);
-        if(!interactive(r) || (pen_input_has_contacts(r->input) && !calibrating)) {
+        if(!interactive(r) || ((pen_input_has_contacts(r->input) || r->keyboard_open ||
+           keyboard_open(r,now_ns()) || sample.observed_ns<r->keyboard_released_ns) && !calibrating)) {
             pen_orientation_filter_reset(&r->filter);
             if(!r->pending_manual)r->pending_mode=-1;
             continue;
@@ -336,6 +344,13 @@ static int tick(void *data)
     }
     if(!r->shell)r->shell=weston_plugin_api_get(r->output->compositor,PEN_SHELL_GEOMETRY_API,sizeof(*r->shell));
     bool active=interactive(r);
+    const bool editing=keyboard_open(r,now);
+    if(editing!=r->keyboard_open) {
+        r->keyboard_open=editing;
+        if(!editing)r->keyboard_released_ns=now;
+        pen_orientation_filter_reset(&r->filter);
+        if(!r->pending_manual)r->pending_mode=-1;
+    }
     if(active && !r->was_active && !r->sensor_probe && !pen_orientation_sensor_available(&r->state)) {
         r->sensor_probe=true;r->sensor_attempted=false;r->state.sensor=PEN_SENSOR_CHECKING;
     }
@@ -370,7 +385,8 @@ static int tick(void *data)
             r->state.reason=PEN_ORIENT_TIMEOUT;
         if(r->cancel_requested) {
             if(r->idle(r->data))rollback(r,r->cancel_reason,now);
-        } else if(!active && r->state.phase==PEN_ORIENT_PREPARING)rollback(r,PEN_ORIENT_INTERRUPTED,now);
+        } else if((!active || (editing && !r->lock_after_present)) && r->state.phase==PEN_ORIENT_PREPARING)
+            rollback(r,PEN_ORIENT_INTERRUPTED,now);
         else if(!r->prefs.automatic && !r->lock_after_present && r->state.phase==PEN_ORIENT_PREPARING)
             rollback(r,PEN_ORIENT_UNAVAILABLE,now);
         else if(r->state.phase==PEN_ORIENT_PREPARING && now && now-r->started>=PEN_ORIENTATION_DEADLINE_NS) {
@@ -406,7 +422,7 @@ static int tick(void *data)
             }
         }
     } else if(r->pending_mode>=0 && r->shell && r->shell->idle(r->output->compositor) &&
-              active && !pen_input_has_contacts(r->input)) {
+              active && (r->pending_manual || !editing) && !pen_input_has_contacts(r->input)) {
         /* Accept first, then drain. Waiting for an idle gap before freezing
          * new submissions can starve indefinitely on video/WebGL pages. The
          * PREPARING branch still waits for every fence/KMS owner to drain. */

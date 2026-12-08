@@ -20,7 +20,7 @@ source=r'''
 int main(int argc,char **argv) {
   assert(argc==2);const std::string path=argv[1];
   assert(!mkdir(path.c_str(),0700));int fd=open(path.c_str(),O_DIRECTORY|O_CLOEXEC);assert(fd>=0);
-  for(auto name:{"orientation-state.v1","orientation-request.v1","orientation-ui-ready.v1",
+  for(auto name:{"orientation-state.v1","orientation-request.v1","orientation-ui-ready.v1","orientation-keyboard.v1",
                  "web-sensor-demand.v1","web-sensor-sample.v1",
                  ".web-sensor-demand.v1.1234.tmp",".web-sensor-sample.v1.5678.tmp"}) {
     int f=openat(fd,name,O_CREAT|O_EXCL|O_WRONLY,0600);assert(f>=0);close(f);

@@ -17,7 +17,8 @@ std::optional<pen_orientation_state> CurrentOrientation();
 class OrientationClient {
  public:
   OrientationClient(scoped_refptr<base::SequencedTaskRunner>,
-      base::RepeatingCallback<bool(const pen_orientation_state&)>);
+      base::RepeatingCallback<bool(const pen_orientation_state&)>,
+      base::RepeatingCallback<bool()> keyboard_open);
   ~OrientationClient();
   void Request(unsigned action,unsigned mode=0);
   const std::optional<pen_orientation_state>& state() const { return state_; }
@@ -30,6 +31,7 @@ class OrientationClient {
   std::optional<pen_orientation_state> state_;
   scoped_refptr<base::SequencedTaskRunner> io_;
   base::RepeatingCallback<bool(const pen_orientation_state&)> changed_;
+  base::RepeatingCallback<bool()> keyboard_open_;
   base::RepeatingTimer timer_;
   base::WeakPtrFactory<OrientationClient> weak_factory_{this};
 };

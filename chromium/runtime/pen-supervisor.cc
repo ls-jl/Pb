@@ -602,7 +602,7 @@ bool clearIpcDirectory(const std::string& path, int fd) {
     } else if (errno != ENOENT) return false;
   }
   for (const char* name : {"browser-ready", "prefer-60hz", "display-rate-millihz", "navigation-dpi", "plane-release", "display-capability", "keyboard-input-region",
-       "orientation-state.v1", "orientation-request.v1", "orientation-ui-ready.v1",
+       "orientation-state.v1", "orientation-request.v1", "orientation-ui-ready.v1", "orientation-keyboard.v1",
        "web-sensor-demand.v1", "web-sensor-sample.v1"}) {
     struct stat receipt;
     if (!fstatat(fd, name, &receipt, AT_SYMLINK_NOFOLLOW)) {

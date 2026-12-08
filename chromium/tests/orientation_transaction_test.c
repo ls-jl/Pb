@@ -39,6 +39,13 @@ const void *weston_plugin_api_get(struct weston_compositor *c,const char *name,s
 {(void)c;assert(!strcmp(name,PEN_SHELL_GEOMETRY_API) && size==sizeof(api));return &api;}
 static bool output_idle(void *data) {(void)data;return gpu_idle;}
 static unsigned sequence;
+static void editing_lease(struct pen_rotation *r,bool open)
+{
+    struct pen_orientation_keyboard value={.magic=PEN_ORIENTATION_MAGIC,.version=1,
+        .generation=r->state.generation,.open=open,.observed_ns=now_ns()};
+    memcpy(value.session,r->state.session,32);
+    assert(pen_orientation_write(r->ipc,PEN_ORIENTATION_KEYBOARD_FILE,&value,sizeof(value),false));
+}
 static void request(struct pen_rotation *r,unsigned action,unsigned mode)
 {
     struct pen_orientation_request value={0};value.magic=PEN_ORIENTATION_MAGIC;value.version=1;
@@ -94,6 +101,7 @@ int main(void)
     struct weston_output output={.compositor=&compositor};
     wl_list_init(&output.head_list);
     struct pen_rotation *r=pen_rotation_create(&output,NULL,output_idle,NULL);assert(r);
+    editing_lease(r,false);
     assert(r->state.sensor==PEN_SENSOR_CHECKING && !r->state.automatic && r->sensor_probe);
     sensor_exited(r,3<<8);assert(r->state.sensor==PEN_SENSOR_BUSY);
     sensor_exited(r,4<<8);assert(r->state.sensor==PEN_SENSOR_CONTROL_FAILED);
@@ -231,6 +239,26 @@ int main(void)
     /* Upright is native mode 0, not whichever orientation the wizard used. */
     assert(r->prefs.mapping[0]==0 && r->prefs.mapping[3]==1 && r->pending_mode==1);
     tick(r);assert(r->state.phase==PEN_ORIENT_IDLE && r->state.mode==1 && r->state.automatic);
+    /* All keyboard layouts and the official handoff share one temporary gate.
+     * Never save a lock preference or replay a pose sampled during editing. */
+    editing_lease(r,true);tick(r);
+    stable_pose(r,gravity[1],0,1024);tick(r);
+    assert(r->prefs.automatic && r->state.phase==PEN_ORIENT_IDLE && r->pending_mode<0);
+    editing_lease(r,false);tick(r);
+    assert(r->prefs.automatic && r->state.phase==PEN_ORIENT_IDLE && r->pending_mode<0 && !r->filter.initialized);
+    stable_pose(r,gravity[1],0,1024);
+    assert(r->pending_mode<0 && !r->filter.initialized); /* queued pre-close samples are not fresh poses */
+    struct pen_orientation_keyboard stale={.magic=PEN_ORIENTATION_MAGIC,.version=1,
+        .generation=r->state.generation,.observed_ns=now_ns()-PEN_ORIENTATION_KEYBOARD_LEASE_NS};
+    memcpy(stale.session,r->state.session,32);
+    assert(!pen_orientation_keyboard_valid(&stale,r->state.session,r->state.generation,now_ns()));
+    stale.observed_ns=now_ns();++stale.generation;
+    assert(!pen_orientation_keyboard_valid(&stale,r->state.session,r->state.generation,now_ns()));
+    --stale.generation;stale.session[0]^=1;
+    assert(!pen_orientation_keyboard_valid(&stale,r->state.session,r->state.generation,now_ns()));
+    assert(!unlinkat(r->ipc,PEN_ORIENTATION_KEYBOARD_FILE,0));
+    tick(r);assert(r->prefs.automatic && r->keyboard_open);
+    editing_lease(r,false);tick(r);
     close(gravity[1]);stop_sensor(r);
     /* Calibrating in locked mode records mapping but never auto-rotates. */
     request(r,PEN_ORIENT_LOCK,0);ready_sensor(r,gravity);request(r,PEN_ORIENT_CALIBRATE,0);

@@ -28,6 +28,30 @@
 #define PEN_ORIENTATION_DEADLINE_NS UINT64_C(2000000000)
 #define PEN_ORIENTATION_ACK_VERSION 2u
 #define PEN_ORIENTATION_ANIMATION_MS 240u
+#define PEN_ORIENTATION_KEYBOARD_FILE "orientation-keyboard.v1"
+#define PEN_ORIENTATION_KEYBOARD_LEASE_NS UINT64_C(400000000)
+struct pen_orientation_keyboard {
+    uint32_t magic,version,generation,open;
+    uint64_t observed_ns;
+    char session[32];
+};
+#if defined(__cplusplus) && __cplusplus >= 202002L
+using pen_orientation_session = std::span<const char,32>;
+#else
+typedef const char *pen_orientation_session;
+#endif
+static inline bool pen_orientation_keyboard_valid(const struct pen_orientation_keyboard *k,
+    pen_orientation_session session,uint32_t generation,uint64_t now)
+{
+#if !defined(__cplusplus) || __cplusplus < 202002L
+    if(!session)return false;
+#endif
+    return k && generation && now &&
+        k->magic==PEN_ORIENTATION_MAGIC && k->version==1 && k->generation==generation &&
+        k->open<=1 && k->observed_ns && now>=k->observed_ns &&
+        now-k->observed_ns<PEN_ORIENTATION_KEYBOARD_LEASE_NS &&
+        PEN_ORIENT_EQUAL(k->session,session);
+}
 enum pen_orientation_action { PEN_ORIENT_MANUAL=1, PEN_ORIENT_AUTO, PEN_ORIENT_LOCK,
     PEN_ORIENT_CALIBRATE, PEN_ORIENT_CALIBRATE_NEXT, PEN_ORIENT_CALIBRATE_CANCEL };
 enum pen_orientation_phase { PEN_ORIENT_IDLE, PEN_ORIENT_PREPARING, PEN_ORIENT_ROLLBACK };

@@ -26,7 +26,12 @@ template<class T> struct WeakPtr {
 template<class F,class... A> int BindOnce(F,A...){return 0;}
 }
 struct Url { std::string spec()const{return "https://settled.test/";}
+ bool SchemeIs(const char*)const{return false;}
+ bool has_host()const{return true;} std::string host()const{return "settled.test";}
+ bool has_port()const{return false;} std::string port()const{return {};}
  bool SchemeIsHTTPOrHTTPS()const{return true;} };
+using GURL=Url;
+namespace net {bool IsCertStatusError(int){return false;}}
 namespace content { struct NavigationHandle {
  bool primary=true,committed=true,same=false,error=false;
  bool IsInPrimaryMainFrame()const{return primary;} bool HasCommitted()const{return committed;}
@@ -35,16 +40,22 @@ namespace content { struct NavigationHandle {
  bool ShouldUpdateHistory()const{return true;}
  Url GetURL()const{return {};}
 }; }
-struct Field {std::u16string text=u"draft";int writes=0;
+struct Field {std::u16string text=u"draft";int writes=0;bool focused=false;
+ bool HasFocus()const{return focused;}
  const std::u16string& GetText()const{return text;}
- void SetText(std::u16string s){text=s;++writes;} };
+ void SetText(std::u16string s){text=s;++writes;}
+ void SetDisplayTitle(std::u16string){} void SetTooltipText(std::u16string){}
+ void SetSecurityWarning(bool){} };
 struct Keyboard {std::string id_;bool address_target_=false;
  ACTUAL_OWNERSHIP
 };
 struct BrowserStore {int RecordVisit(){return 0;}};
 struct Tasks {int calls=0;void PostTaskAndReplyWithResult(int,int,int){++calls;}};
-struct Controller {bool CanGoBack()const{return false;} bool CanGoForward()const{return false;}};
+struct Entry {struct SSL {int cert_status=0;};SSL GetSSL()const{return {};}};
+struct Controller {bool CanGoBack()const{return false;} bool CanGoForward()const{return false;}
+ Entry* GetLastCommittedEntry(){return nullptr;}};
 struct Contents {std::u16string GetTitle(){return u"Title";}
+ Url url;const Url& GetLastCommittedURL()const{return url;}
  Controller controller;Controller& GetController(){return controller;}};
 struct Departure {int calls=0;void Cancel(){++calls;}};
 struct Timer {int stops=0;void Stop(){++stops;}};
@@ -69,6 +80,7 @@ struct Window {
  int capsule_scroll_begin_=0,capsule_scroll_sent_=0,capsule_scroll_ack_=0,capsule_release_=0;
  bool internal_visible=false;
  int internal_index_=-1;
+ Url internal_route_;std::u16string internal_title_;
  std::vector<int> internal_entries_;
  std::optional<int> sent_scroll_tail_=46;
  uint64_t toolbar_visibility_epoch_=9;
@@ -84,32 +96,37 @@ struct Window {
  void InstallRecoveryView(){}void ApplyPageZoom(){}void PublishGesturePolicy(){}
  void CaptureTab(){++captured;}void Persist(const char*){++persisted;}
  void SchedulePersist(){++persisted;}void QueueVisit(bool){++tasks.calls;}
- void UpdateToolbar(){++toolbar;}void TitleWasSet(void*){}
+ void UpdateToolbar(){++toolbar;if(!InternalPageVisible())UpdateCapsuleAddress();}void TitleWasSet(void*){}
+ std::u16string Text(const char* name)const{return base::UTF8ToUTF16(name);}
  void NotifyExtensionTabsChanged(){++extension_events;}
  void UpdatePermissionStatus(){++permission_updates;}
  bool InternalPageVisible()const{return internal_visible;}
  void ResetPageTools(){}
  void RefreshToolbarInputWidgets(){++input_widget_refreshes;}
  void DidFinishNavigation(content::NavigationHandle*);
+ void UpdateCapsuleAddress();
  void CancelToolbarVisibility();
 };
 ACTUAL_NAVIGATION
 }
 int main(){
- for(int mode=0;mode<5;++mode){
+ for(int mode=0;mode<7;++mode){
   pen::Window w;content::NavigationHandle nav;
   if(mode==0)w.keyboard_=nullptr;
   if(mode==1||mode==2){w.keyboard.id_="local-or-official-session";w.keyboard.address_target_=true;}
   if(mode==3)w.keyboard.id_="web-field-session";
   if(mode==4)w.keyboard.address_target_=true;
+  // Focus arrives before the asynchronous keyboard-open timer. Navigation
+  // must not reset text/selection in that interval, including an error commit.
+  if(mode==5||mode==6){w.field.focused=true;w.keyboard_=nullptr;nav.error=mode==6;}
   w.DidFinishNavigation(&nav);
-  assert(w.field.writes==((mode==1||mode==2)?0:1));
-  if(mode==1||mode==2)assert(w.field.text==u"draft");
-  assert(w.captured==0&&w.persisted==1&&w.toolbar==1&&w.tasks.calls==1);
+  assert(w.field.writes==((mode==1||mode==2||mode==5||mode==6)?0:1));
+  if(mode==1||mode==2||mode==5||mode==6)assert(w.field.text==u"draft");
+  assert(w.captured==0&&w.persisted==1&&w.toolbar==1&&w.tasks.calls==(mode==6?0:1));
   assert(w.extension_events==1);
   assert(w.permission_updates==1);
   assert(w.input_widget_refreshes==1);
-  assert(w.portal.checks==0);
+  assert(w.portal.checks==(mode==6?1:0));
   assert(!w.capsule_web_gesture_ && w.capsule_animation_.stops==1 && w.toolbar_visibility_epoch_==10 && w.toolbar_timer_.stops==1);
  }
  for(int mode=0;mode<3;++mode){
@@ -141,7 +158,9 @@ int main(){
 
 with tempfile.TemporaryDirectory(prefix='address-edit-navigation-') as temporary:
     root = Path(temporary)
-    navigation = method((ROOT/'chromium/embedder/pen_window.cc').read_text(), 'void Window::DidFinishNavigation(')
+    window_source = (ROOT/'chromium/embedder/pen_window.cc').read_text()
+    navigation = method(window_source, 'void Window::DidFinishNavigation(')
+    navigation += '\n' + method(window_source, 'void Window::UpdateCapsuleAddress(')
     navigation = method((ROOT/'chromium/embedder/pen_window_menus.cc').read_text(),
                         'void Window::CancelToolbarVisibility(')+'\n'+navigation
     ownership = method((ROOT/'chromium/embedder/pen_native_keyboard.h').read_text(), 'bool IsAddressEditing() const')
@@ -153,4 +172,12 @@ with tempfile.TemporaryDirectory(prefix='address-edit-navigation-') as temporary
         '-I'+str(ROOT/'chromium/embedder'),str(source),'-o',str(binary)],check=True,timeout=45)
     subprocess.run([str(binary)],check=True,timeout=10,env=dict(os.environ,
         ASAN_OPTIONS='halt_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1'))
+    # Confirm that restoring the unfocused-only publication rule is caught.
+    old = navigation.replace('!address_->HasFocus() && ', '')
+    assert old != navigation
+    source.write_text(FIXTURE.replace('ACTUAL_NAVIGATION',old).replace('ACTUAL_OWNERSHIP',ownership))
+    subprocess.run(['c++','-std=c++20','-O1','-Wall','-Wextra','-Werror',
+        '-I'+str(ROOT/'chromium/embedder'),str(source),'-o',str(binary)],check=True,timeout=45)
+    rejected = subprocess.run([str(binary)],capture_output=True,text=True,timeout=10)
+    assert rejected.returncode and 'w.field.writes' in rejected.stderr, 'Missing pre-keyboard focus regression coverage'
 print('Actual navigation publication and address ownership: local/system edits preserved, tab/history still updated; Content/Views mocked')

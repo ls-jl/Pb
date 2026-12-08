@@ -839,6 +839,10 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
   orientation_=std::make_unique<OrientationClient>(io_,
       base::BindRepeating([](base::WeakPtr<Window> window,const pen_orientation_state& state) {
         return window && window->ApplyOrientation(state);
+      },weak_factory_.GetWeakPtr()),
+      base::BindRepeating([](base::WeakPtr<Window> window) {
+        return !window || (window->keyboard_ &&
+            (window->keyboard_->IsLocalOpen() || window->keyboard_->IsSystemOpen()));
       },weak_factory_.GetWeakPtr()));
   portal_=std::make_unique<Portal>(base::BindRepeating(&Window::PortalChanged,weak_factory_.GetWeakPtr()));
   portal_->SetEnabled(PreferenceEnabled(state_.profile.settings,"captive_portal_detection"));
@@ -1204,8 +1208,10 @@ void Window::DidFinishNavigation(content::NavigationHandle* navigation) {
   tab.url = url;
   if (!title.empty()) tab.title = title;
   // Navigation can settle after the user has started a newer address edit.
-  // Keep that edit (including a suspended official editor) authoritative.
-  if (!InternalPageVisible() && (!keyboard_ || !keyboard_->IsAddressEditing()) && address_->GetText() != base::UTF8ToUTF16(url))
+  // Native focus precedes the keyboard-open timer; both it and a suspended
+  // official editor must keep the draft authoritative.
+  if (!InternalPageVisible() && !address_->HasFocus() &&
+      (!keyboard_ || !keyboard_->IsAddressEditing()) && address_->GetText() != base::UTF8ToUTF16(url))
     address_->SetText(base::UTF8ToUTF16(url));
   // Always capture the controller later, even for identical URLs: pushState,
   // replacement and traversal change session history independently of the URL.
@@ -1397,7 +1403,7 @@ void Window::UpdateCapsuleAddress() {
     return;
   }
   const GURL& url = contents_->GetLastCommittedURL();
-  if ((!keyboard_ || !keyboard_->IsAddressEditing()) &&
+  if (!address_->HasFocus() && (!keyboard_ || !keyboard_->IsAddressEditing()) &&
       address_->GetText() != base::UTF8ToUTF16(url.spec()))
     address_->SetText(base::UTF8ToUTF16(url.spec()));
   auto* entry = contents_->GetController().GetLastCommittedEntry();

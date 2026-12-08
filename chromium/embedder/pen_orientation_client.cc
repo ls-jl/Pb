@@ -62,8 +62,9 @@ int CurrentPageToolsInset() {
   return text && base::StringToInt(text,&value) && value>=0 && value<=65?value:-1;
 }
 OrientationClient::OrientationClient(scoped_refptr<base::SequencedTaskRunner> io,
-    base::RepeatingCallback<bool(const pen_orientation_state&)> changed)
-    :io_(std::move(io)),changed_(std::move(changed)) {
+    base::RepeatingCallback<bool(const pen_orientation_state&)> changed,
+    base::RepeatingCallback<bool()> keyboard_open)
+    :io_(std::move(io)),changed_(std::move(changed)),keyboard_open_(std::move(keyboard_open)) {
   const auto* command=base::CommandLine::ForCurrentProcess();
   session_=command->GetSwitchValueASCII("pen-session");
   const char* directory=std::getenv("XDG_RUNTIME_DIR");
@@ -77,7 +78,16 @@ OrientationClient::~OrientationClient() {current.reset();}
 void OrientationClient::Poll() {
   if(pending_)return;
   pending_=true;
-  io_->PostTaskAndReplyWithResult(FROM_HERE,base::BindOnce(&ReadState,directory_,session_,generation_),
+  pen_orientation_keyboard editing{};
+  editing.magic=PEN_ORIENTATION_MAGIC;editing.version=1;editing.generation=generation_;
+  editing.open=keyboard_open_.Run();
+  editing.observed_ns=base::TimeTicks::Now().since_origin().InNanoseconds();
+  base::span(editing.session).copy_from(base::span(session_));
+  io_->PostTaskAndReplyWithResult(FROM_HERE,base::BindOnce([](std::string directory,
+      std::string session,uint32_t generation,pen_orientation_keyboard value) {
+    WriteObject(directory,PEN_ORIENTATION_KEYBOARD_FILE,value);
+    return ReadState(directory,session,generation);
+  },directory_,session_,generation_,editing),
       base::BindOnce(&OrientationClient::Read,weak_factory_.GetWeakPtr()));
 }
 void OrientationClient::Read(std::optional<pen_orientation_state> state) {
