@@ -85,6 +85,7 @@ python3 chromium/tests/test_native_dialog_input.py
 python3 chromium/tests/test_badging.py
 python3 chromium/tests/test_upload_files.py
 python3 chromium/tests/test_folder_chooser_lifetime.py
+python3 chromium/tests/test_native_filename_encoding.py
 python3 chromium/tests/test_catalog_lifetime.py
 python3 chromium/tests/test_store_rows.py
 python3 chromium/tests/test_download_rows.py

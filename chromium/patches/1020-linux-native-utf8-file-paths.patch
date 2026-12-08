@@ -1,0 +1,31 @@
+diff --git a/base/strings/sys_string_conversions_posix.cc b/base/strings/sys_string_conversions_posix.cc
+--- a/base/strings/sys_string_conversions_posix.cc
++++ b/base/strings/sys_string_conversions_posix.cc
+@@ -29,16 +29,18 @@ std::wstring SysUTF8ToWide(std::string_view utf8) {
+   return out;
+ }
+ 
+-#if defined(SYSTEM_NATIVE_UTF8) || BUILDFLAG(IS_ANDROID)
++#if defined(SYSTEM_NATIVE_UTF8) || BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_LINUX)
++// Pb's Linux file picker and Blink exchange UTF-8 paths, even in a C locale.
++// Do not depend on optional firmware locales when reconstructing file grants.
+ // TODO(port): Consider reverting the OS_ANDROID when we have wcrtomb()
+ // support and a better understanding of what calls these routines.
+ 
+ std::string SysWideToNativeMB(const std::wstring& wide) {
+   return WideToUTF8(wide);
+ }
+ 
+ std::wstring SysNativeMBToWide(std::string_view native_mb) {
+   return SysUTF8ToWide(native_mb);
+ }
+ 
+ #else
+@@ -156,6 +158,6 @@
+   return out;
+ }
+ 
+-#endif  // defined(SYSTEM_NATIVE_UTF8) || BUILDFLAG(IS_ANDROID)
++#endif  // SYSTEM_NATIVE_UTF8 || IS_ANDROID || IS_LINUX
+ 
+ }  // namespace base
