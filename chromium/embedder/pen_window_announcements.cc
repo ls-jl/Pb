@@ -26,7 +26,10 @@ bool Window::CanShowAnnouncements() const {
       !(file_chooser_ && file_chooser_->GetVisible());
 }
 void Window::MaybeShowAnnouncements() {
-  if (announcement_show_posted_ || !CanShowAnnouncements()) return;
+  if (announcement_show_posted_ || !announcements_ || !announcements_->auto_pending() ||
+      closing_ || exiting_ || pending_restart_ || updates_stopped_) return;
+  // ClosePanel restores input focus after updating controls. Decide on the
+  // posted task, not halfway through that transition or a touch release.
   announcement_show_posted_ = true;
   base::SequencedTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE, base::BindOnce(
       [](base::WeakPtr<Window> window) {

@@ -2738,6 +2738,9 @@ void Window::OnTouchEvent(ui::TouchEvent* event) {
     if (capsule_web_gesture_) QueueCapsuleSettle(event->time_stamp());
     else if (held) AnimateCapsule(capsule_.expanded());
   }
+  if (contacts_.empty() && (event->type()==ui::EventType::kTouchReleased ||
+                           event->type()==ui::EventType::kTouchCancelled))
+    MaybeShowAnnouncements();
   if (capture_sessions_) capture_sessions_->Touch(event, CaptureWebPoint(event->root_location()), contacts_.size());
 }
 void Window::OnMouseEvent(ui::MouseEvent* event) {

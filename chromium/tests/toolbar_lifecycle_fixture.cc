@@ -2,6 +2,7 @@
 // Actual Window methods; Content/Views, clock and task dispatch are test seams.
 #include <memory>
 #include <algorithm>
+#include <cassert>
 #include <compare>
 #include <cstdlib>
 #include <cstdint>
@@ -200,6 +201,8 @@ struct Window {
       toolbar_input_,toolbar_widget_lifetime_;
   uint64_t toolbar_visibility_epoch_=0;
   std::set<int> contacts_;
+  unsigned announcement_checks=0;
+  void MaybeShowAnnouncements(){assert(contacts_.empty());++announcement_checks;}
   struct Capture {void Touch(ui::TouchEvent*,bool,size_t){}} *capture_sessions_=nullptr;
   struct {std::map<std::string,std::string> global;} state_;
   std::string status_;std::string Text(const char* s){return s;}
@@ -263,6 +266,16 @@ static void arm(pen::Window& window) {
   window.OnInputEventAck(page_widget,Source::kCompositorThread,Ack::kConsumed,update);
 }
 int main(){
+  {
+    pen::Window window;
+    ui::TouchEvent first{ui::EventType::kTouchPressed,1};
+    ui::TouchEvent second{ui::EventType::kTouchPressed,2};
+    window.OnTouchEvent(&first);window.OnTouchEvent(&second);
+    ui::TouchEvent second_up{ui::EventType::kTouchReleased,2};window.OnTouchEvent(&second_up);
+    require(window.announcement_checks==0,"announcement retried before all contacts ended");
+    ui::TouchEvent first_up{ui::EventType::kTouchReleased,1};window.OnTouchEvent(&first_up);
+    require(window.announcement_checks==1,"final contact did not wake deferred announcement");
+  }
   unsigned cases=0;
   {
     pen::Window window;window.dialog.visible=window.prompt.visible=false;

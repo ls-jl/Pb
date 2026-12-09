@@ -121,6 +121,17 @@ int main(){
   w.announcements_->message="announcement_unreachable";rows=w.BuildAnnouncementRows();
   assert(find("announcement-error").kind=="alert");
   w.updates_stopped_=true;find("announcement-refresh").action.Run();assert(w.announcements_->refreshes==0);
+  { // Panel closing updates controls before restoring focus in this same task.
+    Window deferred;deferred.panel_=Panel::kRotation;deferred.address.focus=true;
+    deferred.MaybeShowAnnouncements();assert(runner->tasks.size()==1);
+    deferred.panel_=Panel::kNone;deferred.address.focus=false;runner->Pump();
+    assert(deferred.shows==1 && !deferred.announcements_->pending);
+  }
+  { // A queued attempt must not steal a held contact; final UP wakes it again.
+    Window deferred;deferred.contacts_.insert(7);deferred.MaybeShowAnnouncements();runner->Pump();
+    assert(deferred.shows==0);
+    deferred.contacts_.erase(7);deferred.MaybeShowAnnouncements();runner->Pump();assert(deferred.shows==1);
+  }
 }
 '''
 fixture = fixture.replace('PRODUCTION_UI', source[source.index('namespace pen {') + len('namespace pen {'):source.rindex('}  // namespace pen')])
