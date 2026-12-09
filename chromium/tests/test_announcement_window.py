@@ -3,10 +3,14 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+from test_mpp_video_encoder_rates import method
 
 ROOT = Path(__file__).resolve().parents[2]
 E = ROOT / 'chromium/embedder'
 source = (E / 'pen_window_announcements.cc').read_text()
+close = method((E / 'pen_window_menus.cc').read_text(), 'void Window::ClosePanel(')
+assert 'window->RestoreContentInputFocus();\n            window->UpdateCapsuleAddress();' in close
+assert 'RestoreContentInputFocus();\n    UpdateCapsuleAddress();' in close
 fixture = r'''
 #include <algorithm>
 #include <cassert>

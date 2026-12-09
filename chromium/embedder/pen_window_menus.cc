@@ -929,12 +929,16 @@ void Window::ClosePanel() {
           window->panel_header_->SetVisible(false);window->panel_closing_=false;
           if(!window->exiting_ && !window->pending_restart_) {
             window->UpdateToolbar();window->RestoreContentInputFocus();
+            window->UpdateCapsuleAddress();
           }
         },weak_factory_.GetWeakPtr(),epoch));
   }
   if (keyboard_) keyboard_->SetWebInputBlocked(panel_closing_);
   UpdateToolbar();
-  if(!panel_closing_)RestoreContentInputFocus();
+  if(!panel_closing_) {
+    RestoreContentInputFocus();
+    UpdateCapsuleAddress();
+  }
 }
 void Window::DismissPanel() {
   if (exiting_ || pending_restart_) return;
