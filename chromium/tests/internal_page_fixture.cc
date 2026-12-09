@@ -354,6 +354,17 @@ int main(int argc,char** argv){
   };
   using Rows=std::vector<InternalPageRow>;
   std::vector<std::tuple<std::string,std::u16string,std::string,std::function<Rows(bool)>>> pages{
+    {"announcements",u"公告","announcements/",[&](bool){
+      Rows result{row("section",u"1.2.1 公告",{},{},false),
+        row("note",u"2026-12-09 00:00:00 UTC",{},{},false),
+        row("pager",u"1 / 3",{},u"position",false),row("pager",u"较新"),row("pager",u"较旧"),
+        row("note",u"欢迎使用 Pb。\n这里显示来自服务器的纯文本公告。\n\n较早的公告可使用上方按钮切换查看。",{},u"body",false),
+        row("action",u"重新获取"),row("action",u"关闭公告")};
+      const char* ids[]={"announcement-title-preview","announcement-date-preview",
+        "announcement-position","announcement_newer","announcement_older","announcement-body-preview","announcement-refresh","announcement-dismiss"};
+      for(size_t i=0;i<result.size();++i)result[i].id=ids[i];
+      result[3].enabled=false;
+      return result;}},
     {"settings",u"设置","settings/",[&](bool){return Rows{
       row("section",u"浏览",{},{},false),
       row("link",u"网页",u"JavaScript、弹窗、站点模式"),row("link",u"启动与主页",u"搜索引擎、主页、恢复标签页"),
@@ -459,7 +470,7 @@ int main(int argc,char** argv){
         for(bool dark:{false,true}) {
           InternalPage preview;
           preview.Present(GURL("pb://"+path),title,build(screen.width>screen.height),dark,
-                          navigation+12,14,{},scale,layout);
+                          navigation+12,14,{},scale,name=="announcements"?"single":layout);
           const auto file=name+"-"+std::to_string(screen.width)+"x"+std::to_string(screen.height)+
               "-dpi"+std::to_string(dpi)+(dark?"-dark":"-light")+".html";
           std::ofstream(std::string(argv[1])+"/"+file)<<preview.html_;

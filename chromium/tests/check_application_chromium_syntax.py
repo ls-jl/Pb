@@ -43,6 +43,18 @@ def main():
                 path = include / destination
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.symlink_to(prefix / original)
+        # The shared checkout can be unpatched. Reconstruct the public download
+        # interface in scratch from HEAD + the canonical series, never in place.
+        relative = 'content/public/browser/download_manager_delegate.h'
+        header = include / relative
+        header.parent.mkdir(parents=True, exist_ok=True)
+        header.write_bytes(subprocess.check_output(['git', 'show', 'HEAD:' + relative], cwd=source))
+        series = PROJECT / 'chromium/patches/series'
+        for name in series.read_text().splitlines():
+            if not name.strip() or name.startswith('#'):
+                continue
+            subprocess.run(['git', 'apply', '--include=' + relative, str(series.parent / name)],
+                           cwd=include, check=True, timeout=30)
         if (include / 'pen_browser/pen_centered_ime.mojom').is_file():
             subprocess.run(['git', 'apply', '--include=third_party/blink/public/web/web_pen_internal_page.h',
                             str(PROJECT / 'chromium/patches/0820-native-internal-page-presentation.patch')],

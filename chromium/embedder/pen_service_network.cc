@@ -1,6 +1,7 @@
 // Copyright 2026 The Chromium Authors
 // Use of this source code is governed by a BSD-style license in LICENSE.
 #include "pen_browser/pen_service_network.h"
+#include "pen_browser/pen_announcement_model.h"
 #include <algorithm>
 #include "base/functional/bind.h"
 #include "base/strings/string_util.h"
@@ -28,9 +29,9 @@ constexpr net::NetworkTrafficAnnotationTag kServiceTraffic =
     net::DefineNetworkTrafficAnnotation("pen_diagnostics_and_updates", R"(
       semantics {
         sender: "Pb native maintenance"
-        description: "Checks application releases and sends consented bug reports or device-free release-server errors."
-        trigger: "Daily browser startup, explicit update/feedback action, or consented error queue."
-        data: "Release index, application package, or bounded sanitized diagnostic JSON; never browsing cookies."
+        description: "Fetches public announcements and application releases, and sends consented bug reports or device-free release-server errors."
+        trigger: "Presented browser startup, explicit announcement/update/feedback action, or consented error queue."
+        data: "Public announcement JSON, release index, application package, or bounded sanitized diagnostic JSON; never browsing cookies."
         destination: OTHER
         destination_other: "cdn.ls-jl.cn"
       }
@@ -109,7 +110,8 @@ bool ServiceNetwork::Allowed(const GURL& url, std::string_view method) {
       url.has_ref() || url.has_query()) return false;
   return method == "POST" ? url.path() == "/api/logs" :
       method == "GET" && (url.path().starts_with("/chromium/") ||
-                          url.path().starts_with("/chromium-test/"));
+                          url.path().starts_with("/chromium-test/") ||
+                          url.path() == announcements::kFeedPath);
 }
 bool ServiceNetwork::DirectProxy() const {
   net::ProxyConfigWithAnnotation proxy;

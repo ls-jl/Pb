@@ -200,6 +200,11 @@ class UpdateController {
   void InstallFailed(std::string message){state.message=std::move(message);state.stage=UpdateStage::kVerified;if(changed)changed();}
 };
 struct UpdateLifecycleSurface {void Close(){}void Cancel(){}};
+struct AnnouncementLifecycle {
+  unsigned ready=0,shutdowns=0;
+  void BrowserReady(){++ready;}
+  void Shutdown(){++shutdowns;}
+};
 struct UpdateLifecycleTimer {unsigned stops=0;void Stop(){++stops;}};
 struct UpdateLifecycleDeparture {bool busy()const{return false;}};
 struct UpdateLifecyclePortal {
@@ -239,6 +244,7 @@ class Window {
   bool capsule_controls_held_=false;
   std::string update_ui_geometry_;
   std::unique_ptr<UpdateController> update_controller_;
+  std::unique_ptr<AnnouncementLifecycle> announcements_=std::make_unique<AnnouncementLifecycle>();
   PRODUCTION_UPDATE_CONSENT
   std::optional<UpdateConsent> update_consent_;
   uint64_t update_consent_serial_=0,panel_epoch_=0;
@@ -416,6 +422,7 @@ int main() {
   window.LaterUpdate();assert(controller->laters==1 && !window.update_notice_dot_->visible);
   controller->state.notice=true;window.OnUpdateChanged();assert(!window.update_notice_dot_->visible && window.shows==0);
   window.NotifyUpdateBrowserReady();window.NotifyUpdateBrowserReady();assert(controller->ready==1);
+  assert(window.announcements_->ready==1);
   window.OpenUpdatePanel();assert(window.shows==1 && controller->checks==0 && controller->capabilities==1);
   { Window idle;idle.OpenUpdatePanel();
     assert(idle.update_controller_->checks==1 && idle.update_controller_->capabilities==1); }
@@ -482,6 +489,7 @@ int main() {
   window.CheckForUpdate();assert(controller->checks==1);
   window.CancelUpdate();assert(controller->cancels==1);
   window.StopUpdates();window.StopUpdates();assert(controller->shutdowns==1);
+  assert(window.announcements_->shutdowns==1);
   window.CheckForUpdate();window.PromptUpdateDownload();window.CancelUpdate();window.NotifyUpdateBrowserReady();
   assert(controller->checks==1 && controller->downloads==2 && controller->cancels==1 && controller->ready==1);
   Window restarting;

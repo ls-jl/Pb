@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 #include "pen_browser/pen_window.h"
+#include "pen_browser/pen_announcements.h"
 #include "pen_browser/pen_proxy_test.h"
 #include "pen_browser/pen_portal.h"
 #include "pen_browser/pen_portal_login.h"
@@ -826,6 +827,9 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
             prompt.extension_id, prompt.warnings, std::move(done));
       }, weak_factory_.GetWeakPtr()));
   content::GpuDataManager::GetInstance()->AddObserver(this);
+  announcements_ = std::make_unique<Announcements>(
+      base::BindRepeating(&Window::OnAnnouncementsChanged, weak_factory_.GetWeakPtr()),
+      static_cast<BrowserContext*>(context_.get())->proxy_config());
   base::FilePath executable;
   if (base::PathService::Get(base::FILE_EXE, &executable)) {
     update_controller_ = std::make_unique<UpdateController>(
@@ -1528,6 +1532,7 @@ void Window::UpdateToolbar() {
       foreground,navigation_height_/2);
   LogUpdateUi();
   RefreshCapsule();
+  MaybeShowAnnouncements();
 }
 void Window::SetPageToolsHandleVisible(bool visible) {
   if (page_canvas_) page_canvas_->SetMarkerVisible(visible);
@@ -1601,6 +1606,7 @@ void Window::OnWidgetActivationChanged(views::Widget*,bool active) {
   if (!active) file_chooser_->Cancel();
   if (!active && panel_==Panel::kPageTools) ClosePanel();
   PublishGesturePolicy();
+  if (active) MaybeShowAnnouncements();
 }
 void Window::ToggleTabs() {
   if (panel_ == Panel::kTabs) DismissPanel();

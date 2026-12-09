@@ -53,6 +53,7 @@ namespace pen {
 struct InternalPageRow;
 class AudioRoutes;
 class ProxyTest;
+class Announcements;
 class Portal;
 class PortalLogin;
 struct CaptureRequestKey;
@@ -193,6 +194,11 @@ class Window final : public content::WebContentsDelegate,
   void PrepareUpdateInstall(base::FilePath, update::ArchiveResult);
   void StopUpdates();
   void NotifyUpdateBrowserReady();
+  void OpenAnnouncements();
+  void OnAnnouncementsChanged();
+  void MaybeShowAnnouncements();
+  bool CanShowAnnouncements() const;
+  std::vector<InternalPageRow> BuildAnnouncementRows();
   void OnUpdateChanged();
   void RefreshUpdateNotice();
   void LogUpdateUi();
@@ -503,6 +509,8 @@ class Window final : public content::WebContentsDelegate,
   std::unique_ptr<ExtensionSurface> extension_surface_;
   std::unique_ptr<ExtensionPermissionPrompt> extension_permission_prompt_;
   std::unique_ptr<UpdateController> update_controller_;
+  std::unique_ptr<Announcements> announcements_;
+  bool announcement_show_posted_ = false;
   struct UpdateConsent {
     uint64_t panel_epoch, generation;
     std::string target;

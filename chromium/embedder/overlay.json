@@ -1,5 +1,11 @@
 {
   "BUILD.gn": "pen_browser/BUILD.gn",
+  "pen_announcement_model.h": "pen_browser/pen_announcement_model.h",
+  "pen_announcement_model.cc": "pen_browser/pen_announcement_model.cc",
+  "pen_announcement_feed.cc": "pen_browser/pen_announcement_feed.cc",
+  "pen_announcements.h": "pen_browser/pen_announcements.h",
+  "pen_announcements.cc": "pen_browser/pen_announcements.cc",
+  "pen_window_announcements.cc": "pen_browser/pen_window_announcements.cc",
   "pen_proxy_endpoint.h": "pen_browser/pen_proxy_endpoint.h",
   "pen_proxy_config.cc": "pen_browser/pen_proxy_config.cc",
   "pen_proxy_config.h": "pen_browser/pen_proxy_config.h",

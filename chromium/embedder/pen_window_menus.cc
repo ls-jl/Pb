@@ -138,7 +138,8 @@ constexpr std::pair<Panel,std::string_view> kInternalRoutes[] = {
     {Panel::kHistory,"history/"},{Panel::kBookmarks,"bookmarks/"},{Panel::kDownloads,"downloads/"},
     {Panel::kExtensions,"extensions/"},{Panel::kExtensionInstall,"extensions/install"},
     {Panel::kExtensionStore,"extensions/store/"},{Panel::kStoreSources,"extensions/store/sources"},
-    {Panel::kDino,"dino/"},{Panel::kInternalError,"error/"}};
+    {Panel::kDino,"dino/"},{Panel::kAnnouncements,"announcements/"},
+    {Panel::kInternalError,"error/"}};
 constexpr struct ChoiceRoute {
   std::string_view key, path;
   bool global;
@@ -464,6 +465,7 @@ const char* PanelName(Panel panel) {
     case Panel::kPermissions:return "site_permissions";
     case Panel::kInternalError:return "internal_page_error";
     case Panel::kDino:return "dino";
+    case Panel::kAnnouncements:return "announcements";
     case Panel::kConfirm:return "confirm";default:return "menu";
   }
 }
@@ -817,6 +819,7 @@ bool Window::OpenInternalAddress(const GURL& url) {
     if (url==InternalUrl(path)) {
       if (panel==Panel::kDiagnostics) OpenDiagnosticsPanel();
       else if (panel==Panel::kUpdate) OpenUpdatePanel();
+      else if (panel==Panel::kAnnouncements) OpenAnnouncements();
       else if (panel==Panel::kExtensionInstall) BeginLocalExtensionInstall();
       else ShowPanel(panel);
       return true;
@@ -1351,6 +1354,7 @@ void Window::RebuildPanel(int scroll_offset) {
     internal_rows.back().id=key;internal_rows.back().action_key=checked?"0":"1";
   };
   switch(panel_) {
+    case Panel::kAnnouncements:internal_rows=BuildAnnouncementRows();break;
     case Panel::kDownloads:internal_rows=BuildDownloadRows();break;
     case Panel::kPageTools: {
       const auto bounds=PageToolsBounds({root_->width(),root_->height(),
@@ -2011,6 +2015,7 @@ void Window::RebuildPanel(int scroll_offset) {
       info("app_version",CurrentApplicationVersion());
       navigate("update",Panel::kUpdate);
       info("engine_version",u"Chromium " +base::UTF8ToUTF16(std::string(PEN_BROWSER_VERSION)));
+      navigate("announcements",Panel::kAnnouncements);
       navigate("dino",Panel::kDino);
       info("profiles",base::UTF8ToUTF16(state_.profile.name));
       info("renderer",Text(Renderer().c_str()));
@@ -2111,7 +2116,7 @@ void Window::RebuildPanel(int scroll_offset) {
     InternalPage::FromWebContents(internal_contents_.get())->Present(route,std::move(title),
         std::move(internal_rows),dark_,expanded.panel_top+12,14+safe.corner_inset(),
         internal_index_>=0?base::NumberToString(internal_entries_[internal_index_].key):route.spec(),
-        scale,InternalPageLayout(safe.width,safe.height,scale));
+        scale,panel_==Panel::kAnnouncements ? "single" : InternalPageLayout(safe.width,safe.height,scale));
     UpdateCapsuleAddress();
     root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
     return;
@@ -2603,6 +2608,7 @@ void Window::AudioRoutesChanged(bool refresh_panel) {
   if (!audio_routes_->host_accepts_input()) file_chooser_->Cancel();
   if (!audio_routes_->host_accepts_input() && panel_==Panel::kPageTools) ClosePanel();
   PublishGesturePolicy();
+  MaybeShowAnnouncements();
   if (refresh_panel && panel_ == Panel::kAudioOutput) RebuildPanel();
   if (panel_==Panel::kPageTools && refresh_panel) {
     RefreshPageToolsAudio();

@@ -59,6 +59,8 @@ python3 scripts/test_standalone_policy.py
 python3 chromium/tests/test_package_launch.py
 python3 chromium/tests/test_package_build_inputs.py
 python3 chromium/tests/test_update_model.py
+python3 chromium/tests/test_announcements.py
+python3 chromium/tests/test_announcement_window.py
 python3 chromium/tests/test_update_bridge.py
 python3 chromium/tests/test_update_result.py
 python3 chromium/tests/test_update_submit.py

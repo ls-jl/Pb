@@ -229,6 +229,7 @@ void InternalPage::Present(const GURL& route,std::u16string title,std::vector<In
   // Every length is in rem: the root size carries the Pen UI scale, so pages
   // follow the panel's physical density while Chromium's DSF stays 1x.
   html_="<!doctype html><html data-theme="+std::string(dark?"dark":"light")+" data-layout="+layout+
+        " data-announcements="+(route==GURL(kAnnouncementsUrl)?"true":"false")+
         " style=\"font-size:"+base::NumberToString(16*scale)+"px\"><meta charset=utf-8>"
         "<meta name=viewport content='width=device-width,initial-scale=1'>"
         "<title>"+heading+"</title><style>"
@@ -567,6 +568,10 @@ void InternalPage::Present(const GURL& route,std::u16string title,std::vector<In
         "html #pen-rows:has(>a[data-kind=remove])>a[data-kind=pager]:not([data-command=true]){grid-column:1/-1;"
         "justify-self:stretch;margin-bottom:0}"
         "html #pen-rows:has(>a[data-kind=remove])>a[data-kind=pager][data-command=true]+a[data-kind=pager]{grid-column:2}"
+        "html[data-announcements=true] #pen-rows>a[data-kind=section]{font-size:1.25rem;color:var(--text)}"
+        "html[data-announcements=true] #pen-rows>a[data-kind=note][data-value=body]{font-size:1.125rem;line-height:1.6;color:var(--text)}"
+        "html[data-announcements=true] #pen-rows>a[data-kind=pager]{grid-column:span 2;padding:.5rem .25rem}"
+        "html[data-announcements=true] #pen-rows>a[data-kind=pager][data-value=position]{grid-column:1/-1;margin-bottom:0;background:none;color:var(--muted)}"
         "@media(prefers-reduced-motion:reduce){main,a::before,a::after{animation:none!important;transition:none}"
         "a[data-kind=hero][data-rotation-demo='2']::before{transform:rotate(-90deg)}}";
   html_+="</style><main data-pen-owner='"+nonce_+"'><h1 id=pen-heading>"+heading+"</h1><section id=pen-rows>";

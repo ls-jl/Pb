@@ -6,6 +6,15 @@ namespace pen {
 std::u16string Localized(std::string_view id, bool english) {
   struct Message { const char* id; const char16_t* zh; const char16_t* en; };
   static constexpr Message messages[] = {
+    {"announcements",u"公告",u"Announcements"},
+    {"announcement_loading",u"正在获取公告…",u"Loading announcements…"},
+    {"announcement_empty",u"暂无公告",u"No announcements yet"},
+    {"announcement_unreachable",u"无法连接公告服务器，请稍后重试。",u"Cannot reach the announcement server. Try again later."},
+    {"announcement_invalid",u"公告格式不正确，请稍后重试。",u"The announcement feed is invalid. Try again later."},
+    {"announcement_newer",u"较新",u"Newer"},
+    {"announcement_older",u"较旧",u"Older"},
+    {"announcement_refresh",u"重新获取",u"Refresh"},
+    {"announcement_dismiss",u"关闭公告",u"Close announcements"},
     {"captive_portal_detection",u"检测需要登录的网络",u"Detect network sign-in"},
     {"portal_login",u"登录网络",u"Sign in to network"},
     {"portal_check",u"重新检测网络",u"Check network"},

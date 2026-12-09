@@ -6,5 +6,6 @@ namespace pen {
 inline constexpr char kInternalScheme[]="pb";
 inline constexpr char kInternalUrlPrefix[]="pb://";
 inline constexpr char kDinoUrl[]="pb://dino/";
+inline constexpr char kAnnouncementsUrl[]="pb://announcements/";
 }  // namespace pen
 #endif

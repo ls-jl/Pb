@@ -1,6 +1,7 @@
 // Copyright 2026 The Chromium Authors
 // Use of this source code is governed by a BSD-style license in LICENSE.
 #include "pen_browser/pen_window.h"
+#include "pen_browser/pen_announcements.h"
 #include "pen_browser/pen_internal_page.h"
 
 #include <algorithm>
@@ -91,8 +92,10 @@ std::u16string Window::CurrentApplicationVersion() const {
 
 void Window::NotifyUpdateBrowserReady() {
   if (closing_ || exiting_ || pending_restart_ || updates_stopped_ ||
-      update_ready_notified_ || !update_controller_) return;
+      update_ready_notified_) return;
   update_ready_notified_ = true;
+  if (announcements_) announcements_->BrowserReady();
+  if (!update_controller_) return;
   auto* command=base::CommandLine::ForCurrentProcess();
   const auto trial=command->GetSwitchValueASCII("pen-update-download-trial");
   if (command->HasSwitch("pen-diagnostics") && !trial.empty())
@@ -108,6 +111,7 @@ void Window::StopUpdates() {
   updates_stopped_ = true;
   update_consent_.reset();
   update_notice_dismissed_ = true;
+  if (announcements_) announcements_->Shutdown();
   if (update_controller_) update_controller_->Shutdown();
 }
 
