@@ -35,6 +35,8 @@ constexpr Setting kSettings[] = {
   {"page_tools_in_fullscreen","1","0|1"},
   {"prefer_60hz","1","0|1"},
   {"direct_browser","0","0|1"},
+  {"release_npu_memory","0","0|1"},
+  {"background_mode","close","close|freeze|slow"},
   {"keyboard_landscape_in_portrait","0","0|1"},{"pinyin_chinese_layout","zh26","zh26|zh9"},
   {"home_url","https://m.baidu.com/",nullptr},{"custom_search_template","",nullptr}
 };
@@ -104,7 +106,7 @@ TabSiteModes::~TabSiteModes() = default;
 void PreferenceEffects::Add(const std::string& key, bool global) {
   if(!global && key=="captive_portal_detection"){portal=true;return;}
   if (!global && (key=="proxy_mode" || key=="proxy_server")) { proxy=true; return; }
-  if(global && key=="direct_browser")return;
+  if(global && (key=="direct_browser" || key=="release_npu_memory" || key=="background_mode"))return;
   if (global && key=="audio_gain") { audio_gain=true; return; }
   global_ui |= global;
   page |= !global;

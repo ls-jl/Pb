@@ -20,6 +20,7 @@ bool WriteSessionFile(const std::string& workdir, const std::string& name, const
       && name != "browser-ready" && name != "browser-renderer" && name != "gpu-profile" && name != "capture-endpoint"
       && name != "toolbar-gesture.enabled" && name != "prefer-60hz" && name != "keyboard-input-region"
       && name != "orientation-request.v1" && name != "orientation-ui-ready.v1"
+      && name != "performance-preferences.v1"
       && name != "orientation-keyboard.v1") return false;
   if (value.size() > 4096) return false;
   int directory = open(workdir.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);

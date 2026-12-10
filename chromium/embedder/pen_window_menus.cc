@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 #include "pen_browser/pen_window.h"
+#include "pen_browser/pen-performance-policy.h"
 #include "pen_browser/pen_proxy_endpoint.h"
 #include "pen_browser/pen_proxy_test.h"
 #include "pen_browser/pen_portal.h"
@@ -132,6 +133,7 @@ constexpr std::pair<Panel,std::string_view> kInternalRoutes[] = {
     {Panel::kPrivacy,"settings/privacy"},{Panel::kAbout,"settings/about"},
     {Panel::kLanguage,"settings/language"},{Panel::kAudioOutput,"settings/audio"},
     {Panel::kProxy,"settings/proxy"},
+    {Panel::kPerformance,"settings/performance"},{Panel::kBackground,"settings/performance/background"},
     {Panel::kDiagnostics,"settings/diagnostics"},{Panel::kUpdate,"settings/update"},
     {Panel::kPermissions,"settings/permissions"},{Panel::kRotation,"settings/rotation"},
     {Panel::kProfiles,"profiles/"},{Panel::kManageProfile,"profiles/manage"},
@@ -461,6 +463,8 @@ const char* PanelName(Panel panel) {
     case Panel::kDownloads:return "downloads";
     case Panel::kDiagnostics:return "diagnostics";
     case Panel::kAudioOutput:return "audio_output";
+    case Panel::kPerformance:return "performance";
+    case Panel::kBackground:return "background_settings";
     case Panel::kProxy:return "proxy";
     case Panel::kPermissions:return "site_permissions";
     case Panel::kInternalError:return "internal_page_error";
@@ -1126,8 +1130,16 @@ void Window::OpenPortalLogin() {
 }
 void Window::SavePreference(std::string key,std::string value,bool global) {
   if(closing_ || exiting_ || pending_restart_) return;
-  if(key=="direct_browser" && (!global || state_.profile.id==0))return;
+  if((key=="direct_browser" || key=="release_npu_memory" || key=="background_mode") &&
+     (!global || state_.profile.id==0))return;
+  if(key=="release_npu_memory" && value=="1" && !performance_npu_supported_) {
+    status_=Text("npu_unsupported");RebuildPanel();return;
+  }
   if (!ValidPreference(key,value)) { status_=Text("invalid");RebuildPanel();return; }
+  if(key=="release_npu_memory" || key=="background_mode") {
+    if(performance_saving_)return;
+    performance_saving_=true;
+  }
   if(key=="gpu_acceleration" && !BeginRestart(73)) return;
   status_=Text("busy");RebuildPanel();
   auto before=Preference(global?state_.global:state_.profile.settings,key);
@@ -1135,9 +1147,16 @@ void Window::SavePreference(std::string key,std::string value,bool global) {
   bool activate_custom=editing && key=="custom_search_template" && activate_custom_search_;
   const bool enable_manual=!global && key=="proxy_server" && std::exchange(proxy_enable_manual_,false);
   auto epoch=panel_epoch_;
+  std::string performance;
+  if(global && (key=="release_npu_memory" || key=="background_mode")) {
+    auto proposed=state_.global;proposed[key]=value;
+    BackgroundMode background=BackgroundMode::kClose;
+    ParseBackgroundMode(Preference(proposed,"background_mode"),background);
+    performance=PerformanceText({PreferenceEnabled(proposed,"release_npu_memory"),background});
+  }
   io_->PostTaskAndReplyWithResult(FROM_HERE,base::BindOnce([](std::shared_ptr<BrowserStore> store,int64_t profile,
       std::string directory,std::string key,std::string value,std::string before,bool global,bool activate_custom,
-      bool enable_manual) {
+      bool enable_manual,std::string performance) {
     bool ok=activate_custom ? store->SetSettings(profile,{{key,value},{"search_engine","custom"}}) :
         enable_manual ? store->SetSettings(profile,{{key,value},{"proxy_mode","manual"}}) :
         global?store->SetGlobal(key,value):store->SetSetting(profile,key,value);
@@ -1150,11 +1169,15 @@ void Window::SavePreference(std::string key,std::string value,bool global) {
       ok=ipc && WriteSessionFile(ipc,"prefer-60hz",value);
       if(!ok)store->SetGlobal(key,before);
     }
+    if(ok && !performance.empty() && !WriteSessionFile(directory,"performance-preferences.v1",performance)) {
+      store->SetGlobal(key,before);ok=false;
+    }
     return ok;
-  },store_,state_.profile.id,Workdir(),key,value,before,global,activate_custom,enable_manual),
+  },store_,state_.profile.id,Workdir(),key,value,before,global,activate_custom,enable_manual,performance),
   base::BindOnce([](base::WeakPtr<Window> window,std::string key,std::string value,bool global,bool editing,
       bool activate_custom,bool enable_manual,uint64_t epoch,bool ok) {
     if(window && (key=="proxy_mode" || key=="proxy_server"))window->proxy_saving_=false;
+    if(window && (key=="release_npu_memory" || key=="background_mode"))window->performance_saving_=false;
     if(!window || window->closing_ || window->exiting_) return;
     if(key=="gpu_acceleration" && window->pending_restart_!=73) return;
     if(!ok) {
@@ -1619,8 +1642,27 @@ void Window::RebuildPanel(int scroll_offset) {
       navigate("appearance",Panel::kAppearance,"appearance_hint");
       if (audio_routes_) navigate("audio_output", Panel::kAudioOutput);
       navigate("rotation",Panel::kRotation,"rotation_hint");
+      navigate("performance",Panel::kPerformance,"performance_hint");
       section("section_about");
       navigate("about",Panel::kAbout,"about_hint");break;
+    case Panel::kPerformance:
+      toggle("release_npu_memory",true,!performance_saving_ && state_.profile.id!=0 &&
+          (performance_npu_supported_ || PreferenceEnabled(state_.global,"release_npu_memory")),Text("release_npu_memory_hint"));
+      row(Text("npu_state"),{});
+      style("status",Text(("npu_"+performance_npu_phase_).c_str()));
+      navigate("background_settings",Panel::kBackground);
+      style("choice",{},Text(("background_"+Preference(state_.global,"background_mode")).c_str()));
+      break;
+    case Panel::kBackground:
+      for(const char* mode:{"close","freeze","slow"}) {
+        row(Text((std::string("background_")+mode).c_str()),base::BindRepeating(&Window::ChangePreference,
+            base::Unretained(this),std::string("background_mode"),std::string(mode),true),false,
+            !performance_saving_ && state_.profile.id!=0);
+        style("option",Text((std::string("background_")+mode+"_hint").c_str()),{},
+            Preference(state_.global,"background_mode")==mode);
+        internal_rows.back().id=std::string("background-")+mode;
+      }
+      break;
     case Panel::kProxy: {
       toggle("captive_portal_detection");
       const auto network=portal_?portal_->state():Portal::State::kUnknown;

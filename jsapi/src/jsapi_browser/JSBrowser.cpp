@@ -14,6 +14,7 @@
 #include "BrowserElementFocus.h"
 #include "BrowserTouchDevice.h"
 #include "BrowserLaunchDiagnostics.h"
+#include "BrowserPerformance.h"
 #include "../../../chromium/shared/pen-launch-budget.h"
 #include "../../../chromium/shared/pen-device-consent.h"
 #include "../../../chromium/shared/pen-launch-ui.h"
@@ -438,6 +439,7 @@ static bool validSessionId(const std::string& id)
 }
 
 struct HostScenePublication {
+    std::weak_ptr<performance::Session> performance;
     std::string scene, diagnostic;
     hostinput::TouchPlatform touch;
     std::shared_ptr<hostinput::ElementFocus> focus=std::make_shared<hostinput::ElementFocus>();
@@ -460,7 +462,10 @@ static bool publishHostPermission(const std::string& workdir,const hostinput::Fo
     const auto path=joinPath(workdir,"touch-lease");
     if(!publication->touch.publishObserved(request.session,request.page,request.sequence,request.visible,request.ime,
         facts.focus,facts.panel,facts.observedNs,[&](const pen_touch_lease& lease){
-            if(writeFileAtomic(path,std::string(reinterpret_cast<const char*>(&lease),sizeof(lease)),0600,false))return true;
+            const bool written=writeFileAtomic(path,std::string(reinterpret_cast<const char*>(&lease),sizeof(lease)),0600,false);
+            if(auto lifecycle=publication->performance.lock())
+                lifecycle->Foreground(written && (request.ime || pen_focus_granted(lease.reason)));
+            if(written)return true;
             unlink(path.c_str());return false;
         }))return false;
     if(pen_launch_active(publication->meter,facts.observedNs))
@@ -556,7 +561,13 @@ public:
     {
     }
 
-    ~JSBrowserPlayer() override = default;
+    ~JSBrowserPlayer() override {
+        if(performance_)performance_->Cancel();
+        process::Identity identity;
+        if(!activeSession_.empty() && process::readSessionValue(workdir_,"browser-session")==activeSession_ &&
+           readPidFile(pidFile_,runtimePath_,workdir_,identity) && identity.pid==browserPid_)
+            process::requestSessionStop(identity,activeSession_);
+    }
 
     void OnCtor(JQFunctionInfo& info) override
     {
@@ -1046,6 +1057,15 @@ public:
             close(lockFd); throwError(info, spawned ? "Chromium identity publication failed" : error); return;
         }
         close(lockFd);
+        if(performance_)performance_->Cancel();
+        performance_=performance::Session::Start(workdir,JQuick::getAppid(ctx),session,
+            [workdir,session](const std::string& text) {
+                if(process::readSessionValue(workdir,"browser-session")==session)
+                    writeFileAtomic(workdir+"/performance-state.v1",text,0600,false);
+            },[identity,workdir,session] {
+                return process::readSessionValue(workdir,"browser-session")==session &&
+                    process::identityMatchesRunningProcess(identity);
+            });
         {
             std::lock_guard<std::mutex> lock(processMutex_);
             browserPid_ = identity.pid; pidFile_ = pidFile; workdir_ = workdir; runtimePath_ = runtime;
@@ -1053,6 +1073,7 @@ public:
             hostDrmWidth_ = drmWidth; hostDrmHeight_ = drmHeight; hostOffsetX_ = x; hostOffsetY_ = y;
             hostPublication_->focusRequests.cancel();
             hostDiagnostics_ = diagnostics; hostPublication_ = std::make_shared<HostScenePublication>();
+            activeSession_=session;hostPublication_->performance=performance_;
             if(!launchCode_.empty())hostPublication_->meter=pen_launch_map((workdir+"/launch-input.v1").c_str());
         }
         publishState("starting", "chromium session=" + session);
@@ -1169,6 +1190,7 @@ public:
         value << "{\"session\":\"" << (validSessionId(session) ? session : "")
               << "\",\"state\":\"" << state << "\",\"reason\":\"" << jsonEscape(reason)
               << "\",\"pid\":" << (running ? static_cast<long>(identity.pid) : -1)
+              << ",\"performance\":{\"background\":\"" << (performance_?performance_->Background():"close") << "\"}"
               << ",\"host\":" << host << ",\"platformFocus\":" << platformFocus << ",\"renderer\":"
               << process::rendererEvidenceJson(identity, session, state) << "}";
         info.GetReturnValue().Set(value.str());
@@ -1687,6 +1709,8 @@ private:
     }
 
     std::mutex processMutex_;
+    std::shared_ptr<performance::Session> performance_;
+    std::string activeSession_;
     std::shared_ptr<UpdateBridge> updateBridge_;
     pid_t browserPid_;
     std::string pidFile_;

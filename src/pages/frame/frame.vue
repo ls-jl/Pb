@@ -278,6 +278,7 @@ export default {
         this.keyboardHideTimer = null
         if (this.browser.session !== session || this.browser.startToken !== token) return
         if (this.pageVisible || this.keyboardBridge.isActive()) return
+        if (['freeze', 'slow'].includes(this.browser.backgroundMode)) return
         const returning = this.keyboardReturnPending && this.browserLifecycle.isKeyboardHostReturnPending()
         if (this.browser.session !== session || this.browser.startToken !== token || this.browser.leaving) return
         if (this.pageVisible || this.keyboardBridge.isActive()) return
@@ -351,6 +352,7 @@ export default {
         return
       }
       this.observeHole('end')
+      if (retain && ['freeze', 'slow'].includes(this.browser.backgroundMode)) return
       if (retain) this.scheduleHiddenReturn()
       else this.browserLifecycle.leaveFrame('浏览器已关闭')
     },

@@ -122,6 +122,8 @@ class Window final : public content::WebContentsDelegate,
   void OnWidgetClosing(views::Widget*) override;
   void OnWidgetActivationChanged(views::Widget*, bool active) override;
   void OnWidgetBoundsChanged(views::Widget*,const gfx::Rect&) override;
+  void PollPerformance();
+  void ApplyPerformance(const std::string&);
   void OnBrowsingDataRemoverDone(uint64_t) override;
   bool CanEnterFullscreenModeForTab(content::RenderFrameHost*) override;
   void EnterFullscreenModeForTab(content::RenderFrameHost*, const blink::mojom::FullscreenOptions&) override;
@@ -465,6 +467,13 @@ class Window final : public content::WebContentsDelegate,
   double capsule_animation_from_ = 1, capsule_animation_to_ = 1;
   base::TimeTicks capsule_animation_started_;
   base::RepeatingTimer capsule_animation_;
+  base::RepeatingTimer performance_timer_;
+  bool performance_read_pending_=false, performance_seen_foreground_=false;
+  bool performance_hidden_=false, performance_frozen_=false;
+  bool performance_npu_supported_=false;
+  bool performance_saving_=false;
+  std::string performance_npu_phase_="waiting";
+  base::TimeTicks performance_hidden_since_;
   base::OneShotTimer panel_close_timer_;
   bool panel_closing_ = false;
   raw_ptr<content::RenderWidgetHost> capsule_metadata_widget_ = nullptr;

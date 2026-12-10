@@ -79,6 +79,7 @@ export function createBrowserLifecycleState() {
     returnDeadline: 0,
     browserModeOverride: '',
     rotationRestartCount: 0,
+    backgroundMode: 'close',
   }
 }
 
@@ -156,6 +157,8 @@ export class BrowserLifecycle {
     }
     if (!this.state.session && status.session) this.state.session = status.session
     this.hostPlatform.observeProvider(status)
+    const background = status.performance && status.performance.background
+    this.state.backgroundMode = ['freeze', 'slow'].includes(background) ? background : 'close'
     this.updateRendererStatus(status)
     if (status.state === 'starting' && this.state.running) {
       this.state.readyDeadline = Date.now() + CHROMIUM_PRESENTATION_TIMEOUT_MS
@@ -476,7 +479,7 @@ export class BrowserLifecycle {
     if (this.state.starting || this.state.leaving || this.component.updateInstallBusy) return
     try {
       const status = this.updateNativeStatus()
-      if (status.state === 'ready' && this.foregroundObserver) {
+      if (status.state === 'ready' && this.foregroundObserver && this.state.backgroundMode === 'close') {
         this.foregroundObserver.start(this.state.session)
         const keyboardActive = !!(this.keyboardBridge && this.keyboardBridge.isActive())
         const inputState = status.host && status.host.session === status.session &&

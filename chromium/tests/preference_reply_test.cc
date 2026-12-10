@@ -30,7 +30,7 @@ struct Window {
   struct Profile { int64_t id=1;Preferences settings; };
   struct State { Preferences global;Profile profile; } state_;
   bool closing_=false,exiting_=false,editor_active=true;
-  bool proxy_saving_=false;
+  bool proxy_saving_=false,performance_saving_=false;
   int pending_restart_=0,exit_code=0;
   uint64_t panel_epoch_=7;
   Panel panel_=Panel::kChoice;
@@ -90,6 +90,15 @@ int main() {
     const auto count=window.rebuilds;window.CancelRestart();assert(window.pages==1&&window.rebuilds==count);
   }
   unsigned cases=0;
+  for(const std::string key:{"release_npu_memory","background_mode"}) {
+    Window window;window.performance_saving_=true;
+    call(&window,key,key=="background_mode"?"freeze":"1",true,false,false,false,7,true);
+    assert(!window.performance_saving_ && !window.pages && !window.reloads);
+    window.performance_saving_=true;
+    call(&window,key,"0",true,false,false,false,7,false);
+    assert(!window.performance_saving_);
+    ++cases;
+  }
   {
     Window window;
     window.pending_restart_=72;

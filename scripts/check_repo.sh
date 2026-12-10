@@ -80,6 +80,7 @@ python3 chromium/tests/test_window_update.py
 python3 chromium/tests/test_internal_page.py
 python3 chromium/tests/test_pb_pages.py
 python3 chromium/tests/test_internal_page_scroll.py
+python3 chromium/tests/test_performance_policy.py
 python3 chromium/tests/test_download_files.py
 python3 chromium/tests/test_download_database.py
 python3 chromium/tests/test_download_resume_lifetime.py

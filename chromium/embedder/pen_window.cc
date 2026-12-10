@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 #include "pen_browser/pen_window.h"
+#include "pen_browser/pen-performance-policy.h"
 #include "pen_browser/pen_announcements.h"
 #include "pen_browser/pen_proxy_test.h"
 #include "pen_browser/pen_portal.h"
@@ -789,6 +790,13 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
   ConfigureDownloads();
   UpdateToolbar();
   UpdatePermissionStatus();
+  const auto performance=PerformanceText({PreferenceEnabled(state_.global,"release_npu_memory"),
+      Preference(state_.global,"background_mode")=="freeze"?BackgroundMode::kFreeze:
+      Preference(state_.global,"background_mode")=="slow"?BackgroundMode::kSlow:BackgroundMode::kClose});
+  io_->PostTask(FROM_HERE,base::BindOnce([](std::string directory,std::string value) {
+    WriteSessionFile(directory,"performance-preferences.v1",value);
+  },Workdir(),performance));
+  performance_timer_.Start(FROM_HERE,base::Milliseconds(500),this,&Window::PollPerformance);
   if (const char* ipc=std::getenv("XDG_RUNTIME_DIR");ipc && ipc[0]=='/') {
     io_->PostTaskAndReplyWithResult(FROM_HERE,base::BindOnce([](base::FilePath path) {
       int rate=0;
@@ -1021,6 +1029,7 @@ void Window::CreateContents(std::unique_ptr<content::WebContents> replacement) {
 }
 Window::~Window() {
   exiting_ = true;
+  performance_timer_.Stop();
   proxy_test_.reset();
   portal_login_.reset();portal_.reset();
   orientation_.reset();
@@ -1064,6 +1073,43 @@ Window::~Window() {
   }
   Observe(nullptr);
   contents_->SetDelegate(nullptr);
+}
+void Window::PollPerformance() {
+  if(performance_read_pending_ || closing_ || exiting_ || pending_restart_)return;
+  performance_read_pending_=true;
+  io_->PostTaskAndReplyWithResult(FROM_HERE,base::BindOnce([](std::string work) {
+    std::string text;
+    base::ReadFileToStringWithMaxSize(base::FilePath(work).AppendASCII("performance-state.v1"),&text,256);
+    return text;
+  },Workdir()),base::BindOnce([](base::WeakPtr<Window> w,std::string text) {
+    if(!w)return;
+    w->performance_read_pending_=false;
+    if(!w->closing_ && !w->exiting_)w->ApplyPerformance(text);
+  },weak_factory_.GetWeakPtr()));
+}
+void Window::ApplyPerformance(const std::string& text) {
+  PerformanceState state;
+  if(!ParsePerformanceState(text,state) || state.session!=
+      base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII("pen-session"))return;
+  const bool changed=state.phase!=performance_npu_phase_ || state.supported!=performance_npu_supported_;
+  performance_npu_phase_=state.phase;performance_npu_supported_=state.supported;
+  if(changed && panel_==Panel::kPerformance)RebuildPanel();
+  if(state.active) {performance_seen_foreground_=true;performance_hidden_since_={};}
+  if(!performance_seen_foreground_)return;
+  if(!state.active && performance_hidden_since_.is_null())performance_hidden_since_=base::TimeTicks::Now();
+  const auto decision=DecideBackground(state.background,performance_seen_foreground_,state.active,
+      state.active?0:(base::TimeTicks::Now()-performance_hidden_since_).InMilliseconds());
+  if(decision.close) {
+    ShutdownFromHost();return;
+  }
+  const bool hidden=decision.hidden;
+  const bool frozen=decision.frozen;
+  for(auto* page:{contents_.get(),internal_contents_.get()})if(page) {
+    if(hidden && page->GetVisibility()!=content::Visibility::HIDDEN)page->WasHidden();
+    if(performance_frozen_!=frozen || frozen)page->SetPageFrozen(frozen);
+    if(!hidden && performance_hidden_)page->WasShown();
+  }
+  performance_hidden_=hidden;performance_frozen_=frozen;
 }
 bool Window::OpenExtensionURL(const GURL& url) {
   if (closing_ || exiting_ || pending_restart_ || !widget_) return false;

@@ -14,6 +14,18 @@ int main() {
   assert(pen::ValidPreference("direct_browser","0"));
   assert(pen::ValidPreference("direct_browser","1"));
   assert(!pen::ValidPreference("direct_browser","true"));
+  assert(pen::Preference({},"release_npu_memory")=="0");
+  assert(pen::Preference({},"background_mode")=="close");
+  for(const char* value:{"0","1"})assert(pen::ValidPreference("release_npu_memory",value));
+  assert(!pen::ValidPreference("release_npu_memory","true"));
+  for(const char* value:{"close","freeze","slow"})assert(pen::ValidPreference("background_mode",value));
+  assert(!pen::ValidPreference("background_mode","stop"));
+  for(const char* key:{"release_npu_memory","background_mode"}) {
+    pen::PreferenceEffects effects;effects.Add(key,true);
+    assert(!effects.global_ui && !effects.page && !effects.reload);
+    for(bool english:{false,true})assert(pen::Localized(
+        std::string(key)=="background_mode"?"background_settings":key,english)!=u"?");
+  }
   {
     pen::PreferenceEffects effects;
     effects.Add("direct_browser",true);

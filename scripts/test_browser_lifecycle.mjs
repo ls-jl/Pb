@@ -519,6 +519,30 @@ async function homeController(nativeDeparture = false, completedKeyboard = false
 }
 console.log('Production Home shutdown: existing owned stop path, no MiniApp closure or extra polling loop passed')
 
+for (const mode of ['freeze', 'slow']) {
+  const { instance, component, calls } = controller()
+  const session = 'a'.repeat(32)
+  instance.browserPlayer.getBrowserStatus = () => ({ state: 'ready', session,
+    performance: { background: mode } })
+  instance.publishVisibility = () => {}
+  instance.startHostSceneObserver = () => {}
+  let departures = 0
+  instance.foregroundObserver = { start() {}, stop() {}, observe() { departures++; return true } }
+  component.pageVisible = false
+  instance.watch()
+  assert.equal(component.browser.backgroundMode, mode)
+  assert.equal(component.browser.running, true)
+  assert.equal(departures, 0, 'retained background mode must not run the close-only observer')
+  assert.deepEqual(calls, [])
+  instance.browserPlayer.getBrowserStatus = () => ({ state: 'ready', session,
+    performance: { background: 'unknown' } })
+  instance.watch()
+  assert.equal(component.browser.backgroundMode, 'close', 'unknown native policy fails to close mode')
+  assert.equal(departures, 1)
+  assert.deepEqual(calls, ['leave:浏览器已关闭'])
+}
+console.log('Performance background fixtures passed: freeze, slow and unknown-policy close')
+
 {
   const { instance, component } = controller()
   const calls = []
