@@ -16,6 +16,15 @@ native `browser-supervisor`; Content Shell is diagnostic only. Preserve moved
 code's attribution and canonical `licenses/mali/` texts; optional certificates
 belong in `assets/certs/`. Do not restore WPE binaries or old repository history.
 
+## Licensing
+
+Eligible original Pb code uses AGPL-3.0-only or separate written author
+authorization under the root LICENSE; see LICENSING.md. Preserve third-party
+MIT and other upstream grants, notices and immutable provenance. Do not restore
+a blanket project MIT grant. Package the complete project notice under neutral
+LICENSE filenames, not MIT-labelled aliases. License edits invalidate affected
+source-bound artifacts; never relabel old ELFs or rewrite their manifests.
+
 ## Development Commands
 
 - `npm ci`: install the pinned Falcon dependencies.

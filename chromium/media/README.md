@@ -7,7 +7,7 @@ remove the rollback path or declare public delivery from these tests.
 
 ## Source And License
 
-The adapter is original project code under the root license. It calls only public APIs in
+The adapter is original project code under the root dual-license notice. It calls only public APIs in
 Rockchip MPP headers, not the disputed libv4l-rkmpp implementation. The upstream
 API and buffer ownership documentation are in the
 [official Rockchip repository](https://github.com/rockchip-linux/mpp).

@@ -72,7 +72,8 @@ python3 extensions/pb-douyin/build.py --output /absolute/output
 ```
 
 构建白名单不包含测试页、生成媒体、私钥或设备记录，不构建 AMR、不安装、不发布。
-项目自有源码采用根目录双授权；图标保留 Lucide／Feather 原许可证。测试与剩余问题见 `STATUS.md`。
+项目自有源码采用 AGPLv3 或作者单独书面授权，见 `LICENSE`；
+图标保留 Lucide／Feather 原许可证。测试与剩余问题见 `STATUS.md`。
 
 ## App 跳转拦截
 

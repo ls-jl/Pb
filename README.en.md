@@ -210,7 +210,9 @@ The retired Chromium identity is a separate application, not a data fallback.
 Existing archives retain their old identity; see the [identity change](tools/CHROMIUM_APP_ID_CHANGE.md).
 Clean up owned processes, planes, forwards and modules after testing.
 
-Original project code uses [LICENSE](LICENSE). Upstream Chromium, dependencies,
+Eligible original project code uses AGPLv3 or separate written author
+authorization; see [LICENSE](LICENSE) and [licensing scope](LICENSING.md).
+Upstream Chromium, dependencies,
 kernel and driver code retains its own licensing; see
 [third-party notices](THIRD_PARTY_LICENSES.md) and `licenses/`.
 The exact [1.1.3 GPU source/build kit](https://cdn.ls-jl.cn/chromium-source/1.1.3/stock-gpu-source.tar.gz)

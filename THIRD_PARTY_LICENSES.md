@@ -3,8 +3,9 @@
 ## Source And Distribution Scope
 
 This repository contains Chromium adaptation sources, patches and provenance,
-not prebuilt browser runtimes. The root [project license](LICENSE) covers original
-project code only. Copied or patched upstream files retain their own notices
+not prebuilt browser runtimes. The root [dual-license notice](LICENSE) covers
+eligible original project code only: AGPL-3.0-only or separate written author
+authorization. See [the scope](LICENSING.md). Copied or patched upstream files retain their own notices
 and per-file grants. Moving code does not relicense it.
 
 Assembled runtimes must include notices bound to their actual build inputs.
@@ -48,8 +49,9 @@ apply to that older asset, not to the current icon.
 
 The DMA-BUF CPU-access helper in `chromium/shared/`, touch-gesture helper in
 `chromium/platform/`, and Mali ABI facades/GBM shim in `chromium/gpu/` originate
-from project-authored code in WPE4YDPv2. Their project-owned copies follow the root project license and retain source notices, including the original project attribution in
-the facade. Moved-file source paths and original hashes are recorded in
+from project-authored code in WPE4YDPv2. Current project-owned copies use the
+root dual-license notice; upstream notices and original project attribution in
+the facade remain. Moved-file source paths, original license and hashes are recorded in
 [`chromium/shared/source-origins.json`](chromium/shared/source-origins.json).
 It does not incorporate or relicense the removed WPEPlatform DRM
 backend, WebCore GStreamer quirk or WebKit patch series. Preserve any upstream
@@ -128,7 +130,7 @@ The explicit GPU stage uses the unmodified G52 g29p1 GLES driver pinned in
 Sections 1.1(ii) and 1.2 grant conditional redistribution rights, not an
 open-source license. Keep the full EULA and
 [upstream notices](licenses/mali/upstream-copyright) with the binary, alongside
-the project license for the facades/shim. See
+the project dual-license notice for the facades/shim. See
 [scope and attribution](licenses/mali/README.md).
 
 The userspace EULA does not license kernel modules or the rest of the runtime.
@@ -180,7 +182,7 @@ rebuilds, every device or whole-product binary-release acceptance.
 | Material | License / Boundary |
 | --- | --- |
 | Chromium/embedder and engine dependencies | BSD and other per-file upstream grants; build-bound notices required |
-| Relocated DMA-BUF, gesture and Mali helpers | Project license; preserve original attribution |
+| Relocated project-owned DMA-BUF, gesture and Mali helpers | Project dual license; preserve original attribution and third-party terms |
 | Views pinyin decoder and resources | Upstream MIT, PenChat Apache-2.0, Rime Apache-2.0; retained origin caveats above |
 | Optional source-built Linux RGA | Apache-2.0 and retained permissive header notices |
 | MPP / libv4l-utils | Original Apache/MIT and LGPL notices above |
@@ -188,7 +190,7 @@ rebuilds, every device or whole-product binary-release acceptance.
 | Optional `gpu/mali/lib/libmali.so.1` | ARM Mali Driver EULA; userspace binary only |
 | Mali/kernel patches | GPL-2.0; Linux-syscall-note only where declared upstream |
 | Shipped stock GPU helpers and cached system-heap module | GPLv2/per-file upstream terms; exact sources, configs and build inputs indexed per release |
-| Original project code | AGPL-3.0-only or separate written author authorization; excludes third-party material |
+| Eligible original project code | AGPL-3.0-only or separate written author authorization; excludes third-party material |
 
 Bundled libraries, fonts and other assets retain their own licenses. This table
 is neither a complete binary bill of materials nor a blanket project-license grant.

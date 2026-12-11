@@ -83,6 +83,7 @@ python3 chromium/tests/test_internal_page_scroll.py
 python3 chromium/tests/test_performance_policy.py
 python3 chromium/tests/test_weston_supervised.py
 python3 chromium/tests/test_runtime_call_audit.py
+python3 chromium/tests/test_project_license.py
 python3 chromium/tests/test_download_files.py
 python3 chromium/tests/test_download_database.py
 python3 chromium/tests/test_download_resume_lifetime.py

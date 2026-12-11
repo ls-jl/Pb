@@ -185,7 +185,8 @@ Helper 必须通过 `scripts/build_gpu_helpers.sh` 在新的 `GPU_BUILD_SOURCE`
 核对架构和 SKU；不得向手机或 ARMv7 安装 ARM64 产物。测试使用独立数据
 目录，结束清理本次进程、plane、转发和模块，不清用户数据。
 
-原有许可原文和 notices 保留。项目原创代码见 [LICENSE](LICENSE)，
+原有第三方许可原文和 notices 保留。项目原创代码采用 AGPLv3 或作者单独书面授权，
+见 [LICENSE](LICENSE) 和 [许可范围](LICENSING.md)。
 Chromium、第三方依赖、内核及驱动代码分别遵守其上游许可，详见
 [第三方许可](THIRD_PARTY_LICENSES.md) 和 `licenses/`。
 1.1.3 的 [GPU 对应源码与构建材料](https://cdn.ls-jl.cn/chromium-source/1.1.3/stock-gpu-source.tar.gz)

@@ -91,7 +91,7 @@ tar -tzf allocator-source/SOURCE.tar.gz
 | --- | --- |
 | Chromium 壳 / 引擎修改 | [embedder](../embedder/)、[patches](../patches/)、[sources.json](../sources.json) |
 | 出屏、触摸与进程生命周期 | [platform](../platform/)、[runtime](../runtime/)、[jsapi](../../jsapi/) |
-| Mali 用户态 facade / shim | [gpu](../gpu/)，项目自有代码采用根目录双授权；不改变厂商库许可 |
+| Mali 用户态 facade / shim | [gpu](../gpu/)，当前项目自有代码采用根目录双授权；不改变厂商库许可 |
 | 可选 RGA 用户态源码／头文件 | [third_party/librga](../third_party/librga/)，52 个锁定文件，包括 `im2d_api/im2d.h` 及其完整依赖；保留上游 Apache-2.0 和 DRM 头文件声明 |
 | Mali KO 修改与 helper | 上表四个模块的源码目录；不另建源码镜像 |
 | 其他内核研究补丁 | [kernel-patches](../kernel-patches/)、[MPP driver patches](../mpp-driver-patches/)；其历史实验不自动进入普通包 |
@@ -103,7 +103,7 @@ tar -tzf allocator-source/SOURCE.tar.gz
 
 ## 许可与后续版本
 
-这些模块的源码按各文件保留的 GPLv2、上游版权和例外发布，不能用根目录项目许可 覆盖。
+这些模块的源码按各文件保留的 GPLv2、上游版权和例外发布，不能用根目录项目许可覆盖。
 `Linux-syscall-note` 仅适用于上游实际声明它的文件；`MODULE_LICENSE` 字段不能代替源码许可。
 GPLv2 第 3 节要求分发目标代码时提供匹配源码的相应获取方式，源码范围包括接口和编译／安装控制脚本；
 不只是放一个 `.patch` 或一个上游网址。参见 [内核携带的 GPLv2 原文](https://raw.githubusercontent.com/torvalds/linux/master/LICENSES/preferred/GPL-2.0)

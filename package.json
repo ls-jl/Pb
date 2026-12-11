@@ -5,6 +5,7 @@
   "appid": "8001237796221269",
   "version": "1.2.1",
   "description": "Offline Falcon periodic table with the Pb browser for ARM64 HaasUI dictionary pens",
+  "license": "SEE LICENSE IN LICENSE",
   "icon": "icon.png",
   "quickjs": {
     "version": "20200705",
@@ -51,6 +52,5 @@
   },
   "dependencies": {
     "falcon-ui": "2.0.2"
-  },
-  "license": "SEE LICENSE IN LICENSE"
+  }
 }

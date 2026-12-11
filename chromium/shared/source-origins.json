@@ -1,6 +1,7 @@
 {
   "source_repository": "ls-jl/Chromium_YDP",
   "source_commit": "619ee079271eb5ce29e3b6e5b4613c0ff2cd34d2",
+  "original_license": "MIT",
   "files": {
     "chromium/shared/DMABufCPUAccess.h": {
       "original_path": "wpe-drm/DMABufCPUAccess.h",
@@ -29,6 +30,5 @@
       "original_sha256": "430a3f8b2225a7454a0c3299d9d3489ddb21fdb18e1dbc84ff5bd5bc2ed0c252",
       "adaptation": "Header now resolves through the migrated platform include directory."
     }
-  },
-  "original_license": "MIT"
+  }
 }

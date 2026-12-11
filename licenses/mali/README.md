@@ -19,11 +19,12 @@ products. Other restrictions, including export controls, remain applicable;
 read the complete EULA before use or distribution.
 
 The binary is copied unchanged as `gpu/mali/lib/libmali.so.1`. Small
-project-authored ABI facades under the project license provide `libEGL.so.1`, `libGLESv2.so.2`
+project-authored ABI facades provide `libEGL.so.1`, `libGLESv2.so.2`
 and `libgbm.so.1` through a DT_NEEDED dependency, without modifying the
 vendor ELF or duplicating its payload. The project GBM compatibility
-shim follows the project license. No firmware `libmali_hook` or vendor wrapper is retained.
-Staging includes this directory and the wrappers' project license under
+shim follows the root project dual-license notice. No firmware `libmali_hook`
+or vendor wrapper is retained. Staging includes this directory and the complete
+project license for the wrappers under
 `share/licenses/mali/` in the runtime.
 
 ## Kernel Modules And Release Boundary
