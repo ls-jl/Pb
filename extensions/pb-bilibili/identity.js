@@ -3,10 +3,12 @@
   'use strict'
   // Keep this MAIN-world bootstrap independent from the isolated-world core.
   // Chromium may deduplicate a repeated script URL across manifest entries.
-  const video = /^\/video\/BV[0-9A-Za-z]{10}\/?$/.test(location.pathname)
-  const managed = location.pathname === '/' || video ||
-    (location.hostname === 'search.bilibili.com' && ['/all', '/video'].includes(location.pathname)) ||
-    (location.hostname === 'm.bilibili.com' && /^\/search\/?$/.test(location.pathname))
+  // Same locale prefixes as core.route (/zh-Hans, /zh-Hans/all, ...).
+  const pathname = location.pathname.replace(/^\/(?:zh-Hans|zh-Hant|zh-CN|zh-TW|zh-HK|en|en-US|ja|ko)(?=\/|$)/, '') || '/'
+  const video = /^\/video\/BV[0-9A-Za-z]{10}\/?$/.test(pathname)
+  const managed = pathname === '/' || video ||
+    (location.hostname === 'search.bilibili.com' && ['/all', '/video'].includes(pathname)) ||
+    (location.hostname === 'm.bilibili.com' && /^\/search\/?$/.test(pathname))
   if (!managed) return
   try { if (sessionStorage.getItem('pb-bili-original') === '1') return } catch (_) {}
   const restorers = []

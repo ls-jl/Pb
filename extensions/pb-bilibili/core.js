@@ -3,16 +3,19 @@
   'use strict'
   const hosts = new Set(['www.bilibili.com', 'm.bilibili.com', 'search.bilibili.com'])
   const bvid = value => /^BV[0-9A-Za-z]{10}$/.test(String(value || ''))
+  // The site now prefixes pages with a locale (/zh-Hans, /zh-Hans/all, ...).
+  const localePrefix = /^\/(?:zh-Hans|zh-Hant|zh-CN|zh-TW|zh-HK|en|en-US|ja|ko)(?=\/|$)/
   function route(address) {
     let u
     try { u = new URL(address) } catch (_) { return null }
     if (u.protocol !== 'https:' || !hosts.has(u.hostname)) return null
-    const video = /^\/video\/(BV[0-9A-Za-z]{10})\/?$/.exec(u.pathname)
+    const pathname = u.pathname.replace(localePrefix, '') || '/'
+    const video = /^\/video\/(BV[0-9A-Za-z]{10})\/?$/.exec(pathname)
     if (video) return { kind: 'video', bvid: video[1], part: Math.max(1, Math.min(1000, Math.floor(Number(u.searchParams.get('p')) || 1))) }
-    if ((u.hostname === 'search.bilibili.com' && ['/all', '/video', '/'].includes(u.pathname)) ||
-        (u.hostname === 'm.bilibili.com' && /^\/search\/?$/.test(u.pathname)))
+    if ((u.hostname === 'search.bilibili.com' && ['/all', '/video', '/'].includes(pathname)) ||
+        (u.hostname === 'm.bilibili.com' && /^\/search\/?$/.test(pathname)))
       return { kind: 'search', keyword: (u.searchParams.get('keyword') || '').slice(0, 100), order: u.searchParams.get('order') || 'totalrank' }
-    if (u.pathname === '/') {
+    if (pathname === '/') {
       const view = u.searchParams.get('pb_bili_view')
       return { kind: view === 'me' || u.hash === '#pb/me' ? 'me' : view === 'settings' || u.hash === '#pb/settings' ? 'settings' : 'home' }
     }
@@ -125,6 +128,24 @@
       .find(value => value.startsWith('window.__pinia=') || value.startsWith('window.__pinia =')) || ''
     return { cards: cards(rows).map(row => ({ ...row, duration: durations.get(row.bvid) || '' })), state }
   }
+  // Native site dialogs: close the site's own unsolicited login prompts; a
+  // dialog that follows the user's action on an official control (or one we
+  // cannot close) is lifted above the add-on instead of tearing it down.
+  function dialogAction({ kind, userInitiated, closable }) {
+    if (userInitiated) return 'lift'
+    return kind === 'login' && closable ? 'close' : 'lift'
+  }
+  function ago(seconds, now = Date.now() / 1000) {
+    const value = Number(seconds)
+    if (!Number.isFinite(value) || value <= 0) return ''
+    const delta = Math.max(0, Math.floor(now - value))
+    if (delta < 60) return '刚刚'
+    if (delta < 3600) return Math.floor(delta / 60) + ' 分钟前'
+    if (delta < 86400) return Math.floor(delta / 3600) + ' 小时前'
+    if (delta < 86400 * 30) return Math.floor(delta / 86400) + ' 天前'
+    const date = new Date(value * 1000), year = new Date(now * 1000).getFullYear()
+    return (date.getFullYear() !== year ? date.getFullYear() + '-' : '') + (date.getMonth() + 1) + '-' + date.getDate()
+  }
   function markupCards(html, address) { return markupListing(html, address).cards }
   const mix = [46,47,18,2,53,8,23,32,15,50,10,31,58,3,45,35,27,43,5,49,33,9,42,19,29,28,14,39,12,38,41,13,37,48,7,16,24,55,40,61,26,17,0,1,60,51,30,4,22,25,54,21,56,59,6,63,57,62,11,36,20,34,44,52]
   function signedQuery(params, key, md5, timestamp = Math.floor(Date.now() / 1000)) {
@@ -134,7 +155,7 @@
     const query = Object.keys(values).sort().map(k => encodeURIComponent(k) + '=' + encodeURIComponent(String(values[k]).replace(/[!'()*]/g, ''))).join('&')
     return query + '&w_rid=' + md5(query + salt)
   }
-  const api = { hosts, bvid, route, canonical, appSource, lightURL, desktopUA, text, picture, thumbnail, count, duration, cards, markupListing, markupCards, signedQuery }
+  const api = { hosts, bvid, route, canonical, appSource, lightURL, desktopUA, text, picture, thumbnail, count, duration, cards, markupListing, markupCards, signedQuery, dialogAction, ago }
   if (typeof module !== 'undefined' && module.exports) module.exports = api
   else Object.defineProperty(scope, 'PbBiliCore', { value: api, configurable: true })
 })(globalThis)

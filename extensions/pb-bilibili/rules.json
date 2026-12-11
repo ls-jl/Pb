@@ -1,0 +1,66 @@
+[
+ {
+  "id": 10,
+  "priority": 2,
+  "action": {
+   "type": "redirect",
+   "redirect": {
+    "regexSubstitution": "chrome-extension://jfpjoamibgicgjeciekphcomefcdiloc/app.html?route=home&\\1"
+   }
+  },
+  "condition": {
+   "regexFilter": "^https://(?:www|m)\\.bilibili\\.com/(?:(?:zh-Hans|zh-Hant|zh-CN|zh-TW|zh-HK|en|en-US|ja|ko)/?)?(?:\\?(.*))?$",
+   "resourceTypes": [
+    "main_frame"
+   ]
+  }
+ },
+ {
+  "id": 11,
+  "priority": 2,
+  "action": {
+   "type": "redirect",
+   "redirect": {
+    "regexSubstitution": "chrome-extension://jfpjoamibgicgjeciekphcomefcdiloc/app.html?route=search&\\1"
+   }
+  },
+  "condition": {
+   "regexFilter": "^https://search\\.bilibili\\.com/(?:(?:zh-Hans|zh-Hant|zh-CN|zh-TW|zh-HK|en|en-US|ja|ko)/)?(?:all|video)?(?:\\?(.*))?$",
+   "resourceTypes": [
+    "main_frame"
+   ]
+  }
+ },
+ {
+  "id": 12,
+  "priority": 2,
+  "action": {
+   "type": "redirect",
+   "redirect": {
+    "regexSubstitution": "chrome-extension://jfpjoamibgicgjeciekphcomefcdiloc/app.html?route=search&\\1"
+   }
+  },
+  "condition": {
+   "regexFilter": "^https://m\\.bilibili\\.com/search/?(?:\\?(.*))?$",
+   "resourceTypes": [
+    "main_frame"
+   ]
+  }
+ },
+ {
+  "id": 13,
+  "priority": 2,
+  "action": {
+   "type": "redirect",
+   "redirect": {
+    "regexSubstitution": "https://www.bilibili.com/zh-Hans/video/\\1/\\2"
+   }
+  },
+  "condition": {
+   "regexFilter": "^https://(?:www|m)\\.bilibili\\.com/video/(BV[0-9A-Za-z]{10})/?(\\?.*)?$",
+   "resourceTypes": [
+    "main_frame"
+   ]
+  }
+ }
+]

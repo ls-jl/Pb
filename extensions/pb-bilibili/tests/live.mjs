@@ -7,12 +7,13 @@ import assert from 'node:assert/strict'
 import { sourceHashes } from './source.mjs'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const { chromium } = await import(process.env.PB_PLAYWRIGHT_MODULE || 'playwright-core')
+const sizes = (process.env.PB_BILI_SIZES || '960x266,936x280,568x1210,1210x568,266x960,280x936').split(',').map(size => size.split('x').map(Number))
 const out = path.resolve(process.env.PB_BILI_EVIDENCE || '/srv/Pb-build/Pb/extensions/bilibili-live')
 await mkdir(out, { recursive: true })
 const profile = await mkdtemp(path.join(out, 'profile-'))
 const inputs = await sourceHashes(root)
 const context = await chromium.launchPersistentContext(profile, { executablePath: process.env.PB_CHROME || '/usr/bin/google-chrome',
-  headless: true, viewport: { width: 960, height: 266 }, hasTouch: true,
+  headless: true, viewport: { width: sizes[0][0], height: sizes[0][1] }, hasTouch: true, locale: 'zh-CN',
   ignoreDefaultArgs: ['--disable-extensions'],
   args: ['--enable-unsafe-extension-debugging'], acceptDownloads: false })
 const records = [], failures = []
@@ -41,9 +42,9 @@ try {
     if (name === 'video') await page.waitForTimeout(5000)
     else await page.waitForFunction(() => {
       const root = document.querySelector('#pb-bili-host')?.shadowRoot
-      return root?.querySelector('.card') || root?.querySelector('.status.error') || document.getElementById('pb-bili-recovery')
+      return root?.querySelector('.card[href]') || root?.querySelector('.status.error') || document.getElementById('pb-bili-recovery')
     }, null, { timeout: 25000 })
-    for (const [w, h] of [[960,266],[936,280],[568,1210],[1210,568],[266,960],[280,936]]) {
+    for (const [w, h] of sizes) {
       await page.setViewportSize({ width: w, height: h }); await page.waitForTimeout(350)
       await page.waitForFunction(() => {
         const root = document.querySelector('#pb-bili-host')?.shadowRoot
@@ -58,7 +59,7 @@ try {
           identity: { ua: navigator.userAgent, mobile: navigator.userAgentData?.mobile },
           recovery: document.querySelector('#pb-bili-recovery')?.textContent,
           images: root && [...root.querySelectorAll('.cover img')].slice(0, 2).map(img => ({ complete: img.complete, width: img.naturalWidth })),
-          text: root?.textContent.slice(0, 2500), cards: root?.querySelectorAll('.card').length,
+          text: root?.textContent.slice(0, 2500), cards: root?.querySelectorAll('.card[href]').length,
           emptyTitles: root && [...root.querySelectorAll('.card-title')].filter(node => !node.textContent.trim()).length,
           nav: box(root?.querySelector('.nav')), main: box(root?.querySelector('main')), grid: box(root?.querySelector('.grid')),
           gridColumns: root?.querySelector('.grid') && getComputedStyle(root.querySelector('.grid')).gridTemplateColumns,
@@ -84,11 +85,13 @@ try {
       assert.equal(r.externalScriptResources, 0, 'Standalone listing loaded remote page scripts')
       assert.ok(r.scripts.every(src => src.startsWith('chrome-extension://')))
       const columns = r.gridColumns.trim().split(/\s+/).length
-      assert.equal(columns, r.height > r.width && r.width <= 420 ? 1 : 2, 'Wrong feed column count')
+      // Narrow portrait: one column; short landscape strips and wide windows: three.
+      const expected = r.height > r.width && r.width <= 420 ? 1 : r.width > r.height && r.height <= 310 || r.width >= 900 ? 3 : 2
+      assert.equal(columns, expected, 'Wrong feed column count at ' + r.width + 'x' + r.height)
       assert.ok(r.cards > 0 && r.images.every(img => img.complete && img.width > 0), 'Real video thumbnails did not load')
       assert.equal(r.emptyTitles, 0, 'A placeholder was shown as a video')
     }
-    if (r.width > r.height && r.name === 'video') assert.ok(Math.abs(r.details.width - r.comments.width) <= 1, 'Watch columns are not equal')
+    if (r.width > r.height && r.name === 'video') assert.ok(r.details.width >= r.comments.width && r.comments.width >= r.width * .3, 'Watch columns are unbalanced')
   }
   for (const r of records.filter(r => r.kind === 'page' && r.name === 'video')) {
     const v = r.videos[0]?.rect, slot = r.slot

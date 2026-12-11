@@ -1,11 +1,11 @@
 /* Extension-owned attributes only. Official player nodes are never reparented. */
-html[data-pb-bili-standalone], html[data-pb-bili-standalone] body { margin: 0; min-height: 100%; background: #f4f7f9; }
+html[data-pb-bili-standalone], html[data-pb-bili-standalone] body { margin: 0; min-height: 100%; background: #f6f7f9; }
 @media (prefers-color-scheme: dark) {
-  html[data-pb-bili-standalone], html[data-pb-bili-standalone] body { background: #161b20; }
+  html[data-pb-bili-standalone], html[data-pb-bili-standalone] body { background: #16181b; }
 }
-html[data-pb-bili-preparing]::after { content: 'Pb Bilibili'; position: fixed; inset: 0; display: grid; place-items: center;
-  z-index: 2147482999; background: #f4f7f9; color: #18242e; font: 16px sans-serif; }
-@media (prefers-color-scheme: dark) { html[data-pb-bili-preparing]::after { background: #161b20; color: #ecf1f4; } }
+/* Until the add-on host mounts (a few frames), cover the loading site. */
+html[data-pb-bili-preparing]::after { content: ''; position: fixed; inset: 0; z-index: 2147482999; background: #f6f7f9; }
+@media (prefers-color-scheme: dark) { html[data-pb-bili-preparing]::after { background: #16181b; } }
 html[data-pb-bili-active], html[data-pb-bili-active] body {
   min-width: 0 !important; width: 100% !important; height: 100% !important;
   margin: 0 !important; overflow: hidden !important;
@@ -31,12 +31,29 @@ html[data-pb-bili-active]:not([data-pb-bili-fullscreen]) [data-pb-bili-player] .
   right: auto !important; bottom: auto !important; transform: none !important;
 }
 html[data-pb-bili-fullscreen] #pb-bili-host { visibility: hidden !important; }
-#pb-bili-full-controls { position: absolute !important; inset: 0 !important; z-index: 2147483645 !important; display: block !important; }
-[data-pb-bili-touch-fullscreen] .bpx-player-control-wrap { visibility: hidden !important; pointer-events: none !important; }
+/* One touch control set: the site's desktop bars stay in the DOM (driven by
+   the add-on) but are not shown or hit-tested. */
+[data-pb-bili-touch] .bpx-player-control-wrap, [data-pb-bili-touch] .bpx-player-top-wrap,
+[data-pb-bili-touch] .bpx-player-sending-area, [data-pb-bili-touch] .bpx-player-state-wrap,
+[data-pb-bili-touch] .bpx-player-control-mask {
+  visibility: hidden !important; pointer-events: none !important;
+}
+html[data-pb-bili-active]:not([data-pb-bili-fullscreen]) [data-pb-bili-touch] .bpx-player-sending-area { display: none !important; }
+#pb-bili-touch { position: absolute !important; inset: 0 !important; z-index: 2147483645 !important; display: block !important;
+  margin: 0 !important; padding: 0 !important; }
+/* A site dialog that must stay usable is lifted above the add-on. */
+html[data-pb-bili-active] [data-pb-bili-dialog] { z-index: 2147483647 !important; visibility: visible !important; }
 #pb-bili-host { position: fixed; inset: 0; z-index: 2147483000; display: block; }
-#pb-bili-recovery { position: fixed; z-index: 2147483646; right: 12px; bottom: 12px;
-  max-width: min(460px, calc(100vw - 24px)); padding: 12px; color: #17232c;
-  background: #fff; border: 1px solid #8d9ba8; border-radius: 8px;
-  font: 15px/1.5 sans-serif; box-shadow: 0 5px 24px #0003; }
-#pb-bili-recovery button { min-height: 40px; margin: 6px 8px 0 0; padding: 4px 12px;
-  color: #132c40; background: #e8f3fa; border: 1px solid #a8b9c6; border-radius: 6px; font: inherit; }
+#pb-bili-recovery { position: fixed; z-index: 2147483646; left: 50%; bottom: 14px; transform: translateX(-50%);
+  width: max-content; max-width: min(520px, calc(100vw - 24px)); padding: 12px 14px; color: #18191c;
+  background: #fff; border-radius: 16px; font: 15px/1.5 "Noto Sans CJK SC", sans-serif; box-shadow: 0 6px 28px #0004; }
+#pb-bili-recovery > div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+#pb-bili-recovery > div:empty { display: none; }
+#pb-bili-recovery button { min-height: 44px; padding: 6px 18px; color: #18191c; background: #f1f2f4;
+  border: 0; border-radius: 999px; font: inherit; }
+#pb-bili-recovery button.primary { color: #fff; background: #c9356a; font-weight: 600; }
+@media (prefers-color-scheme: dark) {
+  #pb-bili-recovery { color: #e8eaed; background: #2a2e33; }
+  #pb-bili-recovery button { color: #e8eaed; background: #3a3f45; }
+  #pb-bili-recovery button.primary { color: #2a0f1a; background: #ff8db3; }
+}

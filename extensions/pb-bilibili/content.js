@@ -13,16 +13,30 @@
     if (canonical !== location.href) history.replaceState({}, '', canonical)
   }
   const owner = Array.from(crypto.getRandomValues(new Uint8Array(8)), x => x.toString(16).padStart(2, '0')).join('')
-  let request = 0, epoch = 1, disposed = false, host, shadow, main, app, bootstrap, player = null
-  let resize, watcher, playerWatcher, frame = 0, pendingScan = 0, recovery
-  let ownedOnce = false
-  let sheet, fullscreenTarget = null, closeFullscreen = null
-  let appGeometry = '', playerGeometry = '', fullState = false
-  let firstListing = null
+  let request = 0, epoch = 1, disposed = false, host, shadow, main, app, player = null, touch = null
+  let resize, watcher, frame = 0, pendingScan = 0, recovery, ownedOnce = false, sheet
+  let appGeometry = '', playerGeometry = '', fullState = false, firstListing = null
+  let settings = { enabled: true, recent: [] }, icons = new Map()
+  // A native control the user (or the add-on on the user's behalf) just used.
+  let nativeIntent = -Infinity, lastPlaying = -Infinity
+  const handledDialogs = new WeakSet()
   const tagged = new Set()
   const disposers = []
-  const nativeDialogs = '.bili-mini-login, .bili-mini-mask, .bili-mini-login-wrapper, [role="dialog"][aria-modal="true"], iframe[src^="https://passport.bilibili.com/"]'
+  const timing = {}
+  const loginDialogs = '.bili-mini-mask, .bili-mini-login, .bili-mini-login-wrapper, iframe[src^="https://passport.bilibili.com/"]'
+  const nativeDialogs = loginDialogs + ', [role="dialog"][aria-modal="true"]'
+  const iconNames = ['house', 'search', 'user-round', 'settings', 'play', 'pause', 'maximize', 'minimize', 'ellipsis', 'refresh-cw',
+    'x', 'thumbs-up', 'history', 'circle-alert', 'circle-play', 'message-square', 'chevron-down', 'external-link', 'trash-2',
+    'volume-2', 'volume-x']
   const current = () => !disposed
+  // Startup milestones for host tests and device acceptance (milliseconds
+  // since this document's navigation started).
+  function stamp(name) {
+    if (timing[name] != null) return
+    timing[name] = Math.round(performance.now())
+    try { performance.mark('pb-bili-' + name) } catch (_) {}
+    document.documentElement.dataset.pbBiliTiming = JSON.stringify(timing)
+  }
   const h = (tag, attributes = {}, children = []) => {
     const element = document.createElement(tag)
     for (const [key, value] of Object.entries(attributes)) {
@@ -33,15 +47,54 @@
     for (const child of [].concat(children)) if (child != null) element.append(typeof child === 'string' ? document.createTextNode(child) : child)
     return element
   }
-  const icon = name => h('img', { class: 'icon', src: chrome.runtime.getURL('icons/' + name + '.svg'), alt: '', 'aria-hidden': 'true' })
+  // Icons are inline SVG clones so they follow currentColor (pink when active).
+  function icon(name, extra = '') {
+    const source = icons.get(name)
+    const node = source ? document.importNode(source, true) : document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    node.setAttribute('class', 'icon' + (extra ? ' ' + extra : '')); node.setAttribute('aria-hidden', 'true')
+    node.dataset.icon = name
+    return node
+  }
+  function setIcon(button, name) {
+    const old = button.querySelector('.icon')
+    if (old?.dataset.icon !== name) old ? old.replaceWith(icon(name)) : button.prepend(icon(name))
+  }
   const button = (label, action, attributes = {}) => h('button', { type: 'button', text: label, onclick: action, ...attributes })
+  const iconButton = (name, label, action, attributes = {}) => {
+    const node = h('button', { type: 'button', class: 'icon-button', 'aria-label': label, title: label, onclick: action, ...attributes })
+    node.append(icon(name)); return node
+  }
   const message = (value, error = false) => h('p', { class: 'status' + (error ? ' error' : ''), role: error ? 'alert' : 'status', text: value })
+  function stateView(name, text, actions = [], error = false) {
+    const view = h('div', { class: 'state' + (error ? ' error' : ''), role: error ? 'alert' : 'status' }, [icon(name, 'state-icon'), h('p', { text })])
+    if (actions.length) view.append(h('div', { class: 'state-actions' }, actions))
+    return view
+  }
+  const skeletonCards = count => Array.from({ length: count }, () => h('div', { class: 'card skeleton', 'aria-hidden': 'true' },
+    [h('div', { class: 'cover' }), h('div', { class: 'line' }), h('div', { class: 'line short' })]))
   async function send(op, fields = {}) {
     const result = await chrome.runtime.sendMessage({ op, owner, id: String(++request), ...fields })
     if (!result?.ok) throw new Error(result?.error || '扩展连接不可用，请刷新页面')
     return result.data
   }
   function abort() { chrome.runtime.sendMessage({ op: 'cancel', owner, id: String(request) }).catch(() => {}) }
+  async function readSettings() {
+    const stored = await chrome.storage.local.get(['enabled', 'recent'])
+    return { enabled: stored.enabled !== false,
+      recent: Array.isArray(stored.recent) ? stored.recent.filter(v => typeof v === 'string' && v.trim()).map(v => v.slice(0, 100)).slice(0, 8) : [] }
+  }
+  async function loadAssets() {
+    const fetchText = file => fetch(chrome.runtime.getURL(file)).then(r => r.text())
+    const parser = new DOMParser()
+    const [css, ...svgs] = await Promise.all([fetchText('ui.css'), ...iconNames.map(name => fetchText('icons/' + name + '.svg'))])
+    const parsed = new Map()
+    svgs.forEach((text, i) => {
+      const svg = parser.parseFromString(text, 'image/svg+xml').documentElement
+      if (svg?.localName !== 'svg') return
+      svg.removeAttribute('width'); svg.removeAttribute('height'); parsed.set(iconNames[i], svg)
+    })
+    return { css, icons: parsed }
+  }
   async function original() {
     const address = core.canonical(siteAddress())
     try { await send('setEnabled', { enabled: false }) }
@@ -53,8 +106,8 @@
   }
   function notify(value, retry) {
     recovery?.remove()
-    recovery = h('aside', { id: 'pb-bili-recovery', role: 'alert' }, [h('p', { text: value }),
-      ...(retry ? [button('重试', () => { recovery.remove(); retry() })] : []), button('返回原版', original)])
+    recovery = h('aside', { id: 'pb-bili-recovery', role: 'alert' }, [h('p', { text: value }), h('div', {}, [
+      ...(retry ? [button('重试', () => { recovery.remove(); retry() }, { class: 'primary' })] : []), button('返回原版', original)])])
     ;(document.body || document.documentElement).append(recovery)
   }
   function mark(element, attribute) { element.setAttribute(attribute, ''); tagged.add(element) }
@@ -78,9 +131,9 @@
   }
   function viewport() {
     if (!app) return
-    // Native windows bounds are unzoomed DIP; innerWidth includes page zoom.
+    // Native window width is unzoomed DIP; innerWidth includes page zoom.
     // Compensate only desktop shrink, never undo a user's magnifying zoom.
-    const native = Number(window.outerWidth) || Number(bootstrap?.bounds?.width)
+    const native = Number(window.outerWidth) || Number(screen.width)
     const factor = native >= 200 && native <= 5000 ? Math.min(4, Math.max(1, innerWidth / native)) : 1
     const height = (visualViewport?.height || innerHeight) / factor
     const geometry = factor + ':' + height
@@ -88,7 +141,7 @@
       appGeometry = geometry; app.style.zoom = factor
       app.style.height = height + 'px'; app.style.setProperty('--view-height', height + 'px')
     }
-    if (player && document.fullscreenElement == null && !player.matches('.bpx-state-web') && !player.querySelector('.bpx-state-web')) {
+    if (player && document.fullscreenElement == null) {
       const slot = shadow.querySelector('.player-slot')
       if (slot) {
         const box = slot.getBoundingClientRect(), style = document.documentElement.style
@@ -102,17 +155,46 @@
     }
   }
   function scheduleViewport() { if (!frame && current()) frame = requestAnimationFrame(() => { frame = 0; viewport() }) }
-  function nativeFullscreen() {
-    const full = !!document.fullscreenElement || !!player?.matches('.bpx-state-web') || !!player?.querySelector('.bpx-state-web')
+  function fullscreenChanged() {
+    const full = !!document.fullscreenElement
     if (fullState !== full) {
       fullState = full; document.documentElement.toggleAttribute('data-pb-bili-fullscreen', full)
       playerGeometry = ''; scheduleViewport()
     }
-    const target = full ? document.fullscreenElement || player?.querySelector('.bpx-state-web') || player : null
-    if (target === fullscreenTarget) return
-    closeFullscreen?.(); closeFullscreen = null; fullscreenTarget = null
-    if (target && player && (target.contains(player) || player.contains(target)) && target.tagName !== 'VIDEO') {
-      fullscreenTarget = target; closeFullscreen = touchFullscreen(target)
+    touch?.mode(full && document.fullscreenElement.contains(touch.element) ? 'full' : 'inline')
+  }
+  // Site dialogs: close the site's own unsolicited login prompts, lift any
+  // other dialog (or one following the user's action) above the add-on.
+  function visible(node) {
+    const box = node.getBoundingClientRect(), style = getComputedStyle(node)
+    return box.width > 0 && box.height > 0 && style.visibility !== 'hidden' && style.display !== 'none'
+  }
+  function resumePlayback() {
+    const video = player?.querySelector('video')
+    if (!current() || !video?.paused) return
+    const native = player.querySelector('.bpx-player-ctrl-play')
+    if (native) native.click(); else video.play().catch(() => {})
+  }
+  function handleDialogs() {
+    for (const node of document.querySelectorAll('[data-pb-bili-dialog]'))
+      if (!visible(node)) { node.removeAttribute('data-pb-bili-dialog'); handledDialogs.delete(node) }
+    for (const node of document.querySelectorAll(nativeDialogs)) {
+      if (host?.contains(node) || node.parentElement?.closest(nativeDialogs)) continue
+      if (!visible(node)) { handledDialogs.delete(node); continue }
+      if (handledDialogs.has(node)) continue
+      handledDialogs.add(node)
+      const kind = node.matches(loginDialogs) ? 'login' : 'modal'
+      const close = kind === 'login' && node.querySelector('.bili-mini-close-icon, .bili-mini-close, [class*="close-icon"], [class*="close-btn"], [aria-label="关闭"]')
+      const action = core.dialogAction({ kind, userInitiated: performance.now() - nativeIntent < 3000, closable: !!close })
+      if (action === 'close') {
+        const video = player?.querySelector('video')
+        const resume = video && (!video.paused || performance.now() - lastPlaying < 1500)
+        close.click()
+        if (resume) setTimeout(resumePlayback, 300)
+        continue
+      }
+      mark(node, 'data-pb-bili-dialog')
+      if (getComputedStyle(node).position === 'static') node.style.setProperty('position', 'relative', 'important')
     }
   }
   function activate() {
@@ -121,24 +203,18 @@
     ownedOnce = true
     document.documentElement.setAttribute('data-pb-bili-active', '')
     hideOriginal(); scheduleViewport()
-    if (appMode) return
-    if (!watcher) {
-      watcher = new MutationObserver(records => {
-        if (!current() || pendingScan || records.every(r => player?.contains(r.target))) return
-        pendingScan = setTimeout(() => {
-          pendingScan = 0
-          if (!current()) return
-          if (player && !player.isConnected) { cleanup(); notify('官方播放器已更换，请刷新页面后重试'); return }
-          const dialog = [...document.querySelectorAll(nativeDialogs)].find(node => {
-            const box = node.getBoundingClientRect(), style = getComputedStyle(node)
-            return box.width > 0 && box.height > 0 && style.visibility !== 'hidden' && style.display !== 'none'
-          })
-          if (dialog) { cleanup(); notify('已显示 B 站原生弹窗，完成后刷新可恢复精简界面'); return }
-          hideOriginal()
-        }, 150)
-      })
-      watcher.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] })
-    }
+    if (appMode || watcher) return
+    watcher = new MutationObserver(records => {
+      if (!current() || pendingScan || records.every(r => player?.contains(r.target))) return
+      pendingScan = setTimeout(() => {
+        pendingScan = 0
+        if (!current()) return
+        if (player && !player.isConnected) { cleanup(); notify('官方播放器已更换，请刷新页面后重试'); return }
+        handleDialogs(); hideOriginal()
+      }, 150)
+    })
+    watcher.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] })
+    handleDialogs()
   }
   function shell(kind) {
     if (!host) {
@@ -146,17 +222,16 @@
       // The original player sees retargeted Shadow DOM events as a DIV and
       // otherwise treats slider arrows/Space as its global video shortcuts.
       for (const event of ['keydown', 'keyup', 'keypress']) shadow.addEventListener(event, e => e.stopPropagation())
-      document.body.append(host)
+      ;(document.body || document.documentElement).append(host)
     }
     shadow.replaceChildren()
     const nav = h('nav', { class: 'nav', 'aria-label': '主导航' })
-    for (const [key, label, image, url] of [
-      ['home', '主页', 'house', 'https://www.bilibili.com/'],
-      ['search', '搜索', 'search', 'https://search.bilibili.com/all?keyword='],
-      ['me', '我', 'user-round', 'https://www.bilibili.com/?pb_bili_view=me'],
-    ]) nav.append(h('a', { class: 'nav-link', href: link(url), 'aria-current': kind === key ? 'page' : null }, [icon(image), h('span', { text: label })]))
-    nav.append(h('div', { class: 'nav-spacer' }), h('a', { class: 'nav-link', href: link('https://www.bilibili.com/?pb_bili_view=settings'), 'aria-current': kind === 'settings' ? 'page' : null }, [icon('settings'), h('span', { text: '设置' })]),
-      h('a', { class: 'nav-link', href: '#', onclick: event => { event.preventDefault(); original() } }, [icon('external-link'), h('span', { text: '原版' })]))
+    const entry = (key, label, image, url) => h('a', { class: 'nav-link', href: link(url), 'aria-current': kind === key ? 'page' : null },
+      [h('span', { class: 'nav-pill' }, [icon(image)]), h('span', { class: 'nav-label', text: label })])
+    nav.append(entry('home', '主页', 'house', 'https://www.bilibili.com/'),
+      entry('search', '搜索', 'search', 'https://search.bilibili.com/all?keyword='),
+      entry('me', '我', 'user-round', 'https://www.bilibili.com/?pb_bili_view=me'), h('div', { class: 'nav-spacer' }),
+      entry('settings', '设置', 'settings', 'https://www.bilibili.com/?pb_bili_view=settings'))
     main = h('main', { class: 'main' }); app = h('div', { id: 'app' }, [nav, main]); shadow.append(app)
     appGeometry = ''
     resize?.disconnect(); resize = new ResizeObserver(scheduleViewport); resize.observe(app)
@@ -165,9 +240,11 @@
   function renderCard(data) {
     const cover = h('div', { class: 'cover' })
     if (data.picture) cover.append(h('img', { src: data.picture, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' }))
-    if (data.duration) cover.append(h('span', { class: 'badge', text: data.duration }))
+    const shade = h('div', { class: 'cover-meta' })
+    shade.append(h('span', { class: 'views' }, data.views ? [icon('circle-play'), data.views] : []), h('span', { text: data.duration || '' }))
+    if (data.views || data.duration) cover.append(shade)
     return h('a', { class: 'card', href: link(data.url), title: data.title }, [cover,
-      h('p', { class: 'card-title', text: data.title }), h('p', { class: 'card-meta', text: [data.owner, data.views && data.views + '播放'].filter(Boolean).join(' · ') })])
+      h('p', { class: 'card-title', text: data.title }), h('p', { class: 'card-meta', text: data.owner || '' })])
   }
   function originalCards() {
     if (appMode) return []
@@ -186,47 +263,69 @@
     }
     return result
   }
+  async function remember(keyword) {
+    settings.recent = [keyword, ...settings.recent.filter(value => value !== keyword)].slice(0, 8)
+    await chrome.storage.local.set({ recent: settings.recent }).catch(() => {})
+  }
   async function listing(r) {
-    const parent = shell(r.kind), scroll = h('div', { class: 'scroll page' }), grid = h('div', { class: 'grid' })
-    parent.append(scroll)
-    const status = message('正在加载'), more = button('加载更多', () => load(false), { class: 'more' })
+    const parent = main, scroll = h('div', { class: 'scroll page' }), grid = h('div', { class: 'grid' })
+    parent.replaceChildren(scroll)
+    const status = h('div', { class: 'status', role: 'status' }), more = button('加载更多', () => load(false), { class: 'more' })
     let page = 1, loading = false, serial = 0, seen = new Set(), keyword = r.keyword || '', order = r.order || 'totalrank'
     const token = epoch
+    let recentView = null
+    function showRecent() {
+      recentView?.remove(); recentView = null
+      if (r.kind !== 'search' || keyword || !settings.recent.length) return
+      const chips = h('div', { class: 'chips' })
+      for (const value of settings.recent) chips.append(button(value, () => { input.value = value; form.requestSubmit() }, { class: 'chip' }))
+      recentView = h('section', { class: 'recent', 'aria-label': '最近搜索' }, [h('header', { class: 'section-head' }, [
+        h('h2', {}, [icon('history'), '最近搜索']),
+        iconButton('trash-2', '清除最近搜索', async () => { settings.recent = []; await chrome.storage.local.set({ recent: [] }).catch(() => {}); showRecent() })]), chips])
+      grid.before(recentView)
+    }
+    let input, form
     if (r.kind === 'search') {
-      const input = h('input', { type: 'search', value: keyword, placeholder: '搜索视频', 'aria-label': '搜索视频', maxlength: '100', enterkeyhint: 'search' })
-      const form = h('form', { class: 'search-form', onsubmit: event => {
+      input = h('input', { type: 'search', value: keyword, placeholder: '搜索视频', 'aria-label': '搜索视频', maxlength: '100', enterkeyhint: 'search' })
+      const clear = iconButton('x', '清除输入', () => { input.value = ''; clear.hidden = true; input.focus() }, { class: 'icon-button clear', hidden: !keyword })
+      input.addEventListener('input', () => { clear.hidden = !input.value })
+      form = h('form', { class: 'search-form', onsubmit: event => {
         event.preventDefault(); const value = input.value.trim()
         if (!value) { input.focus(); return }
-        keyword = value; r.keyword = value
+        keyword = value; r.keyword = value; remember(value); showRecent()
         const url = new URL(siteAddress()); url.searchParams.set('keyword', keyword); url.searchParams.set('order', order)
         history.pushState({}, '', appMode ? link(url.href) : url.href); document.title = keyword + ' - Pb Bilibili'; input.blur(); load(true)
-      } }, [input, h('button', { type: 'submit', class: 'primary', text: '搜索' })])
-      const filters = h('div', { class: 'filters', 'aria-label': '排序' })
+      } }, [h('label', { class: 'search-field' }, [icon('search'), input, clear]), h('button', { type: 'submit', class: 'primary', text: '搜索' })])
+      const filters = h('div', { class: 'chips filters', role: 'group', 'aria-label': '排序' })
       for (const [key, label] of [['totalrank', '综合'], ['click', '播放量'], ['pubdate', '最新']]) {
         const item = button(label, () => {
           order = key
           for (const child of filters.children) child.setAttribute('aria-pressed', String(child === item))
           const url = new URL(siteAddress()); url.searchParams.set('order', order)
           history.replaceState({}, '', appMode ? link(url.href) : url.href); load(true)
-        }, { 'aria-pressed': String(key === order) })
+        }, { class: 'chip', 'aria-pressed': String(key === order) })
         filters.append(item)
       }
       scroll.append(form, filters)
-    } else scroll.append(h('header', { class: 'topline' }, [h('h1', { text: '发现视频' }), button('换一批', () => load(true))]))
+    } else scroll.append(h('header', { class: 'topline' }, [h('h1', { text: '推荐' }), iconButton('refresh-cw', '换一批', () => load(true))]))
     scroll.append(grid, status, more)
-    if (appMode || r.kind !== 'home') activate()
+    showRecent()
+    activate()
     const nextBatch = new IntersectionObserver(entries => {
-      if (entries.some(e => e.isIntersecting) && grid.children.length && !more.hidden && more.textContent !== '重试') load(false)
-    }, { root: scroll, rootMargin: '100px' })
+      if (entries.some(e => e.isIntersecting) && grid.querySelector('.card[href]') && !more.hidden && more.textContent !== '重试') load(false)
+    }, { root: scroll, rootMargin: '160px' })
     nextBatch.observe(more); disposers.push(() => nextBatch.disconnect())
     let serverListing = false
     async function load(reset) {
       if ((loading && !reset) || !current() || token !== epoch) return
       const call = ++serial
       if (loading && reset) abort()
-      if (r.kind === 'search' && !keyword) { status.textContent = '输入关键词开始搜索'; more.hidden = true; activate(); return }
-      loading = true; more.disabled = true; status.textContent = '正在加载'; status.className = 'status'
+      if (r.kind === 'search' && !keyword) {
+        grid.replaceChildren(); status.replaceChildren(stateView('search', '输入关键词开始搜索')); more.hidden = true; return
+      }
+      loading = true; more.disabled = true; status.className = 'status'; status.replaceChildren()
       if (reset) { page = 1; serverListing = false; seen = new Set(); grid.replaceChildren(); scroll.scrollTop = 0 }
+      if (!seen.size) { grid.replaceChildren(...skeletonCards(6)); more.hidden = true }
       try {
         let data, rows, apiError, dataSource = 'api'
         if (!serverListing) {
@@ -260,9 +359,11 @@
         if (apiError && !rows?.length) throw apiError
         rows ||= []
         if (!current() || token !== epoch || call !== serial) return
+        for (const node of grid.querySelectorAll('.skeleton')) node.remove()
         grid.dataset.source = dataSource
         let added = 0
         for (const row of rows) if (!seen.has(row.bvid)) { seen.add(row.bvid); grid.append(renderCard(row)); added++ }
+        if (added) stamp('data')
         if (grid.children.length > 72) {
           const top = scroll.getBoundingClientRect().top
           const anchor = [...grid.children].find(node => node.getBoundingClientRect().bottom > top)
@@ -273,14 +374,16 @@
             scroll.scrollTop += anchor.getBoundingClientRect().top - previous
           }
         }
-        status.textContent = added ? '' : seen.size ? '暂无更多视频' : '没有找到视频'
-        more.hidden = !added; more.textContent = '加载更多'; page++; activate()
+        if (!added && !seen.size) status.replaceChildren(stateView('search', '没有找到视频'))
+        else status.textContent = added ? '' : '暂无更多视频'
+        more.hidden = !added; more.textContent = '加载更多'; page++
       } catch (error) {
         if (!current() || token !== epoch || call !== serial) return
+        for (const node of grid.querySelectorAll('.skeleton')) node.remove()
         if (!seen.size) for (const row of originalCards()) { seen.add(row.bvid); grid.append(renderCard(row)) }
-        status.textContent = error.message; status.className = 'status error'; more.textContent = '重试'; more.hidden = false
-        if (seen.size) activate()
-        else { status.replaceChildren(document.createTextNode(error.message + ' '), button('返回原版', original)); activate() }
+        status.className = 'status error'; more.textContent = '重试'; more.hidden = false
+        if (seen.size) status.textContent = error.message
+        else { more.hidden = true; status.replaceChildren(stateView('circle-alert', error.message, [button('重试', () => load(true), { class: 'primary' }), button('返回原版', original)], true)) }
       } finally { if (call === serial) { loading = false; more.disabled = false } }
     }
     await load(false)
@@ -291,224 +394,328 @@
     return new Promise((resolve, reject) => {
       const observer = new MutationObserver(() => { const root = find(); if (root) { clearTimeout(timer); observer.disconnect(); resolve(root) } })
       const timer = setTimeout(() => { observer.disconnect(); reject(new Error('官方播放器未能就绪，可返回原版完成登录或验证')) }, 15000)
-      observer.observe(document.body, { childList: true, subtree: true })
+      observer.observe(document.documentElement, { childList: true, subtree: true })
+      disposers.push(() => { clearTimeout(timer); observer.disconnect() })
     })
   }
+  function avatar(url, size = '') {
+    const source = core.picture(url)
+    const node = h('span', { class: 'avatar' + (size ? ' ' + size : '') })
+    if (source) node.append(h('img', { src: source + (source.includes('@') ? '' : '@96w_96h_1c.webp'), alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }))
+    return node
+  }
   function renderComment(row, aid, replies = false) {
-    const article = h('article', { class: 'comment' }, [h('p', { class: 'comment-name', text: core.text(row.member?.uname || '用户', 80) }),
-      h('p', { class: 'comment-body', text: core.text(row.content?.message, 5000) })])
-    const actions = h('div', { class: 'comment-actions' }, [h('span', { class: 'quiet', text: (core.count(row.like) || '0') + '赞' })])
+    const article = h('article', { class: 'comment' + (replies ? ' reply' : '') }, [avatar(row.member?.avatar, replies ? 'small' : ''),
+      h('div', { class: 'comment-main' }, [
+        h('p', { class: 'comment-name' }, [h('span', { text: core.text(row.member?.uname || '用户', 80) }), h('span', { class: 'quiet', text: core.ago(row.ctime) })]),
+        h('p', { class: 'comment-body', text: core.text(row.content?.message, 5000) })])])
+    const body = article.lastChild
+    const actions = h('div', { class: 'comment-actions' }, [h('span', { class: 'like' }, [icon('thumbs-up'), core.count(row.like) || '0'])])
     if (!replies && Number(row.rcount) > 0) {
-      const region = h('div', { class: 'replies' }); let loaded = false, page = 1
-      const load = button(core.count(row.rcount) + '条回复', async () => {
-        if (loaded) { region.hidden = !region.hidden; return }
+      const region = h('div', { class: 'replies' }); let loaded = false
+      const load = button(core.count(row.rcount) + ' 条回复', async () => {
+        if (loaded) { region.hidden = !region.hidden; load.textContent = region.hidden ? core.count(row.rcount) + ' 条回复' : '收起回复'; return }
         load.disabled = true
         try {
-          const token = epoch, data = await send('replies', { aid, root: String(row.rpid_str || row.rpid), page })
+          const token = epoch, data = await send('replies', { aid, root: String(row.rpid_str || row.rpid), page: 1 })
           if (!current() || epoch !== token) return
           for (const reply of data.replies || []) region.append(renderComment(reply, aid, true))
-          loaded = true; load.textContent = '收起／展开回复'
-          if ((data.page?.count || 0) > 10) region.append(h('p', { class: 'quiet', text: '仅展开前 10 条回复，更多请查看原版' }))
+          loaded = true; load.textContent = '收起回复'
+          if ((data.page?.count || 0) > 10) region.append(h('p', { class: 'quiet', text: '仅显示前 10 条回复' }))
         } catch (error) { region.replaceChildren(message(error.message, true)) }
         finally { load.disabled = false }
-      })
-      actions.append(load); article.append(actions, region)
-    } else article.append(actions)
+      }, { class: 'text-button' })
+      actions.append(load); body.append(actions, region)
+    } else body.append(actions)
     return article
   }
-  function mediaTools(root, fullscreen = false) {
-    const tool = h('div', { class: 'media-tools', 'aria-label': '视频控制' })
-    let video, dragging = false, qualityTimer = 0, qualityKey = '', qualityNodes = []
-    const valid = () => current() && root.isConnected && video?.isConnected && root.contains(video)
-    const playIcon = icon('play'), muteIcon = icon('volume-2')
-    const play = button('', () => {
+  // One touch control set for the official player, inline and fullscreen.
+  // The site's desktop control bar is hidden; its play and quality nodes are
+  // still driven so the site's own player state stays authoritative.
+  function touchPlayer() {
+    const stage = () => player.querySelector('.bpx-player-container') || player
+    const overlay = h('div', { id: 'pb-bili-touch' })
+    const root = overlay.attachShadow({ mode: 'open' }); root.adoptedStyleSheets = [sheet]
+    let video = null, dragging = false, qualityTimer = 0, qualityKey = '', qualityNodes = [], hideTimer = 0, feedbackTimer = 0
+    let contact = null, previousTap = null, longTimer = 0, boosted = null, scrub = null, sheetOpen = false
+    const valid = () => current() && player?.isConnected && video?.isConnected && player.contains(video)
+    const surface = h('button', { type: 'button', class: 'tp-surface', 'aria-label': '显示或隐藏播放控件' })
+    const feedback = h('span', { class: 'tp-feedback', role: 'status' })
+    const togglePlay = () => {
       if (!valid()) return
       // Let the site's controller keep its own play intent during MSE source
       // replacement; calling only HTMLMediaElement.play() can be undone by it.
-      const native = root.querySelector('.bpx-player-ctrl-play')
-      if (native) { native.click(); return }
-      if (video.paused) video.play().catch(error => notify('无法播放：' + error.message))
-      else video.pause()
-    }, { 'aria-label': '播放', title: '播放／暂停' }); play.append(playIcon)
-    const seek = h('input', { class: 'media-seek', type: 'range', min: '0', max: '0', step: '.1', value: '0', 'aria-label': '播放进度' })
-    const time = h('span', { class: 'media-time', text: '0:00' })
-    seek.addEventListener('input', () => { dragging = true; time.textContent = core.duration(seek.value) })
+      const native = player.querySelector('.bpx-player-ctrl-play'), wasPaused = video.paused
+      const direct = () => { if (wasPaused) video.play().catch(error => notify('无法播放：' + error.message)); else video.pause() }
+      if (native) {
+        native.click()
+        // The site's controller can ignore a click in some states (e.g. our
+        // own fullscreen); fall back to the media element if nothing changed.
+        setTimeout(() => { if (valid() && video.paused === wasPaused) direct() }, 300)
+      } else direct()
+      show()
+    }
+    const big = iconButton('play', '播放', togglePlay, { class: 'icon-button tp-big', 'aria-hidden': 'true', tabindex: '-1' })
+    const play = iconButton('play', '播放', togglePlay)
+    const seek = h('input', { class: 'tp-seek', type: 'range', min: '0', max: '0', step: '.1', value: '0', 'aria-label': '播放进度' })
+    const time = h('span', { class: 'tp-time', text: '0:00 / 0:00' })
+    const full = iconButton('maximize', '全屏', toggleFullscreen)
+    const more = iconButton('ellipsis', '播放选项', () => setSheet(!sheetOpen), { class: 'icon-button tp-more' })
+    const speeds = h('div', { class: 'chips', role: 'group', 'aria-label': '播放速度' })
+    for (const value of [0.5, 0.75, 1, 1.25, 1.5, 2]) speeds.append(button(value + '×', () => { if (valid()) video.playbackRate = value; sync() },
+      { class: 'chip', 'data-rate': value, 'aria-pressed': String(value === 1) }))
+    const qualities = h('div', { class: 'chips', role: 'group', 'aria-label': '清晰度' })
+    const mute = button('静音', () => { if (valid()) { video.muted = !video.muted; sync() } }, { class: 'chip', 'aria-pressed': 'false' })
+    const danmaku = button('弹幕', () => {
+      const input = player.querySelector('.bui-danmaku-switch-input, .bpx-player-dm-switch input')
+      if (input) { nativeIntent = performance.now(); input.click(); syncDanmaku() }
+    }, { class: 'chip', 'aria-pressed': 'true' })
+    const panel = h('div', { class: 'tp-sheet', role: 'dialog', 'aria-label': '播放选项', hidden: true }, [
+      h('div', { class: 'tp-sheet-head' }, [h('h2', { text: '播放选项' }), iconButton('x', '关闭播放选项', () => setSheet(false))]),
+      h('p', { class: 'tp-label', text: '倍速' }), speeds, h('p', { class: 'tp-label', text: '清晰度' }), qualities,
+      h('p', { class: 'tp-label', text: '声音与弹幕' }), h('div', { class: 'chips', role: 'group', 'aria-label': '声音与弹幕' }, [mute, danmaku])])
+    const bar = h('div', { class: 'tp-bar' }, [play, seek, time, full])
+    const layer = h('div', { class: 'tp', 'data-mode': 'inline' }, [surface, feedback, big, more, bar, panel])
+    root.append(layer)
+    function say(text, hold = 900) {
+      feedback.textContent = text; clearTimeout(feedbackTimer)
+      if (text && hold) feedbackTimer = setTimeout(() => { feedback.textContent = '' }, hold)
+    }
+    function show() { overlay.removeAttribute('data-hidden'); arm() }
+    function arm() {
+      clearTimeout(hideTimer)
+      hideTimer = setTimeout(() => {
+        if (valid() && !video.paused && !dragging && !scrub && !sheetOpen && !root.activeElement?.matches(':focus-visible')) overlay.setAttribute('data-hidden', '')
+      }, 2800)
+    }
+    function setSheet(open) { sheetOpen = open; panel.hidden = !open; more.setAttribute('aria-expanded', String(open)); if (open) syncQuality(); show() }
+    async function toggleFullscreen() {
+      if (document.fullscreenElement) { await document.exitFullscreen().catch(() => {}); return }
+      if (overlay.parentElement !== stage()) stage().append(overlay)
+      try {
+        await stage().requestFullscreen({ navigationUI: 'hide' })
+        screen.orientation?.lock?.('landscape').catch(() => {})
+      } catch (error) { notify('无法进入全屏：' + error.message) }
+    }
+    function mode(value) {
+      layer.dataset.mode = value
+      full.setAttribute('aria-label', value === 'full' ? '退出全屏' : '全屏'); full.title = full.getAttribute('aria-label')
+      setIcon(full, value === 'full' ? 'minimize' : 'maximize'); show()
+    }
+    seek.addEventListener('input', () => { dragging = true; showTime(Number(seek.value)); show() })
     seek.addEventListener('change', () => {
       if (valid() && Number.isFinite(video.duration)) video.currentTime = Math.max(0, Math.min(video.duration, Number(seek.value)))
-      dragging = false; sync()
+      dragging = false; sync(); arm()
     })
-    const full = button('', () => {
-      const native = root.querySelector('.bpx-player-ctrl-full')
-      if (native) { native.click(); return }
-      if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
-      else (root.querySelector('.bpx-player-container') || root).requestFullscreen().catch(error => notify('无法进入全屏：' + error.message))
-    }, { 'aria-label': fullscreen ? '退出全屏' : '全屏', title: fullscreen ? '退出全屏' : '全屏' }); full.append(icon('maximize'))
-    const mute = button('', () => { if (valid()) { video.muted = !video.muted; sync() } }, { 'aria-label': '静音', title: '静音／恢复声音' }); mute.append(muteIcon)
-    const speed = h('select', { 'aria-label': '播放速度' }, [0.5, 0.75, 1, 1.25, 1.5, 2].map(value => h('option', { value, text: value + '×', selected: value === 1 })))
-    speed.addEventListener('change', () => { if (valid()) video.playbackRate = Number(speed.value) })
-    const quality = h('select', { 'aria-label': '清晰度', title: '使用原站提供的画质选项' }, [h('option', { text: '清晰度' })])
-    quality.disabled = true
-    quality.addEventListener('change', () => {
-      const node = qualityNodes[Number(quality.value)]
-      if (node && current() && root.contains(node) && node.isConnected) node.click()
-    })
+    function showTime(at) {
+      const duration = valid() && Number.isFinite(video.duration) ? video.duration : 0
+      time.textContent = core.duration(at) + ' / ' + core.duration(duration)
+    }
     function syncQuality() {
       qualityTimer = 0
       if (!current()) return
-      const nodes = [...root.querySelectorAll('.bpx-player-ctrl-quality-menu-item')].slice(0, 16)
+      const nodes = [...player.querySelectorAll('.bpx-player-ctrl-quality-menu-item')].slice(0, 16)
       const names = nodes.map(n => core.text(n.textContent, 60).trim().replace(/\s+/g, ' '))
       const disabled = nodes.map(n => n.classList.contains('bpx-state-disabled') || n.getAttribute('aria-disabled') === 'true')
-      const key = names.join('|') + disabled.join('|')
       const active = nodes.findIndex(n => n.classList.contains('bpx-state-active') || n.getAttribute('aria-selected') === 'true')
+      const key = names.join('|') + disabled.join('|') + active
       qualityNodes = nodes
-      if (key !== qualityKey) {
-        qualityKey = key; quality.replaceChildren(...names.map((name, i) => h('option', { value: i, text: name,
-          disabled: disabled[i] })))
-        if (!names.length) quality.append(h('option', { text: '清晰度' }))
-      }
-      quality.disabled = !nodes.length
-      if (active >= 0) quality.value = String(active)
+      if (key === qualityKey) return
+      qualityKey = key
+      qualities.replaceChildren(...names.map((name, i) => button(name, () => {
+        const node = qualityNodes[i]
+        if (node && current() && player.contains(node) && node.isConnected) { nativeIntent = performance.now(); node.click(); qualityTimer ||= setTimeout(syncQuality, 300) }
+      }, { class: 'chip', disabled: disabled[i], 'aria-pressed': String(i === active) })))
+      if (!names.length) qualities.append(h('span', { class: 'quiet', text: '播放器加载中，稍后可选' }))
+    }
+    function syncDanmaku() {
+      const input = player.querySelector('.bui-danmaku-switch-input, .bpx-player-dm-switch input')
+      danmaku.hidden = !input
+      if (input) danmaku.setAttribute('aria-pressed', String(!!input.checked))
     }
     const events = ['timeupdate', 'durationchange', 'play', 'pause', 'volumechange', 'ratechange', 'loadedmetadata']
-    let lastPaused = null, lastMuted = null
+    let lastPaused = null
     function sync() {
       if (!valid()) return
+      if (!video.paused) lastPlaying = performance.now()
       if (lastPaused !== video.paused) {
-        lastPaused = video.paused; play.setAttribute('aria-label', video.paused ? '播放' : '暂停')
-        playIcon.src = chrome.runtime.getURL('icons/' + (video.paused ? 'play' : 'pause') + '.svg')
+        lastPaused = video.paused
+        for (const node of [play, big]) { node.setAttribute('aria-label', video.paused ? '播放' : '暂停'); node.title = node.getAttribute('aria-label'); setIcon(node, video.paused ? 'play' : 'pause') }
+        layer.toggleAttribute('data-paused', video.paused)
+        if (video.paused) show(); else arm()
       }
-      if (lastMuted !== video.muted) {
-        lastMuted = video.muted; mute.setAttribute('aria-label', video.muted ? '恢复声音' : '静音')
-        muteIcon.src = chrome.runtime.getURL('icons/' + (video.muted ? 'volume-x' : 'volume-2') + '.svg')
-      }
+      mute.setAttribute('aria-pressed', String(video.muted)); mute.textContent = video.muted ? '已静音' : '静音'
+      for (const chip of speeds.children) chip.setAttribute('aria-pressed', String(Number(chip.dataset.rate) === (boosted ?? video.playbackRate)))
       const duration = Number.isFinite(video.duration) ? video.duration : 0
       seek.max = String(duration); seek.disabled = !duration
-      if (!dragging) { seek.value = String(video.currentTime); time.textContent = core.duration(video.currentTime) }
-      speed.value = String(video.playbackRate)
+      if (!dragging && !scrub) { seek.value = String(video.currentTime); showTime(video.currentTime) }
+      seek.style.setProperty('--progress', duration ? (Number(seek.value) / duration * 100).toFixed(2) + '%' : '0%')
     }
     function bind() {
-      const next = root.querySelector('video')
+      if (overlay.parentElement !== stage() && !document.fullscreenElement) stage().append(overlay)
+      const next = player.querySelector('video')
       if (next !== video) {
         if (video) for (const event of events) video.removeEventListener(event, sync)
-        video = next
+        video = next; lastPaused = null
         if (video) for (const event of events) video.addEventListener(event, sync)
         sync()
       }
       if (!qualityTimer) qualityTimer = setTimeout(syncQuality, 200)
+      syncDanmaku()
     }
-    const observer = new MutationObserver(records => {
-      if (records.some(record => record.type === 'childList' && [...record.addedNodes, ...record.removedNodes].some(node =>
-        node.nodeType === 1 && (node.matches('video, .bpx-player-ctrl-quality') || node.querySelector('video, .bpx-player-ctrl-quality'))) ||
-        record.target.nodeType === 1 && record.target.closest('.bpx-player-ctrl-quality'))) bind()
-    }); observer.observe(root, { childList: true, subtree: true,
-      attributes: true, attributeFilter: ['class', 'aria-selected', 'aria-disabled'] })
-    bind()
-    const dispose = () => {
-      observer.disconnect(); clearTimeout(qualityTimer)
-      if (video) for (const event of events) video.removeEventListener(event, sync)
-      video = null; qualityNodes = []
-    }
-    tool.append(h('div', { class: 'media-progress' }, [play, seek, time, full]), h('div', { class: 'media-options' }, [mute, speed, quality]))
-    return { element: tool, dispose }
-  }
-  function touchFullscreen(target) {
-    const overlay = h('div', { id: 'pb-bili-full-controls' })
-    const root = overlay.attachShadow({ mode: 'open' }); root.adoptedStyleSheets = [sheet]
-    const surface = button('', null, { class: 'full-surface', 'aria-label': '显示或隐藏播放控件' })
-    const feedback = h('span', { class: 'full-feedback', role: 'status' })
-    const controls = mediaTools(player, true)
-    const group = h('div', { class: 'full-controls' }, [controls.element])
-    root.append(surface, feedback, group); target.append(overlay)
-    target.setAttribute('data-pb-bili-touch-fullscreen', '')
-    let timer = 0, feedbackTimer = 0, contact = null, previousTap = null, drag = false
-    const show = () => { overlay.removeAttribute('data-hidden'); arm() }
-    function arm() {
-      clearTimeout(timer)
-      timer = setTimeout(() => {
-        const focused = root.activeElement
-        if (!player?.querySelector('video')?.paused && !drag && focused?.tagName !== 'SELECT' && !focused?.matches(':focus-visible')) overlay.setAttribute('data-hidden', '')
-      }, 2800)
-    }
-    function cancel() { contact = null; previousTap = null; show() }
+    function restoreBoost() { if (boosted != null && valid()) video.playbackRate = boosted; boosted = null }
+    function cancel() { clearTimeout(longTimer); restoreBoost(); contact = null; scrub = null; previousTap = null; say(''); show() }
     surface.addEventListener('pointerdown', event => {
       event.stopPropagation()
       if (!event.isPrimary || contact) { cancel(); return }
       contact = { id: event.pointerId, x: event.clientX, y: event.clientY }
-      surface.setPointerCapture(event.pointerId)
+      surface.setPointerCapture?.(event.pointerId)
+      clearTimeout(longTimer)
+      longTimer = setTimeout(() => {
+        if (!contact || scrub || !valid() || video.paused) return
+        boosted = video.playbackRate; video.playbackRate = 2; contact.long = true; say('2× 快进中', 0); sync()
+      }, 450)
+    })
+    surface.addEventListener('pointermove', event => {
+      if (!contact || event.pointerId !== contact.id || contact.long) return
+      const dx = event.clientX - contact.x, dy = event.clientY - contact.y
+      if (!scrub && Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.5 && valid() && Number.isFinite(video.duration) && video.duration > 0) {
+        clearTimeout(longTimer); scrub = { from: video.currentTime, to: video.currentTime }; show()
+      } else if (!scrub && Math.abs(dy) > 14) { clearTimeout(longTimer); contact.moved = true }
+      if (!scrub) return
+      // A full-width swipe covers up to three minutes, like phone players.
+      const width = surface.getBoundingClientRect().width || 1, span = Math.min(video.duration, 180)
+      scrub.to = Math.max(0, Math.min(video.duration, scrub.from + dx / width * span))
+      seek.value = String(scrub.to); showTime(scrub.to); sync()
+      say(core.duration(scrub.to) + ' / ' + core.duration(video.duration), 0)
     })
     surface.addEventListener('pointerup', event => {
-      event.stopPropagation()
+      event.stopPropagation(); clearTimeout(longTimer)
       const start = contact; contact = null
-      if (!start || start.id !== event.pointerId || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 12) { previousTap = null; return }
-      const now = performance.now(), rect = target.getBoundingClientRect()
+      if (!start || start.id !== event.pointerId) { previousTap = null; return }
+      if (start.long) { restoreBoost(); say(''); sync(); arm(); previousTap = null; return }
+      if (scrub) {
+        if (valid()) video.currentTime = scrub.to
+        scrub = null; say(''); sync(); arm(); previousTap = null; return
+      }
+      if (start.moved || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 12) { previousTap = null; return }
+      if (sheetOpen) { setSheet(false); previousTap = null; return }
+      const now = performance.now(), rect = surface.getBoundingClientRect()
       const zone = event.clientX < rect.x + rect.width * .35 ? -1 : event.clientX > rect.x + rect.width * .65 ? 1 : 0
-      const double = previousTap && now - previousTap.at <= 300 && zone && previousTap.zone === zone &&
+      const double = previousTap && now - previousTap.at <= 300 && previousTap.zone === zone &&
         Math.hypot(event.clientX - previousTap.x, event.clientY - previousTap.y) <= 48
       if (double) {
-        const video = player.querySelector('video')
-        if (video && Number.isFinite(video.duration)) {
+        previousTap = null
+        if (!zone) { togglePlay(); return }
+        if (valid() && Number.isFinite(video.duration)) {
           video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + zone * 10))
-          feedback.textContent = zone < 0 ? '后退 10 秒' : '前进 10 秒'
-          clearTimeout(feedbackTimer); feedbackTimer = setTimeout(() => { feedback.textContent = '' }, 900)
+          say(zone < 0 ? '后退 10 秒' : '前进 10 秒')
         }
-        previousTap = null; show()
+        show()
       } else {
         previousTap = { at: now, x: event.clientX, y: event.clientY, zone }
-        overlay.toggleAttribute('data-hidden'); arm()
+        if (overlay.hasAttribute('data-hidden')) show(); else { overlay.setAttribute('data-hidden', ''); clearTimeout(hideTimer) }
       }
     })
     surface.addEventListener('pointercancel', cancel)
+    surface.addEventListener('lostpointercapture', () => { if (contact) cancel() })
     surface.addEventListener('click', event => {
       event.stopPropagation(); event.preventDefault()
       if (event.detail === 0) { overlay.toggleAttribute('data-hidden'); arm() }
     })
-    root.addEventListener('dblclick', event => { event.stopPropagation(); event.preventDefault() })
-    for (const type of ['keydown', 'keyup', 'keypress']) root.addEventListener(type, event => event.stopPropagation())
-    group.addEventListener('pointerdown', event => { drag = true; event.stopPropagation(); show() })
-    root.addEventListener('pointerup', () => { drag = false; arm() })
-    root.addEventListener('pointercancel', () => { drag = false; arm() })
-    group.addEventListener('focusin', show); group.addEventListener('focusout', () => { drag = false; arm() })
-    group.addEventListener('click', event => event.stopPropagation())
-    const state = () => { if (player?.querySelector('video')?.paused) show(); else arm() }
-    player.addEventListener('play', state, true); player.addEventListener('pause', state, true)
-    arm()
-    return () => {
-      clearTimeout(timer); clearTimeout(feedbackTimer); controls.dispose(); contact = previousTap = null
-      player?.removeEventListener('play', state, true); player?.removeEventListener('pause', state, true)
-      target.removeAttribute('data-pb-bili-touch-fullscreen'); overlay.remove()
+    surface.addEventListener('contextmenu', event => event.preventDefault())
+    for (const type of ['dblclick', 'keydown', 'keyup', 'keypress', 'wheel']) root.addEventListener(type, event => event.stopPropagation())
+    for (const control of [bar, panel, more, big]) {
+      control.addEventListener('pointerdown', event => { event.stopPropagation(); show() })
+      control.addEventListener('click', event => event.stopPropagation())
     }
+    root.addEventListener('pointerup', () => { dragging = false; arm() })
+    // Keyboard focus reveals the controls; focusing the tap surface itself
+    // (every tap does) must not undo a hide.
+    root.addEventListener('focusin', event => { if (event.target !== surface) show() })
+    const observer = new MutationObserver(records => {
+      if (records.some(record => record.type === 'childList' && [...record.addedNodes, ...record.removedNodes].some(node =>
+        node.nodeType === 1 && (node === overlay || node.matches('video, .bpx-player-container, .bpx-player-ctrl-quality, .bui-danmaku-switch, .bpx-player-dm-switch') ||
+          node.querySelector('video, .bpx-player-container, .bpx-player-ctrl-quality, .bui-danmaku-switch'))) ||
+        record.target.nodeType === 1 && record.target.closest('.bpx-player-ctrl-quality, .bui-danmaku-switch, .bpx-player-dm-switch'))) bind()
+    })
+    observer.observe(player, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'aria-selected', 'aria-disabled', 'checked'] })
+    // Chrome drops the click of the first tap after a swipe on the surface
+    // (fling tap suppression). Buttons in this layer activate on a still
+    // pointerup instead; the late trusted click, if any, is swallowed.
+    let pressed = null, activated = null
+    const buttonOf = event => event.composedPath().find(node => node instanceof HTMLButtonElement && node !== surface && root.contains(node))
+    root.addEventListener('pointerdown', event => {
+      const target = buttonOf(event)
+      pressed = target && event.isPrimary ? { target, id: event.pointerId, x: event.clientX, y: event.clientY } : null
+    }, true)
+    root.addEventListener('pointerup', event => {
+      const press = pressed; pressed = null
+      if (!press || press.id !== event.pointerId || buttonOf(event) !== press.target || press.target.disabled ||
+          Math.hypot(event.clientX - press.x, event.clientY - press.y) > 12) return
+      // The late click is hit-tested again and may land on whatever the
+      // action revealed (e.g. the sheet's close button): match by place.
+      activated = { x: event.clientX, y: event.clientY, until: performance.now() + 700 }
+      press.target.click()
+    }, true)
+    root.addEventListener('pointercancel', () => { pressed = null }, true)
+    root.addEventListener('click', event => {
+      if (!event.isTrusted || !activated || performance.now() > activated.until ||
+          Math.hypot(event.clientX - activated.x, event.clientY - activated.y) > 24) return
+      activated = null; event.preventDefault(); event.stopImmediatePropagation()
+    }, true)
+    // The site's player has its own (fullscreen) touch handlers that cancel
+    // touches; nothing aimed at the add-on layer reaches them.
+    for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'pointerdown', 'pointermove', 'pointerup', 'pointercancel',
+      'mousedown', 'mousemove', 'mouseup', 'click', 'dblclick', 'contextmenu', 'wheel', 'keydown', 'keyup', 'keypress'])
+      overlay.addEventListener(type, event => event.stopPropagation(), { passive: true })
+    player.setAttribute('data-pb-bili-touch', '')
+    bind(); show()
+    return { element: overlay, mode, dispose() {
+      observer.disconnect(); clearTimeout(qualityTimer); clearTimeout(hideTimer); clearTimeout(feedbackTimer); clearTimeout(longTimer)
+      restoreBoost()
+      if (video) for (const event of events) video.removeEventListener(event, sync)
+      video = null; qualityNodes = []; contact = previousTap = scrub = null
+      player?.removeAttribute('data-pb-bili-touch'); overlay.remove()
+    } }
   }
   async function watch(r) {
     const token = epoch
-    const [root, data] = await Promise.all([waitPlayer(), send('details', { bvid: r.bvid })])
-    if (!current() || token !== epoch) return
-    player = root; mark(player, 'data-pb-bili-player')
-    const area = shell('video'), slot = h('div', { class: 'player-slot', 'aria-label': 'B站官方播放器' })
-    const details = h('section', { class: 'details' }, [h('h1', { class: 'video-title', text: core.text(data.title) }),
-      h('p', { class: 'quiet', text: [core.text(data.owner?.name, 80), core.count(data.stat?.view) + '播放'].join(' · ') }),
-      h('p', { class: 'description', text: core.text(data.desc, 16000) })])
-    const parts = h('div', { class: 'parts', 'aria-label': '分集' })
-    for (const part of (data.pages || []).slice(0, 1000)) parts.append(h('a', {
-      href: 'https://www.bilibili.com/video/' + r.bvid + '/?p=' + part.page, class: 'part',
-      'aria-current': part.page === r.part ? 'page' : null, text: 'P' + part.page + ' ' + core.text(part.part, 200),
-    }))
-    if (parts.children.length > 1) details.append(parts)
+    const slot = h('div', { class: 'player-slot', 'aria-label': 'B站官方播放器' }, [h('div', { class: 'slot-loading' }, [h('span', { class: 'spinner' }), h('span', { text: '正在准备播放器' })])])
+    const details = h('section', { class: 'details', 'aria-busy': 'true' }, [h('div', { class: 'line title' }), h('div', { class: 'line' }), h('div', { class: 'line short' })])
     const comments = h('section', { class: 'comments', 'data-mobile-hidden': '', 'aria-label': '评论区' })
-    const select = h('select', { 'aria-label': '评论排序' }, [h('option', { value: 'hot', text: '热度' }), h('option', { value: 'time', text: '时间' })])
+    const sort = h('div', { class: 'chips small', role: 'group', 'aria-label': '评论排序' })
+    let order = 'hot'
+    const commentTitle = h('h2', { text: '评论' })
     const commentList = h('div', { class: 'comment-list' }), commentRows = h('div'), status = message('正在加载评论')
-    let page = 1, busy = false
-    const more = button('加载更多评论', () => load(false), { class: 'more' })
-    comments.append(h('header', { class: 'comment-head' }, [h('h2', { text: '评论' }), select]), commentList)
+    commentRows.append(...Array.from({ length: 3 }, () => h('div', { class: 'comment skeleton', 'aria-hidden': 'true' }, [h('span', { class: 'avatar' }),
+      h('div', { class: 'comment-main' }, [h('div', { class: 'line short' }), h('div', { class: 'line' })])])))
+    const more = button('加载更多评论', () => load(false), { class: 'more' }); more.hidden = true
+    comments.append(h('header', { class: 'comment-head' }, [commentTitle, sort]), commentList)
     commentList.append(commentRows, status, more)
+    const tabs = h('div', { class: 'portrait-tabs chips', role: 'group' })
+    for (const [key, label] of [['details', '详情'], ['comments', '评论']]) {
+      const item = button(label, () => {
+        details.toggleAttribute('data-mobile-hidden', key !== 'details'); comments.toggleAttribute('data-mobile-hidden', key !== 'comments')
+        for (const child of tabs.children) child.setAttribute('aria-pressed', String(child === item))
+        scheduleViewport()
+      }, { class: 'chip', 'aria-pressed': String(key === 'details') }); tabs.append(item)
+    }
+    main.replaceChildren(h('div', { class: 'watch' }, [h('div', { class: 'watch-left' }, [slot, tabs, details]), comments]))
+    resize.observe(slot)
+    let page = 1, busy = false, aid = ''
     async function load(reset) {
-      if (busy || !current()) return
-      busy = true; more.disabled = true; select.disabled = true
+      if (busy || !current() || !aid) return
+      busy = true; more.disabled = true
+      for (const chip of sort.children) chip.disabled = true
       if (reset) { page = 1; commentRows.replaceChildren(); commentList.scrollTop = 0 }
       try {
-        const response = await send('comments', { aid: String(data.aid), page, order: select.value })
+        const response = await send('comments', { aid, page, order })
         if (!current() || token !== epoch) return
+        if (page === 1) commentRows.replaceChildren()
         const rows = response.replies || []
-        for (const row of rows.slice(0, 20)) commentRows.append(renderComment(row, String(data.aid)))
+        if (page === 1 && response.page?.count) commentTitle.textContent = '评论 ' + core.count(response.page.count)
+        for (const row of rows.slice(0, 20)) commentRows.append(renderComment(row, aid))
         if (commentRows.children.length > 80) {
           const top = commentList.getBoundingClientRect().top
           const anchor = [...commentRows.children].find(node => node.getBoundingClientRect().bottom > top)
@@ -520,106 +727,156 @@
           }
         }
         status.textContent = rows.length ? '' : page === 1 ? '暂无评论，或需要在原版完成登录' : '已显示全部评论'
-        status.className = 'status'; more.hidden = rows.length < 10; page++
-      } catch (error) { status.textContent = error.message; status.className = 'status error'; more.textContent = '重试评论' }
-      finally { busy = false; more.disabled = false; select.disabled = false }
+        status.className = 'status'; more.hidden = rows.length < 10; more.textContent = '加载更多评论'; page++
+      } catch (error) {
+        if (page === 1) commentRows.replaceChildren()
+        status.textContent = error.message; status.className = 'status error'; more.textContent = '重试评论'; more.hidden = false
+      } finally { busy = false; more.disabled = false; for (const chip of sort.children) chip.disabled = false }
     }
-    select.addEventListener('change', () => load(true))
-    const tabs = h('div', { class: 'portrait-tabs' })
-    for (const [key, label] of [['details', '详情'], ['comments', '评论']]) {
-      const item = button(label, () => {
-        details.toggleAttribute('data-mobile-hidden', key !== 'details'); comments.toggleAttribute('data-mobile-hidden', key !== 'comments')
-        for (const child of tabs.children) child.setAttribute('aria-pressed', String(child === item))
-        scheduleViewport()
-      }, { 'aria-pressed': String(key === 'details') }); tabs.append(item)
+    for (const [key, label] of [['hot', '热度'], ['time', '时间']]) {
+      const chip = button(label, () => {
+        if (order === key) return
+        order = key; for (const child of sort.children) child.setAttribute('aria-pressed', String(child === chip)); load(true)
+      }, { class: 'chip', 'aria-pressed': String(key === order) })
+      sort.append(chip)
     }
-    const tools = mediaTools(player); disposers.push(tools.dispose)
-    area.append(h('div', { class: 'watch' }, [h('div', { class: 'watch-left' }, [slot, tools.element, tabs, details]), comments]))
-    resize.observe(slot)
-    playerWatcher = new MutationObserver(records => {
-      if (records.some(record => record.target === player || record.target.matches('.bpx-player-container'))) nativeFullscreen()
-    }); playerWatcher.observe(player, { attributes: true, subtree: true, attributeFilter: ['class'] })
-    activate(); await load(false)
+    const fill = data => {
+      details.removeAttribute('aria-busy')
+      const stats = h('div', { class: 'stats' }, [
+        h('span', {}, [icon('circle-play'), core.count(data.stat?.view) || '0']),
+        h('span', {}, [icon('thumbs-up'), core.count(data.stat?.like) || '0']),
+        h('span', {}, [icon('message-square'), core.count(data.stat?.danmaku) || '0'])])
+      const description = core.text(data.desc, 16000).trim()
+      const children = [h('h1', { class: 'video-title', text: core.text(data.title) }),
+        h('div', { class: 'owner-row' }, [avatar(data.owner?.face), h('div', {}, [h('p', { class: 'owner-name', text: core.text(data.owner?.name, 80) }),
+          h('p', { class: 'quiet', text: core.ago(data.pubdate) })])]), stats]
+      const parts = h('div', { class: 'parts', 'aria-label': '分集' })
+      for (const part of (data.pages || []).slice(0, 1000)) parts.append(h('a', {
+        href: 'https://www.bilibili.com/video/' + r.bvid + '/?p=' + part.page, class: 'part',
+        'aria-current': part.page === r.part ? 'page' : null, text: 'P' + part.page + ' ' + core.text(part.part, 200),
+      }))
+      if (parts.children.length > 1) children.push(h('h2', { class: 'parts-title', text: '分集 · ' + parts.children.length }), parts)
+      if (description && description !== '-') {
+        const text = h('p', { class: 'description', 'data-clamped': '', text: description })
+        children.push(text)
+        if (description.length > 90 || description.split('\n').length > 3) children.push(button('展开简介', event => {
+          const open = text.toggleAttribute('data-clamped'); event.currentTarget.textContent = open ? '展开简介' : '收起简介'
+        }, { class: 'text-button' }))
+      }
+      details.replaceChildren(...children)
+      // Bring the current part into view horizontally only; scrollIntoView
+      // would also scroll the details column.
+      const active = parts.querySelector('[aria-current="page"]')
+      if (active) requestAnimationFrame(() => { parts.scrollLeft = active.offsetLeft - parts.offsetLeft - 16 })
+    }
+    const detailsReady = (async function loadDetails() {
+      try {
+        const data = await send('details', { bvid: r.bvid })
+        if (!current() || token !== epoch) return
+        stamp('data'); fill(data); aid = String(data.aid); await load(false)
+      } catch (error) {
+        if (!current() || token !== epoch) return
+        details.removeAttribute('aria-busy')
+        details.replaceChildren(stateView('circle-alert', error.message, [button('重试', () => { details.replaceChildren(); loadDetails() }, { class: 'primary' })], true))
+        commentRows.replaceChildren(); status.textContent = ''
+      }
+    })()
+    const playerReady = (async () => {
+      try {
+        const root = await waitPlayer()
+        if (!current() || token !== epoch) return
+        player = root; mark(player, 'data-pb-bili-player')
+        slot.replaceChildren()
+        touch = touchPlayer(); disposers.push(() => { touch?.dispose(); touch = null })
+        activate(); stamp('player')
+      } catch (error) { if (current() && token === epoch) notify(error.message) }
+    })()
+    await Promise.all([detailsReady, playerReady])
+  }
+  function settingRow(title, detail, control) {
+    return h('div', { class: 'setting-row' }, [h('div', {}, [h('p', { class: 'setting-title', text: title }), detail ? h('p', { class: 'quiet', text: detail }) : null]), control])
   }
   async function account(kind) {
-    const area = shell(kind), page = h('div', { class: 'scroll page' }), section = h('div', { class: 'profile' })
-    page.append(section); area.append(page)
+    const page = h('div', { class: 'scroll page' }), section = h('div', { class: 'profile' })
+    page.append(section); main.replaceChildren(page)
     section.append(h('h1', { text: kind === 'settings' ? '插件设置' : '我' }))
     if (kind === 'me') {
-      const status = message('正在读取登录状态'); section.append(status)
+      const card = h('div', { class: 'card-group' }, [h('div', { class: 'profile-row' }, [h('span', { class: 'avatar large skeleton' }),
+        h('div', {}, [h('div', { class: 'line' }), h('div', { class: 'line short' })])])])
+      section.append(card)
       try {
         const data = await send('account'); if (!current()) return
-        status.remove()
-        const row = h('div', { class: 'profile-row' })
-        if (data.picture) row.append(h('img', { class: 'avatar', src: data.picture, alt: '' }))
-        row.append(h('div', {}, [h('h2', { text: data.loggedIn ? data.name : '尚未登录' }), h('p', { class: 'quiet', text: '使用 B 站网页的账号状态' })]))
-        section.append(row, h('div', { class: 'account-links' }, [
-          h('a', { href: 'https://passport.bilibili.com/login?gourl=' + encodeURIComponent('https://www.bilibili.com/?pb_bili_view=me'), text: data.loggedIn ? '官方账号页面' : '前往官方登录' }),
-          ...(data.space ? [h('a', { href: data.space, text: '打开个人空间（原版）' })] : []),
+        const row = h('div', { class: 'profile-row' }, [avatar(data.picture, 'large'), h('div', {}, [h('h2', { text: data.loggedIn ? data.name : '尚未登录' }),
+          h('p', { class: 'quiet', text: '使用 B 站网页的账号状态' })])])
+        card.replaceChildren(row)
+        section.append(h('div', { class: 'card-group links' }, [
+          h('a', { class: 'setting-row link', href: 'https://passport.bilibili.com/login?gourl=' + encodeURIComponent('https://www.bilibili.com/?pb_bili_view=me') },
+            [h('p', { class: 'setting-title', text: data.loggedIn ? '官方账号页面' : '前往官方登录' }), icon('external-link')]),
+          ...(data.space ? [h('a', { class: 'setting-row link', href: data.space }, [h('p', { class: 'setting-title', text: '打开个人空间（原版）' }), icon('external-link')])] : []),
         ]))
-      } catch (error) { status.textContent = error.message; status.className = 'status error' }
+      } catch (error) { card.replaceChildren(stateView('circle-alert', error.message, [], true)) }
+    } else {
+      const clear = button('清除', async () => { settings.recent = []; await chrome.storage.local.set({ recent: [] }).catch(() => {}); clear.disabled = true; clear.textContent = '已清除' },
+        { class: 'pill', disabled: !settings.recent.length })
+      section.append(h('div', { class: 'card-group' }, [
+        settingRow('返回原版', '关闭精简界面，回到原版网页；原版页面右下角可重新启用', button('返回原版', original, { class: 'pill danger' })),
+        settingRow('搜索记录', settings.recent.length ? '已保存 ' + settings.recent.length + ' 条，仅存在本机' : '仅存在本机', clear)]),
+      h('div', { class: 'card-group about' }, [h('p', { class: 'setting-title', text: 'Pb Bilibili ' + chrome.runtime.getManifest().version }),
+        h('p', { class: 'quiet', text: '非哔哩哔哩官方扩展。不改变账号的播放权限与清晰度；收藏、历史和关注列表尚未接入。' })]))
     }
-    section.append(h('section', { class: 'section settings-list' }, [
-      h('h2', { text: 'Pb Bilibili' }), h('p', { class: 'quiet', text: '原型 0.1.0 · 非哔哩哔哩官方扩展' }),
-      button('关闭精简界面，返回原版', original), h('p', { class: 'quiet', text: '不改变账号的播放权限与清晰度。收藏、历史和关注列表尚未接入。' }),
-    ])); activate()
+    activate()
   }
   function cleanup() {
     if (disposed) return
     disposed = true; epoch++; abort()
     firstListing = null; document.documentElement.removeAttribute('data-pb-bili-preparing')
-    closeFullscreen?.(); closeFullscreen = null; fullscreenTarget = null
-    resize?.disconnect(); watcher?.disconnect(); playerWatcher?.disconnect()
+    resize?.disconnect(); watcher?.disconnect()
     for (const dispose of disposers.splice(0)) dispose()
     cancelAnimationFrame(frame); clearTimeout(pendingScan)
     removeEventListener('resize', scheduleViewport); visualViewport?.removeEventListener('resize', scheduleViewport)
-    document.removeEventListener('fullscreenchange', nativeFullscreen)
-    for (const node of tagged) for (const attribute of ['data-pb-bili-hidden', 'data-pb-bili-ancestor', 'data-pb-bili-player']) node.removeAttribute(attribute)
+    document.removeEventListener('fullscreenchange', fullscreenChanged)
+    for (const node of tagged) for (const attribute of ['data-pb-bili-hidden', 'data-pb-bili-ancestor', 'data-pb-bili-player', 'data-pb-bili-dialog']) node.removeAttribute(attribute)
     tagged.clear(); document.documentElement.removeAttribute('data-pb-bili-active'); document.documentElement.removeAttribute('data-pb-bili-fullscreen')
     for (const key of ['x', 'y', 'w', 'h']) document.documentElement.style.removeProperty('--pb-player-' + key)
     host?.remove(); recovery?.remove()
     document.dispatchEvent(new CustomEvent('pb-bili-restore-identity'))
   }
   async function start() {
-    let earlySettings = null
-    // A cold rule installation can race the first navigation. Replace that
-    // document with our local page, never stop/rewrite the site's parser.
-    if (!appMode && initialRoute.kind !== 'video') {
-      earlySettings = await send('bootstrap')
-      if (!current()) return
-      if (earlySettings.enabled) {
-        const key = 'pb-bili-light-redirect', now = Date.now()
-        if (now - Number(sessionStorage.getItem(key) || 0) < 10000) throw new Error('独立页面重复跳转，已停止重试，可返回原版')
-        sessionStorage.setItem(key, String(now)); location.replace(core.canonical(siteAddress())); return
-      }
+    stamp('script')
+    const assets = loadAssets()
+    const stored = readSettings()
+    if (!appMode && initialRoute.kind === 'video') document.documentElement.setAttribute('data-pb-bili-preparing', '')
+    const r = core.route(siteAddress())
+    // The list request does not wait for styles or the document: start it now.
+    if (appMode && r.kind === 'home' || appMode && r.kind === 'search' && r.keyword) {
+      const keyword = r.keyword || '', order = r.order || 'totalrank'
+      firstListing = { key: JSON.stringify([r.kind, keyword, order]),
+        promise: send(r.kind, { page: 1, keyword, order }).then(data => ({ data }), error => ({ error })) }
+    }
+    settings = await stored
+    if (!current()) return
+    // The static ruleset normally redirects home/search before the site
+    // loads. If it did not (ruleset not active yet), open the light page
+    // directly; it is a web-accessible resource for these sites.
+    if (!appMode && r.kind !== 'video' && settings.enabled) {
+      const key = 'pb-bili-light-redirect', now = Date.now()
+      if (now - Number(sessionStorage.getItem(key) || 0) < 10000) throw new Error('独立页面重复跳转，已停止重试，可返回原版')
+      sessionStorage.setItem(key, String(now)); location.replace(core.lightURL(siteAddress(), appDocument)); return
     }
     const documentReady = document.readyState === 'loading' ? new Promise(resolve => {
       const ready = () => resolve()
       document.addEventListener('DOMContentLoaded', ready, { once: true })
       disposers.push(() => document.removeEventListener('DOMContentLoaded', ready))
     }) : Promise.resolve()
-    const bodyReady = document.body ? Promise.resolve() : new Promise(resolve => {
-      const observer = new MutationObserver(() => { if (document.body) { observer.disconnect(); resolve() } })
-      observer.observe(document.documentElement, { childList: true })
-      disposers.push(() => observer.disconnect())
-    })
-    // Early home takeover grew the original homepage's retained DOM in A/B.
-    // Keep its published ordering; search/other routes can prepare in parallel.
-    const conservativeHome = !appMode && ['home', 'me', 'settings'].includes(initialRoute.kind)
-    if (conservativeHome) { await documentReady; if (!current()) return }
-    const settingsReady = earlySettings ? Promise.resolve(earlySettings) : send('bootstrap')
-    const readCss = () => fetch(chrome.runtime.getURL('ui.css')).then(r => r.text())
-    const [settings, css] = await Promise.all([settingsReady, conservativeHome ? settingsReady.then(readCss) : readCss(), bodyReady])
-    if (!current()) return
-    bootstrap = settings
-    if (!bootstrap.enabled) {
+    if (!settings.enabled) {
+      document.documentElement.removeAttribute('data-pb-bili-preparing')
       await documentReady
       if (!current()) return
       document.dispatchEvent(new CustomEvent('pb-bili-restore-identity'))
       if (appMode) { location.replace(siteAddress()); return }
       recovery = h('aside', { id: 'pb-bili-recovery' }, [button('启用 Pb Bilibili', async () => {
         await send('setEnabled', { enabled: true }); try { sessionStorage.removeItem('pb-bili-original') } catch (_) {}; location.reload()
-      })]); document.body.append(recovery); return
+      }, { class: 'primary' })]); document.body.append(recovery); return
     }
     if (!appMode) try {
       if (sessionStorage.getItem('pb-bili-original') === '1') {
@@ -640,32 +897,30 @@
         sessionStorage.setItem(key, String(stamp)); location.replace(target); return
       }
     }
-    const r = core.route(siteAddress())
     if (appMode) document.title = (r.kind === 'search' ? core.text(r.keyword, 100).replace(/\s+/g, ' ').trim() || '搜索' :
       { home: '主页', me: '我', settings: '插件设置' }[r.kind]) + ' - Pb Bilibili'
-    if (appMode && r.kind === 'home' || r.kind === 'search' && r.keyword) {
-      const keyword = r.keyword || '', order = r.order || 'totalrank'
-      firstListing = { key: JSON.stringify([r.kind, keyword, order]),
-        promise: send(r.kind, { page: 1, keyword, order }).then(data => ({ data }), error => ({ error })) }
-    }
-    if (!conservativeHome) document.documentElement.setAttribute('data-pb-bili-preparing', '')
-    // Keep the site's parser/hydration shape intact. Only data and addon CSS
-    // are prefetched early; the visible app is mounted at the document boundary.
-    await documentReady
+    // Keep the site's parser/hydration intact: the add-on host is mounted at
+    // once (under <html> if <body> is not parsed yet) and covers the original
+    // page while it keeps loading beneath it.
+    const loaded = await assets
     if (!current()) return
-    sheet = new CSSStyleSheet(); sheet.replaceSync(css)
+    sheet = new CSSStyleSheet(); sheet.replaceSync(loaded.css); icons = loaded.icons
     // shell() may replace its content, but not this one per-document sheet.
     shell(r.kind); shadow.adoptedStyleSheets = [sheet]
-    if (!conservativeHome) host.style.visibility = ''
+    host.style.visibility = ''
     document.documentElement.removeAttribute('data-pb-bili-preparing')
-    main.append(message(r.kind === 'video' ? '正在准备官方播放器' : '正在加载'))
+    stamp('shell')
     scheduleViewport()
     addEventListener('resize', scheduleViewport); visualViewport?.addEventListener('resize', scheduleViewport)
-    document.addEventListener('fullscreenchange', nativeFullscreen)
+    document.addEventListener('fullscreenchange', fullscreenChanged)
     if (r.kind === 'home' || r.kind === 'search') await listing(r)
     else if (r.kind === 'video') await watch(r)
     else await account(r.kind)
   }
+  // Touches on the original site (outside the add-on) count as user intent
+  // for a dialog that follows them.
+  const intent = event => { if (host && !event.composedPath().some(node => node === host || node?.id === 'pb-bili-touch')) nativeIntent = performance.now() }
+  document.addEventListener('pointerdown', intent, true); disposers.push(() => document.removeEventListener('pointerdown', intent, true))
   addEventListener('pagehide', () => { if (player) player.querySelectorAll('video').forEach(v => v.pause()); cleanup() }, { once: true })
   addEventListener('pageshow', event => { if (event.persisted && ownedOnce) location.reload() })
   document.addEventListener('pb-bili-history', () => { if (current()) location.reload() })

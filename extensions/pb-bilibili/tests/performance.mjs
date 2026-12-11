@@ -43,7 +43,7 @@ try {
       }, null, { timeout: 30000 })
       entry.shellMs = performance.now() - at
       // An API timeout followed by the bounded SSR fallback may take 30s.
-      await page.locator('#pb-bili-host').locator('.card').first().waitFor({ timeout: 40000 })
+      await page.locator('#pb-bili-host').locator('.card[href]').first().waitFor({ timeout: 40000 })
       entry.dataMs = performance.now() - at
       await page.waitForLoadState('domcontentloaded', { timeout: 30000 })
       entry.documentMilestoneMs = performance.now() - at
@@ -51,7 +51,7 @@ try {
       entry.document = await page.evaluate(() => ({ readyState: document.readyState,
         scripts: document.scripts.length, resources: performance.getEntriesByType('resource').length,
         scriptResources: performance.getEntriesByType('resource').filter(r => r.initiatorType === 'script').length,
-        cards: document.querySelector('#pb-bili-host')?.shadowRoot.querySelectorAll('.card').length,
+        cards: document.querySelector('#pb-bili-host')?.shadowRoot.querySelectorAll('.card[href]').length,
         dataSource: document.querySelector('#pb-bili-host')?.shadowRoot.querySelector('.grid')?.dataset.source || 'unrecorded',
       }))
       entry.dom = await session.send('Memory.getDOMCounters')

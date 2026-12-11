@@ -6,7 +6,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const vm = require('node:vm')
 test('worker scopes native document IDs, rejects fetch proxies and retires cancelled requests', async () => {
-  const root = path.join(__dirname, '..'), listeners = {}, requested = [], rules = []
+  const root = path.join(__dirname, '..'), listeners = {}, requested = [], rules = [], rulesets = []
   const context = vm.createContext({ console, URL, URLSearchParams, AbortController, TextDecoder, Uint8Array, setTimeout, clearTimeout,
     navigator: { userAgent: 'Chrome/150.0.7871.256' },
     chrome: { runtime: { id: 'test-extension', getURL: file => 'chrome-extension://test-extension/' + file,
@@ -14,7 +14,8 @@ test('worker scopes native document IDs, rejects fetch proxies and retires cance
       onMessage: { addListener(fn) { listeners.message = fn } } },
       storage: { local: { get: async () => ({ enabled: true }), set: async () => {} } },
       declarativeNetRequest: { updateDynamicRules: async value => rules.push({ ...value, scope: 'dynamic' }),
-        updateSessionRules: async value => rules.push({ ...value, scope: 'session' }) },
+        updateSessionRules: async value => rules.push({ ...value, scope: 'session' }),
+        updateEnabledRulesets: async value => rulesets.push(value) },
       windows: { getCurrent: async () => ({ width: 568, height: 1210 }) },
       tabs: { onRemoved: { addListener(fn) { listeners.removed = fn } } } },
     fetch: async (url, options) => {
@@ -27,12 +28,15 @@ test('worker scopes native document IDs, rejects fetch proxies and retires cance
   context.importScripts = (...names) => names.forEach(name => vm.runInContext(fs.readFileSync(path.join(root, name), 'utf8'), context))
   vm.runInContext(fs.readFileSync(path.join(root, 'background.js'), 'utf8'), context)
   await vm.runInContext('ready', context)
-  const installed = rules.flatMap(value => value.addRules)
-  assert.equal(installed.length, 9)
-  assert.ok(rules.find(value => value.scope === 'dynamic').addRules.every(rule => rule.action.type !== 'redirect'))
+  const installed = rules.flatMap(value => value.addRules || [])
+  assert.equal(installed.length, 6)
+  assert.ok(installed.every(rule => rule.action.type !== 'redirect'), 'redirects belong to the static ruleset')
+  // Earlier builds' session redirects and dynamic rules are retired.
+  assert.equal(JSON.stringify(rules.find(value => value.scope === 'session').removeRuleIds), '[6,10,11,12]')
+  assert.equal(JSON.stringify(rulesets), '[{"enableRulesetIds":["light_pages"]}]')
   const documentRules = installed.filter(r => r.condition.resourceTypes.includes('main_frame')).map(r => new RegExp(r.condition.regexFilter))
-  for (const url of ['https://www.bilibili.com/', 'https://m.bilibili.com/search?keyword=a',
-    'https://www.bilibili.com/video/BV1FR1azREux/?p=2', 'https://search.bilibili.com/all?keyword=b']) assert.ok(documentRules.some(r => r.test(url)))
+  for (const url of ['https://www.bilibili.com/', 'https://m.bilibili.com/search?keyword=a', 'https://www.bilibili.com/zh-Hans/video/BV1FR1azREux/',
+    'https://www.bilibili.com/video/BV1FR1azREux/?p=2', 'https://search.bilibili.com/all?keyword=b', 'https://search.bilibili.com/zh-Hans/all?keyword=b']) assert.ok(documentRules.some(r => r.test(url)))
   for (const url of ['https://www.bilibili.com/bangumi/play/ep1', 'https://www.bilibili.com/video/av123',
     'https://space.bilibili.com/', 'https://search.bilibili.com/all-else', 'https://www.bilibili.com.evil.test/']) assert.ok(!documentRules.some(r => r.test(url)))
   const sender = { id: 'test-extension', tab: { id: 1 }, documentId: 'ABCDEFAB-1234-ABCD-1234-ABCDEF123456', url: 'https://www.bilibili.com/' }
@@ -64,9 +68,28 @@ test('worker scopes native document IDs, rejects fetch proxies and retires cance
     assert.equal(listeners.message({ op: 'bootstrap' }, { ...app, url }, () => assert.fail()), false)
   }
   assert.equal(listeners.message({ op: 'bootstrap' }, { ...app, frameId: 1 }, () => assert.fail()), false)
-  const redirects = installed.filter(rule => rule.action.type === 'redirect')
+  // Static redirects carry the stable ID derived from the manifest key.
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json')))
+  const stableId = [...require('node:crypto').createHash('sha256').update(Buffer.from(manifest.key, 'base64')).digest().subarray(0, 16)]
+    .flatMap(x => [x >> 4, x & 15]).map(x => String.fromCharCode(97 + x)).join('')
+  assert.deepEqual(manifest.declarative_net_request.rule_resources, [{ id: 'light_pages', enabled: true, path: 'rules.json' }])
   const core = require('../core.js')
-  for (const url of ['https://www.bilibili.com/', 'https://www.bilibili.com/?pb_bili_view=me',
+  const staticRules = JSON.parse(fs.readFileSync(path.join(root, 'rules.json')))
+  // Video pages go straight to the locale path the site would reload into.
+  const video = staticRules.find(rule => rule.id === 13), videoPattern = new RegExp(video.condition.regexFilter)
+  const videoTarget = url => { const m = videoPattern.exec(url); return m && video.action.redirect.regexSubstitution.replace(/\\([0-9])/g, (_, n) => m[Number(n)] || '') }
+  assert.equal(videoTarget('https://www.bilibili.com/video/BV1FR1azREux/?p=2'), 'https://www.bilibili.com/zh-Hans/video/BV1FR1azREux/?p=2')
+  assert.equal(videoTarget('https://m.bilibili.com/video/BV1FR1azREux'), 'https://www.bilibili.com/zh-Hans/video/BV1FR1azREux/')
+  for (const url of ['https://www.bilibili.com/zh-Hans/video/BV1FR1azREux/', 'https://www.bilibili.com/video/av1/', 'https://www.bilibili.com/video/BV1FR1azREux/extra'])
+    assert.equal(videoTarget(url), null)
+  assert.equal(core.canonical(videoTarget('https://www.bilibili.com/video/BV1FR1azREux/?p=2&x=1')), 'https://www.bilibili.com/video/BV1FR1azREux/?p=2')
+  const redirects = staticRules.filter(rule => rule.id !== 13)
+  assert.ok(redirects.every(rule => rule.action.type === 'redirect' && rule.condition.resourceTypes.join() === 'main_frame' &&
+    rule.action.redirect.regexSubstitution.startsWith('chrome-extension://' + stableId + '/app.html?route=')))
+  for (const rule of redirects) rule.action.redirect.regexSubstitution = rule.action.redirect.regexSubstitution.replace(stableId, 'test-extension')
+  for (const url of ['https://www.bilibili.com/', 'https://www.bilibili.com/zh-Hans', 'https://www.bilibili.com/zh-Hans/?pb_bili_view=settings',
+    'https://search.bilibili.com/zh-Hans/all?keyword=a&order=click', 'https://search.bilibili.com/zh-Hans/video?keyword=b',
+    'https://www.bilibili.com/?pb_bili_view=me',
     'https://search.bilibili.com/all?keyword=%E4%B8%AD%E6%96%87%26test&order=pubdate', 'https://m.bilibili.com/search?keyword=test']) {
     const rule = redirects.find(rule => new RegExp(rule.condition.regexFilter).test(url))
     assert.ok(rule)
@@ -74,10 +97,11 @@ test('worker scopes native document IDs, rejects fetch proxies and retires cance
     const target = rule.action.redirect.regexSubstitution.replace(/\\([0-9])/g, (_, n) => groups[Number(n)] || '')
     assert.equal(core.appSource(target, 'chrome-extension://test-extension/app.html'), core.canonical(url))
   }
-  for (const url of ['https://www.bilibili.com/video/BV1FR1azREux/', 'https://www.bilibili.com/bangumi/play/ep1', 'https://search.bilibili.com/article'])
+  for (const url of ['https://www.bilibili.com/video/BV1FR1azREux/', 'https://www.bilibili.com/zh-Hans/video/BV1FR1azREux/',
+    'https://www.bilibili.com/bangumi/play/ep1', 'https://search.bilibili.com/article', 'https://www.bilibili.com/vi', 'https://space.bilibili.com/'])
     assert.ok(!redirects.some(rule => new RegExp(rule.condition.regexFilter).test(url)))
   await appCall({ op: 'listingMarkup', kind: 'search', keyword: 'new', order: 'pubdate', page: 2, id: '8' })
-  assert.equal(new URL(requested.at(-1)).pathname, '/video')
+  assert.equal(new URL(requested.at(-1)).pathname, '/zh-Hans/video')
   assert.equal(new URL(requested.at(-1)).searchParams.get('page'), '2')
   context.fetch = async () => new Response(JSON.stringify({ code: 0, data: { v_voucher: 'private-fixture-token' } }))
   await assert.rejects(vm.runInContext('fetchData("/x/web-interface/wbi/search/type", {}, undefined)', context),
@@ -86,4 +110,10 @@ test('worker scopes native document IDs, rejects fetch proxies and retires cance
   assert.equal((await vm.runInContext('fetchData("/x/web-interface/wbi/search/type", {}, undefined)', context)).result.length, 0)
   context.fetch = async () => new Response(JSON.stringify({ code: 0, data: {} }))
   await assert.rejects(vm.runInContext('fetchData("/x/web-interface/wbi/search/type", {}, undefined)', context), /列表数据暂不可用/)
+  // Turning the add-on off disables the static redirects and drops headers.
+  context.chrome.storage.local.get = async () => ({ enabled: false })
+  rules.length = 0; rulesets.length = 0
+  await vm.runInContext('reconfigure()', context)
+  assert.equal(JSON.stringify(rulesets), '[{"disableRulesetIds":["light_pages"]}]')
+  assert.equal(rules.flatMap(value => value.addRules || []).length, 0)
 })

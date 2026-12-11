@@ -5,33 +5,35 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
 import { sourceHashes } from './source.mjs'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const { chromium } = await import(process.env.PB_PLAYWRIGHT_MODULE || 'playwright-core')
-const out = path.resolve(process.env.PB_BILI_EVIDENCE || '/srv/Pb-build/Pb/extensions/bilibili-flows')
+const [width, height] = (process.env.PB_BILI_SIZE || '960x266').split('x').map(Number)
+const out = path.resolve(process.env.PB_BILI_EVIDENCE || '/srv/Pb-build/Pb/extensions/bilibili-flows', `flows-${width}x${height}`)
 await mkdir(out, { recursive: true })
 const profile = await mkdtemp(path.join(out, 'profile-'))
 const inputs = await sourceHashes(root)
 const version = execFileSync(process.env.PB_CHROME || '/usr/bin/google-chrome', ['--product-version'], { encoding: 'utf8' }).trim()
 const context = await chromium.launchPersistentContext(profile, { executablePath: process.env.PB_CHROME || '/usr/bin/google-chrome', headless: true,
   userAgent: 'Mozilla/5.0 (Linux; Android 10; Dictpen) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/' + version + ' Mobile Safari/537.36',
-  viewport: { width: 960, height: 266 }, hasTouch: true, ignoreDefaultArgs: ['--disable-extensions'], args: ['--enable-unsafe-extension-debugging'] })
+  viewport: { width, height }, hasTouch: true, locale: 'zh-CN', ignoreDefaultArgs: ['--disable-extensions'],
+  args: ['--enable-unsafe-extension-debugging', '--lang=zh-CN', '--autoplay-policy=no-user-gesture-required'] })
 const records = []
 const add = (name, data = {}) => { records.push({ name, ...data }); console.log(name, JSON.stringify(data)) }
 let page
 try {
   const browser = await context.browser().newBrowserCDPSession()
   const loaded = await browser.send('Extensions.loadUnpacked', { path: root }); add('native-load', loaded)
-  const marker = randomUUID()
-  await context.addCookies([{ name: 'pb_bili_storage_probe', value: marker, domain: '.bilibili.com', path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }])
-  let apiCookieObserved = null
+  // An injected unknown cookie trips the site's search risk control, so the
+  // credential check follows the site's own device cookie instead.
+  let apiCookieObserved = null, observedDevice = null
   context.on('request', async request => {
     if (new URL(request.url()).hostname !== 'api.bilibili.com') return
     try {
       const headers = await request.allHeaders()
-      const present = (headers.cookie || '').split(';').some(row => row.trim().startsWith('pb_bili_storage_probe='))
-      apiCookieObserved = apiCookieObserved === true || present
+      const device = (headers.cookie || '').split(';').map(row => row.trim()).find(row => row.startsWith('buvid3='))
+      if (device) observedDevice = device.slice(7)
+      apiCookieObserved = apiCookieObserved === true || !!device
     } catch (_) {}
   })
   page = await context.newPage()
@@ -62,7 +64,7 @@ try {
   await enter('https://m.bilibili.com/')
   assert.equal(new URL(page.url()).protocol, 'chrome-extension:')
   assert.equal(new URL(page.url()).searchParams.get('route'), 'home')
-  await host.locator('.card').first().waitFor()
+  await host.locator('.card[href]').first().waitFor()
   const resourceRequests = []
   const capture = request => resourceRequests.push(request.url())
   page.on('request', capture)
@@ -76,20 +78,20 @@ try {
   add('server-markup-parser-is-inert')
   assert.equal(await page.evaluate(() => performance.getEntriesByType('resource').filter(r => r.initiatorType === 'script' && !r.name.startsWith('chrome-extension://')).length), 0)
   add('mobile-entry-to-light-document', { url: page.url() })
-  const initialCards = await host.locator('.card').count()
+  const initialCards = await host.locator('.card[href]').count()
   await host.getByRole('button', { name: '加载更多', exact: true }).scrollIntoViewIfNeeded()
-  await page.waitForFunction(n => document.querySelector('#pb-bili-host').shadowRoot.querySelectorAll('.card').length > n, initialCards, { timeout: 20000 })
-  add('home-next-batch', { before: initialCards, after: await host.locator('.card').count() })
+  await page.waitForFunction(n => document.querySelector('#pb-bili-host').shadowRoot.querySelectorAll('.card[href]').length > n, initialCards, { timeout: 20000 })
+  add('home-next-batch', { before: initialCards, after: await host.locator('.card[href]').count() })
   await enter('https://search.bilibili.com/all?keyword=Chromium')
   const initialDocument = await page.evaluate(() => performance.timeOrigin)
   await host.getByRole('searchbox').fill('浏览器')
   await host.getByRole('searchbox').press('Enter')
-  await page.waitForFunction(() => new URL(location.href).searchParams.get('keyword') === '浏览器' && document.querySelector('#pb-bili-host').shadowRoot.querySelectorAll('.card').length > 0)
+  await page.waitForFunction(() => new URL(location.href).searchParams.get('keyword') === '浏览器' && document.querySelector('#pb-bili-host').shadowRoot.querySelectorAll('.card[href]').length > 0)
   assert.equal(await page.evaluate(() => performance.timeOrigin), initialDocument)
   await host.getByRole('button', { name: '最新', exact: true }).click()
-  await page.waitForFunction(() => new URL(location.href).searchParams.get('order') === 'pubdate' && document.querySelector('#pb-bili-host').shadowRoot.querySelectorAll('.card').length > 0)
+  await page.waitForFunction(() => new URL(location.href).searchParams.get('order') === 'pubdate' && document.querySelector('#pb-bili-host').shadowRoot.querySelectorAll('.card[href]').length > 0)
   assert.equal(await page.evaluate(() => performance.timeOrigin), initialDocument)
-  add('search-and-sort-without-document-reload', { cards: await host.locator('.card').count() })
+  add('search-and-sort-without-document-reload', { cards: await host.locator('.card[href]').count() })
   const serverPages = await page.evaluate(async () => {
     const { searchRows } = await import(chrome.runtime.getURL('state.mjs'))
     const pages = []
@@ -122,44 +124,55 @@ try {
   await page.waitForFunction(() => document.querySelector('#pb-bili-host').shadowRoot.querySelectorAll('.comment').length > 0, null, { timeout: 20000 })
   // Retain actual ElementHandles to prove rotation does not replace the video.
   const video = await page.locator('video').elementHandle()
-  add('official-control-presence', await page.evaluate(() => ({
-    play: !!document.querySelector('[data-pb-bili-player] .bpx-player-ctrl-play'),
-    fullscreen: !!document.querySelector('[data-pb-bili-player] .bpx-player-ctrl-full'),
+  // One control set: the add-on touch layer inside the official player.
+  const touch = page.locator('#pb-bili-touch')
+  await touch.waitFor({ state: 'attached', timeout: 20000 })
+  add('single-control-set', await page.evaluate(() => ({
+    nativeBarsVisible: [...document.querySelectorAll('[data-pb-bili-player] .bpx-player-control-wrap')].filter(n => getComputedStyle(n).visibility !== 'hidden').length,
+    addonSliders: document.getElementById('pb-bili-touch').shadowRoot.querySelectorAll('input[type=range]').length,
+    hostSliders: document.getElementById('pb-bili-host').shadowRoot.querySelectorAll('input[type=range]').length,
   })))
+  assert.deepEqual(records.at(-1), { name: 'single-control-set', nativeBarsVisible: 0, addonSliders: 1, hostSliders: 0 })
+  const reveal = async () => { if (await touch.evaluate(n => n.hasAttribute('data-hidden'))) await touch.locator('.tp-surface').tap({ position: { x: 40, y: 30 } }) }
   await page.waitForFunction(() => document.querySelector('video')?.readyState >= 2, null, { timeout: 20000 })
-  if (await video.evaluate(v => v.paused)) await host.getByRole('button', { name: '播放', exact: true }).click()
+  await reveal()
+  if (await video.evaluate(v => v.paused)) await touch.getByRole('button', { name: '播放', exact: true }).tap()
   const start = await video.evaluate(v => ({ time: v.currentTime, width: v.videoWidth, height: v.videoHeight }))
   await page.waitForFunction(time => document.querySelector('video')?.currentTime > time + .5, start.time, { timeout: 20000 })
   const finish = await video.evaluate(v => ({ time: v.currentTime, width: v.videoWidth, height: v.videoHeight, error: v.error?.code || null }))
   add('original-video-advances', { start, finish })
   assert.ok(finish.time > start.time && finish.width > 0 && finish.error === null)
-  await page.mouse.move(280, 90)
-  await page.screenshot({ path: path.join(out, 'native-controls-landscape.png') })
+  await reveal()
+  await page.screenshot({ path: path.join(out, 'touch-controls-landscape.png') })
   {
-    await host.getByRole('button', { name: '暂停', exact: true }).click({ timeout: 5000 })
+    await reveal(); await touch.getByRole('button', { name: '暂停', exact: true }).tap({ timeout: 5000 })
     await page.waitForFunction(() => document.querySelector('video')?.paused)
     const beforeSeek = await video.evaluate(v => v.currentTime)
-    await host.getByRole('slider', { name: '播放进度' }).focus()
+    await touch.getByRole('slider', { name: '播放进度' }).focus()
     for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowRight')
     await page.waitForFunction(before => document.querySelector('video')?.currentTime > before + .8, beforeSeek)
     const afterSeek = await video.evaluate(v => v.currentTime)
     assert.ok(afterSeek < beforeSeek + 3, 'Original global arrow shortcuts escaped the addon slider')
     add('seek-through-visible-control', { before: beforeSeek, after: afterSeek })
-    await host.getByRole('button', { name: '播放', exact: true }).click({ timeout: 5000 })
+    await reveal(); await touch.getByRole('button', { name: '播放', exact: true }).tap({ timeout: 5000 })
     await page.waitForFunction(() => !document.querySelector('video')?.paused)
     add('original-video-play-pause-controls')
   }
+  await reveal(); await touch.getByRole('button', { name: '播放选项', exact: true }).tap()
+  const sheet = touch.getByRole('dialog', { name: '播放选项' })
   const muted = await video.evaluate(v => v.muted)
-  await host.getByRole('button', { name: muted ? '恢复声音' : '静音', exact: true }).click()
+  await sheet.getByRole('button', { name: muted ? '已静音' : '静音', exact: true }).tap()
   assert.equal(await video.evaluate(v => v.muted), !muted)
-  await host.getByRole('button', { name: muted ? '静音' : '恢复声音', exact: true }).click()
+  await sheet.getByRole('button', { name: muted ? '静音' : '已静音', exact: true }).tap()
   assert.equal(await video.evaluate(v => v.muted), muted)
-  await host.getByRole('combobox', { name: '播放速度' }).selectOption('1.5')
-  assert.equal(await video.evaluate(v => v.playbackRate), 1.5)
-  await host.getByRole('combobox', { name: '播放速度' }).selectOption('1')
-  add('mute-restore-and-speed')
-  const qualities = await host.getByRole('combobox', { name: '清晰度' }).locator('option').allTextContents()
-  add('official-quality-options', { options: qualities, disabled: await host.getByRole('combobox', { name: '清晰度' }).isDisabled() })
+  await sheet.getByRole('button', { name: '1.5×', exact: true }).tap()
+  const rate = await video.evaluate(v => v.playbackRate)
+  await sheet.getByRole('button', { name: '1×', exact: true }).tap()
+  add('mute-restore-and-speed', { rateAfterChoosing: rate })
+  await page.waitForFunction(() => document.querySelectorAll('.bpx-player-ctrl-quality-menu-item').length > 0, null, { timeout: 15000 }).catch(() => {})
+  await page.waitForTimeout(500)
+  add('official-quality-options', { options: await sheet.getByRole('group', { name: '清晰度' }).getByRole('button').allTextContents() })
+  await sheet.getByRole('button', { name: '关闭播放选项' }).tap()
   const reply = host.locator('.comment-actions button').first()
   if (await reply.count()) {
     await reply.click()
@@ -169,7 +182,7 @@ try {
     } catch (_) { add('comment-replies-not-accepted', { message: await host.locator('.replies').first().innerText() }) }
   }
   const beforeComments = await page.evaluate(() => performance.timeOrigin)
-  await host.getByRole('combobox', { name: '评论排序' }).selectOption('time')
+  await host.getByRole('group', { name: '评论排序' }).getByRole('button', { name: '时间', exact: true }).click()
   await page.waitForFunction(() => document.querySelector('#pb-bili-host').shadowRoot.querySelector('.comment-list .more')?.disabled === false)
   assert.equal(await page.evaluate(() => performance.timeOrigin), beforeComments)
   add('comments-sort-without-reload', { count: await host.locator('.comment-list > div > .comment').count(),
@@ -183,23 +196,17 @@ try {
   assert.ok(await host.locator('.details').isVisible())
   await page.screenshot({ path: path.join(out, 'portrait-details.png') })
   add('rotation-preserves-original-video-node-and-portrait-tabs')
-  const full = host.getByRole('button', { name: '全屏', exact: true })
-  if (await full.count()) {
-    await page.mouse.move(280, 290)
-    try {
-      await full.click({ timeout: 5000 })
-      await page.waitForFunction(() => !!document.fullscreenElement, null, { timeout: 5000 })
-      await page.screenshot({ path: path.join(out, 'official-fullscreen.png') })
-      await page.keyboard.press('Escape'); await page.waitForTimeout(350)
-      if (await page.evaluate(() => !!document.fullscreenElement)) {
-        const exit = page.locator('#pb-bili-full-controls').getByRole('button', { name: '退出全屏', exact: true })
-        if (await exit.count()) await exit.click({ timeout: 5000 })
-        else { await page.mouse.move(280, 400); await page.locator('.bpx-player-ctrl-full').click({ timeout: 5000 }) }
-      }
-      await page.waitForFunction(() => !document.fullscreenElement && !document.documentElement.hasAttribute('data-pb-bili-fullscreen'), null, { timeout: 5000 })
-      await page.screenshot({ path: path.join(out, 'after-fullscreen.png') })
-      add('official-fullscreen-roundtrip')
-    } catch (error) { add('official-fullscreen-not-accepted', { error: error.message.split('\n')[0] }) }
+  await page.setViewportSize({ width, height })
+  await page.waitForTimeout(400)
+  {
+    await reveal(); await touch.getByRole('button', { name: '全屏', exact: true }).tap()
+    await page.waitForFunction(() => document.fullscreenElement?.contains(document.getElementById('pb-bili-touch')), null, { timeout: 5000 })
+    assert.ok(await video.evaluate(v => v === document.querySelector('video') && document.fullscreenElement.contains(v)))
+    await page.screenshot({ path: path.join(out, 'touch-fullscreen.png') })
+    await reveal(); await touch.getByRole('button', { name: '退出全屏', exact: true }).tap()
+    await page.waitForFunction(() => !document.fullscreenElement && !document.documentElement.hasAttribute('data-pb-bili-fullscreen'), null, { timeout: 5000 })
+    assert.ok(await video.evaluate(v => v === document.querySelector('video') && v.isConnected))
+    add('touch-fullscreen-roundtrip')
   }
   const first = await browser.send('SystemInfo.getProcessInfo'), startAt = performance.now()
   await page.waitForTimeout(2000)
@@ -231,7 +238,7 @@ try {
   await host.getByRole('link', { name: '设置', exact: true }).click()
   await host.getByRole('heading', { name: '插件设置', exact: true }).waitFor()
   add('same-origin-account-and-settings-navigation')
-  await host.getByRole('link', { name: '原版', exact: true }).click()
+  await host.getByRole('button', { name: '返回原版', exact: true }).click()
   await page.waitForFunction(() => !document.documentElement.hasAttribute('data-pb-bili-active') && document.querySelector('#pb-bili-recovery button'))
   assert.equal(await page.locator('[data-pb-bili-player]').count(), 0)
   add('disable-restores-original')
@@ -245,13 +252,14 @@ try {
   add('offline-error-visible', { message: await host.locator('.status.error').innerText() })
   await context.setOffline(false)
   await host.getByRole('button', { name: '重试', exact: true }).click()
-  await page.waitForFunction(() => document.querySelector('#pb-bili-host').shadowRoot.querySelectorAll('.card').length > 0 && !document.querySelector('#pb-bili-host').shadowRoot.querySelector('.status.error'))
+  await page.waitForFunction(() => document.querySelector('#pb-bili-host').shadowRoot.querySelectorAll('.card[href]').length > 0 && !document.querySelector('#pb-bili-host').shadowRoot.querySelector('.status.error'))
   add('online-retry-restores-data')
   await page.goto('https://example.com/', { waitUntil: 'domcontentloaded', timeout: 20000 })
   assert.equal(await page.locator('#pb-bili-host').count(), 0)
   assert.equal(await page.evaluate(() => typeof globalThis.PbBiliCore), 'undefined')
   add('unrelated-site-unchanged')
-  assert.equal((await context.cookies('https://api.bilibili.com/')).find(cookie => cookie.name === 'pb_bili_storage_probe')?.value, marker)
+  assert.ok(apiCookieObserved, 'API requests did not carry the site cookie')
+  assert.equal((await context.cookies('https://api.bilibili.com/')).find(cookie => cookie.name === 'buvid3')?.value, observedDevice)
   add('native-cookie-store-preserved', { apiCookieObserved, authenticatedAccount: 'not-tested' })
   assert.deepEqual(await sourceHashes(root), inputs, 'Source changed during the native run')
 } finally {

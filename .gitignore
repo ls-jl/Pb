@@ -56,3 +56,6 @@ tools/diagnostics/pen_kms_event_probe
 tools/diagnostics/pen_perf_capability
 tools/diagnostics/pen_proc_resource_snapshot
 tools/diagnostics/pen_egl_age_probe
+
+# Chrome writes indexed DNR rulesets into unpacked extensions.
+extensions/*/_metadata/

@@ -6,6 +6,12 @@ const running = new Map()
 const cancelledBefore = new Map()
 const ua = core.desktopUA(navigator.userAgent, navigator.platform)
 const appDocument = chrome.runtime.getURL('app.html')
+// Light-page redirects live in the static "light_pages" ruleset: Chromium
+// applies them from the first navigation after a browser restart, before this
+// worker has started. They are bound to the package, so a rollback to 0.1.0
+// cannot keep a redirect to a missing app.html. The desktop identity needs the
+// running engine's version, so header rules stay dynamic (they persist too).
+const locale = '(?:(?:zh-Hans|zh-Hant|zh-CN|zh-TW|zh-HK|en|en-US|ja|ko)/)?'
 async function configure() {
   enabled = (await chrome.storage.local.get('enabled')).enabled !== false
   if (!enabled) { for (const job of running.values()) job.abort(); running.clear() }
@@ -14,13 +20,13 @@ async function configure() {
     { header: 'Sec-CH-UA-Platform', operation: 'set', value: '"Linux"' }]
   const planned = !enabled ? [] : [
     { id: 1, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
-      regexFilter: '^https://(www|m|search)\\.bilibili\\.com/(\\?|$)', resourceTypes: ['main_frame'] } },
+      regexFilter: '^https://(www|m|search)\\.bilibili\\.com/' + locale.replace('/)?', '/?)?') + '(\\?|$)', resourceTypes: ['main_frame'] } },
     { id: 2, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
       requestDomains: ['api.bilibili.com'], initiatorDomains: ['www.bilibili.com', 'm.bilibili.com', 'search.bilibili.com', chrome.runtime.id], resourceTypes: ['xmlhttprequest'] } },
     { id: 3, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
-      regexFilter: '^https://(www|m)\\.bilibili\\.com/video/BV[^/?]+/?(\\?|$)', resourceTypes: ['main_frame'] } },
+      regexFilter: '^https://(www|m)\\.bilibili\\.com/' + locale + 'video/BV[^/?]+/?(\\?|$)', resourceTypes: ['main_frame'] } },
     { id: 4, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
-      regexFilter: '^https://(m\\.bilibili\\.com/search/?|search\\.bilibili\\.com/(all|video))(\\?|$)', resourceTypes: ['main_frame'] } },
+      regexFilter: '^https://(m\\.bilibili\\.com/search/?|search\\.bilibili\\.com/' + locale + '(all|video))(\\?|$)', resourceTypes: ['main_frame'] } },
     // MSE CDN requests must use the same identity as the page and play API.
     // Only Bilibili-initiated media requests to its video CDN are affected.
     { id: 5, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
@@ -28,19 +34,11 @@ async function configure() {
       resourceTypes: ['media', 'xmlhttprequest'] } },
     { id: 6, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
       requestDomains: ['www.bilibili.com', 'search.bilibili.com'], initiatorDomains: [chrome.runtime.id], resourceTypes: ['xmlhttprequest'] } },
-    { id: 10, priority: 2, action: { type: 'redirect', redirect: { regexSubstitution: appDocument + '?route=home&\\3' } }, condition: {
-      regexFilter: '^https://(www|m)\\.bilibili\\.com/(\\?(.*))?$', resourceTypes: ['main_frame'] } },
-    { id: 11, priority: 2, action: { type: 'redirect', redirect: { regexSubstitution: appDocument + '?route=search&\\2' } }, condition: {
-      regexFilter: '^https://search\\.bilibili\\.com/(all|video)?(?:\\?(.*))?$', resourceTypes: ['main_frame'] } },
-    { id: 12, priority: 2, action: { type: 'redirect', redirect: { regexSubstitution: appDocument + '?route=search&\\1' } }, condition: {
-      regexFilter: '^https://m\\.bilibili\\.com/search/?(?:\\?(.*))?$', resourceTypes: ['main_frame'] } },
   ]
-  // Keep new redirects session-scoped: Chrome clears them on extension
-  // upgrades/downgrades, so rolling back to 0.1.0 cannot retain a missing app URL.
-  const session = { removeRuleIds: [6, 10, 11, 12], addRules: planned.filter(rule => rule.id >= 6) }
-  if (!enabled) await chrome.declarativeNetRequest.updateSessionRules(session)
-  await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [1, 2, 3, 4, 5, 6, 10, 11, 12], addRules: planned.filter(rule => rule.id < 6) })
-  if (enabled) await chrome.declarativeNetRequest.updateSessionRules(session)
+  // Earlier builds kept redirects 10-12 (and rule 6) as session rules.
+  await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [6, 10, 11, 12] })
+  await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [1, 2, 3, 4, 5, 6, 10, 11, 12], addRules: planned })
+  await chrome.declarativeNetRequest.updateEnabledRulesets(enabled ? { enableRulesetIds: ['light_pages'] } : { disableRulesetIds: ['light_pages'] })
   return enabled
 }
 let ready = Promise.resolve()
@@ -99,7 +97,9 @@ async function execute(message, sender, signal) {
   const page = Math.max(1, Math.min(100, Math.floor(Number(message.page) || 1)))
   if (message.op === 'listingMarkup') {
     if (!['home', 'search'].includes(message.kind) || (message.kind === 'home' && page !== 1)) throw new Error('不支持的列表回退')
-    const url = new URL(message.kind === 'home' ? 'https://www.bilibili.com/' : 'https://search.bilibili.com/video')
+    // The site redirects unprefixed pages to its locale path; fetch that
+    // directly so redirects can stay refused.
+    const url = new URL(message.kind === 'home' ? 'https://www.bilibili.com/zh-Hans/' : 'https://search.bilibili.com/zh-Hans/video')
     if (message.kind === 'search') {
       const keyword = String(message.keyword || '').trim().slice(0, 100)
       if (!keyword) throw new Error('请输入搜索内容')

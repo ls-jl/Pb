@@ -64,3 +64,25 @@ test('manifest has independent stable identity, bounded host access and no remot
   const isolated = manifest.content_scripts.filter(s => s.world === 'ISOLATED').flatMap(s => s.js)
   assert.ok(!main.some(file => isolated.includes(file)), 'Chrome can deduplicate a script URL between worlds')
 })
+test('locale-prefixed site paths keep the same routes as bare paths', () => {
+  for (const [localized, bare] of [['https://www.bilibili.com/zh-Hans', 'https://www.bilibili.com/'],
+    ['https://www.bilibili.com/zh-Hans/?pb_bili_view=me', 'https://www.bilibili.com/?pb_bili_view=me'],
+    ['https://search.bilibili.com/zh-Hans/all?keyword=a&order=click', 'https://search.bilibili.com/all?keyword=a&order=click'],
+    ['https://www.bilibili.com/en/video/BV1FR1azREux/?p=3', 'https://www.bilibili.com/video/BV1FR1azREux/?p=3']])
+    assert.equal(core.canonical(localized), core.canonical(bare))
+  for (const url of ['https://www.bilibili.com/vi', 'https://www.bilibili.com/zh-Hans/bangumi/play/ep1', 'https://www.bilibili.com/zh-Hansx'])
+    assert.equal(core.route(url), null)
+})
+test('site dialogs: unsolicited login prompts close, user-initiated or unclosable ones are lifted', () => {
+  assert.equal(core.dialogAction({ kind: 'login', userInitiated: false, closable: true }), 'close')
+  assert.equal(core.dialogAction({ kind: 'login', userInitiated: true, closable: true }), 'lift')
+  assert.equal(core.dialogAction({ kind: 'login', userInitiated: false, closable: false }), 'lift')
+  assert.equal(core.dialogAction({ kind: 'modal', userInitiated: false, closable: true }), 'lift')
+})
+test('relative comment times', () => {
+  const now = 1765400000
+  assert.equal(core.ago(now - 30, now), '刚刚'); assert.equal(core.ago(now - 600, now), '10 分钟前')
+  assert.equal(core.ago(now - 7200, now), '2 小时前'); assert.equal(core.ago(now - 3 * 86400, now), '3 天前')
+  assert.equal(core.ago(0, now), ''); assert.equal(core.ago('bad', now), '')
+  assert.match(core.ago(now - 400 * 86400, now), /^\d{4}-\d{1,2}-\d{1,2}$/)
+})
