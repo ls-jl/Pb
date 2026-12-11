@@ -299,6 +299,7 @@ void InternalPage::Present(const GURL& route,std::u16string title,std::vector<In
         "html:not([data-layout=single]) #pen-rows:has(>a[data-break])>a[data-kind=section]{break-after:avoid}"
         "html:not([data-layout=single]) #pen-rows:has(>a[data-break])>a[data-break]{break-before:column}"
         "html:not([data-layout=single]) #pen-rows:has(>a[data-break])>a[data-kind=section][data-break]{padding-top:.25rem}"
+        "html:not([data-layout=single]) #pen-rows:has(>a[data-break])>a[data-kind=section][data-break]:empty{padding:0;height:0}"
         "html:not([data-layout=single]) #pen-rows:has(>a[data-break])>a[data-kind=status],html:not([data-layout=single]) #pen-rows:has(>a[data-break])>a[data-kind=steps]{column-span:all}"
         "a[data-kind=link]::before{content:'\\203a';font-size:1.375rem;line-height:1}"
         "a[data-kind=choice]::before{content:attr(data-value) '\\a0\\a0\\203a'}"
@@ -315,6 +316,9 @@ void InternalPage::Present(const GURL& route,std::u16string title,std::vector<In
         "a[data-kind=section]{padding:1rem 1rem .375rem;font-size:.8125rem;font-weight:600;"
         "letter-spacing:.04em;color:var(--muted)}"
         "#pen-rows>a[data-kind=section]:first-child{padding-top:.25rem}"
+        // An unlabeled section is only space between groups.
+        "a[data-kind=section]:empty{padding:0;height:.5rem}"
+        "#pen-rows>a[data-kind=section]:empty:first-child{height:0}"
         "a[data-kind=note]{display:block;padding:.25rem 1rem .75rem;font-size:.875rem;color:var(--muted)}"
         "a[data-kind=alert]{background:var(--danger-soft);color:var(--danger);border-radius:.75rem;"
         "font-size:1rem;margin:.25rem 0 .5rem}"

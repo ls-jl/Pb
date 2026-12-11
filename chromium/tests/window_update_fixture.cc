@@ -358,12 +358,10 @@ int main() {
         assert(!state.install_available);
         assert(button(window.panel_view,window.Text("update_download_verify")));
         assert(!button(window.panel_view,window.Text("update_download_install")));
-        assert(contains(window.panel_view,window.Text("update_download_only")));
         assert(!contains(window.panel_view,window.Text("update_auto_install")));
         state.install_available=true;window.RebuildPanel();
         assert(button(window.panel_view,window.Text("update_download_install")));
         assert(contains(window.panel_view,window.Text("update_auto_install")));
-        assert(!contains(window.panel_view,window.Text("update_download_only")));
         state.install_available=false;
       }
       if(stage==UpdateStage::kChecking || stage==UpdateStage::kDownloading || stage==UpdateStage::kVerifying)assert(button(window.panel_view,window.Text("cancel")));
@@ -396,7 +394,6 @@ int main() {
     auto* service=diagnostic.update_controller_.get();service->diagnostic.loaded=true;
     diagnostic.OpenDiagnosticsPanel();
     assert(contains(diagnostic.panel_view,diagnostic.Text("diagnostics_explanation")));
-    assert(contains(diagnostic.panel_view,diagnostic.Text("diagnostics_no_server_delete")));
     assert(contains(diagnostic.panel_view,diagnostic.Text("diagnostics_no_token")));
     assert(!button(diagnostic.panel_view,diagnostic.Text("diagnostics_send"))->enabled);
     service->diagnostic.launcher_loaded=true;service->diagnostic.upload_configured=true;

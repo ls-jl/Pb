@@ -1345,6 +1345,12 @@ void Window::RebuildPanel(int scroll_offset) {
     internal_rows.push_back({Text(label),{},false,true,{},std::string("section:")+label});
     internal_rows.back().kind="section";
   };
+  // An unlabeled group break: the same grouping as a section, drawn as space.
+  auto gap=[&](const char* id) {
+    if(!internal) return;
+    internal_rows.push_back({{},{},false,true,{},std::string("gap:")+id});
+    internal_rows.back().kind="section";
+  };
   auto link=[&](std::u16string label,GURL target,bool enabled=true) {
     auto callback=base::BindRepeating([](Window* window,const GURL& url) {
       window->OpenInternalAddress(url);
@@ -1633,17 +1639,16 @@ void Window::RebuildPanel(int scroll_offset) {
       break;
     }
     case Panel::kSettings:
-      section("section_browse");
       navigate("web",Panel::kWeb,"web_hint");navigate("startup",Panel::kStartup,"startup_hint");
       navigate("proxy",Panel::kProxy);style("choice",{},ValueText("proxy_mode",false));
       navigate("privacy",Panel::kPrivacy,"privacy_hint");
       navigate("language",Panel::kLanguage);style("choice",{},ValueText("language",false));
-      section("section_device");
+      gap("device");
       navigate("appearance",Panel::kAppearance,"appearance_hint");
       if (audio_routes_) navigate("audio_output", Panel::kAudioOutput);
       navigate("rotation",Panel::kRotation,"rotation_hint");
       navigate("performance",Panel::kPerformance,"performance_hint");
-      section("section_about");
+      gap("about");
       navigate("about",Panel::kAbout,"about_hint");break;
     case Panel::kPerformance:
       toggle("release_npu_memory",true,!performance_saving_ && state_.profile.id!=0 &&
@@ -1676,7 +1681,6 @@ void Window::RebuildPanel(int scroll_offset) {
       if(network==Portal::State::kLogin) {
         row(Text("portal_login"),base::BindRepeating(&Window::OpenPortalLogin,base::Unretained(this)));style("primary");
       }
-      internal_rows.push_back({Text("portal_scope"),{},false,true,{},"portal-scope"});style("note");
       // Inline mode choice (each option explains itself), the server group
       // only for manual mode, and the routing scope as a footnote. Saving or
       // a failure leads the page only while it applies. Saving and validation
