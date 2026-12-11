@@ -25,6 +25,8 @@ verify_provenance(manifest)
 variant = verify_distribution(runtime,manifest,diagnostic_gpu=args.diagnostic_gpu,mali_experiment=args.mali_experiment)
 verify_runtime_media(manifest)
 verify_memory_policy(manifest)
+from weston_supervised import verify_runtime as verify_supervised_weston
+verify_supervised_weston(runtime,manifest)
 encoder_library=runtime_encoder_library(manifest,current=not args.read_only)
 limits = {'GLIBC_': (2, 36), 'GLIBCXX_': (3, 4, 29), 'CXXABI_': (1, 3, 13)}
 if 'firmware_abi' in manifest:

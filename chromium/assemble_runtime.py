@@ -268,6 +268,14 @@ if args.wayland_frame_clock:
 launcher_names = ('run.sh','watch-session.sh','keep-screen.sh','gpu-launcher.sh','cooperative-output.sh')
 if engine == 'pen_browser': launcher_names = ('pen-supervisor.cc', 'gpu-launcher.sh')
 launcher_inputs = {name:digest(project/'chromium/runtime'/name) for name in launcher_names}
+weston_supervised = None
+weston_supervised_stage = None
+if engine == 'pen_browser' and args.platform == 'cooperative':
+    from weston_supervised import build as build_supervised_weston, verify as verify_supervised_weston
+    assert glibc231, 'Production cooperative output needs the source-bound Weston baseline'
+    weston_supervised_stage = build_supervised_weston(sdk_config)
+    weston_supervised = verify_supervised_weston(weston_supervised_stage)
+    launcher_inputs['weston-supervised'] = digest(weston_supervised_stage/'weston-supervised.json')
 if glibc229:
     from glibc229_libraries import RECEIPT as compatibility_receipt
     launcher_inputs['glibc229_libraries']=digest(args.glibc229_libraries/compatibility_receipt)
@@ -399,6 +407,9 @@ if glibc229:
     from glibc229_libraries import INPUTS as compatibility_sources
     helper_sources += list(compatibility_sources)
 helper_sources += ['chromium/gpu_upload_reclaim_policy.py']
+if weston_supervised:
+    from weston_supervised import INPUTS as weston_supervised_sources
+    helper_sources += list(weston_supervised_sources)
 helper_sources += ['chromium/system_heap_inputs.py','chromium/legacy_heap_inputs.py',
     'chromium/runtime/pen-system-heap-profile.h','chromium/runtime/pen-system-heap419-profile.h',
     'chromium/runtime/pen-kernel-419-features.inc','chromium/runtime/pen-mali-profile.h']
@@ -471,6 +482,11 @@ if local_keyboard:
 shutil.copy2(project / 'assets/certs/ca-certificates.crt', temporary / 'etc/ssl/certs/ca-certificates.crt')
 for name in ('weston',):
     shutil.copy2(baseline / name, temporary / name)
+if weston_supervised_stage:
+    from weston_supervised import BINARIES as weston_frontend_binaries, NOTICE as weston_frontend_notice
+    for name in weston_frontend_binaries:
+        shutil.copy2(weston_supervised_stage/name,temporary/name)
+    shutil.copytree(weston_supervised_stage/weston_frontend_notice,temporary/weston_frontend_notice)
 patchelf = isolated_path(sdk_config.gcc / 'bin/patchelf')
 subprocess.run([str(patchelf), '--remove-rpath', str(temporary/'weston')], check=True)
 (temporary / 'modules').mkdir()
@@ -696,6 +712,7 @@ for path in sorted(temporary.rglob('*')):
                       'sha256': digest(path), 'bytes': path.stat().st_size})
 manifest = {'kind': 'private_experimental_runtime', 'build': status,
     'glibc229_libraries':glibc229,
+    'weston_supervised':weston_supervised,
     'assembly_stage': str(temporary.resolve()),
     'engine_notices': engine_notices,
     'mali_redistribution': mali_redistribution,

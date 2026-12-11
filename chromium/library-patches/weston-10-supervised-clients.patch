@@ -1,0 +1,186 @@
+From: Pb maintainers
+Subject: [PATCH] compositor: leave client ownership with the Pb supervisor
+
+Pb uses its own shell and the supervisor launches all browser processes.
+Retain the frontend ABI but reject unused desktop/autolaunch entry points.
+Keep optional calibration helpers, passing their arguments without a shell.
+The pen-calibration-helper.h input is staged from chromium/shared/.
+
+--- a/compositor/main.c
++++ b/compositor/main.c
+@@ -49,2 +49,3 @@
+ #include "weston.h"
++#include "pen-calibration-helper.h"
+ #include <libweston/libweston.h>
+@@ -394,84 +395,14 @@
+-static void
+-child_client_exec(int sockfd, const char *path)
+-{
+-	int clientfd;
+-	char s[32];
+-	sigset_t allsigs;
+-
+-	/* do not give our signal mask to the new process */
+-	sigfillset(&allsigs);
+-	sigprocmask(SIG_UNBLOCK, &allsigs, NULL);
+-
+-	/* Launch clients as the user. Do not launch clients with wrong euid. */
+-	if (seteuid(getuid()) == -1) {
+-		weston_log("compositor: failed seteuid\n");
+-		return;
+-	}
+-
+-	/* SOCK_CLOEXEC closes both ends, so we dup the fd to get a
+-	 * non-CLOEXEC fd to pass through exec. */
+-	clientfd = dup(sockfd);
+-	if (clientfd == -1) {
+-		weston_log("compositor: dup failed: %s\n", strerror(errno));
+-		return;
+-	}
+-
+-	snprintf(s, sizeof s, "%d", clientfd);
+-	setenv("WAYLAND_SOCKET", s, 1);
+-
+-	if (execl(path, path, NULL) < 0)
+-		weston_log("compositor: executing '%s' failed: %s\n",
+-			   path, strerror(errno));
+-}
+-
+ WL_EXPORT struct wl_client *
+ weston_client_launch(struct weston_compositor *compositor,
+ 		     struct weston_process *proc,
+ 		     const char *path,
+ 		     weston_process_cleanup_func_t cleanup)
+ {
+-	int sv[2];
+-	pid_t pid;
+-	struct wl_client *client;
+-
+-	weston_log("launching '%s'\n", path);
+-
+-	if (os_socketpair_cloexec(AF_UNIX, SOCK_STREAM, 0, sv) < 0) {
+-		weston_log("weston_client_launch: "
+-			   "socketpair failed while launching '%s': %s\n",
+-			   path, strerror(errno));
+-		return NULL;
+-	}
+-
+-	pid = fork();
+-	if (pid == -1) {
+-		close(sv[0]);
+-		close(sv[1]);
+-		weston_log("weston_client_launch: "
+-			   "fork failed while launching '%s': %s\n", path,
+-			   strerror(errno));
+-		return NULL;
+-	}
+-
+-	if (pid == 0) {
+-		child_client_exec(sv[1], path);
+-		_exit(-1);
+-	}
+-
+-	close(sv[1]);
+-
+-	client = wl_client_create(compositor->wl_display, sv[0]);
+-	if (!client) {
+-		close(sv[0]);
+-		weston_log("weston_client_launch: "
+-			"wl_client_create failed while launching '%s'.\n",
+-			path);
+-		return NULL;
+-	}
+-
+-	proc->pid = pid;
+-	proc->cleanup = cleanup;
+-	wet_watch_process(compositor, proc);
+-
+-	return client;
++	(void)compositor;
++	(void)proc;
++	(void)path;
++	(void)cleanup;
++	weston_log("Pb supervisor owns client creation\n");
++	errno = ENOTSUP;
++	return NULL;
+ }
+@@ -1045,2 +976,1 @@
+-	char *helper_cmd = NULL;
+ 	int ret = -1;
+@@ -1060,11 +990,4 @@
+ 
+-	if (asprintf(&helper_cmd, "\"%s\" '%s' %f %f %f %f %f %f",
+-		     helper, device->syspath,
+-		     m[0], m[1], m[2],
+-		     m[3], m[4], m[5]) < 0)
+-		goto out;
+-
+-	status = system(helper_cmd);
+-	free(helper_cmd);
++	status = pen_calibration_helper_exec(helper, device->syspath, m);
+ 
+ 	if (status < 0) {
+@@ -3188,38 +3111,21 @@
+ static int
+ execute_autolaunch(struct wet_compositor *wet, struct weston_config *config)
+ {
+-	int ret = -1;
+-	pid_t tmp_pid = -1;
++	int ret = 0;
+ 	char *autolaunch_path = NULL;
+ 	struct weston_config_section *section = NULL;
+ 
+ 	section = weston_config_get_section(config, "autolaunch", NULL, NULL);
+ 	weston_config_section_get_string(section, "path", &autolaunch_path, "");
+ 	weston_config_section_get_bool(section, "watch", &wet->autolaunch_watch, false);
+ 
+-	if (!strlen(autolaunch_path))
+-		goto out_ok;
+-
+-	if (access(autolaunch_path, X_OK) != 0) {
+-		weston_log("Specified autolaunch path (%s) is not executable\n", autolaunch_path);
+-		goto out;
+-	}
+-
+-	tmp_pid = fork();
+-	if (tmp_pid == -1) {
+-		weston_log("Failed to fork autolaunch process: %s\n", strerror(errno));
+-		goto out;
+-	} else if (tmp_pid == 0) {
+-		execl(autolaunch_path, autolaunch_path, NULL);
+-		/* execl shouldn't return */
+-		fprintf(stderr, "Failed to execute autolaunch: %s\n", strerror(errno));
+-		_exit(1);
++	if (*autolaunch_path) {
++		weston_log("Pb supervisor owns autolaunch; refusing compositor override\n");
++		errno = ENOTSUP;
++		ret = -1;
+ 	}
+ 
+-out_ok:
+-	ret = 0;
+-out:
+-	wet->autolaunch_pid = tmp_pid;
++	wet->autolaunch_pid = -1;
+ 	free(autolaunch_path);
+ 	return ret;
+ }
+--- a/compositor/text-backend.c
++++ b/compositor/text-backend.c
+@@ -1060,15 +1060,12 @@
+ 	struct weston_config *config = wet_get_config(text_backend->compositor);
+ 	struct weston_config_section *section;
+-	char *client;
+ 
+ 	section = weston_config_get_section(config,
+ 					    "input-method", NULL, NULL);
+-	client = wet_get_libexec_path("weston-keyboard");
+ 	weston_config_section_get_string(section, "path",
+ 					 &text_backend->input_method.path,
+-					 client);
++					 "");
+ 	weston_config_section_get_bool(section, "overlay-keyboard",
+ 				       &text_backend->input_method.overlay_keyboard,
+ 				       false);
+-	free(client);
+ }
