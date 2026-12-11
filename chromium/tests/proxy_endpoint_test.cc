@@ -49,7 +49,7 @@ int main() {
     assert(effects.Take().proxy && !effects.proxy);
   }
   const auto plain=Localized("proxy_plain_warning",false);
-  assert(plain.find(u"没有加密措施")!=std::u16string::npos);
+  assert(plain.find(u"未加密")!=std::u16string::npos);
   const auto tls=Localized("proxy_tls_warning",false);
-  assert(tls.find(u"TLS")!=std::u16string::npos && tls.find(u"没有加密措施")==std::u16string::npos);
+  assert(tls.find(u"已加密")!=std::u16string::npos && tls.find(u"未加密")==std::u16string::npos);
 }

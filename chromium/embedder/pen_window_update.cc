@@ -335,7 +335,6 @@ std::unique_ptr<views::View> Window::BuildDiagnosticsConfirmation() {
   };
   auto explanation = [&] {
     paragraph(Text("diagnostics_explanation"), palette.muted, 14);
-    paragraph(Text("diagnostics_no_server_delete"), palette.muted, 14);
   };
   if (!update_controller_ || updates_stopped_) {
     paragraph(Text("diagnostics_storage_failed"), palette.danger, 17);
@@ -369,7 +368,6 @@ std::vector<InternalPageRow> Window::BuildDiagnosticsRows() {
   auto explanation=[&] {
     rows.push_back({Text("diagnostics_section_about"),{},false,true,{},"section-about"});style("section");
     paragraph(Text("diagnostics_explanation"),"explanation");style("note");
-    paragraph(Text("diagnostics_no_server_delete"),"no-server-delete");style("note");
   };
   if (!update_controller_ || updates_stopped_) {
     paragraph(Text("diagnostics_storage_failed"),"storage-failed");style("alert");
@@ -500,7 +498,7 @@ std::vector<InternalPageRow> Window::BuildUpdateRows() {
     case UpdateStage::kInstalling:
       paragraph(Text("busy"),"busy");style("loading");break;
     case UpdateStage::kAvailable:
-      paragraph(Text(state.install_available?"update_auto_install":"update_download_only"),"next-step");style("note");
+      if (state.install_available) {paragraph(Text("update_auto_install"),"next-step");style("note");}
       command(state.install_available?"update_download_install":"update_download_verify",&Window::PromptUpdateDownload,"primary");
       command("update_later",&Window::LaterUpdate);break;
     case UpdateStage::kVerified:

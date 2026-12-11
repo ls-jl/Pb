@@ -1631,7 +1631,6 @@ void Window::RebuildPanel(int scroll_offset) {
       if(network==Portal::State::kLogin) {
         row(Text("portal_login"),base::BindRepeating(&Window::OpenPortalLogin,base::Unretained(this)));style("primary");
       }
-      internal_rows.push_back({Text("portal_scope"),{},false,true,{},"portal-scope"});style("note");
       // Inline mode choice (each option explains itself), the server group
       // only for manual mode, and the routing scope as a footnote. Saving or
       // a failure leads the page only while it applies. Saving and validation
