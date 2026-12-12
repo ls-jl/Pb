@@ -43,6 +43,7 @@ struct MatchedOutput {
   BluetoothOutput output;
   std::string device;
   std::string pcm;
+  bool operator==(const MatchedOutput&) const = default;
 };
 
 std::vector<MatchedOutput> ReadOutputs(GDBusConnection* bus) {
@@ -173,6 +174,7 @@ struct BluetoothDevices::Impl {
 
   BluetoothSnapshot Poll() {
     const auto now = Clock::now();
+    BluetoothSnapshot result;
     if (bus && g_dbus_connection_is_closed(bus.get())) {
       Disconnect();
       for (const auto& item : current)
@@ -188,9 +190,15 @@ struct BluetoothDevices::Impl {
     if (bus && (dirty || now >= next_scan)) {
       next_scan = now + std::chrono::seconds(5);
       dirty = false;
-      current = ReadOutputs(bus.get());
+      auto next = ReadOutputs(bus.get());
+      result.endpoints_changed = next != current;
+      current = std::move(next);
     }
-    BluetoothSnapshot result;
+    // A quick reconnect may restore the identical list within one tick.
+    result.endpoints_changed |= !published || !removed.empty();
+    published = true;
+    if (!result.endpoints_changed)
+      return result;
     for (const auto& item : current)
       result.outputs.push_back(item.output);
     result.removed.assign(removed.begin(), removed.end());
@@ -207,6 +215,7 @@ struct BluetoothDevices::Impl {
   std::set<std::string> removed;
   Clock::time_point next_scan{};
   bool dirty = true;
+  bool published = false;
 };
 
 BluetoothDevices::BluetoothDevices(std::string workdir)

@@ -36,6 +36,18 @@ void AudioRoutes::Observed(BluetoothSnapshot snapshot) {
   poll_pending_ = false;
   const bool host_changed = host_accepts_input_ != snapshot.host_accepts_input;
   host_accepts_input_ = snapshot.host_accepts_input;
+  if (!snapshot.endpoints_changed) {
+    if (!host_changed)
+      return;
+    if (!host_accepts_input_) {
+      speaker_retry_timer_.Stop();
+      state_.CancelSpeakerRetry();
+    } else {
+      ScheduleSpeakerRetry();
+    }
+    changed_.Run(false);
+    return;
+  }
   const auto old_generation = state_.generation();
   std::vector<BluetoothOutput> ordered;
   const auto address = &BluetoothOutput::address;

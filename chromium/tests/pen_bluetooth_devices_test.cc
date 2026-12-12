@@ -114,10 +114,13 @@ int main() {
   {
     pen::BluetoothDevices monitor("/no-session");
     auto snapshot = monitor.Poll();
+    assert(snapshot.endpoints_changed);
     assert(snapshot.outputs.size() == 1);
     assert(snapshot.outputs.front().address == kAddress);
     assert(snapshot.outputs.front().label == "Test headphones");
     assert(!snapshot.host_accepts_input);
+    auto idle = monitor.Poll();
+    assert(!idle.endpoints_changed && idle.outputs.empty() && idle.removed.empty());
     fw.exposes_a2dp = false;
     assert(g_dbus_connection_emit_signal(fw.bus, nullptr, "/org/bluealsa",
         "org.bluealsa.Manager1", "PCMRemoved", g_variant_new("(o)", kPcm), nullptr));
@@ -126,6 +129,7 @@ int main() {
       snapshot = monitor.Poll();
     }
     assert(snapshot.outputs.empty() && snapshot.removed.size() == 1);
+    assert(snapshot.endpoints_changed);
     assert(snapshot.removed.front() == kAddress);
     fw.exposes_a2dp = true;
     fw.connected = false;

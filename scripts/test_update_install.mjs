@@ -130,4 +130,35 @@ for (const actualVersion of ['1.1.1', '1.1.2']) {
     'Expected asynchronous close must not cancel reopening after its Promise resolved')
   f.instance.dispose()
 }
+{
+  const f = fixture()
+  f.state.stage = 'idle'
+  const intervals = [], changes = []
+  f.adapter.changed = status => changes.push(status.stage)
+  f.adapter.setInterval = (_, ms) => intervals.push(ms)
+  f.adapter.clearInterval = () => {}
+  await f.instance.initialize()
+  f.instance.start()
+  await f.instance.poll()
+  assert.deepEqual(changes, ['idle'])
+  let release
+  f.adapter.native = async () => {
+    const status = { ...f.state }
+    await new Promise(resolve => { release = resolve })
+    return status
+  }
+  const pending = f.instance.poll()
+  f.state.stage = 'submitted'
+  f.adapter.native = async () => ({ ...f.state })
+  await f.instance.poll(true)
+  release()
+  await pending
+  await Promise.resolve()
+  assert.deepEqual(intervals, [3000, 500])
+  assert.deepEqual(changes, ['idle', 'submitted'])
+  f.state.stage = 'complete'
+  await f.instance.poll()
+  assert.deepEqual(intervals, [3000, 500, 3000])
+  f.instance.dispose()
+}
 console.log('Update Page coordinator: prepare barrier, one submission, exact readback, Home and stale callbacks passed')

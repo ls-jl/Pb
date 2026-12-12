@@ -138,7 +138,7 @@ export default {
     onNativeUpdateExit() {
       this.updateInstallBusy = true
       this.browserLifecycle.stopWatchdog()
-      if (this.updateCoordinator) this.updateCoordinator.poll()
+      if (this.updateCoordinator) this.updateCoordinator.poll(true)
     },
     reconcileUpdate() {
       if (this.updateCoordinator) this.updateCoordinator.reconcile(undefined, true, true)
