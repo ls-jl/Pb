@@ -68,7 +68,11 @@ class CopyrightScopeTest(unittest.TestCase):
             'jsapi/src/jsapi_browser/BrowserUpdateBridge.cpp': 'penchat-apache',
             'chromium/input-method/vendor/libpinyinime/src/pinyin_ime.cpp': 'pinyin-vendor',
             'chromium/input-method/resources/dictionary.data': 'pinyin-resource',
-            'jsapi/iot-miniapp-sdk/include/JQuickEnv.h': 'sdk-unknown',
+            'jsapi/iot-miniapp-sdk/include/JQuickEnv.h': 'sdk-alibaba-notice',
+            'jsapi/iot-miniapp-sdk/include/utils/atomic.h': 'sdk-apache',
+            'jsapi/iot-miniapp-sdk/include/utils/atomic-arm64.h': 'sdk-bsd2',
+            'jsapi/iot-miniapp-sdk/include/jqutil_v2/JQSignal.h': 'sdk-signal-review',
+            'jsapi/iot-miniapp-sdk/src/jqutil_v2/JQRefCpp.cpp': 'sdk-jqutil-no-notice',
             'jsapi/iot-miniapp-sdk/include/looper/Message.h': 'sdk-apache-review',
             'jsapi/iot-miniapp-sdk/include/utils/Functional.h': 'sdk-bsd-review',
             'jsapi/iot-miniapp-sdk/include/quickjs/quickjs.h': 'sdk-quickjs',
@@ -83,6 +87,42 @@ class CopyrightScopeTest(unittest.TestCase):
         }.items():
             with self.subTest(path=path):
                 self.assertEqual(self.files[path]['group'], group)
+
+    def test_sdk_evidence_is_exact_and_does_not_spread_to_other_code(self):
+        record = scope.sdk_review()
+        paths = record['files']
+        self.assertEqual(len(paths), 78)
+        self.assertEqual(record['archive']['sha256'],
+                         '6c765f1db0801b10b8d85224a70bec8c923a1720f79210c0cc5edf8ec9115e47')
+        self.assertEqual(set(paths), {n.removeprefix(scope.SDK) for n in self.files if n.startswith(scope.SDK)})
+        for name, row in paths.items():
+            path = scope.SDK + name
+            data = scope.local_file(path).read_bytes()
+            self.assertEqual(row, self.files[path])
+            self.assertEqual(scope.classify(path, data+b'// changed'), 'sdk-unknown')
+            self.assertEqual(scope.classify(scope.SDK+'copied.h', data), 'sdk-unknown')
+            group = self.report['groups'][row['group']]
+            if row['group'] in ('sdk-bsd2', 'sdk-apache'):
+                self.assertIn(b'The Android Open Source Project', data)
+                self.assertNotIn(b'Alibaba', data)
+                self.assertEqual(group['expression'], 'BSD-2-Clause' if row['group'] == 'sdk-bsd2' else 'Apache-2.0')
+            elif row['group'] == 'sdk-quickjs':
+                self.assertEqual(row['sha256'], '34f40021c79fe0ec3834137c46686fc772679adcf88195f5de68aa1949382cae')
+                self.assertEqual(group['expression'], 'MIT')
+            else:
+                self.assertNotIn('expression', group)
+            if row['group'] in ('sdk-quickjs', 'sdk-json11'):
+                notice = 'licenses/' + row['group'].removeprefix('sdk-') + '/LICENSE'
+                self.assertIn(scope.local_file(notice).read_bytes().strip(), data)
+                if row['group'] == 'sdk-json11':
+                    self.assertEqual(group['upstream_expression'], 'MIT')
+        # Remove only the three Falcon declaration lines in memory for comparison.
+        lines = scope.local_file(scope.SDK+'include/quickjs/quickjs.h').read_bytes().splitlines(keepends=True)
+        self.assertIn(b'JS_EvalObject', lines[777])
+        self.assertEqual(hashlib.sha256(b''.join(lines[:776]+lines[779:])).hexdigest(),
+                         'f27203de2133cdb46c6203c522246fdda5d61146f55c45676ebf332dcdc7d3ca')
+        with self.assertRaisesRegex(ValueError, 'snapshot'):
+            scope.verify_sdk_archive(scope.local_file('LICENSE'))
 
     def test_reuse_is_exact_and_non_overriding(self):
         annotations = tomllib.loads(scope.reuse_toml(self.report))['annotations']

@@ -28,7 +28,10 @@ These are not approval of a combined binary or a replacement for upstream terms.
 ## Falcon SDK and external extensions
 
 `jsapi/iot-miniapp-sdk/` contains third-party code, not just interfaces.
-See [scope and unresolved permissions](licenses/falcon-sdk/README.md),
+All 78 files match the [locked jqutil-example-v6 snapshot](licenses/falcon-sdk/source-lock.json).
+The npm tools and VS Code extension do not contain these files. Their MIT
+declarations are not evidence of an SDK-wide grant. See the
+[file groups and unresolved permissions](licenses/falcon-sdk/README.md),
 [Dropbox json11](licenses/json11/LICENSE) and [QuickJS](licenses/quickjs/LICENSE).
 An Apache-2.0 or MIT notice in one file is not a grant for the vendor SDK.
 No platform exception is offered. Keep the SDK provenance, upstream credits,

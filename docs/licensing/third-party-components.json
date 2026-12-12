@@ -13,9 +13,10 @@
     },
     {
       "name": "Falcon / HaasUI SDK",
-      "scope": "Mixed and unresolved; no platform exception. Audit source redistribution and linking separately.",
+      "scope": "jqutil-example-v6 snapshot. Per-file declarations, mixed upstream and vendor notices, and missing grants tracked separately. No SDK-wide redistribution or linking clearance.",
       "evidence": [
         "licenses/falcon-sdk/README.md",
+        "licenses/falcon-sdk/source-lock.json",
         "jsapi/CMakeLists.txt",
         "licenses/json11/LICENSE",
         "licenses/quickjs/LICENSE"

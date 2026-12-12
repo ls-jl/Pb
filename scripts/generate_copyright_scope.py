@@ -2,12 +2,14 @@
 """Inventory tracked working-tree sources. Run with --write to refresh, --check to verify."""
 import argparse
 from collections import Counter
+from functools import lru_cache
 import hashlib
 import json
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
 import sys
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 INVENTORY = 'docs/licensing/copyright-scope.json'
@@ -21,6 +23,7 @@ BSD = 'chromium/embedder/LICENSE'
 THIRD = 'THIRD_PARTY_LICENSES.md'
 IME = 'chromium/input-method/'
 SDK = 'jsapi/iot-miniapp-sdk/'
+SDK_LOCK = 'licenses/falcon-sdk/source-lock.json'
 KERNEL = ('chromium/driver-module/', 'chromium/driver-overlays/', 'chromium/kernel-compat/',
           'chromium/kernel-experiments/', 'chromium/driver-patches/', 'chromium/kernel-patches/',
           'chromium/mpp-driver-patches/')
@@ -119,14 +122,22 @@ GROUPS = {
                                'upstream terms, not new Pb code.', IME + 'provenance/import-lock.json', IME + 'README.md'),
     'pinyin-resource': group('Rime rime-pinyin-simp generated data, Apache-2.0, declared AOSP origin.',
                              IME + 'provenance/dictionary-lock.json', IME + 'licenses/rime-pinyin-simp-LICENSE'),
-    'sdk-unknown': group('Falcon/HaasUI SDK. No verified blanket grant for these files; obtain vendor '
-                         'evidence for unlicensed headers and local additions.', 'jsapi/CMakeLists.txt'),
-    'sdk-apache-review': group('SDK contains AOSP Apache-2.0 notice. Check additional vendor portions separately.',
-                               'jsapi/CMakeLists.txt'),
-    'sdk-bsd-review': group('SDK retains BSD-style redistribution clauses; check each file including vendor changes.',
-                            'jsapi/CMakeLists.txt'),
-    'sdk-quickjs': group('QuickJS header, Bellard/Gordon MIT notice.', SDK + 'include/quickjs/quickjs.h'),
-    'sdk-json11': group('Dropbox json11-derived jqbson, MIT notice; check adaptations separately.',
+    'sdk-unknown': group('Not matched to a reviewed Falcon SDK file. No inferred license.', SDK_LOCK),
+    'sdk-apache': group('AOSP Apache-2.0 declaration; no separate vendor credit. SDK adaptations are not '
+                        'verified as identical to upstream.', IME + 'licenses/PenChat-LICENSE'),
+    'sdk-bsd2': group('AOSP BSD-2-Clause declaration. Preserve full original conditions and disclaimer.',
+                      SDK + 'include/utils/atomic-arm64.h', SDK + 'include/utils/atomic-x86_64.h'),
+    'sdk-apache-review': group('AOSP portions: Apache-2.0. Separate Alibaba credit without express terms.',
+                               IME + 'licenses/PenChat-LICENSE'),
+    'sdk-bsd-review': group('Apple portions: BSD-2-Clause. Separate Alibaba credit without express terms.',
+                            SDK + 'include/utils/Functional.h'),
+    'sdk-alibaba-notice': group('Alibaba copyright only. No express redistribution terms in these headers.', SDK_LOCK),
+    'sdk-jqutil-no-notice': group('JQ utility code without a file-level grant or verified parent license.', SDK_LOCK),
+    'sdk-signal-review': group('Cites a public-domain tutorial and a mutex reference to MIT sigslot. '
+                               'No inferred grant on the Falcon implementation.', SDK + 'include/jqutil_v2/JQSignal.h'),
+    'sdk-quickjs': group('Exact AliOS-Things QuickJS header, including the three Falcon declaration lines. '
+                         'File notice and upstream component license: MIT.', SDK + 'include/quickjs/quickjs.h'),
+    'sdk-json11': group('Dropbox json11 portions: MIT. JQuick adaptations require separate review.',
                         SDK + 'include/jqutil_v2/jqbson.h'),
     'librga': group('Locked Rockchip librga source; Apache-2.0 COPYING and individual file notices.',
                     'licenses/rga/source-files.json', 'licenses/rga/COPYING'),
@@ -158,9 +169,15 @@ for key, expression in {
     'pb-original': DUAL, 'pb-relocated': DUAL, 'penchat-apache': 'Apache-2.0',
     'penchat-attribution-review': 'Apache-2.0', 'pinyin-resource': 'Apache-2.0',
     'kernel-gpl': 'GPL-2.0-only', 'kernel-uapi': 'GPL-2.0 WITH Linux-syscall-note',
-    'sdk-quickjs': 'MIT',
+    'sdk-apache': 'Apache-2.0', 'sdk-bsd2': 'BSD-2-Clause', 'sdk-quickjs': 'MIT',
 }.items():
     GROUPS[key]['expression'] = expression
+
+for key, expression in {
+    'sdk-apache-review': 'Apache-2.0', 'sdk-bsd-review': 'BSD-2-Clause',
+    'sdk-json11': 'MIT',
+}.items():
+    GROUPS[key]['upstream_expression'] = expression
 
 PROJECT_NOTICES = (*OUTPUTS, 'LICENSE', 'COPYRIGHT', 'LICENSING.md', 'LICENSING.zh-CN.md', THIRD,
                    'src/data/pb-legal.js', 'docs/licensing/alternative-license-policy.md',
@@ -195,17 +212,37 @@ PB_HEADER = re.compile(r'^\s*(?://|/\*|#)\s*(?:Copyright \(c\) 2026 ls-jl\. )?SP
                        + re.escape(DUAL) + r'(?: \*/)?\s*$', re.M)
 
 
-def sdk_group(path, head):
-    if 'Permission is hereby granted' in head:
-        if path == SDK + 'include/quickjs/quickjs.h' and 'Fabrice Bellard' in head:
-            return 'sdk-quickjs'
-        if path in (SDK + 'include/jqutil_v2/jqbson.h', SDK + 'src/jqutil_v2/jqbson.cpp') and 'Dropbox' in head:
-            return 'sdk-json11'
-    if 'Licensed under the Apache License, Version 2.0' in head:
-        return 'sdk-apache-review'
-    if 'Redistribution and use in source and binary forms' in head:
-        return 'sdk-bsd-review'
-    return 'sdk-unknown'
+@lru_cache(maxsize=1)
+def sdk_review():
+    return json.loads(local_file(SDK_LOCK).read_bytes())
+
+
+def sdk_group(path, data):
+    # The example's declarations describe specific files, not everything
+    # matching a header substring or an adjacent npm package.
+    row = sdk_review()['files'].get(path.removeprefix(SDK))
+    if not row or row['sha256'] != hashlib.sha256(data).hexdigest():
+        return 'sdk-unknown'
+    if not row['group'].startswith('sdk-') or row['group'] not in GROUPS:
+        raise ValueError('Invalid SDK scope: ' + path)
+    return row['group']
+
+
+def verify_sdk_archive(path):
+    record = sdk_review()
+    info = record['archive']
+    with path.open('rb') as stream:
+        if hashlib.file_digest(stream, 'sha256').hexdigest() != info['sha256']:
+            raise ValueError('SDK example ZIP does not match the reviewed snapshot')
+        stream.seek(0)
+        prefix = info['prefix']
+        with zipfile.ZipFile(stream) as archive:
+            files = [n for n in archive.namelist() if n.startswith(prefix) and not n.endswith('/')]
+            if len(files) != len(record['files']) or set(files) != {prefix+n for n in record['files']}:
+                raise ValueError('SDK archive inventory mismatch')
+            for name in files:
+                if archive.read(name) != local_file(SDK + name[len(prefix):]).read_bytes():
+                    raise ValueError('SDK archive bytes differ: ' + name)
 
 
 def classify(path, data):
@@ -248,9 +285,9 @@ def classify(path, data):
             return 'dependency-patches-review'
         return 'unreviewed'
 
-    head = data[:8192].decode('utf-8', errors='replace')
     if path.startswith(SDK):
-        return sdk_group(path, head)
+        return sdk_group(path, data)
+    head = data[:8192].decode('utf-8', errors='replace')
     if file.suffix == '.md' or (path.startswith('docs/extension-source/') and file.suffix in ('.json', '.html')):
         return 'documentation'
     if path in ('.gitignore', '.gitattributes', 'package.json', 'package-lock.json', 'src/app.json',
@@ -367,6 +404,10 @@ def inventory():
         if files[path]['group'] == 'chromium-bsd-review' and data.startswith(b'// Copyright 2026 The Chromium Authors'):
             chromium_credits.add(path)
 
+    sdk_paths = {n for n in paths if n.startswith(SDK)}
+    if (sdk_paths != {SDK+n for n in sdk_review()['files']} or
+            any(files[n]['group'] == 'sdk-unknown' for n in sdk_paths)):
+        raise ValueError('Review changed SDK files against upstream evidence before refreshing scope')
     references = {name for group in GROUPS.values() for name in group['evidence']}
     missing = (references | RELOCATED | ISOLATION) - files.keys()
     if missing:
@@ -377,7 +418,8 @@ def inventory():
         'COPYRIGHT': ('project-notices', 'pb-original', 'pb-relocated'),
         'LICENSES/AGPL-3.0-only.txt': ('project-notices',),
         'LICENSES/LicenseRef-Pb-Alternative.txt': ('project-notices',),
-        'licenses/falcon-sdk/README.md': ('sdk-unknown', 'sdk-apache-review', 'sdk-bsd-review'),
+        'licenses/falcon-sdk/README.md': tuple(k for k in GROUPS if k.startswith('sdk-')),
+        SDK_LOCK: tuple(k for k in GROUPS if k.startswith('sdk-') and SDK_LOCK not in groups[k]['evidence']),
         'licenses/quickjs/LICENSE': ('sdk-quickjs',),
         'licenses/json11/LICENSE': ('sdk-json11',),
         'docs/licensing/historical-releases.json': ('historical-evidence',),
@@ -478,8 +520,11 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--check', action='store_true', help='compare both outputs without writing')
     mode.add_argument('--write', action='store_true', help='regenerate only the two inventory outputs')
+    parser.add_argument('--sdk-archive', type=Path, help='also compare the original jqutil example ZIP, without extraction')
     args = parser.parse_args()
     try:
+        if args.sdk_archive:
+            verify_sdk_archive(args.sdk_archive)
         report = inventory()
         stale = refresh(render(report), args.write)
         if args.check and INVENTORY in stale:
