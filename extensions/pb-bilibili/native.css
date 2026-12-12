@@ -43,6 +43,12 @@ html[data-pb-bili-active]:not([data-pb-bili-fullscreen]) [data-pb-bili-touch] .b
   margin: 0 !important; padding: 0 !important; }
 /* A site dialog that must stay usable is lifted above the add-on. */
 html[data-pb-bili-active] [data-pb-bili-dialog] { z-index: 2147483647 !important; visibility: visible !important; }
+/* Desktop-sized dialogs are taller than a 266px strip: start them at the
+   top and let the mask scroll so their close buttons stay reachable. */
+html[data-pb-bili-active] .bili-mini-mask[data-pb-bili-dialog], html[data-pb-bili-active] .bili-dialog-m[data-pb-bili-dialog] {
+  overflow-y: auto !important; align-items: flex-start !important; overscroll-behavior: contain !important; }
+html[data-pb-bili-active] .bili-mini-mask[data-pb-bili-dialog] .bili-mini-content-wp {
+  top: 0 !important; transform: none !important; margin: 8px auto !important; }
 #pb-bili-host { position: fixed; inset: 0; z-index: 2147483000; display: block; }
 #pb-bili-recovery { position: fixed; z-index: 2147483646; left: 50%; bottom: 14px; transform: translateX(-50%);
   width: max-content; max-width: min(520px, calc(100vw - 24px)); padding: 12px 14px; color: #18191c;

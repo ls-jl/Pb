@@ -173,6 +173,11 @@ try {
   await page.waitForTimeout(500)
   add('official-quality-options', { options: await sheet.getByRole('group', { name: '清晰度' }).getByRole('button').allTextContents() })
   await sheet.getByRole('button', { name: '关闭播放选项' }).tap()
+  await host.locator('.related-item[href]').first().waitFor({ timeout: 15000 })
+  add('related-tab', { count: await host.locator('.related-item[href]').count() })
+  await host.getByRole('tab', { name: /评论/ }).click()
+  assert.ok(await host.locator('.comments').isVisible()); assert.ok(!(await host.locator('.related').isVisible()))
+  await host.locator('.comments .comment:not(.skeleton), .comments > .status:not(:empty)').first().waitFor({ timeout: 15000 })
   const reply = host.locator('.comment-actions button').first()
   if (await reply.count()) {
     await reply.click()
@@ -183,19 +188,20 @@ try {
   }
   const beforeComments = await page.evaluate(() => performance.timeOrigin)
   await host.getByRole('group', { name: '评论排序' }).getByRole('button', { name: '时间', exact: true }).click()
-  await page.waitForFunction(() => document.querySelector('#pb-bili-host').shadowRoot.querySelector('.comment-list .more')?.disabled === false)
+  await page.waitForFunction(() => document.querySelector('#pb-bili-host').shadowRoot.querySelector('.comments .more')?.disabled === false)
   assert.equal(await page.evaluate(() => performance.timeOrigin), beforeComments)
-  add('comments-sort-without-reload', { count: await host.locator('.comment-list > div > .comment').count(),
-    message: await host.locator('.comment-list > .status').innerText() })
+  add('comments-sort-without-reload', { count: await host.locator('.comments > div > .comment').count(),
+    message: await host.locator('.comments > .status').innerText() })
   await page.setViewportSize({ width: 568, height: 1210 })
   await page.waitForTimeout(400)
   assert.ok(await video.evaluate(v => v === document.querySelector('video') && v.isConnected))
-  await host.getByRole('button', { name: '评论', exact: true }).click()
-  assert.ok(await host.locator('.comments').isVisible())
-  await host.getByRole('button', { name: '详情', exact: true }).click()
-  assert.ok(await host.locator('.details').isVisible())
-  await page.screenshot({ path: path.join(out, 'portrait-details.png') })
-  add('rotation-preserves-original-video-node-and-portrait-tabs')
+  assert.ok(await host.locator('.details').isVisible()); assert.ok(await host.locator('.comments').isVisible())
+  await host.getByRole('tab', { name: '推荐', exact: true }).click()
+  assert.ok(await host.locator('.related').isVisible())
+  // Nothing of the original page may paint over the add-on.
+  assert.ok(await page.evaluate(() => [450, 700, 1000].every(y => document.elementFromPoint(100, y)?.id === 'pb-bili-host')), 'Original page shows over the add-on')
+  await page.screenshot({ path: path.join(out, 'portrait-watch.png') })
+  add('rotation-preserves-original-video-node-and-portrait-layout')
   await page.setViewportSize({ width, height })
   await page.waitForTimeout(400)
   {

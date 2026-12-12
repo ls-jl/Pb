@@ -110,6 +110,17 @@ test('worker scopes native document IDs, rejects fetch proxies and retires cance
   assert.equal((await vm.runInContext('fetchData("/x/web-interface/wbi/search/type", {}, undefined)', context)).result.length, 0)
   context.fetch = async () => new Response(JSON.stringify({ code: 0, data: {} }))
   await assert.rejects(vm.runInContext('fetchData("/x/web-interface/wbi/search/type", {}, undefined)', context), /列表数据暂不可用/)
+  // Related videos are normalized to cards; invalid ids never reach the network.
+  let relatedURL = ''
+  context.fetch = async url => { relatedURL = String(url); return new Response(JSON.stringify({ code: 0, data: [
+    { bvid: 'BV1FR1azREux', title: 'A <b>title</b>', pic: 'https://i0.hdslb.com/a.jpg', owner: { name: 'up' }, stat: { view: 12345 }, duration: 263 },
+    { bvid: 'not-a-bvid', title: 'dropped' }] })) }
+  const relatedRows = await appCall({ op: 'related', bvid: 'BV1FR1azREux', id: '9' })
+  assert.equal(new URL(relatedURL).pathname, '/x/web-interface/archive/related')
+  assert.equal(relatedRows.data.length, 1); assert.equal(relatedRows.data[0].duration, '4:23')
+  assert.equal(relatedRows.data[0].url, 'https://www.bilibili.com/video/BV1FR1azREux/')
+  relatedURL = ''
+  assert.equal((await appCall({ op: 'related', bvid: '../x', id: '10' })).ok, false); assert.equal(relatedURL, '')
   // Turning the add-on off disables the static redirects and drops headers.
   context.chrome.storage.local.get = async () => ({ enabled: false })
   rules.length = 0; rulesets.length = 0

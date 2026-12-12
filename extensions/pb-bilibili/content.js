@@ -24,10 +24,11 @@
   const disposers = []
   const timing = {}
   const loginDialogs = '.bili-mini-mask, .bili-mini-login, .bili-mini-login-wrapper, iframe[src^="https://passport.bilibili.com/"]'
-  const nativeDialogs = loginDialogs + ', [role="dialog"][aria-modal="true"]'
+  // .bili-dialog-m wraps the site's coin and favourite dialogs.
+  const nativeDialogs = loginDialogs + ', .bili-dialog-m, [role="dialog"][aria-modal="true"]'
   const iconNames = ['house', 'search', 'user-round', 'settings', 'play', 'pause', 'maximize', 'minimize', 'ellipsis', 'refresh-cw',
     'x', 'thumbs-up', 'history', 'circle-alert', 'circle-play', 'message-square', 'chevron-down', 'external-link', 'trash-2',
-    'volume-2', 'volume-x']
+    'volume-2', 'volume-x', 'coins', 'star', 'share-2']
   const current = () => !disposed
   // Startup milestones for host tests and device acceptance (milliseconds
   // since this document's navigation started).
@@ -114,20 +115,27 @@
   function hideOriginal() {
     if (!document.body || !host) return
     for (const node of tagged) if (!node.isConnected) tagged.delete(node)
-    const path = new Set()
-    if (player?.isConnected) for (let node = player; node && node !== document.body; node = node.parentElement) path.add(node)
-    let parent = document.body
-    for (let depth = 0; depth < 30 && parent; depth++) {
-      let next = null
+    const playerPath = new Set(), dialogPath = new Set()
+    if (player?.isConnected) for (let node = player; node && node !== document.body; node = node.parentElement) playerPath.add(node)
+    // Only an open dialog keeps its ancestors visible: the site keeps dormant
+    // (display:none) coin and favourite dialogs inside its page columns, and
+    // keeping those columns would show the original page over the add-on.
+    for (const dialog of document.querySelectorAll(nativeDialogs)) {
+      if (host.contains(dialog) || getComputedStyle(dialog).display === 'none') continue
+      for (let node = dialog; node && node !== document.body; node = node.parentElement) dialogPath.add(node)
+    }
+    const walk = (parent, depth) => {
       for (const child of parent.children) {
         if (child === host || child === recovery || child.id === 'pb-bili-recovery') continue
-        if (path.has(child)) { child.removeAttribute('data-pb-bili-hidden'); next = child }
-        else if (child.matches(nativeDialogs) || child.querySelector(nativeDialogs)) child.removeAttribute('data-pb-bili-hidden')
-        else mark(child, 'data-pb-bili-hidden')
+        const onPlayer = playerPath.has(child)
+        if (!onPlayer && !dialogPath.has(child)) { mark(child, 'data-pb-bili-hidden'); continue }
+        child.removeAttribute('data-pb-bili-hidden')
+        if (child === player || child.matches(nativeDialogs) || depth >= 30) continue
+        if (onPlayer) mark(child, 'data-pb-bili-ancestor')
+        walk(child, depth + 1)
       }
-      if (!next || next === player) break
-      mark(next, 'data-pb-bili-ancestor'); parent = next
     }
+    walk(document.body, 0)
   }
   function viewport() {
     if (!app) return
@@ -210,7 +218,8 @@
         pendingScan = 0
         if (!current()) return
         if (player && !player.isConnected) { cleanup(); notify('官方播放器已更换，请刷新页面后重试'); return }
-        handleDialogs(); hideOriginal()
+        // Unhide an opened dialog's path first so it can be measured.
+        hideOriginal(); handleDialogs()
       }, 150)
     })
     watcher.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] })
@@ -245,6 +254,15 @@
     if (data.views || data.duration) cover.append(shade)
     return h('a', { class: 'card', href: link(data.url), title: data.title }, [cover,
       h('p', { class: 'card-title', text: data.title }), h('p', { class: 'card-meta', text: data.owner || '' })])
+  }
+  // Compact row for the narrow side column: cover left, text right.
+  function renderRelated(data) {
+    const cover = h('div', { class: 'related-cover' })
+    if (data.picture) cover.append(h('img', { src: data.picture, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' }))
+    if (data.duration) cover.append(h('span', { class: 'related-duration', text: data.duration }))
+    return h('a', { class: 'related-item', href: link(data.url), title: data.title }, [cover, h('div', { class: 'related-main' }, [
+      h('p', { class: 'related-title', text: data.title }), h('p', { class: 'quiet', text: data.owner || '' }),
+      data.views ? h('p', { class: 'quiet related-views' }, [icon('circle-play'), data.views]) : null])])
   }
   function originalCards() {
     if (appMode) return []
@@ -437,22 +455,20 @@
     const overlay = h('div', { id: 'pb-bili-touch' })
     const root = overlay.attachShadow({ mode: 'open' }); root.adoptedStyleSheets = [sheet]
     let video = null, dragging = false, qualityTimer = 0, qualityKey = '', qualityNodes = [], hideTimer = 0, feedbackTimer = 0
-    let contact = null, previousTap = null, longTimer = 0, boosted = null, scrub = null, sheetOpen = false
+    let contact = null, previousTap = null, longTimer = 0, boosted = null, scrub = null, sheetOpen = false, playIntent = 0
     const valid = () => current() && player?.isConnected && video?.isConnected && player.contains(video)
     const surface = h('button', { type: 'button', class: 'tp-surface', 'aria-label': '显示或隐藏播放控件' })
     const feedback = h('span', { class: 'tp-feedback', role: 'status' })
     const togglePlay = () => {
       if (!valid()) return
-      // Let the site's controller keep its own play intent during MSE source
-      // replacement; calling only HTMLMediaElement.play() can be undone by it.
-      const native = player.querySelector('.bpx-player-ctrl-play'), wasPaused = video.paused
-      const direct = () => { if (wasPaused) video.play().catch(error => notify('无法播放：' + error.message)); else video.pause() }
-      if (native) {
-        native.click()
-        // The site's controller can ignore a click in some states (e.g. our
-        // own fullscreen); fall back to the media element if nothing changed.
-        setTimeout(() => { if (valid() && video.paused === wasPaused) direct() }, 300)
-      } else direct()
+      // Drive the media element directly: the site's player follows media
+      // events, while clicking its (hidden) button raced with a fallback and
+      // could toggle twice. A play the site undoes right away (MSE source
+      // replacement) is re-issued once by the pause listener below.
+      if (video.paused) {
+        playIntent = performance.now()
+        video.play().catch(error => { if (error.name !== 'AbortError') notify('无法播放：' + error.message) })
+      } else { playIntent = 0; video.pause() }
       show()
     }
     const big = iconButton('play', '播放', togglePlay, { class: 'icon-button tp-big', 'aria-hidden': 'true', tabindex: '-1' })
@@ -555,13 +571,17 @@
       if (overlay.parentElement !== stage() && !document.fullscreenElement) stage().append(overlay)
       const next = player.querySelector('video')
       if (next !== video) {
-        if (video) for (const event of events) video.removeEventListener(event, sync)
-        video = next; lastPaused = null
-        if (video) for (const event of events) video.addEventListener(event, sync)
+        if (video) { for (const event of events) video.removeEventListener(event, sync); video.removeEventListener('pause', keepPlaying) }
+        video = next; lastPaused = null; playIntent = 0
+        if (video) { for (const event of events) video.addEventListener(event, sync); video.addEventListener('pause', keepPlaying) }
         sync()
       }
       if (!qualityTimer) qualityTimer = setTimeout(syncQuality, 200)
       syncDanmaku()
+    }
+    function keepPlaying() {
+      if (!playIntent || performance.now() - playIntent > 1500 || video.ended) return
+      playIntent = 0; video.play().catch(() => {})
     }
     function restoreBoost() { if (boosted != null && valid()) video.playbackRate = boosted; boosted = null }
     function cancel() { clearTimeout(longTimer); restoreBoost(); contact = null; scrub = null; previousTap = null; say(''); show() }
@@ -600,20 +620,15 @@
       }
       if (start.moved || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 12) { previousTap = null; return }
       if (sheetOpen) { setSheet(false); previousTap = null; return }
-      const now = performance.now(), rect = surface.getBoundingClientRect()
-      const zone = event.clientX < rect.x + rect.width * .35 ? -1 : event.clientX > rect.x + rect.width * .65 ? 1 : 0
-      const double = previousTap && now - previousTap.at <= 300 && previousTap.zone === zone &&
+      // Double tap anywhere toggles playback (no side seeking).
+      const now = performance.now()
+      const double = previousTap && now - previousTap.at <= 300 &&
         Math.hypot(event.clientX - previousTap.x, event.clientY - previousTap.y) <= 48
       if (double) {
         previousTap = null
-        if (!zone) { togglePlay(); return }
-        if (valid() && Number.isFinite(video.duration)) {
-          video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + zone * 10))
-          say(zone < 0 ? '后退 10 秒' : '前进 10 秒')
-        }
-        show()
+        togglePlay()
       } else {
-        previousTap = { at: now, x: event.clientX, y: event.clientY, zone }
+        previousTap = { at: now, x: event.clientX, y: event.clientY }
         if (overlay.hasAttribute('data-hidden')) show(); else { overlay.setAttribute('data-hidden', ''); clearTimeout(hideTimer) }
       }
     })
@@ -674,7 +689,7 @@
     return { element: overlay, mode, dispose() {
       observer.disconnect(); clearTimeout(qualityTimer); clearTimeout(hideTimer); clearTimeout(feedbackTimer); clearTimeout(longTimer)
       restoreBoost()
-      if (video) for (const event of events) video.removeEventListener(event, sync)
+      if (video) { for (const event of events) video.removeEventListener(event, sync); video.removeEventListener('pause', keepPlaying) }
       video = null; qualityNodes = []; contact = previousTap = scrub = null
       player?.removeAttribute('data-pb-bili-touch'); overlay.remove()
     } }
@@ -683,47 +698,55 @@
     const token = epoch
     const slot = h('div', { class: 'player-slot', 'aria-label': 'B站官方播放器' }, [h('div', { class: 'slot-loading' }, [h('span', { class: 'spinner' }), h('span', { text: '正在准备播放器' })])])
     const details = h('section', { class: 'details', 'aria-busy': 'true' }, [h('div', { class: 'line title' }), h('div', { class: 'line' }), h('div', { class: 'line short' })])
-    const comments = h('section', { class: 'comments', 'data-mobile-hidden': '', 'aria-label': '评论区' })
+    // Related videos and comments share one tab bar under the details.
+    const related = h('section', { class: 'panel related', 'aria-label': '推荐视频' }, Array.from({ length: 3 }, () =>
+      h('div', { class: 'related-item skeleton', 'aria-hidden': 'true' }, [h('div', { class: 'related-cover' }), h('div', { class: 'related-main' }, [h('div', { class: 'line' }), h('div', { class: 'line short' })])])))
+    const comments = h('section', { class: 'panel comments', 'aria-label': '评论区', hidden: '' })
     const sort = h('div', { class: 'chips small', role: 'group', 'aria-label': '评论排序' })
     let order = 'hot'
-    const commentTitle = h('h2', { text: '评论' })
-    const commentList = h('div', { class: 'comment-list' }), commentRows = h('div'), status = message('正在加载评论')
+    const commentCount = h('span', { class: 'tab-count' })
+    const commentRows = h('div'), status = message('正在加载评论')
     commentRows.append(...Array.from({ length: 3 }, () => h('div', { class: 'comment skeleton', 'aria-hidden': 'true' }, [h('span', { class: 'avatar' }),
       h('div', { class: 'comment-main' }, [h('div', { class: 'line short' }), h('div', { class: 'line' })])])))
     const more = button('加载更多评论', () => load(false), { class: 'more' }); more.hidden = true
-    comments.append(h('header', { class: 'comment-head' }, [commentTitle, sort]), commentList)
-    commentList.append(commentRows, status, more)
-    const tabs = h('div', { class: 'portrait-tabs chips', role: 'group' })
-    for (const [key, label] of [['details', '详情'], ['comments', '评论']]) {
-      const item = button(label, () => {
-        details.toggleAttribute('data-mobile-hidden', key !== 'details'); comments.toggleAttribute('data-mobile-hidden', key !== 'comments')
-        for (const child of tabs.children) child.setAttribute('aria-pressed', String(child === item))
-        scheduleViewport()
-      }, { class: 'chip', 'aria-pressed': String(key === 'details') }); tabs.append(item)
+    comments.append(h('div', { class: 'comment-head' }, [sort]), commentRows, status, more)
+    const tabs = h('div', { class: 'side-tabs', role: 'tablist', 'aria-label': '推荐与评论' })
+    const side = h('div', { class: 'side' }, [details, tabs, related, comments])
+    let commentsStarted = false
+    for (const [key, label, panel] of [['related', '推荐', related], ['comments', '评论', comments]]) {
+      const tab = h('button', { type: 'button', class: 'side-tab', role: 'tab', 'aria-selected': String(key === 'related') }, key === 'comments' ? [label, commentCount] : [label])
+      tab.addEventListener('click', () => {
+        const top = tabs.offsetTop, pinned = side.scrollTop > top
+        related.hidden = key !== 'related'; comments.hidden = key !== 'comments'
+        for (const child of tabs.children) child.setAttribute('aria-selected', String(child === tab))
+        // Keep the tab bar where it was instead of jumping to the old offset.
+        if (pinned) side.scrollTop = top
+        if (key === 'comments' && !commentsStarted) { commentsStarted = true; load(false) }
+      })
+      tabs.append(tab)
     }
-    main.replaceChildren(h('div', { class: 'watch' }, [h('div', { class: 'watch-left' }, [slot, tabs, details]), comments]))
+    main.replaceChildren(h('div', { class: 'watch' }, [slot, side]))
     resize.observe(slot)
     let page = 1, busy = false, aid = ''
     async function load(reset) {
       if (busy || !current() || !aid) return
       busy = true; more.disabled = true
       for (const chip of sort.children) chip.disabled = true
-      if (reset) { page = 1; commentRows.replaceChildren(); commentList.scrollTop = 0 }
+      if (reset) { page = 1; commentRows.replaceChildren(); if (side.scrollTop > tabs.offsetTop) side.scrollTop = tabs.offsetTop }
       try {
         const response = await send('comments', { aid, page, order })
         if (!current() || token !== epoch) return
         if (page === 1) commentRows.replaceChildren()
         const rows = response.replies || []
-        if (page === 1 && response.page?.count) commentTitle.textContent = '评论 ' + core.count(response.page.count)
         for (const row of rows.slice(0, 20)) commentRows.append(renderComment(row, aid))
         if (commentRows.children.length > 80) {
-          const top = commentList.getBoundingClientRect().top
+          const top = side.getBoundingClientRect().top + tabs.offsetHeight
           const anchor = [...commentRows.children].find(node => node.getBoundingClientRect().bottom > top)
           const old = [...commentRows.children].slice(0, 20)
           const selection = shadow.getSelection?.() || document.getSelection()
           if (anchor && !old.includes(anchor) && !old.some(node => node.contains(shadow.activeElement) || node.contains(selection?.anchorNode) || node.contains(selection?.focusNode))) {
             const previous = anchor.getBoundingClientRect().top
-            old.forEach(node => node.remove()); commentList.scrollTop += anchor.getBoundingClientRect().top - previous
+            old.forEach(node => node.remove()); side.scrollTop += anchor.getBoundingClientRect().top - previous
           }
         }
         status.textContent = rows.length ? '' : page === 1 ? '暂无评论，或需要在原版完成登录' : '已显示全部评论'
@@ -740,32 +763,81 @@
       }, { class: 'chip', 'aria-pressed': String(key === order) })
       sort.append(chip)
     }
+    async function loadRelated() {
+      try {
+        const rows = await send('related', { bvid: r.bvid })
+        if (!current() || token !== epoch) return
+        related.replaceChildren(...rows.map(renderRelated))
+        if (!rows.length) related.replaceChildren(message('暂无推荐视频'))
+      } catch (error) {
+        if (!current() || token !== epoch) return
+        related.replaceChildren(stateView('circle-alert', error.message, [button('重试', () => loadRelated(), { class: 'primary' })], true))
+      }
+    }
+    // Like, coin and favourite drive the site's own (hidden) toolbar, so login,
+    // coin and favourite dialogs are the site's and appear above the add-on.
+    const actionDefs = [['like', '点赞', 'thumbs-up', '.video-toolbar-left .video-like, .video-like'], ['coin', '投币', 'coins', '.video-toolbar-left .video-coin, .video-coin'],
+      ['favorite', '收藏', 'star', '.video-toolbar-left .video-fav, .video-fav']]
+    const actionButtons = new Map()
+    const syncActions = () => {
+      if (!current() || token !== epoch || appMode) return
+      for (const [key, , , selector] of actionDefs) {
+        const native = document.querySelector(selector), item = actionButtons.get(key)
+        if (!native || !item) continue
+        item.setAttribute('aria-pressed', String(/\bon\b/.test(native.className)))
+        const value = native.textContent.trim()
+        if (value && value.length <= 8) item.querySelector('.action-count').textContent = value
+      }
+    }
+    const actions = data => {
+      const row = h('div', { class: 'actions', role: 'group', 'aria-label': '互动' })
+      for (const [key, label, name, selector] of actionDefs) {
+        const item = button('', () => {
+          const native = !appMode && document.querySelector(selector)
+          if (!native) { notify('原站按钮尚未就绪，请稍后再试'); return }
+          // The site loads its login and coin dialogs lazily, so they can show
+          // well after the tap: count it as the user's action for 10 seconds.
+          nativeIntent = performance.now() + 7000; native.click()
+          setTimeout(syncActions, 800); setTimeout(syncActions, 2500)
+        }, { class: 'action', 'aria-label': label, 'aria-pressed': 'false' })
+        item.replaceChildren(icon(name), h('span', { class: 'action-count', text: core.count(data.stat?.[key]) || label }))
+        actionButtons.set(key, item); row.append(item)
+      }
+      const share = button('', async () => {
+        const address = 'https://www.bilibili.com/video/' + r.bvid + '/'
+        try { await navigator.clipboard.writeText(address); notify('链接已复制') } catch (_) { notify(address) }
+      }, { class: 'action', 'aria-label': '分享' })
+      share.replaceChildren(icon('share-2'), h('span', { class: 'action-count', text: core.count(data.stat?.share) || '分享' }))
+      row.append(share)
+      return row
+    }
     const fill = data => {
       details.removeAttribute('aria-busy')
       const stats = h('div', { class: 'stats' }, [
         h('span', {}, [icon('circle-play'), core.count(data.stat?.view) || '0']),
-        h('span', {}, [icon('thumbs-up'), core.count(data.stat?.like) || '0']),
-        h('span', {}, [icon('message-square'), core.count(data.stat?.danmaku) || '0'])])
+        h('span', {}, [icon('message-square'), core.count(data.stat?.danmaku) || '0']),
+        h('span', { text: core.ago(data.pubdate) })])
       const description = core.text(data.desc, 16000).trim()
       const children = [h('h1', { class: 'video-title', text: core.text(data.title) }),
-        h('div', { class: 'owner-row' }, [avatar(data.owner?.face), h('div', {}, [h('p', { class: 'owner-name', text: core.text(data.owner?.name, 80) }),
-          h('p', { class: 'quiet', text: core.ago(data.pubdate) })])]), stats]
+        h('div', { class: 'owner-row' }, [avatar(data.owner?.face, 'small'), h('p', { class: 'owner-name', text: core.text(data.owner?.name, 80) })]), stats]
+      if (description && description !== '-') {
+        const text = h('p', { class: 'description', 'data-clamped': '', text: description })
+        children.push(text)
+        if (description.length > 60 || description.split('\n').length > 2) children.push(button('展开简介', event => {
+          const open = text.toggleAttribute('data-clamped'); event.currentTarget.textContent = open ? '展开简介' : '收起简介'
+        }, { class: 'text-button' }))
+      }
+      children.push(actions(data))
       const parts = h('div', { class: 'parts', 'aria-label': '分集' })
       for (const part of (data.pages || []).slice(0, 1000)) parts.append(h('a', {
         href: 'https://www.bilibili.com/video/' + r.bvid + '/?p=' + part.page, class: 'part',
         'aria-current': part.page === r.part ? 'page' : null, text: 'P' + part.page + ' ' + core.text(part.part, 200),
       }))
       if (parts.children.length > 1) children.push(h('h2', { class: 'parts-title', text: '分集 · ' + parts.children.length }), parts)
-      if (description && description !== '-') {
-        const text = h('p', { class: 'description', 'data-clamped': '', text: description })
-        children.push(text)
-        if (description.length > 90 || description.split('\n').length > 3) children.push(button('展开简介', event => {
-          const open = text.toggleAttribute('data-clamped'); event.currentTarget.textContent = open ? '展开简介' : '收起简介'
-        }, { class: 'text-button' }))
-      }
       details.replaceChildren(...children)
+      if (data.stat?.reply) commentCount.textContent = core.count(data.stat.reply)
       // Bring the current part into view horizontally only; scrollIntoView
-      // would also scroll the details column.
+      // would also scroll the side column.
       const active = parts.querySelector('[aria-current="page"]')
       if (active) requestAnimationFrame(() => { parts.scrollLeft = active.offsetLeft - parts.offsetLeft - 16 })
     }
@@ -773,7 +845,9 @@
       try {
         const data = await send('details', { bvid: r.bvid })
         if (!current() || token !== epoch) return
-        stamp('data'); fill(data); aid = String(data.aid); await load(false)
+        stamp('data'); fill(data); aid = String(data.aid)
+        await loadRelated()
+        if (commentsStarted) await load(false)
       } catch (error) {
         if (!current() || token !== epoch) return
         details.removeAttribute('aria-busy')
@@ -781,6 +855,8 @@
         commentRows.replaceChildren(); status.textContent = ''
       }
     })()
+    const actionTimer = setInterval(syncActions, 5000)
+    disposers.push(() => clearInterval(actionTimer))
     const playerReady = (async () => {
       try {
         const root = await waitPlayer()

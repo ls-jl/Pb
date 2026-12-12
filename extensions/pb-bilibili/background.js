@@ -128,6 +128,10 @@ async function execute(message, sender, signal) {
     } catch (error) { if (error.message.startsWith('需要登录')) return { loggedIn: false }; throw error }
   }
   if (message.op === 'details' && core.bvid(message.bvid)) return fetchData('/x/web-interface/view', { bvid: message.bvid }, signal)
+  if (message.op === 'related' && core.bvid(message.bvid)) {
+    const rows = await fetchData('/x/web-interface/archive/related', { bvid: message.bvid }, signal)
+    return core.cards(Array.isArray(rows) ? rows : []).slice(0, 40)
+  }
   if (message.op === 'comments' || message.op === 'replies') {
     if (!/^\d{1,20}$/.test(String(message.aid))) throw new Error('无效视频标识')
     if (message.op === 'replies' && !/^\d{1,20}$/.test(String(message.root))) throw new Error('无效评论标识')
