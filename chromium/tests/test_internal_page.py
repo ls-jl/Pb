@@ -32,8 +32,13 @@ header = (embedder / 'pen_internal_page.h').read_text()
 fixture = fixture.replace('PRODUCTION_ROW', method(header, 'struct InternalPageRow') + ';\n' +
                           method(header, 'inline constexpr const char* kInternalRowKinds') + ';\n' +
                           method(header, 'inline bool InternalRowGrouped('))
-receiver = method((embedder / 'pen_main_delegate.cc').read_text(), 'void UpdateInternalPage(')
-fixture = fixture.replace('PRODUCTION_RECEIVER', receiver)
+delegate = (embedder / 'pen_main_delegate.cc').read_text()
+receiver = '\n'.join(method(delegate, 'void ' + name + '(') for name in (
+    'UpdateInternalPage', 'DidChangeScrollOffset', 'DidCreateNewDocument',
+    'ScheduleVisibleRows', 'ReportVisibleRows'))
+fields = delegate[delegate.index('mojo::AssociatedRemote<mojom::InternalPageHost> host_;'):
+                  delegate.index('base::WeakPtrFactory<CenteredImeFrame>')]
+fixture = fixture.replace('PRODUCTION_RECEIVER', receiver + '\n' + fields)
 with tempfile.TemporaryDirectory(prefix='pen-internal-page-') as temporary:
     path = Path(temporary) / 'fixture.cc'
     binary = Path(temporary) / 'fixture'

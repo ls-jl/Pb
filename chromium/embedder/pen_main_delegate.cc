@@ -107,13 +107,17 @@ class CenteredImeFrame final : public content::RenderFrameObserver, public mojom
           blink::WebString::FromUtf8(row->kind),blink::WebString::FromUtf8(row->detail),
           blink::WebString::FromUtf8(row->value),row->checked,blink::WebString::FromUtf8(row->edge),row->index,
           row->column_break});
-    blink::PresentPenInternalPage(main,blink::WebString::FromUtf8(owner),
-        blink::WebString::FromUtf8(title),model,dark,top,side,scale,blink::WebString::FromUtf8(layout));
+    if (!blink::PresentPenInternalPage(main,blink::WebString::FromUtf8(owner),
+        blink::WebString::FromUtf8(title),model,dark,top,side,scale,blink::WebString::FromUtf8(layout))) return;
+    // Only a validated internal main document can opt into scroll reporting.
+    visible_rows_enabled_=true;
     ScheduleVisibleRows();
   }
   // Long internal lists are windowed by the browser; tell it which indexed
   // rows are on screen, coalesced while a scroll is in progress.
-  void DidChangeScrollOffset() override { ScheduleVisibleRows(); }
+  void DidChangeScrollOffset() override {
+    if (visible_rows_enabled_) ScheduleVisibleRows();
+  }
   void DeleteEmoji(int32_t node, int64_t focus_time) override {
     auto* frame=render_frame()->GetWebFrame();
     if (!frame || node<=0 || focus_time<=0 || !frame->View() || frame->View()->FocusedFrame()!=frame)
@@ -152,7 +156,15 @@ class CenteredImeFrame final : public content::RenderFrameObserver, public mojom
           static_cast<size_t>(info.selection_start)-edit->left : 0,0);
     }
   }
-  void DidCreateNewDocument() override { SetScrollMargins(0,0); }
+  void DidCreateNewDocument() override {
+    visible_rows_enabled_=false;
+    visible_rows_timer_.Stop();
+    host_.reset();
+    reported_route_.clear();
+    reported_owner_.clear();
+    reported_first_=reported_last_=-1;
+    SetScrollMargins(0,0);
+  }
  private:
   void Bind(mojo::PendingAssociatedReceiver<mojom::CenteredIme> receiver) {
     receivers_.Add(this,std::move(receiver));
@@ -181,6 +193,7 @@ class CenteredImeFrame final : public content::RenderFrameObserver, public mojom
   mojo::AssociatedReceiverSet<mojom::CenteredIme> receivers_;
   mojo::AssociatedRemote<mojom::InternalPageHost> host_;
   base::OneShotTimer visible_rows_timer_;
+  bool visible_rows_enabled_=false;
   std::string reported_route_,reported_owner_;
   int reported_first_=-1,reported_last_=-1;
   base::WeakPtrFactory<CenteredImeFrame> weak_{this};

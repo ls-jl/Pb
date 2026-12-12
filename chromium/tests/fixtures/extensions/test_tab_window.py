@@ -10,29 +10,20 @@ import subprocess
 import tempfile
 import unittest
 
-from test_tab_query import ROOT, method
+from test_tab_query import ROOT, method, query_fixture
 
 EMBEDDER = ROOT / 'chromium/embedder'
 
 
 def fixture_code():
-    query = Path(__file__).with_name('tab_query_fixture.cc').read_text().split('int main() {')[0]
-    api = (EMBEDDER / 'pen_extensions_tab_api.cc').read_text()
-    for name, signature in {
-        'MAY_READ': 'bool MayRead(',
-        'VALID_SNAPSHOT': 'bool ValidSnapshot(',
-        'SCRUB': 'api::tabs::Tab Scrub(',
-        'TAB_VALUE': 'base::DictValue TabValue(',
-        'MATCH': 'bool Match(',
-        'QUERY': 'bool MatchesQuery(',
-        'EVENT_ARGUMENTS': 'std::optional<base::ListValue> EventArguments(',
-    }.items():
-        query = query.replace('PRODUCTION_' + name, method(api, signature))
+    query = query_fixture().split('int main() {')[0]
     code = query + Path(__file__).with_name('tab_window_fixture.cc').read_text().split('int main(int argc,')[0]
     header = (EMBEDDER / 'pen_extensions_tab_api.h').read_text()
     types = header[header.index('struct ExtensionTabCaller {'):header.index('struct ExtensionTabSnapshot {')]
     types = types.replace('base::RepeatingCallback<bool()>', 'base::Callback<bool()>')
     code = code.replace('PRODUCTION_COMMAND_TYPES', types)
+    api = (EMBEDDER / 'pen_extensions_tab_api.cc').read_text()
+    code = code.replace('PRODUCTION_DISPATCH_EVENTS', method(api, 'void DispatchExtensionTabEvents('))
     source = (EMBEDDER / 'pen_window_extension_tabs.cc').read_text()
     # Include every production definition, including the actual completion
     # class, rather than recreating its admission or stale-caller guards.
@@ -63,8 +54,17 @@ class TabWindow(unittest.TestCase):
     def test_create_snapshot_and_bulk_remove_at_least_sixteen(self):
         self.observe('many')
 
+    def test_snapshot_cleanup_and_dispatch_comparisons(self):
+        self.observe('comparisons')
+
+    def test_listener_baseline_reentrancy_and_lazy_permissions(self):
+        self.observe('events')
+
     def test_bulk_remove_rechecks_completion_across_beforeunload(self):
         self.observe('remove_beforeunload')
+
+    def test_bulk_remove_preserves_order_and_replies_once_for_500(self):
+        self.observe('remove_cursor')
 
     def test_id_and_reserved_popup_boundaries(self):
         self.observe('ids')

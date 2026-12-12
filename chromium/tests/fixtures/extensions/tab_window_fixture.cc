@@ -2,12 +2,17 @@
 // TabDeparture and completion object run; Views/WebContents/mutation are stubs.
 #include "pen_ui_model.h"
 #include "pen_tab_departure.h"
+#include <bit>
 #include <cstdint>
 #include <expected>
 #include <functional>
+#include <iostream>
 #include <memory>
 
 namespace base {
+template<class F,class... Args> auto BindRepeating(F f,Args... args) {
+  return std::bind_front(f,std::move(args)...);
+}
 using std::unexpected;
 template<class Signature> struct Callback;
 template<class R,class... Args> struct Callback<R(Args...)> {
@@ -97,7 +102,6 @@ struct WebContents {
 };
 }
 namespace extensions {
-namespace api = ::api;
 using ExtensionId=std::string;
 struct ExtensionRegistry {
   content::BrowserContext* context;
@@ -105,10 +109,46 @@ struct ExtensionRegistry {
     static ExtensionRegistry registry;registry.context=c;return &registry;
   }
   const ExtensionRegistry& enabled_extensions() const { return *this; }
+  auto begin() const { return &context->extension; }
+  auto end() const { return begin()+(context->enabled && context->extension?1:0); }
   bool Contains(const std::string& id) const { return context->enabled && id=="fixture"; }
   const Extension* GetByID(const std::string& id) const { return Contains(id)?context->extension:nullptr; }
 };
+namespace mojom {
+enum class ContextType { kWorker };
+struct EventFilteringInfoPtr {};
 }
+struct Event {
+  std::string name;
+  base::ListValue arguments;
+  std::function<bool(content::BrowserContext*,mojom::ContextType,const Extension*,const base::DictValue*,
+      std::optional<base::ListValue>&,mojom::EventFilteringInfoPtr&,bool*)> will_dispatch_callback;
+  Event(events::HistogramValue,const std::string& name,base::ListValue arguments,content::BrowserContext*)
+      :name(name),arguments(std::move(arguments)) {}
+  std::optional<base::ListValue> Deliver(content::BrowserContext* context,const Extension* listener) {
+    std::optional<base::ListValue> args;
+    mojom::EventFilteringInfoPtr filter;
+    if (!will_dispatch_callback(context,mojom::ContextType::kWorker,listener,nullptr,args,filter,nullptr))
+      return std::nullopt;
+    return args;
+  }
+};
+struct EventRouter {
+  static EventRouter* Get(content::BrowserContext*) { static EventRouter router;return &router; }
+  std::set<std::string> listeners;
+  std::vector<std::unique_ptr<Event>> sent;
+  std::function<void()> reenter;
+  bool ExtensionHasEventListener(const std::string& id,const std::string& name) const {
+    return id=="fixture" && listeners.contains(name);
+  }
+  void DispatchEventToExtension(const std::string& id,std::unique_ptr<Event> event) {
+    assert(ExtensionHasEventListener(id,event->name));
+    sent.push_back(std::move(event));
+    if (auto callback=std::exchange(reenter,{})) callback();
+  }
+};
+}
+#define DCHECK_CURRENTLY_ON(thread) do {} while (false)
 namespace pen {
 PRODUCTION_COMMAND_TYPES
 using ExtensionTabResult=std::expected<ExtensionTabSnapshot,std::string>;
@@ -119,7 +159,17 @@ struct StoredTab {
   std::string url="about:blank",title;
 };
 struct State { std::vector<StoredTab> tabs{{1,true,"about:blank",""}}; int64_t next_tab_id=2; };
-void DispatchExtensionTabEvents(content::BrowserContext*,const ExtensionTabSnapshot*,const ExtensionTabSnapshot&) {}
+struct DelegateData {
+  bool cancelled=false;
+  struct Callback {
+    bool* cancelled;
+    bool IsCancelled() const { return *cancelled; }
+  } callback{&cancelled};
+  base::WeakFactory<DelegateData> weak_factory{this};
+};
+DelegateData* current_delegate=nullptr;
+DelegateData* DelegateFor(content::BrowserContext*) { return current_delegate; }
+PRODUCTION_DISPATCH_EVENTS
 class Window {
  public:
   State state_;
@@ -132,7 +182,7 @@ class Window {
   std::unique_ptr<Widget> widget_=std::make_unique<Widget>();
   TabDeparture tab_departure_;
   base::WeakFactory<Window> weak_factory_{this};
-  std::map<int64_t,base::Time> extension_tab_last_accessed_;
+  std::map<int64_t,base::Time,CountingLess> extension_tab_last_accessed_;
   std::optional<ExtensionTabSnapshot> extension_tab_event_snapshot_;
   unsigned changes=0,requests=0;
   ~Window() { weak_factory_.alive.reset();tab_departure_.Cancel(); }
@@ -173,6 +223,154 @@ class Window {
 }
 PRODUCTION_WINDOW_SOURCE
 
+void CompareSnapshotWork() {
+  using namespace pen;
+  DelegateData delegate;current_delegate=&delegate;
+  extensions::Extension extension;
+  for (int n:{8,50,100,500}) {
+    Window window;
+    window.context_->extension=&extension;
+    auto& router=*extensions::EventRouter::Get(window.context_);
+    router.listeners={"tabs.onRemoved","tabs.onCreated","tabs.onUpdated","tabs.onActivated"};
+    router.sent.clear();
+    auto& stored=window.state_.tabs;
+    for (int i=2;i<=n;++i) stored.push_back({i,false,"about:blank","same"});
+    for (int i=1;i<=n;++i) window.extension_tab_last_accessed_[i]={};
+    auto before=window.ExtensionTabsSnapshot({});
+    assert(before);
+    // Reverse the survivors, replace a quarter of the IDs and add a stale
+    // timestamp whose 64-bit key has the same low bits as a live tab.
+    std::reverse(stored.begin()+1,stored.end());
+    const int replaced=n/4;
+    for (int i=1;i<=replaced;++i) stored[i].id=n+i;
+    window.extension_tab_last_accessed_[(int64_t{1}<<32)+1]={};
+    // Reproduce the old cleanup scan and timestamp map lookups on the same keys.
+    auto old_times=window.extension_tab_last_accessed_;
+    CountingLess::comparisons=0;
+    std::erase_if(old_times,[&](const auto& entry) {
+      return std::none_of(stored.begin(),stored.end(),[&](const auto& tab) {
+        ++CountingLess::comparisons;
+        return tab.id==entry.first;
+      });
+    });
+    for (const auto& tab:stored) {
+      if (tab.active) old_times[tab.id]={};
+      (void)old_times.find(tab.id);
+    }
+    const auto old_cleanup=CountingLess::comparisons;
+    CountingLess::comparisons=0;
+    auto after=window.ExtensionTabsSnapshot({});
+    const auto snapshot_work=CountingLess::comparisons;
+    assert(after && window.extension_tab_last_accessed_.size()==static_cast<size_t>(n-replaced));
+    for (const auto& tab:after->tabs)
+      assert(after->by_id.at(*tab.id).known_last_accessed==(*tab.id<=n));
+    // Include the original validation set and lastAccessed searches for the
+    // created events, as well as the two directional ID scans.
+    CountingLess::comparisons=0;
+    std::set<int,CountingLess> old_ids;
+    std::vector<int> known;
+    for (const auto& tab:after->tabs) {
+      old_ids.insert(*tab.id);
+      if (*tab.id<=n) known.push_back(*tab.id);
+    }
+    auto scan=[&](const auto& source,const auto& target) {
+      for (const auto& tab:source.tabs) for (const auto& candidate:target.tabs) {
+        ++CountingLess::comparisons;
+        if (tab.id==candidate.id) break;
+      }
+    };
+    scan(*before,*after);scan(*after,*before);
+    for (const auto& tab:after->tabs) if (*tab.id>n) for (int id:known) {
+      ++CountingLess::comparisons;
+      if (id==tab.id) break;
+    }
+    const auto old_matching=CountingLess::comparisons;
+    CountingLess::comparisons=0;api::tabs::Tab::clones=0;
+    DispatchExtensionTabEvents(window.context_,&*before,*after);
+    const auto dispatch_work=CountingLess::comparisons;
+    assert(router.sent.size()==static_cast<size_t>(2*replaced));
+    assert(api::tabs::Tab::clones==static_cast<size_t>(replaced));
+    for (int i=0;i<replaced;++i) {
+      const auto& removed=*router.sent[i];
+      assert(removed.name=="tabs.onRemoved" && std::get<int>(removed.arguments.values[0])==n-replaced+i+1);
+      const auto& created=*router.sent[replaced+i];
+      assert(created.name=="tabs.onCreated");
+      assert(!std::get<base::DictValue>(created.arguments.values[0]).fields.contains("lastAccessed"));
+    }
+    std::cout<<"tabs="<<n<<" snapshot_old="<<old_cleanup<<" snapshot_index="<<snapshot_work
+             <<" dispatch_old="<<old_matching<<" dispatch_index="<<dispatch_work<<'\n';
+    const auto budget=8u*n*std::bit_width(static_cast<unsigned>(n));
+    assert(snapshot_work>0 && snapshot_work<=budget && dispatch_work>0 && dispatch_work<=budget);
+    if (n>=50) assert(snapshot_work<old_cleanup && dispatch_work<old_matching);
+  }
+}
+
+void CheckEventDelivery() {
+  using namespace pen;
+  DelegateData delegate;current_delegate=&delegate;
+  extensions::Extension extension;
+  Window window;
+  window.extension_tab_events_ready_=true;
+  window.context_->extension=&extension;
+  auto& router=*extensions::EventRouter::Get(window.context_);
+  window.state_.tabs.push_back({2,false,"https://allowed.test/","old"});
+  window.NotifyExtensionTabsChanged();
+  window.state_.tabs[1].id=3;
+  window.state_.tabs.push_back({4,false,"https://other.test/","other"});
+  window.NotifyExtensionTabsChanged();
+  assert(router.sent.empty() && !api::tabs::Tab::clones && !base::DictValue::constructed);
+  router.listeners={"tabs.onCreated","tabs.onRemoved","tabs.onActivated","tabs.onUpdated"};
+  window.NotifyExtensionTabsChanged();
+  assert(router.sent.empty() && !api::tabs::Tab::clones);
+  // An unrelated listener must not cause tab payloads to be cloned.
+  router.listeners={"tabs.onActivated"};
+  window.state_.tabs[1].title="unobserved";
+  window.NotifyExtensionTabsChanged();
+  assert(router.sent.empty() && !api::tabs::Tab::clones);
+  router.listeners={"tabs.onUpdated"};
+  extension.permissions.tab_grants={3,4};
+  window.state_.tabs[1].title="outer";
+  window.state_.tabs[2].title="second";
+  router.reenter=[&] {
+    window.state_.tabs[1].title="nested";
+    window.NotifyExtensionTabsChanged();
+  };
+  window.NotifyExtensionTabsChanged();
+  assert(router.sent.size()==3 && api::tabs::Tab::clones==3);
+  auto check=[&](size_t i,int id,const std::string& title) {
+    auto args=router.sent[i]->Deliver(window.context_,&extension);
+    assert(args && std::get<int>(args->values[0])==id);
+    assert(std::get<base::DictValue>(args->values[1]).fields.at("title")==title);
+    const auto& tab=std::get<base::DictValue>(args->values[2]).fields;
+    assert(tab.at("title")==title && !tab.contains("lastAccessed"));
+  };
+  check(0,3,"outer");check(1,3,"nested");check(2,4,"second");
+  window.NotifyExtensionTabsChanged();assert(router.sent.size()==3);
+  extension.permissions.tab_grants.clear();
+  assert(!router.sent[0]->Deliver(window.context_,&extension));
+  extension.permissions.tab_grants.insert(3);
+  content::BrowserContext other;extensions::Extension replacement;
+  assert(!router.sent[0]->Deliver(&other,&extension));
+  assert(!router.sent[0]->Deliver(window.context_,&replacement));
+  window.context_->enabled=false;
+  assert(!router.sent[0]->Deliver(window.context_,&extension));
+  window.context_->enabled=true;
+  delegate.cancelled=true;
+  assert(!router.sent[0]->Deliver(window.context_,&extension));
+  delegate.cancelled=false;
+  router.sent.clear();
+  router.listeners={"tabs.onCreated","tabs.onActivated"};
+  auto owner=std::make_unique<Window>();
+  owner->context_->extension=&extension;
+  owner->extension_tab_events_ready_=true;
+  owner->state_.tabs.push_back({2,false,"about:blank",""});
+  router.reenter=[&] { delegate.weak_factory.alive.reset();owner.reset(); };
+  owner->NotifyExtensionTabsChanged();
+  assert(!owner && router.sent.size()==1 && router.sent[0]->name=="tabs.onCreated");
+  assert(std::get<base::DictValue>(router.sent[0]->arguments.values[0]).fields.contains("lastAccessed"));
+  assert(!router.sent[0]->Deliver(window.context_,&extension));
+}
+
 int main(int argc,char** argv) {
   using namespace pen;
   assert(argc==2);
@@ -192,7 +390,11 @@ int main(int argc,char** argv) {
     for (int i=2;i<=17;++i) window.state_.tabs.push_back({i,false,"about:blank",""});
     window.state_.next_tab_id=18;
   };
-  if (scenario=="many") {
+  if (scenario=="comparisons") {
+    CompareSnapshotWork();
+  } else if (scenario=="events") {
+    CheckEventDelivery();
+  } else if (scenario=="many") {
     // Exercise production background create and snapshot for every size through 17.
     command.operation=ExtensionTabOperation::kCreate;command.active=false;
     for (int i=2;i<=17;++i) {
@@ -219,6 +421,20 @@ int main(int argc,char** argv) {
     while (window.tab_departure_.busy()) window.Resolve(true);
     assert(replies==1 && result->has_value() && (*result)->tabs.size()==1);
     assert((*result)->tabs.front().id==17 && window.changes==16 && window.requests==16);
+  } else if (scenario=="remove_cursor") {
+    command.operation=ExtensionTabOperation::kRemove;
+    for (int i=1;i<=500;++i) {
+      window.state_.tabs.push_back({i+1,false,"about:blank",""});
+      command.tab_ids.push_back(i);
+    }
+    window.state_.next_tab_id=502;
+    window.RunExtensionTabCommand(command,done);
+    for (int id:command.tab_ids) {
+      assert(!result && window.tab_departure_.busy() && window.state_.tabs.front().id==id);
+      window.Resolve(true);
+    }
+    assert(replies==1 && result->has_value() && (*result)->tabs.front().id==501);
+    assert(window.requests==500 && window.changes==500 && window.state_.tabs.size()==1);
   } else if (scenario=="ids") {
     constexpr int64_t max=std::numeric_limits<int32_t>::max();
     assert(CanCreateLogicalTab(max-2) && !CanCreateLogicalTab(max-1));
@@ -268,7 +484,8 @@ int main(int argc,char** argv) {
     assert(replies==1 && !result->has_value());
   } else if (scenario=="invalid_remove") {
     populate();command.operation=ExtensionTabOperation::kRemove;
-    for (auto ids:{std::vector<int>{},std::vector<int>{-1},std::vector<int>{2,999},std::vector<int>{0}}) {
+    for (auto ids:{std::vector<int>{},std::vector<int>{-1},std::vector<int>{2,999},
+                   std::vector<int>{2,2},std::vector<int>{0}}) {
       command.tab_ids=std::move(ids);result.reset();window.RunExtensionTabCommand(command,done);
       assert(result && !result->has_value() && window.state_.tabs.size()==17 && window.changes==0);
     }
