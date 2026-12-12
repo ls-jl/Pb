@@ -18,8 +18,10 @@ LICENSE_ROOT='share/licenses/pen-system-heap'
 KERNEL_REVISION='acdf68dc443a7c9a68be769abc6cf4d85617f283'
 CONFIG_SHA='be1316e388224bbdb7c44005e7fcacbee34949d98909f337a9149b7cde777076'
 SOURCE_ROOT='chromium/kernel-experiments/dma-heap/'
-SOURCE_NAMES=('Makefile','pen_heap_limits.h','pen_system_heap.c','README.md','UPSTREAM_NOTICE.txt')
+SHARED_HEADERS=('pen_heap_limits.h','pen_heap_buffer.h','pen_heap_alloc.h')
+SOURCE_NAMES=('Makefile',)+SHARED_HEADERS+('pen_system_heap.c','README.md','UPSTREAM_NOTICE.txt')
 SOURCE_ARCHIVE=LICENSE_ROOT+'/SOURCE.tar.gz'
+AUDIT_TOOLS=('audit_system_heap.py','inspect_gpu_module.py','inspect_stock_kernel_exports.py')
 LICENSES={'COPYING':'fb5a425bd3b3cd6071a3a9aff9909a859e7c1158d54d32e07658398cd67eb6a0',
     'LICENSES/preferred/GPL-2.0':'f6b78c087c3ebdf0f3c13415070dd480a3f35d8fc76f3d02180a407c1c812f79'}
 
@@ -36,10 +38,11 @@ def pins(project=None):
     project=Path(project or PROJECT)
     body=(project/'chromium/runtime/pen-system-heap-profile.h').read_text()
     def field(name):
-        rows=re.findall(r'kSystemHeap'+name+r'\[\]="([a-z0-9,.-]+)";',body)
-        require(len(rows)==1,'missing profile '+name);return rows[0]
+        rows=re.findall(r'kSystemHeap'+name+r'\[\]="([^"]*)";',body)
+        require(len(rows)==1 and re.fullmatch('[a-f0-9]{64}',rows[0]),'invalid profile '+name)
+        return rows[0]
     return dict(compatibility='arm64-5.10.160-cached-dmabuf-v1',sha256=field('Sha'),
-                note_sha256=field('Note'),receipt_sha256=field('ReceiptSha'))
+                note_sha256=field('Note'),receipt_sha256=field('ReceiptSha'),audit_sha256=field('AuditSha'))
 
 
 def source_inputs(project=None):
@@ -51,6 +54,7 @@ def source_inputs(project=None):
         'chromium/runtime/pen-gpu-stock-profile.h','chromium/runtime/pen-kernel-admission.h',
         'chromium/runtime/pen-kernel-features.h','chromium/runtime/pen-kernel-sync-features.inc',
         'chromium/scripts/build_system_heap.py'}
+    names.update('chromium/scripts/'+name for name in AUDIT_TOOLS)
     return {name:sha(project/name) for name in sorted(names)}
 
 
@@ -75,6 +79,7 @@ def descriptor(project=None):
     return dict(kind=PROFILE,normal_package_allowed=True,public_release_accepted=False,
         target=dict(kernel='5.10.160',machine='aarch64',page_size=4096,compatibility=pin['compatibility']),
         kernel_revision=KERNEL_REVISION,module_note_sha256=pin['note_sha256'],sources=source_inputs(project),
+        host_audit_sha256=pin['audit_sha256'],
         source_files={name:sha(project/(SOURCE_ROOT+name)) for name in SOURCE_NAMES},files=files)
 
 
@@ -92,6 +97,31 @@ def regular(path):
     return path
 
 
+def verify_host_audit(build, record, pin, *, legacy):
+    # Host-only evidence, not a replacement for the owner's live feature checks.
+    path = regular(build/'kernel-abi.json')
+    require(sha(path) == record['kernel_abi_audit_sha256'] == pin['audit_sha256'],
+            'unreviewed host audit')
+    audit = json.loads(path.read_bytes())
+    module = audit['module']
+    require(audit['kind'] == 'pen-heap-independent-host-audit-v1' and
+            module['sha256'] == pin['sha256'] and
+            module['build_note_sha256'] == record['module_note_sha256'] == pin['note_sha256'] and
+            audit['export_inspection_sha256'] == record['export_inspection_sha256'] and
+            audit['anchor_count'] >= 16 and audit['imports_verified'] == len(module['imports']) > 0 and
+            not module['exports'] and audit['hardware_tested'] is False and
+            audit['module_loading_performed'] is False and audit['loading_allowed'] is False and
+            audit['public_release_accepted'] is False, 'inconsistent host audit')
+    require(audit['tools'] == {n: sha(PROJECT/'chromium/scripts'/n) for n in AUDIT_TOOLS},
+            'stale host audit tools')
+    if legacy:
+        require(len(audit['legacy_abi']['matched_resident_layouts']) == 12 and
+                len(audit['legacy_abi']['callback_hashes']) == 17, 'missing legacy ABI evidence')
+    else:
+        require(not audit['changed_sections'] and audit['baseline_module_sha256'] == module['sha256'],
+                '5.10 reproduction changed')
+
+
 def candidate(build):
     build=Path(build).absolute();receipt=regular(build/'receipt.json');pin=pins()
     require(sha(receipt)==pin['receipt_sha256'],'unreviewed compile receipt')
@@ -103,6 +133,7 @@ def candidate(build):
         record['generated_config_sha256']==CONFIG_SHA,'compile cohort changed')
     require(record['sources']=={SOURCE_ROOT+name:sha(PROJECT/(SOURCE_ROOT+name)) for name in SOURCE_NAMES},'stale module sources')
     require(record.get('builder_sha256')==sha(PROJECT/'chromium/scripts/build_system_heap.py'),'stale allocator builder')
+    verify_host_audit(build, record, pin, legacy=False)
     from elftools.elf.elffile import ELFFile
     with module.open('rb') as stream:
         elf=ELFFile(stream);note=elf.get_section_by_name('.note.gnu.build-id');info=elf.get_section_by_name('.modinfo')

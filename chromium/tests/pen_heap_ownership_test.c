@@ -4,7 +4,11 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#ifdef PEN_LEGACY_HEAP419
+#include "../kernel-experiments/dma-heap/legacy419/pen_dma_heap_uapi.h"
+#else
 #include <linux/dma-heap.h>
+#endif
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -222,6 +226,7 @@ static int copy_to_user(void *to, const void *from, size_t n)
 }
 
 #include "pen_heap_actual.inc"
+#include "../kernel-experiments/dma-heap/pen_heap_alloc.h"
 
 static void reset(void)
 {
@@ -360,13 +365,23 @@ int main(void)
 #ifdef PEN_LEGACY_HEAP419
 	assert(pen_vmap(installed_buf) == NULL);
 #else
-	assert(IS_ERR(pen_vmap(installed_buf)));
+	assert(pen_vmap(installed_buf) == ERR_PTR(-ENOMEM));
 #endif
 	vmap_failure = 0;
 	void *mapped = pen_vmap(installed_buf); assert(mapped && !IS_ERR(mapped));
 	assert(pen_vmap(installed_buf) == mapped);
 	struct pen_heap_buffer *buffer = installed_buf->priv;
 	assert(buffer->vmaps == 2);
+	buffer->vmaps = UINT_MAX;
+#ifdef PEN_LEGACY_HEAP419
+	assert(pen_vmap(installed_buf) == NULL);
+#else
+	assert(pen_vmap(installed_buf) == ERR_PTR(-EOVERFLOW));
+#endif
+	assert(buffer->vmaps == UINT_MAX && buffer->vaddr == mapped);
+	buffer->vmaps = 2;
+	pen_vunmap(installed_buf, &data);
+	assert(warnings == 1 && buffer->vmaps == 2 && buffer->vaddr == mapped);
 	pen_vunmap(installed_buf, mapped); assert(buffer->vmaps == 1 && buffer->vaddr == mapped);
 	pen_vunmap(installed_buf, mapped); assert(!buffer->vmaps && !buffer->vaddr);
 	close_installed();

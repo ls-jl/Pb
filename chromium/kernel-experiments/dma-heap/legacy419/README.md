@@ -12,8 +12,10 @@ the qualified stage with `--native-system-heap419`, alongside
 Linaro and Texas Instruments notices in the source and `../UPSTREAM_NOTICE.txt`.
 The allocator is GPL-2.0-only; see
 `../../../driver-patches/LICENSES/GPL-2.0`. The allocation UAPI retains the Linux
-syscall exception. The shared budget/recovery arithmetic remains in
-`../pen_heap_limits.h`.
+syscall exception. The two exporters share `../pen_heap_limits.h` (limits),
+`../pen_heap_buffer.h` (accounting, attachment setup and lifetime) and
+`../pen_heap_alloc.h` (page recovery, export and ioctl transaction). All three
+are compiled inputs. Each module has its own static state and DMA-BUF ops.
 
 ## Differences From 5.10
 
@@ -72,7 +74,9 @@ mkdir "$WORK/module"
 cp "$PROJECT/chromium/kernel-experiments/dma-heap/legacy419/pen_system_heap419.c" \
   "$PROJECT/chromium/kernel-experiments/dma-heap/legacy419/pen_dma_heap_uapi.h" \
   "$PROJECT/chromium/kernel-experiments/dma-heap/legacy419/Makefile" "$WORK/module/"
-cp "$PROJECT/chromium/kernel-experiments/dma-heap/pen_heap_limits.h" "$WORK/"
+cp "$PROJECT/chromium/kernel-experiments/dma-heap/pen_heap_limits.h" \
+  "$PROJECT/chromium/kernel-experiments/dma-heap/pen_heap_buffer.h" \
+  "$PROJECT/chromium/kernel-experiments/dma-heap/pen_heap_alloc.h" "$WORK/"
 make -C "$KERNEL" O="$WORK/kernel-out" ARCH=arm64 \
   CROSS_COMPILE="$CROSS_COMPILE" HOSTCC=/usr/bin/x86_64-linux-gnu-gcc-12 \
   -j6 M="$WORK/module" modules
@@ -112,12 +116,15 @@ allocator as owned when it loaded it, and releases it after consumers finish.
 The original standalone experiment used an external actor; its receipts do not
 substitute for testing the integrated owner's automatic start/stop sequence.
 
-The input stage contains `module/pen_system_heap419.ko`, the original sealed
-`receipt.json`, `reference.config`, and unmodified `COPYING`, `GPL-2.0` and
-`Linux-syscall-note`. `legacy_heap_inputs.py` checks those bytes and preserves the
-old compile receipt verbatim. Current native-owner sources and distribution
-documentation are bound separately in the new runtime manifest; a new owner
-does not masquerade as a recompiled kernel module.
+The input stage contains `module/pen_system_heap419.ko`, a fresh compile
+`receipt.json`, independent host `kernel-abi.json`, `reference.config`,
+and unmodified `COPYING`, `GPL-2.0` and `Linux-syscall-note`. For this
+transition use the checkout's `build_legacy_heap.py` with the verified
+snapshot, its already patched tree, reference config, compiler and archived
+export evidence. The sealed pre-extraction stage is a read-only comparison
+control, never a receipt for these sources. Keep the archived Image,
+kernel.kallsyms, resident hci_uart.ko and original candidate-audit.json beside
+exports.json. The host audit does not replace target qualification.
 
 Host tests execute the actual allocator/ioctl and legacy mapping functions under
 normal and ASan/UBSan builds. Device qualification is separate: zeroing, CPU
