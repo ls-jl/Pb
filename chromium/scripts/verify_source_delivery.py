@@ -6,14 +6,17 @@ Never downloads, extracts, builds, installs or approves a kernel module.
 Historical artifacts are checked against their index unless --check-current is set.
 """
 import argparse
+from contextlib import contextmanager
 import hashlib
 import io
 import json
 from pathlib import Path
 import re
 import stat
+import subprocess
 import sys
 import tarfile
+import tempfile
 import zipfile
 import zlib
 
@@ -531,13 +534,37 @@ def validate_assets(index):
     return assets
 
 
+@contextmanager
+def source_tar(path):
+    if Path(path).suffix != '.zst':
+        with tarfile.open(path, 'r|*') as archive:
+            yield archive
+        return
+    # Python 3.11 tarfile lacks zstd. Bound both the decoder window and total
+    # expanded size, and check the complete stream, including its checksum.
+    with tempfile.TemporaryFile() as stream:
+        with subprocess.Popen(['zstd', '-qdc', '-M64MB', '--', path],
+                              stdout=subprocess.PIPE, stdin=subprocess.DEVNULL) as child:
+            try:
+                for chunk in iter(lambda: child.stdout.read(1024 * 1024), b''):
+                    require(stream.tell() + len(chunk) <= 256 * 1024**2, 'Oversized source tar')
+                    stream.write(chunk)
+                require(child.wait() == 0, 'Invalid zstd source archive')
+            finally:
+                if child.poll() is None:
+                    child.kill()
+        stream.seek(0)
+        with tarfile.open(fileobj=stream, mode='r|') as archive:
+            yield archive
+
+
 def verify_source_tar(path, expected, *, exact):
     # A git archive may have one enclosing directory. Never extract it. Only
     # hash the source paths identified by the launch contract.
     files = set()
     matched = {}
     prefix = None
-    with tarfile.open(path, 'r|*') as archive:
+    with source_tar(path) as archive:
         for item in archive:
             name = item.name.removeprefix('./')
             if item.isdir() and name == '.':

@@ -76,6 +76,30 @@ v2 缺 AMR、缺文件、额外 KO、内核目录错误、哈希或回执不匹�
 没有独立可信的索引或哈希时，内容比对不能认证发布者。上述检查不重建、不证明 ABI、设备行为、
 整包对应源码齐备或可公开发布，也不替代启动准入。
 
+### 本地应用源码与 SPDX 清单
+
+在已提交的工作树中用同一份普通包、回执和独立构建材料执行。除上面的依赖外需要 Git 和 zstd。
+四模块包省略 `--kernel419-source`。输出根须在项目外，已有同哈希目录不会被覆盖。
+
+```sh
+python3 -B chromium/scripts/build_source_companion.py \
+  --amr "$AMR" --stock-kit "$STOCK_KIT" --heap-inputs "$HEAP_INPUTS" \
+  --kernel419-source "$KERNEL419_SOURCE" --output-root "$PRIVATE_OUTPUT_ROOT"
+```
+
+结果按 AMR SHA256 存放。`pb-source.tar.zst` 包含启动契约绑定的实际源码、构建脚本、
+补丁和选定的说明文件。按每一份 series 决定应用顺序，不把补丁目录中的所有历史文件都打上。
+另有补丁归档、Chromium、第三方与内核索引、SPDX 2.3 JSON、构建说明和 `SHA256SUMS`。
+SBOM 按实际 ZIP 成员计算 SHA1、SHA256；整包许可为 NOASSERTION，Pb 双许可仅标在符合条件的原创部分。
+生成后按上节复核 `source-index.json`，并在输出目录运行 `sha256sum -c SHA256SUMS`。
+
+这些材料用于私下核对，不等于可公开下载的完整对应源码。源归档保留实际使用的 SDK 输入；
+其再分发、专有库组合、编解码器与 LGPL 所需替换或重链接材料，以及外部源码仍须单独核实。
+请勿将整个目录、私有回执、日志或凭据直接上传。仓库的
+[文件级来源清单](../../docs/licensing/copyright-scope.json)列出待核范围；
+修改并跟踪文件后执行 `python3 -B scripts/generate_copyright_scope.py --write`，
+审查差异后用 `--check` 核对，不能把生成结果当作新授权。
+
 ## 1.1.3 已公开材料
 
 | 材料 | 入口 |
