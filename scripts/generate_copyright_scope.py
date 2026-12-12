@@ -1,0 +1,500 @@
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
+"""Inventory tracked working-tree sources. Run with --write to refresh, --check to verify."""
+import argparse
+from collections import Counter
+import hashlib
+import json
+from pathlib import Path, PurePosixPath
+import re
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+INVENTORY = 'docs/licensing/copyright-scope.json'
+REUSE = 'REUSE.toml'
+OUTPUTS = (INVENTORY, REUSE)
+COMMAND = 'python3 -B scripts/generate_copyright_scope.py'
+DUAL = 'AGPL-3.0-only OR LicenseRef-Pb-Alternative'
+HOLDER = 'Copyright (c) 2026 ls-jl and the respective Pb copyright holders'
+ORIGINS = 'chromium/shared/source-origins.json'
+BSD = 'chromium/embedder/LICENSE'
+THIRD = 'THIRD_PARTY_LICENSES.md'
+IME = 'chromium/input-method/'
+SDK = 'jsapi/iot-miniapp-sdk/'
+KERNEL = ('chromium/driver-module/', 'chromium/driver-overlays/', 'chromium/kernel-compat/',
+          'chromium/kernel-experiments/', 'chromium/driver-patches/', 'chromium/kernel-patches/',
+          'chromium/mpp-driver-patches/')
+RELOCATED = {
+    'chromium/shared/DMABufCPUAccess.h', 'chromium/platform/browser-touch-gesture.c',
+    'chromium/platform/browser-touch-gesture.h', 'chromium/gpu/mali-api-wrapper.c',
+    'chromium/gpu/mali-gbm-compat.c', 'chromium/tests/browser-touch-gesture-test.c',
+}
+ISOLATION = {
+    'chromium/platform/isolation/role-launch.h', 'tools/PB_PROCESS_ISOLATION.md',
+    *('chromium/tests/' + name for name in (
+        'fixtures/uid-workload.js', 'link_renderer_seed.py', 'renderer_uid_bridge.cc',
+        'renderer_uid_fixture.cc', 'renderer_uid_gpu_probe.cc', 'renderer_uid_launch.sh',
+        'renderer_uid_trial.py', 'role_isolation_host_test.cc', 'role_isolation_probe.cc',
+        'summarize_renderer_uid.py', 'test_renderer_uid_report.py', 'y02_role_trial.py')),
+}
+
+# A project-specific implementation and its introduction together justify a
+# question for the author, not a conclusion about ownership or a BSD withdrawal.
+ATTRIBUTION_LEADS = [
+    {
+        'introduced': '8ab6408ae7187bd595a5b54d53ddc78ca018fd61',
+        'paths': ['chromium/embedder/pen_announcement_model.h',
+                  'chromium/tests/announcement_model_test.cc'],
+        'evidence': 'Added together for Pb 1.2.1. Pb feed contract and standalone validation '
+                    'cases for pen::announcements; check whether the Chromium credit is a template.',
+    },
+    {
+        'introduced': '453fd87bc009581f5d077613f8e05b8efd6bb760',
+        'paths': ['chromium/embedder/pen_startup_preference.h',
+                  'chromium/tests/startup_preference_test.cc'],
+        'evidence': 'Added together for the direct_browser setting. Reader and SQLite fixture '
+                    'implement the Pb startup database contract; verify source lineage with author.',
+    },
+]
+
+
+def group(scope, *evidence):
+    return {'scope': scope, 'evidence': list(evidence)}
+
+
+# These are routing decisions, not SPDX expressions for entire directories.
+GROUPS = {
+    'pb-original': group('Existing Pb dual SPDX header in project code; eligible original portions only.',
+                         'LICENSE', 'LICENSING.md'),
+    'pb-relocated': group('Documented project-authored WPE4YDPv2 moves; original MIT is provenance, '
+                          'not a third current option. Preserve existing credits.', ORIGINS, THIRD, 'LICENSE'),
+    'pb-candidate-unreviewed': group('Project integration without a conclusive header. '
+                                     'Confirm authorship and any extracts before applying Pb terms.',
+                                     'AGENTS.md', 'LICENSING.md'),
+    'pb-tests-unreviewed': group('Host tests and fixtures without conclusive headers. Distinguish '
+                                 'project harnesses from extracted methods and test inputs.', 'AGENTS.md', THIRD),
+    'pb-tools-unreviewed': group('Project tools and diagnostics without conclusive headers. '
+                                 'Review borrowed build and ABI material.', 'AGENTS.md', 'LICENSING.md'),
+    'pb-research-unreviewed': group('Process-isolation research inputs without a conclusive header; '
+                                    'merge provenance is not proof of exclusive rights.', 'tools/PB_PROCESS_ISOLATION.md'),
+    'chromium-bsd-retained': group('Retain earlier upstream Chromium Authors credits and BSD notices '
+                                   'on the extensions adaptations, including alongside newer credits.',
+                                   BSD, 'chromium/sources.json'),
+    'chromium-bsd-review': group('Chromium attribution or BSD-style notice. Preserve BSD and check '
+                                 'upstream versus local portions manually, including tests.', BSD, 'chromium/sources.json'),
+    'pb-bsd-review': group('Pen Browser contributors under an explicit BSD-style notice. '
+                           'Do not convert based on the contributor name.', BSD),
+    'chromium-mixed-review': group('Chromium source or patch context; preserve BSD and per-file grants. '
+                                   'Even a Pb SPDX line in an added hunk covers no upstream context.',
+                                   BSD, 'chromium/sources.json'),
+    'rockchip-patches': group('Imported Chromium patches; keep upstream file terms and meta-rockchip MIT notice.',
+                               'chromium/patches/upstream-manifest.json', 'chromium/licenses/meta-rockchip-MIT.txt'),
+    'dependency-patches-review': group('ANGLE, WebRTC, MPP, V4L, system libraries or diagnostics patches; '
+                                       'review individual targets and retained notices.', 'chromium/sources.json', THIRD),
+    'kernel-gpl': group('GPL-2.0-only kernel sources, build inputs and explicitly marked tests/probes. '
+                        'Retain Google, Linaro, TI and other notices where present.',
+                        'chromium/driver-patches/LICENSES/GPL-2.0', THIRD),
+    'kernel-uapi': group('GPL-2.0 WITH Linux-syscall-note, only as declared in this UAPI header.',
+                         'chromium/driver-patches/LICENSES/Linux-syscall-note'),
+    'kernel-patches-review': group('Linux, Rockchip and ARM changes: GPLv2 and per-file upstream variants. '
+                                   'Do not infer a blanket syscall exception or resolve conflicting headers.',
+                                   'chromium/driver-patches/README.md', 'chromium/kernel-patches/README.md', THIRD),
+    'mpp-patches': group('Rockchip MPP targets retain GPL-2.0+ OR MIT. Separate Kbuilds and idle helper are GPL-only.',
+                         'chromium/mpp-driver-patches/README.md'),
+    'penchat-apache': group('Apache-2.0 PenChat adaptations and explicitly marked keyboard tests. '
+                            'Keep UI, platform, update and input notices as applicable.',
+                            IME + 'licenses/PenChat-LICENSE', IME + 'licenses/PenChat-NOTICE',
+                            'chromium/licenses/PenChat-UI-NOTICE', 'chromium/licenses/PenChat-platform-NOTICE',
+                            'chromium/licenses/PenChat-Update-NOTICE'),
+    'penchat-attribution-review': group('Apache-2.0 SPDX with Chromium Authors credit on pinyin/keyboard '
+                                        'work. Check credit separately; do not infer BSD or Pb-only rights.',
+                                        IME + 'README.md', IME + 'licenses/PenChat-NOTICE'),
+    'penchat-mixed-review': group('Chromium BSD context with PenChat UI/behavior references. Check '
+                                  'Apache-2.0 portions and preserve both sets of notices.',
+                                  BSD, 'chromium/licenses/PenChat-UI-source.json', IME + 'licenses/PenChat-NOTICE'),
+    'pinyin-vendor': group('libpinyinime MIT with PenChat Apache-2.0 changes. Confirm separate origin '
+                           'questions in upstream references; do not assume all dictionaries were imported.',
+                           IME + 'provenance/source-lock.json', IME + 'licenses/libpinyinime-LICENSE', THIRD),
+    'pinyin-provenance': group('Retained PenChat source, converter, patch, notices and import locks; '
+                               'upstream terms, not new Pb code.', IME + 'provenance/import-lock.json', IME + 'README.md'),
+    'pinyin-resource': group('Rime rime-pinyin-simp generated data, Apache-2.0, declared AOSP origin.',
+                             IME + 'provenance/dictionary-lock.json', IME + 'licenses/rime-pinyin-simp-LICENSE'),
+    'sdk-unknown': group('Falcon/HaasUI SDK. No verified blanket grant for these files; obtain vendor '
+                         'evidence for unlicensed headers and local additions.', 'jsapi/CMakeLists.txt'),
+    'sdk-apache-review': group('SDK contains AOSP Apache-2.0 notice. Check additional vendor portions separately.',
+                               'jsapi/CMakeLists.txt'),
+    'sdk-bsd-review': group('SDK retains BSD-style redistribution clauses; check each file including vendor changes.',
+                            'jsapi/CMakeLists.txt'),
+    'sdk-quickjs': group('QuickJS header, Bellard/Gordon MIT notice.', SDK + 'include/quickjs/quickjs.h'),
+    'sdk-json11': group('Dropbox json11-derived jqbson, MIT notice; check adaptations separately.',
+                        SDK + 'include/jqutil_v2/jqbson.h'),
+    'librga': group('Locked Rockchip librga source; Apache-2.0 COPYING and individual file notices.',
+                    'licenses/rga/source-files.json', 'licenses/rga/COPYING'),
+    'drm-headers': group('Vendored libdrm headers in librga; preserve individual permissive grants.',
+                         'licenses/rga/README.md'),
+    'abi-review': group('Check cited Rockchip ABI or PenChat references. Similar calibration or API usage '
+                        'alone does not establish copying. Preserve existing headers.', THIRD),
+    'artwork': group('Generated icon, glyph or chart; Noto CJK input under SIL OFL. Not a license determination '
+                     'for all output artwork.', 'assets/licenses/pb-icon/README.md', 'assets/licenses/pb-icon/LICENSE',
+                     'src/assets/periodic/provenance.json', 'src/assets/periodic-chart/provenance.json'),
+    'periodic-data': group('CIAAW-derived facts, layout, theme and generated tables. Review source/data separately.',
+                           'scripts/generate_periodic_data.py', 'assets/licenses/pb-icon/README.md'),
+    'certificates-review': group('CA bundle; establish supplier, version and applicable notices.', THIRD),
+    'historical-evidence': group('Historical snapshots, source receipts or prior notices only. '
+                                 'Embedded terms remain attached to their recorded inputs.', 'LICENSING.md', THIRD),
+    'provenance': group('Component origin, input manifest or source-delivery record; not a license grant.', THIRD),
+    'vendor-notices': group('Preserved third-party license, notice or component documentation. '
+                            'Mali EULA is specific to userspace, not kernel or Pb code.', THIRD),
+    'project-notices': group('Project legal text, licensing metadata or generated legal payload; '
+                             'quoted terms do not license the surrounding code.', 'LICENSE', 'LICENSING.md'),
+    'documentation': group('Project documentation and reports; check quotations and external material separately.',
+                           'AGENTS.md'),
+    'configuration': group('Build, dependency, overlay or fixture metadata; no blanket dependency grant.', 'AGENTS.md'),
+    'unreviewed': group('Unknown scope or conflicting evidence. Review before assigning any terms.', 'LICENSING.md'),
+}
+
+# Leave mixed or uncertain groups without a whole-file expression.
+for key, expression in {
+    'pb-original': DUAL, 'pb-relocated': DUAL, 'penchat-apache': 'Apache-2.0',
+    'penchat-attribution-review': 'Apache-2.0', 'pinyin-resource': 'Apache-2.0',
+    'kernel-gpl': 'GPL-2.0-only', 'kernel-uapi': 'GPL-2.0 WITH Linux-syscall-note',
+    'sdk-quickjs': 'MIT',
+}.items():
+    GROUPS[key]['expression'] = expression
+
+PROJECT_NOTICES = (*OUTPUTS, 'LICENSE', 'COPYRIGHT', 'LICENSING.md', 'LICENSING.zh-CN.md', THIRD,
+                   'src/data/pb-legal.js', 'docs/licensing/alternative-license-policy.md',
+                   'docs/licensing/alternative-license-template.md', 'docs/licensing/authorization-request.md')
+EXACT = {
+    **dict.fromkeys(PROJECT_NOTICES, 'project-notices'),
+    **dict.fromkeys(('docs/licensing/historical-releases.json', ORIGINS,
+                     'chromium/tests/fixtures/project-history-baselines.json',
+                     'chromium/tests/fixtures/async-panel-baseline.json'), 'historical-evidence'),
+    **dict.fromkeys(('docs/licensing/third-party-components.json', 'chromium/sources.json',
+                     'chromium/baseline.json', 'chromium/glibc229_sources.json',
+                     'chromium/patches/upstream-manifest.json', 'src/assets/periodic/provenance.json',
+                     'src/assets/periodic-chart/provenance.json'), 'provenance'),
+    BSD: 'vendor-notices',
+    'chromium/kernel-experiments/dma-heap/UPSTREAM_NOTICE.txt': 'vendor-notices',
+    'icon.png': 'artwork',
+    'assets/certs/ca-certificates.crt': 'certificates-review',
+    'chromium/tests/rtc_stats_iterator_fixture.cc': 'chromium-mixed-review',
+    'chromium/patches/0970-penchat-touch-selection-style.patch': 'penchat-mixed-review',
+    'tools/diagnostics/rga_rotate_probe.c': 'abi-review',
+    'chromium/platform/pen-display-profile.h': 'abi-review',
+    'jsapi/src/jsapi_browser/BrowserTouchPlatform.h': 'abi-review',
+}
+SOURCE_SUFFIXES = {'.c', '.h', '.cc', '.cpp', '.inc', '.mojom', '.gn', '.S', '.js', '.cjs',
+                   '.mjs', '.html', '.vue', '.sh', '.py', '.cmake'}
+PROJECT_DIRS = ('api-mock/', 'src/', 'scripts/', 'jsapi/src/', 'jsapi/tests/', 'jsapi/tools/',
+                'tests/fixtures/', 'tools/diagnostics/', 'chromium/embedder/', 'chromium/encoder/',
+                'chromium/gpu/', 'chromium/media/', 'chromium/platform/', 'chromium/runtime/',
+                'chromium/scripts/', 'chromium/shared/', 'chromium/tests/', 'chromium/build-support/')
+SPDX = re.compile(r'^\s*(?://|/\*|\*|#)\s*(?:Copyright .*? )?SPDX-License-Identifier:\s*([^\n]+)', re.M)
+PB_HEADER = re.compile(r'^\s*(?://|/\*|#)\s*(?:Copyright \(c\) 2026 ls-jl\. )?SPDX-License-Identifier: '
+                       + re.escape(DUAL) + r'(?: \*/)?\s*$', re.M)
+
+
+def sdk_group(path, head):
+    if 'Permission is hereby granted' in head:
+        if path == SDK + 'include/quickjs/quickjs.h' and 'Fabrice Bellard' in head:
+            return 'sdk-quickjs'
+        if path in (SDK + 'include/jqutil_v2/jqbson.h', SDK + 'src/jqutil_v2/jqbson.cpp') and 'Dropbox' in head:
+            return 'sdk-json11'
+    if 'Licensed under the Apache License, Version 2.0' in head:
+        return 'sdk-apache-review'
+    if 'Redistribution and use in source and binary forms' in head:
+        return 'sdk-bsd-review'
+    return 'sdk-unknown'
+
+
+def classify(path, data):
+    """Resolve non-source and third-party boundaries before reading any project markers."""
+    if path in EXACT:
+        return EXACT[path]
+    file = PurePosixPath(path)
+    if path.startswith(('assets/licenses/chromium-icon/', 'licenses/mali/retired/',
+                        'chromium/source-delivery/releases/', 'chromium/licenses/engine-metadata-')):
+        return 'historical-evidence'
+    if path.startswith('LICENSES/'):
+        return 'project-notices' if file.stem in ('AGPL-3.0-only', 'LicenseRef-Pb-Alternative') else 'vendor-notices'
+    if path.startswith(('licenses/', 'chromium/licenses/', 'assets/licenses/',
+                        'chromium/driver-patches/LICENSES/', IME + 'licenses/')):
+        return 'provenance' if file.suffix == '.json' else 'vendor-notices'
+    if path.startswith('chromium/third_party/librga/'):
+        return 'drm-headers' if '/3rdparty/libdrm/' in path else 'librga'
+    if path.startswith(IME + 'provenance/'):
+        return 'pinyin-provenance'
+    if path.startswith(IME + 'vendor/libpinyinime/'):
+        return 'pinyin-vendor'
+    if path in (IME + 'resources/dictionary.data', IME + 'resources/pinyin.txt'):
+        return 'pinyin-resource'
+    if path.startswith(('src/assets/periodic/', 'src/assets/periodic-chart/')) and file.suffix in ('.png', '.svg'):
+        return 'artwork'
+    if path.startswith('src/data/periodic-') and file.suffix in ('.js', '.json'):
+        return 'periodic-data'
+    if path.startswith('chromium/source-delivery/'):
+        return 'provenance'
+    if file.suffix == '.patch':
+        if path.startswith('chromium/patches/upstream/'):
+            return 'rockchip-patches'
+        if path.startswith('chromium/patches/'):
+            return 'chromium-mixed-review'
+        if path.startswith('chromium/mpp-driver-patches/'):
+            return 'mpp-patches'
+        if path.startswith(KERNEL):
+            return 'kernel-patches-review'
+        if path.startswith(('chromium/dependency-patches/', 'chromium/library-patches/', 'tools/diagnostics/')):
+            return 'dependency-patches-review'
+        return 'unreviewed'
+
+    head = data[:8192].decode('utf-8', errors='replace')
+    if path.startswith(SDK):
+        return sdk_group(path, head)
+    if file.suffix == '.md' or (path.startswith('docs/extension-source/') and file.suffix in ('.json', '.html')):
+        return 'documentation'
+    if path in ('.gitignore', '.gitattributes', 'package.json', 'package-lock.json', 'src/app.json',
+                'scripts/periodic-assets.requirements.txt', 'chromium/requirements.txt'):
+        return 'configuration'
+    if path.startswith('chromium/') and (file.suffix in ('.map', '.conf', '.ini') or
+                                         file.name in ('.gitignore', 'series', 'overlay.json') or
+                                         (file.suffix == '.json' and path.startswith('chromium/tests/'))):
+        return 'configuration'
+    if any(part in file.parts for part in ('vendor', 'third_party', 'node_modules', '3rdparty')):
+        return 'unreviewed'
+    if not (path.startswith(PROJECT_DIRS + KERNEL) or
+            (file.parent.as_posix() in ('chromium', 'tools') and file.suffix in SOURCE_SUFFIXES) or
+            path in ('jsapi/CMakeLists.txt', IME + 'BUILD.gn', IME + 'pen_pinyin_engine.cc',
+                     IME + 'pen_pinyin_engine.h')):
+        return 'unreviewed'
+    if file.suffix not in SOURCE_SUFFIXES and file.name not in ('CMakeLists.txt', 'Kbuild', 'Makefile'):
+        return 'unreviewed'
+
+    # Only actual leading comment lines may qualify a file. A test string,
+    # quoted old grant or injected source later in the file cannot opt it in.
+    header = []
+    for line in head.splitlines():
+        if line.strip() and not line.lstrip().startswith(('//', '/*', '*', '#')):
+            break
+        header.append(line)
+    header = '\n'.join(header)
+    identifiers = [value.removesuffix('*/').strip() for value in SPDX.findall(header)]
+    if identifiers == ['GPL-2.0-only']:
+        return 'kernel-gpl'
+    if identifiers == ['GPL-2.0 WITH Linux-syscall-note'] and path.startswith(KERNEL):
+        return 'kernel-uapi'
+    if path.startswith(KERNEL):
+        return 'unreviewed'
+    chromium = 'The Chromium Authors' in header
+    bsd = 'BSD-style' in header or identifiers == ['BSD-3-Clause']
+    if identifiers == ['Apache-2.0'] and not bsd:
+        if chromium:
+            return 'penchat-attribution-review'
+        if 'PenChat' in header:
+            return 'penchat-apache'
+        return 'unreviewed'
+    if chromium or bsd:
+        if identifiers and identifiers != ['BSD-3-Clause']:
+            return 'unreviewed'
+        if 'PenChat' in head or path == 'chromium/embedder/pen_local_keyboard_layout.h':
+            return 'penchat-mixed-review'
+        if 'Pen Browser contributors' in header:
+            return 'pb-bsd-review'
+        if re.search(r'Copyright (2012|2014|2017) The Chromium Authors', header):
+            return 'chromium-bsd-retained'
+        return 'chromium-bsd-review'
+    if identifiers and (identifiers != [DUAL] or not PB_HEADER.search(header)):
+        return 'unreviewed'
+    if re.search(r'copyright|permission is hereby granted|licensed under|redistribution and use|'
+                 r'Portions adapted from|PenChat|SPDX-License-Identifier:', PB_HEADER.sub('', header), re.I):
+        return 'unreviewed'
+    if path in RELOCATED:
+        return 'pb-relocated'
+    if identifiers == [DUAL]:
+        return 'pb-original'
+    if path.startswith('chromium/embedder/'):
+        return 'chromium-mixed-review'
+    if path in ISOLATION:
+        return 'pb-research-unreviewed'
+    if path.startswith(('chromium/tests/', 'tests/', 'jsapi/tests/', 'scripts/test_')):
+        return 'pb-tests-unreviewed'
+    if path.startswith(('scripts/', 'tools/', 'chromium/scripts/', 'chromium/build-support/')) or file.suffix == '.py':
+        return 'pb-tools-unreviewed'
+    return 'pb-candidate-unreviewed'
+
+
+def index_paths():
+    # --stage exposes conflicts, symlinks and gitlinks without refreshing the index.
+    raw = subprocess.check_output([
+        'git', '--no-optional-locks', 'ls-files', '--cached', '--stage', '-z', '--',
+        '.', ':(top,exclude)extensions/**',
+    ], cwd=ROOT)
+    paths = []
+    for entry in raw.split(b'\0'):
+        if not entry:
+            continue
+        record, name = entry.split(b'\t', 1)
+        mode, _, stage = record.split()
+        if stage != b'0' or mode not in (b'100644', b'100755'):
+            raise ValueError(f'Unmerged or non-regular tracked input: {name!r}')
+        paths.append(name.decode('utf-8'))
+    return sorted(paths)
+
+
+def local_file(name):
+    file = ROOT / name
+    if file.resolve() != file or file.is_symlink() or (file.exists() and not file.is_file()):
+        raise ValueError(f'Expected a regular project file: {name!r}')
+    return file
+
+
+def inventory():
+    files = {}
+    chromium_credits = set()
+    paths = index_paths()
+    for path in paths:
+        # Outputs are still classified once tracked, but never feed their own bytes back in.
+        data = b'' if path in OUTPUTS else local_file(path).read_bytes()
+        if path == 'LICENSE' and (HOLDER.encode() not in data or
+                                  ('SPDX-License-Identifier: ' + DUAL).encode() not in data):
+            raise ValueError('Review project holder and dual expression against LICENSE')
+        if path == ORIGINS and set(json.loads(data)['files']) != RELOCATED:
+            raise ValueError('Review changed source-origins.json paths before updating RELOCATED')
+        files[path] = {
+            'group': classify(path, data),
+            'sha256': None if path in OUTPUTS else hashlib.sha256(data).hexdigest(),
+        }
+        if files[path]['group'] == 'chromium-bsd-review' and data.startswith(b'// Copyright 2026 The Chromium Authors'):
+            chromium_credits.add(path)
+
+    references = {name for group in GROUPS.values() for name in group['evidence']}
+    missing = (references | RELOCATED | ISOLATION) - files.keys()
+    if missing:
+        raise ValueError(f'Review missing provenance inputs: {sorted(missing)[:5]}')
+    # New notices become evidence only when tracked, not merely present on disk.
+    groups = {key: {**value, 'evidence': list(value['evidence'])} for key, value in GROUPS.items()}
+    for path, keys in {
+        'COPYRIGHT': ('project-notices', 'pb-original', 'pb-relocated'),
+        'LICENSES/AGPL-3.0-only.txt': ('project-notices',),
+        'LICENSES/LicenseRef-Pb-Alternative.txt': ('project-notices',),
+        'licenses/falcon-sdk/README.md': ('sdk-unknown', 'sdk-apache-review', 'sdk-bsd-review'),
+        'licenses/quickjs/LICENSE': ('sdk-quickjs',),
+        'licenses/json11/LICENSE': ('sdk-json11',),
+        'docs/licensing/historical-releases.json': ('historical-evidence',),
+        'docs/licensing/third-party-components.json': ('vendor-notices',),
+    }.items():
+        if path in files:
+            for key in keys:
+                groups[key]['evidence'].append(path)
+    counts = Counter(item['group'] for item in files.values())
+    if counts.keys() - GROUPS.keys():
+        raise ValueError('Missing group definition')
+    return {
+        'schema_version': 1,
+        'regenerate': COMMAND + ' --write',
+        'check': COMMAND + ' --check',
+        'scope': {
+            'selection': 'Git tracked paths only, working-tree SHA-256. Track additions before regenerating.',
+            'excluded': ['extensions/**'],
+            'digest_exempt': list(OUTPUTS),
+            'limits': 'Source provenance only. No relicensing, ownership determination or binary clearance. '
+                      'Unreviewed paths require manual review; a passing check means inventory freshness only.',
+            'pb_expression': DUAL,
+            'reuse_groups': ['pb-original', 'pb-relocated'],
+            'alternative': 'Separate written authorization required; no automatic grant.',
+        },
+        'process_isolation': {
+            'merge': '47736767442d376baa0cbcb566fddc54575f2f64',
+            'paths': sorted(ISOLATION),
+        },
+        'attribution_review': {
+            'policy': 'Possible Pb-only misattributions, not verified. Compare upstream and obtain author '
+                      'confirmation. The path, year and Git author alone are not proof. Preserve BSD notices.',
+            'leads': [lead for lead in ATTRIBUTION_LEADS if chromium_credits.issuperset(lead['paths'])],
+        },
+        'total': len(files),
+        'counts': dict(sorted(counts.items())),
+        'groups': groups,
+        'files': files,
+    }
+
+
+def reuse_toml(report):
+    lines = [
+        '# Generated by ' + COMMAND + ' --write',
+        '# Partial annotations for evidenced Pb code only; not blanket REUSE coverage.',
+        '# See ' + INVENTORY + ' for other terms and outstanding reviews.',
+        'version = 1',
+    ]
+    for key in report['scope']['reuse_groups']:
+        paths = [path for path, info in report['files'].items() if info['group'] == key]
+        if not paths:
+            continue
+        lines.extend(['', '# ' + GROUPS[key]['scope'], '[[annotations]]', 'path = ['])
+        for path in paths:
+            if not re.fullmatch(r'[a-zA-Z0-9_./+$ -]+', path):
+                raise ValueError(f'Review REUSE pattern characters in {path!r}')
+            lines.append('  "' + path + '",')
+        lines.extend([']', 'precedence = "closest"', f'SPDX-FileCopyrightText = "{HOLDER}"',
+                      f'SPDX-License-Identifier = "{DUAL}"'])
+    return '\n'.join(lines) + '\n'
+
+
+def render(report):
+    return {
+        INVENTORY: (json.dumps(report, indent=2, ensure_ascii=False) + '\n').encode(),
+        REUSE: reuse_toml(report).encode(),
+    }
+
+
+def refresh(outputs, write=False):
+    stale = []
+    for path, data in outputs.items():
+        file = local_file(path)
+        if file.exists() and file.read_bytes() == data:
+            continue
+        stale.append(path)
+        if write:
+            if file.exists() and file.stat().st_nlink != 1:
+                raise ValueError(f'Refusing to rewrite linked output: {path}')
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(data)
+    return stale
+
+
+def changed_paths(report):
+    try:
+        previous = json.loads(local_file(INVENTORY).read_bytes())['files']
+    except (FileNotFoundError, ValueError, TypeError, KeyError):
+        return []
+    if not isinstance(previous, dict):
+        return []
+    current = report['files']
+    return sorted(p for p in previous.keys() | current.keys() if previous.get(p) != current.get(p))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--check', action='store_true', help='compare both outputs without writing')
+    mode.add_argument('--write', action='store_true', help='regenerate only the two inventory outputs')
+    args = parser.parse_args()
+    try:
+        report = inventory()
+        stale = refresh(render(report), args.write)
+        if args.check and INVENTORY in stale:
+            changed = changed_paths(report)
+            if changed:
+                print(f'Changed inputs ({len(changed)}, first 5): {changed[:5]!r}', file=sys.stderr)
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
+        print(error, file=sys.stderr)
+        return 1
+    print(f"{report['total']} tracked paths (excluding extensions/**): {report['counts']}")
+    if stale and args.check:
+        print(f"Stale: {', '.join(stale)}. Run {COMMAND} --write", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

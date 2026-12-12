@@ -633,5 +633,13 @@ ASAN_OPTIONS=abort_on_error=1:handle_segv=0:detect_leaks=1 UBSAN_OPTIONS=halt_on
     timeout -s KILL 5 /tmp/pen-browser-display-power-test
 
 echo '[4/4] Standalone source policy'
+python3 -B scripts/generate_falcon_legal.py --check
+node scripts/test_falcon_legal.mjs
+python3 -B chromium/tests/test_internal_licenses.py
+python3 -B chromium/tests/test_source_companion.py
+if [ -e .git ]; then
+    python3 -B scripts/generate_copyright_scope.py --check
+    python3 -B scripts/test_copyright_scope.py
+fi
 python3 scripts/check_standalone.py
 echo 'check_repo: all checks passed'
