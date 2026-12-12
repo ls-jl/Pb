@@ -516,6 +516,12 @@ void InternalPage::Present(const GURL& route,std::u16string title,std::vector<In
         "html #pen-rows>a[data-kind=pager]:not([data-command=true]){grid-column:span 2;background:none;color:var(--muted)}"
         "a[data-kind=pager]{display:flex;align-items:center;border-radius:.75rem;margin:.25rem 0 .75rem;font-size:1rem}"
         "a[data-kind=pager]::before,a[data-kind=pager]::after{display:none}"
+        "a[data-kind=section][data-value=license]{font-size:1.125rem;letter-spacing:0;color:var(--text)}"
+        "a[data-kind=note][data-value=license]{font-size:1rem;line-height:1.6;color:var(--text);"
+        "padding:.5rem .25rem;white-space:pre-wrap;tab-size:4;unicode-bidi:plaintext}"
+        "a[data-kind=pager][data-value=license]{padding:.5rem .125rem;min-width:0}"
+        "html #pen-rows:has(>a[data-kind=pager][data-value=license]){column-gap:.25rem;"
+        "grid-template-columns:minmax(0,3fr) repeat(2,minmax(0,2fr)) minmax(0,3fr)}"
         // Screenshot: the picture with its caption, as a card.
         "a[data-kind=shot]{display:block;border-radius:.875rem;padding:.5rem;margin-bottom:.75rem;font-size:.875rem;"
         "color:var(--muted)}"

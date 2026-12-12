@@ -6,6 +6,22 @@ namespace pen {
 std::u16string Localized(std::string_view id, bool english) {
   struct Message { const char* id; const char16_t* zh; const char16_t* en; };
   static constexpr Message messages[] = {
+    {"licenses",u"许可与声明",u"Licenses & notices"},
+    {"license_project",u"Pb 项目许可",u"Pb project license"},
+    {"license_alternative",u"单独书面授权",u"Separate written authorization"},
+    {"license_third_party",u"第三方软件",u"Third-party software"},
+    {"license_vendor",u"供应商声明",u"Vendor notices"},
+    {"license_source",u"源代码信息",u"Source information"},
+    {"license_notice",u"声明全文",u"Full notice"},
+    {"license_contact",u"联系作者",u"Contact the author"},
+    {"license_search",u"搜索名称、版本或标识符",u"Search name, version or ID"},
+    {"license_find",u"在全文中查找",u"Find in notice"},
+    {"license_clear",u"清除搜索",u"Clear search"},
+    {"license_submit",u"搜索",u"Search"},
+    {"license_matches",u"没有匹配结果",u"No matches"},
+    {"license_page",u"页码",u"Page"},
+    {"license_index_error",u"无法读取本地许可目录。",u"The local license index is unavailable or invalid."},
+    {"license_text_error",u"无法读取或验证本地声明。",u"The local notice could not be read or verified."},
     {"announcements",u"公告",u"Announcements"},
     {"announcement_loading",u"正在获取公告…",u"Loading announcements…"},
     {"announcement_empty",u"暂无公告",u"No announcements yet"},

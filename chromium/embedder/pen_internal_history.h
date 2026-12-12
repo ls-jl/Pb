@@ -2,10 +2,12 @@
 #ifndef PEN_BROWSER_INTERNAL_HISTORY_H_
 #define PEN_BROWSER_INTERNAL_HISTORY_H_
 
+#include <memory>
 #include <vector>
 #include "pen_ui_model.h"
 
 namespace pen {
+namespace licenses { struct View; }
 // Position zero is the live tab, not an entry. Back from position one
 // preserves forward navigation until an explicit close or a new document.
 class InternalHistory {
@@ -15,6 +17,8 @@ class InternalHistory {
     std::string choice, extension;
     bool global;
     uint64_t key = 0;
+    // Only the bounded presentation, never an entire notice or a file path.
+    std::shared_ptr<licenses::View> license = {};
   };
 
   InternalHistory();

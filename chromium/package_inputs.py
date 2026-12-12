@@ -10,8 +10,9 @@ from media_source import MPP_DRM_PATCH
 PROJECT = Path(__file__).resolve().parents[1]
 # Source ownership boundaries, not a list of security-sensitive filenames. Include
 # build recipes and data as well as translation units; additions/deletions matter.
-TREES = ('src', 'jsapi', 'chromium', 'scripts', 'licenses', 'assets/certs', 'assets/licenses')
-ROOT_FILES = ('package.json', 'package-lock.json', 'icon.png', 'LICENSE', 'jsapi/CMakeLists.txt')
+TREES = ('src', 'jsapi', 'chromium', 'scripts', 'licenses', 'LICENSES', 'assets/certs', 'assets/licenses')
+ROOT_FILES = ('package.json', 'package-lock.json', 'icon.png', 'LICENSE', 'jsapi/CMakeLists.txt',
+              'LICENSING.md', 'LICENSING.zh-CN.md', 'COPYRIGHT', 'THIRD_PARTY_LICENSES.md')
 # Exact source inventories emitted by the independent native build producers.
 # Probe sources are build dependencies even though they live under tests/.
 DIRECT_MPP_SOURCES = frozenset(('media/CMakeLists.txt', 'media/exports.map',

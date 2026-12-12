@@ -18,7 +18,24 @@ inline bool CanCreateLogicalTab(int64_t next_id, size_t reserved = 0) {
 }
 enum class Panel { kNone, kTabs, kMenu, kSettings, kAppearance, kWeb, kStartup,
   kPrivacy, kAbout, kLanguage, kProxy, kProfiles, kManageProfile, kHistory, kBookmarks,
-  kRotation, kConfirm, kEdit, kChoice, kExtensions, kManageExtension, kUpdate, kPermissions, kDiagnostics, kAudioOutput, kPageTools, kInternalError, kExtensionInstall, kDownloads, kExtensionStore, kStoreSources, kStoreDetail, kDino, kAnnouncements, kPerformance, kBackground };
+  kRotation, kConfirm, kEdit, kChoice, kExtensions, kManageExtension, kUpdate, kPermissions, kDiagnostics, kAudioOutput, kPageTools, kInternalError, kExtensionInstall, kDownloads, kExtensionStore, kStoreSources, kStoreDetail, kDino, kAnnouncements, kPerformance, kBackground,
+  kLicenses, kLicenseProject, kLicenseAlternative, kLicenseThirdParty,
+  kLicenseVendor, kLicenseSource, kLicenseNotice };
+inline constexpr struct LicenseSection {
+  Panel panel;
+  std::string_view slug;
+  const char* label;
+} kLicenseSections[] = {
+    {Panel::kLicenseProject, "project", "license_project"},
+    {Panel::kLicenseAlternative, "alternative", "license_alternative"},
+    {Panel::kLicenseThirdParty, "third-party", "license_third_party"},
+    {Panel::kLicenseVendor, "vendor", "license_vendor"},
+    {Panel::kLicenseSource, "source", "license_source"}};
+inline const LicenseSection* LicenseSectionFor(Panel panel) {
+  for (const auto& section : kLicenseSections)
+    if (section.panel == panel) return &section;
+  return nullptr;
+}
 enum class MenuAction { kBookmark, kHistory, kBookmarks, kProfiles, kPrivacy, kSettings, kRotation, kExtensions, kDownloads, kPermissions, kShutdown };
 struct MenuItem { const char* label; MenuAction action; };
 inline constexpr std::array<MenuItem,11> kMenuItems = {{{"bookmark_toggle",MenuAction::kBookmark},

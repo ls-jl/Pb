@@ -39,7 +39,7 @@ VALIDATION_SOURCES = ('chromium/build_miniapp.py','chromium/diagnostic_gpu_polic
     'chromium/runtime_policy.py','chromium/gpu_owner_inputs.py','chromium/verify_runtime.py',
     'chromium/frame_clock_policy.py','chromium/repaint_policy.py','chromium/kms_completion_policy.py','chromium/parent_surface_policy.py','chromium/tile_raster_policy.py',
     'chromium/gbm_allocation_trace.py','chromium/rga_output_policy.py','chromium/browser_pm_inputs.py',
-    'chromium/package_launch.py','chromium/package_inputs.py','chromium/pinyin_inputs.py',
+    'chromium/package_launch.py','chromium/package_inputs.py','chromium/pinyin_inputs.py','chromium/pb_legal.py',
     'chromium/build_paths.py','chromium/media_inputs.py',
     'chromium/webgl_sync_policy.py','chromium/mali_experiment.py','chromium/system_heap_inputs.py')
 validation_inputs = {name:hashlib.sha256((PROJECT/name).read_bytes()).hexdigest() for name in VALIDATION_SOURCES}
@@ -47,6 +47,7 @@ from package_launch import (CONTRACT_PATH, JSAPI_RECEIPT_PATH, current_source_in
     make_launch_contract, unique_object, verify_launch_archive, package_metadata,
     package_assets, read_upload_token, archive_filename, reject_credentials)
 from package_inputs import verify_builds
+from pb_legal import stage_legal, verify_legal
 launch_source_inputs = current_source_inputs()
 APP_ID = '8001237796221269'
 parser = argparse.ArgumentParser()
@@ -235,7 +236,8 @@ for name, raw in generated_assets.items():
 shutil.copy2(PROJECT / 'icon.png', stage / 'icon.png')
 icon_notices = Path('assets/licenses/pb-icon')
 shutil.copytree(PROJECT / icon_notices, stage / icon_notices)
-shutil.copy2(PROJECT / 'LICENSE', stage / 'LICENSE')
+subprocess.run([sys.executable, PROJECT / 'scripts/generate_falcon_legal.py', '--check'], check=True)
+stage_legal(PROJECT, stage, manifest)
 (stage / 'node_modules').symlink_to(PROJECT / 'node_modules', target_is_directory=True)
 package.update(appid=APP_ID)
 package.pop('scripts', None)
@@ -295,6 +297,7 @@ with zipfile.ZipFile(archive) as package_zip:
     assert not any('pen_audio_mixer_tests' in name for name in names), 'Diagnostic audio tests must not be packaged'
     assert hashlib.sha256(package_zip.read('assets/browser-runtime/runtime-manifest.json')).hexdigest() == runtime_binding['packaged_manifest_sha256']
     runtime_manifest = json.loads((runtime / 'runtime-manifest.json').read_text())
+    license_index = verify_legal(package_zip, PROJECT, runtime_manifest)
     for item in runtime_manifest['files']:
         name = 'assets/browser-runtime/' + item['path']
         assert package_zip.getinfo(name).file_size == item['bytes'], name
@@ -304,6 +307,7 @@ with zipfile.ZipFile(archive) as package_zip:
         assert hashlib.file_digest(stream, 'sha256').hexdigest() == hashlib.sha256(jsapi.read_bytes()).hexdigest()
 assert all(hashlib.sha256((PROJECT/name).read_bytes()).hexdigest()==value for name,value in inputs.items()), 'MiniApp source/validation policy changed during packaging'
 receipt = {'kind': 'private_miniapp_integration_test', 'appid': APP_ID,
+    'license_index_sha256': license_index,
     'log_upload_configured': upload_token is not None,
     'startup_diagnostics_policy': 'consent',
     'archive_sha256': hashlib.sha256(archive.read_bytes()).hexdigest(),

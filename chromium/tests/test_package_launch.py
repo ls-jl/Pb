@@ -54,6 +54,33 @@ class PackageLaunchTests(unittest.TestCase):
         self.assertEqual(set(contract['package_assets']), {launch.APP_PATH})
         self.assertFalse(self.receipt['log_upload_configured'])
 
+    def test_offline_notices_cannot_be_replaced_by_rehashing_the_receipt(self):
+        prefix = 'assets/pb-legal/'
+        index = prefix+'index.json'
+        initial = archive_entries(self.archive)
+        catalog = json.loads(initial[index])
+        self.assertEqual({r['section'] for r in catalog['entries']},
+                         {'project', 'alternative', 'vendor', 'third-party', 'source'})
+        row = next(r for r in catalog['entries'] if r['name'] == 'GNU AGPL-3.0-only')
+        notice = prefix+'texts/'+row['sha256']+'.txt'
+        self.assertEqual(initial[notice], (launch.PROJECT/'LICENSES/AGPL-3.0-only.txt').read_bytes())
+        for case in ('missing', 'extra', 'replacement', 'forged-index', 'research'):
+            entries = initial.copy()
+            if case == 'missing':
+                del entries[notice]
+            elif case == 'extra':
+                entries[prefix+'unused'] = b'ignored?'
+            elif case == 'replacement':
+                entries[notice] = b'replaced'
+            elif case == 'forged-index':
+                entries[index] = b'{"schema":1,"entries":[]}'
+            else:
+                entries['libs/renderer_uid_bridge'] = b'not for production'
+            self.rehash_archive(entries)
+            self.receipt['license_index_sha256'] = inputs.sha(entries[index])
+            with self.subTest(case=case), self.assertRaisesRegex(ValueError, 'license|isolation research'):
+                launch.verify_launch_archive(self.archive, self.receipt)
+
     def test_rehashing_archive_does_not_admit_retired_or_unbound_media(self):
         original = archive_entries(self.archive)
         for case, error in (('old-path', 'retired host path'), ('missing', 'Missing sealed'),

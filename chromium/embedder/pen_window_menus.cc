@@ -378,7 +378,10 @@ BEGIN_METADATA(PercentSliderControls)
 END_METADATA
 
 const char* PanelName(Panel panel) {
+  if (const auto* section = LicenseSectionFor(panel)) return section->label;
   switch (panel) {
+    case Panel::kLicenses:return "licenses";
+    case Panel::kLicenseNotice:return "license_notice";
     case Panel::kSettings:return "settings";case Panel::kAppearance:return "appearance";case Panel::kWeb:return "web";
     case Panel::kStartup:return "startup";case Panel::kPrivacy:return "privacy";case Panel::kAbout:return "about";
     case Panel::kLanguage:return "language";case Panel::kProfiles:return "profiles";case Panel::kManageProfile:return "manage_profile";
@@ -740,7 +743,9 @@ void Window::ShowPanel(Panel panel,bool returning) {
   panel_header_->SetVisible(!show_internal && PanelHeader(panel));
   tabs_scroll_->SetCanProcessEventsWithinSubtree(true);panel_header_->SetCanProcessEventsWithinSubtree(true);
   if (keyboard_) keyboard_->SetWebInputBlocked(true);
-  if (!resume_document) RebuildPanel(returning ? panel_offsets_[panel] : 0);
+  // A license read may have completed while a native sheet owned the panel.
+  if (!resume_document || (internal_history_.current() && internal_history_.current()->license))
+    RebuildPanel(returning ? panel_offsets_[panel] : 0);
   RefreshToolbarInputWidgets();
   UpdateToolbar();
   if (show_internal) RestoreContentInputFocus();
@@ -1138,6 +1143,13 @@ void Window::RebuildPanel(int scroll_offset) {
     internal_rows.back().id=key;internal_rows.back().action_key=checked?"0":"1";
   };
   switch(panel_) {
+    case Panel::kLicenses:
+    case Panel::kLicenseProject:
+    case Panel::kLicenseAlternative:
+    case Panel::kLicenseThirdParty:
+    case Panel::kLicenseVendor:
+    case Panel::kLicenseSource:
+    case Panel::kLicenseNotice:internal_rows=BuildLicenseRows();break;
     case Panel::kAnnouncements:internal_rows=BuildAnnouncementRows();break;
     case Panel::kDownloads:internal_rows=BuildDownloadRows();break;
     case Panel::kPageTools: {
@@ -1816,6 +1828,7 @@ void Window::RebuildPanel(int scroll_offset) {
       info("app_version",CurrentApplicationVersion());
       navigate("update",Panel::kUpdate);
       info("engine_version",u"Chromium " +base::UTF8ToUTF16(std::string(PEN_BROWSER_VERSION)));
+      navigate("licenses",Panel::kLicenses);
       navigate("announcements",Panel::kAnnouncements);
       navigate("dino",Panel::kDino);
       info("profiles",base::UTF8ToUTF16(state_.profile.name));
@@ -1875,7 +1888,8 @@ void Window::RebuildPanel(int scroll_offset) {
         const auto palette=ChromePalette(dark_);
         if(!status_.empty()) paragraph(status_,palette.danger);
         if(edit_kind_=="store_source") paragraph(Text("store_source_hint"),palette.muted);
-        row(Text("save"),base::BindRepeating([](base::WeakPtr<Window> window,std::string kind) {
+        const bool license_search=edit_kind_=="license_search" || edit_kind_=="license_find";
+        row(Text(license_search?"license_submit":"save"),base::BindRepeating([](base::WeakPtr<Window> window,std::string kind) {
           if(window && window->panel_==Panel::kEdit && window->edit_kind_==kind && window->editor_)
             window->ConfirmEdit(kind,std::u16string(window->editor_->GetText()));
         },weak_factory_.GetWeakPtr(),edit_kind_));
@@ -1917,7 +1931,8 @@ void Window::RebuildPanel(int scroll_offset) {
     InternalPage::FromWebContents(internal_contents_.get())->Present(route,std::move(title),
         std::move(internal_rows),dark_,expanded.panel_top+12,14+safe.corner_inset(),
         internal_history_.current()?base::NumberToString(internal_history_.current()->key):route.spec(),
-        scale,panel_==Panel::kAnnouncements ? "single" : InternalPageLayout(safe.width,safe.height,scale));
+        scale,panel_==Panel::kAnnouncements || (internal_history_.current() && internal_history_.current()->license)
+            ? "single" : InternalPageLayout(safe.width,safe.height,scale));
     UpdateCapsuleAddress();
     root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();
     return;
@@ -1994,6 +2009,14 @@ void Window::BeginEdit(std::string kind,std::string value,bool activate_custom_s
 void Window::ConfirmEdit(std::string kind,std::u16string text) {
   if(exiting_ || pending_restart_ || panel_!=Panel::kEdit || kind!=edit_kind_) return;
   std::string value=base::UTF16ToUTF8(text);edit_value_=value;
+  if(kind=="license_search" || kind=="license_find") {
+    if(value.size()>256 || value.find('\0')!=std::string::npos) {
+      status_=Text("invalid");RebuildPanel();return;
+    }
+    BackPanel();
+    SetLicensePage(std::move(value),0);
+    return;
+  }
   if(kind=="store_search") {
     if(value.size()>256){status_=Text("invalid");RebuildPanel();return;}
     catalog_query_=value;catalog_page_=0;BackPanel();RebuildPanel();return;

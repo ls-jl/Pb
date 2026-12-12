@@ -243,6 +243,11 @@ def seal_launch_fixture(archive, receipt, *, runtime=None, manifest=None, jsapi=
         jsapi_build_text=entries[JSAPI_RECEIPT_PATH], assets=assets)
     raw = json.dumps(contract, indent=2).encode() + b'\n'
     entries[CONTRACT_PATH] = raw
+    from pb_legal import PREFIX, legal_assets
+    entries = {k: v for k, v in entries.items() if not k.startswith(PREFIX)}
+    entries.update(legal_assets(launch.PROJECT, {row['path'] for row in runtime['files']},
+                                 lambda name: entries['assets/browser-runtime/' + name]))
+    receipt['license_index_sha256'] = inputs.sha(entries[PREFIX + 'index.json'])
     write_entries(archive, entries)
     receipt.update(appid=APP_ID, launch_contract_sha256=hashlib.sha256(raw).hexdigest(),
         log_upload_configured=launch.UPLOAD_PATH in assets,

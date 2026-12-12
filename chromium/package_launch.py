@@ -9,6 +9,7 @@ import zipfile
 from build_paths import verify_provenance
 from media_inputs import verify_runtime_media
 from memory_policy_payload import check_inventory as verify_memory_policy
+from pb_legal import verify_legal
 from package_inputs import read, relative, source_inputs, source_names, verify_builds
 
 PROJECT = Path(__file__).resolve().parents[1]
@@ -310,6 +311,12 @@ def verify_launch_archive(archive, receipt):
                         'runtime payload fingerprint mismatch: '+name)
             require({'pen_browser', 'pen_state', 'pen-update-verify', 'browser-supervisor', 'libexec/browser-spawn', 'libexec/pen-launch-diag'} <= paths,
                 'missing production runtime payloads')
+            require(verify_legal(package, PROJECT, runtime) == receipt.get('license_index_sha256'),
+                    'unbound offline license index')
+            require(not any(Path(name).name in {
+                'pen_seed', 'renderer_uid_bridge', 'renderer-uid-bridge', 'renderer_uid_launch.sh',
+                'renderer_uid_fixture', 'renderer_uid_gpu_probe', 'role_isolation_probe'
+            } for name in names), 'isolation research payload in browser package')
             require(contract['source_inputs'] == current_source_inputs(), 'production sources changed during launch admission')
             return contract
     except (KeyError, zipfile.BadZipFile, UnicodeError, json.JSONDecodeError) as error:

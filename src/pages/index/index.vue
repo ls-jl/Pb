@@ -8,13 +8,14 @@
         <div v-if="selected" class="selected-cell" :style="selectionStyle"></div>
       </div>
     </div>
-    <div v-if="shown && !selected" class="table-tools" :style="zoomStyle">
+    <div v-if="shown && !selected && !legal" class="table-tools" :style="zoomStyle">
       <div class="zoom-tools" :style="surfaceStyle">
         <text class="zoom-button" :style="accentStyle" @click="changeZoom(-0.15)">−</text>
         <text class="zoom-value" :style="accentStyle" @click="fitTable">{{ zoomLabel }}</text>
         <text class="zoom-button" :style="accentStyle" @click="changeZoom(0.15)">+</text>
       </div>
       <text class="theme-button" :style="themeButtonStyle" @click="toggleTheme">{{ dark ? '浅色' : '深色' }}</text>
+      <text class="theme-button" :style="themeButtonStyle" @click="openLegal">许可证</text>
     </div>
     <div v-if="shown && selected" class="element-details" :style="detailsSurfaceStyle">
       <div class="selection-symbol" @click="tapSelection">
@@ -27,6 +28,29 @@
         <text class="selected-position" :style="mutedStyle">{{ positionLabel }}</text>
       </div>
       <text class="details-close" :style="accentStyle" @click="closeDetails">×</text>
+    </div>
+    <div v-if="shown && legal" key="legal-reader" class="legal-reader" :style="legalStyle">
+      <div class="legal-bar" :style="surfaceStyle">
+        <text v-if="legal.count" class="legal-action" :style="accentStyle" @click="legalIndex">目录</text>
+        <div v-if="legal.count > 1" class="legal-pager">
+          <text class="legal-turn" :style="legal.page === 1 ? disabledStyle : accentStyle" @click="turnLegal(-1)">上一页</text>
+          <text class="legal-progress" :style="mutedStyle">{{ legal.page }} / {{ legal.count }}</text>
+          <text class="legal-turn" :style="legal.page === legal.count ? disabledStyle : accentStyle" @click="turnLegal(1)">下一页</text>
+        </div>
+        <text v-else class="legal-heading" :style="textStyle">版权与许可</text>
+        <text class="legal-action" :style="accentStyle" @click="closeLegal">关闭</text>
+      </div>
+      <text v-if="legal.status" class="legal-title" :style="mutedStyle">{{ legal.status }}</text>
+      <scroller v-else-if="legal.titles" key="directory" class="legal-scroll">
+        <div v-for="(title, index) in legal.titles" :key="index" class="legal-row" :style="surfaceStyle" @click="readLegal(index, 1)">
+          <text class="legal-name" :style="textStyle">{{ title }}</text>
+          <text class="legal-arrow" :style="accentStyle">›</text>
+        </div>
+      </scroller>
+      <scroller v-else :key="legal.index + ':' + legal.page" class="legal-scroll">
+        <text class="legal-title" :style="accentStyle">{{ legal.title }}</text>
+        <text class="legal-body" :style="textStyle">{{ legal.text }}</text>
+      </scroller>
     </div>
   </div>
 </template>
@@ -46,18 +70,20 @@ let rememberedDark = false
 export default {
   name: 'periodic-table',
   data() {
-    return { glyphs, chart, dark: rememberedDark, selected: null, width: 936, height: 280, shown: false,
+    return { glyphs, chart, dark: rememberedDark, selected: null, legal: null, width: 936, height: 280, shown: false,
       worldStyle: {}, overviewStyle: {}, tiles: [], zoomLabel: '', selectionStyle: {}, detailsStyle: {} }
   },
   computed: {
     viewportStyle() { return { width: this.width + 'px', height: this.height + 'px' } },
-    zoomStyle() { return { left: Math.round((this.width - 178) / 2) + 'px' } },
+    zoomStyle() { return { left: Math.round((this.width - 244) / 2) + 'px' } },
     theme() { return themes[this.dark ? 'dark' : 'light'] },
     pageStyle() { return { backgroundColor: this.theme.background } },
     surfaceStyle() { return { backgroundColor: this.theme.surface, borderColor: this.theme.border } },
     accentStyle() { return { color: this.theme.accent } },
     textStyle() { return { color: this.theme.text } },
     mutedStyle() { return { color: this.theme.muted } },
+    disabledStyle() { return { color: this.theme.muted, opacity: 0.5 } },
+    legalStyle() { return { ...this.viewportStyle, ...this.pageStyle } },
     themeButtonStyle() { return { ...this.surfaceStyle, ...this.accentStyle } },
     detailsSurfaceStyle() { return { ...this.detailsStyle, ...this.surfaceStyle } },
     positionLabel() { return !this.selected ? '' : '第 ' + this.selected.period + ' 周期 · ' + (this.selected.group ?
@@ -65,7 +91,7 @@ export default {
   },
   mounted() {
     for (const [name, value] of Object.entries({ entry: new PeriodicEntry(), model: new PeriodicViewport(this.width, this.height),
-      painter: new PeriodicPresentation(chart.tiles), paintTimer: null, measureRequest: null,
+      painter: new PeriodicPresentation(chart.tiles), paintTimer: null, measureRequest: null, legalReader: null,
       epoch: 0, navigating: false, interacted: false, pendingSize: null, painted: null, selectionY: 0 })) {
       Object.defineProperty(this, name, { value, writable: true })
     }
@@ -117,6 +143,7 @@ export default {
     leave() {
       this.shown = false
       if (!this.model) return
+      this.closeLegal()
       this.epoch += 1
       this.model.resetGesture()
       if (this.entry) this.entry.reset()
@@ -158,21 +185,22 @@ export default {
       this.paintTimer = null
       this.present()
     },
+    tableActive() { return this.shown && !this.navigating && !this.legal },
     touchStart(event) {
-      if (!this.shown || this.navigating) return
+      if (!this.tableActive()) return
       this.interacted = true
       const points = touchPoints(event)
       if (points.length > 1) this.entry.reset()
       this.model.begin(points, Date.now())
     },
     touchMove(event) {
-      if (!this.shown || this.navigating) return
+      if (!this.tableActive()) return
       const changed = this.model.move(touchPoints(event))
       if (this.model.moved || this.model.blockTap) { this.entry.reset(); if (this.selected) this.selected = null }
       if (changed) this.queuePresent()
     },
     touchEnd(event) {
-      if (!this.shown || this.navigating) return
+      if (!this.tableActive()) return
       const active = event.touches || (event.detail && event.detail.touches) || []
       const point = this.model.end(touchPoints(event, true), active.length, Date.now())
       if (!active.length && this.pendingSize) { const size = this.pendingSize; this.resize(size.width, size.height); this.flushPresent(); return }
@@ -180,12 +208,13 @@ export default {
       this.flushPresent()
     },
     touchCancel() {
-      if (!this.shown || this.navigating) return
+      if (!this.tableActive()) return
       this.model.resetGesture(); this.entry.reset()
       if (this.pendingSize) { const size = this.pendingSize; this.resize(size.width, size.height) }
       this.flushPresent()
     },
     select(element) {
+      if (!this.tableActive()) return
       this.selected = element
       const box = elementBounds(element)
       this.selectionY = (box.y + box.height / 2) * this.model.zoom + this.model.y
@@ -203,9 +232,45 @@ export default {
       try { $falcon.navTo('browser', options) }
       catch (_) { this.navigating = false; this.entry.reset() }
     },
-    changeZoom(delta) { this.interacted = true; this.entry.reset(); this.selected = null; this.model.setZoom(this.model.zoom + delta); this.flushPresent() },
-    toggleTheme() { if (!this.shown || this.selected || this.navigating) return; this.dark = rememberedDark = !this.dark; this.entry.reset(); this.flushPresent() },
-    fitTable() { this.interacted = true; this.entry.reset(); this.selected = null; this.model.fit(); this.flushPresent() },
+    async openLegal() {
+      if (!this.tableActive() || this.selected) return
+      this.touchCancel()
+      // Only this opening may finish loading, even after a close and immediate reopen.
+      const pending = Object.freeze({ status: '正在读取许可信息' })
+      this.legal = pending
+      try {
+        const reader = await import('../../utils/falcon-legal.js')
+        if (this.legal !== pending) return
+        this.legalReader = reader
+        this.legalIndex()
+      } catch (_) {
+        if (this.legal === pending) this.legal = { status: '无法读取本地许可信息' }
+      }
+    },
+    legalIndex() {
+      if (this.legalReader) this.legal = { titles: this.legalReader.legalTitles }
+    },
+    readLegal(index, page) {
+      if (!this.legalReader) return
+      const detail = this.legalReader.legalPage(index, page)
+      if (detail) this.legal = detail
+    },
+    turnLegal(delta) {
+      if (this.legal && this.legal.count) this.readLegal(this.legal.index, this.legal.page + delta)
+    },
+    closeLegal() { this.legal = null; this.legalReader = null },
+    changeZoom(delta) {
+      if (!this.tableActive()) return
+      this.interacted = true; this.entry.reset(); this.selected = null; this.model.setZoom(this.model.zoom + delta); this.flushPresent()
+    },
+    toggleTheme() {
+      if (!this.tableActive() || this.selected) return
+      this.dark = rememberedDark = !this.dark; this.entry.reset(); this.flushPresent()
+    },
+    fitTable() {
+      if (!this.tableActive()) return
+      this.interacted = true; this.entry.reset(); this.selected = null; this.model.fit(); this.flushPresent()
+    },
   },
 }
 </script>
@@ -216,7 +281,7 @@ export default {
 .table-world { position: absolute; }
 .chart-image { position: absolute; left: 0; top: 0; }
 .selected-cell { position: absolute; border-width: 2px; border-color: #186447; border-style: solid; border-radius: 3px; }
-.table-tools { position: absolute; top: 8px; width: 178px; height: 34px; flex-direction: row; align-items: center; }
+.table-tools { position: absolute; top: 8px; width: 244px; height: 34px; flex-direction: row; align-items: center; }
 .zoom-tools { width: 112px; height: 34px; flex-direction: row; align-items: center; background-color: #ffffff; border-width: 1px; border-color: #c5d0d5; border-radius: 6px; }
 .theme-button { margin-left: 12px; width: 54px; height: 34px; border-width: 1px; border-radius: 6px; font-size: 12px; text-align: center; padding-top: 8px; }
 .zoom-button { width: 34px; height: 32px; color: #234d42; font-size: 22px; text-align: center; padding-top: 2px; }
@@ -230,4 +295,17 @@ export default {
 .selected-weight { color: #16232a; font-size: 12px; height: 18px; }
 .selected-position { color: #455d68; font-size: 11px; height: 16px; }
 .details-close { width: 32px; height: 40px; color: #234d42; font-size: 24px; text-align: center; padding-top: 4px; }
+.legal-reader { position: absolute; left: 0; top: 0; }
+.legal-bar { height: 42px; flex-direction: row; align-items: center; justify-content: space-between; border-bottom-width: 1px; }
+.legal-heading { padding-left: 12px; font-size: 16px; font-weight: bold; }
+.legal-action { width: 46px; height: 40px; line-height: 40px; font-size: 14px; text-align: center; }
+.legal-pager { width: 156px; flex-direction: row; align-items: center; }
+.legal-turn { width: 50px; height: 40px; line-height: 40px; font-size: 13px; text-align: center; }
+.legal-progress { width: 56px; text-align: center; font-size: 12px; }
+.legal-scroll { flex: 1; }
+.legal-row { flex-direction: row; align-items: center; padding: 8px 12px; border-bottom-width: 1px; }
+.legal-name { flex: 1; font-size: 15px; line-height: 24px; }
+.legal-arrow { font-size: 20px; width: 20px; text-align: right; }
+.legal-title { margin: 10px 12px 6px; font-size: 16px; line-height: 22px; font-weight: bold; }
+.legal-body { margin: 0 12px 16px; font-size: 15px; line-height: 22px; }
 </style>

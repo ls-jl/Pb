@@ -51,6 +51,7 @@ class ImageButton; class MdTextButton; class ProgressBar; class ScrollView; clas
 namespace gfx { class Size; }
 namespace blink { class WebGestureEvent; }
 namespace pen {
+namespace licenses { class Reader; }
 struct InternalPageRow;
 class AudioRoutes;
 struct BluetoothOutput;
@@ -274,6 +275,10 @@ class Window final : public content::WebContentsDelegate,
   bool CanNavigateChrome(bool forward) const;
   void NavigateChrome(bool forward);
   void SaveInternalEntry(Panel,bool returning);
+  std::vector<InternalPageRow> BuildLicenseRows();
+  void SetLicensePage(std::string query, size_t page);
+  scoped_refptr<base::SequencedTaskRunner> license_io_;
+  std::shared_ptr<licenses::Reader> license_reader_;
   void ClearInternalPage();
   void InstallRecoveryView();
   void ToggleTabs();
