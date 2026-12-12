@@ -100,7 +100,7 @@ class Policy(unittest.TestCase):
 
     def test_native_admission_and_actual_features_body(self):
         source = (PROJECT / 'chromium/runtime/pen-supervisor.cc').read_text()
-        start = source.index('      std::string enabledFeatures =')
+        start = source.index('      const auto refresh = readPrivate(ipc, "display-rate-millihz")')
         end = source.index('      if ((restoreLaunch || resume)', start)
         body = source[start:end]
         harness = r'''
@@ -108,7 +108,13 @@ class Policy(unittest.TestCase):
 #include <string>
 #include <vector>
 #include "chromium/shared/pen-gpu-upload-reclaim-policy.h"
-std::vector<std::string> features(bool accelerated, bool gpuUploadReclaimTrial) {
+std::vector<std::string> features(bool accelerated, bool gpuUploadReclaimTrial,
+                                  int width=936, int height=280, std::string rate="59820") {
+  int ipc=0;
+  auto readPrivate=[&](int,const std::string& name) {
+    assert(name=="display-rate-millihz");
+    return rate;
+  };
   std::vector<std::string> args;
   BODY
   return args;
@@ -130,6 +136,17 @@ int main() {
   assert(features(false,true)==features(false,false));
   assert(features(true,false)==std::vector<std::string>{"--enable-features=AcceleratedVideoDecoder,WebRTCColorAccuracy"});
   assert(features(true,true)==std::vector<std::string>{"--enable-features=AcceleratedVideoDecoder,WebRTCColorAccuracy,PenUnusedUploadMemory"});
+  const auto base=features(true,false);
+  const auto predicted=std::vector<std::string>{base.front()+",WaitForLateScrollEvents:mode/UseScrollPredictorForEmptyQueue"
+                                                             ",ResamplingScrollEvents:pen_sparse_scroll/true"};
+  assert(features(true,false,568,1210)==predicted);
+  assert(features(true,false,1210,568)==predicted);
+  assert(features(false,false,568,1210)==features(false,false));
+  assert(features(true,false,800,254)==base);
+  for(const char* rate:{"58000","60000","62000"})
+    assert(features(true,false,480,800,rate)==predicted);
+  for(const char* rate:{"","5999","5999x","59990\n","30000","57999","62001","90000"})
+    assert(features(true,false,568,1210,rate)==base);
 }
 '''.replace('BODY', body).replace('VERSION_LINE', json.dumps(VERSION + '\n'))
         with tempfile.TemporaryDirectory() as directory:

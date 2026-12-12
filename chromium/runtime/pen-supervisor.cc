@@ -1269,7 +1269,16 @@ int main(int argc, char** argv) {
           mppMode != "off", cpuOnly, accelerated, directMpp, mppCpuOutput,
           mppCpuCacheable, mppHevc, mppEncoder});
       media.AppendMppArguments(root, args);
+      const auto refresh = readPrivate(ipc, "display-rate-millihz");
+      const bool predictScroll = accelerated && width >= 480 && height >= 480 &&
+          refresh.size() == 5 && refresh.find_first_not_of("0123456789") == std::string::npos &&
+          refresh >= "58000" && refresh <= "62000";
       std::string enabledFeatures = accelerated ? "AcceleratedVideoDecoder,WebRTCColorAccuracy" : "WebRTCColorAccuracy";
+      // A touch report can span multiple refresh intervals. Let the compositor
+      // resample an active drag on empty frames, never invent evdev contacts.
+      if (predictScroll)
+        enabledFeatures += ",WaitForLateScrollEvents:mode/UseScrollPredictorForEmptyQueue"
+                           ",ResamplingScrollEvents:pen_sparse_scroll/true";
 #if defined(PEN_MONOTONIC_WAYLAND_CLOCK_TRIAL)
       if (accelerated && env("CHROMIUM_PEN_DIAGNOSTICS") == "1" && timeout > 0)
         enabledFeatures += ",WaylandExternalBeginFrameSource";

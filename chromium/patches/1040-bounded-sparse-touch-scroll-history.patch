@@ -1,0 +1,84 @@
+diff --git a/ui/base/prediction/linear_resampling.h b/ui/base/prediction/linear_resampling.h
+--- a/ui/base/prediction/linear_resampling.h
++++ b/ui/base/prediction/linear_resampling.h
+@@ -23,6 +23,6 @@
+     : public InputPredictor {
+  public:
+-  explicit LinearResampling();
++  explicit LinearResampling(base::TimeDelta max_sample_gap = kMaxTimeDelta);
+
+   LinearResampling(const LinearResampling&) = delete;
+   LinearResampling& operator=(const LinearResampling&) = delete;
+@@ -70,6 +70,7 @@
+
+   // Store the last events received
+   std::deque<InputData> events_queue_;
++  const base::TimeDelta max_sample_gap_;
+
+   // Store the current delta time between the last 2 events
+   base::TimeDelta events_dt_;
+diff --git a/ui/base/prediction/linear_resampling.cc b/ui/base/prediction/linear_resampling.cc
+--- a/ui/base/prediction/linear_resampling.cc
++++ b/ui/base/prediction/linear_resampling.cc
+@@ -61,6 +61,8 @@
+ }  // namespace
+
+-LinearResampling::LinearResampling() = default;
++LinearResampling::LinearResampling(base::TimeDelta max_sample_gap)
++    : max_sample_gap_(std::clamp(max_sample_gap, kMaxTimeDelta,
++                                base::Milliseconds(34))) {}
+
+ LinearResampling::~LinearResampling() = default;
+
+@@ -74,9 +76,8 @@
+
+ void LinearResampling::Update(const InputData& new_input) {
+-  // The last input received is at least kMaxDeltaTime away, we consider it
+-  // is a new trajectory
+-  if (!events_queue_.empty() &&
+-      new_input.time_stamp - events_queue_.front().time_stamp > kMaxTimeDelta) {
++  // Retaining two real samples does not extend the forward prediction limit.
++  if (!events_queue_.empty() &&
++      new_input.time_stamp - events_queue_.front().time_stamp > max_sample_gap_) {
+     Reset();
+   }
+
+diff --git a/third_party/blink/renderer/platform/widget/input/scroll_predictor.cc b/third_party/blink/renderer/platform/widget/input/scroll_predictor.cc
+--- a/third_party/blink/renderer/platform/widget/input/scroll_predictor.cc
++++ b/third_party/blink/renderer/platform/widget/input/scroll_predictor.cc
+@@ -13,6 +13,7 @@
+ #include "third_party/blink/public/common/features.h"
+ #include "third_party/blink/renderer/platform/widget/input/prediction/predictor_factory.h"
++#include "ui/base/prediction/linear_resampling.h"
+ #include "ui/base/ui_base_features.h"
+ #include "ui/latency/latency_info.h"
+
+ namespace blink {
+@@ -33,6 +34,18 @@
+   input_prediction::PredictorType predictor_type =
+       PredictorFactory::GetPredictorTypeFromName(predictor_name);
+-  predictor_ = PredictorFactory::GetPredictor(predictor_type);
++  // Sparse touch controllers can report once every two 60 Hz frames.
++  // Keep the ordinary 20 ms stale-event check and the 8 ms extrapolation cap.
++  const bool sparse_scroll =
++      predictor_type == input_prediction::PredictorType::kScrollPredictorTypeLinearResampling &&
++      base::GetFieldTrialParamByFeatureAsBool(
++          blink::features::kResamplingScrollEvents, "pen_sparse_scroll", false);
++  auto make_predictor = [=]() -> std::unique_ptr<ui::InputPredictor> {
++    if (sparse_scroll) {
++      return std::make_unique<ui::LinearResampling>(base::Milliseconds(34));
++    }
++    return PredictorFactory::GetPredictor(predictor_type);
++  };
++  predictor_ = make_predictor();
+
+   // Initialize the synthetic predictor. Defaults to Kalman for better
+   // stability if enabled, otherwise use the same predictor as real events.
+@@ -42,6 +55,6 @@
+         input_prediction::PredictorType::kScrollPredictorTypeKalman);
+   } else {
+-    synthetic_predictor_ = PredictorFactory::GetPredictor(predictor_type);
++    synthetic_predictor_ = make_predictor();
+   }
+
+   filtering_enabled_ =
