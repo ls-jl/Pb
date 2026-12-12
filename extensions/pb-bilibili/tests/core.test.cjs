@@ -184,3 +184,21 @@ test('login page routes in place and only returns to Bilibili pages', () => {
   assert.equal(core.loginURL('https://space.bilibili.com/2'), 'https://passport.bilibili.com/login?gourl=https%3A%2F%2Fspace.bilibili.com%2F2')
   for (const url of ['https://passport.bilibili.com/', 'https://passport.bilibili.com/account/security', 'https://passport.bilibili.com/loginx']) assert.equal(core.route(url), null, url)
 })
+
+test('account centre routes to the add-on and normalizes account data', () => {
+  assert.equal(core.route('https://account.bilibili.com/account/home').kind, 'account')
+  assert.equal(core.route('https://account.bilibili.com/account/home?pb_bili_original=1'), null)
+  assert.equal(core.route('https://account.bilibili.com/account/setting'), null)
+  assert.equal(core.appSource('chrome-extension://x/app.html?route=account', 'chrome-extension://x/app.html'), 'https://account.bilibili.com/account/home')
+  assert.equal(core.lightURL('https://account.bilibili.com/account/home', 'chrome-extension://x/app.html'), 'chrome-extension://x/app.html?route=account')
+  assert.ok(core.shellPage('https://account.bilibili.com/account/setting')); assert.ok(!core.shellPage('https://account.bilibili.com/account/home'))
+  assert.deepEqual(core.accountHome({ isLogin: false }), { loggedIn: false })
+  const a = core.accountHome({ isLogin: true, mid: 42, uname: 'u<b>', face: '//i0.hdslb.com/f.jpg', level_info: { current_level: 5, current_exp: 12000, next_exp: 28800 },
+    money: 123.45, wallet: { bcoin_balance: 2 }, vipStatus: 1, vip_label: { text: '年度大会员' }, mobile_verified: 1 },
+    { following: 10, follower: 23456, dynamic_count: 3 }, { login: true, watch: false, coins: 20, share: false })
+  assert.equal(a.level, 5); assert.equal(a.exp, 12000); assert.equal(a.nextExp, 28800); assert.equal(a.coins, '123.4'); assert.equal(a.bcoins, '2')
+  assert.equal(a.vip, '年度大会员'); assert.equal(a.followers, '2.3万'); assert.equal(a.picture, 'https://i0.hdslb.com/f.jpg'); assert.equal(a.phone, true)
+  assert.deepEqual(a.tasks.map(t => t.done), [true, false, false, false]); assert.equal(a.tasks[2].detail, '20 / 50 经验')
+  const top = core.accountHome({ isLogin: true, mid: 1, level_info: { current_level: 6, current_exp: 30000, next_exp: '--' } }, null, null)
+  assert.equal(top.nextExp, null); assert.deepEqual(top.tasks, [])
+})

@@ -154,7 +154,10 @@
     if (!app) return
     // Native window width is unzoomed DIP; innerWidth includes page zoom.
     // Compensate only desktop shrink, never undo a user's magnifying zoom.
-    const native = Number(window.outerWidth) || Number(screen.width)
+    // Right after a cold start the embedder may not have sized the window yet
+    // (outerWidth 0); screen.width can then be the unrotated panel width. Use
+    // no compensation until a real window width is known.
+    const native = Number(window.outerWidth)
     const factor = native >= 200 && native <= 5000 ? Math.min(4, Math.max(1, innerWidth / native)) : 1
     const height = (visualViewport?.height || innerHeight) / factor
     const geometry = factor + ':' + height
@@ -1677,7 +1680,52 @@
   async function account(kind) {
     const page = h('div', { class: 'scroll page' }), section = h('div', { class: 'profile' })
     page.append(section); main.replaceChildren(page)
-    section.append(h('h1', { text: kind === 'settings' ? '插件设置' : '我' }))
+    section.append(h('h1', { text: kind === 'settings' ? '插件设置' : kind === 'account' ? '账号中心' : '我' }))
+    if (kind === 'account') {
+      section.append(h('div', { class: 'card-group' }, [h('div', { class: 'profile-row' }, [h('span', { class: 'avatar large skeleton' }),
+        h('div', {}, [h('div', { class: 'line' }), h('div', { class: 'line short' })])])]))
+      activate()
+      const original = h('div', { class: 'card-group links' }, [
+        h('a', { class: 'setting-row link', href: 'https://account.bilibili.com/account/home?pb_bili_original=1' }, [h('div', {}, [h('p', { class: 'setting-title', text: '修改资料、头像和安全设置' }),
+          h('p', { class: 'quiet', text: '在原版账号中心完成，左下角导航可随时回来' })]), icon('external-link')])])
+      try {
+        const data = await send('accountHome'); if (!current()) return
+        section.replaceChildren(section.firstChild)
+        if (!data.loggedIn) {
+          section.append(stateView('user-round', '登录后查看账号信息', [h('a', { class: 'primary button-link', href: link(core.loginURL('https://account.bilibili.com/account/home')), text: '登录' })]))
+          return
+        }
+        const badges = h('p', { class: 'account-badges' }, [h('span', { class: 'level-badge', text: 'Lv' + data.level }), data.vip ? h('span', { class: 'vip-badge', text: data.vip }) : null,
+          data.mid ? h('span', { class: 'quiet', text: 'UID ' + data.mid }) : null])
+        const exp = data.exp != null ? h('div', { class: 'exp' }, [
+          h('div', { class: 'exp-bar', role: 'progressbar', 'aria-label': '经验', 'aria-valuemin': 0, 'aria-valuemax': data.nextExp || data.exp, 'aria-valuenow': data.exp },
+            [h('span', { style: '--exp:' + (data.nextExp ? Math.min(100, data.exp / data.nextExp * 100).toFixed(1) : 100) + '%' })]),
+          h('p', { class: 'quiet', text: data.nextExp ? '经验 ' + data.exp + ' / ' + data.nextExp : '经验 ' + data.exp + '（已满级）' })]) : null
+        const profile = h('div', { class: 'card-group' }, [h('div', { class: 'profile-row' }, [avatar(data.picture, 'large'),
+          h('div', {}, [h('h2', { class: 'account-name', text: data.name }), badges, exp])])])
+        const stat = (value, label, href) => {
+          const bits = [h('b', { text: value || '0' }), h('span', { text: label })]
+          return href ? h('a', { class: 'account-stat', href }, bits) : h('div', { class: 'account-stat' }, bits)
+        }
+        const space = data.mid ? 'https://space.bilibili.com/' + data.mid : ''
+        const stats = h('div', { class: 'card-group account-stats' }, [stat(data.following, '关注'), stat(data.followers, '粉丝'),
+          stat(data.dynamics, '动态', space ? space + '/dynamic' : ''), stat(data.coins, '硬币'), stat(data.bcoins, 'B币')])
+        const tasks = data.tasks.length ? h('div', { class: 'card-group' }, [h('p', { class: 'group-title', text: '今日经验' }),
+          ...data.tasks.map(task => h('div', { class: 'setting-row task' + (task.done ? ' done' : '') }, [h('p', { class: 'setting-title', text: task.name }),
+            h('span', { class: 'task-state', text: task.done ? '已完成' : task.detail })]))]) : null
+        const binds = h('div', { class: 'card-group' }, [h('p', { class: 'group-title', text: '账号绑定' }),
+          settingRow('手机号', null, h('span', { class: 'task-state' + (data.phone ? ' ok' : ''), text: data.phone ? '已绑定' : '未绑定' })),
+          settingRow('邮箱', null, h('span', { class: 'task-state' + (data.email ? ' ok' : ''), text: data.email ? '已绑定' : '未绑定' }))])
+        const links = h('div', { class: 'card-group links' }, [
+          ...(space ? [h('a', { class: 'setting-row link', href: space }, [h('p', { class: 'setting-title', text: '我的空间' }), icon('chevron-left', 'flip')])] : []),
+          ...original.children])
+        section.append(...[profile, stats, tasks, binds, links].filter(Boolean))
+      } catch (error) {
+        if (!current()) return
+        section.replaceChildren(section.firstChild, stateView('circle-alert', error.message, [button('重试', () => location.reload(), { class: 'primary' })], true), original)
+      }
+      return
+    }
     if (kind === 'me') {
       const card = h('div', { class: 'card-group' }, [h('div', { class: 'profile-row' }, [h('span', { class: 'avatar large skeleton' }),
         h('div', {}, [h('div', { class: 'line' }), h('div', { class: 'line short' })])])])
@@ -1688,8 +1736,8 @@
           h('p', { class: 'quiet', text: '使用 B 站网页的账号状态' })])])
         card.replaceChildren(row)
         section.append(h('div', { class: 'card-group links' }, [
-          data.loggedIn ? h('a', { class: 'setting-row link', href: 'https://account.bilibili.com/account/home' },
-            [h('p', { class: 'setting-title', text: '官方账号页面' }), icon('external-link')])
+          data.loggedIn ? h('a', { class: 'setting-row link', href: link('https://account.bilibili.com/account/home') },
+            [h('p', { class: 'setting-title', text: '账号中心' }), icon('chevron-left', 'flip')])
             : h('a', { class: 'setting-row link', href: core.loginURL('https://www.bilibili.com/?pb_bili_view=me') },
               [h('p', { class: 'setting-title', text: '登录' }), icon('chevron-left', 'flip')]),
           ...(data.space ? [h('a', { class: 'setting-row link', href: data.space }, [h('p', { class: 'setting-title', text: '打开个人空间（原版）' }), icon('external-link')])] : []),
@@ -1778,7 +1826,7 @@
       }
     }
     if (appMode) document.title = (r.kind === 'search' ? core.text(r.keyword, 100).replace(/\s+/g, ' ').trim() || '搜索' :
-      { home: '主页', me: '我', settings: '插件设置' }[r.kind]) + ' - Pb Bilibili'
+      { home: '主页', me: '我', settings: '插件设置', account: '账号中心' }[r.kind]) + ' - Pb Bilibili'
     // Keep the site's parser/hydration intact: the add-on host is mounted at
     // once (under <html> if <body> is not parsed yet) and covers the original
     // page while it keeps loading beneath it.
@@ -1786,12 +1834,19 @@
     if (!current()) return
     sheet = new CSSStyleSheet(); sheet.replaceSync(loaded.css); icons = loaded.icons
     // shell() may replace its content, but not this one per-document sheet.
-    shell(r.kind === 'login' ? 'me' : r.kind); shadow.adoptedStyleSheets = [sheet]
+    shell(r.kind === 'login' || r.kind === 'account' ? 'me' : r.kind); shadow.adoptedStyleSheets = [sheet]
     host.style.visibility = ''
     document.documentElement.removeAttribute('data-pb-bili-preparing')
     stamp('shell')
     scheduleViewport()
     addEventListener('resize', scheduleViewport); visualViewport?.addEventListener('resize', scheduleViewport)
+    // The window width can settle later without a resize event inside the
+    // page (the inner size is unchanged): re-check the geometry often while
+    // starting, then once a second. viewport() only writes on a change.
+    for (const delay of [100, 300, 700, 1500, 3000]) { const timer = setTimeout(scheduleViewport, delay); disposers.push(() => clearTimeout(timer)) }
+    const geometryTimer = setInterval(scheduleViewport, 1000); disposers.push(() => clearInterval(geometryTimer))
+    for (const event of ['focus', 'pageshow', 'orientationchange']) { addEventListener(event, scheduleViewport); disposers.push(() => removeEventListener(event, scheduleViewport)) }
+    document.addEventListener('visibilitychange', scheduleViewport); disposers.push(() => document.removeEventListener('visibilitychange', scheduleViewport))
     document.addEventListener('fullscreenchange', fullscreenChanged)
     if (r.kind === 'home' || r.kind === 'search') await listing(r)
     else if (r.kind === 'video') await watch(r)

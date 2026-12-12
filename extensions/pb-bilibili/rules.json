@@ -62,5 +62,21 @@
     "main_frame"
    ]
   }
+ },
+ {
+  "id": 16,
+  "priority": 2,
+  "action": {
+   "type": "redirect",
+   "redirect": {
+    "regexSubstitution": "chrome-extension://jfpjoamibgicgjeciekphcomefcdiloc/app.html?route=account"
+   }
+  },
+  "condition": {
+   "regexFilter": "^https://account\\.bilibili\\.com/account/home/?$",
+   "resourceTypes": [
+    "main_frame"
+   ]
+  }
  }
 ]

@@ -325,6 +325,24 @@ input::placeholder { color: var(--muted); }
 @media (orientation: portrait) { .login-body { grid-template-columns: minmax(0, 1fr); } }
 @container (max-width: 520px) { .login-body { grid-template-columns: minmax(0, 1fr); } }
 
+
+/* Account centre. */
+.button-link { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 22px; border-radius: 999px; }
+.group-title { padding: 12px 16px 4px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.account-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 4px 0 6px; }
+.level-badge { padding: 0 8px; border-radius: 6px; background: var(--accent-soft); color: var(--accent-text); font-size: 12px; font-weight: 700; line-height: 20px; }
+.vip-badge { padding: 0 8px; border-radius: 6px; background: var(--pink); color: #fff; font-size: 12px; line-height: 20px; }
+.exp-bar { height: 6px; border-radius: 3px; background: var(--raised); overflow: hidden; max-width: 320px; }
+.exp-bar span { display: block; height: 100%; width: var(--exp); background: var(--pink); border-radius: 3px; }
+.exp .quiet { margin-top: 2px; font-size: 12px; }
+.account-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 6px 4px; }
+.account-stat { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 52px; color: var(--fg); border-radius: 10px; min-width: 0; }
+.account-stat b { font-size: 16px; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.account-stat span { font-size: 12px; color: var(--muted); }
+.task-state { flex: 0 0 auto; font-size: 13px; color: var(--muted); }
+.task.done .task-state, .task-state.ok { color: var(--accent-text); font-weight: 600; }
+
 /* Short landscape strips (960x266, 936x280): tighter vertical rhythm. */
 @media (max-height: 310px) and (orientation: landscape) {
   #app { grid-template-columns: 64px minmax(0,1fr); }
@@ -362,6 +380,7 @@ input::placeholder { color: var(--muted); }
   .space-sign { display: none; } .space-tabs { margin: 0 -10px 6px; padding: 0 10px; }
   .setting-row { min-height: 48px; padding: 6px 12px; } .setting-title { font-size: 15px; } .profile-row { padding: 10px 12px; gap: 10px; }
   .login-qr { width: 104px; height: 104px; padding: 4px; } .login-body { gap: 8px; }
+  .account-stat { min-height: 44px; } .account-stat b { font-size: 14px; } .group-title { padding: 8px 12px 2px; }
   .login-field { min-height: 40px; } .login-input { height: 38px; }
   .episode-grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; } .episode { min-height: 42px; padding: 4px 8px; }
   .reader-title { font-size: 17px; } .reader-body { font-size: 15px; line-height: 1.7; }

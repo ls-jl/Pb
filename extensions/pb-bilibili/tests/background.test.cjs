@@ -98,7 +98,8 @@ test('worker scopes native document IDs, rejects fetch proxies and retires cance
     'https://www.bilibili.com/?pb_bili_view=me',
     'https://search.bilibili.com/all?keyword=%E4%B8%AD%E6%96%87%26test&order=pubdate', 'https://m.bilibili.com/search?keyword=test',
     'https://search.bilibili.com/upuser?keyword=u', 'https://search.bilibili.com/zh-Hans/bangumi?keyword=b', 'https://search.bilibili.com/live?keyword=l',
-    'https://search.bilibili.com/pgc?keyword=p', 'https://search.bilibili.com/article?keyword=c', 'https://search.bilibili.com/?keyword=root']) {
+    'https://search.bilibili.com/pgc?keyword=p', 'https://search.bilibili.com/article?keyword=c', 'https://search.bilibili.com/?keyword=root',
+    'https://account.bilibili.com/account/home', 'https://account.bilibili.com/account/home/']) {
     const rule = redirects.find(rule => new RegExp(rule.condition.regexFilter).test(url))
     assert.ok(rule)
     const groups = new RegExp(rule.condition.regexFilter).exec(url)
@@ -106,7 +107,8 @@ test('worker scopes native document IDs, rejects fetch proxies and retires cance
     assert.equal(core.appSource(target, 'chrome-extension://test-extension/app.html'), core.canonical(url))
   }
   for (const url of ['https://www.bilibili.com/video/BV1FR1azREux/', 'https://www.bilibili.com/zh-Hans/video/BV1FR1azREux/',
-    'https://www.bilibili.com/bangumi/media/md1', 'https://search.bilibili.com/photo', 'https://search.bilibili.com/articles', 'https://www.bilibili.com/vi', 'https://space.bilibili.com/'])
+    'https://www.bilibili.com/bangumi/media/md1', 'https://search.bilibili.com/photo', 'https://search.bilibili.com/articles', 'https://www.bilibili.com/vi', 'https://space.bilibili.com/',
+    'https://account.bilibili.com/account/home?pb_bili_original=1', 'https://account.bilibili.com/account/setting', 'https://account.bilibili.com/account/homex'])
     assert.ok(!redirects.some(rule => new RegExp(rule.condition.regexFilter).test(url)))
   await appCall({ op: 'listingMarkup', kind: 'search', keyword: 'new', order: 'pubdate', page: 2, id: '8' })
   assert.equal(new URL(requested.at(-1)).pathname, '/zh-Hans/video')

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
 (function (scope) {
   'use strict'
-  const hosts = new Set(['www.bilibili.com', 'm.bilibili.com', 'search.bilibili.com', 'space.bilibili.com', 'live.bilibili.com', 'passport.bilibili.com'])
+  const hosts = new Set(['www.bilibili.com', 'm.bilibili.com', 'search.bilibili.com', 'space.bilibili.com', 'live.bilibili.com', 'passport.bilibili.com', 'account.bilibili.com'])
   const bvid = value => /^BV[0-9A-Za-z]{10}$/.test(String(value || ''))
   // The site now prefixes pages with a locale (/zh-Hans, /zh-Hans/all, ...).
   const localePrefix = /^\/(?:zh-Hans|zh-Hant|zh-CN|zh-TW|zh-HK|en|en-US|ja|ko)(?=\/|$)/
@@ -14,6 +14,9 @@
     try { u = new URL(address) } catch (_) { return null }
     if (u.protocol !== 'https:' || !hosts.has(u.hostname)) return null
     const pathname = u.pathname.replace(localePrefix, '') || '/'
+    // Account centre home; ?pb_bili_original=1 keeps the site's own page.
+    if (u.hostname === 'account.bilibili.com')
+      return /^\/account\/home\/?$/.test(pathname) && !u.searchParams.has('pb_bili_original') ? { kind: 'account' } : null
     // Login (desktop page and its mobile H5 form); other passport pages stay with the site.
     if (u.hostname === 'passport.bilibili.com')
       return /^\/(login|pc\/passport\/login|h5-app\/passport\/login)\/?$/.test(pathname) ? { kind: 'login', back: loginReturn(u.searchParams.get('gourl')) } : null
@@ -63,6 +66,7 @@
     const r = route(address)
     if (!r) return null
     if (r.kind === 'login') return loginURL(r.back)
+    if (r.kind === 'account') return 'https://account.bilibili.com/account/home'
     if (r.kind === 'video') return 'https://www.bilibili.com/video/' + r.bvid + '/' + (r.part > 1 ? '?p=' + r.part : '')
     if (r.kind === 'live') return 'https://live.bilibili.com/' + r.room
     if (r.kind === 'opus') return 'https://www.bilibili.com/opus/' + r.id
@@ -85,6 +89,7 @@
       const kind = url.searchParams.get('route') || 'home'
       if (kind === 'search') return canonical('https://search.bilibili.com/' + searchPath(searchType(url.searchParams.get('type') === 'all' ? 'video' : url.searchParams.get('type'))) + '?' + new URLSearchParams({
         keyword: url.searchParams.get('keyword') || '', order: url.searchParams.get('order') || 'totalrank' }))
+      if (kind === 'account') return canonical('https://account.bilibili.com/account/home')
       if (['home', 'me', 'settings'].includes(kind)) {
         const view = kind === 'home' ? url.searchParams.get('pb_bili_view') || (url.hash === '#pb/me' ? 'me' : url.hash === '#pb/settings' ? 'settings' : '') : kind
         return canonical('https://www.bilibili.com/?' + new URLSearchParams({ pb_bili_view: view }))
@@ -295,6 +300,24 @@
     return { items: (Array.isArray(data?.items) ? data.items : []).slice(0, 30).map(item => dynamicItem(item)).filter(Boolean),
       offset: /^\d{1,30}$/.test(String(data?.offset || '')) ? String(data.offset) : '', more: !!data?.has_more }
   }
+  // Account centre: /x/web-interface/nav, /nav/stat and /x/member/web/exp/reward.
+  function accountHome(nav, stat, reward) {
+    if (nav?.isLogin !== true) return { loggedIn: false }
+    const level = nav.level_info || {}, n = value => Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : null
+    const next = n(level.next_exp), now = n(level.current_exp)
+    const coins = n(reward?.coins)
+    return { loggedIn: true, mid: numericId(nav.mid), name: text(nav.uname, 80), picture: picture(nav.face),
+      level: Math.max(0, Math.min(7, Math.floor(n(level.current_level) ?? 0))), exp: now, nextExp: next != null && next > 0 ? next : null,
+      coins: n(nav.money) != null ? String(Math.floor(n(nav.money) * 10) / 10) : '', bcoins: n(nav.wallet?.bcoin_balance) != null ? String(n(nav.wallet.bcoin_balance)) : '',
+      vip: Number(nav.vipStatus) === 1 ? text(nav.vip_label?.text, 20).trim() || '大会员' : '',
+      following: count(stat?.following), followers: count(stat?.follower), dynamics: count(stat?.dynamic_count),
+      tasks: reward && typeof reward === 'object' ? [
+        { name: '每日登录', done: reward.login === true, detail: '+5 经验' },
+        { name: '观看视频', done: reward.watch === true, detail: '+5 经验' },
+        { name: '投币', done: coins != null && coins >= 50, detail: (coins != null ? Math.min(50, coins) : 0) + ' / 50 经验' },
+        { name: '分享视频', done: reward.share === true, detail: '+5 经验' }] : [],
+      phone: nav.mobile_verified === 1 || nav.mobile_verified === true, email: nav.email_verified === 1 || nav.email_verified === true }
+  }
   // Kinds rendered over the real site page (kept beneath); the others use app.html.
   function sitePage(kind) { return ['video', 'space', 'live', 'opus', 'bangumi', 'login'].includes(kind) }
   // PGC season (/pgc/view/web/season): info and the main episode list.
@@ -332,7 +355,7 @@
     return u.protocol === 'https:' && (u.hostname === 'bilibili.com' || u.hostname.endsWith('.bilibili.com')) &&
       !/^(api|passport-api|s1|i\d)\./.test(u.hostname) && !route(u.href)
   }
-  const api = { hosts, bvid, route, loginURL, loginReturn, shellPage, sitePage, liveRoom, bangumi, searchTypes, searchItems, spaceProfile, collections, dynamics, spaceVideos, canonical, appSource, lightURL, desktopUA, text, picture, thumbnail, count, duration, cards, markupListing, markupCards, signedQuery, dialogAction, ago }
+  const api = { hosts, bvid, route, loginURL, loginReturn, accountHome, shellPage, sitePage, liveRoom, bangumi, searchTypes, searchItems, spaceProfile, collections, dynamics, spaceVideos, canonical, appSource, lightURL, desktopUA, text, picture, thumbnail, count, duration, cards, markupListing, markupCards, signedQuery, dialogAction, ago }
   if (typeof module !== 'undefined' && module.exports) module.exports = api
   else Object.defineProperty(scope, 'PbBiliCore', { value: api, configurable: true })
 })(globalThis)

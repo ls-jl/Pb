@@ -157,6 +157,15 @@ async function execute(message, sender, signal) {
         space: data.isLogin && /^\d{1,20}$/.test(String(data.mid)) ? 'https://space.bilibili.com/' + data.mid : '' }
     } catch (error) { if (error.message.startsWith('需要登录')) return { loggedIn: false }; throw error }
   }
+  if (message.op === 'accountHome') {
+    let nav
+    try { nav = await fetchData('/x/web-interface/nav', {}, signal) } catch (error) { if (error.message.startsWith('需要登录')) return { loggedIn: false }; throw error }
+    if (nav?.isLogin !== true) return { loggedIn: false }
+    // Counts and daily rewards are extras: the page still shows without them.
+    const [stat, reward] = await Promise.all([fetchData('/x/web-interface/nav/stat', {}, signal).catch(() => null),
+      fetchData('/x/member/web/exp/reward', {}, signal).catch(() => null)])
+    return core.accountHome(nav, stat, reward)
+  }
   if (message.op === 'details' && core.bvid(message.bvid)) return fetchData('/x/web-interface/view', { bvid: message.bvid }, signal)
   if (message.op === 'related' && core.bvid(message.bvid)) {
     const rows = await fetchData('/x/web-interface/archive/related', { bvid: message.bvid }, signal)
