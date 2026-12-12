@@ -175,11 +175,9 @@ class UpdateController {
   unsigned sends=0,retries=0,clears=0,refreshes=0;
   const DiagnosticsStatus& diagnostics()const{return diagnostic;}
   void RefreshDiagnostics(){++refreshes;}
-  void SetDiagnosticsConsent(bool enabled){diagnostic.enabled=enabled;}
   void SetLauncherDiagnosticsConsent(bool enabled){diagnostic.enabled=enabled;}
   void CancelManualDiagnostics(){}
   void RetryDiagnostics(){++retries;}
-  void SendDiagnostics(){++sends;}
   void SendRuntimeLogs(){++sends;}
   void ClearDiagnostics(){++clears;}
   unsigned checks=0,downloads=0,cancels=0,laters=0,shutdowns=0,ready=0,capabilities=0,verified_installs=0;

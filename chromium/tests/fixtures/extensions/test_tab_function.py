@@ -18,7 +18,6 @@ class TabFunction(unittest.TestCase):
         code = fixture_code() + Path(__file__).with_name('tab_function_fixture.cc').read_text()
         source = (EMBEDDER / 'pen_extensions_tab_api.cc').read_text()
         for name, signature in {
-            'FIND_TAB': 'const api::tabs::Tab* FindTab(',
             'RUN': 'ExtensionFunction::ResponseAction TabFunction::Run(',
             'SCOPE_VALID': 'bool TabFunction::ScopeValid(',
             'CAN_CONTINUE': 'bool TabFunction::CanContinue(',

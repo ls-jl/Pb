@@ -31,8 +31,5 @@ inline DisplayUiProfile ReadDisplayUiProfile(const char* path="/proc/device-tree
   const bool y07=good && used && used<=4096 && RoundedDisplayModel(std::string(buffer,used));
   return {y07,y07};
 }
-inline bool ReadRoundedDisplay(const char* path="/proc/device-tree/model") {
-  return ReadDisplayUiProfile(path).rounded;
-}
 } }  // namespace pen::platform
 #endif

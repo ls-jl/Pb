@@ -101,11 +101,13 @@ void NativeKeyboard::OnCaretBoundsChanged(const ui::TextInputClient*) {
     if (IsDockedOpen()) { SchedulePhoneFocusCheck();return; }
     Finish("superseded", "focus_changed");
   }
-  if (local_open_) { ScheduleLocalRefresh(); return; }
+  if (local_open_) { ScheduleLocalRefresh(false); return; }
   if (id_.empty()) TryOpen();
 }
 void NativeKeyboard::OnTextInputStateChanged(const ui::TextInputClient*) {
-  OnCaretBoundsChanged(nullptr);
+  // Even unchanged range and caret can describe a same-length replacement.
+  if (local_open_ && CurrentTarget()) ScheduleLocalRefresh();
+  else OnCaretBoundsChanged(nullptr);
 }
 void NativeKeyboard::SetWebInputBlocked(bool blocked) {
   web_input_blocked_ = blocked;

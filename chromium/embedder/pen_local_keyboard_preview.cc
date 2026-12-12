@@ -227,19 +227,24 @@ void LocalKeyboardPreview::Update(const LocalKeyboardState& state) {
   KeyboardPerformance::Scope measure(performance_,KeyboardPerformance::kPreview);
   const bool theme_changed = !styled_ || state.dark != dark_;
   const bool language_changed = !styled_ || state.english_ui != english_;
-  const bool content_changed = state.text != text_->text() || state.password != password_;
+  const bool text_changed = state.text.revision() != text_revision_;
+  const bool content_changed = text_changed || state.password != password_;
   const bool selection_changed=content_changed || state.selection!=native_selection_ || pending_selection_;
   const bool decoration_changed=state.rounded_display!=rounded_ || state.tall_display_ui!=vertical_menu_ ||
       state.busy!=busy_ || state.can_paste!=can_paste_ || state.can_undo!=can_undo_;
   if(!content_changed && !selection_changed && !theme_changed && !language_changed && !decoration_changed)return;
-  if ((!selecting_ && state.text != text_->text()) || state.password != password_)
+  if ((!selecting_ && text_changed) || state.password != password_)
     CancelInteraction();
   dark_ = state.dark; english_ = state.english_ui; password_ = state.password;
   rounded_ = state.rounded_display;
   vertical_menu_ = state.tall_display_ui;
   busy_ = state.busy; can_paste_ = state.can_paste; can_undo_ = state.can_undo;
+  const auto& value = state.text.value();
+  if (text_changed) {
+    text_revision_ = state.text.revision();
+    text_->SetText(value);
+  }
   if (content_changed) {
-    text_->SetText(state.text);
     text_->SetObscured(password_);
     text_->SetObscuredRevealIndex(std::nullopt);
   }
@@ -251,10 +256,10 @@ void LocalKeyboardPreview::Update(const LocalKeyboardState& state) {
   }
   if (language_changed)
     GetViewAccessibility().SetName(english_ ? u"Text preview" : u"\u6587\u672c\u9884\u89c8");
-  auto range = state.selection.IsValid() && state.selection.GetMax() <= state.text.size()
-      ? state.selection : gfx::Range(state.text.size());
+  auto range = state.selection.IsValid() && state.selection.GetMax() <= value.size()
+      ? state.selection : gfx::Range(value.size());
   if (selection_changed && (!text_->IsValidCursorIndex(range.start()) || !text_->IsValidCursorIndex(range.end())))
-    range = gfx::Range(state.text.size());
+    range = gfx::Range(value.size());
   native_selection_ = range;
   if (pending_selection_) {
     if (range == *pending_selection_) {

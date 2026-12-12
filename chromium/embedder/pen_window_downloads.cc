@@ -58,9 +58,7 @@ std::vector<InternalPageRow> Window::BuildDownloadRows() {
   const size_t task_count=std::count_if(service->rows().begin(),service->rows().end(),[](const auto& item){return item.state!="complete";});
   const size_t pages=std::max<size_t>(1,(std::max(task_count,service->files().size())+49)/50);
   downloads_page_=std::min(downloads_page_,pages-1);
-  const bool finished=std::ranges::any_of(service->rows(),[](const auto& item){
-    return item.state=="complete" || item.state=="cancelled" || item.state=="failed";
-  });
+  const bool finished=service->CanForgetFinished();
   if(task_count>0 || finished)section("download_tasks");
   size_t count=0;
   for(const auto& item:service->rows()) {
@@ -84,9 +82,9 @@ std::vector<InternalPageRow> Window::BuildDownloadRows() {
     },weak,id);enabled=item.resumable;}
     row("task:"+id,base::UTF8ToUTF16(item.name),std::move(toggle),false,item.state,enabled);
     style("task",std::move(status),percent,item.state!="downloading");
-    if(item.state!="cancelled"){row("cancel:"+id,Text("cancel"),base::BindRepeating([](base::WeakPtr<Window> w,std::string id){
-      if(w && w->panel_==Panel::kDownloads)static_cast<BrowserContext*>(w->context_.get())->downloads()->Cancel(id);
-    },weak,id));style("remove");}
+    if(item.state!="cancelled"){row("cancel:"+id,Text("cancel"),base::BindRepeating([](base::WeakPtr<Window> w,std::string id,uint64_t operation){
+      if(w && w->panel_==Panel::kDownloads)static_cast<BrowserContext*>(w->context_.get())->downloads()->Cancel(id,operation);
+    },weak,id,item.operation),false,base::NumberToString(item.operation));style("remove");}
   }
   if(finished){row("forget",Text("download_forget_finished"),base::BindRepeating([](base::WeakPtr<Window> w){
     if(w && w->panel_==Panel::kDownloads)static_cast<BrowserContext*>(w->context_.get())->downloads()->ForgetFinished();

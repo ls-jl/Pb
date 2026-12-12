@@ -10,7 +10,7 @@ import tempfile
 from test_mpp_video_encoder_rates import method
 
 ROOT = Path(__file__).resolve().parents[2]
-window = (ROOT / 'chromium/embedder/pen_window.cc').read_text()
+window = (ROOT / 'chromium/embedder/pen_window.cc').read_text() + (ROOT/'chromium/embedder/pen_window_tabs.cc').read_text() + (ROOT/'chromium/embedder/pen_window_session.cc').read_text()
 store = (ROOT / 'chromium/embedder/pen_browser_store.cc').read_text()
 header = (ROOT / 'chromium/embedder/pen_browser_store.h').read_text()
 code = Path(__file__).with_name('navigation_persistence_fixture.cc').read_text()
@@ -37,6 +37,7 @@ with tempfile.TemporaryDirectory(prefix='navigation-persistence-') as temporary:
     source.write_text(code)
     subprocess.run(['c++', '-std=c++20', '-O1', '-g', '-Wall', '-Wextra', '-Werror',
                     '-pthread', '-fsanitize=address,undefined', '-fno-pie', '-no-pie',
+                    '-I'+str(ROOT / 'chromium/embedder'), str(ROOT / 'chromium/embedder/pen_internal_history.cc'),
                     str(source), '-o', str(binary)], check=True, timeout=60)
     subprocess.run([str(binary)], check=True, timeout=15, env=dict(os.environ,
                    ASAN_OPTIONS='halt_on_error=1:detect_leaks=1', UBSAN_OPTIONS='halt_on_error=1'))

@@ -582,6 +582,7 @@ python3 chromium/tests/test_gbm_layout_trial.py
 python3 chromium/tests/test_gbm_linear_fallback.py
 bash chromium/tests/test_pen_shell.sh
 bash chromium/tests/test_orientation.sh
+python3 chromium/tests/test_orientation_client.py
 python3 chromium/tests/test_orientation_toggle.py
 python3 chromium/tests/test_rotation_arrows.py
 python3 chromium/tests/test_orientation_configure_redraw.py

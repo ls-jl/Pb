@@ -26,7 +26,7 @@ def method(source, signature):
 
 def main():
     project = Path(__file__).resolve().parents[2]
-    menus = (project / 'chromium/embedder/pen_window_menus.cc').read_text()
+    menus = (project / 'chromium/embedder/pen_window_menus.cc').read_text() + (project/'chromium/embedder/pen_window_page_tools.cc').read_text()
     window = (project / 'chromium/embedder/pen_window.cc').read_text()
     controls = class_body(menus, 'PageZoomControls')
     production = class_body(menus, 'PageZoomButton')

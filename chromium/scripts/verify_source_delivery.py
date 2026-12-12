@@ -24,6 +24,11 @@ ALL_MODULES = STOCK_MODULES | {'pen_system_heap.ko'}
 RUNTIME = 'assets/browser-runtime/'
 MAX_METADATA = 1024 * 1024
 
+# Historical inspection only. Select the original inventory by the exact
+# published SOURCE.tar.gz bytes, never by a claimed version or a missing file.
+HEAP_113_SHA256 = 'fa91e8f5a647dfe12ece0049c1a074c36dee60f01d38a7dad865c602108f6249'
+HEAP_113_NAMES = ('Makefile', 'pen_heap_limits.h', 'pen_system_heap.c', 'README.md', 'UPSTREAM_NOTICE.txt')
+
 
 def require(value, message):
     if not value:
@@ -120,14 +125,15 @@ def zip_bytes(archive, name):
 
 
 def heap_sources(data):
+    names = HEAP_113_NAMES if digest(data) == HEAP_113_SHA256 else heap.SOURCE_NAMES
     result = {}
     with tarfile.open(fileobj=io.BytesIO(data), mode='r:gz') as archive:
         for item in archive:
-            require(item.name in heap.SOURCE_NAMES and item.name not in result and
+            require(item.name in names and item.name not in result and
                     item.isfile() and item.size <= MAX_METADATA, 'Invalid allocator source member')
             with archive.extractfile(item) as content:
                 result[item.name] = content.read(MAX_METADATA + 1)
-    require(set(result) == set(heap.SOURCE_NAMES), 'Incomplete allocator preferred source')
+    require(set(result) == set(names), 'Incomplete allocator preferred source')
     return result
 
 

@@ -13,6 +13,7 @@
 #include "base/scoped_multi_source_observation.h"
 #include "base/scoped_observation.h"
 #include "pen_browser/pen_capsule.h"
+#include "pen_browser/pen_internal_history.h"
 #include "pen_browser/pen_page_canvas.h"
 #include "base/functional/callback.h"
 #include "base/callback_list.h"
@@ -52,6 +53,7 @@ namespace blink { class WebGestureEvent; }
 namespace pen {
 struct InternalPageRow;
 class AudioRoutes;
+struct BluetoothOutput;
 class ProxyTest;
 class Announcements;
 class Portal;
@@ -248,6 +250,7 @@ class Window final : public content::WebContentsDelegate,
   void UpdateCaptureIndicator(unsigned, bool);
   void OpenPermissions();
   void UpdatePermissionStatus();
+  static std::u16string OutputName(const BluetoothOutput&, std::u16string fallback);
   void AudioRoutesChanged(bool refresh_panel);
   void RefreshPageToolsAudio();
   void ShowPageToolsAudio();
@@ -262,6 +265,7 @@ class Window final : public content::WebContentsDelegate,
   void QueueVisit(bool create);
   void UpdateToolbar();
   void LoadAddress(std::u16string);
+  static GURL InternalRoute(Panel, std::string_view choice = {}, std::string_view extension = {});
   bool OpenInternalAddress(const GURL&);
   content::WebContents* DisplayedContents() const;
   bool DisplaysScrollablePage() const;
@@ -328,6 +332,7 @@ class Window final : public content::WebContentsDelegate,
   void ResetToolbarTouchTracking();
   bool CanDragCapsule() const;
   void FinishShutdown(int code,bool completed);
+  bool ToolbarGestureEnabled() const;
   bool CanSwipeBack() const;
   void PublishGesturePolicy();
   void ApplyTheme();
@@ -493,18 +498,7 @@ class Window final : public content::WebContentsDelegate,
   base::OneShotTimer shutdown_timer_;
   std::unique_ptr<content::WebContents> contents_;
   std::unique_ptr<content::WebContents> internal_contents_;
-  struct InternalEntry {
-    Panel panel;
-    std::string choice,extension;
-    bool global;
-    uint64_t key=0;
-    bool operator==(const InternalEntry& value) const {
-      return panel==value.panel && choice==value.choice && extension==value.extension && global==value.global;
-    }
-  };
-  std::vector<InternalEntry> internal_entries_;
-  int internal_index_=-1;
-  uint64_t next_internal_entry_=0;
+  InternalHistory internal_history_;
   GURL internal_route_;
   // Shown in the navigation capsule instead of the pb:// route.
   std::u16string internal_title_;

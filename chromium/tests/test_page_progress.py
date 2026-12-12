@@ -21,7 +21,7 @@ def fixture():
     reset=method(window,'void Window::CreateContents(')
     reset=reset[reset.index('{')+1:reset.index('  tab_departure_.Cancel();')]
     code=Path(__file__).with_name('page_progress_fixture.cc').read_text()
-    cancel=method((ROOT/'chromium/embedder/pen_window_menus.cc').read_text(),
+    cancel=method((ROOT/'chromium/embedder/pen_window_toolbar.cc').read_text(),
                   'void Window::CancelToolbarVisibility(')
     for name,value in {
         'PRODUCTION_LAYOUT':method(window,'void Layout(views::View* host) override'),

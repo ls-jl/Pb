@@ -469,8 +469,13 @@ class ExtensionUIReview(unittest.TestCase):
         window = (EMBEDDER / 'pen_window_extensions.cc').read_text()
         prompt = (EMBEDDER / 'pen_extension_permission_prompt.cc').read_text()
         code = CPP
-        route_start = menus.index('constexpr std::pair<Panel,std::string_view> kInternalRoutes[]')
-        code = code.replace('PRODUCTION_ROUTES',menus[route_start:menus.index('bool InternalModal(',route_start)])
+        internal = (EMBEDDER / 'pen_window_internal.cc').read_text()
+        route_start = internal.index('constexpr std::pair<Panel,std::string_view> kInternalRoutes[]')
+        routes = internal[route_start:internal.index('}  // namespace',route_start)]
+        route = extract(internal, 'GURL Window::InternalRoute(')
+        signature = (EMBEDDER / 'pen_window.h').read_text().split('static GURL InternalRoute(',1)[1].split(';',1)[0]
+        code = code.replace('PRODUCTION_ROUTES', routes + 'GURL InternalRoute(' + signature + ';\n' +
+                            route.replace('Window::InternalRoute', 'InternalRoute'))
         rebuild = extract(menus, 'void Window::RebuildPanel(')
         code = code.replace('PRODUCTION_LIST', rebuild[
             rebuild.index('case Panel::kExtensions:'):rebuild.index('case Panel::kManageExtension:')])

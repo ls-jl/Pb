@@ -4,11 +4,35 @@
 #define PEN_BROWSER_PEN_KEYBOARD_EDIT_H_
 
 #include <algorithm>
+#include <cstdint>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
 
 namespace pen {
+// One writer per keyboard lifetime. Copies pin the observed UTF-16 value;
+// candidate queries have a separate revision and never own the document.
+class KeyboardTextSnapshot {
+ public:
+  KeyboardTextSnapshot();
+  KeyboardTextSnapshot(const KeyboardTextSnapshot&);
+  KeyboardTextSnapshot& operator=(const KeyboardTextSnapshot&);
+  ~KeyboardTextSnapshot();
+
+  const std::u16string& value() const { return *value_; }
+  uint64_t revision() const { return revision_; }
+  bool operator==(const KeyboardTextSnapshot& other) const {
+    return value_ == other.value_;
+  }
+  bool Update(std::u16string text);
+  void clear() { Update({}); }
+
+ private:
+  std::shared_ptr<const std::u16string> value_;
+  uint64_t revision_ = 0;
+};
+
 struct KeyboardEdit {
   size_t start;
   size_t end;

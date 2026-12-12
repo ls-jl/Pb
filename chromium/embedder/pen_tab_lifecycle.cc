@@ -300,9 +300,9 @@ void Window::ApplyTabChange(TabChange change) {
     }
   }
   for(size_t i=0;i<state_.tabs.size();++i)state_.tabs[i].active=i==active_tab_;
-  if (replace && !internal_entries_.empty()) {
+  if (replace && !internal_history_.empty()) {
     ClosePanel();
-    internal_entries_.clear();internal_index_=-1;
+    internal_history_.Clear();
   } else if(open)ClosePanel();
   else if(change.action!=TabAction::kClose&&tabs_open_)ToggleTabs();
   if(replace){CreateContents();if(!open && !change.defer_load)RestoreTab();}

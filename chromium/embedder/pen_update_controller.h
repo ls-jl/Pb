@@ -87,15 +87,14 @@ class UpdateController final {
   const DiagnosticsStatus& diagnostics() const { return diagnostics_; }
   void ConfigureDiagnostics(DiagnosticsInputs, bool guest);
   void RefreshDiagnostics();
-  void SetDiagnosticsConsent(bool enabled);
   // Only called from a separately confirmed native action.
-  void SendDiagnostics();
   void RetryDiagnostics();
   void ClearDiagnostics();
   void CancelManualDiagnostics();
   void SendRuntimeLogs();
   void SetLauncherDiagnosticsConsent(bool enabled);
  private:
+  friend class DiagnosticsQueueTestPeer;
   struct Storage;
   void Initialize();
   void ReadInstallCapability();

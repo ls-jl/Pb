@@ -6,12 +6,6 @@
 #include "pen-host-scene-wire.h"
 #include <string.h>
 
-/* Input-only rectangles follow the optional opacity rectangle: top, bottom,
- * then optional left-back. Top/bottom are either both present or both empty. */
-static inline bool pen_host_rect_contains(const struct pen_host_rect *r, double x, double y)
-{
-    return x >= r->x && y >= r->y && x < r->x + r->width && y < r->y + r->height;
-}
 /* Touch samples are continuous, while host rectangles describe discrete
  * pixels. Cover the one-pixel footprint on both sides after rotation. This
  * padding is for input only, never for the framebuffer opacity exception. */

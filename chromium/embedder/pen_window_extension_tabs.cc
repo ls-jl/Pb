@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <set>
 #include <utility>
 
 #include "base/strings/utf_string_conversions.h"
@@ -25,15 +26,6 @@ ExtensionTabResult Failure(const char* message) { return base::unexpected(std::s
 bool NativeURL(const std::string& address) {
   GURL url(address);
   return url.is_valid() && (url.SchemeIsHTTPOrHTTPS() || url == GURL("about:blank"));
-}
-ExtensionTabSnapshot CloneSnapshot(const ExtensionTabSnapshot& source) {
-  ExtensionTabSnapshot result;
-  result.window = source.window.Clone();
-  for (const auto& tab : source.tabs) result.tabs.push_back(tab.Clone());
-  result.sender_tab_id = source.sender_tab_id;
-  result.result_tab_id = source.result_tab_id;
-  result.known_last_accessed = source.known_last_accessed;
-  return result;
 }
 }  // namespace
 
@@ -108,11 +100,7 @@ ExtensionTabResult Window::ExtensionTabsSnapshot(const ExtensionTabCaller& calle
       widget_->IsMinimized() ? api::windows::WindowState::kMinimized :
       widget_->IsMaximized() ? api::windows::WindowState::kMaximized : api::windows::WindowState::kNormal;
   snapshot.window.always_on_top = widget_->GetZOrderLevel() != ui::ZOrderLevel::kNormal;
-  for (auto it = extension_tab_last_accessed_.begin(); it != extension_tab_last_accessed_.end();) {
-    if (std::none_of(state_.tabs.begin(), state_.tabs.end(), [&](const auto& tab) { return tab.id == it->first; }))
-      it = extension_tab_last_accessed_.erase(it);
-    else ++it;
-  }
+  snapshot.tabs.reserve(state_.tabs.size());
   for (size_t i = 0; i < state_.tabs.size(); ++i) {
     const auto& stored = state_.tabs[i];
     if (stored.id <= 0 || stored.id > std::numeric_limits<int>::max())
@@ -123,15 +111,15 @@ ExtensionTabResult Window::ExtensionTabsSnapshot(const ExtensionTabCaller& calle
     tab.active = tab.selected = tab.highlighted = stored.active;
     tab.pinned = tab.frozen = tab.auto_discardable = false;
     tab.discarded = !stored.active;
-    tab.incognito = context_->IsOffTheRecord();
-    tab.url = stored.url; tab.title = stored.title;
+    tab.incognito = snapshot.window.incognito;
     tab.audible = false;
     tab.status = api::tabs::TabStatus::kUnloaded;
     tab.last_accessed = 0;  // Removed from the wire unless an actual time is known.
     if (stored.active) {
+      const auto& committed_url = contents_->GetLastCommittedURL();
       tab.status = contents_->IsLoading() ? api::tabs::TabStatus::kLoading :
-          contents_->GetLastCommittedURL().is_empty() ? api::tabs::TabStatus::kUnloaded : api::tabs::TabStatus::kComplete;
-      if (!contents_->GetLastCommittedURL().is_empty()) tab.url = contents_->GetLastCommittedURL().spec();
+          committed_url.is_empty() ? api::tabs::TabStatus::kUnloaded : api::tabs::TabStatus::kComplete;
+      tab.url = committed_url.is_empty() ? stored.url : committed_url.spec();
       tab.title = base::UTF16ToUTF8(contents_->GetTitle());
       tab.audible = contents_->IsCurrentlyAudible();
       api::tabs::MutedInfo muted;
@@ -146,13 +134,25 @@ ExtensionTabResult Window::ExtensionTabsSnapshot(const ExtensionTabCaller& calle
       if (committed && !committed->GetFavicon().url.is_empty())
         tab.fav_icon_url = committed->GetFavicon().url.spec();
       extension_tab_last_accessed_[stored.id] = contents_->GetLastActiveTime();
+    } else {
+      tab.url = stored.url;
+      tab.title = stored.title;
     }
-    const auto time = extension_tab_last_accessed_.find(stored.id);
-    if (time != extension_tab_last_accessed_.end() && !time->second.is_null()) {
-      tab.last_accessed = time->second.InMillisecondsFSinceUnixEpoch();
-      snapshot.known_last_accessed.push_back(*tab.id);
-    }
+    snapshot.by_id.emplace_hint(snapshot.by_id.end(), *tab.id, ExtensionTabSnapshot::TabInfo{i, false});
     snapshot.tabs.push_back(std::move(tab));
+  }
+  // Visit only recorded times. The transparent lookup preserves 64-bit IDs.
+  for (auto it = extension_tab_last_accessed_.begin(); it != extension_tab_last_accessed_.end();) {
+    const auto live = snapshot.by_id.find(it->first);
+    if (live == snapshot.by_id.end()) {
+      it = extension_tab_last_accessed_.erase(it);
+      continue;
+    }
+    if (!it->second.is_null()) {
+      live->second.known_last_accessed = true;
+      snapshot.tabs[live->second.index].last_accessed = it->second.InMillisecondsFSinceUnixEpoch();
+    }
+    ++it;
   }
   if (caller.document) {
     auto* frame = caller.document->AsRenderFrameHostIfValid();
@@ -203,13 +203,18 @@ void Window::RunExtensionTabCommand(ExtensionTabCommand command, ExtensionTabCal
     RequestTabChange(std::move(change)); return;
   }
   if (command.operation == ExtensionTabOperation::kRemove) {
-    if (command.tab_ids.empty()) {
+    std::set<int64_t> targets(command.tab_ids.begin(), command.tab_ids.end());
+    if (targets.empty() || targets.size() != command.tab_ids.size()) {
       std::move(done).Run(Failure("Invalid native tab removal set")); return;
     }
-    for (int id : command.tab_ids) if (std::none_of(state_.tabs.begin(), state_.tabs.end(),
-        [id](const auto& tab) { return tab.id == id; })) {
+    for (const auto& tab : state_.tabs) {
+      targets.erase(tab.id);
+      if (targets.empty()) break;
+    }
+    if (!targets.empty()) {
       std::move(done).Run(Failure("No requested native tab in this context")); return;
     }
+    command.next_removal = 0;
     RemoveExtensionTabs(std::move(command), std::move(done)); return;
   }
   const auto id = command.tab_id.value_or(static_cast<int>(state_.tabs[active_tab_].id));
@@ -239,9 +244,11 @@ void Window::RemoveExtensionTabs(ExtensionTabCommand command, ExtensionTabCallba
   if (!CanApplyExtensionTabCommand(command) || tab_departure_.busy()) {
     std::move(done).Run(Failure("Native removal cancelled or owner busy")); return;
   }
-  if (command.tab_ids.empty()) { std::move(done).Run(ExtensionTabsSnapshot(command.caller)); return; }
-  const int id = command.tab_ids.front();
-  command.tab_ids.erase(command.tab_ids.begin()); command.tab_id = id;
+  if (command.next_removal == command.tab_ids.size()) {
+    std::move(done).Run(ExtensionTabsSnapshot(command.caller)); return;
+  }
+  const int id = command.tab_ids[command.next_removal++];
+  command.tab_id = id;
   const auto found = std::find_if(state_.tabs.begin(), state_.tabs.end(),
       [id](const auto& tab) { return tab.id == id; });
   if (found == state_.tabs.end()) { std::move(done).Run(Failure("Native removal target disappeared")); return; }
@@ -278,7 +285,8 @@ void Window::NotifyExtensionTabsChanged() {
   auto current = ExtensionTabsSnapshot(ExtensionTabCaller{});
   if (!current.has_value()) return;
   auto previous = std::move(extension_tab_event_snapshot_);
-  extension_tab_event_snapshot_ = CloneSnapshot(*current);
-  DispatchExtensionTabEvents(context_, previous ? &*previous : nullptr, *current);
+  // Advance even without listeners. Dispatch may reenter or destroy this Window.
+  extension_tab_event_snapshot_ = std::move(*current);
+  DispatchExtensionTabEvents(context_, previous ? &*previous : nullptr, *extension_tab_event_snapshot_);
 }
 }  // namespace pen

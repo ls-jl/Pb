@@ -25,10 +25,27 @@ def sha(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
+def run_audit(root, module, baseline, exports):
+    script = Path(__file__).with_name('audit_system_heap.py')
+    command = [sys.executable, '-B', str(script), '--module', str(module),
+               '--baseline', str(baseline.resolve(strict=True)), '--kernel-exports', str(exports)]
+    result = subprocess.check_output(command, timeout=180)
+    audit = json.loads(result)
+    if (audit['module']['sha256'] != sha(module) or
+            audit['export_inspection_sha256'] != sha(exports) or audit['loading_allowed'] is not False):
+        raise ValueError('Invalid independent host audit')
+    path = root/'kernel-abi.json'
+    with path.open('xb') as stream:
+        stream.write(result)
+    return dict(kernel_abi_audit_sha256=sha(path), audit_command=command,
+                module_note_sha256=audit['module']['build_note_sha256'])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ('kernel', 'source-kit', 'kernel-exports', 'build-root'):
+    for name in ('kernel', 'source-kit', 'kernel-exports', 'build-root', 'baseline'):
         parser.add_argument('--'+name, type=Path, required=True)
+    parser.add_argument('--jobs', type=int, choices=range(1, 7), default=6)
     parser.add_argument('--cross-compile', required=True)
     parser.add_argument('--hostcc', default='/usr/bin/x86_64-linux-gnu-gcc-12')
     args = parser.parse_args()
@@ -51,15 +68,15 @@ def main():
     out, module = root/'kernel-out', root/'module'
     out.mkdir(); module.mkdir()
     sources = {SOURCE_ROOT+name: sha(PROJECT/(SOURCE_ROOT+name)) for name in SOURCE_NAMES}
-    for name in SOURCE_NAMES:
-        if name.endswith(('.c', '.h')) or name == 'Makefile':
-            shutil.copy2(PROJECT/(SOURCE_ROOT+name), module/name)
+    compiled = [n for n in SOURCE_NAMES if n.endswith(('.c', '.h')) or n == 'Makefile']
+    for name in compiled:
+        shutil.copy2(PROJECT/(SOURCE_ROOT+name), module/name)
     shutil.copy2(config, out/'.config')
     compiler = args.cross_compile+'gcc'
     toolchain = dict(path=compiler, sha256=sha(compiler),
                      version=subprocess.check_output([compiler, '--version'], text=True).strip())
     common = ['make', '-C', str(kernel), 'O='+str(out), 'ARCH=arm64',
-              'CROSS_COMPILE='+args.cross_compile, 'CC='+compiler, 'HOSTCC='+args.hostcc, '-j6']
+              'CROSS_COMPILE='+args.cross_compile, 'CC='+compiler, 'HOSTCC='+args.hostcc, '-j'+str(args.jobs)]
     commands = [common+['olddefconfig', 'modules_prepare'],
                 common+['M='+str(module), 'KBUILD_EXTRA_SYMBOLS='+str(symvers), 'modules']]
     report = dict(kind='pen-cached-system-heap-compile-only', outcome='building',
@@ -67,7 +84,7 @@ def main():
                   original_config_sha256=sha(config), sources=sources, commands=commands,
                   compiler=toolchain, reference_symvers_sha256=sha(symvers),
                   export_inspection_sha256=sha(args.kernel_exports),
-                  builder_sha256=sha(Path(__file__)))
+                  hostcc_sha256=sha(args.hostcc), builder_sha256=sha(Path(__file__)))
     print(root, flush=True)
     try:
         with (root/'build.log').open('x') as log:
@@ -78,9 +95,16 @@ def main():
         missing = sorted(imports-exports['exports'].keys())
         if missing or sha(out/'.config') != CONFIG_SHA:
             raise ValueError('Missing actual exports or changed generated config')
-        if sources != {name: sha(PROJECT/name) for name in sources}:
+        report.update(run_audit(root, actual, args.baseline, args.kernel_exports))
+        if (sources != {name: sha(PROJECT/name) for name in sources} or
+                any(sha(module/name) != sources[SOURCE_ROOT+name] for name in compiled) or
+                sha(compiler) != toolchain['sha256'] or sha(args.hostcc) != report['hostcc_sha256'] or
+                sha(args.kernel_exports) != report['export_inspection_sha256'] or
+                sha(symvers) != report['reference_symvers_sha256'] or
+                sha(Path(__file__)) != report['builder_sha256']):
             raise ValueError('Allocator sources changed while building')
         report.update(outcome='compiled-not-load-approved', binary_sha256=sha(actual),
+                      command_record_sha256=sha(module/'.pen_system_heap.o.cmd'),
                       generated_config_sha256=sha(out/'.config'), missing_exports=missing)
     finally:
         (root/'receipt.json').write_text(json.dumps(report, indent=2, sort_keys=True)+'\n')

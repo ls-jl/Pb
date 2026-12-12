@@ -105,6 +105,7 @@ class NativeKeyboard final : public ui::InputMethodObserver,
   void RefreshLocal();
   void ReportLocalPerformance();
   void ScheduleLocalRefresh(bool read_text = true);
+  void FlushLocalRefresh();
   void PollLocal();
   void RefreshLocalState(bool read_text);
   bool RefreshLocalPrivacy();
@@ -220,13 +221,14 @@ class NativeKeyboard final : public ui::InputMethodObserver,
   bool local_candidates_dirty_ = true;
   std::shared_ptr<LocalKeyboardState> local_state_;
   base::TimeTicks local_text_read_at_;
+  int local_recheck_ms_ = 500;
   int local_layout_ = 0;
   int local_page_ = 0;
   uint64_t local_revision_ = 0;
   uint64_t local_query_job_ = 0;
   std::string local_preedit_;
   std::string local_fixed_;
-  std::u16string local_text_;
+  KeyboardTextSnapshot local_text_;
   std::u16string local_status_;
   PinyinEngine::Result local_candidates_;
   std::vector<PinyinEngine::Candidate> local_learned_;

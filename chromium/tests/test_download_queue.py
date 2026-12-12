@@ -31,7 +31,11 @@ struct Downloads {
  std::vector<std::string> started,resumed,rejected;
  Job* Find(const std::string& id){auto it=jobs_.find(id);return it==jobs_.end()?nullptr:it->second.get();}
  void ResolveConsent(std::string,bool){}
- void Reject(std::string id,std::string){rejected.push_back(id);if(auto* j=Find(id))j->row.state="cancelled";pending_.erase(id);}
+ void Notify(){}
+ void Reject(std::string id,std::string){
+   rejected.push_back(id);if(auto* j=Find(id))j->row.state="cancelled";pending_.erase(id);
+   if(shown_==id){shown_.clear();dismiss_.Run();}
+ }
  void Begin(std::string id){started.push_back(id);}
  void Resume(std::string id){resumed.push_back(id);Find(id)->row.state="starting";}
  void Add(std::string id,bool consent=false){jobs_[id]=std::make_unique<Job>();if(consent){pending_[id]=std::make_unique<Pending>();consent_queue_.push_back(id);}else start_queue_.push_back(id);}
@@ -66,6 +70,11 @@ int main(){
   pen::Downloads d;d.Add("one");d.Add("prompt",true);
   if(gate==0)d.stopping_=true;else if(gate==1)d.ready_=false;else d.prompt_.enabled=false;
   d.Pump();assert(d.started.empty() && d.prompt_.calls==0);
+ }
+ {
+  pen::Downloads d;d.Add("shown",true);d.Add("hidden",true);d.Pump();
+  d.pending_["hidden"]->document.live=false;d.Pump();
+  assert(d.rejected==std::vector<std::string>{"hidden"} && d.shown_=="shown" && !d.dismiss_.calls);
  }
  {
   pen::Downloads d;d.Add("stale");d.Add("cancelled");d.Add("ok");d.jobs_.erase("stale");

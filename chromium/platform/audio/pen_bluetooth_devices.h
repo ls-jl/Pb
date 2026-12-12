@@ -15,6 +15,8 @@ struct BluetoothOutput {
 };
 
 struct BluetoothSnapshot {
+  // A heartbeat can change host focus without publishing an endpoint list.
+  bool endpoints_changed = false;
   std::vector<BluetoothOutput> outputs;
   std::vector<std::string> removed;
   bool host_accepts_input = false;

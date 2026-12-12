@@ -32,7 +32,7 @@ class TabNavigation(unittest.TestCase):
         }
         for name,signature in methods.items():
             code=code.replace(name,method(source,signature)+(';' if name=='PRODUCTION_REQUEST' else ''))
-        menus=(ROOT/'chromium/embedder/pen_window_menus.cc').read_text()
+        menus=(ROOT/'chromium/embedder/pen_window_tabs.cc').read_text()
         code=code.replace('PRODUCTION_OVERRIDE',method(menus,'bool Window::IsWebContentsCreationOverridden('))
         code=code.replace('PRODUCTION_SITE_MODE',method(menus,'SiteMode Window::EffectiveSiteMode('))
         glib=subprocess.check_output(['pkg-config','--cflags','--libs','glib-2.0'],text=True).split()
@@ -41,6 +41,7 @@ class TabNavigation(unittest.TestCase):
             subprocess.run(['c++','-std=c++20','-O1','-g','-Wall','-Wextra','-Werror',
                 '-fsanitize=address,undefined','-fno-pie','-no-pie','-I'+str(ROOT/'chromium/embedder'),
                 str(path),str(ROOT/'chromium/embedder/pen_tab_departure.cc'),
+                str(ROOT/'chromium/embedder/pen_internal_history.cc'),
                 str(ROOT/'chromium/embedder/pen_preferences.cc'),*glib,
                 '-o',str(binary)],check=True,timeout=60)
             subprocess.run([str(binary)],check=True,timeout=10,

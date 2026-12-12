@@ -36,14 +36,14 @@ class ProxyTests(unittest.TestCase):
         self.assertNotIn('CreateDirect',source)
         self.assertNotIn('LOG(',source)
         self.assertNotIn('WriteFile',source)
-        menus=(EMBEDDER/'pen_window_menus.cc').read_text()
+        menus=(EMBEDDER/'pen_window_menus.cc').read_text() + (EMBEDDER/'pen_window_internal.cc').read_text() + (EMBEDDER/'pen_window_session.cc').read_text()
         for signature in ('void Window::ClosePanel(','void Window::ShowPanel(',
                           'void Window::ChangePreference(','bool Window::BeginRestart(','void Window::Exit('):
             self.assertIn('proxy_test_.reset()',method(menus,signature))
         self.assertIn('AcceptPanelReply(epoch)',method(menus,'void Window::TestProxy('))
 
     def test_production_settings_confirmation_and_save_races(self):
-        source=(EMBEDDER/'pen_window_menus.cc').read_text()
+        source=(EMBEDDER/'pen_window_menus.cc').read_text() + (EMBEDDER/'pen_window_internal.cc').read_text() + (EMBEDDER/'pen_window_session.cc').read_text()
         wrapper='void Window::ChangePreference('+source.split('void Window::ChangePreference(',1)[1].split('void Window::TestProxy(',1)[0]
         with tempfile.TemporaryDirectory(prefix='pb-proxy-settings-') as folder:
             (Path(folder)/'proxy_settings_method.inc').write_text(wrapper)
@@ -102,7 +102,7 @@ class ProxyTests(unittest.TestCase):
         self.assertIn('routes_.end() || !DirectProxy()',network)
 
     def test_settings_are_native_document_bound_and_do_not_reload(self):
-        source=(EMBEDDER/'pen_window_menus.cc').read_text()
+        source=(EMBEDDER/'pen_window_menus.cc').read_text() + (EMBEDDER/'pen_window_internal.cc').read_text() + (EMBEDDER/'pen_window_session.cc').read_text()
         self.assertIn('{Panel::kProxy,"settings/proxy"}',source)
         self.assertIn('{"proxy_mode","settings/proxy/mode",false}',source)
         wrapper=source.split('void Window::ChangePreference(',1)[1].split('void Window::SavePreference(',1)[0]

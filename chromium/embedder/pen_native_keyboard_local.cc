@@ -517,8 +517,13 @@ void NativeKeyboard::ScheduleLocalRefresh(bool read_text) {
     const auto* compositor=widget_->GetCompositor();
     const int delay=LocalKeyboardRefreshMilliseconds(compositor?compositor->refresh_rate():60);
     local_refresh_timer_.Start(FROM_HERE, base::Milliseconds(delay), this,
-                                &NativeKeyboard::RefreshLocal);
+                                &NativeKeyboard::FlushLocalRefresh);
   }
+}
+
+void NativeKeyboard::FlushLocalRefresh() {
+  // A caret-only task must not promote itself to a text notification.
+  RefreshLocalState(true);
 }
 
 void NativeKeyboard::PollLocal() {
@@ -589,7 +594,6 @@ void NativeKeyboard::RefreshLocalState(bool read_text) {
   state.can_paste = edit_commands && clipboard_has_text_;
   state.can_undo = edit_commands && target_->IsTextEditCommandEnabled(ui::TextEditCommand::UNDO);
   if (!current()) return;
-  const auto previous_selection = state.selection;
   if (!clipboard_page_open_) state.selection = gfx::Range::InvalidRange();
   // In docked mode the native field paints its own text and caret. Only an
   // active composition still needs the text snapshot to invalidate candidate presses.
@@ -600,25 +604,36 @@ void NativeKeyboard::RefreshLocalState(bool read_text) {
     const bool have_selection = client->GetEditableSelectionRange(&selection);
     if (!current()) return;
     const auto now = base::TimeTicks::Now();
-    const bool changed = !have_range || !range.IsValid() || range.GetMin() != 0 ||
-        range.length() != state.text.size() || (have_selection && selection != previous_selection);
-    const bool refresh=read_text || local_text_dirty_ || changed || local_text_read_at_.is_null() ||
-        now-local_text_read_at_>=base::Milliseconds(500);
-    if(refresh && !read_text)ScheduleLocalRefresh();
-    if (read_text) {
+    const bool valid = have_range && range.IsValid() && range.GetMin() == 0 &&
+        range.length() <= 32768;
+    const bool changed = valid ? range.length() != local_text_.value().size()
+                               : !local_text_.value().empty();
+    // Poll selection independently. Back off only identical idle reads, never
+    // edits, composition or failed reads. Silent replacements still converge.
+    const bool dirty = local_text_dirty_ || changed || local_text_read_at_.is_null();
+    const int interval = local_preedit_.empty() ? local_recheck_ms_ : 500;
+    const bool refresh = dirty || now - local_text_read_at_ >= base::Milliseconds(interval);
+    if (refresh && !read_text) ScheduleLocalRefresh(false);
+    if (refresh && read_text) {
       local_text_dirty_ = false;
       std::u16string text;
-      if (!ReadText(&text)) text.clear();
+      const bool read = valid && ReadText(&text);
       if (!current()) return;
-      state.text = std::move(text);
-      local_text_ = state.text;
+      if (!read) text.clear();
+      const bool replaced = local_text_.Update(std::move(text));
+      local_recheck_ms_ = dirty || replaced || !read || !local_preedit_.empty()
+          ? 500 : std::min(2000, interval * 2);
       local_text_read_at_ = now;
     }
-    if (have_selection && selection.IsValid() && selection.GetMax() <= state.text.size() &&
-        KeyboardUtf16Boundary(state.text, selection.start()) && KeyboardUtf16Boundary(state.text, selection.end()))
+    state.text = local_text_;
+    const auto& value = state.text.value();
+    if (have_selection && selection.IsValid() && selection.GetMax() <= value.size() &&
+        KeyboardUtf16Boundary(value, selection.start()) && KeyboardUtf16Boundary(value, selection.end()))
       state.selection = selection;
   } else if(!clipboard_page_open_) {
-    state.text.clear(); local_text_.clear();
+    local_text_.clear();
+    state.text = local_text_;
+    local_text_read_at_ = {};
   }
   if (revised || local_candidates_dirty_) {
     state.preedit = base::UTF8ToUTF16(local_preedit_);
@@ -840,7 +855,9 @@ void NativeKeyboard::LocalKey(int key, int flags) {
         owner->ReadText(&after) && before != after;
     if (!key_target()) return;
     if (changed) owner->local_modes_.ContentChanged();
-    owner->ScheduleLocalRefresh();
+    const bool selection_only = key == ui::VKEY_LEFT || key == ui::VKEY_RIGHT ||
+        (key == ui::VKEY_A && flags == ui::EF_CONTROL_DOWN);
+    owner->ScheduleLocalRefresh(!selection_only || changed);
   }
 }
 
@@ -848,21 +865,32 @@ void NativeKeyboard::LocalSelect(gfx::Range selection) {
   if (phone_) return; // In-place selection belongs to Views or Blink.
   ++clipboard_read_epoch_;
   local_default_revision_=0;
-  if (!RefreshLocalPrivacy() || local_password_ ||
-      !selection.IsValid() || selection.GetMax() > local_text_.size() ||
-      !KeyboardUtf16Boundary(local_text_, selection.start()) ||
-      !KeyboardUtf16Boundary(local_text_, selection.end())) return;
-  std::u16string current;
-  if (!ReadText(&current) || current != local_text_) { RefreshLocal(); return; }
+  if (!RefreshLocalPrivacy() || local_password_ || !selection.IsValid()) return;
+  const auto snapshot = local_text_;
+  if (!KeyboardUtf16Boundary(snapshot.value(), selection.start()) ||
+      !KeyboardUtf16Boundary(snapshot.value(), selection.end())) return;
   auto owner = weak_factory_.GetWeakPtr(); const auto request = id_;
+  const auto client = target_;
+  const auto current_target = [&] {
+    return owner && owner->id_ == request && owner->local_open_ &&
+        owner->target_.get() == client.get() && owner->CurrentTarget() &&
+        !owner->local_password_ && !Sensitive(client.get());
+  };
+  std::u16string current;
+  const bool read = ReadText(&current);
+  if (!current_target()) return;
+  if (!read || current != snapshot.value() || !(snapshot == local_text_)) {
+    RefreshLocal();
+    return;
+  }
   if (!local_preedit_.empty()) {
     InsertLocal(base::UTF8ToUTF16(local_preedit_));
-    if (!owner || owner->id_ != request || !owner->CurrentTarget()) return;
+    if (!current_target()) return;
     // Commit can synchronously run webpage editing/maxlength logic. Keep the
     // preview's indices only while their complete prefix is still identical;
     // never move selection into shortened, transformed or surrogate-split text.
     std::u16string committed;
-    if (!ReadText(&committed) || !owner || owner->id_ != request || !owner->CurrentTarget()) return;
+    if (!ReadText(&committed) || !current_target()) return;
     if (selection.GetMax() > committed.size() ||
         !KeyboardUtf16Boundary(committed, selection.start()) ||
         !KeyboardUtf16Boundary(committed, selection.end()) ||
@@ -872,9 +900,8 @@ void NativeKeyboard::LocalSelect(gfx::Range selection) {
       return;
     }
   }
-  local_text_dirty_ = true;
-  target_->SetEditableSelectionRange(selection);
-  if (owner && owner->id_ == request) owner->RefreshLocal();
+  client->SetEditableSelectionRange(selection);
+  if (owner && owner->id_ == request) owner->FlushLocalRefresh();
 }
 
 void NativeKeyboard::AcceptLocalDefault() {
@@ -890,7 +917,7 @@ void NativeKeyboard::AcceptLocalDefault() {
     return;
   }
   if (local_candidates_.ok && !local_candidates_.candidates.empty()) CommitLocalCandidate(0);
-  else { if (local_candidates_.ok) local_status_ = u"暂无有效候选"; RefreshLocal(); }
+  else { if (local_candidates_.ok) local_status_ = u"暂无有效候选"; RefreshLocalState(false); }
 }
 
 bool NativeKeyboard::ConsumeLocalDefault(uint64_t revision) {
@@ -1082,7 +1109,7 @@ void NativeKeyboard::LocalAction(std::string action) {
     }
     local_modes_.ContentChanged();
     local_status_.clear();
-    ++local_revision_; local_candidates_ = {}; QueryLocal(); RefreshLocal(); return;
+    ++local_revision_; local_candidates_ = {}; QueryLocal(); RefreshLocalState(false); return;
   }
   if (action.starts_with("text:")) {
     auto text = action.substr(5);
@@ -1093,7 +1120,7 @@ void NativeKeyboard::LocalAction(std::string action) {
         text.size() == 1 && ((local_layout_ == 2 && text[0] >= '2' && text[0] <= '9') ||
         (local_layout_ == 0 && text[0] >= 'a' && text[0] <= 'z'));
     if (compose) {
-      if (local_preedit_.size() >= 128) { local_status_ = u"请先选词或按回车保留原文"; RefreshLocal(); return; }
+      if (local_preedit_.size() >= 128) { local_status_ = u"请先选词或按回车保留原文"; RefreshLocalState(false); return; }
       local_preedit_ += text; local_candidates_ = {}; ++local_revision_;
       local_status_.clear();
       local_modes_.ContentChanged(); RememberLocalChinese();
@@ -1176,6 +1203,9 @@ void NativeKeyboard::LocalAction(std::string action) {
     return;
   } else if (action == "numbers") local_page_ = local_page_ ? 0 : 1;
   else if (action == "symbols") local_page_ = local_page_ == 1 ? 2 : 1;
-  if (owner && owner->id_ == request) owner->RefreshLocal();
+  if (owner && owner->id_ == request) {
+    if (action == "cut") owner->RefreshLocal();
+    else owner->FlushLocalRefresh();
+  }
 }
 }  // namespace pen

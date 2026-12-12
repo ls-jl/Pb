@@ -3,6 +3,9 @@
 #ifndef PEN_BROWSER_EXTENSIONS_TAB_API_H_
 #define PEN_BROWSER_EXTENSIONS_TAB_API_H_
 
+#include <cstddef>
+#include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -34,6 +37,7 @@ struct ExtensionTabCommand {
   std::optional<int> tab_id;
   std::optional<int> window_id;
   std::vector<int> tab_ids;
+  size_t next_removal = 0;
   std::optional<std::string> url;
   std::optional<bool> active;
   bool bypass_cache = false;
@@ -45,9 +49,13 @@ struct ExtensionTabSnapshot {
   std::vector<::extensions::api::tabs::Tab> tabs;
   std::optional<int> sender_tab_id;
   std::optional<int> result_tab_id;
-  // Unknown timestamps for restored/unvisited logical tabs are omitted on the
-  // wire, never fabricated from the time of the query.
-  std::vector<int> known_last_accessed;
+  // Indices survive moves of the snapshot. Unknown timestamps for restored
+  // or unvisited tabs are omitted on the wire, even when other tabs have one.
+  struct TabInfo {
+    size_t index;
+    bool known_last_accessed;
+  };
+  std::map<int, TabInfo, std::less<>> by_id;
 };
 using ExtensionTabResult = base::expected<ExtensionTabSnapshot, std::string>;
 using ExtensionTabCallback = base::OnceCallback<void(ExtensionTabResult)>;

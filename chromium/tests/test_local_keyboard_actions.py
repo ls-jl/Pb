@@ -22,7 +22,7 @@ from test_local_keyboard_press import block_end
 METHODS = (
     "RememberLocalChinese", "SwitchLocalLayout", "RefreshLocalPrivacy",
     "RefreshLocal", "ProbeLocalClipboard", "ReadLocalClipboard", "WriteLocalClipboard", "PasteLocalText",
-    "ScheduleLocalRefresh", "PollLocal", "ReportLocalPerformance", "RefreshLocalState",
+    "ScheduleLocalRefresh", "FlushLocalRefresh", "PollLocal", "ReportLocalPerformance", "RefreshLocalState",
     "UpdateLocalComposition", "QueryLocal", "RunLocalQuery", "LocalQueryReady",
     "InsertLocal", "CommitLocalCandidate", "LocalKey", "LocalSelect", "AcceptLocalDefault",
     "ConsumeLocalDefault", "DoneLocal", "DeleteLocalEmoji", "LocalAction",
@@ -52,11 +52,13 @@ def main():
     project = Path(__file__).resolve().parents[2]
     source = (project / "chromium/embedder/pen_native_keyboard_local.cc").read_text()
     native = (project / "chromium/embedder/pen_native_keyboard.cc").read_text()
+    notifications = native[native.index("void NativeKeyboard::OnCaretBoundsChanged("):
+                           native.index("void NativeKeyboard::SetWebInputBlocked(")]
     capacity = native[native.index("bool NativeKeyboard::CanInsertLocalWhole("):
                       native.index("void NativeKeyboard::OnOpened(")]
     with tempfile.TemporaryDirectory(prefix="pen-local-keyboard-actions-") as directory:
         root = Path(directory)
-        (root / "local-keyboard-actions.inc").write_text(capacity + extract_methods(source))
+        (root / "local-keyboard-actions.inc").write_text(notifications + capacity + extract_methods(source))
         renderer=(project/"chromium/embedder/pen_main_delegate.cc").read_text()
         start=renderer.index("void DeleteEmoji(int32_t node, int64_t focus_time) override")
         (root/"renderer-delete-emoji.inc").write_text(renderer[start:block_end(renderer,renderer.index("{",start))])
@@ -87,6 +89,7 @@ def main():
             "-I" + str(root), "-I" + str(project / "chromium/embedder"),
             "-I" + str(project / "chromium/input-method"),
             str(project / "chromium/tests/local_keyboard_actions_test.cc"),
+            str(project / "chromium/embedder/pen_keyboard_edit.cc"),
             str(project / "chromium/embedder/pen_local_keyboard_modes.cc"),
             str(project / "chromium/embedder/pen_keyboard_clipboard.cc"),
             *libs, "-o", str(binary),

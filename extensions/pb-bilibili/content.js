@@ -169,9 +169,8 @@
     const box = node.getBoundingClientRect(), style = getComputedStyle(node)
     return box.width > 0 && box.height > 0 && style.visibility !== 'hidden' && style.display !== 'none'
   }
-  function resumePlayback() {
-    const video = player?.querySelector('video')
-    if (!current() || !video?.paused) return
+  function resumePlayback(video) {
+    if (!current() || document.hidden || !video.paused || video !== player?.querySelector('video')) return
     const native = player.querySelector('.bpx-player-ctrl-play')
     if (native) native.click(); else video.play().catch(() => {})
   }
@@ -190,7 +189,7 @@
         const video = player?.querySelector('video')
         const resume = video && (!video.paused || performance.now() - lastPlaying < 1500)
         close.click()
-        if (resume) setTimeout(resumePlayback, 300)
+        if (resume) setTimeout(() => resumePlayback(video), 300)
         continue
       }
       mark(node, 'data-pb-bili-dialog')
@@ -436,22 +435,27 @@
     const stage = () => player.querySelector('.bpx-player-container') || player
     const overlay = h('div', { id: 'pb-bili-touch' })
     const root = overlay.attachShadow({ mode: 'open' }); root.adoptedStyleSheets = [sheet]
-    let video = null, dragging = false, qualityTimer = 0, qualityKey = '', qualityNodes = [], hideTimer = 0, feedbackTimer = 0
-    let contact = null, previousTap = null, longTimer = 0, boosted = null, scrub = null, sheetOpen = false
-    const valid = () => current() && player?.isConnected && video?.isConnected && player.contains(video)
+    let video = null, qualityTimer = 0, qualityKey = '', qualityNodes = [], hideTimer = 0, feedbackTimer = 0
+    let contact = null, previousTap = null, longTimer = 0, boosted = null, scrub = null, sheetOpen = false, playTimer = 0
+    const taps = core.controlTaps(), range = core.seekGesture()
+    const valid = () => current() && !document.hidden && player?.isConnected && video?.isConnected && player.contains(video)
     const surface = h('button', { type: 'button', class: 'tp-surface', 'aria-label': '显示或隐藏播放控件' })
     const feedback = h('span', { class: 'tp-feedback', role: 'status' })
     const togglePlay = () => {
       if (!valid()) return
       // Let the site's controller keep its own play intent during MSE source
       // replacement; calling only HTMLMediaElement.play() can be undone by it.
-      const native = player.querySelector('.bpx-player-ctrl-play'), wasPaused = video.paused
-      const direct = () => { if (wasPaused) video.play().catch(error => notify('无法播放：' + error.message)); else video.pause() }
+      clearTimeout(playTimer)
+      const native = player.querySelector('.bpx-player-ctrl-play'), target = video, wasPaused = target.paused
+      const direct = () => {
+        if (wasPaused) target.play().catch(error => { if (valid() && video === target) notify('无法播放：' + error.message) })
+        else target.pause()
+      }
       if (native) {
         native.click()
         // The site's controller can ignore a click in some states (e.g. our
         // own fullscreen); fall back to the media element if nothing changed.
-        setTimeout(() => { if (valid() && video.paused === wasPaused) direct() }, 300)
+        playTimer = setTimeout(() => { if (valid() && video === target && target.paused === wasPaused) direct() }, 300)
       } else direct()
       show()
     }
@@ -484,8 +488,9 @@
     function show() { overlay.removeAttribute('data-hidden'); arm() }
     function arm() {
       clearTimeout(hideTimer)
+      if (document.hidden) return
       hideTimer = setTimeout(() => {
-        if (valid() && !video.paused && !dragging && !scrub && !sheetOpen && !root.activeElement?.matches(':focus-visible')) overlay.setAttribute('data-hidden', '')
+        if (valid() && !video.paused && !range.dragging && !scrub && !sheetOpen && !root.activeElement?.matches(':focus-visible')) overlay.setAttribute('data-hidden', '')
       }, 2800)
     }
     function setSheet(open) { sheetOpen = open; panel.hidden = !open; more.setAttribute('aria-expanded', String(open)); if (open) syncQuality(); show() }
@@ -502,11 +507,21 @@
       full.setAttribute('aria-label', value === 'full' ? '退出全屏' : '全屏'); full.title = full.getAttribute('aria-label')
       setIcon(full, value === 'full' ? 'minimize' : 'maximize'); show()
     }
-    seek.addEventListener('input', () => { dragging = true; showTime(Number(seek.value)); show() })
-    seek.addEventListener('change', () => {
-      if (valid() && Number.isFinite(video.duration)) video.currentTime = Math.max(0, Math.min(video.duration, Number(seek.value)))
-      dragging = false; sync(); arm()
+    seek.addEventListener('pointerdown', event => range.begin(event.pointerId, video))
+    seek.addEventListener('keydown', () => range.begin(null, video))
+    seek.addEventListener('input', () => {
+      if (!valid() || !range.preview(video)) { sync(); return }
+      showTime(Number(seek.value)); show()
     })
+    function finishSeek(event) {
+      range.finish(valid() ? video : null, seek.value, event.pointerId)
+      sync(); arm()
+    }
+    // Touch releases capture before the native range's change. Commit once
+    // on pointerup; keyboard and accessibility changes still use change.
+    seek.addEventListener('pointerup', finishSeek)
+    seek.addEventListener('change', finishSeek)
+    for (const type of ['lostpointercapture', 'blur']) seek.addEventListener(type, () => { if (range.dragging) cancel() })
     function showTime(at) {
       const duration = valid() && Number.isFinite(video.duration) ? video.duration : 0
       time.textContent = core.duration(at) + ' / ' + core.duration(duration)
@@ -548,26 +563,40 @@
       for (const chip of speeds.children) chip.setAttribute('aria-pressed', String(Number(chip.dataset.rate) === (boosted ?? video.playbackRate)))
       const duration = Number.isFinite(video.duration) ? video.duration : 0
       seek.max = String(duration); seek.disabled = !duration
-      if (!dragging && !scrub) { seek.value = String(video.currentTime); showTime(video.currentTime) }
+      if (!range.dragging && !scrub) { seek.value = String(video.currentTime); showTime(video.currentTime) }
       seek.style.setProperty('--progress', duration ? (Number(seek.value) / duration * 100).toFixed(2) + '%' : '0%')
     }
     function bind() {
       if (overlay.parentElement !== stage() && !document.fullscreenElement) stage().append(overlay)
       const next = player.querySelector('video')
       if (next !== video) {
+        resetInput()
         if (video) for (const event of events) video.removeEventListener(event, sync)
-        video = next; lastPaused = null
+        video = next; lastPaused = null; lastPlaying = -Infinity
         if (video) for (const event of events) video.addEventListener(event, sync)
-        sync()
+        else { seek.disabled = true; seek.value = '0'; seek.style.setProperty('--progress', '0%'); showTime(0) }
+        sync(); show()
       }
       if (!qualityTimer) qualityTimer = setTimeout(syncQuality, 200)
       syncDanmaku()
     }
-    function restoreBoost() { if (boosted != null && valid()) video.playbackRate = boosted; boosted = null }
-    function cancel() { clearTimeout(longTimer); restoreBoost(); contact = null; scrub = null; previousTap = null; say(''); show() }
+    function restoreBoost() {
+      // A detached node can be reused by the site. Restore it before rebinding,
+      // even when the document or this player is no longer active.
+      if (boosted != null) video.playbackRate = boosted
+      boosted = null
+    }
+    function resetInput() {
+      clearTimeout(longTimer); clearTimeout(playTimer); restoreBoost()
+      contact = scrub = previousTap = null; range.cancel(); taps.reset(); say('')
+    }
+    function cancel() { resetInput(); sync(); show() }
+    function visibility() { if (document.hidden) cancel(); else { sync(); show() } }
+    document.addEventListener('visibilitychange', visibility)
+    window.addEventListener('blur', cancel)
     surface.addEventListener('pointerdown', event => {
       event.stopPropagation()
-      if (!event.isPrimary || contact) { cancel(); return }
+      if (!valid() || !event.isPrimary || contact) { cancel(); return }
       contact = { id: event.pointerId, x: event.clientX, y: event.clientY }
       surface.setPointerCapture?.(event.pointerId)
       clearTimeout(longTimer)
@@ -590,9 +619,9 @@
       say(core.duration(scrub.to) + ' / ' + core.duration(video.duration), 0)
     })
     surface.addEventListener('pointerup', event => {
-      event.stopPropagation(); clearTimeout(longTimer)
-      const start = contact; contact = null
-      if (!start || start.id !== event.pointerId) { previousTap = null; return }
+      event.stopPropagation()
+      if (!contact || contact.id !== event.pointerId) return
+      const start = contact; contact = null; clearTimeout(longTimer)
       if (start.long) { restoreBoost(); say(''); sync(); arm(); previousTap = null; return }
       if (scrub) {
         if (valid()) video.currentTime = scrub.to
@@ -617,8 +646,7 @@
         if (overlay.hasAttribute('data-hidden')) show(); else { overlay.setAttribute('data-hidden', ''); clearTimeout(hideTimer) }
       }
     })
-    surface.addEventListener('pointercancel', cancel)
-    surface.addEventListener('lostpointercapture', () => { if (contact) cancel() })
+    surface.addEventListener('lostpointercapture', event => { if (contact?.id === event.pointerId) cancel() })
     surface.addEventListener('click', event => {
       event.stopPropagation(); event.preventDefault()
       if (event.detail === 0) { overlay.toggleAttribute('data-hidden'); arm() }
@@ -629,7 +657,7 @@
       control.addEventListener('pointerdown', event => { event.stopPropagation(); show() })
       control.addEventListener('click', event => event.stopPropagation())
     }
-    root.addEventListener('pointerup', () => { dragging = false; arm() })
+    root.addEventListener('pointerup', arm)
     // Keyboard focus reveals the controls; focusing the tap surface itself
     // (every tap does) must not undo a hide.
     root.addEventListener('focusin', event => { if (event.target !== surface) show() })
@@ -643,26 +671,15 @@
     // Chrome drops the click of the first tap after a swipe on the surface
     // (fling tap suppression). Buttons in this layer activate on a still
     // pointerup instead; the late trusted click, if any, is swallowed.
-    let pressed = null, activated = null
     const buttonOf = event => event.composedPath().find(node => node instanceof HTMLButtonElement && node !== surface && root.contains(node))
     root.addEventListener('pointerdown', event => {
-      const target = buttonOf(event)
-      pressed = target && event.isPrimary ? { target, id: event.pointerId, x: event.clientX, y: event.clientY } : null
+      if (event.target !== surface) previousTap = null
+      taps.down(event, buttonOf(event))
     }, true)
-    root.addEventListener('pointerup', event => {
-      const press = pressed; pressed = null
-      if (!press || press.id !== event.pointerId || buttonOf(event) !== press.target || press.target.disabled ||
-          Math.hypot(event.clientX - press.x, event.clientY - press.y) > 12) return
-      // The late click is hit-tested again and may land on whatever the
-      // action revealed (e.g. the sheet's close button): match by place.
-      activated = { x: event.clientX, y: event.clientY, until: performance.now() + 700 }
-      press.target.click()
-    }, true)
-    root.addEventListener('pointercancel', () => { pressed = null }, true)
+    root.addEventListener('pointerup', event => taps.up(event, buttonOf(event)), true)
+    root.addEventListener('pointercancel', cancel, true)
     root.addEventListener('click', event => {
-      if (!event.isTrusted || !activated || performance.now() > activated.until ||
-          Math.hypot(event.clientX - activated.x, event.clientY - activated.y) > 24) return
-      activated = null; event.preventDefault(); event.stopImmediatePropagation()
+      if (taps.duplicate(event)) { event.preventDefault(); event.stopImmediatePropagation() }
     }, true)
     // The site's player has its own (fullscreen) touch handlers that cancel
     // touches; nothing aimed at the add-on layer reaches them.
@@ -672,10 +689,11 @@
     player.setAttribute('data-pb-bili-touch', '')
     bind(); show()
     return { element: overlay, mode, dispose() {
-      observer.disconnect(); clearTimeout(qualityTimer); clearTimeout(hideTimer); clearTimeout(feedbackTimer); clearTimeout(longTimer)
-      restoreBoost()
+      observer.disconnect(); clearTimeout(qualityTimer); clearTimeout(hideTimer); resetInput()
+      document.removeEventListener('visibilitychange', visibility)
+      window.removeEventListener('blur', cancel)
       if (video) for (const event of events) video.removeEventListener(event, sync)
-      video = null; qualityNodes = []; contact = previousTap = scrub = null
+      video = null; qualityNodes = []
       player?.removeAttribute('data-pb-bili-touch'); overlay.remove()
     } }
   }

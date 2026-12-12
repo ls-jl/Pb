@@ -71,6 +71,7 @@ def main():
             "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
             "-fno-sanitize-recover=all", "-fno-pie", "-no-pie",
             "-I" + str(root), str(project / "chromium/tests/local_keyboard_preview_test.cc"),
+            str(project / "chromium/embedder/pen_keyboard_edit.cc"),
             "-o", str(binary),
         ], check=True, timeout=90)
         environment = dict(os.environ, ASAN_OPTIONS="detect_leaks=1:halt_on_error=1",

@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = r'''
 #include <cassert>
 #include "pen_capsule.h"
+#include "pen_internal_history.h"
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -79,9 +80,8 @@ struct Window {
  const void* capsule_scroll_widget_=nullptr;
  int capsule_scroll_begin_=0,capsule_scroll_sent_=0,capsule_scroll_ack_=0,capsule_release_=0;
  bool internal_visible=false;
- int internal_index_=-1;
+ InternalHistory internal_history_;
  Url internal_route_;std::u16string internal_title_;
- std::vector<int> internal_entries_;
  std::optional<int> sent_scroll_tail_=46;
  uint64_t toolbar_visibility_epoch_=9;
  struct Tab {std::string url="https://old.test/",title="old";};
@@ -145,9 +145,9 @@ int main(){
  assert(same.sent_scroll_tail_==46);
  assert(!same.input_widget_refreshes);
  pen::Window internal;
- internal.internal_visible=true;internal.internal_index_=0;internal.internal_entries_={7};
+ internal.internal_visible=true;internal.internal_history_.Push({pen::Panel::kSettings,{},{},false});
  nav.same=false;internal.DidFinishNavigation(&nav);
- assert(internal.field.writes==0 && internal.capsule_web_gesture_ && internal.internal_entries_.size()==1);
+ assert(internal.field.writes==0 && internal.capsule_web_gesture_ && internal.internal_history_.current());
  assert(!internal.sent_scroll_tail_ && internal.persisted==1);
  pen::Window failed;nav.error=true;failed.DidFinishNavigation(&nav);
  assert(failed.portal.checks==1);
@@ -161,7 +161,7 @@ with tempfile.TemporaryDirectory(prefix='address-edit-navigation-') as temporary
     window_source = (ROOT/'chromium/embedder/pen_window.cc').read_text()
     navigation = method(window_source, 'void Window::DidFinishNavigation(')
     navigation += '\n' + method(window_source, 'void Window::UpdateCapsuleAddress(')
-    navigation = method((ROOT/'chromium/embedder/pen_window_menus.cc').read_text(),
+    navigation = method((ROOT/'chromium/embedder/pen_window_toolbar.cc').read_text(),
                         'void Window::CancelToolbarVisibility(')+'\n'+navigation
     ownership = method((ROOT/'chromium/embedder/pen_native_keyboard.h').read_text(), 'bool IsAddressEditing() const')
     source = root/'test.cc'
@@ -169,7 +169,7 @@ with tempfile.TemporaryDirectory(prefix='address-edit-navigation-') as temporary
     binary = root/'test'
     subprocess.run(['c++','-std=c++20','-O1','-g','-Wall','-Wextra','-Werror',
         '-fsanitize=address,undefined','-fno-pie','-no-pie',
-        '-I'+str(ROOT/'chromium/embedder'),str(source),'-o',str(binary)],check=True,timeout=45)
+        '-I'+str(ROOT/'chromium/embedder'),str(source),str(ROOT/'chromium/embedder/pen_internal_history.cc'),'-o',str(binary)],check=True,timeout=45)
     subprocess.run([str(binary)],check=True,timeout=10,env=dict(os.environ,
         ASAN_OPTIONS='halt_on_error=1:detect_leaks=1',UBSAN_OPTIONS='halt_on_error=1'))
     # Confirm that restoring the unfocused-only publication rule is caught.
@@ -177,7 +177,7 @@ with tempfile.TemporaryDirectory(prefix='address-edit-navigation-') as temporary
     assert old != navigation
     source.write_text(FIXTURE.replace('ACTUAL_NAVIGATION',old).replace('ACTUAL_OWNERSHIP',ownership))
     subprocess.run(['c++','-std=c++20','-O1','-Wall','-Wextra','-Werror',
-        '-I'+str(ROOT/'chromium/embedder'),str(source),'-o',str(binary)],check=True,timeout=45)
+        '-I'+str(ROOT/'chromium/embedder'),str(source),str(ROOT/'chromium/embedder/pen_internal_history.cc'),'-o',str(binary)],check=True,timeout=45)
     rejected = subprocess.run([str(binary)],capture_output=True,text=True,timeout=10)
     assert rejected.returncode and 'w.field.writes' in rejected.stderr, 'Missing pre-keyboard focus regression coverage'
 print('Actual navigation publication and address ownership: local/system edits preserved, tab/history still updated; Content/Views mocked')

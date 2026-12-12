@@ -22,11 +22,16 @@ struct GURL {
 };
 namespace base {
 struct DictValue {
+  inline static size_t constructed=0;
+  DictValue() { ++constructed; }
   std::map<std::string,std::string> fields;
   DictValue Clone() const { return *this; }
   void Remove(const char* key) { fields.erase(key); }
   void Set(const char* key, bool value) { fields[key]=value?"true":"false"; }
   void Set(const char* key, int value) { fields[key]=std::to_string(value); }
+  void Set(const char* key,const std::string& value) { fields[key]=value; }
+  void Set(const char* key,const char* value) { fields[key]=value; }
+  void Set(const char* key,const DictValue& value) { fields[key]=value.fields.at("muted"); }
   template<class T> void Set(const char* key,T value) { fields[key]=std::to_string(value.values.size()); }
   bool empty() const { return fields.empty(); }
 };
@@ -52,6 +57,9 @@ struct ParseArgs {
   bool empty() const { return ids.empty() && !active && !url; }
 };
 namespace extensions {
+namespace events {
+enum HistogramValue { TABS_ON_REMOVED,TABS_ON_CREATED,TABS_ON_ACTIVATED,TABS_ON_UPDATED };
+}
 namespace mojom { enum class APIPermissionID { kTab }; }
 struct Permissions {
   std::set<int> tab_grants;
@@ -61,6 +69,7 @@ struct Permissions {
 };
 struct Extension {
   Permissions permissions;
+  std::string id() const { return "fixture"; }
   const Permissions* permissions_data() const { return &permissions; }
 };
 struct URLPatternSet {
@@ -92,9 +101,14 @@ struct Window {
 namespace tabs {
 enum class WindowType { kNone,kNormal };
 enum class TabStatus { kNone,kLoading,kComplete,kUnloaded };
+const char* ToString(TabStatus status) { return status==TabStatus::kLoading?"loading":"complete"; }
 const char* ToString(WindowType) { return "normal"; }
 enum class MutedInfoReason { kNone };
-struct MutedInfo { bool muted=false; MutedInfoReason reason=MutedInfoReason::kNone; };
+struct MutedInfo {
+  bool muted=false;
+  MutedInfoReason reason=MutedInfoReason::kNone;
+  base::DictValue ToValue() const { base::DictValue value;value.Set("muted",muted);return value; }
+};
 struct Tab {
   std::optional<int> id=7,split_view_id;
   int window_id=1,index=0,group_id=-1;
@@ -107,7 +121,8 @@ struct Tab {
   std::optional<std::string> url="https://allowed.test/",title="Private title",
       fav_icon_url="https://allowed.test/favicon.ico",pending_url="https://other.test/";
   TabStatus status=TabStatus::kComplete;
-  Tab Clone() const { return *this; }
+  inline static size_t clones=0;
+  Tab Clone() const { ++clones;return *this; }
   base::DictValue ToValue() const {
     base::DictValue value;
     value.fields["lastAccessed"]="123";
@@ -136,26 +151,15 @@ struct Params {
 }
 }
 }
-struct ExtensionTabSnapshot {
-  api::windows::Window window;
-  std::vector<api::tabs::Tab> tabs;
-  std::optional<int> sender_tab_id,result_tab_id;
-  std::vector<int> known_last_accessed;
+namespace extensions { namespace api = ::api; }
+struct CountingLess {
+  using is_transparent=void;
+  inline static size_t comparisons=0;
+  bool operator()(auto a,auto b) const { ++comparisons;return a<b; }
 };
-struct TabEvent {
-  std::string name;
-  int id=7,window_id=1;
-  std::optional<api::tabs::Tab> tab;
-  base::DictValue changes;
-  std::vector<int> known_last_accessed;
-};
-PRODUCTION_MAY_READ
-PRODUCTION_VALID_SNAPSHOT
-PRODUCTION_SCRUB
-PRODUCTION_TAB_VALUE
-PRODUCTION_MATCH
+PRODUCTION_SNAPSHOT;
 PRODUCTION_QUERY
-PRODUCTION_EVENT_ARGUMENTS
+PRODUCTION_EVENTS
 
 int main() {
   extensions::Extension extension;
@@ -165,15 +169,19 @@ int main() {
   extensions::URLPatternSet urls;
   for (int i=0;i<16;++i) {
     auto tab=source.Clone();tab.id=i+1;tab.index=i;tab.active=i==0;
+    snapshot.by_id[*tab.id]={snapshot.tabs.size(),false};
     snapshot.tabs.push_back(std::move(tab));
   }
   assert(ValidSnapshot(snapshot,false));
+  auto matches=[&](const auto& tab) {
+    return MatchesQuery(query,urls,snapshot,tab,AccessFor(extension,tab));
+  };
   size_t count=0;
   for (const auto& tab:snapshot.tabs)
-    count+=MatchesQuery(query,urls,snapshot,Scrub(extension,tab));
+    count+=matches(tab);
   assert(count==16);
   query.index=15;
-  assert(MatchesQuery(query,urls,snapshot,snapshot.tabs.back()));
+  assert(matches(snapshot.tabs.back()));
   query.index.reset();
   auto invalid=snapshot;
   invalid.tabs.back().id=invalid.tabs.front().id;assert(!ValidSnapshot(invalid,false));
@@ -185,36 +193,46 @@ int main() {
   invalid=snapshot;invalid.sender_tab_id=999;assert(!ValidSnapshot(invalid,false));
   invalid=snapshot;invalid.tabs.back().incognito=true;assert(!ValidSnapshot(invalid,false));
   assert(!ValidSnapshot(snapshot,true));
-  snapshot.tabs.back().id=std::numeric_limits<int>::max();assert(ValidSnapshot(snapshot,false));
+  invalid=snapshot;invalid.by_id.at(1).index=16;assert(!ValidSnapshot(invalid,false));
+  invalid=snapshot;invalid.by_id.erase(1);assert(!ValidSnapshot(invalid,false));
+  snapshot.by_id.erase(*snapshot.tabs.back().id);
+  snapshot.tabs.back().id=std::numeric_limits<int>::max();
+  snapshot.by_id[*snapshot.tabs.back().id]={15,false};
+  assert(ValidSnapshot(snapshot,false));
   query.title="Private title";
   count=0;
   for (const auto& tab:snapshot.tabs)
-    count+=MatchesQuery(query,urls,snapshot,Scrub(extension,tab));
+    count+=matches(tab);
   assert(count==0);
   extension.permissions.tab_grants.insert(*snapshot.tabs.back().id);
   for (const auto& tab:snapshot.tabs)
-    count+=MatchesQuery(query,urls,snapshot,Scrub(extension,tab));
+    count+=matches(tab);
   assert(count==1);
   extension.permissions.tab_grants.clear();query.title.reset();
   for(int id : {-3,-2,-1,0,1,2}) {
     query.window_id=id;
-    assert(MatchesQuery(query,urls,snapshot,source)==(id==-2 || id==1));
+    assert(matches(source)==(id==-2 || id==1));
   }
   query.window_id.reset();
-  auto hidden=Scrub(extension,source);
-  assert(!hidden.url && !hidden.title && !hidden.fav_icon_url && !hidden.pending_url);
+  auto value=[&](const auto& caller,bool known=false) {
+    return TabValue(source,AccessFor(caller,source),known).fields;
+  };
+  auto hidden=value(extension);
+  assert(!hidden.contains("url") && !hidden.contains("title") &&
+         !hidden.contains("favIconUrl") && !hidden.contains("pendingUrl"));
   query.title="Private title";
-  assert(!MatchesQuery(query,urls,snapshot,hidden));
+  assert(!matches(source));
   query.title.reset();urls.patterns.insert(*source.url);
-  assert(!MatchesQuery(query,urls,snapshot,hidden));
+  assert(!matches(source));
   extension.permissions.hosts.insert(*source.url);
-  auto allowed=Scrub(extension,source);
-  assert(allowed.url && allowed.title && allowed.fav_icon_url && !allowed.pending_url);
-  assert(MatchesQuery(query,urls,snapshot,allowed));
-  assert(!TabValue(snapshot,extension,source).fields.contains("lastAccessed"));
-  snapshot.known_last_accessed.push_back(7);
-  assert(TabValue(snapshot,extension,source).fields.contains("lastAccessed"));
-  TabEvent event;
+  auto allowed=value(extension);
+  assert(allowed.contains("url") && allowed.contains("title") &&
+         allowed.contains("favIconUrl") && !allowed.contains("pendingUrl"));
+  assert(matches(source));
+  assert(!allowed.contains("lastAccessed"));
+  assert(value(extension,true).contains("lastAccessed"));
+  TabEvent event{};
+  event.id=7;event.window_id=1;
   event.name="tabs.onUpdated";event.tab=source.Clone();
   event.changes.fields={{"url",*source.url},{"title",*source.title},
       {"favIconUrl",*source.fav_icon_url},{"pendingUrl",*source.pending_url}};
@@ -230,11 +248,13 @@ int main() {
   const auto& redacted=std::get<base::DictValue>(arguments->values[2]).fields;
   assert(!redacted.contains("url") && !redacted.contains("title") && !redacted.contains("pendingUrl"));
   extension.permissions.tab_grants.insert(7);
-  allowed=Scrub(extension,source);
-  assert(allowed.url && allowed.pending_url && allowed.title);
+  allowed=value(extension);
+  assert(allowed.contains("url") && allowed.contains("pendingUrl") && allowed.contains("title"));
   assert(EventArguments(event,extension));
   extension.permissions.tab_grants.clear();
-  assert(!Scrub(extension,source).url);
+  assert(!value(extension).contains("url"));
+  extension.permissions.hosts.insert(*source.pending_url);
+  assert(value(extension).contains("pendingUrl") && !value(extension).contains("url") && !matches(source));
   extensions::Extension independent_profile;
-  assert(!Scrub(independent_profile,source).url);
+  assert(!value(independent_profile).contains("url"));
 }

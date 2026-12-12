@@ -48,6 +48,12 @@ struct Uuid {static Uuid GenerateRandomV4(){return {};}std::string AsLowercaseSt
 }
 namespace crypto::hash {std::string Sha256(const std::string& s){return std::to_string(std::hash<std::string>{}(s));}}
 namespace mojom {
+struct InternalPageHost {
+  std::vector<std::tuple<std::string,std::string,int,int>> reports;
+  void ReportVisibleRows(std::string route,std::string owner,int first,int last){
+    reports.emplace_back(route,owner,first,last);
+  }
+};
 struct InternalRow {
   std::string id,label,href;bool command,enabled,danger;std::string image;bool gallery;uint8_t rotation_demo=0;bool rotation_landscape=false;
   std::string kind,detail,value;bool checked=false;std::string edge;int32_t index=-1;bool column_break=false;
@@ -83,20 +89,58 @@ unsigned dom_calls=0;std::vector<WebPenInternalRow> dom_rows;double dom_scale=0;
 bool PresentPenInternalPage(const WebElement&,const WebString&,const WebString&,const std::vector<WebPenInternalRow>& rows,bool,int,int,double scale,const WebString& layout){
   ++dom_calls;dom_rows=rows;dom_scale=scale;dom_layout=layout.value;return true;}
 }
-struct RendererBoundary {blink::WebLocalFrame* frame=nullptr;auto* GetWebFrame(){return frame;}};
+namespace blink {
+int first_visible=2;
+bool PenInternalPageVisibleRows(const WebElement&,int* first,int* last){
+  *first=first_visible;*last=first_visible+5;return true;
+}
+}
+namespace base {
+int Milliseconds(int ms){return ms;}
+struct OneShotTimer {
+  std::function<void()> task;
+  unsigned starts=0;
+  bool IsRunning()const{return bool(task);}
+  void Stop(){task={};}
+  template<class T>void Start(int,int delay,T* receiver,void (T::*report)()){
+    assert(delay==100);++starts;task=[=]{(receiver->*report)();};
+  }
+  void Fire(){auto run=std::exchange(task,{});assert(run);run();}
+};
+}
+namespace mojo {
+template<class T>struct AssociatedRemote {
+  T* remote=nullptr;
+  T* operator->(){return remote;}
+  explicit operator bool()const{return remote;}
+  void reset(){remote=nullptr;}
+};
+}
+struct RendererBoundary {
+  blink::WebLocalFrame* frame=nullptr;
+  mojom::InternalPageHost host;
+  unsigned bindings=0;
+  auto* GetWebFrame(){return frame;}
+  auto* GetRemoteAssociatedInterfaces(){return this;}
+  void GetInterface(mojo::AssociatedRemote<mojom::InternalPageHost>* out){++bindings;out->remote=&host;}
+};
 struct Receiver {
   RendererBoundary renderer;auto* render_frame(){return &renderer;}
-  unsigned scheduled=0;void ScheduleVisibleRows(){++scheduled;}
+  unsigned resets=0;
+  void SetScrollMargins(int top,int bottom){assert(!top&&!bottom);++resets;}
+  virtual void DidCreateNewDocument()=0;
+  virtual void DidChangeScrollOffset()=0;
   virtual void UpdateInternalPage(const std::string&,const std::string&,const std::string&,std::vector<mojom::InternalRowPtr>,bool,int32_t,int32_t,float,const std::string&)=0;
 };
-struct RowReceiver:Receiver {PRODUCTION_RECEIVER};
+#define FROM_HERE 0
+struct CenteredImeFrame:Receiver {PRODUCTION_RECEIVER};
+#undef FROM_HERE
 struct Presentation {
   unsigned calls=0;std::vector<mojom::InternalRowPtr> rows;float scale=0;std::string layout;
   void UpdateInternalPage(const std::string&,const std::string&,const std::string&,std::vector<mojom::InternalRowPtr> value,bool,int32_t,int32_t,float s,const std::string& l){
     ++calls;rows=std::move(value);scale=s;layout=l;}
 };
 namespace mojom {using CenteredIme=Presentation;}
-namespace mojo {template<class T>struct AssociatedRemote {T* remote=nullptr;T* operator->(){return remote;}};}
 struct Provider {Presentation presentation;template<class T>void GetInterface(mojo::AssociatedRemote<T>* out){out->remote=&presentation;}};
 struct Frame;
 namespace content {
@@ -214,22 +258,46 @@ int main(int argc,char** argv){
   present();assert(page.contents.controller.restores==1);commit(page);
   assert(page.nonce_==nonce&&page.contents.controller.loads==2);
   page.Dispatch(content::WeakDocumentPtr{},current);assert(invoked==3);
-  RowReceiver receiver;blink::WebLocalFrame frame;receiver.renderer.frame=&frame;
+  CenteredImeFrame receiver;blink::WebLocalFrame frame;receiver.renderer.frame=&frame;
   frame.document.url=route;frame.document.main.node=std::make_shared<blink::Node>();
   frame.document.main.node->attributes["data-pen-owner"]="current";
   auto send=[&](const std::string& url,const std::string& owner){
     std::vector<mojom::InternalRowPtr> value;value.push_back(mojom::InternalRow::New("id","label","",false,true,false));
     receiver.UpdateInternalPage(url,owner,"title",std::move(value),false,0,0,1.f,"single");
   };
-  send(route.spec(),"current");assert(blink::dom_calls==1&&receiver.scheduled==1);
+  auto& timer=receiver.visible_rows_timer_;
+  auto& reports=receiver.renderer.host.reports;
+  auto scroll=[&]{for(int i=0;i<500;++i)receiver.DidChangeScrollOffset();};
+  frame.document.url=GURL("https://example.test/");receiver.DidCreateNewDocument();
+  send(frame.document.url.spec(),"current");scroll();
+  assert(!timer.starts&&!blink::dom_calls);
+  frame.document.url=route;frame.parent=&frame;receiver.DidCreateNewDocument();
+  send(route.spec(),"current");scroll();assert(!timer.starts&&!blink::dom_calls);
+  frame.parent=nullptr;receiver.DidCreateNewDocument();
+  send(route.spec(),"old");scroll();assert(!timer.starts&&!blink::dom_calls);
+  send(route.spec(),"current");scroll();assert(blink::dom_calls==1&&timer.starts==1);
+  timer.Fire();assert(reports.size()==1&&reports.back()==std::make_tuple(route.spec(),"current",2,7));
+  scroll();timer.Fire();assert(reports.size()==1);
+  blink::first_visible=5;scroll();timer.Fire();assert(reports.size()==2&&receiver.renderer.bindings==1);
+  scroll();assert(timer.IsRunning());
+  receiver.DidCreateNewDocument();scroll();
+  assert(!timer.IsRunning()&&!receiver.host_&&receiver.resets==4);
+  assert(receiver.reported_route_.empty()&&receiver.reported_owner_.empty()&&
+         receiver.reported_first_==-1&&receiver.reported_last_==-1);
+  // A replacement document can have exactly the same route, owner and range.
+  send(route.spec(),"current");timer.Fire();
+  assert(reports.size()==3&&reports.back()==reports[1]&&receiver.renderer.bindings==2);
+  receiver.DidCreateNewDocument();
+  const auto calls_before_rejected=blink::dom_calls;
   send(route.spec(),"old");frame.parent=&frame;send(route.spec(),"current");
   frame.parent=nullptr;send("https://example.test/","current");
-  assert(blink::dom_calls==1);
+  assert(blink::dom_calls==calls_before_rejected);
   // An old scheme, even with a matching document URL, has no presentation authority.
   frame.document.url=GURL("chromium://settings/update");send(frame.document.url.spec(),"current");
-  assert(blink::dom_calls==1);
+  assert(blink::dom_calls==calls_before_rejected);
   frame.document.url=GURL(kDinoUrl);send(kDinoUrl,"current");
-  assert(blink::dom_calls==1 && frame.document.main.node->attributes["style"].find("--pb-top:0px")!=std::string::npos);
+  scroll();assert(!timer.IsRunning());
+  assert(blink::dom_calls==calls_before_rejected && frame.document.main.node->attributes["style"].find("--pb-top:0px")!=std::string::npos);
   frame.document.main.node->attributes["style"]="unchanged";send(kDinoUrl,"old");
   assert(frame.document.main.node->attributes["style"]=="unchanged");
   {
@@ -333,13 +401,13 @@ int main(int argc,char** argv){
     std::vector<mojom::InternalRowPtr> value;
     value.push_back(mojom::InternalRow::New("id","label","",false,true,false,{},false,0,false,"toggle","d","v",true,"single"));
     receiver.UpdateInternalPage(route.spec(),"current","title",std::move(value),false,0,0,1.25f,"compact");
-    assert(blink::dom_calls==2&&blink::dom_scale==1.25&&blink::dom_layout=="compact");
+    assert(blink::dom_calls==calls_before_rejected+1&&blink::dom_scale==1.25&&blink::dom_layout=="compact");
     assert(blink::dom_rows[0].kind.value=="toggle"&&blink::dom_rows[0].checked&&blink::dom_rows[0].edge.value=="single");
     for(const auto& [scale,layout]:std::vector<std::pair<float,std::string>>{{.2f,"single"},{1.f,"<b>"}}) {
       std::vector<mojom::InternalRowPtr> rejected;
       receiver.UpdateInternalPage(route.spec(),"current","title",std::move(rejected),false,0,0,scale,layout);
     }
-    assert(blink::dom_calls==2);
+    assert(blink::dom_calls==calls_before_rejected+1);
   }
   if(argc!=2) return 0;
   // Production HTML for host screenshots: three panels x three densities.

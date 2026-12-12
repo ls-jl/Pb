@@ -13,8 +13,10 @@
 #include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
+#include "pen_browser/pen_keyboard_edit.h"
 #include "pen_browser/pen_local_keyboard_layout.h"
 #include "pen_browser/pen_keyboard_performance.h"
+#include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/range/range.h"
 #include "ui/views/view.h"
 
@@ -41,7 +43,8 @@ struct LocalKeyboardState {
   bool can_emoji = false;
   bool busy = false;
   bool can_paste = false, can_undo = false;
-  std::u16string text, preedit, fixed, status;
+  KeyboardTextSnapshot text;
+  std::u16string preedit, fixed, status;
   gfx::Range selection;
   std::vector<std::u16string> candidates;
   std::vector<bool> corrected;
@@ -68,7 +71,6 @@ class LocalKeyboardView final : public views::View {
   void ResetTransientUi();
   void ShowClipboard(const std::deque<std::u16string>& entries,uint64_t revision,uint64_t epoch=0);
   void CloseClipboard();
-  bool ClipboardOpen() const {return clipboard_open_;}
   void CancelHeldKeys();
   void SetTouchBlocked(bool blocked);
   void SetProtectedEdgeReady(bool ready);
@@ -87,7 +89,14 @@ class LocalKeyboardView final : public views::View {
                                 std::u16string label);
   void Dispatch(std::string action);
   void DispatchKey(size_t index);
-  bool UpdateKeys();
+  void UpdateKeys();
+  struct LayoutInputs {
+    int width, height, dock_top, right_inset, layout, page;
+    bool rounded, phone, password, composing, expandable, expanded, emoji, clipboard;
+    bool operator==(const LayoutInputs&) const = default;
+  };
+  LayoutInputs GetLayoutInputs() const;
+  void UpdateVisibleContent(bool preview, bool hints);
   void UpdateEnabledActions();
   void Select(gfx::Range selection);
   void SelectCandidate(uint64_t revision, size_t index);
@@ -98,6 +107,9 @@ class LocalKeyboardView final : public views::View {
   void RaiseLayer();
 
   LocalKeyboardState state_;
+  std::optional<LayoutInputs> layout_inputs_;
+  gfx::Rect preedit_bounds_, status_bounds_;
+  bool floating_preedit_ = false;
   raw_ptr<KeyboardPerformance> performance_ = nullptr;
   int dock_top_ = 0;
   bool protected_edge_ready_ = false,edge_tap_only_ = false;

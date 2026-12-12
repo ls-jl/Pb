@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
 // Production panel methods, with Views/animation/timer boundary seams.
+#include "pen_internal_history.h"
 #include "pen_ui_model.h"
 #include "pen_capsule.h"
 #include "../shared/pen-orientation.h"
@@ -97,9 +98,7 @@ struct Window {
   std::map<Panel,int> panel_offsets_;
   std::vector<Panel> panel_stack_;
   std::vector<int> pages_{1};
-  struct Entry {Panel panel;std::string choice,extension;bool global=false;};
-  std::vector<Entry> internal_entries_;
-  int internal_index_=-1;
+  InternalHistory internal_history_;
   std::unique_ptr<int> internal_contents_=std::make_unique<int>(0);
   std::unique_ptr<int> context_=std::make_unique<int>(0);
   struct Page {
@@ -137,6 +136,8 @@ struct Window {
   }
   void UpdateToolbar(){++updates;keyboard.blocked=panel_closing_ || panel_!=Panel::kNone;}
   unsigned focus_requests=0;
+  unsigned address_updates=0;
+  void UpdateCapsuleAddress(){++address_updates;}
   unsigned extension_install_cancels=0;
   void CancelLocalExtensionInstall(){++extension_install_cancels;}
   void RestoreContentInputFocus(){if(!closing_ && !exiting_ && !pending_restart_ && panel_==Panel::kNone && !panel_closing_)++focus_requests;}
@@ -149,7 +150,7 @@ struct Window {
   bool CanToggleToolbar()const{return !pending_restart_&&!closing_&&!exiting_;}
   void ClosePageToolsAudio(){}void ClearInternalPage(){internal_route_={};}
   void SaveInternalEntry(Panel panel,bool returning){
-    if(!returning){internal_entries_.push_back({panel,{}, {},false});internal_index_=0;}
+    if (!returning) internal_history_.Push({panel,{}, {},false});
   }
   void RefreshToolbarInputWidgets(){}
   void ShowPanel(Panel,bool=false);void BackPanel();void ClosePanel();void CancelToolbarVisibility();
@@ -159,6 +160,22 @@ bool InternalModal(Panel panel){return panel==Panel::kConfirm||panel==Panel::kEd
 PRODUCTION_METHODS
 }
 int main() {
+  {
+    pen::InternalHistory history;
+    for (int i = 0; i < 40; ++i)
+      history.Push({pen::Panel::kChoice, std::to_string(i), {}, false});
+    const auto last = history.current()->key;
+    history.Push({pen::Panel::kChoice, "39", {}, false});
+    assert(history.current()->key == last);
+    for (int i = 0; i < 32; ++i) history.Step(false);
+    assert(!history.current() && history.CanForward());
+    history.Step(true);
+    assert(history.current()->choice == "8");
+    history.Push({pen::Panel::kAppearance, {}, {}, false});
+    assert(!history.CanForward() && history.current()->key > last);
+    history.Clear();
+    assert(history.empty() && !history.current());
+  }
   using namespace pen;
   for(Panel leaf:{Panel::kHistory,Panel::kBookmarks}) {
     Window w;w.ShowPanel(Panel::kMenu);
@@ -173,8 +190,9 @@ int main() {
     w.BackPanel();assert(w.panel_==leaf&&w.last_offset==37&&w.pages_.empty()&&w.page_offset_==0);
     w.BackPanel();assert(w.panel_==Panel::kMenu&&w.panel_stack_.empty()&&w.last_offset==37&&w.keyboard.blocked);
     w.BackPanel();assert(w.panel_==Panel::kNone&&w.keyboard.blocked&&w.panel_closing_&&!w.scroll.events&&!w.header.events);
-    assert(w.focus_requests==0);
+    assert(w.focus_requests==0 && w.address_updates==0);
     w.panel_close_timer_.Fire();assert(!w.keyboard.blocked&&!w.panel_closing_&&!w.scroll.visible&&w.focus_requests==1);
+    assert(w.address_updates==1);
     w.ShowPanel(leaf);w.ShowPanel(Panel::kTabs);assert(w.panel_stack_.empty());
     w.BackPanel();assert(w.panel_==Panel::kNone);
     w.ShowPanel(leaf);w.ShowPanel(Panel::kMenu);assert(w.panel_stack_.empty());
@@ -207,7 +225,7 @@ int main() {
     assert(w.InternalPageVisible()&&!w.scroll.visible&&w.last_offset==99);
     assert(w.CanSwipeBack());
     w.NavigateChrome(false);
-    assert(!w.InternalPageVisible()&&w.internal_index_==-1&&w.web_page.controller.back==0);
+    assert(!w.InternalPageVisible()&&!w.internal_history_.current()&&w.web_page.controller.back==0);
     assert(w.CanNavigateChrome(true));
     w.NavigateChrome(true);
     assert(w.InternalPageVisible()&&w.web_page.controller.forward==0);

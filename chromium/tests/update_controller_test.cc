@@ -26,6 +26,16 @@
 #include "third_party/zlib/google/compression_utils.h"
 
 namespace pen {
+// Queue-level tests drive the local collector directly. The production UI
+// only requests consent and manual reports via the launcher bridge.
+class DiagnosticsQueueTestPeer {
+ public:
+  static void Collect(UpdateController& controller) { controller.CollectDiagnostics(false); }
+  static void Consent(UpdateController& controller, bool enabled) {
+    if (!controller.diagnostics_guest_ || !enabled)
+      controller.DiagnosticsAction(enabled ? 1 : 2);
+  }
+};
 ServiceNetwork* ServiceNetwork::instance = nullptr;
 std::vector<std::shared_ptr<UpdateDownload::Job>> UpdateDownload::jobs;
 std::map<std::string, update::CatalogLinks> controller_listings;
@@ -841,20 +851,20 @@ void ConfigureDeviceDiagnostics(Harness& h, bool guest = false) {
 }
 void ConfirmedManualDeviceUploadAndRevoke() {
   Harness h; h.Ready(); h.Token(); ConfigureDeviceDiagnostics(h);
-  h.controller->SendDiagnostics(); h.Pump();
+  pen::DiagnosticsQueueTestPeer::Collect(*h.controller); h.Pump();
   CHECK(h.Queue().empty()); // No collection/send before successful presentation.
   h.controller->BrowserReady(); h.Pump();
   CHECK(!h.controller->diagnostics().enabled && h.Queue().empty());
-  h.controller->SendDiagnostics(); h.Pump();
+  pen::DiagnosticsQueueTestPeer::Collect(*h.controller); h.Pump();
   CHECK(h.Queue().size() == 1 && !h.controller->diagnostics().enabled);
   const auto request = h.Only("/api/logs");
   const auto body = h.Network().requests.at(request).gzip;
   auto late = h.Network().Take(request);
-  h.controller->SetDiagnosticsConsent(false); h.Pump();
+  pen::DiagnosticsQueueTestPeer::Consent(*h.controller, false); h.Pump();
   CHECK(h.Network().requests.at(request).cancelled && h.Queue().empty());
   std::move(late).Run(Response(201, R"({"ok":true})")); h.Pump();
   CHECK(h.Queue().empty() && h.Pending("/api/logs").empty());
-  h.controller->SendDiagnostics(); h.Pump();
+  pen::DiagnosticsQueueTestPeer::Collect(*h.controller); h.Pump();
   CHECK(h.Queue().size() == 1 && h.Network().requests.at(h.Only("/api/logs")).gzip != body);
   const auto retry_body = h.Network().requests.at(h.Only("/api/logs")).gzip;
   h.Reply("/api/logs", Response(503));
@@ -866,18 +876,18 @@ void ConfirmedManualDeviceUploadAndRevoke() {
 void RevokeBeforeDeviceCollectionWorker() {
   Harness h; h.Ready(); ConfigureDeviceDiagnostics(h);
   h.controller->BrowserReady(); h.Pump();
-  h.controller->SendDiagnostics();
-  h.controller->SetDiagnosticsConsent(false);
+  pen::DiagnosticsQueueTestPeer::Collect(*h.controller);
+  pen::DiagnosticsQueueTestPeer::Consent(*h.controller, false);
   h.Pump();
   CHECK(h.Queue().empty() && !h.controller->diagnostics().enabled);
 }
 void GuestManualOnlyAndShutdownClears() {
   Harness h; h.Ready(); h.Token(); ConfigureDeviceDiagnostics(h, true);
-  h.controller->SetDiagnosticsConsent(true); h.Pump();
+  pen::DiagnosticsQueueTestPeer::Consent(*h.controller, true); h.Pump();
   CHECK(!h.controller->diagnostics().enabled);
   h.controller->BrowserReady(); h.Pump();
   CHECK(h.Pending("/api/logs").empty());
-  h.controller->SendDiagnostics(); h.Pump();
+  pen::DiagnosticsQueueTestPeer::Collect(*h.controller); h.Pump();
   const auto request = h.Only("/api/logs");
   std::string raw;
   CHECK(compression::GzipUncompress(h.Network().requests.at(request).gzip, &raw));
@@ -889,7 +899,7 @@ void GuestManualOnlyAndShutdownClears() {
 }
 void DiagnosticsWithoutTokenDoesNotDisableUpdates() {
   Harness h; h.Ready(); ConfigureDeviceDiagnostics(h);
-  h.controller->BrowserReady(); h.Pump(); h.controller->SendDiagnostics(); h.Pump();
+  h.controller->BrowserReady(); h.Pump(); pen::DiagnosticsQueueTestPeer::Collect(*h.controller); h.Pump();
   CHECK(h.Queue().size() == 1 && h.Pending("/api/logs").empty());
   CHECK(h.controller->diagnostics().loaded && !h.controller->diagnostics().upload_configured);
   h.Check(); h.Reply("/chromium/", Response(200, "empty"));
@@ -959,7 +969,7 @@ void DiagnosticsNotificationTeardown(bool automatic, bool destroy) {
     else target->controller->Shutdown();
   }, base::Unretained(&h), destroy, base::Unretained(&callbacks));
   if (automatic) h.controller->BrowserReady();
-  else h.controller->SendDiagnostics();
+  else pen::DiagnosticsQueueTestPeer::Collect(*h.controller);
   h.Pump();
   CHECK(callbacks == 1);
   if (destroy) CHECK(!pen::ServiceNetwork::instance);

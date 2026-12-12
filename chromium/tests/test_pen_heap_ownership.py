@@ -8,7 +8,17 @@ import subprocess
 import tempfile
 import unittest
 
-PROJECT=Path(__file__).resolve().parents[2]
+HEAP = Path(__file__).resolve().parents[1] / 'kernel-experiments/dma-heap'
+
+
+def exporter(legacy):
+    name = 'legacy419/pen_system_heap419.c' if legacy else 'pen_system_heap.c'
+    return (HEAP / name).read_text()
+
+
+def structure(source, name):
+    start = source.index('struct ' + name + ' {')
+    return source[start:source.index('\n};', start) + 3]
 
 
 def definition(source, name):
@@ -24,15 +34,13 @@ class Ownership(unittest.TestCase):
                 self.check_source(legacy)
 
     def check_source(self, legacy):
-        name = 'legacy419/pen_system_heap419.c' if legacy else 'pen_system_heap.c'
-        source=(PROJECT/'chromium/kernel-experiments/dma-heap'/name).read_text()
-        struct=source[source.index('struct pen_heap_buffer {'):source.index('\n};')+3]
-        actual='\n'.join([source[:source.index('#include')],struct,
-            source[source.index('static atomic_long_t charged_bytes'):source.index('\nstatic int recovery_show')],
+        source = exporter(legacy)
+        buffer = (HEAP / 'pen_heap_buffer.h').read_text()
+        actual='\n'.join([source[:source.index('#include')], structure(buffer, 'pen_heap_buffer'),
+            buffer[buffer.index('static atomic_long_t charged_bytes'):buffer.index('\nstatic int recovery_show')],
+            *[definition(buffer, name) for name in (
+                'static bool charge(', 'static void free_pages_owned(', 'static void free_buffer(', 'static void pen_release(')],
             *[definition(source, name) for name in (
-                'static bool charge(', 'static void free_pages_owned(', 'static void free_buffer(', 'static void pen_release(',
-                'static int allocate_pages(',
-                'static struct dma_buf *allocate(', 'static long pen_ioctl(',
                 'static int pen_mmap(', 'static void *pen_vmap(', 'static void pen_vunmap(',
                 'static int pen_begin_partial(', 'static int pen_end_partial(')]])
         with tempfile.TemporaryDirectory(prefix='pen-heap-ownership-') as work:

@@ -27,6 +27,13 @@ The two original upstream notice blocks are also retained verbatim in
 `UPSTREAM_NOTICE.txt`. GPLv2's original text is supplied by the kernel source
 kit and `../../driver-patches/LICENSES/GPL-2.0`.
 
+The limits, buffer lifetime/accounting and allocation transaction are compiled
+from `pen_heap_limits.h`, `pen_heap_buffer.h` and `pen_heap_alloc.h` respectively.
+These GPL sources are shared with the separate 4.19 exporter, not linked across
+modules. Each exporter retains its own mapping callbacks, DMA-BUF ops, ABI
+checks and static state. A change to any shared header needs two new builds
+and reviewed source bindings; neither prior receipt covers the extraction.
+
 Heap FDs and exported DMA-BUFs pin the module. VMAs retain the DMA-BUF file via
 the core; attachments use private SG tables and the core's cached-map lifetime.
 Cached zeroed pages receive normal DMA map/sync/unmap operations. No uncached
@@ -124,6 +131,14 @@ actor must be checked separately before any device trial. No vermagic/CRC or
 module metadata is rewritten. Assembly additionally requires a reviewed receipt
 matching the current source inventory and module hash; an arbitrary locally
 compiled file is not accepted by the owner.
+
+For the shared-source transition, the checkout's `build_system_heap.py`
+also requires `--baseline` (the sealed pre-extraction stage) and accepts
+`--jobs 2`. Keep the archived Image and kallsyms.txt next to the original
+export inspection. A separate host audit must reproduce the exports and the
+entire original 5.10 module. Keep the resulting kernel-abi.json beside the
+new receipt.json. Neither file is a live kernel identity check or permission
+to load the module.
 
 ## Recorded Development Qualification
 

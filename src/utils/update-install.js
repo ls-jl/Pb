@@ -12,6 +12,9 @@ export class UpdateInstallCoordinator {
     this.polling = false
     this.started = new Set()
     this.timer = null
+    this.interval = 0
+    this.epoch = 0
+    this.pollAgain = false
     this.reopening = false
     this.cancelWait = null
   }
@@ -43,30 +46,58 @@ export class UpdateInstallCoordinator {
 
   async initialize() {
     if (!this.adapter.native) return false
-    try { this.snapshot = await this.call('status', '') } catch (_) { return false }
-    if (this.disposed) return false
-    this.adapter.changed(this.snapshot)
+    const epoch = this.epoch
+    let status
+    try { status = await this.call('status', '') } catch (_) { return false }
+    if (this.disposed || epoch !== this.epoch) return false
+    this.publish(status, true)
     return this.owns()
   }
 
-  start() {
-    if (this.disposed || this.timer !== null || !this.adapter.native) return
-    this.timer = this.adapter.setInterval(() => this.poll(), 500)
+  publish(status, force = false) {
+    const before = this.snapshot
+    this.snapshot = status
+    if (this.timer !== null) this.start()
+    if (force || Object.keys(status).length !== Object.keys(before).length ||
+        Object.keys(status).some(key => status[key] !== before[key])) {
+      this.adapter.changed(status)
+    }
   }
 
-  async poll() {
-    if (this.disposed || this.polling || this.active || !this.visible) return
+  start() {
+    if (this.disposed || !this.adapter.native) return
+    const interval = this.owns() ? 500 : 3000
+    if (this.timer !== null) {
+      if (this.interval === interval) return
+      this.adapter.clearInterval(this.timer)
+    }
+    this.interval = interval
+    this.timer = this.adapter.setInterval(() => this.poll(), interval)
+  }
+
+  async poll(immediate = false) {
+    if (this.disposed || this.active || !this.visible) return
+    if (this.polling) {
+      if (immediate) this.pollAgain = true
+      return
+    }
+    const epoch = this.epoch
     this.polling = true
     try {
       const status = await this.call('status', '')
-      if (this.disposed) return
-      this.snapshot = status
-      this.adapter.changed(status)
+      if (this.disposed || epoch !== this.epoch) return
+      this.publish(status)
       if (['prepared', 'stopping'].includes(status.stage) && !this.started.has(status.operation)) {
         await this.install(status.operation)
       }
     } catch (_) { /* A busy journal does not turn an unknown operation into failure. */ }
-    finally { this.polling = false }
+    finally {
+      this.polling = false
+      if (this.pollAgain) {
+        this.pollAgain = false
+        this.poll()
+      }
+    }
   }
 
   async install(operation) {
@@ -105,8 +136,7 @@ export class UpdateInstallCoordinator {
       try {
         const status = await this.call('unknown', operation)
         if (this.disposed || operation !== this.snapshot.operation) return false
-        this.snapshot = status
-        this.adapter.changed(this.snapshot)
+        this.publish(status)
       } catch (_) {}
       if (this.disposed || operation !== this.snapshot.operation) return false
       this.adapter.message(this.snapshot.stage === 'failed'
@@ -117,8 +147,7 @@ export class UpdateInstallCoordinator {
     try {
       const status = await this.call('reconcile', operation)
       if (this.disposed || operation !== this.snapshot.operation) return false
-      this.snapshot = status
-      this.adapter.changed(this.snapshot)
+      this.publish(status)
       if (reopen && !this.disposed && this.visible && (this.snapshot.reopen === true || manual)) {
         this.adapter.message('更新已安装，正在重新打开…')
         this.reopening = true
@@ -137,6 +166,8 @@ export class UpdateInstallCoordinator {
   }
 
   hide() {
+    ++this.epoch
+    this.pollAgain = false
     this.visible = false
     if (this.cancelWait) this.cancelWait()
     if (!this.reopening) {
@@ -146,7 +177,10 @@ export class UpdateInstallCoordinator {
     }
   }
 
-  show() { this.visible = true }
+  show() {
+    this.visible = true
+    if (this.timer !== null) this.poll(true)
+  }
 
   dispose() {
     if (this.disposed) return

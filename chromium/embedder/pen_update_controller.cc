@@ -683,10 +683,6 @@ void UpdateController::CancelDeviceDiagnostics() {
   retry_timer_.Stop();
 }
 void UpdateController::RefreshDiagnostics() { DiagnosticsAction(0); }
-void UpdateController::SetDiagnosticsConsent(bool enabled) {
-  if (diagnostics_guest_ && enabled) return;
-  DiagnosticsAction(enabled ? 1 : 2);
-}
 void UpdateController::RetryDiagnostics() { DiagnosticsAction(3); }
 void UpdateController::ClearDiagnostics() { DiagnosticsAction(4); }
 void UpdateController::DiagnosticsAction(int action) {
@@ -732,7 +728,6 @@ void UpdateController::DiagnosticsAction(int action) {
       }, weak_factory_.GetWeakPtr(), generation, action));
   if (action) Notify();
 }
-void UpdateController::SendDiagnostics() { CollectDiagnostics(false); }
 void UpdateController::CollectDiagnostics(bool automatic) {
   if (stopped_ || !ready_ || !diagnostics_configured_ || diagnostics_.busy ||
       (automatic && diagnostics_guest_)) return;

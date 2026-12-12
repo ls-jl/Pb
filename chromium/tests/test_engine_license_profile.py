@@ -46,7 +46,7 @@ class ProfileTests(unittest.TestCase):
                          'f66527dfed17c4d7028b4bf82e02d3f6bcbcb12f6b08dd969a4d8caa6a00dadf')
         self.assertEqual(after['pen_browser/pen_keyboard_grapheme.h'],
                          '8333ab3f7f731d061400ec1693549a9b274f601edc32366a3f522476dc959f09')
-    def test_active_uid_profile_binds_current_local_sources_without_rewriting_notice_routes(self):
+    def test_uid_profile_preserves_original_sources_and_notice_routes(self):
         root=Path(__file__).resolve().parents[1]
         old=json.loads((root/'licenses/engine-metadata-d309-native-ota-ui.json').read_text())
         new=json.loads((root/'licenses/engine-metadata-d309-local-extensions-uid.json').read_text())
@@ -68,7 +68,14 @@ class ProfileTests(unittest.TestCase):
                           'pen_keyboard_edge_contacts.h':'embedder/pen_keyboard_edge_contacts.h',
                           'pen_keyboard_edge_contacts.cc':'embedder/pen_keyboard_edge_contacts.cc',
                           'pen_keyboard_grapheme.h':'embedder/pen_keyboard_grapheme.h'}.items():
-            self.assertEqual(after['pen_browser/'+name],hashlib.sha256((root/path).read_bytes()).hexdigest())
+            data = (root/path).read_bytes()
+            if name in ('pen-process-identity.h', 'pen-keyboard-region.h'):
+                # Reconstruct only the historical header; the current profile
+                # independently binds the exact bytes shipped today.
+                notice = b'SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative'
+                self.assertIn(notice, data.splitlines()[0])
+                data = data.replace(notice, b'SPDX-License-Identifier: MIT', 1)
+            self.assertEqual(after['pen_browser/'+name],hashlib.sha256(data).hexdigest())
     def test_profile_proxy_only_adds_owned_network_policy_and_gn_sources(self):
         root=Path(__file__).resolve().parents[1]
         old=json.loads((root/'licenses/engine-metadata-d309-live-rotation.json').read_text())
@@ -89,13 +96,21 @@ class ProfileTests(unittest.TestCase):
         }
         self.assertEqual({name:after[name] for name in added|{'pen_browser/BUILD.gn'}},expected)
 
-    def test_current_network_profile_binds_every_declared_owned_overlay_source(self):
+    def test_current_window_profile_binds_every_declared_owned_overlay_source(self):
         from stage_embedder import inputs
         root=Path(__file__).resolve().parents[1]
-        profile=json.loads((root/'licenses/engine-metadata-d309-network114.json').read_text())
+        previous=json.loads((root/'licenses/engine-metadata-d309-network114.json').read_text())
+        profile=json.loads((root/'licenses/engine-metadata-d309-window121.json').read_text())
+        for key in previous.keys() - {'source_files'}:
+            self.assertEqual(profile[key],previous[key])
+        for name,digest in previous['source_files'].items():
+            if not name.startswith('pen_browser/'):
+                self.assertEqual(profile['source_files'][name],digest)
         current=inputs()
         owned={name:digest for name,digest in profile['source_files'].items() if name.startswith('pen_browser/')}
-        self.assertGreater(len(owned),10)
+        self.assertTrue(set(previous['source_files']) <= set(profile['source_files']))
+        self.assertTrue({n for n in current if n.startswith('pen_browser/pen_window')} <= owned.keys())
+        self.assertIn('pen_browser/pen_keyboard_edit.cc', owned)
         for name,digest in owned.items():
             self.assertIn(name,current)
             self.assertEqual(digest,current[name][1],name)

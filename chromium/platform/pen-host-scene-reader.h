@@ -26,9 +26,4 @@ static inline bool pen_host_scene_read(const char *path, struct pen_host_scene *
     if (fd >= 0) close(fd);
     return valid;
 }
-static inline bool pen_host_scene_load(const char *path, const char *session, uint64_t now,
-                                      int width, int height, struct pen_host_scene *scene)
-{
-    return pen_host_scene_read(path,scene) && pen_host_scene_valid(scene,session,now,width,height);
-}
 #endif

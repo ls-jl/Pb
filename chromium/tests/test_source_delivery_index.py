@@ -86,6 +86,18 @@ class SourceDeliveryTests(unittest.TestCase):
         self.assertEqual(delivery.heap.sha(delivery.PROJECT / 'chromium/source-delivery/releases/1.1.3.json'),
                          '1d5854ba593c738aa068018110814279261111cdb0c6bf8e27f1bf7670da472b')
 
+    def test_new_bytes_cannot_claim_the_pre_extraction_inventory(self):
+        published = delivery.load_index(delivery.PROJECT / 'chromium/source-delivery/releases/1.1.3.json')
+        self.assertEqual(published['allocator']['sha256'], delivery.HEAP_113_SHA256)
+        old_names = {name: self.sources[name] for name in delivery.HEAP_113_NAMES}
+        with self.assertRaisesRegex(ValueError, 'Incomplete allocator preferred source'):
+            delivery.heap_sources(tar_bytes(old_names))
+        for name in ('pen_heap_buffer.h', 'pen_heap_alloc.h'):
+            files = self.sources.copy()
+            del files[name]
+            with self.subTest(missing=name), self.assertRaisesRegex(ValueError, 'Incomplete allocator'):
+                delivery.heap_sources(tar_bytes(files))
+
     def test_optional_current_comparison_uses_live_native_pins(self):
         import gpu_owner_inputs as gpu
         row = copy.deepcopy(self.index)

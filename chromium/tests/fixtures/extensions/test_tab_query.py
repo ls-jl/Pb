@@ -18,20 +18,23 @@ def method(source, signature):
     return source[start:end]
 
 
+def query_fixture():
+    api = ROOT / 'chromium/embedder/pen_extensions_tab_api.cc'
+    source = api.read_text()
+    header = api.with_suffix('.h').read_text()
+    code = Path(__file__).with_name('tab_query_fixture.cc').read_text()
+    snapshot = method(header, 'struct ExtensionTabSnapshot {')
+    # Instrument the actual ordered index, without a separate model of lookups.
+    code = code.replace('PRODUCTION_SNAPSHOT', snapshot.replace('std::less<>', 'CountingLess'))
+    code = code.replace('PRODUCTION_QUERY', source[source.index('const api::tabs::Tab* FindTab('):
+                                                   source.index('class TabFunction final')])
+    start = source.index('struct TabEvent {')
+    return code.replace('PRODUCTION_EVENTS', source[start:source.index('}  // namespace', start)])
+
+
 class TabQuery(unittest.TestCase):
     def test_actual_queries_and_reply_event_redaction(self):
-        source = (ROOT / 'chromium/embedder/pen_extensions_tab_api.cc').read_text()
-        code = Path(__file__).with_name('tab_query_fixture.cc').read_text()
-        for name, signature in {
-            'MAY_READ': 'bool MayRead(',
-            'VALID_SNAPSHOT': 'bool ValidSnapshot(',
-            'SCRUB': 'api::tabs::Tab Scrub(',
-            'TAB_VALUE': 'base::DictValue TabValue(',
-            'MATCH': 'bool Match(',
-            'QUERY': 'bool MatchesQuery(',
-            'EVENT_ARGUMENTS': 'std::optional<base::ListValue> EventArguments(',
-        }.items():
-            code = code.replace('PRODUCTION_' + name, method(source, signature))
+        code = query_fixture()
         with tempfile.TemporaryDirectory(prefix='pen-tab-query-') as temporary:
             path = Path(temporary) / 'test.cc'
             binary = path.with_suffix('')

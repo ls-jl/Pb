@@ -86,6 +86,7 @@ class LocalKeyboardPreview final : public views::View {
   base::RepeatingCallback<void(gfx::Range)> select_;
   base::RepeatingCallback<void(std::string)> action_;
   std::unique_ptr<gfx::RenderText> text_;
+  uint64_t text_revision_ = 0;
   raw_ptr<KeyboardPerformance> performance_ = nullptr;
   Drag drag_ = Drag::kNone;
   gfx::Point down_, point_, menu_anchor_;

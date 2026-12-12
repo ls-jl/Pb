@@ -135,6 +135,51 @@
     if (userInitiated) return 'lift'
     return kind === 'login' && closable ? 'close' : 'lift'
   }
+  // Native range inputs can keep sending input after the site swaps videos.
+  // Revoking the owner must not let that pointer start another preview.
+  function seekGesture() {
+    let pointer = null, owner = null, dragging = false
+    function begin(id, video) { pointer = id; owner = video; dragging = false }
+    function preview(video) {
+      if (!video || pointer != null && owner !== video) return false
+      owner = video; dragging = true
+      return true
+    }
+    function cancel() { owner = null; dragging = false }
+    function finish(video, value, id) {
+      if (id != null && pointer !== id) return
+      if (id != null) pointer = null
+      if (dragging && video && video === owner && Number.isFinite(video.duration))
+        video.currentTime = Math.max(0, Math.min(video.duration, Number(value)))
+      cancel()
+    }
+    return { begin, preview, cancel, finish, get dragging() { return dragging } }
+  }
+  // Activate on pointerup even if Chromium suppresses the post-swipe click.
+  // A sheet can change the click target, but not the originating pointer.
+  function controlTaps() {
+    let pressed, activated
+    function reset() { pressed = activated = null }
+    function down(event, target) {
+      reset()
+      if (target && event.isPrimary && event.button === 0)
+        pressed = { target, id: event.pointerId, x: event.clientX, y: event.clientY }
+    }
+    function up(event, target) {
+      const press = pressed; pressed = null
+      if (!press || press.id !== event.pointerId || target !== press.target || target.disabled ||
+          Math.hypot(event.clientX - press.x, event.clientY - press.y) > 12) return
+      activated = { id: press.id, x: event.clientX, y: event.clientY, at: event.timeStamp }
+      target.click()
+    }
+    function duplicate(event) {
+      if (!event.isTrusted || !activated) return false
+      const tap = activated; activated = null
+      return event.detail > 0 && event.pointerId === tap.id && event.timeStamp - tap.at <= 700 &&
+        Math.hypot(event.clientX - tap.x, event.clientY - tap.y) <= 24
+    }
+    return { down, up, duplicate, reset }
+  }
   function ago(seconds, now = Date.now() / 1000) {
     const value = Number(seconds)
     if (!Number.isFinite(value) || value <= 0) return ''
@@ -155,7 +200,7 @@
     const query = Object.keys(values).sort().map(k => encodeURIComponent(k) + '=' + encodeURIComponent(String(values[k]).replace(/[!'()*]/g, ''))).join('&')
     return query + '&w_rid=' + md5(query + salt)
   }
-  const api = { hosts, bvid, route, canonical, appSource, lightURL, desktopUA, text, picture, thumbnail, count, duration, cards, markupListing, markupCards, signedQuery, dialogAction, ago }
+  const api = { hosts, bvid, route, canonical, appSource, lightURL, desktopUA, text, picture, thumbnail, count, duration, cards, markupListing, markupCards, signedQuery, dialogAction, seekGesture, controlTaps, ago }
   if (typeof module !== 'undefined' && module.exports) module.exports = api
   else Object.defineProperty(scope, 'PbBiliCore', { value: api, configurable: true })
 })(globalThis)

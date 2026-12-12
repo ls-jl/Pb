@@ -80,6 +80,9 @@ def main():
         for target, names in [
             ('pen_session_restore_test', ['pen_preferences.cc', 'tests/pen_session_restore_test.cc']),
             ('pen_browser', ['pen_window.cc', 'pen_window_menus.cc', 'pen_tab_lifecycle.cc',
+                             'pen_window_internal.cc', 'pen_window_page_tools.cc',
+                             'pen_window_tabs.cc', 'pen_window_session.cc',
+                             'pen_window_toolbar.cc', 'pen_window_gestures.cc',
                              'pen_local_keyboard_view.cc', 'pen_local_keyboard_preview.cc',
                              'pen_native_keyboard.cc', 'pen_native_keyboard_local.cc',
                              'pen_local_keyboard_modes.cc']),

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <memory>
 #include <set>
 #include <string_view>
 #include <utility>
@@ -49,25 +50,28 @@ DelegateData* DelegateFor(content::BrowserContext* context) {
   return static_cast<DelegateData*>(context->GetUserData(&kDelegateKey));
 }
 const api::tabs::Tab* FindTab(const ExtensionTabSnapshot& snapshot, int id) {
-  for (const auto& tab : snapshot.tabs) if (tab.id == id) return &tab;
-  return nullptr;
+  const auto it = snapshot.by_id.find(id);
+  if (it == snapshot.by_id.end() || it->second.index >= snapshot.tabs.size()) return nullptr;
+  const auto& tab = snapshot.tabs[it->second.index];
+  return tab.id == id ? &tab : nullptr;
 }
 bool ValidSnapshot(const ExtensionTabSnapshot& snapshot, bool guest) {
   if (!snapshot.window.id || *snapshot.window.id < 0 || snapshot.window.tabs ||
       snapshot.window.incognito != guest || snapshot.window.type != api::windows::WindowType::kNormal ||
       snapshot.window.state == api::windows::WindowState::kNone ||
-      snapshot.tabs.empty() ||
+      snapshot.tabs.empty() || snapshot.by_id.size() != snapshot.tabs.size() ||
       snapshot.tabs.size() - 1 > static_cast<size_t>(std::numeric_limits<int>::max())) return false;
-  std::set<int> ids;
   size_t active = 0;
-  for (size_t i = 0; i < snapshot.tabs.size(); ++i) {
-    const auto& tab = snapshot.tabs[i];
-    if (!tab.id || *tab.id < 0 || tab.window_id != *snapshot.window.id ||
-        tab.index != static_cast<int>(i) || tab.incognito != guest ||
-        tab.status == api::tabs::TabStatus::kNone || !ids.insert(*tab.id).second) return false;
+  // Equal sizes and a matching ID at every indexed position imply a bijection.
+  for (const auto& [id, info] : snapshot.by_id) {
+    if (info.index >= snapshot.tabs.size()) return false;
+    const auto& tab = snapshot.tabs[info.index];
+    if (tab.id != id || id < 0 || tab.window_id != *snapshot.window.id ||
+        tab.index != static_cast<int>(info.index) || tab.incognito != guest ||
+        tab.status == api::tabs::TabStatus::kNone) return false;
     active += tab.active;
   }
-  return active == 1 && (!snapshot.sender_tab_id || ids.contains(*snapshot.sender_tab_id));
+  return active == 1 && (!snapshot.sender_tab_id || snapshot.by_id.contains(*snapshot.sender_tab_id));
 }
 bool MayRead(const ::extensions::Extension& extension, const api::tabs::Tab& tab,
     const std::optional<std::string>& url) {
@@ -76,19 +80,23 @@ bool MayRead(const ::extensions::Extension& extension, const api::tabs::Tab& tab
       *tab.id, ::extensions::mojom::APIPermissionID::kTab)) ||
       (url && permissions->HasHostPermission(GURL(*url)));
 }
-api::tabs::Tab Scrub(const ::extensions::Extension& extension, const api::tabs::Tab& source) {
-  auto tab = source.Clone();
-  if (!MayRead(extension, source, source.url)) {
-    tab.url.reset(); tab.title.reset(); tab.fav_icon_url.reset();
-  }
-  if (!MayRead(extension, source, source.pending_url)) tab.pending_url.reset();
-  return tab;
+struct TabAccess {
+  bool committed;
+  bool pending;
+};
+TabAccess AccessFor(const ::extensions::Extension& extension, const api::tabs::Tab& tab) {
+  return {MayRead(extension, tab, tab.url), MayRead(extension, tab, tab.pending_url)};
 }
-base::DictValue TabValue(const ExtensionTabSnapshot& snapshot,
-    const ::extensions::Extension& extension, const api::tabs::Tab& source) {
-  auto value = Scrub(extension, source).ToValue();
-  if (std::find(snapshot.known_last_accessed.begin(), snapshot.known_last_accessed.end(),
-      source.id.value_or(-1)) == snapshot.known_last_accessed.end()) value.Remove("lastAccessed");
+void Scrub(base::DictValue& value, TabAccess access) {
+  if (!access.committed) {
+    value.Remove("url"); value.Remove("title"); value.Remove("favIconUrl");
+  }
+  if (!access.pending) value.Remove("pendingUrl");
+}
+base::DictValue TabValue(const api::tabs::Tab& tab, TabAccess access, bool known_last_accessed) {
+  auto value = tab.ToValue();
+  Scrub(value, access);
+  if (!known_last_accessed) value.Remove("lastAccessed");
   return value;
 }
 bool Match(const std::optional<bool>& expected, bool actual) {
@@ -96,7 +104,9 @@ bool Match(const std::optional<bool>& expected, bool actual) {
 }
 bool MatchesQuery(const api::tabs::Query::Params::QueryInfo& query,
     const ::extensions::URLPatternSet& urls, const ExtensionTabSnapshot& snapshot,
-    const api::tabs::Tab& tab) {
+    const api::tabs::Tab& tab, TabAccess access) {
+  // A filter on an unreadable field must not reveal whether it matched.
+  if (!access.committed && (query.title || !urls.is_empty())) return false;
   if (!Match(query.active, tab.active) || !Match(query.pinned, tab.pinned) ||
       !Match(query.highlighted, tab.highlighted) || !Match(query.frozen, tab.frozen) ||
       !Match(query.discarded, tab.discarded) || !Match(query.auto_discardable, tab.auto_discardable) ||
@@ -291,11 +301,14 @@ void TabFunction::Completed(ExtensionTabResult result) {
   const std::string_view method(name());
   base::ListValue arguments;
   if (method == "tabs.remove" || method == "tabs.reload") { Respond(NoArguments()); return; }
+  auto value = [&](const api::tabs::Tab& tab, TabAccess access) {
+    return TabValue(tab, access, snapshot.by_id.at(*tab.id).known_last_accessed);
+  };
   if (method == "tabs.query") {
     base::ListValue tabs;
-    for (const auto& source : snapshot.tabs) {
-      auto tab = Scrub(*extension(), source);
-      if (MatchesQuery(*query_, urls_, snapshot, tab)) tabs.Append(TabValue(snapshot, *extension(), source));
+    for (const auto& tab : snapshot.tabs) {
+      const auto access = AccessFor(*extension(), tab);
+      if (MatchesQuery(*query_, urls_, snapshot, tab, access)) tabs.Append(value(tab, access));
     }
     arguments.Append(std::move(tabs));
   } else if (method.starts_with("tabs.")) {
@@ -306,7 +319,7 @@ void TabFunction::Completed(ExtensionTabResult result) {
     } else if (method == "tabs.create" || method == "tabs.update") id = snapshot.result_tab_id;
     const auto* tab = id ? FindTab(snapshot, *id) : nullptr;
     if (!tab) { Respond(Error("No matching logical tab in this context")); return; }
-    arguments.Append(TabValue(snapshot, *extension(), *tab));
+    arguments.Append(value(*tab, AccessFor(*extension(), *tab)));
   } else {
     bool match = !requested_window_ || *requested_window_ == api::windows::WINDOW_ID_CURRENT ||
         snapshot.window.id == requested_window_;
@@ -320,7 +333,7 @@ void TabFunction::Completed(ExtensionTabResult result) {
     auto window = snapshot.window.ToValue();
     if (window_options_ && window_options_->populate.value_or(false)) {
       base::ListValue tabs;
-      for (const auto& tab : snapshot.tabs) tabs.Append(TabValue(snapshot, *extension(), tab));
+      for (const auto& tab : snapshot.tabs) tabs.Append(value(tab, AccessFor(*extension(), tab)));
       window.Set("tabs", std::move(tabs));
     }
     if (method == "windows.getAll") {
@@ -342,7 +355,7 @@ struct TabEvent {
   int window_id;
   std::optional<api::tabs::Tab> tab;
   base::DictValue changes;
-  std::vector<int> known_last_accessed;
+  bool known_last_accessed = false;
 };
 std::optional<base::ListValue> EventArguments(const TabEvent& event,
     const ::extensions::Extension& extension) {
@@ -357,19 +370,14 @@ std::optional<base::ListValue> EventArguments(const TabEvent& event,
     arguments.Append(std::move(info));
   } else {
     if (!event.tab) return std::nullopt;
-    ExtensionTabSnapshot snapshot;
-    snapshot.known_last_accessed = event.known_last_accessed;
-    auto tab = TabValue(snapshot, extension, *event.tab);
+    const auto access = AccessFor(extension, *event.tab);
     if (event.name == "tabs.onUpdated") {
       auto changes = event.changes.Clone();
-      if (!MayRead(extension, *event.tab, event.tab->url)) {
-        changes.Remove("url"); changes.Remove("title"); changes.Remove("favIconUrl");
-      }
-      if (!MayRead(extension, *event.tab, event.tab->pending_url)) changes.Remove("pendingUrl");
+      Scrub(changes, access);
       if (changes.empty()) return std::nullopt;
       arguments.Append(event.id); arguments.Append(std::move(changes));
     }
-    arguments.Append(std::move(tab));
+    arguments.Append(TabValue(*event.tab, access, event.known_last_accessed));
   }
   return arguments;
 }
@@ -422,45 +430,68 @@ void RegisterPenExtensionsTabApiFunctions(ExtensionFunctionRegistry* registry) {
 void DispatchExtensionTabEvents(content::BrowserContext* context,
     const ExtensionTabSnapshot* before, const ExtensionTabSnapshot& after) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  if (!context || context->ShutdownStarted() || !ValidSnapshot(after, context->IsOffTheRecord())) return;
+  if (!context || context->ShutdownStarted()) return;
   auto* data = DelegateFor(context);
   if (!data || data->callback.IsCancelled()) return;
   auto scope = data->weak_factory.GetWeakPtr();
   auto* registry = ::extensions::ExtensionRegistry::Get(context);
   auto* router = ::extensions::EventRouter::Get(context);
   if (!registry || !router) return;
-  std::vector<std::string> extensions;
-  for (const auto& extension : registry->enabled_extensions()) extensions.push_back(extension->id());
+  auto listening = [&](const std::string& name) {
+    for (const auto& extension : registry->enabled_extensions())
+      if (router->ExtensionHasEventListener(extension->id(), name)) return true;
+    return false;
+  };
+  const bool removed = listening("tabs.onRemoved");
+  const bool created = listening("tabs.onCreated");
+  const bool updated = listening("tabs.onUpdated");
+  const bool activated = listening("tabs.onActivated");
+  if (!removed && !created && !updated && !activated) return;
+  if (!ValidSnapshot(after, context->IsOffTheRecord())) return;
   std::vector<std::shared_ptr<TabEvent>> events;
-  auto add = [&](auto histogram, const char* name, int id) {
+  auto add = [&](auto histogram, const char* name, int id, const api::tabs::Tab* tab = nullptr) {
     auto event = std::make_shared<TabEvent>();
     event->histogram = histogram; event->name = name;
     event->id = id; event->window_id = *after.window.id;
+    if (tab) {
+      event->tab = tab->Clone();
+      event->known_last_accessed = after.by_id.at(id).known_last_accessed;
+    }
     events.push_back(event);
     return event;
   };
-  if (before) for (const auto& tab : before->tabs) if (tab.id && !FindTab(after, *tab.id))
-    add(::extensions::events::TABS_ON_REMOVED, "tabs.onRemoved", *tab.id);
   std::optional<int> old_active;
-  if (before) for (const auto& tab : before->tabs) if (tab.active) old_active = tab.id;
-  for (const auto& tab : after.tabs) {
-    const auto* previous = before ? FindTab(*before, *tab.id) : nullptr;
-    std::shared_ptr<TabEvent> event;
-    if (!previous) event = add(::extensions::events::TABS_ON_CREATED, "tabs.onCreated", *tab.id);
-    else {
-      auto changes = ChangedFields(*previous, tab);
-      if (!changes.empty()) {
-        event = add(::extensions::events::TABS_ON_UPDATED, "tabs.onUpdated", *tab.id);
-        event->changes = std::move(changes);
-      }
+  if (before && (removed || activated)) {
+    for (const auto& tab : before->tabs) {
+      if (removed && tab.id && !after.by_id.contains(*tab.id))
+        add(::extensions::events::TABS_ON_REMOVED, "tabs.onRemoved", *tab.id);
+      if (tab.active) old_active = tab.id;
     }
-    if (event) { event->tab = tab.Clone(); event->known_last_accessed = after.known_last_accessed; }
-    if (tab.active && tab.id != old_active)
-      add(::extensions::events::TABS_ON_ACTIVATED, "tabs.onActivated", *tab.id);
   }
+  if (created || updated || activated) {
+    for (const auto& tab : after.tabs) {
+      const auto* previous = before && (created || updated) ? FindTab(*before, *tab.id) : nullptr;
+      if (!previous && created) {
+        add(::extensions::events::TABS_ON_CREATED, "tabs.onCreated", *tab.id, &tab);
+      } else if (previous && updated) {
+        auto changes = ChangedFields(*previous, tab);
+        if (!changes.empty()) {
+          auto event = add(::extensions::events::TABS_ON_UPDATED, "tabs.onUpdated", *tab.id, &tab);
+          event->changes = std::move(changes);
+        }
+      }
+      if (activated && tab.active && tab.id != old_active)
+        add(::extensions::events::TABS_ON_ACTIVATED, "tabs.onActivated", *tab.id);
+    }
+  }
+  if (events.empty()) return;
+  // No snapshot references past this point: a callback can replace the
+  // baseline, disable an extension or tear down the whole Window.
+  std::vector<std::string> extensions;
+  for (const auto& extension : registry->enabled_extensions()) extensions.push_back(extension->id());
   for (const auto& event : events) for (const auto& id : extensions) {
     // Each dispatch may reenter native lifecycle observers and destroy Window.
-    if (!scope || context->ShutdownStarted()) return;
+    if (!scope || scope->callback.IsCancelled() || context->ShutdownStarted()) return;
     auto* extension = registry->enabled_extensions().GetByID(id);
     if (!extension || !router->ExtensionHasEventListener(id, event->name)) continue;
     auto arguments = EventArguments(*event, *extension);
@@ -474,7 +505,8 @@ void DispatchExtensionTabEvents(content::BrowserContext* context,
             const ::extensions::Extension* listener, const base::DictValue*,
             std::optional<base::ListValue>& arguments, ::extensions::mojom::EventFilteringInfoPtr&,
             bool*) {
-          if (!scope || listener_context != expected || !listener || listener->id() != expected_id ||
+          if (!scope || scope->callback.IsCancelled() || listener_context != expected ||
+              !listener || listener->id() != expected_id ||
               expected->ShutdownStarted()) return false;
           auto* registry = ::extensions::ExtensionRegistry::Get(expected);
           if (!registry || registry->enabled_extensions().GetByID(expected_id) != listener) return false;

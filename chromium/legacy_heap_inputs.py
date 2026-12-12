@@ -9,6 +9,8 @@ import shutil
 import stat
 import tarfile
 
+from system_heap_inputs import SHARED_HEADERS, verify_host_audit
+
 PROJECT = Path(__file__).resolve().parents[1]
 PROFILE = 'native-system-heap-legacy419-v1'
 MODULE = 'gpu/modules/4.19.161/pen_system_heap419.ko'
@@ -16,10 +18,10 @@ MARKER = 'gpu-system-heap-legacy419'
 MARKER_BYTES = b'legacy419-owner-v1\n'
 LICENSE_ROOT = 'share/licenses/pen-system-heap419'
 SOURCE_ROOT = 'chromium/kernel-experiments/dma-heap/'
-SOURCE_NAMES = ('legacy419/Makefile', 'legacy419/pen_system_heap419.c',
-                'legacy419/pen_dma_heap_uapi.h', 'legacy419/source-abi.patch',
-                'legacy419/README.md', 'pen_heap_limits.h', 'UPSTREAM_NOTICE.txt')
-COMPILED_NAMES = SOURCE_NAMES[:3] + ('pen_heap_limits.h',)
+COMPILED_NAMES = ('legacy419/Makefile', 'legacy419/pen_system_heap419.c',
+                  'legacy419/pen_dma_heap_uapi.h') + SHARED_HEADERS
+SOURCE_NAMES = COMPILED_NAMES + ('legacy419/source-abi.patch', 'legacy419/README.md',
+                                'UPSTREAM_NOTICE.txt')
 CONFIG_SHA = 'f415544e98f4710e1f47a76dfc20b97febbf1eec8e0abb3585dad4c2e54e194a'
 KERNEL = dict(repository='https://github.com/rockchip-linux/kernel',
               revision='076b562457a3a81131ae780ad8b8bf95c568af4c',
@@ -48,7 +50,8 @@ def regular(path):
 def pins(project=None):
     body = (Path(project or PROJECT) / 'chromium/runtime/pen-system-heap419-profile.h').read_text()
     result = {}
-    for name, field in (('Sha', 'sha256'), ('Note', 'note_sha256'), ('ReceiptSha', 'receipt_sha256')):
+    for name, field in (('Sha', 'sha256'), ('Note', 'note_sha256'), ('ReceiptSha', 'receipt_sha256'),
+                        ('AuditSha', 'audit_sha256')):
         values = re.findall(r'kSystemHeap419' + name + r'\[\]="([a-f0-9]{64})";', body)
         require(len(values) == 1, 'missing/ambiguous pin ' + name)
         result[field] = values[0]
@@ -58,6 +61,7 @@ def source_inputs(project=None):
     project = Path(project or PROJECT)
     from system_heap_inputs import source_inputs as base_sources
     names = {SOURCE_ROOT + name for name in SOURCE_NAMES} | {'chromium/legacy_heap_inputs.py'}
+    names.add('chromium/scripts/build_legacy_heap.py')
     return {**base_sources(project), **{name: sha(project / name) for name in sorted(names)}}
 
 def source_archive(project=None):
@@ -87,6 +91,7 @@ def descriptor(project=None):
                 target=dict(kernel='4.19.161', machine='aarch64', page_size=4096,
                             compatibility='arm64-4.19.161-cached-dmabuf-v1'),
                 module_note_sha256=pin['note_sha256'], kernel_source=dict(KERNEL),
+                host_audit_sha256=pin['audit_sha256'],
                 sources=source_inputs(project), files=files)
 
 def candidate(build):
@@ -102,11 +107,18 @@ def candidate(build):
             record['source_archive_sha256'] == KERNEL['snapshot_sha256'] and
             record['module_metadata_rewritten'] is False and record['firmware_written'] is False,
             'compile cohort changed')
-    # The sealed compile receipt predates automatic ownership. Only module
-    # compiler inputs, not its older documentation, claim to have been compiled.
+    require(record['outcome'] == 'compiled-not-load-approved' and
+            record['loading_allowed'] is False and record['automatic_loading_enabled'] is False and
+            record['normal_package_enabled'] is False and record['no_kernel_image_built'] is True and
+            record['generated_config_sha256'] == record['reference_config_sha256'] == CONFIG_SHA and
+            record['missing_exports'] == [], 'invalid legacy compile outcome')
+    require(record['builder_sha256'] == sha(PROJECT/'chromium/scripts/build_legacy_heap.py') and
+            record['common_builder_sha256'] == sha(PROJECT/'chromium/scripts/build_system_heap.py'),
+            'stale legacy builder')
     compiled = record['preferred_source_inventory']
-    require(all(compiled[SOURCE_ROOT + name] == sha(PROJECT / (SOURCE_ROOT + name))
-                for name in COMPILED_NAMES), 'stale compiled module source')
+    require(compiled == {SOURCE_ROOT + n: sha(PROJECT / (SOURCE_ROOT + n)) for n in SOURCE_NAMES},
+            'stale compiled module source or delivery inventory')
+    verify_host_audit(build, record, pin, legacy=True)
     require(record['source_patch_sha256'] == sha(PROJECT / (SOURCE_ROOT + 'legacy419/source-abi.patch')),
             'changed kernel ABI patch')
     require(sha(regular(build / 'reference.config')) == CONFIG_SHA, 'changed reference config')

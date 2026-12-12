@@ -15,7 +15,8 @@
   let live = true, enabled = false, host, shadow, app, main, sheet, player, video, zoneHost, fullHost, fullRoot
   let activeToken = new URL(location.href).searchParams.get('queue')
   let feed = [], source = core.canonical(location.href) || core.canonical('https://www.douyin.com/'), queueIndex = 0
-  let frame = 0, observer, timer, warningTimer, handoff = false, revision = 0, dataSeq = 0, latest
+  let frame = 0, observer, timer, warningTimer, handoff = false, revision = 0, dataSeq = 0, latest, videos
+  const pending = new Set()
   let mediaOff = [], controls = [], switchButtons = [], hideTimer, gesture, invalidTouch = false, geometry = '', titleText, authorText, positionText, lastVolume = .5
   const pointers = new Set(), cleanups = [], marked = new Set(), ownedStyles = new Map()
   const dialogs = '[id^="login-full-panel-"], [data-e2e="login-dialog"], [role="dialog"][aria-modal="true"], .captcha_verify_container'
@@ -54,8 +55,13 @@
   }
   function dialog() {
     if (document.title.includes('验证码')) return true
-    return [...document.querySelectorAll(dialogs)]
-      .some(node => { const b = node.getBoundingClientRect(), s = getComputedStyle(node); return b.width > 5 && b.height > 5 && s.display !== 'none' && s.visibility !== 'hidden' && Number(s.opacity) !== 0 })
+    for (const node of document.querySelectorAll(dialogs)) {
+      const b = node.getBoundingClientRect()
+      if (b.width <= 5 || b.height <= 5) continue
+      const s = getComputedStyle(node)
+      if (s.display !== 'none' && s.visibility !== 'hidden' && Number(s.opacity) !== 0) return true
+    }
+    return false
   }
   function mark(node, attribute) { node.setAttribute(attribute, ''); marked.add(node) }
   function ownStyle(node, name, value) {
@@ -83,7 +89,7 @@
     for (const axis of ['x', 'y', 'w', 'h']) document.documentElement.style.removeProperty('--pb-dy-' + axis)
   }
   function hideOriginal() {
-    if (!player || !host || dialog()) return
+    if (!player || !host) return
     for (const node of marked) if (!node.isConnected) {
       node.removeAttribute('data-pb-douyin-hidden'); node.removeAttribute('data-pb-douyin-ancestor'); node.removeAttribute('data-pb-douyin-player'); marked.delete(node)
       restoreStyle(node)
@@ -94,7 +100,7 @@
     for (let depth = 0; depth < 30 && parent; depth++) {
       let next
       for (const child of parent.children) {
-        if ([host, fullHost, document.getElementById('pb-douyin-recovery')].includes(child)) continue
+        if (child === host || child === fullHost || child.id === 'pb-douyin-recovery') continue
         if (path.has(child)) { child.removeAttribute('data-pb-douyin-hidden'); next = child }
         else if (child.matches(dialogs) || child.querySelector(dialogs)) { child.removeAttribute('data-pb-douyin-hidden'); restoreStyle(child) }
         else { mark(child, 'data-pb-douyin-hidden'); ownStyle(child, 'display', 'none') }
@@ -161,14 +167,29 @@
       }
     }
   }
-  function schedule() { if (!frame && live) frame = requestAnimationFrame(() => { frame = 0; reconcile(); viewport() }) }
-  function currentItem() { return feed.find(row => row.id === core.route(location.href)?.id) || feed[queueIndex] }
+  // Media ticks never need a document scan or a layout read. Coalesce each
+  // kind of work independently, including events raised during a flush.
+  function schedule(task = reconcile) {
+    if (!live || document.hidden) return
+    pending.add(task)
+    if (!frame) frame = requestAnimationFrame(() => {
+      frame = 0
+      const tasks = [...pending]; pending.clear()
+      if (live && !document.hidden) for (const run of tasks) run()
+    })
+  }
+  function cancelFrame() { cancelAnimationFrame(frame); frame = 0; pending.clear() }
+  function currentItem() {
+    const id = !local && core.route(location.href)?.id
+    return (id && feed.find(row => row.id === id)) || feed[queueIndex]
+  }
   function updateDetails() {
+    if (!titleText) return
     const row = currentItem()
-    if (titleText) titleText.textContent = row?.title || document.title.replace(/\s*-\s*抖音$/, '')
-    if (authorText) authorText.textContent = row?.author ? '@' + row.author : ''
-    if (positionText) positionText.textContent = feed.length > 1 ? (Math.max(0, feed.findIndex(v => v.id === row?.id)) + 1) + ' / ' + feed.length : ''
     const index = local ? queueIndex : feed.findIndex(v => v.id === row?.id)
+    titleText.textContent = row?.title || document.title.replace(/\s*-\s*抖音$/, '')
+    authorText.textContent = row?.author ? '@' + row.author : ''
+    positionText.textContent = feed.length > 1 ? (Math.max(0, index) + 1) + ' / ' + feed.length : ''
     for (const [i, button] of switchButtons.entries()) {
       const direction = i === 0 ? -1 : 1, target = index + direction
       const native = !local && document.querySelector('[data-e2e="video-switch-' + (direction > 0 ? 'next' : 'prev') + '-arrow"]')
@@ -213,7 +234,10 @@
   function toggle() {
     if (local) { if (feed[queueIndex]) location.assign(feed[queueIndex].url); return }
     if (!video) return
-    if (video.paused) video.play().catch(() => notify('浏览器尚未允许播放，请使用官方播放按钮', () => original(), '打开原版'))
+    const target = video
+    if (video.paused) video.play().catch(() => {
+      if (live && target === video && !document.hidden) notify('浏览器尚未允许播放，请使用官方播放按钮', () => original(), '打开原版')
+    })
     else video.pause()
     showControls()
   }
@@ -238,11 +262,12 @@
       if (video && Number.isFinite(video.duration)) video.currentTime = Math.min(video.duration, Math.max(0, Number(seek.value)))
       dragging = false; syncMedia()
     })
-    seek.addEventListener('pointercancel', () => { dragging = false; syncMedia() })
+    const cancelDrag = () => { dragging = false }
+    seek.addEventListener('pointercancel', () => { cancelDrag(); syncMedia() })
     speed.addEventListener('change', () => { if (video) video.playbackRate = Number(speed.value) })
     speed.addEventListener('keydown', stopKey)
     const root = h('div', { class: 'media-controls' + (full ? ' full-controls' : '') }, [play, seek, time, mute, speed, expand])
-    const state = { root, play, seek, time, mute, speed, expand, dragging: () => dragging }
+    const state = { root, play, seek, time, mute, speed, expand, dragging: () => dragging, cancelDrag }
     controls.push(state); syncMedia(); return root
   }
   function syncMedia() {
@@ -253,10 +278,16 @@
       if (c.play.title !== label) { c.play.title = label; c.play.setAttribute('aria-label', label); c.play.replaceChildren(icon(video.paused ? 'play' : 'pause')) }
       const muted = video.muted || video.volume === 0, sound = muted ? '恢复声音' : '静音'
       if (c.mute.title !== sound) { c.mute.title = sound; c.mute.setAttribute('aria-label', sound); c.mute.replaceChildren(icon(muted ? 'volume-x' : 'volume-2')) }
-      c.seek.disabled = !Number.isFinite(video.duration) || video.duration <= 0
-      c.seek.max = String(Number.isFinite(video.duration) ? video.duration : 1)
-      if (!c.dragging()) { c.seek.value = String(video.currentTime); c.time.textContent = core.clock(video.currentTime) }
-      c.speed.value = String(video.playbackRate)
+      const disabled = !Number.isFinite(video.duration) || video.duration <= 0
+      const max = String(disabled ? 1 : video.duration)
+      if (c.seek.disabled !== disabled) c.seek.disabled = disabled
+      if (c.seek.max !== max) c.seek.max = max
+      if (!c.dragging()) {
+        const time = core.clock(video.currentTime)
+        c.seek.value = String(video.currentTime)
+        if (c.time.textContent !== time) c.time.textContent = time
+      }
+      if (c.speed.value !== String(video.playbackRate)) c.speed.value = String(video.playbackRate)
     }
   }
   function showControls() {
@@ -274,7 +305,7 @@
       fullHost = h('div', { id: 'pb-douyin-full-host' }); fullRoot = fullHost.attachShadow({ mode: 'open' }); fullRoot.adoptedStyleSheets = [sheet]; isolate(fullRoot)
       fullRoot.append(touchArea(), controlsView(true)); target.append(fullHost); showControls()
     }
-    geometry = ''; schedule()
+    geometry = ''; schedule(viewport)
   }
   function details() {
     titleText = h('h1', { class: 'video-title' }); authorText = h('p', { class: 'author' }); positionText = h('span', { class: 'position' })
@@ -294,7 +325,8 @@
     // Putting it inside the sibling app would leave it below the video.
     zoneHost = h('div', { id: 'pb-douyin-gesture-host' })
     const gestureRoot = zoneHost.attachShadow({ mode: 'open' }); gestureRoot.adoptedStyleSheets = [sheet]; isolate(gestureRoot)
-    gestureRoot.append(touchArea()); player.append(zoneHost); syncMedia(); schedule()
+    gestureRoot.append(touchArea()); player.append(zoneHost)
+    if (document.fullscreenElement) fullscreen()
   }
   function showPoster() {
     if (!main || !feed.length) return
@@ -306,7 +338,7 @@
     updateDetails()
     main.querySelectorAll('.switcher button')[0].disabled = queueIndex === 0
     main.querySelectorAll('.switcher button')[1].disabled = queueIndex + 1 >= feed.length
-    schedule()
+    schedule(viewport)
   }
   function search() {
     const keyword = core.route(source)?.keyword || ''
@@ -322,26 +354,32 @@
     }
     main.append(h('section', { class: 'page scroll' }, [form, grid]))
   }
-  function chooseVideo() {
-    const r = core.route(location.href)
-    const candidates = [...document.querySelectorAll('video')].filter(v => v.readyState >= 2 && v.videoWidth > 0 && !v.error && !v.closest('.__pre_create_player__'))
-    candidates.sort((a, b) => Number(a.paused) - Number(b.paused))
-    for (const v of candidates) {
-      const root = v.closest('.douyin-player, .xgplayer') || v.closest('[data-e2e="player-container"]')
-      if (root && (r?.kind !== 'video' || !root.closest('[class*="video_"]') || root.closest('.video_' + r.id))) return { video: v, player: root }
-    }
-    return null
+  function resetGestures() {
+    pointers.clear(); gesture = null; invalidTouch = false
+    for (const c of controls) c.cancelDrag()
+  }
+  function connected() {
+    return player.isConnected && video.isConnected && player.contains(video) && host.isConnected && zoneHost.isConnected
   }
   function releasePlayer() {
-    switchButtons = []
-    mediaOff.splice(0).forEach(off => off()); controls = []; pointers.clear(); gesture = null; invalidTouch = false
+    resetGestures()
+    mediaOff.splice(0).forEach(off => off()); controls = []; switchButtons = []
+    if (video && !video.isConnected && !video.paused) video.pause()
     restoreNodes(); fullHost?.remove(); fullHost = null; fullRoot = null; clearTimeout(hideTimer)
     zoneHost?.remove(); zoneHost = null
-    host?.remove(); host = null; player = null; video = null; geometry = ''
+    host?.remove(); host = shadow = app = main = player = video = null; geometry = ''
+    titleText = authorText = positionText = null
     document.documentElement.removeAttribute('data-pb-douyin-full')
   }
+  function mediaChanged(event) {
+    if (document.hidden) return
+    schedule(syncMedia)
+    if (event.type === 'play' || event.type === 'pause') schedule(showControls)
+    if (event.type === 'pause') schedule()
+  }
   function reconcile() {
-    if (!enabled || !live || local) return
+    if (!enabled || !live || local || !videos || document.hidden) return
+    if (player && !connected()) releasePlayer()
     const route = core.route(location.href)
     if (!route) { latest = null; handoff = false; if (player) releasePlayer(); return }
     if (dialog()) { if (player) releasePlayer(); return }
@@ -350,18 +388,23 @@
       const stamp = ++revision, page = pageKey(); handoff = true
       send('handoff', { items: latest }).then(result => {
         if (!active(stamp, page)) return
-        if (!dialog()) location.replace(result.url); else handoff = false
+        if (!document.hidden && !dialog()) location.replace(result.url); else handoff = false
       }, () => { if (active(stamp, page)) handoff = false })
       return
     }
-    const chosen = chooseVideo()
-    if (!chosen || chosen.video === video) return
+    const chosen = core.chooseVideo(videos, route)
+    if (!chosen) {
+      // Buffering alone is not a reason to dismantle an attached player.
+      if (player && core.playerFor(video, route) !== player) releasePlayer()
+      return
+    }
+    if (chosen.video === video && chosen.player === player) return
     if (player) releasePlayer()
     video = chosen.video; player = chosen.player
-    const r = core.route(location.href)
-    if (!feed.some(v => v.id === r?.id) && r?.kind === 'video') feed.unshift({ id: r.id, title: document.title.replace(/\s*-\s*抖音$/, ''), author: '', url: core.canonical(location.href) })
+    if (route.kind === 'video' && !feed.some(v => v.id === route.id)) feed.unshift({ id: route.id, title: document.title.replace(/\s*-\s*抖音$/, ''), author: '', url: core.canonical(location.href) })
     watch()
-    for (const name of ['timeupdate', 'play', 'pause', 'volumechange', 'durationchange', 'ratechange', 'loadedmetadata']) mediaOff.push(on(video, name, () => { syncMedia(); if (name === 'play' || name === 'pause') showControls() }))
+    for (const name of ['timeupdate', 'play', 'pause', 'volumechange', 'durationchange', 'ratechange', 'loadedmetadata'])
+      mediaOff.push(on(video, name, mediaChanged))
   }
   function receive(event) {
     if (!live || local || typeof event.detail !== 'string' || event.detail.length > 128 * 1024) return
@@ -379,7 +422,7 @@
         const index = feed.findIndex(v => v.id === row.id)
         if (index >= 0) feed[index] = row; else feed.push(row)
       } else { latest = items; feed = items }
-      updateDetails(); schedule()
+      schedule(updateDetails); schedule()
     } catch (_) {}
   }
   cleanups.push(on(document, 'pb-douyin-data', receive))
@@ -392,7 +435,7 @@
   cleanups.push(() => chrome.storage.onChanged.removeListener(settingChanged))
   function cleanup(pause = true) {
     if (!live) return
-    live = false; revision++; clearInterval(timer); clearTimeout(warningTimer); clearTimeout(hideTimer); cancelAnimationFrame(frame)
+    live = false; revision++; clearInterval(timer); clearTimeout(warningTimer); clearTimeout(hideTimer); cancelFrame()
     observer?.disconnect(); cleanups.splice(0).forEach(off => off())
     if (pause && video) video.pause()
     releasePlayer(); document.getElementById('pb-douyin-recovery')?.remove()
@@ -407,8 +450,9 @@
     const css = await (await fetch(chrome.runtime.getURL('ui.css'))).text()
     if (!live) return
     sheet = new CSSStyleSheet(); sheet.replaceSync(css)
-    cleanups.push(on(window, 'resize', schedule), on(document, 'fullscreenchange', fullscreen))
-    if (visualViewport) cleanups.push(on(visualViewport, 'resize', schedule))
+    const resize = () => schedule(viewport)
+    cleanups.push(on(window, 'resize', resize), on(document, 'fullscreenchange', fullscreen))
+    if (visualViewport) cleanups.push(on(visualViewport, 'resize', resize))
     if (local) {
       const r = new URL(location.href).searchParams.get('route') || 'home'
       const token = activeToken
@@ -442,7 +486,7 @@
       if (route?.kind === 'video') send('context').then(context => {
         if (!active(stamp, page)) return
         feed = core.videos(context.items); source = context.source; activeToken = context.token || null
-        updateDetails(); schedule()
+        schedule(updateDetails); schedule()
       }, () => {})
       schedule()
     }
@@ -450,18 +494,47 @@
     const r = core.route(location.href)
     if (r?.kind === 'video') {
       const stamp = revision, page = pageKey(), context = await send('context')
-      if (!active(stamp, page)) return
-      feed = core.videos(context.items); source = context.source; activeToken = context.token || null
+      if (!live) return
+      // A SPA transition retires this reply, not the document's observers.
+      if (active(stamp, page)) {
+        feed = core.videos(context.items); source = context.source; activeToken = context.token || null
+      }
     }
+    videos = document.getElementsByTagName('video')
+    const relevant = 'video, ' + dialogs
+    const changedTree = node => node.nodeType === 1 && (node.matches(relevant) || node.firstElementChild && node.querySelector(relevant))
     observer = new MutationObserver(records => {
-      if (records.some(record => !player?.contains(record.target) && !host?.contains(record.target))) schedule()
+      // A removed video may be inside the owned player, with no successor.
+      // Release synchronously even when a hidden page has no animation frames.
+      if (player && !connected()) { releasePlayer(); schedule(); return }
+      if (document.hidden || pending.has(reconcile)) return
+      for (const record of records) {
+        for (const node of record.addedNodes) if (changedTree(node)) { schedule(); return }
+        for (const node of record.removedNodes) if (changedTree(node)) { schedule(); return }
+      }
     })
     observer.observe(document.body, { childList: true, subtree: true })
-    timer = setInterval(() => { if (!document.hidden) reconcile() }, 500)
+    for (const name of ['loadeddata', 'play', 'error']) cleanups.push(on(document, name, event => {
+      if (event.target.localName === 'video' && (event.target !== video || name === 'error')) schedule()
+    }, true))
+    const visibility = () => {
+      clearInterval(timer)
+      if (document.hidden) {
+        // Suspend UI work only. Playback stays under the user's control.
+        cancelFrame(); clearTimeout(hideTimer); resetGestures()
+        return
+      }
+      // Fallback for class-only changes to dialogs and native player wrappers.
+      timer = setInterval(schedule, 2000)
+      schedule()
+      if (player) { schedule(viewport); schedule(updateDetails); schedule(syncMedia); schedule(showControls) }
+    }
+    cleanups.push(on(document, 'visibilitychange', visibility))
+    visibility()
     warningTimer = setTimeout(() => {
-      if (live && !host && !handoff) notify(document.title.includes('验证码') ? '请先在官方页面完成验证' : '尚未取得可用视频，当前保留原版', () => document.dispatchEvent(new CustomEvent('pb-douyin-snapshot')))
+      if (live && !document.hidden && !host && !handoff) notify(document.title.includes('验证码') ? '请先在官方页面完成验证' : '尚未取得可用视频，当前保留原版', () => document.dispatchEvent(new CustomEvent('pb-douyin-snapshot')))
     }, 20000)
-    document.dispatchEvent(new CustomEvent('pb-douyin-snapshot')); schedule()
+    document.dispatchEvent(new CustomEvent('pb-douyin-snapshot'))
   }
   cleanups.push(on(window, 'pagehide', () => cleanup(), { once: true }))
   // Keep this listener for BFCache restoration after pagehide has cleaned up.

@@ -1008,6 +1008,7 @@ void Window::CreateContents(std::unique_ptr<content::WebContents> replacement) {
     keyboard_->SetWebInputBlocked(panel_ != Panel::kNone);
     keyboard_->SetLocalUi(dark_, base::BindRepeating([](base::WeakPtr<Window> window) {
       if (!window || window->closing_) return;
+      if (window->orientation_) window->orientation_->KeyboardChanged();
       window->page_canvas_->SetKeyboardDocked(window->keyboard_ && window->keyboard_->IsDockedOpen());
       window->CancelToolbarVisibility();
       if(window->keyboard_ && window->keyboard_->IsAddressEditing()) {
@@ -1244,7 +1245,7 @@ void Window::DidFinishNavigation(content::NavigationHandle* navigation) {
   if (!same_document) {
     sent_scroll_tail_.reset();
     page_document_started_=base::TimeTicks::Now();
-    if (internal_index_<0) internal_entries_.clear();
+    if (!internal_history_.current()) internal_history_.Clear();
     ResetPageTools();
     if (!InternalPageVisible()) CancelToolbarVisibility();
     // A cross-site commit can promote a speculative widget after
@@ -1324,102 +1325,6 @@ void Window::RememberKeyboardChinese(int layout) {
           LOG(ERROR) << "Pen Chinese keyboard preference persistence failed";
         }
       }, weak_factory_.GetWeakPtr(), sequence, before));
-}
-void Window::RestoreTab(bool load) {
-  const auto& tab = state_.tabs[active_tab_];
-  std::vector<std::unique_ptr<content::NavigationEntry>> entries;
-  auto append = [&](const std::string& address) {
-    GURL url(address);
-    if (!RestorableNavigation(url)) return false;
-    entries.push_back(content::NavigationController::CreateNavigationEntry(url, content::Referrer(),
-        std::nullopt, std::nullopt, ui::PAGE_TRANSITION_RELOAD, false, "", context_, nullptr));
-    entries.back()->SetIsOverridingUserAgent(true);
-    return true;
-  };
-  bool valid = true;
-  for (const auto& entry : tab.back) valid = append(entry) && valid;
-  int selected = static_cast<int>(entries.size());
-  valid = append(tab.url) && valid;
-  for (auto entry = tab.forward.rbegin(); entry != tab.forward.rend(); ++entry) valid = append(*entry) && valid;
-  if (!valid) {
-    restoration_valid_ = false;
-    LOG(ERROR) << "Pen session restoration blocked: invalid navigation profile=" << state_.profile.id;
-    address_->SetReadOnly(true);
-    return;
-  }
-  entries[selected]->SetTitle(base::UTF8ToUTF16(tab.title));
-  contents_->GetController().Restore(selected, content::RestoreType::kRestored, &entries);
-  address_->SetText(base::UTF8ToUTF16(tab.url));
-  if (load) contents_->GetController().LoadIfNecessary();
-}
-void Window::CaptureTab() {
-  if (!contents_ || state_.tabs.empty()) return;
-  auto& controller = contents_->GetController();
-  int current = controller.GetLastCommittedEntryIndex();
-  if (current < 0) return;
-  auto* entry = controller.GetEntryAtIndex(current);
-  // A freshly adopted/created WebContents may still have a synthetic empty
-  // initial entry. It must not replace the logical tab's restorable URL.
-  if (!entry || entry->IsInitialEntry() || !RestorableNavigation(entry->GetURL())) return;
-  auto& tab = state_.tabs[active_tab_];
-  tab.url = entry->GetURL().spec();
-  if (!contents_->GetTitle().empty()) tab.title = base::UTF16ToUTF8(contents_->GetTitle());
-  tab.back.clear();
-  tab.forward.clear();
-  auto append = [&](std::vector<std::string>& history, int i) {
-    auto* candidate = controller.GetEntryAtIndex(i);
-    if (candidate && !candidate->IsInitialEntry() && RestorableNavigation(candidate->GetURL()))
-      history.push_back(candidate->GetURL().spec());
-  };
-  for (int i = std::max(0, current - 256); i < current; ++i) append(tab.back, i);
-  for (int i = std::min(controller.GetEntryCount() - 1, current + 256); i > current; --i) append(tab.forward, i);
-}
-void Window::Persist(const char* reason) {
-  if (!restoration_valid_) return;
-  save_timer_.Stop();
-  // Do not even copy/capture another full logical-tab snapshot while IO is
-  // behind. Destruction still posts its final owned snapshot without depending
-  // on a reply.
-  if (session_save_in_flight_ && !exiting_) {
-    session_save_pending_ = true;
-    return;
-  }
-  CaptureTab();
-  session_save_pending_ = false;
-  session_save_in_flight_ = true;
-  io_->PostTaskAndReplyWithResult(FROM_HERE, base::BindOnce([](std::shared_ptr<BrowserStore> store, int64_t profile,
-      std::vector<StoredTab> tabs, int64_t next_id, uint64_t epoch, std::string reason) {
-    const size_t count = tabs.size();
-    const bool saved = store->SaveSession(profile, std::move(tabs), next_id, epoch);
-    if (!saved)
-      LOG(ERROR) << "Pen session save failed reason=" << reason << " " << store->error();
-    else LOG(INFO) << "Pen session saved profile=" << profile << " tabs=" << count << " reason=" << reason;
-    return saved;
-  }, store_, state_.profile.id, state_.tabs, state_.next_tab_id, close_epoch_, std::string(reason)),
-      base::BindOnce([](base::WeakPtr<Window> window, bool saved) {
-        if (!window || window->closing_ || window->exiting_) return;
-        window->session_save_in_flight_ = false;
-        // A mutation received during IO needs a newer snapshot. A failure on
-        // its own stays dirty until another mutation/explicit save or exit;
-        // persistent database faults must not create an endless retry loop.
-        if (window->session_save_pending_) window->SchedulePersist();
-        else if (!saved) window->session_save_pending_ = true;
-      }, weak_factory_.GetWeakPtr()));
-}
-void Window::SchedulePersist() {
-  if (closing_ || exiting_ || !restoration_valid_) return;
-  session_save_pending_ = true;
-  // A non-sliding window avoids starving disk persistence under a steady SPA
-  // stream; an in-flight save rearms it once its IO reply arrives.
-  if (save_timer_.IsRunning() || session_save_in_flight_) return;
-  save_timer_.Start(FROM_HERE, base::Milliseconds(300), base::BindOnce([](base::WeakPtr<Window> window) {
-    if (!window || window->closing_ || window->exiting_) return;
-    window->Persist("navigation_or_title_changed");
-    if (window->tabs_refresh_pending_) {
-      window->tabs_refresh_pending_ = false;
-      if (window->tabs_open_) window->UpdateVisibleTabRows();
-    }
-  }, weak_factory_.GetWeakPtr()));
 }
 void Window::QueueVisit(bool create) {
   if (create) visit_ = std::make_shared<NavigationVisit>(state_.profile.id);
@@ -1555,8 +1460,8 @@ void Window::UpdateToolbar() {
   bool interactive=!pending_restart_ && !exiting_ && !tab_departure_.busy() &&
       !(capture_prompt_&&capture_prompt_->GetVisible()) && !file_chooser_->GetVisible();
   back_->SetEnabled(interactive && CanNavigateChrome(false));
-  forward_->SetEnabled(interactive && CanNavigateChrome(true));
   capsule_forward_ = CanNavigateChrome(true);
+  forward_->SetEnabled(interactive && capsule_forward_);
   tabs_button_->SetEnabled(interactive);more_->SetEnabled(interactive);address_->SetEnabled(interactive);
   SkColor foreground = dark_ ? SkColorSetRGB(232,234,237) : SkColorSetRGB(32,33,36);
   tabs_button_->SetShape(ToolButton::kCount, foreground, static_cast<int>(state_.tabs.size()));

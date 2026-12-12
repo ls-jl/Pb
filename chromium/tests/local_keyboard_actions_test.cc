@@ -448,7 +448,8 @@ struct LocalKeyboardState {
   bool rounded_display=false,can_emoji=false,phone=false,tall_display_ui=false;
   uint64_t revision=0;
   int layout=0,page=0;
-  std::u16string text,preedit,fixed,status;
+  KeyboardTextSnapshot text;
+  std::u16string preedit,fixed,status;
   gfx::Range selection;
   std::vector<std::u16string> candidates,exact;
   std::vector<bool> corrected;
@@ -501,17 +502,24 @@ class NativeKeyboard {
   // Focus, surrounding-text reads, view rendering and terminal notification
   // belong to Chromium; record calls here without a replacement controller.
   bool CurrentTarget() const { return current_target && bool(target_); }
+  bool IsDockedOpen() const { return phone_ && local_open_; }
+  void TryOpen() { assert(false); }
+  void OnCaretBoundsChanged(const ui::TextInputClient*);
+  void OnTextInputStateChanged(const ui::TextInputClient*);
+  std::function<void()> on_read;
   bool ReadText(std::u16string* value) const {
     ++text_reads;
     if (!CurrentTarget() || !readable) return false;
     *value = target_->committed;
     if (target_->surrounding_includes_composition) *value += target_->composition;
+    if (on_read) on_read();
     return true;
   }
   int frame_=1,web_node_id_=2;
   bool CanInsertLocalWhole(size_t units) const;
   void RefreshLocal();
   void ScheduleLocalRefresh(bool read_text=true);
+  void FlushLocalRefresh();
   void PollLocal();
   void ReportLocalPerformance();
   void RefreshLocalState(bool);
@@ -546,6 +554,7 @@ class NativeKeyboard {
   int phone_focus_checks=0;
   std::shared_ptr<LocalKeyboardState> local_state_;
   base::TimeTicks local_text_read_at_;
+  int local_recheck_ms_=500;
   mutable size_t text_reads=0;
   bool address_target_ = false, editor_target_ = false;
   int local_layout_ = 0, local_page_ = 0, refreshes = 0, suspends = 0;
@@ -553,7 +562,8 @@ class NativeKeyboard {
   LocalKeyboardView* local_view_=&view;
   uint64_t local_revision_ = 1, local_query_job_ = 0;
   std::string id_ = "session", local_preedit_, local_fixed_;
-  std::u16string local_text_, local_status_;
+  KeyboardTextSnapshot local_text_;
+  std::u16string local_status_;
   LocalKeyboardModes local_modes_;
   PinyinEngine::Result local_candidates_;
   std::vector<PinyinEngine::Candidate> local_learned_;
@@ -1107,7 +1117,7 @@ void WebRouteAndPasswordMetadataRemainPrivate() {
     field->focused = false; field->selected = gfx::Range(3, 1);
     field->on_focus = [&] { field->selected = gfx::Range(0); };
     password.LocalAction(action);
-    assert(password.local_password_ && password.local_text_.empty());
+    assert(password.local_password_ && password.local_text_.value().empty());
     assert(password.text_reads==0);
     assert(field->GetSelectedRange() == gfx::Range(3, 1));
     assert(field->focus_requests == 1 && field->selection_restores == 1);
@@ -1479,7 +1489,7 @@ void UnknownActionsHaveNoSideEffects() {
       if (phase == 2) k.pinyin_.Reply(k.pinyin_.jobs.size() - 1, Candidate("\u4f60\u597d", 5));
       k.LocalAction("shift");
       k.local_status_ = u"keep-status";
-      k.local_text_ = u"keep-visible-text";
+      k.local_text_.Update(u"keep-visible-text");
       k.web_.context.clipboard.Copy(u"clipboard");
       k.local_learned_.push_back({"learned", "ni", 2, false});
       int remembers = 0;
@@ -1520,13 +1530,13 @@ void PasswordDiscardsBothParkedSlots() {
     k.LocalAction("layout:0");
     k.local_query_timer_.Fire();
     k.local_learned_.push_back({"private", "ni", 2, false});
-    k.local_text_ = u"old-visible-text";
+    k.local_text_.Update(u"old-visible-text");
     if (sensitive) k.target_->flags = sensitive;
     else k.target_->type = ui::TEXT_INPUT_TYPE_PASSWORD;
     k.LocalAction("layout:2");
     assert(k.local_password_ && !k.local_learning_ && k.local_layout_ == 1 && k.local_page_ == 0);
     assert(k.local_preedit_.empty() && k.local_fixed_.empty() && !k.local_modes_.HasParked());
-    assert(k.local_learned_.empty() && k.local_text_.empty() && k.local_modes_.shift == 0);
+    assert(k.local_learned_.empty() && k.local_text_.value().empty() && k.local_modes_.shift == 0);
     assert(!k.local_composing_ && k.target_->composition.empty());
     assert(!k.local_query_timer_.IsRunning() && k.target_->inserts.empty());
     k.pinyin_.Reply(0, Candidate("secret-old-reply", 2));
@@ -1569,6 +1579,12 @@ void ReentrantSessionChangeStopsRestore() {
   assert(!candidate.local_query_timer_.IsRunning());
 }
 
+void SeedSnapshot(NativeKeyboard& keyboard) {
+  std::u16string value;
+  assert(keyboard.ReadText(&value));
+  keyboard.local_text_.Update(std::move(value));
+}
+
 void SelectionCommitsRawAndAppliesSameTap() {
   for (bool inline_composition : {false, true}) {
     for (int layout : {0, 2}) {
@@ -1582,7 +1598,7 @@ void SelectionCommitsRawAndAppliesSameTap() {
           Type(k, raw);
           if (phase == 1) k.local_query_timer_.Fire();
           if (phase == 2) Resolve(k, Candidate("unused", 2));
-          assert(k.ReadText(&k.local_text_));
+          SeedSnapshot(k);
           k.target_->events.clear();
           k.LocalSelect(selection);
           assert(k.target_->committed == u"seed" + base::UTF8ToUTF16(raw));
@@ -1603,7 +1619,7 @@ void SelectionCommitsRawAndAppliesSameTap() {
   NativeKeyboard k;
   k.target_->surrounding_includes_composition = true;
   Type(k, "ni");
-  assert(k.ReadText(&k.local_text_));
+  SeedSnapshot(k);
   k.LocalSelect(gfx::Range(5));  // A caret inside the visible inline composition.
   assert(k.target_->selections == std::vector<gfx::Range>{gfx::Range(5)});
   assert(k.target_->committed == u"seedni");
@@ -1614,12 +1630,12 @@ void SelectionRejectsStaleInvalidAndPrivateSnapshots() {
     NativeKeyboard k;
     k.target_->committed = u"a\U0001f600b";
     Type(k, "ni");
-    assert(k.ReadText(&k.local_text_));
+    SeedSnapshot(k);
     gfx::Range selection(0, 1);
     if (invalid == 0) selection = gfx::Range(size_t(-1));
     if (invalid == 1) selection = gfx::Range(0, 5);
     if (invalid == 2) selection = gfx::Range(2, 3);  // Split a surrogate pair.
-    if (invalid == 3) k.local_text_ = u"stale";
+    if (invalid == 3) k.local_text_.Update(u"stale");
     if (invalid == 4) k.readable = false;
     if (invalid == 5) k.target_->type = ui::TEXT_INPUT_TYPE_PASSWORD;
     k.LocalSelect(selection);
@@ -1627,7 +1643,7 @@ void SelectionRejectsStaleInvalidAndPrivateSnapshots() {
   }
   NativeKeyboard k;
   k.target_->committed = u"a\U0001f600b";
-  assert(k.ReadText(&k.local_text_));
+  SeedSnapshot(k);
   k.LocalSelect(gfx::Range(1, 3));
   assert(k.target_->inserts.empty());
   assert(k.target_->selections == std::vector<gfx::Range>{gfx::Range(1, 3)});
@@ -1637,7 +1653,7 @@ void SelectionStopsAfterReentrantCommit() {
   for (bool changed_session : {false, true}) {
     NativeKeyboard k;
     Type(k, "ni");
-    assert(k.ReadText(&k.local_text_));
+    SeedSnapshot(k);
     k.target_->on_insert = [&] {
       if (changed_session) k.id_ = "replacement";
       else k.current_target = false;
@@ -1647,7 +1663,7 @@ void SelectionStopsAfterReentrantCommit() {
     assert(k.target_->selections.empty());
   }
   NativeKeyboard k;
-  assert(k.ReadText(&k.local_text_));
+  SeedSnapshot(k);
   k.target_->on_select = [&] { k.id_ = "replacement"; };
   k.LocalSelect(gfx::Range(1));
   assert(k.target_->selections.size() == 1 && k.refreshes == 0);
@@ -1688,7 +1704,7 @@ void SelectionRejectsPostCommitTextMutation() {
     k.target_->on_insert = [&] { k.target_->committed = mutated; };
     k.LocalSelect(gfx::Range(2, 5));
     assert(k.target_->inserts == std::vector<std::u16string>{u"ni"});
-    assert(k.target_->committed == mutated && k.local_text_ == mutated);
+    assert(k.target_->committed == mutated && k.local_text_.value() == mutated);
     assert(k.target_->selections.empty());  // No stale range, no text rollback.
     k.PollLocal();
     assert(k.target_->selections.empty() && k.target_->committed == mutated);
@@ -1742,9 +1758,84 @@ void IdleRefreshReadAndConversionBudget() {
   }
   assert(k.text_reads-initial_reads==20);
   assert(base::utf16_conversions==initial_conversions);
-  assert(k.view.state.candidates.size()==100 && k.view.state.text.size()==20000);
+  assert(k.view.state.candidates.size()==100 && k.view.state.text.value().size()==20000);
   std::cout<<"PERF production refresh: 100 idle ticks, 20 full reads (baseline 100), 0 candidate UTF16 reconversions (baseline 10000); 20k UTF16 text/100 candidates\n";
 }
+void SnapshotAndReadBudget() {
+  for (size_t units : {8, 4096, 16384, 32768}) {
+    NativeKeyboard k;
+    k.target_->committed.assign(units, u'x');
+    k.RefreshLocal();
+    const auto original = k.view.state.text;
+    assert(original.value().size() == units && k.text_reads == 1);
+    const auto shared = [&] {
+      assert(&original.value() == &k.local_text_.value());
+      assert(&original.value() == &k.local_state_->text.value());
+      assert(&original.value() == &k.view.state.text.value());
+      assert(k.view.state.text.revision() == original.revision());
+    };
+    for (int i = 0; i < 100; ++i) {
+      k.target_->selected = gfx::Range(units - i % 5, i % 3);
+      k.OnCaretBoundsChanged(k.target_.get());
+      k.local_refresh_timer_.Fire();
+      assert(k.view.state.selection == *k.target_->selected);
+      k.local_dark_ = !k.local_dark_;
+      ++k.local_revision_;
+      k.local_candidates_dirty_ = true;
+      k.RefreshLocalState(false);
+      shared();
+    }
+    assert(k.text_reads == 1);
+    const auto tick = [&] {
+      base::now_ms += 100;
+      k.PollLocal();
+      if (k.local_refresh_timer_.IsRunning()) k.local_refresh_timer_.Fire();
+    };
+    for (int i = 0; i < 100; ++i) { tick(); shared(); }
+    assert(k.text_reads == 7);  // 0.5, 1.5, 3.5, 5.5, 7.5, 9.5 seconds.
+    k.target_->committed.back() = u'y';
+    for (int i = 0; i < 14; ++i) { tick(); shared(); }
+    tick();
+    assert(k.text_reads == 8 && k.view.state.text.value().back() == u'y');
+    assert(k.view.state.text.revision() == original.revision() + 1);
+    k.target_->committed.front() = u'z';
+    k.OnCaretBoundsChanged(k.target_.get());
+    k.OnTextInputStateChanged(k.target_.get());
+    k.OnCaretBoundsChanged(k.target_.get());
+    k.local_refresh_timer_.Fire();
+    assert(k.text_reads == 9 && k.view.state.text.value() == k.target_->committed);
+    assert(k.view.state.text.revision() == original.revision() + 2);
+    assert(original.value().front() == u'x' && original.value().back() == u'x');
+    k.LocalSelect(gfx::Range(1));
+    assert(k.text_reads == 10 && k.view.state.selection == gfx::Range(1));
+    k.target_->committed.pop_back();
+    k.OnCaretBoundsChanged(k.target_.get());
+    k.local_refresh_timer_.Fire();
+    assert(k.text_reads == 11 && k.view.state.text.value().size() == units - 1);
+    k.clipboard_page_open_ = true;
+    for (int i = 0; i < 100; ++i) tick();
+    assert(k.text_reads == 11);
+    std::cout << "PERF " << units << " UTF16: shared snapshot, 100 caret/style updates: "
+              << "0 reads; 100 idle polls: 6 reads; 100 clipboard polls: 0 reads\n";
+  }
+}
+
+void SelectionRechecksTargetAfterLiveRead() {
+  for (int change = 0; change < 4; ++change) {
+    NativeKeyboard k;
+    k.RefreshLocal();
+    const auto client = k.target_;
+    k.on_read = [&] {
+      if (change == 0) k.current_target = false;
+      if (change == 1) k.id_ = "replaced";
+      if (change == 2) k.target_ = std::make_shared<views::Textfield>();
+      if (change == 3) client->flags = ui::TEXT_INPUT_FLAG_HAS_BEEN_PASSWORD;
+    };
+    k.LocalSelect(gfx::Range(1));
+    assert(client->selections.empty() && k.target_->selections.empty());
+  }
+}
+
 void DockedKeyboardDoesNotMirrorUnshownText() {
   NativeKeyboard k;k.phone_=true;k.local_layout_=1;
   const std::u16string original(20000,u'x');
@@ -1758,14 +1849,14 @@ void DockedKeyboardDoesNotMirrorUnshownText() {
   };
   for (int i=0;i<50;++i) k.LocalAction("backspace");
   std::cout<<"Docked mirror: "<<k.text_reads<<" full reads with 50 letters, 100 polls, 50 backspaces"<<std::endl;
-  assert(k.target_->committed==original && k.text_reads==0 && k.view.state.text.empty());
+  assert(k.target_->committed==original && k.text_reads==0 && k.view.state.text.value().empty());
   k.LocalSelect(gfx::Range(0)); // Hidden preview cannot move the real caret.
   assert(k.target_->selections.empty());
   k.LocalAction("layout:0");Type(k,"ni");
-  assert(k.view.state.text==original && k.view.state.selection.IsValid());
+  assert(k.view.state.text.value()==original && k.view.state.selection.IsValid());
   Resolve(k,Candidate("你",2));k.LocalAction("space");
   if(k.local_refresh_timer_.IsRunning())k.local_refresh_timer_.Fire();
-  assert(k.target_->committed==original+u"你" && k.view.state.text.empty());
+  assert(k.target_->committed==original+u"你" && k.view.state.text.value().empty());
   for (bool edit:{false,true}) {
     NativeKeyboard switching;switching.phone_=true;switching.LocalAction("language");
     assert(switching.local_layout_==1);
@@ -1781,17 +1872,17 @@ void RealNotificationsAndSelectionStayAuthoritative() {
   NativeKeyboard k;k.RefreshLocal();
   k.target_->committed=u"JIT!";
   base::now_ms+=100;k.PollLocal();
-  assert(k.local_text_==u"seed");  // Poll cache is not an editing authority.
+  assert(k.local_text_.value()==u"seed");  // Poll cache is not an editing authority.
   k.LocalSelect(gfx::Range(1,3));
-  assert(k.target_->selections.empty() && k.local_text_==u"JIT!");
+  assert(k.target_->selections.empty() && k.local_text_.value()==u"JIT!");
   k.target_->committed=u"next";k.RefreshLocal();
-  assert(k.view.state.text==u"next");  // Same-length notification is immediate.
+  assert(k.view.state.text.value()==u"next");  // Same-length notification is immediate.
   k.target_->selected=gfx::Range(3,1);base::now_ms+=10;k.PollLocal();
   assert(k.view.state.selection==gfx::Range(3,1));
   k.target_->committed=u"last";base::now_ms+=500;k.PollLocal();
-  assert(k.view.state.text!=u"last" && k.local_refresh_timer_.IsRunning());
+  assert(k.view.state.text.value()!=u"last" && k.local_refresh_timer_.IsRunning());
   k.local_refresh_timer_.Fire();
-  assert(k.view.state.text==u"last");
+  assert(k.view.state.text.value()==u"last");
   k.LocalSelect(gfx::Range(1,3));assert(k.target_->selections==std::vector<gfx::Range>{gfx::Range(1,3)});
 }
 void SensitiveReplyCannotPublishOrReadPrivateText() {
@@ -1800,7 +1891,7 @@ void SensitiveReplyCannotPublishOrReadPrivateText() {
   k.target_->flags=ui::TEXT_INPUT_FLAG_HAS_BEEN_PASSWORD;
   k.pinyin_.Reply(0,Candidate("private-result",2));
   assert(k.local_password_ && !k.local_learning_ && k.local_preedit_.empty());
-  assert(k.view.state.password && k.view.state.text.empty() && k.view.state.candidates.empty());
+  assert(k.view.state.password && k.view.state.text.value().empty() && k.view.state.candidates.empty());
   assert(k.text_reads==reads && !k.local_query_pending_ && !k.local_query_timer_.IsRunning());
 }
 void ResultConversionAndRequestGates() {
@@ -1835,20 +1926,20 @@ void NotificationsCoalesceWithoutDelayingNativeEdits() {
   assert(k.text_reads==0 && k.refreshes==0);
   k.target_->on_insert=[&] { for (int i=0;i<10;++i) k.ScheduleLocalRefresh(); };
   k.LocalAction("text:a");
-  assert(k.target_->committed==u"a" && k.view.state.text.empty());
+  assert(k.target_->committed==u"a" && k.view.state.text.value().empty());
   assert(k.refreshes==0 && k.local_refresh_timer_.IsRunning() && k.text_reads==0);
   for(int i=0;i<19;++i)k.LocalAction("text:a");
   assert(k.target_->committed==std::u16string(20,u'a') && k.text_reads==0);
   k.local_refresh_timer_.Fire();
-  assert(k.view.state.text==std::u16string(20,u'a') && k.text_reads==1 && k.refreshes==1);
+  assert(k.view.state.text.value()==std::u16string(20,u'a') && k.text_reads==1 && k.refreshes==1);
   k.target_->committed=u"b";k.ScheduleLocalRefresh();
-  assert(k.view.state.text==std::u16string(20,u'a'));
-  k.local_refresh_timer_.Fire();assert(k.view.state.text==u"b");
+  assert(k.view.state.text.value()==std::u16string(20,u'a'));
+  k.local_refresh_timer_.Fire();assert(k.view.state.text.value()==u"b");
   k.ScheduleLocalRefresh();k.local_open_=false;k.local_refresh_timer_.Fire();
-  assert(k.view.state.text==u"b");
+  assert(k.view.state.text.value()==u"b");
   k.local_open_=true;k.target_->flags=ui::TEXT_INPUT_FLAG_HAS_BEEN_PASSWORD;
   k.ScheduleLocalRefresh();
-  assert(k.view.state.password && k.view.state.text.empty());
+  assert(k.view.state.password && k.view.state.text.value().empty());
   assert(!k.local_refresh_timer_.IsRunning());
 }
 }  // namespace
@@ -1860,6 +1951,8 @@ int main(int argc, char** argv) {
       {"real-icu-all-emoji-long-field-caret-and-partial-selection",RealIcuEmojiEdits},
 #endif
       {"ime-notifications-coalesce-native-edit-immediate", NotificationsCoalesceWithoutDelayingNativeEdits},
+      {"snapshot-shared-caret-idle-and-recovery-budgets", SnapshotAndReadBudget},
+      {"selection-rechecks-live-read-target", SelectionRechecksTargetAfterLiveRead},
       {"park-restore-slots", ParkRestoreAndSeparateSlots},
       {"official-dispatch-preserves-composition", OfficialDispatchDoesNotConsumeComposition},
       {"clipboard-undo-composition-guards", ClipboardAndUndoDoNotConsumeComposition},

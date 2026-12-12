@@ -134,7 +134,7 @@ int main(int argc,char** argv) {
             subprocess.run([str(binary)], env=ENV, check=True, timeout=10)
 
     def test_panel_stack_executes_actual_show_back_and_close(self):
-        source = (PROJECT / 'chromium/embedder/pen_window_menus.cc').read_text()
+        source = (PROJECT / 'chromium/embedder/pen_window_menus.cc').read_text() + (PROJECT/'chromium/embedder/pen_window_toolbar.cc').read_text() + (PROJECT/'chromium/embedder/pen_window_gestures.cc').read_text() + (PROJECT/'chromium/embedder/pen_window_internal.cc').read_text()
         methods = '\n'.join(method(source, result + ' Window::' + name + '(')
             for result, name in (('void', 'CancelToolbarVisibility'), ('void', 'ShowPanel'),
                 ('void', 'BackPanel'), ('void', 'ClosePanel'), ('void', 'DismissPanel'),
@@ -143,8 +143,9 @@ int main(int argc,char** argv) {
             root = Path(temporary)
             path = root / 'panel.cc'
             path.write_text(PANEL.replace('PRODUCTION_METHODS', methods))
+            history = PROJECT / 'chromium/embedder/pen_internal_history.cc'
             binary = root / 'panel'
-            subprocess.run(['c++', *FLAGS, '-I' + str(PROJECT / 'chromium/embedder'),
+            subprocess.run(['c++', *FLAGS, str(history), '-I' + str(PROJECT / 'chromium/embedder'),
                             str(path), '-o', str(binary)], check=True, timeout=45)
             subprocess.run([str(binary)], env=ENV, check=True, timeout=10)
 

@@ -4,6 +4,7 @@
 #include "pen_keyboard_emoji.h"
 #include "pen_local_keyboard_theme.h"
 #include "pen_keyboard_performance.h"
+#include "pen_keyboard_edit.h"
 #include <cassert>
 #include <cstdlib>
 #include <deque>
@@ -70,6 +71,8 @@ struct Rect {
   int x = 0, y = 0, w = 0, h = 0;
   int width() const { return w; }
   int height() const { return h; }
+  void set_width(int value) { w = value; }
+  void set_height(int value) { h = value; }
   void Offset(int dx, int dy) { x += dx; y += dy; }
   bool operator==(const Rect&) const = default;
 };
@@ -160,7 +163,8 @@ class MdTextButton : public View {
 class Label : public View {
  public:
   explicit Label(std::u16string initial={}) : text(std::move(initial)) {}
-  gfx::Size GetPreferredSize(gfx::Size) const { return {}; }
+  gfx::Size GetPreferredSize(gfx::Size) const { ++measures; return {}; }
+  mutable int measures = 0;
   void SetText(std::u16string value) { text=std::move(value); }
   std::u16string text;
   void SetEnabledColor(int) { ++color_changes; }
@@ -242,9 +246,14 @@ class LocalKeyboardPreview : public views::View {
 };
 class LocalKeyboardCandidates : public views::View {
  public:
-  bool Update(const LocalKeyboardState&) { ++updates; return true; }
-  void SetViewport(int, bool) {}
-  int updates = 0;
+  explicit LocalKeyboardCandidates(bool exact = false) : exact_mode_(exact) {}
+  void SetEnabled(bool) {}
+  void SchedulePaint() { ++paints; }
+  void SetPreferredSize(gfx::Size size) { ++measures; preferred = size; }
+  views::Accessibility& GetViewAccessibility() { return accessibility; }
+  views::Accessibility accessibility;
+  int paints = 0, measures = 0;
+#include "keyboard-candidates.inc"
 };
 void LocalKeyboardView::StyleAction(views::MdTextButton* button, const std::string& action) {
   ++button->styles;
@@ -261,7 +270,7 @@ LocalKeyboardView::LocalKeyboardView(base::RepeatingCallback<void(std::string)> 
   scroll_ = AddChildView(std::make_unique<views::ScrollView>());
   exact_scroll_ = AddChildView(std::make_unique<views::ScrollView>());
   candidates_ = AddChildView(std::make_unique<LocalKeyboardCandidates>());
-  exact_ = AddChildView(std::make_unique<LocalKeyboardCandidates>());
+  exact_ = AddChildView(std::make_unique<LocalKeyboardCandidates>(true));
   keys_ = AddChildView(std::make_unique<views::View>());
   finish_buttons_.push_back(AddAction(this, "cancel", u"Cancel"));
   finish_buttons_.push_back(AddAction(this, "done", u"Done"));
@@ -362,6 +371,85 @@ void CandidatesDoNotRebuildOrRestyle() {
   assert(!view.candidates_expanded_ && view.invalidations == invalidations + 2);
   assert(Styles(view) == styles && BoundsCalls(view) == bounds);
   std::cout << "PASS candidates/busy isolation, eligibility and expanded collapse\n";
+}
+void VisibleWorkOnly() {
+  for (size_t units : {8, 4096, 16384, 32768}) {
+    LocalKeyboardView view({}, {});
+    view.SetBoundsRect({0, 0, 936, 280});
+    auto state = view.state_;
+    state.text.Update(std::u16string(units, u'a'));
+    view.Update(state); view.Layout(0);
+    assert(!view.preedit_->GetVisible() && !view.preedit_->measures);
+    assert(!view.candidates_->measures && !view.exact_->measures);
+    state.layout = 2;
+    state.preedit = u"64";
+    state.candidates = {u"one", u"two"};
+    state.exact = {u"ni"};
+    view.Update(state); view.Layout(0);
+    assert(&view.state_.text.value() == &state.text.value());
+    assert(view.candidates_->measures == 1 && view.exact_->measures == 1);
+    const int keys = BoundsCalls(view), bounds = view.scroll_->bounds_calls;
+    const int resets = view.scroll_->resets, exact_resets = view.exact_scroll_->resets;
+    const int hints = view.preedit_->measures;
+    for (int i = 0; i < 100; ++i) {
+      for (auto* row : {view.candidates_.get(), view.exact_.get()})
+        row->pressed_.Begin(0, state.revision);
+      state.selection = {units - i % 3, 1};
+      view.Update(state); view.Layout(0);
+      assert(!view.candidates_->pressed_.index && !view.exact_->pressed_.index);
+    }
+    assert(view.preedit_->measures == hints);
+    view.candidates_->pressed_.Begin(0, state.revision);
+    state.text.Update(std::u16string(units, u'b'));
+    view.Update(state); view.Layout(0);
+    assert(!view.candidates_->pressed_.index);
+    assert(view.scroll_->resets == resets && view.exact_scroll_->resets == exact_resets);
+    state.dark = !state.dark;
+    state.busy = true;
+    view.Update(state); view.Layout(0);
+    assert(view.candidates_->measures == 1 && view.exact_->measures == 1);
+    state.candidates[1] = u"longer";
+    view.Update(state); view.Layout(0);
+    assert(view.candidates_->measures == 2 && view.exact_->measures == 1);
+    assert(view.scroll_->bounds_calls == bounds && BoundsCalls(view) == keys);
+    view.ShowClipboard({}, 1, 1);
+    view.Layout(0);
+    const auto previews = view.preview_->updates;
+    const auto prior_hints = view.preedit_->measures;
+    state.candidates[1] = u"latest";
+    state.exact = {u"mi"};
+    state.text.Update(std::u16string(units, u'c'));
+    view.Update(state); view.Layout(0);
+    assert(view.candidates_->measures == 2 && view.exact_->measures == 1);
+    assert(view.preview_->updates == previews && view.preedit_->measures == prior_hints);
+    view.CloseClipboard(); view.Layout(0);
+    assert(view.candidates_->values_ == state.candidates && view.exact_->values_.back() == u"mi");
+    assert(view.preview_->updates == previews + 1);
+    state.busy = false; view.Update(state);
+    view.Dispatch("candidates-expand"); view.Layout(0);
+    assert(!view.preview_->GetVisible());
+    const int before = view.preview_->updates;
+    state.text.Update(std::u16string(units, u'd'));
+    view.Update(state); view.Layout(0);
+    assert(view.preview_->updates == before);
+    view.Dispatch("candidates-expand"); view.Layout(0);
+    assert(view.preview_->GetVisible() && view.preview_->updates == before + 1);
+    // Commit can run synchronously in the middle of a preview selection.
+    state.text.Update(std::u16string(units, u'e'));
+    state.preedit.clear();
+    state.candidates.clear();
+    view.Update(state);
+    assert(view.preview_->updates == before + 2);
+    view.Layout(0);
+    state.password = true;
+    state.text.clear();
+    state.exact.clear();
+    view.Update(state);
+    assert(view.exact_->values_.empty() && view.candidates_->values_.empty());
+    assert(view.candidates_->preedit_.empty() && view.preedit_->text.empty());
+    view.Layout(0);
+  }
+  std::cout << "PASS shared text through 32K, candidate press/measurement, hidden and restored content\n";
 }
 void TopologyThemeResizeAndPopup() {
   std::string dispatched;
@@ -565,7 +653,13 @@ void PenChatPortraitSharedStripAndExpansion() {
   assert(view.key_buttons_[Index(view,"language")]->GetVisible());
   assert(view.finish_buttons_[1]->GetVisible() && view.finish_buttons_[1]->bounds()==done);
   assert(view.key_buttons_[Index(view,"language")]->bounds()==globe);
+  const auto hidden_key = view.key_buttons_[Index(view,"text:q")].get();
+  const auto hidden_bounds = hidden_key->bounds_calls;
+  view.SetBoundsRect({0,0,580,1210}); view.Layout(0);
+  assert(hidden_key->bounds_calls == hidden_bounds);
   state.preedit.clear();state.candidates.clear();view.Update(state);view.Layout(0);
+  assert(hidden_key->bounds_calls > hidden_bounds);
+  view.SetBoundsRect({0,0,568,1210}); view.Layout(0);
   assert(view.finish_buttons_[0]->GetVisible() && view.official_->GetVisible());
   assert(!view.scroll_->GetVisible() && view.key_buttons_[Index(view,"text:q")]->GetVisible());
   assert(pen::LocalKeyboardButton::created==created);
@@ -689,7 +783,7 @@ void FloatingPreeditAndEmojiPages() {
     state.layout=2; state.page=1; view.Update(state);view.Layout(0);
     view.Dispatch("layout");view.Dispatch("emoji-open");view.Layout(0);
     assert(view.emoji_category_==0 && view.state_.layout==2 && view.state_.page==1);
-    state.text=u"abcd";view.Update(state);
+    state.text.Update(u"abcd");view.Update(state);
     assert(view.emoji_category_==0);
     view.Dispatch("emoji-back");view.Layout(0);
     assert(!view.emoji_category_ && view.key_actions_.front()=="text:1");
@@ -766,6 +860,7 @@ void ProtectedPortraitWidth() {
 }
 
 int main() {
+  VisibleWorkOnly();
   ProtectedPortraitWidth();
   HistoryHasReadableRows();
   ReuseShiftAndCallbacks();

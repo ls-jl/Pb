@@ -71,9 +71,6 @@ template<class T> T* RetainedRef(T* pointer) { return pointer; }
 template<class F,class... Args> auto BindOnce(F f,Args... args) {
   return [f,args...] { std::invoke(f,args...); };
 }
-template<class F,class... Args> auto BindRepeating(F f,Args... args) {
-  return [f,args...] { return std::invoke(f,args...); };
-}
 }
 namespace content {
 struct TaskRunner {
@@ -83,7 +80,6 @@ struct TaskRunner {
 };
 TaskRunner* GetUIThreadTaskRunner(std::initializer_list<int>) { static TaskRunner runner;return &runner; }
 }
-#define DCHECK_CURRENTLY_ON(thread) do {} while (false)
 #define FROM_HERE 0
 #define EXTENSION_FUNCTION_VALIDATE(condition) if (!(condition)) return RespondNow(Error("Invalid arguments"))
 class ExtensionFunction {
@@ -91,16 +87,6 @@ class ExtensionFunction {
   enum class ResponseAction { kNow,kLater };
 };
 namespace pen {
-struct DelegateData {
-  bool cancelled=false;
-  struct Callback {
-    bool* cancelled;
-    bool IsCancelled() const { return *cancelled; }
-  } callback{&cancelled};
-  base::WeakFactory<DelegateData> weak_factory{this};
-};
-DelegateData* current_delegate=nullptr;
-DelegateData* DelegateFor(content::BrowserContext*) { return current_delegate; }
 class TabFunction : public ExtensionFunction {
  public:
   explicit TabFunction(Window& window):window_(window) { window_.context_->extension=&extension_; }
@@ -144,7 +130,6 @@ class TabFunction : public ExtensionFunction {
     if (CanContinue()) window_.RunExtensionTabCommand(command_,[this](auto result) { Completed(std::move(result)); });
   }
 };
-PRODUCTION_FIND_TAB
 PRODUCTION_RUN
 PRODUCTION_SCOPE_VALID
 PRODUCTION_CAN_CONTINUE

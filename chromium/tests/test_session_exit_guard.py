@@ -12,9 +12,9 @@ PROJECT = Path(__file__).resolve().parents[2]
 
 
 def run(source=None, output=None):
-    path = PROJECT / 'chromium/embedder/pen_window_menus.cc'
-    source = source or path
-    source_bytes = source.read_bytes()
+    source_bytes = source.read_bytes() if source else b'\n'.join(
+        (PROJECT / f'chromium/embedder/pen_window_{unit}.cc').read_bytes()
+        for unit in ('toolbar', 'session'))
     text = source_bytes.decode()
     method = text[text.index('void Window::Exit(int code) {'):text.index('void Window::FinishShutdown(')]
     method = production_method(text, 'void Window::CancelToolbarVisibility(')+'\n'+method

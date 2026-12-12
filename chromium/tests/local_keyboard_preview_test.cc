@@ -3,6 +3,7 @@
 // Production class and methods are extracted unchanged by the Python runner.
 // These named boundary fakes do not implement Chromium shaping or event routing.
 #include "../embedder/pen_keyboard_performance.h"
+#include "../embedder/pen_keyboard_edit.h"
 template<class T> using raw_ptr = T*;
 #include <algorithm>
 #include <array>
@@ -501,7 +502,7 @@ class View {
 }  // namespace views
 namespace pen {
 struct LocalKeyboardState {
-  std::u16string text;
+  KeyboardTextSnapshot text;
   gfx::Range selection;
   bool dark = false, english_ui = true, password = false, busy = false, rounded_display = false;
   bool tall_display_ui = false;
@@ -548,9 +549,9 @@ struct Harness {
     host.h = 400;
     preview.host_parent = &host;
     magnifier = host.AddChildView(preview.CreateMagnifier());
-    state.text = u"alpha beta gamma";
-    state.selection = gfx::Range(state.text.size());
-    for (size_t i = 0; i <= state.text.size(); ++i) preview.text_->graphemes.push_back(i);
+    state.text.Update(u"alpha beta gamma");
+    state.selection = gfx::Range(state.text.value().size());
+    for (size_t i = 0; i <= state.text.value().size(); ++i) preview.text_->graphemes.push_back(i);
     preview.text_->words = {gfx::Range(0, 5), gfx::Range(6, 10), gfx::Range(11, 16)};
     preview.Update(state);
     preview.OnBoundsChanged({});
@@ -568,11 +569,12 @@ struct Harness {
     if (magnifier->GetVisible()) magnifier->OnPaint(canvas);
   }
   void LongContent() {
-    state.text.clear();
-    for (int line = 0; line < 20; ++line) state.text += u"line\n";
+    std::u16string lines;
+    for (int line = 0; line < 20; ++line) lines += u"line\n";
+    state.text.Update(std::move(lines));
     state.selection = gfx::Range(0);
     preview.text_->graphemes.clear();
-    for (size_t i = 0; i <= state.text.size(); ++i) preview.text_->graphemes.push_back(i);
+    for (size_t i = 0; i <= state.text.value().size(); ++i) preview.text_->graphemes.push_back(i);
     preview.text_->string_size = gfx::Size(120, 360);
     preview.Update(state);
   }
@@ -691,7 +693,7 @@ void SynchronousPreeditRefreshPreservesDrag() {
       CHECK(h.preview.selecting_);
       CHECK(h.preview.drag_ == expected);
       // Same-length committed text isolates the cancellation guard from shaping.
-      h.state.text = (++refreshes % 2) ? u"ALPHA beta gamma" : u"alpha beta gamma";
+      h.state.text.Update((++refreshes % 2) ? u"ALPHA beta gamma" : u"alpha beta gamma");
       h.state.selection = range;
       h.preview.Update(h.state);
       CHECK(h.preview.selecting_ && h.preview.drag_ == expected);
@@ -711,7 +713,7 @@ void SynchronousPreeditRefreshPreservesDrag() {
     CHECK(h.preview.drag_ == Drag::kNone && !h.preview.magnifier_);
     // Later external text changes must still cancel; selecting_ cannot stick.
     h.preview.Begin(h.At(4));
-    h.state.text = u"other beta gamma"; h.preview.Update(h.state);
+    h.state.text.Update(u"other beta gamma"); h.preview.Update(h.state);
     CHECK(h.preview.drag_ == Drag::kNone && !h.preview.hold_timer_.running);
   }
   Harness password;
@@ -1000,7 +1002,7 @@ void CapturedGripKeepsFingerOffset() {
 
 void GraphemeValidationUsesRenderTextBoundary() {
   Harness h;
-  h.state.text = u"Ae\u0301\U0001f600Z";
+  h.state.text.Update(u"Ae\u0301\U0001f600Z");
   h.preview.text_->graphemes = {0, 1, 3, 5, 6};
   h.preview.text_->words = {gfx::Range(1, 5)};
   h.Range(6, 6);
@@ -1038,7 +1040,7 @@ void PasswordNeverSelectsWordOrPaintsPlaintext() {
   CHECK(gfx::RenderText::draws.size() == 2);  // Preview plus magnifier.
   for (const auto& draw : gfx::RenderText::draws) {
     CHECK(draw.obscured && !draw.reveal.has_value());
-    CHECK(draw.visible == std::u16string(h.state.text.size(), u'*'));
+    CHECK(draw.visible == std::u16string(h.state.text.value().size(), u'*'));
     CHECK(draw.visible.find(u"alpha") == std::u16string::npos);
   }
   CHECK(h.preview.accessibility.name == u"Text preview");
@@ -1053,7 +1055,7 @@ void PasswordNeverSelectsWordOrPaintsPlaintext() {
   gfx::RenderText::draws.clear(); h.preview.OnPaint(&canvas);
   CHECK(gfx::RenderText::draws.size() == 1);
   CHECK(!gfx::RenderText::draws[0].obscured);
-  CHECK(gfx::RenderText::draws[0].visible == h.state.text);
+  CHECK(gfx::RenderText::draws[0].visible == h.state.text.value());
 }
 
 void GestureCancellationAndBlockedRecovery() {
@@ -1206,7 +1208,7 @@ void CancelHideCaptureAndSourceChanges() {
     if (cause == 1) h.preview.OnMouseCaptureLost();
     if (cause == 2) h.preview.VisibilityChanged(&h.preview, false);
     if (cause == 3) h.preview.OnBoundsChanged({});
-    if (cause == 4) { h.state.text = u"alpha beta delta"; h.preview.Update(h.state); }
+    if (cause == 4) { h.state.text.Update(u"alpha beta delta"); h.preview.Update(h.state); }
     if (cause == 5) { h.state.password = true; h.preview.Update(h.state); }
     CHECK(h.preview.drag_ == Drag::kNone && !h.preview.hold_timer_.running);
     stale_hold();
@@ -1358,6 +1360,32 @@ void MultilineConfigurationAndScrollWithoutSelection() {
     CHECK(h.preview.text_->select_range_calls == select_calls);
     CHECK(h.selections.empty() && h.actions.empty() && h.preview.text_->hits.empty());
     CHECK(!h.preview.magnifier_ && !h.magnifier->GetVisible());
+  }
+}
+void PreviewOnlySetsChangedText() {
+  for (size_t units : {8, 4096, 16384, 32768}) {
+    Harness h;
+    std::u16string value(units, u'a');
+    auto& text = *h.preview.text_;
+    text.graphemes = {0, 1, units};
+    h.state.text.Update(value);
+    h.state.selection = gfx::Range(units);
+    h.preview.Update(h.state);
+    const auto writes = text.set_text_calls;
+    for (int i = 0; i < 100; ++i) {
+      h.state.selection = i % 2 ? gfx::Range(1) : gfx::Range(units, 0);
+      h.state.can_undo = !h.state.can_undo;
+      h.state.dark = !h.state.dark;
+      h.preview.Update(h.state);
+      CHECK(text.selection() == h.state.selection);
+    }
+    CHECK(!h.state.text.Update(value));
+    h.preview.Update(h.state);
+    CHECK(text.set_text_calls == writes);
+    value[units / 2] = u'b';
+    CHECK(h.state.text.Update(value));
+    h.preview.Update(h.state);
+    CHECK(text.set_text_calls == writes + 1 && text.text() == value);
   }
 }
 void SameValuePollAndPaintPreserveManualScroll() {
@@ -1645,7 +1673,7 @@ void SiblingMagnifierCoordinatesAndSharedShaping() {
 void ScrolledMultilineMagnifierUsesActualCaret() {
   Harness h; h.LongContent();
   h.host.w = 500; h.host.h = 500; h.preview.SetBoundsRect({40, 200, 320, 100});
-  h.preview.text_->cursor_rects.assign(h.state.text.size() + 1, {6, 6, 1, 18});
+  h.preview.text_->cursor_rects.assign(h.state.text.value().size() + 1, {6, 6, 1, 18});
   h.preview.text_->cursor_rects[12] = {86, 126, 1, 18};
   h.preview.text_->hit_override = 12;
   h.preview.text_->SetDisplayOffset({0, -70});
@@ -1723,7 +1751,7 @@ void DestroyPreviewHidesLiveMagnifier() {
   preview->host_parent = &host;
   preview->SetBoundsRect({0, 200, 320, 100});
   auto* magnifier = host.AddChildView(preview->CreateMagnifier());
-  pen::LocalKeyboardState state; state.text = u"secret"; state.selection = gfx::Range(6);
+  pen::LocalKeyboardState state; state.text.Update(u"secret"); state.selection = gfx::Range(6);
   preview->text_->graphemes = {0, 1, 2, 3, 4, 5, 6}; preview->Update(state);
   preview->Begin({36, 14}); preview->hold_timer_.Advance(450);
   CHECK(magnifier->GetVisible());
@@ -1768,6 +1796,7 @@ int main(int argc, char** argv) {
       {"multiline-selection-rects-and-fixed-handle-anchor", fixture::SelectionUsesSeparateLineRects},
       {"multiline-scroll-mouse-and-gesture-without-selection", fixture::MultilineConfigurationAndScrollWithoutSelection},
       {"same-value-poll-paint-preserves-manual-scroll", fixture::SameValuePollAndPaintPreserveManualScroll},
+      {"preview-only-sets-changed-text-through-32k", fixture::PreviewOnlySetsChangedText},
       {"stale-selection-poll-preserves-optimistic-drag", fixture::StaleSelectionPollPreservesOptimisticDrag},
       {"optimistic-selection-timeout-after-release", fixture::OptimisticSelectionTimeoutAfterRelease},
       {"active-drag-stale-poll-after-timeout-no-jump", fixture::ActiveDragStalePollAfterTimeoutDoesNotJump},
