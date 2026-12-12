@@ -27,6 +27,13 @@
     }
     const mobileSpace = u.hostname === 'm.bilibili.com' && /^\/space\/(\d{1,20})\/?$/.exec(pathname)
     if (mobileSpace) return { kind: 'space', mid: mobileSpace[1], tab: 'video' }
+    // Articles and dynamics (read/cv... jumps here); other /read pages stay with the site.
+    const main = u.hostname === 'www.bilibili.com' || u.hostname === 'm.bilibili.com'
+    // Bangumi and other PGC (film, documentary, ...) episodes.
+    const pgc = main && /^\/bangumi\/play\/(ss|ep)(\d{1,15})\/?$/.exec(pathname)
+    if (pgc && Number(pgc[2]) > 0) return pgc[1] === 'ep' ? { kind: 'bangumi', episode: pgc[2] } : { kind: 'bangumi', season: pgc[2] }
+    const opus = main && /^\/opus\/(\d{1,20})\/?$/.exec(pathname)
+    if (opus) return { kind: 'opus', id: opus[1] }
     const video = /^\/video\/(BV[0-9A-Za-z]{10})\/?$/.exec(pathname)
     if (video) return { kind: 'video', bvid: video[1], part: Math.max(1, Math.min(1000, Math.floor(Number(u.searchParams.get('p')) || 1))) }
     const typed = u.hostname === 'search.bilibili.com' && /^\/(all|video|bangumi|pgc|live|upuser|article)?\/?$/.exec(pathname)
@@ -44,6 +51,8 @@
     if (!r) return null
     if (r.kind === 'video') return 'https://www.bilibili.com/video/' + r.bvid + '/' + (r.part > 1 ? '?p=' + r.part : '')
     if (r.kind === 'live') return 'https://live.bilibili.com/' + r.room
+    if (r.kind === 'opus') return 'https://www.bilibili.com/opus/' + r.id
+    if (r.kind === 'bangumi') return 'https://www.bilibili.com/bangumi/play/' + (r.episode ? 'ep' + r.episode : 'ss' + r.season)
     if (r.kind === 'space') return 'https://space.bilibili.com/' + r.mid + (r.tab === 'dynamic' ? '/dynamic' : r.tab === 'lists' ? '/lists' : '')
     if (r.kind === 'search') return 'https://search.bilibili.com/' + searchPath(r.type) + '?keyword=' + encodeURIComponent(r.keyword) + '&order=' + encodeURIComponent(r.order)
     return 'https://www.bilibili.com/' + (r.kind === 'me' ? '?pb_bili_view=me' : r.kind === 'settings' ? '?pb_bili_view=settings' : '')
@@ -102,7 +111,11 @@
   }
   function count(value) {
     const n = Number(value)
-    return !Number.isFinite(n) || n < 0 ? '' : n >= 10000 ? (n / 10000).toFixed(n >= 100000 ? 0 : 1) + '万' : String(Math.floor(n))
+    if (!Number.isFinite(n) || n < 0) return ''
+    if (n < 10000) return String(Math.floor(n))
+    const wan = (n / 10000).toFixed(n >= 100000 ? 0 : 1)
+    // 9999.9万 would round to "10000万": switch to 亿 there.
+    return Number(wan) >= 10000 ? (n / 1e8).toFixed(n >= 1e9 ? 0 : 1) + '亿' : wan + '万'
   }
   function duration(value) {
     if (typeof value === 'string' && /^\d{1,3}:\d{2}(?::\d{2})?$/.test(value)) return value
@@ -269,7 +282,25 @@
       offset: /^\d{1,30}$/.test(String(data?.offset || '')) ? String(data.offset) : '', more: !!data?.has_more }
   }
   // Kinds rendered over the real site page (kept beneath); the others use app.html.
-  function sitePage(kind) { return kind === 'video' || kind === 'space' || kind === 'live' }
+  function sitePage(kind) { return ['video', 'space', 'live', 'opus', 'bangumi'].includes(kind) }
+  // PGC season (/pgc/view/web/season): info and the main episode list.
+  function bangumi(result, episode = '') {
+    const episodes = (Array.isArray(result?.episodes) ? result.episodes : []).slice(0, 2000).flatMap((row, index) => {
+      const id = numericId(row?.id ?? row?.ep_id)
+      if (!id) return []
+      const label = text(row.title, 40).trim()
+      return [{ id, aid: numericId(row.aid), title: /^\d+(\.\d+)?$/.test(label) ? '第' + label + (result?.type === 2 ? '集' : '话') : label || String(index + 1),
+        longTitle: text(row.long_title, 120).trim(), badge: text(row.badge, 12).trim(), url: 'https://www.bilibili.com/bangumi/play/ep' + id }]
+    })
+    const wanted = numericId(episode) || numericId(result?.user_status?.progress?.last_ep_id)
+    const current = episodes.find(row => row.id === wanted) || episodes[0] || null
+    const stat = result?.stat || {}
+    return { season: numericId(result?.season_id), title: text(result?.season_title || result?.title, 120).trim(), cover: thumbnail(result?.cover),
+      description: text(result?.evaluate, 2000).trim(), rating: Number(result?.rating?.score) > 0 ? String(result.rating.score) : '',
+      styles: (Array.isArray(result?.styles) ? result.styles : []).slice(0, 6).map(v => text(v, 12)).filter(Boolean).join(' · '),
+      kind: text(result?.type_name || '', 12), views: count(stat.views), danmakus: count(stat.danmakus), followers: count(stat.favorites ?? stat.follow),
+      episodes, current }
+  }
   // Live room: /room/v1/Room/get_info and the anchor's /get_anchor_in_room.
   function liveRoom(info, anchor) {
     const user = anchor?.info || {}
@@ -287,7 +318,7 @@
     return u.protocol === 'https:' && (u.hostname === 'bilibili.com' || u.hostname.endsWith('.bilibili.com')) &&
       !/^(api|passport-api|s1|i\d)\./.test(u.hostname) && !route(u.href)
   }
-  const api = { hosts, bvid, route, shellPage, sitePage, liveRoom, searchTypes, searchItems, spaceProfile, collections, dynamics, spaceVideos, canonical, appSource, lightURL, desktopUA, text, picture, thumbnail, count, duration, cards, markupListing, markupCards, signedQuery, dialogAction, ago }
+  const api = { hosts, bvid, route, shellPage, sitePage, liveRoom, bangumi, searchTypes, searchItems, spaceProfile, collections, dynamics, spaceVideos, canonical, appSource, lightURL, desktopUA, text, picture, thumbnail, count, duration, cards, markupListing, markupCards, signedQuery, dialogAction, ago }
   if (typeof module !== 'undefined' && module.exports) module.exports = api
   else Object.defineProperty(scope, 'PbBiliCore', { value: api, configurable: true })
 })(globalThis)

@@ -217,6 +217,13 @@
     }
   }
   function activate() {
+    // Site pages may mount before <body> is parsed; the watcher needs it.
+    if (!appMode && !document.body) {
+      const later = () => { if (current()) activate() }
+      document.addEventListener('DOMContentLoaded', later, { once: true })
+      disposers.push(() => document.removeEventListener('DOMContentLoaded', later))
+      return
+    }
     recovery?.remove(); recovery = null
     host.style.visibility = ''
     ownedOnce = true
@@ -738,13 +745,9 @@
       player?.removeAttribute('data-pb-bili-touch'); overlay.remove()
     } }
   }
-  async function watch(r) {
-    const token = epoch
-    const slot = h('div', { class: 'player-slot', 'aria-label': 'B站官方播放器' }, [h('div', { class: 'slot-loading' }, [h('span', { class: 'spinner' }), h('span', { text: '正在准备播放器' })])])
-    const details = h('section', { class: 'details', 'aria-busy': 'true' }, [h('div', { class: 'line title' }), h('div', { class: 'line' }), h('div', { class: 'line short' })])
-    // Related videos and comments share one tab bar under the details.
-    const related = h('section', { class: 'panel related', 'aria-label': '推荐视频' }, Array.from({ length: 3 }, () =>
-      h('div', { class: 'related-item skeleton', 'aria-hidden': 'true' }, [h('div', { class: 'related-cover' }), h('div', { class: 'related-main' }, [h('div', { class: 'line' }), h('div', { class: 'line short' })])])))
+  // Comment panel shared by video and bangumi pages: sort chips, paging,
+  // and a cap that trims old rows while keeping the reading position.
+  function commentSection(sideOf, tabsOf, token) {
     const comments = h('section', { class: 'panel comments', 'aria-label': '评论区', hidden: '' })
     const sort = h('div', { class: 'chips small', role: 'group', 'aria-label': '评论排序' })
     let order = 'hot'
@@ -754,29 +757,12 @@
       h('div', { class: 'comment-main' }, [h('div', { class: 'line short' }), h('div', { class: 'line' })])])))
     const more = button('加载更多评论', () => load(false), { class: 'more' }); more.hidden = true
     comments.append(h('div', { class: 'comment-head' }, [sort]), commentRows, status, more)
-    const tabs = h('div', { class: 'side-tabs', role: 'tablist', 'aria-label': '推荐与评论' })
-    const side = h('div', { class: 'side' }, [details, tabs, related, comments])
-    let commentsStarted = false
-    for (const [key, label, panel] of [['related', '推荐', related], ['comments', '评论', comments]]) {
-      const tab = h('button', { type: 'button', class: 'side-tab', role: 'tab', 'aria-selected': String(key === 'related') }, key === 'comments' ? [label, commentCount] : [label])
-      tab.addEventListener('click', () => {
-        const top = tabs.offsetTop, pinned = side.scrollTop > top
-        related.hidden = key !== 'related'; comments.hidden = key !== 'comments'
-        for (const child of tabs.children) child.setAttribute('aria-selected', String(child === tab))
-        // Keep the tab bar where it was instead of jumping to the old offset.
-        if (pinned) side.scrollTop = top
-        if (key === 'comments' && !commentsStarted) { commentsStarted = true; load(false) }
-      })
-      tabs.append(tab)
-    }
-    main.replaceChildren(h('div', { class: 'watch' }, [slot, side]))
-    resize.observe(slot)
     let page = 1, busy = false, aid = ''
     async function load(reset) {
       if (busy || !current() || !aid) return
       busy = true; more.disabled = true
       for (const chip of sort.children) chip.disabled = true
-      if (reset) { page = 1; commentRows.replaceChildren(); if (side.scrollTop > tabs.offsetTop) side.scrollTop = tabs.offsetTop }
+      if (reset) { page = 1; commentRows.replaceChildren(); if (sideOf().scrollTop > tabsOf().offsetTop) sideOf().scrollTop = tabsOf().offsetTop }
       try {
         const response = await send('comments', { aid, page, order })
         if (!current() || token !== epoch) return
@@ -784,13 +770,13 @@
         const rows = response.replies || []
         for (const row of rows.slice(0, 20)) commentRows.append(renderComment(row, aid))
         if (commentRows.children.length > 80) {
-          const top = side.getBoundingClientRect().top + tabs.offsetHeight
+          const top = sideOf().getBoundingClientRect().top + tabsOf().offsetHeight
           const anchor = [...commentRows.children].find(node => node.getBoundingClientRect().bottom > top)
           const old = [...commentRows.children].slice(0, 20)
           const selection = shadow.getSelection?.() || document.getSelection()
           if (anchor && !old.includes(anchor) && !old.some(node => node.contains(shadow.activeElement) || node.contains(selection?.anchorNode) || node.contains(selection?.focusNode))) {
             const previous = anchor.getBoundingClientRect().top
-            old.forEach(node => node.remove()); side.scrollTop += anchor.getBoundingClientRect().top - previous
+            old.forEach(node => node.remove()); sideOf().scrollTop += anchor.getBoundingClientRect().top - previous
           }
         }
         status.textContent = rows.length ? '' : page === 1 ? '暂无评论，或需要在原版完成登录' : '已显示全部评论'
@@ -807,6 +793,37 @@
       }, { class: 'chip', 'aria-pressed': String(key === order) })
       sort.append(chip)
     }
+    let started = false
+    return { element: comments, count: commentCount,
+      start() { if (!started) { started = true; load(false) } },
+      setAid(value) { aid = value; page = 1; if (started) load(true) },
+      clear() { commentRows.replaceChildren(); status.textContent = '' } }
+  }
+  async function watch(r) {
+    const token = epoch
+    const slot = h('div', { class: 'player-slot', 'aria-label': 'B站官方播放器' }, [h('div', { class: 'slot-loading' }, [h('span', { class: 'spinner' }), h('span', { text: '正在准备播放器' })])])
+    const details = h('section', { class: 'details', 'aria-busy': 'true' }, [h('div', { class: 'line title' }), h('div', { class: 'line' }), h('div', { class: 'line short' })])
+    // Related videos and comments share one tab bar under the details.
+    const related = h('section', { class: 'panel related', 'aria-label': '推荐视频' }, Array.from({ length: 3 }, () =>
+      h('div', { class: 'related-item skeleton', 'aria-hidden': 'true' }, [h('div', { class: 'related-cover' }), h('div', { class: 'related-main' }, [h('div', { class: 'line' }), h('div', { class: 'line short' })])])))
+    const commentArea = commentSection(() => side, () => tabs, token)
+    const comments = commentArea.element, commentCount = commentArea.count
+    const tabs = h('div', { class: 'side-tabs', role: 'tablist', 'aria-label': '推荐与评论' })
+    const side = h('div', { class: 'side' }, [details, tabs, related, comments])
+    for (const [key, label, panel] of [['related', '推荐', related], ['comments', '评论', comments]]) {
+      const tab = h('button', { type: 'button', class: 'side-tab', role: 'tab', 'aria-selected': String(key === 'related') }, key === 'comments' ? [label, commentCount] : [label])
+      tab.addEventListener('click', () => {
+        const top = tabs.offsetTop, pinned = side.scrollTop > top
+        related.hidden = key !== 'related'; comments.hidden = key !== 'comments'
+        for (const child of tabs.children) child.setAttribute('aria-selected', String(child === tab))
+        // Keep the tab bar where it was instead of jumping to the old offset.
+        if (pinned) side.scrollTop = top
+        if (key === 'comments') commentArea.start()
+      })
+      tabs.append(tab)
+    }
+    main.replaceChildren(h('div', { class: 'watch' }, [slot, side]))
+    resize.observe(slot)
     async function loadRelated() {
       try {
         const rows = await send('related', { bvid: r.bvid })
@@ -931,14 +948,13 @@
       try {
         const data = await send('details', { bvid: r.bvid })
         if (!current() || token !== epoch) return
-        stamp('data'); fill(data); aid = String(data.aid)
+        stamp('data'); fill(data); commentArea.setAid(String(data.aid))
         await loadRelated()
-        if (commentsStarted) await load(false)
       } catch (error) {
         if (!current() || token !== epoch) return
         details.removeAttribute('aria-busy')
         details.replaceChildren(stateView('circle-alert', error.message, [button('重试', () => { details.replaceChildren(); loadDetails() }, { class: 'primary' })], true))
-        commentRows.replaceChildren(); status.textContent = ''
+        commentArea.clear()
       }
     })()
     const actionTimer = setInterval(syncActions, 5000)
@@ -954,6 +970,197 @@
       } catch (error) { if (current() && token === epoch) notify(error.message) }
     })()
     await Promise.all([detailsReady, playerReady])
+  }
+  // Bangumi / PGC episode: the official player as on video pages; season
+  // info and the episode list from the worker; episodes open by URL.
+  async function bangumi(r) {
+    const token = epoch, stale = () => !current() || token !== epoch
+    const slot = h('div', { class: 'player-slot', 'aria-label': 'B站官方播放器' }, [h('div', { class: 'slot-loading' }, [h('span', { class: 'spinner' }), h('span', { text: '正在准备播放器' })])])
+    const details = h('section', { class: 'details', 'aria-busy': 'true' }, [h('div', { class: 'line title' }), h('div', { class: 'line' }), h('div', { class: 'line short' })])
+    const episodes = h('section', { class: 'panel episodes', 'aria-label': '选集' }, [message('正在加载选集')])
+    const tabs = h('div', { class: 'side-tabs', role: 'tablist', 'aria-label': '选集与评论' })
+    let side = null
+    const commentArea = commentSection(() => side, () => tabs, token)
+    side = h('div', { class: 'side' }, [details, tabs, episodes, commentArea.element])
+    for (const [key, label, panel] of [['episodes', '选集', episodes], ['comments', '评论', commentArea.element]]) {
+      const tab = h('button', { type: 'button', class: 'side-tab', role: 'tab', 'aria-selected': String(key === 'episodes') }, key === 'comments' ? [label, commentArea.count] : [label])
+      tab.addEventListener('click', () => {
+        const top = tabs.offsetTop, pinned = side.scrollTop > top
+        episodes.hidden = key !== 'episodes'; commentArea.element.hidden = key !== 'comments'
+        for (const child of tabs.children) child.setAttribute('aria-selected', String(child === tab))
+        if (pinned) side.scrollTop = top
+        if (key === 'comments') commentArea.start()
+      })
+      tabs.append(tab)
+    }
+    main.replaceChildren(h('div', { class: 'watch' }, [slot, side]))
+    resize.observe(slot)
+    const detailsReady = (async function loadSeason() {
+      try {
+        const data = await send('bangumi', r.episode ? { episode: r.episode } : { season: r.season })
+        if (stale()) return
+        stamp('data')
+        const ep = data.current
+        details.removeAttribute('aria-busy')
+        const description = data.description ? h('p', { class: 'description', 'data-clamped': '', text: data.description }) : null
+        const expand = description ? button('展开简介', () => {
+          const open = description.toggleAttribute('data-clamped'); expand.textContent = open ? '展开简介' : '收起简介'
+        }, { class: 'text-button' }) : null
+        details.replaceChildren(...[
+          h('h1', { class: 'video-title', text: data.title || '番剧' }),
+          ep ? h('p', { class: 'episode-now', text: ep.title + (ep.longTitle ? ' ' + ep.longTitle : '') }) : null,
+          h('p', { class: 'stats' }, [data.rating ? h('span', { class: 'rating', text: data.rating + ' 分' }) : null,
+            data.views ? h('span', {}, [icon('circle-play'), data.views]) : null, data.danmakus ? h('span', { text: data.danmakus + ' 弹幕' }) : null,
+            data.followers ? h('span', { text: data.followers + ' 追番' }) : null, data.styles ? h('span', { text: data.styles }) : null]),
+          description, expand].filter(Boolean))
+        if (data.title) document.title = data.title + (ep ? ' ' + ep.title : '') + ' - 哔哩哔哩'
+        if (!data.episodes.length) episodes.replaceChildren(message('暂无可选剧集'))
+        else {
+          const grid = h('div', { class: 'episode-grid' }, data.episodes.map(row => h('a', {
+            class: 'episode', href: link(row.url), 'aria-current': row.id === ep?.id ? 'true' : null, title: row.title + (row.longTitle ? ' ' + row.longTitle : '') }, [
+            h('span', { class: 'episode-title', text: row.title }), row.longTitle ? h('span', { class: 'episode-long', text: row.longTitle }) : null,
+            row.badge ? h('span', { class: 'episode-badge', text: row.badge }) : null])))
+          episodes.replaceChildren(grid)
+        }
+        if (ep?.aid) commentArea.setAid(ep.aid)
+      } catch (error) {
+        if (stale()) return
+        details.removeAttribute('aria-busy')
+        details.replaceChildren(stateView('circle-alert', error.message, [button('重试', () => { details.replaceChildren(); loadSeason() }, { class: 'primary' }), button('返回原版', original)], true))
+        episodes.replaceChildren(); commentArea.clear()
+      }
+    })()
+    const playerReady = (async () => {
+      try {
+        const root = await waitPlayer()
+        if (stale()) return
+        player = root; mark(player, 'data-pb-bili-player')
+        slot.replaceChildren()
+        touch = touchPlayer(); disposers.push(() => { touch?.dispose(); touch = null })
+        activate(); stamp('player')
+      } catch (error) { if (!stale()) notify(error.message) }
+    })()
+    await Promise.all([detailsReady, playerReady])
+  }
+  // Article / dynamic reader (/opus/{id}): the site renders the page beneath;
+  // the reader shows a sanitized copy (text structure and hdslb pictures
+  // only, no site markup, styles, scripts or handlers).
+  function readerContent(source) {
+    const out = document.createDocumentFragment(), blocks = { P: 'p', H1: 'h2', H2: 'h2', H3: 'h3', H4: 'h4', H5: 'h4', H6: 'h4', BLOCKQUOTE: 'blockquote', UL: 'ul', OL: 'ol', LI: 'li', PRE: 'pre' }
+    const inline = { STRONG: 'strong', B: 'strong', EM: 'em', I: 'em', S: 's', DEL: 's', U: 'u', CODE: 'code', SUP: 'sup', SUB: 'sub' }
+    let budget = 6000
+    const imageOf = node => {
+      const candidates = [...node.querySelectorAll('img, source')].flatMap(n => [n.getAttribute('src'), ...(n.getAttribute('srcset') || '').split(',').map(v => v.trim().split(/\s+/)[0])])
+      for (const value of candidates) {
+        const url = core.picture(value || '')
+        if (url) { const u = new URL(url); u.pathname = u.pathname.replace(/@.*$/, '') + '@720w.webp'; return u.href }
+      }
+      return ''
+    }
+    const walk = (node, into) => {
+      for (const child of node.childNodes) {
+        if (--budget < 0) return
+        if (child.nodeType === 3) { if (child.data) into.append(child.data); continue }
+        if (child.nodeType !== 1 || child.matches('svg, script, style, template, noscript, button, input, .bili-album__watch, .opus-more')) continue
+        if (child.matches('.opus-text-rich-emoji')) {
+          const img = child.querySelector('img'), src = core.picture(img?.getAttribute('src') || '')
+          if (src) into.append(h('img', { class: 'emoji', src, alt: core.text(img.alt, 20), referrerpolicy: 'no-referrer' }))
+          else into.append(core.text(img?.alt || '', 20))
+          continue
+        }
+        if (child.matches('.opus-para-pic, figure, .bili-album, picture') || child.tagName === 'IMG') {
+          const pictures = child.matches('.bili-album') || child.querySelector('.bili-album__preview__picture') ? [...child.querySelectorAll('.bili-album__preview__picture')] : [child]
+          for (const item of pictures.slice(0, 30)) {
+            const src = item.tagName === 'IMG' ? (() => { const u = core.picture(item.getAttribute('src') || ''); return u ? u.replace(/@[^/]*$/, '') + '@720w.webp' : '' })() : imageOf(item)
+            if (src) out.append(h('img', { class: 'reader-img', src, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' }))
+          }
+          const caption = child.querySelector('figcaption')?.textContent.trim()
+          if (caption) out.append(h('p', { class: 'quiet reader-caption', text: core.text(caption, 200) }))
+          continue
+        }
+        if (child.tagName === 'BR') { into.append(h('br')); continue }
+        if (child.tagName === 'A') {
+          const href = child.getAttribute('href') || '', target = (() => { try { return new URL(href, location.href) } catch (_) { return null } })()
+          const safe = target && target.protocol === 'https:' && (target.hostname === 'bilibili.com' || target.hostname.endsWith('.bilibili.com') || target.hostname === 'b23.tv')
+          const node = safe ? h('a', { href: link(target.href) }) : h('span')
+          walk(child, node); into.append(node); continue
+        }
+        const block = blocks[child.tagName], tag = inline[child.tagName]
+        if (block) {
+          const node = h(block); walk(child, node)
+          if (node.textContent.trim() || node.querySelector('img')) into.append(node)
+        } else if (tag) { const node = h(tag); walk(child, node); into.append(node) }
+        else walk(child, into)
+      }
+    }
+    walk(source, out)
+    return out
+  }
+  async function reader(r) {
+    const token = epoch, stale = () => !current() || token !== epoch
+    const scroll = h('div', { class: 'scroll page reader' })
+    const article = h('article', { class: 'reader-article', 'aria-busy': 'true' }, [h('div', { class: 'line title' }), h('div', { class: 'line' }), h('div', { class: 'line' }), h('div', { class: 'line short' })])
+    scroll.append(article); main.replaceChildren(scroll)
+    const waitContent = () => new Promise((resolve, reject) => {
+      const find = () => document.querySelector('.opus-module-content')
+      const found = find(); if (found) { resolve(found); return }
+      const observer = new MutationObserver(() => { const node = find(); if (node) { clearTimeout(timer); observer.disconnect(); resolve(node) } })
+      const timer = setTimeout(() => { observer.disconnect(); reject(new Error('原站没有返回正文，可能已删除、需要登录或验证')) }, 20000)
+      observer.observe(document.documentElement, { childList: true, subtree: true })
+      disposers.push(() => { clearTimeout(timer); observer.disconnect() })
+    })
+    try {
+      const content = await waitContent()
+      // Let the site finish this module before copying it.
+      await new Promise(resolve => setTimeout(resolve, 300))
+      if (stale()) return
+      activate()
+      stamp('data')
+      const title = core.text(document.querySelector('.opus-module-title')?.textContent || '', 200).trim()
+      const authorNode = document.querySelector('.opus-module-author')
+      const name = core.text(authorNode?.querySelector('.opus-module-author__name')?.textContent || '', 80).trim()
+      const time = core.text(authorNode?.querySelector('.opus-module-author__pub__text, .opus-module-author__pub')?.textContent || '', 60).trim()
+      const face = authorNode?.querySelector('.opus-module-author__avatar img')?.getAttribute('src') || ''
+      const mid = /space\.bilibili\.com\/(\d{1,20})/.exec(authorNode?.querySelector('a[href*="space.bilibili.com"]')?.href || '')?.[1]
+      const owner = spaceLink(mid)
+      const authorBits = [avatar(face, 'small'), h('div', {}, [h('p', { class: 'owner-name', text: name || 'UP 主' }), time ? h('p', { class: 'quiet', text: time }) : null])]
+      // Like / favourite / share act through the site's own side toolbar.
+      const actions = h('div', { class: 'actions reader-actions' })
+      const proxies = [['like', '点赞', 'thumbs-up'], ['favorite', '收藏', 'star'], ['forward', '转发', 'share-2'], ['comment', '评论', 'message-square']]
+      const syncActions = () => {
+        for (const node of actions.children) {
+          const site = document.querySelector('.side-toolbar__action.' + node.dataset.key)
+          const value = core.text(site?.textContent || '', 20).trim()
+          node.querySelector('.count').textContent = /^\d/.test(value) ? value : node.dataset.label
+          node.setAttribute('aria-pressed', String(!!site?.matches('.is-active, .active, [class*="--active"]')))
+        }
+      }
+      for (const [key, label, image] of proxies) {
+        const node = h('button', { type: 'button', class: 'action', 'data-key': key, 'data-label': label, 'aria-label': label }, [icon(image), h('span', { class: 'count', text: label })])
+        node.addEventListener('click', () => {
+          if (key === 'comment') { toast('评论请在原版页面查看'); return }
+          const site = document.querySelector('.side-toolbar__action.' + key)
+          if (!site) { toast('原站按钮尚未就绪，请稍后再试'); return }
+          nativeIntent = performance.now() + 7000; site.click()
+          setTimeout(syncActions, 800); setTimeout(syncActions, 2500)
+        })
+        actions.append(node)
+      }
+      const body = h('div', { class: 'reader-body' }, [readerContent(content)])
+      article.removeAttribute('aria-busy')
+      article.replaceChildren(...(title ? [h('h1', { class: 'reader-title', text: title })] : []),
+        h('div', { class: 'owner-row reader-author' }, [owner ? h('a', { class: 'owner-link', href: owner }, authorBits) : h('div', { class: 'owner-link' }, authorBits)]),
+        body, actions)
+      if (!title) document.title = (name ? name + ' 的动态' : '动态') + ' - 哔哩哔哩'
+      syncActions()
+      const actionTimer = setInterval(syncActions, 5000); disposers.push(() => clearInterval(actionTimer))
+      if (!body.textContent.trim() && !body.querySelector('img')) body.replaceChildren(stateView('circle-alert', '这篇内容没有可显示的正文', [button('返回原版', original)]))
+    } catch (error) {
+      if (stale()) return
+      article.removeAttribute('aria-busy')
+      article.replaceChildren(stateView('circle-alert', error.message, [button('重试', () => location.reload(), { class: 'primary' }), button('返回原版', original)], true))
+      if (document.body) activate()
+    }
   }
   // Live room: the site's live player stays in place (shown in the slot);
   // room data comes from the worker, chat is mirrored from the site's list.
@@ -1441,6 +1648,8 @@
     else if (r.kind === 'video') await watch(r)
     else if (r.kind === 'space') await space(r)
     else if (r.kind === 'live') await live(r)
+    else if (r.kind === 'opus') await reader(r)
+    else if (r.kind === 'bangumi') await bangumi(r)
     else await account(r.kind)
   }
   // Touches on the original site (outside the add-on) count as user intent

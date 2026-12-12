@@ -41,10 +41,16 @@ async function configure() {
     // Live rooms keep the desktop site (its player and chat).
     { id: 8, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
       regexFilter: '^https://live\\.bilibili\\.com/(h5/)?[0-9]+/?(\\?|$)', resourceTypes: ['main_frame'] } },
+    // Articles and dynamics (/opus/{id}) keep the desktop page under the reader.
+    { id: 9, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
+      regexFilter: '^https://(www|m)\\.bilibili\\.com/([a-zA-Z-]+/)?opus/[0-9]+/?(\\?|$)', resourceTypes: ['main_frame'] } },
+    // Bangumi / PGC episodes keep the official player.
+    { id: 14, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
+      regexFilter: '^https://(www|m)\\.bilibili\\.com/([a-zA-Z-]+/)?bangumi/play/(ss|ep)[0-9]+/?(\\?|$)', resourceTypes: ['main_frame'] } },
   ]
   // Earlier builds kept redirects 10-12 (and rule 6) as session rules.
   await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [6, 10, 11, 12] })
-  await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12], addRules: planned })
+  await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14], addRules: planned })
   await chrome.declarativeNetRequest.updateEnabledRulesets(enabled ? { enableRulesetIds: ['light_pages'] } : { disableRulesetIds: ['light_pages'] })
   return enabled
 }
@@ -75,6 +81,14 @@ async function fetchData(path, params, signal, sign = false) {
   if ((path.endsWith('/search/type') && !Array.isArray(value.data?.result)) ||
       (path.endsWith('/feed/rcmd') && !Array.isArray(value.data?.item))) throw new Error('B 站列表数据暂不可用，请重试或返回原版')
   return value.data
+}
+// PGC endpoints answer { code, result } instead of { code, data }.
+async function fetchResult(path, params, signal) {
+  const url = new URL(path, 'https://api.bilibili.com')
+  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value))
+  const value = JSON.parse(await fetchText(url, signal))
+  if (value.code !== 0) throw new Error(fail(Number(value.code)))
+  return value.result
 }
 async function fetchText(url, signal) {
   const response = await fetch(url, { credentials: 'include', signal, redirect: 'error', cache: 'no-store' })
@@ -144,6 +158,12 @@ async function execute(message, sender, signal) {
   if (message.op === 'related' && core.bvid(message.bvid)) {
     const rows = await fetchData('/x/web-interface/archive/related', { bvid: message.bvid }, signal)
     return core.cards(Array.isArray(rows) ? rows : []).slice(0, 40)
+  }
+  if (message.op === 'bangumi') {
+    const season = String(message.season || ''), episode = String(message.episode || '')
+    if (!/^\d{1,15}$/.test(season || episode)) throw new Error('无效番剧标识')
+    const result = await fetchResult('/pgc/view/web/season', season ? { season_id: season } : { ep_id: episode }, signal)
+    return core.bangumi(result, episode)
   }
   if (message.op === 'liveRoom') {
     const room = String(message.room || '')

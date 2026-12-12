@@ -29,7 +29,7 @@ test('worker scopes native document IDs, rejects fetch proxies and retires cance
   vm.runInContext(fs.readFileSync(path.join(root, 'background.js'), 'utf8'), context)
   await vm.runInContext('ready', context)
   const installed = rules.flatMap(value => value.addRules || [])
-  assert.equal(installed.length, 8)
+  assert.equal(installed.length, 10)
   assert.ok(installed.every(rule => rule.action.type !== 'redirect'), 'redirects belong to the static ruleset')
   // Earlier builds' session redirects and dynamic rules are retired.
   assert.equal(JSON.stringify(rules.find(value => value.scope === 'session').removeRuleIds), '[6,10,11,12]')
@@ -38,9 +38,11 @@ test('worker scopes native document IDs, rejects fetch proxies and retires cance
   for (const url of ['https://www.bilibili.com/', 'https://m.bilibili.com/search?keyword=a', 'https://www.bilibili.com/zh-Hans/video/BV1FR1azREux/',
     'https://www.bilibili.com/video/BV1FR1azREux/?p=2', 'https://search.bilibili.com/all?keyword=b', 'https://search.bilibili.com/zh-Hans/all?keyword=b',
     'https://space.bilibili.com/42', 'https://space.bilibili.com/zh-Hans/42/dynamic', 'https://space.bilibili.com/42/upload/video?x=1', 'https://m.bilibili.com/space/42',
-    'https://live.bilibili.com/7', 'https://live.bilibili.com/h5/7?x=1']) assert.ok(documentRules.some(r => r.test(url)))
-  for (const url of ['https://www.bilibili.com/bangumi/play/ep1', 'https://www.bilibili.com/video/av123',
-    'https://space.bilibili.com/', 'https://space.bilibili.com/42/favlist', 'https://space.bilibili.com/42x', 'https://live.bilibili.com/', 'https://live.bilibili.com/p/eden/area-tags', 'https://search.bilibili.com/all-else', 'https://www.bilibili.com.evil.test/']) assert.ok(!documentRules.some(r => r.test(url)))
+    'https://live.bilibili.com/7', 'https://live.bilibili.com/h5/7?x=1', 'https://www.bilibili.com/opus/608843809283632851', 'https://m.bilibili.com/opus/1?a=b',
+    'https://www.bilibili.com/bangumi/play/ss28747', 'https://www.bilibili.com/zh-Hans/bangumi/play/ep307247?from=x', 'https://m.bilibili.com/bangumi/play/ep1']) assert.ok(documentRules.some(r => r.test(url)))
+  for (const url of ['https://www.bilibili.com/bangumi/media/md1', 'https://www.bilibili.com/video/av123',
+    'https://space.bilibili.com/', 'https://space.bilibili.com/42/favlist', 'https://space.bilibili.com/42x', 'https://live.bilibili.com/', 'https://live.bilibili.com/p/eden/area-tags', 'https://www.bilibili.com/opus/', 'https://www.bilibili.com/read/cv1', 'https://search.bilibili.com/all-else', 'https://www.bilibili.com.evil.test/']) assert.ok(!documentRules.some(r => r.test(url)))
+  for (const url of ['https://www.bilibili.com/bangumi/play/ss', 'https://www.bilibili.com/bangumi/media/md1']) assert.ok(!documentRules.some(r => r.test(url)), url)
   const sender = { id: 'test-extension', tab: { id: 1 }, documentId: 'ABCDEFAB-1234-ABCD-1234-ABCDEF123456', url: 'https://www.bilibili.com/' }
   const call = message => new Promise(resolve => listeners.message(message, sender, resolve))
   const bootstrap = await call({ op: 'bootstrap' })
@@ -102,7 +104,7 @@ test('worker scopes native document IDs, rejects fetch proxies and retires cance
     assert.equal(core.appSource(target, 'chrome-extension://test-extension/app.html'), core.canonical(url))
   }
   for (const url of ['https://www.bilibili.com/video/BV1FR1azREux/', 'https://www.bilibili.com/zh-Hans/video/BV1FR1azREux/',
-    'https://www.bilibili.com/bangumi/play/ep1', 'https://search.bilibili.com/photo', 'https://search.bilibili.com/articles', 'https://www.bilibili.com/vi', 'https://space.bilibili.com/'])
+    'https://www.bilibili.com/bangumi/media/md1', 'https://search.bilibili.com/photo', 'https://search.bilibili.com/articles', 'https://www.bilibili.com/vi', 'https://space.bilibili.com/'])
     assert.ok(!redirects.some(rule => new RegExp(rule.condition.regexFilter).test(url)))
   await appCall({ op: 'listingMarkup', kind: 'search', keyword: 'new', order: 'pubdate', page: 2, id: '8' })
   assert.equal(new URL(requested.at(-1)).pathname, '/zh-Hans/video')

@@ -11,7 +11,7 @@ test('canonical routes preserve video, part and keyword but reject unrelated sit
   assert.equal(core.route('https://www.bilibili.com/#pb/me').kind, 'me')
   assert.equal(core.route('https://www.bilibili.com/?pb_bili_view=settings').kind, 'settings')
   assert.equal(core.canonical('https://m.bilibili.com/?pb_bili_view=me'), 'https://www.bilibili.com/?pb_bili_view=me')
-  for (const url of ['http://www.bilibili.com/', 'https://www.bilibili.com.evil.test/', 'https://space.bilibili.com/1/favlist', 'https://space.bilibili.com/', 'https://space.bilibili.com/1/fans/follow', 'https://www.bilibili.com/bangumi/play/ep1', 'file:///etc/passwd']) assert.equal(core.route(url), null)
+  for (const url of ['http://www.bilibili.com/', 'https://www.bilibili.com.evil.test/', 'https://space.bilibili.com/1/favlist', 'https://space.bilibili.com/', 'https://space.bilibili.com/1/fans/follow', 'https://www.bilibili.com/bangumi/media/md1', 'file:///etc/passwd']) assert.equal(core.route(url), null)
 })
 test('desktop identity uses the current engine version', () => {
   assert.match(core.desktopUA('Mozilla/5.0 Android Dictpen Chrome/150.0.7871.256 Mobile Safari/537.36'), /Chrome\/150\.0\.0\.0 Safari/)
@@ -70,7 +70,7 @@ test('locale-prefixed site paths keep the same routes as bare paths', () => {
     ['https://search.bilibili.com/zh-Hans/all?keyword=a&order=click', 'https://search.bilibili.com/all?keyword=a&order=click'],
     ['https://www.bilibili.com/en/video/BV1FR1azREux/?p=3', 'https://www.bilibili.com/video/BV1FR1azREux/?p=3']])
     assert.equal(core.canonical(localized), core.canonical(bare))
-  for (const url of ['https://www.bilibili.com/vi', 'https://www.bilibili.com/zh-Hans/bangumi/play/ep1', 'https://www.bilibili.com/zh-Hansx'])
+  for (const url of ['https://www.bilibili.com/vi', 'https://www.bilibili.com/zh-Hans/bangumi/media/md1', 'https://www.bilibili.com/zh-Hansx'])
     assert.equal(core.route(url), null)
 })
 test('site dialogs: unsolicited login prompts close, user-initiated or unclosable ones are lifted', () => {
@@ -130,8 +130,8 @@ test('uploader space pages route, canonicalize and normalize', () => {
   assert.equal(site.total, 152); assert.equal(site.cards[0].duration, '00:37'); assert.equal(site.cards[0].views, '5187')
 })
 test('every other Bilibili page gets the navigation shell', () => {
-  for (const url of ['https://live.bilibili.com/', 'https://live.bilibili.com/p/eden/area-tags', 'https://www.bilibili.com/bangumi/play/ss1', 'https://www.bilibili.com/read/cv5', 'https://t.bilibili.com/',
-    'https://message.bilibili.com/', 'https://space.bilibili.com/42/favlist', 'https://m.bilibili.com/bangumi/play/ep1', 'https://passport.bilibili.com/login']) assert.ok(core.shellPage(url), url)
+  for (const url of ['https://live.bilibili.com/', 'https://live.bilibili.com/p/eden/area-tags', 'https://www.bilibili.com/bangumi/media/md1', 'https://www.bilibili.com/read/cv5', 'https://t.bilibili.com/',
+    'https://message.bilibili.com/', 'https://space.bilibili.com/42/favlist', 'https://www.bilibili.com/cheese/play/ss1', 'https://passport.bilibili.com/login']) assert.ok(core.shellPage(url), url)
   for (const url of ['https://www.bilibili.com/', 'https://www.bilibili.com/video/BV1FR1azREux/', 'https://space.bilibili.com/42', 'https://live.bilibili.com/7', 'https://search.bilibili.com/all?keyword=a',
     'https://api.bilibili.com/x', 'http://live.bilibili.com/7', 'https://bilibili.com.evil.test/', 'https://evilbilibili.com/', 'not a url']) assert.ok(!core.shellPage(url), url)
 })
@@ -146,4 +146,30 @@ test('live rooms route and normalize', () => {
   assert.equal(room.title, 't'); assert.equal(room.status, 'live'); assert.equal(room.area, '单机游戏 · 主机游戏'); assert.equal(room.description, 'hi')
   assert.equal(room.uid, '9'); assert.equal(room.anchor.name, 'a'); assert.match(room.anchor.face, /^https:/)
   assert.equal(core.liveRoom({ live_status: 0 }, null).status, 'off')
+})
+
+test('articles and dynamics route to the reader', () => {
+  assert.deepEqual({ ...core.route('https://www.bilibili.com/opus/608843809283632851') }, { kind: 'opus', id: '608843809283632851' })
+  assert.equal(core.canonical('https://m.bilibili.com/opus/5'), 'https://www.bilibili.com/opus/5')
+  assert.equal(core.route('https://search.bilibili.com/opus/5'), null); assert.equal(core.route('https://www.bilibili.com/opus/x'), null)
+  assert.ok(core.sitePage('opus')); assert.ok(!core.shellPage('https://www.bilibili.com/opus/5')); assert.ok(core.shellPage('https://www.bilibili.com/read/cv5'))
+})
+
+test('bangumi episodes route and normalize', () => {
+  assert.deepEqual({ ...core.route('https://www.bilibili.com/zh-Hans/bangumi/play/ep307247?from=x') }, { kind: 'bangumi', episode: '307247' })
+  assert.deepEqual({ ...core.route('https://m.bilibili.com/bangumi/play/ss28747') }, { kind: 'bangumi', season: '28747' })
+  assert.equal(core.canonical('https://m.bilibili.com/bangumi/play/ss28747'), 'https://www.bilibili.com/bangumi/play/ss28747')
+  assert.equal(core.route('https://www.bilibili.com/bangumi/play/ep0'), null)
+  const season = { season_id: 28747, season_title: '凡人', type: 4, evaluate: 'e', rating: { score: 9.8 }, styles: ['仙侠'], stat: { views: 123456, danmakus: 10, favorites: 5 },
+    user_status: { progress: { last_ep_id: 2 } },
+    episodes: [{ id: 1, aid: 11, title: '1', long_title: 'a' }, { id: 2, aid: 12, title: '2', badge: '会员' }, { id: 'x' }, { ep_id: 3, title: 'PV' }] }
+  const b = core.bangumi(season)
+  assert.equal(b.episodes.length, 3); assert.equal(b.current.id, '2'); assert.equal(b.episodes[0].title, '第1话'); assert.equal(b.episodes[2].title, 'PV')
+  assert.equal(b.episodes[1].url, 'https://www.bilibili.com/bangumi/play/ep2'); assert.equal(b.rating, '9.8'); assert.equal(b.views, core.count(123456))
+  assert.equal(core.bangumi(season, '1').current.aid, '11'); assert.equal(core.bangumi({ ...season, type: 2 }).episodes[0].title, '第1集')
+  assert.equal(core.bangumi(null).current, null)
+})
+
+test('large counts use 亿', () => {
+  assert.equal(core.count(7794740000), '78亿'); assert.equal(core.count(123456789), '1.2亿'); assert.equal(core.count(99999999), '1.0亿'); assert.equal(core.count(99940000), '9994万')
 })
