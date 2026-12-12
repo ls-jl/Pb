@@ -22,7 +22,7 @@ async function configure() {
     { id: 1, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
       regexFilter: '^https://(www|m|search)\\.bilibili\\.com/' + locale.replace('/)?', '/?)?') + '(\\?|$)', resourceTypes: ['main_frame'] } },
     { id: 2, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
-      requestDomains: ['api.bilibili.com'], initiatorDomains: ['www.bilibili.com', 'm.bilibili.com', 'search.bilibili.com', chrome.runtime.id], resourceTypes: ['xmlhttprequest'] } },
+      requestDomains: ['api.bilibili.com', 'api.live.bilibili.com'], initiatorDomains: ['www.bilibili.com', 'm.bilibili.com', 'search.bilibili.com', 'space.bilibili.com', 'live.bilibili.com', chrome.runtime.id], resourceTypes: ['xmlhttprequest'] } },
     { id: 3, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
       regexFilter: '^https://(www|m)\\.bilibili\\.com/' + locale + 'video/BV[^/?]+/?(\\?|$)', resourceTypes: ['main_frame'] } },
     { id: 4, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
@@ -30,14 +30,33 @@ async function configure() {
     // MSE CDN requests must use the same identity as the page and play API.
     // Only Bilibili-initiated media requests to its video CDN are affected.
     { id: 5, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
-      requestDomains: ['bilivideo.com', 'bilivideo.cn'], initiatorDomains: ['www.bilibili.com', 'm.bilibili.com', 'search.bilibili.com'],
+      requestDomains: ['bilivideo.com', 'bilivideo.cn'], initiatorDomains: ['www.bilibili.com', 'm.bilibili.com', 'search.bilibili.com', 'live.bilibili.com'],
       resourceTypes: ['media', 'xmlhttprequest'] } },
     { id: 6, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
       requestDomains: ['www.bilibili.com', 'search.bilibili.com'], initiatorDomains: [chrome.runtime.id], resourceTypes: ['xmlhttprequest'] } },
+    // Uploader pages (profile, videos, collections, dynamics) keep the desktop site.
+    { id: 7, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
+      // Kept small: Chromium skips regexes over 2 KB compiled (bounded repeats grow fast).
+      regexFilter: '^https://(space\\.bilibili\\.com/([a-zA-Z-]+/)?[0-9]+(/upload)?(/video|/lists|/dynamic)?|m\\.bilibili\\.com/space/[0-9]+)/?(\\?|$)', resourceTypes: ['main_frame'] } },
+    // Live rooms keep the desktop site (its player and chat).
+    { id: 8, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
+      regexFilter: '^https://live\\.bilibili\\.com/(h5/)?[0-9]+/?(\\?|$)', resourceTypes: ['main_frame'] } },
+    // Articles and dynamics (/opus/{id}) keep the desktop page under the reader.
+    { id: 9, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
+      regexFilter: '^https://(www|m)\\.bilibili\\.com/([a-zA-Z-]+/)?opus/[0-9]+/?(\\?|$)', resourceTypes: ['main_frame'] } },
+    // Bangumi / PGC episodes keep the official player.
+    { id: 14, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
+      regexFilter: '^https://(www|m)\\.bilibili\\.com/([a-zA-Z-]+/)?bangumi/play/(ss|ep)[0-9]+/?(\\?|$)', resourceTypes: ['main_frame'] } },
+    // The login page keeps the desktop form (QR code, password, SMS) under the add-on.
+    { id: 15, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
+      regexFilter: '^https://passport\\.bilibili\\.com/(login|pc/passport/login|h5-app/passport/login)/?(\\?|$)', resourceTypes: ['main_frame'] } },
+    // The profile editor (nickname, sign, avatar) keeps the desktop setting page.
+    { id: 17, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
+      regexFilter: '^https://account\\.bilibili\\.com/account/(setting|face/upload)/?(\\?|$)', resourceTypes: ['main_frame'] } },
   ]
   // Earlier builds kept redirects 10-12 (and rule 6) as session rules.
   await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [6, 10, 11, 12] })
-  await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [1, 2, 3, 4, 5, 6, 10, 11, 12], addRules: planned })
+  await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 17], addRules: planned })
   await chrome.declarativeNetRequest.updateEnabledRulesets(enabled ? { enableRulesetIds: ['light_pages'] } : { disableRulesetIds: ['light_pages'] })
   return enabled
 }
@@ -50,7 +69,7 @@ reconfigure()
 chrome.runtime.onInstalled.addListener(reconfigure)
 chrome.runtime.onStartup.addListener(reconfigure)
 function fail(code) {
-  if ([-101, -111].includes(code)) return '需要登录，请使用官方登录入口'
+  if ([-101, -111].includes(code)) return '需要登录，可在“我”页面登录'
   if ([-352, -412, -509].includes(code)) return 'B 站暂时限制了请求，请稍后重试或返回原版完成验证'
   if (code === 62002) return '视频暂不可用'
   return 'B 站请求未成功（' + code + '）'
@@ -63,9 +82,19 @@ async function fetchData(path, params, signal, sign = false) {
   if (value.code !== 0 && !(path === '/x/web-interface/nav' && value.code === -101 && value.data))
     throw new Error(fail(Number(value.code)))
   if (value.data?.v_voucher) throw new Error('B 站要求验证，请重试或返回原版完成验证')
+  // An empty search omits result instead of sending [].
+  if (path.endsWith('/search/type') && value.data && value.data.result == null && Number(value.data.numResults) === 0) value.data.result = []
   if ((path.endsWith('/search/type') && !Array.isArray(value.data?.result)) ||
       (path.endsWith('/feed/rcmd') && !Array.isArray(value.data?.item))) throw new Error('B 站列表数据暂不可用，请重试或返回原版')
   return value.data
+}
+// PGC endpoints answer { code, result } instead of { code, data }.
+async function fetchResult(path, params, signal) {
+  const url = new URL(path, 'https://api.bilibili.com')
+  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value))
+  const value = JSON.parse(await fetchText(url, signal))
+  if (value.code !== 0) throw new Error(fail(Number(value.code)))
+  return value.result
 }
 async function fetchText(url, signal) {
   const response = await fetch(url, { credentials: 'include', signal, redirect: 'error', cache: 'no-store' })
@@ -115,8 +144,12 @@ async function execute(message, sender, signal) {
   if (message.op === 'search') {
     const keyword = String(message.keyword || '').trim().slice(0, 100)
     if (!keyword) throw new Error('请输入搜索内容')
-    const order = ['totalrank', 'click', 'pubdate'].includes(message.order) ? message.order : 'totalrank'
-    return fetchData('/x/web-interface/wbi/search/type', { search_type: 'video', keyword, order, page, page_size: 12 }, signal, true)
+    const type = core.searchTypes.includes(message.type) ? message.type : 'video'
+    const searchType = { video: 'video', bangumi: 'media_bangumi', pgc: 'media_ft', live: 'live_room', upuser: 'bili_user', article: 'article' }[type]
+    // Sorting applies to videos only; other types use the site's default.
+    const order = type === 'video' && ['totalrank', 'click', 'pubdate'].includes(message.order) ? message.order : 'totalrank'
+    const data = await fetchData('/x/web-interface/wbi/search/type', { search_type: searchType, keyword, order, page, page_size: 12 }, signal, true)
+    return { ...data, result: core.searchItems(type, data.result) }
   }
   if (message.op === 'account') {
     // nav returns -101 for anonymous clients, while its data still carries WBI
@@ -127,7 +160,72 @@ async function execute(message, sender, signal) {
         space: data.isLogin && /^\d{1,20}$/.test(String(data.mid)) ? 'https://space.bilibili.com/' + data.mid : '' }
     } catch (error) { if (error.message.startsWith('需要登录')) return { loggedIn: false }; throw error }
   }
+  if (message.op === 'accountHome') {
+    let nav
+    try { nav = await fetchData('/x/web-interface/nav', {}, signal) } catch (error) { if (error.message.startsWith('需要登录')) return { loggedIn: false }; throw error }
+    if (nav?.isLogin !== true) return { loggedIn: false }
+    // Counts and daily rewards are extras: the page still shows without them.
+    const [stat, reward] = await Promise.all([fetchData('/x/web-interface/nav/stat', {}, signal).catch(() => null),
+      fetchData('/x/member/web/exp/reward', {}, signal).catch(() => null)])
+    return core.accountHome(nav, stat, reward)
+  }
   if (message.op === 'details' && core.bvid(message.bvid)) return fetchData('/x/web-interface/view', { bvid: message.bvid }, signal)
+  if (message.op === 'related' && core.bvid(message.bvid)) {
+    const rows = await fetchData('/x/web-interface/archive/related', { bvid: message.bvid }, signal)
+    return core.cards(Array.isArray(rows) ? rows : []).slice(0, 40)
+  }
+  if (message.op === 'bangumi') {
+    const season = String(message.season || ''), episode = String(message.episode || '')
+    if (!/^\d{1,15}$/.test(season || episode)) throw new Error('无效番剧标识')
+    const result = await fetchResult('/pgc/view/web/season', season ? { season_id: season } : { ep_id: episode }, signal)
+    return core.bangumi(result, episode)
+  }
+  if (message.op === 'liveRoom') {
+    const room = String(message.room || '')
+    if (!/^\d{1,15}$/.test(room)) throw new Error('无效直播间')
+    const live = async (path, params) => {
+      const url = new URL(path, 'https://api.live.bilibili.com')
+      for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value)
+      const value = JSON.parse(await fetchText(url, signal))
+      if (value.code !== 0) throw new Error(fail(Number(value.code)))
+      return value.data
+    }
+    const [info, anchor] = await Promise.all([live('/room/v1/Room/get_info', { room_id: room }),
+      live('/live_user/v1/UserInfo/get_anchor_in_room', { roomid: room }).catch(() => null)])
+    return core.liveRoom(info, anchor)
+  }
+  if (typeof message.op === 'string' && message.op.startsWith('space')) {
+    const mid = String(message.mid || '')
+    if (!/^\d{1,20}$/.test(mid)) throw new Error('无效 UP 主标识')
+    if (message.op === 'spaceProfile') {
+      const [card, stat] = await Promise.all([fetchData('/x/web-interface/card', { mid, photo: 'false' }, signal),
+        fetchData('/x/relation/stat', { vmid: mid }, signal).catch(() => null)])
+      return core.spaceProfile(card, stat)
+    }
+    if (message.op === 'spaceVideos') {
+      // The signed space search needs browser fingerprint fields; this
+      // listing does not. It sorts by date or by plays.
+      const data = await fetchData('/x/series/recArchivesByKeywords', { mid, keywords: '', ps: 12, pn: page, orderby: message.order === 'click' ? 'views' : 'senddate' }, signal)
+      return { cards: core.cards(data.archives), total: Number(data.page?.total) || 0 }
+    }
+    if (message.op === 'spaceLists') {
+      const data = await fetchData('/x/polymer/web-space/seasons_series_list', { mid, page_num: page, page_size: 10 }, signal)
+      return { lists: core.collections(data), total: Number(data.items_lists?.page?.total) || 0 }
+    }
+    if (message.op === 'spaceListVideos') {
+      const id = String(message.id || '')
+      if (!/^\d{1,20}$/.test(id)) throw new Error('无效合集标识')
+      const data = message.kind === 'series'
+        ? await fetchData('/x/series/archives', { mid, series_id: id, pn: page, ps: 12, sort: 'desc' }, signal)
+        : await fetchData('/x/polymer/web-space/seasons_archives_list', { mid, season_id: id, page_num: page, page_size: 12, sort_reverse: 'false' }, signal)
+      return { cards: core.cards(data.archives), total: Number(data.page?.total ?? data.page?.count) || 0 }
+    }
+    if (message.op === 'spaceDynamics') {
+      const offset = String(message.offset || '')
+      if (offset && !/^\d{1,30}$/.test(offset)) throw new Error('无效动态位置')
+      return core.dynamics(await fetchData('/x/polymer/web-dynamic/v1/feed/space', { host_mid: mid, offset, timezone_offset: -480, features: 'itemOpusStyle' }, signal))
+    }
+  }
   if (message.op === 'comments' || message.op === 'replies') {
     if (!/^\d{1,20}$/.test(String(message.aid))) throw new Error('无效视频标识')
     if (message.op === 'replies' && !/^\d{1,20}$/.test(String(message.root))) throw new Error('无效评论标识')

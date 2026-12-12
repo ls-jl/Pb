@@ -21,11 +21,11 @@
   "action": {
    "type": "redirect",
    "redirect": {
-    "regexSubstitution": "chrome-extension://jfpjoamibgicgjeciekphcomefcdiloc/app.html?route=search&\\1"
+    "regexSubstitution": "chrome-extension://jfpjoamibgicgjeciekphcomefcdiloc/app.html?route=search&type=\\1&\\2"
    }
   },
   "condition": {
-   "regexFilter": "^https://search\\.bilibili\\.com/(?:(?:zh-Hans|zh-Hant|zh-CN|zh-TW|zh-HK|en|en-US|ja|ko)/)?(?:all|video)?(?:\\?(.*))?$",
+   "regexFilter": "^https://search\\.bilibili\\.com/(?:(?:zh-Hans|zh-Hant|zh-CN|zh-TW|zh-HK|en|en-US|ja|ko)/)?(all|video|bangumi|pgc|live|upuser|article)?/?(?:\\?(.*))?$",
    "resourceTypes": [
     "main_frame"
    ]
@@ -58,6 +58,22 @@
   },
   "condition": {
    "regexFilter": "^https://(?:www|m)\\.bilibili\\.com/video/(BV[0-9A-Za-z]{10})/?(\\?.*)?$",
+   "resourceTypes": [
+    "main_frame"
+   ]
+  }
+ },
+ {
+  "id": 16,
+  "priority": 2,
+  "action": {
+   "type": "redirect",
+   "redirect": {
+    "regexSubstitution": "chrome-extension://jfpjoamibgicgjeciekphcomefcdiloc/app.html?route=account"
+   }
+  },
+  "condition": {
+   "regexFilter": "^https://account\\.bilibili\\.com/account/home/?$",
    "resourceTypes": [
     "main_frame"
    ]

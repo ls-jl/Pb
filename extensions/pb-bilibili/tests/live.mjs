@@ -63,7 +63,7 @@ try {
           emptyTitles: root && [...root.querySelectorAll('.card-title')].filter(node => !node.textContent.trim()).length,
           nav: box(root?.querySelector('.nav')), main: box(root?.querySelector('main')), grid: box(root?.querySelector('.grid')),
           gridColumns: root?.querySelector('.grid') && getComputedStyle(root.querySelector('.grid')).gridTemplateColumns,
-          watch: box(root?.querySelector('.watch')), details: box(root?.querySelector('.details')), comments: box(root?.querySelector('.comments')),
+          watch: box(root?.querySelector('.watch')), side: box(root?.querySelector('.side')),
           slot: box(root?.querySelector('.player-slot')), player: box(document.querySelector('[data-pb-bili-player]')),
           videos: [...document.querySelectorAll('video')].map(v => ({ ready: v.readyState, paused: v.paused, currentTime: v.currentTime, muted: v.muted, error: v.error?.code || null, rect: box(v) })),
         }
@@ -91,7 +91,11 @@ try {
       assert.ok(r.cards > 0 && r.images.every(img => img.complete && img.width > 0), 'Real video thumbnails did not load')
       assert.equal(r.emptyTitles, 0, 'A placeholder was shown as a video')
     }
-    if (r.width > r.height && r.name === 'video') assert.ok(r.details.width >= r.comments.width && r.comments.width >= r.width * .3, 'Watch columns are unbalanced')
+    // Landscape watch: the player fills the left column top to bottom.
+    if (r.width > r.height && r.name === 'video') {
+      assert.ok(Math.abs(r.slot.height - r.watch.height) <= 1, 'Player does not fill the column height')
+      assert.ok(r.side.width >= r.width * .3, 'Side column is too narrow')
+    }
   }
   for (const r of records.filter(r => r.kind === 'page' && r.name === 'video')) {
     const v = r.videos[0]?.rect, slot = r.slot

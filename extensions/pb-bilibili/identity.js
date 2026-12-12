@@ -6,9 +6,14 @@
   // Same locale prefixes as core.route (/zh-Hans, /zh-Hans/all, ...).
   const pathname = location.pathname.replace(/^\/(?:zh-Hans|zh-Hant|zh-CN|zh-TW|zh-HK|en|en-US|ja|ko)(?=\/|$)/, '') || '/'
   const video = /^\/video\/BV[0-9A-Za-z]{10}\/?$/.test(pathname)
-  const managed = pathname === '/' || video ||
-    (location.hostname === 'search.bilibili.com' && ['/all', '/video'].includes(pathname)) ||
-    (location.hostname === 'm.bilibili.com' && /^\/search\/?$/.test(pathname))
+  const main = ['www.bilibili.com', 'm.bilibili.com', 'search.bilibili.com'].includes(location.hostname)
+  const managed = main && (pathname === '/' || video || /^\/(opus\/\d{1,20}|bangumi\/play\/(ss|ep)\d{1,15})\/?$/.test(pathname)) ||
+    (location.hostname === 'search.bilibili.com' && /^\/(all|video|bangumi|pgc|live|upuser|article)\/?$/.test(pathname)) ||
+    (location.hostname === 'm.bilibili.com' && /^\/(search|space\/\d{1,20})\/?$/.test(pathname)) ||
+    (location.hostname === 'space.bilibili.com' && /^\/\d{1,20}(\/(upload\/video|video|lists|dynamic))?\/?$/.test(pathname)) ||
+    (location.hostname === 'live.bilibili.com' && /^\/(h5\/)?\d{1,15}\/?$/.test(pathname)) ||
+    (location.hostname === 'passport.bilibili.com' && /^\/(login|pc\/passport\/login|h5-app\/passport\/login)\/?$/.test(pathname)) ||
+    (location.hostname === 'account.bilibili.com' && /^\/account\/(setting|face\/upload)\/?$/.test(pathname) && !/[?&]pb_bili_original=/.test(location.search))
   if (!managed) return
   try { if (sessionStorage.getItem('pb-bili-original') === '1') return } catch (_) {}
   const restorers = []
@@ -69,6 +74,33 @@
       return Reflect.apply(original, this, args)
     } })
     restorers.push(() => descriptor ? Object.defineProperty(history, method, descriptor) : delete history[method])
+  }
+  // Uploader pages: pass on a read-only copy of the two list responses the
+  // site itself requests (its own signed video listing and dynamics feed),
+  // so the add-on renders exactly what the site received. Nothing else is
+  // forwarded and nothing is requested on the extension's behalf.
+  if (location.hostname === 'space.bilibili.com') {
+    const watched = /^\/x\/(?:space\/wbi\/arc\/search|polymer\/web-dynamic\/v1\/feed\/space)$/
+    const received = [], nativeFetch = window.fetch
+    const deliver = detail => document.dispatchEvent(new CustomEvent('pb-bili-site-data', { detail }))
+    const wrapped = function (input, init) {
+      const pending = Reflect.apply(nativeFetch, this, arguments)
+      try {
+        const url = new URL(input instanceof Request ? input.url : String(input), location.href)
+        if (url.hostname === 'api.bilibili.com' && watched.test(url.pathname)) pending.then(response => response.clone().json()).then(body => {
+          if (body?.code !== 0 || !body.data) return
+          const q = url.searchParams
+          const detail = JSON.stringify({ path: url.pathname, mid: q.get('mid') || q.get('host_mid') || '', pn: q.get('pn') || '',
+            order: q.get('order') || '', offset: q.get('offset') || '', data: body.data })
+          received.push(detail); if (received.length > 6) received.shift()
+          deliver(detail)
+        }).catch(() => {})
+      } catch (_) {}
+      return pending
+    }
+    Object.defineProperty(window, 'fetch', { configurable: true, writable: true, value: wrapped })
+    restorers.push(() => { if (window.fetch === wrapped) window.fetch = nativeFetch })
+    document.addEventListener('pb-bili-site-data-request', () => received.forEach(deliver))
   }
   addEventListener('popstate', historyChange)
   document.addEventListener('pb-bili-restore-identity', () => {

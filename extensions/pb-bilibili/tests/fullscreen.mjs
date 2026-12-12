@@ -71,11 +71,16 @@ for (const scheme of schemes) for (const [width, height] of sizes) {
       if (!(await state()).paused) await overlay.getByRole('button', { name: '暂停', exact: true }).tap()
       await page.waitForFunction(() => document.querySelector('video').paused)
       await video.evaluate(v => { v.currentTime = Math.min(20, v.duration / 4) }); await page.waitForTimeout(300)
+      // Double tap anywhere (sides included) toggles playback; it never seeks.
       const t0 = (await state()).time
-      await tap(s.x + s.w * .85, s.y + s.h * .35); await page.waitForTimeout(80); await tap(s.x + s.w * .85, s.y + s.h * .35)
-      await page.waitForTimeout(400)
-      const t1 = (await state()).time
-      assert.ok(t1 >= t0 + 9 && t1 <= t0 + 11, `Double tap seek ${t0} -> ${t1}`)
+      const doubleTap = async x => { await tap(s.x + s.w * x, s.y + s.h * .35); await page.waitForTimeout(80); await tap(s.x + s.w * x, s.y + s.h * .35); await page.waitForTimeout(700) }
+      await doubleTap(.85)
+      const afterRight = await state()
+      assert.equal(afterRight.paused, false, 'Double tap on the right did not play'); assert.ok(afterRight.time < t0 + 3, `Double tap seeked ${t0} -> ${afterRight.time}`)
+      await doubleTap(.15)
+      const afterLeft = await state()
+      assert.equal(afterLeft.paused, true, 'Double tap on the left did not pause'); assert.ok(afterLeft.time >= t0 - .5, `Double tap seeked back ${t0} -> ${afterLeft.time}`)
+      const t1 = afterLeft.time
       // Horizontal drag scrubs and seeks on release.
       await page.waitForTimeout(400)
       const y = s.y + s.h * .4
@@ -96,7 +101,7 @@ for (const scheme of schemes) for (const [width, height] of sizes) {
       assert.equal(held, 2); assert.equal(released, rate0)
       await page.waitForTimeout(200); await reveal()
       await page.screenshot({ path: path.join(out, `touch-${mode}-${tag}.png`) })
-      add(`gestures-${mode}-${tag}`, { doubleTap: [t0, t1], drag: [t1, t2], preview, longPress: [rate0, held, released] })
+      add(`gestures-${mode}-${tag}`, { doubleTap: [t0, afterRight.paused, afterLeft.paused, t1], drag: [t1, t2], preview, longPress: [rate0, held, released] })
       if (mode === 'full') {
         await overlay.getByRole('button', { name: '播放选项', exact: true }).tap(); await page.waitForTimeout(500)
         await page.screenshot({ path: path.join(out, `touch-sheet-${tag}.png`) })
