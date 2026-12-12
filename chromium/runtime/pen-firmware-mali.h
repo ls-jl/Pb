@@ -58,9 +58,6 @@ inline const FirmwareMaliStack* FirmwareMaliFromReceipt(std::string_view receipt
     if(receipt.substr(identity.size())==stack.ready)return &stack;
   return nullptr;
 }
-inline bool FirmwareMaliReceipt(std::string_view receipt, std::string_view identity) {
-  return FirmwareMaliFromReceipt(receipt,identity)!=nullptr;
-}
 
 template <class Match>
 const FirmwareMaliStack* SelectFirmwareMali(long pageSize,Match match) {
@@ -71,10 +68,6 @@ const FirmwareMaliStack* SelectFirmwareMali(long pageSize,Match match) {
     if(compatible)return &stack;
   }
   return nullptr;
-}
-template <class Match>
-bool FirmwareMaliCompatible(long pageSize,Match match) {
-  return SelectFirmwareMali(pageSize,match)!=nullptr;
 }
 
 inline std::string FirmwareMaliPreload(const std::string& root,

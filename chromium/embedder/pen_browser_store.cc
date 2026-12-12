@@ -607,15 +607,6 @@ int64_t BrowserStore::RecordVisit(int64_t profile, const std::string& url, const
   if (!Execute("COMMIT")) { Execute("ROLLBACK"); return -1; }
   return id;
 }
-bool BrowserStore::UpdateVisitTitle(int64_t id, const std::string& title) {
-  if (id == 0) return true;
-  auto statement = Prepare(database_.get(), "UPDATE visits SET title=?1 WHERE id=?2");
-  if (!statement) return Fail("visit_title_prepare", sqlite3_errcode(database_.get()));
-  Bind(statement.get(), 1, title);
-  sqlite3_bind_int64(statement.get(), 2, id);
-  int code = sqlite3_step(statement.get());
-  return code == SQLITE_DONE || Fail("visit_title", code);
-}
 bool BrowserStore::UpdateVisit(int64_t profile, int64_t id, const std::string& url,
                                const std::string& title) {
   if (profile == 0 || id <= 0) return true;

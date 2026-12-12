@@ -20,19 +20,19 @@ template<class Rect> void Check(pen::ScreenSafety s,Rect r) {
 }
 int main(int argc,char**argv) {
   assert(argc==2);
-  using pen::platform::ReadRoundedDisplay;
+  using pen::platform::ReadDisplayUiProfile;
   using pen::platform::RoundedDisplayModel;
   assert(RoundedDisplayModel("Rockchip RK3562 Y07 DDR4 Board"));
   for(auto text:{"RK3562 Y02 DDR4","RK3562 Y02-1 DDR4","RK3562 Orange DDR4","Y07","RK3562 Y07Pro DDR4",""})
     assert(!RoundedDisplayModel(text));
   const std::string path=std::string(argv[1])+"/model";
-  assert(!ReadRoundedDisplay(path.c_str()));
+  assert(!ReadDisplayUiProfile(path.c_str()).rounded);
   {std::ofstream f(path,std::ios::binary);f<<"Rockchip RK3562 Y07 DDR4 Board"<<'\0';}
-  assert(ReadRoundedDisplay(path.c_str()));
+  assert(ReadDisplayUiProfile(path.c_str()).rounded);
   const auto link=path+"-link";assert(!symlink(path.c_str(),link.c_str()));
-  assert(!ReadRoundedDisplay(link.c_str()));
+  assert(!ReadDisplayUiProfile(link.c_str()).rounded);
   {std::ofstream f(path);f<<"RK3562 Y07 "<<std::string(4097,'x');}
-  assert(!ReadRoundedDisplay(path.c_str()));
+  assert(!ReadDisplayUiProfile(path.c_str()).rounded);
   unlink(path.c_str());unlink(link.c_str());
   for(auto size:{std::pair{568,1210},std::pair{1210,568}}) {
     pen::ScreenSafety safety{size.first,size.second,true};

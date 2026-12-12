@@ -99,7 +99,6 @@ class BrowserStore {
   int64_t RecordVisit(int64_t profile, const std::string& url, const std::string& title);
   bool UpdateVisit(int64_t profile, int64_t visit, const std::string& url,
                    const std::string& title);
-  bool UpdateVisitTitle(int64_t visit, const std::string& title);
   bool ListPages(int64_t profile, bool bookmarks, int offset, int limit,
                  std::vector<StoredPage>*);
   bool ReadPageWindow(int64_t profile, bool bookmarks, int offset, int page_size,

@@ -44,8 +44,8 @@ int main()
         const auto& rect = scene.reserved[0];
         assert(rect.x == expected[r][0] && rect.y == expected[r][1] &&
             rect.width == expected[r][2] && rect.height == expected[r][3]);
-        assert(pen_host_rect_contains(&rect, rect.x, rect.y));
-        assert(!pen_host_rect_contains(&rect, rect.x + rect.width, rect.y));
+        assert(pen_host_rect_touches(&rect, rect.x, rect.y));
+        assert(!pen_host_rect_touches(&rect, rect.x + rect.width + 1, rect.y));
     }
     config.rotation = 180; config.width = 568; config.height = 1210;
     for (int fault = 0; fault < 10; ++fault) {
@@ -88,20 +88,21 @@ int main()
     int fd = mkstemp(path); assert(fd >= 0 && !fchmod(fd, 0600));
     assert(write(fd, &scene, sizeof(scene)) == sizeof(scene));
     struct pen_host_scene read{};
-    assert(pen_host_scene_load(path, session.c_str(), 1000001, 568, 1210, &read));
-    assert(!pen_host_scene_load(path, session.c_str(), 1500001, 568, 1210, &read));
-    assert(!pen_host_scene_load(path, session.c_str(), 999999, 568, 1210, &read));
-    assert(!pen_host_scene_load(path, std::string(32,'b').c_str(), 1000001, 568, 1210, &read));
-    assert(!pen_host_scene_load(path, session.c_str(), 1000001, 1210, 568, &read));
+    assert(pen_host_scene_read(path, &read));
+    assert(pen_host_scene_valid(&read, session.c_str(), 1000001, 568, 1210));
+    assert(!pen_host_scene_valid(&read, session.c_str(), 1500001, 568, 1210));
+    assert(!pen_host_scene_valid(&read, session.c_str(), 999999, 568, 1210));
+    assert(!pen_host_scene_valid(&read, std::string(32,'b').c_str(), 1000001, 568, 1210));
+    assert(!pen_host_scene_valid(&read, session.c_str(), 1000001, 1210, 568));
     assert(!fchmod(fd, 0644));
-    assert(!pen_host_scene_load(path, session.c_str(), 1000001, 568, 1210, &read));
+    assert(!pen_host_scene_read(path, &read));
     assert(!fchmod(fd, 0600));
     assert(write(fd, "x", 1) == 1);
-    assert(!pen_host_scene_load(path, session.c_str(), 1000001, 568, 1210, &read));
+    assert(!pen_host_scene_read(path, &read));
     assert(!ftruncate(fd, sizeof(scene)));
     std::string link = std::string(path) + ".link";
     assert(!symlink(path, link.c_str()));
-    assert(!pen_host_scene_load(link.c_str(), session.c_str(), 1000001, 568, 1210, &read));
+    assert(!pen_host_scene_read(link.c_str(), &read));
     unlink(link.c_str()); close(fd); unlink(path);
     scene.opacity_count = 2;
     assert(!pen_host_scene_valid(&scene, session.c_str(), 1000001, 568, 1210));

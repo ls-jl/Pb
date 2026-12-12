@@ -25,16 +25,16 @@ int main() {
   using namespace pen::gpu;
   unsigned matched = 0;
   auto match = [&](const FirmwareLibrary&) { ++matched; return true; };
-  assert(!FirmwareMaliCompatible(65536, match));
+  assert(!SelectFirmwareMali(65536, match));
   assert(matched == 0);
-  assert(FirmwareMaliCompatible(4096, match));
+  assert(SelectFirmwareMali(4096, match));
   assert(matched == std::size(kFirmwareMali));
-  assert(!FirmwareMaliCompatible(4096,
+  assert(!SelectFirmwareMali(4096,
       [](const FirmwareLibrary& library) { return std::string_view(library.soname) != "/usr/lib/libgbm.so.1"; }));
-  assert(FirmwareMaliReceipt(identity + kFirmwareMaliReady, identity));
-  assert(!FirmwareMaliReceipt(identity + "gpu", identity));
-  assert(!FirmwareMaliReceipt(session + "\n1\n123\n" + kFirmwareMaliReady, identity));
-  assert(!FirmwareMaliReceipt(identity + kFirmwareMaliReady + "\n", identity));
+  assert(FirmwareMaliFromReceipt(identity + kFirmwareMaliReady, identity));
+  assert(!FirmwareMaliFromReceipt(identity + "gpu", identity));
+  assert(!FirmwareMaliFromReceipt(session + "\n1\n123\n" + kFirmwareMaliReady, identity));
+  assert(!FirmwareMaliFromReceipt(identity + kFirmwareMaliReady + "\n", identity));
   const auto r25match = [](const FirmwareLibrary& library) {
     for(const auto& candidate:kFirmwareMaliR25)
       if(std::string_view(library.soname)==candidate.soname &&
