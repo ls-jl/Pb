@@ -4,6 +4,10 @@
 
 [逐文件证据](chromium-attribution.json)固定于 `6c520c6d`。从该提交与 `07dbb437` 的 `copyright-scope.json` 分别抽取三组，路径、分组、SHA-256 和实际文件字节均相同。仅含 `chromium-bsd-review` 211、`pb-bsd-review` 6、`chromium-bsd-retained` 4，不含 SDK 或其他混合组。
 
+现行[文件清单](copyright-scope.json)的 `bsd_notice` 指向保留的 BSD 文本；`bsd_survey`
+仅在路径和哈希都相同的情况下沿用本次判断。41 个测试文件的裸 `LICENSE` 引用按
+[第三方清单](../../THIRD_PARTY_LICENSES.md)关联，不改文件头。
+
 ## 优先问谁、问什么
 
 下列五组均有同步提交的项目契约或测试，且在本轮上游样本中没有达到阈值的连续片段。表中对照是相近功能，**不是**认定的来源。请原作者或权利人逐文件确认是否套用了模板、有无移植或生成输入，并给出最初草稿、来源和授权范围。署名纠错与许可变更分开处理。

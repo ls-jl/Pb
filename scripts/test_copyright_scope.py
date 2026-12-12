@@ -124,6 +124,20 @@ class CopyrightScopeTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'snapshot'):
             scope.verify_sdk_archive(scope.local_file('LICENSE'))
 
+    def test_bsd_history_only_matches_reviewed_bytes(self):
+        survey = json.loads(scope.local_file(scope.BSD_SURVEY).read_bytes())
+        self.assertEqual(survey['total'], 221)
+        self.assertEqual(survey['decisions']['owner-review'], 12)
+        for name, row in self.files.items():
+            if row['group'] not in scope.BSD_GROUPS:
+                continue
+            self.assertEqual(row['bsd_notice'], 'chromium/embedder/LICENSE')
+            old = survey['files'].get(name)
+            decision = (old['decision'] if old and old['sha256'] == row['sha256']
+                        else 'not-reviewed-at-this-hash')
+            self.assertEqual(row['bsd_survey'], decision, name)
+            self.assertNotIn('expression', self.report['groups'][row['group']])
+
     def test_reuse_is_exact_and_non_overriding(self):
         annotations = tomllib.loads(scope.reuse_toml(self.report))['annotations']
         paths = []

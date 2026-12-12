@@ -7,6 +7,8 @@
       "scope": "BSD and per-component terms; use the actual engine notice manifest",
       "evidence": [
         "chromium/embedder/LICENSE",
+        "docs/licensing/chromium-attribution.md",
+        "docs/licensing/chromium-attribution.json",
         "chromium/sources.json",
         "chromium/licenses/meta-rockchip-MIT.txt"
       ]
@@ -55,7 +57,9 @@
       "evidence": [
         "licenses/mali/END_USER_LICENCE_AGREEMENT.txt",
         "licenses/mali/upstream-copyright",
-        "licenses/mali/source.json"
+        "licenses/mali/source.json",
+        "docs/licensing/mali-combination.md",
+        "docs/licensing/mali-combination.json"
       ]
     },
     {
@@ -75,7 +79,8 @@
         "chromium/licenses/v4l-utils-COPYING.libv4l.txt",
         "chromium/licenses/libv4l-rkmpp-COPYING.txt",
         "licenses/rga/COPYING",
-        "licenses/rga/source.json"
+        "licenses/rga/source.json",
+        "docs/licensing/linked-source.json"
       ]
     },
     {
@@ -83,6 +88,9 @@
       "scope": "Weston, Wayland, GLib, fonts, FFmpeg and other dependencies: per-file notices and exact matching build materials required.",
       "evidence": [
         "chromium/sources.json",
+        "docs/licensing/debian-source.md",
+        "docs/licensing/linked-source.md",
+        "docs/licensing/linked-source.json",
         "THIRD_PARTY_LICENSES.md"
       ]
     }

@@ -44,6 +44,20 @@ old copies or the MV3 engine and store inside Pb.
 
 ## Chromium And Its Dependencies
 
+For the historical 1.2.1 build identified by SHA256 beginning `87d057a5`:
+see [the source and relink supplement](docs/licensing/linked-source.md),
+[Debian archive evidence](docs/licensing/debian-source.md) and
+[ARM EULA / combined work assessment](docs/licensing/mali-combination.md).
+These are private, build-specific records, not a public download or source offer.
+Turning off GPU acceleration does not remove a bundled Mali binary.
+
+The [BSD provenance survey](docs/licensing/chromium-attribution.md) covers 221 files.
+For the 41 surveyed test files with a bare BSD `LICENSE` reference,
+the applicable Chromium text is [chromium/embedder/LICENSE](chromium/embedder/LICENSE),
+not the root Pb grant. Each matching entry in the copyright inventory points to
+the original notice. Historical similarity or a lack of matching text is not
+evidence of a right to replace existing credits.
+
 Chromium-derived embedder files retain their BSD notices and
 [`chromium/embedder/LICENSE`](chromium/embedder/LICENSE). Engine/dependency
 revisions and Rockchip patch provenance are pinned in

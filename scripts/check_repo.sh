@@ -637,6 +637,13 @@ python3 -B scripts/generate_falcon_legal.py --check
 node scripts/test_falcon_legal.mjs
 python3 -B chromium/tests/test_internal_licenses.py
 python3 -B chromium/tests/test_source_companion.py
+python3 -B chromium/tests/test_linked_sources.py
+python3 -B scripts/test_mali_combination.py
+if python3 -B -c 'import apt_pkg' 2>/dev/null; then
+    python3 -B chromium/tests/test_debian_sources.py
+else
+    echo 'Debian source collector fixtures skipped: python3-apt unavailable'
+fi
 if [ -e .git ]; then
     python3 -B scripts/generate_copyright_scope.py --check
     python3 -B scripts/test_copyright_scope.py

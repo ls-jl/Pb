@@ -20,6 +20,8 @@ DUAL = 'AGPL-3.0-only OR LicenseRef-Pb-Alternative'
 HOLDER = 'Copyright (c) 2026 ls-jl and the respective Pb copyright holders'
 ORIGINS = 'chromium/shared/source-origins.json'
 BSD = 'chromium/embedder/LICENSE'
+BSD_SURVEY = 'docs/licensing/chromium-attribution.json'
+BSD_GROUPS = ('chromium-bsd-review', 'chromium-bsd-retained', 'pb-bsd-review')
 THIRD = 'THIRD_PARTY_LICENSES.md'
 IME = 'chromium/input-method/'
 SDK = 'jsapi/iot-miniapp-sdk/'
@@ -184,7 +186,8 @@ PROJECT_NOTICES = (*OUTPUTS, 'LICENSE', 'COPYRIGHT', 'LICENSING.md', 'LICENSING.
                    'docs/licensing/alternative-license-template.md', 'docs/licensing/authorization-request.md')
 EXACT = {
     **dict.fromkeys(PROJECT_NOTICES, 'project-notices'),
-    **dict.fromkeys(('docs/licensing/historical-releases.json', ORIGINS,
+    **dict.fromkeys(('docs/licensing/historical-releases.json', BSD_SURVEY,
+                     'docs/licensing/mali-combination.json', 'docs/licensing/linked-source.json', ORIGINS,
                      'chromium/tests/fixtures/project-history-baselines.json',
                      'chromium/tests/fixtures/async-panel-baseline.json'), 'historical-evidence'),
     **dict.fromkeys(('docs/licensing/third-party-components.json', 'chromium/sources.json',
@@ -414,6 +417,18 @@ def inventory():
         raise ValueError(f'Review missing provenance inputs: {sorted(missing)[:5]}')
     # New notices become evidence only when tracked, not merely present on disk.
     groups = {key: {**value, 'evidence': list(value['evidence'])} for key, value in GROUPS.items()}
+    if BSD_SURVEY in files:
+        survey = json.loads(local_file(BSD_SURVEY).read_bytes())
+        if files[BSD]['sha256'] != survey['license_sha256']:
+            raise ValueError('Review changed Chromium BSD license text')
+        for name, row in files.items():
+            if row['group'] not in BSD_GROUPS:
+                continue
+            historic = survey['files'].get(name)
+            # Never carry historical authorship candidates across new content.
+            row['bsd_notice'] = BSD
+            row['bsd_survey'] = (historic['decision'] if historic and historic['sha256'] == row['sha256']
+                                 else 'not-reviewed-at-this-hash')
     for path, keys in {
         'COPYRIGHT': ('project-notices', 'pb-original', 'pb-relocated'),
         'LICENSES/AGPL-3.0-only.txt': ('project-notices',),
@@ -423,6 +438,7 @@ def inventory():
         'licenses/quickjs/LICENSE': ('sdk-quickjs',),
         'licenses/json11/LICENSE': ('sdk-json11',),
         'docs/licensing/historical-releases.json': ('historical-evidence',),
+        BSD_SURVEY: BSD_GROUPS,
         'docs/licensing/third-party-components.json': ('vendor-notices',),
     }.items():
         if path in files:
