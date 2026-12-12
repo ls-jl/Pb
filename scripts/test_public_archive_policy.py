@@ -16,6 +16,7 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import verify_public_archive as policy
+from pb_legal import legal_assets
 
 PROJECT = Path(__file__).resolve().parents[1]
 
@@ -67,6 +68,8 @@ def write_runtime(path, payload, manifest, startup=...):
     with zipfile.ZipFile(path, 'w') as archive:
         for name, data in payload.items():
             archive.writestr(policy.PREFIX + name, data)
+        for name, data in legal_assets(PROJECT, set(payload), payload.__getitem__).items():
+            archive.writestr(name, data)
         archive.writestr(policy.MANIFEST, json.dumps(manifest))
         if startup is ...:
             startup = startup_fixture()
@@ -400,10 +403,20 @@ class LicensedMaliArchiveTests(ArchiveTestCase):
         payload.update({name: (source / name).read_bytes() for name in record['files']})
         return payload, manifest
 
+    def test_require_independent_helpers_and_stage(self):
+        payload, manifest = self.gpu_fixture()
+        write_runtime(self.archive, payload, manifest)
+        with self.assertRaisesRegex(ValueError, 'local Mali build stage'):
+            policy.inspect_archive(self.archive)
+        for name in (policy.HELPER_RECEIPT, 'libexec/pen-gpu-probe'):
+            write_runtime(self.archive, {**payload, name: b'wrong helper'}, manifest)
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'Mali build evidence'):
+                policy.inspect_archive(self.archive, mali_stage=MALI_STAGE)
+
     def test_license_verified_gpu_is_not_rejected_because_of_its_variant_name(self):
         payload, manifest = self.gpu_fixture()
         write_runtime(self.archive, payload, manifest)
-        result = policy.inspect_archive(self.archive)
+        result = policy.inspect_archive(self.archive, mali_stage=MALI_STAGE)
         self.assertTrue(result['public_policy_passed'])
         self.assertEqual(result['mali_redistribution'], manifest['mali_redistribution'])
         self.assertFalse(result['mali_redistribution']['kernel_modules_covered'])
@@ -414,7 +427,7 @@ class LicensedMaliArchiveTests(ArchiveTestCase):
                         platform={'available': 'cooperative', 'hardware_accepted': False},
                         gpu_library_scope={'default': 'scoped', 'scoped_accepted': False})
         write_runtime(self.archive, payload, manifest)
-        result = policy.inspect_archive(self.archive)
+        result = policy.inspect_archive(self.archive, mali_stage=MALI_STAGE)
         self.assertFalse(result['public_policy_passed'])
         self.assertEqual(len(result['blockers']), 4)
         self.assertEqual(result['mali_redistribution']['grant'], 'conditional-redistribution')
@@ -426,11 +439,11 @@ class LicensedMaliArchiveTests(ArchiveTestCase):
                      'share/licenses/mali/source.json'):
             write_runtime(self.archive, {**payload, name: b'rehashed unreviewed bytes'}, manifest)
             with self.subTest(name=name), self.assertRaises(subprocess.CalledProcessError):
-                policy.inspect_archive(self.archive)
+                policy.inspect_archive(self.archive, mali_stage=MALI_STAGE)
         manifest['mali_redistribution']['whole_runtime_release_accepted'] = True
         write_runtime(self.archive, payload, manifest)
         with self.assertRaisesRegex(ValueError, 'authorization record'):
-            policy.inspect_archive(self.archive)
+            policy.inspect_archive(self.archive, mali_stage=MALI_STAGE)
 
     def test_archive_path_replacement_during_real_license_verification_is_rejected(self):
         payload, manifest = self.gpu_fixture()
@@ -444,7 +457,7 @@ class LicensedMaliArchiveTests(ArchiveTestCase):
             return result
         with patch.object(policy, 'collect_mali_inputs', replace_after_verification):
             with self.assertRaisesRegex(ValueError, 'replaced'):
-                policy.inspect_archive(self.archive)
+                policy.inspect_archive(self.archive, mali_stage=MALI_STAGE)
 
     def test_same_open_archive_mutation_is_also_rejected(self):
         payload, manifest = self.gpu_fixture()
@@ -457,7 +470,7 @@ class LicensedMaliArchiveTests(ArchiveTestCase):
             return result
         with patch.object(policy, 'collect_mali_inputs', touch_after_verification):
             with self.assertRaisesRegex(ValueError, 'changed'):
-                policy.inspect_archive(self.archive)
+                policy.inspect_archive(self.archive, mali_stage=MALI_STAGE)
 
 
 if __name__ == '__main__':

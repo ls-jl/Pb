@@ -14,8 +14,9 @@ import tempfile
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'chromium'))
-from mali_inputs import collect_mali_inputs
+from mali_inputs import HELPER_RECEIPT, collect_mali_inputs, collect_vendor_mali_inputs
 from package_launch import UPLOAD_PATH, archive_filename, package_metadata
+from pb_legal import verify_legal
 
 PREFIX = 'assets/browser-runtime/'
 MANIFEST = PREFIX + 'runtime-manifest.json'
@@ -99,10 +100,12 @@ def verify_runtime_inventory(archive, files, manifest):
         require(digest == item['sha256'], 'Runtime file hash mismatch: ' + name)
 
 
-def verify_archive_mali(archive, files, manifest):
+def verify_archive_mali(archive, files, manifest, mali_stage):
+    require(mali_stage is not None, 'An independent local Mali build stage is required')
     selected = {name.removeprefix(PREFIX): entry for name, entry in files.items()
                 if name.startswith(PREFIX + MALI_LIB) or name.startswith(PREFIX + MALI_NOTICES)
-                or name == PREFIX + 'mali-driver-profile'}
+                or name in (PREFIX + 'mali-driver-profile', PREFIX + HELPER_RECEIPT,
+                            PREFIX + 'libexec/pen-gpu-probe')}
     require(sum(p.file_size for p in selected.values()) <= 128 * 1024**2,
             'Oversized Mali verification input')
     with tempfile.TemporaryDirectory(prefix='pen-public-mali-') as directory:
@@ -113,7 +116,16 @@ def verify_archive_mali(archive, files, manifest):
             target.parent.mkdir(parents=True, exist_ok=True)
             with archive.open(entry) as source, target.open('xb') as output:
                 shutil.copyfileobj(source, output)
-        record = collect_mali_inputs(root)
+        vendor = collect_vendor_mali_inputs(root)
+        # Use compiler paths from local build evidence only, never from the ZIP.
+        record = collect_mali_inputs(mali_stage)
+        require({k: record[k] for k in vendor if k != 'files'} ==
+                {k: v for k, v in vendor.items() if k != 'files'} and
+                set(selected) == record['files'].keys(), 'Mali stage or archive inventory mismatch')
+        for name, digest in record['files'].items():
+            with (root / name).open('rb') as stream:
+                require(hashlib.file_digest(stream, 'sha256').hexdigest() == digest,
+                        'Mali build evidence differs from archive: ' + name)
     require(manifest.get('mali_redistribution') == record,
             'Archive Mali authorization record differs from actual driver/notices')
     return record
@@ -232,7 +244,7 @@ def verify_startup_configuration(archive, files):
                 safe_configuration=not blockers, scope='launch-configuration-not-sandbox-approval'), blockers
 
 
-def inspect_archive(path):
+def inspect_archive(path, *, mali_stage=None):
     result = dict(kind='public-archive-policy-v4', public_policy_passed=False,
                   scope='archive-integrity-and-declared-release-gates',
                   mali_redistribution=None, engine_notices=None, miniapp_startup=None, blockers=[])
@@ -253,7 +265,7 @@ def inspect_archive(path):
                 'Chromium payload lacks its release manifest')
         require(not gpu or MANIFEST in files,
                 'GPU payload lacks a reviewed Chromium runtime manifest')
-        require(all(name.startswith(PREFIX + MALI_LIB) for name in gpu),
+        require(all(name.startswith(PREFIX + MALI_LIB) or name == PREFIX + HELPER_RECEIPT for name in gpu),
                 'Unreviewed GPU payload outside canonical Mali runtime')
         if MANIFEST in files:
             require(files[MANIFEST].file_size <= 8 * 1024**2, 'Oversized runtime manifest')
@@ -278,7 +290,7 @@ def inspect_archive(path):
             if gpu:
                 require(manifest.get('gpu_kernel_policy') == 'existing-device-only',
                         'Unreviewed GPU kernel policy')
-                result['mali_redistribution'] = verify_archive_mali(archive, files, manifest)
+                result['mali_redistribution'] = verify_archive_mali(archive, files, manifest, mali_stage)
                 scope = manifest.get('gpu_library_scope', {})
                 if not (isinstance(scope, dict) and scope.get('default') == 'scoped' and
                         scope.get('scoped_accepted') is True):
@@ -322,6 +334,7 @@ def inspect_archive(path):
                 result['blockers'].append('Source/license and full release acceptance incomplete')
             if manifest.get('sandbox_accepted') is not True:
                 result['blockers'].append('Public sandbox acceptance incomplete')
+            result['license_index_sha256'] = verify_legal(archive, Path(__file__).resolve().parents[1], manifest)
         # Runtime members above were consumed for hashes/JSON. Read everything
         # else too: a valid central directory alone does not check payload CRCs.
         for name, entry in files.items():
@@ -347,9 +360,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('archive', nargs='?', default=archive_filename(package_metadata()['version']), type=Path)
     parser.add_argument('--json', action='store_true')
+    parser.add_argument('--mali-stage', type=Path, help='Trusted local GPU stage for packaged Mali verification')
     args = parser.parse_args()
     try:
-        result = inspect_archive(args.archive)
+        result = inspect_archive(args.archive, mali_stage=args.mali_stage)
         if args.json:
             print(json.dumps(result, indent=2))
         elif result['public_policy_passed']:
