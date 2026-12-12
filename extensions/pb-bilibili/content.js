@@ -275,6 +275,18 @@
       h('p', { class: 'related-title', text: data.title }), h('p', { class: 'quiet', text: data.owner || '' }),
       data.views ? h('p', { class: 'quiet related-views' }, [icon('circle-play'), data.views]) : null])])
   }
+  // Search results of other types open the original site (bangumi, live,
+  // user space and article pages are not managed by the add-on).
+  function renderItem(data) {
+    if (!data.type || data.type === 'video') return renderCard(data)
+    const cover = h('div', { class: 'cover' })
+    if (data.picture) cover.append(h('img', { src: data.picture, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' }))
+    const meta = [data.owner, data.views ? (data.type === 'upuser' ? data.views + ' 粉丝' : data.type === 'live' ? data.views + ' 人看过' : data.views + ' 阅读') : ''].filter(Boolean).join(' · ')
+    if (data.badge && data.type !== 'upuser') cover.append(h('div', { class: 'cover-meta' }, [h('span', {}), h('span', { text: data.badge })]))
+    return h('a', { class: 'card card-' + data.type, href: data.url, title: data.title }, [cover,
+      h('div', { class: 'card-body' }, [h('p', { class: 'card-title', text: data.title }), h('p', { class: 'card-meta', text: meta }),
+        data.type === 'upuser' && data.badge ? h('p', { class: 'card-meta', text: data.badge }) : null])])
+  }
   function originalCards() {
     if (appMode) return []
     const result = [], seen = new Set()
@@ -300,7 +312,7 @@
     const parent = main, scroll = h('div', { class: 'scroll page' }), grid = h('div', { class: 'grid' })
     parent.replaceChildren(scroll)
     const status = h('div', { class: 'status', role: 'status' }), more = button('加载更多', () => load(false), { class: 'more' })
-    let page = 1, loading = false, serial = 0, seen = new Set(), keyword = r.keyword || '', order = r.order || 'totalrank'
+    let page = 1, loading = false, serial = 0, seen = new Set(), keyword = r.keyword || '', order = r.order || 'totalrank', type = r.type || 'video'
     const token = epoch
     let recentView = null
     function showRecent() {
@@ -315,7 +327,7 @@
     }
     let input, form
     if (r.kind === 'search') {
-      input = h('input', { type: 'search', value: keyword, placeholder: '搜索视频', 'aria-label': '搜索视频', maxlength: '100', enterkeyhint: 'search' })
+      input = h('input', { type: 'search', value: keyword, placeholder: '搜索', 'aria-label': '搜索', maxlength: '100', enterkeyhint: 'search' })
       const clear = iconButton('x', '清除输入', () => { input.value = ''; clear.hidden = true; input.focus() }, { class: 'icon-button clear', hidden: !keyword })
       input.addEventListener('input', () => { clear.hidden = !input.value })
       form = h('form', { class: 'search-form', onsubmit: event => {
@@ -325,7 +337,19 @@
         const url = new URL(siteAddress()); url.searchParams.set('keyword', keyword); url.searchParams.set('order', order)
         history.pushState({}, '', appMode ? link(url.href) : url.href); document.title = keyword + ' - Pb Bilibili'; input.blur(); load(true)
       } }, [h('label', { class: 'search-field' }, [icon('search'), input, clear]), h('button', { type: 'submit', class: 'primary', text: '搜索' })])
+      const types = h('div', { class: 'chips types', role: 'group', 'aria-label': '搜索类型' })
       const filters = h('div', { class: 'chips filters', role: 'group', 'aria-label': '排序' })
+      for (const [key, label] of [['video', '视频'], ['bangumi', '番剧'], ['pgc', '影视'], ['live', '直播'], ['upuser', '用户'], ['article', '专栏']]) {
+        const item = button(label, () => {
+          if (type === key) return
+          type = key; r.type = key; filters.hidden = type !== 'video'
+          for (const child of types.children) child.setAttribute('aria-pressed', String(child === item))
+          const url = new URL(siteAddress()); url.pathname = '/' + (type === 'video' ? 'all' : type)
+          history.replaceState({}, '', appMode ? link(url.href) : url.href); load(true)
+        }, { class: 'chip', 'aria-pressed': String(key === type) })
+        types.append(item)
+      }
+      filters.hidden = type !== 'video'
       for (const [key, label] of [['totalrank', '综合'], ['click', '播放量'], ['pubdate', '最新']]) {
         const item = button(label, () => {
           order = key
@@ -335,7 +359,7 @@
         }, { class: 'chip', 'aria-pressed': String(key === order) })
         filters.append(item)
       }
-      scroll.append(form, filters)
+      scroll.append(form, types, filters)
     } else scroll.append(h('header', { class: 'topline' }, [h('h1', { text: '推荐' }), iconButton('refresh-cw', '换一批', () => load(true))]))
     scroll.append(grid, status, more)
     showRecent()
@@ -359,17 +383,19 @@
         let data, rows, apiError, dataSource = 'api'
         if (!serverListing) {
           try {
-            if (page === 1 && firstListing?.key === JSON.stringify([r.kind, keyword, order])) {
+            if (page === 1 && firstListing?.key === JSON.stringify([r.kind, keyword, order, type])) {
               const pending = firstListing; firstListing = null
               const result = await pending.promise
               if (result.error) throw result.error
               data = result.data
-            } else data = await send(r.kind, { page, keyword, order })
-            rows = core.cards(r.kind === 'home' ? data.item : data.result)
+            } else data = await send(r.kind, { page, keyword, order, type })
+            // Search results arrive normalized from the worker.
+            rows = r.kind === 'home' ? core.cards(data.item) : data.result || []
           } catch (error) { apiError = error }
         }
         if (!current() || token !== epoch || call !== serial) return
-        if (appMode && (serverListing || page === 1 && apiError)) {
+        // The server-markup fallback only knows the video listing.
+        if (appMode && (r.kind === 'home' || type === 'video') && (serverListing || page === 1 && apiError)) {
           try {
             const markup = await send('listingMarkup', { kind: r.kind, page, keyword, order })
             if (!current() || token !== epoch || call !== serial) return
@@ -391,7 +417,7 @@
         for (const node of grid.querySelectorAll('.skeleton')) node.remove()
         grid.dataset.source = dataSource
         let added = 0
-        for (const row of rows) if (!seen.has(row.bvid)) { seen.add(row.bvid); grid.append(renderCard(row)); added++ }
+        for (const row of rows) { const key = row.key || row.bvid; if (!seen.has(key)) { seen.add(key); grid.append(renderItem(row)); added++ } }
         if (added) stamp('data')
         if (grid.children.length > 72) {
           const top = scroll.getBoundingClientRect().top
@@ -403,8 +429,8 @@
             scroll.scrollTop += anchor.getBoundingClientRect().top - previous
           }
         }
-        if (!added && !seen.size) status.replaceChildren(stateView('search', '没有找到视频'))
-        else status.textContent = added ? '' : '暂无更多视频'
+        if (!added && !seen.size) status.replaceChildren(stateView('search', '没有找到相关内容'))
+        else status.textContent = added ? '' : '没有更多了'
         more.hidden = !added; more.textContent = '加载更多'; page++
       } catch (error) {
         if (!current() || token !== epoch || call !== serial) return
@@ -809,13 +835,34 @@
         follow.setAttribute('aria-pressed', String(following))
         follow.textContent = following ? '已关注' : '关注'
       }
-      for (const [key, , , selector] of actionDefs) {
+      for (const [key, , , selector] of [...actionDefs, ['share', , , '.video-share-wrap .video-share, .video-share']]) {
         const native = document.querySelector(selector), item = actionButtons.get(key)
         if (!native || !item) continue
+        adoptIcon(item, native)
+        if (key === 'share') continue
         item.setAttribute('aria-pressed', String(/\bon\b/.test(native.className)))
         const value = native.textContent.trim()
         if (value && value.length <= 8) item.querySelector('.action-count').textContent = value
       }
+    }
+    // Use the site's own toolbar icons. Rebuild them from path data only, so
+    // no attribute or child of the site's node is carried over.
+    const svgNS = 'http://www.w3.org/2000/svg'
+    const adoptIcon = (item, native) => {
+      if (item.dataset.nativeIcon) return
+      const source = native.querySelector('svg'), viewBox = source?.getAttribute('viewBox')
+      if (!source || !/^[\d.\s-]+$/.test(viewBox || '')) return
+      const svg = document.createElementNS(svgNS, 'svg')
+      svg.setAttribute('viewBox', viewBox); svg.setAttribute('class', 'native'); svg.setAttribute('aria-hidden', 'true')
+      for (const path of source.querySelectorAll('path')) {
+        const d = path.getAttribute('d')
+        if (!d || d.length > 8000 || !/^[MmLlHhVvCcSsQqTtAaZz\d.,\s-]+$/.test(d)) continue
+        const copy = document.createElementNS(svgNS, 'path'); copy.setAttribute('d', d)
+        for (const name of ['fill-rule', 'clip-rule']) if (/^(evenodd|nonzero)$/.test(path.getAttribute(name) || '')) copy.setAttribute(name, path.getAttribute(name))
+        svg.append(copy)
+      }
+      if (!svg.childElementCount) return
+      item.querySelector('.icon, svg')?.replaceWith(svg); item.dataset.nativeIcon = '1'
     }
     const actions = data => {
       const row = h('div', { class: 'actions', role: 'group', 'aria-label': '互动' })
@@ -836,7 +883,7 @@
         try { await navigator.clipboard.writeText(address); toast('链接已复制') } catch (_) { toast(address, 5000) }
       }, { class: 'action', 'aria-label': '分享' })
       share.replaceChildren(icon('share-2'), h('span', { class: 'action-count', text: core.count(data.stat?.share) || '分享' }))
-      row.append(share)
+      actionButtons.set('share', share); row.append(share)
       return row
     }
     const fill = data => {
@@ -955,9 +1002,9 @@
     const r = core.route(siteAddress())
     // The list request does not wait for styles or the document: start it now.
     if (appMode && r.kind === 'home' || appMode && r.kind === 'search' && r.keyword) {
-      const keyword = r.keyword || '', order = r.order || 'totalrank'
-      firstListing = { key: JSON.stringify([r.kind, keyword, order]),
-        promise: send(r.kind, { page: 1, keyword, order }).then(data => ({ data }), error => ({ error })) }
+      const keyword = r.keyword || '', order = r.order || 'totalrank', type = r.type || 'video'
+      firstListing = { key: JSON.stringify([r.kind, keyword, order, type]),
+        promise: send(r.kind, { page: 1, keyword, order, type }).then(data => ({ data }), error => ({ error })) }
     }
     settings = await stored
     if (!current()) return

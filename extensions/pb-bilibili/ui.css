@@ -53,7 +53,10 @@ p { margin: 0; }
 .nav-link[aria-current="page"] .nav-pill { background: var(--accent-soft); }
 .nav-spacer { flex: 1; min-height: 4px; }
 .main { min-width: 0; min-height: 0; overflow: hidden; position: relative; }
-.scroll { height: 100%; overflow: auto; overflow-anchor: none; overscroll-behavior: contain; scrollbar-color: var(--line) transparent; scrollbar-width: thin; }
+.scroll { height: 100%; overflow: auto; overflow-anchor: none; overscroll-behavior: contain; scrollbar-width: none; }
+/* Touch UI: no classic scrollbars eating the right edge of scroll areas. */
+.scroll, .side, .parts, .tp-sheet, .comments, .related { scrollbar-width: none; }
+.scroll::-webkit-scrollbar, .side::-webkit-scrollbar, .parts::-webkit-scrollbar { display: none; }
 .page { padding: 14px 16px 24px; }
 .topline { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
 .topline h1 { margin: 0; }
@@ -95,7 +98,19 @@ input[type="search"] { flex: 1; min-width: 0; height: 42px; border: 0; outline: 
 input[type="search"]::-webkit-search-cancel-button { display: none; }
 input::placeholder { color: var(--muted); }
 .search-field .clear { min-width: 40px; min-height: 40px; color: var(--muted); }
+.types { margin-bottom: 8px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+.types .chip { flex: 0 0 auto; }
 .filters { margin-bottom: 12px; }
+.filters[hidden] { display: none; }
+/* Non-video results: cover left, text right. */
+.card-bangumi, .card-pgc, .card-live, .card-upuser, .card-article { display: flex; gap: 10px; align-items: flex-start; }
+.card-bangumi .cover, .card-pgc .cover { flex: 0 0 34%; max-width: 120px; aspect-ratio: 3/4; }
+.card-live .cover, .card-article .cover { flex: 0 0 46%; aspect-ratio: 16/10; }
+.card-upuser { align-items: center; padding: 4px 0; }
+.card-upuser .cover { flex: 0 0 auto; width: 56px; height: 56px; aspect-ratio: 1; border-radius: 50%; }
+.card-body { flex: 1; min-width: 0; }
+.card-body .card-title { margin-top: 2px; }
+.card-body .card-meta { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .recent { margin: 4px 0 16px; }
 
 /* Watch page. */
@@ -103,7 +118,7 @@ input::placeholder { color: var(--muted); }
    height, at most 58%); the side column scrolls details, then tabs. */
 .watch { display: grid; grid-template-columns: minmax(0, min(58%, calc(var(--view-height, 100dvh) * 16 / 9))) minmax(0,1fr); height: 100%; overflow: hidden; }
 .player-slot { position: relative; width: 100%; height: 100%; min-height: 96px; background: #000; }
-.side { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; border-left: 1px solid var(--line); }
+.side { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; border-left: 1px solid var(--line); padding-right: 4px; }
 .slot-loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 10px; color: #c7cbd1; font-size: 13px; }
 .spinner { width: 20px; height: 20px; border-radius: 50%; border: 2px solid #ffffff40; border-top-color: var(--pink); animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg) } }
@@ -130,7 +145,9 @@ input::placeholder { color: var(--muted); }
 .actions { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 6px; margin-top: 10px; }
 .action { min-height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 4px;
   border: 0; border-radius: 12px; background: var(--raised); color: var(--muted); font-size: 12px; }
-.action .icon { width: 18px; height: 18px; }
+.action .icon, .action svg { width: 20px; height: 20px; }
+/* Icons cloned from the site's toolbar follow the button colour. */
+.action svg.native path { fill: currentColor; }
 .action[aria-pressed="true"] { color: var(--accent-text); background: var(--accent-soft); }
 .follow { margin-left: auto; flex: 0 0 auto; min-height: 36px; padding: 4px 16px; border: 0; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 13px; font-weight: 600; }
 .follow[aria-pressed="true"] { background: var(--raised); color: var(--muted); font-weight: 400; }

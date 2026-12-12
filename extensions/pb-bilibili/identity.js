@@ -7,7 +7,7 @@
   const pathname = location.pathname.replace(/^\/(?:zh-Hans|zh-Hant|zh-CN|zh-TW|zh-HK|en|en-US|ja|ko)(?=\/|$)/, '') || '/'
   const video = /^\/video\/BV[0-9A-Za-z]{10}\/?$/.test(pathname)
   const managed = pathname === '/' || video ||
-    (location.hostname === 'search.bilibili.com' && ['/all', '/video'].includes(pathname)) ||
+    (location.hostname === 'search.bilibili.com' && /^\/(all|video|bangumi|pgc|live|upuser|article)\/?$/.test(pathname)) ||
     (location.hostname === 'm.bilibili.com' && /^\/search\/?$/.test(pathname))
   if (!managed) return
   try { if (sessionStorage.getItem('pb-bili-original') === '1') return } catch (_) {}

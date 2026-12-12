@@ -86,3 +86,23 @@ test('relative comment times', () => {
   assert.equal(core.ago(0, now), ''); assert.equal(core.ago('bad', now), '')
   assert.match(core.ago(now - 400 * 86400, now), /^\d{4}-\d{1,2}-\d{1,2}$/)
 })
+
+test('search types round-trip and normalize results from ids only', () => {
+  const app = 'chrome-extension://test-extension/app.html'
+  for (const type of core.searchTypes) {
+    const url = 'https://search.bilibili.com/' + (type === 'video' ? 'all' : type) + '?keyword=k&order=totalrank'
+    assert.equal(core.route(url).type, type)
+    assert.equal(core.canonical(url), url)
+    assert.equal(core.appSource(core.lightURL(url, app), app), url)
+  }
+  assert.equal(core.route('https://search.bilibili.com/video?keyword=k').type, 'video')
+  assert.equal(new URL(core.lightURL('https://search.bilibili.com/all?keyword=k', app)).searchParams.has('type'), false)
+  assert.equal(core.route('https://search.bilibili.com/photo?keyword=k'), null)
+  const users = core.searchItems('upuser', [{ mid: 42, uname: '<em>up</em>', upic: '//i0.hdslb.com/a.jpg', fans: 12345, videos: 3, url: 'https://evil.test/' }, { mid: 'x', uname: 'bad' }])
+  assert.equal(users.length, 1); assert.equal(users[0].url, 'https://space.bilibili.com/42'); assert.equal(users[0].title, 'up'); assert.equal(users[0].views, '1.2万')
+  const live = core.searchItems('live', [{ roomid: 7, title: 't', uname: 'u', user_cover: 'https://evil.test/x.jpg', online: 5 }])
+  assert.equal(live[0].url, 'https://live.bilibili.com/7'); assert.equal(live[0].picture, '')
+  assert.equal(core.searchItems('bangumi', [{ season_id: 9, title: 's', cover: '//i0.hdslb.com/c.jpg' }])[0].url, 'https://www.bilibili.com/bangumi/play/ss9')
+  assert.equal(core.searchItems('article', [{ id: 5, title: 'a', image_urls: ['//i0.hdslb.com/i.jpg'] }])[0].url, 'https://www.bilibili.com/read/cv5')
+  assert.equal(core.searchItems('video', [{ bvid: 'BV1FR1azREux', title: 'v' }])[0].key, 'BV1FR1azREux')
+})

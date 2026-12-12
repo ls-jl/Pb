@@ -5,6 +5,10 @@
   const bvid = value => /^BV[0-9A-Za-z]{10}$/.test(String(value || ''))
   // The site now prefixes pages with a locale (/zh-Hans, /zh-Hans/all, ...).
   const localePrefix = /^\/(?:zh-Hans|zh-Hant|zh-CN|zh-TW|zh-HK|en|en-US|ja|ko)(?=\/|$)/
+  // Search result types, named like the site's search paths (/all = video).
+  const searchTypes = ['video', 'bangumi', 'pgc', 'live', 'upuser', 'article']
+  const searchType = value => searchTypes.includes(value) ? value : 'video'
+  const searchPath = type => type === 'video' ? 'all' : type
   function route(address) {
     let u
     try { u = new URL(address) } catch (_) { return null }
@@ -12,9 +16,10 @@
     const pathname = u.pathname.replace(localePrefix, '') || '/'
     const video = /^\/video\/(BV[0-9A-Za-z]{10})\/?$/.exec(pathname)
     if (video) return { kind: 'video', bvid: video[1], part: Math.max(1, Math.min(1000, Math.floor(Number(u.searchParams.get('p')) || 1))) }
-    if ((u.hostname === 'search.bilibili.com' && ['/all', '/video', '/'].includes(pathname)) ||
-        (u.hostname === 'm.bilibili.com' && /^\/search\/?$/.test(pathname)))
-      return { kind: 'search', keyword: (u.searchParams.get('keyword') || '').slice(0, 100), order: u.searchParams.get('order') || 'totalrank' }
+    const typed = u.hostname === 'search.bilibili.com' && /^\/(all|video|bangumi|pgc|live|upuser|article)?\/?$/.exec(pathname)
+    if (typed || (u.hostname === 'm.bilibili.com' && /^\/search\/?$/.test(pathname)))
+      return { kind: 'search', keyword: (u.searchParams.get('keyword') || '').slice(0, 100), order: u.searchParams.get('order') || 'totalrank',
+        type: searchType(typed?.[1]) }
     if (pathname === '/') {
       const view = u.searchParams.get('pb_bili_view')
       return { kind: view === 'me' || u.hash === '#pb/me' ? 'me' : view === 'settings' || u.hash === '#pb/settings' ? 'settings' : 'home' }
@@ -25,7 +30,7 @@
     const r = route(address)
     if (!r) return null
     if (r.kind === 'video') return 'https://www.bilibili.com/video/' + r.bvid + '/' + (r.part > 1 ? '?p=' + r.part : '')
-    if (r.kind === 'search') return 'https://search.bilibili.com/all?keyword=' + encodeURIComponent(r.keyword) + '&order=' + encodeURIComponent(r.order)
+    if (r.kind === 'search') return 'https://search.bilibili.com/' + searchPath(r.type) + '?keyword=' + encodeURIComponent(r.keyword) + '&order=' + encodeURIComponent(r.order)
     return 'https://www.bilibili.com/' + (r.kind === 'me' ? '?pb_bili_view=me' : r.kind === 'settings' ? '?pb_bili_view=settings' : '')
   }
   function desktopUA(source, platform = 'Linux aarch64') {
@@ -40,7 +45,7 @@
       if (expected.protocol !== 'chrome-extension:' || url.protocol !== expected.protocol || url.host !== expected.host ||
           url.pathname !== expected.pathname || url.username || url.password) return null
       const kind = url.searchParams.get('route') || 'home'
-      if (kind === 'search') return canonical('https://search.bilibili.com/all?' + new URLSearchParams({
+      if (kind === 'search') return canonical('https://search.bilibili.com/' + searchPath(searchType(url.searchParams.get('type') === 'all' ? 'video' : url.searchParams.get('type'))) + '?' + new URLSearchParams({
         keyword: url.searchParams.get('keyword') || '', order: url.searchParams.get('order') || 'totalrank' }))
       if (['home', 'me', 'settings'].includes(kind)) {
         const view = kind === 'home' ? url.searchParams.get('pb_bili_view') || (url.hash === '#pb/me' ? 'me' : url.hash === '#pb/settings' ? 'settings' : '') : kind
@@ -55,7 +60,10 @@
     // videos in the working original document, including the selected part.
     if (!r || r.kind === 'video') return source || address
     const url = new URL(appDocument); url.searchParams.set('route', r.kind)
-    if (r.kind === 'search') { url.searchParams.set('keyword', r.keyword); url.searchParams.set('order', r.order) }
+    if (r.kind === 'search') {
+      url.searchParams.set('keyword', r.keyword); url.searchParams.set('order', r.order)
+      if (r.type !== 'video') url.searchParams.set('type', r.type)
+    }
     return url.href
   }
   function text(value, limit = 500) {
@@ -155,7 +163,37 @@
     const query = Object.keys(values).sort().map(k => encodeURIComponent(k) + '=' + encodeURIComponent(String(values[k]).replace(/[!'()*]/g, ''))).join('&')
     return query + '&w_rid=' + md5(query + salt)
   }
-  const api = { hosts, bvid, route, canonical, appSource, lightURL, desktopUA, text, picture, thumbnail, count, duration, cards, markupListing, markupCards, signedQuery, dialogAction, ago }
+  // Non-video search results: one shape for every type. Links are built
+  // from validated ids, never taken from the response.
+  function searchItems(type, rows) {
+    if (searchType(type) === 'video') return cards(rows).map(row => ({ ...row, key: row.bvid, type: 'video' }))
+    const seen = new Set(), id = value => /^\d{1,20}$/.test(String(value ?? '')) ? String(value) : ''
+    return (Array.isArray(rows) ? rows : []).slice(0, 100).flatMap(row => {
+      if (!row) return []
+      let item = null
+      if (type === 'bangumi' || type === 'pgc') {
+        const season = id(row.season_id)
+        if (season) item = { key: 'ss' + season, title: text(row.title), picture: thumbnail(row.cover), url: 'https://www.bilibili.com/bangumi/play/ss' + season,
+          owner: text(row.styles || row.season_type_name, 80), badge: text(row.index_show || row.season_type_name, 40) }
+      } else if (type === 'live') {
+        const room = id(row.roomid)
+        if (room) item = { key: 'live' + room, title: text(row.title), picture: thumbnail(row.user_cover || row.cover), url: 'https://live.bilibili.com/' + room,
+          owner: text(row.uname, 80), views: count(row.online), badge: row.live_status === 0 ? '未开播' : '直播' }
+      } else if (type === 'upuser') {
+        const mid = id(row.mid)
+        if (mid) item = { key: 'u' + mid, title: text(row.uname, 80), picture: picture(row.upic), url: 'https://space.bilibili.com/' + mid,
+          owner: text(row.usign, 120), views: count(row.fans), badge: row.videos ? row.videos + ' 个视频' : '' }
+      } else if (type === 'article') {
+        const cv = id(row.id)
+        if (cv) item = { key: 'cv' + cv, title: text(row.title), picture: thumbnail(Array.isArray(row.image_urls) ? row.image_urls[0] : ''),
+          url: 'https://www.bilibili.com/read/cv' + cv, owner: text(row.category_name || '', 80), views: count(row.view), badge: '专栏' }
+      }
+      if (!item || !item.title.trim() || seen.has(item.key)) return []
+      seen.add(item.key)
+      return [{ ...item, type }]
+    })
+  }
+  const api = { hosts, bvid, route, searchTypes, searchItems, canonical, appSource, lightURL, desktopUA, text, picture, thumbnail, count, duration, cards, markupListing, markupCards, signedQuery, dialogAction, ago }
   if (typeof module !== 'undefined' && module.exports) module.exports = api
   else Object.defineProperty(scope, 'PbBiliCore', { value: api, configurable: true })
 })(globalThis)

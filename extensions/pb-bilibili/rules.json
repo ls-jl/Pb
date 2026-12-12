@@ -21,11 +21,11 @@
   "action": {
    "type": "redirect",
    "redirect": {
-    "regexSubstitution": "chrome-extension://jfpjoamibgicgjeciekphcomefcdiloc/app.html?route=search&\\1"
+    "regexSubstitution": "chrome-extension://jfpjoamibgicgjeciekphcomefcdiloc/app.html?route=search&type=\\1&\\2"
    }
   },
   "condition": {
-   "regexFilter": "^https://search\\.bilibili\\.com/(?:(?:zh-Hans|zh-Hant|zh-CN|zh-TW|zh-HK|en|en-US|ja|ko)/)?(?:all|video)?(?:\\?(.*))?$",
+   "regexFilter": "^https://search\\.bilibili\\.com/(?:(?:zh-Hans|zh-Hant|zh-CN|zh-TW|zh-HK|en|en-US|ja|ko)/)?(all|video|bangumi|pgc|live|upuser|article)?/?(?:\\?(.*))?$",
    "resourceTypes": [
     "main_frame"
    ]

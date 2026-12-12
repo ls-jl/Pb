@@ -63,6 +63,8 @@ async function fetchData(path, params, signal, sign = false) {
   if (value.code !== 0 && !(path === '/x/web-interface/nav' && value.code === -101 && value.data))
     throw new Error(fail(Number(value.code)))
   if (value.data?.v_voucher) throw new Error('B 站要求验证，请重试或返回原版完成验证')
+  // An empty search omits result instead of sending [].
+  if (path.endsWith('/search/type') && value.data && value.data.result == null && Number(value.data.numResults) === 0) value.data.result = []
   if ((path.endsWith('/search/type') && !Array.isArray(value.data?.result)) ||
       (path.endsWith('/feed/rcmd') && !Array.isArray(value.data?.item))) throw new Error('B 站列表数据暂不可用，请重试或返回原版')
   return value.data
@@ -115,8 +117,12 @@ async function execute(message, sender, signal) {
   if (message.op === 'search') {
     const keyword = String(message.keyword || '').trim().slice(0, 100)
     if (!keyword) throw new Error('请输入搜索内容')
-    const order = ['totalrank', 'click', 'pubdate'].includes(message.order) ? message.order : 'totalrank'
-    return fetchData('/x/web-interface/wbi/search/type', { search_type: 'video', keyword, order, page, page_size: 12 }, signal, true)
+    const type = core.searchTypes.includes(message.type) ? message.type : 'video'
+    const searchType = { video: 'video', bangumi: 'media_bangumi', pgc: 'media_ft', live: 'live_room', upuser: 'bili_user', article: 'article' }[type]
+    // Sorting applies to videos only; other types use the site's default.
+    const order = type === 'video' && ['totalrank', 'click', 'pubdate'].includes(message.order) ? message.order : 'totalrank'
+    const data = await fetchData('/x/web-interface/wbi/search/type', { search_type: searchType, keyword, order, page, page_size: 12 }, signal, true)
+    return { ...data, result: core.searchItems(type, data.result) }
   }
   if (message.op === 'account') {
     // nav returns -101 for anonymous clients, while its data still carries WBI
