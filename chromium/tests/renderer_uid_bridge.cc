@@ -14,6 +14,11 @@
 #include <sys/wait.h>
 #include <sys/signalfd.h>
 #include <vector>
+#ifdef PB_PREWARM_SEED
+#include "content/public/app/content_main.h"
+#include "pen_browser/pen_main_delegate.h"
+#include "pen_browser/pen_exit.h"
+#endif
 
 namespace {
 using namespace pen::isolation;
@@ -48,9 +53,13 @@ void check(bool ok, const char* stage) {
     _exit(78);
   }
 }
-std::string root;
+std::string& trial_root() {
+  static std::string* const path=new std::string;
+  return *path;
+}
 sockaddr_un address{};
 bool allowed(int fd) {
+  const auto& root=trial_root();
   // Content descriptor keys plus base::GlobalDescriptors::kBaseDescriptor.
   // Excludes console, host log, directories and the supervisor's sockets.
   struct stat st{};
@@ -67,6 +76,7 @@ bool allowed(int fd) {
   return fd>=6 && fd<=10 && S_ISREG(st.st_mode) && st.st_nlink==0;
 }
 void check_files(unsigned uid) {
+  const auto& root=trial_root();
   for(unsigned i=browser;i<=browser+slots;++i) {
     const auto file=root+(i==browser?"/work":"/slot-"+std::to_string(i))+"/control";
     const int fd=open(file.c_str(),O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
@@ -80,9 +90,11 @@ void check_files(unsigned uid) {
   }
   dprintf(2,"uid-files pid=%d uid=%u own=1 denied=%d\n",getpid(),uid,slots);
 }
+#ifndef PB_PREWARM_SEED
 int proxy(int argc,char** argv) {
+  const auto& root=trial_root();
   check(pen::security::InspectIdentity(browser).ok,"proxy identity");
-  check(argc>=3 && argv[1]==root+"/runtime/pen_browser","engine");
+  check(argc>=3 && argv[1]==root+"/runtime/pen_seed","engine");
   check_files(browser);
   Message m;
   size_t at=0;
@@ -119,8 +131,21 @@ int proxy(int argc,char** argv) {
   int status=78;
   return recv(s,&status,sizeof(status),0)==sizeof(status)?status:78;
 }
+#endif
+
+#ifdef PB_PREWARM_SEED
+int run_content(int argc, const char** argv) {
+  pen::MainDelegate delegate;
+  content::ContentMainParams params(&delegate);
+  params.argc = argc;
+  params.argv = argv;
+  int result = content::ContentMain(std::move(params));
+  return result == 0 && pen::RequestedExitCode() ? pen::RequestedExitCode() : result;
+}
+#endif
 
 void renderer(int peer, unsigned uid, pid_t parent) {
+  const auto& root=trial_root();
   check(!prctl(PR_SET_PDEATHSIG,SIGKILL) && getppid()==parent,"renderer lifetime");
   Message m;
   const auto n=recvmsg(peer,&m.msg,MSG_CMSG_CLOEXEC);
@@ -148,7 +173,7 @@ void renderer(int peer, unsigned uid, pid_t parent) {
     entropy|=to==203;
   }
   check(mojo && entropy,"required handles");
-  const std::string exe=root+"/runtime/pen_browser";
+  const std::string exe=root+"/runtime/pen_seed";
   std::vector<std::string> args{exe};
   int types=0,identities=0;
   for(size_t at=0;at<sizeof(m.packet.args) && m.packet.args[at];) {
@@ -178,8 +203,16 @@ void renderer(int peer, unsigned uid, pid_t parent) {
         !setenv("FONTCONFIG_FILE",(root+"/runtime/fonts.conf").c_str(),1) &&
         !setenv("FONTCONFIG_PATH",(root+"/runtime").c_str(),1),"runtime environment");
   check_files(uid);
+#ifdef PB_PREWARM_SEED
+  check(pen::security::InspectIdentity(uid).ok,"prewarm credentials");
+  const int final_argc=static_cast<int>(args.size());
+  std::vector<const char*> content_argv(av.begin(),av.end());
+  dprintf(2,"uid-prewarm renderer=%d uid=%u\n",getpid(),uid);
+  _exit(run_content(final_argc,content_argv.data()));
+#else
   execv(exe.c_str(),av.data());
   check(false,"renderer exec");
+#endif
 }
 
 void receive(int listener,unsigned slot,pid_t parent) {
@@ -233,14 +266,32 @@ void receive(int listener,unsigned slot,pid_t parent) {
 }
 
 int main(int argc,char** argv) {
+#ifdef PB_PREWARM_SEED
+  std::vector<const char*> original(argv,argv+argc+1);
+  if(argc<2 || strcmp(argv[1],"--pb-renderer-seed")) {
+    return run_content(argc,original.data());
+  }
+  check(getuid()==0 && geteuid()==0,"seed owner");
+  original.erase(original.begin()+1);
+  check(std::count_if(original.begin(),original.end()-1,[](const char* s) {
+    return !strcmp(s,"--pen-process-uid=58720");
+  })==1 && !strcmp(original[1],"--pen-runtime"),"browser credentials");
+#endif
+  auto& root=trial_root();
   char self[4096];
   check(realpath("/proc/self/exe",self),"self");
   root=std::string(self).substr(0,std::string(self).rfind('/'));
+#ifdef PB_PREWARM_SEED
+  check(root.ends_with("/runtime"),"seed runtime");
+  root.resize(root.size()-8);
+#endif
   check(root.starts_with("/userdisk/secondary/pb-isolate-") && root.size()<90,"trial root");
   address.sun_family=AF_UNIX;
   snprintf(address.sun_path,sizeof(address.sun_path),"%s/renderer.sock",root.c_str());
+#ifndef PB_PREWARM_SEED
   if(geteuid()!=0)return proxy(argc,argv);
   check(argc==1 && getuid()==0,"pool arguments");
+#endif
   int listener=socket(AF_UNIX,SOCK_SEQPACKET|SOCK_CLOEXEC,0);
   check(listener==3 && !bind(listener,reinterpret_cast<sockaddr*>(&address),sizeof(address)) &&
         !chown(address.sun_path,browser,browser) && !chmod(address.sun_path,0600) &&
@@ -252,7 +303,13 @@ int main(int argc,char** argv) {
     check(child>0,"slot creation");
   }
   close(listener);
+#ifdef PB_PREWARM_SEED
+  // Single-threaded pre-Content fork: no Profile or network state exists yet.
+  // The parent itself becomes the browser. No separate resident seed image.
+  return run_content(argc-1,original.data());
+#else
   check(pen::security::DropIdentity(ids.uid({Role::Worker,0})).ok,"pool drop");
   dprintf(2,"uid-pool ready\n");
   while(wait(nullptr)>0) {}
+#endif
 }

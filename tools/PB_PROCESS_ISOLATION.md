@@ -139,3 +139,59 @@ no production PID/reaping contract, no complete isolation of network or host
 services. The next design must retain launch-time sharing, close the proxy-PID
 gap, validate IPC capability provenance beyond descriptor type, and measure
 real GPU output before enabling normal use.
+
+## Pre-Content COW trial, ordinary Y02 (1.2.1)
+
+Receipts: /srv/Pb-build/Pb/observations/renderer-uid.KL1Tt63S/
+Use `zygote-vs-warm.json` and `split-vs-warm.json`. The first trial (warm1)
+had two different executable images and the display was asleep. It and the
+warm2 smoke run are excluded. Nine fresh sessions, three per configuration,
+were run with the display on, on the same separately linked research ELF:
+`e1467c3199925eb9bca23549c0d312cc263dc89046b1752282d61be186b79202`.
+The ordinary AMR is unchanged. `recheck.log` records an identical second
+link via the checked-in script. No upstream Chromium source was changed.
+
+The existing Linux renderer prefix still bypasses Chromium's own Renderer
+zygote. Instead the warm path forks two single-use receivers from the same
+ELF before ContentMain, before Profile access, then enters Browser startup
+in the parent. Receivers drop credentials before accepting IPC. The renderer
+uses ContentMain directly, retaining COW sharing without a second exec. A
+temporary session with the same binary but no prefix is the Zygote baseline.
+The direct split control still execs the same research binary per renderer.
+
+| Median | Zygote base1..3 | Split exec1..3 | Warm3..5 |
+|---|---:|---:|---:|
+| Post-workload PSS + SwapPss, MiB | 288.07 | 306.21 | 292.47 |
+| Host request through two site proofs, ms | 1341.8 | 1493.8 | 1272.4 |
+| Iframe renderer Shared_Dirty, KiB | 7300 | 60 | 7080 |
+| Scroll callbacks/s | 46.93 | 46.11 | 46.29 |
+| Scroll P95, ms | 33.4 | 33.4 | 33.4 |
+| Local Canvas callbacks/s | 60.00 | 60.00 | 60.00 |
+
+The startup interval includes host polling, not cold first frame. Sharing
+counts are not additive. This does not exercise a production zygote, GPU
+presentation, sustained paging, slot reuse, or an untrusted remote site.
+Forking before Content initialization can inherit process state and address
+layout. The pool and its descriptor inventory require independent review.
+Do not install or include the diagnostic seed in the ordinary package.
+
+To reproduce, use the matching locked, read-only dev engine output with
+`link_renderer_seed.py GN_OUT NEW_SCRATCH --engine-sha256 HASH --slots 2`.
+Stage pen_seed alongside the admitted diagnostic runtime in the private
+test tree only, with a separate trial-files.json containing both runtime
+hashes. Build the small bridge separately with PB_TRIAL_SLOTS=2, without
+PB_PREWARM_SEED. Use the same trial root for base/split/warm; collect both
+Browser-level marks and credential checks before measuring. The test control
+requires a verified awake display and does not wake it automatically.
+
+### GPU gate: blocked
+
+Y02 stock owner and g29p1: the ordinary native probe passed with Mali-G52,
+linear DMA-BUF, map and scanout. All four relevant device nodes were 0660
+root:root. The test Browser UID 58720 could not open card0 (errno 13).
+A separate dedicated UID 58740 received a pre-opened card0 fd, but direct
+vendor GBM creation returned null with errno 2. This second probe checks
+vendor GBM, not EGL or the entire browser. No missing resource is inferred
+from errno alone. Both runs returned owner release acknowledgements and
+unloaded only owned modules (gpu.log and gpu-grant.log). No system permissions
+were modified. No Mali webpage, Poki, or on-screen performance result.

@@ -16,7 +16,9 @@ def cleanup():
     print(sh("""for name in browser pool http; do
       test -f $name.pid || continue
       p=$(cat $name.pid)
-      case "$name" in browser) exe=runtime/pen_browser;; pool) exe=bridge;; http) exe=fixture;; esac
+      case "$name" in browser) exe=runtime/pen_seed;; pool) exe=bridge
+        if test "$(readlink /proc/$p/exe)" = "$PWD/runtime/pen_seed"; then exe=runtime/pen_seed; fi;;
+        http) exe=fixture;; esac
       if test -e /proc/$p/exe; then
         test "$(readlink /proc/$p/exe)" = "$PWD/$exe"
         test "$(awk '{print $5}' /proc/$p/stat)" = "$p"
@@ -26,7 +28,7 @@ def cleanup():
     sleep 1
     for p in /proc/[0-9]*; do
       exe=$(readlink "$p/exe" || true)
-      case "$exe" in "$PWD"/bridge|"$PWD"/runtime/pen_browser)
+      case "$exe" in "$PWD"/bridge|"$PWD"/runtime/pen_browser|"$PWD"/runtime/pen_seed)
         group=$(awk '{print $5}' "$p/stat")
         if test "$group" = "$(cat pool.pid 2>/dev/null)" || test "$group" = "$(cat browser.pid)"; then
           kill -TERM "${p##*/}" || true
@@ -43,7 +45,13 @@ def cleanup():
 def trial(mode,result):
     global sock
     assert sh('cat /proc/device-tree/model').strip('\x00\n')=='Rockchip RK3562 Y02 LP4 V10 Board'
+    assert sh('cat /sys/class/backlight/backlight/bl_power')=='0'
+    sh('hal-screen keep >/dev/null')
     hashes={f:hashlib.sha256((base/f).read_bytes()).hexdigest() for f in ('fixture','bridge','launch.sh')}
+    if mode=='warm' or (base/'trial-files.json').exists():
+        frozen=json.loads((base/'trial-files.json').read_text())
+        for name in ('runtime/pen_browser','runtime/pen_seed'):
+            hashes[name]=frozen[name]
     for f,h in hashes.items():
         assert sh('sha256sum '+f).split()[0]==h
     result.update(mode=mode,inputs=hashes)
@@ -110,35 +118,43 @@ def trial(mode,result):
         assert type(pid)==int and pid>1
         raw=sh(f'readlink /proc/{pid}/exe; grep -E "^(Uid|Gid|CapEff|CapBnd|CapPrm|CapInh|Groups|NoNewPrivs):" /proc/{pid}/status')
         result['proc'][pid]=raw
-        assert raw.splitlines()[0]==root+'/runtime/pen_browser'
+        expected='pen_seed'
+        assert raw.splitlines()[0]==root+'/runtime/'+expected
         fields={x.split(':')[0]:x.split()[1:] for x in raw.splitlines()[1:]}
         uid=int(fields['Uid'][0])
         uids.append(uid)
         assert fields['Uid']==fields['Gid']==[str(uid)]*4 and not fields['Groups']
         assert fields['NoNewPrivs']==['1'] and all(int(fields[k][0],16)==0 for k in ('CapEff','CapInh','CapBnd','CapPrm'))
-    assert uids[0]==58720 and (len(set(uids))==3 and all(58721<=x<=58728 for x in uids[1:]) if mode=='split' else set(uids)=={58720})
+    assert uids[0]==58720 and (len(set(uids))==3 and all(58721<=x<=58728 for x in uids[1:]) if mode in ('split','warm') else set(uids)=={58720})
     result['uids']=uids
-    if mode=='split':
-        pool=sh('cat pool.log')
+    if mode in ('split','warm'):
+        pool=sh('grep "^uid-" browser.log' if mode=='warm' else 'cat pool.log')
         slots=int(os.environ.get('PB_TRIAL_SLOTS','8'))
         assert 2<=slots<=8
         for pid,uid in zip(marks.values(),uids[1:]):
             assert f'uid-files pid={pid} uid={uid} own=1 denied={slots}' in pool
             assert f'renderer={pid} uid={uid}' in pool
+            if mode=='warm':
+                assert f'uid-prewarm renderer={pid} uid={uid}' in pool
     result['status']='identity-pass'
     print('identity',uids,marks)
     workload=(Path(__file__).parent/'fixtures'/'uid-workload.js').read_text()
     sock.settimeout(14)
     for what in ['scroll','game']:
+        sh('hal-screen keep >/dev/null')
         result[what]=js('('+workload+')("'+what+'")')
         print(what,result[what],flush=True)
         assert result[what]['visible']=='visible' and result[what]['score']>0
     result['pss']=sh("""for p in /proc/[0-9]*; do
-      case "$(readlink "$p/exe" 2>/dev/null)" in "$PWD"/bridge|"$PWD"/runtime/pen_browser)
+      case "$(readlink "$p/exe" 2>/dev/null)" in "$PWD"/bridge|"$PWD"/runtime/pen_browser|"$PWD"/runtime/pen_seed)
         awk '/^Pss:|^SwapPss:/{sum+=$2;n++}END{if(n==2)print sum;else exit 1}' "$p/smaps_rollup";;
       esac
     done""")
     result['pss_kib']=sum(map(int,result['pss'].split()))
+    assert sh('cat /sys/class/backlight/backlight/bl_power')=='0'
+    for pid in marks.values():
+        sample=sh(f"grep -E '^(Pss|SwapPss|Shared_Dirty|Shared_Clean|Private_Dirty|Private_Clean):' /proc/{pid}/smaps_rollup")
+        result.setdefault('renderer_memory_kib',{})[pid]={row.split(':')[0]:int(row.split()[1]) for row in sample.splitlines()}
     result['status']='workload-pass'
 def run(mode,name):
     global sock
@@ -165,6 +181,6 @@ def run(mode,name):
                     (base/(name+'.json')).write_text(json.dumps(result,indent=2))
 if __name__=='__main__':
     mode,name=sys.argv[2:]
-    if mode not in ('base','split','direct') or not re.fullmatch('[a-z]+[0-9]+',name) or (base/(name+'.json')).exists():
-        raise ValueError("expected base, direct or split, and fresh result identifier")
+    if mode not in ('base','split','direct','warm') or not re.fullmatch('[a-z]+[0-9]+',name) or (base/(name+'.json')).exists():
+        raise ValueError("expected base, direct, split or warm, and fresh result identifier")
     run(mode,name)

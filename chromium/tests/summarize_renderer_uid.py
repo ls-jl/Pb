@@ -9,9 +9,10 @@ def summarize(control, candidate):
     if len(control) != len(candidate) or len(control) < 3:
         raise ValueError('need at least three pairs')
     ref = control[0]
-    if ref['mode'] not in ('base','direct'):
-        raise ValueError('expected a shared-UID control')
-    for mode, runs in ((ref['mode'], control), ('split', candidate)):
+    experiment = candidate[0]['mode']
+    if ref['mode'] not in ('base','direct','split') or experiment not in ('split','warm') or ref['mode']==experiment:
+        raise ValueError('expected distinct launch modes')
+    for mode, runs in ((ref['mode'], control), (experiment, candidate)):
         for row in runs:
             if (row['mode'] != mode or row['status'] != 'workload-pass'
                     or row['inputs'] != ref['inputs'] or row['proof'] != ref['proof']
@@ -25,6 +26,11 @@ def summarize(control, candidate):
                 raise ValueError('missing or shared PID')
             ids = []
             for pid in pids:
+                if mode == 'warm':
+                    exe = 'pen_seed'
+                    if (not row.get('cleaned') or not row['proc'][str(pid)].splitlines()[0].endswith('/runtime/'+exe)
+                            or 'runtime/pen_seed' not in row['inputs']):
+                        raise ValueError('missing prewarm evidence')
                 fields = dict(line.split(':', 1) for line in row['proc'][str(pid)].splitlines()[1:])
                 uid = int(fields['Uid'].split()[0])
                 if (fields['Uid'].split() != [str(uid)]*4 or fields['Gid'].split() != [str(uid)]*4
@@ -33,7 +39,7 @@ def summarize(control, candidate):
                     raise ValueError('credentials mismatch')
                 ids.append(uid)
             if (ids != row['uids'] or ids[0] != 58720 or not all(58720<=x<=58728 for x in ids) or
-                    (len(set(ids)) != 3 if mode == 'split' else len(set(ids)) != 1)):
+                    (len(set(ids)) != 3 if mode in ('split','warm') else len(set(ids)) != 1)):
                 raise ValueError('wrong role identities')
             for workload in ('scroll','game'):
                 data = row[workload]
@@ -52,7 +58,7 @@ def summarize(control, candidate):
     for name, get in metrics.items():
         a,b = ([get(row) for row in runs] for runs in (control, candidate))
         change = 100*(statistics.median(b)/statistics.median(a) - 1)
-        result[name] = dict(base=a, split=b, median_change_percent=round(change,3))
+        result[name] = {ref['mode']:a,experiment:b,'median_change_percent':round(change,3)}
     return result
 
 

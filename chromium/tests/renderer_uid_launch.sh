@@ -27,7 +27,11 @@ chmod 755 bridge
 chmod 700 fixture
 setsid ./fixture </dev/null >http.log 2>&1 &
 echo $! >http.pid
-if [ "$1" = split ]; then
+seed=
+if [ "$1" = warm ]; then
+  seed=--pb-renderer-seed
+  prefix="--renderer-cmd-prefix=$r/bridge"
+elif [ "$1" = split ]; then
   setsid ./bridge </dev/null >pool.log 2>&1 &
   echo $! >pool.pid
   i=0
@@ -39,8 +43,8 @@ elif [ "$1" = direct ]; then
 else
   prefix=
 fi
-setsid env -i HOME="$r/work" PATH=/usr/bin:/bin:/usr/sbin:/sbin LD_LIBRARY_PATH="$r/runtime/lib" FONTCONFIG_FILE="$r/runtime/fonts.conf" FONTCONFIG_PATH="$r/runtime" TMPDIR="$r/tmp" XDG_RUNTIME_DIR="$r/tmp" "$r/runtime/pen_browser" --pen-runtime --pen-process-uid=58720 --ozone-platform=headless --disable-gpu --no-sandbox --site-per-process --pen-diagnostics --remote-debugging-address=127.0.0.1 --remote-debugging-port=49326 --user-data-dir="$r/work/profile" --pen-workdir="$r/work" --pen-session="$2" --disable-dev-shm-usage --no-first-run $prefix about:blank </dev/null >browser.log 2>&1 &
+setsid env -i HOME="$r/work" PATH=/usr/bin:/bin:/usr/sbin:/sbin LD_LIBRARY_PATH="$r/runtime/lib" FONTCONFIG_FILE="$r/runtime/fonts.conf" FONTCONFIG_PATH="$r/runtime" TMPDIR="$r/tmp" XDG_RUNTIME_DIR="$r/tmp" "$r/runtime/pen_seed" $seed --pen-runtime --pen-process-uid=58720 --ozone-platform=headless --disable-gpu --no-sandbox --site-per-process --pen-diagnostics --remote-debugging-address=127.0.0.1 --remote-debugging-port=49326 --user-data-dir="$r/work/profile" --pen-workdir="$r/work" --pen-session="$2" --disable-dev-shm-usage --no-first-run $prefix about:blank </dev/null >browser.log 2>&1 &
 echo $! >browser.pid
 sleep .5
-test "$(readlink /proc/$(cat browser.pid)/exe)" = "$r/runtime/pen_browser"
+test "$(readlink /proc/$(cat browser.pid)/exe)" = "$r/runtime/pen_seed"
 echo started
