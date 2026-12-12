@@ -3,6 +3,79 @@
 这里是 Pb 的源码交付入口。源文件继续在原有目录维护，不再复制一份驱动源码树。
 本页区分当前交付和历史实验；日期较早的 companion、补丁说明不能替代当前包的对应源码。
 
+## 本地模块交付 v2
+
+适用于已有普通包及其原始构建材料。使用 Python 3.11+，从项目根目录执行。
+[打包器](../scripts/package_source_delivery.py) 不构建、不联网、不访问设备，不修改回执。
+以目标 AMR 内的 AppId、版本、启动契约和运行时清单为准，不能传入另一个版本号覆盖。
+[索引结构](source-index-v2.schema.json) 只描述格式；核对必须使用实际 AMR 和各项文件。
+
+| AMR 中的实际模块 | 必需的匹配材料 |
+| --- | --- |
+| `gpu/modules/5.10.160/{bifrost_kbase,pen_gpu_platform,pen_gpu_power}.ko` | 固定 stock GPU 源码包、AMR 内同一份 manifest、内核 Git 对象、配置、补丁、链接材料和 helper |
+| `gpu/modules/5.10.160/pen_system_heap.ko` | `share/licenses/pen-system-heap/` 下的源码包、回执、声明，以及 GPU 包内的内核、原始配置和参考 symvers |
+| 仅五模块包：`gpu/modules/4.19.161/pen_system_heap419.ko` | `share/licenses/pen-system-heap419/` 下的源码包、回执、三个许可文件、内核说明和参考配置，另加精确的 4.19 上游快照 |
+
+表内 AMR 相对路径均在 `assets/browser-runtime/` 下。4.19 的 [源码说明](../kernel-experiments/dma-heap/legacy419/README.md)
+与 ABI 补丁在其 `SOURCE.tar.gz` 的 `legacy419/` 子目录，共享头文件在包根。
+`reference.config` 是参考配置，不是原厂固件配置。`KERNEL-SOURCE.json` 或下载 URL 不能代替快照。
+快照为 Rockchip Linux `076b562457a3a81131ae780ad8b8bf95c568af4c` 的原始 tar.gz，
+SHA256 `2c145b92f4ffa3050f0801c4534757d4e680dac0955c29ccc94d381b57a31e51`。
+
+### 生产方输入
+
+- `AMR`：普通 AMR，旁边放配套的 `package-receipt.json`，或用 `--package-receipt` 指定。
+- `KIT`：已验证的 `source-kit/` 目录，父目录中须有原始 `stock-gpu-source.tar.gz`。目录和压缩包都要核对。
+- `HEAPS`：JSON 文件，形如 `{"510":"/abs/heap-stage","419":"/abs/heap419-stage"}`。
+  每个构建目录须保留原始 `receipt.json`、`kernel-abi.json`、`kernel-out/.config`、
+  `module/` 中的 KO、Makefile、实际编译的 C 和头文件及隐藏的 `.pen_system_heap[419].o.cmd`。
+  4.19 还须保留 `kernel-out/include/generated/{autoconf.h,utsrelease.h}` 以及构建目录顶层的
+  三个共享头文件、`reference.config`、`COPYING`、`GPL-2.0` 和 `Linux-syscall-note`。
+- `KERNEL419`：上面的原始快照。四模块包必须同时去掉 `419` 目录映射和 `--kernel419-source` 参数。
+- `OUT`：已存在父目录下的**新目录**。输入均用实际路径，不用软链接。不要把输出放进项目、源码包或构建目录。
+
+为下面的变量设置本地路径后执行；可选参数必须在生成索引时一并传入：
+
+```sh
+python3 -B chromium/scripts/package_source_delivery.py \
+  --amr "$AMR" --stock-kit "$KIT" --heap-inputs "$HEAPS" \
+  --kernel419-source "$KERNEL419" --output-dir "$OUT"
+
+python3 -B chromium/scripts/verify_source_delivery.py \
+  --index "$OUT/source-index.json" --amr "$AMR" --check-current
+```
+
+打包器核对实际编译输入、审计及当前模块 pin；不按回执内的旧路径打开文件。
+输出目录包含新索引、GPU 包、五模块时的内核快照和 `module-controls.tar.gz`。
+后者按启动契约中的哈希打包模块源码、编译、检查、组装和装载控制文件，保留项目相对路径；
+不是完整应用或 SDK。分配器的原始回执、源码、声明仍按索引在 AMR 内。AMR 本身、私有构建目录和
+诊断材料不复制到输出目录。索引最后写入，不覆盖已有目录；保留打包器输出的索引 SHA256 供独立比对。
+
+### 可选附件
+
+| 参数 | 校验范围 |
+| --- | --- |
+| `--app-source /abs/project.tar.gz` | 必须包含该 AMR 启动契约 `source_inputs` 的全部路径和精确字节，允许一层项目目录前缀及额外普通文件。拒绝链接、重复路径、缺件或混用前缀。额外文件不作源码对应认定。 |
+| `--sbom /abs/app.spdx.json` | SPDX 2.x JSON，`packages[]` 或 `files[]` 的 `checksums[]` 中必须有目标 AMR 的 `SHA256`。只检查绑定，不认证 SPDX 合规或依赖覆盖率。 |
+| `--third-party-source /abs/component.tar.gz` | 可重复。只记录并复核实际附件的文件名、长度和 SHA256；不据此断言覆盖了某项第三方依赖的对应源码。 |
+
+附件须为非空文件，文件名不可重复，不用 URL、私有路径清单或空占位文件代替源码。未提供的附件不写入索引。
+应用源码、SBOM、第三方来源与模块核对分开报告。旧 AMR 的启动契约可能绑定了旧的脚本、许可证或本文；
+应提供构建当时的应用源码，不能修改回执来使当前目录通过。
+
+### 收件人核对
+
+将索引和全部已列附件放在同一目录，另提供原始 AMR：
+
+```sh
+python3 -B chromium/scripts/verify_source_delivery.py --index "$OUT/source-index.json" --amr "$AMR"
+```
+
+v2 缺 AMR、缺文件、额外 KO、内核目录错误、哈希或回执不匹配均失败。收件人不需要生产方的构建目录。
+`--check-current` 另核对当前工作区的模块源码、装载控制、构建脚本与 pin，不代表当前工作区的整个应用与 AMR 相同。
+没有独立可信的索引或哈希时，内容比对不能认证发布者。上述检查不重建、不证明 ABI、设备行为、
+整包对应源码齐备或可公开发布，也不替代启动准入。
+
 ## 1.1.3 已公开材料
 
 | 材料 | 入口 |
@@ -18,7 +91,7 @@
 仓库内的版本索引是已公开文件的原样副本；新增版本另建索引，不修改旧文件冒充新构建。
 这些 SHA256 用于内容对应，不是独立发布签名。
 
-## 四个实际分发的 KO
+### 1.1.3 实际分发的四个 KO
 
 四个模块都位于 AMR 的 `assets/browser-runtime/gpu/modules/5.10.160/`。
 源码可直接取得，不要求连接词典笔或授权上传诊断数据。
@@ -35,7 +108,7 @@
 Mali 用户态 `libmali.so.1` 是单独的闭源授权组件，不是上述 GPL 源码包的一部分；
 当前 pin 为 g29p1，见 [Mali 来源与 EULA](../../licenses/mali/README.md)。
 
-## 完整源码包里有什么
+### 1.1.3 的 GPU 完整源码包
 
 - `reference.git`：非 Android Rockchip 内核固定提交的完整对象闭包，可离线 clone，
   不依赖旧 WPE 仓库、远端补对象或本机绝对路径。
@@ -51,7 +124,7 @@ tree 为 `b43acf827e54177453b8097668356a9ae4fa2c03`。
 工具链是 Arm GNU 10.3.1；来源、精确 archive SHA256 和依赖工具在源码包 README 中。
 重建发布版本时使用包内已封存脚本，而不是假定未来仓库 HEAD 仍等于该版本。
 
-## 核对与提取
+### 1.1.3 核对与提取
 
 本地已下载 AMR 和源码包后，用 Python 3.11+ 执行只读核对；不编译、不装载模块，
 不自动访问网络，也不把大包复制进仓库：
@@ -63,7 +136,8 @@ python3 -B chromium/scripts/verify_source_delivery.py \
   --stock-source /absolute/path/stock-gpu-source.tar.gz
 ```
 
-核对覆盖 AMR 本体、全部 KO 清单与哈希、源码包和内部 manifest、分配器源码与构建回执，
+v1 只接受已公开的原始索引字节；旧源码文件清单也只按原始分配器源码包 SHA256 选择。
+单独检查索引或 GPU 包时，未提供的材料在结果中为 `false`。上述完整命令覆盖 AMR 本体、全部 KO 清单与哈希、源码包和内部 manifest、分配器源码与构建回执，
 以及 GPL 文本。需要额外核对当前工作区的模块 pin、源码包 pin、分配器源码及构建脚本时加 `--check-current`；
 检查历史发布材料时无需要求新工作区维持旧源码。
 这不是完整 ABI、独立重建或整机合规验收。
@@ -93,7 +167,7 @@ tar -tzf allocator-source/SOURCE.tar.gz
 | 出屏、触摸与进程生命周期 | [platform](../platform/)、[runtime](../runtime/)、[jsapi](../../jsapi/) |
 | Mali 用户态 facade / shim | [gpu](../gpu/)，当前项目自有代码采用根目录双授权；不改变厂商库许可 |
 | 可选 RGA 用户态源码／头文件 | [third_party/librga](../third_party/librga/)，52 个锁定文件，包括 `im2d_api/im2d.h` 及其完整依赖；保留上游 Apache-2.0 和 DRM 头文件声明 |
-| Mali KO 修改与 helper | 上表四个模块的源码目录；不另建源码镜像 |
+| Mali KO 修改与 helper、分配器 | 上表的源码目录及 [4.19 分配器](../kernel-experiments/dma-heap/legacy419/)；不另建源码镜像 |
 | 其他内核研究补丁 | [kernel-patches](../kernel-patches/)、[MPP driver patches](../mpp-driver-patches/)；其历史实验不自动进入普通包 |
 | 用户态媒体及第三方来源 | [第三方许可总表](../../THIRD_PARTY_LICENSES.md)、[构建清单](../sources.json)、`licenses/` |
 | 历史来源与验收记录 | `tools/`；保留原始范围和结论，不全仓替换旧日期／路径 |
