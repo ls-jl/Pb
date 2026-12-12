@@ -37,3 +37,66 @@ for (const rejects of [false, true]) test('late queue ' + (rejects ? 'failure' :
   await tick(); await tick()
   assert.equal(created, 0); assert.equal(changes.size, 0)
 })
+
+test('SPA during bootstrap keeps observers; only relevant visible changes rescan once per frame', async () => {
+  const window = new EventTarget(), document = new EventTarget()
+  const location = new URL('https://www.douyin.com/video/7356906132482428172')
+  window.top = window
+  let reply, mutate, poll, scans = 0, next = 0
+  const frames = new Map()
+  const flush = () => {
+    assert.equal(frames.size, 1)
+    const [id, run] = frames.entries().next().value
+    frames.delete(id); run()
+  }
+  Object.assign(document, {
+    readyState: 'complete', title: '', hidden: false, body: {}, getElementById: () => null,
+    documentElement: { style: { removeProperty() {} }, removeAttribute() {} },
+    getElementsByTagName(name) { assert.equal(name, 'video'); return [] },
+    querySelectorAll(selector) { assert.match(selector, /dialog/); scans++; return [] },
+  })
+  const context = vm.createContext({ PbDouyinCore: core, window, document, location, URL, CustomEvent,
+    addEventListener: (...args) => window.addEventListener(...args), visualViewport: null,
+    CSSStyleSheet: class { replaceSync() {} }, fetch: async () => ({ text: async () => '' }),
+    MutationObserver: class {
+      constructor(callback) { mutate = callback }
+      observe() {}
+      disconnect() { mutate = null }
+    },
+    requestAnimationFrame(fn) { frames.set(++next, fn); return next },
+    cancelAnimationFrame(id) { frames.delete(id) },
+    setInterval(fn) { poll = fn; return 1 }, clearInterval() { poll = null },
+    setTimeout() {}, clearTimeout() {},
+    chrome: { runtime: {
+      getURL: () => 'chrome-extension://aniokpehokacmabpdfnmkfadjbpoclbi/app.html',
+      sendMessage: async ({ op }) => {
+        if (op === 'bootstrap') return { ok: true, data: { enabled: true } }
+        assert.equal(op, 'context')
+        return new Promise(resolve => { reply = resolve })
+      },
+    }, storage: { onChanged: { addListener() {}, removeListener() {} } } },
+  })
+  vm.runInContext(readFileSync(path.join(__dirname, '../content.js'), 'utf8'), context)
+  await tick()
+  location.pathname = '/recommend'
+  document.dispatchEvent(new Event('pb-douyin-location'))
+  reply({ ok: true, data: { items: [], source: 'https://www.douyin.com/' } })
+  await tick()
+  flush(); assert.equal(scans, 1)
+  const change = relevant => mutate([{ addedNodes: [{ nodeType: 1, matches: () => relevant }], removedNodes: [] }])
+  change(false)
+  assert.equal(frames.size, 0)
+  window.dispatchEvent(new Event('resize'))
+  flush(); assert.equal(scans, 1)
+  for (let i = 0; i < 20; i++) { change(true); poll() }
+  flush(); assert.equal(scans, 2)
+  poll()
+  document.hidden = true; document.dispatchEvent(new Event('visibilitychange'))
+  change(true)
+  assert.equal(poll, null); assert.equal(frames.size, 0)
+  document.hidden = false; document.dispatchEvent(new Event('visibilitychange'))
+  flush(); assert.equal(scans, 3)
+  poll()
+  window.dispatchEvent(new Event('pagehide'))
+  assert.equal(mutate, null); assert.equal(poll, null); assert.equal(frames.size, 0)
+})

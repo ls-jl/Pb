@@ -18,7 +18,7 @@ execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', clip, '-fram
 const media = await readFile(clip), image = await readFile(poster)
 const context = await chromium.launchPersistentContext(path.join(scratch, 'profile'), { executablePath: process.env.PB_CHROME || '/usr/bin/google-chrome',
   headless: true, viewport: { width: 960, height: 266 }, hasTouch: true,
-  ignoreDefaultArgs: ['--disable-extensions'], args: ['--enable-unsafe-extension-debugging'] })
+  ignoreDefaultArgs: ['--disable-extensions'], args: ['--enable-unsafe-extension-debugging', '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND'] })
 const records = []
 const record = (name, value = {}) => { records.push({ name, ...value }); console.log(JSON.stringify(records.at(-1))) }
 const base = 7356906132482428172n
@@ -127,6 +127,103 @@ try {
   await page.goBack(); await page.waitForURL(videoURL)
   await page.waitForSelector('[data-pb-douyin-player]')
   record('unsupported-SPA-route-releases-ownership-and-back-restores')
+  // Playwright keeps background tabs visible. Supply only the visibility
+  // signal in the isolated world, leaving the production listener intact.
+  let contextId
+  session.on('Runtime.executionContextCreated', ({ context }) => {
+    if (context.origin === 'chrome-extension://' + loaded.id) contextId = context.id
+  })
+  await session.send('Runtime.enable')
+  assert.ok(contextId)
+  const visibility = async hidden => {
+    const { result } = await session.send('Runtime.evaluate', { contextId,
+      expression: (hidden ? 'Object.defineProperty(document, "hidden", { configurable: true, value: true })' : 'delete document.hidden') +
+        '; document.dispatchEvent(new Event("visibilitychange")); document.hidden' })
+    assert.equal(result.value, hidden)
+  }
+  const checkPlayback = async paused => {
+    await host.getByRole('button', { name: paused ? '播放' : '暂停', exact: true }).waitFor()
+    assert.equal(await v.evaluate(video => video.paused), paused)
+  }
+  await v.evaluate(video => { video.currentTime = 0; return video.play() })
+  await checkPlayback(false)
+  await visibility(true)
+  assert.equal(await v.evaluate(video => video.paused), false)
+  const before = await v.evaluate(video => video.currentTime)
+  await page.waitForFunction(t => document.querySelector('video').currentTime > t + .2, before, { timeout: 3000 })
+  await visibility(false)
+  await checkPlayback(false)
+  await v.evaluate(video => video.pause())
+  await checkPlayback(true)
+  await visibility(true)
+  assert.equal(await v.evaluate(video => video.paused), true)
+  await visibility(false)
+  await checkPlayback(true)
+  record('simulated-visibility-preserves-playing-and-paused')
+
+  // Changes from the site's player or media controls while hidden must win.
+  await visibility(true)
+  await v.evaluate(video => video.play())
+  assert.equal(await v.evaluate(video => video.paused), false)
+  await visibility(false)
+  await checkPlayback(false)
+  await visibility(true)
+  await v.evaluate(video => video.pause())
+  assert.equal(await v.evaluate(video => video.paused), true)
+  await visibility(false)
+  await checkPlayback(true)
+  record('simulated-hidden-play-and-pause-intent-preserved-on-return')
+  await host.locator('select').selectOption('1.5')
+  assert.equal(await v.evaluate(video => video.playbackRate), 1.5)
+  await v.evaluate(video => { video.currentTime = 0 })
+  await host.locator('.time').filter({ hasText: '0:00' }).waitFor()
+  const writes = await v.evaluate(async video => {
+    const time = document.querySelector('#pb-douyin-host').shadowRoot.querySelector('.time')
+    let count = 0
+    const observer = new MutationObserver(records => { count += records.length })
+    observer.observe(time, { childList: true })
+    for (let i = 1; i <= 10; i++) {
+      video.currentTime = i
+      video.dispatchEvent(new Event('timeupdate'))
+    }
+    const immediate = time.textContent
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    observer.disconnect()
+    return { immediate, final: time.textContent, count }
+  })
+  assert.equal(writes.immediate, '0:00')
+  assert.equal(writes.final, '0:10')
+  assert.equal(writes.count, 1)
+  const seek = host.getByRole('slider')
+  await seek.press('ArrowLeft')
+  assert.ok(await v.evaluate(video => video.currentTime < 10 && video.currentTime > 9))
+  record('media-burst-speed-and-keyboard-seek', writes)
+
+  const released = async () => {
+    await page.waitForFunction(() => !document.querySelector('#pb-douyin-host, #pb-douyin-gesture-host, #pb-douyin-full-host, ' +
+      '[data-pb-douyin-player], [data-pb-douyin-ancestor], [data-pb-douyin-hidden]'))
+    assert.ok(await page.evaluate(() => !document.documentElement.style.getPropertyValue('--pb-dy-w') &&
+      !document.querySelector('aside').style.display && !document.documentElement.hasAttribute('data-pb-douyin-full')))
+  }
+  const originalParent = await page.locator('.xg-video-container').elementHandle()
+  await v.evaluate(video => video.play())
+  await visibility(true)
+  assert.equal(await v.evaluate(video => video.paused), false)
+  await v.evaluate(video => video.remove())
+  await released()
+  assert.equal(await v.evaluate(video => video.paused), true)
+  await visibility(false)
+  await originalParent.evaluate((parent, video) => parent.append(video), v)
+  await host.waitFor()
+  assert.equal(await page.locator('#pb-douyin-gesture-host').count(), 1)
+  const oldPlayer = await page.locator('[data-pb-douyin-player]').elementHandle()
+  await oldPlayer.evaluate(player => player.remove())
+  await released()
+  assert.ok(await oldPlayer.evaluate(player => !player.hasAttribute('data-pb-douyin-player') && !player.querySelector('#pb-douyin-gesture-host')))
+  await oldPlayer.evaluate(player => document.querySelector('[data-e2e="player-container"]').append(player))
+  await host.waitFor()
+  assert.equal(await page.locator('#pb-douyin-gesture-host').count(), 1)
+  record('detached-video-and-player-release-without-successor-and-rebind')
   const swipe = async (dx, dy, multi = false) => {
     const rect = await page.locator('#pb-douyin-gesture-host').locator('.touch-zone').boundingBox()
     const p = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, id: 1, radiusX: 2, radiusY: 2, force: 1 }

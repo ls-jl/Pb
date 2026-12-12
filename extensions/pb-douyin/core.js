@@ -64,7 +64,25 @@
     return elapsed > 0 && elapsed <= 750 && Math.abs(dy) >= Math.max(48, Math.min(100, height * .18)) &&
       Math.abs(dy) >= Math.abs(dx) * 2 && Math.abs(dx) < width * .35 ? (dy < 0 ? 1 : -1) : 0
   }
-  const api = { hosts, videoID, text, route, canonical, picture, videos, count, clock, desktopUA, ownPage, swipe }
+  function playerFor(video, route) {
+    if (!video.isConnected || video.error || video.closest('.__pre_create_player__')) return null
+    const root = video.closest('.douyin-player, .xgplayer') || video.closest('[data-e2e="player-container"]')
+    if (!root || route.kind === 'video' && root.closest('[class*="video_"]') && !root.closest('.video_' + route.id)) return null
+    return root
+  }
+  function chooseVideo(nodes, route) {
+    // Preserve DOM order within each priority, without copying or sorting the collection.
+    let paused = null
+    for (const video of nodes) {
+      if (video.readyState < 2 || !video.videoWidth || paused && video.paused) continue
+      const player = playerFor(video, route)
+      if (!player) continue
+      if (!video.paused) return { video, player }
+      paused = { video, player }
+    }
+    return paused
+  }
+  const api = { hosts, videoID, text, route, canonical, picture, videos, count, clock, desktopUA, ownPage, swipe, playerFor, chooseVideo }
   if (typeof module !== 'undefined' && module.exports) module.exports = api
   else Object.defineProperty(scope, 'PbDouyinCore', { value: api, configurable: true })
 })(globalThis)

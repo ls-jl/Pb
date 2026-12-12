@@ -86,3 +86,50 @@ test('relative comment times', () => {
   assert.equal(core.ago(0, now), ''); assert.equal(core.ago('bad', now), '')
   assert.match(core.ago(now - 400 * 86400, now), /^\d{4}-\d{1,2}-\d{1,2}$/)
 })
+test('seek cancellation revokes an in-flight pointer without blocking the next seek', () => {
+  const seek = core.seekGesture()
+  const old = { currentTime: 7, duration: 40 }, next = { currentTime: 2, duration: 30 }
+  seek.begin(1, old)
+  assert.ok(seek.preview(old))
+  assert.ok(seek.dragging)
+  seek.cancel()
+  assert.equal(seek.dragging, false)
+  assert.equal(seek.preview(old), false)
+  assert.equal(seek.preview(next), false)
+  seek.finish(next, 22, 1)
+  seek.finish(next, 22) // late change
+  assert.equal(next.currentTime, 2)
+  assert.equal(old.currentTime, 7)
+  seek.begin(2, next)
+  assert.ok(seek.preview(next))
+  seek.finish(next, 24, 9)
+  assert.equal(next.currentTime, 2)
+  seek.finish(next, 45, 2)
+  assert.equal(next.currentTime, 30)
+  assert.ok(seek.preview(next))
+  seek.finish(next, 12)
+  assert.equal(next.currentTime, 12)
+})
+test('control activation consumes only its own late click, even across a sheet change', () => {
+  const taps = core.controlTaps()
+  let clicks = 0
+  const event = { isPrimary: true, button: 0, pointerId: 5, clientX: 10, clientY: 10, timeStamp: 400 }
+  const target = { click() { clicks++ } }
+  const click = { ...event, detail: 1, isTrusted: true, timeStamp: 440 }
+  const tap = () => { taps.down(event, target); taps.up(event, target) }
+  tap()
+  assert.equal(clicks, 1)
+  assert.equal(taps.duplicate({ ...click, isTrusted: false }), false)
+  assert.equal(taps.duplicate({ ...click, target: {}, clientY: 14 }), true)
+  assert.equal(taps.duplicate(click), false)
+  for (const change of [{ detail: 0 }, { pointerId: 6 }, { timeStamp: 1200 }, { clientX: 60 }]) {
+    tap()
+    assert.equal(taps.duplicate({ ...click, ...change }), false)
+  }
+  tap()
+  taps.down(event, null) // Chromium dropped the last click; another gesture reuses its ID.
+  assert.equal(taps.duplicate(click), false)
+  taps.down(event, target); taps.reset(); taps.up(event, target)
+  taps.down(event, target); taps.up({ ...event, clientY: 32 }, target)
+  assert.equal(clicks, 6)
+})

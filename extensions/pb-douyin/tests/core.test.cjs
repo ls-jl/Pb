@@ -27,6 +27,29 @@ test('vertical switches reject taps, diagonals, horizontal drags and long presse
   assert.equal(core.swipe(start, { x: 123, y: 290, at: 300 }, 568, 1210), -1)
   for (const end of [{ x: 120, y: 179, at: 100 }, { x: 230, y: 100, at: 300 }, { x: 120, y: 70, at: 1200 }]) assert.equal(core.swipe(start, end, 960, 266), 0)
 })
+test('video selection is a single pass, excluding detached, preload and wrong-route players', () => {
+  const route = core.route('https://www.douyin.com/video/7356906132482428172')
+  const root = id => ({ closest: selector => selector === '[class*="video_"]' || selector === '.video_' + id ? {} : null })
+  const matching = root(route.id), wrong = root('7356906132482428173')
+  const candidate = (player, extra) => ({
+    isConnected: true, paused: false, readyState: 3, videoWidth: 360,
+    closest: selector => selector === '.douyin-player, .xgplayer' ? player : null, ...extra,
+  })
+  const invalid = [candidate(null), candidate(wrong), candidate(matching, { isConnected: false }),
+    candidate(matching, { readyState: 1 }), candidate(matching, { error: {} }), candidate(matching, { videoWidth: 0 }),
+    candidate(matching, { closest: () => matching })]
+  assert.equal(core.chooseVideo(invalid, route), null)
+  const first = candidate(matching, { paused: true }), second = candidate(matching, { paused: true })
+  assert.equal(core.chooseVideo([...invalid, first, second], route).video, first)
+  const playing = candidate(matching)
+  function * nodes() {
+    yield first; yield* invalid; yield playing
+    assert.fail('walked past the first eligible playing video')
+  }
+  assert.deepEqual(core.chooseVideo(nodes(), route), { video: playing, player: matching })
+  playing.readyState = 1
+  assert.equal(core.playerFor(playing, route), matching, 'a buffering video still owns its attached player')
+})
 test('own app is exact-path only; desktop identity uses the current engine', () => {
   const app = 'chrome-extension://aniokpehokacmabpdfnmkfadjbpoclbi/app.html'
   assert.equal(core.ownPage(app + '?route=home', app), true)
