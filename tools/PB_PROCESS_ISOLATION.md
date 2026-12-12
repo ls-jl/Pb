@@ -1,9 +1,9 @@
 # Lightweight process isolation: ordinary Y02 trial
 
 Base: local dev 4bc585aa. LFI checkpoint: archive/lfi-20261212, a21208cb.
-The new platform component does not patch Chromium, V8 or the installed app.
-It is **not yet connected to Content child creation**. A normal browser run
-must not be labelled sandboxed based on this experiment.
+The research launcher now exercises real Content child creation via the
+existing Linux renderer command prefix. No Chromium/V8 source edits, ordinary
+launch changes or device installation. This is not a production sandbox.
 
 ## Boundaries tested on 2026-12-12
 
@@ -52,7 +52,7 @@ Reproduce the native test with
 Host: compile chromium/tests/role_isolation_host_test.cc with C++20,
 ASan and UBSan; run it and chromium/tests/test_process_identity.py.
 
-## Next integration gate
+## Constraints identified in the native trial
 
 The existing BrowserClient propagates one UID to all children. Once dropped,
 the Browser cannot select unrelated identities. A privileged owner must create
@@ -66,3 +66,76 @@ of Chromium's entropy, null, IPC and shared memory descriptors. Extension
 workers may share a renderer; process identity cannot isolate two execution
 contexts inside one process. Verify native child credentials, actual cross-site
 processes and profile isolation before benchmarking frame and memory metrics.
+
+## Real cross-site Renderer trial, ordinary Y02
+
+Receipts: /srv/Pb-build/Pb/observations/renderer-uid.BK6VFFGA/
+The original diagnostic archive above was re-admitted against its matching
+historical source inputs, not qualified as a new dev engine. The launcher and
+test fixture were built separately for AArch64 using the pinned Clang and
+Bullseye sysroot. The two sites were 127.0.0.1 and localhost, both on device
+loopback port 49325. Each page performs JS arithmetic followed by a Wasm add.
+The parent accepts the child result only from the expected origin and window.
+Browser-level tracing of named marks identifies the real PIDs; targeting only
+the top-level CDP session missed the child and those attempts were rejected.
+
+The private bridge creates a finite set of receivers, each dropping privileges
+before receiving a single request. The Browser UID's proxy hands its Chromium
+startup descriptors to a receiver. A receiver never accepts an executable path
+or UID: it starts only the staged pen_browser as its own unprivileged identity.
+The real Chromium IPC descriptors are transferred once; the bridge does not
+forward page traffic, graphics or JS calls. The browser's normal launch PID
+is the proxy, NOT the renderer. The browser still shares its UID with other
+services. No per-worker isolation inside a renderer or network sandbox.
+
+In split9, PID 3011 (top, UID 58721) and 3037 (child, UID 58722) ran in
+different processes from Browser UID 58720. The same PIDs immediately before
+exec each read their own disposable control file and received EACCES for
+the Browser and seven other slot files. The browser-side proxy runs the same
+checks with Browser credentials. After exec, the controller checks actual
+executable, all four UID/GID fields, groups, bounding/permitted/effective/
+inheritable capabilities and NoNewPrivs. These are **not** in-renderer file
+probes after exec, an audit of all inherited capabilities, or proof that
+arbitrary websites can safely run. No external websites in this trial.
+
+The controller is only for an already admitted, fresh owned payload, never
+an installed app. Use a private renderer-uid.<nonce> evidence directory;
+stage its bridge, fixture and launch.sh (renderer_uid_launch.sh) under the
+corresponding /userdisk/secondary/pb-isolate-<nonce> with a root-owned .owner
+containing the nonce, plus the verified runtime. Keep runtime code root-owned
+and not writable by any role. Run renderer_uid_trial.py with that evidence
+directory, base or split and a fresh sample name. The two-slot ablation
+requires PB_TRIAL_SLOTS=2 at both compilation and measurement. Discard all
+results missing cleanup, both PID marks or either proof. No test binary belongs
+in the normal AMR.
+
+### CPU headless results
+
+Three alternating pairs per comparison, fresh data each time. 981 x 272
+CSS viewport. Tracing ended before measuring. Per task: 1 s warmup plus
+5 s of requestAnimationFrame intervals. The scroll test paints a grid of
+180 reports; the Canvas game uses deterministic steering, collisions and
+scoring. All runs scored nine. These are renderer callback rates, not panel
+presentation rates, physical input latency or Mali/Poki results. Memory is
+a post-workload sum of PSS and SwapPss including bridge and pool processes;
+it is not peak memory. Times from host launch request to both JS/Wasm results
+include ADB, diagnostic setup and polling, not cold first presentation.
+
+| Receipts | Control -> candidate | Scroll Hz | Game Hz | Memory MiB |
+| --- | --- | --- | --- | --- |
+| eight.json | Zygote -> 8 single-use slots | 46.49 -> 46.05 | 60.00 -> 60.00 | 286.45 -> 301.48 |
+| two.json | Zygote -> 2 single-use slots | 46.05 -> 46.69 | 60.00 -> 60.00 | 285.43 -> 301.28 |
+| direct.json | same UID direct exec -> 2 split slots | 46.49 -> 45.65 | 60.00 -> 60.00 | 299.25 -> 301.77 |
+
+Median scroll P95 was 33.4 ms throughout; split9 individually reached 49.9 ms.
+Median game P95 was 16.7-16.8 ms. Host to both proofs: 1189.2 -> 1373.6 ms
+in two.json, 1268.5 -> 1369.7 ms in direct.json. Memory exceeded +5% vs the
+original launch path in both configurations. The direct control suggests
+loss of shared startup state is the larger cost, not an attribution of every
+page. Reducing slot count alone did not fix it. No release admission.
+
+The bridge is bounded and diagnostic: no slot reuse, no installed runtime,
+no production PID/reaping contract, no complete isolation of network or host
+services. The next design must retain launch-time sharing, close the proxy-PID
+gap, validate IPC capability provenance beyond descriptor type, and measure
+real GPU output before enabling normal use.
