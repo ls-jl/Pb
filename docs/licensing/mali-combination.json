@@ -1,0 +1,171 @@
+{
+  "schema": "pb-mali-combination-v1",
+  "as_of": "2026-12-13",
+  "scope": "历史 AMR 顶层 ZIP 成员、动态表、指定源码及配套索引；非设备实测、非授权、非发布门禁。",
+  "decision": {
+    "agpl_binary_distribution": "blocked_pending_review",
+    "platform_exception": false,
+    "pb_alternative_authorization": "not_evidenced",
+    "independent_aggregate": "not_established",
+    "system_library": "not_established",
+    "vendor_corresponding_source": "not_evidenced",
+    "cpu_clean_artifact": "not_examined"
+  },
+  "artifact": {
+    "filename": "8001237796221269.1_2_1.amr",
+    "version": "1.2.1",
+    "sha256": "87d057a5e485bab97bf9451a7979d40b1c5803c4c3d6c9c77ce7f700961ccc25",
+    "revision": "07dbb437d54f304f1d8e59c30565064835eb4411",
+    "runtime_root": "assets/browser-runtime/",
+    "runtime_manifest_sha256": "445bd3c2175a5c3b25d4136ebe3911a70481aa1e2e510e795143938f849e4619",
+    "distribution_variant": "gpu-private",
+    "packaged_mali": true,
+    "launcher": "native_supervisor",
+    "release_accepted": false,
+    "sandbox_accepted": false,
+    "grant": "conditional-redistribution",
+    "kernel_modules_covered": false,
+    "whole_runtime_release_accepted": false
+  },
+  "companion_sha256": {
+    "source-index.json": "d661cecc3537c9b9edbc13fd51ccb6fd87dbda933a054b6ecd3209b211904194",
+    "third-party-source-index.json": "41143fbcd2c008337c472ff37c21d890afe67e038641245df7190301938e73db",
+    "pb-source.tar.zst": "d76260e160261b7ab79063acd4117e14d182cd30ff1c532e063ef86d7ae07a65"
+  },
+  "driver": {
+    "profile": "g29p1-gles-dev-v1",
+    "repository": "https://github.com/JeffyCN/mirrors",
+    "revision": "bf621d15f009509557d6b28f81427651695cac20",
+    "path": "lib/aarch64-linux-gnu/libmali-bifrost-g52-g29p1-gles.so",
+    "sha256": "02d42b4a49007d8b99865653105783034df9adbd502ccef035038a0c3756c027",
+    "git_blob_sha1": "a99bbaf73aae1afc650a5147a49cb1203b46c6f1",
+    "bytes": 23511808,
+    "license": "ARM Mali Driver EULA LES-PRE-20769, 2015-11-25",
+    "notices": {
+      "END_USER_LICENCE_AGREEMENT.txt": "a78acc73de9909efb879800d4daa4640c4aaa55cd751238a133954aba15e4285",
+      "upstream-copyright": "8f737731f00d00b4200a2423d0463463b7b3d55177e53bfd3bcc6201c1400e10"
+    }
+  },
+  "elf_scan": {
+    "zip_members": 1714,
+    "elf_members": 90,
+    "kernel_modules": 5,
+    "needed_by_soname": {
+      "libmali.so.1": [
+        "gpu/mali/lib/libEGL.so.1",
+        "gpu/mali/lib/libGLESv2.so.2",
+        "gpu/mali/lib/libgbm.so.1",
+        "libexec/pen-gpu-probe"
+      ],
+      "libgbm.so.1": [
+        "modules/drm-backend.so",
+        "modules/pen-backend.so",
+        "pen_browser"
+      ],
+      "libEGL.so.1": [
+        "modules/gl-renderer.so"
+      ],
+      "libGLESv2.so.2": [
+        "modules/gl-renderer.so"
+      ]
+    },
+    "providers_by_soname": {
+      "libmali.so.1": [
+        "gpu/mali/lib/libmali.so.1"
+      ],
+      "libgbm.so.1": [
+        "gpu/mali/lib/libgbm.so.1",
+        "lib/libgbm.so.1"
+      ],
+      "libEGL.so.1": [
+        "gpu/mali/lib/libEGL.so.1",
+        "lib/libEGL.so.1"
+      ],
+      "libGLESv2.so.2": [
+        "gpu/mali/lib/libGLESv2.so.2",
+        "lib/libGLESv2.so.2"
+      ],
+      "libEGL.so": [
+        "libEGL.so"
+      ],
+      "libGLESv2.so": [
+        "libGLESv2.so"
+      ]
+    }
+  },
+  "process_paths": {
+    "libexec/pen-gpu-probe": "探针直接依赖 libmali.so.1；packaged 优先 gpu/mali/lib 并预加载兼容层。",
+    "weston": "加速时预加载兼容层与选定驱动；pen-backend.so 经 GBM、gl-renderer.so 经 EGL/GLES 进入同一进程。",
+    "pen_browser": "普通进程使用 lib；仅 --type=gpu-process 经 launcher 优先根目录、gpu/mali/lib、lib，预加载兼容层。",
+    "firmware": "满足条件时改预加载 /usr/lib 中实测 g13 或 r25 栈；仍带包内驱动和兼容层。",
+    "cpu": "运行时回退不改变交付物。cpu-clean 是独立构建条件，未据此推定已有合格包。"
+  },
+  "noload_sources": {
+    "gpu/mali/lib/libpen-mali-gbm-compat.so": "chromium/gpu/mali-gbm-compat.c:184",
+    "modules/pen-backend.so": "chromium/platform/pen-output-fence.h:30"
+  },
+  "eula_checks": {
+    "definitions, 1.1(i)": "unverified: acceptance, licensed products and sole Applications purpose",
+    "1.1(ii)": "conditional: whole Software or whole/part with qualifying Applications; one ELF is not proof of the whole",
+    "1.2(i)": "unverified: no ARM/licensor branding in marketing",
+    "1.2(ii), 2": "verified for pinned notices and unchanged ELF only; completeness beyond pin unverified",
+    "1.2(iii)": "verified: exact EULA in runtime and legal text store",
+    "2, 6-8": "unverified: use/output restrictions, US government if applicable, termination, audit and export compliance"
+  },
+  "references": {
+    "eula": "https://github.com/JeffyCN/mirrors/blob/bf621d15f009509557d6b28f81427651695cac20/END_USER_LICENCE_AGREEMENT.txt",
+    "upstream_scope": "https://github.com/JeffyCN/mirrors/blob/bf621d15f009509557d6b28f81427651695cac20/debian/copyright",
+    "agpl": "https://www.gnu.org/licenses/agpl-3.0.html",
+    "agpl_crosscheck": "https://opensource.org/license/agpl-3.0",
+    "identifier": "https://spdx.org/licenses/AGPL-3.0-only.html"
+  },
+  "mali_redistribution_files_sha256": {
+    "gpu/mali/lib/libEGL.so.1": "ca49b9b7fb91532ab13d006933843863f9f96418e275b4849503eac548c14786",
+    "gpu/mali/lib/libGLESv2.so.2": "01e9b95a3d8c6173c84440ebd334d8178560ab677d0996b05b5b2cb4c36f4659",
+    "gpu/mali/lib/libgbm.so.1": "eba5f976a324e6d071c41b12f8cba5c47d1f277cb823caeaa3242768c4408c2e",
+    "gpu/mali/lib/libmali.so.1": "02d42b4a49007d8b99865653105783034df9adbd502ccef035038a0c3756c027",
+    "gpu/mali/lib/libpen-mali-gbm-compat.so": "7852eefac0ebc3a3d2f7840daab0cc3e5cf03c346331133c3fa46b9bab926091",
+    "mali-driver-profile": "99f0b6de0984febbe8366341ccc3329fc0460b68acc380c37c7bd0e390a1a8c0",
+    "share/licenses/mali/END_USER_LICENCE_AGREEMENT.txt": "a78acc73de9909efb879800d4daa4640c4aaa55cd751238a133954aba15e4285",
+    "share/licenses/mali/WRAPPERS-LICENSE.txt": "f86716a5cca9161d3a13802ccecb4516c5ea2fcb5a2bbb0dfb5eaf92900c6b6e",
+    "share/licenses/mali/source.json": "c0ee1d431d5d114d606a2e7bb175c73f20b72091f4060cf5e2a0a595fd8cbef2",
+    "share/licenses/mali/upstream-copyright": "8f737731f00d00b4200a2423d0463463b7b3d55177e53bfd3bcc6201c1400e10",
+    "libexec/pen-gpu-probe": "6eddb52cf4aa6bce9508bf56e40fdb82b7db6b181c1f4e7697f7364610ec8c1c",
+    "gpu/mali/helper-build.json": "f1f38867b22d72ed6ec8af2537c0fbcf3d983f0bb6cd135f5d9183b1ad73c66f"
+  },
+  "other_runtime_sha256": {
+    "browser-supervisor": "5237879ed47445cc89e3bc404141d26224e481c5c98e89c707b9c7cb2af39119",
+    "lib/libEGL.so.1": "808cea59026fed89635c627b7ccadea0f1840239a081769d4fe50b398874fd29",
+    "lib/libGLESv2.so.2": "dcf5c13ab980190c618e8b49070db7f21643330a3e365c0c71ca51c73d363787",
+    "lib/libgbm.so.1": "3ee212809317e4102e12179afcc4efc7baacf3e247fa592285fccf08ead28547",
+    "libEGL.so": "a40de7e75143c7cfe3a6ce8e24664e7412ffb967eb37b52f61008a624d3ca390",
+    "libGLESv2.so": "1a46e4ea52758496e899f0de7f973d1cc49d32543206e6b3b0ec9122e9d52ab7",
+    "libexec/pen-gpu-owner": "7e4a984a4ad541fe838e9462542e03b6aa4dada4be2482d684d1f63d51a4b613",
+    "modules/drm-backend.so": "fedc9a0d2bdb6b4684cacb2570b93d99abb1c58244d00d96ae30055d45ff4cd9",
+    "modules/gl-renderer.so": "e9b8c101717fa670e0cdb153e7596aa1a817fa38be6f7f771b3b9308a73de036",
+    "modules/pen-backend.so": "22b6ae18f91710f6fad1e6bd9929538f39999a399c1996ba0fb21053a6d04586",
+    "pen_browser": "92ef41e238c70b2feabfb86fd02b1393f04cb5da3cbd969d16b596515519dbff",
+    "runtime/gpu-launcher.sh": "b50897aed1ea6301b0b052b95e796000a721512be9be118249e82bf2d05fdef8",
+    "weston": "eab69cf447aa2c1058765a75177236f07ec3f6dcbe1f198e00e00e2f6aeac03d"
+  },
+  "source_sha256": {
+    "LICENSE": "f86716a5cca9161d3a13802ccecb4516c5ea2fcb5a2bbb0dfb5eaf92900c6b6e",
+    "LICENSES/AGPL-3.0-only.txt": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
+    "LICENSING.md": "a2aeda06bfe164f28566e402b8a1b71223d6a2b8deab34e49bb68a47115f1abd",
+    "licenses/mali/source.json": "c0ee1d431d5d114d606a2e7bb175c73f20b72091f4060cf5e2a0a595fd8cbef2",
+    "licenses/mali/END_USER_LICENCE_AGREEMENT.txt": "a78acc73de9909efb879800d4daa4640c4aaa55cd751238a133954aba15e4285",
+    "licenses/mali/upstream-copyright": "8f737731f00d00b4200a2423d0463463b7b3d55177e53bfd3bcc6201c1400e10",
+    "chromium/mali_inputs.py": "892410c015d00cf7526be11e59619ae5069f525a383799cb4ae8eac274303db5",
+    "chromium/gpu/mali-api-wrapper.c": "4eea5eca7d01e40c41eba7cae53c5c364dfc06b681b6d836adeb1dc625028a4f",
+    "chromium/gpu/mali-gbm-compat.c": "e7c4cfe695dd078ba682b6e7a468e9d5afd102e8b7d37e7b3f19f937de2d33fa",
+    "chromium/runtime/pen-gpu-probe.c": "802170be89fe7dc1c962d899187c9eb8a01fd749d84d0b16265d3becda031fae",
+    "chromium/runtime/pen-supervisor.cc": "e0bf487a173762fac08aa613e2a7f64846c2fd663643ba28870a68b6c457e02c",
+    "chromium/runtime/pen-gpu-owner.cc": "29534ba2960627cbdf35e059668f8f9c202d5a85596393f698928baacf24e838",
+    "chromium/runtime/pen-firmware-mali.h": "210c2a8c273294ba0f1e076efa5e9e17284875718c011357f9339664672fde43",
+    "chromium/runtime/gpu-launcher.sh": "b50897aed1ea6301b0b052b95e796000a721512be9be118249e82bf2d05fdef8",
+    "chromium/platform/pen-backend.c": "982df43f5ef4782d5bdda40123f6a3c042b3455b0ebb977ce7bf8d52a06d64e1",
+    "chromium/platform/pen-output-fence.h": "9cfec57ce4d0af1ee13566604985fd3754b890e6c6577d054955590ad11de11d",
+    "chromium/assemble_runtime.py": "6ecb7868b5d09afcd18b9ec680cb147c8d045c546793b86e09e6cfc9ec937566",
+    "chromium/runtime_policy.py": "e3f60fe5e81d0acccf3ed347ae236b4c073d33bdc2b873afe95b908800cde096"
+  }
+}
