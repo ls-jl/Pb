@@ -1674,6 +1674,201 @@
     disposers.push(() => { observer.disconnect(); cancelAnimationFrame(queued) })
     sync()
   }
+  // Profile editor over the site's own setting page: the same requests the
+  // page makes (/x/member/web/update and /x/member/web/face/update), from this
+  // origin with its cookies and csrf token. Nothing is stored by the add-on.
+  async function profile(r) {
+    const token = epoch, stale = () => !current() || token !== epoch
+    const control = new AbortController(); disposers.push(() => control.abort())
+    const csrf = () => (/(?:^|;\s*)bili_jct=([^;]+)/.exec(document.cookie) || [])[1] || ''
+    async function api(path, init = {}) {
+      const response = await fetch('https://api.bilibili.com' + path, { credentials: 'include', cache: 'no-store', signal: control.signal, ...init })
+      if (!response.ok) throw new Error('B 站服务返回 HTTP ' + response.status)
+      return response.json()
+    }
+    const accountHome = link('https://account.bilibili.com/account/home')
+    const tabs = h('div', { class: 'chips small', role: 'tablist', 'aria-label': '编辑内容' })
+    const body = h('div', { class: 'profile-edit-body' }, [h('div', { class: 'card-group' }, [h('div', { class: 'line' }), h('div', { class: 'line short' }), h('div', { class: 'line' })])])
+    const page = h('div', { class: 'scroll page' }, [h('div', { class: 'profile-edit' }, [
+      h('div', { class: 'topline' }, [h('h1', { text: '编辑资料' }), h('a', { class: 'pill button-link', href: accountHome, text: '完成' })]), tabs, body])])
+    main.replaceChildren(page)
+    activate()
+    let account, message, nav
+    try {
+      ;[account, message, nav] = await Promise.all([api('/x/member/web/account'), api('/x/member/uname/update/message').catch(() => null),
+        api('/x/web-interface/nav').catch(() => null)])
+    } catch (error) {
+      if (stale()) return
+      body.replaceChildren(stateView('circle-alert', '资料没有加载出来：' + error.message, [button('重试', () => location.reload(), { class: 'primary' })], true)); return
+    }
+    if (stale()) return
+    if (account?.code === -101 || !csrf()) {
+      body.replaceChildren(stateView('user-round', '登录后编辑资料', [h('a', { class: 'primary button-link', href: core.loginURL(location.href), text: '登录' })])); return
+    }
+    if (account?.code !== 0) {
+      body.replaceChildren(stateView('circle-alert', core.text(account?.message, 80) || 'B 站请求未成功（' + account?.code + '）', [button('重试', () => location.reload(), { class: 'primary' })], true)); return
+    }
+    stamp('data')
+    let form = core.profileForm(account.data, message?.code === 0 ? message.data : null)
+    const original = () => h('a', { class: 'setting-row link', href: location.origin + location.pathname + '?pb_bili_original=1' }, [h('div', {}, [
+      h('p', { class: 'setting-title', text: '在原版页面修改' }), h('p', { class: 'quiet', text: '需要身份验证等情况时使用，左下角导航可随时回来' })]), icon('external-link')])
+    const field = (label, control, extra) => h('label', { class: 'login-field profile-field' }, [h('span', { class: 'login-label', text: label }), control, extra])
+    // ---- Basic information ----
+    const info = h('div', { class: 'profile-edit-info' })
+    function renderInfo() {
+      const uname = h('input', { class: 'login-input', value: form.uname, maxlength: 16, autocomplete: 'nickname', disabled: !form.rename.allow && !form.nickFree })
+      const sign = h('textarea', { class: 'login-input profile-sign', rows: 2, placeholder: '设置你的签名' })
+      sign.value = form.sign
+      let sex = form.sex
+      const sexes = h('div', { class: 'chips small', role: 'radiogroup', 'aria-label': '性别' }, ['男', '女', '保密'].map(value =>
+        button(value, event => { sex = value; for (const node of sexes.children) node.setAttribute('aria-pressed', String(node === event.currentTarget)) },
+          { class: 'chip', 'aria-pressed': String(value === sex) })))
+      const yesterday = new Date(Date.now() - 864e5), pad = n => String(n).padStart(2, '0')
+      const birthday = h('input', { class: 'login-input', type: 'date', min: '1900-01-01',
+        max: yesterday.getFullYear() + '-' + pad(yesterday.getMonth() + 1) + '-' + pad(yesterday.getDate()), value: form.birthday === '0000-00-00' ? '' : form.birthday })
+      const hint = form.nickFree ? '新注册未设置昵称的用户，可免硬币设置一次昵称' : form.rename.hint || (form.rename.allow ? '' : '当前不能修改昵称')
+      const status = h('p', { class: 'quiet profile-status', role: 'status' })
+      const actions = h('div', { class: 'profile-actions' })
+      const save = button('保存', () => submit(), { class: 'primary' })
+      actions.append(save)
+      async function submit(confirmed = false, name) {
+        if (name) uname.value = name
+        let params
+        try { params = core.profileUpdate({ uname: uname.value, sign: sign.value, sex, birthday: birthday.value || form.birthday }) }
+        catch (error) { status.textContent = error.message; status.classList.add('error'); return }
+        status.textContent = ''; status.classList.remove('error')
+        if (params.uname !== form.uname && !confirmed && !name) {
+          if (form.rename.needPhone) {
+            actions.replaceChildren(h('div', { class: 'profile-confirm' }, [h('p', { text: '根据社区规则，修改昵称需要先绑定手机号' }), h('div', { class: 'chips' }, [
+              button('取消', () => actions.replaceChildren(save), { class: 'pill' }),
+              form.rename.bind ? h('a', { class: 'primary button-link', href: form.rename.bind, text: '前往绑定手机' }) : null])]))
+            return
+          }
+          actions.replaceChildren(h('div', { class: 'profile-confirm' }, [h('p', {}, ['本次修改昵称为 ', h('b', { text: params.uname })]),
+            form.rename.confirm ? h('p', { class: 'quiet', text: form.rename.confirm }) : null,
+            h('div', { class: 'chips' }, [button('取消', () => actions.replaceChildren(save), { class: 'pill' }),
+              button('确认修改', () => { actions.replaceChildren(save); submit(true) }, { class: 'primary' })])]))
+          return
+        }
+        save.disabled = true; save.textContent = '正在保存'
+        try {
+          const result = await api('/x/member/web/update', { method: 'POST', body: new URLSearchParams({ ...params, csrf: csrf() }) })
+          if (stale()) return
+          if (result?.code === 0 && result.data?.code === 40014) {
+            const names = (Array.isArray(result.data.name_list) ? result.data.name_list : []).map(n => core.text(n, 16).trim()).filter(Boolean).slice(0, 6)
+            actions.replaceChildren(h('div', { class: 'profile-confirm' }, [h('p', { text: '昵称已被占用' + (names.length ? '，可以改用：' : '') }),
+              h('div', { class: 'chips' }, [...names.map(n => button(n, () => { actions.replaceChildren(save); submit(true, n) }, { class: 'chip' })),
+                button('不使用', () => actions.replaceChildren(save), { class: 'pill' })])]))
+            return
+          }
+          if (result?.code === 0) {
+            toast('资料已保存')
+            const [fresh, note] = await Promise.all([api('/x/member/web/account').catch(() => null), api('/x/member/uname/update/message').catch(() => null)])
+            if (stale()) return
+            if (fresh?.code === 0) form = core.profileForm(fresh.data, note?.code === 0 ? note.data : null)
+            renderInfo(); return
+          }
+          if (result?.code === -101) { location.assign(core.loginURL(location.href)); return }
+          status.textContent = [61001, 61002].includes(result?.code) ? '需要先完成身份验证，请在原版页面修改' : core.text(result?.message, 120) || '保存未成功（' + result?.code + '）'
+          status.classList.add('error')
+        } catch (error) { if (!stale()) { status.textContent = '保存未成功：' + error.message; status.classList.add('error') } }
+        finally { save.disabled = false; save.textContent = '保存' }
+      }
+      info.replaceChildren(h('div', { class: 'card-group profile-fields' }, [
+        field('昵称', uname), hint ? h('p', { class: 'quiet profile-hint', text: hint }) : null,
+        form.mid ? field('UID', h('span', { class: 'profile-value', text: form.mid })) : null,
+        field('签名', sign),
+        h('div', { class: 'login-field profile-field' }, [h('span', { class: 'login-label', text: '性别' }), sexes]),
+        field('生日', birthday), status, actions]), h('div', { class: 'card-group links' }, [original()]))
+    }
+    // ---- Avatar ----
+    const face = h('div', { class: 'profile-edit-face' })
+    function renderFace() {
+      const faceRow = h('div', { class: 'profile-row' }, [avatar(nav?.data?.face, 'large'), h('div', {}, [h('p', { class: 'setting-title', text: '当前头像' }),
+        h('p', { class: 'quiet', text: '支持 JPG、PNG，上传后裁成正方形，不超过 2 MB' })])])
+      const input = h('input', { type: 'file', accept: 'image/png,image/jpeg', hidden: true })
+      const choose = button('选择图片', () => input.click(), { class: 'primary' })
+      const preview = h('canvas', { class: 'avatar-crop', width: 240, height: 240, 'aria-label': '拖动调整头像位置' })
+      const zoom = h('input', { class: 'avatar-zoom', type: 'range', min: 1, max: 4, step: 0.01, value: 1, 'aria-label': '缩放' })
+      const upload = button('上传头像', () => uploadFace(), { class: 'primary' })
+      const status = h('p', { class: 'quiet profile-status', role: 'status' })
+      const editor = h('div', { class: 'avatar-editor', hidden: true }, [preview, h('div', { class: 'avatar-tools' }, [
+        h('label', { class: 'login-field profile-field' }, [h('span', { class: 'login-label', text: '缩放' }), zoom]),
+        h('p', { class: 'quiet', text: '拖动图片调整位置' }), h('div', { class: 'chips' }, [button('重新选择', () => input.click(), { class: 'pill' }), upload])])])
+      let bitmap = null, x = 0, y = 0
+      const crop = () => core.avatarCrop(bitmap.width, bitmap.height, Number(zoom.value), x, y)
+      function draw() {
+        if (!bitmap) return
+        const c = crop(), g = preview.getContext('2d')
+        g.fillStyle = '#fff'; g.fillRect(0, 0, preview.width, preview.height)
+        g.drawImage(bitmap, c.sx, c.sy, c.side, c.side, 0, 0, preview.width, preview.height)
+      }
+      input.addEventListener('change', async () => {
+        const file = input.files?.[0]; input.value = ''
+        if (!file) return
+        status.classList.remove('error')
+        if (!/^image\/(png|jpeg)$/.test(file.type)) { status.textContent = '请选择 JPG 或 PNG 图片'; status.classList.add('error'); return }
+        try { bitmap?.close?.(); bitmap = await createImageBitmap(file) } catch (_) { status.textContent = '图片无法读取'; status.classList.add('error'); return }
+        if (stale()) return
+        x = 0; y = 0; zoom.value = 1; editor.hidden = false; choose.hidden = true; status.textContent = ''; draw()
+      })
+      zoom.addEventListener('input', draw)
+      let drag = null
+      preview.addEventListener('pointerdown', event => { if (!bitmap) return; preview.setPointerCapture(event.pointerId); drag = { px: event.clientX, py: event.clientY, x, y } })
+      preview.addEventListener('pointermove', event => {
+        if (!drag || !bitmap) return
+        const c = crop(), scale = preview.getBoundingClientRect().width / c.side
+        const spanX = (bitmap.width - c.side) / 2, spanY = (bitmap.height - c.side) / 2
+        if (spanX > 0) x = Math.max(-1, Math.min(1, drag.x - (event.clientX - drag.px) / scale / spanX))
+        if (spanY > 0) y = Math.max(-1, Math.min(1, drag.y - (event.clientY - drag.py) / scale / spanY))
+        draw()
+      })
+      for (const type of ['pointerup', 'pointercancel']) preview.addEventListener(type, () => { drag = null })
+      async function uploadFace() {
+        if (!bitmap) return
+        const c = crop(), out = document.createElement('canvas'); out.width = out.height = c.size
+        const g = out.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.size, c.size)
+        g.drawImage(bitmap, c.sx, c.sy, c.side, c.side, 0, 0, c.size, c.size)
+        let blob = null
+        for (const quality of [0.9, 0.8, 0.65]) {
+          blob = await new Promise(resolve => out.toBlob(resolve, 'image/jpeg', quality))
+          if (blob && blob.size <= 2 * 1024 * 1024) break
+        }
+        if (!blob || blob.size > 2 * 1024 * 1024) { status.textContent = '头像大小不能超过 2 MB'; status.classList.add('error'); return }
+        const data = new FormData(); data.append('dopost', 'save'); data.append('DisplayRank', '10000'); data.append('face', blob, 'face.jpg')
+        upload.disabled = true; upload.textContent = '正在上传'; status.classList.remove('error'); status.textContent = ''
+        try {
+          const result = await api('/x/member/web/face/update?csrf=' + encodeURIComponent(csrf()), { method: 'POST', body: data })
+          if (stale()) return
+          if (result?.code === 0) {
+            toast('头像已更新'); bitmap.close?.(); bitmap = null; editor.hidden = true; choose.hidden = false
+            const fresh = await api('/x/web-interface/nav').catch(() => null)
+            if (stale()) return
+            if (fresh?.code === 0) { nav = fresh; faceRow.firstChild.replaceWith(avatar(fresh.data?.face, 'large')) }
+            status.textContent = '新头像可能需要审核后才对其他人显示'
+            return
+          }
+          if (result?.code === -101) { location.assign(core.loginURL(location.href)); return }
+          status.textContent = { 40012: '头像格式错误', 40013: '头像大小不能超过 2 MB', 61001: '需要先完成身份验证，请在原版页面上传', 61002: '需要先完成身份验证，请在原版页面上传' }[result?.code] ||
+            core.text(result?.message, 120) || '上传未成功（' + result?.code + '）'
+          status.classList.add('error')
+        } catch (error) { if (!stale()) { status.textContent = '上传未成功：' + error.message; status.classList.add('error') } }
+        finally { upload.disabled = false; upload.textContent = '上传头像' }
+      }
+      disposers.push(() => bitmap?.close?.())
+      face.replaceChildren(h('div', { class: 'card-group profile-fields' }, [faceRow, h('div', { class: 'chips' }, [choose]), input, editor, status]),
+        h('div', { class: 'card-group links' }, [original()]))
+    }
+    renderInfo(); renderFace()
+    let tab = r.tab === 'face' ? 'face' : 'info'
+    const show = which => {
+      tab = which; body.replaceChildren(which === 'face' ? face : info)
+      for (const node of tabs.children) node.setAttribute('aria-pressed', String(node.dataset.tab === which))
+    }
+    tabs.replaceChildren(button('基本资料', () => show('info'), { class: 'chip', role: 'tab', 'data-tab': 'info' }),
+      button('头像', () => show('face'), { class: 'chip', role: 'tab', 'data-tab': 'face' }))
+    show(tab)
+  }
   function settingRow(title, detail, control) {
     return h('div', { class: 'setting-row' }, [h('div', {}, [h('p', { class: 'setting-title', text: title }), detail ? h('p', { class: 'quiet', text: detail }) : null]), control])
   }
@@ -1686,7 +1881,7 @@
         h('div', {}, [h('div', { class: 'line' }), h('div', { class: 'line short' })])])]))
       activate()
       const original = h('div', { class: 'card-group links' }, [
-        h('a', { class: 'setting-row link', href: 'https://account.bilibili.com/account/home?pb_bili_original=1' }, [h('div', {}, [h('p', { class: 'setting-title', text: '修改资料、头像和安全设置' }),
+        h('a', { class: 'setting-row link', href: 'https://account.bilibili.com/account/home?pb_bili_original=1' }, [h('div', {}, [h('p', { class: 'setting-title', text: '安全和其他设置' }),
           h('p', { class: 'quiet', text: '在原版账号中心完成，左下角导航可随时回来' })]), icon('external-link')])])
       try {
         const data = await send('accountHome'); if (!current()) return
@@ -1717,6 +1912,8 @@
           settingRow('手机号', null, h('span', { class: 'task-state' + (data.phone ? ' ok' : ''), text: data.phone ? '已绑定' : '未绑定' })),
           settingRow('邮箱', null, h('span', { class: 'task-state' + (data.email ? ' ok' : ''), text: data.email ? '已绑定' : '未绑定' }))])
         const links = h('div', { class: 'card-group links' }, [
+          h('a', { class: 'setting-row link', href: link('https://account.bilibili.com/account/setting') }, [h('p', { class: 'setting-title', text: '编辑资料' }), icon('chevron-left', 'flip')]),
+          h('a', { class: 'setting-row link', href: link('https://account.bilibili.com/account/face/upload') }, [h('p', { class: 'setting-title', text: '更换头像' }), icon('chevron-left', 'flip')]),
           ...(space ? [h('a', { class: 'setting-row link', href: space }, [h('p', { class: 'setting-title', text: '我的空间' }), icon('chevron-left', 'flip')])] : []),
           ...original.children])
         section.append(...[profile, stats, tasks, binds, links].filter(Boolean))
@@ -1834,7 +2031,7 @@
     if (!current()) return
     sheet = new CSSStyleSheet(); sheet.replaceSync(loaded.css); icons = loaded.icons
     // shell() may replace its content, but not this one per-document sheet.
-    shell(r.kind === 'login' || r.kind === 'account' ? 'me' : r.kind); shadow.adoptedStyleSheets = [sheet]
+    shell(['login', 'account', 'profile'].includes(r.kind) ? 'me' : r.kind); shadow.adoptedStyleSheets = [sheet]
     host.style.visibility = ''
     document.documentElement.removeAttribute('data-pb-bili-preparing')
     stamp('shell')
@@ -1855,6 +2052,7 @@
     else if (r.kind === 'opus') await reader(r)
     else if (r.kind === 'bangumi') await bangumi(r)
     else if (r.kind === 'login') await login(r)
+    else if (r.kind === 'profile') await profile(r)
     else await account(r.kind)
   }
   // Touches on the original site (outside the add-on) count as user intent

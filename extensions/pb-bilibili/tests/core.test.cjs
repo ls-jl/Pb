@@ -188,10 +188,9 @@ test('login page routes in place and only returns to Bilibili pages', () => {
 test('account centre routes to the add-on and normalizes account data', () => {
   assert.equal(core.route('https://account.bilibili.com/account/home').kind, 'account')
   assert.equal(core.route('https://account.bilibili.com/account/home?pb_bili_original=1'), null)
-  assert.equal(core.route('https://account.bilibili.com/account/setting'), null)
   assert.equal(core.appSource('chrome-extension://x/app.html?route=account', 'chrome-extension://x/app.html'), 'https://account.bilibili.com/account/home')
   assert.equal(core.lightURL('https://account.bilibili.com/account/home', 'chrome-extension://x/app.html'), 'chrome-extension://x/app.html?route=account')
-  assert.ok(core.shellPage('https://account.bilibili.com/account/setting')); assert.ok(!core.shellPage('https://account.bilibili.com/account/home'))
+  assert.ok(core.shellPage('https://account.bilibili.com/account/security')); assert.ok(!core.shellPage('https://account.bilibili.com/account/home'))
   assert.deepEqual(core.accountHome({ isLogin: false }), { loggedIn: false })
   const a = core.accountHome({ isLogin: true, mid: 42, uname: 'u<b>', face: '//i0.hdslb.com/f.jpg', level_info: { current_level: 5, current_exp: 12000, next_exp: 28800 },
     money: 123.45, wallet: { bcoin_balance: 2 }, vipStatus: 1, vip_label: { text: '年度大会员' }, mobile_verified: 1 },
@@ -201,4 +200,34 @@ test('account centre routes to the add-on and normalizes account data', () => {
   assert.deepEqual(a.tasks.map(t => t.done), [true, false, false, false]); assert.equal(a.tasks[2].detail, '20 / 50 经验')
   const top = core.accountHome({ isLogin: true, mid: 1, level_info: { current_level: 6, current_exp: 30000, next_exp: '--' } }, null, null)
   assert.equal(top.nextExp, null); assert.deepEqual(top.tasks, [])
+})
+
+test('profile editor routes over the setting page and validates the update form', () => {
+  assert.deepEqual(core.route('https://account.bilibili.com/account/setting'), { kind: 'profile', tab: 'info' })
+  assert.deepEqual(core.route('https://account.bilibili.com/account/face/upload/'), { kind: 'profile', tab: 'face' })
+  for (const url of ['https://account.bilibili.com/account/setting?pb_bili_original=1', 'https://account.bilibili.com/account/face/mall',
+    'https://account.bilibili.com/account/settingx']) assert.equal(core.route(url), null, url)
+  assert.equal(core.canonical('https://account.bilibili.com/account/face/upload/?x=1'), 'https://account.bilibili.com/account/face/upload')
+  assert.ok(core.sitePage('profile'))
+  assert.equal(core.lightURL('https://account.bilibili.com/account/setting', 'chrome-extension://x/app.html'), 'https://account.bilibili.com/account/setting')
+  const form = core.profileForm({ mid: 42, uname: 'u', sign: 's', sex: '女', birthday: '2000-02-29', nick_free: false },
+    { allow: true, realname_or_tel: false, uname_message: '每次 6 硬币', confirm_message: '将扣除 6 硬币', bind_tel: 'https://passport.bilibili.com/account/mobile' })
+  assert.equal(form.sex, '女'); assert.equal(form.birthday, '2000-02-29'); assert.equal(form.mid, '42')
+  assert.deepEqual(form.rename, { allow: true, needPhone: true, hint: '每次 6 硬币', confirm: '将扣除 6 硬币', bind: 'https://passport.bilibili.com/account/mobile' })
+  const bare = core.profileForm({ uname: 'u', sex: 'x', birthday: '' }, { allow: true, realname_or_tel: true, bind_tel: 'javascript:alert(1)' })
+  assert.equal(bare.sex, '保密'); assert.equal(bare.birthday, '0000-00-00'); assert.equal(bare.rename.needPhone, false); assert.equal(bare.rename.bind, '')
+  assert.equal(core.profileForm({ uname: 'u' }, null).rename.allow, false)
+  const today = new Date(2026, 11, 12)
+  assert.deepEqual(core.profileUpdate({ uname: ' 名字 ', sign: 'a\r\nb', sex: '男', birthday: '2000-01-31' }, today),
+    { uname: '名字', usersign: 'a\nb', sex: '男', birthday: '2000-01-31', source: 'profile_web' })
+  assert.equal(core.profileUpdate({ uname: 'a', sex: '保密', birthday: '0000-00-00' }, today).birthday, '0000-00-00')
+  assert.throws(() => core.profileUpdate({ uname: '  ', sex: '男' }, today), /昵称不能为空/)
+  assert.throws(() => core.profileUpdate({ uname: 'x'.repeat(17), sex: '男' }, today), /16/)
+  assert.throws(() => core.profileUpdate({ uname: 'a', sex: '?' }, today), /性别/)
+  for (const birthday of ['2001-02-29', '2026-12-12', '1800-01-01', '2000-1-1'])
+    assert.throws(() => core.profileUpdate({ uname: 'a', sex: '男', birthday }, today), /出生日期/, birthday)
+  assert.deepEqual(core.avatarCrop(400, 200), { sx: 100, sy: 0, side: 200, size: 200 })
+  assert.deepEqual(core.avatarCrop(400, 200, 2, -1, 1), { sx: 0, sy: 100, side: 100, size: 100 })
+  assert.equal(core.avatarCrop(4000, 3000).size, 720)
+  assert.throws(() => core.avatarCrop(0, 10))
 })

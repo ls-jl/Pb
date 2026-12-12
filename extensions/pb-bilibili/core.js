@@ -15,8 +15,13 @@
     if (u.protocol !== 'https:' || !hosts.has(u.hostname)) return null
     const pathname = u.pathname.replace(localePrefix, '') || '/'
     // Account centre home; ?pb_bili_original=1 keeps the site's own page.
-    if (u.hostname === 'account.bilibili.com')
-      return /^\/account\/home\/?$/.test(pathname) && !u.searchParams.has('pb_bili_original') ? { kind: 'account' } : null
+    // Profile editing (nickname, sign, sex, birthday) and the avatar upload page.
+    if (u.hostname === 'account.bilibili.com') {
+      if (u.searchParams.has('pb_bili_original')) return null
+      if (/^\/account\/home\/?$/.test(pathname)) return { kind: 'account' }
+      const edit = /^\/account\/(setting|face\/upload)\/?$/.exec(pathname)
+      return edit ? { kind: 'profile', tab: edit[1] === 'setting' ? 'info' : 'face' } : null
+    }
     // Login (desktop page and its mobile H5 form); other passport pages stay with the site.
     if (u.hostname === 'passport.bilibili.com')
       return /^\/(login|pc\/passport\/login|h5-app\/passport\/login)\/?$/.test(pathname) ? { kind: 'login', back: loginReturn(u.searchParams.get('gourl')) } : null
@@ -67,6 +72,7 @@
     if (!r) return null
     if (r.kind === 'login') return loginURL(r.back)
     if (r.kind === 'account') return 'https://account.bilibili.com/account/home'
+    if (r.kind === 'profile') return 'https://account.bilibili.com/account/' + (r.tab === 'face' ? 'face/upload' : 'setting')
     if (r.kind === 'video') return 'https://www.bilibili.com/video/' + r.bvid + '/' + (r.part > 1 ? '?p=' + r.part : '')
     if (r.kind === 'live') return 'https://live.bilibili.com/' + r.room
     if (r.kind === 'opus') return 'https://www.bilibili.com/opus/' + r.id
@@ -318,8 +324,45 @@
         { name: '分享视频', done: reward.share === true, detail: '+5 经验' }] : [],
       phone: nav.mobile_verified === 1 || nav.mobile_verified === true, email: nav.email_verified === 1 || nav.email_verified === true }
   }
+  // Profile editor: /x/member/web/account and /x/member/uname/update/message,
+  // read the way the site's own setting page reads them.
+  const sexes = ['男', '女', '保密']
+  function profileForm(account, message) {
+    const birthday = /^\d{4}-\d{2}-\d{2}$/.test(String(account?.birthday || '')) ? account.birthday : '0000-00-00'
+    let bind = ''
+    try { const u = new URL(String(message?.bind_tel || '')); if (u.protocol === 'https:' && /(^|\.)bilibili\.com$/.test(u.hostname) && !u.username && !u.password) bind = u.href } catch (_) {}
+    const allow = message?.allow === true
+    return { mid: numericId(account?.mid), uname: text(account?.uname, 40), sign: text(account?.sign, 300), sex: sexes.includes(account?.sex) ? account.sex : '保密',
+      birthday, nickFree: account?.nick_free === true,
+      // The site disables the nickname unless renaming is allowed, and asks
+      // for a bound phone (or real name) first when it is not.
+      rename: { allow, needPhone: allow && !message?.realname_or_tel, hint: text(message?.uname_message, 200).trim(), confirm: text(message?.confirm_message, 200).trim(), bind } }
+  }
+  // Form fields for POST /x/member/web/update (csrf is added by the caller).
+  function profileUpdate(form, today = new Date()) {
+    const uname = String(form?.uname ?? '').trim()
+    if (!uname) throw new Error('昵称不能为空')
+    if ([...uname].length > 16) throw new Error('昵称最多 16 个字')
+    if (!sexes.includes(form?.sex)) throw new Error('请选择性别')
+    const birthday = String(form?.birthday || '0000-00-00')
+    if (birthday !== '0000-00-00') {
+      const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthday), date = day && new Date(Date.UTC(+day[1], day[2] - 1, +day[3]))
+      if (!date || date.toISOString().slice(0, 10) !== birthday || +day[1] < 1900) throw new Error('出生日期无效')
+      const limit = new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()))
+      if (date >= limit) throw new Error('出生日期需早于今天')
+    }
+    return { uname, usersign: String(form?.sign ?? '').replace(/\r\n?/g, '\n'), sex: form.sex, birthday, source: 'profile_web' }
+  }
+  // Square crop of a w×h image: zoom >= 1 and a centre offset in [-1, 1].
+  function avatarCrop(w, h, zoom = 1, x = 0, y = 0, limit = 720) {
+    if (!(w > 0 && h > 0)) throw new Error('图片无效')
+    const side = Math.min(w, h) / Math.max(1, Math.min(8, Number(zoom) || 1))
+    const clamp = value => Math.max(-1, Math.min(1, Number(value) || 0))
+    const left = (w - side) / 2 * (1 + clamp(x)), top = (h - side) / 2 * (1 + clamp(y))
+    return { sx: left, sy: top, side, size: Math.max(1, Math.round(Math.min(limit, side))) }
+  }
   // Kinds rendered over the real site page (kept beneath); the others use app.html.
-  function sitePage(kind) { return ['video', 'space', 'live', 'opus', 'bangumi', 'login'].includes(kind) }
+  function sitePage(kind) { return ['video', 'space', 'live', 'opus', 'bangumi', 'login', 'profile'].includes(kind) }
   // PGC season (/pgc/view/web/season): info and the main episode list.
   function bangumi(result, episode = '') {
     const episodes = (Array.isArray(result?.episodes) ? result.episodes : []).slice(0, 2000).flatMap((row, index) => {
@@ -355,7 +398,7 @@
     return u.protocol === 'https:' && (u.hostname === 'bilibili.com' || u.hostname.endsWith('.bilibili.com')) &&
       !/^(api|passport-api|s1|i\d)\./.test(u.hostname) && !route(u.href)
   }
-  const api = { hosts, bvid, route, loginURL, loginReturn, accountHome, shellPage, sitePage, liveRoom, bangumi, searchTypes, searchItems, spaceProfile, collections, dynamics, spaceVideos, canonical, appSource, lightURL, desktopUA, text, picture, thumbnail, count, duration, cards, markupListing, markupCards, signedQuery, dialogAction, ago }
+  const api = { hosts, bvid, route, loginURL, loginReturn, accountHome, profileForm, profileUpdate, avatarCrop, shellPage, sitePage, liveRoom, bangumi, searchTypes, searchItems, spaceProfile, collections, dynamics, spaceVideos, canonical, appSource, lightURL, desktopUA, text, picture, thumbnail, count, duration, cards, markupListing, markupCards, signedQuery, dialogAction, ago }
   if (typeof module !== 'undefined' && module.exports) module.exports = api
   else Object.defineProperty(scope, 'PbBiliCore', { value: api, configurable: true })
 })(globalThis)
