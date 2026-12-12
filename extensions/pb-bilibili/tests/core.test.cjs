@@ -130,8 +130,20 @@ test('uploader space pages route, canonicalize and normalize', () => {
   assert.equal(site.total, 152); assert.equal(site.cards[0].duration, '00:37'); assert.equal(site.cards[0].views, '5187')
 })
 test('every other Bilibili page gets the navigation shell', () => {
-  for (const url of ['https://live.bilibili.com/7', 'https://www.bilibili.com/bangumi/play/ss1', 'https://www.bilibili.com/read/cv5', 'https://t.bilibili.com/',
+  for (const url of ['https://live.bilibili.com/', 'https://live.bilibili.com/p/eden/area-tags', 'https://www.bilibili.com/bangumi/play/ss1', 'https://www.bilibili.com/read/cv5', 'https://t.bilibili.com/',
     'https://message.bilibili.com/', 'https://space.bilibili.com/42/favlist', 'https://m.bilibili.com/bangumi/play/ep1', 'https://passport.bilibili.com/login']) assert.ok(core.shellPage(url), url)
-  for (const url of ['https://www.bilibili.com/', 'https://www.bilibili.com/video/BV1FR1azREux/', 'https://space.bilibili.com/42', 'https://search.bilibili.com/all?keyword=a',
+  for (const url of ['https://www.bilibili.com/', 'https://www.bilibili.com/video/BV1FR1azREux/', 'https://space.bilibili.com/42', 'https://live.bilibili.com/7', 'https://search.bilibili.com/all?keyword=a',
     'https://api.bilibili.com/x', 'http://live.bilibili.com/7', 'https://bilibili.com.evil.test/', 'https://evilbilibili.com/', 'not a url']) assert.ok(!core.shellPage(url), url)
+})
+
+test('live rooms route and normalize', () => {
+  assert.deepEqual({ ...core.route('https://live.bilibili.com/h5/7?x=1') }, { kind: 'live', room: '7' })
+  assert.equal(core.canonical('https://live.bilibili.com/h5/7'), 'https://live.bilibili.com/7')
+  assert.equal(core.route('https://live.bilibili.com/0'), null); assert.equal(core.route('https://live.bilibili.com/'), null)
+  assert.ok(core.sitePage('live') && core.sitePage('space') && core.sitePage('video') && !core.sitePage('home'))
+  const room = core.liveRoom({ room_id: 7, uid: 9, title: ' t ', online: 4962, attention: 48790, live_status: 1, parent_area_name: '单机游戏', area_name: '主机游戏', description: '<p>hi</p>' },
+    { info: { uname: 'a', face: '//i0.hdslb.com/f.jpg' } })
+  assert.equal(room.title, 't'); assert.equal(room.status, 'live'); assert.equal(room.area, '单机游戏 · 主机游戏'); assert.equal(room.description, 'hi')
+  assert.equal(room.uid, '9'); assert.equal(room.anchor.name, 'a'); assert.match(room.anchor.face, /^https:/)
+  assert.equal(core.liveRoom({ live_status: 0 }, null).status, 'off')
 })

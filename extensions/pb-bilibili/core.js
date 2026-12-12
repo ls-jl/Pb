@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
 (function (scope) {
   'use strict'
-  const hosts = new Set(['www.bilibili.com', 'm.bilibili.com', 'search.bilibili.com', 'space.bilibili.com'])
+  const hosts = new Set(['www.bilibili.com', 'm.bilibili.com', 'search.bilibili.com', 'space.bilibili.com', 'live.bilibili.com'])
   const bvid = value => /^BV[0-9A-Za-z]{10}$/.test(String(value || ''))
   // The site now prefixes pages with a locale (/zh-Hans, /zh-Hans/all, ...).
   const localePrefix = /^\/(?:zh-Hans|zh-Hant|zh-CN|zh-TW|zh-HK|en|en-US|ja|ko)(?=\/|$)/
@@ -19,6 +19,11 @@
     if (u.hostname === 'space.bilibili.com') {
       const space = /^\/(\d{1,20})(?:\/(upload\/video|video|lists|dynamic))?\/?$/.exec(pathname)
       return space ? { kind: 'space', mid: space[1], tab: space[2] === 'dynamic' ? 'dynamic' : space[2] === 'lists' ? 'lists' : 'video' } : null
+    }
+    // Live rooms (desktop and the mobile /h5/ form); other live pages stay with the site.
+    if (u.hostname === 'live.bilibili.com') {
+      const room = /^\/(?:h5\/)?(\d{1,15})\/?$/.exec(pathname)
+      return room && Number(room[1]) > 0 ? { kind: 'live', room: room[1] } : null
     }
     const mobileSpace = u.hostname === 'm.bilibili.com' && /^\/space\/(\d{1,20})\/?$/.exec(pathname)
     if (mobileSpace) return { kind: 'space', mid: mobileSpace[1], tab: 'video' }
@@ -38,6 +43,7 @@
     const r = route(address)
     if (!r) return null
     if (r.kind === 'video') return 'https://www.bilibili.com/video/' + r.bvid + '/' + (r.part > 1 ? '?p=' + r.part : '')
+    if (r.kind === 'live') return 'https://live.bilibili.com/' + r.room
     if (r.kind === 'space') return 'https://space.bilibili.com/' + r.mid + (r.tab === 'dynamic' ? '/dynamic' : r.tab === 'lists' ? '/lists' : '')
     if (r.kind === 'search') return 'https://search.bilibili.com/' + searchPath(r.type) + '?keyword=' + encodeURIComponent(r.keyword) + '&order=' + encodeURIComponent(r.order)
     return 'https://www.bilibili.com/' + (r.kind === 'me' ? '?pb_bili_view=me' : r.kind === 'settings' ? '?pb_bili_view=settings' : '')
@@ -67,7 +73,7 @@
     const source = canonical(address), r = source && route(source)
     // The official embed has not passed account/quality equivalence. Keep
     // videos in the working original document, including the selected part.
-    if (!r || r.kind === 'video' || r.kind === 'space') return source || address
+    if (!r || sitePage(r.kind)) return source || address
     const url = new URL(appDocument); url.searchParams.set('route', r.kind)
     if (r.kind === 'search') {
       url.searchParams.set('keyword', r.keyword); url.searchParams.set('order', r.order)
@@ -262,6 +268,18 @@
     return { items: (Array.isArray(data?.items) ? data.items : []).slice(0, 30).map(item => dynamicItem(item)).filter(Boolean),
       offset: /^\d{1,30}$/.test(String(data?.offset || '')) ? String(data.offset) : '', more: !!data?.has_more }
   }
+  // Kinds rendered over the real site page (kept beneath); the others use app.html.
+  function sitePage(kind) { return kind === 'video' || kind === 'space' || kind === 'live' }
+  // Live room: /room/v1/Room/get_info and the anchor's /get_anchor_in_room.
+  function liveRoom(info, anchor) {
+    const user = anchor?.info || {}
+    return { room: numericId(info?.room_id), uid: numericId(info?.uid || user.uid), title: text(info?.title, 120).trim(),
+      cover: thumbnail(info?.user_cover || info?.keyframe), online: count(info?.online), followers: count(info?.attention),
+      area: [text(info?.parent_area_name, 30), text(info?.area_name, 30)].filter(Boolean).join(' · '),
+      status: Number(info?.live_status) === 1 ? 'live' : Number(info?.live_status) === 2 ? 'round' : 'off',
+      description: text(String(info?.description || '').replace(/<[^>]*>/g, ' '), 400).replace(/\s+/g, ' ').trim(),
+      anchor: { name: text(user.uname, 80), face: picture(user.face) } }
+  }
   // Any other Bilibili page gets the floating navigation shell.
   function shellPage(address) {
     let u
@@ -269,7 +287,7 @@
     return u.protocol === 'https:' && (u.hostname === 'bilibili.com' || u.hostname.endsWith('.bilibili.com')) &&
       !/^(api|passport-api|s1|i\d)\./.test(u.hostname) && !route(u.href)
   }
-  const api = { hosts, bvid, route, shellPage, searchTypes, searchItems, spaceProfile, collections, dynamics, spaceVideos, canonical, appSource, lightURL, desktopUA, text, picture, thumbnail, count, duration, cards, markupListing, markupCards, signedQuery, dialogAction, ago }
+  const api = { hosts, bvid, route, shellPage, sitePage, liveRoom, searchTypes, searchItems, spaceProfile, collections, dynamics, spaceVideos, canonical, appSource, lightURL, desktopUA, text, picture, thumbnail, count, duration, cards, markupListing, markupCards, signedQuery, dialogAction, ago }
   if (typeof module !== 'undefined' && module.exports) module.exports = api
   else Object.defineProperty(scope, 'PbBiliCore', { value: api, configurable: true })
 })(globalThis)

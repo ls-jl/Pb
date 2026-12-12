@@ -39,6 +39,9 @@ html[data-pb-bili-fullscreen] #pb-bili-host { visibility: hidden !important; }
   visibility: hidden !important; pointer-events: none !important;
 }
 html[data-pb-bili-active]:not([data-pb-bili-fullscreen]) [data-pb-bili-touch] .bpx-player-sending-area { display: none !important; }
+/* Live player: its own (obfuscated) controls and prompts are not shown; the
+   video, its danmaku layer and the add-on layer stay. */
+#live-player[data-pb-bili-touch] > :not(video):not(#pb-bili-touch):not(.web-player-danmaku) { visibility: hidden !important; pointer-events: none !important; }
 #pb-bili-touch { position: absolute !important; inset: 0 !important; z-index: 2147483645 !important; display: block !important;
   margin: 0 !important; padding: 0 !important; }
 /* A site dialog that must stay usable is lifted above the add-on. */

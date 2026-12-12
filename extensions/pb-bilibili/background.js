@@ -22,7 +22,7 @@ async function configure() {
     { id: 1, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
       regexFilter: '^https://(www|m|search)\\.bilibili\\.com/' + locale.replace('/)?', '/?)?') + '(\\?|$)', resourceTypes: ['main_frame'] } },
     { id: 2, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
-      requestDomains: ['api.bilibili.com'], initiatorDomains: ['www.bilibili.com', 'm.bilibili.com', 'search.bilibili.com', 'space.bilibili.com', chrome.runtime.id], resourceTypes: ['xmlhttprequest'] } },
+      requestDomains: ['api.bilibili.com', 'api.live.bilibili.com'], initiatorDomains: ['www.bilibili.com', 'm.bilibili.com', 'search.bilibili.com', 'space.bilibili.com', 'live.bilibili.com', chrome.runtime.id], resourceTypes: ['xmlhttprequest'] } },
     { id: 3, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
       regexFilter: '^https://(www|m)\\.bilibili\\.com/' + locale + 'video/BV[^/?]+/?(\\?|$)', resourceTypes: ['main_frame'] } },
     { id: 4, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
@@ -30,7 +30,7 @@ async function configure() {
     // MSE CDN requests must use the same identity as the page and play API.
     // Only Bilibili-initiated media requests to its video CDN are affected.
     { id: 5, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
-      requestDomains: ['bilivideo.com', 'bilivideo.cn'], initiatorDomains: ['www.bilibili.com', 'm.bilibili.com', 'search.bilibili.com'],
+      requestDomains: ['bilivideo.com', 'bilivideo.cn'], initiatorDomains: ['www.bilibili.com', 'm.bilibili.com', 'search.bilibili.com', 'live.bilibili.com'],
       resourceTypes: ['media', 'xmlhttprequest'] } },
     { id: 6, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
       requestDomains: ['www.bilibili.com', 'search.bilibili.com'], initiatorDomains: [chrome.runtime.id], resourceTypes: ['xmlhttprequest'] } },
@@ -38,10 +38,13 @@ async function configure() {
     { id: 7, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
       // Kept small: Chromium skips regexes over 2 KB compiled (bounded repeats grow fast).
       regexFilter: '^https://(space\\.bilibili\\.com/([a-zA-Z-]+/)?[0-9]+(/upload)?(/video|/lists|/dynamic)?|m\\.bilibili\\.com/space/[0-9]+)/?(\\?|$)', resourceTypes: ['main_frame'] } },
+    // Live rooms keep the desktop site (its player and chat).
+    { id: 8, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
+      regexFilter: '^https://live\\.bilibili\\.com/(h5/)?[0-9]+/?(\\?|$)', resourceTypes: ['main_frame'] } },
   ]
   // Earlier builds kept redirects 10-12 (and rule 6) as session rules.
   await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [6, 10, 11, 12] })
-  await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [1, 2, 3, 4, 5, 6, 7, 10, 11, 12], addRules: planned })
+  await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12], addRules: planned })
   await chrome.declarativeNetRequest.updateEnabledRulesets(enabled ? { enableRulesetIds: ['light_pages'] } : { disableRulesetIds: ['light_pages'] })
   return enabled
 }
@@ -141,6 +144,20 @@ async function execute(message, sender, signal) {
   if (message.op === 'related' && core.bvid(message.bvid)) {
     const rows = await fetchData('/x/web-interface/archive/related', { bvid: message.bvid }, signal)
     return core.cards(Array.isArray(rows) ? rows : []).slice(0, 40)
+  }
+  if (message.op === 'liveRoom') {
+    const room = String(message.room || '')
+    if (!/^\d{1,15}$/.test(room)) throw new Error('无效直播间')
+    const live = async (path, params) => {
+      const url = new URL(path, 'https://api.live.bilibili.com')
+      for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value)
+      const value = JSON.parse(await fetchText(url, signal))
+      if (value.code !== 0) throw new Error(fail(Number(value.code)))
+      return value.data
+    }
+    const [info, anchor] = await Promise.all([live('/room/v1/Room/get_info', { room_id: room }),
+      live('/live_user/v1/UserInfo/get_anchor_in_room', { roomid: room }).catch(() => null)])
+    return core.liveRoom(info, anchor)
   }
   if (typeof message.op === 'string' && message.op.startsWith('space')) {
     const mid = String(message.mid || '')

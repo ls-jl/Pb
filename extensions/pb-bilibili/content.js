@@ -491,7 +491,9 @@
   // One touch control set for the official player, inline and fullscreen.
   // The site's desktop control bar is hidden; its play and quality nodes are
   // still driven so the site's own player state stays authoritative.
-  function touchPlayer() {
+  // options.live: a live stream (no seeking, speed, quality or long-press boost).
+  function touchPlayer(options = {}) {
+    const liveStream = !!options.live
     const stage = () => player.querySelector('.bpx-player-container') || player
     const overlay = h('div', { id: 'pb-bili-touch' })
     const root = overlay.attachShadow({ mode: 'open' }); root.adoptedStyleSheets = [sheet]
@@ -529,9 +531,9 @@
     }, { class: 'chip', 'aria-pressed': 'true' })
     const panel = h('div', { class: 'tp-sheet', role: 'dialog', 'aria-label': '播放选项', hidden: true }, [
       h('div', { class: 'tp-sheet-head' }, [h('h2', { text: '播放选项' }), iconButton('x', '关闭播放选项', () => setSheet(false))]),
-      h('p', { class: 'tp-label', text: '倍速' }), speeds, h('p', { class: 'tp-label', text: '清晰度' }), qualities,
-      h('p', { class: 'tp-label', text: '声音与弹幕' }), h('div', { class: 'chips', role: 'group', 'aria-label': '声音与弹幕' }, [mute, danmaku])])
-    const bar = h('div', { class: 'tp-bar' }, [play, seek, time, full])
+      ...(liveStream ? [] : [h('p', { class: 'tp-label', text: '倍速' }), speeds, h('p', { class: 'tp-label', text: '清晰度' }), qualities]),
+      h('p', { class: 'tp-label', text: liveStream ? '声音' : '声音与弹幕' }), h('div', { class: 'chips', role: 'group', 'aria-label': '声音与弹幕' }, liveStream ? [mute] : [mute, danmaku])])
+    const bar = h('div', { class: 'tp-bar' }, liveStream ? [play, h('span', { class: 'tp-live', text: '直播' }), h('span', { class: 'tp-spacer' }), full] : [play, seek, time, full])
     const layer = h('div', { class: 'tp', 'data-mode': 'inline' }, [surface, feedback, big, more, bar, panel])
     root.append(layer)
     function say(text, hold = 900) {
@@ -545,7 +547,7 @@
         if (valid() && !video.paused && !dragging && !scrub && !sheetOpen && !root.activeElement?.matches(':focus-visible')) overlay.setAttribute('data-hidden', '')
       }, 2800)
     }
-    function setSheet(open) { sheetOpen = open; panel.hidden = !open; more.setAttribute('aria-expanded', String(open)); if (open) syncQuality(); show() }
+    function setSheet(open) { sheetOpen = open; panel.hidden = !open; more.setAttribute('aria-expanded', String(open)); if (open && !liveStream) syncQuality(); show() }
     async function toggleFullscreen() {
       if (document.fullscreenElement) { await document.exitFullscreen().catch(() => {}); return }
       if (overlay.parentElement !== stage()) stage().append(overlay)
@@ -617,6 +619,7 @@
         if (video) { for (const event of events) video.addEventListener(event, sync); video.addEventListener('pause', keepPlaying) }
         sync()
       }
+      if (liveStream) return
       if (!qualityTimer) qualityTimer = setTimeout(syncQuality, 200)
       syncDanmaku()
     }
@@ -633,14 +636,14 @@
       surface.setPointerCapture?.(event.pointerId)
       clearTimeout(longTimer)
       longTimer = setTimeout(() => {
-        if (!contact || scrub || !valid() || video.paused) return
+        if (!contact || scrub || !valid() || video.paused || liveStream) return
         boosted = video.playbackRate; video.playbackRate = 2; contact.long = true; say('2× 快进中', 0); sync()
       }, 450)
     })
     surface.addEventListener('pointermove', event => {
       if (!contact || event.pointerId !== contact.id || contact.long) return
       const dx = event.clientX - contact.x, dy = event.clientY - contact.y
-      if (!scrub && Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.5 && valid() && Number.isFinite(video.duration) && video.duration > 0) {
+      if (!scrub && !liveStream && Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.5 && valid() && Number.isFinite(video.duration) && video.duration > 0) {
         clearTimeout(longTimer); scrub = { from: video.currentTime, to: video.currentTime }; show()
       } else if (!scrub && Math.abs(dy) > 14) { clearTimeout(longTimer); contact.moved = true }
       if (!scrub) return
@@ -951,6 +954,108 @@
       } catch (error) { if (current() && token === epoch) notify(error.message) }
     })()
     await Promise.all([detailsReady, playerReady])
+  }
+  // Live room: the site's live player stays in place (shown in the slot);
+  // room data comes from the worker, chat is mirrored from the site's list.
+  async function live(r) {
+    const token = epoch, stale = () => !current() || token !== epoch
+    const slot = h('div', { class: 'player-slot', 'aria-label': 'B站直播播放器' }, [h('div', { class: 'slot-loading' }, [h('span', { class: 'spinner' }), h('span', { text: '正在连接直播' })])])
+    const details = h('section', { class: 'details', 'aria-busy': 'true' }, [h('div', { class: 'line title' }), h('div', { class: 'line' }), h('div', { class: 'line short' })])
+    const tabs = h('div', { class: 'side-tabs', role: 'tablist', 'aria-label': '直播互动' }, [h('button', { type: 'button', class: 'side-tab', role: 'tab', 'aria-selected': 'true', text: '弹幕' })])
+    const chat = h('section', { class: 'panel live-chat', 'aria-label': '直播弹幕', 'aria-live': 'off' })
+    const chatEmpty = h('p', { class: 'status', text: '等待弹幕…' })
+    chat.append(chatEmpty)
+    const side = h('div', { class: 'side' }, [details, tabs, chat])
+    main.replaceChildren(h('div', { class: 'watch' }, [slot, side]))
+    resize.observe(slot)
+    // Follow drives the site's own button in the room header.
+    const nativeFollow = () => ['#head-info-vm .follow-ctnr .follow-btn', '#head-info-vm .follow-ctnr', '#head-info-vm [class*="follow-btn"]']
+      .map(selector => document.querySelector(selector)).find(Boolean)
+    const follow = button('关注', () => {
+      const native = nativeFollow()
+      if (!native) { toast('原站关注按钮尚未就绪，请稍后再试'); return }
+      nativeIntent = performance.now() + 7000; native.click()
+      setTimeout(syncFollow, 800); setTimeout(syncFollow, 2500)
+    }, { class: 'follow', 'aria-pressed': 'false', hidden: true })
+    function syncFollow() {
+      if (stale()) return
+      const native = nativeFollow()
+      follow.hidden = !native
+      if (!native) return
+      const following = /已关注|取消关注/.test(native.textContent)
+      follow.setAttribute('aria-pressed', String(following)); follow.textContent = following ? '已关注' : '关注'
+    }
+    const followTimer = setInterval(syncFollow, 3000); disposers.push(() => clearInterval(followTimer))
+    ;(async function loadRoom() {
+      try {
+        const room = await send('liveRoom', { room: r.room })
+        if (stale()) return
+        stamp('data')
+        details.removeAttribute('aria-busy')
+        const owner = spaceLink(room.uid)
+        const ownerBits = [avatar(room.anchor.face, 'small'), h('p', { class: 'owner-name', text: room.anchor.name || '主播' })]
+        const state = { live: '直播中', round: '轮播中', off: '未开播' }[room.status]
+        details.replaceChildren(
+          h('h1', { class: 'video-title', text: room.title || '直播间' }),
+          h('p', { class: 'stats' }, [h('span', { class: 'live-badge' + (room.status === 'live' ? ' on' : ''), text: state }),
+            room.online ? h('span', { text: room.online + ' 人气' }) : null, room.area ? h('span', { text: room.area }) : null,
+            room.followers ? h('span', { text: room.followers + ' 粉丝' }) : null]),
+          ...(room.description ? [h('p', { class: 'description', 'data-clamped': '', text: room.description })] : []),
+          h('div', { class: 'owner-row' }, [owner ? h('a', { class: 'owner-link', href: owner }, ownerBits) : h('div', { class: 'owner-link' }, ownerBits), follow]))
+        syncFollow()
+        if (room.status !== 'live') slot.querySelector('.slot-loading span:last-child')?.replaceChildren(state)
+      } catch (error) {
+        if (stale()) return
+        details.removeAttribute('aria-busy')
+        details.replaceChildren(stateView('circle-alert', error.message, [button('重试', () => { details.replaceChildren(); loadRoom() }, { class: 'primary' }), button('返回原版', original)], true))
+      }
+    })()
+    // Chat mirror: text only, newest at the bottom, capped.
+    let source = null, chatObserver = null, pinned = true
+    chat.addEventListener('scroll', () => { pinned = chat.scrollTop + chat.clientHeight >= chat.scrollHeight - 24 })
+    const line = node => {
+      const name = core.text(node.dataset.uname || node.querySelector('.user-name')?.textContent || '', 40).replace(/[:：]\s*$/, '').trim()
+      const body = core.text(node.dataset.danmaku || node.querySelector('.danmaku-item-right')?.textContent || '', 200).trim()
+      return body ? h('p', { class: 'chat-line' }, [name ? h('span', { class: 'chat-name', text: name + '：' }) : null, body]) : null
+    }
+    function mirror(nodes) {
+      const rows = nodes.filter(node => node.nodeType === 1 && node.matches('.chat-item')).map(line).filter(Boolean)
+      if (!rows.length) return
+      chatEmpty.remove(); chat.append(...rows)
+      while (chat.children.length > 150) chat.firstChild.remove()
+      if (pinned) chat.scrollTop = chat.scrollHeight
+    }
+    function attachChat() {
+      const list = document.querySelector('#chat-items')
+      if (!list || list === source) return
+      chatObserver?.disconnect(); source = list
+      mirror([...list.children].slice(-60))
+      chatObserver = new MutationObserver(records => mirror(records.flatMap(record => [...record.addedNodes])))
+      chatObserver.observe(list, { childList: true })
+    }
+    const chatTimer = setInterval(attachChat, 2000); attachChat()
+    const quietTimer = setTimeout(() => { if (chatEmpty.isConnected) chatEmpty.textContent = '暂时没有弹幕；原站可能要求登录后显示' }, 20000)
+    disposers.push(() => clearTimeout(quietTimer))
+    disposers.push(() => { clearInterval(chatTimer); chatObserver?.disconnect() })
+    try {
+      const root = await new Promise((resolve, reject) => {
+        const find = () => document.querySelector('#live-player:has(video)')
+        const found = find(); if (found) { resolve(found); return }
+        const observer = new MutationObserver(() => { const node = find(); if (node) { clearTimeout(timer); observer.disconnect(); resolve(node) } })
+        const timer = setTimeout(() => { observer.disconnect(); reject(new Error('直播播放器未能就绪，主播可能未开播，或可返回原版')) }, 20000)
+        observer.observe(document.documentElement, { childList: true, subtree: true })
+        disposers.push(() => { clearTimeout(timer); observer.disconnect() })
+      })
+      if (stale()) return
+      player = root; mark(player, 'data-pb-bili-player')
+      slot.replaceChildren()
+      touch = touchPlayer({ live: true }); disposers.push(() => { touch?.dispose(); touch = null })
+      activate(); stamp('player')
+    } catch (error) {
+      if (stale()) return
+      slot.replaceChildren(stateView('circle-alert', error.message, [button('返回原版', original)], true))
+      activate()
+    }
   }
   // Uploader page: runs on the real space page (hidden beneath), so the
   // follow button can drive the site's own; data comes from the worker.
@@ -1264,7 +1369,7 @@
     stamp('script')
     const assets = loadAssets()
     const stored = readSettings()
-    if (!appMode && ['video', 'space'].includes(initialRoute.kind)) document.documentElement.setAttribute('data-pb-bili-preparing', '')
+    if (!appMode && core.sitePage(initialRoute.kind)) document.documentElement.setAttribute('data-pb-bili-preparing', '')
     const r = core.route(siteAddress())
     // The list request does not wait for styles or the document: start it now.
     if (appMode && r.kind === 'home' || appMode && r.kind === 'search' && r.keyword) {
@@ -1277,7 +1382,7 @@
     // The static ruleset normally redirects home/search before the site
     // loads. If it did not (ruleset not active yet), open the light page
     // directly; it is a web-accessible resource for these sites.
-    if (!appMode && !['video', 'space'].includes(r.kind) && settings.enabled) {
+    if (!appMode && !core.sitePage(r.kind) && settings.enabled) {
       const key = 'pb-bili-light-redirect', now = Date.now()
       if (now - Number(sessionStorage.getItem(key) || 0) < 10000) throw new Error('独立页面重复跳转，已停止重试，可返回原版')
       sessionStorage.setItem(key, String(now)); location.replace(core.lightURL(siteAddress(), appDocument)); return
@@ -1335,6 +1440,7 @@
     if (r.kind === 'home' || r.kind === 'search') await listing(r)
     else if (r.kind === 'video') await watch(r)
     else if (r.kind === 'space') await space(r)
+    else if (r.kind === 'live') await live(r)
     else await account(r.kind)
   }
   // Touches on the original site (outside the add-on) count as user intent

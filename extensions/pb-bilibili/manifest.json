@@ -8,11 +8,11 @@
   "declarative_net_request": {"rule_resources": [{"id": "light_pages", "enabled": true, "path": "rules.json"}]},
   "host_permissions": ["https://*.bilibili.com/*", "https://*.bilivideo.com/*", "https://*.bilivideo.cn/*"],
   "background": {"service_worker": "background.js"},
-  "content_security_policy": {"extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; frame-src https://player.bilibili.com; connect-src 'self' https://api.bilibili.com https://www.bilibili.com https://search.bilibili.com; img-src 'self' https://hdslb.com https://*.hdslb.com; style-src 'self' 'unsafe-inline'"},
+  "content_security_policy": {"extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; frame-src https://player.bilibili.com; connect-src 'self' https://api.bilibili.com https://api.live.bilibili.com https://www.bilibili.com https://search.bilibili.com; img-src 'self' https://hdslb.com https://*.hdslb.com; style-src 'self' 'unsafe-inline'"},
   "action": {"default_title": "Pb Bilibili：开关见页面左侧设置"},
   "content_scripts": [
-    {"matches": ["https://www.bilibili.com/*", "https://m.bilibili.com/*", "https://search.bilibili.com/*", "https://space.bilibili.com/*"], "js": ["identity.js"], "run_at": "document_start", "world": "MAIN"},
-    {"matches": ["https://www.bilibili.com/*", "https://m.bilibili.com/*", "https://search.bilibili.com/*", "https://space.bilibili.com/*"], "css": ["native.css"], "js": ["core.js", "content.js"], "run_at": "document_start", "world": "ISOLATED"},
+    {"matches": ["https://www.bilibili.com/*", "https://m.bilibili.com/*", "https://search.bilibili.com/*", "https://space.bilibili.com/*", "https://live.bilibili.com/*"], "js": ["identity.js"], "run_at": "document_start", "world": "MAIN"},
+    {"matches": ["https://www.bilibili.com/*", "https://m.bilibili.com/*", "https://search.bilibili.com/*", "https://space.bilibili.com/*", "https://live.bilibili.com/*"], "css": ["native.css"], "js": ["core.js", "content.js"], "run_at": "document_start", "world": "ISOLATED"},
     {"matches": ["https://*.bilibili.com/*"], "js": ["core.js", "shell.js"], "run_at": "document_idle", "world": "ISOLATED"}
   ],
   "web_accessible_resources": [{"resources": ["app.html", "ui.css", "icons/*.svg"], "matches": ["https://*.bilibili.com/*"]}]
