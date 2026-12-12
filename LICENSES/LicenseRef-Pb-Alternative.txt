@@ -1,0 +1,37 @@
+LicenseRef-Pb-Alternative
+Pb separate written authorization | Pb 单独书面授权
+
+AGPL-3.0-only OR LicenseRef-Pb-Alternative
+
+This is the project-specific reference defined in the root LICENSE, not a
+public license grant, an offer to contract or an executed agreement.
+This alternative grants no rights automatically.
+
+Only an independent written agreement with the relevant rightsholder(s)
+can authorize the named licensee to perform the expressly listed acts on
+identified, eligible original Pb code. The grant is nonexclusive,
+nontransferable and carries no right to sublicense. The agreement must
+specify the version and scope, term and expiration, redistribution rights
+(if any), and fees and payment conditions (or expressly state no fee).
+
+No commercial use, OEM preinstallation, closed-source distribution,
+hosting, affiliate use or future version is included by default. No
+third-party rights, brand permission, project services or platform-linking
+exception are supplied here. A request, payment or unsigned template is
+not authorization. The AGPL-3.0-only option remains independently available
+on its own terms, including for commercial use.
+
+这是根目录 LICENSE 定义的项目专用标识，不是公开授权、要约或已生效的协议。
+本选项不自动授予任何权利。
+
+只有与相关权利人独立签订的书面协议，才能允许列名的被许可人就明确指定且符合条件的
+Pb 原创代码实施逐项列明的行为。授权为非独占、不可转让、不得再许可。协议须载明版本、
+范围、期限与到期日、是否允许再分发、费用及付款条件，免费也须写明。
+
+本选项不默认包含商用、OEM 预装、闭源分发、托管、关联方使用或未来版本。本文不授予
+第三方权利、品牌许可、项目服务使用权或平台链接例外。申请、付款或未签署的模板均不等于
+获授权。仍可独立按 AGPL-3.0-only 的条款使用，包括商业使用。
+
+See / 参见：LICENSE, LICENSING.md, LICENSING.zh-CN.md
+Policy / 政策：docs/licensing/alternative-license-policy.md
+Contact / 公开联系：https://github.com/ls-jl

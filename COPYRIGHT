@@ -1,0 +1,33 @@
+Pb
+Copyright (c) 2026 ls-jl and the respective Pb copyright holders
+
+Eligible original Pb code only / 仅适用于符合条件的 Pb 原创代码：
+AGPL-3.0-only OR LicenseRef-Pb-Alternative
+
+Rights remain with their respective holders. This notice identifies
+attribution, not a transfer of ownership or an additional grant. A file
+may contain both original and upstream work. Preserve the notices of all
+relevant authors and sources, including when moving or modifying code.
+A contributor's work is not available for separate licensing merely
+because it was submitted, reviewed or merged.
+
+Third-party code, Chromium-derived files, kernel modules, drivers, fonts,
+artwork and data require their own provenance and license checks. Historical
+MIT grants for earlier originals are not revoked or extended to later code.
+The independent pb-bilibili and pb-douyin add-ons are outside Pb; see their
+own Apache-2.0 and third-party notices. The extension engine remains here.
+
+权利归各自权利人所有。本声明用于标明归属，不转让权利，也不另行授权。同一文件可能同时
+包含原创和上游内容。移动或修改代码时，请保留相关作者和来源声明。贡献被提交、审阅或
+合并，不代表项目已取得对该贡献另行授权的权利。
+
+第三方代码、源自 Chromium 的文件、内核模块、驱动、字体、美术素材和数据须分别核对
+来源与许可。历史原创版本已有的 MIT 授权不撤销，也不延伸到后续新增代码。独立扩展
+pb-bilibili 和 pb-douyin 不属于 Pb，适用其各自的 Apache-2.0 及第三方声明。
+扩展引擎仍在本项目中。
+
+Project notice / 项目声明：LICENSE
+Scope / 许可范围：LICENSING.md, LICENSING.zh-CN.md
+Third parties / 第三方：THIRD_PARTY_LICENSES.md
+Provenance / 来源：chromium/shared/source-origins.json, assets/licenses/pb-icon/README.md
+Public contact / 公开联系：https://github.com/ls-jl
