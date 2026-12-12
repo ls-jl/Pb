@@ -1,0 +1,57 @@
+{
+  "schema": "pb-private-supplement-v1",
+  "version": "1.2.1",
+  "revision": "07dbb437d54f304f1d8e59c30565064835eb4411",
+  "amr_sha256": "87d057a5e485bab97bf9451a7979d40b1c5803c4c3d6c9c77ce7f700961ccc25",
+  "source_index_sha256": "d661cecc3537c9b9edbc13fd51ccb6fd87dbda933a054b6ecd3209b211904194",
+  "supplement_sha256sums": "798871eb12a51b2e255c8325fc091f97893ac1905568b0ebdc715164dfa65171",
+  "files": 180,
+  "debian_manifest": "43547498bca98dabe82c368da99ee76933f6370dd5c38642e66ad4c53fd44647",
+  "linked_manifest": "c5bbbb08f472152d022584d13028a9ee05ebf660f1fddead2eb0584ff90279c5",
+  "ffmpeg_source": "06b62d93b06cff676a082680724027acff016b780e095274f1c9c9e6f3d071d8",
+  "kit": "a34da0da2cbed03b2cf4d85f234567802ad6ca73ba0fbf1370904a0d842abf71",
+  "ffmpeg": {
+    "ffmpeg": "ad41607c61898cf7150e0fb20fe4bbabd44922a3",
+    "ffmpeg_source_files": 10808,
+    "llvm_package": "llvmorg-23-init-10931-g20b6ec66-11",
+    "llvm": {
+      "clang": "0001eafa8314c3448b8be72836bb40f6512c4828de275983737d11a081ae6077",
+      "ld.lld": "1e469c81b29d741d7ff7a6ff776c2f7378ec43935c4bb4a96fc7f9b505a50528",
+      "llvm-ar": "e847bf9508c9385a7825f7bccb5cef21a45d8a1934bec31ba551a701ab2744d2",
+      "llvm-strip": "df975f5108e36c05d310df7f52c8f795639cbc1508424672588c88cf41e5a1e2"
+    },
+    "config": {
+      "GPL": 0,
+      "NONFREE": 0,
+      "VERSION3": 0
+    },
+    "unstripped_sha256": "44c401e41024ad40ec17189024427ed53d53b66095d02adc88cbb1b080d650f3",
+    "pen_browser_sha256": "92ef41e238c70b2feabfb86fd02b1393f04cb5da3cbd969d16b596515519dbff"
+  },
+  "tests": {
+    "original": {
+      "amr_sha256": "87d057a5e485bab97bf9451a7979d40b1c5803c4c3d6c9c77ce7f700961ccc25",
+      "objects": 283,
+      "modified_source_allowed": false,
+      "matches_original": true,
+      "pen_browser_sha256": "92ef41e238c70b2feabfb86fd02b1393f04cb5da3cbd969d16b596515519dbff"
+    },
+    "modified": {
+      "amr_sha256": "87d057a5e485bab97bf9451a7979d40b1c5803c4c3d6c9c77ce7f700961ccc25",
+      "objects": 283,
+      "modified_source_allowed": true,
+      "matches_original": false,
+      "pen_browser_sha256": "8c37c4bb0086099eee57fe0eb24617bd463973787ed3edd3441522557667388b"
+    },
+    "modified_path": "source/third_party/ffmpeg/libavutil/error.c",
+    "inserted_text": "PB-LGPL-RELINK-CHECK: ",
+    "changed_elf_contains_marker": true,
+    "original_elf_contains_marker": false
+  },
+  "limits": {
+    "component_evidence_only": true,
+    "modified_browser_executed": false,
+    "whole_product_source_verified": false,
+    "public_release_approved": false
+  }
+}
