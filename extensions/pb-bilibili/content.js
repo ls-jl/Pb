@@ -28,7 +28,7 @@
   const nativeDialogs = loginDialogs + ', .bili-dialog-m, [role="dialog"][aria-modal="true"]'
   const iconNames = ['house', 'search', 'user-round', 'settings', 'play', 'pause', 'maximize', 'minimize', 'ellipsis', 'refresh-cw',
     'x', 'thumbs-up', 'history', 'circle-alert', 'circle-play', 'message-square', 'chevron-down', 'external-link', 'trash-2',
-    'volume-2', 'volume-x', 'coins', 'star', 'share-2']
+    'volume-2', 'volume-x', 'coins', 'star', 'share-2', 'chevron-left']
   const current = () => !disposed
   // Startup milestones for host tests and device acceptance (milliseconds
   // since this document's navigation started).
@@ -275,8 +275,8 @@
       h('p', { class: 'related-title', text: data.title }), h('p', { class: 'quiet', text: data.owner || '' }),
       data.views ? h('p', { class: 'quiet related-views' }, [icon('circle-play'), data.views]) : null])])
   }
-  // Search results of other types open the original site (bangumi, live,
-  // user space and article pages are not managed by the add-on).
+  // Search results of other types: uploaders open the add-on space page;
+  // bangumi, live and article pages open the site with the touch shell.
   function renderItem(data) {
     if (!data.type || data.type === 'video') return renderCard(data)
     const cover = h('div', { class: 'cover' })
@@ -287,6 +287,7 @@
       h('div', { class: 'card-body' }, [h('p', { class: 'card-title', text: data.title }), h('p', { class: 'card-meta', text: meta }),
         data.type === 'upuser' && data.badge ? h('p', { class: 'card-meta', text: data.badge }) : null])])
   }
+  function spaceLink(mid) { return /^\d{1,20}$/.test(String(mid ?? '')) && Number(mid) > 0 ? link('https://space.bilibili.com/' + mid) : '' }
   function originalCards() {
     if (appMode) return []
     const result = [], seen = new Set()
@@ -460,9 +461,12 @@
     return node
   }
   function renderComment(row, aid, replies = false) {
-    const article = h('article', { class: 'comment' + (replies ? ' reply' : '') }, [avatar(row.member?.avatar, replies ? 'small' : ''),
+    const memberLink = spaceLink(row.member?.mid)
+    const face = avatar(row.member?.avatar, replies ? 'small' : '')
+    const name = h('span', { text: core.text(row.member?.uname || '用户', 80) })
+    const article = h('article', { class: 'comment' + (replies ? ' reply' : '') }, [memberLink ? h('a', { href: memberLink, 'aria-label': name.textContent + ' 的主页' }, [face]) : face,
       h('div', { class: 'comment-main' }, [
-        h('p', { class: 'comment-name' }, [h('span', { text: core.text(row.member?.uname || '用户', 80) }), h('span', { class: 'quiet', text: core.ago(row.ctime) })]),
+        h('p', { class: 'comment-name' }, [memberLink ? h('a', { href: memberLink, class: 'member' }, [name]) : name, h('span', { class: 'quiet', text: core.ago(row.ctime) })]),
         h('p', { class: 'comment-body', text: core.text(row.content?.message, 5000) })])])
     const body = article.lastChild
     const actions = h('div', { class: 'comment-actions' }, [h('span', { class: 'like' }, [icon('thumbs-up'), core.count(row.like) || '0'])])
@@ -909,7 +913,9 @@
       }))
       if (parts.children.length > 1) children.push(h('h2', { class: 'parts-title', text: '分集 · ' + parts.children.length }), parts)
       // The uploader row sits last, right above the Recommended/Comments tabs.
-      children.push(h('div', { class: 'owner-row' }, [avatar(data.owner?.face, 'small'), h('p', { class: 'owner-name', text: core.text(data.owner?.name, 80) }), follow]))
+      const ownerLink = spaceLink(data.owner?.mid)
+      const ownerBits = [avatar(data.owner?.face, 'small'), h('p', { class: 'owner-name', text: core.text(data.owner?.name, 80) })]
+      children.push(h('div', { class: 'owner-row' }, [ownerLink ? h('a', { class: 'owner-link', href: ownerLink }, ownerBits) : h('div', { class: 'owner-link' }, ownerBits), follow]))
       details.replaceChildren(...children)
       syncActions()
       if (data.stat?.reply) commentCount.textContent = core.count(data.stat.reply)
@@ -945,6 +951,266 @@
       } catch (error) { if (current() && token === epoch) notify(error.message) }
     })()
     await Promise.all([detailsReady, playerReady])
+  }
+  // Uploader page: runs on the real space page (hidden beneath), so the
+  // follow button can drive the site's own; data comes from the worker.
+  async function space(r) {
+    const token = epoch, mid = r.mid
+    const scroll = h('div', { class: 'scroll page space' })
+    main.replaceChildren(scroll)
+    const stale = () => !current() || token !== epoch
+    // Most specific first: the outer wrapper has no click handler.
+    const nativeFollow = () => ['.space-head-follow .space-follow-btn', '.space-head-follow .follow-btn', '.space-head-follow']
+      .map(selector => document.querySelector(selector)).find(Boolean)
+    const follow = button('关注', () => {
+      const native = nativeFollow()
+      if (!native) { toast('原站关注按钮尚未就绪，请稍后再试'); return }
+      nativeIntent = performance.now() + 7000; native.click()
+      setTimeout(syncFollow, 800); setTimeout(syncFollow, 2500)
+    }, { class: 'follow', 'aria-pressed': 'false' })
+    const syncFollow = () => {
+      if (stale()) return
+      const native = nativeFollow()
+      follow.hidden = !native
+      if (!native) return
+      const following = /已关注|已互粉/.test(native.textContent)
+      follow.setAttribute('aria-pressed', String(following)); follow.textContent = following ? '已关注' : '关注'
+    }
+    const followTimer = setInterval(syncFollow, 3000); disposers.push(() => clearInterval(followTimer))
+    // The page beneath is the real space page. Its own (signed) list
+    // requests are relayed read-only by identity.js; the add-on drives the
+    // site's own tabs, sort and pager and renders what the site received.
+    const siteSeen = [], waiters = new Set()
+    const receive = event => {
+      let d; try { d = JSON.parse(event.detail) } catch (_) { return }
+      if (!d || typeof d.path !== 'string' || String(d.mid) !== mid) return
+      siteSeen.push(d); if (siteSeen.length > 12) siteSeen.shift()
+      for (const waiter of [...waiters]) if (waiter.match(d)) { waiters.delete(waiter); waiter.resolve(d) }
+    }
+    document.addEventListener('pb-bili-site-data', receive); disposers.push(() => document.removeEventListener('pb-bili-site-data', receive))
+    disposers.push(() => { for (const waiter of waiters) waiter.reject(new Error('页面已关闭')); waiters.clear() })
+    document.dispatchEvent(new CustomEvent('pb-bili-site-data-request'))
+    const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
+    const waitSite = (match, ms = 10000) => {
+      const hit = siteSeen.findLast(match)
+      if (hit) return Promise.resolve(hit)
+      return new Promise((resolve, reject) => {
+        const waiter = { match, resolve, reject }; waiters.add(waiter)
+        setTimeout(() => { if (waiters.delete(waiter)) reject(new Error('原站列表未响应')) }, ms)
+      })
+    }
+    const siteControl = (selector, label) => [...document.querySelectorAll(selector)].find(node => node.textContent.trim().startsWith(label))
+    async function siteTab(label, ready) {
+      if (document.querySelector(ready)) return
+      for (let i = 0; i < 40 && !siteControl('a.nav-tab__item', label); i++) await pause(250)
+      const tab = siteControl('a.nav-tab__item', label)
+      if (!tab) throw new Error('原站页面尚未就绪')
+      tab.click()
+      for (let i = 0; i < 40 && !document.querySelector(ready); i++) await pause(250)
+    }
+    const orderLabels = { pubdate: '最新发布', click: '最多播放' }
+    async function siteVideos(order, pn) {
+      const match = d => d.path.endsWith('/arc/search') && (d.order || 'pubdate') === order && Number(d.pn || 1) === pn
+      const cached = siteSeen.findLast(match)
+      if (cached) return cached
+      const result = waitSite(match)
+      result.catch(() => {})
+      await siteTab('投稿', '.radio-filter__item')
+      const active = document.querySelector('.radio-filter__item--active')
+      if (!active?.textContent.trim().startsWith(orderLabels[order])) siteControl('.radio-filter__item', orderLabels[order])?.click()
+      else if (pn > 1) {
+        const pager = [...document.querySelectorAll('.vui_pagenation--btn')]
+        ;(pager.find(node => node.textContent.trim() === String(pn)) || pager.find(node => node.textContent.trim() === '下一页'))?.click()
+      }
+      return result
+    }
+    const head = h('section', { class: 'space-head', 'aria-busy': 'true' }, [h('span', { class: 'avatar large' }),
+      h('div', { class: 'space-info' }, [h('div', { class: 'line title' }), h('div', { class: 'line short' })])])
+    const tabs = h('div', { class: 'side-tabs space-tabs', role: 'tablist', 'aria-label': 'UP 主内容' })
+    const panel = h('div', { class: 'space-panel' })
+    scroll.append(head, tabs, panel)
+    activate()
+    ;(async function loadProfile() {
+      try {
+        const p = await send('spaceProfile', { mid })
+        if (stale()) return
+        stamp('data')
+        const stat = (label, value) => h('span', {}, [h('b', { text: value || '0' }), ' ' + label])
+        head.removeAttribute('aria-busy')
+        head.replaceChildren(avatar(p.face, 'large'), h('div', { class: 'space-info' }, [
+          h('h1', { class: 'space-name', text: p.name || 'UP 主' }),
+          p.official ? h('p', { class: 'quiet space-official', text: p.official }) : null,
+          p.sign ? h('p', { class: 'space-sign', text: p.sign }) : null,
+          h('p', { class: 'space-stats' }, [stat('粉丝', p.fans), stat('关注', p.following), stat('投稿', p.videos)])]), follow)
+        syncFollow()
+      } catch (error) {
+        if (stale()) return
+        head.removeAttribute('aria-busy')
+        head.replaceChildren(stateView('circle-alert', error.message, [button('重试', () => loadProfile(), { class: 'primary' }), button('返回原版', original)], true))
+      }
+    })()
+    let panelSerial = 0
+    const observe = (target, action) => {
+      const io = new IntersectionObserver(entries => { if (entries.some(e => e.isIntersecting)) action() }, { root: scroll, rootMargin: '200px' })
+      io.observe(target); disposers.push(() => io.disconnect())
+    }
+    // A paged grid of videos that loads the next page near the bottom.
+    function pagedVideos(fetchPage, emptyText) {
+      const serial = panelSerial, grid = h('div', { class: 'grid' }, skeletonCards(6)), status = h('div', { class: 'status', role: 'status' })
+      const more = button('加载更多', () => next(), { class: 'more' }); more.hidden = true
+      let page = 1, busy = false, done = false
+      const seen = new Set()
+      async function next() {
+        if (busy || done || stale() || serial !== panelSerial) return
+        busy = true; more.disabled = true
+        try {
+          const data = await fetchPage(page)
+          if (stale() || serial !== panelSerial) return
+          grid.querySelectorAll('.skeleton').forEach(node => node.remove())
+          let added = 0
+          for (const card of data.cards || []) if (!seen.has(card.bvid)) { seen.add(card.bvid); grid.append(renderCard(card)); added++ }
+          page++
+          done = !added || (data.total > 0 && seen.size >= data.total)
+          more.hidden = done; more.textContent = '加载更多'
+          if (!seen.size) status.replaceChildren(stateView('circle-play', emptyText))
+          else { status.className = 'status'; status.textContent = done ? '没有更多了' : '' }
+        } catch (error) {
+          if (stale() || serial !== panelSerial) return
+          grid.querySelectorAll('.skeleton').forEach(node => node.remove())
+          if (seen.size) { status.className = 'status error'; status.textContent = error.message; more.textContent = '重试'; more.hidden = false }
+          else status.replaceChildren(stateView('circle-alert', error.message, [button('重试', () => { status.replaceChildren(); next() }, { class: 'primary' }), button('返回原版', original)], true))
+        } finally { busy = false; more.disabled = false }
+      }
+      observe(more, () => { if (!more.hidden && seen.size && more.textContent !== '重试') next() })
+      next()
+      return [grid, status, more]
+    }
+    function videosTab() {
+      let order = 'pubdate'
+      const sort = h('div', { class: 'chips filters', role: 'group', 'aria-label': '投稿排序' })
+      const body = h('div')
+      const render = () => {
+        panelSerial++
+        let source = 'site'
+        body.replaceChildren(...pagedVideos(async page => {
+          if (source === 'site') try { return core.spaceVideos((await siteVideos(order, page)).data) } catch (error) {
+            if (page > 1 || !current()) throw error
+            source = 'worker'
+          }
+          return send('spaceVideos', { mid, page, order })
+        }, '还没有投稿视频'))
+      }
+      for (const [key, label] of [['pubdate', '最新发布'], ['click', '最多播放']]) {
+        const chip = button(label, () => {
+          if (order === key) return
+          order = key; for (const child of sort.children) child.setAttribute('aria-pressed', String(child === chip)); render()
+        }, { class: 'chip', 'aria-pressed': String(key === order) })
+        sort.append(chip)
+      }
+      panel.replaceChildren(sort, body); render()
+    }
+    function listsTab() {
+      const serial = ++panelSerial
+      const grid = h('div', { class: 'grid' }, skeletonCards(3)), status = h('div', { class: 'status', role: 'status' })
+      panel.replaceChildren(grid, status)
+      ;(async function loadLists() {
+        try {
+          const lists = []
+          for (let page = 1; page <= 5; page++) {
+            const data = await send('spaceLists', { mid, page })
+            if (stale() || serial !== panelSerial) return
+            lists.push(...data.lists)
+            if (!data.lists.length || lists.length >= data.total) break
+          }
+          grid.replaceChildren(...lists.map(list => {
+            const cover = h('div', { class: 'cover' })
+            if (list.picture) cover.append(h('img', { src: list.picture, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' }))
+            cover.append(h('div', { class: 'cover-meta' }, [h('span', { text: list.kind === 'season' ? '合集' : '系列' }), h('span', { text: list.total ? list.total + ' 个视频' : '' })]))
+            const card = h('button', { type: 'button', class: 'card collection', 'aria-label': list.name }, [cover, h('p', { class: 'card-title', text: list.name })])
+            card.addEventListener('click', () => openList(list))
+            return card
+          }))
+          if (!lists.length) status.replaceChildren(stateView('circle-play', '还没有合集或系列'))
+        } catch (error) {
+          if (stale() || serial !== panelSerial) return
+          grid.replaceChildren()
+          status.replaceChildren(stateView('circle-alert', error.message, [button('重试', () => listsTab(), { class: 'primary' }), button('返回原版', original)], true))
+        }
+      })()
+    }
+    function openList(list) {
+      panelSerial++
+      const back = button('', () => { listsTab(); scroll.scrollTop = Math.min(scroll.scrollTop, tabs.offsetTop) }, { class: 'list-back', 'aria-label': '返回合集列表' })
+      back.replaceChildren(icon('chevron-left'), h('span', { text: '合集' }))
+      const title = h('header', { class: 'list-head' }, [back, h('h2', { text: list.name })])
+      panel.replaceChildren(title, ...pagedVideos(page => send('spaceListVideos', { mid, kind: list.kind, id: list.id, page }), '这个合集还没有视频'))
+      if (scroll.scrollTop > tabs.offsetTop) scroll.scrollTop = tabs.offsetTop
+    }
+    function renderDynamic(d, nested = false) {
+      const card = h('article', { class: 'dyn' + (nested ? ' nested' : '') })
+      card.append(h('header', { class: 'dyn-head' }, [nested ? null : avatar(d.face, 'small'),
+        h('div', {}, [h('p', { class: 'dyn-author', text: (nested ? '@' : '') + (d.author || '') }), nested ? null : h('p', { class: 'quiet', text: d.time })])]))
+      if (d.title) card.append(h('p', { class: 'dyn-title', text: d.title }))
+      if (d.text) card.append(h('p', { class: 'dyn-text', 'data-clamped': '', text: d.text }))
+      if (d.video) card.append(renderRelated(d.video))
+      if (d.images.length) {
+        const pics = h(d.link ? 'a' : 'div', { class: 'dyn-images', ...(d.link ? { href: d.link.url } : {}) })
+        for (const src of d.images) pics.append(h('img', { src, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' }))
+        card.append(pics)
+      }
+      if (d.forward) card.append(renderDynamic(d.forward, true))
+      if (d.link && !d.images.length && !d.video) card.append(h('a', { class: 'text-button dyn-link', href: d.link.url, text: d.link.label }))
+      if (!nested) card.append(h('footer', { class: 'dyn-stats' }, [h('span', {}, [icon('share-2'), d.stats.forward || '转发']),
+        h('span', {}, [icon('message-square'), d.stats.comment || '评论']), h('span', {}, [icon('thumbs-up'), d.stats.like || '点赞'])]))
+      return card
+    }
+    function dynamicTab() {
+      const serial = ++panelSerial
+      const list = h('div', { class: 'dyn-list' }), status = h('div', { class: 'status', role: 'status' }, [message('正在加载动态')])
+      const more = button('加载更多', () => next(), { class: 'more' }); more.hidden = true
+      panel.replaceChildren(list, status, more)
+      let offset = '', busy = false, done = false, retried = false
+      const seen = new Set()
+      async function next() {
+        if (busy || done || stale() || serial !== panelSerial) return
+        busy = true; more.disabled = true
+        try {
+          let data
+          if (!offset && !retried) try {
+            const first = waitSite(d => d.path.endsWith('/feed/space') && !d.offset); first.catch(() => {})
+            await siteTab('动态', '.bili-dyn-list'); data = core.dynamics((await first).data)
+          } catch (_) { if (!current()) return }
+          data ||= await send('spaceDynamics', { mid, offset })
+          if (!offset) retried = true
+          if (stale() || serial !== panelSerial) return
+          for (const d of data.items) if (!seen.has(d.id)) { seen.add(d.id); list.append(renderDynamic(d)) }
+          offset = data.offset; done = !data.more || !offset
+          more.hidden = done; more.textContent = '加载更多'
+          // The site sometimes answers an empty first page; a retry asks again.
+          if (!seen.size) status.replaceChildren(stateView('message-square', '暂时没有获取到动态', [button('重试', () => { status.replaceChildren(); next() }, { class: 'primary' })]))
+          else { status.className = 'status'; status.textContent = done ? '没有更多了' : '' }
+        } catch (error) {
+          if (stale() || serial !== panelSerial) return
+          if (seen.size) { status.className = 'status error'; status.textContent = error.message; more.textContent = '重试'; more.hidden = false }
+          else status.replaceChildren(stateView('circle-alert', error.message, [button('重试', () => { status.replaceChildren(); next() }, { class: 'primary' }), button('返回原版', original)], true))
+        } finally { busy = false; more.disabled = false }
+      }
+      observe(more, () => { if (!more.hidden && seen.size && more.textContent !== '重试') next() })
+      next()
+    }
+    const show = key => {
+      for (const child of tabs.children) child.setAttribute('aria-selected', String(child.dataset.tab === key))
+      const path = 'https://space.bilibili.com/' + mid + (key === 'dynamic' ? '/dynamic' : key === 'lists' ? '/lists' : '')
+      if (!appMode && core.canonical(location.href) !== path) history.replaceState(history.state, '', path)
+      if (scroll.scrollTop > tabs.offsetTop) scroll.scrollTop = tabs.offsetTop
+      if (key === 'lists') listsTab(); else if (key === 'dynamic') dynamicTab(); else videosTab()
+    }
+    for (const [key, label] of [['video', '投稿'], ['lists', '合集'], ['dynamic', '动态']]) {
+      const tab = h('button', { type: 'button', class: 'side-tab', role: 'tab', 'data-tab': key, 'aria-selected': 'false', text: label })
+      tab.addEventListener('click', () => { if (tab.getAttribute('aria-selected') !== 'true') show(key) })
+      tabs.append(tab)
+    }
+    show(r.tab)
   }
   function settingRow(title, detail, control) {
     return h('div', { class: 'setting-row' }, [h('div', {}, [h('p', { class: 'setting-title', text: title }), detail ? h('p', { class: 'quiet', text: detail }) : null]), control])
@@ -998,7 +1264,7 @@
     stamp('script')
     const assets = loadAssets()
     const stored = readSettings()
-    if (!appMode && initialRoute.kind === 'video') document.documentElement.setAttribute('data-pb-bili-preparing', '')
+    if (!appMode && ['video', 'space'].includes(initialRoute.kind)) document.documentElement.setAttribute('data-pb-bili-preparing', '')
     const r = core.route(siteAddress())
     // The list request does not wait for styles or the document: start it now.
     if (appMode && r.kind === 'home' || appMode && r.kind === 'search' && r.keyword) {
@@ -1011,7 +1277,7 @@
     // The static ruleset normally redirects home/search before the site
     // loads. If it did not (ruleset not active yet), open the light page
     // directly; it is a web-accessible resource for these sites.
-    if (!appMode && r.kind !== 'video' && settings.enabled) {
+    if (!appMode && !['video', 'space'].includes(r.kind) && settings.enabled) {
       const key = 'pb-bili-light-redirect', now = Date.now()
       if (now - Number(sessionStorage.getItem(key) || 0) < 10000) throw new Error('独立页面重复跳转，已停止重试，可返回原版')
       sessionStorage.setItem(key, String(now)); location.replace(core.lightURL(siteAddress(), appDocument)); return
@@ -1068,6 +1334,7 @@
     document.addEventListener('fullscreenchange', fullscreenChanged)
     if (r.kind === 'home' || r.kind === 'search') await listing(r)
     else if (r.kind === 'video') await watch(r)
+    else if (r.kind === 'space') await space(r)
     else await account(r.kind)
   }
   // Touches on the original site (outside the add-on) count as user intent

@@ -11,7 +11,7 @@ test('canonical routes preserve video, part and keyword but reject unrelated sit
   assert.equal(core.route('https://www.bilibili.com/#pb/me').kind, 'me')
   assert.equal(core.route('https://www.bilibili.com/?pb_bili_view=settings').kind, 'settings')
   assert.equal(core.canonical('https://m.bilibili.com/?pb_bili_view=me'), 'https://www.bilibili.com/?pb_bili_view=me')
-  for (const url of ['http://www.bilibili.com/', 'https://www.bilibili.com.evil.test/', 'https://space.bilibili.com/1', 'https://www.bilibili.com/bangumi/play/ep1', 'file:///etc/passwd']) assert.equal(core.route(url), null)
+  for (const url of ['http://www.bilibili.com/', 'https://www.bilibili.com.evil.test/', 'https://space.bilibili.com/1/favlist', 'https://space.bilibili.com/', 'https://space.bilibili.com/1/fans/follow', 'https://www.bilibili.com/bangumi/play/ep1', 'file:///etc/passwd']) assert.equal(core.route(url), null)
 })
 test('desktop identity uses the current engine version', () => {
   assert.match(core.desktopUA('Mozilla/5.0 Android Dictpen Chrome/150.0.7871.256 Mobile Safari/537.36'), /Chrome\/150\.0\.0\.0 Safari/)
@@ -105,4 +105,33 @@ test('search types round-trip and normalize results from ids only', () => {
   assert.equal(core.searchItems('bangumi', [{ season_id: 9, title: 's', cover: '//i0.hdslb.com/c.jpg' }])[0].url, 'https://www.bilibili.com/bangumi/play/ss9')
   assert.equal(core.searchItems('article', [{ id: 5, title: 'a', image_urls: ['//i0.hdslb.com/i.jpg'] }])[0].url, 'https://www.bilibili.com/read/cv5')
   assert.equal(core.searchItems('video', [{ bvid: 'BV1FR1azREux', title: 'v' }])[0].key, 'BV1FR1azREux')
+})
+
+test('uploader space pages route, canonicalize and normalize', () => {
+  assert.deepEqual({ ...core.route('https://space.bilibili.com/zh-Hans/42/upload/video') }, { kind: 'space', mid: '42', tab: 'video' })
+  assert.equal(core.route('https://space.bilibili.com/42/dynamic').tab, 'dynamic')
+  assert.equal(core.route('https://space.bilibili.com/42/lists?type=season').tab, 'lists')
+  assert.equal(core.canonical('https://m.bilibili.com/space/42'), 'https://space.bilibili.com/42')
+  assert.equal(core.lightURL('https://space.bilibili.com/42', 'chrome-extension://x/app.html'), 'https://space.bilibili.com/42')
+  const p = core.spaceProfile({ card: { mid: '42', name: 'up', face: '//i0.hdslb.com/f.jpg', sign: 's', fans: 5 }, archive_count: 12 }, { follower: 80190, following: 3 })
+  assert.equal(p.name, 'up'); assert.equal(p.fans, '8.0万'); assert.equal(p.videos, '12'); assert.match(p.face, /^https:\/\/i0\.hdslb\.com\//)
+  const lists = core.collections({ items_lists: { seasons_list: [{ meta: { season_id: 7, name: 'c', total: 3 } }, { meta: { season_id: 'x', name: 'bad' } }], series_list: [{ meta: { series_id: 8, name: 's' } }] } })
+  assert.deepEqual(lists.map(l => [l.kind, l.id, l.total]), [['season', '7', 3], ['series', '8', 0]])
+  const feed = core.dynamics({ offset: '99', has_more: true, items: [
+    { id_str: '1', type: 'DYNAMIC_TYPE_AV', modules: { module_author: { name: 'up', pub_time: 't' }, module_dynamic: { major: { archive: { bvid: 'BV1FR1azREux', title: 'v', duration_text: '00:37', stat: { play: '5187' } } } } } },
+    { id_str: '2', type: 'DYNAMIC_TYPE_DRAW', modules: { module_dynamic: { desc: { text: 'hi' }, major: { draw: { items: [{ src: 'https://i0.hdslb.com/a.jpg' }, { src: 'javascript:alert(1)' }] } } } } },
+    { id_str: '3', type: 'DYNAMIC_TYPE_FORWARD', modules: {}, orig: { id_str: '1', modules: { module_dynamic: { desc: { text: 'orig' } } } } },
+    { id_str: 'x' }] })
+  assert.equal(feed.offset, '99'); assert.equal(feed.more, true); assert.equal(feed.items.length, 3)
+  assert.equal(feed.items[0].video.url, 'https://www.bilibili.com/video/BV1FR1azREux/'); assert.equal(feed.items[0].video.duration, '00:37')
+  assert.equal(feed.items[1].images.length, 1); assert.equal(feed.items[1].link.url, 'https://www.bilibili.com/opus/2')
+  assert.equal(feed.items[2].forward.text, 'orig')
+  const site = core.spaceVideos({ page: { count: 152 }, list: { vlist: [{ bvid: 'BV1wm411d74P', title: 't', pic: '//i1.hdslb.com/a.jpg', play: 5187, length: '00:37', author: 'up' }] } })
+  assert.equal(site.total, 152); assert.equal(site.cards[0].duration, '00:37'); assert.equal(site.cards[0].views, '5187')
+})
+test('every other Bilibili page gets the navigation shell', () => {
+  for (const url of ['https://live.bilibili.com/7', 'https://www.bilibili.com/bangumi/play/ss1', 'https://www.bilibili.com/read/cv5', 'https://t.bilibili.com/',
+    'https://message.bilibili.com/', 'https://space.bilibili.com/42/favlist', 'https://m.bilibili.com/bangumi/play/ep1', 'https://passport.bilibili.com/login']) assert.ok(core.shellPage(url), url)
+  for (const url of ['https://www.bilibili.com/', 'https://www.bilibili.com/video/BV1FR1azREux/', 'https://space.bilibili.com/42', 'https://search.bilibili.com/all?keyword=a',
+    'https://api.bilibili.com/x', 'http://live.bilibili.com/7', 'https://bilibili.com.evil.test/', 'https://evilbilibili.com/', 'not a url']) assert.ok(!core.shellPage(url), url)
 })

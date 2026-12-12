@@ -217,6 +217,40 @@ input::placeholder { color: var(--muted); }
 @media (orientation: portrait) and (max-width: 420px) { .grid { grid-template-columns: minmax(0,1fr); } .page { padding: 10px 12px 20px; } }
 @container (max-width: 420px) { .grid { grid-template-columns: minmax(0,1fr); } }
 @container (min-width: 900px) { .grid { grid-template-columns: repeat(3,minmax(0,1fr)); } }
+/* Uploader space page. */
+.owner-link { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--fg); }
+.comment-name a.member { color: inherit; }
+.space-head { display: flex; align-items: center; gap: 14px; min-width: 0; padding: 4px 0 12px; }
+.space-head[aria-busy] .avatar { animation: pulse 1.2s ease-in-out infinite alternate; }
+.space-head[aria-busy] .space-info { flex: 1; } .space-head[aria-busy] .line { height: 14px; margin: 6px 0; border-radius: 6px; background: var(--skeleton); }
+.space-head[aria-busy] .line.short { width: 40%; }
+.space-head > .state { flex: 1; }
+.space-info { min-width: 0; flex: 1; }
+.space-name { font-size: 18px; margin: 0 0 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.space-official { margin: 0 0 2px; font-size: 12px; color: var(--accent-text); }
+.space-sign { margin: 0 0 4px; font-size: 13px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.space-stats { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); }
+.space-stats b { color: var(--fg); font-size: 14px; }
+.space-head .follow { align-self: center; }
+.space-tabs { margin: 0 -16px 12px; padding: 0 16px; }
+.space-panel .filters { margin-bottom: 12px; }
+.card.collection { padding: 0; border: 0; background: none; text-align: left; color: var(--fg); font: inherit; }
+.list-head { display: flex; align-items: center; gap: 8px; min-width: 0; margin-bottom: 10px; }
+.list-head h2 { margin: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list-back { display: inline-flex; align-items: center; gap: 2px; min-height: 36px; padding: 4px 10px 4px 4px; border: 0; border-radius: 999px; background: var(--raised); color: var(--fg); font-size: 13px; flex: 0 0 auto; }
+.dyn-list { display: flex; flex-direction: column; gap: 10px; max-width: 720px; }
+.dyn { padding: 12px; border-radius: 12px; background: var(--surface); min-width: 0; }
+.dyn.nested { margin-top: 8px; padding: 10px; background: var(--raised); }
+.dyn-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.dyn-head p { margin: 0; font-size: 12px; } .dyn-author { font-weight: 600; font-size: 13px !important; }
+.dyn-title { margin: 0 0 4px; font-weight: 600; font-size: 15px; }
+.dyn-text { margin: 0 0 6px; font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+.dyn-images { display: grid; grid-template-columns: repeat(3, minmax(0, 96px)); gap: 4px; margin-bottom: 6px; }
+.dyn-images img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 6px; background: var(--skeleton); }
+.dyn .related-item { padding: 4px 0; }
+.dyn-stats { display: flex; gap: 20px; margin-top: 6px; color: var(--muted); font-size: 12px; }
+.dyn-stats span { display: inline-flex; align-items: center; gap: 4px; } .dyn-stats .icon { width: 14px; height: 14px; }
+
 /* Short landscape strips (960x266, 936x280): tighter vertical rhythm. */
 @media (max-height: 310px) and (orientation: landscape) {
   #app { grid-template-columns: 64px minmax(0,1fr); }
@@ -226,6 +260,8 @@ input::placeholder { color: var(--muted); }
   .card-title { font-size: 14px; margin-top: 6px; }
   .details { padding: 8px 12px 8px; } .video-title { font-size: 15px; margin-bottom: 4px; } .owner-row { margin-top: 8px; padding-top: 8px; }
   .panel { padding: 0 12px 12px; } .comment { padding: 8px 0; } .related-cover { width: 120px; }
+  .space-head { padding: 0 0 8px; gap: 10px; } .space-head .avatar.large { width: 44px; height: 44px; } .space-name { font-size: 16px; }
+  .space-sign { -webkit-line-clamp: 1; } .space-tabs { margin: 0 -12px 8px; padding: 0 12px; } .side-tab { min-height: 40px; }
   .state { padding: 12px; gap: 6px; } .state .state-icon { width: 28px; height: 28px; padding: 8px; }
 }
 

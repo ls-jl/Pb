@@ -29,16 +29,17 @@ test('worker scopes native document IDs, rejects fetch proxies and retires cance
   vm.runInContext(fs.readFileSync(path.join(root, 'background.js'), 'utf8'), context)
   await vm.runInContext('ready', context)
   const installed = rules.flatMap(value => value.addRules || [])
-  assert.equal(installed.length, 6)
+  assert.equal(installed.length, 7)
   assert.ok(installed.every(rule => rule.action.type !== 'redirect'), 'redirects belong to the static ruleset')
   // Earlier builds' session redirects and dynamic rules are retired.
   assert.equal(JSON.stringify(rules.find(value => value.scope === 'session').removeRuleIds), '[6,10,11,12]')
   assert.equal(JSON.stringify(rulesets), '[{"enableRulesetIds":["light_pages"]}]')
   const documentRules = installed.filter(r => r.condition.resourceTypes.includes('main_frame')).map(r => new RegExp(r.condition.regexFilter))
   for (const url of ['https://www.bilibili.com/', 'https://m.bilibili.com/search?keyword=a', 'https://www.bilibili.com/zh-Hans/video/BV1FR1azREux/',
-    'https://www.bilibili.com/video/BV1FR1azREux/?p=2', 'https://search.bilibili.com/all?keyword=b', 'https://search.bilibili.com/zh-Hans/all?keyword=b']) assert.ok(documentRules.some(r => r.test(url)))
+    'https://www.bilibili.com/video/BV1FR1azREux/?p=2', 'https://search.bilibili.com/all?keyword=b', 'https://search.bilibili.com/zh-Hans/all?keyword=b',
+    'https://space.bilibili.com/42', 'https://space.bilibili.com/zh-Hans/42/dynamic', 'https://space.bilibili.com/42/upload/video?x=1', 'https://m.bilibili.com/space/42']) assert.ok(documentRules.some(r => r.test(url)))
   for (const url of ['https://www.bilibili.com/bangumi/play/ep1', 'https://www.bilibili.com/video/av123',
-    'https://space.bilibili.com/', 'https://search.bilibili.com/all-else', 'https://www.bilibili.com.evil.test/']) assert.ok(!documentRules.some(r => r.test(url)))
+    'https://space.bilibili.com/', 'https://space.bilibili.com/42/favlist', 'https://space.bilibili.com/42x', 'https://search.bilibili.com/all-else', 'https://www.bilibili.com.evil.test/']) assert.ok(!documentRules.some(r => r.test(url)))
   const sender = { id: 'test-extension', tab: { id: 1 }, documentId: 'ABCDEFAB-1234-ABCD-1234-ABCDEF123456', url: 'https://www.bilibili.com/' }
   const call = message => new Promise(resolve => listeners.message(message, sender, resolve))
   const bootstrap = await call({ op: 'bootstrap' })

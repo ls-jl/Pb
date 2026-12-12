@@ -22,7 +22,7 @@ async function configure() {
     { id: 1, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
       regexFilter: '^https://(www|m|search)\\.bilibili\\.com/' + locale.replace('/)?', '/?)?') + '(\\?|$)', resourceTypes: ['main_frame'] } },
     { id: 2, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
-      requestDomains: ['api.bilibili.com'], initiatorDomains: ['www.bilibili.com', 'm.bilibili.com', 'search.bilibili.com', chrome.runtime.id], resourceTypes: ['xmlhttprequest'] } },
+      requestDomains: ['api.bilibili.com'], initiatorDomains: ['www.bilibili.com', 'm.bilibili.com', 'search.bilibili.com', 'space.bilibili.com', chrome.runtime.id], resourceTypes: ['xmlhttprequest'] } },
     { id: 3, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
       regexFilter: '^https://(www|m)\\.bilibili\\.com/' + locale + 'video/BV[^/?]+/?(\\?|$)', resourceTypes: ['main_frame'] } },
     { id: 4, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
@@ -34,10 +34,14 @@ async function configure() {
       resourceTypes: ['media', 'xmlhttprequest'] } },
     { id: 6, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
       requestDomains: ['www.bilibili.com', 'search.bilibili.com'], initiatorDomains: [chrome.runtime.id], resourceTypes: ['xmlhttprequest'] } },
+    // Uploader pages (profile, videos, collections, dynamics) keep the desktop site.
+    { id: 7, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
+      // Kept small: Chromium skips regexes over 2 KB compiled (bounded repeats grow fast).
+      regexFilter: '^https://(space\\.bilibili\\.com/([a-zA-Z-]+/)?[0-9]+(/upload)?(/video|/lists|/dynamic)?|m\\.bilibili\\.com/space/[0-9]+)/?(\\?|$)', resourceTypes: ['main_frame'] } },
   ]
   // Earlier builds kept redirects 10-12 (and rule 6) as session rules.
   await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [6, 10, 11, 12] })
-  await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [1, 2, 3, 4, 5, 6, 10, 11, 12], addRules: planned })
+  await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [1, 2, 3, 4, 5, 6, 7, 10, 11, 12], addRules: planned })
   await chrome.declarativeNetRequest.updateEnabledRulesets(enabled ? { enableRulesetIds: ['light_pages'] } : { disableRulesetIds: ['light_pages'] })
   return enabled
 }
@@ -137,6 +141,38 @@ async function execute(message, sender, signal) {
   if (message.op === 'related' && core.bvid(message.bvid)) {
     const rows = await fetchData('/x/web-interface/archive/related', { bvid: message.bvid }, signal)
     return core.cards(Array.isArray(rows) ? rows : []).slice(0, 40)
+  }
+  if (typeof message.op === 'string' && message.op.startsWith('space')) {
+    const mid = String(message.mid || '')
+    if (!/^\d{1,20}$/.test(mid)) throw new Error('无效 UP 主标识')
+    if (message.op === 'spaceProfile') {
+      const [card, stat] = await Promise.all([fetchData('/x/web-interface/card', { mid, photo: 'false' }, signal),
+        fetchData('/x/relation/stat', { vmid: mid }, signal).catch(() => null)])
+      return core.spaceProfile(card, stat)
+    }
+    if (message.op === 'spaceVideos') {
+      // The signed space search needs browser fingerprint fields; this
+      // listing does not. It sorts by date or by plays.
+      const data = await fetchData('/x/series/recArchivesByKeywords', { mid, keywords: '', ps: 12, pn: page, orderby: message.order === 'click' ? 'views' : 'senddate' }, signal)
+      return { cards: core.cards(data.archives), total: Number(data.page?.total) || 0 }
+    }
+    if (message.op === 'spaceLists') {
+      const data = await fetchData('/x/polymer/web-space/seasons_series_list', { mid, page_num: page, page_size: 10 }, signal)
+      return { lists: core.collections(data), total: Number(data.items_lists?.page?.total) || 0 }
+    }
+    if (message.op === 'spaceListVideos') {
+      const id = String(message.id || '')
+      if (!/^\d{1,20}$/.test(id)) throw new Error('无效合集标识')
+      const data = message.kind === 'series'
+        ? await fetchData('/x/series/archives', { mid, series_id: id, pn: page, ps: 12, sort: 'desc' }, signal)
+        : await fetchData('/x/polymer/web-space/seasons_archives_list', { mid, season_id: id, page_num: page, page_size: 12, sort_reverse: 'false' }, signal)
+      return { cards: core.cards(data.archives), total: Number(data.page?.total ?? data.page?.count) || 0 }
+    }
+    if (message.op === 'spaceDynamics') {
+      const offset = String(message.offset || '')
+      if (offset && !/^\d{1,30}$/.test(offset)) throw new Error('无效动态位置')
+      return core.dynamics(await fetchData('/x/polymer/web-dynamic/v1/feed/space', { host_mid: mid, offset, timezone_offset: -480, features: 'itemOpusStyle' }, signal))
+    }
   }
   if (message.op === 'comments' || message.op === 'replies') {
     if (!/^\d{1,20}$/.test(String(message.aid))) throw new Error('无效视频标识')

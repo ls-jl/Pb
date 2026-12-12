@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
 (function (scope) {
   'use strict'
-  const hosts = new Set(['www.bilibili.com', 'm.bilibili.com', 'search.bilibili.com'])
+  const hosts = new Set(['www.bilibili.com', 'm.bilibili.com', 'search.bilibili.com', 'space.bilibili.com'])
   const bvid = value => /^BV[0-9A-Za-z]{10}$/.test(String(value || ''))
   // The site now prefixes pages with a locale (/zh-Hans, /zh-Hans/all, ...).
   const localePrefix = /^\/(?:zh-Hans|zh-Hant|zh-CN|zh-TW|zh-HK|en|en-US|ja|ko)(?=\/|$)/
@@ -14,6 +14,14 @@
     try { u = new URL(address) } catch (_) { return null }
     if (u.protocol !== 'https:' || !hosts.has(u.hostname)) return null
     const pathname = u.pathname.replace(localePrefix, '') || '/'
+    // Uploader pages: the profile and its videos, collections and dynamics.
+    // Other space pages (favourites, followers, ...) stay with the site.
+    if (u.hostname === 'space.bilibili.com') {
+      const space = /^\/(\d{1,20})(?:\/(upload\/video|video|lists|dynamic))?\/?$/.exec(pathname)
+      return space ? { kind: 'space', mid: space[1], tab: space[2] === 'dynamic' ? 'dynamic' : space[2] === 'lists' ? 'lists' : 'video' } : null
+    }
+    const mobileSpace = u.hostname === 'm.bilibili.com' && /^\/space\/(\d{1,20})\/?$/.exec(pathname)
+    if (mobileSpace) return { kind: 'space', mid: mobileSpace[1], tab: 'video' }
     const video = /^\/video\/(BV[0-9A-Za-z]{10})\/?$/.exec(pathname)
     if (video) return { kind: 'video', bvid: video[1], part: Math.max(1, Math.min(1000, Math.floor(Number(u.searchParams.get('p')) || 1))) }
     const typed = u.hostname === 'search.bilibili.com' && /^\/(all|video|bangumi|pgc|live|upuser|article)?\/?$/.exec(pathname)
@@ -30,6 +38,7 @@
     const r = route(address)
     if (!r) return null
     if (r.kind === 'video') return 'https://www.bilibili.com/video/' + r.bvid + '/' + (r.part > 1 ? '?p=' + r.part : '')
+    if (r.kind === 'space') return 'https://space.bilibili.com/' + r.mid + (r.tab === 'dynamic' ? '/dynamic' : r.tab === 'lists' ? '/lists' : '')
     if (r.kind === 'search') return 'https://search.bilibili.com/' + searchPath(r.type) + '?keyword=' + encodeURIComponent(r.keyword) + '&order=' + encodeURIComponent(r.order)
     return 'https://www.bilibili.com/' + (r.kind === 'me' ? '?pb_bili_view=me' : r.kind === 'settings' ? '?pb_bili_view=settings' : '')
   }
@@ -58,7 +67,7 @@
     const source = canonical(address), r = source && route(source)
     // The official embed has not passed account/quality equivalence. Keep
     // videos in the working original document, including the selected part.
-    if (!r || r.kind === 'video') return source || address
+    if (!r || r.kind === 'video' || r.kind === 'space') return source || address
     const url = new URL(appDocument); url.searchParams.set('route', r.kind)
     if (r.kind === 'search') {
       url.searchParams.set('keyword', r.keyword); url.searchParams.set('order', r.order)
@@ -100,8 +109,9 @@
       if (!row || !bvid(row.bvid) || seen.has(row.bvid) || (row.goto && row.goto !== 'av')) return []
       const title = text(row.title).trim()
       if (!title) return []
-      const seconds = Number(row.duration)
-      const recordedDuration = typeof row.duration === 'string' && /^\d{1,3}:\d{2}(?::\d{2})?$/.test(row.duration) ? row.duration :
+      // Space listings (arc/search vlist) send the duration as "length".
+      const raw = row.duration ?? row.length, seconds = Number(raw)
+      const recordedDuration = typeof raw === 'string' && /^\d{1,3}:\d{2}(?::\d{2})?$/.test(raw) ? raw :
         Number.isFinite(seconds) && seconds > 0 ? duration(seconds) : ''
       seen.add(row.bvid)
       return [{ bvid: row.bvid, title, picture: thumbnail(row.pic),
@@ -193,7 +203,73 @@
       return [{ ...item, type }]
     })
   }
-  const api = { hosts, bvid, route, searchTypes, searchItems, canonical, appSource, lightURL, desktopUA, text, picture, thumbnail, count, duration, cards, markupListing, markupCards, signedQuery, dialogAction, ago }
+  const numericId = value => /^\d{1,20}$/.test(String(value ?? '')) ? String(value) : ''
+  // Uploader profile from /x/web-interface/card and /x/relation/stat.
+  function spaceProfile(card, stat) {
+    const c = card?.card || {}
+    return { mid: numericId(c.mid), name: text(c.name, 80), face: picture(c.face), sign: text(c.sign, 300),
+      fans: count(stat?.follower ?? c.fans), following: count(stat?.following ?? c.attention), videos: count(card?.archive_count),
+      official: text(c.Official?.title, 80) }
+  }
+  // Collections (seasons) and series of an uploader.
+  function collections(data) {
+    const lists = data?.items_lists || {}
+    const one = (kind, row) => {
+      const meta = row?.meta || {}, id = numericId(kind === 'season' ? meta.season_id : meta.series_id)
+      const name = text(meta.name, 120).trim()
+      return id && name ? [{ kind, id, name, picture: thumbnail(meta.cover || row.archives?.[0]?.pic), total: Number(meta.total) || 0,
+        description: text(meta.description, 200) }] : []
+    }
+    return [...(lists.seasons_list || []).slice(0, 50).flatMap(row => one('season', row)), ...(lists.series_list || []).slice(0, 50).flatMap(row => one('series', row))]
+  }
+  // Space dynamics (/x/polymer/web-dynamic/v1/feed/space) in one flat shape.
+  function dynamicItem(item, depth = 0) {
+    if (!item || typeof item !== 'object') return null
+    const modules = item.modules || {}, author = modules.module_author || {}, body = modules.module_dynamic || {}, major = body.major || {}
+    const out = { id: numericId(item.id_str), type: String(item.type || ''), author: text(author.name, 80), face: picture(author.face),
+      time: text(author.pub_time, 40), text: text(body.desc?.text, 2000), images: [], video: null, link: null, forward: null,
+      stats: { comment: count(modules.module_stat?.comment?.count), forward: count(modules.module_stat?.forward?.count), like: count(modules.module_stat?.like?.count) } }
+    if (major.archive && bvid(major.archive.bvid)) {
+      const a = major.archive
+      out.video = { bvid: a.bvid, title: text(a.title), picture: thumbnail(a.cover), duration: /^\d{1,3}:\d{2}(?::\d{2})?$/.test(a.duration_text || '') ? a.duration_text : '',
+        views: count(a.stat?.play), owner: out.author, url: 'https://www.bilibili.com/video/' + a.bvid + '/' }
+    }
+    const pics = major.draw?.items || major.opus?.pics || []
+    out.images = pics.slice(0, 9).map(pic => thumbnailSquare(pic?.src || pic?.url)).filter(Boolean)
+    if (major.opus) { out.title = text(major.opus.title, 200); out.text ||= text(major.opus.summary?.text, 2000) }
+    if (major.article) {
+      const cv = numericId(major.article.id)
+      out.title = text(major.article.title, 200); out.text ||= text(major.article.desc, 600)
+      if (cv) out.link = { url: 'https://www.bilibili.com/read/cv' + cv, label: '阅读专栏' }
+      out.images = (major.article.covers || []).slice(0, 3).map(thumbnailSquare).filter(Boolean)
+    }
+    if (!out.link && out.id && !out.video) out.link = { url: 'https://www.bilibili.com/opus/' + out.id, label: '查看详情' }
+    if (item.orig && depth === 0) out.forward = dynamicItem(item.orig, 1)
+    return out.id || out.forward || out.video ? out : null
+  }
+  function thumbnailSquare(value) {
+    const raw = picture(value)
+    if (!raw) return ''
+    const u = new URL(raw)
+    if (!u.pathname.includes('@')) u.pathname += '@240w_240h_1c.webp'
+    return u.href
+  }
+  // The site's own space video listing (/x/space/wbi/arc/search).
+  function spaceVideos(data) {
+    return { cards: cards(data?.list?.vlist), total: Number(data?.page?.count) || 0 }
+  }
+  function dynamics(data) {
+    return { items: (Array.isArray(data?.items) ? data.items : []).slice(0, 30).map(item => dynamicItem(item)).filter(Boolean),
+      offset: /^\d{1,30}$/.test(String(data?.offset || '')) ? String(data.offset) : '', more: !!data?.has_more }
+  }
+  // Any other Bilibili page gets the floating navigation shell.
+  function shellPage(address) {
+    let u
+    try { u = new URL(address) } catch (_) { return false }
+    return u.protocol === 'https:' && (u.hostname === 'bilibili.com' || u.hostname.endsWith('.bilibili.com')) &&
+      !/^(api|passport-api|s1|i\d)\./.test(u.hostname) && !route(u.href)
+  }
+  const api = { hosts, bvid, route, shellPage, searchTypes, searchItems, spaceProfile, collections, dynamics, spaceVideos, canonical, appSource, lightURL, desktopUA, text, picture, thumbnail, count, duration, cards, markupListing, markupCards, signedQuery, dialogAction, ago }
   if (typeof module !== 'undefined' && module.exports) module.exports = api
   else Object.defineProperty(scope, 'PbBiliCore', { value: api, configurable: true })
 })(globalThis)
