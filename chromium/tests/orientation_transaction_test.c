@@ -2,18 +2,37 @@
  * Execute the production transaction with instrumented Wayland/KMS boundaries.
  */
 #define _GNU_SOURCE
+#include "../shared/pen-orientation-io.h"
+#include <stdint.h>
+#include <time.h>
+#include <wayland-server-core.h>
+static unsigned reads;
+static int timer_ms;
+static uint64_t simulated_ns;
+static int test_clock(clockid_t clock,struct timespec *ts)
+{
+    if(!simulated_ns)return clock_gettime(clock,ts);
+    ts->tv_sec=simulated_ns/1000000000;ts->tv_nsec=simulated_ns%1000000000;
+    return 0;
+}
+#define clock_gettime test_clock
+#define pen_orientation_read(...) (++reads,pen_orientation_read(__VA_ARGS__))
+#define wl_event_source_timer_update(source,ms) wl_event_source_timer_update(source,timer_ms=(ms))
 #include "../platform/pen-rotation.c"
+#undef wl_event_source_timer_update
+#undef pen_orientation_read
+#undef clock_gettime
 #include <assert.h>
 #include <dirent.h>
 
 static bool focus=true,contacts,blocked,configured,configuration_ready,gpu_idle=true;
-static unsigned transforms,finishes,prepares;
+static unsigned transforms,finishes,prepares,authority_checks;
 static uint32_t configured_epoch;
 static int configured_delta;
 static double animation_progress;
 static unsigned animation_steps;
 int weston_log(const char *format,...) {(void)format;return 0;}
-bool pen_input_rotation_allowed(struct pen_input *input) {(void)input;return focus;}
+bool pen_input_rotation_allowed(struct pen_input *input) {(void)input;++authority_checks;return focus;}
 bool pen_input_has_contacts(const struct pen_input *input) {(void)input;return contacts;}
 void pen_input_set_rotating(struct pen_input *input,bool value) {(void)input;blocked=value;}
 bool pen_input_apply_geometry(struct pen_input *input,const struct pen_orientation_geometry *g)
@@ -39,6 +58,11 @@ const void *weston_plugin_api_get(struct weston_compositor *c,const char *name,s
 {(void)c;assert(!strcmp(name,PEN_SHELL_GEOMETRY_API) && size==sizeof(api));return &api;}
 static bool output_idle(void *data) {(void)data;return gpu_idle;}
 static unsigned sequence;
+static void dispatch(struct pen_rotation *r)
+{
+    struct wl_event_loop *loop=wl_display_get_event_loop(r->output->compositor->wl_display);
+    assert(r->ipc_source && wl_event_loop_dispatch(loop,0)==0);
+}
 static void editing_lease(struct pen_rotation *r,bool open)
 {
     struct pen_orientation_keyboard value={.magic=PEN_ORIENTATION_MAGIC,.version=1,
@@ -51,14 +75,17 @@ static void request(struct pen_rotation *r,unsigned action,unsigned mode)
     struct pen_orientation_request value={0};value.magic=PEN_ORIENTATION_MAGIC;value.version=1;
     value.generation=r->state.generation;value.sequence=++sequence;value.action=action;value.mode=mode;
     memcpy(value.session,r->state.session,32);
-    assert(pen_orientation_write(r->ipc,"orientation-request.v1",&value,sizeof(value),false));tick(r);
+    assert(pen_orientation_write(r->ipc,"orientation-request.v1",&value,sizeof(value),false));
+    if(r->ipc_source)dispatch(r);else tick(r);
+    assert(r->state.sequence==sequence);
 }
 static void acknowledge_motion(struct pen_rotation *r,uint32_t epoch,unsigned duration)
 {
     struct pen_orientation_ack ack={0};ack.magic=PEN_ORIENTATION_MAGIC;ack.version=PEN_ORIENTATION_ACK_VERSION;
     ack.animation_ms=duration;
     ack.generation=r->state.generation;ack.epoch=epoch;memcpy(ack.session,r->state.session,32);
-    assert(pen_orientation_write(r->ipc,"orientation-ui-ready.v1",&ack,sizeof(ack),false));tick(r);
+    assert(pen_orientation_write(r->ipc,"orientation-ui-ready.v1",&ack,sizeof(ack),false));
+    if(r->ipc_source)dispatch(r);else tick(r);
 }
 static void acknowledge(struct pen_rotation *r,uint32_t epoch) {acknowledge_motion(r,epoch,0);}
 static void remove_directory(const char *path)
@@ -167,6 +194,9 @@ int main(void)
     assert(r->state.mode==3 && !blocked);
     /* Contacts delay a manual transaction; losing focus invalidates it. */
     contacts=true;request(r,PEN_ORIENT_MANUAL,2);assert(r->state.phase==PEN_ORIENT_IDLE);
+    focus=false;tick(r);assert(timer_ms==50 && !r->pending_manual && r->pending_mode<0);
+    focus=true;contacts=false;tick(r);assert(r->state.phase==PEN_ORIENT_IDLE && !blocked);
+    contacts=true;request(r,PEN_ORIENT_MANUAL,2);
     contacts=false;tick(r);assert(r->state.phase==PEN_ORIENT_PREPARING);
     focus=false;tick(r);assert(r->state.mode==3 && !blocked && r->state.reason==PEN_ORIENT_INTERRUPTED);
     /* An animation advances on actual presentations, not UI ticks. Its final
@@ -212,7 +242,7 @@ int main(void)
     r->prefs.automatic=1;r->state.automatic=1;
     int gravity[2];ready_sensor(r,gravity);
     request(r,PEN_ORIENT_CALIBRATE,0);
-    assert(r->state.calibration_step==PEN_CALIBRATION_UPRIGHT);
+    assert(timer_ms==50 && r->state.calibration_step==PEN_CALIBRATION_UPRIGHT);
     request(r,PEN_ORIENT_CALIBRATE_NEXT,0);
     assert(r->state.calibration_step==PEN_CALIBRATION_CAPTURE_FIRST);
     request(r,PEN_ORIENT_CALIBRATE_NEXT,0);
@@ -241,11 +271,14 @@ int main(void)
     tick(r);assert(r->state.phase==PEN_ORIENT_IDLE && r->state.mode==1 && r->state.automatic);
     /* All keyboard layouts and the official handoff share one temporary gate.
      * Never save a lock preference or replay a pose sampled during editing. */
-    editing_lease(r,true);tick(r);
+    editing_lease(r,true);dispatch(r);assert(r->keyboard_open);
     stable_pose(r,gravity[1],0,1024);tick(r);
     assert(r->prefs.automatic && r->state.phase==PEN_ORIENT_IDLE && r->pending_mode<0);
-    editing_lease(r,false);tick(r);
+    editing_lease(r,false);dispatch(r);assert(!r->keyboard_open);
     assert(r->prefs.automatic && r->state.phase==PEN_ORIENT_IDLE && r->pending_mode<0 && !r->filter.initialized);
+    r->pending_mode=0;r->filter.initialized=true;
+    editing_lease(r,true);editing_lease(r,false);dispatch(r);
+    assert(!r->keyboard_open && !r->filter.initialized && r->pending_mode<0 && !blocked);
     stable_pose(r,gravity[1],0,1024);
     assert(r->pending_mode<0 && !r->filter.initialized); /* queued pre-close samples are not fresh poses */
     struct pen_orientation_keyboard stale={.magic=PEN_ORIENTATION_MAGIC,.version=1,
@@ -257,8 +290,17 @@ int main(void)
     --stale.generation;stale.session[0]^=1;
     assert(!pen_orientation_keyboard_valid(&stale,r->state.session,r->state.generation,now_ns()));
     assert(!unlinkat(r->ipc,PEN_ORIENTATION_KEYBOARD_FILE,0));
-    tick(r);assert(r->prefs.automatic && r->keyboard_open);
-    editing_lease(r,false);tick(r);
+    dispatch(r);assert(r->prefs.automatic && r->keyboard_open);
+    editing_lease(r,false);dispatch(r);
+    /* An automatic rotation must respect a newly opened IME even if the
+     * sensor, timer or ACK runs before the directory notification. */
+    r->pending_mode=0;editing_lease(r,true);tick(r);
+    assert(r->keyboard_open && r->pending_mode<0 && !blocked);
+    editing_lease(r,false);dispatch(r);
+    r->pending_mode=0;tick(r);assert(blocked);
+    editing_lease(r,true);acknowledge(r,r->state.epoch);
+    assert(!blocked && r->state.reason==PEN_ORIENT_INTERRUPTED && r->prefs.automatic);
+    editing_lease(r,false);dispatch(r);
     close(gravity[1]);stop_sensor(r);
     /* Calibrating in locked mode records mapping but never auto-rotates. */
     request(r,PEN_ORIENT_LOCK,0);ready_sensor(r,gravity);request(r,PEN_ORIENT_CALIBRATE,0);
@@ -279,12 +321,12 @@ int main(void)
     struct pen_web_sensor_request demand={0};demand.magic=PEN_WEB_SENSOR_MAGIC;demand.version=1;
     demand.generation=r->state.generation;memcpy(demand.session,r->state.session,32);demand.observed_ns=now_ns();
     assert(pen_orientation_write(r->ipc,"web-sensor-demand.v1",&demand,sizeof(demand),false));
-    tick(r);assert(r->sensor_fd>=0);
+    dispatch(r);assert(r->sensor_fd>=0 && r->web_active);
     stable_pose(r,gravity[1],1024,0);
     assert(pen_orientation_read(r->ipc,"web-sensor-sample.v1",&web,sizeof(web)) && web.status==PEN_WEB_SENSOR_OK);
     demand.observed_ns=now_ns()-PEN_WEB_SENSOR_LEASE_NS-1;
     assert(pen_orientation_write(r->ipc,"web-sensor-demand.v1",&demand,sizeof(demand),false));
-    tick(r);assert(r->sensor_fd==-1 && !r->sensor_attempted);
+    dispatch(r);assert(r->sensor_fd==-1 && !r->sensor_attempted);
     focus=false;tick(r);
     assert(pen_orientation_read(r->ipc,"web-sensor-sample.v1",&web,sizeof(web)) && web.status==PEN_WEB_SENSOR_BLOCKED);
     close(gravity[1]);ready_sensor(r,gravity);
@@ -317,6 +359,74 @@ int main(void)
     stable_pose(r,gravity[1],0,1024);tick(r);
     assert(!r->sensor_probe && pen_orientation_sensor_available(&r->state) && !r->state.automatic);
     close(gravity[1]);
+    /* A quiet 3 s session, with real atomic publications and three timer
+     * rescans. Count attempted file reads, including missing records. */
+    simulated_ns=now_ns();
+    editing_lease(r,false);dispatch(r);
+    r->rescan_ns=0;reads=authority_checks=0;
+    for(unsigned i=0;i<20;++i) {
+        assert(timer_ms==150);simulated_ns+=timer_ms*UINT64_C(1000000);
+        editing_lease(r,false);dispatch(r);
+        tick(r);assert(!r->keyboard_open);
+    }
+    assert(reads<=30 && authority_checks<=21);
+    printf("rotation idle 3s: %u IPC reads (previous 180), %u authority checks (previous 60)\n",
+           reads,authority_checks);
+    reads=0;
+    for(unsigned i=0;i<10;++i)editing_lease(r,false);
+    dispatch(r);assert(reads==1); /* burst coalesced */
+    simulated_ns+=PEN_ORIENTATION_KEYBOARD_LEASE_NS;
+    tick(r);assert(r->keyboard_open);
+    editing_lease(r,false);dispatch(r);assert(!r->keyboard_open);
+    ready_sensor(r,gravity);
+    demand.observed_ns=now_ns();
+    assert(pen_orientation_write(r->ipc,"web-sensor-demand.v1",&demand,sizeof(demand),false));
+    dispatch(r);assert(r->web_active && timer_ms==50);
+    simulated_ns+=PEN_WEB_SENSOR_LEASE_NS+1;
+    tick(r);assert(!r->web_active && r->sensor_fd==-1);close(gravity[1]);
+    /* Stable automatic mode retains the original sample and authority
+     * checks. Count the extra fresh keyboard reads on the sensor path. */
+    editing_lease(r,false);dispatch(r);
+    ready_sensor(r,gravity);request(r,PEN_ORIENT_AUTO,0);
+    assert(r->prefs.calibrated);
+    const int poses[4][2]={{0,1024},{1024,0},{0,-1024},{-1024,0}};
+    unsigned pose=0;
+    while(pose<4 && r->prefs.mapping[pose]!=(int)r->state.mode)++pose;
+    assert(pose<4);
+    r->rescan_ns=0;reads=authority_checks=0;
+    for(unsigned i=1;i<=60;++i) {
+        assert(timer_ms==50);simulated_ns+=timer_ms*UINT64_C(1000000);
+        if(i%3==0){editing_lease(r,false);dispatch(r);}
+        if(i%4==0) {
+            struct pen_orientation_sample sample={poses[pose][0],poses[pose][1],0,1,now_ns()};
+            assert(send(gravity[1],&sample,sizeof(sample),0)==sizeof(sample));
+            sensor_ready(r->sensor_fd,WL_EVENT_READABLE,r);
+        }
+        tick(r);assert(!blocked && r->state.automatic && !r->keyboard_open);
+    }
+    assert(reads<=50 && authority_checks==90 && r->filter.initialized);
+    printf("rotation automatic 3s: %u IPC reads (previous 195), %u authority checks (unchanged)\n",
+           reads,authority_checks);
+    request(r,PEN_ORIENT_LOCK,0);close(gravity[1]);
+    ready_sensor(r,gravity);
+    demand.observed_ns=now_ns();
+    assert(pen_orientation_write(r->ipc,"web-sensor-demand.v1",&demand,sizeof(demand),false));
+    dispatch(r);assert(r->web_active);
+    focus=false;tick(r);assert(!r->web_active && r->sensor_fd<0);close(gravity[1]);
+    assert(!unlinkat(r->ipc,"web-sensor-demand.v1",0));
+    focus=true;tick(r);assert(!r->web_active && !r->sensor_attempted);
+    dispatch(r);
+    /* Loss of the watch must rescan immediately, then poll even if there
+     * are no more fd callbacks. Never trust cached keyboard state here. */
+    int wd=inotify_add_watch(r->watch,ipc,IN_MASK_ADD|IN_MOVED_TO);
+    assert(wd>=0 && !inotify_rm_watch(r->watch,wd));
+    editing_lease(r,false);dispatch(r);
+    assert(!r->ipc_source && r->watch<0 && !r->keyboard_open && timer_ms==50);
+    editing_lease(r,true);tick(r);assert(r->keyboard_open);
+    request(r,PEN_ORIENT_MANUAL,2);assert(blocked);
+    acknowledge(r,r->state.epoch);assert(r->applied);
+    configuration_ready=true;assert(pen_rotation_repaint(r));pen_rotation_presented(r,r->state.epoch);
+    assert(!blocked && r->state.mode==2);
     pen_rotation_destroy(r);wl_display_destroy(display);
     remove_directory(private);remove_directory(ipc);
     return 0;

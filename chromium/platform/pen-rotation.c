@@ -17,10 +17,15 @@
 #include <signal.h>
 #include <spawn.h>
 #include <stdlib.h>
+#include <sys/inotify.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <time.h>
 
+enum ipc_change {
+    KEYBOARD_CHANGED=1, REQUEST_CHANGED=2, ACK_CHANGED=4, WEB_CHANGED=8,
+    ALL_CHANGED=KEYBOARD_CHANGED|REQUEST_CHANGED|ACK_CHANGED|WEB_CHANGED
+};
 struct pen_rotation {
     struct weston_output *output;
     struct pen_input *input;
@@ -29,8 +34,11 @@ struct pen_rotation {
     struct pen_orientation_state state,published;
     struct pen_orientation_preferences prefs;
     struct pen_orientation_filter filter;
-    struct wl_event_source *timer,*sensor_source;
-    int directory,ipc,sensor_fd,sensor_control;
+    struct wl_event_source *timer,*sensor_source,*ipc_source;
+    int directory,ipc,sensor_fd,sensor_control,watch;
+    uint64_t rescan_ns;
+    struct pen_orientation_keyboard keyboard;
+    struct pen_web_sensor_request demand;
     pid_t sensor_pid;
     bool (*idle)(void *);
     void *data;
@@ -99,17 +107,34 @@ static void stop_sensor(struct pen_rotation *r)
 }
 static bool interactive(struct pen_rotation *r)
 { return pen_input_rotation_allowed(r->input); }
-static bool keyboard_open(struct pen_rotation *r,uint64_t now)
+static struct pen_orientation_keyboard read_keyboard(struct pen_rotation *r)
 {
-    struct pen_orientation_keyboard value;
-    return !pen_orientation_read(r->ipc,PEN_ORIENTATION_KEYBOARD_FILE,&value,sizeof(value)) ||
-        !pen_orientation_keyboard_valid(&value,r->state.session,r->state.generation,now) || value.open;
+    struct pen_orientation_keyboard value={0};
+    if(!pen_orientation_read(r->ipc,PEN_ORIENTATION_KEYBOARD_FILE,&value,sizeof(value)))
+        value.observed_ns=0;
+    return value;
 }
-static bool web_requested(struct pen_rotation *r,uint64_t now)
+static bool keyboard_blocks(struct pen_rotation *r,const struct pen_orientation_keyboard *value,uint64_t now)
 {
-    struct pen_web_sensor_request request;
-    return pen_orientation_read(r->ipc,"web-sensor-demand.v1",&request,sizeof(request)) &&
-        pen_web_sensor_request_valid(&request,&r->state,now);
+    return !pen_orientation_keyboard_valid(value,r->state.session,r->state.generation,now) || value->open;
+}
+static bool update_keyboard(struct pen_rotation *r,bool refresh,bool interrupted)
+{
+    /* A burst may hide an open/close pair. A renewal after a gap also
+     * cannot validate poses collected during the missing lease. */
+    if(refresh) {
+        if(r->keyboard.observed_ns && keyboard_blocks(r,&r->keyboard,now_ns()))interrupted=true;
+        r->keyboard=read_keyboard(r);
+    }
+    uint64_t now=now_ns();
+    bool open=keyboard_blocks(r,&r->keyboard,now);
+    if(open==r->keyboard_open && (!interrupted || open ||
+       pen_orientation_calibrating(r->state.calibration_step)))return false;
+    r->keyboard_open=open;
+    if(!open)r->keyboard_released_ns=now;
+    pen_orientation_filter_reset(&r->filter);
+    if(!r->pending_manual)r->pending_mode=-1;
+    return true;
 }
 static void publish_web_sensor(struct pen_rotation *r,bool active)
 {
@@ -177,8 +202,17 @@ static int sensor_ready(int fd,uint32_t mask,void *data)
         r->sample=sample;
         sensor_status(r,PEN_SENSOR_OK);
         const bool calibrating=pen_orientation_calibrating(r->state.calibration_step);
-        if(!interactive(r) || ((pen_input_has_contacts(r->input) || r->keyboard_open ||
-           keyboard_open(r,now_ns()) || sample.observed_ns<r->keyboard_released_ns) && !calibrating)) {
+        /* Sensor and directory fds may be ready in either order. */
+        bool allowed=interactive(r);
+        if(allowed && !calibrating) {
+            allowed=!pen_input_has_contacts(r->input) && !r->keyboard_open &&
+                sample.observed_ns>=r->keyboard_released_ns;
+            if(allowed) {
+                struct pen_orientation_keyboard value=read_keyboard(r);
+                allowed=!keyboard_blocks(r,&value,now_ns());
+            }
+        }
+        if(!allowed) {
             pen_orientation_filter_reset(&r->filter);
             if(!r->pending_manual)r->pending_mode=-1;
             continue;
@@ -195,7 +229,9 @@ static int sensor_ready(int fd,uint32_t mask,void *data)
         }
     }
     if(ended){if(!reported)sensor_status(r,PEN_SENSOR_HELPER_FAILED);stop_sensor(r);}
-    publish_web_sensor(r,interactive(r));publish(r);return 0;
+    bool active=interactive(r);
+    if(r->web_active)r->web_active=active && pen_web_sensor_request_valid(&r->demand,&r->state,now_ns());
+    publish_web_sensor(r,active);publish(r);return 0;
 }
 static void start_sensor(struct pen_rotation *r)
 {
@@ -334,9 +370,18 @@ static void handle_request(struct pen_rotation *r)
        r->state.calibration_step!=PEN_CALIBRATION_CAPTURE_SECOND)r->calibration_deadline=0;
     r->state.automatic=r->prefs.automatic;publish(r);
 }
-static int tick(void *data)
+static int advance(struct pen_rotation *r,unsigned changes)
 {
-    struct pen_rotation *r=data;uint64_t now=now_ns();
+    uint64_t now=now_ns();
+    if(!r->ipc_source || !now || now>=r->rescan_ns) {
+        changes=ALL_CHANGED;
+        r->rescan_ns=now+UINT64_C(1000000000);
+    }
+    /* Notifications are hints. Revalidate the lease even without a change,
+     * and read it afresh before an automatic preparation or geometry change. */
+    bool auto_turn=r->pending_mode>=0 && (unsigned)r->pending_mode!=r->state.mode && !r->pending_manual;
+    update_keyboard(r,(changes&KEYBOARD_CHANGED) || auto_turn ||
+       (r->state.phase==PEN_ORIENT_PREPARING && !r->lock_after_present),false);
     if(r->sensor_pid>0) {
         int status;pid_t done=waitpid(r->sensor_pid,&status,WNOHANG);
         if(done==r->sensor_pid){sensor_exited(r,status);r->sensor_pid=-1;}
@@ -344,23 +389,28 @@ static int tick(void *data)
     }
     if(!r->shell)r->shell=weston_plugin_api_get(r->output->compositor,PEN_SHELL_GEOMETRY_API,sizeof(*r->shell));
     bool active=interactive(r);
-    const bool editing=keyboard_open(r,now);
-    if(editing!=r->keyboard_open) {
-        r->keyboard_open=editing;
-        if(!editing)r->keyboard_released_ns=now;
-        pen_orientation_filter_reset(&r->filter);
-        if(!r->pending_manual)r->pending_mode=-1;
-    }
+    /* Focus can return before a pending demand removal is dispatched. */
+    if(((changes&WEB_CHANGED) || (active && !r->was_active)) &&
+       !pen_orientation_read(r->ipc,"web-sensor-demand.v1",&r->demand,sizeof(r->demand)))
+        r->demand.observed_ns=0;
+    now=now_ns();
+    const bool editing=r->keyboard_open;
     if(active && !r->was_active && !r->sensor_probe && !pen_orientation_sensor_available(&r->state)) {
         r->sensor_probe=true;r->sensor_attempted=false;r->state.sensor=PEN_SENSOR_CHECKING;
     }
     r->was_active=active;
-    handle_request(r);
-    r->web_active=active && web_requested(r,now);
+    if(changes&REQUEST_CHANGED)handle_request(r);
+    r->web_active=active && pen_web_sensor_request_valid(&r->demand,&r->state,now);
     if(active && (r->sensor_probe || r->prefs.automatic || pen_orientation_calibrating(r->state.calibration_step) || r->web_active))start_sensor(r);
     else {
         stop_sensor(r);r->sample.valid=0;r->sensor_attempted=false;r->sensor_probe_started=0;
         if(!active){
+            /* A request can now arrive before its initiating contact lifts.
+             * Never replay that deferred turn in a different focus grant. */
+            if(r->pending_mode>=0) {
+                r->pending_mode=-1;r->pending_manual=false;
+                r->state.reason=PEN_ORIENT_INTERRUPTED;
+            }
             if(r->state.calibration_step==PEN_CALIBRATION_CAPTURE_FIRST)r->state.calibration_step=PEN_CALIBRATION_UPRIGHT;
             if(r->state.calibration_step==PEN_CALIBRATION_CAPTURE_SECOND)r->state.calibration_step=PEN_CALIBRATION_TURN;
             r->calibration_deadline=0;
@@ -381,7 +431,7 @@ static int tick(void *data)
         /* A rollback keeps the last scanout while restoring its geometry.
          * Record a late recovery, but still consume this epoch's valid ack;
          * otherwise the deadline permanently blocks restoration. */
-        if(r->state.phase==PEN_ORIENT_ROLLBACK && now && now-r->started>=PEN_ORIENTATION_DEADLINE_NS)
+        if(r->state.phase==PEN_ORIENT_ROLLBACK && now>=r->started && now-r->started>=PEN_ORIENTATION_DEADLINE_NS)
             r->state.reason=PEN_ORIENT_TIMEOUT;
         if(r->cancel_requested) {
             if(r->idle(r->data))rollback(r,r->cancel_reason,now);
@@ -438,7 +488,58 @@ static int tick(void *data)
             pen_input_set_rotating(r->input,true);publish(r);
         }
     }
-    publish(r);wl_event_source_timer_update(r->timer,50);return 0;
+    publish(r);
+    bool fast=!r->ipc_source || !active || r->state.phase!=PEN_ORIENT_IDLE || r->pending_mode>=0 ||
+        r->sensor_probe || r->sensor_pid>0 || r->sensor_fd>=0 || r->prefs.automatic ||
+        r->web_active || pen_orientation_calibrating(r->state.calibration_step);
+    wl_event_source_timer_update(r->timer,fast?50:150);return 0;
+}
+static int tick(void *data) {return advance(data,0);}
+static void stop_watch(struct pen_rotation *r)
+{
+    if(r->ipc_source){wl_event_source_remove(r->ipc_source);r->ipc_source=NULL;}
+    if(r->watch>=0){close(r->watch);r->watch=-1;}
+}
+static int ipc_ready(int fd,uint32_t mask,void *data)
+{
+    struct pen_rotation *r=data;
+    if(mask&(WL_EVENT_ERROR|WL_EVENT_HANGUP))goto lost;
+    /* Bound work per dispatch. Level triggering will deliver any remainder.
+     * Ignore staging files and our own state/sample publications. */
+    unsigned changes=0,leases=0;
+    char bytes[4096];
+    ssize_t size=read(fd,bytes,sizeof(bytes));
+    if(size<0 && (errno==EAGAIN || errno==EINTR))return 0;
+    if(size<=0)goto lost;
+    for(size_t at=0;at<(size_t)size;) {
+        struct inotify_event event;
+        if((size_t)size-at<sizeof(event))goto lost;
+        memcpy(&event,bytes+at,sizeof(event));at+=sizeof(event);
+        if(event.len>(size_t)size-at ||
+           (event.mask&(IN_IGNORED|IN_UNMOUNT|IN_MOVE_SELF|IN_DELETE_SELF|IN_Q_OVERFLOW)))goto lost;
+        const char *name=bytes+at;at+=event.len;
+        if(!event.len || !memchr(name,0,event.len))goto lost;
+        if(!strcmp(name,PEN_ORIENTATION_KEYBOARD_FILE))++leases;
+        else if(!strcmp(name,"orientation-request.v1"))changes|=REQUEST_CHANGED;
+        else if(!strcmp(name,"orientation-ui-ready.v1"))changes|=ACK_CHANGED;
+        else if(!strcmp(name,"web-sensor-demand.v1"))changes|=WEB_CHANGED;
+    }
+    /* A normal renewal must not rearm the timer or repeat authority I/O. */
+    bool transition=leases && update_keyboard(r,true,leases>1);
+    if(!changes && !transition)return 0;
+    return advance(r,changes);
+lost:
+    stop_watch(r);
+    return tick(r);
+}
+static void start_watch(struct pen_rotation *r,struct wl_event_loop *loop)
+{
+    r->watch=inotify_init1(IN_NONBLOCK|IN_CLOEXEC);
+    if(r->watch<0)return;
+    if(inotify_add_watch(r->watch,getenv("XDG_RUNTIME_DIR"),IN_ONLYDIR|IN_DONT_FOLLOW|
+        IN_MOVED_TO|IN_MOVED_FROM|IN_CLOSE_WRITE|IN_DELETE|IN_ATTRIB|IN_DELETE_SELF|IN_MOVE_SELF)>=0)
+        r->ipc_source=wl_event_loop_add_fd(loop,r->watch,WL_EVENT_READABLE,ipc_ready,r);
+    if(!r->ipc_source)stop_watch(r);
 }
 struct pen_rotation *pen_rotation_create(struct weston_output *output,struct pen_input *input,
     bool (*idle)(void *),void *data)
@@ -456,7 +557,7 @@ struct pen_rotation *pen_rotation_create(struct weston_output *output,struct pen
     struct pen_rotation *r=calloc(1,sizeof(*r));
     if(!r){close(directory);close(ipc);return NULL;}
     r->output=output;r->input=input;r->idle=idle;r->data=data;r->table=table;
-    r->directory=directory;r->ipc=ipc;r->sensor_fd=r->sensor_control=-1;r->sensor_pid=-1;
+    r->directory=directory;r->ipc=ipc;r->sensor_fd=r->sensor_control=r->watch=-1;r->sensor_pid=-1;
     r->pending_mode=r->calibration_first=r->rejected_mode=-1;
     r->state.magic=PEN_ORIENTATION_MAGIC;r->state.version=1;
     const char *generation=getenv("CHROMIUM_PLATFORM_GENERATION");char *end=NULL;
@@ -470,8 +571,10 @@ struct pen_rotation *pen_rotation_create(struct weston_output *output,struct pen
     r->state.automatic=0;r->sensor_probe=true;
     r->state.reason=r->prefs.calibrated?PEN_ORIENT_OK:PEN_ORIENT_CALIBRATION_REQUIRED;
     r->state.sensor=PEN_SENSOR_CHECKING;pen_orientation_filter_reset(&r->filter);
-    r->timer=wl_event_loop_add_timer(wl_display_get_event_loop(output->compositor->wl_display),tick,r);
+    struct wl_event_loop *loop=wl_display_get_event_loop(output->compositor->wl_display);
+    r->timer=wl_event_loop_add_timer(loop,tick,r);
     if(!r->timer){pen_rotation_destroy(r);return NULL;}
+    start_watch(r,loop);
     publish(r);wl_event_source_timer_update(r->timer,50);return r;
 }
 bool pen_rotation_repaint(struct pen_rotation *r)
@@ -510,6 +613,7 @@ void pen_rotation_presented(struct pen_rotation *r,uint32_t epoch)
 void pen_rotation_destroy(struct pen_rotation *r)
 {
     if(!r)return;
+    stop_watch(r);
     if(r->timer)wl_event_source_remove(r->timer);
     if(r->shell && r->state.phase!=PEN_ORIENT_IDLE)r->shell->finish(r->output->compositor,r->state.epoch);
     stop_sensor(r);
