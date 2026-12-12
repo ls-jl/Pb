@@ -33,7 +33,7 @@ assert 'landing_url' not in added
 login=(P/'chromium/embedder/pen_portal_login.cc').read_text()
 assert 'BrowserContext::Create(path,true' in login and '{"proxy_mode","direct"}' in login
 assert 'keyboard_.reset();Observe(nullptr)' in login and 'contents_.reset()' in login and 'context_.reset()' in login
-menus=(P/'chromium/embedder/pen_window_menus.cc').read_text()
+menus=(P/'chromium/embedder/pen_window_session.cc').read_text()
 assert 'portal_->Stop()' in method(menus,'void Window::Exit(')
 assert 'portal_->SetEnabled(false)' in method(menus,'bool Window::BeginRestart(')
 assert 'portal_->SetEnabled(PreferenceEnabled' in method(menus,'void Window::CancelRestart(')

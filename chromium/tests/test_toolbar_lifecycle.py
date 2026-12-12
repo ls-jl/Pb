@@ -12,8 +12,10 @@ ROOT=Path(__file__).resolve().parents[2]
 
 
 def run(source=None,output=None):
-    source=source or ROOT/'chromium/embedder/pen_window_menus.cc'
-    raw=source.read_bytes();text=raw.decode()
+    units = ('toolbar', 'gestures', 'session')
+    raw = source.read_bytes() if source else b'\n'.join(
+        (ROOT / f'chromium/embedder/pen_window_{unit}.cc').read_bytes() for unit in units)
+    text = raw.decode()
     signatures=('void Window::SetToolbarVisible(', 'void Window::QueueCapsuleSettle(',
         'void Window::CancelToolbarVisibility(', 'void Window::ResetToolbarTouchTracking(',
         'bool Window::CanDragCapsule(', 'void Window::OnInputEvent(',

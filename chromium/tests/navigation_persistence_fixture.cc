@@ -1,5 +1,6 @@
 // Actual Window navigation/persistence and visit mailbox methods. Content,
 // Views, timers, task scheduling and database calls are explicit fake boundaries.
+#include "pen_internal_history.h"
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
@@ -182,8 +183,7 @@ struct Window {
   std::shared_ptr<NavigationVisit> visit_;
   std::optional<std::pair<bool, bool>> navigation_buttons_;
   std::optional<int> sent_scroll_tail_;
-  int internal_index_=-1;
-  std::vector<int> internal_entries_;
+  InternalHistory internal_history_;
   base::Timer save_timer_;
   base::TimeTicks page_document_started_;
   base::WeakFactory<Window> weak_factory_{this};

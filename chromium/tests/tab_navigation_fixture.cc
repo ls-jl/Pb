@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
 // Real Window methods/state machine; Content, UI, task and callback boundaries mocked.
+#include "pen_internal_history.h"
 #include <algorithm>
 #include <cassert>
 #include <deque>
@@ -200,8 +201,7 @@ class Window {
   struct Field {std::u16string text;void SetText(std::u16string value){text=std::move(value);}};
   std::unique_ptr<Field> address_=std::make_unique<Field>();
   TabDeparture tab_departure_;
-  std::vector<int> internal_entries_;
-  int internal_index_=-1;
+  InternalHistory internal_history_;
   TabSiteModes tab_site_modes_;
   Snapshot state_;
   std::unique_ptr<content::WebContents> contents_=std::make_unique<content::WebContents>();

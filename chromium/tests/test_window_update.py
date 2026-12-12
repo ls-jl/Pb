@@ -34,7 +34,7 @@ class WindowUpdate(unittest.TestCase):
         # boundary; keep all diagnostics panel/action bodies unchanged.
         source = source.replace(method(source, 'void Window::ConfigureDiagnostics('), '')
         code = code.replace('PRODUCTION_UPDATE_SOURCE', source[source.index('namespace pen {'):])
-        menus = (EMBEDDER / 'pen_window_menus.cc').read_text()
+        menus = (EMBEDDER / 'pen_window_menus.cc').read_text() + (EMBEDDER/'pen_window_toolbar.cc').read_text() + (EMBEDDER/'pen_window_session.cc').read_text()
         code = code.replace('PRODUCTION_CANCEL_TOOLBAR', method(menus, 'void Window::CancelToolbarVisibility('))
         code = code.replace('PRODUCTION_BEGIN_RESTART', method(menus, 'bool Window::BeginRestart('))
         code = code.replace('PRODUCTION_CANCEL_RESTART', method(menus, 'void Window::CancelRestart('))

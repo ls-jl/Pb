@@ -27,7 +27,7 @@ assert 'sandbox allow-same-origin' in page and 'sandbox allow-scripts' in page
 assert 'internal->route_==GURL(kDinoUrl)' in page
 assert 'Content-Security-Policy: "+csp' in page
 assert 'scripts_changed' in page and 'NotifyPreferencesChanged()' in page
-menus=(E/'pen_window_menus.cc').read_text()
+menus=(E/'pen_window_internal.cc').read_text()
 assert '{Panel::kDino,"dino/"}' in menus and 'std::string(kInternalUrlPrefix)' in menus
 assert 'kInternalScheme' in method(delegate,'void UpdateInternalPage(')
 assert 'body.GetAttribute("data-pen-owner").Utf8()!=owner' in method(delegate,'void UpdateInternalPage(')

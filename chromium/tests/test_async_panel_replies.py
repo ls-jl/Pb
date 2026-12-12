@@ -38,13 +38,14 @@ def preference_parts(source):
 
 
 def run(output=None):
-    paths=(MENU,'chromium/embedder/pen_window.h','chromium/embedder/pen_preferences.h',
+    session='chromium/embedder/pen_window_session.cc'
+    paths=(MENU,session,'chromium/embedder/pen_window.h','chromium/embedder/pen_preferences.h',
         'chromium/embedder/pen_preferences.cc','chromium/embedder/pen_ui_model.h',
         'chromium/tests/async_panel_reply_test.cc','chromium/tests/preference_reply_test.cc',
         'chromium/tests/test_async_panel_replies.py','chromium/tests/async_panel_baseline.py',
         'chromium/tests/fixtures/async-panel-baseline.json')
     inputs={name:hashlib.sha256((PROJECT/name).read_bytes()).hexdigest() for name in paths}
-    current=(PROJECT/MENU).read_text()
+    current=(PROJECT/MENU).read_text()+'\n'+(PROJECT/session).read_text()
     original=load_baseline()
     outcomes={};preferences={}
     with tempfile.TemporaryDirectory(prefix='pen-panel-replies-') as temporary:
