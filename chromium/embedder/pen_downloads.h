@@ -22,6 +22,8 @@ struct DownloadRow {
   std::string id,name,origin,state,error;
   int64_t received=0,total=0,speed=0;
   bool resumable=false;
+  uint64_t operation=0;
+  bool operator==(const DownloadRow&) const = default;
 };
 class Downloads final : public content::DownloadManagerDelegate,
                         public content::DownloadManager::Observer,
@@ -39,7 +41,8 @@ class Downloads final : public content::DownloadManagerDelegate,
   void RefreshFiles();
   void Pause(const std::string&);
   void Resume(const std::string&);
-  void Cancel(const std::string&);
+  void Cancel(const std::string&,uint64_t operation);
+  bool CanForgetFinished() const;
   void ForgetFinished();
   void DeleteFile(downloads::FileIdentity);
   using StoreDone=base::OnceCallback<void(std::string,std::string)>;
@@ -68,16 +71,25 @@ class Downloads final : public content::DownloadManagerDelegate,
   struct Disk;
   Job* Find(const std::string&);
   Job* ByGuid(const std::string&);
+  void AssignGuid(Job&);
+  void ClearGuid(Job&);
+  bool AtCapacity() const;
+  bool AdmitResume(const download::DownloadCreateInfo&);
   void Pump();
   void ResolveConsent(std::string,bool);
   void Begin(std::string);
   void Opened(std::string,std::shared_ptr<downloads::Lease>);
   void Reject(std::string,std::string);
-  void Notify();
-  void Snapshot(Job&);
+  void FailStart(Job&,std::string);
+  void DiscardPartial(Job&);
+  void Notify(bool files_changed=false);
+  void Tick();
+  void SampleItem(Job&);
+  void Snapshot(Job&,bool progress=false);
   void Checkpoint(std::string);
   void StartStore(Job&,std::shared_ptr<downloads::Lease>);
-  void StoreFinished(std::string,downloads::FileIdentity,std::string);
+  void StoreFinished(std::string,uint64_t,downloads::FileIdentity,std::string);
+  void ReadPartial(Job&);
   void ResumePrepared(std::string,uint64_t,std::shared_ptr<downloads::Lease>,int64_t,std::string);
   raw_ptr<content::BrowserContext> context_;
   raw_ptr<content::DownloadManager> manager_=nullptr;
@@ -87,6 +99,7 @@ class Downloads final : public content::DownloadManagerDelegate,
   std::shared_ptr<downloads::Leases> leases_;
   catalog::Network catalog_network_;
   std::map<std::string,std::unique_ptr<Job>> jobs_;
+  std::map<std::string,std::string> guid_index_;
   std::map<std::string,std::unique_ptr<Pending>> pending_;
   std::deque<std::string> consent_queue_,start_queue_;
   std::string shown_,error_;
@@ -97,7 +110,9 @@ class Downloads final : public content::DownloadManagerDelegate,
   base::RepeatingClosure dismiss_;
   base::RepeatingTimer timer_;
   uint32_t next_id_=1;
-  bool ready_=false,stopping_=false,listing_=false;
+  bool ready_=false,stopping_=false,listing_=false,refresh_pending_=false;
+  bool notified_ready_=false;
+  std::string notified_error_;
   bool observing_=false;
   base::WeakPtrFactory<Downloads> weak_{this};
 };

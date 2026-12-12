@@ -42,10 +42,12 @@ struct DownloadRow {
   std::string id,name,origin,state,error;
   int64_t received=0,total=0,speed=0;
   bool resumable=false;
+  uint64_t operation=0;
 };
 struct Downloads {
   std::vector<DownloadRow> rows_;std::vector<downloads::FileIdentity> files_;
   bool ready_=true;std::string error_;
+  bool can_forget=false;
   std::vector<std::string> calls;
   const std::vector<DownloadRow>& rows()const{return rows_;}
   const std::vector<downloads::FileIdentity>& files()const{return files_;}
@@ -53,7 +55,8 @@ struct Downloads {
   const std::string& error()const{return error_;}
   void Pause(const std::string& id){calls.push_back("pause:"+id);}
   void Resume(const std::string& id){calls.push_back("resume:"+id);}
-  void Cancel(const std::string& id){calls.push_back("cancel:"+id);}
+  void Cancel(const std::string& id,uint64_t operation){calls.push_back("cancel:"+id+":"+std::to_string(operation));}
+  bool CanForgetFinished()const{return can_forget;}
   void ForgetFinished(){calls.push_back("forget");}
   void RefreshFiles(){calls.push_back("refresh");}
   void DeleteFile(downloads::FileIdentity file){calls.push_back("delete:"+file.name);}
@@ -93,8 +96,8 @@ int main(){
   {
     // Tasks then files then the folder; each task a card with its status,
     // progress percentage and tap action, each file a card with a delete x.
-    Window w;auto& s=w.context_->service;
-    s.rows_={{"a","dict.pdf","","downloading","",40<<20,100<<20,1<<20,true},
+    Window w;auto& s=w.context_->service;s.can_forget=true;
+    s.rows_={{"a","dict.pdf","","downloading","",40<<20,100<<20,1<<20,true,9},
              {"b","unit.mp3","","paused","",1<<20,4<<20,0,true},
              {"c","cet6.zip","","failed","download_interrupted",2048,0,0,false},
              {"d","readme.txt","","queued","",0,0,0,false},
@@ -116,7 +119,8 @@ int main(){
     assert(Find(rows,"file:1:2:one.pdf")->detail==u"3 MiB" && Find(rows,"delete:1:2:one.pdf")->danger);
     assert(!Find(rows,"previous") && !Find(rows,"page"));
     a->action();b->action();Find(rows,"cancel:a")->action();Find(rows,"forget")->action();Find(rows,"refresh")->action();
-    assert((s.calls==std::vector<std::string>{"pause:a","resume:b","cancel:a","forget","refresh"}));
+    assert(Find(rows,"cancel:a")->action_key=="9");
+    assert((s.calls==std::vector<std::string>{"pause:a","resume:b","cancel:a:9","forget","refresh"}));
     // Delete asks first; only a yes deletes.
     Find(rows,"delete:1:3:two.md")->action();w.dialog.reply(false);assert(s.calls.size()==5);
     Find(rows,"delete:1:3:two.md")->action();w.dialog.reply(true);assert(s.calls.back()=="delete:two.md");
@@ -137,8 +141,17 @@ int main(){
   {
     // Only a completed record: the clear row without task cards.
     Window w;w.context_->service.rows_={{"e","old.apk","","complete","",5,5,0,false}};
+    w.context_->service.can_forget=true;
     auto rows=w.BuildDownloadRows();
     assert(rows[0].kind=="section" && rows[1].id=="forget" && rows[2].kind=="section");
+  }
+  {
+    // A failed task retaining its partial file cannot be forgotten.
+    Window w;auto& s=w.context_->service;
+    s.rows_={{"f","dict.zip","","failed","download_interrupted",10,100,0,true}};
+    auto rows=w.BuildDownloadRows();
+    assert(Find(rows,"task:f")->enabled && !Find(rows,"forget"));
+    s.can_forget=true;rows=w.BuildDownloadRows();assert(Find(rows,"forget"));
   }
   {
     // Over 50 files: the page number, then previous and next.

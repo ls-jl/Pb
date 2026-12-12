@@ -13,6 +13,7 @@ struct FileIdentity {
   std::string name;
   uint64_t device=0,inode=0;
   int64_t size=0,modified=0;
+  bool operator==(const FileIdentity&) const = default;
 };
 std::string SafeFilename(std::string value);
 bool Leaf(const std::string& name);
