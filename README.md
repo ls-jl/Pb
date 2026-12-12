@@ -7,7 +7,7 @@
 
 [English](README.en.md)
 
-## 当前版本：1.1.3 公开测试版
+## 历史下载：1.1.3 公开测试版
 
 - [下载 AMR](https://cdn.ls-jl.cn/chromium-test/1.1.3/8001237796221269.1_1_3.amr)
   · [SHA256](https://cdn.ls-jl.cn/chromium-test/1.1.3/8001237796221269.1_1_3.amr.sha256)
@@ -114,7 +114,7 @@ Apache-2.0，不适用 Pb 双授权；第三方依赖和图标保留各自许可
 
 ## 构建与测试
 
-仓库仅包含源码、补丁、配置和许可材料，不提交 AMR、ELF、KO、SDK、
+仓库仅包含源码、补丁、配置和许可材料，不提交 AMR、ELF、KO、完整交叉 SDK、
 完整 Chromium 源码或本地日志。依赖版本固定在 `package-lock.json` 和
 `chromium/sources.json`；宿主工具及独立 ARM64 SDK 仍需另外准备。
 
@@ -188,8 +188,12 @@ Helper 必须通过 `scripts/build_gpu_helpers.sh` 在新的 `GPU_BUILD_SOURCE`
 核对架构和 SKU；不得向手机或 ARMv7 安装 ARM64 产物。测试使用独立数据
 目录，结束清理本次进程、plane、转发和模块，不清用户数据。
 
-原有第三方许可原文和 notices 保留。项目原创代码采用 AGPLv3 或作者单独书面授权，
-见 [LICENSE](LICENSE) 和 [许可范围](LICENSING.md)。
+权利明确的 Pb 原创部分可任选 **AGPL-3.0-only** 或**另行取得书面授权**。
+后者仅限明确授予的范围，不是自动授权，也不限制 AGPL 路径。
+见 [LICENSE](LICENSE)、[许可说明](LICENSING.zh-CN.md)、[贡献指南](CONTRIBUTING.md)。
+启动页许可入口和 `pb://licenses/` 均可离线查阅。新构建的对应源码按 AMR SHA256
+而非版本号匹配，参见[交付说明](chromium/source-delivery/README.md)。
+仓库内含 [Falcon SDK 部分源文件](licenses/falcon-sdk/README.md)，尚未确认完整的再分发权限。
 Chromium、第三方依赖、内核及驱动代码分别遵守其上游许可，详见
 [第三方许可](THIRD_PARTY_LICENSES.md) 和 `licenses/`。
 1.1.3 的 [GPU 对应源码与构建材料](https://cdn.ls-jl.cn/chromium-source/1.1.3/stock-gpu-source.tar.gz)
@@ -199,4 +203,4 @@ Chromium、第三方依赖、内核及驱动代码分别遵守其上游许可，
 这些材料不取代整个产品的安全、专利、许可范围或跨机型验收，也不改写既有发布门禁。
 
 日常开发在 `dev`，经确认的版本合入 `main`。合并源码与公开测试包不代表已创建正式 GitHub Release；
-SDK、产物和用户日志始终留在仓库外。
+交叉编译工具链、产物和用户日志始终留在仓库外。

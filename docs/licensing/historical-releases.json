@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "scope": "Historical evidence only. The receipt revision may predate a Git rewrite. Neither the title nor an artifact's presence establishes publication or rights to the entire package. Preserve any prior grants.",
+  "index_only": [
+    {
+      "version": "1.1.3",
+      "amr_sha256": "a76a5d3eb4039b33431922cf1e980fe26bca7c8224c406291da4daa799fa78fc",
+      "source_index": "chromium/source-delivery/releases/1.1.3.json",
+      "embedded_notice_checked": false
+    }
+  ],
+  "member": "assets/browser-runtime/share/licenses/direct-mpp/project-LICENSE",
+  "inspected_archives": [
+    {
+      "version": "1.2.0",
+      "amr_sha256": "28e5f9e8463b209c9be4b7d0590ad485a9138324f2207b389aaefea347e13746",
+      "receipt_revision": "4ae213ebfb5449404e3923fcc26dc86eb9ea38ec",
+      "embedded_notice_sha256": "481f96dea3f32b117121b7982b72c3e4abf80fae175a90d1f5cdfe543ed29b7b",
+      "title": "MIT License"
+    },
+    {
+      "version": "1.2.0",
+      "amr_sha256": "09144a286936fa1c7d1c97c8ccdfa384c716609ac1ec9a9a4b8f62727e5a3a37",
+      "receipt_revision": "ca400c350c63966a4700bdfec2f81232c574a20d",
+      "embedded_notice_sha256": "481f96dea3f32b117121b7982b72c3e4abf80fae175a90d1f5cdfe543ed29b7b",
+      "title": "MIT License"
+    },
+    {
+      "version": "1.2.1",
+      "amr_sha256": "10e4dd5edb12395ab08e988de8c20b1d86bc90a02939e96231acb9ea963816d5",
+      "receipt_revision": "f7646013ad9de6ae4958ac2c6f217ed683c02d04",
+      "embedded_notice_sha256": "481f96dea3f32b117121b7982b72c3e4abf80fae175a90d1f5cdfe543ed29b7b",
+      "title": "MIT License"
+    },
+    {
+      "version": "1.2.1",
+      "amr_sha256": "82f0ddf8509cc484c17cbce4f6749c4a0905a597de85d9ccd77b0df876aaab40",
+      "receipt_revision": "a6f96a1e69328931ba5cc36e5ad24a2a43a80728",
+      "embedded_notice_sha256": "f86716a5cca9161d3a13802ccecb4516c5ea2fcb5a2bbb0dfb5eaf92900c6b6e",
+      "title": "Pb Original Code: Dual Licensing"
+    },
+    {
+      "version": "1.2.1",
+      "amr_sha256": "01075d0dccb02aa32eb337f443a8a776875405a24266a501cc1c02245a009ae3",
+      "receipt_revision": "749415c445c758d15ea4aa8dcaa3b41781b52faf",
+      "embedded_notice_sha256": "f86716a5cca9161d3a13802ccecb4516c5ea2fcb5a2bbb0dfb5eaf92900c6b6e",
+      "title": "Pb Original Code: Dual Licensing"
+    }
+  ]
+}

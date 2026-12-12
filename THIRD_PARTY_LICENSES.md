@@ -15,11 +15,29 @@ The removed whole-WPE runtime is not part of this standalone package; its old
 binary inventory and WebKit packaging obligations are not this package's bill
 of materials. Historical Chromium reports retain their original artifact scope.
 
-The current release-specific source entry is
+The source delivery guide is
 [`chromium/source-delivery/README.md`](chromium/source-delivery/README.md).
 It maps every shipped 1.1.3 KO to its matching source, build inputs, notices and
-public download. Old experimental/source-only reports are not the current bill
-of materials.
+public download. For later builds its v2 verifier enumerates four or five
+actual modules, including the independent 4.19 allocator when present.
+Match archived packages by hash: the [historical evidence](docs/licensing/historical-releases.json)
+includes different notices for the same version number. See also [component
+pointers](docs/licensing/third-party-components.json) and [file-level review](docs/licensing/copyright-scope.json).
+These are not approval of a combined binary or a replacement for upstream terms.
+
+## Falcon SDK and external extensions
+
+`jsapi/iot-miniapp-sdk/` contains third-party code, not just interfaces.
+See [scope and unresolved permissions](licenses/falcon-sdk/README.md),
+[Dropbox json11](licenses/json11/LICENSE) and [QuickJS](licenses/quickjs/LICENSE).
+An Apache-2.0 or MIT notice in one file is not a grant for the vendor SDK.
+No platform exception is offered. Keep the SDK provenance, upstream credits,
+applicable full terms and any redistribution rights under separate review.
+
+The independently maintained Bilibili and Douyin extensions are not included
+in new Pb source or binaries. Their original code uses Apache-2.0, subject to
+the separate notices of their dependencies. This does not relicense their
+old copies or the MV3 engine and store inside Pb.
 
 ## Chromium And Its Dependencies
 

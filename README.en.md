@@ -12,7 +12,7 @@ The current dev source adds per-Profile HTTP, HTTPS and SOCKS5 proxy settings;
 see [configuration and scope](tools/PROXY_SUPPORT.md). This is not part of the
 previously published package until a matching build is delivered.
 
-## Current Version: 1.1.3 Public Test
+## Historical download: 1.1.3 Public Test
 
 - [Download AMR](https://cdn.ls-jl.cn/chromium-test/1.1.3/8001237796221269.1_1_3.amr)
   · [SHA256](https://cdn.ls-jl.cn/chromium-test/1.1.3/8001237796221269.1_1_3.amr.sha256)
@@ -133,7 +133,7 @@ and [update/diagnostic protocol](tools/CHROMIUM_UPDATE_DIAGNOSTICS_STATUS.md).
 
 ## Build And Test
 
-This is a source repository. AMRs, ELFs, kernel modules, SDKs, complete upstream
+This is a source repository. AMRs, ELFs, kernel modules, cross SDKs, complete upstream
 source trees, caches and device logs are excluded. Dependency pins remain in
 `package-lock.json` and `chromium/sources.json`.
 
@@ -214,8 +214,13 @@ The retired Chromium identity is a separate application, not a data fallback.
 Existing archives retain their old identity; see the [identity change](tools/CHROMIUM_APP_ID_CHANGE.md).
 Clean up owned processes, planes, forwards and modules after testing.
 
-Eligible original project code uses AGPLv3 or separate written author
-authorization; see [LICENSE](LICENSE) and [licensing scope](LICENSING.md).
+Eligible original Pb code is available under **AGPL-3.0-only** or a separate
+written grant limited to its express terms. The latter is not automatic and
+does not limit the AGPL option. See [LICENSE](LICENSE), [scope](LICENSING.md)
+and [contributing](CONTRIBUTING.md). Use the launch screen or `pb://licenses/`
+for offline notices. Match [source deliveries](chromium/source-delivery/README.md)
+by AMR SHA256, not just version. The repository includes [Falcon SDK inputs](licenses/falcon-sdk/README.md)
+whose redistribution rights have not been fully established.
 Upstream Chromium, dependencies,
 kernel and driver code retains its own licensing; see
 [third-party notices](THIRD_PARTY_LICENSES.md) and `licenses/`.
@@ -228,4 +233,4 @@ license-scope or cross-device acceptance, or rewrite existing release gates.
 
 Routine development stays on `dev`; confirmed versions are integrated into
 `main`. Source integration and public testing do not automatically create a
-formal GitHub Release. SDKs, artifacts and user logs remain outside Git.
+formal GitHub Release. Cross toolchains, artifacts and user logs remain outside Git.

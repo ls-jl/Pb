@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "scope": "Provenance pointers, not a complete inventory of installed libraries. Use the per-AMR indexes for actual payloads. No Pb grant for upstream material.",
+  "components": [
+    {
+      "name": "Chromium / ANGLE / WebRTC",
+      "scope": "BSD and per-component terms; use the actual engine notice manifest",
+      "evidence": [
+        "chromium/embedder/LICENSE",
+        "chromium/sources.json",
+        "chromium/licenses/meta-rockchip-MIT.txt"
+      ]
+    },
+    {
+      "name": "Falcon / HaasUI SDK",
+      "scope": "Mixed and unresolved; no platform exception. Audit source redistribution and linking separately.",
+      "evidence": [
+        "licenses/falcon-sdk/README.md",
+        "jsapi/CMakeLists.txt",
+        "licenses/json11/LICENSE",
+        "licenses/quickjs/LICENSE"
+      ]
+    },
+    {
+      "name": "PenChat / keyboard / updater / platform",
+      "scope": "Apache-2.0 with NOTICE; upstream files have their own terms",
+      "evidence": [
+        "chromium/input-method/licenses/PenChat-LICENSE",
+        "chromium/input-method/licenses/PenChat-NOTICE",
+        "chromium/licenses/PenChat-UI-NOTICE",
+        "chromium/licenses/PenChat-platform-NOTICE",
+        "chromium/licenses/PenChat-Update-NOTICE"
+      ]
+    },
+    {
+      "name": "Pinyin",
+      "scope": "Retain each upstream license and dictionary provenance",
+      "evidence": [
+        "chromium/input-method/licenses/libpinyinime-LICENSE",
+        "chromium/input-method/licenses/rime-pinyin-simp-LICENSE"
+      ]
+    },
+    {
+      "name": "Noto / icon",
+      "scope": "SIL Open Font License; historical logo notices are separate",
+      "evidence": [
+        "assets/licenses/pb-icon/LICENSE",
+        "assets/licenses/pb-icon/README.md"
+      ]
+    },
+    {
+      "name": "Mali userspace",
+      "scope": "ARM EULA and attached notices. Check target, redistribution and combined work before distribution.",
+      "evidence": [
+        "licenses/mali/END_USER_LICENCE_AGREEMENT.txt",
+        "licenses/mali/upstream-copyright",
+        "licenses/mali/source.json"
+      ]
+    },
+    {
+      "name": "GPU and allocator kernel modules",
+      "scope": "Separate GPLv2 and per-file terms. Verify all modules against the specific AMR.",
+      "evidence": [
+        "chromium/source-delivery/README.md",
+        "chromium/kernel-experiments/dma-heap/legacy419/README.md"
+      ]
+    },
+    {
+      "name": "MPP / V4L / RGA",
+      "scope": "Check actual payload and LGPL source/relinking obligations. Historical plugin license dispute is not resolved.",
+      "evidence": [
+        "chromium/licenses/mpp-Apache-2.0.txt",
+        "chromium/licenses/mpp-MIT.txt",
+        "chromium/licenses/v4l-utils-COPYING.libv4l.txt",
+        "chromium/licenses/libv4l-rkmpp-COPYING.txt",
+        "licenses/rga/COPYING",
+        "licenses/rga/source.json"
+      ]
+    },
+    {
+      "name": "System and media runtime",
+      "scope": "Weston, Wayland, GLib, fonts, FFmpeg and other dependencies: per-file notices and exact matching build materials required.",
+      "evidence": [
+        "chromium/sources.json",
+        "THIRD_PARTY_LICENSES.md"
+      ]
+    }
+  ]
+}
