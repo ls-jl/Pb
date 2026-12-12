@@ -846,8 +846,7 @@
         h('span', {}, [icon('message-square'), core.count(data.stat?.danmaku) || '0']),
         h('span', { text: core.ago(data.pubdate) })])
       const description = core.text(data.desc, 16000).trim()
-      const children = [h('h1', { class: 'video-title', text: core.text(data.title) }),
-        h('div', { class: 'owner-row' }, [avatar(data.owner?.face, 'small'), h('p', { class: 'owner-name', text: core.text(data.owner?.name, 80) }), follow]), stats]
+      const children = [h('h1', { class: 'video-title', text: core.text(data.title) }), stats]
       if (description && description !== '-') {
         const text = h('p', { class: 'description', 'data-clamped': '', text: description })
         children.push(text)
@@ -862,6 +861,8 @@
         'aria-current': part.page === r.part ? 'page' : null, text: 'P' + part.page + ' ' + core.text(part.part, 200),
       }))
       if (parts.children.length > 1) children.push(h('h2', { class: 'parts-title', text: '分集 · ' + parts.children.length }), parts)
+      // The uploader row sits last, right above the Recommended/Comments tabs.
+      children.push(h('div', { class: 'owner-row' }, [avatar(data.owner?.face, 'small'), h('p', { class: 'owner-name', text: core.text(data.owner?.name, 80) }), follow]))
       details.replaceChildren(...children)
       syncActions()
       if (data.stat?.reply) commentCount.textContent = core.count(data.stat.reply)

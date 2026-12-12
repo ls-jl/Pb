@@ -109,7 +109,8 @@ input::placeholder { color: var(--muted); }
 @keyframes spin { to { transform: rotate(360deg) } }
 .details { padding: 12px 14px 10px; }
 .video-title { font-size: 17px; line-height: 1.45; margin: 0 0 10px; overflow-wrap: anywhere; }
-.owner-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; min-width: 0; }
+.owner-row { display: flex; align-items: center; gap: 8px; min-width: 0; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.video-title + .stats { margin-top: 2px; }
 .owner-row .owner-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .owner-name { font-size: 14px; font-weight: 600; }
 .avatar { flex: 0 0 auto; width: 36px; height: 36px; border-radius: 50%; overflow: hidden; background: var(--skeleton); display: block; }
@@ -206,7 +207,7 @@ input::placeholder { color: var(--muted); }
   .page { padding: 8px 12px 16px; } .topline { margin-bottom: 6px; } h1 { font-size: 16px; margin-bottom: 8px; }
   .grid { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px 10px; }
   .card-title { font-size: 14px; margin-top: 6px; }
-  .details { padding: 8px 12px 8px; } .video-title { font-size: 15px; margin-bottom: 4px; } .owner-row { margin-bottom: 4px; }
+  .details { padding: 8px 12px 8px; } .video-title { font-size: 15px; margin-bottom: 4px; } .owner-row { margin-top: 8px; padding-top: 8px; }
   .panel { padding: 0 12px 12px; } .comment { padding: 8px 0; } .related-cover { width: 120px; }
   .state { padding: 12px; gap: 6px; } .state .state-icon { width: 28px; height: 28px; padding: 8px; }
 }
