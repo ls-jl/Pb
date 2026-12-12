@@ -131,8 +131,8 @@ test('uploader space pages route, canonicalize and normalize', () => {
 })
 test('every other Bilibili page gets the navigation shell', () => {
   for (const url of ['https://live.bilibili.com/', 'https://live.bilibili.com/p/eden/area-tags', 'https://www.bilibili.com/bangumi/media/md1', 'https://www.bilibili.com/read/cv5', 'https://t.bilibili.com/',
-    'https://message.bilibili.com/', 'https://space.bilibili.com/42/favlist', 'https://www.bilibili.com/cheese/play/ss1', 'https://passport.bilibili.com/login']) assert.ok(core.shellPage(url), url)
-  for (const url of ['https://www.bilibili.com/', 'https://www.bilibili.com/video/BV1FR1azREux/', 'https://space.bilibili.com/42', 'https://live.bilibili.com/7', 'https://search.bilibili.com/all?keyword=a',
+    'https://message.bilibili.com/', 'https://space.bilibili.com/42/favlist', 'https://www.bilibili.com/cheese/play/ss1', 'https://passport.bilibili.com/account/security']) assert.ok(core.shellPage(url), url)
+  for (const url of ['https://www.bilibili.com/', 'https://www.bilibili.com/video/BV1FR1azREux/', 'https://space.bilibili.com/42', 'https://live.bilibili.com/7', 'https://passport.bilibili.com/login', 'https://search.bilibili.com/all?keyword=a',
     'https://api.bilibili.com/x', 'http://live.bilibili.com/7', 'https://bilibili.com.evil.test/', 'https://evilbilibili.com/', 'not a url']) assert.ok(!core.shellPage(url), url)
 })
 
@@ -172,4 +172,15 @@ test('bangumi episodes route and normalize', () => {
 
 test('large counts use 亿', () => {
   assert.equal(core.count(7794740000), '78亿'); assert.equal(core.count(123456789), '1.2亿'); assert.equal(core.count(99999999), '1.0亿'); assert.equal(core.count(99940000), '9994万')
+})
+
+test('login page routes in place and only returns to Bilibili pages', () => {
+  const r = core.route('https://passport.bilibili.com/login?gourl=https%3A%2F%2Fwww.bilibili.com%2Fvideo%2FBV1FR1azREux%2F&site=OVERSEAS')
+  assert.equal(r.kind, 'login'); assert.equal(r.back, 'https://www.bilibili.com/video/BV1FR1azREux/'); assert.ok(core.sitePage('login'))
+  assert.equal(core.route('https://passport.bilibili.com/h5-app/passport/login').kind, 'login')
+  assert.equal(core.canonical('https://passport.bilibili.com/login'), 'https://passport.bilibili.com/login?gourl=https%3A%2F%2Fwww.bilibili.com%2F')
+  for (const bad of ['https://evil.test/', 'javascript:alert(1)', 'http://www.bilibili.com/', 'https://passport.bilibili.com/login', 'https://u:p@www.bilibili.com/', 'https://bilibili.com.evil.test/', ''])
+    assert.equal(core.loginReturn(bad), 'https://www.bilibili.com/', bad)
+  assert.equal(core.loginURL('https://space.bilibili.com/2'), 'https://passport.bilibili.com/login?gourl=https%3A%2F%2Fspace.bilibili.com%2F2')
+  for (const url of ['https://passport.bilibili.com/', 'https://passport.bilibili.com/account/security', 'https://passport.bilibili.com/loginx']) assert.equal(core.route(url), null, url)
 })

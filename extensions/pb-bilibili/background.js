@@ -47,10 +47,13 @@ async function configure() {
     // Bangumi / PGC episodes keep the official player.
     { id: 14, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
       regexFilter: '^https://(www|m)\\.bilibili\\.com/([a-zA-Z-]+/)?bangumi/play/(ss|ep)[0-9]+/?(\\?|$)', resourceTypes: ['main_frame'] } },
+    // The login page keeps the desktop form (QR code, password, SMS) under the add-on.
+    { id: 15, priority: 1, action: { type: 'modifyHeaders', requestHeaders: headers }, condition: {
+      regexFilter: '^https://passport\\.bilibili\\.com/(login|pc/passport/login|h5-app/passport/login)/?(\\?|$)', resourceTypes: ['main_frame'] } },
   ]
   // Earlier builds kept redirects 10-12 (and rule 6) as session rules.
   await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [6, 10, 11, 12] })
-  await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14], addRules: planned })
+  await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15], addRules: planned })
   await chrome.declarativeNetRequest.updateEnabledRulesets(enabled ? { enableRulesetIds: ['light_pages'] } : { disableRulesetIds: ['light_pages'] })
   return enabled
 }
@@ -63,7 +66,7 @@ reconfigure()
 chrome.runtime.onInstalled.addListener(reconfigure)
 chrome.runtime.onStartup.addListener(reconfigure)
 function fail(code) {
-  if ([-101, -111].includes(code)) return '需要登录，请使用官方登录入口'
+  if ([-101, -111].includes(code)) return '需要登录，可在“我”页面登录'
   if ([-352, -412, -509].includes(code)) return 'B 站暂时限制了请求，请稍后重试或返回原版完成验证'
   if (code === 62002) return '视频暂不可用'
   return 'B 站请求未成功（' + code + '）'

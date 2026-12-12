@@ -66,3 +66,8 @@ html[data-pb-bili-active] .bili-mini-mask[data-pb-bili-dialog] .bili-mini-conten
   #pb-bili-recovery button { color: #e8eaed; background: #3a3f45; }
   #pb-bili-recovery button.primary { color: #2a0f1a; background: #ff8db3; }
 }
+/* Lifted captcha: centred in the strip; fitDialogs() scales it with zoom. */
+html[data-pb-bili-active] .geetest_panel[data-pb-bili-dialog] .geetest_panel_box,
+html[data-pb-bili-active] .geetest_box_wrap[data-pb-bili-dialog] .geetest_box {
+  left: 50% !important; top: 50% !important; margin: 0 !important; transform: translate(-50%, -50%) !important; }
+html[data-pb-bili-active] .geetest_panel[data-pb-bili-dialog] .geetest_panel_ghost { position: fixed !important; inset: 0 !important; }

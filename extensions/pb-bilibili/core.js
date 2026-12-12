@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
 (function (scope) {
   'use strict'
-  const hosts = new Set(['www.bilibili.com', 'm.bilibili.com', 'search.bilibili.com', 'space.bilibili.com', 'live.bilibili.com'])
+  const hosts = new Set(['www.bilibili.com', 'm.bilibili.com', 'search.bilibili.com', 'space.bilibili.com', 'live.bilibili.com', 'passport.bilibili.com'])
   const bvid = value => /^BV[0-9A-Za-z]{10}$/.test(String(value || ''))
   // The site now prefixes pages with a locale (/zh-Hans, /zh-Hans/all, ...).
   const localePrefix = /^\/(?:zh-Hans|zh-Hant|zh-CN|zh-TW|zh-HK|en|en-US|ja|ko)(?=\/|$)/
@@ -14,6 +14,9 @@
     try { u = new URL(address) } catch (_) { return null }
     if (u.protocol !== 'https:' || !hosts.has(u.hostname)) return null
     const pathname = u.pathname.replace(localePrefix, '') || '/'
+    // Login (desktop page and its mobile H5 form); other passport pages stay with the site.
+    if (u.hostname === 'passport.bilibili.com')
+      return /^\/(login|pc\/passport\/login|h5-app\/passport\/login)\/?$/.test(pathname) ? { kind: 'login', back: loginReturn(u.searchParams.get('gourl')) } : null
     // Uploader pages: the profile and its videos, collections and dynamics.
     // Other space pages (favourites, followers, ...) stay with the site.
     if (u.hostname === 'space.bilibili.com') {
@@ -46,9 +49,20 @@
     }
     return null
   }
+  // Where a finished login returns: a Bilibili page, never the login itself.
+  function loginReturn(value) {
+    try {
+      const u = new URL(String(value || ''))
+      if (u.protocol === 'https:' && (u.hostname === 'bilibili.com' || u.hostname.endsWith('.bilibili.com')) &&
+          !/^(passport|passport-api|api)\./.test(u.hostname) && !u.username && !u.password) return u.href
+    } catch (_) {}
+    return 'https://www.bilibili.com/'
+  }
+  function loginURL(back) { return 'https://passport.bilibili.com/login?gourl=' + encodeURIComponent(loginReturn(back)) }
   function canonical(address) {
     const r = route(address)
     if (!r) return null
+    if (r.kind === 'login') return loginURL(r.back)
     if (r.kind === 'video') return 'https://www.bilibili.com/video/' + r.bvid + '/' + (r.part > 1 ? '?p=' + r.part : '')
     if (r.kind === 'live') return 'https://live.bilibili.com/' + r.room
     if (r.kind === 'opus') return 'https://www.bilibili.com/opus/' + r.id
@@ -282,7 +296,7 @@
       offset: /^\d{1,30}$/.test(String(data?.offset || '')) ? String(data.offset) : '', more: !!data?.has_more }
   }
   // Kinds rendered over the real site page (kept beneath); the others use app.html.
-  function sitePage(kind) { return ['video', 'space', 'live', 'opus', 'bangumi'].includes(kind) }
+  function sitePage(kind) { return ['video', 'space', 'live', 'opus', 'bangumi', 'login'].includes(kind) }
   // PGC season (/pgc/view/web/season): info and the main episode list.
   function bangumi(result, episode = '') {
     const episodes = (Array.isArray(result?.episodes) ? result.episodes : []).slice(0, 2000).flatMap((row, index) => {
@@ -318,7 +332,7 @@
     return u.protocol === 'https:' && (u.hostname === 'bilibili.com' || u.hostname.endsWith('.bilibili.com')) &&
       !/^(api|passport-api|s1|i\d)\./.test(u.hostname) && !route(u.href)
   }
-  const api = { hosts, bvid, route, shellPage, sitePage, liveRoom, bangumi, searchTypes, searchItems, spaceProfile, collections, dynamics, spaceVideos, canonical, appSource, lightURL, desktopUA, text, picture, thumbnail, count, duration, cards, markupListing, markupCards, signedQuery, dialogAction, ago }
+  const api = { hosts, bvid, route, loginURL, loginReturn, shellPage, sitePage, liveRoom, bangumi, searchTypes, searchItems, spaceProfile, collections, dynamics, spaceVideos, canonical, appSource, lightURL, desktopUA, text, picture, thumbnail, count, duration, cards, markupListing, markupCards, signedQuery, dialogAction, ago }
   if (typeof module !== 'undefined' && module.exports) module.exports = api
   else Object.defineProperty(scope, 'PbBiliCore', { value: api, configurable: true })
 })(globalThis)

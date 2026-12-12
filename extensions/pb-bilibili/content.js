@@ -25,7 +25,9 @@
   const timing = {}
   const loginDialogs = '.bili-mini-mask, .bili-mini-login, .bili-mini-login-wrapper, iframe[src^="https://passport.bilibili.com/"]'
   // .bili-dialog-m wraps the site's coin and favourite dialogs.
-  const nativeDialogs = loginDialogs + ', .bili-dialog-m, [role="dialog"][aria-modal="true"]'
+  // .geetest_panel / .geetest_box_wrap: the captcha the site shows before a
+  // login or SMS code (geetest v3 / v4).
+  const nativeDialogs = loginDialogs + ', .bili-dialog-m, .geetest_panel, .geetest_box_wrap, [role="dialog"][aria-modal="true"]'
   const iconNames = ['house', 'search', 'user-round', 'settings', 'play', 'pause', 'maximize', 'minimize', 'ellipsis', 'refresh-cw',
     'x', 'thumbs-up', 'history', 'circle-alert', 'circle-play', 'message-square', 'chevron-down', 'external-link', 'trash-2',
     'volume-2', 'volume-x', 'coins', 'star', 'share-2', 'chevron-left']
@@ -215,6 +217,22 @@
       mark(node, 'data-pb-bili-dialog')
       if (getComputedStyle(node).position === 'static') node.style.setProperty('position', 'relative', 'important')
     }
+    fitDialogs()
+  }
+  // Desktop-sized dialogs (login, captcha) are scaled down to fit a short
+  // strip so every part, including the close button, stays on screen.
+  function fitDialogs() {
+    for (const node of document.querySelectorAll('[data-pb-bili-dialog]')) {
+      const content = node.matches('.geetest_panel') ? node.querySelector('.geetest_panel_box') : node.matches('.geetest_box_wrap') ? node.querySelector('.geetest_box')
+        : node.matches('.bili-mini-mask') ? node.querySelector('.bili-mini-content-wp') : null
+      if (!content) continue
+      const zoom = Number(content.style.zoom) || 1, box = content.getBoundingClientRect()
+      if (!box.width || !box.height) continue
+      const fit = Math.max(.45, Math.min(1, (innerHeight - 12) / (box.height / zoom), (innerWidth - 12) / (box.width / zoom)))
+      if (Math.abs(fit - zoom) < .02) continue
+      if (fit >= .99) content.style.removeProperty('zoom'); else content.style.setProperty('zoom', fit.toFixed(3))
+      tagged.add(content); content.setAttribute('data-pb-bili-fit', '')
+    }
   }
   function activate() {
     // Site pages may mount before <body> is parsed; the watcher needs it.
@@ -367,7 +385,8 @@
         }, { class: 'chip', 'aria-pressed': String(key === order) })
         filters.append(item)
       }
-      scroll.append(form, types, filters)
+      // Type and sort chips share one scrolling row to save height.
+      scroll.append(form, h('div', { class: 'search-chips' }, [types, filters]))
     } else scroll.append(h('header', { class: 'topline' }, [h('h1', { text: '推荐' }), iconButton('refresh-cw', '换一批', () => load(true))]))
     scroll.append(grid, status, more)
     showRecent()
@@ -917,7 +936,11 @@
         h('span', {}, [icon('message-square'), core.count(data.stat?.danmaku) || '0']),
         h('span', { text: core.ago(data.pubdate) })])
       const description = core.text(data.desc, 16000).trim()
-      const children = [h('h1', { class: 'video-title', text: core.text(data.title) }), stats]
+      // The uploader row leads, above the title.
+      const ownerLink = spaceLink(data.owner?.mid)
+      const ownerBits = [avatar(data.owner?.face, 'small'), h('p', { class: 'owner-name', text: core.text(data.owner?.name, 80) })]
+      const children = [h('div', { class: 'owner-row top' }, [ownerLink ? h('a', { class: 'owner-link', href: ownerLink }, ownerBits) : h('div', { class: 'owner-link' }, ownerBits), follow]),
+        h('h1', { class: 'video-title', text: core.text(data.title) }), stats]
       if (description && description !== '-') {
         const text = h('p', { class: 'description', 'data-clamped': '', text: description })
         children.push(text)
@@ -932,10 +955,6 @@
         'aria-current': part.page === r.part ? 'page' : null, text: 'P' + part.page + ' ' + core.text(part.part, 200),
       }))
       if (parts.children.length > 1) children.push(h('h2', { class: 'parts-title', text: '分集 · ' + parts.children.length }), parts)
-      // The uploader row sits last, right above the Recommended/Comments tabs.
-      const ownerLink = spaceLink(data.owner?.mid)
-      const ownerBits = [avatar(data.owner?.face, 'small'), h('p', { class: 'owner-name', text: core.text(data.owner?.name, 80) })]
-      children.push(h('div', { class: 'owner-row' }, [ownerLink ? h('a', { class: 'owner-link', href: ownerLink }, ownerBits) : h('div', { class: 'owner-link' }, ownerBits), follow]))
       details.replaceChildren(...children)
       syncActions()
       if (data.stat?.reply) commentCount.textContent = core.count(data.stat.reply)
@@ -1203,12 +1222,12 @@
         const ownerBits = [avatar(room.anchor.face, 'small'), h('p', { class: 'owner-name', text: room.anchor.name || '主播' })]
         const state = { live: '直播中', round: '轮播中', off: '未开播' }[room.status]
         details.replaceChildren(
+          h('div', { class: 'owner-row top' }, [owner ? h('a', { class: 'owner-link', href: owner }, ownerBits) : h('div', { class: 'owner-link' }, ownerBits), follow]),
           h('h1', { class: 'video-title', text: room.title || '直播间' }),
           h('p', { class: 'stats' }, [h('span', { class: 'live-badge' + (room.status === 'live' ? ' on' : ''), text: state }),
             room.online ? h('span', { text: room.online + ' 人气' }) : null, room.area ? h('span', { text: room.area }) : null,
             room.followers ? h('span', { text: room.followers + ' 粉丝' }) : null]),
-          ...(room.description ? [h('p', { class: 'description', 'data-clamped': '', text: room.description })] : []),
-          h('div', { class: 'owner-row' }, [owner ? h('a', { class: 'owner-link', href: owner }, ownerBits) : h('div', { class: 'owner-link' }, ownerBits), follow]))
+          ...(room.description ? [h('p', { class: 'description', 'data-clamped': '', text: room.description })] : []))
         syncFollow()
         if (room.status !== 'live') slot.querySelector('.slot-loading span:last-child')?.replaceChildren(state)
       } catch (error) {
@@ -1524,6 +1543,134 @@
     }
     show(r.tab)
   }
+  // Login: the site's own login form stays (hidden) beneath; the add-on shows
+  // its QR code, tabs and fields, forwards typing and taps to it, and lifts
+  // the site's captcha above. Nothing is read back, stored or sent elsewhere.
+  async function login(r) {
+    const token = epoch, stale = () => !current() || token !== epoch
+    const site = selector => document.querySelector(selector)
+    const press = node => {
+      if (!node) { toast('原站登录表单尚未就绪，请稍后再试'); return }
+      nativeIntent = performance.now() + 7000; node.click()
+    }
+    const valueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+    const fill = (input, value) => {
+      if (!input || input.value === value) return
+      valueSetter.call(input, value)
+      input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true }))
+    }
+    const qrImage = h('img', { class: 'login-qr-img', alt: '登录二维码' })
+    const qrState = h('p', { class: 'login-qr-state', role: 'status' })
+    const qrRefresh = button('刷新二维码', () => {
+      const box = site('.login-scan__qrcode')
+      press([...(box?.querySelectorAll('*') || [])].reverse().find(n => /刷新/.test(n.textContent)) || box)
+    }, { class: 'pill', hidden: true })
+    const qrBox = h('div', { class: 'login-qr', 'aria-busy': 'true' }, [qrImage, qrState])
+    const tabs = h('div', { class: 'chips small login-tabs', role: 'tablist', 'aria-label': '登录方式' })
+    const form = h('div', { class: 'login-form' })
+    const siteSubmit = () => site('.main__right .btn_wp .btn_primary') || site('.main__right .btn_primary')
+    const submit = button('登录', () => press(siteSubmit()), { class: 'primary login-submit' })
+    const note = h('p', { class: 'quiet login-note' })
+    const body = h('div', { class: 'login-body' }, [
+      h('section', { class: 'card-group login-scan', 'aria-label': '扫码登录' }, [qrBox, h('div', { class: 'login-scan-text' }, [
+        h('p', { class: 'setting-title', text: '扫码登录' }), h('p', { class: 'quiet', text: '用哔哩哔哩手机客户端扫码，并在手机上确认' }), qrRefresh])]),
+      h('section', { class: 'card-group login-fields', 'aria-label': '账号登录' }, [tabs, form, submit])])
+    const page = h('div', { class: 'scroll page' }, [h('div', { class: 'login' }, [
+      h('div', { class: 'topline' }, [h('h1', { text: '登录哔哩哔哩' }), button('取消', () => location.assign(r.back), { class: 'pill' })]),
+      body, note])])
+    main.replaceChildren(page)
+    activate()
+    const ready = await new Promise(resolve => {
+      if (site('.login__main')) { resolve(true); return }
+      const timer = setTimeout(() => { observer.disconnect(); resolve(false) }, 20000)
+      const observer = new MutationObserver(() => { if (site('.login__main')) { clearTimeout(timer); observer.disconnect(); resolve(true) } })
+      observer.observe(document.documentElement, { childList: true, subtree: true })
+      disposers.push(() => { clearTimeout(timer); observer.disconnect() })
+    })
+    if (stale()) return
+    if (!ready) {
+      body.replaceChildren(stateView('circle-alert', '原站登录页没有加载出来', [button('重试', () => location.reload(), { class: 'primary' }), button('返回原版', original)], true))
+      return
+    }
+    stamp('data')
+    let structure = ''
+    const sync = () => {
+      if (stale()) return
+      // QR code: the site's own image (a data: URL) or canvas, as it refreshes.
+      const box = site('.login-scan__qrcode'), image = box?.querySelector('img'), canvas = box?.querySelector('canvas')
+      let source = image?.currentSrc || image?.src || ''
+      if (!source && canvas) try { source = canvas.toDataURL('image/png') } catch (_) {}
+      if (/^data:image\/(png|jpeg|gif|webp);base64,/.test(source) || core.picture(source)) {
+        if (qrImage.getAttribute('src') !== source) qrImage.src = source
+        qrBox.removeAttribute('aria-busy')
+      }
+      const overlay = core.text(box?.innerText || '', 80).replace(/\s+/g, ' ').trim()
+      qrState.textContent = overlay; qrBox.toggleAttribute('data-overlay', !!overlay)
+      qrRefresh.hidden = !/失效|过期|刷新/.test(overlay)
+      // Tabs (password / SMS).
+      const siteTabs = [...document.querySelectorAll('.main__right .tabs_wp > div')].filter(n => n.textContent.trim())
+      const formRoot = site('.main__right .tab__form')
+      const items = formRoot ? [...formRoot.querySelectorAll('.form__item')].filter(item => item.querySelector('input')) : []
+      const key = siteTabs.map(n => n.textContent.trim()).join('|') + '#' + items.map(item => { const i = item.querySelector('input'); return i.type + ':' + i.placeholder }).join('|')
+      if (key !== structure) {
+        structure = key
+        tabs.replaceChildren(...siteTabs.map((tab, index) => button(core.text(tab.textContent, 12).trim(), () => {
+          press([...document.querySelectorAll('.main__right .tabs_wp > div')].filter(n => n.textContent.trim())[index])
+        }, { class: 'chip', role: 'tab' })))
+        form.replaceChildren(...items.map((item, index) => {
+          const source = item.querySelector('input')
+          const label = [...item.children].find(n => !n.querySelector('input') && n.tagName !== 'INPUT' && !n.classList.contains('clickable') && n.textContent.trim())
+          const hint = source.placeholder || ''
+          const phone = /手机/.test(hint), code = /验证码/.test(hint)
+          const field = h('input', { class: 'login-input', type: source.type === 'password' ? 'password' : phone ? 'tel' : 'text', placeholder: core.text(hint, 40),
+            autocomplete: source.type === 'password' ? 'current-password' : phone ? 'tel' : code ? 'one-time-code' : 'username', 'data-index': index,
+            inputmode: phone || code ? 'numeric' : null, maxlength: 64, 'aria-label': core.text(label?.textContent || hint, 20).trim() })
+          field.value = source.value
+          const siteInput = () => site('.main__right .tab__form')?.querySelectorAll('.form__item input')[index]
+          field.addEventListener('input', () => fill(siteInput(), field.value))
+          field.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); press(siteSubmit()) } })
+          const actions = [...item.querySelectorAll('.clickable')].filter(n => !/忘记/.test(n.textContent) && n.textContent.trim()).map((node, which) =>
+            button(core.text(node.textContent, 16).trim(), () => {
+              const target = site('.main__right .tab__form')?.querySelectorAll('.form__item')[index]?.querySelectorAll('.clickable')
+              press([...(target || [])].filter(n => !/忘记/.test(n.textContent) && n.textContent.trim())[which])
+            }, { class: 'pill login-action', 'data-action': which }))
+          const labelText = core.text(label?.textContent || '', 8).replace(/\s+/g, '')
+          return h('div', { class: 'login-field' }, [labelText ? h('span', { class: 'login-label', text: labelText }) : null, field, ...actions])
+        }))
+      }
+      siteTabs.forEach((tab, index) => tabs.children[index]?.setAttribute('aria-pressed', String(tab.classList.contains('tab_active'))))
+      // Live state: countdowns on "get code", values the site changed, button state.
+      items.forEach((item, index) => {
+        const field = form.querySelector(`.login-input[data-index="${index}"]`), source = item.querySelector('input')
+        if (field && shadow.activeElement !== field && field.value !== source.value) field.value = source.value
+        const actions = [...item.querySelectorAll('.clickable')].filter(n => !/忘记/.test(n.textContent) && n.textContent.trim())
+        field?.parentElement.querySelectorAll('.login-action').forEach((node, which) => { if (actions[which]) node.textContent = core.text(actions[which].textContent, 16).trim() })
+      })
+      const primary = siteSubmit()
+      submit.textContent = core.text(primary?.textContent || '登录', 12).trim() || '登录'
+      submit.toggleAttribute('data-waiting', !!primary?.classList.contains('disabled'))
+      note.textContent = ['账号、密码和验证码直接填入 B 站官方登录页，插件不保存也不上传。',
+        core.text(site('.login-protocol')?.innerText || '', 200).replace(/\s+/g, ' ').trim()].filter(Boolean).join(' ')
+    }
+    // Site messages (wrong code, too many attempts, ...) become add-on toasts.
+    let lastMessage = ''
+    const messages = records => {
+      for (const record of records) for (const node of record.addedNodes) {
+        if (node.nodeType !== 1 || host?.contains(node)) continue
+        const hit = node.matches('[class*="toast"], [class*="message"], [class*="Message"]') ? node : node.querySelector?.('[class*="toast"], [class*="message"], [class*="Message"]')
+        const text = core.text(hit?.textContent || '', 80).trim()
+        if (text.length > 1 && text !== lastMessage) { lastMessage = text; toast(text, 3500); setTimeout(() => { if (lastMessage === text) lastMessage = '' }, 4000) }
+      }
+    }
+    let queued = 0
+    const observer = new MutationObserver(records => {
+      messages(records)
+      if (!queued) queued = requestAnimationFrame(() => { queued = 0; sync() })
+    })
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true, attributeFilter: ['class', 'src', 'style'] })
+    disposers.push(() => { observer.disconnect(); cancelAnimationFrame(queued) })
+    sync()
+  }
   function settingRow(title, detail, control) {
     return h('div', { class: 'setting-row' }, [h('div', {}, [h('p', { class: 'setting-title', text: title }), detail ? h('p', { class: 'quiet', text: detail }) : null]), control])
   }
@@ -1541,8 +1688,10 @@
           h('p', { class: 'quiet', text: '使用 B 站网页的账号状态' })])])
         card.replaceChildren(row)
         section.append(h('div', { class: 'card-group links' }, [
-          h('a', { class: 'setting-row link', href: 'https://passport.bilibili.com/login?gourl=' + encodeURIComponent('https://www.bilibili.com/?pb_bili_view=me') },
-            [h('p', { class: 'setting-title', text: data.loggedIn ? '官方账号页面' : '前往官方登录' }), icon('external-link')]),
+          data.loggedIn ? h('a', { class: 'setting-row link', href: 'https://account.bilibili.com/account/home' },
+            [h('p', { class: 'setting-title', text: '官方账号页面' }), icon('external-link')])
+            : h('a', { class: 'setting-row link', href: core.loginURL('https://www.bilibili.com/?pb_bili_view=me') },
+              [h('p', { class: 'setting-title', text: '登录' }), icon('chevron-left', 'flip')]),
           ...(data.space ? [h('a', { class: 'setting-row link', href: data.space }, [h('p', { class: 'setting-title', text: '打开个人空间（原版）' }), icon('external-link')])] : []),
         ]))
       } catch (error) { card.replaceChildren(stateView('circle-alert', error.message, [], true)) }
@@ -1566,7 +1715,7 @@
     cancelAnimationFrame(frame); clearTimeout(pendingScan)
     removeEventListener('resize', scheduleViewport); visualViewport?.removeEventListener('resize', scheduleViewport)
     document.removeEventListener('fullscreenchange', fullscreenChanged)
-    for (const node of tagged) for (const attribute of ['data-pb-bili-hidden', 'data-pb-bili-ancestor', 'data-pb-bili-player', 'data-pb-bili-dialog']) node.removeAttribute(attribute)
+    for (const node of tagged) { for (const attribute of ['data-pb-bili-hidden', 'data-pb-bili-ancestor', 'data-pb-bili-player', 'data-pb-bili-dialog']) node.removeAttribute(attribute); if (node.hasAttribute('data-pb-bili-fit')) { node.removeAttribute('data-pb-bili-fit'); node.style.removeProperty('zoom') } }
     tagged.clear(); document.documentElement.removeAttribute('data-pb-bili-active'); document.documentElement.removeAttribute('data-pb-bili-fullscreen')
     for (const key of ['x', 'y', 'w', 'h']) document.documentElement.style.removeProperty('--pb-player-' + key)
     host?.remove(); recovery?.remove()
@@ -1637,7 +1786,7 @@
     if (!current()) return
     sheet = new CSSStyleSheet(); sheet.replaceSync(loaded.css); icons = loaded.icons
     // shell() may replace its content, but not this one per-document sheet.
-    shell(r.kind); shadow.adoptedStyleSheets = [sheet]
+    shell(r.kind === 'login' ? 'me' : r.kind); shadow.adoptedStyleSheets = [sheet]
     host.style.visibility = ''
     document.documentElement.removeAttribute('data-pb-bili-preparing')
     stamp('shell')
@@ -1650,6 +1799,7 @@
     else if (r.kind === 'live') await live(r)
     else if (r.kind === 'opus') await reader(r)
     else if (r.kind === 'bangumi') await bangumi(r)
+    else if (r.kind === 'login') await login(r)
     else await account(r.kind)
   }
   // Touches on the original site (outside the add-on) count as user intent

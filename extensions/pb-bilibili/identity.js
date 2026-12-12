@@ -11,7 +11,8 @@
     (location.hostname === 'search.bilibili.com' && /^\/(all|video|bangumi|pgc|live|upuser|article)\/?$/.test(pathname)) ||
     (location.hostname === 'm.bilibili.com' && /^\/(search|space\/\d{1,20})\/?$/.test(pathname)) ||
     (location.hostname === 'space.bilibili.com' && /^\/\d{1,20}(\/(upload\/video|video|lists|dynamic))?\/?$/.test(pathname)) ||
-    (location.hostname === 'live.bilibili.com' && /^\/(h5\/)?\d{1,15}\/?$/.test(pathname))
+    (location.hostname === 'live.bilibili.com' && /^\/(h5\/)?\d{1,15}\/?$/.test(pathname)) ||
+    (location.hostname === 'passport.bilibili.com' && /^\/(login|pc\/passport\/login|h5-app\/passport\/login)\/?$/.test(pathname))
   if (!managed) return
   try { if (sessionStorage.getItem('pb-bili-original') === '1') return } catch (_) {}
   const restorers = []
