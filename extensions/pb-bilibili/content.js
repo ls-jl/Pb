@@ -111,6 +111,17 @@
       ...(retry ? [button('重试', () => { recovery.remove(); retry() }, { class: 'primary' })] : []), button('返回原版', original)])])
     ;(document.body || document.documentElement).append(recovery)
   }
+  // Informational messages: a short toast inside the add-on that disappears
+  // on its own and never blocks touches. notify() stays for failures that
+  // need a way back to the original page.
+  let toastTimer = 0
+  function toast(value, hold = 2000) {
+    if (!shadow) return
+    let node = shadow.querySelector('.toast')
+    if (!node) { node = h('div', { class: 'toast', role: 'status', 'aria-live': 'polite' }); shadow.append(node) }
+    node.textContent = value; node.hidden = false
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { node.hidden = true }, hold)
+  }
   function mark(element, attribute) { element.setAttribute(attribute, ''); tagged.add(element) }
   function hideOriginal() {
     if (!document.body || !host) return
@@ -467,7 +478,7 @@
       // replacement) is re-issued once by the pause listener below.
       if (video.paused) {
         playIntent = performance.now()
-        video.play().catch(error => { if (error.name !== 'AbortError') notify('无法播放：' + error.message) })
+        video.play().catch(error => { if (error.name !== 'AbortError') say('无法播放：' + error.message, 2500) })
       } else { playIntent = 0; video.pause() }
       show()
     }
@@ -511,7 +522,7 @@
       try {
         await stage().requestFullscreen({ navigationUI: 'hide' })
         screen.orientation?.lock?.('landscape').catch(() => {})
-      } catch (error) { notify('无法进入全屏：' + error.message) }
+      } catch (error) { toast('无法进入全屏：' + error.message) }
     }
     function mode(value) {
       layer.dataset.mode = value
@@ -779,8 +790,25 @@
     const actionDefs = [['like', '点赞', 'thumbs-up', '.video-toolbar-left .video-like, .video-like'], ['coin', '投币', 'coins', '.video-toolbar-left .video-coin, .video-coin'],
       ['favorite', '收藏', 'star', '.video-toolbar-left .video-fav, .video-fav']]
     const actionButtons = new Map()
+    const followSelector = '.up-info-container .follow-btn, .up-panel-container .follow-btn'
+    const follow = button('关注', () => {
+      const native = !appMode && document.querySelector(followSelector)
+      if (!native) { toast('原站关注按钮尚未就绪，请稍后再试'); return }
+      // The site's handler sits on the inner element.
+      nativeIntent = performance.now() + 7000; (native.querySelector('.follow-btn-inner') || native).click()
+      setTimeout(syncActions, 800); setTimeout(syncActions, 2500)
+    }, { class: 'follow', 'aria-pressed': 'false' })
     const syncActions = () => {
       if (!current() || token !== epoch || appMode) return
+      const nativeFollow = document.querySelector(followSelector)
+      // Joint uploads have no single follow button; hide ours then.
+      follow.hidden = !nativeFollow
+      if (nativeFollow) {
+        // The site's classes flicker while it hydrates; its label does not.
+        const following = /已关注|已互粉/.test(nativeFollow.textContent)
+        follow.setAttribute('aria-pressed', String(following))
+        follow.textContent = following ? '已关注' : '关注'
+      }
       for (const [key, , , selector] of actionDefs) {
         const native = document.querySelector(selector), item = actionButtons.get(key)
         if (!native || !item) continue
@@ -794,7 +822,7 @@
       for (const [key, label, name, selector] of actionDefs) {
         const item = button('', () => {
           const native = !appMode && document.querySelector(selector)
-          if (!native) { notify('原站按钮尚未就绪，请稍后再试'); return }
+          if (!native) { toast('原站按钮尚未就绪，请稍后再试'); return }
           // The site loads its login and coin dialogs lazily, so they can show
           // well after the tap: count it as the user's action for 10 seconds.
           nativeIntent = performance.now() + 7000; native.click()
@@ -805,7 +833,7 @@
       }
       const share = button('', async () => {
         const address = 'https://www.bilibili.com/video/' + r.bvid + '/'
-        try { await navigator.clipboard.writeText(address); notify('链接已复制') } catch (_) { notify(address) }
+        try { await navigator.clipboard.writeText(address); toast('链接已复制') } catch (_) { toast(address, 5000) }
       }, { class: 'action', 'aria-label': '分享' })
       share.replaceChildren(icon('share-2'), h('span', { class: 'action-count', text: core.count(data.stat?.share) || '分享' }))
       row.append(share)
@@ -819,7 +847,7 @@
         h('span', { text: core.ago(data.pubdate) })])
       const description = core.text(data.desc, 16000).trim()
       const children = [h('h1', { class: 'video-title', text: core.text(data.title) }),
-        h('div', { class: 'owner-row' }, [avatar(data.owner?.face, 'small'), h('p', { class: 'owner-name', text: core.text(data.owner?.name, 80) })]), stats]
+        h('div', { class: 'owner-row' }, [avatar(data.owner?.face, 'small'), h('p', { class: 'owner-name', text: core.text(data.owner?.name, 80) }), follow]), stats]
       if (description && description !== '-') {
         const text = h('p', { class: 'description', 'data-clamped': '', text: description })
         children.push(text)
@@ -835,6 +863,7 @@
       }))
       if (parts.children.length > 1) children.push(h('h2', { class: 'parts-title', text: '分集 · ' + parts.children.length }), parts)
       details.replaceChildren(...children)
+      syncActions()
       if (data.stat?.reply) commentCount.textContent = core.count(data.stat.reply)
       // Bring the current part into view horizontally only; scrollIntoView
       // would also scroll the side column.
