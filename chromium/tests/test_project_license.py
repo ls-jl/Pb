@@ -11,8 +11,7 @@ MARKER=b'----- BEGIN AGPL-3.0-only TEXT -----\n'
 AGPL_SHA='0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0'
 SCOPES=('src','scripts','jsapi/src','jsapi/tests','jsapi/tools','chromium/shared',
     'chromium/platform','chromium/runtime','chromium/media','chromium/encoder',
-    'chromium/embedder','chromium/gpu','chromium/scripts','chromium/tests',
-    'extensions/pb-bilibili','extensions/pb-douyin')
+    'chromium/embedder','chromium/gpu','chromium/scripts','chromium/tests')
 SUFFIXES={'.c','.cc','.cpp','.h','.inc','.js','.mjs','.cjs','.sh','.py'}
 
 class ProjectLicenseTest(unittest.TestCase):
@@ -44,10 +43,14 @@ class ProjectLicenseTest(unittest.TestCase):
             self.assertNotRegex(added,pattern)
             self.assertIn(EXPRESSION,added)
 
-    def test_extension_packages_carry_the_same_complete_notice(self):
-        expected=b'Copyright (c) 2026 Pb contributors\n\n'+(ROOT/'LICENSE').read_bytes()
-        for name in ('pb-bilibili','pb-douyin'):
-            self.assertEqual((ROOT/'extensions'/name/'LICENSE').read_bytes(),expected)
+    def test_standalone_addons_are_not_pb_build_inputs(self):
+        for name in ('pb-bilibili','pb-douyin','build_zip.py'):
+            path=ROOT/'extensions'/name
+            self.assertFalse(path.exists() or path.is_symlink(),name)
+        for path in ('package.json','scripts/check_repo.sh','chromium/build_miniapp.py',
+                     'chromium/package_inputs.py','chromium/embedder/BUILD.gn'):
+            self.assertNotRegex((ROOT/path).read_text(),r'Pb-Extensions|extensions/(?:pb-bilibili|pb-douyin|build_zip)')
+        self.assertTrue((ROOT/'chromium/embedder/pen_extensions.cc').is_file())
 
     def test_project_metadata_and_neutral_notice_names(self):
         package=json.loads((ROOT/'package.json').read_text())
@@ -65,9 +68,7 @@ class ProjectLicenseTest(unittest.TestCase):
 
     def test_third_party_grants_and_original_provenance_remain(self):
         for name in ('chromium/input-method/licenses/libpinyinime-LICENSE',
-                'chromium/licenses/mpp-MIT.txt','chromium/licenses/meta-rockchip-MIT.txt',
-                'extensions/pb-bilibili/vendor/ACORN-LICENSE.txt',
-                'extensions/pb-bilibili/vendor/MD5-LICENSE.txt'):
+                'chromium/licenses/mpp-MIT.txt','chromium/licenses/meta-rockchip-MIT.txt'):
             self.assertIn('Permission is hereby granted',(ROOT/name).read_text())
         self.assertIn('Apache License',(ROOT/'chromium/input-method/licenses/PenChat-LICENSE').read_text())
         self.assertIn('END USER LICENCE AGREEMENT',(ROOT/'licenses/mali/END_USER_LICENCE_AGREEMENT.txt').read_text())

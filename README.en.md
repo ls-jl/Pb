@@ -89,6 +89,10 @@ to the system IME uses the existing keyboard bridge. The MiniApp supplies the
 hole, host lifecycle and native update handoff. See
 [local keyboard status](tools/CHROMIUM_LOCAL_KEYBOARD_STATUS.md).
 
+Pb Bilibili and Pb Douyin are separate add-ons. Their own code uses Apache-2.0,
+not the Pb dual grant. Their upstream dependencies and icons retain their terms.
+No add-on checkout is required to build Pb.
+
 See [extension interfaces](tools/CHROMIUM_EXTENSIONS.md) for the native management
 contract and runtime integration boundaries. The source now integrates native
 MV3 execution, enable/disable, reload, permissions and removal. Current sources

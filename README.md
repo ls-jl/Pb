@@ -75,6 +75,9 @@ Content Shell 仅保留为显式诊断目标，不进入 MiniApp 包。
 沿用系统键盘桥。MiniApp 承担 hole、宿主生命周期及原生更新安装交接。
 实现与验证边界见 [本地键盘说明](tools/CHROMIUM_LOCAL_KEYBOARD_STATUS.md)。
 
+**独立扩展**：Pb Bilibili 和 Pb Douyin 已移出本仓库。两款扩展的自有代码采用
+Apache-2.0，不适用 Pb 双授权；第三方依赖和图标保留各自许可。浏览器构建无需插件源码。
+
 扩展的原生管理接口、能力查询及运行时接入边界见
 [Chromium 扩展](tools/CHROMIUM_EXTENSIONS.md)。源码已接入原生 MV3 运行链路，
 提供启用、禁用、重载、权限及移除管理。当前源码还提供本地目录、ZIP／CRX 包的选择和权限确认流程；
