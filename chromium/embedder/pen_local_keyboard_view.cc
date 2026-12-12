@@ -475,49 +475,71 @@ class LocalKeyboardCandidates final : public views::View {
     GetViewAccessibility().SetRole(ax::mojom::Role::kList);
     GetViewAccessibility().SetName(u"Candidates");
   }
-  void SetViewport(int width, bool expanded) {
-    width = std::max(0, width);
-    if (viewport_width_ == width && expanded_ == expanded) return;
+  void ResetForPassword() {
+    pressed_.Cancel();
+    hovered_.reset();
+    values_.clear();
+    corrected_.clear();
+    preedit_.clear();
+    cells_.clear();
+    password_ = true;
+    SchedulePaint();
+  }
+  bool Update(const LocalKeyboardState& state, int width, bool expanded) {
+    const bool language = !styled_ || english_ != state.english_ui;
+    const bool theme = !styled_ || dark_ != state.dark;
+    const bool captions = exact_mode_
+        ? language || values_.size() != state.exact.size() + 1 ||
+              !std::equal(state.exact.begin(), state.exact.end(), values_.begin() + 1)
+        : values_ != state.candidates || corrected_ != state.corrected;
+    const bool resize = width != viewport_width_ || expanded != expanded_;
+    const bool reset = captions || state.revision != revision_ ||
+        state.preedit != preedit_ || state.layout != layout_ || state.page != page_ ||
+        state.password != password_;
+    const bool busy_changed = state.busy != busy_;
+    // A new edit target invalidates a press, not the measured candidate cells.
+    const bool cancel = reset || resize || busy_changed ||
+        state.text.revision() != text_revision_ || state.selection != selection_;
+    if (!cancel && !theme && !language) return false;
+    const bool highlight = pressed_.index.has_value() || hovered_.has_value();
+    if (cancel) { pressed_.Cancel(); hovered_.reset(); }
+    if (captions) {
+      if (exact_mode_) {
+        values_.assign(1, state.english_ui ? u"All" : u"\u5168\u90e8");
+        values_.insert(values_.end(), state.exact.begin(), state.exact.end());
+      } else {
+        values_ = state.candidates;
+        corrected_ = state.corrected;
+      }
+    }
+    const bool measure = resize || captions || state.password != password_;
     viewport_width_ = width;
     expanded_ = expanded;
-    ClearPress();
-    RebuildCells();
-  }
-  bool Update(const LocalKeyboardState& state) {
-    auto values = exact_mode_ ? state.exact : state.candidates;
-    if (exact_mode_)
-      values.insert(values.begin(), state.english_ui ? u"All" : u"\u5168\u90e8");
-    const bool changed = values != values_ ||
-        state.revision != revision_ ||
-        (!exact_mode_ && state.corrected != corrected_) || state.preedit != preedit_ ||
-        state.text != text_ || state.selection != selection_ ||
-        state.layout != layout_ || state.page != page_ ||
-        state.password != password_ || state.busy != busy_;
-    if (changed) { pressed_.Cancel(); hovered_.reset(); }
-    values_ = std::move(values);
     revision_ = state.revision;
-    corrected_ = exact_mode_ ? std::vector<bool>() : state.corrected;
     preedit_ = state.preedit;
-    text_ = state.text;
+    text_revision_ = state.text.revision();
     selection_ = state.selection;
     layout_ = state.layout;
     page_ = state.page;
     password_ = state.password;
     busy_ = state.busy;
     dark_ = state.dark;
-    SetEnabled(!busy_);
-    // Password composition/candidates never reach the painted surface.
-    const auto count = password_ ? size_t{0} : values_.size();
-    if (changed || count != cells_.size()) RebuildCells();
-    GetViewAccessibility().SetName(exact_mode_
-        ? (state.english_ui ? u"Phonetic filter" : u"\u62fc\u97f3\u7b5b\u9009")
-        : (state.english_ui ? u"Candidates" : u"\u5019\u9009\u8bcd"));
-    SetBackground(views::CreateSolidBackground(Canvas(dark_)));
-    SchedulePaint();
-    return changed;
+    english_ = state.english_ui;
+    styled_ = true;
+    if (busy_changed) SetEnabled(!busy_);
+    if (language) GetViewAccessibility().SetName(exact_mode_
+        ? (english_ ? u"Phonetic filter" : u"\u62fc\u97f3\u7b5b\u9009")
+        : (english_ ? u"Candidates" : u"\u5019\u9009\u8bcd"));
+    if (theme) SetBackground(views::CreateSolidBackground(Canvas(dark_)));
+    if (measure) RebuildCells();
+    else if (theme || busy_changed || highlight) SchedulePaint();
+    return reset;
   }
 
  protected:
+  void VisibilityChanged(views::View*, bool visible) override {
+    if (!visible) { pressed_.Cancel(); hovered_.reset(); }
+  }
   // PenChat candidate cells: no resting fill, a 6px rounded cap only while
   // pressed, 1x26px dividers on shared edges and a 5px accent correction dot.
   void OnPaint(gfx::Canvas* canvas) override {
@@ -649,10 +671,12 @@ class LocalKeyboardCandidates final : public views::View {
   uint64_t revision_ = 0;
   std::vector<std::u16string> values_;
   std::vector<bool> corrected_;
-  std::u16string preedit_, text_;
+  std::u16string preedit_;
+  uint64_t text_revision_ = 0;
   gfx::Range selection_;
   int layout_ = 0, page_ = 0;
   bool dark_ = false, password_ = false, busy_ = false;
+  bool styled_ = false, english_ = false;
   bool expanded_ = false;
   int viewport_width_ = 0;
   std::vector<LocalKeyboardRect> cells_;
@@ -822,6 +846,7 @@ void LocalKeyboardView::ResetTransientUi() {
   candidates_expanded_ = false;
   ShowPopup(LocalKeyboardPopup::kNone);
   SetEmojiPage(std::nullopt);
+  layout_inputs_.reset();
   InvalidateLayout();
 }
 
@@ -857,11 +882,13 @@ void LocalKeyboardView::DispatchKey(size_t index) {
   if (index < key_actions_.size()) Dispatch(key_actions_[index]);
 }
 
-bool LocalKeyboardView::UpdateKeys() {
+void LocalKeyboardView::UpdateKeys() {
   auto rows = emoji_category_ ? LocalKeyboardEmojiKeys(*emoji_category_,state_.english_ui)
       : LocalKeyboardKeys(state_.layout,state_.page,state_.shift,state_.password);
   const bool rebuild = !LocalKeyboardSameTopology(key_rows_, rows);
   if (rebuild) {
+    layout_inputs_.reset();
+    key_bounds_dirty_ = true;
     key_buttons_.clear();
     key_actions_.clear();
     keys_->RemoveAllChildViews();
@@ -886,8 +913,6 @@ bool LocalKeyboardView::UpdateKeys() {
     }
   }
   key_rows_ = std::move(rows);
-  key_bounds_dirty_ = key_bounds_dirty_ || rebuild;
-  return rebuild;
 }
 
 void LocalKeyboardView::StyleAction(views::MdTextButton* button,
@@ -898,16 +923,22 @@ void LocalKeyboardView::StyleAction(views::MdTextButton* button,
       ActionLabel(action, std::u16string(button->GetText()), state_);
   button->SetTooltipText(name);
   button->GetViewAccessibility().SetName(name);
-  if (action == "cut") button->SetText(name);
+  bool caption_changed = false;
+  const auto caption = [&](const std::u16string& value) {
+    if (button->GetText() == value) return;
+    button->SetText(value);
+    caption_changed = true;
+  };
+  if (action == "cut") caption(name);
   const int layout_height=height()+dock_top_;
   const bool portrait=layout_height>width() && LocalKeyboardUsesPenChat(width(),layout_height);
-  if (action == "done" || action == "cancel" || action == "official") button->SetText(
+  if (action == "done" || action == "cancel" || action == "official") caption(
       action=="done" && (portrait||hide)?std::u16string():action=="official" && portrait?
       (state_.english_ui?u"System":u"\u5b98\u65b9"):name);
-  if (action == "candidates-expand") button->SetText(std::u16string());
-  if (action == "layout") button->SetText(state_.layout == 1 ? u"EN" : state_.layout == 2 ? u"9" : u"26");
-  if (action == "symbols") button->SetText(state_.page == 1 ? u"#+=" : u"123");
-  if (action == "space") button->SetText(state_.layout == 1 ? u"English"
+  if (action == "candidates-expand") caption({});
+  if (action == "layout") caption(state_.layout == 1 ? u"EN" : state_.layout == 2 ? u"9" : u"26");
+  if (action == "symbols") caption(state_.page == 1 ? u"#+=" : u"123");
+  if (action == "space") caption(state_.layout == 1 ? u"English"
       : u"\u62fc\u97f3");
   const bool primary=action=="done" && !bare;
   const bool active = (action == "shift" && (state_.shift || state_.shift_locked)) ||
@@ -939,7 +970,7 @@ void LocalKeyboardView::StyleAction(views::MdTextButton* button,
   button->SetEnabled(LocalKeyboardActionAllowed(action, state_.busy, state_.password));
   // All action buttons are created by AddAction as LocalKeyboardButton.
   static_cast<LocalKeyboardButton*>(button)->ConfigureColors(state_.dark, active, primary,bare);
-  static_cast<LocalKeyboardButton*>(button)->FitText();
+  if (caption_changed) static_cast<LocalKeyboardButton*>(button)->FitText();
 }
 
 void LocalKeyboardView::UpdateEnabledActions() {
@@ -986,16 +1017,18 @@ void LocalKeyboardView::Update(const LocalKeyboardState& state) {
   const bool enabled_changed = initial || state.busy != state_.busy ||
       state.password != state_.password;
   const bool background_changed = initial || state.dark != state_.dark;
-  const bool safety_changed=state.rounded_display!=state_.rounded_display;
-  const bool composition_changed=LocalKeyboardHasComposition(state.layout,state.page,state.password,state.preedit)!=
-      LocalKeyboardHasComposition(state_.layout,state_.page,state_.password,state_.preedit);
-  if(safety_changed)key_bounds_dirty_=true;
-  const bool could_expand = LocalKeyboardCanExpand(state_.layout, state_.page,
-      state_.password, state_.preedit, state_.candidates.size());
+  const bool hints_changed = style_changed || state.status != state_.status ||
+      state.preedit != state_.preedit || state.busy != state_.busy ||
+      state.parked_composition != state_.parked_composition;
+  if (state.rounded_display != state_.rounded_display) key_bounds_dirty_ = true;
   const bool can_expand = LocalKeyboardCanExpand(state.layout, state.page,
       state.password, state.preedit, state.candidates.size());
   const bool was_expanded = candidates_expanded_;
-  const bool was_exact_visible = exact_scroll_->GetVisible();
+  if (state.password && !state_.password) {
+    candidates_->ResetForPassword();
+    exact_->ResetForPassword();
+    preedit_->SetText({});
+  }
   if (state.password != state_.password || state.phone != state_.phone)
     CloseClipboard();
   if (state.layout != state_.layout || state.page != state_.page ||
@@ -1006,34 +1039,14 @@ void LocalKeyboardView::Update(const LocalKeyboardState& state) {
   state_ = state;
   state_.layout = std::clamp(state_.layout, 0, 2);
   state_.page = std::clamp(state_.page, 0, 2);
-  if (background_changed)
-    SetBackground(views::CreateSolidBackground(
-        LocalKeyboardPalette(state_.dark).canvas));
-  if (preview_changed && !state_.phone && !clipboard_open_) preview_->Update(state_);
-  const bool show_status = state_.password || state_.preedit.empty();
-  // While composing, the candidate strip must stay interactive. Put an
-  // actionable error in the phonetic hint, not underneath the candidates.
-  preedit_->SetText(show_status ? std::u16string() :
-      state_.status.empty() ? state_.preedit : state_.status);
-  preedit_->SetVisible(!clipboard_open_ && !show_status);
-  status_->SetText(LocalKeyboardStatus(state_.status, state_.busy, state_.english_ui,
-      state_.layout, state_.parked_composition, state_.password));
-  status_->SetVisible(!clipboard_open_ && show_status && (height()+dock_top_>=width() || !state_.status.empty()));
   if (background_changed) {
+    SetBackground(views::CreateSolidBackground(LocalKeyboardPalette(state_.dark).canvas));
     preedit_->SetEnabledColor(Foreground(state_.dark));
     status_->SetEnabledColor(LocalKeyboardPalette(state_.dark).muted);
     scroll_->SetBackgroundColor(Canvas(state_.dark));
     exact_scroll_->SetBackgroundColor(Canvas(state_.dark));
   }
-  if (!clipboard_open_ && candidates_->Update(state_)) {
-    scroll_->ScrollToPosition(scroll_->vertical_scroll_bar(), 0);
-    scroll_->ScrollToPosition(scroll_->horizontal_scroll_bar(), 0);
-  }
-  exact_scroll_->SetVisible(!clipboard_open_ && !emoji_category_ && state_.layout == 2 && state_.page == 0 &&
-                           !state_.password);
-  if (!clipboard_open_ && exact_->Update(state_))
-    exact_scroll_->ScrollToPosition(exact_scroll_->vertical_scroll_bar(), 0);
-  const bool topology_changed = keys_changed && UpdateKeys();
+  if (keys_changed) UpdateKeys();
   if (!keys_changed && shift_style_changed)
     for (size_t i = 0; i < key_buttons_.size(); ++i)
       if (key_actions_[i] == "shift") StyleAction(key_buttons_[i], key_actions_[i]);
@@ -1047,21 +1060,72 @@ void LocalKeyboardView::Update(const LocalKeyboardState& state) {
     StyleAction(official_, "official");
     StyleAction(clipboard_, "clipboard");
     StyleAction(candidate_expand_, "candidates-expand");
-    if (popup_panel_) {
+    if (popup_panel_ && popup_->GetVisible()) {
       popup_panel_->SetBackground(KeyboardSurface(state_.dark, height()+dock_top_>width()));
+      for (size_t i = 0; i < popup_buttons_.size(); ++i)
+        StyleAction(popup_buttons_[i], popup_actions_[i]);
     }
-    for (size_t i = 0; i < popup_buttons_.size(); ++i)
-      StyleAction(popup_buttons_[i], popup_actions_[i]);
-    if (history_page_)
+    if (clipboard_open_) {
       history_page_->SetBackground(KeyboardSurface(state_.dark, height()+dock_top_>width()));
-    for (size_t i = 0; i < history_buttons_.size(); ++i)
-      StyleAction(history_buttons_[i], history_actions_[i]);
+      for (size_t i = 0; i < history_buttons_.size(); ++i)
+        StyleAction(history_buttons_[i], history_actions_[i]);
+    } else {
+      history_revision_.reset();
+    }
   }
   if (enabled_changed) UpdateEnabledActions();
-  RaiseLayer();
-  if (composition_changed || safety_changed || topology_changed || was_exact_visible != exact_scroll_->GetVisible() ||
-      could_expand != can_expand || was_expanded != candidates_expanded_)
+  if (!GetVisible() || layout_inputs_ != GetLayoutInputs()) {
+    // A preedit commit can change the strip geometry inside Select(). Keep
+    // the live preview synchronous so its in-progress drag stays anchored.
+    if (preview_changed && GetVisible() && preview_->GetVisible() &&
+        !state_.phone && !clipboard_open_ && preview_->width() > 0)
+      preview_->Update(state_);
+    layout_inputs_.reset();
     InvalidateLayout();
+  } else {
+    UpdateVisibleContent(preview_changed, hints_changed);
+  }
+}
+
+void LocalKeyboardView::UpdateVisibleContent(bool preview, bool hints) {
+  if (clipboard_open_) return;
+  if (preview && preview_->GetVisible()) preview_->Update(state_);
+  if (hints) {
+    const bool show_status = state_.password || state_.preedit.empty();
+    preedit_->SetVisible(!show_status);
+    status_->SetVisible(show_status && (height()+dock_top_>=width() || !state_.status.empty()));
+    if (!show_status) {
+      // Composition errors occupy the hint, never the interactive candidate strip.
+      preedit_->SetText(state_.status.empty() ? state_.preedit : state_.status);
+      if (floating_preedit_) {
+        const int width = std::min(preedit_bounds_.width(),
+            std::max(28, preedit_->GetPreferredSize({}).width() + 8));
+        auto bounds = preedit_bounds_;
+        bounds.Offset(2, 2);
+        bounds.set_width(std::max(0, width - 4));
+        bounds.set_height(std::min(24, bounds.height()));
+        preedit_->SetBoundsRect(bounds);
+        preedit_->SetBackground(views::CreateRoundedRectBackground(KeyboardBlend(
+            LocalKeyboardPalette(state_.dark).canvas,
+            PenChatPalette(state_.dark).keyboard_canvas, 51), kKeyboardDesign.input_radius));
+      } else {
+        preedit_->SetBoundsRect(preedit_bounds_);
+        preedit_->SetBackground(nullptr);
+      }
+    } else if (status_->GetVisible()) {
+      status_->SetBoundsRect(status_bounds_);
+      status_->SetText(LocalKeyboardStatus(state_.status, state_.busy, state_.english_ui,
+          state_.layout, state_.parked_composition, state_.password));
+    }
+  }
+  if (scroll_->GetVisible() && scroll_->width() > 0 &&
+      candidates_->Update(state_, scroll_->width(), candidates_expanded_)) {
+    scroll_->ScrollToPosition(scroll_->vertical_scroll_bar(), 0);
+    scroll_->ScrollToPosition(scroll_->horizontal_scroll_bar(), 0);
+  }
+  if (exact_scroll_->GetVisible() && exact_scroll_->width() > 0 &&
+      exact_->Update(state_, exact_scroll_->width(), false))
+    exact_scroll_->ScrollToPosition(exact_scroll_->vertical_scroll_bar(), 0);
 }
 
 void LocalKeyboardView::Dispatch(std::string action) {
@@ -1132,6 +1196,7 @@ void LocalKeyboardView::ShowPopup(LocalKeyboardPopup popup) {
   popup_kind_ = popup;
   popup_->SetVisible(popup != LocalKeyboardPopup::kNone);
   if (popup == LocalKeyboardPopup::kNone) return;
+  layout_inputs_.reset();
   popup_buttons_.clear();
   popup_actions_.clear();
   popup_panel_ = nullptr;
@@ -1153,12 +1218,6 @@ void LocalKeyboardView::CloseClipboard() {
   history_press_.reset();
   CancelHeldKeys();
   history_page_->SetVisible(false);
-  if (!state_.phone) preview_->Update(state_);
-  if (candidates_->Update(state_)) {
-    scroll_->ScrollToPosition(scroll_->vertical_scroll_bar(),0);
-    scroll_->ScrollToPosition(scroll_->horizontal_scroll_bar(),0);
-  }
-  if (exact_->Update(state_))exact_scroll_->ScrollToPosition(exact_scroll_->vertical_scroll_bar(),0);
   InvalidateLayout();
   auto callback = action_;
   if (callback) callback.Run("clipboard-close");
@@ -1260,104 +1319,110 @@ void LocalKeyboardView::SetDockTop(int top) {
 void LocalKeyboardView::SetProtectedEdgeReady(bool ready) {
   if(protected_edge_ready_==ready)return;
   protected_edge_ready_=ready;
+  layout_inputs_.reset();
   key_bounds_dirty_=true;
   InvalidateLayout();
 }
 
+LocalKeyboardView::LayoutInputs LocalKeyboardView::GetLayoutInputs() const {
+  const bool composing = LocalKeyboardHasComposition(state_.layout, state_.page,
+      state_.password, state_.preedit);
+  const bool expandable = !emoji_category_ && LocalKeyboardCanExpand(state_.layout,
+      state_.page, state_.password, state_.preedit, state_.candidates.size());
+  const int inset = LocalKeyboardContentRightInset(width(), height()+dock_top_, state_.phone,
+      protected_edge_ready_, PageToolsRightInset());
+  return {width(), height(), dock_top_, inset, state_.layout, state_.page,
+          state_.rounded_display, state_.phone, state_.password, composing,
+          expandable, expandable && candidates_expanded_, emoji_category_.has_value(),
+          clipboard_open_};
+}
+
 void LocalKeyboardView::Layout(PassKey) {
+  if (!GetVisible()) return;
   KeyboardPerformance::Scope measure(performance_,KeyboardPerformance::kLayout);
+  const auto inputs = GetLayoutInputs();
+  if (layout_inputs_ == inputs) {
+    // Views can invalidate a caption or a scroll child independently.
+    LayoutSuperclass<views::View>(this);
+    return;
+  }
+  layout_inputs_ = inputs;
   auto g = LocalKeyboardBounds(width(), height()+dock_top_, state_.layout, state_.page,
-      !emoji_category_ && LocalKeyboardCanExpand(state_.layout, state_.page, state_.password,
-                             state_.preedit, state_.candidates.size()),
-      state_.password, candidates_expanded_, state_.rounded_display,dock_top_,
-      LocalKeyboardContentRightInset(width(),height()+dock_top_,state_.phone,
-                                    protected_edge_ready_,PageToolsRightInset()));
+      inputs.expandable, state_.password, inputs.expanded, state_.rounded_display,
+      dock_top_, inputs.right_inset);
   const auto place=[this](LocalKeyboardRect rect,int inset=0) {
     auto bounds=Rect(rect,inset);
     bounds.Offset(0,-dock_top_);
     return bounds;
   };
-  const bool composing=LocalKeyboardHasComposition(state_.layout,state_.page,state_.password,state_.preedit);
-  const bool expanded=candidates_expanded_ && LocalKeyboardCanExpand(state_.layout,
-      state_.page,state_.password,state_.preedit,state_.candidates.size());
-  preview_->SetBoundsRect(state_.phone?gfx::Rect():place(g.preview,1));
+  const bool composing = inputs.composing;
+  const bool expanded = inputs.expanded;
   preview_->SetVisible(!clipboard_open_ && !state_.phone && g.preview.height>0);
-  preedit_->SetBoundsRect(place(g.preedit));
-  status_->SetBoundsRect(place(g.status));
-  const bool show_status=state_.password || state_.preedit.empty();
-  preedit_->SetVisible(!clipboard_open_ && !show_status);
-  status_->SetVisible(!clipboard_open_ && show_status && (height()+dock_top_>=width() || !state_.status.empty()));
-  if (g.landscape && !g.wide_dock && !expanded) {
-    status_->SetBoundsRect(place({g.candidates.x,g.candidates.y,g.candidates.width,
-                                  std::min(44,g.candidates.height)}));
-    status_->SetVisible(state_.preedit.empty() && !state_.status.empty());
-    const int bubble_width = std::min(g.preedit.width,
-        std::max(28, preedit_->GetPreferredSize({}).width() + 8));
-    preedit_->SetBoundsRect(place({g.preedit.x+2,g.preedit.y+2,
-        std::max(0,bubble_width-4),std::min(24,g.preedit.height)}));
-    // PenChat composition role: keyboard canvas at 20%, radius 8.
-    preedit_->SetBackground(views::CreateRoundedRectBackground(KeyboardBlend(
-        LocalKeyboardPalette(state_.dark).canvas,
-        PenChatPalette(state_.dark).keyboard_canvas, 51), kKeyboardDesign.input_radius));
-  } else {
-    preedit_->SetBackground(nullptr);
+  if (preview_->GetVisible()) preview_->SetBoundsRect(place(g.preview,1));
+  preedit_bounds_ = place(g.preedit);
+  floating_preedit_ = g.landscape && !g.wide_dock && !expanded;
+  status_bounds_ = floating_preedit_
+      ? place({g.candidates.x,g.candidates.y,g.candidates.width,std::min(44,g.candidates.height)})
+      : place(g.status);
+  scroll_->SetVisible(!clipboard_open_ && g.candidates.height > 0 && (!g.penchat || composing));
+  if (scroll_->GetVisible()) {
+    scroll_->SetBoundsRect(place(g.candidates,1));
+    scroll_->SetHorizontalScrollBarMode(expanded
+        ? views::ScrollView::ScrollBarMode::kDisabled
+        : views::ScrollView::ScrollBarMode::kHiddenButEnabled);
+    scroll_->SetVerticalScrollBarMode(expanded
+        ? views::ScrollView::ScrollBarMode::kHiddenButEnabled
+        : views::ScrollView::ScrollBarMode::kDisabled);
   }
-  scroll_->SetBoundsRect(place(g.candidates,1));
-  scroll_->SetVisible(g.candidates.height > 0 && (!g.penchat || composing));
-  scroll_->SetHorizontalScrollBarMode(candidates_expanded_
-      ? views::ScrollView::ScrollBarMode::kDisabled
-      : views::ScrollView::ScrollBarMode::kHiddenButEnabled);
-  scroll_->SetVerticalScrollBarMode(candidates_expanded_
-      ? views::ScrollView::ScrollBarMode::kHiddenButEnabled
-      : views::ScrollView::ScrollBarMode::kDisabled);
-  candidates_->SetViewport(std::max(0, g.candidates.width - 2), candidates_expanded_);
-  exact_scroll_->SetBoundsRect(place(g.exact,1));
   const bool candidates_over_keys=expanded && (g.shared_candidate_actions || g.wide_dock);
-  exact_scroll_->SetVisible(!emoji_category_ && state_.layout==2 && state_.page==0 && !state_.password &&
-      !candidates_over_keys);
-  exact_->SetViewport(std::max(0, g.exact.width - 2), false);
-  if (key_bounds_dirty_ || keys_->bounds()!=place(g.keyboard)) {
-    keys_->SetBoundsRect(place(g.keyboard));
-    const auto emoji_bounds=emoji_category_?LocalKeyboardEmojiKeyBounds(g):std::vector<LocalKeyboardRect>{};
+  exact_scroll_->SetVisible(!clipboard_open_ && !emoji_category_ && state_.layout==2 &&
+      state_.page==0 && !state_.password && !candidates_over_keys);
+  if (exact_scroll_->GetVisible()) exact_scroll_->SetBoundsRect(place(g.exact,1));
+  const bool split_clipboard = clipboard_open_ && g.landscape && !g.wide_dock && !state_.phone;
+  keys_->SetVisible(!clipboard_open_ || split_clipboard);
+  if (keys_->GetVisible()) {
+    const bool place_keys = key_bounds_dirty_ || keys_->bounds() != place(g.keyboard);
+    if (place_keys) keys_->SetBoundsRect(place(g.keyboard));
+    const auto emoji_bounds = place_keys && emoji_category_ ? LocalKeyboardEmojiKeyBounds(g)
+                                                            : std::vector<LocalKeyboardRect>{};
     const auto& bounds_for_keys=emoji_category_?emoji_bounds:g.keys;
     for (size_t i = 0; i < key_buttons_.size(); ++i) {
+      const bool visible = !candidates_over_keys ||
+          (g.shared_candidate_actions && key_actions_[i] == "language");
+      if (key_buttons_[i]->GetVisible() != visible) key_buttons_[i]->SetVisible(visible);
+      if (!visible || !place_keys) continue;
       auto bounds = Rect(bounds_for_keys[i],emoji_category_?2:g.key_inset);
       bounds.Offset(-g.keyboard.x, -g.keyboard.y);
+      if (key_buttons_[i]->bounds() == bounds) continue;
       const bool width_changed = key_buttons_[i]->width() != bounds.width();
       key_buttons_[i]->SetBoundsRect(bounds);
       if (width_changed) StyleAction(key_buttons_[i], key_actions_[i]);
     }
-    key_bounds_dirty_ = false;
+    key_bounds_dirty_ = place_keys && candidates_over_keys;
   }
-  for(size_t i=0;i<key_buttons_.size();++i)
-    key_buttons_[i]->SetVisible(!candidates_over_keys ||
-        (g.shared_candidate_actions && key_actions_[i]=="language"));
-  for (size_t i = 0; i < finish_buttons_.size(); ++i)
-    finish_buttons_[i]->SetBoundsRect(place(g.finish[i],1));
-  official_->SetBoundsRect(place(g.official,1));
-  clipboard_->SetBoundsRect(place(g.clipboard,1));
-  finish_buttons_[0]->SetVisible(!g.shared_candidate_actions || !composing);
-  official_->SetVisible(!g.shared_candidate_actions || !composing);
-  clipboard_->SetVisible(!g.shared_candidate_actions || !composing);
-  candidate_expand_->SetVisible(g.candidate_expand.width > 0);
-  const auto expand_bounds = place(g.candidate_expand,2);
-  const bool expand_width_changed = candidate_expand_->width() != expand_bounds.width();
-  candidate_expand_->SetBoundsRect(expand_bounds);
-  if (expand_width_changed) StyleAction(candidate_expand_, "candidates-expand");
-  const bool split_clipboard = clipboard_open_ && g.landscape && !g.wide_dock && !state_.phone;
-  keys_->SetVisible(!clipboard_open_ || split_clipboard);
+  const bool show_actions = clipboard_open_ || !g.shared_candidate_actions || !composing;
+  finish_buttons_[0]->SetVisible(show_actions);
+  official_->SetVisible(show_actions);
+  clipboard_->SetVisible(show_actions);
+  if (show_actions) {
+    finish_buttons_[0]->SetBoundsRect(place(g.finish[0],1));
+    official_->SetBoundsRect(place(g.official,1));
+    clipboard_->SetBoundsRect(place(g.clipboard,1));
+  }
+  candidate_expand_->SetVisible(!clipboard_open_ && g.candidate_expand.width > 0);
+  if (candidate_expand_->GetVisible()) {
+    const auto expand_bounds = place(g.candidate_expand,2);
+    const bool expand_width_changed = candidate_expand_->width() != expand_bounds.width();
+    candidate_expand_->SetBoundsRect(expand_bounds);
+    if (expand_width_changed) StyleAction(candidate_expand_, "candidates-expand");
+  }
   finish_buttons_[1]->SetVisible(!split_clipboard);
+  if (!split_clipboard) finish_buttons_[1]->SetBoundsRect(place(g.finish[1],1));
   if (clipboard_open_) {
     preedit_->SetVisible(false);
     status_->SetVisible(false);
-    scroll_->SetVisible(false);
-    exact_scroll_->SetVisible(false);
-    candidate_expand_->SetVisible(false);
-    finish_buttons_[0]->SetVisible(true);
-    official_->SetVisible(true);
-    clipboard_->SetVisible(true);
     history_page_->SetBoundsRect(place(LocalKeyboardClipboardBounds(g,dock_top_)));
-  }
+  } else UpdateVisibleContent(true, true);
   if (popup_kind_ != LocalKeyboardPopup::kNone) {
     g.overlay.y=dock_top_;
     g.overlay.height=height();

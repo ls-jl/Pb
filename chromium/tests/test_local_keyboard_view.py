@@ -1,7 +1,7 @@
 """Run actual View update/layout/action methods under ASan/UBSan.
 
-Views ownership, sizing, callbacks, labels and candidate widgets are explicit
-host mocks. Production geometry, state/member declarations, AddAction, Update,
+Views ownership, sizing, callbacks, labels and font metrics are explicit
+host mocks. Production geometry, candidate refresh/measurement, AddAction, Update,
 UpdateKeys, Dispatch/DispatchKey, transient touch gates, ShowPopup and Layout
 and UpdateEnabledActions are extracted unchanged. Styling
 is counted here; test_local_keyboard_theme_view.py tests its production body.
@@ -29,6 +29,13 @@ def main():
     source = (ROOT / "chromium/embedder/pen_local_keyboard_view.cc").read_text()
     header = (ROOT / "chromium/embedder/pen_local_keyboard_view.h").read_text()
     state = declaration(header, "struct LocalKeyboardState {")
+    candidates = declaration(source, "class LocalKeyboardCandidates final")
+    parts = []
+    for signature in ("void ResetForPassword(", "bool Update(", "void RebuildCells(", "std::string CandidateFont("):
+        start = candidates.index(signature)
+        parts.append(candidates[start:block_end(candidates, candidates.index("{", start))])
+    parts.append(candidates[candidates.index("base::RepeatingCallback<void(uint64_t, size_t)> choose_;"):
+                            candidates.rindex("};")])
     view = declaration(header, "class LocalKeyboardView final")
     view = re.sub(r"\boverride\b", "", view)
     # Only fixture access changes; production fields/defaults remain intact.
@@ -42,9 +49,11 @@ def main():
         "void LocalKeyboardView::CancelHeldKeys(",
         "void LocalKeyboardView::SetTouchBlocked(",
         "void LocalKeyboardView::ResetTransientUi(",
-        "bool LocalKeyboardView::UpdateKeys(",
+        "void LocalKeyboardView::UpdateKeys(",
         "void LocalKeyboardView::UpdateEnabledActions(",
         "void LocalKeyboardView::Update(",
+        "void LocalKeyboardView::UpdateVisibleContent(",
+        "LocalKeyboardView::LayoutInputs LocalKeyboardView::GetLayoutInputs(",
         "void LocalKeyboardView::SetEmojiPage(",
         "void LocalKeyboardView::SetDockTop(",
         "void LocalKeyboardView::SetProtectedEdgeReady(",
@@ -61,6 +70,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="keyboard-view-") as temporary:
         directory = Path(temporary)
         (directory / "keyboard-view-declarations.inc").write_text(state + view)
+        (directory / "keyboard-candidates.inc").write_text("\n".join(parts))
         (directory / "keyboard-view-methods.inc").write_text("\n".join(methods))
         binary = directory / "view-test"
         subprocess.run([
@@ -69,7 +79,8 @@ def main():
             "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
             "-fno-sanitize-recover=all", "-fno-pie", "-no-pie",
             "-I" + str(directory), "-I" + str(ROOT / "chromium/embedder"),
-            str(ROOT / "chromium/tests/local_keyboard_view_test.cc"), "-o", str(binary),
+            str(ROOT / "chromium/tests/local_keyboard_view_test.cc"),
+            str(ROOT / "chromium/embedder/pen_keyboard_edit.cc"), "-o", str(binary),
         ], check=True, timeout=90)
         subprocess.run([str(binary)], check=True, timeout=30, env=dict(
             os.environ, ASAN_OPTIONS="detect_leaks=1:halt_on_error=1",

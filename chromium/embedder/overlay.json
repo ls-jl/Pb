@@ -101,6 +101,7 @@
   "pen_web_dialog_state.h": "pen_browser/pen_web_dialog_state.h",
   "pen_keyboard_queue.h": "pen_browser/pen_keyboard_queue.h",
   "pen_keyboard_session.h": "pen_browser/pen_keyboard_session.h",
+  "pen_keyboard_edit.cc": "pen_browser/pen_keyboard_edit.cc",
   "pen_keyboard_edit.h": "pen_browser/pen_keyboard_edit.h",
   "pen_keyboard_clipboard.h": "pen_browser/pen_keyboard_clipboard.h",
   "pen_keyboard_clipboard.cc": "pen_browser/pen_keyboard_clipboard.cc",
