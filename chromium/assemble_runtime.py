@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
 """Assemble a versioned private trial only after a verified successful build."""
 import argparse
 import hashlib
@@ -13,6 +14,7 @@ from build_paths import isolated_path, verify_provenance
 from media_inputs import default_stage, verify_stage
 from memory_policy_payload import BASELINE, NAME as MEMORY_POLICY_FILE, payload as memory_policy_payload
 from sdk_config import SDKConfig
+import runtime_assets
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--private', action='store_true')
@@ -190,6 +192,8 @@ try:
     fcntl.flock(build_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
 except BlockingIOError:
     raise SystemExit('A Chromium build/assembly owns the shared output')
+asset_inputs = runtime_assets.collect(args.engine, project=project)
+sc_font = runtime_assets.read_font(sdk_config)
 source = sdk_config.source
 baseline = sdk_config.weston_runtime
 glibc231 = None
@@ -286,6 +290,8 @@ launcher_inputs['engine_build'] = digest(root/'logs/engine-build.json')
 launcher_inputs['runtime_policy'] = digest(project/'chromium/runtime_policy.py')
 launcher_inputs['mali_inputs'] = digest(project/'chromium/mali_inputs.py')
 launcher_inputs['engine_notices'] = engine_notices
+launcher_inputs.update(asset_inputs['inputs'])
+launcher_inputs['runtime_assets'] = asset_inputs
 launcher_inputs['stock_gpu_inputs'] = stock_gpu_inputs
 if heap_inputs:
     launcher_inputs['gpu_system_heap_owner']=heap_inputs['descriptor']
@@ -400,8 +406,7 @@ helper_sources = ['chromium/runtime/pen-shell.c','chromium/runtime_policy.py','c
     'chromium/visibility_copy_policy.py','chromium/visibility_reader_policy.py','chromium/visibility_gpu_policy.py','chromium/tile_raster_policy.py','chromium/runtime_cache.py','chromium/verify_runtime.py',
     'chromium/engine_notice_bundle.py','scripts/verify_public_archive.py','chromium/assemble_runtime.py',
     'chromium/build_paths.py','chromium/media_inputs.py','chromium/memory_policy_payload.py',
-    'chromium/engine_build.py','chromium/verify_source.py','chromium/source_patches.py','chromium/sdk_config.py',
-    'assets/certs/ca-certificates.crt']
+    'chromium/engine_build.py','chromium/verify_source.py','chromium/source_patches.py','chromium/sdk_config.py']
 helper_sources += ['chromium/mali_experiment.py']
 if glibc229:
     from glibc229_libraries import INPUTS as compatibility_sources
@@ -446,8 +451,8 @@ if engine == 'pen_browser':
         'chromium/shared/pen-gpu-upload-reclaim-policy.h',
         'chromium/embedder/pen_exit.cc','chromium/embedder/pen_control.h','chromium/embedder/pen_control.cc']
 if encoder_inputs:helper_sources += ['chromium/encoder_inputs.py']
-if emoji_payload:helper_sources += ['chromium/emoji_font.py']
 helper_inputs = {name: digest(project / name) for name in helper_sources}
+helper_inputs.update(asset_inputs['inputs'])
 launcher_inputs['media'] = digest(media / 'media-build.json')
 if local_keyboard:helper_inputs.update(local_keyboard['inputs'])
 if browser_pm_inputs:helper_inputs.update(pm_binding_inputs())
@@ -466,20 +471,17 @@ assert shutil.disk_usage(scratch).free >= required_reserve + staging_budget, \
 temporary = scratch / (target.name + '.staging')
 assert not temporary.exists(), f'Inspect incomplete stage first: {temporary}'
 temporary.mkdir(mode=0o700)
-for name in ('lib', 'fonts', 'etc', 'share', 'licenses'):
-    shutil.copytree(baseline / name, temporary / name)
+runtime_assets.copy_baseline(baseline, temporary)
 if glibc229:
     from glibc229_libraries import LIBRARIES as compatibility_libraries
     for name in compatibility_libraries:
         shutil.copy2(args.glibc229_libraries/'lib'/name,temporary/'lib'/name)
     shutil.copytree(args.glibc229_libraries/'share/licenses/glibc229-libraries',
                     temporary/'share/licenses/glibc229-libraries')
-if emoji_payload:
-    emoji_font.install(temporary, emoji_payload)
+runtime_assets.install(temporary, asset_inputs, sc_font, emoji_payload, project=project)
 if local_keyboard:
     from pinyin_inputs import install as install_pinyin
     install_pinyin(temporary, local_keyboard, project=project)
-shutil.copy2(project / 'assets/certs/ca-certificates.crt', temporary / 'etc/ssl/certs/ca-certificates.crt')
 for name in ('weston',):
     shutil.copy2(baseline / name, temporary / name)
 if weston_supervised_stage:
@@ -589,8 +591,8 @@ if engine == 'content_shell':
     for name in ('watch-session.sh', 'keep-screen.sh', 'cooperative-output.sh'):
         shutil.copy2(project / 'chromium/runtime' / name, temporary / 'runtime' / name)
     shutil.copy2(project / 'chromium/runtime/run.sh', temporary / 'run.sh')
-for name in (('fonts.conf',) if cpu_clean or direct_mpp else ('fonts.conf','decoder.conf')):
-    shutil.copy2(project / 'chromium/runtime' / name, temporary / name)
+if not cpu_clean and not direct_mpp:
+    shutil.copy2(project / 'chromium/runtime/decoder.conf', temporary / 'decoder.conf')
 shutil.copy2(baseline / 'weston.ini', temporary / 'weston.ini')
 shutil.copytree(project / 'chromium/licenses', temporary / 'share/licenses/chromium-pen',
                 ignore=shutil.ignore_patterns('libv4l-rkmpp-COPYING.txt','mpp-*.txt','meta-rockchip-MIT.txt') if cpu_clean else
@@ -715,6 +717,7 @@ manifest = {'kind': 'private_experimental_runtime', 'build': status,
     'weston_supervised':weston_supervised,
     'assembly_stage': str(temporary.resolve()),
     'engine_notices': engine_notices,
+    'runtime_assets': asset_inputs,
     'mali_redistribution': mali_redistribution,
     'gpu_stage_inputs': gpu_stage_inputs,
     'gpu_kernel_policy': 'not-packaged' if cpu_clean else stock_gpu_inputs['kind'] if stock_gpu_inputs else 'existing-device-only',
@@ -804,6 +807,7 @@ if glibc231:
             target_providers={path.name:digest(path) for folder in providers if folder.is_dir()
                 for path in sorted(folder.iterdir()) if path.is_file()})
 verify_provenance(manifest)
+runtime_assets.verify_runtime(temporary, manifest, project=project)
 (temporary / 'runtime-manifest.json').write_text(json.dumps(manifest, indent=2))
 verify_distribution(temporary,manifest,diagnostic_gpu=bool(diagnostic_owner_inputs),mali_experiment=args.mali_experiment)
 from runtime_cache import content_identity, publish

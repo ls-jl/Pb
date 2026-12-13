@@ -1,0 +1,36 @@
+{
+  "fingerprints": "SHA-256 of DER; set digest is SHA-256 of concatenated, sorted binary fingerprints",
+  "previous_file_sha256": "6602a85a36afc2e51c66a0df5ae3d383c5b7c2fed93339ccef7d37e01faf09e8",
+  "previous_equivalent_der_set": {
+    "url": "https://curl.se/ca/cacert-2026-05-14.pem",
+    "sha256": "86a1f3366afac7c6f8ae9f3c779ac221129328c43f0ab2b8817eb2f362a5025c",
+    "roots": 121,
+    "set_sha256": "a5c0f6c7505feb11df751a4b89471600aa0a5f50be922ae951068b8f70fc252c"
+  },
+  "current": {
+    "url": "https://curl.se/ca/cacert-2026-12-03.pem",
+    "sha256": "e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12",
+    "roots": 113,
+    "set_sha256": "82625c1951ada0bb58ebf11ec082c2d347a10c8df8896b3528a03a0898b844d1"
+  },
+  "removed": {
+    "emSign Root CA - C1": "125609aa301da0a249b97a8239cb6a34216f44dcac9f3954b14292f2e8c8608f",
+    "SecureSign Root CA12": "3f034bb5704d44b2d08545a02057de93ebf3905fce721acbc730c06ddaee904e",
+    "Entrust Root Certification Authority": "73c176434f1bc6d5adf45b0e76e727287c8de57616c1e6e6141a2b2cbc7d8e4c",
+    "emSign ECC Root CA - G3": "86a1ecba089c4a8d3bbe2734c612ba341d813e043cf9e8a862cd5c57a36bbe6b",
+    "QuoVadis Root CA 3 G3": "88ef81de202eb018452e43f864725cea5fbd1fc2d9d205730709c5d8b8690f46",
+    "QuoVadis Root CA 1 G3": "8a866fd1b276b57e578e921c65828a2bed58e9f2f288054134b7f1f4bfc9cc74",
+    "Buypass Class 2 Root CA": "9a114025197c5bb95d94e63d55cd43790847b646b23cdf11ada4a00eff15fb48",
+    "emSign ECC Root CA - C3": "bc4d809b15189d78db3e1d8cf4f9726a795da1643ca5f1358e1ddb0edc0d7eb3",
+    "ePKI Root Certification Authority": "c0a6f4dc63a24bfdcf54ef2a6a082a0a72de35803e2ff5ff527ae5d87206dfd5",
+    "Certigna Root CA": "d48d3d23eedb50a459e55197601c27774b9d7b18c94d5a059511a10250b93168",
+    "Buypass Class 3 Root CA": "edf7ebbca27a2a384d387b7d4010c666e2edb4843e4c29b4ae1d5b9332e6b24d",
+    "Atos TrustedRoot 2011": "f356bea244b7a91eb35d53ca9ad7864ace018e2d35d5f8f96ddf68a6f41aa474"
+  },
+  "added": {
+    "Telia EC TLS Root CA v3": "098e08a91dbbf77478b96cceb89b1413a5da37b7c862606a955deb07179f4326",
+    "SECOM TLS RSA Root CA 2024": "1435f225c5d252d7a21948cc3ce62aecfa88001e3dd72d1cc3555100eb372f93",
+    "SECOM TLS ECC Root CA 2024": "6ab2ab75f51cb4f4f0156203fbf6f646232f514be059f62833308b82b4d72db1",
+    "Telia RSA TLS Root CA v3": "d13db1294c45ebc6fc86c6bbf69fa29bdfe692dff7c713c243c7a956c6a2284c"
+  }
+}

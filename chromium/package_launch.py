@@ -313,6 +313,10 @@ def verify_launch_archive(archive, receipt):
                 'missing production runtime payloads')
             require(verify_legal(package, PROJECT, runtime) == receipt.get('license_index_sha256'),
                     'unbound offline license index')
+            # Audit the entire ZIP, including files outside the runtime inventory.
+            if 'runtime_assets' in runtime or 'chromium/assemble_runtime.py' in runtime['helper_inputs']:
+                from runtime_assets import verify_archive
+                verify_archive(package, runtime, project=PROJECT)
             require(not any(Path(name).name in {
                 'pen_seed', 'renderer_uid_bridge', 'renderer-uid-bridge', 'renderer_uid_launch.sh',
                 'renderer_uid_fixture', 'renderer_uid_gpu_probe', 'role_isolation_probe'

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
 """Verify real runtime ELFs and declared firmware dependencies, not SDK stubs."""
 import argparse
 import hashlib
@@ -21,8 +22,10 @@ from media_inputs import verify_runtime_media
 from memory_policy_payload import check_inventory as verify_memory_policy
 from runtime_policy import verify_distribution
 from encoder_inputs import runtime_encoder_library
+import runtime_assets
 verify_provenance(manifest)
 variant = verify_distribution(runtime,manifest,diagnostic_gpu=args.diagnostic_gpu,mali_experiment=args.mali_experiment)
+runtime_assets.verify_runtime(runtime, manifest)
 verify_runtime_media(manifest)
 verify_memory_policy(manifest)
 from weston_supervised import verify_runtime as verify_supervised_weston

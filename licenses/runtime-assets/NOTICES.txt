@@ -1,0 +1,29 @@
+Pb 1.2.1 runtime assets
+
+Noto Sans SC Regular, version 2.002
+© 2014-2020 Adobe (http://www.adobe.com/).
+Noto is a trademark of Google Inc.
+Unmodified NotoSansSC-Regular.otf from notofonts/noto-cjk revision
+725d8b52a151939e8c5eb8a24c0bdb50a39df553. The font is licensed under
+the SIL Open Font License, version 1.1. See OFL-1.1.txt.
+https://github.com/notofonts/noto-cjk/tree/725d8b52a151939e8c5eb8a24c0bdb50a39df553
+
+Noto Color Emoji (Pen Browser only)
+Copyright 2013-2017 Google Inc. and Arjen Nienhuis.
+The unmodified font from Debian fonts-noto-color-emoji 2.042-1 is
+licensed under the SIL Open Font License, version 1.1. See the complete
+Debian copyright and licensing notice in NotoColorEmoji.copyright.
+https://github.com/googlefonts/noto-emoji
+
+Mozilla CA certificates, 2026-12-03
+The unmodified curl conversion of Mozilla's public CA data is subject to
+the Mozilla Public License, version 2.0. See MPL-2.0.txt. The source in
+PEM form is included as etc/ssl/certs/ca-certificates.crt and available at
+https://curl.se/ca/cacert-2026-12-03.pem
+This snapshot contains 113 roots and no local additions. The previous
+121 certificates matched the 2026-05-14 curl release by DER fingerprint;
+12 were removed and 4 added. The PEM conversion does not include all
+browser trust constraints. See https://curl.se/docs/caextract.html
+
+The accompanying source.json, ca-diff.json and published SHA-256 checksum
+identify the distributed inputs and the individual CA changes.
