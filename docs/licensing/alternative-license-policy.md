@@ -27,7 +27,8 @@ AGPL 并遵守其条款。申请、费用、期限和下列限制均不适用于
 3. **分开查外部材料。** [第三方代码与素材](../../THIRD_PARTY_LICENSES.md)、Chromium 上游、
    内核和驱动各依原许可。独立的 Apache-2.0 扩展 `pb-bilibili` 和 `pb-douyin` 不在授权范围；
    仓库内扩展引擎须区分上游与原创部分。不得据此认定 Falcon/HaasUI、专有 Mali 或整包组合
-   可以分发。没有平台链接例外，本文及模板也不拟定此类例外。
+   可以分发。[Mali 链接例外](../../LICENSES/Pb-Mali-Linking-Exception-1.0.txt)
+   仅适用于 AGPL 路径下的受覆盖代码，不自动纳入单独书面授权。
 
 ## 哪些行为得到授权？
 
@@ -82,8 +83,8 @@ the application, fees, duration and limits below do not apply to it.
    Apache-2.0 add-ons `pb-bilibili` and `pb-douyin` are outside scope.
    Distinguish upstream engine code from original integration in this repo.
    This review cannot clear a Falcon/HaasUI, proprietary Mali or whole-package
-   combination. Neither this policy nor the template grants or proposes a
-   platform-linking exception.
+   combination. The [Mali permission](../../LICENSES/Pb-Mali-Linking-Exception-1.0.txt)
+   applies only under the AGPL option, not automatically under a written grant.
 
 ## What a grant covers
 

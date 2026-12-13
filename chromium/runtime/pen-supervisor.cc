@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
+// AGPL section 7, Covered Pb Code only: LICENSES/Pb-Mali-Linking-Exception-1.0.txt
 // Single-threaded native owner of the Chromium/Weston session. No run.sh.
 #include "pen_exit.h"
 #include "../shared/pen-drm-device.h"

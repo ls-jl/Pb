@@ -18,6 +18,11 @@
 4. **提交小而完整的变更。** 说明目的、涉及的文件、验证方法、通过的测试和未验证部分。
    按 [仓库指南](AGENTS.md) 运行相关源码检查。源码测试不能代替真机验证或二进制分发审查。
 
+**Mali 例外。** CLA 1.1 要求明确授权维护方为涵盖的未来贡献授予
+[Mali 链接例外 1.0](LICENSES/Pb-Mali-Linking-Exception-1.0.txt)。请核对附件全文和哈希。
+旧版签署、仅按 AGPL 提交或保留原有文件头不表示同意。维护者须逐项记录授权依据；
+无授权的修改不得标为例外覆盖。不要改写第三方许可。
+
 **不签 CLA 也可以**提问、报告问题、参与讨论或按 AGPL 自行维护分支。若只愿按 AGPL
 贡献，请在提交前说明。维护者会判断是否能独立保留该部分的许可，或暂不合并。对于要纳入
 双许可范围的代码，须先核实足够的权利依据；不会把沉默、提交、签署提交记录或合并当作同意
@@ -46,6 +51,12 @@ agreements out of public submissions.
    steps, results and limits. Follow the [repository guidelines](AGENTS.md)
    for relevant source checks. They do not establish device behavior or
    permission to distribute a binary.
+
+**Mali exception.** CLA 1.1 expressly authorizes the Steward to grant the
+[Mali Linking Exception 1.0](LICENSES/Pb-Mali-Linking-Exception-1.0.txt) for
+covered future contributions. Check the attachment and hash. A prior CLA,
+an AGPL-only submission or an inherited header is not assent. Record the
+basis for each grant; do not extend it to unapproved changes or third parties.
 
 **No CLA is needed** to ask questions, report issues, discuss changes or
 maintain an AGPL fork. For AGPL-only contributions, say so before submitting.

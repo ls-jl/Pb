@@ -1,6 +1,6 @@
 # Pb Contributor License Agreement · Pb 贡献者许可协议
 
-**Version 1.0 · Opt-in form, unsigned / 第 1.0 版 · 自愿签署，本文未签署**
+**Version 1.1 · Opt-in form, unsigned / 第 1.1 版 · 自愿签署，本文未签署**
 
 [贡献流程 / Contribution process](CONTRIBUTING.md) · [许可说明](LICENSING.zh-CN.md) · [Licensing](LICENSING.md)
 
@@ -8,7 +8,8 @@
 
 这是一份面向**未来原创贡献**的非独占许可协议，不转让著作权，也不是向用户提供的
 单独授权。你无须签署本协议即可行使 AGPL 权利。签署前，请特别阅读第 2、3 条：
-项目可以据此就涵盖的贡献另行收费授权，包括授权闭源使用。
+项目可以据此就涵盖的贡献另行收费授权，包括授权闭源使用，并可在 AGPL 路径授予
+[Pb Mali 链接例外 1.0](LICENSES/Pb-Mali-Linking-Exception-1.0.txt)。签署时须附上该版本全文。
 
 请从[公开联系入口](https://github.com/ls-jl)询问私下签署方式。双方在独立副本中填写文末
 记录并明确签署后，协议方可按约定生效。不要把签名或身份材料提交到仓库。浏览、沉默、
@@ -25,6 +26,8 @@
    形式复制、修改、翻译、制作衍生作品、公开展示、表演、通过网络传播和分发贡献，并可
    将这些权利再许可或按不同条款另行授权，包括按 AGPL-3.0-only 发布，或单独授予商业、
    专有或闭源许可。维护方应保留适用的署名与声明。另行授权不撤销已授予的公开许可。
+   你明确授权维护方按 AGPL-3.0-only 连同所附的 Pb Mali 链接例外 1.0 发布涵盖的贡献，
+   并向下游授予该例外。此项同意不自动涵盖其他例外版本，也不扩大第 3 条的专利许可。
 3. **专利许可。** 在你有权许可的范围内，你向维护方授予全球性、永久、非独占、不可撤销、
    免费、免版税且可随贡献向下游再许可的专利许可，允许制造、委托制造、使用、许诺销售、
    销售、进口和以其他方式转移该贡献及包含该贡献的 Pb。仅涵盖因实施贡献本身，或将其与
@@ -32,7 +35,7 @@
    才涉及的权利要求，不代表不存在第三方专利。
 4. **权利确认。** 你确认有权作出上述许可，已取得所需的雇主、委托方和其他权利人同意，
    并会单独标明非原创内容、来源、许可及已知限制。若后来发现权限有误，请及时告知维护方。
-   本协议不授予商标、项目服务或任何平台链接例外。
+   本协议不授予商标、项目服务、驱动或第三方材料的权利，不授权其他平台链接例外。
 5. **后续处理。** 你可书面通知维护方停止将今后的提交纳入本协议。通知送达后不再纳入
    新贡献，已涵盖贡献的许可继续有效。新版本 CLA 须另行同意。本协议不要求项目接收、
    发布或支付贡献报酬，也不要求你提供支持。在适用法律允许的范围内，除上述明确承诺外，
@@ -44,7 +47,8 @@ This is a nonexclusive inbound license for **future original contributions**,
 not a copyright assignment or a customer authorization. You need not sign to
 exercise AGPL rights. Read clauses 2 and 3 before opting in: the recipient
 may separately license covered contributions for payment, including for
-closed-source use.
+closed-source use, and may grant the [Pb Mali Linking Exception 1.0](LICENSES/Pb-Mali-Linking-Exception-1.0.txt)
+under the AGPL option. Attach its full text when signing.
 
 Ask the [public contact](https://github.com/ls-jl) for a private signing
 channel. Both parties must complete and sign a separate copy before this
@@ -71,7 +75,10 @@ assent.
    relicense under different terms, including AGPL-3.0-only and separate
    commercial, proprietary or closed-source terms. The Steward will preserve
    applicable attribution and notices. Relicensing does not revoke public
-   licenses already granted.
+   licenses already granted. You expressly authorize the Steward to publish
+   covered Contributions under AGPL-3.0-only with the attached Pb Mali Linking
+   Exception 1.0 and to grant that permission downstream. This consent does not
+   automatically extend to other exception versions or enlarge clause 3.
 3. **Patents.** To the extent you can license them, you grant the Steward a
    worldwide, perpetual, nonexclusive, irrevocable, no-charge, royalty-free
    patent license, sublicensable downstream with the Contribution, to make,
@@ -85,7 +92,8 @@ assent.
    from employers, clients and other holders. Identify non-original parts,
    origins, licenses and known restrictions separately. Promptly notify the
    Steward of any later-discovered error in authority. No trademark rights,
-   project services or platform-linking exception are granted.
+   project services, driver rights, third-party rights or authority to grant
+   any other platform-linking exception are granted.
 5. **Future treatment.** You may close this agreement to future submissions
    by written notice to the Steward. Receipt ends coverage for new material;
    grants for existing Contributions survive. New CLA versions require fresh
@@ -99,6 +107,8 @@ Complete in a separate copy only. The effective date must be on or after
 the last signature. / 仅在独立副本中填写，生效时间不得早于双方完成签署的时间。
 
 - CLA version and agreed controlling language / 协议版本及约定的优先语言：____
+- Attached Pb Mali Linking Exception 1.0, SHA256 / 附件全文校验值：
+  `daae3fd2472e0af0d5743b3d88b184181168855fbb9fd281a4d08130f69847fa`
 - Contributor and capacity or authority / 贡献者及其身份或授权依据：____
 - Pb Steward and capacity or authority / Pb 维护方及其身份或授权依据：____
 - Covered project areas, submission channel and exclusions / 涵盖范围、提交渠道及排除项：____

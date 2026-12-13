@@ -189,6 +189,7 @@ class CopyrightScopeTest(unittest.TestCase):
             'COPYRIGHT': 'project-notices',
             'LICENSING.zh-CN.md': 'project-notices',
             'LICENSES/AGPL-3.0-only.txt': 'project-notices',
+            scope.MALI_PERMISSION: 'project-notices',
             'LICENSES/LicenseRef-Pb-Alternative.txt': 'project-notices',
             'licenses/falcon-sdk/README.md': 'vendor-notices',
             'licenses/quickjs/LICENSE': 'vendor-notices',

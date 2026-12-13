@@ -34,7 +34,7 @@ declarations are not evidence of an SDK-wide grant. See the
 [file groups and unresolved permissions](licenses/falcon-sdk/README.md),
 [Dropbox json11](licenses/json11/LICENSE) and [QuickJS](licenses/quickjs/LICENSE).
 An Apache-2.0 or MIT notice in one file is not a grant for the vendor SDK.
-No platform exception is offered. Keep the SDK provenance, upstream credits,
+No Falcon or SDK linking exception is offered. Keep the SDK provenance, upstream credits,
 applicable full terms and any redistribution rights under separate review.
 
 The independently maintained Bilibili and Douyin extensions are not included
@@ -174,6 +174,11 @@ Older binary/header experiments remain historical evidence; their hashes do
 not prove a source-built candidate's provenance or approve a runtime dependency.
 
 ## Mali G52 Userspace Driver
+
+The [Pb Mali Linking Exception 1.0](LICENSES/Pb-Mali-Linking-Exception-1.0.txt)
+is a removable AGPL section 7 permission for Covered Pb Code only. It is
+not an Arm grant, a change to LGPL or other third-party obligations, an
+exception for kernel modules, or a clearance for any existing AMR.
 
 The explicit GPU stage uses the unmodified G52 g29p1 GLES driver pinned in
 [`licenses/mali/source.json`](licenses/mali/source.json), under the

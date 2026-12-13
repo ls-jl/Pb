@@ -135,7 +135,7 @@ grants are unaffected.
 - **Outside material.** No rights in upstream Chromium, third-party
   contributions outside the verified inventory, kernels, drivers, fonts,
   independent add-ons or other exclusions are granted. Each party must
-  meet applicable third-party duties. There is no platform-linking
+  meet applicable third-party duties. This agreement grants no platform-linking
   exception or clearance to distribute a Falcon/HaasUI, proprietary Mali
   or any whole-package combination.
 - **Other rights.** No patents, marks, endorsement, project hosting or

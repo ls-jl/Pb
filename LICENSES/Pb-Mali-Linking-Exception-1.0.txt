@@ -1,0 +1,40 @@
+Pb Mali Linking Exception, Version 1.0
+Additional permission under GNU AGPL version 3, section 7
+
+1. Scope. This permission is granted by ls-jl for ls-jl's original Pb
+contributions offered under the AGPL option in this distribution, and
+by other copyright holders only for material for which they expressly
+grant this permission or authorize the grant on their behalf. Such
+material is called Covered Pb Code. This permission is not a separate
+license for Pb and does not change the written-authorization option.
+
+2. Designated Driver. This means an unmodified, proprietary Arm Mali GPU
+userspace driver lawfully obtained and used under its applicable license,
+including its vendor-supplied EGL, OpenGL ES, GBM and related graphics
+interface implementations. It does not include kernel modules, firmware,
+the host framework, media codecs, Pb adapters or unrelated libraries.
+
+3. Permission. As an exception to the conditions of the GNU Affero General
+Public License, version 3 only (AGPLv3), you may combine or link Covered
+Pb Code with the Designated Driver, including by dynamic linking, runtime
+loading or graphics interface adapters, and convey the resulting combination.
+Solely under the rights in Covered Pb Code, the Designated Driver may remain
+under its own license and its source code need not be included in the
+Corresponding Source solely because of this permitted combination.
+
+4. Rights retained. In all other respects AGPLv3 continues to apply to
+Covered Pb Code. In particular, this exception does not excuse compliance
+with applicable source, notice, installation information or network-user
+obligations for Pb, its modifications, adapters, compatibility layers or
+build scripts. It does not impose the driver's terms on Covered Pb Code.
+
+5. Other rights. This permission confers no rights in the Designated Driver
+or other third-party material. You must independently obtain all necessary
+rights and comply with the applicable licenses, including the driver's
+license. This exception does not override any third-party terms, grant
+trademark rights or certify any binary distribution.
+
+6. Downstream choice. You may remove this additional permission from all
+or part of a copy as provided by AGPLv3 section 7. You may, but need not,
+extend it to your modifications to the extent authorized to do so. It
+does not automatically cover another contributor's modifications.

@@ -19,7 +19,10 @@ belong in `assets/certs/`. Do not restore WPE binaries or old repository history
 ## Licensing
 
 Eligible original Pb code uses AGPL-3.0-only or separate written author
-authorization under the root LICENSE; see LICENSING.md. Preserve third-party
+authorization under the root LICENSE; see LICENSING.md. For Covered Pb Code
+only, preserve the AGPL section 7 notice pointing to
+`LICENSES/Pb-Mali-Linking-Exception-1.0.txt`. Check contributor authority
+before applying it to new work. It is not a driver grant. Preserve third-party
 MIT and other upstream grants, notices and immutable provenance. Do not restore
 a blanket project MIT grant. Package the complete project notice under neutral
 LICENSE filenames, not MIT-labelled aliases. License edits invalidate affected

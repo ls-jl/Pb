@@ -86,6 +86,29 @@ class ArchiveTestCase(unittest.TestCase):
 
 
 class PublicArchivePolicyTests(ArchiveTestCase):
+    def test_mali_permission_is_indexed_and_required_without_clearing_release_gates(self):
+        payload, manifest = runtime_fixture()
+        write_runtime(self.archive, payload, manifest)
+        name = 'LICENSES/Pb-Mali-Linking-Exception-1.0.txt'
+        raw = (PROJECT/name).read_bytes()
+        sha = hashlib.sha256(raw).hexdigest()
+        with zipfile.ZipFile(self.archive) as package:
+            files = {k: package.read(k) for k in package.namelist()}
+        key = 'assets/pb-legal/'+name
+        self.assertEqual(files[key], raw)
+        self.assertEqual(files['assets/pb-legal/texts/'+sha+'.txt'], raw)
+        entries = json.loads(files['assets/pb-legal/index.json'])['entries']
+        self.assertEqual([r['section'] for r in entries if r['sha256'] == sha], ['project'])
+        for replacement in (None, b'wrong terms'):
+            with zipfile.ZipFile(self.archive, 'w') as package:
+                for path, data in files.items():
+                    if path != key:
+                        package.writestr(path, data)
+                    elif replacement is not None:
+                        package.writestr(key, replacement)
+            with self.assertRaisesRegex(ValueError, 'license'):
+                policy.inspect_archive(self.archive)
+
     def test_missing_update_verifier_is_rejected(self):
         payload, manifest = runtime_fixture()
         del payload['pen-update-verify']

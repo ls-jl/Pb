@@ -1,4 +1,5 @@
 #!/bin/sh
+# AGPL section 7, Covered Pb Code only: LICENSES/Pb-Mali-Linking-Exception-1.0.txt
 # Chromium prepends this wrapper only to the GPU process command.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)

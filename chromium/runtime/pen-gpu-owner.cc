@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
+// AGPL section 7, Covered Pb Code only: LICENSES/Pb-Mali-Linking-Exception-1.0.txt
 // Native GPU/session owner. Kernel operations are synchronous and never forced.
 #include "pen-gpu-owner-state.h"
 #include "pen-firmware-mali.h"

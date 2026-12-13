@@ -219,7 +219,10 @@ Clean up owned processes, planes, forwards and modules after testing.
 
 Eligible original Pb code is available under **AGPL-3.0-only** or a separate
 written grant limited to its express terms. The latter is not automatic and
-does not limit the AGPL option. See [LICENSE](LICENSE), [scope](LICENSING.md)
+does not limit the AGPL option. Only Covered Pb Code under the AGPL option
+carries the removable [Mali Linking Exception 1.0](LICENSES/Pb-Mali-Linking-Exception-1.0.txt).
+It grants no driver rights and does not clear a combined binary or alter third-party terms.
+See [LICENSE](LICENSE), [scope](LICENSING.md)
 and [contributing](CONTRIBUTING.md). Use the launch screen or `pb://licenses/`
 for offline notices. Match [source deliveries](chromium/source-delivery/README.md)
 by AMR SHA256, not just version. The repository includes [Falcon SDK inputs](licenses/falcon-sdk/README.md)

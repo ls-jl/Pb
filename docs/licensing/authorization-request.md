@@ -31,7 +31,7 @@
 
 请核对最终代码清单和允许行为，特别是哪些内容**不在**范围内。只有相关权利人与被许可人
 另行签署的书面协议生效并满足约定条件后，才能依赖其中明示的授权。申请、回复、报价、
-付款或模板都不能替代该协议。没有平台链接例外，也不保证受理、报价或批准。请私下保存
+付款或模板都不能替代该协议。AGPL 下的 Mali 例外不随申请授予，也不保证受理、报价或批准。请私下保存
 正式协议、附件和对应版本凭据。范围变化时重新确认，原许可不会自动扩大。
 
 ## Step 1: Make a minimal public inquiry
@@ -68,7 +68,7 @@ inquiries separately.
 Check the final inventory and permitted acts, especially exclusions. Rely
 only on express terms once a separate written agreement with the relevant
 holders is signed, effective and its conditions met. An application, reply,
-quote, payment or template is no substitute. There is no platform-linking
-exception or guarantee of review, price or approval. Retain the executed
+quote, payment or template is no substitute. An application does not grant the
+AGPL Mali exception or guarantee review, price or approval. Retain the executed
 agreement, attachments and version evidence privately. Revisit changes in
 scope; coverage does not expand automatically.

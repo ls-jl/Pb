@@ -27,7 +27,7 @@
 
 ## AGPL 判断与处置
 
-[根许可](../../LICENSE)的 `AGPL-3.0-only OR LicenseRef-Pb-Alternative` 只适用于有权授权的 Pb 原创部分。未见覆盖本组合的独立书面授权，[无平台例外](../../LICENSING.md#L96)。以下依据 [GNU AGPLv3 原文](https://www.gnu.org/licenses/agpl-3.0.html)（[项目原件](../../LICENSES/AGPL-3.0-only.txt)，[OSI 全文](https://opensource.org/license/agpl-3.0)，[SPDX 版本](https://spdx.org/licenses/AGPL-3.0-only.html)）。
+旧包打包提交 `07dbb437` 中根许可的 `AGPL-3.0-only OR LicenseRef-Pb-Alternative` 只适用于有权授权的 Pb 原创部分。未见覆盖本组合的独立书面授权，该版本未附平台例外。后续源码的 [Mali 链接例外](../../LICENSES/Pb-Mali-Linking-Exception-1.0.txt) 不改变旧包审查结论。以下依据 [GNU AGPLv3 原文](https://www.gnu.org/licenses/agpl-3.0.html)（[项目原件](../../LICENSES/AGPL-3.0-only.txt)，[OSI 全文](https://opensource.org/license/agpl-3.0)，[SPDX 版本](https://spdx.org/licenses/AGPL-3.0-only.html)）。
 
 **不能仅按同介质汇编处理。** §5 允许分离、独立、非扩展且未组成更大程序的作品集合，集合也不得额外限制用户权利。通用接口、多进程和可替换实现值得考虑，但探针直链、专设转接库、同进程预加载及按名取符号说明存在专门配合；仅分目录、分进程或动态链接均不足以定性。须逐个程序复核。
 

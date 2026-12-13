@@ -15,6 +15,26 @@ SCOPES=('src','scripts','jsapi/src','jsapi/tests','jsapi/tools','chromium/shared
 SUFFIXES={'.c','.cc','.cpp','.h','.inc','.js','.mjs','.cjs','.sh','.py'}
 
 class ProjectLicenseTest(unittest.TestCase):
+    def test_mali_permission_is_separate_and_identical_in_project_notices(self):
+        name = 'LICENSES/Pb-Mali-Linking-Exception-1.0.txt'
+        permission = (ROOT/name).read_bytes()
+        prefix, agpl = (ROOT/'LICENSE').read_bytes().split(MARKER)
+        self.assertEqual(prefix.count(permission), 1)
+        self.assertIn(name.encode(), prefix)
+        self.assertEqual(agpl, (ROOT/'LICENSES/AGPL-3.0-only.txt').read_bytes())
+        self.assertIn(b'You may remove this additional permission', permission)
+        self.assertIn(b'confers no rights in the Designated Driver', permission)
+        self.assertNotIn(b'LicenseRef-Pb-Alternative', permission)
+        cla = (ROOT/'CLA.md').read_text()
+        self.assertIn('Version 1.1', cla)
+        self.assertIn(hashlib.sha256(permission).hexdigest(), cla)
+        for doc in ('LICENSING.md','LICENSING.zh-CN.md','CLA.md','CONTRIBUTING.md','COPYRIGHT'):
+            self.assertIn(name, (ROOT/doc).read_text(), doc)
+        for source in ('gpu/mali-api-wrapper.c','gpu/mali-gbm-compat.c','platform/pen-backend.c',
+                       'platform/pen-output-fence.h','runtime/pen-gpu-probe.c','runtime/pen-gpu-owner.cc',
+                       'runtime/gpu-launcher.sh','runtime/pen-supervisor.cc','runtime/pen-firmware-mali.h'):
+            self.assertIn(name, (ROOT/'chromium'/source).read_text()[:512], source)
+
     def test_complete_agpl_and_explicit_alternative_not_a_mit_grant(self):
         notice=(ROOT/'LICENSE').read_bytes()
         self.assertEqual(notice.count(MARKER),1)

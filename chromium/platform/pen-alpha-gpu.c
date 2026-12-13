@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative */
+/* AGPL section 7, Covered Pb Code only: LICENSES/Pb-Mali-Linking-Exception-1.0.txt */
 #define _GNU_SOURCE
 #include "pen-alpha-gpu.h"
 #include <EGL/eglext.h>

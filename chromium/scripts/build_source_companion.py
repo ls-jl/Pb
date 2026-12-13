@@ -30,7 +30,7 @@ ENGINE = delivery.RUNTIME + 'share/licenses/chromium-engine/'
 BLOCKERS = [
     'Verify contribution rights and review ambiguous BSD headers against upstream.',
     'Falcon/HaasUI SDK redistribution and platform linking remain unconfirmed.',
-    'Check the proprietary Mali grant and the combined work; no platform exception is supplied.',
+    'Check Mali driver terms and third-party rights independently of the limited Pb AGPL linking permission.',
     'Supply exact external sources, build and relink materials as applicable, including FFmpeg and LGPL libraries.',
     'Distribution, sandbox and device acceptance remain separate. This directory is private evidence only.',
 ]

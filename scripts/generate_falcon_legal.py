@@ -18,6 +18,7 @@ def render():
          'Pb 原创代码：AGPL-3.0-only OR LicenseRef-Pb-Alternative。可按 AGPLv3 使用、修改和再分发，无须事前批准。独立授权仅限有效书面协议明示的权利。除依法或另约提供的保证外，软件不提供担保。\n\n'
          'Eligible Pb code: AGPL version 3 only (including redistribution), or a separate written grant. No warranty except as required by law or agreed.'),
         ('AGPL-3.0-only', body('LICENSES/AGPL-3.0-only.txt')),
+        ('Mali 链接例外 / Mali exception', body('LICENSES/Pb-Mali-Linking-Exception-1.0.txt')),
         ('作者独立书面授权 / Alternative', body('LICENSES/LicenseRef-Pb-Alternative.txt')),
         ('第三方组件 / Third parties', 'Chromium、SDK、字体、驱动及其他组件保留各自许可。完整资料见浏览器「关于 → 开源许可与版权」或安装包 assets/pb-legal/。\n\n'
          'For the original third-party notices, see pb://licenses/ or assets/pb-legal/ in this package.'),

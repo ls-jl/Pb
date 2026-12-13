@@ -4,6 +4,9 @@ Copyright (c) 2026 ls-jl and the respective Pb copyright holders
 Eligible original Pb code only / 仅适用于符合条件的 Pb 原创代码：
 AGPL-3.0-only OR LicenseRef-Pb-Alternative
 
+AGPL option only, for Covered Pb Code / 仅 AGPL 路径下定义的受覆盖 Pb 代码：
+LICENSES/Pb-Mali-Linking-Exception-1.0.txt (AGPLv3 section 7 / 第 7 条附加许可)
+
 Rights remain with their respective holders. This notice identifies
 attribution, not a transfer of ownership or an additional grant. A file
 may contain both original and upstream work. Preserve the notices of all

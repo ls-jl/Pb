@@ -93,9 +93,21 @@ notices. This move does not relicense earlier copies. Chromium's extension
 engine and Pb's integration and management code remain in this repository,
 subject to their respective licenses.
 
-**Platform combinations.** No platform-linking exception is granted or
-proposed here. The Falcon/HaasUI host and proprietary Mali combination
-remains unresolved for AGPL binary distribution. Check the actual linkage,
+**Mali linking.** Only the AGPL option carries the removable section 7
+[Pb Mali Linking Exception 1.0](LICENSES/Pb-Mali-Linking-Exception-1.0.txt).
+It covers ls-jl's own original AGPL contributions in this distribution and
+other material expressly authorized by its holders. The designated driver
+may remain separately licensed without its source being required solely by
+this combination under the grant. Pb modifications, wrappers, shims and build
+scripts keep their applicable source and network obligations. Downstream
+authors may remove the permission or expressly extend it to their own changes
+when authorized. Earlier copies and other contributors' work are not automatically
+covered. The base SPDX expression identifies the two choices, not evidence
+of the additional permission. The separate written option is unchanged.
+
+**Other platforms and third parties.** No driver rights or exception for
+Falcon, kernel modules, firmware, codecs or unrelated libraries are granted.
+The permission does not change third-party terms. Check the actual linkage,
 third-party permissions, notices and source delivery before distribution.
 Private hosting, a separate Pb agreement or public source alone cannot
 clear the combination. Do not distribute if obligations conflict (section 12).

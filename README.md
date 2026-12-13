@@ -193,6 +193,8 @@ Helper 必须通过 `scripts/build_gpu_helpers.sh` 在新的 `GPU_BUILD_SOURCE`
 
 权利明确的 Pb 原创部分可任选 **AGPL-3.0-only** 或**另行取得书面授权**。
 后者仅限明确授予的范围，不是自动授权，也不限制 AGPL 路径。
+仅 AGPL 路径下的受覆盖 Pb 代码享有[可移除的 Mali 链接例外 1.0](LICENSES/Pb-Mali-Linking-Exception-1.0.txt)。
+该例外不授予驱动权利，不更改第三方许可，也不代表整包获准分发。
 见 [LICENSE](LICENSE)、[许可说明](LICENSING.zh-CN.md)、[贡献指南](CONTRIBUTING.md)。
 启动页许可入口和 `pb://licenses/` 均可离线查阅。新构建的对应源码按 AMR SHA256
 而非版本号匹配，参见[交付说明](chromium/source-delivery/README.md)。

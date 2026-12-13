@@ -13,6 +13,11 @@
     ],
     "limits": "Source provenance only. No relicensing, ownership determination or binary clearance. Unreviewed paths require manual review; a passing check means inventory freshness only.",
     "pb_expression": "AGPL-3.0-only OR LicenseRef-Pb-Alternative",
+    "agpl_additional_permission": {
+      "notice": "LICENSES/Pb-Mali-Linking-Exception-1.0.txt",
+      "section": 7,
+      "scope": "Covered Pb Code only, not a file-wide or third-party grant. Removable."
+    },
     "reuse_groups": [
       "pb-original",
       "pb-relocated"
@@ -59,7 +64,7 @@
       }
     ]
   },
-  "total": 3475,
+  "total": 3476,
   "counts": {
     "abi-review": 3,
     "artwork": 311,
@@ -90,7 +95,7 @@
     "periodic-data": 5,
     "pinyin-provenance": 5,
     "pinyin-resource": 2,
-    "project-notices": 13,
+    "project-notices": 14,
     "provenance": 23,
     "rockchip-patches": 10,
     "sdk-alibaba-notice": 20,
@@ -110,7 +115,8 @@
       "evidence": [
         "LICENSE",
         "LICENSING.md",
-        "COPYRIGHT"
+        "COPYRIGHT",
+        "LICENSES/Pb-Mali-Linking-Exception-1.0.txt"
       ],
       "expression": "AGPL-3.0-only OR LicenseRef-Pb-Alternative"
     },
@@ -120,7 +126,8 @@
         "chromium/shared/source-origins.json",
         "THIRD_PARTY_LICENSES.md",
         "LICENSE",
-        "COPYRIGHT"
+        "COPYRIGHT",
+        "LICENSES/Pb-Mali-Linking-Exception-1.0.txt"
       ],
       "expression": "AGPL-3.0-only OR LicenseRef-Pb-Alternative"
     },
@@ -230,7 +237,8 @@
         "docs/licensing/penchat-scope.json",
         "docs/licensing/penchat-scope.md",
         "LICENSE",
-        "THIRD_PARTY_LICENSES.md"
+        "THIRD_PARTY_LICENSES.md",
+        "LICENSES/Pb-Mali-Linking-Exception-1.0.txt"
       ],
       "expression": "AGPL-3.0-only OR LicenseRef-Pb-Alternative"
     },
@@ -434,6 +442,7 @@
         "LICENSING.md",
         "COPYRIGHT",
         "LICENSES/AGPL-3.0-only.txt",
+        "LICENSES/Pb-Mali-Linking-Exception-1.0.txt",
         "LICENSES/LicenseRef-Pb-Alternative.txt"
       ]
     },
@@ -467,23 +476,23 @@
     },
     "AGENTS.md": {
       "group": "documentation",
-      "sha256": "d3f1bc86b686e6c8d12bd20c661b4234852ccbcf4d88df73b43e8d6fd6080252"
+      "sha256": "fd0a5a7e72d155482afcf61b60bee4cb287be88c2457448eb02e8ecf5dca483a"
     },
     "CLA.md": {
       "group": "documentation",
-      "sha256": "fa528f0a5bd6de569bbeef9deac3c251a8a3e0e2c6986f576d30a407a071771b"
+      "sha256": "bbc1ad6ab1a2b0826d4384710874589658d23250dea90438fe8b68d7d11ca105"
     },
     "CONTRIBUTING.md": {
       "group": "documentation",
-      "sha256": "96571f491b57fbfbf4315992254798e3f05162327489ae78fc33f860b9bd2959"
+      "sha256": "550c1044eff47617aa3e31291b4fd0f38bccc1eb26a294a6424c739188a0e54a"
     },
     "COPYRIGHT": {
       "group": "project-notices",
-      "sha256": "1146f390bcca77d33cc12a6c6a7d09f1cd61f9882572a96da775afeddcffba13"
+      "sha256": "83c1ee41835e24675abe3dde4ee1643666677cfb9c1ceab671979f506f494ad0"
     },
     "LICENSE": {
       "group": "project-notices",
-      "sha256": "f86716a5cca9161d3a13802ccecb4516c5ea2fcb5a2bbb0dfb5eaf92900c6b6e"
+      "sha256": "0a3ac6536127f5c8b0a671f7f3a66fa70d76509ac97ebb21ad3b225367f10468"
     },
     "LICENSES/AGPL-3.0-only.txt": {
       "group": "project-notices",
@@ -493,13 +502,17 @@
       "group": "project-notices",
       "sha256": "c3865818c5c31d30c938703263d380d7596cd6c9c4902ad46e359db1cb947be0"
     },
+    "LICENSES/Pb-Mali-Linking-Exception-1.0.txt": {
+      "group": "project-notices",
+      "sha256": "daae3fd2472e0af0d5743b3d88b184181168855fbb9fd281a4d08130f69847fa"
+    },
     "LICENSING.md": {
       "group": "project-notices",
-      "sha256": "a2aeda06bfe164f28566e402b8a1b71223d6a2b8deab34e49bb68a47115f1abd"
+      "sha256": "f5ac66304a6162d2b5b66a504a9f0409c0b62235094108a024c42d1c1957bfff"
     },
     "LICENSING.zh-CN.md": {
       "group": "project-notices",
-      "sha256": "dec943ef2f46d9b601c470e94d8a4da2887fad5e3e17a6c20a4c7b6ff576acf5"
+      "sha256": "dac4cf0e58f58d6159f480ac4215453c8546454ec515d45f7c91af0cdaa161d0"
     },
     "PRODUCT.md": {
       "group": "documentation",
@@ -507,11 +520,11 @@
     },
     "README.en.md": {
       "group": "documentation",
-      "sha256": "3c7b0505aadd958fcd59f1e56d5536e016b592b35832e5c68f73011b2af63b82"
+      "sha256": "4f654103d45f297fb9d45605a755d65b9ef5eb6cca251160b4182b841b06215d"
     },
     "README.md": {
       "group": "documentation",
-      "sha256": "018d6aeccf650506fd85e6453e2845b89f67fe005f576f527f17c882dd743b22"
+      "sha256": "caf3e8b3bde19f57f7d735988dbf045340c354ae41c5a5ce4e54cd0ec342b0e9"
     },
     "REUSE.toml": {
       "group": "project-notices",
@@ -523,7 +536,7 @@
     },
     "THIRD_PARTY_LICENSES.md": {
       "group": "project-notices",
-      "sha256": "71197c5b62f4428327dccc89ac8776a5f60fc17e328bfa75e8d01a531e76847f"
+      "sha256": "665d4c29b2827fee2d3ee75c8a663afba9591ebf71ea3043bfdbe4598dcbc34b"
     },
     "TRADEMARKS.md": {
       "group": "documentation",
@@ -2229,11 +2242,11 @@
     },
     "chromium/gpu/mali-api-wrapper.c": {
       "group": "pb-relocated",
-      "sha256": "4eea5eca7d01e40c41eba7cae53c5c364dfc06b681b6d836adeb1dc625028a4f"
+      "sha256": "6a2accf30de4ae31e9e5e6e3470474c2fc35be99b70948b461908ed03ca0953c"
     },
     "chromium/gpu/mali-gbm-compat.c": {
       "group": "pb-relocated",
-      "sha256": "e7c4cfe695dd078ba682b6e7a468e9d5afd102e8b7d37e7b3f19f937de2d33fa"
+      "sha256": "e4a41b72f99d2d683caaf9eea0d1c5993dcc77d1242eafc6b647d8dec466f56f"
     },
     "chromium/gpu_owner_inputs.py": {
       "group": "pb-tools-unreviewed",
@@ -3197,7 +3210,7 @@
     },
     "chromium/pb_legal.py": {
       "group": "pb-original",
-      "sha256": "fc19d786fefe930267ea4635a645c503b81ff805aa6f78416f135d29a508e25c"
+      "sha256": "4c5760b1ce11142cd4c51fe6ac49cba19be4acd7e48ec82f08d4ebb8252d7e78"
     },
     "chromium/pinyin_inputs.py": {
       "group": "pb-tools-unreviewed",
@@ -3293,15 +3306,15 @@
     },
     "chromium/platform/pen-alpha-context.c": {
       "group": "pb-original",
-      "sha256": "cbc8efdd0fc69a742250833fa708800d257b77a9600d5b68da0409f9e421b9d0"
+      "sha256": "e01743759e9e0df357b391025bbcafbee182f0b4556a59edde329432290eaaf8"
     },
     "chromium/platform/pen-alpha-gpu.c": {
       "group": "pb-original",
-      "sha256": "aa95ab91d6ed35e8e17eab6b1a5ecec431b6246fb751415aa7fa7b5dbc4d7ead"
+      "sha256": "992b9e0b6969e8d1961c2b4db0a91e4aa3c4906ca88b13cb034a5c55aff1057d"
     },
     "chromium/platform/pen-alpha-gpu.h": {
       "group": "pb-original",
-      "sha256": "638d33f515192895a4b0e2d88afe39139530d91f9c2f8adc89527e66e5ca69f9"
+      "sha256": "e1d1f9c4ef47670f44aec6b9696ea9b7edd6b3bc4a6166575f430ce4e43ab027"
     },
     "chromium/platform/pen-alpha-scan.h": {
       "group": "pb-original",
@@ -3321,7 +3334,7 @@
     },
     "chromium/platform/pen-backend.c": {
       "group": "pb-original",
-      "sha256": "982df43f5ef4782d5bdda40123f6a3c042b3455b0ebb977ce7bf8d52a06d64e1"
+      "sha256": "461b4773f6b7df068c222424fdd63b7f1fecd123b49b692658acd1052819d115"
     },
     "chromium/platform/pen-cached-gem.c": {
       "group": "pb-original",
@@ -3337,7 +3350,7 @@
     },
     "chromium/platform/pen-copy-client.c": {
       "group": "pb-original",
-      "sha256": "05d80a3f45c2fc000acaaf518676c234d74ed63ed8808d78fe2f92416730b00a"
+      "sha256": "a69c2e55641d559843b910181b205544e1f7a4960f25c782877d7317b50095ba"
     },
     "chromium/platform/pen-copy-client.h": {
       "group": "pb-original",
@@ -3421,7 +3434,7 @@
     },
     "chromium/platform/pen-output-fence.h": {
       "group": "pb-original",
-      "sha256": "9cfec57ce4d0af1ee13566604985fd3754b890e6c6577d054955590ad11de11d"
+      "sha256": "a24003403bc66d62995e314a6627d6a5ede5172e742cac98e16f8813de3a45ef"
     },
     "chromium/platform/pen-parent.c": {
       "group": "pb-original",
@@ -3461,7 +3474,7 @@
     },
     "chromium/platform/pen-rotation.c": {
       "group": "pb-original",
-      "sha256": "4c1b26318036698b64b7c07b22e1ae09a48aa18f32d7e40433977a64fd0762bd"
+      "sha256": "a1cdcd3bac71b83590680046f0a998ead087dfc4e92c1732f2a0390a5d93b305"
     },
     "chromium/platform/pen-rotation.h": {
       "group": "pb-original",
@@ -3565,7 +3578,7 @@
     },
     "chromium/runtime/gpu-launcher.sh": {
       "group": "pb-candidate-unreviewed",
-      "sha256": "b50897aed1ea6301b0b052b95e796000a721512be9be118249e82bf2d05fdef8"
+      "sha256": "8e9c742c30cce9c8fc30f5307281a04760ec32bb0341592868328ee61f99e8d4"
     },
     "chromium/runtime/gpu-session.sh": {
       "group": "pb-original",
@@ -3585,7 +3598,7 @@
     },
     "chromium/runtime/pen-firmware-mali.h": {
       "group": "pb-original",
-      "sha256": "210c2a8c273294ba0f1e076efa5e9e17284875718c011357f9339664672fde43"
+      "sha256": "82e5bed280550c85aa8d1e2bdd60392b6d00f04e51582ec3bfea286bb6579ef1"
     },
     "chromium/runtime/pen-gbm-allocation-trace.c": {
       "group": "pb-original",
@@ -3601,11 +3614,11 @@
     },
     "chromium/runtime/pen-gpu-owner.cc": {
       "group": "pb-original",
-      "sha256": "29534ba2960627cbdf35e059668f8f9c202d5a85596393f698928baacf24e838"
+      "sha256": "f80f32b80012f0e5586d169ab8ae2c168042086bac59a6da878651fa9eba0950"
     },
     "chromium/runtime/pen-gpu-probe.c": {
       "group": "pb-original",
-      "sha256": "802170be89fe7dc1c962d899187c9eb8a01fd749d84d0b16265d3becda031fae"
+      "sha256": "6095ca5e7531d5521bee27ef04f79cf3cef0280337b3dde0a3db91a2c2d0c401"
     },
     "chromium/runtime/pen-gpu-stock-profile.h": {
       "group": "pb-original",
@@ -3633,7 +3646,7 @@
     },
     "chromium/runtime/pen-mali-profile.h": {
       "group": "pb-original",
-      "sha256": "8c9a9acdafdff8e66a6fa353fca3a25c90ce85b9673287437e005587579ee927"
+      "sha256": "7527fa5d4424731845d3a4fa754cbfb38d9d556898873c70ac5f1b1781fc7083"
     },
     "chromium/runtime/pen-memory-safety.h": {
       "group": "pb-original",
@@ -3645,7 +3658,7 @@
     },
     "chromium/runtime/pen-platform-startup.h": {
       "group": "pb-original",
-      "sha256": "1cf96d1bd1e8eca6ba096d606b64ef65ca38cd4d76712ce0965ce07b1712e3d6"
+      "sha256": "6646ff3b20a3b7b4b4ba96399a8437da8faa7af4102e3a42faa78d5a6c3c97e6"
     },
     "chromium/runtime/pen-session-swap.h": {
       "group": "pb-original",
@@ -3661,7 +3674,7 @@
     },
     "chromium/runtime/pen-supervisor.cc": {
       "group": "pb-original",
-      "sha256": "e0bf487a173762fac08aa613e2a7f64846c2fd663643ba28870a68b6c457e02c"
+      "sha256": "307210c7d2d4eeabd8d2ff26445e6b20e3fc91abf107f800fd5cbac2c89edb48"
     },
     "chromium/runtime/pen-system-heap-profile.h": {
       "group": "pb-original",
@@ -3737,7 +3750,7 @@
     },
     "chromium/scripts/build_source_companion.py": {
       "group": "pb-original",
-      "sha256": "e940b1b6051657bcb5f9f0e5fb886aff9ab21e76ae7280d47805cb2347e5e131"
+      "sha256": "9102587e0870e355948d673ed4f7a552acc4e255fbafe6b5ba1b687f0640c84b"
     },
     "chromium/scripts/build_system_heap.py": {
       "group": "pb-tools-unreviewed",
@@ -9285,7 +9298,7 @@
     },
     "chromium/tests/test_project_license.py": {
       "group": "pb-tests-unreviewed",
-      "sha256": "5bb77fc81e71196db9c6eec242ca6ed38d3830932bd597a6d7974374181f0299"
+      "sha256": "9a66f98b6da798932f0644f59e1d89f5a4d7384ae387d290a7105f3cd4906dc5"
     },
     "chromium/tests/test_protocol_inputs.py": {
       "group": "pb-tests-unreviewed",
@@ -10229,15 +10242,15 @@
     },
     "docs/licensing/alternative-license-policy.md": {
       "group": "project-notices",
-      "sha256": "d53aa2a5bdbc7b01d60940c0b3545787b4719d3af0cfee3c9f951402fcec2428"
+      "sha256": "12e9112a054f0d7db095ca0c40d2919b584fd82dee60fb96c7cf5cfd96155d4c"
     },
     "docs/licensing/alternative-license-template.md": {
       "group": "project-notices",
-      "sha256": "5b4a41f050cc321f7ff8627523b0b43bd54f9d60fb774afe943aea5376995c62"
+      "sha256": "03395d153797c736120f0d1d967668e0ef86288350842b9ce6a55ad064c76411"
     },
     "docs/licensing/authorization-request.md": {
       "group": "project-notices",
-      "sha256": "60d7ec3b31408018c90dab00e4536199a073ed582437a18292793be180a7dc9e"
+      "sha256": "da6ea8ff82c42cac472e0648f2af7c792399f8576478911623ae4fea4c7fb8ae"
     },
     "docs/licensing/chromium-attribution.json": {
       "group": "historical-evidence",
@@ -10285,7 +10298,7 @@
     },
     "docs/licensing/mali-combination-3c1a49d7.md": {
       "group": "documentation",
-      "sha256": "0340591286f8b75618077f922e725ad91d89b01fa13229d839f6b54207a8c375"
+      "sha256": "635b14fe29fd1d76c95293428968e94130ae7eef8af90664f3da49b8a0fd28ce"
     },
     "docs/licensing/mali-combination.json": {
       "group": "historical-evidence",
@@ -10293,7 +10306,7 @@
     },
     "docs/licensing/mali-combination.md": {
       "group": "documentation",
-      "sha256": "84c05e39b27f3ff4788c6135be3241612c02c98de5cb9b52abe623fa774a85ee"
+      "sha256": "73b17962eec9386f1fbceb1b9a0f3ef3f6abef52757a25284252c2b559a837ab"
     },
     "docs/licensing/penchat-scope.json": {
       "group": "provenance",
@@ -11029,11 +11042,11 @@
     },
     "scripts/generate_copyright_scope.py": {
       "group": "pb-original",
-      "sha256": "7a7b0b3da75be1913e19f1783ae89335cc003130e90810f21ef074edbbbf4317"
+      "sha256": "6a0c9e9bdca48cbd0f553cd0d9ed77788bb10ed0c030dd4063af6206f50f5b5e"
     },
     "scripts/generate_falcon_legal.py": {
       "group": "pb-original",
-      "sha256": "ff30d659b520e1567246461b8ea31dbbc7594bbcbfe08e4d6e665781faebd6c2"
+      "sha256": "bcab63d873a3aca239c1c3aebfc09f1fe8025a25d634f27ac71417c6dd6a0b76"
     },
     "scripts/generate_periodic_chart.py": {
       "group": "pb-tools-unreviewed",
@@ -11137,7 +11150,7 @@
     },
     "scripts/test_copyright_scope.py": {
       "group": "pb-original",
-      "sha256": "f8791c015c0636d2b5df4e7004e768339df953b5da62e073a352bbcc8f9bcbf1"
+      "sha256": "b9e0cbf61374e56654ebe116aba0ae9efaf156b837fa4a27521d30eeae3c503e"
     },
     "scripts/test_display_resolver.mjs": {
       "group": "pb-tests-unreviewed",
@@ -11149,7 +11162,7 @@
     },
     "scripts/test_falcon_legal.mjs": {
       "group": "pb-tests-unreviewed",
-      "sha256": "9d934fc490fe851ac665452a905d2ed8163953edd2300a12966ef817fc178a1f"
+      "sha256": "0b346626d8c23321ab082696a37e00009cbd4bd4e1bc1eeeb1d90f417edbb5cd"
     },
     "scripts/test_frame_hidden_return.mjs": {
       "group": "pb-tests-unreviewed",
@@ -11233,7 +11246,7 @@
     },
     "scripts/test_public_archive_policy.py": {
       "group": "pb-tests-unreviewed",
-      "sha256": "fce91bfd2257acae83484f1c71eeeb4ea7ac58209e82bf9b5c479537ab67f1d4"
+      "sha256": "70e9762dbc4eaad61445a0ca168c5399c196f0ffe7cb74166eac3d3f4ce57add"
     },
     "scripts/test_sanitizers.sh": {
       "group": "pb-tests-unreviewed",
@@ -12541,7 +12554,7 @@
     },
     "src/data/pb-legal.js": {
       "group": "project-notices",
-      "sha256": "a2e3654f55e4d50bb9da366565c171381e09abd088ed935ba16490837f3f1d52"
+      "sha256": "45fe46efe24fe4dcfc1ae4c9eb2d15d0e8913f5fedf67f9fed6534bc837591c7"
     },
     "src/data/periodic-chart.js": {
       "group": "periodic-data",

@@ -11,6 +11,7 @@ from package_inputs import read, relative
 PREFIX = 'assets/pb-legal/'
 RUNTIME = 'assets/browser-runtime/'
 ENGINE = 'share/licenses/chromium-engine/'
+MALI_PERMISSION = 'LICENSES/Pb-Mali-Linking-Exception-1.0.txt'
 LIMIT = 8 * 1024**2
 DOCUMENTS = (
     ('project', 'Pb / 双授权声明及完整许可', 'LICENSE'),
@@ -18,6 +19,7 @@ DOCUMENTS = (
     ('project', 'Pb / 许可说明', 'LICENSING.zh-CN.md'),
     ('project', 'Pb / Licensing overview', 'LICENSING.md'),
     ('project', 'GNU AGPL-3.0-only', 'LICENSES/AGPL-3.0-only.txt'),
+    ('project', 'AGPL 第 7 条 · Mali 链接例外 / Mali linking exception 1.0', MALI_PERMISSION),
     ('alternative', 'Pb / 独立书面授权 · Written grant', 'LICENSES/LicenseRef-Pb-Alternative.txt'),
     ('third-party', '第三方组件说明 / Third-party components', 'THIRD_PARTY_LICENSES.md'),
     ('third-party', 'Falcon 前端与元素周期表 / Frontend and periodic table', 'licenses/frontend/NOTICE.txt'),
@@ -75,10 +77,13 @@ def legal_assets(project, runtime_paths, read_runtime):
                             version=release, sha256=digest))
         result[PREFIX+'texts/'+digest+'.txt'] = text
 
+    permission = read(project, MALI_PERMISSION)
+    if read(project, 'LICENSE').partition(b'----- BEGIN AGPL-3.0-only TEXT -----')[0].count(permission) != 1:
+        raise ValueError('Mali linking permission differs from Pb license preamble')
     for section, title, path in DOCUMENTS:
         raw = read(project, path)
         add(section, title, raw, version if section in ('project','alternative') else '')
-        if path in ('LICENSE', 'LICENSING.md', 'LICENSING.zh-CN.md', 'THIRD_PARTY_LICENSES.md', 'COPYRIGHT'):
+        if path in ('LICENSE', MALI_PERMISSION, 'LICENSING.md', 'LICENSING.zh-CN.md', 'THIRD_PARTY_LICENSES.md', 'COPYRIGHT'):
             result[PREFIX+path] = raw
     add('vendor', 'SDK / Alibaba · AOSP · Apple · QuickJS · Dropbox', sdk_notices(project))
     add('alternative', '联系作者 / Contact', (

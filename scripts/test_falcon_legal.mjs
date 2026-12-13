@@ -13,6 +13,9 @@ const { legalPages } = await import(dataUrl)
 const loadReader = url => import(moduleUrl(read('src/utils/falcon-legal.js').replace('../data/pb-legal.js', url)))
 const reader = await loadReader(dataUrl)
 assert.ok(legalPages.length > 0)
+for (const file of ['AGPL-3.0-only.txt', 'Pb-Mali-Linking-Exception-1.0.txt', 'LicenseRef-Pb-Alternative.txt']) {
+  assert.equal(legalPages.filter(page => page.text === read('LICENSES/' + file)).length, 1, file)
+}
 assert.deepEqual(reader.legalTitles, legalPages.map(section => section.title))
 
 // Exercise forced breaks as well as natural ones, including CRLF and surrogate pairs.
