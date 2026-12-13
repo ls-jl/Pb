@@ -15,7 +15,7 @@
     },
     {
       "name": "Falcon / HaasUI SDK",
-      "scope": "jqutil-example-v6 snapshot. Per-file declarations, mixed upstream and vendor notices, and missing grants tracked separately. No SDK-wide redistribution or linking clearance.",
+      "scope": "jqutil-example-v6 snapshot retained in source. No SDK-wide license found. Excluded from both Pb licenses. Preserve individual terms and notices. Informational disclosure, not a redistribution grant.",
       "evidence": [
         "licenses/falcon-sdk/README.md",
         "licenses/falcon-sdk/source-lock.json",

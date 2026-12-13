@@ -1,0 +1,171 @@
+{
+  "amr_sha256": "3e75a9279b2f9be755ef9782a174eacc7baebe905d985883d52d55a0f55fd748",
+  "revision": "5ebe169716feb478b215b5537de70956fa1f6cb2",
+  "source_index_sha256": "c15f442d84598f151aa2a6f9334bf859e831c3940f0f16d57c991d8132054140",
+  "files": 209,
+  "supplement_sha256sums": "0c147ec70d1b57a8b3965c4b72fe04a9d1f68a267bc92b71eafa49947c32d655",
+  "ffmpeg": {
+    "ffmpeg": "ad41607c61898cf7150e0fb20fe4bbabd44922a3",
+    "ffmpeg_source_files": 10808,
+    "llvm_package": "llvmorg-23-init-10931-g20b6ec66-11",
+    "llvm": {
+      "clang": "0001eafa8314c3448b8be72836bb40f6512c4828de275983737d11a081ae6077",
+      "ld.lld": "1e469c81b29d741d7ff7a6ff776c2f7378ec43935c4bb4a96fc7f9b505a50528",
+      "llvm-ar": "e847bf9508c9385a7825f7bccb5cef21a45d8a1934bec31ba551a701ab2744d2",
+      "llvm-strip": "df975f5108e36c05d310df7f52c8f795639cbc1508424672588c88cf41e5a1e2"
+    },
+    "config": {
+      "GPL": 0,
+      "NONFREE": 0,
+      "VERSION3": 0
+    },
+    "unstripped_sha256": "103ea224612b478405b00b227e124732cd13ac7c2fdec8277901a79787c2ba23",
+    "pen_browser_sha256": "00961aa3430b8b9a6af99f12243de3ba590b952a560f161e511803117cd83059"
+  },
+  "native": {
+    "objects": 9140,
+    "manifest": "66c52f9cf6c370f9d8b77587835b6a75f489cdaf90a6f20fb7227cd5bc821079",
+    "kit_manifest": "a22958e94fe449e40c55190b3305af31c5d667c332458db1e78ab28b8033fc79",
+    "archive": "18e716aac49e7b5958647b459c7493f980c804d04c2d436b1077d537fe47ab73"
+  },
+  "tests": {
+    "original": {
+      "amr_sha256": "3e75a9279b2f9be755ef9782a174eacc7baebe905d985883d52d55a0f55fd748",
+      "objects": 283,
+      "modified_source_allowed": false,
+      "matches_original": true,
+      "pen_browser_sha256": "00961aa3430b8b9a6af99f12243de3ba590b952a560f161e511803117cd83059"
+    },
+    "modified": {
+      "amr_sha256": "3e75a9279b2f9be755ef9782a174eacc7baebe905d985883d52d55a0f55fd748",
+      "objects": 283,
+      "modified_source_allowed": true,
+      "matches_original": false,
+      "pen_browser_sha256": "c3c35acf3e0a115740ac338e12106251e4b4981e4e91ea4d5f4d7cebd8d47a5b"
+    },
+    "native_original": {
+      "amr_sha256": "3e75a9279b2f9be755ef9782a174eacc7baebe905d985883d52d55a0f55fd748",
+      "objects": 283,
+      "modified_source_allowed": false,
+      "matches_original": true,
+      "pen_browser_sha256": "00961aa3430b8b9a6af99f12243de3ba590b952a560f161e511803117cd83059",
+      "native_objects": 5,
+      "native_matched": 5,
+      "selected": [
+        "obj/third_party/blink/renderer/core/core/html_div_element.o",
+        "obj/third_party/speech-dispatcher/speech-dispatcher/libspeechd.o",
+        "obj/third_party/wayland-protocols/gtk_primary_selection_protocol/gtk-primary-selection-protocol.o",
+        "obj/third_party/wayland-protocols/org_kde_kwin_appmenu/appmenu-protocol.o",
+        "obj/third_party/wayland-protocols/xdg_shell_protocol/xdg-shell-protocol.o"
+      ],
+      "changed_sources": []
+    },
+    "native_modified": {
+      "amr_sha256": "3e75a9279b2f9be755ef9782a174eacc7baebe905d985883d52d55a0f55fd748",
+      "objects": 283,
+      "modified_source_allowed": false,
+      "matches_original": false,
+      "pen_browser_sha256": "cf93cf9095331d4a19b692bc34c0989995059d9e75470370e71591fdde75a958",
+      "native_objects": 39,
+      "native_matched": 38,
+      "selected": [
+        "obj/third_party/blink/renderer/core/core/html_div_element.o",
+        "obj/third_party/speech-dispatcher/speech-dispatcher/libspeechd.o",
+        "obj/third_party/wayland-protocols/gtk_primary_selection_protocol/gtk-primary-selection-protocol.o",
+        "obj/third_party/wayland-protocols/org_kde_kwin_appmenu/appmenu-protocol.o",
+        "obj/third_party/wayland-protocols/xdg_shell_protocol/xdg-shell-protocol.o",
+        "obj/third_party/wayland-protocols/alpha_compositing_protocol/alpha-compositing-unstable-v1-protocol.o",
+        "obj/third_party/wayland-protocols/color_management_protocol/color-management-v1-protocol.o",
+        "obj/third_party/wayland-protocols/content_type_protocol/content-type-v1-protocol.o",
+        "obj/third_party/wayland-protocols/cursor_shape_protocol/cursor-shape-v1-protocol.o",
+        "obj/third_party/wayland-protocols/extended_drag/extended-drag-unstable-v1-protocol.o",
+        "obj/third_party/wayland-protocols/fractional_scale_protocol/fractional-scale-v1-protocol.o",
+        "obj/third_party/wayland-protocols/idle_inhibit_protocol/idle-inhibit-unstable-v1-protocol.o",
+        "obj/third_party/wayland-protocols/keyboard_extension_protocol/keyboard-extension-unstable-v1-protocol.o",
+        "obj/third_party/wayland-protocols/keyboard_shortcuts_inhibit_protocol/keyboard-shortcuts-inhibit-unstable-v1-protocol.o",
+        "obj/third_party/wayland-protocols/linux_dmabuf_protocol/linux-dmabuf-unstable-v1-protocol.o",
+        "obj/third_party/wayland-protocols/linux_drm_syncobj_protocol/linux-drm-syncobj-v1-protocol.o",
+        "obj/third_party/wayland-protocols/linux_explicit_synchronization_protocol/linux-explicit-synchronization-unstable-v1-protocol.o",
+        "obj/third_party/wayland-protocols/org_kde_kwin_idle/idle-protocol.o",
+        "obj/third_party/wayland-protocols/pointer_constraints_protocol/pointer-constraints-unstable-v1-protocol.o",
+        "obj/third_party/wayland-protocols/pointer_gestures_protocol/pointer-gestures-unstable-v1-protocol.o",
+        "obj/third_party/wayland-protocols/presentation_time_protocol/presentation-time-protocol.o",
+        "obj/third_party/wayland-protocols/primary_selection_protocol/primary-selection-unstable-v1-protocol.o",
+        "obj/third_party/wayland-protocols/relative_pointer_protocol/relative-pointer-unstable-v1-protocol.o",
+        "obj/third_party/wayland-protocols/single_pixel_buffer/single-pixel-buffer-v1-protocol.o",
+        "obj/third_party/wayland-protocols/tablet_protocol/tablet-unstable-v2-protocol.o",
+        "obj/third_party/wayland-protocols/text_input_extension_protocol/text-input-extension-unstable-v1-protocol.o",
+        "obj/third_party/wayland-protocols/text_input_protocol/text-input-unstable-v1-protocol.o",
+        "obj/third_party/wayland-protocols/text_input_protocol/text-input-unstable-v3-protocol.o",
+        "obj/third_party/wayland-protocols/viewporter_protocol/viewporter-protocol.o",
+        "obj/third_party/wayland-protocols/wayland_drm_protocol/wayland-drm-protocol.o",
+        "obj/third_party/wayland-protocols/xdg_activation/xdg-activation-v1-protocol.o",
+        "obj/third_party/wayland-protocols/xdg_decoration_protocol/xdg-decoration-unstable-v1-protocol.o",
+        "obj/third_party/wayland-protocols/xdg_foreign/xdg-foreign-unstable-v1-protocol.o",
+        "obj/third_party/wayland-protocols/xdg_foreign/xdg-foreign-unstable-v2-protocol.o",
+        "obj/third_party/wayland-protocols/xdg_output_protocol/xdg-output-unstable-v1-protocol.o",
+        "obj/third_party/wayland-protocols/xdg_shell_protocol/xdg-shell-unstable-v6-protocol.o",
+        "obj/third_party/wayland-protocols/xdg_toplevel_drag_protocol/xdg-toplevel-drag-v1-protocol.o",
+        "obj/third_party/wayland-protocols/xdg_toplevel_icon_protocol/xdg-toplevel-icon-v1-protocol.o",
+        "obj/third_party/wayland-protocols/xx_session_management_protocol/xx-session-management-v1-protocol.o"
+      ],
+      "changed_sources": [
+        "source/third_party/blink/renderer/core/html/html_div_element.cc"
+      ]
+    },
+    "mpp_original": {
+      "amr_sha256": "3e75a9279b2f9be755ef9782a174eacc7baebe905d985883d52d55a0f55fd748",
+      "output": {
+        "lib/libpen_mpp.so.1": "7675c9cf81610ad7e47f6f90e448cfe762b55f1eec8124c3d2df9904094f848f",
+        "lib/libpen_mpp_encoder.so.2": "8ce0ff19252a38d42462677de53a8410480c0b58b14bcdf020d3991f2d66a93f",
+        "lib/librockchip_mpp.so.1": "11fb1a8b81fee4b6003b040362c6b221e4cad17e0c61f68afcac4ea4a50d87e0"
+      },
+      "matches": {
+        "lib/libpen_mpp.so.1": true,
+        "lib/libpen_mpp_encoder.so.2": true,
+        "lib/librockchip_mpp.so.1": true
+      },
+      "patches": [],
+      "installed_on_device": false
+    },
+    "mpp_modified": {
+      "amr_sha256": "3e75a9279b2f9be755ef9782a174eacc7baebe905d985883d52d55a0f55fd748",
+      "output": {
+        "lib/libpen_mpp.so.1": "7675c9cf81610ad7e47f6f90e448cfe762b55f1eec8124c3d2df9904094f848f",
+        "lib/libpen_mpp_encoder.so.2": "8ce0ff19252a38d42462677de53a8410480c0b58b14bcdf020d3991f2d66a93f",
+        "lib/librockchip_mpp.so.1": "622ccd4f0354dca67d5fe0445ca7a91acfd9f780c7a8a331b8914d530e603444"
+      },
+      "matches": {
+        "lib/libpen_mpp.so.1": true,
+        "lib/libpen_mpp_encoder.so.2": true,
+        "lib/librockchip_mpp.so.1": false
+      },
+      "patches": [
+        "270f1f153b7378a4fe4132d44d77a187ab5b311421923d04779a559e81cdd6c3"
+      ],
+      "installed_on_device": false
+    },
+    "ffmpeg_marker": {
+      "marker": "PB-3E75A927-LGPL-RELINK:",
+      "original": false,
+      "modified": true
+    },
+    "blink_marker": {
+      "marker": "pb3e75a927-lgpl-middle",
+      "original": false,
+      "modified": true
+    },
+    "mpp_marker": {
+      "marker": "PB-3E75A927-MPP:",
+      "original": false,
+      "modified": true
+    }
+  },
+  "limits": {
+    "public_release_approved": false
+  },
+  "debian_manifest": "477d6bd0b768c86e4e95d14cf8c6158543a091b75b18b44cac023021922e2eec",
+  "linked_manifest": "2424e182b82707917c1afaae912d88849ab2c52cb07cdf16e479954f24f6faf6",
+  "kit": "cbe42fdca6e403110d55543786b75b664a0049438eeb9c9e7d3b89a00efd7712",
+  "ffmpeg_source": "5723843de359e7e5ebc1b6887ac3f8d700ea5d5f2037850f3e68204e77fa92e7"
+}

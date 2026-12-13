@@ -195,6 +195,8 @@ EXACT = {
                      'docs/licensing/mali-combination.json', 'docs/licensing/linked-source.json', ORIGINS,
                      'docs/licensing/mali-combination-3c1a49d7.json',
                      'docs/licensing/linked-source-3c1a49d7.json',
+                     'docs/licensing/mali-combination-3e75a927.json',
+                     'docs/licensing/linked-source-3e75a927.json',
                      'chromium/tests/fixtures/project-history-baselines.json',
                      'chromium/tests/fixtures/async-panel-baseline.json'), 'historical-evidence'),
     **dict.fromkeys((PENCHAT, 'docs/licensing/third-party-components.json', 'chromium/sources.json',

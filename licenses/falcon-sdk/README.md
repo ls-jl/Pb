@@ -1,5 +1,9 @@
 # Falcon / HaasUI JSAPI: sources and scope
 
+未找到覆盖整个 Falcon SDK 的许可。原文件随源码保留，不属于 Pb 的 AGPL-3.0-only
+或作者单独书面授权范围。各文件原有许可与署名不变，未注明许可不表示可以任意使用。
+项目对此作信息披露，不把整体许可缺失单独作为发布拦截项；来源和完整性校验仍保留。
+
 **No blanket SDK grant has been verified.** The SDK is not Pb original code.
 Individual upstream terms remain in force. No platform linking exception is
 granted. See [the file lock](source-lock.json) and the [full inventory](../../docs/licensing/copyright-scope.json).
@@ -85,6 +89,3 @@ python3 -B scripts/generate_copyright_scope.py --check --sdk-archive /path/to/jq
   匹配 40 份，均未见可覆盖其余文件的顶层授权。
   [另一模板](https://github.com/Magniswan/haasui-falcon-app/blob/77a829420698042e3e8a083e03beed3784a89740/LICENSE.md)
   匹配 76 份，且明确将第三方 SDK 排除在项目默认许可之外。
-- 向该 SDK 的权利人核实版本、源码修改和公开再分发、随 AMR 分发已链接对象的权利及附带条件。
-  优先核对 14 份 JQ 实现、jqbson 改写和实际依赖的头文件。没有取得依据前保持未决；
-  不能以 Pb 双授权、他人仓库的许可证或可下载这一事实代替。

@@ -12,6 +12,9 @@ import zipfile
 RECORD = Path(__file__).resolve().parents[1]/'docs/licensing/linked-source.json'
 CURRENT = RECORD.with_name('linked-source-3c1a49d7.json')
 RECORDS = {
+    '3e75a9279b2f9be755ef9782a174eacc7baebe905d985883d52d55a0f55fd748':
+        (RECORD.with_name('linked-source-3e75a927.json'),
+         '65e35a8319abdb0d9ca53fdf7b0f05050ffe17b0629be95823e57be3c78668c1'),
     '87d057a5e485bab97bf9451a7979d40b1c5803c4c3d6c9c77ce7f700961ccc25':
         (RECORD, '753e2558725b76826cbb12c1d5064666c47b697b5d281357de22d112aea0203e'),
     '3c1a49d7712557e803c3f8166bfd371db79dbeedf0eb84c6a9c2e8f6561fa051':
@@ -94,6 +97,13 @@ def check_archives(root, expected):
     prefix = 'source/third_party/ffmpeg/'
     sources = {k[len(prefix):]: v for k, v in files.items() if k.startswith(prefix)}
     require(len(sources) == record['ffmpeg_source_files'], 'Missing FFmpeg source inputs')
+    if 'ffmpeg_marker' in expected['tests']:
+        inputs = json.loads((root/'review/ffmpeg-inputs.json').read_bytes())
+        require(inputs['dependencies'].items() <= sources.items() and
+                inputs['compile_members'] == len(record['commands']) and
+                inputs['config'] == record['config'] and
+                inputs['crc_sha256'] == sources['libavutil/aarch64/crc.S'],
+                'Different reviewed FFmpeg inputs')
     if 'review' in expected:
         crc = expected['review']['ffmpeg_crc']
         require(sources.get(crc['path']) == crc['original'] and
@@ -136,6 +146,24 @@ def check_native(expected, files, record_sha, native):
             'Missing or different native object')
 
 
+def verify_notices(z, prefix):
+    base = prefix+'share/licenses/chromium-engine/'
+    report = json.loads(z.read(base+'notice-manifest.json'))
+    require(report['discovery_complete'] and not report['upstream_had_errors'],
+            'Incomplete engine notices')
+    files = report['license_files']
+    components = report['components']
+    require(components and all(c['files'] for c in components) and
+            {f for c in components for f in c['files']} == files.keys(),
+            'Unmatched engine component notices')
+    expected = {'original-notices/'+name: row['sha256'] for name, row in files.items()}
+    require(expected.items() <= report['outputs'].items(), 'Missing original notices')
+    for name, pin in report['outputs'].items():
+        with z.open(base+name) as data:
+            require(hashlib.file_digest(data, 'sha256').hexdigest() == pin, 'Changed notice: '+name)
+    return dict(components=len(components), original_notices=len(files))
+
+
 def check(root, amr, companion):
     evidence = select_record(sha(amr))
     index = companion/'source-index.json'
@@ -144,6 +172,10 @@ def check(root, amr, companion):
     files = inventory(root, evidence)
     if 'native' in evidence:
         require(files['engine/lgpl-objects.tar.zst'] == evidence['native']['archive'], 'Wrong replay kit')
+    if 'ffmpeg_marker' in evidence['tests']:
+        require(json.loads((root/'review/replays.json').read_bytes()) == evidence['tests'],
+                'Different engine or MPP replay report')
+    elif 'native' in evidence:
         require(files['review/origin-details.json'] == evidence['review']['details'] and
                 files['review/upstream-crc-2f2d6f2.S'] == evidence['review']['ffmpeg_crc']['corrected'],
                 'Changed upstream correction evidence')
@@ -174,12 +206,14 @@ def check(root, amr, companion):
     require(all(files['linked/'+k] == v for k, v in other['files'].items()), 'Mismatched linked source')
     with zipfile.ZipFile(amr) as z:
         prefix = 'assets/browser-runtime/'
+        notices = verify_notices(z, prefix) if 'ffmpeg_marker' in evidence['tests'] else None
         actual = {n[len(prefix):] for n in z.namelist() if n.startswith(prefix+'lib/') and not n.endswith('/')}
         require(actual == {k for k in payload if k.startswith('lib/')}, 'Incomplete runtime lib/ coverage')
         for name, expected in {**payload, 'pen_browser': evidence['ffmpeg']['pen_browser_sha256']}.items():
             with z.open(prefix+name) as data:
                 require(hashlib.file_digest(data, 'sha256').hexdigest() == expected, 'ELF mismatch: '+name)
     return dict(files=len(files), kit_files=check_archives(root, evidence), runtime_lib_files=len(actual),
+                engine_notices=notices,
                 debian_sources=len(packages), native_replacement_objects=evidence.get('native', {}).get('objects'),
                 public_release_approved=False, relink_rerun=False)
 

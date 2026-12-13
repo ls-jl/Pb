@@ -154,6 +154,7 @@ path = [
   "chromium/scripts/rebuild_linked_mpp.py",
   "chromium/scripts/relink_ffmpeg.py",
   "chromium/scripts/relink_lgpl.py",
+  "chromium/scripts/restore_relink_inputs.py",
   "chromium/scripts/verify_source_delivery.py",
   "chromium/shared/pen-calibration-helper.h",
   "chromium/shared/pen-capture-host.h",

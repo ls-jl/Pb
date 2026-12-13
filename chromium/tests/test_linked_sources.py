@@ -16,9 +16,37 @@ import collect_lgpl_objects as objects
 import relink_ffmpeg as replay
 import relink_lgpl as native
 import verify_license_supplement as audit
+import restore_relink_inputs as external
 
 
 class LinkedSourceTests(unittest.TestCase):
+    def test_only_pinned_local_toolchain_files_can_be_restored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            kit, src = base/'kit', base/'src'
+            kit.mkdir()
+            key = external.PREFIXES[0]+'usr/include/example.h'
+            origin = src/key.removeprefix('source/')
+            origin.parent.mkdir(parents=True)
+            origin.write_bytes(b'original')
+            index = kit/'objects.json'
+            def run(name):
+                index.write_text(json.dumps({'files': {name: audit.sha(origin)}}))
+                return external.restore(kit, src, index.name, audit.sha(index))
+            for invalid in ('../outside', 'source/out/browser.o', '/outside'):
+                with self.assertRaises(ValueError):
+                    run(invalid)
+            self.assertEqual(run(key), 1)
+            self.assertEqual(run(key), 0)
+            self.assertFalse(origin.samefile(kit/key))
+            origin.write_bytes(b'changed')
+            with self.assertRaisesRegex(ValueError, 'Changed kit file'):
+                run(key)
+            (kit/key).unlink()
+            (kit/key).symlink_to(origin)
+            with self.assertRaisesRegex(ValueError, 'Unsafe kit path'):
+                run(key)
+
     def test_exporter_replays_only_bound_changes_in_a_private_index(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -122,7 +150,18 @@ class LinkedSourceTests(unittest.TestCase):
                 native.member(kit, '../tools/clang')
 
     def test_same_version_requires_distinct_records_and_replays(self):
-        old, new = [audit.select_record(k) for k in audit.RECORDS]
+        records = {p: audit.select_record(k) for k, (p, _) in audit.RECORDS.items()}
+        old, new = records[audit.RECORD], records[audit.CURRENT]
+        latest = records[audit.RECORD.with_name('linked-source-3e75a927.json')]
+        current = json.loads((audit.CURRENT.parent/'mali-combination-3e75a927.json').read_bytes())
+        self.assertEqual(latest['amr_sha256'], current['artifact']['sha256'])
+        self.assertEqual(latest['revision'], current['artifact']['revision'])
+        self.assertEqual(latest['source_index_sha256'], current['companion_sha256']['source-index.json'])
+        self.assertEqual(len({r['amr_sha256'] for r in (old, new, latest)}), 3)
+        self.assertTrue(all(latest['tests']['mpp_original']['matches'].values()))
+        for key in ('ffmpeg_marker', 'blink_marker', 'mpp_marker'):
+            self.assertFalse(latest['tests'][key]['original'])
+            self.assertTrue(latest['tests'][key]['modified'])
         self.assertEqual(new['version'], old['version'])
         for field in ('amr_sha256', 'source_index_sha256', 'kit', 'linked_manifest', 'debian_manifest'):
             self.assertNotEqual(old[field], new[field])

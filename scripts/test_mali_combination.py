@@ -45,6 +45,16 @@ class MaliEvidenceTest(unittest.TestCase):
             self.assertEqual(files["share/licenses/mali/" + name], sha)
             self.assertEqual(self.data["source_sha256"]["licenses/mali/" + name], sha)
 
+    def test_exception_only_changes_pb_scope(self):
+        report, pin = audit.REPORTS["3e75a9279b2f9be755ef9782a174eacc7baebe905d985883d52d55a0f55fd748"]
+        latest = audit.pinned_json(report, pin)
+        self.assertEqual(latest["driver"], self.current["driver"])
+        self.assertFalse(latest["decision"]["platform_exception"])
+        self.assertFalse(latest["source_binding"]["public_release_approved"])
+        self.assertEqual(latest["decision"]["pb_mali_linking_exception"],
+                         "included_limited_to_covered_pb_code")
+        self.assertIn("LICENSES/Pb-Mali-Linking-Exception-1.0.txt", latest["source_sha256"])
+
     def test_probe_facades_and_indirect_users(self):
         actual = self.scan["needed_by_soname"]["libmali.so.1"]
         self.assertEqual(actual, ["gpu/mali/lib/libEGL.so.1", "gpu/mali/lib/libGLESv2.so.2",

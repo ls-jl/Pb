@@ -21,9 +21,12 @@ REPORT = ROOT / "docs/licensing/mali-combination.json"
 CURRENT_REPORT = REPORT.with_name("mali-combination-3c1a49d7.json")
 APP_ID = "8001237796221269"
 
-# Both packages have the same filename and version. Pin the reviewed records
+# Multiple packages have the same filename and version. Pin the reviewed records
 # too: a reduced list of sources or SONAMEs must not become a passing audit.
 REPORTS = {
+    "3e75a9279b2f9be755ef9782a174eacc7baebe905d985883d52d55a0f55fd748": (
+        REPORT.with_name("mali-combination-3e75a927.json"),
+        "12bb4e15ad2ba93b3a15dfe2eb2a3d03e2bbf8609bca33ed4d777f11eebd8939"),
     "87d057a5e485bab97bf9451a7979d40b1c5803c4c3d6c9c77ce7f700961ccc25": (
         REPORT, "98c1c90a89f324d7eb604b271d6afb72a2b85c6af8581a282d96ffb40d34f281"),
     "3c1a49d7712557e803c3f8166bfd371db79dbeedf0eb84c6a9c2e8f6561fa051": (
@@ -240,6 +243,12 @@ def verify_runtime(package, evidence, launch_inputs, runtime_licenses):
     bound = evidence["mali_redistribution_files_sha256"]
     pin = evidence["driver"]
     sources = evidence["source_sha256"]
+    if evidence["decision"].get("pb_mali_linking_exception"):
+        path = "LICENSES/Pb-Mali-Linking-Exception-1.0.txt"
+        permission = package.read("assets/pb-legal/" + path)
+        check(digest(permission) == sources[path] == launch_inputs[path]
+              and permission.strip() in package.read("assets/pb-legal/LICENSE"),
+              "Pb Mali linking exception")
     check(receipt["source"] == pin and receipt["files"] == bound, "Mali receipt")
     driver = prefix + "gpu/mali/lib/libmali.so.1"
     check(package.getinfo(driver).file_size == pin["bytes"] and

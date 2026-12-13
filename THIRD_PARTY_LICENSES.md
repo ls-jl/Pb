@@ -25,17 +25,24 @@ includes different notices for the same version number. See also [component
 pointers](docs/licensing/third-party-components.json) and [file-level review](docs/licensing/copyright-scope.json).
 These are not approval of a combined binary or a replacement for upstream terms.
 
+For the 1.2.1 build identified by `3e75a927`, see the
+[source, notice and relinking review](docs/licensing/review-3e75a927.md).
+These results do not transfer to another AMR bearing the same version.
+
 ## Falcon SDK and external extensions
 
 `jsapi/iot-miniapp-sdk/` contains third-party code, not just interfaces.
+No license covering the SDK as a whole was found. These files remain in
+the source tree and are **not licensed under Pb's AGPL or alternative
+authorization**. Preserve individual notices and applicable upstream terms.
+This disclosure is not a grant of redistribution rights.
 All 78 files match the [locked jqutil-example-v6 snapshot](licenses/falcon-sdk/source-lock.json).
 The npm tools and VS Code extension do not contain these files. Their MIT
 declarations are not evidence of an SDK-wide grant. See the
 [file groups and unresolved permissions](licenses/falcon-sdk/README.md),
 [Dropbox json11](licenses/json11/LICENSE) and [QuickJS](licenses/quickjs/LICENSE).
 An Apache-2.0 or MIT notice in one file is not a grant for the vendor SDK.
-No Falcon or SDK linking exception is offered. Keep the SDK provenance, upstream credits,
-applicable full terms and any redistribution rights under separate review.
+No Falcon or SDK linking exception is offered.
 
 The independently maintained Bilibili and Douyin extensions are not included
 in new Pb source or binaries. Their original code uses Apache-2.0, subject to
