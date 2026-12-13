@@ -109,6 +109,20 @@ class LinkedSourceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 audit.check_native(expected, files, 'kit', dict(extra, **change))
 
+    def test_new_kit_must_include_v8_math(self):
+        key = 'obj/v8/libm/branred.o'
+        files = {replay.BUILD+'/'+key: 'glibc'}
+        expected = dict(amr_sha256='amr', native=dict(schema='pb-native-replacement-v2',
+                        objects=1, kit_manifest='kit'))
+        extra = dict(schema='pb-native-replacement-v2', amr_sha256='amr',
+                     kit_manifest_sha256='kit', objects={key:'glibc'},
+                     compile={key: [], objects.MODULE: []})
+        audit.check_native(expected, files, 'kit', extra)
+        with self.assertRaisesRegex(ValueError, 'Missing V8'):
+            audit.check_native(expected, {}, 'kit', extra)
+        with self.assertRaises(ValueError):
+            audit.check_native(expected, files, 'kit', dict(extra, schema='pb-native-replacement-v1'))
+
     def test_native_changes_and_non_component_rejection(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)

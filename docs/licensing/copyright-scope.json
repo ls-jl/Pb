@@ -64,7 +64,7 @@
       }
     ]
   },
-  "total": 3492,
+  "total": 3496,
   "counts": {
     "abi-review": 3,
     "artwork": 311,
@@ -73,7 +73,7 @@
     "chromium-mixed-review": 98,
     "configuration": 28,
     "dependency-patches-review": 12,
-    "documentation": 516,
+    "documentation": 517,
     "drm-headers": 3,
     "historical-evidence": 42,
     "kernel-gpl": 128,
@@ -84,7 +84,7 @@
     "mpp-patches": 8,
     "pb-bsd-review": 6,
     "pb-candidate-unreviewed": 52,
-    "pb-original": 522,
+    "pb-original": 525,
     "pb-penchat-owner": 8,
     "pb-relocated": 6,
     "pb-research-unreviewed": 5,
@@ -3814,11 +3814,15 @@
     },
     "chromium/scripts/collect_lgpl_objects.py": {
       "group": "pb-original",
-      "sha256": "82ecf230b082fca200d93ae10e19cee51a207060c6863221e448399e3b40f2c9"
+      "sha256": "0efcc7517c0aaf65a21b260ba24e341e1a346abf63a5afd90d15b5a088f04c6d"
     },
     "chromium/scripts/collect_linked_sources.py": {
       "group": "pb-original",
       "sha256": "c4439bcf8ac0ce56449307ac0cea4b84230092eea6b968fea4fc2af89c7d4ff2"
+    },
+    "chromium/scripts/compare_clean_engine.py": {
+      "group": "pb-original",
+      "sha256": "f3ef9047d365c02263f7aa5052759352339c7c13f8697f0bc5e23d47cf89847d"
     },
     "chromium/scripts/compare_g17_objects.py": {
       "group": "pb-tools-unreviewed",
@@ -3868,6 +3872,10 @@
       "group": "pb-tools-unreviewed",
       "sha256": "68de15502ec791e59780eea7dfc8053d6795340f8bc2b762ab0c18a7e0d7c107"
     },
+    "chromium/scripts/map_link_inputs.py": {
+      "group": "pb-original",
+      "sha256": "6d7d92fcb388865c7169fb03f70f4f688b235cf4495b86b6f8cc113a8b0b2caf"
+    },
     "chromium/scripts/package_g17_source_bundle.py": {
       "group": "pb-tools-unreviewed",
       "sha256": "412ebef77e9ef3dfab9688188f83a19bf010e5ec48a0acbd7d5856f40b84723d"
@@ -3882,11 +3890,11 @@
     },
     "chromium/scripts/relink_ffmpeg.py": {
       "group": "pb-original",
-      "sha256": "83fad290a151df8fa905351d59dc8f72c8b6f07d18e0185127dba261e2fccbfb"
+      "sha256": "1607a335693f83b0b296b22cf56a06395ffa5b5b2b44770f900d1ba009bbc112"
     },
     "chromium/scripts/relink_lgpl.py": {
       "group": "pb-original",
-      "sha256": "b2c2602c25f68ab32515f57b45d4334847f2bc3a2df0f2f0a26baa69639bab1c"
+      "sha256": "6692b54f8e60345897109da89350604f53adbeddb8ab3fc0ec4d8da694b34752"
     },
     "chromium/scripts/restore_relink_inputs.py": {
       "group": "pb-original",
@@ -8380,9 +8388,13 @@
       "group": "pb-tests-unreviewed",
       "sha256": "e764368b1745044a9d427219eb31d392a529e59f52eae4e132626e9d6f0cadbe"
     },
+    "chromium/tests/test_link_input_map.py": {
+      "group": "pb-original",
+      "sha256": "150253774a396575dfca1c9390b478210c5237e69f207809196dacd12d4cd526"
+    },
     "chromium/tests/test_linked_sources.py": {
       "group": "pb-original",
-      "sha256": "51e962c7be43f55264b875db306e8b3257b766ed66ecbfad4ab6594d1f7e6c2c"
+      "sha256": "34ca8468a885d2b288490ea91cd7e1b9be0300ab7765254283e948b8bbf49b1b"
     },
     "chromium/tests/test_local_keyboard_actions.py": {
       "group": "penchat-attribution-review",
@@ -10328,6 +10340,10 @@
       "group": "historical-evidence",
       "sha256": "7691e535ec2693b42adf5441d0d6ebbd394fc7615eb332d89db7ed9c69a78ae7"
     },
+    "docs/licensing/intermediates-3e75a927.md": {
+      "group": "documentation",
+      "sha256": "ba2ed73bda628bcd08607d30b5324449b10c8df774cc4d59c613a3cbb7f4ac97"
+    },
     "docs/licensing/linked-source-3c1a49d7.json": {
       "group": "historical-evidence",
       "sha256": "c1887a4380e568d7b79ffac56329966259282a7b35549ba6b004b0abedaa6172"
@@ -11342,7 +11358,7 @@
     },
     "scripts/verify_license_supplement.py": {
       "group": "pb-original",
-      "sha256": "bd665ed53de2acf01912f86093611ee532b438f064ac4edce737899cef126b30"
+      "sha256": "6c2d16f797bacfc1a0910db7a6bf1238e0bc98da5759844add306d58ce561923"
     },
     "scripts/verify_mali_runtime.mjs": {
       "group": "pb-tools-unreviewed",

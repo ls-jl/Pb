@@ -134,12 +134,17 @@ def check_archives(root, expected):
 
 
 def check_native(expected, files, record_sha, native):
-    require(native['schema'] == 'pb-native-replacement-v1' and
+    schema = expected['native'].get('schema', 'pb-native-replacement-v1')
+    require(schema in ('pb-native-replacement-v1', 'pb-native-replacement-v2') and
+            native['schema'] == schema and
             native['kit_manifest_sha256'] == record_sha == expected['native']['kit_manifest'] and
             native['amr_sha256'] == expected['amr_sha256'],
             'Replacement kit targets another engine')
     prefix = 'source/out/dictpen-arm64/'
     roots = tuple(prefix+'obj/third_party/'+p+'/' for p in ('blink', 'wayland-protocols', 'speech-dispatcher'))
+    if schema == 'pb-native-replacement-v2':
+        roots += (prefix+'obj/v8/libm/',)
+        require(any(k.startswith(roots[-1]) and k.endswith('.o') for k in files), 'Missing V8 libm')
     selected = {k[len(prefix):]: v for k, v in files.items() if k.startswith(roots) and k.endswith('.o')}
     require(len(selected) == expected['native']['objects'] and native['objects'] == selected and
             native['compile'].keys() == selected.keys() | {'obj/build/modules/system/module.pcm'},

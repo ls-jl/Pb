@@ -84,7 +84,13 @@ def link_verified(root, tools, output, jobs, record, *, modified=False, replaced
         text = text.replace(reference, str(library.relative_to(root)))
         text = text.replace('-o pen_browser\n', '-o '+scratch.name+'/pen_browser\n')
         rsp.write_text(text)
-        subprocess.run([tools/'ld.lld', '@'+str(rsp), '--threads=1'], cwd=root, env=env, check=True)
+        # Trace archive extraction, not section liveness. Keep these outside
+        # the authenticated kit and never change the recorded link inputs.
+        with (output/'link-trace.txt').open('xb') as trace:
+            subprocess.run([tools/'ld.lld', '@'+str(rsp), '--threads=1', '--trace',
+                            '--why-extract='+str(output/'why-extract.tsv'),
+                            '--print-archive-stats='+str(output/'archives.tsv')],
+                           cwd=root, env=env, check=True, stdout=trace)
         subprocess.run([tools/'llvm-strip', '--strip-all', '-o', output/'pen_browser',
                         scratch/'pen_browser'], cwd=root, env=env, check=True)
         actual = digest(output/'pen_browser')

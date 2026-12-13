@@ -32,7 +32,10 @@ def member(root, name):
 
 def stage(root, package, overlay, modified, tools):
     extra = json.loads(member(overlay, 'objects.json').read_bytes())
-    ff.require(extra['schema'] == 'pb-native-replacement-v1' and extra['module'] == MODULE and
+    v2 = extra['schema'] == 'pb-native-replacement-v2'
+    prefixes = PREFIXES + ('v8/libm/',) if v2 else PREFIXES
+    editable = EDITABLE + ('source/v8/third_party/glibc/src/',) if v2 else EDITABLE
+    ff.require((v2 or extra['schema'] == 'pb-native-replacement-v1') and extra['module'] == MODULE and
                extra['kit_manifest_sha256'] == ff.digest(member(package, 'relink.json')),
                'Different FFmpeg kit')
     base = json.loads((package/'relink.json').read_bytes())
@@ -40,7 +43,9 @@ def stage(root, package, overlay, modified, tools):
                'Wrong AMR')
     expected = {name.removeprefix(ff.BUILD+'/'): sha for name, sha in base['files'].items()
                 if name.startswith(ff.BUILD+'/obj/') and name.endswith('.o')
-                and name.removeprefix(ff.BUILD+'/obj/').startswith(PREFIXES)}
+                and name.removeprefix(ff.BUILD+'/obj/').startswith(prefixes)}
+    if v2:
+        ff.require(any(k.startswith('obj/v8/libm/') for k in expected), 'Missing V8 libm')
     ff.require(expected and expected == extra['objects'] and
                extra['compile'].keys() == set(expected) | {MODULE}, 'Wrong native object inventory')
     changed = []
@@ -55,7 +60,7 @@ def stage(root, package, overlay, modified, tools):
             target.parent.mkdir(exist_ok=True, parents=True)
             shutil.copyfile(src, target)
             if ff.digest(target) != sha:
-                ff.require(modified and origin == overlay and name.startswith(EDITABLE),
+                ff.require(modified and origin == overlay and name.startswith(editable),
                            'Input changed: '+name)
                 changed.append(name)
     ff.validate(root, base, tools, False)

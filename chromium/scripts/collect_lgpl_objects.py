@@ -16,7 +16,7 @@ from collect_engine_relink import BIN, SYSROOT, build_binding
 from relink_ffmpeg import BUILD, digest, require
 
 GROUPS = ('blink', 'speech-dispatcher', 'wayland-protocols')
-PREFIXES = tuple('obj/third_party/' + name + '/' for name in GROUPS)
+PREFIXES = tuple('obj/third_party/' + name + '/' for name in GROUPS) + ('obj/v8/libm/',)
 MODULE = 'obj/build/modules/system/module.pcm'
 MAP = 'gen/build/modules/module.modulemap'
 
@@ -85,7 +85,7 @@ def collect(src, kit, amr, root):
         require(base[key] == value, 'Different engine or tools: '+key)
     obj = {k.removeprefix(BUILD+'/'): v for k, v in base['files'].items()
            if k.startswith(BUILD+'/') and k.endswith('.o') and k.removeprefix(BUILD+'/').startswith(PREFIXES)}
-    require(all(any(k.startswith('obj/third_party/'+g+'/') for k in obj) for g in GROUPS),
+    require(all(any(k.startswith(prefix) for k in obj) for prefix in PREFIXES),
             'Missing native component')
     for name, expected in obj.items():
         require(digest(out/name) == expected, 'Wrong object: '+name)
@@ -93,6 +93,8 @@ def collect(src, kit, amr, root):
     flags, compile = actions(out, targets)
     paths = dependencies(out/'.ninja_deps', targets)
     paths.update(c[2] for c in compile.values())
+    paths.update('../../'+str(p.relative_to(src)) for p in (src/'v8/third_party/glibc').rglob('*')
+                 if p.is_file())
     # -MMD excludes system includes. Supply the target headers and module
     # definitions, but never a host toolchain, precompiled module or secret.
     for name in (SYSROOT+'/usr/include', 'third_party/libc++/src/include',
@@ -134,7 +136,7 @@ def collect(src, kit, amr, root):
     resource = src/Path(BIN).parent/'lib/clang/23/include'
     headers = {str(p.relative_to(resource)): digest(p) for p in resource.rglob('*') if p.is_file()}
     require('arm_acle.h' in headers, 'Missing LLVM resource headers')
-    record = dict(schema='pb-native-replacement-v1', amr_sha256=base['amr_sha256'], clang_headers=headers,
+    record = dict(schema='pb-native-replacement-v2', amr_sha256=base['amr_sha256'], clang_headers=headers,
                   kit_manifest_sha256=digest(kit/'relink.json'), files=hashes, flags=flags,
                   compile=compile, module=MODULE, objects=obj, full_rebuild_verified=False)
     (root/'objects.json').write_text(json.dumps(record, sort_keys=True, indent=2)+'\n')
