@@ -5583,7 +5583,7 @@
     },
     "chromium/tests/launch_archive_fixture.py": {
       "group": "pb-tests-unreviewed",
-      "sha256": "7a26daf837b57d65d472266bf70ab8a99bda32d97bc9bd27dfd7ecc5d839190e"
+      "sha256": "cbf934baf5dcbdeb7d6e5e4d7c2427310767c79ece80769ec8f0668cef65be16"
     },
     "chromium/tests/launch_diag_offline_actor.c": {
       "group": "pb-original",
@@ -7241,7 +7241,7 @@
     },
     "chromium/tests/test_browser_pm_inputs.py": {
       "group": "pb-tests-unreviewed",
-      "sha256": "fb6179ce8c15e0497f138d15833bec14dd0e407ede6c419119dc5d3b92c23c48"
+      "sha256": "ddac07cb4de5687c237acab8e820f4963cfff38b82b6b14d508322e0c35aba99"
     },
     "chromium/tests/test_browser_pm_supervisor.py": {
       "group": "pb-tests-unreviewed",
@@ -8285,7 +8285,7 @@
     },
     "chromium/tests/test_launch_diagnostics.py": {
       "group": "pb-tests-unreviewed",
-      "sha256": "c103b01ba1cac127ab84f5638b1a79fed0137129a6e9bb479b2f47e108058280"
+      "sha256": "6327753d44bb2aab2f2defd5682e9c52e0609ccb91936ef0928c46d488d2437a"
     },
     "chromium/tests/test_launch_ui.py": {
       "group": "pb-tests-unreviewed",
@@ -9001,7 +9001,7 @@
     },
     "chromium/tests/test_package_launch.py": {
       "group": "pb-tests-unreviewed",
-      "sha256": "e1c17bdf40fdcf921e0d590270743772ebc0f5d3412077fa3d924ffc06db8c86"
+      "sha256": "317f6e35f0b8a1375af8ce73f18141062439ba5d50e23f7eb0bdd4656405bac3"
     },
     "chromium/tests/test_package_staging_cleanup.py": {
       "group": "pb-tests-unreviewed",
@@ -9117,7 +9117,7 @@
     },
     "chromium/tests/test_pinyin_inputs.py": {
       "group": "pb-tests-unreviewed",
-      "sha256": "66e923128d7c92cb07fc3825f8a50544b3f2ae7a2f7389aace064fddfab7c322"
+      "sha256": "18d323834da6dd390293b2c142a55f42dd91a7606d245a7433c2496cca269791"
     },
     "chromium/tests/test_plain_text_run_positions.py": {
       "group": "pb-tests-unreviewed",

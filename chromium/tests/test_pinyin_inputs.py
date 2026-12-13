@@ -18,7 +18,7 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import pinyin_inputs as pinyin
 from runtime_policy import verify_distribution
-from launch_archive_fixture import snapshot_project, synthetic_build
+from launch_archive_fixture import bind_test_assets, snapshot_project, synthetic_build
 import package_launch as launch
 
 PROJECT = Path(__file__).resolve().parents[2]
@@ -333,11 +333,7 @@ class PinyinInputsTests(unittest.TestCase):
         entries = {'assets/browser-runtime/'+row['path']:(root/row['path']).read_bytes() for row in inventory(root)}
         del manifest['engine_build']
         synthetic_build(manifest, entries, self.project)
-        # This fixture omits binary downloads. Exercise the real ZIP inventory
-        # and hashes using its existing text asset as the independent pin.
-        asset = 'share/pinyin/pinyin.txt'
-        policy = dict(inputs={}, payload={asset: pinyin._record((root/asset).read_bytes())})
-        manifest['runtime_assets'] = manifest['launcher_inputs']['runtime_assets'] = policy
+        bind_test_assets(self, manifest)
         for name, data in entries.items():
             target = root/name.removeprefix('assets/browser-runtime/')
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -372,7 +368,6 @@ class PinyinInputsTests(unittest.TestCase):
             argv = [str(script), '--without-log-upload', '--runtime', str(root), '--jsapi', str(jsapi),
                 '--package-root', str(packages), '--keyboard-backend', backend]
             with patch.object(sys, 'argv', argv), patch.object(subprocess, 'run', side_effect=external), \
-                    patch('runtime_assets.collect', return_value=policy), \
                     patch('shutil.disk_usage', return_value=SimpleNamespace(free=4*1024**3)), \
                     contextlib.redirect_stdout(io.StringIO()):
                 runpy.run_path(str(script), run_name='__main__')

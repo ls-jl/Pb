@@ -363,6 +363,19 @@ class WorkerTests(unittest.TestCase):
         self.addCleanup(host.close)
         return host, code
 
+    def test_packaged_roots_reject_local_test_issuer_before_post(self):
+        hello = threading.Event()
+        self.server.socket.context.set_servername_callback(lambda *_: hello.set())
+        cert = self.assets/'browser-runtime/etc/ssl/certs/ca-certificates.crt'
+        cert.write_bytes((ROOT/'assets/certs/ca-certificates.crt').read_bytes())
+        subprocess.run([self.worker, '--append-log', self.work, 'Pen local: code=1001'], check=True)
+        host, code = self.manual()
+        self.assertTrue(hello.wait(8), 'No TLS attempt reached the loopback server')
+        self.wait(lambda: (self.diag/'manual-status').read_text().startswith(code[:8]+':waiting:'))
+        host.close()
+        self.assertNotEqual(self.proc.wait(5), 0)
+        self.assertEqual(self.rows, [])
+
     def test_manual_upload_without_auto_consent_or_browser(self):
         self.private(self.diag/'device-consent-v2', 'v2 off '+self.epoch)
         self.private(self.consent, 'off')

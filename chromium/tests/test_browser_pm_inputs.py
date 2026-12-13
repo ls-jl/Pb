@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import browser_pm_inputs as pm
 import gpu_owner_inputs as gpu
 from local_keyboard_fixture import install_local_keyboard
-from launch_archive_fixture import snapshot_project, synthetic_build
+from launch_archive_fixture import bind_test_assets, snapshot_project, synthetic_build
 import package_inputs
 import package_launch
 import pinyin_inputs
@@ -384,6 +384,7 @@ class BrowserPMTests(unittest.TestCase):
             for row in manifest['files']}
         entries['assets/browser-runtime/session-policy'] = (root/'session-policy').read_bytes()
         synthetic_build(manifest, entries, project)
+        bind_test_assets(self, manifest)
         manifest['helper_inputs'].update(pm.binding_inputs(project))
         executables = {'pen_browser', 'pen_state', 'browser-supervisor', 'libexec/browser-spawn'}
         for name, data in entries.items():

@@ -16,7 +16,7 @@ import zipfile
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from launch_archive_fixture import archive_entries, seal_launch_fixture, write_entries, snapshot_project
+from launch_archive_fixture import archive_entries, bind_test_assets, seal_launch_fixture, write_entries, snapshot_project
 import package_launch as launch
 import package_inputs as inputs
 import pinyin_inputs as pinyin
@@ -524,8 +524,10 @@ class PackageSidecarBuilderTests(unittest.TestCase):
         self.script = self.project/'chromium/build_miniapp.py'
         seed = self.root/'synthetic.amr'
         write_entries(seed, {'assets/browser-runtime/session-policy':b'lifetime-v1\n'})
-        seal_launch_fixture(seed, {}, runtime=dict(engine='pen_browser', session_policy='lifetime-v1',
-            distribution_variant='cpu-clean', gpu_kernel_policy='not-packaged'))
+        runtime = dict(engine='pen_browser', session_policy='lifetime-v1',
+            distribution_variant='cpu-clean', gpu_kernel_policy='not-packaged')
+        bind_test_assets(self, runtime)
+        seal_launch_fixture(seed, {}, runtime=runtime)
         entries = archive_entries(seed)
         self.runtime = self.root/'runtime'
         for name, raw in entries.items():

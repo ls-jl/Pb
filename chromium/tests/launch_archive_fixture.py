@@ -195,6 +195,19 @@ def synthetic_build(runtime, entries, project):
         if name.startswith('assets/browser-runtime/') and name != RUNTIME_MANIFEST_PATH]
 
 
+def bind_test_assets(test, runtime):
+    """Use a tiny, independently pinned text resource in SDK-free builder tests."""
+    from unittest.mock import patch
+    name = 'share/pinyin/pinyin.txt'
+    data = inputs.read(launch.PROJECT, pinyin.payload_sources()[name])
+    pin = dict(sha256=inputs.sha(data), bytes=len(data))
+    descriptor = dict(inputs={}, payload={name: pin})
+    runtime['runtime_assets'] = runtime.setdefault('launcher_inputs', {})['runtime_assets'] = descriptor
+    # Only substitute the external inventory. ZIP contents, receipts, and
+    # launch admission still go through the production implementations.
+    test.enterContext(patch('runtime_assets.collect', return_value=descriptor))
+
+
 def archive_entries(archive):
     if not zipfile.is_zipfile(archive):
         return {}
