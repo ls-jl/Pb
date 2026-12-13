@@ -1,0 +1,159 @@
+{
+  "schema_version": 1,
+  "mode": "pending-review-only",
+  "review_revision": "c52403ec1afb3e89df6470fe9155f8588a9caa48",
+  "scope": {
+    "selection": "Exactly the 12 owner-review paths in the frozen 221-file BSD survey",
+    "portions": "undetermined; whole-file evidence is not a whole-file grant",
+    "later_changes": "excluded",
+    "unlisted_paths": "excluded"
+  },
+  "boundary": {
+    "ownership": "unconfirmed",
+    "historical_inbound_authority": "unconfirmed",
+    "alternative_outbound_authorization": "not-granted-by-this-register",
+    "mali_exception_authority": "unconfirmed",
+    "existing_public_licenses": "preserved",
+    "automatic_authorization": false
+  },
+  "evidence_sha256": {
+    "CLA.md": "bbc1ad6ab1a2b0826d4384710874589658d23250dea90438fe8b68d7d11ca105",
+    "CONTRIBUTING.md": "550c1044eff47617aa3e31291b4fd0f38bccc1eb26a294a6424c739188a0e54a",
+    "COPYRIGHT": "83c1ee41835e24675abe3dde4ee1643666677cfb9c1ceab671979f506f494ad0",
+    "LICENSING.md": "f5ac66304a6162d2b5b66a504a9f0409c0b62235094108a024c42d1c1957bfff",
+    "docs/licensing/alternative-license-policy.md": "12e9112a054f0d7db095ca0c40d2919b584fd82dee60fb96c7cf5cfd96155d4c",
+    "docs/licensing/alternative-license-template.md": "03395d153797c736120f0d1d967668e0ef86288350842b9ce6a55ad064c76411",
+    "docs/licensing/chromium-attribution.json": "d8a28247bcbce6a3117fe8edcff926df820c619117b5310abddf75631bf5052b",
+    "docs/licensing/penchat-scope.json": "4b5078bd3a88a685f1c21ea97440efb9b20778f7b49eb08e1c5f9548aa7b8203",
+    "docs/licensing/historical-releases.json": "7691e535ec2693b42adf5441d0d6ebbd394fc7615eb332d89db7ed9c69a78ae7",
+    "chromium/shared/source-origins.json": "5e387f5fb5f2d13a37920f51eb3ca4eb3f2941d94f20995c2ed67e4f97071a5f",
+    "LICENSES/Pb-Mali-Linking-Exception-1.0.txt": "daae3fd2472e0af0d5743b3d88b184181168855fbb9fd281a4d08130f69847fa",
+    "chromium/embedder/LICENSE": "368cca1106be99d39ecd32a38d8305585d802a475effb66380b91ffc9bcf709b"
+  },
+  "frozen_evidence_sha256": {
+    "docs/licensing/copyright-scope.json": "15bae939d3874d8db023a219bede234b73ad91f984ff1e8d14de7ec737b9165d"
+  },
+  "authorizations": [],
+  "priority": [
+    {
+      "path": "chromium/embedder/pen_announcement_feed.cc",
+      "sha256": "a2d81d6a947f24980eb6afa8edbbff8d557866a5d7a2c871b42ded4774c8e7c9",
+      "case": "feed",
+      "introduced": "8ab6408ae7187bd595a5b54d53ddc78ca018fd61",
+      "status": "unconfirmed",
+      "holder": null,
+      "authority_record": null,
+      "authorized_uses": []
+    },
+    {
+      "path": "chromium/embedder/pen_announcement_model.cc",
+      "sha256": "e44523abdcb27acf9f8c00530ff1254269632ba8aeb00e888c0def3044df5403",
+      "case": "feed",
+      "introduced": "8ab6408ae7187bd595a5b54d53ddc78ca018fd61",
+      "status": "unconfirmed",
+      "holder": null,
+      "authority_record": null,
+      "authorized_uses": []
+    },
+    {
+      "path": "chromium/embedder/pen_announcement_model.h",
+      "sha256": "79a618dd4cdf0efaa17fb3fcbc64f1214216cb29085e2f9a4a2293428ec4b6c4",
+      "case": "feed",
+      "introduced": "8ab6408ae7187bd595a5b54d53ddc78ca018fd61",
+      "status": "unconfirmed",
+      "holder": null,
+      "authority_record": null,
+      "authorized_uses": []
+    },
+    {
+      "path": "chromium/embedder/pen_capsule.h",
+      "sha256": "206cbeb638b81016efd8f3bf4ee857688fb02aee62c93e1a3ca82ff0082c5612",
+      "case": "capsule",
+      "introduced": "ea2b8a005ef760edf118873a880730569bf5b4b8",
+      "status": "unconfirmed",
+      "holder": null,
+      "authority_record": null,
+      "authorized_uses": []
+    },
+    {
+      "path": "chromium/embedder/pen_extension_catalog.cc",
+      "sha256": "5e4b882a478bbd807544f5b0ca8ca6b8e3dc275931ea45d7b08c39b41f33d505",
+      "case": "catalog",
+      "introduced": "416a8be018d47997dce7876da3cae06f3f03f50d",
+      "status": "unconfirmed",
+      "holder": null,
+      "authority_record": null,
+      "authorized_uses": []
+    },
+    {
+      "path": "chromium/embedder/pen_extension_catalog.h",
+      "sha256": "3ab04278b6fe27978432ab1d973912d9a8d443bace8915661fab43ae4e489100",
+      "case": "catalog",
+      "introduced": "416a8be018d47997dce7876da3cae06f3f03f50d",
+      "status": "unconfirmed",
+      "holder": null,
+      "authority_record": null,
+      "authorized_uses": []
+    },
+    {
+      "path": "chromium/embedder/pen_proxy_endpoint.h",
+      "sha256": "fb3848b14d1a467d188986c57bc15c2c83f4399db74c9de8085d2598220759f7",
+      "case": "endpoint",
+      "introduced": "355d6bbd36350ee1e0dfa3963b374a01be73f589",
+      "status": "unconfirmed",
+      "holder": null,
+      "authority_record": null,
+      "authorized_uses": []
+    },
+    {
+      "path": "chromium/embedder/pen_startup_preference.h",
+      "sha256": "d9ed78b009710974ece7af4fef739758a3072763f7afe1646e7e63914ef07364",
+      "case": "startup",
+      "introduced": "453fd87bc009581f5d077613f8e05b8efd6bb760",
+      "status": "unconfirmed",
+      "holder": null,
+      "authority_record": null,
+      "authorized_uses": []
+    },
+    {
+      "path": "chromium/tests/announcement_model_test.cc",
+      "sha256": "1fa3e41dc23548b7e5516ae0d80c68fd6856142193d9336dd769fa6aaf5ebf22",
+      "case": "feed",
+      "introduced": "8ab6408ae7187bd595a5b54d53ddc78ca018fd61",
+      "status": "unconfirmed",
+      "holder": null,
+      "authority_record": null,
+      "authorized_uses": []
+    },
+    {
+      "path": "chromium/tests/capsule_test.cc",
+      "sha256": "55e2032c778b78800bdef9f4b3bccd3fba48d98f16269797f944dfb3e2bb8523",
+      "case": "capsule",
+      "introduced": "ea2b8a005ef760edf118873a880730569bf5b4b8",
+      "status": "unconfirmed",
+      "holder": null,
+      "authority_record": null,
+      "authorized_uses": []
+    },
+    {
+      "path": "chromium/tests/proxy_endpoint_test.cc",
+      "sha256": "a513390254ea12c4144024339f1bd4e49522d3a000a4790ead836b0ab5868dfb",
+      "case": "endpoint",
+      "introduced": "355d6bbd36350ee1e0dfa3963b374a01be73f589",
+      "status": "unconfirmed",
+      "holder": null,
+      "authority_record": null,
+      "authorized_uses": []
+    },
+    {
+      "path": "chromium/tests/startup_preference_test.cc",
+      "sha256": "b790237d0ea44938392ce6520060099b88f497028543c5a3d252b050cded8007",
+      "case": "startup",
+      "introduced": "453fd87bc009581f5d077613f8e05b8efd6bb760",
+      "status": "unconfirmed",
+      "holder": null,
+      "authority_record": null,
+      "authorized_uses": []
+    }
+  ]
+}

@@ -1,0 +1,203 @@
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
+"""Read-only evidence checks, never an ownership finding or authorization grant."""
+import argparse
+from collections import Counter
+import hashlib
+import json
+from pathlib import Path, PurePosixPath
+import re
+import subprocess
+import sys
+
+if __package__:
+    from . import audit_chromium_attribution as bsd
+else:
+    import audit_chromium_attribution as bsd
+
+
+ROOT = Path(__file__).resolve().parents[1]
+REGISTER = 'docs/licensing/contributor-rights.json'
+SURVEY = 'docs/licensing/chromium-attribution.json'
+SURVEY_REVISION = '5717a109f1c5d1d4f0ff45648a9956dc91396058'
+INVENTORY = 'docs/licensing/copyright-scope.json'
+EVIDENCE = {
+    'CLA.md', 'CONTRIBUTING.md', 'COPYRIGHT', 'LICENSING.md',
+    'docs/licensing/alternative-license-policy.md',
+    'docs/licensing/alternative-license-template.md', SURVEY,
+    'docs/licensing/penchat-scope.json', 'docs/licensing/historical-releases.json',
+    'chromium/shared/source-origins.json',
+    'LICENSES/Pb-Mali-Linking-Exception-1.0.txt', 'chromium/embedder/LICENSE',
+}
+SCOPE = {
+    'selection': 'Exactly the 12 owner-review paths in the frozen 221-file BSD survey',
+    'portions': 'undetermined; whole-file evidence is not a whole-file grant',
+    'later_changes': 'excluded', 'unlisted_paths': 'excluded',
+}
+BOUNDARY = {
+    'ownership': 'unconfirmed', 'historical_inbound_authority': 'unconfirmed',
+    'alternative_outbound_authorization': 'not-granted-by-this-register',
+    'mali_exception_authority': 'unconfirmed',
+    'existing_public_licenses': 'preserved', 'automatic_authorization': False,
+}
+PENDING = {
+    'status': 'unconfirmed', 'holder': None, 'authority_record': None,
+    'authorized_uses': [],
+}
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def read_bytes(path):
+    name = PurePosixPath(path)
+    require(not name.is_absolute() and '..' not in name.parts and str(name) == path,
+            'Unsafe evidence path: ' + path)
+    local = ROOT / path
+    require(local.resolve().is_relative_to(ROOT.resolve()), 'Evidence escapes repository: ' + path)
+    return local.read_bytes()
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def git(*args):
+    return subprocess.check_output(['git', '--no-optional-locks', *args], cwd=ROOT)
+
+
+def blob(revision, path):
+    return git('show', revision + ':' + path)
+
+
+def load_register():
+    return json.loads(read_bytes(REGISTER))
+
+
+def check(record):
+    require(set(record) == {'schema_version', 'mode', 'review_revision', 'scope',
+                            'boundary', 'evidence_sha256', 'frozen_evidence_sha256',
+                            'authorizations', 'priority'},
+            'Unexpected register fields')
+    require(type(record['schema_version']) is int and record['schema_version'] == 1,
+            'Unsupported register version')
+    require(record['mode'] == 'pending-review-only', 'This register cannot approve grants')
+    require(record['scope'] == SCOPE, 'Review scope changed')
+    require(record['boundary'] == BOUNDARY, 'Authorization boundary changed')
+    require(record['authorizations'] == [], 'No executed authorizations reviewed in this register')
+    revision = record['review_revision']
+    require(isinstance(revision, str) and re.fullmatch(r'[0-9a-f]{40}', revision),
+            'Expected immutable review revision')
+    require(git('rev-parse', revision + '^{commit}').decode().strip() == revision,
+            'Review revision is not a commit')
+    require(subprocess.run(['git', '--no-optional-locks', 'merge-base', '--is-ancestor',
+                            revision, 'HEAD'], cwd=ROOT, check=False).returncode == 0,
+            'Review revision is not in current history')
+    evidence = record['evidence_sha256']
+    require(set(evidence) == EVIDENCE, 'Evidence set changed')
+    bodies = {}
+    for path, sha in evidence.items():
+        bodies[path] = read_bytes(path)
+        require(digest(bodies[path]) == sha, 'Stale working-tree evidence: ' + path)
+        require(digest(blob(revision, path)) == sha, 'Evidence not bound to review revision: ' + path)
+
+    frozen_evidence = record['frozen_evidence_sha256']
+    require(set(frozen_evidence) == {INVENTORY}, 'Frozen evidence set changed')
+    # The final generated inventory may include this register. Never hash that live file.
+    for path, sha in frozen_evidence.items():
+        bodies[path] = blob(revision, path)
+        require(digest(bodies[path]) == sha, 'Frozen evidence mismatch: ' + path)
+
+    survey = json.loads(bodies[SURVEY])
+    inventory = json.loads(bodies[INVENTORY])
+    frozen = json.loads(blob(SURVEY_REVISION, SURVEY))
+    require(survey == frozen, 'Frozen BSD survey changed')
+    require(survey['base'] == bsd.BASE and survey['total'] == len(survey['files']) == 221,
+            'Expected frozen 221-file survey')
+    require(dict(Counter(row['decision'] for row in survey['files'].values())) == survey['decisions'],
+            'Survey decision counts changed')
+    selected = {p: r for p, r in inventory['files'].items() if r['group'] in bsd.GROUPS}
+    require(set(selected) == set(survey['files']), 'BSD inventory coverage changed')
+    drift = []
+    for path, old in survey['files'].items():
+        current = selected[path]
+        require(current['group'] == old['group'] and current['sha256'] == old['sha256']
+                and current['bsd_survey'] == old['decision']
+                and current['bsd_notice'] == 'chromium/embedder/LICENSE',
+                'BSD inventory no longer matches survey: ' + path)
+        require(digest(blob(bsd.BASE, path)) == old['sha256'], 'Frozen BSD source changed: ' + path)
+        require(digest(blob(revision, path)) == old['sha256'], 'BSD review snapshot changed: ' + path)
+        try:
+            sha = digest(read_bytes(path))
+        except FileNotFoundError:
+            sha = None
+        if sha != old['sha256']:
+            drift.append(dict(path=path, frozen_sha256=old['sha256'], current_sha256=sha,
+                              status='not-reviewed-at-current-bytes'))
+    require(digest(bodies['chromium/embedder/LICENSE']) == survey['license_sha256'],
+            'BSD notice changed')
+
+    priority = record['priority']
+    require(isinstance(priority, list) and len(priority) == 12, 'Expected 12 priority entries')
+    expected = {p: r for p, r in survey['files'].items() if r['decision'] == 'owner-review'}
+    names = [row['path'] for row in priority]
+    require(len(set(names)) == len(names) and set(names) == set(expected),
+            'Priority paths missing, duplicated or broadened')
+    # Reuse the survey history parser. Empty merge records are not path revisions.
+    history = bsd.history(names)
+    results = []
+    for row in priority:
+        path = row['path']
+        old = expected[path]
+        require(set(row) == {'path', 'sha256', 'case', 'introduced', *PENDING},
+                'Unexpected priority fields: ' + path)
+        require(all(row[key] == value for key, value in PENDING.items()),
+                'Unconfirmed rights cannot become a grant: ' + path)
+        require(all(row[key] == old[key] for key in ('sha256', 'case', 'introduced')),
+                'Priority scope differs from frozen evidence: ' + path)
+        changes = history[path]
+        require(len(changes) == old['revisions'] and changes[-1][0] == row['introduced']
+                and changes[0][0] == old['last_change'], 'Path history changed: ' + path)
+        require(digest(blob(bsd.BASE, path)) == row['sha256'], 'Frozen source mismatch: ' + path)
+        require(not git('log', '--format=%H', '--no-renames', bsd.BASE + '..' + revision,
+                        '--', path).strip(), 'Later path revisions require review: ' + path)
+        case = survey['cases'][row['case']]
+        context = case['local_context']
+        require(context and blob(bsd.BASE, context) == blob(revision, context),
+                'Priority context changed: ' + path)
+        marker = blob(bsd.BASE, path).decode().splitlines()[old['line'] - 1]
+        require(old['marker'] in marker, 'Priority marker changed: ' + path)
+        results.append(dict(path=path, status='unconfirmed', sha256=row['sha256'],
+                            introduced=row['introduced'], history_revisions=len(changes),
+                            local_evidence=context, marker_line=old['line'],
+                            upstream_comparators=case['upstream']))
+    return dict(evidence_consistent=True, rights_confirmed=False, authorization_granted=False,
+                bsd_files_checked=221, priority_unconfirmed=12,
+                historical_authority='unconfirmed', authorizations_reviewed=0,
+                working_tree_drift=drift, priority=results)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--json', action='store_true', help='Print evidence results to stdout')
+    parser.add_argument('--require-confirmed', action='store_true',
+                        help='Exit 2 for pending rights; never treat evidence checks as clearance')
+    args = parser.parse_args(argv)
+    try:
+        result = check(load_register())
+    except (ValueError, KeyError, TypeError, IndexError, OSError, subprocess.SubprocessError) as error:
+        print('Rights evidence check failed: ' + str(error), file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(result, indent=2, ensure_ascii=True))
+    else:
+        print('Evidence consistent: 221 BSD files; 12 priority items UNCONFIRMED; '
+              '0 authorizations reviewed. No ownership confirmation or grant.')
+        for row in result['working_tree_drift']:
+            print('Current bytes NOT REVIEWED: ' + row['path'])
+    return 2 if args.require_confirmed else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
