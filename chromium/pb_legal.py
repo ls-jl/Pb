@@ -20,6 +20,7 @@ DOCUMENTS = (
     ('project', 'GNU AGPL-3.0-only', 'LICENSES/AGPL-3.0-only.txt'),
     ('alternative', 'Pb / 独立书面授权 · Written grant', 'LICENSES/LicenseRef-Pb-Alternative.txt'),
     ('third-party', '第三方组件说明 / Third-party components', 'THIRD_PARTY_LICENSES.md'),
+    ('third-party', 'Falcon 前端与元素周期表 / Frontend and periodic table', 'licenses/frontend/NOTICE.txt'),
     ('third-party', 'Dropbox json11 / jqbson · MIT', 'licenses/json11/LICENSE'),
     ('third-party', 'QuickJS · MIT', 'licenses/quickjs/LICENSE'),
     ('third-party', 'Noto Sans CJK / Pb icon · OFL', 'assets/licenses/pb-icon/LICENSE'),

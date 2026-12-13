@@ -1,0 +1,59 @@
+Pb Falcon frontend: generated JavaScript and periodic table
+
+The following npm packages contribute generated code. This does not mean
+their complete implementations or the web preview runtime are distributed.
+
+aiot-vue-cli 1.0.32 (npm package.json: MIT; author field empty)
+https://registry.npmjs.org/aiot-vue-cli/-/aiot-vue-cli-1.0.32.tgz
+App metadata/bootstrap, asynchronous page loader, Vue component and style
+bindings, and local image references. The included falcon-template-compiler
+2.6.12-falcon3 (Evan You, MIT) generates render code from project templates.
+
+vue-template-es2015-compiler 1.9.1 (npm package.json: Evan You, MIT)
+https://registry.npmjs.org/vue-template-es2015-compiler/-/vue-template-es2015-compiler-1.9.1.tgz
+Render-function prologue from the Vue fork of Buble, credited in the
+package README to https://github.com/yyx990803/buble (Buble: Rich Harris
+and contributors). No Vue runtime or Buble compiler bundle is included.
+
+These two tarballs supply no top-level LICENSE or copyright line for the
+injected snippets. The MIT permission and warranty terms below accompany
+their MIT declarations. They are not a newly assigned copyright or a claim
+that a nested package's license governs the entire toolchain. The original
+authors retain their respective rights. Attribution gaps require review
+before redistribution.
+
+The MIT License (MIT)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Other frontend inputs
+
+The Page installation coordinator adapts PenChat. Pb dual licensing only
+covers the owner's confirmed original contributions. Prior Apache-2.0 grants
+and third-party rights remain intact; see PenChat-Update-NOTICE. Noto Sans CJK SC
+lettering and outlines: see assets/licenses/pb-icon/README.md and LICENSE
+(SIL Open Font License 1.1). No font file is included by the Falcon chart.
+
+Atomic numbers, symbols, English names and weights: CIAAW 2024, standard
+and abridged tables, recorded retrieval 2026-12-02:
+https://ciaaw.org/atomic-weights.htm
+https://ciaaw.org/abridged-atomic-weights.htm
+These are data references, not a grant for the source pages, publications,
+third-party designs or a claim of endorsement. The source HTML is not
+included. Pb terms apply only to eligible original contributions.

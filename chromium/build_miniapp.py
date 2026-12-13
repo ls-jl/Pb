@@ -48,6 +48,7 @@ from package_launch import (CONTRACT_PATH, JSAPI_RECEIPT_PATH, current_source_in
     package_assets, read_upload_token, archive_filename, reject_credentials)
 from package_inputs import verify_builds
 from pb_legal import stage_legal, verify_legal
+import runtime_assets
 launch_source_inputs = current_source_inputs()
 APP_ID = '8001237796221269'
 parser = argparse.ArgumentParser()
@@ -277,12 +278,20 @@ inputs.update(launch_contract['source_inputs'])
 for name in ('icon.png', str(icon_notices / 'LICENSE'), str(icon_notices / 'README.md')):
     inputs[name] = hashlib.sha256((PROJECT / name).read_bytes()).hexdigest()
 try:
-    subprocess.run([str(PROJECT / 'node_modules/.bin/aiot-cli'), '-p'], cwd=stage,
-        check=True, capture_output=True)
+    # Observe this invocation's Rollup write, not a second approximation of the build.
+    preload = json.dumps(str(PROJECT / 'scripts/audit_frontend.cjs'), ensure_ascii=False)
+    subprocess.run([str(PROJECT / 'node_modules/.bin/aiot-cli'), '--silent', 'build', '-p'], cwd=stage,
+        env={'PATH': os.environ['PATH'], 'HOME': str(stage), 'TMPDIR': str(stage),
+             'NODE_OPTIONS': '--require=' + preload}, check=True, capture_output=True)
 except subprocess.CalledProcessError:
     raise ValueError('MiniApp packager failed; output withheld to protect package credentials') from None
 archive = stage / archive_filename(package['version'])
 archive.chmod(0o600)
+try:
+    subprocess.run([sys.executable, '-B', PROJECT / 'scripts/audit_frontend.py', '--archive', archive],
+                   cwd=stage, check=True, capture_output=True)
+except subprocess.CalledProcessError:
+    raise ValueError('Falcon frontend provenance or archive verification failed; output withheld') from None
 with zipfile.ZipFile(archive) as package_zip:
     names = package_zip.namelist()
     assert len(names) == len(set(names)), 'Duplicate archive paths'
@@ -298,6 +307,7 @@ with zipfile.ZipFile(archive) as package_zip:
     assert hashlib.sha256(package_zip.read('assets/browser-runtime/runtime-manifest.json')).hexdigest() == runtime_binding['packaged_manifest_sha256']
     runtime_manifest = json.loads((runtime / 'runtime-manifest.json').read_text())
     license_index = verify_legal(package_zip, PROJECT, runtime_manifest)
+    runtime_assets.verify_archive(package_zip, runtime_manifest, project=PROJECT)
     for item in runtime_manifest['files']:
         name = 'assets/browser-runtime/' + item['path']
         assert package_zip.getinfo(name).file_size == item['bytes'], name
