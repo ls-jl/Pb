@@ -2,6 +2,7 @@
 """Local relinking evidence gates, without requiring private build artifacts."""
 import json
 from pathlib import Path
+import struct
 import sys
 import tempfile
 import unittest
@@ -9,11 +10,110 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT/'chromium/scripts'), str(ROOT/'scripts')]
 import collect_engine_relink as capture
+import collect_lgpl_objects as objects
 import relink_ffmpeg as replay
+import relink_lgpl as native
 import verify_license_supplement as audit
 
 
 class LinkedSourceTests(unittest.TestCase):
+    def test_component_deps_log_uses_last_record_and_requires_every_member(self):
+        def node(name, slot):
+            raw = name.encode().ljust(8, b'\0')
+            return struct.pack('<I8sI', 12, raw, slot ^ 0xffffffff)
+
+        def dependencies(slot):
+            return struct.pack('<IIQI', 0x80000010, 0, 10, slot)
+
+        log = b'# ninjadeps\n\x04\0\0\0' + node('x.o', 0) + node('a.h', 1) + node('b.h', 2)
+        log += dependencies(1) + dependencies(2)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/'.ninja_deps'
+            path.write_bytes(log)
+            self.assertEqual(objects.dependencies(path, {'x.o'}), {'b.h'})
+            with self.assertRaisesRegex(ValueError, 'Incomplete'):
+                objects.dependencies(path, {'x.o', 'y.o'})
+            for bad in (log[1:], log[:-1], log+dependencies(3), log+node('x', 99)):
+                path.write_bytes(bad)
+                with self.assertRaises(ValueError):
+                    objects.dependencies(path, {'x.o'})
+
+    def test_native_replacement_binds_kit_amr_and_object_hashes(self):
+        target = 'obj/third_party/blink/test.o'
+        files = {replay.BUILD+'/'+target: 'object'}
+        expected = dict(amr_sha256='amr', native=dict(objects=1, kit_manifest='kit'))
+        extra = dict(schema='pb-native-replacement-v1', amr_sha256='amr',
+                     kit_manifest_sha256='kit', objects={target:'object'},
+                     compile={target: [], objects.MODULE: []})
+        audit.check_native(expected, files, 'kit', extra)
+        for change in (dict(amr_sha256='old'), dict(kit_manifest_sha256='old'),
+                       dict(objects={target:'old'}), dict(compile={target:[]})):
+            with self.assertRaises(ValueError):
+                audit.check_native(expected, files, 'kit', dict(extra, **change))
+
+    def test_native_changes_and_non_component_rejection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            kit, overlay, tools = [path/x for x in ('base', 'overlay', 'tools')]
+            tools.mkdir()
+            for tool in ('clang', 'ld.lld', 'llvm-ar', 'llvm-strip'):
+                (tools/tool).write_bytes(b'tool')
+            obj = 'obj/third_party/blink/a.o'
+            blob = replay.BUILD+'/'+obj
+            source = 'source/third_party/blink/a.cc'
+            header = 'source/base/a.h'
+
+            def create(root, files):
+                for name in files:
+                    (root/name).parent.mkdir(parents=True, exist_ok=True)
+                    (root/name).write_bytes(b'stock')
+                return {name: replay.digest(root/name) for name in files}
+
+            base = dict(format='pb-ffmpeg-relink-v1', files=create(kit, [blob]), amr_sha256='amr',
+                        llvm={p.name: replay.digest(p) for p in tools.iterdir()})
+            (kit/'relink.json').write_text(json.dumps(base))
+            extra = dict(schema='pb-native-replacement-v1', amr_sha256='amr', module=native.MODULE,
+                         kit_manifest_sha256=replay.digest(kit/'relink.json'),
+                         files=create(overlay, [source, header]), objects={obj:base['files'][blob]},
+                         compile={obj:[], native.MODULE:[]})
+            (overlay/'objects.json').write_text(json.dumps(extra))
+            (overlay/source).write_bytes(b'edited')
+            with self.assertRaisesRegex(ValueError, 'Input changed'):
+                native.stage(path/'stock', kit, overlay, False, tools)
+            self.assertEqual(native.stage(path/'first', kit, overlay, True, tools)[2], [source])
+            (overlay/header).write_bytes(b'edited')
+            with self.assertRaisesRegex(ValueError, 'Input changed'):
+                native.stage(path/'other', kit, overlay, True, tools)
+            (overlay/header).unlink()
+            (overlay/header).symlink_to(overlay/source)
+            with self.assertRaisesRegex(ValueError, 'regular'):
+                native.stage(path/'linked', kit, overlay, True, tools)
+            with self.assertRaises(ValueError):
+                native.member(kit, '../tools/clang')
+
+    def test_same_version_requires_distinct_records_and_replays(self):
+        old, new = [audit.select_record(k) for k in audit.RECORDS]
+        self.assertEqual(new['version'], old['version'])
+        for field in ('amr_sha256', 'source_index_sha256', 'kit', 'linked_manifest', 'debian_manifest'):
+            self.assertNotEqual(old[field], new[field])
+        with self.assertRaisesRegex(ValueError, 'Unreviewed'):
+            audit.select_record('f'*64)
+        mali = json.loads((audit.CURRENT.parent/'mali-combination-3c1a49d7.json').read_bytes())
+        self.assertEqual(new['amr_sha256'], mali['artifact']['sha256'])
+        self.assertEqual(new['source_index_sha256'], mali['companion_sha256']['source-index.json'])
+        tests = new['tests']
+        for name in ('original', 'modified', 'upstream_crc_trial', 'native_original', 'native_modified'):
+            match = name.endswith('original')
+            self.assertEqual(tests[name]['amr_sha256'], new['amr_sha256'])
+            self.assertEqual(tests[name]['matches_original'], match)
+            self.assertEqual(tests[name]['pen_browser_sha256'] == new['ffmpeg']['pen_browser_sha256'], match)
+        self.assertTrue(all(tests['mpp_original']['matches'].values()))
+        self.assertEqual({k for k,v in tests['mpp_modified']['matches'].items() if not v},
+                         {'lib/librockchip_mpp.so.1'})
+        self.assertFalse(new['limits']['all_native_objects_rebuilt'])
+        self.assertFalse(new['limits']['license_discrepancies_resolved'])
+        self.assertFalse(new['limits']['public_release_approved'])
+
     def test_gn_link_inputs_exclude_order_only_and_implicit(self):
         graph = 'build ./pen_browser: link obj/f.a obj/g=+h.o | script || phony\n'
         self.assertEqual(capture.inputs(graph, './pen_browser', 'link'), ['obj/f.a', 'obj/g=+h.o'])

@@ -192,6 +192,8 @@ EXACT = {
     **dict.fromkeys(PROJECT_NOTICES, 'project-notices'),
     **dict.fromkeys(('docs/licensing/historical-releases.json', BSD_SURVEY,
                      'docs/licensing/mali-combination.json', 'docs/licensing/linked-source.json', ORIGINS,
+                     'docs/licensing/mali-combination-3c1a49d7.json',
+                     'docs/licensing/linked-source-3c1a49d7.json',
                      'chromium/tests/fixtures/project-history-baselines.json',
                      'chromium/tests/fixtures/async-panel-baseline.json'), 'historical-evidence'),
     **dict.fromkeys((PENCHAT, 'docs/licensing/third-party-components.json', 'chromium/sources.json',

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
-"""Read-only verification of the 07dbb437 private source supplement."""
+"""Read-only verification of private source supplements selected by AMR digest."""
 import argparse
 import hashlib
 import json
@@ -10,6 +10,13 @@ import tarfile
 import zipfile
 
 RECORD = Path(__file__).resolve().parents[1]/'docs/licensing/linked-source.json'
+CURRENT = RECORD.with_name('linked-source-3c1a49d7.json')
+RECORDS = {
+    '87d057a5e485bab97bf9451a7979d40b1c5803c4c3d6c9c77ce7f700961ccc25':
+        (RECORD, '753e2558725b76826cbb12c1d5064666c47b697b5d281357de22d112aea0203e'),
+    '3c1a49d7712557e803c3f8166bfd371db79dbeedf0eb84c6a9c2e8f6561fa051':
+        (CURRENT, 'c1887a4380e568d7b79ffac56329966259282a7b35549ba6b004b0abedaa6172'),
+}
 
 
 def require(ok, reason):
@@ -22,9 +29,21 @@ def sha(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
+def select_record(amr_hash):
+    require(amr_hash in RECORDS, 'Unreviewed AMR digest')
+    path, pin = RECORDS[amr_hash]
+    data = path.read_bytes()
+    require(hashlib.sha256(data).hexdigest() == pin, 'Changed source record')
+    record = json.loads(data)
+    require(record['amr_sha256'] == amr_hash and not record['limits']['public_release_approved'],
+            'Different AMR or distribution scope')
+    return record
+
+
 def inventory(root, evidence):
     sums = root/'SHA256SUMS'
-    require(sha(sums) == evidence['supplement_sha256sums'], 'Changed supplement checksum file')
+    require(not sums.is_symlink() and sha(sums) == evidence['supplement_sha256sums'],
+            'Changed supplement checksum file')
     actual = {}
     for path in sorted(root.rglob('*')):
         require(not path.is_symlink(), 'Unexpected link in supplement')
@@ -60,7 +79,9 @@ def check_archives(root, expected):
     for name, stream in read_tar(root/'engine/ffmpeg-kit.tar.zst', 'ffmpeg-kit/'):
         if name == 'relink.json':
             require(record is None, 'Duplicate kit manifest')
-            record = json.load(stream)
+            raw = stream.read()
+            record_sha = hashlib.sha256(raw).hexdigest()
+            record = json.loads(raw)
         else:
             require(name not in files, 'Duplicate kit member')
             files[name] = hashlib.file_digest(stream, 'sha256').hexdigest()
@@ -69,29 +90,70 @@ def check_archives(root, expected):
             all(record[k] == v for k, v in expected['ffmpeg'].items()), 'Kit identity mismatch')
     require(len(record['commands']) == len(record['ffmpeg_objects']) == expected['tests']['original']['objects'],
             'Missing FFmpeg compile actions')
+    require(not any('/obj/third_party/ffmpeg/' in k for k in files), 'Prebuilt FFmpeg in kit')
     prefix = 'source/third_party/ffmpeg/'
     sources = {k[len(prefix):]: v for k, v in files.items() if k.startswith(prefix)}
     require(len(sources) == record['ffmpeg_source_files'], 'Missing FFmpeg source inputs')
+    if 'review' in expected:
+        crc = expected['review']['ffmpeg_crc']
+        require(sources.get(crc['path']) == crc['original'] and
+                record['ffmpeg_objects']['crc.o'] == crc['object_sha256'] and
+                any('../../third_party/ffmpeg/'+crc['path'] in cmd and cmd[-1].endswith('/crc.o')
+                    for cmd in record['commands']), 'Missing CRC source or compile action')
+        details = json.loads((root/'review/origin-details.json').read_bytes())
+        require(details['amr_sha256'] == expected['amr_sha256'] and
+                details['ffmpeg']['dependencies'].items() <= sources.items(), 'Unmatched selected FFmpeg source')
     for name, stream in read_tar(root/'engine/ffmpeg-ad41607c6189.tar.zst', 'ffmpeg/'):
         require(sources.pop(name, None) == hashlib.file_digest(stream, 'sha256').hexdigest(),
                 'FFmpeg source differs from kit: '+name)
     require(not sources, 'Incomplete standalone FFmpeg source')
+    if 'native' in expected:
+        native, hashes = None, {}
+        for name, stream in read_tar(root/'engine/lgpl-objects.tar.zst', 'lgpl-objects/'):
+            if name == 'objects.json':
+                raw = stream.read()
+                require(native is None and hashlib.sha256(raw).hexdigest() == expected['native']['manifest'],
+                        'Unexpected native replacement manifest')
+                native = json.loads(raw)
+            else:
+                require(name not in hashes, 'Duplicate replacement member')
+                hashes[name] = hashlib.file_digest(stream, 'sha256').hexdigest()
+        require(native is not None and native['files'] == hashes, 'Incomplete native replacement kit')
+        check_native(expected, files, record_sha, native)
     return len(files)
 
 
+def check_native(expected, files, record_sha, native):
+    require(native['schema'] == 'pb-native-replacement-v1' and
+            native['kit_manifest_sha256'] == record_sha == expected['native']['kit_manifest'] and
+            native['amr_sha256'] == expected['amr_sha256'],
+            'Replacement kit targets another engine')
+    prefix = 'source/out/dictpen-arm64/'
+    roots = tuple(prefix+'obj/third_party/'+p+'/' for p in ('blink', 'wayland-protocols', 'speech-dispatcher'))
+    selected = {k[len(prefix):]: v for k, v in files.items() if k.startswith(roots) and k.endswith('.o')}
+    require(len(selected) == expected['native']['objects'] and native['objects'] == selected and
+            native['compile'].keys() == selected.keys() | {'obj/build/modules/system/module.pcm'},
+            'Missing or different native object')
+
+
 def check(root, amr, companion):
-    evidence = json.loads(RECORD.read_text())
-    require(sha(amr) == evidence['amr_sha256'], 'Different AMR')
+    evidence = select_record(sha(amr))
     index = companion/'source-index.json'
     require(sha(index) == evidence['source_index_sha256'] and
             json.loads(index.read_bytes())['amr_sha256'] == evidence['amr_sha256'], 'Different v2 index')
     files = inventory(root, evidence)
+    if 'native' in evidence:
+        require(files['engine/lgpl-objects.tar.zst'] == evidence['native']['archive'], 'Wrong replay kit')
+        require(files['review/origin-details.json'] == evidence['review']['details'] and
+                files['review/upstream-crc-2f2d6f2.S'] == evidence['review']['ffmpeg_crc']['corrected'],
+                'Changed upstream correction evidence')
     for path, key in [('debian/manifest.json', 'debian_manifest'), ('linked/manifest.json', 'linked_manifest'),
                       ('engine/ffmpeg-kit.tar.zst', 'kit'), ('engine/ffmpeg-ad41607c6189.tar.zst', 'ffmpeg_source')]:
         require(files[path] == evidence[key], 'Mismatched '+key)
     deb = json.loads((root/'debian/manifest.json').read_bytes())
     other = json.loads((root/'linked/manifest.json').read_bytes())
-    require(deb['amr_sha256'] == other['amr_sha256'] == evidence['amr_sha256'], 'Different source binding')
+    require(deb['amr_sha256'] == other['amr_sha256'] == evidence['amr_sha256'] and
+            deb['revision'] == evidence['revision'], 'Different source binding')
     packages = set()
     for package in deb['packages']:
         require(not package['errors'], 'Incomplete Debian package')
@@ -105,6 +167,10 @@ def check(root, amr, companion):
     for name, row in other['libraries'].items():
         require(name not in payload, 'Duplicate library attribution')
         payload[name] = row['sha256']
+    if 'native' in evidence:
+        require(evidence['tests']['mpp_original']['output'] ==
+                {name: row['sha256'] for name, row in other['libraries'].items() if row['source'] == 'mpp'},
+                'Wrong MPP replay outputs')
     require(all(files['linked/'+k] == v for k, v in other['files'].items()), 'Mismatched linked source')
     with zipfile.ZipFile(amr) as z:
         prefix = 'assets/browser-runtime/'
@@ -114,7 +180,8 @@ def check(root, amr, companion):
             with z.open(prefix+name) as data:
                 require(hashlib.file_digest(data, 'sha256').hexdigest() == expected, 'ELF mismatch: '+name)
     return dict(files=len(files), kit_files=check_archives(root, evidence), runtime_lib_files=len(actual),
-                debian_sources=len(packages), public_release_approved=False, relink_rerun=False)
+                debian_sources=len(packages), native_replacement_objects=evidence.get('native', {}).get('objects'),
+                public_release_approved=False, relink_rerun=False)
 
 
 if __name__ == '__main__':

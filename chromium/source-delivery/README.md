@@ -5,6 +5,10 @@
 
 ## 本地模块交付 v2
 
+针对哈希以 `3c1a49d7` 开头的 1.2.1 普通包，使用[新补充记录](../../docs/licensing/linked-source-3c1a49d7.md)
+与[对应的 Mali 组合审查](../../docs/licensing/mali-combination-3c1a49d7.md)。
+两个同版本包的交付索引、库及链接对象不可互换。应用、模块与本地补充材料需分别核验。
+
 针对哈希以 `87d057a5` 开头的 1.2.1 普通包，另见
 [FFmpeg 重链接及动态库补充](../../docs/licensing/linked-source.md)。
 补充记录单独绑定原 AMR 和原 v2 索引，不修改历史包或原清单中的验收状态。

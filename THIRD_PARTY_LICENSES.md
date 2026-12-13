@@ -44,6 +44,14 @@ old copies or the MV3 engine and store inside Pb.
 
 ## Chromium And Its Dependencies
 
+For the 1.2.1 build identified by SHA256 beginning `3c1a49d7`, see
+[source and relink records](docs/licensing/linked-source-3c1a49d7.md) and the
+[Mali combination decision](docs/licensing/mali-combination-3c1a49d7.md).
+Do not infer LGPL-only status from FFmpeg configuration flags: the compiled
+AArch64 CRC file carries a GPL header. Review the upstream
+[relicensing correction](https://github.com/FFmpeg/FFmpeg/commit/2f2d6f21eb194ff127344c3b0d038f5069182cfa)
+against the actual file. The newer implementation is not the source of that AMR.
+
 For the historical 1.2.1 build identified by SHA256 beginning `87d057a5`:
 see [the source and relink supplement](docs/licensing/linked-source.md),
 [Debian archive evidence](docs/licensing/debian-source.md) and
@@ -135,7 +143,12 @@ runtime inspection cannot authorize v1 or v2 for new packaging.
 ## Media Libraries
 
 Pinned MPP inputs retain their [Apache-2.0](chromium/licenses/mpp-Apache-2.0.txt)
-and [MIT](chromium/licenses/mpp-MIT.txt) texts. libv4l-utils retains its
+and [MIT](chromium/licenses/mpp-MIT.txt) texts. These do not settle the
+decoder files affected by Rockchip's later [FFmpeg attribution and LGPL
+restoration](https://github.com/rockchip-linux/mpp/commit/0367f64d7711dff826b39768cc6b82846bf15f75).
+Preserve the original files, applicable FFmpeg credits and LGPL terms;
+review differences from the correction before conveying binaries.
+libv4l-utils retains its
 [LGPL notice](chromium/licenses/v4l-utils-COPYING.libv4l.txt).
 The historical libv4l-rkmpp candidate's
 [COPYING](chromium/licenses/libv4l-rkmpp-COPYING.txt) says LGPL-2.1 while some
@@ -223,7 +236,7 @@ rebuilds, every device or whole-product binary-release acceptance.
 | Relocated project-owned DMA-BUF, gesture and Mali helpers | Project dual license; preserve original attribution and third-party terms |
 | Views pinyin decoder and resources | Pb decoder, retained PenChat notices, Rime Apache-2.0; see scope above |
 | Optional source-built Linux RGA | Apache-2.0 and retained permissive header notices |
-| MPP / libv4l-utils | Original Apache/MIT and LGPL notices above |
+| MPP / libv4l-utils | Apache/MIT texts, FFmpeg attribution review and applicable LGPL terms above |
 | Historical libv4l-rkmpp candidate | Disputed plugin not in 1.1.3; its own distribution remains blocked |
 | Optional `gpu/mali/lib/libmali.so.1` | ARM Mali Driver EULA; userspace binary only |
 | Mali/kernel patches | GPL-2.0; Linux-syscall-note only where declared upstream |

@@ -59,7 +59,7 @@
       }
     ]
   },
-  "total": 3468,
+  "total": 3475,
   "counts": {
     "abi-review": 3,
     "artwork": 311,
@@ -68,9 +68,9 @@
     "chromium-mixed-review": 98,
     "configuration": 27,
     "dependency-patches-review": 10,
-    "documentation": 512,
+    "documentation": 514,
     "drm-headers": 3,
-    "historical-evidence": 38,
+    "historical-evidence": 40,
     "kernel-gpl": 128,
     "kernel-patches-review": 45,
     "kernel-uapi": 1,
@@ -79,7 +79,7 @@
     "mpp-patches": 8,
     "pb-bsd-review": 6,
     "pb-candidate-unreviewed": 52,
-    "pb-original": 514,
+    "pb-original": 517,
     "pb-penchat-owner": 8,
     "pb-relocated": 6,
     "pb-research-unreviewed": 5,
@@ -523,7 +523,7 @@
     },
     "THIRD_PARTY_LICENSES.md": {
       "group": "project-notices",
-      "sha256": "c7052bc252333b935f2b00826045a62ac25004602ccd860eb2ab3007f458bd6f"
+      "sha256": "71197c5b62f4428327dccc89ac8776a5f60fc17e328bfa75e8d01a531e76847f"
     },
     "TRADEMARKS.md": {
       "group": "documentation",
@@ -3755,6 +3755,10 @@
       "group": "pb-original",
       "sha256": "2883726d4ae3ee4f5fb7ab33638fb927a9d9c61cd0361455488978e9ce9a0ab2"
     },
+    "chromium/scripts/collect_lgpl_objects.py": {
+      "group": "pb-original",
+      "sha256": "82ecf230b082fca200d93ae10e19cee51a207060c6863221e448399e3b40f2c9"
+    },
     "chromium/scripts/collect_linked_sources.py": {
       "group": "pb-original",
       "sha256": "27aad0e6c17fb2dbfb9fc856780655bc7900b90c982e8f80e06bb0572cbbc0c8"
@@ -3815,9 +3819,17 @@
       "group": "pb-original",
       "sha256": "37e5f139293868419cdaad90e276efc5c5e4298adde4b7bf0c6cb3d6c57fe7e1"
     },
+    "chromium/scripts/rebuild_linked_mpp.py": {
+      "group": "pb-original",
+      "sha256": "92a69a47abdcbd11a1f9b792adfe1dbcb15cba792600f7e60e9c0e3e8bff0bc4"
+    },
     "chromium/scripts/relink_ffmpeg.py": {
       "group": "pb-original",
-      "sha256": "8cc086366e401f78aaed75e4f4d299eec4061211e6e027c7d5f8c6dd0abcf6b5"
+      "sha256": "83fad290a151df8fa905351d59dc8f72c8b6f07d18e0185127dba261e2fccbfb"
+    },
+    "chromium/scripts/relink_lgpl.py": {
+      "group": "pb-original",
+      "sha256": "b2c2602c25f68ab32515f57b45d4334847f2bc3a2df0f2f0a26baa69639bab1c"
     },
     "chromium/scripts/verify_g17_devfreq_object.py": {
       "group": "pb-tools-unreviewed",
@@ -4013,7 +4025,7 @@
     },
     "chromium/source-delivery/README.md": {
       "group": "provenance",
-      "sha256": "a56f23e074db9c6ac3cc2ca08837cf9f49b72e994afe3c04d694f3bbf01e3731"
+      "sha256": "5eb159fca10e3ab75b3181033c7c8b85af1d4b6ab867ce2225df31b93be0daf2"
     },
     "chromium/source-delivery/releases/1.1.3.json": {
       "group": "historical-evidence",
@@ -8305,7 +8317,7 @@
     },
     "chromium/tests/test_linked_sources.py": {
       "group": "pb-original",
-      "sha256": "1542ca01212af7cfdd90770e4d508ecd8134ca5e244c61ce2ed6adb340d4a1b9"
+      "sha256": "33bf4cdeb4cbc91f680936cd31865a97efce6f9316fa3d0590c03f30c7c3fc6c"
     },
     "chromium/tests/test_local_keyboard_actions.py": {
       "group": "penchat-attribution-review",
@@ -10251,6 +10263,14 @@
       "group": "historical-evidence",
       "sha256": "7691e535ec2693b42adf5441d0d6ebbd394fc7615eb332d89db7ed9c69a78ae7"
     },
+    "docs/licensing/linked-source-3c1a49d7.json": {
+      "group": "historical-evidence",
+      "sha256": "c1887a4380e568d7b79ffac56329966259282a7b35549ba6b004b0abedaa6172"
+    },
+    "docs/licensing/linked-source-3c1a49d7.md": {
+      "group": "documentation",
+      "sha256": "689b1d1ece184a58ec6bcd22752b9d16faab5c04c2aabccb4d48f7c219442507"
+    },
     "docs/licensing/linked-source.json": {
       "group": "historical-evidence",
       "sha256": "753e2558725b76826cbb12c1d5064666c47b697b5d281357de22d112aea0203e"
@@ -10258,6 +10278,14 @@
     "docs/licensing/linked-source.md": {
       "group": "documentation",
       "sha256": "3f8cd1106aa62d3197ec95d665099729d2fc8b63fff48ab31863585a19066a96"
+    },
+    "docs/licensing/mali-combination-3c1a49d7.json": {
+      "group": "historical-evidence",
+      "sha256": "499cfeba674a6269ff672561d51ff34cfd3c68f270bf02ccaece51ee432f1f76"
+    },
+    "docs/licensing/mali-combination-3c1a49d7.md": {
+      "group": "documentation",
+      "sha256": "0340591286f8b75618077f922e725ad91d89b01fa13229d839f6b54207a8c375"
     },
     "docs/licensing/mali-combination.json": {
       "group": "historical-evidence",
@@ -10277,7 +10305,7 @@
     },
     "docs/licensing/third-party-components.json": {
       "group": "provenance",
-      "sha256": "88c7503c977c0730f900e5e022631991d15567e4cf4f46f0cb1815668b6ff71d"
+      "sha256": "f9299dc06917ee29e7f1329eb954fbfd20a09f7e4073113fbbb9b15048b661bb"
     },
     "icon.png": {
       "group": "artwork",
@@ -10925,7 +10953,7 @@
     },
     "scripts/audit_mali_combination.py": {
       "group": "pb-original",
-      "sha256": "75265691dea5f774cf15fba035e24499776fa1d42bc5acc1e9ca1e5b7d9fee50"
+      "sha256": "d4a50c3baff84764a2922b18e8ab5c6807d1c774094fa9d8d52f973422d84066"
     },
     "scripts/build-env.sh": {
       "group": "pb-tools-unreviewed",
@@ -11001,7 +11029,7 @@
     },
     "scripts/generate_copyright_scope.py": {
       "group": "pb-original",
-      "sha256": "84ddbb2c576292c143dbe443326bafb9903bda3b415ae426023a5b1a4ee096b7"
+      "sha256": "7a7b0b3da75be1913e19f1783ae89335cc003130e90810f21ef074edbbbf4317"
     },
     "scripts/generate_falcon_legal.py": {
       "group": "pb-original",
@@ -11173,7 +11201,7 @@
     },
     "scripts/test_mali_combination.py": {
       "group": "pb-original",
-      "sha256": "a13705791ca2760b475b123920025891c1bf19a23c6219e6a5ce4e986e66af7f"
+      "sha256": "26668a958b3ead2b9519c6dff817084983ba5ad1b4ee689f1080a783eae7b7ac"
     },
     "scripts/test_mali_license.mjs": {
       "group": "pb-tests-unreviewed",
@@ -11237,7 +11265,7 @@
     },
     "scripts/verify_license_supplement.py": {
       "group": "pb-original",
-      "sha256": "8897f197f49966af4a225c498814104e0db5d6ced24b48d14342243a5b048d39"
+      "sha256": "7c4eefa607f576ea20ab5cdc3aee60204e7f74d06ba75ce223ddd155a2c5bc60"
     },
     "scripts/verify_mali_runtime.mjs": {
       "group": "pb-tools-unreviewed",

@@ -83,6 +83,8 @@
         "licenses/mali/upstream-copyright",
         "licenses/mali/source.json",
         "docs/licensing/mali-combination.md",
+        "docs/licensing/mali-combination-3c1a49d7.md",
+        "docs/licensing/mali-combination-3c1a49d7.json",
         "docs/licensing/mali-combination.json"
       ]
     },
@@ -96,7 +98,7 @@
     },
     {
       "name": "MPP / V4L / RGA",
-      "scope": "Check actual payload and LGPL source/relinking obligations. Historical plugin license dispute is not resolved.",
+      "scope": "Review Rockchip's 0367f64d FFmpeg credit/LGPL correction against the pinned decoder files. The separate historical plugin dispute is not resolved.",
       "evidence": [
         "chromium/licenses/mpp-Apache-2.0.txt",
         "chromium/licenses/mpp-MIT.txt",
@@ -104,15 +106,18 @@
         "chromium/licenses/libv4l-rkmpp-COPYING.txt",
         "licenses/rga/COPYING",
         "licenses/rga/source.json",
+        "docs/licensing/linked-source-3c1a49d7.json",
         "docs/licensing/linked-source.json"
       ]
     },
     {
       "name": "System and media runtime",
-      "scope": "Weston, Wayland, GLib, fonts, FFmpeg and other dependencies: per-file notices and exact matching build materials required.",
+      "scope": "Check each file and exact build. In particular review the FFmpeg AArch64 CRC GPL header and upstream correction, not just CONFIG_GPL.",
       "evidence": [
         "chromium/sources.json",
         "docs/licensing/debian-source.md",
+        "docs/licensing/linked-source-3c1a49d7.md",
+        "docs/licensing/linked-source-3c1a49d7.json",
         "docs/licensing/linked-source.md",
         "docs/licensing/linked-source.json",
         "THIRD_PARTY_LICENSES.md"
