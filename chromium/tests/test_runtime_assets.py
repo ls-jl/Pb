@@ -181,6 +181,7 @@ class InstalledAssetsTests(unittest.TestCase):
         if not assets.font_path(config).exists() or not package.exists():
             raise unittest.SkipTest('Requires pre-fetched Noto Sans SC and the pinned Debian emoji package')
         cls.font = assets.read_font(config)
+        cls.emoji_package = package
         cls.emoji = emoji_font.read_package(package)
 
     def setUp(self):
@@ -201,6 +202,10 @@ class InstalledAssetsTests(unittest.TestCase):
         self.assertEqual({p.name for p in (self.root / 'fonts').iterdir()},
                          {'NotoSansSC-Regular.otf', 'NotoColorEmoji.ttf'})
 
+    def test_picker_sequences_shape_in_pinned_font(self):
+        import check_emoji_font
+        check_emoji_font.verify(self.emoji_package)
+
     def test_system_fontconfig(self):
         env = dict(os.environ, FONTCONFIG_FILE=str(self.root / 'fonts.conf'), FONTCONFIG_PATH=str(self.root),
                    HOME=str(self.root), XDG_CACHE_HOME=str(self.root / 'cache'))
@@ -217,7 +222,11 @@ class InstalledAssetsTests(unittest.TestCase):
               '网站安全证书用户确认取消返回关闭网址清空警告更新翻译语音你好世界删除检查验证新建标签页'
               '常用导航刷新失败帮助。，！？：；（）【】《》“”‘’—…、￥→←↑↓✓×÷−±●○▲▼▶◀★☆©®™℃€¥'
               'āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜü') + ''.join(map(chr, range(32, 127)))
-        for font, sample in ((assets.FONT, ui), (assets.EMOJI, '\U0001f600\U0001f44d\U0001f60a')):
+        characters = set(ui)
+        for path in ('chromium/embedder/pen_strings.cc', 'chromium/input-method/resources/pinyin.txt',
+                     'chromium/input-method/resources/dictionary.data'):
+            characters.update(c for c in (PROJECT / path).read_text(encoding='utf-8') if not c.isascii())
+        for font, sample in ((assets.FONT, characters), (assets.EMOJI, '\U0001f600\U0001f44d\U0001f60a')):
             points = set()
             for span in run('fc-query', '-f', '%{charset}', self.root / font).split():
                 ends = span.split('-')

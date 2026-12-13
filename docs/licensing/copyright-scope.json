@@ -9401,7 +9401,7 @@
     },
     "chromium/tests/test_runtime_assets.py": {
       "group": "pb-original",
-      "sha256": "12413da19f24471cb722d2b26694bfe6135cbf742b48ab6c2bec2073aba9d33b"
+      "sha256": "e435c874ce5c6f5cc507de1f818e241ec8e34819fd2ef0e0f09eea2d0b13a1cb"
     },
     "chromium/tests/test_runtime_cache.py": {
       "group": "pb-tests-unreviewed",
