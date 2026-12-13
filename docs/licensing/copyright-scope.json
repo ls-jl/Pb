@@ -11210,7 +11210,7 @@
     },
     "scripts/test_browser_entry.mjs": {
       "group": "pb-tests-unreviewed",
-      "sha256": "e18ee3ff7d4fda91a2603a536ef092ba9c84a8a6429689db417ae00cfa592b89"
+      "sha256": "778f49f03d3c9771015d0544fab4f6b62fa1404efa9870214d9baa9b8ecbdc3e"
     },
     "scripts/test_browser_foreground.mjs": {
       "group": "pb-tests-unreviewed",
@@ -12674,7 +12674,7 @@
     },
     "src/pages/frame/terms.vue": {
       "group": "pb-candidate-unreviewed",
-      "sha256": "4afe280d0b1d7d64c010f9ce026e5240cf4888d099166bd8627ef129481a5139"
+      "sha256": "015fb672f00b1477d8d30511a3855872a4c1a902a9866b05311268945ac14eeb"
     },
     "src/pages/index/entry.vue": {
       "group": "pb-candidate-unreviewed",

@@ -26,17 +26,29 @@
       <text v-if="reached" class="button agree" @click="agree">同意</text>
       <text v-else class="button locked" :style="mutedStyle">滑到底部</text>
     </div>
+    <div v-if="reserveHomeBar" class="home-bar-space"></div>
   </div>
 </template>
 
 <script>
 import themes from '../../data/periodic-theme.json'
+import { browserPlayer } from 'browser'
+
+// Falcon uses the native page orientation, independent of browser rotation.
+function reserveHomeBar() {
+  try {
+    const raw = browserPlayer.getSystemDisplayConfig()
+    const screen = typeof raw === 'string' ? JSON.parse(raw) : raw
+    return Number.isFinite(screen.width) && Number.isFinite(screen.height) &&
+      screen.width >= 480 && screen.height > screen.width
+  } catch (_) { return false }
+}
 
 export default {
   name: 'browser-terms',
   props: { noSandbox: Boolean, maliOnly: Boolean },
   data() {
-    return { dark: true, reached: false, done: false, epoch: 0, timer: null, dirty: false, offset: 0,
+    return { dark: true, reserveHomeBar: reserveHomeBar(), reached: false, done: false, epoch: 0, timer: null, dirty: false, offset: 0,
       retry: 0, nativeEnd: false, contentHeight: 0 }
   },
   computed: {
@@ -128,6 +140,7 @@ export default {
 .body { padding-left: 16px; padding-right: 16px; padding-bottom: 8px; }
 .line { margin-top: 9px; font-size: 15px; line-height: 22px; }
 .actions { height: 62px; flex-direction: row; align-items: center; justify-content: center; }
+.home-bar-space { height: 24px; }
 .button { width: 100px; margin-left: 5px; margin-right: 5px; height: 44px; line-height: 44px; font-size: 16px; text-align: center; border-radius: 7px; }
 .agree { background-color: #8fd0ff; color: #081018; }
 .locked { opacity: 0.65; font-size: 14px; }

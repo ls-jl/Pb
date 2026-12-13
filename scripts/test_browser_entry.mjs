@@ -232,9 +232,9 @@ for (const options of [{}, { directLaunch: true }, { resumeSession: true }, { re
   assert.equal(open(false).termsPending, true, 'changed risk scope requires a new decision')
 }
 {
-  function terms(height, viewHeight) {
+  function terms(height, viewHeight, screen) {
     const decisions = []
-    const ctx = { setTimeout, clearTimeout }
+    const ctx = { setTimeout, clearTimeout, browserPlayer: { getSystemDisplayConfig: () => screen } }
     const t = component('terms', ctx)
     t.$emit = (name, value) => decisions.push(value)
     t.$refs = { viewport: { height: viewHeight }, body: { height } }
@@ -243,8 +243,20 @@ for (const options of [{}, { directLaunch: true }, { resumeSession: true }, { re
     return { t, decisions }
   }
   const wait = () => new Promise(resolve => setTimeout(resolve, 80))
-  const short = terms(500, 510), long = terms(910, 210), unknown = terms(0, 210)
+  const short = terms(500, 1078, JSON.stringify({ width: 568, height: 1210 }))
+  const long = terms(910, 210, { width: 936, height: 280 }), unknown = terms(0, 210)
+  assert.equal(short.t.reserveHomeBar, true)
+  assert.equal(long.t.reserveHomeBar, false)
+  assert.equal(unknown.t.reserveHomeBar, false)
+  for (const [width, height, expected] of [[600, 1280, true], [960, 266, false], [800, 254, false], [280, 936, false]]) {
+    const sample = terms(500, height, { width, height })
+    assert.equal(sample.t.reserveHomeBar, expected)
+    sample.t.finish()
+  }
+  const overlap = terms(1090, 1078, { width: 568, height: 1210 })
   await wait()
+  assert.equal(overlap.t.reached, false, 'text behind the reserved area still requires scrolling')
+  overlap.t.finish()
   assert.equal(short.t.reached, true)
   assert.equal(unknown.t.reached, false)
   unknown.t.decline()
