@@ -1,0 +1,34 @@
+{
+  "amr_sha256": "ae73728ffc969d5aee4747930a00882a271cb971ffdc31ffb6c5b03c5a28d2e5",
+  "binaries": {
+    "lib/libpen_mpp.so.1": "7675c9cf81610ad7e47f6f90e448cfe762b55f1eec8124c3d2df9904094f848f",
+    "lib/libpen_mpp_encoder.so.2": "8ce0ff19252a38d42462677de53a8410480c0b58b14bcdf020d3991f2d66a93f",
+    "pen_browser": "00961aa3430b8b9a6af99f12243de3ba590b952a560f161e511803117cd83059"
+  },
+  "chromium": "d3091a1912a6669eb7bf4afac17352c9c314b04d",
+  "engine_sha256": "103ea224612b478405b00b227e124732cd13ac7c2fdec8277901a79787c2ba23",
+  "ffmpeg": {
+    "decoder": [
+      "aac",
+      "flac",
+      "h264",
+      "libopus",
+      "mp3",
+      "pcm_alaw",
+      "pcm_f32le",
+      "pcm_mulaw",
+      "pcm_s16be",
+      "pcm_s16le",
+      "pcm_s24be",
+      "pcm_s24le",
+      "pcm_s32le",
+      "pcm_u8",
+      "vorbis"
+    ],
+    "encoder": []
+  },
+  "ffmpeg_proof_sha256": "418cfb3dbe92135d0e6c7341665d2311b5e839155c3c5416d72bcb37cf9651fd",
+  "mpp_hevc_enabled": false,
+  "mpp_revision": "b29e4b798d28a5d0709bff87479d17f247645bc8",
+  "scope": "Direct MPP build and FFmpeg registry only; not reachability or patent clearance"
+}

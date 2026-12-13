@@ -640,6 +640,7 @@ python3 -B scripts/generate_falcon_legal.py --check
 node scripts/test_falcon_legal.mjs
 python3 -B chromium/tests/test_internal_licenses.py
 python3 -B chromium/tests/test_linked_notices.py
+python3 -B scripts/test_codec_scope.py
 python3 -B chromium/tests/test_source_companion.py
 python3 -B chromium/tests/test_linked_sources.py
 python3 -B scripts/test_mali_combination.py

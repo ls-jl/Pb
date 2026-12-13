@@ -5,6 +5,18 @@
 
 ## 实际交付路径
 
+[本包机器核验记录](codec-scope-ae73728f.json)可在仓库根复核：
+
+```sh
+python3 -B scripts/audit_codec_scope.py "$AMR" "$CHROMIUM_SRC/third_party/ffmpeg"
+```
+
+工具只读本地文件，针对带 direct MPP 和编码库的普通包。逐项比较实际引擎与两份 MPP
+库字节、清单、引擎构建的 FFmpeg 证据、受固定哈希约束的 config_components.h 与
+codec_list.c。结果仅适用于对应 SHA256，既非发布签名也不取代完整构建验证。
+FFmpeg 注册 15 个解码器，包括 H.264、AAC、MP3，无 HEVC 解码器，无编码器。
+这不代表整个应用没有编码器：OpenH264、WebRTC 和 MPP 不受这张 FFmpeg 注册表控制。
+
 [上一次独立重建及对象映射](intermediates-3e75a927.md)是代码证据，另核对
 1.2.1 普通包 SHA256 `ae73728ffc969d5aee4747930a00882a271cb971ffdc31ffb6c5b03c5a28d2e5`
 的 runtime 清单：引擎未剥离 SHA256 `103ea224612b478405b00b227e124732cd13ac7c2fdec8277901a79787c2ba23`，
@@ -31,6 +43,32 @@
 - [Fraunhofer IIS](https://www.iis.fraunhofer.de/en/ff/amm/consumer-electronics/mp3.html)说明的是特定 Technicolor/Fraunhofer MP3 计划在 2017 年终止，不是对所有实现的保证。
 
 ## 优先取得的书面答复
+
+### P1：独立软件
+
+AVC 官网的前十万单位档位针对列明的产品分类，关联集团仅一个法律实体可用。
+不把视频运营方的内容计费档套给浏览器。按 [Cisco 二进制条款第 1 至 4 项](https://www.openh264.org/BINARY_LICENSE.txt)，
+不能把自行构建或预先合入 AMR 的模块改名来获得代付；另行采用 Cisco 模块还须满足单独下载、
+用户控制及声明展示条件。当前版本不作 Cisco 代付声明。
+
+[AAC FAQ](https://www.via-la.com/licensing-programs/aac/) 的初始费用、PC 软件、申报、
+声道及试用问答需合并阅读：一般新签一次性初始费为 15,000 美元；员工不超过 15 人且年
+总收入低于 100 万美元的小实体为 1,000 美元。不是年度最低费，也不是免后续费用。
+个人身份、免费分发是否适用均待确认；PC 软件分类需另获批准，30 天试用条款面向已获许可方。
+按[单位费率表](https://www.via-la.com/aac-license-fees-structures/)不能直接以下载数估算。
+不要按设备扬声器数量推断声道分类，须区分解码后仅下混和实际多声道输出能力。
+
+### P2：设备和软件组合
+
+本包 MPP 为 [Rockchip MPP b29e4b79](https://github.com/rockchip-linux/mpp/tree/b29e4b798d28a5d0709bff87479d17f247645bc8)。
+仅对适用 [Apache 2.0 第 3 条](../../chromium/licenses/mpp-Apache-2.0.txt)的部分，贡献者的专利授予
+限定于其可许可且贡献本身或与提交时作品组合必然实施的权利要求。不能推导覆盖所有标准必要专利。
+其他 Rockchip 固件的许可文件不能作为该 MPP 的授权凭证。硬件可能已获许可不等于软件未获许可，
+也不等于自带 FFmpeg 和 OpenH264 已获覆盖。按具体产品、许可方和地区分别留证。
+
+### 待询证
+
+见[可发送的分项询证稿](codec-inquiries.md)。以下未取得书面确认，不作已签约或无须许可的声明。
 
 1. 向 AVC、AAC 计划分别给出发布主体、地区、预计每年新增设备与重复更新、免费独立 AMR、非预装、是否收费或有广告。询问是否要签约、计量单位、免费档、申报以及适用的最终用户告知文本。不要凭零费率先写“已获许可”。
 2. 向设备或芯片供应方询问指定 SKU 的编解码授权是否涵盖后装应用使用硬件、随包 MPP 和自带软件实现。保存书面覆盖范围；不能用 ARM 图形驱动 EULA 替代。
