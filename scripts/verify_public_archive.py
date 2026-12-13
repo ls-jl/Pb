@@ -263,17 +263,16 @@ def check_disclosure(archive, files, manifest, startup, result):
             'MiniApp distribution target does not match packaged driver')
     if mali:
         result['warnings'].append('Mali devices only, including CPU fallback')
-    if disabled or mali:
-        entry = files.get('index.js')
-        require(entry is not None and 0 < entry.file_size <= 8 * 1024**2,
-                'Missing or oversized first-run entry')
-        bundle = archive.read(entry)
-        markers = [b'startupNotice', b'acknowledgeNotice']
-        if disabled:
-            markers.append('未启用 Chromium 沙箱'.encode())
-        if mali:
-            markers.extend((b'mali-only', '仅适用于采用 Arm 授权 Mali GPU 的设备'.encode()))
-        require(all(m in bundle for m in markers), 'Missing first-run disclosure in packaged entry')
+    entry = files.get('frame.js')
+    require(entry is not None and 0 < entry.file_size <= 8 * 1024**2,
+            'Missing or oversized first-run entry')
+    bundle = archive.read(entry)
+    markers = [b'browserTermsV1', b'decideTerms', '滑到底部'.encode(), '不同意'.encode()]
+    if disabled:
+        markers.append('未启用 Chromium 沙箱'.encode())
+    if mali:
+        markers.extend((b'mali-only', '仅适用于采用 Arm 授权 Mali GPU 的设备'.encode()))
+    require(all(m in bundle for m in markers), 'Missing first-run disclosure in packaged entry')
 
 
 def inspect_archive(path, *, mali_stage=None):

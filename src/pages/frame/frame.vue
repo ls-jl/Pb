@@ -1,6 +1,8 @@
 <template>
   <div ref="browserRoot" class="frame-page">
-    <hole ref="browserHole" class="browser-hole" @touchstart="observeHole('holeStart')"
+    <browser-terms v-if="termsPending && pageVisible && !termsReturning" :key="termsEpoch" :no-sandbox="noSandbox" :mali-only="maliOnly"
+      @decision="decideTerms"></browser-terms>
+    <hole v-if="!termsPending" ref="browserHole" class="browser-hole" @touchstart="observeHole('holeStart')"
       @touchend="observeHole('holeEnd')" @touchcancel="observeHole('holeCancel')"></hole>
     <div v-if="updateInstallBusy" class="update-install-status">
       <text>{{ updateInstallMessage }}</text>
@@ -45,9 +47,11 @@ import { BrowserLifecycle, createBrowserLifecycleState } from '../../utils/brows
 import { browserSessionDataPath } from '../../utils/display-resolver'
 import { KeyboardBridge, createKeyboardBridgeState } from '../../utils/keyboard-bridge'
 import appConfig from '../../app.json'
+import BrowserTerms from './terms.vue'
 
 export default {
   name: 'frame',
+  components: { BrowserTerms },
   data() {
     const keyboard = createKeyboardBridgeState()
     Object.defineProperty(keyboard, 'session', { value: null, writable: true, configurable: true, enumerable: false })
@@ -59,6 +63,15 @@ export default {
       // request can mount/focus the official editor.
       systemKeyboardEnabled: true,
       pageVisible: true,
+      termsPending: true,
+      termsReturning: false,
+      termsIntent: '',
+      termsEpoch: 0,
+      enteringFrame: false,
+      frameInitialized: false,
+      noSandbox: appConfig.props.development_no_sandbox === true,
+      maliOnly: appConfig.props.browser_distribution_target === 'mali-only',
+      launchOwner: '',
       keyboardHideTimer: null,
       keyboardReturnPending: false,
       updateInstallBusy: false,
@@ -72,33 +85,91 @@ export default {
   },
   mounted() {
     if (this.$page && this.$page.traceLifecycle) this.$page.traceLifecycle('root_mounted')
-    this.ensureControllers()
-    if (this.systemKeyboardEnabled && this.browserWorkdir()) {
-      this.keyboardBridge.setup()
-      const backend = appConfig.props && appConfig.props.keyboard_backend
-      if (backend === 'textarea' || backend === 'global') {
-        this.keyboard.profileOverride = backend
-        this.keyboard.profileMode = backend
-        this.keyboard.profileSource = 'app_override'
-      }
-    }
-    const start = () => {
-      this.updateInitializing = false
-      if (!this.frameDisposed && this.pageVisible && !this.updateInstallBusy) {
-        this.startDiagnosticPoll()
-        this.browserLifecycle.start()
-      }
-    }
-    if (typeof browserPlayer.updateInstall === 'function') {
-      const pending = this.initializeUpdateCoordinator()
-      const owner = this.updateCoordinator
-      pending.then(() => { if (this.updateCoordinator === owner) start() })
-    } else start()
+    if (!this.enteringFrame) this.checkTerms()
   },
   beforeDestroy() {
     this.teardownControllers()
   },
   methods: {
+    currentIntent() {
+      const options = this.$page && this.$page.options
+      return (options && options.launchIntent) || ''
+    },
+    termsRecord(confirmed) {
+      // Change the operation and native record together for the next terms revision.
+      try {
+        return browserPlayer.launchDiagnostics({
+          operation: 'browserTermsV1', confirmed,
+          noSandbox: this.noSandbox, maliOnly: this.maliOnly,
+        }) === true
+      } catch (_) { return false }
+    },
+    checkTerms() {
+      this.termsEpoch++
+      this.termsIntent = this.currentIntent()
+      this.launchOwner = (this.$page && this.$page.options && this.$page.options.observeLaunch) || ''
+      this.termsReturning = false
+      this.termsPending = true
+      if (this.termsRecord(false)) this.enterFrame()
+    },
+    decideTerms(accepted) {
+      if (!this.termsPending || !this.pageVisible || this.frameDisposed || this.termsReturning) return
+      if (this.termsIntent !== this.currentIntent()) return this.checkTerms()
+      if (accepted !== true) {
+        this.termsReturning = true
+        try { $falcon.navTo('index', { termsReturn: 'table' }) }
+        catch (_) { this.termsReturning = false; this.checkTerms() }
+        return
+      }
+      // A failed write covers this launch only. No persisted consent is inferred.
+      this.termsRecord(true)
+      this.enterFrame()
+    },
+    enterFrame() {
+      this.termsPending = false
+      this.enteringFrame = true
+      const epoch = this.termsEpoch
+      this.$nextTick(() => {
+        if (epoch !== this.termsEpoch || this.termsPending || !this.pageVisible || this.frameDisposed) return
+        this.enteringFrame = false
+        if (this.termsIntent !== this.currentIntent()) return this.checkTerms()
+        try {
+          if (!this.launchOwner) {
+            const raw = browserPlayer.launchDiagnostics({ operation: 'open' })
+            const status = typeof raw === 'string' ? JSON.parse(raw) : raw
+            this.launchOwner = status && status.owner || ''
+          }
+          browserPlayer.launchDiagnostics({ operation: 'start', owner: this.launchOwner })
+        } catch (_) { /* Diagnostic availability never determines access. */ }
+        if (this.frameInitialized) this.resumeFrame()
+        else this.initializeFrame()
+      })
+    },
+    initializeFrame() {
+      this.frameInitialized = true
+      this.ensureControllers()
+      if (this.systemKeyboardEnabled && this.browserWorkdir()) {
+        this.keyboardBridge.setup()
+        const backend = appConfig.props && appConfig.props.keyboard_backend
+        if (backend === 'textarea' || backend === 'global') {
+          this.keyboard.profileOverride = backend
+          this.keyboard.profileMode = backend
+          this.keyboard.profileSource = 'app_override'
+        }
+      }
+      const start = () => {
+        this.updateInitializing = false
+        if (!this.frameDisposed && this.pageVisible && !this.termsPending && !this.updateInstallBusy) {
+          this.startDiagnosticPoll()
+          this.browserLifecycle.start()
+        }
+      }
+      if (typeof browserPlayer.updateInstall === 'function') {
+        const pending = this.initializeUpdateCoordinator()
+        const owner = this.updateCoordinator
+        pending.then(() => { if (this.updateCoordinator === owner) start() })
+      } else start()
+    },
     async initializeUpdateCoordinator() {
       if (typeof browserPlayer.updateInstall !== 'function') return
       const coordinator = new UpdateInstallCoordinator({
@@ -152,7 +223,7 @@ export default {
     hostWindowManager() { return am },
     observeHole(operation) {
       // Observation only: never synthesise a Wayland event or claim ownership.
-      const owner = this.$page && this.$page.options && this.$page.options.observeLaunch
+      const owner = this.launchOwner
       if ((this.pageVisible || operation === 'end') && owner && browserPlayer.launchDiagnostics)
         browserPlayer.launchDiagnostics({ operation, owner })
     },
@@ -296,8 +367,18 @@ export default {
       if (this.browserLifecycle) this.browserLifecycle.publishVisibility(false)
     },
     onShow() {
-      this.ensureControllers()
       this.pageVisible = true
+      const intent = this.currentIntent()
+      if (intent !== this.termsIntent || this.termsReturning) {
+        this.frameDisposed = false
+        this.checkTerms()
+        return
+      }
+      if (this.enteringFrame || this.termsPending || !this.frameInitialized) return
+      this.resumeFrame()
+    },
+    resumeFrame() {
+      this.ensureControllers()
       this.startDiagnosticPoll()
       const newLaunch = this.browserLifecycle.acceptLaunchIntent()
       if (newLaunch && this.updateCoordinator && this.updateCoordinator.disposed) {
@@ -308,7 +389,7 @@ export default {
         pending.then(() => {
           if (this.updateCoordinator !== owner || this.frameDisposed) return
           this.updateInitializing = false
-          if (this.pageVisible && !this.updateInstallBusy) {
+          if (this.pageVisible && !this.termsPending && !this.updateInstallBusy) {
             this.startDiagnosticPoll()
             this.browserLifecycle.start()
           }
@@ -331,9 +412,20 @@ export default {
       }
     },
     onHide() {
+      this.pageVisible = false
+      if (this.enteringFrame) {
+        this.termsEpoch++
+        this.enteringFrame = false
+        this.termsReturning = true
+        this.termsPending = true
+      }
+      if (this.termsPending || !this.frameInitialized) {
+        this.observeHole('end')
+        this.launchOwner = ''
+        return
+      }
       console.warn('chromium frame onHide')
       this.ensureControllers()
-      this.pageVisible = false
       this.stopDiagnosticPoll()
       if (this.updateCoordinator) this.updateCoordinator.hide()
       if (this.updateInstallBusy) {
@@ -357,6 +449,11 @@ export default {
       else this.browserLifecycle.leaveFrame('浏览器已关闭')
     },
     onUnload() {
+      if (!this.frameInitialized) {
+        this.pageVisible = false
+        this.frameDisposed = true
+        return
+      }
       console.warn('chromium frame onUnload')
       this.ensureControllers()
       this.pageVisible = false

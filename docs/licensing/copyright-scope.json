@@ -64,7 +64,7 @@
       }
     ]
   },
-  "total": 3496,
+  "total": 3497,
   "counts": {
     "abi-review": 3,
     "artwork": 311,
@@ -83,7 +83,7 @@
     "mozilla-ca": 1,
     "mpp-patches": 8,
     "pb-bsd-review": 6,
-    "pb-candidate-unreviewed": 52,
+    "pb-candidate-unreviewed": 53,
     "pb-original": 525,
     "pb-penchat-owner": 8,
     "pb-relocated": 6,
@@ -520,11 +520,11 @@
     },
     "README.en.md": {
       "group": "documentation",
-      "sha256": "1d3bafb4b6bdc612e2eedc3e7883afea2464abfd9363f7fb25d90bdbfdee7af6"
+      "sha256": "cc0a0df2966084144c3881c8fe4717cbaf5b2f7ad02f2354b01c1c67b28bd267"
     },
     "README.md": {
       "group": "documentation",
-      "sha256": "6ede3da314444d9abbbc519764abccf7267113eee8312b6bcac42c9bd28526c3"
+      "sha256": "41482e5774471481d01aa6d56f8358d6ffb29b033713c359b85d0a1213fa5198"
     },
     "REUSE.toml": {
       "group": "project-notices",
@@ -10870,7 +10870,7 @@
     },
     "jsapi/src/jsapi_browser/JSBrowser.cpp": {
       "group": "pb-candidate-unreviewed",
-      "sha256": "0c1b243a5eefba765e71b2a54fa258790d9315e3004a2de2295f8aaae7f6edce"
+      "sha256": "a627cd2ad8af9b2537ff000cee16976108f3de5b78ee8213a30fd8810e299e85"
     },
     "jsapi/src/jsapi_browser/JSBrowserModule.cpp": {
       "group": "pb-candidate-unreviewed",
@@ -11210,7 +11210,7 @@
     },
     "scripts/test_browser_entry.mjs": {
       "group": "pb-tests-unreviewed",
-      "sha256": "673f25f7cb7b53515d188432943a90e2557f9bb7c017da4416cef455b9eff5e0"
+      "sha256": "e18ee3ff7d4fda91a2603a536ef092ba9c84a8a6429689db417ae00cfa592b89"
     },
     "scripts/test_browser_foreground.mjs": {
       "group": "pb-tests-unreviewed",
@@ -11246,7 +11246,7 @@
     },
     "scripts/test_frame_hidden_return.mjs": {
       "group": "pb-tests-unreviewed",
-      "sha256": "23f3caa182b826fb419b3281fbe9ecf48d9ea6a88f70865196f8ce470d87bd6a"
+      "sha256": "dc15f8d474a225621575e9236b53360027736526e379e368541565d786fac494"
     },
     "scripts/test_frame_integrity.mjs": {
       "group": "pb-tests-unreviewed",
@@ -11270,7 +11270,7 @@
     },
     "scripts/test_keyboard_local_only.mjs": {
       "group": "pb-tests-unreviewed",
-      "sha256": "ad66c91ec7ca6bcd29f9e7e7ef04e75cb62301bcdf9cff32c01ae7278c89c7e8"
+      "sha256": "6e997655b666a472ccba978d54127af9a450cd9f956df02c2de338efcb13c512"
     },
     "scripts/test_keyboard_maxlength.mjs": {
       "group": "pb-tests-unreviewed",
@@ -11310,11 +11310,11 @@
     },
     "scripts/test_page_lifecycle.mjs": {
       "group": "pb-tests-unreviewed",
-      "sha256": "fd58ee5b3f7c181e57b383b63173040e4392b5b1680fdc1ed1822c4c0ca9c682"
+      "sha256": "47154bd84bae437f92a0f3558742d8b592735a7725ef8c86ea0e636e5010cfdf"
     },
     "scripts/test_periodic_table.mjs": {
       "group": "pb-tests-unreviewed",
-      "sha256": "a873b1dc77594bff6c4ed9232d52fcee705f09520e140fef9417ec9a6d2aa565"
+      "sha256": "2182923122fa8b9d7e0c78ccbd775d6308c3a87692fb691b9db13bc4011a8d01"
     },
     "scripts/test_periodic_vector.py": {
       "group": "pb-tests-unreviewed",
@@ -11326,7 +11326,7 @@
     },
     "scripts/test_public_archive_policy.py": {
       "group": "pb-tests-unreviewed",
-      "sha256": "b737fb6140a24ca7981d3c9577876e6308b86149f55dbf33f05e59e5d0500fdd"
+      "sha256": "615796b86376f2a89a0ed7944d193819d929648ed5618a5dafbbc2e0ccdef32d"
     },
     "scripts/test_sanitizers.sh": {
       "group": "pb-tests-unreviewed",
@@ -11370,7 +11370,7 @@
     },
     "scripts/verify_public_archive.py": {
       "group": "pb-tools-unreviewed",
-      "sha256": "f42b943809a8906e3e6fea82a8716f38296f7986d61f51ddf5b802da9e0b45d6"
+      "sha256": "51479afe894c382566fe47f77c463ac41e730f8830b7e7b2ba68112dc2a77e48"
     },
     "src/app.js": {
       "group": "pb-candidate-unreviewed",
@@ -12670,11 +12670,15 @@
     },
     "src/pages/frame/frame.vue": {
       "group": "pb-candidate-unreviewed",
-      "sha256": "8a6229b62cdde574adf2471793458c84af4192fb0e0514c0c0c9c10ac4aa457c"
+      "sha256": "f31cf78d92360377a3378d167fa57d0f0abb31fef49b82d98839e11c37835e68"
+    },
+    "src/pages/frame/terms.vue": {
+      "group": "pb-candidate-unreviewed",
+      "sha256": "4afe280d0b1d7d64c010f9ce026e5240cf4888d099166bd8627ef129481a5139"
     },
     "src/pages/index/entry.vue": {
       "group": "pb-candidate-unreviewed",
-      "sha256": "418749bba4ad2b8fe7446f492feb3668418d3a0d2edd138c7ebe5ed5d331e56b"
+      "sha256": "567c278ff9d1b5b6f4e8f6f90d969d4b3305516491775dcf6ac8d1b07a0b6987"
     },
     "src/pages/index/index.js": {
       "group": "pb-candidate-unreviewed",
@@ -12682,11 +12686,11 @@
     },
     "src/pages/index/index.vue": {
       "group": "pb-candidate-unreviewed",
-      "sha256": "69cec0393169eae39ee6ad48d09b5fa2d20e94bba5aded9358a490b8883c6c80"
+      "sha256": "6c90c874e010a21df8a7b8daaca9ee3030fcb454ffaba40d9c0a9f97f4b36cb1"
     },
     "src/utils/browser-entry.js": {
       "group": "pb-candidate-unreviewed",
-      "sha256": "dbc00cddef701a89ec31eb10ad43d507a220c5ade8d6af6fc7a6fa5c72d5bb73"
+      "sha256": "8df90afe37ac7c84d26d1d64fd7aad0d2a048d4b69e5fe24360b99ce8430ffe0"
     },
     "src/utils/browser-foreground.js": {
       "group": "pb-candidate-unreviewed",

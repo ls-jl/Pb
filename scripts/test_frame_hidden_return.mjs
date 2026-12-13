@@ -61,7 +61,7 @@ function fixture(engine, ready = true, inputRegistry) {
     updateKeyboardRequest: value => { calls.updates.push(value); return true },
   }
   const context = vm.createContext({
-    browserPlayer, appConfig: { props: { browser_engine: engine } },
+    BrowserTerms: {}, browserPlayer, appConfig: { props: { browser_engine: engine } },
     browserDataPath: () => '/work', browserOptions: async () => ({ engine, workdir: '/work' }),
     normalizeBrowserMode: value => value, LAST_BROWSER_MODE: 'last', keyboardBackendOverride: () => 'auto',
     console: { warn: (...args) => calls.warnings.push(args.join(' ')) },
@@ -88,6 +88,8 @@ function fixture(engine, ready = true, inputRegistry) {
   const definition = context.Frame
   const frame = Object.assign(definition.data(), { $page: { options: { workdir: '/work' } } })
   for (const [name, method] of Object.entries(definition.methods)) frame[name] = method.bind(frame)
+  frame.termsPending = false
+  frame.frameInitialized = true
   frame.ensureControllers()
   Object.assign(frame.browser, { running: ready, session: ready ? session : '', startToken: 7 })
   frame.browserLifecycle.foregroundObserver.loadManager = async () => ({ getTopApp: () => native.top })

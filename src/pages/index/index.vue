@@ -69,6 +69,7 @@ let rememberedDark = false
 
 export default {
   name: 'periodic-table',
+  props: { skipRecovery: Boolean },
   data() {
     return { glyphs, chart, dark: rememberedDark, selected: null, legal: null, width: 936, height: 280, shown: false,
       worldStyle: {}, overviewStyle: {}, tiles: [], zoomLabel: '', selectionStyle: {}, detailsStyle: {} }
@@ -110,7 +111,7 @@ export default {
       } catch (_) { /* Keep the last verified viewport when native configuration is unavailable. */ }
       this.present()
       if (this.$nextTick) { const epoch = this.epoch; this.$nextTick(() => this.measureViewport(epoch)) }
-      this.recoverUpdate(this.epoch)
+      if (!this.skipRecovery) this.recoverUpdate(this.epoch)
     },
     resize(width, height) {
       if (!Number.isFinite(width) || !Number.isFinite(height) || width < 64 || width > 4096 || height < 160 || height > 4096) return

@@ -75,7 +75,7 @@ def write_runtime(path, payload, manifest, startup=...):
             startup = startup_fixture()
             startup['props']['browser_distribution_target'] = (
                 'mali-only' if manifest['distribution_variant'] == 'gpu-private' else 'generic')
-        archive.writestr('index.js', 'fixture: startupNotice acknowledgeNotice mali-only '
+        archive.writestr('frame.js', 'fixture: browserTermsV1 decideTerms 滑到底部 不同意 mali-only '
                          '未启用 Chromium 沙箱 仅适用于采用 Arm 授权 Mali GPU 的设备')
         if startup is not None:
             archive.writestr(policy.APP_MANIFEST, startup if isinstance(startup,bytes) else json.dumps(startup))
@@ -144,9 +144,9 @@ class PublicArchivePolicyTests(ArchiveTestCase):
             with self.assertRaisesRegex(ValueError, 'first-run entry'):
                 policy.check_disclosure(archive, {}, manifest, report['miniapp_startup'], report)
         with zipfile.ZipFile(self.archive,'w') as archive:
-            archive.writestr('index.js', 'startupNotice acknowledgeNotice Chromium')
+            archive.writestr('frame.js', 'startupNotice acknowledgeNotice Chromium')
             with self.assertRaisesRegex(ValueError, 'first-run disclosure'):
-                policy.check_disclosure(archive, {'index.js':archive.getinfo('index.js')},
+                policy.check_disclosure(archive, {'frame.js':archive.getinfo('frame.js')},
                                         manifest, report['miniapp_startup'], report)
         startup['props']['browser_distribution_target'] = 'mali-only'
         write_runtime(self.archive, payload, manifest, startup)

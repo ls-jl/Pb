@@ -1,16 +1,7 @@
 let sequence = 0
 
 export function browserLaunchOptions(native, options = {}, owner = '', direct = false) {
-  if (native.launchDiagnostics) {
-    try {
-      if (!owner) {
-        const raw = native.launchDiagnostics({ operation: 'open' })
-        const status = typeof raw === 'string' ? JSON.parse(raw) : raw
-        owner = status && status.owner || ''
-      }
-      native.launchDiagnostics({ operation: 'start', owner })
-    } catch (_) { /* Logging must not prevent a browser launch. */ }
-  }
+  // The frame starts diagnostics only after the browser terms are accepted.
   return Object.assign({}, options, {
     engine: options.engine === undefined ? 'chromium' : options.engine,
     browserMode: direct ? 'last' : options.browserMode || 'last',

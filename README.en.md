@@ -1,7 +1,7 @@
 # Pb
 
 Chromium integration for **Linux / AArch64 HaasUI dictionary pens**, installed as
-**元素周期表**. After a first-run notice the default page is a fullscreen offline Falcon periodic table with
+**元素周期表**. The default page is a fullscreen offline Falcon periodic table with
 pinch zoom and panning. Tap the same **Cr or Pb five times** to open the browser
 launcher, then start the browser. The periodic table does not start Chromium.
 Application identity, browser data and update protocol URLs are preserved.
@@ -13,8 +13,13 @@ Application identity, browser data and update protocol URLs are preserved.
 **The current browser runs without the Chromium sandbox.** A malicious page
 could access local data or affect the device. Use only trusted content in a
 controlled environment, not for general browsing, sensitive accounts or payments.
-The first-run warning also precedes direct browser entry. Acknowledgement is
-local and does not enable diagnostics. Project publication is separate from
+Browser terms appear only before the first browser launch, including direct
+launch and automatic reopening after an update. Scroll to the end unless all
+terms already fit. Declining returns to the table without changing startup
+preferences. The old notice does not count as consent. Acceptance is local,
+separate from diagnostics and valid for this session only if saving fails.
+Once saved, only a terms revision or material risk change requires renewed consent.
+Project publication is separate from
 sandbox acceptance and is not a security certification.
 
 **AMRs containing the proprietary driver are only for devices manufactured

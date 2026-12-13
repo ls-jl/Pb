@@ -155,6 +155,7 @@ console.log('Launcher lifecycle passed: cached return, shutdown status and no au
   delete context.browserPlayer
 }
 
+context.BrowserTerms = {}
 const frameScript = fs.readFileSync('src/pages/frame/frame.vue', 'utf8')
   .match(/<script>([\s\S]*?)<\/script>/)[1]
   .replace(/^import .*$/gm, '')
@@ -309,7 +310,7 @@ console.log('Frame launch options passed: actual resolver, concrete engine rejec
 {
   let stops = 0
   const hidden = {
-    stopDiagnosticPoll() {},
+    stopDiagnosticPoll() {}, frameInitialized: true,
     ensureControllers() {}, pageVisible: true, updateInstallBusy: true,
     updateCoordinator: { reopening: false, hide() {} },
     browser: { session: 'a'.repeat(32) }, browserLifecycle: { stop() { stops++ } },

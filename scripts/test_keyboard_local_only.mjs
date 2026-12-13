@@ -6,7 +6,7 @@ import { KeyboardBridge, createKeyboardBridgeState, managers, withWriteTimers } 
 
 const config = JSON.parse(fs.readFileSync('src/app.json', 'utf8'))
 const vue = fs.readFileSync('src/pages/frame/frame.vue', 'utf8')
-const context = vm.createContext({ appConfig: config, createKeyboardBridgeState, createBrowserLifecycleState: () => ({}) })
+const context = vm.createContext({ BrowserTerms: {}, appConfig: config, createKeyboardBridgeState, createBrowserLifecycleState: () => ({}) })
 vm.runInContext(vue.match(/<script>([\s\S]*?)<\/script>/)[1]
   .replace(/^import .*$/gm, '').replace('export default', 'this.Frame ='), context)
 

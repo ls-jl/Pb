@@ -611,10 +611,10 @@ public:
         const std::string work=data+"/browser/chromium",dir=work+"/diagnostics";
         std::string op=getStringProperty(ctx,info.Length()?info[0]:JS_UNDEFINED,"operation","");
         // Local UI state only. Never open the diagnostics queue or change upload consent.
-        if (op == "startupNotice") {
+        if (op == "browserTermsV1") {
             const bool noSandbox = getBoolProperty(ctx, info[0], "noSandbox", false);
             const bool maliOnly = getBoolProperty(ctx, info[0], "maliOnly", false);
-            const std::string path = data + "/browser/startup-notice.v1";
+            const std::string path = data + "/browser/browser-terms.v1";
             const std::string scope = std::string(noSandbox ? "unsandboxed" : "standard")
                 + (maliOnly ? ":mali-only" : ":generic");
             const bool confirmed = getBoolProperty(ctx, info[0], "confirmed", false);

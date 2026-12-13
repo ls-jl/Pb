@@ -325,12 +325,12 @@ const require = createRequire(import.meta.url)
 const compiler = require('../node_modules/aiot-vue-cli/cli-libs/vue/packages/weex-template-compiler')
 const parser = require('../node_modules/aiot-vue-cli/cli-libs/vue/packages/vue-template-compiler')
 const styler = require('../node_modules/aiot-vue-cli/cli-libs/falcon-styler')
-for (const name of ['index/index', 'index/entry', 'browser/browser']) {
+for (const name of ['index/index', 'index/entry', 'browser/browser', 'frame/terms']) {
   const parsed = parser.parseComponent(read(`src/pages/${name}.vue`))
   const result = compiler.compile(parsed.template.content, { preserveWhitespace: false })
   assert.deepEqual(result.errors, [], `native Falcon template compiles: ${name}`)
   new Function(result.render)
-  if (name.startsWith('index/')) {
+  if (name.startsWith('index/') || name === 'frame/terms') {
     const styles = await new Promise((resolve, reject) => styler.parse(parsed.styles[0].content,
       (error, value) => error ? reject(error) : resolve(value)))
     assert.deepEqual(styles.log, [], 'native periodic-table styles have no unsupported declarations')

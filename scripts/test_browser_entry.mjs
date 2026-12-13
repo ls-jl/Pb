@@ -25,10 +25,10 @@ function fixture(reply) {
   assert.equal(routes[0][0], 'frame')
   assert.equal(routes[0][1].browserMode, 'last')
   assert.equal(routes[0][1].directLaunch, true)
-  assert.equal(routes[0][1].observeLaunch, 'temporary-owner')
+  assert.equal(routes[0][1].observeLaunch, '')
   assert.equal(routes[0][1].url, 'https://example.test/')
   assert.ok(!calls.includes('table'))
-  assert.deepEqual(calls.slice(0, 2), ['open', 'start'])
+  assert.deepEqual(calls, routes, 'no diagnostics before the frame confirms browser terms')
   entry.hide(); await entry.show()
   assert.equal(calls.filter(Array.isArray).length, 2, 'a fresh application entry can launch again')
 }
@@ -156,49 +156,110 @@ for (const native of [{}, { getStartupPreference: async () => { throw Error('una
   assert.equal(test.lifecycle.tableMounts, 1); assert.equal(test.routes.length, 0)
   assert.equal(test.clock.tasks.size, 0); test.page.onUnload()
 }
-for (const directBrowser of [false, true]) {
-  let stored = false
-  const native = {
-    getStartupPreference: async () => ({ directBrowser }),
-    launchDiagnostics(request) {
-      if (request.operation !== 'startupNotice') return ''
-      assert.equal(request.maliOnly, true)
-      assert.equal(request.noSandbox, true)
-      if (request.confirmed) stored = true
-      return stored
-    },
+{
+  const native = { getStartupPreference: async () => ({ directBrowser: true }) }
+  const t = entryPage(native)
+  t.page.options = { termsReturn: 'table' }
+  t.page.onShow(); await flush()
+  assert.equal(t.routes.length, 0)
+  assert.equal(t.lifecycle.tableMounts, 1)
+  assert.equal(t.page.$root.skipRecovery, true)
+  t.page.onHide(); t.page.onShow(); await flush()
+  assert.equal(t.routes.length, 1, 'refusal does not change the saved preference')
+}
+function component(file, context) {
+  const script = read('src/pages/frame/' + file + '.vue').match(/<script>([\s\S]*?)<\/script>/)[1]
+    .replace(/^import .*$/gm, '').replace('export default', 'this.definition =')
+  vm.runInNewContext(script, context)
+  const definition = context.definition
+  return Object.assign(definition.data(), definition.methods, { $nextTick: fn => Promise.resolve().then(fn) })
+}
+
+for (const options of [{}, { directLaunch: true }, { resumeSession: true }, { recoverUpdate: true }]) {
+  let record = 'startup-notice.v1'
+  let writable = false
+  const events = []
+  function open(maliOnly = true) {
+    const context = {
+      BrowserTerms: {}, createKeyboardBridgeState: () => ({}), createBrowserLifecycleState: () => ({}),
+      appConfig: { props: { development_no_sandbox: true, browser_distribution_target: maliOnly ? 'mali-only' : 'generic' } },
+      $falcon: { navTo: (name, args) => events.push([name, args.termsReturn]) },
+      browserPlayer: { launchDiagnostics(req) {
+        if (req.operation !== 'browserTermsV1') { events.push(req.operation); return { owner: 'fixture' } }
+        const key = [req.operation, req.maliOnly, req.noSandbox].join(':')
+        if (writable && req.confirmed) record = key
+        return record === key
+      } },
+    }
+    const frame = component('frame', context)
+    frame.$page = { options: { ...options, launchIntent: 'launch-123-1' } }
+    frame.initializeFrame = () => events.push('initialize')
+    context.definition.mounted.call(frame)
+    frame.onShow()
+    return frame
   }
-  const props = { development_no_sandbox: true, browser_distribution_target: 'mali-only' }
-  const first = entryPage(native, props)
-  first.page.onShow(); await flush()
-  assert.equal(first.page.$root.noticePending, true)
-  assert.equal(first.routes.length + first.lifecycle.tableMounts, 0)
-  first.page.onHide(); first.page.$root.acknowledgeNotice()
-  assert.equal(stored, false)
-  first.page.onShow()
-  first.page.$root.acknowledgeNotice(); first.page.$root.acknowledgeNotice()
+  const first = open()
   await flush()
-  assert.equal(stored, true)
-  assert.equal(first.routes.length, Number(directBrowser))
-  assert.equal(first.lifecycle.tableMounts, Number(!directBrowser))
-  const next = entryPage(native, props)
-  next.page.onShow(); await flush()
-  assert.equal(next.page.$root.noticePending, false)
-  assert.equal(next.routes.length + next.lifecycle.tableMounts, 1)
+  assert.equal(first.termsPending, true)
+  assert.deepEqual(events, [], 'old notice does not start a browser or diagnostics')
+  first.decideTerms(false)
+  first.decideTerms(true)
+  assert.deepEqual(events.splice(0), [['index', 'table']])
+  const stale = open()
+  stale.$page.options.launchIntent = 'launch-123-2'
+  stale.decideTerms(true)
+  await flush()
+  assert.equal(stale.termsPending, true)
+  assert.deepEqual(events, [])
+  const interrupted = open()
+  interrupted.decideTerms(true)
+  interrupted.onHide()
+  await flush()
+  assert.deepEqual(events, [], 'Home before the hole is ready cancels entry')
+  const transient = open()
+  transient.decideTerms(true); transient.decideTerms(true)
+  await flush()
+  assert.deepEqual(events.splice(0), ['open','start','initialize'])
+  writable = true
+  const next = open()
+  assert.equal(next.termsPending, true, 'failed write is only valid for that session')
+  next.onHide(); next.decideTerms(true)
+  assert.equal(record, 'startup-notice.v1')
+  next.onShow(); next.decideTerms(true); await flush()
+  assert.deepEqual(events.splice(0), ['open','start','initialize'])
+  open(); await flush()
+  assert.deepEqual(events.splice(0), ['open','start','initialize'])
+  assert.equal(open(false).termsPending, true, 'changed risk scope requires a new decision')
 }
 {
-  const native = {
-    getStartupPreference: async () => ({ directBrowser: false }),
-    launchDiagnostics() { throw Error('storage unavailable') },
+  function terms(height, viewHeight) {
+    const decisions = []
+    const ctx = { setTimeout, clearTimeout }
+    const t = component('terms', ctx)
+    t.$emit = (name, value) => decisions.push(value)
+    t.$refs = { viewport: { height: viewHeight }, body: { height } }
+    t.$page = { $dom: { getComponentRect: ref => ({ size: ref }) } }
+    ctx.definition.mounted.call(t)
+    return { t, decisions }
   }
-  const cpu = entryPage(native, { development_no_sandbox: true, browser_distribution_target: 'generic' })
-  cpu.page.onShow()
-  assert.equal(cpu.page.$root.noticePending, true)
-  assert.equal(cpu.page.$root.maliOnly, false)
-  cpu.page.$root.acknowledgeNotice(); await flush()
-  assert.equal(cpu.lifecycle.tableMounts, 1)
-  cpu.page.onHide(); cpu.page.onShow()
-  assert.equal(cpu.page.$root.noticePending, true)
+  const wait = () => new Promise(resolve => setTimeout(resolve, 80))
+  const short = terms(500, 510), long = terms(910, 210), unknown = terms(0, 210)
+  await wait()
+  assert.equal(short.t.reached, true)
+  assert.equal(unknown.t.reached, false)
+  unknown.t.decline()
+  assert.deepEqual(unknown.decisions, [false])
+  long.t.onScroll({ contentOffset: { y: -600 } })
+  long.t.atEnd()
+  await wait()
+  long.t.agree()
+  assert.deepEqual(long.decisions, [])
+  long.t.onScroll({ detail: { contentOffset: { y: -700 } } })
+  await wait()
+  assert.equal(long.t.reached, true)
+  assert.deepEqual(long.decisions, [], 'reaching the end is not consent')
+  long.t.agree(); long.t.agree()
+  assert.deepEqual(long.decisions, [true])
 }
 const manual = browserLaunchOptions({}, { browserMode: 'rotate270', resumeSession: true }, 'existing')
 assert.equal(manual.browserMode, 'rotate270')
