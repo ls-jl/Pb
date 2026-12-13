@@ -64,7 +64,7 @@
       }
     ]
   },
-  "total": 3531,
+  "total": 3532,
   "counts": {
     "abi-review": 3,
     "artwork": 311,
@@ -73,7 +73,7 @@
     "chromium-mixed-review": 98,
     "configuration": 28,
     "dependency-patches-review": 12,
-    "documentation": 525,
+    "documentation": 526,
     "drm-headers": 3,
     "historical-evidence": 43,
     "kernel-gpl": 128,
@@ -10439,6 +10439,10 @@
     "docs/licensing/sdk-host-abi-20261214.md": {
       "group": "documentation",
       "sha256": "c2ea16fc1a7006b89ce4c447aa570bbca833336a8c3d874cb54878fe407ab97f"
+    },
+    "docs/licensing/sdk-host-trial-20261214.md": {
+      "group": "documentation",
+      "sha256": "ea279da6a8a0df2c43b063b4ecf210c039c03ea0957d768be192385614912585"
     },
     "docs/licensing/source-delivery-offline.md": {
       "group": "documentation",
