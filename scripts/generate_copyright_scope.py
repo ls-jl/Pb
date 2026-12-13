@@ -26,6 +26,7 @@ THIRD = 'THIRD_PARTY_LICENSES.md'
 IME = 'chromium/input-method/'
 SDK = 'jsapi/iot-miniapp-sdk/'
 SDK_LOCK = 'licenses/falcon-sdk/source-lock.json'
+PENCHAT = 'docs/licensing/penchat-scope.json'
 KERNEL = ('chromium/driver-module/', 'chromium/driver-overlays/', 'chromium/kernel-compat/',
           'chromium/kernel-experiments/', 'chromium/driver-patches/', 'chromium/kernel-patches/',
           'chromium/mpp-driver-patches/')
@@ -106,6 +107,9 @@ GROUPS = {
                                    'chromium/driver-patches/README.md', 'chromium/kernel-patches/README.md', THIRD),
     'mpp-patches': group('Rockchip MPP targets retain GPL-2.0+ OR MIT. Separate Kbuilds and idle helper are GPL-only.',
                          'chromium/mpp-driver-patches/README.md'),
+    'pb-penchat-owner': group('Only ls-jl’s confirmed original contributions to the reviewed Pb adaptations. '
+                               'Earlier Apache grants and all external rights remain unchanged.',
+                               PENCHAT, 'docs/licensing/penchat-scope.md', 'LICENSE', THIRD),
     'penchat-apache': group('Apache-2.0 PenChat adaptations and explicitly marked keyboard tests. '
                             'Keep UI, platform, update and input notices as applicable.',
                             IME + 'licenses/PenChat-LICENSE', IME + 'licenses/PenChat-NOTICE',
@@ -117,10 +121,7 @@ GROUPS = {
     'penchat-mixed-review': group('Chromium BSD context with PenChat UI/behavior references. Check '
                                   'Apache-2.0 portions and preserve both sets of notices.',
                                   BSD, 'chromium/licenses/PenChat-UI-source.json', IME + 'licenses/PenChat-NOTICE'),
-    'pinyin-vendor': group('libpinyinime MIT with PenChat Apache-2.0 changes. Confirm separate origin '
-                           'questions in upstream references; do not assume all dictionaries were imported.',
-                           IME + 'provenance/source-lock.json', IME + 'licenses/libpinyinime-LICENSE', THIRD),
-    'pinyin-provenance': group('Retained PenChat source, converter, patch, notices and import locks; '
+    'pinyin-provenance': group('Retained converter, notices, historical hashes and current Rime import locks; '
                                'upstream terms, not new Pb code.', IME + 'provenance/import-lock.json', IME + 'README.md'),
     'pinyin-resource': group('Rime rime-pinyin-simp generated data, Apache-2.0, declared AOSP origin.',
                              IME + 'provenance/dictionary-lock.json', IME + 'licenses/rime-pinyin-simp-LICENSE'),
@@ -152,7 +153,9 @@ GROUPS = {
                      'src/assets/periodic/provenance.json', 'src/assets/periodic-chart/provenance.json'),
     'periodic-data': group('CIAAW-derived facts, layout, theme and generated tables. Review source/data separately.',
                            'scripts/generate_periodic_data.py', 'assets/licenses/pb-icon/README.md'),
-    'certificates-review': group('CA bundle; establish supplier, version and applicable notices.', THIRD),
+    'mozilla-ca': group('Mozilla trust data converted to PEM by curl; unmodified pinned snapshot.',
+                        'licenses/runtime-assets/source.json', 'licenses/runtime-assets/MPL-2.0.txt',
+                        'licenses/runtime-assets/ca-diff.json'),
     'historical-evidence': group('Historical snapshots, source receipts or prior notices only. '
                                  'Embedded terms remain attached to their recorded inputs.', 'LICENSING.md', THIRD),
     'provenance': group('Component origin, input manifest or source-delivery record; not a license grant.', THIRD),
@@ -168,7 +171,8 @@ GROUPS = {
 
 # Leave mixed or uncertain groups without a whole-file expression.
 for key, expression in {
-    'pb-original': DUAL, 'pb-relocated': DUAL, 'penchat-apache': 'Apache-2.0',
+    'pb-original': DUAL, 'pb-relocated': DUAL, 'pb-penchat-owner': DUAL,
+    'mozilla-ca': 'MPL-2.0', 'penchat-apache': 'Apache-2.0',
     'penchat-attribution-review': 'Apache-2.0', 'pinyin-resource': 'Apache-2.0',
     'kernel-gpl': 'GPL-2.0-only', 'kernel-uapi': 'GPL-2.0 WITH Linux-syscall-note',
     'sdk-apache': 'Apache-2.0', 'sdk-bsd2': 'BSD-2-Clause', 'sdk-quickjs': 'MIT',
@@ -190,14 +194,13 @@ EXACT = {
                      'docs/licensing/mali-combination.json', 'docs/licensing/linked-source.json', ORIGINS,
                      'chromium/tests/fixtures/project-history-baselines.json',
                      'chromium/tests/fixtures/async-panel-baseline.json'), 'historical-evidence'),
-    **dict.fromkeys(('docs/licensing/third-party-components.json', 'chromium/sources.json',
+    **dict.fromkeys((PENCHAT, 'docs/licensing/third-party-components.json', 'chromium/sources.json',
                      'chromium/baseline.json', 'chromium/glibc229_sources.json',
                      'chromium/patches/upstream-manifest.json', 'src/assets/periodic/provenance.json',
                      'src/assets/periodic-chart/provenance.json'), 'provenance'),
     BSD: 'vendor-notices',
     'chromium/kernel-experiments/dma-heap/UPSTREAM_NOTICE.txt': 'vendor-notices',
     'icon.png': 'artwork',
-    'assets/certs/ca-certificates.crt': 'certificates-review',
     'chromium/tests/rtc_stats_iterator_fixture.cc': 'chromium-mixed-review',
     'chromium/patches/0970-penchat-touch-selection-style.patch': 'penchat-mixed-review',
     'tools/diagnostics/rga_rotate_probe.c': 'abi-review',
@@ -248,6 +251,15 @@ def verify_sdk_archive(path):
                     raise ValueError('SDK archive bytes differ: ' + name)
 
 
+@lru_cache(maxsize=1)
+def owner_grants():
+    review = json.loads(local_file(PENCHAT).read_bytes())
+    if review['pb_expression'] != DUAL:
+        raise ValueError('Unexpected PenChat grant')
+    return {name: row['reviewed_sha256'] for name, row in review['files'].items()
+            if row['status'] == 'approved'}
+
+
 def classify(path, data):
     """Resolve non-source and third-party boundaries before reading any project markers."""
     if path in EXACT:
@@ -265,8 +277,9 @@ def classify(path, data):
         return 'drm-headers' if '/3rdparty/libdrm/' in path else 'librga'
     if path.startswith(IME + 'provenance/'):
         return 'pinyin-provenance'
-    if path.startswith(IME + 'vendor/libpinyinime/'):
-        return 'pinyin-vendor'
+    if path == 'assets/certs/ca-certificates.crt':
+        pin = json.loads(local_file('licenses/runtime-assets/source.json').read_bytes())['ca']
+        return 'mozilla-ca' if hashlib.sha256(data).hexdigest() == pin['sha256'] else 'unreviewed'
     if path in (IME + 'resources/dictionary.data', IME + 'resources/pinyin.txt'):
         return 'pinyin-resource'
     if path.startswith(('src/assets/periodic/', 'src/assets/periodic-chart/')) and file.suffix in ('.png', '.svg'):
@@ -305,7 +318,7 @@ def classify(path, data):
     if not (path.startswith(PROJECT_DIRS + KERNEL) or
             (file.parent.as_posix() in ('chromium', 'tools') and file.suffix in SOURCE_SUFFIXES) or
             path in ('jsapi/CMakeLists.txt', IME + 'BUILD.gn', IME + 'pen_pinyin_engine.cc',
-                     IME + 'pen_pinyin_engine.h')):
+                     IME + 'pen_pinyin_engine.h', IME + 'pen_pinyin_decoder.h', IME + 'pen_pinyin_decoder.cc')):
         return 'unreviewed'
     if file.suffix not in SOURCE_SUFFIXES and file.name not in ('CMakeLists.txt', 'Kbuild', 'Makefile'):
         return 'unreviewed'
@@ -319,6 +332,12 @@ def classify(path, data):
         header.append(line)
     header = '\n'.join(header)
     identifiers = [value.removesuffix('*/').strip() for value in SPDX.findall(header)]
+    if path in owner_grants():
+        if identifiers == [DUAL] and hashlib.sha256(data).hexdigest() == owner_grants()[path]:
+            return 'pb-penchat-owner'
+        return 'unreviewed'
+    if path in (IME+'pen_pinyin_decoder.h', IME+'pen_pinyin_decoder.cc'):
+        header = header.replace('// Copyright (c) 2026 ls-jl.', '')
     if identifiers == ['GPL-2.0-only']:
         return 'kernel-gpl'
     if identifiers == ['GPL-2.0 WITH Linux-syscall-note'] and path.startswith(KERNEL):
@@ -411,6 +430,10 @@ def inventory():
     if (sdk_paths != {SDK+n for n in sdk_review()['files']} or
             any(files[n]['group'] == 'sdk-unknown' for n in sdk_paths)):
         raise ValueError('Review changed SDK files against upstream evidence before refreshing scope')
+    if any(files.get(n, {}).get('group') != 'pb-penchat-owner' for n in owner_grants()):
+        raise ValueError('Recheck the scope of changed PenChat adaptations before refreshing the inventory')
+    if files['assets/certs/ca-certificates.crt']['group'] != 'mozilla-ca':
+        raise ValueError('Review modified CA bundle')
     references = {name for group in GROUPS.values() for name in group['evidence']}
     missing = (references | RELOCATED | ISOLATION) - files.keys()
     if missing:

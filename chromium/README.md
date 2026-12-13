@@ -8,11 +8,11 @@ reuse its archived launch receipts; see [identity change](../tools/CHROMIUM_APP_
 
 ## Local Keyboard
 
-The default keyboard is Chromium Views/Skia with the independently vendored
-PenChat pinyin decoder in `input-method/`. It does not load LVGL or open Falcon
+The default keyboard is Chromium Views/Skia with the independent Pb
+pinyin decoder and pinned Rime resources in `input-method/`. It does not load LVGL or open Falcon
 textarea/global input panels. Native composition, insertion, deletion and
 selection go to Chromium's focused `TextInputClient`, including OOPIF targets.
-New MiniApp packages require the build-bound `views-pinyin-v2` runtime capability;
+New MiniApp packages require the build-bound `views-pinyin-v3` runtime capability;
 historical runtimes remain inspectable but cannot be repackaged as this version.
 The old mailbox/system backend is an explicit diagnostic path, not a fallback
 when the local dictionary is absent. See

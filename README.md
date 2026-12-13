@@ -61,7 +61,7 @@ GPU 修复内容、具体源码路径、默认/实验功能及机型验收边界
 - `chromium/patches/`、`chromium/dependency-patches/`：固定引擎及依赖版本的补丁。
 - `chromium/platform/`、`runtime/`：合作式出屏、输入和原生 supervisor。
 - `chromium/shared/`：DMA-BUF 等共享辅助代码；`chromium/gpu/`：Mali ABI 包装。
-- `chromium/input-method/`：从 PenChat 迁入的独立拼音引擎、词典、来源锁与原始许可。
+- `chromium/input-method/`：Pb 独立拼音解码器、Rime 词典、学习记录适配及来源锁。
 - `chromium/tests/`：纯逻辑、原生 sanitizer、页面 fixture 和显式设备试验。
 - `src/`、`jsapi/`：MiniApp 生命周期壳、键盘桥及 native JSAPI。
 - `scripts/`、`tools/`：构建入口、设备矩阵及按版本记录的验收证据。
@@ -120,6 +120,7 @@ Apache-2.0，不适用 Pb 双授权；第三方依赖和图标保留各自许可
 
 ```sh
 npm ci
+python3 -B chromium/runtime_assets.py fetch
 npm run build:engine
 npm run build:test-host
 npm test
@@ -175,7 +176,9 @@ Helper 必须通过 `scripts/build_gpu_helpers.sh` 在新的 `GPU_BUILD_SOURCE`
 文件哈希；旧 stage 不补写凭据。SDK 路径和依赖规则见
 [独立 SDK 输入](tools/CHROMIUM_SDK_INPUTS.md)。
 构建不依赖旧引擎目录或其 runtime 资产。Mali 许可从 `licenses/mali/`
-取得；可选证书资产位于 `assets/certs/`。源码迁移不代表已重建或设备通过，
+取得。仅显式执行上述 fetch 才下载锁定的 Noto Sans SC 字体，组装时离线校验
+[字体与 CA 证书](licenses/runtime-assets/NOTICES.txt)，不使用机器本地证书目录。
+另见[前端来源核对](docs/licensing/frontend.md)。源码迁移不代表已重建或设备通过，
 见 [源码边界](tools/REPOSITORY_SNAPSHOT.md)。
 
 ## 设备与许可

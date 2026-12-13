@@ -61,12 +61,13 @@ class CopyrightScopeTest(unittest.TestCase):
             'chromium/tests/fixtures/mali_counter_boundary.h': 'kernel-gpl',
             'chromium/mpp-driver-patches/idle-helper/Kbuild': 'kernel-gpl',
             'chromium/mpp-driver-patches/0001-isolate-encoder-service-and-device-matching.patch': 'mpp-patches',
-            'chromium/shared/pen-device-tree.h': 'penchat-apache',
+            'chromium/shared/pen-device-tree.h': 'pb-penchat-owner',
             'chromium/embedder/pen_local_keyboard_layout.h': 'penchat-mixed-review',
             'chromium/input-method/pen_pinyin_engine.cc': 'penchat-attribution-review',
-            'src/utils/update-install.js': 'penchat-apache',
-            'jsapi/src/jsapi_browser/BrowserUpdateBridge.cpp': 'penchat-apache',
-            'chromium/input-method/vendor/libpinyinime/src/pinyin_ime.cpp': 'pinyin-vendor',
+            'src/utils/update-install.js': 'pb-penchat-owner',
+            'jsapi/src/jsapi_browser/BrowserUpdateBridge.cpp': 'pb-penchat-owner',
+            'chromium/input-method/pen_pinyin_decoder.cc': 'pb-original',
+            'chromium/input-method/pen_pinyin_decoder.h': 'pb-original',
             'chromium/input-method/resources/dictionary.data': 'pinyin-resource',
             'jsapi/iot-miniapp-sdk/include/JQuickEnv.h': 'sdk-alibaba-notice',
             'jsapi/iot-miniapp-sdk/include/utils/atomic.h': 'sdk-apache',
@@ -81,12 +82,24 @@ class CopyrightScopeTest(unittest.TestCase):
             'chromium/source-delivery/releases/1.1.3.json': 'historical-evidence',
             'chromium/shared/source-origins.json': 'historical-evidence',
             'icon.png': 'artwork',
-            'assets/certs/ca-certificates.crt': 'certificates-review',
+            'assets/certs/ca-certificates.crt': 'mozilla-ca',
             'assets/licenses/chromium-icon/LICENSE': 'historical-evidence',
             'chromium/third_party/librga/core/3rdparty/libdrm/include/drm/drm.h': 'drm-headers',
         }.items():
             with self.subTest(path=path):
                 self.assertEqual(self.files[path]['group'], group)
+
+    def test_penchat_owner_scope_is_limited_to_the_eight_reviewed_adaptations(self):
+        grants = scope.owner_grants()
+        self.assertEqual(len(grants), 8)
+        for path, sha in grants.items():
+            self.assertEqual(self.files[path], dict(group='pb-penchat-owner', sha256=sha))
+            data = scope.local_file(path).read_bytes()
+            self.assertEqual(scope.classify(path, data+b'// additional code'), 'unreviewed')
+            self.assertNotEqual(scope.classify('src/new.js', data), 'pb-penchat-owner')
+        self.assertFalse(any(n.startswith(scope.IME + 'vendor/') for n in self.files))
+        self.assertNotIn(scope.IME + 'provenance/penchat.patch', self.files)
+        self.assertEqual(scope.classify('assets/certs/ca-certificates.crt', b'other'), 'unreviewed')
 
     def test_sdk_evidence_is_exact_and_does_not_spread_to_other_code(self):
         record = scope.sdk_review()

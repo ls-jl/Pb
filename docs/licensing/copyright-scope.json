@@ -59,40 +59,39 @@
       }
     ]
   },
-  "total": 3454,
+  "total": 3468,
   "counts": {
     "abi-review": 3,
     "artwork": 311,
-    "certificates-review": 1,
     "chromium-bsd-retained": 4,
     "chromium-bsd-review": 211,
     "chromium-mixed-review": 98,
     "configuration": 27,
     "dependency-patches-review": 10,
-    "documentation": 510,
+    "documentation": 512,
     "drm-headers": 3,
     "historical-evidence": 38,
     "kernel-gpl": 128,
     "kernel-patches-review": 45,
     "kernel-uapi": 1,
     "librga": 49,
+    "mozilla-ca": 1,
     "mpp-patches": 8,
     "pb-bsd-review": 6,
     "pb-candidate-unreviewed": 52,
-    "pb-original": 502,
+    "pb-original": 514,
+    "pb-penchat-owner": 8,
     "pb-relocated": 6,
     "pb-research-unreviewed": 5,
     "pb-tests-unreviewed": 1100,
-    "pb-tools-unreviewed": 145,
-    "penchat-apache": 8,
+    "pb-tools-unreviewed": 143,
     "penchat-attribution-review": 7,
     "penchat-mixed-review": 10,
     "periodic-data": 5,
-    "pinyin-provenance": 8,
+    "pinyin-provenance": 5,
     "pinyin-resource": 2,
-    "pinyin-vendor": 4,
     "project-notices": 13,
-    "provenance": 19,
+    "provenance": 23,
     "rockchip-patches": 10,
     "sdk-alibaba-notice": 20,
     "sdk-apache": 9,
@@ -103,7 +102,7 @@
     "sdk-json11": 2,
     "sdk-quickjs": 1,
     "sdk-signal-review": 1,
-    "vendor-notices": 27
+    "vendor-notices": 32
   },
   "groups": {
     "pb-original": {
@@ -225,6 +224,16 @@
         "chromium/mpp-driver-patches/README.md"
       ]
     },
+    "pb-penchat-owner": {
+      "scope": "Only ls-jl’s confirmed original contributions to the reviewed Pb adaptations. Earlier Apache grants and all external rights remain unchanged.",
+      "evidence": [
+        "docs/licensing/penchat-scope.json",
+        "docs/licensing/penchat-scope.md",
+        "LICENSE",
+        "THIRD_PARTY_LICENSES.md"
+      ],
+      "expression": "AGPL-3.0-only OR LicenseRef-Pb-Alternative"
+    },
     "penchat-apache": {
       "scope": "Apache-2.0 PenChat adaptations and explicitly marked keyboard tests. Keep UI, platform, update and input notices as applicable.",
       "evidence": [
@@ -252,16 +261,8 @@
         "chromium/input-method/licenses/PenChat-NOTICE"
       ]
     },
-    "pinyin-vendor": {
-      "scope": "libpinyinime MIT with PenChat Apache-2.0 changes. Confirm separate origin questions in upstream references; do not assume all dictionaries were imported.",
-      "evidence": [
-        "chromium/input-method/provenance/source-lock.json",
-        "chromium/input-method/licenses/libpinyinime-LICENSE",
-        "THIRD_PARTY_LICENSES.md"
-      ]
-    },
     "pinyin-provenance": {
-      "scope": "Retained PenChat source, converter, patch, notices and import locks; upstream terms, not new Pb code.",
+      "scope": "Retained converter, notices, historical hashes and current Rime import locks; upstream terms, not new Pb code.",
       "evidence": [
         "chromium/input-method/provenance/import-lock.json",
         "chromium/input-method/README.md"
@@ -396,11 +397,14 @@
         "assets/licenses/pb-icon/README.md"
       ]
     },
-    "certificates-review": {
-      "scope": "CA bundle; establish supplier, version and applicable notices.",
+    "mozilla-ca": {
+      "scope": "Mozilla trust data converted to PEM by curl; unmodified pinned snapshot.",
       "evidence": [
-        "THIRD_PARTY_LICENSES.md"
-      ]
+        "licenses/runtime-assets/source.json",
+        "licenses/runtime-assets/MPL-2.0.txt",
+        "licenses/runtime-assets/ca-diff.json"
+      ],
+      "expression": "MPL-2.0"
     },
     "historical-evidence": {
       "scope": "Historical snapshots, source receipts or prior notices only. Embedded terms remain attached to their recorded inputs.",
@@ -503,11 +507,11 @@
     },
     "README.en.md": {
       "group": "documentation",
-      "sha256": "2e1f7457835238afa24229a1525e644eadac6b87121399f2ebedbec4df3fbbf1"
+      "sha256": "3c7b0505aadd958fcd59f1e56d5536e016b592b35832e5c68f73011b2af63b82"
     },
     "README.md": {
       "group": "documentation",
-      "sha256": "0f39518261d4ebf23cb5e1b6480e6d008e16e378b2db911cc02702481dade20c"
+      "sha256": "018d6aeccf650506fd85e6453e2845b89f67fe005f576f527f17c882dd743b22"
     },
     "REUSE.toml": {
       "group": "project-notices",
@@ -519,7 +523,7 @@
     },
     "THIRD_PARTY_LICENSES.md": {
       "group": "project-notices",
-      "sha256": "8f9dc7a706fd2956960abf80468f38007f3314a2982c48292a56774a2198bcc4"
+      "sha256": "c7052bc252333b935f2b00826045a62ac25004602ccd860eb2ab3007f458bd6f"
     },
     "TRADEMARKS.md": {
       "group": "documentation",
@@ -542,8 +546,8 @@
       "sha256": "212afec56e719c90c1770ab21dba37f11a716251c05a1b419825befa0e14155e"
     },
     "assets/certs/ca-certificates.crt": {
-      "group": "certificates-review",
-      "sha256": "6602a85a36afc2e51c66a0df5ae3d383c5b7c2fed93339ccef7d37e01faf09e8"
+      "group": "mozilla-ca",
+      "sha256": "e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12"
     },
     "assets/licenses/chromium-icon/LICENSE": {
       "group": "historical-evidence",
@@ -571,15 +575,15 @@
     },
     "chromium/README.md": {
       "group": "documentation",
-      "sha256": "f347a7ebe94cfc15b31d0d1b855a9e331d6bfda355a43d038a1de998c88cd25e"
+      "sha256": "34ba20c8896cc788d7c5d1e97a15c2c9b8d2ef12f89ce35f4716359aa1b7d95f"
     },
     "chromium/args.gn": {
       "group": "pb-candidate-unreviewed",
       "sha256": "df4700fdabef1a5e3fb0ff6b1c792829be29d71a77f545a79ea1bb13999483c1"
     },
     "chromium/assemble_runtime.py": {
-      "group": "pb-tools-unreviewed",
-      "sha256": "6ecb7868b5d09afcd18b9ec680cb147c8d045c546793b86e09e6cfc9ec937566"
+      "group": "pb-original",
+      "sha256": "8aaff39c87d4f2c9a38c01aac21f9033216bf53b6ab6c20e242e4d960c0588bd"
     },
     "chromium/baseline.json": {
       "group": "provenance",
@@ -611,7 +615,7 @@
     },
     "chromium/build_miniapp.py": {
       "group": "pb-tools-unreviewed",
-      "sha256": "9f5fad0b75bfa2069dedcbfd977ab488ea3dfae6b689e72ac7131a4efe3b9c7d"
+      "sha256": "1ecaa157853c0ff8339c06cf618f7a2f84bff33594ee9c5d4ef3293d33d38d32"
     },
     "chromium/build_mpp_codec_probe.py": {
       "group": "pb-tools-unreviewed",
@@ -1596,12 +1600,12 @@
       "sha256": "dca8f0b916c8a05063e238ea3176d64a6fa9ee209fb39cc92b0ab5929a4a484e"
     },
     "chromium/embedder/pen_local_keyboard_modes.cc": {
-      "group": "penchat-apache",
-      "sha256": "0bd8a2d0506dde3fe3b1a67ed3d49c521b9cfd790c722785600d406ca6c8f702"
+      "group": "pb-penchat-owner",
+      "sha256": "f623ba5d2bd7d004b67302c72014eabfcd21ac71a53760ac531c90ed198ff353"
     },
     "chromium/embedder/pen_local_keyboard_modes.h": {
-      "group": "penchat-apache",
-      "sha256": "3f21728488ee4d32a3de423bb4ee6247b484daf42ae993439902808a2c24134d"
+      "group": "pb-penchat-owner",
+      "sha256": "d08c72972dee790c059b4e4c2d301b3e0dbf583014ad4b0d3aaafdc5bb84305f"
     },
     "chromium/embedder/pen_local_keyboard_preview.cc": {
       "group": "penchat-mixed-review",
@@ -1810,8 +1814,8 @@
       "bsd_survey": "uncertain"
     },
     "chromium/embedder/pen_screen_safety.h": {
-      "group": "penchat-apache",
-      "sha256": "e244439d209884aee64c398d4f4881bb32f8772310761c8608eb9ea0b5467c18"
+      "group": "pb-penchat-owner",
+      "sha256": "367d13b0115f924a0002479ca5db222ebbb511d4b0ccf09b2f73cb16c2b68dd8"
     },
     "chromium/embedder/pen_service_network.cc": {
       "group": "chromium-bsd-review",
@@ -2245,11 +2249,11 @@
     },
     "chromium/input-method/BUILD.gn": {
       "group": "pb-candidate-unreviewed",
-      "sha256": "121e3fa3e7ad26223e6f4c2b55a61f5e4171b936d397aa46d9c5dab60890c8a5"
+      "sha256": "81c213fe27ece13e3248528f619832cb10e7156d50cee717da9298169b841641"
     },
     "chromium/input-method/README.md": {
       "group": "documentation",
-      "sha256": "fc022f286514d440d5dc6d12e5c9ab5886e8496e9000c5875b49c0130bd4a165"
+      "sha256": "871b6aed8158e87a7ec21af3ba9533632741aa8f0d303f43c5ea8cb620b98e8f"
     },
     "chromium/input-method/licenses/PenChat-LICENSE": {
       "group": "vendor-notices",
@@ -2269,11 +2273,19 @@
     },
     "chromium/input-method/overlay.json": {
       "group": "configuration",
-      "sha256": "1577f805d69f20b49f0ab5bad45e21ad987c09d504a2098b29348a834552bf37"
+      "sha256": "e55bfe99a85daf54c131472d5198c27d28324e09debd5437250e5377e96936dd"
+    },
+    "chromium/input-method/pen_pinyin_decoder.cc": {
+      "group": "pb-original",
+      "sha256": "00527452851ca85764a0702fa2356e74255f273c51ffb5b4387ae45d30e339df"
+    },
+    "chromium/input-method/pen_pinyin_decoder.h": {
+      "group": "pb-original",
+      "sha256": "d3fb186e8b3228a5446fe52f293079b47299f4148c35e9b02de68188a1a46299"
     },
     "chromium/input-method/pen_pinyin_engine.cc": {
       "group": "penchat-attribution-review",
-      "sha256": "b6bf056f673740720de4763b3de117ee7ae11dbccfcadfd336cb04d175aed507"
+      "sha256": "65b0f90259084f19904be0a00ec037bfcc8ee703d932745562d7d5e1c0ba9f29"
     },
     "chromium/input-method/pen_pinyin_engine.h": {
       "group": "penchat-attribution-review",
@@ -2283,25 +2295,13 @@
       "group": "pinyin-provenance",
       "sha256": "b2c03b2120bdc00691d810a3316396793ebdfa5a0606203dd80b3ef4f0f86670"
     },
-    "chromium/input-method/provenance/PenChat-pinyin.cpp": {
-      "group": "pinyin-provenance",
-      "sha256": "854a3383e2da0574902a39eb357f2a3b5b782aaa1ae7030ee72d1f44572d0358"
-    },
     "chromium/input-method/provenance/dictionary-lock.json": {
       "group": "pinyin-provenance",
       "sha256": "e14fc5517ff9e0128eb68827b2fabb27820fe1dc460eeb3a2c9bca4b5232ac62"
     },
     "chromium/input-method/provenance/import-lock.json": {
       "group": "pinyin-provenance",
-      "sha256": "b20d9afa056b1b67145cc7e59255dd2ad41059c782bceea06fe08b792d3e27e3"
-    },
-    "chromium/input-method/provenance/libpinyinime-README.md": {
-      "group": "pinyin-provenance",
-      "sha256": "c7cc79807acc6ee5b84cc8b3803922a803f7f5d9ae695c55b0f663929769ee22"
-    },
-    "chromium/input-method/provenance/penchat.patch": {
-      "group": "pinyin-provenance",
-      "sha256": "5ff460d1f1587bde0fc0adc6d0e4d69f64021f239d619e2fcbd7f12197f02b40"
+      "sha256": "a01a43755c1283f5bb5f837887de395f582468c98de7162d1811ff4d7eb10029"
     },
     "chromium/input-method/provenance/prepare-pinyin-dictionary.py": {
       "group": "pinyin-provenance",
@@ -2318,22 +2318,6 @@
     "chromium/input-method/resources/pinyin.txt": {
       "group": "pinyin-resource",
       "sha256": "10a27b6fca76b619008a0dc8ff197e21152db6cf8e9a29dd0faf4c47b555baa3"
-    },
-    "chromium/input-method/vendor/libpinyinime/include/pinyin_ime.h": {
-      "group": "pinyin-vendor",
-      "sha256": "d65de26ee00bca578d5cb99cea379526597161fa0575a0780953ba9f8e4d9e4b"
-    },
-    "chromium/input-method/vendor/libpinyinime/src/pinyin_ime.cpp": {
-      "group": "pinyin-vendor",
-      "sha256": "b6ea2891a5150f2a7bf908c04ef73037200827504f696b7c8081ff4a018bee68"
-    },
-    "chromium/input-method/vendor/libpinyinime/src/utf8.cpp": {
-      "group": "pinyin-vendor",
-      "sha256": "c55a3d3ed4c4dbafcf24ea0cb3ee2fea0f7cc88f4e2ec6aed29cbf54a6b2f005"
-    },
-    "chromium/input-method/vendor/libpinyinime/src/utf8.h": {
-      "group": "pinyin-vendor",
-      "sha256": "85aa3e125a008c06d373213144b15f2c2e8c861a23e9ed017968a328b76d0de4"
     },
     "chromium/kernel-compat/Makefile": {
       "group": "kernel-gpl",
@@ -2505,7 +2489,7 @@
     },
     "chromium/licenses/PenChat-UI-NOTICE": {
       "group": "vendor-notices",
-      "sha256": "c75770122bcebc87e215b850e7dd50dbc9c3eeed5c3cb6a1f18c1bb3e6629a87"
+      "sha256": "78cf8ecea7c4eb2e7624e60fe6a17f58c85a1e4ff33ebb00fb5edc170d49081a"
     },
     "chromium/licenses/PenChat-UI-source.json": {
       "group": "provenance",
@@ -2513,7 +2497,7 @@
     },
     "chromium/licenses/PenChat-Update-NOTICE": {
       "group": "vendor-notices",
-      "sha256": "78edc9d2a6654eaf3a15bd23531b3508c2ab7ce4c7ca703a27e4fef150c89ef4"
+      "sha256": "9779632bf5b517d03bb29eb571b17dd83c78adfe9b29077000d8592344b67636"
     },
     "chromium/licenses/PenChat-Update-source.json": {
       "group": "provenance",
@@ -2521,7 +2505,7 @@
     },
     "chromium/licenses/PenChat-platform-NOTICE": {
       "group": "vendor-notices",
-      "sha256": "1b38ae6905e10f414ce7a92ba8431ef155423b3b27e5fd0ba38f3db0292c64f9"
+      "sha256": "47af34ba66b93c37afeb42c42f416216b6777eccb380f5434ec327f52b827fb7"
     },
     "chromium/licenses/PenChat-platform-source.json": {
       "group": "provenance",
@@ -2765,7 +2749,7 @@
     },
     "chromium/package_launch.py": {
       "group": "pb-tools-unreviewed",
-      "sha256": "fcf7cb920383a5d964f4599be714faa868eeb690cd58e694d0edd3c96fe680b5"
+      "sha256": "60ccbaeddf7cc33b855834f606d64ec9eff319982bb25eac12994082ce52c2a0"
     },
     "chromium/parent_surface_policy.py": {
       "group": "pb-tools-unreviewed",
@@ -3213,11 +3197,11 @@
     },
     "chromium/pb_legal.py": {
       "group": "pb-original",
-      "sha256": "ed3d58453a21f3d04bd15fd0e93042d46f3352babb7f03ebe048e98468f8f59a"
+      "sha256": "fc19d786fefe930267ea4635a645c503b81ff805aa6f78416f135d29a508e25c"
     },
     "chromium/pinyin_inputs.py": {
       "group": "pb-tools-unreviewed",
-      "sha256": "84acc3221861c81df24f843619080d43ed62bee799ce9d6aacd3f86fc23e4e6b"
+      "sha256": "42b5cb93c2f29237ceec58c75481e69828ecc2b9f507f3e4dedaa534965e8002"
     },
     "chromium/platform/README.md": {
       "group": "documentation",
@@ -3715,6 +3699,10 @@
       "group": "pb-original",
       "sha256": "d049da866b76b7c077ea1a4a7942dff9280127eb054461003cc9745469ddef7b"
     },
+    "chromium/runtime_assets.py": {
+      "group": "pb-original",
+      "sha256": "311ff22edd286ae3c865ea9955c6c9d29108dec36ff844a5e55b2bb349dbed33"
+    },
     "chromium/runtime_cache.py": {
       "group": "pb-tools-unreviewed",
       "sha256": "804513e7f6e32c5cd1a27a39fa646466dcbad1fd8f8604c8c718728b6488a750"
@@ -3884,8 +3872,8 @@
       "sha256": "8cc71981d5b561b2ae6aabae02e9b4c2dfa21b597060c2aeb8eb3ca2276ffb0b"
     },
     "chromium/shared/pen-device-tree.h": {
-      "group": "penchat-apache",
-      "sha256": "eb139892f31b09870eab4741085ff993e4cef638a7eebf4a8c3b92df04313cb4"
+      "group": "pb-penchat-owner",
+      "sha256": "335ca588b920d6c8564213a88c72df2af6ba6a10352c5ba03d82a6ed60317d9d"
     },
     "chromium/shared/pen-diagnostic-profile.h": {
       "group": "pb-original",
@@ -4190,6 +4178,10 @@
     "chromium/tests/begin_frame_identity_test.cc": {
       "group": "pb-tests-unreviewed",
       "sha256": "b35523367e15122424a88258497f76bed0b99d2ddd283195a2646fc942d7a595"
+    },
+    "chromium/tests/benchmark_pinyin_decoder.py": {
+      "group": "pb-original",
+      "sha256": "8bc151457dcfae1854f3c88d3503ee7845d7c08ade2d95585067486c3b8fb5fb"
     },
     "chromium/tests/browser-touch-gesture-test.c": {
       "group": "pb-relocated",
@@ -5634,8 +5626,8 @@
       "bsd_survey": "uncertain"
     },
     "chromium/tests/local_keyboard_modes_test.cc": {
-      "group": "penchat-apache",
-      "sha256": "2e7d1bf799554ef03981ef02a3b3ab7950f8db82673377b7054045801de1ba01"
+      "group": "pb-penchat-owner",
+      "sha256": "1021ced27f5280014f2ef6d7205479017a0f7036bc6f3a19edd4e4f41857ad40"
     },
     "chromium/tests/local_keyboard_press_test.cc": {
       "group": "penchat-attribution-review",
@@ -6684,6 +6676,10 @@
     "chromium/tests/permission_toolbar_fixture.cc": {
       "group": "pb-original",
       "sha256": "a7d82260b84ee7a8b87ef451ca206d595d4078fb6aef53087f8bc3b3f2c9a398"
+    },
+    "chromium/tests/pinyin_benchmark.cc": {
+      "group": "pb-original",
+      "sha256": "6c5ab395a929c5a0b9bd9d2ba1cc6923bd3686ef6be794fb4bfcc55555e1d8fe"
     },
     "chromium/tests/pipeline_trace.py": {
       "group": "pb-tests-unreviewed",
@@ -8332,8 +8328,8 @@
       "sha256": "a5bdcca684a5df9d86df14aae2aa35e537b83664ad03a39974666e484ef3266a"
     },
     "chromium/tests/test_local_keyboard_modes.py": {
-      "group": "penchat-apache",
-      "sha256": "15e5eb1745fd5619e840e964787dfd7d92ca06c202c4c4d4e06167c028efbcc7"
+      "group": "pb-penchat-owner",
+      "sha256": "b5b59bedef4680cd6f3f8a7b9d1f79253da4373ec4707cfe38caf4d45a92fdd3"
     },
     "chromium/tests/test_local_keyboard_press.py": {
       "group": "pb-tests-unreviewed",
@@ -9093,7 +9089,7 @@
     },
     "chromium/tests/test_pen_pinyin_engine.py": {
       "group": "pb-tests-unreviewed",
-      "sha256": "7bda33e11c71381bd23b2bc8ce9eec58e5c3e2736619cdfd4107c3f83d19c8b0"
+      "sha256": "35f9a6a4665e478f6903d74e6c2a13a4ead236ae010f970e26caaedfb7e22039"
     },
     "chromium/tests/test_pen_shell.sh": {
       "group": "pb-original",
@@ -9121,7 +9117,7 @@
     },
     "chromium/tests/test_pinyin_inputs.py": {
       "group": "pb-tests-unreviewed",
-      "sha256": "29e4ffa970c4205ca2069946a5976aa714d8bd8b2f8c44d2fe84e1eb33096338"
+      "sha256": "66e923128d7c92cb07fc3825f8a50544b3f2ae7a2f7389aace064fddfab7c322"
     },
     "chromium/tests/test_plain_text_run_positions.py": {
       "group": "pb-tests-unreviewed",
@@ -9402,6 +9398,10 @@
     "chromium/tests/test_run_log.py": {
       "group": "pb-tests-unreviewed",
       "sha256": "0a2c4c5170208172b4abfc4136a6163ec6c35f32d5a2324161e67fa4e421117e"
+    },
+    "chromium/tests/test_runtime_assets.py": {
+      "group": "pb-original",
+      "sha256": "12413da19f24471cb722d2b26694bfe6135cbf742b48ab6c2bec2073aba9d33b"
     },
     "chromium/tests/test_runtime_cache.py": {
       "group": "pb-tests-unreviewed",
@@ -10168,8 +10168,8 @@
       "sha256": "7e1b0e2ca05716d66b40401bf03dc5296b8958ea9a5ef3e1aacc0f478a06df24"
     },
     "chromium/verify_runtime.py": {
-      "group": "pb-tools-unreviewed",
-      "sha256": "c3ab924f52c56effc9bb9265a60e845a7a8de167e4c9ba2f2622492aedc67100"
+      "group": "pb-original",
+      "sha256": "448a12d2950d6130cdd541da6c7593d6cbcd20d38158b30804b9dc312a62ccef"
     },
     "chromium/verify_source.py": {
       "group": "pb-tools-unreviewed",
@@ -10243,6 +10243,10 @@
       "group": "documentation",
       "sha256": "6369a758f49c764e07c5f4abfbce45d7112fa3d8a215dab0a0fa00e723d22a49"
     },
+    "docs/licensing/frontend.md": {
+      "group": "documentation",
+      "sha256": "9b9efb0f0545360595738492e183137ae26957c7708c3aba327961a0e22f0649"
+    },
     "docs/licensing/historical-releases.json": {
       "group": "historical-evidence",
       "sha256": "7691e535ec2693b42adf5441d0d6ebbd394fc7615eb332d89db7ed9c69a78ae7"
@@ -10263,9 +10267,17 @@
       "group": "documentation",
       "sha256": "84c05e39b27f3ff4788c6135be3241612c02c98de5cb9b52abe623fa774a85ee"
     },
+    "docs/licensing/penchat-scope.json": {
+      "group": "provenance",
+      "sha256": "4b5078bd3a88a685f1c21ea97440efb9b20778f7b49eb08e1c5f9548aa7b8203"
+    },
+    "docs/licensing/penchat-scope.md": {
+      "group": "documentation",
+      "sha256": "c16d06a8ca9a967621aae60b30eee1875f8585d3ad6f2803cec0ab6c53582be6"
+    },
     "docs/licensing/third-party-components.json": {
       "group": "provenance",
-      "sha256": "49113066d645dfcefa8e733528f48d3c140bd6db4bb1fdbd4dd8b5a7e9741325"
+      "sha256": "88c7503c977c0730f900e5e022631991d15567e4cf4f46f0cb1815668b6ff71d"
     },
     "icon.png": {
       "group": "artwork",
@@ -10724,8 +10736,8 @@
       "sha256": "d19588a2d2bfc5f17bf4bd241acda7c03d13c726b2fec2118010ef4559c1d859"
     },
     "jsapi/src/jsapi_browser/BrowserUpdateBridge.cpp": {
-      "group": "penchat-apache",
-      "sha256": "a41e6429a526e92e9a6f2ee5e794b720c7ed118dffbc6fbfc0ffae8e34d617f5"
+      "group": "pb-penchat-owner",
+      "sha256": "2ef49d29be706b725523cfd343967a7a233b15cf26ab2cec415f7df64cc596c4"
     },
     "jsapi/src/jsapi_browser/BrowserUpdateBridge.h": {
       "group": "pb-original",
@@ -10799,6 +10811,14 @@
       "group": "provenance",
       "sha256": "2c7e95c7a986d199e8794b3925742768e1be8f51f5234079960cbd7dff2a0567"
     },
+    "licenses/frontend/NOTICE.txt": {
+      "group": "vendor-notices",
+      "sha256": "f453a62b3cd81135ddc6fdb0258afdbf0dbca38285fde25e004ebb55103f16a9"
+    },
+    "licenses/frontend/source-lock.json": {
+      "group": "provenance",
+      "sha256": "bdeb6943112a73e6a98561dceb4941313285670f11ee005e691377eca4350945"
+    },
     "licenses/json11/LICENSE": {
       "group": "vendor-notices",
       "sha256": "58b531e2b9868431df48a7cf47415dfbed4b903235b829491b2ea2eb86342174"
@@ -10855,6 +10875,30 @@
       "group": "provenance",
       "sha256": "0f5881b659f1f28717fb69148aa796f4e17550accce113b57d4c276e68fd4c44"
     },
+    "licenses/runtime-assets/MPL-2.0.txt": {
+      "group": "vendor-notices",
+      "sha256": "fab3dd6bdab226f1c08630b1dd917e11fcb4ec5e1e020e2c16f83a0a13863e85"
+    },
+    "licenses/runtime-assets/NOTICES.txt": {
+      "group": "vendor-notices",
+      "sha256": "6a394393bcb51a789fa97d05ebd0c8623cd68d13298332acd31af4399bd99de7"
+    },
+    "licenses/runtime-assets/OFL-1.1.txt": {
+      "group": "vendor-notices",
+      "sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2"
+    },
+    "licenses/runtime-assets/ca-diff.json": {
+      "group": "provenance",
+      "sha256": "5a39ee580a9f01393ee774d3851b943be26c5965b9e2b921eb98eb7e197b04ec"
+    },
+    "licenses/runtime-assets/cacert-2026-12-03.pem.sha256": {
+      "group": "vendor-notices",
+      "sha256": "611c68dda085911c3467e11bcfdb4d4e73b3542d80f4de7573231f7d8e2af9b1"
+    },
+    "licenses/runtime-assets/source.json": {
+      "group": "provenance",
+      "sha256": "dc8e0b93982b4cf6ffb87b5489dd14475daac3ec1d764c6ea3e6df0f8fc92b6b"
+    },
     "package-lock.json": {
       "group": "configuration",
       "sha256": "2c2508614001e0f4fdb6ff60afeafb00af6587e4981a21d6c13ef802f440abdd"
@@ -10866,6 +10910,18 @@
     "scripts/audit_chromium_attribution.py": {
       "group": "pb-original",
       "sha256": "4c24f3031ee0aeec5ee16418a431a9ded11f6658c3b3d3629fa348204d94c4f5"
+    },
+    "scripts/audit_frontend.cjs": {
+      "group": "pb-original",
+      "sha256": "7fa1af05516a96b612919b8e4d7b155c7dfc3e813016c766e78fee75b4ef6b4a"
+    },
+    "scripts/audit_frontend.py": {
+      "group": "pb-original",
+      "sha256": "79a4814be8fcb6444dd80096ab6f9269bfce733b6a0545ab9fdae73a9881529a"
+    },
+    "scripts/audit_frontend_periodic.py": {
+      "group": "pb-original",
+      "sha256": "bf11e5f64a44dd688dbd6e4b19c440840d5071af88f8dc71c655fc8743c91582"
     },
     "scripts/audit_mali_combination.py": {
       "group": "pb-original",
@@ -10929,7 +10985,7 @@
     },
     "scripts/check_repo.sh": {
       "group": "pb-tools-unreviewed",
-      "sha256": "5af590dc2da42c84d1440b17a4e5ae95ccece9f73b22c79d0a273e0912da758d"
+      "sha256": "8ec66f92f70620c9cfe931a595b5bfe4e6d60160b5de5b3e3429a7a09072da36"
     },
     "scripts/check_standalone.py": {
       "group": "pb-tools-unreviewed",
@@ -10945,7 +11001,7 @@
     },
     "scripts/generate_copyright_scope.py": {
       "group": "pb-original",
-      "sha256": "a75bb10beaa7454d33912fe386ce88118714c7db092ea1e592c5be1fc4ad2adc"
+      "sha256": "84ddbb2c576292c143dbe443326bafb9903bda3b415ae426023a5b1a4ee096b7"
     },
     "scripts/generate_falcon_legal.py": {
       "group": "pb-original",
@@ -11053,7 +11109,7 @@
     },
     "scripts/test_copyright_scope.py": {
       "group": "pb-original",
-      "sha256": "0959fb9a5580eda92a2891f8b58336ebf237a58ee339fb291292849e537ccf04"
+      "sha256": "f8791c015c0636d2b5df4e7004e768339df953b5da62e073a352bbcc8f9bcbf1"
     },
     "scripts/test_display_resolver.mjs": {
       "group": "pb-tests-unreviewed",
@@ -11074,6 +11130,10 @@
     "scripts/test_frame_integrity.mjs": {
       "group": "pb-tests-unreviewed",
       "sha256": "7530c04a5f333b8dd3fc3ff528ee831f51feb60e64817167911ac624e13de218"
+    },
+    "scripts/test_frontend.py": {
+      "group": "pb-original",
+      "sha256": "e158bdb49ea0132e887126fa9f9b5f67191f704bc9305a13d68d15a3843d99bf"
     },
     "scripts/test_keyboard_cleanup.mjs": {
       "group": "pb-tests-unreviewed",
@@ -12548,8 +12608,8 @@
       "sha256": "b5958b393b4aec08a6c52a282685dacf7dffe4fad01ef8e09ab810d234b28216"
     },
     "src/utils/update-install.js": {
-      "group": "penchat-apache",
-      "sha256": "3a558ba9ec609f1e51034fde247d9ed5c86f9d9237d9be639d08147cd27d16be"
+      "group": "pb-penchat-owner",
+      "sha256": "74ee27671f9a45b99b5ad343410434da7a731720e890cf26d38166aa098b4ce8"
     },
     "tests/fixtures/web/README.md": {
       "group": "documentation",

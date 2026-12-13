@@ -26,8 +26,10 @@
     },
     {
       "name": "PenChat / keyboard / updater / platform",
-      "scope": "Apache-2.0 with NOTICE; upstream files have their own terms",
+      "scope": "Only approved original contributions in Pb are dual-licensed. Retain prior Apache-2.0 grants, upstream terms and mixed-file notices.",
       "evidence": [
+        "docs/licensing/penchat-scope.json",
+        "docs/licensing/penchat-scope.md",
         "chromium/input-method/licenses/PenChat-LICENSE",
         "chromium/input-method/licenses/PenChat-NOTICE",
         "chromium/licenses/PenChat-UI-NOTICE",
@@ -37,18 +39,40 @@
     },
     {
       "name": "Pinyin",
-      "scope": "Retain each upstream license and dictionary provenance",
+      "scope": "Independent Pb decoder; Apache-2.0 learning adapter and Rime data. Previous decoder notice for historical attribution only.",
       "evidence": [
+        "chromium/input-method/provenance/dictionary-lock.json",
         "chromium/input-method/licenses/libpinyinime-LICENSE",
         "chromium/input-method/licenses/rime-pinyin-simp-LICENSE"
       ]
     },
     {
-      "name": "Noto / icon",
+      "name": "Noto / icon / chart",
       "scope": "SIL Open Font License; historical logo notices are separate",
       "evidence": [
         "assets/licenses/pb-icon/LICENSE",
-        "assets/licenses/pb-icon/README.md"
+        "assets/licenses/pb-icon/README.md",
+        "licenses/runtime-assets/OFL-1.1.txt",
+        "licenses/runtime-assets/NOTICES.txt",
+        "licenses/runtime-assets/source.json"
+      ]
+    },
+    {
+      "name": "Mozilla CA certificates via curl",
+      "scope": "Unmodified pinned PEM under MPL-2.0; no additional local roots.",
+      "evidence": [
+        "licenses/runtime-assets/source.json",
+        "licenses/runtime-assets/ca-diff.json",
+        "licenses/runtime-assets/MPL-2.0.txt"
+      ]
+    },
+    {
+      "name": "Falcon frontend / periodic data",
+      "scope": "Separate injected helpers from standalone npm tooling and firmware imports; data references are not permission to distribute website text.",
+      "evidence": [
+        "licenses/frontend/NOTICE.txt",
+        "licenses/frontend/source-lock.json",
+        "docs/licensing/frontend.md"
       ]
     },
     {

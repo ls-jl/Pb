@@ -73,7 +73,7 @@ and remaining limitations; historical reports are not universal acceptance.
 - `chromium/patches/`, `chromium/dependency-patches/`: pinned engine/dependency changes.
 - `chromium/platform/`, `runtime/`: output, input and native supervision.
 - `chromium/shared/`: shared DMA-BUF helpers; `chromium/gpu/`: Mali ABI wrappers.
-- `chromium/input-method/`: standalone PenChat-derived pinyin, dictionaries and original notices.
+- `chromium/input-method/`: independent Pb decoder, pinned Rime data, learning adapter and notices.
 - `chromium/tests/`: fixtures, native sanitizer tests and explicit device trials.
 - `src/`, `jsapi/`: MiniApp lifecycle, keyboard and native bridge.
 - `scripts/`, `tools/`: build entry points, device matrix and acceptance records.
@@ -139,6 +139,7 @@ source trees, caches and device logs are excluded. Dependency pins remain in
 
 ```sh
 npm ci
+python3 -B chromium/runtime_assets.py fetch
 npm run build:engine
 npm run build:test-host
 npm test
@@ -196,7 +197,9 @@ then stage into a fresh `GPU_RUNTIME_DESTINATION` with `scripts/stage_gpu_runtim
 Assembly preserves the outputs and `gpu/mali/helper-build.json`, binding source,
 compiler, linker inputs and hashes. Old stages are not retrofitted with receipts.
 See [standalone SDK inputs](tools/CHROMIUM_SDK_INPUTS.md) for path and package rules.
-Optional certificate assets live in `assets/certs/`. GPU input, licensing and
+Only the explicit fetch step downloads the pinned Noto Sans SC font. Assembly
+checks [fonts and CA certificates](licenses/runtime-assets/NOTICES.txt) offline.
+See also [frontend provenance](docs/licensing/frontend.md). GPU input, licensing and
 release gates remain. The source relocation is not a rebuilt-binary or hardware
 pass; see [source boundaries](tools/REPOSITORY_SNAPSHOT.md).
 

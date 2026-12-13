@@ -95,39 +95,42 @@ notices wherever upstream code remains in Chromium overlays or patches.
 The compatibility library is named `libpen-mali-gbm-compat.so`; the Chromium
 probe is `pen-gpu-probe`. These project helpers do not license the vendor
 driver they load. Canonical Mali materials are under `licenses/mali/`, not an
-old runtime asset tree. Optional certificate assets under `assets/certs/`
-must retain the notices applicable to the supplied certificate bundle.
+old runtime asset tree. The [runtime asset inventory](licenses/runtime-assets/source.json)
+pins the unmodified Noto Sans SC font, Noto Color Emoji and Mozilla CA
+bundle converted by curl. See the [notices](licenses/runtime-assets/NOTICES.txt),
+SIL OFL 1.1, MPL 2.0 and the [root changes](licenses/runtime-assets/ca-diff.json).
+The PEM is included in the runtime. Neither an SDK font directory nor a
+machine-local CA store is an input to this selection.
+
+## Falcon Application
+
+[Frontend provenance](docs/licensing/frontend.md) distinguishes build tools
+from shipped helpers, templates, the Pb artwork and periodic data. See the
+[notice](licenses/frontend/NOTICE.txt) and [source pins](licenses/frontend/source-lock.json).
+The build checks the generated bundle and AMR, not just package-lock.json.
+This does not establish a redistribution grant for the proprietary SDK.
 
 ## In-Process Views Pinyin Keyboard
 
-The source-only decoder and resources in `chromium/input-method/` are extracted
-from PenChat revision `ad338923c5a46faf28c10a18913d2b03e0602036`, not loaded
-from another checkout or an old runtime. The complete import inventory and
-byte counts are pinned in `provenance/import-lock.json`; `source-lock.json`
-retains RobinNotBad/libpinyinime revision
-`cda375cfa4aafa1791f42a628d4888eba0a3db36` and the exact PenChat adaptation
-patch. Preserve the upstream MIT text in `licenses/libpinyinime-LICENSE`.
-PenChat-authored decoder changes, the wrapper's adapted learning policy and
-`pen_local_keyboard_modes.{h,cc}` (layout parking, globe/Shift transitions and
-punctuation adapted from the same revision's `editor.hpp`/`app_keyboard.cpp`)
-retain PenChat's Apache-2.0 LICENSE and complete NOTICE. The original PenChat
-UI source is retained only as source provenance, not compiled or packaged.
+New builds require `views-pinyin-v3`. The [Pb decoder](chromium/input-method/pen_pinyin_decoder.cc)
+is an independent implementation. Earlier libpinyinime code, the PenChat
+patch, old dictionaries and the legacy decoder are not part of the current
+build. The checkout retains historical hashes and the upstream MIT text in
+`chromium/input-method/licenses/libpinyinime-LICENSE` for attribution; they
+do not grant rights to unresolved historical dictionary inputs.
 
-The shipped `pinyin.txt` and `dictionary.data` are the generated Rime
-rime-pinyin-simp resources pinned by `provenance/dictionary-lock.json`, revision
-`0c6861ef7420ee780270ca6d993d18d4101049d0`, Apache-2.0 with declared AOSP
-PinyinIME origin. Preserve `licenses/rime-pinyin-simp-LICENSE`. The old upstream
-bundled dictionaries are not shipped; their historical hashes in the source
-lock do not describe these resources. Retained upstream origin references to
-syhien/pinyin-IME and zispace/hanzi-words-cycb have unresolved separate grants;
-this integration does not claim to resolve them. The complete PenChat NOTICE
-also names unrelated components, none of which is imported by this integration.
+The wrapper retains the credit for PenChat's adapted learning policy. Only
+ls-jl's own contributions to the eight files in the [reviewed PenChat scope](docs/licensing/penchat-scope.md)
+are newly covered by the Pb license choice. Existing Apache grants, notices,
+third-party and Chromium-derived portions are unchanged.
 
-New PenBrowser runtimes bind the compiled overlays and resource bytes to their
-engine build, stage resources in `share/pinyin/`, and carry the byte-identical
-four license/notice files and three provenance locks in
-`share/licenses/pen-pinyin/`. This is provenance and notice preservation, not
-public binary release, dependency-license or sandbox acceptance.
+The shipped `pinyin.txt` and `dictionary.data` are generated from Rime
+rime-pinyin-simp revision `0c6861ef7420ee780270ca6d993d18d4101049d0`
+(Apache-2.0, declared AOSP PinyinIME origin); see the [dictionary lock](chromium/input-method/provenance/dictionary-lock.json).
+The engine build binds the overlay and resources staged in `share/pinyin/`.
+The runtime includes the PenChat LICENSE and NOTICE, Rime license, and
+import and dictionary locks in `share/licenses/pen-pinyin/`. Historical
+runtime inspection cannot authorize v1 or v2 for new packaging.
 
 ## Media Libraries
 
@@ -218,7 +221,7 @@ rebuilds, every device or whole-product binary-release acceptance.
 | --- | --- |
 | Chromium/embedder and engine dependencies | BSD and other per-file upstream grants; build-bound notices required |
 | Relocated project-owned DMA-BUF, gesture and Mali helpers | Project dual license; preserve original attribution and third-party terms |
-| Views pinyin decoder and resources | Upstream MIT, PenChat Apache-2.0, Rime Apache-2.0; retained origin caveats above |
+| Views pinyin decoder and resources | Pb decoder, retained PenChat notices, Rime Apache-2.0; see scope above |
 | Optional source-built Linux RGA | Apache-2.0 and retained permissive header notices |
 | MPP / libv4l-utils | Original Apache/MIT and LGPL notices above |
 | Historical libv4l-rkmpp candidate | Disputed plugin not in 1.1.3; its own distribution remains blocked |
