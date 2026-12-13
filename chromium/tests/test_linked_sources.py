@@ -3,9 +3,11 @@
 import json
 from pathlib import Path
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT/'chromium/scripts'), str(ROOT/'scripts')]
@@ -17,6 +19,34 @@ import verify_license_supplement as audit
 
 
 class LinkedSourceTests(unittest.TestCase):
+    def test_exporter_replays_only_bound_changes_in_a_private_index(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            ff = root/'upstream'
+            ff.mkdir()
+            def git(*args):
+                return subprocess.check_output(['git', *args], cwd=ff)
+            git('init', '-q')
+            (ff/'crc.S').write_text('original\n')
+            git('add', 'crc.S')
+            git('-c','user.name=test','-c','user.email=test@example.invalid','commit','-qm','base')
+            series = root/'dependency-patches/ffmpeg'
+            series.mkdir(parents=True)
+            (series/'series').write_text('fix.patch\n')
+            (ff/'crc.S').write_text('corrected\n')
+            (series/'fix.patch').write_bytes(git('diff'))
+            entry = dict(revision=git('rev-parse','HEAD').decode().strip(),
+                         patches=[dict(file='fix.patch',sha256=replay.digest(series/'fix.patch'))])
+            with patch.object(capture, '__file__', str(root/'scripts/export.py')):
+                before = git('ls-files','--stage','-z')
+                self.assertEqual(capture.reviewed_files(ff, None), before.decode())
+                fixed = capture.reviewed_files(ff, entry)
+                self.assertIn(git('hash-object','crc.S').decode().strip(), fixed)
+                self.assertEqual(git('ls-files','--stage','-z'), before)
+                (series/'fix.patch').write_bytes(b'changed')
+                with self.assertRaisesRegex(ValueError, 'patch inputs'):
+                    capture.reviewed_files(ff, entry)
+
     def test_component_deps_log_uses_last_record_and_requires_every_member(self):
         def node(name, slot):
             raw = name.encode().ljust(8, b'\0')

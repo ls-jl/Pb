@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 from sdk_config import SDKConfig
+import ffmpeg_policy
 
 
 def digest(path):
@@ -28,6 +29,10 @@ def snapshot(root,source,engine):
     inputs={name:digest(path) for name,path in (
         ('source_inputs',logs/'source-inputs.json'),('args_gn',output/'args.gn'),('build_ninja',output/'build.ninja'))}
     if engine=='pen_browser':
+        report=logs/'ffmpeg-inputs.json'
+        assert report.is_file() and not report.is_symlink() and report.read_bytes()==ffmpeg_policy.expected_report(
+            Path(__file__).resolve().parents[1]), 'Missing or changed FFmpeg license audit'
+        inputs['ffmpeg_inputs']=digest(report)
         for name,path in (('embedder_inputs',root/'embedder-inputs.json'),('production_dependencies',logs/'pen-browser-deps.json')):
             assert path.is_file() and not path.is_symlink(), 'Missing production embedder inputs'
             inputs[name]=digest(path)
@@ -66,9 +71,7 @@ def record(root,source,engine,expected_source_sha,started_ns):
     receipt=dict(kind='completed_engine_build_v1',started_ns=started_ns,completed_ns=time.time_ns(),
         primary_relinked=fresh,previous_receipt_sha256=digest(path) if previous else None,**value)
     project=Path(__file__).resolve().parents[1]
-    receipt['producer_inputs']={name:digest(project/name) for name in
-        ('chromium/engine_build.py','scripts/build_chromium_pen.sh',
-         'chromium/verify_source.py','chromium/source_patches.py')}
+    receipt['producer_inputs']={name:digest(project/name) for name in ffmpeg_policy.PRODUCERS}
     fd,name=tempfile.mkstemp(prefix='.engine-build-',suffix='.tmp',dir=logs)
     try:
         with os.fdopen(fd,'w') as stream:

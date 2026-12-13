@@ -538,6 +538,7 @@ python3 chromium/tests/test_native_rtc_stats_iterator_checks.py
 node chromium/tests/test_rtc_stats_fixture.mjs
 python3 chromium/tests/test_rtc_stats_iterator_source.py
 python3 chromium/tests/test_source_patches.py
+python3 -B chromium/tests/test_ffmpeg_inputs.py
 node scripts/test_native_encoder_fixture.mjs
 python3 chromium/tests/test_audio_policy.py
 python3 chromium/tests/test_stock_development_timeout.py

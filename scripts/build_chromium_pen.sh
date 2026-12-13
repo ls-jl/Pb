@@ -60,6 +60,11 @@ if [[ "$ENGINE" = pen_browser ]]; then
   python3 "$PROJECT/chromium/verify_embedder_deps.py" \
     --gn "$CHROMIUM_BUILD_ROOT/tools/gn/gn" --source "$SOURCE" \
     --receipt "$ROOT/logs/pen-browser-deps.json"
+  audit=$(mktemp -d "$ROOT/logs/ffmpeg.XXXXXXXX")
+  python3 -B "$PROJECT/chromium/scripts/audit_ffmpeg_inputs.py" \
+    --source "$SOURCE" --output "$audit/inputs.json"
+  mv "$audit/inputs.json" "$ROOT/logs/ffmpeg-inputs.json"
+  rmdir "$audit"
 fi
 python3 "$PROJECT/chromium/build-support/run_checked.py" --reserve-gb 20 --cwd "$SOURCE" \
   --log "$ROOT/logs/ninja.log" --status "$ROOT/logs/ninja.json" -- \

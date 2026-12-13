@@ -11,7 +11,8 @@ import sys
 
 project = Path(__file__).resolve().parent
 from direct_mpp_inputs import verify_candidate
-from media_source import MPP_DRM_PATCH, stage_mpp, verify_checkout
+from media_source import stage_mpp, verify_checkout
+from mpp_license import MPP_CONTROLS, MPP_NOTICES, verify_mpp
 from sdk_config import SDKConfig
 
 config = SDKConfig(media=True)
@@ -38,7 +39,7 @@ def run(command, **options):
 inputs = {'media/' + name: digest(project / 'media' / name) for name in
           ('CMakeLists.txt', 'exports.map', 'pen_mpp.cc', 'pen_mpp.h', 'pen_mpp_allocator.c')}
 for path in (project / 'media-toolchain.cmake', project / 'toolchain.cmake', project / 'sdk_config.py', project / 'media_source.py',
-             project / 'tests/direct_mpp_probe.cc', project / MPP_DRM_PATCH, Path(__file__)):
+             project / 'tests/direct_mpp_probe.cc', *(project / name for name in sorted(MPP_CONTROLS)), Path(__file__)):
     inputs[str(path.relative_to(project))] = digest(path)
 fingerprint = {'sources': inputs, 'mpp_revision': mpp_revision,
     'project_license_sha256': digest(project.parent / 'LICENSE'),
@@ -75,6 +76,9 @@ staged_source = build / 'mpp-source'
 stage_mpp(source, staged_source)
 run(['cmake', '-S', staged_source, '-B', build / 'mpp', *common, '-DCMAKE_INSTALL_PREFIX=' + str(prefix),
      '-DRKPLATFORM=ON', '-DHAVE_DRM=ON', '-DBUILD_TEST=OFF'], env=env)
+database = build / 'mpp/compile_commands.json'
+verify_mpp(staged_source, database)
+database_hash = digest(database)
 run(['cmake', '--build', build / 'mpp', '-j', jobs], env=env)
 run(['cmake', '--install', build / 'mpp'], env=env)
 run(['cmake', '-S', project / 'media', '-B', build / 'adapter', *common,
@@ -82,13 +86,18 @@ run(['cmake', '-S', project / 'media', '-B', build / 'adapter', *common,
 run(['cmake', '--build', build / 'adapter', '-j', jobs], env=env)
 run(['cmake', '--install', build / 'adapter'], env=env)
 shutil.copy2((prefix / 'lib/librockchip_mpp.so.1').resolve(), output / 'lib/librockchip_mpp.so.1')
-shutil.copytree(source / 'LICENSES', output / 'licenses/mpp', dirs_exist_ok=True)
+(output / 'licenses/mpp').mkdir(parents=True, exist_ok=True)
+for destination, name in MPP_NOTICES.items():
+    shutil.copy2(project / name, output / destination)
 assert digest(project.parent / 'LICENSE') == fingerprint['project_license_sha256'], 'Project license changed during compilation'
 assert config.record(cxx=True) == toolchain, 'Direct MPP toolchain changed during compilation'
 assert config.record() == c_toolchain, 'Direct MPP C toolchain changed during compilation'
 assert all(digest(project / name) == value for name, value in inputs.items()), 'Direct MPP source changed during compilation'
 shutil.copy2(project.parent / 'LICENSE', output / 'licenses/project-LICENSE')
 commands = {name: digest(build / name / 'compile_commands.json') for name in ('mpp', 'adapter')}
+verify_mpp(staged_source, database)
+if commands['mpp'] != database_hash:
+    raise ValueError('MPP compile commands changed during build')
 manifest.write_text(json.dumps({'kind': 'direct-mpp-native-candidate', 'inputs': fingerprint,
     'compile_commands_sha256': commands, 'files': {str(path.relative_to(output)): digest(path)
     for path in sorted(output.rglob('*')) if path.is_file()},

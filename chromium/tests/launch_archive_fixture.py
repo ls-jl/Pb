@@ -11,6 +11,8 @@ import stat
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import package_launch as launch
 import package_inputs as inputs
+import ffmpeg_policy
+import mpp_license
 import pinyin_inputs as pinyin
 import mali_inputs as mali
 import media_inputs as media
@@ -40,9 +42,7 @@ def synthetic_mpp_receipts(project):
     license_sha = inputs.sha(inputs.read(project, 'LICENSE'))
     shared = {name:inputs.sha(('synthetic native output: '+name).encode()) for name in
         ('lib/libpen_mpp.so.1', 'lib/librockchip_mpp.so.1')}
-    shared.update({'licenses/project-LICENSE':license_sha,
-        'licenses/mpp/Apache-2.0':inputs.sha(b'fixture Apache notice'),
-        'licenses/mpp/MIT':inputs.sha(b'fixture MIT notice')})
+    shared.update({'licenses/project-LICENSE':license_sha, **mpp_license.notice_hashes(project/'chromium')})
     direct = dict(kind='direct-mpp-native-candidate', inputs=dict(
         sources={name:inputs.sha(inputs.read(project, 'chromium/'+name)) for name in sorted(inputs.DIRECT_MPP_SOURCES)},
         mpp_revision=revision, project_license_sha256=license_sha),
@@ -163,13 +163,12 @@ def synthetic_build(runtime, entries, project):
     runtime.setdefault('launcher_inputs', {}).update(descriptor['inputs'], local_keyboard=copy.deepcopy(descriptor))
     runtime['engine_build'] = dict(kind='completed_engine_build_v1', engine='pen_browser',
         inputs=dict(embedder_inputs=descriptor['engine_embedder_sha256'],
+            ffmpeg_inputs=inputs.sha(ffmpeg_policy.expected_report(project)),
             source_inputs=inputs.sha(json.dumps(source, indent=2).encode()),
             args_gn=inputs.sha((args+'\npen_production_embedder = true\n').encode()),
             production_dependencies=inputs.sha((json.dumps(dependencies, indent=2)+'\n').encode())),
         outputs={name:inputs.sha(entries['assets/browser-runtime/'+name]) for name in ('pen_browser', 'pen_state', 'pen-update-verify')},
-        producer_inputs={name:inputs.sha(inputs.read(project, name)) for name in
-            ('chromium/engine_build.py', 'scripts/build_chromium_pen.sh',
-             'chromium/verify_source.py', 'chromium/source_patches.py')})
+        producer_inputs={name:inputs.sha(inputs.read(project, name)) for name in ffmpeg_policy.PRODUCERS})
     runtime.setdefault('platform', {}).update(build=dict(inputs={name:inputs.sha(inputs.read(project, name))
         for name in inputs.tree_names(project, 'chromium/platform')}))
     if runtime.get('mpp_backend') == 'direct' and 'direct_mpp_inputs' not in runtime:
@@ -178,6 +177,10 @@ def synthetic_build(runtime, entries, project):
         runtime['launcher_inputs']['direct_mpp'] = inputs.sha((json.dumps(direct, indent=2)+'\n').encode())
         for name in ('lib/libpen_mpp.so.1', 'lib/librockchip_mpp.so.1'):
             entries.setdefault('assets/browser-runtime/'+name, ('synthetic native output: '+name).encode())
+    if runtime.get('direct_mpp_inputs'):
+        for name, source_name in mpp_license.MPP_NOTICES.items():
+            entries.setdefault('assets/browser-runtime/share/licenses/direct-mpp/'+name.removeprefix('licenses/'),
+                               inputs.read(project, 'chromium/'+source_name))
     legacy_media = runtime.get('distribution_variant') != 'cpu-clean' and runtime.get('mpp_backend') != 'direct'
     media_outputs = {}
     for name in media.files_for(legacy_media):

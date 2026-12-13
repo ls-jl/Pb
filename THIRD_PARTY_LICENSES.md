@@ -47,10 +47,15 @@ old copies or the MV3 engine and store inside Pb.
 For the 1.2.1 build identified by SHA256 beginning `3c1a49d7`, see
 [source and relink records](docs/licensing/linked-source-3c1a49d7.md) and the
 [Mali combination decision](docs/licensing/mali-combination-3c1a49d7.md).
-Do not infer LGPL-only status from FFmpeg configuration flags: the compiled
+For that historical binary do not infer LGPL-only status from configuration flags: the compiled
 AArch64 CRC file carries a GPL header. Review the upstream
 [relicensing correction](https://github.com/FFmpeg/FFmpeg/commit/2f2d6f21eb194ff127344c3b0d038f5069182cfa)
 against the actual file. The newer implementation is not the source of that AMR.
+
+Subsequent builds use the complete upstream corrected ARM64 CRC file
+through the [pinned FFmpeg patch series](chromium/dependency-patches/ffmpeg/README.md).
+The build audits the actual production object list and preprocessing inputs.
+The file hashes record a specific review, not a legal conclusion about the engine.
 
 For the historical 1.2.1 build identified by SHA256 beginning `87d057a5`:
 see [the source and relink supplement](docs/licensing/linked-source.md),
@@ -146,8 +151,10 @@ Pinned MPP inputs retain their [Apache-2.0](chromium/licenses/mpp-Apache-2.0.txt
 and [MIT](chromium/licenses/mpp-MIT.txt) texts. These do not settle the
 decoder files affected by Rockchip's later [FFmpeg attribution and LGPL
 restoration](https://github.com/rockchip-linux/mpp/commit/0367f64d7711dff826b39768cc6b82846bf15f75).
-Preserve the original files, applicable FFmpeg credits and LGPL terms;
-review differences from the correction before conveying binaries.
+New builds apply the reviewed 12-file notice backport. Keep the
+[original and corrected credits](chromium/licenses/mpp-NOTICE.txt),
+[LGPL 2.1](chromium/licenses/mpp-LGPL-2.1.txt) and existing grants in the
+corresponding materials. This does not relicense historical packages.
 libv4l-utils retains its
 [LGPL notice](chromium/licenses/v4l-utils-COPYING.libv4l.txt).
 The historical libv4l-rkmpp candidate's

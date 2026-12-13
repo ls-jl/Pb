@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from engine_build import digest,record,validate_engine_build
+import ffmpeg_policy
 
 
 class EngineBuildTests(unittest.TestCase):
@@ -18,6 +19,7 @@ class EngineBuildTests(unittest.TestCase):
         self.started=time.time_ns();self.root=root/'build';self.source=root/'source'
         self.logs=self.root/'logs';self.output=self.source/'out/dictpen-arm64'
         self.logs.mkdir(parents=True);self.output.mkdir(parents=True)
+        (self.logs/'ffmpeg-inputs.json').write_bytes(ffmpeg_policy.expected_report(Path(__file__).resolve().parents[2]))
         self.inputs=self.logs/'source-inputs.json';self.inputs.write_text('{"revision":"fixture","patches":[]}\n')
         (self.root/'embedder-inputs.json').write_text('{"fixture.cc":"fixture-source"}\n')
         (self.logs/'pen-browser-deps.json').write_text('{"test_dependencies":false}\n')
@@ -51,6 +53,11 @@ class EngineBuildTests(unittest.TestCase):
             self.assertEqual(receipt['outputs']['pen_browser'],digest(self.output/'pen_browser'))
 
     def test_changed_source_config_graph_stage_or_output_cannot_validate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.fixture(Path(directory));self.seal()
+            (self.logs/'ffmpeg-inputs.json').write_bytes(b'{}')
+            with self.assertRaisesRegex(AssertionError,'FFmpeg'):
+                validate_engine_build(self.root,self.source,'pen_browser')
         for file in ('source-inputs.json','args.gn','build.ninja','ninja.json','pen_browser','pen_state','pen-update-verify','embedder-inputs.json','pen-browser-deps.json'):
             with self.subTest(file=file),tempfile.TemporaryDirectory() as directory:
                 self.fixture(Path(directory));self.seal()

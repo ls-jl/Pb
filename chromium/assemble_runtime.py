@@ -344,6 +344,8 @@ launcher_inputs['gbm_allocation_trace']='bounded-v1' if args.gbm_allocation_trac
 if direct_mpp:
     launcher_inputs['direct_mpp'] = digest(args.direct_mpp / 'adapter-manifest.json')
 if encoder_inputs:
+    if encoder_inputs['inputs']['decoder_manifest_sha256'] != launcher_inputs['direct_mpp']:
+        raise ValueError('Encoder requires its reviewed MPP decoder candidate')
     launcher_inputs['mpp_encoder']=digest(args.mpp_encoder/'encoder-manifest.json')
 if engine == 'pen_browser':
     launcher_inputs['shared-memory-policy'] = digest(project / 'chromium/runtime/pen-shared-memory.h')

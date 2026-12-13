@@ -18,6 +18,7 @@ from build_paths import isolated_path, verify_loader_path, verify_provenance
 from media_inputs import (KIND, PROJECT, RECEIPT, SOURCE_ARCHIVE, SOURCE_SHA256,
                           default_stage, digest, files_for, source_hashes, verify_stage)
 from media_source import stage_mpp, verify_checkout
+from mpp_license import verify_mpp
 from sdk_config import SDKConfig
 
 
@@ -126,8 +127,10 @@ def build(config, args):
                 run(cmake, '-G', 'Ninja', '-S', mpp, '-B', work / 'mpp',
                     f'-DCMAKE_TOOLCHAIN_FILE={PROJECT}/media-toolchain.cmake', '-DCMAKE_BUILD_TYPE=MinSizeRel',
                     '-DCMAKE_INSTALL_PREFIX=/usr', '-DCMAKE_INSTALL_LIBDIR=lib', '-DCMAKE_SKIP_RPATH=ON', '-DRKPLATFORM=ON',
-                    '-DHAVE_DRM=ON', '-DBUILD_TEST=OFF', env=dep_env)
+                    '-DHAVE_DRM=ON', '-DBUILD_TEST=OFF', '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON', env=dep_env)
+                verify_mpp(mpp, work/'mpp/compile_commands.json')
                 run(cmake, '--build', work / 'mpp', '-j', args.jobs, env=dep_env)
+                verify_mpp(mpp, work/'mpp/compile_commands.json')
                 run(cmake, '--install', work / 'mpp', env=dict(dep_env, DESTDIR=str(destdir)))
                 cross = work / 'media-cross.ini'
                 cross.write_text(config.meson_cross())

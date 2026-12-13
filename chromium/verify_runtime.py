@@ -31,6 +31,16 @@ verify_memory_policy(manifest)
 from weston_supervised import verify_runtime as verify_supervised_weston
 verify_supervised_weston(runtime,manifest)
 encoder_library=runtime_encoder_library(manifest,current=not args.read_only)
+if manifest.get('mpp_backend') == 'direct':
+    from mpp_license import REVIEW, verify_notices
+    direct = manifest['direct_mpp_inputs']
+    if not args.read_only or REVIEW in direct['inputs']['sources']:
+        verify_notices(direct['files'])
+        if encoder_library:
+            verify_notices(manifest['mpp_encoder_inputs']['files'])
+        prefix = 'share/licenses/direct-mpp/'
+        verify_notices({'licenses/'+row['path'][len(prefix):]: row['sha256']
+                        for row in manifest['files'] if row['path'].startswith(prefix)})
 limits = {'GLIBC_': (2, 36), 'GLIBCXX_': (3, 4, 29), 'CXXABI_': (1, 3, 13)}
 if 'firmware_abi' in manifest:
     profile = manifest['firmware_abi']

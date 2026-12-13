@@ -5,7 +5,8 @@ import os
 from pathlib import Path
 
 from pinyin_inputs import collect as collect_pinyin
-from media_source import MPP_DRM_PATCH
+import ffmpeg_policy
+from mpp_license import MPP_CONTROLS, MPP_NOTICES, verify_notices
 
 PROJECT = Path(__file__).resolve().parents[1]
 # Source ownership boundaries, not a list of security-sensitive filenames. Include
@@ -17,7 +18,7 @@ ROOT_FILES = ('package.json', 'package-lock.json', 'icon.png', 'LICENSE', 'jsapi
 # Probe sources are build dependencies even though they live under tests/.
 DIRECT_MPP_SOURCES = frozenset(('media/CMakeLists.txt', 'media/exports.map',
     'media/pen_mpp.cc', 'media/pen_mpp.h', 'media/pen_mpp_allocator.c',
-    'media-toolchain.cmake', 'toolchain.cmake', 'sdk_config.py', MPP_DRM_PATCH,
+    'media-toolchain.cmake', 'toolchain.cmake', 'sdk_config.py', *MPP_CONTROLS,
     'media_source.py', 'tests/direct_mpp_probe.cc', 'build_direct_mpp.py'))
 ENCODER_SOURCES = frozenset(('encoder/CMakeLists.txt', 'encoder/exports.map',
     'encoder/pen_mpp_encoder.cc', 'encoder/pen_mpp_encoder.h',
@@ -142,8 +143,9 @@ def verify_engine(manifest, *, project=None):
         'engine production dependency receipt mismatch')
     require(engine.get('outputs', {}).get('pen_browser') == manifest.get('unstripped_content_sha256') and
         isinstance(manifest.get('unstripped_content_sha256'), str), 'engine output receipt mismatch')
-    producers = ('chromium/engine_build.py', 'scripts/build_chromium_pen.sh',
-        'chromium/verify_source.py', 'chromium/source_patches.py')
+    require(engine['inputs'].get('ffmpeg_inputs') == sha(ffmpeg_policy.expected_report(project)),
+        'missing or changed FFmpeg license audit')
+    producers = ffmpeg_policy.PRODUCERS
     require(engine.get('producer_inputs') == {name:sha(read(project, name)) for name in producers},
         'stale engine build producer')
     inputs = manifest.get('helper_inputs')
@@ -185,12 +187,17 @@ def verify_native_sources(manifest, *, project=None):
             require(sha(read(project, 'chromium/'+name)) == value, 'stale '+label+' source: '+name)
         spec = json.loads(read(project, 'chromium/sources.json'))
         require(recorded.get('mpp_revision') == spec['mpp']['revision'], 'stale '+label+' MPP revision')
+        verify_notices(receipt.get('files', {}), project/'chromium')
         require(recorded.get('project_license_sha256') == sha(read(project, 'LICENSE')),
             'stale '+label+' project license')
         return recorded
 
     if direct_required:
         verify(direct, 'sources', DIRECT_MPP_SOURCES, 'direct MPP')
+        runtime_files = {row['path']: row['sha256'] for row in manifest['files']}
+        for name, source in MPP_NOTICES.items():
+            require(runtime_files.get('share/licenses/direct-mpp/'+name.removeprefix('licenses/')) ==
+                    direct['files'][name], 'missing or altered packaged MPP notice: '+source)
         require(manifest.get('mpp_backend') == 'direct' and direct.get('kind') == 'direct-mpp-native-candidate',
             'invalid direct MPP capability/build receipt')
     if encoder_required:

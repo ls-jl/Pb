@@ -98,10 +98,13 @@
     },
     {
       "name": "MPP / V4L / RGA",
-      "scope": "Review Rockchip's 0367f64d FFmpeg credit/LGPL correction against the pinned decoder files. The separate historical plugin dispute is not resolved.",
+      "scope": "Pinned MPP plus the 0367f64d notice backport. Keep applicable FFmpeg credits, LGPL and previous terms. Historical plugin dispute remains separate.",
       "evidence": [
         "chromium/licenses/mpp-Apache-2.0.txt",
         "chromium/licenses/mpp-MIT.txt",
+        "chromium/licenses/mpp-NOTICE.txt",
+        "chromium/licenses/mpp-LGPL-2.1.txt",
+        "chromium/dependency-patches/mpp/reviewed.json",
         "chromium/licenses/v4l-utils-COPYING.libv4l.txt",
         "chromium/licenses/libv4l-rkmpp-COPYING.txt",
         "licenses/rga/COPYING",
@@ -116,6 +119,8 @@
       "evidence": [
         "chromium/sources.json",
         "docs/licensing/debian-source.md",
+        "chromium/licenses/ffmpeg-inputs.json",
+        "chromium/dependency-patches/ffmpeg/README.md",
         "docs/licensing/linked-source-3c1a49d7.md",
         "docs/licensing/linked-source-3c1a49d7.json",
         "docs/licensing/linked-source.md",

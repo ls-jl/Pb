@@ -1,0 +1,383 @@
+Backport Rockchip 0367f64d7711dff826b39768cc6b82846bf15f75 (Herman Chen)
+to b29e4b798d28a5d0709bff87479d17f247645bc8. Notices only; retain line numbers.
+See mpp-NOTICE.txt for the upstream notices and previous grants.
+
+--- a/mpp/codec/dec/av1/av1d_cbs.c
++++ b/mpp/codec/dec/av1/av1d_cbs.c
+@@ -1,15 +1,15 @@
+-/*
++/* SPDX-License-Identifier: LGPL-2.1-or-later
++ * Copyright (C) 2021 The FFmpeg project
++ * Copyright (c) 2021 Rockchip Electronics Co., Ltd.
+  * Copyright 2021 Rockchip Electronics Co. LTD
+- *
+- * Licensed under the Apache License, Version 2.0 (the "License");
+- * you may not use this file except in compliance with the License.
+- * You may obtain a copy of the License at
+- *
+- *      http://www.apache.org/licenses/LICENSE-2.0
+- *
+- * Unless required by applicable law or agreed to in writing, software
+- * distributed under the License is distributed on an "AS IS" BASIS,
+- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- * See the License for the specific language governing permissions and
+- * limitations under the License.
++ * Pb notice backport, 2026-12-13: Rockchip 0367f64d.
++ * Prior grants preserved; see MPP NOTICE and LGPL-2.1.
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
++ * Lesser General Public License for more details.
+  */
+--- a/mpp/codec/dec/av1/av1d_cbs.h
++++ b/mpp/codec/dec/av1/av1d_cbs.h
+@@ -1,15 +1,15 @@
+-/*
++/* SPDX-License-Identifier: LGPL-2.1-or-later
++ * Copyright (C) 2021 The FFmpeg project
++ * Copyright (c) 2021 Rockchip Electronics Co., Ltd.
+  * Copyright 2021 Rockchip Electronics Co. LTD
+- *
+- * Licensed under the Apache License, Version 2.0 (the "License");
+- * you may not use this file except in compliance with the License.
+- * You may obtain a copy of the License at
+- *
+- *      http://www.apache.org/licenses/LICENSE-2.0
+- *
+- * Unless required by applicable law or agreed to in writing, software
+- * distributed under the License is distributed on an "AS IS" BASIS,
+- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- * See the License for the specific language governing permissions and
+- * limitations under the License.
++ * Pb notice backport, 2026-12-13: Rockchip 0367f64d.
++ * Prior grants preserved; see MPP NOTICE and LGPL-2.1.
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
++ * Lesser General Public License for more details.
+  */
+--- a/mpp/codec/dec/av1/av1d_codec.h
++++ b/mpp/codec/dec/av1/av1d_codec.h
+@@ -1,15 +1,15 @@
+-/*
++/* SPDX-License-Identifier: LGPL-2.1-or-later
++ * Copyright (C) 2021 The FFmpeg project
++ * Copyright (c) 2021 Rockchip Electronics Co., Ltd.
+  * Copyright 2021 Rockchip Electronics Co. LTD
+- *
+- * Licensed under the Apache License, Version 2.0 (the "License");
+- * you may not use this file except in compliance with the License.
+- * You may obtain a copy of the License at
+- *
+- *      http://www.apache.org/licenses/LICENSE-2.0
+- *
+- * Unless required by applicable law or agreed to in writing, software
+- * distributed under the License is distributed on an "AS IS" BASIS,
+- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- * See the License for the specific language governing permissions and
+- * limitations under the License.
++ * Pb notice backport, 2026-12-13: Rockchip 0367f64d.
++ * Prior grants preserved; see MPP NOTICE and LGPL-2.1.
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
++ * Lesser General Public License for more details.
+  */
+--- a/mpp/codec/dec/av1/av1d_parser2_syntax.c
++++ b/mpp/codec/dec/av1/av1d_parser2_syntax.c
+@@ -1,5 +1,5 @@
+-/* SPDX-License-Identifier: Apache-2.0 OR MIT */
+-/*
+- * Copyright (c) 2024 Rockchip Electronics Co., Ltd.
+- */
++/* SPDX-License-Identifier: LGPL-2.1-or-later
++ * Copyright (C) 2021 The FFmpeg project
++ * Copyright (c) 2021 Rockchip Electronics Co., Ltd.
++ * Copyright (c) 2024 Rockchip Electronics Co., Ltd. */
+ 
+--- a/mpp/codec/dec/h265/h265d_codec.h
++++ b/mpp/codec/dec/h265/h265d_codec.h
+@@ -1,16 +1,16 @@
+-/*
++/* SPDX-License-Identifier: LGPL-2.1-or-later
++ * Copyright (C) 2015 The FFmpeg project
++ * Copyright (c) 2015 Rockchip Electronics Co., Ltd.
++ * Copyright 2015 Rockchip Electronics Co. LTD
++ * Pb notice backport, 2026-12-13: Rockchip 0367f64d.
++ * Prior grants preserved; see MPP NOTICE and LGPL-2.1.
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
+  *
+- * Copyright 2015 Rockchip Electronics Co. LTD
+- *
+- * Licensed under the Apache License, Version 2.0 (the "License");
+- * you may not use this file except in compliance with the License.
+- * You may obtain a copy of the License at
+- *
+- *      http://www.apache.org/licenses/LICENSE-2.0
+- *
+- * Unless required by applicable law or agreed to in writing, software
+- * distributed under the License is distributed on an "AS IS" BASIS,
+- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- * See the License for the specific language governing permissions and
+- * limitations under the License.
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
++ * Lesser General Public License for more details.
+  */
+--- a/mpp/codec/dec/h265/h265d_parser.c
++++ b/mpp/codec/dec/h265/h265d_parser.c
+@@ -1,16 +1,16 @@
+-/*
++/* SPDX-License-Identifier: LGPL-2.1-or-later
++ * Copyright (C) 2015 The FFmpeg project
++ * Copyright (c) 2015 Rockchip Electronics Co., Ltd.
++ * Copyright 2015 Rockchip Electronics Co. LTD
++ * Pb notice backport, 2026-12-13: Rockchip 0367f64d.
++ * Prior grants preserved; see MPP NOTICE and LGPL-2.1.
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
+  *
+- * Copyright 2015 Rockchip Electronics Co. LTD
+- *
+- * Licensed under the Apache License, Version 2.0 (the "License");
+- * you may not use this file except in compliance with the License.
+- * You may obtain a copy of the License at
+- *
+- *      http://www.apache.org/licenses/LICENSE-2.0
+- *
+- * Unless required by applicable law or agreed to in writing, software
+- * distributed under the License is distributed on an "AS IS" BASIS,
+- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- * See the License for the specific language governing permissions and
+- * limitations under the License.
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
++ * Lesser General Public License for more details.
+  */
+--- a/mpp/codec/dec/h265/h265d_ps.c
++++ b/mpp/codec/dec/h265/h265d_ps.c
+@@ -1,16 +1,16 @@
+-/*
++/* SPDX-License-Identifier: LGPL-2.1-or-later
++ * Copyright (C) 2015 The FFmpeg project
++ * Copyright (c) 2015 Rockchip Electronics Co., Ltd.
++ * Copyright 2015 Rockchip Electronics Co. LTD
++ * Pb notice backport, 2026-12-13: Rockchip 0367f64d.
++ * Prior grants preserved; see MPP NOTICE and LGPL-2.1.
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
+  *
+- * Copyright 2015 Rockchip Electronics Co. LTD
+- *
+- * Licensed under the Apache License, Version 2.0 (the "License");
+- * you may not use this file except in compliance with the License.
+- * You may obtain a copy of the License at
+- *
+- *      http://www.apache.org/licenses/LICENSE-2.0
+- *
+- * Unless required by applicable law or agreed to in writing, software
+- * distributed under the License is distributed on an "AS IS" BASIS,
+- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- * See the License for the specific language governing permissions and
+- * limitations under the License.
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
++ * Lesser General Public License for more details.
+  */
+--- a/mpp/codec/dec/vp9/vp9d_codec.h
++++ b/mpp/codec/dec/vp9/vp9d_codec.h
+@@ -1,17 +1,17 @@
+-/*
+-*
++/* SPDX-License-Identifier: LGPL-2.1-or-later
++ * Copyright (C) 2016 The FFmpeg project
++ * Copyright (c) 2016 Rockchip Electronics Co., Ltd.
+ * Copyright 2015 Rockchip Electronics Co. LTD
+-*
+-* Licensed under the Apache License, Version 2.0 (the "License");
+-* you may not use this file except in compliance with the License.
+-* You may obtain a copy of the License at
+-*
+-*      http://www.apache.org/licenses/LICENSE-2.0
+-*
+-* Unless required by applicable law or agreed to in writing, software
+-* distributed under the License is distributed on an "AS IS" BASIS,
+-* WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-* See the License for the specific language governing permissions and
+-* limitations under the License.
+-*/
++ * Pb notice backport, 2026-12-13: Rockchip 0367f64d.
++ * Prior grants preserved; see MPP NOTICE and LGPL-2.1.
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
++ * Lesser General Public License for more details.
++ */
+ #ifndef __VP9D_CODEC_H__
+--- a/mpp/codec/dec/vp9/vp9d_parser.c
++++ b/mpp/codec/dec/vp9/vp9d_parser.c
+@@ -1,17 +1,17 @@
+-/*
+-*
++/* SPDX-License-Identifier: LGPL-2.1-or-later
++ * Copyright (C) 2016 The FFmpeg project
++ * Copyright (c) 2016 Rockchip Electronics Co., Ltd.
+ * Copyright 2015 Rockchip Electronics Co. LTD
+-*
+-* Licensed under the Apache License, Version 2.0 (the "License");
+-* you may not use this file except in compliance with the License.
+-* You may obtain a copy of the License at
+-*
+-*      http://www.apache.org/licenses/LICENSE-2.0
+-*
+-* Unless required by applicable law or agreed to in writing, software
+-* distributed under the License is distributed on an "AS IS" BASIS,
+-* WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-* See the License for the specific language governing permissions and
+-* limitations under the License.
+-*/
++ * Pb notice backport, 2026-12-13: Rockchip 0367f64d.
++ * Prior grants preserved; see MPP NOTICE and LGPL-2.1.
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
++ * Lesser General Public License for more details.
++ */
+ #include <stdlib.h>
+--- a/mpp/codec/dec/vp9/vp9data.h
++++ b/mpp/codec/dec/vp9/vp9data.h
+@@ -1,17 +1,17 @@
+-/*
+-*
++/* SPDX-License-Identifier: LGPL-2.1-or-later
++ * Copyright (C) 2016 The FFmpeg project
++ * Copyright (c) 2016 Rockchip Electronics Co., Ltd.
+ * Copyright 2015 Rockchip Electronics Co. LTD
+-*
+-* Licensed under the Apache License, Version 2.0 (the "License");
+-* you may not use this file except in compliance with the License.
+-* You may obtain a copy of the License at
+-*
+-*      http://www.apache.org/licenses/LICENSE-2.0
+-*
+-* Unless required by applicable law or agreed to in writing, software
+-* distributed under the License is distributed on an "AS IS" BASIS,
+-* WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-* See the License for the specific language governing permissions and
+-* limitations under the License.
+-*/
++ * Pb notice backport, 2026-12-13: Rockchip 0367f64d.
++ * Prior grants preserved; see MPP NOTICE and LGPL-2.1.
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
++ * Lesser General Public License for more details.
++ */
+ 
+--- a/mpp/codec/dec/vp9/vpx_rac.c
++++ b/mpp/codec/dec/vp9/vpx_rac.c
+@@ -1,17 +1,17 @@
+-/*
+-*
++/* SPDX-License-Identifier: LGPL-2.1-or-later
++ * Copyright (C) 2016 The FFmpeg project
++ * Copyright (c) 2016 Rockchip Electronics Co., Ltd.
+ * Copyright 2015 Rockchip Electronics Co. LTD
+-*
+-* Licensed under the Apache License, Version 2.0 (the "License");
+-* you may not use this file except in compliance with the License.
+-* You may obtain a copy of the License at
+-*
+-*      http://www.apache.org/licenses/LICENSE-2.0
+-*
+-* Unless required by applicable law or agreed to in writing, software
+-* distributed under the License is distributed on an "AS IS" BASIS,
+-* WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-* See the License for the specific language governing permissions and
+-* limitations under the License.
+-*/
++ * Pb notice backport, 2026-12-13: Rockchip 0367f64d.
++ * Prior grants preserved; see MPP NOTICE and LGPL-2.1.
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
++ * Lesser General Public License for more details.
++ */
+ 
+--- a/mpp/codec/dec/vp9/vpx_rac.h
++++ b/mpp/codec/dec/vp9/vpx_rac.h
+@@ -1,17 +1,17 @@
+-/*
+-*
++/* SPDX-License-Identifier: LGPL-2.1-or-later
++ * Copyright (C) 2016 The FFmpeg project
++ * Copyright (c) 2016 Rockchip Electronics Co., Ltd.
+ * Copyright 2015 Rockchip Electronics Co. LTD
+-*
+-* Licensed under the Apache License, Version 2.0 (the "License");
+-* you may not use this file except in compliance with the License.
+-* You may obtain a copy of the License at
+-*
+-*      http://www.apache.org/licenses/LICENSE-2.0
+-*
+-* Unless required by applicable law or agreed to in writing, software
+-* distributed under the License is distributed on an "AS IS" BASIS,
+-* WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-* See the License for the specific language governing permissions and
+-* limitations under the License.
+-*/
++ * Pb notice backport, 2026-12-13: Rockchip 0367f64d.
++ * Prior grants preserved; see MPP NOTICE and LGPL-2.1.
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
++ * Lesser General Public License for more details.
++ */
+ 

@@ -11,6 +11,87 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from direct_mpp_inputs import verify_candidate
 from media_source import MPP_DRM_PATCH
+from mpp_license import MPP_CONTROLS, MPP_NOTICES, PROJECT
+import mpp_license as guard
+from scripts.rebuild_linked_mpp import HISTORICAL_BUILD, mpp_recipe
+
+
+class LicenseTests(unittest.TestCase):
+    def test_review_scope(self):
+        pins = guard.reviewed()
+        units = pins['translation_units']
+        self.assertEqual((len(units), sum(n for n, _ in units.values())), (274, 280))
+        self.assertEqual(len(pins['corrections']), 12)
+        self.assertEqual(len(units.keys() & pins['corrections'].keys()), 6)
+        notice = (PROJECT/MPP_NOTICES['licenses/mpp/NOTICE']).read_text()
+        for name, record in pins['corrections'].items():
+            self.assertIn(name, notice)
+            self.assertNotEqual(record['pinned'], record['upstream_parent'])
+            if name.endswith('.c'):
+                self.assertEqual(units[name][1], record['backport'])
+
+    def test_actual_tree_and_commands(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()/'src'
+            (root/'mpp').mkdir(parents=True)
+            commands = root.parent/'compile_commands.json'
+            for name in ('unit.c', 'corrected.h', 'mpp/version.h', 'other.h'):
+                (root/name).write_text(name)
+            source = str(root/'unit.c')
+            row = dict(file=source, arguments=['cc', '-c', source])
+            hashes = {name:guard.digest(root/name) for name in ('unit.c','corrected.h','other.h')}
+            inventory = ''.join(hashes[k]+'  '+k+'\n' for k in sorted(hashes))
+            pins = dict(translation_units={'unit.c':[1,hashes['unit.c']]},
+                        version_header=guard.digest(root/'mpp/version.h'),
+                        corrections={'corrected.h':{'backport':hashes['corrected.h']}},
+                        patched_tree=hashlib.sha256(inventory.encode()).hexdigest())
+            with mock.patch.object(guard, 'reviewed', return_value=pins):
+                for rows in ([], [row,row], [dict(row,file='/outside.c')],
+                             [dict(row,arguments=['cc','-c','/outside.c'])],
+                             [dict(row,arguments=['cc','extra.c','-c',source])]):
+                    commands.write_text(json.dumps(rows))
+                    with self.subTest(rows=rows), self.assertRaises(ValueError):
+                        guard.verify_mpp(root, commands)
+                commands.write_text(json.dumps([row]))
+                guard.verify_mpp(root, commands)
+                for name in (*hashes, 'mpp/version.h'):
+                    (root/name).write_text('changed')
+                    with self.subTest(name=name), self.assertRaises(ValueError):
+                        guard.verify_mpp(root, commands)
+                    (root/name).write_text(name)
+                (root/'extra.h').symlink_to(root/'other.h')
+                with self.assertRaises(ValueError):
+                    guard.verify_mpp(root, commands)
+
+    def test_replay_uses_recorded_recipe(self):
+        prefix = 'build-controls/chromium/'
+        drm = prefix+MPP_DRM_PATCH
+        correction = prefix+guard.MPP_LICENSE_PATCH
+        self.assertEqual(mpp_recipe({'files':{drm:'hash'}}), (HISTORICAL_BUILD,[drm]))
+        record = dict(mpp_build_path='/srv/Pb-build/test/build/direct-mpp-0123456789abcdef',
+                      files={prefix+p:'hash' for p in MPP_CONTROLS})
+        self.assertEqual(mpp_recipe(record), (Path(record['mpp_build_path']),[drm,correction]))
+        del record['files'][correction]
+        with self.assertRaises(ValueError):
+            mpp_recipe(record)
+
+    def test_package_requires_reviewed_runtime_notices(self):
+        import package_inputs as package
+        files = guard.notice_hashes()
+        direct = dict(kind='direct-mpp-native-candidate', files=files, inputs=dict(
+            sources={name:guard.digest(PROJECT/name) for name in package.DIRECT_MPP_SOURCES},
+            project_license_sha256=guard.digest(PROJECT.parent/'LICENSE'),
+            mpp_revision=guard.reviewed()['revision']))
+        rows = [dict(path='share/licenses/direct-mpp/'+name.removeprefix('licenses/'), sha256=value)
+                for name, value in files.items()]
+        runtime = dict(mpp_backend='direct', direct_mpp_inputs=direct, files=rows)
+        package.verify_native_sources(runtime)
+        for row in rows:
+            value = row['sha256']
+            row['sha256'] = '0'*64
+            with self.subTest(path=row['path']), self.assertRaisesRegex(ValueError, 'packaged MPP notice'):
+                package.verify_native_sources(runtime)
+            row['sha256'] = value
 
 
 class CandidateTests(unittest.TestCase):
@@ -24,9 +105,12 @@ class CandidateTests(unittest.TestCase):
         (self.project/'sources.json').write_text(json.dumps({'mpp':{'revision':'a'*40}}))
         sources=['media/'+name for name in ('CMakeLists.txt','exports.map','pen_mpp.cc','pen_mpp.h','pen_mpp_allocator.c')]
         sources+=['media-toolchain.cmake','toolchain.cmake','sdk_config.py','media_source.py','tests/direct_mpp_probe.cc','build_direct_mpp.py']
-        sources.append(MPP_DRM_PATCH)
+        sources.extend(MPP_CONTROLS)
+        staged = mock.patch('direct_mpp_inputs.verify_mpp')
+        self.check_stage = staged.start()
+        self.addCleanup(staged.stop)
         files=['direct-mpp-probe','lib/libpen_mpp.so','lib/libpen_mpp.so.1','lib/libpen_mpp.so.1.0.0',
-            'lib/librockchip_mpp.so.1','licenses/mpp/Apache-2.0','licenses/mpp/MIT','licenses/project-LICENSE']
+            'lib/librockchip_mpp.so.1',*MPP_NOTICES,'licenses/project-LICENSE']
         self.manifest={'kind':'direct-mpp-native-candidate','inputs':{'mpp_revision':'a'*40,
             'project_license_sha256':self.digest(self.license),'sources':{}},'files':{},'compile_commands_sha256':{}}
         for paths,base,key in ((sources,self.project,self.manifest['inputs']['sources']),
@@ -34,6 +118,8 @@ class CandidateTests(unittest.TestCase):
             for name in paths:
                 path=base/name;path.parent.mkdir(parents=True,exist_ok=True)
                 path.write_bytes(self.license.read_bytes() if name=='licenses/project-LICENSE' else name.encode())
+                if name in MPP_CONTROLS or name in MPP_NOTICES:
+                    path.write_bytes((PROJECT/MPP_NOTICES.get(name,name)).read_bytes())
                 key[name]=self.digest(path)
         for name in ('mpp','adapter'):
             path=self.candidate.parent/name/'compile_commands.json';path.parent.mkdir();path.write_text('[]')
@@ -65,6 +151,22 @@ class CandidateTests(unittest.TestCase):
         self.manifest['inputs'].pop('project_license_sha256');self.seal()
         with self.assertRaisesRegex(AssertionError,'project license'):
             verify_candidate(self.candidate,self.project)
+
+    def test_cached_candidate_rechecks_stage_and_rejects_resealed_notices(self):
+        self.check_stage.side_effect = ValueError('staged source changed')
+        with self.assertRaisesRegex(ValueError, 'staged source changed'):
+            verify_candidate(self.candidate, self.project)
+        self.check_stage.side_effect = None
+        for name in MPP_NOTICES:
+            path = self.candidate/name
+            before = path.read_bytes()
+            path.write_bytes(b'replaced')
+            self.manifest['files'][name] = self.digest(path)
+            self.seal()
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'MPP notice'):
+                verify_candidate(self.candidate, self.project)
+            path.write_bytes(before)
+            self.manifest['files'][name] = self.digest(path)
 
     def test_new_path_module_and_included_toolchain_are_sealed_sources(self):
         for name in ('sdk_config.py','toolchain.cmake',MPP_DRM_PATCH):

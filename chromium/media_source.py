@@ -5,7 +5,7 @@ import subprocess
 import tarfile
 
 
-MPP_DRM_PATCH = 'dependency-patches/mpp/0001-use-selected-drm-primary.patch'
+from mpp_license import MPP_DRM_PATCH, MPP_LICENSE_PATCH, verify_mpp
 
 
 def verify_checkout(name, repository):
@@ -26,4 +26,7 @@ def stage_mpp(repository, target):
             archive.extractall(target, filter='data')
         if child.wait():
             raise ValueError('Unable to extract pinned MPP source')
-    subprocess.run(['git', 'apply', str(project / MPP_DRM_PATCH)], cwd=target, check=True)
+    verify_mpp(target, original=True)
+    subprocess.run(['git', 'apply', str(project / MPP_DRM_PATCH), str(project / MPP_LICENSE_PATCH)],
+                   cwd=target, check=True)
+    verify_mpp(target)

@@ -4,6 +4,7 @@ import json
 import re
 import subprocess
 from pathlib import Path
+from mpp_license import MPP_NOTICES, verify_notices
 
 ENCODER_ABI_VERSION=2
 ENCODER_SONAME='libpen_mpp_encoder.so.2'
@@ -51,7 +52,8 @@ def verify_encoder(directory,project=None):
         assert digest(project/name)==value,'Stale encoder input: '+name
     files={'lib/'+name for name in ('libpen_mpp_encoder.so',ENCODER_SONAME,
         'libpen_mpp_encoder.so.2.0.0','libpen_mpp.so.1','librockchip_mpp.so.1')}
-    files.update(('mpp-encoder-probe','licenses/mpp/Apache-2.0','licenses/mpp/MIT','licenses/project-LICENSE'))
+    files.update(('mpp-encoder-probe',*MPP_NOTICES,'licenses/project-LICENSE'))
+    verify_notices(manifest['files'],project)
     assert set(manifest['files'])==files,'Unexpected encoder payload'
     assert manifest['files']['licenses/project-LICENSE']==project_license_sha256,'Encoder project license payload differs from current LICENSE'
     assert {p.relative_to(directory).as_posix() for p in directory.rglob('*') if p.is_file()}==files|{'encoder-manifest.json'},'Unlisted encoder payload'

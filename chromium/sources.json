@@ -5,6 +5,11 @@
     "version": "150.0.7871.256"
   },
   "patched_dependencies": {
+    "third_party/ffmpeg": {
+      "url": "https://chromium.googlesource.com/chromium/third_party/ffmpeg.git",
+      "revision": "ad41607c61898cf7150e0fb20fe4bbabd44922a3",
+      "patch_series": "dependency-patches/ffmpeg/series"
+    },
     "third_party/angle": {
       "url": "https://chromium.googlesource.com/angle/angle.git",
       "revision": "bad2d7da013177e1ef19675ea123f26e0041db3a",
@@ -48,7 +53,8 @@
     "url": "https://github.com/JeffyCN/mirrors.git",
     "revision": "b29e4b798d28a5d0709bff87479d17f247645bc8",
     "branch": "mpp-dev-2024_06_27",
-    "license": "Apache-2.0 AND MIT"
+    "license": "Apache-2.0 AND MIT AND LGPL-2.1-or-later",
+    "license_correction": "0367f64d7711dff826b39768cc6b82846bf15f75"
   },
   "debian_sources": {
     "weston": "10.0.1-1",

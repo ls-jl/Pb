@@ -124,6 +124,11 @@ def collect(args, out):
             shutil.copyfile(args.sources/filename, out/filename)
             require(digest(out/filename) == sha, 'Wrong source archive: '+filename)
         decoder, encoder = rt['direct_mpp_inputs'], rt['mpp_encoder_inputs']
+        from direct_mpp_inputs import verify_candidate
+        from encoder_inputs import verify_encoder
+        require(verify_candidate(args.decoder) == decoder and verify_encoder(args.encoder) == encoder,
+                'Wrong MPP candidate or source review')
+        mpp_build = args.decoder.resolve(strict=True).parent
         revision = decoder['inputs']['mpp_revision']
         repo = args.sources/'mpp'
         require(git(repo, 'rev-parse', 'HEAD', text=True).strip() == revision ==
@@ -156,6 +161,7 @@ def collect(args, out):
     require(amr_hash == digest(args.amr), 'AMR changed during collection')
     files = {str(f.relative_to(out)): digest(f) for f in sorted(out.rglob('*')) if f.is_file()}
     return dict(amr_sha256=amr_hash, libraries=libs, chromium=info, mpp_revision=revision,
+                mpp_build_path=str(mpp_build),
                 files=files, whole_product_source_verified=False, public_release_approved=False)
 
 

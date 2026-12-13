@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from build_paths import isolated_path, verify_provenance
-from media_source import MPP_DRM_PATCH
+from mpp_license import MPP_CONTROLS
 
 
 PROJECT = Path(__file__).resolve().parent
@@ -25,7 +25,7 @@ def digest(path):
 def source_hashes(project=PROJECT):
     names = ('build_media.sh', 'prepare_media.py', 'media_inputs.py', 'build_paths.py',
              'media_source.py', 'sdk_config.py', 'sources.json', 'media-cross.ini',
-             'media-toolchain.cmake', 'toolchain.cmake', MPP_DRM_PATCH)
+             'media-toolchain.cmake', 'toolchain.cmake', *sorted(MPP_CONTROLS))
     paths = [project / name for name in names] + sorted((project / 'dependency-patches').glob('*.patch'))
     return {path.relative_to(project).as_posix(): digest(path) for path in paths}
 

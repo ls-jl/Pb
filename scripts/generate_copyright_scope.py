@@ -96,7 +96,7 @@ GROUPS = {
                                    BSD, 'chromium/sources.json'),
     'rockchip-patches': group('Imported Chromium patches; keep upstream file terms and meta-rockchip MIT notice.',
                                'chromium/patches/upstream-manifest.json', 'chromium/licenses/meta-rockchip-MIT.txt'),
-    'dependency-patches-review': group('ANGLE, WebRTC, MPP, V4L, system libraries or diagnostics patches; '
+    'dependency-patches-review': group('ANGLE, WebRTC, FFmpeg, MPP, V4L, system libraries or diagnostics patches; '
                                        'review individual targets and retained notices.', 'chromium/sources.json', THIRD),
     'kernel-gpl': group('GPL-2.0-only kernel sources, build inputs and explicitly marked tests/probes. '
                         'Retain Google, Linaro, TI and other notices where present.',
@@ -198,6 +198,7 @@ EXACT = {
                      'chromium/tests/fixtures/project-history-baselines.json',
                      'chromium/tests/fixtures/async-panel-baseline.json'), 'historical-evidence'),
     **dict.fromkeys((PENCHAT, 'docs/licensing/third-party-components.json', 'chromium/sources.json',
+                     'chromium/dependency-patches/mpp/reviewed.json',
                      'chromium/baseline.json', 'chromium/glibc229_sources.json',
                      'chromium/patches/upstream-manifest.json', 'src/assets/periodic/provenance.json',
                      'src/assets/periodic-chart/provenance.json'), 'provenance'),

@@ -58,10 +58,14 @@ def build_binding(amr, src, out):
     for name, tool in [('clang', 'clang'), ('lld', 'ld.lld')]:
         require(digest(src/BIN/tool) == rt['engine_toolchain'][name+'_sha256'], 'Wrong tool: '+tool)
     require(run(src, 'git', 'rev-parse', 'HEAD') == rt['source']['revision'], 'Wrong Chromium revision')
-    return dict(format='pb-ffmpeg-relink-v1', amr_sha256=digest(amr), pen_browser_sha256=expected,
+    binding = dict(format='pb-ffmpeg-relink-v1', amr_sha256=digest(amr), pen_browser_sha256=expected,
                 unstripped_sha256=rt['unstripped_content_sha256'], chromium=rt['source']['revision'],
                 llvm={tool: digest(src/BIN/tool) for tool in ('clang', 'llvm-ar', 'ld.lld', 'llvm-strip')},
                 llvm_package=(src/BIN).parent.joinpath('cr_build_revision').read_text().strip())
+    ffmpeg = rt['source'].get('patched_dependencies', {}).get('third_party/ffmpeg')
+    if ffmpeg:
+        binding['ffmpeg_patch_input'] = ffmpeg
+    return binding
 
 
 def reproduce(src, out, work, record):
@@ -143,6 +147,26 @@ def extract_objects(path, kit, src):
                     shutil.copyfileobj(data, output)
 
 
+def reviewed_files(ff, patch_input):
+    """Export the recorded tree, not arbitrary unstaged changes or a pristine substitute."""
+    command = ['git', 'ls-files', '--stage', '-z']
+    if patch_input is None:
+        return run(ff, *command)
+    directory = Path(__file__).resolve().parents[1]/'dependency-patches/ffmpeg'
+    names = (directory/'series').read_text().splitlines()
+    require(names and all(Path(n).name == n and n.endswith('.patch') for n in names),
+            'Invalid FFmpeg patch series')
+    expected = dict(revision=run(ff, 'git', 'rev-parse', 'HEAD'),
+                    patches=[dict(file=n, sha256=digest(directory/n)) for n in names])
+    require(expected == patch_input, 'Wrong FFmpeg patch inputs')
+    with tempfile.TemporaryDirectory() as temp:
+        env = dict(os.environ, GIT_INDEX_FILE=str(Path(temp)/'index'))
+        subprocess.run(['git', 'read-tree', 'HEAD'], cwd=ff, env=env, check=True)
+        for name in names:
+            subprocess.run(['git', 'apply', '--cached', directory/name], cwd=ff, env=env, check=True)
+        return subprocess.check_output(command, cwd=ff, text=True, env=env)
+
+
 def collect_ffmpeg(src, out, kit, record):
     ff = src/'third_party/ffmpeg'
     revision = run(ff, 'git', 'rev-parse', 'HEAD')
@@ -150,7 +174,7 @@ def collect_ffmpeg(src, out, kit, record):
     record['ffmpeg'] = revision
     # Copy all tracked files, not just the subset that was compiled. Do not
     # rely on git-archive export-ignore, or on a checkout being unsparsified.
-    files = run(ff, 'git', 'ls-files', '--stage', '-z').rstrip('\0').split('\0')
+    files = reviewed_files(ff, record.get('ffmpeg_patch_input')).rstrip('\0').split('\0')
     for item in files:
         head, name = item.split('\t', 1)
         mode, git_hash, stage = head.split()
@@ -158,7 +182,7 @@ def collect_ffmpeg(src, out, kit, record):
                 'Non-file FFmpeg checkout entry')
         data = (ff/name).read_bytes()
         require(hashlib.sha1(f'blob {len(data)}\0'.encode()+data).hexdigest() == git_hash,
-                'FFmpeg source differs from Git: '+name)
+                'FFmpeg source differs from reviewed tree: '+name)
         target = kit/FF/name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)

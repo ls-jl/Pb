@@ -1,0 +1,1249 @@
+{
+  "revision": "b29e4b798d28a5d0709bff87479d17f247645bc8",
+  "upstream_parent": "f6dbb1ffd7e9c875f9dafe0fabbf0d680145f6cb",
+  "correction": "0367f64d7711dff826b39768cc6b82846bf15f75",
+  "body_comparison": "Exact lines from first preprocessor directive, difflib.SequenceMatcher(pinned, parent, autojunk=False)",
+  "corrections": {
+    "mpp/codec/dec/av1/av1d_cbs.c": {
+      "pinned": "33d60869cef38dc9728ebe59cc2842f8d681ad65961bad62859bb9c15f266cc7",
+      "upstream_parent": "26c520ab86503cfc6c557150efd7acdd64a42fa83acb389376f30deffff66372",
+      "upstream_corrected": "1dc7e3db1500488ba662a8a8460ebe07de384e896f499c571f571d9843df78e9",
+      "backport": "221677d1484c62abf7abeacc987d45234ee39ef11d58bf2d06eeab42779d8a77",
+      "body_lines": {
+        "pinned": 3054,
+        "parent": 3106,
+        "matching": 2947
+      }
+    },
+    "mpp/codec/dec/av1/av1d_cbs.h": {
+      "pinned": "31f6a022f52eeecb31fc751611c7b49e06340e4a2c42e972da6a98f1030d6412",
+      "upstream_parent": "6f5615bd732307d2211987a87aef11056ef7861057c8f78cdabd40d19017b07e",
+      "upstream_corrected": "9d1c1666339334658b79017790bd67422afe067964347bc0dc3ed836b9978199",
+      "backport": "72ada06fe769cab91dcbe4093ca843697e1e465d4575ff59fa64ae977fa47c78",
+      "body_lines": {
+        "pinned": 436,
+        "parent": 436,
+        "matching": 427
+      }
+    },
+    "mpp/codec/dec/av1/av1d_codec.h": {
+      "pinned": "ce17a8e4c977f5b4f96b241c38ab9ecbf1ccefd9cfa8da8d19c349ffd2ad1211",
+      "upstream_parent": "d9a6e97c720e108834a66683647f9843f414af70174f44e0c5e8dd0670355b12",
+      "upstream_corrected": "1fd1202ad4b0a75a5e45a301fa7612cc4733d679203f97c147d8bd63c1e4e6a4",
+      "backport": "f6d950ec9e85f9f18266fac7441760fed97b4ac10ce3d0e9375910dc0fcca789",
+      "body_lines": {
+        "pinned": 114,
+        "parent": 114,
+        "matching": 111
+      }
+    },
+    "mpp/codec/dec/av1/av1d_parser2_syntax.c": {
+      "pinned": "4d9f13787dde00a64fec2c7770b78c9bf48b6dc923e686092b68e5e4a74df0f3",
+      "upstream_parent": "bb9e68255825132caa1bbc2acdd8534119b7d9cb56cbfc8af1da7502e388a881",
+      "upstream_corrected": "b7b136035f5e587171ae2dfa3330cbf63c4913821646b32c170ac736ce7dda11",
+      "backport": "ed6f99cd099832a6016dbe1ded109738d1d95f874b074bbf22960a1fd4392a4b",
+      "body_lines": {
+        "pinned": 311,
+        "parent": 312,
+        "matching": 310
+      }
+    },
+    "mpp/codec/dec/h265/h265d_codec.h": {
+      "pinned": "40ae095def47200f6b4b59f22eb2e0447602d143e9a3a378b44bab8c45d07b05",
+      "upstream_parent": "77a8d8ad866f60d149e57b67e0bd475167296e0f0ad351fb70f3ccb825d9a9a3",
+      "upstream_corrected": "96f39fa35e5a67b47ab82cc2f2d0dee9a01782b8da19dc45e32835ef67a1166b",
+      "backport": "045b342c38f09f6ad9e911044097aa4714b24f1e66fecbf957abe6ca654c1189",
+      "body_lines": {
+        "pinned": 130,
+        "parent": 130,
+        "matching": 127
+      }
+    },
+    "mpp/codec/dec/h265/h265d_parser.c": {
+      "pinned": "8ab05afed6ec81ee550da7afb2b0fa73e54319df4c36046f85aed2508876c4c9",
+      "upstream_parent": "6ceb71f3396ca04c5cfb666898359826e74b2562445508f4e6fb35ad4cdc2823",
+      "upstream_corrected": "0dcfe888b18d1e725475a31be8f599994fb110b9c362c8bb88d6ecfdf69e3cc7",
+      "backport": "bbfc2bb0e0f622a86eac9c549ed7ee9819b9b5e219574eb0c19ccd31c779d963",
+      "body_lines": {
+        "pinned": 2268,
+        "parent": 2402,
+        "matching": 2238
+      }
+    },
+    "mpp/codec/dec/h265/h265d_ps.c": {
+      "pinned": "02ea54342ee84236a2a310576a7e335887073e689d2a69dcba23204c684f2ef4",
+      "upstream_parent": "12b162d12bccbe99c6600bcd7ed9d5a2efc8e99ddc0de3738970dc19300164d4",
+      "upstream_corrected": "852a5fe6b22b263e974a080b7141cef3e6c1aaaa85654fd9ac5f7f6545d65ef9",
+      "backport": "41cabc226535805698a3a4067c577660e2a7c22918b68577961f04b705cd811a",
+      "body_lines": {
+        "pinned": 2192,
+        "parent": 2207,
+        "matching": 2139
+      }
+    },
+    "mpp/codec/dec/vp9/vp9d_codec.h": {
+      "pinned": "d9c8dbe33c349e811ee0b228cb85b199a02757c46b691f0f196b4db7c00d90d8",
+      "upstream_parent": "14182fbe91dff71750dbf14be085a824d01f6f379dcbfecd6958790c77fe7767",
+      "upstream_corrected": "0c85a8a83c5530ab7aed3ce4dc7c2f2280e05077b3366ed756acee60ec1e6d20",
+      "backport": "9d80ca01056f82403c324be95e710046b4ea0d7d5a12a3616cd6e52263075c87",
+      "body_lines": {
+        "pinned": 87,
+        "parent": 87,
+        "matching": 84
+      }
+    },
+    "mpp/codec/dec/vp9/vp9d_parser.c": {
+      "pinned": "4b38fc2217da60a95e9d51d7280184435d05250bf04616dca2a414912742d7dc",
+      "upstream_parent": "9f83591c5390753ab852e1751640931e1b264e7f18398c73e54522da627853f5",
+      "upstream_corrected": "4a9c63e005626a042d0254eae622e54fa59c059492cc8ce147d9f679650a38e6",
+      "backport": "b5cbf65c8f7a9f0afa6094bce94df8f86699fa878f50678aa7d6bad2623b2f7d",
+      "body_lines": {
+        "pinned": 1918,
+        "parent": 1921,
+        "matching": 1916
+      }
+    },
+    "mpp/codec/dec/vp9/vp9data.h": {
+      "pinned": "b418663302c8733d871ae39f4e867a871e0fb1dcc538d8ebb781ceb7867e9476",
+      "upstream_parent": "d97705b851a0ad69d946f7fd7b26a164620faf5b66755d0934b6937b385b9675",
+      "upstream_corrected": "a5ac779155113c4687756b60dbc861b44d0d235d6fd8be39400f73e9db4468b3",
+      "backport": "6171fcabfadb189b9c962f0a49a33f38f76cecea2abb3b7cd3de60a0fb1c1b13",
+      "body_lines": {
+        "pinned": 1256,
+        "parent": 1280,
+        "matching": 1216
+      }
+    },
+    "mpp/codec/dec/vp9/vpx_rac.c": {
+      "pinned": "83ce3ffbe946fc4d2f333ae41c191643931b0e382935efc15be1937f3595af25",
+      "upstream_parent": "6d815b612e73130c3958994ea121fad754a9e4a67bba72dc70af5f8982105cd3",
+      "upstream_corrected": "9cf92d3e18cc4433b46f71509ee18a28bd43e07bcc48bb403dbea9794ad15339",
+      "backport": "b440485da0e079a07d0b5db9debdb23f0c630e67b12846b2a84f52688c8bf70c",
+      "body_lines": {
+        "pinned": 101,
+        "parent": 101,
+        "matching": 96
+      }
+    },
+    "mpp/codec/dec/vp9/vpx_rac.h": {
+      "pinned": "5c2273c08d8fe00c8aeba4359179f884f97a8f4fff964f1f4a707773027b27fa",
+      "upstream_parent": "92747fa7a138fe4df073dba4a79875c9942470fd3c31181c363f9d979a228987",
+      "upstream_corrected": "05c028e8e38e859dfbb5ca13e3f7b730058e62ad8f95dd82604fc023cdbcfd41",
+      "backport": "73cad4650b1d9d1b0bcefeff31a4e19f0fc8750b7a9cf4900b081821d29dba74",
+      "body_lines": {
+        "pinned": 38,
+        "parent": 38,
+        "matching": 27
+      }
+    }
+  },
+  "controls": {
+    "dependency-patches/mpp/0002-restore-lgpl.patch": "874d9506a81e83fdb182ae8a192de17b800bbaaca59339500778164cf4563d90",
+    "licenses/mpp-NOTICE.txt": "a87a54bb0dab06a22a7da0e2b74e6214a0341c976cbe53802df0d29098c346cc",
+    "licenses/mpp-LGPL-2.1.txt": "246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30",
+    "licenses/mpp-Apache-2.0.txt": "ed57d96d27be775b22f9571d3724ef84e0d0b8f24b805ec7f87a32189de19a9c",
+    "licenses/mpp-MIT.txt": "323c587d0ccf10e376f8bf9a7f31fb4ca6078105194b42e0b1e0ee2bc9bde71f",
+    "dependency-patches/mpp/0001-use-selected-drm-primary.patch": "3a58647b1990fb899de87cd2935a0e0759f28628575c4172b5dbe1b66705da11"
+  },
+  "original_tree": "060135d312772e8d842f2dfdf73e7e1afa64360d7f4d35ebdf7b76817e1c8ff8",
+  "patched_tree": "12dcc33f84315cc71751da4ec1cf7154643d3cbfa9d12949721b47ee211deb96",
+  "version_header": "1c7ac0533217e3c9ccd6818459f770736bf4a3e48eee37143bf9f87ba77a3c72",
+  "translation_units": {
+    "mpp/base/mpp_2str.c": [
+      1,
+      "d050c2f4187b8a4cbfedd965909fc53d123fe4e3e1f6591ba300ca5d68815156"
+    ],
+    "mpp/base/mpp_bitput.c": [
+      1,
+      "fd75552aedad0048c2b05d895a35f9402d080f8ed3aa9b405509815c1f3d9c1f"
+    ],
+    "mpp/base/mpp_bitread.c": [
+      1,
+      "64eb75ffa884edbe7453aec2fc9e56d29b4ef971a32cf721dea27598e9ac064b"
+    ],
+    "mpp/base/mpp_bitwrite.c": [
+      1,
+      "3f7acf2839681c778e91bc515d7a8e4098d4e81d004b86a19b486430441b47e6"
+    ],
+    "mpp/base/mpp_buf_slot.cpp": [
+      1,
+      "c2e12cfd82b180dbedd8913f12190a8e3eeaf984c000aeacc4e80aee5c46f8d0"
+    ],
+    "mpp/base/mpp_buffer.cpp": [
+      1,
+      "45a5ed4e34aa046528abd743b28f7c409f694187d9a7dffef7fa30116a5c817b"
+    ],
+    "mpp/base/mpp_buffer_impl.cpp": [
+      1,
+      "f240c768ff718ecdf2101975b5ea2d880b85a2731c4e2cd51f0fbb3403e234d1"
+    ],
+    "mpp/base/mpp_cfg.cpp": [
+      1,
+      "bc9d34c356c00385d86d9ed9c5696180563ce32f271fe317d79089e5b4657b7e"
+    ],
+    "mpp/base/mpp_cluster.cpp": [
+      1,
+      "155853bf1e02fc4674320fa6b39c1b7c863649621b59374c128f305b64292876"
+    ],
+    "mpp/base/mpp_dec_cfg.cpp": [
+      1,
+      "b9089b2fdd74826aecfb573d1a806baa8c9d5cebc774dad12c629c16f1bff0f1"
+    ],
+    "mpp/base/mpp_dec_hdr_meta.c": [
+      1,
+      "3971daa9653dae3fe0e7790eb797ff731b3f95b84f264d84ca6adab869251650"
+    ],
+    "mpp/base/mpp_enc_cfg.cpp": [
+      1,
+      "8df262cb8ecd11cbbfd5d526f70616fb5ae831cb92d5cf1a2781947e816f6a82"
+    ],
+    "mpp/base/mpp_enc_ref.cpp": [
+      1,
+      "48d23fc028674c41558ab9b0547c7db7f4ba32ef604269b78982fcea4a7f8c23"
+    ],
+    "mpp/base/mpp_enc_refs.cpp": [
+      1,
+      "ab63d42cd21f5e29f48e04d42a34ca8f85f1ef4fa748daec55c84308da979df8"
+    ],
+    "mpp/base/mpp_frame.cpp": [
+      1,
+      "4e777c947f6dfaf41645721b0e6c8b230bffc57ce1946b3f12759cc2e6abe291"
+    ],
+    "mpp/base/mpp_meta.cpp": [
+      1,
+      "464dba0b2fe0a78b41f485af8f5e8706694b18600c998329c22fdfc88e52a3ca"
+    ],
+    "mpp/base/mpp_packet.cpp": [
+      1,
+      "43563ca02febec8fe19f1dab2c5ce36d96921115ad750a6db8475337c3af5f76"
+    ],
+    "mpp/base/mpp_task.cpp": [
+      1,
+      "c74a8c129433af4e71f5ee51e71ba298598fd2c62d8fe9e574bc058c2d7d19a3"
+    ],
+    "mpp/base/mpp_task_impl.cpp": [
+      1,
+      "0a9968baf32c24656f252dbee629aed8cb2a55c35e20bcdf571d13cbbe4f2e01"
+    ],
+    "mpp/base/mpp_trie.cpp": [
+      1,
+      "02d7824f67e3b7cdaa6a9a4580c3e52354dcd445cd040c44815a13fed8d63704"
+    ],
+    "mpp/codec/dec/av1/av1_entropymode.c": [
+      1,
+      "af10616d93cd6e4a22d6e8d29b8db10e487856939ad9b83476780170d83e6645"
+    ],
+    "mpp/codec/dec/av1/av1d_api.c": [
+      1,
+      "31985f17a78f3b4b08b574fd378e6ba9767ce2f69202036eefedcdddc7757378"
+    ],
+    "mpp/codec/dec/av1/av1d_cbs.c": [
+      1,
+      "221677d1484c62abf7abeacc987d45234ee39ef11d58bf2d06eeab42779d8a77"
+    ],
+    "mpp/codec/dec/av1/av1d_parser.c": [
+      1,
+      "c55600dab1c1f74b3a8f555fab6cc8b2b14e4eb050024696a0b7fa947630331d"
+    ],
+    "mpp/codec/dec/av1/av1d_parser2_syntax.c": [
+      1,
+      "ed6f99cd099832a6016dbe1ded109738d1d95f874b074bbf22960a1fd4392a4b"
+    ],
+    "mpp/codec/dec/av1/av1d_probs.c": [
+      1,
+      "a059230016ba2df7ace7f34f9284699b2fbdd84d28dbeeac676d1248b69f60f8"
+    ],
+    "mpp/codec/dec/avs/avsd_api.c": [
+      1,
+      "92d25294b96c2f52c264b48213f98d8a7e0e7bdaf09c309f5040eb87a8af05cf"
+    ],
+    "mpp/codec/dec/avs/avsd_parse.c": [
+      1,
+      "6885864bc36ff1d2fa9b20dba7f27801173795146818130ea14623ab51873316"
+    ],
+    "mpp/codec/dec/avs2/avs2d_api.c": [
+      1,
+      "f48e1d6b545c85f4320d5bb17a995e3ff8211c890053dd2c0362e55f6ad235e5"
+    ],
+    "mpp/codec/dec/avs2/avs2d_dpb.c": [
+      1,
+      "009d89d70d2a118f3368f01ca38c02a656f634af7e65b711e587a7c8c3331804"
+    ],
+    "mpp/codec/dec/avs2/avs2d_parse.c": [
+      1,
+      "03751c5fa30edc3cd77fa2e35d838343a45e536563be88afb66956b3fffdb2e6"
+    ],
+    "mpp/codec/dec/avs2/avs2d_ps.c": [
+      1,
+      "60ecf73a7e26216a7ab9469ebc9cb0612f9e8e18218d9da35e5581e0dd58f377"
+    ],
+    "mpp/codec/dec/common/h2645d_sei.c": [
+      1,
+      "8e3590b3f8c8c9c944384e59f46580432a214b2ac8fb5422a5022e3bbb79ca96"
+    ],
+    "mpp/codec/dec/dummy/dummy_dec_api.c": [
+      1,
+      "5afbc46c30316abd6aea6be948b51d4c5edb27e487556305a71bf2a683da6a68"
+    ],
+    "mpp/codec/dec/h263/h263d_api.c": [
+      1,
+      "a88e985371c1d55ed2725bf41721f778f933b5fb0db7597525508cff7bbfd13a"
+    ],
+    "mpp/codec/dec/h263/h263d_parser.c": [
+      1,
+      "9490ed631180f131325089262f56440ad0db5c1ced3ce8547b38ae601dfda80b"
+    ],
+    "mpp/codec/dec/h264/h264d_api.c": [
+      1,
+      "4c599e4e17f90dccb3bc5b3fe6e2f45989ba326cedb78592e3ebaef54baf1a00"
+    ],
+    "mpp/codec/dec/h264/h264d_dpb.c": [
+      1,
+      "c9cff826814a7ef5cf58aebe8f811c1f2044e02d330d6a2f8d3a7d406f7817ef"
+    ],
+    "mpp/codec/dec/h264/h264d_fill.c": [
+      1,
+      "4c530a089b1f9eb8a5db19d40b08be8cdd92f55083ea9158c8a4712c93a787ac"
+    ],
+    "mpp/codec/dec/h264/h264d_init.c": [
+      1,
+      "a7966edfb68b57aeaa3db7412c1487582f2153aadfe42a6e3c35b591b3539095"
+    ],
+    "mpp/codec/dec/h264/h264d_parse.c": [
+      1,
+      "6f5617c053a19cfc1c31728ec8bff6c2253d0ee5301977d5b81dd24a7e6977d9"
+    ],
+    "mpp/codec/dec/h264/h264d_pps.c": [
+      1,
+      "6c4999f287efd8c749ea8040d4ee4a3f3215b8b848baa642f5cf709996d8861b"
+    ],
+    "mpp/codec/dec/h264/h264d_scalist.c": [
+      1,
+      "3216305e0e66477c9a87d3454da823331eb99cc2e5a661df343fb09787bcbb99"
+    ],
+    "mpp/codec/dec/h264/h264d_sei.c": [
+      1,
+      "a515bd57d2cd8d71b533fe0f2a4640a81543729ddc94bee564dc24bba701af8f"
+    ],
+    "mpp/codec/dec/h264/h264d_slice.c": [
+      1,
+      "b079ce30170b44aabb5a7119cf2fe5d2a7f0cef992344854107e23c0ba9c0ea6"
+    ],
+    "mpp/codec/dec/h264/h264d_sps.c": [
+      1,
+      "6c27218f3c36bbfd403b0768b08c066927defd1a871393cb48f760fe2077070c"
+    ],
+    "mpp/codec/dec/h265/h265d_parser.c": [
+      1,
+      "bbfc2bb0e0f622a86eac9c549ed7ee9819b9b5e219574eb0c19ccd31c779d963"
+    ],
+    "mpp/codec/dec/h265/h265d_parser2_syntax.c": [
+      1,
+      "d0e0f146c000f589fe43e8223f1c77557f1c19cd882b8dcb0693dce1d97a8531"
+    ],
+    "mpp/codec/dec/h265/h265d_ps.c": [
+      1,
+      "41cabc226535805698a3a4067c577660e2a7c22918b68577961f04b705cd811a"
+    ],
+    "mpp/codec/dec/h265/h265d_refs.c": [
+      1,
+      "f76d31489119770dafd12bf62accd297c2b80bd98635feb7589c65e2f78e3113"
+    ],
+    "mpp/codec/dec/h265/h265d_sei.c": [
+      1,
+      "979ca271e57e330c263a0e5f308ac9a38968a6d230aa8c6389efc0c0ffff414e"
+    ],
+    "mpp/codec/dec/jpeg/jpegd_parser.c": [
+      1,
+      "3a15163c1aa2387ab523d3df3f02b2dbb861f60a2d93f94ad36b95aebd865c39"
+    ],
+    "mpp/codec/dec/m2v/m2vd_api.c": [
+      1,
+      "64e3a6cdb486896c1da798490557e5e85162f2c8b62f179f537b0a46a6b0aec6"
+    ],
+    "mpp/codec/dec/m2v/m2vd_parser.c": [
+      1,
+      "973ee930eb0f07dad928baf98fff5aba588bb9bdfcb3b264b6a0d2079d3ddffd"
+    ],
+    "mpp/codec/dec/mpg4/mpg4d_api.c": [
+      1,
+      "323dc6218e67717ba34f09e33679384410b0fa5e8a9e7804cc8c3e70085ddc8c"
+    ],
+    "mpp/codec/dec/mpg4/mpg4d_parser.c": [
+      1,
+      "4c4a4bbd071794a9542ca3b19109aaf88b65ea44f5c5e4e1539b92af4b07cdb8"
+    ],
+    "mpp/codec/dec/vp8/vp8d_api.c": [
+      1,
+      "1d16068651f189749387f523053bf3a437793bad3089f2691b632f0f58c21c05"
+    ],
+    "mpp/codec/dec/vp8/vp8d_parser.c": [
+      1,
+      "5c3c8bd53735b79251299b478dff9a621e98823a71d3bf5c48dae7dff1d83b9c"
+    ],
+    "mpp/codec/dec/vp9/vp9d_api.c": [
+      1,
+      "a31a239187fe8780c43a25029c36d42dcc487c3709986929595ccbfb5f9b1238"
+    ],
+    "mpp/codec/dec/vp9/vp9d_parser.c": [
+      1,
+      "b5cbf65c8f7a9f0afa6094bce94df8f86699fa878f50678aa7d6bad2623b2f7d"
+    ],
+    "mpp/codec/dec/vp9/vp9d_parser2_syntax.c": [
+      1,
+      "0902e0994f5234a9084d759ebb63fc32b8c612b4a418fe464296b257ba8899a8"
+    ],
+    "mpp/codec/dec/vp9/vpx_rac.c": [
+      1,
+      "b440485da0e079a07d0b5db9debdb23f0c630e67b12846b2a84f52688c8bf70c"
+    ],
+    "mpp/codec/enc/dummy/dummy_enc_api.c": [
+      1,
+      "b458bf7d6b1fa13c0e4b08b193784b78652384c8181fd58abdb21d94bec75719"
+    ],
+    "mpp/codec/enc/h264/h264e_api_v2.c": [
+      1,
+      "5387f420ba13308969a38cce438716995169f21bb1151cb740600c690829f870"
+    ],
+    "mpp/codec/enc/h264/h264e_dpb.c": [
+      1,
+      "8b9a27fda1502df0a1a4108f42a59ec2934d2616dce37bcb5d4fb0709710a3a6"
+    ],
+    "mpp/codec/enc/h264/h264e_pps.c": [
+      1,
+      "8976d9fc04a7c1e0e1ec69f93898c9534618f369146d33d9463f18b9bc0f099d"
+    ],
+    "mpp/codec/enc/h264/h264e_sei.c": [
+      1,
+      "89bcc170b70c84c7da73af5e7200012bc65598d1d45ced64a98da480d667cc6b"
+    ],
+    "mpp/codec/enc/h264/h264e_slice.c": [
+      1,
+      "f6cba4919b351304fc46d8db90e32ee00f1fc80438582c70fdd574337921d806"
+    ],
+    "mpp/codec/enc/h264/h264e_sps.c": [
+      1,
+      "694cb54bc67f98f430ff6b7bb3a896c67a0905624ec9b62bbbc02605cdeafe25"
+    ],
+    "mpp/codec/enc/h265/h265e_api.c": [
+      1,
+      "97c1364ab040d1f80db86540e910650dd601c892655fd483d76a9fda5fcd5c65"
+    ],
+    "mpp/codec/enc/h265/h265e_dpb.c": [
+      1,
+      "f595a1cca83fe69dcfe6fd7bab87a8b3e6eeebf8297206849a1aea2eadbf6834"
+    ],
+    "mpp/codec/enc/h265/h265e_enctropy.c": [
+      1,
+      "33616f3c5bc2b665e814ccf9ee2f584652355e549ee6d17e3da9a27d90d44065"
+    ],
+    "mpp/codec/enc/h265/h265e_header_gen.c": [
+      1,
+      "3228962df983b74ad83c281ec3c22d633d6db5dc2747e12c4b8e1b056b7b6f53"
+    ],
+    "mpp/codec/enc/h265/h265e_ps.c": [
+      1,
+      "d2e3bd7f2b8f0132bd54bfeedd62e1b0ec1b4536b2ea79a97b97588b98f872b1"
+    ],
+    "mpp/codec/enc/h265/h265e_slice.c": [
+      1,
+      "e512ea5ab4183880d01d5df667f9a8e548ce633d583b3f60a7d2a9095bb29e8e"
+    ],
+    "mpp/codec/enc/h265/h265e_stream.c": [
+      1,
+      "2940cedeed699e1e04b222a11e5f85d81bf6dcaefb411cfef8342a7c32558511"
+    ],
+    "mpp/codec/enc/h265/h265e_syntax.c": [
+      1,
+      "206f49bf2d4189eff9e5535ceb6346fadc8c0fd05933bfa81094fb4f890c745b"
+    ],
+    "mpp/codec/enc/jpeg/jpege_api_v2.c": [
+      1,
+      "ee6b258de73f08e48c648c21070cc872a7ac962646a583e10fecc4c9dca1be0f"
+    ],
+    "mpp/codec/enc/vp8/vp8e_api_v2.c": [
+      1,
+      "f21cd9b73971ad97334b52624533f00a9093291ac17da41469b54ad9a1016ac1"
+    ],
+    "mpp/codec/enc/vp8/vp8e_rc.c": [
+      1,
+      "edb8e14089d412b3c108088716cf3b9f312625f5f607e99ebaae6feb62e1a340"
+    ],
+    "mpp/codec/enc_impl.cpp": [
+      1,
+      "0a5b41bc37f41ec1a4f7b48658d29c8534f4595426b55420a0aa8e6b5995244a"
+    ],
+    "mpp/codec/mpp_dec.cpp": [
+      1,
+      "412c589d2bceecd307891573f8fe430195d60dc6ed5353c7997a62b709e9829c"
+    ],
+    "mpp/codec/mpp_dec_no_thread.cpp": [
+      1,
+      "d3afe091250a81b22d29937461175619bead52aed3a5c31aa65758a07cb12260"
+    ],
+    "mpp/codec/mpp_dec_normal.cpp": [
+      1,
+      "98785c2dc7768b8c127c03a9b136e0a69d379ac387340999e4e41c96cc1ce41f"
+    ],
+    "mpp/codec/mpp_enc_impl.cpp": [
+      1,
+      "50a37cfa538b28d358bcadce7dfb1c78caf9019ca8601572aa5acb39ddba5f74"
+    ],
+    "mpp/codec/mpp_enc_v2.cpp": [
+      1,
+      "dff94ea36db4a1e024c1cfee8ca5e6873b3d01ba5735f4ab69a20040e036b2c1"
+    ],
+    "mpp/codec/mpp_parser.cpp": [
+      1,
+      "76033385a9ae2ef2e21ddba82d08d3f56e6f4a383b507e4f246cd1cadbfa4077"
+    ],
+    "mpp/codec/mpp_rc.cpp": [
+      1,
+      "078e62efc0f5889bf3935ece9fed52ac98e061ac7acd1c232d75f9943fe99b20"
+    ],
+    "mpp/codec/rc/h264e_rc.c": [
+      1,
+      "4d859254f1a16fa2ee5cdff31359f187899fe87c618112c02a8a272e44bc6c62"
+    ],
+    "mpp/codec/rc/h265e_rc.c": [
+      1,
+      "2f56541d16123605bbe5d32aa5fa539d75ec9f31bd68b74c16f2ad97a1eb0e61"
+    ],
+    "mpp/codec/rc/jpege_rc.c": [
+      1,
+      "6511cb46010264fb9c71e97ac7ba3393209d1300c1c7bd60cd711fe8176b832c"
+    ],
+    "mpp/codec/rc/rc.cpp": [
+      1,
+      "29f4f17313d490d8694fb3f75b28e690ba9a519ef0a2099e2a2935977da7cf8f"
+    ],
+    "mpp/codec/rc/rc_base.cpp": [
+      1,
+      "a70e70ab3978019a6e2d64d115cd0b2c41b4e34e5f84d34eba2d9aeb9e9b677d"
+    ],
+    "mpp/codec/rc/rc_data.cpp": [
+      1,
+      "45b57c0cdcaff56645ff15549dc74fc18e39c469b5ebcacfe4501ee762fb7fdf"
+    ],
+    "mpp/codec/rc/rc_data_base.cpp": [
+      1,
+      "d249b50f9ab2d799ac494ef1de18c14b072a8c7be89f2650dcf766dcdab4139f"
+    ],
+    "mpp/codec/rc/rc_data_impl.cpp": [
+      1,
+      "00f016804a6bde9cf6a6011c35d68aaecf763a48f97fd6929a6132d4d63d0132"
+    ],
+    "mpp/codec/rc/rc_impl.cpp": [
+      1,
+      "d2e7e5b21c7638cdcbbd367e0dfe330db6313c9b1d4c4163f6e2d9e327676c15"
+    ],
+    "mpp/codec/rc/rc_model_v2.c": [
+      1,
+      "82b33770374227c42cae42e93d092e96d067dbc062b1bd2ff82511eaced318af"
+    ],
+    "mpp/codec/rc/rc_model_v2_smt.c": [
+      1,
+      "069b2971493f89d7db5d2ee49fbcf8f4a7c2b0eb35671900af66f90dd3f537de"
+    ],
+    "mpp/codec/rc/vp8e_rc.c": [
+      1,
+      "20a2a526516aa9c05c894a73dbb79a9ce7c41cb36fa6b6f7164abb72cff97637"
+    ],
+    "mpp/hal/common/av1/film_grain_noise_table.c": [
+      1,
+      "b44f9be5f29445f1d4f7d8897ab193e2747cf9c077257aae33345b11141fee7a"
+    ],
+    "mpp/hal/common/av1/hal_av1d_api_v2.c": [
+      1,
+      "b797f5a8d30b8f781699d5cea6de5b88413c643393904d60b97344427ccbcfe5"
+    ],
+    "mpp/hal/common/h264/hal_h264e_api_v2.c": [
+      1,
+      "20ae02c06047588ac7fadf4a040169f9df85836ba1ad24c55d8601836a0c067b"
+    ],
+    "mpp/hal/common/h264/hal_h264e_stream_amend.c": [
+      1,
+      "ea1eaaeeb1270a107c60c42d2039d29e7bf8b74994b1a012d818e046644195a6"
+    ],
+    "mpp/hal/common/h265/hal_h265e_api_v2.c": [
+      1,
+      "ded965b73accebe98d31852317ff160edb9fb73c76d0a4491564e4ad13767952"
+    ],
+    "mpp/hal/common/h265/hal_h265e_stream_amend.c": [
+      1,
+      "e40e392d8729a65dbbabe2451b1273c28f67a0d7868e09e0ae4daa86f34f8325"
+    ],
+    "mpp/hal/common/hal_bufs.c": [
+      1,
+      "e821bb0879a42fdd843cc60a469a3a2bc822642e3f515abc7fb18c6f8d776e6d"
+    ],
+    "mpp/hal/common/hal_info.c": [
+      1,
+      "17deddbdf9dfc8e0738ffa12f79a3d10d00894a4a4fed722713d3af03904d2d5"
+    ],
+    "mpp/hal/common/jpeg/hal_jpege_api_v2.c": [
+      1,
+      "fd8cb30b3b8c419fa951c974b04427a3e1b8d22f50af3cb7460e237545471d2d"
+    ],
+    "mpp/hal/common/jpeg/hal_jpege_hdr.c": [
+      1,
+      "4fd705386406220ecb952311c0b5173d1946a8d59e4676929e9135f3dea6b5d4"
+    ],
+    "mpp/hal/dummy/hal_dummy_dec_api.c": [
+      1,
+      "8c31abb63d15d56d6452f12f73901ae416a3005ea21a4727aed5f981583fd488"
+    ],
+    "mpp/hal/dummy/hal_dummy_enc_api.c": [
+      1,
+      "83122d59c400d7c8ec4d395d00dec68e4f19cde33a863f63904e417d3a32b815"
+    ],
+    "mpp/hal/hal_task.cpp": [
+      1,
+      "6e7d3c2fce074ee4154bad240a235822b248a46cc2e3cf447d8458cb45f59d67"
+    ],
+    "mpp/hal/mpp_enc_hal.cpp": [
+      1,
+      "f6ce33ff6d38737df62cf3fb35a696c560b9e108701807e9b2cc3d986c617c7e"
+    ],
+    "mpp/hal/mpp_hal.cpp": [
+      1,
+      "599c53caeeb2e9c11caa41de35e27200336ed72b6bae60813457225b1a4a114b"
+    ],
+    "mpp/hal/rkdec/av1d/hal_av1d_vdpu383.c": [
+      1,
+      "bfabc35738797fbc029bc4ca405bd4e1a51433aa1815da3c2ef1893fe260e1bc"
+    ],
+    "mpp/hal/rkdec/avs2d/hal_avs2d_api.c": [
+      1,
+      "c7061612225d062d539ae7457bd944443c92c1f29c8ac8f3f20be4f1983c0f0e"
+    ],
+    "mpp/hal/rkdec/avs2d/hal_avs2d_rkv.c": [
+      1,
+      "69f6b6bebb5ccfbbad0ee93a645be46472ca3b70f8d75de8f8b959b172e23005"
+    ],
+    "mpp/hal/rkdec/avs2d/hal_avs2d_vdpu382.c": [
+      1,
+      "76f81af2848c67fe2ef25bb1ce09dee5ec71c19c0fba012ced12fa7e1466f32a"
+    ],
+    "mpp/hal/rkdec/avs2d/hal_avs2d_vdpu383.c": [
+      1,
+      "41446a66936639dc17199726974d985f2c3eb2313b1a78fdaa696780e2b072ad"
+    ],
+    "mpp/hal/rkdec/avsd/hal_avsd_api.c": [
+      1,
+      "ed59045a5d99332d59dc3b577d15456b6ccaa20159fb6eb2d8036669e9079c93"
+    ],
+    "mpp/hal/rkdec/avsd/hal_avsd_base.c": [
+      1,
+      "6a3a51b38d94e9d19107f6a46e74d61610dfb55dd5a7605c12d23363418bfa0a"
+    ],
+    "mpp/hal/rkdec/avsd/hal_avsd_plus.c": [
+      1,
+      "50af76f86467652160a2f11a954667ac05fb6c94330e585c33a3e8e7c35c55a8"
+    ],
+    "mpp/hal/rkdec/avsd/hal_avsd_vdpu1.c": [
+      1,
+      "a85add89380f2778801b43da303d57da09162640d5ebb4d6baa262e99a00b085"
+    ],
+    "mpp/hal/rkdec/avsd/hal_avsd_vdpu2.c": [
+      1,
+      "33577f2486de72a4ec62e126d64252af93ee35e049d543004f7bb4fa702e3951"
+    ],
+    "mpp/hal/rkdec/h264d/hal_h264d_api.c": [
+      1,
+      "45405737471ca275e611d45dba1a8b2b0e24d847e86fc133cf82543a7b124a7a"
+    ],
+    "mpp/hal/rkdec/h264d/hal_h264d_rkv_reg.c": [
+      1,
+      "8f5587a44b4c767780bae157b0558a499213bbb5662fb2d732d20d933687bb30"
+    ],
+    "mpp/hal/rkdec/h264d/hal_h264d_vdpu1.c": [
+      1,
+      "11382b6181f771b190a03dc18dcd28c378b39b540fa79638a6982e4bbca269e7"
+    ],
+    "mpp/hal/rkdec/h264d/hal_h264d_vdpu2.c": [
+      1,
+      "b855bfa859874cf6eb58c284f1e105a0ad9b0df4d8bc16efb545519f72bbb609"
+    ],
+    "mpp/hal/rkdec/h264d/hal_h264d_vdpu34x.c": [
+      1,
+      "eba92d1cfbec5c950a55348a80e22cd3e5f12b05373cc029f3236cf1f1a24293"
+    ],
+    "mpp/hal/rkdec/h264d/hal_h264d_vdpu382.c": [
+      1,
+      "88a67abf0f1da494f3ccdaa54d72095fedf39948aa0ea4e7b2b6f79c4107cd23"
+    ],
+    "mpp/hal/rkdec/h264d/hal_h264d_vdpu383.c": [
+      1,
+      "292cc206444eba545888e1220215342d80f5cb3444ca17bf705a8e68158c5351"
+    ],
+    "mpp/hal/rkdec/h264d/hal_h264d_vdpu_com.c": [
+      1,
+      "483f8ca940367e0b6d1828d5c227180d4cb24e9f678f1cace7ce7eaea89772df"
+    ],
+    "mpp/hal/rkdec/h265d/hal_h265d_api.c": [
+      1,
+      "2fe728c806d56eaf6f30b76a2d23a6f7767dadede6ece54514e346820b169e24"
+    ],
+    "mpp/hal/rkdec/h265d/hal_h265d_com.c": [
+      1,
+      "479b0ad57921d3b2e875cc819826f2dc6f94235306a45143f2ed7526c71d64c6"
+    ],
+    "mpp/hal/rkdec/h265d/hal_h265d_rkv.c": [
+      1,
+      "19355f26de7ee1c06b6f8a3117c5b7678508e2245eb8e0b4914395ad2fca184b"
+    ],
+    "mpp/hal/rkdec/h265d/hal_h265d_vdpu34x.c": [
+      1,
+      "93668d1d2c9dc4bb7cf296e8bf76aafa2827e0556d658bb77b482d739a6b0489"
+    ],
+    "mpp/hal/rkdec/h265d/hal_h265d_vdpu382.c": [
+      1,
+      "b6e82630a4891d45d06e32bcbee9d5ff85d6e59328a61cda995c70fcfd8b774b"
+    ],
+    "mpp/hal/rkdec/h265d/hal_h265d_vdpu383.c": [
+      1,
+      "49e8bd534a359a593bb592a1f1a7f81b8f3cca978eb9638fd62c2536efda4427"
+    ],
+    "mpp/hal/rkdec/vdpu34x_com.c": [
+      1,
+      "035be6cca60f636bd6b7ad15f67ebd1490c9e4d5afd675e67ac7455a12bbb4b9"
+    ],
+    "mpp/hal/rkdec/vdpu382_com.c": [
+      1,
+      "cf757be63e0c087ab92727f194feb75a9c70a9538f995246dee0846dad21a392"
+    ],
+    "mpp/hal/rkdec/vdpu383_com.c": [
+      1,
+      "e513065b41311c573fe7d149a45d2f8ae2db9ed17a4a9f393d11194b589ddc86"
+    ],
+    "mpp/hal/rkdec/vp9d/hal_vp9d_api.c": [
+      1,
+      "aa50acc600278fca0fd82981a0f9aabc37a4f2c4c88c66a0b6f22d1ad8ca3b4e"
+    ],
+    "mpp/hal/rkdec/vp9d/hal_vp9d_com.c": [
+      1,
+      "14925f3be35240abb2e5d447dbb62fb9e066d8e9dde0cf290b3dc4602ca6a248"
+    ],
+    "mpp/hal/rkdec/vp9d/hal_vp9d_rkv.c": [
+      1,
+      "f2e0e68bc876906442bd8b92a727dd7ea4a3921e3cad6f1680e82134446f7a0e"
+    ],
+    "mpp/hal/rkdec/vp9d/hal_vp9d_vdpu34x.c": [
+      1,
+      "e1684c9f6ee3fd929b8627bfe49da41c64fb42a88b3f4ead2a136a1ce4799ca6"
+    ],
+    "mpp/hal/rkdec/vp9d/hal_vp9d_vdpu382.c": [
+      1,
+      "2f7860fcca611a9bb7324055e461ff8ad8585e68b7384f45ffd6cb9be16fd400"
+    ],
+    "mpp/hal/rkdec/vp9d/hal_vp9d_vdpu383.c": [
+      1,
+      "9b3e8568d4155d01542cf1f789df0628aa20488c8db436822dfaab79a88ebea6"
+    ],
+    "mpp/hal/rkenc/common/vepu510_common.c": [
+      1,
+      "86872e06e23d5afeb6f3afbf1ce1062cf3da93618c79c1e865b02b42fe3ff6ea"
+    ],
+    "mpp/hal/rkenc/common/vepu540c_common.c": [
+      1,
+      "8fb861a6fb2d80f7ea15f2cdd55fbddd0f5406eaae83ef71bb668313738b2ea5"
+    ],
+    "mpp/hal/rkenc/common/vepu541_common.c": [
+      1,
+      "9bf47a1be9b90d2a613d166a7e3c23e4a23235b7ce892f168cc8fb3ea798a844"
+    ],
+    "mpp/hal/rkenc/common/vepu580_tune.c": [
+      1,
+      "79331c36c0d706148f7bf2305e905be9c02736d8d41d19444049978175a43e7b"
+    ],
+    "mpp/hal/rkenc/common/vepu5xx_common.c": [
+      1,
+      "f68b489d300c2a4000a0ed48e04e7d954ff3176082381bf4a29a5815d270be14"
+    ],
+    "mpp/hal/rkenc/h264e/hal_h264e_vepu510.c": [
+      1,
+      "9418f9507d1c410363c9952ad03b3ebbd0f4292eba52abbc8d5a4d041e87ea1a"
+    ],
+    "mpp/hal/rkenc/h264e/hal_h264e_vepu540c.c": [
+      1,
+      "8b94720df2b27d7bb9c6d2f826fe471df9a902bfea80c6919e76c6edd9b02129"
+    ],
+    "mpp/hal/rkenc/h264e/hal_h264e_vepu541.c": [
+      1,
+      "5c6b9c26b78eadc710e10c10dda5130da4bfdba7579bcaeffe798672f97d5621"
+    ],
+    "mpp/hal/rkenc/h264e/hal_h264e_vepu580.c": [
+      1,
+      "12345aa91991f638f2c1770e6acab84349666f69e9c87d5f7839edf7d962aa16"
+    ],
+    "mpp/hal/rkenc/h265e/hal_h265e_vepu510.c": [
+      1,
+      "3bca2b5e1d3ec797b8f4c488c0307420e3b9a8782c814a30aee0c1738cba77e6"
+    ],
+    "mpp/hal/rkenc/h265e/hal_h265e_vepu540c.c": [
+      1,
+      "18f8c047b3b3af13fa8668f3baff1495172f57adb3dc54557a73a367b9a69626"
+    ],
+    "mpp/hal/rkenc/h265e/hal_h265e_vepu541.c": [
+      1,
+      "b03c1460c93f828c0e8981214b73fa5d95d3ef6e1b769b754a8b74fd1dcf230f"
+    ],
+    "mpp/hal/rkenc/h265e/hal_h265e_vepu580.c": [
+      1,
+      "6422c7ba7a5e4214396d236ea111441429b7fa127da7e9ec16eb8a3a4980f02e"
+    ],
+    "mpp/hal/rkenc/jpege/hal_jpege_vepu540c.c": [
+      1,
+      "b0fe34d913a5287c1027200c3bac04ded5d2e6f116664ac0e99b15963a7eb624"
+    ],
+    "mpp/hal/rkenc/jpege/hal_jpege_vpu720.c": [
+      1,
+      "8257d3173b73d8a4875f794971e100ed72139d61f81387e18df1dc4d3c01f154"
+    ],
+    "mpp/hal/vpu/av1d/hal_av1d_vdpu.c": [
+      1,
+      "3c7d14070768967b48bb76d46f0958ea33ce3926a637cffb4a332a9cb918e23d"
+    ],
+    "mpp/hal/vpu/common/vepu_common.c": [
+      1,
+      "6b2a94d194c35b94a74973b2b66f03b970e27de61e718521d0a5f6dbfba2a95a"
+    ],
+    "mpp/hal/vpu/h263d/hal_h263d_api.c": [
+      1,
+      "7b83b9fd6cba373ba3a37ab284e948931893bd28a19a96c52f2562d76cd19b19"
+    ],
+    "mpp/hal/vpu/h263d/hal_h263d_vdpu1.c": [
+      1,
+      "30a4db56c1d47ef16fa6ed2015032cd9c13a4911e4bae622b4eb5b201f050534"
+    ],
+    "mpp/hal/vpu/h263d/hal_h263d_vdpu2.c": [
+      1,
+      "012d5aff03faf8e39c914a3c8d88f230095ebd42a7ea8e3aefebb2108d261734"
+    ],
+    "mpp/hal/vpu/h264e/hal_h264e_vepu1_v2.c": [
+      1,
+      "c61e7d2608d8042752772b9dbbecd001281c58c751cbe8f69d8923e90f920e16"
+    ],
+    "mpp/hal/vpu/h264e/hal_h264e_vepu2_v2.c": [
+      1,
+      "b8f89a9fe26881b11ebe0293255907b814125b461e428b537c1ffc6d91b125e8"
+    ],
+    "mpp/hal/vpu/h264e/hal_h264e_vepu_v2.c": [
+      1,
+      "8505654d3493619c8df76f3cc20efd22dc23a373b8c158fce2f4c33d9fb236b4"
+    ],
+    "mpp/hal/vpu/h264e/hal_h264e_vpu_tbl.c": [
+      1,
+      "cefd9ea1b3b3705fab5ab0f6ee1f588aa18a322815e936fc041fbbc793dc791c"
+    ],
+    "mpp/hal/vpu/jpegd/hal_jpegd_api.c": [
+      1,
+      "9fd9442d957d46d0cfc6ad35a36147f429093c8b6fc8f8db59b75c06033bd3ca"
+    ],
+    "mpp/hal/vpu/jpegd/hal_jpegd_common.c": [
+      1,
+      "8ca772cc953950e1b4988467a90084fa3052dbe3dc0b65fc6880b907045cb5e1"
+    ],
+    "mpp/hal/vpu/jpegd/hal_jpegd_rkv.c": [
+      1,
+      "b4ab23d305147ae8c35fbce50d655152e323310efe27eb4e6248e49284220f95"
+    ],
+    "mpp/hal/vpu/jpegd/hal_jpegd_vdpu1.c": [
+      1,
+      "068b71de130feb0db274c55038abfa8b87087e83d8843de9efa9e40a3732fb1f"
+    ],
+    "mpp/hal/vpu/jpegd/hal_jpegd_vdpu2.c": [
+      1,
+      "7fa290bd599662314966dc1db8fe49322c7abc60170ac6477a14d0d01baf47dc"
+    ],
+    "mpp/hal/vpu/jpege/hal_jpege_base.c": [
+      1,
+      "d2a1120c51e66da87b77a0c718b56667ce9fd200eb1affbca2c390a7656fe6da"
+    ],
+    "mpp/hal/vpu/jpege/hal_jpege_vepu1_v2.c": [
+      1,
+      "43172a8ff814f1f0a7614f61d41a3a99d8b23c8798e678fdec694151fc9df90c"
+    ],
+    "mpp/hal/vpu/jpege/hal_jpege_vepu2_v2.c": [
+      1,
+      "20678adacdd6cdbbd23f55d24d9053bc35eda6d0d104453e6981474d5c007d8b"
+    ],
+    "mpp/hal/vpu/m2vd/hal_m2vd_api.c": [
+      1,
+      "d7ba03dfc549e59e93a77747b95b8de0c9d88e79b43f71e0906afee43736dda5"
+    ],
+    "mpp/hal/vpu/m2vd/hal_m2vd_vdpu1.c": [
+      1,
+      "25c415daa68ca31832b76cf87f17f5482baaf9f4e2d45ffa489908e50c255a02"
+    ],
+    "mpp/hal/vpu/m2vd/hal_m2vd_vdpu2.c": [
+      1,
+      "866e22869bcc55db185fc4cc7bc7589dd58aa2b0c684d8659f425eb7c4b78d7b"
+    ],
+    "mpp/hal/vpu/mpg4d/hal_m4vd_api.c": [
+      1,
+      "17c704dda0191f9fe66e16753575a871d064df3c58e536dfdcfa00e3e3555b9b"
+    ],
+    "mpp/hal/vpu/mpg4d/hal_m4vd_com.c": [
+      1,
+      "6ce86d63e4dc7bce7e3fcaacc50b900a4465dc5d7df604bf603c7199c3b4868c"
+    ],
+    "mpp/hal/vpu/mpg4d/hal_m4vd_vdpu1.c": [
+      1,
+      "ebb0f00f4820db405e7f36848222b97b1bd527ac525b324e2a555088430ee352"
+    ],
+    "mpp/hal/vpu/mpg4d/hal_m4vd_vdpu2.c": [
+      1,
+      "dd879d31bd515fd2f6ea337efc80fb2be7e256b753b25ce1ce296714d5667dd1"
+    ],
+    "mpp/hal/vpu/vp8d/hal_vp8d_api.c": [
+      1,
+      "6c77109605bd2edef6cebcea919570652b4b9877c52834ce0ee2143248699da2"
+    ],
+    "mpp/hal/vpu/vp8d/hal_vp8d_vdpu1.c": [
+      1,
+      "18c23d84a1eb412b79b93bae37e56518cd92c2d41dea2633bf33d99925505f13"
+    ],
+    "mpp/hal/vpu/vp8d/hal_vp8d_vdpu2.c": [
+      1,
+      "d5975b59259f66c1063df2821330daadb51696733717e22b8674c35528fc93dd"
+    ],
+    "mpp/hal/vpu/vp8e/hal_vp8e_api_v2.c": [
+      1,
+      "98f8683cc7b255e09ece0051dccb36b8c6e4a1b377410fe8c9f5c8c3a62696be"
+    ],
+    "mpp/hal/vpu/vp8e/hal_vp8e_base.c": [
+      1,
+      "15457664fedd620331ffe59e814eae8ed37ee3909d172d7d519dc4f3be41d6a3"
+    ],
+    "mpp/hal/vpu/vp8e/hal_vp8e_entropy.c": [
+      1,
+      "169eeb57fb1f3f2f23078982c0a8cc5dec0c47d46b97e0b5bda094bb881f5665"
+    ],
+    "mpp/hal/vpu/vp8e/hal_vp8e_putbit.c": [
+      1,
+      "097f8fcfa28d65f4e7fb9922446489f036fc0a5a14fc5eb41f3806888fd4d23f"
+    ],
+    "mpp/hal/vpu/vp8e/hal_vp8e_table.c": [
+      1,
+      "5ff881e26dc8ebef99b1a87ff86d214a9feb5e1b38f13784e48844abc4e9b1b5"
+    ],
+    "mpp/hal/vpu/vp8e/hal_vp8e_vepu1_v2.c": [
+      1,
+      "9ba10475d8c3e40e74ed9203f7850786228e8769ead1ee30c888db33944625e2"
+    ],
+    "mpp/hal/vpu/vp8e/hal_vp8e_vepu2_v2.c": [
+      1,
+      "31f71c654c161e7dcd6e62df384691472cdf2504d4519e46f0a498e24dc0abd1"
+    ],
+    "mpp/legacy/ppOp.cpp": [
+      1,
+      "534675b5a2dde59f0c9b8bc2417529679aaab7b2cedc563fe849566747a82668"
+    ],
+    "mpp/legacy/rk_list.cpp": [
+      1,
+      "d8bdfa6722ba072bc0680c5ebc1cebfb158b368ab1e87bbb79fed8fe7f6e5acb"
+    ],
+    "mpp/legacy/vpu.c": [
+      1,
+      "3460ffe8ade48a4debb5d9b111a94709b0538adc05a0058072bba7ed03cb482a"
+    ],
+    "mpp/legacy/vpu_api.cpp": [
+      1,
+      "22791198d2023a06f1dd27e88344c979691d897fb8442be1f6cb80429c6ffb49"
+    ],
+    "mpp/legacy/vpu_api_legacy.cpp": [
+      1,
+      "97cb73baf5ee316c09669b1d36a2a7870f283de0b23a4dbcbd1decc2ee5806e6"
+    ],
+    "mpp/legacy/vpu_api_mlvec.cpp": [
+      1,
+      "1abb04ed08fdf25c9183b81053d1de0e5caefccbd1e50c09d60527da83c78d8b"
+    ],
+    "mpp/legacy/vpu_mem_legacy.c": [
+      1,
+      "7b263e47048e25a878581d284608fd2709edac8663a47acc1e48beb362869bad"
+    ],
+    "mpp/mpi.cpp": [
+      2,
+      "a2f9952c823082b2c3adbeed5a28c8491f36148682b8ba5697bbb1a346263e23"
+    ],
+    "mpp/mpp.cpp": [
+      2,
+      "52110bcb242855175431ee3c41aafae9bf08888767237ab2997770b63e860eb6"
+    ],
+    "mpp/mpp_impl.cpp": [
+      2,
+      "4413fffcefcaac634d57f3af974203f0767526f59835b57b3698facfc3081539"
+    ],
+    "mpp/mpp_info.cpp": [
+      4,
+      "0d20168dbc633886c345f91e94802e892bcd5486da5155f73b3e170074dc0794"
+    ],
+    "mpp/vproc/iep/iep.cpp": [
+      1,
+      "5942cbe3274525d887807b9faf8549a7d62f45708ebf3f507961e4baece4d19f"
+    ],
+    "mpp/vproc/iep/test/iep_test.cpp": [
+      1,
+      "3d1f3dd1be46eff081fcab4c9f885bb9dffeff05ec4000987aa3c8d0a4adee88"
+    ],
+    "mpp/vproc/iep2/iep2.c": [
+      1,
+      "8d4d69541e6b1dd2562e9ae532db9305781167c1b9d22542bc24480b946c9f51"
+    ],
+    "mpp/vproc/iep2/iep2_ff.c": [
+      1,
+      "c6f2dc822194d79ce798e91511515c1a68fc04698735a9309d717a358aadfaf8"
+    ],
+    "mpp/vproc/iep2/iep2_gmv.c": [
+      1,
+      "c14efeefba1cac389f0f810e5dc8193a5b926c61ce2d6db2879b30a3bf738f54"
+    ],
+    "mpp/vproc/iep2/iep2_osd.c": [
+      1,
+      "56ca851f2073b67ea61652a23d4d9a63fa43c7947f4f2fdba3a8cb3bd9de6d52"
+    ],
+    "mpp/vproc/iep2/iep2_pd.c": [
+      1,
+      "18f0e6500d4cb7f31d0a047c90154b0fd7c60941a1ab4f3fe88eed694108b390"
+    ],
+    "mpp/vproc/iep2/iep2_roi.c": [
+      1,
+      "0fac5d825786c77cc79af8dc27a08c3bf7ada0786e08a93483c8d636c051e441"
+    ],
+    "mpp/vproc/iep2/test/iep2_test.c": [
+      1,
+      "b6f60803aefb5cecd798dfc786bdddf2d5ba0d5aa74aa405687604b5e21140ea"
+    ],
+    "mpp/vproc/mpp_dec_vproc.cpp": [
+      1,
+      "9975873eb668b15fbb0e523910dcb0cf0823962f11b1593874ec9a9b6dc46edf"
+    ],
+    "mpp/vproc/mpp_vproc_dev.cpp": [
+      1,
+      "8a0c22784cb9170cc3bb4a175c8bf68d4a424fc011baf976c2f2500d446fde45"
+    ],
+    "mpp/vproc/rga/rga.cpp": [
+      1,
+      "cb287f93bb4f21d01031ffcb07e94ed498656fa0461e37943abc65e94e16450a"
+    ],
+    "mpp/vproc/rga/test/rga_test.cpp": [
+      1,
+      "569340c03d2f9ae17c47a73a2373272e89c8dede97c7d557f58c1e9a68825df0"
+    ],
+    "mpp/vproc/vdpp/hwpq_vdpp_proc.cpp": [
+      1,
+      "12bf71216204881515ec613880c2e29a11132a6d2cfbdb406f9c2c4e61f55b13"
+    ],
+    "mpp/vproc/vdpp/test/hwpq_test.cpp": [
+      1,
+      "90f818e7effe8d3a840226a937b97855547415fca96f7e90863dd0a6eb9f7c34"
+    ],
+    "mpp/vproc/vdpp/test/vdpp_test.c": [
+      1,
+      "eb81a2222566e6e760911b77523b77ebe840e9ce75c946d81664d266eaafd6dc"
+    ],
+    "mpp/vproc/vdpp/vdpp.c": [
+      1,
+      "a078565aa5e5cdb1986135605b8423da17a31223a4d24045b78f127f14d009cc"
+    ],
+    "mpp/vproc/vdpp/vdpp2.c": [
+      1,
+      "5ffc4fc6620fde36b37ba8f5ea1a3f10bab204db3911618dedf6719389c4ebee"
+    ],
+    "mpp/vproc/vdpp/vdpp_api.c": [
+      1,
+      "f1722d4164e1aff8a2c3bb9cfad1d0607d10e1b9d91f9e4604ac907e47579f45"
+    ],
+    "mpp/vproc/vdpp/vdpp_common.c": [
+      1,
+      "9c2a5f85ca660a5998fb98587a5d86612015e8329735ac26eb5420357704b5b8"
+    ],
+    "osal/allocator/allocator_dma_heap.c": [
+      1,
+      "b5e64f20beda402e14f6230bca63e13f4d9749210752aa72cc05ecaf8763b086"
+    ],
+    "osal/allocator/allocator_drm.c": [
+      1,
+      "4f14053d2edb2c3b913b5ab483d06b97c38404ece6b5144d7d393caeb10864d7"
+    ],
+    "osal/allocator/allocator_ext_dma.c": [
+      1,
+      "109d0584259a7e54f78561df8487f2a6bf37fdc0d8bda8273c3658a0be42c190"
+    ],
+    "osal/allocator/allocator_ion.c": [
+      1,
+      "f1116c4b76e308a82e825d11ce7cbefdfa9988f67c225b04da0b4be3865cd84d"
+    ],
+    "osal/allocator/allocator_std.c": [
+      1,
+      "a66ddecc6c32ae43f142a027593f3ce2a116f32a64f8d750fb6215ca04ed3d90"
+    ],
+    "osal/android/os_env.c": [
+      1,
+      "9e8548713bdd858afb5070288b0ca338a4859ab4320daa85552df0036be703bf"
+    ],
+    "osal/android/os_log.c": [
+      1,
+      "53b241f5f9030f1d85b4ee9580be947f93247e48f94b2b5042470f109a53226a"
+    ],
+    "osal/android/os_mem.c": [
+      1,
+      "8e50ad89700dcb18202c6460397f9e1d218ad49fdfc7284de35cddd3d6588a60"
+    ],
+    "osal/driver/mpp_device.c": [
+      1,
+      "857822e5d33e2250cb8165ccaeea5db726e98c57f8a0463706440f89e717efcc"
+    ],
+    "osal/driver/mpp_server.cpp": [
+      1,
+      "f9c157655bfb0bfed27466bc99afd24c18965aa8500952c797b946667945bc51"
+    ],
+    "osal/driver/mpp_service.c": [
+      1,
+      "29e4ef194eb28af8c4b3c3b744ee5930644de1951c26c943ddf4f9d54961e5aa"
+    ],
+    "osal/driver/vcodec_service.c": [
+      1,
+      "90d0b533602250dda19601f90b922378ef1043a9310ff8097c9536f113a4d7d5"
+    ],
+    "osal/linux/os_env.c": [
+      1,
+      "814066b863f35cb0b8450457652fbbe028b19718ead75d72749f506cdb80e74b"
+    ],
+    "osal/linux/os_log.cpp": [
+      1,
+      "1a22381a4639380dbf1940bc48d5a50f9d2f86e16c8401800f71e7b6752ff149"
+    ],
+    "osal/linux/os_mem.c": [
+      1,
+      "22c76d6ebb7635947d139fb0e04649d25294b21834c06d025e3161f60fec5e98"
+    ],
+    "osal/mpp_allocator.cpp": [
+      1,
+      "a3dd7b309b17f86aa835d6af9b3621f1bae2e105295e3c204ce647d3c3f70c79"
+    ],
+    "osal/mpp_callback.cpp": [
+      1,
+      "f893ca53e1dd610637c850a0bbf758ab145600581de4d029830fe5f027405736"
+    ],
+    "osal/mpp_common.cpp": [
+      1,
+      "ce27eac9fb142bf3b4925063a50d8a0b85cd3b4cc5ca3c52bab7f0db887e4998"
+    ],
+    "osal/mpp_compat.cpp": [
+      1,
+      "99ad4b670f4d6513b4b04ad112220fd53cfad52384907e12b1fd7e52a1be1125"
+    ],
+    "osal/mpp_dmabuf.cpp": [
+      1,
+      "8330fca0c9cd251089f66527425b5abc050360a9846dbd868f6153cb36360246"
+    ],
+    "osal/mpp_env.cpp": [
+      1,
+      "ac4dcce48f8738b53c0ec414a6e2e45be2ffe82b27595456443a56f161f38476"
+    ],
+    "osal/mpp_eventfd.cpp": [
+      1,
+      "9a9f00c5f96a8073c22a655119e3fe1e022d65337ca1170b4407462055666873"
+    ],
+    "osal/mpp_list.cpp": [
+      1,
+      "b65627743c6986ea06a0c504cda067381e20220b17a0b9603e10aa003c5e3c4f"
+    ],
+    "osal/mpp_lock.cpp": [
+      1,
+      "6534d058f55ece7b701b89b7405c01e6661b8a9df2040d90b192f1d993a5e67a"
+    ],
+    "osal/mpp_log.cpp": [
+      1,
+      "2e1d32448ca6beda44f9e8b312480430c331539a47620a92fb6dba9e67eee4a9"
+    ],
+    "osal/mpp_mem.cpp": [
+      1,
+      "7899be23b7cd229e7f3cf8f8643fad6f91eb7ed86903e48df4770582bc49faf8"
+    ],
+    "osal/mpp_mem_pool.cpp": [
+      1,
+      "9bb0c7f468b6bc637c00ccfa1136260c42829e8fcd7d27dd1795330df047f062"
+    ],
+    "osal/mpp_platform.cpp": [
+      1,
+      "7ab45b661b4427282493ad6588168f113f63ed385ec39d5696351dc249d36838"
+    ],
+    "osal/mpp_queue.cpp": [
+      1,
+      "6acfc05a0d7c25f9538c8b1e384e5fee083eb41fb97a03e3ad72d3d351d37f85"
+    ],
+    "osal/mpp_runtime.cpp": [
+      1,
+      "05adbd44e58ad91134d7b4c6dddb37b99c414ea75a35db758ad96ed5967d36e4"
+    ],
+    "osal/mpp_soc.cpp": [
+      1,
+      "0c4ca2482f24d64c8b9c747ec3c00db79089aabe5ddbbd011a46b22e01210d60"
+    ],
+    "osal/mpp_thread.cpp": [
+      1,
+      "7fa8be2d71cfb4f77e75fb7a27ddada3dc36e35af2a7220625ad09e43239fd78"
+    ],
+    "osal/mpp_time.cpp": [
+      1,
+      "2549eb52e410c971b95f4d40d5f9355bb6760d402e4217848e701e14ce68718e"
+    ],
+    "osal/mpp_trace.cpp": [
+      1,
+      "06fa5075d1de6b62fc1a24bdab06d322726d59bf112ce5d7a7357aa3e1f87e9e"
+    ],
+    "osal/osal_2str.c": [
+      1,
+      "d702b931f1f81ec578009b6e5eaf949d719aff81ea560b4ae9ad240f3f87242f"
+    ],
+    "osal/windows/os_env.c": [
+      1,
+      "8b869f11f2c41df611c4c4edfaf33c34605dc37b95927362cacefca0533d5c5e"
+    ],
+    "osal/windows/os_log.c": [
+      1,
+      "b01c2c32f4441e72076435388fa8eb494254cf3868b11bf76d433a128b13c4e1"
+    ],
+    "osal/windows/os_mem.c": [
+      1,
+      "31e765df28bd3bc3f72b409e5a8e8007215aeb5eb096b3fe64a7d5329683a704"
+    ],
+    "utils/camera_source.c": [
+      1,
+      "8d6cd5479976fb8b387521ad12267f91fe8dffb14907850e27573249d455c974"
+    ],
+    "utils/dictionary.c": [
+      1,
+      "14ad899e7f5d766b55d0ff4a8f59ff0a651fbac0a6b59712ab491126b3fa174e"
+    ],
+    "utils/iniparser.c": [
+      1,
+      "3341cb6edecff06d0d94fc26a3ea990e287ca86a435b5bf770794a84b8e663ff"
+    ],
+    "utils/mpi_dec_utils.c": [
+      1,
+      "28dd45e0637b7413998ee4ed6497c551bbd70e20a0c516ecfa1d6cc8d553b8d9"
+    ],
+    "utils/mpi_enc_utils.c": [
+      1,
+      "2c40fe65ef6fffe13c1f650438004b181dbc58fe83a2e758b9ef7f56dee6d77c"
+    ],
+    "utils/mpp_enc_roi_utils.c": [
+      1,
+      "c8f1abcdf284ce4b0a5bbabe36be27fd6c9d2c204a4b681c98b5a891591cd9ad"
+    ],
+    "utils/mpp_opt.c": [
+      1,
+      "3779257e988d570ef0b817e7d13dbab318a7aca9fd6ff4118f81f99cef4fb764"
+    ],
+    "utils/utils.c": [
+      1,
+      "27ce8b997a1a1f6a4e1374f017ca1a7a59b8f8b9eb0f5303956d14510c58fc08"
+    ]
+  }
+}

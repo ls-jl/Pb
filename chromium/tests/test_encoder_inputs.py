@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from encoder_inputs import ENCODER_ABI_VERSION,verify_encoder,digest
+from mpp_license import MPP_CONTROLS, MPP_NOTICES, PROJECT
 
 
 class EncoderInputsTests(unittest.TestCase):
@@ -26,11 +27,16 @@ class EncoderInputsTests(unittest.TestCase):
         self.sources+=['build_mpp_encoder.py','encoder_inputs.py','media-toolchain.cmake','toolchain.cmake','sdk_config.py','tests/mpp_encoder_probe.cc','media/pen_mpp.h']
         files=['lib/'+name for name in ('libpen_mpp_encoder.so','libpen_mpp_encoder.so.2',
             'libpen_mpp_encoder.so.2.0.0','libpen_mpp.so.1','librockchip_mpp.so.1')]
-        files+=['mpp-encoder-probe','licenses/mpp/Apache-2.0','licenses/mpp/MIT','licenses/project-LICENSE']
+        files+=['mpp-encoder-probe',*MPP_NOTICES,'licenses/project-LICENSE']
+        for name in MPP_CONTROLS:
+            (self.project/name).parent.mkdir(parents=True,exist_ok=True)
+            shutil.copyfile(PROJECT/name,self.project/name)
         for base,names in ((self.project,self.sources),(self.candidate,files)):
             for name in names:
                 path=base/name;path.parent.mkdir(parents=True,exist_ok=True)
                 path.write_bytes(self.license.read_bytes() if name=='licenses/project-LICENSE' else ('sealed:'+name).encode())
+                if name in MPP_NOTICES:
+                    shutil.copyfile(PROJECT/MPP_NOTICES[name],path)
         self.library=self.candidate/'lib/libpen_mpp_encoder.so.2.0.0'
         self.compile_library('libpen_mpp_encoder.so.2')
         for name in ('libpen_mpp_encoder.so','libpen_mpp_encoder.so.2'):

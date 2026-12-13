@@ -2,6 +2,7 @@
 import hashlib
 import json
 from pathlib import Path
+from mpp_license import MPP_CONTROLS, MPP_NOTICES, verify_mpp, verify_notices
 
 
 def digest(path):
@@ -19,13 +20,13 @@ def verify_candidate(directory, project=None):
     assert manifest['inputs']['mpp_revision'] == json.loads((project / 'sources.json').read_text())['mpp']['revision']
     expected_sources = {'media/' + name for name in ('CMakeLists.txt', 'exports.map', 'pen_mpp.cc', 'pen_mpp.h', 'pen_mpp_allocator.c')}
     expected_sources.update(('media-toolchain.cmake', 'toolchain.cmake', 'sdk_config.py', 'media_source.py', 'tests/direct_mpp_probe.cc', 'build_direct_mpp.py'))
-    from media_source import MPP_DRM_PATCH
-    expected_sources.add(MPP_DRM_PATCH)
+    expected_sources.update(MPP_CONTROLS)
     assert set(manifest['inputs']['sources']) == expected_sources, 'Incomplete direct MPP source fingerprint'
     for relative, expected in manifest['inputs']['sources'].items():
         assert digest(project / relative) == expected, 'Stale direct MPP source: ' + relative
     expected_files = {'direct-mpp-probe', 'lib/libpen_mpp.so', 'lib/libpen_mpp.so.1', 'lib/libpen_mpp.so.1.0.0',
-                      'lib/librockchip_mpp.so.1', 'licenses/mpp/Apache-2.0', 'licenses/mpp/MIT', 'licenses/project-LICENSE'}
+                      'lib/librockchip_mpp.so.1', *MPP_NOTICES, 'licenses/project-LICENSE'}
+    verify_notices(manifest['files'], project)
     assert set(manifest['files']) == expected_files, 'Unexpected direct MPP payload'
     assert manifest['files']['licenses/project-LICENSE'] == project_license_sha256, 'Direct MPP project license payload differs from current LICENSE'
     actual = {p.relative_to(directory).as_posix() for p in directory.rglob('*') if p.is_file()}
@@ -36,4 +37,5 @@ def verify_candidate(directory, project=None):
         assert digest(path) == expected, 'Modified direct MPP artifact: ' + relative
     for name in ('mpp', 'adapter'):
         assert digest(directory.parent / name / 'compile_commands.json') == manifest['compile_commands_sha256'][name]
+    verify_mpp(directory.parent/'mpp-source', directory.parent/'mpp/compile_commands.json', project=project)
     return manifest
