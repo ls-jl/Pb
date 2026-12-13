@@ -2,14 +2,11 @@
   "BUILD.gn": "pen_browser/input_method/BUILD.gn",
   "pen_pinyin_engine.h": "pen_browser/input_method/pen_pinyin_engine.h",
   "pen_pinyin_engine.cc": "pen_browser/input_method/pen_pinyin_engine.cc",
-  "vendor/libpinyinime/include/pinyin_ime.h": "pen_browser/input_method/vendor/libpinyinime/include/pinyin_ime.h",
-  "vendor/libpinyinime/src/pinyin_ime.cpp": "pen_browser/input_method/vendor/libpinyinime/src/pinyin_ime.cpp",
-  "vendor/libpinyinime/src/utf8.cpp": "pen_browser/input_method/vendor/libpinyinime/src/utf8.cpp",
-  "vendor/libpinyinime/src/utf8.h": "pen_browser/input_method/vendor/libpinyinime/src/utf8.h",
   "resources/pinyin.txt": "pen_browser/input_method/resources/pinyin.txt",
   "resources/dictionary.data": "pen_browser/input_method/resources/dictionary.data",
-  "licenses/libpinyinime-LICENSE": "pen_browser/input_method/licenses/libpinyinime-LICENSE",
   "licenses/PenChat-LICENSE": "pen_browser/input_method/licenses/PenChat-LICENSE",
   "licenses/PenChat-NOTICE": "pen_browser/input_method/licenses/PenChat-NOTICE",
-  "licenses/rime-pinyin-simp-LICENSE": "pen_browser/input_method/licenses/rime-pinyin-simp-LICENSE"
+  "licenses/rime-pinyin-simp-LICENSE": "pen_browser/input_method/licenses/rime-pinyin-simp-LICENSE",
+  "pen_pinyin_decoder.h": "pen_browser/input_method/pen_pinyin_decoder.h",
+  "pen_pinyin_decoder.cc": "pen_browser/input_method/pen_pinyin_decoder.cc"
 }

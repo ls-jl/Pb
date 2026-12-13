@@ -4,7 +4,7 @@
 // and PenChat contributors (Apache-2.0). See licenses/PenChat-{LICENSE,NOTICE}.
 #include "pen_pinyin_engine.h"
 
-#include "pinyin_ime.h"
+#include "pen_pinyin_decoder.h"
 
 #include <algorithm>
 #include <array>
@@ -35,7 +35,7 @@ struct Record {
   uint64_t last = 0;
 };
 using Records = std::vector<Record>;
-using Decoder = std::unique_ptr<pinyin_ime_t, decltype(&pinyin_ime_destroy)>;
+using Decoder = std::unique_ptr<PinyinDecoder>;
 
 Result Failure(const char* error) noexcept {
   Result result;
@@ -44,14 +44,6 @@ Result Failure(const char* error) noexcept {
     result.error = error;
   } catch (...) {
   }
-  return result;
-}
-
-std::string Digits(const std::string& spelling) {
-  static constexpr std::string_view kKeys = "22233344455566677778889999";
-  std::string result;
-  for (char c : spelling)
-    if (c >= 'a' && c <= 'z') result += kKeys[c - 'a'];
   return result;
 }
 
@@ -248,7 +240,7 @@ bool Publish(int dir, const std::string& text) {
 struct PinyinEngine::Impl {
   std::string resources;
   std::string directory;
-  Decoder engine{nullptr, pinyin_ime_destroy};
+  Decoder engine;
   Records profile;
   int dir = -1;
   bool profile_failed = false;
@@ -276,19 +268,11 @@ struct PinyinEngine::Impl {
   }
 
   Decoder Open(const Records& records) const {
-    if (resources.empty() || resources.find('\0') != std::string::npos)
-      return Decoder(nullptr, pinyin_ime_destroy);
-    Decoder result(pinyin_ime_init((resources + "/pinyin.txt").c_str(),
-                                   (resources + "/dictionary.data").c_str()),
-                   pinyin_ime_destroy);
-    if (!result) return result;
+    auto result = std::make_unique<PinyinDecoder>();
+    if (!result->Load(resources)) return nullptr;
     for (const auto& r : records) {
       const uint32_t frequency = 1000000u + r.count * 1000u;
-      if (pinyin_ime_user_word(result.get(), r.spelling.c_str(),
-                             r.text.c_str(), frequency) != PINYIN_IME_OK) {
-        result.reset();
-        break;
-      }
+      if (!result->AddUserWord(r.spelling, r.text, frequency)) return nullptr;
     }
     return result;
   }
@@ -304,7 +288,7 @@ struct PinyinEngine::Impl {
       if (fixed.size() > kInputLimit ||
           fixed.find_first_not_of("abcdefghijklmnopqrstuvwxyz'") != std::string::npos)
         return Failure("invalid-filter");
-      const auto prefix = Digits(fixed);
+      const auto prefix = PinyinDecoder::Digits(fixed);
       if (prefix.empty() || raw.compare(0, prefix.size(), prefix) != 0)
         return Failure("invalid-filter");
       input = fixed + (prefix.size() < raw.size() ? "'" + raw.substr(prefix.size()) : "");
@@ -322,30 +306,7 @@ struct PinyinEngine::Impl {
       }
     }
     if (!engine) return {false, "resources-unavailable", {}, {}};
-    pinyin_ime_set_correction(engine.get(), !nine_key && correction);
-    if (pinyin_ime_input(engine.get(), input.c_str()) != PINYIN_IME_OK)
-      return {false, "decoder-failed", {}, {}};
-    const int count = std::min(48, pinyin_ime_get_candidate_count(engine.get()));
-    for (int i = 0; i < count; ++i) {
-      const char* word = pinyin_ime_get_candidate(engine.get(), i);
-      const char* py = pinyin_ime_candidate_pinyin(engine.get(), i);
-      int consumed = pinyin_ime_candidate_consumed(engine.get(), i);
-      // A fully fixed filter has no digits left, so the decoder treats it as
-      // 26-key input. Convert its apostrophe-inclusive offsets back to digits.
-      if (nine_key && input.find_first_of("23456789") == std::string::npos &&
-          consumed > 0 && static_cast<size_t>(consumed) <= input.size()) {
-        consumed -= static_cast<int>(std::count(input.begin(), input.begin() + consumed, '\''));
-      }
-      if (word && py && consumed > 0 && static_cast<size_t>(consumed) <= raw.size())
-        result.candidates.push_back({word, py, static_cast<size_t>(consumed),
-            pinyin_ime_candidate_corrected(engine.get(), i) != 0});
-    }
-    const int exact = std::min(64, pinyin_ime_get_k9_exact_count(engine.get()));
-    for (int i = 0; i < exact; ++i) {
-      const char* value = pinyin_ime_get_k9_exact(engine.get(), i);
-      if (value) result.exact.emplace_back(value);
-    }
-    return result;
+    return engine->Decode(input, nine_key, !nine_key && correction);
   }
 
   bool Learn(const std::vector<Candidate>& candidates, const std::string& text) {

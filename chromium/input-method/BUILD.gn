@@ -1,28 +1,13 @@
 # Isolated decoder. Parent integration adds //pen_browser/input_method:pen_pinyin.
 source_set("pen_pinyin") {
+  deps = [ "//base" ]
+  defines = [ "PEN_CHROMIUM_DECODER" ]
   sources = [
+    "pen_pinyin_decoder.cc",
+    "pen_pinyin_decoder.h",
     "pen_pinyin_engine.cc",
     "pen_pinyin_engine.h",
   ]
-  deps = [ ":pinyin_vendor" ]
-  include_dirs = [ "vendor/libpinyinime/include" ]
-  configs -= [ "//build/config/compiler:no_exceptions" ]
-  configs += [ "//build/config/compiler:exceptions" ]
-}
-
-source_set("pinyin_vendor") {
-  sources = [
-    "vendor/libpinyinime/include/pinyin_ime.h",
-    "vendor/libpinyinime/src/pinyin_ime.cpp",
-    "vendor/libpinyinime/src/utf8.cpp",
-    "vendor/libpinyinime/src/utf8.h",
-  ]
-  include_dirs = [ "vendor/libpinyinime/include" ]
-  # Keep the checksum-pinned third-party bytes unchanged. Its three diagnosed
-  # accesses are a-z -> 26 keys and y in [0,3) -> three keyboard rows; sanitizer
-  # tests exercise the real decoder. Do not exempt our wrapper or Views code.
-  configs -= [ "//build/config/clang:unsafe_buffers" ]
-  # Upstream uses try/catch; exception flags remain private to these two targets.
   configs -= [ "//build/config/compiler:no_exceptions" ]
   configs += [ "//build/config/compiler:exceptions" ]
 }

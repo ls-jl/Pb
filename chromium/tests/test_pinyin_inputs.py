@@ -74,7 +74,8 @@ class PinyinInputsTests(unittest.TestCase):
             self.assertEqual((root/target).read_bytes(), (self.project/source).read_bytes())
             self.assertEqual((root/target).stat().st_mode & 0o777, 0o644)
         self.assertEqual((root/pinyin.MARKER).read_bytes(), b'chromium\n')
-        self.assertEqual(len(manifest['local_keyboard']['payload']), 10)
+        self.assertEqual(len(manifest['local_keyboard']['payload']), 8)
+        self.assertFalse(any('libpinyinime' in row['path'] for row in manifest['files']))
         self.assertFalse(any('PenChat-pinyin.cpp' in row['path'] for row in manifest['files']))
         self.assertEqual(manifest['local_keyboard']['engine_embedder_inputs_text'].encode(), self.receipt)
         # Historical verification has no dependency on today's source tree.
@@ -109,12 +110,13 @@ class PinyinInputsTests(unittest.TestCase):
         extra.unlink()
         path = self.project/pinyin.PREFIX/'provenance/import-lock.json'
         record = json.loads(path.read_bytes())
-        del record['files']['provenance/PenChat-pinyin.cpp']
+        del record['files']['provenance/prepare-pinyin-dictionary.py']
         path.write_text(json.dumps(record))
         with self.assertRaisesRegex(AssertionError, 'import inventory'):pinyin.collect(self.project)
 
     def test_source_and_dictionary_locks_are_semantic_not_just_hashes(self):
-        for name, change in (('source-lock.json', lambda row:row.update(patch_sha256='0'*64)),
+        for name, change in (('dictionary-lock.json', lambda row:row.update(sha256='0'*64)),
+                ('dictionary-lock.json', lambda row:row.update(license='MIT')),
                 ('dictionary-lock.json', lambda row:row['resources']['pinyin.txt'].update(bytes=1))):
             path = self.project/pinyin.PREFIX/'provenance'/name
             original = path.read_bytes()
@@ -166,20 +168,22 @@ class PinyinInputsTests(unittest.TestCase):
                     pinyin.collect(self.project)
             path.write_bytes(original)
 
-    def test_v2_preview_binding_cannot_be_omitted_or_downgraded_for_packaging(self):
+    def test_v3_preview_binding_cannot_be_omitted_or_downgraded_for_packaging(self):
         root, manifest = self.runtime()
-        self.assertEqual(manifest['local_keyboard']['version'], 'views-pinyin-v2')
+        self.assertEqual(manifest['local_keyboard']['version'], 'views-pinyin-v3')
         for name in ('pen_local_keyboard_preview.h', 'pen_local_keyboard_preview.cc'):
             broken = copy.deepcopy(manifest)
             broken['local_keyboard']['inputs'].pop('chromium/embedder/'+name)
             with self.subTest(name=name), self.assertRaisesRegex(AssertionError, 'bound Views overlay'):
                 pinyin.verify_runtime(root, broken)
-        old = copy.deepcopy(manifest)
-        old['local_keyboard']['version'] = 'views-pinyin-v1'
-        old['launcher_inputs']['local_keyboard'] = copy.deepcopy(old['local_keyboard'])
-        self.assertTrue(pinyin.verify_runtime(root, old))
-        with self.assertRaisesRegex(AssertionError, 'stale engine source/overlay'):
-            pinyin.verify_package(root, old, project=self.project)
+        for previous in ('views-pinyin-v1', 'views-pinyin-v2'):
+            old = copy.deepcopy(manifest)
+            old['local_keyboard']['version'] = previous
+            old['launcher_inputs']['local_keyboard'] = copy.deepcopy(old['local_keyboard'])
+            with self.assertRaisesRegex(AssertionError, 'bound engine overlay'):
+                pinyin.verify_runtime(root, old)
+            with self.assertRaisesRegex(AssertionError, 'stale engine source/overlay'):
+                pinyin.verify_package(root, old, project=self.project)
 
     def test_all_runtime_payloads_and_inventory_rows_are_enforced(self):
         root, manifest = self.runtime()
@@ -329,6 +333,11 @@ class PinyinInputsTests(unittest.TestCase):
         entries = {'assets/browser-runtime/'+row['path']:(root/row['path']).read_bytes() for row in inventory(root)}
         del manifest['engine_build']
         synthetic_build(manifest, entries, self.project)
+        # This fixture omits binary downloads. Exercise the real ZIP inventory
+        # and hashes using its existing text asset as the independent pin.
+        asset = 'share/pinyin/pinyin.txt'
+        policy = dict(inputs={}, payload={asset: pinyin._record((root/asset).read_bytes())})
+        manifest['runtime_assets'] = manifest['launcher_inputs']['runtime_assets'] = policy
         for name, data in entries.items():
             target = root/name.removeprefix('assets/browser-runtime/')
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -363,6 +372,7 @@ class PinyinInputsTests(unittest.TestCase):
             argv = [str(script), '--without-log-upload', '--runtime', str(root), '--jsapi', str(jsapi),
                 '--package-root', str(packages), '--keyboard-backend', backend]
             with patch.object(sys, 'argv', argv), patch.object(subprocess, 'run', side_effect=external), \
+                    patch('runtime_assets.collect', return_value=policy), \
                     patch('shutil.disk_usage', return_value=SimpleNamespace(free=4*1024**3)), \
                     contextlib.redirect_stdout(io.StringIO()):
                 runpy.run_path(str(script), run_name='__main__')

@@ -20,17 +20,15 @@ def sha(path):
 
 def verify():
     manifest = json.loads((ENGINE / "provenance/import-lock.json").read_text())
-    assert manifest["version"] == 1
+    assert manifest["version"] == 2 and manifest["decoder"] == "pb-indexed-v1"
     for name, item in manifest["files"].items():
         file = ENGINE / name
         assert file.is_file() and not file.is_symlink(), name
         assert sha(file) == item["sha256"], f"import checksum: {name}"
         assert file.stat().st_size == item["bytes"], name
-    source = json.loads((ENGINE / "provenance/source-lock.json").read_text())
-    assert sha(ENGINE / "provenance/penchat.patch") == source["patch_sha256"]
-    for name, item in source["files"].items():
-        if name.startswith(("src/", "include/")):
-            assert sha(ENGINE / "vendor/libpinyinime" / name) == item["adapted_sha256"]
+    assert not any((ENGINE / "vendor").rglob("*.*"))
+    assert not (ENGINE / "provenance/penchat.patch").exists()
+    assert not (ENGINE / "provenance/PenChat-pinyin.cpp").exists()
     dictionary = json.loads((ENGINE / "provenance/dictionary-lock.json").read_text())
     for name, item in dictionary["resources"].items():
         file = ENGINE / "resources" / name
@@ -44,14 +42,15 @@ def verify():
         assert destination == "pen_browser/input_method/" + name
     for name in ("pen_pinyin_engine.cc", "pen_pinyin_engine.h", "BUILD.gn",
                  "licenses/PenChat-NOTICE", "licenses/PenChat-LICENSE",
-                 "licenses/libpinyinime-LICENSE", "licenses/rime-pinyin-simp-LICENSE"):
+                 "pen_pinyin_decoder.h", "pen_pinyin_decoder.cc", "licenses/rime-pinyin-simp-LICENSE"):
         assert name in overlay
     build = (ENGINE / "BUILD.gn").read_text()
     assert 'source_set("pen_pinyin")' in build
+    assert "pinyin_vendor" not in build and "unsafe_buffers" not in build
     assert 'configs -= [ "//build/config/compiler:no_exceptions" ]' in build
     assert 'configs += [ "//build/config/compiler:exceptions" ]' in build
     # Demonstrate that staging only the explicit local overlay is sufficient.
-    print("Pinned source, patch, notices, text resources and local overlay verified", flush=True)
+    print("Independent decoder, retained notices, Rime resources and local overlay verified", flush=True)
 
 
 def run(sanitize):
@@ -75,11 +74,9 @@ def run(sanitize):
         cmd = compiler + flags + [
             "-I" + str(staged),
             "-I" + str(local),
-            "-I" + str(local / "vendor/libpinyinime/include"),
             str(ROOT / "chromium/tests/pen_pinyin_engine_test.cc"),
             str(local / "pen_pinyin_engine.cc"),
-            str(local / "vendor/libpinyinime/src/pinyin_ime.cpp"),
-            str(local / "vendor/libpinyinime/src/utf8.cpp"),
+            str(local / "pen_pinyin_decoder.cc"),
             "-o", str(binary),
         ]
         label = "ASan+UBSan" if sanitize else "host"

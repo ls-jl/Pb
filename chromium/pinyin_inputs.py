@@ -6,20 +6,21 @@ import shutil
 import stat
 
 PROJECT = Path(__file__).resolve().parents[1]
-VERSION = 'views-pinyin-v2'
+VERSION = 'views-pinyin-v3'
 MARKER = 'keyboard-backend'
 PREFIX = 'chromium/input-method/'
 RESOURCES = ('pinyin.txt', 'dictionary.data')
-LICENSES = ('libpinyinime-LICENSE', 'PenChat-LICENSE', 'PenChat-NOTICE',
-    'rime-pinyin-simp-LICENSE')
-LOCKS = ('import-lock.json', 'source-lock.json', 'dictionary-lock.json')
-VENDOR = ('src/pinyin_ime.cpp', 'include/pinyin_ime.h', 'src/utf8.cpp', 'src/utf8.h')
-IMPORTS = tuple('vendor/libpinyinime/'+name for name in VENDOR) + tuple(
-    'resources/'+name for name in RESOURCES) + tuple('licenses/'+name for name in LICENSES) + (
+LICENSES = ('PenChat-LICENSE', 'PenChat-NOTICE', 'rime-pinyin-simp-LICENSE')
+LOCKS = ('import-lock.json', 'dictionary-lock.json')
+LEGACY_LICENSES = ('libpinyinime-LICENSE', *LICENSES)
+LEGACY_LOCKS = ('import-lock.json', 'source-lock.json', 'dictionary-lock.json')
+LEGACY_VENDOR = ('src/pinyin_ime.cpp', 'include/pinyin_ime.h', 'src/utf8.cpp', 'src/utf8.h')
+# Historical source hashes and notices remain in the checkout, not in v3 payloads.
+IMPORTS = tuple('resources/'+name for name in RESOURCES) + tuple('licenses/'+name for name in LEGACY_LICENSES) + (
     'provenance/source-lock.json', 'provenance/dictionary-lock.json',
-    'provenance/penchat.patch', 'provenance/prepare-pinyin-dictionary.py',
-    'provenance/PenChat-pinyin.cpp', 'provenance/PenChat-THIRD_PARTY_NOTICES.md',
-    'provenance/libpinyinime-README.md')
+    'provenance/prepare-pinyin-dictionary.py', 'provenance/PenChat-THIRD_PARTY_NOTICES.md')
+LEGACY_IMPORTS = (*IMPORTS, *('vendor/libpinyinime/'+name for name in LEGACY_VENDOR),
+    'provenance/penchat.patch', 'provenance/PenChat-pinyin.cpp', 'provenance/libpinyinime-README.md')
 OVERLAYS = ('embedder', 'media', 'encoder', 'shared', 'input-method')
 POLICIES = ('chromium/pinyin_inputs.py', 'chromium/runtime_policy.py', 'chromium/stage_embedder.py')
 LEGACY_KEYBOARD_SOURCES = ('pen_native_keyboard.h', 'pen_native_keyboard.cc',
@@ -29,9 +30,11 @@ KEYBOARD_SOURCES = (*LEGACY_KEYBOARD_SOURCES,
     'pen_local_keyboard_modes.h', 'pen_local_keyboard_modes.cc',
     'pen_local_keyboard_surface.h', 'pen_local_keyboard_theme.h', 'pen_screen_safety.h',
     'pen_local_keyboard_preview.h', 'pen_local_keyboard_preview.cc')
-ENGINE_SOURCES = ('BUILD.gn', 'pen_pinyin_engine.h', 'pen_pinyin_engine.cc',
-    *('vendor/libpinyinime/'+name for name in VENDOR),
+COMMON_SOURCES = ('BUILD.gn', 'pen_pinyin_engine.h', 'pen_pinyin_engine.cc',
     *('resources/'+name for name in RESOURCES), *('licenses/'+name for name in LICENSES))
+ENGINE_SOURCES = (*COMMON_SOURCES, 'pen_pinyin_decoder.cc', 'pen_pinyin_decoder.h')
+LEGACY_SOURCES = (*COMMON_SOURCES, 'licenses/libpinyinime-LICENSE',
+    *('vendor/libpinyinime/'+name for name in LEGACY_VENDOR))
 
 
 def _sha(data):
@@ -57,33 +60,47 @@ def _record(data):
     return dict(sha256=_sha(data), bytes=len(data))
 
 
-def payload_sources():
+def payload_sources(legacy=False):
     """Only resources, full notices and locks travel with the runtime, not old UI."""
     result = {'share/pinyin/'+name: PREFIX+'resources/'+name for name in RESOURCES}
-    result.update({'share/licenses/pen-pinyin/'+name: PREFIX+'licenses/'+name for name in LICENSES})
-    result.update({'share/licenses/pen-pinyin/provenance/'+name: PREFIX+'provenance/'+name for name in LOCKS})
+    result.update({'share/licenses/pen-pinyin/'+name: PREFIX+'licenses/'+name
+                   for name in (LEGACY_LICENSES if legacy else LICENSES)})
+    result.update({'share/licenses/pen-pinyin/provenance/'+name: PREFIX+'provenance/'+name
+                   for name in (LEGACY_LOCKS if legacy else LOCKS)})
     return result
 
 
-def _locks(import_lock, source_lock, dictionary_lock, inputs, payload):
-    assert type(import_lock.get('version')) is int and import_lock['version'] == 1 and type(import_lock.get('files')) is dict and \
-        set(import_lock['files']) == set(IMPORTS), 'Pinyin import inventory mismatch'
+def _locks(locks, inputs, payload, legacy=False):
+    import_lock, dictionary_lock = locks['import-lock.json'], locks['dictionary-lock.json']
+    assert type(import_lock.get('version')) is int and import_lock['version'] == (1 if legacy else 2) and \
+        type(import_lock.get('files')) is dict and \
+        set(import_lock['files']) == set(LEGACY_IMPORTS if legacy else IMPORTS), 'Pinyin import inventory mismatch'
     for name, row in import_lock['files'].items():
         assert type(row) is dict and set(row) == {'origin', 'sha256', 'bytes'} and \
             type(row['origin']) is str and row['origin'] and type(row['bytes']) is int and row['bytes'] > 0, \
             'Pinyin invalid import record: '+name
         assert inputs.get(PREFIX+name) == row['sha256'], 'Pinyin import fingerprint mismatch: '+name
-    assert source_lock.get('patch_sha256') == import_lock['files']['provenance/penchat.patch']['sha256'], \
-        'Pinyin source patch mismatch'
-    for name in VENDOR:
-        assert source_lock['files'][name]['adapted_sha256'] == inputs[PREFIX+'vendor/libpinyinime/'+name], \
-            'Pinyin adapted source mismatch'
+    if legacy:
+        source_lock = locks['source-lock.json']
+        assert source_lock.get('patch_sha256') == import_lock['files']['provenance/penchat.patch']['sha256'], \
+            'Pinyin source patch mismatch'
+        for name in LEGACY_VENDOR:
+            assert source_lock['files'][name]['adapted_sha256'] == inputs[PREFIX+'vendor/libpinyinime/'+name], \
+                'Pinyin adapted source mismatch'
+    else:
+        assert import_lock.get('decoder') == 'pb-indexed-v1' and \
+            import_lock.get('previous_import_sha256') == 'b20d9afa056b1b67145cc7e59255dd2ad41059c782bceea06fe08b792d3e27e3', \
+            'Unexpected pinyin decoder lineage'
+        assert dictionary_lock.get('license') == 'Apache-2.0' and \
+            dictionary_lock.get('revision') == '0c6861ef7420ee780270ca6d993d18d4101049d0' and \
+            dictionary_lock.get('sha256') == 'e341598343a0f0f2035bb1aafc34a7f3bb7887deeecb3f60796262aaa2983e6b', \
+            'Unexpected pinyin dictionary origin'
     assert set(dictionary_lock.get('resources', {})) == set(RESOURCES), 'Pinyin dictionary inventory mismatch'
     for name in RESOURCES:
         row = import_lock['files']['resources/'+name]
         assert dictionary_lock['resources'][name] == {key:row[key] for key in ('sha256', 'bytes')}, \
             'Pinyin dictionary lock mismatch'
-    for target, source in payload_sources().items():
+    for target, source in payload_sources(legacy).items():
         assert payload[target]['sha256'] == inputs[source], 'Pinyin payload/source mismatch: '+target
         relative = source.removeprefix(PREFIX)
         if relative in import_lock['files']:
@@ -113,6 +130,8 @@ def collect(project=None):
     for name in ENGINE_SOURCES:
         assert overlay.get('pen_browser/input_method/'+name) == inputs.get(PREFIX+name) and \
             PREFIX+name in inputs, 'Pinyin missing engine overlay: '+name
+    assert {n.removeprefix('pen_browser/input_method/') for n in overlay
+            if n.startswith('pen_browser/input_method/')} == set(ENGINE_SOURCES), 'Unexpected pinyin overlay'
     for name in (*IMPORTS, 'provenance/import-lock.json', 'README.md'):
         inputs[PREFIX+name] = _sha(_read(project, PREFIX+name, source=True))
     for directory in ('vendor', 'resources', 'licenses', 'provenance'):
@@ -124,9 +143,9 @@ def collect(project=None):
         inputs[name] = _sha(_read(project, name, source=True))
     payload = {target:_record(_read(project, source, source=True)) for target, source in payload_sources().items()}
     payload[MARKER] = _record(b'chromium\n')
-    locks = [json.loads(_read(project, PREFIX+'provenance/'+name, source=True)) for name in LOCKS]
-    _locks(*locks, inputs, payload)
-    for name, row in locks[0]['files'].items():
+    locks = {name: json.loads(_read(project, PREFIX+'provenance/'+name, source=True)) for name in LOCKS}
+    _locks(locks, inputs, payload)
+    for name, row in locks['import-lock.json']['files'].items():
         assert _record(_read(project, PREFIX+name, source=True)) == {key:row[key] for key in ('sha256', 'bytes')}, \
             'Pinyin imported bytes mismatch: '+name
     return dict(version=VERSION, renderer='chromium', inputs=dict(sorted(inputs.items())),
@@ -184,7 +203,7 @@ def verify_runtime(root, manifest):
     assert type(descriptor) is dict and set(descriptor) == {
         'version', 'renderer', 'inputs', 'overlay_inputs', 'payload',
         'engine_embedder_sha256', 'engine_embedder_inputs_text'}, 'Pinyin invalid metadata'
-    assert descriptor['version'] in ('views-pinyin-v1', VERSION) and descriptor['renderer'] == 'chromium' and \
+    assert descriptor['version'] in ('views-pinyin-v1', 'views-pinyin-v2', VERSION) and descriptor['renderer'] == 'chromium' and \
         manifest.get('engine') == 'pen_browser', 'Pinyin invalid runtime capability'
     inputs, overlay, payload = (descriptor[key] for key in ('inputs', 'overlay_inputs', 'payload'))
     assert type(inputs) is dict and inputs and type(overlay) is dict and overlay and type(payload) is dict, 'Pinyin invalid fingerprints'
@@ -196,20 +215,25 @@ def verify_runtime(root, manifest):
     assert type(receipt) is str and _sha(receipt.encode('utf-8')) == descriptor['engine_embedder_sha256'] and \
         json.loads(receipt) == overlay, 'Pinyin runtime overlay receipt mismatch'
     # Historical integrity uses its recorded generation, not today's inventory.
-    # Current package admission below still requires collect()'s exact v2 data.
+    # Current package admission below still requires collect()'s exact v3 data.
+    legacy = descriptor['version'] != VERSION
+    if not legacy:
+        assert {n.removeprefix('pen_browser/input_method/') for n in overlay
+                if n.startswith('pen_browser/input_method/')} == set(ENGINE_SOURCES), 'Unexpected pinyin overlay'
+        assert not any(n.startswith(PREFIX+'vendor/') for n in inputs), 'Retired pinyin vendor input'
     required_sources = LEGACY_KEYBOARD_SOURCES if descriptor['version'] == 'views-pinyin-v1' else KEYBOARD_SOURCES
     required_sources = set(required_sources) | {name for name in KEYBOARD_SOURCES
         if 'chromium/embedder/'+name in inputs or 'pen_browser/'+name in overlay}
     for name in required_sources:
         assert 'chromium/embedder/'+name in inputs and overlay.get('pen_browser/'+name) == inputs['chromium/embedder/'+name], \
             'Pinyin missing bound Views overlay'
-    for name in ENGINE_SOURCES:
+    for name in (LEGACY_SOURCES if legacy else ENGINE_SOURCES):
         assert PREFIX+name in inputs and overlay.get('pen_browser/input_method/'+name) == inputs[PREFIX+name], \
             'Pinyin missing bound engine overlay'
     engine = manifest.get('engine_build', {})
     assert engine.get('kind') == 'completed_engine_build_v1' and engine.get('engine') == 'pen_browser' and \
         engine.get('inputs', {}).get('embedder_inputs') == descriptor['engine_embedder_sha256'], 'Pinyin runtime engine binding mismatch'
-    assert set(payload) == set(payload_sources()) | {MARKER}, 'Pinyin payload inventory mismatch'
+    assert set(payload) == set(payload_sources(legacy)) | {MARKER}, 'Pinyin payload inventory mismatch'
     for target, record in payload.items():
         assert type(record) is dict and set(record) == {'sha256', 'bytes'} and type(record['bytes']) is int, 'Pinyin invalid payload record'
         assert _record(_read(root, target)) == record, 'Pinyin runtime fingerprint mismatch: '+target
@@ -219,8 +243,9 @@ def verify_runtime(root, manifest):
     for directory in ('share/pinyin', 'share/licenses/pen-pinyin'):
         actual = {path.relative_to(root).as_posix() for path in (root/directory).rglob('*') if path.is_symlink() or not path.is_dir()}
         assert actual == {name for name in payload if name.startswith(directory+'/')}, 'Pinyin unexpected runtime payload'
-    locks = [json.loads(_read(root, 'share/licenses/pen-pinyin/provenance/'+name)) for name in LOCKS]
-    _locks(*locks, inputs, payload)
+    locks = {name: json.loads(_read(root, 'share/licenses/pen-pinyin/provenance/'+name))
+             for name in (LEGACY_LOCKS if legacy else LOCKS)}
+    _locks(locks, inputs, payload, legacy)
     for section in ('helper_inputs', 'launcher_inputs'):
         assert all(manifest.get(section, {}).get(name) == value for name, value in inputs.items()), \
             'Pinyin helper/launcher input mismatch'
@@ -232,6 +257,7 @@ def verify_runtime(root, manifest):
 def verify_package(root, manifest, *, project=None):
     assert manifest.get('engine') == 'pen_browser' and 'local_keyboard' in manifest, \
         'Reassemble Pen Browser with '+VERSION+' before packaging; no Falcon fallback'
+    assert manifest['local_keyboard']['version'] == VERSION, 'Pinyin stale engine source/overlay generation'
     assert verify_runtime(root, manifest), 'Pinyin native keyboard capability required for packaging'
     # Historical integrity is intentionally weaker than current-source admission.
     descriptor = collect(project)

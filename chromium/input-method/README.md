@@ -1,9 +1,8 @@
 # Independent Pen Pinyin Engine
 
-This directory is the authoritative, source-only extraction of PenChat's local
-pinyin decoder, not a bridge to PenChat. No LVGL, Falcon UI, touch, system IME,
-global decoder, binary, network service, or external checkout is used at build
-or runtime. Chromium renders keyboard/candidates through the sibling
+The Pb decoder is an independent implementation over the fixed Rime data.
+It does not use the earlier libpinyinime source, its patch, or a system decoder.
+Chromium renders keyboard/candidates through the sibling
 `embedder/pen_local_keyboard_view.*` and native `TextInputClient` controller.
 This directory owns only decoding, private learning, resources and provenance.
 
@@ -123,24 +122,20 @@ root, not export this file, and release the engine before profile deletion.
 
 ## Provenance and licensing
 
-All imports are byte-for-byte pinned in `provenance/import-lock.json`; it records
-original PenChat-relative paths for audit only. The source checkout was at
-`ad338923c5a46faf28c10a18913d2b03e0602036`, with the relevant tracked imports clean;
-generated .deps source and resources were independently checked against their
-locks. Tests need only this repository.
+The v3 decoder is Pb original code. Its public adapter retains the existing
+Apache-2.0 notices, including the PenChat-derived profile learning policy.
+The standalone decoder consumes only the weighted Rime data and caller-owned
+learning records. Prefix lookup and bounded search do not depend on the old
+implementation. The tests compare public results, not old private code.
 
-- Source: RobinNotBad/libpinyinime, revision
-  `cda375cfa4aafa1791f42a628d4888eba0a3db36`, originally obtained from
-  https://github.com/RobinNotBad/libpinyinime. The adapted src/include files were
-  verified against PenChat `native/pinyin/source-lock.json` before copying.
-  Original/adapted hashes and the exact checksum-pinned `penchat.patch` are
-  retained under `provenance/`. Vendored code is not modified here.
-- PenChat's indexed Trie/Viterbi and correction implementation is Apache-2.0;
-  the original libpinyinime LICENSE is preserved in `licenses/`, as are PenChat's
-  complete Apache LICENSE/NOTICE. The new wrapper's learning policy is adapted
-  from PenChat `native/lvgl-app/src/pinyin.cpp`; its pinned original is retained
-  as provenance, not compiled. The wrapper replaces JSON/events/UI lifecycle
-  dependencies with the documented synchronous API and private TSV storage.
+The previous implementation at 4df1424a used libpinyinime and a PenChat
+patch. Its historical source hashes and MIT text remain in the repository for
+attribution only. The historical source-lock file does not identify the current
+dictionary. No legacy implementation or patch is compiled, packaged, or required
+by new source exports. No license is inferred for its stated earlier sources.
+Historical descriptors remain inspectable; changing a version field cannot
+turn a v1/v2 receipt into an admissible v3 build.
+
 - Dictionary: Rime rime-pinyin-simp revision
   `0c6861ef7420ee780270ca6d993d18d4101049d0`, Apache-2.0, declared AOSP PinyinIME
   origin. `dictionary-lock.json` pins original URL/hash and generated outputs.
@@ -148,18 +143,14 @@ locks. Tests need only this repository.
   weighted entries), retaining weights and lue/lve, nue/nve aliases unchanged.
   The exact PenChat converter is retained as provenance only; its original
   checkout-specific paths are not build/runtime dependencies or runnable setup.
-- The old upstream bundled dictionary/table are NOT copied or used. Their
-  hashes remain only in the original source lock. The upstream README and
-  PenChat third-party notice are preserved for accurate origin context: upstream
-  credits syhien/pinyin-IME and zispace/hanzi-words-cycb, for which PenChat recorded
-  unresolved separate grants. This extraction does not claim those grants have
-  been resolved. The complete PenChat NOTICE also mentions unrelated components;
-  none of those binaries, SDKs, fonts or UI components are imported here.
+- The original PenChat converter and notices are retained as provenance.
+  Only the generated Rime outputs, their current locks and applicable notices
+  are staged. The complete PenChat NOTICE may name unrelated components.
 
 ## Integration and tests
 
 Local `BUILD.gn` defines `source_set("pen_pinyin")`. Its exception config is
-private to this target because the pinned decoder uses try/catch. No exceptions
+private to this target because the adapter catches allocation failures. No exceptions
 or decoder include paths propagate to consumers. It adds no dependency on a
 system decoder. `overlay.json` keys are relative to this directory, values map
 to `pen_browser/input_method/...`; the parent must explicitly consume this map,
@@ -176,7 +167,7 @@ python3 /path/to/Pb/chromium/tests/test_pen_pinyin_engine.py
 python3 /path/to/Pb/chromium/tests/test_pen_pinyin_engine.py --sanitizers
 ```
 
-The runner verifies all imported hashes and builds/runs the real vendored engine
+The runner verifies all imported hashes and builds/runs the independent decoder
 with host C++17; artifacts/profiles live under /tmp and are cleaned automatically.
 The sanitizer option additionally runs ASan+UBSan with leak detection. Tests cover
 Chinese26, abbreviation, composed sentences, T9/exact filters (including fully
