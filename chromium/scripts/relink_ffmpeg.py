@@ -45,6 +45,12 @@ def relink(root, tools, output, jobs, modified):
     require(1 <= jobs <= 6, 'Specify 1 to 6 jobs')
     record = json.loads((root/'relink.json').read_bytes())
     validate(root, record, tools, modified)
+    return link_verified(root, tools, output, jobs, record, modified=modified)
+
+
+def link_verified(root, tools, output, jobs, record, *, modified=False, replaced=False):
+    """Link a verified staging tree. Replacing other objects never relaxes FFmpeg checks."""
+    require(1 <= jobs <= 6, 'Specify 1 to 6 jobs')
     output.mkdir(mode=0o700)
     cwd = root/BUILD
     env = dict(PATH='/usr/bin:/bin', LC_ALL='C', TMPDIR=str(output))
@@ -83,7 +89,7 @@ def relink(root, tools, output, jobs, modified):
                         scratch/'pen_browser'], cwd=root, env=env, check=True)
         actual = digest(output/'pen_browser')
         match = actual == record['pen_browser_sha256']
-        if not modified:
+        if not modified and not replaced:
             require(match and digest(scratch/'pen_browser') == record['unstripped_sha256'],
                     'Rebuilt executable differs from original')
         return dict(amr_sha256=record['amr_sha256'], objects=len(members),
