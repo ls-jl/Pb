@@ -183,6 +183,8 @@ def verify_engine_notices(archive, files, manifest):
             require(isinstance(path, str), 'Invalid component notice path')
             referenced.add(valid_path(path))
     require(referenced == originals.keys(), 'Engine component/license file coverage differs')
+    from linked_notices import verify_review
+    verify_review(record)
     expected = {'THIRD_PARTY_LICENSES.txt'}
     total = 0
     for path, item in originals.items():

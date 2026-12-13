@@ -64,7 +64,7 @@
       }
     ]
   },
-  "total": 3497,
+  "total": 3510,
   "counts": {
     "abi-review": 3,
     "artwork": 311,
@@ -73,7 +73,7 @@
     "chromium-mixed-review": 98,
     "configuration": 28,
     "dependency-patches-review": 12,
-    "documentation": 517,
+    "documentation": 518,
     "drm-headers": 3,
     "historical-evidence": 42,
     "kernel-gpl": 128,
@@ -84,7 +84,7 @@
     "mpp-patches": 8,
     "pb-bsd-review": 6,
     "pb-candidate-unreviewed": 53,
-    "pb-original": 525,
+    "pb-original": 528,
     "pb-penchat-owner": 8,
     "pb-relocated": 6,
     "pb-research-unreviewed": 5,
@@ -96,7 +96,7 @@
     "pinyin-provenance": 5,
     "pinyin-resource": 2,
     "project-notices": 14,
-    "provenance": 25,
+    "provenance": 26,
     "rockchip-patches": 10,
     "sdk-alibaba-notice": 20,
     "sdk-apache": 9,
@@ -107,7 +107,7 @@
     "sdk-json11": 2,
     "sdk-quickjs": 1,
     "sdk-signal-review": 1,
-    "vendor-notices": 34
+    "vendor-notices": 42
   },
   "groups": {
     "pb-original": {
@@ -468,7 +468,7 @@
   "files": {
     ".gitattributes": {
       "group": "configuration",
-      "sha256": "1c808fbff9b7e28f8af22595b71ea9f194d45b9801764a8c014b3b7ff18d11c2"
+      "sha256": "0d6359c22fda417b2f09db6f66bacd6d6e5ec529fdd8f963eca24f92ce261c34"
     },
     ".gitignore": {
       "group": "configuration",
@@ -536,7 +536,7 @@
     },
     "THIRD_PARTY_LICENSES.md": {
       "group": "project-notices",
-      "sha256": "0ffe161ef1d1b172155004c489d91f13ba1333ca17dfe34a326a1efcc9e7c1a5"
+      "sha256": "28a4c3864c3188f5c43e279da5382d5d5a5b8d6bc00e8ab689e5cceebdd32b02"
     },
     "TRADEMARKS.md": {
       "group": "documentation",
@@ -588,7 +588,7 @@
     },
     "chromium/README.md": {
       "group": "documentation",
-      "sha256": "34ba20c8896cc788d7c5d1e97a15c2c9b8d2ef12f89ce35f4716359aa1b7d95f"
+      "sha256": "cff1511177904b27adbb5647e5e7fbab91574130d003c8748387398438c422ba"
     },
     "chromium/args.gn": {
       "group": "pb-candidate-unreviewed",
@@ -596,7 +596,7 @@
     },
     "chromium/assemble_runtime.py": {
       "group": "pb-original",
-      "sha256": "1b38cd395b54e64714f8a3d7d3457db4e0350d75def1d5333f8979951b6b2499"
+      "sha256": "620fc7a5ffca87b117fd1c8a998fb42baf9fb12813b8a3830871bb2e2e200b53"
     },
     "chromium/baseline.json": {
       "group": "provenance",
@@ -628,7 +628,7 @@
     },
     "chromium/build_miniapp.py": {
       "group": "pb-tools-unreviewed",
-      "sha256": "0006a400101a22e6e6e58a5738b66fe3b8ea1d84dd657618d87b298024b18f45"
+      "sha256": "1d38ab1120df89c3c88c2fcefef676311c1280acf8f77d053354bbab1c04b7be"
     },
     "chromium/build_mpp_codec_probe.py": {
       "group": "pb-tools-unreviewed",
@@ -2214,7 +2214,7 @@
     },
     "chromium/engine_license_audit.py": {
       "group": "pb-tools-unreviewed",
-      "sha256": "b4daa310ea33aa068f0e50bf5eafddf43ba91f229f5657342759c8e39495d0ee"
+      "sha256": "2ecd45f1e86310bdfba6d7eb2bdbfec95aa0455698bb6c23cbaedbddc2e2746b"
     },
     "chromium/engine_license_profile.py": {
       "group": "pb-tools-unreviewed",
@@ -2683,6 +2683,10 @@
     "chromium/licenses/v4l-utils-COPYING.libv4l.txt": {
       "group": "vendor-notices",
       "sha256": "5a7f623a50e384aaf6d2ced068339ddf93d0a50d3a0ecbe86f125b07804ecc78"
+    },
+    "chromium/linked_notices.py": {
+      "group": "pb-original",
+      "sha256": "1b3977aa022681d97cd479a826174b820ab5e3a0ecade82e2c6be6d7806f84c4"
     },
     "chromium/mali_experiment.py": {
       "group": "pb-tools-unreviewed",
@@ -3250,7 +3254,7 @@
     },
     "chromium/pb_legal.py": {
       "group": "pb-original",
-      "sha256": "4c5760b1ce11142cd4c51fe6ac49cba19be4acd7e48ec82f08d4ebb8252d7e78"
+      "sha256": "31147fdbcbc0d619186b37882c3962df6783e9afda8c28db23ae098620f2b546"
     },
     "chromium/pinyin_inputs.py": {
       "group": "pb-tools-unreviewed",
@@ -3874,7 +3878,7 @@
     },
     "chromium/scripts/map_link_inputs.py": {
       "group": "pb-original",
-      "sha256": "6d7d92fcb388865c7169fb03f70f4f688b235cf4495b86b6f8cc113a8b0b2caf"
+      "sha256": "920409513c9f90271ec5b10cc2896a470410744f7749533efd7576824ba40aac"
     },
     "chromium/scripts/package_g17_source_bundle.py": {
       "group": "pb-tools-unreviewed",
@@ -8392,6 +8396,10 @@
       "group": "pb-original",
       "sha256": "2e944767f8b4a8f2f4e471142ca047d1fb7a51abd21932d34cb45b1bad8c7d8a"
     },
+    "chromium/tests/test_linked_notices.py": {
+      "group": "pb-original",
+      "sha256": "76ecca6c73f83499ed7257c78bc182a999487a44d89153c83ca7a40f2e1d96ca"
+    },
     "chromium/tests/test_linked_sources.py": {
       "group": "pb-original",
       "sha256": "34ca8468a885d2b288490ea91cd7e1b9be0300ab7765254283e948b8bbf49b1b"
@@ -10258,7 +10266,7 @@
     },
     "chromium/verify_runtime.py": {
       "group": "pb-original",
-      "sha256": "9d36432cd1768e79b4cf03dc257c250ff629a841cf451cc3d4a853f51a93e4db"
+      "sha256": "4a7cbce0ef41e61910b3d0199d1c446aa55d994a40a9c06de23b7e997afbc3bd"
     },
     "chromium/verify_source.py": {
       "group": "pb-tools-unreviewed",
@@ -10323,6 +10331,10 @@
     "docs/licensing/chromium-attribution.md": {
       "group": "documentation",
       "sha256": "d6c09d63460bfdf1088e2ad38835eefd19b2e340914075960db735fb82fff715"
+    },
+    "docs/licensing/codec-patents.md": {
+      "group": "documentation",
+      "sha256": "79f4d5a1bd9a8bfd7726c4c82d6d6738376aaa6b4868d8f18a41f3aedb34d30f"
     },
     "docs/licensing/copyright-scope.json": {
       "group": "project-notices",
@@ -10924,6 +10936,42 @@
       "group": "pb-original",
       "sha256": "7318350aa4877ff56bbade41c90058a3d77341ffb25b5bb275aa80d580274ea6"
     },
+    "licenses/chromium-linked/external/COPYING.LIB-2.0": {
+      "group": "vendor-notices",
+      "sha256": "681e386e44a19d7d0674b4320272c90e66b6610b741e7e6305f8219c42e85366"
+    },
+    "licenses/chromium-linked/external/GCC-COPYING.RUNTIME": {
+      "group": "vendor-notices",
+      "sha256": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74"
+    },
+    "licenses/chromium-linked/external/gcc-10.txt": {
+      "group": "vendor-notices",
+      "sha256": "719dd73912334e65a64c63fb1f7ccdacf70c27258570de0fb123b33d490eddf5"
+    },
+    "licenses/chromium-linked/external/glibc.txt": {
+      "group": "vendor-notices",
+      "sha256": "40c7e1f2118531f038ca22999bd976901254e1bc5cd1b0f0211bdd064c599987"
+    },
+    "licenses/chromium-linked/external/libffi.txt": {
+      "group": "vendor-notices",
+      "sha256": "7258c8acc378030d8dbe1fcdf394e915769fa31dcbaf3d2991d9a79891f3bcdc"
+    },
+    "licenses/chromium-linked/external/rust-apache.txt": {
+      "group": "vendor-notices",
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    "licenses/chromium-linked/external/rust-copyright.txt": {
+      "group": "vendor-notices",
+      "sha256": "172020dbfd5b53a226dfde77616190a48dcff519b0bc0e6deb91a8450782c4af"
+    },
+    "licenses/chromium-linked/external/rust-mit.txt": {
+      "group": "vendor-notices",
+      "sha256": "b71bd43a069ca0641a9ecfe585ca7b3c53b5cc1608f8b68321168698e28b5ea1"
+    },
+    "licenses/chromium-linked/review.json": {
+      "group": "provenance",
+      "sha256": "afa8e0ef8422dcf5cd7a3ad7051aab871521d29dd110cdbd05888f0a9f4390b1"
+    },
     "licenses/falcon-sdk/README.md": {
       "group": "vendor-notices",
       "sha256": "587169ef9a1091e741e85a4686645d02573fd7f05f1c92ab110061f8adcafe6a"
@@ -11106,7 +11154,7 @@
     },
     "scripts/check_repo.sh": {
       "group": "pb-tools-unreviewed",
-      "sha256": "062dad0fa7099c6cc70ab1d5847f665aa2e2d023b31f83327d0e3fec413c981e"
+      "sha256": "dc61b9870cfeeeb2d57551a51b208e2e138f96113275d18693c1827b6160599b"
     },
     "scripts/check_standalone.py": {
       "group": "pb-tools-unreviewed",
@@ -11191,6 +11239,10 @@
     "scripts/relocate_sdk_metadata.mjs": {
       "group": "pb-tools-unreviewed",
       "sha256": "7f02442ee0001e55c928ba0321649be9d69c9dd81610f7f8b669d9c214e9d833"
+    },
+    "scripts/review_link_notices.py": {
+      "group": "pb-original",
+      "sha256": "c963d28054de31900866111522819a494f8d474e47083aa0b1b49a785ca07c34"
     },
     "scripts/stage_gpu_runtime.sh": {
       "group": "pb-original",
@@ -11370,7 +11422,7 @@
     },
     "scripts/verify_public_archive.py": {
       "group": "pb-tools-unreviewed",
-      "sha256": "51479afe894c382566fe47f77c463ac41e730f8830b7e7b2ba68112dc2a77e48"
+      "sha256": "53be65b7340a18a79bffc025f420aef2661ff082eb5e53ecf5c44951e290d7cc"
     },
     "src/app.js": {
       "group": "pb-candidate-unreviewed",

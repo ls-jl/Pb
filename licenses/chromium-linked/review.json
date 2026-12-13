@@ -1,0 +1,1607 @@
+{
+  "chromium": "d3091a1912a6669eb7bf4afac17352c9c314b04d",
+  "gn_components": "d5577036f6734355edf3157e687bf9b77a48939dc84db81921613b596898dde7",
+  "gn_files": "1540f0848e0aa75e3cce00afc2671fcd9335941e1a571ea13db6f464026cff5e",
+  "groups": {
+    "local_rustc_sysroot/lib": "bc515bc450e84a047224a461883f048784949d8be40d9cf7f66fc4961247c111",
+    "obj/base": "34b67a4fe9c204ef65cec65abddf3e0898f0d452463914b4a5e0113c6d060ecd",
+    "obj/build": "aa57c30cac56f41f2e07af86830f213ac9476c2f67a095eafb0020ae9bde4add",
+    "obj/buildtools": "3641172cd5a7835edd2b4675fc2114c5bad467b63a221c070534a08a939b2086",
+    "obj/cc": "cfcc8661ce7438d196abfe8cdd270189e65987ba6a9a857108fd44130be098be",
+    "obj/chrome": "065fdf17fc75d8e10ff41528d00e237d9ebdd719a193431bf465bf32e95d1921",
+    "obj/components": "16778da4be36d2743bbb75fe506554bdce356cb4884b9ade3693446d3140ebb8",
+    "obj/content": "e4a1213fc1b29f4049ac4541e9fbf06ea70055ec57c20730ad5a1139a7fae5ea",
+    "obj/crypto": "4bd3212ad0093b4701791eb8675e4d1c7af052d726e2e4d4adba4defa14dc8a4",
+    "obj/dbus": "3e38be55404f0a1ca52f053056afb4c2c507f74b846aa5940730ff8c771b3bca",
+    "obj/device": "d0bace28a718e755f61a4536197b7e7738349553444652b0b54151fd92093b86",
+    "obj/extensions": "c99cb0249ae0f8845c28ae785db3ddf1c3b9f16b342ae2f19467b0d363cef795",
+    "obj/gin": "ff32c1adcff425352b3c3174dd401ecf78820b039d07eccf8cd3c046268e0ad4",
+    "obj/google_apis": "716fc3bc3416ef782e3775e41492dd3fd43126e044f26a032d75df4ef0cd7f1d",
+    "obj/gpu": "d1f93e3c33b3f6adf1e832423159e66b3a53788c1ea1d327caba9237fd47af9c",
+    "obj/ipc": "2e128d3a4819b617e565e8f61cdfd59d3674c9d70e1082f6cd752ccaeafb08f6",
+    "obj/media": "fecc05b01a38d5a53af065b660155d15997d6be055689f43d67fcf1360ff2ca4",
+    "obj/mojo": "d1f2cfc0f374f56cf6d2b0629138be1d8ca02f273e7fee61fa3bd15ca0b97d6c",
+    "obj/net": "78e960b15fda3f391a72fefc692c499dc428e4e36a3c2ea7b6c3698efcb2f7d5",
+    "obj/pdf": "0b36463c61d6e0588403790b1e781abf0b4d1e13778ac2f22300597705b5502b",
+    "obj/pen_browser": "639adcfcf9401c6d757d2b01b8420ce207e0e21b89d6321a1a895403177796e4",
+    "obj/printing": "adb50d73ce86f79aa86a10970e6f815981f2ef285940f8d1f3e0af38daf36909",
+    "obj/sandbox": "e3ccb21452fff4e60c24f961f9917b62cabcc24f15f95d343ad6dd96ab39aafe",
+    "obj/services": "316871a0e2f643387acb0882c98616268ccd0f62ac333ba23ec89de8eac7bafa",
+    "obj/skia": "4c22b6c94a83ac7553782d9eed4ac7e4af3dd99fb4a5b53dac72b07afb17fb5d",
+    "obj/sql": "76ff85e49f65a0035591008c7ff8e433e641ba32a69a74ff6141cb340dfe1c78",
+    "obj/storage": "73453f5495753e2b0b9aebc6b60bb92448344388ee5b71cf53a06d5fa8ae9f2a",
+    "obj/third_party/abseil-cpp": "ea8818d50cef6aed669fc2820e9e71d2099ea0d4d10e891a20075abd9ba8f96d",
+    "obj/third_party/angle": "7df98292941dd9f05f70a0046353fd53eb050b26e7a19227e8d6f8e7975f9c23",
+    "obj/third_party/blink": "61667901980f77441ba94e91ee10bb8b689818d4da88c113ac04ddc920c728e0",
+    "obj/third_party/boringssl": "ec6767583d07a4887de3d3baf60af1397c83f49ce049a095fa25ea63d07ece73",
+    "obj/third_party/brotli": "bf735cd76ab0867b6deb99c005e9c6674e20e79e1dff627ed503a60de314a23b",
+    "obj/third_party/ced": "ae75e8db4a8ee7d19dec1aac13841f61394a4ad5f59310902faca4744f233957",
+    "obj/third_party/cld_3": "c4019eb6e1e3b68afaa0854ceace7b3aa0fe2cee98e66cb64d0119b01f624707",
+    "obj/third_party/compiler-rt": "05077b985a87677a1ac355918131ced4b4da45cc2807c41f198b36f590b18d2c",
+    "obj/third_party/cpuinfo": "5fe3ab9f67af50a83b3cdfe43d92c340b1efa016f2629949b18fc864df659114",
+    "obj/third_party/crabbyavif": "ea95f05d947db3a31c08dfb4c50a7de006dac857b9048174054e51ef78243347",
+    "obj/third_party/crashpad": "f03ff976124ea758347d68e508d209cf6858ec6ae9903318120bfbd967ce2fa1",
+    "obj/third_party/crc32c": "a2ca3578099b03d791112364512e8d152bed6aed6006a1249919dfc626b169c3",
+    "obj/third_party/dav1d": "cf4398e0b09b6bbd5aeacd3f691af153835d63543a63d03f1a3579b146922b85",
+    "obj/third_party/dawn": "3e9c06911639399361d7687dc4e3f9034f3f8d8d538566ce649083fda58954b2",
+    "obj/third_party/dom_distiller_js": "edf5ec581c6d424ead0e82fb76b4dbeb043d4e2b08744074ff9fefbf00cf9fe4",
+    "obj/third_party/farmhash": "a2e936e9defaee3d0eeb23a72c11eee949bbfea64ed65b3ffe4824088aaaf693",
+    "obj/third_party/fdlibm": "d79e125fc54e37420858d43591d62801f69428d7d029bb00dd93f2ee3eb0525a",
+    "obj/third_party/federated_compute": "f4dd0cc17cda3146b4ba0018cc5f4231b5dae05c11eccb98955182a7aeb7faae",
+    "obj/third_party/ffmpeg": "22089e15792f8ac970a9ba0ca5697ce5a89210488f803b46973ab1908eac4354",
+    "obj/third_party/fft2d": "c44614b9e8e0d201e1f4d711e0207c8035ac206e52db107e9e95c4e651f63ef0",
+    "obj/third_party/flac": "11fa940818fd8dbf0ea869f61eaca22d94d8548f21244287ad3a5f99e05e1873",
+    "obj/third_party/fontconfig": "8f8142ded0b3c656ec006a46aeb420be1a3cb27489222a3f93f83ec44674eedf",
+    "obj/third_party/freetype": "8bf8d9ed49deb8510c3ec38775fc3889d236b2fb63c184081d7573147babe61a",
+    "obj/third_party/harfbuzz": "69d52684691b314bc9df4847b723dea54a395458d73f9a0e3824db3ff276d194",
+    "obj/third_party/highway": "3e7d8c0bb4e816f3f5b8560cd70fc070b35ac902fe352b6955021bb42bae1068",
+    "obj/third_party/icu": "2154a1f3d208a4c5f650361ad92b2dd78880b9512bc5ffab048ef92717d90d66",
+    "obj/third_party/inspector_protocol": "24cb7aa992d8abf1296db3f51edbb9e3cff0a7e01c6413757d97c4a06e1b4a3b",
+    "obj/third_party/ipcz": "2feb82aba0446ec541f1f8f1f85e49ee4b1296ad8820f9da59d83e9922bd29a0",
+    "obj/third_party/jsoncpp": "555232f7dc1f94d6ea0085499ad5f20c0cc792e2763165f5d6e8c17dd7643f09",
+    "obj/third_party/lens_server_proto": "0d4998d3fc3362a6747175f47b8761fdc2406c5ff52cc4adfe250d56cbb02085",
+    "obj/third_party/leveldatabase": "19c6f74c8898dac3e938e5964ad9494cb14aafbfeba66b4cdd25c7380ccd1c53",
+    "obj/third_party/libaddressinput": "1e3c0ec1dc24bd93dad6043c81595b35f1f381faa1aeb3cbc2efb903a415b79c",
+    "obj/third_party/libaom": "61e253cbfd5df41a6bbf27ca971aff1ad3cb87268e38f0df530e2c50ce400f85",
+    "obj/third_party/libdrm": "70e3708051b42d3d1becaa0814a95983a413c012604ea6722de79c99b022079f",
+    "obj/third_party/libgav1": "53abad040f3251ff4150bcf03b12c2680994a05efd60f3b01ba1b10de394018e",
+    "obj/third_party/libjpeg_turbo": "5726941a6374839d256ed81d40568ce309a44650e1f62db5ab3b860a44e83ae8",
+    "obj/third_party/libphonenumber": "2d75e552152477787dc53c58ffbc514f254e7aef6f9105f8030a17008e6088bb",
+    "obj/third_party/libsrtp": "a0496629c5164cae841980ae28c66783cb08e90b4ff26de858fb0f00c336e718",
+    "obj/third_party/libsync": "313dd3331d4aa94edb515f1326cf1585f6f15974e3e8e18edc104d638fdce3f5",
+    "obj/third_party/liburlpattern": "300f3ce1e4ffa7472ca5b1d6dae070392c85d744db223159fd559d3c0da49c93",
+    "obj/third_party/libvpx": "bc6b69638eefd2f0f09ca2db3d9f35c7818ac64d0dd9d26fbf5529d190ecc42e",
+    "obj/third_party/libwebm": "ef34aaa51f8f7240e3284cc454ca06f94a1c8bd516544ad157b96b0c9bab9a81",
+    "obj/third_party/libwebp": "d877d1f93ee636a35ffaa850f8e5ccbc5280215ce69e9c7d56b6b40212717f21",
+    "obj/third_party/libxml": "74b25348da259dee471e808d92ec236e349bd96d37e1526d0d7af9425a30d91f",
+    "obj/third_party/libxslt": "9bda252bf7980d122edbd9fc9a8dacbc2d178407c67ec9b80b53efb186adaf78",
+    "obj/third_party/libyuv": "551c7a760e48bf651edd8d70982e4a32fbf63bc7e2d050bd6eaa31e4b9b6cca4",
+    "obj/third_party/libzip": "db3ae78b9900e03f6297fdbc0c2783868fc82585329e9095679a12ddc434d6f7",
+    "obj/third_party/litert": "8e2720f0e26d6c566ded0e2b61a338bb54f8142c22f5df31f1aa31e862b3ff98",
+    "obj/third_party/material_color_utilities": "e1bc467e0ea2572e1a53ed55a31e9abf238f2a7a54462c0f9671dd7ca7a214e9",
+    "obj/third_party/metrics_proto": "844ac1d172bbb8f799240ae7bb283d49ff9679d9f56ff706ed2a70fdb1f80fdf",
+    "obj/third_party/modp_b64": "d620dd0effe85f5d19f80f1b2376e8964b93bc0ed386808283b6f9ff8a07f8ea",
+    "obj/third_party/oak": "a4895eb7e1f0a158393a13339776596d04adb98d036cd9f61ec65c67e066c1d1",
+    "obj/third_party/omnibox_proto": "a4583740b4e108e199cf437be40b8d3c8c02078c1280a176493eabce65ad83bf",
+    "obj/third_party/one_euro_filter": "f5287fcf8079c1b5e69f4cefb2c5fa85eb6f1feeed1060ced8a88fb47a084528",
+    "obj/third_party/openh264": "01039b0a0ebf18865ed1a40a895fdbeeb2bc4d82c549b1b759d7e5292008af85",
+    "obj/third_party/openscreen": "870e48f9737429f59dc18ad0c7af9c853a0c8c297bab0aea91a1cfae49045012",
+    "obj/third_party/opus": "2c22d9eaf7debf0081ef65be76f90eec9da0136ec100f617af8b85d420cd7fd7",
+    "obj/third_party/ots": "f1b9f82e8105b9a9e2ef5f95149cb8e2a0fdc9f09666bc33357262835910b0e2",
+    "obj/third_party/perfetto": "2b81e0114ec8cd36918ad2ea519a0f2cf30209e36cf0966adfc59445eaf02770",
+    "obj/third_party/pffft": "163ec83155467648677322b783e8e0c2453e8a3019b572279cd3e01aa272fbbc",
+    "obj/third_party/private-join-and-compute": "337de7b0eb1a4f91dd28d934853a7d38707ef56af538b19c7742d7cece11a722",
+    "obj/third_party/private_membership": "8e1c1b28c70790b8ee9e95ea6712136831231eaa9709099a0236cc120d4951d0",
+    "obj/third_party/protobuf": "8b91739c4085a27aae2532cc4cf879bd2aa82fe860ec3972a324706c9ddcdebe",
+    "obj/third_party/pthreadpool": "77bdbb399cdad2cd9dba01ca15325c34f3c7c030a5d1d10e787a16a4b8fff07d",
+    "obj/third_party/re2": "ffcd4792374f9b6a073dd2736299091bc8b7b2d488b82449443b79517496dcca",
+    "obj/third_party/rnnoise": "5e86141b364a31eb64bdd262568205ac242910a55aa92907cc03fa7ac05d97bf",
+    "obj/third_party/rust": "49183e990bcf9c27ef868742a3ecb38ac2baf294fe5843b9737b29fee79c96ce",
+    "obj/third_party/ruy": "6bd9cb9b6fbae50257e391cb9deaa68a46b514a9945aafa7f59a466d2cdf55d9",
+    "obj/third_party/search_engines_data": "3c2749de5aa523b4dd105c56b01b8fcf780f36739ec958f4a28e061403bbab9d",
+    "obj/third_party/shell-encryption": "8bf50d06e0d9d88083c64700606a7fff8218c4b80c60c31d04346f33ef773e1e",
+    "obj/third_party/simdutf": "be280875a58e32444225c1289249b4c0d32c509f656a4fa0308f01ba3e0c7ba6",
+    "obj/third_party/smhasher": "feddde55e7440c34c84d7ccbbd4f556e41b5f5829b8a0a6237a41423ab5e53f0",
+    "obj/third_party/snappy": "ef2aac772b358ff2abef8d946556f13b487b7f4795c9365f32cb1fd4d68866a0",
+    "obj/third_party/speech-dispatcher": "207ab8017311162a3273f183548c844b9cbee92c79ffba01325e1da57196fb72",
+    "obj/third_party/sqlite": "3b52c6e6c85f33bfa0fee9f5b7134d16560b785659c0058aa78d12164a5d75ee",
+    "obj/third_party/tensorflow-text": "40cbdae22fdc310b39d988a44bde44d907ab62fa720e5eb671858b87049ac5a8",
+    "obj/third_party/tflite": "e26e86b4db40b94921920cbb95e617ffa3a24416498cbb7a0af7a54c3b6f378d",
+    "obj/third_party/tflite_support": "105a423cd7cf43233ca7affdac340e0a548e75635e3e489aa275ff53409e331a",
+    "obj/third_party/utf": "9d6f21ed542a11ad9f498bb2bafdad84d727aeb698475f40c4d763b66ca5381d",
+    "obj/third_party/wayland": "081a7f93c35d45d83fd55110325c151322444e40ae1b45b5e0bfcf4f609822df",
+    "obj/third_party/wayland-protocols": "651d401be0534fd857ed546c921668e66f7835d20f484f9a1f6f59c159d4b962",
+    "obj/third_party/webrtc": "d1bfaa8cd276cb104fa4cdcf93e2b75303bbba11da183b0304ee65bfb3e84b67",
+    "obj/third_party/webrtc_overrides": "91b71c077de87c13a87cfe00a1c6eda90d9ee3294cb782eb34d9ab008a4dfde7",
+    "obj/third_party/woff2": "076ae13ffd415c6cee7ebc5ce66f7e9b03d45bfb3e798eddd51719add209e24d",
+    "obj/third_party/wuffs": "55f91cbc352684dbcc84582cb7ff5aab504606b624b8f8484f56b0a1cb89ec16",
+    "obj/third_party/xnnpack": "96236cf42982423e9774d6b7d187cc860f15abf7b69046fa74344702391cbc05",
+    "obj/third_party/zlib": "9035c0af9b4bad25682afbbfacc84f031ce3b407729fb3c5c828a5ac2efa0945",
+    "obj/third_party/zstd": "0508c05f1ca17bcb1b9782389c6193cc9a37572a1b4df8def44a5b2400ad1a54",
+    "obj/third_party/zxcvbn-cpp": "1ab5cc052e8c8e7b62ecc3f69f7e532a27cdc1daa1b82ec1e6be18288e33597e",
+    "obj/tools": "62f51692ffdedb226488623cf3e7a9bd027471799451d29d5693fa3334875116",
+    "obj/ui": "4c31b9c568fbc32aebd368865121a4d77af8a5e6304a361e200854302a0e5ee3",
+    "obj/url": "9b91cf92855893bf2721da745191d44ee54cfab54da6186ba874a23cd7ec4cba",
+    "obj/v8": "2dcb058dd81cfed7dfbe8f567197f867471119399f667520e4dadaac5c7f64bb"
+  },
+  "inputs": [
+    {
+      "group": "mozilla",
+      "path": "base/third_party/nspr/LICENSE",
+      "sha256": "3f3d9e0024b1921b067d6f7f88deb4a60cbe7a78e76c64e3f1d7fc3b779b9d04"
+    },
+    {
+      "group": "mozilla",
+      "header_bytes": 1144,
+      "path": "base/third_party/nspr/prtime.cc",
+      "sha256": "d1fa4caf8b6d4514fe90dabc280ed53ed6a57bcd92fe877a33b92f01643e8724"
+    },
+    {
+      "group": "mozilla",
+      "header_bytes": 715,
+      "path": "base/third_party/nspr/prtime.h",
+      "sha256": "055c06756741bb054882d9b0f5f415fa183bfaf774f69067799ace62b5162023"
+    },
+    {
+      "group": "mozilla",
+      "header_bytes": 2124,
+      "path": "net/base/registry_controlled_domains/registry_controlled_domain.cc",
+      "sha256": "a2ea7b6c239043a333a56872b0cf557f56d33b051c33b35218177456b60eaf6a"
+    },
+    {
+      "group": "mozilla",
+      "header_bytes": 6080,
+      "path": "net/base/registry_controlled_domains/registry_controlled_domain.h",
+      "sha256": "e3070b7af8d2846f8d0999947a06848a19dfa92871e145a054a0ae8e612298e2"
+    },
+    {
+      "group": "mozilla",
+      "header_bytes": 2011,
+      "path": "net/cookies/canonical_cookie.cc",
+      "sha256": "ce68e31cabf8fd00567aa7ae6d219ad865789b55ebfab48d4cb7aeaf34ae3af6"
+    },
+    {
+      "group": "mozilla",
+      "header_bytes": 143,
+      "path": "net/cookies/canonical_cookie.h",
+      "sha256": "2da8e7589ae580f740f0d7370f6dcc1467b9f764954360aebeda9e277dbe8ad3"
+    },
+    {
+      "group": "mozilla",
+      "header_bytes": 2011,
+      "path": "net/cookies/cookie_monster.cc",
+      "sha256": "fa6757aa4a40cb407ed1a3c1f3dda5bb9e03eff13de8a23fc5964dab0790351d"
+    },
+    {
+      "group": "mozilla",
+      "header_bytes": 196,
+      "path": "net/cookies/cookie_monster.h",
+      "sha256": "17f5f89df0bd3beb4765cd876272a0717e92b8f5cb65845e2986b2aeb29594fb"
+    },
+    {
+      "group": "mozilla",
+      "header_bytes": 2011,
+      "path": "net/cookies/parsed_cookie.cc",
+      "sha256": "c5182b0ff3ff4a03c22d93c3de8bac91a13eae86023c6f2442fbd989aaa6816e"
+    },
+    {
+      "group": "mozilla",
+      "header_bytes": 143,
+      "path": "net/cookies/parsed_cookie.h",
+      "sha256": "5ab1c7996234d519cdcd037cd735be86b13ae44991e383393d96c321b56b80f5"
+    },
+    {
+      "group": "mozilla",
+      "header_bytes": 1984,
+      "path": "net/http/http_chunked_decoder.cc",
+      "sha256": "662a5f12dca0dc66a3dd2d18698dab2074a1334f1f523047a4e647949d78996c"
+    },
+    {
+      "group": "mozilla",
+      "header_bytes": 1982,
+      "path": "net/http/http_chunked_decoder.h",
+      "sha256": "ce598b30fc8f224f1e60f4be7e446a77efeebb80d2e69edbc70867e79e1add0e"
+    },
+    {
+      "group": "mozilla",
+      "path": "net/third_party/mozilla_security_manager/LICENSE",
+      "sha256": "bed70fc84f1bea2b4b144564b9a0f9a5a3bc7b0d78f6e62092aeb689cac56bdd"
+    },
+    {
+      "group": "mozilla",
+      "header_bytes": 1797,
+      "path": "net/third_party/mozilla_security_manager/nsNSSCertificateDB.cpp",
+      "sha256": "4f70bb7db7f3545af1460f8e07b202a5fc485f8fc7856722ebf1f13f418ffdde"
+    },
+    {
+      "group": "mozilla",
+      "header_bytes": 1796,
+      "path": "net/third_party/mozilla_security_manager/nsNSSCertificateDB.h",
+      "sha256": "ae065175d3cab338dcd36f638d0360901261c3b53219d6e57a01cf227adfa961"
+    },
+    {
+      "group": "mozilla",
+      "header_bytes": 1753,
+      "path": "net/third_party/mozilla_security_manager/nsPKCS12Blob.cpp",
+      "sha256": "eda78b0679df87b9c266bc4c8cf1fb82ba0aaa60463ca71b65ca86379df869e4"
+    },
+    {
+      "group": "mozilla",
+      "header_bytes": 1753,
+      "path": "net/third_party/mozilla_security_manager/nsPKCS12Blob.h",
+      "sha256": "7863f0237256a2715f12239b0cee878d08dca651f8baf096ddd7f97154a51a47"
+    },
+    {
+      "group": "angle",
+      "path": "third_party/angle/src/common/third_party/xxhash/LICENSE",
+      "sha256": "6ffedbc0f7878612d2b23589f1ff2ab15633e1df7963a5d9fc750ec5500c7e7a"
+    },
+    {
+      "group": "angle",
+      "path": "third_party/angle/src/third_party/volk/LICENSE.md",
+      "sha256": "336f505f8d5aa73ea40b4d798dde86953e9c1f6525757f1d7f18120fea09bb1d"
+    },
+    {
+      "group": "blink",
+      "header_bytes": 2767,
+      "path": "third_party/blink/renderer/core/html/html_document.cc",
+      "sha256": "c8fbc678b2b9b9c6383f31cb9687f08fceec862c1eab32f56a0ae59c6ed87577"
+    },
+    {
+      "group": "blink",
+      "header_bytes": 967,
+      "path": "third_party/blink/renderer/core/html/html_document.h",
+      "sha256": "a70623e889aee703d121a2a755aff89d8cd8651a5e6c45e280a0f740559ec9c7"
+    },
+    {
+      "group": "blink",
+      "header_bytes": 2138,
+      "path": "third_party/blink/renderer/core/paint/paint_layer.cc",
+      "sha256": "3e415dd24cdfb59ae94c47dcc431e25ac4255b5e1ded244dba6e5d4f8c6a6e0e"
+    },
+    {
+      "group": "blink",
+      "header_bytes": 2173,
+      "path": "third_party/blink/renderer/core/paint/paint_layer.h",
+      "sha256": "12c91c5948f1b5d04ec47485f4a3c6dfddf0cc582cbc1dca8063f2a5b31f87b6"
+    },
+    {
+      "group": "blink",
+      "header_bytes": 2138,
+      "path": "third_party/blink/renderer/core/paint/paint_layer_clipper.cc",
+      "sha256": "176b2720eca7748938249657e7a563684127d899db9d3e67868140575c8292e3"
+    },
+    {
+      "group": "blink",
+      "header_bytes": 2173,
+      "path": "third_party/blink/renderer/core/paint/paint_layer_clipper.h",
+      "sha256": "17d8e5162e7e22b7495ba238b78ac684cc2e33ef8abe4191100ad2c227104d20"
+    },
+    {
+      "group": "blink",
+      "header_bytes": 2141,
+      "path": "third_party/blink/renderer/core/paint/paint_layer_scrollable_area.cc",
+      "sha256": "d46a94619ab09784d78fb685f9b0a3e10ea3434031c50ba10ff652879f04bc81"
+    },
+    {
+      "group": "blink",
+      "header_bytes": 2111,
+      "path": "third_party/blink/renderer/core/paint/paint_layer_scrollable_area.h",
+      "sha256": "4c617aba99fd1fb4d9eea0964e512c911e83ff4dcd4f03347bbf24a6b400ebd2"
+    },
+    {
+      "group": "blink",
+      "header_bytes": 2138,
+      "path": "third_party/blink/renderer/core/paint/paint_layer_stacking_node.cc",
+      "sha256": "72088de0b6e6d813b2e2aa12e61c65be76d457f00b34d73662e9cebc5264d416"
+    },
+    {
+      "group": "blink",
+      "header_bytes": 2173,
+      "path": "third_party/blink/renderer/core/paint/paint_layer_stacking_node.h",
+      "sha256": "6738c9578a9264f581402c0a73401e50e9693e6ae77f4a5b57b771dc0418c640"
+    },
+    {
+      "group": "blink",
+      "header_bytes": 2111,
+      "path": "third_party/blink/renderer/core/scroll/scroll_alignment.cc",
+      "sha256": "009ecd7326c139c06f47b8684d0c7a804d818b948f8752acb598a2245d1a438d"
+    },
+    {
+      "group": "blink",
+      "header_bytes": 2106,
+      "path": "third_party/blink/renderer/core/scroll/scroll_alignment.h",
+      "sha256": "debc912c08d5335cb493b2a73a918b0a8cabe392a6dab2937b43ee5a91b40f82"
+    },
+    {
+      "group": "blink",
+      "header_bytes": 1810,
+      "path": "third_party/blink/renderer/platform/image-decoders/jpeg/jpeg_image_decoder.cc",
+      "sha256": "16e2f6cdcce6d016c3e55a9b17fc43c4378a9becf4784a65e4cd6f31b185c167"
+    },
+    {
+      "group": "blink",
+      "header_bytes": 1361,
+      "path": "third_party/blink/renderer/platform/image-decoders/jpeg/jpeg_image_decoder.h",
+      "sha256": "b30dffd0e60f0d0f9124fd19297aa72374ece73adc60334326a0f6c60339e30a"
+    },
+    {
+      "group": "blink",
+      "header_bytes": 1765,
+      "path": "third_party/blink/renderer/platform/text/unicode_range.cc",
+      "sha256": "7ac49d7b818587026fff885f4b985b573274916ee2e6def6a6bf2b05cccf1446"
+    },
+    {
+      "group": "blink",
+      "header_bytes": 1765,
+      "path": "third_party/blink/renderer/platform/text/unicode_range.h",
+      "sha256": "21d0fb87d0d18e71c48ea60053bda36626c144d6ff0565dd0d5ef202b8ddb4d2"
+    },
+    {
+      "group": "blink",
+      "header_bytes": 3815,
+      "path": "third_party/blink/renderer/platform/wtf/date_math.cc",
+      "sha256": "d1e5ed29807fc2ff6a5ac31e8b44e408e116edf4dce2a82f66728f25457dbf0d"
+    },
+    {
+      "group": "blink",
+      "header_bytes": 1927,
+      "path": "third_party/blink/renderer/platform/wtf/date_math.h",
+      "sha256": "7b284a4f30bcdf2e5b76fc10ee13731ac339ffc5036663e5d62eebcff0ceebce"
+    },
+    {
+      "group": "boringssl",
+      "path": "third_party/boringssl/src/third_party/fiat/LICENSE",
+      "sha256": "9eacbcb81be660840c714a560a9d65ba07913db98dd4baf969f78dd499fdd60f"
+    },
+    {
+      "group": "libaom",
+      "path": "third_party/libaom/source/libaom/third_party/fastfeat/LICENSE",
+      "sha256": "499041ddee5227b6f29ca06c17803e5fe24d60f243c69635cd76b7ba08d0ddd5"
+    },
+    {
+      "group": "libaom",
+      "path": "third_party/libaom/source/libaom/third_party/vector/LICENSE",
+      "sha256": "ff6c857ce2708e87701323078aef115c1872a1f80a9649f86dc899b48083bc60"
+    },
+    {
+      "group": "libc++",
+      "path": "third_party/libc++/src/LICENSE.TXT",
+      "sha256": "539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b"
+    },
+    {
+      "group": "libc++abi",
+      "path": "third_party/libc++abi/src/LICENSE.TXT",
+      "sha256": "e2b35be49f7284a45b7baca8fc7b3ab7440e7902392b2528a457816b5bb2a15c"
+    },
+    {
+      "group": "libdrm",
+      "header_bytes": 1444,
+      "path": "third_party/libdrm/src/xf86drm.c",
+      "sha256": "676845942ab8b9bc5759b295528fce0f32b28ca7765c17d4546e253caaba62c4"
+    },
+    {
+      "group": "libdrm",
+      "header_bytes": 3210,
+      "path": "third_party/libdrm/src/xf86drmHash.c",
+      "sha256": "76c46073e7745ca474e077558b612390eac6850171f8a9889e7279d113209d6d"
+    },
+    {
+      "group": "libdrm",
+      "header_bytes": 1481,
+      "path": "third_party/libdrm/src/xf86drmMode.c",
+      "sha256": "642bf81371fd6e8cc4b76147772f78bea5fbcdfdbfeecca5180877623dd80dda"
+    },
+    {
+      "group": "libdrm",
+      "header_bytes": 3245,
+      "path": "third_party/libdrm/src/xf86drmRandom.c",
+      "sha256": "f9c811c486704b2435d756c87a82dd1b747aba7657c71fc7a9590db7b1e697fe"
+    },
+    {
+      "group": "protobuf",
+      "path": "third_party/protobuf/third_party/utf8_range/LICENSE",
+      "sha256": "02de69b64fc36d9e938f418e52723e42f0b2b226d58a9cb3c8dcbdf7059f5074"
+    },
+    {
+      "group": "rust-std",
+      "path": "third_party/rust-toolchain/lib/rustlib/src/rust/library/compiler-builtins/LICENSE.txt",
+      "sha256": "ab6eec6caf0fa5775e411c7a8bc6a45c4ef2956b0980b157ab74fc5cd62a928b"
+    },
+    {
+      "group": "rust-std",
+      "path": "third_party/rust-toolchain/lib/rustlib/src/rust/library/vendor/addr2line-0.25.1/LICENSE-APACHE",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "group": "rust-std",
+      "path": "third_party/rust-toolchain/lib/rustlib/src/rust/library/vendor/addr2line-0.25.1/LICENSE-MIT",
+      "sha256": "e99d88d232bf57d70f0fb87f6b496d44b6653f99f8a63d250a54c61ea4bcde40"
+    },
+    {
+      "group": "rust-std",
+      "path": "third_party/rust-toolchain/lib/rustlib/src/rust/library/vendor/adler2-2.0.1/LICENSE-0BSD",
+      "sha256": "861399f8c21c042b110517e76dc6b63a2b334276c8cf17412fc3c8908ca8dc17"
+    },
+    {
+      "group": "rust-std",
+      "path": "third_party/rust-toolchain/lib/rustlib/src/rust/library/vendor/adler2-2.0.1/LICENSE-APACHE",
+      "sha256": "8ada45cd9f843acf64e4722ae262c622a2b3b3007c7310ef36ac1061a30f6adb"
+    },
+    {
+      "group": "rust-std",
+      "path": "third_party/rust-toolchain/lib/rustlib/src/rust/library/vendor/adler2-2.0.1/LICENSE-MIT",
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "group": "rust-std",
+      "path": "third_party/rust-toolchain/lib/rustlib/src/rust/library/vendor/cfg-if-1.0.4/LICENSE-APACHE",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "group": "rust-std",
+      "path": "third_party/rust-toolchain/lib/rustlib/src/rust/library/vendor/cfg-if-1.0.4/LICENSE-MIT",
+      "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397"
+    },
+    {
+      "group": "rust-std",
+      "path": "third_party/rust-toolchain/lib/rustlib/src/rust/library/vendor/getopts-0.2.24/LICENSE-APACHE",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "group": "rust-std",
+      "path": "third_party/rust-toolchain/lib/rustlib/src/rust/library/vendor/getopts-0.2.24/LICENSE-MIT",
+      "sha256": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb"
+    },
+    {
+      "group": "rust-std",
+      "path": "third_party/rust-toolchain/lib/rustlib/src/rust/library/vendor/gimli-0.32.3/LICENSE-APACHE",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "group": "rust-std",
+      "path": "third_party/rust-toolchain/lib/rustlib/src/rust/library/vendor/gimli-0.32.3/LICENSE-MIT",
+      "sha256": "7b63ecd5f1902af1b63729947373683c32745c16a10e8e6292e2e2dcd7e90ae0"
+    },
+    {
+      "group": "rust-std",
+      "path": "third_party/rust-toolchain/lib/rustlib/src/rust/library/vendor/hashbrown-0.16.1/LICENSE-APACHE",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "group": "rust-std",
+      "path": "third_party/rust-toolchain/lib/rustlib/src/rust/library/vendor/hashbrown-0.16.1/LICENSE-MIT",
+      "sha256": "ff8f68cb076caf8cefe7a6430d4ac086ce6af2ca8ce2c4e5a2004d4552ef52a2"
+    },
+    {
+      "group": "rust-std",
+      "path": "third_party/rust-toolchain/lib/rustlib/src/rust/library/vendor/libc-0.2.183/LICENSE-APACHE",
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "group": "rust-std",
+      "path": "third_party/rust-toolchain/lib/rustlib/src/rust/library/vendor/libc-0.2.183/LICENSE-MIT",
+      "sha256": "123a331b5dbf04c30097fa43b8f858bc85df671fe776de498d01f3d6b7c1f69e"
+    },
+    {
+      "group": "rust-std",
+      "path": "third_party/rust-toolchain/lib/rustlib/src/rust/library/vendor/memchr-2.7.6/COPYING",
+      "sha256": "01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f"
+    },
+    {
+      "group": "rust-std",
+      "path": "third_party/rust-toolchain/lib/rustlib/src/rust/library/vendor/memchr-2.7.6/LICENSE-MIT",
+      "sha256": "0f96a83840e146e43c0ec96a22ec1f392e0680e6c1226e6f3ba87e0740af850f"
+    },
+    {
+      "group": "rust-std",
+      "path": "third_party/rust-toolchain/lib/rustlib/src/rust/library/vendor/miniz_oxide-0.8.9/LICENSE",
+      "sha256": "4108245a1f2df9d4e94df8abed5b4ba0759bb2f9b40a6b939f1be141077ae50b"
+    },
+    {
+      "group": "rust-std",
+      "path": "third_party/rust-toolchain/lib/rustlib/src/rust/library/vendor/miniz_oxide-0.8.9/LICENSE-APACHE.md",
+      "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
+    },
+    {
+      "group": "rust-std",
+      "path": "third_party/rust-toolchain/lib/rustlib/src/rust/library/vendor/miniz_oxide-0.8.9/LICENSE-MIT.md",
+      "sha256": "799e9ca9d179295ef372f25d3769cdda7d25bb2668add6a6a1e22d1e4c678b8d"
+    },
+    {
+      "group": "rust-std",
+      "path": "third_party/rust-toolchain/lib/rustlib/src/rust/library/vendor/miniz_oxide-0.8.9/LICENSE-ZLIB.md",
+      "sha256": "0a54e647fe54104658b5e563c04c6f9edf251710e47bce692e0bd990a4ddaa39"
+    },
+    {
+      "group": "rust-std",
+      "path": "third_party/rust-toolchain/lib/rustlib/src/rust/library/vendor/object-0.37.3/LICENSE-APACHE",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "group": "rust-std",
+      "path": "third_party/rust-toolchain/lib/rustlib/src/rust/library/vendor/object-0.37.3/LICENSE-MIT",
+      "sha256": "0b74dfa0bcee5c420c6b7f67b4b2658f9ab8388c97b8e733975f2cecbdd668a6"
+    },
+    {
+      "group": "rust-std",
+      "path": "third_party/rust-toolchain/lib/rustlib/src/rust/library/vendor/rustc-demangle-0.1.27/LICENSE-APACHE",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "group": "rust-std",
+      "path": "third_party/rust-toolchain/lib/rustlib/src/rust/library/vendor/rustc-demangle-0.1.27/LICENSE-MIT",
+      "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/adler2-v2/LICENSE-0BSD",
+      "sha256": "861399f8c21c042b110517e76dc6b63a2b334276c8cf17412fc3c8908ca8dc17"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/adler2-v2/LICENSE-APACHE",
+      "sha256": "8ada45cd9f843acf64e4722ae262c622a2b3b3007c7310ef36ac1061a30f6adb"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/adler2-v2/LICENSE-MIT",
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/anyhow-v1/LICENSE-APACHE",
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/anyhow-v1/LICENSE-MIT",
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/array-init-v2/LICENSE-APACHE",
+      "sha256": "c8d9a0d15dd76ca3bf277b6bf6da56799e266eac60bdc321a97ebc6d76d5153c"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/array-init-v2/LICENSE-MIT",
+      "sha256": "e27fb2953c088c71285a4f2f54a0ac53323460ee7c2b1b838d563bd2687a38af"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/bitflags-v2/LICENSE-APACHE",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/bitflags-v2/LICENSE-MIT",
+      "sha256": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/bytemuck-v1/LICENSE-APACHE",
+      "sha256": "e3ba223bb1423f0aad8c3dfce0fe3148db48926d41e6fbc3afbbf5ff9e1c89cb"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/bytemuck-v1/LICENSE-MIT",
+      "sha256": "9df9ba60a11af705f2e451b53762686e615d86f76b169cf075c3237730dbd7e2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/bytemuck-v1/LICENSE-ZLIB",
+      "sha256": "84b34dd7608f7fb9b17bd588a6bf392bf7de504e2716f024a77d89f1b145a151"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/byteorder-lite-v0_1/LICENSE-MIT",
+      "sha256": "0f96a83840e146e43c0ec96a22ec1f392e0680e6c1226e6f3ba87e0740af850f"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/byteorder-v1/COPYING",
+      "sha256": "01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/byteorder-v1/LICENSE-MIT",
+      "sha256": "0f96a83840e146e43c0ec96a22ec1f392e0680e6c1226e6f3ba87e0740af850f"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/calendrical_calculations-v0_2/LICENSE",
+      "sha256": "192ea857d1bff2b87c174de36cbae5c173234726c6b8eceab9790a535d7dbc95"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/cfg-if-v1/LICENSE-APACHE",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/cfg-if-v1/LICENSE-MIT",
+      "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/core_maths-v0_1/LICENSE",
+      "sha256": "9ebf8c4cc0b735ca13a766451f7b8097db3185975ceb2ba94b5abf439156a91f"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/crc32fast-v1/LICENSE-APACHE",
+      "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/crc32fast-v1/LICENSE-MIT",
+      "sha256": "61d383b05b87d78f94d2937e2580cce47226d17823c0430fbcad09596537efcf"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/cxx-v1/LICENSE-APACHE",
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/cxx-v1/LICENSE-MIT",
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/derivre-v0_3/LICENSE",
+      "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/diplomat-runtime-v0_15/LICENSE-APACHE",
+      "sha256": "639c20c7f14fb122750d5ad1a6cfb116d9bf8d103e709ee40949e5a12a731666"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/diplomat-runtime-v0_15/LICENSE-MIT",
+      "sha256": "3337fe6e4a3830ad87c23cb9d6d750f9a1e5c45efc08de9c76c1a207fc6966c4"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/either-v1/LICENSE-APACHE",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/either-v1/LICENSE-MIT",
+      "sha256": "7576269ea71f767b99297934c0b2367532690f8c4badc695edf8e04ab6a1e545"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/equivalent-v1/LICENSE-APACHE",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/equivalent-v1/LICENSE-MIT",
+      "sha256": "7365cc8878a1d7ce155a58c4ca09c3d7a6be413efa5334a80ea842912b669349"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/fdeflate-v0_3/LICENSE-APACHE",
+      "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/fdeflate-v0_3/LICENSE-MIT",
+      "sha256": "c77a4cf9da729987d0fe7ccd811e3bd27393914ddf3d23467c18cc22954513b3"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/flate2-v1/LICENSE-APACHE",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/flate2-v1/LICENSE-MIT",
+      "sha256": "025436edff4cfcdde17a5811fdea78892d8482efd1abdec5a17872d07a4f2112"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/foldhash-v0_2/LICENSE",
+      "sha256": "b1181a40b2a7b25cf66fd01481713bc1005df082c53ef73e851e55071b102744"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/font-types-v0_11/LICENSE-APACHE",
+      "sha256": "a14f7d685a79c0f4fb64aee305527a6d5fa55f2401f4e6d688d7b1301868e6c0"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/font-types-v0_11/LICENSE-MIT",
+      "sha256": "8a62fa27ffdccc3df19dce90f8bb3d572e27aecffc1a383d0c2601834dcec434"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/harfrust-v0_8/LICENSE",
+      "sha256": "3a7c3f0b887abb7c638faf022d29257418458614c6724b120ceeffb279f9c7d2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/hashbrown-v0_15/LICENSE-APACHE",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/hashbrown-v0_15/LICENSE-MIT",
+      "sha256": "ff8f68cb076caf8cefe7a6430d4ac086ce6af2ca8ce2c4e5a2004d4552ef52a2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/hashbrown-v0_17/LICENSE-APACHE",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/hashbrown-v0_17/LICENSE-MIT",
+      "sha256": "ff8f68cb076caf8cefe7a6430d4ac086ce6af2ca8ce2c4e5a2004d4552ef52a2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/icu_calendar-v2/LICENSE",
+      "sha256": "f367c1b8e1aa262435251e442901da4607b4650e0e63a026f5044473ecfb90f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/icu_calendar_data-v2/LICENSE",
+      "sha256": "f367c1b8e1aa262435251e442901da4607b4650e0e63a026f5044473ecfb90f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/icu_collections-v2/LICENSE",
+      "sha256": "f367c1b8e1aa262435251e442901da4607b4650e0e63a026f5044473ecfb90f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/icu_locale-v2/LICENSE",
+      "sha256": "f367c1b8e1aa262435251e442901da4607b4650e0e63a026f5044473ecfb90f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/icu_locale_core-v2/LICENSE",
+      "sha256": "f367c1b8e1aa262435251e442901da4607b4650e0e63a026f5044473ecfb90f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/icu_locale_data-v2/LICENSE",
+      "sha256": "f367c1b8e1aa262435251e442901da4607b4650e0e63a026f5044473ecfb90f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/icu_provider-v2/LICENSE",
+      "sha256": "f367c1b8e1aa262435251e442901da4607b4650e0e63a026f5044473ecfb90f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/image-v0_25/LICENSE-APACHE",
+      "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/image-v0_25/LICENSE-MIT",
+      "sha256": "c77a4cf9da729987d0fe7ccd811e3bd27393914ddf3d23467c18cc22954513b3"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/indexmap-v2/LICENSE-APACHE",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/indexmap-v2/LICENSE-MIT",
+      "sha256": "ecc269ef87fd38a1d98e30bfac9ba964a9dbd9315c3770fed98d4d7cb5882055"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/itoa-v1/LICENSE-APACHE",
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/itoa-v1/LICENSE-MIT",
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/ixdtf-v0_6/LICENSE",
+      "sha256": "f367c1b8e1aa262435251e442901da4607b4650e0e63a026f5044473ecfb90f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/jxl-v0_4/LICENSE",
+      "sha256": "8405932022a556380c2d8c272eff154a923feb197233f348ce5f7334fb0a5ede"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/jxl_simd-v0_4/LICENSE",
+      "sha256": "8405932022a556380c2d8c272eff154a923feb197233f348ce5f7334fb0a5ede"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/jxl_transforms-v0_4/LICENSE",
+      "sha256": "8405932022a556380c2d8c272eff154a923feb197233f348ce5f7334fb0a5ede"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/lazy_static-v1/LICENSE-APACHE",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/lazy_static-v1/LICENSE-MIT",
+      "sha256": "0621878e61f0d0fda054bcbe02df75192c28bde1ecc8289cbd86aeba2dd72720"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/libc-v0_2/LICENSE-APACHE",
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/libc-v0_2/LICENSE-MIT",
+      "sha256": "123a331b5dbf04c30097fa43b8f858bc85df671fe776de498d01f3d6b7c1f69e"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/libm-v0_2/LICENSE.txt",
+      "sha256": "3823dda7cf046602f4b4e77ec8e227863dc4736037cc85bb33d9f19febe16bb7"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/litemap-v0_8/LICENSE",
+      "sha256": "f367c1b8e1aa262435251e442901da4607b4650e0e63a026f5044473ecfb90f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/llguidance-v1/LICENSE",
+      "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/log-v0_4/LICENSE-APACHE",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/log-v0_4/LICENSE-MIT",
+      "sha256": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/memchr-v2/COPYING",
+      "sha256": "01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/memchr-v2/LICENSE-MIT",
+      "sha256": "0f96a83840e146e43c0ec96a22ec1f392e0680e6c1226e6f3ba87e0740af850f"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/miniz_oxide-v0_8/LICENSE",
+      "sha256": "4108245a1f2df9d4e94df8abed5b4ba0759bb2f9b40a6b939f1be141077ae50b"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/miniz_oxide-v0_8/LICENSE-APACHE.md",
+      "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/miniz_oxide-v0_8/LICENSE-MIT.md",
+      "sha256": "799e9ca9d179295ef372f25d3769cdda7d25bb2668add6a6a1e22d1e4c678b8d"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/miniz_oxide-v0_8/LICENSE-ZLIB.md",
+      "sha256": "0a54e647fe54104658b5e563c04c6f9edf251710e47bce692e0bd990a4ddaa39"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/moxcms-v0_8/LICENSE-APACHE.md",
+      "sha256": "90bf2d659c43045111b65c733ab2a6d4cbcb422a098368c8c58a9ba3db4ed0c5"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/moxcms-v0_8/LICENSE.md",
+      "sha256": "2aa92cada6431e75615e3fe6cb1a9082c98f777d48ae1c087c0da0e37f7b8bff"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/num-complex-v0_4/LICENSE-APACHE",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/num-complex-v0_4/LICENSE-MIT",
+      "sha256": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/num-integer-v0_1/LICENSE-APACHE",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/num-integer-v0_1/LICENSE-MIT",
+      "sha256": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/num-traits-v0_2/LICENSE-APACHE",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/num-traits-v0_2/LICENSE-MIT",
+      "sha256": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/png-v0_18/LICENSE-APACHE",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/png-v0_18/LICENSE-MIT",
+      "sha256": "eaf40297c75da471f7cda1f3458e8d91b4b2ec866e609527a13acfa93b638652"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/potential_utf-v0_1/LICENSE",
+      "sha256": "f367c1b8e1aa262435251e442901da4607b4650e0e63a026f5044473ecfb90f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/primal-check-v0_3/LICENSE-APACHE",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/primal-check-v0_3/LICENSE-MIT",
+      "sha256": "6d3a9431e65e69c73a8923e6517b889d17549b23db406b9ec027710d16af701f"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/pxfm-v0_1/LICENSE-APACHE.md",
+      "sha256": "90bf2d659c43045111b65c733ab2a6d4cbcb422a098368c8c58a9ba3db4ed0c5"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/pxfm-v0_1/LICENSE.md",
+      "sha256": "2aa92cada6431e75615e3fe6cb1a9082c98f777d48ae1c087c0da0e37f7b8bff"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/read-fonts-v0_39/LICENSE-APACHE",
+      "sha256": "a14f7d685a79c0f4fb64aee305527a6d5fa55f2401f4e6d688d7b1301868e6c0"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/read-fonts-v0_39/LICENSE-MIT",
+      "sha256": "8a62fa27ffdccc3df19dce90f8bb3d572e27aecffc1a383d0c2601834dcec434"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/regex-lite-v0_1/LICENSE-APACHE",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/regex-lite-v0_1/LICENSE-MIT",
+      "sha256": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/regex-syntax-v0_8/LICENSE-APACHE",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/regex-syntax-v0_8/LICENSE-MIT",
+      "sha256": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/resb-v0_1/LICENSE",
+      "sha256": "f367c1b8e1aa262435251e442901da4607b4650e0e63a026f5044473ecfb90f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/rustfft-v6/LICENSE-APACHE",
+      "sha256": "2e54cd84a645bea25943c75dd8ae67cb291e66a47a11578333c9b4b3b6b86c85"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/rustfft-v6/LICENSE-MIT",
+      "sha256": "8f5442dfa8e9169045697e386bc91d19f393c939635741fa2a665ec36ca6f0ad"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/ryu-v1/LICENSE-APACHE",
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/ryu-v1/LICENSE-BOOST",
+      "sha256": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/serde-v1/LICENSE-APACHE",
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/serde-v1/LICENSE-MIT",
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/serde_core-v1/LICENSE-APACHE",
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/serde_core-v1/LICENSE-MIT",
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/serde_json-v1/LICENSE-APACHE",
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/serde_json-v1/LICENSE-MIT",
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/serde_json_lenient-v0_2/LICENSE-APACHE",
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/serde_json_lenient-v0_2/LICENSE-MIT",
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/simd-adler32-v0_3/LICENSE.md",
+      "sha256": "42a35170233e83e18856792e748de4c1ce4a63b2afce9a370c89ef3fe23f9f2d"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/skrifa-v0_42/LICENSE-APACHE",
+      "sha256": "a14f7d685a79c0f4fb64aee305527a6d5fa55f2401f4e6d688d7b1301868e6c0"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/skrifa-v0_42/LICENSE-MIT",
+      "sha256": "8a62fa27ffdccc3df19dce90f8bb3d572e27aecffc1a383d0c2601834dcec434"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/smallvec-v1/LICENSE-APACHE",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/smallvec-v1/LICENSE-MIT",
+      "sha256": "0b28172679e0009b655da42797c03fd163a3379d5cfa67ba1f1655e974a2a1a9"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/stable_deref_trait-v1/LICENSE-APACHE",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/stable_deref_trait-v1/LICENSE-MIT",
+      "sha256": "5e05b024f653a5ce199e77cbbbd42fb5553562ec714b819421ed0c3e552a75d7"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/strength_reduce-v0_2/LICENSE-APACHE",
+      "sha256": "2e54cd84a645bea25943c75dd8ae67cb291e66a47a11578333c9b4b3b6b86c85"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/strength_reduce-v0_2/LICENSE-MIT",
+      "sha256": "8f5442dfa8e9169045697e386bc91d19f393c939635741fa2a665ec36ca6f0ad"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/strum-v0_27/LICENSE",
+      "sha256": "8bce3b45e49ecd1461f223b46de133d8f62cd39f745cfdaf81bee554b908bd42"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/symphonia-bundle-flac-v0_6/LICENSE",
+      "sha256": "c76f740d1521b9bed9ca7a04ad526c310493c62621b1341d623b431736533b30"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/symphonia-bundle-mp3-v0_6/LICENSE",
+      "sha256": "c76f740d1521b9bed9ca7a04ad526c310493c62621b1341d623b431736533b30"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/symphonia-codec-pcm-v0_6/LICENSE",
+      "sha256": "c76f740d1521b9bed9ca7a04ad526c310493c62621b1341d623b431736533b30"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/symphonia-codec-vorbis-v0_6/LICENSE",
+      "sha256": "c76f740d1521b9bed9ca7a04ad526c310493c62621b1341d623b431736533b30"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/symphonia-common-v0_6/LICENSE",
+      "sha256": "c76f740d1521b9bed9ca7a04ad526c310493c62621b1341d623b431736533b30"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/symphonia-core-v0_6/LICENSE",
+      "sha256": "c76f740d1521b9bed9ca7a04ad526c310493c62621b1341d623b431736533b30"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/symphonia-metadata-v0_6/LICENSE",
+      "sha256": "c76f740d1521b9bed9ca7a04ad526c310493c62621b1341d623b431736533b30"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/symphonia-v0_6/LICENSE",
+      "sha256": "c76f740d1521b9bed9ca7a04ad526c310493c62621b1341d623b431736533b30"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/temporal_capi-v0_2/LICENSE-Apache",
+      "sha256": "4e6bdc19db64d455dbddc0ee2f53ecba556f0226d4558954b5f02673c7358e59"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/temporal_capi-v0_2/LICENSE-MIT",
+      "sha256": "073d3574ac6389e263360572b331e045dda7ac5cdba239ce5bdb02f299ef47bb"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/temporal_rs-v0_2/LICENSE-Apache",
+      "sha256": "4e6bdc19db64d455dbddc0ee2f53ecba556f0226d4558954b5f02673c7358e59"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/temporal_rs-v0_2/LICENSE-MIT",
+      "sha256": "073d3574ac6389e263360572b331e045dda7ac5cdba239ce5bdb02f299ef47bb"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/thiserror-v2/LICENSE-APACHE",
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/thiserror-v2/LICENSE-MIT",
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/timezone_provider-v0_2/LICENSE-Apache",
+      "sha256": "4e6bdc19db64d455dbddc0ee2f53ecba556f0226d4558954b5f02673c7358e59"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/timezone_provider-v0_2/LICENSE-MIT",
+      "sha256": "073d3574ac6389e263360572b331e045dda7ac5cdba239ce5bdb02f299ef47bb"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/tinystr-v0_8/LICENSE",
+      "sha256": "f367c1b8e1aa262435251e442901da4607b4650e0e63a026f5044473ecfb90f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/toktrie-v1/LICENSE",
+      "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/transpose-v0_2/LICENSE-APACHE",
+      "sha256": "8797ef61538ec5ee9222ebef7ca4e0f3ec5761b145ca9943d358c450efb644dd"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/transpose-v0_2/LICENSE-MIT",
+      "sha256": "5080149357fd0be590bdc10cf92165412bb4d61ce496284d56f2d12874ae3121"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/utf8_iter-v1/LICENSE-APACHE",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/utf8_iter-v1/LICENSE-MIT",
+      "sha256": "3fa4ca83dcc9237839b1bdeb2e6d16bdfb5ec0c5ce42b24694d8bbf0dcbef72c"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/writeable-v0_6/LICENSE",
+      "sha256": "f367c1b8e1aa262435251e442901da4607b4650e0e63a026f5044473ecfb90f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/xml-v1/LICENSE",
+      "sha256": "0dc18d924dc0a5f41172a393012843a5eaaef338e795b3645da9cc3b6068220b"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/yoke-v0_8/LICENSE",
+      "sha256": "f367c1b8e1aa262435251e442901da4607b4650e0e63a026f5044473ecfb90f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/zerofrom-v0_1/LICENSE",
+      "sha256": "f367c1b8e1aa262435251e442901da4607b4650e0e63a026f5044473ecfb90f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/zerotrie-v0_2/LICENSE",
+      "sha256": "f367c1b8e1aa262435251e442901da4607b4650e0e63a026f5044473ecfb90f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/zerovec-v0_11/LICENSE",
+      "sha256": "f367c1b8e1aa262435251e442901da4607b4650e0e63a026f5044473ecfb90f2"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/zmij-v1/LICENSE-MIT",
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "group": "rust-crates",
+      "path": "third_party/rust/chromium_crates_io/vendor/zoneinfo64-v0_3/LICENSE",
+      "sha256": "f367c1b8e1aa262435251e442901da4607b4650e0e63a026f5044473ecfb90f2"
+    },
+    {
+      "group": "skia",
+      "path": "third_party/skia/LICENSE",
+      "sha256": "5f787c1dee3c56547f09ccc2906ab5f5293c4d8dd6c8654e573216c38e908dbd"
+    },
+    {
+      "group": "tflite",
+      "path": "third_party/tflite/src/third_party/xla/LICENSE",
+      "sha256": "43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1"
+    },
+    {
+      "group": "webrtc",
+      "path": "third_party/webrtc/common_audio/third_party/ooura/LICENSE",
+      "sha256": "25b7731b70c77ecd5f3bb19303fbaa99be18860f81d44f71da670fdcd04829db"
+    },
+    {
+      "group": "webrtc",
+      "path": "third_party/webrtc/common_audio/third_party/spl_sqrt_floor/LICENSE",
+      "sha256": "41d791701e3e1c1073470403de7e342442d1e6a2af72681023b13a2f45f2125c"
+    },
+    {
+      "group": "webrtc",
+      "path": "third_party/webrtc/modules/third_party/fft/LICENSE",
+      "sha256": "6fdbabd2c95c5efc6f1e46175278239afb9343120a3022ed0e0cb04267a6aeb3"
+    },
+    {
+      "group": "webrtc",
+      "path": "third_party/webrtc/modules/third_party/g711/LICENSE",
+      "sha256": "b29c8f13f91feb2dab7d6655444369fa9f29c0d7121a52dab90ff97e40343a85"
+    },
+    {
+      "group": "webrtc",
+      "path": "third_party/webrtc/modules/third_party/g722/LICENSE",
+      "sha256": "61862327fd00d6a4deb2c1276577782c2500f4fe103e072018fc369d8e37e876"
+    },
+    {
+      "group": "webrtc_overrides",
+      "path": "third_party/webrtc_overrides/LICENSE",
+      "sha256": "c930f00987a4ee22687c5188f4d3d8230a6aeaf5b2a702b5bc9a9d77c228cad0"
+    },
+    {
+      "group": "mozilla",
+      "path": "url/third_party/mozilla/LICENSE.txt",
+      "sha256": "284545e873c704952e5b1b39d457dd83a3b115a51d9f1eb5175137bd69b8fa1b"
+    },
+    {
+      "group": "mozilla",
+      "header_bytes": 1741,
+      "path": "url/third_party/mozilla/url_parse.cc",
+      "sha256": "c1a4ab27f34fac3c5b8c15441cbdbd55a5f7cef6ffff67d787851854b0318a6f"
+    },
+    {
+      "group": "mozilla",
+      "header_bytes": 143,
+      "path": "url/third_party/mozilla/url_parse.h",
+      "sha256": "5bf9c97b3e5f7cae12e171958c828d9e30fdd22737ab2b2ae77d0148fc0f70de"
+    },
+    {
+      "group": "v8",
+      "path": "v8/LICENSE",
+      "sha256": "6ab33af8774a0f396ee3aeeb761e3229057682d6f9fa7f572e390c2cb3a6e509"
+    },
+    {
+      "group": "v8",
+      "path": "v8/LICENSE.fdlibm",
+      "sha256": "e7115e18444dae09d17f361ddc365fb1d342640fe500796209c63f7c80dfae10"
+    },
+    {
+      "group": "v8",
+      "path": "v8/LICENSE.strongtalk",
+      "sha256": "6a585a9f466654abc8fc0829d56b1bc987e3a073d31faa03bba37d33640a23cd"
+    },
+    {
+      "group": "v8",
+      "path": "v8/LICENSE.v8",
+      "sha256": "4af93c12062c58058378de2397dc1c92bbff9ddfb1d583a01c84127557ce97ca"
+    },
+    {
+      "group": "v8-libm",
+      "path": "v8/third_party/glibc/LICENSE",
+      "sha256": "b634ab5640e258563c536e658cad87080553df6f34f62269a21d554844e58bfe"
+    },
+    {
+      "group": "v8",
+      "path": "v8/third_party/siphash/LICENSE",
+      "sha256": "36ffd9dc085d529a7e60e1276d73ae5a030b020313e6c5408593a6ae2af39673"
+    },
+    {
+      "group": "v8-libm",
+      "header_bytes": 1823,
+      "path": "v8/third_party/glibc/src/sysdeps/ieee754/dbl-64/branred.c",
+      "sha256": "8a21104b079e3d5bc42bc903fdaf9d93bf6dc8b0e0e3030c1b3c8261bf6577c3"
+    },
+    {
+      "group": "v8-libm",
+      "header_bytes": 1948,
+      "path": "v8/third_party/glibc/src/sysdeps/ieee754/dbl-64/s_sin.c",
+      "sha256": "b05c66b322da8bde56fab4ef45bdb44c8e6178494648c89f1eb64272b749d4b4"
+    },
+    {
+      "group": "v8-libm",
+      "header_bytes": 773,
+      "path": "v8/third_party/glibc/src/sysdeps/ieee754/dbl-64/sincostab.c",
+      "sha256": "b0d85d1187a70beb14bf5b274c53706551e9ff29181c9a4a01dd019c8ccde2b7"
+    },
+    {
+      "group": "rust",
+      "path": "external/rust-copyright.txt",
+      "sha256": "172020dbfd5b53a226dfde77616190a48dcff519b0bc0e6deb91a8450782c4af"
+    },
+    {
+      "group": "rust",
+      "path": "external/rust-apache.txt",
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "group": "rust",
+      "path": "external/rust-mit.txt",
+      "sha256": "b71bd43a069ca0641a9ecfe585ca7b3c53b5cc1608f8b68321168698e28b5ea1"
+    },
+    {
+      "group": "debian-gcc-10",
+      "path": "external/gcc-10.txt",
+      "sha256": "719dd73912334e65a64c63fb1f7ccdacf70c27258570de0fb123b33d490eddf5"
+    },
+    {
+      "group": "debian-glibc",
+      "path": "external/glibc.txt",
+      "sha256": "40c7e1f2118531f038ca22999bd976901254e1bc5cd1b0f0211bdd064c599987"
+    },
+    {
+      "group": "debian-libffi",
+      "path": "external/libffi.txt",
+      "sha256": "7258c8acc378030d8dbe1fcdf394e915769fa31dcbaf3d2991d9a79891f3bcdc"
+    },
+    {
+      "group": "gcc-exception",
+      "path": "external/GCC-COPYING.RUNTIME",
+      "sha256": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74"
+    },
+    {
+      "group": "lgpl-2",
+      "path": "external/COPYING.LIB-2.0",
+      "sha256": "681e386e44a19d7d0674b4320272c90e66b6610b741e7e6305f8219c42e85366"
+    },
+    {
+      "group": "ffmpeg",
+      "path": "third_party/ffmpeg/COPYING.LGPLv2.1",
+      "sha256": "246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30"
+    },
+    {
+      "group": "dav1d",
+      "path": "third_party/dav1d/libdav1d/doc/PATENTS",
+      "sha256": "335eca574598bf4ca181b12f708d6669e5a5e78c8e1513e5b35fa1f03901484b"
+    },
+    {
+      "group": "opus",
+      "path": "third_party/opus/src/LICENSE_PLEASE_READ.txt",
+      "sha256": "7efb4989e0cd1b256229bdf2f09300c5d14e35db0e7476bfb87fac243498273d"
+    },
+    {
+      "group": "libunwind",
+      "path": "third_party/rust-toolchain/lib/rustlib/src/rust/src/llvm-project/libunwind/LICENSE.TXT",
+      "sha256": "b5efebcaca80879234098e52d1725e6d9eb8fb96a19fce625d39184b705f7b6d"
+    }
+  ],
+  "notices": {
+    "angle": {
+      "license": "Upstream notices",
+      "name": "ANGLE · Volk, xxHash",
+      "sha256": "725e1324e9fd296a0adf4340d7fcf4d1a5aed3c5ef6157f7a41554fe1dfea3d1",
+      "url": "https://chromium.googlesource.com/chromium/src/+/d3091a1912a6669eb7bf4afac17352c9c314b04d/"
+    },
+    "blink": {
+      "license": "Upstream notices",
+      "name": "Blink · Mozilla & WebKit file notices",
+      "sha256": "ae9f7b1f2465ac512a22d96132e9d7e9e9b6216e820ccd8020c286df5223b0af",
+      "url": "https://chromium.googlesource.com/chromium/src/+/d3091a1912a6669eb7bf4afac17352c9c314b04d/"
+    },
+    "boringssl": {
+      "license": "Upstream notices",
+      "name": "BoringSSL · Fiat",
+      "sha256": "2f37bb2b50e53081fa8791520d65d5b85c6f4053c54b97abcbb0874b07aece62",
+      "url": "https://chromium.googlesource.com/chromium/src/+/d3091a1912a6669eb7bf4afac17352c9c314b04d/"
+    },
+    "dav1d": {
+      "license": "Upstream notices",
+      "name": "dav1d · AOMedia Patent License",
+      "sha256": "9619af9f1d3a09f2134f4e81f91b78b40e7b91abc20f8450ed681fa7d419f423",
+      "url": "https://chromium.googlesource.com/chromium/src/+/d3091a1912a6669eb7bf4afac17352c9c314b04d/"
+    },
+    "debian-gcc-10": {
+      "license": "Upstream notices",
+      "name": "Debian · gcc-10",
+      "sha256": "a18c9340f28859f9d570f0c65bbbad848b5bf235b02489b9d57c644271f1477a",
+      "url": "https://sources.debian.org/src/gcc-10/"
+    },
+    "debian-glibc": {
+      "license": "Upstream notices",
+      "name": "Debian · glibc",
+      "sha256": "590dfd347358efe44c19071a2d51355f16d8ec0c06863f058f049738a891f03d",
+      "url": "https://sources.debian.org/src/glibc/"
+    },
+    "debian-libffi": {
+      "license": "Upstream notices",
+      "name": "Debian · libffi",
+      "sha256": "27837508d26b330827fe6acf23c8981f620508c2ce98601e5efc99a2c2be8d90",
+      "url": "https://sources.debian.org/src/libffi/"
+    },
+    "ffmpeg": {
+      "license": "Upstream notices",
+      "name": "FFmpeg · LGPL 2.1",
+      "sha256": "3e09808e421dd4bad3a6ac0c4931d3d546852639d63869f96bccef7e243072c1",
+      "url": "https://chromium.googlesource.com/chromium/src/+/d3091a1912a6669eb7bf4afac17352c9c314b04d/"
+    },
+    "gcc-exception": {
+      "license": "Upstream notices",
+      "name": "GCC Runtime Library Exception",
+      "sha256": "2fe6c94932aa4de929f83653e09bd6296b84becbf3b6620008ec43ea88d02f19",
+      "url": "https://chromium.googlesource.com/chromium/src/+/d3091a1912a6669eb7bf4afac17352c9c314b04d/"
+    },
+    "lgpl-2": {
+      "license": "Upstream notices",
+      "name": "GNU Library General Public License 2.0",
+      "sha256": "b02b000d8fa22755b1bb5eb3818a43712bc57e603ddd3852b0c7c6136cebcdd1",
+      "url": "https://chromium.googlesource.com/chromium/src/+/d3091a1912a6669eb7bf4afac17352c9c314b04d/"
+    },
+    "libaom": {
+      "license": "Upstream notices",
+      "name": "libaom · fastfeat, vector",
+      "sha256": "6ce7f91b73395c3dfdd501c63c42dca1cc8783afb952996725f3be6b90a16c86",
+      "url": "https://chromium.googlesource.com/chromium/src/+/d3091a1912a6669eb7bf4afac17352c9c314b04d/"
+    },
+    "libc++": {
+      "license": "Upstream notices",
+      "name": "LLVM libc++",
+      "sha256": "a3d9ae73cb98de7c9e2a051d0c42081160471f87ebfe006b16aeb1d1a0778a53",
+      "url": "https://chromium.googlesource.com/chromium/src/+/d3091a1912a6669eb7bf4afac17352c9c314b04d/"
+    },
+    "libc++abi": {
+      "license": "Upstream notices",
+      "name": "LLVM libc++abi",
+      "sha256": "a6587fe0359429080b494473ff36b0c2b981525c4576544229ed53d8eed163af",
+      "url": "https://chromium.googlesource.com/chromium/src/+/d3091a1912a6669eb7bf4afac17352c9c314b04d/"
+    },
+    "libdrm": {
+      "license": "Upstream notices",
+      "name": "libdrm · xf86drm",
+      "sha256": "57902effd01b0c683ac1ab94df7557b9be12a300a57587b0eb535c3d7f6851f3",
+      "url": "https://chromium.googlesource.com/chromium/src/+/d3091a1912a6669eb7bf4afac17352c9c314b04d/"
+    },
+    "libunwind": {
+      "license": "Upstream notices",
+      "name": "LLVM libunwind · Rust",
+      "sha256": "ca7c7e89aafc5c5bb78e28c363092feb59d60950ddd7e605f28c0505e9884b8f",
+      "url": "https://chromium.googlesource.com/chromium/src/+/d3091a1912a6669eb7bf4afac17352c9c314b04d/"
+    },
+    "mozilla": {
+      "license": "Upstream notices",
+      "name": "Mozilla · NSPR, URL, HTTP, cookies, certificates",
+      "sha256": "6344af34dbb9d0761406987dd293b598368051e0d3c5cfaeb252c1ae2d822e3f",
+      "url": "https://chromium.googlesource.com/chromium/src/+/d3091a1912a6669eb7bf4afac17352c9c314b04d/"
+    },
+    "opus": {
+      "license": "Upstream notices",
+      "name": "Opus · IETF patent disclosures",
+      "sha256": "4682e70660de1e6507ed70f4ba1b3cd09600feb5f281e941e782af4b3dc927b9",
+      "url": "https://chromium.googlesource.com/chromium/src/+/d3091a1912a6669eb7bf4afac17352c9c314b04d/"
+    },
+    "protobuf": {
+      "license": "Upstream notices",
+      "name": "Protobuf · utf8_range",
+      "sha256": "5ee77a3300540afd21cfdd2fab2d2ed44d4f5e50bb7685a4b8fc2e7fd0a7bfcf",
+      "url": "https://chromium.googlesource.com/chromium/src/+/d3091a1912a6669eb7bf4afac17352c9c314b04d/"
+    },
+    "rust": {
+      "license": "Upstream notices",
+      "name": "Rust 1.96.0",
+      "sha256": "c3017d775cf5aefc7f56881fcacf56063935236860f786e3d47f2ea64b8f10ad",
+      "url": "https://github.com/rust-lang/rust/tree/4c4205163abcbd08948b3efab796c543ba1ea687"
+    },
+    "rust-crates": {
+      "license": "Upstream notices",
+      "name": "Rust crates · Chromium",
+      "sha256": "8a5bf4aa215d785eb049e81dfacec6b08665483e31e701d632c31f23d600cf7a",
+      "url": "https://chromium.googlesource.com/chromium/src/+/d3091a1912a6669eb7bf4afac17352c9c314b04d/"
+    },
+    "rust-std": {
+      "license": "Upstream notices",
+      "name": "Rust standard library · dependencies",
+      "sha256": "2c992f1cfe1378b520328f9f3980e4cb51b0e65f13dfb9743114f631ed70d795",
+      "url": "https://chromium.googlesource.com/chromium/src/+/d3091a1912a6669eb7bf4afac17352c9c314b04d/"
+    },
+    "skia": {
+      "license": "Upstream notices",
+      "name": "Skia",
+      "sha256": "367c3f3d3fef579a8d31c5c0fa6ad8d8f1fc83152df8739f7e5c1c10fc4e8fb1",
+      "url": "https://chromium.googlesource.com/chromium/src/+/d3091a1912a6669eb7bf4afac17352c9c314b04d/"
+    },
+    "tflite": {
+      "license": "Upstream notices",
+      "name": "TensorFlow Lite · XLA",
+      "sha256": "d530ec0aa064a02b1de8ab864cc7a9de9274b75514e7311e696995c59ef9be20",
+      "url": "https://chromium.googlesource.com/chromium/src/+/d3091a1912a6669eb7bf4afac17352c9c314b04d/"
+    },
+    "v8": {
+      "license": "Upstream notices",
+      "name": "V8 · Strongtalk, fdlibm, SipHash",
+      "sha256": "56f0ff53488d2ed39fa1def83ccd939f965087e66388fc4571e69a83b5cbfdd4",
+      "url": "https://chromium.googlesource.com/chromium/src/+/d3091a1912a6669eb7bf4afac17352c9c314b04d/"
+    },
+    "v8-libm": {
+      "license": "Upstream notices",
+      "name": "V8 · glibc libm",
+      "sha256": "1908b8643369a2502a8328145e8583a1fb651cb61154fb278156dda9109326e7",
+      "url": "https://chromium.googlesource.com/chromium/src/+/d3091a1912a6669eb7bf4afac17352c9c314b04d/"
+    },
+    "webrtc": {
+      "license": "Upstream notices",
+      "name": "WebRTC · Ooura, FFT, G.711, G.722, SPL",
+      "sha256": "5affdc2958d09e3e92ffee9eb60ed78e25ce158d669141b0ce93b5e3fe9abc1b",
+      "url": "https://chromium.googlesource.com/chromium/src/+/d3091a1912a6669eb7bf4afac17352c9c314b04d/"
+    },
+    "webrtc_overrides": {
+      "license": "Upstream notices",
+      "name": "WebRTC overrides",
+      "sha256": "a23c5759aba34bc115821aa0ba98d5cfa4c7317f4451a080d1212cc62f55c2da",
+      "url": "https://chromium.googlesource.com/chromium/src/+/d3091a1912a6669eb7bf4afac17352c9c314b04d/"
+    }
+  },
+  "reviewed_objects": "ce80fef4693b580b47e69eb547c7ff1547880fea6249dcf7d3f92e7b8c954b74"
+}

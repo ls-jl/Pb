@@ -40,6 +40,7 @@ VALIDATION_SOURCES = ('chromium/build_miniapp.py','chromium/diagnostic_gpu_polic
     'chromium/frame_clock_policy.py','chromium/repaint_policy.py','chromium/kms_completion_policy.py','chromium/parent_surface_policy.py','chromium/tile_raster_policy.py',
     'chromium/gbm_allocation_trace.py','chromium/rga_output_policy.py','chromium/browser_pm_inputs.py',
     'chromium/package_launch.py','chromium/package_inputs.py','chromium/pinyin_inputs.py','chromium/pb_legal.py',
+    'chromium/linked_notices.py','licenses/chromium-linked/review.json',
     'chromium/build_paths.py','chromium/media_inputs.py',
     'chromium/webgl_sync_policy.py','chromium/mali_experiment.py','chromium/system_heap_inputs.py')
 validation_inputs = {name:hashlib.sha256((PROJECT/name).read_bytes()).hexdigest() for name in VALIDATION_SOURCES}

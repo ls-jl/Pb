@@ -256,6 +256,8 @@ def digest(path):
 
 binary_hash = digest(output / engine)
 engine_notices = None
+if engine == 'pen_browser' and not args.engine_notices:
+    parser.error('Pen Browser requires --engine-notices with reviewed link inputs')
 if args.engine_notices:
     if engine != 'pen_browser':
         raise ValueError('Engine notice bundle requires the production Pen Browser')
@@ -315,6 +317,9 @@ if browser_pm_inputs:
     launcher_inputs.update(pm_binding_inputs())
     launcher_inputs['browser_pm_diagnostic'] = browser_pm_inputs
 launcher_inputs['engine_notice_policy'] = digest(project/'chromium/engine_notice_bundle.py')
+if engine == 'pen_browser':
+    launcher_inputs['linked_notice_policy'] = digest(project/'chromium/linked_notices.py')
+    launcher_inputs['linked_notice_review'] = digest(project/'licenses/chromium-linked/review.json')
 launcher_inputs['public_archive_policy'] = digest(project/'scripts/verify_public_archive.py')
 if not cpu_clean:
     launcher_inputs['mali_verifier'] = digest(project/('chromium/mali_experiment.py' if args.mali_experiment else 'scripts/verify_mali_runtime.mjs'))

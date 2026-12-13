@@ -197,6 +197,9 @@ def run(source, root, output, metadata_profile=None):
                 path = stage / 'original-notices' / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes((source / name).read_bytes())
+            if engine['kind'] == 'completed_engine_build_v1':
+                from linked_notices import supplement
+                supplement(source, stage, report)
             for path in stage.rglob('*'):
                 if path.is_file():
                     report['outputs'][path.relative_to(stage).as_posix()] = digest(path)

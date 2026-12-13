@@ -389,13 +389,29 @@ Y07 screen loses throughput; ordinary GPU tiles remain default. See the
 [source-bound result and limits](../tools/CHROMIUM_TILE_RASTER_STATUS.md).
 
 For a source/build-bound engine notice bundle, first run
-`python3 engine_license_audit.py --metadata-profile licenses/engine-metadata-d309-native-ota-ui.json`
+`python3 engine_license_audit.py --metadata-profile licenses/engine-metadata-d309-legal121.json`
 from this directory with fresh `--output` and `--report` destinations. Pass that
 output to assembly as `--engine-notices <bundle-directory>`. Assembly validates
 before staging and again before publishing; runtime and AMR checks bind the
 same original notices, engine and resource pack. Do not copy a different build's
 bundle or edit an immutable runtime in place. See the
 [actual packaged evidence](../tools/CHROMIUM_ENGINE_NOTICE_STATUS.md).
+
+For new Pen Browser builds the bundle is required. Keep the original build
+tree, including thin archives and object files, until the audit completes.
+The [link review](../licenses/chromium-linked/review.json) pins the GN catalog,
+link graph, third-party compilation units, external notices and exact per-group
+output. From the repository root, compare the candidate printed by
+`python3 -B scripts/review_link_notices.py <delivery>/intermediates <chromium-src>`
+against that file. The input is the [reviewed object map](../docs/licensing/intermediates-3e75a927.md)
+and its sibling portable/original-notices. The external originals come from
+the same delivery's Rust and Debian copyright inventories and the LGPL 2.0
+and GCC runtime exception supplement. Preserve exact bytes.
+Review new sources, nested grants and file headers before changing pins;
+never regenerate them automatically during packaging. Archive membership
+is not evidence that every member survived dead-code elimination. This
+check does not replace linker traces, corresponding source or relink tests.
+
 The historical `gpu-private` variant name is not a blanket ban on Mali
 redistribution; current development packages still lack independent full-release
 and security acceptance, even when their engine and Mali notice checks pass.

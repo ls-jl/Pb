@@ -100,15 +100,22 @@ def legal_assets(project, runtime_paths, read_runtime):
 
     if ENGINE+'notice-manifest.json' in runtime_paths:
         engine = json.loads(read_runtime(ENGINE+'notice-manifest.json'))
+        from linked_notices import PREFIX as LINKED, verify_review
+        verify_review(engine)
         for component in engine['components']:
             for file in component['files']:
                 path = ENGINE+'original-notices/'+relative(file)
                 if path not in runtime_paths:
                     raise ValueError('Missing engine notice: '+path)
                 label = component['name']+' · '+component['license']
+                if file.startswith(LINKED):
+                    label = component['name']+' · 补充声明 / Notices'
                 if len(component['files']) > 1:
                     label += ' / '+file.rsplit('/',1)[-1]
-                add('third-party', label, read_runtime(path),
+                content = read_runtime(path)
+                if file.startswith(LINKED) and hashlib.sha256(content).hexdigest() != engine['license_files'][file]['sha256']:
+                    raise ValueError('Changed linked license text: '+file)
+                add('third-party', label, content,
                     identity=component.get('directory', '')+':'+component['name']+':'+file)
     for path in sorted(runtime_paths):
         if (not path.startswith(('licenses/', 'share/licenses/')) or path.startswith(ENGINE)

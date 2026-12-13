@@ -20,7 +20,7 @@ def digest(path):
         return hashlib.file_digest(f, 'sha256').hexdigest()
 
 
-def edges(out, wanted):
+def edges(out, wanted, *, generators=True):
     # GN emits explicit rules in subninjas. Do not include host toolchains or
     # implicit build ordering edges in the archive member list.
     result = {}
@@ -32,7 +32,7 @@ def edges(out, wanted):
                 if not raw.startswith(b'build '):
                     continue
                 targets, _, rule = raw[6:].decode('utf-8', 'surrogateescape').partition(': ')
-                members = [n for n in targets.split() if n in wanted or n.startswith('gen/')]
+                members = [n for n in targets.split() if n in wanted or (generators and n.startswith('gen/'))]
                 if not members:
                     continue
                 fields = rule.partition(' |')[0].split()

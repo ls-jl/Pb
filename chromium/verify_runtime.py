@@ -24,6 +24,8 @@ from runtime_policy import verify_distribution
 from encoder_inputs import runtime_encoder_library
 import runtime_assets
 verify_provenance(manifest)
+if manifest.get('engine') == 'pen_browser' and not manifest.get('engine_notices'):
+    raise ValueError('Missing Pen Browser linked notices')
 variant = verify_distribution(runtime,manifest,diagnostic_gpu=args.diagnostic_gpu,mali_experiment=args.mali_experiment)
 runtime_assets.verify_runtime(runtime, manifest)
 verify_runtime_media(manifest)

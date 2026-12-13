@@ -51,6 +51,14 @@ old copies or the MV3 engine and store inside Pb.
 
 ## Chromium And Its Dependencies
 
+New Pen Browser bundles supplement GN's inventory with
+[reviewed link inputs](licenses/chromium-linked/review.json). The runtime
+retains original texts and file notices under
+`share/licenses/chromium-engine/original-notices/pb-linked/`. They appear
+under `pb://licenses/third-party/` as supplemental notices. These include
+the separate dav1d patent text and Opus IETF references; they do not grant
+blanket patent rights. See the [codec review](docs/licensing/codec-patents.md).
+
 For the 1.2.1 build identified by SHA256 beginning `3c1a49d7`, see
 [source and relink records](docs/licensing/linked-source-3c1a49d7.md) and the
 [Mali combination decision](docs/licensing/mali-combination-3c1a49d7.md).
