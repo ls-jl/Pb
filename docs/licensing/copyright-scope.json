@@ -476,7 +476,7 @@
     },
     "AGENTS.md": {
       "group": "documentation",
-      "sha256": "fd0a5a7e72d155482afcf61b60bee4cb287be88c2457448eb02e8ecf5dca483a"
+      "sha256": "996e1a45f0afdfe218e73d7c6ba660add33d4b4bae9ffe6d9b1ce29141157806"
     },
     "CLA.md": {
       "group": "documentation",
@@ -520,11 +520,11 @@
     },
     "README.en.md": {
       "group": "documentation",
-      "sha256": "4f654103d45f297fb9d45605a755d65b9ef5eb6cca251160b4182b841b06215d"
+      "sha256": "1d3bafb4b6bdc612e2eedc3e7883afea2464abfd9363f7fb25d90bdbfdee7af6"
     },
     "README.md": {
       "group": "documentation",
-      "sha256": "caf3e8b3bde19f57f7d735988dbf045340c354ae41c5a5ce4e54cd0ec342b0e9"
+      "sha256": "6ede3da314444d9abbbc519764abccf7267113eee8312b6bcac42c9bd28526c3"
     },
     "REUSE.toml": {
       "group": "project-notices",
@@ -596,7 +596,7 @@
     },
     "chromium/assemble_runtime.py": {
       "group": "pb-original",
-      "sha256": "7f5b408e24e4ab75e067b17b2b7ac1f77ac8578084df0302618f29da99fc4932"
+      "sha256": "1b38cd395b54e64714f8a3d7d3457db4e0350d75def1d5333f8979951b6b2499"
     },
     "chromium/baseline.json": {
       "group": "provenance",
@@ -628,7 +628,7 @@
     },
     "chromium/build_miniapp.py": {
       "group": "pb-tools-unreviewed",
-      "sha256": "1ecaa157853c0ff8339c06cf618f7a2f84bff33594ee9c5d4ef3293d33d38d32"
+      "sha256": "0006a400101a22e6e6e58a5738b66fe3b8ea1d84dd657618d87b298024b18f45"
     },
     "chromium/build_mpp_codec_probe.py": {
       "group": "pb-tools-unreviewed",
@@ -2802,7 +2802,7 @@
     },
     "chromium/package_launch.py": {
       "group": "pb-tools-unreviewed",
-      "sha256": "60ccbaeddf7cc33b855834f606d64ec9eff319982bb25eac12994082ce52c2a0"
+      "sha256": "9bcc964512ade9a10e6ddb0582b6b760c67082ba157b974d3fe6ec9d42291cc7"
     },
     "chromium/parent_surface_policy.py": {
       "group": "pb-tools-unreviewed",
@@ -5664,7 +5664,7 @@
     },
     "chromium/tests/launch_archive_fixture.py": {
       "group": "pb-tests-unreviewed",
-      "sha256": "5e86acf83ab2f79c0d5815e14b485797e47ef76ccb8a0e50f7a6090fee09af96"
+      "sha256": "edf49e18d69fa1bda6ea28fa0c07e3776ace9b2de0ddcd45a15c34b89451d9fc"
     },
     "chromium/tests/launch_diag_offline_actor.c": {
       "group": "pb-original",
@@ -10870,7 +10870,7 @@
     },
     "jsapi/src/jsapi_browser/JSBrowser.cpp": {
       "group": "pb-candidate-unreviewed",
-      "sha256": "b6bb6937280e4ab0846c536485395b4aaa1c91ce197af56cf7501f77bc31748c"
+      "sha256": "0c1b243a5eefba765e71b2a54fa258790d9315e3004a2de2295f8aaae7f6edce"
     },
     "jsapi/src/jsapi_browser/JSBrowserModule.cpp": {
       "group": "pb-candidate-unreviewed",
@@ -10950,7 +10950,7 @@
     },
     "licenses/mali/README.md": {
       "group": "vendor-notices",
-      "sha256": "15b40a73d5ee0161c3857776bafd29bb806e6d2b7eaa9337015de6cfcd864d7b"
+      "sha256": "91f9ee4685d7a2e5fc274b669a98b0498360dea5e93c6f15166f7a8fa6744ae0"
     },
     "licenses/mali/candidates/g29p1-gles/source.json": {
       "group": "provenance",
@@ -11210,7 +11210,7 @@
     },
     "scripts/test_browser_entry.mjs": {
       "group": "pb-tests-unreviewed",
-      "sha256": "503199b5997ca8bbaf4672037e864dbc339d2fe76ad919ec5283c9cea885e425"
+      "sha256": "673f25f7cb7b53515d188432943a90e2557f9bb7c017da4416cef455b9eff5e0"
     },
     "scripts/test_browser_foreground.mjs": {
       "group": "pb-tests-unreviewed",
@@ -11326,7 +11326,7 @@
     },
     "scripts/test_public_archive_policy.py": {
       "group": "pb-tests-unreviewed",
-      "sha256": "70e9762dbc4eaad61445a0ca168c5399c196f0ffe7cb74166eac3d3f4ce57add"
+      "sha256": "b737fb6140a24ca7981d3c9577876e6308b86149f55dbf33f05e59e5d0500fdd"
     },
     "scripts/test_sanitizers.sh": {
       "group": "pb-tests-unreviewed",
@@ -11370,7 +11370,7 @@
     },
     "scripts/verify_public_archive.py": {
       "group": "pb-tools-unreviewed",
-      "sha256": "c32c88ad32fc4ef95c6feaa79be822f647cac008cf3788358e4f047fa46a6005"
+      "sha256": "f42b943809a8906e3e6fea82a8716f38296f7986d61f51ddf5b802da9e0b45d6"
     },
     "src/app.js": {
       "group": "pb-candidate-unreviewed",
@@ -12674,7 +12674,7 @@
     },
     "src/pages/index/entry.vue": {
       "group": "pb-candidate-unreviewed",
-      "sha256": "e775b5320db0ca7a850190a73f3e623e3cb92da6eba001cb02013b89a3802a23"
+      "sha256": "418749bba4ad2b8fe7446f492feb3668418d3a0d2edd138c7ebe5ed5d331e56b"
     },
     "src/pages/index/index.js": {
       "group": "pb-candidate-unreviewed",
@@ -14142,7 +14142,7 @@
     },
     "tools/CHROMIUM_PUBLIC_STARTUP_POLICY_STATUS.md": {
       "group": "documentation",
-      "sha256": "99e66a27b19c0ad6f0b7949d7b68ffeb7a3d338e33619280a26799db04667f22"
+      "sha256": "7a8d719f649dcf06cf875fadbfc2bdfff4c2793211341fa360b1429854e64504"
     },
     "tools/CHROMIUM_READINESS_COPY_STATUS.md": {
       "group": "documentation",

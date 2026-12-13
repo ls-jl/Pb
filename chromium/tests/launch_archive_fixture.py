@@ -244,6 +244,9 @@ def seal_launch_fixture(archive, receipt, *, runtime=None, manifest=None, jsapi=
     manifest.setdefault('version', launch.package_metadata()['version'])
     manifest.setdefault('props', {}).setdefault('browser_engine', 'chromium')
     manifest['props'].setdefault('browser_keyboard_renderer', 'chromium')
+    manifest['props'].setdefault('development_no_sandbox', True)
+    manifest['props'].setdefault('browser_distribution_target',
+        'mali-only' if runtime['distribution_variant'] == 'gpu-private' else 'generic')
     entries['manifest.json'] = json.dumps(manifest).encode()
     entries[RUNTIME_MANIFEST_PATH] = json.dumps(runtime).encode()
     entries[JSAPI_PATH] = jsapi if jsapi is not None else entries.get(JSAPI_PATH,

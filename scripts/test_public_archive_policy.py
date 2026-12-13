@@ -56,7 +56,7 @@ def runtime_fixture(mali=None):
 
 
 def startup_fixture():
-    return dict(props=dict(browser_engine='chromium', development_no_sandbox=False,
+    return dict(props=dict(browser_engine='chromium', development_no_sandbox=False, browser_distribution_target='generic',
         browser_diagnostics=False, browser_diagnostic_capture=False, browser_test_url='',
         browser_diagnostic_timeout_seconds=0, browser_gpu_startup_override=''))
 
@@ -73,6 +73,10 @@ def write_runtime(path, payload, manifest, startup=...):
         archive.writestr(policy.MANIFEST, json.dumps(manifest))
         if startup is ...:
             startup = startup_fixture()
+            startup['props']['browser_distribution_target'] = (
+                'mali-only' if manifest['distribution_variant'] == 'gpu-private' else 'generic')
+        archive.writestr('index.js', 'fixture: startupNotice acknowledgeNotice mali-only '
+                         '未启用 Chromium 沙箱 仅适用于采用 Arm 授权 Mali GPU 的设备')
         if startup is not None:
             archive.writestr(policy.APP_MANIFEST, startup if isinstance(startup,bytes) else json.dumps(startup))
 
@@ -125,9 +129,33 @@ class PublicArchivePolicyTests(ArchiveTestCase):
         self.assertEqual(result['archive_sha256'], hashlib.sha256(self.archive.read_bytes()).hexdigest())
         self.assertEqual(result['scope'], 'archive-integrity-and-declared-release-gates')
 
+    def test_disclosed_sandbox_status_is_not_release_acceptance(self):
+        payload, manifest = runtime_fixture()
+        manifest['sandbox_accepted'] = False
+        startup = startup_fixture()
+        startup['props']['development_no_sandbox'] = True
+        write_runtime(self.archive, payload, manifest, startup)
+        report = policy.inspect_archive(self.archive)
+        self.assertTrue(report['public_policy_passed'])
+        self.assertFalse(report['sandbox_accepted'])
+        self.assertFalse(report['miniapp_startup']['safe_configuration'])
+        self.assertIn('Chromium sandbox disabled', report['warnings'])
+        with zipfile.ZipFile(self.archive) as archive:
+            with self.assertRaisesRegex(ValueError, 'first-run entry'):
+                policy.check_disclosure(archive, {}, manifest, report['miniapp_startup'], report)
+        with zipfile.ZipFile(self.archive,'w') as archive:
+            archive.writestr('index.js', 'startupNotice acknowledgeNotice Chromium')
+            with self.assertRaisesRegex(ValueError, 'first-run disclosure'):
+                policy.check_disclosure(archive, {'index.js':archive.getinfo('index.js')},
+                                        manifest, report['miniapp_startup'], report)
+        startup['props']['browser_distribution_target'] = 'mali-only'
+        write_runtime(self.archive, payload, manifest, startup)
+        with self.assertRaisesRegex(ValueError, 'distribution target'):
+            policy.inspect_archive(self.archive)
+
     def test_incomplete_declared_gates_stay_blocked(self):
         payload, manifest = runtime_fixture()
-        for changes in ({'release_accepted': False}, {'sandbox_accepted': False},
+        for changes in ({'release_accepted': False},
                         {'public_delivery_blocked': 'source audit incomplete'},
                         {'platform': {'available': 'cooperative', 'hardware_accepted': False}}):
             with self.subTest(changes=changes):
@@ -178,7 +206,7 @@ class PublicArchivePolicyTests(ArchiveTestCase):
         write_runtime(self.archive,payload,manifest,startup)
         with zipfile.ZipFile(self.archive,'a') as archive:
             archive.writestr('src/app.json',json.dumps(startup_fixture()))
-        self.assertIn('MiniApp enables development no-sandbox launch',policy.inspect_archive(self.archive)['blockers'])
+        self.assertIn('development no-sandbox',policy.inspect_archive(self.archive)['blockers'][0])
 
     def test_release_flags_do_not_replace_engine_notices(self):
         payload, manifest = runtime_fixture()
@@ -404,8 +432,15 @@ class PublicArchivePolicyTests(ArchiveTestCase):
         write_runtime(self.archive, payload, manifest)
         result = subprocess.run(['node', str(PROJECT / 'scripts/verify_public_archive.mjs'),
                                  str(self.archive), '--json'], text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)['warnings'], ['Sandbox acceptance unverified'])
+        manifest['release_accepted'] = False
+        write_runtime(self.archive, payload, manifest)
+        result = subprocess.run(['node', str(PROJECT / 'scripts/verify_public_archive.mjs'),
+                                 str(self.archive), '--json'], text=True, capture_output=True)
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertEqual(json.loads(result.stdout)['blockers'], ['Public sandbox acceptance incomplete'])
+        self.assertTrue(json.loads(result.stdout)['blockers'])
+        manifest['release_accepted'] = True
         manifest['sandbox_accepted'] = True
         write_runtime(self.archive, payload, manifest)
         passed = subprocess.run(['node', str(PROJECT / 'scripts/verify_public_archive.mjs'),
@@ -444,7 +479,7 @@ class LicensedMaliArchiveTests(ArchiveTestCase):
         self.assertEqual(result['mali_redistribution'], manifest['mali_redistribution'])
         self.assertFalse(result['mali_redistribution']['kernel_modules_covered'])
 
-    def test_licensed_gpu_still_needs_separate_security_hardware_and_source_acceptance(self):
+    def test_licensed_gpu_still_needs_hardware_and_source_acceptance(self):
         payload, manifest = self.gpu_fixture()
         manifest.update(release_accepted=False, sandbox_accepted=False,
                         platform={'available': 'cooperative', 'hardware_accepted': False},
@@ -452,7 +487,8 @@ class LicensedMaliArchiveTests(ArchiveTestCase):
         write_runtime(self.archive, payload, manifest)
         result = policy.inspect_archive(self.archive, mali_stage=MALI_STAGE)
         self.assertFalse(result['public_policy_passed'])
-        self.assertEqual(len(result['blockers']), 4)
+        self.assertEqual(len(result['blockers']), 3)
+        self.assertFalse(result['sandbox_accepted'])
         self.assertEqual(result['mali_redistribution']['grant'], 'conditional-redistribution')
 
     def test_rehashed_tampered_payload_and_forged_authorization_are_rejected(self):

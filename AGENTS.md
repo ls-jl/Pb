@@ -94,4 +94,7 @@ planes/modules after testing; report offline cases as pending.
 Keep commits imperative and scoped. Include test results, device evidence and
 remaining limitations in PRs. Never commit credentials, device logs, AMRs, ELF/KO
 payloads, caches or SDKs. Preserve upstream notices byte-for-byte. Private hosting
-does not waive public licensing or sandbox release requirements.
+does not waive public licensing requirements. Report sandbox status separately:
+an explicitly disclosed no-sandbox build is a project release warning, not
+sandbox acceptance. Preserve README and first-run risk notices, and target
+driver-bearing AMRs only to licensed Mali devices, including on CPU fallback.

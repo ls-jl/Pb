@@ -222,13 +222,14 @@ def verify_startup_configuration(archive, files):
     props = config['props']
     require(props.get('browser_engine') == 'chromium', 'MiniApp startup does not select Chromium')
     rules = (
-        ('development_no_sandbox', bool, False, 'MiniApp enables development no-sandbox launch'),
         ('browser_diagnostics', bool, False, 'MiniApp enables browser diagnostics'),
         ('browser_diagnostic_capture', bool, False, 'MiniApp enables diagnostic DRM capture'),
         ('browser_test_url', str, '', 'MiniApp configures a diagnostic startup URL'),
         ('browser_diagnostic_timeout_seconds', int, 0, 'MiniApp enables a diagnostic lifetime deadline'),
         ('browser_gpu_startup_override', str, '', 'MiniApp enables a diagnostic GPU startup override'),
     )
+    require(type(props.get('development_no_sandbox')) is bool,
+            'Missing or invalid MiniApp startup property: development_no_sandbox')
     blockers = []
     for name, expected_type, expected, message in rules:
         require(type(props.get(name)) is expected_type, 'Missing or invalid MiniApp startup property: ' + name)
@@ -241,13 +242,44 @@ def verify_startup_configuration(archive, files):
                 test_url_configured=bool(props['browser_test_url']),
                 diagnostic_timeout_seconds=props['browser_diagnostic_timeout_seconds'],
                 gpu_startup_override_configured=bool(props['browser_gpu_startup_override']),
-                safe_configuration=not blockers, scope='launch-configuration-not-sandbox-approval'), blockers
+                distribution_target=props.get('browser_distribution_target'),
+                safe_configuration=not blockers and not props['development_no_sandbox'],
+                scope='launch-configuration-not-sandbox-approval'), blockers
+
+
+def check_disclosure(archive, files, manifest, startup, result):
+    # A project release is not sandbox certification. Keep inconsistent or
+    # missing declarations separate from an explicitly disclosed limitation.
+    disabled = startup['development_no_sandbox']
+    accepted = manifest.get('sandbox_accepted')
+    require(type(accepted) is bool, 'Missing or invalid runtime sandbox status')
+    result['sandbox_accepted'] = accepted
+    if disabled and accepted:
+        result['blockers'].append('MiniApp enables development no-sandbox launch but claims sandbox acceptance')
+    if disabled or not accepted:
+        result['warnings'].append('Chromium sandbox disabled' if disabled else 'Sandbox acceptance unverified')
+    mali = manifest['runtime_features']['packaged_mali']
+    require(startup['distribution_target'] == ('mali-only' if mali else 'generic'),
+            'MiniApp distribution target does not match packaged driver')
+    if mali:
+        result['warnings'].append('Mali devices only, including CPU fallback')
+    if disabled or mali:
+        entry = files.get('index.js')
+        require(entry is not None and 0 < entry.file_size <= 8 * 1024**2,
+                'Missing or oversized first-run entry')
+        bundle = archive.read(entry)
+        markers = [b'startupNotice', b'acknowledgeNotice']
+        if disabled:
+            markers.append('未启用 Chromium 沙箱'.encode())
+        if mali:
+            markers.extend((b'mali-only', '仅适用于采用 Arm 授权 Mali GPU 的设备'.encode()))
+        require(all(m in bundle for m in markers), 'Missing first-run disclosure in packaged entry')
 
 
 def inspect_archive(path, *, mali_stage=None):
     result = dict(kind='public-archive-policy-v4', public_policy_passed=False,
                   scope='archive-integrity-and-declared-release-gates',
-                  mali_redistribution=None, engine_notices=None, miniapp_startup=None, blockers=[])
+                  mali_redistribution=None, engine_notices=None, miniapp_startup=None, blockers=[], warnings=[])
     with Path(path).open('rb') as stream, zipfile.ZipFile(stream) as archive:
         before = os.fstat(stream.fileno())
         files = inventory(archive)
@@ -332,8 +364,7 @@ def inspect_archive(path, *, mali_stage=None):
                 result['blockers'].append('Cooperative platform/input acceptance incomplete')
             if manifest.get('public_delivery_blocked') or manifest.get('release_accepted') is not True:
                 result['blockers'].append('Source/license and full release acceptance incomplete')
-            if manifest.get('sandbox_accepted') is not True:
-                result['blockers'].append('Public sandbox acceptance incomplete')
+            check_disclosure(archive, files, manifest, startup, result)
             result['license_index_sha256'] = verify_legal(archive, Path(__file__).resolve().parents[1], manifest)
         # Runtime members above were consumed for hashes/JSON. Read everything
         # else too: a valid central directory alone does not check payload CRCs.
@@ -368,6 +399,9 @@ def main():
             print(json.dumps(result, indent=2))
         elif result['public_policy_passed']:
             print(f'Public archive policy passed: {args.archive}')
+        if not args.json:
+            for warning in result['warnings']:
+                print('Release warning: ' + warning, file=sys.stderr)
         if result['blockers']:
             print('Public release blocked: ' + '; '.join(result['blockers']), file=sys.stderr)
         return 0 if result['public_policy_passed'] else 1

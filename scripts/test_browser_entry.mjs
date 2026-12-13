@@ -73,13 +73,13 @@ class Clock {
   }
 }
 const flush = async () => { for (let i = 0; i < 12; i += 1) await Promise.resolve() }
-function entryPage(native) {
+function entryPage(native, props = {}) {
   const clock = new Clock(), roots = [], routes = []
   const lifecycle = { phase: 'created', tableMounts: 0 }
   class TimedEntry extends BrowserEntry {
     constructor(options) { super({ ...options, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout }) }
   }
-  const context = vm.createContext({ BrowserEntry: TimedEntry, browserPlayer: native,
+  const context = vm.createContext({ BrowserEntry: TimedEntry, browserPlayer: native, appConfig: { props },
     PeriodicTable: 'table-widgets', $falcon: { navTo: (...args) => routes.push(args) } })
   vm.runInContext(read('src/pages/index/entry.vue').match(/<script>([\s\S]*?)<\/script>/)[1]
     .replace(/^import .*$/gm, '').replace('export default', 'this.EntryComponent ='), context)
@@ -155,6 +155,50 @@ for (const native of [{}, { getStartupPreference: async () => { throw Error('una
   const test = entryPage(native); test.page.onShow(); await flush()
   assert.equal(test.lifecycle.tableMounts, 1); assert.equal(test.routes.length, 0)
   assert.equal(test.clock.tasks.size, 0); test.page.onUnload()
+}
+for (const directBrowser of [false, true]) {
+  let stored = false
+  const native = {
+    getStartupPreference: async () => ({ directBrowser }),
+    launchDiagnostics(request) {
+      if (request.operation !== 'startupNotice') return ''
+      assert.equal(request.maliOnly, true)
+      assert.equal(request.noSandbox, true)
+      if (request.confirmed) stored = true
+      return stored
+    },
+  }
+  const props = { development_no_sandbox: true, browser_distribution_target: 'mali-only' }
+  const first = entryPage(native, props)
+  first.page.onShow(); await flush()
+  assert.equal(first.page.$root.noticePending, true)
+  assert.equal(first.routes.length + first.lifecycle.tableMounts, 0)
+  first.page.onHide(); first.page.$root.acknowledgeNotice()
+  assert.equal(stored, false)
+  first.page.onShow()
+  first.page.$root.acknowledgeNotice(); first.page.$root.acknowledgeNotice()
+  await flush()
+  assert.equal(stored, true)
+  assert.equal(first.routes.length, Number(directBrowser))
+  assert.equal(first.lifecycle.tableMounts, Number(!directBrowser))
+  const next = entryPage(native, props)
+  next.page.onShow(); await flush()
+  assert.equal(next.page.$root.noticePending, false)
+  assert.equal(next.routes.length + next.lifecycle.tableMounts, 1)
+}
+{
+  const native = {
+    getStartupPreference: async () => ({ directBrowser: false }),
+    launchDiagnostics() { throw Error('storage unavailable') },
+  }
+  const cpu = entryPage(native, { development_no_sandbox: true, browser_distribution_target: 'generic' })
+  cpu.page.onShow()
+  assert.equal(cpu.page.$root.noticePending, true)
+  assert.equal(cpu.page.$root.maliOnly, false)
+  cpu.page.$root.acknowledgeNotice(); await flush()
+  assert.equal(cpu.lifecycle.tableMounts, 1)
+  cpu.page.onHide(); cpu.page.onShow()
+  assert.equal(cpu.page.$root.noticePending, true)
 }
 const manual = browserLaunchOptions({}, { browserMode: 'rotate270', resumeSession: true }, 'existing')
 assert.equal(manual.browserMode, 'rotate270')

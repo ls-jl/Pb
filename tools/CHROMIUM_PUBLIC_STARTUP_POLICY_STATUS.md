@@ -1,5 +1,11 @@
 # Public Archive Startup Policy, 2026-10-25
 
+> Historical evidence. As of 2026-12-13, sandbox status is a separate
+> warning, not project release acceptance. A disclosed no-sandbox build must
+> retain its real launch flag and first-run warning. Contradictory acceptance
+> claims, missing notices, wrong driver targets, diagnostic options and other
+> release failures remain blocking. See scripts/verify_public_archive.py.
+
 ## Reproduced Contradiction
 
 The existing public archive checker verifies real runtime/Mali/notice bytes,

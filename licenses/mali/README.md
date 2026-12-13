@@ -1,5 +1,10 @@
 # Mali G52 Userspace Driver
 
+The AMR containing this driver targets only Mali-based devices manufactured
+under licence from Arm. CPU rendering on such devices is supported; it does
+not make this AMR a driver-free distribution. For non-Mali platforms use a
+separate build without this binary. This is not a restriction on Pb source.
+
 The dev default AArch64 binary is `libmali-bifrost-g52-g29p1-gles.so`
 from Rockchip's libmali mirror maintained by Jeffy Chen. `source.json` pins
 the revision, path and SHA-256; no firmware-extracted userspace binary is

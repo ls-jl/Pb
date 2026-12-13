@@ -267,6 +267,9 @@ def verify_launch_archive(archive, receipt):
             reject_credentials(runtime)
             verify_provenance(runtime)
             require(isinstance(runtime, dict) and runtime.get('engine') == 'pen_browser', 'not the standalone Chromium engine')
+            target = 'mali-only' if runtime.get('distribution_variant') == 'gpu-private' else 'generic'
+            require(props.get('browser_distribution_target') == target, 'incorrect MiniApp distribution target')
+            require(props.get('development_no_sandbox') is True, 'current native launcher requires a no-sandbox disclosure')
             verify_runtime_media(runtime)
             verify_memory_policy(runtime)
             from parent_surface_policy import verify_launch as verify_parent_launch, verify_manifest as parent_enabled

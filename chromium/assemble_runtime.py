@@ -60,7 +60,7 @@ for path in vars(args).values():
 if args.staging_root is not None and not args.staging_root.is_absolute():
     parser.error('staging root must be absolute')
 if not args.private:
-    raise SystemExit('Public delivery blocked pending sandbox, source/license and full hardware acceptance')
+    raise SystemExit('Public delivery blocked pending source/license and full hardware acceptance')
 from runtime_policy import features, verify_distribution
 from browser_pm_inputs import verify_assembly as verify_pm_assembly, supervisor_flags as pm_supervisor_flags
 verify_pm_assembly(args)
@@ -748,8 +748,8 @@ manifest = {'kind': 'private_experimental_runtime', 'build': status,
     'source': json.loads(before), 'unstripped_content_sha256': binary_hash,
     'engine_build': engine_build,
     'media_inputs': media_inputs,
-    'files': files, 'public_delivery_blocked': 'sandbox/source-license/full acceptance incomplete' if cpu_clean or direct_mpp else
-        'libv4l-rkmpp mixed license notices; sandbox/source-license/full acceptance incomplete',
+    'files': files, 'public_delivery_blocked': 'source-license/full acceptance incomplete' if cpu_clean or direct_mpp else
+        'libv4l-rkmpp mixed license notices; source-license/full acceptance incomplete',
     'limits': ['Requires ELF/ABI/closure validation before deployment.',
                'Cooperative integration remains experimental; input and full lifecycle acceptance are separate.',
                'ALSA hardware plugin is supplied by device firmware, not redistributed.']}

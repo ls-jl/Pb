@@ -246,6 +246,7 @@ package.pop('scripts', None)
 config_path = stage / 'src/app.json'
 config = json.loads(config_path.read_text())
 config['props'].update(browser_engine='chromium', development_no_sandbox=True,
+                       browser_distribution_target='mali-only' if variant == 'gpu-private' else 'generic',
                        browser_keyboard_renderer='chromium',
                        browser_gpu_mode=args.gpu_mode, browser_diagnostic_capture=args.capture,
                        browser_input_enabled=args.touch, browser_diagnostics=args.diagnostics,
@@ -296,6 +297,7 @@ with zipfile.ZipFile(archive) as package_zip:
     names = package_zip.namelist()
     assert len(names) == len(set(names)), 'Duplicate archive paths'
     assert json.loads(package_zip.read('manifest.json'))['appName'] == package['appName'], 'MiniApp display name differs from project metadata'
+    assert json.loads(package_zip.read('manifest.json'))['props']['browser_distribution_target'] == config['props']['browser_distribution_target']
     assert 'assets/browser-runtime/pen_browser' in names
     assert 'assets/browser-runtime/browser-supervisor' in names
     assert 'assets/browser-runtime/run.sh' not in names
