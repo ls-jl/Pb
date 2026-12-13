@@ -72,3 +72,21 @@ python3 -B chromium/scripts/compare_clean_engine.py \
 
 本命令要求新建报告，检查构建回执、Ninja 日志与对象字节。不将覆盖率等同于法律结论，
 也不将编译验证当作设备、沙箱或产品发布验收。
+
+## 实际结果（2026-12-13）
+
+从校验过的归档取 Pb 源码，独立源码层以 Chromium 及依赖的原始 Git 索引重新应用补丁。
+复用固定工具链、上游源码及 DEPS 版本记录，不复用旧 out、编译对象、宿主缓存或重链接包。
+重链接试验另在独立目录进行。主构建六编译一链接，耗时 13,281 秒，45,828 步全部完成。
+GN、Ninja 回执和压缩的原始日志在 build-evidence/。实际构建引擎而非重新制作整个 AMR。
+
+- clean-build.json：34,701 项全部存在、记录为本轮生成且哈希匹配，包含全部 9,143 个替换目标；
+  另记录 7,703 份生成源的本次摘要。报告 SHA256：
+  `4dd4074d407cf15caf92e22737b8f92bd0e24e7bcf3b1a0ef081a8f6eafb02b5`。
+- amr-comparison.json：pen_browser、pen_state、pen-update-verify 未剥离时匹配原构建回执；
+  用固定 llvm-strip --strip-all 剥离后，与原 AMR 内三份 ELF 逐字节相同。报告 SHA256：
+  `b7e381859ecf1cff1c484f4d2540c2c655c8c30bbbd39716f3fb6f3065dc7874`。
+- lgpl-objects-v2.tar.zst SHA256：
+  `7ba2e1f8278be33775683e34eb1bd85a73d15a08820a110750d442435ad4b8c1`。
+  此次是独立 Ninja 编译全部替换目标，并非对 V2 工具包运行 --all。
+  本次未重新编译 Falcon、KO、Weston 或其他独立系统组件。

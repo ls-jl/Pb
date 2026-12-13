@@ -38,6 +38,13 @@ class LinkInputs(unittest.TestCase):
                 self.assertEqual(report['passed'], field is None)
                 if field:
                     self.assertEqual(report[field], ['obj.o'])
+            index['rows']['obj.o']['generated'] = 'gen/obj.cc'
+            self.assertIn('gen/obj.cc', clean.compare(index,binding,d,d)['missing'])
+            (d/'gen').mkdir()
+            (d/'gen/obj.cc').write_text('generated')
+            report = clean.compare(index,binding,d,d)
+            self.assertTrue(report['passed'])
+            self.assertEqual(report['generated_sources']['gen/obj.cc'], audit.digest(d/'gen/obj.cc'))
             (d/'obj.o').write_text('modified')
             self.assertIn('obj.o',clean.compare(index,binding,d,d)['changed'])
 

@@ -50,7 +50,17 @@ def compare(index, binding, out, logs):
         sha = digest(path)
         if sha != pin:
             changed[target] = dict(expected=pin, actual=sha)
+    generated = {}
+    for name in sorted({item['generated'] for item in inputs.values() if 'generated' in item}):
+        path = out/name
+        if not name.startswith('gen/') or path.resolve() != path:
+            raise ValueError('Unexpected generated source: '+name)
+        if not path.is_file():
+            missing.append(name)
+        else:
+            generated[name] = digest(path)
     return dict(amr=index['amr'], chromium=index['chromium'], targets=len(inputs),
+                generated_sources=generated,
                 rules=dict(Counter(row['rule'] for row in inputs.values())),
                 missing=missing, changed=changed, stale=stale,
                 passed=not (missing or changed or stale),

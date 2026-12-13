@@ -3822,7 +3822,7 @@
     },
     "chromium/scripts/compare_clean_engine.py": {
       "group": "pb-original",
-      "sha256": "f3ef9047d365c02263f7aa5052759352339c7c13f8697f0bc5e23d47cf89847d"
+      "sha256": "b127e0d096a6efffe27aac9a94547088959946a5360233cd9219ab3336eb498e"
     },
     "chromium/scripts/compare_g17_objects.py": {
       "group": "pb-tools-unreviewed",
@@ -8390,7 +8390,7 @@
     },
     "chromium/tests/test_link_input_map.py": {
       "group": "pb-original",
-      "sha256": "150253774a396575dfca1c9390b478210c5237e69f207809196dacd12d4cd526"
+      "sha256": "2e944767f8b4a8f2f4e471142ca047d1fb7a51abd21932d34cb45b1bad8c7d8a"
     },
     "chromium/tests/test_linked_sources.py": {
       "group": "pb-original",
@@ -10342,7 +10342,7 @@
     },
     "docs/licensing/intermediates-3e75a927.md": {
       "group": "documentation",
-      "sha256": "ba2ed73bda628bcd08607d30b5324449b10c8df774cc4d59c613a3cbb7f4ac97"
+      "sha256": "8cca247d4b342ec4fae1591e163967f7ddcbb078116896918e05710bd1db229e"
     },
     "docs/licensing/linked-source-3c1a49d7.json": {
       "group": "historical-evidence",
