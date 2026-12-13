@@ -1,0 +1,187 @@
+{
+  "schema_version": 1,
+  "version": "1.2.1",
+  "pb_revision": "4df1424a8de2933e484d6434315a370057ce824f",
+  "pb_expression": "AGPL-3.0-only OR LicenseRef-Pb-Alternative",
+  "scope": "Only status=approved and only ls-jl's original contributions. Separate written authorization required for the alternative. No grant for external contributions, earlier copies or binaries.",
+  "baseline": "base_group and base_sha256 refer only to copyright-scope.json at pb_revision, not to current inputs. review-only grants no approval for this or replacement code.",
+  "penchat_revisions": {
+    "modes": "ad338923c5a46faf28c10a18913d2b03e0602036",
+    "geometry": "409c23e2acc3c8750254d46ba0099ef58983d17c",
+    "visual": "477362f89ebc7f7c4628aaa8a67dfca8a7eb86e1",
+    "platform": "3a286eeebc2a92762ebf208d97a75a5f05506eaf",
+    "update_base": "409c23e2acc3c8750254d46ba0099ef58983d17c"
+  },
+  "notices": {
+    "modes": "chromium/licenses/PenChat-UI-NOTICE",
+    "mask": "chromium/licenses/PenChat-UI-NOTICE",
+    "platform": "chromium/licenses/PenChat-platform-NOTICE",
+    "update": "chromium/licenses/PenChat-Update-NOTICE"
+  },
+  "files": {
+    "chromium/embedder/pen_keyboard_clipboard.h": {
+      "status": "review-only",
+      "base_group": "penchat-mixed-review",
+      "base_sha256": "2c089da85883df22d4c18791d66e2d504621021d3dd1c49b7cce9474dc0d40ee",
+      "finding": "behavior"
+    },
+    "chromium/embedder/pen_keyboard_grapheme.h": {
+      "status": "review-only",
+      "base_group": "chromium-bsd-review",
+      "base_sha256": "8333ab3f7f731d061400ec1693549a9b274f601edc32366a3f522476dc959f09",
+      "finding": "distinct-implementation"
+    },
+    "chromium/embedder/pen_local_keyboard_layout.h": {
+      "status": "review-only",
+      "base_group": "penchat-mixed-review",
+      "base_sha256": "dca8f0b916c8a05063e238ea3176d64a6fa9ee209fb39cc92b0ab5929a4a484e",
+      "finding": "adaptation"
+    },
+    "chromium/embedder/pen_local_keyboard_modes.cc": {
+      "status": "approved",
+      "base_group": "penchat-apache",
+      "base_sha256": "0bd8a2d0506dde3fe3b1a67ed3d49c521b9cfd790c722785600d406ca6c8f702",
+      "component": "modes",
+      "reviewed_sha256": "f623ba5d2bd7d004b67302c72014eabfcd21ac71a53760ac531c90ed198ff353"
+    },
+    "chromium/embedder/pen_local_keyboard_modes.h": {
+      "status": "approved",
+      "base_group": "penchat-apache",
+      "base_sha256": "3f21728488ee4d32a3de423bb4ee6247b484daf42ae993439902808a2c24134d",
+      "component": "modes",
+      "reviewed_sha256": "d08c72972dee790c059b4e4c2d301b3e0dbf583014ad4b0d3aaafdc5bb84305f"
+    },
+    "chromium/embedder/pen_local_keyboard_preview.cc": {
+      "status": "review-only",
+      "base_group": "penchat-mixed-review",
+      "base_sha256": "cd86aecb1c5da97b2ef3bd9ddd39625b713b035792fd70914440813ff3bce7c0",
+      "finding": "visual-adaptation"
+    },
+    "chromium/embedder/pen_local_keyboard_surface.h": {
+      "status": "review-only",
+      "base_group": "penchat-mixed-review",
+      "base_sha256": "86dfeda674b40438bcaa929588422e68d9c17f7aecdf23694da8edf8d7c380c6",
+      "finding": "call-site"
+    },
+    "chromium/embedder/pen_local_keyboard_theme.h": {
+      "status": "review-only",
+      "base_group": "penchat-mixed-review",
+      "base_sha256": "94d9ec50a89ff12d731753289404ee5cc40386565461ca721c162490d4ce447d",
+      "finding": "visual-adaptation"
+    },
+    "chromium/embedder/pen_local_keyboard_view.cc": {
+      "status": "review-only",
+      "base_group": "penchat-mixed-review",
+      "base_sha256": "1786c03bd6bdb4a7f1f6621b72d42c0adfa6a9d2d0fea721476cae19f05e5d8e",
+      "finding": "visual-and-behavior"
+    },
+    "chromium/embedder/pen_native_keyboard_local.cc": {
+      "status": "review-only",
+      "base_group": "penchat-mixed-review",
+      "base_sha256": "44e93704f1d637c8c8f8431fdea5d379f35cd584ab688adb07f0d0d221ebebd9",
+      "finding": "adaptation"
+    },
+    "chromium/embedder/pen_screen_safety.h": {
+      "status": "approved",
+      "base_group": "penchat-apache",
+      "base_sha256": "e244439d209884aee64c398d4f4881bb32f8772310761c8608eb9ea0b5467c18",
+      "component": "mask",
+      "reviewed_sha256": "367d13b0115f924a0002479ca5db222ebbb511d4b0ccf09b2f73cb16c2b68dd8"
+    },
+    "chromium/input-method/pen_pinyin_engine.cc": {
+      "status": "review-only",
+      "base_group": "penchat-attribution-review",
+      "base_sha256": "b6bf056f673740720de4763b3de117ee7ae11dbccfcadfd336cb04d175aed507",
+      "finding": "adaptation"
+    },
+    "chromium/input-method/pen_pinyin_engine.h": {
+      "status": "review-only",
+      "base_group": "penchat-attribution-review",
+      "base_sha256": "a4998d2148438e5a41a571e0fba9d8c52db00e82693d3c41f427d4b6dfb0d6b2",
+      "finding": "interface"
+    },
+    "chromium/patches/0970-penchat-touch-selection-style.patch": {
+      "status": "review-only",
+      "base_group": "penchat-mixed-review",
+      "base_sha256": "f67403f7cb0f9aec91c2543beb574bdf079f89a64cf6da671aeb2a33174a2e8d",
+      "finding": "visual-adaptation"
+    },
+    "chromium/shared/pen-device-tree.h": {
+      "status": "approved",
+      "base_group": "penchat-apache",
+      "base_sha256": "eb139892f31b09870eab4741085ff993e4cef638a7eebf4a8c3b92df04313cb4",
+      "component": "platform",
+      "reviewed_sha256": "335ca588b920d6c8564213a88c72df2af6ba6a10352c5ba03d82a6ed60317d9d"
+    },
+    "chromium/tests/local_keyboard_actions_test.cc": {
+      "status": "review-only",
+      "base_group": "penchat-attribution-review",
+      "base_sha256": "d7a9fed1e6959874b727581afdf2437ed2403a5133329648199575235ab47e0d",
+      "finding": "fixture-and-includes"
+    },
+    "chromium/tests/local_keyboard_modes_test.cc": {
+      "status": "approved",
+      "base_group": "penchat-apache",
+      "base_sha256": "2e7d1bf799554ef03981ef02a3b3ab7950f8db82673377b7054045801de1ba01",
+      "component": "modes",
+      "reviewed_sha256": "1021ced27f5280014f2ef6d7205479017a0f7036bc6f3a19edd4e4f41857ad40"
+    },
+    "chromium/tests/local_keyboard_press_test.cc": {
+      "status": "review-only",
+      "base_group": "penchat-attribution-review",
+      "base_sha256": "589a2c0e3f591feb9dcea5d713e5a36580958b2dcd007c18c7b2c8743be5114f",
+      "finding": "fixture-and-includes"
+    },
+    "chromium/tests/local_keyboard_theme_test.cc": {
+      "status": "review-only",
+      "base_group": "penchat-mixed-review",
+      "base_sha256": "a97e393d58ec084229eb15cbeb8e50c79a14c13dbb0538bb5c3af2caa83cd754",
+      "finding": "reference-values"
+    },
+    "chromium/tests/pen_local_keyboard_layout_test.cc": {
+      "status": "review-only",
+      "base_group": "penchat-mixed-review",
+      "base_sha256": "32354428d594c7ce2abb029bf67c57ab20c163040e61ad6cc5ea96cfb77b6244",
+      "finding": "reference-data"
+    },
+    "chromium/tests/pen_pinyin_engine_test.cc": {
+      "status": "review-only",
+      "base_group": "penchat-attribution-review",
+      "base_sha256": "41a7af517dd6321d3a105eeffc82e9d685e01fbda37c929e88dbd0f0e098dd41",
+      "finding": "adapted-fixtures"
+    },
+    "chromium/tests/system_keyboard_handoff_test.cc": {
+      "status": "review-only",
+      "base_group": "penchat-attribution-review",
+      "base_sha256": "57e2fb7278699c53382de800323592192e964456de48adb47e9b2a7d27b9927b",
+      "finding": "fixture-and-includes"
+    },
+    "chromium/tests/test_local_keyboard_actions.py": {
+      "status": "review-only",
+      "base_group": "penchat-attribution-review",
+      "base_sha256": "0c0536701f401e84fe4d2ae2f4527e60ec3c8ca849d3176c8b6ceb7b5d62d268",
+      "finding": "extraction-harness"
+    },
+    "chromium/tests/test_local_keyboard_modes.py": {
+      "status": "approved",
+      "base_group": "penchat-apache",
+      "base_sha256": "15e5eb1745fd5619e840e964787dfd7d92ca06c202c4c4d4e06167c028efbcc7",
+      "component": "modes",
+      "reviewed_sha256": "b5b59bedef4680cd6f3f8a7b9d1f79253da4373ec4707cfe38caf4d45a92fdd3"
+    },
+    "jsapi/src/jsapi_browser/BrowserUpdateBridge.cpp": {
+      "status": "approved",
+      "base_group": "penchat-apache",
+      "base_sha256": "a41e6429a526e92e9a6f2ee5e794b720c7ed118dffbc6fbfc0ffae8e34d617f5",
+      "component": "update",
+      "reviewed_sha256": "2ef49d29be706b725523cfd343967a7a233b15cf26ab2cec415f7df64cc596c4"
+    },
+    "src/utils/update-install.js": {
+      "status": "approved",
+      "base_group": "penchat-apache",
+      "base_sha256": "3a558ba9ec609f1e51034fde247d9ed5c86f9d9237d9be639d08147cd27d16be",
+      "component": "update",
+      "reviewed_sha256": "74ee27671f9a45b99b5ad343410434da7a731720e890cf26d38166aa098b4ce8"
+    }
+  }
+}

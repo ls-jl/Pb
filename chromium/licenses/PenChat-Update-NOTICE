@@ -5,6 +5,13 @@ adapted from PenChat native/launcher/src/Launcher.cpp and
 src/launcher/update.js. The Chromium adaptation adds its own process/resource
 release fence, archive revalidation and persistent operation state machine.
 
+The reviewed snapshot is pinned in PenChat-Update-source.json. In Pb 1.2.1
+only ls-jl's original contributions to BrowserUpdateBridge.cpp and
+update-install.js, including those migrated from PenChat, are offered under
+AGPL-3.0-only OR LicenseRef-Pb-Alternative (separate written authorization).
+Earlier Apache-2.0 grants and third-party terms, including those of the
+Falcon SDK, are unchanged. See LICENSE and docs/licensing/penchat-scope.md.
+
 PenChat is licensed under the Apache License, Version 2.0. The complete license
 text is retained verbatim at chromium/input-method/licenses/PenChat-LICENSE in
 source and share/licenses/pen-pinyin/PenChat-LICENSE in the runtime.

@@ -7,5 +7,11 @@ and native/platform/identity.hpp, licensed under Apache-2.0.
 The unmodified license is retained at
 chromium/input-method/licenses/PenChat-LICENSE.
 
+In Pb 1.2.1 only ls-jl's original contributions to pen-device-tree.h,
+including those migrated from PenChat, are offered under
+AGPL-3.0-only OR LicenseRef-Pb-Alternative (separate written authorization).
+Earlier Apache-2.0 grants and third-party terms are unchanged.
+See LICENSE and docs/licensing/penchat-scope.md.
+
 Pb keeps CPU display capability independent from a precise model name.
 No LVGL renderer, camera profile, GPIO or model-based driver admission is copied.

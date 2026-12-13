@@ -1,4 +1,6 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
+// Pb: ls-jl's original contributions only. Earlier PenChat Apache-2.0
+// grants and third-party terms are unchanged. See docs/licensing/penchat-scope.md.
 // Adapted from PenChat dev 3a286ee; see licenses/PenChat-platform-NOTICE.
 #pragma once
 #include <cerrno>

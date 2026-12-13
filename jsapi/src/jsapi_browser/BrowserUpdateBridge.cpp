@@ -1,4 +1,6 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
+// Pb: ls-jl's original contributions only. Earlier PenChat Apache-2.0
+// grants and third-party terms are unchanged. See docs/licensing/penchat-scope.md.
 // Falcon package-manager invocation adapted from PenChat's native launcher.
 // See chromium/licenses/PenChat-Update-NOTICE and PenChat-UI-NOTICE.
 #include "BrowserUpdateBridge.h"

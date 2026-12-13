@@ -1,5 +1,8 @@
 // Copyright 2026 ls-jl and PenChat contributors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
+// Pb: ls-jl's original contributions only. Earlier PenChat Apache-2.0
+// grants and third-party terms are unchanged. See docs/licensing/penchat-scope.md.
+// Pb tests for the PenChat mode adaptation in pen_local_keyboard_modes.h.
 #include "pen_local_keyboard_modes.h"
 
 #include <cassert>

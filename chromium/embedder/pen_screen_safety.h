@@ -1,4 +1,6 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
+// Pb: ls-jl's original contributions only. Earlier PenChat Apache-2.0
+// grants and third-party terms are unchanged. See docs/licensing/penchat-scope.md.
 // Adapted from PenChat layout.hpp at 409c23e; see licenses/PenChat-UI-NOTICE.
 // Modified for Chromium's native geometry and all four output orientations.
 #ifndef PEN_BROWSER_SCREEN_SAFETY_H_

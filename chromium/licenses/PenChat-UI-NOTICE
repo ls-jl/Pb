@@ -1,3 +1,19 @@
+PenChat keyboard modes and optical mask in Pb 1.2.1
+
+Copyright 2026 ls-jl and PenChat contributors
+
+In pen_local_keyboard_modes.{h,cc}, local_keyboard_modes_test.cc,
+test_local_keyboard_modes.py and pen_screen_safety.h, only ls-jl's original
+contributions migrated to or written for Pb are offered under
+AGPL-3.0-only OR LicenseRef-Pb-Alternative (separate written authorization).
+See LICENSE and docs/licensing/penchat-scope.md. Earlier Apache-2.0 grants,
+other contributors' terms and Chromium notices remain unchanged.
+
+Mode handling follows PenChat 0.2.16, revision
+ad338923c5a46faf28c10a18913d2b03e0602036, native/lvgl-app/src/editor.hpp
+and native/lvgl-app/src/app_keyboard.cpp. Pb separates inactive compositions
+from the active field, resets at session boundaries and tests these transitions.
+
 PenChat keyboard and optical-mask geometry
 
 Portions of the native keyboard and screen-safety geometry are adapted from
@@ -7,7 +23,7 @@ PenChat revision 409c23e2acc3c8750254d46ba0099ef58983d17c:
   native/lvgl-app/src/keyboard_keys.hpp
   native/lvgl-app/src/keyboard_design.hpp
 
-These portions are licensed under the Apache License, Version 2.0. The full,
+The PenChat originals are licensed under the Apache License, Version 2.0. The full,
 unmodified license is retained at chromium/input-method/licenses/PenChat-LICENSE
 in source and share/licenses/pen-pinyin/PenChat-LICENSE in the runtime. PenChat's
 existing notices remain at the same source/runtime license locations.
@@ -34,7 +50,7 @@ revision 477362f89ebc7f7c4628aaa8a67dfca8a7eb86e1:
   native/lvgl-app/src/editor_layout.hpp
   native/lvgl-app/src/app_keyboard.cpp
 
-These portions are licensed under the Apache License, Version 2.0, under the
+These PenChat portions retain the Apache License, Version 2.0, under the
 same retained license text as above. Modifications for Chromium: translucent
 LVGL caps are precomposited into opaque Views colors; Material ink drops are
 disabled; drawing uses Views/Skia and Chromium's touch-selection handles,
