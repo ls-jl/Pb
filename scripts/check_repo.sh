@@ -645,6 +645,7 @@ python3 -B scripts/test_network_privacy.py
 python3 -B scripts/test_source_delivery.py
 python3 -B scripts/test_falcon_sdk.py
 python3 -B scripts/test_contributor_rights.py
+python3 -B scripts/test_sdk_host_abi.py
 python3 -B chromium/tests/test_source_companion.py
 python3 -B chromium/tests/test_linked_sources.py
 python3 -B scripts/test_mali_combination.py

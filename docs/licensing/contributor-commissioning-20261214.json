@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "date": "2026-12-14",
+  "statement": {
+    "commissioned_by_project_owner": true,
+    "implementation_via_agents": true,
+    "external_import_explicitly_requested": false,
+    "external_import_prohibited": false,
+    "external_absence_confirmed": false
+  },
+  "scope": [
+    {
+      "path": "chromium/embedder/pen_announcement_feed.cc",
+      "sha256": "a2d81d6a947f24980eb6afa8edbbff8d557866a5d7a2c871b42ded4774c8e7c9"
+    },
+    {
+      "path": "chromium/embedder/pen_announcement_model.cc",
+      "sha256": "e44523abdcb27acf9f8c00530ff1254269632ba8aeb00e888c0def3044df5403"
+    },
+    {
+      "path": "chromium/embedder/pen_announcement_model.h",
+      "sha256": "79a618dd4cdf0efaa17fb3fcbc64f1214216cb29085e2f9a4a2293428ec4b6c4"
+    },
+    {
+      "path": "chromium/embedder/pen_capsule.h",
+      "sha256": "206cbeb638b81016efd8f3bf4ee857688fb02aee62c93e1a3ca82ff0082c5612"
+    },
+    {
+      "path": "chromium/embedder/pen_extension_catalog.cc",
+      "sha256": "5e4b882a478bbd807544f5b0ca8ca6b8e3dc275931ea45d7b08c39b41f33d505"
+    },
+    {
+      "path": "chromium/embedder/pen_extension_catalog.h",
+      "sha256": "3ab04278b6fe27978432ab1d973912d9a8d443bace8915661fab43ae4e489100"
+    },
+    {
+      "path": "chromium/embedder/pen_proxy_endpoint.h",
+      "sha256": "fb3848b14d1a467d188986c57bc15c2c83f4399db74c9de8085d2598220759f7"
+    },
+    {
+      "path": "chromium/embedder/pen_startup_preference.h",
+      "sha256": "d9ed78b009710974ece7af4fef739758a3072763f7afe1646e7e63914ef07364"
+    },
+    {
+      "path": "chromium/tests/announcement_model_test.cc",
+      "sha256": "1fa3e41dc23548b7e5516ae0d80c68fd6856142193d9336dd769fa6aaf5ebf22"
+    },
+    {
+      "path": "chromium/tests/capsule_test.cc",
+      "sha256": "55e2032c778b78800bdef9f4b3bccd3fba48d98f16269797f944dfb3e2bb8523"
+    },
+    {
+      "path": "chromium/tests/proxy_endpoint_test.cc",
+      "sha256": "a513390254ea12c4144024339f1bd4e49522d3a000a4790ead836b0ab5868dfb"
+    },
+    {
+      "path": "chromium/tests/startup_preference_test.cc",
+      "sha256": "b790237d0ea44938392ce6520060099b88f497028543c5a3d252b050cded8007"
+    }
+  ],
+  "effect": "Commissioning evidence only. Preserve existing BSD. No exclusive ownership finding, no change to third-party rights or automatic whole-file alternative grant."
+}

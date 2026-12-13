@@ -202,6 +202,7 @@ EXACT = {
                      'chromium/tests/fixtures/async-panel-baseline.json'), 'historical-evidence'),
     **dict.fromkeys((PENCHAT, 'docs/licensing/third-party-components.json', 'chromium/sources.json',
                      'docs/licensing/contributor-rights.json',
+                     'docs/licensing/contributor-commissioning-20261214.json',
                      'chromium/dependency-patches/mpp/reviewed.json',
                      'chromium/baseline.json', 'chromium/glibc229_sources.json',
                      'chromium/patches/upstream-manifest.json', 'src/assets/periodic/provenance.json',

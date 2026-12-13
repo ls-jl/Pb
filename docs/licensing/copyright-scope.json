@@ -64,7 +64,7 @@
       }
     ]
   },
-  "total": 3527,
+  "total": 3531,
   "counts": {
     "abi-review": 3,
     "artwork": 311,
@@ -73,7 +73,7 @@
     "chromium-mixed-review": 98,
     "configuration": 28,
     "dependency-patches-review": 12,
-    "documentation": 524,
+    "documentation": 525,
     "drm-headers": 3,
     "historical-evidence": 43,
     "kernel-gpl": 128,
@@ -84,7 +84,7 @@
     "mpp-patches": 8,
     "pb-bsd-review": 6,
     "pb-candidate-unreviewed": 53,
-    "pb-original": 537,
+    "pb-original": 539,
     "pb-penchat-owner": 8,
     "pb-relocated": 6,
     "pb-research-unreviewed": 5,
@@ -96,7 +96,7 @@
     "pinyin-provenance": 5,
     "pinyin-resource": 2,
     "project-notices": 14,
-    "provenance": 27,
+    "provenance": 28,
     "rockchip-patches": 10,
     "sdk-alibaba-notice": 20,
     "sdk-apache": 9,
@@ -10344,6 +10344,10 @@
       "group": "historical-evidence",
       "sha256": "520098fed3a269edbbf25bbae93293c226cbd873c29c7e588f4721324ce890c4"
     },
+    "docs/licensing/contributor-commissioning-20261214.json": {
+      "group": "provenance",
+      "sha256": "08f0a794ea16cbd2c274036ed36d5a1805330ecec474c5bc8187ca0b2493f82a"
+    },
     "docs/licensing/contributor-rights.json": {
       "group": "provenance",
       "sha256": "65c328edd0e075ed01419570f07b5ec0cfffa9ffafc46d7b4b2a3f7725f6e1b8"
@@ -10431,6 +10435,10 @@
     "docs/licensing/review-3e75a927.md": {
       "group": "documentation",
       "sha256": "64cdaf6e1cc3b57b0eb017a06ca621329f2b2ffb40d346943ccd9201434772e2"
+    },
+    "docs/licensing/sdk-host-abi-20261214.md": {
+      "group": "documentation",
+      "sha256": "c2ea16fc1a7006b89ce4c447aa570bbca833336a8c3d874cb54878fe407ab97f"
     },
     "docs/licensing/source-delivery-offline.md": {
       "group": "documentation",
@@ -11140,6 +11148,10 @@
       "group": "pb-original",
       "sha256": "beccc048c6e1eb76be9462a99028252190b82fb954820088372479f6199a769f"
     },
+    "scripts/audit_sdk_host_abi.py": {
+      "group": "pb-original",
+      "sha256": "367ff2b10054732f504c77f14593db6f55d88d4e1fc93e5f6731516dc51d0ba7"
+    },
     "scripts/build-env.sh": {
       "group": "pb-tools-unreviewed",
       "sha256": "4854fa1f748f57ccfb017ff824e945328070fc6bf0fb1ac68e9315e2808de9ce"
@@ -11198,7 +11210,7 @@
     },
     "scripts/check_repo.sh": {
       "group": "pb-tools-unreviewed",
-      "sha256": "2d78f34ce7fa4dbcfa5aa9efcecc3c6d72b2b386dc3dcf4ec6fdcb4ed52698bc"
+      "sha256": "724c2ab028e83cc1c2c2164c8a826659bc74e5c56fb3c04be4c316506b4363da"
     },
     "scripts/check_standalone.py": {
       "group": "pb-tools-unreviewed",
@@ -11214,7 +11226,7 @@
     },
     "scripts/generate_copyright_scope.py": {
       "group": "pb-original",
-      "sha256": "2f6b1e11e47c6b692b9db4e46a56bba2f37052079df7cd3ff5bac783abb9fd07"
+      "sha256": "ca47c5befcd345bdff40e6ca7886c4a17acf440a9e22474aaa2a59ce40806880"
     },
     "scripts/generate_falcon_legal.py": {
       "group": "pb-original",
@@ -11447,6 +11459,10 @@
     "scripts/test_sanitizers.sh": {
       "group": "pb-tests-unreviewed",
       "sha256": "dd7c22b87ebbb0908dc4bad4f4041da226c5f53bb58c187d1b932e9fbf6ad91b"
+    },
+    "scripts/test_sdk_host_abi.py": {
+      "group": "pb-original",
+      "sha256": "a5d49e13f478222b9fe9f6f6b262ee9db3456f237756e2b4565d9d1325843b5e"
     },
     "scripts/test_shared_native.sh": {
       "group": "pb-original",
