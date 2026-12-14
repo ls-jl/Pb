@@ -131,11 +131,16 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual({k:v for k,v in profile.items() if k!='source_files'},
                          {k:v for k,v in bilingual.items() if k!='source_files'})
         reviewed=json.loads((root.parent/'docs/licensing/header-review.json').read_bytes())['files']
-        changes={v['before']:v['after'] for v in reviewed.values()}
+        native=json.loads((root.parent/'docs/licensing/native-bsd-review.json').read_bytes())['files']
+        changes={v['before']:v['after'] for n,v in reviewed.items() if n not in native}
         self.assertEqual(bilingual['source_files'],{
             k:changes.get(v,v) if k.startswith('pen_browser/') else v
             for k,v in profile['source_files'].items()})
-        profile=bilingual
+        profile=json.loads((root/'licenses/engine-metadata-d309-native-origin.json').read_text())
+        pins={v['before']:v['after'] for v in native.values()}
+        self.assertEqual(profile,dict(bilingual,source_files={
+            k:pins.get(v,v) if k.startswith('pen_browser/') else v
+            for k,v in bilingual['source_files'].items()}))
         owned={name:digest for name,digest in profile['source_files'].items() if name.startswith('pen_browser/')}
         self.assertTrue(set(previous['source_files']) <= set(profile['source_files']))
         self.assertTrue({n for n in current if n.startswith('pen_browser/pen_window')} <= owned.keys())

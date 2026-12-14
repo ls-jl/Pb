@@ -28,7 +28,9 @@ class RightsTests(unittest.TestCase):
         self.assertEqual(result['bsd_files_checked'], 221)
         self.assertEqual(result['frozen_priority_entries'], 12)
         self.assertEqual(result['current_capsule_reviewed'], 2)
-        self.assertEqual(result['priority_unconfirmed'], 10)
+        self.assertEqual(result['current_native_reviewed'], 19)
+        self.assertEqual(result['priority_unconfirmed'], 0)
+        self.assertEqual(result['working_tree_drift'], [])
         self.assertFalse(result['rights_confirmed'])
         self.assertFalse(result['authorization_granted'])
 

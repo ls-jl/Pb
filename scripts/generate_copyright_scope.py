@@ -226,6 +226,7 @@ EXACT = {
                      'docs/licensing/capsule-origin-20261214.json',
                      'docs/licensing/header-review.json',
                      'docs/licensing/legacy-review.json', 'docs/licensing/historical-prose.json',
+                     'docs/licensing/native-bsd-review.json',
                      'chromium/dependency-patches/mpp/reviewed.json',
                      'chromium/baseline.json', 'chromium/glibc229_sources.json',
                      'chromium/patches/upstream-manifest.json', 'src/assets/periodic/provenance.json',
@@ -496,6 +497,9 @@ def inventory():
     for name in capsule_approved(ROOT):
         if files.get(name, {}).get('group') != 'pb-original':
             raise ValueError('Recheck capsule ownership/header: ' + name)
+    for name, review in headers.native_review().items():
+        if files.get(name) != dict(group='pb-original',sha256=review['after']):
+            raise ValueError('Recheck scoped native source: '+name)
     if files['assets/certs/ca-certificates.crt']['group'] != 'mozilla-ca':
         raise ValueError('Review modified CA bundle')
     references = {name for group in GROUPS.values() for name in group['evidence']}

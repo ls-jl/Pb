@@ -49,6 +49,27 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+@lru_cache(maxsize=1)
+def native_review():
+    return json.loads((ROOT/'docs/licensing/native-bsd-review.json').read_bytes())['files']
+
+
+def native_header_change(name, raw):
+    row = native_review()[name]
+    old = (b'// Copyright 2026 The Chromium Authors\n'
+           b'// Use of this source code is governed by a BSD-style license in LICENSE.\n')
+    new = header(name).encode()
+    if sha(raw) == row['before'] and raw.startswith(old):
+        body = raw[len(old):]
+    elif sha(raw) == row['after'] and raw.startswith(new):
+        body = raw[len(new):]
+    else:
+        raise ValueError('Unreviewed BSD input: '+name)
+    if sha(body) != row['body'] or sha(old+body) != row['before'] or sha(new+body) != row['after']:
+        raise ValueError('Unexpected native implementation change: '+name)
+    return new+body, sha(body)
+
+
 def style(name):
     path = Path(name)
     if path.name in ('Makefile','CMakeLists.txt'):
@@ -118,6 +139,10 @@ def split_prefix(name, text):
 
 
 def convert(name, raw, group, *, contributions=False):
+    if name in native_review():
+        if group != 'pb-original' or contributions:
+            raise ValueError('Invalid native scope: '+name)
+        return native_header_change(name,raw)
     if group not in ELIGIBLE or b'\0' in raw:raise ValueError('Ineligible: '+name)
     if name.startswith('extensions/') or any(part in ('..','vendor','third_party','iot-miniapp-sdk') for part in Path(name).parts):
         raise ValueError('Excluded dependency: '+name)

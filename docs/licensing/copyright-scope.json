@@ -45,37 +45,20 @@
   },
   "attribution_review": {
     "policy": "Possible Pb-only misattributions, not verified. Compare upstream and obtain author confirmation. The path, year and Git author alone are not proof. Preserve BSD notices.",
-    "leads": [
-      {
-        "introduced": "8ab6408ae7187bd595a5b54d53ddc78ca018fd61",
-        "paths": [
-          "chromium/embedder/pen_announcement_model.h",
-          "chromium/tests/announcement_model_test.cc"
-        ],
-        "evidence": "Added together for Pb 1.2.1. Pb feed contract and standalone validation cases for pen::announcements; check whether the Chromium credit is a template."
-      },
-      {
-        "introduced": "453fd87bc009581f5d077613f8e05b8efd6bb760",
-        "paths": [
-          "chromium/embedder/pen_startup_preference.h",
-          "chromium/tests/startup_preference_test.cc"
-        ],
-        "evidence": "Added together for the direct_browser setting. Reader and SQLite fixture implement the Pb startup database contract; verify source lineage with author."
-      }
-    ]
+    "leads": []
   },
-  "total": 3564,
+  "total": 3568,
   "counts": {
     "abi-review": 3,
     "artwork": 311,
     "chromium-bsd-retained": 4,
-    "chromium-bsd-review": 209,
+    "chromium-bsd-review": 190,
     "chromium-mixed-review": 98,
     "configuration": 28,
     "dependency-patches-review": 12,
-    "documentation": 533,
+    "documentation": 534,
     "drm-headers": 3,
-    "historical-evidence": 45,
+    "historical-evidence": 46,
     "kernel-gpl": 128,
     "kernel-patches-review": 45,
     "kernel-uapi": 1,
@@ -85,7 +68,7 @@
     "pb-bsd-review": 6,
     "pb-candidate-unreviewed": 9,
     "pb-contributions-only": 345,
-    "pb-original": 1143,
+    "pb-original": 1163,
     "pb-penchat-owner": 8,
     "pb-relocated": 6,
     "pb-research-unreviewed": 1,
@@ -97,7 +80,7 @@
     "pinyin-provenance": 5,
     "pinyin-resource": 2,
     "project-notices": 15,
-    "provenance": 36,
+    "provenance": 37,
     "rockchip-patches": 10,
     "sdk-alibaba-notice": 20,
     "sdk-apache": 9,
@@ -596,7 +579,7 @@
     },
     "chromium/README.md": {
       "group": "documentation",
-      "sha256": "15376a933f4dde5bea2aac8708dd817d91ed4c3b353671bfa3376cf138caac98"
+      "sha256": "8a6df6337cc39a71d3f7c82f954474db9f5db97a5ce9612d779011d7be0db430"
     },
     "chromium/args.gn": {
       "group": "pb-original",
@@ -999,34 +982,24 @@
       "sha256": "00fb5842778900ddc381054764e8f7f2340944f5ccf98457beda0c1dde46e724"
     },
     "chromium/embedder/pen_announcement_feed.cc": {
-      "group": "chromium-bsd-review",
-      "sha256": "a2d81d6a947f24980eb6afa8edbbff8d557866a5d7a2c871b42ded4774c8e7c9",
-      "bsd_notice": "chromium/embedder/LICENSE",
-      "bsd_survey": "owner-review"
+      "group": "pb-original",
+      "sha256": "e2d26c134ad41e17bb9c45541e392f4a21637c0ba35b4f837b5f76bc8369a6ef"
     },
     "chromium/embedder/pen_announcement_model.cc": {
-      "group": "chromium-bsd-review",
-      "sha256": "e44523abdcb27acf9f8c00530ff1254269632ba8aeb00e888c0def3044df5403",
-      "bsd_notice": "chromium/embedder/LICENSE",
-      "bsd_survey": "owner-review"
+      "group": "pb-original",
+      "sha256": "1e744f7dccc7aec5e1d8628628b952b19ad64d5e3615a01b339df9fba928fa3d"
     },
     "chromium/embedder/pen_announcement_model.h": {
-      "group": "chromium-bsd-review",
-      "sha256": "79a618dd4cdf0efaa17fb3fcbc64f1214216cb29085e2f9a4a2293428ec4b6c4",
-      "bsd_notice": "chromium/embedder/LICENSE",
-      "bsd_survey": "owner-review"
+      "group": "pb-original",
+      "sha256": "55a8999b2061acc4c1d1469a42e3afad90b742b8670901dcfe33368dbdf9523e"
     },
     "chromium/embedder/pen_announcements.cc": {
-      "group": "chromium-bsd-review",
-      "sha256": "7faefa45d475ba91b5394b2ae8275f0d956379143a9ed7e9ff06d28bb595d99d",
-      "bsd_notice": "chromium/embedder/LICENSE",
-      "bsd_survey": "uncertain"
+      "group": "pb-original",
+      "sha256": "4c159bf7ccda4131453d65c9f7d24017c5e0ecad37b80455a512e79a31dbd0ac"
     },
     "chromium/embedder/pen_announcements.h": {
-      "group": "chromium-bsd-review",
-      "sha256": "ae65513ae51ac6fbfabbb6dade396959b53178bf4965e7d923c3d108d22ecb0b",
-      "bsd_notice": "chromium/embedder/LICENSE",
-      "bsd_survey": "uncertain"
+      "group": "pb-original",
+      "sha256": "6841c0110299e9b38e4a1c4d5da676dd7a023407fd4d91c385388c5fb85b6aca"
     },
     "chromium/embedder/pen_audio_routes.cc": {
       "group": "pb-original",
@@ -1263,16 +1236,12 @@
       "bsd_survey": "uncertain"
     },
     "chromium/embedder/pen_download_database.cc": {
-      "group": "chromium-bsd-review",
-      "sha256": "8822bff33d448fd64a7cf7378fa57c739ac7da8ad527fa18b4118e268ba81cf4",
-      "bsd_notice": "chromium/embedder/LICENSE",
-      "bsd_survey": "uncertain"
+      "group": "pb-original",
+      "sha256": "f663b0fbb0fa72999986fd13fe469473c2a6b9ddf1fe1dd186f0d3580ec0ee97"
     },
     "chromium/embedder/pen_download_database.h": {
-      "group": "chromium-bsd-review",
-      "sha256": "64f99f107003c63eb5db8f32e86333007c74285669272d1c866dd0f56fefe013",
-      "bsd_notice": "chromium/embedder/LICENSE",
-      "bsd_survey": "uncertain"
+      "group": "pb-original",
+      "sha256": "f884c22137129c8fd8a7116d0362046fcfaa23967267538a71d8ee06a4f5a845"
     },
     "chromium/embedder/pen_download_file.cc": {
       "group": "chromium-bsd-review",
@@ -1287,16 +1256,12 @@
       "bsd_survey": "uncertain"
     },
     "chromium/embedder/pen_download_files.cc": {
-      "group": "chromium-bsd-review",
-      "sha256": "068ff99a8208f109df074fff8788b8dca96f8f415035b5810b7c750d784cea3c",
-      "bsd_notice": "chromium/embedder/LICENSE",
-      "bsd_survey": "uncertain"
+      "group": "pb-original",
+      "sha256": "6a0ea0438391b15d0b23e4c3a2bae10528398389230b4b05ef48940f2b7d4492"
     },
     "chromium/embedder/pen_download_files.h": {
-      "group": "chromium-bsd-review",
-      "sha256": "162f1d8cce90055b4d0557b3de20733a22e907793d73b6298ff50e756e8d1a25",
-      "bsd_notice": "chromium/embedder/LICENSE",
-      "bsd_survey": "uncertain"
+      "group": "pb-original",
+      "sha256": "1128e5e14a50b3d192bc03987728609fde7a695bb20fd7f35093249db83343ff"
     },
     "chromium/embedder/pen_download_policy.h": {
       "group": "chromium-bsd-review",
@@ -1329,16 +1294,12 @@
       "bsd_survey": "uncertain"
     },
     "chromium/embedder/pen_extension_catalog.cc": {
-      "group": "chromium-bsd-review",
-      "sha256": "5e4b882a478bbd807544f5b0ca8ca6b8e3dc275931ea45d7b08c39b41f33d505",
-      "bsd_notice": "chromium/embedder/LICENSE",
-      "bsd_survey": "owner-review"
+      "group": "pb-original",
+      "sha256": "9241a7f6ec90f45e99d0f87b91ea7b6ae7a34e9c07f6fa3dc9b10a10e6f83556"
     },
     "chromium/embedder/pen_extension_catalog.h": {
-      "group": "chromium-bsd-review",
-      "sha256": "3ab04278b6fe27978432ab1d973912d9a8d443bace8915661fab43ae4e489100",
-      "bsd_notice": "chromium/embedder/LICENSE",
-      "bsd_survey": "owner-review"
+      "group": "pb-original",
+      "sha256": "d7efd77b955bf08acd57b5c7393f50ccac38e1295e456b854158189371eba226"
     },
     "chromium/embedder/pen_extension_management_delegate.cc": {
       "group": "chromium-bsd-retained",
@@ -1751,10 +1712,8 @@
       "bsd_survey": "uncertain"
     },
     "chromium/embedder/pen_page_canvas.h": {
-      "group": "chromium-bsd-review",
-      "sha256": "ec5f7bdcdf244f395f7b231eb45cfc6e9c0e3260b4e6f2d7ea8bfd160e66c68f",
-      "bsd_notice": "chromium/embedder/LICENSE",
-      "bsd_survey": "uncertain"
+      "group": "pb-original",
+      "sha256": "f222e314ec3469ff5cf6ac1a58a07e01a4d07b06cf13196afc68af7cb221b3b3"
     },
     "chromium/embedder/pen_portal.cc": {
       "group": "chromium-bsd-review",
@@ -1817,10 +1776,8 @@
       "bsd_survey": "uncertain"
     },
     "chromium/embedder/pen_proxy_endpoint.h": {
-      "group": "chromium-bsd-review",
-      "sha256": "fb3848b14d1a467d188986c57bc15c2c83f4399db74c9de8085d2598220759f7",
-      "bsd_notice": "chromium/embedder/LICENSE",
-      "bsd_survey": "owner-review"
+      "group": "pb-original",
+      "sha256": "6295069d2946746bad6f496b6ec242c906388aa600bcbdea8a34c5c94492e79f"
     },
     "chromium/embedder/pen_proxy_test.cc": {
       "group": "chromium-bsd-review",
@@ -1881,10 +1838,8 @@
       "bsd_survey": "pb-explicit-bsd"
     },
     "chromium/embedder/pen_startup_preference.h": {
-      "group": "chromium-bsd-review",
-      "sha256": "d9ed78b009710974ece7af4fef739758a3072763f7afe1646e7e63914ef07364",
-      "bsd_notice": "chromium/embedder/LICENSE",
-      "bsd_survey": "owner-review"
+      "group": "pb-original",
+      "sha256": "427be9f1faf80181f9aa6e390b55397573849a8037d63f9d2c1e6a194211d833"
     },
     "chromium/embedder/pen_state_main.cc": {
       "group": "chromium-bsd-review",
@@ -2071,10 +2026,8 @@
       "bsd_survey": "uncertain"
     },
     "chromium/embedder/pen_window_announcements.cc": {
-      "group": "chromium-bsd-review",
-      "sha256": "e1d69eee5554c85f4c83ce5b48f167c7be3fb1ce318ec3d6ca5c014ca37fe0ae",
-      "bsd_notice": "chromium/embedder/LICENSE",
-      "bsd_survey": "uncertain"
+      "group": "pb-original",
+      "sha256": "9c59fbc68d4cdfda76b24f4fa722acd7d92375a301627a259c0e62ac0604bee0"
     },
     "chromium/embedder/pen_window_downloads.cc": {
       "group": "chromium-bsd-review",
@@ -2613,6 +2566,10 @@
     "chromium/licenses/engine-metadata-d309-memory-system.json": {
       "group": "historical-evidence",
       "sha256": "9d66d1d8077fbe890626a6d8a328ab0ae310d803d5abcc7eacba28bb0aa3ce0f"
+    },
+    "chromium/licenses/engine-metadata-d309-native-origin.json": {
+      "group": "historical-evidence",
+      "sha256": "2d3d3af43bdaa63a8cf337c40dfdd98690d95edad4ff139fffcf9bd27a18b58a"
     },
     "chromium/licenses/engine-metadata-d309-native-ota-ui.json": {
       "group": "historical-evidence",
@@ -4225,10 +4182,8 @@
       "bsd_survey": "uncertain"
     },
     "chromium/tests/announcement_model_test.cc": {
-      "group": "chromium-bsd-review",
-      "sha256": "1fa3e41dc23548b7e5516ae0d80c68fd6856142193d9336dd769fa6aaf5ebf22",
-      "bsd_notice": "chromium/embedder/LICENSE",
-      "bsd_survey": "owner-review"
+      "group": "pb-original",
+      "sha256": "d6a3e96c4eb60b4b01a3a5436b33557a70d7c04dee380bd06344d989a60c9328"
     },
     "chromium/tests/announcements_test.cc": {
       "group": "chromium-bsd-review",
@@ -6469,10 +6424,8 @@
       "sha256": "be3f76bd6c64f0fa48c5d7dffde5025d6a651e961ac683282f8b17de92ad0634"
     },
     "chromium/tests/page_canvas_test.cc": {
-      "group": "chromium-bsd-review",
-      "sha256": "5bbb5a8d9e39b4630b63e10d2c5652c55a9d9447327a301364b7088b37c9ec89",
-      "bsd_notice": "chromium/embedder/LICENSE",
-      "bsd_survey": "uncertain"
+      "group": "pb-original",
+      "sha256": "3b77314e6ef117862ead97bc264348d800c21a24fd576377717e2fde05f1a9c2"
     },
     "chromium/tests/page_canvas_view_fixture.cc": {
       "group": "pb-original",
@@ -6955,10 +6908,8 @@
       "bsd_survey": "uncertain"
     },
     "chromium/tests/proxy_endpoint_test.cc": {
-      "group": "chromium-bsd-review",
-      "sha256": "a513390254ea12c4144024339f1bd4e49522d3a000a4790ead836b0ab5868dfb",
-      "bsd_notice": "chromium/embedder/LICENSE",
-      "bsd_survey": "owner-review"
+      "group": "pb-original",
+      "sha256": "bffd865cd8d611b422fb986a8520551edc1c234d84df7575e26abdf2495e3f9d"
     },
     "chromium/tests/proxy_settings_test.cc": {
       "group": "chromium-bsd-review",
@@ -7167,10 +7118,8 @@
       "sha256": "5c9ee1d5cdd43d16c2d9b402728dab31e7ef2634635d1c1b813faf5be052be0c"
     },
     "chromium/tests/startup_preference_test.cc": {
-      "group": "chromium-bsd-review",
-      "sha256": "b790237d0ea44938392ce6520060099b88f497028543c5a3d252b050cded8007",
-      "bsd_notice": "chromium/embedder/LICENSE",
-      "bsd_survey": "owner-review"
+      "group": "pb-original",
+      "sha256": "e12fc692124d148055a59be54034968bfc515fe1b13ba5014985a938339b6547"
     },
     "chromium/tests/stock_gpu_browser_guard.py": {
       "group": "pb-original",
@@ -7614,7 +7563,7 @@
     },
     "chromium/tests/test_engine_license_profile.py": {
       "group": "pb-original",
-      "sha256": "e6949540072e77272bbb427df772de19525f4b70653f0c5b3c067a2664401841"
+      "sha256": "033f76b2ea38c29f915b6952a8c4ad3bd884f45ff147a9007b28777e0a6cf34c"
     },
     "chromium/tests/test_engine_notice_bundle.py": {
       "group": "pb-contributions-only",
@@ -10406,7 +10355,7 @@
     },
     "docs/licensing/header-review.json": {
       "group": "provenance",
-      "sha256": "32976690ff13af7b398a40ed815305122033453457e1816ef4ac1d21423a95fd"
+      "sha256": "2d03cdbaee09137f7cd8cd9838803f187dbcbb8d7842d85782e6f990de9aba0b"
     },
     "docs/licensing/header-workflow.md": {
       "group": "documentation",
@@ -10471,6 +10420,14 @@
     "docs/licensing/mali-combination.md": {
       "group": "documentation",
       "sha256": "73b17962eec9386f1fbceb1b9a0f3ef3f6abef52757a25284252c2b559a837ab"
+    },
+    "docs/licensing/native-bsd-review.json": {
+      "group": "provenance",
+      "sha256": "3855d16abbfacdd7b011b608388b007b0c1a93f3d1f6b46e3fca3b9a50db4543"
+    },
+    "docs/licensing/native-bsd-review.md": {
+      "group": "documentation",
+      "sha256": "3a67dd613b4f4c2793ecaa8220c1363dccb1f8e02b4464f8e696e98d42904db0"
     },
     "docs/licensing/penchat-scope.json": {
       "group": "provenance",
@@ -11190,7 +11147,7 @@
     },
     "scripts/audit_contributor_rights.py": {
       "group": "pb-original",
-      "sha256": "34033cfac5c9692555cf8c8c2882f1f10306ff1e4971333cd468cbf5885267f7"
+      "sha256": "d15c15eb47b0f3522defd8c40559a3f156b86725e8c8984ca687467f132286fc"
     },
     "scripts/audit_falcon_sdk.py": {
       "group": "pb-original",
@@ -11282,7 +11239,7 @@
     },
     "scripts/check_repo.sh": {
       "group": "pb-original",
-      "sha256": "0ffc9c4801c19b612da580835074218903ba594656c449f016a4fb245a44e195"
+      "sha256": "ba644bf2ca0f5bfd5102ae33ad9c453b896adf9c0053d609933f01580a956cd7"
     },
     "scripts/check_standalone.py": {
       "group": "pb-original",
@@ -11302,7 +11259,7 @@
     },
     "scripts/generate_copyright_scope.py": {
       "group": "pb-original",
-      "sha256": "d4c47e3cf55b640ede344416fc9d2e9e2354108550b6e691665310b905299246"
+      "sha256": "9a3646d1b7476908f81f9b29a07f26c70ce37d93b7a13ff3a4b29a50fe20595e"
     },
     "scripts/generate_falcon_legal.py": {
       "group": "pb-original",
@@ -11350,7 +11307,7 @@
     },
     "scripts/license_headers.py": {
       "group": "pb-original",
-      "sha256": "a53cfbf35362bf7647ca7431cd82cdd858930aa72352ef747181aaa449023807"
+      "sha256": "4ef18f034c09acf4a85c068f5301eab97070a4846fe5408ce2e8af0f654d2c96"
     },
     "scripts/materialize_sonames.mjs": {
       "group": "pb-original",
@@ -11450,11 +11407,11 @@
     },
     "scripts/test_contributor_disposition.py": {
       "group": "pb-original",
-      "sha256": "4749b0c6ca1b460695b15d4a1b92fcead82c375df9ac602dfae526f1e98ebbf5"
+      "sha256": "7d37d15adaee8e74173ce76f587fdac03020321ab58146f1eebdb1c899eba1b8"
     },
     "scripts/test_contributor_rights.py": {
       "group": "pb-original",
-      "sha256": "3b59f95aaf9f067e4203e94791356fabf7d66d84e74400639084569cf8552b61"
+      "sha256": "ffb6126c04e198d44fa49639ffa2bd295d52a7539acc39ca0f40b001290b0aaa"
     },
     "scripts/test_copyright_scope.py": {
       "group": "pb-original",
@@ -11539,6 +11496,10 @@
     "scripts/test_mali_license.mjs": {
       "group": "pb-contributions-only",
       "sha256": "2d091b3fdf33c609364cc12b0037b9eca5f0daf9ba9406ac5901c2722cdf2b9d"
+    },
+    "scripts/test_native_bsd_review.py": {
+      "group": "pb-original",
+      "sha256": "32769ec5d6a32e224c1412aadcad676e997188ee558fa518d7d091c3bf5718bb"
     },
     "scripts/test_native_encoder_fixture.mjs": {
       "group": "pb-contributions-only",

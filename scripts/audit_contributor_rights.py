@@ -189,14 +189,25 @@ def check(record):
                             local_evidence=context, marker_line=old['line'],
                             upstream_comparators=case['upstream']))
     from capsule_origin import approved
+    from license_headers import native_review, native_header_change
     corrected=approved(ROOT)
+    reviewed=native_review()
+    for name,entry in reviewed.items():
+        require(entry['before']==survey['files'][name]['sha256'], 'Wrong historical hash: '+name)
+        data=read_bytes(name)
+        require(native_header_change(name,data)[0]==data, 'Expected reviewed native header: '+name)
     for row in results:
         if row['path'] in corrected:
             row.update(status='reviewed-pb-capsule', current_sha256=corrected[row['path']],
                        authority_record='docs/licensing/capsule-origin-20261214.json')
-    drift=[row for row in drift if row['path'] not in corrected]
+        elif row['path'] in reviewed:
+            row.update(status='reviewed-pb-native',current_sha256=reviewed[row['path']]['after'],
+                       authority_record='docs/licensing/native-bsd-review.json')
+    drift=[row for row in drift if row['path'] not in corrected and row['path'] not in reviewed]
     return dict(evidence_consistent=True, rights_confirmed=False, authorization_granted=False,
-                bsd_files_checked=221, frozen_priority_entries=12, priority_unconfirmed=12-len(corrected),
+                bsd_files_checked=221, frozen_priority_entries=12,
+                priority_unconfirmed=sum(row['status']=='unconfirmed' for row in results),
+                current_native_reviewed=len(reviewed),
                 current_capsule_reviewed=len(corrected),
                 historical_authority='unconfirmed', authorizations_reviewed=0,
                 working_tree_drift=drift, priority=results)
@@ -217,6 +228,7 @@ def main(argv=None):
         print(json.dumps(result, indent=2, ensure_ascii=True))
     else:
         print('Frozen evidence: 221 BSD files; current capsule review:', result['current_capsule_reviewed'],
+              '; native review:', result['current_native_reviewed'],
               '; remaining unconfirmed:', result['priority_unconfirmed'])
         for row in result['working_tree_drift']:
             print('Current bytes NOT REVIEWED: ' + row['path'])

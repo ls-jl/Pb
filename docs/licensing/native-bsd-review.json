@@ -1,0 +1,150 @@
+{
+  "schema": 1,
+  "baseline": "646dd8460cd7d3fa0bf09d1fd8d20978fd74755f",
+  "review_date": "2026-12-14",
+  "historical_notice": "H3",
+  "scope": "Exact Pb implementations at the listed hashes only; preserve earlier BSD rights and all external notices.",
+  "evidence": {
+    "feed": "tools/announcement-source-v1.md",
+    "download": "tools/PB_DOWNLOAD_STORE_STATUS.md",
+    "canvas": "tools/CHROMIUM_PAGE_TOOLS_STATUS.md",
+    "endpoint": "tools/PROXY_SUPPORT.md",
+    "catalog": "docs/extension-source/source-format-v1.md",
+    "startup": "chromium/tests/test_startup_preference.py"
+  },
+  "files": {
+    "chromium/embedder/pen_announcement_feed.cc": {
+      "before": "a2d81d6a947f24980eb6afa8edbbff8d557866a5d7a2c871b42ded4774c8e7c9",
+      "body": "47c453a9397f148cc004d114e3bc813650bf60e878685ee290c7638f45f830c2",
+      "after": "e2d26c134ad41e17bb9c45541e392f4a21637c0ba35b4f837b5f76bc8369a6ef",
+      "introduced": "8ab6408ae7187bd595a5b54d53ddc78ca018fd61",
+      "basis": "feed"
+    },
+    "chromium/embedder/pen_announcement_model.cc": {
+      "before": "e44523abdcb27acf9f8c00530ff1254269632ba8aeb00e888c0def3044df5403",
+      "body": "d7fb80c121dbc3375157b7a6c94b258b21c8605ca8c4217179dc85b00e8e4f4b",
+      "after": "1e744f7dccc7aec5e1d8628628b952b19ad64d5e3615a01b339df9fba928fa3d",
+      "introduced": "8ab6408ae7187bd595a5b54d53ddc78ca018fd61",
+      "basis": "feed"
+    },
+    "chromium/embedder/pen_announcement_model.h": {
+      "before": "79a618dd4cdf0efaa17fb3fcbc64f1214216cb29085e2f9a4a2293428ec4b6c4",
+      "body": "f9b80e3a266b0ddc35a1cd3118c04092ba05c32583f39348aa16c4914ad45488",
+      "after": "55a8999b2061acc4c1d1469a42e3afad90b742b8670901dcfe33368dbdf9523e",
+      "introduced": "8ab6408ae7187bd595a5b54d53ddc78ca018fd61",
+      "basis": "feed"
+    },
+    "chromium/embedder/pen_announcements.cc": {
+      "before": "7faefa45d475ba91b5394b2ae8275f0d956379143a9ed7e9ff06d28bb595d99d",
+      "body": "6f56cd8564ccea091b14c7916f9267fe5c23563fb490bac21e2d545c24bb5dd5",
+      "after": "4c159bf7ccda4131453d65c9f7d24017c5e0ecad37b80455a512e79a31dbd0ac",
+      "introduced": "8ab6408ae7187bd595a5b54d53ddc78ca018fd61",
+      "basis": "feed"
+    },
+    "chromium/embedder/pen_announcements.h": {
+      "before": "ae65513ae51ac6fbfabbb6dade396959b53178bf4965e7d923c3d108d22ecb0b",
+      "body": "3b28fb3fd95ea1b06d3adbe20c47637f71518edb7df329e7ead833479ad2ef29",
+      "after": "6841c0110299e9b38e4a1c4d5da676dd7a023407fd4d91c385388c5fb85b6aca",
+      "introduced": "8ab6408ae7187bd595a5b54d53ddc78ca018fd61",
+      "basis": "feed"
+    },
+    "chromium/embedder/pen_download_database.cc": {
+      "before": "8822bff33d448fd64a7cf7378fa57c739ac7da8ad527fa18b4118e268ba81cf4",
+      "body": "b41ddba4779f17bfbcddf65721c4aa5b9721e71a6a8c95c32a9a5853021252b6",
+      "after": "f663b0fbb0fa72999986fd13fe469473c2a6b9ddf1fe1dd186f0d3580ec0ee97",
+      "introduced": "dc673a8bc8927924235b431d9d452d09143a586c",
+      "basis": "download"
+    },
+    "chromium/embedder/pen_download_database.h": {
+      "before": "64f99f107003c63eb5db8f32e86333007c74285669272d1c866dd0f56fefe013",
+      "body": "9c53bfc6105fb0f01e4929c7fb879bfbb6936b8e5584dd31788fa9ff08d6e649",
+      "after": "f884c22137129c8fd8a7116d0362046fcfaa23967267538a71d8ee06a4f5a845",
+      "introduced": "dc673a8bc8927924235b431d9d452d09143a586c",
+      "basis": "download"
+    },
+    "chromium/embedder/pen_download_files.cc": {
+      "before": "068ff99a8208f109df074fff8788b8dca96f8f415035b5810b7c750d784cea3c",
+      "body": "77fe345c156100bf147ca5c549776fa5e27ef9f4cf8dcbf60c99b2a6fe31a2ba",
+      "after": "6a0ea0438391b15d0b23e4c3a2bae10528398389230b4b05ef48940f2b7d4492",
+      "introduced": "dc673a8bc8927924235b431d9d452d09143a586c",
+      "basis": "download"
+    },
+    "chromium/embedder/pen_download_files.h": {
+      "before": "162f1d8cce90055b4d0557b3de20733a22e907793d73b6298ff50e756e8d1a25",
+      "body": "a67ad9eb562a100e51d8a8607e2ef1aa600834a0a3c8617a4258fd903102d0f7",
+      "after": "1128e5e14a50b3d192bc03987728609fde7a695bb20fd7f35093249db83343ff",
+      "introduced": "dc673a8bc8927924235b431d9d452d09143a586c",
+      "basis": "download"
+    },
+    "chromium/embedder/pen_extension_catalog.cc": {
+      "before": "5e4b882a478bbd807544f5b0ca8ca6b8e3dc275931ea45d7b08c39b41f33d505",
+      "body": "cab420f732cc6211d8d9beeb727c6ede5c8ff61306b9a0fd1316138c20ba62dc",
+      "after": "9241a7f6ec90f45e99d0f87b91ea7b6ae7a34e9c07f6fa3dc9b10a10e6f83556",
+      "introduced": "416a8be018d47997dce7876da3cae06f3f03f50d",
+      "basis": "catalog"
+    },
+    "chromium/embedder/pen_extension_catalog.h": {
+      "before": "3ab04278b6fe27978432ab1d973912d9a8d443bace8915661fab43ae4e489100",
+      "body": "5c2df6cb5ea5176d07ff8a132b7fbe43dcd3973e7f8e0b6b15fc709c6bcd8f2f",
+      "after": "d7efd77b955bf08acd57b5c7393f50ccac38e1295e456b854158189371eba226",
+      "introduced": "416a8be018d47997dce7876da3cae06f3f03f50d",
+      "basis": "catalog"
+    },
+    "chromium/embedder/pen_page_canvas.h": {
+      "before": "ec5f7bdcdf244f395f7b231eb45cfc6e9c0e3260b4e6f2d7ea8bfd160e66c68f",
+      "body": "86826935980ee89ee7c5b2d728ced59163d00c647d19e11b3592b263ab0f8a82",
+      "after": "f222e314ec3469ff5cf6ac1a58a07e01a4d07b06cf13196afc68af7cb221b3b3",
+      "introduced": "4d459e5db964ed82eb352e0875c9ec716eb453b2",
+      "basis": "canvas"
+    },
+    "chromium/embedder/pen_proxy_endpoint.h": {
+      "before": "fb3848b14d1a467d188986c57bc15c2c83f4399db74c9de8085d2598220759f7",
+      "body": "cc1f8c45139abc2217aa2405255c590aa6209388c43569c6bd1774550d31e97b",
+      "after": "6295069d2946746bad6f496b6ec242c906388aa600bcbdea8a34c5c94492e79f",
+      "introduced": "355d6bbd36350ee1e0dfa3963b374a01be73f589",
+      "basis": "endpoint"
+    },
+    "chromium/embedder/pen_startup_preference.h": {
+      "before": "d9ed78b009710974ece7af4fef739758a3072763f7afe1646e7e63914ef07364",
+      "body": "83c3a1fe3c9c56daa536963168fe90739c481492cacdbf717b7baa708a59dad6",
+      "after": "427be9f1faf80181f9aa6e390b55397573849a8037d63f9d2c1e6a194211d833",
+      "introduced": "453fd87bc009581f5d077613f8e05b8efd6bb760",
+      "basis": "startup"
+    },
+    "chromium/embedder/pen_window_announcements.cc": {
+      "before": "e1d69eee5554c85f4c83ce5b48f167c7be3fb1ce318ec3d6ca5c014ca37fe0ae",
+      "body": "6052ff10ba49d269c402254939e4f893bb318d80242896a539ae205e38435bc1",
+      "after": "9c59fbc68d4cdfda76b24f4fa722acd7d92375a301627a259c0e62ac0604bee0",
+      "introduced": "8ab6408ae7187bd595a5b54d53ddc78ca018fd61",
+      "basis": "feed"
+    },
+    "chromium/tests/announcement_model_test.cc": {
+      "before": "1fa3e41dc23548b7e5516ae0d80c68fd6856142193d9336dd769fa6aaf5ebf22",
+      "body": "723342e1ddf820375dbf456ab4fbbf005f6b65111f5db55ae6490bb48cf3b1b5",
+      "after": "d6a3e96c4eb60b4b01a3a5436b33557a70d7c04dee380bd06344d989a60c9328",
+      "introduced": "8ab6408ae7187bd595a5b54d53ddc78ca018fd61",
+      "basis": "feed"
+    },
+    "chromium/tests/page_canvas_test.cc": {
+      "before": "5bbb5a8d9e39b4630b63e10d2c5652c55a9d9447327a301364b7088b37c9ec89",
+      "body": "bfbe78adf85a89f91cfc036f78151fd18c398d887872f1221fc69f2da14428f9",
+      "after": "3b77314e6ef117862ead97bc264348d800c21a24fd576377717e2fde05f1a9c2",
+      "introduced": "4d459e5db964ed82eb352e0875c9ec716eb453b2",
+      "basis": "canvas"
+    },
+    "chromium/tests/proxy_endpoint_test.cc": {
+      "before": "a513390254ea12c4144024339f1bd4e49522d3a000a4790ead836b0ab5868dfb",
+      "body": "ab40b51af767b9a965a4f0c56e609af681499eb424aa695d922d5d26f5de606c",
+      "after": "bffd865cd8d611b422fb986a8520551edc1c234d84df7575e26abdf2495e3f9d",
+      "introduced": "355d6bbd36350ee1e0dfa3963b374a01be73f589",
+      "basis": "endpoint"
+    },
+    "chromium/tests/startup_preference_test.cc": {
+      "before": "b790237d0ea44938392ce6520060099b88f497028543c5a3d252b050cded8007",
+      "body": "8139006c12881d92d853e572d4108535d380b54a7b6c08cd536ee1adb00003a1",
+      "after": "e12fc692124d148055a59be54034968bfc515fe1b13ba5014985a938339b6547",
+      "introduced": "453fd87bc009581f5d077613f8e05b8efd6bb760",
+      "basis": "startup"
+    }
+  }
+}

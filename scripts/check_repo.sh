@@ -666,6 +666,7 @@ python3 -B scripts/test_sdk_host_abi.py
 python3 -B scripts/test_sdk_candidate_objects.py
 python3 -B scripts/test_contributor_disposition.py
 python3 -B scripts/test_capsule_origin.py
+python3 -B scripts/test_native_bsd_review.py
 python3 -B scripts/test_browser_snapshot.py
 python3 -B scripts/test_source_material_set.py
 python3 -B chromium/tests/test_source_companion.py

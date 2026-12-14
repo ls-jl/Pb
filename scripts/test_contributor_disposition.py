@@ -17,6 +17,7 @@ import hashlib,json
 from pathlib import Path
 import unittest
 from capsule_origin import approved
+from license_headers import native_review, native_header_change
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -34,6 +35,10 @@ class Disposition(unittest.TestCase):
         corrected=approved(ROOT)
         for r in new['files']:
             data=(ROOT/r['path']).read_bytes()
+            if r['path'] in native_review():
+                self.assertEqual(native_review()[r['path']]['before'], r['reviewed_sha256'])
+                self.assertEqual(native_header_change(r['path'],data)[0],data)
+                continue
             if r['path'] in corrected:
                 self.assertEqual(hashlib.sha256(data).hexdigest(),corrected[r['path']])
                 continue
