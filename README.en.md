@@ -50,6 +50,18 @@ The current dev source adds per-Profile HTTP, HTTPS and SOCKS5 proxy settings;
 see [configuration and scope](tools/PROXY_SUPPORT.md). This is not part of the
 previously published package until a matching build is delivered.
 
+## Device names
+
+| Youdao model | Firmware code |
+| --- | --- |
+| X7 | Y01 / Orange |
+| X7 Pro | Y02 |
+| X7 Pro (long battery life edition) | Y02-1 |
+| SpaceX | Y07 |
+| X3S | CHERRY |
+
+See the [compatibility table in Chinese](README.md#设备兼容性) for tested builds and limitations.
+
 ## Historical download: 1.1.3 Public Test
 
 - [Download AMR](https://cdn.ls-jl.cn/chromium-test/1.1.3/8001237796221269.1_1_3.amr)
@@ -59,7 +71,7 @@ previously published package until a matching build is delivered.
 - This version fixes selection-menu tap-through, accidental selection dismissal
   and a related brief-stall path. It also improves geometry-based keyboard
   defaults and narrow-portrait key widths, preserving saved user preferences.
-- This batch covers ordinary Y02 and Y07: four orientations, CPU/GPU, keyboards,
+- This batch covers X7 Pro (Y02) and SpaceX (Y07): four orientations, CPU/GPU, keyboards,
   repeated copy/paste, media and cleanup. Historical results do not qualify every
   model for this build; see [1.1.3 validation](tools/KEYBOARD_113_STATUS.md).
 

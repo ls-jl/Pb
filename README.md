@@ -51,9 +51,9 @@ Third-party materials remain under their respective licenses.
 | --- | --- | --- |
 | X7 Pro 普通版（Y02） | 1.2.1 本地构建验证了启动、网页、键盘、WebGL2 和 H.264 视频 | 细长屏，竖屏时也可在设置里选键盘布局 |
 | X7 Pro 长续航版（Y02-1） | 早期版本有独立的触摸、GPU 和网页实测；未参加上述 1.2.1 复测 | 与普通版的内核驱动和内存分配路径不同，不能套用普通版结果 |
-| Orange（Y01） | 早期版本有网页、WebGL 和音频适配记录；未参加上述 1.2.1 复测 | 屏幕有裁剪和偏移，声音还要看固件输出路由 |
-| Y07（大圆角屏） | 1.2.1 本地构建验证了启动、网页、键盘、WebGL2 和 H.264 视频 | 横竖屏均使用停靠键盘，系统手势区留给系统 |
-| CHERRY | 1.2.1 本地构建验证了网页、键盘、g29、WebGL2 和 H.264 视频 | 没有确认可用的重力传感器接口，请手动旋转；仍需留意实屏闪烁 |
+| X7（Y01 / Orange） | 早期版本有网页、WebGL 和音频适配记录；未参加上述 1.2.1 复测 | 屏幕有裁剪和偏移，声音还要看固件输出路由 |
+| SpaceX（Y07） | 1.2.1 本地构建验证了启动、网页、键盘、WebGL2 和 H.264 视频 | 横竖屏均使用停靠键盘，系统手势区留给系统 |
+| X3S（CHERRY） | 1.2.1 本地构建验证了网页、键盘、g29、WebGL2 和 H.264 视频 | 没有确认可用的重力传感器接口，请手动旋转；仍需留意实屏闪烁 |
 
 这里的“验证”只覆盖当时的机器、固件和测试场景。视频测试确认了解码出帧和全屏切换，不代表逐台听音通过。其他机型（如 P5、X6）和同名机器的其他批次暂不承诺兼容。仅有 AArch64 指令集还不够，仍需匹配 Falcon 宿主、系统库、显示和输入接口。**不要把这个包安装到手机或 ARMv7 设备上。**
 
@@ -80,7 +80,7 @@ Third-party materials remain under their respective licenses.
 ## 已知问题
 
 - **内存和性能。** 标签没有固定数量上限，但同一时间只保留一个活动网页。大型 WebGL 游戏、重型网站或长时间播放可能卡顿或被系统回收。浏览器能打开不等于 GPU 和硬解都已启用。
-- **显示和输入。** CHERRY 曾出现肉眼可见的闪烁和整屏跳动，换用 g29 后对照测试有改善，但仅凭截图不能排除复发。部分旧固件可能缺少触摸焦点、方向或系统安装接口。
+- **显示和输入。** X3S（CHERRY）曾出现肉眼可见的闪烁和整屏跳动，换用 g29 后对照测试有改善，但仅凭截图不能排除复发。部分旧固件可能缺少触摸焦点、方向或系统安装接口。
 - **网站和扩展兼容性。** 不保证所有网站的登录、全屏、文件选择或受保护媒体都能工作。支持部分 MV3 扩展不等于支持 Chrome Web Store、Edge 商店、账号同步或所有扩展 API。
 - **反馈问题时**，请在 [Issues](https://github.com/ls-jl/Pb/issues) 提供机型、固件、Pb 版本、横竖屏、是否开启 GPU、可公开的复现页面和操作步骤。截图先遮掉个人信息，不要提交账号、Cookie、设备序列号或完整日志。
 
@@ -256,7 +256,7 @@ npm run build:test-host
 | `device-stage/` | 与当前平台匹配的基础资源：`fonts/`、`share/`、`etc/`、`licenses/` 和 `weston.ini`。由 [Weston 构建脚本](chromium/glibc231_weston.py) 读取，`setup:sdk` **不会生成**这批文件。 |
 | `heap510/`、`heap419/` | 匹配内核的两套独立分配器构建目录，包含源码和构建回执。参见 [5.10 输入](chromium/system_heap_inputs.py)、[4.19 输入](chromium/legacy_heap_inputs.py) 和[内核对应源码](chromium/source-delivery/README.md)。 |
 | `stock-link/`、`stock-helper/`、`stock-source/` | 同一批次的 Mali 链接回执、配套 helper 回执及源码套件（保留旁边的原始归档）。单独几个 KO 不够，不能混用 1.1.3 的材料和新包回执。 |
-| `compat-src/`、`compat-dev/` | CHERRY 兼容库用的 NSPR、systemd 等源码和开发包。按 [glibc229_sources.json](chromium/glibc229_sources.json) 的文件名和 SHA256 从 [Debian 快照](https://snapshot.debian.org/) 核对。 |
+| `compat-src/`、`compat-dev/` | X3S（CHERRY）兼容库用的 NSPR、systemd 等源码和开发包。按 [glibc229_sources.json](chromium/glibc229_sources.json) 的文件名和 SHA256 从 [Debian 快照](https://snapshot.debian.org/) 核对。 |
 
 先建立基础 SDK，再切换到本项目原生组件使用的 Bullseye 环境。不要在执行 `setup:sdk` 之前把 `DEB_SYSROOT` 指向 Bullseye，否则会把两套库混在一起。
 
