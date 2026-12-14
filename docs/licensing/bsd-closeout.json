@@ -1,0 +1,958 @@
+{
+  "baseline": "28355582f89765e4b3c7df8516f2c3ec09d858ae",
+  "chromium": "d3091a1912a6669eb7bf4afac17352c9c314b04d",
+  "files": {
+    "chromium/embedder/pen_extension_package.h": {
+      "header": "H4",
+      "before": "924543f1d53993aa5d8995e225ca34101faba9d8a8997a1342686d73273ce27d",
+      "introduced": "d2aaf7d8b4829e38edb9242c666388afd7110f00",
+      "basis": "package",
+      "body": "a60e559810b94e69381d51b209a9443de56acba4aadf1a75a0e7c24c9c89817f",
+      "after": "758a13783cef2659158e788b895c48dee57e164fdb0c9e99fe14a59a0d054477"
+    },
+    "chromium/embedder/pen_keyboard_edit.cc": {
+      "header": "H3",
+      "before": "27aa999d1c1cf4cdbeb9ce0f8c4a3f07c01a958693d07456a8662d3bc7f98128",
+      "introduced": "4bc5cd29b1ce3d23a849145a8fd08e2e7764f5b1",
+      "basis": "text-snapshot",
+      "body": "aaf5d301a9bdc559d7be1cdbb1e706c6f84ed607432dfabf06f3ac0d1c1878d9",
+      "after": "3889cfede50848c6a51a296b28ebbd40c34490169e3131a8c37e86d29184b538"
+    },
+    "chromium/embedder/pen_keyboard_emoji.h": {
+      "header": "H3",
+      "before": "e795a6eab29207c6001ad005b92ad857fcf9b06aa1ff17313e976621ae0eaa44",
+      "introduced": "008a742117c1c21bf41a49c02bf589326121480f",
+      "basis": "emoji-picker",
+      "body": "c530747786d3d1f0ea9c686ba29276ee9c7a77ffde3e8301c25f177d4d4fa961",
+      "after": "c1bd041df01393c6cfa70cec866c9d66b48a6fd750547c54148c1d0e4c453d0e"
+    },
+    "chromium/embedder/pen_update_archive.h": {
+      "header": "H4",
+      "before": "ece48389d75b22e84dc7db873c4f1852a71396b0659e0ffb0e070d786bdfb909",
+      "introduced": "47c5942604108e143674ebe816d4225927c4ad07",
+      "basis": "ota-contract",
+      "body": "1c1223b30626441519f7bf97b7e47c81903e421e5741dde7bcdacaf6cbdc208d",
+      "after": "9994b01ebacd9e5ecddaeb43340baa81d645ee20cf2c4409cabb121c3b117bdb"
+    },
+    "chromium/embedder/pen_update_controller.h": {
+      "header": "H3",
+      "before": "4bd68ba185830e116c5a78a7027e820d82237f6813064ba75eff378604688688",
+      "introduced": "47c5942604108e143674ebe816d4225927c4ad07",
+      "basis": "ota-contract",
+      "body": "a2fa8ddf3e1d22d183c9c19545f510d83707fecf6a39d7a1a000d50eebf342ed",
+      "after": "000768c7d3a2a57281f8059818029bdedf92dd9e47ee3a9e8e10cf9e6767d49f"
+    },
+    "chromium/embedder/pen_update_download.h": {
+      "header": "H3",
+      "before": "30b56b7104834fb985e3e67e56788485d69a6f97504ebd53e7d0b97314c9c7d4",
+      "introduced": "47c5942604108e143674ebe816d4225927c4ad07",
+      "basis": "ota-contract",
+      "body": "8869331aa99c1e4b82a1018467854e36b3d984586a5ac793b11df7d85ed9bb2b",
+      "after": "d0b54f0bf0d0368e25ef275a6d9ef8b84bb9a4ccd44b71f97027724f52e8b91a"
+    },
+    "chromium/embedder/pen_window_downloads.cc": {
+      "header": "H3",
+      "before": "602cf50e0c626c164b7e963555f9540c88e885fdf550da8550317d8a5206dbcc",
+      "introduced": "0b52cf8951b1e636540443c854ed62e81eb2a20d",
+      "basis": "download-ui",
+      "body": "09a7d6aa8054c5cba57b95699df9ac5c60e93065a078c4960089ae16ee40ea4f",
+      "after": "68c224f3fe8a9a34204f9515e4022f479d0e4f96a1b4f1bfe68845b10bb5c646"
+    },
+    "chromium/embedder/pen_window_store.cc": {
+      "header": "H3",
+      "before": "dd771adf1999585f38d6b0fd84083349547e1789a88558fdee9c5d197fa7b869",
+      "introduced": "0b52cf8951b1e636540443c854ed62e81eb2a20d",
+      "basis": "store-ui",
+      "body": "f5a0b9678dfa1a14ef84c01fbb98284e3beef83c0f28e07c6cb4bb8f0ad38b55",
+      "after": "1ff7f63c1f3f4cafdde0a39a78e16285eba0c367e414d4736c887224aba97b35"
+    },
+    "chromium/embedder/pen_window_update_install.cc": {
+      "header": "H3",
+      "before": "ff39f454a0320433c447a4766940da74ca700363dc57487515bbf0a3b600cd53",
+      "introduced": "2a647aff077f061a7aabebe75750d429c09adb4d",
+      "basis": "ota-handoff",
+      "body": "2613a33692304d46fbe56af98744ad5b58611f32c13ab06117c34f727a43a3f8",
+      "after": "b59be2f8fba83bfc40be5ffa6079b5e161e6ad3ea09e622d4b93e53afb70e8b9"
+    },
+    "chromium/tests/proxy_config_test.cc": {
+      "header": "H3",
+      "before": "75b5f7a44731a5f967ca96eee5fde860642bab007bbe0c38c66e6951ef464cf6",
+      "introduced": "355d6bbd36350ee1e0dfa3963b374a01be73f589",
+      "basis": "proxy-tests",
+      "body": "7966cb0cfc54114d2b034c5cf8a2a2f06fa1958cad4c6fe449611e0537b648bc",
+      "after": "8a8932cec37dd7e33dab16392a53371ac87f20a1387da6b7a04b6beb41d4e674"
+    }
+  },
+  "mixed": {
+    "chromium/embedder/pen_catalog_network.cc": {
+      "header": "H3",
+      "before": "9600b21e165b0cbb13f08b3d6cb3874aa85b7f33897dbefd1bc2b59797ec37fb",
+      "introduced": "0b52cf8951b1e636540443c854ed62e81eb2a20d",
+      "symbols": {
+        "WithinRoot": {
+          "line": 27,
+          "line_sha256": "951aaba8948da22f152e4ac1f8032c1c54a2998d897fa2f0593e3600fdb9de41",
+          "commit": "0b52cf8951b1e636540443c854ed62e81eb2a20d"
+        },
+        "Network::Complete": {
+          "line": 86,
+          "line_sha256": "8af2b500732601c6598d6b91cfc1b2b0fc01dd984c2286c8f6e8747e8c921645",
+          "commit": "0b52cf8951b1e636540443c854ed62e81eb2a20d"
+        }
+      },
+      "after": "c63951e0a2df9b35642202a982ad801574ef9e8bcf383bb039fc3a1a9b3c39c9"
+    },
+    "chromium/embedder/pen_dino.cc": {
+      "header": "H3",
+      "before": "ae87cd980b0514d6ab064d1168288cf4a899c0030b41323bfa14ec58f65ea0ee",
+      "introduced": "34c471892660a8ad128f6db00cd700f69531811e",
+      "symbols": {
+        "DinoPage/pb-top": {
+          "line": 48,
+          "line_sha256": "7e3743be02e5da94d8eae1ee5a89ac5f20f03e7a17f10673b1ff88cdc59c5818",
+          "commit": "34c471892660a8ad128f6db00cd700f69531811e"
+        }
+      },
+      "after": "8adc4deea55b437b9a2257f8bba4c73e29e22a1d4ae3f12df413c250a8d17c65"
+    },
+    "chromium/embedder/pen_download_file.cc": {
+      "header": "H3",
+      "before": "f78886fa6e95fee1a7ce062638ae76e0fd408400d49d3f89d0a063162e85ed1d",
+      "introduced": "0b52cf8951b1e636540443c854ed62e81eb2a20d",
+      "symbols": {
+        "BoundInfo": {
+          "line": 35,
+          "line_sha256": "3efcaa8c2965281590e4dfac70355bd85ba2e9cfcb3447d79620f87f025d5de5",
+          "commit": "0b52cf8951b1e636540443c854ed62e81eb2a20d"
+        },
+        "ScopedDownloadFile::Cancel": {
+          "line": 72,
+          "line_sha256": "0837869816d2d98efd2bddf9e5fa0b861d639643783895c3ed4891c26c2a5d8d",
+          "commit": "0b52cf8951b1e636540443c854ed62e81eb2a20d"
+        }
+      },
+      "after": "cb9ac4526fbfa55830f13f918809d7bd5bc47396321cfcc3a030217a74ee10e4"
+    },
+    "chromium/embedder/pen_download_file.h": {
+      "header": "H3",
+      "before": "d9a57d28786fe07a882e9f4a1828c7580d85fb82f0a8774b6eba2573ed7b041e",
+      "introduced": "0b52cf8951b1e636540443c854ed62e81eb2a20d",
+      "symbols": {
+        "Lease": {
+          "line": 15,
+          "line_sha256": "0cef177e90fb481b414456ce5fd2dd4560599b71df74331ddbf0becd7b2e4665",
+          "commit": "0b52cf8951b1e636540443c854ed62e81eb2a20d"
+        }
+      },
+      "after": "511010f62c7d02594e0a363c643b4301e292f4dfa078bc66f14824b1e4464254"
+    },
+    "chromium/embedder/pen_downloads.cc": {
+      "header": "H3",
+      "before": "ffab7370c6d55d6d5193d653b43aba3af70e26ee7102987a8d58fe7e6b716c58",
+      "introduced": "0b52cf8951b1e636540443c854ed62e81eb2a20d",
+      "symbols": {
+        "Downloads::Job::Encode": {
+          "line": 75,
+          "line_sha256": "cfed1869a6fd72a96cff4383b1e497a94baad2deca6083688c4fc4d4b70a3954",
+          "commit": "0b52cf8951b1e636540443c854ed62e81eb2a20d"
+        },
+        "Downloads::ReadPartial": {
+          "line": 540,
+          "line_sha256": "8fca88c80b7562ec939ab75c612a03895941cd2139819cefbd68dcfb5c472019",
+          "commit": "515ba06b1e7ed9887216ed77db0c557167892dfa"
+        },
+        "Downloads::ResumePrepared": {
+          "line": 567,
+          "line_sha256": "8fc95fc6a5218525f6a85dc92b3e6e798b78b9b795ba4b0f63ef77fbe2e650c1",
+          "commit": "0b52cf8951b1e636540443c854ed62e81eb2a20d"
+        },
+        "Downloads::Checkpoint": {
+          "line": 680,
+          "line_sha256": "9da876bde55b8b8d372ff8d8999dffb3d79da40bb5ea99a453a8787c3217ebb0",
+          "commit": "0b52cf8951b1e636540443c854ed62e81eb2a20d"
+        }
+      },
+      "after": "e4538ef0df348d1a486143a989df7ce32430e1d226986ec008a0f1b1e5f38a3d"
+    },
+    "chromium/embedder/pen_downloads.h": {
+      "header": "H3",
+      "before": "9a5de5adbdac7409aa3f931e033307a1b455820b6cb3a57caa9378bf3357f0e6",
+      "introduced": "0b52cf8951b1e636540443c854ed62e81eb2a20d",
+      "symbols": {
+        "DownloadRow": {
+          "line": 21,
+          "line_sha256": "9bf25d2a519232940e4d8dc7b743b4662e1c00479ab8a4a7179b89a15f66e07c",
+          "commit": "0b52cf8951b1e636540443c854ed62e81eb2a20d"
+        }
+      },
+      "after": "49d8a7a90c4461e109eff9bf59653d6436acb614db091ea52cf6068c431cc6e0"
+    },
+    "chromium/embedder/pen_extension_package.cc": {
+      "header": "H4",
+      "before": "8cb0dd13a37c197cdcff7dcb5f9f099647e93a87f5d67806ed6951ea196aec7d",
+      "introduced": "d2aaf7d8b4829e38edb9242c666388afd7110f00",
+      "symbols": {
+        "Fingerprints": {
+          "line": 40,
+          "line_sha256": "076df2a1635cfa7319b7ba4957d08dbf559686b9e90d0882cf8275c4e2528ed0",
+          "commit": "d2aaf7d8b4829e38edb9242c666388afd7110f00"
+        },
+        "CopyBounded": {
+          "line": 59,
+          "line_sha256": "832103957d828869d5f5a1fa8de924f337d17b37a3d327215c55d6ddca5c685a",
+          "commit": "d2aaf7d8b4829e38edb9242c666388afd7110f00"
+        },
+        "VerifyLocalExtensionPackage": {
+          "line": 168,
+          "line_sha256": "d8005f3ac2fa0e706836cdfedf044f2d911ba025edb5202cf677cbcfd9f0efbf",
+          "commit": "d2aaf7d8b4829e38edb9242c666388afd7110f00"
+        },
+        "CleanupLocalExtensionPackages": {
+          "line": 174,
+          "line_sha256": "6b775e52852b992024ac13d00fe8b306725187ac3b46619713f272ba85c06f79",
+          "commit": "d2aaf7d8b4829e38edb9242c666388afd7110f00"
+        }
+      },
+      "after": "59c3cc58126c1776eace08f206dc7313dbc7708a49e49615e7f8472c4223c4af"
+    },
+    "chromium/embedder/pen_extension_surface.cc": {
+      "header": "H4",
+      "before": "c12534aa9b67044601c7ceb76cc854397ababdd70b942be9c37df2c984e4d7da",
+      "introduced": "47c5942604108e143674ebe816d4225927c4ad07",
+      "symbols": {
+        "PanelBounds": {
+          "line": 250,
+          "line_sha256": "710661f040782c582291f27fbafb3c4ab427997aaa378a33bf517b840d7aaeba",
+          "commit": "47c5942604108e143674ebe816d4225927c4ad07"
+        }
+      },
+      "after": "3378790c67406142c657d3439d482b66e003e6a49b715e5ec74c709510c61b4c"
+    },
+    "chromium/embedder/pen_extensions_tab_api.h": {
+      "header": "H3",
+      "before": "683dbea6fc39cf8cc0924a3448e2b5f5cff73c74d66abcbc6e35dc94cc9e910a",
+      "introduced": "47c5942604108e143674ebe816d4225927c4ad07",
+      "symbols": {
+        "ExtensionTabCommand": {
+          "line": 34,
+          "line_sha256": "873365ceaf9e37a029bb0cc5b9f0bec7a7a91a8d95268653f6f59a66ed367d61",
+          "commit": "47c5942604108e143674ebe816d4225927c4ad07"
+        }
+      },
+      "after": "fb8aafb0f58783d2533cf5406ac6222c457de6a2a7692bc9103e322d2a74f575"
+    },
+    "chromium/embedder/pen_file_chooser.cc": {
+      "header": "H3",
+      "before": "d21d636570edcb1be62dfd83eb2d3f874433f9d2aad4cd37aa8e824acf3ee5b0",
+      "introduced": "ff0a29872ffd82e53858741932cf015ec776490d",
+      "symbols": {
+        "FileChooserView::ReceivedFolder": {
+          "line": 85,
+          "line_sha256": "de0fa6aa79c29f21c365bf017abaaa1b1ac56be946c7d9193b366ae519030fcc",
+          "commit": "bcfc7a87283bfb3c5eccd73779ed2e7df6ac507f"
+        },
+        "FileChooserView::Matches": {
+          "line": 93,
+          "line_sha256": "e11cab78b5d7a22106ef1bf7e5615fda1c15eca8ae4d975ee6e220f4b9c4bb5d",
+          "commit": "ff0a29872ffd82e53858741932cf015ec776490d"
+        },
+        "FileChooserView::Accept": {
+          "line": 232,
+          "line_sha256": "a9c8e006cbfcd36e6753a47ee51fe46041a65f7eb438b79802203605bbbf7a4c",
+          "commit": "ff0a29872ffd82e53858741932cf015ec776490d"
+        }
+      },
+      "after": "e9f197d1c7ba94a8e9da1f9ad8c11f282a002e1fdc21dbcd88358600aff86ffe"
+    },
+    "chromium/embedder/pen_internal_page.cc": {
+      "header": "H3",
+      "before": "5c0425932ab5181864142bd514fbaf01b5424e5bd7fdbb524d869abbc016493b",
+      "introduced": "2a647aff077f061a7aabebe75750d429c09adb4d",
+      "symbols": {
+        "InternalPage::ReportVisibleRows": {
+          "line": 645,
+          "line_sha256": "2d65b9abe201bfde9eff037b2cee15638c072b28efe0883897a0d7976450b68f",
+          "commit": "e4d26ee007a28ae2a03bddee8367156513e580fd"
+        },
+        "InternalPage::UpdateRows": {
+          "line": 674,
+          "line_sha256": "b1cf4a22317a28e88fc78d356976865dc1cc4519e12322c4fbcdb6b7ee321002",
+          "commit": "01ccbe8e3a1a899bff4293589e9b132cade063e0"
+        },
+        "InternalPage::Dispatch": {
+          "line": 728,
+          "line_sha256": "493cb93540a5527b3aa9189ed836c2b1f5a665bf311d8e3829b6c978143781b2",
+          "commit": "e67859d4443fadd7e1d32b5079b76068fa3c35ac"
+        }
+      },
+      "after": "01bc4b2b3d43b56661983df2c71780eff612daee7b9a005da12809b6d95f80ad"
+    },
+    "chromium/embedder/pen_internal_page.h": {
+      "header": "H3",
+      "before": "7e180ce8015e5d20f8fbfc9fe448bccd4e7202360a57ea9479ff8c381960b177",
+      "introduced": "2a647aff077f061a7aabebe75750d429c09adb4d",
+      "symbols": {
+        "InternalPageRow": {
+          "line": 28,
+          "line_sha256": "52ee1436676258d711ce6a4073a38e1a38c326efe17d0468aecacd0542566f50",
+          "commit": "2a647aff077f061a7aabebe75750d429c09adb4d"
+        }
+      },
+      "after": "9e69b4e99b4408401974eef9a33d783fb1db81c857c777e0d28e1d9419265e61"
+    },
+    "chromium/embedder/pen_local_keyboard_view.h": {
+      "header": "H3",
+      "before": "0951367d0c167b039ec4586a38250e40bf16363a44631d7323b5fee08fbde934",
+      "introduced": "47c5942604108e143674ebe816d4225927c4ad07",
+      "symbols": {
+        "LocalKeyboardState": {
+          "line": 30,
+          "line_sha256": "638a13761c6e0377dc2d210dca9fb9e594a78cf707d87ba7952b122e832838f1",
+          "commit": "47c5942604108e143674ebe816d4225927c4ad07"
+        }
+      },
+      "after": "3552ccf131b9588671ab31c387b83b79c4e516087376f747dca5dff7ae1096cd"
+    },
+    "chromium/embedder/pen_native_keyboard.h": {
+      "header": "H4",
+      "before": "b09b282dd9204b4183968277d3688f85a1b61f003244d8533431afc6a43bbb67",
+      "introduced": "964eaccc16126288527f04aed543e21b150ca351",
+      "symbols": {
+        "LocalHandoff": {
+          "line": 200,
+          "line_sha256": "d331e6e88bf5a36855d445357cad4842dbc400d259d2d3c493e8e3324c3df412",
+          "commit": "47c5942604108e143674ebe816d4225927c4ad07"
+        }
+      },
+      "after": "6b7f5ba22e68863102016c53793c41e619a415df43ad390f4dff24b9a57678dd"
+    },
+    "chromium/embedder/pen_portal.cc": {
+      "header": "H3",
+      "before": "c9dd95bb07dbb08547f5ff5f409b022be6712480f335f194a77085dac75a2008",
+      "introduced": "e9d992b07baed5f9d1448120b8b421069b64a619",
+      "symbols": {
+        "PortalLoginUrl": {
+          "line": 21,
+          "line_sha256": "a2d706fc494758c5e3882ecebc79a7352be469cd888a1082a6473ca6679723db",
+          "commit": "e9d992b07baed5f9d1448120b8b421069b64a619"
+        },
+        "Portal::Complete": {
+          "line": 73,
+          "line_sha256": "c6af1daa720a6597af1dbaa7d15b04ea4574bcba2402b90322fa072080b20193",
+          "commit": "e9d992b07baed5f9d1448120b8b421069b64a619"
+        }
+      },
+      "after": "618e55f652932a08b21ec368ec49e00dba5638c77f056a930ff93e2f56754d3a"
+    },
+    "chromium/embedder/pen_portal_login.cc": {
+      "header": "H3",
+      "before": "6212ef7ee57de436f1f594f7a0e57383376dd070378bb90b23bd1bf31e78ebcc",
+      "introduced": "e9d992b07baed5f9d1448120b8b421069b64a619",
+      "symbols": {
+        "SetOrigin": {
+          "line": 53,
+          "line_sha256": "c8f82257354f6f28d151c71038fe7926d9e80cac156c95bf25e0d0458c30b757",
+          "commit": "e9d992b07baed5f9d1448120b8b421069b64a619"
+        }
+      },
+      "after": "0815ecab5f81c5735d5820b235ef9a8b005e59d188b0fd0fd7efe77b9d3db6c6"
+    },
+    "chromium/embedder/pen_proxy_config.cc": {
+      "header": "H3",
+      "before": "ed1be4e5123700235c475409520133b76d34f0973081bbcb2c92c1c8ce97e661",
+      "introduced": "355d6bbd36350ee1e0dfa3963b374a01be73f589",
+      "symbols": {
+        "ProfileProxyConfig::SetPreferences": {
+          "line": 63,
+          "line_sha256": "82fbddcd606d062d92695237a07e0d7d13d500d42225a641559199c10f9e472e",
+          "commit": "355d6bbd36350ee1e0dfa3963b374a01be73f589"
+        },
+        "ProfileProxyConfig::Publish": {
+          "line": 73,
+          "line_sha256": "e0cf30a2a35939a0157c144324e2dd783393ba1f083d6bc7d35fae183313a2dc",
+          "commit": "355d6bbd36350ee1e0dfa3963b374a01be73f589"
+        }
+      },
+      "after": "e13df333e51b7a0470de65e140c7394ab334c9f0cd00f4015263f129e26693cb"
+    },
+    "chromium/embedder/pen_service_network.h": {
+      "header": "H3",
+      "before": "e696c3eb9f2f147a5850b9e5a7a3bf2594e220b740d011b857be50c1289dec94",
+      "introduced": "47c5942604108e143674ebe816d4225927c4ad07",
+      "symbols": {
+        "ServiceResponse": {
+          "line": 26,
+          "line_sha256": "5198765b78298d87b90e505406281d3a8683b210c5abe7fbb5f34caed3dd3e12",
+          "commit": "47c5942604108e143674ebe816d4225927c4ad07"
+        }
+      },
+      "after": "a9d13f219bffaeeb384776d3590bde36feadfdca0ebe2fa2576f41a2a80678b2"
+    },
+    "chromium/embedder/pen_update_verify_main.cc": {
+      "header": "H3",
+      "before": "7e5285530fdbdf7606240403719dad0a1d98d2005f9f3ccb63d16a6abe6db128",
+      "introduced": "2a647aff077f061a7aabebe75750d429c09adb4d",
+      "symbols": {
+        "InstalledJsapi": {
+          "line": 102,
+          "line_sha256": "4065648fc9de5ff975983b96a8c9db7426d94a94f7a0fd79a57d2d1f44bcc14b",
+          "commit": "2a647aff077f061a7aabebe75750d429c09adb4d"
+        },
+        "JsapiName": {
+          "line": 91,
+          "line_sha256": "641203e1e88e322a1ed72a42657256ac7a4e2b224a82840dd945cacdc50a75c2",
+          "commit": "2a647aff077f061a7aabebe75750d429c09adb4d"
+        }
+      },
+      "after": "6439a75a20ffecfb02970137716831891ea8d09ecf84fbebe7ec72b017e499e3"
+    },
+    "chromium/embedder/pen_window.h": {
+      "header": "H4",
+      "before": "b84281567886fb030cc684152fed87bd82b1965cac3ae2e4b577e62ba427f987",
+      "introduced": "964eaccc16126288527f04aed543e21b150ca351",
+      "symbols": {
+        "UpdateConsent": {
+          "line": 522,
+          "line_sha256": "0336094d30e5e430a31647e68d970e984aa9bbd439d164b3dba601ce63f0735d",
+          "commit": "2a647aff077f061a7aabebe75750d429c09adb4d"
+        }
+      },
+      "after": "4aefd0b20158fc346481a25621b923f512d0b3e75f6403d2e7c7a5b5a245ee17"
+    },
+    "chromium/embedder/pen_window_gestures.cc": {
+      "header": "H4",
+      "before": "97b05d5a27472a85217c205fc194705627d90b305e2061372b4576d615d16d38",
+      "introduced": "4d03737f01f021775eeb00ffe54c135da16b19d7",
+      "symbols": {
+        "Window::CanOpenPageTools": {
+          "line": 49,
+          "line_sha256": "c7d8cfe3931593d8bd5c7545a3be328e3b0c557a030275c82fc20d4bd1ab42c5",
+          "commit": "4d03737f01f021775eeb00ffe54c135da16b19d7"
+        },
+        "Window::PublishGesturePolicy": {
+          "line": 56,
+          "line_sha256": "baf12c33df587ff650048b79e348909bbd7c749053de8e14adce33487c156ef6",
+          "commit": "4d03737f01f021775eeb00ffe54c135da16b19d7"
+        },
+        "Window::ToolbarGestureEnabled": {
+          "line": 38,
+          "line_sha256": "0939d7688178540978b9119be8392739b8f37c233046ddf62d6929f8c093e94b",
+          "commit": "4d03737f01f021775eeb00ffe54c135da16b19d7"
+        }
+      },
+      "after": "381c09bd709843c7efa83b8bb962f38719b9f8b30446c12c0222d4fed0a7101f"
+    },
+    "chromium/embedder/pen_window_internal.cc": {
+      "header": "H4",
+      "before": "04bab25809a8e838e3071aa2ac2a48536521b1f6fe646220673049d815abb86c",
+      "introduced": "4d03737f01f021775eeb00ffe54c135da16b19d7",
+      "symbols": {
+        "Window::InternalRoute": {
+          "line": 74,
+          "line_sha256": "259583e55cb0a8c10688f6ad7f17ee707acb90fcfc6ba3ed848ba9178adf6c5d",
+          "commit": "4d03737f01f021775eeb00ffe54c135da16b19d7"
+        },
+        "Window::BuildLicenseRows": {
+          "line": 343,
+          "line_sha256": "4e138b8353541497e2b003f8540da1f469171d06e383fe27143ec19625dc76b3",
+          "commit": "c94576c094eaab8efe16f7ff722f2dddfe7c4538"
+        },
+        "Window::SaveInternalEntry": {
+          "line": 476,
+          "line_sha256": "0ce10081c4b153b677d08434f18abf7fc1a909272309e1193cac6b2e22485ea2",
+          "commit": "4d03737f01f021775eeb00ffe54c135da16b19d7"
+        }
+      },
+      "after": "1a7f069717d9e4f51d63d4dd923ae6f87d5a9765c798fbe64186014757f57d81"
+    },
+    "chromium/embedder/pen_window_page_tools.cc": {
+      "header": "H4",
+      "before": "37c1c26fbf07999f30b70c58438e791fb19ffd6b61c527b175329a8124f16350",
+      "introduced": "4d03737f01f021775eeb00ffe54c135da16b19d7",
+      "symbols": {
+        "Window::RequestPageZoom": {
+          "line": 75,
+          "line_sha256": "a05b268d2bab80b46424c3b8d92ae3f8aaaf40d026fd5d6e477ee1f88ab538b3",
+          "commit": "4d03737f01f021775eeb00ffe54c135da16b19d7"
+        },
+        "Window::FlushPageZoom": {
+          "line": 80,
+          "line_sha256": "d398d10a050f7983a82b3af90160f8daf67d552f046912c2538f944c8fb63ede",
+          "commit": "4d03737f01f021775eeb00ffe54c135da16b19d7"
+        },
+        "Window::LayoutPageToolsAudioDevices": {
+          "line": 155,
+          "line_sha256": "103a111f46232b364d7306a9ec72e8e41f15c0ce2680626a055834ca5fa52373",
+          "commit": "4d03737f01f021775eeb00ffe54c135da16b19d7"
+        }
+      },
+      "after": "07e6bd5be734378fc5922a959d48848aea2b20a1b6c9a80b16d5f7ac87fb607d"
+    },
+    "chromium/embedder/pen_window_session.cc": {
+      "header": "H4",
+      "before": "6f75272ba39d11aaa2c691c2c1871232ad5014a5c8522e67676f96b3f7d5ef86",
+      "introduced": "4d03737f01f021775eeb00ffe54c135da16b19d7",
+      "symbols": {
+        "Window::CancelRestart": {
+          "line": 54,
+          "line_sha256": "1319a87ca5a833d22c58d19f551310a6af1a40bb414c1247fd095ff23dd22e94",
+          "commit": "4d03737f01f021775eeb00ffe54c135da16b19d7"
+        },
+        "Window::Persist": {
+          "line": 138,
+          "line_sha256": "5209682eea27d70d16336c4f52ee73df41ad7fef72ceab7aa8b3c66bac81019e",
+          "commit": "4d03737f01f021775eeb00ffe54c135da16b19d7"
+        },
+        "Window::SchedulePersist": {
+          "line": 170,
+          "line_sha256": "a20c8ab4607509aff48a6d943b6300ec06106101cffcc6ec6425229422c75a55",
+          "commit": "4d03737f01f021775eeb00ffe54c135da16b19d7"
+        }
+      },
+      "after": "032162815d8cbd6af43a07d930d02df41549a566f45952cc4c90ea45c6a4c00d"
+    },
+    "chromium/embedder/pen_window_tabs.cc": {
+      "header": "H4",
+      "before": "a7b00ec6899969724163b07f29d27ad772e0eadd70ecb1df16dba7a688acb35e",
+      "introduced": "4d03737f01f021775eeb00ffe54c135da16b19d7",
+      "symbols": {
+        "Window::EffectiveSiteMode": {
+          "line": 25,
+          "line_sha256": "3ddbefc5c5df64a9bbba6fcb36ea4017ff8fb745b56e4ca27f2c2003eb16a101",
+          "commit": "4d03737f01f021775eeb00ffe54c135da16b19d7"
+        },
+        "Window::CaptureTab": {
+          "line": 95,
+          "line_sha256": "0d6df78b2de6a6040890e21e14229bede6613cb9ef35126b7495dc85059dbc07",
+          "commit": "4d03737f01f021775eeb00ffe54c135da16b19d7"
+        }
+      },
+      "after": "807ee05799d6c0fdb43c7c0e8ab196166ee5602d7365c494044e90ee3b2dd5a8"
+    },
+    "chromium/embedder/pen_window_toolbar.cc": {
+      "header": "H4",
+      "before": "e76f76faca52b9d21adf8430d3e6bd0b1e482643e165b0873a43f19ca34a0fc9",
+      "introduced": "4d03737f01f021775eeb00ffe54c135da16b19d7",
+      "symbols": {
+        "Window::ExpandCapsuleManually": {
+          "line": 127,
+          "line_sha256": "790a99e24e1cfe257ba561c03b8824c92dce7ee4e8c3fe33a8d7bdc694abdf5a",
+          "commit": "4d03737f01f021775eeb00ffe54c135da16b19d7"
+        },
+        "Window::QueueCapsuleSettle": {
+          "line": 155,
+          "line_sha256": "95efe2684d737258039fc03b5addc54c021d50489887712f8de4b6ea3a132881",
+          "commit": "4d03737f01f021775eeb00ffe54c135da16b19d7"
+        },
+        "Window::CanDragCapsule": {
+          "line": 192,
+          "line_sha256": "7815d0d422e1490e4ea2bb5b3999b3e1b6e1baa7a31594747615f6ef2f7c2e04",
+          "commit": "4d03737f01f021775eeb00ffe54c135da16b19d7"
+        }
+      },
+      "after": "141f3b673f6eb05f3ff8175977123ced0659085477f86bb8b6662c428977e7fe"
+    },
+    "chromium/tests/announcement_boundaries.h": {
+      "header": "H3",
+      "before": "0b7d3aedaec936fd1c0d554f360b20b2c73a899def55f2c9aaf2db40226e0db7",
+      "introduced": "8ab6408ae7187bd595a5b54d53ddc78ca018fd61",
+      "symbols": {
+        "ServiceNetwork::Fetch": {
+          "line": 32,
+          "line_sha256": "656c397a944873987e146e14eb289ba4f713b487dd0070cfc942df93e19b4a34",
+          "commit": "8ab6408ae7187bd595a5b54d53ddc78ca018fd61"
+        }
+      },
+      "after": "e696a94541bce7accc15aa1c79272c1265d30c5992e77969803887f724db86ec"
+    },
+    "chromium/tests/announcements_test.cc": {
+      "header": "H3",
+      "before": "b5239a731a764e1735e6620e09c62ba31f7052fc18dca01b777cc0d04d5612a1",
+      "introduced": "8ab6408ae7187bd595a5b54d53ddc78ca018fd61",
+      "symbols": {
+        "Startup": {
+          "line": 83,
+          "line_sha256": "9511a35e4f26eb72e764f56d70d30a2cc29334b6c1294bb55841a7e0b580c5e3",
+          "commit": "8ab6408ae7187bd595a5b54d53ddc78ca018fd61"
+        },
+        "TimeoutAndExit": {
+          "line": 117,
+          "line_sha256": "42b116d21f991f24839f934e607fc94ee1de7f05e17b721f464c7548ff61a52a",
+          "commit": "8ab6408ae7187bd595a5b54d53ddc78ca018fd61"
+        },
+        "Retry": {
+          "line": 101,
+          "line_sha256": "bb6a67948f60a8a53b0371669a76cfb2b5b7ee3e7e5de3ff32aedace5537d729",
+          "commit": "8ab6408ae7187bd595a5b54d53ddc78ca018fd61"
+        }
+      },
+      "after": "dd2d230aa9bef45dc6e437307328222401fb06588ad5d9c0f1168290a3282551"
+    },
+    "chromium/tests/dino_page_fixture.cc": {
+      "header": "H3",
+      "before": "4c74af423214c002439bfa0e40332f87e7da789cc25dbbac2f946c2a4e760927",
+      "introduced": "34c471892660a8ad128f6db00cd700f69531811e",
+      "symbols": {
+        "main/DinoCsp": {
+          "line": 101,
+          "line_sha256": "8db828c42d7508cb8d2c1eff9680e45aebf98932c82382e2be631238df55c0b7",
+          "commit": "34c471892660a8ad128f6db00cd700f69531811e"
+        }
+      },
+      "after": "8e104250cf0e646c347322a31d3facfa74b3e33b97e55e89eb73c59074324ca4"
+    },
+    "chromium/tests/extension_package_probe.cc": {
+      "header": "H4",
+      "before": "499b9e8adaefbfab71afc40c3ff4ca088ad2cc27ba0294ccf3638cd4422e68b0",
+      "introduced": "d2aaf7d8b4829e38edb9242c666388afd7110f00",
+      "symbols": {
+        "main/navigation": {
+          "line": 26,
+          "line_sha256": "cced408899852a2898430e01bafc187e8a0b31b7a5795dab8d7c4fe6c8851b30",
+          "commit": "bb78309ce144dc7dd109cad826d75ea9bd6a34b4"
+        }
+      },
+      "after": "48bb98865aad5540658e6e6cd33000449d79f59f3c0a2747155a2cb435b56029"
+    },
+    "chromium/tests/internal_page_fixture.cc": {
+      "header": "H3",
+      "before": "901fa00722ce71e6a582212d9c345affa1417c676c6bd8c4eba96b964813c246",
+      "introduced": "01ccbe8e3a1a899bff4293589e9b132cade063e0",
+      "symbols": {
+        "main/reloads": {
+          "line": 221,
+          "line_sha256": "6efad874a9b5309d56e6077496560c08c31f60a33b5ab49a4cf5c30fa376e5cb",
+          "commit": "e67859d4443fadd7e1d32b5079b76068fa3c35ac"
+        }
+      },
+      "after": "559430860a7f06b299a16b1d6e0ec3493a29ade72f50843912573afbd300f269"
+    },
+    "chromium/tests/page_zoom_controls_test.cc": {
+      "header": "H3",
+      "before": "e57b2b865a83047556a73ad4f72c333947a140bffd75e9e9cfeb8bc48d30b2c6",
+      "introduced": "c3f53ceb36bc952eed99a94be38f2aa84434f7a2",
+      "symbols": {
+        "main/clicks": {
+          "line": 211,
+          "line_sha256": "4a0ad3cc951028f9f621b016346af45c64adb13f426c095e614981254aa44be2",
+          "commit": "c3f53ceb36bc952eed99a94be38f2aa84434f7a2"
+        }
+      },
+      "after": "db3959d5c5ce8eba5171f8b7446611fb08bdccebcc1921b2c8edb6d397b21a4f"
+    },
+    "chromium/tests/portal_fixture.cc": {
+      "header": "H3",
+      "before": "6688e250f5a6a569b8ff9c9da69e8733333baf92778a5cdcd12f26a04660ab75",
+      "introduced": "e9d992b07baed5f9d1448120b8b421069b64a619",
+      "symbols": {
+        "main/kLogin": {
+          "line": 95,
+          "line_sha256": "2992fed63c357d766b952078061211d40c682a9b40bdc76f0f39eaaf858966d9",
+          "commit": "e9d992b07baed5f9d1448120b8b421069b64a619"
+        }
+      },
+      "after": "c0f85308c2978f7d6d8da1940c02cf05c27f74d34142927ed794e2e0339e9c9d"
+    },
+    "chromium/tests/proxy_settings_test.cc": {
+      "header": "H3",
+      "before": "fa1cc0e19f1dc2f0f624e13da416f4d9f6df2ba2307c22e80a83b670e784c806",
+      "introduced": "355d6bbd36350ee1e0dfa3963b374a01be73f589",
+      "symbols": {
+        "main/proxy_enable_manual_": {
+          "line": 71,
+          "line_sha256": "f705467403a4cb7c80399ec5d0c69528204158f46cc5866ff11bdaee36a36620",
+          "commit": "e4d26ee007a28ae2a03bddee8367156513e580fd"
+        }
+      },
+      "after": "85c954f652e351798f59194081c80e8afc23bb8c30b356143b0117da8e6a62e1"
+    },
+    "chromium/tests/wayland_configure_redraw_test.cc": {
+      "header": "H3",
+      "before": "fb7021b0346256ab10164bc548d7dc7a439cd30da17488927afb8f39ba0784fd",
+      "introduced": "560ac9272511d1bbf1d9dbd120dbae3cb23c8ae9",
+      "symbols": {
+        "main/redraws": {
+          "line": 71,
+          "line_sha256": "5a6d3cc8af5b4d3c927f420000e444f01d358340d56150174a7f2f70f4450a67",
+          "commit": "560ac9272511d1bbf1d9dbd120dbae3cb23c8ae9"
+        }
+      },
+      "after": "e4939b0eb7c3e57b555f548791feeb922efc4f7da895df53500db119a1cd1e17"
+    }
+  },
+  "retained": {
+    "chromium/embedder/build_dino_resources.py": {
+      "header": "H2",
+      "before": "8f6e1d2ddba5cbee1ba9f3765d6dab41c348ca1799bdff2234383fa7a6e8a205",
+      "introduced": "34c471892660a8ad128f6db00cd700f69531811e",
+      "reason": "upstream-resource",
+      "group": "chromium-bsd-preserved"
+    },
+    "chromium/embedder/pen_badging.h": {
+      "header": "H3",
+      "before": "7242d9caf1dd95cc3420619355095304940d17c7c5409088a2b5f86ba2dac5ff",
+      "introduced": "1ff01ab39b80572d930aa243b972cef5ee70e912",
+      "reason": "interface",
+      "group": "chromium-bsd-interface"
+    },
+    "chromium/embedder/pen_browser_client.h": {
+      "header": "H4",
+      "before": "437546b5a41f39e841f4ee4febc01e5cc2266fae0269818c7313d5569573c6d0",
+      "introduced": "964eaccc16126288527f04aed543e21b150ca351",
+      "reason": "interface",
+      "group": "chromium-bsd-interface"
+    },
+    "chromium/embedder/pen_browser_client_extensions.cc": {
+      "header": "H4",
+      "before": "3ca1767a5ad6ccdf3088fff3691f993f103a6de4fa9f6b5a7dda77c276e99d5e",
+      "introduced": "47c5942604108e143674ebe816d4225927c4ad07",
+      "reason": "forwarder",
+      "group": "chromium-bsd-interface"
+    },
+    "chromium/embedder/pen_browser_context.h": {
+      "header": "H4",
+      "before": "c1dd2dd6af1310c246cfc5f31c200bbb77bb0a407891313bb50f2b2c58269d02",
+      "introduced": "964eaccc16126288527f04aed543e21b150ca351",
+      "reason": "interface",
+      "group": "chromium-bsd-interface"
+    },
+    "chromium/embedder/pen_browser_main_parts.h": {
+      "header": "H4",
+      "before": "c6bcacfa9d62ff0fd304727fc2c278317e508ecfb7a9f7aec64ed24f96e783dc",
+      "introduced": "964eaccc16126288527f04aed543e21b150ca351",
+      "reason": "interface",
+      "group": "chromium-bsd-interface"
+    },
+    "chromium/embedder/pen_capture_permissions.h": {
+      "header": "H3",
+      "before": "3dfb3b4537409f3975859b478a1be6b3c989c9e4daa7fb823f0222a5a42abe46",
+      "introduced": "964eaccc16126288527f04aed543e21b150ca351",
+      "reason": "interface",
+      "group": "chromium-bsd-interface"
+    },
+    "chromium/embedder/pen_catalog_network.h": {
+      "header": "H3",
+      "before": "7ebd3a25e3009985a825201ef309481dbd6d3881592c229301b6b43e15f5a17f",
+      "introduced": "0b52cf8951b1e636540443c854ed62e81eb2a20d",
+      "reason": "interface",
+      "group": "chromium-bsd-interface"
+    },
+    "chromium/embedder/pen_dino.h": {
+      "header": "H3",
+      "before": "43211c8a83a130ab77d78cea5dcfe3df6c78266e04e98468c451aaa37bf7164e",
+      "introduced": "34c471892660a8ad128f6db00cd700f69531811e",
+      "reason": "interface",
+      "group": "chromium-bsd-interface"
+    },
+    "chromium/embedder/pen_download_policy.h": {
+      "header": "H3",
+      "before": "1984ae684761573993ca5fcad22098ddbb88ec54f907578833e2b15def5fca32",
+      "introduced": "0b52cf8951b1e636540443c854ed62e81eb2a20d",
+      "reason": "http-validator",
+      "group": "chromium-bsd-preserved"
+    },
+    "chromium/embedder/pen_extension_management_delegate.h": {
+      "header": "H4",
+      "before": "3d1d9a9ea8f1bb98df0f6da3dc04dc5da9f0b38d00bc61b0a673e6de553b303f",
+      "introduced": "47c5942604108e143674ebe816d4225927c4ad07",
+      "reason": "interface",
+      "group": "chromium-bsd-interface"
+    },
+    "chromium/embedder/pen_extension_permission_prompt.h": {
+      "header": "H4",
+      "before": "65fa180f2c7ba6720cec398a78e12999a279aa960274388dddb2fc1f0da21488",
+      "introduced": "47c5942604108e143674ebe816d4225927c4ad07",
+      "reason": "interface",
+      "group": "chromium-bsd-interface"
+    },
+    "chromium/embedder/pen_extension_surface.h": {
+      "header": "H4",
+      "before": "3af74d089f71828eebddc292777955903941788d214bde2f02b6a7c9d3f6f97a",
+      "introduced": "47c5942604108e143674ebe816d4225927c4ad07",
+      "reason": "interface",
+      "group": "chromium-bsd-interface"
+    },
+    "chromium/embedder/pen_extension_sync_store.cc": {
+      "header": "H4",
+      "before": "d33bddcd95df1b80863d2402bfa7af3820482ad54fe74a4bcd38ac9b3408b109",
+      "introduced": "47c5942604108e143674ebe816d4225927c4ad07",
+      "reason": "forwarder",
+      "group": "chromium-bsd-interface"
+    },
+    "chromium/embedder/pen_extension_sync_store.h": {
+      "header": "H4",
+      "before": "fca5cada59f32c14157dc6e82a50b85cb48c1d0a2b6824561891eb3fea00789b",
+      "introduced": "47c5942604108e143674ebe816d4225927c4ad07",
+      "reason": "interface",
+      "group": "chromium-bsd-interface"
+    },
+    "chromium/embedder/pen_extension_value_store.h": {
+      "header": "H4",
+      "before": "686d6aaf3e2424ca3d2e86825088a3e855581e03d876821bbd110f9cacb6f80b",
+      "introduced": "47c5942604108e143674ebe816d4225927c4ad07",
+      "reason": "interface",
+      "group": "chromium-bsd-interface"
+    },
+    "chromium/embedder/pen_extensions_api.h": {
+      "header": "H4",
+      "before": "34074b5b2062bf1ed2622c7ba3cf62e9b73564f3c896a61d28609aabdc2f90f5",
+      "introduced": "47c5942604108e143674ebe816d4225927c4ad07",
+      "reason": "interface",
+      "group": "chromium-bsd-interface"
+    },
+    "chromium/embedder/pen_extensions_browser_client.h": {
+      "header": "H4",
+      "before": "6edd3e23829b186dd91eb4f34ba70f2eb9f44fc833f742fb8ad113a20fb83407",
+      "introduced": "47c5942604108e143674ebe816d4225927c4ad07",
+      "reason": "interface",
+      "group": "chromium-bsd-interface"
+    },
+    "chromium/embedder/pen_extensions_clients.h": {
+      "header": "H4",
+      "before": "767aad1684de13d81ba1f188d9aa6844202bb4a0fabeb3250e8b89731e044dfb",
+      "introduced": "47c5942604108e143674ebe816d4225927c4ad07",
+      "reason": "interface",
+      "group": "chromium-bsd-interface"
+    },
+    "chromium/embedder/pen_extensions_content.h": {
+      "header": "H4",
+      "before": "720438f420f4e7012fd38a0504a37837e536f25233909d29f6ea8fb01f434690",
+      "introduced": "47c5942604108e143674ebe816d4225927c4ad07",
+      "reason": "interface",
+      "group": "chromium-bsd-interface"
+    },
+    "chromium/embedder/pen_extensions_extra_api.h": {
+      "header": "H4",
+      "before": "e142269774938851bb24dfdb7fb4a8656ec2a098616dcc710920f64438a04f6f",
+      "introduced": "47c5942604108e143674ebe816d4225927c4ad07",
+      "reason": "interface",
+      "group": "chromium-bsd-interface"
+    },
+    "chromium/embedder/pen_extensions_system.h": {
+      "header": "H4",
+      "before": "89e20c1c414f59a2e8e3fb27ae4053eb6fa0c5ef5cb8729adce88183bb7e554a",
+      "introduced": "47c5942604108e143674ebe816d4225927c4ad07",
+      "reason": "interface",
+      "group": "chromium-bsd-interface"
+    },
+    "chromium/embedder/pen_file_chooser.h": {
+      "header": "H3",
+      "before": "f5ee3e43e1dea071edfc39691fc8e04fba757012652033c4c457d048fad26c09",
+      "introduced": "ff0a29872ffd82e53858741932cf015ec776490d",
+      "reason": "interface",
+      "group": "chromium-bsd-interface"
+    },
+    "chromium/embedder/pen_internal_scheme.h": {
+      "header": "H3",
+      "before": "df19a37d5034cbd97d803d84c4267f8dd83ad92f6398e8c2b63a78ec1a18de5f",
+      "introduced": "34c471892660a8ad128f6db00cd700f69531811e",
+      "reason": "url-constants",
+      "group": "chromium-bsd-preserved"
+    },
+    "chromium/embedder/pen_keyboard_clipboard.cc": {
+      "header": "H3",
+      "before": "ee73c63488a7e8d71012f94fa70477d3b4d32d533f28a0e30e0283d654f961b7",
+      "introduced": "008a742117c1c21bf41a49c02bf589326121480f",
+      "reason": "penchat-model",
+      "group": "chromium-bsd-preserved"
+    },
+    "chromium/embedder/pen_keyboard_grapheme.h": {
+      "header": "H3",
+      "before": "8333ab3f7f731d061400ec1693549a9b274f601edc32366a3f522476dc959f09",
+      "introduced": "5ddfaf15f73a104f4f77d175f25826886c928f8c",
+      "reason": "keyboard-extraction",
+      "group": "chromium-bsd-preserved"
+    },
+    "chromium/embedder/pen_local_keyboard_preview.h": {
+      "header": "H3",
+      "before": "9ee0e16d3381de6a119ebc21d33059786de6f9248ed76db6a2d54de2d0a43817",
+      "introduced": "47c5942604108e143674ebe816d4225927c4ad07",
+      "reason": "interface",
+      "group": "chromium-bsd-interface"
+    },
+    "chromium/embedder/pen_main_delegate.h": {
+      "header": "H4",
+      "before": "a04a28620119192d486ca3ff731618dd90ec19af7e03ce28859ee79bac01c4ea",
+      "introduced": "964eaccc16126288527f04aed543e21b150ca351",
+      "reason": "interface",
+      "group": "chromium-bsd-interface"
+    },
+    "chromium/embedder/pen_portal.h": {
+      "header": "H3",
+      "before": "adccff0cf275c6632fd073f43e8d4e4b434c54987017df43799650365523220d",
+      "introduced": "e9d992b07baed5f9d1448120b8b421069b64a619",
+      "reason": "interface",
+      "group": "chromium-bsd-interface"
+    },
+    "chromium/embedder/pen_portal_login.h": {
+      "header": "H3",
+      "before": "2434cf3661829dcdccffc364c15ab8c6ebb738f9c39599cbab261ecc36992ee6",
+      "introduced": "e9d992b07baed5f9d1448120b8b421069b64a619",
+      "reason": "interface",
+      "group": "chromium-bsd-interface"
+    },
+    "chromium/embedder/pen_process_resources.h": {
+      "header": "H4",
+      "before": "f70fe0faed95c2dcfd9363d2c413fe2c1f1e9fc3b36b4821e39691f444e3ec46",
+      "introduced": "29776cba7b9b7d17b88195271efd6b92a872f673",
+      "reason": "interface",
+      "group": "chromium-bsd-interface"
+    },
+    "chromium/embedder/pen_proxy_config.h": {
+      "header": "H3",
+      "before": "281abfaf90e6d5a7e3a907d6afb1a2fb8a0877143e0e083b5c9c3bd16158e381",
+      "introduced": "355d6bbd36350ee1e0dfa3963b374a01be73f589",
+      "reason": "interface",
+      "group": "chromium-bsd-interface"
+    },
+    "chromium/embedder/pen_update_catalog_parser.cc": {
+      "header": "H4",
+      "before": "d5d86599dfa6e69fe5db36ec549c132c87fb0567f0194f8680c491fc9ba1f9fb",
+      "introduced": "47c5942604108e143674ebe816d4225927c4ad07",
+      "reason": "forwarder",
+      "group": "chromium-bsd-interface"
+    },
+    "chromium/embedder/pen_update_catalog_parser.h": {
+      "header": "H4",
+      "before": "f747dddc3bc1876694149c86b043ccdd7821d81756886a591c2ace21b457ae78",
+      "introduced": "47c5942604108e143674ebe816d4225927c4ad07",
+      "reason": "interface",
+      "group": "chromium-bsd-interface"
+    },
+    "chromium/embedder/pen_web_dialog.h": {
+      "header": "H3",
+      "before": "8159e021e8ff70ac13ce5e600b20d0c21849dcca375acfc831b05d4fc993b25f",
+      "introduced": "964eaccc16126288527f04aed543e21b150ca351",
+      "reason": "interface",
+      "group": "chromium-bsd-interface"
+    },
+    "chromium/embedder/platform/sensors/pen_web_sensor_provider.h": {
+      "header": "H3",
+      "before": "984f92142dde64dd41806de81171dd6bdd708cb3e720d6f3d9b6b9f7ed185a22",
+      "introduced": "1ccac9119bc7cfe2a5fc4c047d897428d5b9b8da",
+      "reason": "interface",
+      "group": "chromium-bsd-interface"
+    },
+    "chromium/tests/keyboard_icu_boundary.cc": {
+      "header": "H10",
+      "before": "2d9cd91e5f64c66e87e3d1548ce77bd0fba592b675e9f04cf3674156f00fc1fd",
+      "introduced": "de92edd84d8446f7a88fa28203bed85fc2cccb02",
+      "reason": "explicit-bsd",
+      "group": "chromium-bsd-preserved"
+    },
+    "chromium/tests/proxy_config_boundary.h": {
+      "header": "H3",
+      "before": "a7ed9a431f36bae036267ebab2a0d109ecc6dcc71489d475a40f580fda4eb7af",
+      "introduced": "355d6bbd36350ee1e0dfa3963b374a01be73f589",
+      "reason": "forwarder",
+      "group": "chromium-bsd-interface"
+    },
+    "chromium/tests/renderer_keyboard_edit_fixture.h": {
+      "header": "H10",
+      "before": "1b3b15fa70cd51d3ea4db90582f4d7118e420ac7f25808dcfdc29a5d9142f4bd",
+      "introduced": "5ddfaf15f73a104f4f77d175f25826886c928f8c",
+      "reason": "explicit-bsd",
+      "group": "chromium-bsd-preserved"
+    }
+  }
+}

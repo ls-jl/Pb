@@ -97,7 +97,9 @@ class NativeReview(unittest.TestCase):
             data = (h.ROOT/name).read_bytes()
             old = (survey['headers'][row['header']]+'\n').encode()
             if kind == 'held':
-                self.assertEqual(h.sha(data), row['before'])
+                final = h.bsd_closeout()
+                current = next(final[k][name] for k in ('files','mixed','retained') if name in final[k])
+                self.assertEqual(current['before'],row['before'])
                 continue
             if kind == 'mixed':
                 prefix = old + h.scoped_notice(name, row)
@@ -121,12 +123,55 @@ class NativeReview(unittest.TestCase):
             for original in (raw, data):
                 self.assertEqual(h.check_file(name, h.reviewed()[name], original), data)
 
+    def test_closeout(self):
+        batch = h.bsd_closeout()
+        survey = json.loads((h.ROOT/'docs/licensing/chromium-attribution.json').read_bytes())
+        expected = {n for n,reason in h.bsd_followup()['held'].items() if reason != 'snapshot'}
+        expected.update(n for n,row in h.snapshot_review()['held'].items()
+                        if row['reason'] not in ('extension','fixture'))
+        expected.update(h.extension_review()['held'])
+        self.assertEqual(batch['chromium'],survey['chromium']['revision'])
+        self.assertEqual([len(batch[k]) for k in ('files','mixed','retained')], [10,35,39])
+        self.assertEqual(set(batch['files']) | set(batch['mixed']) | set(batch['retained']), expected)
+        scope = json.loads((h.ROOT/'docs/licensing/copyright-scope.json').read_bytes())['files']
+        for kind in ('files','mixed','retained'):
+            for name,row in batch[kind].items():
+                source = survey['files'][name]
+                self.assertEqual(row['before'], source['sha256'])
+                self.assertEqual(row['introduced'], source['introduced'])
+                self.assertEqual(row['header'], source['header'])
+                data = (h.ROOT/name).read_bytes()
+                if kind == 'retained':
+                    self.assertEqual(h.sha(data), row['before'])
+                    self.assertEqual(scope[name]['group'],row['group'])
+                    self.assertEqual(scope[name]['retention_reason'],row['reason'])
+                    continue
+                old = (survey['headers'][row['header']]+'\n').encode()
+                if kind == 'mixed':
+                    prefix = old + h.scoped_notice(name,row)
+                    self.assertNotIn(b'SPDX-License-Identifier:',data)
+                    self.assertEqual(scope[name]['pb_scope'],list(row['symbols']))
+                    self.assertEqual(scope[name]['bsd_notice'],'chromium/embedder/LICENSE')
+                    with self.assertRaises(ValueError):
+                        h.convert(name,data,'pb-original')
+                else:
+                    prefix = h.header(name).encode()
+                self.assertTrue(data.startswith(prefix),name)
+                raw = old+data[len(prefix):]
+                self.assertEqual(h.sha(raw),row['before'],name)
+                for label,evidence in row.get('symbols',{}).items():
+                    line = raw.splitlines()[evidence['line']-1]
+                    self.assertEqual(h.sha(line), evidence['line_sha256'])
+                    self.assertIn(label.split('/')[-1].split('::')[-1].encode(),line)
+                for original in (raw,data):
+                    self.assertEqual(h.check_file(name,h.reviewed()[name],original),data)
+
     def test_other_bsd_files_unchanged(self):
         survey=json.loads((h.ROOT/'docs/licensing/chromium-attribution.json').read_bytes())
         import capsule_origin
         retained=set(survey['files'])-set(h.native_review())-capsule_origin.PATHS
         retained -= set(h.scoped_review())
-        self.assertEqual(len(retained),98)
+        self.assertEqual(len(retained),53)
         for path in retained:
             self.assertEqual(h.sha((h.ROOT/path).read_bytes()),survey['files'][path]['sha256'],path)
 

@@ -39,7 +39,8 @@ HOLDER = 'Copyright (c) 2026 ls-jl and the respective Pb copyright holders'
 ORIGINS = 'chromium/shared/source-origins.json'
 BSD = 'chromium/embedder/LICENSE'
 BSD_SURVEY = 'docs/licensing/chromium-attribution.json'
-BSD_GROUPS = ('chromium-bsd-review', 'chromium-bsd-retained', 'pb-bsd-review', 'chromium-bsd-derived')
+BSD_GROUPS = ('chromium-bsd-review', 'chromium-bsd-retained', 'pb-bsd-review', 'chromium-bsd-derived',
+              'chromium-bsd-interface', 'chromium-bsd-preserved')
 THIRD = 'THIRD_PARTY_LICENSES.md'
 IME = 'chromium/input-method/'
 SDK = 'jsapi/iot-miniapp-sdk/'
@@ -108,6 +109,10 @@ GROUPS = {
     'chromium-bsd-retained': group('Retain earlier upstream Chromium Authors credits and BSD notices '
                                    'on the extensions adaptations, including alongside newer credits.',
                                    BSD, 'chromium/sources.json'),
+    'chromium-bsd-interface': group('Keep BSD on declarations, adapters and forwarding layers. '
+                                    'No claim of exclusive upstream authorship.', BSD, 'docs/licensing/bsd-closeout.json'),
+    'chromium-bsd-preserved': group('Retain existing BSD on explicit notices, resource glue and shared code. '
+                                   'No new licensing claim.', BSD, PENCHAT, 'docs/licensing/bsd-closeout.json'),
     'chromium-bsd-review': group('Chromium attribution or BSD-style notice. Preserve BSD and check '
                                  'upstream versus local portions manually, including tests.', BSD, 'chromium/sources.json'),
     'pb-bsd-review': group('Pen Browser contributors under an explicit BSD-style notice. '
@@ -232,6 +237,7 @@ EXACT = {
                      'docs/licensing/bsd-followup.json',
                      'docs/licensing/bsd-snapshots.json',
                      'docs/licensing/bsd-extensions.json',
+                     'docs/licensing/bsd-closeout.json',
                      'chromium/dependency-patches/mpp/reviewed.json',
                      'chromium/baseline.json', 'chromium/glibc229_sources.json',
                      'chromium/patches/upstream-manifest.json', 'src/assets/periodic/provenance.json',
@@ -429,6 +435,9 @@ def classify(path, data):
             return 'chromium-bsd-retained'
         if path in headers.bsd_followup()['derived']:
             return 'chromium-bsd-derived'
+        retained = headers.bsd_closeout()['retained'].get(path)
+        if retained:
+            return retained['group']
         return 'chromium-bsd-review'
     if identifiers and (identifiers != [DUAL] or not PB_HEADER.search(header)):
         return 'unreviewed'
@@ -507,6 +516,11 @@ def inventory():
     for name, review in headers.bsd_followup()['derived'].items():
         if files.get(name) != dict(group='chromium-bsd-derived', sha256=review['sha256']):
             raise ValueError('Recheck upstream-derived source: '+name)
+    for name, review in headers.bsd_closeout()['retained'].items():
+        if (review['group'] not in ('chromium-bsd-interface', 'chromium-bsd-preserved') or
+                files.get(name) != dict(group=review['group'], sha256=review['before'])):
+            raise ValueError('Recheck retained BSD source: '+name)
+        files[name]['retention_reason'] = review['reason']
     for name, review in headers.scoped_review().items():
         if files.get(name) != dict(group='pb-contributions-only', sha256=review['after']):
             raise ValueError('Recheck scoped Chromium additions: '+name)
@@ -548,6 +562,9 @@ def inventory():
         'docs/licensing/bsd-snapshots.md': ('pb-original', 'pb-contributions-only'),
         'docs/licensing/bsd-extensions.json': ('pb-original', 'pb-contributions-only'),
         'docs/licensing/bsd-extensions.md': ('pb-original', 'pb-contributions-only'),
+        'docs/licensing/bsd-closeout.json': ('pb-original', 'pb-contributions-only'),
+        'docs/licensing/bsd-closeout.md': ('pb-original', 'pb-contributions-only',
+                                           'chromium-bsd-interface', 'chromium-bsd-preserved'),
         BSD_SURVEY: BSD_GROUPS,
         'docs/licensing/third-party-components.json': ('vendor-notices',),
     }.items():

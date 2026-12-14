@@ -65,12 +65,18 @@ def extension_review():
 
 
 @lru_cache(maxsize=1)
+def bsd_closeout():
+    return json.loads((ROOT/'docs/licensing/bsd-closeout.json').read_bytes())
+
+
+@lru_cache(maxsize=1)
 def scoped_review():
-    prior = snapshot_review()['mixed']
-    later = extension_review()['mixed']
-    if prior.keys() & later.keys():
-        raise ValueError('Duplicate scoped review')
-    return {**prior, **later}
+    reviewed = {}
+    for batch in (snapshot_review(), extension_review(), bsd_closeout()):
+        if reviewed.keys() & batch['mixed'].keys():
+            raise ValueError('Duplicate scoped review')
+        reviewed.update(batch['mixed'])
+    return reviewed
 
 
 @lru_cache(maxsize=1)
@@ -78,7 +84,8 @@ def native_review():
     first = json.loads((ROOT/'docs/licensing/native-bsd-review.json').read_bytes())['files']
     later = bsd_followup()['files']
     reviewed = {}
-    for batch in (first, later, snapshot_review()['files'], extension_review()['files']):
+    for batch in (first, later, snapshot_review()['files'], extension_review()['files'],
+                  bsd_closeout()['files']):
         if reviewed.keys() & batch.keys() or scoped_review().keys() & batch.keys():
             raise ValueError('Duplicate native review')
         reviewed.update(batch)

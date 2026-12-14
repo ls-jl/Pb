@@ -118,22 +118,13 @@
   "chromium/embedder/pen_browser_context.h": "chromium-bsd-review",
   "chromium/embedder/pen_browser_main_parts.h": "chromium-bsd-review",
   "chromium/embedder/pen_capture_permissions.h": "chromium-bsd-review",
-  "chromium/embedder/pen_catalog_network.cc": "chromium-bsd-review",
   "chromium/embedder/pen_catalog_network.h": "chromium-bsd-review",
   "chromium/embedder/pen_cookie_key.h": "pb-bsd-review",
-  "chromium/embedder/pen_dino.cc": "chromium-bsd-review",
   "chromium/embedder/pen_dino.h": "chromium-bsd-review",
-  "chromium/embedder/pen_download_file.cc": "chromium-bsd-review",
-  "chromium/embedder/pen_download_file.h": "chromium-bsd-review",
   "chromium/embedder/pen_download_policy.h": "chromium-bsd-review",
-  "chromium/embedder/pen_downloads.cc": "chromium-bsd-review",
-  "chromium/embedder/pen_downloads.h": "chromium-bsd-review",
   "chromium/embedder/pen_extension_management_delegate.cc": "chromium-bsd-retained",
   "chromium/embedder/pen_extension_management_delegate.h": "chromium-bsd-review",
-  "chromium/embedder/pen_extension_package.cc": "chromium-bsd-review",
-  "chromium/embedder/pen_extension_package.h": "chromium-bsd-review",
   "chromium/embedder/pen_extension_permission_prompt.h": "chromium-bsd-review",
-  "chromium/embedder/pen_extension_surface.cc": "chromium-bsd-review",
   "chromium/embedder/pen_extension_surface.h": "chromium-bsd-review",
   "chromium/embedder/pen_extension_sync_store.cc": "chromium-bsd-review",
   "chromium/embedder/pen_extension_sync_store.h": "chromium-bsd-review",
@@ -147,16 +138,10 @@
   "chromium/embedder/pen_extensions_content.h": "chromium-bsd-review",
   "chromium/embedder/pen_extensions_extra_api.h": "chromium-bsd-review",
   "chromium/embedder/pen_extensions_system.h": "chromium-bsd-review",
-  "chromium/embedder/pen_extensions_tab_api.h": "chromium-bsd-review",
-  "chromium/embedder/pen_file_chooser.cc": "chromium-bsd-review",
   "chromium/embedder/pen_file_chooser.h": "chromium-bsd-review",
-  "chromium/embedder/pen_internal_page.cc": "chromium-bsd-review",
-  "chromium/embedder/pen_internal_page.h": "chromium-bsd-review",
   "chromium/embedder/pen_internal_scheme.h": "chromium-bsd-review",
   "chromium/embedder/pen_keyboard_clipboard.cc": "chromium-bsd-review",
   "chromium/embedder/pen_keyboard_clipboard.h": "penchat-mixed-review",
-  "chromium/embedder/pen_keyboard_edit.cc": "chromium-bsd-review",
-  "chromium/embedder/pen_keyboard_emoji.h": "chromium-bsd-review",
   "chromium/embedder/pen_keyboard_grapheme.h": "chromium-bsd-review",
   "chromium/embedder/pen_local_keyboard_layout.h": "penchat-mixed-review",
   "chromium/embedder/pen_local_keyboard_preview.cc": "penchat-mixed-review",
@@ -164,38 +149,18 @@
   "chromium/embedder/pen_local_keyboard_surface.h": "penchat-mixed-review",
   "chromium/embedder/pen_local_keyboard_theme.h": "penchat-mixed-review",
   "chromium/embedder/pen_local_keyboard_view.cc": "penchat-mixed-review",
-  "chromium/embedder/pen_local_keyboard_view.h": "chromium-bsd-review",
   "chromium/embedder/pen_main_delegate.cc": "chromium-bsd-review",
   "chromium/embedder/pen_main_delegate.h": "chromium-bsd-review",
-  "chromium/embedder/pen_native_keyboard.h": "chromium-bsd-review",
   "chromium/embedder/pen_native_keyboard_local.cc": "penchat-mixed-review",
-  "chromium/embedder/pen_portal.cc": "chromium-bsd-review",
   "chromium/embedder/pen_portal.h": "chromium-bsd-review",
-  "chromium/embedder/pen_portal_login.cc": "chromium-bsd-review",
   "chromium/embedder/pen_portal_login.h": "chromium-bsd-review",
   "chromium/embedder/pen_process_resources.h": "chromium-bsd-review",
   "chromium/embedder/pen_profile_path.h": "pb-bsd-review",
-  "chromium/embedder/pen_proxy_config.cc": "chromium-bsd-review",
   "chromium/embedder/pen_proxy_config.h": "chromium-bsd-review",
-  "chromium/embedder/pen_service_network.h": "chromium-bsd-review",
   "chromium/embedder/pen_shader_cache.h": "pb-bsd-review",
-  "chromium/embedder/pen_update_archive.h": "chromium-bsd-review",
   "chromium/embedder/pen_update_catalog_parser.cc": "chromium-bsd-review",
   "chromium/embedder/pen_update_catalog_parser.h": "chromium-bsd-review",
-  "chromium/embedder/pen_update_controller.h": "chromium-bsd-review",
-  "chromium/embedder/pen_update_download.h": "chromium-bsd-review",
-  "chromium/embedder/pen_update_verify_main.cc": "chromium-bsd-review",
   "chromium/embedder/pen_web_dialog.h": "chromium-bsd-review",
-  "chromium/embedder/pen_window.h": "chromium-bsd-review",
-  "chromium/embedder/pen_window_downloads.cc": "chromium-bsd-review",
-  "chromium/embedder/pen_window_gestures.cc": "chromium-bsd-review",
-  "chromium/embedder/pen_window_internal.cc": "chromium-bsd-review",
-  "chromium/embedder/pen_window_page_tools.cc": "chromium-bsd-review",
-  "chromium/embedder/pen_window_session.cc": "chromium-bsd-review",
-  "chromium/embedder/pen_window_store.cc": "chromium-bsd-review",
-  "chromium/embedder/pen_window_tabs.cc": "chromium-bsd-review",
-  "chromium/embedder/pen_window_toolbar.cc": "chromium-bsd-review",
-  "chromium/embedder/pen_window_update_install.cc": "chromium-bsd-review",
   "chromium/embedder/platform/sensors/pen_web_sensor_provider.cc": "chromium-bsd-review",
   "chromium/embedder/platform/sensors/pen_web_sensor_provider.h": "chromium-bsd-review",
   "chromium/encoder/exports.map": "configuration",
@@ -264,6 +229,7 @@
   "chromium/licenses/PenChat-platform-NOTICE": "vendor-notices",
   "chromium/licenses/PenChat-platform-source.json": "provenance",
   "chromium/licenses/engine-metadata-d309-bilingual.json": "provenance",
+  "chromium/licenses/engine-metadata-d309-bsd-closeout.json": "provenance",
   "chromium/licenses/engine-metadata-d309-bsd-followup.json": "provenance",
   "chromium/licenses/engine-metadata-d309-bsd-snapshots.json": "provenance",
   "chromium/licenses/engine-metadata-d309-camera-orientation.json": "historical-evidence",
@@ -457,8 +423,6 @@
   "chromium/tests/alsa_capture_open_test.cc": "hold: 964eaccc: Actual OpenDevice/SetParams bodies; PCM hardware/software calls a...; method insertion or extraction boundary",
   "chromium/tests/alsa_capture_recovery_test.cc": "hold: 964eaccc: Compiles exact Chromium method bodies; only ALSA, tasks, clock an...; method insertion or extraction boundary",
   "chromium/tests/alsa_output_start_test.cc": "hold: 82ff1134: Execute Chromium's actual Start/Stop/WritePacket/error bodies wit...; method insertion or extraction boundary",
-  "chromium/tests/announcement_boundaries.h": "chromium-bsd-review",
-  "chromium/tests/announcements_test.cc": "chromium-bsd-review",
   "chromium/tests/begin_frame_identity_test.cc": "hold: 964eaccc: Native fixture provenance unresolved: ['identity_method.inc']",
   "chromium/tests/browser_shader_cache_test.cc": "pb-bsd-review",
   "chromium/tests/browser_startup_fixture.cc": "hold: 964eaccc: Native fixture provenance unresolved: Test-only startup data. Uses the production store and refuses an ...",
@@ -473,7 +437,6 @@
   "chromium/tests/check_update_verify_syntax.py": "hold: 2a647aff: Code-generate the real verifier entry point with i...; check embedded source or patch boundary (third_party/)",
   "chromium/tests/chrome_strings_test.cc": "hold: 964eaccc: Verify source or input provenance: Host assertions for pen_preferences.cc, pen_strings.h",
   "chromium/tests/code_cache_fixture.py": "hold: 82ff1134: Deterministic external-script cache fixture, never injected into ...; verify source context for injected",
-  "chromium/tests/dino_page_fixture.cc": "chromium-bsd-review",
   "chromium/tests/download_manager_fixture.cc": "hold: 515ba06b: Production Downloads methods with a deterministic UI clock and ta...; method insertion or extraction boundary",
   "chromium/tests/download_rows_fixture.cc": "hold: 7d000be4: Host fixture for the production Window::BuildDownloadRows (and it...; method insertion or extraction boundary",
   "chromium/tests/download_store_fixture.py": "hold: 0b52cf89: Bounded loopback fixture for real browser downloads and a private...; verify source context for template",
@@ -483,7 +446,6 @@
   "chromium/tests/extension_frame_identity_test.cc": "hold: 82ff1134: Actual production helper; Content/extension IPC boundaries are ex...; method insertion or extraction boundary",
   "chromium/tests/extension_headless_device_trial.py": "hold: 82ff1134: One-context, artifact-bound native MV3 operator for an explicitly...; verify source context for frozen",
   "chromium/tests/extension_native_api_probe.js": "hold: 82ff1134: extension_native_api_probe.js: JS fixture (Diagnostic transaction evaluated only in the already observed rea...); input and asset provenance unresolved",
-  "chromium/tests/extension_package_probe.cc": "chromium-bsd-review",
   "chromium/tests/extension_runtime_trial.py": "hold: 82ff1134: Verify source or input provenance: cdp_client, runtime/manifest.json; Opt-in real MV3 trial over explicitly supplied diagnostic CDP end...",
   "chromium/tests/fixtures/activity-memory.html": "hold: 964eaccc: activity-memory.html: HTML fixture (OOPIF source activity gate); input and asset provenance unresolved",
   "chromium/tests/fixtures/async-panel-baseline.json": "historical-evidence",
@@ -633,7 +595,6 @@
   "chromium/tests/installed_launcher_smoke.py": "hold: 82ff1134: Preserving update + physical launcher smoke for th...; check embedded source or patch boundary (#include)",
   "chromium/tests/installed_tab_checks.py": "hold: 82ff1134: Opt-in installed native Tabs acceptance; the launcher actor owns ...; verify source context for bodies",
   "chromium/tests/installed_update_checks.py": "hold: 82ff1134: Import-only ordinary installed-launcher update UI ...; check embedded source or patch boundary (#include)",
-  "chromium/tests/internal_page_fixture.cc": "chromium-bsd-review",
   "chromium/tests/keyboard_icu_boundary.cc": "chromium-bsd-review",
   "chromium/tests/launch_archive_fixture.py": "hold: 82ff1134: Small synthetic AMRs carrying the real current-source launch cont...; verify source context for upstream",
   "chromium/tests/legacy419_heap_mapping_test.c": "kernel-gpl",
@@ -667,7 +628,6 @@
   "chromium/tests/mpp_video_encoder_rates_fixture.cc": "hold: 964eaccc: Production control methods are injected; codec/task/client bounda...; method insertion or extraction boundary",
   "chromium/tests/native_mali_sync_switches.py": "hold: 82ff1134: Bounded observation of the effective fixed GPU experiment switche...; verify source context for upstream",
   "chromium/tests/navigation_persistence_fixture.cc": "hold: e13a2c1a: Actual Window navigation/persistence and visit mailbox methods. C...; method insertion or extraction boundary",
-  "chromium/tests/page_zoom_controls_test.cc": "chromium-bsd-review",
   "chromium/tests/paint_layer_stage_fixture.cc": "hold: 964eaccc: Compile the actual pinned painter methods against collection/trac...; method insertion or extraction boundary",
   "chromium/tests/pen_heap_limits_test.c": "kernel-gpl",
   "chromium/tests/pen_heap_ownership_test.c": "kernel-gpl",
@@ -688,15 +648,12 @@
   "chromium/tests/poki_phase_probe.py": "hold: c38f9674: Ephemeral named-query source inspection, not a phase-admission ov...; verify source context for bodies",
   "chromium/tests/poki_physical_guidance.py": "hold: c1fff91f: Origin unresolved: Geometry-based physical test driver; never changes game state or ...",
   "chromium/tests/poki_v8_trace.py": "hold: 9aaf2b5a: Verify source or input provenance: memory_trace; Explicit short V8 attribution; sanitized scopes, never FPS accept...",
-  "chromium/tests/portal_fixture.cc": "chromium-bsd-review",
   "chromium/tests/privacy_http.c": "hold: 964eaccc: Native fixture provenance unresolved: Bounded loopback-only diagnostic fixture server, never a runtime ...",
   "chromium/tests/profile_storage_fixture.cc": "hold: 964eaccc: Actual context filesystem prologue/factory and key helper. Base f...; method insertion or extraction boundary",
   "chromium/tests/profile_storage_seed.cc": "hold: 964eaccc: Native fixture provenance unresolved: Fresh, synthetic data for full-engine storage-error tests; never ...",
   "chromium/tests/profile_transition_fixture.cc": "hold: 964eaccc: Native fixture provenance unresolved: Diagnostic-only fresh data/short writer lock; never part of the r...",
   "chromium/tests/project_history_fixtures.py": "hold: 964eaccc: Project history fixture; preserve historical references unchanged",
   "chromium/tests/proxy_config_boundary.h": "chromium-bsd-review",
-  "chromium/tests/proxy_config_test.cc": "chromium-bsd-review",
-  "chromium/tests/proxy_settings_test.cc": "chromium-bsd-review",
   "chromium/tests/render_local_keyboard_theme.py": "hold: 82ff1134: Render HTML diagnostics from existing C++ geometry and production...; verify source context for template",
   "chromium/tests/renderer_keyboard_edit_fixture.h": "chromium-bsd-review",
   "chromium/tests/rotation_chrome_fixture.cc": "hold: 964eaccc: Native fixture provenance unresolved: Fresh test setup: ordinary UI cases start empty; explicit lifecyc...",
@@ -866,7 +823,6 @@
   "chromium/tests/update_host/base/files/file_path.h": "hold: 82ff1134: Host-only FilePath adapter. Production syntax checks use Chromium...; adapter origin unresolved",
   "chromium/tests/update_install_test.cc": "hold: 82ff1134: runtime/pen-update-install.h, runtime/pen-update-native-adapter.h; verify source context for injected",
   "chromium/tests/update_resume_test.cc": "hold: 82ff1134: Verify source or input provenance: Host assertions for pen_update_resume.h, pen_update_model.h",
-  "chromium/tests/wayland_configure_redraw_test.cc": "chromium-bsd-review",
   "chromium/tests/webaudio_clock_test.cc": "hold: 964eaccc: Test boundaries for the extracted BSD-licensed Chromium sink/prox...; method insertion or extraction boundary",
   "chromium/tests/window_update_fixture.cc": "hold: 82ff1134: Host boundaries only. Production UI bodies are inserted unchanged...; method insertion or extraction boundary",
   "chromium/third_party/README.md": "hold: Keep librga byte-exact source inventory separate from Pb authorship [ad5c4bc2].",
@@ -931,6 +887,7 @@
   "docs/licensing/alternative-license-policy.md": "project-notices",
   "docs/licensing/alternative-license-template.md": "project-notices",
   "docs/licensing/authorization-request.md": "project-notices",
+  "docs/licensing/bsd-closeout.json": "provenance",
   "docs/licensing/bsd-extensions.json": "provenance",
   "docs/licensing/bsd-followup.json": "provenance",
   "docs/licensing/bsd-snapshots.json": "provenance",
@@ -1965,9 +1922,9 @@
    "group": "pb-candidate-unreviewed"
   },
   "chromium/README.md": {
-   "after": "2bb5a0645283219c4a0ff895685eb564031b0a9238a519e454ff38ddca397579",
-   "before": "2bb5a0645283219c4a0ff895685eb564031b0a9238a519e454ff38ddca397579",
-   "body": "770bb111d7c22ed1020a965fc3df0b575edb63e86062d7de26b139312ee91ed1",
+   "after": "435fe92e9987a3a226b3594c5d33f5332f41fe3bf150c349309808c389cf4def",
+   "before": "435fe92e9987a3a226b3594c5d33f5332f41fe3bf150c349309808c389cf4def",
+   "body": "7e186786ab1be39474f3e812ae07a728ce81423a4c3f481a7ebc9c41bb82f0ea",
    "group": "documentation"
   },
   "chromium/args.gn": {
@@ -2214,6 +2171,13 @@
    "body": "b42e9d9b815254883646067c604ea58e7acfb645c515a5b7ee01b73662652569",
    "group": "pb-original"
   },
+  "chromium/embedder/pen_catalog_network.cc": {
+   "after": "c63951e0a2df9b35642202a982ad801574ef9e8bcf383bb039fc3a1a9b3c39c9",
+   "before": "9600b21e165b0cbb13f08b3d6cb3874aa85b7f33897dbefd1bc2b59797ec37fb",
+   "body": "9600b21e165b0cbb13f08b3d6cb3874aa85b7f33897dbefd1bc2b59797ec37fb",
+   "contributions_only": true,
+   "group": "pb-original"
+  },
   "chromium/embedder/pen_catalog_transfer.cc": {
    "after": "5ac7af6be8d9b84bf4dde7e67f3472009d8e7aa3fd633560269f776c34175fb8",
    "before": "79b6e884cb0aed9aeef1b78b42f0765dfc69f891678a42f4c563cb8c821711e9",
@@ -2269,6 +2233,13 @@
    "body": "212e629044dca6cf5f1c12fc0a5274dc02ccbc632009ac4666dbf3af74701f44",
    "group": "pb-original"
   },
+  "chromium/embedder/pen_dino.cc": {
+   "after": "8adc4deea55b437b9a2257f8bba4c73e29e22a1d4ae3f12df413c250a8d17c65",
+   "before": "ae87cd980b0514d6ab064d1168288cf4a899c0030b41323bfa14ec58f65ea0ee",
+   "body": "ae87cd980b0514d6ab064d1168288cf4a899c0030b41323bfa14ec58f65ea0ee",
+   "contributions_only": true,
+   "group": "pb-original"
+  },
   "chromium/embedder/pen_download_database.cc": {
    "after": "f663b0fbb0fa72999986fd13fe469473c2a6b9ddf1fe1dd186f0d3580ec0ee97",
    "before": "8822bff33d448fd64a7cf7378fa57c739ac7da8ad527fa18b4118e268ba81cf4",
@@ -2281,6 +2252,20 @@
    "body": "9c53bfc6105fb0f01e4929c7fb879bfbb6936b8e5584dd31788fa9ff08d6e649",
    "group": "pb-original"
   },
+  "chromium/embedder/pen_download_file.cc": {
+   "after": "cb9ac4526fbfa55830f13f918809d7bd5bc47396321cfcc3a030217a74ee10e4",
+   "before": "f78886fa6e95fee1a7ce062638ae76e0fd408400d49d3f89d0a063162e85ed1d",
+   "body": "f78886fa6e95fee1a7ce062638ae76e0fd408400d49d3f89d0a063162e85ed1d",
+   "contributions_only": true,
+   "group": "pb-original"
+  },
+  "chromium/embedder/pen_download_file.h": {
+   "after": "511010f62c7d02594e0a363c643b4301e292f4dfa078bc66f14824b1e4464254",
+   "before": "d9a57d28786fe07a882e9f4a1828c7580d85fb82f0a8774b6eba2573ed7b041e",
+   "body": "d9a57d28786fe07a882e9f4a1828c7580d85fb82f0a8774b6eba2573ed7b041e",
+   "contributions_only": true,
+   "group": "pb-original"
+  },
   "chromium/embedder/pen_download_files.cc": {
    "after": "6a0ea0438391b15d0b23e4c3a2bae10528398389230b4b05ef48940f2b7d4492",
    "before": "068ff99a8208f109df074fff8788b8dca96f8f415035b5810b7c750d784cea3c",
@@ -2291,6 +2276,20 @@
    "after": "1128e5e14a50b3d192bc03987728609fde7a695bb20fd7f35093249db83343ff",
    "before": "162f1d8cce90055b4d0557b3de20733a22e907793d73b6298ff50e756e8d1a25",
    "body": "a67ad9eb562a100e51d8a8607e2ef1aa600834a0a3c8617a4258fd903102d0f7",
+   "group": "pb-original"
+  },
+  "chromium/embedder/pen_downloads.cc": {
+   "after": "e4538ef0df348d1a486143a989df7ce32430e1d226986ec008a0f1b1e5f38a3d",
+   "before": "ffab7370c6d55d6d5193d653b43aba3af70e26ee7102987a8d58fe7e6b716c58",
+   "body": "ffab7370c6d55d6d5193d653b43aba3af70e26ee7102987a8d58fe7e6b716c58",
+   "contributions_only": true,
+   "group": "pb-original"
+  },
+  "chromium/embedder/pen_downloads.h": {
+   "after": "49d8a7a90c4461e109eff9bf59653d6436acb614db091ea52cf6068c431cc6e0",
+   "before": "9a5de5adbdac7409aa3f931e033307a1b455820b6cb3a57caa9378bf3357f0e6",
+   "body": "9a5de5adbdac7409aa3f931e033307a1b455820b6cb3a57caa9378bf3357f0e6",
+   "contributions_only": true,
    "group": "pb-original"
   },
   "chromium/embedder/pen_exit.cc": {
@@ -2317,10 +2316,30 @@
    "body": "5c2df6cb5ea5176d07ff8a132b7fbe43dcd3973e7f8e0b6b15fc709c6bcd8f2f",
    "group": "pb-original"
   },
+  "chromium/embedder/pen_extension_package.cc": {
+   "after": "59c3cc58126c1776eace08f206dc7313dbc7708a49e49615e7f8472c4223c4af",
+   "before": "8cb0dd13a37c197cdcff7dcb5f9f099647e93a87f5d67806ed6951ea196aec7d",
+   "body": "8cb0dd13a37c197cdcff7dcb5f9f099647e93a87f5d67806ed6951ea196aec7d",
+   "contributions_only": true,
+   "group": "pb-original"
+  },
+  "chromium/embedder/pen_extension_package.h": {
+   "after": "758a13783cef2659158e788b895c48dee57e164fdb0c9e99fe14a59a0d054477",
+   "before": "924543f1d53993aa5d8995e225ca34101faba9d8a8997a1342686d73273ce27d",
+   "body": "a60e559810b94e69381d51b209a9443de56acba4aadf1a75a0e7c24c9c89817f",
+   "group": "pb-original"
+  },
   "chromium/embedder/pen_extension_permission_prompt.cc": {
    "after": "9f65437adefb275a20adbe879ed075fe8fd3150ac5ac72ae2bf559eba68125a3",
    "before": "ee91e65b9c0f50e5d199c6ef571100cb21064ac061f8a2b0be0dc9d871507756",
    "body": "ee91e65b9c0f50e5d199c6ef571100cb21064ac061f8a2b0be0dc9d871507756",
+   "contributions_only": true,
+   "group": "pb-original"
+  },
+  "chromium/embedder/pen_extension_surface.cc": {
+   "after": "3378790c67406142c657d3439d482b66e003e6a49b715e5ec74c709510c61b4c",
+   "before": "c12534aa9b67044601c7ceb76cc854397ababdd70b942be9c37df2c984e4d7da",
+   "body": "c12534aa9b67044601c7ceb76cc854397ababdd70b942be9c37df2c984e4d7da",
    "contributions_only": true,
    "group": "pb-original"
   },
@@ -2371,6 +2390,20 @@
    "contributions_only": true,
    "group": "pb-original"
   },
+  "chromium/embedder/pen_extensions_tab_api.h": {
+   "after": "fb8aafb0f58783d2533cf5406ac6222c457de6a2a7692bc9103e322d2a74f575",
+   "before": "683dbea6fc39cf8cc0924a3448e2b5f5cff73c74d66abcbc6e35dc94cc9e910a",
+   "body": "683dbea6fc39cf8cc0924a3448e2b5f5cff73c74d66abcbc6e35dc94cc9e910a",
+   "contributions_only": true,
+   "group": "pb-original"
+  },
+  "chromium/embedder/pen_file_chooser.cc": {
+   "after": "e9f197d1c7ba94a8e9da1f9ad8c11f282a002e1fdc21dbcd88358600aff86ffe",
+   "before": "d21d636570edcb1be62dfd83eb2d3f874433f9d2aad4cd37aa8e824acf3ee5b0",
+   "body": "d21d636570edcb1be62dfd83eb2d3f874433f9d2aad4cd37aa8e824acf3ee5b0",
+   "contributions_only": true,
+   "group": "pb-original"
+  },
   "chromium/embedder/pen_guest_directory.h": {
    "after": "ebf935df2b9e2cde043b6a4d21c2143c3655e5bb10b1023fe79e32541023ba13",
    "before": "151a9acc61f7d413bb1b37d6464f0f185b3ac0a89be909f46521632af9a7d433",
@@ -2389,6 +2422,20 @@
    "body": "bf52cc6b43046066273e6fd49c650941bc4a4ddc600fc79ad3c5e93bd0f83435",
    "group": "pb-original"
   },
+  "chromium/embedder/pen_internal_page.cc": {
+   "after": "01bc4b2b3d43b56661983df2c71780eff612daee7b9a005da12809b6d95f80ad",
+   "before": "5c0425932ab5181864142bd514fbaf01b5424e5bd7fdbb524d869abbc016493b",
+   "body": "5c0425932ab5181864142bd514fbaf01b5424e5bd7fdbb524d869abbc016493b",
+   "contributions_only": true,
+   "group": "pb-original"
+  },
+  "chromium/embedder/pen_internal_page.h": {
+   "after": "9e69b4e99b4408401974eef9a33d783fb1db81c857c777e0d28e1d9419265e61",
+   "before": "7e180ce8015e5d20f8fbfc9fe448bccd4e7202360a57ea9479ff8c381960b177",
+   "body": "7e180ce8015e5d20f8fbfc9fe448bccd4e7202360a57ea9479ff8c381960b177",
+   "contributions_only": true,
+   "group": "pb-original"
+  },
   "chromium/embedder/pen_keyboard_edge_contacts.cc": {
    "after": "3026409873db694a9129d770b7ca2c1e864f0f5f515a90fcaf0e25e785787df4",
    "before": "1ff18042d82c7462f881d55a320c45f9cd5a3fef4aaeafb3890f621072394ef0",
@@ -2401,10 +2448,22 @@
    "body": "4af8ed66f2809af8b594eaa0c31f00062cb2f2042d7822b552824fedabd482a2",
    "group": "pb-original"
   },
+  "chromium/embedder/pen_keyboard_edit.cc": {
+   "after": "3889cfede50848c6a51a296b28ebbd40c34490169e3131a8c37e86d29184b538",
+   "before": "27aa999d1c1cf4cdbeb9ce0f8c4a3f07c01a958693d07456a8662d3bc7f98128",
+   "body": "aaf5d301a9bdc559d7be1cdbb1e706c6f84ed607432dfabf06f3ac0d1c1878d9",
+   "group": "pb-original"
+  },
   "chromium/embedder/pen_keyboard_edit.h": {
    "after": "f72e25b659d646887a44af2393f562b3339926505bee76f3763f58691ed72954",
    "before": "6b9e2e261e8078ce5b11fd2b16abdeafde9525583b5a1c687225ad24eb9b3557",
    "body": "f07f98ff8ebf7d8d42e6e059c0238d85fe0d46335ac09440bd574bb5187e7956",
+   "group": "pb-original"
+  },
+  "chromium/embedder/pen_keyboard_emoji.h": {
+   "after": "c1bd041df01393c6cfa70cec866c9d66b48a6fd750547c54148c1d0e4c453d0e",
+   "before": "e795a6eab29207c6001ad005b92ad857fcf9b06aa1ff17313e976621ae0eaa44",
+   "body": "c530747786d3d1f0ea9c686ba29276ee9c7a77ffde3e8301c25f177d4d4fa961",
    "group": "pb-original"
   },
   "chromium/embedder/pen_keyboard_mailbox.cc": {
@@ -2454,6 +2513,13 @@
    "before": "d08c72972dee790c059b4e4c2d301b3e0dbf583014ad4b0d3aaafdc5bb84305f",
    "body": "f6c82383b72213781ddbdc1689cbf433e72d6451ebf68a32da9146c04caaa278",
    "group": "pb-penchat-owner"
+  },
+  "chromium/embedder/pen_local_keyboard_view.h": {
+   "after": "3552ccf131b9588671ab31c387b83b79c4e516087376f747dca5dff7ae1096cd",
+   "before": "0951367d0c167b039ec4586a38250e40bf16363a44631d7323b5fee08fbde934",
+   "body": "0951367d0c167b039ec4586a38250e40bf16363a44631d7323b5fee08fbde934",
+   "contributions_only": true,
+   "group": "pb-original"
   },
   "chromium/embedder/pen_main.cc": {
    "after": "1743ad64d39718804cd9dd4815e79375d0da759ea56c4444b7de2f82a5317991",
@@ -2511,6 +2577,13 @@
    "contributions_only": true,
    "group": "pb-original"
   },
+  "chromium/embedder/pen_native_keyboard.h": {
+   "after": "6b7f5ba22e68863102016c53793c41e619a415df43ad390f4dff24b9a57678dd",
+   "before": "b09b282dd9204b4183968277d3688f85a1b61f003244d8533431afc6a43bbb67",
+   "body": "b09b282dd9204b4183968277d3688f85a1b61f003244d8533431afc6a43bbb67",
+   "contributions_only": true,
+   "group": "pb-original"
+  },
   "chromium/embedder/pen_orientation_client.cc": {
    "after": "6633da93f176619389491359b75c518186a12493c58342a727b40ce8c9e3e748",
    "before": "14133546ab6b8740c38d2e55219dd2e7fdfde28239ef7ede2becb5251de0709b",
@@ -2535,6 +2608,20 @@
    "body": "86826935980ee89ee7c5b2d728ced59163d00c647d19e11b3592b263ab0f8a82",
    "group": "pb-original"
   },
+  "chromium/embedder/pen_portal.cc": {
+   "after": "618e55f652932a08b21ec368ec49e00dba5638c77f056a930ff93e2f56754d3a",
+   "before": "c9dd95bb07dbb08547f5ff5f409b022be6712480f335f194a77085dac75a2008",
+   "body": "c9dd95bb07dbb08547f5ff5f409b022be6712480f335f194a77085dac75a2008",
+   "contributions_only": true,
+   "group": "pb-original"
+  },
+  "chromium/embedder/pen_portal_login.cc": {
+   "after": "0815ecab5f81c5735d5820b235ef9a8b005e59d188b0fd0fd7efe77b9d3db6c6",
+   "before": "6212ef7ee57de436f1f594f7a0e57383376dd070378bb90b23bd1bf31e78ebcc",
+   "body": "6212ef7ee57de436f1f594f7a0e57383376dd070378bb90b23bd1bf31e78ebcc",
+   "contributions_only": true,
+   "group": "pb-original"
+  },
   "chromium/embedder/pen_preferences.cc": {
    "after": "1b93045c3f03a3bdff0373167e646d2c18cb695418550fd430e6991072ab12ca",
    "before": "d31b279af4cc2003c594a5d8f48f860c69142e9ae5d649c241879b36e1729602",
@@ -2545,6 +2632,13 @@
    "after": "0793558730c5122285254c31e9135cc71cc891c303cd56bbc0e9532c534421cc",
    "before": "214a736cfc9523e97d67d78a8dee8d8b2f44e049509d335ae9becb4d62d24135",
    "body": "6c70fa0f3ae8ee9735f35bbcd6fb35fc9a232a0d0a6d935d84adcec8441968c1",
+   "group": "pb-original"
+  },
+  "chromium/embedder/pen_proxy_config.cc": {
+   "after": "e13df333e51b7a0470de65e140c7394ab334c9f0cd00f4015263f129e26693cb",
+   "before": "ed1be4e5123700235c475409520133b76d34f0973081bbcb2c92c1c8ce97e661",
+   "body": "ed1be4e5123700235c475409520133b76d34f0973081bbcb2c92c1c8ce97e661",
+   "contributions_only": true,
    "group": "pb-original"
   },
   "chromium/embedder/pen_proxy_endpoint.h": {
@@ -2593,6 +2687,13 @@
    "after": "c64353bd11d170f8fba89263b9f6c83ee61e14d992fcdf32b9b7483bc098c234",
    "before": "8e22d520f256e80c62f4d97d5bc09bcc6d204922513654c9ef40c4b54f98867b",
    "body": "8e22d520f256e80c62f4d97d5bc09bcc6d204922513654c9ef40c4b54f98867b",
+   "contributions_only": true,
+   "group": "pb-original"
+  },
+  "chromium/embedder/pen_service_network.h": {
+   "after": "a9d13f219bffaeeb384776d3590bde36feadfdca0ebe2fa2576f41a2a80678b2",
+   "before": "e696c3eb9f2f147a5850b9e5a7a3bf2594e220b740d011b857be50c1289dec94",
+   "body": "e696c3eb9f2f147a5850b9e5a7a3bf2594e220b740d011b857be50c1289dec94",
    "contributions_only": true,
    "group": "pb-original"
   },
@@ -2664,6 +2765,12 @@
    "contributions_only": true,
    "group": "pb-original"
   },
+  "chromium/embedder/pen_update_archive.h": {
+   "after": "9994b01ebacd9e5ecddaeb43340baa81d645ee20cf2c4409cabb121c3b117bdb",
+   "before": "ece48389d75b22e84dc7db873c4f1852a71396b0659e0ffb0e070d786bdfb909",
+   "body": "1c1223b30626441519f7bf97b7e47c81903e421e5741dde7bcdacaf6cbdc208d",
+   "group": "pb-original"
+  },
   "chromium/embedder/pen_update_controller.cc": {
    "after": "ea61ffee01033090f7c4212a73e0755e01d6d899a8834a0e53a935334970ae14",
    "before": "da085b83aaeeeb71d75466709efba62c1be524de04cffcb3c6a8773f8aa51ccd",
@@ -2671,11 +2778,23 @@
    "contributions_only": true,
    "group": "pb-original"
   },
+  "chromium/embedder/pen_update_controller.h": {
+   "after": "000768c7d3a2a57281f8059818029bdedf92dd9e47ee3a9e8e10cf9e6767d49f",
+   "before": "4bd68ba185830e116c5a78a7027e820d82237f6813064ba75eff378604688688",
+   "body": "a2fa8ddf3e1d22d183c9c19545f510d83707fecf6a39d7a1a000d50eebf342ed",
+   "group": "pb-original"
+  },
   "chromium/embedder/pen_update_download.cc": {
    "after": "4bc7fe28c23d690eb1acc736b1c4effe21d107d9d0af54c9d7c85706f2f6320c",
    "before": "ceea7928ffa2c03dd73ed4b1cb244bd469d23ba9d6f0454db6eedc6f30401e5c",
    "body": "ceea7928ffa2c03dd73ed4b1cb244bd469d23ba9d6f0454db6eedc6f30401e5c",
    "contributions_only": true,
+   "group": "pb-original"
+  },
+  "chromium/embedder/pen_update_download.h": {
+   "after": "d0b54f0bf0d0368e25ef275a6d9ef8b84bb9a4ccd44b71f97027724f52e8b91a",
+   "before": "30b56b7104834fb985e3e67e56788485d69a6f97504ebd53e7d0b97314c9c7d4",
+   "body": "8869331aa99c1e4b82a1018467854e36b3d984586a5ac793b11df7d85ed9bb2b",
    "group": "pb-original"
   },
   "chromium/embedder/pen_update_model.cc": {
@@ -2712,6 +2831,13 @@
    "after": "6a2014f5434ce49fc31f691a033d7a1b2fff0631d305667a9fc7373b11c75cfb",
    "before": "8ba4075545c7984f9cd1d17dd962099cf66e167535d360e91088809fa675709e",
    "body": "399d390a205f29e7b37d97e69a6d243d7dbfb99b399c378c1ff026610373a24a",
+   "group": "pb-original"
+  },
+  "chromium/embedder/pen_update_verify_main.cc": {
+   "after": "6439a75a20ffecfb02970137716831891ea8d09ecf84fbebe7ec72b017e499e3",
+   "before": "7e5285530fdbdf7606240403719dad0a1d98d2005f9f3ccb63d16a6abe6db128",
+   "body": "7e5285530fdbdf7606240403719dad0a1d98d2005f9f3ccb63d16a6abe6db128",
+   "contributions_only": true,
    "group": "pb-original"
   },
   "chromium/embedder/pen_upload_files.cc": {
@@ -2752,10 +2878,23 @@
    "contributions_only": true,
    "group": "pb-original"
   },
+  "chromium/embedder/pen_window.h": {
+   "after": "4aefd0b20158fc346481a25621b923f512d0b3e75f6403d2e7c7a5b5a245ee17",
+   "before": "b84281567886fb030cc684152fed87bd82b1965cac3ae2e4b577e62ba427f987",
+   "body": "b84281567886fb030cc684152fed87bd82b1965cac3ae2e4b577e62ba427f987",
+   "contributions_only": true,
+   "group": "pb-original"
+  },
   "chromium/embedder/pen_window_announcements.cc": {
    "after": "9c59fbc68d4cdfda76b24f4fa722acd7d92375a301627a259c0e62ac0604bee0",
    "before": "e1d69eee5554c85f4c83ce5b48f167c7be3fb1ce318ec3d6ca5c014ca37fe0ae",
    "body": "6052ff10ba49d269c402254939e4f893bb318d80242896a539ae205e38435bc1",
+   "group": "pb-original"
+  },
+  "chromium/embedder/pen_window_downloads.cc": {
+   "after": "68c224f3fe8a9a34204f9515e4022f479d0e4f96a1b4f1bfe68845b10bb5c646",
+   "before": "602cf50e0c626c164b7e963555f9540c88e885fdf550da8550317d8a5206dbcc",
+   "body": "09a7d6aa8054c5cba57b95699df9ac5c60e93065a078c4960089ae16ee40ea4f",
    "group": "pb-original"
   },
   "chromium/embedder/pen_window_extension_tabs.cc": {
@@ -2772,10 +2911,31 @@
    "contributions_only": true,
    "group": "pb-original"
   },
+  "chromium/embedder/pen_window_gestures.cc": {
+   "after": "381c09bd709843c7efa83b8bb962f38719b9f8b30446c12c0222d4fed0a7101f",
+   "before": "97b05d5a27472a85217c205fc194705627d90b305e2061372b4576d615d16d38",
+   "body": "97b05d5a27472a85217c205fc194705627d90b305e2061372b4576d615d16d38",
+   "contributions_only": true,
+   "group": "pb-original"
+  },
+  "chromium/embedder/pen_window_internal.cc": {
+   "after": "1a7f069717d9e4f51d63d4dd923ae6f87d5a9765c798fbe64186014757f57d81",
+   "before": "04bab25809a8e838e3071aa2ac2a48536521b1f6fe646220673049d815abb86c",
+   "body": "04bab25809a8e838e3071aa2ac2a48536521b1f6fe646220673049d815abb86c",
+   "contributions_only": true,
+   "group": "pb-original"
+  },
   "chromium/embedder/pen_window_menus.cc": {
    "after": "197d444ad067b17236744276e62ae19fd9b44e8f5ffca343e68dbf756423b35e",
    "before": "8e716bc9867d3ebcda109a8c68b7d21a4d226d21b5a88060a3ebd15d97d33553",
    "body": "8e716bc9867d3ebcda109a8c68b7d21a4d226d21b5a88060a3ebd15d97d33553",
+   "contributions_only": true,
+   "group": "pb-original"
+  },
+  "chromium/embedder/pen_window_page_tools.cc": {
+   "after": "07e6bd5be734378fc5922a959d48848aea2b20a1b6c9a80b16d5f7ac87fb607d",
+   "before": "37c1c26fbf07999f30b70c58438e791fb19ffd6b61c527b175329a8124f16350",
+   "body": "37c1c26fbf07999f30b70c58438e791fb19ffd6b61c527b175329a8124f16350",
    "contributions_only": true,
    "group": "pb-original"
   },
@@ -2785,11 +2945,44 @@
    "body": "4541d78d6711a01b372a57f0bda0b4d3d43a6a6543b8a7f6b1843b58447df728",
    "group": "pb-original"
   },
+  "chromium/embedder/pen_window_session.cc": {
+   "after": "032162815d8cbd6af43a07d930d02df41549a566f45952cc4c90ea45c6a4c00d",
+   "before": "6f75272ba39d11aaa2c691c2c1871232ad5014a5c8522e67676f96b3f7d5ef86",
+   "body": "6f75272ba39d11aaa2c691c2c1871232ad5014a5c8522e67676f96b3f7d5ef86",
+   "contributions_only": true,
+   "group": "pb-original"
+  },
+  "chromium/embedder/pen_window_store.cc": {
+   "after": "1ff7f63c1f3f4cafdde0a39a78e16285eba0c367e414d4736c887224aba97b35",
+   "before": "dd771adf1999585f38d6b0fd84083349547e1789a88558fdee9c5d197fa7b869",
+   "body": "f5a0b9678dfa1a14ef84c01fbb98284e3beef83c0f28e07c6cb4bb8f0ad38b55",
+   "group": "pb-original"
+  },
+  "chromium/embedder/pen_window_tabs.cc": {
+   "after": "807ee05799d6c0fdb43c7c0e8ab196166ee5602d7365c494044e90ee3b2dd5a8",
+   "before": "a7b00ec6899969724163b07f29d27ad772e0eadd70ecb1df16dba7a688acb35e",
+   "body": "a7b00ec6899969724163b07f29d27ad772e0eadd70ecb1df16dba7a688acb35e",
+   "contributions_only": true,
+   "group": "pb-original"
+  },
+  "chromium/embedder/pen_window_toolbar.cc": {
+   "after": "141f3b673f6eb05f3ff8175977123ced0659085477f86bb8b6662c428977e7fe",
+   "before": "e76f76faca52b9d21adf8430d3e6bd0b1e482643e165b0873a43f19ca34a0fc9",
+   "body": "e76f76faca52b9d21adf8430d3e6bd0b1e482643e165b0873a43f19ca34a0fc9",
+   "contributions_only": true,
+   "group": "pb-original"
+  },
   "chromium/embedder/pen_window_update.cc": {
    "after": "d7916b58e0495ed9e37524f4489c7cb9f33095cb291de755a40efbc563664f3d",
    "before": "279c8e85a13c7a1a10584820e42c2efcef1aa038bc648cb71ffb9ce9154526b9",
    "body": "279c8e85a13c7a1a10584820e42c2efcef1aa038bc648cb71ffb9ce9154526b9",
    "contributions_only": true,
+   "group": "pb-original"
+  },
+  "chromium/embedder/pen_window_update_install.cc": {
+   "after": "b59be2f8fba83bfc40be5ffa6079b5e161e6ad3ea09e622d4b93e53afb70e8b9",
+   "before": "ff39f454a0320433c447a4766940da74ca700363dc57487515bbf0a3b600cd53",
+   "body": "2613a33692304d46fbe56af98744ad5b58611f32c13ab06117c34f727a43a3f8",
    "group": "pb-original"
   },
   "chromium/embedder/tests/pen_session_restore_test.cc": {
@@ -4338,10 +4531,24 @@
    "body": "5f8d588e92e10874221d8e591bd9a00ab41143ea683a8993f0a61c7da9acdb52",
    "group": "pb-tests-unreviewed"
   },
+  "chromium/tests/announcement_boundaries.h": {
+   "after": "e696a94541bce7accc15aa1c79272c1265d30c5992e77969803887f724db86ec",
+   "before": "0b7d3aedaec936fd1c0d554f360b20b2c73a899def55f2c9aaf2db40226e0db7",
+   "body": "0b7d3aedaec936fd1c0d554f360b20b2c73a899def55f2c9aaf2db40226e0db7",
+   "contributions_only": true,
+   "group": "pb-original"
+  },
   "chromium/tests/announcement_model_test.cc": {
    "after": "d6a3e96c4eb60b4b01a3a5436b33557a70d7c04dee380bd06344d989a60c9328",
    "before": "1fa3e41dc23548b7e5516ae0d80c68fd6856142193d9336dd769fa6aaf5ebf22",
    "body": "723342e1ddf820375dbf456ab4fbbf005f6b65111f5db55ae6490bb48cf3b1b5",
+   "group": "pb-original"
+  },
+  "chromium/tests/announcements_test.cc": {
+   "after": "dd2d230aa9bef45dc6e437307328222401fb06588ad5d9c0f1168290a3282551",
+   "before": "b5239a731a764e1735e6620e09c62ba31f7052fc18dca01b777cc0d04d5612a1",
+   "body": "b5239a731a764e1735e6620e09c62ba31f7052fc18dca01b777cc0d04d5612a1",
+   "contributions_only": true,
    "group": "pb-original"
   },
   "chromium/tests/app_log_window.py": {
@@ -4773,6 +4980,13 @@
    "body": "9a83e9ad7b2291863e81ed466cda84f08165dacde861e837b01b529414cd887e",
    "group": "pb-tests-unreviewed"
   },
+  "chromium/tests/dino_page_fixture.cc": {
+   "after": "8e104250cf0e646c347322a31d3facfa74b3e33b97e55e89eb73c59074324ca4",
+   "before": "4c74af423214c002439bfa0e40332f87e7da789cc25dbbac2f946c2a4e760927",
+   "body": "4c74af423214c002439bfa0e40332f87e7da789cc25dbbac2f946c2a4e760927",
+   "contributions_only": true,
+   "group": "pb-original"
+  },
   "chromium/tests/direct_mpp_probe.cc": {
    "after": "cfe5f63760cbd0206094786bba74bbb23046d92b803546ad1bf02d3b1ae91454",
    "before": "22b47448f6199eb0c044643d246cd783b4276a83fb52700fef1864fb5b166e9f",
@@ -4856,6 +5070,13 @@
    "before": "a096865aea76a47d68e62484f63616dcbe0f33b16c1c1fa8825a041417fa8261",
    "body": "a096865aea76a47d68e62484f63616dcbe0f33b16c1c1fa8825a041417fa8261",
    "group": "pb-tests-unreviewed"
+  },
+  "chromium/tests/extension_package_probe.cc": {
+   "after": "48bb98865aad5540658e6e6cd33000449d79f59f3c0a2747155a2cb435b56029",
+   "before": "499b9e8adaefbfab71afc40c3ff4ca088ad2cc27ba0294ccf3638cd4422e68b0",
+   "body": "499b9e8adaefbfab71afc40c3ff4ca088ad2cc27ba0294ccf3638cd4422e68b0",
+   "contributions_only": true,
+   "group": "pb-original"
   },
   "chromium/tests/firmware_alsa_scope_test.cc": {
    "after": "06c8ac7845df302a1492ef5c8088eda42269fffe9a47609e0ad0dfab8be8831a",
@@ -5417,6 +5638,13 @@
    "before": "3c151e2bcad7c9150ac6df69e1c9666d8f7cd7685cbd547d9cebf914ee5b5de6",
    "body": "3c151e2bcad7c9150ac6df69e1c9666d8f7cd7685cbd547d9cebf914ee5b5de6",
    "group": "pb-tests-unreviewed"
+  },
+  "chromium/tests/internal_page_fixture.cc": {
+   "after": "559430860a7f06b299a16b1d6e0ec3493a29ade72f50843912573afbd300f269",
+   "before": "901fa00722ce71e6a582212d9c345affa1417c676c6bd8c4eba96b964813c246",
+   "body": "901fa00722ce71e6a582212d9c345affa1417c676c6bd8c4eba96b964813c246",
+   "contributions_only": true,
+   "group": "pb-original"
   },
   "chromium/tests/kernel_features_fixture.cc": {
    "after": "ec6b22627205ecd5e59f4f345c1e85ceac81e94aa63d9c197483ee3b1f9dea2f",
@@ -6512,6 +6740,13 @@
    "body": "c030d2adb94437a5fe683e6122f21d1ed0f2831563067397a607b04b1a787189",
    "group": "pb-original"
   },
+  "chromium/tests/page_zoom_controls_test.cc": {
+   "after": "db3959d5c5ce8eba5171f8b7446611fb08bdccebcc1921b2c8edb6d397b21a4f",
+   "before": "e57b2b865a83047556a73ad4f72c333947a140bffd75e9e9cfeb8bc48d30b2c6",
+   "body": "e57b2b865a83047556a73ad4f72c333947a140bffd75e9e9cfeb8bc48d30b2c6",
+   "contributions_only": true,
+   "group": "pb-original"
+  },
   "chromium/tests/paint_cache_scan_fixture.cc": {
    "after": "38e3e6fa565e3aa1149827f451e16aa9b5724f289dce95830d7be15ae612889c",
    "before": "430c14361f12460d6d33394010f7d3a775734bfc9268c4a80abbafb9fb7fe5b1",
@@ -6947,6 +7182,13 @@
    "body": "9e7b9cd60852cff1d6a49073c804ff425cfc6f1f01f635ac4523b23f46b4a1fa",
    "group": "pb-tests-unreviewed"
   },
+  "chromium/tests/portal_fixture.cc": {
+   "after": "c0f85308c2978f7d6d8da1940c02cf05c27f74d34142927ed794e2e0339e9c9d",
+   "before": "6688e250f5a6a569b8ff9c9da69e8733333baf92778a5cdcd12f26a04660ab75",
+   "body": "6688e250f5a6a569b8ff9c9da69e8733333baf92778a5cdcd12f26a04660ab75",
+   "contributions_only": true,
+   "group": "pb-original"
+  },
   "chromium/tests/preference_reply_test.cc": {
    "after": "ca6324b8a93986fbdea8eba153a749d85a3c9abb5e73950a21ef09657f1b13bc",
    "before": "9dd5a54dd064d8ef70186d2be71563f98d6885cc5374e594e970d7716c1f2065",
@@ -7015,10 +7257,23 @@
    "body": "dccf78527295d83d1f830d64ca1eb434e66c19ea9f0c679f611b857ac75f0c23",
    "group": "pb-original"
   },
+  "chromium/tests/proxy_config_test.cc": {
+   "after": "8a8932cec37dd7e33dab16392a53371ac87f20a1387da6b7a04b6beb41d4e674",
+   "before": "75b5f7a44731a5f967ca96eee5fde860642bab007bbe0c38c66e6951ef464cf6",
+   "body": "7966cb0cfc54114d2b034c5cf8a2a2f06fa1958cad4c6fe449611e0537b648bc",
+   "group": "pb-original"
+  },
   "chromium/tests/proxy_endpoint_test.cc": {
    "after": "bffd865cd8d611b422fb986a8520551edc1c234d84df7575e26abdf2495e3f9d",
    "before": "a513390254ea12c4144024339f1bd4e49522d3a000a4790ead836b0ab5868dfb",
    "body": "ab40b51af767b9a965a4f0c56e609af681499eb424aa695d922d5d26f5de606c",
+   "group": "pb-original"
+  },
+  "chromium/tests/proxy_settings_test.cc": {
+   "after": "85c954f652e351798f59194081c80e8afc23bb8c30b356143b0117da8e6a62e1",
+   "before": "fa1cc0e19f1dc2f0f624e13da416f4d9f6df2ba2307c22e80a83b670e784c806",
+   "body": "fa1cc0e19f1dc2f0f624e13da416f4d9f6df2ba2307c22e80a83b670e784c806",
+   "contributions_only": true,
    "group": "pb-original"
   },
   "chromium/tests/proxy_test_result_test.cc": {
@@ -7734,9 +7989,9 @@
    "group": "pb-tests-unreviewed"
   },
   "chromium/tests/test_engine_license_profile.py": {
-   "after": "188357f07643ddfb1433de60318adb24a81d49405beae171eecc3b8a0884f0c8",
-   "before": "188357f07643ddfb1433de60318adb24a81d49405beae171eecc3b8a0884f0c8",
-   "body": "17e15a5b4de8649428e8ce7106e85b2ada67a67664d80c10a979a60999b8c85f",
+   "after": "ae1ba5a422c35371360690d978a5fd77aee25e0b5066b41e0c08d69096fc8b1b",
+   "before": "ae1ba5a422c35371360690d978a5fd77aee25e0b5066b41e0c08d69096fc8b1b",
+   "body": "70683d85d8a485c22b6f385feb657f84f523001de547de8aaa54f999e7e8962d",
    "group": "pb-original"
   },
   "chromium/tests/test_engine_notice_bundle.py": {
@@ -10785,6 +11040,13 @@
    "body": "dc8e6b428936bb5dc52979d942a5d46bf9e7799671aa79444575cd762d97fc15",
    "group": "pb-original"
   },
+  "chromium/tests/wayland_configure_redraw_test.cc": {
+   "after": "e4939b0eb7c3e57b555f548791feeb922efc4f7da895df53500db119a1cd1e17",
+   "before": "fb7021b0346256ab10164bc548d7dc7a439cd30da17488927afb8f39ba0784fd",
+   "body": "fb7021b0346256ab10164bc548d7dc7a439cd30da17488927afb8f39ba0784fd",
+   "contributions_only": true,
+   "group": "pb-original"
+  },
   "chromium/tests/web_dialog_state_test.cc": {
    "after": "efe9805831fdd35b453b86c6c3b1a4dc0b8fc938ed768985ac73e01f9bf04477",
    "before": "dbf456cf20e111004bd2a71fb4392953b91986322c81a07c1806fbb42413ad22",
@@ -10856,6 +11118,12 @@
    "before": "c38749f5ca10377fb8ea733add8806bcfd085a88fe26ba1b7e9b5d9eae925aa2",
    "body": "c38749f5ca10377fb8ea733add8806bcfd085a88fe26ba1b7e9b5d9eae925aa2",
    "group": "pb-tools-unreviewed"
+  },
+  "docs/licensing/bsd-closeout.md": {
+   "after": "3e491f83e91738ba24def29d6c7f7434f84ad9f83171e496b02ced91eaf94c65",
+   "before": "ee46479f6c1a1d5510cdeb75c448258155b9d3ebdab3911ceb20fbc9d046dadc",
+   "body": "ee46479f6c1a1d5510cdeb75c448258155b9d3ebdab3911ceb20fbc9d046dadc",
+   "group": "documentation"
   },
   "docs/licensing/bsd-extensions.md": {
    "after": "a18eac0009dd84ddf7e5a1388bfe05e18faa1348e79ee98b42a876f09cbdbdca",
@@ -11375,9 +11643,9 @@
    "group": "pb-tools-unreviewed"
   },
   "scripts/generate_copyright_scope.py": {
-   "after": "c933219571e6976784bd50c17db868254166354c66a34b91ee5daf15f315b4f0",
-   "before": "c933219571e6976784bd50c17db868254166354c66a34b91ee5daf15f315b4f0",
-   "body": "39be27b08892b6b290b37cc5451800140f959b89a11af3d52ee28e62096aaffb",
+   "after": "cc236f31e06c2acfd6b80bce237a7630c350e54ffd32e17546f71e30082add3c",
+   "before": "cc236f31e06c2acfd6b80bce237a7630c350e54ffd32e17546f71e30082add3c",
+   "body": "a57c59db83e3010efe0158451a711803fdb13ec45dc6c31c699914c0c0f75264",
    "group": "pb-original"
   },
   "scripts/generate_falcon_legal.py": {
@@ -11399,9 +11667,9 @@
    "group": "pb-tools-unreviewed"
   },
   "scripts/license_headers.py": {
-   "after": "b588c0683afa2e73a7bb563dab20e47640bcc7958ff5d83e827be6501033bd65",
-   "before": "b588c0683afa2e73a7bb563dab20e47640bcc7958ff5d83e827be6501033bd65",
-   "body": "64f67d1af6b95db4983975fdc7376721d0f5c1ca1df7e238becbdfda857acc2c",
+   "after": "c38618734f2ad7fe7244aadb992d93f87bd0358eaddc37e1f2f5ee082b58407a",
+   "before": "c38618734f2ad7fe7244aadb992d93f87bd0358eaddc37e1f2f5ee082b58407a",
+   "body": "f35d97f4a6050d183192167cf805c5f59e35ece3989cda34f2c2bfd1f33641cc",
    "group": "pb-original"
   },
   "scripts/materialize_sonames.mjs": {
@@ -11534,9 +11802,9 @@
    "group": "pb-original"
   },
   "scripts/test_contributor_rights.py": {
-   "after": "bc665e3c28b70fb8e2c1e05a80b3f936558839ceefbb24578f7aa75d7d84fb60",
-   "before": "bc665e3c28b70fb8e2c1e05a80b3f936558839ceefbb24578f7aa75d7d84fb60",
-   "body": "17182db4b411a41e18ad27f058739ec7e8f92be093a8a98d49dabd660c60770f",
+   "after": "bee6c7ee68303274091d7d1715947ede97af9c551ecb394fadf08c75b42a65d2",
+   "before": "bee6c7ee68303274091d7d1715947ede97af9c551ecb394fadf08c75b42a65d2",
+   "body": "bae3899f6822e7f094d59342dafa32697fa0d2f2ca22d5b1d476f5d1814def20",
    "group": "pb-original"
   },
   "scripts/test_copyright_scope.py": {
@@ -11673,9 +11941,9 @@
    "group": "pb-tests-unreviewed"
   },
   "scripts/test_native_bsd_review.py": {
-   "after": "d85ecf0ec171aa95845a5a8776079008aa1ad13275d23364e29950181a13eec6",
-   "before": "d85ecf0ec171aa95845a5a8776079008aa1ad13275d23364e29950181a13eec6",
-   "body": "69a8eb1957f4a1c6de16cace322bf6d1381b17b03a5c10ed06a3483e4e92c494",
+   "after": "49fef922d49babe4ceafe0ef189ad7651d8a2664f75ecd6a3710071b01eae3c7",
+   "before": "49fef922d49babe4ceafe0ef189ad7651d8a2664f75ecd6a3710071b01eae3c7",
+   "body": "e7f2a5c6ab76878e73267ead1a4d013a24f6c6e9afbb0b3a518c9aac7322d161",
    "group": "pb-original"
   },
   "scripts/test_native_encoder_fixture.mjs": {
