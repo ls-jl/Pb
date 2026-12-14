@@ -52,7 +52,8 @@ class RightsTests(unittest.TestCase):
         self.assertIn('MenuContactDoesNotReopenEditor',draft['files'][name]['review_locations'])
         self.assertEqual(draft['files'][name]['authorized_uses'],[])
         for paths in ([],[name,name],['chromium/'],['licenses/mali/source.json'],
-                      ['chromium/embedder/pen_badging.cc'],['tools/diagnostics/drm_fb_dump.c']):
+                      ['chromium/embedder/pen_badging.cc'],['tools/diagnostics/drm_fb_dump.c'],
+                      ['tools/diagnostics/udp_flow_meta.c']):
             with self.assertRaises(ValueError):
                 audit.draft_schedule(paths)
 

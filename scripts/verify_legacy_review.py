@@ -93,6 +93,12 @@ def verify(repo=None):
             later=headers.supplemental_review()['files'][name]
             require(later['before']==item['before'], 'Changed original: '+name)
             if later['decision'] in ('full','part'):
+                if name not in previous:
+                    require(name==headers.DRM_DUMP and raw==original and
+                            current==headers.header(name).encode()+original and
+                            headers.check_file(name,headers.reviewed()[name],current)==current,
+                            'Invalid post-baseline header: '+name)
+                    continue
                 row=previous[name]
                 require(headers.check_file(name,row,original)==raw and headers.check_file(name,row,raw)==raw,
                         'Supplemental review changed body: '+name)

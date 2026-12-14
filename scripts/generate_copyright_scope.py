@@ -541,7 +541,9 @@ def inventory():
             raise ValueError('Recheck retained BSD source: '+name)
         files[name]['retention_reason'] = review['reason']
     for name, review in headers.supplemental_review()['files'].items():
-        if files.get(name,{}).get('sha256') != headers.live_hash(name,review.get('after',review['before'])):
+        # Later promotions were still unheaded in the revision baseline.
+        base = review.get('after',review['before']) if name in headers.original_index()['files'] else review['before']
+        if files.get(name,{}).get('sha256') != headers.live_hash(name,base):
             raise ValueError('Recheck supplemental scope: '+name)
         files[name]['project_scope'] = review['scope']
         files[name]['project_decision'] = review['decision']

@@ -29,6 +29,9 @@ BASE = 'ddcb54e4a0d16efe886e5460f95aad4f564ec902'
 INDEX = ROOT/'docs/licensing/header-review.json'
 REVISION = 'f1830823acbe097f256e13c859a83fa00d5bf65e'
 LEDGER = ROOT/'docs/licensing/header-revisions.json'
+DRM_DUMP = 'tools/diagnostics/drm_fb_dump.c'
+# Only this reviewed amendment to the frozen supplemental ledger is allowed.
+DRM_SCOPE_SHA = 'eed539ce078ffbe44371fc0304f44559b75941c9cab292d9fc0aa7c91536b5f4'
 GENERATED = {INDEX.relative_to(ROOT).as_posix(), LEDGER.relative_to(ROOT).as_posix(),
              'docs/licensing/copyright-scope.json', 'REUSE.toml'}
 FROZEN = {'docs/licensing/'+name+'.json' for name in (
@@ -347,15 +350,28 @@ def revision_plan():
     index['excluded'][LEDGER.relative_to(ROOT).as_posix()] = 'provenance'
     for name in sorted(paths - GENERATED):
         path = ROOT/name
-        if (name in FROZEN or name.startswith('scripts/header-review/') or
+        if (name.startswith('scripts/header-review/') or
                 not path.is_file() or path.resolve()!=path or path.stat().st_nlink!=1):
             raise ValueError('Frozen, deleted or linked input: '+name)
         raw = path.read_bytes()
+        if name in FROZEN and not (name=='docs/licensing/project-scope.json' and
+                                   sha(raw)==DRM_SCOPE_SHA and DRM_DUMP in paths):
+            raise ValueError('Frozen review record: '+name)
         row = index['files'].get(name)
         old = baseline(name) if row or name in index['excluded'] else None
         if old == raw:
             continue
         changes[name] = dict(before=sha(old) if old is not None else None, after=sha(raw))
+        if name == DRM_DUMP:
+            item = supplemental_review()['files'][name]
+            if (item['decision']!='full' or item['scope']!='original' or
+                    sha(old)!=index['held_sha256'].pop(name) or
+                    sha(old)!=item['before'] or sha(raw)!=item['after'] or
+                    raw!=header(name).encode()+old):
+                raise ValueError('Expected only the reviewed DRM tool header')
+            del index['excluded'][name]
+            index['files'][name] = {key:item[key] for key in ('group','before','body','after')}
+            continue
         if old is None:
             if agpl_only(name, raw):
                 index['excluded'][name] = 'independent-agpl-only'
@@ -455,7 +471,8 @@ def review_errors(record):
         if item['scope'] not in supplemental['scopes'] or (name in holds) != ('hold_sha256' in item):
             errors.append('Missing scope or historical decision: '+name)
         if action in ('full','part'):
-            row = original_index()['files'].get(name,{})
+            source = record if name==DRM_DUMP else original_index()
+            row = source['files'].get(name,{})
             if (row.get('before') != item['before'] or row.get('after') != item['after']
                     or row.get('contributions_only',False) != (action == 'part')):
                 errors.append('Incorrect supplemental header: '+name)

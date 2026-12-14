@@ -3375,11 +3375,14 @@
    "hold_sha256": "35946a1e7505af75ba2cb0103ef1527d0005f3dd05633a8c7987798f41e69ec0"
   },
   "tools/diagnostics/drm_fb_dump.c": {
-   "decision": "preserve",
-   "scope": "external",
+   "decision": "full",
+   "scope": "original",
    "before": "627de23d2d09c02e9b810a5435db71d9f7868e2b9bcbd80248189994d33a721c",
    "group": "pb-tools-unreviewed",
-   "hold_sha256": "8900c87434a4ed12cf25f929c45a23ba33b030c5c2e5cf70d21e4f26ce02f1dc"
+   "hold_sha256": "8900c87434a4ed12cf25f929c45a23ba33b030c5c2e5cf70d21e4f26ce02f1dc",
+   "body": "627de23d2d09c02e9b810a5435db71d9f7868e2b9bcbd80248189994d33a721c",
+   "after": "7dadc61b3a4bb744d5d995d217cebee7e05de428d7ad6901f5cd4bf88f4dfcca",
+   "evidence": "docs/licensing/project-scope.md#drm_fb_dumpc"
   },
   "tools/diagnostics/evdev_touch_injector.c": {
    "decision": "preserve",

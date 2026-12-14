@@ -24,13 +24,16 @@ class Materials(unittest.TestCase):
         root=Path(__file__).resolve().parents[1]
         files=json.loads((root/'docs/licensing/project-scope.json').read_bytes())['files']
         review={n:r['before'] for n,r in files.items() if r['scope']=='external'}
-        runtime={'platform':{'build':{'inputs':{v.RETAINED:review[v.RETAINED]}}}}
+        tool=files[v.RETAINED]
+        runtime={'platform':{'build':{'inputs':{v.RETAINED:tool['after']}}}}
+        self.assertEqual(v.DRM_VERSIONS,{tool['before'],tool['after']})
+        self.assertEqual(v.sha(root/v.RETAINED),tool['after'])
         contract={'source_inputs':{'LICENSE':v.sha(root/'LICENSE')}}
         omitted=v.exclusions(review,contract,runtime)
         self.assertEqual(len(omitted),17)
         self.assertNotIn(v.RETAINED,omitted)
         self.assertEqual(v.selected_inputs(contract,runtime),
-                         {**contract['source_inputs'],v.RETAINED:review[v.RETAINED]})
+                         {**contract['source_inputs'],v.RETAINED:tool['after']})
         with self.assertRaises(ValueError):
             v.selected_inputs({'source_inputs':{v.RETAINED:'0'*64}},runtime)
         with self.assertRaises(ValueError):v.exclusions(dict(review,extra='changed'),contract,runtime)
@@ -56,11 +59,14 @@ class Materials(unittest.TestCase):
             write(sources)
             tree=v.archive_tree(archive,omitted,revision)
             policy=dict(project_revision=revision,amr_sha256='b'*64,omitted=omitted,
-                        retained={v.RETAINED:review[v.RETAINED]},files=len(tree),tree_sha256=v.fingerprint(tree))
+                        retained={v.RETAINED:tool['after']},files=len(tree),tree_sha256=v.fingerprint(tree))
             (work/v.SELECTION).write_text(json.dumps(policy))
             def check():
                 return v.verify_selection(work,archive,contract,runtime,revision,'b'*64)
             self.assertEqual(check(),omitted)
+            runtime['platform']['build']['inputs'][v.RETAINED]=tool['before']
+            with self.assertRaisesRegex(ValueError,'Wrong project selection'):check()
+            runtime['platform']['build']['inputs'][v.RETAINED]=tool['after']
             for name in sources:
                 write({k:k for k in sources if k!=name})
                 with self.assertRaises(ValueError):check()
@@ -75,7 +81,9 @@ class Materials(unittest.TestCase):
         import verify_public_archive as policy
         root=Path(__file__).resolve().parents[1]
         path='chromium/tests/fixtures/webgl-scene.js'
+        tool=(root/v.RETAINED).read_bytes()
         for name,value in [(path,b'changed'),('renamed.js',(root/path).read_bytes()),
+                           (v.RETAINED,b'changed'),('dump.c',tool),('old-dump.c',tool[-4285:]),
                            ('assets/browser-launch-contract.json',
                             json.dumps({'source_inputs':{path:'unverified'}}).encode())]:
             with zipfile.ZipFile(io.BytesIO(),'w') as z:

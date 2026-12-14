@@ -76,7 +76,12 @@ def project_archive(index):
 RETAINED='tools/diagnostics/drm_fb_dump.c'
 SELECTION='project-selection.json'
 # Digest of the reviewed path -> SHA256 table, not of the entire evolving ledger.
-REVIEW_SHA='7ed3e39fc2f87f5fae55c8bc30237061c59e6ce3d8f9b16182fe134a76160feb'
+REVIEW_SHA='7d7b2f55f3f1b8d218eb5d537c0d2bb19fd90121ece6c1a2a92d316ee4d5a236'
+# Each snapshot must match its own platform receipt, not just either version.
+DRM_VERSIONS={
+    '627de23d2d09c02e9b810a5435db71d9f7868e2b9bcbd80248189994d33a721c',
+    '7dadc61b3a4bb744d5d995d217cebee7e05de428d7ad6901f5cd4bf88f4dfcca',
+}
 
 
 def fingerprint(value):
@@ -86,9 +91,9 @@ def fingerprint(value):
 def exclusions(review,contract,runtime):
     if fingerprint(review)!=REVIEW_SHA:
         raise ValueError('External review changed; audit before exporting')
-    if runtime['platform']['build']['inputs'].get(RETAINED)!=review[RETAINED]:
+    if runtime['platform']['build']['inputs'].get(RETAINED) not in DRM_VERSIONS:
         raise ValueError('Missing reviewed platform input: '+RETAINED)
-    omitted={name:pin for name,pin in review.items() if name!=RETAINED}
+    omitted=review
     hashes=set(omitted.values())
     # Check both keys and values: build records can bind a renamed input by hash.
     def check(obj):
@@ -218,7 +223,7 @@ def export_project(root,amr,revision):
                 raise ValueError('Unreviewed change to excluded file: '+n)
         if tree!=expected:raise ValueError('Git export omitted, modified or added files')
         policy=dict(project_revision=revision,amr_sha256=sha(amr),omitted=omitted,
-                    retained={RETAINED:review[RETAINED]},files=len(tree),tree_sha256=fingerprint(tree))
+                    retained={RETAINED:tree[RETAINED][0]},files=len(tree),tree_sha256=fingerprint(tree))
         sidecar=Path(tmp)/SELECTION
         sidecar.write_text(json.dumps(policy,sort_keys=True,indent=2)+'\n')
         os.link(target,root/name)
@@ -228,9 +233,8 @@ def export_project(root,amr,revision):
 
 def verify_selection(root,archive,contract,runtime,revision,amr_sha):
     policy=json.loads(member(root,SELECTION).read_bytes())
-    review={**policy['omitted'],**policy['retained']}
-    omitted=exclusions(review,contract,runtime)
-    if (policy['omitted']!=omitted or policy['retained']!={RETAINED:review[RETAINED]} or
+    omitted=exclusions(policy['omitted'],contract,runtime)
+    if (policy['retained']!={RETAINED:runtime['platform']['build']['inputs'][RETAINED]} or
             policy['amr_sha256']!=amr_sha or policy['project_revision']!=revision):
         raise ValueError('Wrong project selection')
     tree=project_inputs(archive,selected_inputs(contract,runtime),revision,omitted=omitted)

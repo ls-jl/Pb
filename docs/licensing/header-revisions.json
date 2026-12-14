@@ -197,8 +197,16 @@
    "after": "132a37dc966563361a6e57fac77c1cd049e582400a4cda6f7df9297fc12d0efc",
    "before": null
   },
+  "docs/licensing/project-scope.json": {
+   "after": "eed539ce078ffbe44371fc0304f44559b75941c9cab292d9fc0aa7c91536b5f4",
+   "before": "28f7d423c2b13ab514334cf30eac4d13980abae70bba27cdd32a0039df78beec"
+  },
+  "docs/licensing/project-scope.md": {
+   "after": "abf350295e8953c56995a522edbb67529a45a3d896a37d7eb3bfa1fece8a4e41",
+   "before": "cd5e57a8abf10acb6a16e2d44cd950dade4d3d29dafea4d18f6d30fd12de1ef2"
+  },
   "docs/licensing/source-delivery-offline.md": {
-   "after": "285490445fae459d874cab459bad2973943a90a6b81b5f7bf6e5693c2ddceff7",
+   "after": "595efda5296b65de9b2477def3bf17cf1106d74431d5b0fd976bdcc9bb2cd126",
    "before": "ec6bc1ae84e2b2aaeb4ec8a55cf5e9bbccb3acdee8cbd054006730b80f6cec6c"
   },
   "docs/privacy/network-audit.md": {
@@ -218,11 +226,11 @@
    "before": "90a6dc598bf314d342ddd4e9c41ca72f3d7107764158b18f1d5a27570f240810"
   },
   "scripts/generate_copyright_scope.py": {
-   "after": "c537502d2e5f88cbcaf83578ca97b08d560d94944d58b329bd04656d01886bd6",
+   "after": "e617294d417fd9a3cac8691a0fa6044fb4b93cc05736568130fe30d929aad800",
    "before": "d755026244b3602468caf5056b5825331009f3f354a35b81440f7468feeb077f"
   },
   "scripts/license_headers.py": {
-   "after": "55b9de978e11b837e77136bf0ce4e77d43a5c20ac66b6d142e55efb699f5af84",
+   "after": "a2c2df612080ae88bd24d65816388536c3c1a38643405d73528e2b498cd4aa10",
    "before": "e6bc8945ac612196d3625c49ad68e491c82af72e18bd56f0d3d374e77e44e6f8"
   },
   "scripts/test_browser_entry.mjs": {
@@ -234,11 +242,11 @@
    "before": "7d37d15adaee8e74173ce76f587fdac03020321ab58146f1eebdb1c899eba1b8"
   },
   "scripts/test_contributor_rights.py": {
-   "after": "7830786c7572a8f3167705a2bab34d884bf3b417fe963c7e331468ce82884d23",
+   "after": "7e2a13965cf77a4af9f39912ce0bca6933f641daa35212a00515c4a5b1d49e9d",
    "before": "c6b44735695f763367ea176cff54327a388340a1c5c93740e8c95901084b3142"
   },
   "scripts/test_legacy_headers.py": {
-   "after": "68b183148aa8e9d34a89f603a7c57fb0260592d94b048c83ff9d8b8757f91d55",
+   "after": "d2e0088827c3e760d63accbcc095abe0472d712dca19a7f525357df82886fd90",
    "before": "517312b63910156810acbe7520c075e1d3b46fa83f8f7f8a55df41c6ae6df868"
   },
   "scripts/test_license_headers.py": {
@@ -262,19 +270,19 @@
    "before": "477e5a36f2eba09a449c82550eb1dbdc7b6b838badeb6bcfafd9e5241ee5fe7b"
   },
   "scripts/test_source_material_set.py": {
-   "after": "57a2869c7e5d7f22d2e1d76c3cb8c7b4d4737689d0aaf6ff080793d2258b2958",
+   "after": "6cad5738e6a95a08b405903e28301f0386112a32adc35dcfebc3ab7834ed24fc",
    "before": "5130d8d7f02c83d994b17dbd40635c4d476cdea2abdafd4682395218b6617982"
   },
   "scripts/verify_legacy_review.py": {
-   "after": "124d09767762f823dbfe65f6e0b4cd299259b02f620360495bd3d53e9d76ce02",
+   "after": "f0dff0cda2cd3d0f04e3fd1d27865ebb514e5d54dd365265a75b7ad00c8d95e1",
    "before": "b2ef03ebad91c6b58a52759a5b7cad6b7755b24c8cc4acee4adae17da51ea089"
   },
   "scripts/verify_public_archive.py": {
-   "after": "7a16aa86d37d1ad871489c8074ae356bef60e8a911b64bbe93788d121401cd3d",
+   "after": "cc4b6ce7c6d5a34df52d74c10c7e2c456c10a66177c3d2bb0603ab83e3144f9f",
    "before": "0567656337b4594bffe814c9fd31c75677be918f1ced3e1065fc94e5e7bd5ee0"
   },
   "scripts/verify_source_material_set.py": {
-   "after": "8ca278840edfed3e62fdb56fc1d9610c0ae9662dc613d0b78a8aa09f59a34f77",
+   "after": "40e692b5e2d91b1617e9145e5f3471c0b42663c293364e1f58312dc6f18da332",
    "before": "5746afc7bf51c50aac0e5f5bef031d248f75d377c6434302cbf20d1b1b3672ba"
   },
   "src/pages/browser/browser.vue": {
@@ -288,6 +296,10 @@
   "src/pages/frame/terms.vue": {
    "after": "b8e9bfee3dd82497f9b2b19f13477fa83cd18c60554cb098c2a31c290369d611",
    "before": "002a10bd9cd86a755fb1093782f797a742e604ea4be9ac64b3686ec6e068a955"
+  },
+  "tools/diagnostics/drm_fb_dump.c": {
+   "after": "7dadc61b3a4bb744d5d995d217cebee7e05de428d7ad6901f5cd4bf88f4dfcca",
+   "before": "627de23d2d09c02e9b810a5435db71d9f7868e2b9bcbd80248189994d33a721c"
   }
  },
  "schema_version": 1

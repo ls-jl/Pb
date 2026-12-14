@@ -22,11 +22,11 @@ This supplement covers only the identified original Pb contributions. No previou
 
 ## 读法 / Interpretation
 
-- full (41)：独立实现，文件头声明适用。Original code, see the bilingual header.
+- full (42)：独立实现，文件头声明适用。Original code, see the bilingual header.
 - part (196)：仅限文件头列出的 Pb 增量。Only the identified Pb parts, never the whole file.
 - map (127)：原文件不改。仅清单中对应 scope 的原创部分适用下述选项。Only the mapped parts are covered.
 - sidecar (1)：使用 generate_periodic_chart.py.license。The adjacent notice remains authoritative.
-- preserve (55)：原样保留，不新增授权，不表示已查明第三方许可。No new grant or clearance.
+- preserve (54)：原样保留，不新增授权，不表示已查明第三方许可。No new grant or clearance.
 
 对 map 项，按文件路径查询 files，再以 scope 查 scopes 中的中英文限制。before 为原始 SHA256。
 map entries use the bilingual scopes keyed by files[path].scope and apply only at the recorded SHA256.
@@ -56,3 +56,20 @@ marks, evidence, assets, test inputs, SDK templates, mocked interfaces or extrac
 9d195fa 的 Skia 断言、Pb acc11954 的 Profile 路径处理只映射清单所列原创增量，不含 CRDTP、Skia、
 生成片段和接口。行号和提交用于定位，不是对独占权的证明。原 BSD 使用者的许可选择不受影响。
 Existing BSD grants continue unchanged; the alternative applies only to the identified original contributions.
+
+## drm_fb_dump.c
+
+2026-12-14 复核：原项目维护者确认委托 Agent 编写此调试工具。私有开发记录中的
+首次新增补丁还原为 4,285 字节，SHA256 为
+`627de23d2d09c02e9b810a5435db71d9f7868e2b9bcbd80248189994d33a721c`。
+旧库 `1d4473d:tools/drm_fb_dump.c`、`1396ab1` 的原样迁移与 Pb `964eaccc`
+均为 Git blob `ac3cb7e1ac927aab3d6d4b632b351f5af1fbc55c`。同期调试文档记录了
+系统截图遗漏 WPE 图层的问题。未发现直接引入外部截图器的证据。原 hold 作为历史记录保留。
+
+本次仅增加文件头，正文不变。将工具实现归入 Pb 原创范围，不覆盖 Linux DRM 接口、
+libdrm、系统头文件或其他第三方权利；既有许可继续有效，不代表已经单独签发授权。
+其余 17 份 external 材料不变。原始对话和设备记录不随源码分发。
+
+The original creation patch matches the historical Git blob byte for byte. The new
+notice covers only the project implementation, not Linux DRM, libdrm, system headers
+or third-party rights. Prior grants remain unaffected. No separate grant is issued.

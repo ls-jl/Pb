@@ -34,7 +34,7 @@ class LegacyHeaders(unittest.TestCase):
         self.assertEqual(len(expected),420)
         self.assertEqual({n:v['before'] for n,v in doc['files'].items()},expected)
         self.assertEqual(collections.Counter(v['decision'] for v in doc['files'].values()),
-                         dict(full=41,part=196,map=127,sidecar=1,preserve=55))
+                         dict(full=42,part=196,map=127,sidecar=1,preserve=54))
         inventory = json.loads((h.ROOT/'docs/licensing/copyright-scope.json').read_bytes())['files']
         for name,row in doc['files'].items():
             data = h.historical(name,(h.ROOT/name).read_bytes())
@@ -51,7 +51,14 @@ class LegacyHeaders(unittest.TestCase):
                     self.assertEqual((decision,row['scope']),('map','bsd'))
                     self.assertEqual(h.sha(data.splitlines()[row['line']-1]),row['line_sha256'])
                 continue
-            self.assertEqual(h.check_file(name,h.original_index()['files'][name],data),data)
+            if name==h.DRM_DUMP:
+                self.assertEqual(len(data),4285)
+                self.assertEqual(h.sha(data),row['before'])
+                self.assertEqual('original',row['scope'])
+                data=(h.ROOT/name).read_bytes()
+                self.assertEqual(h.check_file(name,h.reviewed()[name],data),data)
+            else:
+                self.assertEqual(h.check_file(name,h.original_index()['files'][name],data),data)
             head = h.header(name) if decision=='full' else h.contribution_header(name)
             self.assertEqual(data.count(head.encode()),1)
             original = data.replace(head.encode(),b'',1)

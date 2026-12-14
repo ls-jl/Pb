@@ -59,7 +59,8 @@ python3 -B scripts/verify_source_material_set.py --root "$SET" --amr "$AMR" --ex
 交付 `project-<短提交>.tar.zst` 和 `project-selection.json`。后者记录 AMR、提交、
 保留与排除项的 SHA256、导出文件数和目录摘要。只排除 [来源清单](project-scope.json)
 中 17 份非构建材料，不是删除整个测试目录。保留平台实际编译的
-`tools/diagnostics/drm_fb_dump.c`，不对其新增授权。精简 companion 也包含平台输入。
+`tools/diagnostics/drm_fb_dump.c`。该工具已[复核为项目原创实现](project-scope.md#drm_fb_dumpc)，
+以对应版本的平台清单核对原文或加头版本，不能跨版本替换。精简 companion 也包含平台输入。
 现有依赖发生冲突或待排除文件变化时，重新审查，不能直接修改数量放行。
 完整开发回归（例如 OTA 主机模拟、扩展夹具和设备测试）仍使用仓库，不属于独立构建步骤。
 

@@ -1638,7 +1638,6 @@
   "tools/announcement-source-v1.md": "hold: mapped separately, Project-authored engineering narrative only; excludes evidence, quotations and third-party material [Pb]",
   "tools/diagnostics/Makefile": "hold: Make input listing DRM and pen audio diagnostics (964eaccc)",
   "tools/diagnostics/README.md": "hold: mapped separately, Project-authored engineering narrative only; excludes evidence, quotations and third-party material [1396ab1cb]",
-  "tools/diagnostics/drm_fb_dump.c": "hold: DRM framebuffer dump may reuse libdrm example routines (964eaccc)",
   "tools/diagnostics/evdev_touch_injector.c": "hold: Evdev key injection origin unresolved in initial snapshot (964eaccc)",
   "tools/diagnostics/native-focus-root/CMakeLists.txt": "hold: CMake input defining native focus probe (e5fcf19b)",
   "tools/diagnostics/native-focus-root/index.vue": "hold: Falcon focus fixture is component template markup (e5fcf19b)",
@@ -12492,15 +12491,15 @@
    "group": "documentation"
   },
   "docs/licensing/project-scope.md": {
-   "after": "cd5e57a8abf10acb6a16e2d44cd950dade4d3d29dafea4d18f6d30fd12de1ef2",
-   "before": "c03684ef93055ba01351fa04a5184fe5dc65ec54a6eee18ede8b8b78c01dfd75",
-   "body": "c03684ef93055ba01351fa04a5184fe5dc65ec54a6eee18ede8b8b78c01dfd75",
+   "after": "abf350295e8953c56995a522edbb67529a45a3d896a37d7eb3bfa1fece8a4e41",
+   "before": "abf350295e8953c56995a522edbb67529a45a3d896a37d7eb3bfa1fece8a4e41",
+   "body": "92d1bbf758d5341175feda8b913fd5418e266a1b6af62900372b12a24df4f9a9",
    "group": "documentation"
   },
   "docs/licensing/source-delivery-offline.md": {
-   "after": "285490445fae459d874cab459bad2973943a90a6b81b5f7bf6e5693c2ddceff7",
-   "before": "285490445fae459d874cab459bad2973943a90a6b81b5f7bf6e5693c2ddceff7",
-   "body": "b88d7c630197c2c842c0bf0a5b70f2560e324384c76ee1aa77b4567e3dd79b5d",
+   "after": "595efda5296b65de9b2477def3bf17cf1106d74431d5b0fd976bdcc9bb2cd126",
+   "before": "595efda5296b65de9b2477def3bf17cf1106d74431d5b0fd976bdcc9bb2cd126",
+   "body": "490126c1ade6e7bd382a7b1ed2e13049f68c84afb684b8078a1f9f433b92cd3a",
    "group": "documentation"
   },
   "jsapi/CMakeLists.txt": {
@@ -12993,9 +12992,9 @@
    "group": "pb-tools-unreviewed"
   },
   "scripts/generate_copyright_scope.py": {
-   "after": "c537502d2e5f88cbcaf83578ca97b08d560d94944d58b329bd04656d01886bd6",
-   "before": "c537502d2e5f88cbcaf83578ca97b08d560d94944d58b329bd04656d01886bd6",
-   "body": "f924dd45d0d5e0bb8466a5cdde29169d3249904d74b0063551a0a86412399f30",
+   "after": "e617294d417fd9a3cac8691a0fa6044fb4b93cc05736568130fe30d929aad800",
+   "before": "e617294d417fd9a3cac8691a0fa6044fb4b93cc05736568130fe30d929aad800",
+   "body": "7d467b98939b0c4ff3ff5df6960d4f95b4a9dd1ba0811368c85a9dd0b15d9805",
    "group": "pb-original"
   },
   "scripts/generate_falcon_legal.py": {
@@ -13017,9 +13016,9 @@
    "group": "pb-tools-unreviewed"
   },
   "scripts/license_headers.py": {
-   "after": "55b9de978e11b837e77136bf0ce4e77d43a5c20ac66b6d142e55efb699f5af84",
-   "before": "55b9de978e11b837e77136bf0ce4e77d43a5c20ac66b6d142e55efb699f5af84",
-   "body": "6f864533e381b2bca960dc8e29557861808d99630a6c7305698a8407a0e6ee2d",
+   "after": "a2c2df612080ae88bd24d65816388536c3c1a38643405d73528e2b498cd4aa10",
+   "before": "a2c2df612080ae88bd24d65816388536c3c1a38643405d73528e2b498cd4aa10",
+   "body": "e12624ad0c9da512f923a8a2ed000165f7bc7ad122053f1bd5e43b4dc6a1590b",
    "group": "pb-original"
   },
   "scripts/materialize_sonames.mjs": {
@@ -13152,9 +13151,9 @@
    "group": "pb-original"
   },
   "scripts/test_contributor_rights.py": {
-   "after": "7830786c7572a8f3167705a2bab34d884bf3b417fe963c7e331468ce82884d23",
-   "before": "7830786c7572a8f3167705a2bab34d884bf3b417fe963c7e331468ce82884d23",
-   "body": "4984a1d20334587700973d9f9a77645ec76833b05ba0c9d24549bb8e04f99b59",
+   "after": "7e2a13965cf77a4af9f39912ce0bca6933f641daa35212a00515c4a5b1d49e9d",
+   "before": "7e2a13965cf77a4af9f39912ce0bca6933f641daa35212a00515c4a5b1d49e9d",
+   "body": "1a2143ec14d09a119d127044d10db2115a2145239abd9e60e6297309018a9c3e",
    "group": "pb-original"
   },
   "scripts/test_copyright_scope.py": {
@@ -13266,9 +13265,9 @@
    "group": "pb-tests-unreviewed"
   },
   "scripts/test_legacy_headers.py": {
-   "after": "68b183148aa8e9d34a89f603a7c57fb0260592d94b048c83ff9d8b8757f91d55",
-   "before": "68b183148aa8e9d34a89f603a7c57fb0260592d94b048c83ff9d8b8757f91d55",
-   "body": "59d253ab3941e3b544ce4a8de71669247b65401aedd440c8ac50101b2bde1e72",
+   "after": "d2e0088827c3e760d63accbcc095abe0472d712dca19a7f525357df82886fd90",
+   "before": "d2e0088827c3e760d63accbcc095abe0472d712dca19a7f525357df82886fd90",
+   "body": "baa923f80b3eeaf6de0018d8f8ad13e256a373816d6b521cb29970c6f11a3558",
    "group": "pb-original"
   },
   "scripts/test_license_headers.py": {
@@ -13387,9 +13386,9 @@
    "group": "pb-original"
   },
   "scripts/test_source_material_set.py": {
-   "after": "57a2869c7e5d7f22d2e1d76c3cb8c7b4d4737689d0aaf6ff080793d2258b2958",
-   "before": "57a2869c7e5d7f22d2e1d76c3cb8c7b4d4737689d0aaf6ff080793d2258b2958",
-   "body": "5db2edb452e9b4444516ef9e690b5287af8c4fce911843c0cc1ce3ceaf6d8659",
+   "after": "6cad5738e6a95a08b405903e28301f0386112a32adc35dcfebc3ab7834ed24fc",
+   "before": "6cad5738e6a95a08b405903e28301f0386112a32adc35dcfebc3ab7834ed24fc",
+   "body": "841234b589673062ce29e96ed95d5d5937f41ea193164b42f0cfaca2592fb5ef",
    "group": "pb-original"
   },
   "scripts/test_standalone_policy.py": {
@@ -13424,9 +13423,9 @@
    "group": "pb-tools-unreviewed"
   },
   "scripts/verify_legacy_review.py": {
-   "after": "124d09767762f823dbfe65f6e0b4cd299259b02f620360495bd3d53e9d76ce02",
-   "before": "124d09767762f823dbfe65f6e0b4cd299259b02f620360495bd3d53e9d76ce02",
-   "body": "1bb3a2331fbeea1b05f05be490ed0151eeb84c504081e5df99dfa6a18d5f9b91",
+   "after": "f0dff0cda2cd3d0f04e3fd1d27865ebb514e5d54dd365265a75b7ad00c8d95e1",
+   "before": "f0dff0cda2cd3d0f04e3fd1d27865ebb514e5d54dd365265a75b7ad00c8d95e1",
+   "body": "91f1cbc4ac0beda489f2c48980e0294aa0482a32eca0c9c793c45272a828fd9b",
    "group": "pb-original"
   },
   "scripts/verify_license_supplement.py": {
@@ -13449,15 +13448,15 @@
    "group": "pb-tools-unreviewed"
   },
   "scripts/verify_public_archive.py": {
-   "after": "7a16aa86d37d1ad871489c8074ae356bef60e8a911b64bbe93788d121401cd3d",
-   "before": "7a16aa86d37d1ad871489c8074ae356bef60e8a911b64bbe93788d121401cd3d",
-   "body": "91f708e8a29040cd28e9edaf26f0317844264ef6b7b0a4ea741e1a78e3493b8e",
+   "after": "cc4b6ce7c6d5a34df52d74c10c7e2c456c10a66177c3d2bb0603ab83e3144f9f",
+   "before": "cc4b6ce7c6d5a34df52d74c10c7e2c456c10a66177c3d2bb0603ab83e3144f9f",
+   "body": "0e39b8fd30ef605b8a2f2f0508e243408e2f10359d2ccfb0bda296c973fe2703",
    "group": "pb-tools-unreviewed"
   },
   "scripts/verify_source_material_set.py": {
-   "after": "8ca278840edfed3e62fdb56fc1d9610c0ae9662dc613d0b78a8aa09f59a34f77",
-   "before": "8ca278840edfed3e62fdb56fc1d9610c0ae9662dc613d0b78a8aa09f59a34f77",
-   "body": "44b0c55c0338c612f2cf5a2581826b9d41e01b442d3adc76bb41bbc413a10057",
+   "after": "40e692b5e2d91b1617e9145e5f3471c0b42663c293364e1f58312dc6f18da332",
+   "before": "40e692b5e2d91b1617e9145e5f3471c0b42663c293364e1f58312dc6f18da332",
+   "body": "a0f8efddb1312627a6a9cf8828d0e725f1e9359cc2dc520ed4ac285c91a84fb9",
    "group": "pb-original"
   },
   "src/app.js": {
@@ -13672,6 +13671,12 @@
    "before": "51266ded83d71f7fb9c8d0d20b89d37eb3a44945f8bea011036e2f173f9cadf1",
    "body": "51266ded83d71f7fb9c8d0d20b89d37eb3a44945f8bea011036e2f173f9cadf1",
    "contributions_only": true,
+   "group": "pb-tools-unreviewed"
+  },
+  "tools/diagnostics/drm_fb_dump.c": {
+   "after": "7dadc61b3a4bb744d5d995d217cebee7e05de428d7ad6901f5cd4bf88f4dfcca",
+   "before": "627de23d2d09c02e9b810a5435db71d9f7868e2b9bcbd80248189994d33a721c",
+   "body": "627de23d2d09c02e9b810a5435db71d9f7868e2b9bcbd80248189994d33a721c",
    "group": "pb-tools-unreviewed"
   },
   "tools/diagnostics/evdev_wake_key.c": {
@@ -14513,7 +14518,6 @@
   "tools/announcement-source-v1.md": "7a291670d2002251dd7ecd85c13d8dae1249f5031696442dcf4371139983644c",
   "tools/diagnostics/Makefile": "c2df83196e21350622b3ad65af385157774ea390e2613b958e6498b1811c7622",
   "tools/diagnostics/README.md": "02d48ec15b973d3c91ad4832a1558349070d1bf00767dd448887e5218e89fcff",
-  "tools/diagnostics/drm_fb_dump.c": "627de23d2d09c02e9b810a5435db71d9f7868e2b9bcbd80248189994d33a721c",
   "tools/diagnostics/evdev_touch_injector.c": "4d46dfe8d8558347a2777d6fb0502d1cfc2755db3eb36cf10fd6f3c446a08b70",
   "tools/diagnostics/native-focus-root/CMakeLists.txt": "553af787732966ccac3552f6fd1d1dd1d5391bae418e1986240ed67be0e8a007",
   "tools/diagnostics/native-focus-root/index.vue": "31ec6a9643195b9b2a798a576014d4a22b7c4db72408af5307f6834d2cf4beef",

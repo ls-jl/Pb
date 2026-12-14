@@ -96,9 +96,15 @@ def verify_external_boundaries(archive, files):
     review = json.loads((project/'docs/licensing/project-scope.json').read_bytes(),
                         object_pairs_hook=unique_object)
     excluded = {n:r['before'] for n,r in review['files'].items() if r['scope']=='external'}
-    require(len(excluded)==18, 'Review external source exclusions before changing the set')
-    sizes = set()
-    for name,reference in excluded.items():
+    require(len(excluded)==17, 'Review external source exclusions before changing the set')
+    # Reclassification changes the source grant, not the AMR payload policy.
+    tool='tools/diagnostics/drm_fb_dump.c'
+    record=review['files'][tool]
+    require(record['decision']=='full' and record['scope']=='original','Unexpected DRM tool scope')
+    blocked={**excluded,tool:record['after']}
+    hashes=set(blocked.values()) | {record['before']}
+    sizes = {4285}  # Original file before the bilingual header.
+    for name,reference in blocked.items():
         path = project/valid_path(name)
         require(path.resolve()==path and path.is_file(), 'Missing excluded source: '+name)
         raw = path.read_bytes()
@@ -110,13 +116,13 @@ def verify_external_boundaries(archive, files):
         body = json.loads(archive.read(contract),object_pairs_hook=unique_object)
         inputs = body.get('source_inputs') if isinstance(body,dict) else None
         require(isinstance(inputs,dict) and all(isinstance(pin,str) for pin in inputs.values()) and
-                not excluded.keys() & inputs.keys() and
-                set(excluded.values()).isdisjoint(inputs.values()), 'External source in launch inputs')
+                not blocked.keys() & inputs.keys() and
+                hashes.isdisjoint(inputs.values()), 'External source in launch inputs')
     for name,info in files.items():
-        require(not any(name==p or name.endswith('/'+p) for p in excluded),
+        require(not any(name==p or name.endswith('/'+p) for p in blocked),
                 'External fixture path: '+name)
         if info.file_size in sizes:
-            require(hashlib.sha256(archive.read(info)).hexdigest() not in excluded.values(),
+            require(hashlib.sha256(archive.read(info)).hexdigest() not in hashes,
                     'External fixture bytes: '+name)
     return len(excluded)
 

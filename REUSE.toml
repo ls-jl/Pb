@@ -1257,6 +1257,7 @@ path = [
   "src/utils/keyboard.js",
   "src/utils/navigation.js",
   "src/utils/periodic-table.js",
+  "tools/diagnostics/drm_fb_dump.c",
   "tools/diagnostics/evdev_wake_key.c",
   "tools/diagnostics/frame_integrity_check.mjs",
   "tools/diagnostics/native-focus-root/focus.cpp",
