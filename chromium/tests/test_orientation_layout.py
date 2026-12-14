@@ -52,7 +52,7 @@ struct Scroll {Root* root;List list;List* contents(){return &list;}
 struct Window {
   bool closing_=false,exiting_=false,geometry_layout_pending_=false;
   Root* root_;views::Widget* widget_;Keyboard* keyboard_;int* page_canvas_;
-  Scroll* tabs_scroll_;std::string choice_key_,selected_extension_;
+  Scroll* tabs_scroll_;std::string choice_key_,selected_extension_,confirmation_;
   struct Factory {Window* owner;base::WeakPtr<Window> GetWeakPtr(){return owner;}} weak_factory_{this};
   Panel panel_=Panel::kMenu;unsigned rebuilt=0,toolbar=0;int cached_width=960,cached_height=266;
   void OnWidgetBoundsChanged(views::Widget*,const gfx::Rect&);
@@ -87,6 +87,10 @@ int main(){
     w.panel_=panel;widget.width=280;widget.height=936;w.OnWidgetBoundsChanged(&widget,{});runner->Run();
     assert(w.rebuilt==before && scroll.list.width==280);
   }
+  w.confirmation_="clear_run_logs";
+  widget.width=568;widget.height=1210;w.OnWidgetBoundsChanged(&widget,{});runner->Run();
+  assert(w.rebuilt==before+1 && w.cached_width==568);
+  before=w.rebuilt;
   w.panel_=Panel::kMenu;w.OnWidgetBoundsChanged(&widget,{});w.closing_=true;runner->Run();
   assert(w.rebuilt==before && !w.geometry_layout_pending_);
 }

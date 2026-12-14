@@ -1052,6 +1052,7 @@ void Window::SavePreference(std::string key,std::string value,bool global) {
 void Window::RelayoutOpenPanel() {
   if(panel_==Panel::kNone)return;
   if(panel_==Panel::kMenu || panel_==Panel::kTabs || panel_==Panel::kPageTools ||
+     (panel_==Panel::kConfirm && confirmation_=="clear_run_logs") ||
      InternalRoute(panel_,choice_key_,selected_extension_).is_valid()) {
     RebuildPanel();return;
   }
@@ -1163,6 +1164,12 @@ void Window::RebuildPanel(int scroll_offset) {
   }
 
   std::optional<gfx::Size> contents_size;
+  // Native sheets occupy the safe content rect, not the full WebContents.
+  auto native_geometry=Geometry(root_->width(),root_->height(),toolbar_->GetVisible());
+  native_geometry.rounded=base::CommandLine::ForCurrentProcess()->HasSwitch("pen-rounded-display");
+  native_geometry.toolbar_height=CurrentCapsuleGeometry().panel_top;
+  const int sheet_width=std::max(1,native_geometry.Content().width-tabs_scroll_->GetInsets().width());
+  const int row_width=std::max(1,sheet_width-2*kPageToolsPadding);
   auto row=[&](std::u16string text,base::RepeatingClosure callback,bool danger=false,bool enabled=true,GURL destination={}) {
     if (internal) {
       internal_rows.push_back({std::move(text),std::move(callback),danger,enabled && !pending_restart_,std::move(destination)});
@@ -1170,7 +1177,7 @@ void Window::RebuildPanel(int scroll_offset) {
     }
     auto* button=list->AddChildView(std::make_unique<views::MdTextButton>(std::move(callback),text));
     StyleChromeButton(button,dark_,native_scale,danger?ChromeButtonRole::kDanger:ChromeButtonRole::kRow);
-    button->SetPreferredSize(gfx::Size(root_->width()-2*kPageToolsPadding,UiTouch(native_scale)));
+    button->SetPreferredSize(gfx::Size(row_width,UiTouch(native_scale)));
     button->SetEnabled(enabled && !pending_restart_);
   };
   // Structured rows: the internal page draws the role (see InternalPageRow).
@@ -1548,16 +1555,14 @@ void Window::RebuildPanel(int scroll_offset) {
       }
       // Inline mode choice (each option explains itself), the server group
       // only for manual mode, and the routing scope as a footnote. Saving or
-      // a failure leads the page only while it applies. Saving and validation
-      // are unchanged (ChangePreference); this only arranges what they report.
+      // validation failures remain visible without adding progress/success rows.
       const auto mode=Preference(state_.profile.settings,"proxy_mode");
       const auto server=Preference(state_.profile.settings,"proxy_server");
       const auto endpoint=ParseProxyEndpoint(server);
       const bool saving=proxy_saving_ || status_==Text("busy");
-      const bool failed=!saving && !status_.empty();
-      if (saving || failed) {
-        internal_rows.push_back({saving?Text("proxy_saving"):status_,{},false,true,{},"proxy-status"});
-        style(saving?"note":"alert");
+      if (!saving && !status_.empty() && status_!=Text("saved")) {
+        internal_rows.push_back({status_,{},false,true,{},"proxy-status"});
+        style("alert");
       }
       section("proxy_mode");
       for(const char* value:{"system","direct","manual"}) {
@@ -1940,7 +1945,7 @@ void Window::RebuildPanel(int scroll_offset) {
         label->SetMultiLine(true);label->SetAllowCharacterBreak(true);
         label->SetHorizontalAlignment(gfx::ALIGN_LEFT);
         label->SetFontList(ChromeFont(native_scale,14));label->SetEnabledColor(Foreground(dark_));
-        label->SizeToFit(std::max(1,root_->width()-2*kPageToolsPadding));
+        label->SizeToFit(row_width);
         row(Text("keep_logs"),base::BindRepeating(&Window::BackPanel,base::Unretained(this)));
         style("action");
         row(Text("clear_run_logs"),base::BindRepeating(&Window::PerformConfirmedAction,
@@ -2005,7 +2010,7 @@ void Window::RebuildPanel(int scroll_offset) {
         break;
       }
       editor_=list->AddChildView(std::make_unique<views::Textfield>());
-      editor_->SetPreferredSize(gfx::Size(root_->width()-2*kPageToolsPadding,UiDp(52,native_scale)));
+      editor_->SetPreferredSize(gfx::Size(row_width,UiDp(52,native_scale)));
       StyleChromeTextfield(editor_,dark_);
       StyleChromeEditor(editor_,dark_,native_scale);
       editor_->SetText(base::UTF8ToUTF16(edit_value_));
@@ -2020,7 +2025,7 @@ void Window::RebuildPanel(int scroll_offset) {
           label->SetMultiLine(true);label->SetAllowCharacterBreak(true);
           label->SetHorizontalAlignment(gfx::ALIGN_LEFT);
           label->SetFontList(ChromeFont(native_scale,14));label->SetEnabledColor(color);
-          label->SizeToFit(std::max(1,root_->width()-2*kPageToolsPadding));
+          label->SizeToFit(row_width);
         };
         const auto palette=ChromePalette(dark_);
         if(!status_.empty()) paragraph(status_,palette.danger);
@@ -2047,9 +2052,11 @@ void Window::RebuildPanel(int scroll_offset) {
           base::BindRepeating(&Window::OnInternalRowsVisible,weak_factory_.GetWeakPtr()));
     }
     auto title=Text(panel_==Panel::kChoice?choice_key_.c_str():PanelName(panel_));
-    // The title goes to the capsule; a pending status leads the page (the
-    // proxy page places its own).
-    if (!status_.empty() && panel_!=Panel::kProxy) {
+    // The switch itself confirms a saved preference. Adding a row here
+    // would move the next touch target during the asynchronous write.
+    const bool inline_feedback=panel_==Panel::kPrivacy &&
+        (status_==Text("busy") || status_==Text("saved"));
+    if (!status_.empty() && !inline_feedback && panel_!=Panel::kProxy) {
       InternalPageRow status{status_,{}};
       status.id="page-status";status.kind="note";
       internal_rows.insert(internal_rows.begin(),std::move(status));
@@ -2078,7 +2085,7 @@ void Window::RebuildPanel(int scroll_offset) {
   if (!contents_size) {
     int list_height=8;
     for(const auto& child:list->children())list_height+=child->GetPreferredSize().height()+8;
-    contents_size.emplace(root_->width()-16,list_height);
+    contents_size.emplace(sheet_width,list_height);
   }
   list->SetPreferredSize(*contents_size);
   tabs_scroll_->SetContents(std::move(list));root_->InvalidateLayout();widget_->LayoutRootViewIfNecessary();

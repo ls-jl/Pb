@@ -2209,7 +2209,7 @@
     },
     "chromium/embedder/pen_window_menus.cc": {
       "group": "pb-contributions-only",
-      "sha256": "54afebb5a24519a72c97aa1dd15bd585fd8d7384d93560eb279ed516962f99ce",
+      "sha256": "005ce6b34f75467875e36a9b9e7c4a3f4a21e94fabda6ccd2ece94406a02b5ac",
       "bsd_notice": "chromium/embedder/LICENSE",
       "pb_scope": [
         "Window::TestProxy"
@@ -2768,7 +2768,7 @@
     },
     "chromium/licenses/engine-metadata-d309-privacy.json": {
       "group": "historical-evidence",
-      "sha256": "a55ed4e0f7f072e361c72bdebf50083e6a7b5f5810c64e0b357ff0ed1e86f796"
+      "sha256": "2121846f8bebccceb2d9ef5e6b359a32bc0a36a884d677115c28a642c600f690"
     },
     "chromium/licenses/engine-metadata-d309-profile-proxy.json": {
       "group": "historical-evidence",
@@ -9751,7 +9751,7 @@
     },
     "chromium/tests/test_orientation_layout.py": {
       "group": "pb-contributions-only",
-      "sha256": "6aacaa918881d4767899455535d623074d5c0d2738fa8368ab696fecd8924bb9",
+      "sha256": "a4cb4562fa1aa17f93a8a187cefd37514df392d15f787027d77c0ec72eea7484",
       "project_scope": "runner",
       "project_decision": "part"
     },
@@ -11299,11 +11299,11 @@
     },
     "docs/licensing/header-review.json": {
       "group": "provenance",
-      "sha256": "cc5c9da9accfefdf102c85cfd67a8fc07248c0e28e1221c04fcc661fc0ecc123"
+      "sha256": "a1406442136a6c5a047bbccd5ea2028bd9699f20aab5c561588bfe88c6dc3604"
     },
     "docs/licensing/header-revisions.json": {
       "group": "provenance",
-      "sha256": "d3e7f11112a7c34e1d9085fb45f32dbfbd986d4cfd2ce72f4ce44df315c45896"
+      "sha256": "54dd47633f53626dd2004d197d4535f52d5c6234d34b899b952b6c33063d7ab7"
     },
     "docs/licensing/header-workflow.md": {
       "group": "documentation",
@@ -12511,7 +12511,7 @@
     },
     "scripts/test_network_privacy.py": {
       "group": "pb-original",
-      "sha256": "853329b9382e3c1d7c14d7e9912c19470fbce7b9110421736a08970a542c1c07"
+      "sha256": "82aded081e36e45d813af7b4f1fe10225f1d441e2e2de8d9adb5413d4a100fec"
     },
     "scripts/test_page_lifecycle.mjs": {
       "group": "pb-original",

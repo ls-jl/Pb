@@ -75,7 +75,7 @@
     "pen_browser/pen_window_extensions.cc": "71fe5320637ab61c559e19946b3041f375547f9ca734d818300c05ac79add9b7",
     "pen_browser/pen_window_gestures.cc": "381c09bd709843c7efa83b8bb962f38719b9f8b30446c12c0222d4fed0a7101f",
     "pen_browser/pen_window_internal.cc": "1a7f069717d9e4f51d63d4dd923ae6f87d5a9765c798fbe64186014757f57d81",
-    "pen_browser/pen_window_menus.cc": "54afebb5a24519a72c97aa1dd15bd585fd8d7384d93560eb279ed516962f99ce",
+    "pen_browser/pen_window_menus.cc": "005ce6b34f75467875e36a9b9e7c4a3f4a21e94fabda6ccd2ece94406a02b5ac",
     "pen_browser/pen_window_page_tools.cc": "07e6bd5be734378fc5922a959d48848aea2b20a1b6c9a80b16d5f7ac87fb607d",
     "pen_browser/pen_window_renderer.cc": "c37d8b6c6718b7e7b3789826a2361efb07d5cce1c7dcd6254326a805181211cc",
     "pen_browser/pen_window_session.cc": "788f1d597f965b4aaac5522810efc3fce6cb2f6cd107bbac866950dda36357a8",

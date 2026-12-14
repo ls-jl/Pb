@@ -86,7 +86,7 @@
    "before": "4aefd0b20158fc346481a25621b923f512d0b3e75f6403d2e7c7a5b5a245ee17"
   },
   "chromium/embedder/pen_window_menus.cc": {
-   "after": "54afebb5a24519a72c97aa1dd15bd585fd8d7384d93560eb279ed516962f99ce",
+   "after": "005ce6b34f75467875e36a9b9e7c4a3f4a21e94fabda6ccd2ece94406a02b5ac",
    "before": "197d444ad067b17236744276e62ae19fd9b44e8f5ffca343e68dbf756423b35e"
   },
   "chromium/embedder/pen_window_session.cc": {
@@ -98,7 +98,7 @@
    "before": "d7916b58e0495ed9e37524f4489c7cb9f33095cb291de755a40efbc563664f3d"
   },
   "chromium/licenses/engine-metadata-d309-privacy.json": {
-   "after": "a55ed4e0f7f072e361c72bdebf50083e6a7b5f5810c64e0b357ff0ed1e86f796",
+   "after": "2121846f8bebccceb2d9ef5e6b359a32bc0a36a884d677115c28a642c600f690",
    "before": null
   },
   "chromium/runtime/pen-gpu-stock-profile.h": {
@@ -152,6 +152,10 @@
   "chromium/tests/test_launch_diagnostics.py": {
    "after": "29f49d165ef517654b03c63714826073c75ae7c160871c2080b3e8aedee39fff",
    "before": "927bf83426b18e6aa7f42d9d732a302c080431b7fe6395c989e6a7299b6d118e"
+  },
+  "chromium/tests/test_orientation_layout.py": {
+   "after": "a4cb4562fa1aa17f93a8a187cefd37514df392d15f787027d77c0ec72eea7484",
+   "before": "6aacaa918881d4767899455535d623074d5c0d2738fa8368ab696fecd8924bb9"
   },
   "chromium/tests/test_portal.py": {
    "after": "193476dd3f9c63451c274a562c22d6e56f22f2d8757383649603b3778e898e24",
@@ -238,7 +242,7 @@
    "before": "49fef922d49babe4ceafe0ef189ad7651d8a2664f75ecd6a3710071b01eae3c7"
   },
   "scripts/test_network_privacy.py": {
-   "after": "853329b9382e3c1d7c14d7e9912c19470fbce7b9110421736a08970a542c1c07",
+   "after": "82aded081e36e45d813af7b4f1fe10225f1d441e2e2de8d9adb5413d4a100fec",
    "before": "31b680d5491fb3816af1a2309636948206efdf4884beb91b4ac1234e2622512b"
   },
   "scripts/test_page_lifecycle.mjs": {

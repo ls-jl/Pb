@@ -33,6 +33,16 @@ class NetworkPrivacy(unittest.TestCase):
             _, found, rest = rest.partition(''.join(step.split()))
             self.assertTrue(found, f'{body.splitlines()[0]}: missing or out of order: {step}')
 
+    def test_privacy_sheet_and_toggle_feedback(self):
+        body = method(self.read('pen_window_menus.cc'), 'void Window::RebuildPanel(')
+        self.assert_steps(body, 'native_geometry.toolbar_height=CurrentCapsuleGeometry().panel_top',
+                          'native_geometry.Content().width-tabs_scroll_->GetInsets().width()',
+                          'sheet_width-2*kPageToolsPadding', 'label->SizeToFit(row_width)',
+                          'inline_feedback=panel_==Panel::kPrivacy',
+                          'status_==Text("busy") || status_==Text("saved")',
+                          '!inline_feedback && panel_!=Panel::kProxy', 'contents_size.emplace(sheet_width,list_height)')
+        self.assertNotIn('label->SizeToFit(std::max(1,root_->width()', body)
+
     def test_controls_and_defaults(self):
         prefs = self.read('pen_preferences.cc')
         menus = self.read('pen_window_menus.cc')
