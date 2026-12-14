@@ -88,6 +88,8 @@ def group(scope, *evidence):
 
 # These are routing decisions, not SPDX expressions for entire directories.
 GROUPS = {
+    'pb-contributions-only': group('Only identified Pb additions. No whole-file grant over templates or test inputs.',
+                                  'docs/licensing/legacy-review.json', 'LICENSE'),
     'pb-original': group('Existing Pb dual SPDX header in project code; eligible original portions only.',
                          'LICENSE', 'LICENSING.md'),
     'pb-relocated': group('Documented project-authored WPE4YDPv2 moves; original MIT is provenance, '
@@ -223,6 +225,7 @@ EXACT = {
                      'docs/licensing/contributor-disposition-20261214.json',
                      'docs/licensing/capsule-origin-20261214.json',
                      'docs/licensing/header-review.json',
+                     'docs/licensing/legacy-review.json', 'docs/licensing/historical-prose.json',
                      'chromium/dependency-patches/mpp/reviewed.json',
                      'chromium/baseline.json', 'chromium/glibc229_sources.json',
                      'chromium/patches/upstream-manifest.json', 'src/assets/periodic/provenance.json',
@@ -355,6 +358,8 @@ def classify(path, data):
         if hashlib.sha256(data).hexdigest() != managed['after']:
             return 'unreviewed'
         headers.check_file(path, managed, data)
+        if managed.get('contributions_only'):
+            return 'pb-contributions-only'
         return 'pb-relocated' if path in RELOCATED else 'pb-original'
     if file.suffix == '.md' or (path.startswith('docs/extension-source/') and file.suffix in ('.json', '.html')):
         return 'documentation'

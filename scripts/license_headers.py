@@ -76,6 +76,25 @@ def header(name, mixed=False, credit=AUTHOR):
     return ''.join(kind+(' '+s if s else '')+'\n' for s in lines)
 
 
+def contribution_header(name):
+    # A file-wide SPDX expression would incorrectly cover embedded upstream material.
+    lines = [
+        'Pb-specific modifications only: Copyright (c) 2026 ls-jl.',
+        '仅限 ls-jl 的 Pb 原创增量：可选择 GNU AGPL 第 3 版（仅此版本），',
+        '或取得相关权利人的单独书面授权，仅限明确授予的范围。',
+        '框架模板、第三方材料及测试输入不在此授权范围内，原许可不变。',
+        'Only these contributions: '+DUAL+'.',
+        'Separate written authorization is limited to expressly granted rights.',
+        'Framework templates, third-party material and test inputs retain their own terms.',
+        'See LICENSE and '+EXCEPTION+'.',
+    ]
+    if style(name)=='html':
+        return '<!--\n'+'\n'.join(lines)+'\n-->\n'
+    if style(name) not in ('#','//'):
+        raise ValueError('Unsupported contribution header: '+name)
+    return ''.join(style(name)+' '+line+'\n' for line in lines)
+
+
 def split_prefix(name, text):
     prefix = ''
     if text.startswith('\ufeff'):
@@ -98,7 +117,7 @@ def split_prefix(name, text):
     return prefix,text
 
 
-def convert(name, raw, group):
+def convert(name, raw, group, *, contributions=False):
     if group not in ELIGIBLE or b'\0' in raw:raise ValueError('Ineligible: '+name)
     if name.startswith('extensions/') or any(part in ('..','vendor','third_party','iot-miniapp-sdk') for part in Path(name).parts):
         raise ValueError('Excluded dependency: '+name)
@@ -110,11 +129,13 @@ def convert(name, raw, group):
     if mixed and text.startswith(('// Copyright 2026 ls-jl and PenChat contributors\n',
                                   '# Copyright 2026 ls-jl and PenChat contributors\n')):
         credit='Copyright 2026 ls-jl and PenChat contributors'
-    block=header(name,mixed,credit)
+    block=contribution_header(name) if contributions else header(name,mixed,credit)
     if text.startswith(block):
         body=text[len(block):]
     else:
         body=text
+        if name=='chromium/runtime/gpu-launcher.sh':
+            body=body.removeprefix('# AGPL section 7, Covered Pb Code only: '+EXCEPTION+'\n')
         if group in ('pb-original','pb-penchat-owner','pb-relocated'):
             # Only the known Pb marker is replaced. Keep the interior of multi-line C comments.
             if body.startswith(('// '+credit+'\n','# '+credit+'\n')):
@@ -144,7 +165,7 @@ def convert(name, raw, group):
 def check_file(name, row, raw):
     if sha(raw) not in (row['before'],row['after']):
         raise ValueError('Unreviewed content: '+name)
-    new,body=convert(name,raw,row['group'])
+    new,body=convert(name,raw,row['group'],contributions=row.get('contributions_only',False))
     if body!=row['body'] or sha(new)!=row['after']:
         raise ValueError('Body or header mismatch: '+name)
     return new
@@ -194,7 +215,13 @@ def main():
         for p,raw,new in pending:
             if p.read_bytes()!=raw:raise ValueError('Changed during review: '+str(p))
             p.write_bytes(new)
+    mapped=json.loads((ROOT/'docs/licensing/historical-prose.json').read_bytes())['files']
+    for name,pin in mapped.items():
+        if pin!=record['held_sha256'].get(name) or not name.endswith('.md'):
+            errors.append('Unbound historical prose mapping: '+name)
     print(json.dumps(dict(approved=len(record['files']),excluded=len(record['excluded']),
+          contributions_only=sum(bool(r.get('contributions_only')) for r in record['files'].values()),
+          historical_prose_mapped=len(mapped),remaining_deferred=len(record['held_sha256'].keys()-mapped.keys()),
           pending=[str(p.relative_to(ROOT)) for p,_,_ in pending] if args.audit or args.check else len(pending),unreviewed=unknown,
           errors=errors,groups=dict(collections.Counter(r['group'] for r in record['files'].values())),
           exclusions=record['excluded'] if args.audit else None),ensure_ascii=False,indent=2))

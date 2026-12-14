@@ -21,6 +21,7 @@ cd "$ROOT"
 echo '[1/4] Chromium and MiniApp source regressions'
 python3 -B scripts/license_headers.py --check
 python3 -B scripts/test_license_headers.py
+python3 -B scripts/test_legacy_headers.py
 node scripts/test_app_identity.mjs
 node scripts/test_periodic_table.mjs
 python3 scripts/test_periodic_vector.py
