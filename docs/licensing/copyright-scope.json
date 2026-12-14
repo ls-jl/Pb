@@ -4628,7 +4628,7 @@
     },
     "chromium/tests/check_emoji_font.py": {
       "group": "pb-original",
-      "sha256": "996c6ac634f6cdb3dbfee48f78e3a89c023f77b413f158d6bac0dcfc914e89e7"
+      "sha256": "a44a2180c5fa0d7bd4c5f03973c66e1431b20afc9983b3c407d6bd9776fa2f57"
     },
     "chromium/tests/check_internal_page_blink.py": {
       "group": "pb-original",
@@ -11299,11 +11299,11 @@
     },
     "docs/licensing/header-review.json": {
       "group": "provenance",
-      "sha256": "1cffb9096cb47c80abcfe1f4d6337631b40ec8bd42957155c9a5605a10335cbe"
+      "sha256": "5c4ef32836cd0f96c51f7a87a5fd36657224e7862bf2727a979b0417dced79fe"
     },
     "docs/licensing/header-revisions.json": {
       "group": "provenance",
-      "sha256": "75ddf44b1a4e185715a9b146ef74c9ea59119e53f11f8388139b09443170f5fa"
+      "sha256": "744833181f25188f6de22a028b6e40eac28402055c4e4dfb39ab0c8993ba49be"
     },
     "docs/licensing/header-workflow.md": {
       "group": "documentation",

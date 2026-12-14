@@ -27,7 +27,7 @@ import emoji_font
 def verify(package):
     payload = emoji_font.read_package(package)
     header = Path(__file__).resolve().parents[1] / "embedder/pen_keyboard_emoji.h"
-    sequences = re.findall(r'u"([^"]+)"', header.read_text(encoding="ascii"))
+    sequences = re.findall(r'u"([^"]+)"', header.read_text(encoding="utf-8"))
     assert len(sequences) == 48
     hb = c.CDLL("libharfbuzz.so.0")
     ptr = c.c_void_p

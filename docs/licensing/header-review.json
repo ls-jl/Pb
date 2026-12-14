@@ -4655,9 +4655,9 @@
    "group": "pb-tests-unreviewed"
   },
   "chromium/tests/check_emoji_font.py": {
-   "after": "996c6ac634f6cdb3dbfee48f78e3a89c023f77b413f158d6bac0dcfc914e89e7",
-   "before": "628c34bd74666572c24c1adc52bf924baf4dd672c3c1bbda539b68770e9856af",
-   "body": "628c34bd74666572c24c1adc52bf924baf4dd672c3c1bbda539b68770e9856af",
+   "after": "a44a2180c5fa0d7bd4c5f03973c66e1431b20afc9983b3c407d6bd9776fa2f57",
+   "before": "a44a2180c5fa0d7bd4c5f03973c66e1431b20afc9983b3c407d6bd9776fa2f57",
+   "body": "263d3b161e00c020b328036169de11781d8d9831d4364c9f334a8f320167712a",
    "group": "pb-tests-unreviewed"
   },
   "chromium/tests/check_internal_page_blink.py": {

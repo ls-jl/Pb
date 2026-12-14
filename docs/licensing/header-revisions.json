@@ -133,6 +133,10 @@
    "after": "21eab8d4604cf1143f55316c5b5acbbf7aacc2c7da62f4c9ccb101badf4aa162",
    "before": "dd2d230aa9bef45dc6e437307328222401fb06588ad5d9c0f1168290a3282551"
   },
+  "chromium/tests/check_emoji_font.py": {
+   "after": "a44a2180c5fa0d7bd4c5f03973c66e1431b20afc9983b3c407d6bd9776fa2f57",
+   "before": "996c6ac634f6cdb3dbfee48f78e3a89c023f77b413f158d6bac0dcfc914e89e7"
+  },
   "chromium/tests/launch_diag_offline_actor.c": {
    "after": "5b6d7f2f0e339ef7ae00f3d873c654a48ad2f9d5d46c63da5645569f623f703f",
    "before": "3e822d428b16a9f84e80221af14badc97d2a608fbf205fd19e5b1bdebe4bd82e"
