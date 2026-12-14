@@ -15,14 +15,17 @@
 # Third-party materials remain under their respective licenses.
 """Verify the collected material set; not patent, copyright or release approval."""
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
 import stat
 import zipfile
 import subprocess
 import tarfile
+import tempfile
 
 PREFIX='assets/browser-runtime/'
 PROJECT_ELFS={
@@ -70,28 +73,170 @@ def project_archive(index):
     return name
 
 
-def project_inputs(archive, expected, revision=None):
-    seen=set()
-    process=subprocess.Popen(['zstd','-qdc','--',archive],stdout=subprocess.PIPE)
-    try:
-        with tarfile.open(fileobj=process.stdout,mode='r|') as tar:
-            if revision is not None and tar.pax_headers.get('comment')!=revision:
-                raise ValueError('Wrong Git revision inside project archive')
-            for row in tar:
-                if not row.name.startswith('project/') and not (row.isdir() and row.name=='project'):
-                    raise ValueError('Unexpected project prefix')
-                if '..' in Path(row.name).parts or not (row.isdir() or row.isfile()):
-                    raise ValueError('Invalid project archive member')
-                if row.isdir():continue
-                name=row.name.removeprefix('project/')
-                if name in expected:
-                    if name in seen or hashlib.file_digest(tar.extractfile(row),'sha256').hexdigest()!=expected[name]:
-                        raise ValueError('Wrong project input: '+name)
-                    seen.add(name)
-        if process.wait()!=0 or seen!=expected.keys():raise ValueError('Incomplete project source')
-    finally:
-        process.stdout.close()
-        if process.poll() is None:process.terminate();process.wait()
+RETAINED='tools/diagnostics/drm_fb_dump.c'
+SELECTION='project-selection.json'
+# Digest of the reviewed path -> SHA256 table, not of the entire evolving ledger.
+REVIEW_SHA='7ed3e39fc2f87f5fae55c8bc30237061c59e6ce3d8f9b16182fe134a76160feb'
+
+
+def fingerprint(value):
+    return hashlib.sha256(json.dumps(value,sort_keys=True).encode()).hexdigest()
+
+
+def exclusions(review,contract,runtime):
+    if fingerprint(review)!=REVIEW_SHA:
+        raise ValueError('External review changed; audit before exporting')
+    if runtime['platform']['build']['inputs'].get(RETAINED)!=review[RETAINED]:
+        raise ValueError('Missing reviewed platform input: '+RETAINED)
+    omitted={name:pin for name,pin in review.items() if name!=RETAINED}
+    hashes=set(omitted.values())
+    # Check both keys and values: build records can bind a renamed input by hash.
+    def check(obj):
+        if isinstance(obj,dict):
+            for key,value in obj.items():
+                check(key)
+                check(value)
+        elif isinstance(obj,list):
+            for item in obj:check(item)
+        elif isinstance(obj,str) and (obj in hashes or obj in omitted or
+                ('/' in obj and any(obj.endswith('/'+n) for n in omitted))):
+            raise ValueError('Excluded material is required by this build: '+obj)
+    check(contract)
+    check(runtime)
+    return omitted
+
+
+@contextmanager
+def read_tar(archive):
+    with tempfile.TemporaryFile() as raw:
+        with subprocess.Popen(['zstd','-qdc','-M64MB','--',archive],stdout=subprocess.PIPE) as p:
+            with p.stdout:
+                for chunk in iter(lambda:p.stdout.read(1024*1024),b''):
+                    if raw.tell()+len(chunk)>256*1024**2:raise ValueError('Oversized project archive')
+                    raw.write(chunk)
+            if p.wait():raise ValueError('Invalid project archive compression')
+        raw.seek(0)
+        with tarfile.open(fileobj=raw,mode='r:') as tar:
+            yield tar
+
+
+def archive_tree(archive,omitted,revision=None, *, nested=False):
+    tree={}
+    forbidden=set(omitted.values())
+    with read_tar(archive) as tar:
+        if revision is not None and tar.pax_headers.get('comment')!=revision:
+            raise ValueError('Wrong Git revision inside project archive')
+        for row in tar:
+            if (not row.name or row.name!=Path(row.name).as_posix() or
+                    row.name.startswith('/') or '..' in Path(row.name).parts or
+                    not (row.isdir() or row.isfile())):
+                raise ValueError('Invalid project archive member')
+            if not nested and not (row.name.startswith('project/') or row.isdir() and row.name=='project'):
+                raise ValueError('Unexpected project prefix')
+            if row.isdir():continue
+            name=row.name.removeprefix('project/')
+            if name in tree:raise ValueError('Duplicate project file: '+name)
+            with tar.extractfile(row) as stream:
+                digest=hashlib.file_digest(stream,'sha256').hexdigest()
+            if digest in forbidden or any(name==n or name.endswith('/'+n) for n in omitted):
+                raise ValueError('Excluded material in project archive: '+name)
+            tree[name]=(digest,bool(row.mode & 0o111))
+    return tree
+
+
+def project_inputs(archive, expected, revision=None, *, omitted=None, nested=False):
+    tree=archive_tree(archive,omitted or {},revision,nested=nested)
+    for name,pin in expected.items():
+        if name not in tree or tree[name][0]!=pin:
+            raise ValueError('Wrong or missing project input: '+name)
+    return tree
+
+
+def package_inputs(amr):
+    with zipfile.ZipFile(amr) as z:
+        contract=json.loads(z.read('assets/browser-launch-contract.json'))
+        raw=z.read(PREFIX+'runtime-manifest.json')
+        if hashlib.sha256(raw).hexdigest()!=contract['runtime_manifest_sha256']:
+            raise ValueError('Unbound runtime')
+        return contract,json.loads(raw)
+
+
+def selected_inputs(contract,runtime):
+    inputs=contract['source_inputs']
+    platform=runtime['platform']['build']['inputs']
+    if not inputs or any(inputs[n]!=platform[n] for n in inputs.keys() & platform.keys()):
+        raise ValueError('Invalid or conflicting launch and platform inputs')
+    return {**inputs,**platform}
+
+
+def reviewed_files(repo):
+    ledger=json.loads((repo/'docs/licensing/project-scope.json').read_bytes())
+    return {n:r['before'] for n,r in ledger['files'].items() if r['scope']=='external'}
+
+
+def export_project(root,amr,revision):
+    """Publish only a verified project snapshot, never edit the source checkout."""
+    if not re.fullmatch('[a-f0-9]{40}',revision):raise ValueError('Expected full project Git revision')
+    repo=Path(__file__).resolve().parents[1]
+    review=reviewed_files(repo)
+    contract,runtime=package_inputs(amr)
+    omitted=exclusions(review,contract,runtime)
+    name='project-'+revision[:8]+'.tar.zst'
+    root.mkdir(parents=True,exist_ok=True)
+    if any((root/n).exists() for n in (SELECTION,name,'material-set.json','verification.json')):
+        raise ValueError('Use a fresh material directory')
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        target=Path(tmp)/name
+        # Only literal negative pathspecs. Check the result against every Git
+        # blob, including files outside the AMR launch contract and exec bits.
+        with target.open('xb') as output, subprocess.Popen(
+                ['git','-C',repo,'archive','--format=tar','--prefix=project/',revision,'--',
+                 *[':(exclude,literal)'+n for n in omitted]],stdout=subprocess.PIPE) as git:
+            with git.stdout:
+                subprocess.run(['zstd','-q','-T2','-c'],stdin=git.stdout,stdout=output,check=True)
+            if git.wait():raise ValueError('Git archive failed')
+        tree=project_inputs(target,selected_inputs(contract,runtime),revision,omitted=omitted)
+        listing=subprocess.check_output(['git','-C',repo,'ls-tree','-rz',revision])
+        expected={}
+        with subprocess.Popen(['git','-C',repo,'cat-file','--batch'],stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE) as git:
+            with git.stdin,git.stdout:
+                for entry in listing.rstrip(b'\0').split(b'\0'):
+                    meta,path=entry.split(b'\t',1)
+                    mode,kind,oid=meta.split()
+                    if kind!=b'blob' or mode not in (b'100644',b'100755'):
+                        raise ValueError('Unsupported source mode: '+str(entry))
+                    git.stdin.write(oid+b'\n');git.stdin.flush()
+                    obj,kind,size=git.stdout.readline().split()
+                    if obj!=oid or kind!=b'blob':raise ValueError('Invalid Git object')
+                    digest=hashlib.sha256(git.stdout.read(int(size))).hexdigest()
+                    if git.stdout.read(1)!=b'\n':raise ValueError('Truncated Git object')
+                    expected[path.decode()]=(digest,mode==b'100755')
+        if git.returncode:raise ValueError('Git source read failed')
+        for n,pin in omitted.items():
+            if n not in expected or expected.pop(n)[0]!=pin:
+                raise ValueError('Unreviewed change to excluded file: '+n)
+        if tree!=expected:raise ValueError('Git export omitted, modified or added files')
+        policy=dict(project_revision=revision,amr_sha256=sha(amr),omitted=omitted,
+                    retained={RETAINED:review[RETAINED]},files=len(tree),tree_sha256=fingerprint(tree))
+        sidecar=Path(tmp)/SELECTION
+        sidecar.write_text(json.dumps(policy,sort_keys=True,indent=2)+'\n')
+        os.link(target,root/name)
+        os.link(sidecar,root/SELECTION)
+    return policy
+
+
+def verify_selection(root,archive,contract,runtime,revision,amr_sha):
+    policy=json.loads(member(root,SELECTION).read_bytes())
+    review={**policy['omitted'],**policy['retained']}
+    omitted=exclusions(review,contract,runtime)
+    if (policy['omitted']!=omitted or policy['retained']!={RETAINED:review[RETAINED]} or
+            policy['amr_sha256']!=amr_sha or policy['project_revision']!=revision):
+        raise ValueError('Wrong project selection')
+    tree=project_inputs(archive,selected_inputs(contract,runtime),revision,omitted=omitted)
+    if fingerprint(tree)!=policy['tree_sha256'] or len(tree)!=policy['files']:
+        raise ValueError('Filtered Git inventory mismatch')
+    return omitted
 
 
 def verify_gpu_notices(z,runtime,inputs):
@@ -148,14 +293,39 @@ def verify_replays(replay,amr_hash,target):
             raise ValueError('Inconsistent relink evidence: '+key)
 
 
+V1='pb-source-material-set-v1'
+V2='pb-source-material-set-v2'
+
+
+def seal(root,amr):
+    root=root.resolve(strict=True)
+    if (root/'material-set.json').exists() or (root/'verification.json').exists():
+        raise ValueError('Do not replace an existing delivery')
+    policy=json.loads(member(root,SELECTION).read_bytes())
+    _,runtime=package_inputs(amr)
+    data=dict(schema=V2,project_revision=policy['project_revision'],amr_sha256=sha(amr),
+              chromium_revision=runtime['source']['revision'],files=inventory(root),
+              rights_confirmed=False,public_release_approved=False)
+    verify_materials(root,amr,data)
+    index=root/'material-set.json'
+    with index.open('x') as out:json.dump(data,out,sort_keys=True,indent=2);out.write('\n')
+    return dict(index_sha256=sha(index),schema=V2)
+
+
 def verify(root,amr,expected):
-    from verify_browser_source_closure import check
     root=root.resolve(strict=True)
     index=member(root,'material-set.json')
     if sha(index)!=expected:raise ValueError('Wrong material index')
     data=json.loads(index.read_bytes())
-    if data['schema']!='pb-source-material-set-v1' or sha(amr)!=data['amr_sha256']:
+    return verify_materials(root,amr,data)
+
+
+def verify_materials(root,amr,data):
+    from verify_browser_source_closure import check
+    if data['schema'] not in (V1,V2) or sha(amr)!=data['amr_sha256']:
         raise ValueError('Wrong AMR or schema')
+    if (SELECTION in data['files'])!=(data['schema']==V2):
+        raise ValueError('Wrong selection schema')
     if inventory(root)!=data['files']:raise ValueError('Missing, extra or changed material')
     deb=json.loads(member(root,'debian/manifest.json').read_bytes())
     linked=json.loads(member(root,'linked/manifest.json').read_bytes())
@@ -201,12 +371,25 @@ def verify(root,amr,expected):
             coverage[name]=dict(sha256=pin,role=role)
         if set(libraries)|set(ko)|PROJECT_ELFS|{MALI,PREFIX+'pen_browser'}!=found:
             raise ValueError('ELF inventory is not exact')
-    project_inputs(member(root,project_archive(data)),contract['source_inputs'],data['project_revision'])
+    archive=member(root,project_archive(data))
+    if data['schema']==V2:
+        omitted=verify_selection(root,archive,contract,runtime,data['project_revision'],data['amr_sha256'])
+        for name,row in data['files'].items():
+            if row['sha256'] in omitted.values() or any(name==n or name.endswith('/'+n) for n in omitted):
+                raise ValueError('Loose excluded material: '+name)
+        app=modules.get('app_source')
+        if app:
+            nested=member(root,'modules/'+app['file'])
+            if sha(nested)!=app['sha256']:raise ValueError('Wrong module app source')
+            project_inputs(nested,contract['source_inputs'],omitted=omitted,nested=True)
+    else:
+        project_inputs(archive,contract['source_inputs'],data['project_revision'])
     closure=check(amr,root/'chromium-source.json',root/'generated-source.json',root/'relink/object-map.json')
     replay=json.loads(member(root,'relink/replay-new-package.json').read_bytes())
     target=coverage[PREFIX+'pen_browser']['sha256']
     verify_replays(replay,data['amr_sha256'],target)
     return dict(amr_sha256=data['amr_sha256'],material_inventory_verified=True,
+                filtered_project=data['schema']==V2,
                 project_revision=data['project_revision'],mali_notices_verified=True,
                 distribution_target='licensed-mali-products-only',arm_authorization_verified=False,
                 runtime_elf_source_roles=len(coverage),debian_source_packages=40,
@@ -220,6 +403,15 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--root',type=Path,required=True)
     p.add_argument('--amr',type=Path,required=True)
-    p.add_argument('--expected-index-sha256',required=True)
+    mode=p.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--expected-index-sha256')
+    mode.add_argument('--export-project',metavar='FULL_COMMIT',help='Export the reviewed project subset for this AMR')
+    mode.add_argument('--seal',action='store_true',help='Verify and index a new complete filtered material directory')
     a=p.parse_args()
-    print(json.dumps(verify(a.root,a.amr,a.expected_index_sha256),indent=2))
+    if a.export_project is not None:
+        result=export_project(a.root,a.amr,a.export_project)
+    elif a.seal:
+        result=seal(a.root,a.amr)
+    else:
+        result=verify(a.root,a.amr,a.expected_index_sha256)
+    print(json.dumps(result,indent=2))

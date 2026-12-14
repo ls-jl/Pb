@@ -3962,7 +3962,7 @@
     },
     "chromium/scripts/build_source_companion.py": {
       "group": "pb-original",
-      "sha256": "47e5e9ac5ddb9215ccc53dfaef8eeb2d3efa75f748271fccf884423583191408"
+      "sha256": "eb7363481e668b53584f64a4cbea15c83c48b3d49e3790019e4f5008045cd007"
     },
     "chromium/scripts/build_system_heap.py": {
       "group": "pb-original",
@@ -11299,11 +11299,11 @@
     },
     "docs/licensing/header-review.json": {
       "group": "provenance",
-      "sha256": "a1406442136a6c5a047bbccd5ea2028bd9699f20aab5c561588bfe88c6dc3604"
+      "sha256": "e31ae69fc3bd03ed686d07ac9c30b2f46f17a77518fe2a5e06b13bc6a02e2f5c"
     },
     "docs/licensing/header-revisions.json": {
       "group": "provenance",
-      "sha256": "54dd47633f53626dd2004d197d4535f52d5c6234d34b899b952b6c33063d7ab7"
+      "sha256": "1f7c16f1996ade3f9a7b7c6f8ac7f9b802d0bb06182071010764b4046fa39fa2"
     },
     "docs/licensing/header-workflow.md": {
       "group": "documentation",
@@ -11437,7 +11437,7 @@
     },
     "docs/licensing/source-delivery-offline.md": {
       "group": "documentation",
-      "sha256": "ec6bc1ae84e2b2aaeb4ec8a55cf5e9bbccb3acdee8cbd054006730b80f6cec6c"
+      "sha256": "285490445fae459d874cab459bad2973943a90a6b81b5f7bf6e5693c2ddceff7"
     },
     "docs/licensing/source-materials-6154353a.md": {
       "group": "documentation",
@@ -12559,7 +12559,7 @@
     },
     "scripts/test_source_material_set.py": {
       "group": "pb-original",
-      "sha256": "5130d8d7f02c83d994b17dbd40635c4d476cdea2abdafd4682395218b6617982"
+      "sha256": "57a2869c7e5d7f22d2e1d76c3cb8c7b4d4737689d0aaf6ff080793d2258b2958"
     },
     "scripts/test_standalone_policy.py": {
       "group": "pb-original",
@@ -12605,7 +12605,7 @@
     },
     "scripts/verify_source_material_set.py": {
       "group": "pb-original",
-      "sha256": "5746afc7bf51c50aac0e5f5bef031d248f75d377c6434302cbf20d1b1b3672ba"
+      "sha256": "8ca278840edfed3e62fdb56fc1d9610c0ae9662dc613d0b78a8aa09f59a34f77"
     },
     "src/app.js": {
       "group": "pb-contributions-only",

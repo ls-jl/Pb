@@ -20,6 +20,57 @@ import verify_browser_source_closure as c
 
 
 class Materials(unittest.TestCase):
+    def test_filtered_archive_policy(self):
+        root=Path(__file__).resolve().parents[1]
+        files=json.loads((root/'docs/licensing/project-scope.json').read_bytes())['files']
+        review={n:r['before'] for n,r in files.items() if r['scope']=='external'}
+        runtime={'platform':{'build':{'inputs':{v.RETAINED:review[v.RETAINED]}}}}
+        contract={'source_inputs':{'LICENSE':v.sha(root/'LICENSE')}}
+        omitted=v.exclusions(review,contract,runtime)
+        self.assertEqual(len(omitted),17)
+        self.assertNotIn(v.RETAINED,omitted)
+        self.assertEqual(v.selected_inputs(contract,runtime),
+                         {**contract['source_inputs'],v.RETAINED:review[v.RETAINED]})
+        with self.assertRaises(ValueError):
+            v.selected_inputs({'source_inputs':{v.RETAINED:'0'*64}},runtime)
+        with self.assertRaises(ValueError):v.exclusions(dict(review,extra='changed'),contract,runtime)
+        with self.assertRaises(ValueError):v.exclusions(review,contract,{'platform':{'build':{'inputs':{}}}})
+        for name,pin in omitted.items():
+            with self.assertRaises(ValueError):v.exclusions(review,{'source_inputs':{name:pin}},runtime)
+            with self.assertRaises(ValueError):v.exclusions(review,contract,dict(runtime,inputs=[pin]))
+            with self.assertRaises(ValueError):v.exclusions(review,contract,dict(runtime,source='/old/'+name))
+
+        revision='a'*40
+        with tempfile.TemporaryDirectory() as tmp:
+            work=Path(tmp)
+            archive=work/'snapshot.zst'
+            def write(rows):
+                data=io.BytesIO()
+                with tarfile.open(fileobj=data,mode='w',pax_headers={'comment':revision}) as t:
+                    for name in rows:
+                        raw=(root/rows[name]).read_bytes()
+                        item=tarfile.TarInfo('project/'+name)
+                        item.size=len(raw);t.addfile(item,io.BytesIO(raw))
+                archive.write_bytes(subprocess.check_output(['zstd','-qc'],input=data.getvalue()))
+            sources={n:n for n in ('LICENSE',v.RETAINED,'README.md')}
+            write(sources)
+            tree=v.archive_tree(archive,omitted,revision)
+            policy=dict(project_revision=revision,amr_sha256='b'*64,omitted=omitted,
+                        retained={v.RETAINED:review[v.RETAINED]},files=len(tree),tree_sha256=v.fingerprint(tree))
+            (work/v.SELECTION).write_text(json.dumps(policy))
+            def check():
+                return v.verify_selection(work,archive,contract,runtime,revision,'b'*64)
+            self.assertEqual(check(),omitted)
+            for name in sources:
+                write({k:k for k in sources if k!=name})
+                with self.assertRaises(ValueError):check()
+            blocked=next(iter(omitted))
+            for name,origin in [(blocked,'README.md'),('renamed',blocked)]:
+                write({**sources,name:origin})
+                with self.assertRaisesRegex(ValueError,'Excluded material'):check()
+                with self.assertRaisesRegex(ValueError,'Excluded material'):
+                    v.project_inputs(archive,{},omitted=omitted,nested=True)
+
     def test_excluded_fixture_copies_and_launch_inputs(self):
         import verify_public_archive as policy
         root=Path(__file__).resolve().parents[1]

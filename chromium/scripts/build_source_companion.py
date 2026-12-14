@@ -34,6 +34,9 @@ from verify_source_delivery import PROJECT, require
 import package_launch as launch
 from package_inputs import read
 
+sys.path.insert(0, str(PROJECT/'scripts'))
+import verify_source_material_set as materials
+
 EXTRAS = {
     'AGENTS.md', 'COPYRIGHT', 'CLA.md', 'CONTRIBUTING.md', 'README.md', 'README.en.md',
     'TRADEMARKS.md', 'SERVICES.md', 'REUSE.toml', 'tools/CHROMIUM_SDK_INPUTS.md',
@@ -166,7 +169,12 @@ def build(args):
     head = git('rev-parse', 'HEAD').decode().strip()
     epoch = int(git('show', '-s', '--format=%ct', head))
     date = dt.datetime.fromtimestamp(epoch, dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
-    files = archive_inputs(contract['source_inputs'])
+    with zipfile.ZipFile(args.amr) as archive:
+        runtime = json.loads(archive.read(launch.RUNTIME_MANIFEST_PATH))
+    omitted = materials.exclusions(materials.reviewed_files(PROJECT), contract, runtime)
+    files = archive_inputs(materials.selected_inputs(contract, runtime))
+    require(all(name not in omitted and delivery.digest(data) not in omitted.values()
+                for name, (_, data) in files.items()), 'Excluded material in module source')
     inspected = delivery.inspect_amr(args.amr, check_current=True, expected_sha=receipt['archive_sha256'])
     facts = inspected[0]
     digest = facts['amr_sha256']

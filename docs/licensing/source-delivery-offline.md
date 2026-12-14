@@ -47,6 +47,34 @@ python3 -B scripts/source_delivery.py build \
 只有全部成功才以退出码 0 返回，并报告 `post_build_verified: true`。
 这不是仅创建哈希命名目录，也不会绕过当前源码、回执或 pin 检查。
 
+## 正式项目快照与完整材料集
+
+完整项目快照不用裸 `git archive`，也不修改仓库全局导出规则。用有完整历史的仓库、
+同一普通 AMR 和对应的 40 位 Git 提交，在新的本地材料目录中执行：
+
+```sh
+python3 -B scripts/verify_source_material_set.py --root "$SET" --amr "$AMR" --export-project "$REVISION"
+```
+
+交付 `project-<短提交>.tar.zst` 和 `project-selection.json`。后者记录 AMR、提交、
+保留与排除项的 SHA256、导出文件数和目录摘要。只排除 [来源清单](project-scope.json)
+中 17 份非构建材料，不是删除整个测试目录。保留平台实际编译的
+`tools/diagnostics/drm_fb_dump.c`，不对其新增授权。精简 companion 也包含平台输入。
+现有依赖发生冲突或待排除文件变化时，重新审查，不能直接修改数量放行。
+完整开发回归（例如 OTA 主机模拟、扩展夹具和设备测试）仍使用仓库，不属于独立构建步骤。
+
+仅项目快照不等于完整对应源码。收齐相同 AMR 的 Debian、平台、模块、引擎源码、生成物、
+重链接材料与回放证据，附上当前 `scripts/verify_source_material_set.py` 和
+`scripts/verify_browser_source_closure.py` 到 `tooling/` 后，再封装 v2：
+
+```sh
+python3 -B scripts/verify_source_material_set.py --root "$SET" --amr "$AMR" --seal
+python3 -B "$SET/tooling/verify_source_material_set.py" --root "$SET" --amr "$AMR" --expected-index-sha256 "$INDEX_SHA256"
+```
+
+独立记录第一条命令输出的索引摘要。只从旧交付集读取历史 v1，不改写旧包或旧索引。
+通过材料校验不等于完成整个 Chromium 冷编译，也不表示许可或发布已经获批。
+
 ## 已有交付目录
 
 已有 v2 模块交付或 companion 可单独封存。这也是可接在现有打包流程成功之后的可选命令，

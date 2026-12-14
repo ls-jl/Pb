@@ -117,6 +117,10 @@
    "after": "9a1b38fbebe7692820c0e40ab34c83580216308ec039994d33ea95400170addb",
    "before": "ef709550835941eb4c2a15da813e11bd36c34f2a2b2eab61d788f4eed5ac9a9c"
   },
+  "chromium/scripts/build_source_companion.py": {
+   "after": "eb7363481e668b53584f64a4cbea15c83c48b3d49e3790019e4f5008045cd007",
+   "before": "47e5e9ac5ddb9215ccc53dfaef8eeb2d3efa75f748271fccf884423583191408"
+  },
   "chromium/shared/pen-run-evidence.h": {
    "after": "f9601bbe5393ad0f1343ab9f79d3ee8f1adbc21ad92997fccb40b125d310b945",
    "before": "02da450af1a200fcf605a43b4c9695f7c90f6f617710094bd87db0a8fc1b7fb8"
@@ -193,6 +197,10 @@
    "after": "132a37dc966563361a6e57fac77c1cd049e582400a4cda6f7df9297fc12d0efc",
    "before": null
   },
+  "docs/licensing/source-delivery-offline.md": {
+   "after": "285490445fae459d874cab459bad2973943a90a6b81b5f7bf6e5693c2ddceff7",
+   "before": "ec6bc1ae84e2b2aaeb4ec8a55cf5e9bbccb3acdee8cbd054006730b80f6cec6c"
+  },
   "docs/privacy/network-audit.md": {
    "after": "56feb21498880ed8d03fccd62522027eb832aedcb69e3c923272895fce95ad4d",
    "before": "5fa41641ef3c45e391170d365c49f98fdeed062b9676ea95953a961347ec9a9c"
@@ -253,6 +261,10 @@
    "after": "831e6c58ca24fba0fba75becafb3ec768f369732bfbda1517bf92cb47a0c936b",
    "before": "477e5a36f2eba09a449c82550eb1dbdc7b6b838badeb6bcfafd9e5241ee5fe7b"
   },
+  "scripts/test_source_material_set.py": {
+   "after": "57a2869c7e5d7f22d2e1d76c3cb8c7b4d4737689d0aaf6ff080793d2258b2958",
+   "before": "5130d8d7f02c83d994b17dbd40635c4d476cdea2abdafd4682395218b6617982"
+  },
   "scripts/verify_legacy_review.py": {
    "after": "124d09767762f823dbfe65f6e0b4cd299259b02f620360495bd3d53e9d76ce02",
    "before": "b2ef03ebad91c6b58a52759a5b7cad6b7755b24c8cc4acee4adae17da51ea089"
@@ -260,6 +272,10 @@
   "scripts/verify_public_archive.py": {
    "after": "7a16aa86d37d1ad871489c8074ae356bef60e8a911b64bbe93788d121401cd3d",
    "before": "0567656337b4594bffe814c9fd31c75677be918f1ced3e1065fc94e5e7bd5ee0"
+  },
+  "scripts/verify_source_material_set.py": {
+   "after": "8ca278840edfed3e62fdb56fc1d9610c0ae9662dc613d0b78a8aa09f59a34f77",
+   "before": "5746afc7bf51c50aac0e5f5bef031d248f75d377c6434302cbf20d1b1b3672ba"
   },
   "src/pages/browser/browser.vue": {
    "after": "841102292c811ff8cc2e97a9e466d9eff1b1e65b09ab68bd39b8762e5766273e",

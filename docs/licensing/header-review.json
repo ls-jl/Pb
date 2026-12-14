@@ -3816,9 +3816,9 @@
    "group": "pb-tools-unreviewed"
   },
   "chromium/scripts/build_source_companion.py": {
-   "after": "47e5e9ac5ddb9215ccc53dfaef8eeb2d3efa75f748271fccf884423583191408",
-   "before": "9102587e0870e355948d673ed4f7a552acc4e255fbafe6b5ba1b687f0640c84b",
-   "body": "e358affb3fba75dbcafe2eca702c6ca11495e344322f1b3a6f58406ad5d03be6",
+   "after": "eb7363481e668b53584f64a4cbea15c83c48b3d49e3790019e4f5008045cd007",
+   "before": "eb7363481e668b53584f64a4cbea15c83c48b3d49e3790019e4f5008045cd007",
+   "body": "d45687e7af4e6092630e8ceabc35bdc522b8ca89158263435bdb1670862596e3",
    "group": "pb-original"
   },
   "chromium/scripts/build_system_heap.py": {
@@ -12498,9 +12498,9 @@
    "group": "documentation"
   },
   "docs/licensing/source-delivery-offline.md": {
-   "after": "ec6bc1ae84e2b2aaeb4ec8a55cf5e9bbccb3acdee8cbd054006730b80f6cec6c",
-   "before": "f83a74a9e0ce31eaebee2a1805567dd9cc50b36b5dd6d0d99b63145a884f89aa",
-   "body": "f83a74a9e0ce31eaebee2a1805567dd9cc50b36b5dd6d0d99b63145a884f89aa",
+   "after": "285490445fae459d874cab459bad2973943a90a6b81b5f7bf6e5693c2ddceff7",
+   "before": "285490445fae459d874cab459bad2973943a90a6b81b5f7bf6e5693c2ddceff7",
+   "body": "b88d7c630197c2c842c0bf0a5b70f2560e324384c76ee1aa77b4567e3dd79b5d",
    "group": "documentation"
   },
   "jsapi/CMakeLists.txt": {
@@ -13387,9 +13387,9 @@
    "group": "pb-original"
   },
   "scripts/test_source_material_set.py": {
-   "after": "5130d8d7f02c83d994b17dbd40635c4d476cdea2abdafd4682395218b6617982",
-   "before": "5130d8d7f02c83d994b17dbd40635c4d476cdea2abdafd4682395218b6617982",
-   "body": "b4cf2db549ad78aaa56db5163e8145acbf44c5f80297f3c0f9332e81a1ee6a59",
+   "after": "57a2869c7e5d7f22d2e1d76c3cb8c7b4d4737689d0aaf6ff080793d2258b2958",
+   "before": "57a2869c7e5d7f22d2e1d76c3cb8c7b4d4737689d0aaf6ff080793d2258b2958",
+   "body": "5db2edb452e9b4444516ef9e690b5287af8c4fce911843c0cc1ce3ceaf6d8659",
    "group": "pb-original"
   },
   "scripts/test_standalone_policy.py": {
@@ -13455,9 +13455,9 @@
    "group": "pb-tools-unreviewed"
   },
   "scripts/verify_source_material_set.py": {
-   "after": "5746afc7bf51c50aac0e5f5bef031d248f75d377c6434302cbf20d1b1b3672ba",
-   "before": "5746afc7bf51c50aac0e5f5bef031d248f75d377c6434302cbf20d1b1b3672ba",
-   "body": "3ab174d1525aa9fc303ee5f8f027339bbb297b7f7eaed7c5f8c87711ea2dd628",
+   "after": "8ca278840edfed3e62fdb56fc1d9610c0ae9662dc613d0b78a8aa09f59a34f77",
+   "before": "8ca278840edfed3e62fdb56fc1d9610c0ae9662dc613d0b78a8aa09f59a34f77",
+   "body": "44b0c55c0338c612f2cf5a2581826b9d41e01b442d3adc76bb41bbc413a10057",
    "group": "pb-original"
   },
   "src/app.js": {
