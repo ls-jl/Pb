@@ -17,6 +17,7 @@
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 import stat
 import zipfile
@@ -33,6 +34,7 @@ PROJECT_ELFS={
  'gpu/mali/lib/libpen-mali-gbm-compat.so')]}
 MALI=PREFIX+'gpu/mali/lib/libmali.so.1'
 MALI_SHA='02d42b4a49007d8b99865653105783034df9adbd502ccef035038a0c3756c027'
+MALI_SOURCE_SHA='c0ee1d431d5d114d606a2e7bb175c73f20b72091f4060cf5e2a0a595fd8cbef2'
 
 
 def sha(path):
@@ -58,13 +60,29 @@ def inventory(root):
     return rows
 
 
-def project_inputs(archive, expected):
+def project_archive(index):
+    revision=index['project_revision']
+    if not isinstance(revision,str) or not re.fullmatch('[a-f0-9]{40}',revision):
+        raise ValueError('Expected full project Git revision')
+    name='project-'+revision[:8]+'.tar.zst'
+    if [p for p in index['files'] if p.startswith('project-') and p.endswith('.tar.zst')]!=[name]:
+        raise ValueError('Missing or ambiguous project snapshot')
+    return name
+
+
+def project_inputs(archive, expected, revision=None):
     seen=set()
     process=subprocess.Popen(['zstd','-qdc','--',archive],stdout=subprocess.PIPE)
     try:
         with tarfile.open(fileobj=process.stdout,mode='r|') as tar:
+            if revision is not None and tar.pax_headers.get('comment')!=revision:
+                raise ValueError('Wrong Git revision inside project archive')
             for row in tar:
-                if not row.isfile():continue
+                if not row.name.startswith('project/') and not (row.isdir() and row.name=='project'):
+                    raise ValueError('Unexpected project prefix')
+                if '..' in Path(row.name).parts or not (row.isdir() or row.isfile()):
+                    raise ValueError('Invalid project archive member')
+                if row.isdir():continue
                 name=row.name.removeprefix('project/')
                 if name in expected:
                     if name in seen or hashlib.file_digest(tar.extractfile(row),'sha256').hexdigest()!=expected[name]:
@@ -74,6 +92,60 @@ def project_inputs(archive, expected):
     finally:
         process.stdout.close()
         if process.poll() is None:process.terminate();process.wait()
+
+
+def verify_gpu_notices(z,runtime,inputs):
+    """Check the recorded g29 profile; this does not grant distribution rights."""
+    names=z.namelist()
+    if len(set(names))!=len(names) or any('libv4l-rkmpp.so' in Path(n).name.lower() for n in names):
+        raise ValueError('Duplicate member or disputed media plugin')
+    mali=runtime['mali_redistribution']
+    if (json.loads(z.read('manifest.json'))['props'].get('browser_distribution_target')!='mali-only' or
+            runtime['distribution_variant']!='gpu-private' or
+            runtime['runtime_features']['packaged_mali'] is not True or
+            runtime['runtime_features']['experimental_mpp_plugin'] is not False or
+            runtime['mpp_backend']!='direct' or mali['grant']!='conditional-redistribution' or
+            mali['kernel_modules_covered'] is not False or mali['whole_runtime_release_accepted'] is not False):
+        raise ValueError('Unexpected Mali or MPP distribution scope')
+    root=PREFIX+'share/licenses/mali/'
+    raw=z.read(root+'source.json')
+    source=json.loads(raw)
+    if (hashlib.sha256(raw).hexdigest()!=MALI_SOURCE_SHA or inputs['licenses/mali/source.json']!=MALI_SOURCE_SHA or
+            source!=mali['source'] or source['sha256']!=MALI_SHA or
+            source['profile']!='g29p1-gles-dev-v1' or
+            set(source['notices'])!={'END_USER_LICENCE_AGREEMENT.txt','upstream-copyright'}):
+        raise ValueError('Wrong Mali provenance')
+    legal='assets/pb-legal/'
+    entries={e['sha256'] for e in json.loads(z.read(legal+'index.json'))['entries']}
+    def bound(path,pin):
+        data=z.read(path)
+        if not data.strip() or pin not in entries or hashlib.sha256(data).hexdigest()!=pin:
+            raise ValueError('Unbound legal notice: '+path)
+        return data
+    for name,pin in source['notices'].items():
+        if pin!=inputs['licenses/mali/'+name]:raise ValueError('Mali notice input mismatch')
+        bound(root+name,pin)
+    exception='LICENSES/Pb-Mali-Linking-Exception-1.0.txt'
+    if bound(legal+exception,inputs[exception]).strip() not in bound(legal+'LICENSE',inputs['LICENSE']):
+        raise ValueError('Missing Mali exception in project terms')
+    frontend=inputs['licenses/frontend/NOTICE.txt']
+    bound(legal+'texts/'+frontend+'.txt',frontend)
+
+
+def verify_replays(replay,amr_hash,target):
+    for key,modified in [('original',False),('modified',True)]:
+        row=replay[key]
+        run=row['replay']
+        digest=row['actual_sha256']
+        matches=not modified
+        if (row['new_amr_sha256']!=amr_hash or not re.fullmatch('[0-9a-f]{64}',digest) or
+                not re.fullmatch('[0-9a-f]{64}',row['kit_origin_amr']) or
+                row['kit_origin_amr']!=replay['original']['kit_origin_amr'] or
+                run['amr_sha256']!=row['kit_origin_amr'] or run['pen_browser_sha256']!=digest or
+                run['objects']!=283 or run['modified_source_allowed'] is not modified or
+                run['matches_original'] is not matches or
+                row['matches_new_browser'] is not matches or (digest==target)!=matches):
+            raise ValueError('Inconsistent relink evidence: '+key)
 
 
 def verify(root,amr,expected):
@@ -100,6 +172,9 @@ def verify(root,amr,expected):
     with zipfile.ZipFile(amr) as z:
         contract=json.loads(z.read('assets/browser-launch-contract.json'))
         runtime=json.loads(z.read(PREFIX+'runtime-manifest.json'))
+        if runtime['source']['revision']!=data['chromium_revision']:
+            raise ValueError('Wrong Chromium revision')
+        verify_gpu_notices(z,runtime,contract['source_inputs'])
         if hashlib.sha256(z.read(PREFIX+'runtime-manifest.json')).hexdigest()!=contract['runtime_manifest_sha256']:
             raise ValueError('Unbound runtime')
         found=set()
@@ -126,16 +201,14 @@ def verify(root,amr,expected):
             coverage[name]=dict(sha256=pin,role=role)
         if set(libraries)|set(ko)|PROJECT_ELFS|{MALI,PREFIX+'pen_browser'}!=found:
             raise ValueError('ELF inventory is not exact')
-    project_inputs(root/'project-e4ee671b.tar.zst',contract['source_inputs'])
+    project_inputs(member(root,project_archive(data)),contract['source_inputs'],data['project_revision'])
     closure=check(amr,root/'chromium-source.json',root/'generated-source.json',root/'relink/object-map.json')
     replay=json.loads(member(root,'relink/replay-new-package.json').read_bytes())
     target=coverage[PREFIX+'pen_browser']['sha256']
-    if (replay['original']['new_amr_sha256']!=data['amr_sha256'] or
-        replay['original']['actual_sha256']!=target or not replay['original']['matches_new_browser'] or
-        replay['modified']['new_amr_sha256']!=data['amr_sha256'] or
-        replay['modified']['actual_sha256']==target or replay['modified']['matches_new_browser']):
-        raise ValueError('Replay does not demonstrate original and modified replacement')
+    verify_replays(replay,data['amr_sha256'],target)
     return dict(amr_sha256=data['amr_sha256'],material_inventory_verified=True,
+                project_revision=data['project_revision'],mali_notices_verified=True,
+                distribution_target='licensed-mali-products-only',arm_authorization_verified=False,
                 runtime_elf_source_roles=len(coverage),debian_source_packages=40,
                 compilation_coverage=closure,original_relink_matches=True,modified_relink_changes_binary=True,
                 technical_material_status='collected-and-verified-for-recorded-scope',

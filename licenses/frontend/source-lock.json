@@ -1,9 +1,10 @@
 {
   "schema": 1,
   "lock_sha256": "2c2508614001e0f4fdb6ff60afeafb00af6587e4981a21d6c13ef802f440abdd",
-  "notice_sha256": "f453a62b3cd81135ddc6fdb0258afdbf0dbca38285fde25e004ebb55103f16a9",
+  "notice_sha256": "99ab97d380c8e52a68ba6764046ee3a13b090c5e3fd7bcb5c12440b0e788ca26",
   "npm": {
     "aiot-vue-cli": {
+      "gitHead": "8d00b5aa3197cb3f27b8327ab4ccd8370b52ec7d",
       "role": "injected",
       "version": "1.0.32",
       "resolved": "https://registry.npmjs.org/aiot-vue-cli/-/aiot-vue-cli-1.0.32.tgz",
@@ -28,10 +29,14 @@
         "cli-libs/vue/packages/weex-template-compiler/package.json": "f73d01c8da729c3388201bc96d8b1ec812e3fb28944d55d264277c64090656a9",
         "cli-libs/vue/packages/weex-template-compiler/index.js": "2938bf6a0e3d866d3be0d8bfa8bac6a17a5205337497923789b407f6c90d0904",
         "cli-libs/vue/packages/weex-template-compiler/build.js": "fd246045c1a93e425670a114e44baaffafb6184313d8617a76126a583979c259",
-        "web-loaders/falcon-vue-loader/LICENSE": "3e67eebcd76784fe3c7472abd26d46939fe61f2fd7bc5fb9a52640ead0d257bd"
+        "web-loaders/falcon-vue-loader/LICENSE": "3e67eebcd76784fe3c7472abd26d46939fe61f2fd7bc5fb9a52640ead0d257bd",
+        "web-loaders/falcon-style-loader/LICENSE": "9068a8782d2fb4c6e432cfa25334efa56f722822180570802bf86e71b6003b1e",
+        "cli-libs/falcon-styler/LICENSE": "9d656ebdaed5db005ec39e1b09fb5817caa696024b177799e9156465b1ecdb8e"
       }
     },
     "vue-template-es2015-compiler": {
+      "gitHead": "2d4fbd7bce59c3cedb56e061898b9500a86b421d",
+      "buble_gitlink": "f5996c9cdb2e61cb7dddf0f6c6f25d0f3f600055",
       "role": "injected",
       "version": "1.9.1",
       "resolved": "https://registry.npmjs.org/vue-template-es2015-compiler/-/vue-template-es2015-compiler-1.9.1.tgz",

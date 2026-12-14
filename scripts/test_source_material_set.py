@@ -12,7 +12,7 @@
 #
 # 第三方材料仍适用其原有许可。
 # Third-party materials remain under their respective licenses.
-import hashlib,io,json,subprocess,tarfile,tempfile
+import copy,hashlib,io,json,subprocess,tarfile,tempfile,zipfile
 from pathlib import Path
 import unittest
 import verify_source_material_set as v
@@ -20,6 +20,73 @@ import verify_browser_source_closure as c
 
 
 class Materials(unittest.TestCase):
+    def test_excluded_fixture_copies_and_launch_inputs(self):
+        import verify_public_archive as policy
+        root=Path(__file__).resolve().parents[1]
+        path='chromium/tests/fixtures/webgl-scene.js'
+        for name,value in [(path,b'changed'),('renamed.js',(root/path).read_bytes()),
+                           ('assets/browser-launch-contract.json',
+                            json.dumps({'source_inputs':{path:'unverified'}}).encode())]:
+            with zipfile.ZipFile(io.BytesIO(),'w') as z:
+                z.writestr(name,value)
+                with self.assertRaisesRegex(ValueError,'External'):
+                    policy.verify_external_boundaries(z,policy.inventory(z))
+
+    def test_snapshot_selection(self):
+        data=dict(project_revision='b'*40,files={'project-bbbbbbbb.tar.zst':{}})
+        self.assertEqual(v.project_archive(data),'project-bbbbbbbb.tar.zst')
+        for rev in ('b'*8,'../outside','c'*40):
+            with self.assertRaises(ValueError):v.project_archive(dict(data,project_revision=rev))
+        data['files']['project-cccccccc.tar.zst']={}
+        with self.assertRaises(ValueError):v.project_archive(data)
+
+    def test_relink_chain(self):
+        rows={}
+        for key, changed in [('original',False),('modified',True)]:
+            digest=('b' if changed else 'a')*64
+            rows[key]=dict(new_amr_sha256='c'*64,kit_origin_amr='d'*64,
+                           actual_sha256=digest,matches_new_browser=not changed,
+                           replay=dict(amr_sha256='d'*64,objects=283,modified_source_allowed=changed,
+                                       matches_original=not changed,pen_browser_sha256=digest))
+        v.verify_replays(rows,'c'*64,'a'*64)
+        for field,value in [('amr_sha256','f'*64),('objects',0),('modified_source_allowed',False),
+                            ('matches_original',True),('pen_browser_sha256','e'*64)]:
+            bad=copy.deepcopy(rows)
+            bad['modified']['replay'][field]=value
+            with self.assertRaises(ValueError):v.verify_replays(bad,'c'*64,'a'*64)
+
+    def test_mali_scope(self):
+        root=Path(__file__).resolve().parents[1]
+        legal='assets/pb-legal/'
+        files={}
+        inputs={}
+        def add(path,dst):
+            files[dst]=(root/path).read_bytes()
+            inputs[path]=hashlib.sha256(files[dst]).hexdigest()
+        vendor=v.PREFIX+'share/licenses/mali/'
+        for path in ('source.json','END_USER_LICENCE_AGREEMENT.txt','upstream-copyright'):
+            add('licenses/mali/'+path,vendor+path)
+        for path in ('LICENSE','LICENSES/Pb-Mali-Linking-Exception-1.0.txt'):
+            add(path,legal+path)
+        notice='licenses/frontend/NOTICE.txt'
+        add(notice,legal+'texts/'+v.sha(root/notice)+'.txt')
+        files[legal+'index.json']=json.dumps(dict(entries=[dict(sha256=h) for h in inputs.values()]))
+        files['manifest.json']=json.dumps(dict(props=dict(browser_distribution_target='mali-only')))
+        runtime=dict(distribution_variant='gpu-private',mpp_backend='direct',
+                     runtime_features=dict(packaged_mali=True,experimental_mpp_plugin=False),
+                     mali_redistribution=dict(source=json.loads(files[vendor+'source.json']),
+                         grant='conditional-redistribution',kernel_modules_covered=False,
+                         whole_runtime_release_accepted=False))
+        def check(overrides):
+            with zipfile.ZipFile(io.BytesIO(),'w') as z:
+                for k,data in {**files,**overrides}.items():z.writestr(k,data)
+                v.verify_gpu_notices(z,runtime,inputs)
+        check({})
+        for key,value in [('manifest.json','{"props":{"browser_distribution_target":"generic"}}'),
+                          (vendor+'upstream-copyright','wrong'),(vendor+'END_USER_LICENCE_AGREEMENT.txt',''),
+                          (legal+'LICENSE','changed'),('plugins/libv4l-rkmpp.so.1','legacy')]:
+            with self.assertRaises(ValueError):check({key:value})
+
     def test_path_and_inventory_are_exact(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
@@ -39,6 +106,8 @@ class Materials(unittest.TestCase):
                     r=tarfile.TarInfo('project/code');r.size=4;t.addfile(r,io.BytesIO(b'code'))
                 p.stdin.close();self.assertEqual(p.wait(),0)
             v.project_inputs(file,{'code':hashlib.sha256(b'code').hexdigest()})
+            with self.assertRaises(ValueError):
+                v.project_inputs(file,{'code':hashlib.sha256(b'code').hexdigest()},'f'*40)
             with self.assertRaises(ValueError):v.project_inputs(file,{'code':'0'*64})
             with self.assertRaises(ValueError):v.project_inputs(file,{'missing':'0'*64})
 

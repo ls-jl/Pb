@@ -5,12 +5,14 @@ their complete implementations or the web preview runtime are distributed.
 
 aiot-vue-cli 1.0.32 (npm package.json: MIT; author field empty)
 https://registry.npmjs.org/aiot-vue-cli/-/aiot-vue-cli-1.0.32.tgz
+npm gitHead: 8d00b5aa3197cb3f27b8327ab4ccd8370b52ec7d (no repository declared)
 App metadata/bootstrap, asynchronous page loader, Vue component and style
 bindings, and local image references. The included falcon-template-compiler
 2.6.12-falcon3 (Evan You, MIT) generates render code from project templates.
 
 vue-template-es2015-compiler 1.9.1 (npm package.json: Evan You, MIT)
 https://registry.npmjs.org/vue-template-es2015-compiler/-/vue-template-es2015-compiler-1.9.1.tgz
+npm gitHead: https://github.com/vuejs/vue-template-es2015-compiler/tree/2d4fbd7bce59c3cedb56e061898b9500a86b421d
 Render-function prologue from the Vue fork of Buble, credited in the
 package README to https://github.com/yyx990803/buble (Buble: Rich Harris
 and contributors). No Vue runtime or Buble compiler bundle is included.
@@ -21,6 +23,11 @@ their MIT declarations. They are not a newly assigned copyright or a claim
 that a nested package's license governs the entire toolchain. The original
 authors retain their respective rights. Attribution gaps require review
 before redistribution.
+
+The compiler revision above records the Buble gitlink below. The following
+credit applies to that dependency only, not to the whole CLI or Pb.
+https://raw.githubusercontent.com/yyx990803/buble/f5996c9cdb2e61cb7dddf0f6c6f25d0f3f600055/LICENSE.md
+Copyright (c) 2016 Rich Harris and contributors
 
 The MIT License (MIT)
 
@@ -43,6 +50,12 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 Other frontend inputs
+
+Separate notices found in the aiot-vue-cli archive (development tools,
+not evidence that these components or their code ship in this bundle):
+web-loaders/falcon-vue-loader/LICENSE: Copyright (c) 2015-present Yuxi (Evan) You
+web-loaders/falcon-style-loader/LICENSE: Copyright JS Foundation and other contributors
+cli-libs/falcon-styler/LICENSE: Copyright (c) 2015-present, songsiqi
 
 The Page installation coordinator adapts PenChat. Pb dual licensing only
 covers the owner's confirmed original contributions. Prior Apache-2.0 grants

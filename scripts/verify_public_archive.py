@@ -90,6 +90,37 @@ def inventory(archive):
     return files
 
 
+def verify_external_boundaries(archive, files):
+    """Reject direct inclusion, including renamed copies; not a source similarity test."""
+    project = Path(__file__).resolve().parents[1]
+    review = json.loads((project/'docs/licensing/project-scope.json').read_bytes(),
+                        object_pairs_hook=unique_object)
+    excluded = {n:r['before'] for n,r in review['files'].items() if r['scope']=='external'}
+    require(len(excluded)==18, 'Review external source exclusions before changing the set')
+    sizes = set()
+    for name,reference in excluded.items():
+        path = project/valid_path(name)
+        require(path.resolve()==path and path.is_file(), 'Missing excluded source: '+name)
+        raw = path.read_bytes()
+        require(hashlib.sha256(raw).hexdigest()==reference, 'Recheck changed external source: '+name)
+        sizes.add(len(raw))
+    contract = 'assets/browser-launch-contract.json'
+    if contract in files:
+        require(files[contract].file_size <= 8*1024**2, 'Oversized launch contract')
+        body = json.loads(archive.read(contract),object_pairs_hook=unique_object)
+        inputs = body.get('source_inputs') if isinstance(body,dict) else None
+        require(isinstance(inputs,dict) and all(isinstance(pin,str) for pin in inputs.values()) and
+                not excluded.keys() & inputs.keys() and
+                set(excluded.values()).isdisjoint(inputs.values()), 'External source in launch inputs')
+    for name,info in files.items():
+        require(not any(name==p or name.endswith('/'+p) for p in excluded),
+                'External fixture path: '+name)
+        if info.file_size in sizes:
+            require(hashlib.sha256(archive.read(info)).hexdigest() not in excluded.values(),
+                    'External fixture bytes: '+name)
+    return len(excluded)
+
+
 def verify_runtime_inventory(archive, files, manifest):
     require(isinstance(manifest, dict) and isinstance(manifest.get('files'), list),
             'Missing Chromium runtime file inventory')
@@ -298,6 +329,7 @@ def inspect_archive(path, *, mali_stage=None):
     with Path(path).open('rb') as stream, zipfile.ZipFile(stream) as archive:
         before = os.fstat(stream.fileno())
         files = inventory(archive)
+        result['external_files_checked'] = verify_external_boundaries(archive,files)
         if UPLOAD_PATH in files:
             require(files[UPLOAD_PATH].file_size <= 8192, 'Oversized diagnostic upload configuration')
             upload = json.loads(archive.read(files[UPLOAD_PATH]), object_pairs_hook=unique_object)

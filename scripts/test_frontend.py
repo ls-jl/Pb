@@ -111,6 +111,10 @@ class Frontend(unittest.TestCase):
             self.build(stage, error)
 
     def test_source_drift(self):
+        wrong=json.loads(LOCK.read_bytes())
+        wrong['npm']['vue-template-es2015-compiler']['buble_gitlink']='f'*40
+        with self.assertRaisesRegex(ValueError,'missing frontend origin'):
+            registry(wrong,None)
         with self.assertRaises(ValueError):
             registry(dict(self.pins, notice_sha256='0' * 64), None)
         with self.assertRaises(ValueError):

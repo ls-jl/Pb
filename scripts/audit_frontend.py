@@ -33,6 +33,12 @@ LOCK = ROOT / 'licenses/frontend/source-lock.json'
 def registry(pins, directory):
     checked(ROOT / 'package-lock.json', pins['lock_sha256'])
     checked(ROOT / 'licenses/frontend/NOTICE.txt', pins['notice_sha256'])
+    notice = (ROOT / 'licenses/frontend/NOTICE.txt').read_text()
+    compiler = pins['npm']['vue-template-es2015-compiler']
+    for credit in (compiler['gitHead'], compiler['buble_gitlink'],
+                   'Copyright (c) 2016 Rich Harris and contributors',
+                   pins['npm']['aiot-vue-cli']['gitHead']):
+        require(credit in notice, 'missing frontend origin: ' + credit)
     packages = json.loads((ROOT / 'package-lock.json').read_bytes())['packages']
     for name, item in pins['npm'].items():
         key = 'node_modules/' + name
@@ -40,6 +46,11 @@ def registry(pins, directory):
             require(packages[key][field] == item[field], key + ':' + field)
         for path, expected in item['sha256'].items():
             checked(ROOT / key / path, expected)
+            if name == 'aiot-vue-cli' and path.endswith('/LICENSE'):
+                credits = [line for line in (ROOT / key / path).read_text().splitlines()
+                           if line.startswith('Copyright ')]
+                require(credits and all(path + ': ' + line in notice for line in credits),
+                        'missing component attribution: ' + path)
         if directory is None:
             continue
         # No cache discovery, extraction, install scripts, or registry requests.

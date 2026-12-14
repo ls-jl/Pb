@@ -47,7 +47,7 @@
     "policy": "Possible Pb-only misattributions, not verified. Compare upstream and obtain author confirmation. The path, year and Git author alone are not proof. Preserve BSD notices.",
     "leads": []
   },
-  "total": 3581,
+  "total": 3582,
   "counts": {
     "abi-review": 3,
     "artwork": 311,
@@ -58,7 +58,7 @@
     "chromium-mixed-review": 98,
     "configuration": 28,
     "dependency-patches-review": 12,
-    "documentation": 539,
+    "documentation": 540,
     "drm-headers": 3,
     "historical-evidence": 49,
     "kernel-gpl": 128,
@@ -11256,6 +11256,10 @@
       "project_scope": "prose",
       "project_decision": "map"
     },
+    "docs/licensing/distribution-review-20261214.md": {
+      "group": "documentation",
+      "sha256": "6f2e6db1dc40762d282237b35c14da5db1d6789db0243131ccfae98c813bbbbc"
+    },
     "docs/licensing/falcon-dependency-audit.md": {
       "group": "documentation",
       "sha256": "343452a16487197163016d9792888dfc1c27717af9886c4bd99f89da42f7938e",
@@ -11276,7 +11280,7 @@
     },
     "docs/licensing/header-review.json": {
       "group": "provenance",
-      "sha256": "281d407e491c56565b1b387922cb54fa90ad6c09a54172861cff0f2261718458"
+      "sha256": "40abf3e9aafdb239788775030fcead1e962ed167d90c722c51da1e13b2c8b4c8"
     },
     "docs/licensing/header-workflow.md": {
       "group": "documentation",
@@ -12002,11 +12006,11 @@
     },
     "licenses/frontend/NOTICE.txt": {
       "group": "vendor-notices",
-      "sha256": "f453a62b3cd81135ddc6fdb0258afdbf0dbca38285fde25e004ebb55103f16a9"
+      "sha256": "99ab97d380c8e52a68ba6764046ee3a13b090c5e3fd7bcb5c12440b0e788ca26"
     },
     "licenses/frontend/source-lock.json": {
       "group": "provenance",
-      "sha256": "bdeb6943112a73e6a98561dceb4941313285670f11ee005e691377eca4350945"
+      "sha256": "7d179bff1d883f4bda22cf74aba176fa720733f1013e271c83a568893b24583f"
     },
     "licenses/json11/LICENSE": {
       "group": "vendor-notices",
@@ -12106,7 +12110,7 @@
     },
     "scripts/audit_contributor_rights.py": {
       "group": "pb-original",
-      "sha256": "8ae28864f02baa268dc49c04db917ad438aa1233c133a68bb32bc98dab4e75f5"
+      "sha256": "90a6dc598bf314d342ddd4e9c41ca72f3d7107764158b18f1d5a27570f240810"
     },
     "scripts/audit_falcon_sdk.py": {
       "group": "pb-original",
@@ -12118,7 +12122,7 @@
     },
     "scripts/audit_frontend.py": {
       "group": "pb-original",
-      "sha256": "e3af4e9ff36f2e08ae521bbb4d621d1c01834b577c11685db253e5a158fa535d"
+      "sha256": "5f90dd70bfe52441a04c7759ca1c28542f38244b555be134875b02b3c195cdb9"
     },
     "scripts/audit_frontend_periodic.py": {
       "group": "pb-original",
@@ -12384,7 +12388,7 @@
     },
     "scripts/test_contributor_rights.py": {
       "group": "pb-original",
-      "sha256": "bee6c7ee68303274091d7d1715947ede97af9c551ecb394fadf08c75b42a65d2"
+      "sha256": "c6b44735695f763367ea176cff54327a388340a1c5c93740e8c95901084b3142"
     },
     "scripts/test_copyright_scope.py": {
       "group": "pb-original",
@@ -12416,7 +12420,7 @@
     },
     "scripts/test_frontend.py": {
       "group": "pb-original",
-      "sha256": "971f43a942a68a613359f11fde9d852faffd9affc539a1b3d998013afe24a65a"
+      "sha256": "f3ab2a22848a61ba8c58a019e3ffd428ce1736ad97bc1362d362054420297fb6"
     },
     "scripts/test_keyboard_cleanup.mjs": {
       "group": "pb-contributions-only",
@@ -12532,7 +12536,7 @@
     },
     "scripts/test_source_material_set.py": {
       "group": "pb-original",
-      "sha256": "e0628e676078eb6738ffb2593a03120746921f6d63fed42241635aee2463c981"
+      "sha256": "5130d8d7f02c83d994b17dbd40635c4d476cdea2abdafd4682395218b6617982"
     },
     "scripts/test_standalone_policy.py": {
       "group": "pb-original",
@@ -12574,11 +12578,11 @@
     },
     "scripts/verify_public_archive.py": {
       "group": "pb-original",
-      "sha256": "a559a7e06e936723e59963de8b2b1298c697ace47f0d1e271c7fcc6b487f9349"
+      "sha256": "0567656337b4594bffe814c9fd31c75677be918f1ced3e1065fc94e5e7bd5ee0"
     },
     "scripts/verify_source_material_set.py": {
       "group": "pb-original",
-      "sha256": "d59f34e228cc76ae95ec45155d8a04cdccf061e6a690888e27b689dcd2336c08"
+      "sha256": "5746afc7bf51c50aac0e5f5bef031d248f75d377c6434302cbf20d1b1b3672ba"
     },
     "src/app.js": {
       "group": "pb-contributions-only",

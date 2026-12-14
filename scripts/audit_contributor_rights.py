@@ -220,18 +220,47 @@ def check(record):
                 working_tree_drift=drift, priority=results)
 
 
+def draft_schedule(paths):
+    """Prepare evidence for section 2; never issue a grant or expand a directory."""
+    revision = git('rev-parse', 'HEAD').decode().strip()
+    inventory = blob(revision, INVENTORY)
+    files = json.loads(inventory)['files']
+    working = json.loads(read_bytes(INVENTORY))['files']
+    selected = {}
+    for name in paths:
+        require(name in files and name not in selected, 'Expected unique, listed source path: '+name)
+        row = files[name]
+        require(working.get(name)==row, 'Commit changed scope first: '+name)
+        group = row['group']
+        require(group in ('pb-original','pb-contributions-only'), 'Excluded material: '+name)
+        require(digest(blob(revision,name)) == row['sha256'] == digest(read_bytes(name)),
+                'Unreviewed source bytes: '+name)
+        portions = row.get('pb_scope')
+        if group == 'pb-contributions-only':
+            require(portions, 'Need a separately reviewed symbol list: '+name)
+        selected[name] = dict(sha256=row['sha256'], review_locations=portions or ['original Pb code only'],
+                              holder=None, authority_evidence=None, authorized_uses=[])
+    require(selected, 'Empty draft')
+    return dict(status='unsigned-review-draft', revision=revision, inventory_sha256=digest(inventory),
+                files=selected, authorization_granted=False, unlisted_and_third_party='excluded',
+                previous_grants='preserved', mali_linking_exception_included=False)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--json', action='store_true', help='Print evidence results to stdout')
+    parser.add_argument('--draft-path', action='append', help='Exact tracked path for an unsigned scope draft; repeatable')
     parser.add_argument('--require-confirmed', action='store_true',
                         help='Exit 2 for pending rights; never treat evidence checks as clearance')
     args = parser.parse_args(argv)
     try:
         result = check(load_register())
+        if args.draft_path:
+            result = draft_schedule(args.draft_path)
     except (ValueError, KeyError, TypeError, IndexError, OSError, subprocess.SubprocessError) as error:
         print('Rights evidence check failed: ' + str(error), file=sys.stderr)
         return 1
-    if args.json:
+    if args.json or args.draft_path:
         print(json.dumps(result, indent=2, ensure_ascii=True))
     else:
         print('Frozen evidence: 221 BSD files; current capsule review:', result['current_capsule_reviewed'],
